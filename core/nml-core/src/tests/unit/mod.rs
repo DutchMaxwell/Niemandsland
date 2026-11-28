@@ -1008,6 +1008,7 @@ mod condap;
 mod counter_models;
 mod covfix_dice_96;
 mod disintegrate_regen;
+mod edition361_dead_rows;
 mod edition361_piercing;
 mod edition361_reroll;
 mod edition361_shred;

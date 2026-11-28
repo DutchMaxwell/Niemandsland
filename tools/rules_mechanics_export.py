@@ -548,6 +548,18 @@ for _s, _f in (("gf", "dark_brothers"), ("gf", "dark_prime_brothers"), ("gf", "v
                ("aof", "wood_elves")):
     EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Shrouded")] = {
         "primitive": "Ranged Shrouding", "rated": False, "book_version": "3.6.1", "params": dict(_SHROUD)}
+# Rows the 3.6.1 books carry that no catalogue row had (dead on import), in their siblings' shapes:
+# Enhanced Screened (the Enhanced Changebound shape), Enhanced Warding (the Enhanced Knightborn shape).
+for _s, _f in (("gf", "change_disciples"), ("gf", "daemons_of_change"), ("gf", "machine_cults"), ("gf", "titan_lords_change_disciples"),
+               ("aof", "change_disciples"), ("aof", "daemons_of_change"), ("aof", "ghostly_undead"), ("aof", "giant_tribes_change_disciples")):
+    EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Screened")] = {
+        "primitive": "Stealth", "rated": False, "book_version": "3.6.1",
+        "params": {"hit_penalty": 1, "applies_charged": True, "upgrades": "Screened"}}
+for _s, _f in (("gf", "knight_brothers"), ("gf", "knight_prime_brothers"), ("aof", "kingdom_of_angels")):
+    EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Warding")] = {
+        "primitive": "Regeneration", "rated": False, "book_version": "3.6.1",
+        "params": {"ignore_target": 6, "ignore_target_spell": 4, "ignore_target_spell_v36": 2, "all_models": True,
+                   "no_gate_v36": True}}
 # Enhanced Piercing Warrior ("always AP(+1)"): the Enhanced Havocbound shape.
 for _s, _f in (("gf", "havoc_brothers"), ("aof", "havoc_dwarves"), ("aof", "havoc_warriors")):
     EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Piercing Warrior")] = {

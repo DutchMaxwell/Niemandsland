@@ -3545,7 +3545,7 @@ fn regen_targets(
             // their own key; below 73 the entry's recorded 4+ stands.
             let gated = matches!(
                 n.as_str(),
-                "Warding" | "Knightborn" | "Angelic Blessing" | "Enhanced Knightborn"
+                "Warding" | "Knightborn" | "Angelic Blessing" | "Enhanced Knightborn" | "Enhanced Warding"
             );
             let spell = if gated && rule_on(rules_epoch, EPOCH_73_V36) {
                 e.param_i("ignore_target_spell_v36", e.param_i("ignore_target_spell", normal))
