@@ -76,6 +76,9 @@ const PAD_RAIL := 6
 const RAIL_ICON := 22       # drawn size of a rail icon
 const H_KEYCAP := 24
 const RADIUS_KEYCAP := 3
+const BRACKET_LEG := 14      # a gold corner bracket (house.css .brackets): 14 px legs, a 4 px bend, a 1 px line ON the frame
+const BRACKET_BEND := 4
+const BRACKET_LINE := 1.0
 const RADIUS_SHEET := 10
 const PAD_SHEET := 22
 const SHEET_FILL := Color("0e161c")                    # an overlay sheet (mockup --panel-solid)
@@ -117,7 +120,9 @@ const MENU_FONT_BODY := 18
 const MENU_FONT_CAPTION := 15
 const MENU_FONT_EYEBROW := 14
 const MENU_FONT_ACTION := 17     # a button's text: weight 500, the gold main action 600 (.btn, .btn.primary)
+const MENU_FONT_ACTION_BIG := 19 # the one big gold action of a page (.btn.primary.big)
 const MENU_FONT_SEGMENT := 16    # one of a segmented group (.seg span)
+const MENU_FONT_MONO := 14       # a technical fact in mono at the menu's scale (house.css --t-mono)
 const MENU_PAD_BUTTON_X := 18    # a button's side padding (.btn)
 const MENU_PAD_SEGMENT_X := 16
 const MENU_H_ACTION := 44
@@ -888,6 +893,19 @@ static func warning_box() -> StyleBoxFlat:
 static func borrow_look(b: Button, variant: StringName) -> void:
 	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
 		b.add_theme_stylebox_override(state, _pad_x(theme().get_stylebox(state, variant), 0))
+
+
+## The two gold corner brackets of a chosen block (sheets 02, 02b, 07 .brackets): top left and bottom right, drawn on the
+## block's own frame line with a rounded bend - one drawing for every menu block that carries them.
+static func draw_corner_brackets(block: Control) -> void:
+	var gold := _alpha(GOLD, 0.9)
+	var bend := float(BRACKET_BEND)
+	for corner: Array in [[Vector2(0.5, 0.5), Vector2.ONE, PI], [block.size - Vector2(0.5, 0.5), -Vector2.ONE, 0.0]]:
+		var at: Vector2 = corner[0]
+		var way: Vector2 = corner[1]
+		block.draw_arc(at + way * bend, bend, corner[2], corner[2] + PI / 2.0, 6, gold, BRACKET_LINE, true)
+		block.draw_line(at + Vector2(bend * way.x, 0), at + Vector2(BRACKET_LEG * way.x, 0), gold, BRACKET_LINE, true)
+		block.draw_line(at + Vector2(0, bend * way.y), at + Vector2(0, BRACKET_LEG * way.y), gold, BRACKET_LINE, true)
 
 
 ## A crisp, state-tinted icon from an inline SVG (white strokes on transparent, 48 x 48 view box);
