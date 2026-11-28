@@ -105,14 +105,18 @@ func _close_row() -> Button:
 	return _close_button
 
 
-## Sheet 08: "Close" and its Esc cap stand side by side as one group in the middle of the button. The label's box gives
-## up the cap's width at its right, so the label moves left by half of it, and the cap follows the label's last letter.
+## Sheet 08: "Close" and its Esc cap stand side by side as one group in the middle of the
+## button. The label's box gives up the cap's width at its right, so the label moves left by
+## half of it, and the cap follows the label's last letter.
 func _place_close_cap() -> void:
 	var cap := _close_button.get_child(0) as Control
 	var room := cap.get_combined_minimum_size().x + CAP_GAP
-	if room != _cap_room:   # once per cap size: a new box resizes the button, which calls this again
+	if room != _cap_room:  # once per cap size: a new box resizes the button, which calls this again
 		_cap_room = room
-		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"focus", &"disabled"]:
+		var states: Array[StringName] = [
+			&"normal", &"hover", &"pressed", &"hover_pressed", &"focus", &"disabled"
+		]
+		for state in states:
 			_close_button.remove_theme_stylebox_override(state)
 			var box := _close_button.get_theme_stylebox(state).duplicate() as StyleBox
 			box.content_margin_right += room
