@@ -6,6 +6,7 @@ const DIALOG_SIZE := Vector2i(708, 884)
 const IMAGE_SIZE := Vector2(150, 84)
 const TITLE_PX := 17
 const BODY_PX := 15
+const CAP_GAP := 10   # between "Close" and its Esc cap (sheet 08 .kbd)
 var state_path := WhatsNewContent.STATE_PATH
 var _content := WhatsNewContent.new()
 var _locale := TranslationServer.get_locale()
@@ -14,6 +15,7 @@ var _cards: VBoxContainer
 var _language_button: Button   # the Deutsch segment (its handler is the same switch)
 var _english_button: Button
 var _close_button: Button
+var _cap_room := -1.0   # the width the label's box gives up for the Esc cap (see _place_close_cap)
 var _header_title: Label
 
 func _ready() -> void:
@@ -96,19 +98,43 @@ func _close_row() -> Button:
 	_close_button.pressed.connect(func() -> void: get_ok_button().pressed.emit())
 	var cap := HouseStyle.key_cap_on_gold("Esc")
 	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cap.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-	cap.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	cap.set_anchors_preset(Control.PRESET_CENTER_LEFT)
 	cap.grow_vertical = Control.GROW_DIRECTION_BOTH
-	cap.offset_left = -16
-	cap.offset_right = -16
 	_close_button.add_child(cap)
+	_close_button.resized.connect(_place_close_cap)
 	return _close_button
+
+
+## Sheet 08: "Close" and its Esc cap stand side by side as one group in the middle of the
+## button. The label's box gives up the cap's width at its right, so the label moves left by
+## half of it, and the cap follows the label's last letter.
+func _place_close_cap() -> void:
+	var cap := _close_button.get_child(0) as Control
+	var room := cap.get_combined_minimum_size().x + CAP_GAP
+	if room != _cap_room:  # once per cap size: a new box resizes the button, which calls this again
+		_cap_room = room
+		var states: Array[StringName] = [
+			&"normal", &"hover", &"pressed", &"hover_pressed", &"focus", &"disabled"
+		]
+		for state in states:
+			_close_button.remove_theme_stylebox_override(state)
+			var box := _close_button.get_theme_stylebox(state).duplicate() as StyleBox
+			box.content_margin_right += room
+			_close_button.add_theme_stylebox_override(state, box)
+	var font := _close_button.get_theme_font(&"font")
+	var text_w := font.get_string_size(_close_button.text, HORIZONTAL_ALIGNMENT_LEFT, -1,
+		_close_button.get_theme_font_size(&"font_size")).x
+	var box := _close_button.get_theme_stylebox(&"normal")
+	var middle := (box.content_margin_left + _close_button.size.x - box.content_margin_right) / 2.0
+	cap.offset_left = middle + text_w / 2.0 + CAP_GAP
+	cap.offset_right = cap.offset_left + cap.get_combined_minimum_size().x
 
 func _refresh() -> void:
 	title = _content.text_for(_locale, "title") % WhatsNewContent.version()
 	_header_title.text = title.to_upper()
 	ok_button_text = _content.text_for(_locale, "back" if _in_game else "close")
 	_close_button.text = ok_button_text
+	_place_close_cap()
 	var language := WhatsNewContent.language(_locale)
 	HouseStyle.set_selected(_english_button, language == "en")
 	HouseStyle.set_selected(_language_button, language == "de")

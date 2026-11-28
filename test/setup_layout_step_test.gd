@@ -342,3 +342,23 @@ func test_at_720p_the_generated_way_stays_left_of_the_rail_and_says_its_objectiv
 		var keys: Control = step.get("_keys")
 		assert_float(keys.get_global_rect().position.y).override_failure_message("%s: the key legend overlaps the left column" % way
 			).is_greater_equal(left.get_global_rect().end.y)
+
+
+## GEN-17: on way "board" a code pasted into the rail lays that board; text that is no code says why under the cards.
+@warning_ignore('unused_parameter')
+func test_a_board_code_pasted_into_the_rail(do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	var step := _step(Vector2(4, 4), "gff")
+	_way(step, "board").pressed.emit()
+	var paste := step.find_child("PasteBoardCode", true, false) as LineEdit
+	assert_object(paste).override_failure_message("no paste field").is_not_null()
+	if paste == null:
+		return
+	assert_bool(paste.visible).is_true()
+	var code := "TW-%d-42" % int(_layout.board["version"])
+	paste.text_submitted.emit(code)
+	assert_str(GeneratedBoard.code(_layout.board)).is_equal(code)
+	paste.text_submitted.emit("hello")
+	assert_str(GeneratedBoard.code(_layout.board)).is_equal(code)
+	var texts: Array = step.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
+	assert_array(texts).contains(["That is not a board code."])

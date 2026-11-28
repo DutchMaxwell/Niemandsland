@@ -511,7 +511,7 @@ func test_the_modal_sheet_has_a_footer_and_pill_switches() -> void:
 	assert_bool(close.visible).is_true()
 	assert_float(close.size.y if close.size.y > 0.0 else close.custom_minimum_size.y).is_equal(44.0)
 	assert_str((close.get_child(0) as Label).text).is_equal("Esc")
-	var note := footer.get_child(0) as Label
+	var note := _panel._footer_note as Label   # the rail's air may stand before it
 	assert_str(note.text).is_equal("Changes apply at once and are saved.")
 	assert_bool(note.visible).is_true()
 	var pill := HouseStyle.menu_theme().get_icon(&"checked", &"CheckButton")
@@ -669,6 +669,72 @@ func test_the_menus_rail_is_set_off_and_graphics_has_its_heading() -> void:
 	var box := column.get_theme_stylebox(&"panel") as StyleBoxFlat if column != null else null
 	assert_bool(box != null and box.border_width_right >= 1 and box.bg_color.a > 0.0).override_failure_message(
 		"the rail is not set off").is_true()
-	var heading := _panel.find_child("PageHeading", true, false) as Label
+	var heading := (_panel._page("Graphics") as Node).get_node_or_null("PageHeading") as Label
 	assert_str(heading.text if heading != null else "").is_equal("How the table looks")
+	_panel.set_modal(false)
+
+
+## Gap review 28.11. b (sheet 05): in the menu the close box stands in the sheet's corner level with the page's eyebrow,
+## not in a row of its own above the pages, and a row's dropdown keeps its 44 px after the sheet's restyle (red before:
+## the eyebrow ~50 px under the close box's row, the dropdowns at 32 px once the sheet opened).
+func test_the_menus_close_box_shares_the_top_band_and_dropdowns_keep_44_px() -> void:
+	_panel.set_modal(true)
+	_panel._restyle()
+	for _i in 3:
+		await get_tree().process_frame
+	var close := (_panel.find_child("CloseButton", true, false) as Control).get_global_rect()
+	_panel.show_page("Graphics")
+	await get_tree().process_frame
+	var eyebrow := (_panel._page("Graphics").get_child(0) as Control).get_global_rect()
+	assert_float(eyebrow.position.y).override_failure_message("the eyebrow starts %d px under the close box's top" % int(
+		eyebrow.position.y - close.position.y)).is_less(close.end.y)
+	var sheet := (_panel.find_child("Sheet", true, false) as Control).get_global_rect()
+	assert_float(close.end.x).is_less_equal(sheet.end.x)
+	assert_float(close.position.y).is_greater_equal(sheet.position.y)
+	var frame := _panel.find_child("TableFrameOption", true, false) as Button
+	frame.theme_type_variation = &""   # as in the menu, where the sheet's first restyle comes after the rows
+	_panel._restyle()
+	assert_float(frame.custom_minimum_size.y).is_equal(44.0)
+	_panel.set_modal(false)
+	await get_tree().process_frame
+	assert_bool(_panel._header.is_ancestor_of(_panel.find_child("CloseButton", true, false))).is_true()
+
+
+## Gap review 28.11. b (sheet 05): every settings page in the menu carries a heading under its eyebrow, in the voice of the
+## sheet's "How the table looks" (red before: only Graphics had one).
+func test_every_menu_page_has_its_heading_under_the_eyebrow() -> void:
+	_panel.set_modal(true)
+	await get_tree().process_frame
+	var expected := {"Display": "How the screen fits", "Graphics": "How the table looks", "Audio": "What you hear",
+		"Gameplay": "How the game plays", "Accessibility": "Make it easier to read and play"}
+	for page_name: String in expected:
+		var page: Control = _panel._page(page_name)
+		var heading := page.get_node_or_null("PageHeading") as Label
+		assert_str(heading.text if heading != null else "").override_failure_message("%s has no heading" % page_name) \
+			.is_equal(expected[page_name])
+		assert_int(heading.get_index() if heading != null else -1).is_equal(1)
+		assert_str((page.get_child(0) as Label).text).is_equal(page_name.to_upper())
+	_panel.set_modal(false)
+
+
+## Gap review 28.11. b (sheet 05): in the menu the rail is a full-height column - its darker fill reaches the sheet's top,
+## left and bottom edges - and the footer note "Changes apply at once" starts right of it (red before: an inset rail that
+## ends above the footer, the note under the rail).
+func test_the_menus_rail_runs_the_sheets_full_height() -> void:
+	_panel.set_modal(true)
+	for _i in 3:
+		await get_tree().process_frame
+	var column := _panel.find_child("RailColumn", true, false) as Control
+	var box := column.get_theme_stylebox(&"panel") as StyleBoxFlat
+	assert_float(box.expand_margin_left).override_failure_message("the rail stops inside the sheet").is_greater(0.0)
+	assert_float(box.expand_margin_bottom).is_greater(box.expand_margin_left)
+	var sheet := (_panel.find_child("Sheet", true, false) as Control).get_global_rect()
+	var drawn_bottom := column.get_global_rect().end.y + box.expand_margin_bottom
+	assert_float(absf(drawn_bottom - (sheet.end.y - 1.0))).override_failure_message(
+		"the rail's fill ends %d px from the sheet's bottom" % int(sheet.end.y - drawn_bottom)).is_less_equal(1.0)
+	var note: Rect2 = (_panel._footer_note as Control).get_global_rect()
+	assert_float(note.position.x).override_failure_message("the footer note stands under the rail").is_greater(
+		column.get_global_rect().end.x)
+	var close := _panel.find_child("FooterClose", true, false) as Button
+	assert_float(close.size.x).override_failure_message("Close is %d px wide" % int(close.size.x)).is_less_equal(140.0)
 	_panel.set_modal(false)

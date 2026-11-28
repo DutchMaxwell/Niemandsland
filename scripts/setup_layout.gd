@@ -100,6 +100,27 @@ func board_offered() -> bool:
 	return editor.table_size_feet == Vector2(4, 4) and not GameSystem.generated_boards(system).is_empty()
 
 
+## GEN-17: lays the board a pasted share code names ("TW-1-1234") on way "board"; "" when it did, else why not
+## (no code, another version's board, a board this system or table is not offered) - and nothing changes.
+func use_code(text: String) -> String:
+	var parsed := GeneratedBoard.parse(text)
+	if parsed.has("reason"):
+		return "That is " + str(parsed["reason"]) + "." if str(parsed["reason"]).begins_with("not") \
+			else "That board was " + str(parsed["reason"]) + "."
+	if not board_offered() or str(parsed["id"]) not in GameSystem.generated_boards(system):
+		return "That board is not offered for this game system and table."
+	var record := GeneratedBoard.resolve(str(parsed["id"]), int(parsed["seed"]))
+	if int(record.get("seed", -1)) != int(parsed["seed"]):
+		return "This game cannot lay that board."
+	board = record
+	way = "board"
+	note = ""
+	editor._clear_terrain()
+	editor._on_deployment_type_selected(1)   # Front Line, as choose("board")
+	changed.emit()
+	return ""
+
+
 ## A layout file saved in the editor; one made for another table size is refused with its line, nothing changes.
 func load_file(path: String) -> String:
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
