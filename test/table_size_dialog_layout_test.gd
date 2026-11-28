@@ -295,3 +295,25 @@ func test_the_enter_cap_is_centred_on_its_button() -> void:
 		return
 	var low := cap.get_global_rect().get_center().y - dialog._create.get_global_rect().get_center().y
 	assert_float(absf(low)).override_failure_message("the cap stands %d px off the button's middle" % int(low)).is_less_equal(1.0)
+
+
+## Gap review 28.11. b (sheet 03): the rail's footprint block reads as drawn - the eyebrow at 14 px, the size at 30 px, the
+## metric line in mono capitals, level with the drawing's middle - the summary captions stand at 15 px, and the chosen
+## system card carries a gold BATTLE chip (red before: a 10 px eyebrow, 21 px size, 12 px captions, a grey chip).
+func test_the_rail_footprint_and_the_chosen_chip_read_as_sheet_03() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	await get_tree().process_frame
+	var details := dialog._feet_label.get_parent() as Control
+	assert_int((details.get_child(0) as Label).get_theme_font_size("font_size")).is_equal(14)
+	assert_int(dialog._feet_label.get_theme_font_size("font_size")).is_equal(30)
+	assert_bool(dialog._secondary_size.uppercase).is_true()
+	assert_object(dialog._secondary_size.get_theme_font("font")).is_same(HouseStyle.mono())
+	var middle := details.get_global_rect().get_center().y - dialog._footprint.get_global_rect().get_center().y
+	assert_float(absf(middle)).override_failure_message("the block stands %d px off the drawing's middle" % int(middle)) \
+		.is_less_equal(12.0)
+	var caption := dialog._summary_rows.get_child(0).get_child(0).get_child(0) as Label
+	assert_int(caption.get_theme_font_size("font_size")).is_equal(15)
+	var chip := (dialog._system_parts[dialog.selected_system][4] as Node).get_child(0).get_child(0) as Label
+	assert_object(chip.get_theme_color("font_color")).is_equal(HouseStyle.GOLD)
+	var other := (dialog._system_parts["aof"][4] as Node).get_child(0).get_child(0) as Label
+	assert_object(other.get_theme_color("font_color")).is_equal(HouseStyle.MUTED)
