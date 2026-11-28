@@ -317,3 +317,19 @@ func test_the_rail_footprint_and_the_chosen_chip_read_as_sheet_03() -> void:
 	assert_object(chip.get_theme_color("font_color")).is_equal(HouseStyle.GOLD)
 	var other := (dialog._system_parts["aof"][4] as Node).get_child(0).get_child(0) as Label
 	assert_object(other.get_theme_color("font_color")).is_equal(HouseStyle.MUTED)
+
+
+## Gap review 28.11. (sheet 03): from 900 px Inches | Centimeters stands in the size row after the three cards, level with
+## their tops and 40 px high; at 1280 x 720 it stays in the step's heading line (red before: always in the heading line).
+func test_the_unit_pair_stands_in_the_size_row_from_900_px() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	await get_tree().process_frame
+	var custom := (dialog._size_buttons["custom"] as Control).get_global_rect()
+	var pair := dialog._unit_segments.get_global_rect()
+	assert_float(pair.position.x).override_failure_message("the pair is not after the cards").is_greater(custom.end.x)
+	assert_float(absf(pair.position.y - custom.position.y)).override_failure_message(
+		"the pair stands %d px off the cards' top" % int(pair.position.y - custom.position.y)).is_less_equal(1.0)
+	assert_float(pair.size.y).is_equal(40.0)
+	var small := await _open(Vector2i(1280, 720))
+	await get_tree().process_frame
+	assert_bool(small._unit_segments.get_parent() == small._unit_option.get_parent()).is_true()
