@@ -15,6 +15,7 @@ const ROW_H := 78
 const ROW_CONTROL_W := 470
 const ROW_NAME_PX := 19
 const ROW_FRAME_W := 300   # the table frame's dropdown
+const FOOTER_CLOSE_W := 132   # the footer's gold Close with its Esc cap (sheet 05)
 const ROW_DROPDOWN_H := 44   # a dropdown in a row (sheet 05 .dd)
 const ROW_SEGMENT_H := 40    # the Quality segments, one joined group (sheet 05 .seg)
 ## The rail's page icons: own drawings in the menu rows' style (24 x 24 view box, white strokes, tinted by the button).
@@ -285,17 +286,11 @@ func _build_ui() -> void:
 	_footer_close = HouseStyle.button("Close", HouseStyle.PRIMARY, HouseStyle.MENU_H_ACTION)
 	_footer_close.name = "FooterClose"
 	_footer_close.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_footer_close.custom_minimum_size.x = 180
+	_footer_close.custom_minimum_size.x = FOOTER_CLOSE_W
+	_footer_close.alignment = HORIZONTAL_ALIGNMENT_LEFT   # "Close" and its Esc cap side by side (sheet 05)
 	_footer_close.visible = false
 	_footer_close.pressed.connect(hide)
-	var cap := HouseStyle.key_cap_on_gold("Esc")
-	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cap.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-	cap.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	cap.grow_vertical = Control.GROW_DIRECTION_BOTH
-	cap.offset_left = -10
-	cap.offset_right = -10
-	_footer_close.add_child(cap)
+	HouseStyle.place_key_cap(_footer_close, HouseStyle.key_cap_on_gold("Esc"))
 	_footer.add_child(_footer_close)
 	(parts["body"] as VBoxContainer).add_child(_footer)
 	show_page(_page_shown)
@@ -679,6 +674,10 @@ func _apply_menu_layout() -> void:
 	well.border_width_right = HouseStyle.BORDER if on else 0
 	well.content_margin_right = HouseStyle.GAP_SECTION if on else 0.0
 	_rail_column.add_theme_stylebox_override(&"panel", well)
+	for node: Control in [_footer, _rail_column]:
+		if not node.resized.is_connected(_reach_rail):
+			node.resized.connect(_reach_rail)
+	_reach_rail.call_deferred()
 	# Sheet 05: in the menu the close box stands in the sheet's corner, level with the page's eyebrow, and the header row
 	# it leaves takes no height; at the table it is back in its row.
 	(_header.get_child(0) as Control).visible = not on
@@ -705,6 +704,31 @@ func _apply_menu_layout() -> void:
 	for page_name: String in PAGES:
 		_style_page_button(_page_buttons[page_name] as Button, page_name)
 	_sync_page_ticks()
+
+
+## Sheet 05: in the menu the rail's darker column runs from the sheet's top edge to its bottom edge, flush with its left
+## edge (inside the sheet's 1 px rim), and the footer note starts right of it; at the table the rail is a plain column.
+func _reach_rail() -> void:
+	var air := _footer.get_node_or_null("RailAir") as Control
+	if air == null:
+		air = Control.new()
+		air.name = "RailAir"
+		_footer.add_child(air)
+		_footer.move_child(air, 0)
+	air.visible = _modal
+	var well := _rail_column.get_theme_stylebox(&"panel") as StyleBoxFlat
+	if not _modal or well == null:
+		return
+	var pad := _sheet.get_theme_stylebox(&"panel")
+	var rim := float(HouseStyle.BORDER)
+	well.expand_margin_left = pad.get_margin(SIDE_LEFT) - rim
+	well.expand_margin_top = pad.get_margin(SIDE_TOP) - rim
+	well.expand_margin_bottom = pad.get_margin(SIDE_BOTTOM) - rim + _footer.size.y \
+		+ (_footer.get_parent() as Control).get_theme_constant(&"separation")
+	well.corner_radius_top_left = HouseStyle.RADIUS_SHEET - HouseStyle.BORDER
+	well.corner_radius_bottom_left = HouseStyle.RADIUS_SHEET - HouseStyle.BORDER
+	air.custom_minimum_size.x = _rail_column.size.x + _columns.get_theme_constant(&"separation") \
+		- _footer.get_theme_constant(&"separation")
 
 
 ## The menu's close box in the sheet's top right corner, inside its padding (a top-level child: no container moves it).

@@ -511,7 +511,7 @@ func test_the_modal_sheet_has_a_footer_and_pill_switches() -> void:
 	assert_bool(close.visible).is_true()
 	assert_float(close.size.y if close.size.y > 0.0 else close.custom_minimum_size.y).is_equal(44.0)
 	assert_str((close.get_child(0) as Label).text).is_equal("Esc")
-	var note := footer.get_child(0) as Label
+	var note := _panel._footer_note as Label   # the rail's air may stand before it
 	assert_str(note.text).is_equal("Changes apply at once and are saved.")
 	assert_bool(note.visible).is_true()
 	var pill := HouseStyle.menu_theme().get_icon(&"checked", &"CheckButton")
@@ -714,4 +714,27 @@ func test_every_menu_page_has_its_heading_under_the_eyebrow() -> void:
 			.is_equal(expected[page_name])
 		assert_int(heading.get_index() if heading != null else -1).is_equal(1)
 		assert_str((page.get_child(0) as Label).text).is_equal(page_name.to_upper())
+	_panel.set_modal(false)
+
+
+## Gap review 28.11. b (sheet 05): in the menu the rail is a full-height column - its darker fill reaches the sheet's top,
+## left and bottom edges - and the footer note "Changes apply at once" starts right of it (red before: an inset rail that
+## ends above the footer, the note under the rail).
+func test_the_menus_rail_runs_the_sheets_full_height() -> void:
+	_panel.set_modal(true)
+	for _i in 3:
+		await get_tree().process_frame
+	var column := _panel.find_child("RailColumn", true, false) as Control
+	var box := column.get_theme_stylebox(&"panel") as StyleBoxFlat
+	assert_float(box.expand_margin_left).override_failure_message("the rail stops inside the sheet").is_greater(0.0)
+	assert_float(box.expand_margin_bottom).is_greater(box.expand_margin_left)
+	var sheet := (_panel.find_child("Sheet", true, false) as Control).get_global_rect()
+	var drawn_bottom := column.get_global_rect().end.y + box.expand_margin_bottom
+	assert_float(absf(drawn_bottom - (sheet.end.y - 1.0))).override_failure_message(
+		"the rail's fill ends %d px from the sheet's bottom" % int(sheet.end.y - drawn_bottom)).is_less_equal(1.0)
+	var note: Rect2 = (_panel._footer_note as Control).get_global_rect()
+	assert_float(note.position.x).override_failure_message("the footer note stands under the rail").is_greater(
+		column.get_global_rect().end.x)
+	var close := _panel.find_child("FooterClose", true, false) as Button
+	assert_float(close.size.x).override_failure_message("Close is %d px wide" % int(close.size.x)).is_less_equal(140.0)
 	_panel.set_modal(false)
