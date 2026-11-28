@@ -51,7 +51,7 @@ fn every_skirmish_imprecise_faction_reads_its_minus_one() {
     }
 }
 
-/// A catalogue row's `since_epoch` is always a named epoch gate: 109 or the pending skirmish catalogue batch (110).
+/// A catalogue row's `since_epoch` is always a named epoch gate: 109 or the pending skirmish catalogue batch (111).
 #[test]
 fn every_since_epoch_in_the_catalogues_is_a_named_gate() {
     let root = format!("{}/../../assets/solo", env!("CARGO_MANIFEST_DIR"));

@@ -583,7 +583,7 @@
     "rating": 1,
     "melee_only": true
    },
-   "since_epoch": 110
+   "since_epoch": 111
   },
   "Caster": {
    "primitive": "Caster",
@@ -623,7 +623,7 @@
     "rating": "X",
     "wound_target": 6
    },
-   "since_epoch": 110
+   "since_epoch": 111
   },
   "Crossing Strike": {
    "primitive": "Strafing",
@@ -633,7 +633,7 @@
     "move_through_attack": true,
     "weapon_only": true
    },
-   "since_epoch": 110
+   "since_epoch": 111
   },
   "Deadly": {
    "primitive": "Deadly",
@@ -662,7 +662,7 @@
     "most_models": true,
     "not_fatigued": true
    },
-   "since_epoch": 110
+   "since_epoch": 111
   },
   "Extra Reach": {
    "primitive": "Royal Legion",
@@ -672,7 +672,7 @@
     "range_bonus_in": 4,
     "charge_mod": 2
    },
-   "since_epoch": 110
+   "since_epoch": 111
   },
   "Fast": {
    "primitive": "Fast",
@@ -711,7 +711,7 @@
    "params": {
     "on6_ap": 2
    },
-   "since_epoch": 110
+   "since_epoch": 111
   },
   "Furious": {
    "primitive": "Furious",
@@ -729,7 +729,7 @@
    "params": {
     "hit_bonus": 1
    },
-   "since_epoch": 110
+   "since_epoch": 111
   },
   "Heavy Impact": {
    "primitive": "Heavy Impact",
@@ -740,7 +740,7 @@
     "ap": 1,
     "counts_as": "Impact"
    },
-   "since_epoch": 110
+   "since_epoch": 111
   },
   "Hero": {
    "primitive": "Hero",
@@ -848,7 +848,7 @@
     "ap_bonus": 1,
     "condition": "over_half_range"
    },
-   "since_epoch": 110
+   "since_epoch": 111
   },
   "Piercing Charge": {
    "primitive": "Piercing Assault",
@@ -858,7 +858,7 @@
     "ap_bonus": 1,
     "condition": "on_charge"
    },
-   "since_epoch": 110
+   "since_epoch": 111
   },
   "Precise": {
    "primitive": "Precise",
@@ -867,7 +867,7 @@
    "params": {
     "hit_bonus": 1
    },
-   "since_epoch": 110
+   "since_epoch": 111
   },
   "Precision Charge": {
    "primitive": "Shot Modifier",
@@ -889,7 +889,7 @@
     "threshold": 3,
     "bypass_regen": true
    },
-   "since_epoch": 110
+   "since_epoch": 111
   },
   "Regeneration": {
    "primitive": "Regeneration",
@@ -995,7 +995,7 @@
     "share_range_in": 12,
     "requires_not_shaken": true
    },
-   "since_epoch": 110
+   "since_epoch": 111
   },
   "Spell Amplifier": {
    "primitive": "Spell Amplifier",
@@ -1014,7 +1014,7 @@
     "casting_mod": 1,
     "requires_not_shaken": true
    },
-   "since_epoch": 110
+   "since_epoch": 111
   },
   "Spell Resistance": {
    "primitive": "Resistance",
@@ -1024,7 +1024,7 @@
     "ignore_target": 6,
     "ignore_target_spell": 2
    },
-   "since_epoch": 110
+   "since_epoch": 111
   },
   "Stealth": {
    "primitive": "Stealth",
@@ -1138,7 +1138,7 @@
     "strikes_last": true,
     "condition": "charging"
    },
-   "since_epoch": 110
+   "since_epoch": 111
   }
  },
  "factions": {
@@ -1188,7 +1188,7 @@
      "bypass_regen": false,
      "upgrades": "Bestial"
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Furious Aura": {
     "primitive": "Aura Channel",
@@ -1330,7 +1330,7 @@
      "reroll_save_sixes": true,
      "bypass_regen": false
     },
-    "since_epoch": 110
+    "since_epoch": 111
    }
   },
   "brute_clans": {
@@ -1649,7 +1649,7 @@
      "recover_target": 3,
      "upgrades": "Vale Oath"
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Fortified": {
     "primitive": "Fortified",
@@ -2072,7 +2072,7 @@
      "move_in": 6,
      "upgrades": "Harassing"
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Harassing": {
     "primitive": "Hit & Run",
@@ -2286,7 +2286,7 @@
      "place_die": "2d3",
      "upgrades": "Wave-Step"
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Fearless Aura": {
     "primitive": "Aura Channel",
@@ -2329,7 +2329,7 @@
     "params": {
      "place_d3_plus": 0
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Quick Shot": {
     "primitive": "Quick Shot",
@@ -2445,7 +2445,7 @@
      "ap_bonus": 1,
      "condition": "near_terrain"
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Enhanced Royal Warrior": {
     "primitive": "Surge",
@@ -2456,7 +2456,7 @@
      "extra_attack": true,
      "surge_low": 5
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Melee Slayer": {
     "primitive": "Melee Slayer",
@@ -2492,7 +2492,7 @@
     "params": {
      "extra_attack": true
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Quick Readjustment": {
     "primitive": "Indirect",
@@ -2509,7 +2509,7 @@
     "params": {
      "los_needs_hold": false
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Rapid Rush": {
     "primitive": "Rapid Rush",
@@ -2720,7 +2720,7 @@
      "needs_los": true,
      "place_roll": 4
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Precision Shooting Mark": {
     "primitive": "Utility Buff",
@@ -2765,7 +2765,7 @@
     "params": {
      "los_needs_hold": false
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Ranged Slayer": {
     "primitive": "Slayer",
@@ -2821,7 +2821,7 @@
      "wound_target": 6,
      "no_save": true
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Repel Ambushers": {
     "primitive": "Repel Ambushers",
@@ -3016,7 +3016,7 @@
     "params": {
      "los_needs_hold": false
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Rapid Charge": {
     "primitive": "Fast",
@@ -3142,7 +3142,7 @@
     "params": {
      "place_d3_plus": 1
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Enhanced Warden": {
     "primitive": "Fortified",
@@ -3151,7 +3151,7 @@
     "params": {
      "incoming_ap_reduction": 2
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Infiltrate": {
     "primitive": "Infiltrate",
@@ -3217,7 +3217,7 @@
      "condition": "over_half_range",
      "bypass_regen": false
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Stealth Aura": {
     "primitive": "Stealth",
@@ -3668,7 +3668,7 @@
      "bypass_regen": false,
      "upgrades": "Mischievous"
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Good Fighter": {
     "primitive": "Shot Modifier",
@@ -3896,7 +3896,7 @@
      "reroll_save_sixes": true,
      "bypass_regen": false
     },
-    "since_epoch": 110
+    "since_epoch": 111
    }
   },
   "halflings": {
@@ -3917,7 +3917,7 @@
      "condition": "above_half_strength",
      "bypass_regen": false
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Good Fighter": {
     "primitive": "Shot Modifier",
@@ -4224,7 +4224,7 @@
      "condition": "ranged_over",
      "over_in": 9.0
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Purge": {
     "primitive": "Purge",
@@ -4234,7 +4234,7 @@
      "ap_bonus": 2,
      "condition": "shaken_or_fatigued"
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Slayer": {
     "primitive": "Slayer",
@@ -4692,7 +4692,7 @@
      "rush_mod": 4,
      "upgrades": "Highborn"
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Fearless Aura": {
     "primitive": "Aura Channel",
@@ -5144,7 +5144,7 @@
      "range_in": 3.0,
      "requires_tough": true
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Precision Fighting Mark": {
     "primitive": "Utility Buff",
@@ -5346,7 +5346,7 @@
      "condition": "ranged_over",
      "over_in": 9.0
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Precision Debuff": {
     "primitive": "Utility Buff",
@@ -5368,7 +5368,7 @@
     "params": {
      "on6_ap": 3
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Shred": {
     "primitive": "Shred",
@@ -5453,7 +5453,7 @@
      "charge_mod": 4,
      "upgrades": "Lustbound"
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Lustbound": {
     "primitive": "Royal Legion",
@@ -5971,7 +5971,7 @@
      "range_bonus_in": 4,
      "charge_mod": 2
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Fortified": {
     "primitive": "Fortified",
@@ -6460,7 +6460,7 @@
      "condition": "ranged_over",
      "over_in": 9.0
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Ravage": {
     "primitive": "Ravage",
@@ -6561,7 +6561,7 @@
     "params": {
      "incoming_ap_reduction": 2
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Evasive": {
     "primitive": "Evasive",
@@ -6680,7 +6680,7 @@
     "params": {
      "on6_ap": 3
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Spell Accumulator": {
     "primitive": "Spell Accumulator",
@@ -6873,7 +6873,7 @@
      "condition": "above_half_strength",
      "bypass_regen": false
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Enhanced Plaguebound": {
     "primitive": "Regeneration",
@@ -6884,7 +6884,7 @@
      "all_models": true,
      "upgrades": "Plaguebound"
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Plaguebound": {
     "primitive": "Regeneration",
@@ -7123,7 +7123,7 @@
      "rush_mod": 4,
      "upgrades": "Scurry"
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Evasive": {
     "primitive": "Evasive",
@@ -7157,7 +7157,7 @@
     "params": {
      "range_bonus_in": 6
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Increased Shooting Range Aura": {
     "primitive": "Royal Legion",
@@ -7209,7 +7209,7 @@
     "params": {
      "los_needs_hold": false
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Reinforcement": {
     "primitive": "Reinforcement",
@@ -7485,7 +7485,7 @@
      "charge_mod": 4,
      "upgrades": "Lustbound"
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Hit & Run": {
     "primitive": "Hit & Run",
@@ -7689,7 +7689,7 @@
      "condition": "above_half_strength",
      "bypass_regen": false
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Enhanced Plaguebound": {
     "primitive": "Regeneration",
@@ -7700,7 +7700,7 @@
      "all_models": true,
      "upgrades": "Plaguebound"
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Fortified Growth": {
     "primitive": "Growth Markers",
@@ -7907,7 +7907,7 @@
      "ap_bonus": 2,
      "condition": "shaken_or_fatigued"
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Rapid Charge Aura": {
     "primitive": "Royal Legion",
@@ -8062,7 +8062,7 @@
      "extra_attack": true,
      "surge_low": 5
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Evasive": {
     "primitive": "Evasive",
@@ -8147,7 +8147,7 @@
      "needs_los": true,
      "place_roll": 4
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Precision Target": {
     "primitive": "Utility Buff",
@@ -8169,7 +8169,7 @@
     "params": {
      "extra_attack": true
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Primal": {
     "primitive": "Surge",
@@ -8257,7 +8257,7 @@
      "place_in": 6,
      "once_per_game": true
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Steadfast": {
     "primitive": "Steadfast",
@@ -8283,7 +8283,7 @@
     "params": {
      "place_in": 9.0
     },
-    "since_epoch": 110
+    "since_epoch": 111
    }
   },
   "shadow_stalkers": {
@@ -8312,7 +8312,7 @@
      "ap_bonus": 1,
      "condition": "above_half_strength"
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Disintegrate": {
     "primitive": "Disintegrate",
@@ -8662,7 +8662,7 @@
      "ap_bonus": 1,
      "condition": "above_half_strength"
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Hit & Run": {
     "primitive": "Hit & Run",
@@ -8722,7 +8722,7 @@
      "needs_los": true,
      "place_roll": 4
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Rending when Shooting Aura": {
     "primitive": "Utility Buff",
@@ -9177,7 +9177,7 @@
      "ignore_target": 5,
      "all_models": true
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Fast Aura": {
     "primitive": "Fast",
@@ -9266,7 +9266,7 @@
      "condition": "ranged_over",
      "over_in": 9.0
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Ravage": {
     "primitive": "Ravage",
@@ -9371,7 +9371,7 @@
      "ap_bonus": 1,
      "condition": "near_terrain"
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Destructive": {
     "primitive": "Destructive",
@@ -9398,7 +9398,7 @@
      "defense_bonus": 1,
      "terrain_within_in": 1
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Grounded Protection": {
     "primitive": "Regeneration",
@@ -9609,7 +9609,7 @@
      "ap_bonus": 2,
      "condition": "shaken_or_fatigued"
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Ranged Shrouding": {
     "primitive": "Ranged Shrouding",
@@ -9782,7 +9782,7 @@
      "defense_bonus": 1,
      "terrain_within_in": 1
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Grounded Protection": {
     "primitive": "Regeneration",
@@ -9957,7 +9957,7 @@
      "condition": "over_half_range",
      "bypass_regen": false
     },
-    "since_epoch": 110
+    "since_epoch": 111
    },
    "Speed Debuff": {
     "primitive": "Utility Buff",

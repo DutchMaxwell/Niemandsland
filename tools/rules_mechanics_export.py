@@ -393,7 +393,7 @@ SKIRMISH_SIBLING_ROWS = {
 }
 
 
-# The batch rows (plan SKIRMISH-CATALOGUE, epoch 110): [system, faction or "common" (the skirmish 3.6 folder), rule, sibling,
+# The batch rows (plan SKIRMISH-CATALOGUE, epoch 111): [system, faction or "common" (the skirmish 3.6 folder), rule, sibling,
 # epoch, placement (where the 3.6.1 books carry it: "unit" or "both" unit and weapon - read by the core's family test only),
 # the sibling's folder (it may still be the pre-3.6 name the skirmish book renamed)], one per line, each
 # a rule whose 3.6.1 skirmish text reads word for word like its sibling's (and like the 3.6.0 skirmish text where cached).
