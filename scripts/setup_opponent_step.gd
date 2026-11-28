@@ -7,6 +7,8 @@ signal change_requested(step: int)
 signal layout_requested
 signal create_requested
 
+const RAIL_W := 590.0   # sheet 03b: the rail card 590 px wide at 1920, the left column 1128 (the layout page's rail is wider)
+const RAIL_SHARE := 0.31
 const WHO := [
 	["solo", "Solo against NACHTMAHR", "The computer opponent builds its own list and plays by the rules.",
 		"<path d='M12 3l7 3v5.5c0 4.4-3 7.7-7 9.5-4-1.8-7-5.1-7-9.5V6z'/><path d='M9 11.5l2 2 4-4.5'/>"],
@@ -95,7 +97,7 @@ func setup(opponent: SetupOpponent, values: Array) -> void:
 func _place() -> void:
 	var compact := size.y < 800
 	var pad := maxf(28.0, size.x * 0.04)   # the setup's own margin, so the rows stand under its title (720p too)
-	var rail_w := 504.0 if compact else minf(684.0, size.x * 0.36)
+	var rail_w := 504.0 if compact else minf(RAIL_W, size.x * RAIL_SHARE)
 	_rail.custom_minimum_size.x = rail_w
 	_rail.position = Vector2(size.x - pad - rail_w, 100.0 if compact else 232.0)   # level with row 01 (sheet 03b)
 	left.position = Vector2(pad, 120.0 if compact else 232.0)

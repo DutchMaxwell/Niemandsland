@@ -231,3 +231,16 @@ func test_at_720p_the_rows_start_under_the_title() -> void:
 	var step := _step(MANIFEST, Vector2(1280, 720))
 	await get_tree().process_frame
 	assert_float((step.get("left") as Control).position.x).is_equal_approx(1280.0 * 0.04, 1.0)
+
+
+## Gap review 28.11. (sheet 03b): at 1920 x 1080 the rail card is 590 px wide and the left column about 1128 px, as drawn
+## (red before: a 684 px rail and a 1038 px left column).
+func test_the_rail_and_the_left_column_have_the_sheets_widths() -> void:
+	var step := _step()
+	for _i in 3:
+		await get_tree().process_frame
+	var rail := (step.get("_rail") as Control).get_global_rect()
+	var left := (step.get("left") as Control).get_global_rect()
+	assert_float(rail.size.x).override_failure_message("the rail is %d px" % int(rail.size.x)).is_between(585.0, 600.0)
+	assert_float(left.size.x).override_failure_message("the left column is %d px" % int(left.size.x)).is_greater_equal(1100.0)
+	assert_float(rail.position.x).is_greater(left.end.x)
