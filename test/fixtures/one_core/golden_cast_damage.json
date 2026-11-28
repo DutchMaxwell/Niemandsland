@@ -1991,7 +1991,7 @@
  "provenance": {
   "epoch": 109,
   "git_sha": "702fff0f3c6255d83ef339520859793a608b8377",
-  "registry_sha256": "e4d928ab597def765a29ba73ace633956e687d325f15359fd16a727073e00731",
+  "registry_sha256": "f722ecbc58a52e9dc7265a81f71408ef0361ff15d172992f8ddb002d1ac744e7",
   "registry_system": "gf"
  },
  "schema": "nml-golden-witness-v2"
