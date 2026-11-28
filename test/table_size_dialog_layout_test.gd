@@ -317,3 +317,10 @@ func test_the_rail_footprint_and_the_chosen_chip_read_as_sheet_03() -> void:
 	assert_object(chip.get_theme_color("font_color")).is_equal(HouseStyle.GOLD)
 	var other := (dialog._system_parts["aof"][4] as Node).get_child(0).get_child(0) as Label
 	assert_object(other.get_theme_color("font_color")).is_equal(HouseStyle.MUTED)
+
+
+## Sheet 03: Inches | Centimeters is one joined control (no rim of its own left of Centimeters).
+func test_the_unit_pair_is_one_control() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	var second := (dialog._unit_segments.get_child(1) as Button).get_theme_stylebox("normal") as StyleBoxFlat
+	assert_int(second.border_width_left + second.corner_radius_top_left).is_equal(0)

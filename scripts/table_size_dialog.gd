@@ -300,6 +300,7 @@ func _build_ui() -> void:
 	_unit_segments = HouseStyle.button_row(["Inches","Centimeters"],HouseStyle.SEGMENT,HouseStyle.H_CHIP)
 	_unit_segments.theme = HouseStyle.theme()
 	_unit_segments.size_flags_horizontal = Control.SIZE_SHRINK_END
+	HouseStyle.join_segments(_unit_segments)   # one frame round Inches | Centimeters (sheet 03 .seg)
 	for i in 2:
 		var segment := _unit_segments.get_child(i) as Button
 		segment.focus_mode = Control.FOCUS_ALL   # reachable by keyboard, as the dropdown was
