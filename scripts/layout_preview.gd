@@ -1,7 +1,8 @@
 class_name LayoutPreview
 extends Control
 ## The picture on step 04's rail: the table top-down on a 3-inch grid, the terrain cells in the layout editor's own
-## colours, the deployment bands of Front Line and the objective marks; for the ready-made table the theme's picture.
+## colours, the deployment bands of Front Line and the objective marks; for the ready-made table the theme's picture;
+## for a generated board (GEN-18) its levels top-down, its cover cells and ladders.
 ## Draws from a SetupLayout and redraws on its `changed`.
 
 const THEME_PICTURE := "res://assets/whats_new/borderland.webp"
@@ -12,8 +13,14 @@ const EditorGrid := preload("res://scripts/map_layout_grid.gd")
 const Terrain := preload("res://scripts/map_layout.gd").TerrainType   # the editor's own lines: the picture is its picture
 const DOTS := [Vector2(0.3, 0.3), Vector2(0.7, 0.45), Vector2(0.4, 0.75)]   # forest / dangerous texture in a cell
 
+const LOW := Color("1b262d")    # GEN-18: a board cell at ground level ...
+const HIGH := Color("c9cfc4")   # ... and at TOP_IN and above; levels between are shaded in between
+const TOP_IN := 12.0
+
 var layout: SetupLayout
 var tagline: Label
+var _board_code := ""   # GEN-18: the generated board the cached `_board_tiers` belong to
+var _board_tiers := {}
 
 
 func _init() -> void:
@@ -69,6 +76,9 @@ func _draw() -> void:
 	if layout.way == "theme":
 		draw_texture_rect(load(THEME_PICTURE), board, false)
 		return
+	if layout.way == "board":
+		_draw_board(board, feet)
+		return
 	draw_rect(board, HouseStyle.WELL)
 	var per_inch := board.size.x / (feet.x * INCH)
 	for x in range(0, int(feet.x * INCH) + 1, int(GRID)):
@@ -100,3 +110,48 @@ func _draw_cell(rect: Rect2, type: int, colour: Color) -> void:
 		Terrain.FOREST, Terrain.DANGEROUS:
 			for dot: Vector2 in DOTS:
 				draw_circle(rect.position + rect.size * dot, maxf(1.0, rect.size.x * 0.06), Color(HouseStyle.INK, 0.6))
+
+
+## GEN-18: the generated board's picture on `board` from its `boardgen_tiers` value `t`: per board cell (row-major) a
+## rect and its shade by height (`levels`), per ladder the two cell centres it joins (`ladders`).
+static func board_picture(t: Dictionary, board: Rect2) -> Dictionary:
+	var tiers: Dictionary = t.get("tiers", {})
+	var nx := int(tiers.get("nx", 0))
+	var heights: Array = tiers.get("level_in", [])
+	if nx == 0:
+		return {"levels": [], "ladders": []}
+	var cell := Vector2(board.size.x / nx, board.size.y / int(tiers.get("nz", 1)))
+	var levels := []
+	for i in heights.size():
+		var rect := Rect2(board.position + Vector2(i % nx, floori(i / float(nx))) * cell, cell)
+		levels.append([rect, LOW.lerp(HIGH, clampf(float(heights[i]) / TOP_IN, 0.0, 1.0))])
+	var ladders := []
+	for pair: Array in tiers.get("ladders", []):
+		ladders.append([(levels[int(pair[0])][0] as Rect2).get_center(), (levels[int(pair[1])][0] as Rect2).get_center()])
+	return {"levels": levels, "ladders": ladders}
+
+
+## GEN-18: the generated board top-down: its levels, its cover cells in the editor's colours, its ladders, the bands.
+func _draw_board(board: Rect2, feet: Vector2) -> void:
+	var code := GeneratedBoard.code(layout.board)
+	if code != _board_code:
+		_board_code = code
+		_board_tiers = GeneratedBoard.tiers(layout.board)
+	tagline.text = "TOP-DOWN · %s · %s × %s FT" % [code, String.num(feet.x).trim_suffix(".0"), String.num(feet.y).trim_suffix(".0")]
+	tagline.reset_size()
+	tagline.position = board.position + Vector2(HouseStyle.GAP_ROW, board.size.y - tagline.size.y - HouseStyle.GAP_ROW)
+	draw_rect(board, HouseStyle.WELL)
+	var pic := board_picture(_board_tiers, board)
+	for level: Array in pic.levels:
+		draw_rect(level[0], level[1])
+	var grid_n: int = layout.editor._calculate_grid_dimensions().x
+	for c: Array in _board_tiers.get("cells", []):
+		var type := int(c[2])
+		for rect in cell_rects([Vector2i(int(c[0]), int(c[1]))] as Array[Vector2i], grid_n, feet, board):
+			_draw_cell(rect, type, layout.editor.TERRAIN_COLORS.get(type, Color.TRANSPARENT))
+	for ladder: Array in pic.ladders:
+		draw_line(ladder[0], ladder[1], HouseStyle.GOLD, 2.0, true)
+	var band := FRONT_LINE * board.size.x / (feet.x * INCH)
+	for edge: float in [0.0, board.size.y - band]:
+		draw_rect(Rect2(board.position + Vector2(0, edge), Vector2(board.size.x, band)), Color(HouseStyle.ACCENT, 0.12))
+	draw_rect(board, HouseStyle.MUTED, false, 1.0)
