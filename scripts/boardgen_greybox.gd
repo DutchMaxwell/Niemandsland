@@ -570,6 +570,9 @@ func _apply_detail() -> void:
 		if on:
 			_attach_surfaces()   # a later switch up to Medium fetches them then
 	_queue_ground_bake()   # the detail changes the board's look: the bases follow
+	var fog := get_node_or_null("GroundFog") as BoardgenGroundFog
+	if fog != null:   # the lamps' spots show with the detail (BoardgenProps.apply_detail), so the fog's pools follow the shown ones: a board built before
+		fog.set_lamps(_lantern_points())   # it joined the table (every attach) handed its fog no lamp
 	BoardgenMood.apply(self, on and (layout_theme == BoardgenTheme.DEEPWORKS or layout_theme == BoardgenTheme.RUIN_TOWN), layout_theme == BoardgenTheme.RUIN_TOWN)   # the dim industrial light, board-scale SSAO, the grade and the model fill come with the finer look; the ruin town has its own dusk and only the grade
 
 

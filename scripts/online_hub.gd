@@ -53,7 +53,10 @@ func _init() -> void:
 	prepare_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	prepare_button.icon = MenuView._icon(&"go")
 	prepare_button.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	prepare_button.add_theme_constant_override(&"icon_max_width", 18)
+	prepare_button.add_theme_constant_override(&"icon_max_width", 22)
+	prepare_button.add_theme_font_size_override(&"font_size", HouseStyle.MENU_FONT_ACTION_BIG)   # sheet 02 .btn.primary.big
+	for state: StringName in [&"icon_normal_color", &"icon_hover_color", &"icon_pressed_color", &"icon_focus_color"]:
+		prepare_button.add_theme_color_override(state, HouseStyle.ON_GOLD)   # the chevron in the label's ink, not faint white
 	prepare_button.pressed.connect(_on_prepare)
 	create.get_child(0).add_child(prepare_button)
 	var note := _text("Your invitation code appears once you connect at the table.", HouseStyle.MENU_FONT_CAPTION,
@@ -66,10 +69,26 @@ func _init() -> void:
 	relay_line.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	relay_line.icon = MenuView._icon(&"go")
 	relay_line.add_theme_constant_override(&"icon_max_width", 14)
-	relay_line.text = "Relay server · " + InternetLobby.DEFAULT_RELAY_URL
+	relay_line.text = "Relay server ·"
 	relay_line.add_theme_color_override(&"font_color", HouseStyle.MUTED)
 	relay_line.pressed.connect(func() -> void: relay_field.visible = not relay_field.visible)
-	left.add_child(relay_line)
+	var relay_row := HBoxContainer.new()   # sheet 02 .adv: the words in Inter, the address in mono beside them
+	relay_row.add_theme_constant_override(&"separation", 0)
+	relay_row.add_child(relay_line)
+	var address := Button.new()
+	address.name = "RelayAddress"
+	address.flat = true
+	address.focus_mode = FOCUS_NONE   # one stop for the line: the words before it hold the focus
+	address.text = InternetLobby.DEFAULT_RELAY_URL
+	address.add_theme_font_override(&"font", HouseStyle.mono())
+	address.add_theme_font_size_override(&"font_size", HouseStyle.MENU_FONT_MONO)
+	address.add_theme_color_override(&"font_color", HouseStyle.MUTED)
+	address.pressed.connect(relay_line.pressed.emit)
+	for state: StringName in [&"normal", &"hover", &"pressed", &"focus"]:
+		address.add_theme_stylebox_override(state, StyleBoxEmpty.new())   # right after the words' dot, no button padding
+	relay_line.add_theme_font_size_override(&"font_size", HouseStyle.MENU_FONT_CAPTION)   # sheet 02 .adv: 15 px
+	relay_row.add_child(address)
+	left.add_child(relay_row)
 	relay_field = NetDialog.line_edit(InternetLobby.DEFAULT_RELAY_URL, InternetLobby.DEFAULT_RELAY_URL)
 	relay_field.visible = false
 	left.add_child(relay_field)
@@ -343,9 +362,7 @@ static func host_settings(player_name: String, relay_url: String, public: bool) 
 
 ## The create block's two gold corner brackets (top left, bottom right), as on the menu's Continue card.
 func _draw_corners(block: Control) -> void:
-	for corner: Array in [[Vector2.ONE, Vector2.ONE], [block.size - Vector2.ONE, -Vector2.ONE]]:
-		block.draw_line(corner[0], corner[0] + Vector2(14 * corner[1].x, 0), HouseStyle.GOLD, 1.5, true)
-		block.draw_line(corner[0], corner[0] + Vector2(0, 14 * corner[1].y), HouseStyle.GOLD, 1.5, true)
+	HouseStyle.draw_corner_brackets(block)
 
 
 ## Tab in reading order: the way back, the name, the check, Prepare table, the code, Join, the relay line, refresh,

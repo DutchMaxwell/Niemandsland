@@ -284,3 +284,36 @@ func test_the_import_finish_matches_sheet_04() -> void:
 	var chips: Array = labels.filter(func(l: Node) -> bool: return (l as Label).text == "Rules 3.6")
 	assert_bool(not chips.is_empty() and (chips[0] as Label).has_theme_stylebox_override("normal")).override_failure_message(
 		"no rimmed rules chip").is_true()
+
+
+## Gap review 28.11. b (sheet 04, left column): ASSIGN PLAYER stands above its pair, the pair is one joined 40 px group,
+## the sections keep the sheet's 24 px apart, "From clipboard" carries its icon and the sheet stands about 780 px high (810 drawn)
+## (red before: the eyebrow in line with the pair, two separate buttons, 10 px sections, no icon, a 705 px sheet).
+func test_the_left_column_keeps_the_rhythm_of_sheet_04() -> void:
+	_dlg._opponent_line.visible = true   # as at an offline table, where the sheet is measured
+	_dlg._fit_to(Vector2(1920, 1080))
+	for _i in 3:
+		await get_tree().process_frame
+	var eyebrow := _label("Assign player").get_global_rect()
+	var pair := _visible_segments()
+	var first := (pair[0] as Button).get_global_rect()
+	var second := (pair[1] as Button).get_global_rect()
+	assert_float(eyebrow.end.y).override_failure_message("ASSIGN PLAYER is not above its pair").is_less_equal(first.position.y)
+	assert_float(second.position.x).override_failure_message("the pair is not joined").is_equal_approx(first.end.x, 0.5)
+	assert_float(first.size.y).is_equal(40.0)
+	var clipboard := _button("From clipboard")
+	assert_float(eyebrow.position.y - clipboard.get_global_rect().end.y).override_failure_message(
+		"the sections are packed").is_greater_equal(22.0)
+	assert_object(clipboard.icon).override_failure_message("From clipboard has no icon").is_not_null()
+	var sheet := _dlg.find_child("Sheet", true, false) as Control
+	assert_float(sheet.size.y).override_failure_message("sheet %d px high" % sheet.size.y).is_greater_equal(760.0)
+
+
+## Gap review 28.11. b (sheet 04): with no army loaded "Import army" is one flat translucent gold fill; a rim of the same
+## translucent gold over the fill drew a light seam that read as focus on a button that cannot be pressed (red before:
+## a 1 px rim). The same holds for every disabled gold button of the house style.
+func test_the_disabled_import_button_has_no_rim() -> void:
+	assert_bool(_dlg.import_btn.disabled).is_true()
+	var box := _dlg.import_btn.get_theme_stylebox(&"disabled") as StyleBoxFlat
+	assert_int(box.border_width_bottom + box.border_width_left + box.border_width_top + box.border_width_right) \
+		.override_failure_message("the disabled Import army keeps a rim").is_equal(0)

@@ -31,6 +31,9 @@ const PAGE_ICONS := {
 static var _page_icons: Dictionary = {}
 ## The sheet's pages, in rail order. Controls not sorted onto a page yet live on "Lighting lab".
 const PAGES := ["Display", "Graphics", "Audio", "Gameplay", "Accessibility", "Lighting lab"]
+## Each settings page's heading in the menu, under its eyebrow: short, plain, about the table (sheet 05 draws Graphics).
+const PAGE_HEADINGS := {"Display": "How the screen fits", "Graphics": "How the table looks", "Audio": "What you hear",
+	"Gameplay": "How the game plays", "Accessibility": "Make it easier to read and play"}
 const FIRST_PAGE := "Display"
 ## The pages whose settings live in GraphicsSettings: they get "Reset this page". Audio has none yet (its start values
 ## have no names in audio_manager.gd); Lighting lab tunes the light controller.
@@ -696,6 +699,8 @@ func _apply_menu_layout() -> void:
 		_build_audio_rows()
 		_build_mixed_rows("Display")
 		_build_mixed_rows("Gameplay")
+		for page_name: String in ["Display", "Audio", "Gameplay", "Accessibility"]:
+			_add_page_heading(page_name)
 	for page_name: String in PAGES:
 		_style_page_button(_page_buttons[page_name] as Button, page_name)
 	_sync_page_ticks()
@@ -762,12 +767,7 @@ func _build_graphics_rows() -> void:
 	var eyebrow := HouseStyle.label("GRAPHICS", HouseStyle.EYEBROW)
 	page.add_child(eyebrow)
 	page.move_child(eyebrow, 0)
-	var heading := HouseStyle.label("How the table looks", HouseStyle.BODY)   # sheet 05's page heading
-	heading.name = "PageHeading"
-	heading.add_theme_font_override(&"font", HouseStyle.font(500))
-	heading.add_theme_font_size_override(&"font_size", HouseStyle.FONT_VALUE)
-	page.add_child(heading)
-	page.move_child(heading, 1)
+	_add_page_heading("Graphics")
 	for row_name: String in ["Quality", "Tilt-Shift (Depth of Field)", "Board Mist and Steam", "Combat Effects",
 			"Miniature Idle Motion", "Table frame"]:
 		var control: Control = _quality_row if row_name == "Quality" else frame if row_name == "Table frame" \
@@ -858,6 +858,17 @@ func _build_mixed_rows(page_name: String) -> void:
 	page.add_child(HouseStyle.label(page_name.to_upper(), HouseStyle.EYEBROW))
 	for row: Control in rows:
 		page.add_child(row)
+
+
+## A settings page's heading under its eyebrow (sheet 05: "How the table looks"), in the voice of PAGE_HEADINGS.
+func _add_page_heading(page_name: String) -> void:
+	var page := _page(page_name)
+	var heading := HouseStyle.label(str(PAGE_HEADINGS[page_name]), HouseStyle.BODY)
+	heading.name = "PageHeading"
+	heading.add_theme_font_override(&"font", HouseStyle.font(500))
+	heading.add_theme_font_size_override(&"font_size", HouseStyle.FONT_VALUE)
+	page.add_child(heading)
+	page.move_child(heading, 1)
 
 
 ## A slider and its value label side by side for a row's right column; the value in mono gold, without the name.

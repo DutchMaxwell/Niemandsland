@@ -33,6 +33,7 @@ var _file: FileDialog
 var _legend: HBoxContainer
 var _facts: Label
 var _copy: Button   # GEN-6: copies the generated board's code (way "board" only)
+var _paste: LineEdit   # GEN-17: a pasted board code lays that board (way "board" only)
 var _lines: VBoxContainer
 var _layout_row: Label
 var _again: Button
@@ -49,6 +50,7 @@ var kit_state: Callable
 var _kit := {"state": "not_used", "pct": 100}
 var _kit_seen := {"pct": -1, "at": 0.0}
 var _main_script: GDScript = null   # main.gd, loaded on a thread for its kit door
+const MAIN_SCRIPT := "res://scripts/main.gd"
 var _tool_cards: Array[PanelContainer] = []   # the tools and the two option cards: roomier from 800 px (sheet 03c)
 
 
@@ -273,6 +275,13 @@ func _build_rail(values: Array) -> void:
 	_copy.size_flags_horizontal = SIZE_SHRINK_END
 	_copy.pressed.connect(func() -> void: DisplayServer.clipboard_set(GeneratedBoard.code(_layout.board)))
 	facts_row.add_child(_copy)
+	_paste = LineEdit.new()
+	_paste.name = "PasteBoardCode"
+	_paste.placeholder_text = "Paste code"
+	_paste.custom_minimum_size.x = 150
+	_paste.add_theme_font_override(&"font", HouseStyle.mono())
+	_paste.text_submitted.connect(_on_code_pasted)
+	facts_row.add_child(_paste)
 	box.add_child(facts_row)
 	_lines = VBoxContainer.new()
 	box.add_child(_lines)
@@ -288,6 +297,14 @@ func _build_rail(values: Array) -> void:
 	create.pressed.connect(func() -> void: create_requested.emit())
 	HouseStyle.place_key_cap(create, HouseStyle.key_cap_on_gold("Enter"))
 	box.add_child(create)
+
+
+## GEN-17: a pasted board code lays that board; the note line under the cards says why not.
+func _on_code_pasted(text: String) -> void:
+	var why := _layout.use_code(text)
+	_note.text = why
+	if why.is_empty():
+		_paste.clear()
 
 
 func _refresh_rail() -> void:
@@ -306,6 +323,7 @@ func _refresh_rail() -> void:
 		_legend.add_child(name_label)
 	_facts.text = "%d PIECES · COVERAGE %.1f %%" % [facts.pieces, facts.coverage_pct]
 	_copy.visible = _layout.way == "board"
+	_paste.visible = _copy.visible
 	_legend.visible = _layout.way != "board"   # the board's own pieces are not editor pieces: no zero counts
 	if _layout.way == "board":
 		_facts.text = "BOARD " + GeneratedBoard.code(_layout.board)
@@ -363,7 +381,6 @@ func _way_card(way: String, title: String, caption: String, icon: StringName) ->
 ## GEN-13: main.gd's kit door. The menu has not loaded main.gd (a cold load holds the main thread ~6 s), so it is loaded on a
 ## thread first; until then the kit counts as "waiting" at 0 %.
 func _kit_door(kit_theme: String) -> Dictionary:
-	const MAIN_SCRIPT := "res://scripts/main.gd"
 	if _main_script == null:
 		var status := ResourceLoader.load_threaded_get_status(MAIN_SCRIPT)
 		if status == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
@@ -373,6 +390,14 @@ func _kit_door(kit_theme: String) -> Dictionary:
 			return {"state": "waiting", "pct": 0}
 		_main_script = (ResourceLoader.load_threaded_get(MAIN_SCRIPT) if status == ResourceLoader.THREAD_LOAD_LOADED else load(MAIN_SCRIPT)) as GDScript
 	return _main_script.call("board_kit_state", self, kit_theme)
+
+
+## A page that leaves while its thread still loads main.gd waits for that load: a game that quits meanwhile cut it,
+## and every script it compiled then failed to preload its shaders (~28 SCRIPT ERRORs at the quit). Leaving step 05
+## goes on to the table, which loads main.gd anyway.
+func _exit_tree() -> void:
+	if _main_script == null and ResourceLoader.load_threaded_get_status(MAIN_SCRIPT) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		_main_script = ResourceLoader.load_threaded_get(MAIN_SCRIPT) as GDScript
 
 
 ## GEN-13: the board card's caption tells the kit download, so it shows in the compact layout too.
