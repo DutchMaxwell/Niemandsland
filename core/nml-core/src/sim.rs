@@ -7982,6 +7982,20 @@ fn drop_banner_for_cause(
     let us = &statics[state.roster.profile[i]];
     let shown = &statics[state.roster.profile[morale_root(state, i, seams)]].name; // a lone hero's test is its host's
     let banner = ((state.morale_bonus[i] - us.ctx.morale_rating).max(0) - banner_gone(statics, state, i, seams)).max(0);
+    // Army books 3.6.1 (PENDING_EPOCH_EDITION_361): the Valiant family's +1 holds on any Morale Test while the unit has not
+    // activated and moved this round (no shot / charge gap, no cause qualifier). Its share is decided here; the rest of the
+    // Banner share keeps the core Banner's shooting-or-melee gate below.
+    let vt361 = if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361) { us.ctx.valiant_bonus.min(banner).max(0) } else { 0 };
+    let mut dropped361 = 0;
+    if vt361 > 0 && !(Ctx { moved_round: state.moved_round[i], act_moved_round: state.act_moved_round[i], round: state.round, ..Default::default() }).unmoved_this_round() {
+        ctx.morale_bonus -= vt361;
+        dropped361 = vt361;
+        let line = format!("[Banner] {}: no +{vt361} — it activated and moved this round (Valiant holds only while it has not)", us.name);
+        trace_rule("morale", "Banner", &line);
+        shot.log.push(line);
+        say_rule(tray, "banner", state.player[i], || format!("Banner: {shown} gets no +{vt361} — it activated and moved this round (Valiant holds only while it has not)"));
+    }
+    let banner = banner - vt361;
     if let Some(cause) = cause {
         // `EPOCH_75_TABLE_FIXES` (main.gd's cause branch): Bravery Aura has no shooting/melee
         // qualifier, so its share stays on a test any other rule forced; only the rest comes out.
@@ -8003,7 +8017,10 @@ fn drop_banner_for_cause(
             shot.log.push(format!("[Great Banner] {}: no +{} against {} (only shooting or melee)", us.name, great_banner, cause));
             say_rule(tray, "banner", state.player[i], || format!("Great Banner: {shown} gets no +{great_banner} against {cause} (only shooting or melee)"));
         }
-        return banner.max(0);
+        return banner.max(0) + dropped361;
+    }
+    if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361) {
+        return dropped361;
     }
     if !charged_by_enemy {
         // MOR-09b: the unit itself charged and lost. Melee caused the test, so

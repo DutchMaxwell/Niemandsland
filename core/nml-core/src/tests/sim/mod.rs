@@ -1841,6 +1841,7 @@ mod placed_move;
 pub(crate) mod volley_landings;
 mod dangerous_landing;
 mod door_morale_lines;
+mod edition361_valiant;
 mod hit_lines;
 mod save_lines;
 mod melee_lines_shaken;
