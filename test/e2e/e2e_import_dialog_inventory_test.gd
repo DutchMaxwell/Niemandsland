@@ -317,3 +317,19 @@ func test_the_disabled_import_button_has_no_rim() -> void:
 	var box := _dlg.import_btn.get_theme_stylebox(&"disabled") as StyleBoxFlat
 	assert_int(box.border_width_bottom + box.border_width_left + box.border_width_top + box.border_width_right) \
 		.override_failure_message("the disabled Import army keeps a rim").is_equal(0)
+
+
+## Gap review 28.11. b (sheet 04, details): the link's example is mono, "Need an opponent?" carries its shield, and the
+## columns and that line keep the sheet's air, so the sheet stands about 810 px high (red before: the example in Inter,
+## no shield, a 777 px sheet).
+func test_the_import_details_match_sheet_04() -> void:
+	_dlg._opponent_line.visible = true
+	_dlg._fit_to(Vector2(1920, 1080))
+	for _i in 3:
+		await get_tree().process_frame
+	var example := _label("e.g. https://army-forge.onepagerules.com/share?id=XXX")
+	assert_object(example.get_theme_font("font")).is_same(HouseStyle.mono())
+	assert_int(_dlg._opponent_line.find_children("*", "TextureRect", false, false).size()).override_failure_message(
+		"no shield before the line").is_equal(1)
+	var sheet := _dlg.find_child("Sheet", true, false) as Control
+	assert_float(sheet.size.y).override_failure_message("sheet %d px high" % sheet.size.y).is_greater_equal(795.0)
