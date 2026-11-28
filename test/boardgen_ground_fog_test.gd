@@ -88,3 +88,49 @@ func test_a_shown_model_clears_the_fog_round_its_base() -> void:
 	assert_float(fog.clearing_at(Vector2(5.0, 3.0))).is_equal(0.0)
 	var src := FileAccess.get_file_as_string("res://shaders/ruintown_groundfog.gdshader")
 	assert_str(src).contains("uniform sampler2D clear_tex")
+
+
+## A uniform of the fog: the material's value, else the shader's own default (parsed from its source).
+func _param(fog: BoardgenGroundFog, uniform_name: String) -> float:
+	var v: Variant = (fog.material_override as ShaderMaterial).get_shader_parameter(uniform_name)
+	if v != null:
+		return float(v)
+	var re := RegEx.create_from_string("uniform float " + uniform_name + " = ([0-9.]+);")
+	return float(re.search(FileAccess.get_file_as_string(FOG)).get_string(1))
+
+
+## The fog's top over the ground in mm at every point of a 64 x 64 grid over a 4 x 4 ft board, as the shader draws it:
+## top = top_m + (n - 0.5) x 2 x waver_m, n the two-octave lookup of the fog's own noise (sampled nearest).
+func _tops_mm(fog: BoardgenGroundFog) -> Array[float]:
+	var img := (fog.noise() as ImageTexture).get_image()
+	var size := Vector2(img.get_width(), img.get_height())
+	var at := func(uv: Vector2) -> float:
+		var p := Vector2(fposmod(uv.x, 1.0), fposmod(uv.y, 1.0)) * size
+		return img.get_pixel(mini(int(p.x), img.get_width() - 1), mini(int(p.y), img.get_height() - 1)).r
+	var top_m := _param(fog, "top_m")
+	var waver_m := _param(fog, "waver_m")
+	var out: Array[float] = []
+	var half := 0.6096
+	for i in 64:
+		for j in 64:
+			var xz := Vector2(-half + 2.0 * half * (i + 0.5) / 64.0, -half + 2.0 * half * (j + 0.5) / 64.0)
+			var n: float = at.call(xz * 7.0 + Vector2(0.27, 0.27)) * 0.65 + at.call(xz * 23.0 + Vector2(0.61, 0.61)) * 0.35
+			out.append((top_m + (n - 0.5) * 2.0 * waver_m) * 1000.0)
+	out.sort()
+	return out
+
+
+## D-FOG1 / the maintainer's "about 1 cm": the fog lies low on both themes - its top over the ground means 9-11 mm and stays
+## at or under 14 mm on 95 % of the board; the plane that carries it lies at or above the highest top.
+func test_the_fog_top_lies_at_about_one_centimetre() -> void:
+	var fog := _fog({"nx": 16, "nz": 16, "cell_in": 3.0})
+	var tops := _tops_mm(fog)
+	var mean := 0.0
+	for t in tops:
+		mean += t / tops.size()
+	var p95: float = tops[int(tops.size() * 0.95)]
+	print("FOG_TOP mean %.2f mm p95 %.2f mm max %.2f mm" % [mean, p95, tops[-1]])
+	assert_float(mean).override_failure_message("the fog top means %.1f mm, not about 10" % mean).is_between(9.0, 11.0)
+	assert_float(p95).override_failure_message("the fog top reaches %.1f mm on 5 %% of the board" % p95).is_less_equal(14.0)
+	var plane_mm := (fog.position.y - BoardgenGroundFog.GROUND_IN * BoardgenGroundFog.INCHES_TO_METERS) * 1000.0
+	assert_float(plane_mm).override_failure_message("the fog plane lies under the highest top").is_greater_equal(tops[-1] - 0.01)

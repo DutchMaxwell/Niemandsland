@@ -233,6 +233,21 @@ func test_at_720p_the_rows_start_under_the_title() -> void:
 	assert_float((step.get("left") as Control).position.x).is_equal_approx(1280.0 * 0.04, 1.0)
 
 
+## Gap review 28.11. (sheet 03b): at 1920 x 1080 the rail card is 590 px wide and the left column about 1128 px, as drawn
+## (red before: a 684 px rail and a 1038 px left column).
+func test_the_rail_and_the_left_column_have_the_sheets_widths() -> void:
+	var step := _step()
+	for _i in 3:
+		await get_tree().process_frame
+	var rail := (step.get("_rail") as Control).get_global_rect()
+	var left := (step.get("left") as Control).get_global_rect()
+	assert_float(rail.size.x).override_failure_message("the rail is %d px" % int(rail.size.x)).is_between(585.0, 600.0)
+	assert_float(left.size.x).override_failure_message("the left column is %d px" % int(left.size.x)).is_greater_equal(1100.0)
+	assert_float(rail.position.x).is_greater(left.end.x)
+	var solo := _card(step, "solo")
+	assert_float(solo.size.y).override_failure_message("the who card is %d px" % int(solo.size.y)).is_greater_equal(150.0)
+
+
 ## Gap review 28.11. (sheets 03b/03c .done .e): "Change" is a 15 px accent link in every folded row, as drawn (red before:
 ## 17 px buttons in rows 01-03, 16 px in the layout row).
 func test_the_change_links_are_15_px() -> void:
