@@ -11,7 +11,7 @@ fn save_target(r: &ShootResult) -> i64 {
 
 /// A Guarded Defense 4 unit at `epoch`, last moved in round `moved_round` of round 2.
 fn guarded(epoch: u32, moved_round: i64) -> Ctx {
-    Ctx { guarded: true, rules_epoch: epoch, moved_round, round: 2, guarded_charge_over_in: crate::combat::CHARGE_LONG_RANGE_IN,
+    Ctx { guarded: true, rules_epoch: epoch, moved_round, act_moved_round: moved_round, round: 2, guarded_charge_over_in: crate::combat::CHARGE_LONG_RANGE_IN,
           ..defender(4, 10) }
 }
 

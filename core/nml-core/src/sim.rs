@@ -4725,6 +4725,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     let grants = mods::chain_has_grants(state, i);
     // Wave 4 (port-entrenched) — the volley's def build is `ctx_live` (5168).
     c.moved_round = state.moved_round[i];
+    c.act_moved_round = state.act_moved_round[i];
     c.round = state.round;
     // SHO-17 — the Guarded charge leg's shared 6" gate; 0.0 below the epoch keeps the old read.
     if melee && rule_on(rules_epoch, EPOCH_73_V36) {
@@ -8626,10 +8627,12 @@ fn lone_hero_of(state: &State, ti: usize, seams: Seams) -> Option<usize> {
 /// joined heroes' too (their models are in the move paths, the stamp goes to the unit of each model).
 pub(crate) fn stamp_moved(state: &mut State, si: usize, hero_attach: bool, rules_epoch: u32) {
     state.moved_round[si] = state.round;
+    state.act_moved_round[si] = state.round;
     if hero_attach && rule_on(rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
         for h in state.attached[si].clone() {
             if state.alive[h] > 0 {
                 state.moved_round[h] = state.round;
+                state.act_moved_round[h] = state.round;
             }
         }
     }
@@ -11363,8 +11366,13 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
         for (i, m) in land.movers.iter().enumerate() {
             next.positions[m.unit][m.model] = geom::to_f64(land.end[i]);
         }
-        // Wave 4 (port-entrenched) — consolidation counts as moving.
+        // Wave 4 (port-entrenched) — consolidation counts as moving. Lead ruling R2 (3.6.1): only a move in the unit's
+        // OWN activation counts for the not-moved rules, so a winner that is not the active unit keeps its own stamp.
+        let own = next.act_moved_round.clone();
         stamp_moved(next, winner, seams.hero_attach, seams.rules_epoch);
+        if winner != si && !next.attached[si].contains(&winner) {
+            next.act_moved_round = own;
+        }
         if let (true, Some((tray, shot))) = (n > 0, dice) {
             shot.log.push(format!("Dangerous terrain: {name} takes one test for the whole unit ({n} dice)"));
             tray.owner_next(Some(winner));
@@ -12054,7 +12062,7 @@ fn resolve_with(
         // EPOCH_94_PARITY_BATCH: the table stamps an EXECUTED move; remember the chain's stamps and whether any model left its place.
         let chain: Vec<usize> = std::iter::once(si).chain(next.attached[si].iter().copied()
             .filter(|_| seams.hero_attach && p.len() == crate::activation::placed_chain_len(&next, si))).collect();
-        let stamps: Vec<(usize, i64)> = chain.iter().map(|&u| (u, next.moved_round[u])).collect();
+        let stamps: Vec<(usize, i64, i64)> = chain.iter().map(|&u| (u, next.moved_round[u], next.act_moved_round[u])).collect();
         let left_place = chain.iter().flat_map(|&u| next.positions[u].iter()).zip(p.iter())
             .any(|(a, b)| geom::length(geom::sub(geom::to_f32(*a), geom::to_f32(*b))) > 0.0005);
         // S1: a placement past the host's models moves the joined heroes with it (host first, then each hero in
@@ -12140,8 +12148,8 @@ fn resolve_with(
             }
         }
         if !left_place && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
-            for (u, round) in stamps {
-                next.moved_round[u] = round;
+            for (u, round, act) in stamps {
+                (next.moved_round[u], next.act_moved_round[u]) = (round, act);
             }
         }
     }

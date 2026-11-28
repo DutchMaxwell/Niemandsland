@@ -341,6 +341,8 @@ const EPOCH_106_CORE_TIERS := 106
 ## The core's `EPOCH_107_RUIN_LEDGES` (acts.rs, plan step 27-pre-R): from it a free ruin's floors are ledges to the core's
 ## move check. Nothing in the table gates on it; it mirrors the core's constant for the tests.
 const EPOCH_107_RUIN_LEDGES := 107
+## The core's `PENDING_EPOCH_EDITION_361` (acts.rs): from it the ledger carries `act_moved_round` (lead ruling R2).
+const PENDING_EPOCH_EDITION_361 := 110
 const SPAWN_PROFILES_EPOCH := 8
 
 static var _max := 5000
@@ -1184,6 +1186,11 @@ static func _ledger_of(u: GameUnit) -> Dictionary:
 	var moved_round := int(u.unit_properties.get("moved_round", -1))
 	if rules_epoch >= EPOCH_73_V36 and moved_round != -1:
 		ledger["moved_round"] = moved_round
+	# Lead ruling R2 (PENDING_EPOCH_EDITION_361): the round of the unit's last move in its OWN activation (the core's stamp,
+	# landed by CoreActivation) - the not-moved rules of the 3.6.1 books read it, not moved_round.
+	var act_moved := int(u.unit_properties.get("act_moved_round", -1))
+	if rules_epoch >= PENDING_EPOCH_EDITION_361 and act_moved != -1:
+		ledger["act_moved_round"] = act_moved
 	var markers := 0
 	for e in RulesRegistry.unit_rules_of_primitive(u, "Growth Markers"):
 		var rn := str((e as Dictionary)["name"]).to_snake_case()
