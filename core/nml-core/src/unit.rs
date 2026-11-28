@@ -645,6 +645,9 @@ pub struct Ctx {
     /// SHO-19 / SHO-19b — the Versatile pick ignores the 9"/6" distance gate at
     /// `EPOCH_73_V36` (Versatile Expert, Enhanced Watchborn).
     pub versatile_no_gate: bool,
+    /// Army books 3.6.1 (`"closest": true` on a carried Versatile Attack row's `next`: Versatile Warrior, Watchborn, Vinci
+    /// Tech): the pick pays only against the closest enemy (`target_closest`) instead of over 9"/6" (`versatile_gate_open`).
+    pub versatile_closest: bool,
     /// A live `grants_rule: "AP(+1) when shooting"` (Piercing Shooting Mark).
     pub pierce_shooting_grant: bool,
     /// A live `grants_rule: "AP(+1) in melee"` (Piercing Fighting Mark).
@@ -863,6 +866,12 @@ impl Ctx {
                 self.stealth_alias_penalty = 0;
             }
         }
+    }
+
+    /// Does the Versatile pick pay on an attack from `gap_in` (`gate_in` = the 9"/6" gate)? No gate (Expert, the Enhanced
+    /// forms), else 3.6.1's closest enemy for a `versatile_closest` bearer, else the old gap test.
+    pub fn versatile_gate_open(&self, gap_in: f64, gate_in: f64) -> bool {
+        self.versatile_no_gate || if self.versatile_closest { self.target_closest } else { gap_in > gate_in }
     }
 
     /// Does the Guarded family's +1 Defense open for an attack from `gap_in` (`gate_in` = its over-X gate)? Below 3.6.1
@@ -4051,13 +4060,20 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         let map = reg.rules_for(&p.game_system);
         p.special_rules.iter().chain(p.item_grants.iter()).any(|raw| {
             let n = base_rule_name(raw);
-            (n == "Versatile Expert" || n == "Enhanced Watchborn")
+            (n == "Versatile Expert" || n == "Enhanced Watchborn" || n == "Enhanced Versatile Warrior")
                 && map.lookup(&p.faction_folder, &n).is_some_and(|e| e.param_b("no_gate_v36"))
         })
     };
     // EPOCH_96_PARITY_BATCH: Enhanced Vinci Tech on a Vinci Tech bearer makes the one pick "always".
     let versatile_no_gate = versatile_no_gate || (rule_on(rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH)
         && unit_rule_active(reg, p, "Enhanced Vinci Tech") && unit_rule_active(reg, p, "Vinci Tech"));
+    let versatile_closest = {
+        let map = reg.rules_for(&p.game_system);
+        p.special_rules.iter().chain(p.item_grants.iter()).any(|raw| {
+            map.lookup(&p.faction_folder, &base_rule_name(raw))
+                .is_some_and(|e| e.primitive.as_deref() == Some("Versatile Attack") && e.param_b("closest"))
+        })
+    };
     let evasive_on = most_models_family_on(p, "Evasive", rules_epoch) || !evasive_boost.is_empty();
     trace_stamp(trace73 && evasive_on, "evasive-stamp",
         if evasive_boost.is_empty() { "Evasive" } else { evasive_boost },
@@ -4298,6 +4314,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         versatile_latched: false,
         versatile_defer: false,
         versatile_no_gate,
+        versatile_closest,
         pierce_shooting_grant: false,
         pierce_melee_grant: false,
         pierce_assault_grant: false,
