@@ -333,3 +333,10 @@ func test_the_unit_pair_stands_in_the_size_row_from_900_px() -> void:
 	var small := await _open(Vector2i(1280, 720))
 	await get_tree().process_frame
 	assert_bool(small._unit_segments.get_parent() == small._unit_option.get_parent()).is_true()
+
+
+## Sheet 03: Inches | Centimeters is one joined control (no rim of its own left of Centimeters).
+func test_the_unit_pair_is_one_control() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	var second := (dialog._unit_segments.get_child(1) as Button).get_theme_stylebox("normal") as StyleBoxFlat
+	assert_int(second.border_width_left + second.corner_radius_top_left).is_equal(0)

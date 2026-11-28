@@ -333,3 +333,15 @@ func test_the_import_details_match_sheet_04() -> void:
 		"no shield before the line").is_equal(1)
 	var sheet := _dlg.find_child("Sheet", true, false) as Control
 	assert_float(sheet.size.y).override_failure_message("sheet %d px high" % sheet.size.y).is_greater_equal(795.0)
+
+
+## The player pair is one joined control (sheet 04 .seg): the second segment has no rim of its own on the left and no
+## round inner corner; a third seat joins the frame as its last segment.
+func test_the_player_pair_is_one_control() -> void:
+	var pair := _visible_segments()
+	var second := (pair[1] as Button).get_theme_stylebox(&"normal") as StyleBoxFlat
+	assert_int(second.border_width_left + second.corner_radius_top_left).is_equal(0)
+	_dlg.set_player(3)
+	var three := _visible_segments()
+	var middle := (three[1] as Button).get_theme_stylebox(&"normal") as StyleBoxFlat
+	assert_int(middle.corner_radius_top_right).is_equal(0)
