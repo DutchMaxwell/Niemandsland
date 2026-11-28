@@ -6905,6 +6905,20 @@
      "ignore_target_spell_v36": 2,
      "ignore_over_in": 9.0,
      "ignore_over_in_charge": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 6,
+      "ignore_target_spell": 4,
+      "all_models": true,
+      "ignore_target_spell_v36": 2,
+      "ignore_over_in": 9.0,
+      "ignore_over_in_charge": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Knightborn": {
@@ -7115,6 +7129,20 @@
      "ignore_target_spell_v36": 2,
      "ignore_over_in": 9.0,
      "ignore_over_in_charge": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 6,
+      "ignore_target_spell": 4,
+      "all_models": true,
+      "ignore_target_spell_v36": 2,
+      "ignore_over_in": 9.0,
+      "ignore_over_in_charge": 6.0,
+      "unmoved": true
+     }
     }
    }
   },
@@ -7164,6 +7192,20 @@
      "ignore_target_spell_v36": 2,
      "ignore_over_in": 9.0,
      "ignore_over_in_charge": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 6,
+      "ignore_target_spell": 4,
+      "all_models": true,
+      "ignore_target_spell_v36": 2,
+      "ignore_over_in": 9.0,
+      "ignore_over_in_charge": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Knightborn": {
@@ -7393,6 +7435,20 @@
      "ignore_target_spell_v36": 2,
      "ignore_over_in": 9.0,
      "ignore_over_in_charge": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 6,
+      "ignore_target_spell": 4,
+      "all_models": true,
+      "ignore_target_spell_v36": 2,
+      "ignore_over_in": 9.0,
+      "ignore_over_in_charge": 6.0,
+      "unmoved": true
+     }
     }
    }
   },
