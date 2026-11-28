@@ -3860,8 +3860,7 @@ func _solo_apply_mission_if_chosen() -> void:
 	SoloController.mission_reset(str(mission.get("scoring", "end")), (mission.get("vp", {}) as Dictionary), mmeta)
 	if terrain_overlay != null and table != null:
 		var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")), _deploy_board_in())
-		var resolved: Array = MissionCatalog.marker_positions(mission, style,
-			table.table_size.x * 12.0, table.table_size.y * 12.0)
+		var resolved: Array = mission_markers(mission, style)
 		if not resolved.is_empty():
 			var obj_world: Array = []
 			for rp in resolved:
@@ -3874,6 +3873,20 @@ func _solo_apply_mission_if_chosen() -> void:
 			terrain_overlay.update_objectives(obj_world)
 	# Maintainer policy (2026-07-19): every applied rule surfaces in the battle log.
 	_log_rule_event(BattleLog.Category.GENERAL, "Mission: %s" % MissionCatalog.display_name(_solo_mission_id), true)
+
+
+## GEN-20: the mission's fixed markers (table-centred inches) from the core's one placement, which moves a marker off
+## the solid cells of the generated board on the table; the catalog's GDScript copy without the core.
+func mission_markers(mission: Dictionary, style: Dictionary) -> Array:
+	var w: float = table.table_size.x * 12.0
+	var d: float = table.table_size.y * 12.0
+	if not ClassDB.class_exists("NmlCore"):
+		return MissionCatalog.marker_positions(mission, style, w, d)
+	var mk: Dictionary = mission.get("markers", {})
+	var pts: PackedVector2Array = (ClassDB.instantiate("NmlCore") as Object).call("mission_marker_positions",
+		str(mk.get("placement", "alternate")), float(mk.get("edge_in", 12.0)), JSON.stringify(style), w, d,
+		JSON.stringify(AiActRecorder.tiers_of_board(generated_board())))
+	return Array(pts)
 
 
 ## "Deploy AI army" (goal 001 P2b): run the official OPR AI deployment for the designated army — the
