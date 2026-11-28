@@ -231,3 +231,17 @@ func test_at_720p_the_rows_start_under_the_title() -> void:
 	var step := _step(MANIFEST, Vector2(1280, 720))
 	await get_tree().process_frame
 	assert_float((step.get("left") as Control).position.x).is_equal_approx(1280.0 * 0.04, 1.0)
+
+
+## Gap review 28.11. (sheets 03b/03c .done .e): "Change" is a 15 px accent link in every folded row, as drawn (red before:
+## 17 px buttons in rows 01-03, 16 px in the layout row).
+func test_the_change_links_are_15_px() -> void:
+	var step := _step()
+	await get_tree().process_frame
+	var sizes: Array = []
+	for n: Node in step.find_children("*", "", true, false):
+		if (n is Button or n is Label) and str(n.get("text")).strip_edges() == "Change":
+			sizes.append((n as Control).get_theme_font_size(&"font_size"))
+	assert_array(sizes).override_failure_message("Change sizes: %s" % [sizes]).is_not_empty()
+	for px: int in sizes:
+		assert_int(px).is_equal(15)

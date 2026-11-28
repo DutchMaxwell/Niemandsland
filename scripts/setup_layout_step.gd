@@ -519,6 +519,7 @@ static func folded_row(index: int, step_name: String, value: String, on_change: 
 	change.focus_mode = FOCUS_ALL
 	change.size_flags_horizontal = SIZE_SHRINK_END
 	change.add_theme_color_override(&"font_color", HouseStyle.ACCENT)
+	change.add_theme_font_size_override(&"font_size", HouseStyle.MENU_FONT_CAPTION)   # sheets 03b/03c .done .e: 15 px
 	change.pressed.connect(func() -> void: on_change.call())
 	row.add_child(change)
 	return HouseStyle.card(row)

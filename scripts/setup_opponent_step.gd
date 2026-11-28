@@ -137,7 +137,7 @@ func _layout_link(way: String) -> Button:
 	name_label.size_flags_horizontal = SIZE_EXPAND_FILL
 	line.add_child(name_label)
 	line.add_child(SetupLayoutStep._text(way, 18, HouseStyle.font(400), HouseStyle.INK))
-	line.add_child(SetupLayoutStep._text("Change", 16, HouseStyle.font(400), HouseStyle.ACCENT))
+	line.add_child(SetupLayoutStep._text("Change", HouseStyle.MENU_FONT_CAPTION, HouseStyle.font(400), HouseStyle.ACCENT))
 	for label: Label in line.get_children():
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_layout_row.add_child(line)
