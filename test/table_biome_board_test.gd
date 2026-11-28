@@ -37,3 +37,29 @@ func test_any_other_child_of_the_table_keeps_the_landscape() -> void:
 	assert_bool(presenter.should_dress()).is_true()
 	table.remove_child(board)
 	board.free()
+
+
+class FakeMain extends Node:
+	var atmospheric_clouds := Node3D.new()
+
+
+## LOOKGEN: the game's white ground mist (atmospheric_clouds, 4-6 mm over the table) floated over a generated board's floors as
+## cloud puffs (Tiefwerk: the table is not dressed, so nothing hid it). It is off while a board of either kind lies on the table,
+## dressed or not, and comes back when the board leaves.
+func test_the_table_ground_mist_is_off_while_a_generated_board_lies_on_the_table() -> void:
+	for group: String in [TableBiomePresenter.HIDES_LANDSCAPE_GROUP, TableBiomePresenter.HIDES_WORLD_GROUP]:
+		var table: Node3D = auto_free(TableScript.new())
+		var presenter := _presenter(table)
+		presenter.enabled = false   # an undressed table (Tiefwerk at every preset, the town at Low)
+		var main: FakeMain = auto_free(FakeMain.new())
+		auto_free(main.atmospheric_clouds)
+		presenter.set("_main", main)
+		var board := Node3D.new()
+		board.add_to_group(group)
+		table.add_child(board)
+		await presenter.rebuild()
+		assert_bool(main.atmospheric_clouds.visible).override_failure_message("the white ground mist floats over the board (%s)" % group).is_false()
+		table.remove_child(board)
+		board.free()
+		await presenter.rebuild()
+		assert_bool(main.atmospheric_clouds.visible).override_failure_message("the ground mist did not come back after the board left (%s)" % group).is_true()

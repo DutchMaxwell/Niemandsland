@@ -22681,12 +22681,22 @@ func apply_generated_board(record: Dictionary) -> bool:
 
 
 ## The release door's laying without its checks (the test door's too): frees a standing board, draws `record`'s, keeps it.
+## GEN-15: the kept record carries its board's layout JSON (`layout`; a record that brings one keeps it), so a save or a
+## peer whose generator makes another board of the seed still lays this one; `from_layout` lays the carried layout.
 func _lay_generated_board(record: Dictionary) -> bool:
 	if _board_look != null and is_instance_valid(_board_look):
 		_board_look.queue_free()
-	var layout: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("boardgen_layout_themed", int(record["seed"]), str(record["theme"]))
+	var core := ClassDB.instantiate("NmlCore") as Object
+	var layout: Dictionary = core.call("boardgen_layout_of", str(record.get("layout", ""))) if bool(record.get("from_layout", false)) \
+		else core.call("boardgen_layout_themed", int(record["seed"]), str(record["theme"]))
+	if not layout.has("cells"):   # a carried text that is no layout
+		_board_look = null
+		_board_record = {}
+		return false
 	_board_look = BoardgenGreybox.attach(table, layout)
 	_board_record = record.duplicate()
+	if not _board_record.has("layout"):
+		_board_record["layout"] = JSON.stringify(layout)
 	return _board_look != null
 
 
@@ -22701,6 +22711,11 @@ func restore_generated_board(record: Dictionary) -> void:
 		return
 	var refused := GeneratedBoard.verify(record)   # GEN-11: another build's board is not laid, and says so
 	if not refused.is_empty():
+		var carried := record.duplicate()   # GEN-15: ... unless the table carries its layout: then that board is laid
+		carried["from_layout"] = true
+		if not str(record.get("layout", "")).is_empty() and _lay_generated_board(carried):
+			print("[Board] %s Laid from the layout the table carries." % refused)
+			return
 		print("[Board] " + refused)
 		_show_toast(refused)
 		restore_generated_board({})

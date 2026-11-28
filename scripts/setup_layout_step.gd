@@ -50,6 +50,7 @@ var kit_state: Callable
 var _kit := {"state": "not_used", "pct": 100}
 var _kit_seen := {"pct": -1, "at": 0.0}
 var _main_script: GDScript = null   # main.gd, loaded on a thread for its kit door
+const MAIN_SCRIPT := "res://scripts/main.gd"
 var _tool_cards: Array[PanelContainer] = []   # the tools and the two option cards: roomier from 800 px (sheet 03c)
 
 
@@ -380,7 +381,6 @@ func _way_card(way: String, title: String, caption: String, icon: StringName) ->
 ## GEN-13: main.gd's kit door. The menu has not loaded main.gd (a cold load holds the main thread ~6 s), so it is loaded on a
 ## thread first; until then the kit counts as "waiting" at 0 %.
 func _kit_door(kit_theme: String) -> Dictionary:
-	const MAIN_SCRIPT := "res://scripts/main.gd"
 	if _main_script == null:
 		var status := ResourceLoader.load_threaded_get_status(MAIN_SCRIPT)
 		if status == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
@@ -390,6 +390,14 @@ func _kit_door(kit_theme: String) -> Dictionary:
 			return {"state": "waiting", "pct": 0}
 		_main_script = (ResourceLoader.load_threaded_get(MAIN_SCRIPT) if status == ResourceLoader.THREAD_LOAD_LOADED else load(MAIN_SCRIPT)) as GDScript
 	return _main_script.call("board_kit_state", self, kit_theme)
+
+
+## A page that leaves while its thread still loads main.gd waits for that load: a game that quits meanwhile cut it,
+## and every script it compiled then failed to preload its shaders (~28 SCRIPT ERRORs at the quit). Leaving step 05
+## goes on to the table, which loads main.gd anyway.
+func _exit_tree() -> void:
+	if _main_script == null and ResourceLoader.load_threaded_get_status(MAIN_SCRIPT) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		_main_script = ResourceLoader.load_threaded_get(MAIN_SCRIPT) as GDScript
 
 
 ## GEN-13: the board card's caption tells the kit download, so it shows in the compact layout too.

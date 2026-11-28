@@ -9,7 +9,7 @@ render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabl
 uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 uniform float ground_y = 0.0;      // world y of the ground (m)
-uniform float top_m = 0.014;       // mean fog top over the ground (m)
+uniform float top_m = 0.010;       // mean fog top over the ground (m): about 1 cm (BoardgenGroundFog.TOP_M sets it)
 uniform float waver_m = 0.005;     // how far the top wavers (m)
 uniform float scale_m = 0.0076;    // density falls by e every scale_m upwards (a soft top)
 uniform float density = 30.0;      // extinction per metre at the ground
