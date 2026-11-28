@@ -113,8 +113,8 @@ func _place() -> void:
 				row.add_theme_stylebox_override(&"panel", tight)
 	_head.custom_minimum_size.y = 40 if compact else 72
 	for card: Button in _cards.values():
-		card.custom_minimum_size.y = 96 if compact else 132
-		(card.get_child(0).get_child(1) as Label).add_theme_font_size_override(&"font_size", 16 if compact else 20)
+		card.custom_minimum_size.y = 96 if compact else 150   # sheet 03b .w: 150 px, the name at 22 px
+		(card.get_child(0).get_child(1) as Label).add_theme_font_size_override(&"font_size", 16 if compact else 22)
 		(card.get_child(0).get_child(2) as Control).visible = not compact   # the caption
 	SetupLayoutStep.fit_rail_lines(_rail, compact)
 	_keys.position = Vector2(pad, size.y - (44.0 if compact else 60.0))

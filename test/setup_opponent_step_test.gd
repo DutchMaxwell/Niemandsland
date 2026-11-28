@@ -244,3 +244,5 @@ func test_the_rail_and_the_left_column_have_the_sheets_widths() -> void:
 	assert_float(rail.size.x).override_failure_message("the rail is %d px" % int(rail.size.x)).is_between(585.0, 600.0)
 	assert_float(left.size.x).override_failure_message("the left column is %d px" % int(left.size.x)).is_greater_equal(1100.0)
 	assert_float(rail.position.x).is_greater(left.end.x)
+	var solo := _card(step, "solo")
+	assert_float(solo.size.y).override_failure_message("the who card is %d px" % int(solo.size.y)).is_greater_equal(150.0)
