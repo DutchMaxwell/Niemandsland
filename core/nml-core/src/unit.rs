@@ -836,6 +836,32 @@ pub struct Ctx {
 }
 
 impl Ctx {
+    /// Army-book edition 3.6.1 (`acts::PENDING_EPOCH_EDITION_361`): the defensive army rules hold "as long as they haven't
+    /// activated and moved during their activation this round" instead of "when shot/charged from over 9"/6" away" - ONE
+    /// source for that test: this unit's own last executed move (`moved_round`, stamped by `ctx_live`) is not this round.
+    pub fn unmoved_this_round(&self) -> bool {
+        self.moved_round != self.round
+    }
+
+    /// Does the Guarded family's +1 Defense open for an attack from `gap_in` (`gate_in` = its over-X gate)? Below 3.6.1
+    /// the gap must clear the gate; from it, the unit must not have activated and moved this round (any gap).
+    pub fn guarded_gap_open(&self, gap_in: f64, gate_in: f64) -> bool {
+        if rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361) {
+            self.unmoved_this_round()
+        } else {
+            gap_in > gate_in
+        }
+    }
+
+    /// The Guarded line's reason: the old over-X gap, or (3.6.1) the unit's not-moved state.
+    pub fn guarded_why(&self, verb: &str, gate_in: f64) -> String {
+        if rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361) {
+            "has not activated and moved this round".to_string()
+        } else {
+            format!("{verb} from over {}\"", gate_in as i64)
+        }
+    }
+
     /// Does a bypass (Bane, Rending, Unstoppable, ...) skip this unit's ignore roll? From `EPOCH_82_IGNORE_BY_NAME` only a roll of the
     /// group named Regeneration is skipped, so a unit whose ignore rules carry other names still rolls the bypassed wounds. Below it
     /// (and for a unit with no roll at all, where the answer changes nothing) the bypass skips the whole folded roll, as it always did.
