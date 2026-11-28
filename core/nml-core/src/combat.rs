@@ -879,7 +879,7 @@ pub fn profile_ev(
         !pierce
             && def.guarded
             && guarded_over_in > 0.0
-            && dist_in > guarded_over_in
+            && def.guarded_gap_open(dist_in, guarded_over_in)
             && !def.sturdy_boost_gates_guarded,
         def.def_floor(),
     );

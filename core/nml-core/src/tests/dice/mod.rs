@@ -409,6 +409,7 @@
 // fixtures every family shares stay here, in the module root.
     mod clan_warrior;
 mod deadly_wipe_to_hit;
+mod edition361_guarded;
 mod entrenched;
 mod modifier_sum;
     mod fortified;

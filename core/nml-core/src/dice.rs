@@ -967,10 +967,10 @@ fn piercing_assault_grant_cond() -> CondAp {
 /// the announce, so the door's volley says it there (`sim.rs`, `Ctx::guarded_said`); a volley with no announce (the Strafing move-through)
 /// still says it from the fold.
 pub(crate) fn say_guarded(tray: &mut Tray, def: &Ctx, def_owner: &str, mod_dist_in: f64) {
-    if def.guarded && mod_dist_in > LONG_RANGE_IN && !def.sturdy_boost_gates_guarded {
+    if def.guarded && def.guarded_gap_open(mod_dist_in, LONG_RANGE_IN) && !def.sturdy_boost_gates_guarded {
         let saves = guarded_defense(shielded_defense(def.defense, def.shielded_bonus(), def.def_floor()), true, def.def_floor());
-        say_rule(tray, "guarded", def.side, || format!("{def_owner} ({}): shot from over {}\" — +1 Defense (saves on {}+)",
-            def.guarded_name, LONG_RANGE_IN as i64, saves.clamp(BEST_HIT_TARGET, 6)));
+        say_rule(tray, "guarded", def.side, || format!("{def_owner} ({}): {} — +1 Defense (saves on {}+)",
+            def.guarded_name, def.guarded_why("shot", LONG_RANGE_IN), saves.clamp(BEST_HIT_TARGET, 6)));
     }
 }
 
@@ -2333,7 +2333,7 @@ pub(crate) fn resolve_volley_with_pick_label(
             } else if att.versatile_defer {
                 // EPOCH_94_PARITY_BATCH: the activation's first eligible shot decides on the number it rolls at (the table's
                 // `to_hit` after every modifier), the Defense after the Guarded fold (`shot_base`) and AP with the Unpredictable bonus.
-                let guarded = def.guarded && mod_dist_in > LONG_RANGE_IN && !def.sturdy_boost_gates_guarded;
+                let guarded = def.guarded && def.guarded_gap_open(mod_dist_in, LONG_RANGE_IN) && !def.sturdy_boost_gates_guarded;
                 let best = versatile_best_mode(
                     target,
                     guarded_defense(shielded_defense(def.defense, def.shielded_bonus(), def.def_floor()), guarded, def.def_floor()),
@@ -2635,7 +2635,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         // shielded half, the guarded leg's MAX reading is already on the
         // table, so the second -1 must not stack (the Fortified pair's shape
         // at :329-333).
-        let guarded_applies = def.guarded && mod_dist_in > LONG_RANGE_IN && !def.sturdy_boost_gates_guarded;
+        let guarded_applies = def.guarded && def.guarded_gap_open(mod_dist_in, LONG_RANGE_IN) && !def.sturdy_boost_gates_guarded;
         base = guarded_defense(base, guarded_applies && !pierce, def.def_floor());
         shielded_alias_fired |= def.shielded && def.shielded_alias != ShieldedAlias::None;
         if !defense_token_fired {
@@ -3870,14 +3870,14 @@ pub fn resolve_melee_leg_wipe(
             // SHO-17: the charge leg reads the 6" gate stamped on the defender's context; 0.0 below
             // the epoch keeps the old over-9" reading (with `tray_exact`) byte-identical.
             let gate_in = if def.guarded_charge_over_in > 0.0 { def.guarded_charge_over_in } else { LONG_RANGE_IN };
-            let over9 = def.guarded && charge_from_in > gate_in && !def.sturdy_boost_gates_guarded;
+            let over9 = def.guarded && def.guarded_gap_open(charge_from_in, gate_in) && !def.sturdy_boost_gates_guarded;
             let applies = over9 && (tray_exact || def.guarded_charge_over_in > 0.0);
             if over9 && !applies {
                 out.mark("guarded_over9");
             }
             if over9 && applies && def.guarded_charge_over_in > 0.0 {
                 let rule = if def.guarded_name.is_empty() { "Guarded" } else { def.guarded_name };
-                out.log.push(format!("{rule}: {def_owner} charged from over {}in — +1 Defense", gate_in as i64));
+                out.log.push(format!("{rule}: {def_owner} {} — +1 Defense", def.guarded_why("charged", gate_in).replace('"', "in")));
             }
             let pierce = pierce_ignores(p, sh.att);
             if pierce {
@@ -4365,7 +4365,7 @@ pub fn impact_saves_with_tray(
     let (over9, epoch_gate) = match charge {
         None => (def.guarded, false),
         Some((gap_in, _)) => {
-            let over = def.guarded && gap_in > gate_in && !def.sturdy_boost_gates_guarded;
+            let over = def.guarded && def.guarded_gap_open(gap_in, gate_in) && !def.sturdy_boost_gates_guarded;
             (over, over && def.guarded_charge_over_in > 0.0)
         }
     };
@@ -4373,7 +4373,7 @@ pub fn impact_saves_with_tray(
     if over9 && !exact { out.mark("guarded_over9"); }
     if epoch_gate {
         let rule = if def.guarded_name.is_empty() { "Guarded" } else { def.guarded_name };
-        out.log.push(format!("{rule}: {def_owner} charged from over {}in — +1 Defense", gate_in as i64));
+        out.log.push(format!("{rule}: {def_owner} {} — +1 Defense", def.guarded_why("charged", gate_in).replace('"', "in")));
     }
     let bare = ShootProfile { ap, ..Default::default() };
     let sd = guarded_defense(shielded_defense(def.defense, def.shielded_bonus(), def.def_floor()), exact, def.def_floor());
