@@ -669,6 +669,23 @@ func test_the_menus_rail_is_set_off_and_graphics_has_its_heading() -> void:
 	var box := column.get_theme_stylebox(&"panel") as StyleBoxFlat if column != null else null
 	assert_bool(box != null and box.border_width_right >= 1 and box.bg_color.a > 0.0).override_failure_message(
 		"the rail is not set off").is_true()
-	var heading := _panel.find_child("PageHeading", true, false) as Label
+	var heading := (_panel._page("Graphics") as Node).get_node_or_null("PageHeading") as Label
 	assert_str(heading.text if heading != null else "").is_equal("How the table looks")
+	_panel.set_modal(false)
+
+
+## Gap review 28.11. b (sheet 05): every settings page in the menu carries a heading under its eyebrow, in the voice of the
+## sheet's "How the table looks" (red before: only Graphics had one).
+func test_every_menu_page_has_its_heading_under_the_eyebrow() -> void:
+	_panel.set_modal(true)
+	await get_tree().process_frame
+	var expected := {"Display": "How the screen fits", "Graphics": "How the table looks", "Audio": "What you hear",
+		"Gameplay": "How the game plays", "Accessibility": "Make it easier to read and play"}
+	for page_name: String in expected:
+		var page: Control = _panel._page(page_name)
+		var heading := page.get_node_or_null("PageHeading") as Label
+		assert_str(heading.text if heading != null else "").override_failure_message("%s has no heading" % page_name) \
+			.is_equal(expected[page_name])
+		assert_int(heading.get_index() if heading != null else -1).is_equal(1)
+		assert_str((page.get_child(0) as Label).text).is_equal(page_name.to_upper())
 	_panel.set_modal(false)
