@@ -4727,6 +4727,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     c.moved_round = state.moved_round[i];
     c.act_moved_round = state.act_moved_round[i];
     c.round = state.round;
+    c.fold_stealth_alias_unmoved();
     // SHO-17 — the Guarded charge leg's shared 6" gate; 0.0 below the epoch keeps the old read.
     if melee && rule_on(rules_epoch, EPOCH_73_V36) {
         c.guarded_charge_over_in = crate::combat::CHARGE_LONG_RANGE_IN;
