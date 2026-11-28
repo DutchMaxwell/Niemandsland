@@ -674,6 +674,32 @@ func test_the_menus_rail_is_set_off_and_graphics_has_its_heading() -> void:
 	_panel.set_modal(false)
 
 
+## Gap review 28.11. b (sheet 05): in the menu the close box stands in the sheet's corner level with the page's eyebrow,
+## not in a row of its own above the pages, and a row's dropdown keeps its 44 px after the sheet's restyle (red before:
+## the eyebrow ~50 px under the close box's row, the dropdowns at 32 px once the sheet opened).
+func test_the_menus_close_box_shares_the_top_band_and_dropdowns_keep_44_px() -> void:
+	_panel.set_modal(true)
+	_panel._restyle()
+	for _i in 3:
+		await get_tree().process_frame
+	var close := (_panel.find_child("CloseButton", true, false) as Control).get_global_rect()
+	_panel.show_page("Graphics")
+	await get_tree().process_frame
+	var eyebrow := (_panel._page("Graphics").get_child(0) as Control).get_global_rect()
+	assert_float(eyebrow.position.y).override_failure_message("the eyebrow starts %d px under the close box's top" % int(
+		eyebrow.position.y - close.position.y)).is_less(close.end.y)
+	var sheet := (_panel.find_child("Sheet", true, false) as Control).get_global_rect()
+	assert_float(close.end.x).is_less_equal(sheet.end.x)
+	assert_float(close.position.y).is_greater_equal(sheet.position.y)
+	var frame := _panel.find_child("TableFrameOption", true, false) as Button
+	frame.theme_type_variation = &""   # as in the menu, where the sheet's first restyle comes after the rows
+	_panel._restyle()
+	assert_float(frame.custom_minimum_size.y).is_equal(44.0)
+	_panel.set_modal(false)
+	await get_tree().process_frame
+	assert_bool(_panel._header.is_ancestor_of(_panel.find_child("CloseButton", true, false))).is_true()
+
+
 ## Gap review 28.11. b (sheet 05): every settings page in the menu carries a heading under its eyebrow, in the voice of the
 ## sheet's "How the table looks" (red before: only Graphics had one).
 func test_every_menu_page_has_its_heading_under_the_eyebrow() -> void:
