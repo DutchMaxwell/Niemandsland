@@ -1009,6 +1009,7 @@ mod counter_models;
 mod covfix_dice_96;
 mod disintegrate_regen;
 mod edition361_reroll;
+mod edition361_shred;
 mod edition361_stealth;
 mod edition361_surge;
 mod fortified_aura;
