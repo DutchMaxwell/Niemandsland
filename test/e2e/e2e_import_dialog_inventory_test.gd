@@ -307,3 +307,13 @@ func test_the_left_column_keeps_the_rhythm_of_sheet_04() -> void:
 	assert_object(clipboard.icon).override_failure_message("From clipboard has no icon").is_not_null()
 	var sheet := _dlg.find_child("Sheet", true, false) as Control
 	assert_float(sheet.size.y).override_failure_message("sheet %d px high" % sheet.size.y).is_greater_equal(760.0)
+
+
+## Gap review 28.11. b (sheet 04): with no army loaded "Import army" is one flat translucent gold fill; a rim of the same
+## translucent gold over the fill drew a light seam that read as focus on a button that cannot be pressed (red before:
+## a 1 px rim). The same holds for every disabled gold button of the house style.
+func test_the_disabled_import_button_has_no_rim() -> void:
+	assert_bool(_dlg.import_btn.disabled).is_true()
+	var box := _dlg.import_btn.get_theme_stylebox(&"disabled") as StyleBoxFlat
+	assert_int(box.border_width_bottom + box.border_width_left + box.border_width_top + box.border_width_right) \
+		.override_failure_message("the disabled Import army keeps a rim").is_equal(0)
