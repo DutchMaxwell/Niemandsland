@@ -119,3 +119,23 @@ func test_the_release_notes_sheet_fits_its_cards() -> void:
 	assert_float(spare).override_failure_message("%d px empty under the cards of a %d px sheet" % [int(spare), dialog.size.y]
 		).is_less_equal(2.0)
 	assert_int(dialog.size.y).is_less_equal(884)
+
+
+## Gap review 28.11. (sheet 08): "Close" and its Esc cap stand side by side as one group in the middle of the gold button
+## (red before: the word in the middle, the cap far off at the right edge).
+func test_close_and_its_cap_are_one_group_in_the_middle() -> void:
+	var dialog = auto_free(load(SCRIPT).new())
+	dialog.state_path = STATE
+	add_child(dialog)
+	dialog._locale = "en"
+	dialog.open()
+	for _i in 3:
+		await get_tree().process_frame
+	var closer: Button = dialog._close_button
+	var cap := closer.get_child(0) as Control
+	var font := closer.get_theme_font(&"font")
+	var text_w := font.get_string_size(closer.text, HORIZONTAL_ALIGNMENT_LEFT, -1, closer.get_theme_font_size(&"font_size")).x
+	var group := text_w + 10.0 + cap.size.x
+	var group_start := cap.position.x + cap.size.x - group
+	var off := group_start + group / 2.0 - closer.size.x / 2.0
+	assert_float(absf(off)).override_failure_message("the group stands %d px off the middle" % int(off)).is_less_equal(3.0)
