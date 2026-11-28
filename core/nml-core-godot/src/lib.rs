@@ -1043,6 +1043,20 @@ impl NmlCore {
         plain::variant_of(&boardcall::tiers_value_themed(seed, &theme.to_string())).try_to::<VarDictionary>().unwrap_or_default()
     }
 
+    /// GEN-15, the layout fallback: [`boardgen_layout_themed`]'s value of a carried layout JSON (`JSON.stringify` of that
+    /// value, as a save or an MP host keeps it), for a build that makes another board of the same seed;
+    /// `{"problems": ["not a layout"]}` when the text is none. Pure data.
+    #[func]
+    fn boardgen_layout_of(&self, layout_json: GString) -> VarDictionary {
+        plain::variant_of(&boardcall::layout_value_from_json(&layout_json.to_string())).try_to::<VarDictionary>().unwrap_or_default()
+    }
+
+    /// GEN-15: [`boardgen_tiers`]'s value of a carried layout JSON (the core's ledges, cover cells, digest of that board).
+    #[func]
+    fn boardgen_tiers_of(&self, layout_json: GString) -> VarDictionary {
+        plain::variant_of(&boardcall::tiers_value_from_json(&layout_json.to_string())).try_to::<VarDictionary>().unwrap_or_default()
+    }
+
     #[func]
     fn live_handles(&self) -> i64 {
         self.slab.iter().filter(|s| s.is_some()).count() as i64
