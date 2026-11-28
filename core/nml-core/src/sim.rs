@@ -3020,6 +3020,12 @@ pub(crate) fn tray_mind_control(
                     spec.name, statics[next.roster.profile[ti]].name));
                 continue;
             }
+            if statics[next.roster.profile[ti]].unmovable {
+                let line = format!("{}: {tname} is Immobile — it may not be moved", spec.name);
+                shot.log.push(line.clone());
+                tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None, text: line });
+                continue;
+            }
             let from = geom::centre(&next.positions[ti]);
             let goal = nearest_uncontrolled_objective(next, next.player[bearer], next.player[ti], from)
                 .unwrap_or(geom::centre(&next.positions[bearer]));
@@ -13548,6 +13554,12 @@ fn resolve_with(
                 }
                 seen.push(ti);
                 let (tkey, tname) = (next.key(ti).to_string(), statics[next.roster.profile[ti]].name.clone());
+                if statics[next.roster.profile[ti]].unmovable {
+                    let line = format!("Push: {tname} is Immobile — it may not be moved");
+                    shot.log.push(line.clone());
+                    say_rule(tray, "push", next.player[si], || line);
+                    continue;
+                }
                 let up_front = decided.clone().filter(|p| p.target == tkey);
                 let yes = up_front.is_some() || tray.push_choice(&format!("push:{skey}:{tkey}"), &skey) == Some(true);
                 if !yes {

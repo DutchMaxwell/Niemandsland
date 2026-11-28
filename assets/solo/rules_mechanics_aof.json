@@ -852,6 +852,15 @@
    "book_version": "3.5.1",
    "params": {
     "hold_only": true
+   },
+   "next": {
+    "since_epoch": 110,
+    "primitive": "Immobile",
+    "book_version": "3.6.1",
+    "params": {
+     "hold_only": true,
+     "unmovable": true
+    }
    }
   },
   "Impact": {

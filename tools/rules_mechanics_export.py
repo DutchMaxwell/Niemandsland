@@ -488,6 +488,9 @@ EDITION_361_PARAMS = {
     ("aof", "Warding"): {"unmoved": True},
     ("gf", "Knightborn"): {"unmoved": True},
     ("aof", "Angelic Blessing"): {"unmoved": True},
+    # Core rules 3.6.1 Immobile: "may not move or be moved" - Mind Control and pushes skip it (`UnitStatic::unmovable`).
+    ("gf", "Immobile"): {"unmovable": True},
+    ("aof", "Immobile"): {"unmovable": True},
 }
 
 # Army-book edition 3.6.1: rows a 3.6.1 book carries that no catalogue row had (a dead name on a 3.6.1 import), added
