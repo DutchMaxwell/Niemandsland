@@ -129,7 +129,6 @@ func _setup_ui() -> void:
 	var segments := HouseStyle.button_row(["Player 1 (Blue)", "Player 2 (Red)", "Player 3 (Green)", "Player 4 (Gold)"],
 		HouseStyle.SEGMENT, HouseStyle.MENU_H_SEGMENT)
 	segments.name = "PlayerSegments"
-	segments.add_theme_constant_override("separation", 0)   # one joined group, as the settings' Quality row
 	segments.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	for i in segments.get_child_count():
 		var segment := segments.get_child(i) as Button
@@ -497,3 +496,4 @@ func _select_player(index: int) -> void:
 		HouseStyle.set_selected(segment, i == index)
 		if i >= 2:
 			segment.visible = i == index
+	HouseStyle.join_segments(segments as BoxContainer)   # one frame round the pair (sheet 04 .seg)

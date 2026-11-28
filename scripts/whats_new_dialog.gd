@@ -31,6 +31,7 @@ func _ready() -> void:
 	_language_button = _segment("Deutsch", "de")
 	segments.add_child(_english_button)
 	segments.add_child(_language_button)
+	HouseStyle.join_segments(segments)
 	header.add_child(segments)
 	header.move_child(segments, header.get_node("CloseButton").get_index())
 	var scroll := ScrollContainer.new()

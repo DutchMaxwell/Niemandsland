@@ -422,6 +422,7 @@ func _refresh() -> void:
 	_again.text = "New board" if _layout.way == "board" else "Generate again"
 	_mirror.visible = _layout.way == "generated"
 	_zones[2].visible = _layout.way != "board"   # Custom Zones: a generated board brings its own deployment bands
+	HouseStyle.join_segments(_zones[0].get_parent() as BoxContainer)   # one frame round the segments shown
 	var boards := GameSystem.generated_boards(_layout.system)
 	_cards["board"].visible = not boards.is_empty()
 	if not boards.is_empty():

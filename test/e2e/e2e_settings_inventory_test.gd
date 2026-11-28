@@ -689,3 +689,25 @@ func test_every_menu_page_has_its_heading_under_the_eyebrow() -> void:
 		assert_int(heading.get_index() if heading != null else -1).is_equal(1)
 		assert_str((page.get_child(0) as Label).text).is_equal(page_name.to_upper())
 	_panel.set_modal(false)
+
+
+## Gap review 28.11. b (sheets 03c, 04, 05, 08 .seg): a joined segment group is drawn as one control - the outer corners
+## round, every inner corner square, neighbours sharing one rim line - and keeps its selection (red before: five
+## separate rounded buttons side by side, a double rim between each two).
+func test_the_quality_segments_are_one_control() -> void:
+	_panel.set_modal(true)
+	await get_tree().process_frame
+	var row := _panel.find_child("QualityRow", true, false) as HBoxContainer
+	var boxes: Array = row.get_children().map(func(b: Node) -> StyleBoxFlat:
+		return (b as Button).get_theme_stylebox(&"normal") as StyleBoxFlat)
+	var first := boxes[0] as StyleBoxFlat
+	var mid := boxes[2] as StyleBoxFlat
+	var last := boxes[-1] as StyleBoxFlat
+	assert_int(first.corner_radius_top_left).override_failure_message("the group's outer corner is square").is_greater(0)
+	assert_int(first.corner_radius_top_right).override_failure_message("an inner corner is round").is_equal(0)
+	assert_int(mid.corner_radius_top_left + mid.corner_radius_bottom_right).is_equal(0)
+	assert_int(last.border_width_left).override_failure_message("a double rim between neighbours").is_equal(0)
+	assert_int(last.corner_radius_bottom_right).is_greater(0)
+	var chosen := row.get_children().filter(func(b: Node) -> bool: return HouseStyle.is_selected(b as Button))
+	assert_int(chosen.size()).is_equal(1)
+	_panel.set_modal(false)

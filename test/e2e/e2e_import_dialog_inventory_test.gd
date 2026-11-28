@@ -317,3 +317,15 @@ func test_the_disabled_import_button_has_no_rim() -> void:
 	var box := _dlg.import_btn.get_theme_stylebox(&"disabled") as StyleBoxFlat
 	assert_int(box.border_width_bottom + box.border_width_left + box.border_width_top + box.border_width_right) \
 		.override_failure_message("the disabled Import army keeps a rim").is_equal(0)
+
+
+## The player pair is one joined control (sheet 04 .seg): the second segment has no rim of its own on the left and no
+## round inner corner; a third seat joins the frame as its last segment.
+func test_the_player_pair_is_one_control() -> void:
+	var pair := _visible_segments()
+	var second := (pair[1] as Button).get_theme_stylebox(&"normal") as StyleBoxFlat
+	assert_int(second.border_width_left + second.corner_radius_top_left).is_equal(0)
+	_dlg.set_player(3)
+	var three := _visible_segments()
+	var middle := (three[1] as Button).get_theme_stylebox(&"normal") as StyleBoxFlat
+	assert_int(middle.corner_radius_top_right).is_equal(0)
