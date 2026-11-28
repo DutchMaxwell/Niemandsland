@@ -737,6 +737,7 @@ func test_the_menus_rail_runs_the_sheets_full_height() -> void:
 		column.get_global_rect().end.x)
 	var close := _panel.find_child("FooterClose", true, false) as Button
 	assert_float(close.size.x).override_failure_message("Close is %d px wide" % int(close.size.x)).is_less_equal(140.0)
+	_panel.set_modal(false)
 
 
 ## Gap review 28.11. b (sheets 03c, 04, 05, 08 .seg): a joined segment group is drawn as one control - the outer corners
