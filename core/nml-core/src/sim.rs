@@ -7195,6 +7195,7 @@ fn strike_phase(
     // attacked unit IS the closest enemy (main.gd:5670-5673), per member
     // carrying it — the pick itself is never constrained.
     for (mi, _, att) in parts.iter_mut() {
+        att.target_closest = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361) && instinctive_applies(next, *mi, ti);
         if att.instinctive_hit_bonus > 0 && instinctive_applies(next, *mi, ti) {
             att.hit_mod += att.instinctive_hit_bonus;
         }
@@ -12900,6 +12901,8 @@ fn resolve_with(
                             // the closest enemy (main.gd:5745-5748), per
                             // member carrying it.
                             for (mi, msc, att) in parts.iter_mut() {
+                                att.target_closest = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361)
+                                    && instinctive_applies(&next, *mi, g.ti);
                                 if att.instinctive_hit_bonus > 0
                                     && instinctive_applies(&next, *mi, g.ti)
                                 {
