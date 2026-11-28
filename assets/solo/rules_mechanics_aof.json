@@ -4756,6 +4756,16 @@
      "ap_bonus": 1,
      "condition": "ranged_over_or_charge",
      "over_in": 9
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Piercing Hunter",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 1,
+      "condition": "closest",
+      "over_in": 0
+     }
     }
    },
    "Enhanced Havocbound": {
@@ -4851,6 +4861,16 @@
      "ap_bonus": 1,
      "condition": "ranged_over_or_charge",
      "over_in": 9
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Piercing Hunter",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 1,
+      "condition": "closest",
+      "over_in": 0
+     }
     }
    },
    "Purge": {
@@ -4953,6 +4973,17 @@
     "params": {
      "grants": "Versatile Defense"
     }
+   },
+   "Enhanced Piercing Warrior": {
+    "primitive": "Piercing Hunter",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 1,
+     "always": true,
+     "upgrades": "Piercing Warrior"
+    },
+    "since_epoch": 110
    }
   },
   "havoc_warriors": {
@@ -4995,6 +5026,16 @@
      "ap_bonus": 1,
      "condition": "ranged_over_or_charge",
      "over_in": 9
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Piercing Hunter",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 1,
+      "condition": "closest",
+      "over_in": 0
+     }
     }
    },
    "Enhanced Havocbound": {
@@ -5023,6 +5064,16 @@
      "ap_bonus": 1,
      "condition": "ranged_over_or_charge",
      "over_in": 9
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Piercing Hunter",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 1,
+      "condition": "closest",
+      "over_in": 0
+     }
     }
    },
    "Precision Fighter Buff": {
@@ -5154,6 +5205,17 @@
     "params": {
      "grants": "Versatile Defense"
     }
+   },
+   "Enhanced Piercing Warrior": {
+    "primitive": "Piercing Hunter",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 1,
+     "always": true,
+     "upgrades": "Piercing Warrior"
+    },
+    "since_epoch": 110
    }
   },
   "high_elves": {
@@ -10399,6 +10461,7 @@
   "orc_marauders": {},
   "dao_union": {},
   "infected_colonies": {},
-  "titan_lords_war_disciples": {}
+  "titan_lords_war_disciples": {},
+  "havoc_brothers": {}
  }
 }

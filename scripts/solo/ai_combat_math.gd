@@ -522,6 +522,9 @@ static func cond_met(condition: String, params: Dictionary, target_tough: int, t
 			return bool(target.get("shaken_or_fatigued", false))
 		"near_terrain":
 			return bool(target.get("near_terrain", false))
+		"closest":
+			# Army books 3.6.1: the attacker goes at the closest enemy (shot, or a charge in melee); the core stamps it.
+			return bool(target.get("attacker_closest", false)) and (not melee or is_charging)
 	return false
 
 
@@ -541,6 +544,8 @@ static func conditional_ap_why(params: Dictionary) -> String:
 			return "target is Shaken or Fatigued"
 		"near_terrain":
 			return "target stands within 1\" of terrain"
+		"closest":
+			return "the closest enemy"
 	return ""
 
 
