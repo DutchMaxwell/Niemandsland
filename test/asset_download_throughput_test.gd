@@ -169,3 +169,27 @@ func test_stalled_download_fails_instead_of_hanging() -> void:
 		.override_failure_message("serial ensure() still hanging after %d ms" % serial_ms).is_empty()
 	assert_bool(state.has("done")) \
 		.override_failure_message("parallel batch still hanging after %d ms" % pool_ms).is_true()
+
+
+## Two pools (the board card's kit and the board's own library) asked for the same file in the same frame: one of them
+## downloads it, the other waits and takes the cached file. Before: both streamed into the SAME .part file, two
+## downloads (and a torn file or a "sha256 mismatch" when they interleave).
+func test_two_pools_fetch_one_file_once() -> void:
+	var sha := _write_blob("shared.glb", 2)
+	var base := _start_server()
+	assert_str(base).override_failure_message("python3 http.server did not start").is_not_empty()
+	var fetched := []
+	var a := _manager()
+	var b := _manager()
+	for m: AssetDownloadManager in [a, b]:
+		m.download_completed.connect(func(_s: String, path: String, ok: bool) -> void: fetched.append([path, ok]))
+	var dest := a.cache_path(sha)
+	var entry := [{"url": base + "/shared.glb", "sha256": sha, "path": dest}]
+	var sa := {}
+	var sb := {}
+	_batch_into(a, entry, 0, sa)
+	_batch_into(b, entry, 0, sb)
+	await _wait_for(sa, "done", 30000)
+	await _wait_for(sb, "done", 30000)
+	assert_bool(FileAccess.file_exists(dest) and FileAccess.get_sha256(dest) == sha).override_failure_message("no whole file").is_true()
+	assert_array(fetched).override_failure_message("downloads: %s" % str(fetched)).is_equal([[dest, true]])
