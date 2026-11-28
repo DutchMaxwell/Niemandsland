@@ -8046,7 +8046,7 @@ fn drop_banner_for_cause(
     // Banner share keeps the core Banner's shooting-or-melee gate below.
     let vt361 = if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361) { us.ctx.valiant_bonus.min(banner).max(0) } else { 0 };
     let mut dropped361 = 0;
-    if vt361 > 0 && !(Ctx { moved_round: state.moved_round[i], act_moved_round: state.act_moved_round[i], round: state.round, ..Default::default() }).unmoved_this_round() {
+    if vt361 > 0 && !us.ctx.valiant_always && !(Ctx { moved_round: state.moved_round[i], act_moved_round: state.act_moved_round[i], round: state.round, ..Default::default() }).unmoved_this_round() {
         ctx.morale_bonus -= vt361;
         dropped361 = vt361;
         let line = format!("[Banner] {}: no +{vt361} — it activated and moved this round (Valiant holds only while it has not)", us.name);

@@ -153,6 +153,9 @@ pub struct Ctx {
     /// MOR-09 Valiant: the Valiant-family share of `morale_bonus`, stamp-only;
     /// the band gate removes exactly this part (0 for a plain Banner unit).
     pub valiant_bonus: i64,
+    /// Army books 3.6.1 (from `PENDING_EPOCH_EDITION_361`): the unit carries an Enhanced form of the Valiant family (Enhanced
+    /// Valiant / Hold the Line / Hive Bond: "always +1 ... instead of only while not moved"), so a move never takes the share out.
+    pub valiant_always: bool,
     /// `EPOCH_75_TABLE_FIXES`: the "Bravery Aura" share of `morale_bonus`, stamp-only; it has no
     /// shooting/melee qualifier, so a test any other rule forced keeps it (main.gd's cause branch).
     pub bravery_bonus: i64,
@@ -4119,6 +4122,10 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         morale_bonus,
         morale_rating,
         valiant_bonus,
+        valiant_always: rule_on(rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361)
+            && ["Enhanced Valiant", "Enhanced Hold the Line", "Enhanced Hive Bond"].iter().any(|n| {
+                has_special_rule(&p.special_rules, n) && reg.rules_for(&p.game_system).lookup(&p.faction_folder, n).is_some()
+            }),
         bravery_bonus,
         tough: unit_rating(&p.special_rules, "Tough").max(1),
         models: 1, // placeholder; `_ctx_of` always writes the snapshot's alive

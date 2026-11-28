@@ -5686,6 +5686,15 @@
     "params": {
      "morale_bonus": 2,
      "trigger": "combat"
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Banner",
+     "book_version": "3.6.1",
+     "params": {
+      "morale_bonus": 1,
+      "trigger": "combat"
+     }
     }
    },
    "Enhanced Hold the Line Buff": {
@@ -5820,6 +5829,16 @@
     "params": {
      "place_in": 9.0
     }
+   },
+   "Enhanced Valiant": {
+    "primitive": "Banner",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "morale_bonus": 1,
+     "trigger": "combat"
+    },
+    "since_epoch": 110
    }
   },
   "kingdom_of_angels": {
@@ -10835,6 +10854,8 @@
   "machine_cults": {},
   "titan_lords_change_disciples": {},
   "knight_brothers": {},
-  "knight_prime_brothers": {}
+  "knight_prime_brothers": {},
+  "alien_hives": {},
+  "human_defense_force": {}
  }
 }
