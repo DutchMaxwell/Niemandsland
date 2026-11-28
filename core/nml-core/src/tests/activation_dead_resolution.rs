@@ -1,4 +1,4 @@
-//! SKIRMISH-CATALOGUE S1b instrument (ignored; NML_DEAD_RES_IN=<dead_profile_census.tsv> NML_DEAD_RES_OUT=<tsv>): every
+//! Skirmish catalogue census instrument (ignored; NML_DEAD_RES_IN=<dead_profile_census.tsv> NML_DEAD_RES_OUT=<tsv>): every
 //! row resolved through `step_activation` in four scenes - the carrier shoots, is shot, charges, is charged - with its unit
 //! statics built by `UnitStatic::build_for` on the REAL catalogues, against an unknown twin name, in the skirmish book and
 //! its gf / aof sibling. Every roll is answered by a fixed face pattern, every choice by its first option. dead = some
@@ -112,7 +112,7 @@ fn effect_at(e: u32, system: &str, faction: &str, rule: &str, weapon_too: bool) 
     out
 }
 
-/// `PENDING_EPOCH_SKIRMISH_CATALOGUE` (plan SKIRMISH-CATALOGUE): for one row per primitive family of the batch
+/// `PENDING_EPOCH_SKIRMISH_CATALOGUE` (the skirmish catalogue batch): for one row per primitive family of the batch
 /// (`tools/rules_mechanics_skirmish_rows.json`), the skirmish unit at the batch epoch shows EXACTLY its sibling's effect -
 /// built unit and resolution alike, so a rule that also has a by-name reader is not counted twice. Families whose sibling
 /// shows no effect in these scenes are named on stderr (they need their own scene), not asserted.
