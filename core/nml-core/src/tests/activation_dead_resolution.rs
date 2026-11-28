@@ -30,7 +30,9 @@ fn profile(system: &str, faction: &str, key: &str, rule: Option<(&str, bool)>) -
 }
 
 /// One scene's resolution text with the rule's name masked.
-fn resolve_at(e: u32, system: &str, faction: &str, rule: &str, on_unit: bool, carrier: &str, kind: i64, offset: usize) -> String {
+/// `book` = (game system, faction folder).
+fn resolve_at(e: u32, book: (&str, &str), rule: &str, on_unit: bool, carrier: &str, kind: i64, offset: usize) -> String {
+    let (system, faction) = book;
     let (mut st, _) = crate::sim::tests::volley_landings::volley_line();
     // Nearly in base contact (1" bases): the hand-built profile carries no move bands, so the charge must connect without a move.
     st.positions[2] = vec![[2.2 * crate::IN2M, 0.0, 0.0], [2.2 * crate::IN2M, 0.0, 2.5 * crate::IN2M]];
@@ -55,14 +57,14 @@ fn resolve_at(e: u32, system: &str, faction: &str, rule: &str, on_unit: bool, ca
                 state.positions, state.shaken, state.fatigued),
             ActStep::Refused { reason, .. } => break format!("refused {reason}"),
             ActStep::Cancelled { lines } => break format!("cancelled {lines:?}"),
-            ActStep::Open { .. } => break "open".to_string(),
+            ActStep::Open => break "open".to_string(),
         }
     };
     out.replace(rule, "@RULE@")
 }
 
 fn resolve(system: &str, faction: &str, rule: &str, on_unit: bool, carrier: &str, kind: i64, offset: usize) -> String {
-    resolve_at(crate::acts::CURRENT_RULES_EPOCH, system, faction, rule, on_unit, carrier, kind, offset)
+    resolve_at(crate::acts::CURRENT_RULES_EPOCH, (system, faction), rule, on_unit, carrier, kind, offset)
 }
 
 fn differs(system: &str, faction: &str, rule: &str, on_unit: bool) -> bool {
@@ -102,8 +104,8 @@ fn effect_at(e: u32, system: &str, faction: &str, rule: &str, weapon_too: bool) 
             let built = |n: &str| format!("{:?}", build(&profile(system, faction, "a", Some((n, on_unit))), e)).replace(n, "@RULE@");
             out.push(built(&r) != built(&twin(&r)));
             for (c, k) in [("a", HOLD), ("b", HOLD), ("a", CHARGE), ("b", CHARGE)] {
-                out.push((0..3).any(|o| resolve_at(e, system, faction, &r, on_unit, c, k, o * 2)
-                    != resolve_at(e, system, faction, &twin(&r), on_unit, c, k, o * 2).replace(&twin(&r), "@RULE@")));
+                out.push((0..3).any(|o| resolve_at(e, (system, faction), &r, on_unit, c, k, o * 2)
+                    != resolve_at(e, (system, faction), &twin(&r), on_unit, c, k, o * 2).replace(&twin(&r), "@RULE@")));
             }
         }
     }
