@@ -2618,15 +2618,20 @@ fn objective_layout(
 /// next to `objective_layout`'s rulebook draw. `style` is the same `DeploymentCatalog`
 /// style dict `objective_layout` takes.
 #[pyfunction]
-#[pyo3(signature = (placement, edge_in, style, table_w_in=72.0, table_d_in=48.0))]
+/// GEN-20: `board` (`{"tiers", "solid_cells"}` of a generated board) moves a marker off its solid cells - the same
+/// `marker_positions_on` the table takes.
+#[pyo3(signature = (placement, edge_in, style, table_w_in=72.0, table_d_in=48.0, board=None))]
 fn mission_marker_positions(
     placement: &str,
     edge_in: f64,
     style: &Bound<'_, PyAny>,
     table_w_in: f64,
     table_d_in: f64,
+    board: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Vec<(f64, f64)>> {
-    Ok(objectives::marker_positions(placement, edge_in, &value_of(style)?, table_w_in, table_d_in))
+    let board = match board { Some(b) => objectives::board_of(&value_of(b)?), None => None };
+    Ok(objectives::marker_positions_on(placement, edge_in, &value_of(style)?, table_w_in, table_d_in,
+        board.as_ref().map(|(t, s)| (t, s.as_slice()))))
 }
 
 /// NML-1140 step 5 — the doctrine's placement choice for the trainer and the

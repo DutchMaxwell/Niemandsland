@@ -435,3 +435,10 @@ pub fn marker_positions_on(placement: &str, edge_in: f64, style: &Value, table_w
     let markers = marker_positions(placement, edge_in, style, table_w_in, table_d_in);
     board.map_or_else(|| markers.clone(), |(t, s)| off_solid_cells(&markers, placement, t, s))
 }
+
+/// GEN-20: the board a reader hands [`marker_positions_on`] as data - `{"tiers": {nx, nz, cell_in, level_in, ..},
+/// "solid_cells": [..]}` (the table's `tiers_of_board`), or None for no board / anything else.
+pub fn board_of(v: &Value) -> Option<(crate::terrain::TierGrid, Vec<u16>)> {
+    let tiers = serde_json::from_value(v.get("tiers")?.clone()).ok()?;
+    Some((tiers, serde_json::from_value(v.get("solid_cells").cloned().unwrap_or_default()).unwrap_or_default()))
+}
