@@ -33,6 +33,7 @@ var _file: FileDialog
 var _legend: HBoxContainer
 var _facts: Label
 var _copy: Button   # GEN-6: copies the generated board's code (way "board" only)
+var _paste: LineEdit   # GEN-17: a pasted board code lays that board (way "board" only)
 var _lines: VBoxContainer
 var _layout_row: Label
 var _again: Button
@@ -273,6 +274,13 @@ func _build_rail(values: Array) -> void:
 	_copy.size_flags_horizontal = SIZE_SHRINK_END
 	_copy.pressed.connect(func() -> void: DisplayServer.clipboard_set(GeneratedBoard.code(_layout.board)))
 	facts_row.add_child(_copy)
+	_paste = LineEdit.new()
+	_paste.name = "PasteBoardCode"
+	_paste.placeholder_text = "Paste code"
+	_paste.custom_minimum_size.x = 150
+	_paste.add_theme_font_override(&"font", HouseStyle.mono())
+	_paste.text_submitted.connect(_on_code_pasted)
+	facts_row.add_child(_paste)
 	box.add_child(facts_row)
 	_lines = VBoxContainer.new()
 	box.add_child(_lines)
@@ -288,6 +296,14 @@ func _build_rail(values: Array) -> void:
 	create.pressed.connect(func() -> void: create_requested.emit())
 	HouseStyle.place_key_cap(create, HouseStyle.key_cap_on_gold("Enter"))
 	box.add_child(create)
+
+
+## GEN-17: a pasted board code lays that board; the note line under the cards says why not.
+func _on_code_pasted(text: String) -> void:
+	var why := _layout.use_code(text)
+	_note.text = why
+	if why.is_empty():
+		_paste.clear()
 
 
 func _refresh_rail() -> void:
@@ -306,6 +322,7 @@ func _refresh_rail() -> void:
 		_legend.add_child(name_label)
 	_facts.text = "%d PIECES · COVERAGE %.1f %%" % [facts.pieces, facts.coverage_pct]
 	_copy.visible = _layout.way == "board"
+	_paste.visible = _copy.visible
 	_legend.visible = _layout.way != "board"   # the board's own pieces are not editor pieces: no zero counts
 	if _layout.way == "board":
 		_facts.text = "BOARD " + GeneratedBoard.code(_layout.board)

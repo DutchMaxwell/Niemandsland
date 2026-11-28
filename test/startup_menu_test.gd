@@ -569,3 +569,17 @@ func test_the_setup_fades_out_onto_the_loading_picture() -> void:
 	assert_bool(probe.entered_game).is_true()
 	assert_bool(is_instance_valid(setup) and setup.transparent_bg).override_failure_message(
 		"the fading setup draws its own background").is_true()
+
+
+## Gap review 28.11. (sheet 08): the report card names the folder and the file ("Desktop / file.zip"), not the full path
+## with the user's home in it (red before: "/home/player/Desktop/niemandsland_report_….zip").
+func test_the_report_card_names_folder_and_file_only() -> void:
+	var card: Variant = _menu._show_report_saved("/home/player/Desktop/niemandsland_report_2026-11-26.zip")
+	if card is not PromptCard:
+		fail("no report card")
+		return
+	var texts: Array = (card as Node).find_children("*", "Label", true, false).map(
+		func(l: Node) -> String: return (l as Label).text)
+	assert_array(texts).contains(["Desktop / niemandsland_report_2026-11-26.zip"])
+	assert_bool(texts.any(func(t: String) -> bool: return t.contains("/home/"))).override_failure_message(
+		"the card shows the home folder").is_false()
