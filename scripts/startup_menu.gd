@@ -370,7 +370,7 @@ func _show_report_saved(path: String) -> PromptCard:
 	var card := PromptCard.new("Report a problem", "Saved an anonymised diagnostics file to:", "OK", "")
 	card.animate = true
 	card.menu_scale = true
-	var well := HouseStyle.label(path, HouseStyle.BODY)
+	var well := HouseStyle.label(_short_path(path), HouseStyle.BODY)   # "Desktop / niemandsland_report_….zip" (sheet 08)
 	well.add_theme_font_override("font", HouseStyle.mono())
 	well.add_theme_font_size_override("font_size", 14)
 	well.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
@@ -383,6 +383,13 @@ func _show_report_saved(path: String) -> PromptCard:
 	card.add_action("Open folder", "folder")
 	add_child(card)
 	return card
+
+
+## A saved file as the report card names it: its folder and its name ("Desktop / file.zip"), not the full path with
+## the user's home in it (sheet 08); "Open folder" shows the rest.
+static func _short_path(path: String) -> String:
+	var folder := path.get_base_dir().get_file()
+	return path.get_file() if folder.is_empty() else "%s / %s" % [folder, path.get_file()]
 
 
 ## Waits for the report card; "Open folder" shows the file in the system's file manager.
