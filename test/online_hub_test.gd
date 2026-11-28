@@ -238,3 +238,26 @@ func test_join_keeps_its_word_clear_of_the_enter_cap() -> void:
 		.is_greater_equal(text_end + 4.0)
 	var block := join.get_parent().get_parent() as Control
 	assert_float(join.get_global_rect().end.x).is_less_equal(block.get_global_rect().end.x + 1.0)
+
+
+## Gap review 28.11. b (sheet 02): the relay address stands in mono beside the words and still opens its field; Prepare
+## table is the big gold action (19 px) with its chevron in the label's ink; the corner brackets are one thin drawing on
+## the frame (red before: the address in Inter inside the words, 17 px, a white chevron, 1.5 px brackets drawn thrice).
+func test_the_left_column_finish_matches_sheet_02() -> void:
+	var hub := await _hub()
+	if hub == null:
+		return
+	var address := hub.find_child("RelayAddress", true, false) as Button
+	assert_object(address).override_failure_message("the relay address is not its own mono line").is_not_null()
+	if address == null:
+		return
+	assert_object(address.get_theme_font(&"font")).is_same(HouseStyle.mono())
+	assert_str((hub.get("relay_line") as Button).text).not_contains("wss://")
+	address.pressed.emit()
+	assert_bool((hub.get("relay_field") as Control).is_visible_in_tree()).is_true()
+	var prepare := hub.get("prepare_button") as Button
+	assert_int(prepare.get_theme_font_size(&"font_size")).is_equal(19)
+	assert_object(prepare.get_theme_color(&"icon_normal_color")).is_equal(HouseStyle.ON_GOLD)
+	for path: String in ["res://scripts/online_hub.gd", "res://scripts/hud/invite_card.gd", "res://scripts/learn_page.gd"]:
+		assert_str(FileAccess.get_file_as_string(path)).override_failure_message("%s draws its own brackets" % path) \
+			.contains("HouseStyle.draw_corner_brackets(")

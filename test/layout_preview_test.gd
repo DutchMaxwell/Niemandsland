@@ -46,3 +46,42 @@ func test_the_caption_lies_on_the_boards_lower_edge() -> void:
 	var board := LayoutPreview.board_rect(Vector2(6, 4), Rect2(Vector2.ZERO, preview.size))
 	var caption := Rect2(preview.tagline.position, preview.tagline.size)
 	assert_bool(board.grow(0.5).encloses(caption)).override_failure_message("caption %s, board %s" % [caption, board]).is_true()
+
+
+## GEN-18: on way "board" the picture is the generated board's own levels and ladders, not the empty 3-inch grid
+## (red before: the preview had no board_picture and drew only the grid).
+func test_a_generated_board_draws_its_levels_and_ladders() -> void:
+	var preview: LayoutPreview = auto_free(LayoutPreview.new())
+	assert_bool(preview.has_method("board_picture")).override_failure_message("no board picture").is_true()
+	if not preview.has_method("board_picture"):
+		return
+	var t := {"tiers": {"nx": 2, "nz": 2, "cell_in": 3.0, "level_in": [0.0, 3.0, 9.0, 0.0], "ladders": [[0.0, 1.0]]}}
+	var pic: Dictionary = preview.call("board_picture", t, Rect2(0, 0, 200, 200))
+	var levels: Array = pic.levels
+	assert_int(levels.size()).is_equal(4)
+	assert_object(levels[1][0]).is_equal(Rect2(100, 0, 100, 100))   # cell 1 = x 1, z 0
+	assert_float((levels[2][1] as Color).v).is_greater((levels[1][1] as Color).v)   # 9 in reads lighter than 3 in
+	assert_float((levels[1][1] as Color).v).is_greater((levels[0][1] as Color).v)
+	assert_object(levels[3][1]).is_equal(levels[0][1])   # the same level, the same shade
+	assert_array(pic.ladders).is_equal([[Vector2(50, 50), Vector2(150, 50)]])
+
+
+## GEN-18: a real generated board (gff, 4 x 4 ft, way "board") gives the picture one shade per board cell.
+func test_the_board_way_pictures_the_real_board(do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "needs the rules core") -> void:
+	var layout: SetupLayout = auto_free(SetupLayout.new())
+	add_child(layout)
+	layout.set_table(Vector2(4, 4), "gff")
+	assert_bool(layout.choose("board")).is_true()
+	var preview: LayoutPreview = auto_free(LayoutPreview.new())
+	preview.size = Vector2(456, 456)
+	add_child(preview)
+	preview.show_layout(layout)
+	assert_bool(preview.has_method("board_picture")).override_failure_message("no board picture").is_true()
+	if not preview.has_method("board_picture"):
+		return
+	var t: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("boardgen_tiers", int(layout.board.seed),
+		str(layout.board.theme))
+	var pic: Dictionary = preview.call("board_picture", t, Rect2(0, 0, 456, 456))
+	assert_int((pic.levels as Array).size()).is_equal(int(t.tiers.nx) * int(t.tiers.nz))
+	assert_bool((pic.ladders as Array).is_empty()).override_failure_message("a Tiefwerk board without ladders").is_false()

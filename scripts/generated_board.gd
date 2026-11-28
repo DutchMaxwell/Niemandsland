@@ -59,6 +59,13 @@ static func parse(text: String, version: int = -1) -> Dictionary:
 	return {"id": id, "seed": int(parts[2]), "version": version}
 
 
+## GEN-18: the core's plain board of `record` (`boardgen_tiers`: tiers, cells, solid cells), for its picture; {} without one.
+static func tiers(record: Dictionary) -> Dictionary:
+	if not record.has("seed") or not ClassDB.class_exists("NmlCore"):
+		return {}
+	return (ClassDB.instantiate("NmlCore") as Object).call("boardgen_tiers", int(record["seed"]), str(record["theme"]))
+
+
 static func _core_version() -> int:
 	if not ClassDB.class_exists("NmlCore"):
 		return -1

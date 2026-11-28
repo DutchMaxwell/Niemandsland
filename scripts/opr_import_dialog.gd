@@ -9,6 +9,9 @@ const SHEET_W := 620
 const ARMY_FORGE_URL := "https://army-forge.onepagerules.com"
 const SHEET_W_MAX := 1320   # sheet 04: up to 1320 px wide, inputs left and the preview right
 const TWO_COLUMNS_MIN_W := 1100.0   # a narrower window stacks the two columns as before
+const MenuView = preload("res://scripts/startup_menu_view.gd")
+const PREVIEW_H := 590.0   # sheet 04's preview card: eight unit rows and Cancel / Import army under them
+const CLIPBOARD := "<rect x='6' y='5' width='12' height='16' rx='1.5'/><path d='M9 5V3.5h6V5M9 11h6M9 15h4'/>"
 
 ## UI Elements
 var player_option: OptionButton
@@ -64,7 +67,7 @@ func _setup_ui() -> void:
 	_columns.add_theme_constant_override("separation", 30)
 	body.add_child(_columns)
 	var vbox := VBoxContainer.new()   # left: the link, its buttons and the player
-	vbox.add_theme_constant_override("separation", HouseStyle.GAP_SECTION)
+	vbox.add_theme_constant_override("separation", HouseStyle.MENU_GAP_SECTION)
 	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_columns.add_child(vbox)
 	var right := VBoxContainer.new()   # right: the preview with Cancel and Import army under it
@@ -94,6 +97,8 @@ func _setup_ui() -> void:
 	link_btn_row.add_theme_constant_override("separation", HouseStyle.GAP_ROW)
 	link_section.add_child(link_btn_row)
 	var paste_link_btn := HouseStyle.button("From clipboard", HouseStyle.BUTTON, HouseStyle.H_ACTION)
+	paste_link_btn.icon = HouseStyle.svg_icon(MenuView.ICON_SVG % CLIPBOARD)   # sheet 04: the clipboard before the words
+	paste_link_btn.add_theme_constant_override("icon_max_width", 20)
 	paste_link_btn.pressed.connect(_on_paste_link)
 	link_btn_row.add_child(paste_link_btn)
 	fetch_btn = HouseStyle.button("Load army", HouseStyle.PRIMARY)
@@ -103,10 +108,13 @@ func _setup_ui() -> void:
 	link_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	link_btn_row.add_child(link_status_label)
 
-	var player_row := HBoxContainer.new()
-	player_row.add_theme_constant_override("separation", HouseStyle.GAP_ROW)
+	var player_row := HBoxContainer.new()   # sheet 04: the eyebrow above a joined pair, the check box level with it
+	player_row.add_theme_constant_override("separation", 18)
 	vbox.add_child(player_row)
-	player_row.add_child(_eyebrow("Assign player"))
+	var assign := VBoxContainer.new()
+	assign.add_theme_constant_override("separation", HouseStyle.GAP_ROW)
+	player_row.add_child(assign)
+	assign.add_child(_eyebrow("Assign player"))
 	player_option = OptionButton.new()
 	player_option.theme_type_variation = HouseStyle.BUTTON
 	player_option.add_item("Player 1 (Blue)", 1)
@@ -115,25 +123,28 @@ func _setup_ui() -> void:
 	player_option.add_item("Player 4 (Gold)", 4)
 	player_option.select(0)
 	player_option.visible = false   # the hidden twin of the segment pair: holds the value the import reads
-	player_row.add_child(player_option)
+	assign.add_child(player_option)
 	# Two players as drawn (maintainer 27.11.); a room seats a third or fourth guest at 3 or 4, so set_player
 	# shows that seat's own segment as well - the menu control changes, no seat loses its import.
 	var segments := HouseStyle.button_row(["Player 1 (Blue)", "Player 2 (Red)", "Player 3 (Green)", "Player 4 (Gold)"],
-		HouseStyle.SEGMENT, HouseStyle.H_SEGMENT)
+		HouseStyle.SEGMENT, HouseStyle.MENU_H_SEGMENT)
 	segments.name = "PlayerSegments"
+	segments.add_theme_constant_override("separation", 0)   # one joined group, as the settings' Quality row
 	segments.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	for i in segments.get_child_count():
 		var segment := segments.get_child(i) as Button
 		segment.custom_minimum_size.x = 150
 		segment.visible = i < 2
 		segment.pressed.connect(func() -> void: _select_player(i))
-	player_row.add_child(segments)
+	assign.add_child(segments)
 	_select_player(0)
 	# Solo mode: mark this army as AI-controlled at import (changeable later in the left-panel Solo section).
 	ai_check = CheckBox.new()
 	ai_check.text = "AI-controlled (Solo)"
 	ai_check.tooltip_text = "The Solo AI plays this army (F11 runs its activations)."
 	ai_check.focus_mode = Control.FOCUS_NONE
+	ai_check.size_flags_vertical = Control.SIZE_SHRINK_END
+	ai_check.custom_minimum_size.y = HouseStyle.MENU_H_SEGMENT
 	player_row.add_child(ai_check)
 	_recent = VBoxContainer.new()
 	_recent.name = "RecentLists"
@@ -244,7 +255,9 @@ func _fill_recent() -> void:
 	_recent.visible = not lists.is_empty()
 	if lists.is_empty():
 		return
-	_recent.add_child(HouseStyle.label("RECENT LISTS", HouseStyle.EYEBROW))
+	var recent_eyebrow := HouseStyle.label("RECENT LISTS", HouseStyle.EYEBROW)
+	recent_eyebrow.add_theme_color_override("font_color", HouseStyle.MUTED)   # muted, as the other field names (sheet 04)
+	_recent.add_child(recent_eyebrow)
 	var table_system := str(_table().call("_table_system")) if _table() != null else ""
 	for entry: Dictionary in lists:
 		var row := HBoxContainer.new()
@@ -289,7 +302,7 @@ func _fit_to(window: Vector2) -> void:
 	var wide := window.x >= TWO_COLUMNS_MIN_W
 	_sheet.custom_minimum_size.x = minf(SHEET_W_MAX, window.x - 160.0) if wide else float(SHEET_W)
 	_columns.vertical = not wide
-	_preview_panel.custom_minimum_size.y = minf(520.0, window.y - 400.0) if wide else 0.0
+	_preview_panel.custom_minimum_size.y = minf(PREVIEW_H, window.y - 400.0) if wide else 0.0
 
 
 ## No native window to close: give the keyboard escape ourselves.
