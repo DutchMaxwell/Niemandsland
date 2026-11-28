@@ -407,6 +407,32 @@ def add_sibling_rows(system: str, common: dict, factions: dict, sibling_maps: di
             target[name] = entry
 
 
+# Army-book edition 3.6.1 (plan EDITION-361): rules whose 3.6.1 text changed a param. Every row of that name in that system
+# gets `"next"` = the row with these params merged, `book_version` 3.6.1 and `since_epoch` (acts PENDING_EPOCH_EDITION_361);
+# records below it keep the 3.6.0 read. Numbers only, read from the 3.6.1 books (the texts stay local).
+EDITION_361_EPOCH = 110
+EDITION_361_PARAMS = {
+    # Fragment / Reap / Obliterate: the save re-roll window widens from 5-6 to 4-6; Fragment also from Defense 5+..6+ to 4+..6+.
+    # `over_in` 0 = no distance condition (the texts name none; without the key the window read a 9" default, shots only).
+    ("gf", "Fragment"): {"reroll_save_low": 4, "condition": "def_4_6", "over_in": 0},
+    ("aof", "Fragment"): {"reroll_save_low": 4, "condition": "def_4_6", "over_in": 0},
+    ("gf", "Reap"): {"reroll_save_low": 4},
+    ("aof", "Reap"): {"reroll_save_low": 4},
+    ("gf", "Obliterate"): {"reroll_save_low": 4, "over_in": 0},
+    ("aof", "Obliterate"): {"reroll_save_low": 4, "over_in": 0},
+}
+
+
+def add_edition_rows(system: str, common: dict, factions: dict) -> None:
+    """EDITION_361_PARAMS: each named row of the system gets its 3.6.1 edition as `next` (old rows stay as they are)."""
+    for section in [common] + list(factions.values()):
+        for name, entry in section.items():
+            change = EDITION_361_PARAMS.get((system, name))
+            if change and entry.get("primitive") and "next" not in entry:
+                entry["next"] = {"since_epoch": EDITION_361_EPOCH, "primitive": entry["primitive"], "book_version": "3.6.1",
+                                 "params": dict(entry.get("params") or {}, **change)}
+
+
 # Rules the solo layer models although NO army-book lists them as a book rule:
 # game-state tokens ("Fatigue" is a condition, not a book entry) and rules only
 # granted by items ("Medical Training"). Kept so the derived modeled set stays
@@ -561,6 +587,7 @@ def build_system_map(registry: str, system: str, sibling_maps: dict | None = Non
             factions[slug] = fmap
     if sibling_maps is not None:
         add_sibling_rows(system, common, factions, sibling_maps)
+    add_edition_rows(system, common, factions)
 
     for name, entry in common.items():
         if entry["primitive"]:
