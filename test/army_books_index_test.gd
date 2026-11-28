@@ -67,14 +67,14 @@ func test_index_carries_no_rule_text() -> void:
 			"army_books_index.json carries an unexpected key: %s" % key).is_true()
 
 
-func test_index_is_rebuilt_from_the_rules_3_6_books() -> void:
+func test_index_is_rebuilt_from_the_rules_3_6_1_books() -> void:
 	var index := JSON.parse_string(FileAccess.get_file_as_string(ARMY_BOOKS_INDEX)) as Dictionary
 	assert_dict(index).is_not_empty()
 	for system: String in index:
 		for book_id: String in index[system]:
 			var version := str((index[system][book_id] as Dictionary).get("version", ""))
 			assert_str(version).override_failure_message(
-				"%s/%s is at %s, not 3.6.0" % [system, book_id, version]).is_equal("3.6.0")
+				"%s/%s is at %s, not 3.6.1" % [system, book_id, version]).is_equal("3.6.1")
 	for spec: String in RENAMED_BOOKS:
 		var parts := spec.split("/")
 		var book := index.get(parts[0], {}) as Dictionary
@@ -87,7 +87,7 @@ func test_index_carries_the_new_voidspace_stalkers_row() -> void:
 	var entry := OPRApiClient.book_index_entry(GF_VOIDSPACE_STALKERS, "gf")
 	assert_str(str(entry.get("book_name", ""))).is_equal("Voidspace Stalkers")
 	assert_str(str(entry.get("faction_folder", ""))).is_equal("voidspace_stalkers")
-	assert_str(str(entry.get("version", ""))).is_equal("3.6.0")
+	assert_str(str(entry.get("version", ""))).is_equal("3.6.1")
 
 
 # ===== the import path =====
