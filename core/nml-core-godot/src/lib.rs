@@ -1057,6 +1057,19 @@ impl NmlCore {
         plain::variant_of(&boardcall::tiers_value_from_json(&layout_json.to_string())).try_to::<VarDictionary>().unwrap_or_default()
     }
 
+    /// GEN-20: the mission's fixed markers (table-centred inches) from the core's one placement,
+    /// `objectives::marker_positions_on`: `style_json` the deployment style, `board_json` the generated board's
+    /// `{tiers, solid_cells}` (`{}` = none), so a marker never stands in a solid cell. Pure data.
+    #[func]
+    fn mission_marker_positions(&self, placement: GString, edge_in: f64, style_json: GString, table_w_in: f64, table_d_in: f64,
+        board_json: GString) -> PackedVector2Array {
+        let style: serde_json::Value = serde_json::from_str(&style_json.to_string()).unwrap_or_default();
+        let board = serde_json::from_str(&board_json.to_string()).ok().and_then(|v| nml_core::objectives::board_of(&v));
+        nml_core::objectives::marker_positions_on(&placement.to_string(), edge_in, &style, table_w_in, table_d_in,
+            board.as_ref().map(|(t, s)| (t, s.as_slice())))
+            .into_iter().map(|(x, z)| Vector2::new(x as f32, z as f32)).collect()
+    }
+
     #[func]
     fn live_handles(&self) -> i64 {
         self.slab.iter().filter(|s| s.is_some()).count() as i64
