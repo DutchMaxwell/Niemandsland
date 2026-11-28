@@ -341,6 +341,9 @@ pub struct Ctx {
     /// seams (`ctx_live` / `ctx_of_melee`) stamp it on the melee defender's context.
     pub guarded_charge_over_in: f64,
     pub ranged_shrouding: bool,
+    /// Army books 3.6.1 (`shroud_unmoved`): the shrouding holds only while the unit has not activated and moved this round;
+    /// `ctx_live` drops `ranged_shrouding` for a moved unit.
+    pub ranged_shroud_unmoved: bool,
     /// The clamp pair the three ranged reads share (dice.rs's volley,
     /// combat.rs's shoot_ev, sim.rs's sight_reach_in): the carried entry's
     /// own `range_penalty_in`/`floor_in` — the literal "Ranged Shrouding"
@@ -1617,6 +1620,9 @@ pub struct UnitStatic {
     /// `EPOCH_6_TABLE_RULES`): the menu keeps the gate, the recorded
     /// constant. Read only by `menu::candidates_tuned` — never recorded.
     pub hold_only: Option<bool>,
+    /// Army books 3.6.1 (`shroud_unmoved`): the melee shrouding (the charge-band cut) holds only while the unit has not
+    /// activated and moved this round (`gate::melee_shroud_charge_in`).
+    pub melee_shroud_unmoved: bool,
     /// Core rules 3.6.1 Immobile ("may not move or be moved"; `"unmovable": true` on its `next` row): Mind Control and a
     /// push never move this unit.
     pub unmovable: bool,
@@ -3141,6 +3147,19 @@ fn morale_rating_stamp(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> i
     best
 }
 
+/// Army books 3.6.1: does the unit's shrouding hold only while it has not activated and moved this round? True when a carried
+/// Shrouding-primitive row says `unmoved` and no carried row of the family says "always" (an Enhanced form's `next` row
+/// carries no `unmoved`).
+fn shroud_unmoved(reg: &mut Registries, p: &Profile) -> bool {
+    let map = reg.rules_for(&p.game_system);
+    let rows: Vec<bool> = p.special_rules.iter().chain(p.item_grants.iter()).filter_map(|raw| {
+        map.lookup(&p.faction_folder, &base_rule_name(raw))
+            .filter(|e| matches!(e.primitive.as_deref(), Some("Ranged Shrouding") | Some("Melee Shrouding")))
+            .map(|e| e.param_b("unmoved"))
+    }).collect();
+    rows.iter().any(|&u| u) && rows.iter().all(|&u| u)
+}
+
 /// `AiActRecorder._melee_shroud_params` act_recorder.gd:276-295 — the named rule
 /// first, then the DATA aliases of the two Shrouding primitives, in that order.
 fn melee_shroud_params(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Option<[f64; 2]> {
@@ -4198,6 +4217,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         guarded_name,
         guarded_charge_over_in: 0.0,
         ranged_shrouding: ranged_shroud.is_some(),
+        ranged_shroud_unmoved: ranged_shroud.is_some() && shroud_unmoved(reg, p),
         ranged_shroud_penalty_in: ranged_shroud.map_or(SHROUD_RANGE_PENALTY_IN, |s| s.1[0]),
         ranged_shroud_floor_in: ranged_shroud.map_or(SHROUD_FLOOR_IN, |s| s.1[1]),
         ranged_shroud_name: ranged_shroud.map_or("", |s| s.0),
@@ -8386,6 +8406,7 @@ impl UnitStatic {
             fortified_boost_name: fa.boost_name,
             morale_family: banner_family_name(reg, p, rules_epoch),
             hold_only,
+            melee_shroud_unmoved: shroud_unmoved(reg, p),
             unmovable: (has_special_rule(&p.special_rules, "Immobile") || has_special_rule(&p.item_grants, "Immobile"))
                 && reg.rules_for(&p.game_system).lookup(&p.faction_folder, "Immobile").is_some_and(|e| e.param_b("unmovable")),
             rules_epoch,

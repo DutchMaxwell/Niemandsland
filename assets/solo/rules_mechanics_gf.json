@@ -1970,6 +1970,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -2497,6 +2507,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -2719,6 +2739,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -3221,6 +3251,16 @@
     "params": {
      "range_penalty_in": 4.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Ranged Shrouding Aura": {
@@ -3458,6 +3498,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -3692,6 +3742,18 @@
      "floor_in": 6,
      "melee_move_penalty_in": 2,
      "melee_floor_in": 6
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4,
+      "floor_in": 6,
+      "melee_move_penalty_in": 2,
+      "melee_floor_in": 6,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Darkborn": {
@@ -3703,6 +3765,17 @@
      "floor_in": 6,
      "melee_move_penalty_in": 4,
      "melee_floor_in": 6
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4,
+      "floor_in": 6,
+      "melee_move_penalty_in": 2,
+      "melee_floor_in": 6
+     }
     }
    },
    "Enhanced Darkborn Aura": {
@@ -3736,6 +3809,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -3833,6 +3916,18 @@
      "floor_in": 6,
      "melee_move_penalty_in": 2,
      "melee_floor_in": 6
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4,
+      "floor_in": 6,
+      "melee_move_penalty_in": 2,
+      "melee_floor_in": 6,
+      "unmoved": true
+     }
     }
    },
    "Smash": {
@@ -3908,6 +4003,18 @@
     "params": {
      "grants": "Versatile Reach"
     }
+   },
+   "Enhanced Shrouded": {
+    "primitive": "Ranged Shrouding",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "range_penalty_in": 4,
+     "floor_in": 6,
+     "melee_move_penalty_in": 2,
+     "melee_floor_in": 6
+    },
+    "since_epoch": 110
    }
   },
   "dark_elf_raiders": {
@@ -4004,6 +4111,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -4148,6 +4265,18 @@
      "floor_in": 6,
      "melee_move_penalty_in": 2,
      "melee_floor_in": 6
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4,
+      "floor_in": 6,
+      "melee_move_penalty_in": 2,
+      "melee_floor_in": 6,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Darkborn": {
@@ -4159,6 +4288,17 @@
      "floor_in": 6,
      "melee_move_penalty_in": 4,
      "melee_floor_in": 6
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4,
+      "floor_in": 6,
+      "melee_move_penalty_in": 2,
+      "melee_floor_in": 6
+     }
     }
    },
    "Enhanced Darkborn Aura": {
@@ -4184,6 +4324,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -4329,6 +4479,18 @@
      "floor_in": 6,
      "melee_move_penalty_in": 2,
      "melee_floor_in": 6
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4,
+      "floor_in": 6,
+      "melee_move_penalty_in": 2,
+      "melee_floor_in": 6,
+      "unmoved": true
+     }
     }
    },
    "Unstoppable Mark": {
@@ -4376,6 +4538,18 @@
     "params": {
      "grants": "Versatile Reach"
     }
+   },
+   "Enhanced Shrouded": {
+    "primitive": "Ranged Shrouding",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "range_penalty_in": 4,
+     "floor_in": 6,
+     "melee_move_penalty_in": 2,
+     "melee_floor_in": 6
+    },
+    "since_epoch": 110
    }
   },
   "dwarf_guilds": {
@@ -6726,6 +6900,16 @@
     "params": {
      "range_penalty_in": 4.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Ranged Shrouding Aura": {
@@ -6965,6 +7149,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -7244,6 +7438,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -7804,6 +8008,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -8115,6 +8329,16 @@
     "params": {
      "range_penalty_in": 4.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Ranged Shrouding Aura": {
@@ -8532,6 +8756,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -10534,6 +10768,18 @@
      "melee_floor_in": 6,
      "melee_move_penalty_in": 2,
      "range_penalty_in": 4
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "floor_in": 6,
+      "melee_floor_in": 6,
+      "melee_move_penalty_in": 2,
+      "range_penalty_in": 4,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Shadowborn": {
@@ -10545,6 +10791,17 @@
      "floor_in": 6,
      "melee_move_penalty_in": 4,
      "melee_floor_in": 6
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4,
+      "floor_in": 6,
+      "melee_move_penalty_in": 2,
+      "melee_floor_in": 6
+     }
     }
    },
    "Enhanced Shadowborn Aura": {
@@ -10589,6 +10846,31 @@
      "max_targets": 1,
      "once": true
     }
+   },
+   "Shrouded": {
+    "primitive": "Ranged Shrouding",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "range_penalty_in": 4,
+     "floor_in": 6,
+     "melee_move_penalty_in": 2,
+     "melee_floor_in": 6,
+     "unmoved": true
+    },
+    "since_epoch": 110
+   },
+   "Enhanced Shrouded": {
+    "primitive": "Ranged Shrouding",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "range_penalty_in": 4,
+     "floor_in": 6,
+     "melee_move_penalty_in": 2,
+     "melee_floor_in": 6
+    },
+    "since_epoch": 110
    }
   },
   "war_disciples": {
@@ -10881,6 +11163,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -11105,6 +11397,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -11399,6 +11701,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -11637,6 +11949,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -12800,6 +13122,8 @@
   "ogres": {},
   "havoc_dwarves": {},
   "havoc_warriors": {},
-  "duchies_of_vinci": {}
+  "duchies_of_vinci": {},
+  "shadow_stalkers": {},
+  "wood_elves": {}
  }
 }

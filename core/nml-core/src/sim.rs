@@ -4762,6 +4762,9 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     c.act_moved_round = state.act_moved_round[i];
     c.round = state.round;
     c.fold_stealth_alias_unmoved();
+    if c.ranged_shroud_unmoved && !c.unmoved_this_round() {
+        c.ranged_shrouding = false;
+    }
     // SHO-17 — the Guarded charge leg's shared 6" gate; 0.0 below the epoch keeps the old read.
     if melee && rule_on(rules_epoch, EPOCH_73_V36) {
         c.guarded_charge_over_in = crate::combat::CHARGE_LONG_RANGE_IN;
@@ -10115,7 +10118,7 @@ fn speed_charge_in(statics: &[UnitStatic], state: &State, e: usize, m: usize) ->
     let bands = &state.bands[e];
     let (_, rush_in) = live_bands_of(statics, state, e);
     let band = bands.charge.map_or(rush_in, |c| c + rush_in - bands.rush);
-    crate::gate::melee_shroud_charge_in(band, state, m)
+    crate::gate::melee_shroud_charge_in(band, state, statics, m)
 }
 
 /// E[max(0, w - X)] for X ~ Poisson(lambda): the wounds a unit of `w` keeps standing against an
@@ -11861,7 +11864,7 @@ fn resolve_with(
     // DS-GMC2 (`EPOCH_92_MELEE_CAUSES`, table twin `SoloController.melee_shroud_charge_in`):
     // Melee Shrouding shortens the working CHARGE band (-2"/-3", floor 6") against a shrouded target.
     let band_in = if kind == CHARGE && rule_on(seams.rules_epoch, EPOCH_92_MELEE_CAUSES) {
-        ci.map_or(band_in, |ti| crate::gate::melee_shroud_charge_in(band_in, &next, ti))
+        ci.map_or(band_in, |ti| crate::gate::melee_shroud_charge_in(band_in, &next, statics, ti))
     } else {
         band_in
     };
