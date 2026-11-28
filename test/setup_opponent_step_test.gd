@@ -246,3 +246,17 @@ func test_the_rail_and_the_left_column_have_the_sheets_widths() -> void:
 	assert_float(rail.position.x).is_greater(left.end.x)
 	var solo := _card(step, "solo")
 	assert_float(solo.size.y).override_failure_message("the who card is %d px" % int(solo.size.y)).is_greater_equal(150.0)
+
+
+## Gap review 28.11. (sheets 03b/03c .done .e): "Change" is a 15 px accent link in every folded row, as drawn (red before:
+## 17 px buttons in rows 01-03, 16 px in the layout row).
+func test_the_change_links_are_15_px() -> void:
+	var step := _step()
+	await get_tree().process_frame
+	var sizes: Array = []
+	for n: Node in step.find_children("*", "", true, false):
+		if (n is Button or n is Label) and str(n.get("text")).strip_edges() == "Change":
+			sizes.append((n as Control).get_theme_font_size(&"font_size"))
+	assert_array(sizes).override_failure_message("Change sizes: %s" % [sizes]).is_not_empty()
+	for px: int in sizes:
+		assert_int(px).is_equal(15)
