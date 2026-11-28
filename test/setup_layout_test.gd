@@ -147,3 +147,25 @@ func test_a_generated_board_is_a_way_on_4_by_4_for_its_system(do_skip := not Cla
 	layout.call("set_table", Vector2(6, 4), "gff")
 	assert_str(str(layout.get("way"))).is_equal("empty")
 	assert_dict(layout.get("board")).is_empty()
+
+
+## GEN-17: a pasted share code lays that board on way "board"; a foreign system's board, another version's code and
+## text that is no code are refused with their reason and change nothing. Red before: SetupLayout had no use_code.
+@warning_ignore('unused_parameter')
+func test_a_pasted_board_code_lays_that_board(do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	var layout := _layout()
+	if layout == null:
+		return
+	assert_bool(layout.has_method("use_code")).override_failure_message("no use_code").is_true()
+	if not layout.has_method("use_code"):
+		return
+	layout.call("set_table", Vector2(4, 4), "gff")
+	var code := "tw-%d-42" % int(GeneratedBoard.resolve("tiefwerk", 42).get("version", -1))
+	assert_str(layout.call("use_code", " %s " % code)).is_empty()
+	assert_str(str(layout.get("way"))).is_equal("board")
+	assert_str(GeneratedBoard.code(layout.get("board"))).is_equal(code.to_upper())
+	assert_int(int(layout.get("editor").deployment_type)).is_equal(1)
+	for refused: String in ["RT-1-42", "TW-99-42", "hello"]:
+		assert_str(layout.call("use_code", refused)).override_failure_message(refused + " was taken").is_not_empty()
+		assert_str(GeneratedBoard.code(layout.get("board"))).is_equal(code.to_upper())
