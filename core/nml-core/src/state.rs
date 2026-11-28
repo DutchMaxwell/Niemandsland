@@ -599,7 +599,7 @@ pub struct State {
     pub moved_round: Vec<i64>,
     /// Army books 3.6.1 (lead ruling R2): the round of the unit's last move made DURING ITS OWN ACTIVATION (`moved_round`
     /// counts every executed move; a consolidation in another unit's activation, a push or a fall does not count here).
-    /// -1 for never. Read by `Ctx::unmoved_this_round` from `PENDING_EPOCH_EDITION_361`.
+    /// -1 for never. Read by `Ctx::unmoved_this_round` from `EPOCH_110_EDITION_361`.
     pub act_moved_round: Vec<i64>,
     /// Wave 4 — `unit_properties["delayed_action_round"]`
     /// (`SoloController.DELAYED_ACTION_STAMP`, solo_controller.gd:7950): the

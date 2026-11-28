@@ -1,9 +1,9 @@
-//! `PENDING_EPOCH_EDITION_361` (army books 3.6.1): the Versatile pick of Versatile Warrior, Watchborn and Vinci Tech (AP(+1) or +1
+//! `EPOCH_110_EDITION_361` (army books 3.6.1): the Versatile pick of Versatile Warrior, Watchborn and Vinci Tech (AP(+1) or +1
 //! to hit) pays when the unit shoots / charges the closest enemy, no longer over 9"/6" (`Ctx::versatile_gate_open`); Enhanced
 //! Versatile Warrior (new rows) pays always. RED: the `closest` rows removed -> the 110 stamp reads false and the far shot at
 //! the closest enemy stays shut.
 use super::*;
-use crate::acts::{EPOCH_109_SKIRMISH_SHOT_MODS, PENDING_EPOCH_EDITION_361};
+use crate::acts::{EPOCH_109_SKIRMISH_SHOT_MODS, EPOCH_110_EDITION_361};
 
 const HEADER: &str = r#"{"kind":"header","knobs":{},"profiles":{
   "carrier":{"unit_id":"carrier","name":"Carrier","quality":4,
@@ -29,13 +29,13 @@ fn opens(c: Ctx) -> (bool, bool) {
 fn from_361_the_versatile_pick_needs_the_closest_enemy() {
     for (sys, fac, rule) in [("gf", "watch_brothers", "Watchborn"), ("gf", "machine_cults", "Versatile Warrior"),
                              ("aof", "duchies_of_vinci", "Vinci Tech"), ("aof", "human_empire", "Versatile Warrior")] {
-        assert_eq!(opens(ctx(sys, fac, &[rule], PENDING_EPOCH_EDITION_361)), (true, false), "{sys}/{fac} {rule} at 110");
+        assert_eq!(opens(ctx(sys, fac, &[rule], EPOCH_110_EDITION_361)), (true, false), "{sys}/{fac} {rule} at 110");
         assert_eq!(opens(ctx(sys, fac, &[rule], EPOCH_109_SKIRMISH_SHOT_MODS)), (false, true), "{sys}/{fac} {rule} at 109: the gap");
     }
 }
 
 #[test]
 fn from_361_enhanced_versatile_warrior_pays_always() {
-    let c = ctx("gf", "watch_brothers", &["Versatile Warrior", "Enhanced Versatile Warrior"], PENDING_EPOCH_EDITION_361);
+    let c = ctx("gf", "watch_brothers", &["Versatile Warrior", "Enhanced Versatile Warrior"], EPOCH_110_EDITION_361);
     assert_eq!(opens(c), (true, true));
 }

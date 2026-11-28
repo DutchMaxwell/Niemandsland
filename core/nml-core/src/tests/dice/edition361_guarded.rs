@@ -1,9 +1,9 @@
-//! `PENDING_EPOCH_EDITION_361` (army books 3.6.1): the Guarded family (Guarded, Sturdy, Safety Gear, Tenacious) gives +1
+//! `EPOCH_110_EDITION_361` (army books 3.6.1): the Guarded family (Guarded, Sturdy, Safety Gear, Tenacious) gives +1
 //! Defense while the unit has not activated and moved this round, at any range - no longer "when shot/charged from over
 //! 9"/6"". Below the gate the old over-gap reading stays byte-exact. RED: `Ctx::guarded_gap_open` answering the old gap
 //! test at 110 -> the near-shot and moved legs fail.
 use super::*;
-use crate::acts::{EPOCH_109_SKIRMISH_SHOT_MODS, PENDING_EPOCH_EDITION_361};
+use crate::acts::{EPOCH_109_SKIRMISH_SHOT_MODS, EPOCH_110_EDITION_361};
 
 fn save_target(r: &ShootResult) -> i64 {
     r.rolls.iter().find(|x| x.kind == "defense").map(|x| x.target).unwrap_or(-1)
@@ -27,12 +27,12 @@ fn impact(def: &Ctx, gap_in: f64) -> i64 {
 
 #[test]
 fn from_361_guarded_holds_while_the_unit_has_not_moved_at_any_range() {
-    let unmoved = guarded(PENDING_EPOCH_EDITION_361, 1);
+    let unmoved = guarded(EPOCH_110_EDITION_361, 1);
     assert_eq!((shot(&unmoved, 3.0), shot(&unmoved, 12.0)), (3, 3), "unmoved: +1 Defense near and far");
     assert_eq!(impact(&unmoved, 2.0), 3, "unmoved: a charge from 2\" too");
     let line = resolve_impact_pool_at(20, 0, "a", &unmoved, "b", Some((2.0, true)), &mut Tray::seeded(3)).log.join("|");
     assert!(line.contains("has not activated and moved this round"), "rules-must-log names the 3.6.1 reason: {line}");
-    let moved = guarded(PENDING_EPOCH_EDITION_361, 2);
+    let moved = guarded(EPOCH_110_EDITION_361, 2);
     assert_eq!((shot(&moved, 3.0), shot(&moved, 12.0)), (4, 4), "moved this round: no +1, even from far");
     assert_eq!(impact(&moved, 10.0), 4, "moved this round: no +1 on a long charge");
 }

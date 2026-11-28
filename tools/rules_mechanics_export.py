@@ -429,8 +429,8 @@ def add_sibling_rows(system: str, common: dict, factions: dict, sibling_maps: di
             target[name] = entry
 
 
-# Army-book edition 3.6.1 (plan EDITION-361): rules whose 3.6.1 text changed a param. Every row of that name in that system
-# gets `"next"` = the row with these params merged, `book_version` 3.6.1 and `since_epoch` (acts PENDING_EPOCH_EDITION_361);
+# Army-book edition 3.6.1: rules whose 3.6.1 text changed a param. Every row of that name in that system
+# gets `"next"` = the row with these params merged, `book_version` 3.6.1 and `since_epoch` (acts EPOCH_110_EDITION_361);
 # records below it keep the 3.6.0 read. Numbers only, read from the 3.6.1 books (the texts stay local).
 EDITION_361_EPOCH = 110
 EDITION_361_PARAMS = {
@@ -574,6 +574,20 @@ for _s, _f in (("gf", "havoc_brothers"), ("aof", "havoc_dwarves"), ("aof", "havo
     EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Piercing Warrior")] = {
         "primitive": "Piercing Hunter", "rated": False, "book_version": "3.6.1",
         "params": {"ap_bonus": 1, "always": True, "upgrades": "Piercing Warrior"}}
+
+
+# Lead ruling R3 (the 110 bump): every gf / aof row reads the 3.6.1 army books. A row whose text did not change between 3.6.0
+# and 3.6.1 is relabelled 3.6.1; a row with a `next` keeps its old label (it IS the old edition) and its `next` says 3.6.1.
+EDITION_361_RELABEL_SYSTEMS = ("gf", "aof")
+
+
+def relabel_edition_361(system: str, common: dict, factions: dict) -> None:
+    if system not in EDITION_361_RELABEL_SYSTEMS:
+        return
+    for section in [common] + list(factions.values()):
+        for entry in section.values():
+            if "next" not in entry:
+                entry["book_version"] = "3.6.1"
 
 
 def add_edition_new_rows(system: str, common: dict, factions: dict) -> None:
@@ -753,6 +767,7 @@ def build_system_map(registry: str, system: str, sibling_maps: dict | None = Non
         add_sibling_rows(system, common, factions, sibling_maps)
     add_edition_rows(system, common, factions)
     add_edition_new_rows(system, common, factions)
+    relabel_edition_361(system, common, factions)
 
     for name, entry in common.items():
         if entry["primitive"]:

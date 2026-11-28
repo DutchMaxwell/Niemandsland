@@ -1,9 +1,9 @@
-//! `PENDING_EPOCH_EDITION_361` (army books 3.6.1): Fragment, Reap and Obliterate re-roll successful Defense results of 4-6
+//! `EPOCH_110_EDITION_361` (army books 3.6.1): Fragment, Reap and Obliterate re-roll successful Defense results of 4-6
 //! (3.6.0: 5-6), Fragment against Defense 4+..6+ targets (3.6.0: 5+..6+), and none of the three names a distance - read
 //! through the REAL gf / aof catalogues (`"next"` rows, `rules::Entry::next`). Below the gate the 3.6.0 read stays byte-exact,
 //! including its 9" default on Fragment / Obliterate's widened window. RED: the `next` rows removed -> the 110 legs read 5.
 use super::*;
-use crate::acts::{EPOCH_109_SKIRMISH_SHOT_MODS, PENDING_EPOCH_EDITION_361};
+use crate::acts::{EPOCH_109_SKIRMISH_SHOT_MODS, EPOCH_110_EDITION_361};
 use crate::combat::{cond_met, CondApTarget};
 
 const HEADER: &str = r#"{"kind":"header","knobs":{},"profiles":{
@@ -31,7 +31,7 @@ const CARRIERS: [(&str, &str, &str); 6] = [
 #[test]
 fn from_361_fragment_reap_and_obliterate_re_roll_4_to_6_at_any_distance() {
     for (sys, fac, rule) in CARRIERS {
-        let (low, over, cond) = window(sys, fac, rule, PENDING_EPOCH_EDITION_361);
+        let (low, over, cond) = window(sys, fac, rule, EPOCH_110_EDITION_361);
         assert_eq!((low, over), (4, -1.0), "{sys}/{fac} {rule} at 110");
         if rule == "Fragment" {
             assert_eq!(cond, "def_4_6", "{sys}/{fac} Fragment's target band at 110");

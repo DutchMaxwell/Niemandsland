@@ -1,9 +1,9 @@
-//! `PENDING_EPOCH_EDITION_361` (army books 3.6.1): the Valiant family (Valiant, Hold the Line, Hive Bond) gives +1 to Morale
+//! `EPOCH_110_EDITION_361` (army books 3.6.1): the Valiant family (Valiant, Hold the Line, Hive Bond) gives +1 to Morale
 //! Test rolls while the unit has not activated and moved this round - no shot / charge gap any more. Below the gate the 3.6.0
 //! band (shot at 9" or under / charge from 6" or under) still takes the share out. RED: the 3.6.1 branch removed from
 //! `drop_banner_for_cause` -> the near-shot unmoved leg tests on the plain Quality.
 use super::*;
-use crate::acts::{EPOCH_109_SKIRMISH_SHOT_MODS, PENDING_EPOCH_EDITION_361};
+use crate::acts::{EPOCH_109_SKIRMISH_SHOT_MODS, EPOCH_110_EDITION_361};
 
 /// The morale die's target for "b" (Quality 4, a Valiant +1 stamped) after a shot from `over_in`, last moved in `moved_round`.
 fn target(epoch: u32, moved_round: i64, over_in: f64) -> (i64, Vec<String>) {
@@ -21,8 +21,8 @@ fn target(epoch: u32, moved_round: i64, over_in: f64) -> (i64, Vec<String>) {
 
 #[test]
 fn from_361_valiant_holds_while_unmoved_at_any_range() {
-    assert_eq!((target(PENDING_EPOCH_EDITION_361, 1, 3.0).0, target(PENDING_EPOCH_EDITION_361, 1, 12.0).0), (3, 3), "unmoved");
-    let (t, log) = target(PENDING_EPOCH_EDITION_361, 2, 12.0);
+    assert_eq!((target(EPOCH_110_EDITION_361, 1, 3.0).0, target(EPOCH_110_EDITION_361, 1, 12.0).0), (3, 3), "unmoved");
+    let (t, log) = target(EPOCH_110_EDITION_361, 2, 12.0);
     assert_eq!(t, 4, "moved this round: no +1, even from far");
     assert!(log.iter().any(|l| l.contains("activated and moved this round")), "rules-must-log names why: {log:#?}");
 }

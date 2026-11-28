@@ -1,9 +1,9 @@
-//! `PENDING_EPOCH_EDITION_361` (army books 3.6.1): Ranged / Melee Shrouding, Shrouded, Shadowborn, Darkborn and Wild Veil hold
+//! `EPOCH_110_EDITION_361` (army books 3.6.1): Ranged / Melee Shrouding, Shrouded, Shadowborn, Darkborn and Wild Veil hold
 //! only while the unit has not activated and moved this round (3.6.0: always); their Enhanced forms read "always -4"/-2""
 //! (3.6.0: -8"/-4"). RED: the `unmoved` rows removed -> the 110 flags read false; the gate ignoring the flag -> a moved
 //! unit keeps its charge cut.
 use super::*;
-use crate::acts::{EPOCH_109_SKIRMISH_SHOT_MODS, PENDING_EPOCH_EDITION_361};
+use crate::acts::{EPOCH_109_SKIRMISH_SHOT_MODS, EPOCH_110_EDITION_361};
 
 fn unit(rules: &[&str], faction: &str, epoch: u32) -> UnitStatic {
     let mut u = storm_bearer(rules[0], faction, epoch);
@@ -25,12 +25,12 @@ fn storm_profile(faction: &str) -> Profile {
 fn from_361_shrouding_needs_the_unit_unmoved_and_enhanced_is_always_four() {
     for (rule, fac) in [("Ranged Shrouding", "custodian_brothers"), ("Shrouded", "dark_brothers"), ("Darkborn", "dark_brothers"),
                         ("Shadowborn", "voidspace_stalkers")] {
-        let new = unit(&[rule], fac, PENDING_EPOCH_EDITION_361);
+        let new = unit(&[rule], fac, EPOCH_110_EDITION_361);
         assert!(new.ctx.ranged_shrouding && new.ctx.ranged_shroud_unmoved, "{fac} {rule} at 110");
         assert!(!unit(&[rule], fac, EPOCH_109_SKIRMISH_SHOT_MODS).ctx.ranged_shroud_unmoved, "{fac} {rule} at 109");
     }
-    assert!(unit(&["Melee Shrouding"], "battle_brothers", PENDING_EPOCH_EDITION_361).melee_shroud_unmoved, "Melee Shrouding at 110");
-    let enh = unit(&["Shadowborn", "Enhanced Shadowborn"], "voidspace_stalkers", PENDING_EPOCH_EDITION_361);
+    assert!(unit(&["Melee Shrouding"], "battle_brothers", EPOCH_110_EDITION_361).melee_shroud_unmoved, "Melee Shrouding at 110");
+    let enh = unit(&["Shadowborn", "Enhanced Shadowborn"], "voidspace_stalkers", EPOCH_110_EDITION_361);
     assert!(enh.ctx.ranged_shrouding && !enh.ctx.ranged_shroud_unmoved && !enh.melee_shroud_unmoved, "Enhanced: always");
     let pens = |u: &UnitStatic| u.ctx.ranged_shroud_penalty_in;
     assert_eq!(pens(&enh), 4.0, "Enhanced Shadowborn: -4\" at 110");
@@ -61,7 +61,7 @@ fn from_361_a_moved_unit_loses_its_ranged_shrouding_at_the_shot() {
     let pi = st.roster.profile[2];
     let mut statics = vec![UnitStatic::default(); st.roster.profile.iter().copied().max().unwrap_or(0) + 1];
     (statics[pi].ctx.ranged_shrouding, statics[pi].ctx.ranged_shroud_unmoved) = (true, true);
-    let at = |st: &State| ctx_live(statics[pi].ctx, &statics, st, 2, false, PENDING_EPOCH_EDITION_361).ranged_shrouding;
+    let at = |st: &State| ctx_live(statics[pi].ctx, &statics, st, 2, false, EPOCH_110_EDITION_361).ranged_shrouding;
     (st.moved_round[2], st.act_moved_round[2]) = (1, 1);
     assert!(at(&st), "unmoved: shrouded");
     (st.moved_round[2], st.act_moved_round[2]) = (2, 2);

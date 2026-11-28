@@ -108,8 +108,8 @@ use super::*;
     /// hit_bonus 1, NO over_in): a FLAT +1 on every rifle's to-hit roll —
     /// `hit_bonus_over9` stays 0. A rule-less carrier shoots at the plain 4+.
     #[test]
-    fn an_enhanced_targeting_visor_carrier_shoots_one_better_at_the_current_epoch() {
-        let epoch = crate::acts::CURRENT_RULES_EPOCH;
+    fn an_enhanced_targeting_visor_carrier_shoots_one_better_at_epoch_109() {
+        let epoch = crate::acts::EPOCH_109_SKIRMISH_SHOT_MODS;
         let us = pin_unit("gf", "dao_union", &["Enhanced Targeting Visor"], epoch);
         assert_eq!(us.shoot[0].hit_bonus, 1, "the entry's own flat hit_bonus");
         assert_eq!(us.shoot[0].hit_bonus_over9, 0, "no over_in: the over-9\" arm stays 0");
@@ -120,8 +120,8 @@ use super::*;
     /// aura entry grants "Targeting Visor Boost"): the same flat +1 through
     /// the grant; epoch 5 keeps the gate OFF (`EPOCH_6_TABLE_RULES`).
     #[test]
-    fn an_enhanced_targeting_visor_aura_carrier_shoots_one_better_at_the_current_epoch() {
-        let epoch = crate::acts::CURRENT_RULES_EPOCH;
+    fn an_enhanced_targeting_visor_aura_carrier_shoots_one_better_at_epoch_109() {
+        let epoch = crate::acts::EPOCH_109_SKIRMISH_SHOT_MODS;
         let us = pin_unit("gf", "dao_union", &["Enhanced Targeting Visor Aura"], epoch);
         assert_eq!(us.shoot[0].hit_bonus, 1, "the granted Boost's flat hit_bonus");
         assert_eq!(pin_unit("gf", "dao_union", &[], epoch).shoot[0].hit_bonus, 0, "no aura, no +1");
@@ -361,8 +361,8 @@ use super::*;
     /// the same 6" floor, melee-move half 4"): its own numbers on both
     /// halves.
     #[test]
-    fn an_enhanced_wild_veil_carrier_shrouds_eight_inches_of_range_at_the_current_epoch() {
-        let epoch = crate::acts::CURRENT_RULES_EPOCH;
+    fn an_enhanced_wild_veil_carrier_shrouds_eight_inches_of_range_at_epoch_109() {
+        let epoch = crate::acts::EPOCH_109_SKIRMISH_SHOT_MODS;
         let us = pin_unit("aof", "wood_elves", &["Enhanced Wild Veil"], epoch);
         assert_eq!(us.ctx.ranged_shroud_penalty_in, 8.0, "the Boost's own -8\"");
         assert_eq!(us.ctx.ranged_shroud_floor_in, 6.0, "the shared 6\" floor");
@@ -377,8 +377,8 @@ use super::*;
     /// Boost"): the Boost's own 8"/4" through the grant; epoch 5 keeps the
     /// plain reading.
     #[test]
-    fn an_enhanced_wild_veil_aura_carrier_shrouds_eight_inches_through_the_grant_at_the_current_epoch() {
-        let epoch = crate::acts::CURRENT_RULES_EPOCH;
+    fn an_enhanced_wild_veil_aura_carrier_shrouds_eight_inches_through_the_grant_at_epoch_109() {
+        let epoch = crate::acts::EPOCH_109_SKIRMISH_SHOT_MODS;
         let via_aura = pin_unit("aof", "wood_elves", &["Enhanced Wild Veil Aura"], epoch);
         assert_eq!(via_aura.ctx.ranged_shroud_penalty_in, 8.0, "the grant rides the same read");
         assert_eq!(

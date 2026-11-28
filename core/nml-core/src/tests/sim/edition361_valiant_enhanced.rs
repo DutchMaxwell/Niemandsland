@@ -1,8 +1,8 @@
-//! `PENDING_EPOCH_EDITION_361` (army books 3.6.1): an Enhanced form of the Valiant family (Enhanced Valiant - a new row -,
+//! `EPOCH_110_EDITION_361` (army books 3.6.1): an Enhanced form of the Valiant family (Enhanced Valiant - a new row -,
 //! Enhanced Hold the Line, Enhanced Hive Bond) gives its +1 always, also on a unit that moved (`Ctx::valiant_always`), and only
 //! +1 (the 3.5 Boost's +2 is gone). RED: the `valiant_always` skip removed -> the moved unit loses its +1.
 use super::*;
-use crate::acts::{EPOCH_109_SKIRMISH_SHOT_MODS, PENDING_EPOCH_EDITION_361};
+use crate::acts::{EPOCH_109_SKIRMISH_SHOT_MODS, EPOCH_110_EDITION_361};
 
 #[test]
 fn from_361_the_enhanced_forms_stamp_always_and_plus_one() {
@@ -10,13 +10,13 @@ fn from_361_the_enhanced_forms_stamp_always_and_plus_one() {
         let p = Profile { special_rules: rules.iter().map(|r| r.to_string()).collect(), ..storm_bearer_profile("human_defense_force") };
         UnitStatic::build_for(&mut crate::rules::Registries::new(&repo_root()), &p, e).ctx
     };
-    let new = hdf(&["Hold the Line", "Enhanced Hold the Line"], PENDING_EPOCH_EDITION_361);
+    let new = hdf(&["Hold the Line", "Enhanced Hold the Line"], EPOCH_110_EDITION_361);
     assert!(new.valiant_always, "110: Enhanced Hold the Line keeps the share");
     assert_eq!(new.morale_bonus, 1, "110: +1 always, not +2");
     let old = hdf(&["Hold the Line", "Enhanced Hold the Line"], EPOCH_109_SKIRMISH_SHOT_MODS);
     assert!(!old.valiant_always);
     assert_eq!(old.morale_bonus, 2, "109: the recorded 3.5-Boost +2");
-    assert!(hdf(&["Valiant", "Enhanced Valiant"], PENDING_EPOCH_EDITION_361).valiant_always, "110: Enhanced Valiant (new row)");
+    assert!(hdf(&["Valiant", "Enhanced Valiant"], EPOCH_110_EDITION_361).valiant_always, "110: Enhanced Valiant (new row)");
 }
 
 fn storm_bearer_profile(faction: &str) -> Profile {
@@ -28,7 +28,7 @@ fn storm_bearer_profile(faction: &str) -> Profile {
 
 /// The morale die's target for a moved "b" (Quality 4, a Valiant +1 stamped, `always` or not), shot at from 12".
 fn moved_target(always: bool) -> i64 {
-    let epoch = PENDING_EPOCH_EDITION_361;
+    let epoch = EPOCH_110_EDITION_361;
     let (mut st, _) = storm_line("Storm of Change", "wormhole_daemons_of_change", epoch);
     st.morale_bonus[2] = 1;
     (st.round, st.moved_round[2], st.act_moved_round[2]) = (2, 2, 2);

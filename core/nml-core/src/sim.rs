@@ -7252,7 +7252,7 @@ fn strike_phase_closest(
     // carrying it — the pick itself is never constrained.
     for (mi, _, att) in parts.iter_mut() {
         // Lead ruling R1: the charge was judged on the pre-move board (`charge_closest`, the caller's); a strike-back never is.
-        att.target_closest = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361) && charging && charge_closest;
+        att.target_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361) && charging && charge_closest;
         if att.instinctive_hit_bonus > 0 && instinctive_applies(next, *mi, ti) {
             att.hit_mod += att.instinctive_hit_bonus;
         }
@@ -8041,10 +8041,10 @@ fn drop_banner_for_cause(
     let us = &statics[state.roster.profile[i]];
     let shown = &statics[state.roster.profile[morale_root(state, i, seams)]].name; // a lone hero's test is its host's
     let banner = ((state.morale_bonus[i] - us.ctx.morale_rating).max(0) - banner_gone(statics, state, i, seams)).max(0);
-    // Army books 3.6.1 (PENDING_EPOCH_EDITION_361): the Valiant family's +1 holds on any Morale Test while the unit has not
+    // Army books 3.6.1 (EPOCH_110_EDITION_361): the Valiant family's +1 holds on any Morale Test while the unit has not
     // activated and moved this round (no shot / charge gap, no cause qualifier). Its share is decided here; the rest of the
     // Banner share keeps the core Banner's shooting-or-melee gate below.
-    let vt361 = if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361) { us.ctx.valiant_bonus.min(banner).max(0) } else { 0 };
+    let vt361 = if rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361) { us.ctx.valiant_bonus.min(banner).max(0) } else { 0 };
     let mut dropped361 = 0;
     if vt361 > 0 && !us.ctx.valiant_always && !(Ctx { moved_round: state.moved_round[i], act_moved_round: state.act_moved_round[i], round: state.round, ..Default::default() }).unmoved_this_round() {
         ctx.morale_bonus -= vt361;
@@ -8078,7 +8078,7 @@ fn drop_banner_for_cause(
         }
         return banner.max(0) + dropped361;
     }
-    if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361) {
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361) {
         return dropped361;
     }
     if !charged_by_enemy {
@@ -13000,7 +13000,7 @@ fn resolve_with(
                                 // Lead ruling R1: closest among the targets valid for THIS volley (sight + the longest firing range).
                                 let fire_in = statics[next.roster.profile[*mi]].shoot.iter().enumerate()
                                     .filter(|(pi, _)| msc.keep.contains(pi)).map(|(_, p)| p.range as f64).fold(0.0, f64::max);
-                                att.target_closest = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361)
+                                att.target_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361)
                                     && closest_valid_target(&next, *mi, g.ti, |e| valid_shot_target(&next, *mi, e, fire_in));
                                 if att.instinctive_hit_bonus > 0
                                     && instinctive_applies(&next, *mi, g.ti)
@@ -13420,7 +13420,7 @@ fn resolve_with(
                     // Rules 3.6: what the charger's own Dangerous test cost it on the charge move counts as taken.
                     let self_wounds = (wounds_left(state, si) - su_before).max(0) + dangerous_tail_wounds;
                     // Lead ruling R1: "charges the closest valid target", judged on the PRE-move board (`state`).
-                    let charge_closest = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361)
+                    let charge_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361)
                         && closest_valid_target(state, si, ti, |e| valid_charge_target(state, statics, si, e));
                     if let Some(li) = tray_charge_closest(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, charge_closest, cover, self_wounds, pre_melee_su, pre_melee_tu) {
                         // D1-B5b: the melee loser's test is a REAL die now
