@@ -51,7 +51,7 @@ fn every_skirmish_imprecise_faction_reads_its_minus_one() {
     }
 }
 
-/// A catalogue row's `since_epoch` is always a named epoch gate: today only 109 exists in the committed maps.
+/// A catalogue row's `since_epoch` is always a named epoch gate: 109 or the pending skirmish catalogue batch (110).
 #[test]
 fn every_since_epoch_in_the_catalogues_is_a_named_gate() {
     let root = format!("{}/../../assets/solo", env!("CARGO_MANIFEST_DIR"));
@@ -60,7 +60,7 @@ fn every_since_epoch_in_the_catalogues_is_a_named_gate() {
         for (i, _) in text.match_indices("\"since_epoch\"") {
             let tail = &text[i + 14..];
             let n: u32 = tail.trim_start_matches([':', ' ']).split(|c: char| !c.is_ascii_digit()).next().unwrap().parse().unwrap();
-            assert_eq!(n, EPOCH_109_SKIRMISH_SHOT_MODS, "{s}: since_epoch {n} is no named gate");
+            assert!([EPOCH_109_SKIRMISH_SHOT_MODS, crate::acts::PENDING_EPOCH_SKIRMISH_CATALOGUE].contains(&n), "{s}: since_epoch {n} is no named gate");
         }
     }
 }
