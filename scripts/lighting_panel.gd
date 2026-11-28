@@ -58,6 +58,7 @@ var _reset_button: Button = null
 var _modal := false   # in the menu (set_modal(true)): the menu's scale and a scrim
 var _sheet: Control
 var _header: HBoxContainer
+var _close: Button   # the sheet's close box: in the header row at the table, in the sheet's top right corner in the menu
 var _columns: HBoxContainer
 var _rail: VBoxContainer
 var _rail_head: VBoxContainer
@@ -207,6 +208,7 @@ func _build_ui() -> void:
 	(parts["close"] as Button).pressed.connect(hide)
 	_sheet = parts["sheet"] as Control
 	_header = (parts["body"] as VBoxContainer).get_child(0) as HBoxContainer
+	_close = parts["close"] as Button
 	var columns := HBoxContainer.new()
 	_columns = columns
 	columns.add_theme_constant_override(&"separation", HouseStyle.GAP_SECTION)
@@ -674,14 +676,22 @@ func _apply_menu_layout() -> void:
 	well.border_width_right = HouseStyle.BORDER if on else 0
 	well.content_margin_right = HouseStyle.GAP_SECTION if on else 0.0
 	_rail_column.add_theme_stylebox_override(&"panel", well)
+	# Sheet 05: in the menu the close box stands in the sheet's corner, level with the page's eyebrow, and the header row
+	# it leaves takes no height; at the table it is back in its row.
 	(_header.get_child(0) as Control).visible = not on
-	var close := _header.get_node("CloseButton") as Control
-	close.size_flags_horizontal = (Control.SIZE_SHRINK_END | Control.SIZE_EXPAND) if on else Control.SIZE_SHRINK_END
+	var home: Node = _sheet if on else _header
+	if _close.get_parent() != home:
+		_close.reparent(home, false)
+	_close.top_level = on
+	_header.visible = not on
+	if not _sheet.item_rect_changed.is_connected(_place_close):
+		_sheet.item_rect_changed.connect(_place_close)
+	_place_close.call_deferred()
 	_lab_sep.visible = on
 	_footer_note.visible = on
 	_footer_close.visible = on
 	if on and not _graphics_rows:
-		HouseStyle.sheet_close_box(close as Button)
+		HouseStyle.sheet_close_box(_close)
 		_build_graphics_rows()
 		_build_switch_rows("Accessibility", ["Calm Mode", "Reduce Motion"])
 		_build_audio_rows()
@@ -690,6 +700,16 @@ func _apply_menu_layout() -> void:
 	for page_name: String in PAGES:
 		_style_page_button(_page_buttons[page_name] as Button, page_name)
 	_sync_page_ticks()
+
+
+## The menu's close box in the sheet's top right corner, inside its padding (a top-level child: no container moves it).
+func _place_close() -> void:
+	if not _close.top_level:
+		return
+	var box := _sheet.get_theme_stylebox(&"panel")
+	_close.size = _close.get_combined_minimum_size()
+	_close.global_position = _sheet.global_position + Vector2(_sheet.size.x - box.get_margin(SIDE_RIGHT) - _close.size.x,
+		box.get_margin(SIDE_TOP))
 
 
 ## The Graphics page as rows, in the order of sheet 05: Quality, Tilt-Shift, Board Mist and Steam, Combat Effects, Miniature
@@ -1223,7 +1243,8 @@ func _restyle() -> void:
 			l.theme_type_variation = HouseStyle.EYEBROW if title else HouseStyle.BODY
 		elif n is Button and not (n is CheckButton or n is ColorPickerButton) and (n as Button).theme_type_variation == &"":
 			(n as Button).theme_type_variation = HouseStyle.BUTTON
-			(n as Button).custom_minimum_size.y = HouseStyle.H_SEGMENT
+			var floor_h := (n as Button).custom_minimum_size.y   # a row's 44 px dropdown keeps its height
+			(n as Button).custom_minimum_size.y = maxf(floor_h, HouseStyle.H_SEGMENT)
 
 
 ## Puts each HELP line under its setting, once (late additions such as the menu background included): a switch or a
