@@ -10,7 +10,7 @@ const INCHES_TO_METERS := 0.0254
 const SHADER := preload("res://shaders/ruintown_groundfog.gdshader")
 const MAX_LAMPS := 12
 const GROUND_IN := 0.04  # the street's top over the board's origin
-const TOP_M := 0.014  # the fog's mean top over the ground (the shader's top_m)
+const TOP_M := 0.010  # the fog's mean top over the ground (the shader's top_m): about 1 cm (D-FOG1, the maintainer's "about 1 cm")
 const WAVER_M := 0.005  # how far the top wavers: the plane lies at the highest top
 ## fog colour = ambient colour x ambient energy x this (Night with the sky fill:
 ## about (0.10, 0.13, 0.23); the town's dusk: about (0.19, 0.21, 0.26)).
@@ -35,6 +35,8 @@ func build(layout: Dictionary) -> void:
 	fn.frequency = 0.02
 	_mat = ShaderMaterial.new()
 	_mat.shader = SHADER
+	_mat.set_shader_parameter("top_m", TOP_M)   # one source for the height: the plane below and the shader agree
+	_mat.set_shader_parameter("waver_m", WAVER_M)
 	# Made at once from an image: a NoiseTexture2D fills itself on a thread and its
 	# first frames are the known pink-table race.
 	var img := fn.get_seamless_image(256, 256)
