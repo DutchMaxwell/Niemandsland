@@ -698,6 +698,8 @@ func test_the_menus_close_box_shares_the_top_band_and_dropdowns_keep_44_px() -> 
 	_panel.set_modal(false)
 	await get_tree().process_frame
 	assert_bool(_panel._header.is_ancestor_of(_panel.find_child("CloseButton", true, false))).is_true()
+
+
 ## Gap review 28.11. b (sheet 05): every settings page in the menu carries a heading under its eyebrow, in the voice of the
 ## sheet's "How the table looks" (red before: only Graphics had one).
 func test_every_menu_page_has_its_heading_under_the_eyebrow() -> void:
