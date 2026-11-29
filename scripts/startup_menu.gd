@@ -690,6 +690,7 @@ func _add_loading_overlay() -> LoadingOverlay:
 	get_tree().root.add_child(overlay)
 	overlay.set_label("LOADING")
 	_name_the_table(overlay)
+	overlay.set_stages(PackedStringArray(TableRevealGate.STAGES))   # from the first frame: the block never jumps (06b)
 	return overlay
 
 
