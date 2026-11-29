@@ -164,6 +164,7 @@ func _fade(opening: bool) -> void:
 		_scrim.color = Color(HouseStyle.SCRIM, 0.0)
 		_scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		HouseStyle.blur_behind(_scrim)
 		$Shield.add_child(_scrim)
 		$Shield.move_child(_scrim, 0)
 	# The card sits in a container, which resets its scale: the scale goes on the full-screen holder that
