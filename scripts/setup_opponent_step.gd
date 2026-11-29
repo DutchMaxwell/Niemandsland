@@ -20,6 +20,7 @@ const MenuView = preload("res://scripts/startup_menu_view.gd")
 ## At the table (table_mode) the rail's button says what it does for the chosen card.
 const TABLE_ACTIONS := {"solo": "Bring NACHTMAHR", "local": "Bring the second army", "online": "Host an online room"}
 
+const FIELD_H := 46
 var left: VBoxContainer
 var _opponent: SetupOpponent
 var _cards: Dictionary = {}
@@ -229,7 +230,7 @@ func _field(row: HBoxContainer, eyebrow: String, field_name: String) -> OptionBu
 	var pick := OptionButton.new()
 	pick.name = field_name
 	pick.theme_type_variation = HouseStyle.BUTTON
-	pick.custom_minimum_size.y = 44
+	pick.custom_minimum_size.y = FIELD_H   # sheet 03b .field.dd
 	column.add_child(pick)
 	row.add_child(column)
 	return pick
