@@ -23,6 +23,7 @@ use crate::rules::Registries;
     fn flyer_stamp(special_rules: Vec<String>) -> bool {
         let p = Profile {
             command_picks: Vec::new(),
+            aura_picks: Default::default(),
             cost: 0,
             unit_id: "b".into(),
             name: "Flyer".into(),

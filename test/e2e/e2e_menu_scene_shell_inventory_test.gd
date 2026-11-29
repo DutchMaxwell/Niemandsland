@@ -347,10 +347,10 @@ func test_titles_and_the_main_action_use_inter_weights() -> void:
 		assert_int(int(font.variation_opentype.get(tag, 0))).is_equal(weight)
 		assert_object(house.call("font", weight)).override_failure_message("not cached").is_same(font)
 	assert_object(house.call("font", 500)).is_not_same(house.call("font", 600))
-	assert_object(_view.buttons.OnlineBtn.title_font()).is_same(house.call("font", 500))
+	assert_object(_view.buttons.OnlineBtn.title_font()).is_same(house.call("font", 500, 22))
 	_view.set_save({"name": "x", "modified_unix": 1727000000})
-	assert_object(_view.buttons.ContinueBtn.title_font()).is_same(house.call("font", 600))
-	assert_object(_view.welcome.get_theme_font("font")).is_same(house.call("font", 500))
+	assert_object(_view.buttons.ContinueBtn.title_font()).is_same(house.call("font", 600, 22))
+	assert_object(_view.welcome.get_theme_font("font")).is_same(house.call("font", 500, 44))
 
 
 ## Gap review 29.11. (sheets 01, 01b): the rows stood 69 px apart and 5 px under the Continue card; the sheets draw them
@@ -369,6 +369,22 @@ func test_the_rows_keep_the_sheets_pitch() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	assert_float(rows[2].global_position.y - rows[1].global_position.y).override_failure_message("pitch first visit").is_equal(68.0)
+
+
+## Gap review 29.11. (sheets 01, 01b): the gold row's Enter cap stood 52 px from its right edge, left of a chevron; the
+## sheets end the gold row in the cap alone, 18 px from the edge (red before: 52 px and a chevron).
+func test_the_gold_row_ends_in_its_enter_cap() -> void:
+	_view.set_save({})
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var start: Control = _view.buttons.StartBattleBtn
+	var cap := start.get("key_cap") as Control
+	var right := start.get_global_rect().end.x - cap.get_global_rect().end.x
+	assert_float(right).override_failure_message("the cap stands %d px from the row's edge" % int(right)).is_equal(18.0)
+	assert_bool(start.has_method("shows_end_mark") and not start.call("shows_end_mark")).override_failure_message(
+		"the gold row draws a chevron").is_true()
+	assert_bool(_view.buttons.OnlineBtn.call("shows_end_mark") if _view.buttons.OnlineBtn.has_method("shows_end_mark") \
+		else true).is_true()
 
 
 ## Gap review 29.11. (sheet 01): the Continue card drew its own thick square brackets inside its frame; the sheet's are

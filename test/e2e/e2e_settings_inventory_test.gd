@@ -456,7 +456,7 @@ func test_the_modal_sheet_is_drawn_at_the_mockups_size() -> void:
 	_panel.set_modal(true)
 	assert_float(sheet.custom_minimum_size.x).is_equal(minf(1340.0, window.x - 128.0))
 	assert_float(sheet.custom_minimum_size.y).is_equal(minf(840.0, window.y - 120.0))
-	assert_float(rail.custom_minimum_size.x).is_equal(290.0)
+	assert_float(rail.custom_minimum_size.x).is_equal(290.0 - HouseStyle.PAD_SHEET - HouseStyle.GAP_SECTION)   # 290 to the hairline
 	var head := _panel.find_child("RailHead", true, false) as Control
 	assert_object(head).override_failure_message("no head over the rail").is_not_null()
 	if head == null:
@@ -737,6 +737,33 @@ func test_the_menus_rail_runs_the_sheets_full_height() -> void:
 		column.get_global_rect().end.x)
 	var close := _panel.find_child("FooterClose", true, false) as Button
 	assert_float(close.size.x).override_failure_message("Close is %d px wide" % int(close.size.x)).is_less_equal(140.0)
+	_panel.set_modal(false)
+
+
+## Gap review 29.11. (sheet 05): the rail was 322 px from the sheet's edge to its hairline (sheet 290), the page's text
+## 11 px right of the hairline (sheet 35), the rows 83 px apart (sheet 78 with the hairline) and the tabs 60 (sheet 56).
+func test_the_menus_rail_and_rows_keep_the_sheets_measures() -> void:
+	_panel.set_modal(true)
+	_panel.show_page("Graphics")
+	for _i in 3:
+		await get_tree().process_frame
+	var sheet := (_panel.find_child("Sheet", true, false) as Control).get_global_rect()
+	var hairline := (_panel.find_child("RailColumn", true, false) as Control).get_global_rect().end.x
+	assert_float(hairline - sheet.position.x).override_failure_message("rail %d px" % int(hairline - sheet.position.x)) \
+		.is_equal(290.0)
+	var page: Control = _panel._page("Graphics")
+	var text_x := (page.get_child(0) as Control).get_global_rect().position.x
+	assert_float(text_x - hairline).override_failure_message("page text %d px right of the rail" % int(text_x - hairline)) \
+		.is_equal(34.0)
+	var tilt := page.find_child("RowTilt-Shift(DepthofField)", true, false) as Control
+	var mist := page.find_child("RowBoardMistandSteam", true, false) as Control
+	if tilt != null and mist != null:
+		var pitch := mist.global_position.y - tilt.global_position.y
+		assert_float(pitch).override_failure_message("rows %d px apart" % int(pitch)).is_equal(79.0)
+	else:
+		fail("no Tilt-Shift / Board Mist rows: %s" % [page.get_children().map(func(n: Node) -> String: return n.name)])
+	var tabs := [_panel.find_child("PageButtonDisplay", true, false), _panel.find_child("PageButtonGraphics", true, false)]
+	assert_float((tabs[1] as Control).global_position.y - (tabs[0] as Control).global_position.y).is_equal(56.0)
 	_panel.set_modal(false)
 
 

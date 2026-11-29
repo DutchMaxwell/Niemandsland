@@ -51,7 +51,7 @@ fn every_skirmish_imprecise_faction_reads_its_minus_one() {
     }
 }
 
-/// A catalogue row's `since_epoch` is always a named epoch gate: today only 109 exists in the committed maps.
+/// A catalogue row's `since_epoch` is always a named epoch gate: 109 or the pending skirmish catalogue batch (111).
 #[test]
 fn every_since_epoch_in_the_catalogues_is_a_named_gate() {
     let root = format!("{}/../../assets/solo", env!("CARGO_MANIFEST_DIR"));
@@ -60,7 +60,32 @@ fn every_since_epoch_in_the_catalogues_is_a_named_gate() {
         for (i, _) in text.match_indices("\"since_epoch\"") {
             let tail = &text[i + 14..];
             let n: u32 = tail.trim_start_matches([':', ' ']).split(|c: char| !c.is_ascii_digit()).next().unwrap().parse().unwrap();
-            assert_eq!(n, EPOCH_109_SKIRMISH_SHOT_MODS, "{s}: since_epoch {n} is no named gate");
+            assert!([EPOCH_109_SKIRMISH_SHOT_MODS, crate::acts::PENDING_EPOCH_SKIRMISH_CATALOGUE].contains(&n), "{s}: since_epoch {n} is no named gate");
         }
     }
+}
+
+/// A skirmish "<X> Aura" reaches picked units only from the skirmish catalogue epoch, only in the skirmish books, and only
+/// when its catalogue row says it picks (`aura_expand` + `max_picks` above 1; a temp catalogue keeps the test independent of
+/// the committed rows). An aura row without those keys never picks.
+/// RED: `Book::auras_pick_from` set for gf -> the gf leg reads the aura; the epoch gate dropped -> the 110 leg reads it.
+#[test]
+fn a_skirmish_aura_reaches_picked_units_only_from_its_epoch() {
+    use crate::acts::PENDING_EPOCH_SKIRMISH_CATALOGUE as E;
+    let dir = std::env::temp_dir().join(format!("nml_aura_picks_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("assets/solo")).unwrap();
+    let row = r#"{"primitive":"Aura Channel","rated":false,"book_version":"3.6.1","params":{"grants":"Relentless","aura_expand":true,"max_picks":3,"lost_if_bearer_killed":true}}"#;
+    let plain = r#"{"primitive":"Aura Channel","rated":false,"book_version":"3.6.1","params":{"grants":"Stealth"}}"#;
+    for s in ["gf", "gff"] {
+        std::fs::write(dir.join(format!("assets/solo/rules_mechanics_{s}.json")),
+            format!(r#"{{"common":{{"Relentless Aura":{row},"Stealth Aura":{plain},"Fearless":{{"primitive":"Fearless","rated":false}}}},"factions":{{}}}}"#)).unwrap();
+    }
+    let root = dir.to_string_lossy().into_owned();
+    let mut p = prof("gff", "", &["Relentless Aura", "Stealth Aura", "Fearless", "Hero"], BLADE);
+    let picks = |p: &Profile, e: u32| crate::rules::picked_auras(&mut Registries::new(&root), p, e);
+    assert_eq!(picks(&p, E), vec!["Relentless Aura".to_string()], "gff from the skirmish catalogue epoch");
+    assert!(picks(&p, E - 1).is_empty(), "gff below it: the bearer's unit only, as recorded");
+    p.game_system = "gf".into();
+    assert!(picks(&p, E).is_empty(), "the mass-battle book: an aura never picks");
 }

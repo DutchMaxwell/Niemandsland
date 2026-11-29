@@ -8,9 +8,12 @@ signal host_requested(settings: Dictionary)
 signal join_requested(code: String, url: String, player_name: String, button: Button)
 
 const JOIN_W := 124   # the Join-with-a-code button: its word, then its Enter cap (sheet 02)
+const ROOM_JOIN_H := 36    # a room's Join (sheet 02 .btn.small)
+const ROOM_JOIN_PX := 15
 const LOCK := "<rect x='5' y='11' width='14' height='9' rx='1.5'/><path d='M8 11V8a4 4 0 0 1 8 0v3'/>"
 const JOIN_CODE_LEN := 6
 const TIMEOUT_S := 8.0
+const INFO := "<circle cx='12' cy='12' r='9'/><path d='M12 11v5.5M12 7.6v.2'/>"
 const REFRESH := "<path d='M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5'/>"
 
 var name_field: LineEdit
@@ -100,6 +103,7 @@ func _ready() -> void:
 	box.add_theme_constant_override(&"separation", 12)
 	right.add_child(box)
 	var head := HBoxContainer.new()
+	head.add_theme_constant_override(&"separation", 14)   # sheet 02 .list .top: 14 px between the count and refresh
 	var names := VBoxContainer.new()
 	names.size_flags_horizontal = SIZE_EXPAND_FILL
 	var kicker := _text("PUBLIC TABLES", HouseStyle.MENU_FONT_EYEBROW, HouseStyle.eyebrow_font())
@@ -114,7 +118,8 @@ func _ready() -> void:
 	again.custom_minimum_size.x = HouseStyle.MENU_H_ACTION
 	again.focus_mode = FOCUS_ALL
 	again.icon = HouseStyle.svg_icon(MenuView.ICON_SVG % REFRESH)
-	again.add_theme_constant_override(&"icon_max_width", 18)
+	again.add_theme_constant_override(&"icon_max_width", 24)   # the sheet's 24 px icon, in the middle of its box
+	again.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	again.size_flags_horizontal = SIZE_SHRINK_END
 	again.size_flags_vertical = SIZE_SHRINK_CENTER
 	again.tooltip_text = "Refresh list"
@@ -131,7 +136,19 @@ func _ready() -> void:
 	var info := _text("The list shows what the relay reports today: a code and its player count.",
 		HouseStyle.MENU_FONT_CAPTION, HouseStyle.font(400))
 	info.add_theme_color_override(&"font_color", HouseStyle.MUTED)
-	box.add_child(info)
+	var foot := HBoxContainer.new()   # sheet 02 .list .foot: an (i) mark 12 px before the line
+	foot.name = "ListFoot"
+	foot.add_theme_constant_override(&"separation", 12)
+	var mark := TextureRect.new()
+	mark.texture = HouseStyle.svg_icon(MenuView.ICON_SVG % INFO)
+	mark.custom_minimum_size = Vector2(18, 18)
+	mark.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	mark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	mark.size_flags_vertical = SIZE_SHRINK_CENTER
+	mark.modulate = HouseStyle.MUTED
+	foot.add_child(mark)
+	foot.add_child(info)
+	box.add_child(foot)
 	relay_field.text_submitted.connect(func(_url: String) -> void: refresh())
 	_chain()
 	if lists_on_open:
@@ -191,18 +208,21 @@ func _room_row(code: String, players: int) -> PanelContainer:
 	var row := HBoxContainer.new()
 	card.add_child(row)
 	row.custom_minimum_size.y = 64
-	row.add_theme_constant_override(&"separation", 18)
-	row.add_child(_text(NetDialog.code_as_typed(code), 24, HouseStyle.mono()))
+	row.add_theme_constant_override(&"separation", 0)   # sheet 02 .room: a grid of 170 | 150 | the rest | 110 px
+	var code_label := _text(NetDialog.code_as_typed(code), 24, HouseStyle.mono())
+	code_label.custom_minimum_size.x = 170
+	row.add_child(code_label)
 	var pips := HBoxContainer.new()
-	pips.add_theme_constant_override(&"separation", 4)
+	pips.custom_minimum_size.x = 150
+	pips.add_theme_constant_override(&"separation", 5)
 	for i in InternetLobby.MAX_ROOM_PLAYERS:
 		var pip := Panel.new()
 		pip.name = "Pip%d" % i
 		pip.set_meta("filled", i < players)
-		pip.custom_minimum_size = Vector2(10, 10)
+		pip.custom_minimum_size = Vector2(12, 12)   # sheet 02 .pips i
 		pip.size_flags_vertical = SIZE_SHRINK_CENTER
 		var dot := StyleBoxFlat.new()
-		dot.set_corner_radius_all(5)
+		dot.set_corner_radius_all(6)
 		dot.bg_color = HouseStyle.ACCENT if i < players else Color.TRANSPARENT
 		dot.border_color = HouseStyle.ACCENT if i < players else HouseStyle.LINE
 		dot.set_border_width_all(1)
@@ -213,7 +233,8 @@ func _room_row(code: String, players: int) -> PanelContainer:
 	count.add_theme_color_override(&"font_color", HouseStyle.MUTED)
 	count.size_flags_horizontal = SIZE_EXPAND_FILL
 	row.add_child(count)
-	var join := HouseStyle.button("Join", HouseStyle.BUTTON, HouseStyle.MENU_H_ACTION)
+	var join := HouseStyle.button("Join", HouseStyle.BUTTON, ROOM_JOIN_H)   # sheet 02 .btn.small: 36 px, 15 px text
+	join.add_theme_font_size_override(&"font_size", ROOM_JOIN_PX)
 	join.custom_minimum_size.x = 110
 	join.size_flags_horizontal = SIZE_SHRINK_END
 	join.size_flags_vertical = SIZE_SHRINK_CENTER

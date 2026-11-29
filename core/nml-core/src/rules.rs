@@ -49,7 +49,9 @@ pub struct Book {
     pub vertical_moves: bool,
     pub default_board_in: [f64; 2],
     /// At most one model per ARMY with each command upgrade (`COMMAND_UPGRADES`); `command_limit` checks a list.
-    pub one_command_upgrade_each: bool,
+    pub one_command_upgrade_each: bool,    /// The epoch from which a carried "<X> Aura" reaches its bearer's unit AND up to two friendly units picked before the
+    /// game (the skirmish army books' wording; `picked_auras`); `None` = the bearer's unit only (the mass-battle books).
+    pub auras_pick_from: Option<u32>,
 }
 
 const DEFAULT_HERO_AURA: HeroAura = HeroAura {
@@ -76,6 +78,7 @@ const BOOK_GF: Book = Book {
     vertical_moves: false,
     default_board_in: [72.0, 48.0],
     one_command_upgrade_each: false,
+    auras_pick_from: None,
 };
 
 // The 3.6 Firefight book prints a 9 in chain (p.7); the recorded 6 in stays below `EPOCH_98_FIREFIGHT_CHAIN`,
@@ -93,6 +96,7 @@ const BOOK_GFF: Book = Book {
     vertical_moves: true,
     default_board_in: [48.0, 48.0],
     one_command_upgrade_each: false,
+    auras_pick_from: Some(crate::acts::PENDING_EPOCH_SKIRMISH_CATALOGUE),
 };
 
 const BOOK_AOF: Book = Book {
@@ -106,6 +110,7 @@ const BOOK_AOF: Book = Book {
     vertical_moves: false,
     default_board_in: [72.0, 48.0],
     one_command_upgrade_each: false,
+    auras_pick_from: None,
 };
 
 // The 3.6 Skirmish book prints 6 in (beginner's guide p.7), the same as today.
@@ -120,6 +125,7 @@ const BOOK_AOFS: Book = Book {
     vertical_moves: true,
     default_board_in: [48.0, 48.0],
     one_command_upgrade_each: true,
+    auras_pick_from: Some(crate::acts::PENDING_EPOCH_SKIRMISH_CATALOGUE),
 };
 
 const BOOK_AOFR: Book = Book {
@@ -133,6 +139,7 @@ const BOOK_AOFR: Book = Book {
     vertical_moves: false,
     default_board_in: [72.0, 48.0],
     one_command_upgrade_each: false,
+    auras_pick_from: None,
 };
 
 impl Book {
@@ -175,6 +182,28 @@ pub const COMMAND_UPGRADES: [&str; 3] = ["Sergeant", "Musician", "Banner"];
 /// (`one_command_upgrade_each`) and it has Banner or Musician.
 pub fn carries_command(system: &str, rules: &[String]) -> bool {
     book(system).one_command_upgrade_each && rules.iter().any(|r| r == "Banner" || r == "Musician")
+}
+
+/// The carried "<X> Aura" rules of `p` that reach picked units at `rules_epoch`: in a book whose auras pick
+/// (`Book::auras_pick_from`), every carried rule ending in " Aura" whose catalogue row says so - `aura_expand` with
+/// `max_picks` above 1 (the bearer's unit plus `max_picks - 1` picked units; the epoch-55 Fortified aura rows' keys), any
+/// primitive. Each has its own list of picks (`Profile::aura_picks`).
+pub fn picked_auras(reg: &mut Registries, p: &crate::state::Profile, rules_epoch: u32) -> Vec<String> {
+    if !book(&p.game_system).auras_pick_from.is_some_and(|e| crate::acts::rule_on(rules_epoch, e)) {
+        return Vec::new();
+    }
+    reg.set_rules_epoch(rules_epoch);
+    let map = reg.rules_for(&p.game_system);
+    let mut out: Vec<String> = Vec::new();
+    for r in &p.special_rules {
+        let name = base_rule_name(r);
+        if name.ends_with(" Aura") && !out.contains(&name)
+            && map.lookup(&p.faction_folder, &name).is_some_and(|e| e.params.get("aura_expand").and_then(|v| v.as_bool()) == Some(true)
+                && e.param_i("max_picks", 0) > 1) {
+            out.push(name);
+        }
+    }
+    out
 }
 
 /// Ruling D16: the default command-group picks of a unit of `player` whose models' centre is `at` (world XZ): the two

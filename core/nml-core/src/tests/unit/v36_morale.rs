@@ -710,6 +710,7 @@ mod mor_09 {
             weapons: vec![],
             special_rules: vec![rule.into()],
             command_picks: Vec::new(),
+            aura_picks: Default::default(),
             caster_value: 0,
             base_radius: 0.0,
             base_shape: String::new(),

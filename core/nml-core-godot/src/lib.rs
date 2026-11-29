@@ -1011,6 +1011,29 @@ impl NmlCore {
         nml_core::rules::default_command_picks_of(player, [f64::from(at.x), f64::from(at.y)], &others).iter().map(GString::from).collect()
     }
 
+    /// The carried "<X> Aura" rules of the unit `profile` (the table's profile dictionary) that reach picked units at
+    /// `rules_epoch` (`nml_core::rules::picked_auras`): empty outside the skirmish books or below their epoch. The rule is
+    /// the core's; this only converts.
+    #[func]
+    fn picked_auras(&mut self, profile: VarDictionary, rules_epoch: i64) -> PackedStringArray {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let p = crate::plain::profile_of(&profile);
+        nml_core::rules::picked_auras(reg, &p, rules_epoch.max(0) as u32).iter().map(GString::from).collect()
+    }
+
+    /// The two nearest LIVING friendly units of `others` (each `[key, player, alive, Vector2 centre]`, world XZ metres) for a
+    /// unit of `player` at `at`, ties by key - the default picks of a skirmish aura (`rules::default_command_picks_of`).
+    #[func]
+    fn nearest_friendly_picks(&self, player: i64, at: Vector2, others: VarArray) -> PackedStringArray {
+        let others: Vec<(String, i64, bool, [f64; 2])> = others.iter_shared().filter_map(|v| {
+            let o = v.try_to::<VarArray>().ok()?;
+            let c = o.get(3)?.try_to::<Vector2>().ok()?;
+            Some((o.get(0)?.to_string(), o.get(1)?.try_to::<i64>().ok()?, o.get(2)?.try_to::<bool>().ok()?, [f64::from(c.x), f64::from(c.y)]))
+        }).collect();
+        nml_core::rules::default_command_picks_of(player, [f64::from(at.x), f64::from(at.y)], &others).iter().map(GString::from).collect()
+    }
+
     /// The coherency chain (inches) of `system`'s rules book at `rules_epoch` (`nml_core::rules::Book::chain_in_at`): what the
     /// table's coherency check and visualiser draw, so they never hold a twin of the book.
     #[func]

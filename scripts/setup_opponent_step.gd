@@ -102,15 +102,12 @@ func _place() -> void:
 	_rail.position = Vector2(size.x - pad - rail_w, 100.0 if compact else 232.0)   # level with row 01 (sheet 03b)
 	left.position = Vector2(pad, 120.0 if compact else 232.0)
 	left.custom_minimum_size.x = size.x - 2 * pad - rail_w - (24.0 if compact else 44.0)
+	left.add_theme_constant_override(&"separation", 8 if compact else 10)   # sheet 03b .done: 56 px + 10
 	for row: Control in left.get_children().slice(0, 3) + [_layout_row]:
-		row.custom_minimum_size.y = 38 if compact else 52
-		if row is PanelContainer:   # as the layout page: the folded rows lose their padding to stay 38 px
-			row.remove_theme_stylebox_override(&"panel")
-			if compact:
-				var tight := row.get_theme_stylebox(&"panel").duplicate() as StyleBox
-				tight.content_margin_top = 1
-				tight.content_margin_bottom = 1
-				row.add_theme_stylebox_override(&"panel", tight)
+		if row is PanelContainer:
+			SetupLayoutStep.fit_folded_row(row, 38 if compact else 56)
+		else:   # row 05 (not on the sheet) keeps its 52 px
+			row.custom_minimum_size.y = 38 if compact else 52
 	_head.custom_minimum_size.y = 40 if compact else 72
 	for card: Button in _cards.values():
 		card.custom_minimum_size.y = 96 if compact else 150   # sheet 03b .w: 150 px, the name at 22 px
@@ -156,9 +153,12 @@ func _build_rail(values: Array) -> void:
 	box.add_theme_constant_override(&"separation", 12)
 	_rail.add_child(box)
 	box.add_child(SetupLayoutStep._text("YOUR TABLE", 14, HouseStyle.eyebrow_font(), HouseStyle.MUTED))
+	var lines := VBoxContainer.new()   # the rows flush, one hairline apart (sheet 03b), not the box's 12 px
+	lines.add_theme_constant_override(&"separation", 0)
+	box.add_child(lines)
 	for row: Array in [["SYSTEM", values[0]], ["BIOME", values[1]], ["SIZE", values[2]], ["OPPONENT", ""]]:
 		_opponent_row = SetupLayoutStep._text(str(row[1]), 18, HouseStyle.font(400), HouseStyle.INK)
-		box.add_child(SetupLayoutStep.rail_line(row[0], _opponent_row))
+		lines.add_child(SetupLayoutStep.rail_line(row[0], _opponent_row))
 	var create := HouseStyle.button("Create table", HouseStyle.PRIMARY, 56)
 	_create = create
 	create.name = "CreateTable"
