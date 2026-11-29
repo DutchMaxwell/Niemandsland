@@ -24,7 +24,7 @@ const CREEP_RATE := 0.18  # ratio per second
 const FADE_S := 0.4
 const FULL_TRACK_W := 760.0   # full mode (sheet 06): a wider, thicker bar under the title block
 const FULL_BAR_H := 5.0
-const FULL_BOTTOM := 280      # full mode: the bar stands at y = 800 of 1080, as on the sheet
+const FULL_BOTTOM := 248      # full mode: the stage line ends 248 px above the foot, as on the rendered sheet 06
 const FULL_SUBTITLE_PX := 20
 const FULL_RULE_W := 250      # the signature rule under the small wordmark
 const LEGAL_ABOVE_BOTTOM := 50
@@ -33,6 +33,9 @@ const TIP_MIN_HEIGHT := 800.0   # the tip card stays away from windows lower tha
 ## The tips of the named loading picture (one at random); a text-only change adds more.
 const TIPS: Array[String] = ["The ? Controls button in the top bar lists every key and mouse action."]
 const TIP_BULB_SVG := "<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 24 24' fill='none' stroke='#fff' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'><path d='M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.3 1 2.1h5c0-.8.4-1.6 1-2.1A6 6 0 0 0 12 3z'/></svg>"
+## Sheet 06's two shades over the picture, as (offset, opacity of the sheet colour) stops: across from the left, and down.
+const SHADE_ACROSS: Array[Vector2] = [Vector2(0.0, 0.94), Vector2(0.30, 0.70), Vector2(0.62, 0.10), Vector2(1.0, 0.10)]
+const SHADE_DOWN: Array[Vector2] = [Vector2(0.0, 0.55), Vector2(0.22, 0.0), Vector2(0.60, 0.0), Vector2(1.0, 0.92)]
 const BACKDROP_LIGHT := 0.62   # full mode: the table's picture behind the text, at 62 % brightness (sheet 06)
 
 # === Stage marks (full mode, sheet 06) ===
@@ -346,20 +349,25 @@ func set_backdrop(texture: Texture2D) -> void:
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	picture.self_modulate = Color(BACKDROP_LIGHT, BACKDROP_LIGHT, BACKDROP_LIGHT)
-	var gradient := Gradient.new()
-	gradient.set_color(0, HouseStyle.SHEET_FILL)
-	gradient.set_color(1, Color(HouseStyle.SHEET_FILL, 0.0))
-	var fill := GradientTexture2D.new()
-	fill.gradient = gradient
-	fill.fill_to = Vector2(1, 0)   # left to right
-	var shade := TextureRect.new()
-	shade.texture = fill
-	shade.stretch_mode = TextureRect.STRETCH_SCALE
-	for layer: TextureRect in [picture, shade]:
-		layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-		layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_content.add_child(layer)
-		_content.move_child(layer, 1 if layer == picture else 2)   # above the cover, under the text
+	var layers: Array[TextureRect] = [picture]
+	# Sheet 06 .shade: dark at the left behind the words, fading out past the middle; and from the top and the foot.
+	for pair: Array in [[SHADE_ACROSS, Vector2(1, 0)], [SHADE_DOWN, Vector2(0, 1)]]:
+		var gradient := Gradient.new()
+		gradient.offsets = PackedFloat32Array((pair[0] as Array).map(func(stop: Vector2) -> float: return stop.x))
+		gradient.colors = PackedColorArray((pair[0] as Array).map(
+			func(stop: Vector2) -> Color: return Color(HouseStyle.SHEET_FILL, stop.y)))
+		var fill := GradientTexture2D.new()
+		fill.gradient = gradient
+		fill.fill_to = pair[1]
+		var shade := TextureRect.new()
+		shade.texture = fill
+		shade.stretch_mode = TextureRect.STRETCH_SCALE
+		layers.append(shade)
+	for i in layers.size():
+		layers[i].set_anchors_preset(Control.PRESET_FULL_RECT)
+		layers[i].mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_content.add_child(layers[i])
+		_content.move_child(layers[i], 1 + i)   # above the cover, under the text
 
 
 ## Full mode: the stage line under the bar, in mono capitals; the marks follow it (see set_stages).
@@ -372,8 +380,8 @@ func set_stage(text: String) -> void:
 ## Full mode: a row of marks under the subtitle, one per stage name; the first is the one in hand. The plain overlay
 ## (no names) shows none.
 func set_stages(names: PackedStringArray) -> void:
-	if compact or _subtitle == null or names.is_empty():
-		return
+	if compact or _subtitle == null or names.is_empty() or names == _stage_names:
+		return   # the hand-over names them at once; the table's gate names the same ones again
 	_stage_names = names
 	var row := HBoxContainer.new()
 	row.name = "StageMarks"
@@ -390,8 +398,8 @@ func set_stages(names: PackedStringArray) -> void:
 		_stage_labels.append(label)
 		row.add_child(part)
 	var air := MarginContainer.new()   # room above and below, as the sheet leaves it
-	air.add_theme_constant_override("margin_top", 12)
-	air.add_theme_constant_override("margin_bottom", 20)
+	air.add_theme_constant_override("margin_top", 26)   # sheet 06: the marks 60 px under the subtitle, the bar 68 under them
+	air.add_theme_constant_override("margin_bottom", 46)
 	air.add_child(row)
 	_subtitle.get_parent().add_child(air)
 	_subtitle.get_parent().move_child(air, _subtitle.get_index() + 1)

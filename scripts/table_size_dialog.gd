@@ -300,6 +300,7 @@ func _build_ui() -> void:
 	_unit_segments = HouseStyle.button_row(["Inches","Centimeters"],HouseStyle.SEGMENT,HouseStyle.H_CHIP)
 	_unit_segments.theme = HouseStyle.theme()
 	_unit_segments.size_flags_horizontal = Control.SIZE_SHRINK_END
+	HouseStyle.join_segments(_unit_segments)   # one frame round Inches | Centimeters (sheet 03 .seg)
 	for i in 2:
 		var segment := _unit_segments.get_child(i) as Button
 		segment.focus_mode = Control.FOCUS_ALL   # reachable by keyboard, as the dropdown was
@@ -869,6 +870,15 @@ func _set_rail(on: bool) -> void:
 		note.visible = not on
 	for side in ["left","right"]:
 		_foot_margin.add_theme_constant_override("margin_"+side,24 if on else 0)
+	# Sheet 03: from 900 px Inches | Centimeters stands in the size row after the three cards, level with their tops, at
+	# the menu's scale; below, in the step's heading line as before.
+	var units_home: Node = (_size_buttons["standard"] as Node).get_parent() if on else _unit_option.get_parent()
+	if _unit_segments.get_parent() != units_home:
+		_unit_segments.reparent(units_home,false)
+	_unit_segments.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if on else Control.SIZE_FILL
+	_unit_segments.theme = HouseStyle.menu_theme() if on else HouseStyle.theme()
+	for segment: Node in _unit_segments.get_children():
+		(segment as Control).custom_minimum_size.y = HouseStyle.MENU_H_SEGMENT if on else HouseStyle.H_CHIP
 	# Sheet 03's footprint block: the accent eyebrow, the size at 30 px, the metric line in mono capitals, all level with
 	# the middle of the drawing.
 	var details := _feet_label.get_parent() as Control

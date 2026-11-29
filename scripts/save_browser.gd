@@ -40,7 +40,8 @@ func open(host: Node, dir := "") -> void:
 	(parts["close"] as Button).pressed.connect(close)
 	HouseStyle.sheet_close_box(parts["close"] as Button)
 	var body := parts["body"] as VBoxContainer
-	body.add_child(_text("Open a saved game", HouseStyle.BODY, HouseStyle.FONT_PAGE_TITLE, HouseStyle.font(500)))
+	body.add_child(_text("Open a saved game", HouseStyle.BODY, HouseStyle.FONT_PAGE_TITLE,
+		HouseStyle.font(500, HouseStyle.FONT_PAGE_TITLE)))
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL

@@ -215,3 +215,17 @@ func test_the_next_lesson_has_the_sheets_fill() -> void:
 		var box := (next[0] as Control).get_theme_stylebox(&"normal") as StyleBoxFlat
 		assert_str(box.bg_color.to_html(false)).is_equal("253035")
 		assert_bool(box.draw_center).is_true()
+
+
+## Gap review 28.11. (sheet 07): the quiet track's action ends in its chevron ("Start ›"); the gold one carries the Enter
+## cap instead, and a finished track has neither (red before: "Start" without a chevron).
+func test_the_quiet_tracks_action_ends_in_its_chevron() -> void:
+	var page := await _page(2, 0)
+	if page == null:
+		return
+	var quiet := _card(page, "ClassicTrack").button as Button
+	assert_object(quiet.icon).override_failure_message("Start has no chevron").is_not_null()
+	assert_int(quiet.icon_alignment).is_equal(HORIZONTAL_ALIGNMENT_RIGHT)
+	assert_object((_card(page, "TrialTrack").button as Button).icon).is_null()
+	var done := await _page(11, 11)
+	assert_object((_card(done, "ClassicTrack").button as Button).icon).is_null()

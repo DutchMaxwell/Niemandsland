@@ -240,6 +240,27 @@ mod tests {
         assert_ne!(board_hash(&moved), board_hash(&p), "a changed class must change the hash");
     }
 
+    /// GEN-16, the version rule (D-GEN5): a board code is `<theme>-<GENERATOR_VERSION>-<seed>`, so a version names its
+    /// boards. One row per theme per version pins the FNV fold of the board hashes of seeds 0..16; a change that moves
+    /// any of those boards without bumping GENERATOR_VERSION fails here. A bump ADDS rows for the new version; the rows
+    /// of an older version stay as they are (they name what that version made) - never re-pin one.
+    const VERSION_PINS: &[(u32, Theme, &str)] = &[(1, Theme::Deepworks, "759d9b6b3cb2147d"), (1, Theme::RuinTown, "ba7b7fd02dea30e5")];
+
+    fn boards_fold(theme: Theme) -> String {
+        let bytes: Vec<u8> = (0..16).flat_map(|s| board_hash(&to_plain(&generate_themed(s, Symmetry::Point180, theme))).to_le_bytes()).collect();
+        format!("{:016x}", fnv1a64(&bytes))
+    }
+
+    #[test]
+    fn every_theme_is_pinned_at_the_current_generator_version() {
+        for theme in [Theme::Deepworks, Theme::RuinTown] {
+            let pin = VERSION_PINS.iter().find(|(v, t, _)| *v == GENERATOR_VERSION && *t == theme);
+            let (got, pin) = (boards_fold(theme), pin.map(|p| p.2));
+            assert_eq!(Some(got.as_str()), pin, "{theme:?} at GENERATOR_VERSION {GENERATOR_VERSION}: no pin row, or the boards moved without a \
+                version bump - bump GENERATOR_VERSION and ADD a row (fold {got}); never re-pin an older version's row");
+        }
+    }
+
     // re-pinned 21.11. (silhouette round): slender 2 x 1 town towers, one tower per wall run, 65 % intact houses;
     // re-pinned 21.11. (L-RF1 F3, 593b1257da9d696f -> df767026f7ddebdd): the town writes its intact houses as solid_cells
     // re-pinned 22.11. (roofs plan K2, df767026f7ddebdd -> 719d45f5c81b7df2): the town raised minimum 23 -> 15 % (fewer filler slabs)

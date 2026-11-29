@@ -456,7 +456,7 @@ func test_the_modal_sheet_is_drawn_at_the_mockups_size() -> void:
 	_panel.set_modal(true)
 	assert_float(sheet.custom_minimum_size.x).is_equal(minf(1340.0, window.x - 128.0))
 	assert_float(sheet.custom_minimum_size.y).is_equal(minf(840.0, window.y - 120.0))
-	assert_float(rail.custom_minimum_size.x).is_equal(290.0)
+	assert_float(rail.custom_minimum_size.x).is_equal(290.0 - HouseStyle.PAD_SHEET - HouseStyle.GAP_SECTION)   # 290 to the hairline
 	var head := _panel.find_child("RailHead", true, false) as Control
 	assert_object(head).override_failure_message("no head over the rail").is_not_null()
 	if head == null:
@@ -511,7 +511,7 @@ func test_the_modal_sheet_has_a_footer_and_pill_switches() -> void:
 	assert_bool(close.visible).is_true()
 	assert_float(close.size.y if close.size.y > 0.0 else close.custom_minimum_size.y).is_equal(44.0)
 	assert_str((close.get_child(0) as Label).text).is_equal("Esc")
-	var note := footer.get_child(0) as Label
+	var note := _panel._footer_note as Label   # the rail's air may stand before it
 	assert_str(note.text).is_equal("Changes apply at once and are saved.")
 	assert_bool(note.visible).is_true()
 	var pill := HouseStyle.menu_theme().get_icon(&"checked", &"CheckButton")
@@ -669,6 +669,121 @@ func test_the_menus_rail_is_set_off_and_graphics_has_its_heading() -> void:
 	var box := column.get_theme_stylebox(&"panel") as StyleBoxFlat if column != null else null
 	assert_bool(box != null and box.border_width_right >= 1 and box.bg_color.a > 0.0).override_failure_message(
 		"the rail is not set off").is_true()
-	var heading := _panel.find_child("PageHeading", true, false) as Label
+	var heading := (_panel._page("Graphics") as Node).get_node_or_null("PageHeading") as Label
 	assert_str(heading.text if heading != null else "").is_equal("How the table looks")
+	_panel.set_modal(false)
+
+
+## Gap review 28.11. b (sheet 05): in the menu the close box stands in the sheet's corner level with the page's eyebrow,
+## not in a row of its own above the pages, and a row's dropdown keeps its 44 px after the sheet's restyle (red before:
+## the eyebrow ~50 px under the close box's row, the dropdowns at 32 px once the sheet opened).
+func test_the_menus_close_box_shares_the_top_band_and_dropdowns_keep_44_px() -> void:
+	_panel.set_modal(true)
+	_panel._restyle()
+	for _i in 3:
+		await get_tree().process_frame
+	var close := (_panel.find_child("CloseButton", true, false) as Control).get_global_rect()
+	_panel.show_page("Graphics")
+	await get_tree().process_frame
+	var eyebrow := (_panel._page("Graphics").get_child(0) as Control).get_global_rect()
+	assert_float(eyebrow.position.y).override_failure_message("the eyebrow starts %d px under the close box's top" % int(
+		eyebrow.position.y - close.position.y)).is_less(close.end.y)
+	var sheet := (_panel.find_child("Sheet", true, false) as Control).get_global_rect()
+	assert_float(close.end.x).is_less_equal(sheet.end.x)
+	assert_float(close.position.y).is_greater_equal(sheet.position.y)
+	var frame := _panel.find_child("TableFrameOption", true, false) as Button
+	frame.theme_type_variation = &""   # as in the menu, where the sheet's first restyle comes after the rows
+	_panel._restyle()
+	assert_float(frame.custom_minimum_size.y).is_equal(44.0)
+	_panel.set_modal(false)
+	await get_tree().process_frame
+	assert_bool(_panel._header.is_ancestor_of(_panel.find_child("CloseButton", true, false))).is_true()
+
+
+## Gap review 28.11. b (sheet 05): every settings page in the menu carries a heading under its eyebrow, in the voice of the
+## sheet's "How the table looks" (red before: only Graphics had one).
+func test_every_menu_page_has_its_heading_under_the_eyebrow() -> void:
+	_panel.set_modal(true)
+	await get_tree().process_frame
+	var expected := {"Display": "How the screen fits", "Graphics": "How the table looks", "Audio": "What you hear",
+		"Gameplay": "How the game plays", "Accessibility": "Make it easier to read and play"}
+	for page_name: String in expected:
+		var page: Control = _panel._page(page_name)
+		var heading := page.get_node_or_null("PageHeading") as Label
+		assert_str(heading.text if heading != null else "").override_failure_message("%s has no heading" % page_name) \
+			.is_equal(expected[page_name])
+		assert_int(heading.get_index() if heading != null else -1).is_equal(1)
+		assert_str((page.get_child(0) as Label).text).is_equal(page_name.to_upper())
+	_panel.set_modal(false)
+
+
+## Gap review 28.11. b (sheet 05): in the menu the rail is a full-height column - its darker fill reaches the sheet's top,
+## left and bottom edges - and the footer note "Changes apply at once" starts right of it (red before: an inset rail that
+## ends above the footer, the note under the rail).
+func test_the_menus_rail_runs_the_sheets_full_height() -> void:
+	_panel.set_modal(true)
+	for _i in 3:
+		await get_tree().process_frame
+	var column := _panel.find_child("RailColumn", true, false) as Control
+	var box := column.get_theme_stylebox(&"panel") as StyleBoxFlat
+	assert_float(box.expand_margin_left).override_failure_message("the rail stops inside the sheet").is_greater(0.0)
+	assert_float(box.expand_margin_bottom).is_greater(box.expand_margin_left)
+	var sheet := (_panel.find_child("Sheet", true, false) as Control).get_global_rect()
+	var drawn_bottom := column.get_global_rect().end.y + box.expand_margin_bottom
+	assert_float(absf(drawn_bottom - (sheet.end.y - 1.0))).override_failure_message(
+		"the rail's fill ends %d px from the sheet's bottom" % int(sheet.end.y - drawn_bottom)).is_less_equal(1.0)
+	var note: Rect2 = (_panel._footer_note as Control).get_global_rect()
+	assert_float(note.position.x).override_failure_message("the footer note stands under the rail").is_greater(
+		column.get_global_rect().end.x)
+	var close := _panel.find_child("FooterClose", true, false) as Button
+	assert_float(close.size.x).override_failure_message("Close is %d px wide" % int(close.size.x)).is_less_equal(140.0)
+	_panel.set_modal(false)
+
+
+## Gap review 29.11. (sheet 05): the rail was 322 px from the sheet's edge to its hairline (sheet 290), the page's text
+## 11 px right of the hairline (sheet 35), the rows 83 px apart (sheet 78 with the hairline) and the tabs 60 (sheet 56).
+func test_the_menus_rail_and_rows_keep_the_sheets_measures() -> void:
+	_panel.set_modal(true)
+	_panel.show_page("Graphics")
+	for _i in 3:
+		await get_tree().process_frame
+	var sheet := (_panel.find_child("Sheet", true, false) as Control).get_global_rect()
+	var hairline := (_panel.find_child("RailColumn", true, false) as Control).get_global_rect().end.x
+	assert_float(hairline - sheet.position.x).override_failure_message("rail %d px" % int(hairline - sheet.position.x)) \
+		.is_equal(290.0)
+	var page: Control = _panel._page("Graphics")
+	var text_x := (page.get_child(0) as Control).get_global_rect().position.x
+	assert_float(text_x - hairline).override_failure_message("page text %d px right of the rail" % int(text_x - hairline)) \
+		.is_equal(34.0)
+	var tilt := page.find_child("RowTilt-Shift(DepthofField)", true, false) as Control
+	var mist := page.find_child("RowBoardMistandSteam", true, false) as Control
+	if tilt != null and mist != null:
+		var pitch := mist.global_position.y - tilt.global_position.y
+		assert_float(pitch).override_failure_message("rows %d px apart" % int(pitch)).is_equal(79.0)
+	else:
+		fail("no Tilt-Shift / Board Mist rows: %s" % [page.get_children().map(func(n: Node) -> String: return n.name)])
+	var tabs := [_panel.find_child("PageButtonDisplay", true, false), _panel.find_child("PageButtonGraphics", true, false)]
+	assert_float((tabs[1] as Control).global_position.y - (tabs[0] as Control).global_position.y).is_equal(56.0)
+	_panel.set_modal(false)
+
+
+## Gap review 28.11. b (sheets 03c, 04, 05, 08 .seg): a joined segment group is drawn as one control - the outer corners
+## round, every inner corner square, neighbours sharing one rim line - and keeps its selection (red before: five
+## separate rounded buttons side by side, a double rim between each two).
+func test_the_quality_segments_are_one_control() -> void:
+	_panel.set_modal(true)
+	await get_tree().process_frame
+	var row := _panel.find_child("QualityRow", true, false) as HBoxContainer
+	var boxes: Array = row.get_children().map(func(b: Node) -> StyleBoxFlat:
+		return (b as Button).get_theme_stylebox(&"normal") as StyleBoxFlat)
+	var first := boxes[0] as StyleBoxFlat
+	var mid := boxes[2] as StyleBoxFlat
+	var last := boxes[-1] as StyleBoxFlat
+	assert_int(first.corner_radius_top_left).override_failure_message("the group's outer corner is square").is_greater(0)
+	assert_int(first.corner_radius_top_right).override_failure_message("an inner corner is round").is_equal(0)
+	assert_int(mid.corner_radius_top_left + mid.corner_radius_bottom_right).is_equal(0)
+	assert_int(last.border_width_left).override_failure_message("a double rim between neighbours").is_equal(0)
+	assert_int(last.corner_radius_bottom_right).is_greater(0)
+	var chosen := row.get_children().filter(func(b: Node) -> bool: return HouseStyle.is_selected(b as Button))
+	assert_int(chosen.size()).is_equal(1)
 	_panel.set_modal(false)

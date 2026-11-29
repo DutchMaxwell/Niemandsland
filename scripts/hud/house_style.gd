@@ -140,6 +140,8 @@ const MENU_KNOB := 20            # the menu's slider knob; its groove is 8 px hi
 const H_PAGE_ROW := 56           # a page row of the settings rail (sheet 05)
 const FONT_PAGE_ROW := 19
 const ICON_PAGE_ROW := 24
+const OPSZ_MIN := 14   # Inter's optical-size axis: text at or under 14 px uses the text cut,
+const OPSZ_MAX := 32   # at or over 32 px the display cut (HouseStyle.font with a size)
 const FONT_PAGE_TITLE := 30      # "Settings" at the head of the rail
 
 # ===== Variants (theme type variations; pick one per control) =====
@@ -181,6 +183,10 @@ const CHIP_INK := {CHIP: MUTED, CHIP_ROUND: GOLD, CHIP_TURN: INK, CHIP_ENEMY: IN
 const CHIP_DOT := {CHIP: Color(0, 0, 0, 0), CHIP_ROUND: Color(0, 0, 0, 0), CHIP_TURN: ACCENT, CHIP_ENEMY: DANGER,
 	CHIP_ONLINE: OK, CHIP_LINK_WARN: WARN}
 const SELECTED_SUFFIX := "On"
+const SEG_ONLY := "Only"   # the place of a segment in a joined group (join_segments): its own variation suffix
+const SEG_FIRST := "First"
+const SEG_MID := "Mid"
+const SEG_LAST := "Last"
 
 # ===== Glyphs (Inter carries each one; the dice-panel inventory test checks has_char) =====
 const GLYPH_COLLAPSE := "▼"
@@ -257,14 +263,21 @@ static func signature_rule(width: int) -> HBoxContainer:
 
 ## The shared Theme: every variant above as a type variation. Built once, reused by every window.
 ## Inter at one weight (the bundled font carries the whole weight axis): a cached FontVariation, so a title can
-## stand at 500 and a main action at 600 without a new colour.
-static func font(weight: int) -> Font:
-	if not _fonts.has(weight):
+## stand at 500 and a main action at 600 without a new colour. With `px`, the optical size follows the text size as a
+## browser sets it (font-optical-sizing: auto, the mockups): Inter's display cut from 32 px up, tighter and finer; the
+## engine leaves the axis at its 14 px default otherwise.
+static func font(weight: int, px: int = 0) -> Font:
+	var key: Variant = weight if px <= 0 else "%d@%d" % [weight, clampi(px, OPSZ_MIN, OPSZ_MAX)]
+	if not _fonts.has(key):
+		var server := TextServerManager.get_primary_interface()
 		var variation := FontVariation.new()
 		variation.base_font = load(FONT_PATH) as Font
-		variation.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): weight}
-		_fonts[weight] = variation
-	return _fonts[weight]
+		var axes := {server.name_to_tag("wght"): weight}
+		if px > 0:
+			axes[server.name_to_tag("opsz")] = clampi(px, OPSZ_MIN, OPSZ_MAX)
+		variation.variation_opentype = axes
+		_fonts[key] = variation
+	return _fonts[key]
 
 
 ## `theme()` at the menu's scale (type sizes, action height, window padding of the mockups); the windows of the
@@ -322,6 +335,7 @@ static func menu_theme() -> Theme:
 	t.set_stylebox(&"slider", &"HSlider", menu_groove)
 	for icon_name: StringName in [&"grabber", &"grabber_highlight", &"grabber_disabled"]:
 		t.set_icon(icon_name, &"HSlider", _knob(GOLD if icon_name != &"grabber_disabled" else LINE, MENU_KNOB))
+	_add_joined_segments(t)
 	_menu_theme = t
 	return t
 
@@ -348,6 +362,7 @@ static func theme() -> Theme:
 	var gold_hover := _box(GOLD.lightened(GOLD_HOVER_LIGHTEN), GOLD.lightened(GOLD_HOVER_LIGHTEN), RADIUS_CONTROL, PAD_BUTTON_X, 0)
 	var gold_press := _box(GOLD.darkened(GOLD_PRESS_DARKEN), GOLD.darkened(GOLD_PRESS_DARKEN), RADIUS_CONTROL, PAD_BUTTON_X, 0)
 	var gold_off := _box(_alpha(GOLD, DISABLED_ALPHA), _alpha(GOLD, DISABLED_ALPHA), RADIUS_CONTROL, PAD_BUTTON_X, 0)
+	gold_off.set_border_width_all(0)   # one flat fill: a rim of the same translucent gold drew a light seam (sheet 04)
 	_button_variant(t, _on(SEGMENT), gold, gold_hover, gold_press, gold_off, ON_GOLD, FONT_BODY)
 	var pip_on := _box(_alpha(ACCENT, SELECTED_ALPHA), ACCENT, RADIUS_CONTROL, PAD_BUTTON_X, 0)
 	var pip_on_hover := _box(_alpha(ACCENT, SELECTED_ALPHA + HOVER_ALPHA), ACCENT, RADIUS_CONTROL, PAD_BUTTON_X, 0)
@@ -502,6 +517,7 @@ static func theme() -> Theme:
 	t.set_stylebox(&"grabber_area_highlight", &"HSlider", _box(ACCENT, ACCENT, 3, 0, 0))
 	for icon_name: StringName in [&"grabber", &"grabber_highlight", &"grabber_disabled"]:
 		t.set_icon(icon_name, &"HSlider", _knob(GOLD if icon_name != &"grabber_disabled" else LINE))
+	_add_joined_segments(t)
 	_theme = t
 	return t
 
@@ -1031,6 +1047,43 @@ static func _default_height(variant: StringName) -> int:
 			return H_BAR
 		_:
 			return H_PIP
+
+
+## A segment group drawn as one control (house.css .seg): the first and the last segment keep their outer corners, every
+## inner corner is square and neighbours share one rim line. Each child keeps its selection (set_selected).
+static func join_segments(row: BoxContainer) -> void:
+	row.add_theme_constant_override(&"separation", 0)
+	var shown := row.get_children().filter(func(n: Node) -> bool: return n is Button and (n as Button).visible)
+	for i in shown.size():
+		var b := shown[i] as Button
+		var place := SEG_ONLY if shown.size() == 1 else SEG_FIRST if i == 0 else SEG_LAST if i == shown.size() - 1 else SEG_MID
+		var on := is_selected(b)
+		b.theme_type_variation = StringName(String(SEGMENT) + place)
+		set_selected(b, on)
+
+
+## The joined variants of SEGMENT (and its selected look) in `t`: copies with square inner corners, no left rim after
+## the first.
+static func _add_joined_segments(t: Theme) -> void:
+	for place: String in [SEG_ONLY, SEG_FIRST, SEG_MID, SEG_LAST]:
+		for from: StringName in [SEGMENT, _on(SEGMENT)]:
+			var to := StringName(String(SEGMENT) + place + (SELECTED_SUFFIX if from != SEGMENT else ""))
+			t.set_type_variation(to, &"Button")
+			for kind: int in [Theme.DATA_TYPE_COLOR, Theme.DATA_TYPE_CONSTANT, Theme.DATA_TYPE_FONT, Theme.DATA_TYPE_FONT_SIZE]:
+				for item: StringName in t.get_theme_item_list(kind, from):
+					t.set_theme_item(kind, item, to, t.get_theme_item(kind, item, from))
+			for item: StringName in t.get_stylebox_list(from):
+				var box := t.get_stylebox(item, from).duplicate() as StyleBox
+				if box is StyleBoxFlat:
+					var flat := box as StyleBoxFlat
+					if place in [SEG_MID, SEG_LAST]:
+						flat.corner_radius_top_left = 0
+						flat.corner_radius_bottom_left = 0
+						flat.border_width_left = 0
+					if place in [SEG_FIRST, SEG_MID]:
+						flat.corner_radius_top_right = 0
+						flat.corner_radius_bottom_right = 0
+				t.set_stylebox(item, to, box)
 
 
 static func _on(variant: StringName) -> StringName:

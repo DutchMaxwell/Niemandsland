@@ -344,6 +344,15 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 		var record := GeneratedBoard.resolve("tiefwerk", int(payload.get("seed", 0)))
 		if bool(payload.get("plant", false)):
 			record["digest"] = "0000000000000000"
+			record["layout"] = ""   # GEN-15: a table that carries no layout - the guest's only answer is the refusal
+		# GEN-15, the layout fallback: `fallback` = the guest's generator makes another board of this seed (planted as a
+		# wrong digest); the record still carries the drawn layout, so the guest lays it. `fallback_plant` carries the
+		# layout of the NEXT seed instead: the guest lays a board that is not the host's, and the runner must see it.
+		if str(payload.get("fallback", "")) != "":
+			record["digest"] = "0000000000000000"
+		if str(payload.get("fallback", "")) == "plant":
+			var other: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("boardgen_layout_themed", int(record["seed"]) + 1, "deepworks")
+			record["layout"] = JSON.stringify(other)
 		ok = _require_role("host", action) and _main.apply_generated_board(record)
 	elif action == "set_automatic":
 		_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC

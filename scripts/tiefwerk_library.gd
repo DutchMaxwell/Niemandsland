@@ -14,6 +14,10 @@ const BUNDLED_MANIFEST_PATH: String = "res://assets/tiefwerk_manifest.json"
 const CACHE_DIR: String = "user://tiefwerk_cache"
 const MAPS: Array[String] = ["albedo", "normal", "orm"]
 const INCHES_TO_METERS: float = 0.0254
+## KIT-DL-SPEED: set files downloaded side by side. The game's HTTPRequest is non-threaded and reads ~40 kB per frame
+## per connection (measured 28.11. on the CDN: 1 file 2.4 MB/s, 8 at once 8.9 MB/s, 16 at once 12 MB/s = the line),
+## so the town's 42 set files (27.7 MB) one after another took most of its download time.
+const PARALLEL: int = 8
 
 # === Public variables ===
 
@@ -66,14 +70,18 @@ func tile_in(set_name: String) -> float:
 	return float(_sets.get(set_name, {}).get("tile_in", 3.0))
 
 
-## Downloads the missing files of every set. Awaitable; true when all are cached afterwards.
+## Downloads the missing files of every set, PARALLEL at a time. Awaitable; true when all are cached afterwards.
 func ensure_sets() -> bool:
-	var ok := true
+	var todo: Array = []
+	var queued := {}
 	for set_name: String in _sets:
 		for e: Dictionary in set_files(set_name):
-			if (await _ctex_downloader.ensure(_resolve_url(e), e.get("sha256", ""))).is_empty():
-				ok = false
-	return ok
+			var sha: String = e.get("sha256", "")
+			if not sha.is_empty() and not queued.has(sha) and _cached_path(_ctex_downloader, e).is_empty():
+				queued[sha] = true
+				todo.append({"url": _resolve_url(e), "sha256": sha, "path": _ctex_downloader.cache_path(sha)})
+	await _ctex_downloader.ensure_batch_parallel(todo, PARALLEL)
+	return _sets.is_empty() or sets_cached()
 
 
 func sets_cached() -> bool:

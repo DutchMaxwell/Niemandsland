@@ -257,3 +257,46 @@ fn attack_defend_zone_styles_match_the_tables_pinned_points() {
     }
     assert!(matches!(objectives::zones_of_style(&cat["styles"]["centre_disc_12"])[0], Zone::Disc { r: 12, .. }));
 }
+
+/// GEN-20 (lead ruling 28.11.): on ruin-town boards a quarter centre stood in a solid (house) cell 26 % and a zone-front
+/// marker 38 % of the time (census of 200 seeds). `off_solid_cells` moves every such marker to open ground inside its
+/// band and keeps the layout point-symmetric. Fixture: the first 40 town seeds, a 48 x 48 table's Front Line.
+#[test]
+fn gen20_no_fixed_marker_stands_in_a_solid_cell_of_a_town_board() {
+    use nml_core::boardgen::{generate_themed, plain::to_plain, Symmetry, Theme};
+    let style = serde_json::json!({ "zones": {
+        "1": [[[-24, -24], [24, -24], [24, -12], [-24, -12]]],
+        "2": [[[-24, 12], [24, 12], [24, 24], [-24, 24]]],
+    }});
+    let (mut blocked_before, mut moved) = (0, 0);
+    for seed in 0..40 {
+        let plain = to_plain(&generate_themed(seed, Symmetry::Point180, Theme::RuinTown));
+        let t = plain.tiers.as_ref().unwrap();
+        let touches_solid = |(x, z): (f64, f64)| {
+            let cells = |v: f64| { let u = (v + 24.0) / 3.0; ((u.ceil() as i64 - 1).max(0)..=(u.floor() as i64).min(15)).collect::<Vec<_>>() };
+            cells(z).iter().any(|&cz| cells(x).iter().any(|&cx| plain.solid_cells.contains(&((cz * 16 + cx) as u16))))
+        };
+        for placement in ["quarter_centres", "deploy_zone_front", "table_centre"] {
+            let before = objectives::marker_positions(placement, 12.0, &style, 48.0, 48.0);
+            let after = objectives::marker_positions_on(placement, 12.0, &style, 48.0, 48.0, Some((t, &plain.solid_cells)));
+            assert_eq!(after.len(), before.len());
+            for (k, (&b, &a)) in before.iter().zip(&after).enumerate() {
+                blocked_before += usize::from(touches_solid(b));
+                moved += usize::from(a != b);
+                assert!(!touches_solid(a), "seed {seed} {placement} marker {k} at {a:?} is in a solid cell");
+                match placement {
+                    "quarter_centres" => assert!((a.0 - b.0).abs() <= 12.0 && (a.1 - b.1).abs() <= 6.0, "seed {seed}: {b:?} left its quarter for {a:?}"),
+                    "deploy_zone_front" => assert_eq!(a.1, b.1, "seed {seed}: a zone-front marker left its front"),
+                    _ => {}
+                }
+            }
+            if placement != "table_centre" {
+                let n = after.len();
+                for k in 0..n {
+                    assert_eq!(after[k], (-after[n - 1 - k].0, -after[n - 1 - k].1), "seed {seed} {placement}: not point-symmetric");
+                }
+            }
+        }
+    }
+    assert!(blocked_before > 0 && moved > 0, "the fixture proved nothing: {blocked_before} blocked, {moved} moved");
+}

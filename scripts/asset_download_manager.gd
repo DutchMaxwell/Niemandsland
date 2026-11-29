@@ -45,6 +45,7 @@ static var _in_flight: Dictionary = {}
 var _http: HTTPRequest = null
 var _request_active: bool = false
 var _in_flight_key: String = ""  # _in_flight entry held by THIS instance
+var _pool_keys: Dictionary = {}  # _in_flight entries held by this instance's parallel pool
 
 # === Lifecycle ===
 
@@ -60,6 +61,9 @@ func _exit_tree() -> void:
 	if not _in_flight_key.is_empty():
 		_in_flight.erase(_in_flight_key)
 		_in_flight_key = ""
+	for key: String in _pool_keys:
+		_in_flight.erase(key)
+	_pool_keys.clear()
 
 # === Public API ===
 
@@ -178,8 +182,20 @@ func _batch_worker(entries: Array, state: Dictionary, total: int, retries: int) 
 func _download_to(http: HTTPRequest, url: String, sha256: String, path: String, retries: int) -> bool:
 	if url.is_empty() or sha256.is_empty() or path.is_empty():
 		return false
+	while _in_flight.has(path):   # another pool or manager streams this file: wait, then take it cached
+		await get_tree().process_frame
 	if FileAccess.file_exists(path):
 		return true
+	_in_flight[path] = true
+	_pool_keys[path] = true
+	var ok := await _download_to_claimed(http, url, sha256, path, retries)
+	_in_flight.erase(path)
+	_pool_keys.erase(path)
+	return ok
+
+
+## _download_to's attempts on a file this instance holds in _in_flight.
+func _download_to_claimed(http: HTTPRequest, url: String, sha256: String, path: String, retries: int) -> bool:
 	var tmp: String = path + ".part"
 	for _attempt in range(maxi(retries, 0) + 1):
 		http.download_file = tmp

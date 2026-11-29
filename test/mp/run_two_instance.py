@@ -1195,7 +1195,8 @@ class Run:
         joins afterwards gets it through the join state (the save's table block). Both peers must name the same board
         code, digest and core terrain line. "plant": the host's record carries a wrong digest, so the guest's GEN-11
         check refuses the board and logs its [Board] line - and this scenario fails (the check can fail)."""
-        self.command("host", "lay_board", {"seed": GEN_BOARD_SEED, "plant": self.generated_board == "plant"})
+        fallback = {"fallback": "match", "fallback-plant": "plant"}.get(self.generated_board, "")  # GEN-15
+        self.command("host", "lay_board", {"seed": GEN_BOARD_SEED, "plant": self.generated_board == "plant", "fallback": fallback})
         self.wait_condition("the host's board stands", lambda s: bool(s["host"].get("board")))
         room = self.states()["host"]["room"]
         self.command("guest", "close_window")
@@ -1219,6 +1220,8 @@ class Run:
         if any(states["host"].get(k) != states["guest"].get(k) for k in ("board", "board_digest", "board_line")):
             said = [line for line in self.clients["guest"].lines if "[Board]" in line]
             raise HarnessFailure("the peers hold different boards" + (f"; the guest said: {said[-1].strip()}" if said else ""))
+        if fallback and not any("Laid from the layout the table carries" in line for line in self.clients["guest"].lines):
+            raise HarnessFailure("GEN-15: the guest did not lay the board from the carried layout")
         print(f"[mp2] PASS generated board {states['host'].get('board')} (join state, digest, terrain line)")
 
     def _start_question_scenario(self) -> None:
@@ -1610,9 +1613,10 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--generated-board-only",
-        choices=["match", "plant"],
+        choices=["match", "plant", "fallback", "fallback-plant"],
         default="",
-        help="Run only GEN-12: a host's generated board reaches a joining guest (match), or is refused (plant: wrong digest).",
+        help="Run only GEN-12: a host's generated board reaches a joining guest (match), or is refused (plant: wrong digest)."
+        " GEN-15: a guest whose generator differs lays the carried layout (fallback); a wrong carried layout fails (fallback-plant).",
     )
     parser.add_argument(
         "--require-core",
@@ -1743,6 +1747,7 @@ def main() -> int:
         run_once(root / "feat-marks-01", False, None, feat_marks=True)
         run_once(root / "game-system-01", False, None, game_system=True)
         run_once(root / "generated-board-01", False, None, generated_board="match")
+        run_once(root / "generated-board-fallback-01", False, None, generated_board="fallback")
         if args.include_one_core:
             run_once(root / "one-core-01", False, None, one_core=True)
         if args.include_link_cut:
