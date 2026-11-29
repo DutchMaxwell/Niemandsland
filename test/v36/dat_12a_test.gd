@@ -79,7 +79,7 @@ func test_every_new_entry_is_a_3_6_0_unrated_entry() -> void:
 	for c: Array in ENTRIES:
 		var entry := RulesRegistry.lookup("gf", c[0], c[1])
 		assert_str(str(entry.get("book_version", ""))).override_failure_message(
-			"gf %s: '%s' is not a 3.6.0 entry: %s" % [c[0], c[1], entry]).is_equal("3.6.0")
+			"gf %s: '%s' is not a 3.6.1 entry: %s" % [c[0], c[1], entry]).is_equal("3.6.1")
 		assert_bool(bool(entry.get("rated", true))).override_failure_message(
 			"gf %s: '%s' must be unrated" % [c[0], c[1]]).is_false()
 

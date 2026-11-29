@@ -65,7 +65,7 @@ func test_every_carrier_book_resolves_its_rule() -> void:
 		assert_dict(entry.get("params", {}) as Dictionary) \
 			.override_failure_message("%s/%s resolves %s with other knobs: %s" % [system, book, rule, entry]) \
 			.is_equal(params)
-		assert_str(str(entry.get("book_version", ""))).is_equal("3.6.0")
+		assert_str(str(entry.get("book_version", ""))).is_equal("3.6.1")
 
 
 func test_a_book_that_does_not_print_the_rule_does_not_resolve_it() -> void:

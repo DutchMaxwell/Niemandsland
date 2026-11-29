@@ -54,19 +54,19 @@ const WANT_LINES := {
 	"regeneration + warding at 14 in (gate line)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
 	"regeneration + warding at 14 in (rolls)": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],
 	"regeneration + warding at 5 in (gate line)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-	"regeneration + warding at 5 in (rolls)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+	"regeneration + warding at 5 in (rolls)": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],   # 3.6.1 (epoch 110): the unmoved target's 6+ holds at any distance - both groups roll
 	"regeneration + knightborn at 14 in (gate line)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
 	"regeneration + knightborn at 14 in (rolls)": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],
 	"regeneration + knightborn at 5 in (gate line)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-	"regeneration + knightborn at 5 in (rolls)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+	"regeneration + knightborn at 5 in (rolls)": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],   # 3.6.1 (epoch 110): the unmoved target's 6+ holds at any distance - both groups roll
 	"regeneration + angelic blessing at 14 in (gate line)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
 	"regeneration + angelic blessing at 14 in (rolls)": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],
 	"regeneration + angelic blessing at 5 in (gate line)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-	"regeneration + angelic blessing at 5 in (rolls)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+	"regeneration + angelic blessing at 5 in (rolls)": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],   # 3.6.1 (epoch 110): the unmoved target's 6+ holds at any distance - both groups roll
 	"regeneration aura + knightborn at 14 in (gate line)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
 	"regeneration aura + knightborn at 14 in (rolls)": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],
 	"regeneration aura + knightborn at 5 in (gate line)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-	"regeneration aura + knightborn at 5 in (rolls)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+	"regeneration aura + knightborn at 5 in (rolls)": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],   # 3.6.1 (epoch 110): the unmoved target's 6+ holds at any distance - both groups roll
 	"medical training + knightborn at 14 in (gate line)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
 	"medical training + knightborn at 14 in (rolls)": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],
 	"medical training + knightborn at 5 in (gate line)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],

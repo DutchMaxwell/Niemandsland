@@ -86,7 +86,7 @@ func test_the_3_6_books_carry_the_new_rows() -> void:
 		var entry := RulesRegistry.lookup(c[0], c[1], c[2])
 		assert_str(str(entry.get("primitive", ""))).override_failure_message(
 			"%s/%s: '%s' must exist" % [c[0], c[1], c[2]]).is_equal(c[3])
-		assert_str(str(entry.get("book_version", ""))).is_equal("3.6.0")
+		assert_str(str(entry.get("book_version", ""))).is_equal("3.6.1")
 		assert_dict(entry.get("params", {})).is_equal(c[4])
 
 

@@ -576,8 +576,9 @@ for _s, _f in (("gf", "havoc_brothers"), ("aof", "havoc_dwarves"), ("aof", "havo
         "params": {"ap_bonus": 1, "always": True, "upgrades": "Piercing Warrior"}}
 
 
-# Lead ruling R3 (the 110 bump): every gf / aof row reads the 3.6.1 army books. A row whose text did not change between 3.6.0
-# and 3.6.1 is relabelled 3.6.1; a row with a `next` keeps its old label (it IS the old edition) and its `next` says 3.6.1.
+# Ruling R3 (the 110 bump): the label records which edition's text a row was written from. A gf / aof row written from the
+# 3.6.0 books whose text did not change in 3.6.1 is relabelled 3.6.1; a 3.5.x row keeps its label (it was not re-read), and a
+# row with a `next` keeps its old label (it IS the old edition) while its `next` says 3.6.1.
 EDITION_361_RELABEL_SYSTEMS = ("gf", "aof")
 
 
@@ -586,7 +587,7 @@ def relabel_edition_361(system: str, common: dict, factions: dict) -> None:
         return
     for section in [common] + list(factions.values()):
         for entry in section.values():
-            if "next" not in entry:
+            if "next" not in entry and entry.get("book_version") == "3.6.0":
                 entry["book_version"] = "3.6.1"
 
 

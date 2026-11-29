@@ -42,36 +42,36 @@ func _assert_entry(rule: String, primitive: String, params: Dictionary, version:
 
 
 func test_bounding_resolves_in_the_voidspace_stalkers_section() -> void:
-	_assert_entry("Bounding", "Bounding", BOUNDING_PARAMS, "3.6.0")
+	_assert_entry("Bounding", "Bounding", BOUNDING_PARAMS, "3.6.1")
 
 
 func test_fortified_resolves_in_the_voidspace_stalkers_section() -> void:
-	_assert_entry("Fortified", "Fortified", FORTIFIED_PARAMS, "3.6.0")
+	_assert_entry("Fortified", "Fortified", FORTIFIED_PARAMS, "3.6.1")
 
 
 func test_increased_shooting_range_buff_resolves_in_the_voidspace_stalkers_section() -> void:
 	_assert_entry("Increased Shooting Range Buff", "Utility Buff",
-		INCREASED_SHOOTING_RANGE_BUFF_PARAMS, "3.6.0")
+		INCREASED_SHOOTING_RANGE_BUFF_PARAMS, "3.6.1")
 
 
 func test_melee_slayer_resolves_in_the_voidspace_stalkers_section() -> void:
-	_assert_entry("Melee Slayer", "Melee Slayer", MELEE_SLAYER_PARAMS, "3.6.0")
+	_assert_entry("Melee Slayer", "Melee Slayer", MELEE_SLAYER_PARAMS, "3.6.1")
 
 
 func test_precision_target_resolves_in_the_voidspace_stalkers_section() -> void:
-	_assert_entry("Precision Target", "Utility Buff", PRECISION_TARGET_PARAMS, "3.6.0")
+	_assert_entry("Precision Target", "Utility Buff", PRECISION_TARGET_PARAMS, "3.6.1")
 
 
 func test_ravage_resolves_in_the_voidspace_stalkers_section() -> void:
-	_assert_entry("Ravage", "Ravage", RAVAGE_PARAMS, "3.6.0")
+	_assert_entry("Ravage", "Ravage", RAVAGE_PARAMS, "3.6.1")
 
 
 func test_regeneration_aura_resolves_in_the_voidspace_stalkers_section() -> void:
-	_assert_entry("Regeneration Aura", "Regeneration", REGENERATION_AURA_PARAMS, "3.6.0")
+	_assert_entry("Regeneration Aura", "Regeneration", REGENERATION_AURA_PARAMS, "3.6.1")
 
 
 func test_shadowborn_resolves_in_the_voidspace_stalkers_section() -> void:
-	_assert_entry("Shadowborn", "Ranged Shrouding", SHADOWBORN_PARAMS, "3.6.0")
+	_assert_entry("Shadowborn", "Ranged Shrouding", SHADOWBORN_PARAMS, "3.6.1")
 
 
 ## CONTROL (passes with and without the change): a book that always had its own Bounding entry keeps

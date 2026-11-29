@@ -66,9 +66,11 @@ func _rifles(extra := []) -> Dictionary:
 
 
 ## One HOLD activation of `att` at `tgt` (with `hero` joined to it when given) on one path.
-func _volley(core: bool, seed_n: int, att_e: Dictionary, tgt_e: Dictionary, hero_e: Dictionary, dist_in: float) -> Dictionary:
+func _volley(core: bool, seed_n: int, att_e: Dictionary, tgt_e: Dictionary, hero_e: Dictionary, dist_in: float, dragged := false) -> Dictionary:
 	var att := RosterSweep.spawn(_main, att_e, RosterSweep.SEAT_SHOOTER, 0.0)
 	var tgt := RosterSweep.spawn(_main, tgt_e, RosterSweep.SEAT_TARGET, dist_in)
+	if dragged:   # the target's player dragged it this round: a real drop through the table (main.gd _on_units_dropped)
+		await _main._on_units_dropped([{"node": (tgt.get_alive_models()[0] as ModelInstance).node, "inches": 4.0}])
 	var made: Array = [att, tgt]
 	if not hero_e.is_empty():
 		var hero := RosterSweep.spawn(_main, hero_e, RosterSweep.SEAT_TARGET, dist_in + 3.0)
@@ -115,11 +117,11 @@ func _arm() -> void:
 
 
 ## `SEEDS` door volleys: {"core": the first volley's hit targets, "deny": its refusals, "core_said": the fold-line count over all seeds}.
-func _run(att_e: Dictionary, tgt_e: Dictionary, hero_e := {}, dist_in := 14.0) -> Dictionary:
+func _run(att_e: Dictionary, tgt_e: Dictionary, hero_e := {}, dist_in := 14.0, dragged := false) -> Dictionary:
 	_arm()
 	var rows: Array = []
 	for s in SEEDS:
-		var core := await _volley(true, s, att_e, tgt_e, hero_e, dist_in)
+		var core := await _volley(true, s, att_e, tgt_e, hero_e, dist_in, dragged)
 		rows.append(core)
 	var first_c := _hit_targets((rows[0] as Dictionary)["rolls"])
 	var said := func(r: Dictionary) -> int:
@@ -136,8 +138,18 @@ func test_a_changebound_unit_shot_from_over_9_in_is_hit_one_worse_in_both_halves
 	assert_array(far["deny"]).override_failure_message("the door must take a Changebound target").is_empty()
 	# Snapshot pin: read from the rules core on main, not derived from the rulebook (docs/adr/0005-snapshot-pins.md).
 	assert_int((far["core"] as Array)[0]).override_failure_message("14 in: Q4 + 1 is a 5+ on the door").is_equal(5)
+	# 3.6.1 (epoch 110): the penalty holds while the target has not moved in its own activation, at any distance.
 	var near := await _run(_rifles(), tgt, {}, 8.0)
-	assert_int((near["core"] as Array)[0]).override_failure_message("8 in: no penalty on the door").is_equal(4)
+	assert_int((near["core"] as Array)[0]).override_failure_message("8 in, unmoved: the penalty holds at any distance").is_equal(5)
+
+
+## 3.6.1 end to end: a target its player DRAGGED this round (a real table drop) has moved in its own activation, so the
+## not-moved penalty is gone on the door - the table hands the stamp to the core (act_moved_round). RED without the table stamp.
+func test_a_changebound_unit_its_player_moved_this_round_is_hit_normally() -> void:
+	var tgt := _entry("Shifters", 5, ["Changebound"], "change_disciples", [])
+	var moved := await _run(_rifles(), tgt, {}, 14.0, true)
+	assert_array(moved["deny"]).is_empty()
+	assert_int((moved["core"] as Array)[0]).override_failure_message("a target its player moved this round keeps the -1 to be hit").is_equal(4)
 
 
 func test_a_stealth_aura_hero_is_hit_one_worse_in_both_halves() -> void:

@@ -46,7 +46,7 @@ func test_each_brothers_book_resolves_its_enhanced_rule() -> void:
 		assert_dict(entry.get("params", {})).override_failure_message(
 			"gf %s: '%s' params are %s, expected %s" % [c[0], c[2], entry.get("params", {}), c[4]]).is_equal(c[4])
 		assert_str(str(entry.get("book_version", ""))).override_failure_message(
-			"gf %s: '%s' is not a 3.6.0 entry" % [c[0], c[2]]).is_equal("3.6.0")
+			"gf %s: '%s' is not a 3.6.1 entry" % [c[0], c[2]]).is_equal("3.6.1")
 		assert_bool(bool(entry.get("rated", true))).override_failure_message(
 			"gf %s: '%s' must be unrated" % [c[0], c[2]]).is_false()
 
