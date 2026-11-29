@@ -442,7 +442,45 @@ EDITION_361_PARAMS = {
     ("aof", "Reap"): {"reroll_save_low": 4},
     ("gf", "Obliterate"): {"reroll_save_low": 4, "over_in": 0},
     ("aof", "Obliterate"): {"reroll_save_low": 4, "over_in": 0},
+    # The Stealth aliases: -1 to be hit while the unit has not activated and moved this round, at any range (was: shot /
+    # charged from over 9"/6"). `unmoved` is read by the core's `Ctx::stealth_alias_unmoved`; `over_in` stays 9 only so the
+    # always-on Enhanced form keeps winning the alias tie, as it did.
+    ("gf", "Screened"): {"unmoved": True},
+    ("aof", "Screened"): {"unmoved": True},
+    ("gf", "Changebound"): {"unmoved": True},
+    ("aof", "Changebound"): {"unmoved": True},
+    ("gf", "Machine-Fog"): {"unmoved": True},
+    ("aof", "Empyrean Spirit"): {"unmoved": True},
+    # The Surge aliases: extra hits on unmodified 6s when the model shoots / charges the closest valid target (was: enemies
+    # over 9"/6" away). `closest` is read by the core's `ShootProfile::surge_closest`.
+    ("gf", "Brutal"): {"closest": True},
+    ("aof", "Brutal"): {"closest": True},
+    ("gf", "Devout"): {"closest": True},
+    ("gf", "Ferocious"): {"closest": True},
+    ("aof", "Ferocious"): {"closest": True},
+    ("aof", "Lucky"): {"closest": True},
 }
+
+# Army-book edition 3.6.1: rows a 3.6.1 book carries that no catalogue row had (a dead name on a 3.6.1 import), added
+# with `since_epoch` EDITION_361_EPOCH. Our own primitive encoding, numbers only.
+_ENHANCED_BRUTAL = {"primitive": "Surge", "rated": False, "book_version": "3.6.1", "params": {"upgrades": "Brutal", "over_in": 0}}
+_BRUTAL = {"primitive": "Surge", "rated": False, "book_version": "3.6.1", "params": {"bonus_hits_per_six": 1, "closest": True}}
+EDITION_361_NEW_ROWS = {
+    ("gf", "blessed_sisters", "Enhanced Brutal"): _ENHANCED_BRUTAL,
+    ("gf", "orc_marauders", "Enhanced Brutal"): _ENHANCED_BRUTAL,
+    ("aof", "halflings", "Enhanced Brutal"): _ENHANCED_BRUTAL,
+    ("aof", "orcs", "Enhanced Brutal"): _ENHANCED_BRUTAL,
+    ("gf", "dao_union", "Brutal"): _BRUTAL,
+    ("aof", "sky_city_dwarves", "Brutal"): _BRUTAL,
+}
+
+
+def add_edition_new_rows(system: str, common: dict, factions: dict) -> None:
+    """EDITION_361_NEW_ROWS: each missing row, with `since_epoch`, where the system's map has none of that name yet."""
+    for (s, faction, name), entry in EDITION_361_NEW_ROWS.items():
+        target = common if faction == "common" else factions.setdefault(faction, {})
+        if s == system and name not in target:
+            target[name] = dict(entry, params=dict(entry["params"]), since_epoch=EDITION_361_EPOCH)
 
 
 def add_edition_rows(system: str, common: dict, factions: dict) -> None:
@@ -610,6 +648,7 @@ def build_system_map(registry: str, system: str, sibling_maps: dict | None = Non
     if sibling_maps is not None:
         add_sibling_rows(system, common, factions, sibling_maps)
     add_edition_rows(system, common, factions)
+    add_edition_new_rows(system, common, factions)
 
     for name, entry in common.items():
         if entry["primitive"]:

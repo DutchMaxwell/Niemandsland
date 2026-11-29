@@ -4004,6 +4004,34 @@ fn nearest_enemy_of(state: &State, si: usize) -> Option<usize> {
 /// lost (main.gd:5792-5793). The scan mirrors `nearest_enemy_of`'s skip
 /// list (own side, dead, attached, dormant/reserve) plus the target itself,
 /// in METRES with the band converted by the file's own `IN2M`.
+/// Army books 3.6.1 (ruling R1): is `ti` "the closest valid target" of `from`'s attack? `valid(e)` says whether enemy `e`
+/// is a valid target for THIS attack (a shot: in line of sight and in range of a firing weapon; a charge: inside the charge
+/// band). The closeness test is Instinctive's (centre to centre, the half-inch tie band) over the VALID enemies only; the
+/// attacked unit itself is valid by being attacked. Unattached, living, deployed enemies only (`nearest_enemy_of`'s skips).
+pub(crate) fn closest_valid_target(state: &State, from: usize, ti: usize, valid: impl Fn(usize) -> bool) -> bool {
+    let centre = |u: usize| geom::centre(&state.positions[u]);
+    let d = geom::length(geom::sub(centre(from), centre(ti)));
+    let band = (0.5 * IN2M) as f32;
+    !(0..state.units()).any(|e| {
+        e != ti && state.player[e] != state.player[from] && state.alive[e] > 0 && state.attached_to[e].is_none()
+            && !state.dormant[e] && valid(e) && geom::length(geom::sub(centre(from), centre(e))) < d - band
+    })
+}
+
+/// Lead ruling R1: an enemy is a valid SHOT target of `from` when it is in line of sight and within `range_in` (the longest
+/// firing weapon's range) of `from`'s nearest model.
+pub(crate) fn valid_shot_target(state: &State, from: usize, e: usize, range_in: f64) -> bool {
+    state.sees_idx(from, e)
+        && geom::edge_gap_in(&state.positions[from], &state.radii[from], &state.positions[e], &state.radii[e], DEFAULT_BASE_RADIUS_M) <= range_in
+}
+
+/// Lead ruling R1: an enemy is a valid CHARGE target of `from` when it is not an Aircraft and within `from`'s live charge band.
+pub(crate) fn valid_charge_target(state: &State, statics: &[UnitStatic], from: usize, e: usize) -> bool {
+    !state.aircraft[e]
+        && geom::edge_gap_in(&state.positions[from], &state.radii[from], &state.positions[e], &state.radii[e], DEFAULT_BASE_RADIUS_M)
+            <= crate::gate::charge_band_in(state, statics, from, e)
+}
+
 fn instinctive_applies(state: &State, from: usize, ti: usize) -> bool {
     let d = geom::length(geom::sub(
         geom::centre(&state.positions[from]),
@@ -4727,6 +4755,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     c.moved_round = state.moved_round[i];
     c.act_moved_round = state.act_moved_round[i];
     c.round = state.round;
+    c.fold_stealth_alias_unmoved();
     // SHO-17 — the Guarded charge leg's shared 6" gate; 0.0 below the epoch keeps the old read.
     if melee && rule_on(rules_epoch, EPOCH_73_V36) {
         c.guarded_charge_over_in = crate::combat::CHARGE_LONG_RANGE_IN;
@@ -7106,6 +7135,25 @@ fn strike_phase(
     set: StrikeSet,
     cover: Cover,
 ) -> (i64, i64, i64, i64) {
+    strike_phase_closest(statics, next, si, ti, charging, charge_from_in, false, seams, tray, shot, set, cover)
+}
+
+/// `strike_phase` with the charge's "closest valid target" verdict (ruling R1), judged by the caller on the pre-move board.
+#[allow(clippy::too_many_arguments)]
+fn strike_phase_closest(
+    statics: &[UnitStatic],
+    next: &mut State,
+    si: usize,
+    ti: usize,
+    charging: bool,
+    charge_from_in: f64,
+    charge_closest: bool,
+    seams: Seams,
+    tray: &mut Tray,
+    shot: &mut ShootResult,
+    set: StrikeSet,
+    cover: Cover,
+) -> (i64, i64, i64, i64) {
     let mut parts = melee_parts(statics, next, si, ti, seams);
     if set != StrikeSet::All {
         let want_counter = set == StrikeSet::CounterOnly;
@@ -7194,6 +7242,8 @@ fn strike_phase(
     // attacked unit IS the closest enemy (main.gd:5670-5673), per member
     // carrying it — the pick itself is never constrained.
     for (mi, _, att) in parts.iter_mut() {
+        // Lead ruling R1: the charge was judged on the pre-move board (`charge_closest`, the caller's); a strike-back never is.
+        att.target_closest = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361) && charging && charge_closest;
         if att.instinctive_hit_bonus > 0 && instinctive_applies(next, *mi, ti) {
             att.hit_mod += att.instinctive_hit_bonus;
         }
@@ -8383,6 +8433,8 @@ fn tray_charge(
     tray_charge_with_self_wounds(statics, next, si, ti, seams, tray, shot, charge_from_in, cover, 0, 0, 0)
 }
 
+/// Test entry: the charge target is taken as the closest valid one (a test of R1 itself calls `closest_valid_target`).
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 fn tray_charge_with_self_wounds(
     statics: &[UnitStatic],
@@ -8393,6 +8445,26 @@ fn tray_charge_with_self_wounds(
     tray: &mut Tray,
     shot: &mut ShootResult,
     charge_from_in: f64,
+    cover: Cover,
+    charger_self_wounds: i64,
+    pre_melee_su: i64,
+    pre_melee_tu: i64,
+) -> Option<usize> {
+    tray_charge_closest(statics, next, si, ti, seams, tray, shot, charge_from_in, true, cover, charger_self_wounds, pre_melee_su, pre_melee_tu)
+}
+
+/// `tray_charge_with_self_wounds` with the charge's "closest valid target" verdict (ruling R1, judged pre-move by the caller).
+#[allow(clippy::too_many_arguments)]
+fn tray_charge_closest(
+    statics: &[UnitStatic],
+    next: &mut State,
+    si: usize,
+    ti: usize,
+    seams: Seams,
+    tray: &mut Tray,
+    shot: &mut ShootResult,
+    charge_from_in: f64,
+    charge_closest: bool,
     cover: Cover,
     charger_self_wounds: i64,
     pre_melee_su: i64,
@@ -8492,7 +8564,7 @@ fn tray_charge_with_self_wounds(
                         statics[next.roster.profile[si]].name, statics[next.roster.profile[h]].name));
                 }
                 // B13: the defender's lash-back credits ITS OWN tally (by_tu).
-                let (c, rc, h, s) = strike_phase(statics, next, si, ti, true, charge_from_in, seams, tray, shot, StrikeSet::All, cover);
+                let (c, rc, h, s) = strike_phase_closest(statics, next, si, ti, true, charge_from_in, charge_closest, seams, tray, shot, StrikeSet::All, cover);
                 by_su += c;
                 by_tu += rc;
                 charger_self_wounds += h;
@@ -12916,6 +12988,11 @@ fn resolve_with(
                             // the closest enemy (main.gd:5745-5748), per
                             // member carrying it.
                             for (mi, msc, att) in parts.iter_mut() {
+                                // Lead ruling R1: closest among the targets valid for THIS volley (sight + the longest firing range).
+                                let fire_in = statics[next.roster.profile[*mi]].shoot.iter().enumerate()
+                                    .filter(|(pi, _)| msc.keep.contains(pi)).map(|(_, p)| p.range as f64).fold(0.0, f64::max);
+                                att.target_closest = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361)
+                                    && closest_valid_target(&next, *mi, g.ti, |e| valid_shot_target(&next, *mi, e, fire_in));
                                 if att.instinctive_hit_bonus > 0
                                     && instinctive_applies(&next, *mi, g.ti)
                                 {
@@ -13334,7 +13411,10 @@ fn resolve_with(
                         modifier_distance_in(state, si, ti, seams);
                     // Rules 3.6: what the charger's own Dangerous test cost it on the charge move counts as taken.
                     let self_wounds = (wounds_left(state, si) - su_before).max(0) + dangerous_tail_wounds;
-                    if let Some(li) = tray_charge_with_self_wounds(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, cover, self_wounds, pre_melee_su, pre_melee_tu) {
+                    // Lead ruling R1: "charges the closest valid target", judged on the PRE-move board (`state`).
+                    let charge_closest = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361)
+                        && closest_valid_target(state, si, ti, |e| valid_charge_target(state, statics, si, e));
+                    if let Some(li) = tray_charge_closest(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, charge_closest, cover, self_wounds, pre_melee_su, pre_melee_tu) {
                         // D1-B5b: the melee loser's test is a REAL die now
                         // (:8116-8118), where D1-B5a still asked the
                         // expected-value oracle for the outcome.

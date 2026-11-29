@@ -37,6 +37,7 @@ const TICK_DISC := "<svg xmlns='http://www.w3.org/2000/svg' width='48' height='4
 	+ "stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/></svg>"
 ## Preview images keep the diorama's file names (assets/ui/table_setup/<name>.webp).
 const PREVIEW_FILE := {"temperate_grassland":"grassland"}
+const RAIL_ROW_INSET := 22
 static var _family: FontVariation = null
 var selected_biome := "urban_ruins"
 ## The game system the table is set up for (GameSystem.IDS): it filters the biomes on offer (assets/terrain_systems.json).
@@ -114,9 +115,12 @@ var selected_rules := RulesAutomation.Level.MANUAL
 class Footprint extends Control:
 	var inches := Vector2(72,48)
 	var centimeters := false
+	## The drawn board in px: the box less room for the two labels (sheet 03: 210 x 140 at 1080p, labels in mono 12 px).
+	func extent() -> Vector2:
+		return inches*minf((size.x-56)/inches.x,(size.y-20)/inches.y)
+
 	func _draw() -> void:
-		var scale_value := minf((size.x-90)/inches.x,(size.y-38)/inches.y)
-		var extent := inches*scale_value
+		var extent := extent()
 		var origin := Vector2((size.x-60-extent.x)*0.5,(size.y+16-extent.y)*0.5)
 		draw_rect(Rect2(origin,extent),Color("14262b"))
 		for i in range(1,12):
@@ -128,8 +132,9 @@ class Footprint extends Control:
 		draw_rect(Rect2(origin,extent),HouseStyle.ACCENT,false,1)
 		var factor := 2.54 if centimeters else 1.0
 		var unit := "cm" if centimeters else "in"
-		draw_string(FONT,Vector2(origin.x,origin.y-8),"%s %s" % [TableSizeDialog.number(inches.x*factor),unit],HORIZONTAL_ALIGNMENT_CENTER,extent.x,11,HouseStyle.MUTED)
-		draw_string(FONT,Vector2(origin.x+extent.x+8,origin.y+extent.y*0.5+4),"%s %s" % [TableSizeDialog.number(inches.y*factor),unit],HORIZONTAL_ALIGNMENT_LEFT,65,11,HouseStyle.MUTED)
+		var mono := HouseStyle.mono()
+		draw_string(mono,Vector2(origin.x,origin.y-6),"%s %s" % [TableSizeDialog.number(inches.x*factor),unit],HORIZONTAL_ALIGNMENT_CENTER,extent.x,12,HouseStyle.MUTED)
+		draw_string(mono,Vector2(origin.x+extent.x+8,origin.y+extent.y*0.5+4),"%s %s" % [TableSizeDialog.number(inches.y*factor),unit],HORIZONTAL_ALIGNMENT_LEFT,65,12,HouseStyle.MUTED)
 
 
 func _ready() -> void:
@@ -400,9 +405,11 @@ func _build_ui() -> void:
 	tag.position = Vector2(22,16)
 	_hero.add_child(tag)
 	var caption := VBoxContainer.new()
+	caption.name = "HeroCaption"
+	caption.alignment = BoxContainer.ALIGNMENT_END   # sheet 03 .hero .cap: the name and its line stand on the foot, 16 px up
 	caption.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	caption.offset_left = 24
-	caption.offset_right = -24
+	caption.offset_left = 22
+	caption.offset_right = -22
 	caption.offset_top = -92
 	caption.offset_bottom = -16
 	_hero.add_child(caption)
@@ -954,10 +961,12 @@ func _set_rail(on: bool) -> void:
 		line.bg_color = Color.TRANSPARENT
 		line.border_color = Color(HouseStyle.LINE,0.6)
 		line.border_width_bottom = 1
-		line.content_margin_left = 24
-		line.content_margin_right = 24
-		line.content_margin_top = 9
-		line.content_margin_bottom = 9
+		line.content_margin_left = RAIL_ROW_INSET   # sheet 03 .inner .rows: 44 px rows, text and hairline 22 px in
+		line.content_margin_right = RAIL_ROW_INSET
+		line.expand_margin_left = -RAIL_ROW_INSET
+		line.expand_margin_right = -RAIL_ROW_INSET
+		line.content_margin_top = 12
+		line.content_margin_bottom = 12
 		(pair as PanelContainer).add_theme_stylebox_override("panel",line if on else StyleBoxEmpty.new())
 		var caption := pair.get_child(0).get_child(0) as Label
 		caption.text = str(caption.get_meta("caption")).to_upper() if on else str(caption.get_meta("caption"))

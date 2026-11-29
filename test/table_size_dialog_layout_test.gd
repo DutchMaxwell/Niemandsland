@@ -365,3 +365,42 @@ func test_the_system_family_is_tracked() -> void:
 		return
 	var font := family.get_theme_font("font") as FontVariation
 	assert_int(font.spacing_glyph if font != null else 0).is_equal(2)
+
+
+## Gap review 29.11. (sheet 03): the biome's name and line over the rail's picture stood about 20 px high - they stand on
+## the picture's foot, 16 px up, 22 px in (red before: the caption box filled from its top).
+func test_the_hero_caption_stands_on_the_pictures_foot() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	var caption := dialog.find_child("HeroCaption", true, false) as VBoxContainer
+	assert_object(caption).override_failure_message("no hero caption").is_not_null()
+	if caption == null:
+		return
+	var hero := caption.get_parent() as Control
+	var last := caption.get_child(caption.get_child_count() - 1) as Control
+	var foot := hero.get_global_rect().end.y - last.get_global_rect().end.y
+	assert_float(foot).override_failure_message("the caption ends %d px above the foot" % int(foot)).is_equal(16.0)
+	assert_float(caption.offset_left).is_equal(22.0)
+
+
+## Gap review 29.11. (sheet 03): the rail's summary rows stood 38 px apart with full-width hairlines; the sheet's .rows are
+## 44 px with text and hairline 22 px in (red before: 38 px, the line edge to edge).
+func test_the_rail_rows_keep_the_sheets_pitch_and_inset() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	await get_tree().process_frame
+	var rows := dialog._summary_rows.get_children()
+	var pitch := (rows[1] as Control).global_position.y - (rows[0] as Control).global_position.y
+	assert_float(pitch).override_failure_message("rail rows %d px apart" % int(pitch)).is_equal(44.0)
+	var box := (rows[0] as Control).get_theme_stylebox("panel") as StyleBoxFlat
+	assert_float(box.expand_margin_left).is_equal(-22.0)
+
+
+## Gap review 29.11. (sheet 03): the footprint drawing stood about 182 x 122 px; the sheet draws the board 210 x 140 with
+## its labels in mono (red before: 38 px of the box kept for the labels).
+func test_the_footprint_board_is_the_sheets_size() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	await get_tree().process_frame
+	assert_bool(dialog._footprint.has_method("extent")).override_failure_message("no measured board").is_true()
+	if not dialog._footprint.has_method("extent"):
+		return
+	var board: Vector2 = dialog._footprint.call("extent")
+	assert_float(board.y).override_failure_message("board %s" % board).is_greater_equal(136.0)

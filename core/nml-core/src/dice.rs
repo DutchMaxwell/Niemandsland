@@ -2476,10 +2476,10 @@ pub(crate) fn resolve_volley_with_pick_label(
         let mut surge_fives = 0;
         if p.surge {
             // SHO-18 (rules 3.6): a Surge ALIAS fires only from a shot over 9".
-            let alias_fires = !p.alias_gate
+            let alias_fires = if p.surge_closest { att.target_closest } else { !p.alias_gate
                 || p.surge_alias_rule.is_empty()
                 || p.surge_over_in < 0.0
-                || mod_dist_in > LONG_RANGE_IN;
+                || mod_dist_in > LONG_RANGE_IN };
             if surge_gates {
                 // The table's own gates (main.gd:4465-4482): `surge_within_in`
                 // (Point-Blank) caps the whole bonus at or under the centre
@@ -2492,7 +2492,9 @@ pub(crate) fn resolve_volley_with_pick_label(
                         hits += surge_fives;
                     }
                     if !p.surge_alias_rule.is_empty() && sixes(&faces) > 0 {
-                        if p.alias_gate && p.surge_over_in < 0.0 {
+                        if p.surge_closest {
+                            out.log.push(format!("{}: shot at the closest enemy — bonus hits on unmodified 6s", p.surge_alias_rule));
+                        } else if p.alias_gate && p.surge_over_in < 0.0 {
                             // Rules 3.6: a plain alias pays at any range, so its line names no 9in band.
                             out.log.push(format!("{}: bonus hits on unmodified 6s", p.surge_alias_rule));
                         } else {
@@ -2514,7 +2516,8 @@ pub(crate) fn resolve_volley_with_pick_label(
             let bonus = hits - surge_before;
             if !p.surge_alias_rule.is_empty() {
                 let plain = p.alias_gate && p.surge_over_in < 0.0;
-                say_rule(tray, "surge", att.side, || if plain { format!("{}: bonus hits on unmodified 6s", p.surge_alias_rule) }
+                say_rule(tray, "surge", att.side, || if p.surge_closest { format!("{}: shot at the closest enemy — bonus hits on unmodified 6s", p.surge_alias_rule) }
+                    else if plain { format!("{}: bonus hits on unmodified 6s", p.surge_alias_rule) }
                     else { format!("{}: shot from over {}\" — bonus hits on unmodified 6s", p.surge_alias_rule, LONG_RANGE_IN as i64) });
             }
             say_rule(tray, "surge", att.side, || format!("Surge: +{bonus} hit{} (unmodified {})",
@@ -3760,9 +3763,11 @@ pub fn resolve_melee_leg_wipe(
             let mut hits = faces_to_hits(&faces, count_target as u8) as i64;
             // SHO-18 (rules 3.6): a Surge ALIAS fires only on a charge over 6"; a non-charging
             // strike (the strike-back) pays nothing, and every pre-73 record keeps the old read.
-            let alias_fires = !p.alias_gate
+            let alias_fires = if p.surge_closest { charging && sh.att.target_closest } else { !p.alias_gate
                 || p.surge_alias_rule.is_empty()
-                || charge_from_in > crate::combat::CHARGE_LONG_RANGE_IN;
+                || charge_from_in > crate::combat::CHARGE_LONG_RANGE_IN };
+            let why = if p.surge_closest { "charged the closest enemy".to_string() }
+                else { format!("charged from over {:.0}in", crate::combat::CHARGE_LONG_RANGE_IN) };
             let surge_before = hits;
             let mut surge_fives = 0;
             if p.surge && alias_fires {
@@ -3782,16 +3787,15 @@ pub fn resolve_melee_leg_wipe(
                     hits += surge_fives;
                 }
                 if !p.surge_alias_rule.is_empty() && sixes(trig) > 0 {
-                    out.log.push(format!("{}: charged from over {:.0}in — bonus hits on unmodified 6s",
-                        p.surge_alias_rule, crate::combat::CHARGE_LONG_RANGE_IN));
+                    out.log.push(format!("{}: {why} — bonus hits on unmodified 6s", p.surge_alias_rule));
                 }
             }
             if p.surge && alias_fires && hits > surge_before {
                 // The table's lines (`_solo_hits`): a charging alias names its gate, then the plain total (a strike-back pays no alias).
                 let bonus = hits - surge_before;
                 if charging && !p.surge_alias_rule.is_empty() {
-                    say_rule(tray, "surge", sh.att.side, || format!("{}: charged from over {}\" — bonus hits on unmodified 6s",
-                        p.surge_alias_rule, crate::combat::CHARGE_LONG_RANGE_IN as i64));
+                    say_rule(tray, "surge", sh.att.side, || if p.surge_closest { format!("{}: charged the closest enemy — bonus hits on unmodified 6s", p.surge_alias_rule) }
+                        else { format!("{}: charged from over {}\" — bonus hits on unmodified 6s", p.surge_alias_rule, crate::combat::CHARGE_LONG_RANGE_IN as i64) });
                 }
                 say_rule(tray, "surge", sh.att.side, || format!("Surge: +{bonus} hit{} (unmodified {})",
                     if bonus == 1 { "" } else { "s" }, if surge_fives == 0 { "6s" } else { "5-6s" }));
@@ -4278,6 +4282,8 @@ fn compose_to_hit_note(
     if alias_pen > 0 && !(def.stealth && over_nine) && (alias_over <= 0.0 || mod_dist_in > alias_over) && !alias_name.is_empty() {
         notes.push(if alias_over > 0.0 && rule_on(def.rules_epoch, EPOCH_73_V36) {
             format!("{alias_name} -{alias_pen} over {}\"", alias_over as i64)
+        } else if def.stealth_alias_unmoved {
+            format!("{alias_name} -{alias_pen} (has not activated and moved this round)")
         } else { format!("{alias_name} -{alias_pen}") });
     }
     if def.artillery {

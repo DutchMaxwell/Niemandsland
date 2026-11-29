@@ -275,6 +275,10 @@ pub struct Ctx {
     /// through `resolve_melee_leg`'s `screened_melee` gate
     /// (`EPOCH_22_SCREENED_MELEE`); the shooting leg never reads it.
     pub stealth_alias_applies_charged: bool,
+    /// Army books 3.6.1 (`"unmoved": true` on the winning alias's `next` row, PENDING_EPOCH_EDITION_361): the alias holds
+    /// while the unit has not activated and moved this round, at any range (Screened, Changebound, Machine-Fog, Empyrean
+    /// Spirit, Gloom-Mist). `ctx_live` folds it: unmoved opens the gap (`over_in` 0), moved drops the penalty.
+    pub stealth_alias_unmoved: bool,
     /// D-STEALTH (15.09., `EPOCH_60_GROUNDED_STEALTH`) — the winning alias is
     /// the terrain-conditional kind (`terrain_within_in > 0`, Grounded
     /// Stealth): the def builds AND the per-model within-1" read on the
@@ -524,6 +528,9 @@ pub struct Ctx {
     /// volley builder add it into the member's `hit_mod`, and only when
     /// `sim::instinctive_applies` says the attacked unit IS the closest enemy.
     pub instinctive_hit_bonus: i64,
+    /// Army books 3.6.1 (PENDING_EPOCH_EDITION_361): the attacked unit IS the closest enemy (`sim::instinctive_applies`, the
+    /// one closest-target reading), stamped at the volley and strike seams; read by the `closest` Surge aliases.
+    pub target_closest: bool,
     /// Rule name of the Instinctive entry ("" = none) and the live bonus applied at the volley seam (0 = not closest target).
     pub instinctive_name: &'static str,
     pub instinctive_applied: i64,
@@ -846,6 +853,18 @@ impl Ctx {
         self.act_moved_round != self.round
     }
 
+    /// Army books 3.6.1 (`stealth_alias_unmoved`, stamped `moved_round` / `round`): the alias's gap test becomes the
+    /// unit's not-moved state - unmoved opens it at any range (`over_in` 0), moved drops the penalty. No-op otherwise.
+    pub fn fold_stealth_alias_unmoved(&mut self) {
+        if self.stealth_alias_unmoved {
+            if self.unmoved_this_round() {
+                self.stealth_alias_over_in = 0.0;
+            } else {
+                self.stealth_alias_penalty = 0;
+            }
+        }
+    }
+
     /// Does the Guarded family's +1 Defense open for an attack from `gap_in` (`gate_in` = its over-X gate)? Below 3.6.1
     /// the gap must clear the gate; from it, the unit must not have activated and moved this round (any gap).
     pub fn guarded_gap_open(&self, gap_in: f64, gate_in: f64) -> bool {
@@ -937,6 +956,7 @@ impl Ctx {
             stealth: d.stealth, stealth_most_models: d.stealth_most_models, stealth_grant: d.stealth_grant,
             stealth_alias_penalty: d.stealth_alias_penalty, stealth_alias_over_in: d.stealth_alias_over_in, stealth_alias_name: d.stealth_alias_name,
             stealth_alias_applies_charged: d.stealth_alias_applies_charged, stealth_alias_near_terrain: d.stealth_alias_near_terrain,
+            stealth_alias_unmoved: d.stealth_alias_unmoved,
             stationary_alias_penalty: d.stationary_alias_penalty, stationary_alias_over_in: d.stationary_alias_over_in,
             stationary_alias_name: d.stationary_alias_name,
             evasive: d.evasive, evasive_alias: d.evasive_alias, evasive_alias_name: d.evasive_alias_name,
@@ -971,8 +991,8 @@ impl Ctx {
         (self.stealth, self.stealth_most_models, self.stealth_grant) = (d.stealth, d.stealth_most_models, d.stealth_grant);
         (self.stealth_alias_penalty, self.stealth_alias_over_in, self.stealth_alias_name) =
             (d.stealth_alias_penalty, d.stealth_alias_over_in, d.stealth_alias_name);
-        (self.stealth_alias_applies_charged, self.stealth_alias_near_terrain) =
-            (d.stealth_alias_applies_charged, d.stealth_alias_near_terrain);
+        (self.stealth_alias_applies_charged, self.stealth_alias_near_terrain, self.stealth_alias_unmoved) =
+            (d.stealth_alias_applies_charged, d.stealth_alias_near_terrain, d.stealth_alias_unmoved);
         (self.stationary_alias_penalty, self.stationary_alias_over_in, self.stationary_alias_name) =
             (d.stationary_alias_penalty, d.stationary_alias_over_in, d.stationary_alias_name);
         (self.evasive, self.evasive_alias, self.evasive_alias_name) = (d.evasive, d.evasive_alias, d.evasive_alias_name);
@@ -1084,6 +1104,9 @@ pub struct ShootProfile {
     pub surge: bool,
     /// SHO-18: the alias name that stamped `surge` ("" = the weapon's own Surge).
     pub surge_alias_rule: String,
+    /// Army books 3.6.1 (`"closest": true` on the alias's `next` row): the alias pays only when the attack goes at the
+    /// closest enemy (`Ctx::target_closest`) - a shot, or a charge in melee. False everywhere below the gate.
+    pub surge_closest: bool,
     /// SHO-18: the alias families fire only from the right distance (73+; false below).
     pub alias_gate: bool,
     pub rending: bool,
@@ -3833,6 +3856,8 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         };
     trace_stamp(trace73 && stealth_alias_penalty != 0, "stealth-alias-stamp", "Stealth",
         &format!("{}: Stealth alias stamped -{} to hit", p.name, stealth_alias_penalty));
+    let stealth_alias_unmoved = stealth_alias_penalty > 0
+        && reg.rules_for(&p.game_system).lookup(&p.faction_folder, stealth_alias_name).is_some_and(|e| e.param_b("unmoved"));
     // WAVE 3 — the family's DATA-ALIAS amounts, gated on the FROZEN
     // `EPOCH_6_TABLE_RULES`: an `rules_epoch: 5` record (the Gen-3 fleet's
     // window) reads zeros and replays byte-exact; the stamp IS the gate.
@@ -4100,6 +4125,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         stealth_alias_over_in,
         stealth_alias_name,
         stealth_alias_applies_charged,
+        stealth_alias_unmoved,
         // D-STEALTH — the terrain gate rides the FROZEN `EPOCH_60_GROUNDED_STEALTH`:
         // below 57 the stamp stays false and the def builds never consult a
         // terrain read (the old unconditional fold replays byte-exact).
@@ -4234,6 +4260,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         death_hits_per_kill: death_hits_per_kill(reg, p),
         self_destruct_rating: self_destruct_rating(reg, p),
         instinctive_hit_bonus,
+        target_closest: false,
         instinctive_name: if instinctive_hit_bonus > 0 { "Instinctive" } else { "" },
         instinctive_applied: 0,
         spot_hit_note: 0,
@@ -4327,9 +4354,12 @@ fn stamp(
     }
     // 2. Ferocious = Surge on every weapon, EXACT match (ai_ev.gd:218-224).
     if p.special_rules.iter().any(|r| r.trim() == "Ferocious") {
+        // Army books 3.6.1: the row's `closest` (its `next` edition) reaches the hard-coded name too.
+        let closest = reg.rules_for(&p.game_system).lookup(&p.faction_folder, "Ferocious").is_some_and(|e| e.param_b("closest"));
         for sp in shoot.iter_mut() {
             sp.surge = true;
             sp.surge_alias_rule = "Ferocious".into();
+            sp.surge_closest = closest;
         }
     }
     // 3. Surge-family data aliases (ai_ev.gd:225-249). `extra_attack`
@@ -4371,7 +4401,7 @@ fn stamp(
         let printed_low = if rule_on(rules_epoch, EPOCH_50_SURGE_LOW) {
             let map = reg.rules_for(&p.game_system);
             map.lookup(&p.faction_folder, &hit.name)
-                .map(|e| (e.param_i("surge_low", 6), e.param_f("over_in", -1.0)))
+                .map(|e| (e.param_i("surge_low", 6), e.param_f("over_in", -1.0), e.param_b("closest")))
         } else {
             None
         };
@@ -4395,7 +4425,8 @@ fn stamp(
                     // `surge_low` 6, no wider window — pays at any range from
                     // 73. Below 73 only the widened 5s window carries the
                     // sentinel, and every recorded corpus replays.
-                    if let Some((low, over)) = printed_low {
+                    if let Some((low, over, closest)) = printed_low {
+                        sp.surge_closest = closest;
                         if low < 6 {
                             sp.surge_low = low;
                         }
@@ -4406,7 +4437,7 @@ fn stamp(
                 }
             }
         }
-        if let Some((low, _)) = printed_low {
+        if let Some((low, _, _)) = printed_low {
             if low < 6 {
                 // Rules-must-log: the widened window names its threshold
                 // ("Great Sergeant: Surge on 5+"), the move-band folds' shape.
@@ -4449,6 +4480,10 @@ fn stamp(
             if sp.surge {
                 sp.surge_low = low;
                 sp.surge_over_in = over;
+                // 3.6.1: the Enhanced form ("always") drops the base alias's closest-target condition.
+                if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) && hit.over_in == 0.0 {
+                    sp.surge_closest = false;
+                }
             }
         }
     }

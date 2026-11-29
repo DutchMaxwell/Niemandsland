@@ -1594,6 +1594,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Changebound": {
@@ -1671,6 +1682,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Shred": {
@@ -3528,6 +3550,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Empyrean Spirit": {
@@ -3652,6 +3685,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Shielded": {
@@ -3780,6 +3824,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Changebound": {
@@ -3825,6 +3880,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Surge": {
@@ -4399,6 +4465,15 @@
     "book_version": "3.5.3",
     "params": {
      "bonus_hits_per_six": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "bonus_hits_per_six": 1,
+      "closest": true
+     }
     }
    },
    "Decimate": {
@@ -4453,6 +4528,15 @@
     "book_version": "3.5.3",
     "params": {
      "bonus_hits_per_six": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "bonus_hits_per_six": 1,
+      "closest": true
+     }
     }
    },
    "Enhanced Lucky": {
@@ -4603,6 +4687,16 @@
      "markers": "models_with_rule_at_star",
      "hit_bonus_per_marker": 1
     }
+   },
+   "Enhanced Brutal": {
+    "primitive": "Surge",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Brutal",
+     "over_in": 0
+    },
+    "since_epoch": 110
    }
   },
   "havoc_dwarves": {
@@ -6484,6 +6578,15 @@
     "book_version": "3.5.3",
     "params": {
      "bonus_hits_per_six": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "bonus_hits_per_six": 1,
+      "closest": true
+     }
     }
    },
    "Counter-Attack": {
@@ -6501,6 +6604,15 @@
     "book_version": "3.5.3",
     "params": {
      "bonus_hits_per_six": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "bonus_hits_per_six": 1,
+      "closest": true
+     }
     }
    },
    "Enhanced Ferocious": {
@@ -6711,6 +6823,16 @@
     "params": {
      "place_in": 9.0
     }
+   },
+   "Enhanced Brutal": {
+    "primitive": "Surge",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Brutal",
+     "over_in": 0
+    },
+    "since_epoch": 110
    }
   },
   "ossified_undead": {
@@ -7491,6 +7613,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Changebound": {
@@ -7553,6 +7686,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Shred": {
@@ -9073,6 +9217,16 @@
      "charge_bonus_in": 2.0,
      "pick_one": true
     }
+   },
+   "Brutal": {
+    "primitive": "Surge",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "bonus_hits_per_six": 1,
+     "closest": true
+    },
+    "since_epoch": 110
    }
   },
   "vampiric_undead": {
@@ -10115,6 +10269,9 @@
      "grants": "Enhanced Wild Veil"
     }
    }
-  }
+  },
+  "blessed_sisters": {},
+  "orc_marauders": {},
+  "dao_union": {}
  }
 }

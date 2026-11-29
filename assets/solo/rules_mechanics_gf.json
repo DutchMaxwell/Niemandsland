@@ -2094,6 +2094,15 @@
     "book_version": "3.5.3",
     "params": {
      "bonus_hits_per_six": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "bonus_hits_per_six": 1,
+      "closest": true
+     }
     }
    },
    "Casting Debuff": {
@@ -2133,6 +2142,15 @@
     "book_version": "3.5.3",
     "params": {
      "bonus_hits_per_six": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "bonus_hits_per_six": 1,
+      "closest": true
+     }
     }
    },
    "Enhanced Devout": {
@@ -2371,6 +2389,16 @@
      "needs_los": true,
      "spell_token_drain": 2
     }
+   },
+   "Enhanced Brutal": {
+    "primitive": "Surge",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Brutal",
+     "over_in": 0
+    },
+    "since_epoch": 110
    }
   },
   "blood_brothers": {
@@ -2880,6 +2908,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Changebound": {
@@ -2972,6 +3011,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Shred": {
@@ -3525,6 +3575,16 @@
     "params": {
      "grants": "Enhanced Targeting Visor"
     }
+   },
+   "Brutal": {
+    "primitive": "Surge",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "bonus_hits_per_six": 1,
+     "closest": true
+    },
+    "since_epoch": 110
    }
   },
   "dark_brothers": {
@@ -7523,6 +7583,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Machine-Fog": {
@@ -7613,6 +7684,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Shred": {
@@ -7724,6 +7806,15 @@
     "book_version": "3.5.3",
     "params": {
      "bonus_hits_per_six": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "bonus_hits_per_six": 1,
+      "closest": true
+     }
     }
    },
    "Ferocious": {
@@ -7732,6 +7823,15 @@
     "book_version": "3.5.3",
     "params": {
      "bonus_hits_per_six": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "bonus_hits_per_six": 1,
+      "closest": true
+     }
     }
    },
    "Enhanced Ferocious": {
@@ -7979,6 +8079,16 @@
     "params": {
      "grants": "Unpredictable Shooter"
     }
+   },
+   "Enhanced Brutal": {
+    "primitive": "Surge",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Brutal",
+     "over_in": 0
+    },
+    "since_epoch": 110
    }
   },
   "plague_disciples": {
@@ -9806,6 +9916,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Changebound": {
@@ -9843,6 +9964,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Surge": {
@@ -11482,6 +11614,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Changebound": {
@@ -11561,6 +11704,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Shred": {
@@ -12062,6 +12216,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Screened Aura": {
@@ -12305,6 +12470,9 @@
      "grants": "Enhanced Warbound"
     }
    }
-  }
+  },
+  "halflings": {},
+  "orcs": {},
+  "sky_city_dwarves": {}
  }
 }
