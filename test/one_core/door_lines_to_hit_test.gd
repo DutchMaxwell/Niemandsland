@@ -30,9 +30,9 @@ const WANT_LINES := {
 	"aircraft": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
 	"good shot": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
 	"bad shot": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-	"buccaneer >9": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+	"buccaneer >9": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],   # 3.6.1 (epoch 110): extra hits against the closest valid target, no +1 to hit - no to-hit note
 	"buccaneer <=9": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-	"targeting visor": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+	"targeting visor": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],   # 3.6.1 (epoch 110): extra hits against the closest valid target, no +1 to hit - no to-hit note
 	"mobile artillery": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
 	"instinctive": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
 	"net-zero order": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
@@ -110,7 +110,7 @@ func test_artillery_shooter_and_target_write_their_to_hit_notes() -> void:
 func test_stealth_and_its_aliases_write_their_to_hit_notes() -> void:
 	await _door_says("stealth >9", _plain_shooter(), _plain_target(10, ["Stealth"]), "To-hit vs", {"distance_in": 18.0}, "Stealth -1")
 	await _door_says("stealth <=9", _plain_shooter(), _plain_target(10, ["Stealth"]), "To-hit vs", {"distance_in": 6.0}, "Stealth: no -1 (within 9\")")
-	await _door_says("screened >9", _plain_shooter("saurians", "aof"), _plain_target(10, ["Screened"], "ghostly_undead", "aof"), "To-hit vs", {"distance_in": 18.0}, "Screened -1 over 9\"")
+	await _door_says("screened >9", _plain_shooter("saurians", "aof"), _plain_target(10, ["Screened"], "ghostly_undead", "aof"), "To-hit vs", {"distance_in": 18.0}, "Screened -1 (has not activated and moved")   # 3.6.1 (epoch 110): the note names the not-moved reason
 	await _door_says("entrenched >12", _plain_shooter(), _plain_target(10, ["Entrenched"], "human_defense_force", "gf"), "To-hit vs", {"distance_in": 18.0}, "Entrenched -1 over 12\"")
 
 

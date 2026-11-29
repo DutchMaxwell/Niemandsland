@@ -70,21 +70,21 @@ const WANT_LINES := {
 	"medical training + knightborn at 14 in (gate line)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
 	"medical training + knightborn at 14 in (rolls)": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],
 	"medical training + knightborn at 5 in (gate line)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-	"medical training + knightborn at 5 in (rolls)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+	"medical training + knightborn at 5 in (rolls)": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],   # 3.6.1 (epoch 110): the unmoved target's 6+ holds at any distance
 	"spell resistance + knightborn at 14 in (gate line)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
 	"spell resistance + knightborn at 14 in (rolls)": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],
 	"spell resistance + knightborn at 5 in (gate line)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-	"spell resistance + knightborn at 5 in (rolls)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+	"spell resistance + knightborn at 5 in (rolls)": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],   # 3.6.1 (epoch 110): the unmoved target's 6+ holds at any distance
 	"warding + knightborn at 14 in (gate line)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
 	"warding + knightborn at 14 in (rolls)": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],
 	"warding + knightborn at 5 in (gate line)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-	"warding + knightborn at 5 in (rolls)": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+	"warding + knightborn at 5 in (rolls)": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],   # 3.6.1 (epoch 110): the unmoved target's 6+ holds at any distance
 	"regeneration + warding + knightborn at 14 in (gate line)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
 	"regeneration + warding + knightborn at 14 in (rolls)": [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3],
 	"regeneration + warding + knightborn at 5 in (gate line)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-	"regeneration + warding + knightborn at 5 in (rolls)": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+	"regeneration + warding + knightborn at 5 in (rolls)": [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3],   # 3.6.1 (epoch 110): the unmoved target's 6+ holds at any distance
 	"regeneration + knightborn vs bane at 14 in": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],
-	"regeneration + knightborn vs bane at 5 in": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+	"regeneration + knightborn vs bane at 5 in": [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2],   # 3.6.1 (epoch 110): the unmoved target's 6+ holds at any distance
 	"screened by a closed unit line": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
 	"held indirect lifts it": [1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 0],
 }

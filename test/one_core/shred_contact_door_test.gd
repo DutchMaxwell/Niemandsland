@@ -132,9 +132,19 @@ func test_enhanced_warbound_at_base_contact_pays_on_the_table_as_in_the_core() -
 	await _check(await _run(["Warbound", "Enhanced Warbound"], CONTACT_IN), true, WANT_SHRED_CONTACT)
 
 
-## Control: the base form needs a target over 9 inches, so a contact shot pays nothing - on both sides.
+## Control: the base form needs a target over 9 inches, so a contact shot pays nothing - on both sides. The 3.6.0 reading, pinned
+## at epoch 109 (replay).
 func test_base_warbound_at_base_contact_pays_nothing_on_either_side() -> void:
+	var was := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 109
 	await _check(await _run(["Warbound"], CONTACT_IN), false, 0)
+	AiActRecorder.rules_epoch = was
+
+
+## 3.6.1 (epoch 110): the base form pays against the closest valid target at any distance - the lone target at contact is the
+## closest, so every seed pays the line, as the Enhanced form does.
+func test_from_110_base_warbound_pays_against_the_closest_target_at_contact() -> void:
+	await _check(await _run(["Warbound"], CONTACT_IN), true, WANT_SHRED_CONTACT)
 
 
 ## Control: the Enhanced form over 9 inches paid on both sides before the fix.
