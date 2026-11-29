@@ -4617,18 +4617,8 @@ func _solo_human_main_units() -> Array:
 
 ## D7a: a human placement outside the phase's zone ("" = fine).
 func _solo_phase_zone_violation(gu: GameUnit) -> String:
-	# UX-13: in the Scout phase at 73 the spot must clear the 9" gap to every non-Scout enemy unit.
-	if str(_solo_deploy_fsm.get("phase", "")) == "scout" and SoloController.scout_gap_in() > 0.0:
-		var models: Array = []
-		for m in gu.get_alive_models():
-			var mi := m as ModelInstance
-			if mi != null and mi.node != null:
-				models.append({"pos": Vector2(mi.node.global_position.x, mi.node.global_position.z),
-					"radius": solo_controller.model_base_radius_m(mi)})
-		var gap := SoloController.gate_violation({"min_from_enemy_in": SoloController.scout_gap_in()}, models,
-			solo_controller.bases_of_slot(solo_controller.ai_slot, null, true), [], [])
-		if not gap.is_empty():
-			return gap.replace("enemy units", "enemy units that are not Scouts")
+	# The Scout phase's 9" gap to non-Scout enemies is warned, not refused (maintainer ruling 29.11.): the hand-over's
+	# _table_warn_deployment names it, and the placement stands.
 	if not _solo_deploy_fsm.has("phases"):
 		return ""
 	var phases: Array = _solo_deploy_fsm["phases"]
