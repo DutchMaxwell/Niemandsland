@@ -4278,6 +4278,8 @@ fn compose_to_hit_note(
     if alias_pen > 0 && !(def.stealth && over_nine) && (alias_over <= 0.0 || mod_dist_in > alias_over) && !alias_name.is_empty() {
         notes.push(if alias_over > 0.0 && rule_on(def.rules_epoch, EPOCH_73_V36) {
             format!("{alias_name} -{alias_pen} over {}\"", alias_over as i64)
+        } else if def.stealth_alias_unmoved {
+            format!("{alias_name} -{alias_pen} (has not activated and moved this round)")
         } else { format!("{alias_name} -{alias_pen}") });
     }
     if def.artillery {

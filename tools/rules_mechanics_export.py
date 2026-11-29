@@ -442,6 +442,15 @@ EDITION_361_PARAMS = {
     ("aof", "Reap"): {"reroll_save_low": 4},
     ("gf", "Obliterate"): {"reroll_save_low": 4, "over_in": 0},
     ("aof", "Obliterate"): {"reroll_save_low": 4, "over_in": 0},
+    # The Stealth aliases: -1 to be hit while the unit has not activated and moved this round, at any range (was: shot /
+    # charged from over 9"/6"). `unmoved` is read by the core's `Ctx::stealth_alias_unmoved`; `over_in` stays 9 only so the
+    # always-on Enhanced form keeps winning the alias tie, as it did.
+    ("gf", "Screened"): {"unmoved": True},
+    ("aof", "Screened"): {"unmoved": True},
+    ("gf", "Changebound"): {"unmoved": True},
+    ("aof", "Changebound"): {"unmoved": True},
+    ("gf", "Machine-Fog"): {"unmoved": True},
+    ("aof", "Empyrean Spirit"): {"unmoved": True},
 }
 
 

@@ -2880,6 +2880,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Changebound": {
@@ -2972,6 +2983,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Shred": {
@@ -7523,6 +7545,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Machine-Fog": {
@@ -7613,6 +7646,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Shred": {
@@ -9806,6 +9850,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Changebound": {
@@ -9843,6 +9898,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Surge": {
@@ -11482,6 +11548,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Changebound": {
@@ -11561,6 +11638,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Shred": {
@@ -12062,6 +12150,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Screened Aura": {

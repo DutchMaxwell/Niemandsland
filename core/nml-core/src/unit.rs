@@ -275,6 +275,10 @@ pub struct Ctx {
     /// through `resolve_melee_leg`'s `screened_melee` gate
     /// (`EPOCH_22_SCREENED_MELEE`); the shooting leg never reads it.
     pub stealth_alias_applies_charged: bool,
+    /// Army books 3.6.1 (`"unmoved": true` on the winning alias's `next` row, PENDING_EPOCH_EDITION_361): the alias holds
+    /// while the unit has not activated and moved this round, at any range (Screened, Changebound, Machine-Fog, Empyrean
+    /// Spirit, Gloom-Mist). `ctx_live` folds it: unmoved opens the gap (`over_in` 0), moved drops the penalty.
+    pub stealth_alias_unmoved: bool,
     /// D-STEALTH (15.09., `EPOCH_60_GROUNDED_STEALTH`) — the winning alias is
     /// the terrain-conditional kind (`terrain_within_in > 0`, Grounded
     /// Stealth): the def builds AND the per-model within-1" read on the
@@ -846,6 +850,18 @@ impl Ctx {
         self.act_moved_round != self.round
     }
 
+    /// Army books 3.6.1 (`stealth_alias_unmoved`, stamped `moved_round` / `round`): the alias's gap test becomes the
+    /// unit's not-moved state - unmoved opens it at any range (`over_in` 0), moved drops the penalty. No-op otherwise.
+    pub fn fold_stealth_alias_unmoved(&mut self) {
+        if self.stealth_alias_unmoved {
+            if self.unmoved_this_round() {
+                self.stealth_alias_over_in = 0.0;
+            } else {
+                self.stealth_alias_penalty = 0;
+            }
+        }
+    }
+
     /// Does the Guarded family's +1 Defense open for an attack from `gap_in` (`gate_in` = its over-X gate)? Below 3.6.1
     /// the gap must clear the gate; from it, the unit must not have activated and moved this round (any gap).
     pub fn guarded_gap_open(&self, gap_in: f64, gate_in: f64) -> bool {
@@ -937,6 +953,7 @@ impl Ctx {
             stealth: d.stealth, stealth_most_models: d.stealth_most_models, stealth_grant: d.stealth_grant,
             stealth_alias_penalty: d.stealth_alias_penalty, stealth_alias_over_in: d.stealth_alias_over_in, stealth_alias_name: d.stealth_alias_name,
             stealth_alias_applies_charged: d.stealth_alias_applies_charged, stealth_alias_near_terrain: d.stealth_alias_near_terrain,
+            stealth_alias_unmoved: d.stealth_alias_unmoved,
             stationary_alias_penalty: d.stationary_alias_penalty, stationary_alias_over_in: d.stationary_alias_over_in,
             stationary_alias_name: d.stationary_alias_name,
             evasive: d.evasive, evasive_alias: d.evasive_alias, evasive_alias_name: d.evasive_alias_name,
@@ -971,8 +988,8 @@ impl Ctx {
         (self.stealth, self.stealth_most_models, self.stealth_grant) = (d.stealth, d.stealth_most_models, d.stealth_grant);
         (self.stealth_alias_penalty, self.stealth_alias_over_in, self.stealth_alias_name) =
             (d.stealth_alias_penalty, d.stealth_alias_over_in, d.stealth_alias_name);
-        (self.stealth_alias_applies_charged, self.stealth_alias_near_terrain) =
-            (d.stealth_alias_applies_charged, d.stealth_alias_near_terrain);
+        (self.stealth_alias_applies_charged, self.stealth_alias_near_terrain, self.stealth_alias_unmoved) =
+            (d.stealth_alias_applies_charged, d.stealth_alias_near_terrain, d.stealth_alias_unmoved);
         (self.stationary_alias_penalty, self.stationary_alias_over_in, self.stationary_alias_name) =
             (d.stationary_alias_penalty, d.stationary_alias_over_in, d.stationary_alias_name);
         (self.evasive, self.evasive_alias, self.evasive_alias_name) = (d.evasive, d.evasive_alias, d.evasive_alias_name);
@@ -3833,6 +3850,8 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         };
     trace_stamp(trace73 && stealth_alias_penalty != 0, "stealth-alias-stamp", "Stealth",
         &format!("{}: Stealth alias stamped -{} to hit", p.name, stealth_alias_penalty));
+    let stealth_alias_unmoved = stealth_alias_penalty > 0
+        && reg.rules_for(&p.game_system).lookup(&p.faction_folder, stealth_alias_name).is_some_and(|e| e.param_b("unmoved"));
     // WAVE 3 — the family's DATA-ALIAS amounts, gated on the FROZEN
     // `EPOCH_6_TABLE_RULES`: an `rules_epoch: 5` record (the Gen-3 fleet's
     // window) reads zeros and replays byte-exact; the stamp IS the gate.
@@ -4100,6 +4119,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         stealth_alias_over_in,
         stealth_alias_name,
         stealth_alias_applies_charged,
+        stealth_alias_unmoved,
         // D-STEALTH — the terrain gate rides the FROZEN `EPOCH_60_GROUNDED_STEALTH`:
         // below 57 the stamp stays false and the def builds never consult a
         // terrain read (the old unconditional fold replays byte-exact).
