@@ -1862,6 +1862,19 @@
      "condition": "vs_tough_ge",
      "threshold": 3,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "vs_tough_ge",
+      "threshold": 3,
+      "bypass_regen": true,
+      "over_in": 0
+     }
     }
    },
    "Piercing Shooter": {
@@ -2374,6 +2387,19 @@
      "upgrades": "Reap",
      "over_in": 0,
      "bypass_regen": false
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "shaken_or_fatigued",
+      "upgrades": "Reap",
+      "over_in": 0,
+      "bypass_regen": false
+     }
     }
    },
    "Repel Ambushers": {
@@ -3569,6 +3595,19 @@
      "upgrades": "Reap",
      "over_in": 0,
      "bypass_regen": false
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "shaken_or_fatigued",
+      "upgrades": "Reap",
+      "over_in": 0,
+      "bypass_regen": false
+     }
     }
    },
    "Relentless Aura": {
@@ -3861,6 +3900,19 @@
      "condition": "vs_tough_ge",
      "threshold": 3,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "vs_tough_ge",
+      "threshold": 3,
+      "bypass_regen": true,
+      "over_in": 0
+     }
     }
    },
    "Precise": {
@@ -5776,6 +5828,19 @@
      "condition": "vs_tough_ge",
      "threshold": 3,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "vs_tough_ge",
+      "threshold": 3,
+      "bypass_regen": true,
+      "over_in": 0
+     }
     }
    },
    "Precision Fighter Buff": {
@@ -6226,6 +6291,18 @@
      "reroll_save_low": 5,
      "condition": "def_5_6",
      "bypass_regen": false
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "def_4_6",
+      "bypass_regen": false,
+      "over_in": 0
+     }
     }
    },
    "Great Banner": {
@@ -7676,6 +7753,19 @@
      "condition": "vs_tough_ge",
      "threshold": 3,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "vs_tough_ge",
+      "threshold": 3,
+      "bypass_regen": true,
+      "over_in": 0
+     }
     }
    },
    "Piercing Assault": {
@@ -9067,6 +9157,18 @@
      "reroll_save_low": 5,
      "condition": "def_5_6",
      "bypass_regen": false
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "def_4_6",
+      "bypass_regen": false,
+      "over_in": 0
+     }
     }
    },
    "Infiltrate": {
