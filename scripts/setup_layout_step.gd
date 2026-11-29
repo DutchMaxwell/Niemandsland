@@ -60,9 +60,13 @@ func setup(layout: SetupLayout, values: Array) -> void:
 	left = VBoxContainer.new()
 	left.add_theme_constant_override(&"separation", 8)
 	add_child(left)
+	var folded_rows := VBoxContainer.new()   # sheet 03c .done: 8 px apart, whatever the column's rhythm below
+	folded_rows.name = "FoldedRows"
+	folded_rows.add_theme_constant_override(&"separation", 8)
+	left.add_child(folded_rows)
 	for i in STEPS.size():
 		var folded := folded_row(i + 1, STEPS[i], str(values[i]), change_requested.emit.bind(i + 1))
-		left.add_child(folded)
+		folded_rows.add_child(folded)
 		_folded.append(folded)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override(&"separation", 12)
@@ -126,14 +130,8 @@ func _place() -> void:
 	_picture.custom_minimum_size.y = maxf(200.0, size.y - 460.0) if compact else 456.0   # the rest of the rail ~340
 	left.position = Vector2(pad, 120.0 if compact else 232.0)   # under the setup's own title
 	left.custom_minimum_size.x = size.x - 2 * pad - rail_w - (24.0 if compact else 44.0)
-	for row in _folded:   # four folded rows: below 800 px they lose their padding to stay 38 px (the Change button's 36)
-		row.custom_minimum_size.y = 38 if compact else 52
-		row.remove_theme_stylebox_override(&"panel")
-		if compact:
-			var tight := row.get_theme_stylebox(&"panel").duplicate() as StyleBox
-			tight.content_margin_top = 1
-			tight.content_margin_bottom = 1
-			row.add_theme_stylebox_override(&"panel", tight)
+	for row in _folded:   # four folded rows, 52 px + 8 (sheet 03c .done); below 800 px 38 px (the Change button's 36)
+		fit_folded_row(row, 38 if compact else 52)
 	_head.custom_minimum_size.y = 40 if compact else 72
 	for card: Button in _cards.values():
 		card.custom_minimum_size.y = 128 if compact else 196
@@ -489,6 +487,16 @@ static func fit_rail_lines(rail: Control, compact: bool) -> void:
 		if line.has_meta("rail_line"):
 			(line as Control).custom_minimum_size.y = 0.0 if compact else float(RAIL_LINE_H)
 			(line.get_parent().get_child(1) as Control).visible = not compact
+
+
+## A folded row at exactly `height`: its card drops its vertical padding (the Change button, 36 px, sets the floor).
+static func fit_folded_row(row: Control, height: int) -> void:
+	row.custom_minimum_size.y = height
+	row.remove_theme_stylebox_override(&"panel")
+	var tight := row.get_theme_stylebox(&"panel").duplicate() as StyleBox
+	tight.content_margin_top = 1
+	tight.content_margin_bottom = 1
+	row.add_theme_stylebox_override(&"panel", tight)
 
 
 ## A folded step row of the setup: "01 ✓" in mono, the step's name muted, its value, "Change" (`Change<index>`)
