@@ -22789,6 +22789,9 @@ func _on_units_dropped(moves: Array) -> void:
 		var unit := UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)
 		if unit != null:
 			_sync_unit_property(unit, "moved_round", opr_army_manager.current_round)   # MP: the other table's AI shoots at a unit that moved
+			# Ruling R2 (3.6.1 not-moved rules, from epoch 110): a player's own drag is a move in that unit's own activation.
+			# A push / a place after a push / a fall returned above; the core stamps every move it executes itself.
+			_sync_unit_property(unit, "act_moved_round", opr_army_manager.current_round)
 	await _solo_human_strafing(moves)
 
 
