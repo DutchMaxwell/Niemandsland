@@ -102,6 +102,7 @@ func _ready() -> void:
 	box.add_theme_constant_override(&"separation", 12)
 	right.add_child(box)
 	var head := HBoxContainer.new()
+	head.add_theme_constant_override(&"separation", 14)   # sheet 02 .list .top: 14 px between the count and refresh
 	var names := VBoxContainer.new()
 	names.size_flags_horizontal = SIZE_EXPAND_FILL
 	var kicker := _text("PUBLIC TABLES", HouseStyle.MENU_FONT_EYEBROW, HouseStyle.eyebrow_font())
@@ -116,7 +117,8 @@ func _ready() -> void:
 	again.custom_minimum_size.x = HouseStyle.MENU_H_ACTION
 	again.focus_mode = FOCUS_ALL
 	again.icon = HouseStyle.svg_icon(MenuView.ICON_SVG % REFRESH)
-	again.add_theme_constant_override(&"icon_max_width", 18)
+	again.add_theme_constant_override(&"icon_max_width", 24)   # the sheet's 24 px icon, in the middle of its box
+	again.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	again.size_flags_horizontal = SIZE_SHRINK_END
 	again.size_flags_vertical = SIZE_SHRINK_CENTER
 	again.tooltip_text = "Refresh list"
