@@ -42,6 +42,20 @@ func open(host: Node, dir := "") -> void:
 	var body := parts["body"] as VBoxContainer
 	body.add_child(_text("Open a saved game", HouseStyle.BODY, HouseStyle.FONT_PAGE_TITLE,
 		HouseStyle.font(500, HouseStyle.FONT_PAGE_TITLE)))
+	# Sheet 09 .top: eyebrow and title stacked beside the close box (8 px apart), not under its 44 px row.
+	var header := body.get_child(0) as HBoxContainer
+	var head := VBoxContainer.new()
+	head.name = "TitleBlock"
+	head.add_theme_constant_override(&"separation", 8)
+	head.size_flags_horizontal = SIZE_EXPAND_FILL
+	var foot := MarginContainer.new()   # with the body's 10 px of separation, the sheet's 20 px from the title to the list
+	foot.add_theme_constant_override(&"margin_bottom", 10)
+	foot.size_flags_horizontal = SIZE_EXPAND_FILL
+	foot.add_child(head)
+	header.add_child(foot)
+	header.move_child(foot, 0)
+	header.get_child(1).reparent(head)   # the eyebrow
+	body.get_child(1).reparent(head)   # the title
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL
