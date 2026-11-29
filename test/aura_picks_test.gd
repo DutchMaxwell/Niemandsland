@@ -103,15 +103,12 @@ func test_a_fallen_bearer_takes_the_grant_from_its_picks_and_says_so_once() -> v
 		return
 	var army := _board()
 	AuraPicks.at_battle_start(army, core)
-	var said: Array = []
-	AuraPicks.log_line = func(line: String) -> void: said.append(line)
 	var near: GameUnit = army.game_units["Near"]
 	assert_array(AuraPicks.live_rules(near, near.get_special_rules())).contains(["Relentless (aura)"])   # bearer alive
 	_kill(army.game_units["Bearer"])
 	assert_array(AuraPicks.live_rules(near, near.get_special_rules())).not_contains(["Relentless (aura)"])
 	AuraPicks.live_rules(near, near.get_special_rules())   # read again: said once only
-	assert_array(said).is_equal(["Near loses Relentless - the aura's bearer has fallen"])
-	AuraPicks.log_line = Callable()
+	assert_array(AuraPicks.said_lines).is_equal(["Near loses Relentless - the aura's bearer has fallen"])
 
 
 func test_a_fallen_joined_bearer_takes_the_imported_base_from_its_own_unit() -> void:
@@ -129,7 +126,6 @@ func test_a_fallen_joined_bearer_takes_the_imported_base_from_its_own_unit() -> 
 	assert_array(AuraPicks.live_rules(host, host.get_special_rules())).contains(["Relentless"])
 	_kill(hero)
 	assert_array(AuraPicks.live_rules(host, host.get_special_rules())).not_contains(["Relentless"])
-	AuraPicks.log_line = Callable()
 
 
 func test_without_picks_nothing_is_lost() -> void:
@@ -150,9 +146,9 @@ func test_without_picks_nothing_is_lost() -> void:
 ## RED: live_rules without the validity check -> "previously freed" script error.
 func test_a_freed_table_takes_nothing() -> void:
 	var army: OPRArmyManager = OPRArmyManager.new()
-	AuraPicks.army_ref = army
+	AuraPicks._army = weakref(army)
 	army.free()
 	var u := GameUnit.new()
 	u.unit_properties = {"special_rules": ["Relentless (aura)"]}
 	assert_array(AuraPicks.live_rules(u, u.get_special_rules())).is_equal(["Relentless (aura)"])
-	assert_object(AuraPicks.army_ref).is_null()
+	assert_object(AuraPicks.army_ref()).is_null()

@@ -22436,7 +22436,6 @@ func _on_game_phase_changed(phase: int) -> void:
 				battle_log.log_event(BattleLog.Category.GENERAL, line)
 			# Skirmish auras: each picking aura reaches its picks (the owner's, else the nearest) from battle start; a loss
 			# (the bearer fell) is said once when the next activation reads it.
-			AuraPicks.log_line = func(line: String) -> void: battle_log.log_event(BattleLog.Category.GENERAL, line)
 			for line in AuraPicks.at_battle_start(opr_army_manager):
 				battle_log.log_event(BattleLog.Category.GENERAL, line)
 			# Step 28a: only the core rolls skirmish jumps; a table it does not run says so once.

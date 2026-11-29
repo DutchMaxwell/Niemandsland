@@ -8,10 +8,17 @@ extends RefCounted
 
 const MARK := " (aura)"
 
-## The table that started the battle (`at_battle_start`) and its battle-log writer (main sets it); the loss reader uses them.
-static var army_ref: OPRArmyManager = null
-static var log_line: Callable = Callable()
+## The table that started the battle (`at_battle_start`), held WEAKLY: a static must never keep a node or a closure over one
+## alive past its scene (engine shutdown frees statics after the objects - a strong reference double-frees there).
+static var _army: WeakRef = null
 static var _said := {}   # "<unit id>|<rule>" already logged as lost
+## Every loss line said since battle start (what the battle log received; the tests read it).
+static var said_lines: Array[String] = []
+
+
+## The battle's table, or null once it is freed.
+static func army_ref() -> OPRArmyManager:
+	return _army.get_ref() as OPRArmyManager if _army != null else null
 
 
 ## At battle start: every picking aura of every unit reaches its picks (the owner's, then the nearest), each picked unit
@@ -22,8 +29,9 @@ static func at_battle_start(army: OPRArmyManager, core: Object = null) -> Array[
 		core = ClassDB.instantiate("NmlCore")
 	if core == null or army == null:
 		return lines
-	army_ref = army
+	_army = weakref(army)
 	_said.clear()
+	said_lines.clear()
 	var others: Array = []
 	for uid in army.game_units:
 		var c: Variant = BattleSim._living_centre(army.game_units[uid])
@@ -88,19 +96,22 @@ static func lost_grants(u: GameUnit, army: OPRArmyManager) -> Array:
 
 ## `rules` (a unit's rule list) without the aura grants `u` has lost; the first time each loss is read it is logged.
 static func live_rules(u: GameUnit, rules: Array) -> Array:
-	# The table that started the battle may be gone (a new scene, a test): a freed reference grants and takes nothing.
-	if army_ref == null or not is_instance_valid(army_ref):
-		army_ref = null
+	# The table that started the battle may be gone (a new scene, a test): a freed table grants and takes nothing.
+	var army := army_ref()
+	if army == null:
 		return rules
-	var lost := lost_grants(u, army_ref)
+	var lost := lost_grants(u, army)
 	if lost.is_empty():
 		return rules
 	for r in lost:
 		var key := "%s|%s" % [u.unit_id, r]
 		if not _said.has(key):
 			_said[key] = true
-			if log_line.is_valid():
-				log_line.call("%s loses %s - the aura's bearer has fallen" % [u.get_name(), str(r).trim_suffix(MARK)])
+			var line := "%s loses %s - the aura's bearer has fallen" % [u.get_name(), str(r).trim_suffix(MARK)]
+			said_lines.append(line)
+			var main = (Engine.get_main_loop() as SceneTree).root.get_node_or_null("Main") if Engine.get_main_loop() is SceneTree else null
+			if main != null and main.get("battle_log") != null:
+				main.battle_log.log_event(BattleLog.Category.GENERAL, line)
 	return rules.filter(func(r) -> bool: return not lost.has(r))
 
 
