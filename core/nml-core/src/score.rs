@@ -651,7 +651,9 @@ fn score_hand_vp(
     let n = state.objectives.len() as f64;
     let vp = vp_of(state.vp.as_deref());
     let banked = (if player == 1 { vp[0] - vp[1] } else { vp[1] - vp[0] }) as f64;
-    let open = (0..state.units()).any(|i| state.alive[i] > 0 && !state.activated[i]);
+    // `vp_round_unbooked`: an opener-only leaf ran no round end, so its own round is still to be scored even
+    // when every unit has activated (and wiping the last enemy to act no longer drops a round from `left`).
+    let open = lo.round_unbooked || (0..state.units()).any(|i| state.alive[i] > 0 && !state.activated[i]);
     let left = ((state.rounds_total - state.round).max(0) + i64::from(open)) as f64;
     let rc = &RushCache::new(state.units());
     let mut sum = 0.0f64;
@@ -1095,6 +1097,28 @@ mod tests {
         assert!((booked - 1.0).abs() < 1e-12, "booked final boundary: {booked}");
         assert!((last - 0.625).abs() < 1e-12, "open final round: {last}");
         assert!((third - (0.5 + 0.5 / 7.0)).abs() < 1e-12, "open round 3: {third}");
+    }
+
+    /// F-Y1: the last activation of round 4 on a `round_vp` mission, priced as the opener-only leaf (every unit
+    /// activated, no round end booked). Today the round counts as booked: `left = 0`, so keeping the marker and
+    /// walking off it score the same, and wiping the enemy's last unit to act drops a whole round from `left`
+    /// (0.5 alive -> 0.0 wiped, 2 VP behind). With `round_unbooked` the round is still scored: keep beats
+    /// abandon, and the wipe cannot lower the score.
+    #[test]
+    fn vp_round_unbooked_scores_the_round_the_opener_leaf_has_not_booked() {
+        let (off, on) = (LeafOpts::default(), LeafOpts { round_unbooked: true, ..LeafOpts::default() });
+        let v = |st: &crate::state::State, lo| super::score_hand_variant_pts(st, &[], 1, NO_INCOMING, 4, false, lo);
+        let dom = r#"{"majority":"round"}"#;
+        let keep = vp_state(&[U("p1_0_a", 1, 0.0, 6, false, true), U("p2_0_a", 2, 5.0, 6, false, true)], &[0.0], 4, "round_vp", dom, [3, 3]);
+        let away = vp_state(&[U("p1_0_a", 1, 1.0, 6, false, true), U("p2_0_a", 2, 5.0, 6, false, true)], &[0.0], 4, "round_vp", dom, [3, 3]);
+        assert_eq!(v(&keep, off), v(&away, off), "today: the last activation of round 4 is blind to the marker");
+        assert!(v(&keep, on) > v(&away, on), "unbooked: keeping the marker must beat walking off: {} vs {}", v(&keep, on), v(&away, on));
+        let units = [U("p1_0_a", 1, 0.0, 6, false, true), U("p2_0_a", 2, 5.0, 6, false, false)];
+        let alive = vp_state(&units, &[0.0], 4, "round_vp", r#"{"majority":"end"}"#, [0, 2]);
+        let mut wiped = alive.clone();
+        wiped.alive[1] = 0;
+        assert!(v(&wiped, off) < v(&alive, off), "today's cliff: {} wiped vs {} alive", v(&wiped, off), v(&alive, off));
+        assert!(v(&wiped, on) >= v(&alive, on), "unbooked: the wipe lowered the score: {} vs {}", v(&wiped, on), v(&alive, on));
     }
 
     /// One one-model unit for the ledger-row-7 fixtures: id, player, x in
