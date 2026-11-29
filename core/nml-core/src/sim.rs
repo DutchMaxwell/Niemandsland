@@ -184,6 +184,8 @@ pub enum Unsupported {
     GridNeedsOpenerLeaf,
     /// grid-search step 9 — `grid_proposer == 1` (the learned prior) is declined until step 16.
     GridPriorMissing,
+    /// Two knobs were enabled together whose combination cannot be honoured; declined by name.
+    KnobPair(&'static str),
 }
 
 /// `BattleSim._los_clear` battle_sim.gd:666-670, read off the recorded answers.
@@ -11630,7 +11632,7 @@ thread_local! {
 /// `sight::zones_of_with_at(t, shelf, rules_epoch)`, remembered for the last board. A bare `Default` board (uid 0)
 /// has no identity and is built fresh every call; a hit needs the same uid, which `Terrain` mints anew on every
 /// content change.
-fn board_zones(t: &Terrain, shelf: bool, rules_epoch: u32) -> Rc<Vec<sight::Zone>> {
+pub(crate) fn board_zones(t: &Terrain, shelf: bool, rules_epoch: u32) -> Rc<Vec<sight::Zone>> {
     if t.uid() == 0 {
         return Rc::new(sight::zones_of_with_at(t, shelf, rules_epoch));
     }

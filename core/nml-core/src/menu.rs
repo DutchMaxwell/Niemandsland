@@ -174,6 +174,9 @@ pub struct Tuning {
     /// objective (to its control ring, at most the live advance band) and carries the best shot that stays in range
     /// from where the move ends. Appended last; off = byte-identical.
     pub advance_obj_shoot: bool,
+    /// `Knobs::menu_advance_sight_shoot`: append up to three ADVANCE+shoot rows for currently
+    /// unseen enemies, probing reachable points in the advance band with board sight. Off = byte-identical.
+    pub advance_sight_shoot: bool,
     /// Inventory C02 — `Knobs::fire_in_range_only`: the shoot legs price only the models within each weapon's
     /// range (`sim::reach_rescale`). Off = byte-identical.
     pub reach_only: bool,
@@ -199,6 +202,7 @@ impl Default for Tuning {
             rush_k: 1,
             all_targets: 0,
             advance_obj_shoot: false,
+            advance_sight_shoot: false,
             reach_only: false,
             range_edge: false,
             charge_needs_path: false,
@@ -1435,6 +1439,81 @@ pub fn candidates_tuned(
     let extra = all_target_rows(state, statics, unit, sc, tuning, &out);
     out.extend(extra);
     out.extend(advance_objective_shoot(state, statics, unit, sc, tuning));
+    out.extend(advance_sight_shoots(state, terrain, statics, unit, sc, tuning, rules_epoch));
+    out
+}
+
+const N_UNSEEN_SHOOT: usize = 3;
+
+/// Extra ADVANCE+shoot rows for currently unseen enemies: probes rings inside the live advance
+/// band (nearest first) with the board's 3D sight test and picks the first reachable point that
+/// sees and reaches the enemy. Appended last; capped at `N_UNSEEN_SHOOT` rows per unit.
+fn advance_sight_shoots(
+    state: &State, terrain: &Terrain, statics: &[UnitStatic], unit: usize,
+    sc: &mut Scratch, tuning: Tuning, rules_epoch: u32,
+) -> Vec<Candidate> {
+    if !tuning.advance_sight_shoot || !terrain.is_valid() || state.positions[unit].is_empty() {
+        return Vec::new();
+    }
+    let us = &statics[state.roster.profile[unit]];
+    if us.shoot.is_empty() { return Vec::new(); }
+    let (adv_in, _) = crate::sim::live_bands_of(statics, state, unit);
+    if adv_in < 0.5 { return Vec::new(); }
+    let max_r = us.shoot.iter().map(|w| w.range as f64 + w.reach_bonus_in).fold(0.0_f64, f64::max);
+    let zones = crate::sim::board_zones(terrain, false, rules_epoch);
+    let centre = geom::centre(&state.positions[unit]);
+    let (from_r, from_h) = (crate::sight::unit_radius_m(state, unit), crate::sight::unit_height_m(state, unit, rules_epoch));
+    let board = terrain.board_in();
+    let (hx, hz) = (board[0] * 0.5 * IN2M - from_r, board[1] * 0.5 * IN2M - from_r);
+    let mut out = Vec::new();
+    for e in enemy_keys_tuned(state, unit, tuning.target_units) {
+        if out.len() >= N_UNSEEN_SHOOT { break; }
+        if state.positions[e].is_empty() || (state.sees_idx(unit, e) && (!tuning.shoot_los || state.los_clear(unit, e))) { continue; }
+        let gap0 = if tuning.range_edge { crate::sim::range_gap_in(state, &state.positions[unit], unit, e) }
+            else { geom::dist_in(&state.positions[unit], &state.positions[e]) };
+        if gap0 > max_r + adv_in + 0.5 { continue; }
+        let ec = geom::centre(&state.positions[e]);
+        let base = f64::from(ec[2] - centre[2]).atan2(f64::from(ec[0] - centre[0]));
+        let (to_r, to_h) = (crate::sight::unit_radius_m(state, e), crate::sight::unit_height_m(state, e, rules_epoch));
+        let blockers = crate::sight::blockers_of(state, unit, e, rules_epoch);
+        let range_m = max_r * IN2M + from_r + to_r;
+        'probe: for rf in [0.35_f64, 0.70, 0.98] {
+            let r_m = rf * adv_in * IN2M;
+            for deg in [0.0_f64, 30.0, -30.0, 60.0, -60.0, 90.0, -90.0, 120.0, -120.0, 150.0, -150.0, 180.0] {
+                let (s, c) = (base + deg.to_radians()).sin_cos();
+                let (dx, dz) = (r_m * c, r_m * s);
+                let dest = [f64::from(centre[0]) + dx, f64::from(centre[1]), f64::from(centre[2]) + dz];
+                if dest[0].abs() > hx || dest[2].abs() > hz || terrain.solid_at(dest[0] / IN2M, dest[2] / IN2M)
+                    || crate::terrain::is_forbidden_rest(terrain.type_at(geom::to_f32(dest))) { continue; }
+                let moved: Vec<[f64; 3]> = state.positions[unit].iter().map(|p| {
+                    let (nx, nz) = (p[0] + dx, p[2] + dz);
+                    [nx, crate::sight::surface_y_m(terrain, [nx, nz], rules_epoch), nz]
+                }).collect();
+                let d = if tuning.range_edge { crate::sim::range_gap_in(state, &moved, unit, e) }
+                    else { geom::dist_in(&moved, &state.positions[e]) };
+                if d > max_r || geom::dist_in(&moved, &state.positions[e]) <= 1.0 { continue; }
+                let sees = crate::sight::sighted_models(&moved, &state.positions[e], range_m, true, |sp, tp| {
+                    crate::sight::has_los(
+                        &crate::sight::Cyl { c: [sp[0], sp[2]], r: from_r, y0: sp[1], y1: sp[1] + from_h },
+                        &crate::sight::Cyl { c: [tp[0], tp[2]], r: to_r, y0: tp[1], y1: tp[1] + to_h },
+                        state.aircraft[e], &zones, &blockers,
+                    )
+                }) > 0;
+                if !sees { continue; }
+                profiles_of(us, state.alive[unit], d, sc);
+                if tuning.reach_only { crate::sim::reach_rescale(us, state.alive[unit], &moved, &state.positions[e], 0.0, sc); }
+                let att = ctx_live(ctx_of(us, state, unit), statics, state, unit, false, CURRENT_RULES_EPOCH);
+                let def = ctx_live(ctx_of(&statics[state.roster.profile[e]], state, e), statics, state, e, false, CURRENT_RULES_EPOCH);
+                if shoot_ev(&us.shoot, &sc.keep, &sc.attacks, &att, &def, d) > 0.0 {
+                    let mut cand = Candidate::new(state.key(unit), ADVANCE);
+                    cand.dest = Some(dest);
+                    cand.shoot = Some(state.key(e).to_string());
+                    out.push(cand);
+                    break 'probe;
+                }
+            }
+        }
+    }
     out
 }
 
