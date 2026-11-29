@@ -55,5 +55,5 @@ func test_s01_starts_at_step_zero_without_completion(timeout := 60000) -> void:
 	assert_object(card).is_not_null()
 	if card != null:
 		assert_str(card.get_node("Content/Header").get_child(0).text).contains("FIRST STEPS")
-	assert_str(Spielschule.chapter("S-01").title).is_equal("First Steps")
+	assert_str(Spielschule.chapter("S-01").title).is_equal("First steps")
 	await Boot.settle(get_tree())
