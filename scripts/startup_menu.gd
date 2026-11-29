@@ -57,6 +57,8 @@ func _ready() -> void:
 	view = MenuView.new()
 	view.name = "SafeArea"
 	add_child(view)
+	if get_tree().current_scene == self:
+		view.hold_for_arrival()   # sheet 10: the boot picture's wordmark stays up until the scene fades in
 	_add_boot_cover()
 	continue_btn = view.buttons.ContinueBtn
 	start_battle_btn = view.buttons.StartBattleBtn
