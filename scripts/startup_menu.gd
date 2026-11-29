@@ -370,7 +370,7 @@ func _show_report_saved(path: String) -> PromptCard:
 	var card := PromptCard.new("Report a problem", "Saved an anonymised diagnostics file to:", "OK", "")
 	card.animate = true
 	card.menu_scale = true
-	var well := HouseStyle.label(path, HouseStyle.BODY)
+	var well := HouseStyle.label(_short_path(path), HouseStyle.BODY)   # "Desktop / niemandsland_report_….zip" (sheet 08)
 	well.add_theme_font_override("font", HouseStyle.mono())
 	well.add_theme_font_size_override("font_size", 14)
 	well.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
@@ -383,6 +383,13 @@ func _show_report_saved(path: String) -> PromptCard:
 	card.add_action("Open folder", "folder")
 	add_child(card)
 	return card
+
+
+## A saved file as the report card names it: its folder and its name ("Desktop / file.zip"), not the full path with
+## the user's home in it (sheet 08); "Open folder" shows the rest.
+static func _short_path(path: String) -> String:
+	var folder := path.get_base_dir().get_file()
+	return path.get_file() if folder.is_empty() else "%s / %s" % [folder, path.get_file()]
 
 
 ## Waits for the report card; "Open folder" shows the file in the system's file manager.
@@ -423,6 +430,15 @@ func _on_credits_pressed() -> void:
 	column.add_child(_licence_rows())
 	column.add_child(body)
 	scroll.add_child(column)
+	# The box takes the text's whole height where the window leaves room for it, so no line is cut above OK (gap
+	# review 29.11., sheet 08); the wrapped height is known once the column has its width.
+	column.resized.connect(func() -> void:
+		var tall := maxf(minf(column.size.y, room.y), minf(420.0, room.y))
+		if not is_equal_approx(scroll.custom_minimum_size.y, tall):
+			scroll.custom_minimum_size.y = tall
+			if dialog.visible:
+				dialog.reset_size()
+				dialog.move_to_center())
 	var content := VBoxContainer.new()
 	content.add_child(scroll)
 	MenuDialog.add_header(dialog, content)
@@ -683,6 +699,7 @@ func _add_loading_overlay() -> LoadingOverlay:
 	get_tree().root.add_child(overlay)
 	overlay.set_label("LOADING")
 	_name_the_table(overlay)
+	overlay.set_stages(PackedStringArray(TableRevealGate.STAGES))   # from the first frame: the block never jumps (06b)
 	return overlay
 
 

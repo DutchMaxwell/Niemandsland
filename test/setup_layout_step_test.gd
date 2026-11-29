@@ -342,3 +342,47 @@ func test_at_720p_the_generated_way_stays_left_of_the_rail_and_says_its_objectiv
 		var keys: Control = step.get("_keys")
 		assert_float(keys.get_global_rect().position.y).override_failure_message("%s: the key legend overlaps the left column" % way
 			).is_greater_equal(left.get_global_rect().end.y)
+
+
+## GEN-17: on way "board" a code pasted into the rail lays that board; text that is no code says why under the cards.
+@warning_ignore('unused_parameter')
+func test_a_board_code_pasted_into_the_rail(do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	var step := _step(Vector2(4, 4), "gff")
+	_way(step, "board").pressed.emit()
+	var paste := step.find_child("PasteBoardCode", true, false) as LineEdit
+	assert_object(paste).override_failure_message("no paste field").is_not_null()
+	if paste == null:
+		return
+	assert_bool(paste.visible).is_true()
+	var code := "TW-%d-42" % int(_layout.board["version"])
+	paste.text_submitted.emit(code)
+	assert_str(GeneratedBoard.code(_layout.board)).is_equal(code)
+	paste.text_submitted.emit("hello")
+	assert_str(GeneratedBoard.code(_layout.board)).is_equal(code)
+	var texts: Array = step.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
+	assert_array(texts).contains(["That is not a board code."])
+
+
+## Gap review 29.11. (sheet 03c): the four folded rows stood 66 px apart; the sheet draws them 52 px high, 8 apart
+## (red before: 66 px pitch, the card's padding over the Change button).
+func test_the_folded_rows_keep_the_sheets_pitch() -> void:
+	var step := _step(Vector2(6, 4))
+	if step == null:
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var rows: Array = step.get("_folded")
+	assert_float((rows[1] as Control).global_position.y - (rows[0] as Control).global_position.y).is_equal(60.0)
+	assert_float((rows[0] as Control).size.y).is_equal(52.0)
+
+
+## Gap review 29.11. (sheet 03c): the mirror switch stood after "Point Symmetry (Mirror)"; the sheet draws the switch first
+## and the words after it (red before: left-to-right layout, the switch at the end).
+func test_the_mirror_switch_comes_before_its_words() -> void:
+	var step := _step(Vector2(6, 4))
+	if step == null:
+		return
+	var mirror := step.find_child("Mirror", true, false) as CheckButton
+	assert_bool(mirror.is_layout_rtl()).override_failure_message("the switch stands after its words").is_true()
+	assert_int(mirror.text_direction).is_equal(Control.TEXT_DIRECTION_LTR)

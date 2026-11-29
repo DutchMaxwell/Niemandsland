@@ -13,6 +13,9 @@ const BUNDLED_MANIFEST_PATH := "res://assets/tiefwerk_manifest.json"
 const CACHE_DIR := "user://tiefwerk_cache"
 const DIR_ENV := "NML_TIEFWERK_KIT_DIR"
 const DEFAULT_THEME := "tiefwerk"
+## KIT-DL-SPEED: modules downloaded at a time. A module is small (the town's 107 average 22 kB), so its time is the
+## request's own round trips (connect, TLS, request: several frames each), not bytes: 5 at a time took 17 s.
+const PARALLEL := 16
 
 signal prefetched(all_cached: bool)
 
@@ -122,7 +125,7 @@ func prefetch(names: Array) -> void:
 		if cached_path(n).is_empty() and not e.is_empty():
 			var url: String = e.get("url", "")
 			todo.append({"url": url if url.begins_with("http") else _base_url.path_join(url), "sha256": e.get("sha256", ""), "path": _downloader.cache_path(e.get("sha256", ""))})
-	await _downloader.ensure_batch_parallel(todo)
+	await _downloader.ensure_batch_parallel(todo, PARALLEL)
 	prefetched.emit(all_cached(names))
 
 

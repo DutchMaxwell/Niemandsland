@@ -1138,7 +1138,7 @@ pub const EPOCH_107_RUIN_LEDGES: u32 = 107;
 ///   on the target: 2 hits of Blast(3) over two units with room are 3 + 3, not 4 + 2; the remainder goes where the target's
 ///   owner picks (29b). A single hit, or no neighbour, lands as before. Only where a book spreads Blast (the skirmish books).
 pub const EPOCH_108_BLAST_EVEN: u32 = 108;
-/// The EPOCH 109 BATCH (plan SKIRMISH-CATALOGUE): the change that sat behind the `PENDING_EPOCH_SKIRMISH_SHOT_MODS` (109)
+/// The EPOCH 109 BATCH (the skirmish catalogue, first rows): the change that sat behind the `PENDING_EPOCH_SKIRMISH_SHOT_MODS` (109)
 /// placeholder is now one frozen constant, and `CURRENT_RULES_EPOCH` is bumped to 109 in the same change. Records stamped 108
 /// or below replay byte-exact. The recorder mirror (`act_recorder.gd`) stamps 109 in the same change.
 /// - SKIRMISH_SHOT_MODS: the skirmish catalogues (`rules_mechanics_gff/aofs.json`) had no primitive for Precision Charge
@@ -1150,6 +1150,11 @@ pub const EPOCH_109_SKIRMISH_SHOT_MODS: u32 = 109;
 /// text changed carries its new params in `"next"` with `"since_epoch": 110` (`rules::Entry::next`); records stamped below it
 /// keep the 3.6.0 read byte-exact. Frozen as `EPOCH_110_EDITION_361` by the bump PR.
 pub const PENDING_EPOCH_EDITION_361: u32 = 110;
+/// PENDING (epoch 111, the skirmish catalogue batch; 110 = the army-book edition 3.6.1): the skirmish catalogues (`rules_mechanics_gff/aofs.json`) carried no row for
+/// most army-book rules their gf / aof siblings automate, so those rules never fired in a Firefight / AoF: Skirmish game. The
+/// rows whose 3.6.1 skirmish text reads word for word like the sibling's (and like the cached 3.6.0 skirmish text) are copied
+/// from the sibling with `"since_epoch": 111` (`tools/rules_mechanics_skirmish_rows.json`); below 111 they stay invisible.
+pub const PENDING_EPOCH_SKIRMISH_CATALOGUE: u32 = 111;
 pub const CURRENT_RULES_EPOCH: u32 = 109;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,

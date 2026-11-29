@@ -347,10 +347,28 @@ func test_titles_and_the_main_action_use_inter_weights() -> void:
 		assert_int(int(font.variation_opentype.get(tag, 0))).is_equal(weight)
 		assert_object(house.call("font", weight)).override_failure_message("not cached").is_same(font)
 	assert_object(house.call("font", 500)).is_not_same(house.call("font", 600))
-	assert_object(_view.buttons.OnlineBtn.title_font()).is_same(house.call("font", 500))
+	assert_object(_view.buttons.OnlineBtn.title_font()).is_same(house.call("font", 500, 22))
 	_view.set_save({"name": "x", "modified_unix": 1727000000})
-	assert_object(_view.buttons.ContinueBtn.title_font()).is_same(house.call("font", 600))
-	assert_object(_view.welcome.get_theme_font("font")).is_same(house.call("font", 500))
+	assert_object(_view.buttons.ContinueBtn.title_font()).is_same(house.call("font", 600, 22))
+	assert_object(_view.welcome.get_theme_font("font")).is_same(house.call("font", 500, 44))
+
+
+## Gap review 29.11. (sheets 01, 01b): the rows stood 69 px apart and 5 px under the Continue card; the sheets draw them
+## 64 px apart and 20 px under the card when returning, 68 px apart on the first visit; the Continue button 56 px high
+## (red before: pitch 69 both ways, gap 5, button 54).
+func test_the_rows_keep_the_sheets_pitch() -> void:
+	_view.set_save({"name": "x", "modified_unix": 1727000000})
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var rows := [_view.buttons.StartBattleBtn, _view.buttons.OnlineBtn, _view.buttons.LoadBattleBtn]
+	assert_float(rows[2].global_position.y - rows[1].global_position.y).override_failure_message("pitch returning").is_equal(64.0)
+	var gap: float = rows[0].global_position.y - (_view.resume.global_position.y + _view.resume.size.y)
+	assert_float(gap).override_failure_message("card to first row %.0f px" % gap).is_equal(20.0)
+	assert_float(_view.buttons.ContinueBtn.size.y).is_equal(56.0)
+	_view.set_save({})
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_float(rows[2].global_position.y - rows[1].global_position.y).override_failure_message("pitch first visit").is_equal(68.0)
 
 
 ## Settings was a 13 px link in the top right corner, the least findable control of the menu. RED on main: its

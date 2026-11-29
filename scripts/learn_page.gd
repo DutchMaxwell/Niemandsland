@@ -91,6 +91,8 @@ func _track(key: String, words: Array, lessons: Array, done: Array, playable: Ar
 	button.name = key + "Button"
 	button.focus_mode = FOCUS_ALL
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT   # a quiet track's action ends in its chevron (sheet 07)
+	button.add_theme_constant_override(&"icon_max_width", 20)
 	if next < 0:
 		button.text = "All lessons done - pick one to replay"
 		button.disabled = true
@@ -126,6 +128,7 @@ func select(key: String) -> void:
 		var button := parts[2] as Button
 		button.theme_type_variation = HouseStyle.PRIMARY if on and not button.disabled else HouseStyle.BUTTON
 		(button.get_node("EnterCap") as Control).visible = on and not button.disabled
+		button.icon = null if on or button.disabled else MenuView._icon(&"go")   # the gold one carries the Enter cap
 	_fill_grid(key)
 
 
@@ -254,9 +257,7 @@ func _fill_grid(key: String) -> void:
 func _draw_corners(card: Control) -> void:
 	if not card.get_meta("selected", false):
 		return
-	for corner: Array in [[Vector2.ONE, Vector2.ONE], [card.size - Vector2.ONE, -Vector2.ONE]]:
-		card.draw_line(corner[0], corner[0] + Vector2(14 * corner[1].x, 0), HouseStyle.GOLD, 1.5, true)
-		card.draw_line(corner[0], corner[0] + Vector2(0, 14 * corner[1].y), HouseStyle.GOLD, 1.5, true)
+	HouseStyle.draw_corner_brackets(card)
 
 
 ## Tab in reading order: the way back, the two track buttons, the lesson cards row by row, the reset link (while
