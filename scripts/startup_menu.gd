@@ -54,6 +54,8 @@ func _ready() -> void:
 		get_tree().change_scene_to_file("res://scenes/main.tscn")
 		return
 	theme = ThemeManager.get_current_theme()
+	HouseStyle.backdrop_blur = true   # the menu's sheets blur the scene behind them (sheets 05, 08, 09); not at the table
+	tree_exiting.connect(func() -> void: HouseStyle.backdrop_blur = false)
 	view = MenuView.new()
 	view.name = "SafeArea"
 	add_child(view)

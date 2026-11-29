@@ -208,6 +208,9 @@ const _META_EXPANDED_OFFSET := &"hs_expanded_offset"
 static var _theme: Theme = null
 static var _menu_theme: Theme = null
 static var _fonts: Dictionary = {}
+## The menu's sheets blur what stands behind their scrim (mockups 05, 08, 09); the menu turns this on while it stands.
+static var backdrop_blur := false
+static var _blur: ShaderMaterial = null
 
 
 # ===== Theme =====
@@ -935,6 +938,17 @@ static func svg_icon(svg: String) -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 
+## Gives `scrim` the blur of the menu's sheets while backdrop_blur is on; its colour's alpha still fades it.
+static func blur_behind(scrim: ColorRect) -> void:
+	if not backdrop_blur:
+		return
+	if _blur == null:
+		_blur = ShaderMaterial.new()
+		_blur.shader = load("res://shaders/sheet_blur.gdshader")
+		_blur.set_shader_parameter(&"scrim_alpha", SCRIM.a)
+	scrim.material = _blur
+
+
 ## A modal sheet over a dimmed screen (mockup .overlay / .sheet): {"root": the full-screen holder,
 ## "sheet": the centred PanelContainer, "body": its content VBox, "close": the × button}.
 static func overlay_sheet(title: String, width: int) -> Dictionary:
@@ -946,6 +960,7 @@ static func overlay_sheet(title: String, width: int) -> Dictionary:
 	scrim.name = "Scrim"
 	scrim.color = SCRIM
 	scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	blur_behind(scrim)
 	root.add_child(scrim)
 	var centre := CenterContainer.new()
 	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

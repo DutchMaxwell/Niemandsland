@@ -620,6 +620,30 @@ func test_the_report_card_names_folder_and_file_only() -> void:
 		"the card shows the home folder").is_false()
 
 
+## Maintainer 29.11.: the menu's sheets blur the scene behind their scrim, as sheets 05, 08 and 09 draw it (the settings
+## sheet, the dialogs, the cards); the table keeps the plain scrim. RED on main: every scrim is a flat colour.
+func test_the_menu_sheets_blur_what_stands_behind_them() -> void:
+	var blurs := func(scrim: CanvasItem) -> bool:
+		return scrim != null and scrim.material is ShaderMaterial \
+			and (scrim.material as ShaderMaterial).shader.resource_path == "res://shaders/sheet_blur.gdshader"
+	_menu._on_settings_pressed()
+	assert_bool(blurs.call(_menu._settings.get_child(0).get_node("Scrim"))).override_failure_message("settings: flat scrim").is_true()
+	_menu._settings.hide()
+	_menu._on_credits_pressed()
+	assert_bool(blurs.call(_menu.find_child("DialogScrim", false, false))).override_failure_message("credits: flat scrim").is_true()
+	_menu._on_exit_pressed()
+	await get_tree().process_frame
+	assert_bool(blurs.call(_menu._exit_card._scrim)).override_failure_message("quit card: flat scrim").is_true()
+	_menu._exit_card.queue_free()
+	var away := _menu.get_parent()
+	away.remove_child(_menu)
+	var table_card: PromptCard = auto_free(PromptCard.new("At the table", "", "OK", ""))
+	add_child(table_card)
+	table_card._fade(true)
+	assert_object(table_card._scrim.material).override_failure_message("the blur outlived the menu").is_null()
+	away.add_child(_menu)
+
+
 ## Maintainer 29.11.: "Menu background" is the Graphics page's seventh row, after Table frame (sheet 05), not a row of
 ## Display. RED on main: it stands on Display.
 func test_menu_background_is_the_last_graphics_row() -> void:
