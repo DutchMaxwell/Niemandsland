@@ -935,6 +935,7 @@ impl Core {
         m.insert("menu_los".into(), self.knobs.menu_los.into());
         m.insert("menu_advance_k".into(), (self.knobs.menu_advance_k as i64).into());
         m.insert("menu_advance_obj_shoot".into(), self.knobs.menu_advance_obj_shoot.into());
+        m.insert("menu_retreat_shoot".into(), self.knobs.menu_retreat_shoot.into());
         m.insert("charge_needs_path".into(), self.knobs.charge_needs_path.into());
         m.insert("reply_skip_activated".into(), self.knobs.reply_skip_activated.into());
         m.insert("reply_hold_gate".into(), self.knobs.reply_hold_gate.into());

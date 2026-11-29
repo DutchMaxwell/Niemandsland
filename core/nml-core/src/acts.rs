@@ -139,6 +139,11 @@ pub struct Knobs {
     /// nearest objective WITH a shot on a target that stays in range after the move. Default off.
     #[serde(default)]
     pub menu_advance_obj_shoot: bool,
+    /// `Tuning::retreat_shoot`: append an ADVANCE+shoot row using the retreat
+    /// destination (resolved as a kite step) paired with the best shot from the
+    /// post-kite position. Default off.
+    #[serde(default)]
+    pub menu_retreat_shoot: bool,
     /// aifix F6 (inventory row M20, p.9 "has a clear path to reach it") — `Tuning::charge_needs_path`: a CHARGE row is
     /// kept only when the mover's nearest model can walk to the target within the live charge band (containers, units
     /// in the way). Default off = byte-identical.
@@ -1907,6 +1912,7 @@ impl Default for Knobs {
             menu_advance_k: 1,
             menu_all_targets: 0,
             menu_advance_obj_shoot: false,
+            menu_retreat_shoot: false,
             charge_needs_path: false,
             playout_rush_k: 1,
             hero_attach: false,

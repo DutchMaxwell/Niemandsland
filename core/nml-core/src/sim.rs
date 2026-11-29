@@ -184,6 +184,8 @@ pub enum Unsupported {
     GridNeedsOpenerLeaf,
     /// grid-search step 9 — `grid_proposer == 1` (the learned prior) is declined until step 16.
     GridPriorMissing,
+    /// Two knobs were enabled together whose combination cannot be honoured; declined by name.
+    KnobPair(&'static str),
 }
 
 /// `BattleSim._los_clear` battle_sim.gd:666-670, read off the recorded answers.
@@ -3855,7 +3857,7 @@ fn cut_out_of_reach(statics: &[UnitStatic], state: &State, si: usize, ti: usize,
 /// a melee EV score (:1218-1235) this port does not replicate — an exact
 /// tie falls back to the lowest roster index, a documented gap rather than
 /// a silent wrong answer (the fresh gate corpus for this rule has none).
-fn nearest_enemy_reposition(statics: &[UnitStatic], state: &State, arty: usize) -> Option<usize> {
+pub(crate) fn nearest_enemy_reposition(statics: &[UnitStatic], state: &State, arty: usize) -> Option<usize> {
     let melee_only = statics[state.roster.profile[arty]].shoot.is_empty();
     let pid = state.player[arty];
     let from = geom::centre(&state.positions[arty]);

@@ -1307,6 +1307,7 @@ pub fn knobs_of(d: &VarDictionary) -> Knobs {
         menu_advance_k: dint(d, "menu_advance_k", dflt.menu_advance_k as i64) as usize,
         menu_all_targets: dint(d, "menu_all_targets", 0).max(0) as usize,
         menu_advance_obj_shoot: d.get("menu_advance_obj_shoot").map(|v| flag(&v)).unwrap_or(false),
+        menu_retreat_shoot: d.get("menu_retreat_shoot").map(|v| flag(&v)).unwrap_or(false),
         charge_needs_path: d.get("charge_needs_path").map(|v| flag(&v)).unwrap_or(false),
         // Wave 6 (`rushk`). A MENU knob, not a seam (like `menu_advance_k`): the
         // rollout's greedy brain rushes the top-k nearest objectives. No recorder

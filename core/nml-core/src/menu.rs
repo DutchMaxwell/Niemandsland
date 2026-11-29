@@ -174,6 +174,9 @@ pub struct Tuning {
     /// objective (to its control ring, at most the live advance band) and carries the best shot that stays in range
     /// from where the move ends. Appended last; off = byte-identical.
     pub advance_obj_shoot: bool,
+    /// `Knobs::menu_retreat_shoot`: append an ADVANCE+shoot row on the retreat
+    /// destination carrying the best shot from the post-kite position. Off = byte-identical.
+    pub retreat_shoot: bool,
     /// Inventory C02 — `Knobs::fire_in_range_only`: the shoot legs price only the models within each weapon's
     /// range (`sim::reach_rescale`). Off = byte-identical.
     pub reach_only: bool,
@@ -199,6 +202,7 @@ impl Default for Tuning {
             rush_k: 1,
             all_targets: 0,
             advance_obj_shoot: false,
+            retreat_shoot: false,
             reach_only: false,
             range_edge: false,
             charge_needs_path: false,
@@ -1435,7 +1439,50 @@ pub fn candidates_tuned(
     let extra = all_target_rows(state, statics, unit, sc, tuning, &out);
     out.extend(extra);
     out.extend(advance_objective_shoot(state, statics, unit, sc, tuning));
+    out.extend(retreat_shoot(state, statics, unit, sc, tuning));
     out
+}
+
+/// Extra ADVANCE+shoot row for a retreating ranged unit: uses the same
+/// `RETREAT_GOAL_IN` destination that root resolution turns into a kite step,
+/// paired with the best shot available from the post-kite formation. Appended
+/// last; skipped when off, melee-only, or already at max range (zero kite step).
+fn retreat_shoot(
+    state: &State, statics: &[UnitStatic], unit: usize, sc: &mut Scratch, tuning: Tuning,
+) -> Option<Candidate> {
+    if !tuning.retreat_shoot || state.positions[unit].is_empty() {
+        return None;
+    }
+    let us = &statics[state.roster.profile[unit]];
+    if us.shoot.is_empty() {
+        return None;
+    }
+    let nearest = nearest_enemy(state, unit)?;
+    let centre = geom::centre(&state.positions[unit]);
+    let away = geom::sub(centre, geom::centre(&state.positions[nearest]));
+    if (geom::length(away) as f64) <= 0.001 {
+        return None;
+    }
+    let foe = crate::sim::nearest_enemy_reposition(statics, state, unit)?;
+    let ec = geom::centre(&state.positions[foe]);
+    let enemy_dist = geom::length(geom::sub(centre, ec)) as f64 / IN2M;
+    let range = us.shoot.iter().map(|w| w.range as f64 + w.reach_bonus_in).fold(0.0_f64, f64::max);
+    let (adv_in, _) = crate::sim::live_bands_of(statics, state, unit);
+    let step_in = (range - enemy_dist - 0.25).max(0.0).min(adv_in);
+    if step_in <= 0.05 {
+        return None;
+    }
+    let delta = geom::mul(geom::normalized(geom::sub(centre, ec)), step_in * IN2M);
+    let moved: Vec<[f64; 3]> = state.positions[unit]
+        .iter()
+        .map(|p| geom::to_f64(geom::add(geom::to_f32(*p), delta)))
+        .collect();
+    let target = best_shoot_from(state, statics, unit, &moved, sc, tuning)?;
+    let retreat_step = geom::mul(geom::mul(geom::normalized(away), RETREAT_GOAL_IN), IN2M);
+    let mut c = Candidate::new(state.key(unit), ADVANCE);
+    c.dest = Some(geom::to_f64(geom::add(centre, retreat_step)));
+    c.shoot = Some(state.key(target).to_string());
+    Some(c)
 }
 
 #[cfg(test)]
