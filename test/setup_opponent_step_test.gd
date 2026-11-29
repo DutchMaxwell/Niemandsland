@@ -260,3 +260,15 @@ func test_the_change_links_are_15_px() -> void:
 	assert_array(sizes).override_failure_message("Change sizes: %s" % [sizes]).is_not_empty()
 	for px: int in sizes:
 		assert_int(px).is_equal(15)
+
+
+## Gap review 29.11. (sheets 03b, 03c): the rail's summary rows stood about 53 px apart, the sheets draw them about 40 -
+## the rows flush, one hairline between them (red before: 53 px, the rail box's 12 px between every two rows).
+func test_the_rails_rows_stand_flush() -> void:
+	var step := _step()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var lines := step.find_children("*", "HBoxContainer", true, false).filter(func(n: Node) -> bool: return n.has_meta("rail_line"))
+	assert_int(lines.size()).is_equal(4)
+	var pitch: float = (lines[1] as Control).global_position.y - (lines[0] as Control).global_position.y
+	assert_float(pitch).override_failure_message("rail rows %d px apart" % int(pitch)).is_equal(SetupLayoutStep.RAIL_LINE_H + 1.0)

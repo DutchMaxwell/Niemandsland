@@ -362,3 +362,16 @@ func test_a_board_code_pasted_into_the_rail(do_skip := not ClassDB.class_exists(
 	assert_str(GeneratedBoard.code(_layout.board)).is_equal(code)
 	var texts: Array = step.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
 	assert_array(texts).contains(["That is not a board code."])
+
+
+## Gap review 29.11. (sheet 03c): the rail's summary rows stand flush, one hairline apart (red before: 51 px).
+func test_the_rails_rows_stand_flush() -> void:
+	var step := _step(Vector2(6, 4))
+	if step == null:
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var lines := step.find_children("*", "HBoxContainer", true, false).filter(func(n: Node) -> bool: return n.has_meta("rail_line"))
+	assert_int(lines.size()).is_equal(4)
+	var pitch: float = (lines[1] as Control).global_position.y - (lines[0] as Control).global_position.y
+	assert_float(pitch).override_failure_message("rail rows %d px apart" % int(pitch)).is_equal(SetupLayoutStep.RAIL_LINE_H + 1.0)
