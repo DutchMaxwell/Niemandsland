@@ -185,8 +185,9 @@ pub fn carries_command(system: &str, rules: &[String]) -> bool {
 }
 
 /// The carried "<X> Aura" rules of `p` that reach picked units at `rules_epoch`: in a book whose auras pick
-/// (`Book::auras_pick_from`), every carried rule ending in " Aura" whose catalogue row is an Aura Channel. Each has its own
-/// list of up to two picks (`Profile::aura_picks`).
+/// (`Book::auras_pick_from`), every carried rule ending in " Aura" whose catalogue row says so - `aura_expand` with
+/// `max_picks` above 1 (the bearer's unit plus `max_picks - 1` picked units; the epoch-55 Fortified aura rows' keys), any
+/// primitive. Each has its own list of picks (`Profile::aura_picks`).
 pub fn picked_auras(reg: &mut Registries, p: &crate::state::Profile, rules_epoch: u32) -> Vec<String> {
     if !book(&p.game_system).auras_pick_from.is_some_and(|e| crate::acts::rule_on(rules_epoch, e)) {
         return Vec::new();
@@ -197,7 +198,8 @@ pub fn picked_auras(reg: &mut Registries, p: &crate::state::Profile, rules_epoch
     for r in &p.special_rules {
         let name = base_rule_name(r);
         if name.ends_with(" Aura") && !out.contains(&name)
-            && map.lookup(&p.faction_folder, &name).is_some_and(|e| e.primitive.as_deref() == Some("Aura Channel")) {
+            && map.lookup(&p.faction_folder, &name).is_some_and(|e| e.params.get("aura_expand").and_then(|v| v.as_bool()) == Some(true)
+                && e.param_i("max_picks", 0) > 1) {
             out.push(name);
         }
     }

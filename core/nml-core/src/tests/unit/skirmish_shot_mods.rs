@@ -66,7 +66,8 @@ fn every_since_epoch_in_the_catalogues_is_a_named_gate() {
 }
 
 /// A skirmish "<X> Aura" reaches picked units only from the skirmish catalogue epoch, only in the skirmish books, and only
-/// when its catalogue row is an Aura Channel (a temp catalogue: the committed skirmish maps carry no aura row yet).
+/// when its catalogue row says it picks (`aura_expand` + `max_picks` above 1; a temp catalogue keeps the test independent of
+/// the committed rows). An aura row without those keys never picks.
 /// RED: `Book::auras_pick_from` set for gf -> the gf leg reads the aura; the epoch gate dropped -> the 110 leg reads it.
 #[test]
 fn a_skirmish_aura_reaches_picked_units_only_from_its_epoch() {
@@ -74,13 +75,14 @@ fn a_skirmish_aura_reaches_picked_units_only_from_its_epoch() {
     let dir = std::env::temp_dir().join(format!("nml_aura_picks_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("assets/solo")).unwrap();
-    let row = r#"{"primitive":"Aura Channel","rated":false,"book_version":"3.6.1","params":{"grants":"Relentless"}}"#;
+    let row = r#"{"primitive":"Aura Channel","rated":false,"book_version":"3.6.1","params":{"grants":"Relentless","aura_expand":true,"max_picks":3,"lost_if_bearer_killed":true}}"#;
+    let plain = r#"{"primitive":"Aura Channel","rated":false,"book_version":"3.6.1","params":{"grants":"Stealth"}}"#;
     for s in ["gf", "gff"] {
         std::fs::write(dir.join(format!("assets/solo/rules_mechanics_{s}.json")),
-            format!(r#"{{"common":{{"Relentless Aura":{row},"Fearless":{{"primitive":"Fearless","rated":false}}}},"factions":{{}}}}"#)).unwrap();
+            format!(r#"{{"common":{{"Relentless Aura":{row},"Stealth Aura":{plain},"Fearless":{{"primitive":"Fearless","rated":false}}}},"factions":{{}}}}"#)).unwrap();
     }
     let root = dir.to_string_lossy().into_owned();
-    let mut p = prof("gff", "", &["Relentless Aura", "Fearless", "Hero"], BLADE);
+    let mut p = prof("gff", "", &["Relentless Aura", "Stealth Aura", "Fearless", "Hero"], BLADE);
     let picks = |p: &Profile, e: u32| crate::rules::picked_auras(&mut Registries::new(&root), p, e);
     assert_eq!(picks(&p, E), vec!["Relentless Aura".to_string()], "gff from the skirmish catalogue epoch");
     assert!(picks(&p, E - 1).is_empty(), "gff below it: the bearer's unit only, as recorded");
