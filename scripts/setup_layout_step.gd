@@ -285,10 +285,13 @@ func _build_rail(values: Array) -> void:
 	box.add_child(facts_row)
 	_lines = VBoxContainer.new()
 	box.add_child(_lines)
+	var summary := VBoxContainer.new()   # the rows flush, one hairline apart (sheet 03c), not the box's 12 px
+	summary.add_theme_constant_override(&"separation", 0)
+	box.add_child(summary)
 	for row: Array in [["SYSTEM", values[0]], ["BIOME · SIZE", "%s · %s" % [values[1], values[2]]],
 			["OPPONENT", values[3]], ["LAYOUT", ""]]:
 		var value := _text(str(row[1]), 18, HouseStyle.font(400), HouseStyle.INK)
-		box.add_child(rail_line(row[0], value))
+		summary.add_child(rail_line(row[0], value))
 		_layout_row = value
 	var create := HouseStyle.button("Create table", HouseStyle.PRIMARY, 56)
 	create.name = "CreateTable"

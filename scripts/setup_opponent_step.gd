@@ -153,9 +153,12 @@ func _build_rail(values: Array) -> void:
 	box.add_theme_constant_override(&"separation", 12)
 	_rail.add_child(box)
 	box.add_child(SetupLayoutStep._text("YOUR TABLE", 14, HouseStyle.eyebrow_font(), HouseStyle.MUTED))
+	var lines := VBoxContainer.new()   # the rows flush, one hairline apart (sheet 03b), not the box's 12 px
+	lines.add_theme_constant_override(&"separation", 0)
+	box.add_child(lines)
 	for row: Array in [["SYSTEM", values[0]], ["BIOME", values[1]], ["SIZE", values[2]], ["OPPONENT", ""]]:
 		_opponent_row = SetupLayoutStep._text(str(row[1]), 18, HouseStyle.font(400), HouseStyle.INK)
-		box.add_child(SetupLayoutStep.rail_line(row[0], _opponent_row))
+		lines.add_child(SetupLayoutStep.rail_line(row[0], _opponent_row))
 	var create := HouseStyle.button("Create table", HouseStyle.PRIMARY, 56)
 	_create = create
 	create.name = "CreateTable"
