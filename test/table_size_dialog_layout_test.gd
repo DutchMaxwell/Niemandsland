@@ -382,6 +382,18 @@ func test_the_hero_caption_stands_on_the_pictures_foot() -> void:
 	assert_float(caption.offset_left).is_equal(22.0)
 
 
+## Gap review 29.11. (sheet 03): the rail's summary rows stood 38 px apart with full-width hairlines; the sheet's .rows are
+## 44 px with text and hairline 22 px in (red before: 38 px, the line edge to edge).
+func test_the_rail_rows_keep_the_sheets_pitch_and_inset() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	await get_tree().process_frame
+	var rows := dialog._summary_rows.get_children()
+	var pitch := (rows[1] as Control).global_position.y - (rows[0] as Control).global_position.y
+	assert_float(pitch).override_failure_message("rail rows %d px apart" % int(pitch)).is_equal(44.0)
+	var box := (rows[0] as Control).get_theme_stylebox("panel") as StyleBoxFlat
+	assert_float(box.expand_margin_left).is_equal(-22.0)
+
+
 ## Gap review 29.11. (sheet 03): the footprint drawing stood about 182 x 122 px; the sheet draws the board 210 x 140 with
 ## its labels in mono (red before: 38 px of the box kept for the labels).
 func test_the_footprint_board_is_the_sheets_size() -> void:
