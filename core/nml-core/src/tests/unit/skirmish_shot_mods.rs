@@ -90,3 +90,14 @@ fn a_skirmish_aura_reaches_picked_units_only_from_its_epoch() {
     p.game_system = "gf".into();
     assert!(picks(&p, E).is_empty(), "the mass-battle book: an aura never picks");
 }
+
+/// The committed skirmish aura rows pick from the skirmish catalogue epoch: aofs Beastmen "Piercing Charge Aura" (a batch row,
+/// the aof sibling's entry plus aura_expand / max_picks 3 / lost_if_bearer_killed) is named at 111, not at 110.
+/// RED: the row removed from rules_mechanics_aofs.json, or its overlay dropped -> nothing picks at 111.
+#[test]
+fn a_committed_skirmish_aura_row_picks_from_its_epoch() {
+    use crate::acts::PENDING_EPOCH_SKIRMISH_CATALOGUE as E;
+    let p = prof("aofs", "beastmen", &["Piercing Charge Aura", "Hero"], BLADE);
+    assert_eq!(crate::rules::picked_auras(&mut reg(), &p, E), vec!["Piercing Charge Aura".to_string()], "aofs at {E}");
+    assert!(crate::rules::picked_auras(&mut reg(), &p, E - 1).is_empty(), "aofs below {E}");
+}
