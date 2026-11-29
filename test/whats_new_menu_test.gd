@@ -162,11 +162,14 @@ func test_the_news_card_shows_the_first_title_and_opens_the_notes() -> void:
 		.override_failure_message("card words: %s" % str(words)).is_true()
 	var count := WhatsNewContent.new().cards().size()
 	var status := menu.view.get("status") as Control
-	assert_float(status.get_global_rect().end.x).override_failure_message("the scene line ends %d px from the edge" % int(
-		menu.get_viewport().get_visible_rect().size.x - status.get_global_rect().end.x)).is_equal(
-		menu.get_viewport().get_visible_rect().size.x - 64.0)
-	assert_bool(menu.view.has_method("count_words")).override_failure_message("the count is in figures").is_true()
-	if not menu.view.has_method("count_words"):   # sheet 01: "Five highlights" (red before: "5 highlights")
+	var edge := menu.get_viewport().get_visible_rect().size.x
+	var right := status.get_global_rect().end.x
+	assert_float(right).override_failure_message("the scene line ends %d px from the edge" % int(edge - right)) \
+		.is_equal(edge - 64.0)
+	# sheet 01: "Five highlights" (red before: "5 highlights")
+	var words_on := menu.view.has_method("count_words")
+	assert_bool(words_on).override_failure_message("the count is in figures").is_true()
+	if not words_on:
 		return
 	assert_bool(words.has(menu.view.call("count_words", count, "highlight"))).override_failure_message(
 		"card words: %s" % str(words)).is_true()
