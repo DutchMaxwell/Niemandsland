@@ -99,7 +99,7 @@ class Action extends Button:
 
 	## Row titles stand at weight 500, the main action (the gold row, Continue) at 600: hierarchy without a new colour.
 	func title_font() -> Font:
-		return HouseStyle.font(600 if primary else 500)
+		return HouseStyle.font(600 if primary else 500,22)
 
 	func refresh_style() -> void:
 		custom_minimum_size = Vector2(0,56 if description.is_empty() else 76 if primary else 64)   # sheet 01: Continue 56
@@ -178,7 +178,7 @@ func _ready() -> void:
 	welcome_kicker = _label("WELCOME TO NIEMANDSLAND",14,HouseStyle.ACCENT,HouseStyle.eyebrow_font())
 	_main.add_child(welcome_kicker)
 	welcome = _label("Your first table awaits.",44,HouseStyle.INK)
-	welcome.add_theme_font_override("font",HouseStyle.font(500))
+	welcome.add_theme_font_override("font",HouseStyle.font(500,44))
 	_main.add_child(welcome)
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 18
@@ -206,7 +206,7 @@ func _ready() -> void:
 	text.add_theme_constant_override("separation",4)
 	head.add_child(text)
 	text.add_child(_label("LATEST SAVE",14,HouseStyle.MUTED,HouseStyle.eyebrow_font()))
-	save_name = _label("",26,HouseStyle.INK)
+	save_name = _label("",26,HouseStyle.INK,HouseStyle.font(500,26))   # sheet 01 .cont .name: 26 px at 500
 	save_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var name_row := MarginContainer.new()   # 6 px between the kicker and the name (4 of separation, 2 of margin)
 	name_row.add_theme_constant_override("margin_top",2)
@@ -299,7 +299,7 @@ func _build_news_card() -> void:
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(column)
 	_news_eyebrow = _label("",14,HouseStyle.ACCENT,HouseStyle.eyebrow_font())
-	_news_title = _label("",18,HouseStyle.INK,HouseStyle.font(500))
+	_news_title = _label("",18,HouseStyle.INK,HouseStyle.font(500,18))
 	_news_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation",4)
