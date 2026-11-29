@@ -347,10 +347,10 @@ func test_titles_and_the_main_action_use_inter_weights() -> void:
 		assert_int(int(font.variation_opentype.get(tag, 0))).is_equal(weight)
 		assert_object(house.call("font", weight)).override_failure_message("not cached").is_same(font)
 	assert_object(house.call("font", 500)).is_not_same(house.call("font", 600))
-	assert_object(_view.buttons.OnlineBtn.title_font()).is_same(house.call("font", 500))
+	assert_object(_view.buttons.OnlineBtn.title_font()).is_same(house.call("font", 500, 22))
 	_view.set_save({"name": "x", "modified_unix": 1727000000})
-	assert_object(_view.buttons.ContinueBtn.title_font()).is_same(house.call("font", 600))
-	assert_object(_view.welcome.get_theme_font("font")).is_same(house.call("font", 500))
+	assert_object(_view.buttons.ContinueBtn.title_font()).is_same(house.call("font", 600, 22))
+	assert_object(_view.welcome.get_theme_font("font")).is_same(house.call("font", 500, 44))
 
 
 ## Gap review 29.11. (sheets 01, 01b): the rows stood 69 px apart and 5 px under the Continue card; the sheets draw them

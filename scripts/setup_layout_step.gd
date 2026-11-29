@@ -174,6 +174,8 @@ func _tools() -> PanelContainer:
 	_mirror = CheckButton.new()
 	_mirror.name = "Mirror"
 	_mirror.text = "Point Symmetry (Mirror)"
+	_mirror.layout_direction = Control.LAYOUT_DIRECTION_RTL   # sheet 03c: the switch first, its words after it;
+	_mirror.text_direction = Control.TEXT_DIRECTION_LTR       # only the order flips, the words read as written
 	_mirror.toggled.connect(_layout.set_mirror)
 	row.add_child(_mirror)
 	var air := Control.new()
