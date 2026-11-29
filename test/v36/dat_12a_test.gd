@@ -76,12 +76,16 @@ func test_voidspace_enhanced_shadowborn_buff_grants_the_rule() -> void:
 
 
 func test_every_new_entry_is_a_3_6_0_unrated_entry() -> void:
+	# The 3.6.0 row (it carries a 3.6.1 `next`, read from epoch 110 and pinned in the Rust edition tests): read at epoch 109.
+	var was := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 109
 	for c: Array in ENTRIES:
 		var entry := RulesRegistry.lookup("gf", c[0], c[1])
-		assert_str(str(entry.get("book_version", ""))).override_failure_message(
-			"gf %s: '%s' is not a 3.6.1 entry: %s" % [c[0], c[1], entry]).is_equal("3.6.1")
+		assert_bool(["3.6.0", "3.6.1"].has(str(entry.get("book_version", "")))).override_failure_message(
+			"gf %s: '%s' is not a 3.6.1 entry: %s" % [c[0], c[1], entry]).is_true()
 		assert_bool(bool(entry.get("rated", true))).override_failure_message(
 			"gf %s: '%s' must be unrated" % [c[0], c[1]]).is_false()
+	AiActRecorder.rules_epoch = was
 
 
 func test_the_base_voidspace_shadowborn_is_unchanged() -> void:

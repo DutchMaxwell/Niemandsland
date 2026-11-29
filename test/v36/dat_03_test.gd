@@ -71,7 +71,10 @@ func test_regeneration_aura_resolves_in_the_voidspace_stalkers_section() -> void
 
 
 func test_shadowborn_resolves_in_the_voidspace_stalkers_section() -> void:
-	_assert_entry("Shadowborn", "Ranged Shrouding", SHADOWBORN_PARAMS, "3.6.1")
+	# The 3.6.0 row (it carries a 3.6.1 `next`, read from epoch 110 and pinned in the Rust edition tests): read at epoch 109.
+	var was := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 109
+	_assert_entry("Shadowborn", "Ranged Shrouding", SHADOWBORN_PARAMS, "3.6.0")
 
 
 ## CONTROL (passes with and without the change): a book that always had its own Bounding entry keeps
@@ -81,3 +84,4 @@ func test_control_bounding_in_eternal_dynasty_is_unchanged() -> void:
 	assert_str(str(entry.get("primitive", ""))).is_equal("Bounding")
 	assert_dict(entry.get("params", {}) as Dictionary).is_equal(BOUNDING_PARAMS)
 	assert_str(str(entry.get("book_version", ""))).is_equal("3.5.3")
+	AiActRecorder.rules_epoch = was
