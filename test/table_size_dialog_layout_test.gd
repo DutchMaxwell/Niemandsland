@@ -353,3 +353,15 @@ func test_the_hero_tag_is_the_sheets_mono_line() -> void:
 	assert_object(tag.get_theme_font("font")).is_same(HouseStyle.mono())
 	assert_int(tag.get_theme_font_size("font_size")).is_equal(14)
 	assert_that(tag.position).is_equal(Vector2(22, 16))
+
+
+## Gap review 29.11. (sheet 03): a system card's family line (GRIMDARK, FANTASY) is tracked as the sheet's .fam (0.14em,
+## 2 px at 13 px); it stood untracked (red before: the plain Inter).
+func test_the_system_family_is_tracked() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	var family := dialog.find_child("Family", true, false) as Label
+	assert_object(family).override_failure_message("no family line").is_not_null()
+	if family == null:
+		return
+	var font := family.get_theme_font("font") as FontVariation
+	assert_int(font.spacing_glyph if font != null else 0).is_equal(2)
