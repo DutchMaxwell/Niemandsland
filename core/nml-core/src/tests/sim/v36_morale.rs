@@ -240,6 +240,7 @@ mod mor_16a {
     fn bearer(faction: &str, epoch: u32) -> UnitStatic {
         let p = Profile {
             command_picks: Vec::new(),
+            aura_picks: Default::default(),
             cost: 0, unit_id: "a".into(), name: "a".into(),
             quality: 4, defense: 4, tough: 1, wounds_max: vec![1], model_count: 1,
             weapons: vec![], special_rules: vec!["Spell Drain".into()],
@@ -418,6 +419,7 @@ mod mor_16c {
     fn bearer(epoch: u32) -> UnitStatic {
         let p = Profile {
             command_picks: Vec::new(),
+            aura_picks: Default::default(),
             cost: 0, unit_id: "a".into(), name: "a".into(),
             quality: 4, defense: 4, tough: 1, wounds_max: vec![1], model_count: 1,
             weapons: vec![], special_rules: vec!["Spell Drain".into()],
