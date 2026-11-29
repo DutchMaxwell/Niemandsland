@@ -2543,6 +2543,10 @@ static func _unit_profile(u: GameUnit) -> Dictionary:
 	var picks: Array = u.unit_properties.get("command_picks", [])
 	if not picks.is_empty():
 		profile["command_picks"] = picks.duplicate()
+	# Each skirmish aura rule's picks (rule -> unit ids), as the core reads them.
+	var aura_picks: Dictionary = u.unit_properties.get("aura_picks", {})
+	if not aura_picks.is_empty():
+		profile["aura_picks"] = aura_picks.duplicate(true)
 	return profile
 
 

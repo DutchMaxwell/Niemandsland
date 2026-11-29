@@ -371,6 +371,22 @@ func test_the_rows_keep_the_sheets_pitch() -> void:
 	assert_float(rows[2].global_position.y - rows[1].global_position.y).override_failure_message("pitch first visit").is_equal(68.0)
 
 
+## Gap review 29.11. (sheets 01, 01b): the gold row's Enter cap stood 52 px from its right edge, left of a chevron; the
+## sheets end the gold row in the cap alone, 18 px from the edge (red before: 52 px and a chevron).
+func test_the_gold_row_ends_in_its_enter_cap() -> void:
+	_view.set_save({})
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var start: Control = _view.buttons.StartBattleBtn
+	var cap := start.get("key_cap") as Control
+	var right := start.get_global_rect().end.x - cap.get_global_rect().end.x
+	assert_float(right).override_failure_message("the cap stands %d px from the row's edge" % int(right)).is_equal(18.0)
+	assert_bool(start.has_method("shows_end_mark") and not start.call("shows_end_mark")).override_failure_message(
+		"the gold row draws a chevron").is_true()
+	assert_bool(_view.buttons.OnlineBtn.call("shows_end_mark") if _view.buttons.OnlineBtn.has_method("shows_end_mark") \
+		else true).is_true()
+
+
 ## Settings was a 13 px link in the top right corner, the least findable control of the menu. RED on main: its
 ## parent is the masthead.
 func test_settings_is_the_fifth_row_of_the_list_after_learn() -> void:

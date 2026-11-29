@@ -4,6 +4,8 @@ class_name OPRImportDialog
 
 signal army_imported(army: OPRApiClient.OPRArmy, player_id: int, ai_controlled: bool)
 
+const PREVIEW_NAME_PX := 26   # the army preview's name (sheet 04 .ptitle h3)
+const PREVIEW_GAP := 12
 const LAYER := 108
 const SHEET_W := 620
 const ARMY_FORGE_URL := "https://army-forge.onepagerules.com"
@@ -108,6 +110,7 @@ func _setup_ui() -> void:
 	paste_link_btn.pressed.connect(_on_paste_link)
 	link_btn_row.add_child(paste_link_btn)
 	fetch_btn = HouseStyle.button("Load army", HouseStyle.PRIMARY)
+	fetch_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN   # sheet 04: the button hugs its words
 	fetch_btn.pressed.connect(_on_fetch_from_link)
 	link_btn_row.add_child(fetch_btn)
 	link_status_label = HouseStyle.label("", HouseStyle.CAPTION)
@@ -388,17 +391,21 @@ func _update_preview() -> void:
 		child.queue_free()
 	if not _preview_army:
 		return
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", HouseStyle.GAP_SECTION)
+	var head := HBoxContainer.new()   # sheet 04 .ptitle: the 26 px name and its tags 12 px apart, 12 px over the facts
+	head.name = "PreviewHead"
+	head.add_theme_constant_override("separation", PREVIEW_GAP)
 	var army_name := HouseStyle.label(_preview_army.name, HouseStyle.BODY)
 	army_name.add_theme_font_override("font", HouseStyle.font(500))
-	army_name.add_theme_font_size_override("font_size", HouseStyle.FONT_VALUE)
+	army_name.add_theme_font_size_override("font_size", PREVIEW_NAME_PX)
 	head.add_child(army_name)
 	var system := _preview_army.game_system
 	head.add_child(_tag(GameSystem.label(system) if GameSystem.is_known(system) else system, HouseStyle.GOLD))
 	if not _preview_army.book_version.is_empty():
 		head.add_child(_tag("Rules " + ".".join(_preview_army.book_version.split(".").slice(0, 2)), HouseStyle.MUTED))
 	_preview_rows.add_child(head)
+	var air := Control.new()
+	air.custom_minimum_size.y = PREVIEW_GAP
+	_preview_rows.add_child(air)
 	var facts := "%d PTS · %d UNITS" % [_preview_army.points, _preview_army.units.size()]
 	if _preview_army.model_count > 0:
 		facts += " · %d MODELS" % _preview_army.model_count
