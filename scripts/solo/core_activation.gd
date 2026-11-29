@@ -174,7 +174,7 @@ static func capture(main, ai := false, at_start: GameUnit = null) -> int:
 const STEP_STAMPS := {"reckless_rolled_round": "reckless_rolled_round", "reckless_ap_round": "reckless_ap_round",
 	"reckless_backfire_round": "reckless_backfire_round", "retreating_strike_round": "retreating_strike_round",
 	"mind_control_moved_round": "mind_control_moved_round", "growth_strike_round": "regenerative_strength_round",
-	"piercing_spot_round": "piercing_spot_round"}
+	"piercing_spot_round": "piercing_spot_round", "act_moved_round": "act_moved_round"}
 
 
 ## The step ledger of one unit: the stamps above (absent = never stamped), the latched Versatile pick as the round and the int mode the
@@ -2141,6 +2141,7 @@ static func _land_stamps(main, gu: GameUnit, d: Dictionary) -> void:
 		# On a core-resolved charge, the table never ran `_solo_melee_strike_phase`, so the core is the first writer
 		# of melee-only once-per-round stamps (`growth_strike_round` -> `regenerative_strength_round`).
 		var first_pick: bool = key == "versatile_pick_round" and value == int(main.opr_army_manager.current_round) and was < value   # the core latched this round, the table did not (see `_land_versatile_mode`)
+		first_pick = first_pick or key == "act_moved_round"   # lead ruling R2: the core is the only writer of the own-activation move stamp
 		# H-8: likewise the core is the first writer of the push stamp when the beats guard held Mind Control.
 		if not (_charge_landing and key == "growth_strike_round") and not first_pick and not (_beat_actor != null and key == "mind_control_moved_round"):
 			stamp_splits += 1
@@ -2260,12 +2261,13 @@ static func open_session(main, gu: GameUnit) -> bool:
 			start_own.append(m)
 	var s := {"handle": h, "transcript": [{"t": "begin"}], "start_models": _start_models(main), "start_pos": start_pos,
 		"start_rot": start_rot, "start_own": start_own, "dice": false, "cast": false,
-		"journal": _journal_records(main).merged({"props": _journal_props(main)}), "moved_before": {},
+		"journal": _journal_records(main).merged({"props": _journal_props(main)}), "moved_before": {}, "act_moved_before": {},
 		"ledger_mark": main.move_trails.ledger.entries.size() if main.move_trails != null else 0}
 	if gu.unit_properties.has("moved_round"):
 		s["moved_round_before"] = gu.unit_properties["moved_round"]
 	for u in [gu] + gu.get_attached_heroes():   # step 32: each moved_round before the Start (null = none), for the reset
 		s["moved_before"][u.unit_id] = u.unit_properties.get("moved_round")
+		s["act_moved_before"][u.unit_id] = u.unit_properties.get("act_moved_round")
 	_sessions[gu.unit_id] = s
 	if main.save_manager != null:
 		main.save_manager.note_activation_start(gu.get_name())   # P4.0-7 (D5): what a mid-step save stores
@@ -2908,6 +2910,7 @@ static func reset_to_start(main, gu: GameUnit, line: String) -> void:
 			int(d[1]), main.move_trails, main.network_manager, null, peer, null).undo()
 	for u in units:   # the stamp the other table reads (Entrenched, Artillery) goes back through the sync seam
 		main._sync_unit_property(u, "moved_round", (s["moved_before"] as Dictionary).get(u.unit_id))
+		main._sync_unit_property(u, "act_moved_round", (s.get("act_moved_before", {}) as Dictionary).get(u.unit_id))
 		main.undo_manager.expire_move_takebacks(u.unit_id)
 	s["transcript"] = (s["transcript"] as Array).filter(func(t: Dictionary) -> bool: return str(t.get("t", "")) != "placed")
 	if not line.is_empty():

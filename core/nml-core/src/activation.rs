@@ -1185,6 +1185,7 @@ fn stamps_of(s: &State, u: usize) -> Vec<(&'static str, i64)> {
         ("vs_mark_round", s.vs_mark_round[u]),
         ("hit_and_run_round", s.hit_and_run_round[u]),
         ("moved_round", s.moved_round[u]),
+        ("act_moved_round", s.act_moved_round[u]),
         ("reckless_rolled_round", s.reckless_rolled_round[u]),
         ("reckless_ap_round", s.reckless_ap_round[u]),
         ("reckless_backfire_round", s.reckless_backfire_round[u]),
@@ -2189,6 +2190,7 @@ mod tests {
         st.vs_mark_round = vec![-1; n];
         st.hit_and_run_round = vec![-1; n];
         st.moved_round = vec![-1; n];
+        st.act_moved_round = vec![-1; n];
         st.delayed_action_round = vec![-1; n];
         st.coordinate_via_round = vec![-1; n];
         st.reckless_rolled_round = vec![-1; n];
@@ -3925,8 +3927,8 @@ mod tests {
         assert_eq!((d[0].key.as_str(), d[0].fatigued, d[0].casts), ("b", true, 3));
         assert_eq!((d[0].shaken, d[0].moved, d[0].removed.len()), (false, false, 0), "no board news");
     }
-    /// P4.0-4e: a unit whose only change is a round stamp gets a row carrying all twelve, AFTER; a core-resolved
-    /// volley's rows carry them too (RED: drop the stamp term -> no row; drop a pair -> the count is 11).
+    /// P4.0-4e: a unit whose only change is a round stamp gets a row carrying all thirteen (R2's act_moved_round joined), AFTER;
+    /// a core-resolved volley's rows carry them too (RED: drop the stamp term -> no row; drop a pair -> the count is 12).
     #[test]
     fn the_delta_carries_the_round_stamps() {
         let (st, statics) = volley_line();
@@ -3934,12 +3936,12 @@ mod tests {
         after.spot_round[2] = 4;
         let d = delta_of(&st, &after);
         assert_eq!(d.len(), 1);
-        assert_eq!(d[0].stamps.len(), 12);
+        assert_eq!(d[0].stamps.len(), 13);
         assert!(d[0].stamps.contains(&("spot_round", 4)));
         assert!(d[0].stamps.contains(&("moved_round", st.moved_round[2])));
         let (got, _) = drive(&statics, &st, vec![Begin, intent(HOLD, Some("b"))], 7);
         let ActStep::Done { state, .. } = got else { panic!("seed 7: {got:?}") };
-        assert!(delta_of(&st, &state).iter().all(|x| x.stamps.len() == 12), "a core row carries the stamps");
+        assert!(delta_of(&st, &state).iter().all(|x| x.stamps.len() == 13), "a core row carries the stamps");
     }
     /// HR-POS: a unit whose models moved carries its surviving AFTER positions in slot order (the Hit & Run step the core
     /// takes after a volley), also when it lost models; a unit that only lost models carries none, its losses ride
