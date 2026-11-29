@@ -357,13 +357,9 @@ func _sync_news_card() -> void:
 	news_card.visible = _news_shown and not route_panel.visible
 
 
-## The Continue card's two gold corner brackets (top left, bottom right): 14 px legs, 1.5 px strokes.
+## The Continue card's two gold corner brackets (sheet 01 .cont.brackets): the house's thin bent ones on the card's frame.
 func _draw_card_corners() -> void:
-	for corner: Array in [[Vector2.ONE,Vector2(1,1)],[resume.size-Vector2.ONE,Vector2(-1,-1)]]:
-		var at: Vector2 = corner[0]
-		var way: Vector2 = corner[1]
-		resume.draw_line(at,at+Vector2(14*way.x,0),HouseStyle.GOLD,1.5,true)
-		resume.draw_line(at,at+Vector2(0,14*way.y),HouseStyle.GOLD,1.5,true)
+	HouseStyle.draw_corner_brackets(resume)
 
 
 func _build_routes() -> void:
