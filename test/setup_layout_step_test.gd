@@ -375,3 +375,14 @@ func test_the_rails_rows_stand_flush() -> void:
 	assert_int(lines.size()).is_equal(4)
 	var pitch: float = (lines[1] as Control).global_position.y - (lines[0] as Control).global_position.y
 	assert_float(pitch).override_failure_message("rail rows %d px apart" % int(pitch)).is_equal(SetupLayoutStep.RAIL_LINE_H + 1.0)
+
+
+## Gap review 29.11. (sheet 03c): the mirror switch stood after "Point Symmetry (Mirror)"; the sheet draws the switch first
+## and the words after it (red before: left-to-right layout, the switch at the end).
+func test_the_mirror_switch_comes_before_its_words() -> void:
+	var step := _step(Vector2(6, 4))
+	if step == null:
+		return
+	var mirror := step.find_child("Mirror", true, false) as CheckButton
+	assert_bool(mirror.is_layout_rtl()).override_failure_message("the switch stands after its words").is_true()
+	assert_int(mirror.text_direction).is_equal(Control.TEXT_DIRECTION_LTR)
