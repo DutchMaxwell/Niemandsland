@@ -479,6 +479,7 @@ var deployment_flip_check: CheckBox = null
 
 # Game-phase (deployment -> playing) gate UI: the Start-Game / Ready button + its MP status line.
 var _start_game_button: Button = null
+var _new_board_button: Button = null   # GEN-19: "New board" beside Start, while a generated board stands in deployment
 var _game_phase_status_label: Label = null
 
 # Player Presence System
@@ -22221,6 +22222,14 @@ func _init_game_phase_ui() -> void:
 	_start_game_button.pressed.connect(_on_start_game_pressed)
 	panel.add_child(_start_game_button)
 
+	_new_board_button = Button.new()
+	_new_board_button.name = "NewBoardButton"
+	_new_board_button.text = "New board"
+	_new_board_button.tooltip_text = "Lay another generated board of this theme. Only before any unit is deployed."
+	_new_board_button.focus_mode = Control.FOCUS_NONE
+	_new_board_button.pressed.connect(func() -> void: new_board())
+	panel.add_child(_new_board_button)
+
 	_game_phase_status_label = Label.new()
 	_game_phase_status_label.name = "GamePhaseStatus"
 	_game_phase_status_label.theme_type_variation = HouseStyle.CAPTION
@@ -22620,6 +22629,9 @@ func _update_game_phase_ui() -> void:
 	if _start_game_button == null:
 		return
 	var playing := opr_army_manager != null and not opr_army_manager.is_deployment_phase()
+	if _new_board_button != null:
+		_new_board_button.visible = not playing and not generated_board().is_empty() \
+				and not (network_manager != null and network_manager.is_multiplayer_active())
 	if playing:
 		_start_game_button.visible = false
 		if _game_phase_status_label != null:
@@ -22777,7 +22789,37 @@ func _lay_generated_board(record: Dictionary) -> bool:
 	_board_record = record.duplicate()
 	if not _board_record.has("layout"):
 		_board_record["layout"] = JSON.stringify(layout)
+	_update_game_phase_ui()   # GEN-19: the New board button shows with a board
 	return _board_look != null
+
+
+## GEN-19 (maintainer 29.11.): "New board" at the table lays another board of the standing generated board's theme, only
+## before any unit is deployed (units on their trays are fine). "" = it may, else the reason the button gives.
+func new_board_refusal() -> String:
+	if generated_board().is_empty() or not _board_record.has("id"):
+		return "New board needs a generated board on the table"
+	if opr_army_manager == null or not opr_army_manager.is_deployment_phase():
+		return "A new board only before any unit is deployed — the battle has begun"
+	var trect := _table_rect()
+	for u in opr_army_manager.get_all_game_units():
+		var gu := u as GameUnit
+		if gu != null and gu.get_alive_count() > 0 and not _unit_is_off_table(gu, trect):
+			return "A new board only before any unit is deployed — %s stands on the table" % gu.get_name()
+	return ""
+
+
+## GEN-19: the button's door. Solo and hot-seat lay a fresh board of the same theme at once; one line names its code.
+func new_board() -> bool:
+	var why := new_board_refusal()
+	if not why.is_empty():
+		_show_toast(why)
+		return false
+	var record := GeneratedBoard.random(str(_board_record["id"]))
+	if record.is_empty() or not _lay_generated_board(record):
+		_show_toast("No new board could be made")
+		return false
+	_log_rule_event(BattleLog.Category.GENERAL, "New board: %s" % GeneratedBoard.code(record))
+	return true
 
 
 ## GEN-10: a load or a join lays the board its table block carries, or takes a standing board away ({}). Without
