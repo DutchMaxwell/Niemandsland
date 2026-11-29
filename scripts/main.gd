@@ -16516,9 +16516,9 @@ func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 	if not near.is_empty() and float(near["dist_in"]) <= SoloController.AMBUSH_BEACON_NOTICE_IN:
 		beacon_note = " — Ambush Beacon not used: %s is %.1f\" away (the waiver needs %d\" or less)" % [
 			str(near["name"]), float(near["dist_in"]), int(round(float(near["radius_in"])))]
-	_log_rule_event(BattleLog.Category.GENERAL,
+	_warn_table_rule(
 		"⚠ %s stands %.1f\" from an enemy — Ambush arrivals must be >9\" away (%s); nudge it out (or house-rule it)%s" % [
-			gu.get_name(), worst, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu)), beacon_note], false)
+			gu.get_name(), worst, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu)), beacon_note])
 
 
 ## The friendly beacon covering `gu` ({} when none): ANY alive model of the unit inside a beacon
@@ -18776,6 +18776,14 @@ func _log_rule_event(category: int, text: String, ai: bool = false, detail: Stri
 	battle_log.log_event(category, text, ai, detail)
 	if network_manager != null and network_manager.has_method("broadcast_log_event"):
 		network_manager.broadcast_log_event(category, text, ai, detail)
+
+
+## Maintainer ruling (29.11.): a human rule break at the table is WARNED AND ALLOWED. The move stands; the line goes to
+## the battle log through the synced rules door (the opponent reads it too) and shows briefly on screen.
+func _warn_table_rule(text: String) -> void:
+	_log_rule_event(BattleLog.Category.GENERAL, text, false)
+	if is_inside_tree() and has_node("UI"):
+		_show_toast(text)
 
 
 ## A rules line from a peer. Written straight into the log — never re-broadcast, or two clients would
