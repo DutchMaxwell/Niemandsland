@@ -184,6 +184,8 @@ pub enum Unsupported {
     GridNeedsOpenerLeaf,
     /// grid-search step 9 — `grid_proposer == 1` (the learned prior) is declined until step 16.
     GridPriorMissing,
+    /// A knob pair whose second knob the search would never reach: declined by name, never silently inert.
+    KnobPair(&'static str),
 }
 
 /// `BattleSim._los_clear` battle_sim.gd:666-670, read off the recorded answers.

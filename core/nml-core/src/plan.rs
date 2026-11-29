@@ -584,6 +584,13 @@ impl<'a> Search<'a> {
         if self.roll.knobs.grid_k > 0 && self.leaf_value.is_none() {
             return Err(Unsupported::GridNeedsOpenerLeaf);
         }
+        // The one-ply's `leaf_opener_only` leaf is priced before the rollout ever asks `reply_by_net`'s nested
+        // search (rollout.rs, the early return ahead of `reply.take()`), so the pair would play as the opener leaf
+        // alone under a reply-net label.
+        let k = &self.roll.knobs;
+        if k.search_mode == SearchMode::OnePly && k.reply_by_net && k.leaf_opener_only {
+            return Err(Unsupported::KnobPair("reply_by_net + leaf_opener_only"));
+        }
         Ok(())
     }
 

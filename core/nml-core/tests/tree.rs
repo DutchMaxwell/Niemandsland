@@ -970,6 +970,22 @@ fn opponent_model_knobs_leave_the_tree_bit_identical() {
     assert!(n > 0 && deep > 0, "{n} searches, {deep} descended: the opponent's nodes are untested");
 }
 
+/// F3 — the one-ply declines `reply_by_net` with `leaf_opener_only` by name (the opener leaf returns before the reply
+/// is asked); each knob alone still plays, and the tree arm keeps the pair (it runs no rollout).
+#[test]
+fn the_one_ply_declines_the_reply_net_with_the_opener_leaf() {
+    let c = load(ACTS);
+    let per_act = act_statics(&c, &common::pinned_spells_root(REPO));
+    let a = &c.acts[0];
+    let pick = |k: &nml_core::Knobs| plan_with_rollout(&a.state, &c.terrain, &per_act[0], k, &a.statics, a.player);
+    let err = pick(&opponent_model(&c.knobs, true, true)).unwrap_err();
+    assert_eq!(err, Unsupported::KnobPair("reply_by_net + leaf_opener_only"));
+    assert!(pick(&opponent_model(&c.knobs, true, false)).is_ok() && pick(&opponent_model(&c.knobs, false, true)).is_ok());
+    let mut tree = opponent_model(&c.knobs, true, true);
+    (tree.search_mode, tree.tree_budget) = (SearchMode::Tree, 16);
+    assert!(pick(&tree).is_ok(), "the tree arm runs no rollout and keeps the pair");
+}
+
 /// The recorder's tree arm with both opponent-model presets on (`--arm L` + `leaf_opener` +
 /// `reply_net_cap3_restricted`) is one header the parser takes as written.
 #[test]
