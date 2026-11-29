@@ -8,6 +8,8 @@ signal host_requested(settings: Dictionary)
 signal join_requested(code: String, url: String, player_name: String, button: Button)
 
 const JOIN_W := 124   # the Join-with-a-code button: its word, then its Enter cap (sheet 02)
+const ROOM_JOIN_H := 36    # a room's Join (sheet 02 .btn.small)
+const ROOM_JOIN_PX := 15
 const LOCK := "<rect x='5' y='11' width='14' height='9' rx='1.5'/><path d='M8 11V8a4 4 0 0 1 8 0v3'/>"
 const JOIN_CODE_LEN := 6
 const TIMEOUT_S := 8.0
@@ -193,18 +195,21 @@ func _room_row(code: String, players: int) -> PanelContainer:
 	var row := HBoxContainer.new()
 	card.add_child(row)
 	row.custom_minimum_size.y = 64
-	row.add_theme_constant_override(&"separation", 18)
-	row.add_child(_text(NetDialog.code_as_typed(code), 24, HouseStyle.mono()))
+	row.add_theme_constant_override(&"separation", 0)   # sheet 02 .room: a grid of 170 | 150 | the rest | 110 px
+	var code_label := _text(NetDialog.code_as_typed(code), 24, HouseStyle.mono())
+	code_label.custom_minimum_size.x = 170
+	row.add_child(code_label)
 	var pips := HBoxContainer.new()
-	pips.add_theme_constant_override(&"separation", 4)
+	pips.custom_minimum_size.x = 150
+	pips.add_theme_constant_override(&"separation", 5)
 	for i in InternetLobby.MAX_ROOM_PLAYERS:
 		var pip := Panel.new()
 		pip.name = "Pip%d" % i
 		pip.set_meta("filled", i < players)
-		pip.custom_minimum_size = Vector2(10, 10)
+		pip.custom_minimum_size = Vector2(12, 12)   # sheet 02 .pips i
 		pip.size_flags_vertical = SIZE_SHRINK_CENTER
 		var dot := StyleBoxFlat.new()
-		dot.set_corner_radius_all(5)
+		dot.set_corner_radius_all(6)
 		dot.bg_color = HouseStyle.ACCENT if i < players else Color.TRANSPARENT
 		dot.border_color = HouseStyle.ACCENT if i < players else HouseStyle.LINE
 		dot.set_border_width_all(1)
@@ -215,7 +220,8 @@ func _room_row(code: String, players: int) -> PanelContainer:
 	count.add_theme_color_override(&"font_color", HouseStyle.MUTED)
 	count.size_flags_horizontal = SIZE_EXPAND_FILL
 	row.add_child(count)
-	var join := HouseStyle.button("Join", HouseStyle.BUTTON, HouseStyle.MENU_H_ACTION)
+	var join := HouseStyle.button("Join", HouseStyle.BUTTON, ROOM_JOIN_H)   # sheet 02 .btn.small: 36 px, 15 px text
+	join.add_theme_font_size_override(&"font_size", ROOM_JOIN_PX)
 	join.custom_minimum_size.x = 110
 	join.size_flags_horizontal = SIZE_SHRINK_END
 	join.size_flags_vertical = SIZE_SHRINK_CENTER
