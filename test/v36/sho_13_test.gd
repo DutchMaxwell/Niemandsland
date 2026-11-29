@@ -88,6 +88,7 @@ func test_every_new_entry_is_a_3_6_0_unrated_entry() -> void:
 		assert_bool(bool(entry.get("rated", true))) \
 			.override_failure_message("%s/%s: '%s' must be unrated" % [c[0], c[1], c[2]]) \
 			.is_false()
+	AiActRecorder.rules_epoch = was
 
 
 ## A 3.6 carrier resolves the name as active and the primitive walk hands it back.
@@ -103,7 +104,6 @@ func test_a_carrier_gets_the_name_back_off_its_primitive_walk() -> void:
 		assert_bool(names.has(c[2])) \
 			.override_failure_message("%s/%s: %s must come back off the %s walk" % [c[0], c[1], c[2], c[3]]) \
 			.is_true()
-	AiActRecorder.rules_epoch = was
 
 
 func test_existing_3_5_entries_are_unchanged() -> void:
