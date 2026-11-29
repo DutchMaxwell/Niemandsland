@@ -14,7 +14,8 @@ const HERO_MIN_ASPECT := 2.2
 const RAIL_HERO_ASPECT := 1.6   # the rail card's picture may grow to sheet 03's 594 x 372
 const RAIL_MIN_H := 900.0
 const SIX_MIN_W := 1000.0   # a left column this wide shows the six biomes in one row (step 83, sheet 03)
-const SIX_PHOTO_H := 150.0
+const SIX_PHOTO_H := 104.0   # the biome row gives way so the sections keep sheet 03's air (maintainer 29.11.)
+const SECTION_AIR := 10.0    # with the column's two 14 px separations: 38 px from a section's end to the next heading (sheet 03 .sec)
 const SIX_BAND_H := 44.0
 const SIX_MIN_ASPECT := 0.6   # a card of the one-row form grows up to 0.6 : 1 to fill the left column   # from this window height the right column is the rail card (sheet 03)
 const CARD_MIN_ASPECT := 2.0
@@ -60,6 +61,7 @@ var _size_buttons: Dictionary = {}
 var _size_labels: Dictionary = {}
 var _custom: HBoxContainer
 var _error: Label
+var _section_air: Array[Control] = []   # before step 02 and step 03 (SECTION_AIR), shown in the rail form only
 var _summary: Dictionary = {}   # "System" / "Biome" / "Size" -> its value in the summary row above Create table
 var _create: Button
 var _back: Button
@@ -258,6 +260,8 @@ func _build_ui() -> void:
 	left.size_flags_stretch_ratio = 1
 	left.add_theme_constant_override("separation",14)
 	_columns.add_child(left)
+	_section_air.append(_air(SECTION_AIR))
+	left.add_child(_section_air[0])
 	left.add_child(_step_heading("02","Choose a biome","The biome defines the visual style. Terrain stays yours to place."))
 	_grid = GridContainer.new()
 	_grid.columns = 3
@@ -290,6 +294,8 @@ func _build_ui() -> void:
 		_grid.add_child(button)
 		_biome_buttons[key] = button
 	_add_left_air(left)
+	_section_air.append(_air(SECTION_AIR))
+	left.add_child(_section_air[1])
 	var size_header := HBoxContainer.new()
 	left.add_child(size_header)
 	var size_title := _step_heading("03","Set the table size","Table size is fixed once you create it.")
@@ -644,6 +650,13 @@ func _select_rules(level: int) -> void:
 		_refresh()
 
 
+func _air(height: float) -> Control:
+	var air := Control.new()
+	air.custom_minimum_size.y = height
+	air.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return air
+
+
 ## An expanding gap in the left column: when the right column grew taller, the left column's slack is
 ## shared between the biome cards, the size step and the note instead of one hole at its bottom.
 func _add_left_air(column: VBoxContainer) -> void:
@@ -880,6 +893,8 @@ func _set_rail(on: bool) -> void:
 	_rail_card.size_flags_stretch_ratio = 1.0 if on else 1.2
 	for note in _right_note:
 		note.visible = not on
+	for air in _section_air:   # the rail form has sheet 03's section air; below 900 px the page keeps every pixel
+		air.visible = on
 	for side in ["left","right"]:
 		_foot_margin.add_theme_constant_override("margin_"+side,24 if on else 0)
 	# Sheet 03: from 900 px Inches | Centimeters stands in the size row after the three cards, level with their tops, at
