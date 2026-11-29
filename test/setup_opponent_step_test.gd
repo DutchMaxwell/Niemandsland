@@ -283,3 +283,15 @@ func test_the_rails_rows_stand_flush() -> void:
 	assert_int(lines.size()).is_equal(4)
 	var pitch: float = (lines[1] as Control).global_position.y - (lines[0] as Control).global_position.y
 	assert_float(pitch).override_failure_message("rail rows %d px apart" % int(pitch)).is_equal(SetupLayoutStep.RAIL_LINE_H + 1.0)
+
+
+## Gap review 29.11. (sheet 03b): the solo opponent's dropdowns stood about 42 px high, the sheet's fields 46 (red before:
+## 44 px).
+func test_the_opponent_fields_are_the_sheets_46_px() -> void:
+	var step := _step()
+	await get_tree().process_frame
+	for field_name: String in ["Faction", "Points", "Seat"]:
+		var pick := step.find_child(field_name, true, false) as Control
+		assert_object(pick).override_failure_message("no %s field" % field_name).is_not_null()
+		var tall := pick.custom_minimum_size.y if pick != null else 0.0
+		assert_float(tall).override_failure_message("%s %d px" % [field_name, int(tall)]).is_equal(46.0)
