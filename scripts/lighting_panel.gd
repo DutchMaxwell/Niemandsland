@@ -9,7 +9,8 @@ const PAGE_RAIL_W := 200   # the column of page buttons left of the content (she
 ## In the menu the sheet is drawn at the mockup's size (up to this, with 128 px / 120 px of air) and its rail is wider.
 const SHEET_MENU_W := 1340
 const SHEET_MENU_H := 840
-const PAGE_RAIL_MENU_W := 290
+const PAGE_RAIL_MENU_W := 290   # the sheet's edge to the rail's hairline (sheet 05 .tabs)
+const PAGE_PAD_MENU := 34      # the hairline to the page's text (sheet 05 .page)
 ## One setting per row in the menu (sheet 05): at least this high, the control in a column of this width at the right.
 const ROW_H := 78
 const ROW_CONTROL_W := 470
@@ -666,7 +667,16 @@ func _apply_menu_layout() -> void:
 	_columns.size_flags_vertical = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
 	_scroll.custom_minimum_size.y = 0.0 if on else float(SCROLL_H)
-	_rail.custom_minimum_size.x = PAGE_RAIL_MENU_W if on else PAGE_RAIL_W
+	# The rail's column also holds the sheet's padding and its own right margin: 290 px to the hairline, as drawn.
+	var inset := HouseStyle.PAD_SHEET + HouseStyle.GAP_SECTION
+	_rail.custom_minimum_size.x = PAGE_RAIL_MENU_W - inset if on else PAGE_RAIL_W
+	_rail.add_theme_constant_override(&"separation", 0 if on else HouseStyle.GAP_CONTROL)   # the tabs' 56 px pitch
+	_columns.add_theme_constant_override(&"separation", PAGE_PAD_MENU if on else HouseStyle.GAP_SECTION)
+	for page: Control in _pages.values():   # the rows' 78 px pitch in the menu: a row and its hairline, no gap
+		if on:
+			page.add_theme_constant_override(&"separation", 0)
+		else:
+			page.remove_theme_constant_override(&"separation")
 	_rail_head.visible = on
 	var well := StyleBoxFlat.new()   # the menu sets the rail off: a darker column, a 1 px rule at its right
 	well.bg_color = HouseStyle.WELL if on else Color(0, 0, 0, 0)
@@ -867,6 +877,10 @@ func _add_page_heading(page_name: String) -> void:
 	heading.name = "PageHeading"
 	heading.add_theme_font_override(&"font", HouseStyle.font(500))
 	heading.add_theme_font_size_override(&"font_size", HouseStyle.FONT_VALUE)
+	var air := StyleBoxEmpty.new()   # sheet 05 .top: 6 px under the eyebrow, 14 px over the first row
+	air.content_margin_top = 6
+	air.content_margin_bottom = 14
+	heading.add_theme_stylebox_override(&"normal", air)
 	page.add_child(heading)
 	page.move_child(heading, 1)
 
