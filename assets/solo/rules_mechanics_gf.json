@@ -1606,6 +1606,15 @@
     "params": {
      "morale_bonus": 2,
      "trigger": "combat"
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Banner",
+     "book_version": "3.6.1",
+     "params": {
+      "morale_bonus": 1,
+      "trigger": "combat"
+     }
     }
    },
    "Enhanced Hive Bond Aura": {
@@ -1910,6 +1919,16 @@
      "target": "enemy",
      "vs_target": true
     }
+   },
+   "Enhanced Valiant": {
+    "primitive": "Banner",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "morale_bonus": 1,
+     "trigger": "combat"
+    },
+    "since_epoch": 110
    }
   },
   "battle_brothers": {
@@ -6100,6 +6119,15 @@
     "params": {
      "morale_bonus": 2,
      "trigger": "combat"
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Banner",
+     "book_version": "3.6.1",
+     "params": {
+      "morale_bonus": 1,
+      "trigger": "combat"
+     }
     }
    },
    "Enhanced Hold the Line Aura": {
@@ -6223,6 +6251,16 @@
     "params": {
      "defense_bonus": 1
     }
+   },
+   "Enhanced Valiant": {
+    "primitive": "Banner",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "morale_bonus": 1,
+     "trigger": "combat"
+    },
+    "since_epoch": 110
    }
   },
   "human_inquisition": {
@@ -13209,6 +13247,7 @@
   "wood_elves": {},
   "ghostly_undead": {},
   "giant_tribes_change_disciples": {},
-  "kingdom_of_angels": {}
+  "kingdom_of_angels": {},
+  "human_empire": {}
  }
 }

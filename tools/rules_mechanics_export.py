@@ -507,6 +507,11 @@ EDITION_361_PARAMS = {
     ("gf", "Enhanced Shadowborn"): {"range_penalty_in": 4, "melee_move_penalty_in": 2},
     ("aof", "Enhanced Shadowborn"): {"range_penalty_in": 4, "melee_move_penalty_in": 2},
     ("aof", "Enhanced Wild Veil"): {"range_penalty_in": 4, "melee_move_penalty_in": 2},
+    # Enhanced Hold the Line / Hive Bond: "always +1 to Morale Test rolls from <base>" - +1 always (the 3.5 Boost's +2 is gone);
+    # the core's `Ctx::valiant_always` keeps the share on a moved unit.
+    ("gf", "Enhanced Hold the Line"): {"morale_bonus": 1},
+    ("aof", "Enhanced Hold the Line"): {"morale_bonus": 1},
+    ("gf", "Enhanced Hive Bond"): {"morale_bonus": 1},
 }
 
 # Army-book edition 3.6.1: rows a 3.6.1 book carries that no catalogue row had (a dead name on a 3.6.1 import), added
@@ -560,6 +565,10 @@ for _s, _f in (("gf", "knight_brothers"), ("gf", "knight_prime_brothers"), ("aof
         "primitive": "Regeneration", "rated": False, "book_version": "3.6.1",
         "params": {"ignore_target": 6, "ignore_target_spell": 4, "ignore_target_spell_v36": 2, "all_models": True,
                    "no_gate_v36": True}}
+# Enhanced Valiant ("always +1 from Valiant"): a Banner row with the base's +1 (Ctx::valiant_always keeps it on a move).
+for _s, _f in (("gf", "alien_hives"), ("gf", "human_defense_force"), ("aof", "human_empire")):
+    EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Valiant")] = {
+        "primitive": "Banner", "rated": False, "book_version": "3.6.1", "params": {"morale_bonus": 1, "trigger": "combat"}}
 # Enhanced Piercing Warrior ("always AP(+1)"): the Enhanced Havocbound shape.
 for _s, _f in (("gf", "havoc_brothers"), ("aof", "havoc_dwarves"), ("aof", "havoc_warriors")):
     EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Piercing Warrior")] = {
