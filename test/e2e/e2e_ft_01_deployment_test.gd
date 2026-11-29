@@ -4,8 +4,8 @@ extends GdUnitTestSuite
 ## when all units are down.
 ## Scene: DEPLOYMENT, two 1-model units a side on the trays. P1 places A 6 in from its edge (z = -24 in) and B 14 in
 ## from it; Start with P2's units still on the tray; P2 places both; Start.
-## FINDING #3864 (R-FT2): the hot-seat table checks neither the 12 in zone nor the alternation - B stands 14 in out,
-## and P1 may place its second unit before P2's first. The book case stays here, skipped with that issue.
+## #3864, maintainer ruling 29.11. (warn and allow): B 14 in out stands, and Start names it in one warning line (synced like
+## every rules line) and a toast. The alternation is a placement-order rule (its own case).
 ## Real: the main scene, the table system switch, a 4 x 4 ft table, the deployment phase, the Start button's deployment gate.
 
 const INCH := 0.0254
@@ -54,6 +54,8 @@ func _case(sys: String) -> void:
 	await _t.press_start()
 	assert_bool(_t.main.opr_army_manager.is_deployment_phase()).override_failure_message("%s: all down: play starts" % sys).is_false()
 	assert_int(_t.main.opr_army_manager.current_round).is_equal(1)
+	assert_bool(_t.lines.any(func(l: String) -> bool: return l.begins_with("⚠") and l.contains("table edge"))) \
+		.override_failure_message("%s: no zone warning inside the zones: %s" % [sys, _t.lines]).is_false()
 
 
 func test_gff_play_starts_only_when_every_unit_stands(timeout := 120000) -> void:
@@ -64,15 +66,14 @@ func test_aofs_play_starts_only_when_every_unit_stands(timeout := 120000) -> voi
 	await _case("aofs")
 
 
-@warning_ignore("unused_parameter")
-func test_a_unit_14_in_from_its_edge_is_refused(timeout := 120000, do_skip := true,
-		skip_reason := "FINDING #3864: the hot-seat table checks neither the 12 in zone nor the alternation") -> void:
+func test_a_unit_14_in_from_its_edge_stands_with_a_warning(timeout := 120000) -> void:
 	var us := await _deploy("gff")
 	_place(us[0], -6.0, -18.0)
-	_place(us[1], 6.0, -10.0)   # 14 in from P1's edge
+	_place(us[1], 6.0, -10.0)   # its centre 14 in from P1's edge
 	_place(us[2], -6.0, 18.0)
 	_place(us[3], 6.0, 18.0)
 	await _t.press_start()
-	assert_bool(_t.main.opr_army_manager.is_deployment_phase()).override_failure_message("Bravo is out of its zone").is_true()
-	assert_bool(_t.lines.any(func(l: String) -> bool: return l.find("Bravo") != -1 and l.find("12") != -1)) \
-		.override_failure_message("one line names the 12 in zone: %s" % [_t.lines]).is_true()
+	assert_bool(_t.main.opr_army_manager.is_deployment_phase()).override_failure_message("play starts: %s" % [_t.lines]).is_false()
+	assert_int(_t.count("⚠ Bravo stands 14.6\" from P1's table edge — units deploy fully within 12\" of it")) \
+		.override_failure_message("one line names the 12 in zone: %s" % [_t.lines]).is_equal(1)
+	assert_bool(_t.toast_shows("Bravo stands 14.6\"")).override_failure_message("the warning shows on screen").is_true()
