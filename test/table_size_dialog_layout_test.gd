@@ -340,3 +340,18 @@ func test_the_unit_pair_is_one_control() -> void:
 	var dialog := await _open(Vector2i(1920, 1080))
 	var second := (dialog._unit_segments.get_child(1) as Button).get_theme_stylebox("normal") as StyleBoxFlat
 	assert_int(second.border_width_left + second.corner_radius_top_left).is_equal(0)
+
+
+## Gap review 29.11. (sheet 03): the biome's name and line over the rail's picture stood about 20 px high - they stand on
+## the picture's foot, 16 px up, 22 px in (red before: the caption box filled from its top).
+func test_the_hero_caption_stands_on_the_pictures_foot() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	var caption := dialog.find_child("HeroCaption", true, false) as VBoxContainer
+	assert_object(caption).override_failure_message("no hero caption").is_not_null()
+	if caption == null:
+		return
+	var hero := caption.get_parent() as Control
+	var last := caption.get_child(caption.get_child_count() - 1) as Control
+	var foot := hero.get_global_rect().end.y - last.get_global_rect().end.y
+	assert_float(foot).override_failure_message("the caption ends %d px above the foot" % int(foot)).is_equal(16.0)
+	assert_float(caption.offset_left).is_equal(22.0)
