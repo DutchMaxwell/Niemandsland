@@ -430,6 +430,15 @@ func _on_credits_pressed() -> void:
 	column.add_child(_licence_rows())
 	column.add_child(body)
 	scroll.add_child(column)
+	# The box takes the text's whole height where the window leaves room for it, so no line is cut above OK (gap
+	# review 29.11., sheet 08); the wrapped height is known once the column has its width.
+	column.resized.connect(func() -> void:
+		var tall := maxf(minf(column.size.y, room.y), minf(420.0, room.y))
+		if not is_equal_approx(scroll.custom_minimum_size.y, tall):
+			scroll.custom_minimum_size.y = tall
+			if dialog.visible:
+				dialog.reset_size()
+				dialog.move_to_center())
 	var content := VBoxContainer.new()
 	content.add_child(scroll)
 	MenuDialog.add_header(dialog, content)

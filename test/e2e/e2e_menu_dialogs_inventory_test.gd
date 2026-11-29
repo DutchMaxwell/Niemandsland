@@ -271,6 +271,24 @@ func test_credits_box_is_large_enough_to_read_and_inside_the_window() -> void:
 	assert_float(float(credits.size.y)).is_less(_menu.get_viewport().get_visible_rect().size.y)
 
 
+## Gap review 29.11. (sheet 08): the credits text was cut mid-line above OK inside a 420 px box; where the window leaves
+## room, the box now shows the whole text (red before: the column taller than its 420 px box).
+func test_the_credits_show_their_whole_text_where_there_is_room() -> void:
+	_menu._on_credits_pressed()
+	await _frames(3)
+	var credits := _dialog_titled("Credits & licenses") as AcceptDialog
+	var scroll := credits.find_children("*", "ScrollContainer", true, false)[0] as ScrollContainer
+	var column := scroll.get_child(0) as Control
+	var room := _menu.get_viewport().get_visible_rect().size.y - 220.0
+	assert_bool(column.size.y <= room).override_failure_message("test window too low: %.0f px of text, %.0f of room" % [
+		column.size.y, room]).is_true()
+	assert_float(scroll.size.y).override_failure_message("%.0f px of text in a %.0f px box" % [column.size.y, scroll.size.y]) \
+		.is_greater_equal(column.size.y)
+	var screen := _menu.get_viewport().get_visible_rect().size
+	assert_bool(Rect2(Vector2.ZERO, screen).encloses(Rect2(credits.position, credits.size))).override_failure_message(
+		"the window leaves the screen").is_true()
+
+
 ## A borderless menu window shows its rounded sheet only: its square back is transparent, so no engine-grey corner
 ## stands behind the sheet's rounded ones (gap review 27.11., sheet 08; red before). Framed in-game windows keep it.
 func test_menu_windows_have_no_square_back_behind_the_rounded_sheet() -> void:
