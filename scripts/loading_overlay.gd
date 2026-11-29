@@ -36,6 +36,9 @@ const TIP_BULB_SVG := "<svg xmlns='http://www.w3.org/2000/svg' width='48' height
 ## Sheet 06's two shades over the picture, as (offset, opacity of the sheet colour) stops: across from the left, and down.
 const SHADE_ACROSS: Array[Vector2] = [Vector2(0.0, 0.94), Vector2(0.30, 0.70), Vector2(0.62, 0.10), Vector2(1.0, 0.10)]
 const SHADE_DOWN: Array[Vector2] = [Vector2(0.0, 0.55), Vector2(0.22, 0.0), Vector2(0.60, 0.0), Vector2(1.0, 0.92)]
+## The line under the bar says what the stage does (sheet 06: "RAISING TERRAIN"); the marks keep the stage's name.
+const STAGE_LINES := {"Table": "Setting up the table", "Battlemap": "Laying the battlemap", "Terrain": "Raising terrain",
+	"Miniatures": "Placing the miniatures"}
 const BACKDROP_LIGHT := 0.62   # full mode: the table's picture behind the text, at 62 % brightness (sheet 06)
 
 # === Stage marks (full mode, sheet 06) ===
@@ -373,7 +376,7 @@ func set_backdrop(texture: Texture2D) -> void:
 ## Full mode: the stage line under the bar, in mono capitals; the marks follow it (see set_stages).
 func set_stage(text: String) -> void:
 	if _stage != null:
-		_stage.text = text.to_upper()
+		_stage.text = str(STAGE_LINES.get(text, text)).to_upper()
 	_mark_stages(text)
 
 
