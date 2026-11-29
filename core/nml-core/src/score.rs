@@ -585,19 +585,24 @@ fn score_hand_hold(
     }
     let rc = &RushCache::new(state.units());
     let total: f64 = (0..state.objectives.len())
-        .map(|i| hold_owner_p(state, objective_p(state, statics, i, player, incoming, true, by_points, lo, rc), i, player))
+        .map(|i| {
+            let share = objective_p(state, statics, i, player, incoming, true, by_points, lo, rc);
+            hold_owner_p(state, share, i, player, lo.contest_gradient)
+        })
         .sum();
     total / state.objectives.len() as f64
 }
 
-/// Variant 4's per-marker rule: the owner keeps at least half until contested.
-fn hold_owner_p(state: &State, share: f64, obj_index: usize, player: i64) -> f64 {
+/// Variant 4's per-marker rule: the owner keeps at least half until contested. With `gradient`
+/// (`hold_contest_gradient`) the side that out-weighs the owner moves the score again, at half speed past the
+/// owner's line (0.25 + share / 2) instead of not at all; an uncontested marker stays its owner's as before.
+fn hold_owner_p(state: &State, share: f64, obj_index: usize, player: i64, gradient: bool) -> f64 {
     let carried = state.markers_meta.get(obj_index).is_some_and(|m| m.carry && m.carried_by >= 0);
     match state.objectives[obj_index].owner {
         _ if carried => share,
         0 => share,
-        o if o == player => share.max(0.5),
-        _ => share.min(0.5),
+        o if o == player => if gradient && share < 0.5 { 0.25 + 0.5 * share } else { share.max(0.5) },
+        _ => if gradient && share > 0.5 { 0.25 + 0.5 * share } else { share.min(0.5) },
     }
 }
 
@@ -1034,6 +1039,26 @@ mod tests {
         st.objectives[0].owner = 0;
         let unowned = |var| score_hand_variant(&st, &[], 1, NO_INCOMING, var);
         assert_eq!(unowned(4), unowned(0), "an unowned marker is priced as before");
+    }
+
+    /// F-Y2: variant 4's held marker, both directions. On MY marker, out-weighed by a 6-wound enemy, my unit with
+    /// 2 wounds must score above the same unit with 1 (today both clamp to 0.5); on THEIR marker, my 6-wound unit
+    /// must score higher against 1 enemy wound than against 2. Uncontested (nobody can reach) stays the owner's.
+    #[test]
+    fn hold_contest_gradient_restores_the_swing_past_the_owners_line() {
+        let (off, on) = (LeafOpts::default(), LeafOpts { contest_gradient: true, ..LeafOpts::default() });
+        let v = |me: i64, them: i64, owner: i64, x: f64, lo| {
+            let mut st = vp_state(&[U("p1_0_a", 1, x, me, false, false), U("p2_0_a", 2, 0.3, them, false, false)], &[0.0], 2, "end", "{}", [0, 0]);
+            st.objectives[0].owner = owner;
+            super::score_hand_variant_pts(&st, &[], 1, NO_INCOMING, 4, false, lo)
+        };
+        assert_eq!((v(1, 6, 1, 0.0, off), v(2, 6, 1, 0.0, off)), (0.5, 0.5), "today: my marker is flat when out-weighed");
+        assert!(v(2, 6, 1, 0.0, on) > v(1, 6, 1, 0.0, on) && v(2, 6, 1, 0.0, on) < 0.5, "my marker: {} vs {}", v(2, 6, 1, 0.0, on), v(1, 6, 1, 0.0, on));
+        assert!((v(1, 6, 1, 0.0, on) - (0.25 + 0.5 / (1.0 + 6.0 * crate::DISCOUNT))).abs() < 1e-12, "half speed past the line: {}", v(1, 6, 1, 0.0, on));
+        assert_eq!((v(6, 1, 2, 0.0, off), v(6, 2, 2, 0.0, off)), (0.5, 0.5), "today: their marker is flat when I out-weigh");
+        assert!(v(6, 1, 2, 0.0, on) > v(6, 2, 2, 0.0, on) && v(6, 2, 2, 0.0, on) > 0.5, "their marker: {} vs {}", v(6, 1, 2, 0.0, on), v(6, 2, 2, 0.0, on));
+        assert_eq!(v(6, 1, 1, 0.0, on), v(6, 1, 1, 0.0, off), "my marker, I out-weigh: unchanged");
+        assert_eq!(v(1, 6, 2, 0.0, on), v(1, 6, 2, 0.0, off), "their marker, they out-weigh: unchanged");
     }
 
     /// RED-1 (mission-play step 2): my unit holds the one marker, theirs is far
