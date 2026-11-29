@@ -265,7 +265,27 @@ fn presence_weighted(
     let Some(needed) = activations_needed(state, statics, i, obj_pos, rc) else {
         return 0.0;
     };
+    if by_points && lo.threat_in_points {
+        // `threat_in_points`: threat and wounds cancel in the wound unit, the rest is converted to points.
+        let rest = (unit_strength(state, statics, i, false, lo) - threat).max(0.0);
+        return rest * points_per_wound(state, statics, i).unwrap_or(1.0) * DISCOUNT.powf(needed as f64);
+    }
     (unit_strength(state, statics, i, by_points, lo) - threat).max(0.0) * DISCOUNT.powf(needed as f64)
+}
+
+/// `threat_in_points`: unit `i`'s Army Forge cost per wound, its static read through the roster
+/// (`state.roster.profile`, as every other static read). `None` = no statics or a woundless profile.
+fn points_per_wound(state: &State, statics: &[UnitStatic], i: usize) -> Option<f64> {
+    let s = statics.get(*state.roster.profile.get(i)?)?;
+    let max: i64 = s.wounds_max.iter().sum();
+    (max > 0).then(|| s.cost as f64 / max as f64)
+}
+
+/// A reserve's future presence in the strength unit of the presence sum: wounds, or with
+/// `threat_in_points` (and `by_points`) the same wounds converted to points.
+fn reserve_weighted(state: &State, statics: &[UnitStatic], u: usize, by_points: bool, lo: LeafOpts) -> f64 {
+    let r = reserve_presence(state, u);
+    if by_points && lo.threat_in_points { r * points_per_wound(state, statics, u).unwrap_or(1.0) } else { r }
 }
 
 /// `AiMissionEval._objective_p` ai_mission_eval.gd:415-431 — the soft control
@@ -350,7 +370,7 @@ fn objective_p_roles(
     let (mut mine, mut theirs) = (0.0f64, 0.0f64);
     for u in 0..state.units() {
         let p = presence_weighted(state, statics, u, obj.pos, threat_of(incoming, u), by_points, lo, rc)
-            + reserve_presence(state, u);
+            + reserve_weighted(state, statics, u, by_points, lo);
         if state.player[u] == player { mine += p } else { theirs += p }
     }
     if mine + theirs <= 0.0 {
@@ -884,6 +904,35 @@ mod tests {
         assert!((off - 10.0 / 19.0).abs() < 1e-9, "OFF reads whole wounds, got {off}");
         assert!(on < off, "the remainder must lower the holder's share: on {on} vs off {off}");
         assert!((on - 9.4 / 18.4).abs() < 1e-9, "ON share, got {on}");
+    }
+
+    /// F1 (T-A1): the levy/tank fixture with 4 expected wounds on the levy. With `threat_in_points` the
+    /// threat comes off the levy's 10 wounds first, then the points weighting: 100 * 6/10 = 60 of 660.
+    /// Without it 4 "wounds" come off 100 points: 96 of 696. The wounds arm reads 6/15 = 0.4.
+    /// T-A2: the same fixture with the statics in the other order and the roster pointing at them
+    /// (`profile = [1, 0]`) prices the same 60/660: the cost is read through the roster, not the slot.
+    #[test]
+    fn threat_in_points_subtracts_wounds_before_the_points_weighting() {
+        let mut st = marker_state(
+            &[U("p1_0_a", 1, 0.0, 1, false, false), U("p2_0_a", 2, 0.0, 9, false, false)],
+            0, 4,
+        );
+        st.wounds[0] = vec![1; 10];
+        let levy = UnitStatic { cost: 100, wounds_max: vec![1; 10], ..Default::default() };
+        let tank = UnitStatic { cost: 600, wounds_max: vec![9], ..Default::default() };
+        let statics = [levy.clone(), tank.clone()];
+        let inc = [4.0, 0.0];
+        let on = LeafOpts { threat_in_points: true, ..LeafOpts::default() };
+        let at = |st: &crate::state::State, s: &[UnitStatic], pts, lo| super::score_hand_variant_pts(st, s, 1, &inc, 0, pts, lo);
+        assert!((at(&st, &statics, true, LeafOpts::default()) - 96.0 / 696.0).abs() < 1e-9, "OFF is today's mix");
+        assert!((at(&st, &statics, false, on) - 0.4).abs() < 1e-9, "the wounds arm ignores the knob");
+        let fixed = at(&st, &statics, true, on);
+        assert!((fixed - 60.0 / 660.0).abs() < 1e-9, "T-A1: threat in wounds, then points: got {fixed}");
+        st.roster = std::rc::Rc::new(crate::state::Roster {
+            keys: st.roster.keys.clone(), index: st.roster.index.clone(), profile: vec![1, 0],
+        });
+        let swapped = at(&st, &[tank, levy], true, on);
+        assert_eq!(swapped.to_bits(), fixed.to_bits(), "T-A2: the cost must follow the roster, not the slot");
     }
 
     /// S02 helper: one arm with the points weighting composed on top.
@@ -1434,6 +1483,11 @@ mod tests {
         st.dormant[1] = true;
         st.dormant_wounds[1] = vec![6];
         assert_eq!(super::reserve_presence(&st, 1), 6.0 * 0.5 * 3.0 / 4.0);
+        // F1: with `threat_in_points` the reserve joins a points sum in points (300 pts / 6 wounds).
+        let statics = [UnitStatic::default(), UnitStatic { cost: 300, wounds_max: vec![6], ..Default::default() }];
+        let on = LeafOpts { threat_in_points: true, ..LeafOpts::default() };
+        assert_eq!(super::reserve_weighted(&st, &statics, 1, true, LeafOpts::default()), 2.25, "OFF: wounds");
+        assert_eq!(super::reserve_weighted(&st, &statics, 1, true, on), 2.25 * 50.0, "ON: points");
         assert!(hand(&st, 2) > before, "the arriving reserve lifts its side's control share");
         assert_eq!(hand(&st, 2) + hand(&st, 1), 1.0 + 0.0, "a zero-sum pair");
     }
