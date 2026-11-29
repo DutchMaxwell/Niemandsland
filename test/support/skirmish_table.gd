@@ -330,6 +330,13 @@ func scout_phase(placed: Array) -> void:
 		"human_placed": seen, "objectives": [], "seed": 5}
 
 
+## The guided solo deployment's MAIN phase with the human on turn (`placed` already on record), the AI side out.
+func main_phase(placed: Array) -> void:
+	scout_phase(placed)
+	main._solo_deploy_fsm["phase"] = "main"
+	main._solo_deploy_fsm["ai_out"] = true
+
+
 ## The human's "✓ Unit placed" in the guided deployment; true when the placement was taken (the unit is on record).
 func deploy_done(gu: GameUnit) -> bool:
 	main._solo_deploy_human_done_one()
