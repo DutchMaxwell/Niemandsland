@@ -103,6 +103,7 @@ fn two_units() -> (nml_core::State, Vec<UnitStatic>) {
         vs_mark_round: vec![-1; 2],
         hit_and_run_round: vec![-1; 2],
         moved_round: vec![-1; 2],
+        act_moved_round: vec![-1; 2],
         delayed_action_round: vec![-1; 2],
         coordinate_via_round: vec![-1; 2],
         reckless_rolled_round: vec![-1; 2],

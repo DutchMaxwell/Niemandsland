@@ -342,6 +342,46 @@ func test_the_unit_pair_is_one_control() -> void:
 	assert_int(second.border_width_left + second.corner_radius_top_left).is_equal(0)
 
 
+## Gap review 29.11. (sheet 03): the picture's tag "BIOME REFERENCE · EXAMPLE ARRANGEMENT" is the sheet's mono line, 14 px,
+## 22 px in and 16 px down (red before: 10 px Inter at 20 / 18).
+func test_the_hero_tag_is_the_sheets_mono_line() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	var tag := dialog.find_child("HeroTag", true, false) as Label
+	assert_object(tag).override_failure_message("no hero tag").is_not_null()
+	if tag == null:
+		return
+	assert_object(tag.get_theme_font("font")).is_same(HouseStyle.mono())
+	assert_int(tag.get_theme_font_size("font_size")).is_equal(14)
+	assert_that(tag.position).is_equal(Vector2(22, 16))
+
+
+## Gap review 29.11. (sheet 03): a system card's family line (GRIMDARK, FANTASY) is tracked as the sheet's .fam (0.14em,
+## 2 px at 13 px); it stood untracked (red before: the plain Inter).
+func test_the_system_family_is_tracked() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	var family := dialog.find_child("Family", true, false) as Label
+	assert_object(family).override_failure_message("no family line").is_not_null()
+	if family == null:
+		return
+	var font := family.get_theme_font("font") as FontVariation
+	assert_int(font.spacing_glyph if font != null else 0).is_equal(2)
+
+
+## Gap review 29.11. (sheet 03): the biome's name and line over the rail's picture stood about 20 px high - they stand on
+## the picture's foot, 16 px up, 22 px in (red before: the caption box filled from its top).
+func test_the_hero_caption_stands_on_the_pictures_foot() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	var caption := dialog.find_child("HeroCaption", true, false) as VBoxContainer
+	assert_object(caption).override_failure_message("no hero caption").is_not_null()
+	if caption == null:
+		return
+	var hero := caption.get_parent() as Control
+	var last := caption.get_child(caption.get_child_count() - 1) as Control
+	var foot := hero.get_global_rect().end.y - last.get_global_rect().end.y
+	assert_float(foot).override_failure_message("the caption ends %d px above the foot" % int(foot)).is_equal(16.0)
+	assert_float(caption.offset_left).is_equal(22.0)
+
+
 ## Gap review 29.11. (sheet 03): the footprint drawing stood about 182 x 122 px; the sheet draws the board 210 x 140 with
 ## its labels in mono (red before: 38 px of the box kept for the labels).
 func test_the_footprint_board_is_the_sheets_size() -> void:

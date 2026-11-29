@@ -548,6 +548,8 @@ pub fn cond_met(c: &CondAp, t: &CondApTarget, is_charging: bool, dist_in: f64, m
         "ranged_within" => !melee && c.within_in > 0.0 && dist_in >= 0.0 && dist_in <= c.within_in,
         "over_half_range" => !melee && t.weapon_range_in > 0.0 && dist_in >= 0.0 && dist_in > t.weapon_range_in / 2.0,
         "def_5_6" => t.defense >= 5,
+        // Army books 3.6.1 (Fragment): the target's Defense value is 4+, 5+ or 6+.
+        "def_4_6" => t.defense >= 4,
         "above_half_strength" => t.above_half_strength,
         "shaken_or_fatigued" => t.shaken_or_fatigued,
         // Rules 3.6 (SHO-09b): MOST of the target's models stand within 1" of terrain.
@@ -604,6 +606,7 @@ pub fn cond_ap_why(condition: &str) -> &'static str {
     match condition {
         "over_half_range" => " (target beyond half the weapon's range)",
         "def_5_6" => " (target defends on 5+ or 6+)",
+        "def_4_6" => " (target defends on 4+ to 6+)",
         "above_half_strength" => " (target is above half strength)",
         "shaken_or_fatigued" => " (target is Shaken or Fatigued)",
         "near_terrain" => " (target stands within 1\" of terrain)",
@@ -879,7 +882,7 @@ pub fn profile_ev(
         !pierce
             && def.guarded
             && guarded_over_in > 0.0
-            && dist_in > guarded_over_in
+            && def.guarded_gap_open(dist_in, guarded_over_in)
             && !def.sturdy_boost_gates_guarded,
         def.def_floor(),
     );

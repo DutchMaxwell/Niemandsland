@@ -32,7 +32,7 @@ const UNTWINNED: &[(&str, &str, &str)] = &[
     ("dice.rs", r#"takedown_pick_line(p, def_owner"#, "twin"),
     ("dice.rs", r#"takedown_pick_line(p, def_owner"#, "twin"),
     ("dice.rs", r#"{bane_rule}: {def_owner} — {} successful save(s)"#, "silent"),
-    ("dice.rs", r#"{rule}: {def_owner} charged from over {}in — +1 "#, "twin"),
+    ("dice.rs", r#"{rule}: {def_owner} {} — +1 Defense"#, "twin"),
     ("dice.rs", r#"{}: Takedown on {}'s volley"#, "silent"),
     ("dice.rs", r#"{}: bonus hits on unmodified 6s"#, "twin"),
     ("dice.rs", r#"{}: charge — unmodified 1s take +1 wound at any "#, "silent"),

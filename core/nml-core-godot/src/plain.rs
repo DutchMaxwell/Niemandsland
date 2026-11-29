@@ -394,6 +394,7 @@ pub struct StepLedger {
     pub mind_control_moved_round: i64,
     pub growth_strike_round: i64,
     pub piercing_spot_round: i64,
+    pub act_moved_round: i64,
 }
 
 impl StepLedger {
@@ -408,6 +409,7 @@ impl StepLedger {
             mind_control_moved_round: dint(d, "mind_control_moved_round", -1),
             growth_strike_round: dint(d, "growth_strike_round", -1),
             piercing_spot_round: dint(d, "piercing_spot_round", -1),
+            act_moved_round: dint(d, "act_moved_round", -1),
         }
     }
 
@@ -421,6 +423,7 @@ impl StepLedger {
         st.mind_control_moved_round[ui] = self.mind_control_moved_round;
         st.growth_strike_round[ui] = self.growth_strike_round;
         st.piercing_spot_round[ui] = self.piercing_spot_round;
+        st.act_moved_round[ui] = self.act_moved_round;
     }
 }
 
@@ -551,6 +554,7 @@ pub fn build_state(
         vs_mark_round: vec![-1; n],
         hit_and_run_round: vec![-1; n],
         moved_round: vec![-1; n],
+        act_moved_round: vec![-1; n],
         delayed_action_round: vec![-1; n],
         coordinate_via_round: vec![-1; n],
         reckless_rolled_round: vec![-1; n],
@@ -1460,17 +1464,19 @@ mod tests {
         let sl = super::StepLedger {
             versatile_pick_round: 3, versatile_pick_mode: 2, reckless_rolled_round: 4, reckless_ap_round: 5, reckless_backfire_round: 6,
             retreating_strike_round: 7, mind_control_moved_round: 8, growth_strike_round: 9, piercing_spot_round: 10,
+            act_moved_round: 11,
         };
         sl.apply(&mut st, 0);
         let got = (st.versatile_pick_round[0], st.versatile_pick_mode[0], st.reckless_rolled_round[0], st.reckless_ap_round[0],
             st.reckless_backfire_round[0], st.retreating_strike_round[0], st.mind_control_moved_round[0], st.growth_strike_round[0],
             st.piercing_spot_round[0]);
         assert_eq!(got, (3, 2, 4, 5, 6, 7, 8, 9, 10));
+        assert_eq!(st.act_moved_round[0], 11, "R2: the own-activation move stamp lands too");
         // The all-default ledger is what a fresh capture already holds: applying it changes nothing.
         let mut fresh = before.clone();
         super::StepLedger { versatile_pick_round: -1, versatile_pick_mode: 0, reckless_rolled_round: -1, reckless_ap_round: -1,
             reckless_backfire_round: -1, retreating_strike_round: -1, mind_control_moved_round: -1, growth_strike_round: -1,
-            piercing_spot_round: -1 }.apply(&mut fresh, 0);
+            piercing_spot_round: -1, act_moved_round: -1 }.apply(&mut fresh, 0);
         assert_eq!(fresh.versatile_pick_round, before.versatile_pick_round);
         assert_eq!(fresh.reckless_rolled_round, before.reckless_rolled_round);
         assert_eq!(fresh.piercing_spot_round, before.piercing_spot_round);

@@ -832,10 +832,39 @@ pub struct Ctx {
     /// `State::round`, stamped by `ctx_live`; the stationary alias reads
     /// only while they differ (main.gd:5700-5701). Template default -1.
     pub moved_round: i64,
+    /// Lead ruling R2: `State::act_moved_round` (the unit's own-activation move), stamped by `ctx_live` beside `moved_round`.
+    pub act_moved_round: i64,
     pub round: i64,
 }
 
 impl Ctx {
+    /// Army-book edition 3.6.1 (`acts::PENDING_EPOCH_EDITION_361`): the defensive army rules hold "as long as they haven't
+    /// activated and moved during their activation this round" instead of "when shot/charged from over 9"/6" away" - ONE
+    /// source for that test: the unit's last move made during its OWN activation (`act_moved_round`, lead ruling R2: a
+    /// consolidation in another unit's activation, a push or a fall does not count) is not this round.
+    pub fn unmoved_this_round(&self) -> bool {
+        self.act_moved_round != self.round
+    }
+
+    /// Does the Guarded family's +1 Defense open for an attack from `gap_in` (`gate_in` = its over-X gate)? Below 3.6.1
+    /// the gap must clear the gate; from it, the unit must not have activated and moved this round (any gap).
+    pub fn guarded_gap_open(&self, gap_in: f64, gate_in: f64) -> bool {
+        if rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361) {
+            self.unmoved_this_round()
+        } else {
+            gap_in > gate_in
+        }
+    }
+
+    /// The Guarded line's reason: the old over-X gap, or (3.6.1) the unit's not-moved state.
+    pub fn guarded_why(&self, verb: &str, gate_in: f64) -> String {
+        if rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361) {
+            "has not activated and moved this round".to_string()
+        } else {
+            format!("{verb} from over {}\"", gate_in as i64)
+        }
+    }
+
     /// Does a bypass (Bane, Rending, Unstoppable, ...) skip this unit's ignore roll? From `EPOCH_82_IGNORE_BY_NAME` only a roll of the
     /// group named Regeneration is skipped, so a unit whose ignore rules carry other names still rolls the bypassed wounds. Below it
     /// (and for a unit with no roll at all, where the answer changes nothing) the bypass skips the whole folded roll, as it always did.
@@ -4121,6 +4150,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         held: false,
         // Wave 4 (port-entrenched) — the table's own default (never moved).
         moved_round: -1,
+        act_moved_round: -1,
         round: 0,
         // Wave 4 (port-quick-readjustment) — the opt-out stamped off the
         // NAME's own registry param (see Ctx::quick_readjustment), only
