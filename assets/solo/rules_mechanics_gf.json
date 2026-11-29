@@ -1451,6 +1451,17 @@
     "ap_bonus": 1,
     "hit_bonus": 1,
     "pick_one": true
+   },
+   "next": {
+    "since_epoch": 110,
+    "primitive": "Versatile Attack",
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 1,
+     "hit_bonus": 1,
+     "pick_one": true,
+     "closest": true
+    }
    }
   },
   "Spell Resistance": {
@@ -10951,7 +10962,32 @@
      "hit_bonus": 1,
      "over_in": 9,
      "pick_one": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Versatile Attack",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 1,
+      "hit_bonus": 1,
+      "over_in": 9,
+      "pick_one": true,
+      "closest": true
+     }
     }
+   },
+   "Enhanced Versatile Warrior": {
+    "primitive": "Versatile Attack",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 1,
+     "hit_bonus": 1,
+     "pick_one": true,
+     "no_gate_v36": true,
+     "upgrades": "Versatile Warrior"
+    },
+    "since_epoch": 110
    }
   },
   "watch_prime_brothers": {
@@ -11195,7 +11231,32 @@
      "hit_bonus": 1,
      "over_in": 9,
      "pick_one": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Versatile Attack",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 1,
+      "hit_bonus": 1,
+      "over_in": 9,
+      "pick_one": true,
+      "closest": true
+     }
     }
+   },
+   "Enhanced Versatile Warrior": {
+    "primitive": "Versatile Attack",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 1,
+     "hit_bonus": 1,
+     "pick_one": true,
+     "no_gate_v36": true,
+     "upgrades": "Versatile Warrior"
+    },
+    "since_epoch": 110
    }
   },
   "wolf_brothers": {
@@ -12673,6 +12734,7 @@
   "giant_tribes_war_disciples": {},
   "ogres": {},
   "havoc_dwarves": {},
-  "havoc_warriors": {}
+  "havoc_warriors": {},
+  "duchies_of_vinci": {}
  }
 }
