@@ -491,6 +491,22 @@ EDITION_361_PARAMS = {
     # Core rules 3.6.1 Immobile: "may not move or be moved" - Mind Control and pushes skip it (`UnitStatic::unmovable`).
     ("gf", "Immobile"): {"unmovable": True},
     ("aof", "Immobile"): {"unmovable": True},
+    # The Shrouding family holds only while the unit has not activated and moved this round (3.6.0: unconditional); the
+    # Enhanced forms read "always -4"/-2"" (3.6.0: -8"/-4"), so their next rows carry the base numbers and no `unmoved`.
+    ("gf", "Ranged Shrouding"): {"unmoved": True},
+    ("aof", "Ranged Shrouding"): {"unmoved": True},
+    ("gf", "Melee Shrouding"): {"unmoved": True},
+    ("aof", "Melee Shrouding"): {"unmoved": True},
+    ("gf", "Shrouded"): {"unmoved": True},
+    ("aof", "Shrouded"): {"unmoved": True},
+    ("gf", "Shadowborn"): {"unmoved": True},
+    ("aof", "Shadowborn"): {"unmoved": True},
+    ("gf", "Darkborn"): {"unmoved": True},
+    ("aof", "Wild Veil"): {"unmoved": True},
+    ("gf", "Enhanced Darkborn"): {"range_penalty_in": 4, "melee_move_penalty_in": 2},
+    ("gf", "Enhanced Shadowborn"): {"range_penalty_in": 4, "melee_move_penalty_in": 2},
+    ("aof", "Enhanced Shadowborn"): {"range_penalty_in": 4, "melee_move_penalty_in": 2},
+    ("aof", "Enhanced Wild Veil"): {"range_penalty_in": 4, "melee_move_penalty_in": 2},
 }
 
 # Army-book edition 3.6.1: rows a 3.6.1 book carries that no catalogue row had (a dead name on a 3.6.1 import), added
@@ -524,6 +540,14 @@ for _s, _f in (("gf", "watch_brothers"), ("gf", "watch_prime_brothers"), ("aof",
     EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Versatile Warrior")] = {
         "primitive": "Versatile Attack", "rated": False, "book_version": "3.6.1",
         "params": {"ap_bonus": 1, "hit_bonus": 1, "pick_one": True, "no_gate_v36": True, "upgrades": "Versatile Warrior"}}
+# Shrouded / Enhanced Shrouded rows a 3.6.1 book carries without one (the Shrouded shape; the Enhanced form always).
+_SHROUD = {"range_penalty_in": 4, "floor_in": 6, "melee_move_penalty_in": 2, "melee_floor_in": 6}
+EDITION_361_NEW_ROWS[("gf", "voidspace_stalkers", "Shrouded")] = {
+    "primitive": "Ranged Shrouding", "rated": False, "book_version": "3.6.1", "params": dict(_SHROUD, unmoved=True)}
+for _s, _f in (("gf", "dark_brothers"), ("gf", "dark_prime_brothers"), ("gf", "voidspace_stalkers"), ("aof", "shadow_stalkers"),
+               ("aof", "wood_elves")):
+    EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Shrouded")] = {
+        "primitive": "Ranged Shrouding", "rated": False, "book_version": "3.6.1", "params": dict(_SHROUD)}
 # Enhanced Piercing Warrior ("always AP(+1)"): the Enhanced Havocbound shape.
 for _s, _f in (("gf", "havoc_brothers"), ("aof", "havoc_dwarves"), ("aof", "havoc_warriors")):
     EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Piercing Warrior")] = {
