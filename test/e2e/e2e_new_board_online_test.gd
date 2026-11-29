@@ -1,8 +1,8 @@
 extends GdUnitTestSuite
-## GEN-19 online (maintainer 29.11.): "New board" needs both players. The table that presses it sends the drawn board
+## New board online (maintainer ruling 29.11.): "New board" needs both players. The table that presses it sends the drawn board
 ## (record + its layout) as the live command `propose_new_board` and keeps its own board until the other table answers;
-## the other table checks it may (no unit deployed), asks its player, lays the record through the join's door (GEN-11
-## digest check, GEN-15 layout fallback) and answers `confirm_new_board` with the digest it laid; the proposer then lays
+## the other table checks it may (no unit deployed), asks its player, lays the record through the join's door (the
+## digest check, the layout fallback) and answers `confirm_new_board` with the digest it laid; the proposer then lays
 ## its record and compares the digests. "Not now" (or a refusal) answers `decline_new_board`: both boards stay.
 ## Real: the main scene on the online seat (the WireNet transport, the command door), the board's release door, the core.
 
