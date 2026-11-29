@@ -40,7 +40,8 @@ func open(host: Node, dir := "") -> void:
 	(parts["close"] as Button).pressed.connect(close)
 	HouseStyle.sheet_close_box(parts["close"] as Button)
 	var body := parts["body"] as VBoxContainer
-	body.add_child(_text("Open a saved game", HouseStyle.BODY, HouseStyle.FONT_PAGE_TITLE, HouseStyle.font(500)))
+	body.add_child(_text("Open a saved game", HouseStyle.BODY, HouseStyle.FONT_PAGE_TITLE,
+		HouseStyle.font(500, HouseStyle.FONT_PAGE_TITLE)))
 	# Sheet 09 .top: eyebrow and title stacked beside the close box (8 px apart), not under its 44 px row.
 	var header := body.get_child(0) as HBoxContainer
 	var head := VBoxContainer.new()

@@ -30,6 +30,8 @@ var _news_picture: TextureRect
 var _news_shown := false   # the release notes have cards
 var _scroll: ScrollContainer
 var _main: VBoxContainer
+var _actions: VBoxContainer
+var _resume_air: Control   # sheet 01: 20 px from the Continue card to the first row (5 + 10 + 5 of separation)
 var _footer: HBoxContainer
 var _masthead: HBoxContainer
 var _route_body: VBoxContainer
@@ -97,10 +99,10 @@ class Action extends Button:
 
 	## Row titles stand at weight 500, the main action (the gold row, Continue) at 600: hierarchy without a new colour.
 	func title_font() -> Font:
-		return HouseStyle.font(600 if primary else 500)
+		return HouseStyle.font(600 if primary else 500,22)
 
 	func refresh_style() -> void:
-		custom_minimum_size = Vector2(0,54 if description.is_empty() else 76 if primary else 64)
+		custom_minimum_size = Vector2(0,56 if description.is_empty() else 76 if primary else 64)   # sheet 01: Continue 56
 		if key_cap != null:
 			key_cap.visible = primary
 		for state in ["normal","hover","pressed","focus"]:
@@ -176,7 +178,7 @@ func _ready() -> void:
 	welcome_kicker = _label("WELCOME TO NIEMANDSLAND",14,HouseStyle.ACCENT,HouseStyle.eyebrow_font())
 	_main.add_child(welcome_kicker)
 	welcome = _label("Your first table awaits.",44,HouseStyle.INK)
-	welcome.add_theme_font_override("font",HouseStyle.font(500))
+	welcome.add_theme_font_override("font",HouseStyle.font(500,44))
 	_main.add_child(welcome)
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 18
@@ -204,7 +206,7 @@ func _ready() -> void:
 	text.add_theme_constant_override("separation",4)
 	head.add_child(text)
 	text.add_child(_label("LATEST SAVE",14,HouseStyle.MUTED,HouseStyle.eyebrow_font()))
-	save_name = _label("",26,HouseStyle.INK)
+	save_name = _label("",26,HouseStyle.INK,HouseStyle.font(500,26))   # sheet 01 .cont .name: 26 px at 500
 	save_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var name_row := MarginContainer.new()   # 6 px between the kicker and the name (4 of separation, 2 of margin)
 	name_row.add_theme_constant_override("margin_top",2)
@@ -220,9 +222,12 @@ func _ready() -> void:
 	cont.key_hint = "Enter"
 	cont.custom_minimum_size.y = 54
 	saved.add_child(cont)
+	_resume_air = Control.new()
+	_resume_air.custom_minimum_size.y = 10
+	_main.add_child(_resume_air)
 	var actions := VBoxContainer.new()
 	actions.name = "MenuButtons"
-	actions.add_theme_constant_override("separation",5)
+	_actions = actions
 	_main.add_child(actions)
 	var start := _action("StartBattleBtn","Prepare a new table","Choose a game system, a biome and a size",_icon(&"table"),false,true)
 	start.key_hint = "Enter"
@@ -294,7 +299,7 @@ func _build_news_card() -> void:
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(column)
 	_news_eyebrow = _label("",14,HouseStyle.ACCENT,HouseStyle.eyebrow_font())
-	_news_title = _label("",18,HouseStyle.INK,HouseStyle.font(500))
+	_news_title = _label("",18,HouseStyle.INK,HouseStyle.font(500,18))
 	_news_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation",4)
@@ -497,6 +502,9 @@ func _slide_route(opening: bool) -> void:
 func set_save(info: Dictionary) -> void:
 	resume.visible = not info.is_empty()
 	buttons.ContinueBtn.visible = resume.visible
+	_resume_air.visible = resume.visible
+	# The rows' pitch of the sheets: 64 px under the Continue card (01), 64 + 4 under the gold row (01b).
+	_actions.add_theme_constant_override("separation",0 if resume.visible else 4)
 	welcome_kicker.text = "WELCOME BACK" if resume.visible else "WELCOME TO NIEMANDSLAND"
 	welcome.text = "Back to the table." if resume.visible else "Your first table awaits."
 	if resume.visible:
