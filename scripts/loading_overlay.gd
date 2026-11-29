@@ -380,8 +380,8 @@ func set_stage(text: String) -> void:
 ## Full mode: a row of marks under the subtitle, one per stage name; the first is the one in hand. The plain overlay
 ## (no names) shows none.
 func set_stages(names: PackedStringArray) -> void:
-	if compact or _subtitle == null or names.is_empty():
-		return
+	if compact or _subtitle == null or names.is_empty() or names == _stage_names:
+		return   # the hand-over names them at once; the table's gate names the same ones again
 	_stage_names = names
 	var row := HBoxContainer.new()
 	row.name = "StageMarks"

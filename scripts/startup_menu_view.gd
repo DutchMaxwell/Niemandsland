@@ -30,6 +30,8 @@ var _news_picture: TextureRect
 var _news_shown := false   # the release notes have cards
 var _scroll: ScrollContainer
 var _main: VBoxContainer
+var _actions: VBoxContainer
+var _resume_air: Control   # sheet 01: 20 px from the Continue card to the first row (5 + 10 + 5 of separation)
 var _footer: HBoxContainer
 var _masthead: HBoxContainer
 var _route_body: VBoxContainer
@@ -100,7 +102,7 @@ class Action extends Button:
 		return HouseStyle.font(600 if primary else 500)
 
 	func refresh_style() -> void:
-		custom_minimum_size = Vector2(0,54 if description.is_empty() else 76 if primary else 64)
+		custom_minimum_size = Vector2(0,56 if description.is_empty() else 76 if primary else 64)   # sheet 01: Continue 56
 		if key_cap != null:
 			key_cap.visible = primary
 		for state in ["normal","hover","pressed","focus"]:
@@ -220,9 +222,12 @@ func _ready() -> void:
 	cont.key_hint = "Enter"
 	cont.custom_minimum_size.y = 54
 	saved.add_child(cont)
+	_resume_air = Control.new()
+	_resume_air.custom_minimum_size.y = 10
+	_main.add_child(_resume_air)
 	var actions := VBoxContainer.new()
 	actions.name = "MenuButtons"
-	actions.add_theme_constant_override("separation",5)
+	_actions = actions
 	_main.add_child(actions)
 	var start := _action("StartBattleBtn","Prepare a new table","Choose a game system, a biome and a size",_icon(&"table"),false,true)
 	start.key_hint = "Enter"
@@ -497,6 +502,9 @@ func _slide_route(opening: bool) -> void:
 func set_save(info: Dictionary) -> void:
 	resume.visible = not info.is_empty()
 	buttons.ContinueBtn.visible = resume.visible
+	_resume_air.visible = resume.visible
+	# The rows' pitch of the sheets: 64 px under the Continue card (01), 64 + 4 under the gold row (01b).
+	_actions.add_theme_constant_override("separation",0 if resume.visible else 4)
 	welcome_kicker.text = "WELCOME BACK" if resume.visible else "WELCOME TO NIEMANDSLAND"
 	welcome.text = "Back to the table." if resume.visible else "Your first table awaits."
 	if resume.visible:

@@ -1138,7 +1138,7 @@ pub const EPOCH_107_RUIN_LEDGES: u32 = 107;
 ///   on the target: 2 hits of Blast(3) over two units with room are 3 + 3, not 4 + 2; the remainder goes where the target's
 ///   owner picks (29b). A single hit, or no neighbour, lands as before. Only where a book spreads Blast (the skirmish books).
 pub const EPOCH_108_BLAST_EVEN: u32 = 108;
-/// The EPOCH 109 BATCH (plan SKIRMISH-CATALOGUE): the change that sat behind the `PENDING_EPOCH_SKIRMISH_SHOT_MODS` (109)
+/// The EPOCH 109 BATCH (the skirmish catalogue, first rows): the change that sat behind the `PENDING_EPOCH_SKIRMISH_SHOT_MODS` (109)
 /// placeholder is now one frozen constant, and `CURRENT_RULES_EPOCH` is bumped to 109 in the same change. Records stamped 108
 /// or below replay byte-exact. The recorder mirror (`act_recorder.gd`) stamps 109 in the same change.
 /// - SKIRMISH_SHOT_MODS: the skirmish catalogues (`rules_mechanics_gff/aofs.json`) had no primitive for Precision Charge
