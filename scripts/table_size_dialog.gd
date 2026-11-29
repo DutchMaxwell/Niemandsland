@@ -37,6 +37,7 @@ const TICK_DISC := "<svg xmlns='http://www.w3.org/2000/svg' width='48' height='4
 	+ "stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/></svg>"
 ## Preview images keep the diorama's file names (assets/ui/table_setup/<name>.webp).
 const PREVIEW_FILE := {"temperate_grassland":"grassland"}
+static var _family: FontVariation = null
 var selected_biome := "urban_ruins"
 ## The game system the table is set up for (GameSystem.IDS): it filters the biomes on offer (assets/terrain_systems.json).
 var selected_system := GameSystem.DEFAULT_ID
@@ -584,6 +585,8 @@ func _add_system_cards() -> void:
 		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.add_child(column)
 		var family := _label("GRIMDARK" if id.begins_with("gf") else "FANTASY",13,HouseStyle.MUTED)
+		family.name = "Family"
+		family.add_theme_font_override("font",_family_font())   # sheet 03 .sys .fam: tracked 0.14em
 		column.add_child(family)
 		var system_name := _label(GameSystem.label(id),14)
 		column.add_child(system_name)
@@ -1049,6 +1052,15 @@ func _grow(controls: Array, cap: float, usable: float) -> void:
 			over = height
 	for control in controls:
 		control.custom_minimum_size.y = floorf(fits)
+
+
+## The system family's caps (GRIMDARK, FANTASY): Inter at 400 with 2 px between glyphs (sheet 03 .sys .fam, 0.14em at 13 px).
+static func _family_font() -> Font:
+	if _family == null:
+		_family = FontVariation.new()
+		_family.base_font = FONT
+		_family.spacing_glyph = 2
+	return _family
 
 
 func _label(value: String, font_size: int, color := HouseStyle.INK, wrap := false) -> Label:

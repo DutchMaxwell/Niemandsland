@@ -340,3 +340,15 @@ func test_the_unit_pair_is_one_control() -> void:
 	var dialog := await _open(Vector2i(1920, 1080))
 	var second := (dialog._unit_segments.get_child(1) as Button).get_theme_stylebox("normal") as StyleBoxFlat
 	assert_int(second.border_width_left + second.corner_radius_top_left).is_equal(0)
+
+
+## Gap review 29.11. (sheet 03): a system card's family line (GRIMDARK, FANTASY) is tracked as the sheet's .fam (0.14em,
+## 2 px at 13 px); it stood untracked (red before: the plain Inter).
+func test_the_system_family_is_tracked() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	var family := dialog.find_child("Family", true, false) as Label
+	assert_object(family).override_failure_message("no family line").is_not_null()
+	if family == null:
+		return
+	var font := family.get_theme_font("font") as FontVariation
+	assert_int(font.spacing_glyph if font != null else 0).is_equal(2)
