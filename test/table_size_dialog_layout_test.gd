@@ -31,8 +31,9 @@ func _assert_layout(window: Vector2i) -> float:
 	var card: Control = dialog._biome_buttons.values()[0]
 	var card_aspect := card.size.x / card.size.y
 	var hero_aspect := dialog._hero.size.x / dialog._hero.size.y
-	if dialog._grid.columns == 6:   # one row of tall cards (step 83, sheet 03): the picture is at least 150 px high
-		assert_float(dialog._cards[0].size.y).override_failure_message("%s: picture %d px" % [window, int(dialog._cards[0].size.y)]).is_greater_equal(150.0)
+	if dialog._grid.columns == 6:   # one row of tall cards (step 83, sheet 03): the picture keeps its floor
+		assert_float(dialog._cards[0].size.y).override_failure_message("%s: picture %d px" % [window, int(dialog._cards[0].size.y)]) \
+			.is_greater_equal(TableSizeDialog.SIX_PHOTO_H)
 	else:
 		assert_float(card_aspect).override_failure_message("%s: biome card %.2f:1" % [window, card_aspect]).is_between(2.0, 2.8)
 	var hero_min: float = TableSizeDialog.RAIL_HERO_ASPECT if dialog._rail_body.visible else 2.2   # the rail card: sheet 03's 1.6
@@ -404,3 +405,18 @@ func test_the_footprint_board_is_the_sheets_size() -> void:
 		return
 	var board: Vector2 = dialog._footprint.call("extent")
 	assert_float(board.y).override_failure_message("board %s" % board).is_greater_equal(136.0)
+
+
+## Maintainer 29.11. (gap review: 27 px against the sheet's ~52): at 1080p the sections 01, 02 and 03 stand 38 px apart, box to
+## box, as sheet 03's .sec margin draws them; the biome row gives way and the page still does not scroll. RED on main: 14 px.
+func test_1080p_sections_keep_the_sheets_air() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	var heads: Array = dialog._headings
+	var biome_head := (heads[1][0] as Control).get_parent() as Control
+	var size_head := ((heads[2][0] as Control).get_parent() as Control).get_parent() as Control
+	var first := biome_head.get_global_rect().position.y - dialog._system_step.get_global_rect().end.y
+	var second := size_head.get_global_rect().position.y - dialog._grid.get_global_rect().end.y
+	assert_float(first).override_failure_message("01 -> 02: %d px" % int(first)).is_between(37.0, 50.0)
+	assert_float(second).override_failure_message("02 -> 03: %d px" % int(second)).is_between(37.0, 50.0)
+	assert_float(dialog._page.get_combined_minimum_size().y).override_failure_message("the page scrolls") \
+		.is_less_equal(dialog._scroll.size.y)

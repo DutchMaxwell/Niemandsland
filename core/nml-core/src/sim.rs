@@ -7338,7 +7338,7 @@ fn strike_phase_closest(
     {
         for (mi, _, att) in parts.iter_mut() {
             let over = charge_from_in > crate::combat::charge_gate_in(seams.rules_epoch);
-            if !att.versatile_no_gate && !over {
+            if !(att.versatile_no_gate || if att.versatile_closest { att.target_closest } else { over }) {
                 continue;
             }
             let prof36 = statics[next.roster.profile[*mi]].melee.iter().find(|p| p.versatile_attack);
@@ -13014,8 +13014,7 @@ fn resolve_with(
                                     + (next.reckless_backfire_round[g.ti] == next.round) as i64;
                                 // EPOCH_38_WATCHBORN_LATCH — the FIRST eligible volley decides.
                                 if rule_on(seams.rules_epoch, EPOCH_38_WATCHBORN_LATCH)
-                                    && (att.versatile_no_gate
-                                        || g.mod_d > crate::combat::LONG_RANGE_IN)
+                                    && att.versatile_gate_open(g.mod_d, crate::combat::LONG_RANGE_IN)
                                 {
                                     let shoot36 = &statics[next.roster.profile[*mi]].shoot;
                                     let prof36 = if rule_on(seams.rules_epoch, EPOCH_73_V36) {

@@ -343,6 +343,14 @@ func toast_text() -> String:
 	return "" if t == null else t.text
 
 
+## True when a brief on-screen toast (a Label under UI, e.g. a rule warning) contains `needle`.
+func toast_shows(needle: String) -> bool:
+	for c in main.get_node("UI").get_children():
+		if c is Label and (c as Label).text.contains(needle):
+			return true
+	return false
+
+
 ## O seat: a human guest (peer 2) holds slot 2 - its units' owner choices go over the wire; `timeout_s` bounds the wait.
 func seat_guest(timeout_s: float) -> void:
 	net.human_slots = [2]

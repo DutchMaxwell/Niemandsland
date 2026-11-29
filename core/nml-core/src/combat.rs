@@ -780,7 +780,7 @@ pub fn profile_ev(
     // --- Versatile Attack (ai_ev.gd:361-368) ---
     let mut versatile_ap = 0;
     let gate_in = if melee { charge_gate_in(att.rules_epoch) } else { LONG_RANGE_IN };
-    let versatile_over = att.versatile_no_gate || dist_in > gate_in;
+    let versatile_over = att.versatile_gate_open(dist_in, gate_in);
     if p.versatile_attack && versatile_over && (!melee || charging) {
         let choose_def = shielded_defense(def.defense, def.shielded_bonus(), def.def_floor());
         // EPOCH_38_WATCHBORN_LATCH — a latched activation pick rides the Ctx

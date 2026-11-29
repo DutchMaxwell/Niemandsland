@@ -2315,7 +2315,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         }
         let mut versatile_ap = 0;
         if (p.versatile_attack || att.versatile_grant)
-            && (att.versatile_no_gate || mod_dist_in > LONG_RANGE_IN)
+            && att.versatile_gate_open(mod_dist_in, LONG_RANGE_IN)
         {
             // Wave 3 — the "Vinci Tech Boost" form (`pick_one: false`,
             // stamped only under the frozen EPOCH_6_TABLE_RULES gate): BOTH
@@ -3713,8 +3713,7 @@ pub fn resolve_melee_leg_wipe(
             }
             if sh.att.versatile_latched
                 && charging
-                && (sh.att.versatile_no_gate
-                    || charge_from_in > crate::combat::charge_gate_in(sh.att.rules_epoch))
+                && sh.att.versatile_gate_open(charge_from_in, crate::combat::charge_gate_in(sh.att.rules_epoch))
                 && (p.versatile_attack || sh.att.versatile_grant)
             {
                 if !sh.att.fatigued {
