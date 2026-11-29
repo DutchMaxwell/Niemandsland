@@ -339,7 +339,7 @@ func set_news(cards: Array) -> void:
 		var release := ".".join(WhatsNewContent.version().get_slice("-",0).split(".").slice(0,3))   # "0.3.15" (sheet 01)
 		_news_eyebrow.text = (WhatsNewContent.new().text_for(locale,"title") % release).to_upper()
 		_news_title.text = str(texts.get("title",""))
-		_news_count.text = "%d highlights" % cards.size()
+		_news_count.text = count_words(cards.size(),"highlight")
 		var picture := str(first.get("image",""))
 		_news_picture.texture = load(picture) if not picture.is_empty() and ResourceLoader.exists(picture) else null
 		_news_picture.visible = _news_picture.texture != null
@@ -347,6 +347,12 @@ func set_news(cards: Array) -> void:
 
 
 ## The card stands while the main list does: not with a route panel open, not without notes.
+## "Five highlights", "One highlight" (sheet 01): a count in words up to ten, in figures above.
+static func count_words(count: int, noun: String) -> String:
+	const WORDS := ["No","One","Two","Three","Four","Five","Six","Seven","Eight","Nine","Ten"]
+	return "%s %s%s" % [WORDS[count] if count < WORDS.size() else str(count),noun,"" if count == 1 else "s"]
+
+
 func _sync_news_card() -> void:
 	news_card.visible = _news_shown and not route_panel.visible
 
@@ -588,7 +594,7 @@ func _layout() -> void:
 	_scroll.size = Vector2(minf(500,size.x-left*2),maxf(150,size.y-_scroll.position.y-140))
 	_footer.position = Vector2(left,size.y-108)
 	version.position = Vector2(left,size.y-50)
-	status.position = Vector2(size.x-450,size.y-50)
+	status.position = Vector2(size.x-64-354,size.y-50)   # sheet 01 .scene: 64 px from the right edge
 	status.size.x = 354
 	news_card.size = Vector2(NEWS_W,NEWS_H)
 	news_card.position = Vector2(size.x-64-NEWS_W,size.y-96-NEWS_H)
