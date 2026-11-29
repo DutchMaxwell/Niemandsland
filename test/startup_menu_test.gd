@@ -555,6 +555,41 @@ func test_the_hand_over_never_shows_the_engine_grey() -> void:
 	overlay.queue_free()
 
 
+## Gap review 29.11. (sheets 01, 01b): the headline, the save name and the row titles read lighter and wider than drawn.
+## The browser sets Inter's optical size from the text size (display cut from 32 px); the engine left it at 14 px. They
+## now carry it, and the save name stands at 500 as drawn (red before: no optical-size axis, the save name at 400).
+func test_the_menu_titles_use_inters_optical_size() -> void:
+	var server := TextServerManager.get_primary_interface()
+	var axes := func(font: Font) -> Dictionary:
+		return (font as FontVariation).variation_opentype if font is FontVariation else {}
+	var expected := [[_menu.view.welcome.get_theme_font("font"), 500, 32],
+		[_menu.view.save_name.get_theme_font("font"), 500, 26],
+		[_menu.view.buttons.OnlineBtn.title_font(), 500, 22]]
+	for row: Array in expected:
+		var got: Dictionary = axes.call(row[0])
+		assert_int(int(got.get(server.name_to_tag("wght"), 400))).is_equal(row[1])
+		assert_int(int(got.get(server.name_to_tag("opsz"), 14))).override_failure_message(
+			"optical size %s, drawn %d" % [got.get(server.name_to_tag("opsz"), "unset"), row[2]]).is_equal(row[2])
+
+
+## Gap review 29.11. (sheet 06b): the loading block stood low until the table's gate named its stages, then jumped up by
+## the marks' row and its air (about 100 px). The hand-over's picture carries the marks from its first frame, so the gate's
+## names move nothing (red before: the eyebrow rose by the row's height when set_stages arrived).
+func test_the_hand_over_block_does_not_move_when_the_stages_arrive() -> void:
+	var overlay: LoadingOverlay = _menu.call("_add_loading_overlay")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var before := overlay._label.global_position.y
+	overlay.set_stages(PackedStringArray(TableRevealGate.STAGES))   # what the gate does once main is up
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var moved := overlay._label.global_position.y - before
+	assert_float(moved).override_failure_message("the block moved %.0f px when the stages arrived" % moved).is_equal_approx(0.0, 0.5)
+	assert_int(overlay.find_children("StageMarks", "", true, false).size()).override_failure_message(
+		"the stage row is built twice").is_equal(1)
+	overlay.queue_free()
+
+
 ## Gap review 28.11. (06b), second half: the setup fades out onto the loading picture, not onto its own window's clear
 ## colour - the window drops its background for the fade (red before: one flat frame of (14, 22, 28) between them).
 func test_the_setup_fades_out_onto_the_loading_picture() -> void:

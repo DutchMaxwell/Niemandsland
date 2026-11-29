@@ -362,3 +362,27 @@ func test_a_board_code_pasted_into_the_rail(do_skip := not ClassDB.class_exists(
 	assert_str(GeneratedBoard.code(_layout.board)).is_equal(code)
 	var texts: Array = step.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
 	assert_array(texts).contains(["That is not a board code."])
+
+
+## Gap review 29.11. (sheet 03c): the four folded rows stood 66 px apart; the sheet draws them 52 px high, 8 apart
+## (red before: 66 px pitch, the card's padding over the Change button).
+func test_the_folded_rows_keep_the_sheets_pitch() -> void:
+	var step := _step(Vector2(6, 4))
+	if step == null:
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var rows: Array = step.get("_folded")
+	assert_float((rows[1] as Control).global_position.y - (rows[0] as Control).global_position.y).is_equal(60.0)
+	assert_float((rows[0] as Control).size.y).is_equal(52.0)
+
+
+## Gap review 29.11. (sheet 03c): the mirror switch stood after "Point Symmetry (Mirror)"; the sheet draws the switch first
+## and the words after it (red before: left-to-right layout, the switch at the end).
+func test_the_mirror_switch_comes_before_its_words() -> void:
+	var step := _step(Vector2(6, 4))
+	if step == null:
+		return
+	var mirror := step.find_child("Mirror", true, false) as CheckButton
+	assert_bool(mirror.is_layout_rtl()).override_failure_message("the switch stands after its words").is_true()
+	assert_int(mirror.text_direction).is_equal(Control.TEXT_DIRECTION_LTR)

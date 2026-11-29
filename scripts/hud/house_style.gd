@@ -140,6 +140,8 @@ const MENU_KNOB := 20            # the menu's slider knob; its groove is 8 px hi
 const H_PAGE_ROW := 56           # a page row of the settings rail (sheet 05)
 const FONT_PAGE_ROW := 19
 const ICON_PAGE_ROW := 24
+const OPSZ_MIN := 14   # Inter's optical-size axis: text at or under 14 px uses the text cut,
+const OPSZ_MAX := 32   # at or over 32 px the display cut (HouseStyle.font with a size)
 const FONT_PAGE_TITLE := 30      # "Settings" at the head of the rail
 
 # ===== Variants (theme type variations; pick one per control) =====
@@ -261,14 +263,21 @@ static func signature_rule(width: int) -> HBoxContainer:
 
 ## The shared Theme: every variant above as a type variation. Built once, reused by every window.
 ## Inter at one weight (the bundled font carries the whole weight axis): a cached FontVariation, so a title can
-## stand at 500 and a main action at 600 without a new colour.
-static func font(weight: int) -> Font:
-	if not _fonts.has(weight):
+## stand at 500 and a main action at 600 without a new colour. With `px`, the optical size follows the text size as a
+## browser sets it (font-optical-sizing: auto, the mockups): Inter's display cut from 32 px up, tighter and finer; the
+## engine leaves the axis at its 14 px default otherwise.
+static func font(weight: int, px: int = 0) -> Font:
+	var key: Variant = weight if px <= 0 else "%d@%d" % [weight, clampi(px, OPSZ_MIN, OPSZ_MAX)]
+	if not _fonts.has(key):
+		var server := TextServerManager.get_primary_interface()
 		var variation := FontVariation.new()
 		variation.base_font = load(FONT_PATH) as Font
-		variation.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): weight}
-		_fonts[weight] = variation
-	return _fonts[weight]
+		var axes := {server.name_to_tag("wght"): weight}
+		if px > 0:
+			axes[server.name_to_tag("opsz")] = clampi(px, OPSZ_MIN, OPSZ_MAX)
+		variation.variation_opentype = axes
+		_fonts[key] = variation
+	return _fonts[key]
 
 
 ## `theme()` at the menu's scale (type sizes, action height, window padding of the mockups); the windows of the

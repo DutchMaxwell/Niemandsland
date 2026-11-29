@@ -27,7 +27,8 @@ const FULL_BAR_H := 5.0
 const FULL_BOTTOM := 248      # full mode: the stage line ends 248 px above the foot, as on the rendered sheet 06
 const FULL_SUBTITLE_PX := 20
 const FULL_RULE_W := 250      # the signature rule under the small wordmark
-const LEGAL_ABOVE_BOTTOM := 50
+const LEGAL_ABOVE_BOTTOM := 28   # sheet 06 .legal: its line ends 28 px above the foot (the tip card follows it)
+const FULL_TOP := 56             # sheet 06 .brand: the small wordmark 56 px from the top
 const TIP_W := 760
 const TIP_MIN_HEIGHT := 800.0   # the tip card stays away from windows lower than this
 ## The tips of the named loading picture (one at random); a text-only change adds more.
@@ -181,7 +182,7 @@ func _place_full(box: VBoxContainer) -> void:
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.theme = HouseStyle.theme()
 	margin.add_theme_constant_override("margin_left", HouseStyle.PAD_SCREEN)
-	margin.add_theme_constant_override("margin_top", HouseStyle.PAD_SCREEN / 2)
+	margin.add_theme_constant_override("margin_top", FULL_TOP)
 	margin.add_theme_constant_override("margin_bottom", FULL_BOTTOM)
 	_content.add_child(margin)
 	var column := VBoxContainer.new()
@@ -383,8 +384,8 @@ func set_stage(text: String) -> void:
 ## Full mode: a row of marks under the subtitle, one per stage name; the first is the one in hand. The plain overlay
 ## (no names) shows none.
 func set_stages(names: PackedStringArray) -> void:
-	if compact or _subtitle == null or names.is_empty():
-		return
+	if compact or _subtitle == null or names.is_empty() or names == _stage_names:
+		return   # the hand-over names them at once; the table's gate names the same ones again
 	_stage_names = names
 	var row := HBoxContainer.new()
 	row.name = "StageMarks"

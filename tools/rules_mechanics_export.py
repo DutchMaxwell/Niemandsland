@@ -393,13 +393,35 @@ SKIRMISH_SIBLING_ROWS = {
 }
 
 
+# The skirmish catalogue batch rows (epoch 111): [system, faction or "common" (the skirmish 3.6 folder), rule, sibling,
+# epoch, placement (where the 3.6.1 books carry it: "unit" or "both" unit and weapon - read by the core's family test only),
+# the sibling's folder (it may still be the pre-3.6 name the skirmish book renamed)], one per line, each
+# a rule whose 3.6.1 skirmish text reads word for word like its sibling's (and like the 3.6.0 skirmish text where cached).
+SKIRMISH_ROWS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rules_mechanics_skirmish_rows.json")
+
+
+#: The army-book edition the batch rows were matched on (maintainer 28.11.: the game moves to 3.6.1).
+SKIRMISH_ROWS_BOOK_VERSION = "3.6.1"
+
+
+def skirmish_sibling_rows() -> dict:
+    """(system, faction, rule) -> (sibling, epoch, book_version or None = the sibling entry's own, sibling faction)."""
+    rows = {k: (sib, epoch, None, k[1]) for k, (sib, epoch) in SKIRMISH_SIBLING_ROWS.items()}
+    if os.path.exists(SKIRMISH_ROWS_FILE):
+        for s, faction, name, sib, epoch, _placement, sib_faction in load_json(SKIRMISH_ROWS_FILE):
+            rows.setdefault((s, faction, name), (sib, epoch, SKIRMISH_ROWS_BOOK_VERSION, sib_faction))
+    return rows
+
+
 def add_sibling_rows(system: str, common: dict, factions: dict, sibling_maps: dict) -> None:
     """SKIRMISH_SIBLING_ROWS: the sibling's entry plus `since_epoch`, where the registry left the skirmish row unautomated."""
-    for (s, faction, name), (sib, epoch) in SKIRMISH_SIBLING_ROWS.items():
+    for (s, faction, name), (sib, epoch, book_version, sib_faction) in skirmish_sibling_rows().items():
         if s != system:
             continue
         src = sibling_maps[sib]["common" if faction == "common" else "factions"]
-        entry = dict((src if faction == "common" else src[faction])[name], since_epoch=epoch)
+        entry = dict((src if faction == "common" else src[sib_faction])[name], since_epoch=epoch)
+        if book_version:
+            entry["book_version"] = book_version
         target = common if faction == "common" else factions.setdefault(faction, {})
         if not (target.get(name) or {}).get("primitive"):
             target[name] = entry
