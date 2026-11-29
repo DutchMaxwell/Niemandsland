@@ -1825,6 +1825,17 @@
     "params": {
      "grants": "Versatile Defense"
     }
+   },
+   "Enhanced Screened": {
+    "primitive": "Stealth",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "hit_penalty": 1,
+     "applies_charged": true,
+     "upgrades": "Screened"
+    },
+    "since_epoch": 110
    }
   },
   "chivalrous_kingdoms": {
@@ -3839,6 +3850,17 @@
     "params": {
      "grants": "Unpredictable Fighter"
     }
+   },
+   "Enhanced Screened": {
+    "primitive": "Stealth",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "hit_penalty": 1,
+     "applies_charged": true,
+     "upgrades": "Screened"
+    },
+    "since_epoch": 110
    }
   },
   "giant_tribes": {
@@ -3985,6 +4007,17 @@
     "params": {
      "bonus_hits_per_six": 1
     }
+   },
+   "Enhanced Screened": {
+    "primitive": "Stealth",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "hit_penalty": 1,
+     "applies_charged": true,
+     "upgrades": "Screened"
+    },
+    "since_epoch": 110
    }
   },
   "giant_tribes_lust_disciples": {
@@ -6063,6 +6096,19 @@
       "unmoved": true
      }
     }
+   },
+   "Enhanced Warding": {
+    "primitive": "Regeneration",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ignore_target": 6,
+     "ignore_target_spell": 4,
+     "ignore_target_spell_v36": 2,
+     "all_models": true,
+     "no_gate_v36": true
+    },
+    "since_epoch": 110
    }
   },
   "lust_disciples": {
@@ -8057,6 +8103,17 @@
     "params": {
      "place_in": 9.0
     }
+   },
+   "Enhanced Screened": {
+    "primitive": "Stealth",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "hit_penalty": 1,
+     "applies_charged": true,
+     "upgrades": "Screened"
+    },
+    "since_epoch": 110
    }
   },
   "daemons_of_lust": {
@@ -10774,6 +10831,10 @@
   "watch_prime_brothers": {},
   "voidspace_stalkers": {},
   "dark_brothers": {},
-  "dark_prime_brothers": {}
+  "dark_prime_brothers": {},
+  "machine_cults": {},
+  "titan_lords_change_disciples": {},
+  "knight_brothers": {},
+  "knight_prime_brothers": {}
  }
 }

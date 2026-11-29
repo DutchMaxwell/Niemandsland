@@ -3150,6 +3150,17 @@
     "params": {
      "grants": "Versatile Defense"
     }
+   },
+   "Enhanced Screened": {
+    "primitive": "Stealth",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "hit_penalty": 1,
+     "applies_charged": true,
+     "upgrades": "Screened"
+    },
+    "since_epoch": 110
    }
   },
   "custodian_brothers": {
@@ -7347,6 +7358,19 @@
       "unmoved": true
      }
     }
+   },
+   "Enhanced Warding": {
+    "primitive": "Regeneration",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ignore_target": 6,
+     "ignore_target_spell": 4,
+     "ignore_target_spell_v36": 2,
+     "all_models": true,
+     "no_gate_v36": true
+    },
+    "since_epoch": 110
    }
   },
   "knight_prime_brothers": {
@@ -7663,6 +7687,19 @@
       "unmoved": true
      }
     }
+   },
+   "Enhanced Warding": {
+    "primitive": "Regeneration",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ignore_target": 6,
+     "ignore_target_spell": 4,
+     "ignore_target_spell_v36": 2,
+     "all_models": true,
+     "no_gate_v36": true
+    },
+    "since_epoch": 110
    }
   },
   "lust_disciples": {
@@ -8171,6 +8208,17 @@
      "over_in": 9.0,
      "pick_one": true
     }
+   },
+   "Enhanced Screened": {
+    "primitive": "Stealth",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "hit_penalty": 1,
+     "applies_charged": true,
+     "upgrades": "Screened"
+    },
+    "since_epoch": 110
    }
   },
   "orc_marauders": {
@@ -10403,6 +10451,17 @@
     "params": {
      "bonus_hits_per_six": 1
     }
+   },
+   "Enhanced Screened": {
+    "primitive": "Stealth",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "hit_penalty": 1,
+     "applies_charged": true,
+     "upgrades": "Screened"
+    },
+    "since_epoch": 110
    }
   },
   "titan_lords_lust_disciples": {
@@ -10858,7 +10917,19 @@
      "melee_floor_in": 6,
      "unmoved": true
     },
-    "since_epoch": 110
+    "since_epoch": 110,
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4,
+      "floor_in": 6,
+      "melee_move_penalty_in": 2,
+      "melee_floor_in": 6,
+      "unmoved": true
+     }
+    }
    },
    "Enhanced Shrouded": {
     "primitive": "Ranged Shrouding",
@@ -12424,6 +12495,17 @@
     "params": {
      "place_in": 9.0
     }
+   },
+   "Enhanced Screened": {
+    "primitive": "Stealth",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "hit_penalty": 1,
+     "applies_charged": true,
+     "upgrades": "Screened"
+    },
+    "since_epoch": 110
    }
   },
   "daemons_of_lust": {
@@ -13124,6 +13206,9 @@
   "havoc_warriors": {},
   "duchies_of_vinci": {},
   "shadow_stalkers": {},
-  "wood_elves": {}
+  "wood_elves": {},
+  "ghostly_undead": {},
+  "giant_tribes_change_disciples": {},
+  "kingdom_of_angels": {}
  }
 }
