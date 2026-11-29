@@ -262,6 +262,17 @@ func test_the_change_links_are_15_px() -> void:
 		assert_int(px).is_equal(15)
 
 
+## Gap review 29.11. (sheet 03b): the folded rows 01-03 stood 60 px apart; the sheet draws them 56 px high, 10 apart
+## (red before: 60 px pitch).
+func test_the_folded_rows_keep_the_sheets_pitch() -> void:
+	var step := _step()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var rows := (step.get("left") as Control).get_children().slice(0, 3)
+	assert_float((rows[1] as Control).global_position.y - (rows[0] as Control).global_position.y).is_equal(66.0)
+	assert_float((rows[0] as Control).size.y).is_equal(56.0)
+
+
 ## Gap review 29.11. (sheets 03b, 03c): the rail's summary rows stood about 53 px apart, the sheets draw them about 40 -
 ## the rows flush, one hairline between them (red before: 53 px, the rail box's 12 px between every two rows).
 func test_the_rails_rows_stand_flush() -> void:

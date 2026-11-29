@@ -4532,6 +4532,10 @@ mod blast_choice_tests;
 mod push_choice_tests;
 
 #[cfg(test)]
+#[path = "tests/activation_dead_resolution.rs"]
+mod dead_resolution_tests;
+
+#[cfg(test)]
 mod ruin_ledge_tests {
     use super::*;
     use crate::terrain::{CellParams, Obb, PlainTerrain, Slab, TierGrid};

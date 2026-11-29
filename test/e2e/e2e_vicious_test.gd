@@ -39,7 +39,8 @@ func test_vicious_profiles_and_regeneration_ev_in_every_registered_faction() -> 
 	for system in RulesRegistry.SYSTEMS:
 		var factions: Dictionary = RulesRegistry.map_for(system).get("factions", {})
 		for faction in factions:
-			if not factions[faction].has("Vicious"):
+			# a row with since_epoch above the recorder's epoch is not live yet (the lookup hides it, as the core does)
+			if not factions[faction].has("Vicious") or RulesRegistry.lookup(system, faction, "Vicious").is_empty():
 				continue
 			covered += 1
 			var u := _unit(["Vicious"], system, faction)

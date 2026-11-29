@@ -364,17 +364,17 @@ func test_a_board_code_pasted_into_the_rail(do_skip := not ClassDB.class_exists(
 	assert_array(texts).contains(["That is not a board code."])
 
 
-## Gap review 29.11. (sheet 03c): the rail's summary rows stand flush, one hairline apart (red before: 51 px).
-func test_the_rails_rows_stand_flush() -> void:
+## Gap review 29.11. (sheet 03c): the four folded rows stood 66 px apart; the sheet draws them 52 px high, 8 apart
+## (red before: 66 px pitch, the card's padding over the Change button).
+func test_the_folded_rows_keep_the_sheets_pitch() -> void:
 	var step := _step(Vector2(6, 4))
 	if step == null:
 		return
 	await get_tree().process_frame
 	await get_tree().process_frame
-	var lines := step.find_children("*", "HBoxContainer", true, false).filter(func(n: Node) -> bool: return n.has_meta("rail_line"))
-	assert_int(lines.size()).is_equal(4)
-	var pitch: float = (lines[1] as Control).global_position.y - (lines[0] as Control).global_position.y
-	assert_float(pitch).override_failure_message("rail rows %d px apart" % int(pitch)).is_equal(SetupLayoutStep.RAIL_LINE_H + 1.0)
+	var rows: Array = step.get("_folded")
+	assert_float((rows[1] as Control).global_position.y - (rows[0] as Control).global_position.y).is_equal(60.0)
+	assert_float((rows[0] as Control).size.y).is_equal(52.0)
 
 
 ## Gap review 29.11. (sheet 03c): the mirror switch stood after "Point Symmetry (Mirror)"; the sheet draws the switch first
@@ -386,3 +386,16 @@ func test_the_mirror_switch_comes_before_its_words() -> void:
 	var mirror := step.find_child("Mirror", true, false) as CheckButton
 	assert_bool(mirror.is_layout_rtl()).override_failure_message("the switch stands after its words").is_true()
 	assert_int(mirror.text_direction).is_equal(Control.TEXT_DIRECTION_LTR)
+
+
+## Gap review 29.11. (sheet 03c): the rail's summary rows stand flush, one hairline apart (red before: 51 px).
+func test_the_rails_rows_stand_flush() -> void:
+	var step := _step(Vector2(6, 4))
+	if step == null:
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var lines := step.find_children("*", "HBoxContainer", true, false).filter(func(n: Node) -> bool: return n.has_meta("rail_line"))
+	assert_int(lines.size()).is_equal(4)
+	var pitch: float = (lines[1] as Control).global_position.y - (lines[0] as Control).global_position.y
+	assert_float(pitch).override_failure_message("rail rows %d px apart" % int(pitch)).is_equal(SetupLayoutStep.RAIL_LINE_H + 1.0)
