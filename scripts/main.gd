@@ -4693,6 +4693,8 @@ func _solo_deploy_human_done_one() -> void:
 			if not outside.is_empty():
 				_solo_show_toast("%s %s — move it, then ✓" % [(gu as GameUnit).get_name(), outside])
 				return
+	if str(_solo_deploy_fsm.get("phase", "main")) == "scout":
+		_table_warn_deployment(placed)
 	for gu in placed:
 		(_solo_deploy_fsm["human_placed"] as Dictionary)[(gu as GameUnit).unit_id] = true
 	if _solo_deploy_fsm.has("phases"):
@@ -22396,6 +22398,9 @@ func _deployment_gate_refuses_start() -> bool:
 		return true
 	var left := _units_still_on_tray(slot)
 	if left.is_empty():
+		if solo_ai_slots.is_empty():   # a hand-placed table (hot-seat, online); the guided solo deployment warns at its ✓
+			_table_warn_deployment(opr_army_manager.get_game_units_for_player(slot) if slot >= 0 \
+					else opr_army_manager.get_all_game_units())
 		_set_aside_offtable_ambush()
 		return false
 	var ai_side := false
@@ -22411,6 +22416,60 @@ func _deployment_gate_refuses_start() -> bool:
 			"Start refused — %d unit(s) still on the tray: %s. Deploy them first (%s)." % [
 				left.size(), _tray_names(left, 99), OPRApiClient.rules_cite(_solo_rules_system())], false)
 	return true
+
+
+## Warn and allow (29.11., #3864): why a hand-placed unit breaks deployment ("" = fine), in inches as the book measures:
+## fully within 12" of the own table edge (a catalogue style's zone instead when the table draws one), a Scout fully within
+## the band past that line and over the gap from enemy units that are not Scouts. A player-drawn zone is not checked.
+func table_deploy_break(gu: GameUnit) -> String:
+	var slot := int(gu.unit_properties.get("player_id", 1))
+	var flipped := terrain_overlay != null and bool(terrain_overlay.deployment_colors_flipped)
+	var neg_z := (slot == 1) != flipped
+	if not solo_ai_slots.is_empty() and solo_controller != null and slot == solo_controller.human_slot:
+		neg_z = _solo_human_zone_is_neg_z()
+	var scout := SoloController.unit_has_scout(gu)
+	if scout and SoloController.scout_gap_in() > 0.0:
+		for e in opr_army_manager.get_game_units_for_player(3 - slot):
+			var eu := e as GameUnit
+			if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_has_scout(eu) \
+					or SoloController.unit_in_reserve(eu) or _unit_is_off_table(eu, _table_rect()):
+				continue
+			var gap := solo_controller.nearest_melee_gap_in(gu, eu)
+			if gap <= SoloController.scout_gap_in():
+				return "stands %.1f\" from %s — Scouts deploy over %d\" from enemy units that are not Scouts" % [
+					gap, eu.get_name(), int(SoloController.scout_gap_in())]
+	var kind: int = terrain_overlay.current_deployment_type if terrain_overlay != null else 0
+	if kind == 2:   # terrain_overlay DeploymentType.CUSTOM
+		return ""
+	if kind == 3:   # DeploymentType.STYLE
+		for m in gu.get_alive_models():
+			var p: Vector3 = (m as ModelInstance).node.global_position / 0.0254
+			if not scout and not DeploymentCatalog.in_zone(terrain_overlay.style_zones(), 1 if neg_z else 2, Vector2(p.x, p.z)):
+				return "stands outside its deployment zone — units deploy fully within it"
+		return ""
+	var edge_in := _deploy_board_in().y / 2.0 * (-1.0 if neg_z else 1.0)
+	var far := 0.0
+	for m in gu.get_alive_models():
+		var mi := m as ModelInstance
+		far = maxf(far, absf(mi.node.global_position.z / 0.0254 - edge_in) + SoloController.model_base_radius_m(mi) / 0.0254)
+	var band := SoloController.scout_band_in() if scout else 0.0
+	if far <= 12.0 + band + 0.05:
+		return ""
+	if scout:
+		return "stands %.1f\" from P%d's table edge — Scouts deploy fully within %d\" past the 12\" zone" % [far, slot, int(band)]
+	return "stands %.1f\" from P%d's table edge — units deploy fully within 12\" of it" % [far, slot]
+
+
+## The warning line of `table_deploy_break` for each unit in `units` that breaks deployment (the placement stands).
+func _table_warn_deployment(units: Array) -> void:
+	for u in units:
+		var gu := u as GameUnit
+		if gu == null or gu.get_alive_count() <= 0 or _solo_is_ai_unit(gu) or (gu.has_method("is_attached") and gu.is_attached()) \
+				or SoloController.unit_in_reserve(gu) or _unit_is_off_table(gu, _table_rect()):
+			continue
+		var why := table_deploy_break(gu)
+		if not why.is_empty():
+			_warn_table_rule("⚠ %s %s (%s); it stands" % [gu.get_name(), why, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))])
 
 
 ## Start-Game / Ready button pressed. Single-player: start play now. Multiplayer: toggle THIS player's
