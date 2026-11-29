@@ -18790,6 +18790,27 @@ func _warn_table_rule(text: String) -> void:
 		_show_toast(text)
 
 
+## Warn and allow (29.11.): what a human unit broke in the activation it ends is named, not stopped. #3849: it moved while
+## Shaken (it stays Shaken - the activation was not idle). #3843: it ends out of coherency - the checker's reasons (1 in
+## link, 9 in gff / 6 in aofs span) in one line. AI units say nothing; a lone model has no coherency.
+func table_warn_at_end(gu: GameUnit) -> void:
+	if gu == null or _solo_is_ai_unit(gu):
+		return
+	if gu.is_shaken and CoreActivation.has_moved(self, gu):
+		_warn_table_rule("⚠ %s moved while Shaken — Shaken units must stay idle (%s); the move stands, it stays Shaken" % [
+			gu.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))])
+	if gu.get_alive_models_with_attached().size() <= 1:
+		return
+	var res := CoherencyChecker.check_unit_coherency(gu, CoherencyChecker.is_skirmish_system(gu))
+	if res.valid:
+		return
+	var why: PackedStringArray = []
+	for issue in res.issues:
+		why.append(str((issue as Dictionary)["message"]))
+	_warn_table_rule("⚠ %s ends its activation out of coherency — %s (%s); the move stands" % [
+		gu.get_name(), "; ".join(why), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))])
+
+
 ## A rules line from a peer. Written straight into the log — never re-broadcast, or two clients would
 ## bounce the same line at each other forever.
 func _on_remote_log_event(category: int, text: String, ai: bool, detail: String) -> void:
