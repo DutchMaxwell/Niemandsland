@@ -371,6 +371,13 @@ func test_the_rows_keep_the_sheets_pitch() -> void:
 	assert_float(rows[2].global_position.y - rows[1].global_position.y).override_failure_message("pitch first visit").is_equal(68.0)
 
 
+## Gap review 29.11. (sheet 01): the Continue card drew its own thick square brackets inside its frame; the sheet's are
+## the house's thin bent ones on the frame line, as on 02, 02b and 07 (red before: its own 1.5 px drawing).
+func test_the_continue_card_wears_the_house_brackets() -> void:
+	assert_str(FileAccess.get_file_as_string("res://scripts/startup_menu_view.gd")).override_failure_message(
+		"the Continue card draws its own brackets").contains("HouseStyle.draw_corner_brackets(resume)")
+
+
 ## Settings was a 13 px link in the top right corner, the least findable control of the menu. RED on main: its
 ## parent is the masthead.
 func test_settings_is_the_fifth_row_of_the_list_after_learn() -> void:
