@@ -39,6 +39,14 @@ var _arrived := false
 ## The arrival (motion table): the rows rise this far while they fade in, one every ARRIVAL_STAGGER seconds.
 const ARRIVAL_RISE := 12.0
 const ARRIVAL_STAGGER := 0.06
+## Sheet 10, beat B: on a real start the boot picture's wordmark (833 px of letters in assets/ui/boot_wordmark.png, their
+## middle 36 px above the window's middle) stands while the scene fades up, then settles on the masthead's.
+const SPLASH_WORDMARK_W := 833.0
+const SPLASH_WORDMARK_RISE := 36.0
+const CARRY_HOLD := 0.6   # MenuDiorama.REVEAL_FADE_S: the scene fades up behind the wordmark
+var carry: HBoxContainer   # the splash-size copy of the wordmark until it has landed, else null
+var _wordmark: HBoxContainer
+var _masthead_lines: Array[Control] = []   # the kicker and the rule: they arrive once the wordmark has landed
 var _route_tween: Tween
 var _route_rest := Vector2.ZERO
 var _route_closing := false
@@ -164,15 +172,18 @@ func _ready() -> void:
 	var identity := VBoxContainer.new()
 	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_masthead.add_child(identity)
-	identity.add_child(_label("TABLETOP FOR ONEPAGERULES",14,HouseStyle.MUTED,HouseStyle.eyebrow_font()))
+	_masthead_lines.append(_label("TABLETOP FOR ONEPAGERULES",14,HouseStyle.MUTED,HouseStyle.eyebrow_font()))
+	identity.add_child(_masthead_lines[0])
 	var wordmark := HBoxContainer.new()
+	_wordmark = wordmark
 	wordmark.add_theme_constant_override("separation",0)
 	identity.add_child(wordmark)
 	for part in ["NIEMANDS","LAND"]:
 		var letter := _label(part,54,HouseStyle.ACCENT if part == "LAND" else HouseStyle.INK)
 		letter.add_theme_font_override("font",LOGO)
 		wordmark.add_child(letter)
-	identity.add_child(HouseStyle.signature_rule(470))
+	_masthead_lines.append(HouseStyle.signature_rule(470))
+	identity.add_child(_masthead_lines[1])
 	_main = VBoxContainer.new()
 	_main.add_theme_constant_override("separation",5)
 	_scroll = ScrollContainer.new()
@@ -406,19 +417,77 @@ func play_arrival() -> void:
 		rows.append(resume)
 	for row in _main.get_node("MenuButtons").get_children():
 		rows.append(row as Control)
+	var rests: Array[float] = []
+	for row in rows:
+		rests.append(row.position.y)
+		row.modulate.a = 0.0
+		row.position.y += ARRIVAL_RISE
+	hold_for_arrival()
+	await _carry_wordmark()
 	var tween := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_masthead.modulate.a = 0.0
-	tween.tween_property(_masthead,"modulate:a",1.0,HudTokens.DUR_SCREEN)
+	for line: Control in _held():
+		tween.tween_property(line,"modulate:a",1.0,HudTokens.DUR_PANEL_IN)
 	var delay := 0.0
 	for row in rows:
-		var rest := row.position.y
-		row.modulate.a = 0.0
-		row.position.y = rest+ARRIVAL_RISE
+		var rest: float = rests[rows.find(row)]
 		tween.tween_property(row,"modulate:a",1.0,HudTokens.DUR_PANEL_IN).set_delay(delay)
 		tween.tween_property(row,"position:y",rest,HudTokens.DUR_PANEL_IN).set_delay(delay)
 		delay += ARRIVAL_STAGGER
 	await tween.finished
 	arrived.emit()
+
+
+## Until the backdrop's first frame of a real start: the list and the masthead hidden, the wordmark where the boot
+## picture drew it (the menu calls this in its _ready; play_arrival carries it over).
+func hold_for_arrival() -> void:
+	if UiMotion.reduced() or carry != null:
+		return
+	_wordmark.modulate.a = 0.0
+	for part in _held():
+		part.modulate.a = 0.0
+	carry = HBoxContainer.new()
+	carry.name = "WordmarkCarry"
+	carry.add_theme_constant_override("separation",0)
+	var px := roundi(54.0*SPLASH_WORDMARK_W/_stretch()/maxf(1.0,_wordmark.get_combined_minimum_size().x))
+	for part in ["NIEMANDS","LAND"]:
+		var letter := _label(part,px,HouseStyle.ACCENT if part == "LAND" else HouseStyle.INK,LOGO)
+		carry.add_child(letter)
+	add_child(carry)
+	carry.size = carry.get_combined_minimum_size()
+	_place_carry()
+
+
+## What waits for the wordmark to land: the kicker and the rule, the list, the footer, the news card and the captions.
+func _held() -> Array[Control]:
+	var parts: Array[Control] = [_scroll, _footer, news_card, status, version]
+	parts.append_array(_masthead_lines)
+	return parts
+
+
+## The carried wordmark's splash place: centred, its scale from the window's pixels (the boot picture is not stretched).
+func _place_carry() -> void:
+	carry.scale = Vector2.ONE*SPLASH_WORDMARK_W/_stretch()/carry.size.x
+	carry.position = (size-carry.size*carry.scale)*0.5-Vector2(0,SPLASH_WORDMARK_RISE/_stretch())
+
+
+func _stretch() -> float:
+	return get_viewport().get_final_transform().get_scale().x if is_inside_tree() else 1.0
+
+
+## Holds while the scene fades up, then moves and scales onto the masthead's wordmark (350 ms, cubic out).
+func _carry_wordmark() -> void:
+	if carry == null:
+		return
+	_place_carry()
+	var tween := create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_interval(CARRY_HOLD)
+	tween.tween_property(carry,"position",_wordmark.global_position-global_position,HudTokens.DUR_SCREEN)
+	var letters := _wordmark.get_combined_minimum_size().x   # the box fills the masthead's width; its letters do not
+	tween.parallel().tween_property(carry,"scale",Vector2.ONE*letters/carry.size.x,HudTokens.DUR_SCREEN)
+	await tween.finished
+	_wordmark.modulate.a = 1.0
+	carry.queue_free()
+	carry = null
 
 
 func show_route(key: String) -> void:
@@ -583,6 +652,8 @@ static func set_focus_chain(controls: Array[Control]) -> void:
 
 
 func _layout() -> void:
+	if carry != null:
+		_place_carry.call_deferred()
 	var left := maxf(28,size.x*0.05)
 	_masthead.position = Vector2(left,58)
 	_masthead.size.x = size.x-left*2

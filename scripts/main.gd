@@ -481,6 +481,7 @@ var deployment_flip_check: CheckBox = null
 var _start_game_button: Button = null
 var _new_board_button: Button = null   # "New board" beside Start, while a generated board stands in deployment
 var _new_board_asked := {}   # New board online: the board this table proposed, until the other table answers
+var _deploy_down := {}   # #3864: unit_id -> true for the units a hand-placed deployment already put on the table
 var _game_phase_status_label: Label = null
 
 # Player Presence System
@@ -18790,6 +18791,27 @@ func _warn_table_rule(text: String) -> void:
 		_show_toast(text)
 
 
+## Warn and allow (29.11.): what a human unit broke in the activation it ends is named, not stopped. #3849: it moved while
+## Shaken (it stays Shaken - the activation was not idle). #3843: it ends out of coherency - the checker's reasons (1 in
+## link, 9 in gff / 6 in aofs span) in one line. AI units say nothing; a lone model has no coherency.
+func table_warn_at_end(gu: GameUnit) -> void:
+	if gu == null or _solo_is_ai_unit(gu):
+		return
+	if gu.is_shaken and CoreActivation.has_moved(self, gu):
+		_warn_table_rule("⚠ %s moved while Shaken — Shaken units must stay idle (%s); the move stands, it stays Shaken" % [
+			gu.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))])
+	if gu.get_alive_models_with_attached().size() <= 1:
+		return
+	var res := CoherencyChecker.check_unit_coherency(gu, CoherencyChecker.is_skirmish_system(gu))
+	if res.valid:
+		return
+	var why: PackedStringArray = []
+	for issue in res.issues:
+		why.append(str((issue as Dictionary)["message"]))
+	_warn_table_rule("⚠ %s ends its activation out of coherency — %s (%s); the move stands" % [
+		gu.get_name(), "; ".join(why), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))])
+
+
 ## A rules line from a peer. Written straight into the log — never re-broadcast, or two clients would
 ## bounce the same line at each other forever.
 func _on_remote_log_event(category: int, text: String, ai: bool, detail: String) -> void:
@@ -22472,6 +22494,38 @@ func table_deploy_break(gu: GameUnit) -> String:
 	return "stands %.1f\" from P%d's table edge — units deploy fully within 12\" of it" % [far, slot]
 
 
+## Warn and allow (29.11., #3864): a drop that puts a unit on the table for the first time this deployment and breaks the
+## order - a side two units ahead while the other still has units on its tray (one unit each in turn), or a Scout before
+## every other unit is down (Scouts deploy after all others). Counted from the table, so an online peer sees both sides.
+func _table_warn_deploy_order(moves: Array) -> void:
+	var trect := _table_rect()
+	for mv in moves:
+		var gu := UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)
+		if gu == null or _deploy_down.has(gu.unit_id) or _solo_is_ai_unit(gu) or _unit_is_off_table(gu, trect):
+			continue
+		_deploy_down[gu.unit_id] = true
+		var slot := int(gu.unit_properties.get("player_id", 1))
+		var cite := OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))
+		var waiting := _units_still_on_tray(-1).filter(func(u: GameUnit) -> bool: return not SoloController.unit_has_scout(u))
+		if SoloController.unit_has_scout(gu):
+			if not waiting.is_empty():
+				_warn_table_rule("⚠ %s is a Scout placed while %d other unit(s) are still on the trays — Scouts deploy after all others (%s); it stands" % [
+					gu.get_name(), waiting.size(), cite])
+			continue
+		var mine := _deployed_count(slot, trect)
+		var theirs := _deployed_count(3 - slot, trect)
+		if mine > theirs + 1 and waiting.any(func(u: GameUnit) -> bool: return int(u.unit_properties.get("player_id", 1)) != slot):
+			_warn_table_rule("⚠ P%d places %s with %d units down to P%d's %d — players alternate placing one unit each (%s); it stands" % [
+				slot, gu.get_name(), mine, 3 - slot, theirs, cite])
+
+
+## Units of `slot` standing on the table for the deployment's turn order (Scouts, reserves and joined heroes not counted).
+func _deployed_count(slot: int, trect: Rect2) -> int:
+	return opr_army_manager.get_game_units_for_player(slot).filter(func(u: GameUnit) -> bool:
+		return u.get_alive_count() > 0 and not u.is_attached() and not SoloController.unit_has_scout(u) \
+			and not SoloController.unit_in_reserve(u) and not _unit_is_off_table(u, trect)).size()
+
+
 ## The warning line of `table_deploy_break` for each unit in `units` that breaks deployment (the placement stands).
 func _table_warn_deployment(units: Array) -> void:
 	for u in units:
@@ -22503,6 +22557,7 @@ func _on_start_game_pressed() -> void:
 ## The game phase changed locally (single-player start, MP transition applied, or save/load). Re-derive
 ## the trail-chalk gate and refresh the button/status.
 func _on_game_phase_changed(phase: int) -> void:
+	_deploy_down.clear()   # a new deployment counts its placements afresh
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
 	if phase == OPRArmyManager.GamePhase.PLAYING:
@@ -22722,6 +22777,8 @@ func _on_unit_moved() -> void:
 ## payload to models moved over 0.1", while drag_ended also fires on a plain click.
 func _on_units_dropped(moves: Array) -> void:
 	if opr_army_manager == null or opr_army_manager.is_deployment_phase():
+		if opr_army_manager != null and solo_ai_slots.is_empty():
+			_table_warn_deploy_order(moves)   # a hand-placed table (hot-seat, online); the guided solo deployment hands over
 		return
 	for mv in moves:
 		if CoreActivation.take_push_drop(self, mv):   # step 29e-1: the push spot is the drop, not a move of that unit
