@@ -4686,7 +4686,7 @@ func _solo_deploy_human_done_one() -> void:
 			if not outside.is_empty():
 				_solo_show_toast("%s %s — move it, then ✓" % [(gu as GameUnit).get_name(), outside])
 				return
-	if str(_solo_deploy_fsm.get("phase", "main")) == "scout":
+	if not _solo_deploy_fsm.has("phases"):   # the main and Scout phases warn (a phased mission refuses outside its zone)
 		_table_warn_deployment(placed)
 	for gu in placed:
 		(_solo_deploy_fsm["human_placed"] as Dictionary)[(gu as GameUnit).unit_id] = true
