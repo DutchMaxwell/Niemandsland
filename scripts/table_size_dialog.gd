@@ -115,9 +115,12 @@ var selected_rules := RulesAutomation.Level.MANUAL
 class Footprint extends Control:
 	var inches := Vector2(72,48)
 	var centimeters := false
+	## The drawn board in px: the box less room for the two labels (sheet 03: 210 x 140 at 1080p, labels in mono 12 px).
+	func extent() -> Vector2:
+		return inches*minf((size.x-56)/inches.x,(size.y-20)/inches.y)
+
 	func _draw() -> void:
-		var scale_value := minf((size.x-90)/inches.x,(size.y-38)/inches.y)
-		var extent := inches*scale_value
+		var extent := extent()
 		var origin := Vector2((size.x-60-extent.x)*0.5,(size.y+16-extent.y)*0.5)
 		draw_rect(Rect2(origin,extent),Color("14262b"))
 		for i in range(1,12):
@@ -129,8 +132,9 @@ class Footprint extends Control:
 		draw_rect(Rect2(origin,extent),HouseStyle.ACCENT,false,1)
 		var factor := 2.54 if centimeters else 1.0
 		var unit := "cm" if centimeters else "in"
-		draw_string(FONT,Vector2(origin.x,origin.y-8),"%s %s" % [TableSizeDialog.number(inches.x*factor),unit],HORIZONTAL_ALIGNMENT_CENTER,extent.x,11,HouseStyle.MUTED)
-		draw_string(FONT,Vector2(origin.x+extent.x+8,origin.y+extent.y*0.5+4),"%s %s" % [TableSizeDialog.number(inches.y*factor),unit],HORIZONTAL_ALIGNMENT_LEFT,65,11,HouseStyle.MUTED)
+		var mono := HouseStyle.mono()
+		draw_string(mono,Vector2(origin.x,origin.y-6),"%s %s" % [TableSizeDialog.number(inches.x*factor),unit],HORIZONTAL_ALIGNMENT_CENTER,extent.x,12,HouseStyle.MUTED)
+		draw_string(mono,Vector2(origin.x+extent.x+8,origin.y+extent.y*0.5+4),"%s %s" % [TableSizeDialog.number(inches.y*factor),unit],HORIZONTAL_ALIGNMENT_LEFT,65,12,HouseStyle.MUTED)
 
 
 func _ready() -> void:

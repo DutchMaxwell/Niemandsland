@@ -392,3 +392,15 @@ func test_the_rail_rows_keep_the_sheets_pitch_and_inset() -> void:
 	assert_float(pitch).override_failure_message("rail rows %d px apart" % int(pitch)).is_equal(44.0)
 	var box := (rows[0] as Control).get_theme_stylebox("panel") as StyleBoxFlat
 	assert_float(box.expand_margin_left).is_equal(-22.0)
+
+
+## Gap review 29.11. (sheet 03): the footprint drawing stood about 182 x 122 px; the sheet draws the board 210 x 140 with
+## its labels in mono (red before: 38 px of the box kept for the labels).
+func test_the_footprint_board_is_the_sheets_size() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	await get_tree().process_frame
+	assert_bool(dialog._footprint.has_method("extent")).override_failure_message("no measured board").is_true()
+	if not dialog._footprint.has_method("extent"):
+		return
+	var board: Vector2 = dialog._footprint.call("extent")
+	assert_float(board.y).override_failure_message("board %s" % board).is_greater_equal(136.0)
