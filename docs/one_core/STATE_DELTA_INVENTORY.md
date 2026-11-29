@@ -90,6 +90,7 @@ same commit as the struct change.
 | `vs_mark_round` | main.gd:24332 | yes (`land_delta`, P4.0-4e) | no | no (delta) |
 | `hit_and_run_round` | solo_controller.gd:12793 | yes (`land_delta`, P4.0-4e) | no | no (delta) |
 | `moved_round` | main.gd:1761 | yes (`land_delta`, P4.0-4e) | X/Z only | no (delta) |
+| `act_moved_round` | act_recorder.gd:1193 | yes (`STEP_STAMPS`, core-owned; pending epoch 110) | no | no (delta) |
 | `delayed_action_round` | solo_controller.gd:9994 | no | no | **YES** |
 | `coordinate_via_round` | game_unit.gd:333 | no | no | **YES** |
 | `reckless_rolled_round` | main.gd:24471 | yes (`land_delta`, P4.0-4e) | no | no (delta) |

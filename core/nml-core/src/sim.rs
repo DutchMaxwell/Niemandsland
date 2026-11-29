@@ -4725,6 +4725,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     let grants = mods::chain_has_grants(state, i);
     // Wave 4 (port-entrenched) — the volley's def build is `ctx_live` (5168).
     c.moved_round = state.moved_round[i];
+    c.act_moved_round = state.act_moved_round[i];
     c.round = state.round;
     // SHO-17 — the Guarded charge leg's shared 6" gate; 0.0 below the epoch keeps the old read.
     if melee && rule_on(rules_epoch, EPOCH_73_V36) {
@@ -7233,10 +7234,10 @@ fn strike_phase(
     crate::dice::say_sturdy_replaces(tray, &def);
     // The Guarded family's line, the next one the table says (`_solo_melee_strike_phase`): a charge from over the gate gives the defender +1 Defense.
     let gate = if def.guarded_charge_over_in > 0.0 { def.guarded_charge_over_in } else { crate::combat::LONG_RANGE_IN };
-    if charging && def.guarded && charge_from_in > gate && !def.sturdy_boost_gates_guarded && (seams.tray_exact || def.guarded_charge_over_in > 0.0) {
+    if charging && def.guarded && def.guarded_gap_open(charge_from_in, gate) && !def.sturdy_boost_gates_guarded && (seams.tray_exact || def.guarded_charge_over_in > 0.0) {
         let saves = crate::combat::guarded_defense(shielded_defense(def.defense, def.shielded_bonus(), def.def_floor()), true, def.def_floor());
-        say_rule(tray, "guarded", def.side, || format!("{} ({}): charged from over {}\" — +1 Defense (saves on {}+)",
-            ut.name, def.guarded_name, gate as i64, saves.clamp(BEST_HIT_TARGET, 6)));
+        say_rule(tray, "guarded", def.side, || format!("{} ({}): {} — +1 Defense (saves on {}+)",
+            ut.name, def.guarded_name, def.guarded_why("charged", gate), saves.clamp(BEST_HIT_TARGET, 6)));
     }
     // MEL-07c-fix (`EPOCH_73_V36`) — the strike Parry counts the host AND its
     // joined heroes, the same sum the Impact event reads (`parry_dice_total`).
@@ -8626,10 +8627,12 @@ fn lone_hero_of(state: &State, ti: usize, seams: Seams) -> Option<usize> {
 /// joined heroes' too (their models are in the move paths, the stamp goes to the unit of each model).
 pub(crate) fn stamp_moved(state: &mut State, si: usize, hero_attach: bool, rules_epoch: u32) {
     state.moved_round[si] = state.round;
+    state.act_moved_round[si] = state.round;
     if hero_attach && rule_on(rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
         for h in state.attached[si].clone() {
             if state.alive[h] > 0 {
                 state.moved_round[h] = state.round;
+                state.act_moved_round[h] = state.round;
             }
         }
     }
@@ -10347,7 +10350,7 @@ struct SplitGroup {
 /// G4R5 F-VERSATILE-DEF (`EPOCH_73_V36`): the Versatile chooser reads the target's Defense AFTER the over-gate Guarded/Sturdy fold
 /// (the table's `shot_base`), as the dice do. `gate_in` is the fold's own gate for the half asking (a shot's 9", a charge's stamped gate).
 fn guarded_folds(def: &Ctx, over_in: f64, gate_in: f64, rules_epoch: u32) -> bool {
-    rule_on(rules_epoch, EPOCH_73_V36) && def.guarded && over_in > gate_in && !def.sturdy_boost_gates_guarded
+    rule_on(rules_epoch, EPOCH_73_V36) && def.guarded && def.guarded_gap_open(over_in, gate_in) && !def.sturdy_boost_gates_guarded
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -11363,8 +11366,13 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
         for (i, m) in land.movers.iter().enumerate() {
             next.positions[m.unit][m.model] = geom::to_f64(land.end[i]);
         }
-        // Wave 4 (port-entrenched) — consolidation counts as moving.
+        // Wave 4 (port-entrenched) — consolidation counts as moving. Lead ruling R2 (3.6.1): only a move in the unit's
+        // OWN activation counts for the not-moved rules, so a winner that is not the active unit keeps its own stamp.
+        let own = next.act_moved_round.clone();
         stamp_moved(next, winner, seams.hero_attach, seams.rules_epoch);
+        if winner != si && !next.attached[si].contains(&winner) {
+            next.act_moved_round = own;
+        }
         if let (true, Some((tray, shot))) = (n > 0, dice) {
             shot.log.push(format!("Dangerous terrain: {name} takes one test for the whole unit ({n} dice)"));
             tray.owner_next(Some(winner));
@@ -12054,7 +12062,7 @@ fn resolve_with(
         // EPOCH_94_PARITY_BATCH: the table stamps an EXECUTED move; remember the chain's stamps and whether any model left its place.
         let chain: Vec<usize> = std::iter::once(si).chain(next.attached[si].iter().copied()
             .filter(|_| seams.hero_attach && p.len() == crate::activation::placed_chain_len(&next, si))).collect();
-        let stamps: Vec<(usize, i64)> = chain.iter().map(|&u| (u, next.moved_round[u])).collect();
+        let stamps: Vec<(usize, i64, i64)> = chain.iter().map(|&u| (u, next.moved_round[u], next.act_moved_round[u])).collect();
         let left_place = chain.iter().flat_map(|&u| next.positions[u].iter()).zip(p.iter())
             .any(|(a, b)| geom::length(geom::sub(geom::to_f32(*a), geom::to_f32(*b))) > 0.0005);
         // S1: a placement past the host's models moves the joined heroes with it (host first, then each hero in
@@ -12140,8 +12148,8 @@ fn resolve_with(
             }
         }
         if !left_place && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) {
-            for (u, round) in stamps {
-                next.moved_round[u] = round;
+            for (u, round, act) in stamps {
+                (next.moved_round[u], next.act_moved_round[u]) = (round, act);
             }
         }
     }
