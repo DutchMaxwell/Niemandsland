@@ -1,4 +1,4 @@
-//! `EPOCH_109_SKIRMISH_SHOT_MODS` (plan SKIRMISH-CATALOGUE): Precision Charge and the unit-borne Imprecise read through the
+//! `EPOCH_109_SKIRMISH_SHOT_MODS` (the skirmish catalogue, first rows): Precision Charge and the unit-borne Imprecise read through the
 //! REAL catalogues (`ctx_for` / `UnitStatic::build_for` on assets/solo) in the skirmish books as in their mass-battle
 //! siblings from 109, and not below it. RED: the rows removed from the skirmish maps -> the 109 leg reads false / 0; the
 //! `since_epoch` gate removed from `RulesMap::lookup` -> the 108 leg reads true / -1.
