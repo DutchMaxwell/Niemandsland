@@ -238,6 +238,8 @@ class MoveTakebackAction extends UndoableAction:
 	var _moved_unit: GameUnit = null
 	var _had_moved_round: bool = false
 	var _previous_moved_round: Variant = null
+	var _had_act_moved_round: bool = false
+	var _previous_act_moved_round: Variant = null
 
 	func _init(models: Array[Node3D], from_pos: Array[Vector3], from_rot: Array[float],
 			owner_slot: int, p_unit_key: String, unit_name: String, drop_id: int,
@@ -257,6 +259,8 @@ class MoveTakebackAction extends UndoableAction:
 		if _moved_unit != null:
 			_had_moved_round = _moved_unit.unit_properties.has("moved_round")
 			_previous_moved_round = _moved_unit.unit_properties.get("moved_round")
+			_had_act_moved_round = _moved_unit.unit_properties.has("act_moved_round")
+			_previous_act_moved_round = _moved_unit.unit_properties.get("act_moved_round")
 		peer_id = owner_peer_id
 		redoable = false
 		description = "Take back move (%s)" % unit_name
@@ -268,8 +272,13 @@ class MoveTakebackAction extends UndoableAction:
 			else:
 				_moved_unit.unit_properties.erase("moved_round")
 			# MP: the other table's copy still says the unit moved (null = erase)
+			if _had_act_moved_round:
+				_moved_unit.unit_properties["act_moved_round"] = _previous_act_moved_round
+			else:
+				_moved_unit.unit_properties.erase("act_moved_round")
 			if _net != null and _net.has_method("broadcast_unit_property"):
 				_net.broadcast_unit_property(_moved_unit, "moved_round", _previous_moved_round if _had_moved_round else null)
+				_net.broadcast_unit_property(_moved_unit, "act_moved_round", _previous_act_moved_round if _had_act_moved_round else null)
 		for i in _models.size():
 			var obj: Node3D = _models[i]
 			if not is_instance_valid(obj):

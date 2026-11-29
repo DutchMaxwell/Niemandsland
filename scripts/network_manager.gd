@@ -100,6 +100,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	# Latch sweep F3: stamps a rule on one table writes and an attack resolved on the OTHER table reads (the AI answers each
 	# human on that human's machine, so a unit is attacked and defended on either).
 	"moved_round",                  # the round the unit last moved (int): Entrenched / Artillery read the TARGET's stamp
+	"act_moved_round",              # the round the unit last moved in its OWN activation (int): the 3.6.1 not-moved rules read it
 	"ravage_round",                 # the round Ravage last rolled (int; once per round)
 	"regenerative_strength_round",  # the round its token dice last rolled (int; once per round)
 	"reckless_ap_round",            # Reckless Piercing: the round the bearer's weapons carry AP(+1) (int)
