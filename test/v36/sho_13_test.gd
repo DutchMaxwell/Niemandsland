@@ -113,7 +113,7 @@ func test_existing_3_5_entries_are_unchanged() -> void:
 			"%s/%s/%s: control primitive moved: %s" % [c[0], c[1], c[2], entry]).is_equal(str(c[3]))
 		assert_dict(entry.get("params", {}) as Dictionary).override_failure_message(
 			"%s/%s/%s: control params moved: %s" % [c[0], c[1], c[2], entry]).is_equal(c[4])
-		assert_bool(["3.6.0", "3.6.1"].has(str(entry.get("book_version", "")))).override_failure_message(
+		assert_str(str(entry.get("book_version", ""))).override_failure_message(
 			"%s/%s/%s: control book_version moved: %s" % [c[0], c[1], c[2], entry]).is_equal(str(c[5]))
 
 
