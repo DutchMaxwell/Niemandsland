@@ -482,6 +482,7 @@ var _start_game_button: Button = null
 var _new_board_button: Button = null   # "New board" beside Start, while a generated board stands in deployment
 var _new_board_asked := {}   # New board online: the board this table proposed, until the other table answers
 var _deploy_down := {}   # #3864: unit_id -> true for the units a hand-placed deployment already put on the table
+var _deploy_first_slot := 0   # the side that placed first on a hand-placed table = the deployment roll-off winner (0 = none yet)
 var _game_phase_status_label: Label = null
 
 # Player Presence System
@@ -22485,8 +22486,9 @@ func table_deploy_break(gu: GameUnit) -> String:
 
 
 ## Warn and allow (29.11., #3864): a drop that puts a unit on the table for the first time this deployment and breaks the
-## order - a side two units ahead while the other still has units on its tray (one unit each in turn), or a Scout before
-## every other unit is down (Scouts deploy after all others). Counted from the table, so an online peer sees both sides.
+## order - one unit each in turn from the side that placed first (the roll-off winner, which may stand one unit ahead)
+## while the other still has units on its tray, or a Scout before every other unit is down (Scouts deploy after all
+## others). Counted from the table, so an online peer sees both sides.
 func _table_warn_deploy_order(moves: Array) -> void:
 	var trect := _table_rect()
 	for mv in moves:
@@ -22504,7 +22506,12 @@ func _table_warn_deploy_order(moves: Array) -> void:
 			continue
 		var mine := _deployed_count(slot, trect)
 		var theirs := _deployed_count(3 - slot, trect)
-		if mine > theirs + 1 and waiting.any(func(u: GameUnit) -> bool: return int(u.unit_properties.get("player_id", 1)) != slot):
+		if _deploy_first_slot == 0:   # the roll-off winner deploys first (an online peer may have seen the other side first)
+			_deploy_first_slot = 3 - slot if theirs > 0 else slot
+			_log_rule_event(BattleLog.Category.GENERAL, "Deployment: P%d places first — the roll-off winner; one unit each in turn from here (%s)" % [
+				_deploy_first_slot, cite])
+		var ahead := 1 if slot == _deploy_first_slot else 0   # the winner may stand one unit ahead, the other side never
+		if mine > theirs + ahead and waiting.any(func(u: GameUnit) -> bool: return int(u.unit_properties.get("player_id", 1)) != slot):
 			_warn_table_rule("⚠ P%d places %s with %d units down to P%d's %d — players alternate placing one unit each (%s); it stands" % [
 				slot, gu.get_name(), mine, 3 - slot, theirs, cite])
 
@@ -22548,6 +22555,7 @@ func _on_start_game_pressed() -> void:
 ## the trail-chalk gate and refresh the button/status.
 func _on_game_phase_changed(phase: int) -> void:
 	_deploy_down.clear()   # a new deployment counts its placements afresh
+	_deploy_first_slot = 0
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
 	if phase == OPRArmyManager.GamePhase.PLAYING:
