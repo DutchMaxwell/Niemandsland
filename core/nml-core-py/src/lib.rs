@@ -951,6 +951,10 @@ impl Core {
         m.insert("eval_variant".into(), self.knobs.eval_variant.into());
         m.insert("strength_by_points".into(), self.knobs.strength_by_points.into());
         m.insert("leaf_frac_strength".into(), self.knobs.leaf_frac_strength.into());
+        m.insert("threat_in_points".into(), self.knobs.threat_in_points.into());
+        m.insert("vp_round_unbooked".into(), self.knobs.vp_round_unbooked.into());
+        m.insert("hold_contest_gradient".into(), self.knobs.hold_contest_gradient.into());
+        m.insert("end_threat_while_open".into(), self.knobs.end_threat_while_open.into());
         m.insert(
             "search_mode".into(),
             Value::String(

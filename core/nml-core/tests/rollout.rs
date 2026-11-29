@@ -708,3 +708,18 @@ fn leaf_frac_strength_parses_from_a_header_and_defaults_off() {
     assert!(!read_act_header(&head("")).unwrap().knobs.leaf_frac_strength);
     assert!(!Knobs::default().leaf_frac_strength);
 }
+
+/// The four leaf-fix knobs: each reads true from a header, absent or `Knobs::default()` reads off.
+#[test]
+fn the_leaf_fix_knobs_parse_from_a_header_and_default_off() {
+    let head = |knobs: &str| format!(r#"{{"kind":"header","profiles":{{}},"knobs":{{{knobs}}}}}"#);
+    let on = read_act_header(&head(
+        r#""threat_in_points":true,"vp_round_unbooked":true,"hold_contest_gradient":true,"end_threat_while_open":true"#,
+    ))
+    .unwrap()
+    .knobs;
+    assert!(on.threat_in_points && on.vp_round_unbooked && on.hold_contest_gradient && on.end_threat_while_open);
+    for k in [read_act_header(&head("")).unwrap().knobs, Knobs::default()] {
+        assert!(!(k.threat_in_points || k.vp_round_unbooked || k.hold_contest_gradient || k.end_threat_while_open));
+    }
+}

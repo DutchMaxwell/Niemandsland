@@ -36,6 +36,12 @@ fn threat_of(incoming: Incoming, i: usize) -> f64 {
 pub struct LeafOpts {
     /// `Knobs::leaf_frac_strength`: a unit's strength loses its sub-wound remainder.
     pub frac: bool,
+    /// `Knobs::threat_in_points`: with `by_points`, the threat comes off in wounds before the points weighting.
+    pub threat_in_points: bool,
+    /// `Knobs::vp_round_unbooked` (with `leaf_opener_only`): the leaf's round is still to be scored.
+    pub round_unbooked: bool,
+    /// `Knobs::hold_contest_gradient`: variant 4's held marker keeps a gradient past the owner's line.
+    pub contest_gradient: bool,
 }
 
 /// `BattleSim.control_gap_in` battle_sim.gd:277-292 — nearest BASE EDGE gap to
@@ -873,7 +879,7 @@ mod tests {
             UnitStatic { cost: 600, wounds_max: vec![9], ..Default::default() },
         ];
         let off = super::score_hand_variant_pts(&st, &statics, 1, NO_INCOMING, 0, false, LeafOpts::default());
-        let on = super::score_hand_variant_pts(&st, &statics, 1, NO_INCOMING, 0, false, LeafOpts { frac: true });
+        let on = super::score_hand_variant_pts(&st, &statics, 1, NO_INCOMING, 0, false, LeafOpts { frac: true, ..LeafOpts::default() });
         assert_eq!(off.to_bits(), score_hand_variant(&st, &statics, 1, NO_INCOMING, 0).to_bits(), "OFF must be today's eval");
         assert!((off - 10.0 / 19.0).abs() < 1e-9, "OFF reads whole wounds, got {off}");
         assert!(on < off, "the remainder must lower the holder's share: on {on} vs off {off}");

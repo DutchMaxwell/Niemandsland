@@ -528,7 +528,14 @@ impl<'a> Rollout<'a> {
         // WHICHEVER arm is selected (it composes, it does not pick arm 5).
         let by_points = self.knobs.strength_by_points;
         // ... and `leaf_frac_strength` subtracts the sub-wound remainder from it.
-        let lo = LeafOpts { frac: self.knobs.leaf_frac_strength };
+        let k = &self.knobs;
+        let lo = LeafOpts {
+            frac: k.leaf_frac_strength,
+            threat_in_points: k.threat_in_points,
+            // Only the opener-only leaf is known to be unbooked: a full rollout's boundary may have run its round end.
+            round_unbooked: k.vp_round_unbooked && k.leaf_opener_only,
+            contest_gradient: k.hold_contest_gradient,
+        };
         if (mode == 1 && opener_seat) || (mode == 2 && !opener_seat) {
             let last = &ends[ends.len() - 1];
             let incoming = self.end_threat(last, player);

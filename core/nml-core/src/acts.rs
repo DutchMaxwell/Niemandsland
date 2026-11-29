@@ -264,6 +264,11 @@ pub struct Knobs {
     /// round `rounds_total`). Research knob for the A/B, default OFF.
     #[serde(default)]
     pub no_end_threat: bool,
+    /// With `no_end_threat`: the last round keeps the reply threat while an enemy unit can still activate in it
+    /// (the opener-only leaf is mid-round); only a leaf with no enemy activation left is priced without it.
+    /// Research knob, default OFF (byte-identical).
+    #[serde(default)]
+    pub end_threat_while_open: bool,
     /// Inventory C02 — the AI's imagined volley lets only the models whose own distance to the target is
     /// within a weapon's range fire it (GF/AoF v3.5.1 p.8), instead of every living model once the nearest
     /// pair is in range. Research knob for the A/B, default OFF (byte-identical).
@@ -335,6 +340,19 @@ pub struct Knobs {
     /// `strength_by_points` and composed with it.
     #[serde(default)]
     pub leaf_frac_strength: bool,
+    /// With `strength_by_points`: the reply threat (expected wounds) is subtracted from the unit's wounds BEFORE
+    /// the points weighting, reserves are weighted the same way, and the cost is read through the roster.
+    /// Research knob, default OFF (byte-identical). Read into `score::LeafOpts` at `Rollout::blend_score_leaf`.
+    #[serde(default)]
+    pub threat_in_points: bool,
+    /// With `leaf_opener_only`: the VP leaf counts the leaf's own round as not yet booked (no round end ran),
+    /// whatever is left to activate. Research knob, default OFF (byte-identical). Read into `score::LeafOpts`.
+    #[serde(default)]
+    pub vp_round_unbooked: bool,
+    /// `eval_variant = 4`: a held marker keeps half of the presence swing past the owner's line instead of
+    /// clamping it at 0.5, so out-weighing the owner moves the score again. Research knob, default OFF.
+    #[serde(default)]
+    pub hold_contest_gradient: bool,
     /// Tree search knob: `"oneply"` (default, today's search) or `"tree"`.
     /// Registration only; absent from every recorded corpus, so it replays
     /// byte-identical.
@@ -1925,6 +1943,7 @@ impl Default for Knobs {
             dangerous_replay: None,
             opener_by_finish: false,
             no_end_threat: false,
+            end_threat_while_open: false,
             fire_in_range_only: false,
             hero_counts_in_size: false,
             fearless_roll_when_shaken: false,
@@ -1943,6 +1962,9 @@ impl Default for Knobs {
             eval_variant: 0,
             strength_by_points: false,
             leaf_frac_strength: false,
+            threat_in_points: false,
+            vp_round_unbooked: false,
+            hold_contest_gradient: false,
             search_mode: SearchMode::OnePly,
             tree_leaf: TreeLeaf::Blend,
             tree_dice: TreeDice::Ev,

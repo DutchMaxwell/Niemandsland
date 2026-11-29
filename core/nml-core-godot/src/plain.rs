@@ -1269,6 +1269,11 @@ pub fn knobs_of(d: &VarDictionary) -> Knobs {
         strength_by_points: dflag(d, "strength_by_points"),
         // Header-only like `strength_by_points`: no recorder writes it, absent = OFF.
         leaf_frac_strength: dflag(d, "leaf_frac_strength"),
+        // The three leaf-fix knobs: header-only, absent = OFF.
+        threat_in_points: dflag(d, "threat_in_points"),
+        vp_round_unbooked: dflag(d, "vp_round_unbooked"),
+        hold_contest_gradient: dflag(d, "hold_contest_gradient"),
+        end_threat_while_open: dflag(d, "end_threat_while_open"),
         // W2 S0. Header-only, like `sighting`: no recorder writes this key yet,
         // so an absent one is `Knobs::default()` = `MeleeReach::All`.
         melee_reach: match d.get("melee_reach").map(|v| v.to_string()).as_deref() {
