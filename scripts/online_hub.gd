@@ -13,6 +13,7 @@ const ROOM_JOIN_PX := 15
 const LOCK := "<rect x='5' y='11' width='14' height='9' rx='1.5'/><path d='M8 11V8a4 4 0 0 1 8 0v3'/>"
 const JOIN_CODE_LEN := 6
 const TIMEOUT_S := 8.0
+const INFO := "<circle cx='12' cy='12' r='9'/><path d='M12 11v5.5M12 7.6v.2'/>"
 const REFRESH := "<path d='M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5'/>"
 
 var name_field: LineEdit
@@ -135,7 +136,19 @@ func _ready() -> void:
 	var info := _text("The list shows what the relay reports today: a code and its player count.",
 		HouseStyle.MENU_FONT_CAPTION, HouseStyle.font(400))
 	info.add_theme_color_override(&"font_color", HouseStyle.MUTED)
-	box.add_child(info)
+	var foot := HBoxContainer.new()   # sheet 02 .list .foot: an (i) mark 12 px before the line
+	foot.name = "ListFoot"
+	foot.add_theme_constant_override(&"separation", 12)
+	var mark := TextureRect.new()
+	mark.texture = HouseStyle.svg_icon(MenuView.ICON_SVG % INFO)
+	mark.custom_minimum_size = Vector2(18, 18)
+	mark.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	mark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	mark.size_flags_vertical = SIZE_SHRINK_CENTER
+	mark.modulate = HouseStyle.MUTED
+	foot.add_child(mark)
+	foot.add_child(info)
+	box.add_child(foot)
 	relay_field.text_submitted.connect(func(_url: String) -> void: refresh())
 	_chain()
 	if lists_on_open:

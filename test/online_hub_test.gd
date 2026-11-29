@@ -247,6 +247,20 @@ func test_the_refresh_icon_sits_in_the_middle_of_its_box() -> void:
 	assert_float(air).override_failure_message("%.0f px between the count and refresh" % air).is_equal(14.0)
 
 
+## Gap review 29.11. (sheet 02): the info line under the list carries the sheet's (i) mark in front of it (red before:
+## the bare line).
+func test_the_list_foot_has_its_info_mark() -> void:
+	var hub := await _hub()
+	if hub == null:
+		return
+	var foot := hub.find_child("ListFoot", true, false) as HBoxContainer
+	assert_object(foot).override_failure_message("no info mark before the line").is_not_null()
+	if foot == null:
+		return
+	assert_bool(foot.get_child(0) is TextureRect).is_true()
+	assert_str((foot.get_child(1) as Label).text).starts_with("The list shows what the relay reports today")
+
+
 ## Sheet 02: the name field is 46 px high as the mockups' field (red before: 38 px).
 func test_the_name_field_is_46_px() -> void:
 	var hub := await _hub()
