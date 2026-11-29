@@ -471,6 +471,12 @@ EDITION_361_PARAMS = {
     ("aof", "Havocbound"): {"condition": "closest", "over_in": 0},
     ("gf", "Piercing Warrior"): {"condition": "closest", "over_in": 0},
     ("aof", "Piercing Warrior"): {"condition": "closest", "over_in": 0},
+    # DAO Union / Sky-City Dwarves (hotfix notes): +1 to hit over 9" becomes extra hits on unmodified 6s when SHOOTING the
+    # closest valid target - a Surge alias now (`_primitive` / `_replace`: the row's whole encoding changes).
+    ("gf", "Targeting Visor"): {"_primitive": "Surge", "_replace": True, "bonus_hits_per_six": 1, "shooting_only": True, "closest": True},
+    ("aof", "Buccaneer"): {"_primitive": "Surge", "_replace": True, "bonus_hits_per_six": 1, "shooting_only": True, "closest": True},
+    ("gf", "Enhanced Targeting Visor"): {"_primitive": "Surge", "_replace": True, "upgrades": "Targeting Visor", "over_in": 0},
+    ("aof", "Enhanced Buccaneer"): {"_primitive": "Surge", "_replace": True, "upgrades": "Buccaneer", "over_in": 0},
 }
 
 # Army-book edition 3.6.1: rows a 3.6.1 book carries that no catalogue row had (a dead name on a 3.6.1 import), added
@@ -492,6 +498,13 @@ _ENHANCED_VIOLENT = {"primitive": "Shred", "rated": False, "book_version": "3.6.
 for _s, _f in (("gf", "daemons_of_war"), ("gf", "infected_colonies"), ("gf", "titan_lords_war_disciples"), ("gf", "war_disciples"),
                ("aof", "daemons_of_war"), ("aof", "giant_tribes_war_disciples"), ("aof", "ogres"), ("aof", "war_disciples")):
     EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Violent")] = _ENHANCED_VIOLENT
+# Brutal Gunner (3.6.1's new name for Precision Marksman): Surge when SHOOTING the closest valid target; its Enhanced form always.
+for _s, _f in (("gf", "dao_union"), ("aof", "sky_city_dwarves")):
+    EDITION_361_NEW_ROWS[(_s, _f, "Brutal Gunner")] = {
+        "primitive": "Surge", "rated": False, "book_version": "3.6.1",
+        "params": {"bonus_hits_per_six": 1, "shooting_only": True, "closest": True}}
+    EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Brutal Gunner")] = {
+        "primitive": "Surge", "rated": False, "book_version": "3.6.1", "params": {"upgrades": "Brutal Gunner", "over_in": 0}}
 # Enhanced Piercing Warrior ("always AP(+1)"): the Enhanced Havocbound shape.
 for _s, _f in (("gf", "havoc_brothers"), ("aof", "havoc_dwarves"), ("aof", "havoc_warriors")):
     EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Piercing Warrior")] = {
@@ -513,8 +526,11 @@ def add_edition_rows(system: str, common: dict, factions: dict) -> None:
         for name, entry in section.items():
             change = EDITION_361_PARAMS.get((system, name))
             if change and entry.get("primitive") and "next" not in entry:
-                entry["next"] = {"since_epoch": EDITION_361_EPOCH, "primitive": entry["primitive"], "book_version": "3.6.1",
-                                 "params": dict(entry.get("params") or {}, **change)}
+                change = dict(change)
+                primitive = change.pop("_primitive", entry["primitive"])
+                base = {} if change.pop("_replace", False) else dict(entry.get("params") or {})
+                entry["next"] = {"since_epoch": EDITION_361_EPOCH, "primitive": primitive, "book_version": "3.6.1",
+                                 "params": dict(base, **change)}
 
 
 # Rules the solo layer models although NO army-book lists them as a book rule:

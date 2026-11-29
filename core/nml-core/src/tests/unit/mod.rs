@@ -1013,6 +1013,7 @@ mod edition361_reroll;
 mod edition361_shred;
 mod edition361_stealth;
 mod edition361_surge;
+mod edition361_visor;
 mod fortified_aura;
 mod grounded_protection;
 mod protection_feat_once;

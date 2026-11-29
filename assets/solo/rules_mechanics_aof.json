@@ -9147,6 +9147,16 @@
     "params": {
      "hit_bonus": 1,
      "over_in": 9
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "bonus_hits_per_six": 1,
+      "shooting_only": true,
+      "closest": true
+     }
     }
    },
    "Enhanced Buccaneer": {
@@ -9155,6 +9165,15 @@
     "book_version": "3.5.3",
     "params": {
      "hit_bonus": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "upgrades": "Buccaneer",
+      "over_in": 0
+     }
     }
    },
    "Enhanced Buccaneer Aura": {
@@ -9385,6 +9404,27 @@
       "closest": true
      }
     }
+   },
+   "Brutal Gunner": {
+    "primitive": "Surge",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "bonus_hits_per_six": 1,
+     "shooting_only": true,
+     "closest": true
+    },
+    "since_epoch": 110
+   },
+   "Enhanced Brutal Gunner": {
+    "primitive": "Surge",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Brutal Gunner",
+     "over_in": 0
+    },
+    "since_epoch": 110
    }
   },
   "vampiric_undead": {
