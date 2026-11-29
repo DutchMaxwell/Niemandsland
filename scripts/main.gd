@@ -480,6 +480,7 @@ var deployment_flip_check: CheckBox = null
 # Game-phase (deployment -> playing) gate UI: the Start-Game / Ready button + its MP status line.
 var _start_game_button: Button = null
 var _new_board_button: Button = null   # GEN-19: "New board" beside Start, while a generated board stands in deployment
+var _new_board_asked := {}   # GEN-19 online: the board this table proposed, until the other table answers
 var _game_phase_status_label: Label = null
 
 # Player Presence System
@@ -20607,6 +20608,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "restore_rules_automation" and _from_peer == 1:
 		_rules_restored_in_sync = true    # #1873: the sync may still be rebuilding — keep this level
 		_apply_rules_automatic_agreed()   # the host re-sends the agreed level to a rejoined guest
+	elif type.ends_with("_new_board") and payload is Dictionary:
+		on_board_command(type, payload, _from_peer)   # GEN-19: New board online
 	elif type == "propose_rules_automation":
 		_on_rules_proposal(_from_peer)
 	elif type == "confirm_rules_automation":
@@ -22563,8 +22566,7 @@ func _update_game_phase_ui() -> void:
 		return
 	var playing := opr_army_manager != null and not opr_army_manager.is_deployment_phase()
 	if _new_board_button != null:
-		_new_board_button.visible = not playing and not generated_board().is_empty() \
-				and not (network_manager != null and network_manager.is_multiplayer_active())
+		_new_board_button.visible = not playing and not generated_board().is_empty()
 	if playing:
 		_start_game_button.visible = false
 		if _game_phase_status_label != null:
@@ -22748,11 +22750,60 @@ func new_board() -> bool:
 		_show_toast(why)
 		return false
 	var record := GeneratedBoard.random(str(_board_record["id"]))
+	if not record.is_empty() and network_manager != null and network_manager.is_multiplayer_active():
+		record["layout"] = JSON.stringify((ClassDB.instantiate("NmlCore") as Object).call(
+			"boardgen_layout_themed", int(record["seed"]), str(record["theme"])))   # GEN-15: the peer's fallback
+		_new_board_asked = record
+		network_manager.send_command("propose_new_board", {"board": record})
+		_show_toast("New board %s: waiting for the other player to agree" % GeneratedBoard.code(record))
+		return true
 	if record.is_empty() or not _lay_generated_board(record):
 		_show_toast("No new board could be made")
 		return false
 	_log_rule_event(BattleLog.Category.GENERAL, "New board: %s" % GeneratedBoard.code(record))
 	return true
+
+
+## GEN-19 online, the live commands (main's network door dispatches them here): a proposal is refused unasked when this
+## table may not (a unit deployed), else its player is asked; a confirm lays the asked board and compares the digest the
+## other table laid; a decline keeps the board. Each table writes its own line.
+func on_board_command(type: String, payload: Dictionary, from_peer: int) -> void:
+	if type == "propose_new_board":
+		var why := new_board_refusal()
+		if not why.is_empty():
+			network_manager.send_command("decline_new_board", {"why": why})
+			return
+		var rec: Dictionary = payload.get("board", {})
+		var card := PromptCard.new("Lay a new board?", "%s asks for a new board (%s). Both must agree; the board on the table goes." % [
+			_peer_display_name(from_peer), GeneratedBoard.code(rec)], "Agree", "Not now")
+		add_child(card)
+		answer_new_board(bool(await card.answer(false)), rec, from_peer)
+	elif type == "confirm_new_board" and not _new_board_asked.is_empty():
+		var rec := _new_board_asked
+		_new_board_asked = {}
+		_lay_generated_board(rec)
+		var theirs := str(payload.get("digest", ""))
+		battle_log.log_event(BattleLog.Category.GENERAL, ("New board: %s (agreed by both players)" % GeneratedBoard.code(rec))
+			if theirs == str(rec.get("digest", "")) else "⚠ New board %s: the other table laid digest %s, this one %s" % [
+				GeneratedBoard.code(rec), theirs, str(rec.get("digest", ""))])
+	elif type == "decline_new_board":
+		_new_board_asked = {}
+		battle_log.log_event(BattleLog.Category.GENERAL, "%s — the board stays" % str(payload.get("why", "Not agreed")))
+
+
+## GEN-19 online: this table's answer to the other table's proposal `record`. Agree lays it through the join's door (the
+## GEN-11 digest check, the GEN-15 layout fallback) and confirms with the digest laid; Not now declines.
+func answer_new_board(accept: bool, record: Dictionary, from_peer: int) -> void:
+	if not accept:
+		network_manager.send_command("decline_new_board", {"why": "%s did not agree" % PlayerIdentity.display_name(
+			network_manager.player_names.get(network_manager.get_my_peer_id(), ""), network_manager.get_my_peer_id())})
+		battle_log.log_event(BattleLog.Category.GENERAL, "New board not agreed — the board stays")
+		return
+	restore_generated_board(record)
+	var laid := generated_board()
+	network_manager.send_command("confirm_new_board", {"digest": str(laid.get("digest", ""))})
+	battle_log.log_event(BattleLog.Category.GENERAL, "New board: %s (agreed by both players, asked by %s)" % [
+		GeneratedBoard.code(laid), _peer_display_name(from_peer)])
 
 
 ## GEN-10: a load or a join lays the board its table block carries, or takes a standing board away ({}). Without
