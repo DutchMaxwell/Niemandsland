@@ -12,7 +12,11 @@ var _main: Node
 var _root_before: Array
 
 
+var _epoch0: int
+
+
 func before_test() -> void:
+	_epoch0 = AiActRecorder.rules_epoch
 	E2EBoot.arm_harness_mode()
 	RulesRegistry.reset_cache()
 	_root_before = E2EBoot.root_children(get_tree())
@@ -23,7 +27,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	AiActRecorder.rules_epoch = _epoch0   # the epoch the suite found, never a literal
 	RulesRegistry.reset_cache()
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null

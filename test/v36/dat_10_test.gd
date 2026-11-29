@@ -62,17 +62,17 @@ func _assert_bands(system: String, book: String, rules: Array, advance: int, rus
 
 func test_scurry_entries_hold_the_smaller_advance_bonus() -> void:
 	for pair: Array in BOOKS["Scurry"]:
-		_assert_entry(pair[0], pair[1], "Scurry", "Quick", AGILE_SHAPE, "3.6.0")
+		_assert_entry(pair[0], pair[1], "Scurry", "Quick", AGILE_SHAPE, "3.6.1")
 
 
 func test_lustbound_entries_hold_the_agile_movement() -> void:
 	for pair: Array in BOOKS["Lustbound"]:
-		_assert_entry(pair[0], pair[1], "Lustbound", "Quick", AGILE_SHAPE, "3.6.0")
+		_assert_entry(pair[0], pair[1], "Lustbound", "Quick", AGILE_SHAPE, "3.6.1")
 
 
 func test_highborn_entries_hold_the_range_and_charge_bonus() -> void:
 	for pair: Array in BOOKS["Highborn"]:
-		_assert_entry(pair[0], pair[1], "Highborn", "Royal Legion", RANGE_CHARGE_SHAPE, "3.6.0")
+		_assert_entry(pair[0], pair[1], "Highborn", "Royal Legion", RANGE_CHARGE_SHAPE, "3.6.1")
 
 
 func test_the_table_moves_scurry_and_lustbound_one_and_two_inches_further() -> void:

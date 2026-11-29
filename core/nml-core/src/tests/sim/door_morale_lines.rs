@@ -38,11 +38,12 @@ use crate::mods::LiveMod;
         ]);
     }
 
-    /// Inside the Valiant band the Valiant share comes out and says so; the charge the unit made itself says why.
+    /// Army books 3.6.1 (110): the Valiant share no longer reads the 9" band - an unmoved unit keeps it at 5" as at 12".
+    /// (The 3.6.0 band line is pinned at 109 in `edition361_valiant`.)
     #[test]
-    fn a_valiant_share_taken_back_names_the_band_or_the_own_charge() {
+    fn a_valiant_share_stays_inside_the_old_band_while_unmoved() {
         let band = before_the_die(1, 1, vec![], None, Some(5.0), false);
-        assert_eq!(band, ["Banner: Def gets no +1 from a shot at 9\" or under (Valiant counts only beyond the gate)"]);
+        assert_eq!(band, ["Banner: Def gets +1 to morale test rolls (passes on 3+)"]);
         let outside = before_the_die(1, 1, vec![], None, Some(12.0), false);
         assert_eq!(outside, ["Banner: Def gets +1 to morale test rolls (passes on 3+)"], "beyond the gate the Valiant share stays");
     }

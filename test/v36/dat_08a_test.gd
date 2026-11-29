@@ -28,26 +28,26 @@ func _assert_resolves(system: String, book: String, rule: String, primitive: Str
 
 func test_gf_crossing_attack_resolves_in_a_book_without_its_own_entry() -> void:
 	_assert_resolves("gf", "alien_hives", "Crossing Attack", "Crossing Attack",
-		{"rating": "X", "wound_target": 6.0}, "3.6.0")
+		{"rating": "X", "wound_target": 6.0}, "3.6.1")
 
 
 func test_gf_unpredictable_fighter_resolves_in_books_without_their_own_entry() -> void:
 	for book: String in ["daemons_of_lust", "infected_colonies"]:
-		_assert_resolves("gf", book, "Unpredictable Fighter", "Unpredictable Fighter", {}, "3.6.0")
+		_assert_resolves("gf", book, "Unpredictable Fighter", "Unpredictable Fighter", {}, "3.6.1")
 
 
 func test_gf_unpredictable_fighter_mark_resolves_in_a_book_without_its_own_entry() -> void:
 	_assert_resolves("gf", "voidspace_stalkers", "Unpredictable Fighter Mark", "Utility Buff",
-		MARK_PARAMS, "3.6.0")
+		MARK_PARAMS, "3.6.1")
 
 
 func test_aof_crossing_attack_resolves_in_a_book_without_its_own_entry() -> void:
 	_assert_resolves("aof", "goblins", "Crossing Attack", "Crossing Attack",
-		{"rating": "X", "wound_target": 6.0}, "3.6.0")
+		{"rating": "X", "wound_target": 6.0}, "3.6.1")
 
 
 func test_aof_unpredictable_fighter_resolves_in_books_without_their_own_entry() -> void:
-	_assert_resolves("aof", "daemons_of_lust", "Unpredictable Fighter", "Unpredictable Fighter", {}, "3.6.0")
+	_assert_resolves("aof", "daemons_of_lust", "Unpredictable Fighter", "Unpredictable Fighter", {}, "3.6.1")
 
 
 ## DAT-02 gave the AoF daemon books their rules 3.6 keys, so daemons_of_war reaches its own section
@@ -59,12 +59,12 @@ func test_aof_daemons_of_war_keeps_its_own_unpredictable_fighter_entry() -> void
 
 func test_aof_unpredictable_fighter_aura_resolves_in_a_book_without_its_own_entry() -> void:
 	_assert_resolves("aof", "daemons_of_war", "Unpredictable Fighter Aura", "Aura Channel",
-		{"grants": "Unpredictable Fighter"}, "3.6.0")
+		{"grants": "Unpredictable Fighter"}, "3.6.1")
 
 
 func test_aof_melee_slayer_aura_resolves_in_a_book_without_its_own_entry() -> void:
 	_assert_resolves("aof", "duchies_of_vinci", "Melee Slayer Aura", "Aura Channel",
-		{"grants": "Melee Slayer"}, "3.6.0")
+		{"grants": "Melee Slayer"}, "3.6.1")
 
 
 ## CONTROL (passes with and without the change): a book that already had its own entry keeps

@@ -239,13 +239,17 @@ fn havocbound_unit_rule_emits_cond_ap_battle_log_line_in_melee() {
     let att_cu = make_profile("att", "Att", "havoc_brothers", 5, &["Havocbound"], &[]);
     let def_plain = make_profile("def", "Def", "havoc_brothers", 6, &[], &[]);
     let (shot, lines, _) = run_melee_charge(
-        att_cu, def_plain, CURRENT_RULES_EPOCH, 7.74, false, None,
+        att_cu.clone(), def_plain.clone(), crate::acts::EPOCH_109_SKIRMISH_SHOT_MODS, 7.74, false, None,
     );
     assert_eq!(first_defense_target(&shot, "Def"), Some(5), "Havocbound CU >6\" -> AP(+1)");
     assert!(
         lines.iter().any(|l| l == "Havocbound: AP(+1) against Def"),
         "Havocbound CU must emit battle-log line in melee, got: {lines:?}"
     );
+    // Army books 3.6.1 (110): the charge at the closest enemy (the only one here) pays, and the line says why.
+    let (shot, lines, _) = run_melee_charge(att_cu, def_plain, CURRENT_RULES_EPOCH, 7.74, false, None);
+    assert_eq!(first_defense_target(&shot, "Def"), Some(5), "110: Havocbound charging the closest enemy -> AP(+1)");
+    assert!(lines.iter().any(|l| l == "Havocbound: AP(+1) against Def (the closest enemy)"), "110 line, got: {lines:?}");
 }
 
 // ---- Part 3: Piercing Hunter (ranged_over_or_charge) on a weapon (CW) ----

@@ -7,6 +7,14 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
 ## [Unreleased]
 
 ### Changed — rules corrections
+- **Rules epoch 110 is live: the army books play edition 3.6.1.** In all four games (Grimdark Future, Age of Fantasy and
+  their skirmish versions) the army-wide rules follow the 3.6.1 army books. Rules that used to work "from over 9"/6"
+  away" now work against the closest enemy (attacks such as Brutal, Violent, Havocbound, Versatile Warrior, Targeting
+  Visor, Buccaneer) or while the unit has not moved this round (defences such as Guarded, Screened, Valiant, Warding and
+  the Shrouding rules). Fragment, Reap and Obliterate re-roll Defense results of 4-6, and an Immobile unit can no longer
+  be moved by Mind Control or a push. Rules the 3.6.1 books renamed or added (Brutal Gunner, Enhanced Brutal, Enhanced
+  Violent and others) now work. Points and unit stats arrive with the imported army list as before. Games recorded
+  before epoch 110 replay unchanged.
 - **Rules epoch 109 is live: Precision Charge and Imprecise work in the two skirmish games.** In Grimdark Future:
   Firefight and AoF: Skirmish, a model with Precision Charge now gets +1 to hit when it charges, and a unit that carries
   Imprecise itself now gets -1 to hit, as in their army books. Both rules were silently skipped there before. Games

@@ -55,7 +55,7 @@ func test_every_gap_book_resolves_its_renamed_rule_from_common() -> void:
 			.is_true()
 		assert_str(str(entry.get("book_version", ""))) \
 			.override_failure_message("%s/%s: %s carries the wrong book stamp" % [system, book, rule]) \
-			.is_equal("3.6.0")
+			.is_equal("3.6.1")
 
 
 ## Control: the old-name entries are add-only untouched (the later cleanup row removes them).

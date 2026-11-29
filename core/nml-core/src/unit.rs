@@ -153,7 +153,7 @@ pub struct Ctx {
     /// MOR-09 Valiant: the Valiant-family share of `morale_bonus`, stamp-only;
     /// the band gate removes exactly this part (0 for a plain Banner unit).
     pub valiant_bonus: i64,
-    /// Army books 3.6.1 (from `PENDING_EPOCH_EDITION_361`): the unit carries an Enhanced form of the Valiant family (Enhanced
+    /// Army books 3.6.1 (from `EPOCH_110_EDITION_361`): the unit carries an Enhanced form of the Valiant family (Enhanced
     /// Valiant / Hold the Line / Hive Bond: "always +1 ... instead of only while not moved"), so a move never takes the share out.
     pub valiant_always: bool,
     /// `EPOCH_75_TABLE_FIXES`: the "Bravery Aura" share of `morale_bonus`, stamp-only; it has no
@@ -278,7 +278,7 @@ pub struct Ctx {
     /// through `resolve_melee_leg`'s `screened_melee` gate
     /// (`EPOCH_22_SCREENED_MELEE`); the shooting leg never reads it.
     pub stealth_alias_applies_charged: bool,
-    /// Army books 3.6.1 (`"unmoved": true` on the winning alias's `next` row, PENDING_EPOCH_EDITION_361): the alias holds
+    /// Army books 3.6.1 (`"unmoved": true` on the winning alias's `next` row, EPOCH_110_EDITION_361): the alias holds
     /// while the unit has not activated and moved this round, at any range (Screened, Changebound, Machine-Fog, Empyrean
     /// Spirit, Gloom-Mist). `ctx_live` folds it: unmoved opens the gap (`over_in` 0), moved drops the penalty.
     pub stealth_alias_unmoved: bool,
@@ -537,7 +537,7 @@ pub struct Ctx {
     /// volley builder add it into the member's `hit_mod`, and only when
     /// `sim::instinctive_applies` says the attacked unit IS the closest enemy.
     pub instinctive_hit_bonus: i64,
-    /// Army books 3.6.1 (PENDING_EPOCH_EDITION_361): the attacked unit IS the closest enemy (`sim::instinctive_applies`, the
+    /// Army books 3.6.1 (EPOCH_110_EDITION_361): the attacked unit IS the closest enemy (`sim::instinctive_applies`, the
     /// one closest-target reading), stamped at the volley and strike seams; read by the `closest` Surge aliases.
     pub target_closest: bool,
     /// Rule name of the Instinctive entry ("" = none) and the live bonus applied at the volley seam (0 = not closest target).
@@ -857,7 +857,7 @@ pub struct Ctx {
 }
 
 impl Ctx {
-    /// Army-book edition 3.6.1 (`acts::PENDING_EPOCH_EDITION_361`): the defensive army rules hold "as long as they haven't
+    /// Army-book edition 3.6.1 (`acts::EPOCH_110_EDITION_361`): the defensive army rules hold "as long as they haven't
     /// activated and moved during their activation this round" instead of "when shot/charged from over 9"/6" away" - ONE
     /// source for that test: the unit's last move made during its OWN activation (`act_moved_round`, lead ruling R2: a
     /// consolidation in another unit's activation, a push or a fall does not count) is not this round.
@@ -886,7 +886,7 @@ impl Ctx {
     /// Does the Guarded family's +1 Defense open for an attack from `gap_in` (`gate_in` = its over-X gate)? Below 3.6.1
     /// the gap must clear the gate; from it, the unit must not have activated and moved this round (any gap).
     pub fn guarded_gap_open(&self, gap_in: f64, gate_in: f64) -> bool {
-        if rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361) {
+        if rule_on(self.rules_epoch, crate::acts::EPOCH_110_EDITION_361) {
             self.unmoved_this_round()
         } else {
             gap_in > gate_in
@@ -895,7 +895,7 @@ impl Ctx {
 
     /// The Guarded line's reason: the old over-X gap, or (3.6.1) the unit's not-moved state.
     pub fn guarded_why(&self, verb: &str, gate_in: f64) -> String {
-        if rule_on(self.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361) {
+        if rule_on(self.rules_epoch, crate::acts::EPOCH_110_EDITION_361) {
             "has not activated and moved this round".to_string()
         } else {
             format!("{verb} from over {}\"", gate_in as i64)
@@ -4122,7 +4122,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         morale_bonus,
         morale_rating,
         valiant_bonus,
-        valiant_always: rule_on(rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361)
+        valiant_always: rule_on(rules_epoch, crate::acts::EPOCH_110_EDITION_361)
             && ["Enhanced Valiant", "Enhanced Hold the Line", "Enhanced Hive Bond"].iter().any(|n| {
                 has_special_rule(&p.special_rules, n) && reg.rules_for(&p.game_system).lookup(&p.faction_folder, n).is_some()
             }),

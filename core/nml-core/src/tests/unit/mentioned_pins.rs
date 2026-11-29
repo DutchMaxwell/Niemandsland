@@ -50,8 +50,8 @@ use super::*;
     /// instead; epoch 5 (below the aura gate) and the rule-less carrier
     /// stamp nothing.
     #[test]
-    fn an_enhanced_buccaneer_aura_stamps_one_flat_to_hit_at_the_current_epoch() {
-        let epoch = crate::acts::CURRENT_RULES_EPOCH;
+    fn an_enhanced_buccaneer_aura_stamps_one_flat_to_hit_at_epoch_109() {
+        let epoch = crate::acts::EPOCH_109_SKIRMISH_SHOT_MODS;
         let boost = mentioned_unit("aof", "sky_city_dwarves", &["Enhanced Buccaneer Aura"], "", epoch);
         assert!(boost.shoot[0].hit_bonus == 1, "the granted base stamps the flat +1");
         assert!(

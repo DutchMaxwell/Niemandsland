@@ -70,7 +70,7 @@ func _assert_entry(where: String, got: Dictionary, want: Dictionary) -> void:
 	assert_bool(bool(got.get("rated", false)) == bool(want["rated"])) \
 		.override_failure_message("%s: rated flag" % where).is_true()
 	assert_str(str(got.get("book_version", ""))) \
-		.override_failure_message("%s: book_version" % where).is_equal("3.6.0")
+		.override_failure_message("%s: book_version" % where).is_equal("3.6.1")
 	var params: Dictionary = got.get("params", {})
 	var want_params: Dictionary = want["params"]
 	assert_int(params.size()).override_failure_message("%s: param count" % where) \

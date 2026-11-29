@@ -65,8 +65,12 @@ func test_each_carried_aura_grants_its_enhanced_rule() -> void:
 
 
 func test_voidspace_enhanced_shadowborn_widens_the_ranged_shrouding() -> void:
+	# Checks the 3.6.0 data of a row that carries a 3.6.1 `next` (read from epoch 110, pinned in the Rust edition tests): epoch 109.
+	var was := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 109
 	_assert_entry("voidspace_stalkers", "Enhanced Shadowborn", "Ranged Shrouding",
 		{"range_penalty_in": 8.0, "floor_in": 6.0, "melee_move_penalty_in": 4.0, "melee_floor_in": 6.0})
+	AiActRecorder.rules_epoch = was
 
 
 func test_voidspace_enhanced_shadowborn_buff_grants_the_rule() -> void:
@@ -79,14 +83,18 @@ func test_every_new_entry_is_a_3_6_0_unrated_entry() -> void:
 	for c: Array in ENTRIES:
 		var entry := RulesRegistry.lookup("gf", c[0], c[1])
 		assert_str(str(entry.get("book_version", ""))).override_failure_message(
-			"gf %s: '%s' is not a 3.6.0 entry: %s" % [c[0], c[1], entry]).is_equal("3.6.0")
+			"gf %s: '%s' is not a 3.6.1 entry: %s" % [c[0], c[1], entry]).is_equal("3.6.1")
 		assert_bool(bool(entry.get("rated", true))).override_failure_message(
 			"gf %s: '%s' must be unrated" % [c[0], c[1]]).is_false()
 
 
 func test_the_base_voidspace_shadowborn_is_unchanged() -> void:
+	# Checks the 3.6.0 data of a row that carries a 3.6.1 `next` (read from epoch 110, pinned in the Rust edition tests): epoch 109.
+	var was := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 109
 	var entry := RulesRegistry.lookup("gf", "voidspace_stalkers", "Shadowborn")
 	assert_str(str(entry.get("primitive", ""))).override_failure_message(
 		"gf voidspace_stalkers: base 'Shadowborn' moved to %s" % entry.get("primitive")).is_equal("Ranged Shrouding")
 	assert_dict(entry.get("params", {})).override_failure_message(
 		"gf voidspace_stalkers: base 'Shadowborn' params moved: %s" % entry).is_equal(SHADOWBORN_PARAMS)
+	AiActRecorder.rules_epoch = was

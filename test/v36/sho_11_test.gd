@@ -45,14 +45,18 @@ const PINNED := [
 ]
 
 
+var _epoch0: int
+
+
 func before_test() -> void:
+	_epoch0 = AiActRecorder.rules_epoch
 	RulesRegistry.reset_cache()
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 
 
 func after_test() -> void:
 	RulesRegistry.reset_cache()
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	AiActRecorder.rules_epoch = _epoch0   # the epoch the suite found, never a literal
 
 
 func _unit(faction: String, alive: int = 1, models: int = 1, rules: Array = []) -> GameUnit:
@@ -86,7 +90,7 @@ func test_the_3_6_books_carry_the_new_rows() -> void:
 		var entry := RulesRegistry.lookup(c[0], c[1], c[2])
 		assert_str(str(entry.get("primitive", ""))).override_failure_message(
 			"%s/%s: '%s' must exist" % [c[0], c[1], c[2]]).is_equal(c[3])
-		assert_str(str(entry.get("book_version", ""))).is_equal("3.6.0")
+		assert_str(str(entry.get("book_version", ""))).is_equal("3.6.1")
 		assert_dict(entry.get("params", {})).is_equal(c[4])
 
 

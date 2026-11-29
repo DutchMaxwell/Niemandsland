@@ -90,7 +90,18 @@ func _same(label: String, opts: Dictionary, min_fired: int, rules: Array, prefix
 
 
 func test_a_valiant_target_shot_inside_the_gate_names_the_share_it_loses() -> void:
+	# 3.6.0 (epoch 109): inside 9" the +1 is lost and the table says so - the replay reading, pinned.
+	var was := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 109
 	await _same("valiant inside", {"distance_in": 8.0}, 3, ["Valiant"], "Banner:", WANT_VALIANT_INSIDE)
+	AiActRecorder.rules_epoch = was
+
+
+## 3.6.1 (epoch 110): the +1 reads "not moved in its own activation", not the shot's distance - an unmoved target shot from
+## inside 9" keeps it and the door names it exactly as from beyond the gate; no "gets no +1" line.
+func test_from_110_an_unmoved_valiant_target_keeps_its_bonus_inside_9_in() -> void:
+	await _same("valiant inside 110", {"distance_in": 8.0}, 0, ["Valiant"], "Banner:", range(SEEDS).map(func(_i: int) -> Array: return []))
+	await _same("valiant inside 110 named", {"distance_in": 8.0}, 3, ["Valiant"], "Valiant:", WANT_VALIANT_BEYOND)
 
 
 ## Control: the same unit shot from beyond the gate keeps the +1 and both paths name it.

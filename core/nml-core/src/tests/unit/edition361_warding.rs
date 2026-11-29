@@ -1,8 +1,8 @@
-//! `PENDING_EPOCH_EDITION_361` (army books 3.6.1): Warding, Knightborn and Angelic Blessing ignore non-spell wounds on 6+ while
+//! `EPOCH_110_EDITION_361` (army books 3.6.1): Warding, Knightborn and Angelic Blessing ignore non-spell wounds on 6+ while
 //! the unit has not activated and moved this round - no longer "shot / charged from over 9"/6"" (`Ctx::regen_gap_shut`). The
 //! spell leg is unchanged. RED: the `unmoved` rows removed -> the 110 stamp reads false and the near shot stays shut.
 use super::*;
-use crate::acts::{EPOCH_109_SKIRMISH_SHOT_MODS, PENDING_EPOCH_EDITION_361};
+use crate::acts::{EPOCH_109_SKIRMISH_SHOT_MODS, EPOCH_110_EDITION_361};
 use crate::dice::{resolve_shooting_with_tray, Tray};
 
 fn ctx(system: &str, faction: &str, rule: &str, epoch: u32) -> Ctx {
@@ -24,7 +24,7 @@ const CARRIERS: [(&str, &str, &str); 3] =
 #[test]
 fn from_361_the_six_plus_leg_holds_while_unmoved_at_any_distance() {
     for (sys, fac, rule) in CARRIERS {
-        let c = ctx(sys, fac, rule, PENDING_EPOCH_EDITION_361);
+        let c = ctx(sys, fac, rule, EPOCH_110_EDITION_361);
         assert!(c.regen_gate_unmoved, "{sys}/{fac} {rule} stamps the 3.6.1 gate");
         let (unmoved, moved) = (Ctx { moved_round: 1, act_moved_round: 1, round: 2, ..c }, Ctx { moved_round: 2, act_moved_round: 2, round: 2, ..c });
         assert_eq!((unmoved.regen_gap_shut(3.0, 9.0), unmoved.regen_gap_shut(12.0, 9.0)), (false, false), "{rule}: unmoved, open");
@@ -37,7 +37,7 @@ fn from_361_the_six_plus_leg_holds_while_unmoved_at_any_distance() {
 
 /// The volley's Warding verdict line against the Knightborn squad, last moved in `moved_round` of round 2, shot from 3".
 fn verdict(moved_round: i64) -> String {
-    let def = Ctx { moved_round, act_moved_round: moved_round, round: 2, models: 4, ..ctx("gf", "knight_brothers", "Knightborn", PENDING_EPOCH_EDITION_361) };
+    let def = Ctx { moved_round, act_moved_round: moved_round, round: 2, models: 4, ..ctx("gf", "knight_brothers", "Knightborn", EPOCH_110_EDITION_361) };
     let att = Ctx { quality: 2, ..Default::default() };
     let rifle = [ShootProfile { name: "Rifle".into(), range: 24, attacks: 12, count: 1, ..Default::default() }];
     let r = resolve_shooting_with_tray(&rifle, &[0], &[12], &att, &def, 3.0, &mut Tray::seeded(5));

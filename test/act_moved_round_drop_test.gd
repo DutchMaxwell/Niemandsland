@@ -52,9 +52,9 @@ func test_a_players_own_drag_is_an_own_activation_move() -> void:
 func test_the_act_state_carries_the_stamp_from_110_only() -> void:
 	var f := _fixture()
 	_drop(f)
-	AiActRecorder.rules_epoch = AiActRecorder.PENDING_EPOCH_EDITION_361
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_110_EDITION_361
 	assert_int(int(AiActRecorder._ledger_of(f["unit"] as GameUnit).get("act_moved_round", -1))).is_equal(1)
-	AiActRecorder.rules_epoch = AiActRecorder.PENDING_EPOCH_EDITION_361 - 1
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_110_EDITION_361 - 1
 	assert_bool(AiActRecorder._ledger_of(f["unit"] as GameUnit).has("act_moved_round")).is_false()
 
 

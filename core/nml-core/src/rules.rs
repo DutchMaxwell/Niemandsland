@@ -904,7 +904,7 @@ pub(crate) fn intern(name: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
 
-    /// PENDING_EPOCH_EDITION_361: a row's `"next"` answers from its own `since_epoch`, the row itself below it; a
+    /// EPOCH_110_EDITION_361: a row's `"next"` answers from its own `since_epoch`, the row itself below it; a
     /// `since_epoch` row stays invisible below its gate whatever its `next` says. RED: `answer` returning the row itself ->
     /// the 110 leg reads 5.
     #[test]
