@@ -115,3 +115,18 @@ func test_a_scout_placed_before_the_others_stands_with_a_warning(timeout := 1200
 	await _drop(us[0], -6.0, -18.0)   # the Scout is no unit of the alternation
 	await _drop(us[2], -6.0, 18.0)
 	assert_int(_order_lines().size()).override_failure_message("only the Scout broke it: %s" % [_t.lines]).is_equal(1)
+
+
+## The side that places first won the deployment roll-off (it deploys first, Firefight 3.6 p.6); from there one unit each in
+## turn, so the other side placing twice in a row while the first still has units on its tray breaks it too.
+func test_the_second_side_placing_twice_in_a_row_stands_with_a_warning(timeout := 120000) -> void:
+	var us := await _deploy("gff")
+	await _drop(us[0], -6.0, -18.0)
+	assert_int(_t.count("Deployment: P1 places first")).override_failure_message("the first placer is named: %s" % [_t.lines]).is_equal(1)
+	await _drop(us[2], -6.0, 18.0)
+	assert_array(_order_lines()).override_failure_message("P2 answers in turn").is_empty()
+	await _drop(us[3], 6.0, 18.0)   # P2 again before P1's second
+	assert_int(_t.count("\u26a0 P2 places Dogs with 2 units down to P1's 1 \u2014 players alternate placing one unit each")) \
+		.override_failure_message("one line names the alternation: %s" % [_t.lines]).is_equal(1)
+	await _drop(us[1], 6.0, -18.0)
+	assert_int(_order_lines().size()).override_failure_message("only Dogs broke it: %s" % [_t.lines]).is_equal(1)
