@@ -58,6 +58,7 @@ const ICON_PATHS := {
 	&"power": "<path d='M12 3v8M6.6 6.6a8 8 0 1 0 10.8 0'/>",
 }
 const ICON_PX := 24
+const KEY_CAP_RIGHT := 18   # the gold row's Enter cap at its right edge (sheet 01 .btn / 01b .menu li.primary)
 const NEWS_W := 396   # the news card: 64 px from the right edge, 96 px from the bottom
 const NEWS_H := 116
 const MONTHS := ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]
@@ -83,8 +84,8 @@ class Action extends Button:
 			key_cap.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 			key_cap.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 			key_cap.grow_vertical = Control.GROW_DIRECTION_BOTH
-			key_cap.offset_left = -52
-			key_cap.offset_right = -52
+			key_cap.offset_left = -KEY_CAP_RIGHT
+			key_cap.offset_right = -KEY_CAP_RIGHT
 			add_child(key_cap)
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		add_theme_font_override("font",FONT)
@@ -96,6 +97,10 @@ class Action extends Button:
 		mouse_exited.connect(queue_redraw)
 		focus_entered.connect(queue_redraw)
 		focus_exited.connect(queue_redraw)
+
+	## The gold main action ends in its Enter cap alone (sheets 01, 01b); the other rows end in their chevron.
+	func shows_end_mark() -> bool:
+		return end_mark != null and not primary
 
 	## Row titles stand at weight 500, the main action (the gold row, Continue) at 600: hierarchy without a new colour.
 	func title_font() -> Font:
@@ -146,7 +151,7 @@ class Action extends Button:
 			_draw_tag(Vector2(left+title_font().get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,22).x+12,baseline-19))
 		if lit:
 			draw_rect(Rect2(0,12,3,size.y-24),HouseStyle.GOLD)
-		if end_mark != null:
+		if shows_end_mark():
 			var mark := HouseStyle.GOLD if lit else color if primary else HouseStyle.MUTED
 			draw_texture_rect(end_mark,Rect2(size.x-40,size.y*0.5-ICON_PX*0.5,ICON_PX,ICON_PX),false,mark)
 
