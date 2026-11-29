@@ -53,7 +53,7 @@ func test_chapter_three_is_available_because_its_scenario_ships() -> void:
 
 func test_chapter_four_is_available_and_titled_activate_and_move() -> void:
 	var s04 := Spielschule.chapter("S-04")
-	assert_str(String(s04.get("title", ""))).is_equal("Activate & Move")
+	assert_str(String(s04.get("title", ""))).is_equal("Activate & move")
 	assert_str(String(s04.get("scenario", ""))).is_equal("res://assets/tutorial/scenarios/s04_activate_and_move.nml")
 	assert_bool(FileAccess.file_exists(String(s04.get("scenario", "")))).is_true()
 	assert_bool(Spielschule.is_available(s04)).is_true()
@@ -88,3 +88,17 @@ func test_chapters_without_a_bundled_scenario_are_not_available() -> void:
 func test_chapter_lookup_returns_empty_for_unknown_id() -> void:
 	assert_dict(Spielschule.chapter("nope")).is_empty()
 	assert_dict(Spielschule.chapter("S-01")).is_not_empty()
+
+
+## Gap review 29.11. (sheet 07): the lesson titles are in sentence case as the sheet writes them ("First steps", "Build the
+## table"); only names keep their capitals (red before: "First Steps", "Build the Table", ...).
+func test_lesson_titles_are_in_sentence_case() -> void:
+	const NAMES := ["Niemandsland", "NACHTMAHR"]
+	var title_cased: Array[String] = []
+	for chapter: Dictionary in Spielschule.chapters():
+		var words: PackedStringArray = str(chapter.title).split(" ")
+		for i in range(1, words.size()):
+			if words[i] != words[i].to_lower() and not NAMES.has(words[i]):
+				title_cased.append(str(chapter.title))
+				break
+	assert_array(title_cased).override_failure_message("title case: %s" % [title_cased]).is_empty()

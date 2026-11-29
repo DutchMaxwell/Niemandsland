@@ -41,15 +41,15 @@ The start menu shows the version number. The first line of the log reads `[Boot]
 
 ## First steps
 
-### Trial by Fire — First Steps
+### Trial by Fire — First steps
 
-From the start menu, choose **Learn → Trial by Fire → First Steps** to open a small practice table with one squad.
+From the start menu, choose **Learn → Trial by Fire → First steps** to open a small practice table with one squad.
 Follow the six lesson-card steps to turn, zoom and pan the camera, select and move the squad, then measure a distance.
 The chapter earns a check mark only after the last step; you can replay it or leave early from the lesson card.
 
 ### Trial by Fire — the other chapters
 
-The same menu entry lists eleven lessons in total, each on its own prepared table: First Steps, Build the Table, Bring Your Army, Activate & Move, Shooting, Melee, Morale & Shaken, Terrain, Spellcasting, Mission Objectives, and a short game against NACHTMAHR. Play them in any order and replay them any time. A lesson always plays against the gentlest difficulty grade (Dämmerung) and never changes the grade you saved. The older **Learn the controls** entry is the classic 64-step tutorial.
+The same menu entry lists eleven lessons in total, each on its own prepared table: First steps, Build the table, Bring your army, Activate & move, Shooting, Melee, Morale & shaken, Terrain, Spellcasting, Mission objectives, and a short game against NACHTMAHR. Play them in any order and replay them any time. A lesson always plays against the gentlest difficulty grade (Dämmerung) and never changes the grade you saved. The older **Learn the controls** entry is the classic 64-step tutorial.
 
 ### Start a game
 
