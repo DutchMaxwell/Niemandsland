@@ -3,7 +3,7 @@
 //! siblings from 109, and not below it. RED: the rows removed from the skirmish maps -> the 109 leg reads false / 0; the
 //! `since_epoch` gate removed from `RulesMap::lookup` -> the 108 leg reads true / -1.
 use super::*;
-use crate::acts::{EPOCH_108_BLAST_EVEN, EPOCH_109_SKIRMISH_SHOT_MODS};
+use crate::acts::{EPOCH_108_BLAST_EVEN, EPOCH_109_SKIRMISH_SHOT_MODS, PENDING_EPOCH_EDITION_361};
 
 fn prof(system: &str, faction: &str, rules: &[&str], weapons: &str) -> Profile {
     let mut p: Profile = serde_json::from_str(&format!(r#"{{"unit_id":"u","name":"U","weapons":{weapons}}}"#)).unwrap();
@@ -51,7 +51,8 @@ fn every_skirmish_imprecise_faction_reads_its_minus_one() {
     }
 }
 
-/// A catalogue row's `since_epoch` is always a named epoch gate: 109 or the pending skirmish catalogue batch (111).
+/// A catalogue row's `since_epoch` is always a named epoch gate: 109, the 3.6.1 `next` rows (PENDING_EPOCH_EDITION_361) or the
+/// pending skirmish catalogue batch (111).
 #[test]
 fn every_since_epoch_in_the_catalogues_is_a_named_gate() {
     let root = format!("{}/../../assets/solo", env!("CARGO_MANIFEST_DIR"));
@@ -60,7 +61,7 @@ fn every_since_epoch_in_the_catalogues_is_a_named_gate() {
         for (i, _) in text.match_indices("\"since_epoch\"") {
             let tail = &text[i + 14..];
             let n: u32 = tail.trim_start_matches([':', ' ']).split(|c: char| !c.is_ascii_digit()).next().unwrap().parse().unwrap();
-            assert!([EPOCH_109_SKIRMISH_SHOT_MODS, crate::acts::PENDING_EPOCH_SKIRMISH_CATALOGUE].contains(&n), "{s}: since_epoch {n} is no named gate");
+            assert!([EPOCH_109_SKIRMISH_SHOT_MODS, PENDING_EPOCH_EDITION_361, crate::acts::PENDING_EPOCH_SKIRMISH_CATALOGUE].contains(&n), "{s}: since_epoch {n} is no named gate");
         }
     }
 }

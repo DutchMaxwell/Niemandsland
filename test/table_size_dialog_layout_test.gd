@@ -342,6 +342,19 @@ func test_the_unit_pair_is_one_control() -> void:
 	assert_int(second.border_width_left + second.corner_radius_top_left).is_equal(0)
 
 
+## Gap review 29.11. (sheet 03): the picture's tag "BIOME REFERENCE · EXAMPLE ARRANGEMENT" is the sheet's mono line, 14 px,
+## 22 px in and 16 px down (red before: 10 px Inter at 20 / 18).
+func test_the_hero_tag_is_the_sheets_mono_line() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	var tag := dialog.find_child("HeroTag", true, false) as Label
+	assert_object(tag).override_failure_message("no hero tag").is_not_null()
+	if tag == null:
+		return
+	assert_object(tag.get_theme_font("font")).is_same(HouseStyle.mono())
+	assert_int(tag.get_theme_font_size("font_size")).is_equal(14)
+	assert_that(tag.position).is_equal(Vector2(22, 16))
+
+
 ## Gap review 29.11. (sheet 03): the rail's summary rows stood 38 px apart with full-width hairlines; the sheet's .rows are
 ## 44 px with text and hairline 22 px in (red before: 38 px, the line edge to edge).
 func test_the_rail_rows_keep_the_sheets_pitch_and_inset() -> void:
