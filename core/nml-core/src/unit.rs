@@ -1107,6 +1107,9 @@ pub struct ShootProfile {
     /// Army books 3.6.1 (`"closest": true` on the alias's `next` row): the alias pays only when the attack goes at the
     /// closest enemy (`Ctx::target_closest`) - a shot, or a charge in melee. False everywhere below the gate.
     pub surge_closest: bool,
+    /// Army books 3.6.1: the Shred alias (Violent, Warbound, Infected, Destroyer) fires only against the closest enemy
+    /// (`Ctx::target_closest`); its Enhanced form (`shred_any_distance`) still fires always.
+    pub shred_closest: bool,
     /// SHO-18: the alias families fire only from the right distance (73+; false below).
     pub alias_gate: bool,
     pub rending: bool,
@@ -2760,6 +2763,8 @@ struct PrimitiveHit {
     /// READ it instead of hard-coding it, `build_for`'s epoch-6 arm). 0 =
     /// the entry carries no such param.
     extra_wound_per_save_one: i64,
+    /// Army books 3.6.1 (`"closest": true` on a `next` row): the rule fires only against the closest enemy.
+    closest: bool,
 }
 
 /// Rules 3.6 (DAT-12b-fix): an EXPLICIT `over_in: 0` on an entry means "no
@@ -2806,6 +2811,7 @@ fn rules_of_primitive(reg: &mut Registries, p: &Profile, primitive: &str) -> Vec
                     over_in: e.param_f("over_in", 9.0),
                     save_fail_max: e.param_i("save_fail_max", 0).max(e.param_i("extra_wound_save_low", 0)),
                     extra_wound_per_save_one: e.param_i("extra_wound_per_save_one", 0),
+                    closest: e.param_b("closest"),
                 });
             }
         }
@@ -4549,6 +4555,7 @@ fn stamp(
                 .any(|h| facet_applies(h.melee_only, h.shooting_only, sp.range))
         {
             sp.shred_alias = true;
+            sp.shred_closest = shred_hits.iter().any(|h| h.closest && facet_applies(h.melee_only, h.shooting_only, sp.range));
             sp.shred_name = shred_enhanced.clone()
                 .or_else(|| shred_hits.iter().find(|h| facet_applies(h.melee_only, h.shooting_only, sp.range)).map(|h| h.name.clone()))
                 .unwrap_or_default();

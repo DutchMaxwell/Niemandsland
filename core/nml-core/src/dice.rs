@@ -2853,11 +2853,13 @@ pub(crate) fn resolve_volley_with_pick_label(
         let normal = hits - ap4;
         // SHO-18 (rules 3.6): a Shred ALIAS fires only from a shot over 9".
         let shred_alias_fires = shred_alias_dice
-            && (!p.alias_gate || p.shred_any_distance || mod_dist_in > LONG_RANGE_IN);
+            && (!p.alias_gate || p.shred_any_distance || if p.shred_closest { att.target_closest } else { mod_dist_in > LONG_RANGE_IN });
         if p.alias_gate && p.shred_alias && shred_alias_fires && p.shred_ones_wound_bonus > 0 {
             let name: &str = if p.shred_ones_rule.is_empty() { "Shred" } else { p.shred_ones_rule.as_str() };
             if p.shred_any_distance {
                 out.log.push(format!("{}: unmodified 1s take +1 wound at any distance", name));
+            } else if p.shred_closest {
+                out.log.push(format!("{}: shot at the closest enemy — unmodified 1s take +1 wound", name));
             } else {
                 out.log.push(format!("{}: shot from over {:.0}in — unmodified 1s take +1 wound",
                     name, LONG_RANGE_IN));
@@ -3967,11 +3969,13 @@ pub fn resolve_melee_leg_wipe(
             // SHO-18 (rules 3.6): a Shred ALIAS pays only on a charge over 6"; a strike-back pays nothing.
             let shred_alias_fires = shred_alias_dice
                 && (!p.alias_gate || (p.shred_any_distance && charging)
-                    || charge_from_in > crate::combat::CHARGE_LONG_RANGE_IN);
+                    || if p.shred_closest { charging && sh.att.target_closest } else { charge_from_in > crate::combat::CHARGE_LONG_RANGE_IN });
             if p.shred_alias && p.alias_gate && shred_alias_fires && p.shred_ones_wound_bonus > 0 {
                 let name: &str = if p.shred_ones_rule.is_empty() { "Shred" } else { p.shred_ones_rule.as_str() };
                 if p.shred_any_distance {
                     out.log.push(format!("{}: charge — unmodified 1s take +1 wound at any distance", name));
+                } else if p.shred_closest {
+                    out.log.push(format!("{}: charged the closest enemy — unmodified 1s take +1 wound", name));
                 } else {
                     out.log.push(format!("{}: charged from over {:.0}in — unmodified 1s take +1 wound",
                         name, crate::combat::CHARGE_LONG_RANGE_IN));

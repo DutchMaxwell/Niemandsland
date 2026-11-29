@@ -4172,6 +4172,15 @@
     "book_version": "3.5.3",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
    },
    "Warbound": {
@@ -4180,6 +4189,15 @@
     "book_version": "3.5.2",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
    },
    "Enhanced Warbound": {
@@ -4190,6 +4208,17 @@
      "extra_wound_save_low": 2,
      "upgrades": "Warbound"
     }
+   },
+   "Enhanced Violent": {
+    "primitive": "Shred",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Violent",
+     "extra_wound_per_save_one": 1,
+     "save_fail_max": 2
+    },
+    "since_epoch": 110
    }
   },
   "goblins": {
@@ -6331,6 +6360,15 @@
     "book_version": "3.5.3",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
    },
    "Enhanced Destroyer": {
@@ -6568,7 +6606,27 @@
     "book_version": "3.5.3",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
+   },
+   "Enhanced Violent": {
+    "primitive": "Shred",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Violent",
+     "extra_wound_per_save_one": 1,
+     "save_fail_max": 2
+    },
+    "since_epoch": 110
    }
   },
   "orcs": {
@@ -8419,6 +8477,15 @@
     "book_version": "3.5.3",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
    },
    "Warbound": {
@@ -8427,6 +8494,15 @@
     "book_version": "3.5.3",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
    },
    "Enhanced Warbound": {
@@ -8445,6 +8521,17 @@
     "params": {
      "grants": "Enhanced Warbound"
     }
+   },
+   "Enhanced Violent": {
+    "primitive": "Shred",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Violent",
+     "extra_wound_per_save_one": 1,
+     "save_fail_max": 2
+    },
+    "since_epoch": 110
    }
   },
   "saurians": {
@@ -9226,7 +9313,16 @@
      "bonus_hits_per_six": 1,
      "closest": true
     },
-    "since_epoch": 110
+    "since_epoch": 110,
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "bonus_hits_per_six": 1,
+      "closest": true
+     }
+    }
    }
   },
   "vampiric_undead": {
@@ -9925,6 +10021,15 @@
     "book_version": "3.5.3",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
    },
    "Warbound": {
@@ -9933,6 +10038,15 @@
     "book_version": "3.5.3",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
    },
    "Enhanced Warbound": {
@@ -9951,6 +10065,17 @@
     "params": {
      "grants": "Enhanced Warbound"
     }
+   },
+   "Enhanced Violent": {
+    "primitive": "Shred",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Violent",
+     "extra_wound_per_save_one": 1,
+     "save_fail_max": 2
+    },
+    "since_epoch": 110
    }
   },
   "wood_elves": {
@@ -10272,6 +10397,8 @@
   },
   "blessed_sisters": {},
   "orc_marauders": {},
-  "dao_union": {}
+  "dao_union": {},
+  "infected_colonies": {},
+  "titan_lords_war_disciples": {}
  }
 }

@@ -459,6 +459,13 @@ EDITION_361_PARAMS = {
     ("gf", "Ferocious"): {"closest": True},
     ("aof", "Ferocious"): {"closest": True},
     ("aof", "Lucky"): {"closest": True},
+    # The Shred aliases: unmodified 1s to block take +1 wound when the model shoots / charges the closest valid target.
+    ("gf", "Violent"): {"closest": True},
+    ("aof", "Violent"): {"closest": True},
+    ("gf", "Warbound"): {"closest": True},
+    ("aof", "Warbound"): {"closest": True},
+    ("gf", "Infected"): {"closest": True},
+    ("aof", "Destroyer"): {"closest": True},
 }
 
 # Army-book edition 3.6.1: rows a 3.6.1 book carries that no catalogue row had (a dead name on a 3.6.1 import), added
@@ -473,6 +480,13 @@ EDITION_361_NEW_ROWS = {
     ("gf", "dao_union", "Brutal"): _BRUTAL,
     ("aof", "sky_city_dwarves", "Brutal"): _BRUTAL,
 }
+# Enhanced Violent ("always", instead of only vs the closest target): the Enhanced Shred shape (`save_fail_max` only opens the
+# upgrade walk; from epoch 75 an Enhanced form reads as "any distance").
+_ENHANCED_VIOLENT = {"primitive": "Shred", "rated": False, "book_version": "3.6.1",
+                     "params": {"upgrades": "Violent", "extra_wound_per_save_one": 1, "save_fail_max": 2}}
+for _s, _f in (("gf", "daemons_of_war"), ("gf", "infected_colonies"), ("gf", "titan_lords_war_disciples"), ("gf", "war_disciples"),
+               ("aof", "daemons_of_war"), ("aof", "giant_tribes_war_disciples"), ("aof", "ogres"), ("aof", "war_disciples")):
+    EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Violent")] = _ENHANCED_VIOLENT
 
 
 def add_edition_new_rows(system: str, common: dict, factions: dict) -> None:

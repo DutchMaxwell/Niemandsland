@@ -3584,7 +3584,16 @@
      "bonus_hits_per_six": 1,
      "closest": true
     },
-    "since_epoch": 110
+    "since_epoch": 110,
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "bonus_hits_per_six": 1,
+      "closest": true
+     }
+    }
    }
   },
   "dark_brothers": {
@@ -6333,6 +6342,15 @@
     "book_version": "3.5.3",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
    },
    "Enhanced Infected": {
@@ -6472,7 +6490,27 @@
     "book_version": "3.5.3",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
+   },
+   "Enhanced Violent": {
+    "primitive": "Shred",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Violent",
+     "extra_wound_per_save_one": 1,
+     "save_fail_max": 2
+    },
+    "since_epoch": 110
    }
   },
   "jackals": {
@@ -10208,6 +10246,15 @@
     "book_version": "3.5.3",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
    },
    "Warbound": {
@@ -10216,6 +10263,15 @@
     "book_version": "3.5.2",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
    },
    "Enhanced Warbound": {
@@ -10226,6 +10282,17 @@
      "extra_wound_save_low": 2,
      "upgrades": "Warbound"
     }
+   },
+   "Enhanced Violent": {
+    "primitive": "Shred",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Violent",
+     "extra_wound_per_save_one": 1,
+     "save_fail_max": 2
+    },
+    "since_epoch": 110
    }
   },
   "voidspace_stalkers": {
@@ -10552,6 +10619,15 @@
     "book_version": "3.5.3",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
    },
    "Warbound": {
@@ -10560,6 +10636,15 @@
     "book_version": "3.5.3",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
    },
    "Enhanced Warbound": {
@@ -10578,6 +10663,17 @@
     "params": {
      "grants": "Enhanced Warbound"
     }
+   },
+   "Enhanced Violent": {
+    "primitive": "Shred",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Violent",
+     "extra_wound_per_save_one": 1,
+     "save_fail_max": 2
+    },
+    "since_epoch": 110
    }
   },
   "watch_brothers": {
@@ -12443,6 +12539,15 @@
     "book_version": "3.5.3",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
    },
    "Warbound": {
@@ -12451,6 +12556,15 @@
     "book_version": "3.5.3",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
    },
    "Enhanced Warbound": {
@@ -12469,10 +12583,23 @@
     "params": {
      "grants": "Enhanced Warbound"
     }
+   },
+   "Enhanced Violent": {
+    "primitive": "Shred",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Violent",
+     "extra_wound_per_save_one": 1,
+     "save_fail_max": 2
+    },
+    "since_epoch": 110
    }
   },
   "halflings": {},
   "orcs": {},
-  "sky_city_dwarves": {}
+  "sky_city_dwarves": {},
+  "giant_tribes_war_disciples": {},
+  "ogres": {}
  }
 }
