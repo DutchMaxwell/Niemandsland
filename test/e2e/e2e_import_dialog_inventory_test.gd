@@ -345,3 +345,26 @@ func test_the_player_pair_is_one_control() -> void:
 	var three := _visible_segments()
 	var middle := (three[1] as Button).get_theme_stylebox(&"normal") as StyleBoxFlat
 	assert_int(middle.corner_radius_top_right).is_equal(0)
+
+
+## Gap review 29.11. (sheet 04): "Load army" hugs its words (it stood 214 px wide), the preview's name is 26 px and the
+## facts line stands 12 px under it (red before: 214 px, 22 px, the facts touching the name).
+func test_the_preview_head_and_load_army_keep_the_sheets_measures() -> void:
+	var army := _load_fake_army()
+	army.game_system = "gf"
+	_dlg._show_loaded()
+	_dlg._update_preview()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_float(_dlg.fetch_btn.size.x).override_failure_message("Load army is %d px" % int(_dlg.fetch_btn.size.x)) \
+		.is_less(160.0)
+	var name_label: Label = null
+	var facts: Label = null
+	for l: Node in _dlg.army_preview.find_children("*", "Label", true, false):
+		if (l as Label).text == "Test Army":
+			name_label = l as Label
+		elif (l as Label).text.contains(" PTS"):
+			facts = l as Label
+	assert_int(name_label.get_theme_font_size(&"font_size")).is_equal(26)
+	var head := name_label.get_parent() as Control
+	assert_float(facts.global_position.y - head.get_global_rect().end.y).is_equal(12.0)
