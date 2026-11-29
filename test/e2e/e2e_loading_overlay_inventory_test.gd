@@ -176,6 +176,18 @@ func test_stage_marks_follow_the_stage_in_hand() -> void:
 	assert_object(_overlay.find_child("StageMarks", true, false)).override_failure_message("the compact panel shows marks").is_null()
 
 
+## Gap review 29.11. (sheet 06): the legal line and the tip card stood 21 px higher than drawn, the wordmark 8 px; the
+## sheet ends the legal line 28 px above the foot and sets the wordmark 56 px from the top (red before: 50 and 48 px).
+func test_the_foot_and_the_wordmark_stand_as_sheet_06() -> void:
+	_overlay = await _make(false)
+	await get_tree().process_frame
+	var height := _overlay.get_viewport().get_visible_rect().size.y
+	var legal := _overlay.find_child("LegalLine", true, false) as Control
+	assert_float(height - legal.get_global_rect().end.y).is_equal(28.0)
+	var mark := _overlay.find_child("Wordmark", true, false) as Control
+	assert_float(mark.get_global_rect().position.y).is_equal(56.0)
+
+
 ## One tip under the bar of the named loading picture, and only there: not on the plain overlay, not on the compact panel,
 ## not in a window lower than 800 px (sheet 06; red on main: no tip).
 func test_the_named_overlay_shows_one_tip() -> void:
