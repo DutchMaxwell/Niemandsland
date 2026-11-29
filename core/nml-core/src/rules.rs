@@ -487,6 +487,9 @@ pub struct Entry {
     /// The first rules epoch the entry answers at (`"since_epoch"`; None = always): a catalogue row added for a later epoch
     /// stays invisible to records stamped below it, so they replay byte-exact.
     pub since_epoch: Option<u32>,
+    /// The row's later edition (`"next"`, carrying its own `since_epoch`): from that epoch the lookup answers with it
+    /// instead of this one, so a rule whose book text changed keeps its old meaning for older records, byte-exact.
+    pub next: Option<Box<Entry>>,
 }
 
 impl Entry {
@@ -521,18 +524,20 @@ impl Entry {
     }
 }
 
+fn entry_of(v: &Value) -> Entry {
+    Entry {
+        primitive: v.get("primitive").and_then(|p| p.as_str()).map(String::from),
+        params: v.get("params").cloned().unwrap_or(Value::Null),
+        since_epoch: v.get("since_epoch").and_then(|s| s.as_u64()).map(|s| s as u32),
+        next: v.get("next").filter(|n| n.is_object()).map(|n| Box::new(entry_of(n))),
+    }
+}
+
 fn entries_of(map: &Value) -> HashMap<String, Entry> {
     let mut out = HashMap::new();
     if let Some(obj) = map.as_object() {
         for (k, v) in obj {
-            out.insert(
-                k.clone(),
-                Entry {
-                    primitive: v.get("primitive").and_then(|p| p.as_str()).map(String::from),
-                    params: v.get("params").cloned().unwrap_or(Value::Null),
-                    since_epoch: v.get("since_epoch").and_then(|s| s.as_u64()).map(|s| s as u32),
-                },
-            );
+            out.insert(k.clone(), entry_of(v));
         }
     }
     out
@@ -574,15 +579,27 @@ impl RulesMap {
         if self.empty {
             return None;
         }
-        let live = |e: &&Entry| e.since_epoch.is_none_or(|s| crate::acts::rule_on(self.rules_epoch, s));
         if !faction.is_empty() && faction != COMMON {
             if let Some(f) = self.resolved_faction(faction).and_then(|k| self.factions.get(&k)) {
-                if let Some(e) = f.get(rule_name).filter(live) {
+                if let Some(e) = f.get(rule_name).and_then(|e| self.answer(e)) {
                     return Some(e);
                 }
             }
         }
-        self.common.get(rule_name).filter(live)
+        self.common.get(rule_name).and_then(|e| self.answer(e))
+    }
+
+    /// The edition of a row this map's epoch reads: None below the row's `since_epoch`, else its latest live `next`.
+    fn answer<'a>(&self, e: &'a Entry) -> Option<&'a Entry> {
+        let live = |e: &Entry| e.since_epoch.is_none_or(|s| crate::acts::rule_on(self.rules_epoch, s));
+        if !live(e) {
+            return None;
+        }
+        let mut cur = e;
+        while let Some(n) = cur.next.as_deref().filter(|n| live(n)) {
+            cur = n;
+        }
+        Some(cur)
     }
 
     /// The faction's OWN rule names (no common fallback), alias-resolved — the
@@ -886,6 +903,29 @@ pub(crate) fn intern(name: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+
+    /// PENDING_EPOCH_EDITION_361: a row's `"next"` answers from its own `since_epoch`, the row itself below it; a
+    /// `since_epoch` row stays invisible below its gate whatever its `next` says. RED: `answer` returning the row itself ->
+    /// the 110 leg reads 5.
+    #[test]
+    fn a_rows_next_edition_answers_only_from_its_epoch() {
+        let map_at = |epoch: u32| RulesMap {
+            empty: false,
+            system: "gf".into(),
+            rules_epoch: epoch,
+            common: entries_of(&serde_json::json!({
+                "Old": {"primitive": "Bane", "params": {"reroll_save_low": 5},
+                        "next": {"since_epoch": 110, "primitive": "Bane", "params": {"reroll_save_low": 4}}},
+                "Late": {"primitive": "Bane", "since_epoch": 111, "params": {"reroll_save_low": 5},
+                         "next": {"since_epoch": 110, "params": {"reroll_save_low": 4}}}})),
+            factions: HashMap::new(),
+        };
+        let low = |epoch: u32, name: &str| map_at(epoch).lookup("x", name).map(|e| e.param_i("reroll_save_low", 0));
+        assert_eq!(low(109, "Old"), Some(5), "below the next's gate the row answers");
+        assert_eq!(low(110, "Old"), Some(4), "from the next's gate the next answers");
+        assert_eq!(low(110, "Late"), None, "a row below its own since_epoch stays invisible");
+    }
+
     use super::*;
 
     #[test]

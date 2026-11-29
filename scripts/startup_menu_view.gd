@@ -339,7 +339,7 @@ func set_news(cards: Array) -> void:
 		var release := ".".join(WhatsNewContent.version().get_slice("-",0).split(".").slice(0,3))   # "0.3.15" (sheet 01)
 		_news_eyebrow.text = (WhatsNewContent.new().text_for(locale,"title") % release).to_upper()
 		_news_title.text = str(texts.get("title",""))
-		_news_count.text = "%d highlights" % cards.size()
+		_news_count.text = count_words(cards.size(),"highlight")
 		var picture := str(first.get("image",""))
 		_news_picture.texture = load(picture) if not picture.is_empty() and ResourceLoader.exists(picture) else null
 		_news_picture.visible = _news_picture.texture != null
@@ -347,17 +347,19 @@ func set_news(cards: Array) -> void:
 
 
 ## The card stands while the main list does: not with a route panel open, not without notes.
+## "Five highlights", "One highlight" (sheet 01): a count in words up to ten, in figures above.
+static func count_words(count: int, noun: String) -> String:
+	const WORDS := ["No","One","Two","Three","Four","Five","Six","Seven","Eight","Nine","Ten"]
+	return "%s %s%s" % [WORDS[count] if count < WORDS.size() else str(count),noun,"" if count == 1 else "s"]
+
+
 func _sync_news_card() -> void:
 	news_card.visible = _news_shown and not route_panel.visible
 
 
-## The Continue card's two gold corner brackets (top left, bottom right): 14 px legs, 1.5 px strokes.
+## The Continue card's two gold corner brackets (sheet 01 .cont.brackets): the house's thin bent ones on the card's frame.
 func _draw_card_corners() -> void:
-	for corner: Array in [[Vector2.ONE,Vector2(1,1)],[resume.size-Vector2.ONE,Vector2(-1,-1)]]:
-		var at: Vector2 = corner[0]
-		var way: Vector2 = corner[1]
-		resume.draw_line(at,at+Vector2(14*way.x,0),HouseStyle.GOLD,1.5,true)
-		resume.draw_line(at,at+Vector2(0,14*way.y),HouseStyle.GOLD,1.5,true)
+	HouseStyle.draw_corner_brackets(resume)
 
 
 func _build_routes() -> void:
@@ -588,7 +590,7 @@ func _layout() -> void:
 	_scroll.size = Vector2(minf(500,size.x-left*2),maxf(150,size.y-_scroll.position.y-140))
 	_footer.position = Vector2(left,size.y-108)
 	version.position = Vector2(left,size.y-50)
-	status.position = Vector2(size.x-450,size.y-50)
+	status.position = Vector2(size.x-64-354,size.y-50)   # sheet 01 .scene: 64 px from the right edge
 	status.size.x = 354
 	news_card.size = Vector2(NEWS_W,NEWS_H)
 	news_card.position = Vector2(size.x-64-NEWS_W,size.y-96-NEWS_H)

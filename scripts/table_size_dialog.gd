@@ -393,8 +393,10 @@ func _build_ui() -> void:
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hero.add_child(shade)
-	var tag := _label("BIOME REFERENCE · EXAMPLE ARRANGEMENT",10)
-	tag.position = Vector2(20,18)
+	var tag := _label("BIOME REFERENCE · EXAMPLE ARRANGEMENT",14,Color(HouseStyle.INK,0.85))   # sheet 03 .tagline.mono
+	tag.name = "HeroTag"
+	tag.add_theme_font_override("font",HouseStyle.mono())
+	tag.position = Vector2(22,16)
 	_hero.add_child(tag)
 	var caption := VBoxContainer.new()
 	caption.name = "HeroCaption"

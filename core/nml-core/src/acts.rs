@@ -1146,6 +1146,10 @@ pub const EPOCH_108_BLAST_EVEN: u32 = 108;
 ///   game. Their rows, copied from the gf / aof sibling where the 3.6 army-book text reads the same, carry
 ///   `"since_epoch": 109` (`rules::Entry::since_epoch`).
 pub const EPOCH_109_SKIRMISH_SHOT_MODS: u32 = 109;
+/// PENDING (plan EDITION-361, maintainer 28.11.): the army books move from edition 3.6.0 to 3.6.1. A catalogue row whose 3.6.1
+/// text changed carries its new params in `"next"` with `"since_epoch": 110` (`rules::Entry::next`); records stamped below it
+/// keep the 3.6.0 read byte-exact. Frozen as `EPOCH_110_EDITION_361` by the bump PR.
+pub const PENDING_EPOCH_EDITION_361: u32 = 110;
 /// PENDING (epoch 111, the skirmish catalogue batch; 110 = the army-book edition 3.6.1): the skirmish catalogues (`rules_mechanics_gff/aofs.json`) carried no row for
 /// most army-book rules their gf / aof siblings automate, so those rules never fired in a Firefight / AoF: Skirmish game. The
 /// rows whose 3.6.1 skirmish text reads word for word like the sibling's (and like the cached 3.6.0 skirmish text) are copied

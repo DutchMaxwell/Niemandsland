@@ -911,3 +911,18 @@ func test_a_since_epoch_row_answers_only_from_its_epoch() -> void:
 	AiActRecorder.rules_epoch = was
 	assert_dict(below).override_failure_message("gff at 108: %s" % [below]).is_empty()
 	assert_str(str(from.get("primitive", ""))).override_failure_message("gff at 109: %s" % [from]).is_equal("Shot Modifier")
+
+
+## PENDING_EPOCH_EDITION_361: a row's `"next"` (its later army-book edition) answers from its own `since_epoch` on, the row
+## itself below it (twin of the core's `RulesMap::answer`). RED: `_edition` returning the row -> the 110 leg reads 5.
+func test_a_rows_next_edition_answers_only_from_its_epoch() -> void:
+	var row := {"primitive": "Bane", "params": {"reroll_save_low": 5},
+		"next": {"since_epoch": 110, "primitive": "Bane", "params": {"reroll_save_low": 4}}}
+	var was := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 109
+	var below := RulesRegistry._edition(row)
+	AiActRecorder.rules_epoch = 110
+	var from := RulesRegistry._edition(row)
+	AiActRecorder.rules_epoch = was
+	assert_int(int(below["params"]["reroll_save_low"])).override_failure_message("at 109: %s" % [below]).is_equal(5)
+	assert_int(int(from["params"]["reroll_save_low"])).override_failure_message("at 110: %s" % [from]).is_equal(4)

@@ -1008,6 +1008,7 @@ mod condap;
 mod counter_models;
 mod covfix_dice_96;
 mod disintegrate_regen;
+mod edition361_reroll;
 mod fortified_aura;
 mod grounded_protection;
 mod protection_feat_once;
