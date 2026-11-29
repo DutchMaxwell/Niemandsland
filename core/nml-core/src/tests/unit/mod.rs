@@ -1015,6 +1015,7 @@ mod edition361_stealth;
 mod edition361_surge;
 mod edition361_versatile;
 mod edition361_visor;
+mod edition361_warding;
 mod fortified_aura;
 mod grounded_protection;
 mod protection_feat_once;

@@ -1976,7 +1976,7 @@ pub(crate) fn resolve_volley_with_pick_label(
     // MOR-17a (rules 3.6): Warding's 6+ needs a shot from OVER its gate — inside it the 6+ die of this kind never rolls. Alone it takes the whole
     // fold with it (the old reading); beside other groups (`Ctx::regen_gated`) only its own group drops out.
     let gate_on = def.gate_in_force();
-    let gate_shut = gate_on && def.regen_gate_over_in > 0.0 && mod_dist_in <= def.regen_gate_over_in;
+    let gate_shut = gate_on && def.regen_gate_over_in > 0.0 && def.regen_gap_shut(mod_dist_in, def.regen_gate_over_in);
     let def = &{
         let c = Ctx {
             fortified_alias_over9: def.fortified_alias_ap > 0
@@ -3039,7 +3039,13 @@ pub(crate) fn resolve_volley_with_pick_label(
     // rule's name (Warding, Knightborn and Angelic Blessing are one rule).
     if gate_on && def.regen_gate_over_in > 0.0 && (regenable > 0 || regen_proof > 0 || out.deadly_tally > 0) {
         let gate = def.regen_gate_over_in;
-        let line = if !def.regen_gate_shut && def.regen_target > 0 {
+        let line = if def.regen_gate_unmoved {
+            if !def.regen_gate_shut && def.regen_target > 0 {
+                format!("Warding: {def_owner} ignores wounds on 6+ (has not activated and moved this round)")
+            } else {
+                format!("Warding: no 6+ ignore, {def_owner} activated and moved this round")
+            }
+        } else if !def.regen_gate_shut && def.regen_target > 0 {
             format!("Warding: {def_owner} ignores wounds on 6+ (shot from over {gate:.0}in)")
         } else {
             format!("Warding: no 6+ ignore, {def_owner} was shot from within {gate:.0}in")
@@ -3553,7 +3559,7 @@ pub fn resolve_melee_leg_wipe(
     // MOR-17a (rules 3.6): Warding's 6+ needs a charge from OVER its gate. A
     // strike-back rides 0.0 — it did the charging, so the 6+ never rolls.
     let gate_on = def.gate_in_force();
-    let def = &if gate_on && def.regen_gate_charge_in > 0.0 && charge_from_in <= def.regen_gate_charge_in { def.gate_shut() } else { def.open_named(charge_from_in, true) };
+    let def = &if gate_on && def.regen_gate_charge_in > 0.0 && def.regen_gap_shut(charge_from_in, def.regen_gate_charge_in) { def.gate_shut() } else { def.open_named(charge_from_in, true) };
     let mut out = ShootResult::default();
     // Wave 3 — the Shielded-family alias's rules-must-log flag, the volley
     // fold's melee twin (Shielded is the whole melee Defense ladder here).
@@ -4160,7 +4166,13 @@ pub fn resolve_melee_leg_wipe(
     // fold's melee twin (same rule name).
     if gate_on && def.regen_gate_charge_in > 0.0 && (regenable > 0 || out.deadly_tally > 0) {
         let gate = def.regen_gate_charge_in;
-        out.log.push(if !def.regen_gate_shut && def.regen_target > 0 {
+        out.log.push(if def.regen_gate_unmoved {
+            if !def.regen_gate_shut && def.regen_target > 0 {
+                format!("Warding: {def_owner} ignores wounds on 6+ (has not activated and moved this round)")
+            } else {
+                format!("Warding: no 6+ ignore, {def_owner} activated and moved this round")
+            }
+        } else if !def.regen_gate_shut && def.regen_target > 0 {
             format!("Warding: {def_owner} ignores wounds on 6+ (charged from over {gate:.0}in)")
         } else {
             format!("Warding: no 6+ ignore, {def_owner} was charged from within {gate:.0}in")
@@ -4392,7 +4404,7 @@ pub fn impact_saves_with_tray(
     // charge from the gate or closer folds nothing — the GD side's
     // `_solo_land_wounds` gate, mirrored here. `None` keeps the old blanket read.
     let regen_def = &match charge {
-        Some((gap_in, _)) if def.gate_in_force() && def.regen_gate_charge_in > 0.0 && gap_in <= def.regen_gate_charge_in => def.gate_shut(),
+        Some((gap_in, _)) if def.gate_in_force() && def.regen_gate_charge_in > 0.0 && def.regen_gap_shut(gap_in, def.regen_gate_charge_in) => def.gate_shut(),
         Some((gap_in, _)) => def.open_named(gap_in, true),
         _ => *def,
     };

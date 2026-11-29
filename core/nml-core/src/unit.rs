@@ -454,6 +454,9 @@ pub struct Ctx {
     /// from over this many inches (a strike-back rides 0.0, which never
     /// clears it — it did the charging). 0.0 = ungated.
     pub regen_gate_charge_in: f64,
+    /// Army books 3.6.1 (`"unmoved": true` on the Warding / Knightborn / Angelic Blessing `next` row): the 6+ leg holds while the
+    /// unit has not activated and moved this round, on any non-spell wound - the distance gates above no longer decide.
+    pub regen_gate_unmoved: bool,
     /// `EPOCH_82_IGNORE_BY_NAME` (table `_solo_ignore_group_key`): the folded ignore roll includes a rule of the group named
     /// Regeneration (the rule itself, Medical Training, a Regeneration Buff / Aura form). A bypass skips only THAT group's roll,
     /// so a unit whose ignore rules are all other names (Self-Repair, Resistance, Plaguebound, ...) still rolls bypassed wounds.
@@ -907,6 +910,12 @@ impl Ctx {
             && self.regen_pending == 0
             && self.regen_feat == 0
             && ((self.regen_gate_over_in == 0.0 && self.regen_gate_charge_in == 0.0) || self.regen_gated.iter().any(|&g| g))
+    }
+
+    /// Is the Warding 6+ leg shut for a wound from `gap_in` (`gate_in` = the stamped gate)? Below 3.6.1 from within the gate;
+    /// from it (`regen_gate_unmoved`) whenever the unit has activated and moved this round, at any distance.
+    pub fn regen_gap_shut(&self, gap_in: f64, gate_in: f64) -> bool {
+        if self.regen_gate_unmoved { !self.unmoved_this_round() } else { gate_in > 0.0 && gap_in <= gate_in }
     }
 
     /// MOR-17a: is the stamped distance gate in force at this save moment? The gated rule alone (no `regen_gated` flag) always is, as it always was;
@@ -4269,6 +4278,12 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         regen_feat: regen_targets.6,
         regen_feat_spent: "",
         regen_gate_over_in: regen_targets.4,
+        regen_gate_unmoved: {
+            let map = reg.rules_for(&p.game_system);
+            ["Warding", "Knightborn", "Angelic Blessing"].iter().any(|n| {
+                has_special_rule(&p.special_rules, n) && map.lookup(&p.faction_folder, n).is_some_and(|e| e.param_b("unmoved"))
+            })
+        },
         regen_gate_charge_in: regen_targets.5,
         regen_named: regen_targets.7,
         regen_groups: regen_targets.8 .0,

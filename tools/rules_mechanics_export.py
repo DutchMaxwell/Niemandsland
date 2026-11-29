@@ -482,6 +482,12 @@ EDITION_361_PARAMS = {
     ("aof", "Versatile Warrior"): {"closest": True},
     ("gf", "Watchborn"): {"closest": True},
     ("aof", "Vinci Tech"): {"closest": True},
+    # Warding / Knightborn / Angelic Blessing: the non-spell 6+ leg holds while the unit has not activated and moved this
+    # round (was: shot / charged from over 9"/6"). `unmoved` is read by the core's `Ctx::regen_gate_unmoved`.
+    ("gf", "Warding"): {"unmoved": True},
+    ("aof", "Warding"): {"unmoved": True},
+    ("gf", "Knightborn"): {"unmoved": True},
+    ("aof", "Angelic Blessing"): {"unmoved": True},
 }
 
 # Army-book edition 3.6.1: rows a 3.6.1 book carries that no catalogue row had (a dead name on a 3.6.1 import), added
