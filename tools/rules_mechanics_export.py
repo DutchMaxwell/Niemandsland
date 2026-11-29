@@ -36,7 +36,9 @@ SYSTEMS = ["gf", "gff", "aof", "aofs", "aofr"]
 
 # Keys that may appear in an emitted rule entry. Anything else is a bug (and a
 # potential text leak), so the hygiene guard hard-fails on it.
-ALLOWED_ENTRY_KEYS = {"primitive", "params", "rated", "book_version", "since_epoch"}
+ALLOWED_ENTRY_KEYS = {"primitive", "params", "rated", "book_version", "since_epoch", "next"}
+# A row's later edition (`"next"`: the params a changed army-book text reads from its own `since_epoch`).
+ALLOWED_NEXT_KEYS = {"primitive", "params", "book_version", "since_epoch", "next"}
 
 # Registry keys whose VALUES must never reach the output (rule bodies / notes).
 FORBIDDEN_SOURCE_KEYS = {"official_text", "text", "description", "reason", "note", "citation", "_license", "_note"}
@@ -499,8 +501,12 @@ def entry_for(system: str, rule: dict, book_version: str) -> dict:
 
 def hygiene_check(system_map: dict) -> None:
     """Refuse to emit anything that smells like copied rule text."""
-    def check_entry(name: str, entry: dict) -> None:
-        extra = set(entry.keys()) - ALLOWED_ENTRY_KEYS
+    def check_entry(name: str, entry: dict, allowed: set = ALLOWED_ENTRY_KEYS) -> None:
+        extra = set(entry.keys()) - allowed
+        if "next" in entry:
+            if not isinstance(entry["next"], dict) or not isinstance(entry["next"].get("since_epoch"), int):
+                raise SystemExit("HYGIENE: entry %r has a next without an integer since_epoch" % name)
+            check_entry(name + "/next", entry["next"], ALLOWED_NEXT_KEYS)
         if extra:
             raise SystemExit("HYGIENE: entry %r has forbidden keys %s" % (name, sorted(extra)))
         for key, value in (entry.get("params") or {}).items():

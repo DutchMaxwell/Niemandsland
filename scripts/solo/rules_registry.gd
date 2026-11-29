@@ -108,15 +108,23 @@ static func lookup(system: String, faction: String, rule_name: String) -> Dictio
 	if not key.is_empty() and key != COMMON and factions.has(key):
 		var fmap: Dictionary = factions[key]
 		if fmap.has(rule_name) and _live(fmap[rule_name]):
-			return fmap[rule_name]
+			return _edition(fmap[rule_name])
 	var common: Dictionary = m.get("common", {})
 	var e: Dictionary = common.get(rule_name, {})
-	return e if _live(e) else {}
+	return _edition(e) if _live(e) else {}
 
 
 ## An entry with `since_epoch` answers only from that rules epoch on (the recorder's, as the core's `Entry::since_epoch`).
 static func _live(e: Dictionary) -> bool:
 	return int(e.get("since_epoch", 0)) <= AiActRecorder.rules_epoch
+
+
+## A live row's latest live later edition (`"next"`, its own `since_epoch`), else the row — twin of the core's `RulesMap::answer`.
+static func _edition(e: Dictionary) -> Dictionary:
+	var cur := e
+	while cur.get("next") is Dictionary and _live(cur["next"]):
+		cur = cur["next"]
+	return cur
 
 
 ## Whether the map resolves `rule_name` to an automating primitive for (system, faction).
