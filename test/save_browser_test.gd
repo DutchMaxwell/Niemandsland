@@ -165,3 +165,27 @@ func test_the_sheet_close_box_is_44_px_with_a_drawn_cross() -> void:
 	assert_float(close.custom_minimum_size.x).is_equal(44.0)
 	assert_str(close.text).is_empty()
 	assert_object(close.icon).is_not_null()
+
+
+## Gap review 29.11. (sheet 09): the title stood under the close box's 44 px row, about 15 px further from its eyebrow than
+## drawn; the sheet stacks eyebrow and title beside the close box, the title 8 px under the eyebrow and the list 20 px
+## under the title (red before: 46 px from the eyebrow's top to the title's).
+func test_the_title_stands_close_under_its_eyebrow() -> void:
+	var browser := await _open(DIR)
+	if browser == null:
+		return
+	await get_tree().process_frame
+	var title: Label = null
+	var eyebrow: Label = null
+	for l: Node in browser.find_children("*", "Label", true, false):
+		if (l as Label).text == "Open a saved game":
+			title = l as Label
+		elif (l as Label).text == "LOAD GAME":
+			eyebrow = l as Label
+	var gap := title.global_position.y - (eyebrow.global_position.y + eyebrow.size.y)
+	assert_float(gap).override_failure_message("%.0f px between the eyebrow and the title" % gap).is_equal(8.0)
+	var rows := browser.get("rows") as Control
+	var air := rows.global_position.y - (title.global_position.y + title.size.y)
+	assert_float(air).override_failure_message("%.0f px between the title and the list" % air).is_between(18.0, 22.0)
+	browser.queue_free()
+

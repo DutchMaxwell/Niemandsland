@@ -384,3 +384,61 @@ fn quarter_band_centres(style: &Value, table_w_in: f64, table_d_in: f64) -> Vec<
     vec![(-half_w, lo + depth / 4.0), (half_w, lo + depth / 4.0),
         (-half_w, lo + 3.0 * depth / 4.0), (half_w, lo + 3.0 * depth / 4.0)]
 }
+
+/// GEN-20 (lead ruling 28.11.): on a generated board a fixed marker never stands in a solid cell. A marker that touches
+/// one (its point inside or on the edge of a solid cell of `tiers`, the board centred on the table) moves to the
+/// nearest spot that touches open ground only (level 0, not solid) inside its own band: a quarter centre stays in its
+/// quarter of the non-deployment band, a zone-front marker stays on its zone front (it moves along it), the table
+/// centre anywhere. A marker whose half-turn partner was placed first takes the partner's mirror, so both sides keep a
+/// point-symmetric layout. No open spot in the band: the marker stays. `markers` are `marker_positions`'s output.
+pub fn off_solid_cells(markers: &[(f64, f64)], placement: &str, tiers: &crate::terrain::TierGrid, solid: &[u16]) -> Vec<(f64, f64)> {
+    let (nx, nz, c) = (i64::from(tiers.nx), i64::from(tiers.nz), tiers.cell_in);
+    let (ox, oz) = (-(nx as f64) * c / 2.0, -(nz as f64) * c / 2.0);
+    let span = |v: f64, o: f64, n: i64| { let t = (v - o) / c; ((t.ceil() as i64 - 1).max(0), (t.floor() as i64).min(n - 1)) };
+    let touched = |(x, z): (f64, f64)| {
+        let ((x0, x1), (z0, z1)) = (span(x, ox, nx), span(z, oz, nz));
+        (z0..=z1).flat_map(move |cz| (x0..=x1).map(move |cx| (cz * nx + cx) as usize)).collect::<Vec<_>>()
+    };
+    let is_solid = |i: usize| solid.contains(&(i as u16));
+    let open = |p: (f64, f64)| { let t = touched(p); !t.is_empty() && t.iter().all(|&i| !is_solid(i) && tiers.level_in[i] == 0.0) };
+    let centre = |i: i64, o: f64| o + (i as f64 + 0.5) * c;
+    // a quarter of the band is half the gap between the near and the far quarter centres high
+    let quarter_hz = (markers.iter().map(|m| m.1).fold(f64::MIN, f64::max) - markers.iter().map(|m| m.1).fold(f64::MAX, f64::min)) / 2.0;
+    let mut out: Vec<(f64, f64)> = Vec::with_capacity(markers.len());
+    for (k, &m) in markers.iter().enumerate() {
+        if let Some(j) = markers[..k].iter().position(|p| (p.0 + m.0).abs() < 1e-9 && (p.1 + m.1).abs() < 1e-9 && m != (0.0, 0.0)) {
+            out.push((-out[j].0, -out[j].1));
+            continue;
+        }
+        if !touched(m).iter().any(|&i| is_solid(i)) {
+            out.push(m);
+            continue;
+        }
+        let cands: Vec<(f64, f64)> = match placement {
+            "deploy_zone_front" | "deploy_zone_centres" => (0..nx).map(|cx| (centre(cx, ox), m.1)).collect(),
+            _ => (0..nz).flat_map(|cz| (0..nx).map(move |cx| (centre(cx, ox), centre(cz, oz)))).collect(),
+        };
+        let in_band = |p: &(f64, f64)| placement != "quarter_centres"
+            || ((p.0 - m.0).abs() <= nx as f64 * c / 4.0 && (p.1 - m.1).abs() <= quarter_hz);
+        let d2 = |p: &(f64, f64)| (p.0 - m.0).powi(2) + (p.1 - m.1).powi(2);
+        let best = cands.into_iter().filter(|p| in_band(p) && open(*p))
+            .min_by(|a, b| d2(a).total_cmp(&d2(b)).then(a.0.abs().total_cmp(&b.0.abs())).then(a.1.abs().total_cmp(&b.1.abs())));
+        out.push(best.unwrap_or(m));
+    }
+    out
+}
+
+/// GEN-20, the one placement every reader takes (the table through its binding, the trainer through nml-core-py):
+/// [`marker_positions`], moved off the solid cells of `board` (its tiers and solid cells) when one is given.
+pub fn marker_positions_on(placement: &str, edge_in: f64, style: &Value, table_w_in: f64, table_d_in: f64,
+    board: Option<(&crate::terrain::TierGrid, &[u16])>) -> Vec<(f64, f64)> {
+    let markers = marker_positions(placement, edge_in, style, table_w_in, table_d_in);
+    board.map_or_else(|| markers.clone(), |(t, s)| off_solid_cells(&markers, placement, t, s))
+}
+
+/// GEN-20: the board a reader hands [`marker_positions_on`] as data - `{"tiers": {nx, nz, cell_in, level_in, ..},
+/// "solid_cells": [..]}` (the table's `tiers_of_board`), or None for no board / anything else.
+pub fn board_of(v: &Value) -> Option<(crate::terrain::TierGrid, Vec<u16>)> {
+    let tiers = serde_json::from_value(v.get("tiers")?.clone()).ok()?;
+    Some((tiers, serde_json::from_value(v.get("solid_cells").cloned().unwrap_or_default()).unwrap_or_default()))
+}

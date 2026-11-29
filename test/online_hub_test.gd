@@ -212,6 +212,41 @@ func test_the_chosen_room_is_filled_and_refresh_is_44_px() -> void:
 	assert_array(_texts_of(hub)).contains(["The list shows what the relay reports today: a code and its player count."])
 
 
+## Gap review 29.11. (sheet 02): a room row is the sheet's grid - the code in 170 px, eight 12 px pips in 150, the count,
+## a 36 px Join with 15 px text (red before: 10 px pips, a 44 px Join with 17 px text, the code column as wide as its code).
+func test_a_room_row_is_the_sheets_grid() -> void:
+	var hub := await _hub()
+	if hub == null:
+		return
+	hub.call("_on_rooms", [{"code": "ABC123", "players": 1}], hub.get("_gen"))
+	await get_tree().process_frame
+	var row := _rows(hub)[0] as Control
+	var join := row.find_child("Join", true, false) as Button
+	assert_float(join.size.y).is_equal(36.0)
+	assert_int(join.get_theme_font_size(&"font_size")).is_equal(15)
+	assert_float((row.find_child("Pip0", true, false) as Control).size.x).is_equal(12.0)
+	var pips := (row.find_child("Pip0", true, false) as Control).get_parent() as Control
+	var code := pips.get_parent().get_child(0) as Control
+	assert_float(code.size.x).override_failure_message("code column %d px" % int(code.size.x)).is_equal(170.0)
+	assert_float(pips.global_position.x - code.global_position.x).is_equal(170.0)
+
+
+## Gap review 29.11. (sheet 02): the refresh icon sat at the left edge of its box, touching the count; the sheet centres
+## a 24 px icon and leaves 14 px to the count (red before: icon left, 18 px, about 4 px of air).
+func test_the_refresh_icon_sits_in_the_middle_of_its_box() -> void:
+	var hub := await _hub()
+	if hub == null:
+		return
+	hub.call("_on_rooms", [{"code": "ABC123", "players": 1}], hub.get("_gen"))
+	await get_tree().process_frame
+	var again := hub.find_child("Refresh", true, false) as Button
+	assert_int(again.icon_alignment).is_equal(HORIZONTAL_ALIGNMENT_CENTER)
+	assert_int(again.get_theme_constant(&"icon_max_width")).is_equal(24)
+	var count := hub.get("count_label") as Control
+	var air := again.global_position.x - (count.global_position.x + count.size.x)
+	assert_float(air).override_failure_message("%.0f px between the count and refresh" % air).is_equal(14.0)
+
+
 ## Sheet 02: the name field is 46 px high as the mockups' field (red before: 38 px).
 func test_the_name_field_is_46_px() -> void:
 	var hub := await _hub()
@@ -238,3 +273,26 @@ func test_join_keeps_its_word_clear_of_the_enter_cap() -> void:
 		.is_greater_equal(text_end + 4.0)
 	var block := join.get_parent().get_parent() as Control
 	assert_float(join.get_global_rect().end.x).is_less_equal(block.get_global_rect().end.x + 1.0)
+
+
+## Gap review 28.11. b (sheet 02): the relay address stands in mono beside the words and still opens its field; Prepare
+## table is the big gold action (19 px) with its chevron in the label's ink; the corner brackets are one thin drawing on
+## the frame (red before: the address in Inter inside the words, 17 px, a white chevron, 1.5 px brackets drawn thrice).
+func test_the_left_column_finish_matches_sheet_02() -> void:
+	var hub := await _hub()
+	if hub == null:
+		return
+	var address := hub.find_child("RelayAddress", true, false) as Button
+	assert_object(address).override_failure_message("the relay address is not its own mono line").is_not_null()
+	if address == null:
+		return
+	assert_object(address.get_theme_font(&"font")).is_same(HouseStyle.mono())
+	assert_str((hub.get("relay_line") as Button).text).not_contains("wss://")
+	address.pressed.emit()
+	assert_bool((hub.get("relay_field") as Control).is_visible_in_tree()).is_true()
+	var prepare := hub.get("prepare_button") as Button
+	assert_int(prepare.get_theme_font_size(&"font_size")).is_equal(19)
+	assert_object(prepare.get_theme_color(&"icon_normal_color")).is_equal(HouseStyle.ON_GOLD)
+	for path: String in ["res://scripts/online_hub.gd", "res://scripts/hud/invite_card.gd", "res://scripts/learn_page.gd"]:
+		assert_str(FileAccess.get_file_as_string(path)).override_failure_message("%s draws its own brackets" % path) \
+			.contains("HouseStyle.draw_corner_brackets(")

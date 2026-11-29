@@ -1,7 +1,7 @@
 //! `NmlCore.boardgen_layout`: the seeded 48 x 48 in heightfield board (`nml_core::boardgen`) as plain data.
 //! Pure Rust (a `serde_json::Value`), so `cargo test` covers it without an engine; `lib.rs` only converts the
 //! value to a `VarDictionary`.
-use nml_core::boardgen::{self, Symmetry, Theme, CELL_IN, LEVEL_IN};
+use nml_core::boardgen::{self, Layout, Symmetry, Theme, CELL_IN, LEVEL_IN};
 use serde_json::{json, Value};
 
 /// The layout's own JSON plus what a reader should not recompute: `level_in` (inches for level 0/1/2/3), `problems`
@@ -18,12 +18,16 @@ fn theme_of(id: &str) -> Option<Theme> {
 /// byte-identical to the one before themes. An unknown theme id gives the Deepworks board and an extra `problems` entry.
 pub fn layout_value_themed(seed: i64, theme: &str) -> Value {
     let known = theme_of(theme);
-    let layout = boardgen::generate_themed(seed, Symmetry::Point180, known.unwrap_or_default());
-    let mut v = serde_json::to_value(&layout).expect("layout JSON");
+    layout_value_of(&boardgen::generate_themed(seed, Symmetry::Point180, known.unwrap_or_default()), known.is_none())
+}
+
+/// [`layout_value_themed`] of a layout already in hand; `unknown` adds the "unknown theme" problem.
+fn layout_value_of(layout: &Layout, unknown: bool) -> Value {
+    let mut v = serde_json::to_value(layout).expect("layout JSON");
     let nx = layout.nx;
     v["level_in"] = json!(LEVEL_IN);
     if layout.theme == Theme::RuinTown { v["tower_in"] = json!(boardgen::plain::TOWER_IN); }   // a tall scenery tower's height to the core (towers plan T1); a Deepworks layout stays byte-identical
-    v["problems"] = json!(layout.problems().into_iter().chain(known.is_none().then_some("unknown theme")).collect::<Vec<_>>());
+    v["problems"] = json!(layout.problems().into_iter().chain(unknown.then_some("unknown theme")).collect::<Vec<_>>());
     // Each landmark also names the core terrain class of its footprint (0 = none) and whether it is solid.
     v["landmarks"] = Value::Array(layout.landmarks.iter().map(|l| { let mut o = serde_json::to_value(l).expect("landmark JSON"); o["terrain"] = json!(l.kind.terrain_class()); o["solid"] = json!(l.kind.is_solid()); o }).collect());
     v["connectors"] = Value::Array(layout.connectors.iter().map(|c| {
@@ -42,11 +46,28 @@ pub fn layout_value_themed(seed: i64, theme: &str) -> Value {
 /// (empty = accepted; an unknown theme adds "unknown theme"), so the table can re-roll a rejected seed.
 pub fn tiers_value_themed(seed: i64, theme: &str) -> Value {
     let known = theme_of(theme);
-    let layout = boardgen::generate_themed(seed, Symmetry::Point180, known.unwrap_or_default());
-    let plain = boardgen::plain::to_plain(&layout);
-    let problems: Vec<&str> = layout.problems().into_iter().chain(known.is_none().then_some("unknown theme")).collect();
+    tiers_value_of(&boardgen::generate_themed(seed, Symmetry::Point180, known.unwrap_or_default()), known.is_none())
+}
+
+/// [`tiers_value_themed`] of a layout already in hand; `unknown` adds the "unknown theme" problem.
+fn tiers_value_of(layout: &Layout, unknown: bool) -> Value {
+    let plain = boardgen::plain::to_plain(layout);
+    let problems: Vec<&str> = layout.problems().into_iter().chain(unknown.then_some("unknown theme")).collect();
     json!({ "tiers": plain.tiers, "solid_cells": plain.solid_cells, "cells": plain.cells,
             "version": boardgen::plain::GENERATOR_VERSION, "digest": format!("{:016x}", boardgen::plain::board_hash(&plain)), "problems": problems })
+}
+
+/// GEN-15, the layout fallback (D-GEN6 / 7): the board a save or an MP host carries as its layout JSON (`layout_value_themed`'s
+/// value as text; the keys only a reader needs are recomputed, unknown ones ignored), for a build whose generator makes
+/// another board of the same seed. [`layout_value_themed`]'s value of that layout, or `{"problems": ["not a layout"]}`.
+pub fn layout_value_from_json(text: &str) -> Value {
+    serde_json::from_str::<Layout>(text).map_or_else(|_| json!({ "problems": ["not a layout"] }), |l| layout_value_of(&l, false))
+}
+
+/// GEN-15: [`tiers_value_themed`]'s value of the layout JSON `text` (the core's ledges, cover cells and digest of a carried
+/// board), or `{"problems": ["not a layout"]}`.
+pub fn tiers_value_from_json(text: &str) -> Value {
+    serde_json::from_str::<Layout>(text).map_or_else(|_| json!({ "problems": ["not a layout"] }), |l| tiers_value_of(&l, false))
 }
 
 #[cfg(test)]
@@ -91,6 +112,19 @@ mod tests {
         assert_eq!(tiers_value_themed(42, "")["digest"], json!("cbcd64fada596527"), "PINNED_SEED_42 of plain.rs");
         assert_eq!(tiers_value_themed(42, "ruintown")["digest"], json!("acda780062931af3"), "PINNED_TOWN_42 of plain.rs");
         assert_eq!(tiers_value_themed(42, "castle")["problems"], json!(["unknown theme"]));
+    }
+
+    /// GEN-15: a layout carried as text gives back the same drawn layout and the same core board (digest included) as its
+    /// seed does, so a peer or a save whose generator moved still lays the board it was given; text that is no layout says so.
+    #[test]
+    fn a_carried_layout_is_the_board_of_its_seed() {
+        for (seed, theme) in [(42, ""), (42, "ruintown"), (913_825, "deepworks")] {
+            let text = layout_value_themed(seed, theme).to_string();
+            assert_eq!(layout_value_from_json(&text), layout_value_themed(seed, theme), "seed {seed} {theme}");
+            assert_eq!(tiers_value_from_json(&text), tiers_value_themed(seed, theme), "seed {seed} {theme}");
+        }
+        assert_eq!(tiers_value_from_json("{}")["problems"], json!(["not a layout"]));
+        assert_eq!(layout_value_from_json("not json")["problems"], json!(["not a layout"]));
     }
 
     #[test]

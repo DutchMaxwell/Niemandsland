@@ -473,3 +473,19 @@ func test_a_deepworks_board_hands_its_lamps_to_its_fog() -> void:
 	var lit := node.find_children("Lantern*", "SpotLight3D", true, false).filter(func(l: Node3D) -> bool: return l.visible).size()
 	assert_int(lit).override_failure_message("no shown lamp spot on the Tiefwerk fixture").is_greater(0)
 	assert_int(fog.lamp_count()).is_equal(mini(lit, BoardgenGroundFog.MAX_LAMPS))
+
+
+## LOOKGEN: the game lays a board through BoardgenGreybox.attach, which builds it BEFORE it joins the table - the lamp spots are still
+## hidden then (they show with the detail once in the tree), so the fog got no lamp and Tiefwerk's lamps never glowed in it (D-FOG4).
+func test_an_attached_deepworks_board_hands_its_shown_lamps_to_its_fog() -> void:
+	GraphicsSettings.show_board_mist = true
+	var table: Node3D = auto_free(Node3D.new())
+	add_child(table)
+	var board := BoardgenGreybox.attach(table, _fixture())
+	var fog := board.get_node_or_null("GroundFog") as BoardgenGroundFog
+	assert_object(fog).is_not_null()
+	var lit := board.find_children("Lantern*", "SpotLight3D", true, false).filter(func(l: Node3D) -> bool: return l.visible).size()
+	assert_int(lit).override_failure_message("no shown lamp spot on the attached Tiefwerk fixture").is_greater(0)
+	if fog != null:
+		assert_int(fog.lamp_count()).override_failure_message("the attached board's lamps do not glow in its fog").is_equal(mini(lit, BoardgenGroundFog.MAX_LAMPS))
+	board.free()

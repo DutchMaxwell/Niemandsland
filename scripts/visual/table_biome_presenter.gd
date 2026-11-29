@@ -60,6 +60,7 @@ var _applied_mesh: Mesh = null
 var _applied_material: Material = null
 var _applied_density := -1.0
 var _tree_pass = null
+var _board_hid_mist := false   # the game's ground mist is off because a generated board lies on the table (_sync_ground_mist)
 
 
 ## A table id -> the reference profile id that dresses it.
@@ -138,6 +139,23 @@ func should_dress() -> bool:
 func _on_table_child(node: Node) -> void:
 	if node.is_in_group(HIDES_LANDSCAPE_GROUP):
 		request_rebuild("board")
+	if node.is_in_group(HIDES_LANDSCAPE_GROUP) or node.is_in_group(HIDES_WORLD_GROUP):
+		_sync_ground_mist.call_deferred()   # (after the board has arrived or left)
+
+
+## The game's ground mist (white, 4-6 mm over the table) is off while a generated board lies on the table, dressed or not: the
+## board brings its own air (BoardgenGreybox.refresh_atmosphere), and over a board's floors the mist read as white cloud puffs.
+## It comes back as the dressing wants it (D4) when the board leaves.
+func _sync_ground_mist() -> void:
+	var mist = _main.get("atmospheric_clouds") if _main != null else null
+	if mist == null or not is_instance_valid(mist) or _table == null:
+		return
+	if _table.get_children().any(func(c: Node) -> bool: return not c.is_queued_for_deletion() and (c.is_in_group(HIDES_LANDSCAPE_GROUP) or c.is_in_group(HIDES_WORLD_GROUP))):
+		mist.visible = false
+		_board_hid_mist = true
+	elif _board_hid_mist:
+		_board_hid_mist = false
+		mist.visible = not (HIDE_GROUND_MIST and is_dressed())
 
 
 ## Ask for a rebuild. Layout reasons count only during setup (DEPLOYMENT); everything else always.
@@ -187,6 +205,7 @@ func rebuild() -> void:
 			_tree_pass.dress(presentation)
 			print("TABLE_BIOME built %s (table %s, %s ft)" % [presentation.biome, _table.biome, str(_table.table_size)])
 			presentation_built.emit(str(presentation.biome))
+	_sync_ground_mist()
 	_building = false
 	if _rebuild_again:
 		_rebuild_again = false
@@ -224,7 +243,7 @@ func _snapshot() -> void:
 	_saved["cast_shadow"] = surface.cast_shadow
 	var mist = _main.get("atmospheric_clouds")
 	if mist != null:
-		_saved["mist_visible"] = mist.visible
+		_saved["mist_visible"] = mist.visible or _board_hid_mist   # (a board's hiding is not the table's own state)
 	_saved["grass_visible"] = _table.get_node("GrassField").visible
 	_saved["base_shader"] = _table.get_base_top_material().shader
 	var frames := {}

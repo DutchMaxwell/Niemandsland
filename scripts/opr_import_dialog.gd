@@ -10,6 +10,7 @@ const ARMY_FORGE_URL := "https://army-forge.onepagerules.com"
 const SHEET_W_MAX := 1320   # sheet 04: up to 1320 px wide, inputs left and the preview right
 const TWO_COLUMNS_MIN_W := 1100.0   # a narrower window stacks the two columns as before
 const MenuView = preload("res://scripts/startup_menu_view.gd")
+const SHIELD := "<path d='M12 3l7 3v5.5c0 4.4-3 7.7-7 9.5-4-1.8-7-5.1-7-9.5V6z'/>"
 const PREVIEW_H := 590.0   # sheet 04's preview card: eight unit rows and Cancel / Import army under them
 const CLIPBOARD := "<rect x='6' y='5' width='12' height='16' rx='1.5'/><path d='M9 5V3.5h6V5M9 11h6M9 15h4'/>"
 
@@ -63,6 +64,9 @@ func _setup_ui() -> void:
 	title.add_theme_font_override("font", HouseStyle.font(500))
 	title.add_theme_font_size_override("font_size", HouseStyle.FONT_PAGE_TITLE)
 	body.add_child(title)
+	var air := Control.new()   # sheet 04: the columns stand 24 px under the title
+	air.custom_minimum_size.y = HouseStyle.MENU_GAP_SECTION - HouseStyle.GAP_SECTION
+	body.add_child(air)
 	_columns = BoxContainer.new()
 	_columns.add_theme_constant_override("separation", 30)
 	body.add_child(_columns)
@@ -87,6 +91,8 @@ func _setup_ui() -> void:
 	link_section.add_child(share_link_input)   # first, so it takes the first focus (sheet 04: no ring on the link)
 	var example := HBoxContainer.new()
 	example.add_child(HouseStyle.label("e.g. https://army-forge.onepagerules.com/share?id=XXX", HouseStyle.CAPTION))
+	example.get_child(0).add_theme_font_override("font", HouseStyle.mono())   # sheet 04: the example in mono
+	example.get_child(0).add_theme_font_size_override("font_size", HouseStyle.MENU_FONT_MONO)
 	example.get_child(0).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var forge := _link_button("Open Army Forge", HouseStyle.ACCENT)
 	forge.pressed.connect(func() -> void: OS.shell_open(ARMY_FORGE_URL))
@@ -129,7 +135,6 @@ func _setup_ui() -> void:
 	var segments := HouseStyle.button_row(["Player 1 (Blue)", "Player 2 (Red)", "Player 3 (Green)", "Player 4 (Gold)"],
 		HouseStyle.SEGMENT, HouseStyle.MENU_H_SEGMENT)
 	segments.name = "PlayerSegments"
-	segments.add_theme_constant_override("separation", 0)   # one joined group, as the settings' Quality row
 	segments.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	for i in segments.get_child_count():
 		var segment := segments.get_child(i) as Button
@@ -205,9 +210,19 @@ func _setup_ui() -> void:
 	import_btn.pressed.connect(_on_import)
 	btn_row.add_child(import_btn)
 
-	_opponent_line = HBoxContainer.new()
+	_opponent_line = HBoxContainer.new()   # sheet 04 .cross: a shield, the line and the gold link, in a 44 px row
+	_opponent_line.add_theme_constant_override("separation", 14)
+	_opponent_line.custom_minimum_size.y = HouseStyle.MENU_H_ACTION
+	var shield := TextureRect.new()
+	shield.texture = HouseStyle.svg_icon(MenuView.ICON_SVG % SHIELD)
+	shield.modulate = HouseStyle.MUTED
+	shield.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shield.custom_minimum_size = Vector2(18, 18)
+	shield.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_opponent_line.add_child(shield)
 	_opponent_line.add_child(HouseStyle.label("Need an opponent? NACHTMAHR builds its own list.", HouseStyle.CAPTION))
 	var ai := _link_button("AI Opponent ›", HouseStyle.GOLD)
+	ai.add_theme_font_size_override("font_size", HouseStyle.MENU_FONT_CAPTION)   # the line's own size
 	ai.pressed.connect(func() -> void:
 		_on_cancel()
 		TableOpponentLayer.open(_table()))   # the table's one opponent page (lead 27.11., Q1)
@@ -497,3 +512,4 @@ func _select_player(index: int) -> void:
 		HouseStyle.set_selected(segment, i == index)
 		if i >= 2:
 			segment.visible = i == index
+	HouseStyle.join_segments(segments as BoxContainer)   # one frame round the pair (sheet 04 .seg)

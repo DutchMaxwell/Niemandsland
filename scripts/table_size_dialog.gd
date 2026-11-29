@@ -32,6 +32,9 @@ const BIOMES := {
 	"volcanic_ash":["Volcanic ash","Blackened rock, ash-covered ground and ember-red accents."]}
 ## The menu diorama names grassland "grassland"; the table only knows "temperate_grassland".
 const MENU_TO_TABLE := {"grassland":"temperate_grassland"}
+const TICK_DISC := "<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 24 24'>" \
+	+ "<circle cx='12' cy='12' r='12' fill='#%s'/><path d='M7.5 12.3l3 3L16.8 9' fill='none' stroke='#%s' " \
+	+ "stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/></svg>"
 ## Preview images keep the diorama's file names (assets/ui/table_setup/<name>.webp).
 const PREVIEW_FILE := {"temperate_grassland":"grassland"}
 var selected_biome := "urban_ruins"
@@ -297,6 +300,7 @@ func _build_ui() -> void:
 	_unit_segments = HouseStyle.button_row(["Inches","Centimeters"],HouseStyle.SEGMENT,HouseStyle.H_CHIP)
 	_unit_segments.theme = HouseStyle.theme()
 	_unit_segments.size_flags_horizontal = Control.SIZE_SHRINK_END
+	HouseStyle.join_segments(_unit_segments)   # one frame round Inches | Centimeters (sheet 03 .seg)
 	for i in 2:
 		var segment := _unit_segments.get_child(i) as Button
 		segment.focus_mode = Control.FOCUS_ALL   # reachable by keyboard, as the dropdown was
@@ -602,8 +606,8 @@ func _add_system_cards() -> void:
 			text.add_theme_font_override("font",HouseStyle.mono())
 		column.add_child(chips)
 		var tick := TextureRect.new()   # the chosen card's gold tick, top right
-		tick.texture = HouseStyle.svg_icon(MenuView.ICON_SVG % SetupLayoutStep.TICK)
-		tick.modulate = HouseStyle.GOLD
+		# sheet 03 .sys.on: a gold disc with the dark tick
+		tick.texture = HouseStyle.svg_icon(TICK_DISC % [HouseStyle.GOLD.to_html(false),HouseStyle.ON_GOLD.to_html(false)])
 		tick.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tick.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 		tick.offset_left = -34
@@ -731,6 +735,7 @@ func _refresh() -> void:
 	for id in _system_buttons:
 		_style(_system_buttons[id],id == selected_system)
 		_system_parts[id][5].visible = _rail_body.visible and id == selected_system
+		_chip_tone(_system_parts[id][4],_rail_body.visible and id == selected_system)
 	for key in _biome_buttons:
 		_biome_buttons[key].visible = key in shown
 		_style(_biome_buttons[key],key == selected_biome)
@@ -865,6 +870,27 @@ func _set_rail(on: bool) -> void:
 		note.visible = not on
 	for side in ["left","right"]:
 		_foot_margin.add_theme_constant_override("margin_"+side,24 if on else 0)
+	# Sheet 03: from 900 px Inches | Centimeters stands in the size row after the three cards, level with their tops, at
+	# the menu's scale; below, in the step's heading line as before.
+	var units_home: Node = (_size_buttons["standard"] as Node).get_parent() if on else _unit_option.get_parent()
+	if _unit_segments.get_parent() != units_home:
+		_unit_segments.reparent(units_home,false)
+	_unit_segments.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if on else Control.SIZE_FILL
+	_unit_segments.theme = HouseStyle.menu_theme() if on else HouseStyle.theme()
+	for segment: Node in _unit_segments.get_children():
+		(segment as Control).custom_minimum_size.y = HouseStyle.MENU_H_SEGMENT if on else HouseStyle.H_CHIP
+	# Sheet 03's footprint block: the accent eyebrow, the size at 30 px, the metric line in mono capitals, all level with
+	# the middle of the drawing.
+	var details := _feet_label.get_parent() as Control
+	details.size_flags_vertical = Control.SIZE_SHRINK_CENTER if on else Control.SIZE_FILL
+	var eyebrow := details.get_child(0) as Label
+	eyebrow.add_theme_font_override("font",HouseStyle.eyebrow_font() if on else FONT)
+	eyebrow.add_theme_font_size_override("font_size",HouseStyle.MENU_FONT_EYEBROW if on else 10)
+	_feet_label.add_theme_font_override("font",HouseStyle.font(500) if on else FONT)
+	_feet_label.add_theme_font_size_override("font_size",30 if on else 21)
+	_secondary_size.uppercase = on
+	_secondary_size.add_theme_font_override("font",HouseStyle.mono() if on else FONT)
+	_secondary_size.add_theme_font_size_override("font_size",14 if on else 12)
 	_rail_body.visible = on
 	# Step 84: the header and the title of sheet 03; the title block and step 01 stand in the left column, so the
 	# rail card starts level with the title.
@@ -899,6 +925,7 @@ func _set_rail(on: bool) -> void:
 			parts[i].visible = on
 		parts[3].visible = not on
 		parts[5].visible = on and id == selected_system
+		_chip_tone(parts[4],on and id == selected_system)
 		parts[2].add_theme_font_size_override("font_size",20 if on else 14)
 		parts[2].add_theme_font_override("font",HouseStyle.font(500) if on else FONT)
 		parts[2].autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if on else TextServer.AUTOWRAP_OFF
@@ -929,7 +956,8 @@ func _set_rail(on: bool) -> void:
 		(pair as PanelContainer).add_theme_stylebox_override("panel",line if on else StyleBoxEmpty.new())
 		var caption := pair.get_child(0).get_child(0) as Label
 		caption.text = str(caption.get_meta("caption")).to_upper() if on else str(caption.get_meta("caption"))
-		caption.add_theme_font_override("font",HouseStyle.mono() if on else FONT)
+		caption.add_theme_font_override("font",HouseStyle.eyebrow_font() if on else FONT)   # sheet 03 .rows: 15 px capitals
+		caption.add_theme_font_size_override("font_size",HouseStyle.MENU_FONT_CAPTION if on else 12)
 		var value := pair.get_child(0).get_child(1) as Label
 		value.size_flags_horizontal = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if on else HORIZONTAL_ALIGNMENT_LEFT
@@ -1066,6 +1094,15 @@ func _box(color: Color, border: Color) -> StyleBoxFlat:
 	box.content_margin_left = 10
 	box.content_margin_right = 10
 	return box
+
+
+## A system card's BATTLE / SKIRMISH chip: gold on the chosen card (sheet 03 .tag.gold), muted on the others.
+func _chip_tone(chips: Control, chosen: bool) -> void:
+	var chip := chips.get_child(0) as PanelContainer
+	var box := chip.get_theme_stylebox("panel").duplicate() as StyleBoxFlat
+	box.border_color = Color(HouseStyle.GOLD,HouseStyle.TAG_RIM_ALPHA) if chosen else HouseStyle.LINE
+	chip.add_theme_stylebox_override("panel",box)
+	(chip.get_child(0) as Label).add_theme_color_override("font_color",HouseStyle.GOLD if chosen else HouseStyle.MUTED)
 
 
 ## A menu or table biome id -> the table's id (what table.set_biome accepts).
