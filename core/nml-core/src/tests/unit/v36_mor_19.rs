@@ -149,6 +149,7 @@ fn speed_debuff_bearer(epoch: u32) -> UnitStatic {
         weapons: vec![],
         special_rules: vec!["Speed Debuff".into()],
         command_picks: Vec::new(),
+        aura_picks: Default::default(),
         caster_value: 0,
         base_radius: 0.0,
         base_shape: String::new(),
