@@ -486,9 +486,14 @@ impl<'a> Rollout<'a> {
 
     /// The reply volley a boundary is priced with. Knob `no_end_threat` (aifix
     /// D5, default off): at the game-end boundary nobody shoots again (GF p.7),
-    /// so the boundary is priced with no incoming fire.
+    /// so the boundary is priced with no incoming fire. With `end_threat_while_open`
+    /// the last round is that boundary only once no enemy unit can still activate in it:
+    /// the opener-only leaf is mid-round, and an enemy yet to act still shoots.
     fn end_threat(&self, end: &State, player: i64) -> Vec<f64> {
-        if self.knobs.no_end_threat && end.round >= end.rounds_total {
+        if self.knobs.no_end_threat
+            && end.round >= end.rounds_total
+            && !(self.knobs.end_threat_while_open && enemy_can_activate(end, player))
+        {
             return Vec::new();
         }
         reply_threat_opts(self.statics(), end, player, self.policy.seams.reply_opts())
@@ -561,6 +566,11 @@ impl<'a> Rollout<'a> {
         }
         total / weights
     }
+}
+
+/// `end_threat_while_open`: some unit of `player`'s opponent is alive, on the table and not yet activated this round.
+fn enemy_can_activate(st: &State, player: i64) -> bool {
+    (0..st.units()).any(|i| st.player[i] != player && st.alive[i] > 0 && !st.activated[i] && !st.dormant[i])
 }
 
 /// `AiPlanner._imagined_round_end` ai_planner.gd:344-362 — a TRUE imagined round

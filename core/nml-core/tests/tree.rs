@@ -707,6 +707,44 @@ fn the_game_end_boundary_carries_no_reply_threat() {
     assert!(checked >= 20 && differs >= 1, "{checked} {differs}");
 }
 
+/// F2 (T-X1) — knob `end_threat_while_open` with `no_end_threat`: a last-round leaf where an enemy unit can still
+/// activate keeps the reply volley (it differs from the NO_INCOMING score on some acts); with every enemy unit
+/// activated it is the game-end boundary again and equals the NO_INCOMING score on every act.
+#[test]
+fn the_last_round_keeps_the_reply_threat_while_an_enemy_can_activate() {
+    let c = load(ACTS);
+    let per_act = act_statics(&c, &common::pinned_spells_root(REPO));
+    let (mut open, mut differs, mut checked) = (0usize, 0usize, 0usize);
+    for (ai, act) in c.acts.iter().enumerate() {
+        let mut end = act.state.clone();
+        end.round = end.rounds_total;
+        let p = act.player;
+        let price = |st: &State| {
+            let mut knobs = c.knobs;
+            (knobs.no_end_threat, knobs.end_threat_while_open) = (true, true);
+            let mut pol = Policy::new(&per_act[ai], &c.terrain, seams_of(&knobs));
+            pol.tuning = tuning_of(&knobs);
+            let roll = Rollout::new(pol, knobs);
+            let got = roll.blend_score(std::slice::from_ref(st), p, false);
+            (got, score_with(st, &per_act[ai], p, nml_core::NO_INCOMING, roll.policy.fit))
+        };
+        if (0..end.units()).any(|i| end.player[i] != p && end.alive[i] > 0 && !end.activated[i] && !end.dormant[i]) {
+            let (got, quiet) = price(&end);
+            (open, differs) = (open + 1, differs + usize::from(got != quiet));
+        }
+        for i in 0..end.units() {
+            if end.player[i] != p {
+                end.activated[i] = true;
+            }
+        }
+        let (got, quiet) = price(&end);
+        assert_eq!(got, quiet, "act {ai}: every enemy activated is the game-end boundary");
+        checked += 1;
+    }
+    println!("end threat while open: {open} acts with an enemy to activate, {differs} priced with the volley");
+    assert!(checked >= 20 && open >= 1 && differs >= 1, "{checked} {open} {differs}");
+}
+
 /// search E1 — PUCT at the root. With every mean tied, a prior steers the selection to its heaviest child
 /// (UCT, blind to priors, keeps the first); `puct` 0 or no priors is UCT to the bit; the softmax is a distribution.
 #[test]
