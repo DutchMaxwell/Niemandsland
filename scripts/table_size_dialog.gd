@@ -400,9 +400,11 @@ func _build_ui() -> void:
 	tag.position = Vector2(22,16)
 	_hero.add_child(tag)
 	var caption := VBoxContainer.new()
+	caption.name = "HeroCaption"
+	caption.alignment = BoxContainer.ALIGNMENT_END   # sheet 03 .hero .cap: the name and its line stand on the foot, 16 px up
 	caption.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	caption.offset_left = 24
-	caption.offset_right = -24
+	caption.offset_left = 22
+	caption.offset_right = -22
 	caption.offset_top = -92
 	caption.offset_bottom = -16
 	_hero.add_child(caption)
