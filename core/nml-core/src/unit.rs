@@ -528,6 +528,9 @@ pub struct Ctx {
     /// volley builder add it into the member's `hit_mod`, and only when
     /// `sim::instinctive_applies` says the attacked unit IS the closest enemy.
     pub instinctive_hit_bonus: i64,
+    /// Army books 3.6.1 (PENDING_EPOCH_EDITION_361): the attacked unit IS the closest enemy (`sim::instinctive_applies`, the
+    /// one closest-target reading), stamped at the volley and strike seams; read by the `closest` Surge aliases.
+    pub target_closest: bool,
     /// Rule name of the Instinctive entry ("" = none) and the live bonus applied at the volley seam (0 = not closest target).
     pub instinctive_name: &'static str,
     pub instinctive_applied: i64,
@@ -1101,6 +1104,9 @@ pub struct ShootProfile {
     pub surge: bool,
     /// SHO-18: the alias name that stamped `surge` ("" = the weapon's own Surge).
     pub surge_alias_rule: String,
+    /// Army books 3.6.1 (`"closest": true` on the alias's `next` row): the alias pays only when the attack goes at the
+    /// closest enemy (`Ctx::target_closest`) - a shot, or a charge in melee. False everywhere below the gate.
+    pub surge_closest: bool,
     /// SHO-18: the alias families fire only from the right distance (73+; false below).
     pub alias_gate: bool,
     pub rending: bool,
@@ -4254,6 +4260,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         death_hits_per_kill: death_hits_per_kill(reg, p),
         self_destruct_rating: self_destruct_rating(reg, p),
         instinctive_hit_bonus,
+        target_closest: false,
         instinctive_name: if instinctive_hit_bonus > 0 { "Instinctive" } else { "" },
         instinctive_applied: 0,
         spot_hit_note: 0,
@@ -4347,9 +4354,12 @@ fn stamp(
     }
     // 2. Ferocious = Surge on every weapon, EXACT match (ai_ev.gd:218-224).
     if p.special_rules.iter().any(|r| r.trim() == "Ferocious") {
+        // Army books 3.6.1: the row's `closest` (its `next` edition) reaches the hard-coded name too.
+        let closest = reg.rules_for(&p.game_system).lookup(&p.faction_folder, "Ferocious").is_some_and(|e| e.param_b("closest"));
         for sp in shoot.iter_mut() {
             sp.surge = true;
             sp.surge_alias_rule = "Ferocious".into();
+            sp.surge_closest = closest;
         }
     }
     // 3. Surge-family data aliases (ai_ev.gd:225-249). `extra_attack`
@@ -4391,7 +4401,7 @@ fn stamp(
         let printed_low = if rule_on(rules_epoch, EPOCH_50_SURGE_LOW) {
             let map = reg.rules_for(&p.game_system);
             map.lookup(&p.faction_folder, &hit.name)
-                .map(|e| (e.param_i("surge_low", 6), e.param_f("over_in", -1.0)))
+                .map(|e| (e.param_i("surge_low", 6), e.param_f("over_in", -1.0), e.param_b("closest")))
         } else {
             None
         };
@@ -4415,7 +4425,8 @@ fn stamp(
                     // `surge_low` 6, no wider window — pays at any range from
                     // 73. Below 73 only the widened 5s window carries the
                     // sentinel, and every recorded corpus replays.
-                    if let Some((low, over)) = printed_low {
+                    if let Some((low, over, closest)) = printed_low {
+                        sp.surge_closest = closest;
                         if low < 6 {
                             sp.surge_low = low;
                         }
@@ -4426,7 +4437,7 @@ fn stamp(
                 }
             }
         }
-        if let Some((low, _)) = printed_low {
+        if let Some((low, _, _)) = printed_low {
             if low < 6 {
                 // Rules-must-log: the widened window names its threshold
                 // ("Great Sergeant: Surge on 5+"), the move-band folds' shape.
@@ -4469,6 +4480,10 @@ fn stamp(
             if sp.surge {
                 sp.surge_low = low;
                 sp.surge_over_in = over;
+                // 3.6.1: the Enhanced form ("always") drops the base alias's closest-target condition.
+                if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) && hit.over_in == 0.0 {
+                    sp.surge_closest = false;
+                }
             }
         }
     }
