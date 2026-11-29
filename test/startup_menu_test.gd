@@ -642,3 +642,20 @@ func test_the_menu_sheets_blur_what_stands_behind_them() -> void:
 	table_card._fade(true)
 	assert_object(table_card._scrim.material).override_failure_message("the blur outlived the menu").is_null()
 	away.add_child(_menu)
+
+
+## Maintainer 29.11.: "Menu background" is the Graphics page's seventh row, after Table frame (sheet 05), not a row of
+## Display. RED on main: it stands on Display.
+func test_menu_background_is_the_last_graphics_row() -> void:
+	_menu._on_settings_pressed()
+	var settings: Node = _menu._settings
+	var graphics: Node = settings._page("Graphics")
+	var row: Node = null
+	for label: Node in settings.find_children("*", "Label", true, false):
+		if (label as Label).text == "Menu background":
+			row = label
+	assert_object(row).override_failure_message("no Menu background row").is_not_null()
+	assert_bool(graphics.is_ancestor_of(row)).override_failure_message("Menu background is not on Graphics").is_true()
+	assert_bool(graphics.get_child(graphics.get_child_count() - 1).is_ancestor_of(row)) \
+		.override_failure_message("Menu background is not the page's last row").is_true()
+	settings.hide()
