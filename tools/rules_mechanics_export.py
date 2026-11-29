@@ -477,6 +477,11 @@ EDITION_361_PARAMS = {
     ("aof", "Buccaneer"): {"_primitive": "Surge", "_replace": True, "bonus_hits_per_six": 1, "shooting_only": True, "closest": True},
     ("gf", "Enhanced Targeting Visor"): {"_primitive": "Surge", "_replace": True, "upgrades": "Targeting Visor", "over_in": 0},
     ("aof", "Enhanced Buccaneer"): {"_primitive": "Surge", "_replace": True, "upgrades": "Buccaneer", "over_in": 0},
+    # The Versatile pick (AP(+1) or +1 to hit) pays when shooting / charging the closest valid target (was: over 9"/6").
+    ("gf", "Versatile Warrior"): {"closest": True},
+    ("aof", "Versatile Warrior"): {"closest": True},
+    ("gf", "Watchborn"): {"closest": True},
+    ("aof", "Vinci Tech"): {"closest": True},
 }
 
 # Army-book edition 3.6.1: rows a 3.6.1 book carries that no catalogue row had (a dead name on a 3.6.1 import), added
@@ -505,6 +510,11 @@ for _s, _f in (("gf", "dao_union"), ("aof", "sky_city_dwarves")):
         "params": {"bonus_hits_per_six": 1, "shooting_only": True, "closest": True}}
     EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Brutal Gunner")] = {
         "primitive": "Surge", "rated": False, "book_version": "3.6.1", "params": {"upgrades": "Brutal Gunner", "over_in": 0}}
+# Enhanced Versatile Warrior ("always", instead of only vs the closest target): the Enhanced Watchborn shape.
+for _s, _f in (("gf", "watch_brothers"), ("gf", "watch_prime_brothers"), ("aof", "duchies_of_vinci")):
+    EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Versatile Warrior")] = {
+        "primitive": "Versatile Attack", "rated": False, "book_version": "3.6.1",
+        "params": {"ap_bonus": 1, "hit_bonus": 1, "pick_one": True, "no_gate_v36": True, "upgrades": "Versatile Warrior"}}
 # Enhanced Piercing Warrior ("always AP(+1)"): the Enhanced Havocbound shape.
 for _s, _f in (("gf", "havoc_brothers"), ("aof", "havoc_dwarves"), ("aof", "havoc_warriors")):
     EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Piercing Warrior")] = {

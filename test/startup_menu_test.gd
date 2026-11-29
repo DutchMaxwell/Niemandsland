@@ -618,3 +618,44 @@ func test_the_report_card_names_folder_and_file_only() -> void:
 	assert_array(texts).contains(["Desktop / niemandsland_report_2026-11-26.zip"])
 	assert_bool(texts.any(func(t: String) -> bool: return t.contains("/home/"))).override_failure_message(
 		"the card shows the home folder").is_false()
+
+
+## Maintainer 29.11.: the menu's sheets blur the scene behind their scrim, as sheets 05, 08 and 09 draw it (the settings
+## sheet, the dialogs, the cards); the table keeps the plain scrim. RED on main: every scrim is a flat colour.
+func test_the_menu_sheets_blur_what_stands_behind_them() -> void:
+	var blurs := func(scrim: CanvasItem) -> bool:
+		return scrim != null and scrim.material is ShaderMaterial \
+			and (scrim.material as ShaderMaterial).shader.resource_path == "res://shaders/sheet_blur.gdshader"
+	_menu._on_settings_pressed()
+	assert_bool(blurs.call(_menu._settings.get_child(0).get_node("Scrim"))).override_failure_message("settings: flat scrim").is_true()
+	_menu._settings.hide()
+	_menu._on_credits_pressed()
+	assert_bool(blurs.call(_menu.find_child("DialogScrim", false, false))).override_failure_message("credits: flat scrim").is_true()
+	_menu._on_exit_pressed()
+	await get_tree().process_frame
+	assert_bool(blurs.call(_menu._exit_card._scrim)).override_failure_message("quit card: flat scrim").is_true()
+	_menu._exit_card.queue_free()
+	var away := _menu.get_parent()
+	away.remove_child(_menu)
+	var table_card: PromptCard = auto_free(PromptCard.new("At the table", "", "OK", ""))
+	add_child(table_card)
+	table_card._fade(true)
+	assert_object(table_card._scrim.material).override_failure_message("the blur outlived the menu").is_null()
+	away.add_child(_menu)
+
+
+## Maintainer 29.11.: "Menu background" is the Graphics page's seventh row, after Table frame (sheet 05), not a row of
+## Display. RED on main: it stands on Display.
+func test_menu_background_is_the_last_graphics_row() -> void:
+	_menu._on_settings_pressed()
+	var settings: Node = _menu._settings
+	var graphics: Node = settings._page("Graphics")
+	var row: Node = null
+	for label: Node in settings.find_children("*", "Label", true, false):
+		if (label as Label).text == "Menu background":
+			row = label
+	assert_object(row).override_failure_message("no Menu background row").is_not_null()
+	assert_bool(graphics.is_ancestor_of(row)).override_failure_message("Menu background is not on Graphics").is_true()
+	assert_bool(graphics.get_child(graphics.get_child_count() - 1).is_ancestor_of(row)) \
+		.override_failure_message("Menu background is not the page's last row").is_true()
+	settings.hide()

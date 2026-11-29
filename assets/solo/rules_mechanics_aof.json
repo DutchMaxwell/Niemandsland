@@ -1316,6 +1316,17 @@
     "ap_bonus": 1,
     "hit_bonus": 1,
     "pick_one": true
+   },
+   "next": {
+    "since_epoch": 110,
+    "primitive": "Versatile Attack",
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 1,
+     "hit_bonus": 1,
+     "pick_one": true,
+     "closest": true
+    }
    }
   },
   "Spell Resistance": {
@@ -3106,6 +3117,18 @@
      "hit_bonus": 1,
      "over_in": 9,
      "pick_one": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Versatile Attack",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 1,
+      "hit_bonus": 1,
+      "over_in": 9,
+      "pick_one": true,
+      "closest": true
+     }
     }
    },
    "Enhanced Vinci Tech": {
@@ -3125,6 +3148,19 @@
     "params": {
      "grants": "Enhanced Vinci Tech"
     }
+   },
+   "Enhanced Versatile Warrior": {
+    "primitive": "Versatile Attack",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 1,
+     "hit_bonus": 1,
+     "pick_one": true,
+     "no_gate_v36": true,
+     "upgrades": "Versatile Warrior"
+    },
+    "since_epoch": 110
    }
   },
   "dwarves": {
@@ -10502,6 +10538,8 @@
   "dao_union": {},
   "infected_colonies": {},
   "titan_lords_war_disciples": {},
-  "havoc_brothers": {}
+  "havoc_brothers": {},
+  "watch_brothers": {},
+  "watch_prime_brothers": {}
  }
 }
