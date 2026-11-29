@@ -112,5 +112,4 @@ const UNTWINNED: &[(&str, &str, &str)] = &[
     ("sim.rs", r#"{}: {} repositions within {:.0}\" — landing cent"#, "other"),
     ("sim.rs", r#"{}: {} rolls a {} — enemies get AP(+1) against i"#, "other"),
     ("sim.rs", r#"{}: {} rolls {} — weapons get AP(+1) until the e"#, "other"),
-    ("sim.rs", r#"{}: {} was already moved by Mind Control this ro"#, "other"),
 ];

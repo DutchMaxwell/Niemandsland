@@ -1843,6 +1843,7 @@ mod dangerous_landing;
 mod door_morale_lines;
 mod edition361_closest_valid;
 mod edition361_valiant;
+mod edition361_immobile;
 mod hit_lines;
 mod save_lines;
 mod melee_lines_shaken;

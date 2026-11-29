@@ -1617,6 +1617,9 @@ pub struct UnitStatic {
     /// `EPOCH_6_TABLE_RULES`): the menu keeps the gate, the recorded
     /// constant. Read only by `menu::candidates_tuned` — never recorded.
     pub hold_only: Option<bool>,
+    /// Core rules 3.6.1 Immobile ("may not move or be moved"; `"unmovable": true` on its `next` row): Mind Control and a
+    /// push never move this unit.
+    pub unmovable: bool,
     /// The `rules_epoch` this static was built under — carried for the
     /// readers that get no epoch of their own (`menu::holds_only`). 0 (the
     /// `Default`) is a hand-built static: every gate keeps its oldest leg.
@@ -8383,6 +8386,8 @@ impl UnitStatic {
             fortified_boost_name: fa.boost_name,
             morale_family: banner_family_name(reg, p, rules_epoch),
             hold_only,
+            unmovable: (has_special_rule(&p.special_rules, "Immobile") || has_special_rule(&p.item_grants, "Immobile"))
+                && reg.rules_for(&p.game_system).lookup(&p.faction_folder, "Immobile").is_some_and(|e| e.param_b("unmovable")),
             rules_epoch,
             shoot,
             melee,
