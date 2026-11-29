@@ -1011,6 +1011,29 @@ impl NmlCore {
         nml_core::rules::default_command_picks_of(player, [f64::from(at.x), f64::from(at.y)], &others).iter().map(GString::from).collect()
     }
 
+    /// The carried "<X> Aura" rules of the unit `profile` (the table's profile dictionary) that reach picked units at
+    /// `rules_epoch` (`nml_core::rules::picked_auras`): empty outside the skirmish books or below their epoch. The rule is
+    /// the core's; this only converts.
+    #[func]
+    fn picked_auras(&mut self, profile: VarDictionary, rules_epoch: i64) -> PackedStringArray {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let p = crate::plain::profile_of(&profile);
+        nml_core::rules::picked_auras(reg, &p, rules_epoch.max(0) as u32).iter().map(GString::from).collect()
+    }
+
+    /// The two nearest LIVING friendly units of `others` (each `[key, player, alive, Vector2 centre]`, world XZ metres) for a
+    /// unit of `player` at `at`, ties by key - the default picks of a skirmish aura (`rules::default_command_picks_of`).
+    #[func]
+    fn nearest_friendly_picks(&self, player: i64, at: Vector2, others: VarArray) -> PackedStringArray {
+        let others: Vec<(String, i64, bool, [f64; 2])> = others.iter_shared().filter_map(|v| {
+            let o = v.try_to::<VarArray>().ok()?;
+            let c = o.get(3)?.try_to::<Vector2>().ok()?;
+            Some((o.get(0)?.to_string(), o.get(1)?.try_to::<i64>().ok()?, o.get(2)?.try_to::<bool>().ok()?, [f64::from(c.x), f64::from(c.y)]))
+        }).collect();
+        nml_core::rules::default_command_picks_of(player, [f64::from(at.x), f64::from(at.y)], &others).iter().map(GString::from).collect()
+    }
+
     /// The coherency chain (inches) of `system`'s rules book at `rules_epoch` (`nml_core::rules::Book::chain_in_at`): what the
     /// table's coherency check and visualiser draw, so they never hold a twin of the book.
     #[func]
@@ -1041,6 +1064,33 @@ impl NmlCore {
     #[func]
     fn boardgen_tiers(&self, seed: i64, theme: GString) -> VarDictionary {
         plain::variant_of(&boardcall::tiers_value_themed(seed, &theme.to_string())).try_to::<VarDictionary>().unwrap_or_default()
+    }
+
+    /// GEN-15, the layout fallback: [`boardgen_layout_themed`]'s value of a carried layout JSON (`JSON.stringify` of that
+    /// value, as a save or an MP host keeps it), for a build that makes another board of the same seed;
+    /// `{"problems": ["not a layout"]}` when the text is none. Pure data.
+    #[func]
+    fn boardgen_layout_of(&self, layout_json: GString) -> VarDictionary {
+        plain::variant_of(&boardcall::layout_value_from_json(&layout_json.to_string())).try_to::<VarDictionary>().unwrap_or_default()
+    }
+
+    /// GEN-15: [`boardgen_tiers`]'s value of a carried layout JSON (the core's ledges, cover cells, digest of that board).
+    #[func]
+    fn boardgen_tiers_of(&self, layout_json: GString) -> VarDictionary {
+        plain::variant_of(&boardcall::tiers_value_from_json(&layout_json.to_string())).try_to::<VarDictionary>().unwrap_or_default()
+    }
+
+    /// GEN-20: the mission's fixed markers (table-centred inches) from the core's one placement,
+    /// `objectives::marker_positions_on`: `style_json` the deployment style, `board_json` the generated board's
+    /// `{tiers, solid_cells}` (`{}` = none), so a marker never stands in a solid cell. Pure data.
+    #[func]
+    fn mission_marker_positions(&self, placement: GString, edge_in: f64, style_json: GString, table_w_in: f64, table_d_in: f64,
+        board_json: GString) -> PackedVector2Array {
+        let style: serde_json::Value = serde_json::from_str(&style_json.to_string()).unwrap_or_default();
+        let board = serde_json::from_str(&board_json.to_string()).ok().and_then(|v| nml_core::objectives::board_of(&v));
+        nml_core::objectives::marker_positions_on(&placement.to_string(), edge_in, &style, table_w_in, table_d_in,
+            board.as_ref().map(|(t, s)| (t, s.as_slice())))
+            .into_iter().map(|(x, z)| Vector2::new(x as f32, z as f32)).collect()
     }
 
     #[func]

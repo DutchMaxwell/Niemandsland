@@ -76,6 +76,9 @@ const PAD_RAIL := 6
 const RAIL_ICON := 22       # drawn size of a rail icon
 const H_KEYCAP := 24
 const RADIUS_KEYCAP := 3
+const BRACKET_LEG := 14      # a gold corner bracket (house.css .brackets): 14 px legs, a 4 px bend, a 1 px line ON the frame
+const BRACKET_BEND := 4
+const BRACKET_LINE := 1.0
 const RADIUS_SHEET := 10
 const PAD_SHEET := 22
 const SHEET_FILL := Color("0e161c")                    # an overlay sheet (mockup --panel-solid)
@@ -117,7 +120,9 @@ const MENU_FONT_BODY := 18
 const MENU_FONT_CAPTION := 15
 const MENU_FONT_EYEBROW := 14
 const MENU_FONT_ACTION := 17     # a button's text: weight 500, the gold main action 600 (.btn, .btn.primary)
+const MENU_FONT_ACTION_BIG := 19 # the one big gold action of a page (.btn.primary.big)
 const MENU_FONT_SEGMENT := 16    # one of a segmented group (.seg span)
+const MENU_FONT_MONO := 14       # a technical fact in mono at the menu's scale (house.css --t-mono)
 const MENU_PAD_BUTTON_X := 18    # a button's side padding (.btn)
 const MENU_PAD_SEGMENT_X := 16
 const MENU_H_ACTION := 44
@@ -135,6 +140,8 @@ const MENU_KNOB := 20            # the menu's slider knob; its groove is 8 px hi
 const H_PAGE_ROW := 56           # a page row of the settings rail (sheet 05)
 const FONT_PAGE_ROW := 19
 const ICON_PAGE_ROW := 24
+const OPSZ_MIN := 14   # Inter's optical-size axis: text at or under 14 px uses the text cut,
+const OPSZ_MAX := 32   # at or over 32 px the display cut (HouseStyle.font with a size)
 const FONT_PAGE_TITLE := 30      # "Settings" at the head of the rail
 
 # ===== Variants (theme type variations; pick one per control) =====
@@ -176,6 +183,10 @@ const CHIP_INK := {CHIP: MUTED, CHIP_ROUND: GOLD, CHIP_TURN: INK, CHIP_ENEMY: IN
 const CHIP_DOT := {CHIP: Color(0, 0, 0, 0), CHIP_ROUND: Color(0, 0, 0, 0), CHIP_TURN: ACCENT, CHIP_ENEMY: DANGER,
 	CHIP_ONLINE: OK, CHIP_LINK_WARN: WARN}
 const SELECTED_SUFFIX := "On"
+const SEG_ONLY := "Only"   # the place of a segment in a joined group (join_segments): its own variation suffix
+const SEG_FIRST := "First"
+const SEG_MID := "Mid"
+const SEG_LAST := "Last"
 
 # ===== Glyphs (Inter carries each one; the dice-panel inventory test checks has_char) =====
 const GLYPH_COLLAPSE := "▼"
@@ -252,14 +263,21 @@ static func signature_rule(width: int) -> HBoxContainer:
 
 ## The shared Theme: every variant above as a type variation. Built once, reused by every window.
 ## Inter at one weight (the bundled font carries the whole weight axis): a cached FontVariation, so a title can
-## stand at 500 and a main action at 600 without a new colour.
-static func font(weight: int) -> Font:
-	if not _fonts.has(weight):
+## stand at 500 and a main action at 600 without a new colour. With `px`, the optical size follows the text size as a
+## browser sets it (font-optical-sizing: auto, the mockups): Inter's display cut from 32 px up, tighter and finer; the
+## engine leaves the axis at its 14 px default otherwise.
+static func font(weight: int, px: int = 0) -> Font:
+	var key: Variant = weight if px <= 0 else "%d@%d" % [weight, clampi(px, OPSZ_MIN, OPSZ_MAX)]
+	if not _fonts.has(key):
+		var server := TextServerManager.get_primary_interface()
 		var variation := FontVariation.new()
 		variation.base_font = load(FONT_PATH) as Font
-		variation.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): weight}
-		_fonts[weight] = variation
-	return _fonts[weight]
+		var axes := {server.name_to_tag("wght"): weight}
+		if px > 0:
+			axes[server.name_to_tag("opsz")] = clampi(px, OPSZ_MIN, OPSZ_MAX)
+		variation.variation_opentype = axes
+		_fonts[key] = variation
+	return _fonts[key]
 
 
 ## `theme()` at the menu's scale (type sizes, action height, window padding of the mockups); the windows of the
@@ -291,9 +309,11 @@ static func menu_theme() -> Theme:
 		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
 			t.set_stylebox(state, v, _pad_x(t.get_stylebox(state, v), size_pad_weight[1]))
 	t.set_constant(&"buttons_min_height", &"AcceptDialog", MENU_H_ACTION)
-	# A dropdown's arrow is the mockups' thin 12 px chevron (.dd), not the engine's bold arrow; 14 px from the edge.
+	# A dropdown's arrow is the mockups' thin chevron (.dd: 10.5 x 5 px drawn), not the engine's bold arrow; it fills its
+	# 13 px box as the sheets draw it (it was a 6.5 px mark), 14 px from the edge.
 	var chevron := svg_icon("<svg xmlns='http://www.w3.org/2000/svg' width='13' height='13' viewBox='0 0 24 24' fill='none' "
-		+ "stroke='#a7b0b6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M6 9l6 6 6-6'/></svg>")
+		+ "stroke='#a7b0b6' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M2 7.5l10 10 10-10'/>"
+		+ "</svg>")
 	for v: StringName in [&"OptionButton", BUTTON]:
 		t.set_icon(&"arrow", v, chevron)
 		t.set_constant(&"arrow_margin", v, 14)
@@ -317,6 +337,7 @@ static func menu_theme() -> Theme:
 	t.set_stylebox(&"slider", &"HSlider", menu_groove)
 	for icon_name: StringName in [&"grabber", &"grabber_highlight", &"grabber_disabled"]:
 		t.set_icon(icon_name, &"HSlider", _knob(GOLD if icon_name != &"grabber_disabled" else LINE, MENU_KNOB))
+	_add_joined_segments(t)
 	_menu_theme = t
 	return t
 
@@ -343,6 +364,7 @@ static func theme() -> Theme:
 	var gold_hover := _box(GOLD.lightened(GOLD_HOVER_LIGHTEN), GOLD.lightened(GOLD_HOVER_LIGHTEN), RADIUS_CONTROL, PAD_BUTTON_X, 0)
 	var gold_press := _box(GOLD.darkened(GOLD_PRESS_DARKEN), GOLD.darkened(GOLD_PRESS_DARKEN), RADIUS_CONTROL, PAD_BUTTON_X, 0)
 	var gold_off := _box(_alpha(GOLD, DISABLED_ALPHA), _alpha(GOLD, DISABLED_ALPHA), RADIUS_CONTROL, PAD_BUTTON_X, 0)
+	gold_off.set_border_width_all(0)   # one flat fill: a rim of the same translucent gold drew a light seam (sheet 04)
 	_button_variant(t, _on(SEGMENT), gold, gold_hover, gold_press, gold_off, ON_GOLD, FONT_BODY)
 	var pip_on := _box(_alpha(ACCENT, SELECTED_ALPHA), ACCENT, RADIUS_CONTROL, PAD_BUTTON_X, 0)
 	var pip_on_hover := _box(_alpha(ACCENT, SELECTED_ALPHA + HOVER_ALPHA), ACCENT, RADIUS_CONTROL, PAD_BUTTON_X, 0)
@@ -497,6 +519,7 @@ static func theme() -> Theme:
 	t.set_stylebox(&"grabber_area_highlight", &"HSlider", _box(ACCENT, ACCENT, 3, 0, 0))
 	for icon_name: StringName in [&"grabber", &"grabber_highlight", &"grabber_disabled"]:
 		t.set_icon(icon_name, &"HSlider", _knob(GOLD if icon_name != &"grabber_disabled" else LINE))
+	_add_joined_segments(t)
 	_theme = t
 	return t
 
@@ -890,6 +913,19 @@ static func borrow_look(b: Button, variant: StringName) -> void:
 		b.add_theme_stylebox_override(state, _pad_x(theme().get_stylebox(state, variant), 0))
 
 
+## The two gold corner brackets of a chosen block (sheets 02, 02b, 07 .brackets): top left and bottom right, drawn on the
+## block's own frame line with a rounded bend - one drawing for every menu block that carries them.
+static func draw_corner_brackets(block: Control) -> void:
+	var gold := _alpha(GOLD, 0.9)
+	var bend := float(BRACKET_BEND)
+	for corner: Array in [[Vector2(0.5, 0.5), Vector2.ONE, PI], [block.size - Vector2(0.5, 0.5), -Vector2.ONE, 0.0]]:
+		var at: Vector2 = corner[0]
+		var way: Vector2 = corner[1]
+		block.draw_arc(at + way * bend, bend, corner[2], corner[2] + PI / 2.0, 6, gold, BRACKET_LINE, true)
+		block.draw_line(at + Vector2(bend * way.x, 0), at + Vector2(BRACKET_LEG * way.x, 0), gold, BRACKET_LINE, true)
+		block.draw_line(at + Vector2(0, bend * way.y), at + Vector2(0, BRACKET_LEG * way.y), gold, BRACKET_LINE, true)
+
+
 ## A crisp, state-tinted icon from an inline SVG (white strokes on transparent, 48 x 48 view box);
 ## drawn at RAIL_ICON, rendered at twice that so it stays sharp at 2560 x 1440.
 static func svg_icon(svg: String) -> ImageTexture:
@@ -1013,6 +1049,43 @@ static func _default_height(variant: StringName) -> int:
 			return H_BAR
 		_:
 			return H_PIP
+
+
+## A segment group drawn as one control (house.css .seg): the first and the last segment keep their outer corners, every
+## inner corner is square and neighbours share one rim line. Each child keeps its selection (set_selected).
+static func join_segments(row: BoxContainer) -> void:
+	row.add_theme_constant_override(&"separation", 0)
+	var shown := row.get_children().filter(func(n: Node) -> bool: return n is Button and (n as Button).visible)
+	for i in shown.size():
+		var b := shown[i] as Button
+		var place := SEG_ONLY if shown.size() == 1 else SEG_FIRST if i == 0 else SEG_LAST if i == shown.size() - 1 else SEG_MID
+		var on := is_selected(b)
+		b.theme_type_variation = StringName(String(SEGMENT) + place)
+		set_selected(b, on)
+
+
+## The joined variants of SEGMENT (and its selected look) in `t`: copies with square inner corners, no left rim after
+## the first.
+static func _add_joined_segments(t: Theme) -> void:
+	for place: String in [SEG_ONLY, SEG_FIRST, SEG_MID, SEG_LAST]:
+		for from: StringName in [SEGMENT, _on(SEGMENT)]:
+			var to := StringName(String(SEGMENT) + place + (SELECTED_SUFFIX if from != SEGMENT else ""))
+			t.set_type_variation(to, &"Button")
+			for kind: int in [Theme.DATA_TYPE_COLOR, Theme.DATA_TYPE_CONSTANT, Theme.DATA_TYPE_FONT, Theme.DATA_TYPE_FONT_SIZE]:
+				for item: StringName in t.get_theme_item_list(kind, from):
+					t.set_theme_item(kind, item, to, t.get_theme_item(kind, item, from))
+			for item: StringName in t.get_stylebox_list(from):
+				var box := t.get_stylebox(item, from).duplicate() as StyleBox
+				if box is StyleBoxFlat:
+					var flat := box as StyleBoxFlat
+					if place in [SEG_MID, SEG_LAST]:
+						flat.corner_radius_top_left = 0
+						flat.corner_radius_bottom_left = 0
+						flat.border_width_left = 0
+					if place in [SEG_FIRST, SEG_MID]:
+						flat.corner_radius_top_right = 0
+						flat.corner_radius_bottom_right = 0
+				t.set_stylebox(item, to, box)
 
 
 static func _on(variant: StringName) -> StringName:

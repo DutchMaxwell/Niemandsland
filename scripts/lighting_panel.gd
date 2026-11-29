@@ -9,12 +9,14 @@ const PAGE_RAIL_W := 200   # the column of page buttons left of the content (she
 ## In the menu the sheet is drawn at the mockup's size (up to this, with 128 px / 120 px of air) and its rail is wider.
 const SHEET_MENU_W := 1340
 const SHEET_MENU_H := 840
-const PAGE_RAIL_MENU_W := 290
+const PAGE_RAIL_MENU_W := 290   # the sheet's edge to the rail's hairline (sheet 05 .tabs)
+const PAGE_PAD_MENU := 34      # the hairline to the page's text (sheet 05 .page)
 ## One setting per row in the menu (sheet 05): at least this high, the control in a column of this width at the right.
 const ROW_H := 78
 const ROW_CONTROL_W := 470
 const ROW_NAME_PX := 19
 const ROW_FRAME_W := 300   # the table frame's dropdown
+const FOOTER_CLOSE_W := 132   # the footer's gold Close with its Esc cap (sheet 05)
 const ROW_DROPDOWN_H := 44   # a dropdown in a row (sheet 05 .dd)
 const ROW_SEGMENT_H := 40    # the Quality segments, one joined group (sheet 05 .seg)
 ## The rail's page icons: own drawings in the menu rows' style (24 x 24 view box, white strokes, tinted by the button).
@@ -30,6 +32,9 @@ const PAGE_ICONS := {
 static var _page_icons: Dictionary = {}
 ## The sheet's pages, in rail order. Controls not sorted onto a page yet live on "Lighting lab".
 const PAGES := ["Display", "Graphics", "Audio", "Gameplay", "Accessibility", "Lighting lab"]
+## Each settings page's heading in the menu, under its eyebrow: short, plain, about the table (sheet 05 draws Graphics).
+const PAGE_HEADINGS := {"Display": "How the screen fits", "Graphics": "How the table looks", "Audio": "What you hear",
+	"Gameplay": "How the game plays", "Accessibility": "Make it easier to read and play"}
 const FIRST_PAGE := "Display"
 ## The pages whose settings live in GraphicsSettings: they get "Reset this page". Audio has none yet (its start values
 ## have no names in audio_manager.gd); Lighting lab tunes the light controller.
@@ -58,6 +63,7 @@ var _reset_button: Button = null
 var _modal := false   # in the menu (set_modal(true)): the menu's scale and a scrim
 var _sheet: Control
 var _header: HBoxContainer
+var _close: Button   # the sheet's close box: in the header row at the table, in the sheet's top right corner in the menu
 var _columns: HBoxContainer
 var _rail: VBoxContainer
 var _rail_head: VBoxContainer
@@ -207,6 +213,7 @@ func _build_ui() -> void:
 	(parts["close"] as Button).pressed.connect(hide)
 	_sheet = parts["sheet"] as Control
 	_header = (parts["body"] as VBoxContainer).get_child(0) as HBoxContainer
+	_close = parts["close"] as Button
 	var columns := HBoxContainer.new()
 	_columns = columns
 	columns.add_theme_constant_override(&"separation", HouseStyle.GAP_SECTION)
@@ -280,17 +287,11 @@ func _build_ui() -> void:
 	_footer_close = HouseStyle.button("Close", HouseStyle.PRIMARY, HouseStyle.MENU_H_ACTION)
 	_footer_close.name = "FooterClose"
 	_footer_close.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_footer_close.custom_minimum_size.x = 180
+	_footer_close.custom_minimum_size.x = FOOTER_CLOSE_W
+	_footer_close.alignment = HORIZONTAL_ALIGNMENT_LEFT   # "Close" and its Esc cap side by side (sheet 05)
 	_footer_close.visible = false
 	_footer_close.pressed.connect(hide)
-	var cap := HouseStyle.key_cap_on_gold("Esc")
-	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cap.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-	cap.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	cap.grow_vertical = Control.GROW_DIRECTION_BOTH
-	cap.offset_left = -10
-	cap.offset_right = -10
-	_footer_close.add_child(cap)
+	HouseStyle.place_key_cap(_footer_close, HouseStyle.key_cap_on_gold("Esc"))
 	_footer.add_child(_footer_close)
 	(parts["body"] as VBoxContainer).add_child(_footer)
 	show_page(_page_shown)
@@ -666,7 +667,16 @@ func _apply_menu_layout() -> void:
 	_columns.size_flags_vertical = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
 	_scroll.custom_minimum_size.y = 0.0 if on else float(SCROLL_H)
-	_rail.custom_minimum_size.x = PAGE_RAIL_MENU_W if on else PAGE_RAIL_W
+	# The rail's column also holds the sheet's padding and its own right margin: 290 px to the hairline, as drawn.
+	var inset := HouseStyle.PAD_SHEET + HouseStyle.GAP_SECTION
+	_rail.custom_minimum_size.x = PAGE_RAIL_MENU_W - inset if on else PAGE_RAIL_W
+	_rail.add_theme_constant_override(&"separation", 0 if on else HouseStyle.GAP_CONTROL)   # the tabs' 56 px pitch
+	_columns.add_theme_constant_override(&"separation", PAGE_PAD_MENU if on else HouseStyle.GAP_SECTION)
+	for page: Control in _pages.values():   # the rows' 78 px pitch in the menu: a row and its hairline, no gap
+		if on:
+			page.add_theme_constant_override(&"separation", 0)
+		else:
+			page.remove_theme_constant_override(&"separation")
 	_rail_head.visible = on
 	var well := StyleBoxFlat.new()   # the menu sets the rail off: a darker column, a 1 px rule at its right
 	well.bg_color = HouseStyle.WELL if on else Color(0, 0, 0, 0)
@@ -674,22 +684,71 @@ func _apply_menu_layout() -> void:
 	well.border_width_right = HouseStyle.BORDER if on else 0
 	well.content_margin_right = HouseStyle.GAP_SECTION if on else 0.0
 	_rail_column.add_theme_stylebox_override(&"panel", well)
+	for node: Control in [_footer, _rail_column]:
+		if not node.resized.is_connected(_reach_rail):
+			node.resized.connect(_reach_rail)
+	_reach_rail.call_deferred()
+	# Sheet 05: in the menu the close box stands in the sheet's corner, level with the page's eyebrow, and the header row
+	# it leaves takes no height; at the table it is back in its row.
 	(_header.get_child(0) as Control).visible = not on
-	var close := _header.get_node("CloseButton") as Control
-	close.size_flags_horizontal = (Control.SIZE_SHRINK_END | Control.SIZE_EXPAND) if on else Control.SIZE_SHRINK_END
+	var home: Node = _sheet if on else _header
+	if _close.get_parent() != home:
+		_close.reparent(home, false)
+	_close.top_level = on
+	_header.visible = not on
+	if not _sheet.item_rect_changed.is_connected(_place_close):
+		_sheet.item_rect_changed.connect(_place_close)
+	_place_close.call_deferred()
 	_lab_sep.visible = on
 	_footer_note.visible = on
 	_footer_close.visible = on
 	if on and not _graphics_rows:
-		HouseStyle.sheet_close_box(close as Button)
+		HouseStyle.sheet_close_box(_close)
 		_build_graphics_rows()
 		_build_switch_rows("Accessibility", ["Calm Mode", "Reduce Motion"])
 		_build_audio_rows()
 		_build_mixed_rows("Display")
 		_build_mixed_rows("Gameplay")
+		for page_name: String in ["Display", "Audio", "Gameplay", "Accessibility"]:
+			_add_page_heading(page_name)
 	for page_name: String in PAGES:
 		_style_page_button(_page_buttons[page_name] as Button, page_name)
 	_sync_page_ticks()
+
+
+## Sheet 05: in the menu the rail's darker column runs from the sheet's top edge to its bottom edge, flush with its left
+## edge (inside the sheet's 1 px rim), and the footer note starts right of it; at the table the rail is a plain column.
+func _reach_rail() -> void:
+	var air := _footer.get_node_or_null("RailAir") as Control
+	if air == null:
+		air = Control.new()
+		air.name = "RailAir"
+		_footer.add_child(air)
+		_footer.move_child(air, 0)
+	air.visible = _modal
+	var well := _rail_column.get_theme_stylebox(&"panel") as StyleBoxFlat
+	if not _modal or well == null:
+		return
+	var pad := _sheet.get_theme_stylebox(&"panel")
+	var rim := float(HouseStyle.BORDER)
+	well.expand_margin_left = pad.get_margin(SIDE_LEFT) - rim
+	well.expand_margin_top = pad.get_margin(SIDE_TOP) - rim
+	well.expand_margin_bottom = pad.get_margin(SIDE_BOTTOM) - rim + _footer.size.y \
+		+ (_footer.get_parent() as Control).get_theme_constant(&"separation")
+	well.corner_radius_top_left = HouseStyle.RADIUS_SHEET - HouseStyle.BORDER
+	well.corner_radius_bottom_left = HouseStyle.RADIUS_SHEET - HouseStyle.BORDER
+	air.custom_minimum_size.x = _rail_column.size.x + _columns.get_theme_constant(&"separation") \
+		- _footer.get_theme_constant(&"separation")
+
+
+## The menu's close box in the sheet's top right corner, inside its padding (a top-level child: no container moves it).
+func _place_close() -> void:
+	if not _close.top_level:
+		return
+	var box := _sheet.get_theme_stylebox(&"panel")
+	_close.size = _close.get_combined_minimum_size()
+	_close.global_position = _sheet.global_position + Vector2(_sheet.size.x - box.get_margin(SIDE_RIGHT) - _close.size.x,
+		box.get_margin(SIDE_TOP))
 
 
 ## The Graphics page as rows, in the order of sheet 05: Quality, Tilt-Shift, Board Mist and Steam, Combat Effects, Miniature
@@ -706,7 +765,7 @@ func _build_graphics_rows() -> void:
 	for i in frame.item_count:
 		frame.set_item_text(i, items[i])
 	frame.custom_minimum_size.x = ROW_FRAME_W
-	_quality_row.add_theme_constant_override(&"separation", 0)   # one joined group of five
+	HouseStyle.join_segments(_quality_row)   # one joined group of five
 	_quality_row.size_flags_horizontal = Control.SIZE_SHRINK_END
 	for segment: Node in _quality_row.get_children():
 		(segment as Control).custom_minimum_size.y = ROW_SEGMENT_H
@@ -718,12 +777,7 @@ func _build_graphics_rows() -> void:
 	var eyebrow := HouseStyle.label("GRAPHICS", HouseStyle.EYEBROW)
 	page.add_child(eyebrow)
 	page.move_child(eyebrow, 0)
-	var heading := HouseStyle.label("How the table looks", HouseStyle.BODY)   # sheet 05's page heading
-	heading.name = "PageHeading"
-	heading.add_theme_font_override(&"font", HouseStyle.font(500))
-	heading.add_theme_font_size_override(&"font_size", HouseStyle.FONT_VALUE)
-	page.add_child(heading)
-	page.move_child(heading, 1)
+	_add_page_heading("Graphics")
 	for row_name: String in ["Quality", "Tilt-Shift (Depth of Field)", "Board Mist and Steam", "Combat Effects",
 			"Miniature Idle Motion", "Table frame"]:
 		var control: Control = _quality_row if row_name == "Quality" else frame if row_name == "Table frame" \
@@ -814,6 +868,21 @@ func _build_mixed_rows(page_name: String) -> void:
 	page.add_child(HouseStyle.label(page_name.to_upper(), HouseStyle.EYEBROW))
 	for row: Control in rows:
 		page.add_child(row)
+
+
+## A settings page's heading under its eyebrow (sheet 05: "How the table looks"), in the voice of PAGE_HEADINGS.
+func _add_page_heading(page_name: String) -> void:
+	var page := _page(page_name)
+	var heading := HouseStyle.label(str(PAGE_HEADINGS[page_name]), HouseStyle.BODY)
+	heading.name = "PageHeading"
+	heading.add_theme_font_override(&"font", HouseStyle.font(500))
+	heading.add_theme_font_size_override(&"font_size", HouseStyle.FONT_VALUE)
+	var air := StyleBoxEmpty.new()   # sheet 05 .top: 6 px under the eyebrow, 14 px over the first row
+	air.content_margin_top = 6
+	air.content_margin_bottom = 14
+	heading.add_theme_stylebox_override(&"normal", air)
+	page.add_child(heading)
+	page.move_child(heading, 1)
 
 
 ## A slider and its value label side by side for a row's right column; the value in mono gold, without the name.
@@ -1223,7 +1292,8 @@ func _restyle() -> void:
 			l.theme_type_variation = HouseStyle.EYEBROW if title else HouseStyle.BODY
 		elif n is Button and not (n is CheckButton or n is ColorPickerButton) and (n as Button).theme_type_variation == &"":
 			(n as Button).theme_type_variation = HouseStyle.BUTTON
-			(n as Button).custom_minimum_size.y = HouseStyle.H_SEGMENT
+			var floor_h := (n as Button).custom_minimum_size.y   # a row's 44 px dropdown keeps its height
+			(n as Button).custom_minimum_size.y = maxf(floor_h, HouseStyle.H_SEGMENT)
 
 
 ## Puts each HELP line under its setting, once (late additions such as the menu background included): a switch or a

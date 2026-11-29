@@ -278,6 +278,10 @@ pub fn profile_of(d: &VarDictionary) -> Profile {
         special_rules: strings(&darr(d, "special_rules")),
         // Ruling D16: the deployer's command-group picks; absent = none.
         command_picks: strings(&darr(d, "command_picks")),
+        // Each skirmish aura rule's own picks (rule -> unit ids); absent = none.
+        aura_picks: ddict(d, "aura_picks").iter_shared()
+            .map(|(k, v)| (k.to_string(), strings(&v.try_to::<VarArray>().unwrap_or_default())))
+            .collect(),
         caster_value: dint(d, "caster_value", 0),
         base_radius: dnum(d, "base_radius", 0.0),
         // D5-4b (#447): the shape the radius cannot carry. Read here so the

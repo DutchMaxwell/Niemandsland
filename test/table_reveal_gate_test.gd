@@ -121,7 +121,7 @@ func test_a_join_waits_for_the_host_and_names_that_wait() -> void:
 	)
 	assert_int(overlay._stage_marks[0].state).is_equal(1)  # the wait leaves the marks as they are
 	_main.save_manager._restore_unlocked.emit()
-	assert_str(overlay._stage.text).is_equal("BATTLEMAP")
+	assert_str(overlay._stage.text).is_equal("LAYING THE BATTLEMAP")
 	(
 		assert_array(overlay._stage_marks.map(func(m: Control) -> int: return m.state))
 		. is_equal([2, 1, 0, 0])

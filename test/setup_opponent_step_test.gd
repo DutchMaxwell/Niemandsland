@@ -231,3 +231,55 @@ func test_at_720p_the_rows_start_under_the_title() -> void:
 	var step := _step(MANIFEST, Vector2(1280, 720))
 	await get_tree().process_frame
 	assert_float((step.get("left") as Control).position.x).is_equal_approx(1280.0 * 0.04, 1.0)
+
+
+## Gap review 28.11. (sheet 03b): at 1920 x 1080 the rail card is 590 px wide and the left column about 1128 px, as drawn
+## (red before: a 684 px rail and a 1038 px left column).
+func test_the_rail_and_the_left_column_have_the_sheets_widths() -> void:
+	var step := _step()
+	for _i in 3:
+		await get_tree().process_frame
+	var rail := (step.get("_rail") as Control).get_global_rect()
+	var left := (step.get("left") as Control).get_global_rect()
+	assert_float(rail.size.x).override_failure_message("the rail is %d px" % int(rail.size.x)).is_between(585.0, 600.0)
+	assert_float(left.size.x).override_failure_message("the left column is %d px" % int(left.size.x)).is_greater_equal(1100.0)
+	assert_float(rail.position.x).is_greater(left.end.x)
+	var solo := _card(step, "solo")
+	assert_float(solo.size.y).override_failure_message("the who card is %d px" % int(solo.size.y)).is_greater_equal(150.0)
+
+
+## Gap review 28.11. (sheets 03b/03c .done .e): "Change" is a 15 px accent link in every folded row, as drawn (red before:
+## 17 px buttons in rows 01-03, 16 px in the layout row).
+func test_the_change_links_are_15_px() -> void:
+	var step := _step()
+	await get_tree().process_frame
+	var sizes: Array = []
+	for n: Node in step.find_children("*", "", true, false):
+		if (n is Button or n is Label) and str(n.get("text")).strip_edges() == "Change":
+			sizes.append((n as Control).get_theme_font_size(&"font_size"))
+	assert_array(sizes).override_failure_message("Change sizes: %s" % [sizes]).is_not_empty()
+	for px: int in sizes:
+		assert_int(px).is_equal(15)
+
+
+## Gap review 29.11. (sheet 03b): the folded rows 01-03 stood 60 px apart; the sheet draws them 56 px high, 10 apart
+## (red before: 60 px pitch).
+func test_the_folded_rows_keep_the_sheets_pitch() -> void:
+	var step := _step()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var rows := (step.get("left") as Control).get_children().slice(0, 3)
+	assert_float((rows[1] as Control).global_position.y - (rows[0] as Control).global_position.y).is_equal(66.0)
+	assert_float((rows[0] as Control).size.y).is_equal(56.0)
+
+
+## Gap review 29.11. (sheets 03b, 03c): the rail's summary rows stood about 53 px apart, the sheets draw them about 40 -
+## the rows flush, one hairline between them (red before: 53 px, the rail box's 12 px between every two rows).
+func test_the_rails_rows_stand_flush() -> void:
+	var step := _step()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var lines := step.find_children("*", "HBoxContainer", true, false).filter(func(n: Node) -> bool: return n.has_meta("rail_line"))
+	assert_int(lines.size()).is_equal(4)
+	var pitch: float = (lines[1] as Control).global_position.y - (lines[0] as Control).global_position.y
+	assert_float(pitch).override_failure_message("rail rows %d px apart" % int(pitch)).is_equal(SetupLayoutStep.RAIL_LINE_H + 1.0)

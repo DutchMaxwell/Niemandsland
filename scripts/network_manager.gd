@@ -133,6 +133,7 @@ const SYNCABLE_UNIT_PROPERTIES: PackedStringArray = [
 	"ambush_redeploy_used", # Ambush Re-Deployment, once per game (bool)
 	"ambush_return_round",  # the round a re-deployed unit is due back in (int; null = spent)
 	"command_picks",        # AoF: Skirmish command group: the unit ids its Banner / Musician reaches (Array of String, #3878)
+	"aura_picks",           # skirmish auras: per aura rule the unit ids it reaches besides its own (Dictionary rule -> Array)
 ]
 
 ## Latches whose key is BUILT from a rule name (one per rule), so no fixed list can name them all. Only these

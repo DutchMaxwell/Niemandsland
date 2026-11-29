@@ -176,6 +176,30 @@ func test_stage_marks_follow_the_stage_in_hand() -> void:
 	assert_object(_overlay.find_child("StageMarks", true, false)).override_failure_message("the compact panel shows marks").is_null()
 
 
+## Gap review 29.11. (sheet 06): the legal line and the tip card stood 21 px higher than drawn, the wordmark 8 px; the
+## sheet ends the legal line 28 px above the foot and sets the wordmark 56 px from the top (red before: 50 and 48 px).
+func test_the_foot_and_the_wordmark_stand_as_sheet_06() -> void:
+	_overlay = await _make(false)
+	await get_tree().process_frame
+	var height := _overlay.get_viewport().get_visible_rect().size.y
+	var legal := _overlay.find_child("LegalLine", true, false) as Control
+	assert_float(height - legal.get_global_rect().end.y).is_equal(28.0)
+	var mark := _overlay.find_child("Wordmark", true, false) as Control
+	assert_float(mark.get_global_rect().position.y).is_equal(56.0)
+
+
+## Gap review 29.11. (sheet 06): the line under the bar named the stage ("TERRAIN"); the sheet says what it does
+## ("RAISING TERRAIN"). A line that is no stage stays as given (red before: "TERRAIN").
+func test_the_stage_line_says_what_the_stage_does() -> void:
+	_overlay = await _make(false)
+	_overlay.set_stages(PackedStringArray(["Table", "Battlemap", "Terrain", "Miniatures"]))
+	_overlay.set_stage("Terrain")
+	assert_str(_overlay._stage.text).is_equal("RAISING TERRAIN")
+	assert_array(_overlay._stage_marks.map(func(m: Control) -> int: return m.state)).is_equal([2, 2, 1, 0])
+	_overlay.set_stage("Waiting for the host")
+	assert_str(_overlay._stage.text).is_equal("WAITING FOR THE HOST")
+
+
 ## One tip under the bar of the named loading picture, and only there: not on the plain overlay, not on the compact panel,
 ## not in a window lower than 800 px (sheet 06; red on main: no tip).
 func test_the_named_overlay_shows_one_tip() -> void:
@@ -212,3 +236,19 @@ func test_inventory_check_names_a_removed_control() -> void:
 	var missing := _missing(_overlay)
 	_overlay._label = label
 	assert_array(missing).contains_exactly(["label"])
+
+
+## Gap review 28.11. (sheet 06): the picture lies under the sheet's two shades - across from the left and down from the
+## top and to the foot, so it reads darker as drawn - and the stage marks keep the sheet's air: 26 px above, 46 px to
+## the bar (red before: one left-to-right shade, 12 and 20 px).
+func test_the_named_overlay_shades_its_picture_as_sheet_06() -> void:
+	_overlay = await _make(false)
+	_overlay.set_backdrop(load(TableSizeDialog._preview_path("urban_ruins")) as Texture2D)
+	_overlay.set_stages(PackedStringArray(["Table", "Battlemap", "Terrain", "Miniatures"]))
+	var shades: Array = _overlay.find_children("*", "TextureRect", true, false).filter(
+		func(t: Node) -> bool: return (t as TextureRect).texture is GradientTexture2D)
+	var ways: Array = shades.map(func(t: Node) -> Vector2: return ((t as TextureRect).texture as GradientTexture2D).fill_to)
+	assert_array(ways).override_failure_message("shades: %s" % [ways]).contains([Vector2(1, 0), Vector2(0, 1)])
+	var air := (_overlay.find_child("StageMarks", true, false) as Node).get_parent() as MarginContainer
+	assert_int(air.get_theme_constant("margin_top")).is_equal(26)
+	assert_int(air.get_theme_constant("margin_bottom")).is_equal(46)

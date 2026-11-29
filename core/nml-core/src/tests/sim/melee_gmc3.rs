@@ -39,6 +39,7 @@ fn make_profile(
         }],
         special_rules: unit_rules.iter().map(|s| (*s).into()).collect(),
         command_picks: Vec::new(),
+        aura_picks: Default::default(),
         caster_value: 0,
         base_radius: 0.016,
         base_shape: "round".into(),

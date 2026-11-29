@@ -66,6 +66,11 @@ pub struct Profile {
     /// none (every record before it), the bonus then reaches the bearer's own unit only.
     #[serde(default)]
     pub command_picks: Vec<String>,
+    /// A skirmish "<X> Aura" reaches its bearer's unit and up to two friendly units picked before the start of the game
+    /// (Firefight / AoF: Skirmish army books, 3.6.1) - one list PER aura rule, by unit key, fixed at deployment end like
+    /// `command_picks`; absent = none (every record before it).
+    #[serde(default)]
+    pub aura_picks: std::collections::BTreeMap<String, Vec<String>>,
     #[serde(default)]
     pub caster_value: i64,
     #[serde(default)]

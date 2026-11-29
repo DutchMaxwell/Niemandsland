@@ -204,6 +204,4 @@ func _text(text: String, font_size: int, font: Font, colour: Color) -> Label:
 
 
 func _draw_corners(card: Control) -> void:
-	for corner: Array in [[Vector2.ONE, Vector2.ONE], [card.size - Vector2.ONE, -Vector2.ONE]]:
-		card.draw_line(corner[0], corner[0] + Vector2(14 * corner[1].x, 0), HouseStyle.GOLD, 1.5, true)
-		card.draw_line(corner[0], corner[0] + Vector2(0, 14 * corner[1].y), HouseStyle.GOLD, 1.5, true)
+	HouseStyle.draw_corner_brackets(card)

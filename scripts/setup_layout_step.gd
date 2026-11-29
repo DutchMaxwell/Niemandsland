@@ -33,6 +33,7 @@ var _file: FileDialog
 var _legend: HBoxContainer
 var _facts: Label
 var _copy: Button   # GEN-6: copies the generated board's code (way "board" only)
+var _paste: LineEdit   # GEN-17: a pasted board code lays that board (way "board" only)
 var _lines: VBoxContainer
 var _layout_row: Label
 var _again: Button
@@ -49,6 +50,7 @@ var kit_state: Callable
 var _kit := {"state": "not_used", "pct": 100}
 var _kit_seen := {"pct": -1, "at": 0.0}
 var _main_script: GDScript = null   # main.gd, loaded on a thread for its kit door
+const MAIN_SCRIPT := "res://scripts/main.gd"
 var _tool_cards: Array[PanelContainer] = []   # the tools and the two option cards: roomier from 800 px (sheet 03c)
 
 
@@ -58,9 +60,13 @@ func setup(layout: SetupLayout, values: Array) -> void:
 	left = VBoxContainer.new()
 	left.add_theme_constant_override(&"separation", 8)
 	add_child(left)
+	var folded_rows := VBoxContainer.new()   # sheet 03c .done: 8 px apart, whatever the column's rhythm below
+	folded_rows.name = "FoldedRows"
+	folded_rows.add_theme_constant_override(&"separation", 8)
+	left.add_child(folded_rows)
 	for i in STEPS.size():
 		var folded := folded_row(i + 1, STEPS[i], str(values[i]), change_requested.emit.bind(i + 1))
-		left.add_child(folded)
+		folded_rows.add_child(folded)
 		_folded.append(folded)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override(&"separation", 12)
@@ -124,14 +130,8 @@ func _place() -> void:
 	_picture.custom_minimum_size.y = maxf(200.0, size.y - 460.0) if compact else 456.0   # the rest of the rail ~340
 	left.position = Vector2(pad, 120.0 if compact else 232.0)   # under the setup's own title
 	left.custom_minimum_size.x = size.x - 2 * pad - rail_w - (24.0 if compact else 44.0)
-	for row in _folded:   # four folded rows: below 800 px they lose their padding to stay 38 px (the Change button's 36)
-		row.custom_minimum_size.y = 38 if compact else 52
-		row.remove_theme_stylebox_override(&"panel")
-		if compact:
-			var tight := row.get_theme_stylebox(&"panel").duplicate() as StyleBox
-			tight.content_margin_top = 1
-			tight.content_margin_bottom = 1
-			row.add_theme_stylebox_override(&"panel", tight)
+	for row in _folded:   # four folded rows, 52 px + 8 (sheet 03c .done); below 800 px 38 px (the Change button's 36)
+		fit_folded_row(row, 38 if compact else 52)
 	_head.custom_minimum_size.y = 40 if compact else 72
 	for card: Button in _cards.values():
 		card.custom_minimum_size.y = 128 if compact else 196
@@ -174,6 +174,8 @@ func _tools() -> PanelContainer:
 	_mirror = CheckButton.new()
 	_mirror.name = "Mirror"
 	_mirror.text = "Point Symmetry (Mirror)"
+	_mirror.layout_direction = Control.LAYOUT_DIRECTION_RTL   # sheet 03c: the switch first, its words after it;
+	_mirror.text_direction = Control.TEXT_DIRECTION_LTR       # only the order flips, the words read as written
 	_mirror.toggled.connect(_layout.set_mirror)
 	row.add_child(_mirror)
 	var air := Control.new()
@@ -273,13 +275,23 @@ func _build_rail(values: Array) -> void:
 	_copy.size_flags_horizontal = SIZE_SHRINK_END
 	_copy.pressed.connect(func() -> void: DisplayServer.clipboard_set(GeneratedBoard.code(_layout.board)))
 	facts_row.add_child(_copy)
+	_paste = LineEdit.new()
+	_paste.name = "PasteBoardCode"
+	_paste.placeholder_text = "Paste code"
+	_paste.custom_minimum_size.x = 150
+	_paste.add_theme_font_override(&"font", HouseStyle.mono())
+	_paste.text_submitted.connect(_on_code_pasted)
+	facts_row.add_child(_paste)
 	box.add_child(facts_row)
 	_lines = VBoxContainer.new()
 	box.add_child(_lines)
+	var summary := VBoxContainer.new()   # the rows flush, one hairline apart (sheet 03c), not the box's 12 px
+	summary.add_theme_constant_override(&"separation", 0)
+	box.add_child(summary)
 	for row: Array in [["SYSTEM", values[0]], ["BIOME · SIZE", "%s · %s" % [values[1], values[2]]],
 			["OPPONENT", values[3]], ["LAYOUT", ""]]:
 		var value := _text(str(row[1]), 18, HouseStyle.font(400), HouseStyle.INK)
-		box.add_child(rail_line(row[0], value))
+		summary.add_child(rail_line(row[0], value))
 		_layout_row = value
 	var create := HouseStyle.button("Create table", HouseStyle.PRIMARY, 56)
 	create.name = "CreateTable"
@@ -288,6 +300,14 @@ func _build_rail(values: Array) -> void:
 	create.pressed.connect(func() -> void: create_requested.emit())
 	HouseStyle.place_key_cap(create, HouseStyle.key_cap_on_gold("Enter"))
 	box.add_child(create)
+
+
+## GEN-17: a pasted board code lays that board; the note line under the cards says why not.
+func _on_code_pasted(text: String) -> void:
+	var why := _layout.use_code(text)
+	_note.text = why
+	if why.is_empty():
+		_paste.clear()
 
 
 func _refresh_rail() -> void:
@@ -306,6 +326,7 @@ func _refresh_rail() -> void:
 		_legend.add_child(name_label)
 	_facts.text = "%d PIECES · COVERAGE %.1f %%" % [facts.pieces, facts.coverage_pct]
 	_copy.visible = _layout.way == "board"
+	_paste.visible = _copy.visible
 	_legend.visible = _layout.way != "board"   # the board's own pieces are not editor pieces: no zero counts
 	if _layout.way == "board":
 		_facts.text = "BOARD " + GeneratedBoard.code(_layout.board)
@@ -363,7 +384,6 @@ func _way_card(way: String, title: String, caption: String, icon: StringName) ->
 ## GEN-13: main.gd's kit door. The menu has not loaded main.gd (a cold load holds the main thread ~6 s), so it is loaded on a
 ## thread first; until then the kit counts as "waiting" at 0 %.
 func _kit_door(kit_theme: String) -> Dictionary:
-	const MAIN_SCRIPT := "res://scripts/main.gd"
 	if _main_script == null:
 		var status := ResourceLoader.load_threaded_get_status(MAIN_SCRIPT)
 		if status == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
@@ -373,6 +393,14 @@ func _kit_door(kit_theme: String) -> Dictionary:
 			return {"state": "waiting", "pct": 0}
 		_main_script = (ResourceLoader.load_threaded_get(MAIN_SCRIPT) if status == ResourceLoader.THREAD_LOAD_LOADED else load(MAIN_SCRIPT)) as GDScript
 	return _main_script.call("board_kit_state", self, kit_theme)
+
+
+## A page that leaves while its thread still loads main.gd waits for that load: a game that quits meanwhile cut it,
+## and every script it compiled then failed to preload its shaders (~28 SCRIPT ERRORs at the quit). Leaving step 05
+## goes on to the table, which loads main.gd anyway.
+func _exit_tree() -> void:
+	if _main_script == null and ResourceLoader.load_threaded_get_status(MAIN_SCRIPT) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		_main_script = ResourceLoader.load_threaded_get(MAIN_SCRIPT) as GDScript
 
 
 ## GEN-13: the board card's caption tells the kit download, so it shows in the compact layout too.
@@ -405,6 +433,7 @@ func _refresh() -> void:
 	_again.text = "New board" if _layout.way == "board" else "Generate again"
 	_mirror.visible = _layout.way == "generated"
 	_zones[2].visible = _layout.way != "board"   # Custom Zones: a generated board brings its own deployment bands
+	HouseStyle.join_segments(_zones[0].get_parent() as BoxContainer)   # one frame round the segments shown
 	var boards := GameSystem.generated_boards(_layout.system)
 	_cards["board"].visible = not boards.is_empty()
 	if not boards.is_empty():
@@ -463,6 +492,16 @@ static func fit_rail_lines(rail: Control, compact: bool) -> void:
 			(line.get_parent().get_child(1) as Control).visible = not compact
 
 
+## A folded row at exactly `height`: its card drops its vertical padding (the Change button, 36 px, sets the floor).
+static func fit_folded_row(row: Control, height: int) -> void:
+	row.custom_minimum_size.y = height
+	row.remove_theme_stylebox_override(&"panel")
+	var tight := row.get_theme_stylebox(&"panel").duplicate() as StyleBox
+	tight.content_margin_top = 1
+	tight.content_margin_bottom = 1
+	row.add_theme_stylebox_override(&"panel", tight)
+
+
 ## A folded step row of the setup: "01 ✓" in mono, the step's name muted, its value, "Change" (`Change<index>`)
 ## in accent calling `on_change`. Shared by the layout page and the opponent page.
 static func folded_row(index: int, step_name: String, value: String, on_change: Callable) -> PanelContainer:
@@ -494,6 +533,7 @@ static func folded_row(index: int, step_name: String, value: String, on_change: 
 	change.focus_mode = FOCUS_ALL
 	change.size_flags_horizontal = SIZE_SHRINK_END
 	change.add_theme_color_override(&"font_color", HouseStyle.ACCENT)
+	change.add_theme_font_size_override(&"font_size", HouseStyle.MENU_FONT_CAPTION)   # sheets 03b/03c .done .e: 15 px
 	change.pressed.connect(func() -> void: on_change.call())
 	row.add_child(change)
 	return HouseStyle.card(row)

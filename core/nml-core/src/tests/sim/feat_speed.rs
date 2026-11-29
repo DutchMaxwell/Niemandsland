@@ -29,6 +29,7 @@ use crate::io;
             weapons: vec![],
             special_rules: vec!["Speed Feat".into()],
             command_picks: Vec::new(),
+            aura_picks: Default::default(),
             caster_value: 0,
             base_radius: 0.0,
             base_shape: String::new(),

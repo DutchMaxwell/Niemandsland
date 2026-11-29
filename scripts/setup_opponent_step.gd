@@ -7,6 +7,8 @@ signal change_requested(step: int)
 signal layout_requested
 signal create_requested
 
+const RAIL_W := 590.0   # sheet 03b: the rail card 590 px wide at 1920, the left column 1128 (the layout page's rail is wider)
+const RAIL_SHARE := 0.31
 const WHO := [
 	["solo", "Solo against NACHTMAHR", "The computer opponent builds its own list and plays by the rules.",
 		"<path d='M12 3l7 3v5.5c0 4.4-3 7.7-7 9.5-4-1.8-7-5.1-7-9.5V6z'/><path d='M9 11.5l2 2 4-4.5'/>"],
@@ -95,24 +97,21 @@ func setup(opponent: SetupOpponent, values: Array) -> void:
 func _place() -> void:
 	var compact := size.y < 800
 	var pad := maxf(28.0, size.x * 0.04)   # the setup's own margin, so the rows stand under its title (720p too)
-	var rail_w := 504.0 if compact else minf(684.0, size.x * 0.36)
+	var rail_w := 504.0 if compact else minf(RAIL_W, size.x * RAIL_SHARE)
 	_rail.custom_minimum_size.x = rail_w
 	_rail.position = Vector2(size.x - pad - rail_w, 100.0 if compact else 232.0)   # level with row 01 (sheet 03b)
 	left.position = Vector2(pad, 120.0 if compact else 232.0)
 	left.custom_minimum_size.x = size.x - 2 * pad - rail_w - (24.0 if compact else 44.0)
+	left.add_theme_constant_override(&"separation", 8 if compact else 10)   # sheet 03b .done: 56 px + 10
 	for row: Control in left.get_children().slice(0, 3) + [_layout_row]:
-		row.custom_minimum_size.y = 38 if compact else 52
-		if row is PanelContainer:   # as the layout page: the folded rows lose their padding to stay 38 px
-			row.remove_theme_stylebox_override(&"panel")
-			if compact:
-				var tight := row.get_theme_stylebox(&"panel").duplicate() as StyleBox
-				tight.content_margin_top = 1
-				tight.content_margin_bottom = 1
-				row.add_theme_stylebox_override(&"panel", tight)
+		if row is PanelContainer:
+			SetupLayoutStep.fit_folded_row(row, 38 if compact else 56)
+		else:   # row 05 (not on the sheet) keeps its 52 px
+			row.custom_minimum_size.y = 38 if compact else 52
 	_head.custom_minimum_size.y = 40 if compact else 72
 	for card: Button in _cards.values():
-		card.custom_minimum_size.y = 96 if compact else 132
-		(card.get_child(0).get_child(1) as Label).add_theme_font_size_override(&"font_size", 16 if compact else 20)
+		card.custom_minimum_size.y = 96 if compact else 150   # sheet 03b .w: 150 px, the name at 22 px
+		(card.get_child(0).get_child(1) as Label).add_theme_font_size_override(&"font_size", 16 if compact else 22)
 		(card.get_child(0).get_child(2) as Control).visible = not compact   # the caption
 	SetupLayoutStep.fit_rail_lines(_rail, compact)
 	_keys.position = Vector2(pad, size.y - (44.0 if compact else 60.0))
@@ -137,7 +136,7 @@ func _layout_link(way: String) -> Button:
 	name_label.size_flags_horizontal = SIZE_EXPAND_FILL
 	line.add_child(name_label)
 	line.add_child(SetupLayoutStep._text(way, 18, HouseStyle.font(400), HouseStyle.INK))
-	line.add_child(SetupLayoutStep._text("Change", 16, HouseStyle.font(400), HouseStyle.ACCENT))
+	line.add_child(SetupLayoutStep._text("Change", HouseStyle.MENU_FONT_CAPTION, HouseStyle.font(400), HouseStyle.ACCENT))
 	for label: Label in line.get_children():
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_layout_row.add_child(line)
@@ -154,9 +153,12 @@ func _build_rail(values: Array) -> void:
 	box.add_theme_constant_override(&"separation", 12)
 	_rail.add_child(box)
 	box.add_child(SetupLayoutStep._text("YOUR TABLE", 14, HouseStyle.eyebrow_font(), HouseStyle.MUTED))
+	var lines := VBoxContainer.new()   # the rows flush, one hairline apart (sheet 03b), not the box's 12 px
+	lines.add_theme_constant_override(&"separation", 0)
+	box.add_child(lines)
 	for row: Array in [["SYSTEM", values[0]], ["BIOME", values[1]], ["SIZE", values[2]], ["OPPONENT", ""]]:
 		_opponent_row = SetupLayoutStep._text(str(row[1]), 18, HouseStyle.font(400), HouseStyle.INK)
-		box.add_child(SetupLayoutStep.rail_line(row[0], _opponent_row))
+		lines.add_child(SetupLayoutStep.rail_line(row[0], _opponent_row))
 	var create := HouseStyle.button("Create table", HouseStyle.PRIMARY, 56)
 	_create = create
 	create.name = "CreateTable"
