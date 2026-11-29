@@ -144,3 +144,15 @@ func test_without_picks_nothing_is_lost() -> void:
 	AuraPicks.at_battle_start(army, core)
 	_kill(army.game_units["Bearer"])
 	assert_array(AuraPicks.live_rules(host, host.get_special_rules())).is_equal(["Relentless"])
+
+
+## The battle's table freed (a new scene, the next suite): reading a rule list neither errors nor drops anything.
+## RED: live_rules without the validity check -> "previously freed" script error.
+func test_a_freed_table_takes_nothing() -> void:
+	var army: OPRArmyManager = OPRArmyManager.new()
+	AuraPicks.army_ref = army
+	army.free()
+	var u := GameUnit.new()
+	u.unit_properties = {"special_rules": ["Relentless (aura)"]}
+	assert_array(AuraPicks.live_rules(u, u.get_special_rules())).is_equal(["Relentless (aura)"])
+	assert_object(AuraPicks.army_ref).is_null()

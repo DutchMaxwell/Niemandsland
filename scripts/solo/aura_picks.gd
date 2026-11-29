@@ -88,6 +88,10 @@ static func lost_grants(u: GameUnit, army: OPRArmyManager) -> Array:
 
 ## `rules` (a unit's rule list) without the aura grants `u` has lost; the first time each loss is read it is logged.
 static func live_rules(u: GameUnit, rules: Array) -> Array:
+	# The table that started the battle may be gone (a new scene, a test): a freed reference grants and takes nothing.
+	if army_ref == null or not is_instance_valid(army_ref):
+		army_ref = null
+		return rules
 	var lost := lost_grants(u, army_ref)
 	if lost.is_empty():
 		return rules
