@@ -514,6 +514,8 @@ static func cond_met(condition: String, params: Dictionary, target_tough: int, t
 			return not melee and float(target.get("weapon_range_in", 0.0)) > 0.0 and dist_in >= 0.0 and dist_in > float(target.get("weapon_range_in", 0.0)) / 2.0
 		"def_5_6":
 			return target_defense >= 5
+		"def_4_6":
+			return target_defense >= 4
 		"above_half_strength":
 			return bool(target.get("above_half_strength", false))
 		"shaken_or_fatigued":
@@ -531,6 +533,8 @@ static func conditional_ap_why(params: Dictionary) -> String:
 			return "target beyond half the weapon's range"
 		"def_5_6":
 			return "target defends on 5+ or 6+"
+		"def_4_6":
+			return "target defends on 4+ to 6+"
 		"above_half_strength":
 			return "target is above half strength"
 		"shaken_or_fatigued":

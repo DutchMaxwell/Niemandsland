@@ -8612,7 +8612,7 @@
  "provenance": {
   "epoch": 109,
   "git_sha": "27bcf97d83562e5bc421b92df05d638e1b0189dd",
-  "registry_sha256": "425decb0652c95d5718359a87107f2f3738e3287e9d67a13369b0a00a3f0df0e",
+  "registry_sha256": "ab48cc4d410f11df569b27d98ff6d2c135197e524d2069522534714db45c8cd5",
   "registry_system": "gf"
  },
  "schema": "nml-golden-witness-v2"
