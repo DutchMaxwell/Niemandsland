@@ -58,7 +58,7 @@ func _init() -> void:
 	eyebrow = _text("", HouseStyle.MENU_FONT_EYEBROW, HouseStyle.eyebrow_font())
 	eyebrow.add_theme_color_override(&"font_color", HouseStyle.ACCENT)
 	_head.add_child(eyebrow)
-	title = _text("", 44, HouseStyle.font(500))
+	title = _text("", 44, HouseStyle.font(500, 44))
 	_head.add_child(title)
 	_head.add_child(_air(AIR_AFTER_TITLE))   # ... 22 px after the title
 	left = VBoxContainer.new()
