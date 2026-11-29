@@ -324,8 +324,8 @@ static func menu_theme() -> Theme:
 			[&"checked_disabled", true, 0.4]]:
 		t.set_icon(pair[0], &"CheckButton", _switch(pair[1], pair[2]))
 		t.set_icon(StringName(String(pair[0]) + "_mirrored"), &"CheckButton", _switch(pair[1], pair[2]))
-	# The menu's check box (sheet 02 .check): 22 px, radius 4, a well; checked = gold with the dark tick. Its rim stays
-	# 2 px of muted ink (maintainer decision B, 03.10.: an empty box at 3:1), not the sheet's 1 px line.
+	# The menu's check box (sheet 02 .check): 22 px, radius 4, a well with the sheet's fine 1 px line rim (maintainer
+	# 29.11., sheets 02, 04, 08; it replaces decision B's 2 px muted rim for the menu's box); checked = gold, dark tick.
 	for pair: Array in [[&"unchecked", false], [&"checked", true]]:
 		var box := _menu_check(pair[1])
 		t.set_icon(pair[0], &"CheckBox", box)
@@ -565,9 +565,9 @@ static func _menu_check(on: bool) -> ImageTexture:
 	var tick := ("<path d='M6 11.5l3.3 3.3L16 8' fill='none' stroke='#%s' stroke-width='2.2' stroke-linecap='round' "
 		+ "stroke-linejoin='round'/>") % ON_GOLD.to_html(false) if on else ""
 	var fill := GOLD if on else WELL
-	var svg := ("<svg xmlns='http://www.w3.org/2000/svg' width='%d' height='%d' viewBox='0 0 22 22'><rect x='1' y='1' "
-		+ "width='20' height='20' rx='4' fill='#%s' fill-opacity='%.2f' stroke='#%s' stroke-width='2'/>%s</svg>") % [
-		MENU_CHECK, MENU_CHECK, fill.to_html(false), fill.a, (GOLD if on else MUTED).to_html(false), tick]
+	var svg := ("<svg xmlns='http://www.w3.org/2000/svg' width='%d' height='%d' viewBox='0 0 22 22'><rect x='0.5' y='0.5' "
+		+ "width='21' height='21' rx='4' fill='#%s' fill-opacity='%.2f' stroke='#%s' stroke-width='1'/>%s</svg>") % [
+		MENU_CHECK, MENU_CHECK, fill.to_html(false), fill.a, (GOLD if on else LINE).to_html(false), tick]
 	var img := Image.new()
 	img.load_svg_from_string(svg)
 	return ImageTexture.create_from_image(img)
