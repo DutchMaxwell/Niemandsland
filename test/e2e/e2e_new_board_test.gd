@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## GEN-19 (maintainer 29.11.): the table's "New board" button lays a fresh generated board of the standing board's theme -
+## Maintainer ruling 29.11.: the table's "New board" button lays a fresh generated board of the standing board's theme -
 ## only before any unit is deployed (units on the tray are fine). Solo and hot-seat: immediate, one log line names the new
 ## board code. Once a unit stands on the table, or play has begun, the button refuses (or is gone) and the board stays.
 ## Real: the main scene, the deployment phase, the game-phase panel's button, the board's release door and the core.

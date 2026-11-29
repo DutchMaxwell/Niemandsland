@@ -479,7 +479,7 @@ var deployment_flip_check: CheckBox = null
 
 # Game-phase (deployment -> playing) gate UI: the Start-Game / Ready button + its MP status line.
 var _start_game_button: Button = null
-var _new_board_button: Button = null   # GEN-19: "New board" beside Start, while a generated board stands in deployment
+var _new_board_button: Button = null   # "New board" beside Start, while a generated board stands in deployment
 var _game_phase_status_label: Label = null
 
 # Player Presence System
@@ -22722,11 +22722,11 @@ func _lay_generated_board(record: Dictionary) -> bool:
 	_board_record = record.duplicate()
 	if not _board_record.has("layout"):
 		_board_record["layout"] = JSON.stringify(layout)
-	_update_game_phase_ui()   # GEN-19: the New board button shows with a board
+	_update_game_phase_ui()   # the New board button shows with a board
 	return _board_look != null
 
 
-## GEN-19 (maintainer 29.11.): "New board" at the table lays another board of the standing generated board's theme, only
+## Maintainer ruling 29.11.: "New board" at the table lays another board of the standing generated board's theme, only
 ## before any unit is deployed (units on their trays are fine). "" = it may, else the reason the button gives.
 func new_board_refusal() -> String:
 	if generated_board().is_empty() or not _board_record.has("id"):
@@ -22741,7 +22741,7 @@ func new_board_refusal() -> String:
 	return ""
 
 
-## GEN-19: the button's door. Solo and hot-seat lay a fresh board of the same theme at once; one line names its code.
+## New board, the button's door. Solo and hot-seat lay a fresh board of the same theme at once; one line names its code.
 func new_board() -> bool:
 	var why := new_board_refusal()
 	if not why.is_empty():
