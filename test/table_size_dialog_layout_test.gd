@@ -340,3 +340,15 @@ func test_the_unit_pair_is_one_control() -> void:
 	var dialog := await _open(Vector2i(1920, 1080))
 	var second := (dialog._unit_segments.get_child(1) as Button).get_theme_stylebox("normal") as StyleBoxFlat
 	assert_int(second.border_width_left + second.corner_radius_top_left).is_equal(0)
+
+
+## Gap review 29.11. (sheet 03): the rail's summary rows stood 38 px apart with full-width hairlines; the sheet's .rows are
+## 44 px with text and hairline 22 px in (red before: 38 px, the line edge to edge).
+func test_the_rail_rows_keep_the_sheets_pitch_and_inset() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	await get_tree().process_frame
+	var rows := dialog._summary_rows.get_children()
+	var pitch := (rows[1] as Control).global_position.y - (rows[0] as Control).global_position.y
+	assert_float(pitch).override_failure_message("rail rows %d px apart" % int(pitch)).is_equal(44.0)
+	var box := (rows[0] as Control).get_theme_stylebox("panel") as StyleBoxFlat
+	assert_float(box.expand_margin_left).is_equal(-22.0)
