@@ -212,6 +212,22 @@ func test_the_chosen_room_is_filled_and_refresh_is_44_px() -> void:
 	assert_array(_texts_of(hub)).contains(["The list shows what the relay reports today: a code and its player count."])
 
 
+## Gap review 29.11. (sheet 02): the refresh icon sat at the left edge of its box, touching the count; the sheet centres
+## a 24 px icon and leaves 14 px to the count (red before: icon left, 18 px, about 4 px of air).
+func test_the_refresh_icon_sits_in_the_middle_of_its_box() -> void:
+	var hub := await _hub()
+	if hub == null:
+		return
+	hub.call("_on_rooms", [{"code": "ABC123", "players": 1}], hub.get("_gen"))
+	await get_tree().process_frame
+	var again := hub.find_child("Refresh", true, false) as Button
+	assert_int(again.icon_alignment).is_equal(HORIZONTAL_ALIGNMENT_CENTER)
+	assert_int(again.get_theme_constant(&"icon_max_width")).is_equal(24)
+	var count := hub.get("count_label") as Control
+	var air := again.global_position.x - (count.global_position.x + count.size.x)
+	assert_float(air).override_failure_message("%.0f px between the count and refresh" % air).is_equal(14.0)
+
+
 ## Sheet 02: the name field is 46 px high as the mockups' field (red before: 38 px).
 func test_the_name_field_is_46_px() -> void:
 	var hub := await _hub()
