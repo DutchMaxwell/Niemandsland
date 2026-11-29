@@ -181,6 +181,10 @@ const CHIP_INK := {CHIP: MUTED, CHIP_ROUND: GOLD, CHIP_TURN: INK, CHIP_ENEMY: IN
 const CHIP_DOT := {CHIP: Color(0, 0, 0, 0), CHIP_ROUND: Color(0, 0, 0, 0), CHIP_TURN: ACCENT, CHIP_ENEMY: DANGER,
 	CHIP_ONLINE: OK, CHIP_LINK_WARN: WARN}
 const SELECTED_SUFFIX := "On"
+const SEG_ONLY := "Only"   # the place of a segment in a joined group (join_segments): its own variation suffix
+const SEG_FIRST := "First"
+const SEG_MID := "Mid"
+const SEG_LAST := "Last"
 
 # ===== Glyphs (Inter carries each one; the dice-panel inventory test checks has_char) =====
 const GLYPH_COLLAPSE := "▼"
@@ -322,6 +326,7 @@ static func menu_theme() -> Theme:
 	t.set_stylebox(&"slider", &"HSlider", menu_groove)
 	for icon_name: StringName in [&"grabber", &"grabber_highlight", &"grabber_disabled"]:
 		t.set_icon(icon_name, &"HSlider", _knob(GOLD if icon_name != &"grabber_disabled" else LINE, MENU_KNOB))
+	_add_joined_segments(t)
 	_menu_theme = t
 	return t
 
@@ -503,6 +508,7 @@ static func theme() -> Theme:
 	t.set_stylebox(&"grabber_area_highlight", &"HSlider", _box(ACCENT, ACCENT, 3, 0, 0))
 	for icon_name: StringName in [&"grabber", &"grabber_highlight", &"grabber_disabled"]:
 		t.set_icon(icon_name, &"HSlider", _knob(GOLD if icon_name != &"grabber_disabled" else LINE))
+	_add_joined_segments(t)
 	_theme = t
 	return t
 
@@ -1032,6 +1038,43 @@ static func _default_height(variant: StringName) -> int:
 			return H_BAR
 		_:
 			return H_PIP
+
+
+## A segment group drawn as one control (house.css .seg): the first and the last segment keep their outer corners, every
+## inner corner is square and neighbours share one rim line. Each child keeps its selection (set_selected).
+static func join_segments(row: BoxContainer) -> void:
+	row.add_theme_constant_override(&"separation", 0)
+	var shown := row.get_children().filter(func(n: Node) -> bool: return n is Button and (n as Button).visible)
+	for i in shown.size():
+		var b := shown[i] as Button
+		var place := SEG_ONLY if shown.size() == 1 else SEG_FIRST if i == 0 else SEG_LAST if i == shown.size() - 1 else SEG_MID
+		var on := is_selected(b)
+		b.theme_type_variation = StringName(String(SEGMENT) + place)
+		set_selected(b, on)
+
+
+## The joined variants of SEGMENT (and its selected look) in `t`: copies with square inner corners, no left rim after
+## the first.
+static func _add_joined_segments(t: Theme) -> void:
+	for place: String in [SEG_ONLY, SEG_FIRST, SEG_MID, SEG_LAST]:
+		for from: StringName in [SEGMENT, _on(SEGMENT)]:
+			var to := StringName(String(SEGMENT) + place + (SELECTED_SUFFIX if from != SEGMENT else ""))
+			t.set_type_variation(to, &"Button")
+			for kind: int in [Theme.DATA_TYPE_COLOR, Theme.DATA_TYPE_CONSTANT, Theme.DATA_TYPE_FONT, Theme.DATA_TYPE_FONT_SIZE]:
+				for item: StringName in t.get_theme_item_list(kind, from):
+					t.set_theme_item(kind, item, to, t.get_theme_item(kind, item, from))
+			for item: StringName in t.get_stylebox_list(from):
+				var box := t.get_stylebox(item, from).duplicate() as StyleBox
+				if box is StyleBoxFlat:
+					var flat := box as StyleBoxFlat
+					if place in [SEG_MID, SEG_LAST]:
+						flat.corner_radius_top_left = 0
+						flat.corner_radius_bottom_left = 0
+						flat.border_width_left = 0
+					if place in [SEG_FIRST, SEG_MID]:
+						flat.corner_radius_top_right = 0
+						flat.corner_radius_bottom_right = 0
+				t.set_stylebox(item, to, box)
 
 
 static func _on(variant: StringName) -> StringName:

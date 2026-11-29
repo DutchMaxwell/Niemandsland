@@ -755,7 +755,7 @@ func _build_graphics_rows() -> void:
 	for i in frame.item_count:
 		frame.set_item_text(i, items[i])
 	frame.custom_minimum_size.x = ROW_FRAME_W
-	_quality_row.add_theme_constant_override(&"separation", 0)   # one joined group of five
+	HouseStyle.join_segments(_quality_row)   # one joined group of five
 	_quality_row.size_flags_horizontal = Control.SIZE_SHRINK_END
 	for segment: Node in _quality_row.get_children():
 		(segment as Control).custom_minimum_size.y = ROW_SEGMENT_H
