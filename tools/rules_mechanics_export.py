@@ -466,6 +466,11 @@ EDITION_361_PARAMS = {
     ("aof", "Warbound"): {"closest": True},
     ("gf", "Infected"): {"closest": True},
     ("aof", "Destroyer"): {"closest": True},
+    # AP(+1) on its weapons when the model shoots / charges the closest valid target (was: enemies over 9"/6" away).
+    ("gf", "Havocbound"): {"condition": "closest", "over_in": 0},
+    ("aof", "Havocbound"): {"condition": "closest", "over_in": 0},
+    ("gf", "Piercing Warrior"): {"condition": "closest", "over_in": 0},
+    ("aof", "Piercing Warrior"): {"condition": "closest", "over_in": 0},
 }
 
 # Army-book edition 3.6.1: rows a 3.6.1 book carries that no catalogue row had (a dead name on a 3.6.1 import), added
@@ -487,6 +492,11 @@ _ENHANCED_VIOLENT = {"primitive": "Shred", "rated": False, "book_version": "3.6.
 for _s, _f in (("gf", "daemons_of_war"), ("gf", "infected_colonies"), ("gf", "titan_lords_war_disciples"), ("gf", "war_disciples"),
                ("aof", "daemons_of_war"), ("aof", "giant_tribes_war_disciples"), ("aof", "ogres"), ("aof", "war_disciples")):
     EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Violent")] = _ENHANCED_VIOLENT
+# Enhanced Piercing Warrior ("always AP(+1)"): the Enhanced Havocbound shape.
+for _s, _f in (("gf", "havoc_brothers"), ("aof", "havoc_dwarves"), ("aof", "havoc_warriors")):
+    EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Piercing Warrior")] = {
+        "primitive": "Piercing Hunter", "rated": False, "book_version": "3.6.1",
+        "params": {"ap_bonus": 1, "always": True, "upgrades": "Piercing Warrior"}}
 
 
 def add_edition_new_rows(system: str, common: dict, factions: dict) -> None:

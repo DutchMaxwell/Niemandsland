@@ -6604,7 +6604,12 @@ fn stamp_conditional_ap(
     let mut unit_specs: Vec<(String, CondAp)> = Vec::new();
     for r in &p.special_rules {
         let base = base_rule_name(r);
+        // Army books 3.6.1: the carried Enhanced form ("always") replaces its base's closest-target leg - never both.
+        let enhanced = has_exact_rule(&p.special_rules, &format!("Enhanced {base}"));
         if let (Some(c), _) = cond_ap_of(reg, p, &base) {
+            if enhanced && c.condition == "closest" {
+                continue;
+            }
             unit_specs.push((base, hold_gate(c)));
         }
     }
@@ -6760,7 +6765,8 @@ fn stamp_conditional_ap_named(
                     }
                 }
             }
-            "Piercing Warrior" => {
+            // Army books 3.6.1: a `closest` row is the generic pass's live spec; the two 3.6.0 legs stand down.
+            "Piercing Warrior" if e.param_s("condition") != "closest" => {
                 for sp in shoot.iter_mut().chain(melee.iter_mut()) {
                     sp.cond_ap.push(CondAp {
                         ap_bonus: ap,
@@ -7981,7 +7987,8 @@ impl UnitStatic {
                 }
                 match n.as_str() {
                     "Piercing Hunter" => {} // live off the generic pass at every epoch — no delta
-                    "Havocbound" if !havoc_boosted => {
+                    // Army books 3.6.1: a `closest` row is the generic pass's live spec; the two 3.6.0 legs stand down.
+                    "Havocbound" if !havoc_boosted && e.param_s("condition") != "closest" => {
                         live.push(CondAp {
                             ap_bonus: ap,
                             condition: "on_charge".into(),
@@ -8006,7 +8013,7 @@ impl UnitStatic {
                             ..Default::default()
                         });
                     }
-                    "Enhanced Havocbound" if has_exact_rule(&p.special_rules, e.param_s("upgrades")) => {
+                    "Enhanced Havocbound" | "Enhanced Piercing Warrior" if has_exact_rule(&p.special_rules, e.param_s("upgrades")) => {
                         // Wave 4 — the always leg, the entry's own `upgrades`
                         // coupling ("If this model has Havocbound"); the
                         // volley's and the strike's named cond_ap lines log.

@@ -5331,6 +5331,16 @@
      "ap_bonus": 1,
      "condition": "ranged_over_or_charge",
      "over_in": 9
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Piercing Hunter",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 1,
+      "condition": "closest",
+      "over_in": 0
+     }
     }
    },
    "Enhanced Havocbound": {
@@ -5369,6 +5379,16 @@
      "ap_bonus": 1,
      "condition": "ranged_over_or_charge",
      "over_in": 9
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Piercing Hunter",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 1,
+      "condition": "closest",
+      "over_in": 0
+     }
     }
    },
    "Relentless Aura": {
@@ -5473,6 +5493,17 @@
     "params": {
      "grants": "Versatile Defense"
     }
+   },
+   "Enhanced Piercing Warrior": {
+    "primitive": "Piercing Hunter",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 1,
+     "always": true,
+     "upgrades": "Piercing Warrior"
+    },
+    "since_epoch": 110
    }
   },
   "high_elf_fleets": {
@@ -12600,6 +12631,8 @@
   "orcs": {},
   "sky_city_dwarves": {},
   "giant_tribes_war_disciples": {},
-  "ogres": {}
+  "ogres": {},
+  "havoc_dwarves": {},
+  "havoc_warriors": {}
  }
 }

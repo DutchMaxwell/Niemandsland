@@ -2794,7 +2794,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         // is false here; the `ranged_over`/`ranged_over_or_charge` gates read
         // `mod_dist_in`, the NML-1152 modifier-distance split, not the plain
         // range gap.
-            let cap = CondApTarget { shooter_held: att.held, ..CondApTarget::of(def, p.range as f64) };
+            let cap = CondApTarget { shooter_held: att.held, attacker_closest: att.target_closest, ..CondApTarget::of(def, p.range as f64) };
             if cond_ap_dice {
             for c in &p.cond_ap {
                 let d = conditional_ap_bonus_vs(c, &cap, false, mod_dist_in, false);
@@ -3918,7 +3918,7 @@ pub fn resolve_melee_leg_wipe(
             // EV call, which is structurally stuck at `false`), so
             // `on_charge`/`vs_tough_ge` gates fire correctly here.
             if cond_ap_dice {
-                let cap = CondApTarget::of(def, p.range as f64);
+                let cap = CondApTarget { attacker_closest: sh.att.target_closest, ..CondApTarget::of(def, p.range as f64) };
                 let use_target_state = rule_on(sh.att.rules_epoch, crate::acts::EPOCH_92_MELEE_CAUSES);
                 for c in &p.cond_ap {
                     let d = if use_target_state {

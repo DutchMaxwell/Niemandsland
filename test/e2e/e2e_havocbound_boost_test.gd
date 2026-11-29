@@ -70,6 +70,10 @@ func test_boost_pays_always_ap_and_replaces_the_base_legs() -> void:
 
 
 func test_boost_without_the_base_and_the_base_alone_stay_as_printed() -> void:
+	# The 3.6.0 reading (two legs: a shot over 9", a charge), pinned at epoch 109; from 110 (army books 3.6.1) Havocbound
+	# pays against the closest valid target only - a state the core stamps and this table helper cannot know.
+	var was := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 109
 	for context in CONTEXTS:
 		var foe := _unit([], context[0], context[1])
 		# The printed coupling ("If this model has Havocbound"): a Boost without the
@@ -83,6 +87,7 @@ func test_boost_without_the_base_and_the_base_alone_stay_as_printed() -> void:
 			.is_equal([{"name": "Havocbound", "bonus": 1}])
 		assert_array(_main._solo_conditional_ap_parts({"rules": []}, base, foe, true, -1.0, true)) \
 			.is_equal([{"name": "Havocbound", "bonus": 1}])
+	AiActRecorder.rules_epoch = was
 
 
 func test_boost_names_the_rule_in_the_ap_trace() -> void:
