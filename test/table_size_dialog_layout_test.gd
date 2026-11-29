@@ -340,3 +340,15 @@ func test_the_unit_pair_is_one_control() -> void:
 	var dialog := await _open(Vector2i(1920, 1080))
 	var second := (dialog._unit_segments.get_child(1) as Button).get_theme_stylebox("normal") as StyleBoxFlat
 	assert_int(second.border_width_left + second.corner_radius_top_left).is_equal(0)
+
+
+## Gap review 29.11. (sheet 03): the footprint drawing stood about 182 x 122 px; the sheet draws the board 210 x 140 with
+## its labels in mono (red before: 38 px of the box kept for the labels).
+func test_the_footprint_board_is_the_sheets_size() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	await get_tree().process_frame
+	assert_bool(dialog._footprint.has_method("extent")).override_failure_message("no measured board").is_true()
+	if not dialog._footprint.has_method("extent"):
+		return
+	var board: Vector2 = dialog._footprint.call("extent")
+	assert_float(board.y).override_failure_message("board %s" % board).is_greater_equal(136.0)
