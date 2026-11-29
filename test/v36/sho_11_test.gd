@@ -56,7 +56,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	RulesRegistry.reset_cache()
-	AiActRecorder.rules_epoch = _epoch0   # restore what the suite found (a literal 73 leaked into every later suite)
+	AiActRecorder.rules_epoch = _epoch0   # the epoch the suite found, never a literal
 
 
 func _unit(faction: String, alive: int = 1, models: int = 1, rules: Array = []) -> GameUnit:

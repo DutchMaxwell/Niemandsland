@@ -27,7 +27,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	AiActRecorder.rules_epoch = _epoch0   # restore what the suite found (a literal 73 leaked into every later suite)
+	AiActRecorder.rules_epoch = _epoch0   # the epoch the suite found, never a literal
 	RulesRegistry.reset_cache()
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null

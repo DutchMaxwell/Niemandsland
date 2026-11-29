@@ -69,8 +69,8 @@ func _rifles(extra := []) -> Dictionary:
 func _volley(core: bool, seed_n: int, att_e: Dictionary, tgt_e: Dictionary, hero_e: Dictionary, dist_in: float, dragged := false) -> Dictionary:
 	var att := RosterSweep.spawn(_main, att_e, RosterSweep.SEAT_SHOOTER, 0.0)
 	var tgt := RosterSweep.spawn(_main, tgt_e, RosterSweep.SEAT_TARGET, dist_in)
-	if dragged:   # the target's player dragged it this round: a real drop through the table (main.gd _on_units_dropped)
-		await _main._on_units_dropped([{"node": (tgt.get_alive_models()[0] as ModelInstance).node, "inches": 4.0}])
+	if dragged:   # the target's player dragged it this round: a real drop through the table (SoloHarness.drop)
+		await SoloHarness.drop(_main, [{"node": (tgt.get_alive_models()[0] as ModelInstance).node, "inches": 4.0}])
 	var made: Array = [att, tgt]
 	if not hero_e.is_empty():
 		var hero := RosterSweep.spawn(_main, hero_e, RosterSweep.SEAT_TARGET, dist_in + 3.0)
