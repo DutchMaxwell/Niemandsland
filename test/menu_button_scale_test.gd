@@ -67,3 +67,13 @@ func test_a_menu_dropdown_has_the_thin_chevron() -> void:
 		assert_int(arrow.get_width()).is_less_equal(14)
 		assert_object(arrow).is_same(HouseStyle.menu_theme().get_icon(&"arrow", &"OptionButton"))
 		assert_int(pick.get_theme_constant(&"arrow_margin")).is_equal(14)
+
+
+## Gap review 29.11. (sheets 03b, 05): the chevron drew about 7 px wide in its 13 px box, the sheets about 11 - it fills
+## its box now (red before: the mark covered half of it).
+func test_the_dropdown_chevron_fills_its_box() -> void:
+	var arrow := HouseStyle.menu_theme().get_icon(&"arrow", &"OptionButton")
+	var image := arrow.get_image()
+	var used := image.get_used_rect()
+	assert_int(used.size.x).override_failure_message("the chevron is %d px wide" % used.size.x).is_greater_equal(10)
+
