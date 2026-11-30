@@ -8811,6 +8811,15 @@ func _solo_instinctive_mod(shooter_member: GameUnit, target: GameUnit) -> Dictio
 	return {"mod": bonus, "note": "%s +%d (closest target)" % [n, bonus]}
 
 
+## Army books 3.6.1 (EPOCH_110_EDITION_361): the unit carries an Enhanced form of the Valiant family ("always", the core's
+## valiant_always), so its Valiant share never drops for a move.
+func _solo_valiant_always(unit: GameUnit) -> bool:
+	for n in ["Enhanced Valiant", "Enhanced Hold the Line", "Enhanced Hive Bond"]:
+		if unit.has_special_rule(n) and not RulesRegistry.lookup(RulesRegistry.system_of_unit(unit), RulesRegistry.faction_of_unit(unit), n).is_empty():
+			return true
+	return false
+
+
 ## Army books 3.6.1 (EPOCH_110_EDITION_361, lead ruling R2): has `unit` activated and moved this round - its last move in its
 ## OWN activation (`act_moved_round`, the core's stamp) is this round. The not-moved rows (`unmoved`) hold only while it has not.
 func _solo_act_moved_this_round(unit: GameUnit) -> bool:
@@ -9214,12 +9223,15 @@ func _solo_melee_strike_phase(striker: GameUnit, defender: GameUnit, charging: b
 	# manual charge distance is untracked (charge_from_in stays 0), the Versatile precedent.
 	var m_over9 := _solo_over9_defense_rule(defender)
 	var m_gate: float = _solo_guarded_charge_gate()
-	if charging and not m_over9.is_empty() and charge_from_in > m_gate:
+	# Army books 3.6.1 (EPOCH_110_EDITION_361): the family holds on a charge at any gap while the defender has not activated
+	# and moved this round (the core's guarded_gap_open / guarded_why); below it the charge must clear the gate.
+	var m_361 := AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_110_EDITION_361
+	if charging and not m_over9.is_empty() and (not _solo_act_moved_this_round(defender) if m_361 else charge_from_in > m_gate):
 		defense = AiCombatMath.guarded_defense(defense, true)
 		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT, "%s (%s): charged from over %d\" — +1 Defense (saves on %d+)%s" % [
-				defender.get_name(), m_over9, int(m_gate), AiCombatMath.shown_target(defense),
-				_solo_most_models_note(defender, m_over9)], true)
+			battle_log.log_event(BattleLog.Category.COMBAT, "%s (%s): %s — +1 Defense (saves on %d+)%s" % [
+				defender.get_name(), m_over9, "has not activated and moved this round" if m_361 else "charged from over %d\"" % int(m_gate),
+				AiCombatMath.shown_target(defense), _solo_most_models_note(defender, m_over9)], true)
 	var mod_info: Dictionary = _solo_hit_mod_info(striker, defender, _solo_charge_leg_dist_in(charging, charge_from_in), true, charging)
 	# Wave-4 Unpredictable Fighter (Mummified, melee-only) and the generic Unpredictable ("when
 	# attacking" — the same die, shooting AND melee): ONE die per melee for the whole unit —
@@ -10419,6 +10431,7 @@ func _solo_regen_pick(target: GameUnit, from_spell: bool = false, shot_in: float
 		var gated: bool = AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
 			and (n == "Warding" or n == "Knightborn" or n == "Angelic Blessing")
 		var key2 := "ignore_target_spell" if from_spell else "ignore_target"
+		var unmoved_gate := gated and bool(params.get("unmoved", false))
 		var tgt := 0
 		var gate_in := 0.0
 		if gated and from_spell:
@@ -10431,7 +10444,11 @@ func _solo_regen_pick(target: GameUnit, from_spell: bool = false, shot_in: float
 			gate_in = float(params.get("ignore_over_in_charge" if charge_leg else "ignore_over_in",
 				6.0 if charge_leg else 9.0))
 			var d: float = charged_in if charge_leg else shot_in
-			if gate_in > 0.0 and d >= 0.0 and d <= gate_in:
+			# Army books 3.6.1: an `unmoved` row shuts its 6+ whenever the unit activated and moved this round, at any gap,
+			# and holds at any gap while it has not (the core's regen_gap_shut).
+			if unmoved_gate:
+				gate_in = 0.0
+			if (unmoved_gate and _solo_act_moved_this_round(target)) or (gate_in > 0.0 and d >= 0.0 and d <= gate_in):
 				gate_refused = n
 				continue
 			tgt = int(params.get(key2, params.get("ignore_target", 0)))
@@ -10439,8 +10456,8 @@ func _solo_regen_pick(target: GameUnit, from_spell: bool = false, shot_in: float
 			tgt = int(params.get(key2, params.get("ignore_target", 0)))
 		var gate_line := ""
 		if tgt > 0 and gated and not from_spell and (shot_in >= 0.0 or charged_in >= 0.0):
-			gate_line = "Warding: %s ignores wounds on 6+ (%s from over %din)" % [
-				target.get_name(), "charged" if charged_in >= 0.0 else "shot", int(gate_in)]
+			gate_line = "Warding: %s ignores wounds on 6+ (has not activated and moved this round)" % target.get_name() if unmoved_gate \
+				else "Warding: %s ignores wounds on 6+ (%s from over %din)" % [target.get_name(), "charged" if charged_in >= 0.0 else "shot", int(gate_in)]
 		if tgt > 0:
 			var grp_key := _solo_ignore_group_key(n, params)
 			_solo_ignore_group_put(groups, grp_key, n, tgt, gated)
@@ -10464,7 +10481,10 @@ func _solo_regen_pick(target: GameUnit, from_spell: bool = false, shot_in: float
 		# Rules-must-log (row MOR-02): the most-models read kept the roll although not every model carries it.
 		trace = "%s: most models carry it, so a joined hero without it does not switch it off" % best_rule
 	var refusal := ""
-	if not gate_refused.is_empty():
+	if not gate_refused.is_empty() and bool((RulesRegistry.lookup(RulesRegistry.system_of_unit(target), RulesRegistry.faction_of_unit(target),
+			gate_refused).get("params", {}) as Dictionary).get("unmoved", false)):
+		refusal = "Warding: no 6+ ignore, %s activated and moved this round" % target.get_name()
+	elif not gate_refused.is_empty():
 		refusal = "Warding: no 6+ ignore, %s was %s from within %din" % [
 			target.get_name(), "charged" if charged_in >= 0.0 else "shot",
 			int(float(RulesRegistry.unit_param(target, gate_refused, "ignore_over_in_charge" if charged_in >= 0.0 else "ignore_over_in",
@@ -13502,9 +13522,20 @@ func _solo_morale_test(unit: GameUnit, owner: String, melee: bool = false, cause
 		# [2,6] (a natural 1 always fails). Without Banner this is the plain Quality target.
 		var morale_bonus: int = _solo_morale_bonus(unit)
 		var own_charge: bool = cause == OWN_CHARGE_CAUSE
+		# Army books 3.6.1 (EPOCH_110_EDITION_361): the Valiant family's share holds on any test while the unit has not
+		# activated and moved this round (no gap, no cause qualifier); only the rest of the Banner share keeps the gates below.
+		var v361 := AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_110_EDITION_361
+		var valiant_kept := 0
+		if v361:
+			valiant_kept = maxi(mini(SoloController.valiant_bonus_of(unit), morale_bonus - SoloController.morale_rating_of(unit)), 0)
+			if valiant_kept > 0 and not _solo_valiant_always(unit) and _solo_act_moved_this_round(unit):
+				morale_bonus -= valiant_kept
+				_log_rule_event(BattleLog.Category.COMBAT, "Banner: %s gets no +%d — it activated and moved this round (Valiant holds only while it has not)" % [
+					unit.get_name(), valiant_kept], true)
+				valiant_kept = 0
 		# Rules 3.6 Banner: the Banner family's +1 only helps a test that shooting or melee caused. Any
 		# other cause takes the Banner share back out; the Morale(X) rating and spell tokens stay.
-		if own_charge and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
+		if own_charge and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and not v361:
 			# MOR-09b: the test came from the unit's own charge, so it was neither shot at
 			# nor charged — only the Valiant-family share drops; plain Banner stays.
 			var own_banner_share: int = morale_bonus - SoloController.morale_rating_of(unit)
@@ -13514,8 +13545,8 @@ func _solo_morale_test(unit: GameUnit, owner: String, melee: bool = false, cause
 				_log_rule_event(BattleLog.Category.COMBAT,
 					"Banner: %s gets no +%d — it charged, it was not charged (Valiant needs a shot or a charge)" % [
 						unit.get_name(), own_valiant_share], true)
-		elif cause != "" and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-			var banner_share: int = morale_bonus - SoloController.morale_rating_of(unit)
+		elif cause != "" and not own_charge and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
+			var banner_share: int = morale_bonus - SoloController.morale_rating_of(unit) - valiant_kept
 			# Bravery Aura (army data 3.6) has no shooting/melee qualifier: its share survives any cause.
 			var bravery_share := 0
 			for bm in [unit] + unit.get_attached_heroes():
@@ -13530,7 +13561,7 @@ func _solo_morale_test(unit: GameUnit, owner: String, melee: bool = false, cause
 				morale_bonus -= banner_share
 				_log_rule_event(BattleLog.Category.COMBAT, "Banner: %s gets no +%d against %s (only shooting or melee)" % [
 					unit.get_name(), banner_share, cause], true)
-		elif AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
+		elif AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and not v361:
 			# MOR-09 Valiant: inside the band only the Valiant-family share drops; a plain Banner
 			# keeps its +1. A negative distance means the caller cannot know it — keep the 3.5 read.
 			var band: float = AiCombatMath.CHARGE_LONG_RANGE_IN if melee else AiCombatMath.LONG_RANGE_IN
