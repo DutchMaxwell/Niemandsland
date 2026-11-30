@@ -70,9 +70,9 @@ static func at_battle_start(army: OPRArmyManager, core: Object = null) -> Array[
 
 
 ## The aura grants `u` has lost because the aura's bearer fell ("If this model is killed, picked models that are deployed
-## lose the rule"): every "<X> (aura)" a picking aura handed it, and - on the bearer's own unit - the import's granted base
-## <X> (provenance `aura_granted`), once no living member of the bearer's chain carries "<X> Aura". Only auras that picked
-## (an `aura_picks` entry, written from the skirmish catalogue epoch on) count, so earlier records read as before.
+## lose the rule"): every "<X> (aura)" a picking aura handed it, once no living member of the bearer's chain carries
+## "<X> Aura". Only the PICKED units lose it (the book's wording); the bearer's own unit keeps its imported <X>. Only auras
+## that picked (an `aura_picks` entry, written from the skirmish catalogue epoch on) count, so earlier records read as before.
 static func lost_grants(u: GameUnit, army: OPRArmyManager) -> Array:
 	var lost: Array = []
 	if u == null or army == null:
@@ -88,9 +88,6 @@ static func lost_grants(u: GameUnit, army: OPRArmyManager) -> Array:
 			var picks: Array = (bearer.unit_properties["aura_picks"] as Dictionary)[aura]
 			if picks.has(u.unit_id) and u.get_special_rules().has(base + MARK) and not lost.has(base + MARK):
 				lost.append(base + MARK)
-			if (bearer == u or bearer.get_attached_to() == u) and (u.unit_properties.get("aura_granted", []) as Array).has(base) \
-					and not lost.has(base):
-				lost.append(base)
 	return lost
 
 
