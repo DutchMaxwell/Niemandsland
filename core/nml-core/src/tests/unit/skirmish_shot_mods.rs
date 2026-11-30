@@ -61,7 +61,7 @@ fn every_since_epoch_in_the_catalogues_is_a_named_gate() {
         for (i, _) in text.match_indices("\"since_epoch\"") {
             let tail = &text[i + 14..];
             let n: u32 = tail.trim_start_matches([':', ' ']).split(|c: char| !c.is_ascii_digit()).next().unwrap().parse().unwrap();
-            assert!([EPOCH_109_SKIRMISH_SHOT_MODS, EPOCH_110_EDITION_361, crate::acts::EPOCH_111_SKIRMISH_CATALOGUE, crate::acts::PENDING_EPOCH_SKIRMISH_TEXTS].contains(&n), "{s}: since_epoch {n} is no named gate");
+            assert!([EPOCH_109_SKIRMISH_SHOT_MODS, EPOCH_110_EDITION_361, crate::acts::EPOCH_111_SKIRMISH_CATALOGUE, crate::acts::EPOCH_112_SKIRMISH_TEXTS].contains(&n), "{s}: since_epoch {n} is no named gate");
         }
     }
 }
@@ -121,7 +121,7 @@ fn a_committed_skirmish_aura_row_picks_from_its_epoch() {
 /// itself keeps it. RED: the majority gate dropped -> the 112 minority leg reads 1.
 #[test]
 fn battle_hardened_needs_most_models_from_the_skirmish_texts_epoch() {
-    use crate::acts::PENDING_EPOCH_SKIRMISH_TEXTS as E;
+    use crate::acts::EPOCH_112_SKIRMISH_TEXTS as E;
     let mut minority = prof("gff", "mercenaries", &[], BLADE);
     minority.model_count = 3;
     minority.attached_hero_rules = vec![vec!["Battle-Hardened".into(), "Hero".into()]];
@@ -134,12 +134,12 @@ fn battle_hardened_needs_most_models_from_the_skirmish_texts_epoch() {
 }
 
 /// The skirmish army books (3.6.1) put Disintegrate / Melee Slayer / Obliterate's threshold at Tough(9) where the
-/// mass-battle books say Tough(3) (`PENDING_EPOCH_SKIRMISH_TEXTS`, the rows' `threshold` 9). Disintegrate's conditional AP
+/// mass-battle books say Tough(3) (`EPOCH_112_SKIRMISH_TEXTS`, the rows' `threshold` 9). Disintegrate's conditional AP
 /// in the built unit reads 9 in Firefight and 3 in Grimdark Future; Obliterate's row, whose sibling carries a later
 /// edition (`next`), answers 9 at the lookup too. RED: the overlay dropped -> 3; the overlay kept out of `next` -> Obliterate 3.
 #[test]
 fn a_skirmish_tough_threshold_reads_the_skirmish_book() {
-    use crate::acts::PENDING_EPOCH_SKIRMISH_TEXTS as E;
+    use crate::acts::EPOCH_112_SKIRMISH_TEXTS as E;
     const DIS: &str = r#"[{"name":"Rifle","range":24,"attacks":1,"count":1,"rules":["Disintegrate"]}]"#;
     let thresholds = |system: &str, epoch: u32| -> Vec<i64> {
         let st = UnitStatic::build_for(&mut reg(), &prof(system, "jackals", &[], DIS), epoch);

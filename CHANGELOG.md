@@ -7,6 +7,11 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
 ## [Unreleased]
 
 ### Changed — rules corrections
+- **Rules epoch 112 is live: the two skirmish games follow their own army-book wording.** In Grimdark Future: Firefight
+  and AoF: Skirmish, a buff or debuff that the skirmish book lets pick "up to 3" units now does so; Disintegrate, Melee
+  Slayer and Obliterate hit Tough(9) models where the mass-battle books say Tough(3); about a hundred more auras reach
+  the bearer's unit and up to two friendly units you pick at deployment; and Battle-Hardened counts only when most
+  models in the unit have it. Games recorded before epoch 112 replay unchanged.
 - **Rules epoch 111 is live: the two skirmish games read far more of their army books.** In Grimdark Future: Firefight
   and AoF: Skirmish, about 300 army-book rules that were silently skipped now work as their books say. Auras now reach
   the bearer's unit and up to two friendly units you pick at deployment (each aura has its own "Picks" button; empty

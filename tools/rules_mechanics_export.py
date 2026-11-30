@@ -623,7 +623,7 @@ def add_edition_rows(system: str, common: dict, factions: dict) -> None:
 
 # Skirmish rows whose 3.6.1 skirmish text changes a live row (the skirmish books word a buff "pick up to 3" where the row
 # still reads an older 4): (system, faction, rule) -> the params that change, as `next` from SKIRMISH_TEXT_EPOCH
-# (acts PENDING_EPOCH_SKIRMISH_TEXTS). Numbers only.
+# (acts EPOCH_112_SKIRMISH_TEXTS). Numbers only.
 SKIRMISH_TEXT_EPOCH = 112
 SKIRMISH_TEXT_NEXT = {
     ("gff", "wormhole_daemons_of_plague", "Precision Attacks Buff"): {"max_targets": 3},

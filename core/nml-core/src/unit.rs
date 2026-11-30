@@ -3103,7 +3103,7 @@ const VALIANT_FAMILY: [&str; 3] = ["Valiant", "Hold the Line", "Hive Bond"];
 /// Battle-Hardened's own "if most models in this unit have this rule" (3.6.1 skirmish text): from the skirmish texts epoch a
 /// minority of carriers lends nothing, as Valiant's majority clause already reads.
 fn battle_hardened_minority(p: &Profile, rules_epoch: u32) -> bool {
-    rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SKIRMISH_TEXTS)
+    rule_on(rules_epoch, crate::acts::EPOCH_112_SKIRMISH_TEXTS)
         && !rule_on_most_models(p, p.model_count.max(1), "Battle-Hardened", false)
 }
 
