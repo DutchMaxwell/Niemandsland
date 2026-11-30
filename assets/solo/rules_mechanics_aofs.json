@@ -1251,6 +1251,18 @@
     },
     "since_epoch": 111
    },
+   "Enhanced Bestial Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Bestial",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 111
+   },
    "Furious Aura": {
     "primitive": "Aura Channel",
     "rated": false,
@@ -1307,6 +1319,18 @@
      "max_picks": 3,
      "lost_if_bearer_killed": true
     }
+   },
+   "Piercing Charge Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Piercing Charge",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 111
    },
    "Precision Shooter Aura": {
     "primitive": "Shot Modifier",
@@ -1756,6 +1780,18 @@
     },
     "since_epoch": 111
    },
+   "Enhanced Vale Oath Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Vale Oath",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 111
+   },
    "Fortified": {
     "primitive": "Fortified",
     "rated": false,
@@ -2179,6 +2215,18 @@
     },
     "since_epoch": 111
    },
+   "Enhanced Harassing Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Harassing",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 111
+   },
    "Harassing": {
     "primitive": "Hit & Run",
     "rated": false,
@@ -2393,6 +2441,18 @@
     },
     "since_epoch": 111
    },
+   "Enhanced Wave-Step Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Wave-Step",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 111
+   },
    "Fearless Aura": {
     "primitive": "Aura Channel",
     "rated": false,
@@ -2587,6 +2647,18 @@
      "upgrades": "Royal Warrior",
      "extra_attack": true,
      "surge_low": 5
+    },
+    "since_epoch": 111
+   },
+   "Enhanced Royal Warrior Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Royal Warrior",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
     },
     "since_epoch": 111
    },
@@ -2855,6 +2927,18 @@
      "threshold": 3,
      "charge_only": true
     }
+   },
+   "Melee Slayer Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Melee Slayer",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 111
    },
    "Mend": {
     "primitive": "Mend",
@@ -3245,6 +3329,18 @@
      "extra_wound_per_save_one": 1
     }
    },
+   "Spell Resistance Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Spell Resistance",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 111
+   },
    "Sturdy": {
     "primitive": "Guarded",
     "rated": false,
@@ -3316,6 +3412,18 @@
     "book_version": "3.6.1",
     "params": {
      "incoming_ap_reduction": 2
+    },
+    "since_epoch": 111
+   },
+   "Enhanced Warden Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Warden",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
     },
     "since_epoch": 111
    },
@@ -3902,6 +4010,18 @@
      "reroll_save_low": 5,
      "bypass_regen": false,
      "upgrades": "Mischievous"
+    },
+    "since_epoch": 111
+   },
+   "Enhanced Mischievous Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Mischievous",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
     },
     "since_epoch": 111
    },
@@ -4582,6 +4702,18 @@
      "recover_target": 4
     }
    },
+   "Steadfast Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Steadfast",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 111
+   },
    "Steadfast Buff": {
     "primitive": "Utility Buff",
     "rated": false,
@@ -5050,6 +5182,18 @@
      "advance_mod": 4,
      "rush_mod": 4,
      "upgrades": "Highborn"
+    },
+    "since_epoch": 111
+   },
+   "Enhanced Highborn Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Highborn",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
     },
     "since_epoch": 111
    },
@@ -5760,6 +5904,18 @@
     },
     "since_epoch": 111
    },
+   "Piercing Marksman Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Piercing Marksman",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 111
+   },
    "Precision Debuff": {
     "primitive": "Utility Buff",
     "rated": false,
@@ -5892,6 +6048,18 @@
      "range_bonus_in": 8,
      "charge_mod": 4,
      "upgrades": "Lustbound"
+    },
+    "since_epoch": 111
+   },
+   "Enhanced Lustbound Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Lustbound",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
     },
     "since_epoch": 111
    },
@@ -6413,6 +6581,19 @@
     },
     "since_epoch": 111
    },
+   "Enhanced Royal Legion Aura": {
+    "primitive": "Royal Legion",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "range_bonus_in": 4,
+     "charge_mod": 2,
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 111
+   },
    "Fortified": {
     "primitive": "Fortified",
     "rated": false,
@@ -6545,6 +6726,18 @@
     "params": {
      "extra_wound_per_save_one": 1
     }
+   },
+   "Spell Resistance Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Spell Resistance",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 111
    },
    "Unpredictable Fighter": {
     "primitive": "Unpredictable Fighter",
@@ -6970,6 +7163,18 @@
      "lost_if_bearer_killed": true
     }
    },
+   "Piercing Charge Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Piercing Charge",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 111
+   },
    "Piercing Hunter": {
     "primitive": "Piercing Hunter",
     "rated": false,
@@ -7001,6 +7206,18 @@
      "ap_bonus": 1,
      "condition": "ranged_over",
      "over_in": 9.0
+    },
+    "since_epoch": 111
+   },
+   "Piercing Marksman Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Piercing Marksman",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
     },
     "since_epoch": 111
    },
@@ -7102,6 +7319,18 @@
     "book_version": "3.6.1",
     "params": {
      "incoming_ap_reduction": 2
+    },
+    "since_epoch": 111
+   },
+   "Enhanced Ossified Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Ossified",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
     },
     "since_epoch": 111
    },
@@ -7428,6 +7657,18 @@
     },
     "since_epoch": 111
    },
+   "Enhanced Plaguebound Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Plaguebound",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 111
+   },
    "Plaguebound": {
     "primitive": "Regeneration",
     "rated": false,
@@ -7664,6 +7905,18 @@
      "advance_mod": 4,
      "rush_mod": 4,
      "upgrades": "Scurry"
+    },
+    "since_epoch": 111
+   },
+   "Enhanced Scurry Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Scurry",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
     },
     "since_epoch": 111
    },
@@ -8003,6 +8256,18 @@
      "requires_not_shaken": true
     }
    },
+   "Spell Resistance Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Spell Resistance",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 111
+   },
    "Split": {
     "primitive": "Split",
     "rated": true,
@@ -8169,6 +8434,18 @@
      "max_picks": 3,
      "lost_if_bearer_killed": true
     }
+   },
+   "Piercing Charge Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Piercing Charge",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 111
    },
    "Quick Shot": {
     "primitive": "Quick Shot",
@@ -9527,6 +9804,18 @@
      "lost_if_bearer_killed": true
     }
    },
+   "Spell Resistance Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Spell Resistance",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 111
+   },
    "Strafing": {
     "primitive": "Strafing",
     "rated": false,
@@ -9870,6 +10159,18 @@
    }
   },
   "vampiric_undead": {
+   "Ambush Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Ambush",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 111
+   },
    "Cursed Undead": {
     "primitive": "Regeneration",
     "rated": false,
@@ -10034,6 +10335,18 @@
     },
     "since_epoch": 111
    },
+   "Piercing Marksman Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Piercing Marksman",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 111
+   },
    "Ravage": {
     "primitive": "Ravage",
     "rated": true,
@@ -10173,6 +10486,18 @@
     "params": {
      "defense_bonus": 1,
      "terrain_within_in": 1
+    },
+    "since_epoch": 111
+   },
+   "Grounded Defense Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Grounded Defense",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
     },
     "since_epoch": 111
    },
@@ -10736,6 +11061,18 @@
      "max_picks": 3,
      "lost_if_bearer_killed": true
     }
+   },
+   "Piercing Charge Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Piercing Charge",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 111
    },
    "Precise": {
     "primitive": "Precise",

@@ -407,23 +407,27 @@ SKIRMISH_ROWS_BOOK_VERSION = "3.6.1"
 
 
 def skirmish_sibling_rows() -> dict:
-    """(system, faction, rule) -> (sibling, epoch, book_version or None = the sibling entry's own, sibling faction)."""
-    rows = {k: (sib, epoch, None, k[1]) for k, (sib, epoch) in SKIRMISH_SIBLING_ROWS.items()}
+    """(system, faction, rule) -> (sibling, epoch, book_version or None = the sibling entry's own, sibling faction or "common",
+    params overlay)."""
+    rows = {k: (sib, epoch, None, k[1], {}) for k, (sib, epoch) in SKIRMISH_SIBLING_ROWS.items()}
     if os.path.exists(SKIRMISH_ROWS_FILE):
-        for s, faction, name, sib, epoch, _placement, sib_faction in load_json(SKIRMISH_ROWS_FILE):
-            rows.setdefault((s, faction, name), (sib, epoch, SKIRMISH_ROWS_BOOK_VERSION, sib_faction))
+        for s, faction, name, sib, epoch, _placement, sib_faction, *overlay in load_json(SKIRMISH_ROWS_FILE):
+            rows.setdefault((s, faction, name), (sib, epoch, SKIRMISH_ROWS_BOOK_VERSION, sib_faction, overlay[0] if overlay else {}))
     return rows
 
 
 def add_sibling_rows(system: str, common: dict, factions: dict, sibling_maps: dict) -> None:
     """SKIRMISH_SIBLING_ROWS: the sibling's entry plus `since_epoch`, where the registry left the skirmish row unautomated."""
-    for (s, faction, name), (sib, epoch, book_version, sib_faction) in skirmish_sibling_rows().items():
+    for (s, faction, name), (sib, epoch, book_version, sib_faction, overlay) in skirmish_sibling_rows().items():
         if s != system:
             continue
-        src = sibling_maps[sib]["common" if faction == "common" else "factions"]
-        entry = dict((src if faction == "common" else src[sib_faction])[name], since_epoch=epoch)
+        sib_map = sibling_maps[sib]
+        src = sib_map["common"] if "common" in (faction, sib_faction) else sib_map["factions"][sib_faction]
+        entry = dict(src[name], since_epoch=epoch)
         if book_version:
             entry["book_version"] = book_version
+        if overlay:   # the skirmish wording on top of the sibling's (an aura that picks: aura_expand / max_picks / ...)
+            entry["params"] = {**(entry.get("params") or {}), **overlay}
         target = common if faction == "common" else factions.setdefault(faction, {})
         if not (target.get(name) or {}).get("primitive"):
             target[name] = entry
