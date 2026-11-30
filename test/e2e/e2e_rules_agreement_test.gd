@@ -25,6 +25,9 @@ class FakeNet extends "res://scripts/network_manager.gd":
 		return 1
 	func seed_host_identity() -> void:
 		pass
+	# The real one asks the scene tree's `multiplayer`, which an off-tree fake does not have (null).
+	func set_host_name(player_name: String) -> void:
+		player_names[get_my_peer_id()] = player_name
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -153,6 +156,9 @@ func test_the_start_question_is_due_again_after_recreating_a_room() -> void:
 	_main._rules_start_asked = true                # what _ask_rules_start_question sets
 	assert_bool(_main._rules_start_question_due()).is_false()   # asked in room A
 	# Room B: _on_internet_room_ready must reset the flag.
-	# FakeNet now provides is_server() and get_my_peer_id() so this runs headless.
+	# FakeNet now provides is_server() and get_my_peer_id() so this runs headless. A named host (a saved player
+	# name on the machine) also registers its name with the room: pinned here so every machine runs that path.
+	_main._local_player_name = "Ada"
 	_main._on_internet_room_ready("NEW")
+	assert_str(str(_fake.player_names.get(1, ""))).is_equal("Ada")
 	assert_bool(_main._rules_start_question_due()).is_true()    # room B — question is due again
