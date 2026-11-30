@@ -95,3 +95,14 @@ func test_a_shred_alias_stays_silent_when_a_nearer_enemy_was_in_reach() -> void:
 	var text := await _charge(["Warbound"], "war_disciples", true)
 	assert_str(text).contains("Charger charges Target")
 	assert_str(text).not_contains("Warbound: ")
+
+
+func test_a_versatile_warrior_picks_on_a_charge_at_the_closest_valid_target() -> void:
+	var text := await _charge(["Versatile Warrior"], "battle_brothers", false)
+	assert_str(text).contains("Charger picks")
+
+
+func test_a_versatile_warrior_does_not_pick_when_a_nearer_enemy_was_in_reach() -> void:
+	var text := await _charge(["Versatile Warrior"], "battle_brothers", true)
+	assert_str(text).contains("Charger charges Target")
+	assert_str(text).not_contains("Charger picks")
