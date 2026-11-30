@@ -1104,7 +1104,9 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 				"weapon_range_in": float(profile.get("range", 0)),
 				"above_half_strength": bool(def_ctx.get("above_half_strength", false)),
 				"shaken_or_fatigued": bool(def_ctx.get("shaken_or_fatigued", false)),
-				"near_terrain": bool(def_ctx.get("near_terrain", false))})
+				"near_terrain": bool(def_ctx.get("near_terrain", false)),
+				# Army books 3.6.1: the "closest" rows pay only when the caller stamped this target the attacker's closest valid one.
+				"attacker_closest": bool(def_ctx.get("attacker_closest", false))})
 	# SHO-10: a re-roll entry's target condition (stamped above, epoch 73 only) can shut the
 	# window; "" on every shipped entry keeps the old EV answer.
 	var bane := bool(profile.get("bane", false)) and bane_applies(profile,

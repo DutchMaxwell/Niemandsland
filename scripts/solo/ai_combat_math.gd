@@ -528,6 +528,17 @@ static func cond_met(condition: String, params: Dictionary, target_tough: int, t
 	return false
 
 
+## Army books 3.6.1 (EPOCH_110_EDITION_361): `target` is "the closest valid target" of an attack from `from` unless one of
+## `other_valid` (the centres of the OTHER enemies valid for this attack) stands nearer by more than the half-inch tie band,
+## centre to centre. Twin of the core's closest_valid_target; the caller decides validity (sight + range, or charge band).
+static func closest_valid_target(from: Vector3, target: Vector3, other_valid: Array) -> bool:
+	var d := MoveIntent.distance_inches(from, target)
+	for c in other_valid:
+		if MoveIntent.distance_inches(from, c as Vector3) < d - 0.5:
+			return false
+	return true
+
+
 ## Rules-must-log: the words naming a rules 3.6 condition that fired, "" for every older spelling (their log
 ## lines stay byte-identical). Twin of combat.rs cond_ap_why.
 static func conditional_ap_why(params: Dictionary) -> String:

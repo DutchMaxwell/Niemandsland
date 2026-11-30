@@ -49,7 +49,7 @@
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use pyo3::create_exception;
@@ -1365,6 +1365,18 @@ impl Core {
             out.insert(p.unit_id.clone(), Value::Array(book));
         }
         to_py(py, &Value::Object(out))
+    }
+
+    /// The picking skirmish auras of every header unit at the header's epoch (`rules::picked_auras`), unit key -> the
+    /// carried "<X> Aura" rules that reach two picked units; a unit with none is left out (every book but the skirmish
+    /// ones, every epoch below their catalogue). The deployer picks for each once, at deployment end.
+    fn picked_auras(&mut self) -> PyResult<BTreeMap<String, Vec<String>>> {
+        let profiles = self.profiles.as_ref().ok_or_else(Core::no_header)?;
+        let reg = self.reg.as_mut().ok_or_else(Core::no_header)?;
+        Ok(profiles.base().list.iter().filter_map(|p| {
+            let auras = nmlcore::rules::picked_auras(reg, p, self.knobs.rules_epoch);
+            (!auras.is_empty()).then(|| (p.unit_id.clone(), auras))
+        }).collect())
     }
 
     /// True when the header carried a board — a `Terrain::absent()` is the
@@ -2909,6 +2921,27 @@ fn deploy_phased(
     to_py(py, &serde_json::to_value(&out).map_err(|e| Unsupported::new_err(e.to_string()))?)
 }
 
+/// One lost aura grant as Python reads it: (picked unit key, "<X> (aura)", battle-log line).
+type LostGrant = (String, String, String);
+
+/// A picking skirmish aura's grant ends with its bearer (`rules::drop_fallen_aura_grants`): `picks` = bearer key -> aura ->
+/// picked keys, as the deployer wrote them; `(state, [(unit key, grant, line)])`, the copy's profile table rebuilt only when
+/// a grant went (a derived state carries no recorded `prof` block; the deployer re-writes its live grants at round start).
+#[pyfunction]
+fn drop_fallen_aura_grants(py: Python<'_>, state: &PyState, picks: nmlcore::rules::AuraPicksOf) -> PyResult<(PyState, Vec<LostGrant>)> {
+    let mut out = state.copy(py);
+    let lost = nmlcore::rules::drop_fallen_aura_grants(&mut out.inner, &picks);
+    Ok((out, lost.into_iter().map(|g| (g.unit, g.grant, g.line)).collect()))
+}
+
+/// The two nearest LIVING friendly units of `others` `(key, player, alive, (x, z))` for a unit of `player` at `at` (world
+/// metres), ties by key - a skirmish aura's default picks (`rules::default_command_picks_of`, the table's auto-fill).
+#[pyfunction]
+fn nearest_friendly_picks(player: i64, at: (f64, f64), others: Vec<(String, i64, bool, (f64, f64))>) -> Vec<String> {
+    let others: Vec<(String, i64, bool, [f64; 2])> = others.into_iter().map(|(k, p, a, (x, z))| (k, p, a, [x, z])).collect();
+    nmlcore::rules::default_command_picks_of(player, [at.0, at.1], &others)
+}
+
 /// D11b: Last Stand recycling — every destroyed, never-recycled unit of `side` returns to reserve
 /// ONCE as a fresh copy (`deployment::recycle_destroyed`); `(state, [keys])`.
 #[pyfunction]
@@ -3306,6 +3339,8 @@ fn nml_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(deploy_interleaved, m)?)?;
     m.add_function(wrap_pyfunction!(deploy_phased, m)?)?;
     m.add_function(wrap_pyfunction!(recycle_destroyed, m)?)?;
+    m.add_function(wrap_pyfunction!(drop_fallen_aura_grants, m)?)?;
+    m.add_function(wrap_pyfunction!(nearest_friendly_picks, m)?)?;
     m.add_function(wrap_pyfunction!(deploy_finish, m)?)?;
     m.add_function(wrap_pyfunction!(arrive_one, m)?)?;
     m.add_function(wrap_pyfunction!(place_models, m)?)?;

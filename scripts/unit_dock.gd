@@ -455,8 +455,10 @@ func _card_data(unit: GameUnit) -> Dictionary:
 		"activation_open": CoreActivation.session_open(unit.unit_id),
 		"can_cancel": CoreActivation.can_cancel(unit.unit_id),
 		"can_place_for_me": CoreActivation.fall_pending(unit.unit_id),
-		"command_picks": "Done picking" if CommandPicks.picking == unit else ("Command picks" \
+		"command_picks": "Done picking" if CommandPicks.picking == unit and CommandPicks.picking_rule.is_empty() else ("Command picks" \
 			if is_inside_tree() and CommandPicks.refusal(get_node_or_null("/root/Main"), unit).is_empty() else ""),
+		# Each skirmish aura picks its own two units at deployment: [rule, button label] per aura that may pick now.
+		"aura_picks": _aura_pick_buttons(unit),
 		"fatigued": unit.is_fatigued,
 		"shaken": unit.is_shaken,
 		"caster": unit.is_caster(),
@@ -835,6 +837,16 @@ func _card_action(kind: String) -> void:
 		"place_for_me":
 			if radial_menu_controller != null:
 				radial_menu_controller.card_place_for_me(unit)
+		_ when kind.begins_with("aura_picks:") or kind.begins_with("aura_same:"):   # a skirmish aura's own pick
+			var main_node := get_tree().root.get_node_or_null("Main")
+			var rule := kind.get_slice(":", 1)
+			if kind.begins_with("aura_same:"):
+				CommandPicks.copy_previous(main_node, unit, rule)
+			elif CommandPicks.picking == unit and CommandPicks.picking_rule == rule:
+				CommandPicks.finish(main_node)
+			else:
+				CommandPicks.begin(main_node, unit, rule)
+			refresh_presented()
 		"command_picks":   # PC2: arm the table pick, or finish it
 			var main_node := get_tree().root.get_node_or_null("Main")
 			if CommandPicks.picking == unit:
@@ -1004,3 +1016,16 @@ func _panel_style() -> StyleBoxFlat:
 	return sb
 
 
+
+
+## The card's aura pick buttons: [rule, label] per skirmish aura of `unit` that may pick now (deployment, own unit).
+func _aura_pick_buttons(unit: GameUnit) -> Array:
+	var main_node := get_node_or_null("/root/Main") if is_inside_tree() else null
+	var out: Array = []
+	if main_node == null:
+		return out
+	for rule in CommandPicks.picking_auras(unit):
+		if CommandPicks.refusal(main_node, unit, str(rule)).is_empty():
+			var armed := CommandPicks.picking == unit and CommandPicks.picking_rule == str(rule)
+			out.append([str(rule), "Done picking" if armed else "Picks: %s" % rule])
+	return out

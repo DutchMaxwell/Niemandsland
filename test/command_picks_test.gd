@@ -137,3 +137,30 @@ func test_the_card_arms_a_table_pick_and_clicks_pick_until_done() -> void:
 	_main.opr_army_manager.set_game_phase(OPRArmyManager.GamePhase.PLAYING)
 	assert_object(CommandPicks.picking).override_failure_message("battle start ends it").is_null()
 	assert_str(CommandPicks.refusal(_main, cmd)).override_failure_message("no button in play (the card reads the refusal)").is_not_empty()
+
+
+## A skirmish aura picks its OWN two units, beside the command group's (one list per rule), from the skirmish catalogue
+## epoch; "same units as above" copies the list above it. The aura row is the committed aofs Beastmen one (aura_expand +
+## max_picks 3). RED: CommandPicks keyed on one list -> the aura's pick lands in command_picks.
+func test_an_aura_picks_its_own_two_beside_the_command_and_copies_on_request() -> void:
+	var was := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = AiActRecorder.rules_epoch + 2   # the skirmish catalogue epoch (one above the edition's)
+	var cmd := _unit(1, "Herd", 0.0, ["Banner", "Piercing Assault Aura"])
+	var a := _unit(1, "Alpha", 3.0, [])
+	var b := _unit(1, "Beta", 30.0, [])
+	assert_array(CommandPicks.picking_auras(cmd)).is_equal(["Piercing Assault Aura"])
+	CommandPicks.toggle(_main, cmd, a)
+	CommandPicks.toggle(_main, cmd, b, "Piercing Assault Aura")
+	assert_array(_picks(cmd)).is_equal([a.unit_id])
+	assert_array(CommandPicks.list_of(cmd, "Piercing Assault Aura")).is_equal([b.unit_id])
+	assert_array(_lines).contains(["Piercing Assault Aura: Herd's aura will reach Beta (chosen)"])
+	CommandPicks.copy_previous(_main, cmd, "Piercing Assault Aura")
+	assert_array(CommandPicks.list_of(cmd, "Piercing Assault Aura")).is_equal([a.unit_id])
+	AiActRecorder.rules_epoch = was
+
+
+func test_below_the_skirmish_catalogue_epoch_an_aura_does_not_pick() -> void:
+	var cmd := _unit(1, "Herd", 0.0, ["Piercing Assault Aura"])
+	var a := _unit(1, "Alpha", 3.0, [])
+	assert_str(CommandPicks.toggle(_main, cmd, a, "Piercing Assault Aura")).is_equal("Piercing Assault Aura does not pick the units it reaches")
+	assert_dict(cmd.unit_properties.get("aura_picks", {})).is_empty()

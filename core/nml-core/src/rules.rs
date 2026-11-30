@@ -216,6 +216,61 @@ pub fn default_command_picks_of(player: i64, at: [f64; 2], others: &[(String, i6
     near.into_iter().take(2).map(|(_, k)| k.clone()).collect()
 }
 
+/// The mark a picking skirmish aura's grant carries on a picked unit ("<X> (aura)"; the table's `AuraPicks.MARK`). The
+/// rule readers take "<X> (aura)" as X (`base_rule_name`).
+pub const AURA_GRANT_MARK: &str = " (aura)";
+
+/// Bearer key -> aura -> picked unit keys, as the deployer wrote them (`Profile::aura_picks` of every bearer).
+pub type AuraPicksOf = std::collections::BTreeMap<String, std::collections::BTreeMap<String, Vec<String>>>;
+
+/// One grant `drop_fallen_aura_grants` took: the picked unit's key, the grant ("<X> (aura)") and the battle-log line.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LostAuraGrant {
+    pub unit: String,
+    pub grant: String,
+    pub line: String,
+}
+
+/// A picking skirmish aura's grant ends with its bearer ("If this model is killed, picked models that are deployed lose the
+/// rule"): once no living member of the bearer's chain (the unit, or a living hero joined to it) carries "<X> Aura", every
+/// unit it picked loses "<X> (aura)", from its own rules and from its host's list of joined-hero rules - the table's
+/// `AuraPicks.lost_grants`. The profile table is rebuilt only when a grant goes, so a game without picks keeps its table.
+pub fn drop_fallen_aura_grants(state: &mut crate::state::State, picks: &AuraPicksOf) -> Vec<LostAuraGrant> {
+    let carries = |st: &crate::state::State, u: usize, aura: &str| st.alive[u] > 0 && st.profile(u).special_rules.iter().any(|r| r == aura);
+    let mut list: Option<Vec<crate::state::Profile>> = None;
+    let mut lost = Vec::new();
+    for (bearer, auras) in picks {
+        let Some(&b) = state.roster.index.get(bearer) else { continue };
+        for (aura, keys) in auras {
+            if carries(state, b, aura) || state.attached.get(b).is_some_and(|hs| hs.iter().any(|&h| carries(state, h, aura))) {
+                continue;
+            }
+            let base = aura.strip_suffix(" Aura").unwrap_or(aura);
+            let grant = format!("{base}{AURA_GRANT_MARK}");
+            for k in keys {
+                let Some(&i) = state.roster.index.get(k) else { continue };
+                let pi = state.roster.profile[i];
+                let l = list.get_or_insert_with(|| state.profiles.list.clone());
+                let Some(at) = l.get(pi).and_then(|p| p.special_rules.iter().position(|r| *r == grant)) else { continue };
+                l[pi].special_rules.remove(at);
+                // a picked hero joined to a host: the host's list of its joined heroes' rules loses it too
+                if let Some(host) = state.attached_to.get(i).copied().flatten() {
+                    let slot = state.attached.get(host).and_then(|hs| hs.iter().position(|&h| h == i));
+                    let hp = state.roster.profile[host];
+                    if let Some(hr) = slot.and_then(|s| l[hp].attached_hero_rules.get_mut(s)) {
+                        hr.retain(|r| *r != grant);
+                    }
+                }
+                lost.push(LostAuraGrant { unit: k.clone(), grant: grant.clone(), line: format!("{} loses {base} - the aura's bearer has fallen", l[pi].name) });
+            }
+        }
+    }
+    if let (Some(list), false) = (list, lost.is_empty()) {
+        state.profiles = std::rc::Rc::new(crate::state::Profiles { list, index: state.profiles.index.clone() });
+    }
+    lost
+}
+
 pub fn command_limit(system: &str, units: &[(String, Vec<String>)]) -> Result<(), String> {
     if !book(system).one_command_upgrade_each {
         return Ok(());
