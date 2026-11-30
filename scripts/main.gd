@@ -335,6 +335,7 @@ var _solo_model_pick: Dictionary = {}        # B5: {unit, chain, recommended, ou
 var _solo_takedown_solo: Dictionary = {}     # {unit, index, model} or {}
 var _solo_screen: Dictionary = {}   # PLAN_COVER_36: the open volley's cover from sight blockers, or {}; nothing opens it since the table volley resolvers were removed
 var _solo_alias_charge_in: float = 0.0       # SHO-18: the melee charge gap for the alias gate
+var _solo_strike_closest := false   # army books 3.6.1: this melee strike is a charge at the closest valid target
 ## Sweep F row `Fortified Aura` (epoch 55) — the loss line's once-guard: the
 ## demotion is a STATE, logged on the first save batch it bites, cleared
 ## while a bearer is alive again (a revived bearer re-projects the aura).
@@ -7003,10 +7004,10 @@ func _solo_hits(faces: Array, to_hit: int, profile: Dictionary, dist_in: float, 
 		var shot_leg: bool = shooting or dist_in > 0.0
 		var sentinel_shot: bool = shot_leg and not charging \
 			and float(profile.get("surge_over_in", 0.0)) < 0.0
-		var surge_alias_live: bool = surge_alias.is_empty() \
-			or sentinel_shot or (
-			_solo_alias_charge_over(charging, charge_from_in) if charging
-			else _solo_alias_family_over(dist_in))
+		# Army books 3.6.1: a closest-target alias pays on a charge at the closest valid target only (the core's surge_closest).
+		var surge_closest := bool(profile.get("_surge_closest", false))
+		var surge_alias_live: bool = surge_alias.is_empty() or (charging and _solo_strike_closest if surge_closest
+			else sentinel_shot or (_solo_alias_charge_over(charging, charge_from_in) if charging else _solo_alias_family_over(dist_in)))
 		# Coverage wave: Surge-family gates — within_in (Point-Blank Surge: only within 12") and the
 		# Devout-Boost upgrade (successful unmodified 5s count too when engaging from over 9").
 		var within := float(profile.get("surge_within_in", 0.0))
@@ -7022,7 +7023,9 @@ func _solo_hits(faces: Array, to_hit: int, profile: Dictionary, dist_in: float, 
 						surge_fives += 1
 			bonus += surge_fives
 			if bonus > 0 and battle_log != null:
-				if charging and not surge_alias.is_empty():
+				if charging and surge_closest:
+					battle_log.log_event(BattleLog.Category.COMBAT, "%s: charged the closest enemy — bonus hits on unmodified 6s" % surge_alias, true)
+				elif charging and not surge_alias.is_empty():
 					battle_log.log_event(BattleLog.Category.COMBAT,
 						"%s: charged from over %d\" — bonus hits on unmodified 6s" % [
 							surge_alias, int(AiCombatMath.CHARGE_LONG_RANGE_IN)], true)
@@ -9126,6 +9129,20 @@ func _solo_stamp_alias_markers(member: GameUnit, profiles: Array) -> void:
 	for sp in profiles:
 		var salias := _solo_surge_alias_name(member, int((sp as Dictionary).get("range", 0)))
 		if not salias.is_empty(): (sp as Dictionary)["_surge_alias"] = salias
+		if not salias.is_empty() and _solo_surge_closest(member, salias): (sp as Dictionary)["_surge_closest"] = true
+
+
+## Army books 3.6.1 (EPOCH_110_EDITION_361): the Surge alias `alias` pays only against the closest valid target (its row's
+## `closest`) - unless the member carries its Enhanced upgrade with no distance condition (`over_in` 0), as in the core.
+func _solo_surge_closest(member: GameUnit, alias: String) -> bool:
+	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_110_EDITION_361 or not bool((RulesRegistry.lookup(
+			RulesRegistry.system_of_unit(member), RulesRegistry.faction_of_unit(member), alias).get("params", {}) as Dictionary).get("closest", false)):
+		return false
+	for e in RulesRegistry.unit_rules_of_primitive(member, "Surge"):
+		var ep: Dictionary = (e as Dictionary).get("params", {})
+		if str(ep.get("upgrades", "")) == alias and float(ep.get("over_in", -1.0)) == 0.0:
+			return false
+	return true
 
 
 ## Rules 3.6 (EPOCH_73_V36) — the defender's Parry dice: X per living carrier model, counting the
@@ -9186,6 +9203,8 @@ func _solo_parry_strike(pending: Array, defender: GameUnit, parry_dice: int, fix
 
 func _solo_melee_strike_phase(striker: GameUnit, defender: GameUnit, charging: bool, filter: int, charge_from_in: float = 0.0) -> int:
 	var human_defends: bool = not _solo_is_ai_unit(defender)
+	_solo_strike_closest = charging and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_110_EDITION_361 \
+		and _solo_attacker_closest(striker, defender, true, true, 0)
 	_solo_log_armor(defender)   # Armor(X) "counts as Defense X+" (wave 5) — folded into _solo_defense_vs
 	var defense: int = _solo_defense_vs(defender, AiCombatMath.HIT_SOURCE_MELEE)
 	_solo_log_defense_parts(defender, AiCombatMath.HIT_SOURCE_MELEE, defense, true)   # NML-932: each part by name
@@ -10845,22 +10864,36 @@ func _solo_target_state(defender: GameUnit) -> Dictionary:
 
 
 ## Army books 3.6.1 (EPOCH_110_EDITION_361): is `defender` the closest VALID target of this attack? Valid: a shot = in sight
-## and in range of this weapon (`_solo_sighted_count`); a charge = inside the striker's charge band. Living, deployed,
-## unattached enemies only (`_solo_instinctive_mod`'s scan). The table measures the board as it stands (a charge's strikes
-## after the move); the core judges a charge on the board before the move.
+## and in range of this weapon (`_solo_sighted_count`); a charge = a non-Aircraft enemy inside the striker's charge band.
+## Living, deployed, unattached enemies only (`_solo_instinctive_mod`'s scan). A charge is judged on the board before the
+## move, as in the core: the charger's models where the movement ledger says they stood this round (`_human_charge_starts`).
 func _solo_attacker_closest(striker: GameUnit, defender: GameUnit, melee: bool, charging: bool, range_in: int) -> bool:
 	if solo_controller == null or opr_army_manager == null or (melee and not charging):
 		return false
+	var starts: Dictionary = _human_charge_starts(striker) if melee else {}
 	var band := float(SoloController.move_bands_for_unit(striker, solo_controller.movement_range).get("charge", 12))
 	var others: Array = []
 	for e in opr_army_manager.get_game_units_for_player(solo_controller.enemy_slot_of(striker)):
 		var eu := e as GameUnit
 		if eu == null or eu == defender or eu.is_destroyed() or solo_controller.unit_in_reserve(eu) \
-				or (eu.has_method("is_attached") and eu.is_attached()):
+				or (eu.has_method("is_attached") and eu.is_attached()) or (melee and eu.has_special_rule("Aircraft")):
 			continue
-		if (solo_controller.nearest_melee_gap_in(striker, eu) <= band) if melee else _solo_sighted_count(striker, eu, range_in) > 0:
+		if (solo_controller.charge_from_in(striker, eu, INF, starts) <= band) if melee else _solo_sighted_count(striker, eu, range_in) > 0:
 			others.append(solo_controller.unit_centre(eu))
-	return AiCombatMath.closest_valid_target(solo_controller.unit_centre(striker), solo_controller.unit_centre(defender), others)
+	return AiCombatMath.closest_valid_target(_solo_centre_at(striker, starts), solo_controller.unit_centre(defender), others)
+
+
+## The centre of `unit`'s living models, each at its `starts` spot (network id -> world XZ, the movement ledger's) when it
+## has one, else where it stands.
+func _solo_centre_at(unit: GameUnit, starts: Dictionary) -> Vector3:
+	var pts: Array = []
+	for m in unit.get_alive_models():
+		var node := (m as ModelInstance).node
+		if node == null or not is_instance_valid(node):
+			continue
+		var was: Variant = starts.get(int(node.get_meta("network_id", 0)))
+		pts.append(Vector3((was as Vector2).x, node.global_position.y, (was as Vector2).y) if was is Vector2 else node.global_position)
+	return MoveIntent.anchor_of(pts)
 
 
 ## Whether wounds from this attacker+profile bypass the defender's Regeneration (GF Advanced Rules

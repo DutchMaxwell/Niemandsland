@@ -111,6 +111,27 @@ func test_a_nearer_valid_enemy_takes_the_closest_target_away() -> void:
 	RosterSweep.free_units(_main, [shooter, far, near])
 
 
+func test_a_charge_is_judged_on_the_board_before_the_move() -> void:
+	# Army books 3.6.1 (epoch 110): the charger was dragged from 0" to 8.5", next to its target at 10". From where it stood, a
+	# second enemy (4" off, inside the charge band) was nearer: the target was not the closest valid one, so no AP - although
+	# from where the charger stands now the target is the nearer.
+	var spec := {"player": 1, "name": "Havoc", "models": 1, "x_in": 8.5, "z_step_in": 1.0, "tough": 1, "quality": 4,
+		"defense": 4, "game_system": "gf", "faction_folder": "havoc_brothers", "rules": ["Havocbound"]}
+	var charger := ParityTable._make_unit(_main, spec, {})
+	var target := ParityTable._make_unit(_main, spec.merged({"player": 2, "name": "Target", "x_in": 10.0, "rules": []}, true), {})
+	var other := ParityTable._make_unit(_main, spec.merged({"player": 2, "name": "Other", "x_in": 3.0, "rules": []}, true), {})
+	(other.models[0] as ModelInstance).node.global_position.z = 3.0 * ParityTable.INCH
+	var blade := {"range": 0, "rules": []}
+	assert_array(CondAp.parts(_main, blade, charger, target, true, -1.0, true)) \
+		.override_failure_message("no move recorded: judged where it stands").is_equal([CLOSEST_PART])
+	(charger.models[0] as ModelInstance).node.set_meta("network_id", 7)
+	_main.move_trails.ledger.record(1, charger.unit_id, "Havoc", 7,
+		PackedVector2Array([Vector2.ZERO, Vector2(8.5 * ParityTable.INCH, 0.0)]), _main.opr_army_manager.current_round)
+	assert_array(CondAp.parts(_main, blade, charger, target, true, -1.0, true)) \
+		.override_failure_message("judged from where the charge began").is_empty()
+	RosterSweep.free_units(_main, [charger, target, other])
+
+
 func test_boost_names_the_rule_in_the_ap_trace() -> void:
 	# Rules-must-log: the save step's AP trace names the rule (main.gd:6500-6506).
 	var unit := _unit(["Havocbound", "Enhanced Havocbound"], "aof", "havoc_dwarves")
