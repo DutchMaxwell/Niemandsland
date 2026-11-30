@@ -967,10 +967,10 @@ fn piercing_assault_grant_cond() -> CondAp {
 /// the announce, so the door's volley says it there (`sim.rs`, `Ctx::guarded_said`); a volley with no announce (the Strafing move-through)
 /// still says it from the fold.
 pub(crate) fn say_guarded(tray: &mut Tray, def: &Ctx, def_owner: &str, mod_dist_in: f64) {
-    if def.guarded && mod_dist_in > LONG_RANGE_IN && !def.sturdy_boost_gates_guarded {
+    if def.guarded && def.guarded_gap_open(mod_dist_in, LONG_RANGE_IN) && !def.sturdy_boost_gates_guarded {
         let saves = guarded_defense(shielded_defense(def.defense, def.shielded_bonus(), def.def_floor()), true, def.def_floor());
-        say_rule(tray, "guarded", def.side, || format!("{def_owner} ({}): shot from over {}\" — +1 Defense (saves on {}+)",
-            def.guarded_name, LONG_RANGE_IN as i64, saves.clamp(BEST_HIT_TARGET, 6)));
+        say_rule(tray, "guarded", def.side, || format!("{def_owner} ({}): {} — +1 Defense (saves on {}+)",
+            def.guarded_name, def.guarded_why("shot", LONG_RANGE_IN), saves.clamp(BEST_HIT_TARGET, 6)));
     }
 }
 
@@ -1976,7 +1976,7 @@ pub(crate) fn resolve_volley_with_pick_label(
     // MOR-17a (rules 3.6): Warding's 6+ needs a shot from OVER its gate — inside it the 6+ die of this kind never rolls. Alone it takes the whole
     // fold with it (the old reading); beside other groups (`Ctx::regen_gated`) only its own group drops out.
     let gate_on = def.gate_in_force();
-    let gate_shut = gate_on && def.regen_gate_over_in > 0.0 && mod_dist_in <= def.regen_gate_over_in;
+    let gate_shut = gate_on && def.regen_gate_over_in > 0.0 && def.regen_gap_shut(mod_dist_in, def.regen_gate_over_in);
     let def = &{
         let c = Ctx {
             fortified_alias_over9: def.fortified_alias_ap > 0
@@ -2315,7 +2315,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         }
         let mut versatile_ap = 0;
         if (p.versatile_attack || att.versatile_grant)
-            && (att.versatile_no_gate || mod_dist_in > LONG_RANGE_IN)
+            && att.versatile_gate_open(mod_dist_in, LONG_RANGE_IN)
         {
             // Wave 3 — the "Vinci Tech Boost" form (`pick_one: false`,
             // stamped only under the frozen EPOCH_6_TABLE_RULES gate): BOTH
@@ -2333,7 +2333,7 @@ pub(crate) fn resolve_volley_with_pick_label(
             } else if att.versatile_defer {
                 // EPOCH_94_PARITY_BATCH: the activation's first eligible shot decides on the number it rolls at (the table's
                 // `to_hit` after every modifier), the Defense after the Guarded fold (`shot_base`) and AP with the Unpredictable bonus.
-                let guarded = def.guarded && mod_dist_in > LONG_RANGE_IN && !def.sturdy_boost_gates_guarded;
+                let guarded = def.guarded && def.guarded_gap_open(mod_dist_in, LONG_RANGE_IN) && !def.sturdy_boost_gates_guarded;
                 let best = versatile_best_mode(
                     target,
                     guarded_defense(shielded_defense(def.defense, def.shielded_bonus(), def.def_floor()), guarded, def.def_floor()),
@@ -2476,10 +2476,10 @@ pub(crate) fn resolve_volley_with_pick_label(
         let mut surge_fives = 0;
         if p.surge {
             // SHO-18 (rules 3.6): a Surge ALIAS fires only from a shot over 9".
-            let alias_fires = !p.alias_gate
+            let alias_fires = if p.surge_closest { att.target_closest } else { !p.alias_gate
                 || p.surge_alias_rule.is_empty()
                 || p.surge_over_in < 0.0
-                || mod_dist_in > LONG_RANGE_IN;
+                || mod_dist_in > LONG_RANGE_IN };
             if surge_gates {
                 // The table's own gates (main.gd:4465-4482): `surge_within_in`
                 // (Point-Blank) caps the whole bonus at or under the centre
@@ -2492,7 +2492,9 @@ pub(crate) fn resolve_volley_with_pick_label(
                         hits += surge_fives;
                     }
                     if !p.surge_alias_rule.is_empty() && sixes(&faces) > 0 {
-                        if p.alias_gate && p.surge_over_in < 0.0 {
+                        if p.surge_closest {
+                            out.log.push(format!("{}: shot at the closest enemy — bonus hits on unmodified 6s", p.surge_alias_rule));
+                        } else if p.alias_gate && p.surge_over_in < 0.0 {
                             // Rules 3.6: a plain alias pays at any range, so its line names no 9in band.
                             out.log.push(format!("{}: bonus hits on unmodified 6s", p.surge_alias_rule));
                         } else {
@@ -2514,7 +2516,8 @@ pub(crate) fn resolve_volley_with_pick_label(
             let bonus = hits - surge_before;
             if !p.surge_alias_rule.is_empty() {
                 let plain = p.alias_gate && p.surge_over_in < 0.0;
-                say_rule(tray, "surge", att.side, || if plain { format!("{}: bonus hits on unmodified 6s", p.surge_alias_rule) }
+                say_rule(tray, "surge", att.side, || if p.surge_closest { format!("{}: shot at the closest enemy — bonus hits on unmodified 6s", p.surge_alias_rule) }
+                    else if plain { format!("{}: bonus hits on unmodified 6s", p.surge_alias_rule) }
                     else { format!("{}: shot from over {}\" — bonus hits on unmodified 6s", p.surge_alias_rule, LONG_RANGE_IN as i64) });
             }
             say_rule(tray, "surge", att.side, || format!("Surge: +{bonus} hit{} (unmodified {})",
@@ -2635,7 +2638,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         // shielded half, the guarded leg's MAX reading is already on the
         // table, so the second -1 must not stack (the Fortified pair's shape
         // at :329-333).
-        let guarded_applies = def.guarded && mod_dist_in > LONG_RANGE_IN && !def.sturdy_boost_gates_guarded;
+        let guarded_applies = def.guarded && def.guarded_gap_open(mod_dist_in, LONG_RANGE_IN) && !def.sturdy_boost_gates_guarded;
         base = guarded_defense(base, guarded_applies && !pierce, def.def_floor());
         shielded_alias_fired |= def.shielded && def.shielded_alias != ShieldedAlias::None;
         if !defense_token_fired {
@@ -2791,7 +2794,7 @@ pub(crate) fn resolve_volley_with_pick_label(
         // is false here; the `ranged_over`/`ranged_over_or_charge` gates read
         // `mod_dist_in`, the NML-1152 modifier-distance split, not the plain
         // range gap.
-            let cap = CondApTarget { shooter_held: att.held, ..CondApTarget::of(def, p.range as f64) };
+            let cap = CondApTarget { shooter_held: att.held, attacker_closest: att.target_closest, ..CondApTarget::of(def, p.range as f64) };
             if cond_ap_dice {
             for c in &p.cond_ap {
                 let d = conditional_ap_bonus_vs(c, &cap, false, mod_dist_in, false);
@@ -2850,11 +2853,13 @@ pub(crate) fn resolve_volley_with_pick_label(
         let normal = hits - ap4;
         // SHO-18 (rules 3.6): a Shred ALIAS fires only from a shot over 9".
         let shred_alias_fires = shred_alias_dice
-            && (!p.alias_gate || p.shred_any_distance || mod_dist_in > LONG_RANGE_IN);
+            && (!p.alias_gate || p.shred_any_distance || if p.shred_closest { att.target_closest } else { mod_dist_in > LONG_RANGE_IN });
         if p.alias_gate && p.shred_alias && shred_alias_fires && p.shred_ones_wound_bonus > 0 {
             let name: &str = if p.shred_ones_rule.is_empty() { "Shred" } else { p.shred_ones_rule.as_str() };
             if p.shred_any_distance {
                 out.log.push(format!("{}: unmodified 1s take +1 wound at any distance", name));
+            } else if p.shred_closest {
+                out.log.push(format!("{}: shot at the closest enemy — unmodified 1s take +1 wound", name));
             } else {
                 out.log.push(format!("{}: shot from over {:.0}in — unmodified 1s take +1 wound",
                     name, LONG_RANGE_IN));
@@ -3034,7 +3039,13 @@ pub(crate) fn resolve_volley_with_pick_label(
     // rule's name (Warding, Knightborn and Angelic Blessing are one rule).
     if gate_on && def.regen_gate_over_in > 0.0 && (regenable > 0 || regen_proof > 0 || out.deadly_tally > 0) {
         let gate = def.regen_gate_over_in;
-        let line = if !def.regen_gate_shut && def.regen_target > 0 {
+        let line = if def.regen_gate_unmoved {
+            if !def.regen_gate_shut && def.regen_target > 0 {
+                format!("Warding: {def_owner} ignores wounds on 6+ (has not activated and moved this round)")
+            } else {
+                format!("Warding: no 6+ ignore, {def_owner} activated and moved this round")
+            }
+        } else if !def.regen_gate_shut && def.regen_target > 0 {
             format!("Warding: {def_owner} ignores wounds on 6+ (shot from over {gate:.0}in)")
         } else {
             format!("Warding: no 6+ ignore, {def_owner} was shot from within {gate:.0}in")
@@ -3548,7 +3559,7 @@ pub fn resolve_melee_leg_wipe(
     // MOR-17a (rules 3.6): Warding's 6+ needs a charge from OVER its gate. A
     // strike-back rides 0.0 — it did the charging, so the 6+ never rolls.
     let gate_on = def.gate_in_force();
-    let def = &if gate_on && def.regen_gate_charge_in > 0.0 && charge_from_in <= def.regen_gate_charge_in { def.gate_shut() } else { def.open_named(charge_from_in, true) };
+    let def = &if gate_on && def.regen_gate_charge_in > 0.0 && def.regen_gap_shut(charge_from_in, def.regen_gate_charge_in) { def.gate_shut() } else { def.open_named(charge_from_in, true) };
     let mut out = ShootResult::default();
     // Wave 3 — the Shielded-family alias's rules-must-log flag, the volley
     // fold's melee twin (Shielded is the whole melee Defense ladder here).
@@ -3708,8 +3719,7 @@ pub fn resolve_melee_leg_wipe(
             }
             if sh.att.versatile_latched
                 && charging
-                && (sh.att.versatile_no_gate
-                    || charge_from_in > crate::combat::charge_gate_in(sh.att.rules_epoch))
+                && sh.att.versatile_gate_open(charge_from_in, crate::combat::charge_gate_in(sh.att.rules_epoch))
                 && (p.versatile_attack || sh.att.versatile_grant)
             {
                 if !sh.att.fatigued {
@@ -3760,9 +3770,11 @@ pub fn resolve_melee_leg_wipe(
             let mut hits = faces_to_hits(&faces, count_target as u8) as i64;
             // SHO-18 (rules 3.6): a Surge ALIAS fires only on a charge over 6"; a non-charging
             // strike (the strike-back) pays nothing, and every pre-73 record keeps the old read.
-            let alias_fires = !p.alias_gate
+            let alias_fires = if p.surge_closest { charging && sh.att.target_closest } else { !p.alias_gate
                 || p.surge_alias_rule.is_empty()
-                || charge_from_in > crate::combat::CHARGE_LONG_RANGE_IN;
+                || charge_from_in > crate::combat::CHARGE_LONG_RANGE_IN };
+            let why = if p.surge_closest { "charged the closest enemy".to_string() }
+                else { format!("charged from over {:.0}in", crate::combat::CHARGE_LONG_RANGE_IN) };
             let surge_before = hits;
             let mut surge_fives = 0;
             if p.surge && alias_fires {
@@ -3782,16 +3794,15 @@ pub fn resolve_melee_leg_wipe(
                     hits += surge_fives;
                 }
                 if !p.surge_alias_rule.is_empty() && sixes(trig) > 0 {
-                    out.log.push(format!("{}: charged from over {:.0}in — bonus hits on unmodified 6s",
-                        p.surge_alias_rule, crate::combat::CHARGE_LONG_RANGE_IN));
+                    out.log.push(format!("{}: {why} — bonus hits on unmodified 6s", p.surge_alias_rule));
                 }
             }
             if p.surge && alias_fires && hits > surge_before {
                 // The table's lines (`_solo_hits`): a charging alias names its gate, then the plain total (a strike-back pays no alias).
                 let bonus = hits - surge_before;
                 if charging && !p.surge_alias_rule.is_empty() {
-                    say_rule(tray, "surge", sh.att.side, || format!("{}: charged from over {}\" — bonus hits on unmodified 6s",
-                        p.surge_alias_rule, crate::combat::CHARGE_LONG_RANGE_IN as i64));
+                    say_rule(tray, "surge", sh.att.side, || if p.surge_closest { format!("{}: charged the closest enemy — bonus hits on unmodified 6s", p.surge_alias_rule) }
+                        else { format!("{}: charged from over {}\" — bonus hits on unmodified 6s", p.surge_alias_rule, crate::combat::CHARGE_LONG_RANGE_IN as i64) });
                 }
                 say_rule(tray, "surge", sh.att.side, || format!("Surge: +{bonus} hit{} (unmodified {})",
                     if bonus == 1 { "" } else { "s" }, if surge_fives == 0 { "6s" } else { "5-6s" }));
@@ -3870,14 +3881,14 @@ pub fn resolve_melee_leg_wipe(
             // SHO-17: the charge leg reads the 6" gate stamped on the defender's context; 0.0 below
             // the epoch keeps the old over-9" reading (with `tray_exact`) byte-identical.
             let gate_in = if def.guarded_charge_over_in > 0.0 { def.guarded_charge_over_in } else { LONG_RANGE_IN };
-            let over9 = def.guarded && charge_from_in > gate_in && !def.sturdy_boost_gates_guarded;
+            let over9 = def.guarded && def.guarded_gap_open(charge_from_in, gate_in) && !def.sturdy_boost_gates_guarded;
             let applies = over9 && (tray_exact || def.guarded_charge_over_in > 0.0);
             if over9 && !applies {
                 out.mark("guarded_over9");
             }
             if over9 && applies && def.guarded_charge_over_in > 0.0 {
                 let rule = if def.guarded_name.is_empty() { "Guarded" } else { def.guarded_name };
-                out.log.push(format!("{rule}: {def_owner} charged from over {}in — +1 Defense", gate_in as i64));
+                out.log.push(format!("{rule}: {def_owner} {} — +1 Defense", def.guarded_why("charged", gate_in).replace('"', "in")));
             }
             let pierce = pierce_ignores(p, sh.att);
             if pierce {
@@ -3912,7 +3923,7 @@ pub fn resolve_melee_leg_wipe(
             // EV call, which is structurally stuck at `false`), so
             // `on_charge`/`vs_tough_ge` gates fire correctly here.
             if cond_ap_dice {
-                let cap = CondApTarget::of(def, p.range as f64);
+                let cap = CondApTarget { attacker_closest: sh.att.target_closest, ..CondApTarget::of(def, p.range as f64) };
                 let use_target_state = rule_on(sh.att.rules_epoch, crate::acts::EPOCH_92_MELEE_CAUSES);
                 for c in &p.cond_ap {
                     let d = if use_target_state {
@@ -3963,11 +3974,13 @@ pub fn resolve_melee_leg_wipe(
             // SHO-18 (rules 3.6): a Shred ALIAS pays only on a charge over 6"; a strike-back pays nothing.
             let shred_alias_fires = shred_alias_dice
                 && (!p.alias_gate || (p.shred_any_distance && charging)
-                    || charge_from_in > crate::combat::CHARGE_LONG_RANGE_IN);
+                    || if p.shred_closest { charging && sh.att.target_closest } else { charge_from_in > crate::combat::CHARGE_LONG_RANGE_IN });
             if p.shred_alias && p.alias_gate && shred_alias_fires && p.shred_ones_wound_bonus > 0 {
                 let name: &str = if p.shred_ones_rule.is_empty() { "Shred" } else { p.shred_ones_rule.as_str() };
                 if p.shred_any_distance {
                     out.log.push(format!("{}: charge — unmodified 1s take +1 wound at any distance", name));
+                } else if p.shred_closest {
+                    out.log.push(format!("{}: charged the closest enemy — unmodified 1s take +1 wound", name));
                 } else {
                     out.log.push(format!("{}: charged from over {:.0}in — unmodified 1s take +1 wound",
                         name, crate::combat::CHARGE_LONG_RANGE_IN));
@@ -4153,7 +4166,13 @@ pub fn resolve_melee_leg_wipe(
     // fold's melee twin (same rule name).
     if gate_on && def.regen_gate_charge_in > 0.0 && (regenable > 0 || out.deadly_tally > 0) {
         let gate = def.regen_gate_charge_in;
-        out.log.push(if !def.regen_gate_shut && def.regen_target > 0 {
+        out.log.push(if def.regen_gate_unmoved {
+            if !def.regen_gate_shut && def.regen_target > 0 {
+                format!("Warding: {def_owner} ignores wounds on 6+ (has not activated and moved this round)")
+            } else {
+                format!("Warding: no 6+ ignore, {def_owner} activated and moved this round")
+            }
+        } else if !def.regen_gate_shut && def.regen_target > 0 {
             format!("Warding: {def_owner} ignores wounds on 6+ (charged from over {gate:.0}in)")
         } else {
             format!("Warding: no 6+ ignore, {def_owner} was charged from within {gate:.0}in")
@@ -4278,6 +4297,8 @@ fn compose_to_hit_note(
     if alias_pen > 0 && !(def.stealth && over_nine) && (alias_over <= 0.0 || mod_dist_in > alias_over) && !alias_name.is_empty() {
         notes.push(if alias_over > 0.0 && rule_on(def.rules_epoch, EPOCH_73_V36) {
             format!("{alias_name} -{alias_pen} over {}\"", alias_over as i64)
+        } else if def.stealth_alias_unmoved {
+            format!("{alias_name} -{alias_pen} (has not activated and moved this round)")
         } else { format!("{alias_name} -{alias_pen}") });
     }
     if def.artillery {
@@ -4365,7 +4386,7 @@ pub fn impact_saves_with_tray(
     let (over9, epoch_gate) = match charge {
         None => (def.guarded, false),
         Some((gap_in, _)) => {
-            let over = def.guarded && gap_in > gate_in && !def.sturdy_boost_gates_guarded;
+            let over = def.guarded && def.guarded_gap_open(gap_in, gate_in) && !def.sturdy_boost_gates_guarded;
             (over, over && def.guarded_charge_over_in > 0.0)
         }
     };
@@ -4373,7 +4394,7 @@ pub fn impact_saves_with_tray(
     if over9 && !exact { out.mark("guarded_over9"); }
     if epoch_gate {
         let rule = if def.guarded_name.is_empty() { "Guarded" } else { def.guarded_name };
-        out.log.push(format!("{rule}: {def_owner} charged from over {}in — +1 Defense", gate_in as i64));
+        out.log.push(format!("{rule}: {def_owner} {} — +1 Defense", def.guarded_why("charged", gate_in).replace('"', "in")));
     }
     let bare = ShootProfile { ap, ..Default::default() };
     let sd = guarded_defense(shielded_defense(def.defense, def.shielded_bonus(), def.def_floor()), exact, def.def_floor());
@@ -4383,7 +4404,7 @@ pub fn impact_saves_with_tray(
     // charge from the gate or closer folds nothing — the GD side's
     // `_solo_land_wounds` gate, mirrored here. `None` keeps the old blanket read.
     let regen_def = &match charge {
-        Some((gap_in, _)) if def.gate_in_force() && def.regen_gate_charge_in > 0.0 && gap_in <= def.regen_gate_charge_in => def.gate_shut(),
+        Some((gap_in, _)) if def.gate_in_force() && def.regen_gate_charge_in > 0.0 && def.regen_gap_shut(gap_in, def.regen_gate_charge_in) => def.gate_shut(),
         Some((gap_in, _)) => def.open_named(gap_in, true),
         _ => *def,
     };

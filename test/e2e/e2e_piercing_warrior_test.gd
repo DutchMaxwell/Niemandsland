@@ -38,6 +38,10 @@ const CONTEXTS := [["gf", "havoc_brothers"], ["aof", "havoc_dwarves"], ["aof", "
 
 
 func test_piercing_warrior_and_existing_havocbound_share_the_conditional_gate() -> void:
+	# The 3.6.0 reading, pinned at epoch 109: from 110 (army books 3.6.1) the AP(+1) needs the closest valid target - a
+	# state the core stamps and these table / EV helpers cannot know.
+	var was := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 109
 	for context in CONTEXTS:
 		for rule in ["Piercing Warrior", "Havocbound"]:
 			var unit := _unit([rule], context[0], context[1])
@@ -55,6 +59,7 @@ func test_piercing_warrior_and_existing_havocbound_share_the_conditional_gate() 
 							.is_equal_approx(AiEv.profile_ev(expected, {"quality": 4}, target, distance, charging), 0.0001)
 						var parts: Array = _main._solo_conditional_ap_parts(profile, unit, foe, charging, distance, reach == 0)
 						assert_array(parts).is_equal([{"name": rule, "bonus": 1}] if active else [])
+	AiActRecorder.rules_epoch = was
 
 
 func test_existing_charge_ap_ev_uses_the_attacker_charge_flag() -> void:
@@ -68,6 +73,10 @@ func test_existing_charge_ap_ev_uses_the_attacker_charge_flag() -> void:
 
 
 func test_piercing_warrior_registry_and_real_named_ap_save() -> void:
+	# The 3.6.0 reading, pinned at epoch 109: from 110 (army books 3.6.1) the AP(+1) needs the closest valid target - a
+	# state the core stamps and these table / EV helpers cannot know.
+	var was := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 109
 	for context in CONTEXTS:
 		assert_bool(RulesRegistry.has_primitive(context[0], context[1], "Piercing Warrior")).is_true()
 	var unit := _unit(["Piercing Warrior"], "gf", "havoc_brothers")
@@ -84,3 +93,4 @@ func test_piercing_warrior_registry_and_real_named_ap_save() -> void:
 			named += 1
 	assert_int(named).is_equal(1)
 	assert_str(text).contains("saves on 5+")
+	AiActRecorder.rules_epoch = was

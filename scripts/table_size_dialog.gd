@@ -14,7 +14,8 @@ const HERO_MIN_ASPECT := 2.2
 const RAIL_HERO_ASPECT := 1.6   # the rail card's picture may grow to sheet 03's 594 x 372
 const RAIL_MIN_H := 900.0
 const SIX_MIN_W := 1000.0   # a left column this wide shows the six biomes in one row (step 83, sheet 03)
-const SIX_PHOTO_H := 150.0
+const SIX_PHOTO_H := 104.0   # the biome row gives way so the sections keep sheet 03's air (maintainer 29.11.)
+const SECTION_AIR := 10.0    # with the column's two 14 px separations: 38 px from a section's end to the next heading (sheet 03 .sec)
 const SIX_BAND_H := 44.0
 const SIX_MIN_ASPECT := 0.6   # a card of the one-row form grows up to 0.6 : 1 to fill the left column   # from this window height the right column is the rail card (sheet 03)
 const CARD_MIN_ASPECT := 2.0
@@ -37,6 +38,8 @@ const TICK_DISC := "<svg xmlns='http://www.w3.org/2000/svg' width='48' height='4
 	+ "stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/></svg>"
 ## Preview images keep the diorama's file names (assets/ui/table_setup/<name>.webp).
 const PREVIEW_FILE := {"temperate_grassland":"grassland"}
+const RAIL_ROW_INSET := 22
+static var _family: FontVariation = null
 var selected_biome := "urban_ruins"
 ## The game system the table is set up for (GameSystem.IDS): it filters the biomes on offer (assets/terrain_systems.json).
 var selected_system := GameSystem.DEFAULT_ID
@@ -58,6 +61,7 @@ var _size_buttons: Dictionary = {}
 var _size_labels: Dictionary = {}
 var _custom: HBoxContainer
 var _error: Label
+var _section_air: Array[Control] = []   # before step 02 and step 03 (SECTION_AIR), shown in the rail form only
 var _summary: Dictionary = {}   # "System" / "Biome" / "Size" -> its value in the summary row above Create table
 var _create: Button
 var _back: Button
@@ -113,9 +117,12 @@ var selected_rules := RulesAutomation.Level.MANUAL
 class Footprint extends Control:
 	var inches := Vector2(72,48)
 	var centimeters := false
+	## The drawn board in px: the box less room for the two labels (sheet 03: 210 x 140 at 1080p, labels in mono 12 px).
+	func extent() -> Vector2:
+		return inches*minf((size.x-56)/inches.x,(size.y-20)/inches.y)
+
 	func _draw() -> void:
-		var scale_value := minf((size.x-90)/inches.x,(size.y-38)/inches.y)
-		var extent := inches*scale_value
+		var extent := extent()
 		var origin := Vector2((size.x-60-extent.x)*0.5,(size.y+16-extent.y)*0.5)
 		draw_rect(Rect2(origin,extent),Color("14262b"))
 		for i in range(1,12):
@@ -127,8 +134,9 @@ class Footprint extends Control:
 		draw_rect(Rect2(origin,extent),HouseStyle.ACCENT,false,1)
 		var factor := 2.54 if centimeters else 1.0
 		var unit := "cm" if centimeters else "in"
-		draw_string(FONT,Vector2(origin.x,origin.y-8),"%s %s" % [TableSizeDialog.number(inches.x*factor),unit],HORIZONTAL_ALIGNMENT_CENTER,extent.x,11,HouseStyle.MUTED)
-		draw_string(FONT,Vector2(origin.x+extent.x+8,origin.y+extent.y*0.5+4),"%s %s" % [TableSizeDialog.number(inches.y*factor),unit],HORIZONTAL_ALIGNMENT_LEFT,65,11,HouseStyle.MUTED)
+		var mono := HouseStyle.mono()
+		draw_string(mono,Vector2(origin.x,origin.y-6),"%s %s" % [TableSizeDialog.number(inches.x*factor),unit],HORIZONTAL_ALIGNMENT_CENTER,extent.x,12,HouseStyle.MUTED)
+		draw_string(mono,Vector2(origin.x+extent.x+8,origin.y+extent.y*0.5+4),"%s %s" % [TableSizeDialog.number(inches.y*factor),unit],HORIZONTAL_ALIGNMENT_LEFT,65,12,HouseStyle.MUTED)
 
 
 func _ready() -> void:
@@ -252,6 +260,8 @@ func _build_ui() -> void:
 	left.size_flags_stretch_ratio = 1
 	left.add_theme_constant_override("separation",14)
 	_columns.add_child(left)
+	_section_air.append(_air(SECTION_AIR))
+	left.add_child(_section_air[0])
 	left.add_child(_step_heading("02","Choose a biome","The biome defines the visual style. Terrain stays yours to place."))
 	_grid = GridContainer.new()
 	_grid.columns = 3
@@ -284,6 +294,8 @@ func _build_ui() -> void:
 		_grid.add_child(button)
 		_biome_buttons[key] = button
 	_add_left_air(left)
+	_section_air.append(_air(SECTION_AIR))
+	left.add_child(_section_air[1])
 	var size_header := HBoxContainer.new()
 	left.add_child(size_header)
 	var size_title := _step_heading("03","Set the table size","Table size is fixed once you create it.")
@@ -393,13 +405,17 @@ func _build_ui() -> void:
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hero.add_child(shade)
-	var tag := _label("BIOME REFERENCE · EXAMPLE ARRANGEMENT",10)
-	tag.position = Vector2(20,18)
+	var tag := _label("BIOME REFERENCE · EXAMPLE ARRANGEMENT",14,Color(HouseStyle.INK,0.85))   # sheet 03 .tagline.mono
+	tag.name = "HeroTag"
+	tag.add_theme_font_override("font",HouseStyle.mono())
+	tag.position = Vector2(22,16)
 	_hero.add_child(tag)
 	var caption := VBoxContainer.new()
+	caption.name = "HeroCaption"
+	caption.alignment = BoxContainer.ALIGNMENT_END   # sheet 03 .hero .cap: the name and its line stand on the foot, 16 px up
 	caption.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	caption.offset_left = 24
-	caption.offset_right = -24
+	caption.offset_left = 22
+	caption.offset_right = -22
 	caption.offset_top = -92
 	caption.offset_bottom = -16
 	_hero.add_child(caption)
@@ -584,6 +600,8 @@ func _add_system_cards() -> void:
 		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.add_child(column)
 		var family := _label("GRIMDARK" if id.begins_with("gf") else "FANTASY",13,HouseStyle.MUTED)
+		family.name = "Family"
+		family.add_theme_font_override("font",_family_font())   # sheet 03 .sys .fam: tracked 0.14em
 		column.add_child(family)
 		var system_name := _label(GameSystem.label(id),14)
 		column.add_child(system_name)
@@ -630,6 +648,13 @@ func _select_rules(level: int) -> void:
 	selected_rules = level
 	if is_node_ready():
 		_refresh()
+
+
+func _air(height: float) -> Control:
+	var air := Control.new()
+	air.custom_minimum_size.y = height
+	air.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return air
 
 
 ## An expanding gap in the left column: when the right column grew taller, the left column's slack is
@@ -868,6 +893,8 @@ func _set_rail(on: bool) -> void:
 	_rail_card.size_flags_stretch_ratio = 1.0 if on else 1.2
 	for note in _right_note:
 		note.visible = not on
+	for air in _section_air:   # the rail form has sheet 03's section air; below 900 px the page keeps every pixel
+		air.visible = on
 	for side in ["left","right"]:
 		_foot_margin.add_theme_constant_override("margin_"+side,24 if on else 0)
 	# Sheet 03: from 900 px Inches | Centimeters stands in the size row after the three cards, level with their tops, at
@@ -949,10 +976,12 @@ func _set_rail(on: bool) -> void:
 		line.bg_color = Color.TRANSPARENT
 		line.border_color = Color(HouseStyle.LINE,0.6)
 		line.border_width_bottom = 1
-		line.content_margin_left = 24
-		line.content_margin_right = 24
-		line.content_margin_top = 9
-		line.content_margin_bottom = 9
+		line.content_margin_left = RAIL_ROW_INSET   # sheet 03 .inner .rows: 44 px rows, text and hairline 22 px in
+		line.content_margin_right = RAIL_ROW_INSET
+		line.expand_margin_left = -RAIL_ROW_INSET
+		line.expand_margin_right = -RAIL_ROW_INSET
+		line.content_margin_top = 12
+		line.content_margin_bottom = 12
 		(pair as PanelContainer).add_theme_stylebox_override("panel",line if on else StyleBoxEmpty.new())
 		var caption := pair.get_child(0).get_child(0) as Label
 		caption.text = str(caption.get_meta("caption")).to_upper() if on else str(caption.get_meta("caption"))
@@ -1049,6 +1078,15 @@ func _grow(controls: Array, cap: float, usable: float) -> void:
 			over = height
 	for control in controls:
 		control.custom_minimum_size.y = floorf(fits)
+
+
+## The system family's caps (GRIMDARK, FANTASY): Inter at 400 with 2 px between glyphs (sheet 03 .sys .fam, 0.14em at 13 px).
+static func _family_font() -> Font:
+	if _family == null:
+		_family = FontVariation.new()
+		_family.base_font = FONT
+		_family.spacing_glyph = 2
+	return _family
 
 
 func _label(value: String, font_size: int, color := HouseStyle.INK, wrap := false) -> Label:

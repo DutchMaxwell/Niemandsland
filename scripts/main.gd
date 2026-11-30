@@ -479,6 +479,10 @@ var deployment_flip_check: CheckBox = null
 
 # Game-phase (deployment -> playing) gate UI: the Start-Game / Ready button + its MP status line.
 var _start_game_button: Button = null
+var _new_board_button: Button = null   # "New board" beside Start, while a generated board stands in deployment
+var _new_board_asked := {}   # New board online: the board this table proposed, until the other table answers
+var _deploy_down := {}   # #3864: unit_id -> true for the units a hand-placed deployment already put on the table
+var _deploy_first_slot := 0   # the side that placed first on a hand-placed table = the deployment roll-off winner (0 = none yet)
 var _game_phase_status_label: Label = null
 
 # Player Presence System
@@ -4614,18 +4618,8 @@ func _solo_human_main_units() -> Array:
 
 ## D7a: a human placement outside the phase's zone ("" = fine).
 func _solo_phase_zone_violation(gu: GameUnit) -> String:
-	# UX-13: in the Scout phase at 73 the spot must clear the 9" gap to every non-Scout enemy unit.
-	if str(_solo_deploy_fsm.get("phase", "")) == "scout" and SoloController.scout_gap_in() > 0.0:
-		var models: Array = []
-		for m in gu.get_alive_models():
-			var mi := m as ModelInstance
-			if mi != null and mi.node != null:
-				models.append({"pos": Vector2(mi.node.global_position.x, mi.node.global_position.z),
-					"radius": solo_controller.model_base_radius_m(mi)})
-		var gap := SoloController.gate_violation({"min_from_enemy_in": SoloController.scout_gap_in()}, models,
-			solo_controller.bases_of_slot(solo_controller.ai_slot, null, true), [], [])
-		if not gap.is_empty():
-			return gap.replace("enemy units", "enemy units that are not Scouts")
+	# The Scout phase's 9" gap to non-Scout enemies is warned, not refused (maintainer ruling 29.11.): the hand-over's
+	# _table_warn_deployment names it, and the placement stands.
 	if not _solo_deploy_fsm.has("phases"):
 		return ""
 	var phases: Array = _solo_deploy_fsm["phases"]
@@ -4693,6 +4687,8 @@ func _solo_deploy_human_done_one() -> void:
 			if not outside.is_empty():
 				_solo_show_toast("%s %s — move it, then ✓" % [(gu as GameUnit).get_name(), outside])
 				return
+	if not _solo_deploy_fsm.has("phases"):   # the main and Scout phases warn (a phased mission refuses outside its zone)
+		_table_warn_deployment(placed)
 	for gu in placed:
 		(_solo_deploy_fsm["human_placed"] as Dictionary)[(gu as GameUnit).unit_id] = true
 	if _solo_deploy_fsm.has("phases"):
@@ -16516,9 +16512,9 @@ func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 	if not near.is_empty() and float(near["dist_in"]) <= SoloController.AMBUSH_BEACON_NOTICE_IN:
 		beacon_note = " — Ambush Beacon not used: %s is %.1f\" away (the waiver needs %d\" or less)" % [
 			str(near["name"]), float(near["dist_in"]), int(round(float(near["radius_in"])))]
-	_log_rule_event(BattleLog.Category.GENERAL,
+	_warn_table_rule(
 		"⚠ %s stands %.1f\" from an enemy — Ambush arrivals must be >9\" away (%s); nudge it out (or house-rule it)%s" % [
-			gu.get_name(), worst, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu)), beacon_note], false)
+			gu.get_name(), worst, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu)), beacon_note])
 
 
 ## The friendly beacon covering `gu` ({} when none): ANY alive model of the unit inside a beacon
@@ -18778,6 +18774,35 @@ func _log_rule_event(category: int, text: String, ai: bool = false, detail: Stri
 		network_manager.broadcast_log_event(category, text, ai, detail)
 
 
+## Maintainer ruling (29.11.): a human rule break at the table is WARNED AND ALLOWED. The move stands; the line goes to
+## the battle log through the synced rules door (the opponent reads it too) and shows briefly on screen.
+func _warn_table_rule(text: String) -> void:
+	_log_rule_event(BattleLog.Category.GENERAL, text, false)
+	if is_inside_tree() and has_node("UI"):
+		_show_toast(text)
+
+
+## Warn and allow (29.11.): what a human unit broke in the activation it ends is named, not stopped. #3849: it moved while
+## Shaken (it stays Shaken - the activation was not idle). #3843: it ends out of coherency - the checker's reasons (1 in
+## link, 9 in gff / 6 in aofs span) in one line. AI units say nothing; a lone model has no coherency.
+func table_warn_at_end(gu: GameUnit) -> void:
+	if gu == null or _solo_is_ai_unit(gu):
+		return
+	if gu.is_shaken and CoreActivation.has_moved(self, gu):
+		_warn_table_rule("⚠ %s moved while Shaken — Shaken units must stay idle (%s); the move stands, it stays Shaken" % [
+			gu.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))])
+	if gu.get_alive_models_with_attached().size() <= 1:
+		return
+	var res := CoherencyChecker.check_unit_coherency(gu, CoherencyChecker.is_skirmish_system(gu))
+	if res.valid:
+		return
+	var why: PackedStringArray = []
+	for issue in res.issues:
+		why.append(str((issue as Dictionary)["message"]))
+	_warn_table_rule("⚠ %s ends its activation out of coherency — %s (%s); the move stands" % [
+		gu.get_name(), "; ".join(why), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))])
+
+
 ## A rules line from a peer. Written straight into the log — never re-broadcast, or two clients would
 ## bounce the same line at each other forever.
 func _on_remote_log_event(category: int, text: String, ai: bool, detail: String) -> void:
@@ -20606,6 +20631,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 	elif type == "restore_rules_automation" and _from_peer == 1:
 		_rules_restored_in_sync = true    # #1873: the sync may still be rebuilding — keep this level
 		_apply_rules_automatic_agreed()   # the host re-sends the agreed level to a rejoined guest
+	elif type.ends_with("_new_board") and payload is Dictionary:
+		on_board_command(type, payload, _from_peer)   # New board online
 	elif type == "propose_rules_automation":
 		_on_rules_proposal(_from_peer)
 	elif type == "confirm_rules_automation":
@@ -22211,6 +22238,14 @@ func _init_game_phase_ui() -> void:
 	_start_game_button.pressed.connect(_on_start_game_pressed)
 	panel.add_child(_start_game_button)
 
+	_new_board_button = Button.new()
+	_new_board_button.name = "NewBoardButton"
+	_new_board_button.text = "New board"
+	_new_board_button.tooltip_text = "Lay another generated board of this theme. Only before any unit is deployed."
+	_new_board_button.focus_mode = Control.FOCUS_NONE
+	_new_board_button.pressed.connect(func() -> void: new_board())
+	panel.add_child(_new_board_button)
+
 	_game_phase_status_label = Label.new()
 	_game_phase_status_label.name = "GamePhaseStatus"
 	_game_phase_status_label.theme_type_variation = HouseStyle.CAPTION
@@ -22388,6 +22423,9 @@ func _deployment_gate_refuses_start() -> bool:
 		return true
 	var left := _units_still_on_tray(slot)
 	if left.is_empty():
+		if solo_ai_slots.is_empty():   # a hand-placed table (hot-seat, online); the guided solo deployment warns at its ✓
+			_table_warn_deployment(opr_army_manager.get_game_units_for_player(slot) if slot >= 0 \
+					else opr_army_manager.get_all_game_units())
 		_set_aside_offtable_ambush()
 		return false
 	var ai_side := false
@@ -22403,6 +22441,98 @@ func _deployment_gate_refuses_start() -> bool:
 			"Start refused — %d unit(s) still on the tray: %s. Deploy them first (%s)." % [
 				left.size(), _tray_names(left, 99), OPRApiClient.rules_cite(_solo_rules_system())], false)
 	return true
+
+
+## Warn and allow (29.11., #3864): why a hand-placed unit breaks deployment ("" = fine), in inches as the book measures:
+## fully within 12" of the own table edge (a catalogue style's zone instead when the table draws one), a Scout fully within
+## the band past that line and over the gap from enemy units that are not Scouts. A player-drawn zone is not checked.
+func table_deploy_break(gu: GameUnit) -> String:
+	var slot := int(gu.unit_properties.get("player_id", 1))
+	var flipped := terrain_overlay != null and bool(terrain_overlay.deployment_colors_flipped)
+	var neg_z := (slot == 1) != flipped
+	if not solo_ai_slots.is_empty() and solo_controller != null and slot == solo_controller.human_slot:
+		neg_z = _solo_human_zone_is_neg_z()
+	var scout := SoloController.unit_has_scout(gu)
+	if scout and SoloController.scout_gap_in() > 0.0:
+		for e in opr_army_manager.get_game_units_for_player(3 - slot):
+			var eu := e as GameUnit
+			if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_has_scout(eu) \
+					or SoloController.unit_in_reserve(eu) or _unit_is_off_table(eu, _table_rect()):
+				continue
+			var gap := solo_controller.nearest_melee_gap_in(gu, eu)
+			if gap <= SoloController.scout_gap_in():
+				return "stands %.1f\" from %s — Scouts deploy over %d\" from enemy units that are not Scouts" % [
+					gap, eu.get_name(), int(SoloController.scout_gap_in())]
+	var kind: int = terrain_overlay.current_deployment_type if terrain_overlay != null else 0
+	if kind == 2:   # terrain_overlay DeploymentType.CUSTOM
+		return ""
+	if kind == 3:   # DeploymentType.STYLE
+		for m in gu.get_alive_models():
+			var p: Vector3 = (m as ModelInstance).node.global_position / 0.0254
+			if not scout and not DeploymentCatalog.in_zone(terrain_overlay.style_zones(), 1 if neg_z else 2, Vector2(p.x, p.z)):
+				return "stands outside its deployment zone — units deploy fully within it"
+		return ""
+	var edge_in := _deploy_board_in().y / 2.0 * (-1.0 if neg_z else 1.0)
+	var far := 0.0
+	for m in gu.get_alive_models():
+		var mi := m as ModelInstance
+		far = maxf(far, absf(mi.node.global_position.z / 0.0254 - edge_in) + SoloController.model_base_radius_m(mi) / 0.0254)
+	var band := SoloController.scout_band_in() if scout else 0.0
+	if far <= 12.0 + band + 0.05:
+		return ""
+	if scout:
+		return "stands %.1f\" from P%d's table edge — Scouts deploy fully within %d\" past the 12\" zone" % [far, slot, int(band)]
+	return "stands %.1f\" from P%d's table edge — units deploy fully within 12\" of it" % [far, slot]
+
+
+## Warn and allow (29.11., #3864): a drop that puts a unit on the table for the first time this deployment and breaks the
+## order - one unit each in turn from the side that placed first (the roll-off winner, which may stand one unit ahead)
+## while the other still has units on its tray, or a Scout before every other unit is down (Scouts deploy after all
+## others). Counted from the table, so an online peer sees both sides.
+func _table_warn_deploy_order(moves: Array) -> void:
+	var trect := _table_rect()
+	for mv in moves:
+		var gu := UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)
+		if gu == null or _deploy_down.has(gu.unit_id) or _solo_is_ai_unit(gu) or _unit_is_off_table(gu, trect):
+			continue
+		_deploy_down[gu.unit_id] = true
+		var slot := int(gu.unit_properties.get("player_id", 1))
+		var cite := OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))
+		var waiting := _units_still_on_tray(-1).filter(func(u: GameUnit) -> bool: return not SoloController.unit_has_scout(u))
+		if SoloController.unit_has_scout(gu):
+			if not waiting.is_empty():
+				_warn_table_rule("⚠ %s is a Scout placed while %d other unit(s) are still on the trays — Scouts deploy after all others (%s); it stands" % [
+					gu.get_name(), waiting.size(), cite])
+			continue
+		var mine := _deployed_count(slot, trect)
+		var theirs := _deployed_count(3 - slot, trect)
+		if _deploy_first_slot == 0:   # the roll-off winner deploys first (an online peer may have seen the other side first)
+			_deploy_first_slot = 3 - slot if theirs > 0 else slot
+			_log_rule_event(BattleLog.Category.GENERAL, "Deployment: P%d places first — the roll-off winner; one unit each in turn from here (%s)" % [
+				_deploy_first_slot, cite])
+		var ahead := 1 if slot == _deploy_first_slot else 0   # the winner may stand one unit ahead, the other side never
+		if mine > theirs + ahead and waiting.any(func(u: GameUnit) -> bool: return int(u.unit_properties.get("player_id", 1)) != slot):
+			_warn_table_rule("⚠ P%d places %s with %d units down to P%d's %d — players alternate placing one unit each (%s); it stands" % [
+				slot, gu.get_name(), mine, 3 - slot, theirs, cite])
+
+
+## Units of `slot` standing on the table for the deployment's turn order (Scouts, reserves and joined heroes not counted).
+func _deployed_count(slot: int, trect: Rect2) -> int:
+	return opr_army_manager.get_game_units_for_player(slot).filter(func(u: GameUnit) -> bool:
+		return u.get_alive_count() > 0 and not u.is_attached() and not SoloController.unit_has_scout(u) \
+			and not SoloController.unit_in_reserve(u) and not _unit_is_off_table(u, trect)).size()
+
+
+## The warning line of `table_deploy_break` for each unit in `units` that breaks deployment (the placement stands).
+func _table_warn_deployment(units: Array) -> void:
+	for u in units:
+		var gu := u as GameUnit
+		if gu == null or gu.get_alive_count() <= 0 or _solo_is_ai_unit(gu) or (gu.has_method("is_attached") and gu.is_attached()) \
+				or SoloController.unit_in_reserve(gu) or _unit_is_off_table(gu, _table_rect()):
+			continue
+		var why := table_deploy_break(gu)
+		if not why.is_empty():
+			_warn_table_rule("⚠ %s %s (%s); it stands" % [gu.get_name(), why, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))])
 
 
 ## Start-Game / Ready button pressed. Single-player: start play now. Multiplayer: toggle THIS player's
@@ -22424,6 +22554,8 @@ func _on_start_game_pressed() -> void:
 ## The game phase changed locally (single-player start, MP transition applied, or save/load). Re-derive
 ## the trail-chalk gate and refresh the button/status.
 func _on_game_phase_changed(phase: int) -> void:
+	_deploy_down.clear()   # a new deployment counts its placements afresh
+	_deploy_first_slot = 0
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
 	if phase == OPRArmyManager.GamePhase.PLAYING:
@@ -22557,6 +22689,8 @@ func _update_game_phase_ui() -> void:
 	if _start_game_button == null:
 		return
 	var playing := opr_army_manager != null and not opr_army_manager.is_deployment_phase()
+	if _new_board_button != null:
+		_new_board_button.visible = not playing and not generated_board().is_empty()
 	if playing:
 		_start_game_button.visible = false
 		if _game_phase_status_label != null:
@@ -22645,6 +22779,8 @@ func _on_unit_moved() -> void:
 ## payload to models moved over 0.1", while drag_ended also fires on a plain click.
 func _on_units_dropped(moves: Array) -> void:
 	if opr_army_manager == null or opr_army_manager.is_deployment_phase():
+		if opr_army_manager != null and solo_ai_slots.is_empty():
+			_table_warn_deploy_order(moves)   # a hand-placed table (hot-seat, online); the guided solo deployment hands over
 		return
 	for mv in moves:
 		if CoreActivation.take_push_drop(self, mv):   # step 29e-1: the push spot is the drop, not a move of that unit
@@ -22657,6 +22793,9 @@ func _on_units_dropped(moves: Array) -> void:
 		var unit := UnitUtils.get_game_unit((mv as Dictionary).get("node") as Node3D)
 		if unit != null:
 			_sync_unit_property(unit, "moved_round", opr_army_manager.current_round)   # MP: the other table's AI shoots at a unit that moved
+			# Ruling R2 (3.6.1 not-moved rules, from epoch 110): a player's own drag is a move in that unit's own activation.
+			# A push / a place after a push / a fall returned above; the core stamps every move it executes itself.
+			_sync_unit_property(unit, "act_moved_round", opr_army_manager.current_round)
 	await _solo_human_strafing(moves)
 
 
@@ -22714,7 +22853,86 @@ func _lay_generated_board(record: Dictionary) -> bool:
 	_board_record = record.duplicate()
 	if not _board_record.has("layout"):
 		_board_record["layout"] = JSON.stringify(layout)
+	_update_game_phase_ui()   # the New board button shows with a board
 	return _board_look != null
+
+
+## Maintainer ruling 29.11.: "New board" at the table lays another board of the standing generated board's theme, only
+## before any unit is deployed (units on their trays are fine). "" = it may, else the reason the button gives.
+func new_board_refusal() -> String:
+	if generated_board().is_empty() or not _board_record.has("id"):
+		return "New board needs a generated board on the table"
+	if opr_army_manager == null or not opr_army_manager.is_deployment_phase():
+		return "A new board only before any unit is deployed — the battle has begun"
+	var trect := _table_rect()
+	for u in opr_army_manager.get_all_game_units():
+		var gu := u as GameUnit
+		if gu != null and gu.get_alive_count() > 0 and not _unit_is_off_table(gu, trect):
+			return "A new board only before any unit is deployed — %s stands on the table" % gu.get_name()
+	return ""
+
+
+## New board, the button's door. Solo and hot-seat lay a fresh board of the same theme at once; one line names its code.
+func new_board() -> bool:
+	var why := new_board_refusal()
+	if not why.is_empty():
+		_show_toast(why)
+		return false
+	var record := GeneratedBoard.random(str(_board_record["id"]))
+	if not record.is_empty() and network_manager != null and network_manager.is_multiplayer_active():
+		record["layout"] = JSON.stringify((ClassDB.instantiate("NmlCore") as Object).call(
+			"boardgen_layout_themed", int(record["seed"]), str(record["theme"])))   # the peer's layout fallback
+		_new_board_asked = record
+		network_manager.send_command("propose_new_board", {"board": record})
+		_show_toast("New board %s: waiting for the other player to agree" % GeneratedBoard.code(record))
+		return true
+	if record.is_empty() or not _lay_generated_board(record):
+		_show_toast("No new board could be made")
+		return false
+	_log_rule_event(BattleLog.Category.GENERAL, "New board: %s" % GeneratedBoard.code(record))
+	return true
+
+
+## New board online, the live commands (main's network door dispatches them here): a proposal is refused unasked when this
+## table may not (a unit deployed), else its player is asked; a confirm lays the asked board and compares the digest the
+## other table laid; a decline keeps the board. Each table writes its own line.
+func on_board_command(type: String, payload: Dictionary, from_peer: int) -> void:
+	if type == "propose_new_board":
+		var why := new_board_refusal()
+		if not why.is_empty():
+			network_manager.send_command("decline_new_board", {"why": why})
+			return
+		var rec: Dictionary = payload.get("board", {})
+		var card := PromptCard.new("Lay a new board?", "%s asks for a new board (%s). Both must agree; the board on the table goes." % [
+			_peer_display_name(from_peer), GeneratedBoard.code(rec)], "Agree", "Not now")
+		add_child(card)
+		answer_new_board(bool(await card.answer(false)), rec, from_peer)
+	elif type == "confirm_new_board" and not _new_board_asked.is_empty():
+		var rec := _new_board_asked
+		_new_board_asked = {}
+		_lay_generated_board(rec)
+		var theirs := str(payload.get("digest", ""))
+		battle_log.log_event(BattleLog.Category.GENERAL, ("New board: %s (agreed by both players)" % GeneratedBoard.code(rec))
+			if theirs == str(rec.get("digest", "")) else "⚠ New board %s: the other table laid digest %s, this one %s" % [
+				GeneratedBoard.code(rec), theirs, str(rec.get("digest", ""))])
+	elif type == "decline_new_board":
+		_new_board_asked = {}
+		battle_log.log_event(BattleLog.Category.GENERAL, "%s — the board stays" % str(payload.get("why", "Not agreed")))
+
+
+## New board online: this table's answer to the other table's proposal `record`. Agree lays it through the join's door (the
+## digest check, the layout fallback) and confirms with the digest laid; Not now declines.
+func answer_new_board(accept: bool, record: Dictionary, from_peer: int) -> void:
+	if not accept:
+		network_manager.send_command("decline_new_board", {"why": "%s did not agree" % PlayerIdentity.display_name(
+			network_manager.player_names.get(network_manager.get_my_peer_id(), ""), network_manager.get_my_peer_id())})
+		battle_log.log_event(BattleLog.Category.GENERAL, "New board not agreed — the board stays")
+		return
+	restore_generated_board(record)
+	var laid := generated_board()
+	network_manager.send_command("confirm_new_board", {"digest": str(laid.get("digest", ""))})
+	battle_log.log_event(BattleLog.Category.GENERAL, "New board: %s (agreed by both players, asked by %s)" % [
+		GeneratedBoard.code(laid), _peer_display_name(from_peer)])
 
 
 ## GEN-10: a load or a join lays the board its table block carries, or takes a standing board away ({}). Without

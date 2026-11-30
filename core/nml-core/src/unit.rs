@@ -153,6 +153,9 @@ pub struct Ctx {
     /// MOR-09 Valiant: the Valiant-family share of `morale_bonus`, stamp-only;
     /// the band gate removes exactly this part (0 for a plain Banner unit).
     pub valiant_bonus: i64,
+    /// Army books 3.6.1 (from `EPOCH_110_EDITION_361`): the unit carries an Enhanced form of the Valiant family (Enhanced
+    /// Valiant / Hold the Line / Hive Bond: "always +1 ... instead of only while not moved"), so a move never takes the share out.
+    pub valiant_always: bool,
     /// `EPOCH_75_TABLE_FIXES`: the "Bravery Aura" share of `morale_bonus`, stamp-only; it has no
     /// shooting/melee qualifier, so a test any other rule forced keeps it (main.gd's cause branch).
     pub bravery_bonus: i64,
@@ -275,6 +278,10 @@ pub struct Ctx {
     /// through `resolve_melee_leg`'s `screened_melee` gate
     /// (`EPOCH_22_SCREENED_MELEE`); the shooting leg never reads it.
     pub stealth_alias_applies_charged: bool,
+    /// Army books 3.6.1 (`"unmoved": true` on the winning alias's `next` row, EPOCH_110_EDITION_361): the alias holds
+    /// while the unit has not activated and moved this round, at any range (Screened, Changebound, Machine-Fog, Empyrean
+    /// Spirit, Gloom-Mist). `ctx_live` folds it: unmoved opens the gap (`over_in` 0), moved drops the penalty.
+    pub stealth_alias_unmoved: bool,
     /// D-STEALTH (15.09., `EPOCH_60_GROUNDED_STEALTH`) — the winning alias is
     /// the terrain-conditional kind (`terrain_within_in > 0`, Grounded
     /// Stealth): the def builds AND the per-model within-1" read on the
@@ -337,6 +344,9 @@ pub struct Ctx {
     /// seams (`ctx_live` / `ctx_of_melee`) stamp it on the melee defender's context.
     pub guarded_charge_over_in: f64,
     pub ranged_shrouding: bool,
+    /// Army books 3.6.1 (`shroud_unmoved`): the shrouding holds only while the unit has not activated and moved this round;
+    /// `ctx_live` drops `ranged_shrouding` for a moved unit.
+    pub ranged_shroud_unmoved: bool,
     /// The clamp pair the three ranged reads share (dice.rs's volley,
     /// combat.rs's shoot_ev, sim.rs's sight_reach_in): the carried entry's
     /// own `range_penalty_in`/`floor_in` — the literal "Ranged Shrouding"
@@ -450,6 +460,9 @@ pub struct Ctx {
     /// from over this many inches (a strike-back rides 0.0, which never
     /// clears it — it did the charging). 0.0 = ungated.
     pub regen_gate_charge_in: f64,
+    /// Army books 3.6.1 (`"unmoved": true` on the Warding / Knightborn / Angelic Blessing `next` row): the 6+ leg holds while the
+    /// unit has not activated and moved this round, on any non-spell wound - the distance gates above no longer decide.
+    pub regen_gate_unmoved: bool,
     /// `EPOCH_82_IGNORE_BY_NAME` (table `_solo_ignore_group_key`): the folded ignore roll includes a rule of the group named
     /// Regeneration (the rule itself, Medical Training, a Regeneration Buff / Aura form). A bypass skips only THAT group's roll,
     /// so a unit whose ignore rules are all other names (Self-Repair, Resistance, Plaguebound, ...) still rolls bypassed wounds.
@@ -524,6 +537,9 @@ pub struct Ctx {
     /// volley builder add it into the member's `hit_mod`, and only when
     /// `sim::instinctive_applies` says the attacked unit IS the closest enemy.
     pub instinctive_hit_bonus: i64,
+    /// Army books 3.6.1 (EPOCH_110_EDITION_361): the attacked unit IS the closest enemy (`sim::instinctive_applies`, the
+    /// one closest-target reading), stamped at the volley and strike seams; read by the `closest` Surge aliases.
+    pub target_closest: bool,
     /// Rule name of the Instinctive entry ("" = none) and the live bonus applied at the volley seam (0 = not closest target).
     pub instinctive_name: &'static str,
     pub instinctive_applied: i64,
@@ -638,6 +654,9 @@ pub struct Ctx {
     /// SHO-19 / SHO-19b — the Versatile pick ignores the 9"/6" distance gate at
     /// `EPOCH_73_V36` (Versatile Expert, Enhanced Watchborn).
     pub versatile_no_gate: bool,
+    /// Army books 3.6.1 (`"closest": true` on a carried Versatile Attack row's `next`: Versatile Warrior, Watchborn, Vinci
+    /// Tech): the pick pays only against the closest enemy (`target_closest`) instead of over 9"/6" (`versatile_gate_open`).
+    pub versatile_closest: bool,
     /// A live `grants_rule: "AP(+1) when shooting"` (Piercing Shooting Mark).
     pub pierce_shooting_grant: bool,
     /// A live `grants_rule: "AP(+1) in melee"` (Piercing Fighting Mark).
@@ -832,10 +851,57 @@ pub struct Ctx {
     /// `State::round`, stamped by `ctx_live`; the stationary alias reads
     /// only while they differ (main.gd:5700-5701). Template default -1.
     pub moved_round: i64,
+    /// Lead ruling R2: `State::act_moved_round` (the unit's own-activation move), stamped by `ctx_live` beside `moved_round`.
+    pub act_moved_round: i64,
     pub round: i64,
 }
 
 impl Ctx {
+    /// Army-book edition 3.6.1 (`acts::EPOCH_110_EDITION_361`): the defensive army rules hold "as long as they haven't
+    /// activated and moved during their activation this round" instead of "when shot/charged from over 9"/6" away" - ONE
+    /// source for that test: the unit's last move made during its OWN activation (`act_moved_round`, lead ruling R2: a
+    /// consolidation in another unit's activation, a push or a fall does not count) is not this round.
+    pub fn unmoved_this_round(&self) -> bool {
+        self.act_moved_round != self.round
+    }
+
+    /// Army books 3.6.1 (`stealth_alias_unmoved`, stamped `moved_round` / `round`): the alias's gap test becomes the
+    /// unit's not-moved state - unmoved opens it at any range (`over_in` 0), moved drops the penalty. No-op otherwise.
+    pub fn fold_stealth_alias_unmoved(&mut self) {
+        if self.stealth_alias_unmoved {
+            if self.unmoved_this_round() {
+                self.stealth_alias_over_in = 0.0;
+            } else {
+                self.stealth_alias_penalty = 0;
+            }
+        }
+    }
+
+    /// Does the Versatile pick pay on an attack from `gap_in` (`gate_in` = the 9"/6" gate)? No gate (Expert, the Enhanced
+    /// forms), else 3.6.1's closest enemy for a `versatile_closest` bearer, else the old gap test.
+    pub fn versatile_gate_open(&self, gap_in: f64, gate_in: f64) -> bool {
+        self.versatile_no_gate || if self.versatile_closest { self.target_closest } else { gap_in > gate_in }
+    }
+
+    /// Does the Guarded family's +1 Defense open for an attack from `gap_in` (`gate_in` = its over-X gate)? Below 3.6.1
+    /// the gap must clear the gate; from it, the unit must not have activated and moved this round (any gap).
+    pub fn guarded_gap_open(&self, gap_in: f64, gate_in: f64) -> bool {
+        if rule_on(self.rules_epoch, crate::acts::EPOCH_110_EDITION_361) {
+            self.unmoved_this_round()
+        } else {
+            gap_in > gate_in
+        }
+    }
+
+    /// The Guarded line's reason: the old over-X gap, or (3.6.1) the unit's not-moved state.
+    pub fn guarded_why(&self, verb: &str, gate_in: f64) -> String {
+        if rule_on(self.rules_epoch, crate::acts::EPOCH_110_EDITION_361) {
+            "has not activated and moved this round".to_string()
+        } else {
+            format!("{verb} from over {}\"", gate_in as i64)
+        }
+    }
+
     /// Does a bypass (Bane, Rending, Unstoppable, ...) skip this unit's ignore roll? From `EPOCH_82_IGNORE_BY_NAME` only a roll of the
     /// group named Regeneration is skipped, so a unit whose ignore rules carry other names still rolls the bypassed wounds. Below it
     /// (and for a unit with no roll at all, where the answer changes nothing) the bypass skips the whole folded roll, as it always did.
@@ -850,6 +916,12 @@ impl Ctx {
             && self.regen_pending == 0
             && self.regen_feat == 0
             && ((self.regen_gate_over_in == 0.0 && self.regen_gate_charge_in == 0.0) || self.regen_gated.iter().any(|&g| g))
+    }
+
+    /// Is the Warding 6+ leg shut for a wound from `gap_in` (`gate_in` = the stamped gate)? Below 3.6.1 from within the gate;
+    /// from it (`regen_gate_unmoved`) whenever the unit has activated and moved this round, at any distance.
+    pub fn regen_gap_shut(&self, gap_in: f64, gate_in: f64) -> bool {
+        if self.regen_gate_unmoved { !self.unmoved_this_round() } else { gate_in > 0.0 && gap_in <= gate_in }
     }
 
     /// MOR-17a: is the stamped distance gate in force at this save moment? The gated rule alone (no `regen_gated` flag) always is, as it always was;
@@ -908,6 +980,7 @@ impl Ctx {
             stealth: d.stealth, stealth_most_models: d.stealth_most_models, stealth_grant: d.stealth_grant,
             stealth_alias_penalty: d.stealth_alias_penalty, stealth_alias_over_in: d.stealth_alias_over_in, stealth_alias_name: d.stealth_alias_name,
             stealth_alias_applies_charged: d.stealth_alias_applies_charged, stealth_alias_near_terrain: d.stealth_alias_near_terrain,
+            stealth_alias_unmoved: d.stealth_alias_unmoved,
             stationary_alias_penalty: d.stationary_alias_penalty, stationary_alias_over_in: d.stationary_alias_over_in,
             stationary_alias_name: d.stationary_alias_name,
             evasive: d.evasive, evasive_alias: d.evasive_alias, evasive_alias_name: d.evasive_alias_name,
@@ -942,8 +1015,8 @@ impl Ctx {
         (self.stealth, self.stealth_most_models, self.stealth_grant) = (d.stealth, d.stealth_most_models, d.stealth_grant);
         (self.stealth_alias_penalty, self.stealth_alias_over_in, self.stealth_alias_name) =
             (d.stealth_alias_penalty, d.stealth_alias_over_in, d.stealth_alias_name);
-        (self.stealth_alias_applies_charged, self.stealth_alias_near_terrain) =
-            (d.stealth_alias_applies_charged, d.stealth_alias_near_terrain);
+        (self.stealth_alias_applies_charged, self.stealth_alias_near_terrain, self.stealth_alias_unmoved) =
+            (d.stealth_alias_applies_charged, d.stealth_alias_near_terrain, d.stealth_alias_unmoved);
         (self.stationary_alias_penalty, self.stationary_alias_over_in, self.stationary_alias_name) =
             (d.stationary_alias_penalty, d.stationary_alias_over_in, d.stationary_alias_name);
         (self.evasive, self.evasive_alias, self.evasive_alias_name) = (d.evasive, d.evasive_alias, d.evasive_alias_name);
@@ -1055,6 +1128,12 @@ pub struct ShootProfile {
     pub surge: bool,
     /// SHO-18: the alias name that stamped `surge` ("" = the weapon's own Surge).
     pub surge_alias_rule: String,
+    /// Army books 3.6.1 (`"closest": true` on the alias's `next` row): the alias pays only when the attack goes at the
+    /// closest enemy (`Ctx::target_closest`) - a shot, or a charge in melee. False everywhere below the gate.
+    pub surge_closest: bool,
+    /// Army books 3.6.1: the Shred alias (Violent, Warbound, Infected, Destroyer) fires only against the closest enemy
+    /// (`Ctx::target_closest`); its Enhanced form (`shred_any_distance`) still fires always.
+    pub shred_closest: bool,
     /// SHO-18: the alias families fire only from the right distance (73+; false below).
     pub alias_gate: bool,
     pub rending: bool,
@@ -1544,6 +1623,12 @@ pub struct UnitStatic {
     /// `EPOCH_6_TABLE_RULES`): the menu keeps the gate, the recorded
     /// constant. Read only by `menu::candidates_tuned` — never recorded.
     pub hold_only: Option<bool>,
+    /// Army books 3.6.1 (`shroud_unmoved`): the melee shrouding (the charge-band cut) holds only while the unit has not
+    /// activated and moved this round (`gate::melee_shroud_charge_in`).
+    pub melee_shroud_unmoved: bool,
+    /// Core rules 3.6.1 Immobile ("may not move or be moved"; `"unmovable": true` on its `next` row): Mind Control and a
+    /// push never move this unit.
+    pub unmovable: bool,
     /// The `rules_epoch` this static was built under — carried for the
     /// readers that get no epoch of their own (`menu::holds_only`). 0 (the
     /// `Default`) is a hand-built static: every gate keeps its oldest leg.
@@ -2708,6 +2793,8 @@ struct PrimitiveHit {
     /// READ it instead of hard-coding it, `build_for`'s epoch-6 arm). 0 =
     /// the entry carries no such param.
     extra_wound_per_save_one: i64,
+    /// Army books 3.6.1 (`"closest": true` on a `next` row): the rule fires only against the closest enemy.
+    closest: bool,
 }
 
 /// Rules 3.6 (DAT-12b-fix): an EXPLICIT `over_in: 0` on an entry means "no
@@ -2754,6 +2841,7 @@ fn rules_of_primitive(reg: &mut Registries, p: &Profile, primitive: &str) -> Vec
                     over_in: e.param_f("over_in", 9.0),
                     save_fail_max: e.param_i("save_fail_max", 0).max(e.param_i("extra_wound_save_low", 0)),
                     extra_wound_per_save_one: e.param_i("extra_wound_per_save_one", 0),
+                    closest: e.param_b("closest"),
                 });
             }
         }
@@ -3060,6 +3148,19 @@ fn morale_rating_stamp(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> i
         best = best.max(morale_rating_of(reg, p, hero));
     }
     best
+}
+
+/// Army books 3.6.1: does the unit's shrouding hold only while it has not activated and moved this round? True when a carried
+/// Shrouding-primitive row says `unmoved` and no carried row of the family says "always" (an Enhanced form's `next` row
+/// carries no `unmoved`).
+fn shroud_unmoved(reg: &mut Registries, p: &Profile) -> bool {
+    let map = reg.rules_for(&p.game_system);
+    let rows: Vec<bool> = p.special_rules.iter().chain(p.item_grants.iter()).filter_map(|raw| {
+        map.lookup(&p.faction_folder, &base_rule_name(raw))
+            .filter(|e| matches!(e.primitive.as_deref(), Some("Ranged Shrouding") | Some("Melee Shrouding")))
+            .map(|e| e.param_b("unmoved"))
+    }).collect();
+    rows.iter().any(|&u| u) && rows.iter().all(|&u| u)
 }
 
 /// `AiActRecorder._melee_shroud_params` act_recorder.gd:276-295 — the named rule
@@ -3447,7 +3548,7 @@ fn regen_targets(
             // their own key; below 73 the entry's recorded 4+ stands.
             let gated = matches!(
                 n.as_str(),
-                "Warding" | "Knightborn" | "Angelic Blessing" | "Enhanced Knightborn"
+                "Warding" | "Knightborn" | "Angelic Blessing" | "Enhanced Knightborn" | "Enhanced Warding"
             );
             let spell = if gated && rule_on(rules_epoch, EPOCH_73_V36) {
                 e.param_i("ignore_target_spell_v36", e.param_i("ignore_target_spell", normal))
@@ -3804,6 +3905,8 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         };
     trace_stamp(trace73 && stealth_alias_penalty != 0, "stealth-alias-stamp", "Stealth",
         &format!("{}: Stealth alias stamped -{} to hit", p.name, stealth_alias_penalty));
+    let stealth_alias_unmoved = stealth_alias_penalty > 0
+        && reg.rules_for(&p.game_system).lookup(&p.faction_folder, stealth_alias_name).is_some_and(|e| e.param_b("unmoved"));
     // WAVE 3 — the family's DATA-ALIAS amounts, gated on the FROZEN
     // `EPOCH_6_TABLE_RULES`: an `rules_epoch: 5` record (the Gen-3 fleet's
     // window) reads zeros and replays byte-exact; the stamp IS the gate.
@@ -3991,13 +4094,20 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         let map = reg.rules_for(&p.game_system);
         p.special_rules.iter().chain(p.item_grants.iter()).any(|raw| {
             let n = base_rule_name(raw);
-            (n == "Versatile Expert" || n == "Enhanced Watchborn")
+            (n == "Versatile Expert" || n == "Enhanced Watchborn" || n == "Enhanced Versatile Warrior")
                 && map.lookup(&p.faction_folder, &n).is_some_and(|e| e.param_b("no_gate_v36"))
         })
     };
     // EPOCH_96_PARITY_BATCH: Enhanced Vinci Tech on a Vinci Tech bearer makes the one pick "always".
     let versatile_no_gate = versatile_no_gate || (rule_on(rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH)
         && unit_rule_active(reg, p, "Enhanced Vinci Tech") && unit_rule_active(reg, p, "Vinci Tech"));
+    let versatile_closest = {
+        let map = reg.rules_for(&p.game_system);
+        p.special_rules.iter().chain(p.item_grants.iter()).any(|raw| {
+            map.lookup(&p.faction_folder, &base_rule_name(raw))
+                .is_some_and(|e| e.primitive.as_deref() == Some("Versatile Attack") && e.param_b("closest"))
+        })
+    };
     let evasive_on = most_models_family_on(p, "Evasive", rules_epoch) || !evasive_boost.is_empty();
     trace_stamp(trace73 && evasive_on, "evasive-stamp",
         if evasive_boost.is_empty() { "Evasive" } else { evasive_boost },
@@ -4012,6 +4122,10 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         morale_bonus,
         morale_rating,
         valiant_bonus,
+        valiant_always: rule_on(rules_epoch, crate::acts::EPOCH_110_EDITION_361)
+            && ["Enhanced Valiant", "Enhanced Hold the Line", "Enhanced Hive Bond"].iter().any(|n| {
+                has_special_rule(&p.special_rules, n) && reg.rules_for(&p.game_system).lookup(&p.faction_folder, n).is_some()
+            }),
         bravery_bonus,
         tough: unit_rating(&p.special_rules, "Tough").max(1),
         models: 1, // placeholder; `_ctx_of` always writes the snapshot's alive
@@ -4071,6 +4185,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         stealth_alias_over_in,
         stealth_alias_name,
         stealth_alias_applies_charged,
+        stealth_alias_unmoved,
         // D-STEALTH — the terrain gate rides the FROZEN `EPOCH_60_GROUNDED_STEALTH`:
         // below 57 the stamp stays false and the def builds never consult a
         // terrain read (the old unconditional fold replays byte-exact).
@@ -4109,6 +4224,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         guarded_name,
         guarded_charge_over_in: 0.0,
         ranged_shrouding: ranged_shroud.is_some(),
+        ranged_shroud_unmoved: ranged_shroud.is_some() && shroud_unmoved(reg, p),
         ranged_shroud_penalty_in: ranged_shroud.map_or(SHROUD_RANGE_PENALTY_IN, |s| s.1[0]),
         ranged_shroud_floor_in: ranged_shroud.map_or(SHROUD_FLOOR_IN, |s| s.1[1]),
         ranged_shroud_name: ranged_shroud.map_or("", |s| s.0),
@@ -4121,6 +4237,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         held: false,
         // Wave 4 (port-entrenched) — the table's own default (never moved).
         moved_round: -1,
+        act_moved_round: -1,
         round: 0,
         // Wave 4 (port-quick-readjustment) — the opt-out stamped off the
         // NAME's own registry param (see Ctx::quick_readjustment), only
@@ -4191,6 +4308,12 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         regen_feat: regen_targets.6,
         regen_feat_spent: "",
         regen_gate_over_in: regen_targets.4,
+        regen_gate_unmoved: {
+            let map = reg.rules_for(&p.game_system);
+            ["Warding", "Knightborn", "Angelic Blessing"].iter().any(|n| {
+                has_special_rule(&p.special_rules, n) && map.lookup(&p.faction_folder, n).is_some_and(|e| e.param_b("unmoved"))
+            })
+        },
         regen_gate_charge_in: regen_targets.5,
         regen_named: regen_targets.7,
         regen_groups: regen_targets.8 .0,
@@ -4204,6 +4327,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         death_hits_per_kill: death_hits_per_kill(reg, p),
         self_destruct_rating: self_destruct_rating(reg, p),
         instinctive_hit_bonus,
+        target_closest: false,
         instinctive_name: if instinctive_hit_bonus > 0 { "Instinctive" } else { "" },
         instinctive_applied: 0,
         spot_hit_note: 0,
@@ -4235,6 +4359,7 @@ fn ctx_for(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Ctx {
         versatile_latched: false,
         versatile_defer: false,
         versatile_no_gate,
+        versatile_closest,
         pierce_shooting_grant: false,
         pierce_melee_grant: false,
         pierce_assault_grant: false,
@@ -4297,9 +4422,12 @@ fn stamp(
     }
     // 2. Ferocious = Surge on every weapon, EXACT match (ai_ev.gd:218-224).
     if p.special_rules.iter().any(|r| r.trim() == "Ferocious") {
+        // Army books 3.6.1: the row's `closest` (its `next` edition) reaches the hard-coded name too.
+        let closest = reg.rules_for(&p.game_system).lookup(&p.faction_folder, "Ferocious").is_some_and(|e| e.param_b("closest"));
         for sp in shoot.iter_mut() {
             sp.surge = true;
             sp.surge_alias_rule = "Ferocious".into();
+            sp.surge_closest = closest;
         }
     }
     // 3. Surge-family data aliases (ai_ev.gd:225-249). `extra_attack`
@@ -4341,7 +4469,7 @@ fn stamp(
         let printed_low = if rule_on(rules_epoch, EPOCH_50_SURGE_LOW) {
             let map = reg.rules_for(&p.game_system);
             map.lookup(&p.faction_folder, &hit.name)
-                .map(|e| (e.param_i("surge_low", 6), e.param_f("over_in", -1.0)))
+                .map(|e| (e.param_i("surge_low", 6), e.param_f("over_in", -1.0), e.param_b("closest")))
         } else {
             None
         };
@@ -4365,7 +4493,8 @@ fn stamp(
                     // `surge_low` 6, no wider window — pays at any range from
                     // 73. Below 73 only the widened 5s window carries the
                     // sentinel, and every recorded corpus replays.
-                    if let Some((low, over)) = printed_low {
+                    if let Some((low, over, closest)) = printed_low {
+                        sp.surge_closest = closest;
                         if low < 6 {
                             sp.surge_low = low;
                         }
@@ -4376,7 +4505,7 @@ fn stamp(
                 }
             }
         }
-        if let Some((low, _)) = printed_low {
+        if let Some((low, _, _)) = printed_low {
             if low < 6 {
                 // Rules-must-log: the widened window names its threshold
                 // ("Great Sergeant: Surge on 5+"), the move-band folds' shape.
@@ -4419,6 +4548,10 @@ fn stamp(
             if sp.surge {
                 sp.surge_low = low;
                 sp.surge_over_in = over;
+                // 3.6.1: the Enhanced form ("always") drops the base alias's closest-target condition.
+                if rule_on(rules_epoch, crate::acts::EPOCH_73_V36) && hit.over_in == 0.0 {
+                    sp.surge_closest = false;
+                }
             }
         }
     }
@@ -4484,6 +4617,7 @@ fn stamp(
                 .any(|h| facet_applies(h.melee_only, h.shooting_only, sp.range))
         {
             sp.shred_alias = true;
+            sp.shred_closest = shred_hits.iter().any(|h| h.closest && facet_applies(h.melee_only, h.shooting_only, sp.range));
             sp.shred_name = shred_enhanced.clone()
                 .or_else(|| shred_hits.iter().find(|h| facet_applies(h.melee_only, h.shooting_only, sp.range)).map(|h| h.name.clone()))
                 .unwrap_or_default();
@@ -6532,7 +6666,12 @@ fn stamp_conditional_ap(
     let mut unit_specs: Vec<(String, CondAp)> = Vec::new();
     for r in &p.special_rules {
         let base = base_rule_name(r);
+        // Army books 3.6.1: the carried Enhanced form ("always") replaces its base's closest-target leg - never both.
+        let enhanced = has_exact_rule(&p.special_rules, &format!("Enhanced {base}"));
         if let (Some(c), _) = cond_ap_of(reg, p, &base) {
+            if enhanced && c.condition == "closest" {
+                continue;
+            }
             unit_specs.push((base, hold_gate(c)));
         }
     }
@@ -6688,7 +6827,8 @@ fn stamp_conditional_ap_named(
                     }
                 }
             }
-            "Piercing Warrior" => {
+            // Army books 3.6.1: a `closest` row is the generic pass's live spec; the two 3.6.0 legs stand down.
+            "Piercing Warrior" if e.param_s("condition") != "closest" => {
                 for sp in shoot.iter_mut().chain(melee.iter_mut()) {
                     sp.cond_ap.push(CondAp {
                         ap_bonus: ap,
@@ -7909,7 +8049,8 @@ impl UnitStatic {
                 }
                 match n.as_str() {
                     "Piercing Hunter" => {} // live off the generic pass at every epoch — no delta
-                    "Havocbound" if !havoc_boosted => {
+                    // Army books 3.6.1: a `closest` row is the generic pass's live spec; the two 3.6.0 legs stand down.
+                    "Havocbound" if !havoc_boosted && e.param_s("condition") != "closest" => {
                         live.push(CondAp {
                             ap_bonus: ap,
                             condition: "on_charge".into(),
@@ -7934,7 +8075,7 @@ impl UnitStatic {
                             ..Default::default()
                         });
                     }
-                    "Enhanced Havocbound" if has_exact_rule(&p.special_rules, e.param_s("upgrades")) => {
+                    "Enhanced Havocbound" | "Enhanced Piercing Warrior" if has_exact_rule(&p.special_rules, e.param_s("upgrades")) => {
                         // Wave 4 — the always leg, the entry's own `upgrades`
                         // coupling ("If this model has Havocbound"); the
                         // volley's and the strike's named cond_ap lines log.
@@ -8272,6 +8413,9 @@ impl UnitStatic {
             fortified_boost_name: fa.boost_name,
             morale_family: banner_family_name(reg, p, rules_epoch),
             hold_only,
+            melee_shroud_unmoved: shroud_unmoved(reg, p),
+            unmovable: (has_special_rule(&p.special_rules, "Immobile") || has_special_rule(&p.item_grants, "Immobile"))
+                && reg.rules_for(&p.game_system).lookup(&p.faction_folder, "Immobile").is_some_and(|e| e.param_b("unmovable")),
             rules_epoch,
             shoot,
             melee,

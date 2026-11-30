@@ -54,9 +54,13 @@ func _ready() -> void:
 		get_tree().change_scene_to_file("res://scenes/main.tscn")
 		return
 	theme = ThemeManager.get_current_theme()
+	HouseStyle.backdrop_blur = true   # the menu's sheets blur the scene behind them (sheets 05, 08, 09); not at the table
+	tree_exiting.connect(func() -> void: HouseStyle.backdrop_blur = false)
 	view = MenuView.new()
 	view.name = "SafeArea"
 	add_child(view)
+	if get_tree().current_scene == self:
+		view.hold_for_arrival()   # sheet 10: the boot picture's wordmark stays up until the scene fades in
 	_add_boot_cover()
 	continue_btn = view.buttons.ContinueBtn
 	start_battle_btn = view.buttons.StartBattleBtn
@@ -179,7 +183,7 @@ func _on_settings_pressed() -> void:
 			choices.add_item(title)
 		choices.select(MenuDiorama.Battlefield.BIOMES.find(diorama.biome))
 		choices.custom_minimum_size.x = _settings.ROW_FRAME_W
-		_settings._page("Display").add_child(_settings._as_row(choices, "Menu background", _settings.HELP["Menu background"]))
+		_settings._page("Graphics").add_child(_settings._as_row(choices, "Menu background", _settings.HELP["Menu background"]))
 		choices.item_selected.connect(func(index: int) -> void:
 			diorama.set_biome(MenuDiorama.Battlefield.BIOMES[index])
 			var config := ConfigFile.new()

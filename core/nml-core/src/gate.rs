@@ -97,14 +97,16 @@ pub(crate) fn charge_band_in(state: &State, statics: &[UnitStatic], attacker: us
     let bands = &state.bands[attacker];
     let (_, rush_in) = crate::sim::live_bands_of(statics, state, attacker);
     let band = bands.charge.map_or(rush_in, |c| c + rush_in - bands.rush);
-    melee_shroud_charge_in(band, state, victim)
+    melee_shroud_charge_in(band, state, statics, victim)
 }
 
 /// `BattleSim._melee_shroud_charge_in_plain` battle_sim.gd:1572-1576 — an absent
 /// pair means the victim carries no rule of the family, so the reach is the raw
 /// band.
-pub(crate) fn melee_shroud_charge_in(rush_in: f64, state: &State, victim: usize) -> f64 {
-    match state.shroud[victim] {
+pub(crate) fn melee_shroud_charge_in(rush_in: f64, state: &State, statics: &[UnitStatic], victim: usize) -> f64 {
+    // Army books 3.6.1: a moved unit's shrouding is gone for the round (`UnitStatic::melee_shroud_unmoved`).
+    let moved = statics.get(state.roster.profile[victim]).is_some_and(|u| u.melee_shroud_unmoved) && state.act_moved_round[victim] == state.round;
+    match state.shroud[victim].filter(|_| !moved) {
         None => rush_in,
         Some([pen, floor]) => shrouded_reach(rush_in, pen, floor),
     }

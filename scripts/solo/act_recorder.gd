@@ -216,7 +216,7 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## endpoints and Melee Shrouding band, Counter / Destructive / Piercing Hunter in melee) are stamped 92 with EPOCH_92_MELEE_CAUSES.
 ## The AI skirting Dangerous ground (a plain move's goal read and the sideways re-plan), the 3.6 faction folders resolving their rules
 ## and the volley's spell rider switched off are stamped 93 with EPOCH_93_DANGER_RULES_RIDER.
-static var rules_epoch: int = 109
+static var rules_epoch: int = 110
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are
@@ -341,6 +341,8 @@ const EPOCH_106_CORE_TIERS := 106
 ## The core's `EPOCH_107_RUIN_LEDGES` (acts.rs, plan step 27-pre-R): from it a free ruin's floors are ledges to the core's
 ## move check. Nothing in the table gates on it; it mirrors the core's constant for the tests.
 const EPOCH_107_RUIN_LEDGES := 107
+## The core's `EPOCH_110_EDITION_361` (acts.rs): from it the ledger carries `act_moved_round` (ruling R2).
+const EPOCH_110_EDITION_361 := 110
 const SPAWN_PROFILES_EPOCH := 8
 
 static var _max := 5000
@@ -1186,6 +1188,11 @@ static func _ledger_of(u: GameUnit) -> Dictionary:
 	var moved_round := int(u.unit_properties.get("moved_round", -1))
 	if rules_epoch >= EPOCH_73_V36 and moved_round != -1:
 		ledger["moved_round"] = moved_round
+	# Lead ruling R2 (EPOCH_110_EDITION_361): the round of the unit's last move in its OWN activation (the core's stamp,
+	# landed by CoreActivation) - the not-moved rules of the 3.6.1 books read it, not moved_round.
+	var act_moved := int(u.unit_properties.get("act_moved_round", -1))
+	if rules_epoch >= EPOCH_110_EDITION_361 and act_moved != -1:
+		ledger["act_moved_round"] = act_moved
 	var markers := 0
 	for e in RulesRegistry.unit_rules_of_primitive(u, "Growth Markers"):
 		var rn := str((e as Dictionary)["name"]).to_snake_case()

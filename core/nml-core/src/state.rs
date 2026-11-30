@@ -597,6 +597,10 @@ pub struct State {
     /// (main.gd:7786): the round of this unit's last EXECUTED move, -1 for
     /// never; the `hit_and_run_round` shape (self-clears by comparison).
     pub moved_round: Vec<i64>,
+    /// Army books 3.6.1 (lead ruling R2): the round of the unit's last move made DURING ITS OWN ACTIVATION (`moved_round`
+    /// counts every executed move; a consolidation in another unit's activation, a push or a fall does not count here).
+    /// -1 for never. Read by `Ctx::unmoved_this_round` from `EPOCH_110_EDITION_361`.
+    pub act_moved_round: Vec<i64>,
     /// Wave 4 — `unit_properties["delayed_action_round"]`
     /// (`SoloController.DELAYED_ACTION_STAMP`, solo_controller.gd:7950): the
     /// round this carrier already spent its once-per-round Pass Turn in, -1 for

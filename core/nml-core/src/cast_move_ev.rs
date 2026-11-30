@@ -93,7 +93,7 @@ fn charge_usage(
     let bands = &state.bands[i];
     let (_, rush_live) = live_bands_of(statics, state, i);
     let band = bands.charge.map_or(rush_live, |c| c + rush_live - bands.rush);
-    if gap_in > crate::gate::melee_shroud_charge_in(band + m.rush_in, state, e) {
+    if gap_in > crate::gate::melee_shroud_charge_in(band + m.rush_in, state, statics, e) {
         return 0.0;
     }
     let mut sc = Scratch::default();

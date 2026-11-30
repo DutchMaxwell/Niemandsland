@@ -548,10 +548,14 @@ pub fn cond_met(c: &CondAp, t: &CondApTarget, is_charging: bool, dist_in: f64, m
         "ranged_within" => !melee && c.within_in > 0.0 && dist_in >= 0.0 && dist_in <= c.within_in,
         "over_half_range" => !melee && t.weapon_range_in > 0.0 && dist_in >= 0.0 && dist_in > t.weapon_range_in / 2.0,
         "def_5_6" => t.defense >= 5,
+        // Army books 3.6.1 (Fragment): the target's Defense value is 4+, 5+ or 6+.
+        "def_4_6" => t.defense >= 4,
         "above_half_strength" => t.above_half_strength,
         "shaken_or_fatigued" => t.shaken_or_fatigued,
         // Rules 3.6 (SHO-09b): MOST of the target's models stand within 1" of terrain.
         "near_terrain" => t.near_terrain,
+        // Army books 3.6.1 (Havocbound, Piercing Warrior): the model shoots / charges the closest valid target.
+        "closest" => t.attacker_closest && (!melee || is_charging),
         _ => false,
     }
 }
@@ -574,6 +578,8 @@ pub struct CondApTarget {
     pub shaken_or_fatigued: bool,
     /// Rules 3.6 (SHO-09b): MOST of the target's models stand within 1" of terrain.
     pub near_terrain: bool,
+    /// Army books 3.6.1: the ATTACKER goes at the closest enemy (`Ctx::target_closest`), read by `closest`.
+    pub attacker_closest: bool,
 }
 
 impl CondApTarget {
@@ -587,6 +593,7 @@ impl CondApTarget {
             above_half_strength: def.above_half_strength,
             shaken_or_fatigued: def.shaken_or_fatigued,
             near_terrain: def.near_terrain,
+            attacker_closest: false,
         }
     }
 }
@@ -594,7 +601,7 @@ impl CondApTarget {
 /// [`conditional_ap_bonus_vs`] without a weapon range: the melee leg and the
 /// granted conditions, whose legs never measure one.
 pub fn conditional_ap_bonus(c: &CondAp, target_tough: i64, target_defense: i64, is_charging: bool, dist_in: f64, melee: bool) -> i64 {
-    let t = CondApTarget { tough: target_tough, defense: target_defense, weapon_range_in: 0.0, shooter_held: false, above_half_strength: false, shaken_or_fatigued: false, near_terrain: false };
+    let t = CondApTarget { tough: target_tough, defense: target_defense, weapon_range_in: 0.0, shooter_held: false, above_half_strength: false, shaken_or_fatigued: false, near_terrain: false, attacker_closest: false };
     conditional_ap_bonus_vs(c, &t, is_charging, dist_in, melee)
 }
 
@@ -604,9 +611,11 @@ pub fn cond_ap_why(condition: &str) -> &'static str {
     match condition {
         "over_half_range" => " (target beyond half the weapon's range)",
         "def_5_6" => " (target defends on 5+ or 6+)",
+        "def_4_6" => " (target defends on 4+ to 6+)",
         "above_half_strength" => " (target is above half strength)",
         "shaken_or_fatigued" => " (target is Shaken or Fatigued)",
         "near_terrain" => " (target stands within 1\" of terrain)",
+        "closest" => " (the closest enemy)",
         _ => "",
     }
 }
@@ -771,7 +780,7 @@ pub fn profile_ev(
     // --- Versatile Attack (ai_ev.gd:361-368) ---
     let mut versatile_ap = 0;
     let gate_in = if melee { charge_gate_in(att.rules_epoch) } else { LONG_RANGE_IN };
-    let versatile_over = att.versatile_no_gate || dist_in > gate_in;
+    let versatile_over = att.versatile_gate_open(dist_in, gate_in);
     if p.versatile_attack && versatile_over && (!melee || charging) {
         let choose_def = shielded_defense(def.defense, def.shielded_bonus(), def.def_floor());
         // EPOCH_38_WATCHBORN_LATCH — a latched activation pick rides the Ctx
@@ -879,7 +888,7 @@ pub fn profile_ev(
         !pierce
             && def.guarded
             && guarded_over_in > 0.0
-            && dist_in > guarded_over_in
+            && def.guarded_gap_open(dist_in, guarded_over_in)
             && !def.sturdy_boost_gates_guarded,
         def.def_floor(),
     );

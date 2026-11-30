@@ -31,8 +31,9 @@ func _assert_layout(window: Vector2i) -> float:
 	var card: Control = dialog._biome_buttons.values()[0]
 	var card_aspect := card.size.x / card.size.y
 	var hero_aspect := dialog._hero.size.x / dialog._hero.size.y
-	if dialog._grid.columns == 6:   # one row of tall cards (step 83, sheet 03): the picture is at least 150 px high
-		assert_float(dialog._cards[0].size.y).override_failure_message("%s: picture %d px" % [window, int(dialog._cards[0].size.y)]).is_greater_equal(150.0)
+	if dialog._grid.columns == 6:   # one row of tall cards (step 83, sheet 03): the picture keeps its floor
+		assert_float(dialog._cards[0].size.y).override_failure_message("%s: picture %d px" % [window, int(dialog._cards[0].size.y)]) \
+			.is_greater_equal(TableSizeDialog.SIX_PHOTO_H)
 	else:
 		assert_float(card_aspect).override_failure_message("%s: biome card %.2f:1" % [window, card_aspect]).is_between(2.0, 2.8)
 	var hero_min: float = TableSizeDialog.RAIL_HERO_ASPECT if dialog._rail_body.visible else 2.2   # the rail card: sheet 03's 1.6
@@ -340,3 +341,82 @@ func test_the_unit_pair_is_one_control() -> void:
 	var dialog := await _open(Vector2i(1920, 1080))
 	var second := (dialog._unit_segments.get_child(1) as Button).get_theme_stylebox("normal") as StyleBoxFlat
 	assert_int(second.border_width_left + second.corner_radius_top_left).is_equal(0)
+
+
+## Gap review 29.11. (sheet 03): the picture's tag "BIOME REFERENCE · EXAMPLE ARRANGEMENT" is the sheet's mono line, 14 px,
+## 22 px in and 16 px down (red before: 10 px Inter at 20 / 18).
+func test_the_hero_tag_is_the_sheets_mono_line() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	var tag := dialog.find_child("HeroTag", true, false) as Label
+	assert_object(tag).override_failure_message("no hero tag").is_not_null()
+	if tag == null:
+		return
+	assert_object(tag.get_theme_font("font")).is_same(HouseStyle.mono())
+	assert_int(tag.get_theme_font_size("font_size")).is_equal(14)
+	assert_that(tag.position).is_equal(Vector2(22, 16))
+
+
+## Gap review 29.11. (sheet 03): a system card's family line (GRIMDARK, FANTASY) is tracked as the sheet's .fam (0.14em,
+## 2 px at 13 px); it stood untracked (red before: the plain Inter).
+func test_the_system_family_is_tracked() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	var family := dialog.find_child("Family", true, false) as Label
+	assert_object(family).override_failure_message("no family line").is_not_null()
+	if family == null:
+		return
+	var font := family.get_theme_font("font") as FontVariation
+	assert_int(font.spacing_glyph if font != null else 0).is_equal(2)
+
+
+## Gap review 29.11. (sheet 03): the biome's name and line over the rail's picture stood about 20 px high - they stand on
+## the picture's foot, 16 px up, 22 px in (red before: the caption box filled from its top).
+func test_the_hero_caption_stands_on_the_pictures_foot() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	var caption := dialog.find_child("HeroCaption", true, false) as VBoxContainer
+	assert_object(caption).override_failure_message("no hero caption").is_not_null()
+	if caption == null:
+		return
+	var hero := caption.get_parent() as Control
+	var last := caption.get_child(caption.get_child_count() - 1) as Control
+	var foot := hero.get_global_rect().end.y - last.get_global_rect().end.y
+	assert_float(foot).override_failure_message("the caption ends %d px above the foot" % int(foot)).is_equal(16.0)
+	assert_float(caption.offset_left).is_equal(22.0)
+
+
+## Gap review 29.11. (sheet 03): the rail's summary rows stood 38 px apart with full-width hairlines; the sheet's .rows are
+## 44 px with text and hairline 22 px in (red before: 38 px, the line edge to edge).
+func test_the_rail_rows_keep_the_sheets_pitch_and_inset() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	await get_tree().process_frame
+	var rows := dialog._summary_rows.get_children()
+	var pitch := (rows[1] as Control).global_position.y - (rows[0] as Control).global_position.y
+	assert_float(pitch).override_failure_message("rail rows %d px apart" % int(pitch)).is_equal(44.0)
+	var box := (rows[0] as Control).get_theme_stylebox("panel") as StyleBoxFlat
+	assert_float(box.expand_margin_left).is_equal(-22.0)
+
+
+## Gap review 29.11. (sheet 03): the footprint drawing stood about 182 x 122 px; the sheet draws the board 210 x 140 with
+## its labels in mono (red before: 38 px of the box kept for the labels).
+func test_the_footprint_board_is_the_sheets_size() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	await get_tree().process_frame
+	assert_bool(dialog._footprint.has_method("extent")).override_failure_message("no measured board").is_true()
+	if not dialog._footprint.has_method("extent"):
+		return
+	var board: Vector2 = dialog._footprint.call("extent")
+	assert_float(board.y).override_failure_message("board %s" % board).is_greater_equal(136.0)
+
+
+## Maintainer 29.11. (gap review: 27 px against the sheet's ~52): at 1080p the sections 01, 02 and 03 stand 38 px apart, box to
+## box, as sheet 03's .sec margin draws them; the biome row gives way and the page still does not scroll. RED on main: 14 px.
+func test_1080p_sections_keep_the_sheets_air() -> void:
+	var dialog := await _open(Vector2i(1920, 1080))
+	var heads: Array = dialog._headings
+	var biome_head := (heads[1][0] as Control).get_parent() as Control
+	var size_head := ((heads[2][0] as Control).get_parent() as Control).get_parent() as Control
+	var first := biome_head.get_global_rect().position.y - dialog._system_step.get_global_rect().end.y
+	var second := size_head.get_global_rect().position.y - dialog._grid.get_global_rect().end.y
+	assert_float(first).override_failure_message("01 -> 02: %d px" % int(first)).is_between(37.0, 50.0)
+	assert_float(second).override_failure_message("02 -> 03: %d px" % int(second)).is_between(37.0, 50.0)
+	assert_float(dialog._page.get_combined_minimum_size().y).override_failure_message("the page scrolls") \
+		.is_less_equal(dialog._scroll.size.y)

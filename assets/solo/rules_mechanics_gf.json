@@ -513,7 +513,7 @@
   "Agile": {
    "primitive": "Quick",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "advance_mod": 1,
     "rush_mod": 2
@@ -544,7 +544,7 @@
   "Ambushing Piercing Shot": {
    "primitive": "Ambush",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "counts_as": "Ambush"
    }
@@ -552,7 +552,7 @@
   "Anti-Cover": {
    "primitive": "Indirect",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "ignores_cover": true,
     "cover_only": true
@@ -561,7 +561,7 @@
   "Anti-Cover Aura": {
    "primitive": "Aura Channel",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "grants": "Anti-Cover"
    }
@@ -569,7 +569,7 @@
   "Anti-Cover when Shooting": {
    "primitive": "Indirect",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "ignores_cover": true,
     "cover_only": true,
@@ -579,7 +579,7 @@
   "Anti-Cover when Shooting Aura": {
    "primitive": "Aura Channel",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "grants": "Anti-Cover when Shooting"
    }
@@ -587,7 +587,7 @@
   "Anti-Regen": {
    "primitive": "Lacerate",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "bypass_regen": true
    }
@@ -620,7 +620,7 @@
   "Assault": {
    "primitive": "Assault",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "melee_copy": true
    }
@@ -673,7 +673,7 @@
   "Brace": {
    "primitive": "Brace",
    "rated": true,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "rating": "X"
    }
@@ -681,7 +681,7 @@
   "Brace in Melee": {
    "primitive": "Brace",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "rating": 1,
     "melee_only": true
@@ -690,7 +690,7 @@
   "Bravery": {
    "primitive": "Banner",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "morale_bonus": 1
    }
@@ -698,7 +698,7 @@
   "Bravery Aura": {
    "primitive": "Banner",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "morale_bonus": 1
    }
@@ -706,7 +706,7 @@
   "Bravery Buff": {
    "primitive": "Utility Buff",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "morale_mod": 1,
     "range_in": 12,
@@ -738,7 +738,7 @@
   "Counter in Melee": {
    "primitive": "Counter",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "strikes_first": true,
     "melee_only": true
@@ -747,7 +747,7 @@
   "Counter in Melee Aura": {
    "primitive": "Aura Channel",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "grants": "Counter in Melee"
    }
@@ -755,7 +755,7 @@
   "Counter in Melee Buff": {
    "primitive": "Utility Buff",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "grants_rule": "Counter in Melee",
     "range_in": 12,
@@ -767,7 +767,7 @@
   "Crossing Attack": {
    "primitive": "Crossing Attack",
    "rated": true,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "rating": "X",
     "wound_target": 6
@@ -776,7 +776,7 @@
   "Crossing Strike": {
    "primitive": "Strafing",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "move_through_attack": true,
     "weapon_only": true
@@ -785,7 +785,7 @@
   "Cumbersome": {
    "primitive": "Cumbersome",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {}
   },
   "Deadly": {
@@ -808,7 +808,7 @@
   "Dodge": {
    "primitive": "Melee Evasion",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "hit_penalty": 1,
     "melee_only": true,
@@ -819,7 +819,7 @@
   "Extended Buff Range": {
    "primitive": "Extended Buff Range",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "relay_range_in": 24.0,
     "pick_range_in": 12.0,
@@ -831,7 +831,7 @@
   "Extra Reach": {
    "primitive": "Royal Legion",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "range_bonus_in": 4,
     "charge_mod": 2
@@ -870,7 +870,7 @@
   "Fracture": {
    "primitive": "Crack",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "on6_ap": 2
    }
@@ -887,7 +887,7 @@
   "Heavy Impact": {
    "primitive": "Heavy Impact",
    "rated": true,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "rating": "X",
     "ap": 1,
@@ -941,6 +941,15 @@
    "book_version": "3.5.1",
    "params": {
     "hold_only": true
+   },
+   "next": {
+    "since_epoch": 110,
+    "primitive": "Immobile",
+    "book_version": "3.6.1",
+    "params": {
+     "hold_only": true,
+     "unmovable": true
+    }
    }
   },
   "Impact": {
@@ -1005,7 +1014,7 @@
   "Parry": {
    "primitive": "Parry",
    "rated": true,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "rating": "X"
    }
@@ -1013,7 +1022,7 @@
   "Pierce": {
    "primitive": "Pierce",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "ap_bonus": 1,
     "condition": "over_half_range"
@@ -1022,7 +1031,7 @@
   "Piercing Charge": {
    "primitive": "Piercing Assault",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "ap_bonus": 1,
     "condition": "on_charge"
@@ -1031,7 +1040,7 @@
   "Piercing Charge Aura": {
    "primitive": "Aura Channel",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "grants": "Piercing Charge"
    }
@@ -1039,7 +1048,7 @@
   "Piercing Marksman Aura": {
    "primitive": "Aura Channel",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "grants": "Piercing Marksman"
    }
@@ -1047,7 +1056,7 @@
   "Precise": {
    "primitive": "Precise",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "hit_bonus": 1
    }
@@ -1055,7 +1064,7 @@
   "Precision Charge": {
    "primitive": "Shot Modifier",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "hit_bonus": 1,
     "when": "charge"
@@ -1064,7 +1073,7 @@
   "Precision Fighter": {
    "primitive": "Shot Modifier",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "hit_bonus": 1,
     "melee_only": true
@@ -1073,7 +1082,7 @@
   "Predator": {
    "primitive": "Surge",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "extra_attack": true
    }
@@ -1081,7 +1090,7 @@
   "Puncture": {
    "primitive": "Disintegrate",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "ap_bonus": 2,
     "condition": "vs_armor",
@@ -1092,7 +1101,7 @@
   "Rapid Rush Buff": {
    "primitive": "Utility Buff",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "grants_rule": "Rapid Rush",
     "target": "friendly",
@@ -1104,7 +1113,7 @@
   "Ravage Aura": {
    "primitive": "Aura Channel",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "grants": "Ravage(+1)"
    }
@@ -1112,7 +1121,7 @@
   "Re-Deployment": {
    "primitive": "Re-Deployment",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "max_units": 2
    }
@@ -1128,7 +1137,7 @@
   "Regeneration Buff": {
    "primitive": "Utility Buff",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "grants_rule": "Regeneration",
     "target": "friendly",
@@ -1186,7 +1195,7 @@
   "Repel Ambushers": {
    "primitive": "Repel Ambushers",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "min_dist_in": 12.0
    }
@@ -1194,7 +1203,7 @@
   "Scourge": {
    "primitive": "Scourge",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "phantom_wounds_per_save_one": 2
    }
@@ -1216,7 +1225,7 @@
   "Shred": {
    "primitive": "Shred",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "extra_wound_per_save_one": 1
    }
@@ -1251,7 +1260,7 @@
   "Spell Amplifier": {
    "primitive": "Spell Amplifier",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "casting_mod": 1
    }
@@ -1268,7 +1277,7 @@
   "Stealth Buff": {
    "primitive": "Utility Buff",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "grants_rule": "Stealth",
     "target": "friendly",
@@ -1285,7 +1294,7 @@
   "Surge": {
    "primitive": "Surge",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "bonus_hits_per_six": 1
    }
@@ -1317,7 +1326,7 @@
   "Thrust in Melee": {
    "primitive": "Thrust",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "hit_bonus": 1,
     "ap_bonus": 1,
@@ -1349,17 +1358,17 @@
   "Unique Hero": {
    "primitive": "Hero",
    "rated": false,
-   "book_version": "3.6.0"
+   "book_version": "3.6.1"
   },
   "Unpredictable Fighter": {
    "primitive": "Unpredictable Fighter",
    "rated": false,
-   "book_version": "3.6.0"
+   "book_version": "3.6.1"
   },
   "Unpredictable Fighter Mark": {
    "primitive": "Utility Buff",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "beneficiary": "attackers",
     "grants_rule": "Unpredictable Fighter",
@@ -1397,7 +1406,7 @@
   "Unwieldy": {
    "primitive": "Unwieldy",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "strikes_last": true,
     "condition": "charging"
@@ -1424,7 +1433,7 @@
   "Valiant": {
    "primitive": "Banner",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "morale_bonus": 1,
     "trigger": "combat",
@@ -1435,7 +1444,7 @@
   "Versatile Expert": {
    "primitive": "Versatile Attack",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "ap_bonus": 1,
     "hit_bonus": 1,
@@ -1451,12 +1460,23 @@
     "ap_bonus": 1,
     "hit_bonus": 1,
     "pick_one": true
+   },
+   "next": {
+    "since_epoch": 110,
+    "primitive": "Versatile Attack",
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 1,
+     "hit_bonus": 1,
+     "pick_one": true,
+     "closest": true
+    }
    }
   },
   "Spell Resistance": {
    "primitive": "Resistance",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "ignore_target": 6,
     "ignore_target_spell": 2
@@ -1465,7 +1485,7 @@
   "Spell Resistance Aura": {
    "primitive": "Aura Channel",
    "rated": false,
-   "book_version": "3.6.0",
+   "book_version": "3.6.1",
    "params": {
     "grants": "Spell Resistance"
    }
@@ -1527,6 +1547,18 @@
      "reroll_save_low": 5,
      "condition": "def_5_6",
      "bypass_regen": false
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "def_4_6",
+      "bypass_regen": false,
+      "over_in": 0
+     }
     }
    },
    "Furious Aura": {
@@ -1574,6 +1606,15 @@
     "params": {
      "morale_bonus": 2,
      "trigger": "combat"
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Banner",
+     "book_version": "3.6.1",
+     "params": {
+      "morale_bonus": 1,
+      "trigger": "combat"
+     }
     }
    },
    "Enhanced Hive Bond Aura": {
@@ -1587,7 +1628,7 @@
    "Imprecise": {
     "primitive": "Shot Modifier",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "hit_bonus": -1
     }
@@ -1650,7 +1691,7 @@
    "Piercing Target": {
     "primitive": "Piercing Tag",
     "rated": true,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "rating": "X",
      "range_in": 18,
@@ -1681,7 +1722,7 @@
    "Predator Aura": {
     "primitive": "Aura Channel",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "grants": "Predator"
     }
@@ -1878,6 +1919,16 @@
      "target": "enemy",
      "vs_target": true
     }
+   },
+   "Enhanced Valiant": {
+    "primitive": "Banner",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "morale_bonus": 1,
+     "trigger": "combat"
+    },
+    "since_epoch": 110
    }
   },
   "battle_brothers": {
@@ -1938,6 +1989,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -2021,7 +2082,7 @@
    "Smash": {
     "primitive": "Bane",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "reroll_save_sixes": true,
      "condition": "over_half_range",
@@ -2082,6 +2143,15 @@
     "book_version": "3.5.3",
     "params": {
      "bonus_hits_per_six": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "bonus_hits_per_six": 1,
+      "closest": true
+     }
     }
    },
    "Casting Debuff": {
@@ -2121,12 +2191,21 @@
     "book_version": "3.5.3",
     "params": {
      "bonus_hits_per_six": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "bonus_hits_per_six": 1,
+      "closest": true
+     }
     }
    },
    "Enhanced Devout": {
     "primitive": "Surge",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "upgrades": "Devout",
      "over_in": 0
@@ -2200,7 +2279,7 @@
    "Increased Shooting Range": {
     "primitive": "Royal Legion",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "range_bonus_in": 6
     }
@@ -2300,7 +2379,7 @@
    "Purge": {
     "primitive": "Purge",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "ap_bonus": 2,
      "condition": "shaken_or_fatigued"
@@ -2351,7 +2430,7 @@
    "Spell Drain": {
     "primitive": "Utility Buff",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "range_in": 18,
      "target": "enemy",
@@ -2359,6 +2438,16 @@
      "needs_los": true,
      "spell_token_drain": 2
     }
+   },
+   "Enhanced Brutal": {
+    "primitive": "Surge",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Brutal",
+     "over_in": 0
+    },
+    "since_epoch": 110
    }
   },
   "blood_brothers": {
@@ -2391,7 +2480,7 @@
    "Enhanced Bloodborn": {
     "primitive": "Surge",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "upgrades": "Bloodborn",
      "extra_attack": true,
@@ -2401,7 +2490,7 @@
    "Enhanced Bloodborn Aura": {
     "primitive": "Aura Channel",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "grants": "Enhanced Bloodborn"
     }
@@ -2437,6 +2526,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -2537,7 +2636,7 @@
    "Smash": {
     "primitive": "Bane",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "reroll_save_sixes": true,
      "condition": "over_half_range",
@@ -2621,7 +2720,7 @@
    "Enhanced Bloodborn": {
     "primitive": "Surge",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "upgrades": "Bloodborn",
      "extra_attack": true,
@@ -2631,7 +2730,7 @@
    "Enhanced Bloodborn Aura": {
     "primitive": "Aura Channel",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "grants": "Enhanced Bloodborn"
     }
@@ -2659,6 +2758,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -2868,6 +2977,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Changebound": {
@@ -2960,6 +3080,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Shred": {
@@ -3038,6 +3169,17 @@
     "params": {
      "grants": "Versatile Defense"
     }
+   },
+   "Enhanced Screened": {
+    "primitive": "Stealth",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "hit_penalty": 1,
+     "applies_charged": true,
+     "upgrades": "Screened"
+    },
+    "since_epoch": 110
    }
   },
   "custodian_brothers": {
@@ -3062,7 +3204,7 @@
    "Disintegrate": {
     "primitive": "Disintegrate",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "ap_bonus": 2,
      "condition": "vs_tough_ge",
@@ -3139,6 +3281,16 @@
     "params": {
      "range_penalty_in": 4.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Ranged Shrouding Aura": {
@@ -3376,6 +3528,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -3496,6 +3658,16 @@
     "params": {
      "hit_bonus": 1,
      "over_in": 9
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "bonus_hits_per_six": 1,
+      "shooting_only": true,
+      "closest": true
+     }
     }
    },
    "Enhanced Targeting Visor": {
@@ -3504,6 +3676,15 @@
     "book_version": "3.5.3",
     "params": {
      "hit_bonus": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "upgrades": "Targeting Visor",
+      "over_in": 0
+     }
     }
    },
    "Enhanced Targeting Visor Aura": {
@@ -3513,6 +3694,46 @@
     "params": {
      "grants": "Enhanced Targeting Visor"
     }
+   },
+   "Brutal": {
+    "primitive": "Surge",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "bonus_hits_per_six": 1,
+     "closest": true
+    },
+    "since_epoch": 110,
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "bonus_hits_per_six": 1,
+      "closest": true
+     }
+    }
+   },
+   "Brutal Gunner": {
+    "primitive": "Surge",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "bonus_hits_per_six": 1,
+     "shooting_only": true,
+     "closest": true
+    },
+    "since_epoch": 110
+   },
+   "Enhanced Brutal Gunner": {
+    "primitive": "Surge",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Brutal Gunner",
+     "over_in": 0
+    },
+    "since_epoch": 110
    }
   },
   "dark_brothers": {
@@ -3551,6 +3772,18 @@
      "floor_in": 6,
      "melee_move_penalty_in": 2,
      "melee_floor_in": 6
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4,
+      "floor_in": 6,
+      "melee_move_penalty_in": 2,
+      "melee_floor_in": 6,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Darkborn": {
@@ -3562,12 +3795,23 @@
      "floor_in": 6,
      "melee_move_penalty_in": 4,
      "melee_floor_in": 6
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4,
+      "floor_in": 6,
+      "melee_move_penalty_in": 2,
+      "melee_floor_in": 6
+     }
     }
    },
    "Enhanced Darkborn Aura": {
     "primitive": "Aura Channel",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "grants": "Enhanced Darkborn"
     }
@@ -3595,6 +3839,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -3692,12 +3946,24 @@
      "floor_in": 6,
      "melee_move_penalty_in": 2,
      "melee_floor_in": 6
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4,
+      "floor_in": 6,
+      "melee_move_penalty_in": 2,
+      "melee_floor_in": 6,
+      "unmoved": true
+     }
     }
    },
    "Smash": {
     "primitive": "Bane",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "reroll_save_sixes": true,
      "condition": "over_half_range",
@@ -3767,6 +4033,18 @@
     "params": {
      "grants": "Versatile Reach"
     }
+   },
+   "Enhanced Shrouded": {
+    "primitive": "Ranged Shrouding",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "range_penalty_in": 4,
+     "floor_in": 6,
+     "melee_move_penalty_in": 2,
+     "melee_floor_in": 6
+    },
+    "since_epoch": 110
    }
   },
   "dark_elf_raiders": {
@@ -3863,6 +4141,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -3929,7 +4217,7 @@
    "Regeneration Buff": {
     "primitive": "Utility Buff",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "grants_rule": "Regeneration",
      "target": "friendly",
@@ -4007,6 +4295,18 @@
      "floor_in": 6,
      "melee_move_penalty_in": 2,
      "melee_floor_in": 6
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4,
+      "floor_in": 6,
+      "melee_move_penalty_in": 2,
+      "melee_floor_in": 6,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Darkborn": {
@@ -4018,12 +4318,23 @@
      "floor_in": 6,
      "melee_move_penalty_in": 4,
      "melee_floor_in": 6
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4,
+      "floor_in": 6,
+      "melee_move_penalty_in": 2,
+      "melee_floor_in": 6
+     }
     }
    },
    "Enhanced Darkborn Aura": {
     "primitive": "Aura Channel",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "grants": "Enhanced Darkborn"
     }
@@ -4043,6 +4354,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -4188,6 +4509,18 @@
      "floor_in": 6,
      "melee_move_penalty_in": 2,
      "melee_floor_in": 6
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4,
+      "floor_in": 6,
+      "melee_move_penalty_in": 2,
+      "melee_floor_in": 6,
+      "unmoved": true
+     }
     }
    },
    "Unstoppable Mark": {
@@ -4235,6 +4568,18 @@
     "params": {
      "grants": "Versatile Reach"
     }
+   },
+   "Enhanced Shrouded": {
+    "primitive": "Ranged Shrouding",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "range_penalty_in": 4,
+     "floor_in": 6,
+     "melee_move_penalty_in": 2,
+     "melee_floor_in": 6
+    },
+    "since_epoch": 110
    }
   },
   "dwarf_guilds": {
@@ -4454,7 +4799,7 @@
    "Destructive": {
     "primitive": "Destructive",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "ap_bonus": 1,
      "condition": "above_half_strength"
@@ -4482,7 +4827,7 @@
    "Increased Shooting Range": {
     "primitive": "Royal Legion",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "range_bonus_in": 6
     }
@@ -4490,7 +4835,7 @@
    "Increased Shooting Range Aura": {
     "primitive": "Aura Channel",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "grants": "Increased Shooting Range"
     }
@@ -4498,7 +4843,7 @@
    "Infiltrating Precision Strike": {
     "primitive": "Infiltrate",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "grants": "Infiltrate",
      "min_enemy_dist_in": 3.0,
@@ -4609,7 +4954,7 @@
    "Takedown Shot": {
     "primitive": "Takedown",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "extra_attack_q": 2,
      "ap": 2,
@@ -4741,7 +5086,7 @@
    "Destructive": {
     "primitive": "Destructive",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "ap_bonus": 1,
      "condition": "above_half_strength"
@@ -4774,7 +5119,7 @@
    "Imprecise": {
     "primitive": "Shot Modifier",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "hit_bonus": -1
     }
@@ -5019,7 +5364,7 @@
    "Imprecise": {
     "primitive": "Shot Modifier",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "hit_bonus": -1
     }
@@ -5250,6 +5595,16 @@
      "ap_bonus": 1,
      "condition": "ranged_over_or_charge",
      "over_in": 9
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Piercing Hunter",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 1,
+      "condition": "closest",
+      "over_in": 0
+     }
     }
    },
    "Enhanced Havocbound": {
@@ -5288,6 +5643,16 @@
      "ap_bonus": 1,
      "condition": "ranged_over_or_charge",
      "over_in": 9
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Piercing Hunter",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 1,
+      "condition": "closest",
+      "over_in": 0
+     }
     }
    },
    "Relentless Aura": {
@@ -5392,6 +5757,17 @@
     "params": {
      "grants": "Versatile Defense"
     }
+   },
+   "Enhanced Piercing Warrior": {
+    "primitive": "Piercing Hunter",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 1,
+     "always": true,
+     "upgrades": "Piercing Warrior"
+    },
+    "since_epoch": 110
    }
   },
   "high_elf_fleets": {
@@ -5440,7 +5816,7 @@
    "Highborn": {
     "primitive": "Royal Legion",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "range_bonus_in": 4,
      "charge_mod": 2
@@ -5680,7 +6056,7 @@
    "Entrenched": {
     "primitive": "Stealth",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "hit_penalty": 1,
      "over_in": 12,
@@ -5743,6 +6119,15 @@
     "params": {
      "morale_bonus": 2,
      "trigger": "combat"
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Banner",
+     "book_version": "3.6.1",
+     "params": {
+      "morale_bonus": 1,
+      "trigger": "combat"
+     }
     }
    },
    "Enhanced Hold the Line Aura": {
@@ -5866,6 +6251,16 @@
     "params": {
      "defense_bonus": 1
     }
+   },
+   "Enhanced Valiant": {
+    "primitive": "Banner",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "morale_bonus": 1,
+     "trigger": "combat"
+    },
+    "since_epoch": 110
    }
   },
   "human_inquisition": {
@@ -6049,7 +6444,7 @@
    "Quick Throw": {
     "primitive": "Indirect",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "los_needs_hold": false
     }
@@ -6128,7 +6523,7 @@
    "Spell Drain": {
     "primitive": "Utility Buff",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "range_in": 18,
      "target": "enemy",
@@ -6213,7 +6608,7 @@
    "Decimate": {
     "primitive": "Bane",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "reroll_save_sixes": true,
      "condition": "above_half_strength",
@@ -6261,6 +6656,15 @@
     "book_version": "3.5.3",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
    },
    "Enhanced Infected": {
@@ -6331,7 +6735,7 @@
    "Spawn": {
     "primitive": "Spawn",
     "rated": true,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "place_in": 6,
      "once_per_game": true
@@ -6400,7 +6804,27 @@
     "book_version": "3.5.3",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
+   },
+   "Enhanced Violent": {
+    "primitive": "Shred",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Violent",
+     "extra_wound_per_save_one": 1,
+     "save_fail_max": 2
+    },
+    "since_epoch": 110
    }
   },
   "jackals": {
@@ -6441,7 +6865,7 @@
    "Disintegrate": {
     "primitive": "Disintegrate",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "ap_bonus": 2,
      "condition": "vs_tough_ge",
@@ -6525,6 +6949,16 @@
     "params": {
      "range_penalty_in": 4.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Ranged Shrouding Aura": {
@@ -6582,7 +7016,7 @@
    "Shatter": {
     "primitive": "Shatter",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "on6_ap": 3
     }
@@ -6713,12 +7147,26 @@
      "ignore_target_spell_v36": 2,
      "ignore_over_in": 9.0,
      "ignore_over_in_charge": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 6,
+      "ignore_target_spell": 4,
+      "all_models": true,
+      "ignore_target_spell_v36": 2,
+      "ignore_over_in": 9.0,
+      "ignore_over_in_charge": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Knightborn": {
     "primitive": "Regeneration",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "ignore_target": 6,
      "ignore_target_spell": 4,
@@ -6730,7 +7178,7 @@
    "Enhanced Knightborn Aura": {
     "primitive": "Aura Channel",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "grants": "Enhanced Knightborn"
     }
@@ -6750,6 +7198,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -6835,7 +7293,7 @@
    "Smash": {
     "primitive": "Bane",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "reroll_save_sixes": true,
      "condition": "over_half_range",
@@ -6923,7 +7381,34 @@
      "ignore_target_spell_v36": 2,
      "ignore_over_in": 9.0,
      "ignore_over_in_charge": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 6,
+      "ignore_target_spell": 4,
+      "all_models": true,
+      "ignore_target_spell_v36": 2,
+      "ignore_over_in": 9.0,
+      "ignore_over_in_charge": 6.0,
+      "unmoved": true
+     }
     }
+   },
+   "Enhanced Warding": {
+    "primitive": "Regeneration",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ignore_target": 6,
+     "ignore_target_spell": 4,
+     "ignore_target_spell_v36": 2,
+     "all_models": true,
+     "no_gate_v36": true
+    },
+    "since_epoch": 110
    }
   },
   "knight_prime_brothers": {
@@ -6972,12 +7457,26 @@
      "ignore_target_spell_v36": 2,
      "ignore_over_in": 9.0,
      "ignore_over_in_charge": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 6,
+      "ignore_target_spell": 4,
+      "all_models": true,
+      "ignore_target_spell_v36": 2,
+      "ignore_over_in": 9.0,
+      "ignore_over_in_charge": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Knightborn": {
     "primitive": "Regeneration",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "ignore_target": 6,
      "ignore_target_spell": 4,
@@ -6989,7 +7488,7 @@
    "Enhanced Knightborn Aura": {
     "primitive": "Aura Channel",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "grants": "Enhanced Knightborn"
     }
@@ -7001,6 +7500,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -7201,7 +7710,34 @@
      "ignore_target_spell_v36": 2,
      "ignore_over_in": 9.0,
      "ignore_over_in_charge": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Regeneration",
+     "book_version": "3.6.1",
+     "params": {
+      "ignore_target": 6,
+      "ignore_target_spell": 4,
+      "all_models": true,
+      "ignore_target_spell_v36": 2,
+      "ignore_over_in": 9.0,
+      "ignore_over_in_charge": 6.0,
+      "unmoved": true
+     }
     }
+   },
+   "Enhanced Warding": {
+    "primitive": "Regeneration",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ignore_target": 6,
+     "ignore_target_spell": 4,
+     "ignore_target_spell_v36": 2,
+     "all_models": true,
+     "no_gate_v36": true
+    },
+    "since_epoch": 110
    }
   },
   "lust_disciples": {
@@ -7228,7 +7764,7 @@
    "Lustbound": {
     "primitive": "Quick",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "advance_mod": 1,
      "rush_mod": 2
@@ -7264,7 +7800,7 @@
    "Melee Slayer": {
     "primitive": "Melee Slayer",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "ap_bonus": 2,
      "charge_only": true,
@@ -7292,6 +7828,19 @@
      "condition": "vs_tough_ge",
      "threshold": 3,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "vs_tough_ge",
+      "threshold": 3,
+      "bypass_regen": true,
+      "over_in": 0
+     }
     }
    },
    "Quick Shot": {
@@ -7446,7 +7995,7 @@
    "Demolish": {
     "primitive": "Indirect",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "ignores_cover": true,
      "cover_only": true,
@@ -7457,7 +8006,7 @@
    "Grounded Evasion": {
     "primitive": "Stealth",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "hit_penalty": 1,
      "terrain_within_in": 1
@@ -7498,6 +8047,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Machine-Fog": {
@@ -7523,6 +8083,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -7588,6 +8158,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Shred": {
@@ -7665,6 +8246,17 @@
      "over_in": 9.0,
      "pick_one": true
     }
+   },
+   "Enhanced Screened": {
+    "primitive": "Stealth",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "hit_penalty": 1,
+     "applies_charged": true,
+     "upgrades": "Screened"
+    },
+    "since_epoch": 110
    }
   },
   "orc_marauders": {
@@ -7699,6 +8291,15 @@
     "book_version": "3.5.3",
     "params": {
      "bonus_hits_per_six": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "bonus_hits_per_six": 1,
+      "closest": true
+     }
     }
    },
    "Ferocious": {
@@ -7707,12 +8308,21 @@
     "book_version": "3.5.3",
     "params": {
      "bonus_hits_per_six": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Surge",
+     "book_version": "3.6.1",
+     "params": {
+      "bonus_hits_per_six": 1,
+      "closest": true
+     }
     }
    },
    "Enhanced Ferocious": {
     "primitive": "Surge",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "upgrades": "Ferocious",
      "over_in": 0
@@ -7805,6 +8415,16 @@
     "params": {
      "range_penalty_in": 4.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Ranged Shrouding Aura": {
@@ -7954,6 +8574,16 @@
     "params": {
      "grants": "Unpredictable Shooter"
     }
+   },
+   "Enhanced Brutal": {
+    "primitive": "Surge",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Brutal",
+     "over_in": 0
+    },
+    "since_epoch": 110
    }
   },
   "plague_disciples": {
@@ -7988,7 +8618,7 @@
    "Decimate": {
     "primitive": "Bane",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "reroll_save_sixes": true,
      "condition": "above_half_strength",
@@ -8212,6 +8842,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -8556,7 +9196,7 @@
    "Quick Throw": {
     "primitive": "Indirect",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "los_needs_hold": false
     }
@@ -8587,7 +9227,7 @@
    "Scurry": {
     "primitive": "Quick",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "advance_mod": 1,
      "rush_mod": 2
@@ -8813,6 +9453,19 @@
      "upgrades": "Reap",
      "over_in": 0,
      "bypass_regen": false
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "shaken_or_fatigued",
+      "upgrades": "Reap",
+      "over_in": 0,
+      "bypass_regen": false
+     }
     }
    },
    "Regeneration Aura": {
@@ -8922,7 +9575,7 @@
    "Imprecise": {
     "primitive": "Shot Modifier",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "hit_bonus": -1
     }
@@ -9108,7 +9761,7 @@
    "Shatter": {
     "primitive": "Shatter",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "on6_ap": 3
     }
@@ -9618,6 +10271,19 @@
      "upgrades": "Reap",
      "over_in": 0,
      "bypass_regen": false
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "shaken_or_fatigued",
+      "upgrades": "Reap",
+      "over_in": 0,
+      "bypass_regen": false
+     }
     }
    },
    "Regeneration Aura": {
@@ -9755,6 +10421,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Changebound": {
@@ -9792,6 +10469,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Surge": {
@@ -9801,6 +10489,17 @@
     "params": {
      "bonus_hits_per_six": 1
     }
+   },
+   "Enhanced Screened": {
+    "primitive": "Stealth",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "hit_penalty": 1,
+     "applies_charged": true,
+     "upgrades": "Screened"
+    },
+    "since_epoch": 110
    }
   },
   "titan_lords_lust_disciples": {
@@ -9824,7 +10523,7 @@
    "Lustbound": {
     "primitive": "Quick",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "advance_mod": 1,
      "rush_mod": 2
@@ -9859,6 +10558,19 @@
      "condition": "vs_tough_ge",
      "threshold": 3,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "vs_tough_ge",
+      "threshold": 3,
+      "bypass_regen": true,
+      "over_in": 0
+     }
     }
    },
    "Quick Shot": {
@@ -9901,7 +10613,7 @@
    "Decimate": {
     "primitive": "Bane",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "reroll_save_sixes": true,
      "condition": "above_half_strength",
@@ -10000,7 +10712,7 @@
    "Purge": {
     "primitive": "Purge",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "ap_bonus": 2,
      "condition": "shaken_or_fatigued"
@@ -10012,6 +10724,15 @@
     "book_version": "3.5.3",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
    },
    "Warbound": {
@@ -10020,6 +10741,15 @@
     "book_version": "3.5.2",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
    },
    "Enhanced Warbound": {
@@ -10030,13 +10760,24 @@
      "extra_wound_save_low": 2,
      "upgrades": "Warbound"
     }
+   },
+   "Enhanced Violent": {
+    "primitive": "Shred",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Violent",
+     "extra_wound_per_save_one": 1,
+     "save_fail_max": 2
+    },
+    "since_epoch": 110
    }
   },
   "voidspace_stalkers": {
    "Bounding": {
     "primitive": "Bounding",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "place_d3_plus": 1
     }
@@ -10044,7 +10785,7 @@
    "Demolish": {
     "primitive": "Indirect",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "ignores_cover": true,
      "cover_only": true,
@@ -10055,7 +10796,7 @@
    "Fortified": {
     "primitive": "Fortified",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "incoming_ap_reduction": 1
     }
@@ -10063,7 +10804,7 @@
    "Increased Shooting Range Buff": {
     "primitive": "Utility Buff",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "max_targets": 1,
      "once": true,
@@ -10076,7 +10817,7 @@
    "Melee Slayer": {
     "primitive": "Melee Slayer",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "ap_bonus": 2,
      "charge_only": true,
@@ -10087,7 +10828,7 @@
    "Precision Target": {
     "primitive": "Utility Buff",
     "rated": true,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "bonus": "per_placed_marker",
      "markers": 1,
@@ -10100,7 +10841,7 @@
    "Ravage": {
     "primitive": "Ravage",
     "rated": true,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "no_save": true,
      "rating": "X",
@@ -10110,7 +10851,7 @@
    "Regeneration Aura": {
     "primitive": "Regeneration",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "ignore_target": 5
     }
@@ -10124,6 +10865,18 @@
      "melee_floor_in": 6,
      "melee_move_penalty_in": 2,
      "range_penalty_in": 4
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "floor_in": 6,
+      "melee_floor_in": 6,
+      "melee_move_penalty_in": 2,
+      "range_penalty_in": 4,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Shadowborn": {
@@ -10135,12 +10888,23 @@
      "floor_in": 6,
      "melee_move_penalty_in": 4,
      "melee_floor_in": 6
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4,
+      "floor_in": 6,
+      "melee_move_penalty_in": 2,
+      "melee_floor_in": 6
+     }
     }
    },
    "Enhanced Shadowborn Aura": {
     "primitive": "Aura Channel",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "grants": "Enhanced Shadowborn"
     }
@@ -10148,7 +10912,7 @@
    "Enhanced Shadowborn Buff": {
     "primitive": "Utility Buff",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "grants_rule": "Enhanced Shadowborn",
      "range_in": 12,
@@ -10160,7 +10924,7 @@
    "Thrust in Melee": {
     "primitive": "Thrust",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "hit_bonus": 1,
      "ap_bonus": 1,
@@ -10171,7 +10935,7 @@
    "Thrust in Melee Buff": {
     "primitive": "Utility Buff",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "grants_rule": "Thrust",
      "range_in": 12,
@@ -10179,6 +10943,43 @@
      "max_targets": 1,
      "once": true
     }
+   },
+   "Shrouded": {
+    "primitive": "Ranged Shrouding",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "range_penalty_in": 4,
+     "floor_in": 6,
+     "melee_move_penalty_in": 2,
+     "melee_floor_in": 6,
+     "unmoved": true
+    },
+    "since_epoch": 110,
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Ranged Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "range_penalty_in": 4,
+      "floor_in": 6,
+      "melee_move_penalty_in": 2,
+      "melee_floor_in": 6,
+      "unmoved": true
+     }
+    }
+   },
+   "Enhanced Shrouded": {
+    "primitive": "Ranged Shrouding",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "range_penalty_in": 4,
+     "floor_in": 6,
+     "melee_move_penalty_in": 2,
+     "melee_floor_in": 6
+    },
+    "since_epoch": 110
    }
   },
   "war_disciples": {
@@ -10241,7 +11042,7 @@
    "Purge": {
     "primitive": "Purge",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "ap_bonus": 2,
      "condition": "shaken_or_fatigued"
@@ -10356,6 +11157,15 @@
     "book_version": "3.5.3",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
    },
    "Warbound": {
@@ -10364,6 +11174,15 @@
     "book_version": "3.5.3",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
    },
    "Enhanced Warbound": {
@@ -10382,6 +11201,17 @@
     "params": {
      "grants": "Enhanced Warbound"
     }
+   },
+   "Enhanced Violent": {
+    "primitive": "Shred",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Violent",
+     "extra_wound_per_save_one": 1,
+     "save_fail_max": 2
+    },
+    "since_epoch": 110
    }
   },
   "watch_brothers": {
@@ -10414,7 +11244,7 @@
    "Enhanced Watchborn Aura": {
     "primitive": "Aura Channel",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "grants": "Enhanced Watchborn"
     }
@@ -10442,6 +11272,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -10525,7 +11365,7 @@
    "Smash": {
     "primitive": "Bane",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "reroll_save_sixes": true,
      "condition": "over_half_range",
@@ -10571,7 +11411,7 @@
    "Enhanced Watchborn": {
     "primitive": "Versatile Attack",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "ap_bonus": 1,
      "hit_bonus": 1,
@@ -10588,7 +11428,32 @@
      "hit_bonus": 1,
      "over_in": 9,
      "pick_one": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Versatile Attack",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 1,
+      "hit_bonus": 1,
+      "over_in": 9,
+      "pick_one": true,
+      "closest": true
+     }
     }
+   },
+   "Enhanced Versatile Warrior": {
+    "primitive": "Versatile Attack",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 1,
+     "hit_bonus": 1,
+     "pick_one": true,
+     "no_gate_v36": true,
+     "upgrades": "Versatile Warrior"
+    },
+    "since_epoch": 110
    }
   },
   "watch_prime_brothers": {
@@ -10621,7 +11486,7 @@
    "Enhanced Watchborn Aura": {
     "primitive": "Aura Channel",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "grants": "Enhanced Watchborn"
     }
@@ -10641,6 +11506,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -10815,7 +11690,7 @@
    "Enhanced Watchborn": {
     "primitive": "Versatile Attack",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "ap_bonus": 1,
      "hit_bonus": 1,
@@ -10832,7 +11707,32 @@
      "hit_bonus": 1,
      "over_in": 9,
      "pick_one": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Versatile Attack",
+     "book_version": "3.6.1",
+     "params": {
+      "ap_bonus": 1,
+      "hit_bonus": 1,
+      "over_in": 9,
+      "pick_one": true,
+      "closest": true
+     }
     }
+   },
+   "Enhanced Versatile Warrior": {
+    "primitive": "Versatile Attack",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 1,
+     "hit_bonus": 1,
+     "pick_one": true,
+     "no_gate_v36": true,
+     "upgrades": "Versatile Warrior"
+    },
+    "since_epoch": 110
    }
   },
   "wolf_brothers": {
@@ -10910,6 +11810,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -11002,7 +11912,7 @@
    "Smash": {
     "primitive": "Bane",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "reroll_save_sixes": true,
      "condition": "over_half_range",
@@ -11074,7 +11984,7 @@
    "Enhanced Wolfborn": {
     "primitive": "Bounding",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "place_d3_plus": 0,
      "dice_count": 2
@@ -11083,7 +11993,7 @@
    "Enhanced Wolfborn Aura": {
     "primitive": "Aura Channel",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "grants": "Enhanced Wolfborn"
     }
@@ -11148,6 +12058,16 @@
     "params": {
      "move_penalty_in": 2.0,
      "floor_in": 6.0
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Melee Shrouding",
+     "book_version": "3.6.1",
+     "params": {
+      "move_penalty_in": 2.0,
+      "floor_in": 6.0,
+      "unmoved": true
+     }
     }
    },
    "Melee Shrouding Aura": {
@@ -11207,7 +12127,7 @@
    "Primeborn": {
     "primitive": "Fortified",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "incoming_ap_reduction": 1
     }
@@ -11358,7 +12278,7 @@
    "Enhanced Wolfborn": {
     "primitive": "Bounding",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "place_d3_plus": 0,
      "dice_count": 2
@@ -11367,7 +12287,7 @@
    "Enhanced Wolfborn Aura": {
     "primitive": "Aura Channel",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "grants": "Enhanced Wolfborn"
     }
@@ -11418,6 +12338,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Enhanced Changebound": {
@@ -11497,6 +12428,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Shred": {
@@ -11521,7 +12463,7 @@
    "Spell Drain": {
     "primitive": "Utility Buff",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "range_in": 18,
      "target": "enemy",
@@ -11591,6 +12533,17 @@
     "params": {
      "place_in": 9.0
     }
+   },
+   "Enhanced Screened": {
+    "primitive": "Stealth",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "hit_penalty": 1,
+     "applies_charged": true,
+     "upgrades": "Screened"
+    },
+    "since_epoch": 110
    }
   },
   "daemons_of_lust": {
@@ -11649,7 +12602,7 @@
    "Lustbound": {
     "primitive": "Quick",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "advance_mod": 1,
      "rush_mod": 2
@@ -11702,6 +12655,19 @@
      "condition": "vs_tough_ge",
      "threshold": 3,
      "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "vs_tough_ge",
+      "threshold": 3,
+      "bypass_regen": true,
+      "over_in": 0
+     }
     }
    },
    "Piercing Assault": {
@@ -11863,7 +12829,7 @@
    "Decimate": {
     "primitive": "Bane",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "reroll_save_sixes": true,
      "condition": "above_half_strength",
@@ -11952,7 +12918,7 @@
    "Regeneration Buff": {
     "primitive": "Utility Buff",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "grants_rule": "Regeneration",
      "target": "friendly",
@@ -11985,6 +12951,17 @@
      "hit_penalty": 1,
      "over_in": 9,
      "applies_charged": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Stealth",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_penalty": 1,
+      "over_in": 9,
+      "applies_charged": true,
+      "unmoved": true
+     }
     }
    },
    "Screened Aura": {
@@ -12113,7 +13090,7 @@
    "Purge": {
     "primitive": "Purge",
     "rated": false,
-    "book_version": "3.6.0",
+    "book_version": "3.6.1",
     "params": {
      "ap_bonus": 2,
      "condition": "shaken_or_fatigued"
@@ -12201,6 +13178,15 @@
     "book_version": "3.5.3",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
    },
    "Warbound": {
@@ -12209,6 +13195,15 @@
     "book_version": "3.5.3",
     "params": {
      "extra_wound_per_save_one": 1
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Shred",
+     "book_version": "3.6.1",
+     "params": {
+      "extra_wound_per_save_one": 1,
+      "closest": true
+     }
     }
    },
    "Enhanced Warbound": {
@@ -12227,7 +13222,32 @@
     "params": {
      "grants": "Enhanced Warbound"
     }
+   },
+   "Enhanced Violent": {
+    "primitive": "Shred",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "upgrades": "Violent",
+     "extra_wound_per_save_one": 1,
+     "save_fail_max": 2
+    },
+    "since_epoch": 110
    }
-  }
+  },
+  "halflings": {},
+  "orcs": {},
+  "sky_city_dwarves": {},
+  "giant_tribes_war_disciples": {},
+  "ogres": {},
+  "havoc_dwarves": {},
+  "havoc_warriors": {},
+  "duchies_of_vinci": {},
+  "shadow_stalkers": {},
+  "wood_elves": {},
+  "ghostly_undead": {},
+  "giant_tribes_change_disciples": {},
+  "kingdom_of_angels": {},
+  "human_empire": {}
  }
 }

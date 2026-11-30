@@ -180,8 +180,8 @@ use super::*;
     /// the Boost Aura reaches the Boost's own 8/4 through the grant. No rule,
     /// no shroud.
     #[test]
-    fn the_shadowborn_shroud_family_stamps_its_penalties_at_the_current_epoch() {
-        let e = crate::acts::CURRENT_RULES_EPOCH;
+    fn the_shadowborn_shroud_family_stamps_its_penalties_at_epoch_109() {
+        let e = crate::acts::EPOCH_109_SKIRMISH_SHOT_MODS;
         let base = pin_unit("aof", "shadow_stalkers", &["Shadowborn"], e);
         assert!(base.ctx.ranged_shrouding, "the alias arms the shroud");
         assert_eq!(

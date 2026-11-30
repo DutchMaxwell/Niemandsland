@@ -36,7 +36,9 @@ SYSTEMS = ["gf", "gff", "aof", "aofs", "aofr"]
 
 # Keys that may appear in an emitted rule entry. Anything else is a bug (and a
 # potential text leak), so the hygiene guard hard-fails on it.
-ALLOWED_ENTRY_KEYS = {"primitive", "params", "rated", "book_version", "since_epoch"}
+ALLOWED_ENTRY_KEYS = {"primitive", "params", "rated", "book_version", "since_epoch", "next"}
+# A row's later edition (`"next"`: the params a changed army-book text reads from its own `since_epoch`).
+ALLOWED_NEXT_KEYS = {"primitive", "params", "book_version", "since_epoch", "next"}
 
 # Registry keys whose VALUES must never reach the output (rule bodies / notes).
 FORBIDDEN_SOURCE_KEYS = {"official_text", "text", "description", "reason", "note", "citation", "_license", "_note"}
@@ -427,6 +429,189 @@ def add_sibling_rows(system: str, common: dict, factions: dict, sibling_maps: di
             target[name] = entry
 
 
+# Army-book edition 3.6.1: rules whose 3.6.1 text changed a param. Every row of that name in that system
+# gets `"next"` = the row with these params merged, `book_version` 3.6.1 and `since_epoch` (acts EPOCH_110_EDITION_361);
+# records below it keep the 3.6.0 read. Numbers only, read from the 3.6.1 books (the texts stay local).
+EDITION_361_EPOCH = 110
+EDITION_361_PARAMS = {
+    # Fragment / Reap / Obliterate: the save re-roll window widens from 5-6 to 4-6; Fragment also from Defense 5+..6+ to 4+..6+.
+    # `over_in` 0 = no distance condition (the texts name none; without the key the window read a 9" default, shots only).
+    ("gf", "Fragment"): {"reroll_save_low": 4, "condition": "def_4_6", "over_in": 0},
+    ("aof", "Fragment"): {"reroll_save_low": 4, "condition": "def_4_6", "over_in": 0},
+    ("gf", "Reap"): {"reroll_save_low": 4},
+    ("aof", "Reap"): {"reroll_save_low": 4},
+    ("gf", "Obliterate"): {"reroll_save_low": 4, "over_in": 0},
+    ("aof", "Obliterate"): {"reroll_save_low": 4, "over_in": 0},
+    # The Stealth aliases: -1 to be hit while the unit has not activated and moved this round, at any range (was: shot /
+    # charged from over 9"/6"). `unmoved` is read by the core's `Ctx::stealth_alias_unmoved`; `over_in` stays 9 only so the
+    # always-on Enhanced form keeps winning the alias tie, as it did.
+    ("gf", "Screened"): {"unmoved": True},
+    ("aof", "Screened"): {"unmoved": True},
+    ("gf", "Changebound"): {"unmoved": True},
+    ("aof", "Changebound"): {"unmoved": True},
+    ("gf", "Machine-Fog"): {"unmoved": True},
+    ("aof", "Empyrean Spirit"): {"unmoved": True},
+    # The Surge aliases: extra hits on unmodified 6s when the model shoots / charges the closest valid target (was: enemies
+    # over 9"/6" away). `closest` is read by the core's `ShootProfile::surge_closest`.
+    ("gf", "Brutal"): {"closest": True},
+    ("aof", "Brutal"): {"closest": True},
+    ("gf", "Devout"): {"closest": True},
+    ("gf", "Ferocious"): {"closest": True},
+    ("aof", "Ferocious"): {"closest": True},
+    ("aof", "Lucky"): {"closest": True},
+    # The Shred aliases: unmodified 1s to block take +1 wound when the model shoots / charges the closest valid target.
+    ("gf", "Violent"): {"closest": True},
+    ("aof", "Violent"): {"closest": True},
+    ("gf", "Warbound"): {"closest": True},
+    ("aof", "Warbound"): {"closest": True},
+    ("gf", "Infected"): {"closest": True},
+    ("aof", "Destroyer"): {"closest": True},
+    # AP(+1) on its weapons when the model shoots / charges the closest valid target (was: enemies over 9"/6" away).
+    ("gf", "Havocbound"): {"condition": "closest", "over_in": 0},
+    ("aof", "Havocbound"): {"condition": "closest", "over_in": 0},
+    ("gf", "Piercing Warrior"): {"condition": "closest", "over_in": 0},
+    ("aof", "Piercing Warrior"): {"condition": "closest", "over_in": 0},
+    # DAO Union / Sky-City Dwarves (hotfix notes): +1 to hit over 9" becomes extra hits on unmodified 6s when SHOOTING the
+    # closest valid target - a Surge alias now (`_primitive` / `_replace`: the row's whole encoding changes).
+    ("gf", "Targeting Visor"): {"_primitive": "Surge", "_replace": True, "bonus_hits_per_six": 1, "shooting_only": True, "closest": True},
+    ("aof", "Buccaneer"): {"_primitive": "Surge", "_replace": True, "bonus_hits_per_six": 1, "shooting_only": True, "closest": True},
+    ("gf", "Enhanced Targeting Visor"): {"_primitive": "Surge", "_replace": True, "upgrades": "Targeting Visor", "over_in": 0},
+    ("aof", "Enhanced Buccaneer"): {"_primitive": "Surge", "_replace": True, "upgrades": "Buccaneer", "over_in": 0},
+    # The Versatile pick (AP(+1) or +1 to hit) pays when shooting / charging the closest valid target (was: over 9"/6").
+    ("gf", "Versatile Warrior"): {"closest": True},
+    ("aof", "Versatile Warrior"): {"closest": True},
+    ("gf", "Watchborn"): {"closest": True},
+    ("aof", "Vinci Tech"): {"closest": True},
+    # Warding / Knightborn / Angelic Blessing: the non-spell 6+ leg holds while the unit has not activated and moved this
+    # round (was: shot / charged from over 9"/6"). `unmoved` is read by the core's `Ctx::regen_gate_unmoved`.
+    ("gf", "Warding"): {"unmoved": True},
+    ("aof", "Warding"): {"unmoved": True},
+    ("gf", "Knightborn"): {"unmoved": True},
+    ("aof", "Angelic Blessing"): {"unmoved": True},
+    # Core rules 3.6.1 Immobile: "may not move or be moved" - Mind Control and pushes skip it (`UnitStatic::unmovable`).
+    ("gf", "Immobile"): {"unmovable": True},
+    ("aof", "Immobile"): {"unmovable": True},
+    # The Shrouding family holds only while the unit has not activated and moved this round (3.6.0: unconditional); the
+    # Enhanced forms read "always -4"/-2"" (3.6.0: -8"/-4"), so their next rows carry the base numbers and no `unmoved`.
+    ("gf", "Ranged Shrouding"): {"unmoved": True},
+    ("aof", "Ranged Shrouding"): {"unmoved": True},
+    ("gf", "Melee Shrouding"): {"unmoved": True},
+    ("aof", "Melee Shrouding"): {"unmoved": True},
+    ("gf", "Shrouded"): {"unmoved": True},
+    ("aof", "Shrouded"): {"unmoved": True},
+    ("gf", "Shadowborn"): {"unmoved": True},
+    ("aof", "Shadowborn"): {"unmoved": True},
+    ("gf", "Darkborn"): {"unmoved": True},
+    ("aof", "Wild Veil"): {"unmoved": True},
+    ("gf", "Enhanced Darkborn"): {"range_penalty_in": 4, "melee_move_penalty_in": 2},
+    ("gf", "Enhanced Shadowborn"): {"range_penalty_in": 4, "melee_move_penalty_in": 2},
+    ("aof", "Enhanced Shadowborn"): {"range_penalty_in": 4, "melee_move_penalty_in": 2},
+    ("aof", "Enhanced Wild Veil"): {"range_penalty_in": 4, "melee_move_penalty_in": 2},
+    # Enhanced Hold the Line / Hive Bond: "always +1 to Morale Test rolls from <base>" - +1 always (the 3.5 Boost's +2 is gone);
+    # the core's `Ctx::valiant_always` keeps the share on a moved unit.
+    ("gf", "Enhanced Hold the Line"): {"morale_bonus": 1},
+    ("aof", "Enhanced Hold the Line"): {"morale_bonus": 1},
+    ("gf", "Enhanced Hive Bond"): {"morale_bonus": 1},
+}
+
+# Army-book edition 3.6.1: rows a 3.6.1 book carries that no catalogue row had (a dead name on a 3.6.1 import), added
+# with `since_epoch` EDITION_361_EPOCH. Our own primitive encoding, numbers only.
+_ENHANCED_BRUTAL = {"primitive": "Surge", "rated": False, "book_version": "3.6.1", "params": {"upgrades": "Brutal", "over_in": 0}}
+_BRUTAL = {"primitive": "Surge", "rated": False, "book_version": "3.6.1", "params": {"bonus_hits_per_six": 1, "closest": True}}
+EDITION_361_NEW_ROWS = {
+    ("gf", "blessed_sisters", "Enhanced Brutal"): _ENHANCED_BRUTAL,
+    ("gf", "orc_marauders", "Enhanced Brutal"): _ENHANCED_BRUTAL,
+    ("aof", "halflings", "Enhanced Brutal"): _ENHANCED_BRUTAL,
+    ("aof", "orcs", "Enhanced Brutal"): _ENHANCED_BRUTAL,
+    ("gf", "dao_union", "Brutal"): _BRUTAL,
+    ("aof", "sky_city_dwarves", "Brutal"): _BRUTAL,
+}
+# Enhanced Violent ("always", instead of only vs the closest target): the Enhanced Shred shape (`save_fail_max` only opens the
+# upgrade walk; from epoch 75 an Enhanced form reads as "any distance").
+_ENHANCED_VIOLENT = {"primitive": "Shred", "rated": False, "book_version": "3.6.1",
+                     "params": {"upgrades": "Violent", "extra_wound_per_save_one": 1, "save_fail_max": 2}}
+for _s, _f in (("gf", "daemons_of_war"), ("gf", "infected_colonies"), ("gf", "titan_lords_war_disciples"), ("gf", "war_disciples"),
+               ("aof", "daemons_of_war"), ("aof", "giant_tribes_war_disciples"), ("aof", "ogres"), ("aof", "war_disciples")):
+    EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Violent")] = _ENHANCED_VIOLENT
+# Brutal Gunner (3.6.1's new name for Precision Marksman): Surge when SHOOTING the closest valid target; its Enhanced form always.
+for _s, _f in (("gf", "dao_union"), ("aof", "sky_city_dwarves")):
+    EDITION_361_NEW_ROWS[(_s, _f, "Brutal Gunner")] = {
+        "primitive": "Surge", "rated": False, "book_version": "3.6.1",
+        "params": {"bonus_hits_per_six": 1, "shooting_only": True, "closest": True}}
+    EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Brutal Gunner")] = {
+        "primitive": "Surge", "rated": False, "book_version": "3.6.1", "params": {"upgrades": "Brutal Gunner", "over_in": 0}}
+# Enhanced Versatile Warrior ("always", instead of only vs the closest target): the Enhanced Watchborn shape.
+for _s, _f in (("gf", "watch_brothers"), ("gf", "watch_prime_brothers"), ("aof", "duchies_of_vinci")):
+    EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Versatile Warrior")] = {
+        "primitive": "Versatile Attack", "rated": False, "book_version": "3.6.1",
+        "params": {"ap_bonus": 1, "hit_bonus": 1, "pick_one": True, "no_gate_v36": True, "upgrades": "Versatile Warrior"}}
+# Shrouded / Enhanced Shrouded rows a 3.6.1 book carries without one (the Shrouded shape; the Enhanced form always).
+_SHROUD = {"range_penalty_in": 4, "floor_in": 6, "melee_move_penalty_in": 2, "melee_floor_in": 6}
+EDITION_361_NEW_ROWS[("gf", "voidspace_stalkers", "Shrouded")] = {
+    "primitive": "Ranged Shrouding", "rated": False, "book_version": "3.6.1", "params": dict(_SHROUD, unmoved=True)}
+for _s, _f in (("gf", "dark_brothers"), ("gf", "dark_prime_brothers"), ("gf", "voidspace_stalkers"), ("aof", "shadow_stalkers"),
+               ("aof", "wood_elves")):
+    EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Shrouded")] = {
+        "primitive": "Ranged Shrouding", "rated": False, "book_version": "3.6.1", "params": dict(_SHROUD)}
+# Rows the 3.6.1 books carry that no catalogue row had (dead on import), in their siblings' shapes:
+# Enhanced Screened (the Enhanced Changebound shape), Enhanced Warding (the Enhanced Knightborn shape).
+for _s, _f in (("gf", "change_disciples"), ("gf", "daemons_of_change"), ("gf", "machine_cults"), ("gf", "titan_lords_change_disciples"),
+               ("aof", "change_disciples"), ("aof", "daemons_of_change"), ("aof", "ghostly_undead"), ("aof", "giant_tribes_change_disciples")):
+    EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Screened")] = {
+        "primitive": "Stealth", "rated": False, "book_version": "3.6.1",
+        "params": {"hit_penalty": 1, "applies_charged": True, "upgrades": "Screened"}}
+for _s, _f in (("gf", "knight_brothers"), ("gf", "knight_prime_brothers"), ("aof", "kingdom_of_angels")):
+    EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Warding")] = {
+        "primitive": "Regeneration", "rated": False, "book_version": "3.6.1",
+        "params": {"ignore_target": 6, "ignore_target_spell": 4, "ignore_target_spell_v36": 2, "all_models": True,
+                   "no_gate_v36": True}}
+# Enhanced Valiant ("always +1 from Valiant"): a Banner row with the base's +1 (Ctx::valiant_always keeps it on a move).
+for _s, _f in (("gf", "alien_hives"), ("gf", "human_defense_force"), ("aof", "human_empire")):
+    EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Valiant")] = {
+        "primitive": "Banner", "rated": False, "book_version": "3.6.1", "params": {"morale_bonus": 1, "trigger": "combat"}}
+# Enhanced Piercing Warrior ("always AP(+1)"): the Enhanced Havocbound shape.
+for _s, _f in (("gf", "havoc_brothers"), ("aof", "havoc_dwarves"), ("aof", "havoc_warriors")):
+    EDITION_361_NEW_ROWS[(_s, _f, "Enhanced Piercing Warrior")] = {
+        "primitive": "Piercing Hunter", "rated": False, "book_version": "3.6.1",
+        "params": {"ap_bonus": 1, "always": True, "upgrades": "Piercing Warrior"}}
+
+
+# Ruling R3 (the 110 bump): the label records which edition's text a row was written from. A gf / aof row written from the
+# 3.6.0 books whose text did not change in 3.6.1 is relabelled 3.6.1; a 3.5.x row keeps its label (it was not re-read), and a
+# row with a `next` keeps its old label (it IS the old edition) while its `next` says 3.6.1.
+EDITION_361_RELABEL_SYSTEMS = ("gf", "aof")
+
+
+def relabel_edition_361(system: str, common: dict, factions: dict) -> None:
+    if system not in EDITION_361_RELABEL_SYSTEMS:
+        return
+    for section in [common] + list(factions.values()):
+        for entry in section.values():
+            if "next" not in entry and entry.get("book_version") == "3.6.0":
+                entry["book_version"] = "3.6.1"
+
+
+def add_edition_new_rows(system: str, common: dict, factions: dict) -> None:
+    """EDITION_361_NEW_ROWS: each missing row, with `since_epoch`, where the system's map has none of that name yet."""
+    for (s, faction, name), entry in EDITION_361_NEW_ROWS.items():
+        target = common if faction == "common" else factions.setdefault(faction, {})
+        if s == system and name not in target:
+            target[name] = dict(entry, params=dict(entry["params"]), since_epoch=EDITION_361_EPOCH)
+
+
+def add_edition_rows(system: str, common: dict, factions: dict) -> None:
+    """EDITION_361_PARAMS: each named row of the system gets its 3.6.1 edition as `next` (old rows stay as they are)."""
+    for section in [common] + list(factions.values()):
+        for name, entry in section.items():
+            change = EDITION_361_PARAMS.get((system, name))
+            if change and entry.get("primitive") and "next" not in entry:
+                change = dict(change)
+                primitive = change.pop("_primitive", entry["primitive"])
+                base = {} if change.pop("_replace", False) else dict(entry.get("params") or {})
+                entry["next"] = {"since_epoch": EDITION_361_EPOCH, "primitive": primitive, "book_version": "3.6.1",
+                                 "params": dict(base, **change)}
+
+
 # Rules the solo layer models although NO army-book lists them as a book rule:
 # game-state tokens ("Fatigue" is a condition, not a book entry) and rules only
 # granted by items ("Medical Training"). Kept so the derived modeled set stays
@@ -499,8 +684,12 @@ def entry_for(system: str, rule: dict, book_version: str) -> dict:
 
 def hygiene_check(system_map: dict) -> None:
     """Refuse to emit anything that smells like copied rule text."""
-    def check_entry(name: str, entry: dict) -> None:
-        extra = set(entry.keys()) - ALLOWED_ENTRY_KEYS
+    def check_entry(name: str, entry: dict, allowed: set = ALLOWED_ENTRY_KEYS) -> None:
+        extra = set(entry.keys()) - allowed
+        if "next" in entry:
+            if not isinstance(entry["next"], dict) or not isinstance(entry["next"].get("since_epoch"), int):
+                raise SystemExit("HYGIENE: entry %r has a next without an integer since_epoch" % name)
+            check_entry(name + "/next", entry["next"], ALLOWED_NEXT_KEYS)
         if extra:
             raise SystemExit("HYGIENE: entry %r has forbidden keys %s" % (name, sorted(extra)))
         for key, value in (entry.get("params") or {}).items():
@@ -577,6 +766,9 @@ def build_system_map(registry: str, system: str, sibling_maps: dict | None = Non
             factions[slug] = fmap
     if sibling_maps is not None:
         add_sibling_rows(system, common, factions, sibling_maps)
+    add_edition_rows(system, common, factions)
+    add_edition_new_rows(system, common, factions)
+    relabel_edition_361(system, common, factions)
 
     for name, entry in common.items():
         if entry["primitive"]:

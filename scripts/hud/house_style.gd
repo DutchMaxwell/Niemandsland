@@ -208,6 +208,9 @@ const _META_EXPANDED_OFFSET := &"hs_expanded_offset"
 static var _theme: Theme = null
 static var _menu_theme: Theme = null
 static var _fonts: Dictionary = {}
+## The menu's sheets blur what stands behind their scrim (mockups 05, 08, 09); the menu turns this on while it stands.
+static var backdrop_blur := false
+static var _blur: ShaderMaterial = null
 
 
 # ===== Theme =====
@@ -309,9 +312,11 @@ static func menu_theme() -> Theme:
 		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
 			t.set_stylebox(state, v, _pad_x(t.get_stylebox(state, v), size_pad_weight[1]))
 	t.set_constant(&"buttons_min_height", &"AcceptDialog", MENU_H_ACTION)
-	# A dropdown's arrow is the mockups' thin 12 px chevron (.dd), not the engine's bold arrow; 14 px from the edge.
+	# A dropdown's arrow is the mockups' thin chevron (.dd: 10.5 x 5 px drawn), not the engine's bold arrow; it fills its
+	# 13 px box as the sheets draw it (it was a 6.5 px mark), 14 px from the edge.
 	var chevron := svg_icon("<svg xmlns='http://www.w3.org/2000/svg' width='13' height='13' viewBox='0 0 24 24' fill='none' "
-		+ "stroke='#a7b0b6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M6 9l6 6 6-6'/></svg>")
+		+ "stroke='#a7b0b6' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M2 7.5l10 10 10-10'/>"
+		+ "</svg>")
 	for v: StringName in [&"OptionButton", BUTTON]:
 		t.set_icon(&"arrow", v, chevron)
 		t.set_constant(&"arrow_margin", v, 14)
@@ -322,8 +327,8 @@ static func menu_theme() -> Theme:
 			[&"checked_disabled", true, 0.4]]:
 		t.set_icon(pair[0], &"CheckButton", _switch(pair[1], pair[2]))
 		t.set_icon(StringName(String(pair[0]) + "_mirrored"), &"CheckButton", _switch(pair[1], pair[2]))
-	# The menu's check box (sheet 02 .check): 22 px, radius 4, a well; checked = gold with the dark tick. Its rim stays
-	# 2 px of muted ink (maintainer decision B, 03.10.: an empty box at 3:1), not the sheet's 1 px line.
+	# The menu's check box (sheet 02 .check): 22 px, radius 4, a well with the sheet's fine 1 px line rim (maintainer
+	# 29.11., sheets 02, 04, 08; it replaces decision B's 2 px muted rim for the menu's box); checked = gold, dark tick.
 	for pair: Array in [[&"unchecked", false], [&"checked", true]]:
 		var box := _menu_check(pair[1])
 		t.set_icon(pair[0], &"CheckBox", box)
@@ -563,9 +568,9 @@ static func _menu_check(on: bool) -> ImageTexture:
 	var tick := ("<path d='M6 11.5l3.3 3.3L16 8' fill='none' stroke='#%s' stroke-width='2.2' stroke-linecap='round' "
 		+ "stroke-linejoin='round'/>") % ON_GOLD.to_html(false) if on else ""
 	var fill := GOLD if on else WELL
-	var svg := ("<svg xmlns='http://www.w3.org/2000/svg' width='%d' height='%d' viewBox='0 0 22 22'><rect x='1' y='1' "
-		+ "width='20' height='20' rx='4' fill='#%s' fill-opacity='%.2f' stroke='#%s' stroke-width='2'/>%s</svg>") % [
-		MENU_CHECK, MENU_CHECK, fill.to_html(false), fill.a, (GOLD if on else MUTED).to_html(false), tick]
+	var svg := ("<svg xmlns='http://www.w3.org/2000/svg' width='%d' height='%d' viewBox='0 0 22 22'><rect x='0.5' y='0.5' "
+		+ "width='21' height='21' rx='4' fill='#%s' fill-opacity='%.2f' stroke='#%s' stroke-width='1'/>%s</svg>") % [
+		MENU_CHECK, MENU_CHECK, fill.to_html(false), fill.a, (GOLD if on else LINE).to_html(false), tick]
 	var img := Image.new()
 	img.load_svg_from_string(svg)
 	return ImageTexture.create_from_image(img)
@@ -933,6 +938,17 @@ static func svg_icon(svg: String) -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 
+## Gives `scrim` the blur of the menu's sheets while backdrop_blur is on; its colour's alpha still fades it.
+static func blur_behind(scrim: ColorRect) -> void:
+	if not backdrop_blur:
+		return
+	if _blur == null:
+		_blur = ShaderMaterial.new()
+		_blur.shader = load("res://shaders/sheet_blur.gdshader")
+		_blur.set_shader_parameter(&"scrim_alpha", SCRIM.a)
+	scrim.material = _blur
+
+
 ## A modal sheet over a dimmed screen (mockup .overlay / .sheet): {"root": the full-screen holder,
 ## "sheet": the centred PanelContainer, "body": its content VBox, "close": the × button}.
 static func overlay_sheet(title: String, width: int) -> Dictionary:
@@ -944,6 +960,7 @@ static func overlay_sheet(title: String, width: int) -> Dictionary:
 	scrim.name = "Scrim"
 	scrim.color = SCRIM
 	scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	blur_behind(scrim)
 	root.add_child(scrim)
 	var centre := CenterContainer.new()
 	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

@@ -578,6 +578,8 @@ func _toggle_activation(context: Dictionary) -> void:
 		# toggle) asks the core first - the walked path's Dangerous test; true = the core refused, the activation stays open.
 		if main_node != null and main_node.has_method("core_activation_end") and await main_node.call("core_activation_end", game_unit):
 			return
+		if main_node != null and main_node.has_method("table_warn_at_end"):
+			main_node.call("table_warn_at_end", game_unit)   # warn and allow (29.11.): End names a rule the unit broke
 		# The manual toggle is the catch-all activation door (free dragging has none) — the
 		# activation-triggered rules get their shot before the unit counts as spent.
 		await _solo_activation_rules(game_unit)

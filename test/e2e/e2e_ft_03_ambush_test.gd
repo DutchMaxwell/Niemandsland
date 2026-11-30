@@ -5,7 +5,7 @@ extends GdUnitTestSuite
 ## Scene: P1's Am (one model, Ambush) in reserve on the tray, P1's X and P2's E (centre) on the table, a marker M 12 in
 ## off E. Round 1 = X and E idle; at the round-2 start P1 places Am 10 in (base to base) from E and 1 in from M and
 ## hands over with "✓ Unit placed"; round 2 and round 3 play idle. Twin: Am placed 8 in from E.
-## FINDING #3865 (R-FT2): the 8 in arrival stands with a warning line (honor system); the book case stays, skipped.
+## #3865: the 8 in arrival stands with a warning line and a toast (maintainer ruling 29.11.: warn and allow).
 ## Real: the main scene, the hot-seat round end and its Ambush arrival step (the board prompt and its button), the card's
 ## Activate / End, the round-end seize with its arrival lock.
 
@@ -78,9 +78,14 @@ func test_an_arrival_10_in_off_stands_and_seizes_only_from_the_next_round(timeou
 	assert_int(_t.main.terrain_overlay.get_objective_owner(0)).override_failure_message("P1's after round 3: %s" % [_t.lines]).is_equal(1)
 
 
-@warning_ignore("unused_parameter")
-func test_an_arrival_8_in_off_is_refused(timeout := 120000, do_skip := true,
-		skip_reason := "FINDING #3865: a human Ambush arrival within 9 in stands with a warning") -> void:
-	await _arrive(8.0)
-	assert_bool(bool(_am.unit_properties.get("ambush_reserve", false))) \
-		.override_failure_message("an arrival 8 in from an enemy is refused: %s" % [_t.lines]).is_true()
+## Maintainer ruling (29.11.): a human rule break at the table is WARNED AND ALLOWED - the 8 in arrival stands, one
+## battle-log line names the 9 in rule (synced to the opponent like every rules line) and a toast shows it briefly.
+func test_an_arrival_8_in_off_stands_with_a_warning(timeout := 120000) -> void:
+	assert_bool(await _arrive(8.0)).override_failure_message("the arrival step ended: %s" % [_t.lines]).is_true()
+	assert_bool(bool(_am.unit_properties.get("ambush_reserve", true))) \
+		.override_failure_message("the 8 in arrival stands: %s" % [_t.lines]).is_false()
+	assert_float(((_am.models[0] as ModelInstance).node.global_position.x) / INCH).is_equal_approx(-8.0 - BASE_IN, 0.01)
+	assert_int(_t.count("⚠ Stalkers stands 8.0\" from an enemy — Ambush arrivals must be >9\" away")) \
+		.override_failure_message("one warning line naming 9 in: %s" % [_t.lines]).is_equal(1)
+	assert_bool(_t.toast_shows("Ambush arrivals must be >9\" away")) \
+		.override_failure_message("the warning shows on screen").is_true()

@@ -371,6 +371,29 @@ func test_the_rows_keep_the_sheets_pitch() -> void:
 	assert_float(rows[2].global_position.y - rows[1].global_position.y).override_failure_message("pitch first visit").is_equal(68.0)
 
 
+## Gap review 29.11. (sheets 01, 01b): the gold row's Enter cap stood 52 px from its right edge, left of a chevron; the
+## sheets end the gold row in the cap alone, 18 px from the edge (red before: 52 px and a chevron).
+func test_the_gold_row_ends_in_its_enter_cap() -> void:
+	_view.set_save({})
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var start: Control = _view.buttons.StartBattleBtn
+	var cap := start.get("key_cap") as Control
+	var right := start.get_global_rect().end.x - cap.get_global_rect().end.x
+	assert_float(right).override_failure_message("the cap stands %d px from the row's edge" % int(right)).is_equal(18.0)
+	assert_bool(start.has_method("shows_end_mark") and not start.call("shows_end_mark")).override_failure_message(
+		"the gold row draws a chevron").is_true()
+	assert_bool(_view.buttons.OnlineBtn.call("shows_end_mark") if _view.buttons.OnlineBtn.has_method("shows_end_mark") \
+		else true).is_true()
+
+
+## Gap review 29.11. (sheet 01): the Continue card drew its own thick square brackets inside its frame; the sheet's are
+## the house's thin bent ones on the frame line, as on 02, 02b and 07 (red before: its own 1.5 px drawing).
+func test_the_continue_card_wears_the_house_brackets() -> void:
+	assert_str(FileAccess.get_file_as_string("res://scripts/startup_menu_view.gd")).override_failure_message(
+		"the Continue card draws its own brackets").contains("HouseStyle.draw_corner_brackets(resume)")
+
+
 ## Settings was a 13 px link in the top right corner, the least findable control of the menu. RED on main: its
 ## parent is the masthead.
 func test_settings_is_the_fifth_row_of_the_list_after_learn() -> void:
@@ -617,3 +640,30 @@ func test_main_action_and_quit_show_key_caps_and_links_focus_with_a_ring() -> vo
 	var ring := _view.buttons.HelpBtn.get_theme_stylebox("focus") as StyleBoxFlat
 	assert_int(ring.border_width_left).is_equal(2)
 	assert_object(ring.border_color).is_equal(HouseStyle.ACCENT)
+
+
+## Step 96 (sheet 10, beat B): on a real start the boot picture's wordmark stands centred at its size while the scene
+## fades up, then settles on the masthead's; the kicker and the rule arrive after it. RED on main: no carry, the
+## masthead fades in where it rests.
+func test_the_splash_wordmark_carries_over_to_the_masthead() -> void:
+	var before_motion: bool = GraphicsSettings.reduce_motion
+	GraphicsSettings.reduce_motion = false
+	_view.call("hold_for_arrival")
+	var carry: Control = _view.get("carry")
+	assert_object(carry).override_failure_message("no wordmark stands in for the splash").is_not_null()
+	if carry == null:
+		GraphicsSettings.reduce_motion = before_motion
+		return
+	var stretch: float = _view.call("_stretch")
+	assert_float(carry.size.x * carry.scale.x * stretch).is_equal_approx(833.0, 2.0)
+	assert_float(carry.position.x + carry.size.x * carry.scale.x * 0.5).is_equal_approx(_view.size.x * 0.5, 1.0)
+	_view.call("play_arrival")
+	await get_tree().create_timer(0.3).timeout
+	assert_bool(is_instance_valid(carry) and carry.scale.x * stretch * carry.size.x > 830.0) \
+		.override_failure_message("the wordmark left the centre before the scene faded up").is_true()
+	await _view.arrived
+	GraphicsSettings.reduce_motion = before_motion
+	assert_object(_view.get("carry")).override_failure_message("the carried wordmark stayed").is_null()
+	var lines: Array = _view.get("_masthead_lines")
+	for part: Control in lines + [_view.get("_wordmark")]:
+		assert_float(part.modulate.a).is_equal(1.0)

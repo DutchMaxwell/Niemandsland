@@ -188,6 +188,18 @@ func test_the_foot_and_the_wordmark_stand_as_sheet_06() -> void:
 	assert_float(mark.get_global_rect().position.y).is_equal(56.0)
 
 
+## Gap review 29.11. (sheet 06): the line under the bar named the stage ("TERRAIN"); the sheet says what it does
+## ("RAISING TERRAIN"). A line that is no stage stays as given (red before: "TERRAIN").
+func test_the_stage_line_says_what_the_stage_does() -> void:
+	_overlay = await _make(false)
+	_overlay.set_stages(PackedStringArray(["Table", "Battlemap", "Terrain", "Miniatures"]))
+	_overlay.set_stage("Terrain")
+	assert_str(_overlay._stage.text).is_equal("RAISING TERRAIN")
+	assert_array(_overlay._stage_marks.map(func(m: Control) -> int: return m.state)).is_equal([2, 2, 1, 0])
+	_overlay.set_stage("Waiting for the host")
+	assert_str(_overlay._stage.text).is_equal("WAITING FOR THE HOST")
+
+
 ## One tip under the bar of the named loading picture, and only there: not on the plain overlay, not on the compact panel,
 ## not in a window lower than 800 px (sheet 06; red on main: no tip).
 func test_the_named_overlay_shows_one_tip() -> void:

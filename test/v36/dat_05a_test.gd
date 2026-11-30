@@ -33,28 +33,28 @@ func _assert_resolves(system: String, book: String, rule: String, primitive: Str
 
 
 func test_gf_bravery_aura_resolves_in_a_book_without_its_own_entry() -> void:
-	_assert_resolves("gf", "blessed_sisters", "Bravery Aura", "Banner", AURA_PARAMS, "3.6.0")
+	_assert_resolves("gf", "blessed_sisters", "Bravery Aura", "Banner", AURA_PARAMS, "3.6.1")
 
 
 func test_gf_bravery_resolves_in_a_book_without_its_own_entry() -> void:
-	_assert_resolves("gf", "blessed_sisters", "Bravery", "Banner", AURA_PARAMS, "3.6.0")
+	_assert_resolves("gf", "blessed_sisters", "Bravery", "Banner", AURA_PARAMS, "3.6.1")
 
 
 func test_gf_bravery_buff_resolves_in_a_book_without_its_own_entry() -> void:
-	_assert_resolves("gf", "blessed_sisters", "Bravery Buff", "Utility Buff", BUFF_PARAMS, "3.6.0")
+	_assert_resolves("gf", "blessed_sisters", "Bravery Buff", "Utility Buff", BUFF_PARAMS, "3.6.1")
 
 
 func test_aof_bravery_aura_resolves_in_a_book_without_its_own_entry() -> void:
-	_assert_resolves("aof", "ogres", "Bravery Aura", "Banner", AURA_PARAMS, "3.6.0")
+	_assert_resolves("aof", "ogres", "Bravery Aura", "Banner", AURA_PARAMS, "3.6.1")
 
 
 func test_aof_bravery_resolves_in_a_book_without_its_own_entry() -> void:
-	_assert_resolves("aof", "ogres", "Bravery", "Banner", AURA_PARAMS, "3.6.0")
+	_assert_resolves("aof", "ogres", "Bravery", "Banner", AURA_PARAMS, "3.6.1")
 
 
 func test_aof_bravery_buff_resolves_in_a_book_without_its_own_entry() -> void:
 	_assert_resolves("aof", "chivalrous_kingdoms", "Bravery Buff", "Utility Buff", BUFF_PARAMS,
-		"3.6.0")
+		"3.6.1")
 
 
 ## CONTROL (passes with and without the change): the old Courage twins keep answering from the
