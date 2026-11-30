@@ -9934,8 +9934,12 @@ func _solo_save_batch(striker: GameUnit, defender: GameUnit, weapon_name: String
 	# R-1 (A2): a scoped form of Shred is the rule Shred itself - only an alias of ANOTHER name is distance-gated.
 	if typeof(profile.get("_shred_alias")) == TYPE_STRING and str(profile["_shred_alias"]) != "" \
 			and _solo_shred_group_key(str(profile["_shred_alias"])) != "Shred":
-		shred_alias_live = shred_enhanced_live or (
-			_solo_alias_charge_over(true, charge_from_in) if charge_from_in > 0.0
+		# Army books 3.6.1: a closest-target alias (its row's `closest`) pays on a charge or a shot at the closest valid
+		# target only (the core's shred_closest); a strike-back never.
+		var shred_closest := _solo_shred_closest(striker, int(profile.get("range", 0)))
+		shred_alias_live = shred_enhanced_live or ((_solo_strike_closest if not shooting and dist_in <= 0.0
+			else _solo_attacker_closest(striker, defender, false, false, int(profile.get("range", 0)))) if shred_closest
+			else _solo_alias_charge_over(true, charge_from_in) if charge_from_in > 0.0
 			else _solo_alias_family_over(dist_in))
 	# TC-023 — the Fortified family is an ALL-MODELS unit trigger, and a Takedown save is a unit of [1]'s
 	# (GF v3.5.1 p.14): the picked model's own unit answers alone, so a sniped trooper keeps the Fortified
@@ -11103,6 +11107,17 @@ func _solo_shred_facet_name(member: GameUnit, profile_range: int) -> String:
 		if AiEv.facet_applies((e as Dictionary).get("params", {}), profile_range):
 			return str((e as Dictionary).get("name", "Shred"))
 	return ""
+
+
+## Army books 3.6.1 (EPOCH_110_EDITION_361): does a Shred alias of the striker for this facet carry its row's `closest`?
+func _solo_shred_closest(striker: GameUnit, profile_range: int) -> bool:
+	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_110_EDITION_361:
+		return false
+	for e in RulesRegistry.unit_rules_of_primitive(striker, "Shred"):
+		var ep: Dictionary = (e as Dictionary).get("params", {})
+		if bool(ep.get("closest", false)) and AiEv.facet_applies(ep, profile_range):
+			return true
+	return false
 
 
 ## PF-b (EPOCH_73_V36): the name of the Enhanced form of a Shred alias the striker carries together with its base
