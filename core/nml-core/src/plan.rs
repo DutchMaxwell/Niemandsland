@@ -42,9 +42,9 @@ use crate::acts::{ActStatics, Knobs, MeleeReach, PolicyMode, SearchMode, Sightin
 use crate::arbitration::{arbitrate_bent, ArbBend, Arbitration};
 use crate::io::Seams;
 use crate::menu::{candidates_tuned, Candidate};
-use crate::playout::Policy;
+use crate::playout::{other_player, Policy};
 use crate::rng::GodotRng;
-use crate::rollout::Rollout;
+use crate::rollout::{delayed_action_passer, imagined_round_end, Rollout};
 use crate::score::score_with;
 use crate::mv::reach::ReachIndex;
 use crate::sim::{reach_index_for_state, reply_threat_opts, Scratch, Unsupported};
@@ -591,6 +591,16 @@ impl<'a> Search<'a> {
         if k.search_mode == SearchMode::OnePly && k.reply_by_net && k.leaf_opener_only {
             return Err(Unsupported::KnobPair("reply_by_net + leaf_opener_only"));
         }
+        if k.two_move_teacher > 0 {
+            for (cond, pair) in [
+                (k.search_mode == SearchMode::Tree, "two_move_teacher + tree"),
+                (!k.leaf_opener_only, "two_move_teacher without leaf_opener_only"),
+                (k.grid_k > 0, "two_move_teacher + grid_k"),
+                (self.act.playout_search, "two_move_teacher + playout_search"),
+            ] {
+                if cond { return Err(Unsupported::KnobPair(pair)); }
+            }
+        }
         Ok(())
     }
 
@@ -882,6 +892,11 @@ impl<'a> Search<'a> {
                 runner_idx = pos_of[i] as i64;
             }
         }
+        if self.roll.knobs.two_move_teacher > 0 {
+            (best, runner, best_idx, runner_idx, last_leaf) =
+                self.two_move_reprice(player, &pos_of, &ends_of, &mut pool, &mut rs, sc)?;
+            covered.retain(|k| pool.iter().any(|&i| scored[i].unit_key == *k));
+        }
         // grid-search step 9 — widen the chosen units with reachable 1-inch cells (default off).
         let n_hand = scored.len();
         let pool_cut = deadline_trace.as_ref().is_some_and(|d| d.cut);
@@ -1048,6 +1063,79 @@ impl<'a> Search<'a> {
         nested.leaf_value = seat.as_ref().map(|h| h as &dyn LeafValue);
         nested.leaf_value_w = self.leaf_value_w;
         nested.run(st, opp, sc, None)
+    }
+
+    /// Pruned two-move teacher (`Knobs::two_move_teacher`): advance the top `K` one-move rows by
+    /// the next activation in turn order (booking round end if dry) and pick strictly among them.
+    #[allow(clippy::type_complexity)]
+    fn two_move_reprice(
+        &self, player: i64, pos_of: &[usize], ends_of: &[Vec<State>],
+        pool: &mut Vec<usize>, rs: &mut Vec<(i64, f64)>, sc: &mut Scratch,
+    ) -> Result<(Option<(usize, f64)>, Option<(usize, f64)>, i64, i64, Option<State>), Unsupported> {
+        let mut top: Vec<usize> = (0..pool.len()).collect();
+        top.sort_by(|&a, &b| rs[b].1.partial_cmp(&rs[a].1).unwrap_or(Ordering::Equal).then(a.cmp(&b)));
+        top.truncate(self.roll.knobs.two_move_teacher.min(pool.len()));
+        let mut leaves = Vec::with_capacity(top.len());
+        for &p in &top {
+            let (st, booked) = self.teacher_step(ends_of[p][0].clone(), player, sc)?;
+            leaves.push((pool[p], st, booked));
+        }
+        let vals = if let Some(h) = self.leaf_value.filter(|_| self.leaf_value_w != 0.0) {
+            let refs: Vec<&State> = leaves.iter().map(|(_, s, _)| s).collect();
+            let v = h.value(&refs, player)?;
+            if v.len() != refs.len() { return Err(Unsupported::LeafValue(v.len(), refs.len())); }
+            v
+        } else { Vec::new() };
+        let roll_booked = Rollout::new(self.roll.policy, Knobs { leaf_opener_only: false, ..self.roll.knobs });
+        let (mut best, mut runner, mut best_idx, mut runner_idx, mut last_leaf) = (None, None, -1, -1, None);
+        pool.clear();
+        rs.clear();
+        for (k, (i, st, booked)) in leaves.into_iter().enumerate() {
+            let sl = if vals.is_empty() { &[][..] } else { &vals[k..k + 1] };
+            let r = if booked { &roll_booked } else { &self.roll };
+            let v = r.blend_score_leaf(std::slice::from_ref(&st), player, self.act.opener_seat, sl, self.leaf_value_w);
+            pool.push(i);
+            rs.push((i as i64, v));
+            if best.is_none_or(|(_, b)| v > b) {
+                (runner, runner_idx, best, best_idx, last_leaf) = (best, best_idx, Some((i, v)), pos_of[i] as i64, Some(st));
+            } else if runner.is_none_or(|(_, rv)| v > rv) {
+                (runner, runner_idx) = (Some((i, v)), pos_of[i] as i64);
+            }
+        }
+        Ok((best, runner, best_idx, runner_idx, last_leaf))
+    }
+
+    fn teacher_step(&self, mut cur: State, player: i64, sc: &mut Scratch) -> Result<(State, bool), Unsupported> {
+        let (statics, seams) = (self.roll.policy.statics, self.roll.policy.seams);
+        let can_move = |st: &State, p: i64| (0..st.units()).any(|u| st.can_activate(u, p, seams.hero_attach));
+        let mut turn = other_player(&cur, player);
+        while let Some(pi) = delayed_action_passer(statics, &cur, turn, seams) {
+            cur.delayed_action_round[pi] = cur.round;
+            turn = other_player(&cur, turn);
+        }
+        let other = other_player(&cur, turn);
+        let mover = if can_move(&cur, turn) { Some(turn) } else { can_move(&cur, other).then_some(other) };
+        if let Some(m) = mover {
+            let knobs = Knobs {
+                top_k: self.top_k().max(128), leaf_opener_only: true, two_move_teacher: 0,
+                reply_by_net: false, search_mode: SearchMode::OnePly, grid_k: 0,
+                deadline_us: 0, deadline_after_preselect: false, pool_wall_ms: 0, ..self.roll.knobs
+            };
+            let opener_seat = if m == player { self.act.opener_seat } else { !self.act.opener_seat };
+            let act = ActStatics { opener_seat, playout_search: false, policy_mode: PolicyMode::Off, ..self.act.clone() };
+            let seat = self.leaf_value.map(|inner| SeatHook { inner, opener_seat });
+            let mut nested = Search::new(Rollout::new(self.roll.policy, knobs), &act);
+            nested.leaf_value = if m == player { self.leaf_value } else { seat.as_ref().map(|h| h as &dyn LeafValue) };
+            nested.leaf_value_w = self.leaf_value_w;
+            match nested.run(&cur, m, sc, None) {
+                Ok(pick) => if let Some(leaf) = pick.last_leaf { cur = leaf; },
+                Err(Unsupported::NoCandidate) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        let booked = !can_move(&cur, player) && !can_move(&cur, other_player(&cur, player));
+        if booked { imagined_round_end(&mut cur); }
+        Ok((cur, booked))
     }
 
     /// grid-search step 9 — widen the chosen units with reachable 1-inch cells (priced by the pool's

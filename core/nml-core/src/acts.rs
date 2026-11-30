@@ -501,6 +501,10 @@ pub struct Knobs {
     /// `grid.completed` (the `tree_budget` precedent). 0 (default) = off, byte-identical.
     #[serde(default)]
     pub grid_budget: usize,
+    /// Pruned two-move teacher: re-price the top `K` one-move rows after the next activation in
+    /// turn order (booking round end if both sides are dry). 0 (default) = off, byte-identical.
+    #[serde(default)]
+    pub two_move_teacher: usize,
 }
 
 /// The current rule-set generation (see `Knobs`/`Seams::rules_epoch`, `rule_on`).
@@ -1974,6 +1978,7 @@ impl Default for Knobs {
             grid_shuffle: 0,
             grid_batch: 0,
             grid_budget: 0,
+            two_move_teacher: 0,
         }
     }
 }

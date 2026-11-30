@@ -1355,6 +1355,7 @@ pub fn knobs_of(d: &VarDictionary) -> Knobs {
         grid_batch: dint(d, "grid_batch", dflt.grid_batch as i64) as usize,
         // grid-search step 10 — the replay seam: force a priced-cell count, clock off (0 = off).
         grid_budget: dint(d, "grid_budget", dflt.grid_budget as i64) as usize,
+        two_move_teacher: dint(d, "two_move_teacher", dflt.two_move_teacher as i64).max(0) as usize,
     }
 }
 
