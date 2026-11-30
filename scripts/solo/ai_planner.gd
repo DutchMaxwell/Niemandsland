@@ -584,12 +584,16 @@ static var opener_by_finish := false
 static var brain_knobs := false
 
 
-## The two keys plain.rs `knobs_of` reads (Python KNOB_PRESETS menu_open); {} when off, so a
-## hand-planner game writes exactly the keys it wrote before.
+## The keys plain.rs `knobs_of` reads (Python KNOB_PRESETS menu_open); {} when off, so a
+## hand-planner game writes exactly the keys it wrote before. The four leaf fixes (threat in points,
+## the opener leaf's round unbooked, the held-marker contest gradient, last-round threat while an enemy
+## can still activate) measured not worse on the laptop gates and ride the brain bundle.
 static func brain_knob_stamp() -> Dictionary:
 	if not brain_knobs:
 		return {}
-	return {"menu_all_targets": 3, "menu_advance_obj_shoot": true, "strength_by_points": true}
+	return {"menu_all_targets": 3, "menu_advance_obj_shoot": true, "strength_by_points": true,
+		"threat_in_points": true, "vp_round_unbooked": true, "hold_contest_gradient": true,
+		"end_threat_while_open": true}
 
 
 ## Core knob leaf_opener_only (plain.rs knobs_of): the search rollout stops after the opener. Own flag, not part of the

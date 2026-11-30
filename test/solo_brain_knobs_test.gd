@@ -2,7 +2,8 @@ extends GdUnitTestSuite
 ## The shipped brain's games stamp menu_open (menu_all_targets 3 + menu_advance_obj_shoot) into the header knobs the live core reads (T2b BETTER on Erlkoenig, 08.10.2026). Hand-planner
 ## games (no brain) write exactly the keys they wrote before.
 
-const KEYS := ["menu_all_targets", "menu_advance_obj_shoot"]
+const KEYS := ["menu_all_targets", "menu_advance_obj_shoot", "threat_in_points", "vp_round_unbooked",
+	"hold_contest_gradient", "end_threat_while_open"]
 
 
 func after_test() -> void:
@@ -70,6 +71,8 @@ func test_brain_wired_planner_v0_stamps_the_three_measured_knobs() -> void:
 	assert_int(int(k.get("menu_all_targets", 0))).is_equal(3)
 	assert_bool(bool(k.get("menu_advance_obj_shoot", false))).is_true()
 	assert_bool(bool(k.get("strength_by_points", false))).is_true()
+	for key in ["threat_in_points", "vp_round_unbooked", "hold_contest_gradient", "end_threat_while_open"]:
+		assert_bool(bool(k.get(key, false))).override_failure_message("leaf fix %s not stamped" % key).is_true()
 
 
 func test_no_brain_writes_none_of_the_three_keys() -> void:
