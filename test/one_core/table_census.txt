@@ -13,9 +13,9 @@ hit_save_shared scripts/main.gd:_solo_land_deadly_wounds 79 3
 hit_save_shared scripts/main.gd:_solo_land_takedown_wounds 35 2
 hit_save_shared scripts/main.gd:_solo_land_wounds 18 17
 hit_save_shared scripts/main.gd:_solo_resolve_saves 122 8
-hit_save_shared scripts/main.gd:_solo_save_batch 233 7
+hit_save_shared scripts/main.gd:_solo_save_batch 237 7
 hit_save_shared scripts/main.gd:_solo_takedown_pick 34 1
-hit_save_shared TOTAL 746 43
+hit_save_shared TOTAL 750 43
 human_shoot TOTAL 0 0
 melee_charge scripts/main.gd:_run_ai_melee 190 1
 melee_charge scripts/main.gd:_run_human_melee 106 1
@@ -62,4 +62,4 @@ owner hit_save_shared spells 5 H-45
 owner hit_save_shared table_internal 3 H-46
 owner hit_save_shared trap 2 H-42
 owner hit_save_shared TOTAL 43 -
-TABLE LINES LEFT: 10856
+TABLE LINES LEFT: 10860

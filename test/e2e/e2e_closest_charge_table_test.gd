@@ -84,3 +84,14 @@ func test_a_surge_alias_stays_silent_when_a_nearer_enemy_was_in_reach() -> void:
 	var text := await _charge(["Brutal"], "orc_marauders", true)
 	assert_str(text).not_contains("Brutal: charged")
 	assert_str(text).contains("Charger charges Target")
+
+
+func test_a_shred_alias_pays_on_a_charge_at_the_closest_valid_target() -> void:
+	var text := await _charge(["Warbound"], "war_disciples", false)
+	assert_str(text).contains("Warbound: ")
+
+
+func test_a_shred_alias_stays_silent_when_a_nearer_enemy_was_in_reach() -> void:
+	var text := await _charge(["Warbound"], "war_disciples", true)
+	assert_str(text).contains("Charger charges Target")
+	assert_str(text).not_contains("Warbound: ")
