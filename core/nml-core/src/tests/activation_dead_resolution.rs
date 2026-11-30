@@ -125,7 +125,12 @@ fn every_batch_family_resolves_in_skirmish_as_in_its_sibling() {
     let raw: Vec<Vec<serde_json::Value>> =
         serde_json::from_str(&std::fs::read_to_string(format!("{root}/tools/rules_mechanics_skirmish_rows.json")).unwrap()).unwrap();
     let txt = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_string();
-    let rows: Vec<(String, String, String, String, u32, String, String)> = raw.iter()
+    // Rows whose overlay changes how the rule resolves (a threshold, a target count) differ from their sibling BY DESIGN -
+    // they carry their own mechanic tests; the pick keys of an aura do not change a resolution and stay in.
+    const RESOLUTION_KEYS: [&str; 2] = ["threshold", "max_targets"];
+    let differs_by_design = |r: &Vec<serde_json::Value>| r.get(7).and_then(|o| o.as_object())
+        .is_some_and(|o| o.keys().any(|k| RESOLUTION_KEYS.contains(&k.as_str())));
+    let rows: Vec<(String, String, String, String, u32, String, String)> = raw.iter().filter(|r| !differs_by_design(r))
         .map(|r| (txt(&r[0]), txt(&r[1]), txt(&r[2]), txt(&r[3]), r[4].as_u64().unwrap_or(0) as u32, txt(&r[5]), txt(&r[6])))
         .collect();
     let mut reg = Registries::new(&root);

@@ -3336,6 +3336,18 @@
      "grants": "Dash"
     }
    },
+   "Disintegrate": {
+    "primitive": "Disintegrate",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 2,
+     "condition": "vs_tough_ge",
+     "threshold": 9,
+     "bypass_regen": true
+    },
+    "since_epoch": 112
+   },
    "Enhanced Guardian": {
     "primitive": "Fortified",
     "rated": false,
@@ -6781,6 +6793,18 @@
      "bypass_regen": false
     }
    },
+   "Disintegrate": {
+    "primitive": "Disintegrate",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 2,
+     "condition": "vs_tough_ge",
+     "threshold": 9,
+     "bypass_regen": true
+    },
+    "since_epoch": 112
+   },
    "Enhanced Scrapper": {
     "primitive": "Bane",
     "rated": false,
@@ -7617,6 +7641,18 @@
      "melee_only": true
     }
    },
+   "Melee Slayer": {
+    "primitive": "Melee Slayer",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 2,
+     "charge_only": true,
+     "condition": "vs_tough_ge",
+     "threshold": 9
+    },
+    "since_epoch": 112
+   },
    "Mend": {
     "primitive": "Mend",
     "rated": false,
@@ -7626,6 +7662,32 @@
      "range_in": 3.0,
      "requires_tough": true
     }
+   },
+   "Obliterate": {
+    "primitive": "Bane",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "reroll_save_sixes": true,
+     "reroll_save_low": 5,
+     "condition": "vs_tough_ge",
+     "threshold": 9,
+     "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "bypass_regen": true,
+      "over_in": 0
+     }
+    },
+    "since_epoch": 112
    },
    "Quick Shot": {
     "primitive": "Quick Shot",
@@ -10910,6 +10972,18 @@
     },
     "since_epoch": 112
    },
+   "Melee Slayer": {
+    "primitive": "Melee Slayer",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 2,
+     "charge_only": true,
+     "condition": "vs_tough_ge",
+     "threshold": 9
+    },
+    "since_epoch": 112
+   },
    "Precision Target": {
     "primitive": "Utility Buff",
     "rated": true,
@@ -12678,6 +12752,32 @@
      "hit_penalty": 1,
      "melee_only": true
     }
+   },
+   "Obliterate": {
+    "primitive": "Bane",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "reroll_save_sixes": true,
+     "reroll_save_low": 5,
+     "condition": "vs_tough_ge",
+     "threshold": 9,
+     "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "bypass_regen": true,
+      "over_in": 0
+     }
+    },
+    "since_epoch": 112
    },
    "Piercing Assault": {
     "primitive": "Piercing Assault",
