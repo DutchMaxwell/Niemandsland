@@ -132,3 +132,24 @@ fn battle_hardened_needs_most_models_from_the_skirmish_texts_epoch() {
     majority.model_count = 3;
     assert_eq!(read(&majority, E).0, 1, "the squad itself carries it: the majority holds");
 }
+
+/// The skirmish army books (3.6.1) put Disintegrate / Melee Slayer / Obliterate's threshold at Tough(9) where the
+/// mass-battle books say Tough(3) (`PENDING_EPOCH_SKIRMISH_TEXTS`, the rows' `threshold` 9). Disintegrate's conditional AP
+/// in the built unit reads 9 in Firefight and 3 in Grimdark Future; Obliterate's row, whose sibling carries a later
+/// edition (`next`), answers 9 at the lookup too. RED: the overlay dropped -> 3; the overlay kept out of `next` -> Obliterate 3.
+#[test]
+fn a_skirmish_tough_threshold_reads_the_skirmish_book() {
+    use crate::acts::PENDING_EPOCH_SKIRMISH_TEXTS as E;
+    const DIS: &str = r#"[{"name":"Rifle","range":24,"attacks":1,"count":1,"rules":["Disintegrate"]}]"#;
+    let thresholds = |system: &str, epoch: u32| -> Vec<i64> {
+        let st = UnitStatic::build_for(&mut reg(), &prof(system, "jackals", &[], DIS), epoch);
+        st.shoot.iter().flat_map(|s| s.cond_ap.iter().map(|c| c.threshold)).collect()
+    };
+    assert!(thresholds("gff", E).contains(&9), "Firefight at {E}: {:?}", thresholds("gff", E));
+    assert!(thresholds("gf", E).contains(&3) && !thresholds("gf", E).contains(&9), "Grimdark Future: {:?}", thresholds("gf", E));
+    assert!(!thresholds("gff", E - 1).contains(&9), "below {E}: the skirmish row is not in play");
+    let mut r = reg();
+    r.set_rules_epoch(E);
+    let obliterate = r.rules_for("gff").lookup("wormhole_daemons_of_lust", "Obliterate").map(|e| e.param_i("threshold", 0));
+    assert_eq!(obliterate, Some(9), "Obliterate (a row with a later edition) at {E}");
+}

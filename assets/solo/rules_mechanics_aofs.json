@@ -1240,6 +1240,18 @@
      "grants": "Bestial Boost"
     }
    },
+   "Disintegrate": {
+    "primitive": "Disintegrate",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 2,
+     "condition": "vs_tough_ge",
+     "threshold": 9,
+     "bypass_regen": true
+    },
+    "since_epoch": 112
+   },
    "Enhanced Bestial": {
     "primitive": "Bane",
     "rated": false,
@@ -1601,6 +1613,18 @@
     },
     "since_epoch": 111
    },
+   "Enhanced Changebound Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Changebound",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
+   },
    "Enhanced Screened": {
     "primitive": "Stealth",
     "rated": false,
@@ -1849,6 +1873,32 @@
      "threshold": 3,
      "charge_only": true
     }
+   },
+   "Obliterate": {
+    "primitive": "Bane",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "reroll_save_sixes": true,
+     "reroll_save_low": 5,
+     "condition": "vs_tough_ge",
+     "threshold": 9,
+     "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "bypass_regen": true,
+      "over_in": 0
+     }
+    },
+    "since_epoch": 112
    },
    "Piercing Shooter": {
     "primitive": "Piercing Hunter",
@@ -2888,6 +2938,18 @@
     },
     "since_epoch": 111
    },
+   "Enhanced Vinci Tech Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Vinci Tech",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
+   },
    "Fortified": {
     "primitive": "Fortified",
     "rated": false,
@@ -3207,6 +3269,18 @@
      "upgrades": "Sturdy"
     },
     "since_epoch": 111
+   },
+   "Enhanced Sturdy Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Sturdy",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
    },
    "Fortified": {
     "primitive": "Fortified",
@@ -3795,6 +3869,18 @@
     },
     "since_epoch": 111
    },
+   "Enhanced Empyrean Spirit Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Empyrean Spirit",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
+   },
    "Enhanced Screened": {
     "primitive": "Stealth",
     "rated": false,
@@ -4312,6 +4398,18 @@
     },
     "since_epoch": 111
    },
+   "Enhanced Lucky Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Lucky",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
+   },
    "Good Fighter": {
     "primitive": "Shot Modifier",
     "rated": false,
@@ -4520,6 +4618,18 @@
      "upgrades": "Havocbound"
     },
     "since_epoch": 111
+   },
+   "Enhanced Havocbound Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Havocbound",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
    },
    "Enhanced Piercing Warrior": {
     "primitive": "Piercing Hunter",
@@ -4773,6 +4883,18 @@
      "upgrades": "Havocbound"
     },
     "since_epoch": 111
+   },
+   "Enhanced Havocbound Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Havocbound",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
    },
    "Enhanced Piercing Warrior": {
     "primitive": "Piercing Hunter",
@@ -6149,6 +6271,32 @@
      "charge_only": true
     }
    },
+   "Obliterate": {
+    "primitive": "Bane",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "reroll_save_sixes": true,
+     "reroll_save_low": 5,
+     "condition": "vs_tough_ge",
+     "threshold": 9,
+     "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "bypass_regen": true,
+      "over_in": 0
+     }
+    },
+    "since_epoch": 112
+   },
    "Quick Shot": {
     "primitive": "Quick Shot",
     "rated": false,
@@ -6793,6 +6941,18 @@
    }
   },
   "ogres": {
+   "Bravery Aura": {
+    "primitive": "Banner",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "morale_bonus": 1,
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
+   },
    "Counter-Attack": {
     "primitive": "Counter",
     "rated": false,
@@ -6860,6 +7020,18 @@
      "save_fail_max": 2
     },
     "since_epoch": 111
+   },
+   "Enhanced Destroyer Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Destroyer",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
    },
    "Enhanced Violent": {
     "primitive": "Shred",
@@ -7086,6 +7258,18 @@
      "over_in": 0
     },
     "since_epoch": 111
+   },
+   "Enhanced Ferocious Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Ferocious",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
    },
    "Ferocious": {
     "primitive": "Surge",
@@ -7906,6 +8090,18 @@
      "bypass_regen": true
     }
    },
+   "Counter in Melee Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Counter in Melee",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
+   },
    "Counter-Attack": {
     "primitive": "Counter",
     "rated": false,
@@ -8202,6 +8398,18 @@
     },
     "since_epoch": 111
    },
+   "Enhanced Changebound Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Changebound",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
+   },
    "Enhanced Screened": {
     "primitive": "Stealth",
     "rated": false,
@@ -8349,6 +8557,18 @@
      "grants": "Ambush"
     }
    },
+   "Counter in Melee Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Counter in Melee",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
+   },
    "Counter-Attack": {
     "primitive": "Counter",
     "rated": false,
@@ -8376,6 +8596,18 @@
      "upgrades": "Lustbound"
     },
     "since_epoch": 111
+   },
+   "Enhanced Lustbound Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Lustbound",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
    },
    "Hit & Run": {
     "primitive": "Hit & Run",
@@ -8465,6 +8697,32 @@
       "needs_los": true
      }
     }
+   },
+   "Obliterate": {
+    "primitive": "Bane",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "reroll_save_sixes": true,
+     "reroll_save_low": 5,
+     "condition": "vs_tough_ge",
+     "threshold": 9,
+     "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "bypass_regen": true,
+      "over_in": 0
+     }
+    },
+    "since_epoch": 112
    },
    "Piercing Assault": {
     "primitive": "Piercing Assault",
@@ -8616,6 +8874,18 @@
      "upgrades": "Plaguebound"
     },
     "since_epoch": 111
+   },
+   "Enhanced Plaguebound Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Plaguebound",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
    },
    "Fortified Growth": {
     "primitive": "Growth Markers",
@@ -8814,6 +9084,18 @@
     },
     "since_epoch": 111
    },
+   "Enhanced Warbound Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Warbound",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
+   },
    "Furious Aura": {
     "primitive": "Aura Channel",
     "rated": false,
@@ -8937,6 +9219,18 @@
     "rated": false,
     "book_version": "3.5.3"
    },
+   "Unpredictable Fighter Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Unpredictable Fighter",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
+   },
    "Violent": {
     "primitive": "Shred",
     "rated": false,
@@ -8990,6 +9284,18 @@
     "params": {
      "place_d3_plus": 1
     }
+   },
+   "Counter in Melee Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Counter in Melee",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
    },
    "Counter-Attack": {
     "primitive": "Counter",
@@ -9263,9 +9569,33 @@
      "place_in": 9.0
     },
     "since_epoch": 111
+   },
+   "Versatile Warrior Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Versatile Warrior",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
    }
   },
   "shadow_stalkers": {
+   "Counter in Melee Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Counter in Melee",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
+   },
    "Counter-Attack": {
     "primitive": "Counter",
     "rated": false,
@@ -9326,6 +9656,18 @@
      }
     },
     "since_epoch": 111
+   },
+   "Enhanced Shadowborn Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Shadowborn",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
    },
    "Enhanced Shrouded": {
     "primitive": "Ranged Shrouding",
@@ -9705,6 +10047,18 @@
      "grants": "Buccaneer Boost"
     }
    },
+   "Counter in Melee Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Counter in Melee",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
+   },
    "Counter-Attack": {
     "primitive": "Counter",
     "rated": false,
@@ -9759,6 +10113,18 @@
      }
     },
     "since_epoch": 111
+   },
+   "Enhanced Buccaneer Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Buccaneer",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
    },
    "Hit & Run": {
     "primitive": "Hit & Run",
@@ -10795,6 +11161,18 @@
     },
     "since_epoch": 111
    },
+   "Enhanced Warbound Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Warbound",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
+   },
    "Melee Evasion": {
     "primitive": "Melee Evasion",
     "rated": false,
@@ -11038,6 +11416,18 @@
      }
     },
     "since_epoch": 111
+   },
+   "Enhanced Wild Veil Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Wild Veil",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
    },
    "Grounded Defense": {
     "primitive": "Shielded",
