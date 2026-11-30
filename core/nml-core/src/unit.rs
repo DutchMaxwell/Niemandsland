@@ -2999,6 +2999,9 @@ fn banner_bonus_of(reg: &mut Registries, p: &Profile, rules: &[String], rules_ep
         if n == "Valiant" && rule_on(rules_epoch, EPOCH_73_V36) && !valiant_ok {
             continue;
         }
+        if n == "Battle-Hardened" && battle_hardened_minority(p, rules_epoch) {
+            continue;
+        }
         seen.push(n.clone());
         if let Some(e) = map.lookup(&p.faction_folder, &n) {
             if e.primitive.as_deref() == Some("Banner") {
@@ -3097,6 +3100,13 @@ const VALIANT_FAMILY: [&str; 3] = ["Valiant", "Hold the Line", "Hive Bond"];
 /// The skirmish books' Battle-Hardened reads word for word like Valiant in 3.6.1 ("as long as they haven't activated and
 /// moved during their activation this round, they get +1 to Morale Test rolls"): from the skirmish catalogue epoch it joins
 /// the Valiant family (and so its not-moved gate); below it, the plain Banner bonus it always played.
+/// Battle-Hardened's own "if most models in this unit have this rule" (3.6.1 skirmish text): from the skirmish texts epoch a
+/// minority of carriers lends nothing, as Valiant's majority clause already reads.
+fn battle_hardened_minority(p: &Profile, rules_epoch: u32) -> bool {
+    rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SKIRMISH_TEXTS)
+        && !rule_on_most_models(p, p.model_count.max(1), "Battle-Hardened", false)
+}
+
 fn battle_hardened_name(rules_epoch: u32) -> Option<&'static str> {
     rule_on(rules_epoch, crate::acts::EPOCH_111_SKIRMISH_CATALOGUE).then_some("Battle-Hardened")
 }
@@ -3111,6 +3121,7 @@ fn valiant_bonus_of(reg: &mut Registries, p: &Profile, rules: &[String], rules_e
     for name in VALIANT_FAMILY.iter().copied().chain(battle_hardened_name(rules_epoch)) {
         if !has_special_rule(rules, name) { continue; }
         if name == "Valiant" && rule_on(rules_epoch, EPOCH_73_V36) && !valiant_ok { continue; }
+        if name == "Battle-Hardened" && battle_hardened_minority(p, rules_epoch) { continue; }
         if let Some(e) = map.lookup(&p.faction_folder, name) {
             if e.primitive.as_deref() == Some("Banner") {
                 best = best.max(e.param_i("morale_bonus", 0));
