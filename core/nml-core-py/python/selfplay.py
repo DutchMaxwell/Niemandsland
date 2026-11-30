@@ -545,6 +545,69 @@ def _write_command_picks(units1: list[dict[str, Any]], units2: list[dict[str, An
                 u["command_picks"] = picks
 
 
+AURA_GRANT_MARK = " (aura)"
+
+
+def _aura_picks_at_deploy(core, plain: dict[str, Any]) -> dict[str, dict[str, list[str]]]:
+    """A skirmish "<X> Aura" reaches its bearer's unit and up to two friendly units picked before the start of the game
+    (Firefight / AoF: Skirmish army books, 3.6.1). Which auras pick is the core's (`Core.picked_auras`: the skirmish books,
+    from their catalogue epoch); each picks the two nearest placed living friendly units (`nml_core.nearest_friendly_picks`,
+    the table's auto-fill in `AuraPicks.at_battle_start`). Returns bearer key -> aura -> picks; {} = no picking aura."""
+    auras = core.picked_auras()
+    if not auras:
+        return {}
+    units = plain["units"]
+
+    def centre(u: dict[str, Any]) -> tuple[float, float] | None:
+        models = u.get("positions") or []
+        if not models or int(u.get("alive", 0)) <= 0 or u.get("dormant"):
+            return None
+        return (sum(m[0] for m in models) / len(models), sum(m[2] for m in models) / len(models))
+
+    others = [(k, int(u["player"]), True, c) for k, u in units.items() if (c := centre(u)) is not None]
+    picks: dict[str, dict[str, list[str]]] = {}
+    for key in sorted(auras):
+        at = centre(units[key]) if key in units else None
+        if at is not None:
+            rest = [o for o in others if o[0] != key]
+            picks[key] = {a: nml_core.nearest_friendly_picks(int(units[key]["player"]), at, rest) for a in auras[key]}
+    return picks
+
+
+def _aura_grants_of(picks: dict[str, dict[str, list[str]]]) -> dict[str, list[str]]:
+    """Picked unit key -> the "<X> (aura)" grants it holds (each aura's base rule, marked)."""
+    live: dict[str, list[str]] = {}
+    for auras in picks.values():
+        for aura, keys in auras.items():
+            grant = aura.removesuffix(" Aura") + AURA_GRANT_MARK
+            for k in keys:
+                if grant not in live.setdefault(k, []):
+                    live[k].append(grant)
+    return live
+
+
+def _write_aura_prof(plain: dict[str, Any], profiles: dict[str, dict], live: dict[str, list[str]]) -> None:
+    """The live aura grants ride each holder's `prof` block (the per-activation profile reading the table sends, which the
+    core applies in `state_of`): its own rules, and a joined hero's in its host's `attached_hero_rules`. Nothing is
+    written while no unit holds a grant, so a game without picking auras keeps its plain state."""
+    if not any(live.values()):
+        return
+    for key, u in plain["units"].items():
+        heroes = list(u.get("attached") or [])
+        if not live.get(key) and not any(live.get(h) for h in heroes):
+            continue
+        p = profiles[key]
+        hero_rules = [list(r) for r in p.get("attached_hero_rules") or []]
+        if len(hero_rules) == len(heroes):
+            for r, h in zip(hero_rules, heroes):
+                r.extend(g for g in live.get(h, []) if g not in r)
+        u["prof"] = {
+            "special_rules": list(p["special_rules"]) + [g for g in live.get(key, []) if g not in p["special_rules"]],
+            "tough": p.get("tough", 0), "caster_value": p.get("caster_value", 0),
+            "item_grants": list(p.get("item_grants") or []), "attached_hero_rules": hero_rules,
+        }
+
+
 # ----------------------------------------------------------------- capture ---
 
 
@@ -2078,6 +2141,8 @@ def _play_round(
     leaf_value_fn: dict[int, Any] | None = None,
     leaf_value_w: float = 0.0,
     search_streams: dict[int, dict] | None = None,
+    aura_picks: dict[str, dict[str, list[str]]] | None = None,
+    live_grants: dict[str, list[str]] | None = None,
 ) -> tuple[Any, int]:
     """`_play_round` core_selfplay.gd:247-307 — strict one-for-one alternation, a
     dry side hands the tail to the other, and the NEXT round opens with whoever
@@ -2142,6 +2207,10 @@ def _play_round(
     guard = state.units * 2 + 4
     while guard > 0:
         guard -= 1
+        if aura_picks:  # a skirmish aura's grant ends with its bearer, read before each activation like the table's
+            state, lost = nml_core.drop_fallen_aura_grants(state, aura_picks)
+            for unit_key, grant, _line in lost:
+                live_grants[unit_key].remove(grant)
         # `seq` is read BEFORE the pick — NML-1158c's dedicated stream is
         # `seed * EXPLORE_SEED_STRIDE + seq`, and `seq` is this activation's
         # own ordinal (`len(log)` before its row is appended) exactly as the
@@ -3486,6 +3555,9 @@ def _play_game(
         plain["vp"], plain["vp_flavour"], plain["vp_memo"] = [0, 0], vp_flavour, {}
     if markers_meta:
         plain["markers_meta"], plain["destroy_seq"] = markers_meta, [0]
+    aura_picks = _aura_picks_at_deploy(core, plain)  # fixed once, at deployment end, like the command-group picks
+    live_grants = _aura_grants_of(aura_picks)
+    _write_aura_prof(plain, profiles, live_grants)
     state = core.state_of(plain)
     if eff_los:
         # NML-1160: the deployment sweep. `BattleSim.capture` fills `los` on the
@@ -3539,6 +3611,7 @@ def _play_game(
                 if mission_reserved else None), kits=kits or None, bearers=bearers or None)
         if live_ledger:
             _write_ledger(plain, led)
+        _write_aura_prof(plain, profiles, live_grants)
         state = core.state_of(plain)
         if any(m.get("mobile") for m in plain.get("markers_meta") or []):
             state = core.apply_marker_move(state, TABLE_D_IN)  # D10b: the VIP walks at round start
@@ -3554,6 +3627,7 @@ def _play_game(
             pool_value_fn=pool_value_fn, pool_value_w=pool_value_w,
             leaf_value_fn=leaf_value_fn, leaf_value_w=leaf_value_w,
             **({"search_streams": streams} if streams else {}),
+            **({"aura_picks": aura_picks, "live_grants": live_grants} if aura_picks else {}),
         )
         state, owners = _round_end(core, state, owners, led, round_no, tray=tray)
         rounds_played = round_no
