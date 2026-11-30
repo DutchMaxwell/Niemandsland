@@ -16,7 +16,8 @@ fn unit(system: &str, faction: &str, rules: &[&str]) -> Profile {
 /// "Enhanced Hive Bond Aura"). RED: the rows removed -> nothing picks at the epoch.
 #[test]
 fn the_batch_aura_rows_pick_from_the_epoch() {
-    for (system, faction, aura) in [("aofs", "havoc_dwarves", "Enhanced Havocbound Aura"), ("gff", "alien_hives", "Enhanced Hive Bond Aura")] {
+    for (system, faction, aura) in [("aofs", "havoc_dwarves", "Enhanced Havocbound Aura"), ("gff", "alien_hives", "Enhanced Hive Bond Aura"),
+        ("aofs", "ratmen", "Counter in Melee Aura"), ("gff", "orc_marauders", "Enhanced Ferocious Aura")] {
         let p = unit(system, faction, &[aura, "Hero"]);
         assert_eq!(crate::rules::picked_auras(&mut reg(), &p, E), vec![aura.to_string()], "{system} {aura} at {E}");
         assert!(crate::rules::picked_auras(&mut reg(), &p, E - 1).is_empty(), "{system} {aura} below {E}");

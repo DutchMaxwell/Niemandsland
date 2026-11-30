@@ -3727,6 +3727,18 @@
     },
     "since_epoch": 111
    },
+   "Counter in Melee Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Counter in Melee",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
+   },
    "Counter-Attack": {
     "primitive": "Counter",
     "rated": false,
@@ -5299,6 +5311,18 @@
     "params": {
      "grants": "Clan Warrior Boost"
     }
+   },
+   "Counter in Melee Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Counter in Melee",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
    },
    "Counter-Attack": {
     "primitive": "Counter",
@@ -8932,6 +8956,18 @@
     },
     "since_epoch": 111
    },
+   "Enhanced Ferocious Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Enhanced Ferocious",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
+   },
    "Ferocious": {
     "primitive": "Surge",
     "rated": false,
@@ -10583,6 +10619,18 @@
      "blast": 3,
      "ap": 1
     }
+   },
+   "Counter in Melee Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Counter in Melee",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
    },
    "Counter-Attack": {
     "primitive": "Counter",
@@ -13454,6 +13502,18 @@
     "params": {
      "grants": "Ambush"
     }
+   },
+   "Counter in Melee Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Counter in Melee",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 112
    },
    "Counter-Attack": {
     "primitive": "Counter",

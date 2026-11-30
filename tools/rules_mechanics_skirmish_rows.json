@@ -412,5 +412,16 @@
 ["aofs", "sky_city_dwarves", "Enhanced Buccaneer Aura", "aof", 112, "unit", "sky_city_dwarves", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}],
 ["aofs", "war_disciples", "Enhanced Warbound Aura", "aof", 112, "unit", "war_disciples", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}],
 ["aofs", "wood_elves", "Enhanced Wild Veil Aura", "aof", 112, "unit", "wood_elves", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}],
-["gff", "voidspace_stalkers", "Extended Buff Range", "gf", 112, "unit", "common", {"hero_link_in": 6.0}]
+["gff", "voidspace_stalkers", "Extended Buff Range", "gf", 112, "unit", "common", {"hero_link_in": 6.0}],
+["aofs", "shadow_stalkers", "Counter in Melee Aura", "aof", 112, "unit", "common", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}],
+["gff", "wormhole_daemons_of_lust", "Counter in Melee Aura", "gf", 112, "unit", "common", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}],
+["gff", "dao_union", "Counter in Melee Aura", "gf", 112, "unit", "common", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}],
+["gff", "eternal_dynasty", "Counter in Melee Aura", "gf", 112, "unit", "common", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}],
+["gff", "orc_marauders", "Enhanced Ferocious Aura", "gf", 112, "unit", "orc_marauders", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}],
+["gff", "saurian_starhost", "Counter in Melee Aura", "gf", 112, "unit", "common", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}],
+["aofs", "rift_daemons_of_lust", "Counter in Melee Aura", "aof", 112, "unit", "common", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}],
+["aofs", "orcs", "Enhanced Ferocious Aura", "aof", 112, "unit", "orcs", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}],
+["aofs", "ratmen", "Counter in Melee Aura", "aof", 112, "unit", "common", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}],
+["aofs", "saurians", "Counter in Melee Aura", "aof", 112, "unit", "common", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}],
+["aofs", "sky_city_dwarves", "Counter in Melee Aura", "aof", 112, "unit", "common", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}]
 ]
