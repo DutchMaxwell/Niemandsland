@@ -22601,6 +22601,10 @@ func _on_game_phase_changed(phase: int) -> void:
 		if opr_army_manager != null and battle_log != null:
 			for line in BattleSim.default_command_picks(opr_army_manager):
 				battle_log.log_event(BattleLog.Category.GENERAL, line)
+			# Skirmish auras: each picking aura reaches its picks (the owner's, else the nearest) from battle start; a loss
+			# (the bearer fell) is said once when the next activation reads it.
+			for line in AuraPicks.at_battle_start(opr_army_manager):
+				battle_log.log_event(BattleLog.Category.GENERAL, line)
 			# Step 28a: only the core rolls skirmish jumps; a table it does not run says so once.
 			if not CoreActivation.applies(self) and opr_army_manager.game_units.values().any(
 					func(u) -> bool: return u is GameUnit and CoherencyChecker.is_skirmish_system(u)):
