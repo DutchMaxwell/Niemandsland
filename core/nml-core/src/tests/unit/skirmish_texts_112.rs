@@ -1,7 +1,7 @@
-//! The rest of the skirmish texts batch (`PENDING_EPOCH_SKIRMISH_TEXTS`): the picking aura rows, Extended Buff Range's
+//! The rest of the skirmish texts batch (`EPOCH_112_SKIRMISH_TEXTS`): the picking aura rows, Extended Buff Range's
 //! skirmish hero link, and Agile, whose skirmish wording reads the same mechanic as its sibling.
 use super::*;
-use crate::acts::PENDING_EPOCH_SKIRMISH_TEXTS as E;
+use crate::acts::EPOCH_112_SKIRMISH_TEXTS as E;
 
 fn reg() -> Registries { Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR"))) }
 

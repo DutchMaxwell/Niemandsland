@@ -1,9 +1,9 @@
 //! The skirmish army books word some buffs "pick up to 3 friendly units within 12"" where their mass-battle siblings say
-//! "pick one" (`PENDING_EPOCH_SKIRMISH_TEXTS`, rows with `max_targets` 3). The bearer's pick (`utility_targets`) then reaches
+//! "pick one" (`EPOCH_112_SKIRMISH_TEXTS`, rows with `max_targets` 3). The bearer's pick (`utility_targets`) then reaches
 //! three friendly units in range in Firefight, one in Grimdark Future; below the epoch the skirmish row is not in play.
 //! RED: the row's max_targets overlay dropped -> the gff pick reaches one unit.
 use super::*;
-use crate::acts::PENDING_EPOCH_SKIRMISH_TEXTS as E;
+use crate::acts::EPOCH_112_SKIRMISH_TEXTS as E;
 use crate::rules::Registries;
 use crate::unit::UnitStatic;
 

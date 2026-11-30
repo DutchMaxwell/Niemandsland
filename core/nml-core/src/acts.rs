@@ -1165,11 +1165,17 @@ pub const EPOCH_110_EDITION_361: u32 = 110;
 /// - Battle-Hardened joins the Valiant family (its 3.6.1 text is Valiant's).
 /// - Self-play hands a Banner / Musician's picks to its core (zone deployment writes them, the header goes again).
 pub const EPOCH_111_SKIRMISH_CATALOGUE: u32 = 111;
-/// PENDING (epoch 112, the skirmish texts): the skirmish army books word some rules differently from their mass-battle
-/// siblings, and the rows follow the skirmish text from 112 - a buff or debuff that picks "up to 3" units instead of one
-/// (`max_targets` 3, `tools/rules_mechanics_skirmish_rows.json`).
-pub const PENDING_EPOCH_SKIRMISH_TEXTS: u32 = 112;
-pub const CURRENT_RULES_EPOCH: u32 = 111;
+/// The EPOCH 112 BATCH (the skirmish texts): the changes that sat behind the `PENDING_EPOCH_SKIRMISH_TEXTS` (112)
+/// placeholder are now one frozen constant, and `CURRENT_RULES_EPOCH` is bumped to 112 in the same change. Records stamped
+/// 111 or below replay byte-exact. The recorder mirror (`act_recorder.gd`) stamps 112 in the same change. The skirmish
+/// army books word some rules differently from their mass-battle siblings, and the rows follow the skirmish text:
+/// - A buff or debuff that picks "up to 3" units instead of one (`max_targets` 3).
+/// - Disintegrate / Melee Slayer / Obliterate read Tough(9) where the sibling reads Tough(3) (`threshold` 9).
+/// - The remaining picking auras reach up to two friendly units picked before the game; Extended Buff Range reads the
+///   skirmish hero link.
+/// - Battle-Hardened counts only when most models in the unit have it.
+pub const EPOCH_112_SKIRMISH_TEXTS: u32 = 112;
+pub const CURRENT_RULES_EPOCH: u32 = 112;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2624,7 +2630,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 111, "the live epoch is EPOCH_111_SKIRMISH_CATALOGUE");
+        assert_eq!(CURRENT_RULES_EPOCH, 112, "the live epoch is EPOCH_112_SKIRMISH_TEXTS");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2634,11 +2640,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":111}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":112}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 111"
+            "a fresh play_game() now stamps the bumped epoch, 112"
         );
     }
 
