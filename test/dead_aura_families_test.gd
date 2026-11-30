@@ -259,6 +259,8 @@ func test_no_aura_grants_a_rule_that_resolves_nowhere() -> void:
 			for rule_name in rules:
 				if not str(rule_name).ends_with(" Aura"):
 					continue
+				if not RulesRegistry._live(rules[rule_name]):
+					continue      # a row for a later rules epoch: not in play yet, the lookup hides it as the core does
 				checked += 1
 				var base := str(rule_name).trim_suffix(" Aura")
 				if KNOWN_OPEN.has(base):
