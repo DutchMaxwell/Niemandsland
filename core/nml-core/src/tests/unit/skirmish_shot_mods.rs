@@ -116,6 +116,23 @@ fn a_committed_skirmish_aura_row_picks_from_its_epoch() {
     assert!(crate::rules::picked_auras(&mut reg(), &p, E - 1).is_empty(), "aofs below {E}");
 }
 
+/// Battle-Hardened's "if most models in this unit have this rule" (3.6.1 skirmish text): a Battle-Hardened hero joined to a
+/// three-model squad without it is a minority - from the skirmish texts epoch it lends no +1; the squad that carries it
+/// itself keeps it. RED: the majority gate dropped -> the 112 minority leg reads 1.
+#[test]
+fn battle_hardened_needs_most_models_from_the_skirmish_texts_epoch() {
+    use crate::acts::PENDING_EPOCH_SKIRMISH_TEXTS as E;
+    let mut minority = prof("gff", "mercenaries", &[], BLADE);
+    minority.model_count = 3;
+    minority.attached_hero_rules = vec![vec!["Battle-Hardened".into(), "Hero".into()]];
+    let read = |p: &Profile, e: u32| { let c = ctx_for(&mut reg(), p, e); (c.valiant_bonus, c.morale_bonus) };
+    assert_eq!(read(&minority, E - 1), (1, 1), "below {E}: as recorded, the hero's rule counts");
+    assert_eq!(read(&minority, E), (0, 0), "from {E}: one of four models is no majority");
+    let mut majority = prof("gff", "mercenaries", &["Battle-Hardened"], BLADE);
+    majority.model_count = 3;
+    assert_eq!(read(&majority, E).0, 1, "the squad itself carries it: the majority holds");
+}
+
 /// The skirmish army books (3.6.1) put Disintegrate / Melee Slayer / Obliterate's threshold at Tough(9) where the
 /// mass-battle books say Tough(3) (`PENDING_EPOCH_SKIRMISH_TEXTS`, the rows' `threshold` 9). Disintegrate's conditional AP
 /// in the built unit reads 9 in Firefight and 3 in Grimdark Future; Obliterate's row, whose sibling carries a later
