@@ -11636,7 +11636,7 @@ thread_local! {
 /// `sight::zones_of_with_at(t, shelf, rules_epoch)`, remembered for the last board. A bare `Default` board (uid 0)
 /// has no identity and is built fresh every call; a hit needs the same uid, which `Terrain` mints anew on every
 /// content change.
-fn board_zones(t: &Terrain, shelf: bool, rules_epoch: u32) -> Rc<Vec<sight::Zone>> {
+pub(crate) fn board_zones(t: &Terrain, shelf: bool, rules_epoch: u32) -> Rc<Vec<sight::Zone>> {
     if t.uid() == 0 {
         return Rc::new(sight::zones_of_with_at(t, shelf, rules_epoch));
     }

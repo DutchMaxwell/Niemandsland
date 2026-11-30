@@ -9,3 +9,5 @@ mod v36_shoot;
 mod v36_melee;
 
 mod v36_ai;
+
+mod rush_cover;

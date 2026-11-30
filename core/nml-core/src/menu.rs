@@ -174,6 +174,9 @@ pub struct Tuning {
     /// objective (to its control ring, at most the live advance band) and carries the best shot that stays in range
     /// from where the move ends. Appended last; off = byte-identical.
     pub advance_obj_shoot: bool,
+    /// `Knobs::menu_rush_cover`: append a RUSH row on the cover/shielded side of an objective's
+    /// control ring whenever a ring point improves cover or blocks enemy fire lines over the centre.
+    pub rush_cover: bool,
     /// Inventory C02 — `Knobs::fire_in_range_only`: the shoot legs price only the models within each weapon's
     /// range (`sim::reach_rescale`). Off = byte-identical.
     pub reach_only: bool,
@@ -199,6 +202,7 @@ impl Default for Tuning {
             rush_k: 1,
             all_targets: 0,
             advance_obj_shoot: false,
+            rush_cover: false,
             reach_only: false,
             range_edge: false,
             charge_needs_path: false,
@@ -1435,6 +1439,75 @@ pub fn candidates_tuned(
     let extra = all_target_rows(state, statics, unit, sc, tuning, &out);
     out.extend(extra);
     out.extend(advance_objective_shoot(state, statics, unit, sc, tuning));
+    out.extend(cover_side_rushes(state, terrain, statics, unit, tuning, rules_epoch));
+    out
+}
+
+const COVER_RING_IN: f64 = 2.5;
+
+/// Extra RUSH row per objective stopping on the cover/shielded side of its control ring
+/// whenever a ring point beats the marker centre on terrain cover (+2) or blocked enemy
+/// shooter fire lines (+1 each). Appended last; skipped when off or when no ring point improves.
+fn cover_side_rushes(
+    state: &State, terrain: &Terrain, statics: &[UnitStatic], unit: usize,
+    tuning: Tuning, rules_epoch: u32,
+) -> Vec<Candidate> {
+    if !tuning.rush_cover || !terrain.is_valid() || state.positions[unit].is_empty() || state.objectives.is_empty() {
+        return Vec::new();
+    }
+    let (_, rush_in) = crate::sim::live_bands_of(statics, state, unit);
+    if rush_in < 0.5 { return Vec::new(); }
+    let zones = crate::sim::board_zones(terrain, false, rules_epoch);
+    let centre = geom::centre(&state.positions[unit]);
+    let (u_r, u_h) = (crate::sight::unit_radius_m(state, unit), crate::sight::unit_height_m(state, unit, rules_epoch));
+    let board = terrain.board_in();
+    let (hx, hz) = (board[0] * 0.5 * IN2M - u_r, board[1] * 0.5 * IN2M - u_r);
+    let shooters: Vec<(crate::sight::Cyl, bool)> = enemy_keys_tuned(state, unit, tuning.target_units)
+        .into_iter()
+        .filter(|&e| !state.positions[e].is_empty() && !statics[state.roster.profile[e]].shoot.is_empty())
+        .map(|e| {
+            let ec = geom::centre(&state.positions[e]);
+            let (er, eh) = (crate::sight::unit_radius_m(state, e), crate::sight::unit_height_m(state, e, rules_epoch));
+            (crate::sight::Cyl { c: [f64::from(ec[0]), f64::from(ec[2])], r: er, y0: f64::from(ec[1]), y1: f64::from(ec[1]) + eh }, state.aircraft[unit])
+        })
+        .collect();
+    let in_container = |p: [f64; 3]| terrain.containers().iter().any(|b| {
+        let (dx, dz, (s, c)) = (p[0] - b.c[0], p[2] - b.c[1], b.yaw.sin_cos());
+        (dx * c - dz * s).abs() <= b.he[0] + u_r && (dx * s + dz * c).abs() <= b.he[1] + u_r
+    });
+    let score_pt = |p: [f64; 3]| -> f64 {
+        let mut s = if gives_cover(terrain.type_at(geom::to_f32(p))) { 2.0 } else { 0.0 };
+        let y = crate::sight::surface_y_m(terrain, [p[0], p[2]], rules_epoch);
+        let tc = crate::sight::Cyl { c: [p[0], p[2]], r: u_r, y0: y, y1: y + u_h };
+        for (scyl, to_air) in &shooters {
+            if !crate::sight::has_los(scyl, &tc, *to_air, &zones, &[]) { s += 1.0; }
+        }
+        s
+    };
+    let ring_m = COVER_RING_IN * IN2M;
+    let mut out = Vec::new();
+    for o in &state.objectives {
+        let base_score = score_pt(o.pos);
+        let mut best: Option<(f64, f64, [f64; 3])> = None;
+        for k in 0..8 {
+            let (s, c) = (std::f64::consts::TAU * k as f64 / 8.0).sin_cos();
+            let pt = [o.pos[0] + ring_m * c, o.pos[1], o.pos[2] + ring_m * s];
+            let t = terrain.type_at(geom::to_f32(pt));
+            if pt[0].abs() > hx || pt[2].abs() > hz || terrain.solid_at(pt[0] / IN2M, pt[2] / IN2M)
+                || in_container(pt) || crate::terrain::is_forbidden_rest(t) || crate::terrain::is_dangerous(t) { continue; }
+            let sc_pt = score_pt(pt);
+            if sc_pt <= base_score { continue; }
+            let dist = (pt[0] - f64::from(centre[0])).hypot(pt[2] - f64::from(centre[2]));
+            if best.is_none_or(|(bs, bd, _)| sc_pt > bs || ((sc_pt - bs).abs() < 1e-9 && dist < bd)) {
+                best = Some((sc_pt, dist, pt));
+            }
+        }
+        if let Some((_, _, pt)) = best {
+            let mut cand = Candidate::new(state.key(unit), RUSH);
+            cand.dest = Some(pt);
+            out.push(cand);
+        }
+    }
     out
 }
 
