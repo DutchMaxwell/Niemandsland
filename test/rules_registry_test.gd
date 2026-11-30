@@ -913,7 +913,7 @@ func test_a_since_epoch_row_answers_only_from_its_epoch() -> void:
 	assert_str(str(from.get("primitive", ""))).override_failure_message("gff at 109: %s" % [from]).is_equal("Shot Modifier")
 
 
-## PENDING_EPOCH_EDITION_361: a row's `"next"` (its later army-book edition) answers from its own `since_epoch` on, the row
+## EPOCH_110_EDITION_361: a row's `"next"` (its later army-book edition) answers from its own `since_epoch` on, the row
 ## itself below it (twin of the core's `RulesMap::answer`). RED: `_edition` returning the row -> the 110 leg reads 5.
 func test_a_rows_next_edition_answers_only_from_its_epoch() -> void:
 	var row := {"primitive": "Bane", "params": {"reroll_save_low": 5},

@@ -1,9 +1,9 @@
-//! `PENDING_EPOCH_EDITION_361` (army books 3.6.1): the Shred aliases (Violent, Warbound, Infected, Destroyer) add +1 wound per
+//! `EPOCH_110_EDITION_361` (army books 3.6.1): the Shred aliases (Violent, Warbound, Infected, Destroyer) add +1 wound per
 //! unmodified Defense 1 only when the model shoots / charges the closest enemy (`Ctx::target_closest`), no longer by distance;
 //! Enhanced Violent (new rows) fires always. RED: the `closest` rows removed -> the 110 stamp reads false; the dice gate
 //! ignoring `shred_closest` -> the shot at another target still pays.
 use super::*;
-use crate::acts::{EPOCH_109_SKIRMISH_SHOT_MODS, PENDING_EPOCH_EDITION_361};
+use crate::acts::{EPOCH_109_SKIRMISH_SHOT_MODS, EPOCH_110_EDITION_361};
 use crate::dice::{resolve_shooting_with_tray, Tray};
 
 const HEADER: &str = r#"{"kind":"header","knobs":{},"profiles":{
@@ -29,7 +29,7 @@ const CARRIERS: [(&str, &str, &str); 5] = [
 #[test]
 fn from_361_the_shred_aliases_need_the_closest_enemy_and_not_below() {
     for (sys, fac, rule) in CARRIERS {
-        let new = &carrier(sys, fac, &[rule], PENDING_EPOCH_EDITION_361).shoot[0];
+        let new = &carrier(sys, fac, &[rule], EPOCH_110_EDITION_361).shoot[0];
         assert!(new.shred_alias && new.shred_closest, "{sys}/{fac} {rule} at 110");
         assert!(!carrier(sys, fac, &[rule], EPOCH_109_SKIRMISH_SHOT_MODS).shoot[0].shred_closest, "{sys}/{fac} {rule} at 109");
     }
@@ -37,7 +37,7 @@ fn from_361_the_shred_aliases_need_the_closest_enemy_and_not_below() {
 
 #[test]
 fn from_361_enhanced_violent_fires_at_any_target() {
-    let p = &carrier("gf", "war_disciples", &["Violent", "Enhanced Violent"], PENDING_EPOCH_EDITION_361).shoot[0];
+    let p = &carrier("gf", "war_disciples", &["Violent", "Enhanced Violent"], EPOCH_110_EDITION_361).shoot[0];
     assert!(p.shred_alias && p.shred_any_distance, "Enhanced Violent: always");
     assert!(!carrier("gf", "war_disciples", &["Violent", "Enhanced Violent"], EPOCH_109_SKIRMISH_SHOT_MODS).shoot[0].shred_any_distance,
         "109: Enhanced Violent had no row");
@@ -45,9 +45,9 @@ fn from_361_enhanced_violent_fires_at_any_target() {
 
 /// Does Violent's alias line say it fired, against the closest / another target? 40 hits always see a Defense 1.
 fn violent_fires(closest: bool) -> bool {
-    let mut p = carrier("gf", "war_disciples", &["Violent"], PENDING_EPOCH_EDITION_361).shoot[0].clone();
+    let mut p = carrier("gf", "war_disciples", &["Violent"], EPOCH_110_EDITION_361).shoot[0].clone();
     (p.attacks, p.count) = (40, 1);
-    let att = Ctx { quality: 2, target_closest: closest, rules_epoch: PENDING_EPOCH_EDITION_361, ..Default::default() };
+    let att = Ctx { quality: 2, target_closest: closest, rules_epoch: EPOCH_110_EDITION_361, ..Default::default() };
     let def = Ctx { defense: 6, models: 40, tough: 1, ..Default::default() };
     let r = resolve_shooting_with_tray(&[p], &[0], &[40], &att, &def, 12.0, &mut Tray::seeded(5));
     r.log.iter().any(|l| l.contains("Violent: shot at the closest enemy"))

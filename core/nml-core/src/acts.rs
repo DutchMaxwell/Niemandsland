@@ -1146,16 +1146,19 @@ pub const EPOCH_108_BLAST_EVEN: u32 = 108;
 ///   game. Their rows, copied from the gf / aof sibling where the 3.6 army-book text reads the same, carry
 ///   `"since_epoch": 109` (`rules::Entry::since_epoch`).
 pub const EPOCH_109_SKIRMISH_SHOT_MODS: u32 = 109;
-/// PENDING (plan EDITION-361, maintainer 28.11.): the army books move from edition 3.6.0 to 3.6.1. A catalogue row whose 3.6.1
-/// text changed carries its new params in `"next"` with `"since_epoch": 110` (`rules::Entry::next`); records stamped below it
-/// keep the 3.6.0 read byte-exact. Frozen as `EPOCH_110_EDITION_361` by the bump PR.
-pub const PENDING_EPOCH_EDITION_361: u32 = 110;
+/// The EPOCH 110 BATCH (maintainer 28.11.): the army books move from edition 3.6.0 to 3.6.1, and
+/// `CURRENT_RULES_EPOCH` is bumped to 110. A catalogue row whose 3.6.1 text changed carries its new params in `"next"` with
+/// `"since_epoch": 110` (`rules::Entry::next`), a 3.6.1 name no row had gets a `since_epoch` row, and the core's new conditions
+/// read the 3.6.1 state: `Ctx::unmoved_this_round` (defensive rules: while the unit has not moved during its own activation
+/// this round) and `Ctx::target_closest` (offensive rules: against the closest VALID target of this attack). Records stamped
+/// 109 or below replay byte-exact. The recorder mirror (`act_recorder.gd`) stamps 110 in the same change.
+pub const EPOCH_110_EDITION_361: u32 = 110;
 /// PENDING (epoch 111, the skirmish catalogue batch; 110 = the army-book edition 3.6.1): the skirmish catalogues (`rules_mechanics_gff/aofs.json`) carried no row for
 /// most army-book rules their gf / aof siblings automate, so those rules never fired in a Firefight / AoF: Skirmish game. The
 /// rows whose 3.6.1 skirmish text reads word for word like the sibling's (and like the cached 3.6.0 skirmish text) are copied
 /// from the sibling with `"since_epoch": 111` (`tools/rules_mechanics_skirmish_rows.json`); below 111 they stay invisible.
 pub const PENDING_EPOCH_SKIRMISH_CATALOGUE: u32 = 111;
-pub const CURRENT_RULES_EPOCH: u32 = 109;
+pub const CURRENT_RULES_EPOCH: u32 = 110;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2610,7 +2613,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 109, "the live epoch is EPOCH_109_SKIRMISH_SHOT_MODS");
+        assert_eq!(CURRENT_RULES_EPOCH, 110, "the live epoch is EPOCH_110_EDITION_361");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2620,11 +2623,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":109}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":110}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 109"
+            "a fresh play_game() now stamps the bumped epoch, 110"
         );
     }
 

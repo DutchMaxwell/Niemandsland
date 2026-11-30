@@ -1,4 +1,4 @@
-//! Lead ruling R2 (`PENDING_EPOCH_EDITION_361`, army books 3.6.1 "as long as they haven't activated and moved during their
+//! Lead ruling R2 (`EPOCH_110_EDITION_361`, army books 3.6.1 "as long as they haven't activated and moved during their
 //! activation this round"): only a move made during the unit's OWN activation counts. `State::act_moved_round` is stamped by
 //! the unit's own executed moves (its move, its charge, its consolidation as the active unit); a Hit & Run step (lead
 //! ruling R2: it does not count) and a consolidation by the winner of a fight it did not start (another unit's activation)
@@ -11,7 +11,7 @@ fn consolidate(wipe: usize) -> State {
     st.alive[wipe] = 0;
     st.objectives = vec![crate::state::Objective { pos: [3.0 * IN2M, 0.0, 0.0], owner: -1 }];
     let terrain = small_board();
-    let seams = Seams { consolidate: true, rules_epoch: crate::acts::PENDING_EPOCH_EDITION_361, ..Default::default() };
+    let seams = Seams { consolidate: true, rules_epoch: crate::acts::EPOCH_110_EDITION_361, ..Default::default() };
     let mut next = st.clone();
     consolidate_after_melee(&mut next, &statics, Cover::Board(&terrain), seams, 0, 2, None);
     next

@@ -198,8 +198,8 @@
     // The aura hands "Buccaneer Boost" (Shot Modifier hit_bonus 1, no
     // over_in) to the carrier: flat +1 to hit at EVERY range, shooting only.
     #[test]
-    fn an_enhanced_buccaneer_aura_adds_a_flat_plus_one_to_shooting_only() {
-        let e = crate::acts::CURRENT_RULES_EPOCH;
+    fn an_enhanced_buccaneer_aura_adds_a_flat_plus_one_to_shooting_only_at_epoch_109() {
+        let e = crate::acts::EPOCH_109_SKIRMISH_SHOT_MODS;
         let us = aura_us("aof", "sky_city_dwarves", "Enhanced Buccaneer Aura", e);
         assert_eq!(us.shoot[0].hit_bonus, 1, "the granted Boost's flat hit_bonus");
         assert_eq!(us.shoot[0].hit_bonus_over9, 0, "no over_in on the Boost");

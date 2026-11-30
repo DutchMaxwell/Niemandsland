@@ -1,9 +1,9 @@
-//! `PENDING_EPOCH_EDITION_361` (army books 3.6.1): the Stealth aliases (Screened, Changebound, Machine-Fog, Empyrean Spirit)
+//! `EPOCH_110_EDITION_361` (army books 3.6.1): the Stealth aliases (Screened, Changebound, Machine-Fog, Empyrean Spirit)
 //! give -1 to be hit while the unit has not activated and moved this round, at any range, on a shot or a charge - no longer
 //! "from over 9"/6"". Read through the REAL gf / aof catalogues (`next` rows with `unmoved`). RED: the rows removed -> the 110
 //! stamp reads false; `fold_stealth_alias_unmoved` a no-op -> the near-shot leg keeps no -1.
 use super::*;
-use crate::acts::{EPOCH_109_SKIRMISH_SHOT_MODS, PENDING_EPOCH_EDITION_361};
+use crate::acts::{EPOCH_109_SKIRMISH_SHOT_MODS, EPOCH_110_EDITION_361};
 use crate::combat::melee_hit_modifier;
 use crate::dice::{resolve_shooting_with_tray, Tray};
 
@@ -29,7 +29,7 @@ const CARRIERS: [(&str, &str, &str); 4] = [
 #[test]
 fn from_361_the_aliases_stamp_the_unmoved_gate_and_not_below() {
     for (sys, fac, rule) in CARRIERS {
-        let new = carrier(sys, fac, rule, PENDING_EPOCH_EDITION_361).ctx;
+        let new = carrier(sys, fac, rule, EPOCH_110_EDITION_361).ctx;
         assert!(new.stealth_alias_unmoved && new.stealth_alias_penalty == 1, "{sys}/{fac} {rule} at 110");
         assert!(!carrier(sys, fac, rule, EPOCH_109_SKIRMISH_SHOT_MODS).ctx.stealth_alias_unmoved, "{sys}/{fac} {rule} at 109");
     }
@@ -45,7 +45,7 @@ fn to_hit(def: &Ctx, dist_in: f64) -> i64 {
 
 #[test]
 fn from_361_screened_holds_while_unmoved_at_any_range_on_a_shot_and_a_charge() {
-    let st = carrier("gf", "change_disciples", "Screened", PENDING_EPOCH_EDITION_361).ctx;
+    let st = carrier("gf", "change_disciples", "Screened", EPOCH_110_EDITION_361).ctx;
     let at = |moved_round: i64| {
         let mut c = Ctx { moved_round, act_moved_round: moved_round, round: 2, ..st };
         c.fold_stealth_alias_unmoved();

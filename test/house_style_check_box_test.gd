@@ -91,11 +91,22 @@ func test_a_disabled_box_is_dimmer_than_an_enabled_one() -> void:
 
 
 ## Gap review 28.11. (sheets 02, 04, 08): the menu's check box is the sheet's 22 px square instead of the heavy 26 px
-## one; its empty rim keeps decision B's 3:1 (red before: 26 px).
+## one (red before: 26 px). The checked box keeps 3:1; the empty menu box has the sheet's faint rim since the maintainer's
+## call of 29.11. (about 1.8:1, below decision B's 3:1, which still holds for every other house box).
 func test_the_menu_check_box_is_the_sheets_square_and_keeps_its_contrast() -> void:
 	var t := HouseStyle.menu_theme()
 	var off := t.get_icon(&"unchecked", &"CheckBox")
 	assert_int(off.get_width()).override_failure_message("the menu box is %d px" % off.get_width()).is_equal(22)
-	var c := _contrast(off, _card())
-	assert_float(c).override_failure_message("the empty menu box reaches %.2f:1" % c).is_greater_equal(MIN_CONTRAST)
 	assert_float(_contrast(t.get_icon(&"checked", &"CheckBox"), _card())).is_greater_equal(MIN_CONTRAST)
+
+
+## Maintainer 29.11.: the menu's empty box (sheets 02, 04, 08 .check) has the sheet's fine rim - one pixel of the line
+## colour round a dark well; the next pixel in is the well. RED on main: a 2 px rim of muted ink.
+func test_the_menu_box_has_a_one_pixel_line_rim() -> void:
+	var img := HouseStyle.menu_theme().get_icon(&"unchecked", &"CheckBox").get_image()
+	var mid := img.get_height() / 2
+	var rim := img.get_pixel(0, mid)
+	assert_float(rim.a).override_failure_message("no rim at the edge").is_greater(0.9)
+	var off := maxf(maxf(absf(rim.r - HouseStyle.LINE.r), absf(rim.g - HouseStyle.LINE.g)), absf(rim.b - HouseStyle.LINE.b))
+	assert_bool(off < 0.04).override_failure_message("rim %s is not the line colour" % rim.to_html()).is_true()
+	assert_float(img.get_pixel(1, mid).a).override_failure_message("the rim is wider than 1 px").is_less(0.5)

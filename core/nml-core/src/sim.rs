@@ -3020,6 +3020,12 @@ pub(crate) fn tray_mind_control(
                     spec.name, statics[next.roster.profile[ti]].name));
                 continue;
             }
+            if statics[next.roster.profile[ti]].unmovable {
+                let line = format!("{}: {tname} is Immobile — it may not be moved", spec.name);
+                shot.log.push(line.clone());
+                tray.say(|| LogLine { rule: "mind_control", category: Category::Movement, side, detail: None, text: line });
+                continue;
+            }
             let from = geom::centre(&next.positions[ti]);
             let goal = nearest_uncontrolled_objective(next, next.player[bearer], next.player[ti], from)
                 .unwrap_or(geom::centre(&next.positions[bearer]));
@@ -4756,6 +4762,9 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
     c.act_moved_round = state.act_moved_round[i];
     c.round = state.round;
     c.fold_stealth_alias_unmoved();
+    if c.ranged_shroud_unmoved && !c.unmoved_this_round() {
+        c.ranged_shrouding = false;
+    }
     // SHO-17 — the Guarded charge leg's shared 6" gate; 0.0 below the epoch keeps the old read.
     if melee && rule_on(rules_epoch, EPOCH_73_V36) {
         c.guarded_charge_over_in = crate::combat::CHARGE_LONG_RANGE_IN;
@@ -7243,7 +7252,7 @@ fn strike_phase_closest(
     // carrying it — the pick itself is never constrained.
     for (mi, _, att) in parts.iter_mut() {
         // Lead ruling R1: the charge was judged on the pre-move board (`charge_closest`, the caller's); a strike-back never is.
-        att.target_closest = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361) && charging && charge_closest;
+        att.target_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361) && charging && charge_closest;
         if att.instinctive_hit_bonus > 0 && instinctive_applies(next, *mi, ti) {
             att.hit_mod += att.instinctive_hit_bonus;
         }
@@ -7338,7 +7347,7 @@ fn strike_phase_closest(
     {
         for (mi, _, att) in parts.iter_mut() {
             let over = charge_from_in > crate::combat::charge_gate_in(seams.rules_epoch);
-            if !att.versatile_no_gate && !over {
+            if !(att.versatile_no_gate || if att.versatile_closest { att.target_closest } else { over }) {
                 continue;
             }
             let prof36 = statics[next.roster.profile[*mi]].melee.iter().find(|p| p.versatile_attack);
@@ -8032,12 +8041,12 @@ fn drop_banner_for_cause(
     let us = &statics[state.roster.profile[i]];
     let shown = &statics[state.roster.profile[morale_root(state, i, seams)]].name; // a lone hero's test is its host's
     let banner = ((state.morale_bonus[i] - us.ctx.morale_rating).max(0) - banner_gone(statics, state, i, seams)).max(0);
-    // Army books 3.6.1 (PENDING_EPOCH_EDITION_361): the Valiant family's +1 holds on any Morale Test while the unit has not
+    // Army books 3.6.1 (EPOCH_110_EDITION_361): the Valiant family's +1 holds on any Morale Test while the unit has not
     // activated and moved this round (no shot / charge gap, no cause qualifier). Its share is decided here; the rest of the
     // Banner share keeps the core Banner's shooting-or-melee gate below.
-    let vt361 = if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361) { us.ctx.valiant_bonus.min(banner).max(0) } else { 0 };
+    let vt361 = if rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361) { us.ctx.valiant_bonus.min(banner).max(0) } else { 0 };
     let mut dropped361 = 0;
-    if vt361 > 0 && !(Ctx { moved_round: state.moved_round[i], act_moved_round: state.act_moved_round[i], round: state.round, ..Default::default() }).unmoved_this_round() {
+    if vt361 > 0 && !us.ctx.valiant_always && !(Ctx { moved_round: state.moved_round[i], act_moved_round: state.act_moved_round[i], round: state.round, ..Default::default() }).unmoved_this_round() {
         ctx.morale_bonus -= vt361;
         dropped361 = vt361;
         let line = format!("[Banner] {}: no +{vt361} — it activated and moved this round (Valiant holds only while it has not)", us.name);
@@ -8069,7 +8078,7 @@ fn drop_banner_for_cause(
         }
         return banner.max(0) + dropped361;
     }
-    if rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361) {
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361) {
         return dropped361;
     }
     if !charged_by_enemy {
@@ -10109,7 +10118,7 @@ fn speed_charge_in(statics: &[UnitStatic], state: &State, e: usize, m: usize) ->
     let bands = &state.bands[e];
     let (_, rush_in) = live_bands_of(statics, state, e);
     let band = bands.charge.map_or(rush_in, |c| c + rush_in - bands.rush);
-    crate::gate::melee_shroud_charge_in(band, state, m)
+    crate::gate::melee_shroud_charge_in(band, state, statics, m)
 }
 
 /// E[max(0, w - X)] for X ~ Poisson(lambda): the wounds a unit of `w` keeps standing against an
@@ -11855,7 +11864,7 @@ fn resolve_with(
     // DS-GMC2 (`EPOCH_92_MELEE_CAUSES`, table twin `SoloController.melee_shroud_charge_in`):
     // Melee Shrouding shortens the working CHARGE band (-2"/-3", floor 6") against a shrouded target.
     let band_in = if kind == CHARGE && rule_on(seams.rules_epoch, EPOCH_92_MELEE_CAUSES) {
-        ci.map_or(band_in, |ti| crate::gate::melee_shroud_charge_in(band_in, &next, ti))
+        ci.map_or(band_in, |ti| crate::gate::melee_shroud_charge_in(band_in, &next, statics, ti))
     } else {
         band_in
     };
@@ -12991,7 +13000,7 @@ fn resolve_with(
                                 // Lead ruling R1: closest among the targets valid for THIS volley (sight + the longest firing range).
                                 let fire_in = statics[next.roster.profile[*mi]].shoot.iter().enumerate()
                                     .filter(|(pi, _)| msc.keep.contains(pi)).map(|(_, p)| p.range as f64).fold(0.0, f64::max);
-                                att.target_closest = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361)
+                                att.target_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361)
                                     && closest_valid_target(&next, *mi, g.ti, |e| valid_shot_target(&next, *mi, e, fire_in));
                                 if att.instinctive_hit_bonus > 0
                                     && instinctive_applies(&next, *mi, g.ti)
@@ -13014,8 +13023,7 @@ fn resolve_with(
                                     + (next.reckless_backfire_round[g.ti] == next.round) as i64;
                                 // EPOCH_38_WATCHBORN_LATCH — the FIRST eligible volley decides.
                                 if rule_on(seams.rules_epoch, EPOCH_38_WATCHBORN_LATCH)
-                                    && (att.versatile_no_gate
-                                        || g.mod_d > crate::combat::LONG_RANGE_IN)
+                                    && att.versatile_gate_open(g.mod_d, crate::combat::LONG_RANGE_IN)
                                 {
                                     let shoot36 = &statics[next.roster.profile[*mi]].shoot;
                                     let prof36 = if rule_on(seams.rules_epoch, EPOCH_73_V36) {
@@ -13412,7 +13420,7 @@ fn resolve_with(
                     // Rules 3.6: what the charger's own Dangerous test cost it on the charge move counts as taken.
                     let self_wounds = (wounds_left(state, si) - su_before).max(0) + dangerous_tail_wounds;
                     // Lead ruling R1: "charges the closest valid target", judged on the PRE-move board (`state`).
-                    let charge_closest = rule_on(seams.rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361)
+                    let charge_closest = rule_on(seams.rules_epoch, crate::acts::EPOCH_110_EDITION_361)
                         && closest_valid_target(state, si, ti, |e| valid_charge_target(state, statics, si, e));
                     if let Some(li) = tray_charge_closest(statics, &mut next, si, ti, seams, tray, shot, charge_from_in, charge_closest, cover, self_wounds, pre_melee_su, pre_melee_tu) {
                         // D1-B5b: the melee loser's test is a REAL die now
@@ -13549,6 +13557,12 @@ fn resolve_with(
                 }
                 seen.push(ti);
                 let (tkey, tname) = (next.key(ti).to_string(), statics[next.roster.profile[ti]].name.clone());
+                if statics[next.roster.profile[ti]].unmovable {
+                    let line = format!("Push: {tname} is Immobile — it may not be moved");
+                    shot.log.push(line.clone());
+                    say_rule(tray, "push", next.player[si], || line);
+                    continue;
+                }
                 let up_front = decided.clone().filter(|p| p.target == tkey);
                 let yes = up_front.is_some() || tray.push_choice(&format!("push:{skey}:{tkey}"), &skey) == Some(true);
                 if !yes {

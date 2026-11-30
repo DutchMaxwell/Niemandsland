@@ -330,6 +330,13 @@ func scout_phase(placed: Array) -> void:
 		"human_placed": seen, "objectives": [], "seed": 5}
 
 
+## The guided solo deployment's MAIN phase with the human on turn (`placed` already on record), the AI side out.
+func main_phase(placed: Array) -> void:
+	scout_phase(placed)
+	main._solo_deploy_fsm["phase"] = "main"
+	main._solo_deploy_fsm["ai_out"] = true
+
+
 ## The human's "✓ Unit placed" in the guided deployment; true when the placement was taken (the unit is on record).
 func deploy_done(gu: GameUnit) -> bool:
 	main._solo_deploy_human_done_one()
@@ -341,6 +348,14 @@ func deploy_done(gu: GameUnit) -> bool:
 func toast_text() -> String:
 	var t := main.get_node_or_null("UI/SoloActionToast") as Label
 	return "" if t == null else t.text
+
+
+## True when a brief on-screen toast (a Label under UI, e.g. a rule warning) contains `needle`.
+func toast_shows(needle: String) -> bool:
+	for c in main.get_node("UI").get_children():
+		if c is Label and (c as Label).text.contains(needle):
+			return true
+	return false
 
 
 ## O seat: a human guest (peer 2) holds slot 2 - its units' owner choices go over the wire; `timeout_s` bounds the wait.

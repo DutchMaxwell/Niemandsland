@@ -72,16 +72,20 @@ func _assert_entry(system: String, book: String, rule: String, primitive: String
 
 
 func test_each_new_name_resolves_in_the_book_that_prints_it() -> void:
+	# Checks the 3.6.0 data of a row that carries a 3.6.1 `next` (read from epoch 110, pinned in the Rust edition tests): epoch 109.
+	var was := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 109
 	for c: Array in ENTRIES:
 		_assert_entry(c[0], c[1], c[2], c[3], c[4])
+	AiActRecorder.rules_epoch = was
 
 
 func test_every_new_entry_is_a_3_6_0_unrated_entry() -> void:
 	for c: Array in ENTRIES:
 		var entry := RulesRegistry.lookup(c[0], c[1], c[2])
 		assert_str(str(entry.get("book_version", ""))) \
-			.override_failure_message("%s/%s: '%s' is not a 3.6.0 entry: %s" % [c[0], c[1], c[2], entry]) \
-			.is_equal("3.6.0")
+			.override_failure_message("%s/%s: '%s' is not a 3.6.1 entry: %s" % [c[0], c[1], c[2], entry]) \
+			.is_equal("3.6.1")
 		assert_bool(bool(entry.get("rated", true))) \
 			.override_failure_message("%s/%s: '%s' must be unrated" % [c[0], c[1], c[2]]) \
 			.is_false()
