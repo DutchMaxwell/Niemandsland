@@ -106,3 +106,14 @@ func test_warding_holds_on_a_short_charge_while_the_target_has_not_moved() -> vo
 func test_warding_is_shut_once_the_target_activated_and_moved() -> void:
 	var text := await _charge(["Knightborn"], "knight_brothers", true, 0.0)
 	assert_str(text).contains("Warding: no 6+ ignore, Target activated and moved this round")
+
+
+func test_valiant_holds_on_a_short_charge_while_the_target_has_not_moved() -> void:
+	var text := await _charge(["Valiant"], "battle_brothers", false, 6.5)
+	assert_str(text).contains("Target loses the melee")
+	assert_str(text).not_contains("Banner: Target gets no +1")
+
+
+func test_valiant_is_gone_once_the_target_activated_and_moved() -> void:
+	var text := await _charge(["Valiant"], "battle_brothers", true, 0.0)
+	assert_str(text).contains("Banner: Target gets no +1 — it activated and moved this round (Valiant holds only while it has not)")

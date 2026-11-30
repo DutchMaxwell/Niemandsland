@@ -8808,6 +8808,15 @@ func _solo_instinctive_mod(shooter_member: GameUnit, target: GameUnit) -> Dictio
 	return {"mod": bonus, "note": "%s +%d (closest target)" % [n, bonus]}
 
 
+## Army books 3.6.1 (EPOCH_110_EDITION_361): the unit carries an Enhanced form of the Valiant family ("always", the core's
+## valiant_always), so its Valiant share never drops for a move.
+func _solo_valiant_always(unit: GameUnit) -> bool:
+	for n in ["Enhanced Valiant", "Enhanced Hold the Line", "Enhanced Hive Bond"]:
+		if unit.has_special_rule(n) and not RulesRegistry.lookup(RulesRegistry.system_of_unit(unit), RulesRegistry.faction_of_unit(unit), n).is_empty():
+			return true
+	return false
+
+
 ## Army books 3.6.1 (EPOCH_110_EDITION_361, lead ruling R2): has `unit` activated and moved this round - its last move in its
 ## OWN activation (`act_moved_round`, the core's stamp) is this round. The not-moved rows (`unmoved`) hold only while it has not.
 func _solo_act_moved_this_round(unit: GameUnit) -> bool:
@@ -13465,9 +13474,20 @@ func _solo_morale_test(unit: GameUnit, owner: String, melee: bool = false, cause
 		# [2,6] (a natural 1 always fails). Without Banner this is the plain Quality target.
 		var morale_bonus: int = _solo_morale_bonus(unit)
 		var own_charge: bool = cause == OWN_CHARGE_CAUSE
+		# Army books 3.6.1 (EPOCH_110_EDITION_361): the Valiant family's share holds on any test while the unit has not
+		# activated and moved this round (no gap, no cause qualifier); only the rest of the Banner share keeps the gates below.
+		var v361 := AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_110_EDITION_361
+		var valiant_kept := 0
+		if v361:
+			valiant_kept = maxi(mini(SoloController.valiant_bonus_of(unit), morale_bonus - SoloController.morale_rating_of(unit)), 0)
+			if valiant_kept > 0 and not _solo_valiant_always(unit) and _solo_act_moved_this_round(unit):
+				morale_bonus -= valiant_kept
+				_log_rule_event(BattleLog.Category.COMBAT, "Banner: %s gets no +%d — it activated and moved this round (Valiant holds only while it has not)" % [
+					unit.get_name(), valiant_kept], true)
+				valiant_kept = 0
 		# Rules 3.6 Banner: the Banner family's +1 only helps a test that shooting or melee caused. Any
 		# other cause takes the Banner share back out; the Morale(X) rating and spell tokens stay.
-		if own_charge and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
+		if own_charge and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and not v361:
 			# MOR-09b: the test came from the unit's own charge, so it was neither shot at
 			# nor charged — only the Valiant-family share drops; plain Banner stays.
 			var own_banner_share: int = morale_bonus - SoloController.morale_rating_of(unit)
@@ -13477,8 +13497,8 @@ func _solo_morale_test(unit: GameUnit, owner: String, melee: bool = false, cause
 				_log_rule_event(BattleLog.Category.COMBAT,
 					"Banner: %s gets no +%d — it charged, it was not charged (Valiant needs a shot or a charge)" % [
 						unit.get_name(), own_valiant_share], true)
-		elif cause != "" and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-			var banner_share: int = morale_bonus - SoloController.morale_rating_of(unit)
+		elif cause != "" and not own_charge and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
+			var banner_share: int = morale_bonus - SoloController.morale_rating_of(unit) - valiant_kept
 			# Bravery Aura (army data 3.6) has no shooting/melee qualifier: its share survives any cause.
 			var bravery_share := 0
 			for bm in [unit] + unit.get_attached_heroes():
@@ -13493,7 +13513,7 @@ func _solo_morale_test(unit: GameUnit, owner: String, melee: bool = false, cause
 				morale_bonus -= banner_share
 				_log_rule_event(BattleLog.Category.COMBAT, "Banner: %s gets no +%d against %s (only shooting or melee)" % [
 					unit.get_name(), banner_share, cause], true)
-		elif AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
+		elif AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and not v361:
 			# MOR-09 Valiant: inside the band only the Valiant-family share drops; a plain Banner
 			# keeps its +1. A negative distance means the caller cannot know it — keep the 3.5 read.
 			var band: float = AiCombatMath.CHARGE_LONG_RANGE_IN if melee else AiCombatMath.LONG_RANGE_IN
