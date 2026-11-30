@@ -2573,7 +2573,7 @@ static func _unit_profile(u: GameUnit) -> Dictionary:
 ## port and the stand-in read it there and never off the header.
 static func unit_profile_dyn(u: GameUnit) -> Dictionary:
 	return {
-		"special_rules": u.get_special_rules(),
+		"special_rules": AuraPicks.live_rules(u, u.get_special_rules()),   # a skirmish aura's grant ends with its bearer
 		"tough": maxi(AiEv.unit_rating(u, "Tough"), 1),
 		"caster_value": u.get_caster_value(),
 		"item_grants": _granted_rules(u),

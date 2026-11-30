@@ -104,10 +104,23 @@ static func build_presented(data: Dictionary, on_action: Callable = Callable(), 
 			var back := HouseStyle.button("Cancel")
 			back.pressed.connect(func() -> void: on_action.call("cancel_activation"))
 			col.add_child(back)
-	elif not compact and not str(data.get("command_picks", "")).is_empty():   # PICK-CHOICE: deployment only
-		var picks := HouseStyle.button(str(data["command_picks"]))
-		picks.pressed.connect(func() -> void: on_action.call("command_picks"))
-		col.add_child(picks)
+	elif not compact and (not str(data.get("command_picks", "")).is_empty() or not (data.get("aura_picks", []) as Array).is_empty()):
+		# Deployment only: the command group's picks, then each skirmish aura's own two (with "same units as above").
+		if not str(data.get("command_picks", "")).is_empty():
+			var picks := HouseStyle.button(str(data["command_picks"]))
+			picks.pressed.connect(func() -> void: on_action.call("command_picks"))
+			col.add_child(picks)
+		var shown := not str(data.get("command_picks", "")).is_empty()
+		for entry in data.get("aura_picks", []) as Array:
+			var rule := str(entry[0])
+			var b := HouseStyle.button(str(entry[1]))
+			b.pressed.connect(func() -> void: on_action.call("aura_picks:" + rule))
+			col.add_child(b)
+			if shown:
+				var same := HouseStyle.button("Same units as above")
+				same.pressed.connect(func() -> void: on_action.call("aura_same:" + rule))
+				col.add_child(same)
+			shown = true
 	elif not compact and bool(data.get("can_activate", false)):
 		var go := HouseStyle.button("Activate", HouseStyle.PRIMARY)
 		go.pressed.connect(func() -> void: on_action.call("start_activation"))

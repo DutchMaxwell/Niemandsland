@@ -121,14 +121,20 @@ fn effect_at(e: u32, system: &str, faction: &str, rule: &str, weapon_too: bool) 
 fn every_batch_family_resolves_in_skirmish_as_in_its_sibling() {
     let e = crate::acts::PENDING_EPOCH_SKIRMISH_CATALOGUE;
     let root = format!("{}/../..", env!("CARGO_MANIFEST_DIR"));
-    let rows: Vec<(String, String, String, String, u32, String, String)> =
+    // [system, faction, rule, sibling, epoch, placement, sibling faction, (params overlay)] - the overlay is optional.
+    let raw: Vec<Vec<serde_json::Value>> =
         serde_json::from_str(&std::fs::read_to_string(format!("{root}/tools/rules_mechanics_skirmish_rows.json")).unwrap()).unwrap();
+    let txt = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_string();
+    let rows: Vec<(String, String, String, String, u32, String, String)> = raw.iter()
+        .map(|r| (txt(&r[0]), txt(&r[1]), txt(&r[2]), txt(&r[3]), r[4].as_u64().unwrap_or(0) as u32, txt(&r[5]), txt(&r[6])))
+        .collect();
     let mut reg = Registries::new(&root);
     let mut seen = std::collections::BTreeSet::new();
     let (mut measured, mut blind) = (Vec::new(), Vec::new());
     for (sys, fac, rule, sib, _, place, sib_fac) in rows {
         // The skirmish side under its 3.6 folder, the sibling under its own (a renamed book keeps the old folder there).
-        let (f, sf) = if fac == "common" { (String::new(), String::new()) } else { (fac.clone(), sib_fac.clone()) };
+        let f = if fac == "common" { String::new() } else { fac.clone() };
+        let sf = if fac == "common" || sib_fac == "common" { String::new() } else { sib_fac.clone() };
         let family = reg.rules_for(&sib).lookup(&sf, &rule).and_then(|en| en.primitive.clone()).unwrap_or_default();
         if !seen.insert((sys.clone(), family.clone())) { continue; }
         // Only the placements the 3.6.1 books use: a unit rule borne by a weapon is no game state.
