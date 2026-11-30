@@ -60,6 +60,7 @@
     mod v36_ux_13;
     mod v36_ux_14;
     mod vanguard_free;
+    mod zone_layout;
     mod skirmish_a_setup;
 
     /// The 6x4 ft board's own rectangle, world metres — the table a circle

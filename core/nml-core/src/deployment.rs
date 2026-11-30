@@ -8,7 +8,7 @@
 
 use crate::acts::{
     rule_on, EPOCH_16_FREE_PLACEMENT, EPOCH_33_REDEPLOYMENT, EPOCH_64_DEPLOY_LARGE_RESPOT, EPOCH_72_PLAYTEST_RULES,
-    EPOCH_73_V36, EPOCH_105_ZONE_BASE_EDGE,
+    EPOCH_73_V36, EPOCH_105_ZONE_BASE_EDGE, PENDING_EPOCH_ZONE_LAYOUT,
 };
 use crate::objectives::Zone;
 use crate::rng::GodotRng;
@@ -1477,6 +1477,18 @@ pub fn least_blocked_spot(
 // corpus-inert: filled cargo must leave the deploying roster before groups
 // (:8981-8982) — the spec list is post-fill in production, all caps 0 here.
 
+/// A deployed loose unit's models (`_place_unit_at`'s `checked` leg): from `PENDING_EPOCH_ZONE_LAYOUT` they stand on the
+/// footprint the placer tested (`footprint`, the spec's `deploy_footprint_offsets`), each offset a Vector2 (f32) added to
+/// the spot and narrowed once more at the Vector3 ctor; below it - or when the footprint does not cover exactly the unit's
+/// models - `place_unit_models`' fixed grid.
+pub fn place_deployed_models(spot: (f64, f64), n: usize, footprint: &[(f64, f64)], rules_epoch: u32) -> Vec<(f64, f64)> {
+    if !rule_on(rules_epoch, PENDING_EPOCH_ZONE_LAYOUT) || footprint.len() != n {
+        return place_unit_models(spot, n);
+    }
+    let at = |s: f64, o: f64| ((s as f32 as f64) + (o as f32 as f64)) as f32 as f64;
+    footprint.iter().map(|o| (at(spot.0, o.0), at(spot.1, o.1))).collect()
+}
+
 /// `_place_unit_at`'s loose-formation branch (solo_controller.gd:10329-10346):
 /// the unit's `n` models on the FIXED compact grid — `cols = min(n, 5)` ranks
 /// of `DEPLOY_COLS`, model i at column `i % DEPLOY_COLS` / row
@@ -1648,7 +1660,7 @@ fn deploy_place_next(
         scout: s.scout,
         spot: o.spot,
         vanguard_pushed: o.pushed,
-        models: place_unit_models(o.spot, s.model_count.max(0) as usize),
+        models: place_deployed_models(o.spot, s.model_count.max(0) as usize, &s.footprint, rules_epoch),
     });
     // the table's per-move log line (record_decision, :9158-9166): one
     // event per Vanguard push, `chosen` the ACTUAL distance — the table's
@@ -2182,7 +2194,7 @@ pub fn redeployment_pass(
             // `_place_unit_at` (:9808): spot AND the fixed-grid models move.
             let pl = &mut sides[side].placements[idx];
             pl.spot = spot;
-            pl.models = place_unit_models(spot, n);
+            pl.models = place_deployed_models(spot, n, &s.footprint, rules_epoch);
             for o in occ.iter_mut() { if o.0 == side && o.1 == s.key { o.2.pos = spot; } }
             // `snappedf(gain_in, 0.1)` (:9812) — Godot's nearest-multiple snap.
             let gain_snapped = (gain_in / 0.1 + 0.5).floor() * 0.1;

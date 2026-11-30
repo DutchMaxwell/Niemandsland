@@ -12330,7 +12330,7 @@ func _deploy_place_id(id: int) -> GameUnit:
 		var fallback := _deploy_place_id(id)
 		_deploy_alt.erase("_scout_gap_fallback")
 		return fallback
-	_place_unit_at(unit, spot)
+	_place_unit_at(unit, spot, true)
 	_deploy_zone_of[unit] = zone   # containment for the cleanup (Bug 8)
 	# Vanguard (sweeps A/C — official text: "After this model is deployed, it may be
 	# placed anywhere fully within 9\" of its position."): from EPOCH_16_FREE_PLACEMENT
@@ -12355,7 +12355,7 @@ func _deploy_place_id(id: int) -> GameUnit:
 		else:
 			v_spot = _vanguard_push(unit, spot, zone, v_occ, terrain_only, radius, footprint, base_r)
 		if v_spot != spot:
-			_place_unit_at(unit, v_spot)
+			_place_unit_at(unit, v_spot, true)
 			_deploy_zone_of.erase(unit)   # the placed spot MAY legally leave the zone
 			var free := AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_16_FREE_PLACEMENT
 			if free:
@@ -12803,7 +12803,7 @@ func redeployment_pass() -> Array:
 		var gain_in := gain_m / INCHES_TO_METERS
 		if gain_in < REDEPLOY_MIN_GAIN_IN:
 			continue
-		_place_unit_at(unit, spot)
+		_place_unit_at(unit, spot, true)
 		record_decision({"kind": "deploy", "unit": unit.get_name(),
 			"rule": "Re-Deployment: after all other units are deployed, remove up to two friendly units and deploy them again",
 			"candidates": [], "chosen": "re-placed %.1f\" nearer a marker" % gain_in,
@@ -14137,7 +14137,7 @@ func _deploy_footprint_offsets(unit: GameUnit) -> Array:
 
 ## Put the unit AT the spot: a regiment moves as its tray and reforms its block there; a loose unit's
 ## models form a compact grid (ranks of DEPLOY_COLS). Positions broadcast so MP mirrors stay in sync.
-func _place_unit_at(unit: GameUnit, spot: Vector2) -> void:
+func _place_unit_at(unit: GameUnit, spot: Vector2, checked := false) -> void:
 	if army_manager != null and army_manager.regiments is Dictionary and army_manager.regiments.has(unit.unit_id):
 		var reg = army_manager.regiments[unit.unit_id]
 		if reg != null and is_instance_valid(reg.tray):
@@ -14160,6 +14160,19 @@ func _place_unit_at(unit: GameUnit, spot: Vector2) -> void:
 	var alive: Array = _deploy_models(unit)   # incl. attached heroes — they drop with their unit
 	var n: int = alive.size()
 	if n == 0:
+		return
+	# `checked`: a deployment spot was tested with `_deploy_footprint_offsets` - from the zone-layout epoch the models stand
+	# on exactly that footprint (whole bases in the zone, big bases apart), not on the fixed grid below.
+	var offsets: Array = _deploy_footprint_offsets(unit) \
+		if checked and AiActRecorder.rules_epoch >= AiActRecorder.PENDING_EPOCH_ZONE_LAYOUT else []
+	if offsets.size() == n:
+		for i in range(n):
+			var on: Node3D = (alive[i] as ModelInstance).node
+			if on != null and is_instance_valid(on):
+				var o: Vector2 = offsets[i]
+				on.global_position = Vector3(spot.x + o.x, on.global_position.y, spot.y + o.y)
+		_broadcast_positions(unit)
+		face_nearest_enemy(unit)
 		return
 	var cols: int = mini(n, DEPLOY_COLS)
 	var rows: int = int(ceil(float(n) / float(DEPLOY_COLS)))
