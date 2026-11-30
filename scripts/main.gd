@@ -9195,12 +9195,15 @@ func _solo_melee_strike_phase(striker: GameUnit, defender: GameUnit, charging: b
 	# manual charge distance is untracked (charge_from_in stays 0), the Versatile precedent.
 	var m_over9 := _solo_over9_defense_rule(defender)
 	var m_gate: float = _solo_guarded_charge_gate()
-	if charging and not m_over9.is_empty() and charge_from_in > m_gate:
+	# Army books 3.6.1 (EPOCH_110_EDITION_361): the family holds on a charge at any gap while the defender has not activated
+	# and moved this round (the core's guarded_gap_open / guarded_why); below it the charge must clear the gate.
+	var m_361 := AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_110_EDITION_361
+	if charging and not m_over9.is_empty() and (not _solo_act_moved_this_round(defender) if m_361 else charge_from_in > m_gate):
 		defense = AiCombatMath.guarded_defense(defense, true)
 		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT, "%s (%s): charged from over %d\" — +1 Defense (saves on %d+)%s" % [
-				defender.get_name(), m_over9, int(m_gate), AiCombatMath.shown_target(defense),
-				_solo_most_models_note(defender, m_over9)], true)
+			battle_log.log_event(BattleLog.Category.COMBAT, "%s (%s): %s — +1 Defense (saves on %d+)%s" % [
+				defender.get_name(), m_over9, "has not activated and moved this round" if m_361 else "charged from over %d\"" % int(m_gate),
+				AiCombatMath.shown_target(defense), _solo_most_models_note(defender, m_over9)], true)
 	var mod_info: Dictionary = _solo_hit_mod_info(striker, defender, _solo_charge_leg_dist_in(charging, charge_from_in), true, charging)
 	# Wave-4 Unpredictable Fighter (Mummified, melee-only) and the generic Unpredictable ("when
 	# attacking" — the same die, shooting AND melee): ONE die per melee for the whole unit —
