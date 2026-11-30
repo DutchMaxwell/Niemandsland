@@ -1175,6 +1175,11 @@ pub const EPOCH_111_SKIRMISH_CATALOGUE: u32 = 111;
 ///   skirmish hero link.
 /// - Battle-Hardened counts only when most models in the unit have it.
 pub const EPOCH_112_SKIRMISH_TEXTS: u32 = 112;
+/// PENDING (epoch 113, the zone layout): the deploy placer lays a loose unit out on the footprint its zone and spot checks
+/// tested (`deploy_footprint_offsets`: base-aware spacing, the squarest grid above 10 models, shrunk under the coherency
+/// span) instead of the fixed 5-per-rank, 4 cm grid - so every model's whole base stands in the zone it was checked
+/// against, and big bases no longer overlap (`deployment::place_deployed_models`).
+pub const PENDING_EPOCH_ZONE_LAYOUT: u32 = 113;
 pub const CURRENT_RULES_EPOCH: u32 = 112;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,

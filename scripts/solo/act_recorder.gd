@@ -343,6 +343,9 @@ const EPOCH_106_CORE_TIERS := 106
 const EPOCH_107_RUIN_LEDGES := 107
 ## The core's `EPOCH_110_EDITION_361` (acts.rs): from it the ledger carries `act_moved_round` (ruling R2).
 const EPOCH_110_EDITION_361 := 110
+## The core's `PENDING_EPOCH_ZONE_LAYOUT` (acts.rs): from it a deployed loose unit stands on the footprint the placer
+## checked (`SoloController._place_unit_at`'s `checked` leg).
+const PENDING_EPOCH_ZONE_LAYOUT := 113
 const SPAWN_PROFILES_EPOCH := 8
 
 static var _max := 5000
