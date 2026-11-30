@@ -10831,22 +10831,36 @@ func _solo_target_state(defender: GameUnit) -> Dictionary:
 
 
 ## Army books 3.6.1 (EPOCH_110_EDITION_361): is `defender` the closest VALID target of this attack? Valid: a shot = in sight
-## and in range of this weapon (`_solo_sighted_count`); a charge = inside the striker's charge band. Living, deployed,
-## unattached enemies only (`_solo_instinctive_mod`'s scan). The table measures the board as it stands (a charge's strikes
-## after the move); the core judges a charge on the board before the move.
+## and in range of this weapon (`_solo_sighted_count`); a charge = a non-Aircraft enemy inside the striker's charge band.
+## Living, deployed, unattached enemies only (`_solo_instinctive_mod`'s scan). A charge is judged on the board before the
+## move, as in the core: the charger's models where the movement ledger says they stood this round (`_human_charge_starts`).
 func _solo_attacker_closest(striker: GameUnit, defender: GameUnit, melee: bool, charging: bool, range_in: int) -> bool:
 	if solo_controller == null or opr_army_manager == null or (melee and not charging):
 		return false
+	var starts: Dictionary = _human_charge_starts(striker) if melee else {}
 	var band := float(SoloController.move_bands_for_unit(striker, solo_controller.movement_range).get("charge", 12))
 	var others: Array = []
 	for e in opr_army_manager.get_game_units_for_player(solo_controller.enemy_slot_of(striker)):
 		var eu := e as GameUnit
 		if eu == null or eu == defender or eu.is_destroyed() or solo_controller.unit_in_reserve(eu) \
-				or (eu.has_method("is_attached") and eu.is_attached()):
+				or (eu.has_method("is_attached") and eu.is_attached()) or (melee and eu.has_special_rule("Aircraft")):
 			continue
-		if (solo_controller.nearest_melee_gap_in(striker, eu) <= band) if melee else _solo_sighted_count(striker, eu, range_in) > 0:
+		if (solo_controller.charge_from_in(striker, eu, INF, starts) <= band) if melee else _solo_sighted_count(striker, eu, range_in) > 0:
 			others.append(solo_controller.unit_centre(eu))
-	return AiCombatMath.closest_valid_target(solo_controller.unit_centre(striker), solo_controller.unit_centre(defender), others)
+	return AiCombatMath.closest_valid_target(_solo_centre_at(striker, starts), solo_controller.unit_centre(defender), others)
+
+
+## The centre of `unit`'s living models, each at its `starts` spot (network id -> world XZ, the movement ledger's) when it
+## has one, else where it stands.
+func _solo_centre_at(unit: GameUnit, starts: Dictionary) -> Vector3:
+	var pts: Array = []
+	for m in unit.get_alive_models():
+		var node := (m as ModelInstance).node
+		if node == null or not is_instance_valid(node):
+			continue
+		var was: Variant = starts.get(int(node.get_meta("network_id", 0)))
+		pts.append(Vector3((was as Vector2).x, node.global_position.y, (was as Vector2).y) if was is Vector2 else node.global_position)
+	return MoveIntent.anchor_of(pts)
 
 
 ## Whether wounds from this attacker+profile bypass the defender's Regeneration (GF Advanced Rules
