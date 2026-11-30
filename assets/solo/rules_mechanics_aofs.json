@@ -5826,6 +5826,19 @@
     },
     "since_epoch": 111
    },
+   "Enhanced Angelic Blessing Buff": {
+    "primitive": "Utility Buff",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants_rule": "Enhanced Angelic Blessing",
+     "target": "friendly",
+     "max_targets": 3,
+     "range_in": 12,
+     "once": true
+    },
+    "since_epoch": 112
+   },
    "Enhanced Warding": {
     "primitive": "Regeneration",
     "rated": false,
@@ -8438,6 +8451,19 @@
      "range_in": 18,
      "once": true,
      "needs_los": true
+    },
+    "next": {
+     "since_epoch": 112,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "morale_mod": -1,
+      "target": "enemy",
+      "max_targets": 3,
+      "range_in": 18,
+      "once": true,
+      "needs_los": true
+     }
     }
    },
    "Piercing Assault": {
@@ -8640,6 +8666,18 @@
      "max_targets": 4,
      "range_in": 12,
      "once": true
+    },
+    "next": {
+     "since_epoch": 112,
+     "primitive": "Utility Buff",
+     "book_version": "3.6.1",
+     "params": {
+      "hit_mod": 1,
+      "target": "friendly",
+      "max_targets": 3,
+      "range_in": 12,
+      "once": true
+     }
     }
    },
    "Rapid Rush": {

@@ -312,5 +312,6 @@
 ["aofs", "human_empire", "Enhanced Hold the Line Buff", "aof", 112, "unit", "human_empire", {"max_targets": 3}],
 ["aofs", "kingdom_of_angels", "Versatile Warrior Buff", "aof", 112, "unit", "kingdom_of_angels", {"max_targets": 3}],
 ["aofs", "saurians", "Enhanced Primal Buff", "aof", 112, "unit", "saurians", {"max_targets": 3}],
-["aofs", "vampiric_undead", "Enhanced Cursed Undead Buff", "aof", 112, "unit", "vampiric_undead", {"max_targets": 3}]
+["aofs", "vampiric_undead", "Enhanced Cursed Undead Buff", "aof", 112, "unit", "vampiric_undead", {"max_targets": 3}],
+["aofs", "kingdom_of_angels", "Enhanced Angelic Blessing Buff", "aof", 112, "unit", "kingdom_of_angels", {"max_targets": 3}]
 ]

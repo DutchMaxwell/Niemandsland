@@ -32,3 +32,19 @@ fn a_skirmish_buff_picks_three_friendly_units_from_its_epoch() {
     assert_eq!((gf.max_targets, picks(&gf, E)), (1, 1), "Grimdark Future: one friendly unit");
     assert!(bearer_buff("gff", E - 1).is_none(), "below the epoch the skirmish row is not in play");
 }
+
+/// Three live skirmish rows read an older "up to 4" for a buff the 3.6.1 skirmish books word "up to 3": their `next` (from
+/// the epoch) reads 3, the row below it keeps 4. RED: the `next` dropped -> 4 at the epoch.
+#[test]
+fn a_live_skirmish_row_follows_its_skirmish_text_from_the_epoch() {
+    let root = format!("{}/../..", env!("CARGO_MANIFEST_DIR"));
+    for (system, faction, rule) in [("gff", "wormhole_daemons_of_plague", "Precision Attacks Buff"),
+        ("aofs", "rift_daemons_of_lust", "Morale Debuff"), ("aofs", "rift_daemons_of_plague", "Precision Attacks Buff")] {
+        let mut p = four_unit_line().profiles.list[0].clone();
+        (p.game_system, p.faction_folder) = (system.into(), faction.into());
+        p.special_rules = vec![rule.into()];
+        let at = |e: u32| UnitStatic::build_for(&mut Registries::new(&root), &p, e).utility_buffs.into_iter()
+            .find(|b| b.name == rule).map(|b| b.max_targets);
+        assert_eq!((at(E - 1), at(E)), (Some(4), Some(3)), "{system} {faction} {rule}");
+    }
+}
