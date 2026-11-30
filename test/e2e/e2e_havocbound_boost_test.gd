@@ -16,6 +16,7 @@ extends GdUnitTestSuite
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const RosterSweep := preload("res://test/one_core/roster_sweep.gd")
+const CondAp := preload("res://test/support/table_cond_ap.gd")
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _roots: Array
@@ -81,15 +82,15 @@ func test_boost_without_the_base_and_the_base_alone_stay_as_printed() -> void:
 		# The printed coupling ("If this model has Havocbound"): a Boost without the
 		# base pays nothing — the same refusal as the sim's has_exact_rule.
 		var orphan := _unit(["Enhanced Havocbound"], context[0], context[1])
-		assert_array(_main._solo_conditional_ap_parts({"rules": []}, orphan, foe, false, 12.0, false)).is_empty()
+		assert_array(CondAp.parts(_main, {"rules": []}, orphan, foe, false, 12.0, false)).is_empty()
 		var base := _unit(["Havocbound"], context[0], context[1])
-		assert_array(_main._solo_conditional_ap_parts({"rules": []}, base, foe, false, 6.0, false)) \
+		assert_array(CondAp.parts(_main, {"rules": []}, base, foe, false, 6.0, false)) \
 			.is_equal([CLOSEST_PART])
-		assert_array(_main._solo_conditional_ap_parts({"rules": []}, base, foe, false, 12.0, false)) \
+		assert_array(CondAp.parts(_main, {"rules": []}, base, foe, false, 12.0, false)) \
 			.is_equal([CLOSEST_PART])
-		assert_array(_main._solo_conditional_ap_parts({"rules": []}, base, foe, true, -1.0, true)) \
+		assert_array(CondAp.parts(_main, {"rules": []}, base, foe, true, -1.0, true)) \
 			.is_equal([CLOSEST_PART])
-		assert_array(_main._solo_conditional_ap_parts({"rules": []}, base, foe, false, -1.0, true)).is_empty()
+		assert_array(CondAp.parts(_main, {"rules": []}, base, foe, false, -1.0, true)).is_empty()
 
 
 func test_a_nearer_valid_enemy_takes_the_closest_target_away() -> void:
@@ -101,11 +102,11 @@ func test_a_nearer_valid_enemy_takes_the_closest_target_away() -> void:
 	var near := ParityTable._make_unit(_main, {"player": 1, "name": "Near", "models": 1, "x_in": 10.0, "z_step_in": 1.0,
 		"tough": 1, "quality": 4, "defense": 4, "game_system": "gf", "faction_folder": "havoc_brothers", "rules": []}, {})
 	var rifle := {"range": 24, "rules": []}
-	assert_array(_main._solo_conditional_ap_parts(rifle, shooter, near, false, 10.0, false)) \
+	assert_array(CondAp.parts(_main, rifle, shooter, near, false, 10.0, false)) \
 		.is_equal([CLOSEST_PART])
-	assert_array(_main._solo_conditional_ap_parts(rifle, shooter, far, false, 20.0, false)).is_empty()
+	assert_array(CondAp.parts(_main, rifle, shooter, far, false, 20.0, false)).is_empty()
 	# Out of range of this weapon, the nearer enemy is no valid target: the far one is the closest valid one again.
-	assert_array(_main._solo_conditional_ap_parts({"range": 6, "rules": []}, shooter, far, false, 20.0, false)) \
+	assert_array(CondAp.parts(_main, {"range": 6, "rules": []}, shooter, far, false, 20.0, false)) \
 		.is_equal([CLOSEST_PART])
 	RosterSweep.free_units(_main, [shooter, far, near])
 
