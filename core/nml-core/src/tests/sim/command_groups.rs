@@ -236,3 +236,34 @@ fn the_musician_lives_with_its_own_model() {
     assert_eq!(crate::sim::command_musician_in(&statics, &one, 0, RUSH, TWO).0, -1.0, "no own slot kept: it rides with the one bearer");
 }
 
+
+/// A picking skirmish aura's grant ("<X> (aura)" on a picked unit) ends with its bearer: while a living member of the
+/// bearer's chain (the unit, or its joined hero) carries the aura nothing changes and the profile table stays the same one;
+/// once none does, the picked unit loses the grant - one line, once - and the bearer's own rules stay as they are.
+#[test]
+fn a_picked_aura_grant_ends_when_its_bearer_falls() {
+    let mut st = picks_line("aofs", &["Relentless Aura", "Relentless"], Some((3.0, 0.0)));
+    let mut list = st.profiles.list.clone();
+    for (p, n) in list.iter_mut().zip(["A", "Ah", "B", "Bh"]) {
+        p.name = n.into();
+    }
+    list[3].special_rules = vec!["Relentless (aura)".into()];
+    list[2].attached_hero_rules = vec![vec!["Relentless (aura)".into()]]; // "bh" is joined to "b"
+    st.profiles = Rc::new(Profiles { list, index: HashMap::new() });
+    let picks: crate::rules::AuraPicksOf = [("a".to_string(), [("Relentless Aura".to_string(), vec!["bh".to_string()])].into())].into();
+    let table = Rc::clone(&st.profiles);
+    assert!(crate::rules::drop_fallen_aura_grants(&mut st, &picks).is_empty(), "the bearer lives");
+    assert!(Rc::ptr_eq(&table, &st.profiles), "nothing lost: the same table");
+    st.alive[0] = 0;
+    let mut hero_carries = st.clone();
+    let mut list = hero_carries.profiles.list.clone();
+    list[1].special_rules = vec!["Relentless Aura".into()];
+    hero_carries.profiles = Rc::new(Profiles { list, index: HashMap::new() });
+    assert!(crate::rules::drop_fallen_aura_grants(&mut hero_carries, &picks).is_empty(), "a living joined hero still carries it");
+    assert_eq!(crate::rules::drop_fallen_aura_grants(&mut st, &picks), vec![crate::rules::LostAuraGrant {
+        unit: "bh".into(), grant: "Relentless (aura)".into(), line: "Bh loses Relentless - the aura's bearer has fallen".into() }]);
+    assert!(st.profiles.list[3].special_rules.is_empty(), "the picked unit lost the grant");
+    assert_eq!(st.profiles.list[2].attached_hero_rules, vec![Vec::<String>::new()], "and its host's list of its rules");
+    assert_eq!(st.profiles.list[0].special_rules, vec!["Relentless Aura".to_string(), "Relentless".to_string()], "the bearer's rules stay");
+    assert!(crate::rules::drop_fallen_aura_grants(&mut st, &picks).is_empty(), "lost once");
+}
