@@ -3,8 +3,8 @@ extends GdUnitTestSuite
 ## after all others, fully within 9 in beyond the own deployment zone and over 9 in away from enemy units that are not
 ## Scouts. The guided solo deployment in its SCOUT phase, the human (slot 1, zone = the 12 in band at z -24..-12) on turn.
 ## Case 1: the human's Scout 8 in past the zone line, 15 in from the AI's unit -> taken. Case 2: 10 in past the zone line ->
-## FINDING #3864 (the human's scout band is not checked; skipped). Case 3: 8 in past the line but 8 in from the AI's unit
-## -> refused, the toast names the 9 in gap.
+## taken with a warning line naming the 9 in band (#3864, maintainer ruling 29.11.: warn and allow). Case 3: 8 in past the line but 8 in from the AI's unit
+## -> taken with a warning line naming the 9 in gap (maintainer ruling 29.11.: the guided solo deployment warns too).
 ## Real: the main scene, the solo seat, the guided deployment's ✓ door and its scout gate, the toast.
 
 const INCH := 0.0254
@@ -41,15 +41,18 @@ func test_a_scout_8_in_past_its_zone_is_taken(timeout := 120000) -> void:
 	assert_bool(await _t.deploy_done(_sc)).override_failure_message("taken: %s / %s" % [_t.toast_text(), _t.lines]).is_true()
 
 
-func test_a_scout_8_in_from_an_enemy_is_refused(timeout := 120000) -> void:
+func test_a_scout_8_in_from_an_enemy_is_taken_with_a_warning(timeout := 120000) -> void:
 	(_e.models[0] as ModelInstance).node.global_position = Vector3(0, 0, (-4.0 + 8.0 + BASE_IN) * INCH)
 	_place_scout(-4.0)
-	assert_bool(await _t.deploy_done(_sc)).override_failure_message("refused: %s" % [_t.lines]).is_false()
-	assert_str(_t.toast_text()).override_failure_message("the toast names the 9 in gap").contains("9")
+	assert_bool(await _t.deploy_done(_sc)).override_failure_message("taken: %s / %s" % [_t.toast_text(), _t.lines]).is_true()
+	assert_int(_t.count("\u26a0 Pathfinders stands 8.0\" from Raiders \u2014 Scouts deploy over 9\" from enemy units that are not Scouts")) \
+		.override_failure_message("one line names the 9 in gap: %s" % [_t.lines]).is_equal(1)
+	assert_bool(_t.toast_shows("Scouts deploy over 9\"")).override_failure_message("the warning shows on screen").is_true()
 
 
-@warning_ignore("unused_parameter")
-func test_a_scout_10_in_past_its_zone_is_refused(timeout := 120000, do_skip := true,
-		skip_reason := "FINDING #3864: the human's scout band (9 in past the zone) is not checked") -> void:
-	_place_scout(-2.0 + BASE_IN / 2.0)   # its base reaches 10 in past the line
-	assert_bool(await _t.deploy_done(_sc)).override_failure_message("refused: %s" % [_t.lines]).is_false()
+func test_a_scout_10_in_past_its_zone_is_taken_with_a_warning(timeout := 120000) -> void:
+	_place_scout(-2.0 + BASE_IN / 2.0)   # its base reaches 11.3 in past the line
+	assert_bool(await _t.deploy_done(_sc)).override_failure_message("taken: %s / %s" % [_t.toast_text(), _t.lines]).is_true()
+	assert_int(_t.count("⚠ Pathfinders stands 23.3\" from P1's table edge — Scouts deploy fully within 9\" past the 12\" zone")) \
+		.override_failure_message("one line names the 9 in band: %s" % [_t.lines]).is_equal(1)
+	assert_bool(_t.toast_shows("Pathfinders stands 23.3\"")).override_failure_message("the warning shows on screen").is_true()

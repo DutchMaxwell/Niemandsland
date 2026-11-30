@@ -333,6 +333,7 @@ static func _build_unit(main: Node, player: int, uname: String, def_models: int,
 static func _ledger_json(u: GameUnit) -> String:
 	var d: Dictionary = AiActRecorder._ledger_of(u)
 	d.erase("moved_round")
+	d.erase("act_moved_round")   # the core's own-activation stamp (3.6.1, ruling R2): the legacy table melee path never writes it
 	return JSON.stringify(d, "", true, true)
 
 

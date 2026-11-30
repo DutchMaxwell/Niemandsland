@@ -78,10 +78,9 @@ func test_two_wounds_on_tough_3_fail_morale_and_shake(timeout := 180000) -> void
 	assert_bool(_target.is_shaken).override_failure_message("not Shaken after the idle activation: %s" % [_t.lines]).is_false()
 
 
-## FINDING #3849 (R-FT2): the table lets a Shaken unit move in its activation (the drag stands, it stays Shaken).
-@warning_ignore("unused_parameter")
-func test_a_shaken_unit_may_not_move(timeout := 180000, do_skip := true,
-		skip_reason := "FINDING #3849: a Shaken unit's drag stands and it stays Shaken") -> void:
+## #3849, maintainer ruling 29.11. (warn and allow): a Shaken unit's drag stands; its End names the break in one line (synced
+## like every rules line) and a toast, and the unit stays Shaken - its activation was not idle.
+func test_a_shaken_unit_moves_with_a_warning(timeout := 180000) -> void:
 	_scene(1)
 	await _round_one(FAIL_SEED)
 	assert_bool(_target.is_shaken).override_failure_message("Shaken: %s" % [_t.lines]).is_true()
@@ -90,9 +89,13 @@ func test_a_shaken_unit_may_not_move(timeout := 180000, do_skip := true,
 	var at: Vector3 = (_target.models[0] as ModelInstance).node.global_position
 	await _t.walk(_target, -3.0, 0.0, CoreActivation.CAP_ADVANCE)
 	assert_float(((_target.models[0] as ModelInstance).node.global_position - at).length() / INCH) \
-		.override_failure_message("a Shaken unit stays idle - the move snaps back: %s" % [_t.lines]).is_equal_approx(0.0, 0.05)
+		.override_failure_message("the move stands: %s" % [_t.lines]).is_greater(2.5)
 	await _t.end(_target)
-	assert_bool(_target.is_shaken).override_failure_message("not Shaken after the idle activation: %s" % [_t.lines]).is_false()
+	assert_bool(_target.is_activated).override_failure_message("End spends T: %s" % [_t.lines]).is_true()
+	assert_bool(_target.is_shaken).override_failure_message("still Shaken (not idle): %s" % [_t.lines]).is_true()
+	assert_int(_t.count("⚠ Target moved while Shaken — Shaken units must stay idle")) \
+		.override_failure_message("one warning line: %s" % [_t.lines]).is_equal(1)
+	assert_bool(_t.toast_shows("moved while Shaken")).override_failure_message("the warning shows on screen").is_true()
 
 
 func test_a_passed_morale_test_keeps_the_marker(timeout := 180000) -> void:

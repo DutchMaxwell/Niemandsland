@@ -65,6 +65,7 @@ static func attach_scrim(dialog: Window) -> void:
 	scrim.name = "DialogScrim"
 	scrim.color = Color(HouseStyle.SCRIM, 0.0 if not UiMotion.reduced() else HouseStyle.SCRIM.a)
 	scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	HouseStyle.blur_behind(scrim)
 	scrim.visible = dialog.visible
 	dialog.get_parent().add_child(scrim)
 	dialog.visibility_changed.connect(

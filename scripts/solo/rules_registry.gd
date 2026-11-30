@@ -124,7 +124,11 @@ static func _edition(e: Dictionary) -> Dictionary:
 	var cur := e
 	while cur.get("next") is Dictionary and _live(cur["next"]):
 		cur = cur["next"]
-	return cur
+	if cur == e or cur.has("rated") or not e.has("rated"):
+		return cur
+	var out := cur.duplicate()
+	out["rated"] = e["rated"]   # a later edition carries no `rated` of its own (a rating is the rule's, not the edition's)
+	return out
 
 
 ## Whether the map resolves `rule_name` to an automating primitive for (system, faction).

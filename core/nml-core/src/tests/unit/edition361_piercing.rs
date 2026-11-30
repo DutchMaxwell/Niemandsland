@@ -1,9 +1,9 @@
-//! `PENDING_EPOCH_EDITION_361` (army books 3.6.1): Havocbound and Piercing Warrior give the model's weapons AP(+1) when it shoots /
+//! `EPOCH_110_EDITION_361` (army books 3.6.1): Havocbound and Piercing Warrior give the model's weapons AP(+1) when it shoots /
 //! charges the closest enemy (`CondApTarget::attacker_closest`), no longer by distance; their Enhanced forms (Enhanced Piercing
 //! Warrior is a new row) give it always, never twice. Below the gate both keep their two 3.6.0 legs (charge, shot over 9").
 //! RED: the `closest` arm removed from `cond_met` -> the closest legs read 0.
 use super::*;
-use crate::acts::{EPOCH_109_SKIRMISH_SHOT_MODS, PENDING_EPOCH_EDITION_361};
+use crate::acts::{EPOCH_109_SKIRMISH_SHOT_MODS, EPOCH_110_EDITION_361};
 use crate::combat::{conditional_ap_bonus_vs, CondApTarget};
 
 const HEADER: &str = r#"{"kind":"header","knobs":{},"profiles":{
@@ -31,7 +31,7 @@ fn shot_ap(us: &UnitStatic, closest: bool) -> i64 {
 fn from_361_havocbound_and_piercing_warrior_need_the_closest_enemy() {
     for (sys, fac, rule) in [("gf", "havoc_brothers", "Havocbound"), ("gf", "havoc_brothers", "Piercing Warrior"),
                              ("aof", "havoc_dwarves", "Havocbound"), ("aof", "havoc_warriors", "Piercing Warrior")] {
-        let us = carrier(sys, fac, &[rule], PENDING_EPOCH_EDITION_361);
+        let us = carrier(sys, fac, &[rule], EPOCH_110_EDITION_361);
         assert_eq!((shot_ap(&us, true), shot_ap(&us, false)), (1, 0), "{sys}/{fac} {rule} at 110");
     }
 }
@@ -39,7 +39,7 @@ fn from_361_havocbound_and_piercing_warrior_need_the_closest_enemy() {
 #[test]
 fn from_361_the_enhanced_forms_give_ap_once_at_any_target() {
     for (sys, fac, rule) in [("gf", "havoc_brothers", "Havocbound"), ("aof", "havoc_dwarves", "Piercing Warrior")] {
-        let us = carrier(sys, fac, &[rule, &format!("Enhanced {rule}")], PENDING_EPOCH_EDITION_361);
+        let us = carrier(sys, fac, &[rule, &format!("Enhanced {rule}")], EPOCH_110_EDITION_361);
         assert_eq!((shot_ap(&us, true), shot_ap(&us, false)), (1, 1), "{sys}/{fac} Enhanced {rule} at 110");
     }
 }

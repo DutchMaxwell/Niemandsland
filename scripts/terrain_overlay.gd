@@ -682,6 +682,11 @@ func set_style_zones(style: Dictionary, only_player: int = 0) -> void:
 	set_deployment_zones(DeploymentType.STYLE)
 
 
+## The catalog style drawn while DeploymentType.STYLE is current (the table's deployment warning reads it).
+func style_zones() -> Dictionary:
+	return _style_zones
+
+
 func _create_style_zones() -> void:
 	for player in ([_style_only_player] if _style_only_player > 0 else [1, 2]):
 		for poly in DeploymentCatalog.zone_polygons(_style_zones, player):

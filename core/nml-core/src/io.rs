@@ -396,7 +396,7 @@ pub struct PlainLedger {
     /// corpus recorded before this key — an old act replays with every unit "never moved" (-1).
     #[serde(default)]
     moved_round: Option<i64>,
-    /// Lead ruling R2 (`PENDING_EPOCH_EDITION_361`): the round of the unit's last move in its OWN activation
+    /// Lead ruling R2 (`EPOCH_110_EDITION_361`): the round of the unit's last move in its OWN activation
     /// (`unit_properties["act_moved_round"]`), written by act_recorder.gd `_ledger_of` from that epoch; absent = -1.
     #[serde(default)]
     act_moved_round: Option<i64>,
@@ -1318,7 +1318,7 @@ pub fn fold_ledger(
     if let (true, Some(r)) = (rule_on(rules_epoch, crate::acts::EPOCH_73_V36), ledger.moved_round) {
         st.moved_round[ui] = r;
     }
-    if let (true, Some(r)) = (rule_on(rules_epoch, crate::acts::PENDING_EPOCH_EDITION_361), ledger.act_moved_round) {
+    if let (true, Some(r)) = (rule_on(rules_epoch, crate::acts::EPOCH_110_EDITION_361), ledger.act_moved_round) {
         st.act_moved_round[ui] = r;
     }
     st.teleport_used[ui] = ledger.teleport.as_ref().map(|t| t.used).unwrap_or(false);

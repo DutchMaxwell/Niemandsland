@@ -14,14 +14,18 @@ const PROBE_BOOK := {"common": {
 const ATT := {"quality": 4, "models": 5}
 
 
+var _epoch0: int
+
+
 func before_test() -> void:
+	_epoch0 = AiActRecorder.rules_epoch
 	RulesRegistry.reset_cache()
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 
 
 func after_test() -> void:
 	RulesRegistry.reset_cache()
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	AiActRecorder.rules_epoch = _epoch0   # the epoch the suite found, never a literal
 
 
 func _book() -> void:

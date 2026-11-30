@@ -47,6 +47,9 @@ func before_test() -> void:
 
 
 func test_the_3_6_names_resolve_to_the_primitive_and_params_of_their_3_5_boost() -> void:
+	# Checks the 3.6.0 data of a row that carries a 3.6.1 `next` (read from epoch 110, pinned in the Rust edition tests): epoch 109.
+	var was := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 109
 	for c: Array in CASES:
 		var entry := RulesRegistry.lookup(c[0], c[1], c[2])
 		assert_str(str(entry.get("primitive", ""))).override_failure_message(
@@ -55,6 +58,7 @@ func test_the_3_6_names_resolve_to_the_primitive_and_params_of_their_3_5_boost()
 			"%s %s: '%s' params differ from its 3.5 entry: %s" % [c[0], c[1], c[2], entry]).is_equal(c[4])
 		assert_dict(RulesRegistry.lookup(c[0], c[1], RENAMED[c[2]])).override_failure_message(
 			"%s %s: the 3.5 name '%s' still resolves (no alias)" % [c[0], c[1], RENAMED[c[2]]]).is_empty()
+	AiActRecorder.rules_epoch = was
 
 
 ## No faction entry, carried grant or modeled token of the gf / aof maps still names a batch 3.5 name.

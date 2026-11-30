@@ -23,7 +23,7 @@ const UNTWINNED: &[(&str, &str, &str)] = &[
     ("dice.rs", r#"Unstoppable: {} — negative to-hit modifiers igno"#, "other"),
     ("dice.rs", r#"Unstoppable: {} — negative to-hit modifiers igno"#, "other"),
     ("dice.rs", r#"Unstoppable: {} — negative to-hit modifiers igno"#, "other"),
-    ("dice.rs", r#"Warding: {def_owner} ignores wounds on 6+ (charg"#, "other"),
+    ("dice.rs", r#"Warding: {def_owner} ignores wounds on 6+ (has n"#, "other"),
     ("dice.rs", r#"[{}] -{alias_pen} to hit over {alias_over:.0}\" "#, "twin"),
     ("dice.rs", r#"fatigued_sixes_line(sh.owner, sixes(&faces"#, "other"),
     ("dice.rs", r#"line"#, "twin"),
@@ -112,5 +112,4 @@ const UNTWINNED: &[(&str, &str, &str)] = &[
     ("sim.rs", r#"{}: {} repositions within {:.0}\" — landing cent"#, "other"),
     ("sim.rs", r#"{}: {} rolls a {} — enemies get AP(+1) against i"#, "other"),
     ("sim.rs", r#"{}: {} rolls {} — weapons get AP(+1) until the e"#, "other"),
-    ("sim.rs", r#"{}: {} was already moved by Mind Control this ro"#, "other"),
 ];
