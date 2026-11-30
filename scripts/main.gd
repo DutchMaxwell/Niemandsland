@@ -9085,6 +9085,11 @@ func _solo_versatile_no_gate(unit: GameUnit) -> bool:
 func _solo_versatile_over(unit: GameUnit, dist_in: float, charging: bool, charge_from_in: float) -> bool:
 	if _solo_versatile_no_gate(unit):
 		return true
+	# Army books 3.6.1 (EPOCH_110_EDITION_361): a bearer of a `closest` row (Versatile Warrior, Watchborn, Vinci Tech) picks on a
+	# charge at the closest valid target only (the core's versatile_closest), judged before the move.
+	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_110_EDITION_361 and RulesRegistry.unit_rules_of_primitive(unit,
+			"Versatile Attack").any(func(e: Variant) -> bool: return bool(((e as Dictionary).get("params", {}) as Dictionary).get("closest", false))):
+		return charging and _solo_strike_closest
 	if charging:
 		var gate: float = AiCombatMath.CHARGE_LONG_RANGE_IN \
 			if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else AiCombatMath.LONG_RANGE_IN
