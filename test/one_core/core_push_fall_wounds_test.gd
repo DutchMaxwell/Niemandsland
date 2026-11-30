@@ -88,3 +88,12 @@ func test_hot_seat_the_fall_kills_the_pushed_model_on_the_table(timeout := 18000
 	assert_bool(moved.is_alive).override_failure_message("3 wounds kill the Tough 1 model on the table: %s" % [_t.lines]).is_false()
 	assert_int(_target.get_alive_count()).override_failure_message("one model of Target is left: %s" % [_t.lines]).is_equal(1)
 
+
+@warning_ignore("unused_parameter")
+func test_online_the_other_table_gets_the_death(timeout := 180000) -> void:
+	var moved := await _push_off("O")
+	assert_bool(moved.is_alive).override_failure_message("dead on the host's table: %s" % [_t.lines]).is_false()
+	var sent := _t.net.wire.filter(func(f: Dictionary) -> bool:
+		return str(f["t"]) == "rpc" and str(f["p"]["m"]) == "sync_model_wounds" and str(f["p"]["a"][0]) == _target.unit_id \
+			and int(f["p"]["a"][1]) == moved.model_index and not bool(f["p"]["a"][3]))
+	assert_int(sent.size()).override_failure_message("the guest's table hears the pushed model died: %s" % [_t.net.wire]).is_greater_equal(1)
