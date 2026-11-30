@@ -1165,6 +1165,10 @@ pub const EPOCH_110_EDITION_361: u32 = 110;
 /// - Battle-Hardened joins the Valiant family (its 3.6.1 text is Valiant's).
 /// - Self-play hands a Banner / Musician's picks to its core (zone deployment writes them, the header goes again).
 pub const EPOCH_111_SKIRMISH_CATALOGUE: u32 = 111;
+/// PENDING (epoch 112, the skirmish texts): the skirmish army books word some rules differently from their mass-battle
+/// siblings, and the rows follow the skirmish text from 112 - a buff or debuff that picks "up to 3" units instead of one
+/// (`max_targets` 3, `tools/rules_mechanics_skirmish_rows.json`).
+pub const PENDING_EPOCH_SKIRMISH_TEXTS: u32 = 112;
 pub const CURRENT_RULES_EPOCH: u32 = 111;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,

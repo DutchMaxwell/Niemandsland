@@ -46,6 +46,9 @@ FORBIDDEN_SOURCE_KEYS = {"official_text", "text", "description", "reason", "note
 # Longest legitimate short-slug param value ("shooting_melee" etc.). A hygiene
 # ceiling — real rule texts are sentences and blow way past this.
 MAX_PARAM_STRING = 24
+# Params that hold a rule NAME (never prose): exempt from the length guard only - a rule name may run past 24 characters
+# ("Enhanced Angelic Blessing", an aura's "Ignores Cover when Shooting"); the ". " sentence check still applies to them.
+RULE_NAME_PARAMS = {"grants_rule", "grants"}
 
 # --- Our own primitive parameter encoding (NOT rule text) -------------------
 # One block per primitive: the numeric/boolean knobs the game-side helpers
@@ -616,6 +619,26 @@ def add_edition_rows(system: str, common: dict, factions: dict) -> None:
                                  "params": dict(base, **change)}
 
 
+# Skirmish rows whose 3.6.1 skirmish text changes a live row (the skirmish books word a buff "pick up to 3" where the row
+# still reads an older 4): (system, faction, rule) -> the params that change, as `next` from SKIRMISH_TEXT_EPOCH
+# (acts PENDING_EPOCH_SKIRMISH_TEXTS). Numbers only.
+SKIRMISH_TEXT_EPOCH = 112
+SKIRMISH_TEXT_NEXT = {
+    ("gff", "wormhole_daemons_of_plague", "Precision Attacks Buff"): {"max_targets": 3},
+    ("aofs", "rift_daemons_of_lust", "Morale Debuff"): {"max_targets": 3},
+    ("aofs", "rift_daemons_of_plague", "Precision Attacks Buff"): {"max_targets": 3},
+}
+
+
+def add_skirmish_text_next(system: str, common: dict, factions: dict) -> None:
+    """SKIRMISH_TEXT_NEXT: the named live row gets its skirmish text as `next` (the row stays as it is below the epoch)."""
+    for (s, faction, name), change in SKIRMISH_TEXT_NEXT.items():
+        entry = (common if faction == "common" else factions.get(faction, {})).get(name)
+        if s == system and entry and entry.get("primitive") and "next" not in entry:
+            entry["next"] = {"since_epoch": SKIRMISH_TEXT_EPOCH, "primitive": entry["primitive"], "book_version": "3.6.1",
+                             "params": dict(entry.get("params") or {}, **change)}
+
+
 # Rules the solo layer models although NO army-book lists them as a book rule:
 # game-state tokens ("Fatigue" is a condition, not a book entry) and rules only
 # granted by items ("Medical Training"). Kept so the derived modeled set stays
@@ -697,7 +720,7 @@ def hygiene_check(system_map: dict) -> None:
         if extra:
             raise SystemExit("HYGIENE: entry %r has forbidden keys %s" % (name, sorted(extra)))
         for key, value in (entry.get("params") or {}).items():
-            if isinstance(value, str) and (len(value) > MAX_PARAM_STRING or ". " in value):
+            if isinstance(value, str) and ((len(value) > MAX_PARAM_STRING and key not in RULE_NAME_PARAMS) or ". " in value):
                 raise SystemExit("HYGIENE: param %s of %r looks like text: %r" % (key, name, value))
 
     for name, entry in system_map["common"].items():
@@ -771,6 +794,7 @@ def build_system_map(registry: str, system: str, sibling_maps: dict | None = Non
     if sibling_maps is not None:
         add_sibling_rows(system, common, factions, sibling_maps)
     add_edition_rows(system, common, factions)
+    add_skirmish_text_next(system, common, factions)
     add_edition_new_rows(system, common, factions)
     relabel_edition_361(system, common, factions)
 

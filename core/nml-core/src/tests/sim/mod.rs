@@ -1738,6 +1738,7 @@
 // family adds ONE line to this ALPHABETICAL list plus its own file; the
 // fixtures every family shares stay here, in the module root.
 mod aircraft;
+mod skirmish_buff_targets;
 mod ap_def_record;
 mod ap_def_reads;
 mod band_parts;
