@@ -111,7 +111,9 @@ func test_a_fallen_bearer_takes_the_grant_from_its_picks_and_says_so_once() -> v
 	assert_array(AuraPicks.said_lines).is_equal(["Near loses Relentless - the aura's bearer has fallen"])
 
 
-func test_a_fallen_joined_bearer_takes_the_imported_base_from_its_own_unit() -> void:
+## The book: only the PICKED models lose the rule - the bearer's own unit keeps its imported base when the bearer falls.
+## RED: the own-unit drop put back -> the host loses "Relentless".
+func test_a_fallen_joined_bearer_leaves_its_own_unit_the_imported_base() -> void:
 	var core := _core()
 	if core == null:
 		return
@@ -125,7 +127,7 @@ func test_a_fallen_joined_bearer_takes_the_imported_base_from_its_own_unit() -> 
 	AuraPicks.at_battle_start(army, core)
 	assert_array(AuraPicks.live_rules(host, host.get_special_rules())).contains(["Relentless"])
 	_kill(hero)
-	assert_array(AuraPicks.live_rules(host, host.get_special_rules())).not_contains(["Relentless"])
+	assert_array(AuraPicks.live_rules(host, host.get_special_rules())).contains(["Relentless"])
 
 
 func test_without_picks_nothing_is_lost() -> void:
