@@ -90,3 +90,17 @@ fn a_skirmish_aura_reaches_picked_units_only_from_its_epoch() {
     p.game_system = "gf".into();
     assert!(picks(&p, E).is_empty(), "the mass-battle book: an aura never picks");
 }
+
+
+/// Battle-Hardened (gff / aofs Mercenaries, 3.6.1 text = Valiant's): from the skirmish catalogue epoch it counts in the
+/// Valiant family (so the 3.6.1 not-moved gate takes its +1 after a move); below it, it is not in the family (its plain
+/// Banner bonus, as recorded). RED: the name left out of the family -> the 111 leg reads 0.
+#[test]
+fn battle_hardened_joins_the_valiant_family_from_the_skirmish_catalogue_epoch() {
+    use crate::acts::PENDING_EPOCH_SKIRMISH_CATALOGUE as E;
+    for sys in ["gff", "aofs"] {
+        let p = prof(sys, "mercenaries", &["Battle-Hardened"], BLADE);
+        assert_eq!(ctx_for(&mut reg(), &p, E).valiant_bonus, 1, "{sys} at {E}");
+        assert_eq!(ctx_for(&mut reg(), &p, E - 1).valiant_bonus, 0, "{sys} below {E}");
+    }
+}
