@@ -112,14 +112,14 @@ fn effect_at(e: u32, system: &str, faction: &str, rule: &str, weapon_too: bool) 
     out
 }
 
-/// `PENDING_EPOCH_SKIRMISH_CATALOGUE` (the skirmish catalogue batch): for one row per primitive family of the batch
+/// `EPOCH_111_SKIRMISH_CATALOGUE` (the skirmish catalogue batch): for one row per primitive family of the batch
 /// (`tools/rules_mechanics_skirmish_rows.json`), the skirmish unit at the batch epoch shows EXACTLY its sibling's effect -
 /// built unit and resolution alike, so a rule that also has a by-name reader is not counted twice. Families whose sibling
 /// shows no effect in these scenes are named on stderr (they need their own scene), not asserted.
 /// RED: the rows removed from the skirmish maps -> every measured family differs from its sibling.
 #[test]
 fn every_batch_family_resolves_in_skirmish_as_in_its_sibling() {
-    let e = crate::acts::PENDING_EPOCH_SKIRMISH_CATALOGUE;
+    let e = crate::acts::EPOCH_111_SKIRMISH_CATALOGUE;
     let root = format!("{}/../..", env!("CARGO_MANIFEST_DIR"));
     // [system, faction, rule, sibling, epoch, placement, sibling faction, (params overlay)] - the overlay is optional.
     let raw: Vec<Vec<serde_json::Value>> =

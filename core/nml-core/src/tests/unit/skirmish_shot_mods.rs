@@ -61,7 +61,7 @@ fn every_since_epoch_in_the_catalogues_is_a_named_gate() {
         for (i, _) in text.match_indices("\"since_epoch\"") {
             let tail = &text[i + 14..];
             let n: u32 = tail.trim_start_matches([':', ' ']).split(|c: char| !c.is_ascii_digit()).next().unwrap().parse().unwrap();
-            assert!([EPOCH_109_SKIRMISH_SHOT_MODS, EPOCH_110_EDITION_361, crate::acts::PENDING_EPOCH_SKIRMISH_CATALOGUE].contains(&n), "{s}: since_epoch {n} is no named gate");
+            assert!([EPOCH_109_SKIRMISH_SHOT_MODS, EPOCH_110_EDITION_361, crate::acts::EPOCH_111_SKIRMISH_CATALOGUE].contains(&n), "{s}: since_epoch {n} is no named gate");
         }
     }
 }
@@ -72,7 +72,7 @@ fn every_since_epoch_in_the_catalogues_is_a_named_gate() {
 /// RED: `Book::auras_pick_from` set for gf -> the gf leg reads the aura; the epoch gate dropped -> the 110 leg reads it.
 #[test]
 fn a_skirmish_aura_reaches_picked_units_only_from_its_epoch() {
-    use crate::acts::PENDING_EPOCH_SKIRMISH_CATALOGUE as E;
+    use crate::acts::EPOCH_111_SKIRMISH_CATALOGUE as E;
     let dir = std::env::temp_dir().join(format!("nml_aura_picks_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("assets/solo")).unwrap();
@@ -97,7 +97,7 @@ fn a_skirmish_aura_reaches_picked_units_only_from_its_epoch() {
 /// Banner bonus, as recorded). RED: the name left out of the family -> the 111 leg reads 0.
 #[test]
 fn battle_hardened_joins_the_valiant_family_from_the_skirmish_catalogue_epoch() {
-    use crate::acts::PENDING_EPOCH_SKIRMISH_CATALOGUE as E;
+    use crate::acts::EPOCH_111_SKIRMISH_CATALOGUE as E;
     for sys in ["gff", "aofs"] {
         let p = prof(sys, "mercenaries", &["Battle-Hardened"], BLADE);
         assert_eq!(ctx_for(&mut reg(), &p, E).valiant_bonus, 1, "{sys} at {E}");
@@ -110,7 +110,7 @@ fn battle_hardened_joins_the_valiant_family_from_the_skirmish_catalogue_epoch() 
 /// RED: the row removed from rules_mechanics_aofs.json, or its overlay dropped -> nothing picks at 111.
 #[test]
 fn a_committed_skirmish_aura_row_picks_from_its_epoch() {
-    use crate::acts::PENDING_EPOCH_SKIRMISH_CATALOGUE as E;
+    use crate::acts::EPOCH_111_SKIRMISH_CATALOGUE as E;
     let p = prof("aofs", "beastmen", &["Piercing Charge Aura", "Hero"], BLADE);
     assert_eq!(crate::rules::picked_auras(&mut reg(), &p, E), vec!["Piercing Charge Aura".to_string()], "aofs at {E}");
     assert!(crate::rules::picked_auras(&mut reg(), &p, E - 1).is_empty(), "aofs below {E}");

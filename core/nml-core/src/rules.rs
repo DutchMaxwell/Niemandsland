@@ -96,7 +96,7 @@ const BOOK_GFF: Book = Book {
     vertical_moves: true,
     default_board_in: [48.0, 48.0],
     one_command_upgrade_each: false,
-    auras_pick_from: Some(crate::acts::PENDING_EPOCH_SKIRMISH_CATALOGUE),
+    auras_pick_from: Some(crate::acts::EPOCH_111_SKIRMISH_CATALOGUE),
 };
 
 const BOOK_AOF: Book = Book {
@@ -125,7 +125,7 @@ const BOOK_AOFS: Book = Book {
     vertical_moves: true,
     default_board_in: [48.0, 48.0],
     one_command_upgrade_each: true,
-    auras_pick_from: Some(crate::acts::PENDING_EPOCH_SKIRMISH_CATALOGUE),
+    auras_pick_from: Some(crate::acts::EPOCH_111_SKIRMISH_CATALOGUE),
 };
 
 const BOOK_AOFR: Book = Book {
