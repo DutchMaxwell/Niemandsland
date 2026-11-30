@@ -144,7 +144,7 @@ func test_the_card_arms_a_table_pick_and_clicks_pick_until_done() -> void:
 ## max_picks 3). RED: CommandPicks keyed on one list -> the aura's pick lands in command_picks.
 func test_an_aura_picks_its_own_two_beside_the_command_and_copies_on_request() -> void:
 	var was := AiActRecorder.rules_epoch
-	AiActRecorder.rules_epoch = AiActRecorder.rules_epoch + 2   # the skirmish catalogue epoch (one above the edition's)
+	AiActRecorder.rules_epoch = 111   # the skirmish catalogue epoch (EPOCH_111_SKIRMISH_CATALOGUE)
 	var cmd := _unit(1, "Herd", 0.0, ["Banner", "Piercing Assault Aura"])
 	var a := _unit(1, "Alpha", 3.0, [])
 	var b := _unit(1, "Beta", 30.0, [])
@@ -160,7 +160,10 @@ func test_an_aura_picks_its_own_two_beside_the_command_and_copies_on_request() -
 
 
 func test_below_the_skirmish_catalogue_epoch_an_aura_does_not_pick() -> void:
+	var was := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = 110   # the army-book edition's epoch, one below the skirmish catalogue
 	var cmd := _unit(1, "Herd", 0.0, ["Piercing Assault Aura"])
 	var a := _unit(1, "Alpha", 3.0, [])
 	assert_str(CommandPicks.toggle(_main, cmd, a, "Piercing Assault Aura")).is_equal("Piercing Assault Aura does not pick the units it reaches")
 	assert_dict(cmd.unit_properties.get("aura_picks", {})).is_empty()
+	AiActRecorder.rules_epoch = was

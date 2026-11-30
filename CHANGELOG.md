@@ -7,6 +7,12 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
 ## [Unreleased]
 
 ### Changed — rules corrections
+- **Rules epoch 111 is live: the two skirmish games read far more of their army books.** In Grimdark Future: Firefight
+  and AoF: Skirmish, about 300 army-book rules that were silently skipped now work as their books say. Auras now reach
+  the bearer's unit and up to two friendly units you pick at deployment (each aura has its own "Picks" button; empty
+  slots take the nearest units), and a picked unit loses the rule when the bearer falls. Battle-Hardened now works like
+  Valiant (+1 to Morale Test rolls only while the unit has not activated and moved this round). Games recorded before
+  epoch 111 replay unchanged.
 - **Rules epoch 110 is live: the army books play edition 3.6.1.** In all four games (Grimdark Future, Age of Fantasy and
   their skirmish versions) the army-wide rules follow the 3.6.1 army books. Rules that used to work "from over 9"/6"
   away" now work against the closest enemy (attacks such as Brutal, Violent, Havocbound, Versatile Warrior, Targeting

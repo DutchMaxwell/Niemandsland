@@ -3532,7 +3532,7 @@ def _play_game(
         pos2 = deploy_zone(units2, TABLE_D_IN / 2.0 - 12.0, 12.0, side)
         deploy_zone(units1, -TABLE_D_IN / 2.0, 12.0, drng)
         deploy_zone(units2, TABLE_D_IN / 2.0 - 12.0, 12.0, drng)
-    if rules_epoch >= nml_core.PENDING_EPOCH_SKIRMISH_CATALOGUE:
+    if rules_epoch >= nml_core.EPOCH_111_SKIRMISH_CATALOGUE:
         # A Banner / Musician's picks reach the core: a zone deployment writes them here (the arena path already did), and
         # the header goes again - it was sent before deployment, so the core's profiles never carried them. Below this epoch
         # self-play stays as recorded (no picks).

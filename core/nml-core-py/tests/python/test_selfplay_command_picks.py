@@ -14,7 +14,7 @@ import selfplay as sp  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[4]
 FIX = Path(__file__).resolve().parent / "fixtures" / "aofs_command"
-E = nml_core.PENDING_EPOCH_SKIRMISH_CATALOGUE
+E = nml_core.EPOCH_111_SKIRMISH_CATALOGUE
 
 
 def _headers(epoch, monkeypatch):

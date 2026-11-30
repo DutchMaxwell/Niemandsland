@@ -3098,7 +3098,7 @@ const VALIANT_FAMILY: [&str; 3] = ["Valiant", "Hold the Line", "Hive Bond"];
 /// moved during their activation this round, they get +1 to Morale Test rolls"): from the skirmish catalogue epoch it joins
 /// the Valiant family (and so its not-moved gate); below it, the plain Banner bonus it always played.
 fn battle_hardened_name(rules_epoch: u32) -> Option<&'static str> {
-    rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SKIRMISH_CATALOGUE).then_some("Battle-Hardened")
+    rule_on(rules_epoch, crate::acts::EPOCH_111_SKIRMISH_CATALOGUE).then_some("Battle-Hardened")
 }
 
 /// The Valiant-family share of one member's banner bonus: the MAX
