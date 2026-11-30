@@ -7,11 +7,45 @@ extends RefCounted
 
 const MAX_PICKS := 2
 
+## The rule being picked for: "" = the command group's Banner / Musician (`command_picks`), else a skirmish aura's own name
+## (its list in `aura_picks`; each aura picks its own two units).
+static var picking_rule := ""
+static var _core: Object = null
 
-## Why `owner_unit` may not pick now ("" = it may): not a command group, not the deployment, or not this player's unit.
-static func refusal(main, owner_unit: GameUnit) -> String:
-	if owner_unit == null or not BattleSim.carries_command(owner_unit):
+
+## The skirmish auras of `unit` that pick (the core's `picked_auras`; empty without the extension).
+static func picking_auras(unit: GameUnit) -> Array:
+	if _core == null and ClassDB.class_exists("NmlCore"):
+		_core = ClassDB.instantiate("NmlCore")
+	return [] if _core == null or unit == null else Array(_core.picked_auras(BattleSim._unit_profile(unit), AiActRecorder.rules_epoch))
+
+
+## `unit`'s current picks for `rule` ("" = the command group).
+static func list_of(unit: GameUnit, rule: String) -> Array:
+	if rule.is_empty():
+		return (unit.unit_properties.get("command_picks", []) as Array).duplicate()
+	return ((unit.unit_properties.get("aura_picks", {}) as Dictionary).get(rule, []) as Array).duplicate()
+
+
+static func _store(main, unit: GameUnit, rule: String, picks: Array) -> void:
+	if rule.is_empty():
+		main._sync_unit_property(unit, "command_picks", picks if not picks.is_empty() else null)
+		return
+	var all: Dictionary = (unit.unit_properties.get("aura_picks", {}) as Dictionary).duplicate(true)
+	if picks.is_empty():
+		all.erase(rule)
+	else:
+		all[rule] = picks
+	main._sync_unit_property(unit, "aura_picks", all if not all.is_empty() else null)
+
+
+## Why `owner_unit` may not pick now ("" = it may): not a command group / picking aura, not the deployment, or not this
+## player's unit.
+static func refusal(main, owner_unit: GameUnit, rule := "") -> String:
+	if owner_unit == null or (rule.is_empty() and not BattleSim.carries_command(owner_unit)):
 		return "only an AoF: Skirmish command group picks the units its command reaches"
+	if not rule.is_empty() and not picking_auras(owner_unit).has(rule):
+		return "%s does not pick the units it reaches" % rule
 	if main == null or main.opr_army_manager == null or not main.opr_army_manager.is_deployment_phase():
 		return "command picks are chosen at deployment and stay for the battle"
 	if main._solo_is_ai_unit(owner_unit) or not main._solo_i_own_unit(owner_unit):
@@ -21,12 +55,12 @@ static func refusal(main, owner_unit: GameUnit) -> String:
 
 ## Picks `pick` for `owner_unit`, or takes it back when it is already picked. Returns the battle-log line it said, or the
 ## refusal (toasted, nothing changes): another player's unit, the unit itself, a destroyed unit, or a third pick.
-static func toggle(main, owner_unit: GameUnit, pick: GameUnit) -> String:
-	var why := refusal(main, owner_unit)
+static func toggle(main, owner_unit: GameUnit, pick: GameUnit, rule := "") -> String:
+	var why := refusal(main, owner_unit, rule)
 	if why.is_empty() and (pick == null or pick == owner_unit or pick.get_alive_count() <= 0
 			or int(pick.unit_properties.get("player_id", 0)) != int(owner_unit.unit_properties.get("player_id", 0))):
 		why = "%s's command reaches only another living friendly unit" % owner_unit.get_name()
-	var picks: Array = (owner_unit.unit_properties.get("command_picks", []) as Array).duplicate()
+	var picks: Array = list_of(owner_unit, rule)
 	if why.is_empty() and not picks.has(pick.unit_id) and picks.size() >= MAX_PICKS:
 		why = "%s already reaches two units - take one back first" % owner_unit.get_name()
 	if not why.is_empty():
@@ -36,12 +70,15 @@ static func toggle(main, owner_unit: GameUnit, pick: GameUnit) -> String:
 		picks.erase(pick.unit_id)
 	else:
 		picks.append(pick.unit_id)
-	main._sync_unit_property(owner_unit, "command_picks", picks if not picks.is_empty() else null)
+	_store(main, owner_unit, rule, picks)
 	var names := PackedStringArray(picks.map(func(k: String) -> String:
 		var u: GameUnit = main.opr_army_manager.game_units.get(k)
 		return u.get_name() if u != null else k))
-	var line := "Command group: %s's command will reach %s (chosen)" % [owner_unit.get_name(), " and ".join(names)] \
-		if not names.is_empty() else "Command group: %s's picks cleared - the two nearest at battle start" % owner_unit.get_name()
+	var what := "Command group: %s's command" % owner_unit.get_name() if rule.is_empty() else "%s: %s's aura" % [rule, owner_unit.get_name()]
+	var cleared := "Command group: %s's picks cleared" % owner_unit.get_name() if rule.is_empty() \
+		else "%s: %s's aura picks cleared" % [rule, owner_unit.get_name()]
+	var line := "%s will reach %s (chosen)" % [what, " and ".join(names)] \
+		if not names.is_empty() else "%s - the two nearest at battle start" % cleared
 	main._log_rule_event(BattleLog.Category.GENERAL, line)
 	return line
 
@@ -53,13 +90,14 @@ static var picking: GameUnit = null
 static var _rings: Array = []
 
 
-static func begin(main, owner_unit: GameUnit) -> void:
-	var why := refusal(main, owner_unit)
+static func begin(main, owner_unit: GameUnit, rule := "") -> void:
+	var why := refusal(main, owner_unit, rule)
 	if not why.is_empty():
 		main._show_toast(why)
 		return
 	finish(main)
 	picking = owner_unit
+	picking_rule = rule
 	_draw(main)
 	main._show_toast("Click up to two friendly units for %s's command; click one again to take it back" % owner_unit.get_name())
 
@@ -68,6 +106,7 @@ static func finish(main) -> void:
 	_clear_rings()
 	var was := picking
 	picking = null
+	picking_rule = ""
 	if was != null and main != null and main.unit_dock != null:
 		main.unit_dock.refresh_presented()
 
@@ -81,7 +120,7 @@ static func take_click(main, clicked: GameUnit) -> bool:
 			or int(clicked.unit_properties.get("player_id", 0)) != int(picking.unit_properties.get("player_id", 0)):
 		finish(main)
 		return false
-	toggle(main, picking, clicked)
+	toggle(main, picking, clicked, picking_rule)
 	_draw(main)
 	main.unit_dock.present_unit(picking)
 	return true
@@ -96,7 +135,7 @@ static func _clear_rings() -> void:
 
 static func _draw(main) -> void:
 	_clear_rings()
-	var picks: Array = picking.unit_properties.get("command_picks", [])
+	var picks: Array = list_of(picking, picking_rule)
 	for u in main.opr_army_manager.game_units.values():
 		var gu := u as GameUnit
 		if gu == picking or gu.get_alive_count() <= 0 \
@@ -134,3 +173,20 @@ static func limit_warning(army: OPRApiClient.OPRArmy, core: Object = null) -> St
 		return ""
 	# Only the AoF: Skirmish book has the limit (`Book::one_command_upgrade_each`), so the line cites that book.
 	return "Warning: %s (AoF: Skirmish p.13: one model per army with each command upgrade) - the list plays on" % reason
+
+
+## "Same units as above": `rule`'s picks become the picks of the rule listed before it on the card (the command group first,
+## then the auras in the core's order). Returns the battle-log line, or the refusal.
+static func copy_previous(main, owner_unit: GameUnit, rule: String) -> String:
+	var why := refusal(main, owner_unit, rule)
+	var order: Array = ([""] if BattleSim.carries_command(owner_unit) else []) + picking_auras(owner_unit)
+	var at := order.find(rule)
+	if why.is_empty() and at <= 0:
+		why = "%s has no picks above it to copy" % rule
+	if not why.is_empty():
+		main._show_toast(why)
+		return why
+	_store(main, owner_unit, rule, list_of(owner_unit, str(order[at - 1])))
+	var line := "%s: %s's aura reaches the same units as above" % [rule, owner_unit.get_name()]
+	main._log_rule_event(BattleLog.Category.GENERAL, line)
+	return line
