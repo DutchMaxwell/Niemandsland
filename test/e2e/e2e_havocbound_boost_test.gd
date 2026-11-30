@@ -14,6 +14,8 @@ extends GdUnitTestSuite
 ## WRONG rule (the base's ranged leg, which the printed rule replaced).
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
+const ParityTable := preload("res://test/parity/parity_table.gd")
+const RosterSweep := preload("res://test/one_core/roster_sweep.gd")
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _roots: Array
@@ -50,6 +52,8 @@ func _unit(rules: Array, system: String, faction: String) -> GameUnit:
 # The Boost entries are faction-scoped in the mechanics maps (gf/havoc_brothers,
 # aof|aofs|aofr: havoc_dwarves + havoc_warriors) — the same contexts the
 # Piercing Warrior sibling suite (e2e_piercing_warrior_test.gd) exercises.
+## Army books 3.6.1: the base's one part, its log words naming the condition (rules-must-log).
+const CLOSEST_PART := {"name": "Havocbound", "bonus": 1, "why": "the closest enemy"}
 const CONTEXTS := [["gf", "havoc_brothers"], ["aof", "havoc_dwarves"], ["aof", "havoc_warriors"]]
 
 
@@ -70,24 +74,40 @@ func test_boost_pays_always_ap_and_replaces_the_base_legs() -> void:
 
 
 func test_boost_without_the_base_and_the_base_alone_stay_as_printed() -> void:
-	# The 3.6.0 reading (two legs: a shot over 9", a charge), pinned at epoch 109; from 110 (army books 3.6.1) Havocbound
-	# pays against the closest valid target only - a state the core stamps and this table helper cannot know.
-	var was := AiActRecorder.rules_epoch
-	AiActRecorder.rules_epoch = 109
+	# Army books 3.6.1 (epoch 110): the base pays against the closest valid target - a shot at any distance, or a charge.
+	# No other enemy stands on this board, so the fixture foe IS the closest; a swing without a charge never pays.
 	for context in CONTEXTS:
 		var foe := _unit([], context[0], context[1])
 		# The printed coupling ("If this model has Havocbound"): a Boost without the
 		# base pays nothing — the same refusal as the sim's has_exact_rule.
 		var orphan := _unit(["Enhanced Havocbound"], context[0], context[1])
 		assert_array(_main._solo_conditional_ap_parts({"rules": []}, orphan, foe, false, 12.0, false)).is_empty()
-		# The base alone keeps its two conditional legs (no over-credit, no regression).
 		var base := _unit(["Havocbound"], context[0], context[1])
-		assert_array(_main._solo_conditional_ap_parts({"rules": []}, base, foe, false, 6.0, false)).is_empty()
+		assert_array(_main._solo_conditional_ap_parts({"rules": []}, base, foe, false, 6.0, false)) \
+			.is_equal([CLOSEST_PART])
 		assert_array(_main._solo_conditional_ap_parts({"rules": []}, base, foe, false, 12.0, false)) \
-			.is_equal([{"name": "Havocbound", "bonus": 1}])
+			.is_equal([CLOSEST_PART])
 		assert_array(_main._solo_conditional_ap_parts({"rules": []}, base, foe, true, -1.0, true)) \
-			.is_equal([{"name": "Havocbound", "bonus": 1}])
-	AiActRecorder.rules_epoch = was
+			.is_equal([CLOSEST_PART])
+		assert_array(_main._solo_conditional_ap_parts({"rules": []}, base, foe, false, -1.0, true)).is_empty()
+
+
+func test_a_nearer_valid_enemy_takes_the_closest_target_away() -> void:
+	# Army books 3.6.1 (epoch 110): a shooter at 0", the target at 20", a second enemy at 10" in sight and in range.
+	var shooter := ParityTable._make_unit(_main, {"player": 2, "name": "Havoc", "models": 1, "x_in": 0.0, "z_step_in": 1.0,
+		"tough": 1, "quality": 4, "defense": 4, "game_system": "gf", "faction_folder": "havoc_brothers", "rules": ["Havocbound"]}, {})
+	var far := ParityTable._make_unit(_main, {"player": 1, "name": "Far", "models": 1, "x_in": 20.0, "z_step_in": 1.0,
+		"tough": 1, "quality": 4, "defense": 4, "game_system": "gf", "faction_folder": "havoc_brothers", "rules": []}, {})
+	var near := ParityTable._make_unit(_main, {"player": 1, "name": "Near", "models": 1, "x_in": 10.0, "z_step_in": 1.0,
+		"tough": 1, "quality": 4, "defense": 4, "game_system": "gf", "faction_folder": "havoc_brothers", "rules": []}, {})
+	var rifle := {"range": 24, "rules": []}
+	assert_array(_main._solo_conditional_ap_parts(rifle, shooter, near, false, 10.0, false)) \
+		.is_equal([CLOSEST_PART])
+	assert_array(_main._solo_conditional_ap_parts(rifle, shooter, far, false, 20.0, false)).is_empty()
+	# Out of range of this weapon, the nearer enemy is no valid target: the far one is the closest valid one again.
+	assert_array(_main._solo_conditional_ap_parts({"range": 6, "rules": []}, shooter, far, false, 20.0, false)) \
+		.is_equal([CLOSEST_PART])
+	RosterSweep.free_units(_main, [shooter, far, near])
 
 
 func test_boost_names_the_rule_in_the_ap_trace() -> void:

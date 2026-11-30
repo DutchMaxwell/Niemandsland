@@ -10830,6 +10830,25 @@ func _solo_target_state(defender: GameUnit) -> Dictionary:
 		"near_terrain": _solo_stealth_alias_in_terrain(defender, 1.0, _solo_terrain_sampler())}
 
 
+## Army books 3.6.1 (EPOCH_110_EDITION_361): is `defender` the closest VALID target of this attack? Valid: a shot = in sight
+## and in range of this weapon (`_solo_sighted_count`); a charge = inside the striker's charge band. Living, deployed,
+## unattached enemies only (`_solo_instinctive_mod`'s scan). The table measures the board as it stands (a charge's strikes
+## after the move); the core judges a charge on the board before the move.
+func _solo_attacker_closest(striker: GameUnit, defender: GameUnit, melee: bool, charging: bool, range_in: int) -> bool:
+	if solo_controller == null or opr_army_manager == null or (melee and not charging):
+		return false
+	var band := float(SoloController.move_bands_for_unit(striker, solo_controller.movement_range).get("charge", 12))
+	var others: Array = []
+	for e in opr_army_manager.get_game_units_for_player(solo_controller.enemy_slot_of(striker)):
+		var eu := e as GameUnit
+		if eu == null or eu == defender or eu.is_destroyed() or solo_controller.unit_in_reserve(eu) \
+				or (eu.has_method("is_attached") and eu.is_attached()):
+			continue
+		if (solo_controller.nearest_melee_gap_in(striker, eu) <= band) if melee else _solo_sighted_count(striker, eu, range_in) > 0:
+			others.append(solo_controller.unit_centre(eu))
+	return AiCombatMath.closest_valid_target(solo_controller.unit_centre(striker), solo_controller.unit_centre(defender), others)
+
+
 ## Whether wounds from this attacker+profile bypass the defender's Regeneration (GF Advanced Rules
 ## v3.5.1: Bane, Rending and Unstoppable "ignore Regeneration"; Lacerate is the AoF sibling).
 ## Conditional-AP weapon rules (Shatter/Tear/Melee Slayer/Disintegrate): the extra AP this weapon gets
@@ -10862,6 +10881,8 @@ func _solo_conditional_ap_parts(profile: Dictionary, striker: GameUnit, defender
 	var v36 := AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36
 	var cx := {"weapon_range_in": float(profile.get("range", 0)), "held": held}
 	cx.merge(_solo_target_state(defender))
+	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_110_EDITION_361:
+		cx["attacker_closest"] = _solo_attacker_closest(striker, defender, melee, charging, int(profile.get("range", 0)))
 	var parts: Array = []
 	var seen := {}
 	var moved_logged := false
