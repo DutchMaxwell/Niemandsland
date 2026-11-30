@@ -38,6 +38,8 @@ var _fake: FakeNet
 func before_test() -> void:
 	CoreActivation.offer_override = 1   # M-3: this suite tests the offered solo / Automatic flow, not the core
 	RulesAutomation.ui_enabled_override = true
+	# A named host, as on a machine with a saved player name: every machine runs the name-registration path.
+	ProjectSettings.set_setting("niemandsland/player_name", "Ada")
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -50,6 +52,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	ProjectSettings.set_setting("niemandsland/player_name", "")
 	CoreActivation.offer_override = -1
 	RulesAutomation.ui_enabled_override = false
 	RulesAutomation.ui_disabled_override = false
@@ -156,9 +159,8 @@ func test_the_start_question_is_due_again_after_recreating_a_room() -> void:
 	_main._rules_start_asked = true                # what _ask_rules_start_question sets
 	assert_bool(_main._rules_start_question_due()).is_false()   # asked in room A
 	# Room B: _on_internet_room_ready must reset the flag.
-	# FakeNet now provides is_server() and get_my_peer_id() so this runs headless. A named host (a saved player
-	# name on the machine) also registers its name with the room: pinned here so every machine runs that path.
-	_main._local_player_name = "Ada"
+	# FakeNet now provides is_server() and get_my_peer_id() so this runs headless. The named host (before_test)
+	# registers its name with the room.
 	_main._on_internet_room_ready("NEW")
 	assert_str(str(_fake.player_names.get(1, ""))).is_equal("Ada")
 	assert_bool(_main._rules_start_question_due()).is_true()    # room B — question is due again
