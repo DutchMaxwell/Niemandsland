@@ -519,6 +519,11 @@ def _deploy_arena(
     )
 
 
+def _set_header(core, header: dict[str, Any]) -> None:
+    """The game's header goes to its core here (a seam the tests read)."""
+    core.set_header(header)
+
+
 def _write_command_picks(units1: list[dict[str, Any]], units2: list[dict[str, Any]], pos: dict[str, list[list[float]]]) -> None:
     """Ruling D16: an AoF: Skirmish Banner or Musician lends its bonus to two friendly units "picked before the start of the
     game". The picks are fixed ONCE, here at deployment end, and written into the unit's profile (`command_picks`); the
@@ -3211,7 +3216,7 @@ def _play_game(
     header = {"profiles": profiles, "terrain": terrain, "knobs": knobs}
     if spawn_profiles:
         header["spawn_profiles"] = spawn_profiles
-    core.set_header(header)
+    _set_header(core, header)
     # NML-1130 (PR #448, NML-1103): conditional AP (Shatter/Tear/Disintegrate/
     # Melee Slayer/Piercing Assault/Piercing Hunter) counted the corrected way.
     # `cond_ap=None` (the default) leaves `LEGACY_NO_COND_AP` exactly as the
@@ -3527,6 +3532,13 @@ def _play_game(
         pos2 = deploy_zone(units2, TABLE_D_IN / 2.0 - 12.0, 12.0, side)
         deploy_zone(units1, -TABLE_D_IN / 2.0, 12.0, drng)
         deploy_zone(units2, TABLE_D_IN / 2.0 - 12.0, 12.0, drng)
+    if rules_epoch >= nml_core.PENDING_EPOCH_SKIRMISH_CATALOGUE:
+        # A Banner / Musician's picks reach the core: a zone deployment writes them here (the arena path already did), and
+        # the header goes again - it was sent before deployment, so the core's profiles never carried them. Below this epoch
+        # self-play stays as recorded (no picks).
+        if not arena:
+            _write_command_picks(units1, units2, {u["unit_id"]: p for u, p in zip(units1 + units2, pos1 + pos2)})
+        _set_header(core, header)
     # The arrival reads are the registry's, taken once off the header the way
     # `capture_reads` is — never re-derived in Python. Only `ambush="table"`
     # asks for them, so an "off" game builds byte-identically to every corpus
