@@ -5603,6 +5603,19 @@
     },
     "since_epoch": 111
    },
+   "Enhanced Hold the Line Buff": {
+    "primitive": "Utility Buff",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants_rule": "Enhanced Hold the Line",
+     "target": "friendly",
+     "max_targets": 3,
+     "range_in": 12,
+     "once": true
+    },
+    "since_epoch": 112
+   },
    "Enhanced Valiant": {
     "primitive": "Banner",
     "rated": false,
@@ -6009,6 +6022,19 @@
      "once": true,
      "max_targets": 4
     }
+   },
+   "Versatile Warrior Buff": {
+    "primitive": "Utility Buff",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants_rule": "Versatile Attack",
+     "target": "friendly",
+     "max_targets": 3,
+     "range_in": 12,
+     "once": true
+    },
+    "since_epoch": 112
    },
    "Warding": {
     "primitive": "Regeneration",
@@ -8966,6 +8992,19 @@
     },
     "since_epoch": 111
    },
+   "Enhanced Primal Buff": {
+    "primitive": "Utility Buff",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants_rule": "Enhanced Primal",
+     "range_in": 12,
+     "target": "friendly",
+     "once": true,
+     "max_targets": 3
+    },
+    "since_epoch": 112
+   },
    "Evasive": {
     "primitive": "Evasive",
     "rated": false,
@@ -10221,6 +10260,19 @@
      "all_models": true
     },
     "since_epoch": 111
+   },
+   "Enhanced Cursed Undead Buff": {
+    "primitive": "Utility Buff",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants_rule": "Enhanced Cursed Undead",
+     "target": "friendly",
+     "max_targets": 3,
+     "range_in": 12,
+     "once": true
+    },
+    "since_epoch": 112
    },
    "Fast Aura": {
     "primitive": "Fast",

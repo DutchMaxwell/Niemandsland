@@ -633,6 +633,19 @@
    },
    "since_epoch": 111
   },
+  "Counter in Melee Buff": {
+   "primitive": "Utility Buff",
+   "rated": false,
+   "book_version": "3.6.1",
+   "params": {
+    "grants_rule": "Counter in Melee",
+    "range_in": 12,
+    "target": "friendly",
+    "max_targets": 3,
+    "once": true
+   },
+   "since_epoch": 112
+  },
   "Crossing Strike": {
    "primitive": "Strafing",
    "rated": false,
@@ -904,6 +917,19 @@
    },
    "since_epoch": 111
   },
+  "Rapid Rush Buff": {
+   "primitive": "Utility Buff",
+   "rated": false,
+   "book_version": "3.6.1",
+   "params": {
+    "grants_rule": "Rapid Rush",
+    "target": "friendly",
+    "max_targets": 3,
+    "range_in": 12,
+    "once": true
+   },
+   "since_epoch": 112
+  },
   "Re-Deployment": {
    "primitive": "Re-Deployment",
    "rated": false,
@@ -1060,6 +1086,19 @@
     "hit_penalty": 1,
     "over_in": 9.0
    }
+  },
+  "Stealth Buff": {
+   "primitive": "Utility Buff",
+   "rated": false,
+   "book_version": "3.6.1",
+   "params": {
+    "grants_rule": "Stealth",
+    "target": "friendly",
+    "max_targets": 3,
+    "range_in": 12,
+    "once": true
+   },
+   "since_epoch": 112
   },
   "Strider": {
    "primitive": "Strider",
@@ -9922,6 +9961,19 @@
     },
     "since_epoch": 111
    },
+   "Enhanced Primal Buff": {
+    "primitive": "Utility Buff",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants_rule": "Enhanced Primal",
+     "range_in": 12,
+     "target": "friendly",
+     "once": true,
+     "max_targets": 3
+    },
+    "since_epoch": 112
+   },
    "Evasive": {
     "primitive": "Evasive",
     "rated": false,
@@ -10819,6 +10871,19 @@
     },
     "since_epoch": 111
    },
+   "Enhanced Shadowborn Buff": {
+    "primitive": "Utility Buff",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants_rule": "Enhanced Shadowborn",
+     "range_in": 12,
+     "target": "friendly",
+     "max_targets": 3,
+     "once": true
+    },
+    "since_epoch": 112
+   },
    "Enhanced Shrouded": {
     "primitive": "Ranged Shrouding",
     "rated": false,
@@ -10830,6 +10895,20 @@
      "melee_floor_in": 6
     },
     "since_epoch": 111
+   },
+   "Increased Shooting Range Buff": {
+    "primitive": "Utility Buff",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "max_targets": 3,
+     "once": true,
+     "phase": "shoot",
+     "range_bonus_in": 6,
+     "range_in": 12,
+     "target": "friendly"
+    },
+    "since_epoch": 112
    },
    "Precision Target": {
     "primitive": "Utility Buff",
@@ -10916,6 +10995,19 @@
       "unmoved": true
      }
     }
+   },
+   "Thrust in Melee Buff": {
+    "primitive": "Utility Buff",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants_rule": "Thrust",
+     "range_in": 12,
+     "target": "friendly",
+     "max_targets": 3,
+     "once": true
+    },
+    "since_epoch": 112
    }
   },
   "war_disciples": {
