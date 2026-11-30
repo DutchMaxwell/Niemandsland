@@ -431,6 +431,8 @@ def add_sibling_rows(system: str, common: dict, factions: dict, sibling_maps: di
             entry["book_version"] = book_version
         if overlay:   # the skirmish wording on top of the sibling's (an aura that picks: aura_expand / max_picks / ...)
             entry["params"] = {**(entry.get("params") or {}), **overlay}
+            if isinstance(entry.get("next"), dict):   # a sibling with a later edition: its `next` reads the skirmish wording too
+                entry["next"] = dict(entry["next"], params={**(entry["next"].get("params") or {}), **overlay})
         target = common if faction == "common" else factions.setdefault(faction, {})
         if not (target.get(name) or {}).get("primitive"):
             target[name] = entry

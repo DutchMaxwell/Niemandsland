@@ -313,5 +313,15 @@
 ["aofs", "kingdom_of_angels", "Versatile Warrior Buff", "aof", 112, "unit", "kingdom_of_angels", {"max_targets": 3}],
 ["aofs", "saurians", "Enhanced Primal Buff", "aof", 112, "unit", "saurians", {"max_targets": 3}],
 ["aofs", "vampiric_undead", "Enhanced Cursed Undead Buff", "aof", 112, "unit", "vampiric_undead", {"max_targets": 3}],
-["aofs", "kingdom_of_angels", "Enhanced Angelic Blessing Buff", "aof", 112, "unit", "kingdom_of_angels", {"max_targets": 3}]
+["aofs", "kingdom_of_angels", "Enhanced Angelic Blessing Buff", "aof", 112, "unit", "kingdom_of_angels", {"max_targets": 3}],
+["gff", "voidspace_stalkers", "Melee Slayer", "gf", 112, "unit", "voidspace_stalkers", {"threshold": 9}],
+["aofs", "beastmen", "Disintegrate", "aof", 112, "both", "beastmen", {"threshold": 9}],
+["gff", "custodian_brothers", "Disintegrate", "gf", 112, "both", "custodian_brothers", {"threshold": 9}],
+["gff", "wormhole_daemons_of_lust", "Obliterate", "gf", 112, "both", "daemons_of_lust", {"threshold": 9}],
+["gff", "jackals", "Disintegrate", "gf", 112, "both", "jackals", {"threshold": 9}],
+["gff", "lust_disciples", "Melee Slayer", "gf", 112, "unit", "lust_disciples", {"threshold": 9}],
+["gff", "lust_disciples", "Obliterate", "gf", 112, "both", "lust_disciples", {"threshold": 9}],
+["aofs", "chivalrous_kingdoms", "Obliterate", "aof", 112, "both", "chivalrous_kingdoms", {"threshold": 9}],
+["aofs", "rift_daemons_of_lust", "Obliterate", "aof", 112, "both", "daemons_of_lust", {"threshold": 9}],
+["aofs", "lust_disciples", "Obliterate", "aof", 112, "both", "lust_disciples", {"threshold": 9}]
 ]

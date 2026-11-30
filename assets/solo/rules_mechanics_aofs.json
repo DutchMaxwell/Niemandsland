@@ -1240,6 +1240,18 @@
      "grants": "Bestial Boost"
     }
    },
+   "Disintegrate": {
+    "primitive": "Disintegrate",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "ap_bonus": 2,
+     "condition": "vs_tough_ge",
+     "threshold": 9,
+     "bypass_regen": true
+    },
+    "since_epoch": 112
+   },
    "Enhanced Bestial": {
     "primitive": "Bane",
     "rated": false,
@@ -1849,6 +1861,32 @@
      "threshold": 3,
      "charge_only": true
     }
+   },
+   "Obliterate": {
+    "primitive": "Bane",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "reroll_save_sixes": true,
+     "reroll_save_low": 5,
+     "condition": "vs_tough_ge",
+     "threshold": 9,
+     "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "bypass_regen": true,
+      "over_in": 0
+     }
+    },
+    "since_epoch": 112
    },
    "Piercing Shooter": {
     "primitive": "Piercing Hunter",
@@ -6149,6 +6187,32 @@
      "charge_only": true
     }
    },
+   "Obliterate": {
+    "primitive": "Bane",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "reroll_save_sixes": true,
+     "reroll_save_low": 5,
+     "condition": "vs_tough_ge",
+     "threshold": 9,
+     "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "bypass_regen": true,
+      "over_in": 0
+     }
+    },
+    "since_epoch": 112
+   },
    "Quick Shot": {
     "primitive": "Quick Shot",
     "rated": false,
@@ -8465,6 +8529,32 @@
       "needs_los": true
      }
     }
+   },
+   "Obliterate": {
+    "primitive": "Bane",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "reroll_save_sixes": true,
+     "reroll_save_low": 5,
+     "condition": "vs_tough_ge",
+     "threshold": 9,
+     "bypass_regen": true
+    },
+    "next": {
+     "since_epoch": 110,
+     "primitive": "Bane",
+     "book_version": "3.6.1",
+     "params": {
+      "reroll_save_sixes": true,
+      "reroll_save_low": 4,
+      "condition": "vs_tough_ge",
+      "threshold": 9,
+      "bypass_regen": true,
+      "over_in": 0
+     }
+    },
+    "since_epoch": 112
    },
    "Piercing Assault": {
     "primitive": "Piercing Assault",
