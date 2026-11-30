@@ -10399,6 +10399,7 @@ func _solo_regen_pick(target: GameUnit, from_spell: bool = false, shot_in: float
 		var gated: bool = AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
 			and (n == "Warding" or n == "Knightborn" or n == "Angelic Blessing")
 		var key2 := "ignore_target_spell" if from_spell else "ignore_target"
+		var unmoved_gate := gated and bool(params.get("unmoved", false))
 		var tgt := 0
 		var gate_in := 0.0
 		if gated and from_spell:
@@ -10411,7 +10412,11 @@ func _solo_regen_pick(target: GameUnit, from_spell: bool = false, shot_in: float
 			gate_in = float(params.get("ignore_over_in_charge" if charge_leg else "ignore_over_in",
 				6.0 if charge_leg else 9.0))
 			var d: float = charged_in if charge_leg else shot_in
-			if gate_in > 0.0 and d >= 0.0 and d <= gate_in:
+			# Army books 3.6.1: an `unmoved` row shuts its 6+ whenever the unit activated and moved this round, at any gap,
+			# and holds at any gap while it has not (the core's regen_gap_shut).
+			if unmoved_gate:
+				gate_in = 0.0
+			if (unmoved_gate and _solo_act_moved_this_round(target)) or (gate_in > 0.0 and d >= 0.0 and d <= gate_in):
 				gate_refused = n
 				continue
 			tgt = int(params.get(key2, params.get("ignore_target", 0)))
@@ -10419,8 +10424,8 @@ func _solo_regen_pick(target: GameUnit, from_spell: bool = false, shot_in: float
 			tgt = int(params.get(key2, params.get("ignore_target", 0)))
 		var gate_line := ""
 		if tgt > 0 and gated and not from_spell and (shot_in >= 0.0 or charged_in >= 0.0):
-			gate_line = "Warding: %s ignores wounds on 6+ (%s from over %din)" % [
-				target.get_name(), "charged" if charged_in >= 0.0 else "shot", int(gate_in)]
+			gate_line = "Warding: %s ignores wounds on 6+ (has not activated and moved this round)" % target.get_name() if unmoved_gate \
+				else "Warding: %s ignores wounds on 6+ (%s from over %din)" % [target.get_name(), "charged" if charged_in >= 0.0 else "shot", int(gate_in)]
 		if tgt > 0:
 			var grp_key := _solo_ignore_group_key(n, params)
 			_solo_ignore_group_put(groups, grp_key, n, tgt, gated)
@@ -10444,7 +10449,10 @@ func _solo_regen_pick(target: GameUnit, from_spell: bool = false, shot_in: float
 		# Rules-must-log (row MOR-02): the most-models read kept the roll although not every model carries it.
 		trace = "%s: most models carry it, so a joined hero without it does not switch it off" % best_rule
 	var refusal := ""
-	if not gate_refused.is_empty():
+	if not gate_refused.is_empty() and bool((RulesRegistry.lookup(RulesRegistry.system_of_unit(target), RulesRegistry.faction_of_unit(target),
+			gate_refused).get("params", {}) as Dictionary).get("unmoved", false)):
+		refusal = "Warding: no 6+ ignore, %s activated and moved this round" % target.get_name()
+	elif not gate_refused.is_empty():
 		refusal = "Warding: no 6+ ignore, %s was %s from within %din" % [
 			target.get_name(), "charged" if charged_in >= 0.0 else "shot",
 			int(float(RulesRegistry.unit_param(target, gate_refused, "ignore_over_in_charge" if charged_in >= 0.0 else "ignore_over_in",
