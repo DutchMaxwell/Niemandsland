@@ -77,7 +77,10 @@ static func boot(suite: Node, seat: String) -> SkirmishTable:
 		"O":
 			t.main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 			t.main.solo_ai_slots = {}
-			t.net = WireNet.new()
+			# The suite owns the swapped manager (auto_free): out of the tree, a bare instance counts as an orphan when the
+			# test ends - before teardown frees it - and gdUnit's orphan scan then walks its member graph (army manager, main)
+			# until the next suite overflows the stack.
+			t.net = suite.auto_free(WireNet.new())
 			t.net.is_host = true   # this table is the host, slot 1: it owns the turn token
 			t.net.army_manager = t.main.opr_army_manager
 			t.main.network_manager = t.net
@@ -396,8 +399,7 @@ func teardown() -> void:
 	if net != null:
 		main.network_manager = _real_net
 		main.radial_menu_controller.network_manager = _real_net
-		net.free()
-		net = null
+		net = null   # auto_free releases it
 	E2EBoot.free_stray_root_nodes(_tree, _root_before)
 	main = null
 	runner = null
