@@ -8544,7 +8544,12 @@ func _solo_hit_mod_info(shooter_member: GameUnit, target: GameUnit, dist_in: flo
 		if bool(p2.get("requires_stationary", false)) \
 				and int(target.unit_properties.get("moved_round", -1)) == opr_army_manager.current_round:
 			continue
-		var gate := float(p2.get("over_in", 0.0))
+		# Army books 3.6.1: an `unmoved` row holds at any distance while the unit has not activated and moved this round,
+		# and not at all once it has (the core's fold_stealth_alias_unmoved).
+		var unmoved := bool(p2.get("unmoved", false))
+		if unmoved and _solo_act_moved_this_round(target):
+			continue
+		var gate := 0.0 if unmoved else float(p2.get("over_in", 0.0))
 		# D-GATE6 (rules 3.6): the charge leg reads the shared 6" charge gate; `over_in` stays the shot's.
 		var charge_gate := gate
 		if gate > 0.0 and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
@@ -8801,6 +8806,12 @@ func _solo_instinctive_mod(shooter_member: GameUnit, target: GameUnit) -> Dictio
 		if MoveIntent.distance_inches(from, solo_controller.unit_centre(eu)) < td - 0.5:
 			return {}   # a closer valid target exists — no bonus for this attack
 	return {"mod": bonus, "note": "%s +%d (closest target)" % [n, bonus]}
+
+
+## Army books 3.6.1 (EPOCH_110_EDITION_361, lead ruling R2): has `unit` activated and moved this round - its last move in its
+## OWN activation (`act_moved_round`, the core's stamp) is this round. The not-moved rows (`unmoved`) hold only while it has not.
+func _solo_act_moved_this_round(unit: GameUnit) -> bool:
+	return opr_army_manager != null and int(unit.unit_properties.get("act_moved_round", -1)) == opr_army_manager.current_round
 
 
 ## Infiltrating Precision Strike (rules 3.6, EPOCH_73_V36; gf elven_jesters): +1 to hit in melee on the round the
