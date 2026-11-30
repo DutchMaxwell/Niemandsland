@@ -112,14 +112,13 @@ fn effect_at(e: u32, system: &str, faction: &str, rule: &str, weapon_too: bool) 
     out
 }
 
-/// `EPOCH_111_SKIRMISH_CATALOGUE` (the skirmish catalogue batch): for one row per primitive family of the batch
+/// The skirmish catalogue batches (each row at its own `since_epoch`): for one row per primitive family of the batch
 /// (`tools/rules_mechanics_skirmish_rows.json`), the skirmish unit at the batch epoch shows EXACTLY its sibling's effect -
 /// built unit and resolution alike, so a rule that also has a by-name reader is not counted twice. Families whose sibling
 /// shows no effect in these scenes are named on stderr (they need their own scene), not asserted.
 /// RED: the rows removed from the skirmish maps -> every measured family differs from its sibling.
 #[test]
 fn every_batch_family_resolves_in_skirmish_as_in_its_sibling() {
-    let e = crate::acts::EPOCH_111_SKIRMISH_CATALOGUE;
     let root = format!("{}/../..", env!("CARGO_MANIFEST_DIR"));
     // [system, faction, rule, sibling, epoch, placement, sibling faction, (params overlay)] - the overlay is optional.
     let raw: Vec<Vec<serde_json::Value>> =
@@ -136,7 +135,8 @@ fn every_batch_family_resolves_in_skirmish_as_in_its_sibling() {
     let mut reg = Registries::new(&root);
     let mut seen = std::collections::BTreeSet::new();
     let (mut measured, mut blind) = (Vec::new(), Vec::new());
-    for (sys, fac, rule, sib, _, place, sib_fac) in rows {
+    // Each row at its own epoch (a later batch starts later; below it the skirmish row is not in play).
+    for (sys, fac, rule, sib, e, place, sib_fac) in rows {
         // The skirmish side under its 3.6 folder, the sibling under its own (a renamed book keeps the old folder there).
         let f = if fac == "common" { String::new() } else { fac.clone() };
         let sf = if fac == "common" || sib_fac == "common" { String::new() } else { sib_fac.clone() };

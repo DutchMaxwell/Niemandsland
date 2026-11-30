@@ -1073,3 +1073,4 @@ mod weapon_has_exact;
 mod ledger_say_names;
 mod solid_cells;
 mod skirmish_shot_mods;
+mod skirmish_texts_112;
