@@ -29,9 +29,9 @@ melee_charge TOTAL 1012 19
 planner scripts/solo/ai_planner.gd 1790 7
 planner scripts/solo/ai_position.gd 400 1
 planner scripts/solo/ai_spell.gd 633 4
-planner scripts/solo/battle_sim.gd 2719 23
+planner scripts/solo/battle_sim.gd 2719 24
 planner scripts/solo/solo_sim.gd 1234 3
-planner TOTAL 6776 38
+planner TOTAL 6776 39
 planner_shared scripts/solo/ai_combat_math.gd 649 9
 planner_shared scripts/solo/ai_ev.gd 1333 11
 planner_shared TOTAL 1982 20

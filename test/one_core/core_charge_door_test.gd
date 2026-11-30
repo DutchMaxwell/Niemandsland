@@ -13,6 +13,9 @@ const RosterSweep := preload("res://test/one_core/roster_sweep.gd")
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.3, "game_system": "gf",
 	"faction_folder": "robot_legions", "rules": []}
 const BLADE := {"name": "Blade", "range_in": 0, "attacks": 2, "count": 10, "rules": []}
+## The strike-back test's tray seed (NML_STRIKE_BACK_SEED overrides). Unseeded, a rare roll (9 hits, 1 block) wiped the
+## defender before it could strike back, so no prompt came up; seed 1207 replays exactly that, seed 1 leaves it standing.
+const STRIKE_BACK_SEED := 1
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -127,6 +130,7 @@ func test_a_human_defender_answers_the_strike_back_once() -> void:
 		assert_array(CoreActivation.charge_refusals(_main, att, report)).override_failure_message("a human defender is the door's").is_empty()
 		var n: int = _main.battle_log.entries().size()
 		var alive_before := att.get_alive_models().size()
+		_main.seed_tray_rng(int(OS.get_environment("NML_STRIKE_BACK_SEED")) if OS.has_environment("NML_STRIKE_BACK_SEED") else STRIKE_BACK_SEED)
 		CoreActivation.reset_all(_main)
 		var h := CoreActivation.capture(_main)
 		_main._solo_core_ai_h = h

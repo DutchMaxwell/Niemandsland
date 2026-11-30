@@ -3094,6 +3094,13 @@ fn bravery_aura_share(reg: &mut Registries, p: &Profile) -> i64 {
 /// The two 3.5 spellings have no most-models clause.
 const VALIANT_FAMILY: [&str; 3] = ["Valiant", "Hold the Line", "Hive Bond"];
 
+/// The skirmish books' Battle-Hardened reads word for word like Valiant in 3.6.1 ("as long as they haven't activated and
+/// moved during their activation this round, they get +1 to Morale Test rolls"): from the skirmish catalogue epoch it joins
+/// the Valiant family (and so its not-moved gate); below it, the plain Banner bonus it always played.
+fn battle_hardened_name(rules_epoch: u32) -> Option<&'static str> {
+    rule_on(rules_epoch, crate::acts::PENDING_EPOCH_SKIRMISH_CATALOGUE).then_some("Battle-Hardened")
+}
+
 /// The Valiant-family share of one member's banner bonus: the MAX
 /// `morale_bonus` over the carried family names, "Valiant" majority-gated.
 fn valiant_bonus_of(reg: &mut Registries, p: &Profile, rules: &[String], rules_epoch: u32) -> i64 {
@@ -3101,7 +3108,7 @@ fn valiant_bonus_of(reg: &mut Registries, p: &Profile, rules: &[String], rules_e
     let valiant_ok = rule_on(rules_epoch, EPOCH_73_V36)
         && rule_on_most_models(p, p.model_count.max(1), "Valiant", false);
     let mut best = 0;
-    for name in VALIANT_FAMILY {
+    for name in VALIANT_FAMILY.iter().copied().chain(battle_hardened_name(rules_epoch)) {
         if !has_special_rule(rules, name) { continue; }
         if name == "Valiant" && rule_on(rules_epoch, EPOCH_73_V36) && !valiant_ok { continue; }
         if let Some(e) = map.lookup(&p.faction_folder, name) {

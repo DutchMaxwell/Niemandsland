@@ -39,7 +39,8 @@ func test_violent_profiles_and_expected_wounds_in_every_registered_faction() -> 
 	for system in RulesRegistry.SYSTEMS:
 		var factions: Dictionary = RulesRegistry.map_for(system).get("factions", {})
 		for faction in factions:
-			if not factions[faction].has("Violent"):
+			# a row with since_epoch above the recorder's epoch is not live yet (the lookup hides it, as the core does)
+			if not factions[faction].has("Violent") or RulesRegistry.lookup(system, faction, "Violent").is_empty():
 				continue
 			covered += 1
 			var u := _unit(["Violent"], system, faction)
