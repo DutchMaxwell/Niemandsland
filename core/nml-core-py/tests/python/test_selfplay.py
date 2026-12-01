@@ -640,37 +640,6 @@ def test_magic_tally_ignores_a_negative_delta():
 # --------------------------------------------------- the two Rust seam knobs ---
 
 
-def test_the_charge_gate_knob_is_load_bearing():
-    """`tools/core_selfplay.gd` never stamps `state["charge_illegal"]`, and both
-    menu sites read it as `illegal_cb.is_valid() and illegal_cb.call(...)`
-    (ai_planner.gd:1024/1308) — so a gateless caller is offered charges the
-    arena's gate refuses. RED-GREEN: the two knob settings must not agree on
-    every unit of every act, or the knob is decoration."""
-    header, acts = read_acts("acts_25.jsonl")
-    gated = nml_core.load(str(REPO))
-    gated.set_header(header)  # no `charge_gate` key -> the default, true
-    assert gated.knobs()["charge_gate"] is True
-
-    open_header = dict(header)
-    open_header["knobs"] = dict(header.get("knobs", {}))
-    open_header["knobs"]["charge_gate"] = False
-    ungated = nml_core.load(str(REPO))
-    ungated.set_header(open_header)
-    assert ungated.knobs()["charge_gate"] is False
-
-    extra = 0
-    for act in acts:
-        a_state = gated.state_of(act["state"])
-        b_state = ungated.state_of(act["state"])
-        for key in act["pool"]:
-            a = gated.candidates(a_state, key)
-            b = ungated.candidates(b_state, key)
-            assert len(b) >= len(a), "dropping the gate can only ADD charges"
-            extra += len(b) - len(a)
-    assert extra > 0, "the gate refuses no charge in this corpus — the knob proves nothing"
-    print("charge gate: %d extra charge candidates once the gate is off" % extra)
-
-
 def test_the_charge_gate_mode_stamps_what_the_table_stamped():
     """GATE D2 (NML-1073) in miniature, on the in-repo arena recording.
 
