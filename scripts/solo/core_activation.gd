@@ -2836,6 +2836,75 @@ static func regroup(main, gu: GameUnit, fell: ModelInstance) -> bool:
 	return true
 
 
+## The charge close-in (core `mv::close_in`, `NmlCore.charge_close_in`; from AiActRecorder.PENDING_EPOCH_CHARGE_CLOSE_IN): once
+## the AI charge has moved and snapped, the core re-places every charging model not yet in base contact from where it stood
+## before the charge (the move's own paths, `last_move_paths` path[0]) within the band: into base contact, or as close as
+## possible, keeping coherency (GF / AoF 3.6 Charge Moves). The same code lands a self-play charge, so table and core agree.
+## Returns the moves to glide ({model, path, radius_m}); [] below the epoch, without a core or start, or when the core refused.
+static func charge_close_in(main, charger: GameUnit, target: GameUnit) -> Array:
+	if AiActRecorder.rules_epoch < AiActRecorder.PENDING_EPOCH_CHARGE_CLOSE_IN:
+		return []
+	var sc: SoloController = main.solo_controller
+	var start_of := {}
+	for mp in sc.last_move_paths:
+		var path: Array = (mp as Dictionary).get("path", [])
+		if not path.is_empty():
+			start_of[(mp as Dictionary).get("model")] = path[0]
+	var origins := PackedVector3Array()
+	for m in sc._moving_models(charger):
+		if not start_of.has(m):
+			return []
+		origins.append(start_of[m])
+	var h := capture(main)
+	if h == 0:
+		return []
+	var core: Object = sc._core_node_ready()
+	var r: Dictionary = core.charge_close_in(h, charger.unit_id, target.unit_id, origins, sc.last_move_budget_in,
+		AiActRecorder.rules_epoch)
+	core.release(h)
+	return _land_core_moves(main, charger, r, "charge close-in")
+
+
+## The defender's pile-in: from AiActRecorder.PENDING_EPOCH_CHARGE_CLOSE_IN the core's (`NmlCore.pile_in`, the same close-in
+## with 3"), below it - or without a core - the table's own `SoloController.pile_in`. Returns the moves to glide.
+static func pile_in(main, defender: GameUnit, charger: GameUnit) -> Array:
+	var sc: SoloController = main.solo_controller
+	if AiActRecorder.rules_epoch < AiActRecorder.PENDING_EPOCH_CHARGE_CLOSE_IN:
+		return sc.pile_in(defender, charger)
+	var h := capture(main)
+	if h == 0:
+		return sc.pile_in(defender, charger)
+	var core: Object = sc._core_node_ready()
+	var r: Dictionary = core.pile_in(h, defender.unit_id, charger.unit_id, AiActRecorder.rules_epoch)
+	core.release(h)
+	var moves := _land_core_moves(main, defender, r, "pile-in")
+	sc.face_nearest_enemy(defender, charger)
+	return moves
+
+
+## Land a close-in / pile-in answer (`{"ok", "units": {key: positions}}`) on `gu` and its joined heroes: every model that the
+## core moved gets its new spot (broadcast) and one glide entry {model, path, radius_m}.
+static func _land_core_moves(main, gu: GameUnit, r: Dictionary, what: String) -> Array:
+	if not bool(r.get("ok", false)):
+		push_error("%s: the core refused %s: %s" % [what, gu.get_name(), r.get("reason", "")])
+		return []
+	var sc: SoloController = main.solo_controller
+	var moves: Array = []
+	var units: Dictionary = r.get("units", {})
+	for member in [gu] + (gu.get_attached_heroes() if gu.has_method("get_attached_heroes") else []):
+		var alive: Array = (member as GameUnit).get_alive_models()
+		var to: Array = units.get((member as GameUnit).unit_id, [])
+		if to.size() != alive.size():
+			continue
+		var was: Array = sc._positions_of(alive)
+		sc._apply_model_positions(alive, to)
+		for i in range(alive.size()):
+			var now: Vector3 = (alive[i] as ModelInstance).node.global_position
+			if Vector2(now.x - (was[i] as Vector3).x, now.z - (was[i] as Vector3).z).length() > 0.0005:
+				moves.append({"model": alive[i], "path": [was[i], now], "radius_m": SoloController.model_base_radius_m(alive[i])})
+	return moves
+
+
 ## The "Place for me" button of `gu`'s fall lock: the core places the others; the lock lifts at the next End.
 static func place_for_me(main, gu: GameUnit) -> void:
 	if fall_pending(gu.unit_id):

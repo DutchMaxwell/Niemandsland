@@ -12965,11 +12965,20 @@ func _run_ai_melee(report: Dictionary) -> void:
 		if SoloController.charge_cap_on() and solo_controller.last_snap_stayed > 0:   # rules-must-log (#183)
 			battle_log.log_event(BattleLog.Category.COMBAT, "%s: %d model%s stay at their band (Charge: up to 12\"; Unit Coherency as close as possible)"
 				% [unit.get_name(), solo_controller.last_snap_stayed, "" if solo_controller.last_snap_stayed == 1 else "s"], true)
+	# The charge close-in (the core's, `CoreActivation.charge_close_in`, from PENDING_EPOCH_CHARGE_CLOSE_IN): every charging
+	# model not yet in base contact is re-placed from its pre-charge spot, within the band, into contact or as close as possible.
+	var close_moves: Array = CoreActivation.charge_close_in(self, unit, target)
+	if not close_moves.is_empty():
+		await _solo_animate_move(close_moves, false)
+		if battle_log != null:
+			battle_log.log_event(BattleLog.Category.COMBAT,
+				"%s: %d model%s close in to base contact, or as close as possible (Charge: up to 12\"; Unit Coherency)" \
+				% [unit.get_name(), close_moves.size(), "" if close_moves.size() == 1 else "s"], true)
 	# PILE-IN (GF v3.5.1 p.9, live-test Bug 18 + NML-208): once the chargers stand, every defender
 	# model without base contact MUST move up to 3" into contact — mandatory, so automated for both
 	# sides, VISIBLY (the models glide; a teleport read as "nothing happened" in the live test).
 	# Silent-correct reads as broken: a multi-model defender with nothing to do says so in the log.
-	var pile_moves: Array = solo_controller.pile_in(target, unit)
+	var pile_moves: Array = CoreActivation.pile_in(self, target, unit)
 	if not pile_moves.is_empty():
 		await _solo_animate_move(pile_moves, false)   # NML-208: pile-in always glides
 		if battle_log != null:
@@ -15454,7 +15463,7 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 				"%s charges into base contact (+%.1f\") — the unit follows in coherency (%s)" % [attacker.get_name(), snapped, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(attacker))], true)
 		# PILE-IN (GF v3.5.1 p.9, live-test Bug 18 + NML-208): the defender here is the AI's unit — its
 		# mandatory 3" pile-in is automated and now GLIDES visibly (teleport read as "nothing happened").
-		var pile_moves: Array = solo_controller.pile_in(target, attacker)
+		var pile_moves: Array = CoreActivation.pile_in(self, target, attacker)
 		if not pile_moves.is_empty():
 			await _solo_animate_move(pile_moves, false)   # NML-208: pile-in always glides
 			if battle_log != null:
