@@ -153,7 +153,7 @@ func _ready() -> void:
 	visibility_changed.connect(func() -> void:
 		if visible:
 			_fit_host()
-			(_back if _back.visible else _back_wide.get_child(0) as Button).grab_focus.call_deferred())
+			(_back if _back.visible else _back_wide.get_child(0) as Button).grab_focus.call_deferred(true))   # no ring at rest
 	_fit_host()
 	_sync_inputs()
 	set_system(selected_system)   # the row's pick (default gf) filters the biomes and preselects the size
@@ -210,14 +210,10 @@ func _build_ui() -> void:
 	_back_wide = HBoxContainer.new()
 	_back_wide.theme = HouseStyle.menu_theme()
 	_back_wide.add_theme_constant_override("separation",HouseStyle.GAP_ROW)
-	var back := HouseStyle.button("Back to main menu",HouseStyle.BUTTON,HouseStyle.MENU_H_ACTION)
+	var back := HouseStyle.back_button("Back to main menu",true)   # chevron, label and Esc cap in one bordered frame
 	back.name = "BackWide"
-	back.focus_mode = Control.FOCUS_ALL
-	back.icon = HouseStyle.svg_icon(MenuView.ICON_SVG % "<path d='M15 5l-7 7 7 7'/>")
-	back.add_theme_constant_override("icon_max_width",16)
 	back.pressed.connect(_on_close)
 	_back_wide.add_child(back)
-	_back_wide.add_child(HouseStyle.key_cap("Esc"))
 	_header.add_child(_back_wide)
 	var intro := VBoxContainer.new()
 	_intro = intro

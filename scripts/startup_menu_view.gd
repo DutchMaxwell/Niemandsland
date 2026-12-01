@@ -520,7 +520,7 @@ func open_page(page: Control) -> void:
 		part.hide()
 	add_child(page)
 	page.connect("closed", close_page)
-	(page.get("back") as Control).grab_focus()
+	(page.get("back") as Control).grab_focus(true)   # focused for Enter, its ring shows on keyboard navigation only
 
 
 func close_page() -> void:
