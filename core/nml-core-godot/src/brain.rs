@@ -58,7 +58,7 @@ impl LeafValue for Hook<'_> {
         self.value_for_seat(leaves, side, self.opener_seat)
     }
 
-    /// `Knobs::reply_by_net`: the same request with another seat's `opener_seat` token.
+    /// The same request with an explicit seat's `opener_seat` token.
     fn value_for_seat(&self, leaves: &[&State], side: i64, opener_seat: bool) -> Result<Vec<f64>, Unsupported> {
         let started = Instant::now();
         let mut rows = self.rows.borrow_mut();
