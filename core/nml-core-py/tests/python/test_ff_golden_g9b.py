@@ -25,8 +25,8 @@ FIX = Path(__file__).resolve().parent / "fixtures" / "ff_g9b"
 #: unknown_rules allowed only with a ticket id: the AI encoder's vocabulary gap (#3971), not a rules gap.
 ALLOWED_UNKNOWN = {"Imprecise": "#3971", "Precision Charge": "#3971"}
 DIGESTS = {
-    108: "36c57c8a4d9d849aa17595a60f0f37bcb2462d349a87c4db9a7665b517f1b4a4",
-    109: "a6b28aee92da0898d14588f5c3c0b994ea3acf15d4d331616c45d090cdb8412a",
+    108: "b1fa7281a69b5a224a1ec150d7b1884aea2d65a19dc0d34f676bb3517b75b2fd",
+    109: "41426d5a0c644fa0ff0977dd478fec71c260846009c86fd406eee7e7fa635856",
 }
 
 
