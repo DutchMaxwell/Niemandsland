@@ -17,6 +17,7 @@
 
 pub mod cap;
 pub mod charge;
+pub mod close_in;
 pub mod close_route;
 pub mod cost;
 pub mod entry;
