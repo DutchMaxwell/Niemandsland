@@ -22,7 +22,7 @@
    "canonical_sha256": "7633f52655bacd5f8e5032cc313b56ec2b5e36b76e60c388fa00cdc638546a9d"
   }
  },
- "golden_sha256": "b3a57619c4d801a349910659b1c50ed469f432c3f7410cfd7f90e8141d27804c",
+ "golden_sha256": "4f993229b2fbf8ed442cafe19773ea17fb636804c6ff5ab154b3850407767eb8",
  "op_census": {
   "Add": 56,
   "Cast": 21,
@@ -60,8 +60,8 @@
  "default_domain": true,
  "nml_core_sha": "30bf4a97c094d11dfee48a15c85db3cc70a1fa7c",
  "verify": {
-  "leaves": 60,
-  "real_leaves": 48,
+  "leaves": 42,
+  "real_leaves": 30,
   "synthetic_leaves": 12,
   "members": 2,
   "intra_op_threads": 1,
@@ -94,5 +94,11 @@
   "why": "0.3.15 (#2063): the gf spell list follows the 3.6 books, so the Gauss Bots slot carries rating 1 instead of 3 and the displaced rule takes rating 3; two rule-bag rating columns (73, 79) of 14 real leaves moved. Leaves re-captured with the current core, only those two cells changed (units_mask, objs, objs_mask, terr and glob bit-identical on all 48; the 12 synthetic leaves untouched); expected values re-scored with onnxruntime 1.30.0 (CPU, 1 intra-op thread) on the SHIPPED stand-in (runs.run1.raw_sha256 unchanged); the same procedure reproduces the previous golden byte-identically (max abs 0.0) before the swap",
   "value_shift_vs_previous_golden_max_abs": 0.00105978548527,
   "member_shift_vs_previous_golden_max_abs": 0.0014562532
+ },
+ "regenerated_rollout": {
+  "date": "2026-12-01",
+  "why": "the imagined rollout stops at the opener's resolution (one boundary per candidate instead of an opener boundary plus a horizon tail), so acts_25 hands out one leaf per candidate: act0 13, act1 17. Leaves re-captured with this change's core over the two replayed acts (every leaf kept), projected to the v1 window (24 rows x 88 design fields + 2 zero pads), stored f32-exact; expected values re-scored with onnxruntime 1.31.0 (CPU, 1 intra-op thread, static batch 32) on the SHIPPED stand-in (runs.run1.raw_sha256 unchanged); the 12 synthetic leaves untouched. The same procedure on the previous core reproduces the previous golden exactly (all 48 real leaves bit-identical, values and member heads max abs 0.0) before the swap",
+  "real_leaves_before": 48,
+  "real_leaves_after": 30
  }
 }
