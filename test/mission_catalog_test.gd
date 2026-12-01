@@ -281,11 +281,17 @@ func test_the_rescue_is_the_attack_and_defend_carry_and_reserve_mission() -> voi
 	assert_that(MissionCatalog.marker_positions(m, style)).is_equal([Vector2.ZERO])
 
 
-## VIP Escort's player-facing text exists in English and German, and an unknown key names itself.
-func test_the_vip_texts_are_english_and_german() -> void:
-	assert_str(MissionCatalog.vip_text("pick", "en_US")).is_equal("Click the VIP's starting spot")
-	assert_str(MissionCatalog.vip_text("pick", "de_DE")).is_equal("Klicke auf den Startpunkt des VIP")
-	assert_str(MissionCatalog.vip_text("refused", "de")).contains("Randbänder")
-	assert_str(MissionCatalog.vip_text("set", "de") % ["P1", 3.0]).contains("3\"")
-	assert_str(MissionCatalog.vip_text("nope", "de")).is_equal("nope")
-	assert_str(MissionCatalog.vip_text("pick", "fr")).is_equal("Click the VIP's starting spot")
+## VIP Escort's player-facing text is English whatever the OS locale (maintainer decision 01.12.:
+## English only; red on main: German under de_DE), and an unknown key names itself.
+func test_the_vip_texts_are_english_under_a_german_locale() -> void:
+	var before := TranslationServer.get_locale()
+	TranslationServer.set_locale("de_DE")
+	var pick := MissionCatalog.vip_text("pick")
+	var refused := MissionCatalog.vip_text("refused")
+	var placed := MissionCatalog.vip_text("set") % ["P1", 3.0]
+	var unknown := MissionCatalog.vip_text("nope")
+	TranslationServer.set_locale(before)
+	assert_str(pick).is_equal("Click the VIP's starting spot")
+	assert_str(refused).is_equal("Click inside one of the shaded edge bands (6\")")
+	assert_str(placed).is_equal("Defender (P1) sets the VIP marker 3\" from its table edge")
+	assert_str(unknown).is_equal("nope")
