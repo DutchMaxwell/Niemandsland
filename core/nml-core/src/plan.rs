@@ -146,11 +146,8 @@ pub struct Pick {
     pub tree: Option<TreeTrace>,
     /// `deadline_us` on a pool pick — `Some` ONLY when the knob is set.
     pub deadline: Option<DeadlineTrace>,
-    /// grid-search step 9 — build index where the HAND rows end and the grid rows begin
-    /// (`scored.len()` after the prefilter). Equals `scored.len()` when the grid is off.
+    /// The number of scored rows (`scored.len()` after the prefilter), kept for the row writers.
     pub n_hand: usize,
-    /// grid-search step 9 — the grid-widening trace, `Some` ONLY on a pick the `grid_k` knob widened.
-    pub grid: Option<GridTrace>,
 }
 
 /// The `deadline_us` stamp of a pool pick: rollouts completed, whether the
@@ -168,37 +165,6 @@ pub struct DeadlineTrace {
     pub preselect_us: Option<u64>,
 }
 
-/// grid-search step 9 — the grid-widening trace, `Some` ONLY on a pick the `grid_k` knob widened.
-/// `units` widened (best, runner-up, then pool rank); `reachable` cells offered; `proposed` after
-/// the `propose_order` prefix; `deduped` landing duplicates; `landed_far` > 1" from every hand
-/// landing; `completed` priced by the leaf; `cut` pool already deadline-cut; `batches` leaf batches.
-#[derive(Debug, Clone, PartialEq)]
-pub struct GridTrace {
-    pub rows: Vec<GridRow>,
-    pub units: usize,
-    pub reachable: usize,
-    pub proposed: usize,
-    pub deduped: usize,
-    pub landed_far: usize,
-    pub completed: usize,
-    /// grid-search step 9 F3 — grid cells whose rollout DECLINED (`Err`) and were dropped so one bad
-    /// cell costs a row, not the whole act.
-    pub dropped: usize,
-    pub cut: bool,
-    pub batches: usize,
-}
-
-/// One widened grid row: build-order `idx` (>= `Pick::n_hand`), cell id, proposer `source`
-/// (0 = ring shell, 1 = uniform tail), rank in the proposal order, and the landing distance (in)
-/// from the hand landing it was derived from.
-#[derive(Debug, Clone, PartialEq)]
-pub struct GridRow {
-    pub idx: i64,
-    pub cell: u16,
-    pub source: u8,
-    pub rank: usize,
-    pub landing: f64,
-}
 
 /// NML-1165 R4 (DESIGN_value_net §7) — the LEAF VALUE seam. `Search::run`
 /// hands out EVERY leaf state it is about to price with the hand eval — the
@@ -262,11 +228,6 @@ pub struct PlanBend {
     /// switches the wall clock off — how a replay reproduces a deadline-cut
     /// record from its stamped `completed`, no clock needed.
     pub tree_budget: Option<i64>,
-    /// grid-search step 10 — the grid replay seam: `None` = the knob. `Some(n)`
-    /// forces the widen to price exactly n cells and switches the call-start
-    /// clock off — how a replay reproduces a deadline-cut grid decision from its
-    /// stamped `grid.completed` (the `tree_budget` precedent).
-    pub grid_budget: Option<usize>,
     /// Sleeps this many microseconds right after the root preselection (0 =
     /// never), so a red proof can make the preselection outlast an allowance
     /// deterministically (`deadline_after_preselect`).
@@ -282,7 +243,6 @@ impl Default for PlanBend {
             top_k_first: false,
             arb: ArbBend::default(),
             tree_budget: None,
-            grid_budget: None,
             preselect_delay_us: 0,
         }
     }
@@ -576,14 +536,6 @@ impl<'a> Search<'a> {
         if self.leaf_value_w != 0.0 && self.leaf_value.is_none() {
             return Err(Unsupported::LeafValueMissing);
         }
-        // grid-search step 9 — the grid knobs: the learned prior is declined until step 16, and the
-        // grid rows must be priced by the pool's own (opener) leaf, so a hookless search declines.
-        if self.roll.knobs.grid_proposer != 0 {
-            return Err(Unsupported::GridPriorMissing);
-        }
-        if self.roll.knobs.grid_k > 0 && self.leaf_value.is_none() {
-            return Err(Unsupported::GridNeedsOpenerLeaf);
-        }
         // The one-ply's `leaf_opener_only` leaf is priced before the rollout ever asks `reply_by_net`'s nested
         // search (rollout.rs, the early return ahead of `reply.take()`), so the pair would play as the opener leaf
         // alone under a reply-net label.
@@ -705,9 +657,6 @@ impl<'a> Search<'a> {
         let t0 = std::time::Instant::now();
         let deadline = (self.roll.knobs.deadline_us > 0)
             .then(|| t0 + std::time::Duration::from_micros(self.roll.knobs.deadline_us as u64));
-        // grid-search step 10 — the widened grid stops at THIS clock, the call-start one;
-        // `deadline_after_preselect` restarts the pool's clock below, never the grid's.
-        let call_deadline = deadline;
         self.admissible()?;
         let top_k = self.top_k();
         if top_k <= 0 {
@@ -722,7 +671,7 @@ impl<'a> Search<'a> {
         // F3b (candidate-budget) — the HAND prefilter can itself exceed the token
         // candidate budget (`tokens::build` refuses > `N_CAND` rows at the pyo3
         // boundary): a wide battle yields one row per unit, per objective, per
-        // edge. Cap the hand menu the same way the grid tail is capped — keep the
+        // edge. Cap the hand menu to the budget — keep the
         // top `N_CAND` by the SAME rank the sort uses, restore build order, and
         // renumber `idx` so the pool, the trace and `Pick::cands` stay aligned.
         // A menu that already fits is untouched (byte-identical).
@@ -882,15 +831,7 @@ impl<'a> Search<'a> {
                 runner_idx = pos_of[i] as i64;
             }
         }
-        // grid-search step 9 — widen the chosen units with reachable 1-inch cells (default off).
         let n_hand = scored.len();
-        let pool_cut = deadline_trace.as_ref().is_some_and(|d| d.cut);
-        let grid = if self.roll.knobs.grid_k > 0 {
-            self.widen(state, player, sc, &mut scored, &mut order, &mut pos_of, &mut pool, &mut rs,
-                       &mut best, &mut runner, &mut best_idx, &mut runner_idx, &mut last_leaf, pool_cut, call_deadline)?
-        } else {
-            None
-        };
         let (bi, brs) = best.expect("a non-empty scored array always yields a non-empty pool");
 
         // PHASE 5 — the stochastic arbitration (ai_planner.gd:231-265).
@@ -984,7 +925,6 @@ impl<'a> Search<'a> {
             cands: scored.iter().map(|r| r.cand.clone()).collect(),
             pool_completed,
             n_hand,
-            grid,
             tree: None,
             deadline: deadline_trace.map(|d| DeadlineTrace { elapsed_us: t0.elapsed().as_micros() as u64, ..d }),
         })
@@ -1050,257 +990,6 @@ impl<'a> Search<'a> {
         nested.run(st, opp, sc, None)
     }
 
-    /// grid-search step 9 — widen the chosen units with reachable 1-inch cells (priced by the pool's
-    /// own leaf); a deadline-cut pool is skipped and stamped (`cut: true`).
-    #[allow(clippy::too_many_arguments)]
-    fn widen(
-        &self, state: &State, player: i64, sc: &mut Scratch,
-        scored: &mut Vec<ScoredRow>, order: &mut Vec<usize>, pos_of: &mut Vec<usize>,
-        pool: &mut Vec<usize>, rs: &mut Vec<(i64, f64)>,
-        best: &mut Option<(usize, f64)>, runner: &mut Option<(usize, f64)>,
-        best_idx: &mut i64, runner_idx: &mut i64, last_leaf: &mut Option<State>, pool_cut: bool,
-        deadline: Option<std::time::Instant>,
-    ) -> Result<Option<GridTrace>, Unsupported> {
-        let empty = |cut: bool| Some(GridTrace { rows: Vec::new(), units: 0, reachable: 0, proposed: 0,
-            deduped: 0, landed_far: 0, completed: 0, dropped: 0, cut, batches: 0 });
-        if pool_cut {
-            return Ok(empty(true));
-        }
-        // grid-search step 10 — the replay seam: `grid_budget` (PlanBend override, else the header
-        // knob) forces the widen to price exactly n cells and switches the call-start clock off, so a
-        // deadline-cut decision replays identically from its stamped `grid.completed` (the
-        // `tree_budget` precedent).
-        let budget = self.bend.grid_budget.or_else(|| {
-            (self.roll.knobs.grid_budget > 0).then_some(self.roll.knobs.grid_budget)
-        });
-        let deadline = if budget.is_some() { None } else { deadline };
-        let Some(hook) = self.leaf_value else {
-            return Err(Unsupported::GridNeedsOpenerLeaf);
-        };
-        let (statics, terrain, fit, tuning, seams) = (self.roll.policy.statics, self.roll.policy.terrain,
-            self.roll.policy.fit, self.roll.policy.tuning, self.roll.policy.seams);
-        let owned = if self.roll.policy.reach.is_none() {
-            crate::sim::reach_index_for_state(state, terrain)
-        } else {
-            None
-        };
-        let Some(reach) = self.roll.policy.reach.or(owned.as_ref()) else { return Ok(empty(false)) };
-        let want = self.roll.knobs.grid_units.max(1);
-        let mut cand_idx: Vec<usize> = Vec::new();
-        cand_idx.push(best.as_ref().map_or(0, |&(i, _)| i));
-        if let Some(&(i, _)) = runner.as_ref() {
-            cand_idx.push(i);
-        }
-        cand_idx.extend(pool.iter().copied());
-        let mut units: Vec<usize> = Vec::new();
-        for i in cand_idx {
-            if units.len() >= want {
-                break;
-            }
-            let Some(&u) = state.roster.index.get(&scored[i].unit_key) else { continue };
-            if units.contains(&u) || state.shaken[u]
-                || crate::menu::holds_only(state, statics, u)
-                || crate::menu::cumbersome_at(state, statics, u)
-                || crate::menu::starts_incoherent(state, terrain, u, seams.rules_epoch)
-            {
-                continue;
-            }
-            units.push(u);
-        }
-        let mut hand_cells: Vec<u16> = Vec::new();
-        for row in scored.iter() {
-            if let Some(c) = row.cand.dest
-                .and_then(|d| crate::grid::cell_of(terrain, [d[0] as f32, d[1] as f32, d[2] as f32]))
-            {
-                hand_cells.push(c);
-            }
-        }
-        let nx = crate::grid::grid_nx(terrain);
-        let mut grid_rows: Vec<ScoredRow> = Vec::new();
-        let mut ends_of: Vec<Vec<State>> = Vec::new();
-        let mut meta: Vec<GridRow> = Vec::new();
-        let (mut reachable, mut proposed, mut deduped, mut landed_far, mut dropped) =
-            (0usize, 0usize, 0usize, 0usize, 0usize);
-        let n_hand = scored.len();
-        // grid-search step 10 — the ANYTIME clock, part 1: bound the ROLLOUT construction (one
-        // `rollout_of` per cell) at the call-start deadline too, so the expensive rollout work stops
-        // with the pricing below (batching off = today, no clock).
-        let batch = self.roll.knobs.grid_batch;
-        let mut cut = false;
-        'outer: for &u in &units {
-            let key = state.key(u).to_string();
-            let ps = state.positions[u].clone();
-            if ps.is_empty() {
-                continue;
-            }
-            let centre = crate::geom::centre(&ps);
-            let (adv, rush) = crate::sim::live_bands_of(statics, state, u);
-            for (kind, band) in [(crate::sim::ADVANCE, adv), (crate::sim::RUSH, rush)] {
-                let cells = crate::grid::reachable_cells(state, statics, terrain, reach, u, band);
-                reachable += cells.len();
-                let seed = crate::grid_order::grid_seed(state, u, kind);
-                let order_cells = crate::grid_order::propose_order(&cells, &hand_cells, seed, nx);
-                let mut seen: Vec<[f64; 3]> = scored.iter().filter_map(|r| r.cand.dest).collect();
-                for (rank, &(cell, source)) in order_cells.iter().enumerate().take(self.roll.knobs.grid_k) {
-                    // grid-search step 9 F3 — cap the widened rows so hand + grid stays under the
-                    // token candidate budget (N_CAND), leaving the usual headroom.
-                    if grid_rows.len() >= crate::tokens::N_CAND.saturating_sub(n_hand).saturating_sub(4) {
-                        break;
-                    }
-                    if batch > 0 && grid_rows.len().is_multiple_of(batch)
-                        && deadline.is_some_and(|d| std::time::Instant::now() >= d) {
-                        cut = true;
-                        break 'outer;
-                    }
-                    proposed += 1;
-                    let p = crate::grid::cell_centre(terrain, cell, centre[1]);
-                    let dest = [p[0] as f64, p[1] as f64, p[2] as f64];
-                    let (dx, dz) = (dest[0] - centre[0] as f64, dest[2] - centre[2] as f64);
-                    let moved: Vec<[f64; 3]> = ps.iter().map(|q| [q[0] + dx, q[1], q[2] + dz]).collect();
-                    if seen.iter().any(|d| (d[0] - dest[0]).abs() < 1e-6 && (d[2] - dest[2]).abs() < 1e-6) {
-                        deduped += 1;
-                        continue;
-                    }
-                    let mut cand = Candidate::new(&key, kind);
-                    cand.dest = Some(dest);
-                    if kind == crate::sim::ADVANCE && seams.moved_shoot {
-                        if let Some(e) = crate::menu::best_shoot_from(state, statics, u, &moved, sc, tuning) {
-                            // grid-search step 9 F1 — mirror the hand: the moved-cell LOS probe
-                            // rides ONLY under `shoot_los`; a wall otherwise keeps the row (the hand
-                            // never re-probes from the moved point), and a blocked line drops it.
-                            let blocked = tuning.shoot_los && terrain.is_valid() && terrain.los_blocked_at(
-                                crate::geom::centre(&moved), crate::geom::centre(&state.positions[e]),
-                                seams.rules_epoch);
-                            if blocked {
-                                continue;
-                            }
-                            cand.shoot = Some(state.key(e).to_string());
-                        }
-                    }
-                    let Ok(next) = self.roll.policy.resolve_root(state, &cand) else { continue };
-                    let s = score_with(&next, statics, player,
-                        &reply_threat_opts(statics, &next, player, seams.reply_opts()), fit);
-                    // grid-search step 9 F3 — one grid cell the recruiter cannot roll costs a ROW,
-                    // never the whole act: count it and move on.
-                    let ends = match self.rollout_of(state, &cand, player, sc) {
-                        Ok(e) => e,
-                        Err(_) => {
-                            dropped += 1;
-                            continue;
-                        }
-                    };
-                    let landing = (dest[0] - centre[0] as f64).hypot(dest[2] - centre[2] as f64) / crate::IN2M;
-                    let far = scored.iter().filter_map(|r| r.cand.dest)
-                        .all(|d| (dest[0] - d[0]).hypot(dest[2] - d[2]) / crate::IN2M > 1.0);
-                    if far {
-                        landed_far += 1;
-                    }
-                    seen.push(dest);
-                    meta.push(GridRow { idx: grid_rows.len() as i64, cell, source, rank, landing });
-                    grid_rows.push(ScoredRow { idx: scored.len() + grid_rows.len(), unit_key: key.clone(), cand, score: s });
-                    ends_of.push(ends);
-                }
-            }
-        }
-        // `grid_budget` forces the completed count: keep only the first `n` collected cells (the
-        // priority prefix) and stamp the cut, so the pick is the argmax over the hand plus that prefix.
-        if let Some(n) = budget {
-            if grid_rows.len() > n {
-                cut = true;
-            }
-            grid_rows.truncate(n);
-            ends_of.truncate(n);
-            meta.truncate(n);
-        }
-        // grid-search step 10 — price the collected cells in batches of `grid_batch` (0 = one batch,
-        // step 9's single leaf call). Before EACH batch check the call-start deadline: the batch's
-        // leaf call + blend are the per-cell cost, so a hit stops pricing; the collected-but-unpriced
-        // cells are dropped and never enter the ranking, and `completed` counts only priced cells.
-        let batch = self.roll.knobs.grid_batch;
-        let n = if batch == 0 { ends_of.len().max(1) } else { batch };
-        let mut priced = 0usize;
-        while priced < ends_of.len() {
-            if batch > 0 && deadline.is_some_and(|d| std::time::Instant::now() >= d) {
-                cut = true;
-                break;
-            }
-            let e = (priced + n).min(ends_of.len());
-            self.grid_price_batch(&grid_rows, &ends_of, priced, e, player, pool, rs, best, runner, last_leaf, hook)?;
-            priced = e;
-        }
-        let completed = priced;
-        grid_rows.truncate(completed);
-        meta.truncate(completed);
-        let batches = if batch == 0 { 1 } else { completed.div_ceil(n) };
-        for row in grid_rows {
-            scored.push(row);
-        }
-        *order = rank(scored, self.bend.idx_tiebreak);
-        pos_of.clear();
-        pos_of.resize(scored.len(), 0);
-        for (r, &i) in order.iter().enumerate() {
-            pos_of[i] = r;
-        }
-        *best_idx = pos_of[best.as_ref().expect("a widened pool still has a best").0] as i64;
-        *runner_idx = runner.as_ref().map_or(-1, |&(i, _)| pos_of[i] as i64);
-        Ok(Some(GridTrace { rows: meta, units: units.len(), reachable, proposed, deduped, landed_far,
-            completed, dropped, cut, batches }))
-    }
-
-    /// grid-search step 10 — price ONE batch `[from, to)` of the widened cells: one leaf call for
-    /// the batch, the per-cell blend (and the PREREG_C shuffle), then the best/runner update. The
-    /// `grid_batch` widen calls this per batch so the deadline can stop between them; `grid_batch` 0
-    /// calls it once and is byte-identical to step 9.
-    #[allow(clippy::too_many_arguments)]
-    fn grid_price_batch(
-        &self, grid_rows: &[ScoredRow], ends_of: &[Vec<State>], from: usize, to: usize, player: i64,
-        pool: &mut Vec<usize>, rs: &mut Vec<(i64, f64)>,
-        best: &mut Option<(usize, f64)>, runner: &mut Option<(usize, f64)>,
-        last_leaf: &mut Option<State>, hook: &dyn LeafValue,
-    ) -> Result<(), Unsupported> {
-        if from >= to {
-            return Ok(());
-        }
-        let mut vals: Vec<f64> = Vec::new();
-        if self.leaf_value_w != 0.0 {
-            let leaves: Vec<&State> = ends_of[from..to].iter().flatten().collect();
-            vals = hook.value(&leaves, player)?;
-            if vals.len() != leaves.len() {
-                return Err(Unsupported::LeafValue(vals.len(), leaves.len()));
-            }
-        }
-        let mut off = 0usize;
-        let mut cell_v: Vec<f64> = Vec::with_capacity(to - from);
-        for ends in &ends_of[from..to] {
-            let slice: &[f64] = if vals.is_empty() { &[] } else { &vals[off..] };
-            cell_v.push(self.roll.blend_score_leaf(ends, player, self.act.opener_seat, slice, self.leaf_value_w));
-            off += ends.len();
-        }
-        if self.roll.knobs.grid_shuffle != 0 && cell_v.len() > 1 {
-            let mut rng = GodotRng::new((self.roll.knobs.grid_shuffle as i64) ^ self.sig.unwrap_or(0));
-            for i in (1..cell_v.len()).rev() {
-                cell_v.swap(i, rng.randi_range(0, i as i64) as usize);
-            }
-        }
-        for (k, ends) in ends_of[from..to].iter().enumerate() {
-            let v = cell_v[k];
-            let i = grid_rows[from + k].idx;
-            let adj = v - self.roll.knobs.grid_margin;
-            pool.push(i);
-            rs.push((i as i64, v));
-            if best.as_ref().is_none_or(|&(_, b)| adj > b) {
-                *runner = *best;
-                *best = Some((i, v));
-                if let Some(e) = ends.last() {
-                    *last_leaf = Some(e.clone());
-                }
-            } else if runner.as_ref().is_none_or(|&(_, r)| adj > r) {
-                *runner = Some((i, v));
-            }
-        }
-        Ok(())
-    }
-
     /// The `deadline_us` fallback when the deadline hit before the first
     /// rollout: the prefilter's top row (deterministic, already scored,
     /// legal), valued at its prefilter score, with no rollout trace.
@@ -1330,7 +1019,6 @@ impl<'a> Search<'a> {
             cands: scored.iter().map(|r| r.cand.clone()).collect(),
             pool_completed: None,
             n_hand: scored.len(),
-            grid: None,
             tree: None,
             deadline: Some(DeadlineTrace {
                 completed: 0, cut: true, fallback: Some(fallback), elapsed_us: t0.elapsed().as_micros() as u64,
@@ -1423,7 +1111,6 @@ impl<'a> Search<'a> {
             cands: scored.iter().map(|r| r.cand.clone()).collect(),
             pool_completed: None,
             n_hand: scored.len(),
-            grid: None,
             tree: Some(trace),
             deadline: None,
         })
