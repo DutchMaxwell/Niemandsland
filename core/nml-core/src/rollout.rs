@@ -40,6 +40,9 @@ use crate::state::State;
 use crate::unit::UnitStatic;
 use crate::{geom, DISCOUNT};
 
+/// The leaf's hand-eval arm (`score::score_hand_variant` 4: the held-marker currency) with the presence
+/// term weighted by points — the shipped eval; the other arms stay as eval functions for the tools.
+pub const LEAF_EVAL_VARIANT: i64 = 4;
 /// `AiPlanner.ROLLOUT_HORIZON_ROUNDS` ai_planner.gd:280.
 pub const ROLLOUT_HORIZON_ROUNDS: i64 = 2;
 /// `AiPlanner.DEPTH_DISCOUNT` ai_planner.gd:400 — the same 0.5 the mission eval
@@ -213,11 +216,10 @@ impl<'a> Rollout<'a> {
         Ok(vec![cur])
     }
 
-    /// The reply volley a boundary is priced with. Knob `no_end_threat` (aifix
-    /// D5, default off): at the game-end boundary nobody shoots again (GF p.7),
-    /// so the boundary is priced with no incoming fire.
+    /// The reply volley the leaf is priced with: none at the game-end boundary (nobody shoots after
+    /// round `rounds_total`, GF p.7).
     fn end_threat(&self, end: &State, player: i64) -> Vec<f64> {
-        if self.knobs.no_end_threat && end.round >= end.rounds_total {
+        if end.round >= end.rounds_total {
             return Vec::new();
         }
         reply_threat_opts(self.statics(), end, player, self.policy.seams.reply_opts())
@@ -239,8 +241,7 @@ impl<'a> Rollout<'a> {
         let k = ends.len() - 1;
         let last = &ends[k];
         let incoming = self.end_threat(last, player);
-        let s = score_with_variant(last, self.statics(), player, &incoming, self.policy.fit,
-                                   self.knobs.eval_variant, self.knobs.strength_by_points);
+        let s = score_with_variant(last, self.statics(), player, &incoming, self.policy.fit, LEAF_EVAL_VARIANT, true);
         if vals.is_empty() { s } else { s + w * vals[k] }
     }
 }

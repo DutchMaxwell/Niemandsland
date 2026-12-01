@@ -112,7 +112,6 @@ func _same(a: Variant, b: Variant) -> bool:
 func test_the_shipped_header_carries_the_1724_1728_keys() -> void:
 	var k := _shipped()
 	assert_int(int(k.get("top_k", 0))).is_equal(128)
-	assert_int(int(k.get("eval_variant", 0))).is_equal(4)
 	for key in ["table_fidelity", "range_by_base_edge", "fire_in_range_only",
 			"casualties_bearers_last", "hero_counts_in_size", "reply_threat_by_speed",
 			"charge_needs_path", "fearless_roll_when_shaken"]:

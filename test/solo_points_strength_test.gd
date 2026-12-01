@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
-## Hand-planner games (no brain) stamp strength_by_points into the header knobs the live core reads (A/B NOT_WORSE,
-## 08.10.2026); a brain game gets it through the brain stamp; presets without the flag stamp nothing.
+## Points weighting is part of the core's one leaf eval, so no header carries strength_by_points any more - hand
+## planner, brain game, env switch or flagless preset alike. (The GDScript planner keeps its own points_strength.)
 
 
 func after_test() -> void:
@@ -54,42 +54,14 @@ func _knobs() -> Dictionary:
 	return AiActRecorder._header_line(state, Callable()).get("knobs", {})
 
 
-func test_hand_planner_v0_stamps_strength_by_points() -> void:
+func test_no_header_stamps_strength_by_points() -> void:
 	var solo: SoloController = auto_free(SoloController.new())
-	var diff := SoloDifficulty.for_grade("planner_v0")
-	assert_bool((diff.get("points_strength") == true)).is_true()
-	solo._apply_aifix(diff)
-	assert_bool(bool(_knobs().get("strength_by_points", false))).is_true()
-
-
-func test_env_zero_removes_the_key() -> void:
-	BattleSim._core_env = 0   # P4.D-66: pinned to the GDScript AI; with the core up the shipped brain and the Rust search decide
-	var solo: SoloController = auto_free(SoloController.new())
-	OS.set_environment("NML_POINTS", "0")
 	solo._apply_aifix(SoloDifficulty.for_grade("planner_v0"))
-	assert_bool(_knobs().has("strength_by_points")).is_false()
-
-
-func test_env_one_forces_the_key_on_a_flagless_preset() -> void:
-	var solo: SoloController = auto_free(SoloController.new())
+	assert_bool(_knobs().has("strength_by_points")).override_failure_message("hand planner").is_false()
 	OS.set_environment("NML_POINTS", "1")
 	solo._apply_aifix(SoloDifficulty.for_grade("nachtmahr"))
-	assert_bool(bool(_knobs().get("strength_by_points", false))).is_true()
-
-
-func test_nachtmahr_stamps_nothing() -> void:
-	var solo: SoloController = auto_free(SoloController.new())
-	var diff := SoloDifficulty.for_grade("nachtmahr")
-	assert_bool((diff.get("points_strength") == true)).is_false()
-	solo._apply_aifix(diff)
-	assert_bool(_knobs().has("strength_by_points")).is_false()
-
-
-func test_brain_wired_stamps_through_the_brain_path_not_the_hand_path() -> void:
-	var solo := _brain_wired_solo()
-	var diff := SoloDifficulty.for_grade("planner_v0")
-	assert_bool(solo._points_strength_on(diff)).is_false()
-	solo._apply_aifix(diff)
-	assert_bool(AiPlanner.points_strength).is_false()
-	assert_bool(bool(AiPlanner.brain_knob_stamp().get("strength_by_points", false))).is_true()
-	assert_bool(bool(_knobs().get("strength_by_points", false))).is_true()
+	assert_bool(_knobs().has("strength_by_points")).override_failure_message("env forced on").is_false()
+	var wired := _brain_wired_solo()
+	wired._apply_aifix(SoloDifficulty.for_grade("planner_v0"))
+	assert_bool(AiPlanner.brain_knob_stamp().has("strength_by_points")).override_failure_message("brain stamp").is_false()
+	assert_bool(_knobs().has("strength_by_points")).override_failure_message("brain wired").is_false()

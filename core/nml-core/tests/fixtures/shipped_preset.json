@@ -6,7 +6,6 @@
  "dangerous_end_morale": true,
  "dice": "table",
  "engage_fold": true,
- "eval_variant": 4,
  "fearless_roll_when_shaken": true,
  "fire_in_range_only": true,
  "hero_attach": true,
@@ -15,7 +14,6 @@
  "menu_all_targets": 3,
  "menu_wide": true,
  "morale_by_probability": true,
- "no_end_threat": true,
  "playout_margin": 0.02,
  "playout_rich": true,
  "range_by_base_edge": true,
@@ -27,7 +25,6 @@
  "rule_vocab_version": 9,
  "seam_cast": false,
  "seam_spacing": true,
- "strength_by_points": true,
  "table_fidelity": true,
  "top_k": 128
 }

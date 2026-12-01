@@ -32,15 +32,15 @@ def _run(monkeypatch, tmp_path, *extra):
 
 
 def test_without_the_flags_the_reference_seat_has_no_bundle(monkeypatch, tmp_path):
-    kw, pre = _run(monkeypatch, tmp_path, "--preset", "afpoints_p1")
-    assert kw["knob_overrides"] == selfplay.KNOB_PRESETS["afpoints_p1"]
+    kw, pre = _run(monkeypatch, tmp_path, "--preset", "charge_path")
+    assert kw["knob_overrides"] == selfplay.KNOB_PRESETS["charge_path"]
     assert "knob_overrides_other" not in kw
-    assert pre["knobs_by_seat"] == {"p1": selfplay.KNOB_PRESETS["afpoints_p1"]}
+    assert pre["knobs_by_seat"] == {"p1": selfplay.KNOB_PRESETS["charge_path"]}
 
 
 def test_a_base_preset_reaches_both_seats_and_the_stamp(monkeypatch, tmp_path):
-    base, cand = selfplay.KNOB_PRESETS["aifix_all"], selfplay.KNOB_PRESETS["afpoints_p1"]
-    kw, pre = _run(monkeypatch, tmp_path, "--base-preset", "aifix_all", "--preset", "afpoints_p1")
+    base, cand = selfplay.KNOB_PRESETS["aifix_all"], selfplay.KNOB_PRESETS["charge_path"]
+    kw, pre = _run(monkeypatch, tmp_path, "--base-preset", "aifix_all", "--preset", "charge_path")
     assert kw["knob_override_player"] == 1
     assert kw["knob_overrides"] == {**base, **cand}
     assert kw["knob_overrides_other"] == base

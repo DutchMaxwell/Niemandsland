@@ -87,8 +87,8 @@ def test_pool_value_fn_none_is_the_old_call():
 
 
 def _crafted(core, act):
-    """The default rollout's pool, plus which pooled row the hand value ranks
-    WORST -- the contrast candidate a value-net re-rank would have to name."""
+    """The default rollout's pool, plus a pooled row the hand search did not pick -- the contrast
+    candidate a value-net re-rank would have to name."""
     state = core.state_of(act["state"])
     base = core.plan_with_rollout(state, act["player"], sp.TRAINER_STATICS, cands=True)
     if not base["used"]:
@@ -96,12 +96,13 @@ def _crafted(core, act):
     pool_idx = base["trace"]["pool_idx"]
     if len(pool_idx) < 2:
         return None
-    hand_rs = [e["rs"] for e in base["trace"]["rs"]]
-    best_j = max(range(len(pool_idx)), key=lambda j: hand_rs[j])
-    worst_j = min(range(len(pool_idx)), key=lambda j: hand_rs[j])
-    if worst_j == best_j:
-        return None  # every pooled row ties on hand value -- no contrast
-    return state, base, pool_idx, worst_j
+    # The contrast row: the last pooled row that is not the hand pick. (The shipped leaf eval prices the
+    # held-marker share, which ties every row of this marker-distant fixture, so "the row the hand likes
+    # least" is not defined here.)
+    others = [j for j in range(len(pool_idx)) if base["trace"]["cands"][pool_idx[j]] != base["action"]]
+    if not others:
+        return None
+    return state, base, pool_idx, others[-1]
 
 
 def test_pool_value_fn_hook_makes_the_seat_pick_its_worst_hand_row():

@@ -160,8 +160,8 @@ def test_the_live_leaf_batch_rides_the_banked_board_and_moves_no_default_game():
 
 
 def test_crafted_leaf_value_carries_the_pick_at_w_one():
-    """A value that favours the leaves of the pool row the HAND rollout likes
-    LEAST makes the search play that row instead."""
+    """A value that favours the leaves of a pool row the HAND search did not pick
+    makes the search play that row instead."""
     core, acts = _acts()
     checked = 0
     for act in acts:
@@ -170,12 +170,13 @@ def test_crafted_leaf_value_carries_the_pick_at_w_one():
         if not base["used"]:
             continue
         pool_idx = base["trace"]["pool_idx"]
-        hand_rs = [e["rs"] for e in base["trace"]["rs"]]
-        if len(pool_idx) < 2 or min(hand_rs) == max(hand_rs):
+        # The target: the last pooled row that is not the hand pick. (The shipped leaf eval prices the
+        # held-marker share, which ties every row of these marker-distant fixtures, so "the row the hand
+        # likes least" is not defined here; any row the hand did not pick makes the contrast.)
+        others = [j for j in range(len(pool_idx)) if base["trace"]["cands"][pool_idx[j]] != base["action"]]
+        if len(pool_idx) < 2 or not others:
             continue
-        worst = min(range(len(pool_idx)), key=lambda j: hand_rs[j])
-        if worst == max(range(len(pool_idx)), key=lambda j: hand_rs[j]):
-            continue
+        worst = others[-1]
         size = {"n": 0}
 
         def probe(leaves, side, size=size):

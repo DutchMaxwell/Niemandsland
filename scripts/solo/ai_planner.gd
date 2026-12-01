@@ -581,7 +581,7 @@ static var brain_knobs := false
 static func brain_knob_stamp() -> Dictionary:
 	if not brain_knobs:
 		return {}
-	return {"menu_all_targets": 3, "menu_advance_obj_shoot": true, "strength_by_points": true}
+	return {"menu_all_targets": 3, "menu_advance_obj_shoot": true}
 
 
 ## Core knob leaf_opener_only (plain.rs knobs_of): the search rollout stops after the opener. Own flag, not part of the
