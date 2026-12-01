@@ -1,0 +1,162 @@
+//! The route and the ground of one model's own move, for the charge close-in (GF / AoF 3.6 Charge Moves: each charging
+//! model into base contact, or as close as possible; the next step places them): may a model of radius `r` stand at a spot (on the
+//! board, clear of every base and wall, not on a house, not on forbidden ground), and how long is its shortest clear path
+//! from an origin - straight, else over a visibility graph of waypoints round wall ends and bases (Dijkstra). All inches,
+//! f64; walls as segments, bases as discs. Pure: nothing here moves a model.
+
+use super::form::{components_r, max_edge_spread_r};
+use super::geom2::{seg_seg_distance, V2};
+use crate::terrain::{self, Terrain};
+use crate::IN2M;
+
+/// Largest true overlap tolerated against another base (inches).
+pub const OVERLAP_TOL_IN: f64 = 0.001;
+/// A route's clearance from a wall, beyond the base radius (inches).
+pub const WALL_CLEAR_IN: f64 = 0.001 / IN2M;
+/// Ground the route samples for terrain, inches.
+pub const TERRAIN_STEP_IN: f64 = 0.5;
+/// Waypoints stand at least this far outside a wall end or a base (inches).
+pub const WAY_CLEAR_IN: f64 = 0.05;
+/// Waypoints per wall end or base.
+pub const WAY_BEARINGS: usize = 8;
+
+/// A wall segment, inches.
+pub type Seg = [[f64; 2]; 2];
+
+/// One base on the board: centre and radius, inches.
+#[derive(Clone, Copy, Debug)]
+pub struct Disc {
+    pub c: [f64; 2],
+    pub r: f64,
+}
+
+/// A world position (metres) in the board's inch frame.
+pub fn inch(p: [f64; 3]) -> [f64; 2] {
+    [p[0] / IN2M, p[2] / IN2M]
+}
+
+pub fn dist(a: [f64; 2], b: [f64; 2]) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+pub fn v2(a: [f64; 2]) -> V2 {
+    [a[0] as f32, a[1] as f32]
+}
+
+/// Distance from `p` to the segment `a`-`b`, f64.
+pub fn pseg(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let ab = [b[0] - a[0], b[1] - a[1]];
+    let l2 = ab[0] * ab[0] + ab[1] * ab[1];
+    let t = if l2 <= 0.0 { 0.0 } else { (((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1]) / l2).clamp(0.0, 1.0) };
+    dist(p, [a[0] + ab[0] * t, a[1] + ab[1] * t])
+}
+
+/// The ground one unit moves over: the board, and what the unit may cross.
+pub struct Ground<'a> {
+    pub t: &'a Terrain,
+    /// Flying: walls and terrain do not stop the route (a flier still may not END on a house).
+    pub flying: bool,
+    /// The unit's move is already held to the 6" Difficult cap: Difficult ground may be entered.
+    pub difficult_ok: bool,
+}
+
+impl Ground<'_> {
+    /// May a base of radius `r` stand at `c`: on the board (`half` = half the table), clear of every disc and wall, not on
+    /// a house, and (a walker) not on forbidden ground?
+    pub fn spot_legal(&self, c: [f64; 2], r: f64, discs: &[Disc], walls: &[Seg], houses: &[Seg], half: [f64; 2]) -> bool {
+        let off = |w: &Seg| pseg(c, w[0], w[1]) < r + WALL_CLEAR_IN;
+        c[0].abs() <= half[0] - r && c[1].abs() <= half[1] - r && !discs.iter().any(|o| dist(c, o.c) - o.r - r < -OVERLAP_TOL_IN)
+            && !walls.iter().any(off) && !self.t.solid_at(c[0], c[1]) && !houses.iter().any(off) && (self.flying || self.ground_ok(c))
+    }
+
+    /// Not Dangerous ground, not a container, and Difficult ground only while the unit is held to its cap.
+    pub fn ground_ok(&self, c: [f64; 2]) -> bool {
+        let ty = self.t.type_at([(c[0] * IN2M) as f32, 0.0, (c[1] * IN2M) as f32]);
+        !(ty == terrain::DANGEROUS || ty == terrain::CONTAINER || (terrain::is_difficult(ty) && !self.difficult_ok))
+    }
+
+    /// A leg is clear: no wall within the radius, no disc crossed (a disc the start already touches - a packed formation -
+    /// does not block leaving it), and a walker's ground allowed every `TERRAIN_STEP_IN` along it.
+    pub fn leg_clear(&self, a: [f64; 2], b: [f64; 2], r: f64, discs: &[Disc], walls: &[Seg]) -> bool {
+        if walls.iter().any(|w| seg_seg_distance(v2(a), v2(b), v2(w[0]), v2(w[1])) < r + WALL_CLEAR_IN)
+            || discs.iter().any(|o| dist(a, o.c) - o.r - r > -OVERLAP_TOL_IN && pseg(o.c, a, b) - o.r - r < -OVERLAP_TOL_IN) {
+            return false;
+        }
+        let steps = (dist(a, b) / TERRAIN_STEP_IN).ceil().max(1.0) as usize;
+        self.flying || (1..=steps).all(|k| {
+            let f = k as f64 / steps as f64;
+            self.ground_ok([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f])
+        })
+    }
+
+    /// The route's length from `p` to `c`: straight when clear, else over the mover's waypoint graph (`router`, built on
+    /// first use and kept: its discs and walls do not move); `None` when no route fits `budget`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn route_len(&self, router: &mut Option<Router>, p: [f64; 2], c: [f64; 2], r: f64, budget: f64, discs: &[Disc], walls: &[Seg],
+        half: [f64; 2]) -> Option<f64> {
+        let straight = dist(p, c);
+        if straight <= budget && self.leg_clear(p, c, r, discs, walls) { return Some(straight); }
+        let g = router.get_or_insert_with(|| self.router(p, r, budget, discs, walls, half));
+        let mut best: Option<f64> = None;
+        for (k, w) in g.nodes.iter().enumerate() {
+            let len = g.d[k] + dist(*w, c);
+            if len.is_finite() && len <= budget && best.is_none_or(|b| len < b) && self.leg_clear(*w, c, r, discs, walls) {
+                best = Some(len);
+            }
+        }
+        best
+    }
+
+    /// The waypoint graph of one mover from `p`: `WAY_BEARINGS` points round every wall end and every disc within reach, on
+    /// a ring far enough out that the leg between two neighbours still clears what it circles (a chord dips to
+    /// `cos(pi / WAY_BEARINGS)` of the radius), kept when within `budget` of `p` and standing clear; `d` = the shortest
+    /// clear path to each (Dijkstra; a leg is checked only when it would improve a node inside the budget).
+    pub fn router(&self, p: [f64; 2], r: f64, budget: f64, discs: &[Disc], walls: &[Seg], half: [f64; 2]) -> Router {
+        let ring = |inner: f64| inner / (std::f64::consts::PI / WAY_BEARINGS as f64).cos() + WAY_CLEAR_IN;
+        let mut hubs: Vec<([f64; 2], f64)> = Vec::new();
+        for e in walls.iter().flat_map(|w| [w[0], w[1]]) {
+            if dist(p, e) <= budget + r + WAY_CLEAR_IN && !hubs.iter().any(|q| dist(q.0, e) < 1e-6) {
+                hubs.push((e, ring(r + WALL_CLEAR_IN)));
+            }
+        }
+        hubs.extend(discs.iter().filter(|o| dist(p, o.c) <= budget + o.r + r + WAY_CLEAR_IN).map(|o| (o.c, ring(o.r + r))));
+        let step = std::f64::consts::TAU / WAY_BEARINGS as f64;
+        let mut nodes: Vec<[f64; 2]> = hubs.iter()
+            .flat_map(|(c, rad)| (0..WAY_BEARINGS).map(move |k| [c[0] + rad * (k as f64 * step).cos(), c[1] + rad * (k as f64 * step).sin()]))
+            .collect();
+        nodes.retain(|w| dist(p, *w) <= budget && w[0].abs() <= half[0] - r && w[1].abs() <= half[1] - r
+            && !discs.iter().any(|o| dist(*w, o.c) - o.r - r < -OVERLAP_TOL_IN) && !walls.iter().any(|s| pseg(*w, s[0], s[1]) < r + WALL_CLEAR_IN));
+        let n = nodes.len();
+        let mut d: Vec<f64> = nodes.iter()
+            .map(|w| if dist(p, *w) <= budget && self.leg_clear(p, *w, r, discs, walls) { dist(p, *w) } else { f64::INFINITY }).collect();
+        let mut done = vec![false; n];
+        while let Some(i) = (0..n).filter(|&k| !done[k] && d[k].is_finite()).min_by(|&a, &b| d[a].total_cmp(&d[b]).then(a.cmp(&b))) {
+            done[i] = true;
+            for j in 0..n {
+                let l = d[i] + dist(nodes[i], nodes[j]);
+                if !done[j] && l < d[j] && l <= budget && self.leg_clear(nodes[i], nodes[j], r, discs, walls) {
+                    d[j] = l;
+                }
+            }
+        }
+        Router { nodes, d }
+    }
+}
+
+/// One mover's waypoint graph (`Ground::router`): the waypoints and the shortest clear path from the origin to each.
+pub struct Router {
+    pub nodes: Vec<[f64; 2]>,
+    pub d: Vec<f64>,
+}
+
+/// How many pieces the unit's chain falls into (1" links, base edge to base edge).
+pub fn split_count(pos: &[[f64; 2]], radii: &[f64]) -> usize {
+    components_r(&pos.iter().map(|q| v2(*q)).collect::<Vec<V2>>(), radii).len()
+}
+
+/// The chain's spread: within `chain_in`, or no wider than it already was (`before`).
+pub fn spread_ok(chain_in: f64, trial: &[[f64; 2]], radii: &[f64], before: &[[f64; 2]]) -> bool {
+    let spread = |q: &[[f64; 2]]| max_edge_spread_r(&q.iter().map(|x| v2(*x)).collect::<Vec<V2>>(), radii);
+    let s = spread(trial);
+    s <= chain_in + 1e-6 || s <= spread(before) + 1e-6
+}

@@ -5,9 +5,19 @@ behaviour; every later cleanup step must leave all six digests unchanged. The ha
 (CI has no net); the 200-game proof with the shipped net runs beside it.
 
 Same lists and board as the Firefight golden G9; one board, six deploy / play / dice streams. A retired knob in the
-bundle is ignored with a log line, so the bundle stays the one the games were recorded with."""
+bundle is ignored with a log line, so the bundle stays the one the games were recorded with.
+
+The digest leaves out ONE field by name: `planner_positions[*].fork`, the trainer's fork sidecar. Its playouts run on
+the harness's base core, whose header never carries the seat bundle - a core that does not exist in a real game - so
+it is trainer data, not the shipped path. Every other field of the result stays covered (re-pinned once for this).
+
+The harness's base core is the one that RESOLVES every activation; a real game has one core, and its header carries the
+shipped bundle. So the base core here carries the bundle too (`TRAINER_KNOBS` overlaid for the game), not only the two
+seat cores - otherwise the golden would guard a resolver with the shipped imagination off, which no game runs.
+"""
 import sys
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -42,20 +52,39 @@ SHIPPED_BUNDLE = {
     "strength_by_points": True,
 }
 DIGESTS = {
-    11: "14422bc370797d433eab2e35eaf7969f839470b80262cc57db5d6c65d00d1189",
-    12: "427549128d6eaa374b93b11553827fde16c9f38ad8a6f88bdc77606eb6fcbb30",
-    13: "86fcb9fa3cad5d7c8e781cf094eada39b7fb2dee9b54b369013db99f8ed52bb8",
-    14: "e639ddd0a7bc6611c76d4642ffeba190474ed5609858ecf5330f4d96d2ff9fb5",
-    15: "973848f3ec012a28ad15c79a7b6293ae5db432680b3784754b75f2bb269d3863",
-    16: "f87a7a8a2a08ed7c4eb20e6032146b66452254d95f274e8e9fd62c3c42bb16a9",
+    11: "0c67d3d60e5c11468afdbdb96b187412a4fc473cf0dea30f497fae0b0cb4f370",
+    12: "f9ae017fde65de78153cd5572dbe79b36bef57faef984211d852fcdb0752c231",
+    13: "2caddc8775f7e24107aa5692414e731f72ab5b66533ec85ce39758a66dc408ba",
+    14: "071ea0ae44e6ffc1a95f209a6a3bf796092351e136160adb1d7dbf942b5b22d8",
+    15: "3905e11596630ed938b55fabc98c37ad253617df89b7e28279922c56915422ec",
+    16: "3950433f166dd7a37a5c5ebb9116c64c98a9010aba9f48395ff53a10fb09734a",
 }
+
+
+def _play(stream):
+    with mock.patch.dict(sp.TRAINER_KNOBS, SHIPPED_BUNDLE):
+        return sp.play_game(1, FIX / "goldtest_alpha_400.json", FIX / "goldtest_beta_400.json", REPO, FIX,
+                            rules_epoch=EPOCH, deploy_seed=stream, play_seed=stream, dice_seed=stream,
+                            knob_override_player=1, knob_overrides=dict(SHIPPED_BUNDLE),
+                            knob_overrides_other=dict(SHIPPED_BUNDLE), **GRADE)
+
+
+def _shipped_digest(res):
+    """`result_digest` without the trainer's fork sidecar (`planner_positions[*].fork`), every other field kept."""
+    kept = [{k: v for k, v in row.items() if k != "fork"} for row in res["planner_positions"]]
+    return sp.result_digest(dict(res, planner_positions=kept))
 
 
 @pytest.mark.parametrize("stream", sorted(DIGESTS))
 def test_a_shipped_preset_game_plays_as_pinned(stream):
-    res = sp.play_game(1, FIX / "goldtest_alpha_400.json", FIX / "goldtest_beta_400.json", REPO, FIX,
-                       rules_epoch=EPOCH, deploy_seed=stream, play_seed=stream, dice_seed=stream,
-                       knob_override_player=1, knob_overrides=dict(SHIPPED_BUNDLE),
-                       knob_overrides_other=dict(SHIPPED_BUNDLE), **GRADE)
+    res = _play(stream)
     assert res["rounds_played"] == 4
-    assert sp.result_digest(res) == DIGESTS[stream]
+    assert _shipped_digest(res) == DIGESTS[stream]
+
+
+def test_a_changed_decision_moves_the_digest():
+    """The exclusion is narrow: one recorded decision changed and the digest no longer matches."""
+    res = _play(11)
+    assert _shipped_digest(res) == DIGESTS[11]
+    res["planner_positions"][0] = dict(res["planner_positions"][0], unit="not_the_unit_that_moved")
+    assert _shipped_digest(res) != DIGESTS[11]
