@@ -201,19 +201,12 @@ use super::*;
         let rigid = resolve_on_board(&statics, &st, &adv.action(), &t, Seams::default()).unwrap();
         let routed = resolve_on_board(&statics, &st, &adv.action(), &t, Seams { movement: true, ..Seams::default() })
             .unwrap();
-        let policy = |route_root: bool| {
-            let knobs = crate::acts::Knobs { movement: true, route_root, ..Default::default() };
-            let (seams, root) = crate::plan::route_root_seams(&knobs, crate::plan::seams_of(&knobs));
-            let mut p = crate::playout::Policy::new(&statics, &t, seams);
-            p.root_seams = root;
-            p
-        };
-        let on = policy(true);
+        let knobs = crate::acts::Knobs { movement: true, ..Default::default() };
+        let (seams, root) = crate::plan::route_root_seams(crate::plan::seams_of(&knobs));
+        let mut on = crate::playout::Policy::new(&statics, &t, seams);
+        on.root_seams = root;
         assert_eq!(on.resolve(&st, &adv).unwrap().positions, rigid.positions);
         assert_eq!(on.resolve_root(&st, &adv).unwrap().positions, routed.positions);
-        let off = policy(false);
-        assert_eq!(off.resolve(&st, &adv).unwrap().positions, routed.positions);
-        assert_eq!(off.resolve_root(&st, &adv).unwrap().positions, routed.positions);
     }
 
     /// NML-1152 B14 step 1 — the table RECORDS the Bounding die, the twin

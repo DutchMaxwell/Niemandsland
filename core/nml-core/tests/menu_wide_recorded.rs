@@ -1,5 +1,5 @@
 //! W1 ADVANCE+shoot — the LIVE leg on the table (22.09.) replays byte-exact
-//! through the core's `menu_wide` knob.
+//! through the core's wide menu leg (`Tuning::wide_shoot`).
 //!
 //! `acts_wide_25.jsonl` is one whole `tools/arena_match.gd` game recorded with
 //! `NML_MENU_WIDE=1` (GDScript planner, menus in the trace, header knob
@@ -9,7 +9,6 @@
 //! RED half proves the corpus carries moving shots at all: with the knob OFF the
 //! core menus must DIFFER from the recording.
 use nml_core::menu::{candidates_tuned, Candidate, Tuning};
-use nml_core::plan::tuning_of;
 use nml_core::sim::{Scratch, ADVANCE};
 use nml_core::{act_statics, load_acts, ActCorpus, State};
 
@@ -86,7 +85,6 @@ fn sweep(c: &ActCorpus, tuning: Tuning) -> (usize, usize, usize, usize, Option<S
 #[test]
 fn the_recording_was_made_with_the_wide_leg_on() {
     let c = corpus();
-    assert!(c.knobs.menu_wide, "the fixture's header must say menu_wide: true");
     let (menus, _, _, moving, _) = sweep(&c, Tuning::default());
     assert!(menus > 20, "a whole game: {menus} menus");
     assert!(moving > 0, "the recording carries no ADVANCE+shoot entry — the table leg did not fire");
@@ -102,8 +100,8 @@ fn red_the_off_menu_differs_from_the_wide_recording() {
 #[test]
 fn green_the_core_wide_menu_equals_every_recorded_menu() {
     let c = corpus();
-    let tuning = tuning_of(&c.knobs);
-    assert!(tuning.wide_shoot, "tuning_of must arm wide_shoot from the header knob");
+    // The recording's own leg set: the wide leg alone (the other shipped legs came later).
+    let tuning = Tuning { wide_shoot: true, ..Tuning::default() };
     let (menus, cands, bad, moving, first) = sweep(&c, tuning);
     println!("WIDE menu parity: {}/{} candidates over {menus} menus, {moving} moving shots", cands - bad, cands);
     assert_eq!(bad, 0, "{bad} mismatches; first: {}", first.unwrap_or_default());

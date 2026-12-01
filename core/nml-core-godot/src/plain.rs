@@ -1160,13 +1160,6 @@ pub fn knobs_of(d: &VarDictionary) -> Knobs {
         // `los_pairs` at all — the knob exists for the Godot-free trainer,
         // whose twin (tools/core_selfplay.gd) is the other way round.
         los_model: dflag(d, "los_model"),
-        // W1. A MENU knob, not a seam: it widens what the
-        // search may choose and changes no resolve. No recorder writes the key,
-        // so an absent one answers `Knobs::default()` — OFF, the menu every
-        // recorded corpus carries.
-        menu_wide: dflag(d, "menu_wide"),
-        // W1, the resolve half alone — only a per-seat trainer ever writes it.
-        moved_shoot: dflag(d, "moved_shoot"),
         // NML-1073 M5 D1-B4b/BUG-3. The recorder NOW writes this key
         // (act_recorder.gd `_header_line`, from `BattleSim.hero_fold_enabled()`),
         // so an in-game seam under the `hero_fold` knob folds the joined hero
@@ -1193,8 +1186,6 @@ pub fn knobs_of(d: &VarDictionary) -> Knobs {
         // absent (every corpus) = `Knobs::default()` = OFF, so the non-charge arm
         // follows `movement` unless a gate writes this key.
         move_rigid: d.get("move_rigid").map(|v| flag(&v)).unwrap_or(dflt.move_rigid),
-        // `Knobs::route_root`, a search knob: absent (every header today) = OFF.
-        route_root: d.get("route_root").map(|v| flag(&v)).unwrap_or(dflt.route_root),
         // NML-1073 M5 D1-B8. Not a seam: the p.12 test belongs to `dice="table"`
         // and defaults ON. Absent (every corpus) = `Knobs::default()` = true, and
         // a gate that writes `false` gets the RED reading.
@@ -1261,9 +1252,6 @@ pub fn knobs_of(d: &VarDictionary) -> Knobs {
         // (`AiActRecorder._header_line`) carries `books`, and `set_game_header`
         // stamps the flag from that, the rule `acts::header_of` applies.
         bands_prefolded: dflag(d, "bands_prefolded"),
-        menu_all_targets: dint(d, "menu_all_targets", 0).max(0) as usize,
-        menu_advance_obj_shoot: d.get("menu_advance_obj_shoot").map(|v| flag(&v)).unwrap_or(false),
-        charge_needs_path: d.get("charge_needs_path").map(|v| flag(&v)).unwrap_or(false),
         pool_wall_ms: dint(d, "pool_wall_ms", dflt.pool_wall_ms),
         deadline_us: dint(d, "deadline_us", dflt.deadline_us),
         // Stage-0 amendment A3, a lab knob: absent (every shipped header) = OFF.

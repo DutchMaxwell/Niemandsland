@@ -16,7 +16,7 @@ FIX = Path(__file__).resolve().parent / "fixtures" / "ff_g9"
 EPOCH = 103
 #: unknown_rules allowed only with a ticket id; these lists carry no unknown name today.
 ALLOWED_UNKNOWN: dict[str, str] = {}
-DIGEST = "e0c2e8f3949a5b7f60b07085778572039693e815dfab23cf7d84897d3f78c139"
+DIGEST = "7e4ddee46435d59187f22e06cdcf07ab6f6f30790ff8312b660481a13b0e9e69"
 
 
 def test_g9_a_400_pt_firefight_game_plays_as_pinned(monkeypatch):

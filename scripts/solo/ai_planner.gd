@@ -571,17 +571,9 @@ static var opener_seat := false
 ## next-round opener is the side that finished activating first (GF p.7), not
 ## the side with fewer alive units.
 static var opener_by_finish := false
-## Shipped-brain header knobs (T2b menu_open BETTER on Erlkoenig, 08.10.2026):
-## set per pick by SoloController._apply_aifix; `_header_line` merges `brain_knob_stamp()` into the header knobs.
+## Shipped-brain flag (T2b menu_open BETTER on Erlkoenig, 08.10.2026), set per pick by SoloController._apply_aifix.
+## The menu legs it once stamped are the core's own menu now; the flag stays for the GDScript side.
 static var brain_knobs := false
-
-
-## The two keys plain.rs `knobs_of` reads (Python KNOB_PRESETS menu_open); {} when off, so a
-## hand-planner game writes exactly the keys it wrote before.
-static func brain_knob_stamp() -> Dictionary:
-	if not brain_knobs:
-		return {}
-	return {"menu_all_targets": 3, "menu_advance_obj_shoot": true}
 
 
 ## Core knob leaf_opener_only (plain.rs knobs_of): the search rollout stops after the opener. Own flag, not part of the
@@ -625,7 +617,7 @@ static func table_fidelity_stamp() -> Dictionary:
 		return {}
 	return {"table_fidelity": true, "range_by_base_edge": true, "fire_in_range_only": true,
 		"casualties_bearers_last": true, "hero_counts_in_size": true, "reply_threat_by_speed": true,
-		"charge_needs_path": true, "fearless_roll_when_shaken": true}
+		"fearless_roll_when_shaken": true}
 static var _seat_env := -1   # research seam: NML_SEAT_DEPTH off/on/inv retunes the vote (lazy env)
 
 

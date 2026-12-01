@@ -354,12 +354,11 @@ func test_begin_and_finish_write_header_and_act_line() -> void:
 	# default is still "expected" (selfplay.py DICE_MODES). Without this a reader cannot
 	# tell an expected-value corpus from a real-dice one.
 	assert_str(str((header["knobs"] as Dictionary).get("dice", ""))).is_equal("table")
-	# The W1 menu leg rides the header (menu_wide ON since 22.09., confirmation +4.70 [+2.77, +6.83]);
-	# the holder leg and the advance / rush widths are not core knobs any more, so they are not stamped.
-	assert_bool((header["knobs"] as Dictionary).has("menu_wide")).is_true()
-	assert_bool(bool((header["knobs"] as Dictionary)["menu_wide"])).is_equal(AiPlanner.menu_wide_on())
+	# The shipped menu (the W1 leg on since 22.09., confirmation +4.70 [+2.77, +6.83]) is the core's own
+	# menu now; no menu switch is a core knob any more, so none is stamped.
 	assert_bool(AiPlanner.menu_wide_on()).is_true()
-	for gone in ["menu_holders", "menu_advance_k", "playout_rush_k"]:
+	for gone in ["menu_wide", "menu_holders", "menu_advance_k", "playout_rush_k", "route_root",
+			"menu_all_targets", "menu_advance_obj_shoot", "charge_needs_path"]:
 		assert_bool((header["knobs"] as Dictionary).has(gone)).override_failure_message("%s is still stamped" % gone).is_false()
 	assert_object(header.get("terrain")).is_null()   # no terrain_type_at seam in this fixture
 

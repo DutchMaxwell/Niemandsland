@@ -22,7 +22,7 @@
    "canonical_sha256": "7633f52655bacd5f8e5032cc313b56ec2b5e36b76e60c388fa00cdc638546a9d"
   }
  },
- "golden_sha256": "4f993229b2fbf8ed442cafe19773ea17fb636804c6ff5ab154b3850407767eb8",
+ "golden_sha256": "f1d2726b8515b942104da1ecbc1052e2f0ae8c577a7210592a7ab71dda197450",
  "op_census": {
   "Add": 56,
   "Cast": 21,
@@ -60,8 +60,8 @@
  "default_domain": true,
  "nml_core_sha": "30bf4a97c094d11dfee48a15c85db3cc70a1fa7c",
  "verify": {
-  "leaves": 42,
-  "real_leaves": 30,
+  "leaves": 43,
+  "real_leaves": 31,
   "synthetic_leaves": 12,
   "members": 2,
   "intra_op_threads": 1,
@@ -100,5 +100,11 @@
   "why": "the imagined rollout stops at the opener's resolution (one boundary per candidate instead of an opener boundary plus a horizon tail), so acts_25 hands out one leaf per candidate: act0 13, act1 17. Leaves re-captured with this change's core over the two replayed acts (every leaf kept), projected to the v1 window (24 rows x 88 design fields + 2 zero pads), stored f32-exact; expected values re-scored with onnxruntime 1.31.0 (CPU, 1 intra-op thread, static batch 32) on the SHIPPED stand-in (runs.run1.raw_sha256 unchanged); the 12 synthetic leaves untouched. The same procedure on the previous core reproduces the previous golden exactly (all 48 real leaves bit-identical, values and member heads max abs 0.0) before the swap",
   "real_leaves_before": 48,
   "real_leaves_after": 30
+ },
+ "regenerated_menu": {
+  "date": "2026-12-01",
+  "why": "the shipped menu is the only menu (moving shots, every target, routed root moves), so act0 offers one more candidate: acts_25 hands out act0 14, act1 17 leaves, and the leaf states of both acts move. Leaves re-captured with this change's core over the two replayed acts (every leaf kept), projected to the v1 window (24 rows x 88 design fields + 2 zero pads), stored f32-exact; expected values re-scored with onnxruntime 1.31.0 (CPU, 1 intra-op thread, static batch 32) on the SHIPPED stand-in (runs.run1.raw_sha256 unchanged); the 12 synthetic leaves untouched; same procedure as regenerated_rollout",
+  "real_leaves_before": 30,
+  "real_leaves_after": 31
  }
 }

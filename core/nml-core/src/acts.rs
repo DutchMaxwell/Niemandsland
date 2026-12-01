@@ -62,20 +62,6 @@ pub struct Knobs {
     /// The act line records the same bit per activation as `charge_gate`.
     #[serde(default = "yes")]
     pub charge_gate: bool,
-    /// aifix action-space lane (finding 7, C1) — `Tuning::all_targets`: how many EXTRA HOLD+shoot rows (one per
-    /// visible enemy in range, best EV first) the menu appends after the single max-EV one. 0 = off, every
-    /// recorded corpus and shipped game byte-identical.
-    #[serde(default)]
-    pub menu_all_targets: usize,
-    /// aifix action-space lane (finding 7, C3) — `Tuning::advance_obj_shoot`: ADVANCE rows that walk toward the
-    /// nearest objective WITH a shot on a target that stays in range after the move. Default off.
-    #[serde(default)]
-    pub menu_advance_obj_shoot: bool,
-    /// aifix F6 (inventory row M20, p.9 "has a clear path to reach it") — `Tuning::charge_needs_path`: a CHARGE row is
-    /// kept only when the mover's nearest model can walk to the target within the live charge band (containers, units
-    /// in the way). Default off = byte-identical.
-    #[serde(default)]
-    pub charge_needs_path: bool,
     /// NML-1073 M5 D1-B4b — `Seams::hero_attach`, carried in the header the way
     /// every other seam is. Absent from every corpus recorded before it, so the
     /// default is OFF and nothing replays differently.
@@ -110,39 +96,11 @@ pub struct Knobs {
     /// centre probe, exactly as `clone_state` inherits `los` untouched.
     #[serde(default)]
     pub los_model: bool,
-    /// W1 (AUDIT_rulebook_flanks_2026-09-02, top-1) — `Tuning::wide_shoot`: the
-    /// menu offers ADVANCE+shoot, the leg `AiPlanner.candidates_wide` has
-    /// carried since 16.08. and `menu::candidates` never had. A MENU knob, not
-    /// a seam: it changes what the search may choose, never how a chosen act
-    /// resolves, so a recorded act replays byte-identical either way. Absent
-    /// from every corpus recorded before it, so the default is OFF and no menu
-    /// moves.
-    #[serde(default)]
-    pub menu_wide: bool,
-    /// W1, the RESOLVE half of `menu_wide` on its own. `Seams::moved_shoot` is
-    /// a PERMISSION to answer a moved shooter's volley, not a rule: with no
-    /// menu offering that pairing it changes nothing. It needs its own bit
-    /// because a PER-SEAT A/B plans the acting seat on ITS core and RESOLVES
-    /// every activation on the BASE one (`selfplay._play_round`) — so a deep
-    /// seat playing the wide menu hands its ADVANCE+shoot to a base core that
-    /// would decline it (`Unsupported::MovedShootLos`), and the whole game
-    /// dies. `plan::seams_of` ORs it with `menu_wide`, so a single-core caller
-    /// never has to think about it. Default OFF: the decline stands.
-    #[serde(default)]
-    pub moved_shoot: bool,
     /// NML-1152 S3 — `Seams::move_rigid`, the RED switch that keeps ADVANCE and
     /// RUSH on the rigid translation while `movement` still routes CHARGE.
     /// Absent from every corpus, so the default is OFF.
     #[serde(default)]
     pub move_rigid: bool,
-    /// The search routes its ROOT moves — the menu's own resolve and every
-    /// rollout's opening move — per model on the plain ADVANCE/RUSH arm
-    /// (`Seams::plain_only`) and plays every deeper playout move rigid, whatever
-    /// `movement` says: the measured cheap form of table thinking. A SEARCH knob:
-    /// resolves outside the search keep the header's own seams. Absent from every
-    /// corpus, so the default is OFF and every search is byte-identical.
-    #[serde(default)]
-    pub route_root: bool,
     /// NML-1073 M5 D1-B8 — the p.12 DANGEROUS-terrain test. NOT a feature knob:
     /// the test is part of `dice="table"` and defaults ON, exactly the way
     /// `charge_gate` defaults ON. It exists so a gate can switch it OFF and prove
@@ -1713,18 +1671,12 @@ impl Default for Knobs {
             hero_last: false,
             cast_fold: false,
             charge_gate: true,
-            menu_all_targets: 0,
-            menu_advance_obj_shoot: false,
-            charge_needs_path: false,
             hero_attach: false,
             charge_landing: false,
             sighting: Sighting::Unit,
             movement: false,
             los_model: false,
-            menu_wide: false,
-            moved_shoot: false,
             move_rigid: false,
-            route_root: false,
             dangerous: true,
             engage_fold: false,
             dangerous_end_morale: false,
@@ -2070,6 +2022,14 @@ impl ActHeader {
 /// that still stamps one parses as before: the key is ignored with a log line (`retired_knob_lines`), and
 /// a value other than the kept one names the record UNSUPPORTED, since the arm that searched it is gone.
 pub const RETIRED_KNOBS: &[(&str, &str)] = &[
+    // The shipped menu and root routing: the ADVANCE+shoot leg (with the resolve's permission for it),
+    // three extra shot targets, the advance to the marker with a shot, path-checked charges, routed roots.
+    ("menu_wide", "true"),
+    ("moved_shoot", "true"),
+    ("menu_all_targets", "3"),
+    ("menu_advance_obj_shoot", "true"),
+    ("charge_needs_path", "true"),
+    ("route_root", "true"),
     // The leaf's eval: the held-marker arm with points weighting and no threat after the last round.
     ("eval_variant", "4"),
     ("strength_by_points", "true"),

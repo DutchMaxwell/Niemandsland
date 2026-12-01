@@ -114,7 +114,7 @@ func test_the_shipped_header_carries_the_1724_1728_keys() -> void:
 	assert_int(int(k.get("top_k", 0))).is_equal(128)
 	for key in ["table_fidelity", "range_by_base_edge", "fire_in_range_only",
 			"casualties_bearers_last", "hero_counts_in_size", "reply_threat_by_speed",
-			"charge_needs_path", "fearless_roll_when_shaken"]:
+			"fearless_roll_when_shaken"]:
 		assert_bool(bool(k.get(key, false))).override_failure_message(
 			"shipped header lost table-fidelity key %s" % key).is_true()
 
@@ -128,7 +128,6 @@ const DROPPED_ALLOWLIST := {
 	"cond_ap": "class A: the core never reads it; a Godot-only constant",
 	"table_fidelity": "class A: the core never reads it; it reads the individual fidelity keys",
 	"dice": "harness-wins: the A/B harness sets the dice itself",
-	"route_root": "harness-wins: the A/B harness sets route_root itself",
 }
 
 
