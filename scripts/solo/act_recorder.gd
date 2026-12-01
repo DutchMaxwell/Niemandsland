@@ -346,6 +346,9 @@ const EPOCH_110_EDITION_361 := 110
 ## The core's `PENDING_EPOCH_ZONE_LAYOUT` (acts.rs): from it a deployed loose unit stands on the footprint the placer
 ## checked (`SoloController._place_unit_at`'s `checked` leg).
 const PENDING_EPOCH_ZONE_LAYOUT := 113
+## The core's `PENDING_EPOCH_CHARGE_CLOSE_IN` (mv/step.rs): from it every charging model closes in by its own leftover and the
+## pile-in reads the same close-in (`SoloController.charge_close_in` / `close_in_models`).
+const PENDING_EPOCH_CHARGE_CLOSE_IN := 113
 const SPAWN_PROFILES_EPOCH := 8
 
 static var _max := 5000
