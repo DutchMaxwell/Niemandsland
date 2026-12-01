@@ -8,7 +8,6 @@ const LAYER := 112
 const WIDTH := 380
 const COPY := {
 	"en": {"card_title": "Share this game?", "keep_private": "Keep private", "preview": "Preview", "save_locally": "Save locally"},
-	"de": {"card_title": "Diese Partie teilen?", "keep_private": "Privat behalten", "preview": "Vorschau", "save_locally": "Lokal speichern"},
 }
 
 var export_path := PrivacyMenu.LAST_GAME_EXPORT_PATH
@@ -32,9 +31,9 @@ func _ready() -> void:
 	add_child(parts["root"] as Control)
 
 
-static func text_for(locale: String, key: String) -> String:
-	var language := "de" if locale.to_lower().begins_with("de") else "en"
-	return str((COPY[language] as Dictionary).get(key, ""))
+## English only, whatever the OS locale (maintainer decision 01.12.).
+static func text_for(key: String) -> String:
+	return str((COPY["en"] as Dictionary).get(key, ""))
 
 
 func open_for(menu: PrivacyMenu) -> void:
@@ -68,4 +67,4 @@ func _button(text: String, node_name: String, callback: Callable, variant: Strin
 
 
 func _t(key: String) -> String:
-	return text_for(TranslationServer.get_locale(), key)
+	return text_for(key)

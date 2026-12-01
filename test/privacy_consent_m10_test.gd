@@ -167,18 +167,14 @@ func test_privacy_scripts_contain_no_transport_apis() -> void:
 			assert_str(source).not_contains(token)
 
 
-func test_required_english_and_german_wording() -> void:
+func test_required_english_wording() -> void:
 	if not _require("res://scripts/privacy/privacy_menu.gd"):
 		return
 	var menu_script = load("res://scripts/privacy/privacy_menu.gd")
-	assert_str(menu_script.text_for("en", "review_exact")).is_equal(
+	assert_str(menu_script.text_for("review_exact")).is_equal(
 		"Review the exact fields and an example of exactly what we would send")
-	assert_str(menu_script.text_for("de", "review_exact")).is_equal(
-		"Prüfe vor deiner Entscheidung alle Felder und ein Beispiel dessen, was genau gesendet würde")
-	assert_str(menu_script.text_for("en", "settings_section")).is_equal("PRIVACY & DATA:")
-	assert_str(menu_script.text_for("de", "settings_section")).is_equal("DATENSCHUTZ & DATEN:")
-	assert_str(menu_script.text_for("en", "deletion_code")).is_equal("Deletion code")
-	assert_str(menu_script.text_for("de", "deletion_code")).is_equal("Löschcode")
+	assert_str(menu_script.text_for("settings_section")).is_equal("PRIVACY & DATA:")
+	assert_str(menu_script.text_for("deletion_code")).is_equal("Deletion code")
 	assert_str(FileAccess.get_file_as_string("res://scripts/privacy/privacy_menu.gd")).not_contains("Share this game")
 
 
@@ -228,14 +224,11 @@ func test_the_shown_example_carries_the_project_version() -> void:
 	menu.queue_free()
 
 
-func test_privacy_facts_are_published_in_both_languages() -> void:
+func test_privacy_facts_are_published() -> void:
 	var menu_script = load("res://scripts/privacy/privacy_menu.gd")
 	for key in ["destination", "controller", "processor", "recipients", "retention", "withdrawal", "contact"]:
-		assert_str(menu_script.text_for("en", key)).not_contains("to be published")
-		assert_str(menu_script.text_for("de", key)).not_contains("to be published")
-		assert_str(menu_script.text_for("de", key)).not_contains("wird vom Betreiber veröffentlicht")
-	assert_str(menu_script.text_for("en", "controller")).contains("privacy@niemandsland.xyz")
-	assert_str(menu_script.text_for("de", "controller")).contains("privacy@niemandsland.xyz")
+		assert_str(menu_script.text_for(key)).not_contains("to be published")
+	assert_str(menu_script.text_for("controller")).contains("privacy@niemandsland.xyz")
 
 
 ## This version has no send path (no transport API in scripts/privacy; the record only reaches the
@@ -247,14 +240,10 @@ func test_destination_text_promises_no_upload_this_version_cannot_make() -> void
 			"res://scripts/privacy/shared_record_builder.gd", "res://scripts/privacy/consent_store.gd"]:
 		for token: String in ["HTTP" + "Request", "HTTP" + "Client", "Stream" + "Peer", "Web" + "Socket"]:
 			assert_str(FileAccess.get_file_as_string(path)).override_failure_message("%s references %s" % [path, token]).not_contains(token)
-	var en: String = menu_script.text_for("en", "destination")
-	var de: String = menu_script.text_for("de", "destination")
+	var en: String = menu_script.text_for("destination")
 	assert_str(en).override_failure_message("EN destination promises an upload: " + en).not_contains("Records are uploaded")
 	assert_str(en).contains("uploads nothing")
 	assert_str(en).contains("save the exact bytes")
-	assert_str(de).override_failure_message("DE destination promises an upload: " + de).not_contains("Aufzeichnungen werden nur hochgeladen")
-	assert_str(de).contains("lädt nichts hoch")
-	assert_str(de).contains("lokal speichern")
 
 
 func test_press_review_details_keeps_button_alive_for_feedback() -> void:
@@ -325,12 +314,9 @@ func test_last_game_wording_and_details_require_a_record() -> void:
 	if not _require(MENU_SCENE):
 		return
 	var menu_script = load("res://scripts/privacy/privacy_menu.gd")
-	assert_str(menu_script.text_for("en", "last_game")).is_equal("Your last game's data")
-	assert_str(menu_script.text_for("de", "last_game")).is_equal("Daten deiner letzten Partie")
-	assert_str(menu_script.text_for("en", "save_last")).is_equal("Save last game locally")
-	assert_str(menu_script.text_for("de", "save_last")).is_equal("Letzte Partie lokal speichern")
-	assert_str(menu_script.text_for("en", "saved_last")).is_equal("Saved your last game's exact bytes to %s")
-	assert_str(menu_script.text_for("de", "saved_last")).is_equal("Die exakten Daten deiner letzten Partie wurden unter %s gespeichert")
+	assert_str(menu_script.text_for("last_game")).is_equal("Your last game's data")
+	assert_str(menu_script.text_for("save_last")).is_equal("Save last game locally")
+	assert_str(menu_script.text_for("saved_last")).is_equal("Saved your last game's exact bytes to %s")
 	var menu = load(MENU_SCENE).instantiate()
 	add_child(menu)
 	menu.set_store_path_for_tests(TEST_STORE)
@@ -387,14 +373,10 @@ func test_after_game_card_wording() -> void:
 	if not _require(CARD_PATH):
 		return
 	var card_script = load(CARD_PATH)
-	assert_str(card_script.text_for("en", "card_title")).is_equal("Share this game?")
-	assert_str(card_script.text_for("de", "card_title")).is_equal("Diese Partie teilen?")
-	assert_str(card_script.text_for("en", "keep_private")).is_equal("Keep private")
-	assert_str(card_script.text_for("de", "keep_private")).is_equal("Privat behalten")
-	assert_str(card_script.text_for("en", "preview")).is_equal("Preview")
-	assert_str(card_script.text_for("de", "preview")).is_equal("Vorschau")
-	assert_str(card_script.text_for("en", "save_locally")).is_equal("Save locally")
-	assert_str(card_script.text_for("de", "save_locally")).is_equal("Lokal speichern")
+	assert_str(card_script.text_for("card_title")).is_equal("Share this game?")
+	assert_str(card_script.text_for("keep_private")).is_equal("Keep private")
+	assert_str(card_script.text_for("preview")).is_equal("Preview")
+	assert_str(card_script.text_for("save_locally")).is_equal("Save locally")
 
 
 func test_after_game_card_waits_for_consent_and_a_record() -> void:

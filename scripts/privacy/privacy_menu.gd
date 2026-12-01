@@ -48,41 +48,6 @@ const COPY := {
 		"withdrawal": "Withdrawal is available on this page at any time and stops future sharing immediately. Deletion request: send your deletion code (shown on this page) to privacy@niemandsland.xyz; every record carrying it is deleted.",
 		"contact": "Contact and privacy notice: privacy@niemandsland.xyz; full notice at docs/PRIVACY_DATA_SHARING.md in the public repository. Supervisory authority: the data-protection authority of the German federal state of the controller (see bfdi.bund.de for the list).",
 	},
-	"de": {
-		"title": "Datenschutz & Daten",
-		"heading": "Computerspieler verbessern",
-		"question": "Darf Niemandsland pseudonymisierte Daten aus Partien, die du auswählst, zur Auswertung bereitstellen?",
-		"summary": "Enthalten sein können Spielfeldaufbau, Armeen, Aktionen, Würfel, Ergebnis sowie Spiel- und Gehirnversion. Niemals enthalten sind Spielernamen, Chat, Raumcodes, Konto-/Gerätekennungen oder Spielstände.",
-		"review_exact": "Prüfe vor deiner Entscheidung alle Felder und ein Beispiel dessen, was genau gesendet würde",
-		"no_thanks": "Nein, danke",
-		"review": "Details prüfen",
-		"example": "BEISPIEL — nicht deine letzte Partie",
-		"last_game": "Daten deiner letzten Partie",
-		"allow_evaluation": "Auswertung erlauben",
-		"withdraw": "Auswertung nicht mehr erlauben",
-		"allow_training": "Nutzung fürs Training erlauben",
-		"reviewed": "Ich habe die Felder und das Beispiel oben geprüft",
-		"save": "Beispiel lokal speichern",
-		"save_last": "Letzte Partie lokal speichern",
-		"close": "Schließen",
-		"settings_section": "DATENSCHUTZ & DATEN:",
-		"deletion_code": "Löschcode",
-		"build_failed": "Die Beispieldaten konnten nicht erstellt werden.",
-		"create_failed": "%s konnte nicht angelegt werden",
-		"write_failed": "%s konnte nicht geschrieben werden",
-		"saved": "Die exakten Beispieldaten wurden unter %s gespeichert",
-		"saved_last": "Die exakten Daten deiner letzten Partie wurden unter %s gespeichert",
-		"fields": "Felder im Datensatz:\n• payload_schema_version — Nummer des Datenformats\n• consent_schema_version — Version dieser Einwilligung\n• deletion_code — zufälliger Löschcode dieser Installation\n• record_id — zufällige Kennung des Datensatzes\n• game_version und build_hash — öffentliche Spielversion\n• core_abi und rules_epoch — Versionen der Regel-Engine\n• training_use — ob die getrennte Trainingsfreigabe erteilt wurde\n• brain.engine, brain.id und brain.hash — öffentliche Gegnerversion oder Classic\n• game.system_id, mission_id und scoring_id — öffentliche Regelkennungen\n• game.random_seed, layout_seed und dice_seed — bekannte Spiel-Zufallswerte\n• table.width_inches und height_inches — Tischgröße\n• table.terrain — Typkennungen, Koordinaten und Drehungen\n• table.objectives — Typkennungen, Koordinaten und Besitznummern\n• armies — Seite sowie Buch- und Fraktionskennungen\n• armies.units — stabile Einheiten-/Profilkennungen, Zahlenwerte und Ausrüstungs-/Regelkennungen\n• actions — Reihenfolge, Runde, Seite, stabile Aktions-/Einheiten-/Zielkennungen, Koordinaten, beobachtete Würfelaugen und Zahlenwert\n• rounds — Zahl abgeschlossener Runden\n• final.vp, objective_owners und outcome — Endstand und Ergebnis\n• payload_sha256 — Prüfsumme aller vorherigen Felder",
-		"never": "Niemals in diesem Datensatz erhoben:\nGetippte Anzeige-Namen — deiner, deiner Armeeliste oder deiner Einheiten (die Liste selbst IST im Datensatz, als Buch-, Fraktions-, Einheiten- und Profilkennungen — siehe die armies-Felder oben); Chat oder Schlachtprosa; Raumcodes; Mehrspieler-Identitätsschlüssel; Konto-, Plattform-, Geräte- oder IP-Kennungen; Spielstände; Bildschirmfotos; Zeitstempel; Dateipfade; Rechnernamen; Hardwaredaten; sonstige Diagnosen.",
-		"destination": "Ziel: Das Teilen ist vorbereitet, aber noch nicht aktiv — diese Version lädt nichts hoch, auch nicht bei eingeschaltetem Teilen. Du kannst die exakten Daten des Beispiels oder deiner letzten Partie lokal speichern. Kommt das Hochladen in einer späteren Version, gehen Aufzeichnungen an einen vom Betreiber von Niemandsland verwalteten Speicher (Cloudflare R2, Objektspeicher) — nur nachdem du das Teilen eingeschaltet hast, und nur für Partien, die du auswählst.",
-		"controller": "Verantwortlicher im Sinne der DSGVO: Andreas Kesberg, privacy@niemandsland.xyz.",
-		"processor": "Auftragsverarbeiter und Hosting: Cloudflare, Inc. (R2-Objektspeicher) für geteilte Aufzeichnungen; Fly.io, Inc., Region Frankfurt (fra), für den Mehrspieler-Relay. Der Relay verarbeitet deine IP-Adresse und ein Wiederverbindungs-Token je Installation, um deine Partie zu vermitteln; beides wird nicht protokolliert, die Aufbewahrungsgrenze beträgt 30 Tage.",
-		"purposes": "Zwecke: Auswertung und Suche nach blinden Flecken; Training nur mit der getrennten Trainingsfreigabe",
-		"recipients": "Empfänger: niemand außer dem Betreiber. Aufzeichnungen werden nicht verkauft, nicht an Dritte weitergegeben und nie für Werbung genutzt.",
-		"retention": "Speicherdauer: geteilte Aufzeichnungen bleiben, bis du mit deinem Löschcode die Löschung verlangst oder der Betreiber den Auswertungs-Korpus einstellt; Relay-Verbindungsdaten höchstens 30 Tage.",
-		"withdrawal": "Der Widerruf ist jederzeit auf dieser Seite möglich und stoppt weiteres Teilen sofort. Löschantrag: schicke deinen Löschcode (auf dieser Seite angezeigt) an privacy@niemandsland.xyz; jede Aufzeichnung mit diesem Code wird gelöscht.",
-		"contact": "Kontakt und Datenschutzhinweis: privacy@niemandsland.xyz; vollständiger Hinweis in docs/PRIVACY_DATA_SHARING.md im öffentlichen Repository. Aufsichtsbehörde: die Datenschutzbehörde des Bundeslandes des Verantwortlichen (Liste unter bfdi.bund.de).",
-	},
 }
 
 var _store: ConsentStore
@@ -106,9 +71,9 @@ func _ready() -> void:
 	_show_overview()
 
 
-static func text_for(locale: String, key: String) -> String:
-	var language := "de" if locale.to_lower().begins_with("de") else "en"
-	return str((COPY[language] as Dictionary).get(key, ""))
+## English only, whatever the OS locale (maintainer decision 01.12.).
+static func text_for(key: String) -> String:
+	return str((COPY["en"] as Dictionary).get(key, ""))
 
 
 func set_store_path_for_tests(path: String) -> void:
@@ -207,12 +172,8 @@ func _write_record_bytes(bytes: PackedByteArray, path: String) -> bool:
 	return true
 
 
-func _locale() -> String:
-	return TranslationServer.get_locale()
-
-
 func _t(key: String) -> String:
-	return text_for(_locale(), key)
+	return text_for(key)
 
 
 func _build_shell() -> void:

@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## E2E — the Privacy & data window, row 26 of the UI inventory (uimenus step 9): the overview (No thanks /
 ## Review details), the details page (fields, the byte-exact example preview, deletion code, the two-step
-## accept, allow / withdraw, training toggle, Save example locally, Close), EN / DE words, Close hides it.
+## accept, allow / withdraw, training toggle, Save example locally, Close), English words, Close hides it.
 ## privacy_consent_m10_test.gd pins consent and export bytes; this suite pins the controls a player uses.
 ## test_inventory_check_names_a_removed_control proves the presence check can fail.
 
@@ -128,9 +128,18 @@ func test_panel_is_house_style_and_owns_its_clicks() -> void:
 	assert_str(String(_button("Save example locally").theme_type_variation)).is_equal(String(HouseStyle.BUTTON))
 
 
-func test_german_words() -> void:
-	assert_str(PrivacyMenu.text_for("de_DE", "title")).is_equal("Datenschutz & Daten")
-	assert_str(PrivacyMenu.text_for("en", "no_thanks")).is_equal("No thanks")
+## English only (maintainer decision 01.12.): a German OS locale still gets the English window
+## (red on main: "Nein, danke" / "Details prüfen").
+func test_a_german_locale_still_gets_the_english_window() -> void:
+	TranslationServer.set_locale("de_DE")
+	var menu := load(MENU_SCENE).instantiate() as PrivacyMenu
+	add_child(menu)
+	menu.set_store_path_for_tests(STORE)
+	menu.open_settings()
+	var texts: Array = menu.find_children("*", "Button", true, false).map(func(n: Node) -> String: return (n as Button).text)
+	menu.free()
+	for w: String in ["No thanks", "Review details"]:
+		assert_bool(texts.has(w)).override_failure_message("window buttons: %s" % str(texts)).is_true()
 
 
 func test_inventory_check_names_a_removed_control() -> void:
