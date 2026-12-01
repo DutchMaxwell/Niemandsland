@@ -68,9 +68,10 @@ def test_a_missing_probe_cell_is_incompleteness():
     assert (mode, proj["complete"]) == ("MODE_B", False)
 
 
-def test_the_mode_b_control_is_l_through_the_true_tray():
-    l_arm, l_tray = (lab.arm_kwargs({"arm": a}, 5) for a in ("L", "L_tray"))
-    assert l_tray == dict(l_arm, deep_tree_dice="tray") and "deep_tree_dice" not in l_arm
+def test_the_tree_arms_refuse_by_name_now_the_tree_search_is_retired():
+    for a in ("L", "L_tray"):
+        with pytest.raises(SystemExit, match="retired"):
+            lab.arm_kwargs({"arm": a}, 5)
     with pytest.raises(ValueError):
         lab.arm_kwargs({"arm": "Ltray"}, 5)  # a misspelt arm must not fall through to the C rung
 

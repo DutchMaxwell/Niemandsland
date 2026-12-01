@@ -179,9 +179,12 @@ def test_every_game_takes_the_search_keys_registered_for_its_own_dice_and_seat()
         assert "d1c2/L" in str(e)
 
 
-def test_arm_kwargs_split_the_tree_from_the_one_ply_pool_deadline():
-    L, C = lab.arm_kwargs({"arm": "L"}, 7), lab.arm_kwargs({"arm": "C"}, 7)
-    assert L["deep_search_mode"] == "tree" and L["deep_deadline_us"] == 7 and "deep_tree_wall_ms" not in L
+def test_arm_kwargs_refuse_the_retired_tree_and_keep_the_one_ply_pool_deadline():
+    import pytest
+    for a in ("L", "T", "L_tray", "T_tray"):
+        with pytest.raises(SystemExit, match="retired"):
+            lab.arm_kwargs({"arm": a}, 7)
+    C = lab.arm_kwargs({"arm": "C"}, 7)
     assert C == {"deep_top_k": 32, "deep_horizon": 3, "deep_deadline_us": 7, "deep_deadline_after_preselect": True}
 
 
@@ -190,7 +193,7 @@ def test_every_searching_arm_runs_its_allowance_after_the_preselection_and_the_i
     `deadline_us` from the end of the root preselection; the incumbent I carries no allowance at all."""
     assert lab.ARM_KNOBS["I"] == {}
     assert all(lab.ARM_KNOBS[a]["deadline_after_preselect"] is True for a in ("L", "T", "L_tray", "T_tray"))
-    assert all(lab.arm_kwargs({"arm": a}, 7)["deep_deadline_after_preselect"] is True for a in ("L", "L_tray", "C"))
+    assert lab.arm_kwargs({"arm": "C"}, 7)["deep_deadline_after_preselect"] is True
 
 
 def test_board_scores_are_per_board_and_a_missing_or_short_board_fails():
@@ -311,16 +314,16 @@ PRINCIPLES_ROW = ("schema prereg_sha256 row_id split part cell source arm oppone
 
 
 def test_a_cell_7_row_plays_breakthrough_with_the_split_seeds_and_the_live_ledger():
-    row = lab.game_rows(_blocks(1, "c7", "breakthrough"), ("L",))[0]
+    row = lab.game_rows(_blocks(1, "c7", "breakthrough"), ("C",))[0]
     net = CountNet()
     sp = SpySp(net)
     rec = lab.play_row(NmStub, sp, row, "repo", "bank", {"top_k": 3}, net, 5, CTX)
     (args, kw), = sp.calls
     assert kw["mission"] == "breakthrough" and kw["objectives"] == "mission" and kw["live_ledger"] is True
     assert args[0] == 10 and (kw["layout_seed"], kw["deploy_seed"], kw["play_seed"], kw["dice_seed"]) == (20, 30, 40, 60)
-    assert kw["search_seeds"] == {1: 80011, 2: 80012} and kw["deep_player"] == 1 and kw["leaf_value_w"] == 1.0
+    assert kw["search_seeds"] == {1: 90011, 2: 90012} and kw["deep_player"] == 1 and kw["leaf_value_w"] == 1.0
     assert kw["deep_deadline_us"] == 5 and rec["valid"] and rec["net"]["1"] == {"calls": 1, "leaves": 0}
-    assert list(rec) == PRINCIPLES_ROW and rec["seeds"]["search_general"] == "80011" and rec["rss_hwm_mib"] > 0
+    assert list(rec) == PRINCIPLES_ROW and rec["seeds"]["search_general"] == "90011" and rec["rss_hwm_mib"] > 0
 
 
 def test_an_i_row_has_no_deep_core_and_a_never_called_hook_is_invalid():
@@ -332,7 +335,7 @@ def test_an_i_row_has_no_deep_core_and_a_never_called_hook_is_invalid():
 
 
 def test_a_declined_game_is_an_invalid_row_and_the_next_row_runs():
-    rows = lab.game_rows(_blocks(1), ("L",))[:2]
+    rows = lab.game_rows(_blocks(1), ("C",))[:2]
     net = CountNet()
     bad = lab.play_row(NmStub, SpySp(net, boom=Declining("unported: x")), rows[0], "r", "b", {}, net, 5, CTX)
     good = lab.play_row(NmStub, SpySp(net), rows[1], "r", "b", {}, net, 5, CTX)
