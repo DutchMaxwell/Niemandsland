@@ -1,5 +1,5 @@
 //! Loader harness (M1a-1): the public stand-in loads and passes its embedded
-//! self-test, scores the golden leaf 48, and one flipped byte declines on the
+//! self-test, scores the first synthetic golden leaf, and one flipped byte declines on the
 //! hash. tract only.
 #![cfg(feature = "onnx-tract")]
 
@@ -74,7 +74,8 @@ fn onnx_loader_selftest_and_sha256() {
     assert_eq!(brain.members(), 2);
     assert_eq!(brain.static_batch(), 32);
 
-    let leaf = 48; // synthetic:u01-o0-bag0
+    let leaf = golden["leaves"].as_array().unwrap().iter()
+        .position(|l| l["source"] == "synthetic:u01-o0-bag0").expect("the first synthetic leaf");
     let static_batch = golden["static_batch"].as_u64().unwrap() as usize;
     let batch = make_batch(std::slice::from_ref(&golden["leaves"][leaf]), static_batch);
     let (value, member_values) = brain.run(&batch).expect("leaf run");

@@ -208,6 +208,9 @@ pub struct PlanBend {
     /// never), so a red proof can make the preselection outlast an allowance
     /// deterministically (`deadline_after_preselect`).
     pub preselect_delay_us: u64,
+    /// Sleeps this many microseconds before every pool rollout (0 = never), so a proof can make the pool
+    /// outlast `pool_wall_ms`: the opener-only leaf is far faster than the smallest wall.
+    pub rollout_delay_us: u64,
 }
 
 impl Default for PlanBend {
@@ -219,6 +222,7 @@ impl Default for PlanBend {
             top_k_first: false,
             arb: ArbBend::default(),
             preselect_delay_us: 0,
+            rollout_delay_us: 0,
         }
     }
 }
@@ -713,6 +717,9 @@ impl<'a> Search<'a> {
             if deadline.is_some_and(|d| std::time::Instant::now() >= d) {
                 break;
             }
+            if self.bend.rollout_delay_us > 0 {
+                std::thread::sleep(std::time::Duration::from_micros(self.bend.rollout_delay_us));
+            }
             ends_of.push(self.rollout_of(state, &scored[i].cand, player, sc)?);
         }
         if deadline.is_some() && ends_of.is_empty() {
@@ -745,10 +752,10 @@ impl<'a> Search<'a> {
         let mut last_leaf: Option<State> = None;
         let mut cut = 0usize;
         for (k, &i) in pool.iter().enumerate() {
-            let (ends, seat) = (&ends_of[k], self.act.opener_seat);
+            let ends = &ends_of[k];
             let vals = if leaf_vals.is_empty() { &[][..] } else { &leaf_vals[cut..] };
             cut += ends.len();
-            let v = self.roll.blend_score_leaf(ends, player, seat, vals, self.leaf_value_w);
+            let v = self.roll.blend_score_leaf(ends, player, vals, self.leaf_value_w);
             rs.push((i as i64, v));
             if best.is_none_or(|(_, b)| v > b) {
                 // The OLD best becomes the runner, with its OLD sorted position
@@ -866,7 +873,7 @@ impl<'a> Search<'a> {
     /// PHASE 4a's rollout of ONE pool candidate: `Rollout::rollout_boundaries`.
     pub fn rollout_of(&self, state: &State, cand: &Candidate, player: i64, sc: &mut Scratch)
                       -> Result<Vec<State>, Unsupported> {
-        self.roll.rollout_boundaries(state, cand, player, -1, sc)
+        self.roll.rollout_boundaries(state, cand, player, sc)
     }
 
     /// The `deadline_us` fallback when the deadline hit before the first

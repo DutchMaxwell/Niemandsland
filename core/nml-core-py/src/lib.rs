@@ -865,13 +865,6 @@ impl Core {
     fn knobs(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let mut m = Map::new();
         m.insert("top_k".into(), self.knobs.top_k.into());
-        m.insert("horizon".into(), self.knobs.horizon.into());
-        m.insert("tail_cap_p1".into(), self.knobs.tail_cap_p1.into());
-        m.insert("tail_cap_p2".into(), self.knobs.tail_cap_p2.into());
-        m.insert("leaf_opener_only".into(), self.knobs.leaf_opener_only.into());
-        m.insert("imagined_round_end".into(), self.knobs.imagined_round_end.into());
-        m.insert("depth_discount".into(), self.knobs.depth_discount.into());
-        m.insert("seat_mode".into(), self.knobs.seat_mode.into());
         m.insert("playout_margin".into(), self.knobs.playout_margin.into());
         m.insert("playout_rich".into(), self.knobs.playout_rich.into());
         m.insert("seam_cast".into(), self.knobs.seam_cast.into());
@@ -903,7 +896,6 @@ impl Core {
         m.insert("reply_skip_activated".into(), self.knobs.reply_skip_activated.into());
         m.insert("reply_hold_gate".into(), self.knobs.reply_hold_gate.into());
         m.insert("reply_threat_by_speed".into(), self.knobs.reply_threat_by_speed.into());
-        m.insert("opener_by_finish".into(), self.knobs.opener_by_finish.into());
         m.insert("no_end_threat".into(), self.knobs.no_end_threat.into());
         m.insert("fire_in_range_only".into(), self.knobs.fire_in_range_only.into());
         m.insert("range_by_base_edge".into(), self.knobs.range_by_base_edge.into());

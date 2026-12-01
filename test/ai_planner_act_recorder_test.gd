@@ -342,10 +342,12 @@ func test_begin_and_finish_write_header_and_act_line() -> void:
 	for k in ["base_radius", "base_shape", "base_w_mm", "base_d_mm"]:
 		assert_bool(a_profile.has(k)).is_true()
 	assert_bool(header.has("knobs")).is_true()
-	for knob in ["top_k", "horizon", "tail_cap_p1", "tail_cap_p2", "imagined_round_end",
-			"depth_discount", "seat_mode", "playout_margin", "playout_rich",
-			"seam_cast", "seam_spacing", "dice"]:
+	for knob in ["top_k", "playout_margin", "playout_rich", "seam_cast", "seam_spacing", "dice"]:
 		assert_bool((header["knobs"] as Dictionary).has(knob)).is_true()
+	# The scripted tail's knobs are not core knobs any more, so the header does not carry them.
+	for gone in ["horizon", "tail_cap_p1", "tail_cap_p2", "imagined_round_end", "depth_discount", "seat_mode",
+			"opener_by_finish", "leaf_opener_only"]:
+		assert_bool((header["knobs"] as Dictionary).has(gone)).override_failure_message("%s is still stamped" % gone).is_false()
 	# NML-1073 M5 D1-B7: which RESOLVER produced the row. The table has exactly one —
 	# every combat die goes through main._solo_tray_roll — so a header written HERE is
 	# always "table"; the fast trainer stamps the same key from its own `dice` knob, whose

@@ -80,10 +80,10 @@ fn main() {
                 let cand = flat[rv.idx as usize];
                 let t0 = Instant::now();
                 let ends = roll
-                    .rollout_boundaries(&act.state, cand, act.player, -1, &mut sc)
+                    .rollout_boundaries(&act.state, cand, act.player, &mut sc)
                     .expect("the corpus resolves");
                 let t1 = Instant::now();
-                sink += roll.blend_score(&ends, act.player, act.statics.opener_seat);
+                sink += roll.blend_score(&ends, act.player);
                 let t2 = Instant::now();
                 boundaries_ns.push(t1.duration_since(t0).as_nanos() as f64);
                 full_ns.push(t2.duration_since(t0).as_nanos() as f64);

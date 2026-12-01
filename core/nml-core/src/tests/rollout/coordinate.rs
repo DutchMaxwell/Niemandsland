@@ -15,11 +15,9 @@ use super::*;
 // every activation is a bare HOLD and the only thing the rollout can vary is WHO
 // acts next. The carrier's own hold is the rollout's opening action.
 //
-// WHY A TAIL CAP. Boundaries are the only states `rollout_traced` hands back,
-// and at a boundary every unit is activated — the activation ORDER is invisible
-// there. `tail_cap_p1 = 1` truncates the rollout mid-round (`Stop::TailCap`), so
-// the returned state shows exactly who moved and who did not. That is what makes
-// the hand-off observable at all.
+// WHY THE LEAF. The search's rollout stops right after the opener and its
+// hand-off, mid-round, so the returned state shows exactly who moved and who did
+// not. That is what makes the hand-off observable at all.
 
 const HEADER: &str = r#"{"kind":"header","knobs":{},"profiles":{
   "p1_0_a":{"unit_id":"p1_0_a","name":"A","quality":4,"defense":3,"tough":1,
@@ -84,19 +82,17 @@ fn hand_off_line(epoch: u32) -> (State, Vec<UnitStatic>) {
     (st, statics)
 }
 
-/// One truncated rollout from the carrier's own hold, seen from player 1's seat.
-/// `tail_cap_p1` is the per-seat activation cap; the state handed back is the
-/// mid-round truncation, which is where the order is readable.
-fn truncated(st: &State, statics: &[UnitStatic], epoch: u32, tail_cap_p1: i64) -> State {
+/// The leaf of the carrier's own hold, seen from player 1's seat: the state right after the opener
+/// and its hand-off, which is where the order is readable.
+fn truncated(st: &State, statics: &[UnitStatic], epoch: u32) -> State {
     let terrain = Terrain::default();
     let seams = Seams { rules_epoch: epoch, ..Seams::default() };
-    let knobs = Knobs { tail_cap_p1, ..Knobs::default() };
-    let roll = Rollout::new(Policy::new(statics, &terrain, seams), knobs);
+    let roll = Rollout::new(Policy::new(statics, &terrain, seams), Knobs::default());
     let mut sc = Scratch::default();
-    let (ends, _stop) = roll
-        .rollout_traced(st, &Candidate::hold("p1_0_a"), 1, 1, &mut sc)
+    let ends = roll
+        .rollout_boundaries(st, &Candidate::hold("p1_0_a"), 1, &mut sc)
         .expect("the rollout resolves");
-    ends.last().expect("a truncation state").clone()
+    ends.last().expect("the leaf state").clone()
 }
 
 /// THE RED. Under plain alternation the carrier's activation ends player 1's
@@ -106,7 +102,7 @@ fn truncated(st: &State, statics: &[UnitStatic], epoch: u32, tail_cap_p1: i64) -
 #[test]
 fn a_bearer_hands_the_next_activation_to_a_friend_in_range() {
     let (st, statics) = hand_off_line(CURRENT_RULES_EPOCH);
-    let end = truncated(&st, &statics, CURRENT_RULES_EPOCH, 1);
+    let end = truncated(&st, &statics, CURRENT_RULES_EPOCH);
     assert!(
         end.activated[idx(&st, "p1_1_b")],
         "the friend within 12\" was activated immediately, off the bearer's own activation"
@@ -125,7 +121,7 @@ fn no_hand_off_when_the_only_friend_in_reach_is_spent() {
     let (mut st, statics) = hand_off_line(CURRENT_RULES_EPOCH);
     let b = idx(&st, "p1_1_b");
     st.activated[b] = true;
-    let end = truncated(&st, &statics, CURRENT_RULES_EPOCH, 1);
+    let end = truncated(&st, &statics, CURRENT_RULES_EPOCH);
     assert!(
         !end.activated[idx(&st, "p1_2_c")],
         "nobody within reach: the activation ends and the turn passes, as it always did"
@@ -138,7 +134,7 @@ fn no_hand_off_when_the_only_friend_in_reach_is_spent() {
 #[test]
 fn an_epoch_6_record_never_hands_off() {
     let (st, statics) = hand_off_line(6);
-    let end = truncated(&st, &statics, 6, 1);
+    let end = truncated(&st, &statics, 6);
     assert!(
         !end.activated[idx(&st, "p1_1_b")],
         "epoch 6 knows no hand-off: byte-identical to today's alternation"
@@ -153,7 +149,7 @@ fn a_bearer_that_took_a_hand_off_may_not_pass_one_on() {
     let (mut st, statics) = hand_off_line(CURRENT_RULES_EPOCH);
     let a = idx(&st, "p1_0_a");
     st.coordinate_via_round[a] = st.round;
-    let end = truncated(&st, &statics, CURRENT_RULES_EPOCH, 1);
+    let end = truncated(&st, &statics, CURRENT_RULES_EPOCH);
     assert!(
         !end.activated[idx(&st, "p1_1_b")],
         "the bearer was activated via Coordinate, so it may not use it"
@@ -168,7 +164,7 @@ fn a_stamp_from_an_earlier_round_does_not_gag_the_bearer() {
     let (mut st, statics) = hand_off_line(CURRENT_RULES_EPOCH);
     let a = idx(&st, "p1_0_a");
     st.coordinate_via_round[a] = st.round - 1;
-    let end = truncated(&st, &statics, CURRENT_RULES_EPOCH, 1);
+    let end = truncated(&st, &statics, CURRENT_RULES_EPOCH);
     assert!(
         end.activated[idx(&st, "p1_1_b")],
         "last round's hand-off is spent; this round's is the bearer's to give"
@@ -193,7 +189,7 @@ fn the_ledger_restores_an_anti_chain_stamp_set_on_the_table() {
     let a = idx(&st, "p1_0_a");
     assert_eq!(st.coordinate_via_round[a], st.round, "the table's stamp survives the fold");
     let statics = statics_of(&st, CURRENT_RULES_EPOCH);
-    let end = truncated(&st, &statics, CURRENT_RULES_EPOCH, 1);
+    let end = truncated(&st, &statics, CURRENT_RULES_EPOCH);
     assert!(
         !end.activated[idx(&st, "p1_1_b")],
         "the chain was refused on the table, and it stays refused here"

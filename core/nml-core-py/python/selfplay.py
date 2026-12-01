@@ -2581,9 +2581,6 @@ KNOB_PRESETS: dict[str, dict[str, Any]] = {
     # the strength_by_points eval arm (T2c): presence weighted by unit points
     "afpoints_p1": {"strength_by_points": True},
     "charge_path": {"charge_needs_path": True},
-    # opponent-model diagnosis (c) (08.10.2026): every root rollout stops right after the opener and is
-    # priced there by the blend + net leaf — no scripted opponent reply, no scripted tail.
-    "leaf_opener": {"leaf_opener_only": True},
     # aifix action-space lane (07.10.2026): the menu opens — up to 3 extra HOLD+shoot targets and one
     # ADVANCE-toward-the-marker-with-a-shot row. A STRENGTH change (bar = better), see farm/aifix/PREREG_MENU_OPEN.md.
     "menu_open": {"menu_all_targets": 3, "menu_advance_obj_shoot": True},
@@ -2606,7 +2603,7 @@ KNOB_PRESETS: dict[str, dict[str, Any]] = {
         "fearless_roll_when_shaken": True,
     },
     "aifix_all": {
-        "opener_by_finish": True, "no_end_threat": True, "morale_by_probability": True,
+        "no_end_threat": True, "morale_by_probability": True,
         "eval_variant": 4, "reply_v2": True, "reply_skip_activated": True, "reply_hold_gate": True,
     },
 }

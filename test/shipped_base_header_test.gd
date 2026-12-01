@@ -112,7 +112,6 @@ func _same(a: Variant, b: Variant) -> bool:
 func test_the_shipped_header_carries_the_1724_1728_keys() -> void:
 	var k := _shipped()
 	assert_int(int(k.get("top_k", 0))).is_equal(128)
-	assert_int(int(k.get("horizon", 0))).is_equal(3)
 	assert_int(int(k.get("eval_variant", 0))).is_equal(4)
 	for key in ["table_fidelity", "range_by_base_edge", "fire_in_range_only",
 			"casualties_bearers_last", "hero_counts_in_size", "reply_threat_by_speed",
@@ -124,13 +123,12 @@ func test_the_shipped_header_carries_the_1724_1728_keys() -> void:
 ## Second mode (lead ORDER b16a8cbc): the base the eval actually RUNS is the shipped
 ## header MINUS a fixed allow-list of dropped keys, so guard the FILTERED base, not just
 ## the raw header. NML_BATCH_BASE_FILTERED=<prep base> is compared to header-minus-list;
-## any OTHER missing/extra key = RED (a 7th drop fails). The 6 allowed drops, by reason:
+## any OTHER missing/extra key = RED (one more drop fails). The allowed drops, by reason:
 const DROPPED_ALLOWLIST := {
-	"brain_breadth": "class A: the core never reads it; redundant with top_k/horizon",
+	"brain_breadth": "class A: the core never reads it; redundant with top_k",
 	"cond_ap": "class A: the core never reads it; a Godot-only constant",
 	"table_fidelity": "class A: the core never reads it; it reads the individual fidelity keys",
 	"dice": "harness-wins: the A/B harness sets the dice itself",
-	"seat_mode": "harness-wins: the A/B harness sets the seat mode itself",
 	"route_root": "harness-wins: the A/B harness sets route_root itself",
 }
 

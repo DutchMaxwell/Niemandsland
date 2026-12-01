@@ -142,7 +142,8 @@ func test_an_unknown_env_id_falls_back_to_duel() -> void:
 
 
 ## The hand-leaf arm rides the header's knobs (plain.rs `knobs_of` reads it back into the core's plan call).
-## aifix_all bundle: the live core reads its six knobs from THIS header (plain.rs knobs_of).
+## aifix_all bundle: the live core reads these knobs from THIS header (plain.rs knobs_of); the next-round
+## opener rule left with the scripted tail, so opener_by_finish is not stamped.
 func test_the_header_stamps_the_aifix_knobs() -> void:
 	BattleSim.reply_v2 = true
 	AiPlanner.opener_by_finish = true
@@ -150,7 +151,7 @@ func test_the_header_stamps_the_aifix_knobs() -> void:
 	BattleSim.reply_v2 = false
 	AiPlanner.opener_by_finish = false
 	assert_bool(bool(k.get("reply_v2", false))).is_true()
-	assert_bool(bool(k.get("opener_by_finish", false))).is_true()
+	assert_bool(k.has("opener_by_finish")).is_false()
 	assert_bool(bool(k.get("no_end_threat", true))).is_false()
 
 

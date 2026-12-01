@@ -329,37 +329,6 @@ use super::*;
         assert!(!st.reinforcement_used[i], "nor stamps a flag no epoch-6 corpus carries");
     }
 
-    /// 8. THE WIRING, not the rule: the beat has to run at the core's REAL
-    ///    round boundary, not only where a test calls it. The carrier is FULLY
-    ///    DESTROYED rather than Shaken — the rule's other trigger, and the one a
-    ///    playout cannot undo (a Shaken unit that idles is no longer Shaken by
-    ///    the time the round ends, which is the AI recovering, not a broken
-    ///    fixture). RED: leave `reinforcement_round_start` out of
-    ///    `rollout_traced` and this is the only test that notices.
-    #[test]
-    fn the_round_boundary_runs_the_beat() {
-        let (mut st, statics) = line(CURRENT_RULES_EPOCH);
-        let board = empty_board();
-        let i = idx(&st, "p1_0_a");
-        st.alive[i] = 0;
-        st.shaken[i] = false;
-        st.positions[i] = Vec::new();
-        st.wounds[i] = Vec::new();
-        std::rc::Rc::make_mut(&mut st.radii)[i] = Vec::new();
-        let st = st;
-        let roll = Rollout::new(
-            Policy::new(&statics, &board, seams_at(CURRENT_RULES_EPOCH)),
-            Knobs::default(),
-        );
-        let mut sc = Scratch::default();
-        let (ends, _stop) = roll
-            .rollout_traced(&st, &Candidate::hold("p2_0_b"), 2, 2, &mut sc)
-            .expect("the rollout resolves");
-        let end = ends.last().expect("a boundary state");
-        assert!(end.round > st.round, "the rollout crossed a round boundary at all");
-        assert!(end.dormant[i], "and the destroyed carrier withdrew at that boundary");
-    }
-
     /// Heightfield plan step 14: `arrive_unit` writes y 0, so on a tier board the arrival beat settles the copy on the
     /// surface. The whole 6 x 4 ft board is one 3 in tier (no edge), so wherever the copy lands it stands at 3 in; one
     /// epoch below the height gate it stays at 0. Red before: the copy stood at 0 inside the block.

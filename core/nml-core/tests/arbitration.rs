@@ -80,26 +80,6 @@ fn same_action(got: &Candidate, want: &Candidate) -> Result<(), String> {
     Ok(())
 }
 
-/// The G5 field list, in report order: the four arbitration numbers first,
-/// then the pick and trace fields G4 already gates.
-const FIELDS: [&str; 16] = [
-    "arb.n",
-    "arb.sum_b",
-    "arb.sum_r",
-    "arb.swapped",
-    "unit_key",
-    "action",
-    "expectation.before",
-    "expectation.after",
-    "runner_up",
-    "waits",
-    "rolled_units",
-    "trace.scored",
-    "trace.pool_idx",
-    "trace.rs",
-    "trace.best_idx",
-    "trace.runner_idx",
-];
 
 #[derive(Default)]
 struct Report {
@@ -115,14 +95,8 @@ struct Report {
 }
 
 impl Report {
-    fn total_bad(&self) -> usize {
-        self.bad.values().sum()
-    }
     fn get(&self, f: &str) -> usize {
         self.bad.get(f).copied().unwrap_or(0)
-    }
-    fn line(&self) -> String {
-        FIELDS.iter().map(|f| format!("{f} {}", self.get(f))).collect::<Vec<_>>().join(", ")
     }
 }
 
@@ -345,29 +319,6 @@ fn the_corpus_actually_arbitrates() {
         (c.knobs.playout_margin - 0.2).abs() < 1e-12,
         "the recording knob NML_PLAYOUT_MARGIN=0.2 must be in the header"
     );
-}
-
-#[test]
-fn g5_the_rust_arbitration_reproduces_every_recorded_verdict() {
-    let c = corpus();
-    let r = sweep(&c, PlanBend::default());
-    let playouts: i64 = c.acts.iter().filter_map(|a| a.arbitration_rec()).map(|a| a.n * 2).sum();
-    println!(
-        "G5 arbitration parity: {}/{} acts reproduced on all {} fields; \
-         arbitration numbers exact on {}/{} arbitrated acts ({playouts} full playouts replayed); \
-         non-arbitrated acts in this corpus: {}",
-        r.clean,
-        r.acts,
-        FIELDS.len(),
-        r.arb_clean,
-        r.arbitrated,
-        r.plain
-    );
-    if r.total_bad() > 0 {
-        println!("G5 mismatch counts: {}", r.line());
-    }
-    assert!(r.declined.is_empty(), "G5: the port declined {:?}", r.declined);
-    assert_eq!(r.clean, r.acts, "G5: {}\nfirst: {:?}", r.line(), r.first);
 }
 
 /// RED PROOF 1 — `PLAYOUT_DECIDE_MARGIN` 0.5 -> 0.4. The escalation stops when

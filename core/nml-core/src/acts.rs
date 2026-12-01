@@ -31,24 +31,6 @@ pub struct Knobs {
     #[serde(default)]
     pub top_k: i64,
     #[serde(default)]
-    pub horizon: i64,
-    #[serde(default)]
-    pub tail_cap_p1: i64,
-    #[serde(default)]
-    pub tail_cap_p2: i64,
-    /// Opponent-model diagnosis (c) — every root rollout stops RIGHT AFTER the opener (the candidate's
-    /// own activation and its Coordinate hand-off) and is priced there, mid-round, by the same blend +
-    /// net leaf: no scripted opponent reply, no scripted tail. A tail cap cannot say this (0 = no cap,
-    /// 1 = one scripted step). Research knob, default OFF (byte-identical).
-    #[serde(default)]
-    pub leaf_opener_only: bool,
-    #[serde(default)]
-    pub imagined_round_end: bool,
-    #[serde(default)]
-    pub depth_discount: f64,
-    #[serde(default)]
-    pub seat_mode: i64,
-    #[serde(default)]
     pub playout_margin: f64,
     #[serde(default)]
     pub playout_rich: bool,
@@ -192,11 +174,6 @@ pub struct Knobs {
     /// of an activation whose Dangerous test the gate cut. In-game play never sets it (`knobs_of` has no key). Default None.
     #[serde(default)]
     pub dangerous_replay: Option<(i64, i64)>,
-    /// aifix E1 — the imagined next-round opener is the side that finished
-    /// activating first (GF p.7), not the smaller head count. Research knob
-    /// for the A/B, default OFF (the AI's imagination, not the referee).
-    #[serde(default)]
-    pub opener_by_finish: bool,
     /// aifix D5 — no reply threat at the game-end boundary (nobody shoots after
     /// round `rounds_total`). Research knob for the A/B, default OFF.
     #[serde(default)]
@@ -1747,13 +1724,6 @@ impl Default for Knobs {
     fn default() -> Self {
         Knobs {
             top_k: 6,
-            horizon: 2,
-            tail_cap_p1: 0,
-            tail_cap_p2: 0,
-            leaf_opener_only: false,
-            imagined_round_end: true,
-            depth_discount: 0.5,
-            seat_mode: 0,
             playout_margin: 0.02,
             playout_rich: true,
             seam_cast: false,
@@ -1778,7 +1748,6 @@ impl Default for Knobs {
             engage_fold: false,
             dangerous_end_morale: false,
             dangerous_replay: None,
-            opener_by_finish: false,
             no_end_threat: false,
             fire_in_range_only: false,
             hero_counts_in_size: false,
@@ -2123,6 +2092,16 @@ impl ActHeader {
 /// that still stamps one parses as before: the key is ignored with a log line (`retired_knob_lines`), and
 /// a value other than the kept one names the record UNSUPPORTED, since the arm that searched it is gone.
 pub const RETIRED_KNOBS: &[(&str, &str)] = &[
+    // The scripted tail after the opener: every root rollout stops right after the opener (the shipped
+    // leaf), so the tail's horizon, caps, round-end bookkeeping, next-round opener and blend weights go.
+    ("leaf_opener_only", "true"),
+    ("horizon", "3"),
+    ("tail_cap_p1", "0"),
+    ("tail_cap_p2", "0"),
+    ("imagined_round_end", "true"),
+    ("depth_discount", "0.5"),
+    ("seat_mode", "0"),
+    ("opener_by_finish", "true"),
     // Menu legs and leaf arms never shipped, the menu widths folded to one, and the resolve's sight
     // question folded ON in the menu (in a game `los_clear` is true for every pair, so ON == OFF there).
     ("menu_targets", "false"),

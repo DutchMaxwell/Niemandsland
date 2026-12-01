@@ -1,4 +1,4 @@
-//! `OnnxHook` proofs (M1a-2): the 48 real leaves of `acts_25.jsonl` rebuilt in
+//! `OnnxHook` proofs (M1a-2): the real leaves of `acts_25.jsonl` rebuilt in
 //! Rust match the stand-in's golden tensors bit-exactly, their values and member
 //! heads match within the fixture tolerance, and the search's pick with the hook
 //! equals the pick with a golden-value oracle.
@@ -18,7 +18,6 @@ use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-const REAL_LEAVES: usize = 48;
 
 fn fixture(name: &str) -> Vec<u8> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -29,6 +28,22 @@ fn fixture(name: &str) -> Vec<u8> {
 
 fn golden() -> Value {
     serde_json::from_slice(&fixture("golden_standin-v2x2.json")).expect("golden json")
+}
+
+/// Hard sanity bound, written by hand and never by a regeneration: the leaves
+/// act0 and act1 hand out, one per candidate (the imagined rollout stops at
+/// the opener's resolution). A refreshed golden must agree with it, so a
+/// silent regeneration cannot make the test agree with any core.
+const ACT_LEAVES: [usize; 2] = [13, 17];
+
+/// How many of the golden's real leaves the fixture captured from `act`
+/// (`"act0"` / `"act1"`). The `source` tags are written by the recording step
+/// (`onnx_export` capture), never by the core under test at check time; the
+/// capture keeps every leaf the two acts hand out.
+fn sourced(golden: &Value, act: &str) -> usize {
+    golden["leaves"].as_array().unwrap().iter()
+        .filter(|leaf| leaf["source"].as_str().unwrap_or("").starts_with(&format!("acts_25:{act}:")))
+        .count()
 }
 
 fn corpus() -> ActCorpus {
@@ -50,7 +65,7 @@ fn standin() -> Brain {
 
 /// Keeps every `Tokens` the search prices, in hand-out order, and answers zeros.
 /// `opener_seat` is FALSE: the stand-in's golden capture used the trainer
-/// statics (`selfplay.py:1189` `TRAINER_STATICS`), and every one of its 48 real
+/// statics (`selfplay.py:1189` `TRAINER_STATICS`), and every one of its real
 /// leaves carries `glob[5] == 0` — the frame the bit-exact proof needs.
 struct Recorder<'a> {
     statics: &'a [UnitStatic],
@@ -76,9 +91,7 @@ impl LeafValue for Recorder<'_> {
 
 /// The two-act corpus replay, one recorder instance for both acts. Returns the
 /// tokens in hand-out order plus the leaf count of each `value()` call. The
-/// golden capture kept at most 48 leaves (`onnx_export.py:229` `keep=48`), so
-/// the first 48 are the fixture's real leaves and the tail (if the replay hands
-/// out more) is beyond the fixture by construction.
+/// golden capture keeps every leaf of the two acts, in this order.
 fn record(corpus: &ActCorpus, statics: &[UnitStatic]) -> (Vec<Tokens>, Vec<usize>) {
     let rec = Recorder {
         statics,
@@ -96,14 +109,15 @@ fn record(corpus: &ActCorpus, statics: &[UnitStatic]) -> (Vec<Tokens>, Vec<usize
     (rec.kept.into_inner(), rec.calls.into_inner())
 }
 
-/// The recorder's hand-out order sliced the way the fixture keeps it.
-fn real_tokens<'a>(all: &'a [Tokens], calls: &[usize]) -> &'a [Tokens] {
+/// The recorder's hand-out order, checked against the leaves the fixture kept.
+fn real_tokens<'a>(all: &'a [Tokens], calls: &[usize], golden: &Value) -> &'a [Tokens] {
     assert_eq!(calls.len(), 2, "one leaf batch per activation");
-    assert_eq!(calls[0], 26, "act0 must hand out 26 leaves");
-    assert!(calls[1] >= 22, "act1 must hand out at least the 22 the fixture kept");
+    assert_eq!([sourced(golden, "act0"), sourced(golden, "act1")], ACT_LEAVES,
+        "the golden's recorded leaf counts must match the hand-written bound");
+    assert_eq!(calls[0], sourced(golden, "act0"), "act0 must hand out the leaves the fixture kept");
+    assert_eq!(calls[1], sourced(golden, "act1"), "act1 must hand out the leaves the fixture kept");
     assert_eq!(all.len(), calls.iter().sum::<usize>(), "the calls and the kept tokens disagree");
-    assert!(all.len() >= REAL_LEAVES, "the replay handed out {} leaves, fewer than 48", all.len());
-    &all[..REAL_LEAVES]
+    all
 }
 
 /// The golden expected values, sliced for the leaves handed in this call.
@@ -139,7 +153,7 @@ fn expected_member_values(golden: &Value) -> Vec<Vec<f64>> {
         .collect()
 }
 
-/// Proof 1 — the corpus replay rebuilds the 48 real leaves, 26 + 22.
+/// Proof 1 — the corpus replay rebuilds the fixture's real leaves, act by act.
 #[test]
 fn real_leaves_rebuild_in_hand_out_order() {
     let golden = golden();
@@ -147,17 +161,12 @@ fn real_leaves_rebuild_in_hand_out_order() {
     let corpus = corpus();
     let statics = nml_core::build_act_statics(&corpus, ROOT);
     let (all, calls) = record(&corpus, &statics);
-    let tokens = real_tokens(&all, &calls);
+    let tokens = real_tokens(&all, &calls, &golden);
 
-    let sourced = |act: &str| {
-        golden["leaves"].as_array().unwrap().iter()
-            .filter(|leaf| leaf["source"].as_str().unwrap_or("").starts_with(&format!("acts_25:{act}:")))
-            .count()
-    };
-    assert_eq!(sourced("act0"), 26);
-    assert_eq!(sourced("act1"), 22);
-    assert_eq!(provenance["verify"]["real_leaves"].as_u64().unwrap() as usize, REAL_LEAVES);
-    assert_eq!(tokens.len(), REAL_LEAVES);
+    let real = sourced(&golden, "act0") + sourced(&golden, "act1");
+    assert!(sourced(&golden, "act0") > 0 && sourced(&golden, "act1") > 0, "both acts must reach the leaf hook");
+    assert_eq!(provenance["verify"]["real_leaves"].as_u64().unwrap() as usize, real);
+    assert_eq!(tokens.len(), real);
     eprintln!("ONNX_HOOK proof=tokens leaves={} calls={calls:?}", tokens.len());
 }
 
@@ -188,7 +197,7 @@ fn real_leaf_tokens_match_the_golden_bit_exactly() {
     let corpus = corpus();
     let statics = nml_core::build_act_statics(&corpus, ROOT);
     let (all, calls) = record(&corpus, &statics);
-    let tokens = real_tokens(&all, &calls);
+    let tokens = real_tokens(&all, &calls, &golden);
 
     for (i, token) in tokens.iter().enumerate() {
         let json = token.to_json();
@@ -244,14 +253,14 @@ fn real_leaf_tokens_match_the_golden_bit_exactly() {
 }
 
 /// Proof 3 — the values (and both member heads) match the golden within 1e-5;
-/// 48 tokens are one 32-row and one 16-row padded chunk, so the tail is covered.
+/// the last chunk is shorter than the static batch, so the padded tail is covered.
 #[test]
 fn real_leaf_values_and_members_match_the_golden_within_tolerance() {
     let golden = golden();
     let corpus = corpus();
     let statics = nml_core::build_act_statics(&corpus, ROOT);
     let (all, calls) = record(&corpus, &statics);
-    let tokens = real_tokens(&all, &calls);
+    let tokens = real_tokens(&all, &calls, &golden);
     let brain = standin();
     let act = &corpus.acts[0];
     let hook = OnnxHook {
@@ -263,7 +272,7 @@ fn real_leaf_values_and_members_match_the_golden_within_tolerance() {
         opener_seat: act.statics.opener_seat,
     };
 
-    let (values, members) = hook.run_tokens(tokens).expect("tract runs the 48 real leaves");
+    let (values, members) = hook.run_tokens(tokens).expect("tract runs the real leaves");
     assert_eq!(values.len(), tokens.len());
     assert_eq!(members.len(), tokens.len() * brain.members());
     assert_eq!(brain.members(), 2);
@@ -282,10 +291,10 @@ fn real_leaf_values_and_members_match_the_golden_within_tolerance() {
             assert!(member_max_abs <= tolerance, "member {m} leaf {i}: {got} vs {} (tol {tolerance})", want[i]);
         }
     }
-    assert_eq!(tokens.chunks(brain.static_batch()).map(|chunk| chunk.len()).collect::<Vec<_>>(),
-        vec![32, 16], "the 48 tokens must cover the padded tail path");
+    let chunks: Vec<usize> = tokens.chunks(brain.static_batch()).map(|chunk| chunk.len()).collect();
+    assert!(chunks.last().is_some_and(|&n| n < brain.static_batch()), "the tokens must cover the padded tail path");
     eprintln!("ONNX_HOOK proof=values leaves={} value_max_abs={value_max_abs:.3e} \
-        member_max_abs={member_max_abs:.3e} chunked=32+16", tokens.len());
+        member_max_abs={member_max_abs:.3e} chunked={chunks:?}", tokens.len());
 }
 
 /// Proof 4 — the pick with `OnnxHook` equals the pick with a golden oracle.
@@ -314,7 +323,7 @@ fn onnx_pick_equals_the_golden_oracle_pick_on_act0() {
     let gold = plan_with_leaf_value(&act.state, &corpus.terrain, &statics, &corpus.knobs,
         &act.statics, act.player, None, Some(&oracle), 1.0).expect("golden oracle pick");
 
-    assert_eq!(oracle.cursor.get(), 26, "act0's leaf batch must be the golden act0 slice");
+    assert_eq!(oracle.cursor.get(), sourced(&golden, "act0"), "act0's leaf batch must be the golden act0 slice");
     assert_eq!(onnx.unit_key, gold.unit_key, "pick unit differs from the golden oracle");
     assert_eq!(format!("{:?}", onnx.action), format!("{:?}", gold.action),
         "pick action differs from the golden oracle");
@@ -333,7 +342,7 @@ fn v1_row_window_refuses_25_live_units_and_runs_24() {
     let corpus = corpus();
     let statics = nml_core::build_act_statics(&corpus, ROOT);
     let (all, calls) = record(&corpus, &statics);
-    let real = real_tokens(&all, &calls);
+    let real = real_tokens(&all, &calls, &golden());
     let brain = standin();
     let act = &corpus.acts[0];
     let hook = OnnxHook {

@@ -759,7 +759,6 @@ impl NmlCore {
         d.set("wounds_max_sum", wmax);
         d.set("move_bands_sum", bands);
         d.set("top_k", h.knobs.top_k);
-        d.set("horizon", h.knobs.horizon);
         d.set("seam_spacing", h.knobs.seam_spacing);
         d.set("seam_path", h.knobs.seam_path);
         d.set("statics_builds", self.scache.builds as i64);
