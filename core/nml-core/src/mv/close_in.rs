@@ -98,13 +98,15 @@ impl CloseIn<'_> {
         let (landing, mut routers) = (pos.clone(), (0..n).map(|_| None).collect::<Vec<Option<Router>>>());
         // A model already in base contact stays; every other one is LIFTED: it blocks no spot until it is placed again (a
         // model 0.5" off the ring must not hold the ring against the friend behind it).
-        let mut placed: Vec<bool> = landing_gap.iter().map(|g| *g <= CONTACT_IN).collect();
+        // In contact = touching, not inside: a model the landing or the snap left overlapping a foe is lifted and re-placed.
+        let touching = |g: f64| (-OVERLAP_TOL_IN..=CONTACT_IN).contains(&g);
+        let mut placed: Vec<bool> = landing_gap.iter().map(|g| touching(*g)).collect();
         // Contacts first (twice: a model placed earlier may open a route), then the closest spot for the rest (a placed model
         // off the ring may move up again), so a model that cannot touch never parks where another could have touched.
         for contact_only in PASSES {
             for &i in &order {
                 let now = gap_of(pos[i], radii[i]);
-                if now <= CONTACT_IN || (placed[i] && contact_only) { continue; }
+                if touching(now) || (placed[i] && contact_only) { continue; }
                 let at = Spot { g: &g, pos: &pos, placed: &placed, radii: &radii, foes: &foes, others: &others, route_discs: &route_discs,
                     walls: &walls, rest_walls: &rest_walls, houses: &houses, half };
                 match (self.budget[i] > 0.01).then(|| self.best_spot(&at, i, origin[i], &mut routers[i], now, contact_only)).flatten() {
