@@ -152,12 +152,11 @@ func test_the_header_stamps_the_aifix_knobs() -> void:
 	AiPlanner.opener_by_finish = false
 	assert_bool(bool(k.get("reply_v2", false))).is_true()
 	assert_bool(k.has("opener_by_finish")).is_false()
-	assert_bool(bool(k.get("no_end_threat", true))).is_false()
+	assert_bool(k.has("no_end_threat")).is_false()
 
 
-func test_the_header_stamps_the_eval_variant() -> void:
+func test_the_header_does_not_stamp_the_eval_variant() -> void:
 	AiMissionEval.eval_variant = 3
 	var k: Dictionary = AiActRecorder._header_line(_state(), Callable()).get("knobs", {})
 	AiMissionEval.eval_variant = 0
-	assert_int(int(k.get("eval_variant", -1))).is_equal(3)
-	assert_int(int(AiActRecorder._header_line(_state(), Callable()).get("knobs", {}).get("eval_variant", -1))).is_equal(0)
+	assert_bool(k.has("eval_variant")).override_failure_message("the leaf eval is the core's own; no arm to stamp").is_false()

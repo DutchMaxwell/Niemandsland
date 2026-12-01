@@ -75,4 +75,4 @@ func test_the_existing_brain_stamp_is_unchanged() -> void:
 	var k := _knobs()
 	assert_int(int(k.get("menu_all_targets", 0))).is_equal(3)
 	assert_bool(bool(k.get("menu_advance_obj_shoot", false))).is_true()
-	assert_bool(bool(k.get("strength_by_points", false))).is_true()
+	assert_bool(k.has("strength_by_points")).is_false()

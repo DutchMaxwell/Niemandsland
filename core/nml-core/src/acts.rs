@@ -174,10 +174,6 @@ pub struct Knobs {
     /// of an activation whose Dangerous test the gate cut. In-game play never sets it (`knobs_of` has no key). Default None.
     #[serde(default)]
     pub dangerous_replay: Option<(i64, i64)>,
-    /// aifix D5 — no reply threat at the game-end boundary (nobody shoots after
-    /// round `rounds_total`). Research knob for the A/B, default OFF.
-    #[serde(default)]
-    pub no_end_threat: bool,
     /// Inventory C02 — the AI's imagined volley lets only the models whose own distance to the target is
     /// within a weapon's range fire it (GF/AoF v3.5.1 p.8), instead of every living model once the nearest
     /// pair is in range. Research knob for the A/B, default OFF (byte-identical).
@@ -227,21 +223,6 @@ pub struct Knobs {
     /// from Python.
     #[serde(default = "legacy_vocab_version")]
     pub rule_vocab_version: i64,
-    /// The evolved-hand-eval seam: which `score::score_hand_variant` arm a
-    /// call plays. Absent from every corpus recorded before it, so the
-    /// default is 0 — today's frozen eval, byte-identical. Threaded like
-    /// `seat_mode` (`:44`) and `move_rigid` (`:88-92`): this struct only, read
-    /// where `score.rs` and `rollout::blend_score` need it. No arm but 0
-    /// exists yet — this field is the registration point, not a new eval.
-    #[serde(default)]
-    pub eval_variant: i64,
-    /// afpoints P1 — the `strength_by_points` eval arm: a unit's presence is
-    /// its Army Forge cost times its remaining-wounds fraction instead of its
-    /// raw wounds (score.rs `score_hand_variant` arm 5). Research knob for the
-    /// afpoints A/B, default OFF. Read at the same `Rollout::blend_score_leaf`
-    /// site `eval_variant` is.
-    #[serde(default)]
-    pub strength_by_points: bool,
     /// One-ply pool wall-clock fallback in ms (0 = off).
     #[serde(default)]
     pub pool_wall_ms: i64,
@@ -1748,7 +1729,6 @@ impl Default for Knobs {
             engage_fold: false,
             dangerous_end_morale: false,
             dangerous_replay: None,
-            no_end_threat: false,
             fire_in_range_only: false,
             hero_counts_in_size: false,
             fearless_roll_when_shaken: false,
@@ -1764,8 +1744,6 @@ impl Default for Knobs {
             // block does. A caller that plays a FRESH game stamps
             // `rows::RULE_VOCAB_VERSION` itself.
             rule_vocab_version: crate::rows::LEGACY_VOCAB_VERSION,
-            eval_variant: 0,
-            strength_by_points: false,
             pool_wall_ms: 0,
             deadline_us: 0,
             deadline_after_preselect: false,
@@ -2092,6 +2070,10 @@ impl ActHeader {
 /// that still stamps one parses as before: the key is ignored with a log line (`retired_knob_lines`), and
 /// a value other than the kept one names the record UNSUPPORTED, since the arm that searched it is gone.
 pub const RETIRED_KNOBS: &[(&str, &str)] = &[
+    // The leaf's eval: the held-marker arm with points weighting and no threat after the last round.
+    ("eval_variant", "4"),
+    ("strength_by_points", "true"),
+    ("no_end_threat", "true"),
     // The scripted tail after the opener: every root rollout stops right after the opener (the shipped
     // leaf), so the tail's horizon, caps, round-end bookkeeping, next-round opener and blend weights go.
     ("leaf_opener_only", "true"),
@@ -2167,19 +2149,6 @@ pub fn read_act_header(text: &str) -> Result<ActHeader, String> {
     // retain JSON insertion order, which serde_json::Value would sort.
     let mut header: Header = serde_json::from_str(text).map_err(|e| format!("act header: {e}"))?;
     header.knobs.rules_epoch = record_rules_epoch(&raw["knobs"], &raw["prescreen"]);
-    // The evolved-eval seam: variant 0 (today's frozen eval) and variant 1 (the
-    // referee-shaped marker term, ledger row 7) have registered arms in
-    // `score::score_hand_variant`. A header asking for anything else is
-    // rejected HERE, loudly, rather than silently playing variant 0 or
-    // panicking deep inside a rollout.
-    // Variant 2 (wave C G-AB) is variant 0 without the C7 carry term; variant 3
-    // (mission-play lane) is the `round_vp` currency.
-    if !matches!(header.knobs.eval_variant, 0..=4) {
-        return Err(format!(
-            "eval_variant {}: no registered arm (only 0 to 4 exist)",
-            header.knobs.eval_variant
-        ));
-    }
     if header.knobs.deadline_us < 0 {
         return Err(format!("deadline_us {}: must be >= 0 (0 = off)", header.knobs.deadline_us));
     }
@@ -2778,49 +2747,6 @@ mod tests {
         let head = r#"{"kind":"header","profiles":{},"knobs":{"deadline_us":-1}}"#;
         let err = read_act_header(head).expect_err("a negative allowance is no allowance");
         assert!(err.contains("deadline_us"), "error should name the key: {err}");
-    }
-
-    #[test]
-    fn an_unregistered_eval_variant_is_refused_at_header_parse() {
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"eval_variant":99}}"#;
-        let err = read_act_header(head).expect_err("eval_variant 99 has no registered arm");
-        assert!(err.contains("eval_variant"), "error should name the seam: {err}");
-    }
-
-    /// Wave C G-AB's ablation arm — variant 2 (variant 0 without the C7 carry
-    /// term) is registered and carried through like variant 1.
-    #[test]
-    fn the_registered_no_carry_eval_variant_parses() {
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"eval_variant":2}}"#;
-        let header = read_act_header(head).expect("eval_variant 2 is registered");
-        assert_eq!(header.knobs.eval_variant, 2);
-    }
-
-    /// The mission-play lane's arm — variant 3 (the `round_vp` currency) is
-    /// registered and carried through like variant 1.
-    #[test]
-    fn the_registered_vp_eval_variant_parses() {
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"eval_variant":3}}"#;
-        let header = read_act_header(head).expect("eval_variant 3 is registered");
-        assert_eq!(header.knobs.eval_variant, 3);
-    }
-
-    /// Ledger row 7's arm — variant 1 IS registered now, so the same parser
-    /// that refuses 2 must accept 1 and carry it through.
-    #[test]
-    fn the_registered_marker_eval_variant_parses() {
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"eval_variant":1}}"#;
-        let header = read_act_header(head).expect("eval_variant 1 is registered");
-        assert_eq!(header.knobs.eval_variant, 1);
-    }
-
-    /// An absent `eval_variant` (every corpus recorded before this knob
-    /// existed) defaults to 0 and parses exactly as it always did.
-    #[test]
-    fn an_absent_eval_variant_defaults_to_0_and_parses() {
-        let head = r#"{"kind":"header","profiles":{},"knobs":{}}"#;
-        let header = read_act_header(head).expect("no knobs at all still parses");
-        assert_eq!(header.knobs.eval_variant, 0);
     }
 
     /// W2 S0 (issue #635) — an absent `melee_reach` (every corpus recorded

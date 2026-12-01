@@ -896,7 +896,6 @@ impl Core {
         m.insert("reply_skip_activated".into(), self.knobs.reply_skip_activated.into());
         m.insert("reply_hold_gate".into(), self.knobs.reply_hold_gate.into());
         m.insert("reply_threat_by_speed".into(), self.knobs.reply_threat_by_speed.into());
-        m.insert("no_end_threat".into(), self.knobs.no_end_threat.into());
         m.insert("fire_in_range_only".into(), self.knobs.fire_in_range_only.into());
         m.insert("range_by_base_edge".into(), self.knobs.range_by_base_edge.into());
         m.insert("morale_by_probability".into(), self.knobs.morale_by_probability.into());
@@ -904,8 +903,6 @@ impl Core {
         m.insert("fearless_roll_when_shaken".into(), self.knobs.fearless_roll_when_shaken.into());
         m.insert("casualties_bearers_last".into(), self.knobs.casualties_bearers_last.into());
         m.insert("rule_vocab_version".into(), self.knobs.rule_vocab_version.into());
-        m.insert("eval_variant".into(), self.knobs.eval_variant.into());
-        m.insert("strength_by_points".into(), self.knobs.strength_by_points.into());
         m.insert("pool_wall_ms".into(), self.knobs.pool_wall_ms.into());
         m.insert("deadline_us".into(), self.knobs.deadline_us.into());
         m.insert("deadline_after_preselect".into(), self.knobs.deadline_after_preselect.into());

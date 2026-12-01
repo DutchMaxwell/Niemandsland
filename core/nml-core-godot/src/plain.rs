@@ -1212,7 +1212,6 @@ pub fn knobs_of(d: &VarDictionary) -> Knobs {
         dangerous_end_morale: d.get("dangerous_end_morale").map(|v| flag(&v))
             .unwrap_or(dflt.dangerous_end_morale),
         dangerous_replay: dflt.dangerous_replay, // G4R5 R1: replay gates only, never read from the game's dictionary
-        no_end_threat: d.get("no_end_threat").map(|v| flag(&v)).unwrap_or(dflt.no_end_threat),
         fire_in_range_only: d.get("fire_in_range_only").map(|v| flag(&v)).unwrap_or(dflt.fire_in_range_only),
         hero_counts_in_size: d.get("hero_counts_in_size").map(|v| flag(&v)).unwrap_or(dflt.hero_counts_in_size),
         fearless_roll_when_shaken: d.get("fearless_roll_when_shaken").map(|v| flag(&v)).unwrap_or(dflt.fearless_roll_when_shaken),
@@ -1231,16 +1230,6 @@ pub fn knobs_of(d: &VarDictionary) -> Knobs {
         // pre-stamp version 2. INERT for the in-game seam — nothing in
         // nml-core-godot builds encoder rows — and carried so a header round-trips.
         rule_vocab_version: dint(d, "rule_vocab_version", dflt.rule_vocab_version),
-        // Evolved-eval lane step 2. No recorder writes this key: the SHIPPED
-        // table plays only the frozen hand eval, so the in-game seam must
-        // never read anything past 0 here. Absent = `Knobs::default()` = 0,
-        // and honoured if a header ever does carry it (mirrors `charge_landing`).
-        eval_variant: dint(d, "eval_variant", dflt.eval_variant),
-        // afpoints P1. No recorder writes this key: the SHIPPED table plays
-        // only the frozen hand eval, so the in-game seam answers
-        // `Knobs::default()` = OFF and honours the key if a header carries it —
-        // the same shape as `eval_variant` above.
-        strength_by_points: dflag(d, "strength_by_points"),
         // W2 S0. Header-only, like `sighting`: no recorder writes this key yet,
         // so an absent one is `Knobs::default()` = `MeleeReach::All`.
         melee_reach: match d.get("melee_reach").map(|v| v.to_string()).as_deref() {

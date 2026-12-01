@@ -18,7 +18,6 @@ fn the_shipped_preset_parses_to_the_shipped_search() {
     assert!(k.charge_needs_path, "charge_needs_path");
     assert!(k.dangerous_end_morale, "dangerous_end_morale");
     assert!(k.engage_fold, "engage_fold");
-    assert_eq!(k.eval_variant, 4, "eval_variant");
     assert!(k.fearless_roll_when_shaken, "fearless_roll_when_shaken");
     assert!(k.fire_in_range_only, "fire_in_range_only");
     assert!(k.hero_attach, "hero_attach");
@@ -27,7 +26,6 @@ fn the_shipped_preset_parses_to_the_shipped_search() {
     assert_eq!(k.menu_all_targets, 3, "menu_all_targets");
     assert!(k.menu_wide, "menu_wide");
     assert!(k.morale_by_probability, "morale_by_probability");
-    assert!(k.no_end_threat, "no_end_threat");
     assert_eq!(k.playout_margin, 0.02, "playout_margin");
     assert!(k.playout_rich, "playout_rich");
     assert!(k.range_by_base_edge, "range_by_base_edge");
@@ -39,7 +37,6 @@ fn the_shipped_preset_parses_to_the_shipped_search() {
     assert_eq!(k.rule_vocab_version, 9, "rule_vocab_version");
     assert!(!k.seam_cast, "seam_cast");
     assert!(k.seam_spacing, "seam_spacing");
-    assert!(k.strength_by_points, "strength_by_points");
     assert_eq!(k.top_k, 128, "top_k");
 }
 

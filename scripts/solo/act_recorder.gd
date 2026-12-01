@@ -654,10 +654,10 @@ static func _header_line(state: Dictionary, terrain_cb: Callable, school_world: 
 		"registry_system": reg_slug,
 		# The core's search stops every root rollout right after the opener, so the scripted tail's
 		# knobs (horizon, tail caps, round-end bookkeeping, blend weights, next-round opener) are not stamped.
+		# The leaf's eval (held-marker arm, points weighting, no threat after the last round) is the core's
+		# only eval, so eval_variant, strength_by_points and no_end_threat are not stamped either.
 		"knobs": {"top_k": AiPlanner.top_k_default(),
-			"eval_variant": AiMissionEval.eval_variant,
-			# aifix_all bundle (D5/D1/D2): the live core reads these from THIS header (plain.rs knobs_of).
-			"no_end_threat": AiPlanner.no_end_threat,
+			# aifix_all bundle (D1/D2): the live core reads these from THIS header (plain.rs knobs_of).
 			"morale_by_probability": BattleSim.morale_by_probability, "reply_v2": BattleSim.reply_v2,
 			"reply_skip_activated": BattleSim.reply_skip_activated, "reply_hold_gate": BattleSim.reply_hold_gate,
 			"playout_margin": AiPlanner.close_margin(), "playout_rich": AiPlanner.playout_rich(),
@@ -729,7 +729,7 @@ static func _header_line(state: Dictionary, terrain_cb: Callable, school_world: 
 			# exactly the keys above.
 			# The pool clock knob, ONLY when its env var is set
 			# (AiPlanner.clock_knobs), so an unset game writes exactly the keys above.
-			"rules_epoch": rules_epoch}.merged(AiPlanner.clock_knobs()).merged(AiPlanner.brain_knob_stamp()).merged(AiPlanner.brain_breadth_stamp(), true).merged(AiPlanner.points_knob_stamp()).merged(AiPlanner.table_fidelity_stamp())}
+			"rules_epoch": rules_epoch}.merged(AiPlanner.clock_knobs()).merged(AiPlanner.brain_knob_stamp()).merged(AiPlanner.brain_breadth_stamp(), true).merged(AiPlanner.table_fidelity_stamp())}
 	# D8a: additive, and only when the harness armed the rulebook generator — an unset
 	# run's header keeps exactly the keys it had before.
 	if not objectives_stamp.is_empty():
