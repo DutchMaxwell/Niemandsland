@@ -3,7 +3,7 @@
 //! imagined activation after the opener.
 //!
 //! It is deliberately a SMALLER menu than `menu::candidates`: hold (with the
-//! best-EV shoot), the rush to the nearest `Tuning::rush_k` objectives, the
+//! best-EV shoot), the rush to the nearest objective, the
 //! counter-charge, the patient advance. No retreat point, no second wave — the
 //! search pays for depth here, not for breadth.
 //!
@@ -93,8 +93,7 @@ impl<'a> Policy<'a> {
     /// `AiPlanner._policy_candidates` ai_planner.gd:649-677 — the restricted
     /// rollout menu, in build order:
     ///   1. HOLD, carrying the best-EV shoot when one exists;
-    ///   2. RUSH to the nearest `Tuning::rush_k` objectives (one entry per
-///      objective, in distance order, stable on ties by `state.objectives`);
+    ///   2. RUSH to the nearest objective (stable on ties by `state.objectives`);
     ///   3. CHARGE on `_best_charge`;
     ///   4. the patient `_safe_advance`.
     ///      A SHAKEN unit gets its recovery hold and nothing else — the same rule
@@ -120,10 +119,9 @@ impl<'a> Policy<'a> {
             hold.shoot = Some(state.key(e).to_string());
         }
         let mut out = vec![hold];
-        // The k NEAREST objectives, measured from the unit centre in the engine's
+        // The NEAREST objective, measured from the unit centre in the engine's
         // own f32 — `((o["pos"] as Vector3) - _centre(su)).length()` — sorted by
-        // distance, stable on ties by their order in `state.objectives`. With
-        // `rush_k == 1` this is exactly the single nearest objective the leg used.
+        // distance, stable on ties by their order in `state.objectives`.
         let centre = geom::centre(&state.positions[unit]);
         let mut sorted: Vec<(f64, Objective)> = state
             .objectives
@@ -132,16 +130,16 @@ impl<'a> Policy<'a> {
             .collect();
         sorted.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
         // Rules 3.6 (SHO-16, `EPOCH_80_ROLLOUT_CUMBERSOME`, table twin `_policy_candidates`): a Cumbersome unit may only
-        // Hold or Advance and fires no volley after moving: the hold row plus one plain Advance per nearest objective.
+        // Hold or Advance and fires no volley after moving: the hold row plus one plain Advance to the nearest objective.
         if rule_on(self.seams.rules_epoch, EPOCH_80_ROLLOUT_CUMBERSOME) && crate::menu::cumbersome_at(state, self.statics, unit) {
-            for (_, o) in sorted.into_iter().take(self.tuning.rush_k) {
+            for (_, o) in sorted.into_iter().take(1) {
                 let mut c = Candidate::new(key, ADVANCE);
                 c.dest = Some(o.pos);
                 out.push(c);
             }
             return out;
         }
-        for (_, o) in sorted.into_iter().take(self.tuning.rush_k) {
+        for (_, o) in sorted.into_iter().take(1) {
             // #812 core half — GF v3.5.1 p.7: Rush forbids shooting, so a rush
             // whose EXECUTABLE distance (p.11 difficult cap, mv/step.rs:598)
             // cannot beat the advance band is dominated by advance + shoot.

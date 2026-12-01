@@ -1170,28 +1170,13 @@ pub fn knobs_of(d: &VarDictionary) -> Knobs {
         // `los_pairs` at all — the knob exists for the Godot-free trainer,
         // whose twin (tools/core_selfplay.gd) is the other way round.
         los_model: dflag(d, "los_model"),
-        // NML-1161. No recorder writes this key, and no in-game state needs it:
-        // `_los_clear` is true for every pair in a real game (nothing stamps
-        // `state["los_blocked"]` there), so menu and resolve already agree.
-        // The knob exists for the trainer twin, which stamps that Callable.
-        menu_los: dflag(d, "menu_los"),
-        // W1. A MENU knob, not a seam (like `menu_targets`): it widens what the
+        // W1. A MENU knob, not a seam: it widens what the
         // search may choose and changes no resolve. No recorder writes the key,
         // so an absent one answers `Knobs::default()` — OFF, the menu every
         // recorded corpus carries.
         menu_wide: dflag(d, "menu_wide"),
         // W1, the resolve half alone — only a per-seat trainer ever writes it.
         moved_shoot: dflag(d, "moved_shoot"),
-        // NML-1157. A MENU knob, not a seam: it changes what the search may
-        // choose, never how a chosen act resolves. No recorder writes the key
-        // yet, so an absent one answers `Knobs::default()` — OFF, the menu
-        // every recorded corpus carries.
-        menu_targets: dflag(d, "menu_targets"),
-        // Wave 6 (`lead/menutargets`). A MENU knob, not a seam (like
-        // `menu_targets`): it widens what the search may choose and changes no
-        // resolve. No recorder writes the key yet, so an absent one answers
-        // `Knobs::default()` — OFF, the menu every recorded corpus carries.
-        menu_holders: dflag(d, "menu_holders"),
         // NML-1073 M5 D1-B4b/BUG-3. The recorder NOW writes this key
         // (act_recorder.gd `_header_line`, from `BattleSim.hero_fold_enabled()`),
         // so an in-game seam under the `hero_fold` knob folds the joined hero
@@ -1267,8 +1252,6 @@ pub fn knobs_of(d: &VarDictionary) -> Knobs {
         // `Knobs::default()` = OFF and honours the key if a header carries it —
         // the same shape as `eval_variant` above.
         strength_by_points: dflag(d, "strength_by_points"),
-        // Header-only like `strength_by_points`: no recorder writes it, absent = OFF.
-        leaf_frac_strength: dflag(d, "leaf_frac_strength"),
         // W2 S0. Header-only, like `sighting`: no recorder writes this key yet,
         // so an absent one is `Knobs::default()` = `MeleeReach::All`.
         melee_reach: match d.get("melee_reach").map(|v| v.to_string()).as_deref() {
@@ -1300,19 +1283,9 @@ pub fn knobs_of(d: &VarDictionary) -> Knobs {
         // (`AiActRecorder._header_line`) carries `books`, and `set_game_header`
         // stamps the flag from that, the rule `acts::header_of` applies.
         bands_prefolded: dflag(d, "bands_prefolded"),
-        // Wave 6 (`advancek`). A MENU knob, not a seam (like `menu_targets`):
-        // the live menu offers the safe-advance frontier's top-k destinations.
-        // No recorder wrote the key before it, so an absent one answers
-        // `Knobs::default()` = 1 — the single candidate every corpus carries.
-        menu_advance_k: dint(d, "menu_advance_k", dflt.menu_advance_k as i64) as usize,
         menu_all_targets: dint(d, "menu_all_targets", 0).max(0) as usize,
         menu_advance_obj_shoot: d.get("menu_advance_obj_shoot").map(|v| flag(&v)).unwrap_or(false),
         charge_needs_path: d.get("charge_needs_path").map(|v| flag(&v)).unwrap_or(false),
-        // Wave 6 (`rushk`). A MENU knob, not a seam (like `menu_advance_k`): the
-        // rollout's greedy brain rushes the top-k nearest objectives. No recorder
-        // wrote the key before it, so an absent one answers `Knobs::default()` = 1
-        // — the single RUSH every corpus carries.
-        playout_rush_k: dint(d, "playout_rush_k", dflt.playout_rush_k as i64) as usize,
         pool_wall_ms: dint(d, "pool_wall_ms", dflt.pool_wall_ms),
         deadline_us: dint(d, "deadline_us", dflt.deadline_us),
         // Stage-0 amendment A3, a lab knob: absent (every shipped header) = OFF.

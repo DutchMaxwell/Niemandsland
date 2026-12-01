@@ -30,14 +30,6 @@ fn threat_of(incoming: Incoming, i: usize) -> f64 {
     incoming.get(i).copied().unwrap_or(0.0)
 }
 
-/// The leaf switches the hand score reads beside `by_points`, set once per leaf by
-/// `Rollout::blend_score_leaf` from the knobs. `LeafOpts::default()` is the frozen eval.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct LeafOpts {
-    /// `Knobs::leaf_frac_strength`: a unit's strength loses its sub-wound remainder.
-    pub frac: bool,
-}
-
 /// `BattleSim.control_gap_in` battle_sim.gd:277-292 — nearest BASE EDGE gap to
 /// the marker in inches, measured HORIZONTALLY (y dropped before the length).
 pub fn control_gap_in(state: &State, i: usize, obj_pos: [f64; 3]) -> f64 {
@@ -220,14 +212,10 @@ fn activations_needed(
 /// `by_points`) its Army Forge cost times the remaining-wounds fraction
 /// (`cost * remaining / max`). `UnitStatic.cost`/`wounds_max` come from the
 /// army list; empty statics or a woundless unit fall back to the raw reading.
-fn unit_strength(state: &State, statics: &[UnitStatic], i: usize, by_points: bool, lo: LeafOpts) -> f64 {
+fn unit_strength(state: &State, statics: &[UnitStatic], i: usize, by_points: bool) -> f64 {
     let mut strength = 0.0f64;
     for w in &state.wounds[i] {
         strength += *w as f64;
-    }
-    if lo.frac {
-        // `leaf_frac_strength`: the expected damage below one wound counts too.
-        strength = (strength - state.wound_frac.get(i).copied().unwrap_or(0.0)).max(0.0);
     }
     if !by_points {
         return strength;
@@ -245,21 +233,21 @@ fn unit_strength(state: &State, statics: &[UnitStatic], i: usize, by_points: boo
 pub fn presence(
     state: &State, statics: &[UnitStatic], i: usize, obj_pos: [f64; 3], threat: f64,
 ) -> f64 {
-    presence_weighted(state, statics, i, obj_pos, threat, false, LeafOpts::default(), &RushCache::off())
+    presence_weighted(state, statics, i, obj_pos, threat, false, &RushCache::off())
 }
 
 /// `presence` with the strength term switchable — afpoints P1's
 /// `strength_by_points` arm reads it with `by_points = true`.
-// The strength switches (`by_points`, `lo`) travel as two arguments next to the other eval inputs.
+// The strength switch (`by_points`) travels as an argument next to the other eval inputs.
 #[allow(clippy::too_many_arguments)]
 fn presence_weighted(
     state: &State, statics: &[UnitStatic], i: usize, obj_pos: [f64; 3], threat: f64,
-    by_points: bool, lo: LeafOpts, rc: &RushCache,
+    by_points: bool, rc: &RushCache,
 ) -> f64 {
     let Some(needed) = activations_needed(state, statics, i, obj_pos, rc) else {
         return 0.0;
     };
-    (unit_strength(state, statics, i, by_points, lo) - threat).max(0.0) * DISCOUNT.powf(needed as f64)
+    (unit_strength(state, statics, i, by_points) - threat).max(0.0) * DISCOUNT.powf(needed as f64)
 }
 
 /// `AiMissionEval._objective_p` ai_mission_eval.gd:415-431 — the soft control
@@ -269,7 +257,7 @@ fn presence_weighted(
 #[allow(clippy::too_many_arguments)]
 fn objective_p(
     state: &State, statics: &[UnitStatic], obj_index: usize, player: i64, incoming: Incoming,
-    carry_term: bool, by_points: bool, lo: LeafOpts, rc: &RushCache,
+    carry_term: bool, by_points: bool, rc: &RushCache,
 ) -> f64 {
     let obj = state.objectives[obj_index];
     if let Some(marker) = state.markers_meta.get(obj_index).filter(|_| carry_term) {
@@ -287,7 +275,7 @@ fn objective_p(
     let mut mine = 0.0f64;
     let mut theirs = 0.0f64;
     for i in 0..state.units() {
-        let p = presence_weighted(state, statics, i, obj.pos, threat_of(incoming, i), by_points, lo, rc);
+        let p = presence_weighted(state, statics, i, obj.pos, threat_of(incoming, i), by_points, rc);
         if state.player[i] == player {
             mine += p;
         } else {
@@ -331,19 +319,19 @@ fn reserve_presence(state: &State, i: usize) -> f64 {
 }
 
 /// D13: `objective_p` with the reserves counted — twin of `AiMissionEval._objective_p_roles`.
-// The strength switches (`by_points`, `lo`) travel as two arguments next to the other eval inputs.
+// The strength switch (`by_points`) travels as an argument next to the other eval inputs.
 #[allow(clippy::too_many_arguments)]
 fn objective_p_roles(
     state: &State, statics: &[UnitStatic], i: usize, player: i64, incoming: Incoming,
-    by_points: bool, lo: LeafOpts, rc: &RushCache,
+    by_points: bool, rc: &RushCache,
 ) -> f64 {
     if state.markers_meta.get(i).is_some_and(|m| m.carry && m.carried_by >= 0) {
-        return objective_p(state, statics, i, player, incoming, true, by_points, lo, rc);
+        return objective_p(state, statics, i, player, incoming, true, by_points, rc);
     }
     let obj = state.objectives[i];
     let (mut mine, mut theirs) = (0.0f64, 0.0f64);
     for u in 0..state.units() {
-        let p = presence_weighted(state, statics, u, obj.pos, threat_of(incoming, u), by_points, lo, rc)
+        let p = presence_weighted(state, statics, u, obj.pos, threat_of(incoming, u), by_points, rc)
             + reserve_presence(state, u);
         if state.player[u] == player { mine += p } else { theirs += p }
     }
@@ -421,7 +409,7 @@ fn is_destroy_mission(state: &State) -> bool {
 pub fn score_hand(
     state: &State, statics: &[UnitStatic], player: i64, incoming: Incoming,
 ) -> f64 {
-    score_hand_carry(state, statics, player, incoming, true, false, LeafOpts::default())
+    score_hand_carry(state, statics, player, incoming, true, false)
 }
 
 /// `score_hand` with the C7 carry term switchable — `eval_variant = 2` (wave C
@@ -429,7 +417,7 @@ pub fn score_hand(
 /// priced by presence like any other, the hand eval exactly as before C7.
 fn score_hand_carry(
     state: &State, statics: &[UnitStatic], player: i64, incoming: Incoming, carry_term: bool,
-    by_points: bool, lo: LeafOpts,
+    by_points: bool,
 ) -> f64 {
     if state.objectives.is_empty() {
         return 0.5;
@@ -454,7 +442,7 @@ fn score_hand_carry(
                 }
                 continue;
             }
-            let pctrl = objective_p(state, statics, i, player, incoming, carry_term, by_points, lo, rc);
+            let pctrl = objective_p(state, statics, i, player, incoming, carry_term, by_points, rc);
             if ob == player {
                 deff = 1.0 - pctrl;
             } else {
@@ -466,13 +454,13 @@ fn score_hand_carry(
     if let Some(role) = role_term(state, player) {
         let n = state.objectives.len() as f64;
         let control: f64 = (0..state.objectives.len())
-            .map(|i| objective_p_roles(state, statics, i, player, incoming, by_points, lo, rc))
+            .map(|i| objective_p_roles(state, statics, i, player, incoming, by_points, rc))
             .sum::<f64>() / n;
         return ROLE_TERM_WEIGHT * role + (1.0 - ROLE_TERM_WEIGHT) * control;
     }
     let mut total = 0.0f64;
     for i in 0..state.objectives.len() {
-        total += objective_p(state, statics, i, player, incoming, carry_term, by_points, lo, rc);
+        total += objective_p(state, statics, i, player, incoming, carry_term, by_points, rc);
     }
     total / state.objectives.len() as f64
 }
@@ -552,12 +540,12 @@ fn objective_own(
 /// the held-marker `keep` term), every state variant 3 hands back to the hand
 /// eval gets the held-marker rule below instead.
 fn score_hand_vp_hold(
-    state: &State, statics: &[UnitStatic], player: i64, incoming: Incoming, by_points: bool, lo: LeafOpts,
+    state: &State, statics: &[UnitStatic], player: i64, incoming: Incoming, by_points: bool,
 ) -> f64 {
     if !state.objectives.is_empty() && &*state.scoring == "round_vp" && !is_destroy_mission(state) {
-        return score_hand_vp(state, statics, player, incoming, by_points, lo);
+        return score_hand_vp(state, statics, player, incoming, by_points);
     }
-    score_hand_hold(state, statics, player, incoming, by_points, lo)
+    score_hand_hold(state, statics, player, incoming, by_points)
 }
 
 /// The hand eval with a held marker that stays
@@ -569,17 +557,17 @@ fn score_hand_vp_hold(
 /// side that out-weighs the owner. Destroy and role missions are handed back
 /// to variant 0 whole.
 fn score_hand_hold(
-    state: &State, statics: &[UnitStatic], player: i64, incoming: Incoming, by_points: bool, lo: LeafOpts,
+    state: &State, statics: &[UnitStatic], player: i64, incoming: Incoming, by_points: bool,
 ) -> f64 {
     if state.objectives.is_empty()
         || (!state.markers_meta.is_empty() && is_destroy_mission(state))
         || role_term(state, player).is_some()
     {
-        return score_hand_carry(state, statics, player, incoming, true, by_points, lo);
+        return score_hand_carry(state, statics, player, incoming, true, by_points);
     }
     let rc = &RushCache::new(state.units());
     let total: f64 = (0..state.objectives.len())
-        .map(|i| hold_owner_p(state, objective_p(state, statics, i, player, incoming, true, by_points, lo, rc), i, player))
+        .map(|i| hold_owner_p(state, objective_p(state, statics, i, player, incoming, true, by_points, rc), i, player))
         .sum();
     total / state.objectives.len() as f64
 }
@@ -603,13 +591,13 @@ fn hold_owner_p(state: &State, share: f64, obj_index: usize, player: i64) -> f64
 /// sabotage branch is NOT this rung's business and is handed back to variant 0
 /// whole.
 fn score_hand_majority(
-    state: &State, statics: &[UnitStatic], player: i64, incoming: Incoming, by_points: bool, lo: LeafOpts,
+    state: &State, statics: &[UnitStatic], player: i64, incoming: Incoming, by_points: bool,
 ) -> f64 {
     if state.objectives.is_empty() {
         return 0.5;
     }
     if !state.markers_meta.is_empty() && is_destroy_mission(state) {
-        return score_hand_carry(state, statics, player, incoming, true, by_points, lo);
+        return score_hand_carry(state, statics, player, incoming, true, by_points);
     }
     let total_rounds = state.rounds_total.max(1) as f64;
     let left = (state.rounds_total - state.round).max(0) as f64;
@@ -617,7 +605,7 @@ fn score_hand_majority(
     let rc = &RushCache::new(state.units());
     let mut total = 0.0f64;
     for i in 0..state.objectives.len() {
-        let share = objective_p(state, statics, i, player, incoming, true, by_points, lo, rc);
+        let share = objective_p(state, statics, i, player, incoming, true, by_points, rc);
         let own = objective_own(state, statics, i, player, incoming, rc);
         total += (1.0 - w) * share + w * own;
     }
@@ -637,10 +625,10 @@ fn score_hand_majority(
 /// mission — END scoring, sabotage, the demolition flavour, no markers — is
 /// handed back to variant 0 whole, so those states score byte-identical.
 fn score_hand_vp(
-    state: &State, statics: &[UnitStatic], player: i64, incoming: Incoming, by_points: bool, lo: LeafOpts,
+    state: &State, statics: &[UnitStatic], player: i64, incoming: Incoming, by_points: bool,
 ) -> f64 {
     if state.objectives.is_empty() || &*state.scoring != "round_vp" || is_destroy_mission(state) {
-        return score_hand_carry(state, statics, player, incoming, true, by_points, lo);
+        return score_hand_carry(state, statics, player, incoming, true, by_points);
     }
     let n = state.objectives.len() as f64;
     let vp = vp_of(state.vp.as_deref());
@@ -683,7 +671,7 @@ fn score_hand_vp(
 pub fn score_hand_variant(
     state: &State, statics: &[UnitStatic], player: i64, incoming: Incoming, eval_variant: i64,
 ) -> f64 {
-    score_hand_variant_pts(state, statics, player, incoming, eval_variant, false, LeafOpts::default())
+    score_hand_variant_pts(state, statics, player, incoming, eval_variant, false)
 }
 
 /// `score_hand_variant` with the points weighting (`strength_by_points`)
@@ -695,15 +683,15 @@ pub fn score_hand_variant(
 /// (arm 0, `by_points = true`); no header can reach it.
 pub fn score_hand_variant_pts(
     state: &State, statics: &[UnitStatic], player: i64, incoming: Incoming, eval_variant: i64,
-    by_points: bool, lo: LeafOpts,
+    by_points: bool,
 ) -> f64 {
     match eval_variant {
-        0 => score_hand_carry(state, statics, player, incoming, true, by_points, lo),
-        1 => score_hand_majority(state, statics, player, incoming, by_points, lo),
-        2 => score_hand_carry(state, statics, player, incoming, false, by_points, lo),
-        3 => score_hand_vp(state, statics, player, incoming, by_points, lo),
-        4 => score_hand_vp_hold(state, statics, player, incoming, by_points, lo),
-        5 => score_hand_carry(state, statics, player, incoming, true, true, LeafOpts::default()),
+        0 => score_hand_carry(state, statics, player, incoming, true, by_points),
+        1 => score_hand_majority(state, statics, player, incoming, by_points),
+        2 => score_hand_carry(state, statics, player, incoming, false, by_points),
+        3 => score_hand_vp(state, statics, player, incoming, by_points),
+        4 => score_hand_vp_hold(state, statics, player, incoming, by_points),
+        5 => score_hand_carry(state, statics, player, incoming, true, true),
         other => unreachable!("eval_variant {other}: read_act_header should have refused this"),
     }
 }
@@ -738,14 +726,14 @@ pub fn score_with(
     incoming: Incoming,
     fit: Option<&Fitted>,
 ) -> f64 {
-    score_with_variant(state, statics, player, incoming, fit, 0, false, LeafOpts::default())
+    score_with_variant(state, statics, player, incoming, fit, 0, false)
 }
 
 /// `score_with` at an explicit `eval_variant` — the evolved-eval lane's other
 /// read site (`Rollout::blend_score`). Every other caller keeps calling
 /// `score_with` above, unchanged, so this function existing moves nothing
 /// until something passes a nonzero variant.
-// The strength switches (`by_points`, `lo`) travel as two arguments next to the other eval inputs.
+// The strength switch (`by_points`) travels as an argument next to the other eval inputs.
 #[allow(clippy::too_many_arguments)]
 pub fn score_with_variant(
     state: &State,
@@ -754,20 +742,20 @@ pub fn score_with_variant(
     incoming: Incoming,
     fit: Option<&Fitted>,
     eval_variant: i64,
-    by_points: bool, lo: LeafOpts,
+    by_points: bool,
 ) -> f64 {
     let Some(fit) = fit else {
-        return score_hand_variant_pts(state, statics, player, incoming, eval_variant, by_points, lo);
+        return score_hand_variant_pts(state, statics, player, incoming, eval_variant, by_points);
     };
     match fit.mode {
         FitMode::Residual => combine_residual(
-            score_hand_variant_pts(state, statics, player, incoming, eval_variant, by_points, lo),
+            score_hand_variant_pts(state, statics, player, incoming, eval_variant, by_points),
             fit.score_fit(state, statics, player, incoming),
             fit.scale,
         ),
         FitMode::Blend => {
             let fb = fit.blend;
-            (1.0 - fb) * score_hand_variant_pts(state, statics, player, incoming, eval_variant, by_points, lo)
+            (1.0 - fb) * score_hand_variant_pts(state, statics, player, incoming, eval_variant, by_points)
                 + fb * fit.score_fit(state, statics, player, incoming)
         }
     }
@@ -775,7 +763,7 @@ pub fn score_with_variant(
 
 #[cfg(test)]
 mod tests {
-    use super::{combine_residual, score_hand, score_hand_variant, LeafOpts, NO_INCOMING};
+    use super::{combine_residual, score_hand, score_hand_variant, NO_INCOMING};
     use crate::acts::read_act_header;
     use crate::io::state_from_json;
     use crate::rules::Registries;
@@ -856,33 +844,9 @@ mod tests {
         assert!((pts - 100.0 / 700.0).abs() < 1e-9, "points share, got {pts}");
     }
 
-    /// leaf_frac_strength: the levy fixture above with 0.6 of a wound of expected
-    /// damage left on the levy (the remainder `apply_expected_wounds` carries).
-    /// OFF reads whole wounds only (10/19, today's number bit for bit); ON the
-    /// holder's strength drops to 9.4 and its owner's share to 9.4/18.4.
-    #[test]
-    fn leaf_frac_strength_prices_the_sub_wound_remainder() {
-        let mut st = marker_state(
-            &[U("p1_0_a", 1, 0.0, 1, false, false), U("p2_0_a", 2, 0.0, 9, false, false)],
-            0, 4,
-        );
-        st.wounds[0] = vec![1; 10];
-        st.wound_frac[0] = 0.6;
-        let statics = [
-            UnitStatic { cost: 100, wounds_max: vec![1; 10], ..Default::default() },
-            UnitStatic { cost: 600, wounds_max: vec![9], ..Default::default() },
-        ];
-        let off = super::score_hand_variant_pts(&st, &statics, 1, NO_INCOMING, 0, false, LeafOpts::default());
-        let on = super::score_hand_variant_pts(&st, &statics, 1, NO_INCOMING, 0, false, LeafOpts { frac: true });
-        assert_eq!(off.to_bits(), score_hand_variant(&st, &statics, 1, NO_INCOMING, 0).to_bits(), "OFF must be today's eval");
-        assert!((off - 10.0 / 19.0).abs() < 1e-9, "OFF reads whole wounds, got {off}");
-        assert!(on < off, "the remainder must lower the holder's share: on {on} vs off {off}");
-        assert!((on - 9.4 / 18.4).abs() < 1e-9, "ON share, got {on}");
-    }
-
     /// S02 helper: one arm with the points weighting composed on top.
     fn at(st: &crate::state::State, statics: &[UnitStatic], var: i64, pts: bool) -> f64 {
-        super::score_hand_variant_pts(st, statics, 1, NO_INCOMING, var, pts, LeafOpts::default())
+        super::score_hand_variant_pts(st, statics, 1, NO_INCOMING, var, pts)
     }
 
     /// S02 fixture: my weak unit (cost 100) on a marker I hold, a strong enemy (cost 600) in reach.
@@ -904,13 +868,13 @@ mod tests {
     fn points_compose_identity_off_and_arm_0() {
         let (st, statics) = held_fixture();
         assert_eq!(at(&st, &statics, 0, false), score_hand(&st, &statics, 1, NO_INCOMING));
-        assert_eq!(at(&st, &statics, 2, false), super::score_hand_carry(&st, &statics, 1, NO_INCOMING, false, false, LeafOpts::default()));
-        assert_eq!(at(&st, &statics, 3, false), super::score_hand_vp(&st, &statics, 1, NO_INCOMING, false, LeafOpts::default()));
-        assert_eq!(at(&st, &statics, 4, false), super::score_hand_vp_hold(&st, &statics, 1, NO_INCOMING, false, LeafOpts::default()));
-        assert_eq!(at(&st, &statics, 1, false), super::score_hand_majority(&st, &statics, 1, NO_INCOMING, false, LeafOpts::default()));
+        assert_eq!(at(&st, &statics, 2, false), super::score_hand_carry(&st, &statics, 1, NO_INCOMING, false, false));
+        assert_eq!(at(&st, &statics, 3, false), super::score_hand_vp(&st, &statics, 1, NO_INCOMING, false));
+        assert_eq!(at(&st, &statics, 4, false), super::score_hand_vp_hold(&st, &statics, 1, NO_INCOMING, false));
+        assert_eq!(at(&st, &statics, 1, false), super::score_hand_majority(&st, &statics, 1, NO_INCOMING, false));
         assert_eq!(
             at(&st, &statics, 0, true),
-            super::score_hand_carry(&st, &statics, 1, NO_INCOMING, true, true, LeafOpts::default()),
+            super::score_hand_carry(&st, &statics, 1, NO_INCOMING, true, true),
             "points ON + arm 0 is the old arm 5"
         );
     }
@@ -1169,8 +1133,8 @@ mod tests {
         for pass in 0..2 {
             for o in 0..st.objectives.len() {
                 for player in [1, 2] {
-                    let hot = super::objective_p(&st, &[], o, player, &inc, true, false, LeafOpts::default(), &cache);
-                    let cold = super::objective_p(&st, &[], o, player, &inc, true, false, LeafOpts::default(), &super::RushCache::off());
+                    let hot = super::objective_p(&st, &[], o, player, &inc, true, false, &cache);
+                    let cold = super::objective_p(&st, &[], o, player, &inc, true, false, &super::RushCache::off());
                     assert_eq!(hot.to_bits(), cold.to_bits(), "objective_p marker {o} player {player} pass {pass}");
                     let own_hot = super::objective_own(&st, &[], o, player, &inc, &cache);
                     let own_cold = super::objective_own(&st, &[], o, player, &inc, &super::RushCache::off());

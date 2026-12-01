@@ -880,8 +880,6 @@ impl Core {
         m.insert("hero_last".into(), self.knobs.hero_last.into());
         m.insert("cast_fold".into(), self.knobs.cast_fold.into());
         m.insert("charge_gate".into(), self.knobs.charge_gate.into());
-        m.insert("menu_targets".into(), self.knobs.menu_targets.into());
-        m.insert("menu_holders".into(), self.knobs.menu_holders.into());
         m.insert("hero_attach".into(), self.knobs.hero_attach.into());
         m.insert("charge_landing".into(), self.knobs.charge_landing.into());
         m.insert(
@@ -900,8 +898,6 @@ impl Core {
         m.insert("engage_fold".into(), self.knobs.engage_fold.into());
         m.insert("reply_v2".into(), self.knobs.reply_v2.into());
         m.insert("menu_all_targets".into(), (self.knobs.menu_all_targets as i64).into());
-        m.insert("menu_los".into(), self.knobs.menu_los.into());
-        m.insert("menu_advance_k".into(), (self.knobs.menu_advance_k as i64).into());
         m.insert("menu_advance_obj_shoot".into(), self.knobs.menu_advance_obj_shoot.into());
         m.insert("charge_needs_path".into(), self.knobs.charge_needs_path.into());
         m.insert("reply_skip_activated".into(), self.knobs.reply_skip_activated.into());
@@ -918,7 +914,6 @@ impl Core {
         m.insert("rule_vocab_version".into(), self.knobs.rule_vocab_version.into());
         m.insert("eval_variant".into(), self.knobs.eval_variant.into());
         m.insert("strength_by_points".into(), self.knobs.strength_by_points.into());
-        m.insert("leaf_frac_strength".into(), self.knobs.leaf_frac_strength.into());
         m.insert("pool_wall_ms".into(), self.knobs.pool_wall_ms.into());
         m.insert("deadline_us".into(), self.knobs.deadline_us.into());
         m.insert("deadline_after_preselect".into(), self.knobs.deadline_after_preselect.into());
@@ -933,17 +928,16 @@ impl Core {
             ),
         );
         m.insert("consolidate".into(), self.knobs.consolidate.into());
-        // The four knobs the read-back used to omit (lead ORDER 2f4f7a13). The header
+        // The knobs the read-back used to omit (lead ORDER 2f4f7a13). The header
         // parser reads all four (`plain.rs knobs_of`), but `knobs()` did not return them,
         // so the A/B harness's override read-back (`selfplay.core_with_knob_overrides`)
         // REJECTED them — the instrument could not see a knob it set. `dangerous_end_morale`,
         // `menu_wide` and `rules_epoch` are BEHAVIOUR the core reads (rules_epoch gates rules
-        // via `rule_on`, acts.rs:1472); `playout_rush_k` matches its default. The eval header
+        // via `rule_on`, acts.rs:1472). The eval header
         // already stamps them (selfplay.py), so this closes the instrument gap, not a
         // divergence — but it lets a seat override them again.
         m.insert("dangerous_end_morale".into(), self.knobs.dangerous_end_morale.into());
         m.insert("menu_wide".into(), self.knobs.menu_wide.into());
-        m.insert("playout_rush_k".into(), (self.knobs.playout_rush_k as i64).into());
         m.insert("rules_epoch".into(), self.knobs.rules_epoch.into());
         to_py(py, &Value::Object(m))
     }

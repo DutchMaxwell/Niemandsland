@@ -34,7 +34,7 @@ use crate::terrain::Terrain;
 use crate::mission::{apply_carry_step, apply_destroy_step, playout_seize, sync_carried_positions, vp_of, vp_score_round};
 use crate::rng::GodotRng;
 use crate::playout::{other_player, Policy};
-use crate::score::{score_with, score_with_variant, LeafOpts, NO_INCOMING};
+use crate::score::{score_with, score_with_variant, NO_INCOMING};
 use crate::sim::{reply_threat_opts, Scratch, Unsupported, DEFAULT_BASE_RADIUS_M};
 use crate::state::State;
 use crate::unit::UnitStatic;
@@ -493,12 +493,10 @@ impl<'a> Rollout<'a> {
         // afpoints P1 — `strength_by_points` weights the presence term of
         // WHICHEVER arm is selected (it composes, it does not pick arm 5).
         let by_points = self.knobs.strength_by_points;
-        // ... and `leaf_frac_strength` subtracts the sub-wound remainder from it.
-        let lo = LeafOpts { frac: self.knobs.leaf_frac_strength };
         if (mode == 1 && opener_seat) || (mode == 2 && !opener_seat) {
             let last = &ends[ends.len() - 1];
             let incoming = self.end_threat(last, player);
-            let s = score_with_variant(last, self.statics(), player, &incoming, self.policy.fit, variant, by_points, lo);
+            let s = score_with_variant(last, self.statics(), player, &incoming, self.policy.fit, variant, by_points);
             return leaf(ends.len() - 1, s);
         }
         let dd = self.depth_discount();
@@ -513,7 +511,7 @@ impl<'a> Rollout<'a> {
         let mut dw = 1.0f64;
         for (k, end) in ends.iter().enumerate() {
             let incoming = self.end_threat(end, player);
-            let s = score_with_variant(end, self.statics(), player, &incoming, self.policy.fit, variant, by_points, lo);
+            let s = score_with_variant(end, self.statics(), player, &incoming, self.policy.fit, variant, by_points);
             total += dw * leaf(k, s);
             weights += dw;
             dw *= dd;

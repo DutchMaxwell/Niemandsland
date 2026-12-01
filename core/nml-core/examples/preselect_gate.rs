@@ -82,7 +82,6 @@ fn main() {
             knobs.sighting = nml_core::acts::Sighting::Model;
             knobs.movement = true;
             knobs.los_model = true;
-            knobs.menu_los = true;
             knobs.menu_wide = true;
             knobs.route_root = true;
             knobs.hero_attach = true;

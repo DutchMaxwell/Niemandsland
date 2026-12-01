@@ -164,7 +164,7 @@ fn every_config_change_misses() {
         assert_eq!(seen(7, t.uid(), &pol, &st), 1, "same config: hit");
         assert_eq!(seen(8, t.uid(), &pol, &st), 0, "generation");
         assert_eq!(seen(7, t.uid() + 1, &pol, &st), 0, "terrain");
-        let tuned = Policy { tuning: Tuning { rush_k: 2, ..Tuning::default() }, ..Policy::new(&statics, &t, seams()) };
+        let tuned = Policy { tuning: Tuning { all_targets: 2, ..Tuning::default() }, ..Policy::new(&statics, &t, seams()) };
         assert_eq!(seen(7, t.uid(), &tuned, &st), 0, "tuning");
         let other = Policy::new(&statics, &t, Seams { moved_shoot: false, ..seams() });
         assert_eq!(seen(7, t.uid(), &other, &st), 0, "seams");

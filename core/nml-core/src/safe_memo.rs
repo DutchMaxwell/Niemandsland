@@ -3,7 +3,7 @@
 //!
 //! INPUTS THAT FORM THE KEY (every one `safe_advances` reads; none is hashed alone - a hit needs full content equality):
 //! the terrain's content identity (`Terrain::uid`), the caller's `rules_epoch` (the line-of-sight probe reads it,
-//! BG-03a2), `tuning.{advance_k, cover_bonus_in}`, `state.los_pairs.is_some()`,
+//! BG-03a2), `tuning.cover_bonus_in`, `state.los_pairs.is_some()`,
 //! every objective position, the mover's model positions and `bands.advance`, and for each living enemy (in
 //! `enemy_keys` order) its model positions, `bands.{advance, rush}` and `max_range_inches(profile weapons)`.
 //! Positions enter through `geom::to_f32` in the function, so their f32 bit patterns are the key; the other floats are
@@ -114,7 +114,6 @@ fn build_key(k: &mut Vec<u32>, state: &State, terrain: &Terrain, i: usize, tunin
     k.clear();
     push64(k, terrain.uid());
     k.push(rules_epoch);
-    push64(k, tuning.advance_k as u64);
     push64(k, tuning.cover_bonus_in.to_bits());
     k.push(u32::from(state.los_pairs.is_some()));
     k.push(state.objectives.len() as u32);
@@ -403,7 +402,7 @@ mod tests {
                 }
             }
             13 => s.los_pairs = if s.los_pairs.is_some() { None } else { Some(Rc::new(vec![true])) },
-            14 => tu.advance_k = 3,
+            14 => {} // was the advance_k width, folded to 1
             15 => {
                 t = forest.clone();
                 tu.cover_bonus_in = r.f(0.0, 3.0); // below the frontier span, or every cover point wins anyway
