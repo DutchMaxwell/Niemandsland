@@ -9,11 +9,8 @@ const BODY_PX := 15
 const CAP_GAP := 10   # between "Close" and its Esc cap (sheet 08 .kbd)
 var state_path := WhatsNewContent.STATE_PATH
 var _content := WhatsNewContent.new()
-var _locale := TranslationServer.get_locale()
 var _in_game := false
 var _cards: VBoxContainer
-var _language_button: Button   # the Deutsch segment (its handler is the same switch)
-var _english_button: Button
 var _close_button: Button
 var _cap_room := -1.0   # the width the label's box gives up for the Esc cap (see _place_close_cap)
 var _header_title: Label
@@ -25,17 +22,6 @@ func _ready() -> void:
 	column.add_theme_constant_override("separation", HouseStyle.GAP_SECTION)
 	add_child(column)
 	_header_title = MenuDialog.add_header(self, column)
-	# English | Deutsch: a segment pair at the right of the header row, before the close box.
-	var header := column.get_child(0) as HBoxContainer
-	var segments := HBoxContainer.new()
-	segments.add_theme_constant_override("separation", 0)
-	_english_button = _segment("English", "en")
-	_language_button = _segment("Deutsch", "de")
-	segments.add_child(_english_button)
-	segments.add_child(_language_button)
-	HouseStyle.join_segments(segments)
-	header.add_child(segments)
-	header.move_child(segments, header.get_node("CloseButton").get_index())
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -81,17 +67,6 @@ func _input(event: InputEvent) -> void:
 		hide()
 		set_input_as_handled()
 
-func _set_language(code: String) -> void:
-	_locale = code
-	_refresh()
-
-func _segment(text: String, code: String) -> Button:
-	var b := HouseStyle.button(text, HouseStyle.SEGMENT, HouseStyle.H_SEGMENT)
-	b.custom_minimum_size.x = 96
-	b.size_flags_horizontal = Control.SIZE_SHRINK_END
-	b.pressed.connect(_set_language.bind(code))
-	return b
-
 ## "Close" at full width, 44 px high, with its Esc key cap; it presses the dialog's own (hidden) OK.
 func _close_row() -> Button:
 	_close_button = HouseStyle.button("", HouseStyle.PRIMARY, HouseStyle.MENU_H_ACTION)
@@ -131,20 +106,17 @@ func _place_close_cap() -> void:
 	cap.offset_right = cap.offset_left + cap.get_combined_minimum_size().x
 
 func _refresh() -> void:
-	title = _content.text_for(_locale, "title") % WhatsNewContent.version()
+	title = _content.text_for("title") % WhatsNewContent.version()
 	_header_title.text = title.to_upper()
-	ok_button_text = _content.text_for(_locale, "back" if _in_game else "close")
+	ok_button_text = _content.text_for("back" if _in_game else "close")
 	_close_button.text = ok_button_text
 	_place_close_cap()
-	var language := WhatsNewContent.language(_locale)
-	HouseStyle.set_selected(_english_button, language == "en")
-	HouseStyle.set_selected(_language_button, language == "de")
 	for child in _cards.get_children():
 		child.free()
 	for card: Dictionary in _content.cards():
 		var column := VBoxContainer.new()
 		column.add_theme_constant_override("separation", HouseStyle.GAP_ROW)
-		var copy: Dictionary = card[WhatsNewContent.language(_locale)]
+		var copy: Dictionary = card.en
 		var title_label := _wrapped_label(copy.title, HouseStyle.NOTE)
 		title_label.add_theme_font_override("font", HouseStyle.font(500))
 		title_label.add_theme_font_size_override("font_size", TITLE_PX)

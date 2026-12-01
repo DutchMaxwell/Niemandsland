@@ -26,7 +26,9 @@ func test_seen_version_survives_restart_and_new_version_is_unseen() -> void:
 	assert_int(restarted.mark_seen(STATE)).is_equal(OK)
 	assert_bool(content.should_show(STATE)).is_false()
 
-func test_bilingual_cards_have_two_sentences_and_capture_slots() -> void:
+## The game is English only: no German block, and the chrome ignores the OS locale
+## (red on main: a "de" block).
+func test_english_cards_have_two_sentences_and_no_german_block() -> void:
 	assert_bool(FileAccess.file_exists(SCRIPT)).is_true()
 	if not FileAccess.file_exists(SCRIPT):
 		return
@@ -37,8 +39,12 @@ func test_bilingual_cards_have_two_sentences_and_capture_slots() -> void:
 		if not str(card.image).is_empty():
 			assert_str(card.image).starts_with("res://assets/whats_new/")
 			assert_bool(ResourceLoader.exists(card.image)).is_true()
-		for locale: String in ["en", "de"]:
-			assert_str(card[locale].title).is_not_empty()
-			assert_int(card[locale].body.split(". ").size()).is_equal(2)
-	assert_str(content.text_for("de_DE", "menu")).is_equal("Was ist neu?")
-	assert_str(content.text_for("fr", "menu")).is_equal(content.text_for("en", "menu"))
+		assert_str(card.en.title).is_not_empty()
+		assert_int(card.en.body.split(". ").size()).is_equal(2)
+		assert_bool(card.has("de")).is_false()
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(content.DATA_PATH))
+	assert_bool(data.has("de")).is_false()
+	var before := TranslationServer.get_locale()
+	TranslationServer.set_locale("de_DE")
+	assert_str(content.text_for("menu")).is_equal("What's new?")
+	TranslationServer.set_locale(before)
