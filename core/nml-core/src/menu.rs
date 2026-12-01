@@ -114,23 +114,6 @@ pub struct Tuning {
     /// do-nothing. `false` (the default, and every corpus) reproduces the
     /// GDScript menu exactly; `true` makes the two legs ask one question.
     pub shoot_los: bool,
-    /// NML-1157 — the MENU reads a joined unit the way GF Advanced Rules
-    /// v3.5.1 p.14 writes it ("when a Hero joins a unit, they count as part of
-    /// that unit"), and a unit offers the charge it can REACH as well as the
-    /// one it scores best.
-    ///
-    /// Two halves, one bit, because they are the same mistake seen twice: with
-    /// the hero its own target, `charge_score` (`:195`) always prefers the
-    /// smallest strike-back on the board, and with exactly ONE charge
-    /// candidate per unit that preference costs the whole activation. Measured
-    /// on `~/selfplay_out/gen0_teacher`, 796 replayed activations: 544 of 787
-    /// charge offers (69 %) name a joined hero, only 51 (6 %) name the nearest
-    /// enemy, and 134 of the 144 activations with an enemy inside 2" are
-    /// offered a charge at somebody else instead.
-    ///
-    /// Default OFF: every recorded corpus replays with the identical menu, so
-    /// GATE G2 (`tests/menu.rs`) and the act corpora do not move.
-    pub target_units: bool,
     /// W1 (AUDIT_rulebook_flanks_2026-09-02, top-1) — the ADVANCE+shoot leg of
     /// `AiPlanner.candidates_wide` (ai_planner.gd:1145-1157). Every shoot
     /// target in this menu hangs on HOLD, so the search can only fire by
@@ -142,26 +125,6 @@ pub struct Tuning {
     /// enemy's centre carrying the shot. Default OFF, so every recorded corpus
     /// replays with the identical menu.
     pub wide_shoot: bool,
-    /// Wave 6 (`lead/menutargets`) — the MENUHOLDERS leg: the menu ALSO offers
-    /// the best-EV shoot target and the best charge victim among enemies that
-    /// QUALIFY — `holder_or_unactivated`: any model within 3" of an objective
-    /// not owned by the acting player (owner 0 counts as not ours), or not yet
-    /// activated this round — appended AFTER every existing entry, and only
-    /// when they differ from the max-EV picks. A MENU knob, not a seam: it
-    /// changes what the search may choose, never how a chosen act resolves.
-    /// Default OFF, so every recorded corpus replays with the identical menu.
-    pub holders: bool,
-    /// Wave 6 (`advancek`) — `Knobs::menu_advance_k`: how many of the
-    /// safe-advance frontier's best destinations the LIVE menu offers. 1 is
-    /// today's single candidate; the scorer is shared, so every k uses the SAME
-    /// score (`safe_advances`), best first, stable on ties by frontier order.
-    /// The playout's greedy brain stays one-option (`safe_advance`).
-    pub advance_k: usize,
-    /// Wave 6 (`rushk`) — `Knobs::playout_rush_k`: how many of the nearest
-    /// objectives the rollout's greedy brain rushes. 1 is today's single RUSH to
-    /// the nearest objective; the same rush/demotion rule runs per objective, in
-    /// distance order (stable on ties by `state.objectives` order).
-    pub rush_k: usize,
     /// aifix action-space lane (finding 7, C1) — `Knobs::menu_all_targets`: the menu offers ONE HOLD+shoot row (the
     /// max-EV target) and the search never saw the unit on the marker or the half-dead one. With k > 0, up to k
     /// MORE HOLD+shoot rows are appended — one per other visible enemy in range with a positive shot, best EV
@@ -192,11 +155,7 @@ impl Default for Tuning {
             honour_no_difficult: true,
             charge_gate: true,
             shoot_los: false,
-            target_units: false,
             wide_shoot: false,
-            holders: false,
-            advance_k: 1,
-            rush_k: 1,
             all_targets: 0,
             advance_obj_shoot: false,
             reach_only: false,
@@ -258,26 +217,8 @@ pub fn max_range_inches(weapons: &[Weapon]) -> i64 {
 /// `AiPlanner._enemy_keys` ai_planner.gd:1217-1224 — living units of the other
 /// side, in the state's own iteration (capture) order.
 pub fn enemy_keys(state: &State, i: usize) -> Vec<usize> {
-    enemy_keys_tuned(state, i, false)
-}
-
-/// The same list under `Tuning::target_units`: a joined Hero is PART of its
-/// host (GF v3.5.1 p.14), so while the host still has living models the hero is
-/// not a target of its own. The shipped table has never let one be named —
-/// `solo_controller.gd:1197` ("a joined hero is PART of its host unit — you
-/// target the unit, never the hero alone"), `main.gd:8452` `_solo_combat_unit`
-/// and `main.gd:9166` all resolve a hero to its host — and this crate already
-/// applies the identical guard in `tray_breath_attack` (`sim.rs:411`) and Hit &
-/// Run (`sim.rs:890`). A hero whose host is dead "fights on alone" (p.14) and
-/// stays a target, which is why the guard reads the HOST's `alive`.
-pub fn enemy_keys_tuned(state: &State, i: usize, target_units: bool) -> Vec<usize> {
     let player = state.player[i];
-    (0..state.units())
-        .filter(|&k| state.player[k] != player && state.alive[k] > 0)
-        .filter(|&k| {
-            !target_units || !matches!(state.attached_to[k], Some(h) if state.alive[h] > 0)
-        })
-        .collect()
+    (0..state.units()).filter(|&k| state.player[k] != player && state.alive[k] > 0).collect()
 }
 
 /// `AiPlanner._below_half` ai_planner.gd:1203-1206 — v0: model count against the
@@ -309,8 +250,6 @@ fn gap_m(a: &[[f64; 3]], offset: V3, b: &[[f64; 3]]) -> f64 {
 /// `shoot_los` (NML-1161) adds the resolve's second half, `State::los_clear`,
 /// so the menu cannot offer a target the resolve will refuse. See
 /// `Tuning::shoot_los` for why the GDScript needs no such switch and the
-/// trainer does. NML-1157's `target_units` rides the same `Tuning`: both menu
-/// legs ask ONE object which targets are legal to name.
 ///
 /// The EV arms price the LIVE unit (families 2-4 of the blindness report,
 /// 15.09.): the root choice ctx is built through `ctx_live`, so a live
@@ -335,7 +274,7 @@ pub fn best_shoot(
     let us = &statics[state.roster.profile[i]];
     let mut best = None;
     let mut best_ev = 0.0f64;
-    for e in enemy_keys_tuned(state, i, tuning.target_units) {
+    for e in enemy_keys(state, i) {
         if let Some(q) = qualify {
             if !q(e) {
                 continue;
@@ -379,7 +318,7 @@ pub fn ranked_shoots(
 ) -> Vec<usize> {
     let us = &statics[state.roster.profile[i]];
     let mut rows: Vec<(usize, f64)> = Vec::new();
-    for e in enemy_keys_tuned(state, i, tuning.target_units) {
+    for e in enemy_keys(state, i) {
         if !state.sees_idx(i, e) || (tuning.shoot_los && !state.los_clear(i, e)) {
             continue;
         }
@@ -444,7 +383,7 @@ pub(crate) fn best_shoot_from(
 ) -> Option<usize> {
     let us = &statics[state.roster.profile[unit]];
     let (mut best, mut best_ev) = (None, 0.0f64);
-    for e in enemy_keys_tuned(state, unit, tuning.target_units) {
+    for e in enemy_keys(state, unit) {
         if !state.sees_idx(unit, e) || (tuning.shoot_los && !state.los_clear(unit, e)) {
             continue;
         }
@@ -549,7 +488,7 @@ pub fn advance_shoots(
     // optimistic gap prices the granted band the real move will spend.
     let (advance_in, _) = crate::sim::live_bands_of(statics, state, i);
     let mut out = Vec::new();
-    for e in enemy_keys_tuned(state, i, tuning.target_units) {
+    for e in enemy_keys(state, i) {
         if !state.sees_idx(i, e) || (tuning.shoot_los && !state.los_clear(i, e)) {
             continue;
         }
@@ -691,7 +630,7 @@ pub fn best_charge(
     let path_ix = tuning.charge_needs_path.then(|| crate::sim::walled_reach_index_for_state(state, terrain, rules_epoch)).flatten();
     let mut best = None;
     let mut best_score = f64::NEG_INFINITY;
-    for e in enemy_keys_tuned(state, i, tuning.target_units) {
+    for e in enemy_keys(state, i) {
         if let Some(q) = qualify {
             if !q(e) {
                 continue;
@@ -866,7 +805,7 @@ pub fn nearest_chargeable(
     let path_ix = tuning.charge_needs_path.then(|| crate::sim::walled_reach_index_for_state(state, terrain, rules_epoch)).flatten();
     let mut best = None;
     let mut best_gap = f64::INFINITY;
-    for e in enemy_keys_tuned(state, i, tuning.target_units) {
+    for e in enemy_keys(state, i) {
         let gap_in = geom::edge_gap_in(
             &state.positions[i],
             &state.radii[i],
@@ -931,8 +870,8 @@ struct Threat<'a> {
 /// `AiPlanner._safe_advance` ai_planner.gd:690-787 — the PATIENT advance:
 /// toward the nearest objective, stopped at the strongest safety still
 /// available (tier 1: outside every gun's reach; tier 2: outside every charge
-/// reach). Returns the frontier's top-`tuning.advance_k` destinations, best
-/// first, stable on ties by frontier order; empty when even charge safety is
+/// reach). Returns the frontier's best destination (first wins on ties by
+/// frontier order); empty when even charge safety is
 /// already lost or there is nothing to walk toward.
 pub fn safe_advances(state: &State, terrain: &Terrain, i: usize, tuning: Tuning) -> Vec<Candidate> {
     safe_advances_at(state, terrain, i, tuning, EPOCH_72_PLAYTEST_RULES)
@@ -1034,8 +973,7 @@ pub(crate) fn safe_advances_fresh_at(
         let frontier = &safe_ts[safe_ts.len().saturating_sub(SAFE_FRONTIER)..];
         // Score every frontier point ONCE, in frontier order. The stable
         // descending sort below is the tie-break: `sort_by` keeps the frontier
-        // order of equal scores, so `advance_k == 1` returns exactly the
-        // first-wins argmax the single-candidate routine always did.
+        // order of equal scores, so the head is exactly the first-wins argmax.
         let mut scored: Vec<(f64, f64)> = Vec::with_capacity(frontier.len());
         for &ft in frontier {
             let pnt = geom::add(centre, geom::mul(dir, ft));
@@ -1071,7 +1009,7 @@ pub(crate) fn safe_advances_fresh_at(
             continue;
         }
         scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-        let k = tuning.advance_k.min(scored.len());
+        let k = scored.len().min(1);
         let mut out = Vec::with_capacity(k);
         for &(_, ft) in scored.iter().take(k) {
             if ft <= 0.001 {
@@ -1241,25 +1179,6 @@ fn charge_at(state: &State, key: &str, e: usize) -> Candidate {
     c
 }
 
-/// Wave 6 (`lead/menutargets`): the holder qualifier — an enemy qualifies when
-/// it has NOT yet activated this round, or when it stands within 3" of an
-/// objective not owned by the acting player (owner 0 counts as not ours).
-pub fn holder_or_unactivated(state: &State, player: i64, e: usize) -> bool {
-    !state.activated[e] || marker_holder(state, player, e)
-}
-
-/// The MARKER half of the qualifier on its own: any model of `e` within 3" of an
-/// objective not owned by `player` (owner 0 = nobody counts as not ours).
-pub fn marker_holder(state: &State, player: i64, e: usize) -> bool {
-    state.objectives.iter().any(|o| {
-        o.owner != player
-            && state.positions[e].iter().any(|p| {
-                geom::length(geom::sub(geom::to_f32(o.pos), geom::to_f32(*p))) as f64
-                    <= 3.0 * IN2M
-            })
-    })
-}
-
 /// The same menu with the parity `Tuning` exposed — see `Tuning`. Shipping code
 /// calls `candidates`/`candidates_in`; only the red proofs pass anything else.
 ///
@@ -1335,19 +1254,6 @@ pub fn candidates_tuned(
     if let Some(e) = scored {
         out.push(charge_at(state, key, e));
     }
-    // NML-1157: the SECOND charge candidate — the one this unit can reach. Only
-    // when it is a different unit from the best-scoring one, so a menu never
-    // carries the same charge twice.
-    if tuning.target_units {
-        if let Some(e) =
-            nearest_chargeable(state, terrain, statics, unit, sc, tuning, CURRENT_RULES_EPOCH)
-                .filter(|&e| executes(e))
-        {
-            if Some(e) != scored {
-                out.push(charge_at(state, key, e));
-            }
-        }
-    }
     if let Some(t) = nearest_enemy(state, unit) {
         let centre = geom::centre(&state.positions[unit]);
         let away = geom::sub(centre, geom::centre(&state.positions[t]));
@@ -1390,45 +1296,6 @@ pub fn candidates_tuned(
             let mut c = Candidate::new(key, REPOSITION);
             c.dest = Some([to[0], state.positions[unit][0][1], to[1]]);
             out.push(c);
-        }
-    }
-    // Wave 6 (`lead/menutargets`): the table appends, at the very tail, the
-    // best shoot target and best charge victim among enemies that QUALIFY —
-    // not yet activated, or within 3" of an objective not owned by the acting
-    // player — but ONLY when the unqualified pick differs. Appended LAST like
-    // every tail-growth leg, so an OFF menu stays byte-identical.
-    if tuning.holders {
-        // Two SEPARATE proposals (second opinion 21.09.): the best marker HOLDER and the
-        // best UN-ACTIVATED enemy. One combined qualifier collapsed them — the max-EV
-        // target is usually itself un-activated, so the holder never got its entry
-        // (funnel: an extra in 2 of 17 opportunities). Dedupe against the unqualified
-        // picks and against each other; order holder, then un-activated.
-        let player = state.player[unit];
-        let qh = |e: usize| marker_holder(state, player, e);
-        let qu = |e: usize| !state.activated[e];
-        let mut shot: Vec<usize> = shoot.into_iter().collect();
-        for q in [&qh as &dyn Fn(usize) -> bool, &qu] {
-            if let Some(e) = best_shoot(state, statics, unit, sc, tuning, CURRENT_RULES_EPOCH, Some(q)) {
-                if !shot.contains(&e) {
-                    shot.push(e);
-                    let mut c = Candidate::new(key, HOLD);
-                    c.shoot = Some(state.key(e).to_string());
-                    out.push(c);
-                }
-            }
-        }
-        let mut charged: Vec<usize> = scored.into_iter().collect();
-        for q in [&qh as &dyn Fn(usize) -> bool, &qu] {
-            if let Some(e) = best_charge(
-                state, terrain, statics, unit, sc, tuning, CURRENT_RULES_EPOCH, Some(q),
-            )
-            .filter(|&e| executes(e))
-            {
-                if !charged.contains(&e) {
-                    charged.push(e);
-                    out.push(charge_at(state, key, e));
-                }
-            }
         }
     }
     // aifix all_targets: the extra HOLD+shoot rows, appended after every other leg.

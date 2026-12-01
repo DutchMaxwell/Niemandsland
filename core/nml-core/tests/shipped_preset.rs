@@ -27,17 +27,14 @@ fn the_shipped_preset_parses_to_the_shipped_search() {
     assert_eq!(k.horizon, 3, "horizon");
     assert!(k.imagined_round_end, "imagined_round_end");
     assert!(k.leaf_opener_only, "leaf_opener_only");
-    assert_eq!(k.menu_advance_k, 1, "menu_advance_k");
     assert!(k.menu_advance_obj_shoot, "menu_advance_obj_shoot");
     assert_eq!(k.menu_all_targets, 3, "menu_all_targets");
-    assert!(!k.menu_holders, "menu_holders");
     assert!(k.menu_wide, "menu_wide");
     assert!(k.morale_by_probability, "morale_by_probability");
     assert!(k.no_end_threat, "no_end_threat");
     assert!(k.opener_by_finish, "opener_by_finish");
     assert_eq!(k.playout_margin, 0.02, "playout_margin");
     assert!(k.playout_rich, "playout_rich");
-    assert_eq!(k.playout_rush_k, 1, "playout_rush_k");
     assert!(k.range_by_base_edge, "range_by_base_edge");
     assert!(k.reply_hold_gate, "reply_hold_gate");
     assert!(k.reply_skip_activated, "reply_skip_activated");
