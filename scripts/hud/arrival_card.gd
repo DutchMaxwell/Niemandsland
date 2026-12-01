@@ -56,7 +56,16 @@ func set_lines(texts: Array) -> void:
 		ring.size_flags_vertical = SIZE_SHRINK_CENTER
 		ring.draw.connect(_draw_ring.bind(ring, i))
 		row.add_child(ring)
-		row.add_child(_text(str(texts[i]), 15, HouseStyle.font(400), HouseStyle.MUTED))
+		# a long line ("NACHTMAHR brings <faction>") wraps inside the card; a wrapping label in a container measures
+		# 0 px wide, so it is floored at the card's text column, and the line grows to the wrapped height
+		var words := _text(str(texts[i]), 15, HouseStyle.font(400), HouseStyle.MUTED)
+		words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		words.size_flags_horizontal = SIZE_EXPAND_FILL
+		words.size_flags_vertical = SIZE_SHRINK_CENTER
+		words.custom_minimum_size.x = WIDTH - 2 * HouseStyle.MENU_PAD_PANEL - RING - 10
+		row.add_child(words)
+		row.minimum_size_changed.connect(func() -> void:
+			line.custom_minimum_size.y = maxf(LINE_H, row.get_combined_minimum_size().y + 6))
 		line.add_child(row)
 		_body.add_child(line)
 		_lines.append(line)
