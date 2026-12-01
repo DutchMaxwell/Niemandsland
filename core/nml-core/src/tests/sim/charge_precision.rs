@@ -340,4 +340,20 @@ mod landing_bar {
             assert!(m.charger.contact == m.charger.n && m.overlaps == 0, "{}", row(&c, &m));
         }
     }
+
+    /// No charger ends inside an enemy base (book: no model overlaps another): from the pending epoch every charging model's
+    /// base edge stays at least -0.001" from every target base, on every board. RED below the fix: the landing and the snap
+    /// left a charger 0.15" into the target on the wall-between board (and 0.11" on a recorded charge).
+    #[test]
+    fn no_charger_ends_inside_an_enemy_base() {
+        for c in cases() {
+            let (_, st) = land(&c, crate::mv::step::PENDING_EPOCH_CHARGE_CLOSE_IN);
+            for (i, p) in st.positions[0].iter().enumerate() {
+                for (j, q) in st.positions[1].iter().enumerate() {
+                    let g = ((p[0] - q[0]).hypot(p[2] - q[2]) - st.radii[0][i] - st.radii[1][j]) / IN2M;
+                    assert!(g >= -0.001, "{}: charger {i} ends {g:.3} in into target {j}", c.name);
+                }
+            }
+        }
+    }
 }
