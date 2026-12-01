@@ -378,18 +378,6 @@ fn pick_plain(p: &Pick, cands: bool) -> Value {
         }
         trace.insert("deadline".into(), m);
     }
-    // grid-search step 9 — the grid keys ride ONLY a pick the knob widened (the stamp law).
-    if let Some(g) = &p.grid {
-        trace.insert("n_hand".into(), p.n_hand.into());
-        let rows: Vec<Value> = g.rows.iter().map(|r| serde_json::json!({
-            "idx": r.idx, "cell": r.cell, "source": r.source, "rank": r.rank, "landing": r.landing,
-        })).collect();
-        trace.insert("grid".into(), serde_json::json!({
-            "rows": rows, "units": g.units, "reachable": g.reachable, "proposed": g.proposed,
-            "deduped": g.deduped, "landed_far": g.landed_far, "completed": g.completed,
-            "dropped": g.dropped, "cut": g.cut, "batches": g.batches,
-        }));
-    }
     out.insert("trace".into(), Value::Object(trace));
     out.insert(
         "leaf_state".into(),
@@ -988,13 +976,6 @@ impl Core {
         m.insert("pool_wall_ms".into(), self.knobs.pool_wall_ms.into());
         m.insert("deadline_us".into(), self.knobs.deadline_us.into());
         m.insert("deadline_after_preselect".into(), self.knobs.deadline_after_preselect.into());
-        m.insert("grid_k".into(), self.knobs.grid_k.into());
-        m.insert("grid_units".into(), self.knobs.grid_units.into());
-        m.insert("grid_proposer".into(), self.knobs.grid_proposer.into());
-        m.insert("grid_margin".into(), self.knobs.grid_margin.into());
-        m.insert("grid_shuffle".into(), self.knobs.grid_shuffle.into());
-        m.insert("grid_batch".into(), self.knobs.grid_batch.into());
-        m.insert("grid_budget".into(), self.knobs.grid_budget.into());
         m.insert("tree_widen".into(), self.knobs.tree_widen.into());
         m.insert("tree_puct".into(), self.knobs.tree_puct.into());
         m.insert("tree_opponent_own_leaf".into(), self.knobs.tree_opponent_own_leaf.into());
@@ -3302,6 +3283,7 @@ fn nml_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // The CLASS FIX (external review 03.09. item 3 / F9): the epoch a fresh
     // `play_game()` stamps. See `acts::rule_on`.
     m.add("CURRENT_RULES_EPOCH", nmlcore::CURRENT_RULES_EPOCH)?;
+    m.add("RETIRED_KNOBS", nmlcore::RETIRED_KNOBS.iter().map(|(name, _)| *name).collect::<Vec<_>>())?;
     m.add("EPOCH_111_SKIRMISH_CATALOGUE", nmlcore::acts::EPOCH_111_SKIRMISH_CATALOGUE)?;
     m.add("EPOCH_104_TWO_BEARERS", nmlcore::acts::EPOCH_104_TWO_BEARERS)?;
     m.add("EPOCH_66_DISTANCE_TRUTH", nmlcore::acts::EPOCH_66_DISTANCE_TRUTH)?;

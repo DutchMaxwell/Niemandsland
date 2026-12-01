@@ -120,14 +120,13 @@ fn run(knobs: Knobs) -> Result<Pick, Unsupported> {
 
 /// F3b RED — the hand menu over the budget is TRUNCATED, not emitted (`tokens::build` refuses
 /// `TooManyCandidates` at the pyo3 boundary) and not declined. On the base `Pick::cands` carries
-/// all ~200 rows, so the budget assert is RED; after the cap the hand menu is `N_CAND` and, with
-/// the grid cap saturating to zero, the trace arithmetic still agrees.
+/// all ~200 rows, so the budget assert is RED; after the cap the hand menu is `N_CAND`.
 #[test]
 fn a_hand_menu_over_the_candidate_budget_is_truncated_not_refused() {
     let statics = statics();
     let terrain = terrain();
     let st = state();
-    let k = Knobs { grid_k: 0, ..Knobs::default() };
+    let k = Knobs::default();
     let mut sc = Scratch::default();
     let raw = candidates_tuned(&st, &terrain, &statics, 0, &mut sc, tuning_of(&k)).len();
     assert!(raw > N_CAND, "fixture too narrow: {raw} rows, budget {N_CAND}");
@@ -138,17 +137,6 @@ fn a_hand_menu_over_the_candidate_budget_is_truncated_not_refused() {
         "hand rows overran the candidate budget ({} > {N_CAND})",
         got.cands.len()
     );
-    assert_eq!(got.n_hand, got.cands.len(), "grid off: n_hand must equal the row count");
-    assert!(got.grid.is_none(), "grid_k 0 stamped a grid trace");
-
-    let k2 = Knobs { grid_k: 64, grid_units: 4, ..Knobs::default() };
-    let p2 = run(k2).expect("the grid arm resolves");
-    assert!(
-        p2.cands.len() <= N_CAND,
-        "hand + grid rows overran the candidate budget ({} > {N_CAND})",
-        p2.cands.len()
-    );
-    let g = p2.grid.as_ref().expect("a widened pick carries a grid trace");
-    assert_eq!(p2.cands.len(), p2.n_hand + g.completed, "the cap and the trace disagree");
-    let _: &Candidate = &p2.cands[0];
+    assert_eq!(got.n_hand, got.cands.len(), "n_hand must equal the row count");
+    let _: &Candidate = &got.cands[0];
 }

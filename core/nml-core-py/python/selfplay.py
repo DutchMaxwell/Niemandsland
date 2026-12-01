@@ -2622,7 +2622,10 @@ def core_with_knob_overrides(
         core.load_net(str(net), blend=fit_blend, mode=fit_mode)
     core.set_header({**header, "knobs": dict(knobs, **overrides)})
     back = core.knobs()
-    bad = {k: v for k, v in overrides.items() if back.get(k) != v}
+    retired = set(getattr(nml_core, "RETIRED_KNOBS", ()))
+    for k in sorted(retired & set(overrides)):
+        print(f"[knobs] retired knob {k}={overrides[k]!r} ignored (the core no longer has it)")
+    bad = {k: v for k, v in overrides.items() if k not in retired and back.get(k) != v}
     if bad:
         raise ValueError(f"knob_overrides not read back by the core (typo or unexposed): {bad}")
     if legacy_source_qd:

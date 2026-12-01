@@ -471,36 +471,6 @@ pub struct Knobs {
     /// `Header::books` and `header_of`.
     #[serde(default)]
     pub bands_prefolded: bool,
-    /// grid-search step 9 — grid widening: cells proposed per (widened unit, kind). 0 (default) = off,
-    /// byte-identical; large = all reachable cells. Read only when the knob is set.
-    #[serde(default)]
-    pub grid_k: usize,
-    /// Grid widening: units widened in pool-rank order (0 read as 1).
-    #[serde(default)]
-    pub grid_units: usize,
-    /// Grid widening: the proposer. 0 (default) = ring shells + seeded uniform tail; 1 = learned prior
-    /// (declined until step 16).
-    #[serde(default)]
-    pub grid_proposer: i64,
-    /// Grid widening: a grid row wins the argmax only if it beats the running best by this margin; `rs`
-    /// keeps the raw value.
-    #[serde(default)]
-    pub grid_margin: f64,
-    /// PREREG_C Arm C — the shuffled-judge control. Nonzero = permute this decision's per-cell judge
-    /// values among the widened grid rows before ranking, seeded by this value mixed with `Search::sig`.
-    /// 0 (default) = off, byte-identical to Arm B (`grid_k` alone).
-    #[serde(default)]
-    pub grid_shuffle: u64,
-    /// grid-search step 10 — the ANYTIME widen: cells per leaf batch on the widened grid. 0 (default) =
-    /// step 9's single batch, byte-identical; n > 0 = price the widened cells in batches of n, stopping
-    /// at the call-start deadline with the best so far. Read only when `grid_k` is set.
-    #[serde(default)]
-    pub grid_batch: usize,
-    /// grid-search step 10 — the replay seam: force the widen to price exactly this many cells and
-    /// switch the call-start clock off, so a deadline-cut decision replays from its stamped
-    /// `grid.completed` (the `tree_budget` precedent). 0 (default) = off, byte-identical.
-    #[serde(default)]
-    pub grid_budget: usize,
 }
 
 /// The current rule-set generation (see `Knobs`/`Seams::rules_epoch`, `rule_on`).
@@ -1989,13 +1959,6 @@ impl Default for Knobs {
             versatile_reach: false,
             rules_epoch: 0,
             bands_prefolded: false,
-            grid_k: 0,
-            grid_units: 0,
-            grid_proposer: 0,
-            grid_margin: 0.0,
-            grid_shuffle: 0,
-            grid_batch: 0,
-            grid_budget: 0,
         }
     }
 }
@@ -2360,8 +2323,44 @@ impl ActHeader {
 }
 
 /// Parses one act-corpus header line (`{"kind":"header", ...}`).
+/// Search knobs the core no longer has, each with the JSON value of the one behaviour it kept. A header
+/// that still stamps one parses as before: the key is ignored with a log line (`retired_knob_lines`), and
+/// a value other than the kept one names the record UNSUPPORTED, since the arm that searched it is gone.
+pub const RETIRED_KNOBS: &[(&str, &str)] = &[
+    // The grid widening (cells proposed per widened unit): a closed experiment arm, off in every shipped header.
+    ("grid_k", "0"),
+    ("grid_units", "0"),
+    ("grid_proposer", "0"),
+    ("grid_margin", "0"),
+    ("grid_shuffle", "0"),
+    ("grid_batch", "0"),
+    ("grid_budget", "0"),
+];
+
+/// One log line per retired knob a header's `knobs` object carries (see `RETIRED_KNOBS`).
+pub fn retired_knob_lines(knobs: &serde_json::Value) -> Vec<String> {
+    let mut out = Vec::new();
+    for &(name, kept) in RETIRED_KNOBS {
+        let Some(v) = knobs.get(name) else { continue };
+        let kept: serde_json::Value = serde_json::from_str(kept).unwrap_or(serde_json::Value::Null);
+        let same = match (v.as_f64(), kept.as_f64()) {
+            (Some(a), Some(b)) => a == b,
+            _ => *v == kept,
+        };
+        out.push(if same {
+            format!("retired knob {name}={v} ignored (the kept behaviour)")
+        } else {
+            format!("retired knob {name}={v} ignored: UNSUPPORTED record, searched by an arm the core no longer has")
+        });
+    }
+    out
+}
+
 pub fn read_act_header(text: &str) -> Result<ActHeader, String> {
     let raw: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("act header: {e}"))?;
+    for line in retired_knob_lines(&raw["knobs"]) {
+        eprintln!("act header: {line}");
+    }
     // Parse the typed header from the original text: Ordered<Profile> must
     // retain JSON insertion order, which serde_json::Value would sort.
     for (key, allowed) in [
