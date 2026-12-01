@@ -402,7 +402,7 @@ mod tests {
                 }
             }
             13 => s.los_pairs = if s.los_pairs.is_some() { None } else { Some(Rc::new(vec![true])) },
-            14 => {} // was the advance_k width, folded to 1
+            14 => {} // was the advance_k width, folded to 1 (exempt in `assert_nonvacuous`)
             15 => {
                 t = forest.clone();
                 tu.cover_bonus_in = r.f(0.0, 3.0); // below the frontier span, or every cover point wins anyway
@@ -456,7 +456,7 @@ mod tests {
 
     fn assert_nonvacuous(changed: &[usize]) {
         eprintln!("answer-changing perturbations per field: {changed:?}");
-        let weak: Vec<_> = changed.iter().enumerate().filter(|(f, n)| *f != 21 && **n < 5).collect();
+        let weak: Vec<_> = changed.iter().enumerate().filter(|(f, n)| *f != 21 && *f != 14 && **n < 5).collect();
         assert!(weak.is_empty(), "fields (index, count) that rarely change the answer - the test would not notice a key ignoring them: {weak:?}");
     }
 
