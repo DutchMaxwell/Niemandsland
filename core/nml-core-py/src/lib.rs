@@ -61,7 +61,7 @@ use serde_json::{Map, Value};
 
 use nmlcore::acts::{
     rule_on, ActHeader, ActStatics, CURRENT_RULES_EPOCH, EPOCH_10_CHARGE_BAND, Knobs, MeleeReach,
-    PolicyMode, SearchMode, Sighting, TreeDice, TreeLeaf,
+    PolicyMode, Sighting,
 };
 use nmlcore::arbitration::{full_playout as arb_full_playout, Arbitration, PlayoutResult};
 use nmlcore::deployment::{self, Placement, Rect, SettleUnit, SideDeploy, UnitSpec};
@@ -352,21 +352,6 @@ fn pick_plain(p: &Pick, cands: bool) -> Value {
         "arbitration".into(),
         p.arbitration.as_ref().map(arb_plain).unwrap_or(Value::Null),
     );
-    // Tree search knob: the key rides ONLY a pick the tree made (the NML-1147a
-    // stamp law), so a default pick object is the one it always was.
-    if let Some(t) = &p.tree {
-        let root: Vec<Value> = t.root.iter().map(|&(i, n, m)| serde_json::json!([i, n, m])).collect();
-        let mut tree = serde_json::json!({"completed": t.completed, "deadline_hit": t.deadline_hit, "root": root,
-            "batches": t.batches, "frontier": t.frontier, "terminal": t.terminal, "elapsed_us": t.elapsed_us});
-        if let Some(f) = t.fallback {
-            tree["fallback"] = f.into();
-        }
-        // `deadline_after_preselect`: the key rides ONLY a pick where that knob ran the clock.
-        if let Some(us) = t.preselect_us {
-            tree["preselect_us"] = us.into();
-        }
-        trace.insert("tree".into(), tree);
-    }
     // `deadline_us`: the key rides ONLY a pool pick where the knob was set.
     if let Some(d) = &p.deadline {
         let mut m = serde_json::json!({"completed": d.completed, "cut": d.cut, "elapsed_us": d.elapsed_us});
@@ -939,48 +924,9 @@ impl Core {
         m.insert("eval_variant".into(), self.knobs.eval_variant.into());
         m.insert("strength_by_points".into(), self.knobs.strength_by_points.into());
         m.insert("leaf_frac_strength".into(), self.knobs.leaf_frac_strength.into());
-        m.insert(
-            "search_mode".into(),
-            Value::String(
-                match self.knobs.search_mode {
-                    SearchMode::OnePly => "oneply",
-                    SearchMode::Tree => "tree",
-                }
-                .into(),
-            ),
-        );
-        m.insert(
-            "tree_leaf".into(),
-            Value::String(
-                match self.knobs.tree_leaf {
-                    TreeLeaf::Blend => "blend",
-                    TreeLeaf::Terminal => "terminal",
-                }
-                .into(),
-            ),
-        );
-        m.insert(
-            "tree_dice".into(),
-            Value::String(
-                match self.knobs.tree_dice {
-                    TreeDice::Ev => "ev",
-                    TreeDice::Tray => "tray",
-                }
-                .into(),
-            ),
-        );
-        m.insert("tree_budget".into(), self.knobs.tree_budget.into());
-        m.insert("tree_samples".into(), self.knobs.tree_samples.into());
-        m.insert("tree_batch".into(), self.knobs.tree_batch.into());
-        m.insert("tree_wall_ms".into(), self.knobs.tree_wall_ms.into());
         m.insert("pool_wall_ms".into(), self.knobs.pool_wall_ms.into());
         m.insert("deadline_us".into(), self.knobs.deadline_us.into());
         m.insert("deadline_after_preselect".into(), self.knobs.deadline_after_preselect.into());
-        m.insert("tree_widen".into(), self.knobs.tree_widen.into());
-        m.insert("tree_puct".into(), self.knobs.tree_puct.into());
-        m.insert("tree_opponent_own_leaf".into(), self.knobs.tree_opponent_own_leaf.into());
-        m.insert("tree_opp_batch".into(), self.knobs.tree_opp_batch.into());
-        m.insert("tree_opp_shuffle".into(), self.knobs.tree_opp_shuffle.into());
         m.insert(
             "melee_reach".into(),
             Value::String(

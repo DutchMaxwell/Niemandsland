@@ -38,7 +38,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use crate::acts::{ActStatics, Knobs, MeleeReach, PolicyMode, SearchMode, Sighting};
+use crate::acts::{ActStatics, Knobs, MeleeReach, PolicyMode, Sighting};
 use crate::arbitration::{arbitrate_bent, ArbBend, Arbitration};
 use crate::io::Seams;
 use crate::menu::{candidates_tuned, Candidate};
@@ -50,7 +50,6 @@ use crate::mv::reach::ReachIndex;
 use crate::sim::{reach_index_for_state, reply_threat_opts, Scratch, Unsupported};
 use crate::state::State;
 use crate::terrain::Terrain;
-use crate::tree::{self, Node, Step, TreeCfg, TreeTrace};
 use crate::unit::UnitStatic;
 
 /// `AiPlanner.ROLLOUT_TOP_K` ai_planner.gd:48 — the rollout budget.
@@ -141,9 +140,6 @@ pub struct Pick {
     /// is on (the stamp law: a new record key rides only a pick where the knob
     /// is set). `pool_idx` / `rs` then cover exactly the completed rollouts.
     pub pool_completed: Option<(usize, bool)>,
-    /// Tree search knob — the search trace, `Some` ONLY on a pick the tree
-    /// made (`search_mode: tree`); every default pick carries `None`.
-    pub tree: Option<TreeTrace>,
     /// `deadline_us` on a pool pick — `Some` ONLY when the knob is set.
     pub deadline: Option<DeadlineTrace>,
     /// The number of scored rows (`scored.len()` after the prefilter), kept for the row writers.
@@ -224,10 +220,6 @@ pub struct PlanBend {
     pub top_k_first: bool,
     /// The playout arbitration's own seams — see `arbitration::ArbBend`.
     pub arb: ArbBend,
-    /// Tree search: `None` = the knob. `Some(n)` forces the leaf budget AND
-    /// switches the wall clock off — how a replay reproduces a deadline-cut
-    /// record from its stamped `completed`, no clock needed.
-    pub tree_budget: Option<i64>,
     /// Sleeps this many microseconds right after the root preselection (0 =
     /// never), so a red proof can make the preselection outlast an allowance
     /// deterministically (`deadline_after_preselect`).
@@ -242,7 +234,6 @@ impl Default for PlanBend {
             dedupe_by_value: false,
             top_k_first: false,
             arb: ArbBend::default(),
-            tree_budget: None,
             preselect_delay_us: 0,
         }
     }
@@ -508,16 +499,6 @@ impl<'a> Search<'a> {
     /// that asked for the ORDER re-rank and reaches a search with no policy
     /// net wired declines rather than silently falling back to the hand order.
     fn admissible(&self) -> Result<(), Unsupported> {
-        // Tree search knob — the arbitration and the ORDER re-rank are outside
-        // the tree's scope: declined by name, never half-applied.
-        if self.roll.knobs.search_mode == SearchMode::Tree {
-            if self.act.playout_search {
-                return Err(Unsupported::TreeOutOfScope("playout_search"));
-            }
-            if self.act.policy_mode == PolicyMode::Order {
-                return Err(Unsupported::TreeOutOfScope("policy_mode order"));
-            }
-        }
         if !self.act.heuristic_playout() {
             return Err(Unsupported::NetPlayout);
         }
@@ -540,7 +521,7 @@ impl<'a> Search<'a> {
         // search (rollout.rs, the early return ahead of `reply.take()`), so the pair would play as the opener leaf
         // alone under a reply-net label.
         let k = &self.roll.knobs;
-        if k.search_mode == SearchMode::OnePly && k.reply_by_net && k.leaf_opener_only {
+        if k.reply_by_net && k.leaf_opener_only {
             return Err(Unsupported::KnobPair("reply_by_net + leaf_opener_only"));
         }
         Ok(())
@@ -748,12 +729,6 @@ impl<'a> Search<'a> {
             }
             d => (d, None),
         };
-        // Tree search knob — absent from every recorded corpus and shipped
-        // game, so nothing below moves unless a header asked for the tree.
-        if self.roll.knobs.search_mode == SearchMode::Tree {
-            return self.tree_pick(state, player, base, &scored, &order, &pos_of, &pool, (t0, deadline, preselect_us), sc);
-        }
-
         // PHASE 4 — exactly ONE rollout per pool candidate, in pool order.
         //
         // NML-1165 R4: the loop is TWO-PHASE so the leaf value seam can price a
@@ -925,7 +900,6 @@ impl<'a> Search<'a> {
             cands: scored.iter().map(|r| r.cand.clone()).collect(),
             pool_completed,
             n_hand,
-            tree: None,
             deadline: deadline_trace.map(|d| DeadlineTrace { elapsed_us: t0.elapsed().as_micros() as u64, ..d }),
         })
     }
@@ -972,7 +946,7 @@ impl<'a> Search<'a> {
     /// score per row) and a copy of the `ActStatics` with the seat flipped.
     pub fn reply_search(&self, st: &State, opp: i64, sc: &mut Scratch) -> Result<Pick, Unsupported> {
         let (top_k, horizon) = self.reply_grade();
-        let knobs = Knobs { top_k, horizon, reply_by_net: false, search_mode: SearchMode::OnePly, deadline_us: 0,
+        let knobs = Knobs { top_k, horizon, reply_by_net: false, deadline_us: 0,
                             deadline_after_preselect: false, pool_wall_ms: 0, ..self.roll.knobs };
         let act = ActStatics { opener_seat: !self.act.opener_seat, playout_search: false,
                                policy_mode: PolicyMode::Off, ..self.act.clone() };
@@ -1019,7 +993,6 @@ impl<'a> Search<'a> {
             cands: scored.iter().map(|r| r.cand.clone()).collect(),
             pool_completed: None,
             n_hand: scored.len(),
-            tree: None,
             deadline: Some(DeadlineTrace {
                 completed: 0, cut: true, fallback: Some(fallback), elapsed_us: t0.elapsed().as_micros() as u64,
                 preselect_us,
@@ -1027,94 +1000,6 @@ impl<'a> Search<'a> {
         }
     }
 
-    /// Tree search knob — PHASES 4-5.5 replaced by `tree::run` over the
-    /// prefilter's own rows (root children: the pool first, then the rest of
-    /// the ranked order). `pool_idx`/`rs` are the opened root children and
-    /// their means, `best_idx`/`runner_idx` sorted positions as always,
-    /// `expectation.after` the winner's mean, `last_leaf` the state the
-    /// winner leads to, `tree` the trace. The explore knob does not apply
-    /// (`explored` stays false); the Terminal playouts draw from a stream
-    /// seeded by `sig` (0 without one).
-    #[allow(clippy::too_many_arguments)]
-    fn tree_pick(&self, state: &State, player: i64, base: f64, scored: &[ScoredRow], order: &[usize],
-                 pos_of: &[usize], pool: &[usize],
-                 clock: (std::time::Instant, Option<std::time::Instant>, Option<u64>),
-                 sc: &mut Scratch) -> Result<Pick, Unsupported> {
-        let k = &self.roll.knobs;
-        // A replay's forced budget switches every clock off; `deadline_us` overrides the wall.
-        let (t0, deadline, preselect_us) = (clock.0, clock.1.filter(|_| self.bend.tree_budget.is_none()), clock.2);
-        let cfg = TreeCfg {
-            leaf: k.tree_leaf, dice: k.tree_dice, samples: k.tree_samples.max(1) as usize,
-            batch: k.tree_batch.max(1) as usize, opp_batch: k.tree_opp_batch.max(0) as usize,
-            opp_shuffle: k.tree_opp_shuffle,
-            budget: self.bend.tree_budget.unwrap_or(k.tree_budget).max(1) as usize,
-            wall_ms: if self.bend.tree_budget.is_some() || deadline.is_some() { 0 } else { k.tree_wall_ms.max(0) as u64 },
-            deadline, widen: k.tree_widen, puct: k.tree_puct, player,
-            opener_seat: self.act.opener_seat, sig: self.sig, hook: self.leaf_value, w: self.leaf_value_w,
-        };
-        let mut root = Node::new(state.clone(), Step::Mover(player), player);
-        root.children = tree::root_children(scored, order, pool);
-        if k.tree_puct > 0.0 {
-            if let Some(lg) = self.cand_logits {
-                if lg.len() != scored.len() {
-                    return Err(Unsupported::CandLogits(lg.len(), scored.len()));
-                }
-                tree::apply_root_prior(&mut root, &tree::softmax_prior(lg));
-            }
-        }
-        let mut rng = GodotRng::new(self.sig.unwrap_or(0));
-        let (best, mut trace) = tree::run(&self.roll, &cfg, &mut root, &mut rng, sc)?;
-        trace.preselect_us = preselect_us;
-        if trace.root.is_empty() {
-            // The deadline hit before the first batch: root child 0 = the prefilter's top row.
-            let fallback = "deadline_before_first_batch";
-            trace.fallback = Some(fallback);
-            let p = self.deadline_fallback(state, player, base, scored, order, fallback, t0, preselect_us);
-            trace.elapsed_us = t0.elapsed().as_micros() as u64;
-            return Ok(Pick { tree: Some(trace), deadline: None, ..p });
-        }
-        let rs: Vec<(i64, f64)> = trace.root.iter().map(|&(i, _, m)| (i as i64, m)).collect();
-        let mut runner: Option<usize> = None;
-        for j in (0..rs.len()).filter(|&j| j != best) {
-            if runner.is_none_or(|r| rs[j].1 > rs[r].1) {
-                runner = Some(j);
-            }
-        }
-        let (bi, hero_attach) = (trace.root[best].0, self.roll.policy.seams.hero_attach);
-        let unit_key = scored[bi].unit_key.clone();
-        let mut rolled_units: Vec<String> = Vec::new();
-        for &(i, _, _) in &trace.root {
-            if !rolled_units.contains(&scored[i].unit_key) {
-                rolled_units.push(scored[i].unit_key.clone());
-            }
-        }
-        let row = |i: usize| (scored[i].unit_key.clone(), scored[i].cand.clone());
-        trace.elapsed_us = t0.elapsed().as_micros() as u64; // the pick's bookkeeping above counts
-        Ok(Pick {
-            waits: (0..state.units())
-                .filter(|&i| state.can_activate(i, player, hero_attach) && state.key(i) != unit_key)
-                .count() as i64,
-            unit_key,
-            action: scored[bi].cand.clone(),
-            expectation_before: base,
-            expectation_after: rs[best].1,
-            runner_up: runner.map(|r| { let (u, c) = row(trace.root[r].0); (u, c, rs[r].1) }),
-            rolled_units,
-            scored: order.iter().map(|&i| (i as i64, scored[i].unit_key.clone(), scored[i].cand.kind, scored[i].score)).collect(),
-            pool_idx: trace.root.iter().map(|r| r.0).collect(),
-            rs,
-            best_idx: pos_of[bi] as i64,
-            runner_idx: runner.map_or(-1, |r| pos_of[trace.root[r].0] as i64),
-            last_leaf: root.children[best].nodes.first().map(|x| x.state.clone()),
-            arbitration: None,
-            explored: false,
-            cands: scored.iter().map(|r| r.cand.clone()).collect(),
-            pool_completed: None,
-            n_hand: scored.len(),
-            tree: Some(trace),
-            deadline: None,
-        })
-    }
 }
 
 /// PHASE 2 — `scored.sort_custom(...)` ai_planner.gd:143-146: score DESCENDING,

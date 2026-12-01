@@ -734,9 +734,9 @@ static func _header_line(state: Dictionary, terrain_cb: Callable, school_world: 
 			# menu_advance_obj_shoot (plain.rs knobs_of) ONLY while the brain is wired for this
 			# game and the preset carries `brain_knobs` (AiPlanner.brain_knob_stamp), so a hand-planner game writes
 			# exactly the keys above.
-			# Tree plan step 13: the tree search knobs, ONLY those an env var set
-			# (AiPlanner.tree_knobs), so an unset game writes exactly the keys above.
-			"rules_epoch": rules_epoch}.merged(AiPlanner.tree_knobs()).merged(AiPlanner.brain_knob_stamp()).merged(AiPlanner.leaf_opener_stamp()).merged(AiPlanner.brain_breadth_stamp(), true).merged(AiPlanner.points_knob_stamp()).merged(AiPlanner.table_fidelity_stamp())}
+			# The pool clock knob, ONLY when its env var is set
+			# (AiPlanner.clock_knobs), so an unset game writes exactly the keys above.
+			"rules_epoch": rules_epoch}.merged(AiPlanner.clock_knobs()).merged(AiPlanner.brain_knob_stamp()).merged(AiPlanner.leaf_opener_stamp()).merged(AiPlanner.brain_breadth_stamp(), true).merged(AiPlanner.points_knob_stamp()).merged(AiPlanner.table_fidelity_stamp())}
 	# D8a: additive, and only when the harness armed the rulebook generator — an unset
 	# run's header keeps exactly the keys it had before.
 	if not objectives_stamp.is_empty():

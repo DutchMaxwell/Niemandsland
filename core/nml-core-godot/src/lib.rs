@@ -762,8 +762,6 @@ impl NmlCore {
         d.set("horizon", h.knobs.horizon);
         d.set("seam_spacing", h.knobs.seam_spacing);
         d.set("seam_path", h.knobs.seam_path);
-        let mode = if h.knobs.search_mode == nml_core::SearchMode::Tree { "tree" } else { "oneply" };
-        d.set("search_mode", &GString::from(mode));
         d.set("statics_builds", self.scache.builds as i64);
         d
     }
@@ -1572,33 +1570,6 @@ fn pick_out(p: &Pick, root: &plain::Captured, sig: i64) -> VarDictionary {
             out.set("arbitration", &d);
         }
         None => out.set("arbitration", &Variant::nil()),
-    }
-    // Tree search knob: the key rides ONLY a pick the tree made (the stamp law).
-    if let Some(t) = &p.tree {
-        let mut d = VarDictionary::new();
-        d.set("completed", t.completed as i64);
-        d.set("deadline_hit", t.deadline_hit);
-        let mut rows = VarArray::new();
-        for &(i, n, m) in &t.root {
-            let mut row = VarArray::new();
-            row.push(&(i as i64).to_variant());
-            row.push(&(n as i64).to_variant());
-            row.push(&m.to_variant());
-            rows.push(&row.to_variant());
-        }
-        d.set("root", &rows);
-        d.set("batches", t.batches as i64);
-        d.set("frontier", t.frontier as i64);
-        d.set("terminal", t.terminal as i64);
-        d.set("elapsed_us", t.elapsed_us as i64);
-        if let Some(f) = t.fallback {
-            d.set("fallback", f);
-        }
-        // `deadline_after_preselect`: the key rides ONLY a pick where that knob ran the clock.
-        if let Some(us) = t.preselect_us {
-            d.set("preselect_us", us as i64);
-        }
-        out.set("tree", &d);
     }
     // `deadline_us`: the key rides ONLY a pool pick where the knob was set.
     if let Some(dl) = &p.deadline {

@@ -529,9 +529,8 @@ def arm_kwargs(row, allowance_us):
     control, `--arms L_tray`); C: the one-ply 32/3 rung. All carry the allowance as `deadline_us`, measured from
     the end of the root preselection (A3 + its addendum: the same clock rule for every searching arm, C included)."""
     a3 = {"deep_deadline_after_preselect": True}
-    if row["arm"] in ("L", "L_tray"):
-        tray = {"deep_tree_dice": "tray"} if row["arm"] == "L_tray" else {}
-        return dict(deep_top_k=10, deep_horizon=3, deep_search_mode="tree", deep_deadline_us=allowance_us, **tray, **a3)
+    if row["arm"] in ("L", "L_tray", "T", "T_tray"):
+        raise SystemExit("arm %s needs the tree search, which is retired from the core" % row["arm"])
     if row["arm"] != "C":
         raise ValueError("no fullgames arm %r" % row["arm"])
     return dict(deep_top_k=32, deep_horizon=3, deep_deadline_us=allowance_us, **a3)

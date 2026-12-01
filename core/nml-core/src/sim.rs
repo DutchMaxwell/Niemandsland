@@ -168,17 +168,6 @@ pub enum Unsupported {
     TooManyUnits(usize),
     TooManyObjectives(usize),
     TooManyCandidates(usize),
-    /// Tree search, `tree_dice: tray` — a chance edge whose activation the
-    /// tray path flags `unported` (`ShootResult::unported`): the tree
-    /// declines by the flag's name rather than sample a branch this port
-    /// does not reproduce.
-    TreeUnported(&'static str),
-    /// Tree search, `tree_dice: tray` with no stream seed (the playout
-    /// signature): declined, never invented.
-    TreeDiceSeed,
-    /// Tree search asked for an act outside its scope (the playout
-    /// arbitration, the ORDER re-rank): declined by name, never half-applied.
-    TreeOutOfScope(&'static str),
     /// A knob pair whose second knob the search would never reach: declined by name, never silently inert.
     KnobPair(&'static str),
 }

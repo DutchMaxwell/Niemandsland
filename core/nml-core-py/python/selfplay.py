@@ -3057,6 +3057,9 @@ def _play_game(
             ("tree_opponent_own_leaf", deep_tree_opponent_own_leaf),
         ) if v is not None and v != TREE_KNOB_DEFAULTS[k]
     }
+    gone = sorted(set(tree_seat) & set(getattr(nml_core, "RETIRED_KNOBS", ())))
+    if gone:
+        raise ValueError(f"tree search knobs {gone} are retired: the core searches one-ply only")
     if tree_seat and deep_player not in (1, 2):
         raise ValueError(f"tree knobs {sorted(tree_seat)} need deep_player 1 or 2")
     units1 = load_army(list_p1, 1, rules_epoch)
