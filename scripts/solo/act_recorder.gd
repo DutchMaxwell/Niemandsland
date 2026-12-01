@@ -660,11 +660,10 @@ static func _header_line(state: Dictionary, terrain_cb: Callable, school_world: 
 		# The leaf's eval (held-marker arm, points weighting, no threat after the last round) is the core's
 		# only eval, so eval_variant, strength_by_points and no_end_threat are not stamped either; nor are
 		# the shipped menu legs and routed root moves (menu_wide, menu_all_targets, menu_advance_obj_shoot,
-		# charge_needs_path, route_root), which are the core's own menu now.
+		# charge_needs_path, route_root), which are the core's own menu now. The imagination's table-fidelity
+		# rules (the aifix reply/morale fixes and the inventory fixes) are always on in the core, so they are
+		# not stamped either.
 		"knobs": {"top_k": AiPlanner.top_k_default(),
-			# aifix_all bundle (D1/D2): the live core reads these from THIS header (plain.rs knobs_of).
-			"morale_by_probability": BattleSim.morale_by_probability, "reply_v2": BattleSim.reply_v2,
-			"reply_skip_activated": BattleSim.reply_skip_activated, "reply_hold_gate": BattleSim.reply_hold_gate,
 			"playout_margin": AiPlanner.close_margin(), "playout_rich": AiPlanner.playout_rich(),
 			"seam_cast": BattleSim.cast_phase_enabled(), "seam_spacing": BattleSim.spacing_enabled(),
 			# NML-1073 M5 BUG-3: the Rust seam reads its `Seams::hero_attach` out of THIS key

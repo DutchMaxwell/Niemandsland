@@ -87,14 +87,3 @@
         assert_eq!(run(true)[..2], [1, 3]);
         assert_eq!(run(false)[..2], [1, 1]);
     }
-
-    /// The knob parses from a header and reaches the seams; absent = off.
-    #[test]
-    fn the_knob_parses_and_reaches_the_seams() {
-        let on: crate::acts::Knobs = serde_json::from_str(r#"{"casualties_bearers_last": true}"#).unwrap();
-        assert!(on.casualties_bearers_last);
-        assert!(crate::plan::seams_of(&on).casualties_bearers_last);
-        let off: crate::acts::Knobs = serde_json::from_str("{}").unwrap();
-        assert!(!off.casualties_bearers_last);
-        assert!(!crate::plan::seams_of(&off).casualties_bearers_last);
-    }

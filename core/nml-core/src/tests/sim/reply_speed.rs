@@ -63,14 +63,3 @@
         assert!(threat(&st, &statics, off()) > 0.0, "off: today the Aircraft is charged");
         assert_eq!(threat(&st, &statics, on()), 0.0, "on: no melee threat against an Aircraft");
     }
-
-    /// The knob parses from a header, defaults off, and rides into the seams and the reply opts.
-    #[test]
-    fn the_knob_parses_from_a_header_and_reaches_seams_and_reply_opts() {
-        let head = |knobs: &str| format!(r#"{{"kind":"header","profiles":{{}},"knobs":{{{knobs}}}}}"#);
-        let on = crate::read_act_header(&head(r#""reply_threat_by_speed":true"#)).unwrap().knobs;
-        let off = crate::read_act_header(&head("")).unwrap().knobs;
-        assert!(on.reply_threat_by_speed && !off.reply_threat_by_speed);
-        assert!(crate::plan::seams_of(&on).reply_threat_by_speed && !crate::plan::seams_of(&off).reply_threat_by_speed);
-        assert!(crate::plan::seams_of(&on).reply_opts().by_speed && !crate::plan::seams_of(&off).reply_opts().by_speed);
-    }

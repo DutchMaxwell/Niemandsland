@@ -762,16 +762,16 @@ impl Core {
             // stays OFF.
             dangerous_end_morale: self.knobs.dangerous_end_morale,
             dangerous_replay: self.knobs.dangerous_replay,
-            morale_by_probability: self.knobs.morale_by_probability,
-            fire_in_range_only: self.knobs.fire_in_range_only,
-            hero_counts_in_size: self.knobs.hero_counts_in_size,
-            fearless_roll_when_shaken: self.knobs.fearless_roll_when_shaken,
-            casualties_bearers_last: self.knobs.casualties_bearers_last,
-            range_by_base_edge: self.knobs.range_by_base_edge,
-            reply_v2: self.knobs.reply_v2,
-            reply_skip_activated: self.knobs.reply_skip_activated,
-            reply_hold_gate: self.knobs.reply_hold_gate,
-            reply_threat_by_speed: self.knobs.reply_threat_by_speed,
+            morale_by_probability: true,
+            fire_in_range_only: true,
+            hero_counts_in_size: true,
+            fearless_roll_when_shaken: true,
+            casualties_bearers_last: true,
+            range_by_base_edge: true,
+            reply_v2: true,
+            reply_skip_activated: true,
+            reply_hold_gate: true,
+            reply_threat_by_speed: true,
             // Tray-exact series (io.rs `Seams::tray_exact`): on from its one epoch bump.
             tray_exact: nmlcore::acts::rule_on(self.knobs.rules_epoch, nmlcore::acts::EPOCH_70_TRAY_EXACT),
             // Dormant: only the search's root seams will set it (io.rs `Seams::plain_only`).
@@ -888,16 +888,6 @@ impl Core {
         m.insert("move_rigid".into(), self.knobs.move_rigid.into());
         m.insert("dangerous".into(), self.knobs.dangerous.into());
         m.insert("engage_fold".into(), self.knobs.engage_fold.into());
-        m.insert("reply_v2".into(), self.knobs.reply_v2.into());
-        m.insert("reply_skip_activated".into(), self.knobs.reply_skip_activated.into());
-        m.insert("reply_hold_gate".into(), self.knobs.reply_hold_gate.into());
-        m.insert("reply_threat_by_speed".into(), self.knobs.reply_threat_by_speed.into());
-        m.insert("fire_in_range_only".into(), self.knobs.fire_in_range_only.into());
-        m.insert("range_by_base_edge".into(), self.knobs.range_by_base_edge.into());
-        m.insert("morale_by_probability".into(), self.knobs.morale_by_probability.into());
-        m.insert("hero_counts_in_size".into(), self.knobs.hero_counts_in_size.into());
-        m.insert("fearless_roll_when_shaken".into(), self.knobs.fearless_roll_when_shaken.into());
-        m.insert("casualties_bearers_last".into(), self.knobs.casualties_bearers_last.into());
         m.insert("rule_vocab_version".into(), self.knobs.rule_vocab_version.into());
         m.insert("pool_wall_ms".into(), self.knobs.pool_wall_ms.into());
         m.insert("deadline_us".into(), self.knobs.deadline_us.into());

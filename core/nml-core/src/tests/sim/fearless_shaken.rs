@@ -78,14 +78,3 @@
             assert_eq!(fail_rate(&st, &statics, true), fail_rate(&st, &statics, false), "fearless {fearless}");
         }
     }
-
-    /// The knob parses from a header and reaches the seams; absent = off.
-    #[test]
-    fn the_knob_parses_and_reaches_the_seams() {
-        let on: crate::acts::Knobs = serde_json::from_str(r#"{"fearless_roll_when_shaken": true}"#).unwrap();
-        assert!(on.fearless_roll_when_shaken);
-        assert!(crate::plan::seams_of(&on).fearless_roll_when_shaken);
-        let off: crate::acts::Knobs = serde_json::from_str("{}").unwrap();
-        assert!(!off.fearless_roll_when_shaken);
-        assert!(!crate::plan::seams_of(&off).fearless_roll_when_shaken);
-    }

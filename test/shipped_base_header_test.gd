@@ -112,11 +112,7 @@ func _same(a: Variant, b: Variant) -> bool:
 func test_the_shipped_header_carries_the_1724_1728_keys() -> void:
 	var k := _shipped()
 	assert_int(int(k.get("top_k", 0))).is_equal(128)
-	for key in ["table_fidelity", "range_by_base_edge", "fire_in_range_only",
-			"casualties_bearers_last", "hero_counts_in_size", "reply_threat_by_speed",
-			"fearless_roll_when_shaken"]:
-		assert_bool(bool(k.get(key, false))).override_failure_message(
-			"shipped header lost table-fidelity key %s" % key).is_true()
+	assert_bool(bool(k.get("table_fidelity", false))).override_failure_message("shipped header lost the table_fidelity marker").is_true()
 
 
 ## Second mode (lead ORDER b16a8cbc): the base the eval actually RUNS is the shipped

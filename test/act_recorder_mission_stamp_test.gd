@@ -150,7 +150,7 @@ func test_the_header_stamps_the_aifix_knobs() -> void:
 	var k: Dictionary = AiActRecorder._header_line(_state(), Callable()).get("knobs", {})
 	BattleSim.reply_v2 = false
 	AiPlanner.opener_by_finish = false
-	assert_bool(bool(k.get("reply_v2", false))).is_true()
+	assert_bool(k.has("reply_v2")).is_false()   # the table-fidelity imagination is always on in the core
 	assert_bool(k.has("opener_by_finish")).is_false()
 	assert_bool(k.has("no_end_threat")).is_false()
 

@@ -1203,19 +1203,6 @@ pub fn knobs_of(d: &VarDictionary) -> Knobs {
         dangerous_end_morale: d.get("dangerous_end_morale").map(|v| flag(&v))
             .unwrap_or(dflt.dangerous_end_morale),
         dangerous_replay: dflt.dangerous_replay, // G4R5 R1: replay gates only, never read from the game's dictionary
-        fire_in_range_only: d.get("fire_in_range_only").map(|v| flag(&v)).unwrap_or(dflt.fire_in_range_only),
-        hero_counts_in_size: d.get("hero_counts_in_size").map(|v| flag(&v)).unwrap_or(dflt.hero_counts_in_size),
-        fearless_roll_when_shaken: d.get("fearless_roll_when_shaken").map(|v| flag(&v)).unwrap_or(dflt.fearless_roll_when_shaken),
-        casualties_bearers_last: d.get("casualties_bearers_last").map(|v| flag(&v)).unwrap_or(dflt.casualties_bearers_last),
-        range_by_base_edge: d.get("range_by_base_edge").map(|v| flag(&v))
-            .unwrap_or(dflt.range_by_base_edge),
-        morale_by_probability: d.get("morale_by_probability").map(|v| flag(&v))
-            .unwrap_or(dflt.morale_by_probability),
-        reply_v2: d.get("reply_v2").map(|v| flag(&v)).unwrap_or(dflt.reply_v2),
-        reply_skip_activated: d.get("reply_skip_activated").map(|v| flag(&v)).unwrap_or(dflt.reply_skip_activated),
-        reply_hold_gate: d.get("reply_hold_gate").map(|v| flag(&v)).unwrap_or(dflt.reply_hold_gate),
-        reply_threat_by_speed: d.get("reply_threat_by_speed").map(|v| flag(&v))
-            .unwrap_or(dflt.reply_threat_by_speed),
         // NML-1134. The recorder writes this key (act_recorder.gd `_header_line`,
         // from `BattleSim.RULE_VOCAB_VERSION`); absent = `Knobs::default()` = the
         // pre-stamp version 2. INERT for the in-game seam — nothing in
