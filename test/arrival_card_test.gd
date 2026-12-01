@@ -72,3 +72,32 @@ func test_a_later_line_can_be_done_first() -> void:
 	card.call("set_flags", [false, true])
 	assert_array([card.call("state", 0), card.call("state", 1), card.call("state", 2)]).is_equal(
 		[&"now", &"done", &"next"])
+
+
+## Maintainer 01.12.: "NACHTMAHR brings Robot Legions" ran past the card's right edge - the row is a free child of its
+## flat button, so nothing measured the text. With the longest faction of the AI roster (manifest v36) every row label
+## lies inside the card, at 1080p and 720p (red before: the label ends past the card's right edge).
+func test_a_long_faction_line_stays_inside_the_card() -> void:
+	var original := get_tree().root.size
+	for window: Vector2i in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		get_tree().root.size = window
+		var card: Control = auto_free((load(SCRIPT) as GDScript).new())
+		add_child(card)
+		card.position = Vector2(40, 150)
+		card.call("set_lines", ["Bring your army", "NACHTMAHR brings Giant Tribes Plague Disciples", "Deploy and start"])
+		for _i in 3:
+			await get_tree().process_frame
+		var frame := card.get_global_rect()
+		for line: Button in card.find_children("Line*", "Button", true, false):
+			var label := line.find_children("*", "Label", true, false)[0] as Label
+			var font := label.get_theme_font(&"font")
+			var widest := label.size.x   # a wrapping label draws inside its box; an unwrapped one as wide as its text
+			if label.autowrap_mode == TextServer.AUTOWRAP_OFF:
+				widest = font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1,
+					label.get_theme_font_size(&"font_size")).x
+			var drawn := Rect2(label.global_position, Vector2(maxf(widest, 0.0), label.size.y))
+			assert_bool(frame.encloses(drawn) and frame.encloses(label.get_global_rect())).override_failure_message(
+				"%s: '%s' drawn %s outside the card %s" % [window, label.text, drawn, frame]).is_true()
+			assert_bool(line.get_global_rect().encloses(label.get_global_rect())).override_failure_message(
+				"%s: '%s' spills out of its line" % [window, label.text]).is_true()
+	get_tree().root.size = original
