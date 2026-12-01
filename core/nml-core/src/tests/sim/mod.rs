@@ -1756,6 +1756,7 @@ mod casting_debuff;
 mod casting_mod;
 mod charge_destroyed_target;
 mod charge_step_path;
+mod charge_precision;
 mod close_in_place;
 mod close_route_paths;
 mod courage_buff;
