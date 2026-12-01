@@ -40,9 +40,13 @@ mod place_checks {
 
     /// Unit 0 closes on unit 1 from where it stands, `budget` each; the end spots (inches) and the models moved.
     fn close(st: &mut State, t: &Terrain, budget: f64) -> usize {
+        close_as(st, t, budget, false)
+    }
+
+    fn close_as(st: &mut State, t: &Terrain, budget: f64, flying: bool) -> usize {
         let n = st.positions[0].len();
         CloseIn { t, movers: (0..n).map(|k| (0, k)).collect(), foes: (0..st.positions[1].len()).map(|k| (1, k)).collect(),
-            origin: st.positions[0].clone(), budget: vec![budget; n], chain_in: 9.0, flying: false, difficult_ok: false }.run(st)
+            origin: st.positions[0].clone(), budget: vec![budget; n], chain_in: 9.0, flying, difficult_ok: false }.run(st)
     }
 
     fn gaps(st: &State) -> Vec<f64> {
@@ -90,5 +94,19 @@ mod place_checks {
         assert!(gaps(&st)[0] <= 0.05, "{:?}", gaps(&st));
         let p = [st.positions[0][0][0] / IN2M, st.positions[0][0][2] / IN2M];
         assert!(p[0] > -0.5 || p[1].abs() > 3.5, "ended behind the wall at {p:?}");
+    }
+
+    /// A flier crosses a wall but never ends on one: the target stands 0.3" east of a wall, the flier comes from the west.
+    /// Its nearest contact spot (west of the target) lies on the wall; it takes a contact spot clear of it instead. RED
+    /// (planted 01.12.): the end check reading the flier's (empty) route walls - it ends on the wall.
+    #[test]
+    fn a_flier_never_ends_on_a_wall() {
+        let mut st = state(&[[-3.0, 0.0]], 0.5, &[[-0.2, 0.0]], 0.5);
+        let t = board(&[[[-1.0, -3.0], [-1.0, 3.0]]]);
+        close_as(&mut st, &t, 12.0, true);
+        let p = [st.positions[0][0][0] / IN2M, st.positions[0][0][2] / IN2M];
+        assert!(gaps(&st)[0] <= 0.05, "{:?}", gaps(&st));
+        let off = if p[1].abs() <= 3.0 { (p[0] + 1.0).abs() } else { ((p[0] + 1.0).powi(2) + (p[1].abs() - 3.0).powi(2)).sqrt() };
+        assert!(off >= 0.5, "the flier ended on the wall at {p:?} ({off:.2} in from it)");
     }
 }
