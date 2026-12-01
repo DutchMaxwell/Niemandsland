@@ -22,7 +22,7 @@
    "canonical_sha256": "7633f52655bacd5f8e5032cc313b56ec2b5e36b76e60c388fa00cdc638546a9d"
   }
  },
- "golden_sha256": "f1d2726b8515b942104da1ecbc1052e2f0ae8c577a7210592a7ab71dda197450",
+ "golden_sha256": "fdd8eedd410078ce28cafbe1546d56debe6ba894bd462588da2763a662decafc",
  "op_census": {
   "Add": 56,
   "Cast": 21,
@@ -105,6 +105,12 @@
   "date": "2026-12-01",
   "why": "the shipped menu is the only menu (moving shots, every target, routed root moves), so act0 offers one more candidate: acts_25 hands out act0 14, act1 17 leaves, and the leaf states of both acts move. Leaves re-captured with this change's core over the two replayed acts (every leaf kept), projected to the v1 window (24 rows x 88 design fields + 2 zero pads), stored f32-exact; expected values re-scored with onnxruntime 1.31.0 (CPU, 1 intra-op thread, static batch 32) on the SHIPPED stand-in (runs.run1.raw_sha256 unchanged); the 12 synthetic leaves untouched; same procedure as regenerated_rollout",
   "real_leaves_before": 30,
+  "real_leaves_after": 31
+ },
+ "regenerated_fidelity": {
+  "date": "2026-12-01",
+  "why": "the imagination's table-fidelity seams are always on, so the imagined opener resolves the table's way: one leaf of each replayed act moves (counts unchanged, act0 14, act1 17). Leaves re-captured with this change's core over the two replayed acts (every leaf kept), projected to the v1 window (24 rows x 88 design fields + 2 zero pads), stored f32-exact; expected values re-scored with onnxruntime 1.31.0 (CPU, 1 intra-op thread, static batch 32) on the SHIPPED stand-in (runs.run1.raw_sha256 unchanged); the 12 synthetic leaves untouched; same procedure as regenerated_rollout",
+  "real_leaves_before": 31,
   "real_leaves_after": 31
  }
 }
