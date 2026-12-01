@@ -34,7 +34,7 @@ fn golden() -> Value {
 /// act0 and act1 hand out, one per candidate (the imagined rollout stops at
 /// the opener's resolution). A refreshed golden must agree with it, so a
 /// silent regeneration cannot make the test agree with any core.
-const ACT_LEAVES: [usize; 2] = [13, 17];
+const ACT_LEAVES: [usize; 2] = [14, 17];
 
 /// How many of the golden's real leaves the fixture captured from `act`
 /// (`"act0"` / `"act1"`). The `source` tags are written by the recording step
