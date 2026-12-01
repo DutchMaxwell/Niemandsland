@@ -176,7 +176,7 @@ test/solo_deploy_side_test.gd
 test/solo_deploy_zone_test.gd
 test/solo_move_seam_wanted_test.gd
 test/solo_owner_saves_test.gd
-test/solo_planner_tree_knob_test.gd
+test/solo_planner_clock_knob_test.gd
 test/solo_sticky_target_test.gd
 test/solo_terrain_meter_test.gd
 test/sort_table_sync_test.gd
