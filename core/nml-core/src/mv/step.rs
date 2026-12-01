@@ -67,6 +67,10 @@ const SNAP_OVERLAP_TOL_IN: f64 = 0.01;
 const UNSTABLE_MOVE_IN: f64 = 6.0;
 /// f32 trail coordinates round: a move of exactly 6" must not read as longer.
 const UNSTABLE_SLACK_IN: f64 = 1e-3;
+/// PENDING (the charge close-in, next free epoch): placeholder until the epoch batch freezes it in `acts`.
+pub const PENDING_EPOCH_CHARGE_CLOSE_IN: u32 = 113;
+/// The pile-in's allowance (GF / AoF 3.6 Charge Moves), inches.
+pub const PILE_IN_MAX_IN: f64 = 3.0;
 
 /// Test-only knob: forces the S6 gate-collapse ladder below off (RED proof).
 pub static LADDER_DISABLED: AtomicBool = AtomicBool::new(false);
@@ -1488,6 +1492,49 @@ pub(crate) fn snap_charge_state(self, state: &mut State, si: usize, ci: usize,
     Some(snap)
 }
 
+/// The charge close-in (`PENDING_EPOCH_CHARGE_CLOSE_IN`, table twin `SoloController.charge_close_in`): once the charge has
+/// engaged and snapped, every charging model not yet in base contact is re-placed from where it stood BEFORE the charge
+/// (`start`): into base contact with a target model, or as close as possible, by a route that fits the band and keeps
+/// the unit coherent (`close_in::CloseIn`). When the unit lost models on the way (a Dangerous test), the start no longer
+/// lines up and each model moves from where it stands by its own leftover (`band_in - arcs[i]`). Returns the models moved.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn charge_close_in_state(self, state: &mut State, start: &State, t: &Terrain, si: usize, ti: usize, arcs: &[f64],
+    band_in: f64, hero_attach: bool) -> usize {
+    if !rule_on(self.rules_epoch, PENDING_EPOCH_CHARGE_CLOSE_IN) || !t.is_valid() { return 0; }
+    let (mut from, mut to, mut was) = (movers_of(state, si), movers_of(state, ti), movers_of(start, si));
+    if !hero_attach { from.retain(|m| m.unit == si); to.retain(|m| m.unit == ti); was.retain(|m| m.unit == si); }
+    let lined = was.len() == from.len() && was.iter().zip(&from).all(|(a, b)| a.unit == b.unit && a.model == b.model);
+    let (origin, budget): (Vec<[f64; 3]>, Vec<f64>) = if lined {
+        (was.iter().map(|m| start.positions[m.unit][m.model]).collect(), vec![band_in; from.len()])
+    } else {
+        (from.iter().map(|m| state.positions[m.unit][m.model]).collect(),
+            (0..from.len()).map(|i| (band_in - arcs.get(i).copied().unwrap_or(band_in)).max(0.0)).collect())
+    };
+    self.charge_close_in_from(state, t, si, ti, origin, budget, band_in, hero_attach)
+}
+
+/// `charge_close_in_state` with the origins (WORLD metres, movers order) and the allowances (inches) given - what the table's
+/// door (`close_in::table_charge_close_in`) hands in from its own move paths; `band_in` = the charge's granted band (6" or
+/// less means the unit is already held to the Difficult cap). Returns the models moved.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn charge_close_in_from(self, state: &mut State, t: &Terrain, si: usize, ti: usize, origin: Vec<[f64; 3]>,
+    budget: Vec<f64>, band_in: f64, hero_attach: bool) -> usize {
+    if !rule_on(self.rules_epoch, PENDING_EPOCH_CHARGE_CLOSE_IN) || !t.is_valid() { return 0; }
+    let (mut from, mut to) = (movers_of(state, si), movers_of(state, ti));
+    if !hero_attach { from.retain(|m| m.unit == si); to.retain(|m| m.unit == ti); }
+    if origin.len() != from.len() || budget.len() != from.len() { return 0; }
+    let rules = &state.profile(si).special_rules;
+    let flying = rules.iter().any(|r| r == "Flying");
+    let ignores = state.charge_no_difficult.get(si).copied().unwrap_or(flying);
+    let n = super::close_in::CloseIn {
+        t, movers: from.iter().map(|m| (m.unit, m.model)).collect(), foes: to.iter().map(|m| (m.unit, m.model)).collect(),
+        origin, budget, chain_in: state.book(si).chain_in_at(self.rules_epoch), flying,
+        difficult_ok: ignores || band_in <= super::close_in::DIFFICULT_CAP_IN + 1e-6,
+    }.run(state);
+    if n > 0 { crate::sim::stamp_moved(state, si, hero_attach, self.rules_epoch); }
+    n
+}
+
 /// G4-C8b (`EPOCH_73_V36`) — `SoloController.pile_in` (solo_controller.gd:11000), which the table runs once the charger
 /// has stood: each defender model without base contact steps up to 3" toward its own `charge_contact_slots` slot, the
 /// model nearest its slot first, on the longest of eleven fractions of the step that clears the walls and overlaps no
@@ -1496,6 +1543,18 @@ pub(crate) fn snap_charge_state(self, state: &mut State, si: usize, ci: usize,
 pub(crate) fn pile_in_state(self, state: &mut State, t: &Terrain, si: usize, ti: usize, hero_attach: bool) -> usize {
     let (mut dm, mut cm) = (movers_of(state, ti), movers_of(state, si));
     if !hero_attach { dm.retain(|m| m.unit == ti); cm.retain(|m| m.unit == si); }
+    // `PENDING_EPOCH_CHARGE_CLOSE_IN`: the book pile-in - each defender model not in contact moves up to 3" by the same
+    // close-in as the chargers (any free contact point on any charging model, routed around walls and bases).
+    if rule_on(self.rules_epoch, PENDING_EPOCH_CHARGE_CLOSE_IN) {
+        if !t.is_valid() { return 0; }
+        let flying = state.profile(ti).special_rules.iter().any(|r| r == "Flying");
+        return super::close_in::CloseIn {
+            t, movers: dm.iter().map(|m| (m.unit, m.model)).collect(), foes: cm.iter().map(|m| (m.unit, m.model)).collect(),
+            origin: dm.iter().map(|m| state.positions[m.unit][m.model]).collect(), budget: vec![PILE_IN_MAX_IN; dm.len()], chain_in: state.book(ti).chain_in_at(self.rules_epoch), flying,
+            // a 3" step never passes the 6" cap of Difficult ground
+            difficult_ok: true,
+        }.run(state);
+    }
     let inch = |p: V3| [p[0] / IN2M as f32, p[2] / IN2M as f32];
     let radii: Vec<f64> = dm.iter().map(|m| radius_of(state, *m) / IN2M).collect();
     let mpos: Vec<V2> = dm.iter().map(|m| inch(pos_of(state, *m))).collect();

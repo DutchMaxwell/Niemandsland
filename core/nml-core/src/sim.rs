@@ -13365,6 +13365,21 @@ fn resolve_with(
                                 said_snap.1, if said_snap.1 == 1 { "" } else { "s" }));
                         }
                     }
+                    // The charge close-in (GF / AoF 3.6 Charge Moves): every charging model not yet in base contact spends its own
+                    // leftover to reach contact, or as close as possible, keeping coherency - before the defender piles in.
+                    if let (Some((arcs, band)), Cover::Board(t)) = (charge_arcs.as_ref(), cover) {
+                        let n = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch })
+                            .charge_close_in_state(&mut next, state, t, si, ti, arcs, *band, seams.hero_attach);
+                        if n > 0 {
+                            let line = format!("{sname}: {n} model{} close in to base contact, or as close as possible (Charge: up to 12\"; Unit Coherency)",
+                                if n == 1 { "" } else { "s" });
+                            trace_rule("charge", "Charge", &line);
+                            if let Some((tray, shot)) = dice.as_mut() {
+                                shot.log.push(line.clone());
+                                say_melee(tray, next.player[si], line);
+                            }
+                        }
+                    }
                     // G4-C8b: the defender's mandatory pile-in, before Counter, Impact and every strike.
                     if let (true, Cover::Board(t)) = (rule_on(seams.rules_epoch, EPOCH_73_V36), cover) {
                         let n = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch }).pile_in_state(&mut next, t, si, ti, seams.hero_attach);
