@@ -17,7 +17,7 @@ hit_save_shared scripts/main.gd:_solo_save_batch 237 7
 hit_save_shared scripts/main.gd:_solo_takedown_pick 34 1
 hit_save_shared TOTAL 750 43
 human_shoot TOTAL 0 0
-melee_charge scripts/main.gd:_run_ai_melee 190 1
+melee_charge scripts/main.gd:_run_ai_melee 199 1
 melee_charge scripts/main.gd:_run_human_melee 106 1
 melee_charge scripts/main.gd:_solo_charge_impact 82 4
 melee_charge scripts/main.gd:_solo_consolidate_melee 95 2
@@ -25,7 +25,7 @@ melee_charge scripts/main.gd:_solo_log_melee_result 40 2
 melee_charge scripts/main.gd:_solo_melee_strike_phase 439 6
 melee_charge scripts/main.gd:_solo_parry_strike 28 1
 melee_charge scripts/main.gd:_solo_retreating_strike 35 2
-melee_charge TOTAL 1015 19
+melee_charge TOTAL 1024 19
 planner scripts/solo/ai_planner.gd 1766 7
 planner scripts/solo/ai_position.gd 400 1
 planner scripts/solo/ai_spell.gd 633 4
@@ -62,4 +62,4 @@ owner hit_save_shared spells 5 H-45
 owner hit_save_shared table_internal 3 H-46
 owner hit_save_shared trap 2 H-42
 owner hit_save_shared TOTAL 43 -
-TABLE LINES LEFT: 10836
+TABLE LINES LEFT: 10845

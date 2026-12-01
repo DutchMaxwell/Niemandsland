@@ -292,6 +292,43 @@ pub fn regroup_of(state: &State, unit: &str, model_slot: i64, terrain: &Terrain)
     d
 }
 
+/// `NmlCore.charge_close_in`'s answer: the charger's units after `close_in::table_charge_close_in`.
+pub fn close_in_of(state: &State, terrain: &Terrain, charger: &str, target: &str, origins: &PackedVector3Array, band_in: f64,
+    rules_epoch: u32) -> VarDictionary {
+    let Some(&c) = state.roster.index.get(charger) else { return not_ok(&format!("unknown unit {charger}")) };
+    let Some(&t) = state.roster.index.get(target) else { return not_ok(&format!("unknown unit {target}")) };
+    let o: Vec<[f64; 3]> = origins.as_slice().iter().map(|v| [f64::from(v.x), f64::from(v.y), f64::from(v.z)]).collect();
+    let Some((n, end)) = nml_core::mv::close_in::table_charge_close_in(state, terrain, c, t, &o, band_in, rules_epoch) else {
+        return not_ok("the origins do not line up with the charger's models");
+    };
+    units_moved(&end, c, n)
+}
+
+/// `NmlCore.pile_in`'s answer: the defender's units after `close_in::table_pile_in`.
+pub fn pile_in_of(state: &State, terrain: &Terrain, defender: &str, charger: &str, rules_epoch: u32) -> VarDictionary {
+    let Some(&d) = state.roster.index.get(defender) else { return not_ok(&format!("unknown unit {defender}")) };
+    let Some(&c) = state.roster.index.get(charger) else { return not_ok(&format!("unknown unit {charger}")) };
+    let (n, end) = nml_core::mv::close_in::table_pile_in(state, terrain, d, c, rules_epoch);
+    units_moved(&end, d, n)
+}
+
+/// `{"ok": true, "moved": n, "units": {key: [Vector3, ..]}}` for `u` and every hero joined to it, positions in alive order.
+fn units_moved(end: &State, u: usize, n: usize) -> VarDictionary {
+    let mut units = VarDictionary::new();
+    for k in std::iter::once(u).chain(end.attached[u].iter().copied()) {
+        let mut positions = VarArray::new();
+        for p in &end.positions[k] {
+            positions.push(&Vector3::new(p[0] as f32, p[1] as f32, p[2] as f32).to_variant());
+        }
+        units.set(end.roster.keys[k].as_str(), &positions);
+    }
+    let mut d = VarDictionary::new();
+    d.set("ok", true);
+    d.set("moved", n as i64);
+    d.set("units", &units);
+    d
+}
+
 /// `{"ok": false, "reason"}`: a refusal that is not the core's own (unknown handle or unit, a drop that is not understood).
 /// `check_rest`'s answer: `{"ok", "illegal": [..]}` by `legal::rest_illegal` over the named unit keys, or `not_ok` naming an
 /// unknown key.

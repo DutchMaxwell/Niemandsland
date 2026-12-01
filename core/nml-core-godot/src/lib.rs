@@ -444,6 +444,33 @@ impl NmlCore {
         actcall::regroup_of(&self.slab[i].as_ref().unwrap().cap.state, &unit.to_string(), model_slot, terrain)
     }
 
+    /// The charge close-in (`nml_core::mv::close_in`, from `PENDING_EPOCH_CHARGE_CLOSE_IN`): on handle `h` (the board after the
+    /// charge move and the snap), every model of `charger` (and its joined heroes) not yet in base contact with `target` is
+    /// re-placed from `origins` (WORLD metres, where each stood before the charge: the unit's alive models, then each joined
+    /// hero's) within `band_in` inches, into base contact or as close as possible, keeping coherency.
+    /// `{"ok": true, "moved": int, "units": {key: Array of Vector3}}` (alive order per unit) or `{"ok": false, "reason"}`.
+    #[func]
+    fn charge_close_in(&mut self, h: i64, charger: GString, target: GString, origins: PackedVector3Array, band_in: f64,
+        rules_epoch: i64) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        actcall::close_in_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &charger.to_string(), &target.to_string(),
+            &origins, band_in, u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
+    /// The defender's pile-in (`nml_core::mv::step::MoveRules::pile_in_state`; the book pile-in from
+    /// `PENDING_EPOCH_CHARGE_CLOSE_IN`): on handle `h`, `defender` (and its joined heroes) piles in up to 3" against `charger`.
+    /// Answers as `charge_close_in`, the units being the defender's.
+    #[func]
+    fn pile_in(&mut self, h: i64, defender: GString, charger: GString, rules_epoch: i64) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        actcall::pile_in_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &defender.to_string(), &charger.to_string(),
+            u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
     /// May the models of the units `unit_ids` (roster keys) REST where they stand on handle `h`?
     /// `{"ok": bool, "illegal": [{"unit", "model", "kind", "other", "other_model", "by_in"}]}` (`nml_core::mv::legal`), or
     /// `{"ok": false, "reason"}` for an unknown handle or key. Reads only; a `done` step carries the same list as `"illegal"`.

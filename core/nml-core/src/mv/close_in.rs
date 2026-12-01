@@ -76,7 +76,9 @@ impl CloseIn<'_> {
         if n == 0 || self.foes.is_empty() || !self.t.is_valid() { return 0; }
         let segs = |w: &[[[f32; 2]; 2]]| -> Vec<Seg> { w.iter().map(|s| s.map(|q| [q[0] as f64 / IN2M, q[1] as f64 / IN2M])).collect() };
         let houses = segs(&self.t.solid_walls_world_m());
-        let walls = if self.flying { Vec::new() } else { [segs(self.t.walls_world_m()), houses.clone()].concat() };
+        // A flier's route crosses walls; no model ENDS on one.
+        let rest_walls = [segs(self.t.walls_world_m()), houses.clone()].concat();
+        let walls = if self.flying { Vec::new() } else { rest_walls.clone() };
         let half = self.t.board_in().map(|b| b * 0.5);
         let disc = |m: &(usize, usize)| Disc { c: inch(state.positions[m.0][m.1]), r: state.radii[m.0].get(m.1).copied().unwrap_or(0.016) / IN2M };
         let foes: Vec<Disc> = self.foes.iter().map(disc).collect();
@@ -104,7 +106,7 @@ impl CloseIn<'_> {
                 let now = gap_of(pos[i], radii[i]);
                 if now <= CONTACT_IN || (placed[i] && contact_only) { continue; }
                 let at = Spot { g: &g, pos: &pos, placed: &placed, radii: &radii, foes: &foes, others: &others, route_discs: &route_discs,
-                    walls: &walls, houses: &houses, half };
+                    walls: &walls, rest_walls: &rest_walls, houses: &houses, half };
                 match (self.budget[i] > 0.01).then(|| self.best_spot(&at, i, origin[i], &mut routers[i], now, contact_only)).flatten() {
                     Some(c) => (pos[i], placed[i]) = (c, true),
                     None => placed[i] |= !contact_only, // a closest pass: it stays where it stands
@@ -169,7 +171,7 @@ impl CloseIn<'_> {
 
 /// The spot legality first (cheap), then the route (`Ground::route_len`).
 fn g_route(at: &Spot, router: &mut Option<Router>, p: [f64; 2], c: [f64; 2], r: f64, budget: f64, blockers: &[Disc]) -> Option<f64> {
-    if !at.g.spot_legal(c, r, blockers, at.walls, at.houses, at.half) { return None; }
+    if !at.g.spot_legal(c, r, blockers, at.rest_walls, at.houses, at.half) { return None; }
     at.g.route_len(router, p, c, r, budget, at.route_discs, at.walls, at.half)
 }
 
@@ -184,6 +186,7 @@ struct Spot<'a> {
     others: &'a [Disc],
     route_discs: &'a [Disc],
     walls: &'a [Seg],
+    rest_walls: &'a [Seg],
     houses: &'a [Seg],
     half: [f64; 2],
 }
