@@ -1129,6 +1129,11 @@ fn tiers_of(d: &VarDictionary) -> Option<TierGrid> {
 /// what a corpus without that knob answers.
 pub fn knobs_of(d: &VarDictionary) -> Knobs {
     let dflt = Knobs::default();
+    for (name, _) in nml_core::RETIRED_KNOBS {
+        if let Some(v) = d.get(*name) {
+            godot_print!("[knobs] retired knob {name}={v} ignored (the core no longer has it)");
+        }
+    }
     Knobs {
         top_k: dint(d, "top_k", dflt.top_k),
         horizon: dint(d, "horizon", dflt.horizon),

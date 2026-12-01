@@ -2360,8 +2360,35 @@ impl ActHeader {
 }
 
 /// Parses one act-corpus header line (`{"kind":"header", ...}`).
+/// Search knobs the core no longer has, each with the JSON value of the one behaviour it kept. A header
+/// that still stamps one parses as before: the key is ignored with a log line (`retired_knob_lines`), and
+/// a value other than the kept one names the record UNSUPPORTED, since the arm that searched it is gone.
+pub const RETIRED_KNOBS: &[(&str, &str)] = &[];
+
+/// One log line per retired knob a header's `knobs` object carries (see `RETIRED_KNOBS`).
+pub fn retired_knob_lines(knobs: &serde_json::Value) -> Vec<String> {
+    let mut out = Vec::new();
+    for &(name, kept) in RETIRED_KNOBS {
+        let Some(v) = knobs.get(name) else { continue };
+        let kept: serde_json::Value = serde_json::from_str(kept).unwrap_or(serde_json::Value::Null);
+        let same = match (v.as_f64(), kept.as_f64()) {
+            (Some(a), Some(b)) => a == b,
+            _ => *v == kept,
+        };
+        out.push(if same {
+            format!("retired knob {name}={v} ignored (the kept behaviour)")
+        } else {
+            format!("retired knob {name}={v} ignored: UNSUPPORTED record, searched by an arm the core no longer has")
+        });
+    }
+    out
+}
+
 pub fn read_act_header(text: &str) -> Result<ActHeader, String> {
     let raw: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("act header: {e}"))?;
+    for line in retired_knob_lines(&raw["knobs"]) {
+        eprintln!("act header: {line}");
+    }
     // Parse the typed header from the original text: Ordered<Profile> must
     // retain JSON insertion order, which serde_json::Value would sort.
     for (key, allowed) in [

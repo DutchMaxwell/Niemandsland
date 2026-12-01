@@ -23,6 +23,7 @@ func after_test() -> void:
 	# STATICS. Pin every one of them back: a shuffled run showed this suite leaving no_end_threat on
 	# and act_recorder_mission_stamp_test then reading 'true' where it asserts the default 'false'.
 	BattleSim._core_env = -1
+	BattleSim.hero_fold = false
 	AiMissionEval.eval_variant = 0
 	AiPlanner.opener_by_finish = false
 	AiPlanner.no_end_threat = false
@@ -70,6 +71,39 @@ func test_the_prep_base_equals_the_game_shipped_header() -> void:
 		"base VALUE mismatch: %s" % str(mismatch)).is_true()
 	assert_bool(extra.is_empty()).override_failure_message(
 		"base has %d key(s) not in the shipped header: %s" % [extra.size(), str(extra)]).is_true()
+
+
+## The shipped preset, pinned as ONE named bundle (core/nml-core/tests/fixtures/shipped_preset.json, which
+## the Rust pin test reads too): the header a real game stamps equals it key for key. rules_epoch is left
+## out (it follows the live epoch); the hero fold is set from the preset the way the game sets it.
+func test_the_shipped_header_equals_the_pinned_preset() -> void:
+	var f := FileAccess.open("res://core/nml-core/tests/fixtures/shipped_preset.json", FileAccess.READ)
+	assert_object(f).override_failure_message("cannot open the pinned shipped preset").is_not_null()
+	if f == null:
+		return
+	var pinned: Dictionary = JSON.parse_string(f.get_as_text())
+	f.close()
+	BattleSim.hero_fold = SoloDifficulty.for_grade("planner_v0").hero_fold
+	var got := _shipped()
+	got.erase("rules_epoch")
+	var diff := []
+	for k in pinned:
+		if not got.has(k):
+			diff.append("%s missing" % k)
+		elif not _same(got[k], pinned[k]):
+			diff.append("%s header=%s pinned=%s" % [k, str(got[k]), str(pinned[k])])
+	for k in got:
+		if not pinned.has(k):
+			diff.append("%s not pinned" % k)
+	diff.sort()
+	assert_array(diff).override_failure_message("shipped header != pinned preset: %s" % str(diff)).is_empty()
+
+
+## JSON reads every number back as a float; the header stamps ints and floats.
+func _same(a: Variant, b: Variant) -> bool:
+	if typeof(a) in [TYPE_INT, TYPE_FLOAT] and typeof(b) in [TYPE_INT, TYPE_FLOAT]:
+		return float(a) == float(b)
+	return a == b
 
 
 ## Documents the exact defect the hand copy carried (#1724/#1728): the shipped
