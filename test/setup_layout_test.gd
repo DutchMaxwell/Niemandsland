@@ -169,3 +169,35 @@ func test_a_pasted_board_code_lays_that_board(do_skip := not ClassDB.class_exist
 	for refused: String in ["RT-1-42", "TW-99-42", "hello"]:
 		assert_str(layout.call("use_code", refused)).override_failure_message(refused + " was taken").is_not_empty()
 		assert_str(GeneratedBoard.code(layout.get("board"))).is_equal(code.to_upper())
+
+
+## GENCLICK: a player's install without the rules core (its extension manifest missing) has the board card, and the
+## click did nothing at all - no board, no line. It must say why. Red before: choose("board") returned false silently.
+func test_a_board_without_the_rules_core_says_why() -> void:
+	var layout := _layout()
+	if layout == null:
+		return
+	layout.call("set_table", Vector2(4, 4), "gff")
+	layout.set("core_loaded", false)
+	var told: Array = []
+	layout.connect("changed", func() -> void: told.append(true))
+	assert_bool(layout.call("choose", "board")).is_false()
+	assert_str(str(layout.get("way"))).is_equal("empty")
+	assert_str(str(layout.get("note"))).contains("rules core")
+	assert_int(told.size()).override_failure_message("the page was not told to show the note").is_greater(0)
+
+
+## GENCLICK: a board drawn for one system does not travel to another - Tiefwerk (gff) chosen, then the system changed
+## to aofs (offered the ruined town) left way "board" with the Tiefwerk record. Red before: only the size was checked.
+@warning_ignore('unused_parameter')
+func test_a_board_of_another_system_is_dropped(do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	var layout := _layout()
+	if layout == null:
+		return
+	layout.call("set_table", Vector2(4, 4), "gff")
+	assert_bool(layout.call("choose", "board")).is_true()
+	layout.call("set_table", Vector2(4, 4), "aofs")
+	assert_str(str(layout.get("way"))).is_equal("empty")
+	assert_dict(layout.get("board")).is_empty()
+	assert_str(str(layout.get("note"))).contains("Tiefwerk")
