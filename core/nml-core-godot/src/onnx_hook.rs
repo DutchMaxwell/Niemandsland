@@ -84,7 +84,7 @@ impl LeafValue for OnnxHook<'_> {
         self.value_for_seat(leaves, side, self.opener_seat)
     }
 
-    /// `Knobs::reply_by_net`: the same tokens with another seat's `opener_seat`.
+    /// The same tokens with an explicit seat's `opener_seat`.
     fn value_for_seat(&self, leaves: &[&State], side: i64, opener_seat: bool) -> Result<Vec<f64>, Unsupported> {
         let mut rows = self.rows.borrow_mut();
         let tokens = leaves.iter().map(|state| {

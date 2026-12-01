@@ -168,8 +168,6 @@ pub enum Unsupported {
     TooManyUnits(usize),
     TooManyObjectives(usize),
     TooManyCandidates(usize),
-    /// A knob pair whose second knob the search would never reach: declined by name, never silently inert.
-    KnobPair(&'static str),
 }
 
 /// `BattleSim._los_clear` battle_sim.gd:666-670, read off the recorded answers.

@@ -232,7 +232,7 @@ impl LeafValue for PyLeafValue<'_> {
         self.value_for_seat(leaves, side, self.opener_seat)
     }
 
-    /// `Knobs::reply_by_net`: the opponent's nested reply search asks from ITS seat — the same
+    /// The same export asked from an explicit seat — the same
     /// export with that seat's `opener_seat` token.
     fn value_for_seat(&self, leaves: &[&CoreState], side: i64, opener_seat: bool)
                       -> Result<Vec<f64>, CoreUnsupported> {
@@ -874,11 +874,6 @@ impl Core {
         m.insert("seat_mode".into(), self.knobs.seat_mode.into());
         m.insert("playout_margin".into(), self.knobs.playout_margin.into());
         m.insert("playout_rich".into(), self.knobs.playout_rich.into());
-        m.insert("reply_by_net".into(), self.knobs.reply_by_net.into());
-        m.insert("reply_top_k".into(), self.knobs.reply_top_k.into());
-        m.insert("reply_horizon".into(), self.knobs.reply_horizon.into());
-        m.insert("reply_pool_cap".into(), self.knobs.reply_pool_cap.into());
-        m.insert("reply_menu_restricted".into(), self.knobs.reply_menu_restricted.into());
         m.insert("seam_cast".into(), self.knobs.seam_cast.into());
         m.insert("seam_spacing".into(), self.knobs.seam_spacing.into());
         m.insert("seam_path".into(), self.knobs.seam_path.into());
