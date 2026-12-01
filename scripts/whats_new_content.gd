@@ -34,13 +34,10 @@ static func mark_seen(path: String = STATE_PATH) -> Error:
 	config.set_value("news", "last_seen_version", version())
 	return config.save(path)
 
-## Match the existing UI's German locale prefix and English fallback.
-static func language(locale: String) -> String:
-	return "de" if locale.to_lower().begins_with("de") else "en"
-
-## Localized chrome lives beside the card copy, never in the view code.
-func text_for(locale: String, key: String) -> String:
-	return str(_data[language(locale)][key])
+## The sheet's chrome lives beside the card copy, never in the view code. English only, whatever
+## the OS locale (maintainer decision 01.12.: the game maintains English only).
+func text_for(key: String) -> String:
+	return str(_data.en[key])
 
 ## Ordered release highlights, with optional screenshots and render-lane capture instructions.
 func cards() -> Array:

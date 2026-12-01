@@ -340,15 +340,14 @@ func _build_news_card() -> void:
 	set_news(WhatsNewContent.new().cards())
 
 
-## Fills the news card from the release notes' cards (the first one, in the shown language); no cards, no card.
+## Fills the news card from the release notes' cards (the first one); no cards, no card.
 func set_news(cards: Array) -> void:
 	_news_shown = not cards.is_empty()
 	if _news_shown:
-		var locale := TranslationServer.get_locale()
 		var first: Dictionary = cards[0]
-		var texts: Dictionary = first.get(WhatsNewContent.language(locale),{})
+		var texts: Dictionary = first.get("en",{})
 		var release := ".".join(WhatsNewContent.version().get_slice("-",0).split(".").slice(0,3))   # "0.3.15" (sheet 01)
-		_news_eyebrow.text = (WhatsNewContent.new().text_for(locale,"title") % release).to_upper()
+		_news_eyebrow.text = (WhatsNewContent.new().text_for("title") % release).to_upper()
 		_news_title.text = str(texts.get("title",""))
 		_news_count.text = count_words(cards.size(),"highlight")
 		var picture := str(first.get("image",""))
@@ -393,7 +392,7 @@ func _build_routes() -> void:
 		routes[key] = group
 	for row in [
 		["help","HelpTutorialBtn","Learn the controls","Open the tutorial"],
-		["help","WhatsNewBtn",WhatsNewContent.new().text_for(TranslationServer.get_locale(), "menu"),""],
+		["help","WhatsNewBtn",WhatsNewContent.new().text_for("menu"),""],
 		["help","ReportProblemBtn","Report a problem","Create a diagnostics file to share"]]:
 		var button := _action(row[1],row[2],row[3],null,false,true)
 		routes[row[0]].add_child(button)

@@ -153,7 +153,7 @@ func test_the_news_card_shows_the_first_title_and_opens_the_notes() -> void:
 	if card == null:
 		return
 	var first: Dictionary = WhatsNewContent.new().cards()[0]
-	var texts: Dictionary = first[WhatsNewContent.language(TranslationServer.get_locale())]
+	var texts: Dictionary = first.en
 	var words: Array[String] = []
 	for l: Node in card.find_children("*", "Label", true, false):
 		words.append((l as Label).text)
