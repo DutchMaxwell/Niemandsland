@@ -10,9 +10,14 @@ bundle is ignored with a log line, so the bundle stays the one the games were re
 The digest leaves out ONE field by name: `planner_positions[*].fork`, the trainer's fork sidecar. Its playouts run on
 the harness's base core, whose header never carries the seat bundle - a core that does not exist in a real game - so
 it is trainer data, not the shipped path. Every other field of the result stays covered (re-pinned once for this).
+
+The harness's base core is the one that RESOLVES every activation; a real game has one core, and its header carries the
+shipped bundle. So the base core here carries the bundle too (`TRAINER_KNOBS` overlaid for the game), not only the two
+seat cores - otherwise the golden would guard a resolver with the shipped imagination off, which no game runs.
 """
 import sys
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -47,20 +52,21 @@ SHIPPED_BUNDLE = {
     "strength_by_points": True,
 }
 DIGESTS = {
-    11: "c4d6b171c3eee9dfbbf66cd0e547fbc012ef15968f402ff0d3d7481a28378a0b",
-    12: "2ea7eb6de9a035c7360d0a4454a4a77096c18296545fa17a5c31aceb51a40b88",
-    13: "476fff8c12d79204ebd5e07fc6a36ec3c4e494e66725ae41521516ee653ec0ea",
-    14: "021afd7f72584446be9cc8a26f2c98452763e1ef5152a662f8c9b4cc54b9d234",
-    15: "68a9dbb41c2076fd1b61ca786ade8185eeffb20a6e0468e3b12b4fe7c59af993",
-    16: "b5fb2430cd00157323df4aa72829b3e033829c9fae9c6271a0f1c80f82854203",
+    11: "0c67d3d60e5c11468afdbdb96b187412a4fc473cf0dea30f497fae0b0cb4f370",
+    12: "f9ae017fde65de78153cd5572dbe79b36bef57faef984211d852fcdb0752c231",
+    13: "2caddc8775f7e24107aa5692414e731f72ab5b66533ec85ce39758a66dc408ba",
+    14: "071ea0ae44e6ffc1a95f209a6a3bf796092351e136160adb1d7dbf942b5b22d8",
+    15: "3905e11596630ed938b55fabc98c37ad253617df89b7e28279922c56915422ec",
+    16: "3950433f166dd7a37a5c5ebb9116c64c98a9010aba9f48395ff53a10fb09734a",
 }
 
 
 def _play(stream):
-    return sp.play_game(1, FIX / "goldtest_alpha_400.json", FIX / "goldtest_beta_400.json", REPO, FIX,
-                        rules_epoch=EPOCH, deploy_seed=stream, play_seed=stream, dice_seed=stream,
-                        knob_override_player=1, knob_overrides=dict(SHIPPED_BUNDLE),
-                        knob_overrides_other=dict(SHIPPED_BUNDLE), **GRADE)
+    with mock.patch.dict(sp.TRAINER_KNOBS, SHIPPED_BUNDLE):
+        return sp.play_game(1, FIX / "goldtest_alpha_400.json", FIX / "goldtest_beta_400.json", REPO, FIX,
+                            rules_epoch=EPOCH, deploy_seed=stream, play_seed=stream, dice_seed=stream,
+                            knob_override_player=1, knob_overrides=dict(SHIPPED_BUNDLE),
+                            knob_overrides_other=dict(SHIPPED_BUNDLE), **GRADE)
 
 
 def _shipped_digest(res):
