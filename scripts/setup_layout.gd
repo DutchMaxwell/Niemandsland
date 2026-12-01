@@ -19,6 +19,10 @@ var editor: Control
 var note := ""   # one line under the way cards: why a layout was dropped
 var board := {}   # GEN-5: the generated board's record on way "board" (GeneratedBoard), else {}
 var system := ""   # the setup's game system (set_table)
+## GENCLICK: whether this install loaded the rules core, which draws every generated board; tests set it false.
+var core_loaded := ClassDB.class_exists("NmlCore")
+const NO_CORE := "A generated board needs the game's rules core, which did not load. Reinstall the game."
+const NO_DRAW := "No generated board could be drawn. Try again."
 
 
 func _init() -> void:
@@ -62,6 +66,10 @@ func set_table(size_feet: Vector2, system_id: String) -> void:
 		way = DEFAULT_WAY
 		board = {}
 		note = "A generated board needs a 4 x 4 ft table."
+	elif way == "board" and str(board.get("id", "")) not in GameSystem.generated_boards(system):
+		way = DEFAULT_WAY   # GENCLICK: a board drawn for another system (Tiefwerk is gff's) does not travel to this one
+		note = "%s is not a board of %s." % [str(board.get("id", "")).capitalize(), GameSystem.label(system)]
+		board = {}
 	elif way == "file" and resized:
 		way = DEFAULT_WAY
 		note = "The layout was made for another table size."
@@ -77,8 +85,14 @@ func choose(new_way: String) -> bool:
 	if new_way == "theme" and not TableTheme.load_theme(THEME_ID).fits(editor.table_size_feet):
 		return false
 	if new_way == "board":
+		if board_offered() and not core_loaded:
+			note = NO_CORE   # GENCLICK: the click says why instead of doing nothing
+			changed.emit()
+			return false
 		var fresh := GeneratedBoard.random(GameSystem.generated_boards(system)[0]) if board_offered() else {}
 		if fresh.is_empty():
+			note = NO_DRAW if board_offered() else note
+			changed.emit()
 			return false
 		board = fresh
 	else:

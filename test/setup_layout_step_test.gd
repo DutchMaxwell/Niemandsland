@@ -399,3 +399,20 @@ func test_the_rails_rows_stand_flush() -> void:
 	assert_int(lines.size()).is_equal(4)
 	var pitch: float = (lines[1] as Control).global_position.y - (lines[0] as Control).global_position.y
 	assert_float(pitch).override_failure_message("rail rows %d px apart" % int(pitch)).is_equal(SetupLayoutStep.RAIL_LINE_H + 1.0)
+
+
+## GENCLICK: without the rules core the board card says so in its caption, and a click puts the reason under the cards
+## (red before: the caption offered Tiefwerk and the click did nothing).
+func test_the_board_card_without_the_rules_core_says_why() -> void:
+	var step := _step(Vector2(4, 4), "gff")
+	if step == null or _way(step, "board") == null:
+		return
+	_layout.set("core_loaded", false)
+	step.call("_refresh")
+	var card := _way(step, "board")
+	var texts: Array = card.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
+	assert_bool(texts.any(func(t: String) -> bool: return t.contains("rules core"))) \
+		.override_failure_message("caption: %s" % [texts]).is_true()
+	card.pressed.emit()
+	var note := (step.get("_note") as Label).text
+	assert_str(note).contains("rules core")
