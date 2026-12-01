@@ -133,6 +133,8 @@ const MENU_PAD_PANEL := 22
 const MENU_ICON_BUTTON := 32     # the close box of a menu window
 const MENU_CHECK := 22           # the menu's check box (house.css .check)
 const MENU_CAP_INSET := 14       # a key cap's distance from its button's right edge, centred on the label
+const MENU_BACK_GAP := 10        # the way back: chevron, label and Esc cap 10 px apart (sheets 02, 07 .back gap)
+const MENU_BACK_PAD_Y := 6       # the bare way back's frame above and below its label (hover, focus ring)
 const MENU_SHEET_CLOSE := 44     # the close box of a full menu sheet (settings, saves): sheets 05 and 09
 const SWITCH_W := 46             # the menu's switch (CheckButton): a pill 46 x 26 with a 18 px knob
 const SWITCH_H := 26
@@ -586,6 +588,55 @@ static func place_key_cap(button: Button, cap: Label) -> Label:
 	cap.offset_right = -MENU_CAP_INSET
 	button.add_child(cap)
 	return cap
+
+
+## The way back of a menu page or of the setup (sheets 02, 03, 07 .back): the chevron, the whole `text` and the Esc cap
+## in ONE frame that hugs them - the boxes' right padding is the cap's room, so the button's minimum width comes from its
+## own content and the label is never clipped. `framed` rests in the bordered button box (the setup); the bare page
+## way back shows its frame on hover only. The accent ring is the keyboard's: openers focus it with grab_focus(true).
+static func back_button(text: String, framed: bool) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_ALL
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	b.set_meta(UiMotion.META_FLAT, true)   # no hover / focus pop: at a page's edge the grown frame was clipped
+	b.icon = svg_icon("<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 24 24' fill='none' "
+		+ "stroke='#fff' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'><path d='M15 5l-7 7 7 7'/></svg>")
+	b.add_theme_constant_override(&"icon_max_width", 16)
+	b.add_theme_constant_override(&"h_separation", MENU_BACK_GAP)
+	if framed:
+		b.theme_type_variation = BUTTON
+		b.custom_minimum_size.y = MENU_H_ACTION
+	else:
+		b.add_theme_font_size_override(&"font_size", 16)
+		b.add_theme_color_override(&"font_color", MUTED)
+		b.add_theme_color_override(&"font_focus_color", MUTED)
+		for c: StringName in [&"font_hover_color", &"font_pressed_color", &"font_hover_pressed_color"]:
+			b.add_theme_color_override(c, INK)
+	var cap := place_key_cap(b, key_cap("Esc"))
+	var fit := func() -> void: _back_boxes(b, framed, MENU_CAP_INSET + cap.size.x + MENU_BACK_GAP)
+	fit.call()
+	cap.resized.connect(fit)   # the cap's width is known once the theme reaches it
+	return b
+
+
+## Every state of the way back pads the same, the cap's room on the right; the focus box is a bare accent ring.
+static func _back_boxes(b: Button, framed: bool, room: float) -> void:
+	var pad_x := MENU_PAD_BUTTON_X if framed else MENU_CAP_INSET
+	var pad_y := 0 if framed else MENU_BACK_PAD_Y
+	var press := _box(_alpha(ACCENT, PRESS_ALPHA), ACCENT, RADIUS_CONTROL, 0, 0)
+	var rest: StyleBox = _box(FILL, LINE, RADIUS_CONTROL, 0, 0) if framed else StyleBoxEmpty.new()
+	var boxes := {&"normal": rest, &"hover": _box(_alpha(ACCENT, HOVER_ALPHA), ACCENT, RADIUS_CONTROL, 0, 0),
+		&"pressed": press, &"hover_pressed": press, &"disabled": rest.duplicate(),
+		&"focus": _box(Color(0, 0, 0, 0), ACCENT, RADIUS_CONTROL, 0, 0)}
+	for state: StringName in boxes:
+		var s: StyleBox = boxes[state]
+		s.content_margin_left = pad_x
+		s.content_margin_right = room
+		s.content_margin_top = pad_y
+		s.content_margin_bottom = pad_y
+		b.add_theme_stylebox_override(state, s)
 
 
 ## `icon` at `alpha` of its own opacity (a disabled check box).

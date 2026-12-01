@@ -40,19 +40,17 @@ func _init() -> void:
 	_head = VBoxContainer.new()
 	_head.add_theme_constant_override(&"separation", HouseStyle.GAP_SECTION)
 	add_child(_head)
-	var way := HBoxContainer.new()
-	back = Button.new()
+	# chevron, label and Esc cap in one frame; the frame's padding hangs outside the column so the chevron and the
+	# label's line stand where the sheet draws them
+	var way := MarginContainer.new()
+	way.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	for side: Array in [[&"margin_left", -HouseStyle.MENU_CAP_INSET], [&"margin_top", -HouseStyle.MENU_BACK_PAD_Y],
+			[&"margin_bottom", -HouseStyle.MENU_BACK_PAD_Y]]:
+		way.add_theme_constant_override(side[0], side[1])
+	back = HouseStyle.back_button("Main menu", false)
 	back.name = "WayBack"
-	back.text = "Main menu"
-	back.flat = true
-	back.icon = HouseStyle.svg_icon(MenuView.ICON_SVG % "<path d='M15 5l-7 7 7 7'/>")
-	back.add_theme_font_size_override(&"font_size", 16)
-	back.add_theme_constant_override(&"icon_max_width", 16)
-	back.add_theme_stylebox_override(&"normal", StyleBoxEmpty.new())
-	back.add_theme_color_override(&"font_color", HouseStyle.MUTED)
 	back.pressed.connect(func() -> void: closed.emit())
 	way.add_child(back)
-	way.add_child(HouseStyle.key_cap("Esc"))
 	_head.add_child(way)
 	_head.add_child(_air(AIR_AFTER_BACK))   # the header's rhythm of sheets 02 and 07: 26 px after the way back,
 	eyebrow = _text("", HouseStyle.MENU_FONT_EYEBROW, HouseStyle.eyebrow_font())
