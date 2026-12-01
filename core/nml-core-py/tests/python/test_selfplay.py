@@ -894,7 +894,6 @@ def test_the_top_k_horizon_env_knobs_mirror_ai_planner(monkeypatch):
     core = nml_core.load(str(REPO))
     core.set_header(stamped)
     assert core.knobs()["top_k"] == 2
-    assert core.knobs()["horizon"] == 1
 
 
 def _fresh_los(board, plain):

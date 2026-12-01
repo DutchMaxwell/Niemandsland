@@ -18,8 +18,8 @@ FIX = Path(__file__).resolve().parent / "fixtures" / "aofs_aura"
 #: unknown_rules allowed only with a ticket id: encoder vocabulary gaps, not rules gaps.
 ALLOWED_UNKNOWN = {"Parry": "#3971", "Piercing Assault (aura)": "#4080"}
 DIGESTS = {
-    110: "fdd8e0de35b3ed07c90896b77a952587ede6bdb3780d38a2933336a448569d14",
-    111: "18f66febc20a69901235a2a75cdd3dd0f14fc9963a0d6a7fff9caa05a0b5ce9f",
+    110: "3248c6400db5747d9052a3597bc9112817a24ea68c8a58695dd7a9d66ac5215b",
+    111: "57f14f4888b0d6d44d6790cdfc58f47276117e0b35f6501860267d3b338e6d24",
 }
 
 

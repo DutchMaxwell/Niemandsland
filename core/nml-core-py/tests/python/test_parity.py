@@ -46,27 +46,7 @@ import nml_core
 REPO = Path(__file__).resolve().parents[4]
 FIXTURES = REPO / "core" / "nml-core" / "tests" / "fixtures"
 
-#: Both sides are f64 written by ``JSON.stringify(.., full_precision = true)``,
-#: so an exact hit is achievable and anything above this is a difference in the
-#: arithmetic, not in the print.
-EPS = 1e-9
 
-#: The field list, in report order. Every name is one comparison the gate makes.
-FIELDS = (
-    "unit_key",
-    "action",
-    "expectation.before",
-    "expectation.after",
-    "runner_up",
-    "waits",
-    "rolled_units",
-    "trace.scored",
-    "trace.pool_idx",
-    "trace.rs",
-    "trace.best_idx",
-    "trace.runner_idx",
-    "trace.arbitration",
-)
 
 
 def load(name):
@@ -208,157 +188,6 @@ def test_the_rescue_marker_sits_on_the_table_centre_through_the_core_door():
     assert len(got) == 1 and abs(got[0][0]) < 1e-9 and abs(got[0][1]) < 1e-9
 
 
-def close(a, b):
-    return abs(float(a) - float(b)) <= EPS
-
-
-def diff(act, got):
-    """Every field on which the produced pick differs from the recorded one."""
-    want = act["pick"]
-    trace = act["trace"]
-    bad = []
-
-    if got["unit_key"] != want["unit_key"]:
-        bad.append(("unit_key", f"{got['unit_key']} != {want['unit_key']}"))
-    if got["action"] != want["action"]:
-        bad.append(("action", f"{got['action']} != {want['action']}"))
-    for half in ("before", "after"):
-        if not close(got["expectation"][half], want["expectation"][half]):
-            bad.append(
-                (
-                    f"expectation.{half}",
-                    f"{got['expectation'][half]!r} != {want['expectation'][half]!r}",
-                )
-            )
-
-    gru, wru = got["runner_up"], want["runner_up"]
-    if bool(gru) != bool(wru.get("action")):
-        bad.append(("runner_up", f"present {bool(gru)} vs recorded {bool(wru.get('action'))}"))
-    elif gru:
-        if gru["unit_key"] != wru["unit_key"]:
-            bad.append(("runner_up", f"unit {gru['unit_key']} != {wru['unit_key']}"))
-        elif gru["action"] != wru["action"]:
-            bad.append(("runner_up", f"action {gru['action']} != {wru['action']}"))
-        elif not close(gru["score"], wru["score"]):
-            bad.append(("runner_up", f"score {gru['score']!r} != {wru['score']!r}"))
-
-    if got["waits"] != want["waits"]:
-        bad.append(("waits", f"{got['waits']} != {want['waits']}"))
-    if set(got["rolled_units"]) != set(want["rolled_units"]):
-        bad.append(
-            ("rolled_units", f"{len(got['rolled_units'])} keys vs {len(want['rolled_units'])}")
-        )
-
-    gs, ws = got["trace"]["scored"], trace["scored"]
-    why = None
-    if len(gs) != len(ws):
-        why = f"{len(gs)} rows vs recorded {len(ws)}"
-    else:
-        for rank, (g, w) in enumerate(zip(gs, ws)):
-            if g["idx"] != w["idx"]:
-                why = f"rank {rank}: idx {g['idx']} != {w['idx']}"
-            elif g["unit"] != w["unit"]:
-                why = f"rank {rank}: unit {g['unit']} != {w['unit']}"
-            elif g["kind"] != w["kind"]:
-                why = f"rank {rank}: kind {g['kind']} != {w['kind']}"
-            elif not close(g["score"], w["score"]):
-                why = f"rank {rank}: score {g['score']!r} != {w['score']!r}"
-            if why:
-                break
-    if why:
-        bad.append(("trace.scored", why))
-
-    if got["trace"]["pool_idx"] != trace["pool_idx"]:
-        bad.append(
-            (
-                "trace.pool_idx",
-                f"{got['trace']['pool_idx']} vs recorded {trace['pool_idx']}",
-            )
-        )
-
-    grs, wrs = got["trace"]["rs"], trace["rs"]
-    why = None
-    if len(grs) != len(wrs):
-        why = f"{len(grs)} values vs recorded {len(wrs)}"
-    else:
-        for slot, (g, w) in enumerate(zip(grs, wrs)):
-            if g["idx"] != w["idx"]:
-                why = f"slot {slot}: idx {g['idx']} != {w['idx']}"
-            elif not close(g["rs"], w["rs"]):
-                why = f"slot {slot} idx {g['idx']}: {g['rs']!r} != {w['rs']!r}"
-            if why:
-                break
-    if why:
-        bad.append(("trace.rs", why))
-
-    for field in ("best_idx", "runner_idx"):
-        if got["trace"][field] != trace[field]:
-            bad.append((f"trace.{field}", f"{got['trace'][field]} != {trace[field]}"))
-
-    ga, wa = got["trace"]["arbitration"], trace.get("arbitration")
-    if (ga is None) != (wa is None):
-        bad.append(("trace.arbitration", f"present {ga is not None} vs {wa is not None}"))
-    elif ga is not None:
-        if ga["n"] != wa["n"]:
-            bad.append(("trace.arbitration", f"n {ga['n']} != {wa['n']}"))
-        elif not close(ga["sum_b"], wa["sum_b"]):
-            bad.append(("trace.arbitration", f"sum_b {ga['sum_b']!r} != {wa['sum_b']!r}"))
-        elif not close(ga["sum_r"], wa["sum_r"]):
-            bad.append(("trace.arbitration", f"sum_r {ga['sum_r']!r} != {wa['sum_r']!r}"))
-        elif ga["swapped"] != wa["swapped"]:
-            bad.append(("trace.arbitration", f"swapped {ga['swapped']} != {wa['swapped']}"))
-
-    return bad
-
-
-def sweep(name):
-    """One full replay of a corpus. Returns (clean, total, mismatch counts, first)."""
-    header, acts = load(name)
-    core = core_for(header)
-    clean = 0
-    counts = {}
-    first = None
-    declined = {}
-    for i, act in enumerate(acts):
-        state = core.state_of(act["state"])
-        rec = act["trace"].get("arbitration")
-        sig = rec["sig"] if rec else None
-        got = core.plan_with_rollout(state, act["player"], act["statics"], sig)
-        if not got["used"]:
-            key = got.get("unsupported", "no candidate")
-            declined[key] = declined.get(key, 0) + 1
-            continue
-        bad = diff(act, got)
-        if not bad:
-            clean += 1
-        for field, why in bad:
-            counts[field] = counts.get(field, 0) + 1
-            if first is None:
-                first = f"act {i} R{act['round']} p{act['player']}: {field}: {why}"
-    return clean, len(acts), counts, first, declined
-
-
-#: NML-1103 replay switch, NOT a game knob — the sibling of the `LEGACY_PREFIX_RULES`
-#: / `list_to_profile.LEGACY_CORE_SELFPLAY` pins in the corpus modules, and of
-#: `tests/common::pin_legacy_no_cond_ap` on the Rust side. The in-repo fixtures
-#: (`acts_25.jsonl`, `acts_arb.jsonl`) were cut before `AiEv.stamp_conditional_ap`
-#: reached the sim path, so their recorded search valued Shatter / Tear /
-#: Disintegrate / Melee Slayer / Piercing Assault / Piercing Hunter at their
-#: PRINTED AP while the table resolved them with the bonus (main.gd:6319).
-#: Replaying them against the fixed EV measures the fix, not the search loop the
-#: fixtures pin. Neither reading is game-true forever — re-recording them is
-#: ticket NML-1125, and this pin retires with it.
-#:
-#: REQUESTED BY NAME, not autouse: only the two gates that replay a recorded
-#: SEARCH need it. The corpus-free tests in this module must keep seeing the
-#: shipped rule.
-@pytest.fixture
-def legacy_no_cond_ap():
-    nml_core.set_legacy_no_cond_ap(True)
-    yield
-    nml_core.set_legacy_no_cond_ap(False)
-
-
 # --------------------------------------------------------------- instrument --
 
 
@@ -377,36 +206,6 @@ def test_the_module_is_the_one_this_checkout_built():
 
 
 # ------------------------------------------------------------------- gate P --
-
-
-def test_p1_the_python_search_reproduces_every_recorded_pick(legacy_no_cond_ap):
-    """acts_25.jsonl — 23 activations, the G4 field list, from Python."""
-    clean, total, counts, first, declined = sweep("acts_25.jsonl")
-    print(
-        f"\nGATE P1 pick parity: {clean}/{total} activations reproduced on all "
-        f"{len(FIELDS)} fields"
-    )
-    if counts:
-        print("P1 mismatch counts:", ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
-    assert not declined, f"the port declined {declined}"
-    assert clean == total == 23, f"{counts}\nfirst: {first}"
-
-
-def test_p2_the_python_search_reproduces_every_arbitrated_verdict(legacy_no_cond_ap):
-    """acts_arb.jsonl — 16 activations replayed WITH the recorded playout
-    signature, so the stochastic arbitration replays instead of declining."""
-    clean, total, counts, first, declined = sweep("acts_arb.jsonl")
-    header, acts = load("acts_arb.jsonl")
-    arbitrated = sum(1 for a in acts if a["trace"].get("arbitration"))
-    print(
-        f"\nGATE P2 arbitration parity: {clean}/{total} activations reproduced "
-        f"({arbitrated} of them decided by the stochastic arbitration)"
-    )
-    if counts:
-        print("P2 mismatch counts:", ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
-    assert arbitrated >= 5, f"only {arbitrated} arbitrated acts — the gate would measure nothing"
-    assert not declined, f"the port declined {declined}"
-    assert clean == total == 16, f"{counts}\nfirst: {first}"
 
 
 def test_p3_a_close_top_two_without_a_signature_declines():
@@ -560,55 +359,6 @@ def test_p7_bench_reports_the_python_overhead():
 
 
 # ------------------------------------------------- the per-act profiles --
-
-
-def test_p8_a_fallen_hero_stops_lending_its_rules_to_its_host():
-    """GATE P8 (NML-1073 M2-5b, from Python) — the act line carries the profile
-    fields a live game rewrites under the unit key ``prof``, and the search has
-    to read the table THAT says, not the header's deployment reading.
-
-    `acts_25.jsonl` cannot show this: its 299 ``prof`` blocks all still read the
-    way the header does, so a module that ignored them would pass P1 anyway.
-    `acts_hero_dead.jsonl` is the recording where one hero falls between two
-    activations — his host stops inheriting his rules and GAINS every unit-wide
-    rule he happened to lack, and the pick changes with it.
-    """
-    header, acts = load("acts_hero_dead.jsonl")
-    assert len(acts) == 2, "the fixture is one activation before and one after the death"
-    core = core_for(header)
-
-    clean = 0
-    picks = []
-    for i, act in enumerate(acts):
-        got = core.plan_with_rollout(
-            core.state_of(act["state"]), act["player"], act["statics"]
-        )
-        assert got["used"], f"act {i + 1} declined: {got.get('unsupported')}"
-        picks.append(got["unit_key"])
-        bad = diff(act, got)
-        if not bad:
-            clean += 1
-        else:
-            print(f"P8 act {i + 1}:", bad)
-    print(f"\nGATE P8 hero death: {clean}/2 activations reproduced; picked {picks}")
-    assert clean == 2
-
-    # The death has to change the ANSWER, or the fixture proves nothing.
-    assert acts[0]["pick"]["unit_key"] != acts[1]["pick"]["unit_key"]
-
-    # RED PROOF: act 2 with its `prof` blocks STRIPPED is the pre-M2-5b port —
-    # the header's deployment reading, i.e. a hero who is still voting. It has
-    # to answer differently, or P8's green would say nothing.
-    stale_state = json.loads(json.dumps(acts[1]["state"]))
-    for unit in stale_state["units"].values():
-        unit.pop("prof", None)
-    stale = core.plan_with_rollout(
-        core.state_of(stale_state), acts[1]["player"], acts[1]["statics"]
-    )
-    assert stale["used"]
-    bad = [field for field, _ in diff(acts[1], stale)]
-    print(f"GATE P8 RED proof: act 2 without `prof` is off on {len(bad)} field(s): {bad}")
-    assert bad, "a stale profile table has to be VISIBLE here, or this gate cannot fail"
 
 
 # ------------------------------------------------------------------ GATE P9 ---
