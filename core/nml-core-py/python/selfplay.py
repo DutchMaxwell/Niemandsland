@@ -519,9 +519,29 @@ def _deploy_arena(
     )
 
 
+_RETIRED_SEEN: set[tuple[str, str]] = set()
+
+
+def _live_header(header: dict[str, Any]) -> dict[str, Any]:
+    """`header` without the knobs the core has retired (`nml_core.RETIRED_KNOBS`, name -> the JSON of the kept
+    behaviour), so a self-play header stamps only what the core reads. A retired key at its kept value is dropped
+    quietly; any other value is dropped with one UNSUPPORTED line per key and value: the behaviour it asked for
+    is gone, and the game plays the kept one."""
+    retired = getattr(nml_core, "RETIRED_KNOBS", {})
+    knobs = header.get("knobs") or {}
+    gone = [k for k in knobs if k in retired]
+    if not gone:
+        return header
+    for k in gone:
+        if knobs[k] != json.loads(retired[k]) and (k, repr(knobs[k])) not in _RETIRED_SEEN:
+            _RETIRED_SEEN.add((k, repr(knobs[k])))
+            print(f"[knobs] retired knob {k}={knobs[k]!r} UNSUPPORTED: the core plays {retired[k]}")
+    return {**header, "knobs": {k: v for k, v in knobs.items() if k not in retired}}
+
+
 def _set_header(core, header: dict[str, Any]) -> None:
-    """The game's header goes to its core here (a seam the tests read)."""
-    core.set_header(header)
+    """The game's header goes to its core here (a seam the tests read), without the retired knobs."""
+    core.set_header(_live_header(header))
 
 
 def _write_command_picks(units1: list[dict[str, Any]], units2: list[dict[str, Any]], pos: dict[str, list[list[float]]]) -> None:
@@ -2604,11 +2624,9 @@ def core_with_knob_overrides(
     core = nml_core.load(str(repo_root))
     if net is not None:
         core.load_net(str(net), blend=fit_blend, mode=fit_mode)
-    core.set_header({**header, "knobs": dict(knobs, **overrides)})
+    core.set_header(_live_header({**header, "knobs": dict(knobs, **overrides)}))
     back = core.knobs()
-    retired = set(getattr(nml_core, "RETIRED_KNOBS", ()))
-    for k in sorted(retired & set(overrides)):
-        print(f"[knobs] retired knob {k}={overrides[k]!r} ignored (the core no longer has it)")
+    retired = set(getattr(nml_core, "RETIRED_KNOBS", {}))
     bad = {k: v for k, v in overrides.items() if k not in retired and back.get(k) != v}
     if bad:
         raise ValueError(f"knob_overrides not read back by the core (typo or unexposed): {bad}")
@@ -3251,11 +3269,11 @@ def _play_game(
         # seat may play the wide menu while the base seat plays today's, on one
         # board and one dice stream — a STRENGTH A/B, the way `menu_los` is.
         d_menu_wide = eff_deep_menu_wide
-        deep_core.set_header(
+        deep_core.set_header(_live_header(
             {**header, "knobs": dict(knobs, top_k=d_top_k, horizon=d_horizon,
                                      menu_los=d_menu_los, menu_wide=d_menu_wide,
                                      **tree_seat)}
-        )
+        ))
         if legacy_source_qd:
             deep_core.set_encoder_source_qd(SOURCE_DATA_QUALITY, SOURCE_DATA_DEFENSE)
         else:
@@ -3291,9 +3309,9 @@ def _play_game(
         ev_core = nml_core.load(str(repo_root))
         if net is not None:
             ev_core.load_net(str(net), blend=fit_blend, mode=fit_mode)
-        ev_core.set_header(
+        ev_core.set_header(_live_header(
             {**header, "knobs": dict(knobs, eval_variant=eval_variant)}
-        )
+        ))
         if legacy_source_qd:
             ev_core.set_encoder_source_qd(SOURCE_DATA_QUALITY, SOURCE_DATA_DEFENSE)
         else:
@@ -3325,9 +3343,9 @@ def _play_game(
         cap_core = nml_core.load(str(repo_root))
         if net is not None:
             cap_core.load_net(str(net), blend=fit_blend, mode=fit_mode)
-        cap_core.set_header(
+        cap_core.set_header(_live_header(
             {**header, "knobs": dict(knobs, top_k=cap_top_k, horizon=cap_horizon)}
-        )
+        ))
         if legacy_source_qd:
             cap_core.set_encoder_source_qd(SOURCE_DATA_QUALITY, SOURCE_DATA_DEFENSE)
         else:
