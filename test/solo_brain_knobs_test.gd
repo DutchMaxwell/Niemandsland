@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
-## The shipped brain's games stamp menu_open (menu_all_targets 3 + menu_advance_obj_shoot) into the header knobs the live core reads (T2b BETTER on Erlkoenig, 08.10.2026). Hand-planner
-## games (no brain) write exactly the keys they wrote before.
+## The shipped menu legs (menu_all_targets 3 + menu_advance_obj_shoot, T2b BETTER on Erlkoenig, 08.10.2026) are the core's
+## own menu now, so no header stamps them - brain wired or not, whatever the preset or NML_BRAIN_KNOBS says.
 
 const KEYS := ["menu_all_targets", "menu_advance_obj_shoot"]
 
@@ -61,39 +61,12 @@ func _assert_absent(k: Dictionary) -> void:
 		assert_bool(k.has(key)).override_failure_message("key %s must be absent" % key).is_false()
 
 
-func test_brain_wired_planner_v0_stamps_the_three_measured_knobs() -> void:
+func test_no_header_stamps_the_menu_legs() -> void:
 	var solo := _brain_wired_solo()
-	var diff := SoloDifficulty.for_grade("planner_v0")
-	assert_bool((diff.get("brain_knobs") == true)).is_true()
-	solo._apply_aifix(diff)
-	var k := _knobs()
-	assert_int(int(k.get("menu_all_targets", 0))).is_equal(3)
-	assert_bool(bool(k.get("menu_advance_obj_shoot", false))).is_true()
-	assert_bool(k.has("strength_by_points")).is_false()   # points weighting is the core's own leaf eval now
-
-
-func test_no_brain_writes_none_of_the_three_keys() -> void:
-	BattleSim._core_env = 0   # P4.D-66: pinned to the GDScript AI; with the core up the shipped brain and the Rust search decide
-	var solo: SoloController = auto_free(SoloController.new())
 	solo._apply_aifix(SoloDifficulty.for_grade("planner_v0"))
 	_assert_absent(_knobs())
-
-
-func test_the_env_switch_forces_the_stamp_either_way() -> void:
-	var wired := _brain_wired_solo()
-	OS.set_environment("NML_BRAIN_KNOBS", "0")
-	wired._apply_aifix(SoloDifficulty.for_grade("planner_v0"))
-	_assert_absent(_knobs())
-	BattleSim._core_env = -1
-	var bare: SoloController = auto_free(SoloController.new())
 	OS.set_environment("NML_BRAIN_KNOBS", "1")
-	bare._apply_aifix(SoloDifficulty.for_grade("planner_v0"))
-	assert_int(int(_knobs().get("menu_all_targets", 0))).is_equal(3)
-
-
-func test_a_preset_without_the_flag_stamps_nothing_even_with_the_brain() -> void:
-	var solo := _brain_wired_solo()
-	var diff := SoloDifficulty.for_grade("nachtmahr")
-	assert_bool((diff.get("brain_knobs") == true)).is_false()
-	solo._apply_aifix(diff)
+	solo._apply_aifix(SoloDifficulty.for_grade("planner_v0"))
+	_assert_absent(_knobs())
+	solo._apply_aifix(SoloDifficulty.for_grade("nachtmahr"))
 	_assert_absent(_knobs())

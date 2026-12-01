@@ -228,44 +228,16 @@ fn green_menu_wide_offers_the_shot_the_advance_opens() {
     }
 }
 
-/// GREEN, the search half — the point of the rung. Given the same board, the
-/// OFF search has nothing to fire and stands still or walks away; the ON search
-/// picks the advance that opens the shot.
+/// GREEN, the search half — the point of the rung: the search picks the advance that opens the shot.
 #[test]
 fn green_the_search_takes_the_moving_shot() {
     let c = corpus();
     let statics = build_act_statics(&c, REPO);
     let (st, i, e, _) = out_of_reach_board(&c);
     let act = &c.acts[0];
-    let mut knobs = c.knobs;
-
-    knobs.menu_wide = false;
-    let off = plan_with_rollout(&st, &c.terrain, &statics, &knobs, &act.statics, st.player[i])
-        .unwrap_or_else(|u| panic!("OFF search declined: {u:?}"));
-    knobs.menu_wide = true;
-    let on = plan_with_rollout(&st, &c.terrain, &statics, &knobs, &act.statics, st.player[i])
-        .unwrap_or_else(|u| panic!("ON search declined: {u:?}"));
-    for (n, u, k, sc) in on.scored.iter().take(12) {
-        println!("  ON scored idx {n} {u} kind {k} -> {sc:.6}");
-    }
-    println!(
-        "OFF picked kind {} shoot {:?} (after {:.4}); ON picked kind {} shoot {:?} (after {:.4})",
-        off.action.kind, off.action.shoot, off.expectation_after,
-        on.action.kind, on.action.shoot, on.expectation_after
-    );
-    assert_eq!(off.unit_key, st.key(i));
-    assert!(off.action.shoot.is_none(), "OFF: there is no shot in this menu to pick");
+    let on = plan_with_rollout(&st, &c.terrain, &statics, &c.knobs, &act.statics, st.player[i])
+        .unwrap_or_else(|u| panic!("search declined: {u:?}"));
     assert_eq!(on.unit_key, st.key(i));
-    assert_eq!(on.action.kind, ADVANCE, "ON: the search moves");
-    assert_eq!(
-        on.action.shoot.as_deref(),
-        Some(st.key(e)),
-        "ON: and it fires while it moves — the whole rung"
-    );
-    // The shipped leaf eval prices the held-marker share, and this board has no marker, so the two
-    // values may tie; the moving shot must never be worth LESS than standing still.
-    assert!(
-        on.expectation_after >= off.expectation_after,
-        "the moving shot cannot be worth less than standing still"
-    );
+    assert_eq!(on.action.kind, ADVANCE, "the search moves");
+    assert_eq!(on.action.shoot.as_deref(), Some(st.key(e)), "and it fires while it moves — the whole rung");
 }

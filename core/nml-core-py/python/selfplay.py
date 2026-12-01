@@ -2578,10 +2578,6 @@ def play_from_state(
 #: 06.10.2026 (E1 opener, D5 game-end threat, D1 morale die, A3 held marker on eval_variant 4,
 #: D2 reply threat, E5 spent enemies skipped mid-round, D2c Immobile hold gate) — farm/aifix/AB_PRESET.md.
 KNOB_PRESETS: dict[str, dict[str, Any]] = {
-    "charge_path": {"charge_needs_path": True},
-    # aifix action-space lane (07.10.2026): the menu opens — up to 3 extra HOLD+shoot targets and one
-    # ADVANCE-toward-the-marker-with-a-shot row. A STRENGTH change (bar = better), see farm/aifix/PREREG_MENU_OPEN.md.
-    "menu_open": {"menu_all_targets": 3, "menu_advance_obj_shoot": True},
     # inventory C02: only models within a weapon's range fire in the imagined volley (GF/AoF p.8)
     "fire_in_range": {"fire_in_range_only": True},
     # inventory C12: a joined hero counts in the unit size for half strength and morale (GF/AoF p.14)
@@ -2594,10 +2590,10 @@ KNOB_PRESETS: dict[str, dict[str, Any]] = {
     "reply_speed": {"reply_threat_by_speed": True},
     # inventory C01/C27: the imagined shot measures range base edge to base edge, as the table does
     "range_edge": {"range_by_base_edge": True},
-    # the seven table-rule fixes above as one switch (the A/B harness takes candidate overlays only as named presets)
+    # the six table-rule fixes above as one switch (the A/B harness takes candidate overlays only as named presets)
     "fidelity_all": {
         "range_by_base_edge": True, "fire_in_range_only": True, "casualties_bearers_last": True,
-        "hero_counts_in_size": True, "reply_threat_by_speed": True, "charge_needs_path": True,
+        "hero_counts_in_size": True, "reply_threat_by_speed": True,
         "fearless_roll_when_shaken": True,
     },
     "aifix_all": {

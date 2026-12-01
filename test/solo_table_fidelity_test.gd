@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## The table_fidelity preset flag stamps the seven rule-fidelity knobs into the header the live core reads, brain or hand.
+## The table_fidelity preset flag stamps the six rule-fidelity knobs into the header the live core reads, brain or hand.
 
 
 func after_test() -> void:
@@ -53,7 +53,7 @@ func _knobs() -> Dictionary:
 
 
 const KEYS := ["range_by_base_edge", "fire_in_range_only", "casualties_bearers_last", "hero_counts_in_size",
-	"reply_threat_by_speed", "charge_needs_path", "fearless_roll_when_shaken"]
+	"reply_threat_by_speed", "fearless_roll_when_shaken"]
 
 
 func _all_seven(k: Dictionary) -> bool:

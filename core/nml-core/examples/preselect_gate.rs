@@ -8,7 +8,7 @@
 //! score drift separately (float tolerance 1e-9 relative).
 //!
 //!   cargo run --release --example preselect_gate -- --games <dir>... [--max-games N] [--top-k 10]
-//!        [--shipped] [--charge-path]
+//!        [--shipped]
 //!        [--out file.json] [--compare baseline.json]
 //!
 //! Timing: the planner runs with a never-hit `deadline_us` + `deadline_after_preselect`, which
@@ -33,9 +33,6 @@ fn main() {
     let (mut games, mut out, mut cmp): (Vec<PathBuf>, Option<String>, Option<String>) = (vec![], None, None);
     let (mut max_games, mut top_k) = (usize::MAX, 10i64);
     let mut shipped = false;
-    let mut all_targets = 0usize;
-    let mut adv_obj = false;
-    let mut charge_path = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -52,9 +49,6 @@ fn main() {
             "--max-games" => { i += 1; max_games = args[i].parse().unwrap(); }
             "--top-k" => { i += 1; top_k = args[i].parse().unwrap(); }
             "--shipped" => shipped = true,
-            "--adv-obj" => adv_obj = true,
-            "--charge-path" => charge_path = true,
-            "--all-targets" => { i += 1; all_targets = args[i].parse().unwrap(); }
             other => panic!("unknown arg {other}"),
         }
         i += 1;
@@ -72,22 +66,17 @@ fn main() {
         knobs.top_k = top_k;
         if shipped {
             // The table's stamped seams (act_recorder.gd `_header_line`, E10 inventory): table movement and
-            // route_root, wide menu, per-model sighting and sight lines, hero fold, the dangerous end test.
+            // per-model sighting and sight lines, hero fold, the dangerous end test.
             knobs.charge_gate = true;
             knobs.charge_landing = true;
             knobs.sighting = nml_core::acts::Sighting::Model;
             knobs.movement = true;
             knobs.los_model = true;
-            knobs.menu_wide = true;
-            knobs.route_root = true;
             knobs.hero_attach = true;
             knobs.engage_fold = true;
             knobs.dangerous_end_morale = true;
             knobs.rules_epoch = nml_core::acts::CURRENT_RULES_EPOCH;
         }
-        knobs.menu_all_targets = all_targets;
-        knobs.menu_advance_obj_shoot = adv_obj;
-        knobs.charge_needs_path = charge_path;
         knobs.deadline_us = 3_600_000_000;
         knobs.deadline_after_preselect = true;
         let name = g.file_name().unwrap().to_string_lossy().to_string();

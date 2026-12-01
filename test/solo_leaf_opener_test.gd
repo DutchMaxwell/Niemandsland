@@ -69,10 +69,9 @@ func test_no_header_stamps_leaf_opener_only() -> void:
 	assert_bool(_has_leaf(_knobs())).override_failure_message("nachtmahr").is_false()
 
 
-func test_the_existing_brain_stamp_is_unchanged() -> void:
+func test_the_brain_stamp_carries_no_folded_knob() -> void:
 	var solo := _brain_wired_solo()
 	solo._apply_aifix(SoloDifficulty.for_grade("planner_v0"))
 	var k := _knobs()
-	assert_int(int(k.get("menu_all_targets", 0))).is_equal(3)
-	assert_bool(bool(k.get("menu_advance_obj_shoot", false))).is_true()
-	assert_bool(k.has("strength_by_points")).is_false()
+	for gone in ["menu_all_targets", "menu_advance_obj_shoot", "strength_by_points"]:
+		assert_bool(k.has(gone)).override_failure_message("%s is the core's own now" % gone).is_false()

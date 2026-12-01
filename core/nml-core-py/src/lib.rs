@@ -755,9 +755,8 @@ impl Core {
             // W2 S0 — `melee_reach="table"` in the header scales a strike
             // phase's attacks by the models within 2" of an enemy model.
             melee_reach: self.knobs.melee_reach == MeleeReach::Table,
-            // W1 — `menu_wide` owns both halves: the menu offers ADVANCE+shoot
-            // and the resolve stops declining it. See `Seams::moved_shoot`.
-            moved_shoot: self.knobs.menu_wide || self.knobs.moved_shoot,
+            // W1 — the menu always offers ADVANCE+shoot, so the resolve answers a moved shooter.
+            moved_shoot: true,
             // DEFECT_LEDGER #12 — passed straight through, not inverted: a
             // NEW rule, so an absent key (every corpus recorded before it)
             // stays OFF.
@@ -890,9 +889,6 @@ impl Core {
         m.insert("dangerous".into(), self.knobs.dangerous.into());
         m.insert("engage_fold".into(), self.knobs.engage_fold.into());
         m.insert("reply_v2".into(), self.knobs.reply_v2.into());
-        m.insert("menu_all_targets".into(), (self.knobs.menu_all_targets as i64).into());
-        m.insert("menu_advance_obj_shoot".into(), self.knobs.menu_advance_obj_shoot.into());
-        m.insert("charge_needs_path".into(), self.knobs.charge_needs_path.into());
         m.insert("reply_skip_activated".into(), self.knobs.reply_skip_activated.into());
         m.insert("reply_hold_gate".into(), self.knobs.reply_hold_gate.into());
         m.insert("reply_threat_by_speed".into(), self.knobs.reply_threat_by_speed.into());
@@ -926,7 +922,6 @@ impl Core {
         // already stamps them (selfplay.py), so this closes the instrument gap, not a
         // divergence — but it lets a seat override them again.
         m.insert("dangerous_end_morale".into(), self.knobs.dangerous_end_morale.into());
-        m.insert("menu_wide".into(), self.knobs.menu_wide.into());
         m.insert("rules_epoch".into(), self.knobs.rules_epoch.into());
         to_py(py, &Value::Object(m))
     }
@@ -1426,7 +1421,7 @@ impl Core {
         // `seam_path` was silently inert in the Python search.
         let index = nmlcore::plan::reach_of(seams, &state.inner, &self.terrain);
         let tuning = self.tuning();
-        let (seams, root) = nmlcore::plan::route_root_seams(&self.knobs, seams);
+        let (seams, root) = nmlcore::plan::route_root_seams(seams);
         let mut policy = Policy::new(&statics, &self.terrain, seams);
         policy.tuning = tuning;
         policy.reach = index.as_ref();
@@ -1508,7 +1503,7 @@ impl Core {
         let seams = self.seams();
         let index = nmlcore::plan::reach_of(seams, &state.inner, &self.terrain);
         let tuning = self.tuning();
-        let (seams, root) = nmlcore::plan::route_root_seams(&self.knobs, seams);
+        let (seams, root) = nmlcore::plan::route_root_seams(seams);
         let mut policy = Policy::new(&statics, &self.terrain, seams);
         policy.tuning = tuning;
         policy.reach = index.as_ref();
@@ -1831,7 +1826,7 @@ impl Core {
         let seams = self.seams();
         let index = nmlcore::plan::reach_of(seams, &state.inner, &self.terrain);
         let tuning = self.tuning();
-        let (seams, root) = nmlcore::plan::route_root_seams(&self.knobs, seams);
+        let (seams, root) = nmlcore::plan::route_root_seams(seams);
         let mut policy = Policy::new(&statics, &self.terrain, seams);
         policy.tuning = tuning;
         policy.reach = index.as_ref();

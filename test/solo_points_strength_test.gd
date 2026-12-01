@@ -63,5 +63,4 @@ func test_no_header_stamps_strength_by_points() -> void:
 	assert_bool(_knobs().has("strength_by_points")).override_failure_message("env forced on").is_false()
 	var wired := _brain_wired_solo()
 	wired._apply_aifix(SoloDifficulty.for_grade("planner_v0"))
-	assert_bool(AiPlanner.brain_knob_stamp().has("strength_by_points")).override_failure_message("brain stamp").is_false()
 	assert_bool(_knobs().has("strength_by_points")).override_failure_message("brain wired").is_false()

@@ -272,11 +272,8 @@ pub fn seams_of(knobs: &Knobs) -> Seams {
         no_engage_fold: !knobs.engage_fold,
         los_model: knobs.los_model,
         melee_reach: knobs.melee_reach == MeleeReach::Table,
-        // W1: the menu knob owns BOTH halves. Offering ADVANCE+shoot without
-        // this would hand the search a candidate `resolve` declines outright.
-        // Either half asks: the wide MENU implies the permission, and a
-        // per-seat A/B grants the permission alone to the resolving core.
-        moved_shoot: knobs.menu_wide || knobs.moved_shoot,
+        // W1: the menu always offers ADVANCE+shoot, so the resolve always answers a moved shooter.
+        moved_shoot: true,
         dangerous_end_morale: knobs.dangerous_end_morale,
         dangerous_replay: knobs.dangerous_replay,
         morale_by_probability: knobs.morale_by_probability,
@@ -317,13 +314,9 @@ pub fn reach_of(seams: Seams, state: &State, terrain: &Terrain) -> Option<ReachI
 /// knobs are turned into that tuning. NML-1073 M3-5 added `charge_gate` there:
 /// a caller that wires no charge-legality gate (tools/core_selfplay.gd) is
 /// offered charges the arena's gate refuses, and both menus have to agree on it.
-/// `Knobs::route_root` — the search's (playout, root) seams: off, the header's
-/// own seams and no root override (today's search); on, rigid playouts and a
-/// root on `movement`'s plain routing alone.
-pub fn route_root_seams(knobs: &Knobs, seams: Seams) -> (Seams, Option<Seams>) {
-    if !knobs.route_root {
-        return (seams, None);
-    }
+/// The search's (playout, root) seams: rigid playouts, and a root on `movement`'s plain routing
+/// alone (the shipped routed root moves).
+pub fn route_root_seams(seams: Seams) -> (Seams, Option<Seams>) {
     let root = Seams { movement: true, move_rigid: false, plain_only: true, ..seams };
     (Seams { movement: false, ..seams }, Some(root))
 }
@@ -335,7 +328,7 @@ fn policy_of<'a>(
     reach: Option<&'a ReachIndex>,
     knobs: &Knobs,
 ) -> Policy<'a> {
-    let (seams, root) = route_root_seams(knobs, seams);
+    let (seams, root) = route_root_seams(seams);
     let mut p = Policy::new(statics, terrain, seams);
     p.root_seams = root;
     p.reach = reach;
@@ -343,15 +336,20 @@ fn policy_of<'a>(
     p
 }
 
-/// The menu tuning a header resolves to — see `policy_of`.
+/// The shipped menu's extra HOLD+shoot rows (one per further target in range, best EV first).
+pub const MENU_ALL_TARGETS: usize = 3;
+
+/// The menu tuning a header resolves to — see `policy_of`. The shipped legs are always on: the
+/// ADVANCE+shoot leg, three extra shot targets, the advance toward the marker with a shot, and a
+/// charge only when the mover can walk there.
 pub fn tuning_of(knobs: &Knobs) -> crate::menu::Tuning {
     crate::menu::Tuning {
         charge_gate: knobs.charge_gate,
         shoot_los: true,
-        wide_shoot: knobs.menu_wide,
-        all_targets: knobs.menu_all_targets,
-        advance_obj_shoot: knobs.menu_advance_obj_shoot,
-        charge_needs_path: knobs.charge_needs_path,
+        wide_shoot: true,
+        all_targets: MENU_ALL_TARGETS,
+        advance_obj_shoot: true,
+        charge_needs_path: true,
         reach_only: knobs.fire_in_range_only,
         range_edge: knobs.range_by_base_edge,
         ..Default::default()

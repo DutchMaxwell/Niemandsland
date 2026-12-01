@@ -655,7 +655,9 @@ static func _header_line(state: Dictionary, terrain_cb: Callable, school_world: 
 		# The core's search stops every root rollout right after the opener, so the scripted tail's
 		# knobs (horizon, tail caps, round-end bookkeeping, blend weights, next-round opener) are not stamped.
 		# The leaf's eval (held-marker arm, points weighting, no threat after the last round) is the core's
-		# only eval, so eval_variant, strength_by_points and no_end_threat are not stamped either.
+		# only eval, so eval_variant, strength_by_points and no_end_threat are not stamped either; nor are
+		# the shipped menu legs and routed root moves (menu_wide, menu_all_targets, menu_advance_obj_shoot,
+		# charge_needs_path, route_root), which are the core's own menu now.
 		"knobs": {"top_k": AiPlanner.top_k_default(),
 			# aifix_all bundle (D1/D2): the live core reads these from THIS header (plain.rs knobs_of).
 			"morale_by_probability": BattleSim.morale_by_probability, "reply_v2": BattleSim.reply_v2,
@@ -668,9 +670,6 @@ static func _header_line(state: Dictionary, terrain_cb: Callable, school_world: 
 			# arm (fold on one side only) must run with NML_CORE unset — the GDScript path reads the
 			# knob per pick and is always seat-correct.
 			"hero_attach": BattleSim.hero_fold_enabled(),
-			# The W1 ADVANCE+shoot menu leg for the Rust seam (plain.rs knobs_of reads it). The core
-			# has no holder leg and a single safe advance / rush, so those switches are not stamped.
-			"menu_wide": AiPlanner.menu_wide_on(),
 			# NML-1129: the ENGAGE half of that same fold — whether THIS game's imagination
 			# measured a landed charge's engage gap over both sides' models INCLUDING attached
 			# heroes (BattleSim._engage_gap_in, battle_sim.gd:791), the way the table does
@@ -693,11 +692,6 @@ static func _header_line(state: Dictionary, terrain_cb: Callable, school_world: 
 			# planner (_core_plan reads THIS header) predicted a game without it. No switch here: the
 			# constant `true`. A corpus recorded before the key still replays without the test.
 			"dangerous_end_morale": true,
-			# route_root (#1480): the live planner's search routes its ROOT advance/rush per model around
-			# terrain, the way this table walks it, and keeps the deeper playout moves rigid. The table always
-			# executes per model, so the constant `true`. Search-only: an absent key reads OFF (acts.rs), and a
-			# rigid executor must NOT stamp it (it measured -13.6 points there: the root plans a route nobody walks).
-			"route_root": true,
 			# NML-1073 M5 D1-B7: which RESOLVER produced this corpus row. The table has only
 			# one — every combat die goes through main._solo_tray_roll — so this side is the
 			# constant "table"; the fast trainer stamps the same key from its own `dice` knob
@@ -723,13 +717,9 @@ static func _header_line(state: Dictionary, terrain_cb: Callable, school_world: 
 			# through the legacy branches and the gate's 200/200 proves the OLD rules.
 			# Additive: a header written before this key still parses and still reads
 			# `0`, so every older corpus keeps replaying exactly as it did.
-			# Shipped brain (T2b menu_open, 08.10.2026): menu_all_targets 3 and
-			# menu_advance_obj_shoot (plain.rs knobs_of) ONLY while the brain is wired for this
-			# game and the preset carries `brain_knobs` (AiPlanner.brain_knob_stamp), so a hand-planner game writes
-			# exactly the keys above.
 			# The pool clock knob, ONLY when its env var is set
 			# (AiPlanner.clock_knobs), so an unset game writes exactly the keys above.
-			"rules_epoch": rules_epoch}.merged(AiPlanner.clock_knobs()).merged(AiPlanner.brain_knob_stamp()).merged(AiPlanner.brain_breadth_stamp(), true).merged(AiPlanner.table_fidelity_stamp())}
+			"rules_epoch": rules_epoch}.merged(AiPlanner.clock_knobs()).merged(AiPlanner.brain_breadth_stamp(), true).merged(AiPlanner.table_fidelity_stamp())}
 	# D8a: additive, and only when the harness armed the rulebook generator — an unset
 	# run's header keeps exactly the keys it had before.
 	if not objectives_stamp.is_empty():
