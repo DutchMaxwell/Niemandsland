@@ -40,7 +40,6 @@ pub struct Knobs {
     /// own activation and its Coordinate hand-off) and is priced there, mid-round, by the same blend +
     /// net leaf: no scripted opponent reply, no scripted tail. A tail cap cannot say this (0 = no cap,
     /// 1 = one scripted step). Research knob, default OFF (byte-identical).
-    /// Inert under `search_mode` tree: a tree leaf is priced at its own state already (tree.rs).
     #[serde(default)]
     pub leaf_opener_only: bool,
     #[serde(default)]
@@ -53,32 +52,6 @@ pub struct Knobs {
     pub playout_margin: f64,
     #[serde(default)]
     pub playout_rich: bool,
-    /// Opponent-model diagnosis (a) — the opponent's FIRST reply inside every root rollout (the step
-    /// right after the opener) is the planner's own one-ply search for the opponent at the grade
-    /// `reply_top_k` / `reply_horizon`, the leaf hook (when wired) priced from the opponent's seat,
-    /// instead of the scripted four-option brain; the rest of the tail stays scripted
-    /// (`plan::Search::reply_pick`). Research knob, default OFF (byte-identical).
-    /// Inert under `search_mode` tree, which runs no rollout: its opponent nodes search the full menu (tree.rs).
-    #[serde(default)]
-    pub reply_by_net: bool,
-    /// `reply_by_net`'s rollout budget; `<= 0` = `plan::REPLY_TOP_K` (3).
-    #[serde(default)]
-    pub reply_top_k: i64,
-    /// `reply_by_net`'s horizon in rounds; `<= 0` = `plan::REPLY_HORIZON` (1).
-    #[serde(default)]
-    pub reply_horizon: i64,
-    /// `reply_by_net`'s nested POOL cap: `> 0` = the opponent's nested reply search prices at most this many
-    /// rows, the top of ITS prefilter order, with no per-unit coverage, patient-advance or second-wave row
-    /// on top (`plan::Search::pool_cap`). `<= 0` = the four guarantees (#1705's nested pool). The root
-    /// search's own pool is never capped. Read only with `reply_by_net` on.
-    #[serde(default)]
-    pub reply_pool_cap: i64,
-    /// `reply_by_net`'s nested MENU: on = the opponent's nested reply search offers the scripted brain's own
-    /// four-option menu (`playout::Policy::policy_candidates`) on the playout seams (no `route_root` table
-    /// move) instead of the full root menu, and the reply it picks is played on those seams. Off = #1705's
-    /// full root menu. Read only with `reply_by_net` on.
-    #[serde(default)]
-    pub reply_menu_restricted: bool,
     /// `BattleSim.cast_phase_enabled()` — NML_SIM_CAST.
     #[serde(default)]
     pub seam_cast: bool,
@@ -335,41 +308,6 @@ pub struct Knobs {
     /// `strength_by_points` and composed with it.
     #[serde(default)]
     pub leaf_frac_strength: bool,
-    /// Tree search knob: `"oneply"` (default, today's search) or `"tree"`.
-    /// Registration only; absent from every recorded corpus, so it replays
-    /// byte-identical.
-    #[serde(default)]
-    pub search_mode: SearchMode,
-    /// Tree search knob: the frontier value, today's blend or a playout to the end.
-    #[serde(default)]
-    pub tree_leaf: TreeLeaf,
-    /// Tree search knob: chance edges as expected value or through the dice tray.
-    #[serde(default)]
-    pub tree_dice: TreeDice,
-    /// Tree search knob: the per-decision budget in leaf evaluations.
-    #[serde(default = "default_tree_budget")]
-    pub tree_budget: i64,
-    /// Tree search knob: dice samples per chance edge under `tree_dice: tray`.
-    #[serde(default = "default_tree_samples")]
-    pub tree_samples: i64,
-    /// Tree search knob: children opened per expansion batch.
-    #[serde(default = "default_tree_batch")]
-    pub tree_batch: i64,
-    /// Tree search knob (opponent wide-first batch): at an OPPONENT node the FIRST
-    /// expansion batch opens up to `tree_opp_batch` children instead of
-    /// `tree_batch`, so the reply set is opened wide before the search descends
-    /// below it. 0 (default) = off, `tree_batch` everywhere, byte-identical.
-    #[serde(default)]
-    pub tree_opp_batch: i64,
-    /// Tree search knob (opponent child-order shuffle): at an OPPONENT node the
-    /// first batch permutes the candidate order before the take-first-`k`, so a
-    /// different subset of the reply set opens first at the same width. `0`
-    /// (default) = off, byte-identical; any other value is the shuffle seed.
-    #[serde(default)]
-    pub tree_opp_shuffle: i64,
-    /// Tree search knob: wall-clock safety fallback in ms (0 = off).
-    #[serde(default)]
-    pub tree_wall_ms: i64,
     /// One-ply pool wall-clock fallback in ms (0 = off).
     #[serde(default)]
     pub pool_wall_ms: i64,
@@ -384,24 +322,6 @@ pub struct Knobs {
     /// byte-identical; absent from every shipped header.
     #[serde(default)]
     pub deadline_after_preselect: bool,
-    /// Tree search knob: the widening rate. 0.0 (default) opens every child of
-    /// a node before the search descends; > 0 keeps at most
-    /// ceil(max(n, 1) ^ tree_widen) children of an n-visit node open.
-    #[serde(default)]
-    pub tree_widen: f64,
-    /// search E1 — PUCT prior at the tree root: `mean + c * p * sqrt(N) / (1 + n)` with `p` the softmax of the caller's
-    /// `cand_logits` (index-parallel to the root rows), root children in prior order. 0.0 = off (UCT and the hand order,
-    /// byte-identical); a root without logits keeps UCT whatever `c` is.
-    #[serde(default)]
-    pub tree_puct: f64,
-    /// D7 (the objective is P(win), zero-sum) — tree search: an OPPONENT node orders its children (Blend leaf) and
-    /// selects among them (UCT argmax) by ITS OWN leaf, priced from its seat (`tree::own_leaf`: the blend for the
-    /// opponent with its `opener_seat` token, its hook value asked from that seat), instead of the argmin of the
-    /// searcher's. The value backed up stays the searcher's (means), so the root statistics keep their meaning.
-    /// Costs a second hook batch below every opponent node. Off (default) = today's tree, byte-identical; read only
-    /// under `search_mode` tree.
-    #[serde(default)]
-    pub tree_opponent_own_leaf: bool,
     /// W2 S0 — `Seams::melee_reach`: `"all"` is today's behaviour (every alive
     /// model of the unit strikes); `"table"` is the p.9 rule, scaling by the
     /// models within 2" of an enemy model instead. Absent from every corpus
@@ -1886,11 +1806,6 @@ impl Default for Knobs {
             seat_mode: 0,
             playout_margin: 0.02,
             playout_rich: true,
-            reply_by_net: false,
-            reply_top_k: 0,
-            reply_horizon: 0,
-            reply_pool_cap: 0,
-            reply_menu_restricted: false,
             seam_cast: false,
             seam_spacing: false,
             seam_path: false,
@@ -1938,21 +1853,9 @@ impl Default for Knobs {
             eval_variant: 0,
             strength_by_points: false,
             leaf_frac_strength: false,
-            search_mode: SearchMode::OnePly,
-            tree_leaf: TreeLeaf::Blend,
-            tree_dice: TreeDice::Ev,
-            tree_budget: default_tree_budget(),
-            tree_samples: default_tree_samples(),
-            tree_batch: default_tree_batch(),
-            tree_opp_batch: 0,
-            tree_opp_shuffle: 0,
-            tree_wall_ms: 0,
             pool_wall_ms: 0,
             deadline_us: 0,
             deadline_after_preselect: false,
-            tree_widen: 0.0,
-            tree_puct: 0.0,
-            tree_opponent_own_leaf: false,
             melee_reach: MeleeReach::All,
             consolidate: false,
             cond_ap_dice: false,
@@ -2082,15 +1985,6 @@ struct PlainTrace {
     /// `null` unless the stochastic arbitration decided that pick.
     #[serde(default)]
     arbitration: serde_json::Value,
-    /// Tree search knob — present only on a pick the tree made.
-    #[serde(default)]
-    tree: Option<PlainTreeTrace>,
-}
-
-/// `trace.tree`'s replay half: the leaf evaluations the search completed.
-#[derive(Debug, Deserialize)]
-struct PlainTreeTrace {
-    completed: usize,
 }
 
 /// `trace.arbitration` (ai_planner.gd:263-264) as a typed record — the M2-4
@@ -2146,45 +2040,6 @@ pub enum PolicyMode {
     #[default]
     Off,
     Order,
-}
-
-/// The `search_mode` knob: today's one-ply search or the recursive tree.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SearchMode {
-    #[default]
-    OnePly,
-    Tree,
-}
-
-/// The `tree_leaf` knob: how a non-terminal frontier state is valued.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum TreeLeaf {
-    #[default]
-    Blend,
-    Terminal,
-}
-
-/// The `tree_dice` knob: the tree's chance model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum TreeDice {
-    #[default]
-    Ev,
-    Tray,
-}
-
-fn default_tree_budget() -> i64 {
-    128
-}
-
-fn default_tree_samples() -> i64 {
-    4
-}
-
-fn default_tree_batch() -> i64 {
-    8
 }
 
 impl ActStatics {
@@ -2248,9 +2103,6 @@ pub struct Act {
     /// `trace.arbitration` — `Value::Null` unless the playout arbitration fired.
     pub arbitration: serde_json::Value,
     pub pick: Option<PickRec>,
-    /// Tree search knob — `trace.tree.completed`, the leaf evaluations a tree
-    /// pick completed; a replay forces it as the budget. `None` elsewhere.
-    pub tree_completed: Option<usize>,
 }
 
 impl Act {
@@ -2327,6 +2179,25 @@ impl ActHeader {
 /// that still stamps one parses as before: the key is ignored with a log line (`retired_knob_lines`), and
 /// a value other than the kept one names the record UNSUPPORTED, since the arm that searched it is gone.
 pub const RETIRED_KNOBS: &[(&str, &str)] = &[
+    // The nested opponent reply search inside every root rollout: a closed arm, off in every shipped header.
+    ("reply_by_net", "false"),
+    ("reply_top_k", "0"),
+    ("reply_horizon", "0"),
+    ("reply_pool_cap", "0"),
+    ("reply_menu_restricted", "false"),
+    // The recursive tree search: a closed experiment arm; every shipped header searches one-ply.
+    ("search_mode", "\"oneply\""),
+    ("tree_leaf", "\"blend\""),
+    ("tree_dice", "\"ev\""),
+    ("tree_budget", "128"),
+    ("tree_samples", "4"),
+    ("tree_batch", "8"),
+    ("tree_opp_batch", "0"),
+    ("tree_opp_shuffle", "0"),
+    ("tree_wall_ms", "0"),
+    ("tree_widen", "0"),
+    ("tree_puct", "0"),
+    ("tree_opponent_own_leaf", "false"),
     // The grid widening (cells proposed per widened unit): a closed experiment arm, off in every shipped header.
     ("grid_k", "0"),
     ("grid_units", "0"),
@@ -2363,17 +2234,6 @@ pub fn read_act_header(text: &str) -> Result<ActHeader, String> {
     }
     // Parse the typed header from the original text: Ordered<Profile> must
     // retain JSON insertion order, which serde_json::Value would sort.
-    for (key, allowed) in [
-        ("search_mode", &["oneply", "tree"][..]),
-        ("tree_leaf", &["blend", "terminal"][..]),
-        ("tree_dice", &["ev", "tray"][..]),
-    ] {
-        if let Some(v) = raw["knobs"].get(key).and_then(|v| v.as_str()) {
-            if !allowed.contains(&v) {
-                return Err(format!("{key} {v:?}: unknown setting (only {allowed:?} exist)"));
-            }
-        }
-    }
     let mut header: Header = serde_json::from_str(text).map_err(|e| format!("act header: {e}"))?;
     header.knobs.rules_epoch = record_rules_epoch(&raw["knobs"], &raw["prescreen"]);
     // The evolved-eval seam: variant 0 (today's frozen eval) and variant 1 (the
@@ -2389,22 +2249,8 @@ pub fn read_act_header(text: &str) -> Result<ActHeader, String> {
             header.knobs.eval_variant
         ));
     }
-    if header.knobs.tree_widen.is_nan() || header.knobs.tree_widen < 0.0 {
-        return Err(format!("tree_widen {}: must be >= 0 (0 opens every child first)", header.knobs.tree_widen));
-    }
-    if header.knobs.tree_puct.is_nan() || header.knobs.tree_puct < 0.0 {
-        return Err(format!("tree_puct {}: must be >= 0 (0 = off)", header.knobs.tree_puct));
-    }
     if header.knobs.deadline_us < 0 {
         return Err(format!("deadline_us {}: must be >= 0 (0 = off)", header.knobs.deadline_us));
-    }
-    if header.knobs.search_mode == SearchMode::Tree
-        && (header.knobs.tree_budget < 1 || header.knobs.tree_samples < 1 || header.knobs.tree_batch < 1)
-    {
-        return Err(format!(
-            "search_mode tree: tree_budget {}, tree_samples {}, tree_batch {} must all be >= 1",
-            header.knobs.tree_budget, header.knobs.tree_samples, header.knobs.tree_batch
-        ));
     }
     header_of(header).map_err(|e| format!("act header: {e}"))
 }
@@ -2486,7 +2332,6 @@ pub fn read_acts<R: BufRead>(reader: R, origin: &str) -> Result<ActCorpus, Strin
             statics: pa.statics,
             arbitration: pa.trace.arbitration,
             pick: pa.pick,
-            tree_completed: pa.trace.tree.map(|t| t.completed),
         });
     }
     Ok(ActCorpus { profiles, terrain, knobs, acts })
@@ -2511,7 +2356,7 @@ mod tests {
     }
 
     use super::{
-        read_act_header, record_rules_epoch, rule_on, MeleeReach, SearchMode, TreeDice, TreeLeaf, CURRENT_RULES_EPOCH, EPOCH_3_TABLE_RULES,
+        read_act_header, record_rules_epoch, rule_on, MeleeReach, CURRENT_RULES_EPOCH, EPOCH_3_TABLE_RULES,
         EPOCH_4_TABLE_RULES, EPOCH_5_TABLE_RULES, EPOCH_6_TABLE_RULES, EPOCH_7_TABLE_RULES, EPOCH_73_V36,
         EPOCH_74_CLIMB_COST, EPOCH_75_TABLE_FIXES, EPOCH_76_MOVE_FIXES, EPOCH_77_CHARGE_CAP, EPOCH_78_FLIER_CUT, EPOCH_79_EV_MOVED_ROUND, EPOCH_80_ROLLOUT_CUMBERSOME,
         EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF, EPOCH_82_IGNORE_BY_NAME, EPOCH_83_LONE_HERO_TARGET, EPOCH_84_IGNORE_GROUPS, EPOCH_85_INDIRECT_GATE,
@@ -2997,29 +2842,6 @@ mod tests {
     /// The evolved-eval seam's other RED proof — a header asking for a variant
     /// with no registered arm is refused HERE, before it can ever reach
     /// `score::score_hand_variant`'s `unreachable!` fallback.
-    #[test]
-    fn an_unknown_search_mode_is_refused_naming_the_key() {
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"search_mode":"maze"}}"#;
-        let err = read_act_header(head).expect_err("search_mode maze has no arm");
-        assert!(err.contains("search_mode"), "error should name the key: {err}");
-    }
-
-    #[test]
-    fn a_tree_header_with_a_zero_budget_is_refused() {
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"search_mode":"tree","tree_budget":0}}"#;
-        let err = read_act_header(head).expect_err("tree_budget 0 is no budget");
-        assert!(err.contains("tree_budget"), "error should name the key: {err}");
-    }
-
-    #[test]
-    fn absent_tree_knobs_parse_to_the_defaults() {
-        let head = r#"{"kind":"header","profiles":{},"knobs":{}}"#;
-        let k = read_act_header(head).expect("an empty knobs block parses").knobs;
-        assert_eq!((k.search_mode, k.tree_leaf, k.tree_dice), (SearchMode::OnePly, TreeLeaf::Blend, TreeDice::Ev));
-        assert_eq!((k.tree_budget, k.tree_samples, k.tree_batch), (128, 4, 8));
-        assert_eq!((k.tree_wall_ms, k.pool_wall_ms, k.deadline_us), (0, 0, 0));
-    }
-
     #[test]
     fn a_negative_deadline_is_refused_naming_the_key() {
         let head = r#"{"kind":"header","profiles":{},"knobs":{"deadline_us":-1}}"#;

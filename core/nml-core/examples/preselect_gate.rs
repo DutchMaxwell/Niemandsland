@@ -8,8 +8,7 @@
 //! score drift separately (float tolerance 1e-9 relative).
 //!
 //!   cargo run --release --example preselect_gate -- --games <dir>... [--max-games N] [--top-k 10]
-//!        [--horizon 3] [--shipped] [--leaf-opener-only] [--reply-by-net] [--reply-pool-cap K]
-//!        [--reply-menu-restricted] [--charge-path]
+//!        [--horizon 3] [--shipped] [--leaf-opener-only] [--charge-path]
 //!        [--out file.json] [--compare baseline.json]
 //!
 //! Timing: the planner runs with a never-hit `deadline_us` + `deadline_after_preselect`, which
@@ -37,9 +36,6 @@ fn main() {
     let mut all_targets = 0usize;
     let mut adv_obj = false;
     let mut charge_path = false;
-    let mut reply_net = false;
-    let mut reply_cap = 0i64;
-    let mut reply_menu = false;
     let mut leaf_opener = false;
     let mut i = 0;
     while i < args.len() {
@@ -60,9 +56,6 @@ fn main() {
             "--shipped" => shipped = true,
             "--adv-obj" => adv_obj = true,
             "--charge-path" => charge_path = true,
-            "--reply-by-net" => reply_net = true,
-            "--reply-pool-cap" => { i += 1; reply_cap = args[i].parse().unwrap(); }
-            "--reply-menu-restricted" => reply_menu = true,
             "--leaf-opener-only" => leaf_opener = true,
             "--all-targets" => { i += 1; all_targets = args[i].parse().unwrap(); }
             other => panic!("unknown arg {other}"),
@@ -100,9 +93,6 @@ fn main() {
         knobs.menu_all_targets = all_targets;
         knobs.menu_advance_obj_shoot = adv_obj;
         knobs.charge_needs_path = charge_path;
-        knobs.reply_by_net = reply_net;
-        knobs.reply_pool_cap = reply_cap;
-        knobs.reply_menu_restricted = reply_menu;
         knobs.leaf_opener_only = leaf_opener;
         knobs.deadline_us = 3_600_000_000;
         knobs.deadline_after_preselect = true;

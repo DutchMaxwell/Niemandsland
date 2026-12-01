@@ -21,8 +21,8 @@ use nml_core::io::{fold_ledger, los_positions, PlainLedger};
 use nml_core::state::{Bands, MoveBands, Roster};
 use nml_core::terrain::{CellParams, ContainerObb, Obb, PlainTerrain, Slab, TierGrid};
 use nml_core::{
-    Knobs, Marker, MeleeReach, Mods, Objective, Profile, ProfileDyn, Profiles, SearchMode, Sighting, State,
-    TreeDice, TreeLeaf, Weapon,
+    Knobs, Marker, MeleeReach, Mods, Objective, Profile, ProfileDyn, Profiles, Sighting, State,
+    Weapon,
 };
 
 /// The dynamic per-unit keys `BattleSim._UNIT_DYNAMIC` (battle_sim.gd:1247-1250)
@@ -1148,11 +1148,6 @@ pub fn knobs_of(d: &VarDictionary) -> Knobs {
         seat_mode: dint(d, "seat_mode", dflt.seat_mode),
         playout_margin: dnum(d, "playout_margin", dflt.playout_margin),
         playout_rich: d.get("playout_rich").map(|v| flag(&v)).unwrap_or(dflt.playout_rich),
-        reply_by_net: dflag(d, "reply_by_net"),
-        reply_top_k: dint(d, "reply_top_k", dflt.reply_top_k),
-        reply_horizon: dint(d, "reply_horizon", dflt.reply_horizon),
-        reply_pool_cap: dint(d, "reply_pool_cap", dflt.reply_pool_cap),
-        reply_menu_restricted: dflag(d, "reply_menu_restricted"),
         seam_cast: dflag(d, "seam_cast"),
         seam_spacing: dflag(d, "seam_spacing"),
         // NML-1073 M4-7. No recorder writes this key yet (ai_planner.gd:607
@@ -1318,26 +1313,6 @@ pub fn knobs_of(d: &VarDictionary) -> Knobs {
         // wrote the key before it, so an absent one answers `Knobs::default()` = 1
         // — the single RUSH every corpus carries.
         playout_rush_k: dint(d, "playout_rush_k", dflt.playout_rush_k as i64) as usize,
-        // Tree search knobs. Header-only, default OFF: an absent key answers
-        // `Knobs::default()` = today's one-ply search.
-        search_mode: match d.get("search_mode").map(|v| v.to_string()).as_deref() {
-            Some("tree") => SearchMode::Tree,
-            _ => dflt.search_mode,
-        },
-        tree_leaf: match d.get("tree_leaf").map(|v| v.to_string()).as_deref() {
-            Some("terminal") => TreeLeaf::Terminal,
-            _ => dflt.tree_leaf,
-        },
-        tree_dice: match d.get("tree_dice").map(|v| v.to_string()).as_deref() {
-            Some("tray") => TreeDice::Tray,
-            _ => dflt.tree_dice,
-        },
-        tree_budget: dint(d, "tree_budget", dflt.tree_budget),
-        tree_samples: dint(d, "tree_samples", dflt.tree_samples),
-        tree_batch: dint(d, "tree_batch", dflt.tree_batch),
-        tree_opp_batch: dint(d, "tree_opp_batch", dflt.tree_opp_batch),
-        tree_opp_shuffle: dint(d, "tree_opp_shuffle", dflt.tree_opp_shuffle),
-        tree_wall_ms: dint(d, "tree_wall_ms", dflt.tree_wall_ms),
         pool_wall_ms: dint(d, "pool_wall_ms", dflt.pool_wall_ms),
         deadline_us: dint(d, "deadline_us", dflt.deadline_us),
         // Stage-0 amendment A3, a lab knob: absent (every shipped header) = OFF.
@@ -1345,9 +1320,6 @@ pub fn knobs_of(d: &VarDictionary) -> Knobs {
             .get("deadline_after_preselect")
             .map(|v| flag(&v))
             .unwrap_or(dflt.deadline_after_preselect),
-        tree_widen: dnum(d, "tree_widen", dflt.tree_widen),
-        tree_puct: dnum(d, "tree_puct", dflt.tree_puct),
-        tree_opponent_own_leaf: dflag(d, "tree_opponent_own_leaf"),
         // grid-search step 9 — the grid-widening knobs. Header/lab only, default
         // OFF; nothing reads them yet (step 9b), so an absent key is
         // `Knobs::default()` = off and every pick stays byte-identical.
