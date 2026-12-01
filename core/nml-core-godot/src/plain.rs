@@ -1136,16 +1136,6 @@ pub fn knobs_of(d: &VarDictionary) -> Knobs {
     }
     Knobs {
         top_k: dint(d, "top_k", dflt.top_k),
-        horizon: dint(d, "horizon", dflt.horizon),
-        tail_cap_p1: dint(d, "tail_cap_p1", dflt.tail_cap_p1),
-        tail_cap_p2: dint(d, "tail_cap_p2", dflt.tail_cap_p2),
-        leaf_opener_only: dflag(d, "leaf_opener_only"),
-        imagined_round_end: d
-            .get("imagined_round_end")
-            .map(|v| flag(&v))
-            .unwrap_or(dflt.imagined_round_end),
-        depth_discount: dnum(d, "depth_discount", dflt.depth_discount),
-        seat_mode: dint(d, "seat_mode", dflt.seat_mode),
         playout_margin: dnum(d, "playout_margin", dflt.playout_margin),
         playout_rich: d.get("playout_rich").map(|v| flag(&v)).unwrap_or(dflt.playout_rich),
         seam_cast: dflag(d, "seam_cast"),
@@ -1222,7 +1212,6 @@ pub fn knobs_of(d: &VarDictionary) -> Knobs {
         dangerous_end_morale: d.get("dangerous_end_morale").map(|v| flag(&v))
             .unwrap_or(dflt.dangerous_end_morale),
         dangerous_replay: dflt.dangerous_replay, // G4R5 R1: replay gates only, never read from the game's dictionary
-        opener_by_finish: d.get("opener_by_finish").map(|v| flag(&v)).unwrap_or(dflt.opener_by_finish),
         no_end_threat: d.get("no_end_threat").map(|v| flag(&v)).unwrap_or(dflt.no_end_threat),
         fire_in_range_only: d.get("fire_in_range_only").map(|v| flag(&v)).unwrap_or(dflt.fire_in_range_only),
         hero_counts_in_size: d.get("hero_counts_in_size").map(|v| flag(&v)).unwrap_or(dflt.hero_counts_in_size),

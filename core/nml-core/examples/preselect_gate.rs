@@ -1,14 +1,14 @@
 //! Pick-identity gate + timing for the planner's candidate pre-selection (aifix preselect-speed lane).
 //!
 //! Replays every recorded decision position of the given game directories (`<dir>/acts.jsonl`)
-//! through `plan_with_rollout` at the SHIPPED grade (top_k 10, horizon 3 by default), and writes
+//! through `plan_with_rollout` at the SHIPPED grade (top_k 10 by default), and writes
 //! one record per act: the chosen unit/action, the ranked prefilter scores, the pool, the rollout
 //! values. `--compare <baseline.json>` re-reads such a file and exits non-zero when ANY pick
 //! differs (unit, action, pool, best index) — the RED of the lane — and reports the largest
 //! score drift separately (float tolerance 1e-9 relative).
 //!
 //!   cargo run --release --example preselect_gate -- --games <dir>... [--max-games N] [--top-k 10]
-//!        [--horizon 3] [--shipped] [--leaf-opener-only] [--charge-path]
+//!        [--shipped] [--charge-path]
 //!        [--out file.json] [--compare baseline.json]
 //!
 //! Timing: the planner runs with a never-hit `deadline_us` + `deadline_after_preselect`, which
@@ -31,12 +31,11 @@ fn pct(v: &mut [f64], q: f64) -> f64 {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (mut games, mut out, mut cmp): (Vec<PathBuf>, Option<String>, Option<String>) = (vec![], None, None);
-    let (mut max_games, mut top_k, mut horizon) = (usize::MAX, 10i64, 3i64);
+    let (mut max_games, mut top_k) = (usize::MAX, 10i64);
     let mut shipped = false;
     let mut all_targets = 0usize;
     let mut adv_obj = false;
     let mut charge_path = false;
-    let mut leaf_opener = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -52,11 +51,9 @@ fn main() {
             "--compare" => { i += 1; cmp = Some(args[i].clone()); }
             "--max-games" => { i += 1; max_games = args[i].parse().unwrap(); }
             "--top-k" => { i += 1; top_k = args[i].parse().unwrap(); }
-            "--horizon" => { i += 1; horizon = args[i].parse().unwrap(); }
             "--shipped" => shipped = true,
             "--adv-obj" => adv_obj = true,
             "--charge-path" => charge_path = true,
-            "--leaf-opener-only" => leaf_opener = true,
             "--all-targets" => { i += 1; all_targets = args[i].parse().unwrap(); }
             other => panic!("unknown arg {other}"),
         }
@@ -73,7 +70,6 @@ fn main() {
         let per_act = act_statics(&c, repo);
         let mut knobs = c.knobs;
         knobs.top_k = top_k;
-        knobs.horizon = horizon;
         if shipped {
             // The table's stamped seams (act_recorder.gd `_header_line`, E10 inventory): table movement and
             // route_root, wide menu, per-model sighting and sight lines, hero fold, the dangerous end test.
@@ -92,7 +88,6 @@ fn main() {
         knobs.menu_all_targets = all_targets;
         knobs.menu_advance_obj_shoot = adv_obj;
         knobs.charge_needs_path = charge_path;
-        knobs.leaf_opener_only = leaf_opener;
         knobs.deadline_us = 3_600_000_000;
         knobs.deadline_after_preselect = true;
         let name = g.file_name().unwrap().to_string_lossy().to_string();

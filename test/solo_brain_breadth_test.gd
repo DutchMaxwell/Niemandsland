@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## The shipped brain searches 128 candidates at horizon 3 (A/B of record): the preset field brain_breadth stamps top_k / horizon
+## The shipped brain searches 128 candidates (A/B of record): the preset field brain_breadth stamps top_k
 ## into the header the live core reads. Hand games and env 0 keep the core default.
 
 
@@ -56,7 +56,7 @@ func _knobs() -> Dictionary:
 
 
 func _on(k: Dictionary) -> bool:
-	return int(k.get("brain_breadth", 0)) == 128 and int(k.get("top_k", 0)) == 128 and int(k.get("horizon", 0)) == 3
+	return int(k.get("brain_breadth", 0)) == 128 and int(k.get("top_k", 0)) == 128
 
 
 func test_every_brain_preset_defaults_to_128() -> void:
@@ -71,7 +71,7 @@ func test_presets_without_brain_knobs_default_to_zero() -> void:
 	assert_bool(SoloDifficulty.for_grade("planner_v2").get("brain_breadth") == 0).is_true()
 
 
-func test_brain_wired_header_carries_top_k_128_and_horizon_3() -> void:
+func test_brain_wired_header_carries_top_k_128() -> void:
 	var solo := _brain_wired_solo()
 	solo._apply_aifix(SoloDifficulty.for_grade("planner_v0"))
 	assert_bool(_on(_knobs())).is_true()
@@ -97,7 +97,6 @@ func test_env_zero_turns_it_off_and_env_int_forces_it() -> void:
 	wired._apply_aifix(SoloDifficulty.for_grade("planner_v0"))
 	k = _knobs()
 	assert_int(int(k.get("top_k", 0))).is_equal(64)
-	assert_int(int(k.get("horizon", 0))).is_equal(3)
 
 
 func test_flagless_brain_preset_stamps_nothing() -> void:

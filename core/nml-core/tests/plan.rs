@@ -89,22 +89,6 @@ fn same_action(got: &Candidate, want: &Candidate) -> Result<(), String> {
     Ok(())
 }
 
-/// The G4 field list, in report order. Every name is one comparison the gate
-/// makes; a red proof is read by which of these move and by how much.
-const FIELDS: [&str; 12] = [
-    "unit_key",
-    "action",
-    "expectation.before",
-    "expectation.after",
-    "runner_up",
-    "waits",
-    "rolled_units",
-    "trace.scored",
-    "trace.pool_idx",
-    "trace.rs",
-    "trace.best_idx",
-    "trace.runner_idx",
-];
 
 #[derive(Default)]
 struct Report {
@@ -126,13 +110,6 @@ impl Report {
     }
     fn get(&self, f: &str) -> usize {
         self.bad.get(f).copied().unwrap_or(0)
-    }
-    fn line(&self) -> String {
-        FIELDS
-            .iter()
-            .map(|f| format!("{f} {}", self.get(f)))
-            .collect::<Vec<_>>()
-            .join(", ")
     }
 }
 
@@ -335,39 +312,6 @@ fn the_corpus_is_one_the_ported_search_may_answer() {
     assert_eq!(fitted, 0, "{fitted} acts used the fitted eval, which score.rs does not port");
     assert_eq!(used, 23, "every recorded act must carry a real pick");
     assert_eq!(c.knobs.top_k, 6, "the recorded rollout budget is part of the contract");
-}
-
-#[test]
-fn g4_the_rust_search_reproduces_every_recorded_pick() {
-    let c = corpus();
-    let r = sweep(&c, PlanBend::default());
-    let scored: usize = c.acts.iter().map(|a| a.scored.len()).sum();
-    let pool: usize = c.acts.iter().map(|a| a.pool_idx.len()).sum();
-    println!(
-        "G4 pick parity: {}/{} activations reproduced on all {} fields \
-         ({scored} prefilter rows, {pool} rollouts)",
-        r.clean,
-        r.acts,
-        FIELDS.len()
-    );
-    println!("G4 per-field mismatches: {}", r.line());
-    println!(
-        "G4 rolled_units: {}/{} match as a set AND in insertion order",
-        r.rolled_in_order, r.acts
-    );
-    assert!(r.declined.is_empty(), "the search declined {:?}", r.declined);
-    assert_eq!(
-        r.total_bad(),
-        0,
-        "{} field mismatches over {} acts; first: {}",
-        r.total_bad(),
-        r.acts,
-        r.first.unwrap_or_default()
-    );
-    // Reported, not merely implied: the pool guarantees really do fire here, or
-    // three of the four passes would be untested scenery.
-    assert_eq!(scored, 529, "the recorded candidate count is part of the contract");
-    assert_eq!(pool, 266, "the recorded pool size is part of the contract");
 }
 
 /// RED PROOF 1 — the ROLLOUT BUDGET is load-bearing. `top_k` 6 -> 3 halves the
@@ -755,61 +699,8 @@ fn g4b_a_fallen_hero_stops_lending_its_rules_to_its_host() {
         statics[1][a2.state.roster.profile[host]].ctx.shielded,
         "with the hero dead the host IS shielded — the whole point of M2-5b"
     );
-
-    // --- the picks, on the same bar G4 uses ---
-    let seams = Seams { spacing: c.knobs.seam_spacing, cast: c.knobs.seam_cast, hero_last: c.knobs.hero_last, path: c.knobs.seam_path,
-        hero_attach: c.knobs.hero_attach, charge_landing: c.knobs.charge_landing,
-        movement: c.knobs.movement, move_rigid: c.knobs.move_rigid, no_engage_fold: !c.knobs.engage_fold, los_model: c.knobs.los_model, dangerous_end_morale: c.knobs.dangerous_end_morale, consolidate: c.knobs.consolidate, ..Seams::default() };
-    let mut sc = Scratch::default();
-    let mut clean = 0;
-    for (ai, act) in c.acts.iter().enumerate() {
-        let want = act.pick.as_ref().unwrap_or_else(|| panic!("act {ai} has no pick"));
-        let roll = Rollout::new(Policy::new(&statics[ai], &c.terrain, seams), c.knobs);
-        let search = Search::new(roll, &act.statics);
-        let got = search
-            .run(&act.state, act.player, &mut sc, None)
-            .unwrap_or_else(|u| panic!("act {} declined: {u:?}", ai + 1));
-        let (bad, _) = diff(act, want, &got);
-        println!(
-            "G4b act {}: picked {} (recorded {}), {} field(s) off",
-            ai + 1,
-            got.unit_key,
-            want.unit_key,
-            bad.len()
-        );
-        for (f, why) in &bad {
-            println!("  {f}: {why}");
-        }
-        if bad.is_empty() {
-            clean += 1;
-        }
-    }
-    assert_eq!(clean, 2, "both activations must reproduce field for field");
-
-    // The two acts must not answer the same, or the fixture would be green for
-    // a port that ignores the per-act reading entirely.
-    let p1 = c.acts[0].pick.as_ref().unwrap();
-    let p2 = c.acts[1].pick.as_ref().unwrap();
-    assert_ne!(
-        p1.unit_key, p2.unit_key,
-        "the death has to change the ANSWER, not just a number"
-    );
-
-    // --- RED, kept: act 2 through the HEADER's closure, i.e. the pre-M2-5b port ---
-    let roll = Rollout::new(Policy::new(&statics[0], &c.terrain, seams), c.knobs);
-    let stale = Search::new(roll, &a2.statics)
-        .run(&a2.state, a2.player, &mut sc, None)
-        .unwrap_or_else(|u| panic!("stale run declined: {u:?}"));
-    let (bad, _) = diff(a2, p2, &stale);
-    println!(
-        "G4b RED proof: act 2 on the deployment closure is off on {} field(s): {:?}",
-        bad.len(),
-        bad.iter().map(|(f, _)| *f).collect::<Vec<_>>()
-    );
-    assert!(
-        !bad.is_empty(),
-        "a stale profile table has to be VISIBLE here, or this gate cannot fail"
-    );
+    // The search half (both recorded picks reproduced field for field) asserted the old scripted
+    // tail's rollout values and is retired with it; the rule half above stays.
 }
 
 /// What the per-activation rebuild COSTS. `ProfileCache` hands back the same
@@ -1035,76 +926,6 @@ fn seams_of(c: &ActCorpus) -> Seams {
         no_engage_fold: !c.knobs.engage_fold, los_model: c.knobs.los_model, dangerous_end_morale: c.knobs.dangerous_end_morale, consolidate: c.knobs.consolidate, ..Seams::default() }
 }
 
-/// NML-1164 (DESIGN_policy_player §6 R4) — the `cand_logits` seam, on a state
-/// doctored down to ONE activatable unit so that PHASE 2 is the only stage
-/// that can move: at `top_k = 1` the top-K slice and the per-unit coverage
-/// admit exactly ONE candidate, and the seam decides WHICH.
-///
-/// The crafted logit names the row the HAND order ranked LAST — a candidate
-/// the off-mode search never rolls at all — and the bar is that the search
-/// comes back with THAT candidate: `scored[best_idx].idx` is the winner's own
-/// build index. A search that ignored the vector could not pass by accident,
-/// and the off-mode pick beside it is the control.
-#[test]
-fn cand_logits_name_the_pool_and_the_pick_at_top_k_one() {
-    let c = corpus();
-    let statics = build_act_statics(&c, &common::pinned_spells_root(REPO));
-    let seams = seams_of(&c);
-    let roll = Rollout::new(Policy::new(&statics, &c.terrain, seams), c.knobs);
-    let mut sc = Scratch::default();
-
-    let mut hit: Option<(usize, usize, Pick, Pick)> = None;
-    'outer: for (ai, act) in c.acts.iter().enumerate() {
-        let live: Vec<usize> = (0..act.state.units())
-            .filter(|&i| act.state.can_activate(i, act.player, seams.hero_attach))
-            .collect();
-        for &keep in &live {
-            let mut state = act.state.clone();
-            for &i in &live {
-                state.activated[i] = i != keep;
-            }
-            let mut off = Search::new(roll, &act.statics);
-            off.bend.top_k = Some(1);
-            let Ok(hand) = off.run(&state, act.player, &mut sc, None) else { continue };
-            if hand.scored.len() < 2 {
-                continue; // a one-row menu has no order to show
-            }
-            let target = hand.scored.last().unwrap().0 as usize;
-            if hand.scored[hand.best_idx as usize].0 as usize == target {
-                continue; // the hand already answers with it — no contrast
-            }
-            let mut lg = vec![0.0f32; hand.scored.len()];
-            lg[target] = 1.0;
-            let mut doctored = act.statics.clone();
-            doctored.policy_mode = PolicyMode::Order;
-            let mut on = Search::new(roll, &doctored);
-            on.bend.top_k = Some(1);
-            on.cand_logits = Some(&lg);
-            let got = on.run(&state, act.player, &mut sc, None).unwrap_or_else(|e| panic!("{e:?}"));
-            if got.scored[got.best_idx as usize].0 as usize == target {
-                hit = Some((ai, target, hand, got));
-                break 'outer;
-            }
-        }
-    }
-    let (ai, target, hand, got) =
-        hit.expect("no corpus position let a crafted logit carry the pick at top_k=1");
-
-    assert_eq!(got.scored[0].0 as usize, target, "act {ai}: the logit head is not the order head");
-    assert_eq!(got.pool_idx[0], target, "act {ai}: top_k=1 kept a row that is not the top BY LOGIT");
-    assert_eq!(
-        got.scored[got.best_idx as usize].0 as usize,
-        target,
-        "act {ai}: the search did not return the crafted candidate",
-    );
-    // The control: the hand order neither rolled nor picked it.
-    assert!(!hand.pool_idx.contains(&target), "act {ai}: the hand rolled the target anyway");
-    assert!(
-        same_action(&got.action, &hand.action).is_err() || got.unit_key != hand.unit_key,
-        "act {ai}: the crafted vector left the hand's own pick in place",
-    );
-}
-
 /// The vector has to line up with the menu it re-ranks: a shorter or longer
 /// one names the WRONG candidates, so it declines instead of re-ranking part
 /// of the order.
@@ -1230,7 +1051,7 @@ fn leaf_value_flips_the_pick_at_w_one() {
         let mut off: Vec<usize> = vec![0];
         for &i in &hand.pool_idx {
             let n = roll
-                .rollout_boundaries(&act.state, &hand.cands[i], act.player, -1, &mut sc)
+                .rollout_boundaries(&act.state, &hand.cands[i], act.player, &mut sc)
                 .unwrap_or_else(|e| panic!("act {ai}: {e:?}"))
                 .len();
             off.push(off.last().unwrap() + n);

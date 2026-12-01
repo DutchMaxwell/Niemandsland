@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
-## The shipped brain's games stamp leaf_opener_only (search A/B +5.74 pts, faster) as its own header knob. Hand games (no brain) and
-## presets without the flag stamp nothing for it.
+## The core's search always stops a root rollout right after the opener (search A/B +5.74 pts, faster), so no header
+## carries leaf_opener_only any more - brain wired or not, whatever the preset or NML_LEAF_OPENER says.
 
 
 func after_test() -> void:
@@ -58,36 +58,15 @@ func _has_leaf(k: Dictionary) -> bool:
 	return k.has("leaf_opener_only")
 
 
-func test_brain_wired_planner_v0_stamps_leaf_opener_only() -> void:
-	var solo := _brain_wired_solo()
-	var diff := SoloDifficulty.for_grade("planner_v0")
-	solo._apply_aifix(diff)
-	assert_bool(bool(_knobs().get("leaf_opener_only", false))).is_true()
-
-
-func test_no_brain_omits_the_key() -> void:
-	BattleSim._core_env = 0   # P4.D-66: pinned to the GDScript AI; with the core up the shipped brain and the Rust search decide
-	var solo: SoloController = auto_free(SoloController.new())
-	solo._apply_aifix(SoloDifficulty.for_grade("planner_v0"))
-	assert_bool(_has_leaf(_knobs())).is_false()
-
-
-func test_the_env_switch_forces_the_stamp_either_way() -> void:
+func test_no_header_stamps_leaf_opener_only() -> void:
 	var wired := _brain_wired_solo()
-	OS.set_environment("NML_LEAF_OPENER", "0")
 	wired._apply_aifix(SoloDifficulty.for_grade("planner_v0"))
-	assert_bool(_has_leaf(_knobs())).is_false()
-	BattleSim._core_env = -1
-	var bare: SoloController = auto_free(SoloController.new())
+	assert_bool(_has_leaf(_knobs())).override_failure_message("brain wired").is_false()
 	OS.set_environment("NML_LEAF_OPENER", "1")
-	bare._apply_aifix(SoloDifficulty.for_grade("planner_v0"))
-	assert_bool(bool(_knobs().get("leaf_opener_only", false))).is_true()
-
-
-func test_nachtmahr_preset_stamps_nothing_even_with_the_brain() -> void:
-	var solo := _brain_wired_solo()
-	solo._apply_aifix(SoloDifficulty.for_grade("nachtmahr"))
-	assert_bool(_has_leaf(_knobs())).is_false()
+	wired._apply_aifix(SoloDifficulty.for_grade("planner_v0"))
+	assert_bool(_has_leaf(_knobs())).override_failure_message("env forced on").is_false()
+	wired._apply_aifix(SoloDifficulty.for_grade("nachtmahr"))
+	assert_bool(_has_leaf(_knobs())).override_failure_message("nachtmahr").is_false()
 
 
 func test_the_existing_brain_stamp_is_unchanged() -> void:

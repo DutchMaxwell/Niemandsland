@@ -33,7 +33,7 @@ use crate::rules::has_special_rule;
 use crate::terrain::Terrain;
 use crate::mission::{apply_carry_step, apply_destroy_step, playout_seize, sync_carried_positions, vp_of, vp_score_round};
 use crate::rng::GodotRng;
-use crate::playout::{other_player, Policy};
+use crate::playout::Policy;
 use crate::score::{score_with, score_with_variant, NO_INCOMING};
 use crate::sim::{reply_threat_opts, Scratch, Unsupported, DEFAULT_BASE_RADIUS_M};
 use crate::state::State;
@@ -47,91 +47,6 @@ pub const ROLLOUT_HORIZON_ROUNDS: i64 = 2;
 pub const DEPTH_DISCOUNT: f64 = DISCOUNT;
 /// `GameUnit.CASTER_POINTS_CAP` game_unit.gd:56.
 pub const CASTER_POINTS_CAP: i64 = 6;
-
-/// WHY a rollout stopped. Not part of the GDScript (which returns the boundary
-/// array alone), but the array cannot tell the four apart, and a gate that
-/// cannot see how many of its rollouts hit the GUARD is measuring an unknown
-/// mixture of the rule path and a logic error.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Stop {
-    /// `rounds_left <= 0` — the horizon was played out in full.
-    Horizon,
-    /// `cur.round >= cur.rounds_total` — the imagined game ended first.
-    GameEnd,
-    /// SPEED L2's per-seat activation cap truncated the rollout mid-round —
-    /// or `Knobs::leaf_opener_only` stopped it right after the opener.
-    TailCap,
-    /// The `(units + 2) * rounds_left` backstop ran out: a logic error in the
-    /// policy, never the rule path.
-    Guard,
-}
-
-/// PRIMITIVE "Pass Turn", wave 4 — its only book user is `Delayed Action`:
-/// "Once per round, if your opponent has more units left to activate than you,
-/// then this model's unit may pass its turn instead of activating (may still be
-/// activated later)." The table has shipped it since wave 5
-/// (`SoloController.delayed_action_*`, solo_controller.gd:7919-8114, applied by
-/// `main._solo_pass_turn` :1499); this is the same step in the core's own
-/// alternation, which until now could only ever SPEND an activation.
-///
-/// The carrier that should pass, or `None`. Both guards the table names are
-/// here, and they are what makes the step terminate:
-///   (a) STRICTLY more (`delayed_action_surplus` :7959). The condition is
-///       antisymmetric — `opp > own` for one side is `own >= opp` for the
-///       other — so it can never hold for both sides at once and two carriers
-///       cannot pass at each other forever.
-///   (b) ONCE PER ROUND, per CARRIER UNIT ("this model's unit", ruling 2 at
-///       :7943). A carrier already stamped in this round activates instead, so
-///       at most one pass per carrier per round exists at all.
-///
-/// TWO DECLARED SIMPLIFICATIONS, in the `second_wind_candidate` manner (never
-/// silent):
-///   * WHICH carrier. The table picks its most valuable un-activated unit when
-///     that unit carries the rule (`delayed_action_pass_choice` :8085, worth =
-///     points); this bookkeeping layer has no points and picks by `alive`, the
-///     same stand-in block B8 declared for `_plan_ev_of`.
-///   * WHETHER to pass. The table only passes when the prize stands inside an
-///     un-committed enemy's reach (`delayed_action_threatened` :8118 plus
-///     `_has_los`); the greedy playout passes whenever the RULE's own condition
-///     stands. The book text carries no threat clause — that half is the AI's
-///     taste, not the rule — so this is the rule minus a heuristic.
-///
-/// Symmetric by construction: the core has no `ai_slot`/`human_slot` split, so
-/// the step applies to whichever side holds the turn (the block-B8 FIRE GATE
-/// note, sim.rs).
-pub(crate) fn delayed_action_passer(
-    statics: &[UnitStatic],
-    state: &State,
-    player: i64,
-    seams: Seams,
-) -> Option<usize> {
-    if !rule_on(seams.rules_epoch, EPOCH_7_TABLE_RULES) {
-        return None;
-    }
-    let foe = other_player(state, player);
-    if foe == player {
-        return None; // one-sided state: nobody to hand the turn to
-    }
-    let (mut own, mut opp) = (0i64, 0i64);
-    let mut best: Option<(usize, i64)> = None;
-    for i in 0..state.units() {
-        if state.can_activate(i, player, seams.hero_attach) {
-            own += 1;
-            if statics[state.roster.profile[i]].delayed_action_active
-                && state.delayed_action_round[i] != state.round
-                && best.is_none_or(|(_, v)| state.alive[i] > v)
-            {
-                best = Some((i, state.alive[i]));
-            }
-        } else if state.can_activate(i, foe, seams.hero_attach) {
-            opp += 1;
-        }
-    }
-    if opp <= own {
-        return None; // guard (a): equality refuses, and that IS the guard
-    }
-    best.map(|(i, _)| i)
-}
 
 /// PRIMITIVE "Coordinate", wave 4 — an ACTIVATION-ORDER effect, not a stat
 /// change (`main.gd:7954` classifies it exactly so): "At the end of this unit's
@@ -230,41 +145,6 @@ impl<'a> Rollout<'a> {
         self.policy.statics
     }
 
-    /// `AiPlanner.horizon` ai_planner.gd:284-288 — the recorded knob already IS
-    /// the resolved value (`clampi(int(NML_HORIZON), 1, 3)` or the const); a
-    /// corpus that carries no knob at all answers with the const.
-    pub fn horizon(&self) -> i64 {
-        if self.knobs.horizon > 0 {
-            self.knobs.horizon
-        } else {
-            ROLLOUT_HORIZON_ROUNDS
-        }
-    }
-
-    /// `AiPlanner.depth_discount` ai_planner.gd:409-418 — the env override is
-    /// accepted only inside (0.0, 1.0]; anything else keeps the const, and the
-    /// same validation runs here so a junk knob cannot silently reshape a blend.
-    pub fn depth_discount(&self) -> f64 {
-        let dd = self.knobs.depth_discount;
-        if dd > 0.0 && dd <= 1.0 {
-            dd
-        } else {
-            DEPTH_DISCOUNT
-        }
-    }
-
-    /// `AiPlanner._tail_cap_for` ai_planner.gd:325-333 — SPEED L2's per-seat cap
-    /// on simulated activations. 0 = off, and the header records only seats 1
-    /// and 2 (`NML_PLAYOUT_TAIL_CAP_P1/P2`), so any other seat id is uncapped —
-    /// which is what an unset env var answers for it too.
-    pub fn tail_cap_for(&self, me: i64) -> i64 {
-        match me {
-            1 => self.knobs.tail_cap_p1.max(0),
-            2 => self.knobs.tail_cap_p2.max(0),
-            _ => 0,
-        }
-    }
-
     /// Coordinate's own step: the activation `acted` just spent hands the turn
     /// on to a friend in reach, IMMEDIATELY, off the same side's turn. `true`
     /// when one fired.
@@ -315,139 +195,22 @@ impl<'a> Rollout<'a> {
         Ok(true)
     }
 
-    /// `AiPlanner.rollout_boundaries` ai_planner.gd:365-397 — the state at every
-    /// round boundary of the horizon (index 0 = end of the CURRENT round, last =
-    /// the horizon end). `horizon_rounds <= 0` takes the knob.
+    /// The leaf of one root candidate: the state right after the opener — the candidate's own
+    /// activation (`resolve_root`) and its Coordinate hand-off — priced as it stands, mid-round, with
+    /// no scripted reply, no scripted tail and no round-end bookkeeping. One state, so the blend is
+    /// that state's score. (The shipped search; the scripted tail it replaced is gone.)
     pub fn rollout_boundaries(
         &self,
         state: &State,
         first_action: &Candidate,
         me: i64,
-        horizon_rounds: i64,
         sc: &mut Scratch,
     ) -> Result<Vec<State>, Unsupported> {
-        Ok(self.rollout_traced(state, first_action, me, horizon_rounds, sc)?.0)
-    }
-
-    /// The same rollout, reporting WHY it stopped — see `Stop`.
-    pub fn rollout_traced(
-        &self,
-        state: &State,
-        first_action: &Candidate,
-        me: i64,
-        horizon_rounds: i64,
-        sc: &mut Scratch,
-    ) -> Result<(Vec<State>, Stop), Unsupported> {
-        let horizon_rounds = if horizon_rounds <= 0 { self.horizon() } else { horizon_rounds };
-        let mut out: Vec<State> = Vec::new();
         let mut cur = self.policy.resolve_root(state, first_action)?;
         // The OPENER is an activation like any other, so its own end is a
-        // Coordinate trigger like any other. Skipping it here would make the
-        // rule invisible to exactly the pick the search is pricing.
+        // Coordinate trigger like any other.
         self.coordinate_hand_off(&mut cur, first_action, me, sc)?;
-        // Opponent-model diagnosis (c), `Knobs::leaf_opener_only` (default off): the leaf IS the
-        // post-opener state — no scripted reply, no scripted tail. Priced as it stands, mid-round, with
-        // no round-end bookkeeping (the tail-cap reading, NML-1051), by the blend + net leaf as ever.
-        if self.knobs.leaf_opener_only {
-            out.push(cur);
-            return Ok((out, Stop::TailCap));
-        }
-        let mut turn = other_player(state, me);
-        let mut rounds_left = horizon_rounds.max(1);
-        // Evaluated ONCE, on the OPENING state's unit count and the OPENING
-        // rounds_left — it is a backstop against a policy that never goes dry,
-        // not a per-round budget.
-        let mut guard: i64 = (state.units() as i64 + 2) * rounds_left;
-        // Wave 4 — the backstop above is sized for ACTIVATIONS alone, and a
-        // pass spends a loop turn without spending one. A carrier-rich army
-        // would therefore hit `Stop::Guard` ("a logic error, never the rule
-        // path") ON the rule path. Guard (b) caps the passes of a round at one
-        // per carrier, so `units` per round is the exact headroom — added
-        // inside the epoch gate, so an `rules_epoch < 7` record keeps the
-        // byte-identical budget it replays with today.
-        if rule_on(self.policy.seams.rules_epoch, EPOCH_7_TABLE_RULES) {
-            guard += state.units() as i64 * rounds_left;
-        }
-        let tail_cap = self.tail_cap_for(me);
-        let mut steps: i64 = 0;
-        while guard > 0 {
-            guard -= 1;
-            // "Pass Turn" — the acting side DECLINES instead of activating. The
-            // stamp is the only thing that moves: no unit is marked activated,
-            // which is the rule's own last clause ("may still be activated
-            // later"). `steps` is untouched too — a pass is not an activation,
-            // so it must not eat the seat's tail-cap budget.
-            if let Some(pi) = delayed_action_passer(self.statics(), &cur, turn, self.policy.seams) {
-                cur.delayed_action_round[pi] = cur.round;
-                turn = other_player(&cur, turn);
-                continue;
-            }
-            if tail_cap > 0 && steps >= tail_cap {
-                // Truncated MID-ROUND: priced as it stands, with NO round-end
-                // bookkeeping at all (NML-1051) — no seize, no destroy step, no VP.
-                out.push(cur);
-                return Ok((out, Stop::TailCap));
-            }
-            steps += 1;
-            // R9: our OWN side steps danger-aware (rich leaf), the imagined
-            // opponent greedily (cheap leaf).
-            let mut a = self.policy.policy_step(&cur, turn, turn == me, sc)?;
-            if a.is_none() {
-                turn = other_player(&cur, turn);
-                a = self.policy.policy_step(&cur, turn, turn == me, sc)?;
-                if a.is_none() {
-                    // BOTH sides dry: the round is over.
-                    if self.knobs.imagined_round_end {
-                        imagined_round_end(&mut cur); // book the end, THEN snapshot
-                    }
-                    // The snapshot must be frozen: the walker keeps mutating
-                    // `cur` through the next round, and a shared reference would
-                    // rewrite this boundary. GDScript freezes it the other way
-                    // round (it keeps the reference and rebinds `cur` to a fresh
-                    // `clone_state`); the two are the same deep copy.
-                    out.push(cur.clone());
-                    rounds_left -= 1;
-                    if rounds_left <= 0 {
-                        return Ok((out, Stop::Horizon));
-                    }
-                    if cur.round >= cur.rounds_total {
-                        return Ok((out, Stop::GameEnd));
-                    }
-                    let first_dry = self.knobs.opener_by_finish.then(|| other_player(&cur, turn));
-                    turn = cross_round(self.statics(), &mut cur, first_dry);
-                    // Wave 4 — the Reinforcement beat sits at the ROUND START,
-                    // after `cross_round`'s refresh exactly as the table runs
-                    // it after its own round reset (main.gd:10174-10191). It
-                    // does not touch `turn`: arriving and withdrawing are
-                    // deployment, not activations, so the opener the round
-                    // count just decided still opens.
-                    reinforcement_round_start(
-                        self.statics(),
-                        self.policy.terrain,
-                        self.policy.seams,
-                        &mut cur,
-                    );
-                    spawn_round_start(self.statics(), self.policy.terrain, self.policy.seams, &mut cur);
-                    // D10b: the VIP marker walks at the round START, before the opener acts.
-                    let before = cur.objectives.clone();
-                    crate::mission::apply_marker_move(&mut cur, self.policy.terrain.board_in()[1]);
-                    crate::sim::settle_objectives(self.policy.terrain, &mut cur.objectives, &before, self.policy.seams.rules_epoch);
-                    continue;
-                }
-            }
-            let a = a.expect("the dry branch returns above");
-            cur = self.policy.resolve(&cur, &a)?;
-            // Coordinate: the extra activation rides the SAME turn, so the
-            // alternation below still flips exactly once. It IS an activation
-            // (unlike Delayed Action's pass), so it spends a `steps` of the
-            // seat's tail-cap budget.
-            if self.coordinate_hand_off(&mut cur, &a, me, sc)? {
-                steps += 1;
-            }
-            turn = other_player(&cur, turn);
-        }
-        out.push(cur); // guard backstop only — a logic error, never the rule path
-        Ok((out, Stop::Guard))
+        Ok(vec![cur])
     }
 
     /// The reply volley a boundary is priced with. Knob `no_end_threat` (aifix
@@ -460,63 +223,25 @@ impl<'a> Rollout<'a> {
         reply_threat_opts(self.statics(), end, player, self.policy.seams.reply_opts())
     }
 
-    /// `AiPlanner._blend_score` ai_planner.gd:439-452 — the rollout's boundaries
-    /// priced as ONE number. `opener_seat` is the per-pick static
-    /// (`AiPlanner.opener_seat`), which the act corpus records per activation.
-    ///
-    /// Mode 0 (today's default, promoted by the U-wave's 240 mirrored pairs):
-    /// both seats take the geometric discount. Mode 1 lets the OPENER vote with
-    /// the last boundary alone, mode 2 swaps which seat gets which.
-    pub fn blend_score(&self, ends: &[State], player: i64, opener_seat: bool) -> f64 {
-        self.blend_score_leaf(ends, player, opener_seat, &[], 0.0)
+    /// The leaf's hand score: the LAST state of `ends` (the rollout hands back exactly one, the
+    /// post-opener state) priced by the shipped eval with its reply threat.
+    pub fn blend_score(&self, ends: &[State], player: i64) -> f64 {
+        self.blend_score_leaf(ends, player, &[], 0.0)
     }
 
-    /// NML-1165 R4 (DESIGN_value_net §7 "L2 leaf blend") — `blend_score` with a
-    /// LEARNED value added at the leaf: every boundary is priced
-    /// `hand + w * vals[k]` before the seat mode or the geometric discount
-    /// folds it, so the net moves the number the pick is made on rather than
-    /// the order it is made in. `vals` is index-parallel to `ends` and may be
-    /// LONGER — the caller hands out one activation's whole leaf batch from
-    /// this rollout's offset on, and only the first `ends.len()` are read.
+    /// NML-1165 R4 (DESIGN_value_net §7 "L2 leaf blend") — `blend_score` with a LEARNED value
+    /// added at the leaf: `hand + w * vals[k]`, `k` the leaf's index in `ends`. `vals` may be
+    /// LONGER — the caller hands out one activation's whole leaf batch from this rollout's offset on.
     ///
-    /// An EMPTY `vals` takes the hand score UNTOUCHED — not `+ 0.0 * v`, which
-    /// would still round-trip the sum through an addition and turn a `-0.0`
-    /// leaf into `+0.0`. That is what makes the default byte-identical.
-    pub fn blend_score_leaf(&self, ends: &[State], player: i64, opener_seat: bool,
-                            vals: &[f64], w: f64) -> f64 {
-        let leaf = |k: usize, s: f64| if vals.is_empty() { s } else { s + w * vals[k] };
-        let mode = self.knobs.seat_mode;
-        // The evolved-eval seam's read site: `Knobs::eval_variant` (default 0,
-        // today's frozen eval) picks which `score::score_hand_variant` arm
-        // every taste read below plays.
-        let variant = self.knobs.eval_variant;
-        // afpoints P1 — `strength_by_points` weights the presence term of
-        // WHICHEVER arm is selected (it composes, it does not pick arm 5).
-        let by_points = self.knobs.strength_by_points;
-        if (mode == 1 && opener_seat) || (mode == 2 && !opener_seat) {
-            let last = &ends[ends.len() - 1];
-            let incoming = self.end_threat(last, player);
-            let s = score_with_variant(last, self.statics(), player, &incoming, self.policy.fit, variant, by_points);
-            return leaf(ends.len() - 1, s);
-        }
-        let dd = self.depth_discount();
-        let mut total = 0.0f64;
-        let mut weights = 0.0f64;
-        // REPEATED MULTIPLY, not `dd.powi(k)`: at dd = 0.5 the two agree to the
-        // bit, at any other discount they do not, and the blend is a ratio of
-        // two sums where that difference survives.
-        // Named `dw`, not `w`: the LEARNED blend weight is the parameter `w`,
-        // and a shadowed name here would make the closure above read as if it
-        // saw the discount.
-        let mut dw = 1.0f64;
-        for (k, end) in ends.iter().enumerate() {
-            let incoming = self.end_threat(end, player);
-            let s = score_with_variant(end, self.statics(), player, &incoming, self.policy.fit, variant, by_points);
-            total += dw * leaf(k, s);
-            weights += dw;
-            dw *= dd;
-        }
-        total / weights
+    /// An EMPTY `vals` takes the hand score UNTOUCHED — not `+ 0.0 * v`, which would still
+    /// round-trip the sum through an addition and turn a `-0.0` leaf into `+0.0`.
+    pub fn blend_score_leaf(&self, ends: &[State], player: i64, vals: &[f64], w: f64) -> f64 {
+        let k = ends.len() - 1;
+        let last = &ends[k];
+        let incoming = self.end_threat(last, player);
+        let s = score_with_variant(last, self.statics(), player, &incoming, self.policy.fit,
+                                   self.knobs.eval_variant, self.knobs.strength_by_points);
+        if vals.is_empty() { s } else { s + w * vals[k] }
     }
 }
 

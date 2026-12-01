@@ -665,28 +665,3 @@ use std::rc::Rc;
         }
     }
 
-    /// 14. THE WIRING, not the rule: the beat has to run at the core's REAL
-    ///     round boundary, not only where a test calls it. RED: leave
-    ///     `spawn_round_start` out of `rollout_traced` and this is the only test
-    ///     that notices.
-    #[test]
-    fn the_round_boundary_runs_the_beat() {
-        let (st, statics) = line(CURRENT_RULES_EPOCH);
-        let board = empty_board();
-        let i = idx(&st, "p1_0_a");
-        let roll = Rollout::new(
-            Policy::new(&statics, &board, seams_at(CURRENT_RULES_EPOCH)),
-            Knobs::default(),
-        );
-        let mut sc = Scratch::default();
-        let (ends, _stop) = roll
-            .rollout_traced(&st, &Candidate::hold("p2_0_b"), 2, 2, &mut sc)
-            .expect("the rollout resolves");
-        let end = ends.last().expect("a boundary state");
-        assert!(end.round > st.round, "the rollout crossed a round boundary at all");
-        assert_eq!(end.units(), 3, "the standing carrier spawned a copy at the boundary");
-        assert!(end.reinforcement_used[i], "the once-per-game latch spent");
-        assert!(!end.dormant[i], "the carrier still stands — nothing was withdrawn");
-        let j = idx(end, "spawn:p1_0_a:Spawn(Rat Swarm [2])");
-        assert_eq!(end.alive[j], 2, "a full-strength copy of the TEMPLATE stands");
-    }

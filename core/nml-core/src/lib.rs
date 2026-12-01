@@ -92,7 +92,7 @@ pub use plan::{
     PlanBend, ScoredRow, Search,
 };
 pub use playout::{other_player, Policy};
-pub use rollout::{cross_round, imagined_round_end, Rollout, Stop};
+pub use rollout::{cross_round, imagined_round_end, Rollout};
 pub use rows::{
     board_row_indices, features, neutral_defender, snappedf, Cell, RowEncoder, RowVocab,
     EV_REF_DIST_IN, FEATURE_KEYS, FLAG_RULES, LEGACY_VOCAB_VERSION, NO_RESERVES,

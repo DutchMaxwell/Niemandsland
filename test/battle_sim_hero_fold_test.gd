@@ -149,8 +149,7 @@ func test_the_header_stamps_the_engage_fold_and_cond_ap() -> void:
 	assert_bool(bool(knobs_on["engage_fold"])).is_true()
 	assert_bool(bool(knobs_on["cond_ap"])).is_true()
 	# ADDITIVE ONLY: every key the header carried before these two is still there.
-	for k in ["top_k", "horizon", "tail_cap_p1", "tail_cap_p2", "imagined_round_end",
-			"depth_discount", "seat_mode", "playout_margin", "playout_rich", "seam_cast",
+	for k in ["top_k", "playout_margin", "playout_rich", "seam_cast",
 			"seam_spacing", "hero_attach", "dice"]:
 		assert_bool(knobs_on.has(k)) \
 			.override_failure_message("header knob '%s' vanished" % k).is_true()
