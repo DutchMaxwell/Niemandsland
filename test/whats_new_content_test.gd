@@ -26,7 +26,8 @@ func test_seen_version_survives_restart_and_new_version_is_unseen() -> void:
 	assert_int(restarted.mark_seen(STATE)).is_equal(OK)
 	assert_bool(content.should_show(STATE)).is_false()
 
-## The game is English only: no German block, and the chrome ignores the OS locale (red on main: a "de" block).
+## The game is English only: no German block, and the chrome ignores the OS locale
+## (red on main: a "de" block).
 func test_english_cards_have_two_sentences_and_no_german_block() -> void:
 	assert_bool(FileAccess.file_exists(SCRIPT)).is_true()
 	if not FileAccess.file_exists(SCRIPT):
