@@ -7,4 +7,4 @@ extends GdUnitTestSuite
 
 func test_en_controller_string_no_longer_carries_the_placeholder() -> void:
 	var menu_script = load("res://scripts/privacy/privacy_menu.gd")
-	assert_str(menu_script.text_for("en", "controller")).not_contains("to be published")
+	assert_str(menu_script.text_for("controller")).not_contains("to be published")

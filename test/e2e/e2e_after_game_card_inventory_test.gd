@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## E2E — the after-game card "Share this game?", row 27 of the UI inventory (uimenus step 9). Keep private
-## (default focus), Preview, Save locally, the status line, Esc = keep private, EN / DE words, no Share
+## (default focus), Preview, Save locally, the status line, Esc = keep private, English words, no Share
 ## button and no network node. privacy_consent_m10_test.gd pins the consent and export bytes; this suite pins
 ## the card itself. test_inventory_check_names_a_removed_control proves the presence check can fail.
 
@@ -65,10 +65,16 @@ func test_every_control_is_on_the_card_and_keep_private_has_focus() -> void:
 		assert_bool((n as Button).text.contains("Share")).is_false()
 
 
-func test_words_come_in_english_and_german() -> void:
-	assert_str(AfterGameCard.text_for("en_US", "card_title")).is_equal("Share this game?")
-	assert_str(AfterGameCard.text_for("de_DE", "save_locally")).is_equal("Lokal speichern")
-	assert_str(AfterGameCard.text_for("de", "keep_private")).is_equal("Privat behalten")
+## English only (maintainer decision 01.12.): a German OS locale still gets the English card
+## (red on main: "Privat behalten" / "Vorschau" / "Lokal speichern").
+func test_a_german_locale_still_gets_the_english_card() -> void:
+	TranslationServer.set_locale("de_DE")
+	var card := AfterGameCard.new()
+	add_child(card)
+	var texts: Array = card.find_children("*", "Button", true, false).map(func(n: Node) -> String: return (n as Button).text)
+	card.free()
+	for w: String in WORDS:
+		assert_bool(texts.has(w)).override_failure_message("card buttons: %s" % str(texts)).is_true()
 
 
 func test_keep_private_and_escape_hide_the_card_and_write_nothing() -> void:
