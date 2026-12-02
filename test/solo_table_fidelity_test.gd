@@ -1,5 +1,6 @@
 extends GdUnitTestSuite
-## The table_fidelity preset flag stamps the six rule-fidelity knobs into the header the live core reads, brain or hand.
+## The table_fidelity preset flag stamps only its own marker now: the six rule-fidelity rules are always on in the core,
+## so no header carries them, brain or hand.
 
 
 func after_test() -> void:
@@ -56,13 +57,6 @@ const KEYS := ["range_by_base_edge", "fire_in_range_only", "casualties_bearers_l
 	"reply_threat_by_speed", "fearless_roll_when_shaken"]
 
 
-func _all_seven(k: Dictionary) -> bool:
-	for key in KEYS:
-		if not bool(k.get(key, false)):
-			return false
-	return true
-
-
 func _none_of_seven(k: Dictionary) -> bool:
 	for key in KEYS:
 		if k.has(key):
@@ -75,18 +69,19 @@ func test_flag_defaults_true_on_every_shipped_planner_preset() -> void:
 		assert_bool(SoloDifficulty.for_grade(name).table_fidelity).is_true()
 
 
-func test_hand_game_stamps_all_seven_keys_and_the_stamp() -> void:
+func test_hand_game_stamps_the_marker_and_none_of_the_rules() -> void:
 	var solo: SoloController = auto_free(SoloController.new())
 	solo._apply_aifix(SoloDifficulty.for_grade("planner_v0"))
 	var k := _knobs()
-	assert_bool(_all_seven(k)).is_true()
+	assert_bool(_none_of_seven(k)).is_true()
 	assert_bool(bool(k.get("table_fidelity", false))).is_true()
 
 
-func test_brain_game_stamps_all_seven_keys() -> void:
+func test_brain_game_stamps_the_marker_and_none_of_the_rules() -> void:
 	var solo := _brain_wired_solo()
 	solo._apply_aifix(SoloDifficulty.for_grade("planner_v0"))
-	assert_bool(_all_seven(_knobs())).is_true()
+	var k := _knobs()
+	assert_bool(_none_of_seven(k) and bool(k.get("table_fidelity", false))).is_true()
 
 
 func test_env_zero_removes_the_stamp() -> void:
@@ -102,7 +97,8 @@ func test_env_one_forces_it_on_a_flagless_preset() -> void:
 	var solo: SoloController = auto_free(SoloController.new())
 	OS.set_environment("NML_TABLE_FIDELITY", "1")
 	solo._apply_aifix(SoloDifficulty.for_grade("nachtmahr"))
-	assert_bool(_all_seven(_knobs())).is_true()
+	var k := _knobs()
+	assert_bool(_none_of_seven(k) and bool(k.get("table_fidelity", false))).is_true()
 
 
 func test_flagless_preset_stamps_nothing() -> void:

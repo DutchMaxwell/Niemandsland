@@ -25,7 +25,8 @@ import selfplay as sp  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[4]
 HEADER = {"profiles": {}}
-PRESET = sp.KNOB_PRESETS["aifix_all"]
+#: Every named preset is folded into the core; the overlay plumbing is exercised with a knob the core still reads.
+PRESET = {"playout_rich": True}
 BANK_DIR = Path(os.path.expanduser("~/selfplay_out/terrain_bank"))
 LISTS = Path(os.path.expanduser(os.environ.get("NML_AI_LISTS_DIR", "")))
 
@@ -37,18 +38,6 @@ def test_the_preset_reaches_the_seat_core_and_not_the_base_core():
     for key, want in PRESET.items():
         assert seat.knobs()[key] == want, f"{key} not on in the asking seat"
         assert base.knobs()[key] != want, f"{key} already on in the other seat"
-
-
-def test_every_named_preset_reaches_the_seat_core():
-    """Not only aifix_all: any preset in KNOB_PRESETS must be readable back from the seat core (an unexposed knob
-    raises), and must change something the base core does not already carry."""
-    base = nml_core.load(str(REPO))
-    base.set_header({**HEADER, "knobs": {}})
-    for name, preset in sp.KNOB_PRESETS.items():
-        seat = sp.core_with_knob_overrides(REPO, HEADER, {}, preset)
-        for key, want in preset.items():
-            assert seat.knobs()[key] == want, f"{name}: {key}"
-            assert base.knobs()[key] != want, f"{name}: {key} already on in the base core"
 
 
 def test_a_knob_the_core_does_not_read_back_is_refused():
@@ -88,12 +77,3 @@ def test_the_stamp_rides_the_asking_seat_only():
         None, sidecars=False, knob_override_player=2, knob_overrides=PRESET, **game,
     )
     assert res["knobs_by_seat"]["p2"] == PRESET and res["knobs_by_seat"]["p1"] == {}
-
-
-def test_fidelity_all_is_the_union_of_the_six_table_fidelity_presets():
-    names = ["range_edge", "fire_in_range", "bearers_last", "hero_size", "reply_speed", "fearless_shaken"]
-    union = {}
-    for n in names:
-        union.update(sp.KNOB_PRESETS[n])
-    assert len(union) == 6
-    assert sp.KNOB_PRESETS["fidelity_all"] == union

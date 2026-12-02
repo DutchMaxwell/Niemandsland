@@ -1,6 +1,7 @@
 """aifix harness: `eval_ab_one.py --base-preset / --base-knobs` puts a knob bundle on BOTH seats, the candidate
 overlaying its own `--preset`, and the record stamps what each seat played. Without the flags the kwargs and the
-stamp are exactly what every earlier run used. `play_game` is stubbed: the question is the plumbing."""
+stamp are exactly what every earlier run used. `play_game` is stubbed: the question is the plumbing. Every shipped
+preset is folded into the core, so the presets here are test bundles of knobs the core still reads."""
 
 from __future__ import annotations
 
@@ -15,8 +16,12 @@ import eval_ab_one  # noqa: E402
 import selfplay  # noqa: E402
 
 
+PRESETS = {"rich": {"playout_rich": True}, "base": {"playout_margin": 0.05}}
+
+
 def _run(monkeypatch, tmp_path, *extra):
     seen = {}
+    monkeypatch.setattr(selfplay, "KNOB_PRESETS", PRESETS)
 
     def fake_play_game(seed, army1, army2, repo, bank, core, **kw):
         seen.update(kw)
@@ -32,15 +37,15 @@ def _run(monkeypatch, tmp_path, *extra):
 
 
 def test_without_the_flags_the_reference_seat_has_no_bundle(monkeypatch, tmp_path):
-    kw, pre = _run(monkeypatch, tmp_path, "--preset", "hero_size")
-    assert kw["knob_overrides"] == selfplay.KNOB_PRESETS["hero_size"]
+    kw, pre = _run(monkeypatch, tmp_path, "--preset", "rich")
+    assert kw["knob_overrides"] == PRESETS["rich"]
     assert "knob_overrides_other" not in kw
-    assert pre["knobs_by_seat"] == {"p1": selfplay.KNOB_PRESETS["hero_size"]}
+    assert pre["knobs_by_seat"] == {"p1": PRESETS["rich"]}
 
 
 def test_a_base_preset_reaches_both_seats_and_the_stamp(monkeypatch, tmp_path):
-    base, cand = selfplay.KNOB_PRESETS["aifix_all"], selfplay.KNOB_PRESETS["hero_size"]
-    kw, pre = _run(monkeypatch, tmp_path, "--base-preset", "aifix_all", "--preset", "hero_size")
+    base, cand = PRESETS["base"], PRESETS["rich"]
+    kw, pre = _run(monkeypatch, tmp_path, "--base-preset", "base", "--preset", "rich")
     assert kw["knob_override_player"] == 1
     assert kw["knob_overrides"] == {**base, **cand}
     assert kw["knob_overrides_other"] == base
@@ -48,8 +53,8 @@ def test_a_base_preset_reaches_both_seats_and_the_stamp(monkeypatch, tmp_path):
 
 
 def test_base_knobs_json_overlays_the_base_preset_for_both_seats(monkeypatch, tmp_path):
-    base = selfplay.KNOB_PRESETS["aifix_all"]
-    kw, pre = _run(monkeypatch, tmp_path, "--base-preset", "aifix_all", "--base-knobs", '{"menu_all_targets": 2}')
-    assert kw["knob_overrides_other"] == {**base, "menu_all_targets": 2}
-    assert pre["knobs_by_seat"]["p2"] == {**base, "menu_all_targets": 2}
-    assert pre["knobs_by_seat"]["p1"] == {**base, "menu_all_targets": 2}
+    base = PRESETS["base"]
+    kw, pre = _run(monkeypatch, tmp_path, "--base-preset", "base", "--base-knobs", '{"top_k": 7}')
+    assert kw["knob_overrides_other"] == {**base, "top_k": 7}
+    assert pre["knobs_by_seat"]["p2"] == {**base, "top_k": 7}
+    assert pre["knobs_by_seat"]["p1"] == {**base, "top_k": 7}

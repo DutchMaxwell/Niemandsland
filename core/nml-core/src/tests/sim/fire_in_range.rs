@@ -80,14 +80,3 @@
         let (off, on) = (sum(ReplyOpts::default()), sum(ReplyOpts { reach_only: true, ..ReplyOpts::default() }));
         assert!(off > 0.0 && on > 0.0 && (off / on - 10.0).abs() < 1e-9, "off {off} on {on}");
     }
-
-    /// The knob parses from a header, defaults off, and rides into the seams and the menu tuning.
-    #[test]
-    fn the_knob_parses_from_a_header_and_reaches_seams_and_tuning() {
-        let head = |knobs: &str| format!(r#"{{"kind":"header","profiles":{{}},"knobs":{{{knobs}}}}}"#);
-        let on = crate::read_act_header(&head(r#""fire_in_range_only":true"#)).unwrap().knobs;
-        let off = crate::read_act_header(&head("")).unwrap().knobs;
-        assert!(on.fire_in_range_only && !off.fire_in_range_only);
-        assert!(crate::plan::seams_of(&on).fire_in_range_only && !crate::plan::seams_of(&off).fire_in_range_only);
-        assert!(crate::plan::tuning_of(&on).reach_only && !crate::plan::tuning_of(&off).reach_only);
-    }

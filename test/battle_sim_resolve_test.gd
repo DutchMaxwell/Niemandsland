@@ -191,11 +191,15 @@ func test_unreachable_charge_moves_but_never_fights() -> void:
 # === Morale in expectation (parity wave step 2a, NML-995) ===
 
 ## Hand-computed: 8 attacks Q4 (hit 0.5) into Def4 (unsaved 0.5) = 2.0 wounds
-## -> 2 of 4 models die -> at half. Q4's fail chance (50%) breaks in
-## expectation; Q3 (33%) and Fearless-Q4 (25%) hold. Rout never — shooting
+## -> 2 of 4 models die -> at half, so the squad tests. The imagined test is
+## the table's die as a deterministic dither: the unit fails when its fail
+## chance (Q4 50 %, Q3 33 %, Fearless-Q4 25 %) beats one threshold for its
+## roster slot and the round (sim.rs `morale_dither`). The squad is slot 1:
+## round 3's threshold is 0.501 (all three hold), round 4's is 0.256 (Q4 and Q3
+## break, the Fearless squad's halved chance holds). Rout never - shooting
 ## fails are SHAKEN only (playtest bug 9).
-func test_shooting_to_half_shakes_q4_but_not_q3_or_fearless() -> void:
-	for cfg in [[4, [], true], [3, [], false], [4, ["Fearless"], false]]:
+func test_shooting_to_half_tests_morale_by_the_fail_chance() -> void:
+	for cfg in [[4, [], false, true], [3, [], false, true], [4, ["Fearless"], false, false]]:
 		var shooter := _armed(2, [Vector3.ZERO], "Shooter",
 			[{"name": "Rifle", "range": 24, "attacks": 8}])
 		var squad_pos: Array = []
@@ -204,12 +208,14 @@ func test_shooting_to_half_shakes_q4_but_not_q3_or_fearless() -> void:
 		var squad := _armed(1, squad_pos, "Squad", [{"name": "Rifle", "range": 24}], cfg[1])
 		squad.unit_properties["quality"] = cfg[0]
 		var state := _capture([shooter, squad])
-		var next := CoreResolve.resolve(state,
-			{"unit": "Shooter", "kind": AiDecision.Action.HOLD, "shoot": "Squad"})
-		var sq: Dictionary = next["units"]["Squad"]
-		assert_int(int(sq["alive"])).is_equal(2)
-		assert_bool(bool(sq.get("shaken", false))).override_failure_message(
-			"Q%d rules=%s expected shaken=%s" % [cfg[0], cfg[1], cfg[2]]).is_equal(cfg[2])
+		for r in [3, 4]:
+			state["round"] = r
+			var next := CoreResolve.resolve(state,
+				{"unit": "Shooter", "kind": AiDecision.Action.HOLD, "shoot": "Squad"})
+			var sq: Dictionary = next["units"]["Squad"]
+			assert_int(int(sq["alive"])).is_equal(2)
+			assert_bool(bool(sq.get("shaken", false))).override_failure_message(
+				"Q%d rules=%s round %d expected shaken=%s" % [cfg[0], cfg[1], r, cfg[2] if r == 3 else cfg[3]]).is_equal(cfg[2] if r == 3 else cfg[3])
 		assert_bool(bool((state["units"]["Squad"] as Dictionary).get("shaken", false))).is_false()
 
 

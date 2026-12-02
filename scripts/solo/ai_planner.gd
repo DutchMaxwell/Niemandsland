@@ -615,9 +615,7 @@ static var table_fidelity := false
 static func table_fidelity_stamp() -> Dictionary:
 	if not table_fidelity:
 		return {}
-	return {"table_fidelity": true, "range_by_base_edge": true, "fire_in_range_only": true,
-		"casualties_bearers_last": true, "hero_counts_in_size": true, "reply_threat_by_speed": true,
-		"fearless_roll_when_shaken": true}
+	return {"table_fidelity": true}
 static var _seat_env := -1   # research seam: NML_SEAT_DEPTH off/on/inv retunes the vote (lazy env)
 
 

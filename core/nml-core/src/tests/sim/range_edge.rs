@@ -88,14 +88,3 @@
         assert_eq!(off.iter().sum::<f64>(), 0.0, "off: out of range by the centre ruler");
         assert!(on.iter().sum::<f64>() > 0.0, "on: the reply volley reaches");
     }
-
-    /// The knob parses from a header, defaults off, and rides into the seams and the menu tuning.
-    #[test]
-    fn the_knob_parses_from_a_header_and_reaches_seams_and_tuning() {
-        let head = |knobs: &str| format!(r#"{{"kind":"header","profiles":{{}},"knobs":{{{knobs}}}}}"#);
-        let on = crate::read_act_header(&head(r#""range_by_base_edge":true"#)).unwrap().knobs;
-        let off = crate::read_act_header(&head("")).unwrap().knobs;
-        assert!(on.range_by_base_edge && !off.range_by_base_edge);
-        assert!(crate::plan::seams_of(&on).range_by_base_edge && !crate::plan::seams_of(&off).range_by_base_edge);
-        assert!(crate::plan::tuning_of(&on).range_edge && !crate::plan::tuning_of(&off).range_edge);
-    }

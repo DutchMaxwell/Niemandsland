@@ -132,47 +132,6 @@ pub struct Knobs {
     /// of an activation whose Dangerous test the gate cut. In-game play never sets it (`knobs_of` has no key). Default None.
     #[serde(default)]
     pub dangerous_replay: Option<(i64, i64)>,
-    /// Inventory C02 — the AI's imagined volley lets only the models whose own distance to the target is
-    /// within a weapon's range fire it (GF/AoF v3.5.1 p.8), instead of every living model once the nearest
-    /// pair is in range. Research knob for the A/B, default OFF (byte-identical).
-    #[serde(default)]
-    pub fire_in_range_only: bool,
-    /// Inventory C12 — a joined hero counts in the unit's size (GF/AoF v3.5.1 p.14): half strength and the
-    /// morale / rout thresholds read host + hero, not the host alone. Research knob, default OFF (byte-identical).
-    #[serde(default)]
-    pub hero_counts_in_size: bool,
-    /// Inventory C08 — a Shaken unit "always fails" its morale test, but the failure is still a failed test, so
-    /// Fearless (all models) rolls its 4+ and passes half the time (p.13), as the table's dice already do
-    /// (`dice::resolve_morale_with_tray`). With the knob on the imagined test of a Shaken Fearless unit fails with chance 0.5
-    /// (the dither stands in for the die) instead of for certain. Research knob, default OFF (byte-identical).
-    #[serde(default)]
-    pub fearless_roll_when_shaken: bool,
-    /// Inventory C03 — when a unit loses models, the imagined volley keeps special-weapon bearers alive LAST, as the
-    /// table's dice assumption does (`sim::bearer_scaled_attacks`): a weapon carried by fewer models than the unit
-    /// fires `per-copy x min(copies, alive)`, only the common weapon shrinks pro rata. Research knob, default OFF.
-    #[serde(default)]
-    pub casualties_bearers_last: bool,
-    /// Inventory C01/C27 — the AI's imagination measures shooting range (and the over-9" modifiers)
-    /// base edge to base edge, as the table does, instead of model centre to centre. Research knob
-    /// for the A/B, default OFF (byte-identical).
-    #[serde(default)]
-    pub range_by_base_edge: bool,
-    /// aifix D1 — see `Seams::morale_by_probability`. Research knob, default OFF.
-    #[serde(default)]
-    pub morale_by_probability: bool,
-    /// aifix D2 — see `Seams::reply_v2`. Research knob, default OFF.
-    #[serde(default)]
-    pub reply_v2: bool,
-    /// aifix E5 — see `Seams::reply_skip_activated`. Research knob, default OFF.
-    #[serde(default)]
-    pub reply_skip_activated: bool,
-    /// aifix D2c — see `Seams::reply_hold_gate`. Research knob, default OFF.
-    #[serde(default)]
-    pub reply_hold_gate: bool,
-    /// Inventory T03-T06 — see `Seams::reply_threat_by_speed`. Research knob for the A/B, default OFF
-    /// (byte-identical).
-    #[serde(default)]
-    pub reply_threat_by_speed: bool,
     /// NML-1134 — which RULE VOCABULARY this corpus's board rows were slotted
     /// with (`data/encoder_rule_vocab_v1.json`, stamped by `act_recorder.gd`).
     /// THE ONE RULE, and every reader gets it from here: the header says, and a
@@ -1681,16 +1640,6 @@ impl Default for Knobs {
             engage_fold: false,
             dangerous_end_morale: false,
             dangerous_replay: None,
-            fire_in_range_only: false,
-            hero_counts_in_size: false,
-            fearless_roll_when_shaken: false,
-            casualties_bearers_last: false,
-            range_by_base_edge: false,
-            morale_by_probability: false,
-            reply_v2: false,
-            reply_skip_activated: false,
-            reply_hold_gate: false,
-            reply_threat_by_speed: false,
             // NML-1134: the CORPUS reading — a header with no `knobs` block at
             // all predates the stamp just as surely as one with an unstamped
             // block does. A caller that plays a FRESH game stamps
@@ -2022,6 +1971,18 @@ impl ActHeader {
 /// that still stamps one parses as before: the key is ignored with a log line (`retired_knob_lines`), and
 /// a value other than the kept one names the record UNSUPPORTED, since the arm that searched it is gone.
 pub const RETIRED_KNOBS: &[(&str, &str)] = &[
+    // The imagination's table-fidelity seams, all on in the shipped game: records searched with any of them
+    // off are unsupported (they replay with the shipped imagination).
+    ("morale_by_probability", "true"),
+    ("reply_v2", "true"),
+    ("reply_skip_activated", "true"),
+    ("reply_hold_gate", "true"),
+    ("reply_threat_by_speed", "true"),
+    ("range_by_base_edge", "true"),
+    ("fire_in_range_only", "true"),
+    ("casualties_bearers_last", "true"),
+    ("hero_counts_in_size", "true"),
+    ("fearless_roll_when_shaken", "true"),
     // The shipped menu and root routing: the ADVANCE+shoot leg (with the resolve's permission for it),
     // three extra shot targets, the advance to the marker with a shot, path-checked charges, routed roots.
     ("menu_wide", "true"),

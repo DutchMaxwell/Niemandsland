@@ -62,14 +62,3 @@
             assert_eq!(half(&st, &statics, true), half(&st, &statics, false), "alive {alive}");
         }
     }
-
-    /// The knob parses from a header and reaches the seams; absent = off.
-    #[test]
-    fn the_knob_parses_and_reaches_the_seams() {
-        let on: crate::acts::Knobs = serde_json::from_str(r#"{"hero_counts_in_size": true}"#).unwrap();
-        assert!(on.hero_counts_in_size);
-        assert!(crate::plan::seams_of(&on).hero_counts_in_size);
-        let off: crate::acts::Knobs = serde_json::from_str("{}").unwrap();
-        assert!(!off.hero_counts_in_size);
-        assert!(!crate::plan::seams_of(&off).hero_counts_in_size);
-    }

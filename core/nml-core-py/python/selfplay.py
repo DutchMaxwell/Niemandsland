@@ -2578,28 +2578,8 @@ def play_from_state(
 #: 06.10.2026 (E1 opener, D5 game-end threat, D1 morale die, A3 held marker on eval_variant 4,
 #: D2 reply threat, E5 spent enemies skipped mid-round, D2c Immobile hold gate) — farm/aifix/AB_PRESET.md.
 KNOB_PRESETS: dict[str, dict[str, Any]] = {
-    # inventory C02: only models within a weapon's range fire in the imagined volley (GF/AoF p.8)
-    "fire_in_range": {"fire_in_range_only": True},
-    # inventory C12: a joined hero counts in the unit size for half strength and morale (GF/AoF p.14)
-    "hero_size": {"hero_counts_in_size": True},
-    # inventory C08: a Shaken Fearless unit keeps its 4+ roll in the imagined morale test (p.13), as the table does
-    "fearless_shaken": {"fearless_roll_when_shaken": True},
-    # inventory C03: special-weapon bearers fall last in the imagined volley, as the table assumes
-    "bearers_last": {"casualties_bearers_last": True},
-    # inventory T03-T06: the enemy's reply threat by its real charge/advance band, base gap, no Aircraft charge
-    "reply_speed": {"reply_threat_by_speed": True},
-    # inventory C01/C27: the imagined shot measures range base edge to base edge, as the table does
-    "range_edge": {"range_by_base_edge": True},
-    # the six table-rule fixes above as one switch (the A/B harness takes candidate overlays only as named presets)
-    "fidelity_all": {
-        "range_by_base_edge": True, "fire_in_range_only": True, "casualties_bearers_last": True,
-        "hero_counts_in_size": True, "reply_threat_by_speed": True,
-        "fearless_roll_when_shaken": True,
-    },
-    "aifix_all": {
-        "morale_by_probability": True,
-        "reply_v2": True, "reply_skip_activated": True, "reply_hold_gate": True,
-    },
+    # Empty: every search knob a preset used to overlay is folded into the core (the shipped search), so no named
+    # bundle is left. The overlay machinery (`knob_overrides`, `--preset`) stays for knobs a future change adds.
 }
 
 

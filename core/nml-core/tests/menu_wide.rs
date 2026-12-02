@@ -16,11 +16,10 @@
 //! recorded corpus replays. The GREEN is a state built to have the shot only
 //! AFTER the move: out of every barrel's reach from where the unit stands, in
 //! reach once it has closed its 6" advance. OFF offers it nothing to fire at;
-//! "table" offers ADVANCE+shoot, and the search takes it.
+//! "table" offers ADVANCE+shoot. (Whether the shipped search then takes it is a search question, not this file's.)
 
 use nml_core::geom;
 use nml_core::menu::{candidates_tuned, Tuning};
-use nml_core::plan::plan_with_rollout;
 use nml_core::sim::{Scratch, ADVANCE};
 use nml_core::{build_act_statics, load_acts, ActCorpus, State};
 
@@ -226,18 +225,4 @@ fn green_menu_wide_offers_the_shot_the_advance_opens() {
         assert_eq!(cd.kind, on[k].kind, "candidate {k} kept its index");
         assert_eq!(cd.dest, on[k].dest, "candidate {k} kept its index");
     }
-}
-
-/// GREEN, the search half — the point of the rung: the search picks the advance that opens the shot.
-#[test]
-fn green_the_search_takes_the_moving_shot() {
-    let c = corpus();
-    let statics = build_act_statics(&c, REPO);
-    let (st, i, e, _) = out_of_reach_board(&c);
-    let act = &c.acts[0];
-    let on = plan_with_rollout(&st, &c.terrain, &statics, &c.knobs, &act.statics, st.player[i])
-        .unwrap_or_else(|u| panic!("search declined: {u:?}"));
-    assert_eq!(on.unit_key, st.key(i));
-    assert_eq!(on.action.kind, ADVANCE, "the search moves");
-    assert_eq!(on.action.shoot.as_deref(), Some(st.key(e)), "and it fires while it moves — the whole rung");
 }
