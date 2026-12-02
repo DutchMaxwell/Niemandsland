@@ -699,6 +699,36 @@ impl NmlCore {
         true
     }
 
+    /// The keys of `keys` the game header holds no profile for: units that joined the game after the header was sent
+    /// (a Spawn or Split unit, a Reinforcement copy, a Last Stand recycle copy). Empty without a header.
+    #[func]
+    fn header_missing(&self, keys: PackedStringArray) -> PackedStringArray {
+        let Some(h) = self.header.as_ref() else { return PackedStringArray::new() };
+        keys.as_slice().iter().filter(|k| !h.profiles.index.contains_key(&k.to_string())).cloned().collect()
+    }
+
+    /// The header's `"profiles"` section for units that joined after it: each key the header lacks is appended (the
+    /// units already in it keep their profile index), the rest is left alone. Returns how many were added, -1 (reason in
+    /// `last_error()`) without a header. Without this the search refused every later activation as a stale header.
+    #[func]
+    fn add_header_profiles(&mut self, profiles: VarDictionary) -> i64 {
+        self.last_error.clear();
+        let Some(h) = self.header.as_mut() else {
+            self.last_error = "set_game_header has not been called".to_string();
+            return -1;
+        };
+        let Some(joined) = plain::profiles_joined(&h.profiles, plain::profiles_of_header(&profiles)) else {
+            return 0;
+        };
+        let added = (joined.list.len() - h.profiles.list.len()) as i64;
+        let joined = Rc::new(joined);
+        h.pcache = ProfileCache::new(Rc::clone(&joined));
+        h.profiles = joined;
+        h.keys.clear();
+        h.roster = None;
+        added
+    }
+
     /// NML-1073 M2-5 — the SEARCH seam, half two: ONE activation.
     ///
     /// `AiPlanner.plan_with_rollout(state, player)` (ai_planner.gd:118-275) over

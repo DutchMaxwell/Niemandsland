@@ -4168,6 +4168,29 @@ func _core_refresh_terrain() -> void:
 		_core_terrain_sig = sig
 
 
+## The game header is sent once; a unit that joins the game after it (a Spawn or Split unit, a Reinforcement copy, a
+## Last Stand recycle copy) has no profile there, and the core refused every later activation of the game as a "stale
+## game header". Hands the core the profiles of the joined units (`BattleSim._unit_profile`, the header's own reading)
+## and says so in one line. Returns how many joined.
+static func core_join_units(node: Object, state: Dictionary) -> int:
+	if node == null or not node.has_method("header_missing"):
+		return 0
+	var keys := PackedStringArray()
+	for key in state["units"]:
+		keys.append(str(key))
+	var missing: PackedStringArray = node.header_missing(keys)
+	if missing.is_empty():
+		return 0
+	var add := {}
+	for key in state["units"]:
+		if missing.has(str(key)):
+			add[str(key)] = BattleSim._unit_profile((state["units"][key] as Dictionary)["unit"])
+	var n := int(node.add_header_profiles(add))
+	if n > 0:
+		print("[CORE] HEADER +%d joined unit(s) (%s) - the search reads their profiles from now on" % [n, ", ".join(missing)])
+	return n
+
+
 ## Asks the Rust core for THIS activation. {} = declined (or the node could not
 ## be built) and the caller runs the GDScript search — R1: the seam is never
 ## load-bearing. Only ever entered when BattleSim.core_enabled() is true.
@@ -4192,6 +4215,7 @@ func _core_plan(state: Dictionary, me: int) -> Dictionary:
 			_core_header_report(head)
 	else:
 		_core_refresh_terrain()
+		core_join_units(_core_node, state)
 	var plain: Dictionary = BattleSim.state_to_plain(state, false)
 	AiActRecorder._stamp_gate_reads(state, plain)   # M2-0d per-unit charge-gate reads
 	var statics := {"opener_seat": AiPlanner.opener_seat,
@@ -4289,6 +4313,7 @@ func _shadow_plan(state: Dictionary, me: int, plain: Dictionary, statics: Dictio
 			_core_warn_once("shadow: " + str(_shadow_node.last_error()))
 			return
 		_shadow_header_done = true
+	core_join_units(_shadow_node, state)
 	var out: Dictionary = _shadow_node.plan_with_rollout(plain, me, statics, sig)
 	if not bool(out.get("used", false)):
 		return
