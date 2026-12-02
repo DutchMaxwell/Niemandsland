@@ -27,7 +27,7 @@ func before_test() -> void:
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)
-	_main._autosave_controller.set_lesson_paused(true)
+	SoloHarness.lesson_paused(_main)
 	CoreActivation.legacy.clear()
 
 
@@ -55,12 +55,12 @@ func test_a_unit_that_joins_after_the_header_is_planned_by_the_core(timeout := 6
 	ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Humans", "models": 5, "x_in": 8.0}, true), RIFLE)
 	_main.opr_army_manager.current_round = 1
 	_main.seed_tray_rng(1)
-	await _main._solo_activate_one_ai()
+	await SoloHarness.activate_one_ai(_main)
 	assert_bool(_main.solo_controller._core_header_done).override_failure_message("the first activation sends the header").is_true()
 	var used_before := int((CoreActivation.legacy.get("plan_decline", {}) as Dictionary).get("core:used", 0))
 	# Joins the game now - its key is not in the header.
 	ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Joined", "models": 5, "x_in": -14.0, "rules": ["Harassing"]}, true), RIFLE)
-	await _main._solo_activate_one_ai()
+	await SoloHarness.activate_one_ai(_main)
 	var d: Dictionary = CoreActivation.legacy.get("plan_decline", {})
 	assert_int(_stale()).override_failure_message("no activation is refused for a stale header (counts %s)" % [d]).is_equal(0)
 	assert_int(int(d.get("core:used", 0))).override_failure_message("the core plans the activation after the join (counts %s)" % [d]) \

@@ -92,6 +92,11 @@ static func lesson_paused(main: Node, on := true) -> void:
 	main._autosave_controller.set_lesson_paused(on)
 
 
+## One AI activation, as the solo loop runs it.
+static func activate_one_ai(main: Node) -> GameUnit:
+	return await main._solo_activate_one_ai()
+
+
 ## A player's drop of `moves` as the drop signal hands it to main
 ## (`ObjectManager.selection_dropped`).
 static func drop(main: Node, moves: Array) -> void:
