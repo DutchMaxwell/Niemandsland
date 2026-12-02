@@ -1024,6 +1024,25 @@ pub fn roster_of_keys(keys: &[String], profiles: &Profiles) -> Result<Roster, St
     Ok(roster)
 }
 
+/// A unit that joins the game AFTER its header was sent (a Spawn or Split unit, a Reinforcement copy, a Last Stand
+/// recycle copy) has no profile there. The header's table with every key of `extra` it lacks appended, in `extra`'s
+/// order: the profile index of every unit already in the header stays what it was. `None` when nothing is new.
+pub fn profiles_joined(base: &Profiles, extra: Profiles) -> Option<Profiles> {
+    let mut order: Vec<(usize, String)> = extra.index.into_iter().map(|(k, i)| (i, k)).collect();
+    order.sort();
+    let mut extra_list: Vec<Option<Profile>> = extra.list.into_iter().map(Some).collect();
+    let mut out = Profiles { list: base.list.clone(), index: base.index.clone() };
+    for (i, key) in order {
+        if out.index.contains_key(&key) {
+            continue;
+        }
+        let Some(p) = extra_list.get_mut(i).and_then(Option::take) else { continue };
+        out.index.insert(key, out.list.len());
+        out.list.push(p);
+    }
+    (out.list.len() > base.list.len()).then_some(out)
+}
+
 /// `AiActRecorder._terrain_line` (act_recorder.gd:136-154) read off a Variant.
 pub fn terrain_of(d: &VarDictionary) -> PlainTerrain {
     let cells: Vec<[f64; 3]> = darr(d, "cells")
@@ -1393,6 +1412,46 @@ mod tests {
         let two = vec![(vec!["Rifle".to_string()], 0, 1); 2];
         assert!(carry_kits(0, two, 3, EPOCH_75_TABLE_FIXES).0.is_empty());
         assert!(carry_kits(0, Vec::new(), 3, EPOCH_75_TABLE_FIXES).0.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod joined_unit_tests {
+    use super::*;
+
+    fn table(keys: &[&str]) -> Profiles {
+        let mut p = Profiles::default();
+        for k in keys {
+            let prof: Profile = serde_json::from_value(serde_json::json!({"unit_id": k, "name": k, "quality": 4,
+                "defense": 4, "tough": 1, "wounds_max": [1], "model_count": 1, "weapons": []})).unwrap();
+            p.index.insert(k.to_string(), p.list.len());
+            p.list.push(prof);
+        }
+        p
+    }
+
+    fn keys(ks: &[&str]) -> Vec<String> {
+        ks.iter().map(|k| k.to_string()).collect()
+    }
+
+    /// RED before `profiles_joined`: a unit added after the header is refused as a stale header for the rest of the game.
+    #[test]
+    fn a_unit_that_joins_after_the_header_gets_a_profile_and_the_old_indices_stay() {
+        let header = table(&["a", "b"]);
+        let after = keys(&["a", "b", "spawned"]);
+        assert!(roster_of_keys(&after, &header).unwrap_err().contains("stale game header"), "the gap this closes");
+        let joined = profiles_joined(&header, table(&["b", "spawned"])).expect("one unit is new");
+        assert_eq!(joined.list.len(), 3);
+        assert_eq!((joined.index["a"], joined.index["b"], joined.index["spawned"]), (0, 1, 2), "old indices stay");
+        assert_eq!(joined.list[2].unit_id, "spawned");
+        let roster = roster_of_keys(&after, &joined).unwrap();
+        assert_eq!(roster.profile, vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn nothing_new_changes_nothing() {
+        assert!(profiles_joined(&table(&["a", "b"]), table(&["b"])).is_none());
+        assert!(profiles_joined(&table(&["a"]), Profiles::default()).is_none());
     }
 }
 
