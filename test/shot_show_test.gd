@@ -357,3 +357,29 @@ func test_a_flame_lands_as_fire_licking_the_base() -> void:
 	assert_bool(lives.any(func(l: float) -> bool: return is_equal_approx(l, 0.6))).override_failure_message("a 0.6 s base fire").is_true()
 
 
+
+
+func test_a_melee_hit_bursts_at_the_struck_models_and_frees(timeout := 5000) -> void:
+	var show := _show()
+	var pts := [Vector3(0, 0.02, 0), Vector3(0.03, 0.02, 0), Vector3(0.06, 0.02, 0)]
+	assert_int(show.melee_hit(pts, 6, 41)).is_equal(3)
+	var bursts := show.get_children().filter(func(c: Node) -> bool: return c is FxBurst)
+	assert_int(bursts.size()).override_failure_message("flash, sparks and dust at each struck model").is_equal(9)
+	assert_int(show.get_children().filter(func(c: Node) -> bool: return c is OmniLight3D and (c as OmniLight3D).visible).size()) \
+		.override_failure_message("one glint of light").is_equal(1)
+	assert_int(show.melee_hit(pts + pts, 12, 42)).override_failure_message("at most MELEE_MAX_POINTS models").is_equal(ShotScript.MELEE_MAX_POINTS)
+	await get_tree().create_timer(2.6).timeout
+	assert_int(show.get_child_count()).override_failure_message("every melee burst and the light pool freed").is_equal(0)
+
+
+func test_a_melee_hit_degrades_on_low_and_is_gone_on_performance() -> void:
+	GraphicsSettings.current_preset = GraphicsSettings.QualityPreset.LOW
+	var low := _show()
+	low.melee_hit([Vector3.ZERO], 4, 5)
+	var sparks: Array = low.get_children().filter(func(c: Node) -> bool: return c is FxBurst)
+	assert_int(sparks.size()).override_failure_message("Low still draws the hit").is_greater(0)
+	assert_int(low.get_children().filter(func(c: Node) -> bool: return c is OmniLight3D).size()).override_failure_message("Low: no light").is_equal(0)
+	GraphicsSettings.current_preset = GraphicsSettings.QualityPreset.PERFORMANCE
+	var perf := _show()
+	perf.melee_hit([Vector3.ZERO], 4, 5)
+	assert_int(perf.get_child_count()).override_failure_message("Performance: no picture").is_equal(0)

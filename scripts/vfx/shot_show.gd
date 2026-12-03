@@ -55,6 +55,7 @@ const LIGHT_ENERGY := 2.2
 const LIGHT_LIFT_M := 0.018     # the light hangs this high over the muzzle / impact point and grazes the ground
 const LIGHT_POOL_IDLE_S := 0.35
 const STATIC_THREAD_LIFE_S := 0.5
+const MELEE_MAX_POINTS := 5    # a melee hit shows on at most this many struck models
 const WAVE_S := 0.28            # the blast's ring front: fast out, 1.6x the blast radius at the end
 const WAVE_END_K := 1.6
 const RETICLE_S := 0.25         # the dark ground mark that warns of the shell, this long before it lands
@@ -357,6 +358,26 @@ func _fire(a: Vector3, b: Vector3, family: int, s: int, p: int, muzzle_k := 1.0,
 	if echo:   # a second round of the burst lands a hair later, a little off
 		tw.tween_interval(0.07)
 		tw.tween_callback(_impact.bind(b + Vector3(-dir.z, 0.0, dir.x) * JITTER_M, -dir, family, s + 5, p, 0, 0.0, false, vid))
+
+
+## A melee strike that hits, at the struck models (`points`: the middle of each model's body): a short warm flash, a
+## spray of sparks and dust kicked off the base, one glint of light. Neutral like a shot's impact: the result marks
+## tell wounds and kills. Low: half the particles (FxBurst.budget), no light; Performance / Reduce Motion: nothing.
+func melee_hit(points: Array, hits: int, rng_seed: int, ground_drop := 0.015) -> int:
+	if not enabled or (DisplayServer.get_name() == "headless" and not force_for_tests) or points.is_empty():
+		return 0
+	var p := _preset()
+	var n := mini(points.size(), MELEE_MAX_POINTS)
+	var k := clampf(0.8 + 0.1 * float(hits) / float(n), 0.8, 1.3)   # more hits per model, a harder strike
+	for i in n:
+		var at: Vector3 = points[i]
+		var s := rng_seed + 977 * i
+		_sound(F.NEUTRAL, "melee", at)
+		FxBurst.spawn(self, FxBurst.Look.FLASH, at, Vector3.ZERO, 1, s, p, 1.2 * k, Color(1.0, 0.85, 0.6), false, 0.0, 1.8)
+		FxBurst.spawn(self, FxBurst.Look.SPARK, at, Vector3.UP, 12, s + 1, p, 1.3 * k)
+		FxBurst.spawn(self, FxBurst.Look.DUST, at - Vector3.UP * ground_drop, Vector3.UP, 6, s + 2, p, 1.0 * k)
+	_light(points[0], Color(1.0, 0.7, 0.4), p, LIGHT_LIFE_S)
+	return n
 
 
 ## Arced projectiles (BOW, THROWN, ARTILLERY) and standing BEAM share one mesh/material per family.

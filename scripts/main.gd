@@ -9520,6 +9520,7 @@ func _solo_melee_strike_phase(striker: GameUnit, defender: GameUnit, charging: b
 					battle_log.log_event(BattleLog.Category.COMBAT, "Assault: %s also strikes in melee" % str(profile.get("name", "?")), true)
 			if hits <= 0:
 				continue
+			_vfx_melee(striker, defender, hits)
 			m_pending.append([group, profile, td_pick, td_ctx, p_defense, strike_unit, faces, hits, m_takedown,
 				v_ap, to_hit, to_hit_raw, roll_owner, six_faces, hit_profile, mute_sixes])
 		# MEL-07c — Parry reads `m_pending` here: every hit rolled, no save yet.
@@ -17004,6 +17005,20 @@ func _vfx_hit_strip(defender: GameUnit, hits: int, saves: int) -> void:
 				.filter(func(e: Vector3) -> bool: return e != Vector3.INF)})
 
 
+## VFX: a melee strike that hits shows at the struck unit's models nearest the striker (one per hit, at most
+## ShotShow.MELEE_MAX_POINTS), at the middle of each body; the result marks follow from the allocation.
+func _vfx_melee(striker: GameUnit, defender: GameUnit, hits: int) -> void:
+	var from: Vector3 = solo_controller.unit_centre(striker) if solo_controller != null and striker != null else Vector3.INF
+	var models: Array = defender.get_alive_models().filter(func(m: ModelInstance) -> bool: return ResultPips.eye_of(m) != Vector3.INF)
+	if from != Vector3.INF:
+		models.sort_custom(func(a: ModelInstance, b: ModelInstance) -> bool:
+			return a.node.global_position.distance_squared_to(from) < b.node.global_position.distance_squared_to(from))
+	var pts: Array = models.slice(0, mini(hits, ShotShow.MELEE_MAX_POINTS)).map(func(m: ModelInstance) -> Vector3:
+		return m.node.global_position.lerp(ResultPips.eye_of(m), 0.5))
+	if not pts.is_empty():
+		_vfx_emit({"k": "melee", "pts": pts, "n": hits})
+
+
 ## VFX #1: where a unit's strips sit — over its centre at its LOS height; INF without a live centre.
 func _vfx_unit_eye(unit: GameUnit) -> Vector3:
 	var c: Vector3 = solo_controller.unit_centre(unit) if solo_controller != null and unit != null else Vector3.INF
@@ -17076,6 +17091,9 @@ func _vfx_draw(cue: Dictionary, from_peer: int) -> void:
 			if shot_show != null:
 				shot_show.volley(pairs, fam, show_seed, clampi(_vfx_int(cue.get("b"), 0), 0, 12),
 					clampf(float(h) if (h is int or h is float) else 0.0, 0.0, 0.2))
+		"melee" when cue.get("pts") is Array:
+			if shot_show != null:
+				shot_show.melee_hit(_vfx_points(cue.get("pts"), ShotShow.MELEE_MAX_POINTS), clampi(_vfx_int(cue.get("n"), 1), 1, 60), show_seed)
 		"seal" when at is Vector3:
 			var r: Variant = cue.get("r", 0.0)   # a peer's payload: typed, finite, on the table
 			var el: Variant = cue.get("el", 0)
