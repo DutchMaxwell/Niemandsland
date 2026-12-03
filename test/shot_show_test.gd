@@ -273,3 +273,21 @@ func test_low_preset_lights_nothing() -> void:
 	var low_show := _show()
 	low_show._fire(Vector3(0, 0.03, 0), Vector3(0.3, 0.03, 0), VolleyCue.Family.BALLISTIC, 11, 1)
 	assert_int(low_show.get_children().filter(func(c: Node) -> bool: return c is OmniLight3D).size()).is_equal(0)
+
+
+func test_volley_caps_pooled_lights_per_volley_even_across_a_pool_release(timeout := 6000) -> void:
+	var show := _show()
+	var wide_pairs: Array = []
+	for i in 10:
+		wide_pairs.append([Vector3(0.0, 0.03, i * 0.12), Vector3(0.3, 0.03, i * 0.12)])
+	show.volley(wide_pairs, VolleyCue.Family.BALLISTIC, 77)
+	await get_tree().create_timer(ShotScript.CHAOS_S * 0.4).timeout
+	show.release_light_pool()   # what the idle timer does after 0.35 s without a light: the cap must outlive it
+	await get_tree().create_timer(ShotScript.CHAOS_S + 0.5).timeout
+	assert_int(show.light_starts).override_failure_message("a 10-pair volley lights at most 2 muzzle + 2 impact lights") \
+		.is_less_equal(4)   # a literal: a cap read from the constants under test could never fail
+	assert_int(show.light_starts).is_greater(0)
+	assert_bool(show._volley_lights.is_empty() and show._volley_open.is_empty()) \
+		.override_failure_message("the volley's light budget is dropped with its last round").is_true()
+	await get_tree().create_timer(2.5).timeout
+	assert_int(show.get_child_count()).is_equal(0)
