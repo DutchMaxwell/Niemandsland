@@ -42,6 +42,7 @@ func _init() -> void:
 func open_editor(mode := "") -> void:
 	if way == "board" and mode.is_empty():
 		return
+	editor.board_underlay = GeneratedBoard.tiers(board) if way == "board" else {}   # the board under its zones and objectives
 	editor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	editor.show()
 	if mode == "deployment":

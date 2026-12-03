@@ -180,6 +180,14 @@ var _snap_points_valid := false
 var deployment_type := DeploymentType.NONE
 var show_deployment_zones := false
 
+## The generated board under the grid while the setup places zones or objectives on it (GeneratedBoard.tiers); {} = none.
+## Drawn only - never saved, never painted on.
+var board_underlay: Dictionary = {}:
+	set(value):
+		board_underlay = value
+		if grid_container:
+			grid_container.queue_redraw()
+
 # Mission objectives - positions stored in 1" coordinates (Vector2 for precision)
 var mission_objectives: Array[Vector2] = []  # Positions in inches
 var objectives_editing := false  # Whether we're in objective placement mode

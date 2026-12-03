@@ -511,6 +511,8 @@ The big change: Grimdark Future and Age of Fantasy now play OnePageRules
   battle-scale table, is not offered there. On a generated board the layout editor's general entry is gone, but
   deployment zones (including Custom Zones) and mission objectives are placed as on any layout, stay when the board is
   generated again, and reach the table. Grimdark Future, Age of Fantasy and Regiments are unchanged.
+- **Placing zones and objectives on a generated board shows the board.** The layout editor draws the board's levels,
+  cover and ladders under its grid, and the setup page of Firefight and Skirmish closes up where the biome step was.
 - **Models turn toward their direction of travel while they glide**, and NACHTMAHR's miniatures face
   the enemy after deployment and moves. (#1910, #1919)
 - **The interface speaks rules 3.6.** The rules version shows next to the game version, the terrain
