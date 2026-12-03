@@ -81,3 +81,15 @@ func test_a_board_record_gives_the_tables_layout() -> void:
 	assert_bool(layout.has("cells")).is_true()
 	assert_int(int(layout.get("seed", -1))).is_equal(int(record["seed"]))
 
+
+## The first editor-layout preview of a session froze the menu ~7.5 s (03.12., GF jungle 6 x 4): the tree GLBs parsed on
+## the main thread (2.9 s) and every overlay part ran in one frame. Red before: the stage's overlay parsed in place.
+func test_the_stage_parses_its_tree_models_off_the_main_thread() -> void:
+	var stage_script := _stage_script()
+	if stage_script == null:
+		return
+	var stage: Node3D = auto_free(stage_script.new())
+	add_child(stage)
+	stage.call("_skeleton", Vector2(6, 4), "alien_jungle")
+	assert_bool(bool(stage.get("terrain_overlay").get("defer_tree_model_parse"))).override_failure_message(
+		"the preview parses tree models on the main thread").is_true()
