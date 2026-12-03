@@ -2168,6 +2168,7 @@ def _play_round(
     search_streams: dict[int, dict] | None = None,
     aura_picks: dict[str, dict[str, list[str]]] | None = None,
     live_grants: dict[str, list[str]] | None = None,
+    pass_log: list | None = None,
 ) -> tuple[Any, int]:
     """`_play_round` core_selfplay.gd:247-307 — strict one-for-one alternation, a
     dry side hands the tail to the other, and the NEXT round opens with whoever
@@ -2205,7 +2206,14 @@ def _play_round(
     the `report["rolls"]` that activation drew, `[]` when it drew none or the
     tray is off. It is opt-in because the played game must not change: nothing
     here reads it back, and it is deliberately NOT hung on the log row, which
-    `result_digest` hashes."""
+    `result_digest` hashes.
+
+    The PASS STEP (Delayed Action, `nml_core::pass_turn`, from
+    `PENDING_EPOCH_DELAYED_ACTION`) is the table arena driver's
+    (`main._solo_run_both_ai_round`): before the side whose turn it is picks,
+    it may hand the turn over; no unit is activated and `last_side` stays, a
+    pass is not an activation. Each applied pass says its battle-log line into
+    `pass_log` when one is given. Below the epoch the core never passes."""
     turn = opener
     last_side = 0
     forked = False
@@ -2236,6 +2244,13 @@ def _play_round(
             state, lost = nml_core.drop_fallen_aura_grants(state, aura_picks)
             for unit_key, grant, _line in lost:
                 live_grants[unit_key].remove(grant)
+        passed = core.delayed_action_pass(state, turn)
+        if passed is not None:  # Delayed Action: the turn goes to the opponent, nobody activates
+            state, unit_key, line = passed
+            if pass_log is not None:
+                pass_log.append({"round": round_no, "seq": len(log), "side": turn, "unit": unit_key, "line": line})
+            turn = 2 if turn == 1 else 1
+            continue
         # `seq` is read BEFORE the pick — NML-1158c's dedicated stream is
         # `seed * EXPLORE_SEED_STRIDE + seq`, and `seq` is this activation's
         # own ordinal (`len(log)` before its row is appended) exactly as the
@@ -2546,6 +2561,7 @@ def play_from_state(
     owners = [int(m.get("owner", 0)) for m in markers]
     led = _ledger_of(state)
     log: list[dict[str, Any]] = []
+    passes: list[dict[str, Any]] = []
     rounds_log: list[dict[str, Any]] = []
     rounds_played = 0
     for round_no in range(1, led["rounds"] + 1):
@@ -2555,7 +2571,7 @@ def play_from_state(
         state, opener = _play_round(
             core, state, opener, rng, log, round_no, sidecars=False,
             tray=tray, dice_tally=dice_tally, roll_log=roll_log,
-            net_player=net_player,
+            net_player=net_player, pass_log=passes,
         )
         state, owners = _round_end(core, state, owners, led, round_no)
         rounds_played = round_no
@@ -2571,6 +2587,7 @@ def play_from_state(
         "rounds_log": rounds_log,
         "markers_meta": led["markers_meta"],
         "planner_positions": log,
+        **({"passes": passes} if passes else {}),
     }
 
 
@@ -3579,6 +3596,7 @@ def _play_game(
             led["markers_meta"] = [dict(m) for m in p0["markers_meta"]]
         state = core.state_of(p0)
     log: list[dict[str, Any]] = []
+    passes: list[dict[str, Any]] = []  # Delayed Action lines, from PENDING_EPOCH_DELAYED_ACTION only
     rounds_log: list[dict[str, Any]] = []
     rounds_played = 0
     if play_seed is not None:  # the played generator, split off right before round 1
@@ -3619,6 +3637,7 @@ def _play_game(
             leaf_value_fn=leaf_value_fn, leaf_value_w=leaf_value_w,
             **({"search_streams": streams} if streams else {}),
             **({"aura_picks": aura_picks, "live_grants": live_grants} if aura_picks else {}),
+            pass_log=passes,
         )
         state, owners = _round_end(core, state, owners, led, round_no, tray=tray)
         rounds_played = round_no
@@ -3640,6 +3659,8 @@ def _play_game(
         # judge bench's drawing list, straight out of the bank.
         "terrain": _shift_pieces(pieces, terrain_shift_cells),
         "tool": "core_selfplay_py",
+        # Delayed Action (the pass step): present only when a side passed, so a game below the epoch is the same object.
+        **({"passes": passes} if passes else {}),
         # The CROSS-SIDE placement order (GF v3.5.1 p.6), `[[slot, unit key], ..]`
         # — the same fact tools/pregame_dump.gd writes as `placement_sequence`,
         # and the ONLY place a game record can show that the sides alternated.

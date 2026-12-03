@@ -4473,7 +4473,7 @@ pub(crate) fn dangerous_dice(
 /// believe in. With the seam off the two lists are the hosts alone and this
 /// collapses to the single `edge_gap_in` call D5-1 wrote, byte for byte.
 /// `no_engage_fold` is the RED switch and nothing else — see `io::Seams`.
-fn engage_gap_in(state: &State, si: usize, ti: usize, seams: Seams) -> f64 {
+pub(crate) fn engage_gap_in(state: &State, si: usize, ti: usize, seams: Seams) -> f64 {
     let fold = seams.hero_attach && !seams.no_engage_fold;
     let side = |u: usize| -> Vec<usize> {
         let mut v = vec![u];
