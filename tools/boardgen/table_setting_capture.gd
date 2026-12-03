@@ -1,8 +1,8 @@
 extends SceneTree
 ## The table and its setting, side by side (docs/specs/skirmish-table-surroundings.md): a battle table (6 x 4 ft, a biome) and the two
 ## generated small-system boards (Tiefwerk on 4 x 4 ft, the ruin town on 4 x 4 ft), each from the same three cameras, with a frame-time sample.
-##   godot --path . -s <abs>/table_setting_capture.gd -- <out> [cases=gf,deepworks,ruintown] [presets=high,medium] [biome=urban_ruins] [seed=7] [perf=1]
-## REAL display only. Cameras: `start` (pitch -45, the table diagonal x 0.95), `low` (pitch -12, the horizon in view), `far` (pitch -25, max
+##   timeout -k 10 1000 godot --path . -s <abs>/table_setting_capture.gd -- <out> [cases=gf,deepworks,ruintown] [presets=high,medium] [biome=urban_ruins] [seed=7] [perf=1]
+## The script quits itself after 900 s; the outer timeout covers a script that does not compile (Godot then idles forever). REAL display only. Cameras: `start` (pitch -45, the table diagonal x 0.95), `low` (pitch -12, the horizon in view), `far` (pitch -25, max
 ## zoom-out the start view x 2.5). Writes <case>_<cam>_<preset>.png and, LAST, <out>/manifest.json (the result artefact): per case and preset
 ## the median and p90 frame ms, GPU ms and draw calls over 300 frames at the start and the low camera; `others` > 0 = other Godot processes ran (dirty).
 
@@ -14,6 +14,7 @@ var _manifest := {"stills": [], "perf": []}
 
 
 func _initialize() -> void:
+	create_timer(900.0).timeout.connect(func() -> void: printerr("TSCAP_FAIL time cap 900 s"); quit(2))   # hard cap: a stuck run never hangs on
 	_run.call_deferred()
 
 
@@ -117,8 +118,7 @@ func _perf(case: String, preset_name: String, cam: String) -> void:
 		frame.append(float(now - last) / 1000.0)
 		last = now
 		gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(vp))
-	frame.sort()
-	gpu.sort()
+	frame.sort(); gpu.sort()
 	RenderingServer.viewport_set_measure_render_time(vp, false)
 	var out := []
 	OS.execute("pgrep", ["-xc", "godot"], out)
