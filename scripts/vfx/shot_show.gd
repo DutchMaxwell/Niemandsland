@@ -36,6 +36,9 @@ const ECHO_CHANCE := 0.35       # share of shots that throw a second, offset imp
 const AUTO_ROUNDS := 4          # a machine gun's burst per model
 const ROUND_GAP_S := 0.06
 const MAX_LIGHTS := 4           # small pooled ring buffer (Forward+ clustered)
+const MAX_MUZZLE_LIGHTS_PER_VOLLEY := 2   # muzzle and impact lights are counted apart, so a squad never stacks them
+const MAX_IMPACT_LIGHTS_PER_VOLLEY := 2
+const IMPACT_LIGHT_K := 0.6     # an impact glints at 0.6x the muzzle's energy
 ## Godot's omni falloff is window(d / range) * d^-attenuation in WORLD units: the table is in metres, so at 2 cm a decay of
 ## 2.4 multiplies the energy by ~12,000 (the white puddle of iteration 2). With a decay near 0 the soft range window alone
 ## shapes the pool, and the energy can be a normal number.
@@ -64,6 +67,10 @@ var _light_life := PackedFloat32Array()
 var _light_peak := PackedFloat32Array()
 var _light_cursor := 0
 var _light_idle_s := 0.0
+var _next_volley_id := 1
+var _current_volley_id := 0
+var _volley_lights := {}        # volley id -> Vector2i(muzzle lights, impact lights) lit so far
+var _volley_open := {}          # volley id -> rounds that have not landed yet (the entry above goes with the last one)
 var light_starts := 0           # lights lit since this show exists (tests and the capture read it)
 static var _meshes := {}
 static var _ring_shader: Shader
@@ -80,6 +87,9 @@ func _exit_tree() -> void:
 	_light_age.clear()
 	_light_life.clear()
 	_light_peak.clear()
+	_volley_lights.clear()
+	_volley_open.clear()
+	_current_volley_id = 0
 	_ribbon_batch = null
 
 
@@ -130,7 +140,7 @@ func release_light_pool() -> void:
 	_light_age.clear()
 	_light_life.clear()
 	_light_peak.clear()
-	_light_idle_s = 0.0
+	_light_idle_s = 0.0   # the per-volley counts stay: a volley's cap must survive an idle pool release
 	set_process(false)
 
 
@@ -196,19 +206,31 @@ static func plan(n: int, rng_seed: int) -> Array:
 func volley(pairs: Array, family: int, rng_seed: int, blast := 0, ground_drop := 0.0) -> void:
 	if not enabled or (DisplayServer.get_name() == "headless" and not force_for_tests):
 		return
-	var p := _preset()   # -1 with Reduce Motion: no flying picture, but every round still reaches the sound hook
+	var p := _preset()
 	if UiMotion.reduced():
 		_draw_reduced_motion_volley(pairs, family, blast, ground_drop)
+	var vid := _next_volley_id
+	_next_volley_id += 1
+	_volley_lights[vid] = Vector2i.ZERO
 	var shots := plan(pairs.size(), rng_seed)
 	var rounds := AUTO_ROUNDS if family == F.AUTO else 1
+	_volley_open[vid] = pairs.size() * rounds
 	for i in pairs.size():
 		var side: Vector3 = Vector3(-(pairs[i][1] - pairs[i][0]).z, 0.0, (pairs[i][1] - pairs[i][0]).x).normalized()
 		for k in rounds:   # a burst walks across the target base
 			var tw := create_tween()
 			tw.tween_interval(float(shots[i]["delay"]) + k * ROUND_GAP_S)
-			tw.tween_callback(_fire.bind(pairs[i][0], pairs[i][1] + shots[i]["jitter"] + side * JITTER_M * (k - (rounds - 1) * 0.5) * 0.5,
+			tw.tween_callback(_fire_in_volley.bind(vid, pairs[i][0], pairs[i][1] + shots[i]["jitter"] + side * JITTER_M * (k - (rounds - 1) * 0.5) * 0.5,
 				family, rng_seed + 7919 * i + 131 * k, p, float(shots[i]["muzzle"]) * (0.6 if rounds > 1 else 1.0),
 				bool(shots[i]["echo"]) and rounds == 1, blast, ground_drop))
+
+
+func _fire_in_volley(vid: int, a: Vector3, b: Vector3, family: int, s: int, p: int, muzzle_k := 1.0, echo := false,
+		blast := 0, ground_drop := 0.0) -> void:
+	var prev := _current_volley_id
+	_current_volley_id = vid
+	_fire(a, b, family, s, p, muzzle_k, echo, blast, ground_drop)
+	_current_volley_id = prev
 
 
 ## WCAG 2.3.3 static keyframe volley under Reduce Motion: instant sight-line threads (0.5 s fade) + static blast ring,
@@ -226,14 +248,16 @@ func _draw_reduced_motion_volley(pairs: Array, family: int, blast: int, ground_d
 
 func _fire(a: Vector3, b: Vector3, family: int, s: int, p: int, muzzle_k := 1.0, echo := false, blast := 0,
 		ground_drop := 0.0) -> void:
+	var vid := _current_volley_id
 	var dir := (b - a).normalized()
 	var muzzle := a + dir * 0.012
+	var star_at := muzzle + dir * 0.008 + Vector3.UP * 0.004
 	_sound(family, "launch", muzzle)
 	match family:
 		F.BALLISTIC, F.AUTO:
-			FxBurst.spawn(self, FxBurst.Look.FLASH, muzzle, Vector3.ZERO, 1, s, p, 0.45 * muzzle_k)
+			FxBurst.spawn(self, FxBurst.Look.FLASH, star_at, dir, 1, s, p, 0.72 * muzzle_k)
 			FxBurst.spawn(self, FxBurst.Look.PUFF, muzzle, dir + Vector3.UP, 6 if family == F.BALLISTIC else 2, s + 1, p, 0.7 * muzzle_k)
-			_light(muzzle, Color(1.0, 0.75, 0.4), p)
+			_light(muzzle, Color(1.0, 0.72, 0.34), p, LIGHT_LIFE_S, vid)
 		F.BOW:
 			FxBurst.spawn(self, FxBurst.Look.DUST, muzzle, Vector3.UP, 2, s, p, 0.3)   # the string's snap: no flash
 		F.FLAME:
@@ -245,9 +269,9 @@ func _fire(a: Vector3, b: Vector3, family: int, s: int, p: int, muzzle_k := 1.0,
 		F.BEAM:
 			FxBurst.spawn(self, FxBurst.Look.MOTE, muzzle, Vector3.ZERO, 6, s, p, 0.4, Color(1.6, 0.5, 0.5))
 		F.ARTILLERY:
-			FxBurst.spawn(self, FxBurst.Look.FLASH, muzzle, Vector3.ZERO, 1, s, p, 0.9 * muzzle_k)
+			FxBurst.spawn(self, FxBurst.Look.FLASH, star_at, dir, 1, s, p, 0.78 * muzzle_k)
 			FxBurst.spawn(self, FxBurst.Look.PUFF, muzzle, dir + Vector3.UP, 12, s + 1, p, 1.4 * muzzle_k)
-			_light(muzzle, Color(1.0, 0.7, 0.35), p)
+			_light(muzzle, Color(1.0, 0.68, 0.32), p, LIGHT_LIFE_S, vid)
 		F.THROWN:
 			pass   # the throw itself is the look
 		_:
@@ -284,10 +308,10 @@ func _fire(a: Vector3, b: Vector3, family: int, s: int, p: int, muzzle_k := 1.0,
 		tw.tween_callback(bolt.queue_free)
 	else:
 		tw.tween_interval(float(shot[0]))
-	tw.tween_callback(_impact.bind(b, -dir, family, s + 2, p, blast, ground_drop))
+	tw.tween_callback(_impact.bind(b, -dir, family, s + 2, p, blast, ground_drop, true, vid))
 	if echo:   # a second round of the burst lands a hair later, a little off
 		tw.tween_interval(0.07)
-		tw.tween_callback(_impact.bind(b + Vector3(-dir.z, 0.0, dir.x) * JITTER_M, -dir, family, s + 5, p, 0, 0.0, false))
+		tw.tween_callback(_impact.bind(b + Vector3(-dir.z, 0.0, dir.x) * JITTER_M, -dir, family, s + 5, p, 0, 0.0, false, vid))
 
 
 ## Arced projectiles (BOW, THROWN, ARTILLERY) and standing BEAM share one mesh/material per family.
@@ -339,7 +363,7 @@ func _beam(a: Vector3, b: Vector3, shot: Array, p: int) -> void:
 
 
 func _impact(at: Vector3, back: Vector3, family: int, s: int, p: int, blast := 0, ground_drop := 0.0,
-		primary := true) -> void:
+		primary := true, volley_id := 0) -> void:
 	if primary:
 		_sound(family, "impact", at)
 	match family:
@@ -349,12 +373,12 @@ func _impact(at: Vector3, back: Vector3, family: int, s: int, p: int, blast := 0
 		F.ENERGY:
 			FxBurst.spawn(self, FxBurst.Look.FLASH, at, Vector3.ZERO, 1, s, p, 0.7)
 			FxBurst.spawn(self, FxBurst.Look.SPARK, at, back, 6, s + 1, p)
-			_light(at, Color(0.4, 0.8, 1.0), p)
+			_impact_light(at, Color(0.4, 0.8, 1.0), p, LIGHT_LIFE_S, volley_id, primary)
 		F.BEAM:
 			FxBurst.spawn(self, FxBurst.Look.FLASH, at, Vector3.ZERO, 1, s, p, 0.6, Color(1.0, 0.45, 0.45))
 			FxBurst.spawn(self, FxBurst.Look.SPARK, at, back, 8, s + 1, p, 1.0, Color(1.4, 0.6, 0.5))
 			FxBurst.spawn(self, FxBurst.Look.EMBER, at, Vector3.UP, 4, s + 2, p, 0.5)
-			_light(at, Color(1.0, 0.4, 0.4), p)
+			_impact_light(at, Color(1.0, 0.4, 0.4), p, LIGHT_LIFE_S, volley_id, primary)
 		F.BOW, F.THROWN:
 			FxBurst.spawn(self, FxBurst.Look.DUST, at, back + Vector3.UP, 4 if family == F.BOW else 6, s, p, 0.6)
 			FxBurst.spawn(self, FxBurst.Look.CHIP, at, back + Vector3.UP, 3, s + 1, p, 0.6)
@@ -363,17 +387,24 @@ func _impact(at: Vector3, back: Vector3, family: int, s: int, p: int, blast := 0
 			FxBurst.spawn(self, FxBurst.Look.DUST, at, Vector3.UP, 14, s + 1, p, 1.4)
 			FxBurst.spawn(self, FxBurst.Look.CHIP, at, Vector3.UP, 8, s + 2, p, 1.0)
 			FxBurst.spawn(self, FxBurst.Look.DUST, at - Vector3.UP * ground_drop, Vector3.ZERO, 16, s + 3, p, 1.6, Color.WHITE, true)
-			_light(at, Color(1.0, 0.65, 0.35), p)
+			_impact_light(at, Color(1.0, 0.65, 0.35), p, LIGHT_LIFE_S, volley_id, primary)
 		F.AUTO:
 			FxBurst.spawn(self, FxBurst.Look.DUST, at, back + Vector3.UP, 3, s, p, 0.6)
 			FxBurst.spawn(self, FxBurst.Look.SPARK, at, back, 3, s + 1, p, 0.8)
 		_:
 			FxBurst.spawn(self, FxBurst.Look.DUST, at, back + Vector3.UP, 6, s, p, 0.8)
 			FxBurst.spawn(self, FxBurst.Look.SPARK, at, back, 5, s + 1, p)
-			_light(at, Color(1.0, 0.7, 0.4), p)
+			_impact_light(at, Color(1.0, 0.7, 0.4), p, LIGHT_LIFE_S, volley_id, primary)
 	if primary and blast > 0:
 		_sound(family, "blast", at)
 		_blast_ring(at - Vector3.UP * ground_drop, blast, p)
+	if primary and volley_id > 0:   # the volley's light budget goes with its last round
+		var left := int(_volley_open.get(volley_id, 0)) - 1
+		if left <= 0:
+			_volley_open.erase(volley_id)
+			_volley_lights.erase(volley_id)
+		else:
+			_volley_open[volley_id] = left
 
 
 ## Blast(X): a ring of light runs out over the ground where the round lands, wider for a bigger X (cosmetic: it does
@@ -434,12 +465,24 @@ func _sound(family: int, moment: String, at: Vector3) -> void:
 		audio.call("play_sfx_at_path", path)
 
 
+## An impact's light: only the round that lands for real lights it (the echo is a copy 70 ms later, 8 mm away).
+func _impact_light(at: Vector3, color: Color, p: int, life_s: float, volley_id: int, primary: bool) -> void:
+	if primary:
+		_light(at, color, p, life_s, volley_id, true)
+
+
 ## Ring-buffered OmniLight3D muzzle/impact flash: hangs LIGHT_LIFT_M over the point, soft falloff (attenuation ~0.2,
-## range 0.08 m), energy eased to zero over LIGHT_LIFE_S while the pool pulls in, deduplicated against overlapping
-## active lights. 0 lights on Low/Perf/Reduce Motion.
-func _light(at: Vector3, color: Color, p: int, life_s: float = LIGHT_LIFE_S) -> void:
+## range 0.08 m), energy eased to zero over LIGHT_LIFE_S while the pool pulls in. Per volley at most 2 muzzle + 2 impact
+## lights, impact at 0.6x the muzzle's energy, deduplicated against overlapping active lights. 0 lights on Low/Perf/Reduce Motion.
+func _light(at: Vector3, color: Color, p: int, life_s: float = LIGHT_LIFE_S, volley_id: int = 0, impact := false) -> void:
 	if p < 2:
 		return
+	if volley_id > 0:
+		var used: Vector2i = _volley_lights.get(volley_id, Vector2i.ZERO)
+		var n: int = used.y if impact else used.x
+		if n >= (MAX_IMPACT_LIGHTS_PER_VOLLEY if impact else MAX_MUZZLE_LIGHTS_PER_VOLLEY):
+			return
+		_volley_lights[volley_id] = Vector2i(used.x, used.y + 1) if impact else Vector2i(used.x + 1, used.y)
 	at += Vector3.UP * LIGHT_LIFT_M
 	_ensure_light_pool()
 	var slot := -1
@@ -452,7 +495,7 @@ func _light(at: Vector3, color: Color, p: int, life_s: float = LIGHT_LIFE_S) -> 
 	if slot < 0:
 		slot = _light_cursor
 		_light_cursor = (_light_cursor + 1) % MAX_LIGHTS
-	var energy := LIGHT_ENERGY
+	var energy := LIGHT_ENERGY * (IMPACT_LIGHT_K if impact else 1.0)
 	var l := _light_pool[slot]
 	l.global_position = at
 	l.light_color = color
