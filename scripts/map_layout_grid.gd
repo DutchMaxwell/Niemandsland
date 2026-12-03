@@ -113,6 +113,7 @@ func _draw() -> void:
 	var visible_grid_rect = grid_rect.intersection(clip_rect)
 	if visible_grid_rect.size.x > 0 and visible_grid_rect.size.y > 0:
 		draw_rect(visible_grid_rect, GRID_BACKGROUND, true)
+	_draw_board_underlay(grid_rect)
 
 	# Calculate half extents for centering the grid
 	var half_grid_cells = Vector2(grid_dims.x / 2.0, grid_dims.y / 2.0)
@@ -302,6 +303,37 @@ func _draw() -> void:
 		grid_dims.x, grid_dims.y
 	]
 	draw_string(HouseStyle.theme().default_font, grid_rect.position + Vector2(5, -5), size_text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE, LABEL_INK)
+
+
+## The generated board under the grid (map_layout.board_underlay): its levels shaded by height, its cover cells in the
+## editor's colours, its ladders - the rail picture's drawing (LayoutPreview), so zones and objectives are not placed blind.
+## [rect, colour] pairs on `grid_rect` (the table), empty without a board.
+func board_underlay_shapes(grid_rect: Rect2) -> Array:
+	var t: Dictionary = map_layout.board_underlay if map_layout else {}
+	if t.is_empty():
+		return []
+	var shapes := []
+	for level: Array in LayoutPreview.board_picture(t, grid_rect).levels:
+		shapes.append(level)
+	var grid_n: int = map_layout._calculate_grid_dimensions().x
+	for c: Array in t.get("cells", []):
+		var colour: Color = map_layout.TERRAIN_COLORS.get(int(c[2]), Color.TRANSPARENT)
+		for rect in LayoutPreview.cell_rects([Vector2i(int(c[0]), int(c[1]))] as Array[Vector2i], grid_n, map_layout.table_size_feet, grid_rect):
+			shapes.append([rect, colour])
+	return shapes
+
+
+## The rects of board_underlay_shapes (tests).
+func board_underlay_rects(grid_rect: Rect2) -> Array:
+	return board_underlay_shapes(grid_rect).map(func(s: Array) -> Rect2: return s[0])
+
+
+func _draw_board_underlay(grid_rect: Rect2) -> void:
+	for shape: Array in board_underlay_shapes(grid_rect):
+		draw_rect(shape[0], shape[1])
+	if map_layout and not map_layout.board_underlay.is_empty():
+		for ladder: Array in LayoutPreview.board_picture(map_layout.board_underlay, grid_rect).ladders:
+			draw_line(ladder[0], ladder[1], HouseStyle.GOLD, 2.0, true)
 
 
 func _clip_line_to_rect(p1: Vector2, p2: Vector2, rect: Rect2) -> Variant:

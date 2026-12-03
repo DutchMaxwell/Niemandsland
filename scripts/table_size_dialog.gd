@@ -1082,8 +1082,8 @@ func _fill_height(usable: float, separation: int) -> void:
 	if _rail_body.visible:   # the rail card reaches down to the legend: the spare height goes into the columns
 		_columns.custom_minimum_size.y = _columns.get_combined_minimum_size().y+maxf(0.0,usable-_page.get_combined_minimum_size().y)
 	var slack := _right.get_combined_minimum_size().y-_left.get_combined_minimum_size().y
-	for air in _left_air:
-		air.visible = slack > 48   # each shown gap also costs one column separation (at most 14)
+	for air in _left_air:   # without a biome step the column closes up: the steps stand together, the slack stays below them
+		air.visible = slack > 48 and not _no_biome_step()   # each shown gap also costs one column separation (at most 14)
 	var gaps := _page.get_children().filter(func(child: Node) -> bool: return child is Control and child.visible).size()-1
 	var spare := usable-_page.get_combined_minimum_size().y
 	if spare > 0 and gaps > 0:
