@@ -30,8 +30,8 @@ static func shown_at(preset: int, renderer: String) -> bool:
 	return preset >= 3 and renderer == "forward_plus"
 
 
-## The setting of a board of `theme` on a table of `table_feet`; null for a theme without one.
-static func make(theme: String, table_feet: Vector2) -> BoardgenSetting:
+## The setting of a board of `theme` (seeded by `board_seed`) on a table of `table_feet`; null for a theme without one.
+static func make(theme: String, table_feet: Vector2, board_seed := 0) -> BoardgenSetting:
 	var k := kind_for(theme)
 	if k.is_empty():
 		return null
@@ -54,6 +54,8 @@ static func make(theme: String, table_feet: Vector2) -> BoardgenSetting:
 	var backdrop := Node3D.new()
 	backdrop.name = "Backdrop"
 	node.add_child(backdrop)
+	if k == UNDERCITY:
+		BoardgenSettingUndercity.build(backdrop, board_seed)
 	node.fit_table(table_feet)
 	return node
 

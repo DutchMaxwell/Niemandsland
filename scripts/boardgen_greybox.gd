@@ -140,7 +140,7 @@ static func attach_built(table: Node, node: BoardgenGreybox, with_setting := tru
 		node.add_child(surround)
 		if table.has_signal("table_resized"):
 			table.connect("table_resized", surround.fit_table)
-	var setting := BoardgenSetting.make(node.layout_theme, table_feet) if with_setting else null   # the hall or the square round the table (High / Ultra)
+	var setting := BoardgenSetting.make(node.layout_theme, table_feet, node.layout_seed) if with_setting else null   # the hall or the square round the table (High / Ultra)
 	if setting != null:
 		node.add_child(setting)
 		if table.has_signal("table_resized"):
