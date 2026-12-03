@@ -51,13 +51,21 @@ static func board_rect(table_feet: Vector2, box: Rect2) -> Rect2:
 	return Rect2(box.position + (box.size - size) / 2, size)
 
 
+## A point in the editor's grid inches (origin at the corner of its square grid of `grid_n` cells, centred on the
+## table) as a point on `board`. The one mapping for cells and objective marks alike.
+static func board_point(grid_inches: Vector2, grid_n: int, table_feet: Vector2, board: Rect2) -> Vector2:
+	var per_inch := board.size.x / (table_feet.x * INCH)
+	var table_inches := grid_inches - Vector2.ONE * grid_n * GRID / 2.0 + table_feet * INCH / 2
+	return board.position + table_inches * per_inch
+
+
 ## The editor's cells (a square grid of `grid_n` cells centred on the table) as rects on `board`, cut to the board.
 static func cell_rects(cells: Array[Vector2i], grid_n: int, table_feet: Vector2, board: Rect2) -> Array[Rect2]:
 	var per_inch := board.size.x / (table_feet.x * INCH)
 	var rects: Array[Rect2] = []
 	for cell in cells:
-		var inches := (Vector2(cell) - Vector2.ONE * grid_n / 2.0) * GRID + table_feet * INCH / 2
-		var rect := Rect2(board.position + inches * per_inch, Vector2.ONE * GRID * per_inch).intersection(board)
+		var corner := board_point(Vector2(cell) * GRID, grid_n, table_feet, board)
+		var rect := Rect2(corner, Vector2.ONE * GRID * per_inch).intersection(board)
 		if rect.has_area():
 			rects.append(rect)
 	return rects
@@ -96,7 +104,7 @@ func _draw() -> void:
 		for rect in cell_rects([cell] as Array[Vector2i], grid_n, feet, board):
 			_draw_cell(rect, type, colour)
 	for objective: Vector2 in editor.mission_objectives:
-		draw_circle(board.position + objective * per_inch, 6.0, HouseStyle.GOLD, false, 2.0, true)
+		draw_circle(board_point(objective, grid_n, feet, board), 6.0, HouseStyle.GOLD, false, 2.0, true)
 	draw_rect(board, HouseStyle.MUTED, false, 1.0)   # the board's edge, as the editor's table rim
 
 

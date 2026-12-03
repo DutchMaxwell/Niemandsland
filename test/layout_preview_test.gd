@@ -85,3 +85,32 @@ func test_the_board_way_pictures_the_real_board(do_skip := not ClassDB.class_exi
 	var pic: Dictionary = preview.call("board_picture", t, Rect2(0, 0, 456, 456))
 	assert_int((pic.levels as Array).size()).is_equal(int(t.tiers.nx) * int(t.tiers.nz))
 	assert_bool((pic.ladders as Array).is_empty()).override_failure_message("a Tiefwerk board without ladders").is_false()
+
+
+## Bug 03.12.: the objective marks sat shifted down/right (one off the board, over the legend) because the preview read
+## the editor's grid-origin inches as table-corner inches. A symmetric mission must stay point-symmetric about the
+## board's centre and on the board (red before: no shared board_point; the old corner mapping fails both checks).
+func test_symmetric_objectives_stay_symmetric_and_on_the_board() -> void:
+	var layout: SetupLayout = auto_free(SetupLayout.new())
+	add_child(layout)
+	layout.set_table(Vector2(6, 4), "gf")
+	var editor := layout.editor
+	editor.set_objectives_from_table_inches([Vector2(0, 0), Vector2(-18, -12), Vector2(18, 12),
+		Vector2(24, -15), Vector2(-24, 15)])
+	var preview: LayoutPreview = auto_free(LayoutPreview.new())
+	assert_bool(preview.has_method("board_point")).override_failure_message("no board_point").is_true()
+	if not preview.has_method("board_point"):
+		return
+	var board := LayoutPreview.board_rect(Vector2(6, 4), Rect2(10, 10, 660, 441))
+	var grid_n: int = editor._calculate_grid_dimensions().x
+	var points: Array[Vector2] = []
+	for objective: Vector2 in editor.mission_objectives:
+		points.append(preview.call("board_point", objective, grid_n, Vector2(6, 4), board))
+	var centre := board.get_center()
+	assert_float(points[0].distance_to(centre)).override_failure_message("centre mark %s, board centre %s" % [points[0], centre]) \
+		.is_less(0.01)
+	for pair: Array in [[1, 2], [3, 4]]:
+		var mid: Vector2 = (points[pair[0]] + points[pair[1]]) / 2
+		assert_float(mid.distance_to(centre)).override_failure_message("pair %s mid %s, centre %s" % [pair, mid, centre]).is_less(0.01)
+	for p in points:
+		assert_bool(board.has_point(p)).override_failure_message("mark %s off board %s" % [p, board]).is_true()
