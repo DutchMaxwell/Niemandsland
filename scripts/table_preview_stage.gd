@@ -109,9 +109,14 @@ func _build(spec: Dictionary, density: float, is_current: Callable) -> bool:
 	var feet: Vector2 = spec["feet"]
 	_skeleton(feet, TableBiomePresenter.reference_biome(str(spec.get("biome", ""))))
 	var rotation_deg := float(spec.get("rotation", 0.0))
+	# One part per frame: on a session's first build each loads its models on the main thread (cells, walls, props).
 	terrain_overlay.update_overlay(spec.get("cells", {}), feet, rotation_deg)
-	terrain_overlay.update_wall_models(spec.get("walls", []), feet, rotation_deg)
-	terrain_overlay.update_placed_objects(spec.get("objects", []), feet, rotation_deg)
+	for part: Callable in [terrain_overlay.update_wall_models.bind(spec.get("walls", []), feet, rotation_deg),
+			terrain_overlay.update_placed_objects.bind(spec.get("objects", []), feet, rotation_deg)]:
+		await get_tree().process_frame
+		if not is_current.call():
+			return false
+		part.call()
 	terrain_overlay.set_overlay_mode(1)
 	terrain_overlay.set_deployment_zones_visible(false)   # the zones are the 2D overlay
 	var deadline := Time.get_ticks_msec() + int(TIMEOUT_S * 1000.0)
@@ -222,6 +227,7 @@ func _skeleton(feet: Vector2, biome_id: String) -> void:
 	add_child(object_manager)
 	terrain_overlay = OverlayScript.new()
 	terrain_overlay.name = "TerrainOverlay"
+	terrain_overlay.defer_tree_model_parse = true   # the tree GLBs parse on worker threads (seconds on the main thread)
 	add_child(terrain_overlay)
 	terrain_overlay.set_biome(biome)   # its walls and trees start loading now
 
