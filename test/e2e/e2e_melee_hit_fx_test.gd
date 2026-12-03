@@ -1,0 +1,73 @@
+extends GdUnitTestSuite
+## E2E — a melee strike that hits shows at the struck models (maintainer decision 03.12.: until now melee had only
+## the result marks): the real strike phase sends one "melee" cue, the shot show bursts at the struck models nearest
+## the striker, and every burst is gone again afterwards.
+
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const INCH := 0.0254
+const TableMelee := preload("res://test/support/table_melee.gd")
+
+var _runner: GdUnitSceneRunner
+var _main: Node
+var _root_before: Array
+var _melee_sounds: Array = []
+var _bursts := 0
+
+
+func before_test() -> void:
+	E2EBoot.arm_harness_mode()
+	_root_before = E2EBoot.root_children(get_tree())
+	_runner = scene_runner(E2EBoot.MAIN_SCENE)
+	_main = _runner.scene()
+	await _runner.simulate_frames(4)
+	SoloHarness.start(_main, [2])
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	SoloHarness.instant(_main)
+	_melee_sounds = []
+	_bursts = 0
+	var show: Variant = _main.get("shot_show")
+	if show != null:
+		show.force_for_tests = true
+		show.enabled = true
+		show.sound_cue.connect(func(_f: int, moment: String, at: Vector3) -> void:
+			if moment == "melee":
+				_melee_sounds.append(at))
+		(show as Node).child_entered_tree.connect(func(c: Node) -> void:
+			if c is FxBurst:
+				_bursts += 1)
+
+
+func after_test() -> void:
+	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+	_main = null
+	_runner = null
+
+
+func _brawlers() -> GameUnit:
+	var u := E2EBoot.make_unit(_main, 1, "Brawlers", [Vector3.ZERO])
+	(u.models[0] as ModelInstance).model_index = 0
+	var w := OPRApiClient.OPRWeapon.new()
+	w.name = "Great Axe"
+	w.range_value = 0
+	w.attacks = 12
+	w.count = 1
+	var src := OPRApiClient.OPRUnit.new()
+	src.weapons = [w]
+	u.source_type = "opr"
+	u.source_data = src
+	_main.opr_army_manager.game_units[u.unit_id] = u
+	return u
+
+
+func test_a_melee_strike_that_hits_bursts_at_the_struck_models_and_cleans_up(timeout := 240000) -> void:
+	var striker := _brawlers()
+	var foe := E2EBoot.make_unit(_main, 2, "Grunts", [Vector3(0.5 * INCH, 0, -0.5 * INCH), Vector3(0.5 * INCH, 0, 0.5 * INCH)])
+	_main.opr_army_manager.game_units[foe.unit_id] = foe
+	await TableMelee.strike(_main, striker, foe)
+	assert_int(_melee_sounds.size()).override_failure_message("12 attacks at 4+ hit: the struck models show it").is_greater(0)
+	assert_int(_melee_sounds.size()).override_failure_message("never more than the struck unit's models").is_less_equal(2)
+	assert_int(_bursts).override_failure_message("flash, sparks and dust per struck model").is_greater_equal(3 * _melee_sounds.size())
+	await get_tree().create_timer(3.0).timeout
+	assert_int(_main.shot_show.get_children().filter(func(c: Node) -> bool: return c is FxBurst).size()) \
+		.override_failure_message("every melee burst is gone again").is_equal(0)
+	await E2EBoot.settle(get_tree())
