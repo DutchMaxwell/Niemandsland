@@ -153,21 +153,27 @@ func _build_landscape() -> void:
 	ground.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	add_child(ground)
 	# Seat the unchanged board on a dark stone display plinth, down to the clearing floor.
-	var plinth := MeshInstance3D.new()
-	plinth.name = "WorldPlinth"
-	var box := BoxMesh.new()
-	box.size = Vector3(size_m.x + 0.0612,0.29,size_m.y + 0.0608)
-	plinth.mesh = box
-	plinth.position.y = -0.195
 	var stone := StandardMaterial3D.new()
 	stone.albedo_color = Color(0.055,0.06,0.052)
 	stone.roughness = 0.78
-	plinth.material_override = stone
+	var plinth := make_plinth(size_m, stone)
+	plinth.name = "WorldPlinth"
 	add_child(plinth)
 	var presenter: Node = _main.get("_table_biome_presenter")
 	if presenter != null:
 		presenter.trees_dressed.connect(_dress_world_trees)
 	_dress_world_trees(_profile.name)
+
+## The display plinth a table of `size_m` (metres) stands on: the table and its rim plus a hair, from the table top down to the
+## world floor (-0.34 m). Shared by the battle table's world and the generated boards' settings (docs/specs/skirmish-table-surroundings.md).
+static func make_plinth(size_m: Vector2, material: Material) -> MeshInstance3D:
+	var plinth := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(size_m.x + 0.0612,0.29,size_m.y + 0.0608)
+	plinth.mesh = box
+	plinth.position.y = -0.195
+	plinth.material_override = material
+	return plinth
 
 func _dress_world_trees(biome: String) -> void:
 	if _world_trees_ready or biome != _profile.name or not TreePass._sources.has(biome):
