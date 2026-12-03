@@ -63,3 +63,30 @@ func test_wall_moss_decals_never_reach_past_the_board_edge() -> void:
 	# The middle wall keeps its foot and face moss (2 decals per wall sample, 2 samples on a 30 cm wall).
 	assert_int(interior).is_equal(4)
 	reference.set("_main", null)
+
+
+## The foot moss decal projects straight down through a 1.8 cm box, so a container or another terrain piece standing
+## beside the wall got vertical green streaks on its face. Its normal fade must leave vertical faces (90 deg) unpainted
+## while the near-flat ground keeps the moss.
+func test_foot_moss_decals_skip_vertical_faces() -> void:
+	var main: Host = auto_free(Host.new())
+	var table := FakeTable.new()
+	table.name = "Table"
+	main.add_child(table)
+	main.add_child(main.object_manager)
+	main.add_child(main.terrain_overlay)
+	main.terrain_overlay.segments = [[Vector2(-0.30, 0.0), Vector2(0.0, 0.0)]]
+	var reference: Node3D = auto_free(Reference.new())
+	reference.set("_main", main)
+	reference.call("_dress_decals")
+	var feet := 0
+	for child in reference.get_children():
+		if child is Decal and is_equal_approx((child as Decal).size.y, 0.018):
+			feet += 1
+			# A container face beside the wall (here 3 cm off it) lies inside the foot decal's box ...
+			var box := _decal_box(child)
+			assert_bool(box.intersects(AABB(Vector3(-0.2, 0.0, 0.03), Vector3(0.1, 0.05, 0.001)))).is_true()
+			# ... so the fade decides: Godot scales by smoothstep(normal_fade, 1, dot(n, up) * 0.5 + 0.5); a vertical face is 0.5.
+			assert_float((child as Decal).normal_fade).override_failure_message("foot moss paints vertical faces").is_greater_equal(0.5)
+	assert_int(feet).is_equal(2)
+	reference.set("_main", null)
