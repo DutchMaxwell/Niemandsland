@@ -1,14 +1,12 @@
 class_name ShotShow
 extends Node3D
-## Combat effects, the shooting show on top of the rule-true chalk lines: per weapon family a muzzle moment (rifle flash and
-## smoke, bow snap, flamer gout, energy charge-up, a machine gun's stutter, a gun's heavy thump), a visible projectile
-## along the SAME eye-to-eye sight line (tracer bullet, arrow or javelin on an arc above it, glowing bolt, a beam that
-## stands at once, a lobbed shell trailing smoke) and a NEUTRAL impact where it arrives (dust, sparks, a little light;
-## Blast weapons add a ring of light on the ground). The impact claims nothing about the dice; blood and ricochets come
-## from the resolver's results. Tracers are tapered HDR ribbons, all of them one draw call (VfxRibbonBatch). Reduce
-## Motion: static sight-line threads (0.5 s fade) and a still blast ring. Performance: no picture. Low: half the particles, no lights. All
-## randomness from the cue's seed; a volley is chaotic, not a row (every model fires at its own moment), the same on
-## every peer. Every round tells `sound_cue` when it leaves and lands, picture or not.
+## Combat effects, the shooting show on top of the rule-true chalk lines: per weapon family a muzzle moment (star
+## flash, small warm base-local pooled OmniLight3D, drifting cordite smoke, bow snap, flamer gout, energy charge-up,
+## machine-gun stutter, artillery thump), batched 1-draw-call HDR tracer ribbons (VfxRibbonBatch with dark sand-contrast
+## edge) or arced projectiles along the SAME eye-to-eye sight line, and a neutral impact where it arrives.
+## Reduce Motion: instant static sight-line threads (0.5 s fade) and static blast rings (no flying bolts or flicker);
+## Performance: no picture; Low: half the particles, 0 lights. All randomness from the cue's seed; every round emits
+## `sound_cue` when it leaves and lands, picture or not.
 
 signal sound_cue(family: int, moment: String, at: Vector3)   # sound-ready hook: launch / impact / blast, per round
 
@@ -37,7 +35,17 @@ const JITTER_M := 0.008         # where the visible round lands inside the targe
 const ECHO_CHANCE := 0.35       # share of shots that throw a second, offset impact
 const AUTO_ROUNDS := 4          # a machine gun's burst per model
 const ROUND_GAP_S := 0.06
-const MAX_LIGHTS := 3
+const MAX_LIGHTS := 4           # small pooled ring buffer (Forward+ clustered)
+## Godot's omni falloff is window(d / range) * d^-attenuation in WORLD units: the table is in metres, so at 2 cm a decay of
+## 2.4 multiplies the energy by ~12,000 (the white puddle of iteration 2). With a decay near 0 the soft range window alone
+## shapes the pool, and the energy can be a normal number.
+const LIGHT_RANGE_M := 0.08     # one base and a half around the flash (~25-40 mm bases)
+const LIGHT_RANGE_END_K := 0.6  # the pool pulls in to this share of its range as the flash dies (no edge popping off)
+const LIGHT_ATTENUATION := 0.2
+const LIGHT_LIFE_S := 0.07
+const LIGHT_ENERGY := 2.2
+const LIGHT_LIFT_M := 0.018     # the light hangs this high over the muzzle / impact point and grazes the ground
+const LIGHT_POOL_IDLE_S := 0.35
 const STATIC_THREAD_LIFE_S := 0.5
 const BLAST_RING := "shader_type spatial;
 render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
@@ -49,8 +57,14 @@ void fragment() {
 
 var enabled := true
 var force_for_tests := false
-var _lights := 0
 var _ribbon_batch: VfxRibbonBatch = null
+var _light_pool: Array[OmniLight3D] = []
+var _light_age := PackedFloat32Array()
+var _light_life := PackedFloat32Array()
+var _light_peak := PackedFloat32Array()
+var _light_cursor := 0
+var _light_idle_s := 0.0
+var light_starts := 0           # lights lit since this show exists (tests and the capture read it)
 static var _meshes := {}
 static var _ring_shader: Shader
 
@@ -58,6 +72,15 @@ static var _ring_shader: Shader
 func _ready() -> void:
 	var gs := get_node_or_null("/root/GraphicsSettings")
 	enabled = gs != null and gs.get("show_combat_effects") == true
+	set_process(false)
+
+
+func _exit_tree() -> void:
+	_light_pool.clear()
+	_light_age.clear()
+	_light_life.clear()
+	_light_peak.clear()
+	_ribbon_batch = null
 
 
 func _preset() -> int:
@@ -73,6 +96,86 @@ func _ensure_ribbon_batch() -> VfxRibbonBatch:
 		_ribbon_batch.auto_free_when_empty = true
 		add_child(_ribbon_batch)
 	return _ribbon_batch
+
+
+func _ensure_light_pool() -> void:
+	if not _light_pool.is_empty():
+		return
+	_light_age.resize(MAX_LIGHTS)
+	_light_life.resize(MAX_LIGHTS)
+	_light_peak.resize(MAX_LIGHTS)
+	_light_age.fill(0.0)
+	_light_life.fill(0.0)
+	_light_peak.fill(0.0)
+	for i in MAX_LIGHTS:
+		var l := OmniLight3D.new()
+		l.name = "MuzzleLight_%d" % i
+		l.shadow_enabled = false
+		l.omni_range = LIGHT_RANGE_M
+		l.omni_attenuation = LIGHT_ATTENUATION
+		l.light_energy = 0.0
+		l.visible = false
+		add_child(l)
+		_light_pool.append(l)
+	_light_cursor = 0
+	_light_idle_s = 0.0
+	set_process(true)
+
+
+func release_light_pool() -> void:
+	for l in _light_pool:
+		if is_instance_valid(l):
+			l.queue_free()
+	_light_pool.clear()
+	_light_age.clear()
+	_light_life.clear()
+	_light_peak.clear()
+	_light_idle_s = 0.0
+	set_process(false)
+
+
+func light_pool_size() -> int:
+	return _light_pool.size()
+
+
+func _process(delta: float) -> void:
+	if _light_pool.is_empty():
+		set_process(false)
+		return
+	var any_active := false
+	for i in _light_pool.size():
+		var life := _light_life[i]
+		if life <= 0.0:
+			continue
+		var l := _light_pool[i]
+		if not is_instance_valid(l) or l.is_queued_for_deletion():
+			_light_life[i] = 0.0
+			continue
+		var next_age := _light_age[i] + delta
+		if next_age >= life:
+			_light_life[i] = 0.0
+			_light_age[i] = 0.0
+			l.light_energy = 0.0
+			l.visible = false
+		else:
+			_light_age[i] = next_age
+			var a := next_age / life
+			l.light_energy = _light_peak[i] * light_curve(a)
+			l.omni_range = LIGHT_RANGE_M * lerpf(1.0, LIGHT_RANGE_END_K, a)
+			any_active = true
+	if any_active:
+		_light_idle_s = 0.0
+	else:
+		_light_idle_s += delta
+		if _light_idle_s >= LIGHT_POOL_IDLE_S:
+			release_light_pool()
+
+
+## The flash's energy over its life (a = 0 at the flash, 1 at its end): smoothstep-eased so it starts at full strength,
+## has no kink where it ends and never cuts off.
+static func light_curve(a: float) -> float:
+	var k := 1.0 - clampf(a, 0.0, 1.0)
+	return k * k * (3.0 - 2.0 * k)
 
 
 ## The chaos of a real volley, from the cue's seed alone, so every peer sees the same: per shot a start delay inside
@@ -187,9 +290,7 @@ func _fire(a: Vector3, b: Vector3, family: int, s: int, p: int, muzzle_k := 1.0,
 		tw.tween_callback(_impact.bind(b + Vector3(-dir.z, 0.0, dir.x) * JITTER_M, -dir, family, s + 5, p, 0, 0.0, false))
 
 
-## The projectile: a holder that look_at() points along the flight, the mesh's long axis turned onto it. Meshes and
-## materials are shared per family (one per tracer cost +0.35 ms GPU in the v1 measurement). A beam's mesh is a unit
-## cylinder its transform stretches.
+## Arced projectiles (BOW, THROWN, ARTILLERY) and standing BEAM share one mesh/material per family.
 func _projectile(family: int, shot: Array) -> Node3D:
 	if float(shot[2]) <= 0.0 and family != F.BEAM:
 		return null
@@ -333,19 +434,35 @@ func _sound(family: int, moment: String, at: Vector3) -> void:
 		audio.call("play_sfx_at_path", path)
 
 
-func _light(at: Vector3, color: Color, p: int) -> void:
-	if p < 2 or _lights >= MAX_LIGHTS:
+## Ring-buffered OmniLight3D muzzle/impact flash: hangs LIGHT_LIFT_M over the point, soft falloff (attenuation ~0.2,
+## range 0.08 m), energy eased to zero over LIGHT_LIFE_S while the pool pulls in, deduplicated against overlapping
+## active lights. 0 lights on Low/Perf/Reduce Motion.
+func _light(at: Vector3, color: Color, p: int, life_s: float = LIGHT_LIFE_S) -> void:
+	if p < 2:
 		return
-	var l := OmniLight3D.new()
-	l.light_color = color
-	l.light_energy = 1.2
-	l.omni_range = 0.08
-	l.shadow_enabled = false
-	add_child(l)
+	at += Vector3.UP * LIGHT_LIFT_M
+	_ensure_light_pool()
+	var slot := -1
+	var min_sep := LIGHT_RANGE_M * 0.85
+	for i in _light_pool.size():
+		if _light_life[i] > 0.0 and is_instance_valid(_light_pool[i]) \
+				and _light_pool[i].global_position.distance_to(at) < min_sep:
+			slot = i
+			break
+	if slot < 0:
+		slot = _light_cursor
+		_light_cursor = (_light_cursor + 1) % MAX_LIGHTS
+	var energy := LIGHT_ENERGY
+	var l := _light_pool[slot]
 	l.global_position = at
-	_lights += 1
-	var tw := l.create_tween()
-	tw.tween_property(l, "light_energy", 0.0, 0.12)
-	tw.tween_callback(func() -> void:
-		_lights -= 1
-		l.queue_free())
+	l.light_color = color
+	l.light_energy = energy
+	l.omni_range = LIGHT_RANGE_M
+	l.omni_attenuation = LIGHT_ATTENUATION
+	l.visible = true
+	_light_age[slot] = 0.0
+	_light_life[slot] = maxf(life_s, 0.02)
+	_light_peak[slot] = energy
+	_light_idle_s = 0.0
+	light_starts += 1
+	set_process(true)
