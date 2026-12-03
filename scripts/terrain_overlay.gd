@@ -822,6 +822,7 @@ func _create_polygon_zone_mesh(vertices: Array[Vector3], color: Color) -> MeshIn
 	material.render_priority = DEPLOYMENT_ZONE_RENDER_PRIORITY  # above terrain tiles + stains (issue #71)
 
 	mesh_instance.material_override = material
+	_board_zone_look(mesh_instance, points_2d, zone_y)
 
 	return mesh_instance
 
@@ -1162,8 +1163,54 @@ func _create_deployment_zone_mesh(pos: Vector3, size: Vector2, color: Color) -> 
 	material.render_priority = DEPLOYMENT_ZONE_RENDER_PRIORITY  # above terrain tiles + stains (issue #71)
 
 	mesh_instance.material_override = material
+	var h := size / 2.0
+	_board_zone_look(mesh_instance, PackedVector2Array([Vector2(-h.x, -h.y), Vector2(h.x, -h.y), Vector2(h.x, h.y), Vector2(-h.x, h.y)]), 0.0)
 
 	return mesh_instance
+
+
+## On a generated board (town, Tiefwerk: the table carries a ground lift) a zone is a glowing RIM along its outline plus a faint
+## tint, so the cobbles stay readable (maintainer, 03.12.: the 0.3 fill turned the streets into pools). A bare table keeps its fill.
+const BOARD_ZONE_FILL_ALPHA := 0.1
+const BOARD_ZONE_TINT := 0.3   # how far the multiply tint leans from white to the zone colour
+const BOARD_ZONE_RIM_WIDTH_M := 0.2 * INCHES_TO_METERS
+const BOARD_ZONE_RIM_RISE_M := 0.0002   # a hair over the tint
+
+
+## `outline` and `y` are in the zone mesh's own space; the rim is its child, so it shows, hides and frees with the zone.
+func _board_zone_look(zone: MeshInstance3D, outline: PackedVector2Array, y: float) -> void:
+	var table := get_parent()
+	var lift: Variant = table.get("ground_lift_m") if table != null else null
+	if not (lift is float and float(lift) > 0.0) or outline.size() < 2:
+		return
+	var fill := zone.material_override as StandardMaterial3D
+	var color := fill.albedo_color
+	# A MULTIPLY tint: an unshaded alpha fill ignores the board's dim dusk light and still outshone the cobbles at 10 %;
+	# multiplying scales with the ground's own brightness, so the cobbles stay readable in the dark and under the lamps.
+	fill.blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+	fill.albedo_color = Color(Color.WHITE.lerp(color, BOARD_ZONE_TINT), minf(color.a, BOARD_ZONE_FILL_ALPHA))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var half := BOARD_ZONE_RIM_WIDTH_M / 2.0
+	var ry := y + BOARD_ZONE_RIM_RISE_M
+	for i in outline.size():
+		var a := outline[i]
+		var b := outline[(i + 1) % outline.size()]
+		var along := (b - a).normalized() * half   # a square cap at both ends closes the corners
+		var side := Vector2(-along.y, along.x)
+		var q := [a - along - side, b + along - side, b + along + side, a - along + side]
+		for k in [0, 1, 2, 0, 2, 3]:
+			st.add_vertex(Vector3(q[k].x, ry, q[k].y))
+	var rim := MeshInstance3D.new()
+	rim.name = "Rim"
+	rim.mesh = st.commit()
+	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := StandardMaterial3D.new()   # opaque + unshaded: a solid glowing line, depth-tested (houses hide it), bases stand on it
+	mat.albedo_color = Color(color.r, color.g, color.b, 1.0).lightened(0.15)
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	rim.material_override = mat
+	zone.add_child(rim)
 
 
 ## Get terrain type at a world position
