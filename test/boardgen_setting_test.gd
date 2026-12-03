@@ -69,3 +69,15 @@ func test_a_town_board_stands_on_the_town_square_and_its_planks_give_way() -> vo
 		assert_bool(surround.visible).override_failure_message("planks and the square at once").is_equal(not s.visible)
 	board.get_parent().remove_child(board)
 	board.free()
+
+
+func test_the_setup_preview_lays_the_board_without_its_setting() -> void:
+	var table: StubTable = auto_free(StubTable.new())
+	add_child(table)
+	var board: Node3D = await BoardgenGreybox.preview(table, str_to_var(FileAccess.get_file_as_string(FIXTURE)), "tiefwerk", func() -> bool: return true, 10.0)
+	assert_object(board).override_failure_message("the preview laid no board").is_not_null()
+	if board == null:
+		return
+	assert_object(board.get_node_or_null("TableSetting")).override_failure_message("the setup preview builds the hall round its board").is_null()
+	table.remove_child(board)
+	board.free()
