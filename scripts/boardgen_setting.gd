@@ -56,6 +56,8 @@ static func make(theme: String, table_feet: Vector2, board_seed := 0) -> Boardge
 	node.add_child(backdrop)
 	if k == UNDERCITY:
 		BoardgenSettingUndercity.build(backdrop, board_seed)
+	else:
+		BoardgenSettingTown.build(backdrop, board_seed)
 	node.fit_table(table_feet)
 	return node
 
