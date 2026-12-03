@@ -1,5 +1,5 @@
 shader_type spatial;
-// The floor round a generated board's table (BoardgenSetting): the setting's tone with a faint mottle, darkening into the night
+// (tiefwerk_*: the boardgen shader family of the look path class, tools/ci_look_paths.txt) The floor round a generated board's table (BoardgenSetting): the setting's tone with a faint mottle, darkening into the night
 // over its outer half so its edge is never seen. Display only.
 #include "res://shaders/tiefwerk_noise.gdshaderinc"
 

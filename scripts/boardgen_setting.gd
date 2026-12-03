@@ -14,7 +14,7 @@ const LOOK := {
 	UNDERCITY: {"plinth": Color(0.07, 0.066, 0.062), "floor": Color(0.085, 0.085, 0.09), "metallic": 0.45},
 	TOWN: {"plinth": Color(0.12, 0.08, 0.05), "floor": Color(0.11, 0.1, 0.09), "metallic": 0.0},
 }
-const SHADER := preload("res://shaders/boardgen_setting_floor.gdshader")
+const SHADER := preload("res://shaders/tiefwerk_setting_floor.gdshader")
 const World := preload("res://scripts/visual/table_world.gd")
 
 var kind := ""
