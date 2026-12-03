@@ -388,6 +388,29 @@ use super::*;
         assert_eq!(t.tier_in_at(b[0] / IN2M, b[2] / IN2M), 0.0, "on the anchor's level: {b:?}");
     }
 
+    /// REVIVE-COHERENCY (`PENDING_EPOCH_REVIVE_COHERENCY`, lead ruling: the book wins): coherency is plain distance, so the same
+    /// wall board restores the model at the outer ring's +X spot behind the wall and logs why; the tier step board may now use the
+    /// raised cell. Red before the rule: refused behind the wall, as at 96.
+    #[test]
+    fn revive_coherency_is_plain_distance_from_its_epoch() {
+        let e = crate::mv::step::PENDING_EPOCH_REVIVE_COHERENCY;
+        let (mut st, statics) = rean_line(2, 1, &[[0.0, 0.0]]);
+        let foes: Vec<[f64; 3]> = (4..13).map(|k| {
+            let a = std::f64::consts::TAU * f64::from(k) / 16.0;
+            [a.cos() * 0.034, 0.0, a.sin() * 0.034]
+        }).collect();
+        st.positions[2] = foes.clone();
+        st.wounds[2] = vec![1; foes.len()];
+        Rc::make_mut(&mut st.radii)[2] = vec![0.001; foes.len()];
+        let t = wall_board(serde_json::json!([[[0.028, -0.05], [0.028, 0.05]]]));
+        let (next, shot) = rean_run(&st, &statics, &t, e, 1, false);
+        assert_eq!(next.alive[0], 2, "restored behind the wall: {:?}", shot.log);
+        assert!(next.positions[0][0][0] > 0.028, "past the wall: {:?}", next.positions[0][0]);
+        assert!(shot.log.iter().any(|l| l.contains("coherency distance alone")), "{:?}", shot.log);
+        let (old, _) = rean_run(&st, &statics, &t, E96, 1, false);
+        assert_eq!(old.alive[0], 1, "96 keeps the wall refusal until the epoch");
+    }
+
     /// TICKET REVIVE-ROOF (pinned, not fixed): a unit standing on a container ROOF gets nobody back - every ring spot near it is
     /// `rest_forbidden` (the container class refuses a rest from the ground's point of view). The pin breaks when the ticket lands.
     #[test]
