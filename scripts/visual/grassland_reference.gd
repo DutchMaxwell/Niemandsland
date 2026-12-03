@@ -677,6 +677,9 @@ func _dress_decals() -> void:
 				foot.texture_albedo = moss
 				foot.albedo_mix = 0.55
 				foot.size = Vector3(0.11,0.018,0.11)
+				# Ground only: Godot fades by smoothstep(normal_fade, 1, dot(n, up) * 0.5 + 0.5), so 0.6 leaves every
+				# near-vertical face (a container or terrain piece beside the wall) unpainted and the relief at full moss.
+				foot.normal_fade = 0.6
 				foot.position = Vector3(foot_center.x,0.010,foot_center.y)
 				add_child(foot)
 				placed += 1
