@@ -28,7 +28,8 @@ func test_world_has_a_flat_clearance_and_plinth_for_the_actual_board_size() -> v
 
 func test_the_plinth_recipe_is_shared_and_seats_any_table_on_the_world_floor() -> void:
 	var world: Node3D = auto_free(World.new())
-	assert_bool(world.has_method("make_plinth")).override_failure_message("no shared plinth recipe for the board settings").is_true()
+	assert_bool(world.has_method("make_plinth")) \
+		.override_failure_message("no shared plinth recipe for the board settings").is_true()
 	if not world.has_method("make_plinth"):
 		return
 	var mat := StandardMaterial3D.new()
@@ -37,5 +38,6 @@ func test_the_plinth_recipe_is_shared_and_seats_any_table_on_the_world_floor() -
 	assert_float(box.size.x).is_greater(4 * 0.3048)
 	assert_float(box.size.z).is_greater(4 * 0.3048)
 	assert_float(plinth.position.y + box.size.y * 0.5).is_less(0.0)   # under the table top
-	assert_float(plinth.position.y - box.size.y * 0.5).is_equal_approx(-0.34, 0.001)   # down to the world floor
+	# down to the world floor
+	assert_float(plinth.position.y - box.size.y * 0.5).is_equal_approx(-0.34, 0.001)
 	assert_object(plinth.material_override).is_same(mat)
