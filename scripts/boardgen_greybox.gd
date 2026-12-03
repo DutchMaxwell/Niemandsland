@@ -466,8 +466,10 @@ func _ready() -> void:
 	if layout_theme == BoardgenTheme.RUIN_TOWN:
 		_fetch_town_kit()
 	_scatter_off(_footprint)
+	_lift_ground(true)
 	_assign_layers()
 	visibility_changed.connect(_queue_ground_bake)
+	visibility_changed.connect(func() -> void: _lift_ground(is_visible_in_tree()))
 	child_entered_tree.connect(func(_child: Node) -> void: _assign_layers.call_deferred())   # whatever a builder adds later joins the board layer too
 	var graphics := get_node_or_null("/root/GraphicsSettings")
 	if graphics != null:
@@ -530,6 +532,7 @@ func _dusk_again(lighting: Object) -> void:
 
 func _exit_tree() -> void:
 	_scatter_off(Rect2())
+	_lift_ground(false)
 	var table := get_parent()
 	if table != null and table.has_method("set_board_ground"):
 		table.set_board_ground(null, Rect2())   # the bases show the biome again
@@ -672,6 +675,13 @@ func _scatter_off(rect: Rect2) -> void:
 			table.set_flat_rect(rect.grow(RELIEF_MARGIN_M - SCATTER_OFF_M))   # the board itself (an empty rect shrinks to none)
 		if table.has_node("GrassField"):
 			table.get_node("GrassField").set_keepout(rect)
+
+
+## The table's ground is the board's level-0 skin while the board is shown (Table.set_ground_lift): the deployment zones lie on it, not 0.4 mm under it.
+func _lift_ground(on: bool) -> void:
+	var table := get_parent()
+	if table != null and table.has_method("set_ground_lift"):
+		table.set_ground_lift(position.y + SKIN_IN * INCHES_TO_METERS if on else 0.0)
 
 
 ## The shader reads board inches off the board centre, so it is told where that is in the world.

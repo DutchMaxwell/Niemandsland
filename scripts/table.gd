@@ -11,6 +11,8 @@ signal biome_changed(biome_name: String)
 ## The battlemap of `biome_name` is on the table (`applied`), or none will come (no library, not published, unreadable):
 ## the bundled surface stays. The menu's hand-over waits for it (TableRevealGate).
 signal battlemap_settled(biome_name: String, applied: bool)
+## The ground a generated board lays over the table moved (ground_lift_m): flat overlays drawn ON the ground follow it.
+signal ground_lift_changed(lift_m: float)
 
 @export var default_color: Color = Color(0.2, 0.35, 0.2)  # Gaming mat green
 @export var show_grid: bool = true
@@ -339,6 +341,18 @@ var flat_rect := Rect2()
 func set_flat_rect(rect: Rect2) -> void:
 	flat_rect = rect
 	sync_flat_rect()
+
+
+## Height (table-local metres) of the ground a generated board lays over the table: its level-0 skin top (0 = the bare table).
+## The deployment zones lie on this ground, not on the table plane under it (TerrainOverlay._zone_y).
+var ground_lift_m := 0.0
+
+
+func set_ground_lift(lift_m: float) -> void:
+	if is_equal_approx(lift_m, ground_lift_m):
+		return
+	ground_lift_m = lift_m
+	ground_lift_changed.emit(lift_m)
 
 
 ## Writes flat_rect (world metres: min x, min z, max x, max z; zero = none) to the shader uniform of the table mesh's ground and of the shared base top.
