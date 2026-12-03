@@ -16980,9 +16980,10 @@ func _vfx_hit_strip(defender: GameUnit, hits: int, saves: int) -> void:
 	var eye := _vfx_unit_eye(defender)
 	if eye == Vector3.INF:
 		return
-	_vfx_emit({"k": "pip", "t": int(ResultPips.Kind.HIT), "at": eye, "n": hits})
+	var ground := eye - Vector3.UP * (_solo_unit_los_height_m(defender) + 0.03)   # undoes _vfx_unit_eye's lift
+	_vfx_emit({"k": "pip", "t": int(ResultPips.Kind.HIT), "at": eye, "n": hits, "b": ground})
 	if saves > 0:
-		_vfx_emit({"k": "pip", "t": int(ResultPips.Kind.SAVE), "at": eye + Vector3.UP * 0.016, "n": saves,
+		_vfx_emit({"k": "pip", "t": int(ResultPips.Kind.SAVE), "at": eye + Vector3.UP * 0.016, "n": saves, "b": ground,
 			"pts": defender.get_alive_models().slice(0, mini(saves, 5)).map(func(m) -> Vector3: return ResultPips.eye_of(m))
 				.filter(func(e: Vector3) -> bool: return e != Vector3.INF)})
 
@@ -17001,6 +17002,8 @@ func _vfx_pip(kind: ResultPips.Kind, mi: ModelInstance, count: int, preview := f
 		return
 	var cue := {"k": "pip", "t": int(kind), "at": eye, "n": count, "m": int(ModelStuff.stuff_of(mi.unit)),
 		"b": mi.node.global_position}
+	if result_pips != null and not preview:
+		result_pips.flash_model(mi.node, kind)   # local picture, like the collapse below: peers see the rim mark
 	if kind == ResultPips.Kind.KILL:
 		cue["hv"] = int(mi.wounds_max) >= 3   # a heavy kill (Tough 3+) shakes the camera a little
 		if casualty_show != null and not preview:
@@ -17043,7 +17046,9 @@ func _vfx_draw(cue: Dictionary, from_peer: int) -> void:
 	var show_seed := hash("%d:%d" % [int(cue.get("s", 0)), int(cue.get("id", 0))])   # the same on every peer
 	match str(cue.get("k", "")):
 		"pip" when at is Vector3:
-			result_pips.mark(clampi(_vfx_int(cue.get("t"), 0), 0, 3) as ResultPips.Kind, at, mini(_vfx_int(cue.get("n"), 0), 12))
+			var base: Variant = cue.get("b")   # the ground under the mark: the rim ring lies there, not in mid-air
+			result_pips.mark(clampi(_vfx_int(cue.get("t"), 0), 0, 3) as ResultPips.Kind, at, mini(_vfx_int(cue.get("n"), 0), 12),
+				clampf((base as Vector3).y, at.y - 0.2, at.y) if base is Vector3 and (base as Vector3).is_finite() else NAN)
 			_vfx_show_pip(cue, at, show_seed)
 		"volley" when cue.get("pairs") is Array:
 			var pairs: Array = (cue["pairs"] as Array).slice(0, 64).filter(func(p: Variant) -> bool:
