@@ -38,7 +38,10 @@ func _init() -> void:
 ## Today's layout editor, full-window over the setup with whatever the chosen way laid out; its system row stays
 ## locked. Its Close returns to step 04 and the way reads "Edited layout".
 ## `mode` "deployment" opens its Deployment tab (custom zones are drawn there), "objectives" its objectives mode.
+## A generated board is never laid out by hand: there the editor opens only for its zones and objectives.
 func open_editor(mode := "") -> void:
+	if way == "board" and mode.is_empty():
+		return
 	editor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	editor.show()
 	if mode == "deployment":
@@ -49,7 +52,7 @@ func open_editor(mode := "") -> void:
 
 
 func _on_editor_closed() -> void:
-	if way != "theme":
+	if way not in ["theme", "board"]:   # zones and objectives placed on a generated board keep the board
 		way = "edited"
 	changed.emit()
 
@@ -60,7 +63,9 @@ func set_table(size_feet: Vector2, system_id: String) -> void:
 	system = system_id
 	editor.set_table_size(size_feet)
 	editor.set_game_system(system_id, "Chosen in step 01")
-	if way == "theme" and not TableTheme.load_theme(THEME_ID).fits(size_feet):
+	if way in ["generated", "theme"] and not offers(way):
+		way = DEFAULT_WAY   # Firefight / Skirmish: their board is the generated layout, the ready-made table is battle scale
+	elif way == "theme" and not TableTheme.load_theme(THEME_ID).fits(size_feet):
 		way = DEFAULT_WAY   # the ready-made table needs 6 x 4 ft; the step-04 row says so by its new name
 	elif way == "board" and not board_offered():
 		way = DEFAULT_WAY
@@ -82,6 +87,8 @@ func set_table(size_feet: Vector2, system_id: String) -> void:
 ## Chooses a way; the ready-made table is refused off 6 x 4 ft, a generated board off 4 x 4 ft or for a system
 ## without one (false). A generated board starts with a fresh record and Front Line deployment.
 func choose(new_way: String) -> bool:
+	if not offers(new_way):
+		return false
 	if new_way == "theme" and not TableTheme.load_theme(THEME_ID).fits(editor.table_size_feet):
 		return false
 	if new_way == "board":
@@ -106,6 +113,16 @@ func choose(new_way: String) -> bool:
 	if way == "board":
 		editor._on_deployment_type_selected(1)   # Front Line: the board's deployment bands face the long edges
 	changed.emit()
+	return true
+
+
+## Whether the setup's system offers a way at all: a system with a generated board (Firefight, Skirmish) lays that
+## board as its generated layout (no editor layout), and the ready-made table is offered at battle scale only.
+func offers(a_way: String) -> bool:
+	if a_way == "generated":
+		return GameSystem.generated_boards(system).is_empty()
+	if a_way == "theme":
+		return GameSystem.offers("theme", THEME_ID, system)
 	return true
 
 

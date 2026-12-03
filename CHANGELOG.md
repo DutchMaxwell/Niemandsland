@@ -505,6 +505,12 @@ The big change: Grimdark Future and Age of Fantasy now play OnePageRules
   cannot be loaded into a 3.6 game by accident. (#1939, #1990, #2579)
 
 ### Changed — UI
+- **Firefight and AoF: Skirmish set up without a biome.** These two games lay their own generated board (Tiefwerk, the
+  ruined town), so the table setup skips the biome step and the later steps move up one. "Lay out the table" shows one
+  Auto-Generate Layout card that draws the game's board (Generate again draws another); Ruined Borderland, a
+  battle-scale table, is not offered there. On a generated board the layout editor's general entry is gone, but
+  deployment zones (including Custom Zones) and mission objectives are placed as on any layout, stay when the board is
+  generated again, and reach the table. Grimdark Future, Age of Fantasy and Regiments are unchanged.
 - **Models turn toward their direction of travel while they glide**, and NACHTMAHR's miniatures face
   the enemy after deployment and moves. (#1910, #1919)
 - **The interface speaks rules 3.6.** The rules version shows next to the game version, the terrain

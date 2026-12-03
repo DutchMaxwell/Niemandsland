@@ -47,13 +47,15 @@ func setup(opponent: SetupOpponent, values: Array) -> void:
 	left = VBoxContainer.new()
 	left.add_theme_constant_override(&"separation", 8)
 	add_child(left)
-	for i in 3:   # steps 01-03 (the layout page also folds this step, 04)
+	var steps := SetupLayoutStep.shown_steps(values, 3)   # steps 01-03 (the layout page also folds this step, 04)
+	for n in steps.size():
+		var i: int = steps[n]
 		left.add_child(SetupLayoutStep.folded_row(i + 1, SetupLayoutStep.STEPS[i], str(values[i]),
-			change_requested.emit.bind(i + 1)))
+			change_requested.emit.bind(i + 1), n + 1))
 	var head := HBoxContainer.new()
 	_head = head
 	head.add_theme_constant_override(&"separation", 12)
-	head.add_child(SetupLayoutStep._text("04", 16, HouseStyle.mono(), HouseStyle.GOLD))
+	head.add_child(SetupLayoutStep._text("%02d" % (steps.size() + 1), 16, HouseStyle.mono(), HouseStyle.GOLD))
 	head.add_child(SetupLayoutStep._text("Who is at the table?", 22, HouseStyle.font(500), HouseStyle.INK))
 	left.add_child(head)
 	var cards := HBoxContainer.new()
@@ -70,7 +72,7 @@ func setup(opponent: SetupOpponent, values: Array) -> void:
 	left.add_child(_solo)
 	_off = SetupLayoutStep._text("", 15, HouseStyle.font(400), HouseStyle.MUTED)
 	left.add_child(_off)
-	left.add_child(_layout_link(str(values[3]) if values.size() > 3 else ""))
+	left.add_child(_layout_link(str(values[3]) if values.size() > 3 else "", steps.size() + 2))
 	_build_rail(values)
 	if table_mode:
 		_layout_row.visible = false
@@ -121,7 +123,7 @@ func _place() -> void:
 
 
 ## Step 05 under the cards, in the look of a folded row: "05", its name, the chosen way, Change.
-func _layout_link(way: String) -> Button:
+func _layout_link(way: String, number := 5) -> Button:
 	_layout_row = Button.new()
 	_layout_row.name = "LayoutRow"
 	_layout_row.focus_mode = FOCUS_ALL
@@ -132,7 +134,7 @@ func _layout_link(way: String) -> Button:
 	line.offset_right = -14
 	line.add_theme_constant_override(&"separation", 12)
 	line.mouse_filter = MOUSE_FILTER_IGNORE
-	line.add_child(SetupLayoutStep._text("05", 16, HouseStyle.mono(), HouseStyle.GOLD))
+	line.add_child(SetupLayoutStep._text("%02d" % number, 16, HouseStyle.mono(), HouseStyle.GOLD))
 	var name_label := SetupLayoutStep._text("Lay out the table", 18, HouseStyle.font(400), HouseStyle.MUTED)
 	name_label.size_flags_horizontal = SIZE_EXPAND_FILL
 	line.add_child(name_label)
@@ -157,7 +159,8 @@ func _build_rail(values: Array) -> void:
 	var lines := VBoxContainer.new()   # the rows flush, one hairline apart (sheet 03b), not the box's 12 px
 	lines.add_theme_constant_override(&"separation", 0)
 	box.add_child(lines)
-	for row: Array in [["SYSTEM", values[0]], ["BIOME", values[1]], ["SIZE", values[2]], ["OPPONENT", ""]]:
+	var rows: Array = [["SYSTEM", values[0]], ["BIOME", values[1]], ["SIZE", values[2]], ["OPPONENT", ""]]
+	for row: Array in rows.filter(func(r: Array) -> bool: return r[0] != "BIOME" or not str(r[1]).is_empty()):
 		_opponent_row = SetupLayoutStep._text(str(row[1]), 18, HouseStyle.font(400), HouseStyle.INK)
 		lines.add_child(SetupLayoutStep.rail_line(row[0], _opponent_row))
 	var create := HouseStyle.button("Create table", HouseStyle.PRIMARY, 56)

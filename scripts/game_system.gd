@@ -37,6 +37,9 @@ const _BOARD_FEET := {
 	"gf": Vector2i(6, 4), "gff": Vector2i(4, 4),
 	"aof": Vector2i(6, 4), "aofs": Vector2i(4, 4), "aofr": Vector2i(6, 4),
 }
+## The small systems lay their own generated board (Firefight: Tiefwerk, Skirmish: the ruined town), so their setup has
+## no biome step; the table still gets this fixed biome (table.gd BIOMES id) for its ground, saves and the peer.
+const _BOARD_BIOME := {"gff": "urban_ruins", "aofs": "temperate_grassland"}
 
 
 ## A known id (case / whitespace tolerant), or the default for anything else - the same fold the core's
@@ -120,6 +123,11 @@ static func scale(id: String) -> String:
 ## The board the setup screen preselects for this system, in feet (width, depth).
 static func default_board_feet(id: String) -> Vector2i:
 	return _BOARD_FEET[normalize(id)]
+
+
+## The fixed table biome of a system whose setup has no biome step (gff, aofs); "" for a system the player picks one for.
+static func board_biome(id: String) -> String:
+	return str(_BOARD_BIOME.get(normalize(id), ""))
 
 
 static var _rows: Dictionary = {}

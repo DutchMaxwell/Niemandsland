@@ -9,6 +9,7 @@ var _menu_cfg: Variant = null   # the profile's menu config: a Create table reme
 
 func before_test() -> void:
 	_menu_cfg = FileAccess.get_file_as_string(SetupOpponent.MENU_CFG) if FileAccess.file_exists(SetupOpponent.MENU_CFG) else null
+	GameSystem.remember_pick("gf")   # an earlier suite's Create table may leave Firefight / Skirmish, which have no biome step
 	_runner = scene_runner("res://scenes/startup_menu.tscn")
 	_menu = _runner.scene()
 	_menu.setup_lists = false   # the setup never asks the CDN for NACHTMAHR's lists here

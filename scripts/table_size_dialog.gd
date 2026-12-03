@@ -41,6 +41,9 @@ const PREVIEW_FILE := {"temperate_grassland":"grassland"}
 const RAIL_ROW_INSET := 22
 static var _family: FontVariation = null
 var selected_biome := "urban_ruins"
+var _biome_pick := "urban_ruins"   # the player's biome, kept while a small system (no biome step) fixes the table's
+var _biome_step: Array[Control] = []   # step 02's heading and cards: hidden for a system without a biome step
+var _numbers: Array[Label] = []   # the numbers of the steps after the biome step (size, opponent, layout)
 ## The game system the table is set up for (GameSystem.IDS): it filters the biomes on offer (assets/terrain_systems.json).
 var selected_system := GameSystem.DEFAULT_ID
 var selected_size := "standard"
@@ -258,7 +261,8 @@ func _build_ui() -> void:
 	_columns.add_child(left)
 	_section_air.append(_air(SECTION_AIR))
 	left.add_child(_section_air[0])
-	left.add_child(_step_heading("02","Choose a biome","The biome defines the visual style. Terrain stays yours to place."))
+	var biome_heading := _step_heading("02","Choose a biome","The biome defines the visual style. Terrain stays yours to place.")
+	left.add_child(biome_heading)
 	_grid = GridContainer.new()
 	_grid.columns = 3
 	_grid.add_theme_constant_override("h_separation",10)
@@ -289,6 +293,7 @@ func _build_ui() -> void:
 		button.pressed.connect(_select_biome.bind(key))
 		_grid.add_child(button)
 		_biome_buttons[key] = button
+	_biome_step = [biome_heading,_grid]
 	_add_left_air(left)
 	_section_air.append(_air(SECTION_AIR))
 	left.add_child(_section_air[1])
@@ -296,6 +301,7 @@ func _build_ui() -> void:
 	left.add_child(size_header)
 	var size_title := _step_heading("03","Set the table size","Table size is fixed once you create it.")
 	size_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_numbers.append(size_title.get_child(0) as Label)
 	size_header.add_child(size_title)
 	_unit_option = OptionButton.new()
 	_unit_option.add_item("Inches")
@@ -506,6 +512,8 @@ func _add_layout_row(column: VBoxContainer) -> void:
 	line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 14)
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var heading := _label("05   Lay out the table",17)
+	heading.set_meta("step",5)
+	_numbers.append(heading)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line.add_child(heading)
 	_layout_name = _label("",16)
@@ -526,7 +534,10 @@ func _add_opponent_row(column: VBoxContainer) -> void:
 	var line := HBoxContainer.new()
 	line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 14)
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	line.add_child(_label("04   Who is at the table?",17))
+	var heading := _label("04   Who is at the table?",17)
+	heading.set_meta("step",4)
+	_numbers.append(heading)
+	line.add_child(heading)
 	_opponent_name = _label("",16)   # takes the room the heading and Change leave, cut with an ellipsis (720p)
 	_opponent_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_opponent_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -554,7 +565,7 @@ func _show_state(state: String) -> void:
 	_layout()   # the title block follows: in the left column in state one, over an inner page otherwise
 	if state.is_empty():
 		return
-	var values := [_summary.System.text, _summary.Biome.text, _summary.Size.text]
+	var values := [_summary.System.text, "" if _no_biome_step() else _summary.Biome.text, _summary.Size.text]   # "": no row
 	_step04 = SetupLayoutStep.new() if state == "layout" else SetupOpponentStep.new()
 	_step04.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	get_child(0).add_child(_step04)
@@ -663,6 +674,22 @@ func _add_left_air(column: VBoxContainer) -> void:
 	_left_air.append(air)
 
 
+## Firefight and Skirmish lay their own generated board: no biome step, the table gets GameSystem.board_biome.
+func _no_biome_step() -> bool:
+	return not GameSystem.board_biome(selected_system).is_empty()
+
+
+## The shown number of a step after the biome step (3 size, 4 opponent, 5 layout): one less without it.
+func _step_number(step: int) -> String:
+	return "%02d" % (step - 1 if _no_biome_step() else step)
+
+
+## What the summary and the picture call the table of a system without a biome step: its generated board's name.
+func _board_name() -> String:
+	var boards := GameSystem.generated_boards(selected_system)
+	return str(SetupLayoutStep.BOARD_NAMES.get(boards[0], boards[0])) if not boards.is_empty() else GameSystem.label(selected_system)
+
+
 func set_biomes(keys: Array, current: String) -> void:
 	_biome_keys = keys.map(func(key: Variant) -> String: return table_biome(str(key))) \
 		.filter(func(key: String) -> bool: return BIOMES.has(key))
@@ -675,9 +702,15 @@ func _shown_biomes() -> Array:
 
 
 ## Selects `current`, or the first biome on offer when it is not on offer (a hidden biome is never selected).
+## A system without a biome step selects its fixed biome and keeps `current` as the player's pick for later.
 func _pick_biome(current: String) -> void:
 	var shown := _shown_biomes()
-	selected_biome = current if current in shown else str(shown[0]) if not shown.is_empty() else ""
+	if _no_biome_step():
+		_biome_pick = current
+		selected_biome = GameSystem.board_biome(selected_system)
+	else:
+		selected_biome = current if current in shown else str(shown[0]) if not shown.is_empty() else ""
+		_biome_pick = selected_biome
 	if is_node_ready():
 		_refresh()
 
@@ -688,12 +721,13 @@ func _pick_biome(current: String) -> void:
 func set_system(id: String) -> void:
 	selected_system = GameSystem.normalize(id)
 	selected_size = "square" if GameSystem.default_board_feet(selected_system) == Vector2i(4, 4) else "standard"
-	_pick_biome(selected_biome)
+	_pick_biome(_biome_pick)
 
 
 func _select_biome(key: String) -> void:
-	if key in _shown_biomes():
+	if key in _shown_biomes() and not _no_biome_step():
 		selected_biome = key
+		_biome_pick = key
 		_refresh()
 
 
@@ -768,7 +802,7 @@ func _refresh() -> void:
 	_size_labels.square.text = _size_text(Vector2(48,48))
 	_custom.visible = selected_size == "custom"
 	var inches := chosen_inches()
-	_valid = valid_dimensions(inches) and selected_biome in shown
+	_valid = valid_dimensions(inches) and (selected_biome in shown or _no_biome_step())
 	_create.disabled = not _valid or _emitted
 	_error.visible = not _valid
 	_error.text = "Enter width and depth from 30.48 to 609.6 cm." if _unit_option.selected == 1 else "Enter width and depth from 12 to 240 in."
@@ -779,6 +813,7 @@ func _refresh() -> void:
 		_preview.texture = load(_preview_path(selected_biome))
 		_preview_title.text = BIOMES[selected_biome][0]
 		_preview_description.text = BIOMES[selected_biome][1]
+	_refresh_biome_step()
 	if _valid:
 		_feet_label.text = "%s × %s ft" % [number(inches.x/12),number(inches.y/12)]
 		_secondary_size.text = "%s × %s cm" % [number(inches.x*2.54),number(inches.y*2.54)] if _unit_option.selected == 0 else "%s × %s in" % [number(inches.x),number(inches.y)]
@@ -792,6 +827,24 @@ func _refresh() -> void:
 	if opponent != null:
 		opponent.set_system(selected_system)   # refills NACHTMAHR's factions; writes both labels (changed)
 	_layout()
+
+
+## Firefight and Skirmish: step 02 Biome and its summary row go, the later steps move up one, and the picture names
+## the system's generated board instead of a biome. The full-size systems keep the page as it was.
+func _refresh_biome_step() -> void:
+	var none := _no_biome_step()
+	for part: Control in _biome_step:
+		part.visible = not none
+	(_summary.Biome.get_parent().get_parent() as Control).visible = not none
+	for number: Label in _numbers:
+		if number.has_meta("step"):
+			number.text = _step_number(int(number.get_meta("step"))) + number.text.substr(2)
+		else:
+			number.text = _step_number(3)
+	(_hero.get_node("HeroTag") as Label).text = "GENERATED BOARD · EXAMPLE LOOK" if none else "BIOME REFERENCE · EXAMPLE ARRANGEMENT"
+	if none:
+		_preview_title.text = _board_name()
+		_preview_description.text = "This game lays its own battlefield. Generate it when you lay out the table."
 
 
 func _confirm() -> void:
@@ -890,7 +943,7 @@ func _set_rail(on: bool) -> void:
 	for note in _right_note:
 		note.visible = not on
 	for air in _section_air:   # the rail form has sheet 03's section air; below 900 px the page keeps every pixel
-		air.visible = on
+		air.visible = on and not (air == _section_air[0] and _no_biome_step())   # no air over a hidden biome step
 	for side in ["left","right"]:
 		_foot_margin.add_theme_constant_override("margin_"+side,24 if on else 0)
 	# Sheet 03: from 900 px Inches | Centimeters stands in the size row after the three cards, level with their tops, at

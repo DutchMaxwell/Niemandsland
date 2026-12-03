@@ -246,7 +246,7 @@ func test_the_tools_and_zones_have_room_at_1080p() -> void:
 	assert_float(tools.get_theme_stylebox(&"panel").content_margin_left).is_equal(20.0)
 
 
-## GEN-6: the board card - offered for gff on 4 x 4 ft, "New board" (and G) changes the code in the rail; gf has no
+## GEN-6: the board card - offered for gff on 4 x 4 ft, "Generate again" (and G) changes the code in the rail; gf has no
 ## card; off 4 x 4 ft the card is there but off.
 @warning_ignore('unused_parameter')
 func test_the_generated_board_card(do_skip := not ClassDB.class_exists("NmlCore"),
@@ -262,13 +262,14 @@ func test_the_generated_board_card(do_skip := not ClassDB.class_exists("NmlCore"
 	card.pressed.emit()
 	assert_str(_layout.way).is_equal("board")
 	var again := step.find_child("GenerateAgain", true, false) as Button
-	assert_str(again.text).is_equal("New board")
+	assert_str(again.text).is_equal("Generate again")   # the one generate card of gff (was "New board")
 	var facts: Array = step.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
 	var code := GeneratedBoard.code(_layout.board)
 	assert_str(code).starts_with("TW-")
 	assert_array(facts).contains(["BOARD " + code])
 	assert_bool((step.find_child("CopyBoardCode", true, false) as Button).visible).is_true()
-	assert_bool((step.find_child("ZoneCustom", true, false) as Button).visible).is_false()
+	assert_bool((step.find_child("ZoneCustom", true, false) as Button).visible).is_true()   # zones work on a board too
+	assert_bool((step.find_child("EditInEditor", true, false) as Button).visible).is_false()   # never laid out by hand
 	again.pressed.emit()
 	assert_str(GeneratedBoard.code(_layout.board)).is_not_equal(code)
 	_layout.set_table(Vector2(6, 4), "gff")
