@@ -56,6 +56,36 @@ func test_clear_cache_forgets_the_parsed_meshes() -> void:
 	assert_object(again).is_not_same(first)   # an empty cache parses the GLB again instead of sharing it
 
 
+## A module's arrays are read back from the GPU once per kit version, not once per session: they are
+## kept on disk under the GLB's hash, served from there after the in-memory cache is gone, and a
+## changed GLB is read back afresh.
+func test_the_read_back_arrays_are_kept_on_disk_until_the_glb_changes() -> void:
+	_fixture("dr_chimney_a")
+	var glb := "%s/dr_chimney_a.glb" % DIR
+	DirAccess.remove_absolute(BoardgenDressKit.disk_path(glb))
+	var dress := _dress(false, DIR)
+	assert_object(dress.mesh("dr_chimney_a")).is_not_null()
+	var cached := BoardgenDressKit.disk_path(glb)
+	assert_bool(FileAccess.file_exists(cached)).is_true()
+	var held: Array = bytes_to_var(FileAccess.get_file_as_bytes(cached))
+	var marked: PackedVector3Array = held[0][1][Mesh.ARRAY_VERTEX]
+	for i in marked.size():
+		marked[i] += Vector3(100, 0, 0)   # a mark only the disk copy carries
+	held[0][1][Mesh.ARRAY_VERTEX] = marked
+	var file := FileAccess.open(cached, FileAccess.WRITE)
+	file.store_buffer(var_to_bytes(held))
+	file.close()
+	BoardgenDressKit.clear_cache()
+	var again := dress.mesh("dr_chimney_a").surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array
+	assert_float(again[0].x).is_greater(50.0)   # served from disk, not parsed again
+	_fixture("dr_chimney_a", ["ct_roof", "ct_iron"])   # the kit changes the module
+	BoardgenDressKit.clear_cache()
+	var changed := dress.mesh("dr_chimney_a")
+	assert_str(changed.surface_get_name(0)).is_equal("ct_roof")
+	assert_float((changed.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array)[0].x).is_less(50.0)
+	assert_str(BoardgenDressKit.disk_path(glb)).is_not_equal(cached)
+
+
 func test_the_bundled_manifest_has_the_contract_shape() -> void:
 	var meta := _dress().meta
 	for k in ["version", "materials", "ground", "sets", "licence", "modules"]:
