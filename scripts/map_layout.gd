@@ -2499,6 +2499,14 @@ func load_layout(file_path: String) -> bool:
 	if not data is Dictionary:
 		push_error("Invalid layout data")
 		return false
+	# A layout made for another table size is refused, as the setup's load_file does: taking the FILE's size drew its terrain
+	# and deployment zones at that size on the unchanged table, hanging off its edges. Nothing changes; the notice says why.
+	var file_feet := table_size_feet
+	if data.get("table_size") is Dictionary:
+		file_feet = Vector2(float(data.table_size.get("x", 0)), float(data.table_size.get("y", 0)))
+	if file_feet != table_size_feet:
+		_show_table_notice("This layout is for a %s × %s ft table." % [String.num(file_feet.x).trim_suffix(".0"), String.num(file_feet.y).trim_suffix(".0")])
+		return false
 
 	# The map being replaced becomes one undo step (with the table it sat on)
 	var replaced := _snapshot()
