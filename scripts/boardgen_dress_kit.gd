@@ -12,7 +12,7 @@ var _kit: BoardgenKit
 var _force_stub := false
 var _specs: Dictionary = {}  # module name -> DressModuleSpec, built once here
 var _errors := PackedStringArray()  # what the manifest or a module could not give, one line each
-static var _meshes: Dictionary = {}  # GLB path -> parsed ArrayMesh, shared by every board
+static var _meshes: Dictionary = {}  # GLB path -> parsed DressSurfaces, shared by every board
 
 
 func _init(kit: BoardgenKit, force_stub := false, manifest_path := MANIFEST_PATH) -> void:
@@ -90,6 +90,13 @@ func usable(names: Array) -> bool:
 ## A module with a `variant` (the vegetation cards: "card") names its surfaces of a material that lists that variant `<material>_<variant>`:
 ## the variants of a material are drawn with different shaders and cannot share a surface.
 func mesh(name: String) -> ArrayMesh:
+	var held := surfaces(name)
+	return held.to_array_mesh() if held != null else null
+
+
+## The module's surfaces as `mesh()` names them, held in memory (DressSurfaces: what the merge
+## appends from, no GPU readback); null when `mesh()` is.
+func surfaces(name: String) -> DressSurfaces:
 	var m := module(name)
 	if m.is_empty():
 		return null
@@ -119,7 +126,7 @@ static func surface_name(material: String, variant: String, materials: Dictionar
 	return material + "_" + variant if variant != "" and variants.has(variant) else material
 
 
-static func _box(m: Dictionary, variant: String, materials: Dictionary) -> ArrayMesh:
+static func _box(m: Dictionary, variant: String, materials: Dictionary) -> DressSurfaces:
 	var lo := (
 		Vector3(m["aabb_in"][0][0], m["aabb_in"][0][1], m["aabb_in"][0][2]) * Units.INCHES_TO_METERS
 	)
@@ -136,13 +143,14 @@ static func _box(m: Dictionary, variant: String, materials: Dictionary) -> Array
 		colours.append(Color(0.5, 0.5, 0.5, 0.0))  # the contract's neutral tint (x 0.5) and no grime
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_COLOR] = colours
-	var out := ArrayMesh.new()
-	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	out.surface_set_name(0, surface_name(m["materials"][0], variant, materials))
+	var out := DressSurfaces.new()
+	out.add(arrays, surface_name(m["materials"][0], variant, materials))
 	return out
 
 
-static func _parse(path: String, variant: String, materials: Dictionary) -> ArrayMesh:
+## The GLB's first mesh as DressSurfaces: its arrays are read back from the GPU once here (the
+## generated mesh is attribute-compressed; the merge needs the same decoded values as before).
+static func _parse(path: String, variant: String, materials: Dictionary) -> DressSurfaces:
 	var doc := GLTFDocument.new()
 	var state := GLTFState.new()
 	if doc.append_from_file(path, state) != OK:
@@ -157,14 +165,14 @@ static func _parse(path: String, variant: String, materials: Dictionary) -> Arra
 	var src: ArrayMesh = (
 		(found[0] as MeshInstance3D).mesh as ArrayMesh if not found.is_empty() else null
 	)
-	var out: ArrayMesh = null
+	var out: DressSurfaces = null
 	if src != null:
-		out = ArrayMesh.new()
+		out = DressSurfaces.new()
 		for s in src.get_surface_count():
-			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, src.surface_get_arrays(s))
 			var mat := src.surface_get_material(s)
-			out.surface_set_name(
-				s, surface_name(mat.resource_name if mat != null else "", variant, materials)
+			out.add(
+				src.surface_get_arrays(s),
+				surface_name(mat.resource_name if mat != null else "", variant, materials)
 			)
 	root.free()
 	return out

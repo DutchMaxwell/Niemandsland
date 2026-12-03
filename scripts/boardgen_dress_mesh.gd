@@ -6,7 +6,7 @@ extends RefCounted
 ## calls. The vertex data of the modules is kept as authored - tangents come with the GLBs, nothing
 ## is generated here (generate_tangents on a merged mesh costs over a second). `shadow` is the
 ## low-poly proxy that casts the shadows: one surface of boxes from the modules' resolved hull
-## lists.
+## lists. Both read their modules from memory (DressSurfaces), never back from the GPU.
 
 
 ## One mesh, one surface per material name (sorted); a placement whose module has no mesh is
@@ -14,11 +14,11 @@ extends RefCounted
 static func merge(placements: Array, kit: BoardgenDressKit) -> ArrayMesh:
 	var tools := {}  # material name -> SurfaceTool
 	for placement: DressPlacement in placements:
-		var mesh := kit.mesh(placement.module)
+		var mesh := kit.surfaces(placement.module)  # in memory: no GPU readback per placement
 		if mesh == null:
 			continue
 		for surface in mesh.get_surface_count():
-			var key := mesh.surface_get_name(surface)
+			var key := mesh.names[surface]
 			if not tools.has(key):
 				var tool := SurfaceTool.new()
 				tool.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -37,8 +37,10 @@ static func merge(placements: Array, kit: BoardgenDressKit) -> ArrayMesh:
 ## of every placed module moved by its transform. A module with an EMPTY hull list casts nothing
 ## (flat litter, soft vegetation).
 static func shadow(placements: Array, kit: BoardgenDressKit) -> ArrayMesh:
-	var unit := BoxMesh.new()
-	unit.size = Vector3.ONE
+	var unit_box := BoxMesh.new()
+	unit_box.size = Vector3.ONE
+	var unit := DressSurfaces.new()  # in memory: a BoxMesh would be read back from the GPU per hull
+	unit.add(unit_box.get_mesh_arrays(), "")
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var boxes := 0
