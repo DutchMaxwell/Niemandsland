@@ -115,7 +115,7 @@ static func preview(table: Node, layout: Dictionary, kit_theme: String, is_curre
 	if not is_current.call() or not is_instance_valid(table):
 		node.free()
 		return null
-	return attach_built(table, node)
+	return attach_built(table, node, false)   # the preview needs the board only: no setting round it (build time, the top-down shot's border)
 
 
 static func attach(table: Node, layout: Dictionary, dress: BoardgenDress = null) -> BoardgenGreybox:
@@ -124,20 +124,27 @@ static func attach(table: Node, layout: Dictionary, dress: BoardgenDress = null)
 	return attach_built(table, node)
 
 
-## Lays the board `node`, already built (on a worker thread too: the setup preview), on `table`.
-static func attach_built(table: Node, node: BoardgenGreybox) -> BoardgenGreybox:
+## Lays the board `node`, already built (on a worker thread too: the setup preview), on `table`; `with_setting` false = no
+## BoardgenSetting round the table (the setup preview).
+static func attach_built(table: Node, node: BoardgenGreybox, with_setting := true) -> BoardgenGreybox:
 	node.name = "BoardgenGreybox"
 	node.add_to_group(TABLE_OVERLAY_GROUP)
 	if node.layout_theme == BoardgenTheme.DEEPWORKS:   # an undercity: no meadow round it (the town keeps the landscape as distant land)
 		node.add_to_group(HIDES_LANDSCAPE_GROUP)
+	var layout := node._layout
+	var feet: Variant = table.get("table_size")
+	var table_feet: Vector2 = feet if feet is Vector2 else Vector2(layout["nx"], layout["nz"]) * float(layout["cell_in"]) / 12.0
 	if node.layout_theme == BoardgenTheme.RUIN_TOWN:   # the gaming table round the town instead of the void (texture plan step 8)
 		node.add_to_group(HIDES_WORLD_GROUP)   # the table round the town, no land beyond it
-		var layout := node._layout
-		var feet: Variant = table.get("table_size")
-		var surround := BoardgenSurround.make(layout, feet if feet is Vector2 else Vector2(layout["nx"], layout["nz"]) * float(layout["cell_in"]) / 12.0)
+		var surround := BoardgenSurround.make(layout, table_feet)
 		node.add_child(surround)
 		if table.has_signal("table_resized"):
 			table.connect("table_resized", surround.fit_table)
+	var setting := BoardgenSetting.make(node.layout_theme, table_feet) if with_setting else null   # the hall or the square round the table (High / Ultra)
+	if setting != null:
+		node.add_child(setting)
+		if table.has_signal("table_resized"):
+			table.connect("table_resized", setting.fit_table)
 	table.add_child(node)
 	return node
 
