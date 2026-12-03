@@ -18,7 +18,9 @@ const FEET_TO_M := 0.3048
 const CAMERA_ABOVE_M := 4.0
 ## The neutral light the presentation's table mood starts from.
 const LIGHT_PRESET := "Default"
-## A generated board's kit theme (BoardgenKit) by its offer id, as the setup's board card waits for it.
+## A generated board's kit theme by its offer id, as the setup's board card waits for it.
+## main.gd, whose static preview_board is the one door to a generated board.
+const MAIN_SCRIPT := "res://scripts/main.gd"
 const KIT_THEMES := {"tiefwerk": "tiefwerk", "ruined_town": "ruintown"}
 ## Boards whose build is too slow for the main thread (the town's dressing, tens of seconds): no render yet.
 const MAIN_THREAD_BOARDS := ["tiefwerk"]
@@ -132,22 +134,26 @@ func _build(spec: Dictionary, density: float, is_current: Callable) -> bool:
 	return true
 
 
-## Builds the generated board of `spec` once its kit is cached (or not used); false when the request went stale, the
-## kit did not come within TIMEOUT_S or the core gave no layout.
+## Builds the generated board of `spec` through main.gd's preview door once its kit is cached (or not used); false when
+## the request went stale, the kit did not come within TIMEOUT_S or the core gave no layout.
 func _build_board(spec: Dictionary, is_current: Callable) -> bool:
 	var record: Dictionary = spec["board"]
 	_skeleton(spec["feet"], TableBiomePresenter.reference_biome(str(spec.get("biome", ""))))
-	var kit_theme := str(KIT_THEMES.get(str(record.get("id", "")), ""))
-	var deadline := Time.get_ticks_msec() + int(TIMEOUT_S * 1000.0)
-	while str(BoardgenKit.wait_state(self, kit_theme).get("state", "")) == "waiting":
-		await get_tree().process_frame
-		if not is_current.call() or Time.get_ticks_msec() > deadline:
-			return false
 	var layout := board_layout(record)
 	if not layout.has("cells"):
 		return false
-	BoardgenGreybox.attach(get_node("Table"), layout)
-	return true
+	if ResourceLoader.load_threaded_get_status(MAIN_SCRIPT) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		ResourceLoader.load_threaded_request(MAIN_SCRIPT)   # main.gd is big: loaded off the main thread, as the board card does
+	while ResourceLoader.load_threaded_get_status(MAIN_SCRIPT) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		await get_tree().process_frame
+		if not is_current.call():
+			return false
+	var main_script := ResourceLoader.load_threaded_get(MAIN_SCRIPT) as GDScript
+	if main_script == null:
+		main_script = load(MAIN_SCRIPT) as GDScript
+	var kit_theme := str(KIT_THEMES.get(str(record.get("id", "")), ""))
+	var board: Node = await main_script.call("preview_board", get_node("Table"), layout, kit_theme, is_current, TIMEOUT_S)
+	return board != null
 
 
 ## The core's layout of the generated board `record`, as the table lays it (main._lay_generated_board); {} without the core.

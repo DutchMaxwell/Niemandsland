@@ -28,7 +28,9 @@ CLASSES = {
                   ("scripts/main.gd", "_board_look = BoardgenGreybox.attach(table, "),
                   # GEN-13 (lead 28.11.): the setup's board card asks whether the kit is cached through ONE main.gd static;
                   # no setup or menu file names the class.
-                  ("scripts/main.gd", "return BoardgenKit.wait_state(holder, kit_theme)")],
+                  ("scripts/main.gd", "return BoardgenKit.wait_state(holder, kit_theme)"),
+                  # the setup preview (lead 03.12.): TablePreviewStage lays a generated board on its own table through ONE static.
+                  ("scripts/main.gd", "return await BoardgenGreybox.preview(table, layout, kit_theme, is_current, timeout_s)")],
         "env": "NML_BOARDGEN_SEED",
     },
 }

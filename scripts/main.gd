@@ -22936,6 +22936,12 @@ func generated_board() -> Dictionary:
 	return {"seed": int(_board_look.get("layout_seed")), "theme": str(_board_look.get("layout_theme")).to_lower()}
 
 
+## The setup preview's door to a generated board (lead 03.12.): TablePreviewStage lays the board `layout` on its own
+## table once the `kit_theme` kit is there; null when it went stale or the kit did not come within `timeout_s`.
+static func preview_board(table: Node, layout: Dictionary, kit_theme: String, is_current: Callable, timeout_s: float) -> Node:
+	return await BoardgenGreybox.preview(table, layout, kit_theme, is_current, timeout_s)
+
+
 ## GEN-13 door (lead 28.11.: the one door from the setup): the board card asks `BoardgenKit.wait_state` before a table
 ## exists - the menu has no main, so it calls this static through the script. Data only to the caller.
 static func board_kit_state(holder: Node, kit_theme: String) -> Dictionary:
