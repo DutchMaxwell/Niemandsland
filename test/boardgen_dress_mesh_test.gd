@@ -139,6 +139,30 @@ func test_1500_stub_placements_merge_in_under_half_a_second() -> void:
 	assert_int(ms).is_less(500)
 
 
+## Counts the module ArrayMeshes the merge asks the kit for.
+class CountingKit:
+	extends BoardgenDressKit
+	var reads := 0
+
+	func mesh(name: String) -> ArrayMesh:
+		reads += 1
+		return super(name)
+
+
+## An ArrayMesh keeps its arrays on the GPU: on a real renderer every read of its arrays is a
+## readback that waits for the GPU (laying a ruined town of ~3,300 placements froze the table for
+## minutes). The merge appends from the kit's in-memory surfaces and never reads a module's
+## ArrayMesh; the headless timing above cannot see the readback.
+func test_the_merge_never_reads_a_module_array_mesh() -> void:
+	var town_kit := BoardgenKit.new("ruintown")
+	add_child(town_kit)
+	auto_free(town_kit)
+	var kit := CountingKit.new(town_kit, true)
+	var merged := BoardgenDressMesh.merge(_placements(400), kit)
+	assert_int(merged.get_surface_count()).is_greater(2)
+	assert_int(kit.reads).is_equal(0)
+
+
 func test_the_shadow_proxy_is_one_surface_of_boxes_from_the_hulls() -> void:
 	var dress := _dress()
 	var placements := _placements(NAMES.size())
