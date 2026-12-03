@@ -69,6 +69,9 @@ const UNSTABLE_MOVE_IN: f64 = 6.0;
 const UNSTABLE_SLACK_IN: f64 = 1e-3;
 /// PENDING (the charge close-in, next free epoch): placeholder until the epoch batch freezes it in `acts`.
 pub const PENDING_EPOCH_CHARGE_CLOSE_IN: u32 = 113;
+/// PENDING (REVIVE-COHERENCY, the epoch after 113): a restored model's spot needs coherency by plain distance only, as the book
+/// says; the anchor-to-spot wall line and the tier-level refusal of `sim::revive_line_blocked` stop applying. Placeholder until frozen.
+pub const PENDING_EPOCH_REVIVE_COHERENCY: u32 = 114;
 /// The pile-in's allowance (GF / AoF 3.6 Charge Moves), inches.
 pub const PILE_IN_MAX_IN: f64 = 3.0;
 
