@@ -115,13 +115,19 @@ static func attach(table: Node, layout: Dictionary, dress: BoardgenDress = null)
 	node.build(layout, dress)
 	if node.layout_theme == BoardgenTheme.DEEPWORKS:   # an undercity: no meadow round it (the town keeps the landscape as distant land)
 		node.add_to_group(HIDES_LANDSCAPE_GROUP)
+	var feet: Variant = table.get("table_size")
+	var table_feet: Vector2 = feet if feet is Vector2 else Vector2(layout["nx"], layout["nz"]) * float(layout["cell_in"]) / 12.0
 	if node.layout_theme == BoardgenTheme.RUIN_TOWN:   # the gaming table round the town instead of the void (texture plan step 8)
 		node.add_to_group(HIDES_WORLD_GROUP)   # the table round the town, no land beyond it
-		var feet: Variant = table.get("table_size")
-		var surround := BoardgenSurround.make(layout, feet if feet is Vector2 else Vector2(layout["nx"], layout["nz"]) * float(layout["cell_in"]) / 12.0)
+		var surround := BoardgenSurround.make(layout, table_feet)
 		node.add_child(surround)
 		if table.has_signal("table_resized"):
 			table.connect("table_resized", surround.fit_table)
+	var setting := BoardgenSetting.make(node.layout_theme, table_feet)   # the hall or the square round the table (High / Ultra)
+	if setting != null:
+		node.add_child(setting)
+		if table.has_signal("table_resized"):
+			table.connect("table_resized", setting.fit_table)
 	table.add_child(node)
 	return node
 

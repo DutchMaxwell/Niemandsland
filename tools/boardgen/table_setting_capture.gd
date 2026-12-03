@@ -1,7 +1,7 @@
 extends SceneTree
 ## The table and its setting, side by side (docs/specs/skirmish-table-surroundings.md): a battle table (6 x 4 ft, a biome) and the two
 ## generated small-system boards (Tiefwerk on 4 x 4 ft, the ruin town on 4 x 4 ft), each from the same three cameras, with a frame-time sample.
-##   timeout -k 10 1000 godot --path . -s <abs>/table_setting_capture.gd -- <out> [cases=gf,deepworks,ruintown] [presets=high,medium] [biome=urban_ruins] [seed=7] [perf=1]
+##   timeout -k 10 1000 godot --path . -s <abs>/table_setting_capture.gd -- <out> [cases=gf,deepworks,ruintown] [presets=high,medium] [biome=urban_ruins] [seed=7] [perf=1] [setting=off]
 ## The script quits itself after 900 s; the outer timeout covers a script that does not compile (Godot then idles forever). REAL display only. Cameras: `start` (pitch -45, the table diagonal x 0.95), `low` (pitch -12, the horizon in view), `far` (pitch -25, max
 ## zoom-out the start view x 2.5). Writes <case>_<cam>_<preset>.png and, LAST, <out>/manifest.json (the result artefact): per case and preset
 ## the median and p90 frame ms, GPU ms and draw calls over 300 frames at the start and the low camera; `others` > 0 = other Godot processes ran (dirty).
@@ -11,6 +11,7 @@ var _out := ""
 var _main: Node
 var _pivot: Node3D
 var _manifest := {"stills": [], "perf": []}
+var _setting_off := false   # setting=off: the boards' TableSetting hidden (the same-run A/B of the setting's cost)
 
 
 func _initialize() -> void:
@@ -31,6 +32,7 @@ func _run() -> void:
 	var cases := Array(str(opt["cases"]).split(",", false))
 	var presets := Array(str(opt["presets"]).split(",", false))
 	var perf: bool = opt["perf"] == "1"
+	_setting_off = opt.get("setting", "on") == "off"
 	DirAccess.make_dir_recursive_absolute(_out)
 	change_scene_to_file("res://scenes/main.tscn")
 	await process_frame
@@ -91,6 +93,8 @@ func _stage(case: String, biome: String, board_seed: int) -> void:
 		_main.table.setup_table(Vector2(4, 4))
 		_main.call("_lay_generated_board", {"seed": board_seed, "theme": "Deepworks" if case == "deepworks" else "RuinTown"})
 	await _wait_s(10.0)   # the presenter's debounced rebuild, the tree pass, the board's kit from the cache
+	for s: Node in _main.table.find_children("TableSetting", "", true, false) if _setting_off else []:
+		(s as Node3D).visible = false
 
 
 func _aim(pitch: float, diag_share: float) -> void:
