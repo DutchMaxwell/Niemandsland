@@ -2,11 +2,12 @@ extends Node
 ## Proof of the setup preview's render (docs/specs/setup-preview-render.md): renders reference tables through
 ## TablePreviewRender and saves one PNG each, with the build time in its log line. Needs a real renderer:
 ##   DISPLAY=:0 godot --path . res://tools/setup_preview_shot.tscn -- <out_dir> [case ...]
-## Cases: gf_jungle_6x4 (an auto-generated layout), aof_grassland_6x4.
+## Cases: gf_jungle_6x4, aof_grassland_6x4 (auto-generated layouts), tiefwerk_4x4 (a generated board).
 
 const CASES := {
 	"gf_jungle_6x4": {"system": "gf", "feet": Vector2(6, 4), "biome": "alien_jungle"},
 	"aof_grassland_6x4": {"system": "aof", "feet": Vector2(6, 4), "biome": "temperate_grassland"},
+	"tiefwerk_4x4": {"system": "gff", "feet": Vector2(4, 4), "biome": "urban_ruins", "board": "tiefwerk"},
 }
 
 
@@ -28,7 +29,8 @@ func _run() -> void:
 		add_child(layout)
 		layout.set_table(c.feet, str(c.system))
 		layout.choose("generated")
-		var spec := {"way": "generated", "feet": c.feet, "biome": c.biome, "system": c.system,
+		var board := GeneratedBoard.random(str(c.board)) if c.has("board") else {}
+		var spec := {"way": "board" if c.has("board") else "generated", "board": board, "feet": c.feet, "biome": c.biome, "system": c.system,
 			"cells": layout.editor.grid_cells.duplicate(), "walls": layout.editor.wall_segments.duplicate(true),
 			"objects": layout.editor.placed_objects.duplicate(true), "rotation": float(layout.editor.grid_rotation_degrees)}
 		var started := Time.get_ticks_msec()

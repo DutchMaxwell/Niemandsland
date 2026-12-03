@@ -96,6 +96,18 @@ static func theme_from_env() -> String:
 	return OS.get_environment(ENV_THEME).strip_edges().to_lower()
 
 
+## The setup preview's board (TablePreviewStage, through main.preview_board): waits until the `kit_theme` kit is cached
+## or not used, then lays `layout` on `table`. Null when `is_current` turns false or the kit is still missing after
+## `timeout_s`.
+static func preview(table: Node, layout: Dictionary, kit_theme: String, is_current: Callable, timeout_s: float) -> BoardgenGreybox:
+	var deadline := Time.get_ticks_msec() + int(timeout_s * 1000.0)
+	while str(BoardgenKit.wait_state(table, kit_theme).get("state", "")) == "waiting":
+		await (Engine.get_main_loop() as SceneTree).process_frame
+		if not is_current.call() or Time.get_ticks_msec() > deadline or not is_instance_valid(table):
+			return null
+	return attach(table, layout)
+
+
 static func attach(table: Node, layout: Dictionary, dress: BoardgenDress = null) -> BoardgenGreybox:
 	var node := BoardgenGreybox.new()
 	node.name = "BoardgenGreybox"
