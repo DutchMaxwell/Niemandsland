@@ -95,6 +95,8 @@ func _stage(case: String, biome: String, board_seed: int) -> void:
 	await _wait_s(10.0)   # the presenter's debounced rebuild, the tree pass, the board's kit from the cache
 	for s: Node in _main.table.find_children("TableSetting", "", true, false) if _setting_off else []:
 		(s as Node3D).visible = false
+		if s.get_parent().has_node("Surround"):   # today's look: the town's planks back
+			(s.get_parent().get_node("Surround") as Node3D).visible = true
 
 
 func _aim(pitch: float, diag_share: float) -> void:
