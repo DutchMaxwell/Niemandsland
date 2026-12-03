@@ -18,6 +18,10 @@ const FEET_TO_M := 0.3048
 const CAMERA_ABOVE_M := 4.0
 ## The neutral light the presentation's table mood starts from.
 const LIGHT_PRESET := "Default"
+## A generated board's kit theme (BoardgenKit) by its offer id, as the setup's board card waits for it.
+const KIT_THEMES := {"tiefwerk": "tiefwerk", "ruined_town": "ruintown"}
+## Boards whose build is too slow for the main thread (the town's dressing, tens of seconds): no render yet.
+const MAIN_THREAD_BOARDS := ["tiefwerk"]
 
 ## Stages alive right now (one at a time is the module's promise; tests read it).
 static var alive := 0
@@ -30,14 +34,21 @@ var camera: Camera3D
 var biome := ""
 
 
-## The picture of the editor layout `spec` ({feet, biome, cells, walls, objects, rotation}), or null when there is
-## none to make: the dummy renderer, a preset the game table is not dressed on, a stale request (`is_current`), or
-## terrain models that did not come within TIMEOUT_S. `host` holds the viewport while it renders.
+## The table's grass slot: the preview grows no grass tufts, so a board's keep-out has nothing to clear.
+class NoGrass extends Node3D:
+	func set_keepout(_rect: Rect2) -> void:
+		return
+
+
+## The picture of `spec` - an editor layout ({feet, biome, cells, walls, objects, rotation}) or a generated board (way
+## "board", {feet, board: the GeneratedBoard record}) - or null when there is none to make: the dummy renderer, an
+## editor layout on a preset the game table is not dressed on, a board not built on the main thread, a stale request
+## (`is_current`), or models that did not come within TIMEOUT_S. `host` holds the viewport while it renders.
 static func render(host: Node, spec: Dictionary, is_current: Callable) -> Texture2D:
-	var feet: Vector2 = spec.get("feet", Vector2.ZERO)
-	var density := TableBiomePresenter.density_for(int(GraphicsSettings.current_preset), feet)
-	if DisplayServer.get_name() == "headless" or feet.x <= 0.0 or feet.y <= 0.0 or density <= 0.0:
+	var density := TableBiomePresenter.density_for(int(GraphicsSettings.current_preset), spec.get("feet", Vector2.ZERO))
+	if DisplayServer.get_name() == "headless" or not renders(spec, density):
 		return null
+	var feet: Vector2 = spec["feet"]
 	var viewport := SubViewport.new()
 	viewport.own_world_3d = true
 	viewport.size = pixels(feet)
@@ -46,7 +57,12 @@ static func render(host: Node, spec: Dictionary, is_current: Callable) -> Textur
 	viewport.add_child(stage)
 	host.add_child(viewport)
 	var picture: Texture2D = null
-	if await stage._build(spec, density, is_current):
+	var built := false
+	if str(spec.get("way", "")) == "board":
+		built = await stage._build_board(spec, is_current)
+	else:
+		built = await stage._build(spec, density, is_current)
+	if built:
 		viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		await RenderingServer.frame_post_draw
 		await RenderingServer.frame_post_draw
@@ -59,6 +75,17 @@ static func render(host: Node, spec: Dictionary, is_current: Callable) -> Textur
 	if is_instance_valid(viewport):
 		viewport.queue_free()
 	return picture
+
+
+## Whether a picture of `spec` is made at all at table `density` (TableBiomePresenter.density_for): an editor layout only
+## where the game table is dressed, a generated board only when its build fits the main thread. Pure.
+static func renders(spec: Dictionary, density: float) -> bool:
+	var feet: Vector2 = spec.get("feet", Vector2.ZERO)
+	if feet.x <= 0.0 or feet.y <= 0.0:
+		return false
+	if str(spec.get("way", "")) == "board":
+		return str((spec.get("board", {}) as Dictionary).get("id", "")) in MAIN_THREAD_BOARDS
+	return density > 0.0
 
 
 ## The picture's size for a table of `feet`: the longer side PX, the table's aspect. Pure.
@@ -105,6 +132,34 @@ func _build(spec: Dictionary, density: float, is_current: Callable) -> bool:
 	return true
 
 
+## Builds the generated board of `spec` once its kit is cached (or not used); false when the request went stale, the
+## kit did not come within TIMEOUT_S or the core gave no layout.
+func _build_board(spec: Dictionary, is_current: Callable) -> bool:
+	var record: Dictionary = spec["board"]
+	_skeleton(spec["feet"], TableBiomePresenter.reference_biome(str(spec.get("biome", ""))))
+	var kit_theme := str(KIT_THEMES.get(str(record.get("id", "")), ""))
+	var deadline := Time.get_ticks_msec() + int(TIMEOUT_S * 1000.0)
+	while str(BoardgenKit.wait_state(self, kit_theme).get("state", "")) == "waiting":
+		await get_tree().process_frame
+		if not is_current.call() or Time.get_ticks_msec() > deadline:
+			return false
+	var layout := board_layout(record)
+	if not layout.has("cells"):
+		return false
+	BoardgenGreybox.attach(get_node("Table"), layout)
+	return true
+
+
+## The core's layout of the generated board `record`, as the table lays it (main._lay_generated_board); {} without the core.
+static func board_layout(record: Dictionary) -> Dictionary:
+	if not ClassDB.class_exists("NmlCore") or not record.has("seed") or not record.has("theme"):
+		return {}
+	var core := ClassDB.instantiate("NmlCore") as Object
+	if bool(record.get("from_layout", false)):
+		return core.call("boardgen_layout_of", str(record.get("layout", "")))
+	return core.call("boardgen_layout_themed", int(record["seed"]), str(record["theme"]))
+
+
 ## The stage's fixed nodes for a table of `feet` in `biome_id`: the scene contract, the camera at its final size.
 func _skeleton(feet: Vector2, biome_id: String) -> void:
 	var size_m := feet * FEET_TO_M
@@ -148,7 +203,7 @@ func _skeleton(feet: Vector2, biome_id: String) -> void:
 	plane.size = size_m
 	surface.mesh = plane
 	table.add_child(surface)
-	var grass := Node3D.new()
+	var grass := NoGrass.new()
 	grass.name = "GrassField"
 	table.add_child(grass)
 	var no_world := Node3D.new()   # the picture ends at the table's edge: no landscape or sky world is built beyond it

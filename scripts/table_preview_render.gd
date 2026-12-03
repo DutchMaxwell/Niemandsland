@@ -38,10 +38,8 @@ func _ready() -> void:
 		builder = _stage_picture
 
 
-## The default builder: the stage's render of an editor layout; a generated board has none yet (its placeholder stays).
+## The default builder: the stage's render of the table.
 func _stage_picture(spec: Dictionary, is_current: Callable) -> Texture2D:
-	if str(spec.get("way", "")) == "board":
-		return null
 	return await TablePreviewStage.render(self, spec, is_current)
 
 
