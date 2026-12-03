@@ -2,13 +2,25 @@ extends Node
 ## Proof of the setup preview's render (docs/specs/setup-preview-render.md): renders reference tables through
 ## TablePreviewRender and saves one PNG each, with the build time in its log line. Needs a real renderer:
 ##   DISPLAY=:0 godot --path . res://tools/setup_preview_shot.tscn -- <out_dir> [case ...]
-## Cases: gf_jungle_6x4, aof_grassland_6x4 (auto-generated layouts), tiefwerk_4x4 (a generated board).
+## Cases: gf_jungle_6x4, aof_grassland_6x4 (auto-generated layouts), tiefwerk_4x4, aofs_town_4x4 (generated boards).
+## Each line also gives the longest frame while the picture was made (the menu must stay responsive).
 
 const CASES := {
 	"gf_jungle_6x4": {"system": "gf", "feet": Vector2(6, 4), "biome": "alien_jungle"},
 	"aof_grassland_6x4": {"system": "aof", "feet": Vector2(6, 4), "biome": "temperate_grassland"},
 	"tiefwerk_4x4": {"system": "gff", "feet": Vector2(4, 4), "biome": "urban_ruins", "board": "tiefwerk"},
+	"aofs_town_4x4": {"system": "aofs", "feet": Vector2(4, 4), "biome": "temperate_grassland", "board": "ruined_town"},
 }
+
+var _longest_ms := 0.0
+var _last_us := 0
+
+
+func _process(_delta: float) -> void:
+	var now := Time.get_ticks_usec()
+	if _last_us > 0:
+		_longest_ms = maxf(_longest_ms, (now - _last_us) / 1000.0)
+	_last_us = now
 
 
 func _ready() -> void:
@@ -34,6 +46,8 @@ func _run() -> void:
 			"cells": layout.editor.grid_cells.duplicate(), "walls": layout.editor.wall_segments.duplicate(true),
 			"objects": layout.editor.placed_objects.duplicate(true), "rotation": float(layout.editor.grid_rotation_degrees)}
 		var started := Time.get_ticks_msec()
+		_longest_ms = 0.0
+		_last_us = 0
 		render.picture(spec)
 		var key := TablePreviewRender.key_of(spec)
 		while render.picture(spec) == null and Time.get_ticks_msec() - started < 120000:
@@ -42,7 +56,7 @@ func _run() -> void:
 		var path := out.path_join(name + ".png")
 		if picture != null:
 			picture.get_image().save_png(path)
-		print("[SHOT] %s key=%s %s in %d ms, stages alive %d" % [name, key, path if picture != null else "NO PICTURE",
-			Time.get_ticks_msec() - started, TablePreviewStage.alive])
+		print("[SHOT] %s key=%s %s in %d ms, longest frame %d ms, stages alive %d" % [name, key,
+			path if picture != null else "NO PICTURE", Time.get_ticks_msec() - started, int(_longest_ms), TablePreviewStage.alive])
 		layout.queue_free()
 	get_tree().quit()

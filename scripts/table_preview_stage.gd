@@ -22,8 +22,8 @@ const LIGHT_PRESET := "Default"
 ## main.gd, whose static preview_board is the one door to a generated board.
 const MAIN_SCRIPT := "res://scripts/main.gd"
 const KIT_THEMES := {"tiefwerk": "tiefwerk", "ruined_town": "ruintown"}
-## Boards whose build is too slow for the main thread (the town's dressing, tens of seconds): no render yet.
-const MAIN_THREAD_BOARDS := ["tiefwerk"]
+## The generated boards the preview draws (built on a worker thread behind main.gd's door).
+const BOARDS := ["tiefwerk", "ruined_town"]
 
 ## Stages alive right now (one at a time is the module's promise; tests read it).
 static var alive := 0
@@ -44,7 +44,7 @@ class NoGrass extends Node3D:
 
 ## The picture of `spec` - an editor layout ({feet, biome, cells, walls, objects, rotation}) or a generated board (way
 ## "board", {feet, board: the GeneratedBoard record}) - or null when there is none to make: the dummy renderer, an
-## editor layout on a preset the game table is not dressed on, a board not built on the main thread, a stale request
+## editor layout on a preset the game table is not dressed on, a board the preview does not draw, a stale request
 ## (`is_current`), or models that did not come within TIMEOUT_S. `host` holds the viewport while it renders.
 static func render(host: Node, spec: Dictionary, is_current: Callable) -> Texture2D:
 	var density := TableBiomePresenter.density_for(int(GraphicsSettings.current_preset), spec.get("feet", Vector2.ZERO))
@@ -80,13 +80,13 @@ static func render(host: Node, spec: Dictionary, is_current: Callable) -> Textur
 
 
 ## Whether a picture of `spec` is made at all at table `density` (TableBiomePresenter.density_for): an editor layout only
-## where the game table is dressed, a generated board only when its build fits the main thread. Pure.
+## where the game table is dressed, a generated board when the preview draws it. Pure.
 static func renders(spec: Dictionary, density: float) -> bool:
 	var feet: Vector2 = spec.get("feet", Vector2.ZERO)
 	if feet.x <= 0.0 or feet.y <= 0.0:
 		return false
 	if str(spec.get("way", "")) == "board":
-		return str((spec.get("board", {}) as Dictionary).get("id", "")) in MAIN_THREAD_BOARDS
+		return str((spec.get("board", {}) as Dictionary).get("id", "")) in BOARDS
 	return density > 0.0
 
 
