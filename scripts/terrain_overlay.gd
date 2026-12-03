@@ -444,6 +444,10 @@ const _EDGE_DELTA: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(
 func _ready() -> void:
 	# Position slightly above table surface to avoid z-fighting
 	position.y = Z_FIGHT_OFFSET
+	# A generated board coming or going moves the ground under the deployment zones (_zone_y): redraw them on it.
+	var table := get_parent()
+	if table != null and table.has_signal("ground_lift_changed"):
+		table.connect("ground_lift_changed", func(_lift_m: float) -> void: _update_deployment_zones())
 	_ruins_library = RuinsLibrary.new()
 	_ruins_library.name = "RuinsLibrary"
 	add_child(_ruins_library)
@@ -699,20 +703,29 @@ func _create_style_zones() -> void:
 			mesh.visible = deployment_zones_visible
 
 
+## Overlay-local Y of the deployment zones: DEPLOYMENT_ZONE_WORLD_Y over the GROUND, not over the bare table plane. A generated
+## board lays a 1 mm skin over the table (BoardgenGreybox.SKIN_IN) that hid the 0.6 mm zones, so only the slits along its house
+## walls showed them; the table hands on that skin's top (Table.ground_lift_m, 0 on a bare table: unchanged there).
+func _zone_y() -> float:
+	var table := get_parent()
+	var lift: Variant = table.get("ground_lift_m") if table != null else null
+	return DEPLOYMENT_ZONE_WORLD_Y - Z_FIGHT_OFFSET + (float(lift) if lift is float else 0.0)
+
+
 ## Create Front-line deployment zones (12" from long table edges)
 func _create_front_line_zones(table_width: float, table_depth: float) -> void:
 	var deployment_depth = 12.0 * INCHES_TO_METERS  # 12" deployment zone
 
 	# Player 1 zone (bottom, facing forward along +Z). Absolute world Y = DEPLOYMENT_ZONE_WORLD_Y
 	# (0.0006, just under the 3 mm base bodies); draw order vs bases/tokens is fixed by render_priority (issue #71).
-	var p1_position = Vector3(0, DEPLOYMENT_ZONE_WORLD_Y - Z_FIGHT_OFFSET, -table_depth/2 + deployment_depth/2)
+	var p1_position = Vector3(0, _zone_y(), -table_depth/2 + deployment_depth/2)
 	var p1_size = Vector2(table_width, deployment_depth)
 	var p1_mesh = _create_deployment_zone_mesh(p1_position, p1_size, _zone_color("player1"))
 	add_child(p1_mesh)
 	deployment_zone_meshes.append(p1_mesh)
 
 	# Player 2 zone (top, facing backward along -Z)
-	var p2_position = Vector3(0, DEPLOYMENT_ZONE_WORLD_Y - Z_FIGHT_OFFSET, table_depth/2 - deployment_depth/2)
+	var p2_position = Vector3(0, _zone_y(), table_depth/2 - deployment_depth/2)
 	var p2_size = Vector2(table_width, deployment_depth)
 	var p2_mesh = _create_deployment_zone_mesh(p2_position, p2_size, _zone_color("player2"))
 	add_child(p2_mesh)
@@ -766,10 +779,11 @@ func _create_polygon_zone_mesh(vertices: Array[Vector3], color: Color) -> MeshIn
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	# Add vertices
+	var zone_y := _zone_y()
 	for i in range(indices.size()):
 		var idx = indices[i]
 		var v = vertices[idx]
-		st.add_vertex(Vector3(v.x, DEPLOYMENT_ZONE_WORLD_Y - Z_FIGHT_OFFSET, v.z))
+		st.add_vertex(Vector3(v.x, zone_y, v.z))
 
 	st.generate_normals()
 	mesh_instance.mesh = st.commit()
