@@ -6,6 +6,7 @@ extends RefCounted
 ## A manifest that cannot be read, or a module it describes badly, is pushed as an error and kept in `errors()`; never traded for a silent default.
 
 const MANIFEST_PATH := "res://assets/ruintown_dress.json"
+const DISK_CACHE := "user://boardgen_dress_arrays"  # the read-back module arrays, one file per GLB
 
 var meta: Dictionary = {}  # the parsed manifest
 var _kit: BoardgenKit
@@ -148,31 +149,66 @@ static func _box(m: Dictionary, variant: String, materials: Dictionary) -> Dress
 	return out
 
 
-## The GLB's first mesh as DressSurfaces: its arrays are read back from the GPU once here (the
-## generated mesh is attribute-compressed; the merge needs the same decoded values as before).
+## The GLB's first mesh as DressSurfaces (its surfaces named for `variant`), null when it does not
+## parse.
 static func _parse(path: String, variant: String, materials: Dictionary) -> DressSurfaces:
+	var held := _surfaces_of(path)
+	if held.is_empty():
+		return null
+	var out := DressSurfaces.new()
+	for entry: Array in held:
+		out.add(entry[1], surface_name(entry[0], variant, materials))
+	return out
+
+
+## Where the read-back arrays of the GLB at `path` are kept: named by the GLB's SHA-256 and the
+## engine version, so a changed module (or engine) is another file and is read back afresh.
+static func disk_path(path: String) -> String:
+	var key: String = FileAccess.get_sha256(path) + str(Engine.get_version_info()["string"])
+	return "%s/%s.bin" % [DISK_CACHE, key.sha256_text()]
+
+
+## [[material name, arrays], ...] of the GLB's first mesh, [] when it does not parse: from the disk
+## cache, else read back from the GPU (seconds in the game for the whole kit) and kept on disk, so
+## that runs once per kit version instead of once per session.
+static func _surfaces_of(path: String) -> Array:
+	var cached := disk_path(path)
+	if FileAccess.file_exists(cached):
+		var data: Variant = bytes_to_var(FileAccess.get_file_as_bytes(cached))
+		if data is Array and not (data as Array).is_empty():
+			return data
+	var held := _read_back(path)
+	if not held.is_empty():
+		DirAccess.make_dir_recursive_absolute(DISK_CACHE)
+		var file := FileAccess.open(cached + ".part", FileAccess.WRITE)
+		if file != null:
+			file.store_buffer(var_to_bytes(held))
+			file.close()
+			DirAccess.rename_absolute(cached + ".part", cached)
+	return held
+
+
+## The GLB's first mesh, its arrays read back from the GPU once (the generated mesh is
+## attribute-compressed; the merge needs the same decoded values as the look was made with).
+static func _read_back(path: String) -> Array:
 	var doc := GLTFDocument.new()
 	var state := GLTFState.new()
 	if doc.append_from_file(path, state) != OK:
 		push_warning("BoardgenDressKit: cannot parse %s" % path)
-		return null
+		return []
 	var root := doc.generate_scene(state)
 	if root == null:
-		return null
+		return []
 	var found := (
 		[root] if root is MeshInstance3D else root.find_children("*", "MeshInstance3D", true, false)
 	)
 	var src: ArrayMesh = (
 		(found[0] as MeshInstance3D).mesh as ArrayMesh if not found.is_empty() else null
 	)
-	var out: DressSurfaces = null
+	var out := []
 	if src != null:
-		out = DressSurfaces.new()
 		for s in src.get_surface_count():
 			var mat := src.surface_get_material(s)
-			out.add(
-				src.surface_get_arrays(s),
-				surface_name(mat.resource_name if mat != null else "", variant, materials)
-			)
+			out.append([mat.resource_name if mat != null else "", src.surface_get_arrays(s)])
 	root.free()
 	return out
