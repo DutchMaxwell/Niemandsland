@@ -24,6 +24,7 @@ var theme_id := DEFAULT_THEME
 var _downloader: AssetDownloadManager
 var _modules: Dictionary = {}   # module name -> { url, sha256, size }
 var _base_url := ""
+static var _graphics: Node = null   # graphics(): the autoload as the main thread last found it
 static var _meshes: Dictionary = {}   # cached file PATH -> parsed Mesh, shared by every board
 static var _material: StandardMaterial3D
 
@@ -84,11 +85,20 @@ static func wanted_for(preset: int, compatibility: bool) -> bool:
 	return preset >= GraphicsSettings.QualityPreset.MEDIUM and not compatibility
 
 
+## The GraphicsSettings autoload for a board build, also on a worker thread (the setup preview builds a board off the
+## main thread, TablePreviewStage): looked up on the main thread and kept, a worker thread reads the kept node (the tree
+## may not be asked from there). Null in a tree without it.
+static func graphics() -> Node:
+	if OS.get_thread_caller_id() == OS.get_main_thread_id():
+		var tree := Engine.get_main_loop() as SceneTree
+		_graphics = tree.root.get_node_or_null("GraphicsSettings") if tree != null else null
+	return _graphics if is_instance_valid(_graphics) else null
+
+
 ## True when the kit is wanted by the current preset / renderer AND every module of `names` is cached: the callers' one question.
 func usable(names: Array) -> bool:
-	var tree := Engine.get_main_loop() as SceneTree
-	var graphics: Node = tree.root.get_node_or_null("GraphicsSettings") if tree != null else null
-	var preset := int(graphics.current_preset) if graphics != null else GraphicsSettings.QualityPreset.MEDIUM
+	var settings := graphics()
+	var preset := int(settings.current_preset) if settings != null else GraphicsSettings.QualityPreset.MEDIUM
 	return wanted_for(preset, RenderingServer.get_current_rendering_method() == "gl_compatibility") and all_cached(names)
 
 

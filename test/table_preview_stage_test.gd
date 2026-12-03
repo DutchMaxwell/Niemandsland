@@ -55,8 +55,8 @@ func test_the_stage_holds_every_node_the_biome_look_reads() -> void:
 
 
 
-## Ticket 4: a generated board is rendered when its build fits the main thread (Tiefwerk), the town not yet; an editor
-## layout only where the game table is dressed (density > 0). Red before: there is no `renders`.
+## Tickets 4 and 5: both generated boards are rendered (their build runs on a worker thread); an editor layout only where
+## the game table is dressed (density > 0).
 func test_which_tables_get_a_picture() -> void:
 	var stage := _stage_script()
 	if stage == null or not stage.has_method("renders"):
@@ -65,7 +65,7 @@ func test_which_tables_get_a_picture() -> void:
 	var tiefwerk := {"way": "board", "feet": Vector2(4, 4), "board": {"id": "tiefwerk", "theme": "deepworks", "seed": 5}}
 	var town := {"way": "board", "feet": Vector2(4, 4), "board": {"id": "ruined_town", "theme": "ruintown", "seed": 5}}
 	assert_bool(stage.call("renders", tiefwerk, 0.0)).is_true()
-	assert_bool(stage.call("renders", town, 1.0)).is_false()
+	assert_bool(stage.call("renders", town, 1.0)).is_true()
 	assert_bool(stage.call("renders", _empty_layout(), 1.0)).is_true()
 	assert_bool(stage.call("renders", _empty_layout(), 0.0)).is_false()
 
@@ -80,3 +80,4 @@ func test_a_board_record_gives_the_tables_layout() -> void:
 	var layout: Dictionary = stage.call("board_layout", record)
 	assert_bool(layout.has("cells")).is_true()
 	assert_int(int(layout.get("seed", -1))).is_equal(int(record["seed"]))
+
