@@ -5,7 +5,8 @@ extends Node3D
 ## along the SAME eye-to-eye sight line (tracer bullet, arrow or javelin on an arc above it, glowing bolt, a beam that
 ## stands at once, a lobbed shell trailing smoke) and a NEUTRAL impact where it arrives (dust, sparks, a little light;
 ## Blast weapons add a ring of light on the ground). The impact claims nothing about the dice; blood and ricochets come
-## from the resolver's results. Performance and Reduce Motion: no picture. Low: half the particles, no lights. All
+## from the resolver's results. Tracers are tapered HDR ribbons, all of them one draw call (VfxRibbonBatch). Reduce
+## Motion: static sight-line threads (0.5 s fade) and a still blast ring. Performance: no picture. Low: half the particles, no lights. All
 ## randomness from the cue's seed; a volley is chaotic, not a row (every model fires at its own moment), the same on
 ## every peer. Every round tells `sound_cue` when it leaves and lands, picture or not.
 
@@ -16,21 +17,28 @@ const F := VolleyCue.Family
 ## (a beam has no length: it stands from muzzle to target for its flight time)
 const SHOTS := {
 	F.NEUTRAL: [0.2, Color(1.6, 1.6, 1.5), 0.0, 0.0, 0.0],
-	F.BALLISTIC: [0.16, Color(5.0, 3.6, 1.6), 0.022, 0.0012, 0.0],
+	F.BALLISTIC: [0.24, Color(5.0, 3.6, 1.6), 0.022, 0.0012, 0.0],
 	F.BOW: [0.45, Color(1.1, 1.0, 0.85), 0.03, 0.0011, 0.18],
 	F.FLAME: [0.3, Color(4.0, 1.6, 0.4), 0.0, 0.0, 0.0],
 	F.ENERGY: [0.26, Color(1.2, 3.6, 5.0), 0.012, 0.004, 0.0],
-	F.AUTO: [0.12, Color(5.0, 3.0, 1.1), 0.014, 0.0008, 0.0],
+	F.AUTO: [0.16, Color(5.0, 3.0, 1.1), 0.014, 0.0008, 0.0],
 	F.ARTILLERY: [0.6, Color(2.0, 1.2, 0.5), 0.011, 0.0035, 0.3],
 	F.THROWN: [0.5, Color(1.0, 0.92, 0.75), 0.035, 0.0015, 0.32],
 	F.BEAM: [0.12, Color(4.0, 1.1, 1.3), 0.0, 0.0011, 0.0],
 }
-const CHAOS_S := 0.6       # every model fires at its own moment inside this window
-const JITTER_M := 0.008    # where the visible round lands inside the target's base (the rule line stays exact)
-const ECHO_CHANCE := 0.35  # share of shots that throw a second, offset impact
-const AUTO_ROUNDS := 4     # a machine gun's burst per model
+const RIBBON_WIDTHS := {
+	F.NEUTRAL: 0.0046,
+	F.BALLISTIC: 0.0056,
+	F.AUTO: 0.0048,
+	F.ENERGY: 0.0074,
+}
+const CHAOS_S := 0.6            # every model fires at its own moment inside this window
+const JITTER_M := 0.008         # where the visible round lands inside the target's base (the rule line stays exact)
+const ECHO_CHANCE := 0.35       # share of shots that throw a second, offset impact
+const AUTO_ROUNDS := 4          # a machine gun's burst per model
 const ROUND_GAP_S := 0.06
 const MAX_LIGHTS := 3
+const STATIC_THREAD_LIFE_S := 0.5
 const BLAST_RING := "shader_type spatial;
 render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
 uniform float progress = 0.0;
@@ -42,6 +50,7 @@ void fragment() {
 var enabled := true
 var force_for_tests := false
 var _lights := 0
+var _ribbon_batch: VfxRibbonBatch = null
 static var _meshes := {}
 static var _ring_shader: Shader
 
@@ -55,6 +64,15 @@ func _preset() -> int:
 	var gs := get_node_or_null("/root/GraphicsSettings")
 	return -1 if not enabled or UiMotion.reduced() or (DisplayServer.get_name() == "headless" and not force_for_tests) \
 		else (int(gs.current_preset) if gs != null else 2)
+
+
+func _ensure_ribbon_batch() -> VfxRibbonBatch:
+	if _ribbon_batch == null or not is_instance_valid(_ribbon_batch) or _ribbon_batch.is_queued_for_deletion():
+		_ribbon_batch = VfxRibbonBatch.new()
+		_ribbon_batch.name = "TracerRibbonBatch"
+		_ribbon_batch.auto_free_when_empty = true
+		add_child(_ribbon_batch)
+	return _ribbon_batch
 
 
 ## The chaos of a real volley, from the cue's seed alone, so every peer sees the same: per shot a start delay inside
@@ -75,7 +93,9 @@ static func plan(n: int, rng_seed: int) -> Array:
 func volley(pairs: Array, family: int, rng_seed: int, blast := 0, ground_drop := 0.0) -> void:
 	if not enabled or (DisplayServer.get_name() == "headless" and not force_for_tests):
 		return
-	var p := _preset()   # -1 with Reduce Motion: no picture, but every round still reaches the sound hook
+	var p := _preset()   # -1 with Reduce Motion: no flying picture, but every round still reaches the sound hook
+	if UiMotion.reduced():
+		_draw_reduced_motion_volley(pairs, family, blast, ground_drop)
 	var shots := plan(pairs.size(), rng_seed)
 	var rounds := AUTO_ROUNDS if family == F.AUTO else 1
 	for i in pairs.size():
@@ -86,6 +106,19 @@ func volley(pairs: Array, family: int, rng_seed: int, blast := 0, ground_drop :=
 			tw.tween_callback(_fire.bind(pairs[i][0], pairs[i][1] + shots[i]["jitter"] + side * JITTER_M * (k - (rounds - 1) * 0.5) * 0.5,
 				family, rng_seed + 7919 * i + 131 * k, p, float(shots[i]["muzzle"]) * (0.6 if rounds > 1 else 1.0),
 				bool(shots[i]["echo"]) and rounds == 1, blast, ground_drop))
+
+
+## WCAG 2.3.3 static keyframe volley under Reduce Motion: instant sight-line threads (0.5 s fade) + static blast ring,
+## zero flying bolts, zero strobe lights.
+func _draw_reduced_motion_volley(pairs: Array, family: int, blast: int, ground_drop: float) -> void:
+	if pairs.is_empty():
+		return
+	var batch := _ensure_ribbon_batch()
+	var tint := VolleyCue.hdr_tint(family)
+	for pair in pairs:
+		batch.push_ribbon(pair[0], pair[1], tint, 0.0036, STATIC_THREAD_LIFE_S, 0.0, true, 1.3)
+		if blast > 0:
+			_static_blast_ring(pair[1] - Vector3.UP * ground_drop, blast)
 
 
 func _fire(a: Vector3, b: Vector3, family: int, s: int, p: int, muzzle_k := 1.0, echo := false, blast := 0,
@@ -120,10 +153,18 @@ func _fire(a: Vector3, b: Vector3, family: int, s: int, p: int, muzzle_k := 1.0,
 	var tw := create_tween()
 	if family == F.ENERGY or family == F.BEAM:
 		tw.tween_interval(0.12 if family == F.ENERGY else 0.05)   # the charge-up before it leaves
-	var bolt: Node3D = _projectile(family, shot) if p > 0 else null
+	var uses_ribbon: bool = p > 0 and RIBBON_WIDTHS.has(family)
+	var bolt: Node3D = _projectile(family, shot) if (p > 0 and not uses_ribbon) else null
 	if family == F.BEAM:
 		tw.tween_callback(_beam.bind(muzzle, b, shot, p))
 		tw.tween_interval(0.03)
+	elif uses_ribbon:
+		var flight_s := float(shot[0])
+		var width_m := float(RIBBON_WIDTHS[family]) * (0.85 if p == 1 else 1.0)
+		var tint := VolleyCue.hdr_tint(family)
+		tw.tween_callback(func() -> void:
+			_ensure_ribbon_batch().push_ribbon(muzzle, b, tint, width_m, flight_s, 0.0, false, 2.6))
+		tw.tween_interval(flight_s)
 	elif bolt != null:
 		bolt.global_position = muzzle
 		var arc: float = float(shot[4]) * a.distance_to(b)
@@ -255,6 +296,27 @@ func _blast_ring(ground: Vector3, blast: int, p: int) -> void:
 	ring.global_position = ground + Vector3.UP * 0.003
 	var tw := ring.create_tween()
 	tw.tween_property(mat, "shader_parameter/progress", 1.0, 0.35).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(ring.queue_free)
+
+
+## Reduce Motion's blast: the ring stands still at 0.65 of its run and fades with the threads.
+func _static_blast_ring(ground: Vector3, blast: int) -> void:
+	if _ring_shader == null:
+		_ring_shader = Shader.new()
+		_ring_shader.code = BLAST_RING
+	var plane := PlaneMesh.new()
+	plane.size = Vector2.ONE * (0.02 + 0.008 * clampi(blast, 1, 12)) * 2.0
+	var mat := ShaderMaterial.new()
+	mat.shader = _ring_shader
+	mat.set_shader_parameter("progress", 0.65)
+	var ring := MeshInstance3D.new()
+	ring.mesh = plane
+	ring.material_override = mat
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ring)
+	ring.global_position = ground + Vector3.UP * 0.003
+	var tw := ring.create_tween()
+	tw.tween_property(ring, "transparency", 1.0, STATIC_THREAD_LIFE_S)
 	tw.tween_callback(ring.queue_free)
 
 
