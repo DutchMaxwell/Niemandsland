@@ -118,6 +118,14 @@ const ROTATION_LABEL_Y: float = 0.08  # label height above the pivot object (met
 ## 20% of the original 22pt = ~4pt; the label is a billboard so it stays legible.
 const ROTATION_LABEL_FONT_SIZE: int = 4
 
+# Army-tray right-click. The PRESS is never consumed — it reaches the camera exactly as a press on open
+# table does, so a right-drag over a tray orbits. Only a STILL right-click (the pointer never left the
+# slop before the release) opens the tray menu, whose "Return destroyed units" is reachable nowhere else.
+const TRAY_MENU_CLICK_SLOP_PX: float = 6.0
+var _tray_rmb_tray: Node3D = null
+var _tray_rmb_press_pos: Vector2 = Vector2.ZERO
+var _tray_rmb_moved: bool = false
+
 # Box selection (drag rectangle to select multiple objects)
 var _is_box_selecting: bool = false
 var _box_select_start: Vector2 = Vector2.ZERO
@@ -413,6 +421,11 @@ func _is_game_blocking_input() -> bool:
 ## Only LIVE gestures are claimed here; plain hover stays in _unhandled_input where the UI can win, and
 ## the button that STARTS a gesture is still gated by the UI, so a drag can never begin on a panel.
 func _input(event: InputEvent) -> void:
+	# A pending tray right-click watches motion here too (stage 1), for the same reason: the gesture is
+	# live, and the camera orbit it drives must not lose track of how far the pointer went.
+	if _tray_rmb_tray != null and event is InputEventMouseMotion:
+		if (event as InputEventMouseMotion).position.distance_to(_tray_rmb_press_pos) > TRAY_MENU_CLICK_SLOP_PX:
+			_tray_rmb_moved = true
 	if not (_is_dragging or _is_box_selecting or _is_measuring):
 		return
 	if event is not InputEventMouseMotion:
@@ -488,14 +501,22 @@ func _unhandled_input(event: InputEvent) -> void:
 
 		# Right-click for context menu (radial menu)
 		elif mouse_event.button_index == MOUSE_BUTTON_RIGHT:
-			if mouse_event.pressed:
-				# Right-clicking an army tray (empty area) opens the tray menu (e.g. return a wiped
-				# unit), without selecting/dragging it. A model on the tray is hit first → its menu.
-				var army_tray := _army_tray_at_position(mouse_event.position)
-				if army_tray != null:
-					context_menu_requested.emit(mouse_event.position, [army_tray])
-					get_viewport().set_input_as_handled()
-				else:
+			if not mouse_event.pressed:
+				# Release: a still right-click on an empty tray opens its menu (e.g. return a wiped
+				# unit). Never consumed — the camera needs the release to end its orbit.
+				var tray := _tray_rmb_tray
+				_tray_rmb_tray = null
+				if tray != null and is_instance_valid(tray) and not _tray_rmb_moved \
+						and mouse_event.position.distance_to(_tray_rmb_press_pos) <= TRAY_MENU_CLICK_SLOP_PX:
+					context_menu_requested.emit(mouse_event.position, [tray])
+			else:
+				# An empty army tray behaves like open table: the press falls through, so a right-drag
+				# moves the camera. The menu waits for a still release (above). A model on the tray is
+				# hit first → its menu on the press, exactly as a model on the table.
+				_tray_rmb_tray = _army_tray_at_position(mouse_event.position)
+				_tray_rmb_press_pos = mouse_event.position
+				_tray_rmb_moved = false
+				if _tray_rmb_tray == null:
 					var clicked_object = _get_object_at_position(mouse_event.position)
 					if clicked_object:
 						# A DEAD model (parked on the tray) allows only one action: revive. Don't
