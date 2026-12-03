@@ -47,6 +47,10 @@ const TABLE_PROFILE_MOODS: Array[String] = ["Day", "Sunset", "Night"]
 var _profile: Dictionary = {}
 const Biomes = preload("res://scripts/visual/reference_biomes.gd")
 const DOF_MAX_AMOUNT := 0.045
+## Horizontal reach of the wall moss decals' boxes from their centre: the foot (0.11 m square) and the face
+## (0.08 m along the wall, 0.05 m deep, turned to any yaw: the half-diagonal).
+const FOOT_DECAL_REACH := 0.055
+const FACE_DECAL_REACH := 0.048
 const DOF_NEAR_DISTANCE := 0.30
 const DOF_FAR_DISTANCE := 0.85
 
@@ -646,6 +650,10 @@ func _dress_decals() -> void:
 		if model is Node3D and model.is_in_group("selectable"):
 			units.append(Vector2(model.global_position.x,model.global_position.z))
 	var segments: Array = _main.terrain_overlay.get_wall_segments_world()
+	# A decal paints every surface inside its box: one reaching past the board edge smeared moss streaks onto the
+	# table frame's outer face (seen from a low camera). Walls on or near the edge skip the decals that would.
+	var table: Node = _main.get_node_or_null("Table")
+	var board_half: Vector2 = table.table_size * 0.3048 * 0.5 if table != null else Vector2(INF, INF)
 	var placed := 0
 	for segment: Array in segments:
 		var a: Vector2 = segment[0]
@@ -663,22 +671,30 @@ func _dress_decals() -> void:
 			var foot_center := p+side*0.020
 			if _near_unit(foot_center,units):
 				continue
-			var foot := Decal.new()
-			foot.texture_albedo = moss
-			foot.albedo_mix = 0.55
-			foot.size = Vector3(0.11,0.018,0.11)
-			foot.position = Vector3(foot_center.x,0.010,foot_center.y)
-			add_child(foot)
 			var face_center := p+side*0.003
-			var face := Decal.new()
-			face.texture_albedo = moss
-			face.albedo_mix = 0.5
-			face.size = Vector3(0.08,0.05,0.016)
-			face.position = Vector3(face_center.x,_wall_top*0.45,face_center.y)
-			face.rotation = Vector3(-PI/2.0,atan2(side.x,side.y),0.0)
-			add_child(face)
-			placed += 2
+			if _decal_inside_board(foot_center,FOOT_DECAL_REACH,board_half):
+				var foot := Decal.new()
+				foot.texture_albedo = moss
+				foot.albedo_mix = 0.55
+				foot.size = Vector3(0.11,0.018,0.11)
+				foot.position = Vector3(foot_center.x,0.010,foot_center.y)
+				add_child(foot)
+				placed += 1
+			if _decal_inside_board(face_center,FACE_DECAL_REACH,board_half):
+				var face := Decal.new()
+				face.texture_albedo = moss
+				face.albedo_mix = 0.5
+				face.size = Vector3(0.08,0.05,0.016)
+				face.position = Vector3(face_center.x,_wall_top*0.45,face_center.y)
+				face.rotation = Vector3(-PI/2.0,atan2(side.x,side.y),0.0)
+				add_child(face)
+				placed += 1
 	print("REFERENCE_DECALS ",placed)
+
+
+## Does a wall moss decal centred at `center` (XZ) with a box reaching `reach` m from it stay on the board?
+static func _decal_inside_board(center: Vector2,reach: float,board_half: Vector2) -> bool:
+	return absf(center.x)+reach<=board_half.x and absf(center.y)+reach<=board_half.y
 
 
 func _near_unit(p: Vector2,units: Array[Vector2]) -> bool:
