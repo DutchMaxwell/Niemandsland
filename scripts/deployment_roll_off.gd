@@ -1,0 +1,75 @@
+class_name DeploymentRollOff
+extends RefCounted
+## The deployment roll-off as a visible, player-triggered step (core rules: each player rolls one die, the higher
+## die wins, tied dice roll again; the winner picks a table edge, deploys first and takes round 1's first turn).
+## Nothing is rolled until a player presses "Roll off". Online the HOST rolls for both players and sends the one
+## result to every table; a guest's press only asks the host; every press after the result is ignored.
+
+const CMD_REQUEST := "request_roll_off"   # guest -> host: a player pressed "Roll off"
+const CMD_RESULT := "roll_off_result"     # host -> every guest: the one result
+
+## The applied result, empty until rolled: {"p1": int, "p2": int, "ties": [[p1, p2], ...], "winner": 1 or 2}.
+var result: Dictionary = {}
+
+var _send: Callable      # (type: String, payload: Dictionary, target_peer: int) -> bool, the command channel
+var _is_host: Callable   # () -> bool
+var _apply: Callable     # (result: Dictionary) -> void: this table shows the dice, logs, takes the deployment order
+var _rng := RandomNumberGenerator.new()
+
+
+func _init(send: Callable, is_host: Callable, apply: Callable) -> void:
+	_send = send
+	_is_host = is_host
+	_apply = apply
+	_rng.randomize()
+
+
+## The roll itself, in the draw order the solo flow has always used: one die each, both again on a tie.
+## Returns {"a": first player's die, "b": second player's die, "ties": the tied pairs rolled before}.
+static func roll(rng: RandomNumberGenerator) -> Dictionary:
+	var ties: Array = []
+	var a := rng.randi_range(1, 6)
+	var b := rng.randi_range(1, 6)
+	while a == b:
+		ties.append([a, b])
+		a = rng.randi_range(1, 6)
+		b = rng.randi_range(1, 6)
+	return {"a": a, "b": b, "ties": ties}
+
+
+## Either player pressed "Roll off". The host rolls; a guest asks the host once; after the result it does nothing.
+func press() -> void:
+	if not result.is_empty():
+		return
+	if _is_host.call():
+		_host_roll()
+	else:
+		_send.call(CMD_REQUEST, {}, 1)   # the host rolls once; a repeated request finds the result and is ignored
+
+
+## A command from the wire: a guest's request reaches the host, the host's result reaches every guest.
+func on_command(type: String, payload: Variant, from_peer: int) -> void:
+	if type == CMD_REQUEST and _is_host.call() and result.is_empty():
+		_host_roll()
+	elif type == CMD_RESULT and from_peer == 1 and result.is_empty() and payload is Dictionary and _valid(payload) \
+			and payload.get("ties") is Array:
+		result = (payload as Dictionary).duplicate(true)
+		_apply.call(result)
+
+
+## A new deployment (a cleared table) rolls off again.
+func reset() -> void:
+	result = {}
+
+
+func _host_roll() -> void:
+	var r := roll(_rng)
+	result = {"p1": r["a"], "p2": r["b"], "ties": r["ties"], "winner": 1 if r["a"] > r["b"] else 2}
+	_send.call(CMD_RESULT, result, 0)
+	_apply.call(result)
+
+
+static func _valid(p: Dictionary) -> bool:
+	var a := int(p.get("p1", 0))
+	var b := int(p.get("p2", 0))
+	return clampi(a, 1, 6) == a and clampi(b, 1, 6) == b and a != b and int(p.get("winner", 0)) == (1 if a > b else 2)

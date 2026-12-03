@@ -1,0 +1,67 @@
+extends RefCounted
+## Test facade for the deployment roll-off (solo strip + online button). The private-access gate counts every
+## `main._x` a test writes; keep those accesses here so an extraction out of main.gd moves this one file.
+
+
+var _main: Node
+
+
+func _init(main: Node) -> void:
+	_main = main
+
+
+## The guided solo deployment's phase ("rolloff" while it waits for the button).
+func solo_phase() -> String:
+	return str(_main._solo_deploy_fsm.get("phase", ""))
+
+
+func solo_winner_is_ai() -> Variant:
+	return _main._solo_deploy_fsm.get("winner_is_ai")
+
+
+## The deployment strip's go-on button (null before the strip is first shown).
+func strip_button() -> Button:
+	return _main._solo_deploy_ui_btn1
+
+
+func strip_text() -> String:
+	return _main._solo_deploy_ui_label.text if _main._solo_deploy_ui_label != null else ""
+
+
+## Press the strip's go-on button and await the roll-off coroutine it starts.
+func press_strip() -> void:
+	_main._solo_deploy_ui_btn1.pressed.emit()
+
+
+## The online roll-off's applied result on this table (empty before).
+func online_result() -> Dictionary:
+	return _main._roll_off.result if _main._roll_off != null else {}
+
+
+func deploy_first_slot() -> int:
+	return _main._deploy_first_slot
+
+
+## This table becomes another machine: its roll-off state starts empty again.
+func forget_roll_off() -> void:
+	_main._roll_off = null
+	_main._deploy_first_slot = 0
+
+
+## A frame from the command channel reaches this table's receiver.
+func deliver(type: String, payload: Variant, from_peer: int) -> void:
+	_main._on_network_command(type, payload, from_peer)
+
+
+func refresh_phase_ui() -> void:
+	_main._update_game_phase_ui()
+
+
+## Tick `slot` as NACHTMAHR's seat (the Solo panel's tick).
+func tick_ai(slot: int) -> void:
+	_main._on_solo_ai_toggled(true, slot)
+
+
+## The Solo panel's "Start Deployment".
+func press_start_deployment() -> void:
+	await _main._on_solo_deploy_pressed()
