@@ -91,8 +91,7 @@ func test_a_disabled_box_is_dimmer_than_an_enabled_one() -> void:
 
 
 ## Gap review 28.11. (sheets 02, 04, 08): the menu's check box is the sheet's 22 px square instead of the heavy 26 px
-## one (red before: 26 px). The checked box keeps 3:1; the empty menu box has the sheet's faint rim since the maintainer's
-## call of 29.11. (about 1.8:1, below decision B's 3:1, which still holds for every other house box).
+## one (red before: 26 px). The checked box keeps 3:1; the empty box's rim is covered by the test below.
 func test_the_menu_check_box_is_the_sheets_square_and_keeps_its_contrast() -> void:
 	var t := HouseStyle.menu_theme()
 	var off := t.get_icon(&"unchecked", &"CheckBox")
@@ -100,13 +99,33 @@ func test_the_menu_check_box_is_the_sheets_square_and_keeps_its_contrast() -> vo
 	assert_float(_contrast(t.get_icon(&"checked", &"CheckBox"), _card())).is_greater_equal(MIN_CONTRAST)
 
 
-## Maintainer 29.11.: the menu's empty box (sheets 02, 04, 08 .check) has the sheet's fine rim - one pixel of the line
-## colour round a dark well; the next pixel in is the well. RED on main: a 2 px rim of muted ink.
+## Maintainer 29.11.: the menu's empty box (sheets 02, 04, 08 .check) has the sheet's fine rim - one pixel of the rim
+## colour round a dark well; the next pixel in is the well. RED before 29.11.: a 2 px rim of muted ink.
 func test_the_menu_box_has_a_one_pixel_line_rim() -> void:
 	var img := HouseStyle.menu_theme().get_icon(&"unchecked", &"CheckBox").get_image()
 	var mid := img.get_height() / 2
 	var rim := img.get_pixel(0, mid)
 	assert_float(rim.a).override_failure_message("no rim at the edge").is_greater(0.9)
-	var off := maxf(maxf(absf(rim.r - HouseStyle.LINE.r), absf(rim.g - HouseStyle.LINE.g)), absf(rim.b - HouseStyle.LINE.b))
+	var want := HouseStyle.CHECK_RIM
+	var off := maxf(maxf(absf(rim.r - want.r), absf(rim.g - want.g)), absf(rim.b - want.b))
 	assert_bool(off < 0.04).override_failure_message("rim %s is not the line colour" % rim.to_html()).is_true()
 	assert_float(img.get_pixel(1, mid).a).override_failure_message("the rim is wider than 1 px").is_less(0.5)
+
+
+## Maintainer 03.12.: the menu's empty box keeps its 1 px rim but reaches WCAG 1.4.11's 3:1 on every ground a menu box
+## sits on - the overlay sheet, the house panel over the table, a well on the sheet and the chosen card. RED on main:
+## the LINE rim reached ~1.8:1 on the panel (1.3:1 on the chosen card).
+func test_the_empty_menu_box_rim_reaches_three_to_one_on_every_menu_ground() -> void:
+	var img := HouseStyle.menu_theme().get_icon(&"unchecked", &"CheckBox").get_image()
+	var rim := img.get_pixel(0, img.get_height() / 2)
+	var sheet := HouseStyle.SHEET_FILL
+	var w := HouseStyle.WELL
+	var grounds := {"sheet": sheet, "panel": _card(), "well on the sheet": sheet.lerp(Color(w.r, w.g, w.b), w.a),
+		"chosen card": HouseStyle.CARD_CHOSEN}
+	for ground_name: String in grounds:
+		var g: Color = grounds[ground_name]
+		var a := _lum(g.lerp(Color(rim.r, rim.g, rim.b), rim.a))
+		var b := _lum(g)
+		var c := (maxf(a, b) + 0.05) / (minf(a, b) + 0.05)
+		assert_float(c).override_failure_message("the empty menu box's rim reaches %.2f:1 on the %s" % [c, ground_name]) \
+			.is_greater_equal(MIN_CONTRAST)
