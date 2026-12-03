@@ -444,10 +444,10 @@ const _EDGE_DELTA: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(
 func _ready() -> void:
 	# Position slightly above table surface to avoid z-fighting
 	position.y = Z_FIGHT_OFFSET
-	# A generated board coming or going moves the ground under the deployment zones (_zone_y): redraw them on it.
+	# A generated board coming or going moves the ground under the zones, tiles and objectives (_ground_lift): follow it.
 	var table := get_parent()
 	if table != null and table.has_signal("ground_lift_changed"):
-		table.connect("ground_lift_changed", func(_lift_m: float) -> void: _update_deployment_zones())
+		table.connect("ground_lift_changed", _on_ground_lift_changed)
 	_ruins_library = RuinsLibrary.new()
 	_ruins_library.name = "RuinsLibrary"
 	add_child(_ruins_library)
@@ -524,9 +524,9 @@ func update_overlay(cells_data: Dictionary, table_size: Vector2, grid_rotation: 
 		var local_z: float = (cell_pos.y - grid_dims.y / 2.0 + 0.5) * cell_size_meters
 		var rotated_x: float = local_x * cos(rotation_rad) - local_z * sin(rotation_rad)
 		var rotated_z: float = local_x * sin(rotation_rad) + local_z * cos(rotation_rad)
-		var mesh_instance := _create_cell_mesh(
+		var mesh_instance := _lay_on_ground(_create_cell_mesh(
 				Vector3(rotated_x, TERRAIN_TILE_WORLD_Y - Z_FIGHT_OFFSET, rotated_z),
-				cell_size_meters, color, grid_rotation)
+				cell_size_meters, color, grid_rotation)) as MeshInstance3D
 		# #1888, 28.10.2026: a late rebuild must not resurrect the flat tiles while MODELS is active.
 		mesh_instance.visible = overlay_mode != OverlayMode.MODELS
 		add_child(mesh_instance)
@@ -707,9 +707,34 @@ func _create_style_zones() -> void:
 ## board lays a 1 mm skin over the table (BoardgenGreybox.SKIN_IN) that hid the 0.6 mm zones, so only the slits along its house
 ## walls showed them; the table hands on that skin's top (Table.ground_lift_m, 0 on a bare table: unchanged there).
 func _zone_y() -> float:
+	return DEPLOYMENT_ZONE_WORLD_Y - Z_FIGHT_OFFSET + _ground_lift()
+
+
+## The table's ground lift (metres): a generated board's skin top, 0 on a bare table or without a table.
+func _ground_lift() -> float:
 	var table := get_parent()
 	var lift: Variant = table.get("ground_lift_m") if table != null else null
-	return DEPLOYMENT_ZONE_WORLD_Y - Z_FIGHT_OFFSET + (float(lift) if lift is float else 0.0)
+	return float(lift) if lift is float else 0.0
+
+
+## The other ground-lying layers (terrain tiles, seize rings, objective tokens) ride the same lift as the zones. Each node
+## remembers the lift it was placed on (GROUND_LIFT_META), so a lift change moves it by the difference, wherever it came from.
+const GROUND_LIFT_META := &"ground_lift"
+
+
+func _lay_on_ground(node: Node3D) -> Node3D:
+	var lift := _ground_lift()
+	node.position.y += lift
+	node.set_meta(GROUND_LIFT_META, lift)
+	return node
+
+
+func _on_ground_lift_changed(lift_m: float) -> void:
+	_update_deployment_zones()
+	for node: Variant in overlay_meshes + objective_ring_meshes + objective_meshes:
+		if is_instance_valid(node) and (node as Node3D).has_meta(GROUND_LIFT_META):
+			(node as Node3D).position.y += lift_m - float((node as Node3D).get_meta(GROUND_LIFT_META))
+			(node as Node3D).set_meta(GROUND_LIFT_META, lift_m)
 
 
 ## Create Front-line deployment zones (12" from long table edges)
@@ -1658,12 +1683,12 @@ func _create_objective_marker(pos: Vector3, number: int, owner_id: int = 0) -> v
 
 	# Create 3" seize radius ring (flat disc)
 	var seize_radius_m = 3.0 * INCHES_TO_METERS
-	var ring_mesh = _create_seize_radius_ring(pos, seize_radius_m, ring_color)
+	var ring_mesh = _lay_on_ground(_create_seize_radius_ring(pos, seize_radius_m, ring_color))
 	add_child(ring_mesh)
 	objective_ring_meshes.append(ring_mesh)
 
 	# Create objective token marker (1" diameter flat disc with black border)
-	var token_container = _create_objective_token(pos, number, objective_color, border_color)
+	var token_container = _lay_on_ground(_create_objective_token(pos, number, objective_color, border_color))   # it rests on its ring
 	add_child(token_container)
 	objective_meshes.append(token_container)
 
