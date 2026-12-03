@@ -101,3 +101,28 @@ func test_the_hall_stands_under_the_backdrop_with_no_collider() -> void:
 	assert_int(backdrop.get_child_count() if backdrop != null else 0).override_failure_message("an empty hall").is_greater(5)
 	board.get_parent().remove_child(board)
 	board.free()
+
+
+func test_the_town_square_plan_is_seeded_and_stays_off_the_table_and_inside_the_floor() -> void:
+	var a := BoardgenSettingTown.plan(7)
+	assert_str(var_to_str(a)).override_failure_message("the square moves between two builds of one board").is_equal(var_to_str(BoardgenSettingTown.plan(7)))
+	assert_int(a.size()).override_failure_message("one MultiMesh per module: over the draw-call budget").is_less_equal(20)
+	var table_half := 4.0 * 0.3048 * 0.5 + 0.5
+	for module: String in a:
+		assert_bool(module.begins_with("dr_")).override_failure_message("%s is no dressing-kit module" % module).is_true()
+		for item: Dictionary in a[module]:
+			var p: Vector3 = (item["xf"] as Transform3D).origin
+			assert_bool(absf(p.x) > table_half or absf(p.z) > table_half).override_failure_message("%s on the table" % module).is_true()
+			assert_float(Vector2(p.x, p.z).length()).is_less(BoardgenSetting.FLOOR_HALF_M * 0.5)
+
+
+func test_the_square_stands_under_the_backdrop_with_no_collider() -> void:
+	var layout := _town()
+	if layout.is_empty():
+		return   # (no NmlCore binding in this run)
+	var board := _board(layout)
+	var backdrop := board.get_node_or_null("TableSetting/Backdrop")
+	assert_int(backdrop.find_children("*", "MultiMeshInstance3D", false, false).size() if backdrop != null else 0).override_failure_message("an empty square").is_greater(5)
+	assert_int(backdrop.find_children("*", "CollisionObject3D", true, false).size() if backdrop != null else 0).is_zero()
+	board.get_parent().remove_child(board)
+	board.free()
