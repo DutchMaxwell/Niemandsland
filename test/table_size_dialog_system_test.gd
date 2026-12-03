@@ -44,7 +44,11 @@ func test_a_selection_that_became_hidden_falls_back_to_the_first_on_offer() -> v
 	assert_str(dialog.selected_biome).is_equal("temperate_grassland")   # first on offer in the dialog's order
 	assert_bool(dialog._create.disabled).is_false()   # the dialog is still confirmable
 	dialog._select_biome("arid_desert")
-	dialog.set_system("aofs")   # a selection that stays on offer stays
+	dialog.set_system("aofr")   # a selection that stays on offer stays
+	assert_str(dialog.selected_biome).is_equal("arid_desert")
+	dialog.set_system("aofs")   # Skirmish has no biome step: its fixed biome, the pick kept for the way back
+	assert_str(dialog.selected_biome).is_equal("temperate_grassland")
+	dialog.set_system("aof")
 	assert_str(dialog.selected_biome).is_equal("arid_desert")
 
 

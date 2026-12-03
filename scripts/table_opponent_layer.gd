@@ -40,7 +40,8 @@ func _build() -> void:
 			page.human_seats.append(seat)
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	fill.add_child(page)
-	page.setup(opponent, [GameSystem.label(system), TableSizeDialog.BIOMES.get(biome, [biome])[0],
+	var biome_value: String = "" if not GameSystem.board_biome(system).is_empty() else TableSizeDialog.BIOMES.get(biome, [biome])[0]
+	page.setup(opponent, [GameSystem.label(system), biome_value,   # "": Firefight / Skirmish have no biome step
 		"%d × %d in" % [roundi(feet.x * 12), roundi(feet.y * 12)]])
 	page.create_requested.connect(_act)
 	var back := HouseStyle.button("Back to the table", HouseStyle.BUTTON, 36)

@@ -103,3 +103,30 @@ func test_create_table_on_the_board_way_lays_the_board_with_front_line(do_skip :
 	assert_bool(FileAccess.file_exists(SetupLayout.FILE)).override_failure_message("the pending file stayed").is_false()
 	(main.get("_board_look") as Node).queue_free()
 	await get_tree().process_frame
+
+
+## Maintainer scope 03.12.: the zones and objectives placed on a generated board in the setup (Firefight / Skirmish) reach
+## the table with the board - custom zones and both objectives, the board the setup showed.
+@warning_ignore('unused_parameter')
+func test_zones_and_objectives_on_a_generated_board_reach_the_table(do_skip := not ClassDB.class_exists("NmlCore"),
+		skip_reason := "NmlCore extension not loaded") -> void:
+	ProjectSettings.set_setting(SETUP_KEY, {"size": Vector2(4, 4), "biome": "temperate_grassland", "system": "aofs"})
+	var setup: SetupLayout = auto_free(SetupLayout.new())
+	add_child(setup)
+	setup.set_table(Vector2(4, 4), "aofs")
+	assert_bool(setup.choose("board")).is_true()
+	setup.set_deployment(2)
+	setup.editor.custom_zone_vertices_p1.assign([Vector2(0, 0), Vector2(48, 0), Vector2(48, 10), Vector2(0, 10)])
+	setup.editor.custom_zone_vertices_p2.assign([Vector2(0, 38), Vector2(48, 38), Vector2(48, 48), Vector2(0, 48)])
+	setup.editor.mission_objectives.assign([Vector2(24, 24), Vector2(12, 36)])
+	setup.editor.layout_closed.emit()
+	setup.generate()   # Generate again: another board, the same zones and objectives
+	var code := GeneratedBoard.code(setup.board)
+	setup.commit()
+	var main := await _boot()
+	assert_str(GeneratedBoard.code(main.generated_board())).is_equal(code)
+	assert_int(int(main.map_layout_editor.deployment_type)).is_equal(2)
+	assert_int(main.map_layout_editor.custom_zone_vertices_p1.size()).is_equal(4)
+	assert_array(Array(main.map_layout_editor.mission_objectives)).contains_exactly([Vector2(24, 24), Vector2(12, 36)])
+	(main.get("_board_look") as Node).queue_free()
+	await get_tree().process_frame

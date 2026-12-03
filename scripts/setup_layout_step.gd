@@ -11,7 +11,7 @@ const WAYS := [
 	["generated", "Auto-Generate Layout", "A balanced layout for this table size. Generate again until you like it.", &"table"],
 	["theme", "Ruined Borderland", "", &"table"],
 	["file", "Load a layout", "Open a layout file you saved in the layout editor.", &"folder"],
-	["board", "Generated board", "", &"table"]]
+	["board", "Auto-Generate Layout", "", &"table"]]   # the systems with a board show it in place of "generated"
 ## GEN-6: the names of the generated boards (GameSystem.generated_boards ids) on the board card.
 const BOARD_NAMES := {"tiefwerk": "Tiefwerk", "ruined_town": "Ruined town"}
 ## GEN-13: the kit theme of a generated board id, and how long a download may stand still before the card says it failed.
@@ -37,6 +37,7 @@ var _paste: LineEdit   # GEN-17: a pasted board code lays that board (way "board
 var _lines: VBoxContainer
 var _layout_row: Label
 var _again: Button
+var _edit: Button   # "Edit in the layout editor": not on a generated board, which is never laid out by hand
 var _mirror: CheckButton
 var _zones: Array[Button] = []
 var _rail: PanelContainer
@@ -64,14 +65,16 @@ func setup(layout: SetupLayout, values: Array) -> void:
 	folded_rows.name = "FoldedRows"
 	folded_rows.add_theme_constant_override(&"separation", 8)
 	left.add_child(folded_rows)
-	for i in STEPS.size():
-		var folded := folded_row(i + 1, STEPS[i], str(values[i]), change_requested.emit.bind(i + 1))
+	var steps := shown_steps(values, STEPS.size())
+	for n in steps.size():
+		var i: int = steps[n]
+		var folded := folded_row(i + 1, STEPS[i], str(values[i]), change_requested.emit.bind(i + 1), n + 1)
 		folded_rows.add_child(folded)
 		_folded.append(folded)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override(&"separation", 12)
 	_head = head
-	head.add_child(_text("05", 16, HouseStyle.mono(), HouseStyle.GOLD))
+	head.add_child(_text("%02d" % (steps.size() + 1), 16, HouseStyle.mono(), HouseStyle.GOLD))
 	var heading := _text("Lay out the table", 22, HouseStyle.font(500), HouseStyle.INK)
 	heading.size_flags_horizontal = SIZE_EXPAND_FILL
 	head.add_child(heading)
@@ -183,6 +186,7 @@ func _tools() -> PanelContainer:
 	row.add_child(air)
 	var edit := HouseStyle.button("Edit in the layout editor", HouseStyle.BUTTON, HouseStyle.MENU_H_ACTION)
 	edit.name = "EditInEditor"
+	_edit = edit
 	edit.icon = MenuView._icon(&"go")
 	edit.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	edit.add_theme_constant_override(&"icon_max_width", 14)
@@ -288,7 +292,8 @@ func _build_rail(values: Array) -> void:
 	var summary := VBoxContainer.new()   # the rows flush, one hairline apart (sheet 03c), not the box's 12 px
 	summary.add_theme_constant_override(&"separation", 0)
 	box.add_child(summary)
-	for row: Array in [["SYSTEM", values[0]], ["BIOME · SIZE", "%s · %s" % [values[1], values[2]]],
+	var size_row := ["SIZE", values[2]] if str(values[1]).is_empty() else ["BIOME · SIZE", "%s · %s" % [values[1], values[2]]]
+	for row: Array in [["SYSTEM", values[0]], size_row,
 			["OPPONENT", values[3]], ["LAYOUT", ""]]:
 		var value := _text(str(row[1]), 18, HouseStyle.font(400), HouseStyle.INK)
 		summary.add_child(rail_line(row[0], value))
@@ -426,18 +431,28 @@ func poll_kit() -> void:
 		_place()
 
 
+## The indices into STEPS of the first `count` steps a page folds: without step 02 when the biome value is empty
+## (Firefight, Skirmish: no biome step).
+static func shown_steps(values: Array, count: int) -> Array:
+	return range(count).filter(func(i: int) -> bool: return i != 1 or not str(values[1]).is_empty())
+
+
 ## The chosen way has the lighter fill and the 2 px gold rim; the ready-made table is off off 6 x 4 ft.
 func _refresh() -> void:
 	_refresh_rail()
 	_again.disabled = _layout.way not in ["generated", "board"]
-	_again.text = "New board" if _layout.way == "board" else "Generate again"
-	_mirror.visible = _layout.way == "generated"
-	_zones[2].visible = _layout.way != "board"   # Custom Zones: a generated board brings its own deployment bands
-	HouseStyle.join_segments(_zones[0].get_parent() as BoxContainer)   # one frame round the segments shown
 	var boards := GameSystem.generated_boards(_layout.system)
+	# Firefight / Skirmish: the system's board IS the generated layout - one card, and the ready-made table (battle
+	# scale only) is not offered. The full-size systems have no board and keep every card.
+	_cards["generated"].visible = _layout.offers("generated")
+	_cards["theme"].visible = _layout.offers("theme")
+	_again.text = "Generate again"
+	_mirror.visible = _layout.way == "generated"
+	_edit.visible = _layout.way != "board"   # zones and objectives still open the editor in their own modes
+	HouseStyle.join_segments(_zones[0].get_parent() as BoxContainer)   # one frame round the segments shown
 	_cards["board"].visible = not boards.is_empty()
 	if not boards.is_empty():
-		var caption := "A whole battlefield built for this game: %s. New board until you like it." % str(BOARD_NAMES.get(boards[0], boards[0]))
+		var caption := "This game's own battlefield: %s. Generate again until you like it." % str(BOARD_NAMES.get(boards[0], boards[0]))
 		if not _layout.core_loaded:   # GENCLICK: say it on the card, not only after a click
 			caption = "Needs the game's rules core, which did not load. Reinstall the game."
 		elif _kit.state == "waiting":
@@ -506,10 +521,11 @@ static func fit_folded_row(row: Control, height: int) -> void:
 
 ## A folded step row of the setup: "01 ✓" in mono, the step's name muted, its value, "Change" (`Change<index>`)
 ## in accent calling `on_change`. Shared by the layout page and the opponent page.
-static func folded_row(index: int, step_name: String, value: String, on_change: Callable) -> PanelContainer:
+## `number` is the number it reads when that differs from `index` (no biome step: the later steps move up one).
+static func folded_row(index: int, step_name: String, value: String, on_change: Callable, number := 0) -> PanelContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 12)
-	row.add_child(_text("%02d" % index, 16, HouseStyle.mono(), HouseStyle.OK))
+	row.add_child(_text("%02d" % (number if number > 0 else index), 16, HouseStyle.mono(), HouseStyle.OK))
 	var tick := TextureRect.new()   # drawn, not a glyph: the mono font's coverage of U+2713 is not proven
 	tick.texture = HouseStyle.svg_icon(MenuView.ICON_SVG % TICK)
 	tick.custom_minimum_size = Vector2(14, 14)
