@@ -21,6 +21,9 @@ var layout: SetupLayout
 var tagline: Label
 var _board_code := ""   # GEN-18: the generated board the cached `_board_tiers` belong to
 var _board_tiers := {}
+## The real table's picture (docs/specs/setup-preview-render.md): under the overlay once ready, the schematic until then.
+var renderer: TablePreviewRender
+var shows_render := false   # the last draw showed the render (tests)
 
 
 func _init() -> void:
@@ -41,6 +44,13 @@ func _init() -> void:
 func show_layout(source: SetupLayout) -> void:
 	layout = source
 	layout.changed.connect(queue_redraw)
+	queue_redraw()
+
+
+## Shows the real table's picture from `source` as soon as it is rendered; the schematic stays until then.
+func use_renderer(source: TablePreviewRender) -> void:
+	renderer = source
+	renderer.rendered.connect(func(_key: String) -> void: queue_redraw())
 	queue_redraw()
 
 
@@ -81,8 +91,14 @@ func _draw() -> void:
 		String.num(feet.y).trim_suffix(".0")]
 	tagline.reset_size()
 	tagline.position = board.position + Vector2(HouseStyle.GAP_ROW, board.size.y - tagline.size.y - HouseStyle.GAP_ROW)
+	shows_render = false
 	if layout.way == "theme":
 		draw_texture_rect(load(THEME_PICTURE), board, false)
+		return
+	var picture := renderer.picture(layout.preview_spec()) if renderer != null else null
+	if picture != null:
+		shows_render = true
+		_draw_render(picture, board, feet)
 		return
 	if layout.way == "board":
 		_draw_board(board, feet)
@@ -106,6 +122,25 @@ func _draw() -> void:
 	for objective: Vector2 in editor.mission_objectives:
 		draw_circle(board_point(objective, grid_n, feet, board), 6.0, HouseStyle.GOLD, false, 2.0, true)
 	draw_rect(board, HouseStyle.MUTED, false, 1.0)   # the board's edge, as the editor's table rim
+
+
+## The render of the table with the overlay on it: the deployment bands, the objective marks, the edge, the caption.
+func _draw_render(picture: Texture2D, board: Rect2, feet: Vector2) -> void:
+	var code := GeneratedBoard.code(layout.board)
+	tagline.text = "TOP-DOWN · %s%s × %s FT" % [code + " · " if not code.is_empty() else "",
+		String.num(feet.x).trim_suffix(".0"), String.num(feet.y).trim_suffix(".0")]
+	tagline.reset_size()
+	tagline.position = board.position + Vector2(HouseStyle.GAP_ROW, board.size.y - tagline.size.y - HouseStyle.GAP_ROW)
+	draw_texture_rect(picture, board, false)
+	var editor := layout.editor
+	if editor.deployment_type == 1:
+		var band := FRONT_LINE * board.size.x / (feet.x * INCH)
+		for edge: float in [0.0, board.size.y - band]:
+			draw_rect(Rect2(board.position + Vector2(0, edge), Vector2(board.size.x, band)), Color(HouseStyle.ACCENT, 0.12))
+	var grid_n: int = editor._calculate_grid_dimensions().x
+	for objective: Vector2 in editor.mission_objectives:
+		draw_circle(board_point(objective, grid_n, feet, board), 6.0, HouseStyle.GOLD, false, 2.0, true)
+	draw_rect(board, HouseStyle.MUTED, false, 1.0)
 
 
 ## One cell as the layout editor draws it: the fill, its rim, a ruin's accent wall inset, dots on forest and hazard.

@@ -265,6 +265,10 @@ func _build_rail(values: Array) -> void:
 	var picture := LayoutPreview.new()
 	_picture = picture
 	picture.show_layout(_layout)
+	var renderer := TablePreviewRender.new()   # freed with the step: a build still running goes stale
+	renderer.name = "PreviewRender"
+	add_child(renderer)
+	picture.use_renderer(renderer)
 	box.add_child(picture)
 	_legend = HBoxContainer.new()
 	_legend.add_theme_constant_override(&"separation", 18)
