@@ -19,6 +19,7 @@ var editor: Control
 var note := ""   # one line under the way cards: why a layout was dropped
 var board := {}   # GEN-5: the generated board's record on way "board" (GeneratedBoard), else {}
 var system := ""   # the setup's game system (set_table)
+var biome := ""   # the table's biome: the setup's pick, or the system's own (GameSystem.board_biome)
 ## GENCLICK: whether this install loaded the rules core, which draws every generated board; tests set it false.
 var core_loaded := ClassDB.class_exists("NmlCore")
 const NO_CORE := "A generated board needs the game's rules core, which did not load. Reinstall the game."
@@ -190,6 +191,13 @@ func generate() -> void:
 		return
 	editor._on_autogen_pressed()
 	changed.emit()
+
+
+## What the setup preview renders (TablePreviewRender): the chosen way's table as plain data.
+func preview_spec() -> Dictionary:
+	return {"way": way, "feet": editor.table_size_feet, "biome": biome, "system": system, "cells": editor.grid_cells,
+		"walls": editor.wall_segments, "objects": editor.placed_objects, "rotation": float(editor.grid_rotation_degrees),
+		"board": board}
 
 
 func label() -> String:

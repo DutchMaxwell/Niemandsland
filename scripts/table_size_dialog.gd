@@ -822,6 +822,7 @@ func _refresh() -> void:
 		_footprint.queue_redraw()
 	_footprint.modulate.a = 1.0 if _valid else 0.25
 	if layout != null and _valid:
+		layout.biome = selected_biome
 		layout.set_table(inches / 12.0, selected_system)
 		_layout_name.text = layout.label()
 	if opponent != null:

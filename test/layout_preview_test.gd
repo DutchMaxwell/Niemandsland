@@ -114,3 +114,43 @@ func test_symmetric_objectives_stay_symmetric_and_on_the_board() -> void:
 		assert_float(mid.distance_to(centre)).override_failure_message("pair %s mid %s, centre %s" % [pair, mid, centre]).is_less(0.01)
 	for p in points:
 		assert_bool(board.has_point(p)).override_failure_message("mark %s off board %s" % [p, board]).is_true()
+
+
+## Setup preview render (docs/specs/setup-preview-render.md, ticket 3): the schematic shows until the real table's picture
+## is rendered, then the picture with the overlay on it; another layout shows its schematic at once again.
+## Red before: the preview had no renderer.
+func test_the_render_replaces_the_schematic_once_ready_and_a_new_layout_shows_the_schematic_again() -> void:
+	var layout: SetupLayout = auto_free(SetupLayout.new())
+	add_child(layout)
+	layout.set("biome", "alien_jungle")   # (set/get/call: red on main without a parse error)
+	layout.set_table(Vector2(6, 4), "gf")
+	layout.choose("generated")
+	var preview: LayoutPreview = auto_free(LayoutPreview.new())
+	preview.size = Vector2(660, 440)
+	add_child(preview)
+	preview.show_layout(layout)
+	assert_bool(preview.has_method("use_renderer")).override_failure_message("no use_renderer()").is_true()
+	if not preview.has_method("use_renderer"):
+		return
+	var renderer: TablePreviewRender = auto_free(TablePreviewRender.new())
+	renderer.debounce_s = 0.3   # long enough to see the schematic first
+	var image := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	image.fill(Color.RED)
+	var specs: Array[Dictionary] = []
+	renderer.builder = func(spec: Dictionary, _current: Callable) -> Texture2D:
+		specs.append(spec)
+		return ImageTexture.create_from_image(image)
+	add_child(renderer)
+	var monitor := monitor_signals(renderer)
+	preview.call("use_renderer", renderer)
+	await get_tree().process_frame
+	assert_bool(bool(preview.get("shows_render"))).override_failure_message("the render showed before it was built").is_false()
+	await assert_signal(monitor).wait_until(2000).is_emitted("rendered", [TablePreviewRender.key_of(layout.call("preview_spec"))])
+	for _i in 2:
+		await get_tree().process_frame
+	assert_bool(bool(preview.get("shows_render"))).override_failure_message("the render did not replace the schematic").is_true()
+	assert_str(str(specs[0].get("biome"))).is_equal("alien_jungle")
+	assert_str(preview.tagline.text).not_contains("GRID")
+	layout.generate()   # Generate again: another table, its schematic at once
+	await get_tree().process_frame
+	assert_bool(bool(preview.get("shows_render"))).override_failure_message("a new layout kept the old picture").is_false()
