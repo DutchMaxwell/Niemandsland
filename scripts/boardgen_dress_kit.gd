@@ -169,7 +169,9 @@ static func disk_path(path: String) -> String:
 	var sha := FileAccess.get_sha256(path) if FileAccess.file_exists(path) else ""
 	if sha.is_empty():
 		return ""
-	return "%s/%s.bin" % [DISK_CACHE, (sha + str(Engine.get_version_info()["string"])).sha256_text()]
+	return (
+		"%s/%s.bin" % [DISK_CACHE, (sha + str(Engine.get_version_info()["string"])).sha256_text()]
+	)
 
 
 ## [[material name, arrays], ...] of the GLB's first mesh, [] when it does not parse: from the disk
