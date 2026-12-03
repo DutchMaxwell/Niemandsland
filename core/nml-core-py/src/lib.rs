@@ -1297,6 +1297,20 @@ impl Core {
         Ok(PyState { inner: st, prof: if any { Some(prof) } else { None } })
     }
 
+    /// CORE-DELAYED-ACTION: the pass step of the played alternation (`nml_core::pass_turn`), asked once for `player`,
+    /// the side whose turn it is, before it picks a unit. `(state, unit_key, line)` when that side passes (the carrier
+    /// is stamped, nobody is activated), `None` when it activates normally - always below `PENDING_EPOCH_DELAYED_ACTION`.
+    fn delayed_action_pass(&mut self, py: Python<'_>, state: &PyState, player: i64) -> PyResult<Option<(PyState, String, String)>> {
+        let statics = self.statics_for(&state.inner)?;
+        let Some(pass) = nmlcore::pass_turn::pass_choice(&statics, &state.inner, player, self.seams()) else {
+            return Ok(None);
+        };
+        let mut out = state.copy(py);
+        let line = nmlcore::pass_turn::apply_pass(&statics, &mut out.inner, &pass);
+        let key = out.inner.key(pass.unit).to_string();
+        Ok(Some((out, key, line.text)))
+    }
+
     /// NML-1160 — re-stamp both sight seams of one state with the TABLE's
     /// per-model answer: every unit's `los` row and the `los_pairs` matrix, all
     /// from `sight::sight_matrix` over this header's board.
@@ -3192,6 +3206,7 @@ fn nml_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // The CLASS FIX (external review 03.09. item 3 / F9): the epoch a fresh
     // `play_game()` stamps. See `acts::rule_on`.
     m.add("CURRENT_RULES_EPOCH", nmlcore::CURRENT_RULES_EPOCH)?;
+    m.add("PENDING_EPOCH_DELAYED_ACTION", nmlcore::pass_turn::PENDING_EPOCH_DELAYED_ACTION)?;
     m.add("RETIRED_KNOBS", nmlcore::RETIRED_KNOBS.iter().copied().collect::<BTreeMap<&str, &str>>())?;
     m.add("EPOCH_111_SKIRMISH_CATALOGUE", nmlcore::acts::EPOCH_111_SKIRMISH_CATALOGUE)?;
     m.add("EPOCH_104_TWO_BEARERS", nmlcore::acts::EPOCH_104_TWO_BEARERS)?;

@@ -349,6 +349,9 @@ const PENDING_EPOCH_ZONE_LAYOUT := 113
 ## The core's `PENDING_EPOCH_CHARGE_CLOSE_IN` (mv/step.rs): from it every charging model closes in by its own leftover and the
 ## pile-in reads the same close-in (`SoloController.charge_close_in` / `close_in_models`).
 const PENDING_EPOCH_CHARGE_CLOSE_IN := 113
+## The core's `PENDING_EPOCH_DELAYED_ACTION` (pass_turn.rs): from it the core's own alternation (selfplay `_play_round`)
+## carries the Delayed Action pass step this table plays at every epoch (`main._solo_run_both_ai_round`).
+const PENDING_EPOCH_DELAYED_ACTION := 114
 const SPAWN_PROFILES_EPOCH := 8
 
 static var _max := 5000

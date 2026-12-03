@@ -1637,7 +1637,13 @@ pub(crate) fn tray_reanimation(
         let own_r = statics[next.roster.profile[u]].base_radius;
         let r = if spot_rule && own_r > 0.0 { own_r } else { DEFAULT_BASE_RADIUS_M };
         let spot = if spot_rule {
-            revive_ring(board, next, &anchors, r)
+            let book = rule_on(seams.rules_epoch, crate::mv::step::PENDING_EPOCH_REVIVE_COHERENCY);
+            revive_ring(board, next, &anchors, r, book).map(|(c, past)| {
+                if past {
+                    say(tray, shot, "Reanimation: restored by coherency distance alone (past a wall or a level step)".into());
+                }
+                c
+            })
         } else {
             if next.positions[u].is_empty() {
                 continue; // nothing stands to anchor a revive
@@ -1685,14 +1691,17 @@ pub(crate) fn tray_reanimation(
 /// REVIVE SPOT (`EPOCH_96_PARITY_BATCH`), the table's ring (`_solo_reanimation_spot` without the "where it fell" spot): per
 /// anchor in chain order, the base gap 2 mm then 0.5 in + 2 mm (both inside the 1 in coherency), 16 headings each from +X toward
 /// +Z; the first legal spot wins, at the anchor's height. `None`: nowhere legal, the model is not restored. Draws no die.
-fn revive_ring(board: Option<&Terrain>, next: &State, anchors: &[([f64; 3], f64)], r: f64) -> Option<[f64; 3]> {
+/// `book` (`PENDING_EPOCH_REVIVE_COHERENCY`): coherency is plain distance, so `revive_line_blocked` no longer refuses a candidate;
+/// the second value says the chosen spot lies past a wall or on another level (the log line).
+fn revive_ring(board: Option<&Terrain>, next: &State, anchors: &[([f64; 3], f64)], r: f64, book: bool) -> Option<([f64; 3], bool)> {
     for &(a, a_r) in anchors {
         for gap in [0.002, 0.5 * IN2M + 0.002] {
             for k in 0..16 {
                 let (sin, cos) = (std::f64::consts::TAU * f64::from(k) / 16.0).sin_cos();
                 let c = [a[0] + cos * (a_r + r + gap), a[1], a[2] + sin * (a_r + r + gap)];
-                if !revive_line_blocked(board, a, c) && revive_spot_legal(board, next, [c[0], c[2]], r) {
-                    return Some(c);
+                let blocked = revive_line_blocked(board, a, c);
+                if (book || !blocked) && revive_spot_legal(board, next, [c[0], c[2]], r) {
+                    return Some((c, blocked));
                 }
             }
         }
@@ -4464,7 +4473,7 @@ pub(crate) fn dangerous_dice(
 /// believe in. With the seam off the two lists are the hosts alone and this
 /// collapses to the single `edge_gap_in` call D5-1 wrote, byte for byte.
 /// `no_engage_fold` is the RED switch and nothing else — see `io::Seams`.
-fn engage_gap_in(state: &State, si: usize, ti: usize, seams: Seams) -> f64 {
+pub(crate) fn engage_gap_in(state: &State, si: usize, ti: usize, seams: Seams) -> f64 {
     let fold = seams.hero_attach && !seams.no_engage_fold;
     let side = |u: usize| -> Vec<usize> {
         let mut v = vec![u];
