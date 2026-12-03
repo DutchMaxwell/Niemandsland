@@ -485,6 +485,8 @@ var _new_board_asked := {}   # New board online: the board this table proposed, 
 var _deploy_down := {}   # #3864: unit_id -> true for the units a hand-placed deployment already put on the table
 var _deploy_first_slot := 0   # the side that placed first on a hand-placed table = the deployment roll-off winner (0 = none yet)
 var _game_phase_status_label: Label = null
+var _roll_off_button: Button = null   # a hand-placed online table's "Roll off" (the guided solo flow has its own on the strip)
+var _roll_off: DeploymentRollOff = null   # the online roll-off's wire half, built on first use (_roll_off_wire)
 
 # Player Presence System
 var _remote_cursors: Dictionary = {}  # peer_id -> RemoteCursor node
@@ -3934,17 +3936,31 @@ func _on_solo_deploy_pressed() -> void:
 	# then the game starts with the roll-off winner taking round 1's first turn (p.7).
 	if not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done":
 		return   # deployment already running — the panel drives it
-	var ro := RandomNumberGenerator.new()
-	ro.seed = seed_value + 7
-	var you_roll := ro.randi_range(1, 6)
-	var ai_roll := ro.randi_range(1, 6)
-	while you_roll == ai_roll:
-		you_roll = ro.randi_range(1, 6)
-		ai_roll = ro.randi_range(1, 6)
-	_solo_deploy_fsm = {"phase": "side", "winner_is_ai": ai_roll > you_roll, "human_turn": false,
+	# The roll-off is the player's own step (maintainer 03.12.): nothing is rolled until "Roll off" is pressed.
+	_solo_deploy_fsm = {"phase": "rolloff", "human_turn": false,
 		"human_out": false, "objectives": objectives, "blocked_normal": blocked_normal,
 		"blocked_flying": blocked_flying, "seed": seed_value, "w": w, "d": d, "depth": depth,
 		"human_placed": {}, "outcome": []}
+	_solo_deploy_ui_show("Deployment roll-off: you and NACHTMAHR each roll one die. The higher die picks a table edge and deploys first.",
+		"Roll off", _solo_deploy_roll_off)
+
+
+## The player pressed "Roll off": both dice land in the tray, the result goes to the battle log, and the winner
+## picks a side as before. The dice come off the same seeded stream as always (seed + 7), so who wins is unchanged.
+func _solo_deploy_roll_off() -> void:
+	if str(_solo_deploy_fsm.get("phase", "")) != "rolloff":
+		return   # a second press, or no guided deployment waiting
+	_solo_deploy_fsm["phase"] = "rolling"
+	_solo_deploy_ui_hide()
+	var seed_value := int(_solo_deploy_fsm["seed"])
+	var ro := RandomNumberGenerator.new()
+	ro.seed = seed_value + 7
+	var r := DeploymentRollOff.roll(ro)
+	var you_roll: int = r["a"]
+	var ai_roll: int = r["b"]
+	await _roll_off_show(you_roll, ai_roll, r["ties"], "you", "NACHTMAHR")
+	_solo_deploy_fsm["phase"] = "side"
+	_solo_deploy_fsm["winner_is_ai"] = ai_roll > you_roll
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Deployment roll-off: you %d — NACHTMAHR %d. The winner picks a table edge and deploys first (%s) [seed %d]" % [
@@ -20765,6 +20781,8 @@ func _on_network_command(type: String, payload: Variant, _from_peer: int) -> voi
 		CoreActivation.on_correct_activated(self, payload, _from_peer)   # step 52: a correction, never a new activation
 	elif type == "vfx_cue" and payload is Dictionary:
 		_vfx_draw(payload, _from_peer)
+	elif type == DeploymentRollOff.CMD_REQUEST or type == DeploymentRollOff.CMD_RESULT:
+		_roll_off_wire().on_command(type, payload, _from_peer)
 	elif type == "session_ended":
 		_on_peer_session_ended.call_deferred(_from_peer)   # deferred: it closes the socket being polled
 	elif type == "sync_rules_automation" and payload is Dictionary:
@@ -22373,6 +22391,13 @@ func _init_game_phase_ui() -> void:
 	panel.name = "GamePhasePanel"
 	left_panel_vbox.add_child(panel)
 
+	_roll_off_button = Button.new()
+	_roll_off_button.name = "RollOffButton"
+	_roll_off_button.focus_mode = Control.FOCUS_NONE
+	_roll_off_button.tooltip_text = "Each player rolls one die; the higher die picks a table edge and deploys first (ties roll again)."
+	_roll_off_button.pressed.connect(func() -> void: _roll_off_wire().press())
+	panel.add_child(_roll_off_button)
+
 	_start_game_button = Button.new()
 	_start_game_button.name = "StartGameButton"
 	_start_game_button.focus_mode = Control.FOCUS_NONE
@@ -22697,6 +22722,8 @@ func _on_start_game_pressed() -> void:
 func _on_game_phase_changed(phase: int) -> void:
 	_deploy_down.clear()   # a new deployment counts its placements afresh
 	_deploy_first_slot = 0
+	if _roll_off != null:
+		_roll_off.reset()   # a new deployment rolls off again
 	_sync_move_trails_deployment()
 	_update_game_phase_ui()
 	if phase == OPRArmyManager.GamePhase.PLAYING:
@@ -22832,6 +22859,8 @@ func _update_game_phase_ui() -> void:
 	var playing := opr_army_manager != null and not opr_army_manager.is_deployment_phase()
 	if _new_board_button != null:
 		_new_board_button.visible = not playing and not generated_board().is_empty()
+	if _roll_off_button != null:
+		_update_roll_off_button(playing)
 	if playing:
 		_start_game_button.visible = false
 		if _game_phase_status_label != null:
@@ -22866,6 +22895,59 @@ func _update_game_phase_ui() -> void:
 		_start_game_button.tooltip_text = "Begin round 1 — deployment is done."
 		if _game_phase_status_label != null:
 			_game_phase_status_label.visible = false
+
+
+## The online "Roll off" button: offered on a hand-placed online table in deployment until the roll-off is done,
+## then it names the winner. The guided solo deployment rolls off on its own strip instead.
+func _update_roll_off_button(playing: bool) -> void:
+	var in_mp: bool = network_manager != null and network_manager.is_multiplayer_active()
+	_roll_off_button.visible = in_mp and not playing
+	var res: Dictionary = _roll_off.result if _roll_off != null else {}
+	_roll_off_button.disabled = not res.is_empty()
+	_roll_off_button.text = "Roll off" if res.is_empty() else "Roll-off: P%d won" % int(res["winner"])
+
+
+## The online roll-off's wire half (DeploymentRollOff): the host rolls, every table applies the one result.
+func _roll_off_wire() -> DeploymentRollOff:
+	if _roll_off == null:
+		_roll_off = DeploymentRollOff.new(
+			func(type: String, payload: Dictionary, to: int) -> bool:
+				return network_manager != null and network_manager.is_multiplayer_active() \
+					and network_manager.send_command(type, payload, to),
+			_turn_is_host, _roll_off_apply)
+	return _roll_off
+
+
+## One table applies the roll-off result: both dice in the tray, the winner deploys first (the order warning of a
+## hand-placed table counts from it). The host writes the one battle-log line; it reaches the guests over the log sync.
+func _roll_off_apply(res: Dictionary) -> void:
+	_deploy_first_slot = int(res["winner"])
+	if _turn_is_host():
+		_log_rule_event(BattleLog.Category.GENERAL, "Deployment roll-off: P1 %d — P2 %d. P%d wins: it picks a table edge and deploys first (%s)" % [
+			int(res["p1"]), int(res["p2"]), _deploy_first_slot, OPRApiClient.rules_cite(_solo_rules_system())])
+	_update_game_phase_ui()
+	await _roll_off_show(int(res["p1"]), int(res["p2"]), res.get("ties", []), "P1", "P2")
+
+
+## Both roll-off dice in the real dice tray: each tied pair first, then the deciding pair. The faces are shown, not
+## re-rolled, so every table shows the same dice; the tray neither logs nor broadcasts them as a roll of its own.
+func _roll_off_show(a: int, b: int, ties: Array, name_a: String, name_b: String) -> void:
+	if dice_roller_control == null:
+		return
+	var pairs: Array = ties.duplicate()
+	pairs.append([a, b])
+	for i in pairs.size():
+		var pair: Array = pairs[i]
+		var purpose := "Roll-off: %s %d — %s %d%s" % [name_a, int(pair[0]), name_b, int(pair[1]),
+			" (tie, roll again)" if i < pairs.size() - 1 else ""]
+		_set_roll_purpose(purpose)
+		_is_showing_remote_roll = true
+		_remote_roll_context = {DiceRules.CTX_PURPOSE: purpose}
+		_is_mirroring_dice = true
+		_update_dice_set(2)
+		dice_roller_control.show_faces([int(pair[0]), int(pair[1])])
+		_is_mirroring_dice = false
+		await _solo_pace_hold(SoloController.Pace.RESOLVE)
 
 
 ## ============================================================================
