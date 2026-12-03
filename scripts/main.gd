@@ -9520,7 +9520,6 @@ func _solo_melee_strike_phase(striker: GameUnit, defender: GameUnit, charging: b
 					battle_log.log_event(BattleLog.Category.COMBAT, "Assault: %s also strikes in melee" % str(profile.get("name", "?")), true)
 			if hits <= 0:
 				continue
-			_vfx_melee(striker, defender, hits)
 			m_pending.append([group, profile, td_pick, td_ctx, p_defense, strike_unit, faces, hits, m_takedown,
 				v_ap, to_hit, to_hit_raw, roll_owner, six_faces, hit_profile, mute_sixes])
 		# MEL-07c — Parry reads `m_pending` here: every hit rolled, no save yet.
@@ -9966,7 +9965,7 @@ func _solo_resolve_saves(striker: GameUnit, defender: GameUnit, weapon_name: Str
 		normal -= sgt_hits
 	if normal > 0:
 		total += await _solo_save_batch(striker, defender, weapon_name, normal, base_defense, ap, profile, human_defends, bane, apply_deadly, dist_in > AiCombatMath.LONG_RANGE_IN, solo, dist_in, alias_charge, AiCombatMath.UNMODIFIED_SIX, shooting)
-	_vfx_hit_strip(defender, hits, _vfx_saves_made)
+	_vfx_hit_strip(defender, hits, _vfx_saves_made, striker if melee else null)
 	return total
 
 
@@ -16993,7 +16992,9 @@ func _solo_wound_models(unit: GameUnit, wounds: int, pid: int, deferred_deaths =
 
 ## VFX #1, the unit-level beat: hits and saves belong to the unit, not to one model, so they sit over the
 ## defender's centre — ivory dots for the hits that called for saves, blue rings above for the saves made.
-func _vfx_hit_strip(defender: GameUnit, hits: int, saves: int) -> void:
+func _vfx_hit_strip(defender: GameUnit, hits: int, saves: int, melee_striker: GameUnit = null) -> void:
+	if melee_striker != null and hits > 0:
+		_vfx_melee(melee_striker, defender, hits)   # a melee hit shows at the struck models before the marks
 	var eye := _vfx_unit_eye(defender)
 	if eye == Vector3.INF:
 		return

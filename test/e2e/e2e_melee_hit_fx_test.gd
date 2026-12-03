@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
+const TableMelee := preload("res://test/support/table_melee.gd")
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -62,7 +63,7 @@ func test_a_melee_strike_that_hits_bursts_at_the_struck_models_and_cleans_up(tim
 	var striker := _brawlers()
 	var foe := E2EBoot.make_unit(_main, 2, "Grunts", [Vector3(0.5 * INCH, 0, -0.5 * INCH), Vector3(0.5 * INCH, 0, 0.5 * INCH)])
 	_main.opr_army_manager.game_units[foe.unit_id] = foe
-	await _main._solo_melee_strike_phase(striker, foe, false, 0)   # 0 = SoloStrike.ALL
+	await TableMelee.strike(_main, striker, foe)
 	assert_int(_melee_sounds.size()).override_failure_message("12 attacks at 4+ hit: the struck models show it").is_greater(0)
 	assert_int(_melee_sounds.size()).override_failure_message("never more than the struck unit's models").is_less_equal(2)
 	assert_int(_bursts).override_failure_message("flash, sparks and dust per struck model").is_greater_equal(3 * _melee_sounds.size())
