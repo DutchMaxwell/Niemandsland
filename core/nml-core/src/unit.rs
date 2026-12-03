@@ -1804,6 +1804,8 @@ pub struct UnitStatic {
     /// measurably the sole Pass Turn entry in gf and aof, and the rulebook's
     /// second user (Combat Hesitation, GF Advanced p.41) is not shipped — it
     /// costs one `||` on the day it is, the `second_wind_active` precedent.
+    /// By NAME on the unit's rules or item grants, as `unit_carries_rule` reads it: the registry lists the rule for a
+    /// few factions only, and the table's carrier test never asks it (read by `pass_turn` alone).
     pub delayed_action_active: bool,
     /// Wave 4 — the reach of `Coordinate`'s hand-off in inches, off the
     /// registry entry (`SoloController.coordinate_range_of`,
@@ -8568,7 +8570,8 @@ impl UnitStatic {
             second_wind_active: unit_rule_active(reg, p, "Second Wind")
                 || unit_rule_active(reg, p, "Inquisitorial Agent")
                 || unit_rule_active(reg, p, "Martial Prowess"),
-            delayed_action_active: unit_rule_active(reg, p, "Delayed Action"),
+            delayed_action_active: crate::rules::has_special_rule(&p.special_rules, "Delayed Action")
+                || crate::rules::has_special_rule(&p.item_grants, "Delayed Action"),
             coordinate_range_in: if unit_rule_active(reg, p, "Coordinate") {
                 unit_param_f(reg, p, "Coordinate", "range_in", COORDINATE_RANGE_IN)
             } else {

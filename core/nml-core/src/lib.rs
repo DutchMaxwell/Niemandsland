@@ -27,6 +27,7 @@ pub mod mission;
 pub mod mods;
 pub mod mv;
 pub mod objectives;
+pub mod pass_turn;
 pub mod plan;
 pub mod policy;
 pub mod playout;
