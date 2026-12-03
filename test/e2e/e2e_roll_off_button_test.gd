@@ -149,3 +149,40 @@ func test_online_the_host_rolls_once_and_both_tables_see_the_same_dice(timeout :
 	assert_bool(guest.wire.any(func(w: Dictionary) -> bool: return w["t"] == DeploymentRollOff.CMD_RESULT)) \
 		.override_failure_message("a guest broadcast a roll-off result").is_false()
 	_main.network_manager = real_net
+
+
+## A guest that joins or rejoins after the roll-off adopts it from the host's full-state push: the same dice in its
+## tray, the winner deploys first, and its button names the winner instead of offering a second roll-off.
+func test_a_rejoining_guest_gets_the_roll_off_from_the_state_push(timeout := 120000) -> void:
+	_reg(1, "Rifles", -TRAY_P2)
+	_reg(2, "Raiders", TRAY_P2)
+	var real_net: Node = _main.network_manager
+	var host: WireNet = auto_free(WireNet.new())
+	host.is_host = true
+	_main.network_manager = host
+	_f.refresh_phase_ui()
+	var btn := _main.find_child("RollOffButton", true, false) as Button
+	btn.pressed.emit()
+	await E2EBoot.settle(get_tree())
+	var res: Dictionary = _f.online_result().duplicate()
+	host.wire.clear()
+	_f.sync_state_to_peer(2)
+	var pushes := host.wire.filter(func(w: Dictionary) -> bool: return w["t"] == "sync_game_state")
+	assert_int(pushes.size()).is_equal(1)
+	var state: Dictionary = pushes[0]["p"]["state"] if not pushes.is_empty() else {}
+	assert_bool(state.has("roll_off")).override_failure_message("the full-state push does not carry the roll-off").is_true()
+	# The guest's table: a fresh process that only knows what the push carried.
+	var guest: WireNet = auto_free(WireNet.new())
+	guest.me = 2
+	_main.network_manager = guest
+	_f.forget_roll_off()
+	_main.dice_roller_control.show_faces([1, 1, 1])
+	await _f.adopt_state(state)
+	await E2EBoot.settle(get_tree())
+	assert_int(int(_f.online_result().get("winner", 0))).override_failure_message("the guest has no roll-off after the push") \
+		.is_equal(int(res["winner"]))
+	assert_array(_tray_faces()).is_equal([int(res["p1"]), int(res["p2"])])
+	assert_int(_f.deploy_first_slot()).is_equal(int(res["winner"]))
+	assert_bool(btn.disabled).override_failure_message("the guest is offered Roll off again").is_true()
+	assert_str(btn.text).is_equal("Roll-off: P%d won" % int(res["winner"]))
+	_main.network_manager = real_net

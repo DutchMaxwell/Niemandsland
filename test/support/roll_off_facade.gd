@@ -65,3 +65,13 @@ func tick_ai(slot: int) -> void:
 ## The Solo panel's "Start Deployment".
 func press_start_deployment() -> void:
 	await _main._on_solo_deploy_pressed()
+
+
+## The host's full-state push to `peer` (main._sync_state_to_peer).
+func sync_state_to_peer(peer: int) -> void:
+	_main._sync_state_to_peer(peer)
+
+
+## A guest adopts a full-state push (main._rpc_sync_game_state); await it for the whole rebuild.
+func adopt_state(state: Dictionary) -> void:
+	await _main._rpc_sync_game_state(state)
