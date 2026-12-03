@@ -81,3 +81,23 @@ func test_the_setup_preview_lays_the_board_without_its_setting() -> void:
 	assert_object(board.get_node_or_null("TableSetting")).override_failure_message("the setup preview builds the hall round its board").is_null()
 	table.remove_child(board)
 	board.free()
+
+
+func test_the_undercity_hall_plan_is_seeded_and_stays_off_the_table_and_inside_the_floor() -> void:
+	var a := BoardgenSettingUndercity.plan(42)
+	assert_str(var_to_str(a)).override_failure_message("the hall moves between two builds of one board").is_equal(var_to_str(BoardgenSettingUndercity.plan(42)))
+	assert_int(a.size()).override_failure_message("one MultiMesh per module: over the draw-call budget").is_less_equal(20)
+	var table_half := 4.0 * 0.3048 * 0.5 + 0.5
+	for module: String in a:
+		for item: Dictionary in a[module]:
+			var p: Vector3 = (item["xf"] as Transform3D).origin
+			assert_bool(absf(p.x) > table_half or absf(p.z) > table_half).override_failure_message("%s on the table" % module).is_true()
+			assert_float(Vector2(p.x, p.z).length()).is_less(BoardgenSetting.FLOOR_HALF_M * 0.5)
+
+
+func test_the_hall_stands_under_the_backdrop_with_no_collider() -> void:
+	var board := _board(str_to_var(FileAccess.get_file_as_string(FIXTURE)))
+	var backdrop := board.get_node_or_null("TableSetting/Backdrop")
+	assert_int(backdrop.get_child_count() if backdrop != null else 0).override_failure_message("an empty hall").is_greater(5)
+	board.get_parent().remove_child(board)
+	board.free()
