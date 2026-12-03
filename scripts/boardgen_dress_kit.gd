@@ -162,10 +162,14 @@ static func _parse(path: String, variant: String, materials: Dictionary) -> Dres
 
 
 ## Where the read-back arrays of the GLB at `path` are kept: named by the GLB's SHA-256 and the
-## engine version, so a changed module (or engine) is another file and is read back afresh.
+## engine version, so a changed module (or engine) is another file and is read back afresh. The
+## GLBs are raw files (the kit's download cache or a dev folder, in an export too); "" when the
+## file cannot be hashed (then nothing is cached).
 static func disk_path(path: String) -> String:
-	var key: String = FileAccess.get_sha256(path) + str(Engine.get_version_info()["string"])
-	return "%s/%s.bin" % [DISK_CACHE, key.sha256_text()]
+	var sha := FileAccess.get_sha256(path) if FileAccess.file_exists(path) else ""
+	if sha.is_empty():
+		return ""
+	return "%s/%s.bin" % [DISK_CACHE, (sha + str(Engine.get_version_info()["string"])).sha256_text()]
 
 
 ## [[material name, arrays], ...] of the GLB's first mesh, [] when it does not parse: from the disk
@@ -173,6 +177,8 @@ static func disk_path(path: String) -> String:
 ## that runs once per kit version instead of once per session.
 static func _surfaces_of(path: String) -> Array:
 	var cached := disk_path(path)
+	if cached.is_empty():
+		return _read_back(path)
 	if FileAccess.file_exists(cached):
 		var data: Variant = bytes_to_var(FileAccess.get_file_as_bytes(cached))
 		if data is Array and not (data as Array).is_empty():

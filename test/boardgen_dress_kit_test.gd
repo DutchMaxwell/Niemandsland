@@ -84,6 +84,8 @@ func test_the_read_back_arrays_are_kept_on_disk_until_the_glb_changes() -> void:
 	assert_str(changed.surface_get_name(0)).is_equal("ct_roof")
 	assert_float((changed.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array)[0].x).is_less(50.0)
 	assert_str(BoardgenDressKit.disk_path(glb)).is_not_equal(cached)
+	# a GLB that cannot be hashed (not there) has no cache file: the kit reads it the old way
+	assert_str(BoardgenDressKit.disk_path("%s/dr_nowhere.glb" % DIR)).is_empty()
 
 
 func test_the_bundled_manifest_has_the_contract_shape() -> void:
