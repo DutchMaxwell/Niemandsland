@@ -291,3 +291,69 @@ func test_volley_caps_pooled_lights_per_volley_even_across_a_pool_release(timeou
 		.override_failure_message("the volley's light budget is dropped with its last round").is_true()
 	await get_tree().create_timer(2.5).timeout
 	assert_int(show.get_child_count()).is_equal(0)
+
+
+func _planes(show: Node3D, code: String) -> Array:
+	return show.get_children().filter(func(c: Node) -> bool: return c is MeshInstance3D and (c as MeshInstance3D).mesh is PlaneMesh \
+		and ((c as MeshInstance3D).material_override as ShaderMaterial).shader.code == code)
+
+
+func test_a_blast_goes_in_three_beats_flash_fireball_and_smoke_that_lingers() -> void:
+	var show := _show()
+	show._impact(Vector3(0.3, 0.05, 0), Vector3.LEFT, VolleyCue.Family.ARTILLERY, 1, 2, 3, 0.04)
+	var lives: Array = show.get_children().filter(func(c: Node) -> bool: return c is FxBurst) \
+		.map(func(c: Node) -> float: return float(((c as FxBurst).material_override as ShaderMaterial).get_shader_parameter("life")))
+	lives.sort()
+	assert_float(lives[0]).override_failure_message("beat 1: a very short flash").is_less_equal(0.08)
+	assert_bool(lives.any(func(l: float) -> bool: return l >= 0.25 and l <= 0.35)).override_failure_message("beat 2: a fireball").is_true()
+	assert_float(lives[-1]).override_failure_message("beat 3: smoke that lingers").is_greater_equal(1.4)
+	assert_int(_planes(show, ShotScript.BLAST_WAVE).size()).override_failure_message("the ring front").is_equal(1)
+
+
+func test_a_shell_marks_its_landing_before_it_lands_and_not_on_low(timeout := 6000) -> void:
+	var show := _show()
+	var a := Vector3(0, 0.03, 0)
+	var b := Vector3(0.3, 0.03, 0)
+	var flight: float = ShotScript.SHOTS[VolleyCue.Family.ARTILLERY][0]
+	show._fire(a, b, VolleyCue.Family.ARTILLERY, 3, 2, 1.0, false, 3, 0.03)
+	show._fire(a, b + Vector3(0, 0, 0.2), VolleyCue.Family.ARTILLERY, 4, 1, 1.0, false, 3, 0.03)   # Low: no reticle
+	assert_int(_planes(show, ShotScript.BLAST_RETICLE).size()).is_equal(0)
+	await get_tree().create_timer(flight - ShotScript.RETICLE_S + 0.08).timeout
+	assert_int(_planes(show, ShotScript.BLAST_RETICLE).size()).override_failure_message("one reticle, Medium only").is_equal(1)
+	await get_tree().create_timer(ShotScript.RETICLE_S + 0.1).timeout
+	assert_int(_planes(show, ShotScript.BLAST_RETICLE).size()).override_failure_message("gone when it lands").is_equal(0)
+	assert_int(_planes(show, ShotScript.BLAST_WAVE).size()).is_greater_equal(1)
+
+
+func test_a_flamer_fires_a_continuous_stream_along_the_line_not_a_puff(timeout := 5000) -> void:
+	var show := _show()
+	show._fire(Vector3(0, 0.03, 0), Vector3(0.127, 0.03, 0), VolleyCue.Family.FLAME, 8, 2)
+	var bursts: Array = show.get_children().filter(func(c: Node) -> bool: return c is FxBurst)
+	var quads := 0
+	var stream: ShaderMaterial = null
+	for c in bursts:
+		var mm := (c as FxBurst).multimesh
+		quads += mm.instance_count
+		var m := (c as FxBurst).material_override as ShaderMaterial
+		if float(m.get_shader_parameter("emit_gap")) > 0.0:
+			stream = m
+	assert_object(stream).override_failure_message("the gout is one streamed burst").is_not_null()
+	assert_float(float(stream.get_shader_parameter("emit_gap")) * ShotScript.FLAME_QUADS) \
+		.override_failure_message("tongues are born over the whole stream, not in one frame").is_equal_approx(ShotScript.FLAME_STREAM_S, 1e-4)
+	assert_int(quads).override_failure_message("modest: at most 56 quads for the whole gout").is_less_equal(56)
+	await get_tree().create_timer(0.5).timeout
+	assert_bool(show.get_children().any(func(c: Node) -> bool: return c is FxBurst \
+		and float(((c as FxBurst).material_override as ShaderMaterial).get_shader_parameter("emit_gap")) > 0.0)) \
+		.override_failure_message("still burning 0.5 s in").is_true()
+	assert_float(ShotScript._start_delay(VolleyCue.Family.FLAME, ShotScript.CHAOS_S)).is_between(0.1, 0.25)
+	assert_float(ShotScript._start_delay(VolleyCue.Family.BALLISTIC, 0.4)).is_equal(0.4)
+
+
+func test_a_flame_lands_as_fire_licking_the_base() -> void:
+	var show := _show()
+	show._impact(Vector3(0.1, 0.03, 0), Vector3.LEFT, VolleyCue.Family.FLAME, 5, 2, 0, 0.03)
+	var lives: Array = show.get_children().filter(func(c: Node) -> bool: return c is FxBurst) \
+		.map(func(c: Node) -> float: return float(((c as FxBurst).material_override as ShaderMaterial).get_shader_parameter("life")))
+	assert_bool(lives.any(func(l: float) -> bool: return is_equal_approx(l, 0.6))).override_failure_message("a 0.6 s base fire").is_true()
+
+

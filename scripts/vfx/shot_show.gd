@@ -17,10 +17,10 @@ const SHOTS := {
 	F.NEUTRAL: [0.2, Color(1.6, 1.6, 1.5), 0.0, 0.0, 0.0],
 	F.BALLISTIC: [0.24, Color(5.0, 3.6, 1.6), 0.022, 0.0012, 0.0],
 	F.BOW: [0.45, Color(1.1, 1.0, 0.85), 0.03, 0.0011, 0.18],
-	F.FLAME: [0.3, Color(4.0, 1.6, 0.4), 0.0, 0.0, 0.0],
+	F.FLAME: [0.2, Color(4.0, 1.6, 0.4), 0.0, 0.0, 0.0],   # the stream's first tongues reach the target after ~0.2 s
 	F.ENERGY: [0.26, Color(1.2, 3.6, 5.0), 0.012, 0.004, 0.0],
 	F.AUTO: [0.16, Color(5.0, 3.0, 1.1), 0.014, 0.0008, 0.0],
-	F.ARTILLERY: [0.6, Color(2.0, 1.2, 0.5), 0.011, 0.0035, 0.3],
+	F.ARTILLERY: [0.6, Color(3.0, 1.8, 0.75), 0.011, 0.005, 0.3],   # the shell: bigger and hotter, it is the warning
 	F.THROWN: [0.5, Color(1.0, 0.92, 0.75), 0.035, 0.0015, 0.32],
 	F.BEAM: [0.12, Color(4.0, 1.1, 1.3), 0.0, 0.0011, 0.0],
 }
@@ -30,6 +30,11 @@ const RIBBON_WIDTHS := {
 	F.AUTO: 0.0048,
 	F.ENERGY: 0.0074,
 }
+const FLAME_LEAD_S := 0.11      # a flamer fires this long after its sight line appears (not after the random chaos delay)
+const FLAME_LEAD_JITTER_S := 0.1
+const FLAME_STREAM_S := 0.35    # the gout runs this long: tongues are born one after another, muzzle to target
+const FLAME_QUADS := 40
+const FLAME_REACH_S := 0.26     # the fastest tongues cover the whole line in about this time
 const CHAOS_S := 0.6            # every model fires at its own moment inside this window
 const JITTER_M := 0.008         # where the visible round lands inside the target's base (the rule line stays exact)
 const ECHO_CHANCE := 0.35       # share of shots that throw a second, offset impact
@@ -50,12 +55,36 @@ const LIGHT_ENERGY := 2.2
 const LIGHT_LIFT_M := 0.018     # the light hangs this high over the muzzle / impact point and grazes the ground
 const LIGHT_POOL_IDLE_S := 0.35
 const STATIC_THREAD_LIFE_S := 0.5
+const WAVE_S := 0.28            # the blast's ring front: fast out, 1.6x the blast radius at the end
+const WAVE_END_K := 1.6
+const RETICLE_S := 0.25         # the dark ground mark that warns of the shell, this long before it lands
+const RETICLE_START_K := 1.4    # ... shrinking from 1.4x the blast radius to 1.0x
 const BLAST_RING := "shader_type spatial;
 render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
 uniform float progress = 0.0;
 void fragment() {
 	float r = length(UV * 2.0 - 1.0); float at = mix(0.2, 1.0, progress);
 	ALBEDO = vec3(1.6, 1.0, 0.5); ALPHA = (1.0 - smoothstep(0.0, 0.08, abs(r - at))) * (1.0 - progress) * 0.8;
+}"
+
+## The blast's ring: a thick orange front, fast out (cubic ease), soft glow behind it, cooling from white-orange to red.
+const BLAST_WAVE := "shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
+uniform float progress = 0.0;
+void fragment() {
+	float r = length(UV * 2.0 - 1.0); float e = 1.0 - pow(1.0 - progress, 3.0);
+	float d = r - mix(0.12, 0.95, e);
+	float a = smoothstep(-0.22, 0.0, d) * (1.0 - smoothstep(0.0, 0.05, d));
+	ALBEDO = mix(vec3(2.6, 0.9, 0.2), vec3(1.0, 0.25, 0.05), progress); ALPHA = a * (1.0 - progress) * 0.8;
+}"
+## The shell's warning: a dark ring (plus a faint dark disc) on the ground that shrinks onto the landing point.
+const BLAST_RETICLE := "shader_type spatial;
+render_mode unshaded, blend_mix, cull_disabled, depth_draw_never;
+uniform float progress = 0.0;
+void fragment() {
+	float r = length(UV * 2.0 - 1.0); float at = mix(1.0, 1.0 / 1.4, progress);
+	float ring = 1.0 - smoothstep(0.0, 0.07, abs(r - at));
+	ALBEDO = vec3(0.02, 0.015, 0.01); ALPHA = (ring * 0.35 + (1.0 - smoothstep(0.0, at, r)) * 0.10) * smoothstep(0.0, 0.25, progress);
 }"
 
 var enabled := true
@@ -74,6 +103,8 @@ var _volley_open := {}          # volley id -> rounds that have not landed yet (
 var light_starts := 0           # lights lit since this show exists (tests and the capture read it)
 static var _meshes := {}
 static var _ring_shader: Shader
+static var _wave_shader: Shader
+static var _reticle_shader: Shader
 
 
 func _ready() -> void:
@@ -201,6 +232,11 @@ static func plan(n: int, rng_seed: int) -> Array:
 	return out
 
 
+## When a shot starts: the plan's chaos delay, except a flamer, which fires right after its line appears (a gout, not a crack).
+static func _start_delay(family: int, chaos_delay: float) -> float:
+	return FLAME_LEAD_S + chaos_delay / CHAOS_S * FLAME_LEAD_JITTER_S if family == F.FLAME else chaos_delay
+
+
 ## One volley: `pairs` are the rule's [from_eye, to_eye] segments, `rng_seed` the cue's cosmetic seed, `blast` the
 ## weapon's Blast(X) (0 = none) and `ground_drop` how far below the target eye the ground lies (for the blast ring).
 func volley(pairs: Array, family: int, rng_seed: int, blast := 0, ground_drop := 0.0) -> void:
@@ -219,7 +255,7 @@ func volley(pairs: Array, family: int, rng_seed: int, blast := 0, ground_drop :=
 		var side: Vector3 = Vector3(-(pairs[i][1] - pairs[i][0]).z, 0.0, (pairs[i][1] - pairs[i][0]).x).normalized()
 		for k in rounds:   # a burst walks across the target base
 			var tw := create_tween()
-			tw.tween_interval(float(shots[i]["delay"]) + k * ROUND_GAP_S)
+			tw.tween_interval(_start_delay(family, float(shots[i]["delay"])) + k * ROUND_GAP_S)
 			tw.tween_callback(_fire_in_volley.bind(vid, pairs[i][0], pairs[i][1] + shots[i]["jitter"] + side * JITTER_M * (k - (rounds - 1) * 0.5) * 0.5,
 				family, rng_seed + 7919 * i + 131 * k, p, float(shots[i]["muzzle"]) * (0.6 if rounds > 1 else 1.0),
 				bool(shots[i]["echo"]) and rounds == 1, blast, ground_drop))
@@ -260,10 +296,15 @@ func _fire(a: Vector3, b: Vector3, family: int, s: int, p: int, muzzle_k := 1.0,
 			_light(muzzle, Color(1.0, 0.72, 0.34), p, LIGHT_LIFE_S, vid)
 		F.BOW:
 			FxBurst.spawn(self, FxBurst.Look.DUST, muzzle, Vector3.UP, 2, s, p, 0.3)   # the string's snap: no flash
-		F.FLAME:
-			FxBurst.spawn(self, FxBurst.Look.FLASH, muzzle, Vector3.ZERO, 1, s + 2, p, 0.5, Color(1.0, 0.6, 0.3))
-			FxBurst.spawn(self, FxBurst.Look.EMBER, muzzle, dir, 28, s, p, a.distance_to(b) / 0.15)
-			FxBurst.spawn(self, FxBurst.Look.PUFF, muzzle, dir + Vector3.UP, 6, s + 1, p, 1.2)
+		F.FLAME:   # a gout: ONE burst of tongues born one after another for FLAME_STREAM_S, thrown down the shot line
+			var dist := a.distance_to(b)
+			FxBurst.spawn(self, FxBurst.Look.FLASH, star_at, dir, 1, s + 2, p, 0.5, Color(1.0, 0.55, 0.22))
+			FxBurst.spawn(self, FxBurst.Look.FLAME, muzzle, dir, FLAME_QUADS, s + 3, p, 1.0, Color.WHITE, false, 0.0, 1.0,
+				dist / FLAME_REACH_S, FLAME_STREAM_S)
+			FxBurst.spawn(self, FxBurst.Look.EMBER, muzzle, dir, 10, s, p, dist / 0.15)
+			FxBurst.spawn(self, FxBurst.Look.PUFF, muzzle.lerp(b, 0.66), dir + Vector3.UP, 5, s + 1, p, 1.0, Color(0.18, 0.15, 0.13))
+			_light(muzzle, Color(1.0, 0.52, 0.16), p, LIGHT_LIFE_S, vid)
+			_light(muzzle.lerp(b, 0.5), Color(1.0, 0.45, 0.12), p, FLAME_STREAM_S + 0.1, vid)   # the stream's glow, fading with it
 		F.ENERGY:
 			FxBurst.spawn(self, FxBurst.Look.MOTE, muzzle, Vector3.ZERO, 10, s, p, 0.6)
 		F.BEAM:
@@ -277,6 +318,10 @@ func _fire(a: Vector3, b: Vector3, family: int, s: int, p: int, muzzle_k := 1.0,
 		_:
 			FxBurst.spawn(self, FxBurst.Look.PUFF, muzzle, Vector3.UP, 3, s, p, 0.5)
 	var shot: Array = SHOTS.get(family, SHOTS[F.NEUTRAL])
+	if family == F.ARTILLERY and blast > 0 and p >= 2:   # anticipation: the landing point is marked before the shell arrives
+		var warn := create_tween()
+		warn.tween_interval(maxf(float(shot[0]) - RETICLE_S, 0.0))
+		warn.tween_callback(_blast_reticle.bind(b - Vector3.UP * ground_drop, blast))
 	var tw := create_tween()
 	if family == F.ENERGY or family == F.BEAM:
 		tw.tween_interval(0.12 if family == F.ENERGY else 0.05)   # the charge-up before it leaves
@@ -367,9 +412,12 @@ func _impact(at: Vector3, back: Vector3, family: int, s: int, p: int, blast := 0
 	if primary:
 		_sound(family, "impact", at)
 	match family:
-		F.FLAME:
-			FxBurst.spawn(self, FxBurst.Look.EMBER, at, Vector3.UP, 10, s, p, 0.8)
-			FxBurst.spawn(self, FxBurst.Look.PUFF, at, Vector3.UP, 4, s + 1, p, 0.9, Color(0.5, 0.46, 0.44))
+		F.FLAME:   # fire licking the base of the struck model (low, slow, 0.6 s), a few embers, a little dark smoke
+			var base := at - Vector3.UP * maxf(ground_drop - 0.002, 0.0)
+			FxBurst.spawn(self, FxBurst.Look.FLAME, base, Vector3.UP, 6, s, p, 0.8, Color.WHITE, false, 0.0, 1.5, 0.03)
+			FxBurst.spawn(self, FxBurst.Look.EMBER, at, Vector3.UP, 6, s + 2, p, 1.0, Color(1.15, 0.85, 0.55))
+			FxBurst.spawn(self, FxBurst.Look.PUFF, at, Vector3.UP, 6, s + 1, p, 1.1, Color(0.32, 0.28, 0.26))
+			_impact_light(base, Color(1.0, 0.5, 0.15), p, 0.5, volley_id, primary)
 		F.ENERGY:
 			FxBurst.spawn(self, FxBurst.Look.FLASH, at, Vector3.ZERO, 1, s, p, 0.7)
 			FxBurst.spawn(self, FxBurst.Look.SPARK, at, back, 6, s + 1, p)
@@ -382,11 +430,14 @@ func _impact(at: Vector3, back: Vector3, family: int, s: int, p: int, blast := 0
 		F.BOW, F.THROWN:
 			FxBurst.spawn(self, FxBurst.Look.DUST, at, back + Vector3.UP, 4 if family == F.BOW else 6, s, p, 0.6)
 			FxBurst.spawn(self, FxBurst.Look.CHIP, at, back + Vector3.UP, 3, s + 1, p, 0.6)
-		F.ARTILLERY:
-			FxBurst.spawn(self, FxBurst.Look.FLASH, at, Vector3.ZERO, 1, s, p, 1.2)
-			FxBurst.spawn(self, FxBurst.Look.DUST, at, Vector3.UP, 14, s + 1, p, 1.4)
-			FxBurst.spawn(self, FxBurst.Look.CHIP, at, Vector3.UP, 8, s + 2, p, 1.0)
-			FxBurst.spawn(self, FxBurst.Look.DUST, at - Vector3.UP * ground_drop, Vector3.ZERO, 16, s + 3, p, 1.6, Color.WHITE, true)
+		F.ARTILLERY:   # three beats: a very short flash, the fireball, then smoke that rises and lingers (+ debris, dust ring)
+			var bk := _blast_radius(blast) / _blast_radius(3)   # 1.0 for Blast(3); a bigger blast is a bigger fire
+			var low := at - Vector3.UP * ground_drop * 0.5
+			FxBurst.spawn(self, FxBurst.Look.FLASH, at, Vector3.ZERO, 1, s, p, 3.0 * bk, Color.WHITE, false, 0.0, 0.7)
+			FxBurst.spawn(self, FxBurst.Look.FIREBALL, low, Vector3.ZERO, 8, s + 1, p, bk)
+			FxBurst.spawn(self, FxBurst.Look.CHIP, low, Vector3.UP, 18, s + 2, p, 1.6 * bk, Color(0.6, 0.45, 0.32))   # earth, not confetti
+			FxBurst.spawn(self, FxBurst.Look.COLUMN, low, Vector3.UP, 10, s + 4, p, 2.0 * bk)
+			FxBurst.spawn(self, FxBurst.Look.DUST, at - Vector3.UP * ground_drop, Vector3.ZERO, 24, s + 3, p, 1.6 * bk, Color.WHITE, true)
 			_impact_light(at, Color(1.0, 0.65, 0.35), p, LIGHT_LIFE_S, volley_id, primary)
 		F.AUTO:
 			FxBurst.spawn(self, FxBurst.Look.DUST, at, back + Vector3.UP, 3, s, p, 0.6)
@@ -407,37 +458,57 @@ func _impact(at: Vector3, back: Vector3, family: int, s: int, p: int, blast := 0
 			_volley_open[volley_id] = left
 
 
-## Blast(X): a ring of light runs out over the ground where the round lands, wider for a bigger X (cosmetic: it does
-## not draw the rule's hit area).
+static func _blast_radius(blast: int) -> float:
+	return 0.02 + 0.008 * clampi(blast, 1, 12)
+
+
+## A flat shader plane lying on the ground at `ground`, `size_m` wide, whose `progress` uniform a tween drives 0 -> 1.
+func _ground_plane(code: String, shader_cache: Shader, ground: Vector3, size_m: float) -> Array:
+	var shader := shader_cache
+	if shader == null:
+		shader = Shader.new()
+		shader.code = code
+	var plane := PlaneMesh.new()
+	plane.size = Vector2.ONE * size_m
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	mat.set_shader_parameter("progress", 0.0)   # an unset uniform cannot be tweened
+	var node := MeshInstance3D.new()
+	node.mesh = plane
+	node.material_override = mat
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+	node.global_position = ground + Vector3.UP * 0.003
+	return [node, mat, shader]
+
+
+## Blast(X): the ring of light runs out over the ground where the round lands, wider for a bigger X (cosmetic: it does
+## not draw the rule's hit area). Thick and orange, expo ease-out, WAVE_S long, ending at WAVE_END_K x the blast radius.
 func _blast_ring(ground: Vector3, blast: int, p: int) -> void:
 	if p <= 0:
 		return
-	if _ring_shader == null:
-		_ring_shader = Shader.new()
-		_ring_shader.code = BLAST_RING
-	var plane := PlaneMesh.new()
-	plane.size = Vector2.ONE * (0.02 + 0.008 * clampi(blast, 1, 12)) * 2.0
-	var mat := ShaderMaterial.new()
-	mat.shader = _ring_shader
-	mat.set_shader_parameter("progress", 0.0)   # an unset uniform cannot be tweened
-	var ring := MeshInstance3D.new()
-	ring.mesh = plane
-	ring.material_override = mat
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(ring)
-	ring.global_position = ground + Vector3.UP * 0.003
-	var tw := ring.create_tween()
-	tw.tween_property(mat, "shader_parameter/progress", 1.0, 0.35).set_ease(Tween.EASE_OUT)
-	tw.tween_callback(ring.queue_free)
+	var made := _ground_plane(BLAST_WAVE, _wave_shader, ground, _blast_radius(blast) * 2.0 * WAVE_END_K)
+	_wave_shader = made[2]
+	var tw := (made[0] as Node).create_tween()
+	tw.tween_property(made[1], "shader_parameter/progress", 1.0, WAVE_S)
+	tw.tween_callback((made[0] as Node).queue_free)
 
 
-## Reduce Motion's blast: the ring stands still at 0.65 of its run and fades with the threads.
+## The shell's warning on the ground, RETICLE_S before it lands (not on Low: the caller skips it).
+func _blast_reticle(ground: Vector3, blast: int) -> void:
+	var made := _ground_plane(BLAST_RETICLE, _reticle_shader, ground, _blast_radius(blast) * 2.0 * RETICLE_START_K)
+	_reticle_shader = made[2]
+	var tw := (made[0] as Node).create_tween()
+	tw.tween_property(made[1], "shader_parameter/progress", 1.0, RETICLE_S)
+	tw.tween_callback((made[0] as Node).queue_free)
+
+
 func _static_blast_ring(ground: Vector3, blast: int) -> void:
 	if _ring_shader == null:
 		_ring_shader = Shader.new()
 		_ring_shader.code = BLAST_RING
 	var plane := PlaneMesh.new()
-	plane.size = Vector2.ONE * (0.02 + 0.008 * clampi(blast, 1, 12)) * 2.0
+	plane.size = Vector2.ONE * _blast_radius(blast) * 2.0
 	var mat := ShaderMaterial.new()
 	mat.shader = _ring_shader
 	mat.set_shader_parameter("progress", 0.65)
