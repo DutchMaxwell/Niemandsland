@@ -240,3 +240,36 @@ func test_reduce_motion_draws_static_threads_and_no_lights(timeout := 5000) -> v
 	assert_int(rm_show.get_children().filter(func(c: Node) -> bool: return c is OmniLight3D).size()).is_equal(0)
 	assert_int(rm_show.get_children().filter(func(c: Node) -> bool: return c is VfxRibbonBatch).size()) \
 		.override_failure_message("static thread batch freed after 0.5 s fade").is_equal(0)
+
+
+func test_muzzle_lights_come_from_a_capped_pool_that_frees(timeout := 5000) -> void:
+	var show := _show()
+	for i in 10:
+		show._fire(Vector3(0.0, 0.03, i * 0.08), Vector3(0.3, 0.03, i * 0.08), VolleyCue.Family.BALLISTIC, 200 + i, 2)
+	await get_tree().process_frame
+	var lights := show.get_children().filter(func(c: Node) -> bool: return c is OmniLight3D)
+	assert_int(lights.size()).override_failure_message("pooled ring buffer capped at MAX_LIGHTS").is_equal(ShotScript.MAX_LIGHTS)
+	assert_float((lights[0] as OmniLight3D).omni_range).is_between(ShotScript.LIGHT_RANGE_M * ShotScript.LIGHT_RANGE_END_K, ShotScript.LIGHT_RANGE_M)
+	assert_float(ShotScript.LIGHT_RANGE_M).override_failure_message("muzzle light stays base-local").is_less_equal(0.09)
+	assert_float(ShotScript.LIGHT_ATTENUATION).override_failure_message("metres: a decay above ~0.3 burns the core to white (d^-decay)").is_less_equal(0.3)
+	assert_float(ShotScript.LIGHT_ENERGY).is_between(1.0, 3.0)
+	assert_bool((lights[0] as OmniLight3D).shadow_enabled).is_false()
+	await get_tree().create_timer(2.6).timeout
+	assert_int(show.get_child_count()).override_failure_message("ribbon batch, light pool and bursts all freed").is_equal(0)
+
+
+func test_the_flash_eases_out_without_a_cut() -> void:
+	assert_float(ShotScript.light_curve(0.0)).is_equal(1.0)
+	assert_float(ShotScript.light_curve(1.0)).is_equal(0.0)
+	var prev := 1.0
+	for i in range(1, 21):
+		var e: float = ShotScript.light_curve(i / 20.0)
+		assert_float(e).override_failure_message("never rises again").is_less_equal(prev)
+		prev = e
+	assert_float(ShotScript.light_curve(0.95)).override_failure_message("a soft tail, no step at the end").is_less(0.02)
+
+
+func test_low_preset_lights_nothing() -> void:
+	var low_show := _show()
+	low_show._fire(Vector3(0, 0.03, 0), Vector3(0.3, 0.03, 0), VolleyCue.Family.BALLISTIC, 11, 1)
+	assert_int(low_show.get_children().filter(func(c: Node) -> bool: return c is OmniLight3D).size()).is_equal(0)
