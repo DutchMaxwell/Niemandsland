@@ -40,8 +40,7 @@ func build(layout: Dictionary, board: Node) -> void:
 
 ## Low and below: no life; reduce-motion: it stands still.
 func apply_settings() -> void:
-	var tree := Engine.get_main_loop() as SceneTree
-	var gs: Node = tree.root.get_node_or_null("GraphicsSettings") if tree != null else null
+	var gs := BoardgenKit.graphics()
 	var on: bool = gs == null or int(gs.current_preset) >= 2
 	visible = on
 	_motion = on and not pinned and (gs == null or not bool(gs.reduce_motion))

@@ -97,26 +97,42 @@ static func theme_from_env() -> String:
 
 
 ## The setup preview's board (TablePreviewStage, through main.preview_board): waits until the `kit_theme` kit is cached
-## or not used, then lays `layout` on `table`. Null when `is_current` turns false or the kit is still missing after
-## `timeout_s`.
+## or not used, builds `layout` on a worker thread (the town's dressing takes tens of seconds) while the main thread
+## keeps running, then lays it on `table`. Null when `is_current` turns false or the kit is still missing after
+## `timeout_s`; a build that went stale is freed when its task ends (this static outlives the preview's stage).
 static func preview(table: Node, layout: Dictionary, kit_theme: String, is_current: Callable, timeout_s: float) -> BoardgenGreybox:
 	var deadline := Time.get_ticks_msec() + int(timeout_s * 1000.0)
 	while str(BoardgenKit.wait_state(table, kit_theme).get("state", "")) == "waiting":
 		await (Engine.get_main_loop() as SceneTree).process_frame
 		if not is_current.call() or Time.get_ticks_msec() > deadline or not is_instance_valid(table):
 			return null
-	return attach(table, layout)
+	BoardgenKit.graphics()   # found on the main thread, for the build on the worker thread
+	var node := BoardgenGreybox.new()
+	var task := WorkerThreadPool.add_task(node.build.bind(layout), false, "setup preview board")
+	while not WorkerThreadPool.is_task_completed(task):
+		await (Engine.get_main_loop() as SceneTree).process_frame
+	WorkerThreadPool.wait_for_task_completion(task)
+	if not is_current.call() or not is_instance_valid(table):
+		node.free()
+		return null
+	return attach_built(table, node)
 
 
 static func attach(table: Node, layout: Dictionary, dress: BoardgenDress = null) -> BoardgenGreybox:
 	var node := BoardgenGreybox.new()
+	node.build(layout, dress)
+	return attach_built(table, node)
+
+
+## Lays the board `node`, already built (on a worker thread too: the setup preview), on `table`.
+static func attach_built(table: Node, node: BoardgenGreybox) -> BoardgenGreybox:
 	node.name = "BoardgenGreybox"
 	node.add_to_group(TABLE_OVERLAY_GROUP)
-	node.build(layout, dress)
 	if node.layout_theme == BoardgenTheme.DEEPWORKS:   # an undercity: no meadow round it (the town keeps the landscape as distant land)
 		node.add_to_group(HIDES_LANDSCAPE_GROUP)
 	if node.layout_theme == BoardgenTheme.RUIN_TOWN:   # the gaming table round the town instead of the void (texture plan step 8)
 		node.add_to_group(HIDES_WORLD_GROUP)   # the table round the town, no land beyond it
+		var layout := node._layout
 		var feet: Variant = table.get("table_size")
 		var surround := BoardgenSurround.make(layout, feet if feet is Vector2 else Vector2(layout["nx"], layout["nz"]) * float(layout["cell_in"]) / 12.0)
 		node.add_child(surround)
@@ -402,15 +418,12 @@ func build(layout: Dictionary, dress: BoardgenDress = null) -> void:
 		add_child(fill)
 	_anchor()
 	_layout = layout
-	var settings := _settings()
-	if settings != null:
-		settings.board_mist_changed.connect(refresh_atmosphere)
-	refresh_atmosphere()
+	refresh_atmosphere()   # (the mist setting is followed from _ready: a build may run on a worker thread)
 
 
 ## The GraphicsSettings autoload by path (a script compiled before the autoloads exist cannot name it).
 static func _settings() -> Node:
-	return (Engine.get_main_loop() as SceneTree).root.get_node_or_null("GraphicsSettings")
+	return BoardgenKit.graphics()
 
 
 ## The low ground mist and the vent steam (GraphicsSettings.board_mist_enabled): built while the setting is on, freed at once when it goes off.
@@ -486,6 +499,8 @@ func _ready() -> void:
 	var graphics := get_node_or_null("/root/GraphicsSettings")
 	if graphics != null:
 		graphics.settings_applied.connect(_on_settings_applied)
+		if not graphics.board_mist_changed.is_connected(refresh_atmosphere):
+			graphics.board_mist_changed.connect(refresh_atmosphere)
 	_apply_detail()
 	_attach_surfaces()
 	_frame_view(true)
