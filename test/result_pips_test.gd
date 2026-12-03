@@ -176,3 +176,33 @@ func test_wound_colour_is_distinct_and_rings_sit_outside_the_base() -> void:
 	var k_ring_r := float((k_pip.material_override as ShaderMaterial).get_shader_parameter("ring_radius"))
 	assert_float(w_ring_r * 0.76).override_failure_message("wound arc sits outside the model base disc").is_greater(base_r)
 	assert_float(k_ring_r * 0.76).override_failure_message("kill ring sits outside the model base disc").is_greater(base_r)
+
+
+func test_nearby_marks_coalesce_into_one_unit_badge_that_frees(timeout := 5000) -> void:
+	var motion_before: bool = GraphicsSettings.reduce_motion
+	GraphicsSettings.reduce_motion = false
+	var p = _pips()
+	var pip1: MeshInstance3D = p.mark_model(ResultPipsScript.Kind.WOUND, _model_at(Vector3(0.2, 0.0, 0.1)), 2)
+	var pip2: MeshInstance3D = p.mark(ResultPipsScript.Kind.SAVE, Vector3(0.24, 0.03, 0.1), 1)
+	var visible_badges := [pip1.get_node("UnitDeltaBadge"), pip2.get_node("UnitDeltaBadge")].filter(func(b: Node) -> bool: return (b as Node3D).visible)
+	assert_int(visible_badges.size()).override_failure_message("coalesced to 1 unit delta badge").is_equal(1)
+	assert_str((visible_badges[0] as Label3D).text).contains("-2 WOUNDS").contains("SAVED x1")
+	var k_pip: MeshInstance3D = p.mark_model(ResultPipsScript.Kind.KILL, _model_at(Vector3(0.9, 0.0, 0.9)), 1)
+	assert_str((k_pip.get_node("UnitDeltaBadge") as Label3D).text).override_failure_message("a far mark gets its own badge").is_equal("1 KILLED")
+	await get_tree().create_timer(ResultPipsScript.LIFE_S + 0.25).timeout
+	GraphicsSettings.reduce_motion = motion_before
+	assert_int(p.get_child_count()).override_failure_message("pips and badges freed with no orphans").is_equal(0)
+
+
+func test_reduce_motion_keeps_the_badge_still(timeout := 5000) -> void:
+	var motion_before: bool = GraphicsSettings.reduce_motion
+	var preset_before: int = GraphicsSettings.current_preset
+	GraphicsSettings.reduce_motion = true
+	GraphicsSettings.current_preset = GraphicsSettings.QualityPreset.HIGH
+	var pip: MeshInstance3D = _pips().mark_model(ResultPipsScript.Kind.WOUND, _model_at(Vector3(0.4, 0.0, 0.0)), 3)
+	var badge := pip.get_node("UnitDeltaBadge") as Label3D
+	var y0 := badge.position.y
+	await get_tree().create_timer(0.25).timeout
+	GraphicsSettings.reduce_motion = motion_before
+	GraphicsSettings.current_preset = preset_before
+	assert_float(badge.position.y).override_failure_message("static badge does not rise").is_equal_approx(y0, 1e-6)
