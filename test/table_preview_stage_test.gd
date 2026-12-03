@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## One render of the setup preview (docs/specs/setup-preview-render.md, ticket 2): the stage is the scene contract the
-## biome presentation reads, and its picture keeps the table's shape.
+## biome presentation reads, it is freed after its frame, and headless it makes no picture.
 ## Red before the ticket: there is no res://scripts/table_preview_stage.gd.
 
 const SCRIPT := "res://scripts/table_preview_stage.gd"
@@ -25,6 +25,17 @@ func test_the_picture_keeps_the_tables_shape_at_1024_px() -> void:
 		return
 	assert_that(stage.call("pixels", Vector2(6, 4))).is_equal(Vector2i(1024, 683))
 	assert_that(stage.call("pixels", Vector2(4, 4))).is_equal(Vector2i(1024, 1024))
+
+
+func test_headless_there_is_no_picture_and_no_stage_left() -> void:
+	var stage := _stage_script()
+	if stage == null:
+		return
+	var host: Node = auto_free(Node.new())
+	add_child(host)
+	var picture: Variant = await stage.call("render", host, _empty_layout(), func() -> bool: return true)
+	assert_object(picture).is_null()
+	assert_int(host.get_child_count()).is_equal(0)
 
 
 func test_the_stage_holds_every_node_the_biome_look_reads() -> void:

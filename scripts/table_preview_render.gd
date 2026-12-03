@@ -33,6 +33,18 @@ var _builds_started := 0
 var _failed := {}                 # keys whose build gave no picture: not built again, logged once
 
 
+func _ready() -> void:
+	if not builder.is_valid() and DisplayServer.get_name() != "headless":
+		builder = _stage_picture
+
+
+## The default builder: the stage's render of an editor layout; a generated board has none yet (its placeholder stays).
+func _stage_picture(spec: Dictionary, is_current: Callable) -> Texture2D:
+	if str(spec.get("way", "")) == "board":
+		return null
+	return await TablePreviewStage.render(self, spec, is_current)
+
+
 ## The cache key of `spec` (`{way, feet, biome, cells, walls, objects, rotation, board}`). Pure.
 static func key_of(spec: Dictionary) -> String:
 	var parts: Array = [RENDER_VERSION]
