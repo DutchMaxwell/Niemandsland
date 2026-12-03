@@ -20917,6 +20917,8 @@ func _sync_state_to_peer(peer_id: int) -> void:
 	# #673 co-op: late joiners adopt the host's (broadcast-synced) AI-slot designation on join.
 	state["solo_ai_slots"] = ai_slots_sync_payload(solo_ai_slots)
 	state["turn_state"] = _hotseat_side_on_turn()   # 3.3a: the token rides the full-state push
+	if _roll_off != null and not _roll_off.result.is_empty() and opr_army_manager.is_deployment_phase():
+		state["roll_off"] = _roll_off.result   # a late or rejoining guest sees the dice and the winner, not the button
 	var obj_count = state.get("objects", []).size()
 	var unit_count = state.get("game_units", []).size()
 	print("[StateSync] Sending state to peer %d: %d objects, %d game_units" % [peer_id, obj_count, unit_count])
@@ -21065,6 +21067,10 @@ func _rpc_sync_game_state(state: Dictionary) -> void:
 	# happens after any import, so the @rpc broadcast was missed — this is the join-time catch-up).
 	if state.get("solo_ai_slots") is Array:
 		_rpc_sync_ai_slots(state["solo_ai_slots"])
+	# The deployment roll-off rides the push (after the phase above, whose change resets it): the same checked door
+	# as the host's live result frame, so the guest shows the host's dice and its button names the winner.
+	if state.get("roll_off") is Dictionary:
+		_roll_off_wire().on_command(DeploymentRollOff.CMD_RESULT, state["roll_off"], 1)
 	# plan 1.4: a plain join clamps to Manual locally (the host clamped the newcomer already). A rejoin
 	# is the exception: the host re-sends the agreed level right after this push, and that restore may
 	# have landed while this async sync was rebuilding (#1873) — then the tail must not undo it.
