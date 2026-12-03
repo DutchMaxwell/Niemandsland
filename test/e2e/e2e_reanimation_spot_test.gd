@@ -19,9 +19,9 @@ func before_test() -> void:
 	_main = _runner.scene()
 	await _runner.simulate_frames(4)
 	_main.solo_ai_slots = {2: true}
-	_main._ensure_solo_controller()
+	SoloHarness.controller(_main)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
-	_main._solo_batch = true
+	SoloHarness.instant(_main)
 
 
 func after_test() -> void:
@@ -65,7 +65,7 @@ func test_a_revive_never_lands_in_a_container() -> void:
 		var d := Vector2(p.x, p.z).length()
 		return int(TerrainRules.TerrainType.CONTAINER) if d > 0.025 and d < 0.08 else int(TerrainRules.TerrainType.NONE)
 	var u := _pair(Vector2.ZERO, Vector2(0.3, 0.0))
-	await _main._solo_resolve_reanimation(u, 1, 5, 1)
+	await ReviveHarness.resolve(_main, u, 1, 5, 1)
 	assert_bool((u.models[1] as ModelInstance).is_alive) \
 		.override_failure_message("restored into the container at %s:\n%s" % [str(_xz(u.models[1])), _log_text()]) \
 		.is_false()
@@ -77,18 +77,18 @@ func test_the_ring_starts_at_anchor_zero_plus_x_and_ignores_the_fell_spot() -> v
 	# Planted control (no container): the casualty fell on a legal, coherent spot, 50 mm south of the anchor. The
 	# placer must NOT stand it there any more: anchor 0, base gap 2 mm, heading +X.
 	var u := _pair(Vector2.ZERO, Vector2(0.0, 0.05))
-	await _main._solo_resolve_reanimation(u, 1, 5, 1)
+	await ReviveHarness.resolve(_main, u, 1, 5, 1)
 	assert_bool((u.models[1] as ModelInstance).is_alive).is_true()
-	var r: float = _main._solo_base_radius(u.models[1])
+	var r: float = ReviveHarness.base_radius(_main, u.models[1])
 	assert_vector(_xz(u.models[1])).is_equal_approx(Vector2(2.0 * r + 0.002, 0.0), Vector2(0.0005, 0.0005))
 
 
 func test_a_revive_never_leaves_the_table() -> void:
 	var half: Vector2 = _main.solo_controller._table_half_extents()
 	var u := _pair(Vector2(half.x - 0.02, 0.0), Vector2(0.0, 0.0))
-	await _main._solo_resolve_reanimation(u, 1, 5, 1)
+	await ReviveHarness.resolve(_main, u, 1, 5, 1)
 	assert_bool((u.models[1] as ModelInstance).is_alive).is_true()
-	var r: float = _main._solo_base_radius(u.models[1])
+	var r: float = ReviveHarness.base_radius(_main, u.models[1])
 	assert_float(absf(_xz(u.models[1]).x) + r) \
 		.override_failure_message("the base hangs over the table edge at %s" % str(_xz(u.models[1]))) \
 		.is_less_equal(half.x)
@@ -117,7 +117,7 @@ func _rolls() -> int:
 
 func test_a_joined_hero_without_the_rule_stops_the_roll() -> void:
 	var host := _host_and_hero(["Hero"])
-	await _main._solo_try_reanimation(host)
+	await ReviveHarness.try_at_activation(_main, host)
 	assert_int(_rolls()).override_failure_message("rolled for a unit whose joined hero lacks the rule:\n%s" % _log_text()) \
 		.is_equal(0)
 	assert_str(_log_text()).override_failure_message("every applied rule logs").contains(
@@ -126,7 +126,7 @@ func test_a_joined_hero_without_the_rule_stops_the_roll() -> void:
 
 func test_a_joined_hero_with_the_rule_lets_the_chain_roll() -> void:
 	var host := _host_and_hero(["Hero", "Reanimation"])
-	await _main._solo_try_reanimation(host)
+	await ReviveHarness.try_at_activation(_main, host)
 	assert_int(_rolls()).override_failure_message("planted: the chain must roll:\n%s" % _log_text()).is_equal(1)
 
 
@@ -135,7 +135,7 @@ func test_a_joined_hero_with_the_rule_lets_the_chain_roll() -> void:
 func test_a_restored_model_stands_on_the_surface() -> void:
 	_main.solo_controller.surface_y_provider = func(_p: Vector2) -> float: return 0.01
 	var u := _pair(Vector2.ZERO, Vector2(0.3, 0.0))
-	await _main._solo_resolve_reanimation(u, 1, 5, 1)
+	await ReviveHarness.resolve(_main, u, 1, 5, 1)
 	assert_bool((u.models[1] as ModelInstance).is_alive).is_true()
 	assert_float((u.models[1] as ModelInstance).node.global_position.y) \
 		.override_failure_message("floating at the anchor's height").is_equal_approx(0.01, 0.0001)
