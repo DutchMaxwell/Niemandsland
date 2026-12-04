@@ -1,0 +1,386 @@
+{
+	"version": 1,
+	"godot_version": "4.6",
+	"base_url": "{cdn}/terrain-source/venues",
+	"models": {
+		"old_military_compressor": {
+			"url": "ec86ca1b04d3de4ff2a465bcdaf22a011438c1fb1512e103d89de0c0342a1800.glb",
+			"sha256": "ec86ca1b04d3de4ff2a465bcdaf22a011438c1fb1512e103d89de0c0342a1800",
+			"size": 1471536,
+			"source": "https://polyhaven.com/a/old_military_compressor",
+			"license": "CC0-1.0",
+			"author": "Brian Speight"
+		},
+		"garden_hose_wall_mounted_01": {
+			"url": "180042225022671713a0adac0011903128235bc8c4754877f693e22133a87dda.glb",
+			"sha256": "180042225022671713a0adac0011903128235bc8c4754877f693e22133a87dda",
+			"size": 343980,
+			"source": "https://polyhaven.com/a/garden_hose_wall_mounted_01",
+			"license": "CC0-1.0",
+			"author": "Kuutti Siitonen"
+		},
+		"metal_jerrycan_green": {
+			"url": "223eebde883adc1d9042fa4b614fea9d5cec5c4b065053e357459771e03f6da1.glb",
+			"sha256": "223eebde883adc1d9042fa4b614fea9d5cec5c4b065053e357459771e03f6da1",
+			"size": 372452,
+			"source": "https://polyhaven.com/a/metal_jerrycan_green",
+			"license": "CC0-1.0",
+			"author": "Ulan Cabanilla"
+		},
+		"industrial_wall_lamp": {
+			"url": "73b3bbba18f2f49d282340a391dd2a3ff495e77f4c7b9e99074192a4e9dcacb7.glb",
+			"sha256": "73b3bbba18f2f49d282340a391dd2a3ff495e77f4c7b9e99074192a4e9dcacb7",
+			"size": 385672,
+			"source": "https://polyhaven.com/a/industrial_wall_lamp",
+			"license": "CC0-1.0",
+			"author": "Kuutti Siitonen"
+		},
+		"treasure_chest": {
+			"url": "328e2d02fceaaebdff0c2dd21f6aa87e73c7ee8fc984a26b2a03039378167dba.glb",
+			"sha256": "328e2d02fceaaebdff0c2dd21f6aa87e73c7ee8fc984a26b2a03039378167dba",
+			"size": 1253556,
+			"source": "https://polyhaven.com/a/treasure_chest",
+			"license": "CC0-1.0",
+			"author": "Rico Cilliers"
+		},
+		"wine_barrel_01": {
+			"url": "b6a66cd15721be6ec7b76e82b7ef2b536a754affcd55d3f0bca40bb728b134b7.glb",
+			"sha256": "b6a66cd15721be6ec7b76e82b7ef2b536a754affcd55d3f0bca40bb728b134b7",
+			"size": 646880,
+			"source": "https://polyhaven.com/a/wine_barrel_01",
+			"license": "CC0-1.0",
+			"author": "James Ray Cock"
+		},
+		"wooden_bucket_01": {
+			"url": "60ece453ad452e65bc8fe41b3bd8158faeed43378e9980a1602af4b72d4ea5e7.glb",
+			"sha256": "60ece453ad452e65bc8fe41b3bd8158faeed43378e9980a1602af4b72d4ea5e7",
+			"size": 346736,
+			"source": "https://polyhaven.com/a/wooden_bucket_01",
+			"license": "CC0-1.0",
+			"author": "James Ray Cock"
+		},
+		"wooden_stool_01": {
+			"url": "d2a69a2eba87780d895a815710df75667a7a1a01b14e7a64bcdc6efd5b20d29c.glb",
+			"sha256": "d2a69a2eba87780d895a815710df75667a7a1a01b14e7a64bcdc6efd5b20d29c",
+			"size": 361460,
+			"source": "https://polyhaven.com/a/wooden_stool_01",
+			"license": "CC0-1.0",
+			"author": "Kuutti Siitonen"
+		},
+		"brass_goblets": {
+			"url": "481e598689a4b35e080b416f0756d501ce93c6ff27423b762a5485b43883def5.glb",
+			"sha256": "481e598689a4b35e080b416f0756d501ce93c6ff27423b762a5485b43883def5",
+			"size": 433424,
+			"source": "https://polyhaven.com/a/brass_goblets",
+			"license": "CC0-1.0",
+			"author": "Tina"
+		},
+		"wooden_candlestick": {
+			"url": "79fa9becc6d21641a1da42146595d5c935979a8ff3b6d22297d2370c614c9dc2.glb",
+			"sha256": "79fa9becc6d21641a1da42146595d5c935979a8ff3b6d22297d2370c614c9dc2",
+			"size": 382808,
+			"source": "https://polyhaven.com/a/wooden_candlestick",
+			"license": "CC0-1.0",
+			"author": "Josh Dean"
+		},
+		"wooden_lantern_01": {
+			"url": "889152a8d56d397645d4bf364656191e2d984c4ac88720517e7deb59169db3ec.glb",
+			"sha256": "889152a8d56d397645d4bf364656191e2d984c4ac88720517e7deb59169db3ec",
+			"size": 383116,
+			"source": "https://polyhaven.com/a/wooden_lantern_01",
+			"license": "CC0-1.0",
+			"author": "James Ray Cock"
+		},
+		"wicker_basket_02": {
+			"url": "6745e065ee43a1e008f2176a80735d5d92c5d5c60c2b9428cdb6c036ca842a18.glb",
+			"sha256": "6745e065ee43a1e008f2176a80735d5d92c5d5c60c2b9428cdb6c036ca842a18",
+			"size": 377728,
+			"source": "https://polyhaven.com/a/wicker_basket_02",
+			"license": "CC0-1.0",
+			"author": "Kuutti Siitonen"
+		},
+		"hatchet": {
+			"url": "15539eecfee3bda2c5335bac38b4aff3e121cff5e6c7dada342e7f7b5765f611.glb",
+			"sha256": "15539eecfee3bda2c5335bac38b4aff3e121cff5e6c7dada342e7f7b5765f611",
+			"size": 321372,
+			"source": "https://polyhaven.com/a/hatchet",
+			"license": "CC0-1.0",
+			"author": "James Ray Cock / Ulan Cabanilla"
+		}
+	},
+	"sets": {
+		"rusty_metal_02": {
+			"tile_in": 78.74,
+			"source": "polyhaven:rusty_metal_02",
+			"license": "CC0-1.0",
+			"px": 1024,
+			"albedo": {
+				"url": "9695a49daba83f4d69050ed7bb1874f83ce2f19a446a1048c37aa6f39fc11ebb.ctex",
+				"sha256": "9695a49daba83f4d69050ed7bb1874f83ce2f19a446a1048c37aa6f39fc11ebb",
+				"size": 1398180
+			},
+			"normal": {
+				"url": "3cc5fe7dbdc94380b0e1f2d00223a4e2e43edf975377fb787e290be2d07b514c.ctex",
+				"sha256": "3cc5fe7dbdc94380b0e1f2d00223a4e2e43edf975377fb787e290be2d07b514c",
+				"size": 1398180
+			},
+			"orm": {
+				"url": "5b49c6e09056214868b4fdd1510965423eda438793ddbc84cae847f0c6b9e37b.ctex",
+				"sha256": "5b49c6e09056214868b4fdd1510965423eda438793ddbc84cae847f0c6b9e37b",
+				"size": 349604
+			}
+		},
+		"metal_plate_02": {
+			"tile_in": 78.74,
+			"source": "polyhaven:metal_plate_02",
+			"license": "CC0-1.0",
+			"px": 1024,
+			"albedo": {
+				"url": "e6b46847db826c3ff59dd11e4e7d481a3a357e48462b2114b0973fa25da51e75.ctex",
+				"sha256": "e6b46847db826c3ff59dd11e4e7d481a3a357e48462b2114b0973fa25da51e75",
+				"size": 1398180
+			},
+			"normal": {
+				"url": "24e4064377a75a4442813c65b97cf4529a2e9d7021c683fa3edcccc9249c2d95.ctex",
+				"sha256": "24e4064377a75a4442813c65b97cf4529a2e9d7021c683fa3edcccc9249c2d95",
+				"size": 1398180
+			},
+			"orm": {
+				"url": "7b25ec62508951c3e2f230c003ab750f8f217e8b19801a6dee2f34aae88c5c3e.ctex",
+				"sha256": "7b25ec62508951c3e2f230c003ab750f8f217e8b19801a6dee2f34aae88c5c3e",
+				"size": 349604
+			}
+		},
+		"damaged_concrete_floor_02": {
+			"tile_in": 118.11,
+			"source": "polyhaven:damaged_concrete_floor_02",
+			"license": "CC0-1.0",
+			"px": 1024,
+			"albedo": {
+				"url": "7e033f0de09059226d5218d8b0ded197ff5245ae76f844e04b93e10ddf3f448e.ctex",
+				"sha256": "7e033f0de09059226d5218d8b0ded197ff5245ae76f844e04b93e10ddf3f448e",
+				"size": 1398180
+			},
+			"normal": {
+				"url": "6cb78ab6ef2795d803beb127e1ee0ed2a3aa90c9befb357c0547c0f61830a29a.ctex",
+				"sha256": "6cb78ab6ef2795d803beb127e1ee0ed2a3aa90c9befb357c0547c0f61830a29a",
+				"size": 1398180
+			},
+			"orm": {
+				"url": "b42ddaa1863f98b49a1525eba0359116b0cbdc76f25b2f0cf6936f22d7cba5de.ctex",
+				"sha256": "b42ddaa1863f98b49a1525eba0359116b0cbdc76f25b2f0cf6936f22d7cba5de",
+				"size": 349604
+			}
+		},
+		"metal_grate_rusty": {
+			"tile_in": 39.37,
+			"source": "polyhaven:metal_grate_rusty",
+			"license": "CC0-1.0",
+			"px": 1024,
+			"albedo": {
+				"url": "af614d4c4ff39ee62a2dd48e2f1faa9709f8337ea24c78ee418bd4f02e4d8196.ctex",
+				"sha256": "af614d4c4ff39ee62a2dd48e2f1faa9709f8337ea24c78ee418bd4f02e4d8196",
+				"size": 1398180
+			},
+			"normal": {
+				"url": "537b7bbd7d96729e9da2c4679996de1b943f2e8110ea9c5d7ebead2e96685c38.ctex",
+				"sha256": "537b7bbd7d96729e9da2c4679996de1b943f2e8110ea9c5d7ebead2e96685c38",
+				"size": 1398180
+			},
+			"orm": {
+				"url": "a13e048957a80beff566581c60dbffdc4cae9fcb44040e077b5475889bc55d54.ctex",
+				"sha256": "a13e048957a80beff566581c60dbffdc4cae9fcb44040e077b5475889bc55d54",
+				"size": 349604
+			}
+		},
+		"medieval_wall_02": {
+			"tile_in": 137.8,
+			"source": "polyhaven:medieval_wall_02",
+			"license": "CC0-1.0",
+			"px": 1024,
+			"albedo": {
+				"url": "a8d975a2d729201126229853fbe5d4f3878edde0d8776762b27da1ef05f08b4f.ctex",
+				"sha256": "a8d975a2d729201126229853fbe5d4f3878edde0d8776762b27da1ef05f08b4f",
+				"size": 1398180
+			},
+			"normal": {
+				"url": "1fabb52471fa7eecfb238f90e0a635d3c376373ff404aa3df547a5124c8748ac.ctex",
+				"sha256": "1fabb52471fa7eecfb238f90e0a635d3c376373ff404aa3df547a5124c8748ac",
+				"size": 1398180
+			},
+			"orm": {
+				"url": "07b4e8b8ed1fade4c3ca8167c77eda7c7e5cc70c4cc39e0717c047204587c5f4.ctex",
+				"sha256": "07b4e8b8ed1fade4c3ca8167c77eda7c7e5cc70c4cc39e0717c047204587c5f4",
+				"size": 349604
+			}
+		},
+		"medieval_blocks_03": {
+			"tile_in": 78.74,
+			"source": "polyhaven:medieval_blocks_03",
+			"license": "CC0-1.0",
+			"px": 1024,
+			"albedo": {
+				"url": "310f848aa0b6ff6144736464a465955635bed0647e31aaf3b6ef95e1a5a8551b.ctex",
+				"sha256": "310f848aa0b6ff6144736464a465955635bed0647e31aaf3b6ef95e1a5a8551b",
+				"size": 1398180
+			},
+			"normal": {
+				"url": "2ced48e9cc261041b419a5e57a94b04630b15a9120500f10b8b369041b08ee78.ctex",
+				"sha256": "2ced48e9cc261041b419a5e57a94b04630b15a9120500f10b8b369041b08ee78",
+				"size": 1398180
+			},
+			"orm": {
+				"url": "3c1e2417a6ef72e6020233eb6720e395637bb654ec43dd53aebada52698ae240.ctex",
+				"sha256": "3c1e2417a6ef72e6020233eb6720e395637bb654ec43dd53aebada52698ae240",
+				"size": 349604
+			}
+		},
+		"plastered_stone_wall": {
+			"tile_in": 98.43,
+			"source": "polyhaven:plastered_stone_wall",
+			"license": "CC0-1.0",
+			"px": 1024,
+			"albedo": {
+				"url": "72c28afb019bb7ce9033fc2b194696fdc7ad4a52f459e1a911c7378e51155b8c.ctex",
+				"sha256": "72c28afb019bb7ce9033fc2b194696fdc7ad4a52f459e1a911c7378e51155b8c",
+				"size": 1398180
+			},
+			"normal": {
+				"url": "a124d0563e8e433279666183624508d721b041d80464d694651e03d53cdcfac0.ctex",
+				"sha256": "a124d0563e8e433279666183624508d721b041d80464d694651e03d53cdcfac0",
+				"size": 1398180
+			},
+			"orm": {
+				"url": "47620140545d0d000dbfbad7a416be7e014f8eb4a97a70ea6acd8989f1aa399b.ctex",
+				"sha256": "47620140545d0d000dbfbad7a416be7e014f8eb4a97a70ea6acd8989f1aa399b",
+				"size": 349604
+			}
+		},
+		"rough_wood": {
+			"tile_in": 19.69,
+			"source": "polyhaven:rough_wood",
+			"license": "CC0-1.0",
+			"px": 1024,
+			"albedo": {
+				"url": "0459240a3d27639ad5ce96f716830f6bd2efbedab33859130a05d63994f20bae.ctex",
+				"sha256": "0459240a3d27639ad5ce96f716830f6bd2efbedab33859130a05d63994f20bae",
+				"size": 1398180
+			},
+			"normal": {
+				"url": "e5d7761ece5641c3c1739300b445f3f2f65cf071019839e0335eba9bb4a76109.ctex",
+				"sha256": "e5d7761ece5641c3c1739300b445f3f2f65cf071019839e0335eba9bb4a76109",
+				"size": 1398180
+			},
+			"orm": {
+				"url": "a16d70f8af3eb99fc820ce7a50aa72d4167da25741f3c14bda1a571400a9cd42.ctex",
+				"sha256": "a16d70f8af3eb99fc820ce7a50aa72d4167da25741f3c14bda1a571400a9cd42",
+				"size": 349604
+			}
+		},
+		"old_wood_floor": {
+			"tile_in": 118.11,
+			"source": "polyhaven:old_wood_floor",
+			"license": "CC0-1.0",
+			"px": 1024,
+			"albedo": {
+				"url": "d4ad6d18e5565667381e8575debf7f5d077c6c36331b129552cd3e56cf9cd914.ctex",
+				"sha256": "d4ad6d18e5565667381e8575debf7f5d077c6c36331b129552cd3e56cf9cd914",
+				"size": 1398180
+			},
+			"normal": {
+				"url": "8ad3db8498170efef44359d30bc24a4a58428409e8d379f9071143c851b577ed.ctex",
+				"sha256": "8ad3db8498170efef44359d30bc24a4a58428409e8d379f9071143c851b577ed",
+				"size": 1398180
+			},
+			"orm": {
+				"url": "574d42a9cd7b8f5701c44593534b6993feaa50c9bcb090e9593c2b0b0cf923b1.ctex",
+				"sha256": "574d42a9cd7b8f5701c44593534b6993feaa50c9bcb090e9593c2b0b0cf923b1",
+				"size": 349604
+			}
+		},
+		"wood_table_worn": {
+			"tile_in": 21.65,
+			"source": "polyhaven:wood_table_worn",
+			"license": "CC0-1.0",
+			"px": 1024,
+			"albedo": {
+				"url": "4466dfd16e1d2781557175bc9d721721e3ee1bbf27768265f4a2e6a4cd4337a8.ctex",
+				"sha256": "4466dfd16e1d2781557175bc9d721721e3ee1bbf27768265f4a2e6a4cd4337a8",
+				"size": 1398180
+			},
+			"normal": {
+				"url": "a0c0d386a6cce52f0a8aa9d076b16483ee3756bf8444e73769421fe702962b89.ctex",
+				"sha256": "a0c0d386a6cce52f0a8aa9d076b16483ee3756bf8444e73769421fe702962b89",
+				"size": 1398180
+			},
+			"orm": {
+				"url": "d9d0d83748e30f85c63a24a03c0730bb9b75c007536401af7b0f7992b49f3c8a.ctex",
+				"sha256": "d9d0d83748e30f85c63a24a03c0730bb9b75c007536401af7b0f7992b49f3c8a",
+				"size": 349604
+			}
+		},
+		"medieval_wood": {
+			"tile_in": 78.74,
+			"source": "polyhaven:medieval_wood",
+			"license": "CC0-1.0",
+			"px": 1024,
+			"albedo": {
+				"url": "fc4212e4fc0a8c5bc6d5c1c5fd537a1f5e21677c5bf1d31de344e4a87c44e2eb.ctex",
+				"sha256": "fc4212e4fc0a8c5bc6d5c1c5fd537a1f5e21677c5bf1d31de344e4a87c44e2eb",
+				"size": 1398180
+			},
+			"normal": {
+				"url": "f6bd681929825cc314bb85d1bf31f9c269fb4496248d0498e16d4d597bcc9bd0.ctex",
+				"sha256": "f6bd681929825cc314bb85d1bf31f9c269fb4496248d0498e16d4d597bcc9bd0",
+				"size": 1398180
+			},
+			"orm": {
+				"url": "d32f899d4a4814d75dc574f924a0582df7d2f7650fbc5494532654a25854ce52.ctex",
+				"sha256": "d32f899d4a4814d75dc574f924a0582df7d2f7650fbc5494532654a25854ce52",
+				"size": 349604
+			}
+		},
+		"hessian_380": {
+			"tile_in": 10.63,
+			"source": "polyhaven:hessian_380",
+			"license": "CC0-1.0",
+			"px": 1024,
+			"albedo": {
+				"url": "a6a9d9d97ba78ffd6eb26420ce00f96635a09754a565777fe00ca6f54c5d34fe.ctex",
+				"sha256": "a6a9d9d97ba78ffd6eb26420ce00f96635a09754a565777fe00ca6f54c5d34fe",
+				"size": 1398180
+			},
+			"normal": {
+				"url": "e31780be1cbae833acd083b4bf5c0e52dab193929b65caf7f7cef3868c5c1de7.ctex",
+				"sha256": "e31780be1cbae833acd083b4bf5c0e52dab193929b65caf7f7cef3868c5c1de7",
+				"size": 1398180
+			},
+			"orm": {
+				"url": "8e51d3394228c8488ee74355d03c14efeb9fc22169d0d79d97feaa1bbf719324.ctex",
+				"sha256": "8e51d3394228c8488ee74355d03c14efeb9fc22169d0d79d97feaa1bbf719324",
+				"size": 349604
+			}
+		},
+		"quatrefoil_jacquard_fabric": {
+			"tile_in": 11.02,
+			"source": "polyhaven:quatrefoil_jacquard_fabric",
+			"license": "CC0-1.0",
+			"px": 1024,
+			"albedo": {
+				"url": "65dc2b7d70a1be86edd3a7b8d018e107263cb2668d6890b4895f98dca6940291.ctex",
+				"sha256": "65dc2b7d70a1be86edd3a7b8d018e107263cb2668d6890b4895f98dca6940291",
+				"size": 1398180
+			},
+			"normal": {
+				"url": "b3e3764efaa087bee682634f8d2535110112189801fceac82484cf991a7ed1af.ctex",
+				"sha256": "b3e3764efaa087bee682634f8d2535110112189801fceac82484cf991a7ed1af",
+				"size": 1398180
+			},
+			"orm": {
+				"url": "b8199340e9e3ea6cb427eb99800194055f15d4449abe7c9fcefeefbfdd693a17.ctex",
+				"sha256": "b8199340e9e3ea6cb427eb99800194055f15d4449abe7c9fcefeefbfdd693a17",
+				"size": 349604
+			}
+		}
+	}
+}

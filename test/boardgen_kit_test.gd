@@ -79,3 +79,41 @@ func test_a_theme_keys_its_own_manifest_cache_and_dev_folder() -> void:
 	assert_str(town.theme_id).is_equal("kitthemetest")
 	assert_bool(town.all_cached(["fixture_town"])).is_true()   # the theme's own dev folder
 	assert_str(deep.local_dir).is_not_equal(DIR)   # the other theme does not see it
+
+
+func test_own_mesh_keeps_the_modules_materials() -> void:
+	DirAccess.make_dir_recursive_absolute(DIR)
+	var holder := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	var own := StandardMaterial3D.new()
+	own.albedo_color = Color(0.3, 0.2, 0.1)
+	box.material = own
+	holder.mesh = box
+	var state := GLTFState.new()
+	var doc := GLTFDocument.new()
+	doc.append_from_scene(holder, state)
+	doc.write_to_filesystem(state, "%s/crate.glb" % DIR)
+	holder.free()
+	var kit := _kit()
+	kit.local_dir = DIR
+	var mesh := kit.own_mesh_or("crate")
+	assert_object(mesh).is_not_null()
+	if mesh == null:
+		return
+	var mat := mesh.surface_get_material(0) as BaseMaterial3D
+	assert_object(mat).override_failure_message("the scan lost its own material").is_not_same(BoardgenKit.material())
+	assert_that(mat.albedo_color if mat != null else Color.WHITE).is_equal(own.albedo_color)
+	assert_object(kit.mesh_or("crate")).override_failure_message("the shared-material path changed").is_not_same(mesh)
+
+
+func test_the_venue_kit_manifest_lists_its_cc0_models_and_sets() -> void:
+	var kit := BoardgenKit.new("venues")
+	add_child(kit)
+	auto_free(kit)
+	assert_bool(kit.has_module("old_military_compressor")).is_true()
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/venues_manifest.json"))
+	for model: String in data["models"]:
+		assert_str(str(data["models"][model].get("license", ""))).override_failure_message("%s without its licence" % model).is_equal("CC0-1.0")
+	for set_name: String in data["sets"]:
+		for map in ["albedo", "normal", "orm"]:
+			assert_bool((data["sets"][set_name] as Dictionary).has(map)).override_failure_message("%s has no %s" % [set_name, map]).is_true()
