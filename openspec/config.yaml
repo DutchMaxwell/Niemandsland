@@ -1,0 +1,23 @@
+schema: spec-driven
+
+# Project context: standing rules for every OpenSpec artifact in this repository.
+# The workflow itself is described in AGENTS.md, "How to work on a change".
+context: |
+  Public open-source repository: every artifact is written in English and contains no personal data
+  (names, e-mail addresses, home paths, machine names), no secrets and no OnePageRules content.
+  Use the words of docs/glossary.md; propose a new glossary term instead of inventing a synonym.
+  Hard-to-reverse decisions are recorded as an ADR in docs/adr/; docs/CODING_STANDARDS.md is binding.
+  Living specs describe what main does today, in terms a player or contributor can observe.
+
+rules:
+  proposal:
+    - State goal, non-goals (out of scope) and which capabilities change.
+  specs:
+    - Every requirement uses SHALL or MUST and has at least one WHEN/THEN scenario.
+    - Describe observable behaviour (what the player sees, look values from the mockup), not code structure.
+  design:
+    - Cover terms (checked against docs/glossary.md), the module structure (deep modules, narrow interface) and risks.
+    - Name the merge risk of each part - two-way door or one-way door - with its blast radius.
+  tasks:
+    - One task is one pull request to main, at most about 120 production lines.
+    - Each task names its dependencies, whether it can run in parallel, and the proof it ends with (a test red on main first, a log, a still).
