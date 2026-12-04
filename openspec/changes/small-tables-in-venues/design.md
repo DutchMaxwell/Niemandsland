@@ -67,6 +67,25 @@ architecture, the materials and the value structure, not every prop.
   per room with a narrow interface: `plan()` (pure: pieces, lights, keep-out data) and `build(parent, kit)`; the camera
   box is data the camera controller reads from the shown venue, nothing more.
 
+## Acceptance set (lead, 04.12., after the maintainer's go)
+
+Six concept images, one per room and camera, kept with the lane's notes (not in this repository). They bind the
+composition, architecture, materials and value structure from that camera. **S1 is the master**: where S2 or S3 shows
+something S1 does not, it stands on a wall or in a corner outside the S1 frame.
+
+| room | S1 start | S2 low | S3 wide |
+|---|---|---|---|
+| foundry vault | `workshop_3` | `workshop3_S2_1` | `workshop3_S3_2` |
+| watchman's inn | `tavern_3` | `tavern3_S2_1` | `tavern3_S3_2` |
+
+- Foundry vault, S3 adds the contamination: a lancet louvre with cold grey-green light and a wash trough on the LEFT
+  wall, drums, a recessed sump grating with a small olive glow, hanging chains. The sump glow stays small and never
+  stands behind the board in any acceptance or guard view.
+- Watchman's inn, S3 adds a moonlit LEFT window over the travel chest, the hearth on the HERO wall's left, the two rear
+  windows, casks on a stillage and an ajar kitchen door with a light sliver at the right; the sliver lights the floor by
+  the door only and never reaches the board. The bench on the near long side in that view is dropped: the players
+  stand there (camera box keep-out).
+
 ## Risks / Trade-offs
 
 - The strongest argument against this plan: an authored, baked room is more work and a new asset path (lightmaps, a
