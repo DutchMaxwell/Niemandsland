@@ -17,9 +17,10 @@ setting at High.
 
 ## 2. Shared skeleton
 
-- [ ] 2.1 Venue skeleton: `kind_for` -> foundry vault / watchman's inn, the room box shell in flat tones, floor at
-  -0.80, `VENUE_LAYER` with the sun, fill and board lanterns skipping it; the hall and square backdrops removed.
-  Proof: the theme and room tests (red on main: `kind_for` says undercity_hall). After 1.1.
+- [x] 2.1 Venue skeleton: `kind_for` -> foundry vault / watchman's inn, the room box shell in flat tones, floor at
+  -0.80, a plain long table; every venue surface unshaded, shadowless and fog-free (no game light reaches the room by
+  construction, so no `VENUE_LAYER` cull masks are needed); the hall and square backdrops removed. Proof: the theme and
+  room tests (red on main: `FOUNDRY_VAULT` does not exist). After 1.1.
 - [ ] 2.2 The long table: 3.40 x 1.60 m top, carrier panel, the rim's frame material, tray supports hidden while a
   venue is shown, a plain stand for a third and fourth tray. Proof: tray and table tests. After 2.1.
 - [ ] 2.3 Camera box: the clamp while a venue is shown, released at Medium or when the board leaves. Proof: a clamp
