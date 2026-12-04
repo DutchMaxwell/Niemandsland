@@ -1,6 +1,6 @@
 class_name BoardgenSettingTown
 extends RefCounted
-## The town square round a ruin-town board's table (BoardgenSetting, docs/specs/skirmish-table-surroundings.md step 5): the town's dressing kit
+## The town square round a ruin-town board's table (BoardgenSetting, openspec/specs/boardgen/table-surroundings/spec.md step 5): the town's dressing kit
 ## at diorama scale - rows of timber and stone houses (fronts, gable ends, tiled roofs, chimneys) on the four sides of the square, lamp posts at
 ## its corners, and far out a town wall with towers. Pure plan + one builder: one MultiMesh per module with the dressing's own materials
 ## (BoardgenDressMaterials), no shadows, no collider. Kit not cached (or Low): the dressing kit's stub boxes of the same modules.

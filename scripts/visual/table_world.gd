@@ -165,7 +165,7 @@ func _build_landscape() -> void:
 	_dress_world_trees(_profile.name)
 
 ## The display plinth a table of `size_m` (metres) stands on: the table and its rim plus a hair, from the table top down to the
-## world floor (-0.34 m). Shared by the battle table's world and the generated boards' settings (docs/specs/skirmish-table-surroundings.md).
+## world floor (-0.34 m). Shared by the battle table's world and the generated boards' settings (openspec/specs/boardgen/table-surroundings/spec.md).
 static func make_plinth(size_m: Vector2, material: Material) -> MeshInstance3D:
 	var plinth := MeshInstance3D.new()
 	var box := BoxMesh.new()

@@ -1,6 +1,6 @@
 class_name BoardgenSetting
 extends Node3D
-## The world round a generated board's table (docs/specs/skirmish-table-surroundings.md): the battle table's world for the small systems.
+## The world round a generated board's table (openspec/specs/boardgen/table-surroundings/spec.md): the battle table's world for the small systems.
 ## A Tiefwerk board stands in an undercity hall, a ruin town on a town square, chosen by the BOARD's theme (never the table biome).
 ## The plinth the table stands on (the battle world's plinth recipe), a floor out to the horizon and the Backdrop root the theme's pieces go under.
 ## Shown at High and Ultra on Forward+ only, as the battle table's world (GraphicsSettings.world_enabled); while shown, the town's plank
