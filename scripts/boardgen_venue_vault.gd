@@ -29,9 +29,7 @@ static func build(room: Node3D, x0: float, x1: float, z0: float, floor_y: float,
 		quad.size = Vector2(bay, CAP_H)
 		web.mesh = quad
 		web.position = Vector3(cx, floor_y + CAP_H * 0.5, z0)
-		var mat := ShaderMaterial.new()
-		mat.shader = preload("res://shaders/venue_vault_web.gdshader")
-		mat.set_shader_parameter("tone", TONE["screen"])
+		var mat := BoardgenVenue.surface(TONE["screen"], "rusty_metal_02", 0.45, preload("res://shaders/venue_vault_web.gdshader"))
 		mat.set_shader_parameter("size_m", quad.size)
 		mat.set_shader_parameter("half_span", half_span)
 		mat.set_shader_parameter("spring_h", SPRING_H)
@@ -40,13 +38,13 @@ static func build(room: Node3D, x0: float, x1: float, z0: float, floor_y: float,
 		web.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		room.add_child(web)
 		ribs.append_array(arch_points(cx, half_span, radius, floor_y + SPRING_H))
-	_box(room, "AlcoveBack", Vector3(x1 - x0, h, 0.2), Vector3((x0 + x1) * 0.5, floor_y + h * 0.5, z0 - DEPTH_M - 0.1), TONE["alcove"])
+	_box(room, "AlcoveBack", Vector3(x1 - x0, h, 0.2), Vector3((x0 + x1) * 0.5, floor_y + h * 0.5, z0 - DEPTH_M - 0.1), TONE["alcove"], "rusty_metal_02")
 	_box(room, "AlcoveFloor", Vector3(x1 - x0, 0.2, DEPTH_M), Vector3((x0 + x1) * 0.5, floor_y - 0.1, z0 - DEPTH_M * 0.5), TONE["alcove"])
 	_box(room, "AlcoveRoof", Vector3(x1 - x0, 0.2, DEPTH_M), Vector3((x0 + x1) * 0.5, floor_y + CAP_H + 0.1, z0 - DEPTH_M * 0.5), TONE["alcove"])
 	for i in BAYS + 1:   # pilasters, full height, standing proud of the screen and running back as the alcoves' side walls
 		var px := x0 + bay * i
-		_box(room, "Pilaster", Vector3(PILASTER_M.x, h, PILASTER_M.y + DEPTH_M), Vector3(px, floor_y + h * 0.5, z0 + PILASTER_M.y * 0.5 - DEPTH_M * 0.5), TONE["rib"])
-	_box(room, "CapBeam", Vector3(x1 - x0, h - CAP_H, PILASTER_M.y), Vector3((x0 + x1) * 0.5, floor_y + (h + CAP_H) * 0.5, z0 + PILASTER_M.y * 0.5), TONE["screen"])
+		_box(room, "Pilaster", Vector3(PILASTER_M.x, h, PILASTER_M.y + DEPTH_M), Vector3(px, floor_y + h * 0.5, z0 + PILASTER_M.y * 0.5 - DEPTH_M * 0.5), TONE["rib"], "rusty_metal_02")
+	_box(room, "CapBeam", Vector3(x1 - x0, h - CAP_H, PILASTER_M.y), Vector3((x0 + x1) * 0.5, floor_y + (h + CAP_H) * 0.5, z0 + PILASTER_M.y * 0.5), TONE["screen"], "rusty_metal_02")
 	_segments(room, "Ribs", ribs, Vector2(RIB_M.x, RIB_M.y), z0 + RIB_M.y * 0.5, TONE["rib"], BoxMesh.new())
 	var pipe := CylinderMesh.new()
 	pipe.top_radius = 0.09
@@ -84,13 +82,8 @@ static func _segments(room: Node3D, node_name: String, points: Array, section: V
 		var basis := Basis(along.normalized().cross(Vector3.BACK), along.normalized(), Vector3.BACK)
 		basis = basis.scaled_local(Vector3(section.x, along.length() + 0.02, section.y)) if mesh is BoxMesh else basis.scaled_local(Vector3(section.x / 0.18, (along.length() + 0.02) / 2.0, section.y / 0.18))
 		items.append({"xf": Transform3D(basis, Vector3((a.x + b.x) * 0.5, (a.y + b.y) * 0.5, z)), "colour": tone})
-	var mmi := BoardgenKit.add_multimesh(room, node_name, mesh, items, false)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = tone
-	mat.disable_fog = true
-	mmi.material_override = mat
+	BoardgenKit.add_multimesh(room, node_name, mesh, items, false).material_override = BoardgenVenue.surface(tone, "rusty_metal_02", 0.5)
 
 
-static func _box(parent: Node3D, box_name: String, size: Vector3, at: Vector3, tone: Color) -> void:
-	BoardgenVenue._box(parent, box_name, size, at, tone)
+static func _box(parent: Node3D, box_name: String, size: Vector3, at: Vector3, tone: Color, set_name := "") -> void:
+	BoardgenVenue._box(parent, box_name, size, at, tone, set_name)

@@ -99,6 +99,7 @@ func _ready() -> void:
 		settings.settings_applied.connect(func(_name: String) -> void: refresh.call_deferred())   # after the table's own frame finish
 	if BoardgenVenue.LOOK.has(kind):
 		add_to_group(BoardgenVenue.GROUP)
+		BoardgenVenue.place(self)
 	refresh()
 
 

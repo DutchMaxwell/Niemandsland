@@ -12,7 +12,7 @@ const TONE := {"iron": Color(0.075, 0.07, 0.065), "coal": Color(0.03, 0.03, 0.03
 
 ## The stations under `room` (venue-local, floor at floor_y, HERO wall at z0); `kit` = BoardgenKit("venues") or null.
 static func build(room: Node3D, floor_y: float, z0: float, kit: BoardgenKit) -> void:
-	_box(room, "SmelterFront", Vector3(1.3, 2.1, 0.35), Vector3(-2.35, floor_y + 1.05, z0 + 0.25), TONE["iron"])
+	_box(room, "SmelterFront", Vector3(1.3, 2.1, 0.35), Vector3(-2.35, floor_y + 1.05, z0 + 0.25), TONE["iron"], "metal_plate_02")
 	var slit := MeshInstance3D.new()
 	slit.name = "SmelterSlit"
 	var strip := BoxMesh.new()
@@ -29,7 +29,7 @@ static func build(room: Node3D, floor_y: float, z0: float, kit: BoardgenKit) -> 
 	slit.material_override = hot
 	slit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	room.add_child(slit)
-	_box(room, "CoalBunker", Vector3(0.55, 0.55, 0.5), Vector3(-1.45, floor_y + 0.275, z0 + 0.35), TONE["iron"])
+	_box(room, "CoalBunker", Vector3(0.55, 0.55, 0.5), Vector3(-1.45, floor_y + 0.275, z0 + 0.35), TONE["iron"], "rusty_metal_02")
 	var lumps: Array = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242
@@ -62,12 +62,15 @@ static func _scan(room: Node3D, kit: BoardgenKit, module: String, size: Vector3,
 	mi.mesh = mesh
 	mi.transform = xf
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for s in mesh.get_surface_count():
+	for s in mesh.get_surface_count():   # its own texture under the room's light (venue_common), darkened to the room's values
 		var own := mesh.surface_get_material(s) as BaseMaterial3D
-		var mat := (own.duplicate() if own != null else StandardMaterial3D.new()) as BaseMaterial3D
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.albedo_color = mat.albedo_color * darken
-		mat.disable_fog = true
+		var tint := own.albedo_color if own != null else Color.WHITE
+		var lin := Color(darken, darken, darken).srgb_to_linear().r / 7.0   # the shader's TEX_GAIN (venue_common) in linear light
+		var mat := BoardgenVenue.surface((tint.srgb_to_linear() * lin).linear_to_srgb(), "", 0.15)
+		if own != null and own.albedo_texture != null:
+			mat.set_shader_parameter("albedo_tex", own.albedo_texture)
+			mat.set_shader_parameter("has_tex", true)
+			mat.set_shader_parameter("tex_uv", true)
 		mi.set_surface_override_material(s, mat)
 	room.add_child(mi)
 
@@ -91,13 +94,9 @@ static func trestles(table: Node3D, floor_y: float, top_y: float, half_x: float,
 	_flat(BoardgenKit.add_multimesh(table, "Trestles", BoxMesh.new(), items, false), TONE["iron"])
 
 
-static func _flat(mmi: MultiMeshInstance3D, tone: Color) -> void:
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = tone
-	mat.disable_fog = true
-	mmi.material_override = mat
+static func _flat(mmi: MultiMeshInstance3D, tone: Color, set_name := "rusty_metal_02") -> void:
+	mmi.material_override = BoardgenVenue.surface(tone, set_name, 0.45)
 
 
-static func _box(parent: Node3D, box_name: String, size: Vector3, at: Vector3, tone: Color) -> void:
-	BoardgenVenue._box(parent, box_name, size, at, tone)
+static func _box(parent: Node3D, box_name: String, size: Vector3, at: Vector3, tone: Color, set_name := "") -> void:
+	BoardgenVenue._box(parent, box_name, size, at, tone, set_name)
