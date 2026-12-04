@@ -60,9 +60,14 @@ static func dress_table(table: Node, kind: String, shown: bool) -> void:
 	rim.albedo_color = LOOK[kind]["rim"]
 	rim.metallic = LOOK[kind]["rim_metal"]
 	rim.roughness = 0.6
-	for child in table.get_children():
+	for child in table.get_children():   # the meta holds when the table re-applies its finish later (table.gd _apply_frame_finish)
 		if child is MeshInstance3D and child.has_meta("graphics_frame_original"):
-			(child as MeshInstance3D).material_override = rim if shown else child.get_meta("graphics_frame_original")
+			if shown:
+				child.set_meta("venue_frame", rim)
+				(child as MeshInstance3D).material_override = rim
+			else:
+				child.remove_meta("venue_frame")
+				(child as MeshInstance3D).material_override = child.get_meta("graphics_frame_original")
 	if not shown and table.has_method("_apply_frame_finish"):
 		table.call("_apply_frame_finish")
 

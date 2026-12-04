@@ -58,11 +58,11 @@ func _refresh(_preset_name := "") -> void:
 	var enabled: bool = graphics.army_tray_dressing_enabled()
 	var venue := _venue()
 	_support.visible = enabled and not (venue != null and BoardgenVenue.on_table(venue.to_local(get_parent().global_position)))
-	var floor_y := venue.global_position.y + BoardgenVenue.FLOOR_Y if venue != null else 0.0
+	var floor_y: float = venue.global_position.y + BoardgenVenue.FLOOR_Y if venue != null else 0.0
 	for i in range(1,5):
 		var leg := _support.get_child(i) as Node3D
 		leg.visible = graphics.world_enabled(graphics.current_preset)
-		var drop := (get_parent().global_position.y - 0.085 - floor_y) if venue != null else 0.25   # beside a venue's table: legs to its floor
+		var drop: float = (get_parent().global_position.y - 0.085 - floor_y) if venue != null else 0.25   # beside a venue's table: legs to its floor
 		leg.scale.y = drop / 0.25
 		leg.position.y = -0.085 - drop * 0.5
 	for mesh: MeshInstance3D in _originals:

@@ -441,6 +441,9 @@ func _make_detail_noise(as_normal: bool) -> NoiseTexture2D:
 func _apply_frame_finish(_preset_name: String = "") -> void:
 	for child in get_children():
 		if child is MeshInstance3D and child.has_meta("graphics_frame_original"):
+			if child.has_meta("venue_frame"):   # a venue's frame while one stands round the table (BoardgenVenue.dress_table)
+				child.material_override = child.get_meta("venue_frame")
+				continue
 			var original: Material = child.get_meta("graphics_frame_original")
 			if GraphicsSettings.current_preset >= GraphicsSettings.QualityPreset.MEDIUM:
 				original = child.get_meta("graphics_frame_reference", original)
