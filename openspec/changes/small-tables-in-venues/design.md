@@ -6,37 +6,82 @@ Today a generated board carries a display-only `TableSetting` (plinth, 60 m floo
 `BoardgenSetting.kind_for(theme)`, shown at High / Ultra on Forward+. The venue replaces what that node builds; the
 gate, the theme choice and the "leaves with the board" rule stay.
 
+The targets are two concept images the maintainer chose on 04.12. (kept with the lane's notes, not in the repo): the
+foundry vault for Firefight and the watchman's inn for Skirmish, both from the start camera, plus a low and a wide view
+of each. Every task compares the game's stills from the same three cameras with them.
+
 ## Goals / Non-Goals
 
-**Goals:** a room at real scale per board theme, a cutaway that keeps every reachable camera useful, room light that
-does not change the board's look, a perf cost within the budget of today's setting.
+**Goals:** two rooms that read like the targets from the three acceptance cameras; the board stays the brightest and
+sharpest thing in every frame; no camera the player can reach leaves the room; the cost stays within today's setting
+budget.
 
-**Non-Goals:** see the proposal's out-of-scope list.
+**Non-Goals:** see the proposal's out-of-scope list. Not a pixel match: the targets set the composition, the
+architecture, the materials and the value structure, not every prop.
+
+## Terms
+
+- **venue**: the room round a small-system table; it replaces "setting" for these boards (glossary entry with the
+  first code task). **foundry vault** and **watchman's inn** are the two venues.
+- **camera box**: the volume the camera is held in while a venue is shown.
+- **S1 / S2 / S3**: the three acceptance cameras (start, low, wide); guard cameras G1 (the player's real start view),
+  G3 (top-down), G7 (low at yaw 0).
 
 ## Decisions
 
-- **Scale.** Board 1.22 x 1.22 m, top at y 0; room floor at -0.80. Workshop 9.2 x 7.2 m, ceiling 3.4 m; tavern
-  10 x 8 m, ceiling 3.0 m, beams 0.26 m below. Hanging lights never over the table.
-- **Camera.** Limits stay (zoom 0.06-25 m, pitch -10 to -80). The capture cameras `start` and `low` lie inside both
-  rooms; `far` lies just beyond the workshop's short wall; hence the dollhouse cutaway: five plane comparisons per
-  frame, only while the venue is visible.
-- **Lighting.** A `VENUE_LAYER`: the sun and model fill skip it, venue lights light only it. No shadow-casting venue
-  light (an omni shadow costs ~0.5-1 ms); 6 small lights are estimated at 0.1-0.3 ms. Venue meshes cast no shadows,
-  GI off.
-- **Assets.** The room shell is procedural; hero props are CC0 models (Poly Haven), packed to GLB (1k, 512 px for
-  small props) and delivered like the board kits through `assets/venue_manifest.json`; a box fallback when not cached.
-- **Terms.** venue = the room round a small-system table; it replaces "setting" for these boards (glossary entry with
-  the first code ticket).
+- **One room box.** Inside x -3.40..+3.40, z -2.70..+3.30 (6.80 x 6.00 m), floor at y -0.80 (the board's top at 0).
+  The HERO wall at z -2.70 is the one behind the board from the start view and carries each target's three stations:
+  warm heart left, calm centre, work or rest station right. The vault rises to about 5 m (the ribs' crown); the inn's
+  beams sit at 2.75 m above the floor.
+- **The table.** Top 3.40 x 1.60 m, surface at y -0.010 (the trays' underside), 7-8 cm thick; a dark carrier panel
+  1.253 m square under the board; the board's rim takes the room's frame material. Vault: riveted iron plates on
+  pointed-arch iron trestles. Inn: oak planks on three trestles. The army trays' own supports hide while a venue is
+  shown; a third or fourth tray gets a plain stand.
+- **Camera box.** x -2.65..+2.65, z -1.90..+2.90, y +0.02..+1.75. While a venue is shown the camera position is pulled
+  back along its view ray into the box (`camera_controller.gd`, one clamp after the transform). The zoom and pitch
+  limits stay. Keep-out: nothing taller than 0.76 m above the floor inside the box's footprint except the table,
+  nothing hanging lower than 2.65 m above the floor over it, no seat on the players' long side.
+- **Cameras.** S1 = yaw 20, pitch -45, zoom 1.638 m; S2 = yaw 20, pitch -12, zoom 0.948 m; S3 = yaw 20, pitch -15,
+  zoom 3.150 m (from the entrance at standing eye height), all with the pivot at the table centre. The capture tool
+  resets the pivot (`_target_position`, `_tilt_pending`) before each aim, lays the board on a fresh 4 x 4 ft table
+  (not the tutorial save) and asserts a 1920 x 1080 frame and the camera position within 1 mm.
+- **Value.** Room median luma 0.40-0.65 of the board's median in S1-S3; the room's brightest areas are its light
+  sources; nothing brighter than the board's 75th percentile within 6 % of the frame round the board's silhouette;
+  the board's signature colours (hazard yellow, marker red, zone blue, container blue-grey) never in the room.
+  Measured on the stills with the board masked (a `setting=off` capture of the same frame).
+- **Light.** The room is lit only by its own sources and the board only by its own: the sun, the model fill and the
+  board's lanterns skip `VENUE_LAYER`, and the room's light never reaches the board. The room light is baked: tiling
+  base colour times a lightmap on a second UV, unshaded; the hearth or smelter glow is a second lightmap layer whose
+  energy pulses slowly. No shadow-casting dynamic light.
+- **Bake path (D-BAKE).** Godot 4.6 cannot bake a `LightmapGI` from a script (no bake method is exposed; checked), so
+  an unattended bake goes through Blender: a Godot tool exports the assembled room (procedural shell and placed
+  models) to glTF, a headless Blender script unwraps a second UV and bakes the lights, and the baked room ships as one
+  GLB plus its lightmaps in the venue kit. Blender is only the baker; the room is authored in the game's code. Until
+  the bake lands (and whenever the kit is not cached) the room shows unbaked with at most six unshadowed lights on
+  `VENUE_LAYER`.
+- **Assets.** Architecture, tables and large furniture are procedural (one material family per room); scans (CC0,
+  Poly Haven) for small worn things (cylinders, compressor, tools, chest, goblets, sacks). Texture sets CC0 (Poly Haven,
+  ambientCG as fallback), mapped at their real size. Delivered through `assets/venue_manifest.json` like the board
+  kits; the lead uploads, the manifest gets the hashes after the upload.
+- **Module structure.** `BoardgenSetting` stays the one entry point (kind, gate, refresh); a venue is one deep module
+  per room with a narrow interface: `plan()` (pure: pieces, lights, keep-out data) and `build(parent, kit)`; the camera
+  box is data the camera controller reads from the shown venue, nothing more.
 
 ## Risks / Trade-offs
 
-- CDN upload of about 45-55 MB raw (20-30 MB packed), done by the lead: one-way door for the bucket's contents, blast
-  radius small (new keys only).
-- The cutaway lets the camera pass through a prop near a wall when panned there: accepted, display only.
+- The strongest argument against this plan: an authored, baked room is more work and a new asset path (lightmaps, a
+  Blender bake step) than a kitbash from code; it is also the only route seen to soft light within +0.5 ms.
+- The vault's pierced iron webs are many small holes: drawn as alpha-scissor cut-outs on flat plates (one material),
+  not as geometry; risk of aliasing at the far ribs (mitigation: mipmapped mask, MSAA at High).
 - Removing the hall and square is a two-way door (git revert), blast radius medium (the look of two game systems).
+- The camera clamp changes how far a player can zoom out on these two boards: two-way door, blast radius small (only
+  while a venue is shown at High / Ultra).
+- CDN upload by the lead: one-way door for the bucket's contents, blast radius small (new keys only).
+- Every room's values are authored against its board's exposure and grade; a later board-look change shifts them.
 
 ## Open Questions
 
-- D1: cap the maximum zoom while a venue is shown (proposal 7 m), or keep 25 m with the dollhouse view. Default: keep.
-- D2: should the lamp over the table also light the board (more mood; the readability gate must be re-run)? Default: no.
-- D3: the CDN upload of the venue kit by the lead (task 2.1).
+- D-BAKE: the Blender bake step as above (default), or a hand bake in the editor by a person, or no bake (unshadowed
+  lights only, the targets' soft shadows not reached).
+- D-STILLS: the side-by-side stills of every task live with the lane's notes; the concept targets are not committed to
+  this public repository. Should the pull requests carry them as images (they would have to be committed or uploaded)?

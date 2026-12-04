@@ -1,20 +1,61 @@
 # Tasks
 
-Each task is one pull request to main, never stacked. Waits for the direction go.
+Each task is one pull request to main, never stacked. Every task that changes the look ends with S1 / S2 / S3 game stills
+beside the concept target, the measured value checks and a perf A/B (ABAB, 3 rounds, quiet laptop) against today's
+setting at High.
 
-## 1. Skeleton
+## 1. Instruments
 
-- [ ] 1.1 Venue skeleton: `kind_for` -> workshop / tavern, the table furniture, the procedural room shell (flat tones), floor at -0.80, the exterior floor, `VENUE_LAYER`, the cutaway; the hall and square backdrops removed. Proof: the theme, room and cutaway tests (red on main: `kind_for` says undercity_hall). Depends on nothing.
+- [ ] 1.1 Capture tool: reset the camera pivot before every aim, lay the board on a fresh 4 x 4 ft table, assert a
+  1920 x 1080 frame and the camera position, cameras S1 / S2 / S3 and G1 / G3 / G7, a `setting=off` board mask, the
+  camera transforms in the manifest; the perf baseline of today's hall and square recorded (ABAB x 3, quiet) before 2.1
+  removes them. Proof: the position assert fails on main's aim, passes after. Depends on nothing;
+  parallel to 1.2.
+- [ ] 1.2 Value checks: a script that reads a capture pair (venue / board-only) and reports the room-vs-board luma
+  ratio, glare, crush, halo and signature-colour checks and writes the side-by-side sheet against a target image.
+  Proof: a synthetic pair that must fail each check. Depends on nothing; parallel to 1.1.
 
-## 2. Kit
+## 2. Shared skeleton
 
-- [ ] 2.1 Venue kit: `assets/venue_manifest.json` and its loader (the board-kit pattern), texture sets on the shell, the packing script and upload list for the lead; the manifest gets its hashes after the lead's upload. Proof: loader tests with a stub cache. After 1.1.
+- [ ] 2.1 Venue skeleton: `kind_for` -> foundry vault / watchman's inn, the room box shell in flat tones, floor at
+  -0.80, `VENUE_LAYER` with the sun, fill and board lanterns skipping it; the hall and square backdrops removed.
+  Proof: the theme and room tests (red on main: `kind_for` says undercity_hall). After 1.1.
+- [ ] 2.2 The long table: 3.40 x 1.60 m top, carrier panel, the rim's frame material, tray supports hidden while a
+  venue is shown, a plain stand for a third and fourth tray. Proof: tray and table tests. After 2.1.
+- [ ] 2.3 Camera box: the clamp while a venue is shown, released at Medium or when the board leaves. Proof: a clamp
+  test (a camera zoomed to 25 m ends inside the box). After 2.1; parallel to 2.2.
 
-## 3. Rooms
+## 3. Venue kit
 
-- [ ] 3.1 Workshop props and lights: the pure seeded plan, the MultiMesh builder, procedural pegboard and benches, box fallback. Proof: props inside the room and outside the free ring; at most 6 lights, none casting shadows. After 1.1; parallel to 3.2.
-- [ ] 3.2 Tavern props and lights: the pure seeded plan, builder, procedural fireplace and counter, box fallback, fire pulse. Proof: as 3.1. After 1.1; parallel to 3.1.
+- [ ] 3.1 `assets/venue_manifest.json` and its loader (the board-kit pattern), texture sets at real size, the packing
+  script and the upload list for the lead (file, source, licence, size); hashes after the lead's upload. Proof: loader
+  tests with a stub cache. After 2.1.
 
-## 4. Acceptance
+## 4. Foundry vault (Firefight)
 
-- [ ] 4.1 Acceptance run: the capture tool's same-run A/B learns the venue, stills at High and Medium (cameras start, low, far), ABAB x 3 perf rows within today's setting budget, no SCRIPT ERROR; archive this change. After 2.1, 3.1, 3.2.
+- [ ] 4.1 Architecture: the three-bay HERO wall of pointed riveted iron ribs with pierced webs (alpha-scissor masks),
+  pilasters, the side walls in the same grammar, the dark centre alcove with its coolant-pipe arch, the cracked dark
+  floor. Proof: keep-out tests, S1-S3 beside the target. After 2.2, 2.3, 3.1.
+- [ ] 4.2 Stations and table: the smelter front with its glowing slit and the coal bunker (left), the compressor,
+  gas cylinders and hose (right), the riveted iron-plate table on pointed-arch trestles, the table-top kit (dice tin,
+  bolts). Proof: S1-S3 beside the target, value checks, perf A/B. After 4.1.
+
+## 5. Watchman's inn (Skirmish)
+
+- [ ] 5.1 Architecture: rubble-stone plinth, smoked half-timbering with plaster, beams, the arched stone hearth nook,
+  the two leaded diamond-pane windows with open shutters and moonlit panes, the plank floor. Proof: keep-out tests,
+  S1-S3 beside the target. After 2.2, 2.3, 3.1; parallel to 4.1.
+- [ ] 5.2 Stations and table: embers and firedogs in the hearth, the travel chest under the windows, the oak settle
+  with cloaks, hat, sacks and herbs, a stool, the heavy plank table on trestles with goblets, cord and cup. Proof:
+  S1-S3 beside the target, value checks, perf A/B. After 5.1.
+
+## 6. Light
+
+- [ ] 6.1 Bake step (D-BAKE): export the assembled room, bake in Blender headless, the baked GLB and lightmaps into the
+  venue kit, unshaded room materials with the pulsing heart layer; unbaked fallback with at most six unshadowed lights.
+  Proof: stills before / after the bake, perf A/B. After 4.2, 5.2.
+
+## 7. Acceptance
+
+- [ ] 7.1 Acceptance run: S1 / S2 / S3 and the guard cameras for both rooms at High and Medium, every value check, ABAB
+  x 3 within the budget, no SCRIPT ERROR; archive this change. After 6.1.
