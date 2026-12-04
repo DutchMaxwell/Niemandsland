@@ -1,0 +1,67 @@
+class_name BoardgenVenue
+extends RefCounted
+## The room a small-system board is played in (openspec/changes/small-tables-in-venues): the foundry vault round a Tiefwerk board, the
+## watchman's inn round a ruin town. Built under a BoardgenSetting (which keeps the theme choice, the High / Ultra gate and the board's
+## lifetime) while the venues switch is on (BoardgenSetting.venues_on). One room box for both (ROOM_MIN..ROOM_MAX inside, the floor FLOOR_Y
+## under the board's top) and the long table that carries the board and both army trays. Every surface is unshaded, shadowless and
+## fog-free: no game light reaches the room (its own light comes baked later) and the room casts nothing on the board. No collider.
+
+const FOUNDRY_VAULT := "foundry_vault"
+const WATCHMANS_INN := "watchmans_inn"
+const FLOOR_Y := -0.80   # a real table: the board's top 0.80 m above the floor
+const ROOM_MIN := Vector2(-3.40, -2.70)   # inside the walls, x and z; the HERO wall at z -2.70 stands behind the board from the start view
+const ROOM_MAX := Vector2(3.40, 3.30)
+const WALL_M := 0.20
+const TABLE_TOP_M := Vector3(3.40, 0.075, 1.60)   # carries the board and both 32 in trays (x +-1.48)
+const TABLE_TOP_Y := -0.010   # the trays' underside
+## Per venue: the ceiling's height over the floor and the flat tones, set against each board's exposure (the town runs at 2.24) so the
+## room's median stays at 0.40-0.65 of the board's (tools/boardgen/venue_checks.py).
+const LOOK := {
+	FOUNDRY_VAULT: {"height": 5.0, "floor": Color(0.075, 0.07, 0.065), "wall": Color(0.1, 0.095, 0.09), "ceiling": Color(0.05, 0.05, 0.05), "table": Color(0.11, 0.105, 0.1)},
+	WATCHMANS_INN: {"height": 3.07, "floor": Color(0.1, 0.073, 0.05), "wall": Color(0.125, 0.098, 0.074), "ceiling": Color(0.06, 0.045, 0.03), "table": Color(0.14, 0.095, 0.06)},
+}
+
+
+## The room of venue `kind` under `node`: Room (floor, ceiling, four walls) and Table.
+static func build(node: Node3D, kind: String) -> void:
+	var room := Node3D.new()
+	room.name = "Room"
+	node.add_child(room)
+	var look: Dictionary = LOOK[kind]
+	var h: float = look["height"]
+	var size := ROOM_MAX - ROOM_MIN
+	var mid := (ROOM_MIN + ROOM_MAX) * 0.5
+	var slab := Vector3(size.x + 2 * WALL_M, WALL_M, size.y + 2 * WALL_M)
+	_box(room, "Floor", slab, Vector3(mid.x, FLOOR_Y - WALL_M * 0.5, mid.y), look["floor"])
+	_box(room, "Ceiling", slab, Vector3(mid.x, FLOOR_Y + h + WALL_M * 0.5, mid.y), look["ceiling"])
+	var y := FLOOR_Y + h * 0.5
+	_box(room, "WallHero", Vector3(size.x, h, WALL_M), Vector3(mid.x, y, ROOM_MIN.y - WALL_M * 0.5), look["wall"])
+	_box(room, "WallEntrance", Vector3(size.x, h, WALL_M), Vector3(mid.x, y, ROOM_MAX.y + WALL_M * 0.5), look["wall"])
+	_box(room, "WallLeft", Vector3(WALL_M, h, size.y), Vector3(ROOM_MIN.x - WALL_M * 0.5, y, mid.y), look["wall"])
+	_box(room, "WallRight", Vector3(WALL_M, h, size.y), Vector3(ROOM_MAX.x + WALL_M * 0.5, y, mid.y), look["wall"])
+	var table := Node3D.new()
+	table.name = "Table"
+	node.add_child(table)
+	var tone: Color = look["table"]
+	_box(table, "Top", TABLE_TOP_M, Vector3(0.0, TABLE_TOP_Y - TABLE_TOP_M.y * 0.5, 0.0), tone)
+	var leg_h := TABLE_TOP_Y - TABLE_TOP_M.y - FLOOR_Y
+	for sx in [-1, 1]:
+		for sz in [-1, 1]:
+			_box(table, "Leg", Vector3(0.1, leg_h, 0.1), Vector3(sx * (TABLE_TOP_M.x * 0.5 - 0.15), FLOOR_Y + leg_h * 0.5, sz * (TABLE_TOP_M.z * 0.5 - 0.12)), tone)
+
+
+## An unshaded, fog-free box of `tone` that casts no shadow.
+static func _box(parent: Node3D, box_name: String, size: Vector3, at: Vector3, tone: Color) -> void:
+	var mesh := MeshInstance3D.new()
+	mesh.name = box_name
+	var box := BoxMesh.new()
+	box.size = size
+	mesh.mesh = box
+	mesh.position = at
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = tone
+	mat.disable_fog = true   # the board's haze is the board's own world, not the room's air
+	mesh.material_override = mat
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mesh, true)

@@ -4,8 +4,10 @@ extends Node3D
 ## A Tiefwerk board stands in an undercity hall, a ruin town on a town square, chosen by the BOARD's theme (never the table biome).
 ## The plinth the table stands on (the battle world's plinth recipe), a floor out to the horizon and the Backdrop root the theme's pieces go under.
 ## Shown at High and Ultra on Forward+ only, as the battle table's world (GraphicsSettings.world_enabled); while shown, the town's plank
-## Surround is hidden (the floor takes its place). DISPLAY ONLY: no collider, no GI, never saved; the board's child, so it leaves with the board.
+## Surround is hidden (the floor takes its place). With the venues switch on (venues_on) the rooms of BoardgenVenue take the hall's and the
+## square's place. DISPLAY ONLY: no collider, no GI, never saved; the board's child, so it leaves with the board.
 
+const VENUES_SETTING := "boardgen/venues"   # project setting, default off: the venues (BoardgenVenue) replace the hall and the square
 const UNDERCITY := "undercity_hall"
 const TOWN := "town_square"
 const FLOOR_Y := -0.34   # the battle world's floor (TableWorld._height at the table)
@@ -20,8 +22,15 @@ const World := preload("res://scripts/visual/table_world.gd")
 var kind := ""
 
 
+## True while the venues are switched on (openspec/changes/small-tables-in-venues; off until its acceptance, the captures and tests turn it on).
+static func venues_on() -> bool:
+	return bool(ProjectSettings.get_setting(VENUES_SETTING, false))
+
+
 ## The setting a board of `theme` (BoardgenTheme) stands in; "" = none (the board keeps today's look).
 static func kind_for(theme: String) -> String:
+	if venues_on():
+		return {BoardgenTheme.DEEPWORKS: BoardgenVenue.FOUNDRY_VAULT, BoardgenTheme.RUIN_TOWN: BoardgenVenue.WATCHMANS_INN}.get(theme, "")
 	return {BoardgenTheme.DEEPWORKS: UNDERCITY, BoardgenTheme.RUIN_TOWN: TOWN}.get(theme, "")
 
 
@@ -38,6 +47,10 @@ static func make(theme: String, table_feet: Vector2, board_seed := 0) -> Boardge
 	var node := BoardgenSetting.new()
 	node.name = "TableSetting"
 	node.kind = k
+	if BoardgenVenue.LOOK.has(k):
+		BoardgenVenue.build(node, k)
+		_no_gi(node)
+		return node
 	var floor_mesh := MeshInstance3D.new()
 	floor_mesh.name = "Floor"
 	var plane := PlaneMesh.new()
@@ -64,6 +77,8 @@ static func make(theme: String, table_feet: Vector2, board_seed := 0) -> Boardge
 
 ## A new plinth under a resized table.
 func fit_table(table_feet: Vector2) -> void:
+	if BoardgenVenue.LOOK.has(kind):
+		return   # the venue's long table does not follow the board's size
 	var old := get_node_or_null("Plinth")
 	if old != null:
 		remove_child(old)
