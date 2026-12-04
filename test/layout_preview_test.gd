@@ -116,7 +116,7 @@ func test_symmetric_objectives_stay_symmetric_and_on_the_board() -> void:
 		assert_bool(board.has_point(p)).override_failure_message("mark %s off board %s" % [p, board]).is_true()
 
 
-## Setup preview render (docs/specs/setup-preview-render.md, ticket 3): the schematic shows until the real table's picture
+## Setup preview render (openspec/specs/table-setup/layout-preview/spec.md, ticket 3): the schematic shows until the real table's picture
 ## is rendered, then the picture with the overlay on it; another layout shows its schematic at once again.
 ## Red before: the preview had no renderer.
 func test_the_render_replaces_the_schematic_once_ready_and_a_new_layout_shows_the_schematic_again() -> void:

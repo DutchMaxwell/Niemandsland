@@ -1,5 +1,5 @@
 extends Node
-## Proof of the setup preview's render (docs/specs/setup-preview-render.md): renders reference tables through
+## Proof of the setup preview's render (openspec/specs/table-setup/layout-preview/spec.md): renders reference tables through
 ## TablePreviewRender and saves one PNG each, with the build time in its log line. Needs a real renderer:
 ##   DISPLAY=:0 godot --path . res://tools/setup_preview_shot.tscn -- <out_dir> [case ...]
 ## Cases: gf_jungle_6x4, aof_grassland_6x4 (auto-generated layouts), tiefwerk_4x4, aofs_town_4x4 (generated boards).

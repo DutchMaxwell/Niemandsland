@@ -1,6 +1,6 @@
 class_name TablePreviewRender
 extends Node
-## The setup preview's picture of the real table (docs/specs/setup-preview-render.md): the cache of the last pictures by
+## The setup preview's picture of the real table (openspec/specs/table-setup/layout-preview/spec.md): the cache of the last pictures by
 ## layout key, and the one build at a time that fills it. A request waits `debounce_s` of quiet before its build starts,
 ## so a run of "Generate again" presses builds once, for the last layout; a newer request makes a running build stale,
 ## and a stale build's picture is dropped. Without a builder (headless, tests) nothing is built and `picture` is null.

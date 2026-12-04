@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## The setup preview's render cache (docs/specs/setup-preview-render.md, ticket 1): the key of a layout, the last six
+## The setup preview's render cache (openspec/specs/table-setup/layout-preview/spec.md, ticket 1): the key of a layout, the last six
 ## pictures, one build at a time after a quiet spell, a stale build dropped, no build without a builder (headless).
 ## Red before the ticket: there is no res://scripts/table_preview_render.gd.
 

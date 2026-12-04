@@ -1,6 +1,6 @@
 class_name TablePreviewStage
 extends Node3D
-## One render of the setup preview (docs/specs/setup-preview-render.md, part of TablePreviewRender): the table of an
+## One render of the setup preview (openspec/specs/table-setup/layout-preview/spec.md, part of TablePreviewRender): the table of an
 ## editor layout built in a SubViewport world of its own - the terrain overlay from the layout's cells, walls and
 ## objects, the biome presentation at the game table's tier and density - drawn once from straight above, then freed.
 ## It is the scene contract the biome presentation reads (MenuBattlefield supplies the same for the menu backdrop):

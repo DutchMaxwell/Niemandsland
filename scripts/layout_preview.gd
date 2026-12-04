@@ -21,7 +21,7 @@ var layout: SetupLayout
 var tagline: Label
 var _board_code := ""   # GEN-18: the generated board the cached `_board_tiers` belong to
 var _board_tiers := {}
-## The real table's picture (docs/specs/setup-preview-render.md): under the overlay once ready, the schematic until then.
+## The real table's picture (openspec/specs/table-setup/layout-preview/spec.md): under the overlay once ready, the schematic until then.
 var renderer: TablePreviewRender
 var shows_render := false   # the last draw showed the render (tests)
 

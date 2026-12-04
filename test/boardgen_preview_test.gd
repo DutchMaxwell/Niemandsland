@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## The setup preview's board (docs/specs/setup-preview-render.md, ticket 5): main.preview_board builds a generated board
+## The setup preview's board (openspec/specs/table-setup/layout-preview/spec.md, ticket 5): main.preview_board builds a generated board
 ## on a worker thread. Red before: there is no BoardgenKit.graphics() and no BoardgenGreybox.attach_built().
 
 

@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## One render of the setup preview (docs/specs/setup-preview-render.md, ticket 2): the stage is the scene contract the
+## One render of the setup preview (openspec/specs/table-setup/layout-preview/spec.md, ticket 2): the stage is the scene contract the
 ## biome presentation reads, it is freed after its frame, and headless it makes no picture.
 ## Red before the ticket: there is no res://scripts/table_preview_stage.gd.
 
