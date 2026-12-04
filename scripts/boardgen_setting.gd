@@ -96,8 +96,16 @@ func fit_table(table_feet: Vector2) -> void:
 func _ready() -> void:
 	var settings := get_node_or_null("/root/GraphicsSettings")
 	if settings != null:
-		settings.settings_applied.connect(func(_name: String) -> void: refresh())
+		settings.settings_applied.connect(func(_name: String) -> void: refresh.call_deferred())   # after the table's own frame finish
+	if BoardgenVenue.LOOK.has(kind):
+		add_to_group(BoardgenVenue.GROUP)
 	refresh()
+
+
+func _exit_tree() -> void:
+	if BoardgenVenue.LOOK.has(kind):
+		_dress(false)
+		get_tree().call_group_flags(SceneTree.GROUP_CALL_DEFERRED, BoardgenVenue.TRAY_GROUP, "_refresh")   # the trays get their own supports back
 
 
 ## Shown or hidden for the current preset; the board's Surround takes the other state.
@@ -108,6 +116,23 @@ func refresh() -> void:
 	var surround := get_parent().get_node_or_null("Surround") as Node3D if get_parent() != null else null
 	if surround != null:
 		surround.visible = not visible
+	if BoardgenVenue.LOOK.has(kind):
+		_dress(visible)
+		if is_inside_tree():
+			get_tree().call_group(BoardgenVenue.TRAY_GROUP, "_refresh")
+
+
+## Where a tray at `at` (global) stands: NAN when it lies on the venue's long table, else the venue floor's global height (the army
+## trays ask this through the group, without naming the venue).
+func tray_floor(at: Vector3) -> float:
+	return NAN if BoardgenVenue.on_table(to_local(at)) else global_position.y + BoardgenVenue.FLOOR_Y
+
+
+## A venue dresses the board's table (the board's parent): the rim in the venue's frame while shown.
+func _dress(shown: bool) -> void:
+	var board := get_parent()
+	if board != null and board.get_parent() != null:
+		BoardgenVenue.dress_table(board.get_parent(), kind, shown)
 
 
 static func _no_gi(node: Node) -> void:

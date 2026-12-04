@@ -21,7 +21,7 @@ setting at High.
   tones, floor at -0.80, a plain long table; every venue surface unshaded, shadowless and fog-free (no game light
   reaches the room by construction, so no `VENUE_LAYER` cull masks are needed). Proof: the switch and room tests (red
   on main: no `BoardgenVenue`). After 1.1.
-- [ ] 2.2 The long table: 3.40 x 1.60 m top, carrier panel, the rim's frame material, tray supports hidden while a
+- [x] 2.2 The long table: 3.40 x 1.60 m top, carrier panel, the rim's frame material, tray supports hidden while a
   venue is shown, a plain stand for a third and fourth tray. Proof: tray and table tests. After 2.1.
 - [ ] 2.3 Camera box: the clamp while a venue is shown, released at Medium or when the board leaves. Proof: a clamp
   test (a camera zoomed to 25 m ends inside the box). After 2.1; parallel to 2.2.

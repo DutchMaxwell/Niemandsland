@@ -195,3 +195,70 @@ func test_the_room_box_holds_the_table_and_the_trays() -> void:
 	assert_float(BoardgenVenue.TABLE_TOP_M.x * 0.5).override_failure_message("the trays (x +-1.477) hang over the table's ends").is_greater(1.477)
 	assert_float(BoardgenVenue.ROOM_MIN.x).is_less(-BoardgenVenue.TABLE_TOP_M.x * 0.5 - 1.0)
 	assert_float(BoardgenVenue.ROOM_MAX.x).is_greater(BoardgenVenue.TABLE_TOP_M.x * 0.5 + 1.0)
+
+
+func test_the_board_lies_on_a_dark_carrier_panel() -> void:
+	_venues(true)
+	var board := _board(str_to_var(FileAccess.get_file_as_string(FIXTURE)))
+	var carrier := board.get_node_or_null("TableSetting/Table/Carrier") as MeshInstance3D
+	assert_object(carrier).override_failure_message("the board sits on the bare table top").is_not_null()
+	if carrier != null:
+		assert_vector((carrier.mesh as BoxMesh).size).is_equal(BoardgenVenue.CARRIER_M)
+		assert_float(carrier.position.y + BoardgenVenue.CARRIER_M.y * 0.5).is_equal_approx(-0.001, 0.0005)
+	board.get_parent().remove_child(board)
+	board.free()
+
+
+func test_the_rim_takes_the_venue_frame_while_shown_and_gives_it_back() -> void:
+	var table: StubTable = auto_free(StubTable.new())
+	add_child(table)
+	var rim := MeshInstance3D.new()
+	var own := StandardMaterial3D.new()
+	rim.set_meta("graphics_frame_original", own)
+	rim.material_override = own
+	table.add_child(rim)
+	BoardgenVenue.dress_table(table, BoardgenVenue.FOUNDRY_VAULT, true)
+	assert_object(rim.material_override).override_failure_message("the rim keeps the table's wood in the vault").is_not_same(own)
+	assert_that((rim.material_override as StandardMaterial3D).albedo_color).is_equal(BoardgenVenue.LOOK[BoardgenVenue.FOUNDRY_VAULT]["rim"])
+	BoardgenVenue.dress_table(table, BoardgenVenue.FOUNDRY_VAULT, false)
+	assert_object(rim.material_override).is_same(own)
+
+
+func _tray(at: Vector3) -> Node3D:
+	var tray: Node3D = auto_free(Node3D.new())
+	tray.add_child(MeshInstance3D.new())
+	add_child(tray)
+	tray.global_position = at
+	var style: Node3D = preload("res://scripts/visual/army_tray_style.gd").new()
+	style.name = "ArmyTrayStyle"
+	tray.add_child(style)
+	style.setup(Vector2(0.8128, 0.8128), Color.RED)
+	return style
+
+
+func test_a_tray_on_the_long_table_drops_its_support_and_one_beside_it_stands_on_the_floor() -> void:
+	_venues(true)
+	var board := _board(str_to_var(FileAccess.get_file_as_string(FIXTURE)))
+	var s := board.get_node("TableSetting") as BoardgenSetting
+	s.visible = true   # (High in the game; the test run's preset may be lower)
+	var on_table := _tray(Vector3(1.07, 0.0, 0.0))   # players 1 and 2: on the table
+	var beside := _tray(Vector3(0.0, 0.0, 1.07))   # players 3 and 4: beside it
+	get_tree().call_group(BoardgenVenue.TRAY_GROUP, "_refresh")
+	assert_bool((on_table.get_node("TraySupport") as Node3D).visible).override_failure_message("a tray on the table on legs of its own").is_false()
+	var leg := beside.get_node("TraySupport").get_child(1) as Node3D
+	assert_float(leg.global_position.y - 0.125 * leg.scale.y).override_failure_message("a tray beside the table on legs in the air").is_equal_approx(BoardgenVenue.FLOOR_Y, 0.002)
+	board.get_parent().remove_child(board)
+	board.free()
+	get_tree().call_group(BoardgenVenue.TRAY_GROUP, "_refresh")
+	assert_float(leg.scale.y).override_failure_message("the venue left, the legs stayed long").is_equal_approx(1.0, 0.001)
+
+
+func test_a_tray_keeps_its_support_without_a_venue() -> void:
+	var board := _board(str_to_var(FileAccess.get_file_as_string(FIXTURE)))   # the switch off: the hall, no venue
+	var style := _tray(Vector3(1.07, 0.0, 0.0))
+	get_tree().call_group(BoardgenVenue.TRAY_GROUP, "_refresh")
+	var leg := style.get_node("TraySupport").get_child(1) as Node3D
+	assert_float(leg.scale.y).is_equal_approx(1.0, 0.001)
+	assert_float(leg.position.y).is_equal_approx(-0.21, 0.001)
+	board.get_parent().remove_child(board)
+	board.free()
