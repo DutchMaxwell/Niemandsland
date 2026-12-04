@@ -12,7 +12,7 @@ const SPRING_H := 2.3   # the arches' springing over the floor
 const CAP_H := 4.55   # the cap beam's underside over the floor
 const RIB_M := Vector2(0.14, 0.3)   # a rib segment's section: thickness, depth
 const SEGMENTS := 14   # per arc
-const TONE := {"screen": Color(0.1, 0.092, 0.085), "rib": Color(0.16, 0.145, 0.13), "alcove": Color(0.032, 0.03, 0.028), "pipe": Color(0.11, 0.07, 0.05)}
+const TONE := {"screen": Color(0.085, 0.078, 0.072), "rib": Color(0.125, 0.115, 0.105), "alcove": Color(0.032, 0.03, 0.028), "pipe": Color(0.11, 0.07, 0.05)}
 
 
 ## The HERO wall of the vault under `room` (the venue's Room), the wall's plane at z = z0, the floor at floor_y, ceiling height h.

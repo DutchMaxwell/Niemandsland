@@ -54,6 +54,12 @@ static func build(node: Node3D, kind: String) -> void:
 	_box(table, "Top", TABLE_TOP_M, Vector3(0.0, TABLE_TOP_Y - TABLE_TOP_M.y * 0.5, 0.0), tone)
 	_box(table, "Carrier", CARRIER_M, Vector3(0.0, TABLE_TOP_Y + CARRIER_M.y * 0.5, 0.0), look["carrier"])
 	var leg_h := TABLE_TOP_Y - TABLE_TOP_M.y - FLOOR_Y
+	if kind == FOUNDRY_VAULT:   # the stations of the vault's bays and the iron table's pointed-arch trestles
+		var kit := BoardgenKit.new("venues")
+		BoardgenVenueVaultStations.build(room, FLOOR_Y, ROOM_MIN.y, kit)
+		kit.free()
+		BoardgenVenueVaultStations.trestles(table, FLOOR_Y, TABLE_TOP_Y - TABLE_TOP_M.y, TABLE_TOP_M.x * 0.5, TABLE_TOP_M.z * 0.5)
+		return
 	for sx in [-1, 1]:
 		for sz in [-1, 1]:
 			_box(table, "Leg", Vector3(0.1, leg_h, 0.1), Vector3(sx * (TABLE_TOP_M.x * 0.5 - 0.15), FLOOR_Y + leg_h * 0.5, sz * (TABLE_TOP_M.z * 0.5 - 0.12)), tone)

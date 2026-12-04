@@ -37,7 +37,7 @@ setting at High.
 - [x] 4.1 Architecture: the three-bay HERO wall of pointed riveted iron ribs with pierced webs (alpha-scissor masks),
   pilasters, the side walls in the same grammar, the dark centre alcove with its coolant-pipe arch, the cracked dark
   floor. Proof: keep-out tests, S1-S3 beside the target. After 2.2, 2.3, 3.1.
-- [ ] 4.2 Stations and table: the smelter front with its glowing slit and the coal bunker (left), the compressor,
+- [x] 4.2 Stations and table: the smelter front with its glowing slit and the coal bunker (left), the compressor,
   gas cylinders and hose (right), the riveted iron-plate table on pointed-arch trestles, the table-top kit (dice tin,
   bolts). Proof: S1-S3 beside the target, value checks, perf A/B. After 4.1.
 
