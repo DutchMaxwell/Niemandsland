@@ -47,7 +47,7 @@ var _rotation_direction: float = 0.0
 
 # Performance: Dirty flag to avoid unnecessary camera updates
 var _transform_dirty: bool = true
-## While a venue stands round the table (BoardgenVenue), the camera stays inside its room: the pivot is held in this box's footprint and the
+## While a venue stands round the table (it sets this box), the camera stays inside its room: the pivot is held in this box's footprint and the
 ## camera pulled in along its view ray to the box (world space). An empty box = no limit beyond the zoom and pitch limits.
 var camera_box := AABB()
 
