@@ -122,6 +122,12 @@ func refresh() -> void:
 			get_tree().call_group(BoardgenVenue.TRAY_GROUP, "_refresh")
 
 
+## Where a tray at `at` (global) stands: NAN when it lies on the venue's long table, else the venue floor's global height (the army
+## trays ask this through the group, without naming the venue).
+func tray_floor(at: Vector3) -> float:
+	return NAN if BoardgenVenue.on_table(to_local(at)) else global_position.y + BoardgenVenue.FLOOR_Y
+
+
 ## A venue dresses the board's table (the board's parent): the rim in the venue's frame while shown.
 func _dress(shown: bool) -> void:
 	var board := get_parent()
