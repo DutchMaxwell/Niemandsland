@@ -51,7 +51,7 @@ static func build(room: Node3D, floor_y: float, z0: float, kit: BoardgenKit) -> 
 
 
 ## A scan of the venue kit standing at `xf` with its own (darkened, unshaded) textures, or a box of its `size` while it is not cached.
-static func _scan(room: Node3D, kit: BoardgenKit, module: String, size: Vector3, xf: Transform3D) -> void:
+static func _scan(room: Node3D, kit: BoardgenKit, module: String, size: Vector3, xf: Transform3D, darken := SCAN_DARKEN) -> void:
 	var mesh := kit.own_mesh_or(module) if kit != null else null
 	if mesh == null:
 		var turned := (xf.basis * size).abs()   # the box of the scan's turned footprint
@@ -66,7 +66,7 @@ static func _scan(room: Node3D, kit: BoardgenKit, module: String, size: Vector3,
 		var own := mesh.surface_get_material(s) as BaseMaterial3D
 		var mat := (own.duplicate() if own != null else StandardMaterial3D.new()) as BaseMaterial3D
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.albedo_color = mat.albedo_color * SCAN_DARKEN
+		mat.albedo_color = mat.albedo_color * darken
 		mat.disable_fog = true
 		mi.set_surface_override_material(s, mat)
 	room.add_child(mi)
