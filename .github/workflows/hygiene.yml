@@ -48,7 +48,7 @@ jobs:
           HITS=$(grep -rIliE "$FORBIDDEN" . --exclude-dir=.git --exclude-dir=.github --exclude=README.md --exclude=PRIVACY_DATA_SHARING.md --exclude=privacy_menu.gd --exclude=startup_menu.gd | wc -l)
           if [ "$HITS" -gt 0 ]; then echo "::error::$HITS file(s) match private forbidden patterns (names withheld)"; exit 1; fi
   openspec:
-    # The living specs and open changes under openspec/ must validate (docs/specs/openspec-adoption.md).
+    # The living specs and open changes under openspec/ must validate (AGENTS.md, "How to work on a change").
     # The CLI is pinned here and nowhere else; an upgrade is its own PR that regenerates .agents/skills/.
     runs-on: ubuntu-latest
     timeout-minutes: 5
