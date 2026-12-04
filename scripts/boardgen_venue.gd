@@ -14,11 +14,14 @@ const ROOM_MAX := Vector2(3.40, 3.30)
 const WALL_M := 0.20
 const TABLE_TOP_M := Vector3(3.40, 0.075, 1.60)   # carries the board and both 32 in trays (x +-1.48)
 const TABLE_TOP_Y := -0.010   # the trays' underside
+const CARRIER_M := Vector3(1.253, 0.009, 1.253)   # the dark panel the board lies on: a framed terrain board on the table, not a box on a slab
+const GROUP := "boardgen_venue"   # the shown venues; the army trays (ArmyTrayStyle, group TRAY_GROUP) ask it where they stand
+const TRAY_GROUP := "army_tray_style"
 ## Per venue: the ceiling's height over the floor and the flat tones, set against each board's exposure (the town runs at 2.24) so the
 ## room's median stays at 0.40-0.65 of the board's (tools/boardgen/venue_checks.py).
 const LOOK := {
-	FOUNDRY_VAULT: {"height": 5.0, "floor": Color(0.075, 0.07, 0.065), "wall": Color(0.1, 0.095, 0.09), "ceiling": Color(0.05, 0.05, 0.05), "table": Color(0.11, 0.105, 0.1)},
-	WATCHMANS_INN: {"height": 3.07, "floor": Color(0.1, 0.073, 0.05), "wall": Color(0.125, 0.098, 0.074), "ceiling": Color(0.06, 0.045, 0.03), "table": Color(0.14, 0.095, 0.06)},
+	FOUNDRY_VAULT: {"rim": Color(0.11, 0.105, 0.1), "rim_metal": 0.6, "carrier": Color(0.05, 0.05, 0.05), "height": 5.0, "floor": Color(0.075, 0.07, 0.065), "wall": Color(0.1, 0.095, 0.09), "ceiling": Color(0.05, 0.05, 0.05), "table": Color(0.11, 0.105, 0.1)},
+	WATCHMANS_INN: {"rim": Color(0.16, 0.105, 0.065), "rim_metal": 0.0, "carrier": Color(0.06, 0.04, 0.03), "height": 3.07, "floor": Color(0.1, 0.073, 0.05), "wall": Color(0.125, 0.098, 0.074), "ceiling": Color(0.06, 0.045, 0.03), "table": Color(0.14, 0.095, 0.06)},
 }
 
 
@@ -44,10 +47,29 @@ static func build(node: Node3D, kind: String) -> void:
 	node.add_child(table)
 	var tone: Color = look["table"]
 	_box(table, "Top", TABLE_TOP_M, Vector3(0.0, TABLE_TOP_Y - TABLE_TOP_M.y * 0.5, 0.0), tone)
+	_box(table, "Carrier", CARRIER_M, Vector3(0.0, TABLE_TOP_Y + CARRIER_M.y * 0.5, 0.0), look["carrier"])
 	var leg_h := TABLE_TOP_Y - TABLE_TOP_M.y - FLOOR_Y
 	for sx in [-1, 1]:
 		for sz in [-1, 1]:
 			_box(table, "Leg", Vector3(0.1, leg_h, 0.1), Vector3(sx * (TABLE_TOP_M.x * 0.5 - 0.15), FLOOR_Y + leg_h * 0.5, sz * (TABLE_TOP_M.z * 0.5 - 0.12)), tone)
+
+
+## The game table's rim (table.gd's frame boxes) in venue `kind`'s frame material while `shown`, the table's own finish otherwise.
+static func dress_table(table: Node, kind: String, shown: bool) -> void:
+	var rim := StandardMaterial3D.new()
+	rim.albedo_color = LOOK[kind]["rim"]
+	rim.metallic = LOOK[kind]["rim_metal"]
+	rim.roughness = 0.6
+	for child in table.get_children():
+		if child is MeshInstance3D and child.has_meta("graphics_frame_original"):
+			(child as MeshInstance3D).material_override = rim if shown else child.get_meta("graphics_frame_original")
+	if not shown and table.has_method("_apply_frame_finish"):
+		table.call("_apply_frame_finish")
+
+
+## True when a point (venue-local) lies over the long table's top: a tray there lies on the table.
+static func on_table(at: Vector3) -> bool:
+	return absf(at.x) <= TABLE_TOP_M.x * 0.5 and absf(at.z) <= TABLE_TOP_M.z * 0.5
 
 
 ## An unshaded, fog-free box of `tone` that casts no shadow.
