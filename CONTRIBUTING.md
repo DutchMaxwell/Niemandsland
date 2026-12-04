@@ -100,7 +100,8 @@ treat it that way:
   a large surprise pull request.
 - **Discuss before you build.** For anything beyond a small fix, open an issue first
   so we can agree on the approach. Big unsolicited PRs may be declined simply because
-  they don't fit the direction — that's not personal.
+  they don't fit the direction — that's not personal. Larger work is planned as an
+  OpenSpec change under `openspec/changes/`; see "How to work on a change" in `AGENTS.md`.
 - **The maintainer has the final say** on what gets merged, the roadmap and the
   scope. Reviews and replies are best-effort, with no timeline or guarantee.
 - **No obligation.** An open issue or PR is a suggestion, not a ticket we owe you.
