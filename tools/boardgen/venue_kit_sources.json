@@ -1,0 +1,38 @@
+{
+	"comment": "The venue kit's sourced assets (openspec/changes/small-tables-in-venues, task 3.1): every one CC0 from Poly Haven (https://polyhaven.com/a/<id>), recorded with author and role although CC0 asks for no attribution. max_px = the largest texture edge in the packed GLB; sets: real_m = the size of one texture repeat in metres, px = the packed edge.",
+	"licence": "CC0-1.0",
+	"models": {
+		"old_military_compressor": {"venue": "foundry_vault", "role": "stripped compressor, right bay (tinted dark in the game: the source is pale cream)", "author": "Brian Speight", "max_px": 1024},
+		"garden_hose_wall_mounted_01": {"venue": "foundry_vault", "role": "hose coil beside the compressor (tinted dark in the game: the source is garden green)", "author": "Kuutti Siitonen", "max_px": 512},
+		"metal_jerrycan_green": {"venue": "foundry_vault", "role": "cans by the drums", "author": "Ulan Cabanilla", "max_px": 512},
+		"industrial_wall_lamp": {"venue": "foundry_vault", "role": "wall lamp by the right door (S3)", "author": "Kuutti Siitonen", "max_px": 512},
+		"treasure_chest": {"venue": "watchmans_inn", "role": "iron-bound travel chest under the windows", "author": "Rico Cilliers", "max_px": 1024},
+		"wine_barrel_01": {"venue": "watchmans_inn", "role": "casks on the stillage (S3)", "author": "James Ray Cock", "max_px": 1024},
+		"wooden_bucket_01": {"venue": "watchmans_inn", "role": "bucket under the casks", "author": "James Ray Cock", "max_px": 512},
+		"wooden_stool_01": {"venue": "watchmans_inn", "role": "stool by the hearth", "author": "Kuutti Siitonen", "max_px": 512},
+		"brass_goblets": {"venue": "watchmans_inn", "role": "goblets on the table's corner fields", "author": "Tina", "max_px": 512},
+		"wooden_candlestick": {"venue": "watchmans_inn", "role": "candle on the table's end strip and the mantel", "author": "Josh Dean", "max_px": 512},
+		"wooden_lantern_01": {"venue": "watchmans_inn", "role": "lantern by the door", "author": "James Ray Cock", "max_px": 512},
+		"wicker_basket_02": {"venue": "watchmans_inn", "role": "basket of herbs by the settle", "author": "Kuutti Siitonen", "max_px": 512},
+		"hatchet": {"venue": "watchmans_inn", "role": "axe at the log store", "author": "James Ray Cock / Ulan Cabanilla", "max_px": 512}
+	},
+	"sets": {
+		"rusty_metal_02": {"venue": "foundry_vault", "role": "iron ribs and plates", "real_m": 2.0, "px": 2048},
+		"metal_plate_02": {"venue": "foundry_vault", "role": "riveted table top, smelter front", "real_m": 2.0, "px": 2048},
+		"damaged_concrete_floor_02": {"venue": "foundry_vault", "role": "cracked floor", "real_m": 3.0, "px": 2048},
+		"metal_grate_rusty": {"venue": "foundry_vault", "role": "sump grating, louvre", "real_m": 1.0, "px": 1024},
+		"medieval_wall_02": {"venue": "watchmans_inn", "role": "rubble-stone plinth, hearth breast", "real_m": 3.5, "px": 2048},
+		"medieval_blocks_03": {"venue": "watchmans_inn", "role": "hearth arch and jambs", "real_m": 2.0, "px": 1024},
+		"plastered_stone_wall": {"venue": "watchmans_inn", "role": "plaster panels between the timbers", "real_m": 2.5, "px": 2048},
+		"rough_wood": {"venue": "watchmans_inn", "role": "beams, posts, settle", "real_m": 0.5, "px": 1024},
+		"old_wood_floor": {"venue": "watchmans_inn", "role": "plank floor", "real_m": 3.0, "px": 2048},
+		"wood_table_worn": {"venue": "watchmans_inn", "role": "the plank table top", "real_m": 0.55, "px": 2048},
+		"medieval_wood": {"venue": "watchmans_inn", "role": "shutters, chest-side furniture", "real_m": 2.0, "px": 1024},
+		"hessian_380": {"venue": "watchmans_inn", "role": "sacks", "real_m": 0.27, "px": 1024},
+		"quatrefoil_jacquard_fabric": {"venue": "watchmans_inn", "role": "cloaks on the settle's pegs (darkened)", "real_m": 0.28, "px": 1024}
+	},
+	"excluded": {
+		"Barrel_01": "signal red with a hazard sign (the board owns those colours)",
+		"fishermans_hat": "a modern bucket hat, not a wide felt hat"
+	}
+}
