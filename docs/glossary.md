@@ -22,3 +22,8 @@ same pull request; do not invent a synonym for a term that already exists.
 | dressing | The authored modules placed over a generated board for its look; it never changes what the grid says. See ADR 0003. | "decoration", "skin" |
 | kit / module / manifest | The dressing's assets: a module is one authored mesh (wall panel, roof segment, ...), the kit is the set of modules, the manifest (`assets/ruintown_dress.json`) lists them with their materials and bounds. See ADR 0004. | "prefab", "tile" |
 | honesty rules | The checks R0-R5 in `BoardgenDressRules` that a dressing must pass so it never lies about the grid (no fake cover, no blocked ladder, no overhang over a walkable cell). | "validation" alone |
+| living spec | `openspec/specs/<capability>/spec.md`: the requirements and scenarios of one capability as `main` behaves today. Changed only by archiving a change, or directly for wording fixes. | "design doc", "spec" for a plan |
+| capability | A durable piece of behaviour a living spec describes, named for what the game or tooling does (`table-setup/opponent`), not for the work that built it. | "feature" for a spec path |
+| change (OpenSpec) | `openspec/changes/<id>/`: one planned piece of work - proposal, spec deltas, design and tasks. | "spec" for the plan, "ticket" for the whole |
+| spec delta | The `ADDED` / `MODIFIED` / `REMOVED` / `RENAMED Requirements` of a change for one capability; archiving the change applies it to the living spec. | "spec diff", "patch" |
+| archive (a change) | `openspec archive <id>`: apply the change's spec deltas to the living specs and move the change to `openspec/changes/archive/<date>-<id>/`. | "close", "merge the spec" |

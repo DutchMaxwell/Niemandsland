@@ -440,9 +440,9 @@ helpers that each expose their internals. Keep logic that changes together in on
 to one rule or one feature should touch as few files as possible. Use the words of
 [`glossary.md`](glossary.md) for names; a new concept gets a glossary entry, not a new synonym.
 
-Large changes start as a short specification in `docs/specs/<name>.md` (goal, out of scope, terms,
-module structure, acceptance criteria and tests, risks) that ends in a list of small, independent
-pull requests.
+Large changes start as an OpenSpec change in `openspec/changes/<id>/` (proposal with goal and out of
+scope, spec deltas with acceptance scenarios, design with terms, module structure and risks) whose
+`tasks.md` is a list of small, independent pull requests; see `AGENTS.md`, "How to work on a change".
 
 ---
 

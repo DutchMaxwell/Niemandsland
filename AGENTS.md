@@ -123,7 +123,7 @@ cd relay && pip install -r requirements-dev.txt && python -m pytest -q
 ## Coding standards (summary)
 
 The full standard is [`docs/CODING_STANDARDS.md`](docs/CODING_STANDARDS.md); the shared vocabulary is
-[`docs/glossary.md`](docs/glossary.md), and large changes start as a spec in `docs/specs/`. The points
+[`docs/glossary.md`](docs/glossary.md), and large changes start as an OpenSpec change in `openspec/changes/`. The points
 most often missed:
 
 - **English** everywhere: identifiers, comments, commit messages, docs.
@@ -160,10 +160,27 @@ most often missed:
 - **No silent assumptions.** When a request is unclear or large, do not start with code: read the
   affected code, then ask targeted questions about scope, edge cases and wanted behaviour until
   they are settled.
-- **Small tasks** go straight to a pull request once they are clear. **Large tasks** start as a
-  short spec in `docs/specs/<name>.md` (goal and non-goals, terms, module structure, acceptance
-  criteria and tests, risks) that ends in a numbered list of small, independent pull requests,
-  with their dependencies and which of them can be built in parallel.
+- **Specs live in OpenSpec.** `openspec/specs/<capability>/spec.md` are the living specs: what
+  `main` does today, as requirements (`SHALL`/`MUST`) with `WHEN`/`THEN` scenarios. Planned work is
+  a change in `openspec/changes/<id>/`: `proposal.md` (goal, non-goals, the capabilities it
+  touches), `specs/` (spec deltas: added, modified, removed requirements), `design.md` (terms,
+  module structure, risks with their merge risk) and `tasks.md` (the numbered list of small,
+  independent pull requests, with dependencies and which can be built in parallel). The project
+  rules for every artifact are in `openspec/config.yaml`; the agent skills in `.agents/skills/`.
+- **Every change of behaviour or of a requirement goes through a change folder**, small ones too.
+  A living spec is edited directly only for wording or typo fixes that change no requirement.
+  Small tasks that change no described behaviour (a fix restoring what a spec already says, a
+  refactor, tooling) go straight to a pull request once they are clear.
+- **Per change:** the change folder is merged as a docs pull request before its first task is
+  built. Each task is one pull request that names its change and task number; it does not tick
+  `tasks.md`. The pull request of the last task ticks all tasks and runs
+  `openspec archive <id> -y`, which folds the deltas into the living specs and moves the change to
+  `openspec/changes/archive/`; the reviewer checks the archived specs before merging. A dropped
+  change is deleted, not archived.
+- **The CLI** is `@fission-ai/openspec`, pinned to 2.1.1 (Node >= 22.20): run it as
+  `npx @fission-ai/openspec@2.1.1 <command>` with `DO_NOT_TRACK=1` set. `validate --all --strict`
+  runs in CI. Set up your own assistant locally with `openspec init --tools <id>`, but never commit
+  `.agents/skills/.openspec-target` with anything but `agents`.
 - **Strategic, not only tactical.** Every change should leave the code easier to change: deep
   modules with a narrow public interface, logic that changes together kept together, strict types,
   and a tool check (lint, type, test, CI gate) instead of a written rule wherever a tool can
