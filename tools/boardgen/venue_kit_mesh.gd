@@ -1,7 +1,7 @@
 extends RefCounted
 ## The mesh steps of the venue kit's packer (tools/boardgen/venue_kit_pack.gd, openspec/changes/small-tables-in-venues task 3.1): the
 ## importer meshes of a script-run glTF load as plain meshes, dense scans cut to a triangle budget through the engine's LODs, the repo's
-## GLB norm baked into the vertices, the textures cut to a pixel budget. Static, no state; tested in test/venue_kit_mesh_test.gd.
+## GLB norm baked into the vertices, the textures cut to a pixel budget. Static, no state; tested in test/boardgen_venue_kit_mesh_test.gd.
 
 const MAPS := ["albedo_texture", "normal_texture", "roughness_texture", "metallic_texture", "ao_texture", "emission_texture", "orm_texture"]
 
