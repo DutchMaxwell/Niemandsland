@@ -44,6 +44,7 @@ static func build(node: Node3D, kind: String) -> void:
 		BoardgenVenueVault.build(room, ROOM_MIN.x, ROOM_MAX.x, ROOM_MIN.y, FLOOR_Y, h)
 	else:
 		_box(room, "WallHero", Vector3(size.x, h, WALL_M), Vector3(mid.x, y, ROOM_MIN.y - WALL_M * 0.5), look["wall"])
+		BoardgenVenueInn.build(room, ROOM_MIN.x, ROOM_MAX.x, ROOM_MIN.y, ROOM_MAX.y, FLOOR_Y, h)   # plinth, timbers, beams, hearth, windows
 	_box(room, "WallEntrance", Vector3(size.x, h, WALL_M), Vector3(mid.x, y, ROOM_MAX.y + WALL_M * 0.5), look["wall"])
 	_box(room, "WallLeft", Vector3(WALL_M, h, size.y), Vector3(ROOM_MIN.x - WALL_M * 0.5, y, mid.y), look["wall"])
 	_box(room, "WallRight", Vector3(WALL_M, h, size.y), Vector3(ROOM_MAX.x + WALL_M * 0.5, y, mid.y), look["wall"])
@@ -96,10 +97,15 @@ static func _box(parent: Node3D, box_name: String, size: Vector3, at: Vector3, t
 	box.size = size
 	mesh.mesh = box
 	mesh.position = at
+	mesh.material_override = _unshaded(tone)
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mesh, true)
+
+
+## The venue's surface: unshaded and fog-free (the board's haze is the board's own world, not the room's air).
+static func _unshaded(tone: Color) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.albedo_color = tone
-	mat.disable_fog = true   # the board's haze is the board's own world, not the room's air
-	mesh.material_override = mat
-	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(mesh, true)
+	mat.disable_fog = true
+	return mat
