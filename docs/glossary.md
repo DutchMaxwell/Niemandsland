@@ -20,6 +20,7 @@ same pull request; do not invent a synonym for a term that already exists.
 | digest | A hash over a seeded run of the rules core; identical digests before and after a change prove the change did not alter any outcome. | "checksum" |
 | generated board | A board built from a seed by `boardgen` (layout, levels, walls, ladders); its grid is the gameplay truth for movement, cover and sight. | "map", "level" |
 | dressing | The authored modules placed over a generated board for its look; it never changes what the grid says. See ADR 0003. | "decoration", "skin" |
+| venue | The room a generated small-system board is played in at High and Ultra (`BoardgenSetting`): the foundry vault round a Tiefwerk board, the watchman's inn round a ruin town. Display only. | "setting", "surroundings", "backdrop" for the room |
 | kit / module / manifest | The dressing's assets: a module is one authored mesh (wall panel, roof segment, ...), the kit is the set of modules, the manifest (`assets/ruintown_dress.json`) lists them with their materials and bounds. See ADR 0004. | "prefab", "tile" |
 | honesty rules | The checks R0-R5 in `BoardgenDressRules` that a dressing must pass so it never lies about the grid (no fake cover, no blocked ladder, no overhang over a walkable cell). | "validation" alone |
 | living spec | `openspec/specs/<capability>/spec.md`: the requirements and scenarios of one capability as `main` behaves today. Changed only by archiving a change, or directly for wording fixes. | "design doc", "spec" for a plan |
