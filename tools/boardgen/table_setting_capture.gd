@@ -2,7 +2,7 @@ extends SceneTree
 ## The table and its setting, side by side (openspec/specs/boardgen/table-surroundings/spec.md): a battle table (6 x 4 ft, a biome) and the two
 ## generated small-system boards (Tiefwerk on 4 x 4 ft, the ruin town on 4 x 4 ft), each from the same three cameras, with a frame-time sample.
 ##   timeout -k 10 1000 godot --path . -s <abs>/table_setting_capture.gd -- <out> [cases=gf,deepworks,ruintown] [presets=high,medium] [biome=urban_ruins] [seed=7] [perf=1] [setting=off]
-##     [cams=setting|venue] [fresh=1] [mask=1]
+##     [cams=setting|venue] [fresh=1] [mask=1] [venues=1]
 ## cams=venue: G1 (the board's own start view, untouched) first, then S1 start, S2 low, S3 wide (from the door), G3 top and G7 low at yaw 0
 ## (openspec/changes/small-tables-in-venues). fresh=1: the boards on a fresh table, not over the tutorial save. mask=1: each still also
 ## with the setting hidden over a black and a white background (<still>_maskK / _maskW: equal pixels are the board's). Every aim resets
@@ -45,6 +45,8 @@ func _run() -> void:
 	_setting_off = opt.get("setting", "on") == "off"
 	var cams: Array = CAMS[opt.get("cams", "setting")]
 	var mask: bool = opt.get("mask", "0") == "1"
+	if opt.get("venues", "0") == "1":   # the venues switch (BoardgenSetting.VENUES_SETTING), off on main until the venues' acceptance
+		ProjectSettings.set_setting("boardgen/venues", true)
 	DirAccess.make_dir_recursive_absolute(_out)
 	change_scene_to_file("res://scenes/main.tscn")
 	await process_frame
