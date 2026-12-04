@@ -128,7 +128,8 @@
 				"url": "5b49c6e09056214868b4fdd1510965423eda438793ddbc84cae847f0c6b9e37b.ctex",
 				"sha256": "5b49c6e09056214868b4fdd1510965423eda438793ddbc84cae847f0c6b9e37b",
 				"size": 349604
-			}
+			},
+			"albedo_mean": 0.3033
 		},
 		"metal_plate_02": {
 			"tile_in": 78.74,
@@ -149,7 +150,8 @@
 				"url": "7b25ec62508951c3e2f230c003ab750f8f217e8b19801a6dee2f34aae88c5c3e.ctex",
 				"sha256": "7b25ec62508951c3e2f230c003ab750f8f217e8b19801a6dee2f34aae88c5c3e",
 				"size": 349604
-			}
+			},
+			"albedo_mean": 0.0703
 		},
 		"damaged_concrete_floor_02": {
 			"tile_in": 118.11,
@@ -170,7 +172,8 @@
 				"url": "b42ddaa1863f98b49a1525eba0359116b0cbdc76f25b2f0cf6936f22d7cba5de.ctex",
 				"sha256": "b42ddaa1863f98b49a1525eba0359116b0cbdc76f25b2f0cf6936f22d7cba5de",
 				"size": 349604
-			}
+			},
+			"albedo_mean": 0.099
 		},
 		"metal_grate_rusty": {
 			"tile_in": 39.37,
@@ -191,7 +194,8 @@
 				"url": "a13e048957a80beff566581c60dbffdc4cae9fcb44040e077b5475889bc55d54.ctex",
 				"sha256": "a13e048957a80beff566581c60dbffdc4cae9fcb44040e077b5475889bc55d54",
 				"size": 349604
-			}
+			},
+			"albedo_mean": 0.1137
 		},
 		"medieval_wall_02": {
 			"tile_in": 137.8,
@@ -212,7 +216,8 @@
 				"url": "07b4e8b8ed1fade4c3ca8167c77eda7c7e5cc70c4cc39e0717c047204587c5f4.ctex",
 				"sha256": "07b4e8b8ed1fade4c3ca8167c77eda7c7e5cc70c4cc39e0717c047204587c5f4",
 				"size": 349604
-			}
+			},
+			"albedo_mean": 0.0985
 		},
 		"medieval_blocks_03": {
 			"tile_in": 78.74,
@@ -233,7 +238,8 @@
 				"url": "3c1e2417a6ef72e6020233eb6720e395637bb654ec43dd53aebada52698ae240.ctex",
 				"sha256": "3c1e2417a6ef72e6020233eb6720e395637bb654ec43dd53aebada52698ae240",
 				"size": 349604
-			}
+			},
+			"albedo_mean": 0.152
 		},
 		"plastered_stone_wall": {
 			"tile_in": 98.43,
@@ -254,7 +260,8 @@
 				"url": "47620140545d0d000dbfbad7a416be7e014f8eb4a97a70ea6acd8989f1aa399b.ctex",
 				"sha256": "47620140545d0d000dbfbad7a416be7e014f8eb4a97a70ea6acd8989f1aa399b",
 				"size": 349604
-			}
+			},
+			"albedo_mean": 0.0528
 		},
 		"rough_wood": {
 			"tile_in": 19.69,
@@ -275,7 +282,8 @@
 				"url": "a16d70f8af3eb99fc820ce7a50aa72d4167da25741f3c14bda1a571400a9cd42.ctex",
 				"sha256": "a16d70f8af3eb99fc820ce7a50aa72d4167da25741f3c14bda1a571400a9cd42",
 				"size": 349604
-			}
+			},
+			"albedo_mean": 0.1289
 		},
 		"old_wood_floor": {
 			"tile_in": 118.11,
@@ -296,7 +304,8 @@
 				"url": "574d42a9cd7b8f5701c44593534b6993feaa50c9bcb090e9593c2b0b0cf923b1.ctex",
 				"sha256": "574d42a9cd7b8f5701c44593534b6993feaa50c9bcb090e9593c2b0b0cf923b1",
 				"size": 349604
-			}
+			},
+			"albedo_mean": 0.0713
 		},
 		"wood_table_worn": {
 			"tile_in": 21.65,
@@ -317,7 +326,8 @@
 				"url": "d9d0d83748e30f85c63a24a03c0730bb9b75c007536401af7b0f7992b49f3c8a.ctex",
 				"sha256": "d9d0d83748e30f85c63a24a03c0730bb9b75c007536401af7b0f7992b49f3c8a",
 				"size": 349604
-			}
+			},
+			"albedo_mean": 0.0399
 		},
 		"medieval_wood": {
 			"tile_in": 78.74,
@@ -338,7 +348,8 @@
 				"url": "d32f899d4a4814d75dc574f924a0582df7d2f7650fbc5494532654a25854ce52.ctex",
 				"sha256": "d32f899d4a4814d75dc574f924a0582df7d2f7650fbc5494532654a25854ce52",
 				"size": 349604
-			}
+			},
+			"albedo_mean": 0.1516
 		},
 		"hessian_380": {
 			"tile_in": 10.63,
@@ -359,7 +370,8 @@
 				"url": "8e51d3394228c8488ee74355d03c14efeb9fc22169d0d79d97feaa1bbf719324.ctex",
 				"sha256": "8e51d3394228c8488ee74355d03c14efeb9fc22169d0d79d97feaa1bbf719324",
 				"size": 349604
-			}
+			},
+			"albedo_mean": 0.3025
 		},
 		"quatrefoil_jacquard_fabric": {
 			"tile_in": 11.02,
@@ -380,7 +392,8 @@
 				"url": "b8199340e9e3ea6cb427eb99800194055f15d4449abe7c9fcefeefbfdd693a17.ctex",
 				"sha256": "b8199340e9e3ea6cb427eb99800194055f15d4449abe7c9fcefeefbfdd693a17",
 				"size": 349604
-			}
+			},
+			"albedo_mean": 0.0637
 		}
 	}
 }
