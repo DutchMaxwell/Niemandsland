@@ -1,5 +1,5 @@
 extends SceneTree
-## The table and its setting, side by side (docs/specs/skirmish-table-surroundings.md): a battle table (6 x 4 ft, a biome) and the two
+## The table and its setting, side by side (openspec/specs/boardgen/table-surroundings/spec.md): a battle table (6 x 4 ft, a biome) and the two
 ## generated small-system boards (Tiefwerk on 4 x 4 ft, the ruin town on 4 x 4 ft), each from the same three cameras, with a frame-time sample.
 ##   timeout -k 10 1000 godot --path . -s <abs>/table_setting_capture.gd -- <out> [cases=gf,deepworks,ruintown] [presets=high,medium] [biome=urban_ruins] [seed=7] [perf=1] [setting=off]
 ## The script quits itself after 900 s; the outer timeout covers a script that does not compile (Godot then idles forever). REAL display only. Cameras: `start` (pitch -45, the table diagonal x 0.95), `low` (pitch -12, the horizon in view), `far` (pitch -25, max

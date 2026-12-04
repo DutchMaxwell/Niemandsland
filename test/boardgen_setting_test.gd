@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## The world round a generated board's table (docs/specs/skirmish-table-surroundings.md step 3): chosen by the board's theme, a plinth, a floor
+## The world round a generated board's table (openspec/specs/boardgen/table-surroundings/spec.md step 3): chosen by the board's theme, a plinth, a floor
 ## and the backdrop root, no collider, gone with the board, shown at High / Ultra only, the town's plank surround hidden while it shows.
 
 const FIXTURE := "res://test/fixtures/boardgen/layout_42.txt"   # a Tiefwerk layout

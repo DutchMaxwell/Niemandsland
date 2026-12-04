@@ -1,6 +1,6 @@
 class_name BoardgenSettingUndercity
 extends RefCounted
-## The undercity hall round a Tiefwerk board's table (BoardgenSetting, docs/specs/skirmish-table-surroundings.md step 4): the board's own kit
+## The undercity hall round a Tiefwerk board's table (BoardgenSetting, openspec/specs/boardgen/table-surroundings/spec.md step 4): the board's own kit
 ## at diorama scale (KIT_SCALE: a tank about knee-high to the table, as the battle world's trees) on two rings - tank farms, pump stacks, cranes
 ## and pipe runs - closed far out by a hall wall of concrete piers and plate bays beyond the camera's reach. Pure plan + one builder: one
 ## MultiMesh per module (BoardgenKit.add_multimesh), no shadows, no collider. A module not cached draws as a plain box of its size.
