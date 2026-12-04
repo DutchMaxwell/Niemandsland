@@ -47,6 +47,32 @@ jobs:
           # 14.09.2026: the four imprint/privacy files carry the responsible person's name by decision; everything else stays pattern-free.
           HITS=$(grep -rIliE "$FORBIDDEN" . --exclude-dir=.git --exclude-dir=.github --exclude=README.md --exclude=PRIVACY_DATA_SHARING.md --exclude=privacy_menu.gd --exclude=startup_menu.gd | wc -l)
           if [ "$HITS" -gt 0 ]; then echo "::error::$HITS file(s) match private forbidden patterns (names withheld)"; exit 1; fi
+  openspec:
+    # The living specs and open changes under openspec/ must validate (AGENTS.md, "How to work on a change").
+    # The CLI is pinned here and nowhere else; an upgrade is its own PR that regenerates .agents/skills/.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CI: "1"
+      DO_NOT_TRACK: "1"
+      OPENSPEC_TELEMETRY: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 1 }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Specs and changes validate
+        run: npx --yes @fission-ai/openspec@2.1.1 validate --all --strict --no-interactive
+      - name: The shared skills target names no tool but agents
+        run: |
+          T=.agents/skills/.openspec-target
+          if [ -f "$T" ] && [ "$(cat "$T")" != "agents" ]; then
+            echo "::error::$T must hold the single line 'agents' (a local 'openspec init --tools <id>' rewrote it; restore it)"; exit 1; fi
+      - name: No hardcoded home paths in specs and skills
+        run: |
+          if grep -rIlE '/home/[a-z]+/' --include='*.md' openspec .agents 2>/dev/null; then
+            echo "::error::Hardcoded /home/<user> paths in OpenSpec artifacts (use repo-relative paths)"; exit 1; fi
   private-access:
     # tools/test_private_access_gate.sh: test accesses to main.gd private members may
     # fall, never rise. Baseline: tools/test_private_access_baseline.txt (--record).
