@@ -79,9 +79,11 @@ architecture, the materials and the value structure, not every prop.
 - CDN upload by the lead: one-way door for the bucket's contents, blast radius small (new keys only).
 - Every room's values are authored against its board's exposure and grade; a later board-look change shifts them.
 
-## Open Questions
+## Decided (lead, 04.12.)
 
-- D-BAKE: the Blender bake step as above (default), or a hand bake in the editor by a person, or no bake (unshadowed
-  lights only, the targets' soft shadows not reached).
-- D-STILLS: the side-by-side stills of every task live with the lane's notes; the concept targets are not committed to
-  this public repository. Should the pull requests carry them as images (they would have to be committed or uploaded)?
+- D-BAKE: the Blender bake step as above - a scripted, reproducible build step with a pinned Blender version,
+  deterministic seeds and one documented command to re-bake. The baked lightmaps are binary assets: they go to the CDN
+  through the lead's upload, with their hash in the venue manifest, never into the repo. If the bake proves unworkable
+  after two attempts, the lane stops and reports before falling back to unbaked light.
+- D-STILLS: the concept targets stay out of this repository; the side-by-sides live with the lane's notes, and pull
+  requests describe them in words (with game-only stills where needed).
