@@ -105,6 +105,7 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if BoardgenVenue.LOOK.has(kind):
 		_dress(false)
+		_hold_camera(false)
 		get_tree().call_group_flags(SceneTree.GROUP_CALL_DEFERRED, BoardgenVenue.TRAY_GROUP, "_refresh")   # the trays get their own supports back
 
 
@@ -118,6 +119,7 @@ func refresh() -> void:
 		surround.visible = not visible
 	if BoardgenVenue.LOOK.has(kind):
 		_dress(visible)
+		_hold_camera(visible)
 		if is_inside_tree():
 			get_tree().call_group(BoardgenVenue.TRAY_GROUP, "_refresh")
 
@@ -126,6 +128,18 @@ func refresh() -> void:
 ## trays ask this through the group, without naming the venue).
 func tray_floor(at: Vector3) -> float:
 	return NAN if BoardgenVenue.on_table(to_local(at)) else global_position.y + BoardgenVenue.FLOOR_Y
+
+
+## While shown, the game camera (camera_controller.gd) stays inside the venue's CAMERA_BOX; released when hidden or gone.
+func _hold_camera(shown: bool) -> void:
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var pivot := camera.get_parent() if camera != null else null
+	if pivot == null or not "camera_box" in pivot:
+		return
+	var box := BoardgenVenue.CAMERA_BOX
+	pivot.set("camera_box", AABB(global_position + box.position, box.size) if shown else AABB())
+	if pivot.has_method("_mark_dirty"):
+		pivot.call("_mark_dirty")
 
 
 ## A venue dresses the board's table (the board's parent): the rim in the venue's frame while shown.

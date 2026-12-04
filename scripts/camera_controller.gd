@@ -47,6 +47,9 @@ var _rotation_direction: float = 0.0
 
 # Performance: Dirty flag to avoid unnecessary camera updates
 var _transform_dirty: bool = true
+## While a venue stands round the table (BoardgenVenue), the camera stays inside its room: the pivot is held in this box's footprint and the
+## camera pulled in along its view ray to the box (world space). An empty box = no limit beyond the zoom and pitch limits.
+var camera_box := AABB()
 
 
 func _ready() -> void:
@@ -280,6 +283,11 @@ func _zoom(amount: float) -> void:
 
 ## Actually apply the camera transform (called only when dirty)
 func _apply_camera_transform() -> void:
+	if camera_box.has_volume():
+		_target_position.x = clampf(_target_position.x, camera_box.position.x, camera_box.end.x)
+		_target_position.z = clampf(_target_position.z, camera_box.position.z, camera_box.end.z)
+		var out := Vector3(0.0, -sin(deg_to_rad(_pitch)), cos(deg_to_rad(_pitch))).rotated(Vector3.UP, deg_to_rad(_yaw))
+		_current_zoom = clampf(_current_zoom, min_zoom, maxf(box_reach(_target_position, out, camera_box), min_zoom))
 	# Update pivot position
 	global_position = _target_position
 
@@ -293,6 +301,17 @@ func _apply_camera_transform() -> void:
 		_camera.position = offset
 		_camera.look_at(_target_position, Vector3.UP)
 		_update_tilt_shift()
+
+
+## How far from `from` along the unit direction `dir` the box still holds (from inside or under it: the pivot lies on the board, below the box).
+static func box_reach(from: Vector3, dir: Vector3, box: AABB) -> float:
+	var reach := INF
+	for axis in 3:
+		if dir[axis] > 0.0001:
+			reach = minf(reach, (box.end[axis] - from[axis]) / dir[axis])
+		elif dir[axis] < -0.0001:
+			reach = minf(reach, (box.position[axis] - from[axis]) / dir[axis])
+	return maxf(reach, 0.0)
 
 
 ## Enable/disable the cinematic depth of field at runtime (Settings toggle).
