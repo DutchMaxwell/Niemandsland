@@ -17,16 +17,16 @@
 		"hatchet": {"venue": "watchmans_inn", "role": "axe at the log store", "author": "James Ray Cock / Ulan Cabanilla", "max_px": 512}
 	},
 	"sets": {
-		"rusty_metal_02": {"venue": "foundry_vault", "role": "iron ribs and plates", "real_m": 2.0, "px": 2048},
-		"metal_plate_02": {"venue": "foundry_vault", "role": "riveted table top, smelter front", "real_m": 2.0, "px": 2048},
-		"damaged_concrete_floor_02": {"venue": "foundry_vault", "role": "cracked floor", "real_m": 3.0, "px": 2048},
+		"rusty_metal_02": {"venue": "foundry_vault", "role": "iron ribs and plates", "real_m": 2.0, "px": 1024},
+		"metal_plate_02": {"venue": "foundry_vault", "role": "riveted table top, smelter front", "real_m": 2.0, "px": 1024},
+		"damaged_concrete_floor_02": {"venue": "foundry_vault", "role": "cracked floor", "real_m": 3.0, "px": 1024},
 		"metal_grate_rusty": {"venue": "foundry_vault", "role": "sump grating, louvre", "real_m": 1.0, "px": 1024},
-		"medieval_wall_02": {"venue": "watchmans_inn", "role": "rubble-stone plinth, hearth breast", "real_m": 3.5, "px": 2048},
+		"medieval_wall_02": {"venue": "watchmans_inn", "role": "rubble-stone plinth, hearth breast", "real_m": 3.5, "px": 1024},
 		"medieval_blocks_03": {"venue": "watchmans_inn", "role": "hearth arch and jambs", "real_m": 2.0, "px": 1024},
-		"plastered_stone_wall": {"venue": "watchmans_inn", "role": "plaster panels between the timbers", "real_m": 2.5, "px": 2048},
+		"plastered_stone_wall": {"venue": "watchmans_inn", "role": "plaster panels between the timbers", "real_m": 2.5, "px": 1024},
 		"rough_wood": {"venue": "watchmans_inn", "role": "beams, posts, settle", "real_m": 0.5, "px": 1024},
-		"old_wood_floor": {"venue": "watchmans_inn", "role": "plank floor", "real_m": 3.0, "px": 2048},
-		"wood_table_worn": {"venue": "watchmans_inn", "role": "the plank table top", "real_m": 0.55, "px": 2048},
+		"old_wood_floor": {"venue": "watchmans_inn", "role": "plank floor", "real_m": 3.0, "px": 1024},
+		"wood_table_worn": {"venue": "watchmans_inn", "role": "the plank table top", "real_m": 0.55, "px": 1024},
 		"medieval_wood": {"venue": "watchmans_inn", "role": "shutters, chest-side furniture", "real_m": 2.0, "px": 1024},
 		"hessian_380": {"venue": "watchmans_inn", "role": "sacks", "real_m": 0.27, "px": 1024},
 		"quatrefoil_jacquard_fabric": {"venue": "watchmans_inn", "role": "cloaks on the settle's pegs (darkened)", "real_m": 0.28, "px": 1024}
