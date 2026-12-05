@@ -2,7 +2,7 @@ extends SceneTree
 ## The table and its setting, side by side (openspec/specs/boardgen/table-surroundings/spec.md): a battle table (6 x 4 ft, a biome) and the two
 ## generated small-system boards (Tiefwerk on 4 x 4 ft, the ruin town on 4 x 4 ft), each from the same three cameras, with a frame-time sample.
 ##   timeout -k 10 1000 godot --path . -s <abs>/table_setting_capture.gd -- <out> [cases=gf,deepworks,ruintown] [presets=high,medium] [biome=urban_ruins] [seed=7] [perf=1] [setting=off]
-##     [cams=setting|venue] [fresh=1] [mask=1] [venues=1]
+##     [cams=setting|venue] [fresh=1] [mask=1] [venues=1] [trays=1]
 ## cams=venue: G1 (the board's own start view, untouched) first, then S1 start, S2 low, S3 wide (from the door), G3 top and G7 low at yaw 0
 ## (openspec/changes/small-tables-in-venues). fresh=1: the boards on a fresh table, not over the tutorial save. mask=1: each still also
 ## with the setting hidden over a black and a white background (<still>_maskK / _maskW: equal pixels are the board's). Every aim resets
@@ -24,6 +24,7 @@ var _out := ""
 var _main: Node
 var _pivot: Node3D
 var _manifest := {"stills": [], "perf": []}
+var _trays := false   # trays=1: both players' army trays beside the board, as in a match
 var _setting_off := false   # setting=off: the boards' TableSetting hidden (the same-run A/B of the setting's cost)
 var _failed := false
 
@@ -49,6 +50,7 @@ func _run() -> void:
 	_setting_off = opt.get("setting", "on") == "off"
 	var cams: Array = CAMS[opt.get("cams", "setting")]
 	var mask: bool = opt.get("mask", "0") == "1"
+	_trays = opt.get("trays", "0") == "1"
 	if opt.get("venues", "0") == "1":   # the venues switch (BoardgenSetting.VENUES_SETTING), off on main until the venues' acceptance
 		ProjectSettings.set_setting("boardgen/venues", true)
 	DirAccess.make_dir_recursive_absolute(_out)
@@ -151,6 +153,10 @@ func _stage(case: String, biome: String, board_seed: int) -> void:
 		_main.table.setup_table(Vector2(4, 4))
 		_main.call("_lay_generated_board", {"seed": board_seed, "theme": "Deepworks" if case == "deepworks" else "RuinTown"})
 	await _wait_s(10.0)   # the presenter's debounced rebuild, the tree pass, the board's kit from the cache
+	if _trays:
+		for player in [1, 2]:
+			_main.opr_army_manager.call("_create_army_tray", player, "Player %d" % player, Color(0.75, 0.3, 0.2) if player == 1 else Color(0.25, 0.4, 0.75))
+		await _wait_s(1.0)
 	_clear_ui()
 	for s: Node in _main.table.find_children("TableSetting", "", true, false) if _setting_off else []:
 		(s as Node3D).visible = false
