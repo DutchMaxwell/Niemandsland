@@ -386,3 +386,24 @@ func test_every_venue_set_has_its_mean_albedo() -> void:
 			assert_bool(entry.has("albedo_mean")).override_failure_message("%s has no albedo_mean in the venue manifest" % set_name).is_true()
 			assert_float(float(entry.get("albedo_mean", 0.0))).is_between(0.01, 0.5)
 			assert_float(float(BoardgenVenue._set_means().get(set_name, 0.0))).is_equal_approx(float(entry.get("albedo_mean", -1.0)), 0.0001)
+
+
+func test_a_bake_gives_the_named_parts_its_mesh_and_lightmap() -> void:
+	_venues(true)
+	var board := _board(str_to_var(FileAccess.get_file_as_string(FIXTURE)))
+	var s := board.get_node("TableSetting") as BoardgenSetting
+	var baked := Node3D.new()
+	for part_name in ["Room__Floor", "Room__Ribs", "Room__NoSuchPart"]:
+		var mi := MeshInstance3D.new()
+		mi.name = part_name
+		mi.mesh = BoxMesh.new()
+		baked.add_child(mi)
+	var lightmap := ImageTexture.create_from_image(Image.create(4, 4, false, Image.FORMAT_RGB8))
+	assert_int(BoardgenVenue.apply_bake(s, baked, lightmap)).override_failure_message("the bake reached the wrong parts").is_equal(2)
+	var floor_part := s.get_node("Room/Floor") as MeshInstance3D
+	assert_bool((floor_part.material_override as ShaderMaterial).get_shader_parameter("use_lightmap")).is_true()
+	assert_object(floor_part.mesh).is_same((baked.get_node("Room__Floor") as MeshInstance3D).mesh)
+	assert_object(s.get_node("Room/Ribs") as MeshInstance3D).override_failure_message("the ribs' MultiMesh kept its instances").is_not_null()
+	baked.free()
+	board.get_parent().remove_child(board)
+	board.free()

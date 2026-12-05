@@ -34,6 +34,7 @@ const LIGHTS := {
 		[Vector3(0.5, 0.7, -2.4), 2.0, Color(0.5, 0.65, 1.0), 0.7], [Vector3(-3.2, 0.7, 0.8), 2.2, Color(0.5, 0.65, 1.0), 0.7],
 		[Vector3(3.2, -0.6, -1.6), 1.2, Color(1.0, 0.7, 0.4), 0.8], [Vector3(1.6, 0.3, -0.55), 1.4, Color(1.0, 0.7, 0.4), 0.8]],
 }
+const BAKE_GAIN := {FOUNDRY_VAULT: 0.54, WATCHMANS_INN: 1.1}   # the baked lightmap's level in the game (venue_checks: room 0.40-0.65 of the board)
 const AMBIENT := {FOUNDRY_VAULT: Color(0.85, 0.82, 0.8), WATCHMANS_INN: Color(1.0, 0.94, 0.88)}   # linear multipliers
 
 static var _kind := ""   # the venue being built (the surfaces take its lights)
@@ -54,9 +55,62 @@ static func build(node: Node3D, kind: String) -> void:
 	_lib = TiefwerkLibrary.new("venues")
 	_made = []
 	_build(node, kind)
+	var kit := BoardgenKit.new("venues")
+	bake_from_kit(node, kind, kit, _lib)   # the baked room light when the kit has it, the six lights otherwise
+	kit.free()
 	node.set_meta("venue_materials", _made)
 	_lib.free()
 	_lib = null
+
+
+## A baked room light (tools/boardgen/venue_bake.sh): each part of `baked` (named by its path under the venue, "/" as "__") gives
+## the venue's part of that path its baked mesh (the lightmap UV2) and the part's surface samples `lightmap` instead of the six
+## lights. A MultiMesh part becomes one plain mesh (the bake merged its instances). Returns how many parts took the bake.
+static func apply_bake(node: Node3D, baked: Node, lightmap: Texture2D) -> int:
+	var count := 0
+	for src: Node in baked.find_children("*", "", true, false):
+		var src_mesh: Mesh = (src as MeshInstance3D).mesh if src is MeshInstance3D else ((src as ImporterMeshInstance3D).mesh.get_mesh() if src is ImporterMeshInstance3D else null)   # a runtime glTF load can give importer nodes
+		if src_mesh == null:
+			continue
+		var part := node.get_node_or_null(NodePath(str(src.name).replace("__", "/"))) as GeometryInstance3D
+		var mat := part.material_override as ShaderMaterial if part != null else null
+		if mat == null:
+			continue
+		var mi := part as MeshInstance3D
+		if mi == null:   # a MultiMesh: one plain mesh in its place
+			mi = MeshInstance3D.new()
+			mi.transform = part.transform
+			mi.material_override = mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var parent := part.get_parent()
+			var at := part.get_index()
+			var part_name := part.name
+			parent.remove_child(part)
+			part.free()
+			mi.name = part_name
+			parent.add_child(mi)
+			parent.move_child(mi, at)
+		mi.mesh = src_mesh
+		mat.set_shader_parameter("lightmap", lightmap)
+		mat.set_shader_parameter("use_lightmap", true)
+		mat.set_shader_parameter("lightmap_gain", BAKE_GAIN.get(_kind, 1.0))
+		count += 1
+	return count
+
+
+## The venue kit's bake of `kind` (models "<kind>_baked", sets "<kind>_lightmap"), applied when both are cached; 0 otherwise.
+static func bake_from_kit(node: Node3D, kind: String, kit: BoardgenKit, lib: TiefwerkLibrary) -> int:
+	var path := kit.cached_path(kind + "_baked") if kit != null else ""
+	var lightmap := lib.set_texture(kind + "_lightmap", "albedo") if lib != null and lib.has_set(kind + "_lightmap") else null
+	if path.is_empty() or lightmap == null:
+		return 0
+	var state := GLTFState.new()
+	if GLTFDocument.new().append_from_file(path, state) != OK:
+		return 0
+	var baked := GLTFDocument.new().generate_scene(state)
+	var count := apply_bake(node, baked, lightmap)
+	baked.free()
+	return count
 
 
 ## Every surface material of a built venue learns where the venue stands (its lights and heights are venue-local).
