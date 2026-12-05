@@ -27,14 +27,14 @@ const SETS := {
 	WATCHMANS_INN: {"floor": "old_wood_floor", "wall": "plastered_stone_wall", "ceiling": "rough_wood", "table": "wood_table_worn"},
 }
 const LIGHTS := {
-	FOUNDRY_VAULT: [[Vector3(0, 2.3, 0.1), 3.4, Color(1.0, 0.8, 0.6), 1.4], [Vector3(-2.35, -0.5, -2.2), 1.6, Color(1.0, 0.45, 0.15), 2.0],
-		[Vector3(2.3, 1.6, -1.9), 2.6, Color(1.0, 0.7, 0.35), 0.9], [Vector3(-3.1, 1.6, 0.6), 2.8, Color(0.55, 0.75, 0.6), 0.8],
-		[Vector3(3.1, 1.4, 2.0), 2.0, Color(1.0, 0.75, 0.45), 0.8], [Vector3(-2.3, -0.75, 1.6), 1.0, Color(0.45, 0.55, 0.2), 1.2]],
-	WATCHMANS_INN: [[Vector3(0, 1.9, 0), 3.4, Color(1.0, 0.7, 0.4), 1.3], [Vector3(-2.0, -0.4, -2.2), 2.6, Color(1.0, 0.5, 0.2), 2.0],
-		[Vector3(0.5, 0.7, -2.4), 1.6, Color(0.5, 0.65, 1.0), 0.6], [Vector3(-3.2, 0.7, 0.8), 1.8, Color(0.5, 0.65, 1.0), 0.6],
-		[Vector3(3.2, -0.6, -1.6), 1.2, Color(1.0, 0.7, 0.4), 0.8], [Vector3(1.6, 0.3, -0.55), 1.2, Color(1.0, 0.7, 0.4), 0.7]],
+	FOUNDRY_VAULT: [[Vector3(0, 2.3, 0.1), 5.2, Color(1.0, 0.8, 0.6), 1.6], [Vector3(-2.35, -0.5, -2.2), 2.0, Color(1.0, 0.45, 0.15), 2.2],
+		[Vector3(2.3, 1.6, -1.9), 3.0, Color(1.0, 0.7, 0.35), 1.0], [Vector3(-3.1, 1.6, 0.6), 3.0, Color(0.55, 0.75, 0.6), 0.9],
+		[Vector3(3.1, 1.4, 2.0), 2.6, Color(1.0, 0.75, 0.45), 0.9], [Vector3(-2.3, -0.75, 1.6), 1.2, Color(0.45, 0.55, 0.2), 1.2]],
+	WATCHMANS_INN: [[Vector3(0, 1.9, 0), 4.8, Color(1.0, 0.7, 0.4), 1.5], [Vector3(-2.0, -0.4, -2.2), 3.2, Color(1.0, 0.5, 0.2), 2.2],
+		[Vector3(0.5, 0.7, -2.4), 2.0, Color(0.5, 0.65, 1.0), 0.7], [Vector3(-3.2, 0.7, 0.8), 2.2, Color(0.5, 0.65, 1.0), 0.7],
+		[Vector3(3.2, -0.6, -1.6), 1.2, Color(1.0, 0.7, 0.4), 0.8], [Vector3(1.6, 0.3, -0.55), 1.4, Color(1.0, 0.7, 0.4), 0.8]],
 }
-const AMBIENT := {FOUNDRY_VAULT: Color(0.62, 0.6, 0.58), WATCHMANS_INN: Color(0.62, 0.57, 0.52)}   # linear multipliers
+const AMBIENT := {FOUNDRY_VAULT: Color(0.85, 0.82, 0.8), WATCHMANS_INN: Color(0.8, 0.74, 0.68)}   # linear multipliers
 
 static var _kind := ""   # the venue being built (the surfaces take its lights)
 static var _lib: TiefwerkLibrary   # its texture sets, during a build
@@ -122,6 +122,8 @@ static func _build(node: Node3D, kind: String) -> void:
 	if kind == FOUNDRY_VAULT:   # the stations of the vault's bays and the iron table's pointed-arch trestles
 		var kit := BoardgenKit.new("venues")
 		BoardgenVenueVaultStations.build(room, FLOOR_Y, ROOM_MIN.y, kit)
+		BoardgenVenueVaultExtras.build(room, ROOM_MIN.x, FLOOR_Y)
+		BoardgenVenueVaultExtras.table_kit(table, TABLE_TOP_Y)
 		kit.free()
 		BoardgenVenueVaultStations.trestles(table, FLOOR_Y, TABLE_TOP_Y - TABLE_TOP_M.y, TABLE_TOP_M.x * 0.5, TABLE_TOP_M.z * 0.5)
 		return
