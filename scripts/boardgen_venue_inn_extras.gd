@@ -53,18 +53,18 @@ static func table_kit(table: Node3D, top: float) -> void:
 	cord.mesh = coil
 	cord.position = Vector3(0.45, top + 0.008, -0.71)
 	cord.scale = Vector3(1.0, 0.4, 1.0)
-	cord.material_override = BoardgenVenue.surface(TONE["cord"], "hessian_380", 0.2)
+	cord.material_override = BoardgenVenue.standing_on(BoardgenVenue.surface(TONE["cord"], "hessian_380", 0.2), top)
 	cord.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	table.add_child(cord)
 	var cup := CylinderMesh.new()
 	cup.top_radius = 0.045
 	cup.bottom_radius = 0.038
 	cup.height = 0.1
-	BoardgenKit.add_multimesh(table, "Cup", cup, [{"xf": Transform3D(Basis(), Vector3(1.25, top + 0.05, -0.6)), "colour": TONE["oak"]}], false).material_override = BoardgenVenue.surface(TONE["oak"], "rough_wood", 0.3)
+	BoardgenKit.add_multimesh(table, "Cup", cup, [{"xf": Transform3D(Basis(), Vector3(1.25, top + 0.05, -0.6)), "colour": TONE["oak"]}], false).material_override = BoardgenVenue.standing_on(BoardgenVenue.surface(TONE["oak"], "rough_wood", 0.3), top)
 	var dice: Array = []
 	for k in 3:
 		dice.append({"xf": Transform3D(Basis(Vector3.UP, k * 0.7).scaled(Vector3.ONE * 0.016), Vector3(0.95 + 0.04 * k, top + 0.008, 0.66 - 0.02 * k)), "colour": TONE["bone"]})
-	BoardgenKit.add_multimesh(table, "Dice", BoxMesh.new(), dice, false).material_override = BoardgenVenue.surface(TONE["bone"], "", 0.0)
+	BoardgenKit.add_multimesh(table, "Dice", BoxMesh.new(), dice, false).material_override = BoardgenVenue.standing_on(BoardgenVenue.surface(TONE["bone"], "", 0.0), top)
 
 
 static func _box(parent: Node3D, box_name: String, size: Vector3, at: Vector3, tone: Color, set_name := "") -> void:
