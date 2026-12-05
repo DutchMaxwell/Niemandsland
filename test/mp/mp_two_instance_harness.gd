@@ -1105,8 +1105,7 @@ func _write_json_atomic(path: String, value: Dictionary) -> void:
 		return
 	file.store_string(JSON.stringify(value, "  "))
 	file.close()
-	if FileAccess.file_exists(path):
-		DirAccess.remove_absolute(path)
+	# rename(2) replaces an existing target in one step, so a reader never finds the file missing.
 	DirAccess.rename_absolute(tmp, path)
 
 

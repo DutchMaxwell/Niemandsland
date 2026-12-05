@@ -737,8 +737,8 @@ class Run:
 
     def guest_notice_lag(self, sent: float) -> float:
         """Seconds from `sent` until the guest recorded that the host left; inf if it never did within 5 s.
-        The value that ended the wait is the answer: a second read of the guest's state file can find it
-        missing (the peer replaces it by remove + rename), and a missing file reads as {} = "never"."""
+        The value that ended the wait is the answer: a second read could see a newer state than the one that
+        carried host_left_at (the peer replaces the file in one atomic rename every 100 ms)."""
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             left_at = self.clients["guest"].state().get("host_left_at")
@@ -753,9 +753,9 @@ class Run:
         sent = time.time()
         self.command("host", "leave_to_menu")
         lag = self.guest_notice_lag(sent)
-        # The ack lands before the host's state file does, and that file is replaced by remove + rename every
-        # 100 ms (a read in between finds it missing = {}): wait for the state that carries the answer instead
-        # of reading whatever is on disk the instant the ack shows ("load after leaving returned None").
+        # The ack lands before the host's state file does (that file is replaced every 100 ms): wait for the
+        # state that carries the answer instead of reading whatever is on disk the instant the ack shows
+        # ("load after leaving returned None").
         left = self.wait_value(
             "the host's state with left_state",
             lambda: self.clients["host"].state().get("left_state") or None,
