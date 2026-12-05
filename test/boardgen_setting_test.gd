@@ -354,3 +354,21 @@ func test_the_glow_of_hearth_and_smelter_stays_below_the_skyline() -> void:
 			assert_float(top).override_failure_message("%s glows %.2f m over the floor" % [fixture["node"], top]).is_less(0.6)
 		board.get_parent().remove_child(board)
 		board.free()
+
+
+## The venue's big surfaces take the room's own light (six lights, venue-local) and the kit's tiling sets, never the game's lights.
+func test_the_venue_surfaces_take_the_rooms_own_six_lights() -> void:
+	_venues(true)
+	for fixture: Dictionary in [{"layout": str_to_var(FileAccess.get_file_as_string(FIXTURE)), "parts": ["Room/Floor", "Room/WallLeft", "Room/Screen0", "Table/Top"]}, {"layout": _town(), "parts": ["Room/Floor", "Room/WallHero", "Table/Top"]}]:
+		if (fixture["layout"] as Dictionary).is_empty():
+			continue   # (_town() has failed the test)
+		var board := _board(fixture["layout"])
+		for part: String in fixture["parts"]:
+			var g := board.get_node_or_null("TableSetting/" + part) as GeometryInstance3D
+			var mat := g.material_override as ShaderMaterial if g != null else null
+			assert_object(mat).override_failure_message("%s has no venue surface" % part).is_not_null()
+			if mat != null:
+				assert_int((mat.get_shader_parameter("light_pos") as Array).size()).override_failure_message("%s: not the room's six lights" % part).is_equal(6)
+				assert_float(float(mat.get_shader_parameter("ceiling_y"))).is_greater(0.0)
+		board.get_parent().remove_child(board)
+		board.free()
