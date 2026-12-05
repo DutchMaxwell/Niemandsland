@@ -304,13 +304,13 @@ static func on_table(at: Vector3) -> bool:
 	return absf(at.x) <= TABLE_TOP_M.x * 0.5 and absf(at.z) <= TABLE_TOP_M.z * 0.5
 
 
-## An unshaded, fog-free box of `tone` that casts no shadow.
 ## A part's basis: its section `size` turned by `angle` round `axis` (scale first, then turn; Basis.scaled() after a turn scales along the
 ## world's axes and shears a tilted part).
 static func turned(axis: Vector3, angle: float, size: Vector3) -> Basis:
 	return Basis(axis, angle) * Basis.from_scale(size)
 
 
+## An unshaded, fog-free box of `tone` that casts no shadow.
 static func _box(parent: Node3D, box_name: String, size: Vector3, at: Vector3, tone: Color, set_name := "") -> void:
 	var mesh := MeshInstance3D.new()
 	mesh.name = box_name
