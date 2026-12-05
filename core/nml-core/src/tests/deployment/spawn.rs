@@ -363,7 +363,7 @@ use std::rc::Rc;
         let mut st = io::state_from_json(PLAIN, &mut cache, &mut roster).expect("state");
         // The template's statics: a DIFFERENT base radius than the profile's.
         let template = UnitStatic { base_radius: 0.03, ..UnitStatic::default() };
-        arrive_unit(&mut st, 0, (0.3, -0.4), 2, &template);
+        arrive_unit(&mut st, 0, (0.3, -0.4), 2, &template, &[], 0);
         assert_eq!(
             st.radii[0],
             vec![0.03, 0.03],

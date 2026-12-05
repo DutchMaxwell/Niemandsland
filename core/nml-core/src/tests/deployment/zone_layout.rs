@@ -56,3 +56,27 @@ fn the_deploy_pass_lays_the_unit_out_on_its_checked_footprint() {
     assert_eq!(old.models, crate::deployment::place_unit_models(old.spot, n), "below {E}: the fixed grid");
     assert_ne!(p.models, place_deployed_models(p.spot, n, &spec.footprint, OLD), "the two layouts differ for 16 models");
 }
+
+/// The arrival twin (`place_arrived_models`): from the arrival-layout epoch a reserve unit stands on its checked
+/// footprint, so every base stays in the disc it was checked for; at 113 the fixed grid overhangs it (as recorded).
+#[test]
+fn an_arriving_unit_keeps_every_base_on_its_checked_footprint() {
+    use crate::acts::PENDING_EPOCH_ARRIVAL_LAYOUT as ARR;
+    use crate::deployment::place_arrived_models;
+    let (n, br) = (16, 0.0125);
+    let zones = [Zone::Disc { c: [0, 0], r: 4 }];
+    let footprint = deploy_footprint_offsets(n, br, false);
+    let inside = |e: u32| place_arrived_models((0.0, 0.0), n, &footprint, e).iter().all(|m| zones_contain_base(&zones, *m, br));
+    assert!(inside(ARR), "from {ARR}: every arriving base is inside");
+    assert!(!inside(E), "at {E}: the arrival still used the fixed grid (as recorded)");
+}
+
+/// A footprint that does not cover exactly the unit (a joined hero rides along) keeps the fixed grid on both paths.
+#[test]
+fn a_footprint_of_another_size_keeps_the_fixed_grid() {
+    use crate::acts::PENDING_EPOCH_ARRIVAL_LAYOUT as ARR;
+    use crate::deployment::{place_arrived_models, place_unit_models};
+    let footprint = deploy_footprint_offsets(16, 0.0125, false);
+    assert_eq!(place_arrived_models((0.1, 0.2), 17, &footprint, ARR), place_unit_models((0.1, 0.2), 17));
+    assert_eq!(place_deployed_models((0.1, 0.2), 17, &footprint, ARR), place_unit_models((0.1, 0.2), 17));
+}

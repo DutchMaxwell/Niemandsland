@@ -907,6 +907,10 @@ pub const EPOCH_112_SKIRMISH_TEXTS: u32 = 112;
 /// - Every charging model closes in on the target by its own route, and the target piles in up to 3" (`mv::close_in`,
 ///   `mv::step::EPOCH_113_CHARGE_CLOSE_IN`); no charging model ends inside an enemy base.
 pub const EPOCH_113_ZONE_LAYOUT: u32 = 113;
+/// PENDING (epoch 114, the arrival layout): a unit arriving from reserve (Ambush, a reinforcement copy, a Spawn) stands on
+/// the footprint its arrival spot was checked with (`deployment::place_arrived_models`), as a deployed unit does from
+/// `EPOCH_113_ZONE_LAYOUT`, instead of the fixed 5-per-rank, 4 cm grid.
+pub const PENDING_EPOCH_ARRIVAL_LAYOUT: u32 = 114;
 pub const CURRENT_RULES_EPOCH: u32 = 113;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,

@@ -530,7 +530,7 @@ fn reinforcement_arrivals(statics: &[UnitStatic], terrain: &Terrain, rules_epoch
             continue; // the band is full — the promise keeps its date
         }
         let round = st.round;
-        deployment::arrive_unit(st, i, spot, round, &statics[pi]);
+        deployment::arrive_unit(st, i, spot, round, &statics[pi], &footprint, rules_epoch);
         crate::sim::settle_models(terrain, &mut st.positions[i], rules_epoch); // heightfield plan step 14: arrive_unit writes y 0
         // Rules-must-log: one stderr line when NML_TRACE_RULES=1.
         let note = if ringed { " and over 9\" from every enemy" } else { "" };
@@ -770,6 +770,8 @@ pub fn spawn_round_start(statics: &[UnitStatic], terrain: &Terrain, seams: Seams
             spot,
             round,
             &crate::unit::UnitStatic { base_radius: tp_base_radius, ..Default::default() },
+            &footprint,
+            seams.rules_epoch,
         );
         crate::sim::settle_models(terrain, &mut st.positions[j], seams.rules_epoch); // heightfield plan step 14
         st.reinforcement_used[i] = true;

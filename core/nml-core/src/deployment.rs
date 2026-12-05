@@ -8,7 +8,7 @@
 
 use crate::acts::{
     rule_on, EPOCH_16_FREE_PLACEMENT, EPOCH_33_REDEPLOYMENT, EPOCH_64_DEPLOY_LARGE_RESPOT, EPOCH_72_PLAYTEST_RULES,
-    EPOCH_73_V36, EPOCH_105_ZONE_BASE_EDGE, EPOCH_113_ZONE_LAYOUT,
+    EPOCH_73_V36, EPOCH_105_ZONE_BASE_EDGE, EPOCH_113_ZONE_LAYOUT, PENDING_EPOCH_ARRIVAL_LAYOUT,
 };
 use crate::objectives::Zone;
 use crate::rng::GodotRng;
@@ -1482,7 +1482,23 @@ pub fn least_blocked_spot(
 /// the spot and narrowed once more at the Vector3 ctor; below it - or when the footprint does not cover exactly the unit's
 /// models - `place_unit_models`' fixed grid.
 pub fn place_deployed_models(spot: (f64, f64), n: usize, footprint: &[(f64, f64)], rules_epoch: u32) -> Vec<(f64, f64)> {
-    if !rule_on(rules_epoch, EPOCH_113_ZONE_LAYOUT) || footprint.len() != n {
+    on_checked_footprint(spot, n, footprint, rule_on(rules_epoch, EPOCH_113_ZONE_LAYOUT), "Deployment")
+}
+
+/// An arriving unit's models (`_finish_reserve_arrival` -> `_place_unit_at`'s `checked` leg): from
+/// `PENDING_EPOCH_ARRIVAL_LAYOUT` they stand on the footprint the arrival spot was checked with; below it the fixed grid.
+pub fn place_arrived_models(spot: (f64, f64), n: usize, footprint: &[(f64, f64)], rules_epoch: u32) -> Vec<(f64, f64)> {
+    on_checked_footprint(spot, n, footprint, rule_on(rules_epoch, PENDING_EPOCH_ARRIVAL_LAYOUT), "Arrival")
+}
+
+/// The checked footprint around `spot` when `on`; the fixed grid below its epoch, or - logged - when the footprint does
+/// not cover exactly the unit's models (a joined hero's models ride along).
+fn on_checked_footprint(spot: (f64, f64), n: usize, footprint: &[(f64, f64)], on: bool, what: &str) -> Vec<(f64, f64)> {
+    if !on {
+        return place_unit_models(spot, n);
+    }
+    if footprint.len() != n {
+        crate::sim::trace_rule("placement", what, &format!("{n} models, footprint of {} - the fixed grid", footprint.len()));
         return place_unit_models(spot, n);
     }
     let at = |s: f64, o: f64| ((s as f32 as f64) + (o as f32 as f64)) as f32 as f64;
@@ -3750,10 +3766,12 @@ pub fn arrive_unit(
     spot: (f64, f64),
     round_no: i64,
     us: &crate::unit::UnitStatic,
+    footprint: &[(f64, f64)],
+    rules_epoch: u32,
 ) {
     let n = st.dormant_models[i].max(0) as usize;
     let base_r = us.base_radius;
-    st.positions[i] = place_unit_models(spot, n).into_iter().map(|(x, z)| [x, 0.0, z]).collect();
+    st.positions[i] = place_arrived_models(spot, n, footprint, rules_epoch).into_iter().map(|(x, z)| [x, 0.0, z]).collect();
     st.wounds[i] = std::mem::take(&mut st.dormant_wounds[i]);
     Rc::make_mut(&mut st.radii)[i] = vec![base_r; n];
     st.kits_drop(i); // tray-exact S1b: the arriving bodies' kits are unknown here
