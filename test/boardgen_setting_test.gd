@@ -262,3 +262,45 @@ func test_a_tray_keeps_its_support_without_a_venue() -> void:
 	assert_float(leg.position.y).is_equal_approx(-0.21, 0.001)
 	board.get_parent().remove_child(board)
 	board.free()
+
+
+func test_box_reach_stops_at_the_nearest_face() -> void:
+	var box := AABB(Vector3(-1, 0, -1), Vector3(2, 1, 2))
+	assert_float(preload("res://scripts/camera_controller.gd").box_reach(Vector3.ZERO, Vector3(1, 0, 0), box)).is_equal_approx(1.0, 0.0001)
+	assert_float(preload("res://scripts/camera_controller.gd").box_reach(Vector3(0, -0.5, 0), Vector3(0, 1, 0), box)).is_equal_approx(1.5, 0.0001)
+	assert_float(preload("res://scripts/camera_controller.gd").box_reach(Vector3.ZERO, Vector3(0.6, 0.8, 0), box)).is_equal_approx(1.25, 0.0001)
+
+
+func _camera_pivot() -> Node3D:
+	var pivot: Node3D = auto_free(preload("res://scripts/camera_controller.gd").new())
+	var camera := Camera3D.new()
+	camera.name = "Camera3D"
+	pivot.add_child(camera)
+	add_child(pivot)
+	pivot.set_process(false)
+	camera.current = true
+	return pivot
+
+
+func test_the_camera_stays_in_the_room_at_the_widest_zoom() -> void:
+	var pivot := _camera_pivot()
+	pivot.set("camera_box", BoardgenVenue.CAMERA_BOX)
+	for view: Array in [[-10.0, 0.0], [-10.0, 90.0], [-45.0, 200.0], [-80.0, 0.0]]:
+		pivot.set("_pitch", view[0])
+		pivot.set("_yaw", view[1])
+		pivot.call("set_zoom", 25.0)
+		pivot.call("_apply_camera_transform")
+		var at := (pivot.get_node("Camera3D") as Camera3D).global_position
+		assert_bool(BoardgenVenue.CAMERA_BOX.grow(0.001).has_point(at)).override_failure_message("pitch %s yaw %s: the camera left the room at %s" % [view[0], view[1], at]).is_true()
+
+
+func test_a_shown_venue_holds_the_camera_and_lets_it_go_with_the_board() -> void:
+	var pivot := _camera_pivot()
+	_venues(true)
+	var board := _board(str_to_var(FileAccess.get_file_as_string(FIXTURE)))
+	var s := board.get_node("TableSetting") as BoardgenSetting
+	s.call("_hold_camera", true)
+	assert_bool((pivot.get("camera_box") as AABB).has_volume()).override_failure_message("a venue without a camera box").is_true()
+	board.get_parent().remove_child(board)
+	board.free()
+	assert_bool((pivot.get("camera_box") as AABB).has_volume()).override_failure_message("the camera stays boxed after the board left").is_false()

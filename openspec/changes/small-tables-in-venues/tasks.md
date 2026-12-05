@@ -23,7 +23,7 @@ setting at High.
   on main: no `BoardgenVenue`). After 1.1.
 - [x] 2.2 The long table: 3.40 x 1.60 m top, carrier panel, the rim's frame material, tray supports hidden while a
   venue is shown, a plain stand for a third and fourth tray. Proof: tray and table tests. After 2.1.
-- [ ] 2.3 Camera box: the clamp while a venue is shown, released at Medium or when the board leaves. Proof: a clamp
+- [x] 2.3 Camera box: the clamp while a venue is shown, released at Medium or when the board leaves. Proof: a clamp
   test (a camera zoomed to 25 m ends inside the box). After 2.1; parallel to 2.2.
 
 ## 3. Venue kit

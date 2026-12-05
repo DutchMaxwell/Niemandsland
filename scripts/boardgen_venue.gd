@@ -15,6 +15,8 @@ const WALL_M := 0.20
 const TABLE_TOP_M := Vector3(3.40, 0.075, 1.60)   # carries the board and both 32 in trays (x +-1.48)
 const TABLE_TOP_Y := -0.010   # the trays' underside
 const CARRIER_M := Vector3(1.253, 0.009, 1.253)   # the dark panel the board lies on: a framed terrain board on the table, not a box on a slab
+## Where the camera may stand, venue-local: the players' side and both ends of the table, from just over the board to a standing eye.
+const CAMERA_BOX := AABB(Vector3(-2.65, 0.02, -1.90), Vector3(5.30, 1.73, 4.80))
 const GROUP := "venue_shown"   # the shown venues; the army trays (ArmyTrayStyle, group TRAY_GROUP) ask it where they stand
 const TRAY_GROUP := "army_tray_style"
 ## Per venue: the ceiling's height over the floor and the flat tones, set against each board's exposure (the town runs at 2.24) so the
