@@ -61,6 +61,12 @@ static func build(node: Node3D, kind: String) -> void:
 		kit.free()
 		BoardgenVenueVaultStations.trestles(table, FLOOR_Y, TABLE_TOP_Y - TABLE_TOP_M.y, TABLE_TOP_M.x * 0.5, TABLE_TOP_M.z * 0.5)
 		return
+	if kind == WATCHMANS_INN:   # the inn's furniture, and the plank table on trestles with its game-night kit
+		var inn_kit := BoardgenKit.new("venues")
+		BoardgenVenueInnStations.build(room, FLOOR_Y, ROOM_MIN.y, inn_kit)
+		BoardgenVenueInnStations.table(table, inn_kit, FLOOR_Y, TABLE_TOP_Y - TABLE_TOP_M.y, TABLE_TOP_M.x * 0.5, TABLE_TOP_M.z * 0.5)
+		inn_kit.free()
+		return
 	for sx in [-1, 1]:
 		for sz in [-1, 1]:
 			_box(table, "Leg", Vector3(0.1, leg_h, 0.1), Vector3(sx * (TABLE_TOP_M.x * 0.5 - 0.15), FLOOR_Y + leg_h * 0.5, sz * (TABLE_TOP_M.z * 0.5 - 0.12)), tone)
