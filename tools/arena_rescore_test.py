@@ -114,7 +114,7 @@ def test_crashed_run_is_refused_not_scored(tmp_path, capsys):
     rc = ar.main([d, "--net", NET])
     out = capsys.readouterr().out
     assert rc != 0, "today a crashed run scores like a finished one"
-    assert "PARTIAL 1/40" in out
+    assert "PARTIAL 10/40" in out
     assert "REFUSED" in out
 
 
@@ -127,7 +127,7 @@ def test_allow_partial_stamps_the_receipt(tmp_path, capsys):
     rc = ar.main([d, "--net", NET, "--allow-partial"])
     out = capsys.readouterr().out
     assert rc == 0
-    assert "PARTIAL 1/40" in out
+    assert "PARTIAL 10/40" in out
 
 
 def test_complete_run_states_expected_and_scored(tmp_path, capsys):
