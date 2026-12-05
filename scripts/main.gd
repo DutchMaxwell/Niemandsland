@@ -666,7 +666,6 @@ func _ready() -> void:
 	network_manager.remote_army_unit_received.connect(_on_remote_army_unit)
 	network_manager.remote_army_complete_received.connect(_on_remote_army_complete)
 	network_manager.remote_sort_table_received.connect(_on_remote_sort_table)
-	network_manager.remote_tts_terrain_spawned.connect(_on_remote_tts_terrain_spawned)
 	network_manager.remote_camera_position_updated.connect(_on_remote_camera_position_updated)
 
 	# Initialize Internet Lobby for online multiplayer
@@ -21553,15 +21552,6 @@ func _abort_import_await(player_id: int) -> void:
 			_army_loading_overlay.complete_and_free()
 			_army_loading_overlay = null
 	_show_toast("⚠ Army import from another player timed out — ask them to import again")
-
-
-## Receive TTS terrain spawn from a remote peer
-func _on_remote_tts_terrain_spawned(mesh_url: String, diffuse_url: String,
-	sx: float, sy: float, sz: float,
-	px: float, py: float, pz: float, tname: String) -> void:
-	print("[TerrainSync] Received remote TTS terrain: %s" % tname)
-	await object_manager.spawn_tts_terrain(mesh_url, diffuse_url,
-		Vector3(sx, sy, sz), Vector3(px, py, pz), tname)
 
 
 ## Receive remote camera position update

@@ -75,6 +75,7 @@ func test_a_board_record_gives_the_tables_layout() -> void:
 	var stage := _stage_script()
 	if stage == null or not stage.has_method("board_layout") or not ClassDB.class_exists("NmlCore"):
 		assert_bool(stage != null and stage.has_method("board_layout")).override_failure_message("no board_layout()").is_true()
+		assert_bool(ClassDB.class_exists("NmlCore")).override_failure_message("NmlCore is not loaded (bash core/install_gdextension.sh, then re-import)").is_true()
 		return
 	var record := GeneratedBoard.resolve("tiefwerk", 1234)
 	var layout: Dictionary = stage.call("board_layout", record)

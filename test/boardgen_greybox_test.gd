@@ -11,8 +11,8 @@ const CELL_IN := 3.0
 
 
 func _core() -> Object:
-	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
-	return core if core != null and core.has_method("boardgen_layout") else null
+	assert_bool(ClassDB.class_exists("NmlCore")).override_failure_message("NmlCore is not loaded (bash core/install_gdextension.sh, then re-import)").is_true()
+	return ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
 
 
 func _fixture() -> Dictionary:
@@ -175,7 +175,7 @@ func test_the_dev_flag_is_off_unless_the_env_var_is_set() -> void:
 	OS.set_environment(BoardgenGreybox.ENV_SEED, "7")
 	var node := BoardgenGreybox.attach_from_env(table)
 	OS.set_environment(BoardgenGreybox.ENV_SEED, "")
-	if OS.is_debug_build() and _core() != null:
+	if OS.is_debug_build():
 		assert_object(node).is_not_null()
 		assert_int(node.layout_seed).is_equal(7)
 		assert_object(node.get_parent()).is_same(table)

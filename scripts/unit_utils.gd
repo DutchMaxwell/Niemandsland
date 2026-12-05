@@ -77,13 +77,6 @@ static func get_model_instance(obj: Node3D) -> ModelInstance:
 	return obj.get_meta("model_instance", null)
 
 
-## Gets the model index within a unit.
-static func get_model_index(obj: Node3D) -> int:
-	if not obj:
-		return -1
-	return obj.get_meta("model_index", -1)
-
-
 # ===== Legacy OPR Access =====
 
 ## Gets the OPRUnit for a model (legacy compatibility).
@@ -182,19 +175,6 @@ static func get_unit_display_name(obj: Node3D) -> String:
 	var opr_unit = get_opr_unit(obj)
 	if opr_unit:
 		return opr_unit.get_display_name()
-
-	return obj.name
-
-
-## Gets a display name for a model.
-static func get_model_display_name(obj: Node3D) -> String:
-	var model_instance = get_model_instance(obj)
-	if model_instance:
-		return model_instance.get_display_name()
-
-	var index = get_model_index(obj)
-	if index >= 0:
-		return "Model %d" % (index + 1)
 
 	return obj.name
 

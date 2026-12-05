@@ -7,7 +7,8 @@ const FIXTURE := "res://test/fixtures/boardgen/layout_42.txt"
 
 func _layouts() -> Array[Dictionary]:
 	var out: Array[Dictionary] = [str_to_var(FileAccess.get_file_as_string(FIXTURE))]
-	if ClassDB.class_exists("NmlCore") and ClassDB.instantiate("NmlCore").has_method("boardgen_layout_themed"):
+	assert_bool(ClassDB.class_exists("NmlCore")).override_failure_message("NmlCore is not loaded (bash core/install_gdextension.sh, then re-import)").is_true()
+	if ClassDB.class_exists("NmlCore"):
 		for board_seed in [3, 7, 25]:
 			out.append(ClassDB.instantiate("NmlCore").boardgen_layout_themed(board_seed, "ruintown"))
 	return out
