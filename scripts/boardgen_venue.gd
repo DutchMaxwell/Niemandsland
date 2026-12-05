@@ -34,16 +34,17 @@ const LIGHTS := {
 		[Vector3(0.5, 0.7, -2.4), 2.0, Color(0.5, 0.65, 1.0), 0.7], [Vector3(-3.2, 0.7, 0.8), 2.2, Color(0.5, 0.65, 1.0), 0.7],
 		[Vector3(3.2, -0.6, -1.6), 1.2, Color(1.0, 0.7, 0.4), 0.8], [Vector3(1.6, 0.3, -0.55), 1.4, Color(1.0, 0.7, 0.4), 0.8]],
 }
-const AMBIENT := {FOUNDRY_VAULT: Color(0.85, 0.82, 0.8), WATCHMANS_INN: Color(0.8, 0.74, 0.68)}   # linear multipliers
+const AMBIENT := {FOUNDRY_VAULT: Color(0.85, 0.82, 0.8), WATCHMANS_INN: Color(1.0, 0.94, 0.88)}   # linear multipliers
 
 static var _kind := ""   # the venue being built (the surfaces take its lights)
 static var _lib: TiefwerkLibrary   # its texture sets, during a build
+static var _means: Dictionary = {}   # set -> mean linear albedo (venue manifest)
 static var _made: Array = []   # the surface materials of the build: placed in venue space when the venue enters the tree (place)
 ## Per venue: the ceiling's height over the floor and the flat tones, set against each board's exposure (the town runs at 2.24) so the
 ## room's median stays at 0.40-0.65 of the board's (tools/boardgen/venue_checks.py).
 const LOOK := {
 	FOUNDRY_VAULT: {"rim": Color(0.11, 0.105, 0.1), "rim_metal": 0.6, "carrier": Color(0.05, 0.05, 0.05), "height": 5.0, "floor": Color(0.075, 0.07, 0.065), "wall": Color(0.1, 0.095, 0.09), "ceiling": Color(0.05, 0.05, 0.05), "table": Color(0.11, 0.105, 0.1)},
-	WATCHMANS_INN: {"rim": Color(0.16, 0.105, 0.065), "rim_metal": 0.0, "carrier": Color(0.06, 0.04, 0.03), "height": 3.07, "floor": Color(0.1, 0.073, 0.05), "wall": Color(0.125, 0.098, 0.074), "ceiling": Color(0.06, 0.045, 0.03), "table": Color(0.14, 0.095, 0.06)},
+	WATCHMANS_INN: {"rim": Color(0.16, 0.105, 0.065), "rim_metal": 0.0, "carrier": Color(0.06, 0.04, 0.03), "height": 3.07, "floor": Color(0.1, 0.085, 0.07), "wall": Color(0.14, 0.125, 0.105), "ceiling": Color(0.06, 0.05, 0.042), "table": Color(0.11, 0.092, 0.075)},
 }
 
 
@@ -75,6 +76,7 @@ static func surface(tone: Color, set_name := "", dirt := 0.35, shader: Shader = 
 	if tex != null:
 		mat.set_shader_parameter("albedo_tex", tex)
 		mat.set_shader_parameter("tile_m", _lib.tile_in(set_name) * 0.0254)
+		mat.set_shader_parameter("tex_gain", 1.0 / maxf(float(_set_means().get(set_name, 0.14)), 0.02))
 	mat.set_shader_parameter("grime", dirt)
 	mat.set_shader_parameter("floor_y", FLOOR_Y)
 	mat.set_shader_parameter("ceiling_y", FLOOR_Y + float(LOOK.get(_kind, {}).get("height", 3.0)))
@@ -89,6 +91,17 @@ static func surface(tone: Color, set_name := "", dirt := 0.35, shader: Shader = 
 	mat.set_shader_parameter("venue_inv", Projection(Transform3D.IDENTITY))
 	_made.append(mat)
 	return mat
+
+
+## The sets' mean linear albedo from the venue manifest (the dev folder's while NML_VENUES_LIB_DIR is set, as TiefwerkLibrary reads it).
+static func _set_means() -> Dictionary:
+	if _means.is_empty():
+		var dev := OS.get_environment(TiefwerkLibrary.dev_env_of("venues"))
+		var path := dev.path_join("manifest.json") if not dev.is_empty() and FileAccess.file_exists(dev.path_join("manifest.json")) else BoardgenKit.manifest_path_of("venues")
+		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
+		for set_name: String in (data.get("sets", {}) if data is Dictionary else {}):
+			_means[set_name] = data["sets"][set_name].get("albedo_mean", 0.14)
+	return _means
 
 
 static func _build(node: Node3D, kind: String) -> void:

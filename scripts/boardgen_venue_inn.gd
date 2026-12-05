@@ -14,7 +14,7 @@ const HEARTH := {"x": Vector2(-2.85, -1.15), "depth": 0.6, "half_span": 0.55, "s
 const WINDOWS := [-0.05, 1.05]   # the windows' centres on the HERO wall
 const WINDOW_M := Vector2(0.8, 1.05)   # pane width, height
 const WINDOW_SILL := 1.1
-const TONE := {"stone": Color(0.11, 0.095, 0.08), "timber": Color(0.06, 0.042, 0.03), "hearth": Color(0.13, 0.11, 0.09), "soot": Color(0.025, 0.02, 0.018), "ember": Color(1.0, 0.35, 0.08)}
+const TONE := {"stone": Color(0.11, 0.095, 0.08), "timber": Color(0.07, 0.058, 0.048), "hearth": Color(0.13, 0.11, 0.09), "soot": Color(0.025, 0.02, 0.018), "ember": Color(1.0, 0.35, 0.08)}
 
 
 ## The inn's walls under `room`: x0..x1 and z0..z1 the inside of the room, floor at floor_y, ceiling height h.
