@@ -549,7 +549,6 @@ const ANY_PEER_HANDLERS: PackedStringArray = [
 	"sync_unit_delete",
 	"rotate_object_networked",
 	"rotate_objects_batch_networked",
-	"sync_hero_attachment",
 	"sync_cursor_position",
 	"sync_camera_direction",
 	"sync_dice_roll",
@@ -566,7 +565,6 @@ const ANY_PEER_HANDLERS: PackedStringArray = [
 	"sync_army_unit",
 	"sync_army_complete",
 	"sync_unit_created",
-	"sync_tts_terrain_spawn",
 	"sync_camera_position",
 	"sync_unit_embark",
 ]
@@ -1354,25 +1352,6 @@ func sync_token_edit(old_name: String, new_name: String, color: Color, effect: S
 	remote_token_edited.emit(old_name, new_name, color, effect)
 
 
-## RPC: Sync hero attachment
-@rpc("any_peer", "call_remote", "reliable")
-func sync_hero_attachment(hero_id: String, target_id: String) -> void:
-	if not army_manager:
-		return
-
-	var hero = army_manager.get_game_unit_by_id(hero_id)
-	if not hero:
-		return
-
-	if target_id.is_empty():
-		# Detach hero
-		EquipmentDistributor.detach_hero(hero)
-	else:
-		var target = army_manager.get_game_unit_by_id(target_id)
-		if target:
-			EquipmentDistributor.attach_hero_to_unit(hero, target)
-
-
 ## RPC: Sync unit casts
 @rpc("any_peer", "call_remote", "reliable")
 func sync_unit_casts(unit_id: String, casts_current: int) -> void:
@@ -1607,13 +1586,6 @@ func broadcast_rotation_batch(batch: Array) -> void:
 	if not _validate_rpc_ready("broadcast_rotation_batch"):
 		return
 	_remote_call("rotate_objects_batch_networked", [batch], 0)
-
-
-## Broadcast hero attachment change
-func broadcast_hero_attachment(hero: GameUnit, target: GameUnit) -> void:
-	if is_multiplayer_active() and hero:
-		var target_id = target.unit_id if target else ""
-		_remote_call("sync_hero_attachment", [hero.unit_id, target_id], 0)
 
 
 # ===== Player Presence Synchronization =====
@@ -2500,33 +2472,6 @@ func _ensure_models_for_created_unit(unit_dict: Dictionary, objects: Array) -> v
 				specs.append({"faction": faction, "unit_name": key})
 	if not specs.is_empty():
 		await army_manager.model_library.ensure_models(specs)
-
-
-# ===== TTS Terrain Synchronization =====
-
-## Signal emitted when a remote player spawns TTS terrain
-signal remote_tts_terrain_spawned(mesh_url: String, diffuse_url: String,
-	scale_x: float, scale_y: float, scale_z: float,
-	pos_x: float, pos_y: float, pos_z: float, terrain_name: String)
-
-
-## RPC: Sync TTS terrain spawn
-@rpc("any_peer", "call_remote", "reliable")
-func sync_tts_terrain_spawn(mesh_url: String, diffuse_url: String,
-	scale_x: float, scale_y: float, scale_z: float,
-	pos_x: float, pos_y: float, pos_z: float, terrain_name: String) -> void:
-	var sender = _get_sender()
-	print("[Network] Received TTS terrain spawn from peer %d: %s" % [sender, terrain_name])
-	remote_tts_terrain_spawned.emit(mesh_url, diffuse_url,
-		scale_x, scale_y, scale_z, pos_x, pos_y, pos_z, terrain_name)
-
-
-## Broadcast TTS terrain spawn to all peers
-func broadcast_tts_terrain_spawn(mesh_url: String, diffuse_url: String,
-	scale: Vector3, pos: Vector3, terrain_name: String) -> void:
-	if is_multiplayer_active():
-		_remote_call("sync_tts_terrain_spawn", [mesh_url, diffuse_url, scale.x, scale.y, scale.z, pos.x, pos.y, pos.z, terrain_name], 0)
-
 
 
 # ===== Camera Position Synchronization =====
