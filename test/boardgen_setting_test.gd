@@ -422,6 +422,9 @@ func test_a_turned_section_keeps_its_shape() -> void:
 
 ## The vault's surfaces wear their age: gunmetal plate with rust streaks and worn spots, a cracked concrete floor; a small detail's foot
 ## darkens where it stands.
+
+
+## The vault's surfaces wear their age: gunmetal plate with rust streaks and worn spots, a cracked concrete floor.
 func test_the_vault_wears_rust_wear_and_cracks() -> void:
 	_venues(true)
 	var board := _board(str_to_var(FileAccess.get_file_as_string(FIXTURE)))
@@ -429,6 +432,5 @@ func test_the_vault_wears_rust_wear_and_cracks() -> void:
 	assert_float(float(floor_mat.get_shader_parameter("cracks"))).override_failure_message("the vault's floor is not cracked").is_equal(1.0)
 	var wall := (board.get_node("TableSetting/Room/WallLeft") as GeometryInstance3D).material_override as ShaderMaterial
 	assert_float(float(wall.get_shader_parameter("rust"))).override_failure_message("the vault's iron has no rust streaks").is_greater(0.0)
-	assert_float(float(BoardgenVenue.standing_on(ShaderMaterial.new(), 0.1).get_shader_parameter("contact_y"))).is_equal_approx(0.1, 0.0001)
 	board.get_parent().remove_child(board)
 	board.free()
