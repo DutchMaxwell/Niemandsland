@@ -3016,6 +3016,14 @@ fn place_models(py: Python<'_>, spot: (f64, f64), n: usize) -> PyResult<Py<PyAny
     to_py(py, &Value::Array(ms.iter().map(|m| Value::Array(vec![m.0.into(), m.1.into()])).collect()))
 }
 
+/// `deployment::place_arrived_models`: an arriving unit's `n` models on the footprint its spot was checked with
+/// (`arrival_reads`' `footprint`) from the arrival-layout epoch, the fixed grid below it or for another size.
+#[pyfunction]
+fn place_arrived_models(py: Python<'_>, spot: (f64, f64), n: usize, footprint: Vec<(f64, f64)>, rules_epoch: u32) -> PyResult<Py<PyAny>> {
+    let ms = deployment::place_arrived_models(spot, n, &footprint, rules_epoch);
+    to_py(py, &Value::Array(ms.iter().map(|m| Value::Array(vec![m.0.into(), m.1.into()])).collect()))
+}
+
 /// The RULEBOOK's alternating deployment for BOTH sides in one call
 /// (`deployment::deploy_interleaved`, GF v3.5.1 p.6): the roll-off winner
 /// places ONE unit, the opponent places one, alternating until every unit is
@@ -3251,6 +3259,7 @@ fn nml_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(deploy_finish, m)?)?;
     m.add_function(wrap_pyfunction!(arrive_one, m)?)?;
     m.add_function(wrap_pyfunction!(place_models, m)?)?;
+    m.add_function(wrap_pyfunction!(place_arrived_models, m)?)?;
     // NML-1140 step 5: the doctrine's choice next to the random-legal layout,
     // plus `objectives::is_legal` so a gate re-checks through the same rule.
     m.add_function(wrap_pyfunction!(doctrine_place, m)?)?;

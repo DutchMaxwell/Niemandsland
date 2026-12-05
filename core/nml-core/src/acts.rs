@@ -907,6 +907,10 @@ pub const EPOCH_112_SKIRMISH_TEXTS: u32 = 112;
 /// - Every charging model closes in on the target by its own route, and the target piles in up to 3" (`mv::close_in`,
 ///   `mv::step::EPOCH_113_CHARGE_CLOSE_IN`); no charging model ends inside an enemy base.
 pub const EPOCH_113_ZONE_LAYOUT: u32 = 113;
+/// PENDING (epoch 114, the arrival layout): a unit arriving from reserve (Ambush, a reinforcement copy, a Spawn) stands on
+/// the footprint its arrival spot was checked with (`deployment::place_arrived_models`), as a deployed unit does from
+/// `EPOCH_113_ZONE_LAYOUT`, instead of the fixed 5-per-rank, 4 cm grid.
+pub const PENDING_EPOCH_ARRIVAL_LAYOUT: u32 = 114;
 /// PENDING (epoch 114, the skirmish aura grants): the skirmish rows whose granted rule had no row in the skirmish books -
 /// Ravage Aura (gff Wormhole Daemons of Plague, aofs Rift Daemons of Plague) and Increased Shooting Range with its Aura (gff
 /// Elven Jesters) - read their sibling's mechanic and pick like the other skirmish auras (`rules_mechanics_skirmish_rows.json`).

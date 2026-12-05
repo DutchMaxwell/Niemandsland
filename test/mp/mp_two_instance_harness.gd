@@ -1083,11 +1083,11 @@ static func _feat_marks(props: Dictionary) -> Dictionary:
 func _write_state() -> void:
 	if _state_path.is_empty():
 		return
-	_write_json_atomic(_state_path, _snapshot())
+	write_json_atomic(_state_path, _snapshot())
 
 
 func _write_ack(seq: int, ok: bool, error: String) -> void:
-	_write_json_atomic(_ack_path, {"seq": seq, "ok": ok, "error": error})
+	write_json_atomic(_ack_path, {"seq": seq, "ok": ok, "error": error})
 
 
 func _read_json(path: String) -> Dictionary:
@@ -1098,16 +1098,18 @@ func _read_json(path: String) -> Dictionary:
 	return parsed if parsed is Dictionary else {}
 
 
-func _write_json_atomic(path: String, value: Dictionary) -> void:
+static func write_json_atomic(path: String, value: Dictionary) -> void:
 	var tmp := "%s.tmp.%d" % [path, OS.get_process_id()]
 	var file := FileAccess.open(tmp, FileAccess.WRITE)
 	if file == null:
 		return
 	file.store_string(JSON.stringify(value, "  "))
 	file.close()
-	if FileAccess.file_exists(path):
+	# MP-BOARD-DIVERGE: rename over the old file (atomic replace) - removing it first left a window in which
+	# run_two_instance.py read no file at all ({}), and a one-shot compare saw "board None".
+	if DirAccess.rename_absolute(tmp, path) != OK:   # a platform whose rename refuses an existing target
 		DirAccess.remove_absolute(path)
-	DirAccess.rename_absolute(tmp, path)
+		DirAccess.rename_absolute(tmp, path)
 
 
 func _fail(message: String) -> void:
