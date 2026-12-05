@@ -146,7 +146,7 @@ func _assert_venue(board: Node3D, kind: String) -> void:
 	if s == null:
 		return
 	assert_str(str(s.get("kind"))).is_equal(kind)
-	var hero := ["Room/Screen0", "Room/Screen1", "Room/Screen2", "Room/Ribs", "Room/AlcoveBack", "Room/CoolantPipes", "Room/LouvreFrame", "Room/LouvreShaft", "Room/WashTrough", "Room/Drums", "Room/SumpGrating", "Room/Chains", "Table/DiceTin"] if kind == BoardgenVenue.FOUNDRY_VAULT else ["Room/WallHero", "Room/Window", "Room/Window2", "Room/HearthBreast", "Room/Embers", "Room/SettleBack", "Room/Cloak", "Room/Sacks", "Table/Trestle", "Table/CandleFlame", "Room/Stillage", "Room/KitchenDoor", "Room/DoorSliver", "Room/WindowLeft", "Table/Cup", "Table/Dice"]
+	var hero := ["Room/Screen0", "Room/Screen1", "Room/Screen2", "Room/Ribs", "Room/AlcoveBack", "Room/CoolantPipes", "Room/Tracery", "Room/Transom", "Room/LouvreFrame", "Room/LouvreShaft", "Room/WashTrough", "Room/Drums", "Room/SumpGrating", "Room/Chains", "Table/DiceTin"] if kind == BoardgenVenue.FOUNDRY_VAULT else ["Room/WallHero", "Room/Window", "Room/Window2", "Room/HearthBreast", "Room/Embers", "Room/SettleBack", "Room/Cloak", "Room/Sacks", "Table/Trestle", "Table/CandleFlame", "Room/Stillage", "Room/KitchenDoor", "Room/DoorSliver", "Room/WindowLeft", "Table/Cup", "Table/Dice"]
 	for part in ["Room/Floor", "Room/Ceiling", "Room/WallEntrance", "Room/WallLeft", "Room/WallRight", "Table/Top"] + hero:
 		assert_object(s.get_node_or_null(part)).override_failure_message("the venue has no " + part).is_not_null()
 	assert_object(s.get_node_or_null("Backdrop")).override_failure_message("the hall's backdrop in a venue").is_null()
@@ -407,3 +407,14 @@ func test_a_bake_gives_the_named_parts_its_mesh_and_lightmap() -> void:
 	baked.free()
 	board.get_parent().remove_child(board)
 	board.free()
+
+
+## A section turned in place keeps its shape: Basis(axis, angle).scaled(size) would scale along the world's axes after the turn, and a
+## diagonal came or a tilted louvre slat comes out sheared, a tracery ring lies flat in the wall instead of standing in it.
+func test_a_turned_section_keeps_its_shape() -> void:
+	for case: Array in [[Vector3.BACK, PI * 0.25, Vector3(0.4, 0.008, 0.01)], [Vector3.BACK, 0.6, Vector3(0.14, 0.03, 0.9)], [Vector3.RIGHT, PI * 0.5, Vector3(0.46, 0.06, 0.46)]]:
+		var b := BoardgenVenue.turned(case[0], case[1], case[2])
+		for pair: Array in [[b.x, b.y], [b.x, b.z], [b.y, b.z]]:
+			assert_float(absf((pair[0] as Vector3).normalized().dot((pair[1] as Vector3).normalized()))).override_failure_message("sheared: %s" % b).is_less(0.0001)
+		assert_vector(Vector3(b.x.length(), b.y.length(), b.z.length())).is_equal_approx(case[2], Vector3.ONE * 0.0001)
+	assert_float(absf(BoardgenVenue.turned(Vector3.RIGHT, PI * 0.5, Vector3(0.46, 0.06, 0.46)).y.normalized().z)).override_failure_message("a ring lies flat").is_greater(0.999)
