@@ -20,6 +20,7 @@ uniform vec4 light_col[6];   // rgb, energy
 uniform vec3 ambient = vec3(0.65);   // a linear multiplier, like the lights
 uniform sampler2D lightmap : source_color, filter_linear, repeat_disable;
 uniform bool use_lightmap = false;
+uniform float lightmap_gain = 1.0;   // the baked light against the board's exposure, tuned without a re-bake
 
 float vc_hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 
@@ -53,7 +54,7 @@ vec3 venue_albedo(vec2 uv, vec3 v_pos, vec3 v_nrm) {
 
 vec3 venue_light(vec2 uv2, vec3 v_pos, vec3 v_nrm) {
 	if (use_lightmap) {
-		return texture(lightmap, uv2).rgb;
+		return texture(lightmap, uv2).rgb * lightmap_gain;
 	}
 	vec3 l = ambient;
 	for (int i = 0; i < 6; i++) {
