@@ -8,7 +8,7 @@
 
 use crate::acts::{
     rule_on, EPOCH_16_FREE_PLACEMENT, EPOCH_33_REDEPLOYMENT, EPOCH_64_DEPLOY_LARGE_RESPOT, EPOCH_72_PLAYTEST_RULES,
-    EPOCH_73_V36, EPOCH_105_ZONE_BASE_EDGE, PENDING_EPOCH_ZONE_LAYOUT,
+    EPOCH_73_V36, EPOCH_105_ZONE_BASE_EDGE, EPOCH_113_ZONE_LAYOUT,
 };
 use crate::objectives::Zone;
 use crate::rng::GodotRng;
@@ -1477,12 +1477,12 @@ pub fn least_blocked_spot(
 // corpus-inert: filled cargo must leave the deploying roster before groups
 // (:8981-8982) — the spec list is post-fill in production, all caps 0 here.
 
-/// A deployed loose unit's models (`_place_unit_at`'s `checked` leg): from `PENDING_EPOCH_ZONE_LAYOUT` they stand on the
+/// A deployed loose unit's models (`_place_unit_at`'s `checked` leg): from `EPOCH_113_ZONE_LAYOUT` they stand on the
 /// footprint the placer tested (`footprint`, the spec's `deploy_footprint_offsets`), each offset a Vector2 (f32) added to
 /// the spot and narrowed once more at the Vector3 ctor; below it - or when the footprint does not cover exactly the unit's
 /// models - `place_unit_models`' fixed grid.
 pub fn place_deployed_models(spot: (f64, f64), n: usize, footprint: &[(f64, f64)], rules_epoch: u32) -> Vec<(f64, f64)> {
-    if !rule_on(rules_epoch, PENDING_EPOCH_ZONE_LAYOUT) || footprint.len() != n {
+    if !rule_on(rules_epoch, EPOCH_113_ZONE_LAYOUT) || footprint.len() != n {
         return place_unit_models(spot, n);
     }
     let at = |s: f64, o: f64| ((s as f32 as f64) + (o as f32 as f64)) as f32 as f64;

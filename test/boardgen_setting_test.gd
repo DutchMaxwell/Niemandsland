@@ -431,3 +431,19 @@ func test_the_bake_lights_stand_inside_their_room() -> void:
 			assert_bool(at.x > BoardgenVenue.ROOM_MIN.x and at.x < BoardgenVenue.ROOM_MAX.x and at.y > BoardgenVenue.FLOOR_Y and at.y < BoardgenVenue.FLOOR_Y + h).override_failure_message("%s: a bake light outside the room at %s" % [kind, at]).is_true()
 			assert_float(float(l[1])).is_greater(0.0)
 			assert_float(float(l[3])).is_greater(0.0)
+
+
+## The vault's surfaces wear their age: gunmetal plate with rust streaks and worn spots, a cracked concrete floor; a small detail's foot
+## darkens where it stands.
+
+
+## The vault's surfaces wear their age: gunmetal plate with rust streaks and worn spots, a cracked concrete floor.
+func test_the_vault_wears_rust_wear_and_cracks() -> void:
+	_venues(true)
+	var board := _board(str_to_var(FileAccess.get_file_as_string(FIXTURE)))
+	var floor_mat := (board.get_node("TableSetting/Room/Floor") as GeometryInstance3D).material_override as ShaderMaterial
+	assert_that(floor_mat.get_shader_parameter("cracks")).override_failure_message("the vault's floor is not cracked").is_equal(1.0)
+	var wall := (board.get_node("TableSetting/Room/WallLeft") as GeometryInstance3D).material_override as ShaderMaterial
+	assert_bool(wall.get_shader_parameter("rust") is float and float(wall.get_shader_parameter("rust")) > 0.0).override_failure_message("the vault's iron has no rust streaks").is_true()
+	board.get_parent().remove_child(board)
+	board.free()

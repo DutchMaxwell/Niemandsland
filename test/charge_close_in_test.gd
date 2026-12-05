@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## The table's doors to the charge close-in and the book pile-in (`CoreActivation.charge_close_in` / `CoreActivation.pile_in`,
-## core `mv::close_in`, from `PENDING_EPOCH_CHARGE_CLOSE_IN`). The geometry is the core's and is tested there
+## core `mv::close_in`, from `EPOCH_113_CHARGE_CLOSE_IN`). The geometry is the core's and is tested there
 ## (core/nml-core/src/tests/sim/charge_precision.rs); this suite pins the table's gate: below the epoch the close-in is off
 ## and the pile-in is the table's own, so a game at the recorded epoch plays as before.
 
@@ -60,7 +60,7 @@ func _ends(u: GameUnit) -> Array:
 
 ## Below the pending epoch the charge close-in moves nothing.
 func test_the_close_in_is_off_below_its_epoch() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.PENDING_EPOCH_CHARGE_CLOSE_IN - 1
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_113_CHARGE_CLOSE_IN - 1
 	var s := _scene()
 	var before := _ends(s[1])
 	assert_array(CoreActivation.charge_close_in(s[0], s[1], s[2])).is_empty()
@@ -69,7 +69,7 @@ func test_the_close_in_is_off_below_its_epoch() -> void:
 
 ## Below the pending epoch the pile-in is the table's own: the same moves `SoloController.pile_in` makes on a twin board.
 func test_the_pile_in_below_its_epoch_is_the_tables_own() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.PENDING_EPOCH_CHARGE_CLOSE_IN - 1
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_113_CHARGE_CLOSE_IN - 1
 	var a := _scene()
 	var b := _scene()
 	var door: Array = CoreActivation.pile_in(a[0], a[2], a[1])
@@ -84,8 +84,8 @@ func test_the_core_doors_answer_with_the_tables_arguments() -> void:
 	var core: Object = ClassDB.instantiate("NmlCore")
 	assert_object(core).is_not_null()
 	var closed: Dictionary = core.charge_close_in(987654, "charger", "target", PackedVector3Array([Vector3.ZERO]), 12.0,
-		AiActRecorder.PENDING_EPOCH_CHARGE_CLOSE_IN)
+		AiActRecorder.EPOCH_113_CHARGE_CLOSE_IN)
 	assert_bool(bool(closed.get("ok", true))).is_false()
 	assert_str(str(closed.get("reason", ""))).is_equal("unknown handle")
-	var piled: Dictionary = core.pile_in(987654, "target", "charger", AiActRecorder.PENDING_EPOCH_CHARGE_CLOSE_IN)
+	var piled: Dictionary = core.pile_in(987654, "target", "charger", AiActRecorder.EPOCH_113_CHARGE_CLOSE_IN)
 	assert_str(str(piled.get("reason", ""))).is_equal("unknown handle")

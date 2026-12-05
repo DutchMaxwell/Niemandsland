@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## The table's twin of the core's zone layout: a deployed loose unit (`_place_unit_at`'s `checked` leg) stands on the
-## footprint the placer checked (`_deploy_footprint_offsets`) from `PENDING_EPOCH_ZONE_LAYOUT`; below it, and on every
+## footprint the placer checked (`_deploy_footprint_offsets`) from `EPOCH_113_ZONE_LAYOUT`; below it, and on every
 ## unchecked placement, the fixed 5-per-rank, 4 cm grid stays. Real: the main scene, the solo controller, a 16-model unit.
 ## RED: the `checked` leg dropped -> the 113 placement is the fixed grid (5 per rank, 20 cm wide).
 
@@ -28,7 +28,7 @@ func _xs_at(epoch: int, checked: bool) -> Array:
 
 func test_a_deployed_unit_stands_on_its_checked_footprint_from_the_zone_layout_epoch() -> void:
 	_t = await SkirmishTable.boot(self, "H")
-	var e: int = AiActRecorder.PENDING_EPOCH_ZONE_LAYOUT
+	var e: int = AiActRecorder.EPOCH_113_ZONE_LAYOUT
 	var r: Array = _xs_at(e, true)
 	assert_int(r[0].size()).is_equal(16)
 	for i in 16:

@@ -15,9 +15,10 @@ const PRESETS := {"low": 1, "medium": 2, "high": 3, "ultra": 4}
 ## [name, pitch, share of the table diagonal, yaw]; the setting cameras keep their stills comparable with the earlier runs.
 const CAMS := {"setting": [["start", -45.0, 0.95, 20.0], ["low", -12.0, 0.55, 20.0], ["far", -25.0, 2.4, 20.0]],
 	"venue": [["S1", -45.0, 0.95, 20.0], ["S2", -12.0, 0.55, 20.0], ["S3", -15.0, 1.827, 20.0], ["G3", -80.0, 0.899, 0.0], ["G7", -12.0, 0.55, 0.0]]}
-## The wide view's yaw per case (the acceptance set's S3): matches target framing. The inn's target sees the hearth beside the table
+## The wide view's framing per case (the acceptance set's S3): matches target framing. The inn's target sees the hearth beside the table
 ## (yaw 20 put the table in front of it), the vault's sees the hero wall and the table square on. Capture only: players turn freely.
-const S3_YAW := {"ruintown": -20.0, "deepworks": 0.0}
+## [yaw, share of the table diagonal]; the vault's square-on view stands a little closer so it stays inside the room's camera box.
+const S3_FRAME := {"ruintown": [-20.0, 1.827], "deepworks": [0.0, 1.74]}
 const FRAME := Vector2i(1920, 1080)
 var _out := ""
 var _main: Node
@@ -84,7 +85,8 @@ func _run() -> void:
 			if opt.get("cams", "setting") == "venue":
 				await _still(case, "G1", preset_name, mask)   # the camera as the board's own start view left it
 			for cam: Array in cams:
-				_aim(cam[1], cam[2], float(S3_YAW.get(case, cam[3])) if cam[0] == "S3" else cam[3])
+				var frame: Array = S3_FRAME.get(case, [cam[3], cam[2]]) if cam[0] == "S3" else [cam[3], cam[2]]
+				_aim(cam[1], frame[1], frame[0])
 				await _still(case, cam[0], preset_name, mask)
 			if perf:
 				for cam: Array in cams.slice(0, 2):

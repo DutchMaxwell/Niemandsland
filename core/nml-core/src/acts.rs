@@ -897,12 +897,17 @@ pub const EPOCH_111_SKIRMISH_CATALOGUE: u32 = 111;
 ///   skirmish hero link.
 /// - Battle-Hardened counts only when most models in the unit have it.
 pub const EPOCH_112_SKIRMISH_TEXTS: u32 = 112;
-/// PENDING (epoch 113, the zone layout): the deploy placer lays a loose unit out on the footprint its zone and spot checks
-/// tested (`deploy_footprint_offsets`: base-aware spacing, the squarest grid above 10 models, shrunk under the coherency
-/// span) instead of the fixed 5-per-rank, 4 cm grid - so every model's whole base stands in the zone it was checked
-/// against, and big bases no longer overlap (`deployment::place_deployed_models`).
-pub const PENDING_EPOCH_ZONE_LAYOUT: u32 = 113;
-pub const CURRENT_RULES_EPOCH: u32 = 112;
+/// The EPOCH 113 BATCH (the zone layout and the charge close-in): the changes that sat behind the
+/// `PENDING_EPOCH_ZONE_LAYOUT` and `PENDING_EPOCH_CHARGE_CLOSE_IN` (113) placeholders are now two frozen constants, and
+/// `CURRENT_RULES_EPOCH` is bumped to 113 in the same change. Records stamped 112 or below replay byte-exact. The recorder
+/// mirror (`act_recorder.gd`) stamps 113 in the same change.
+/// - The deploy placer lays a loose unit out on the footprint its zone and spot checks tested (`deploy_footprint_offsets`)
+///   instead of the fixed 5-per-rank, 4 cm grid, so every base stands in the zone it was checked against
+///   (`deployment::place_deployed_models`).
+/// - Every charging model closes in on the target by its own route, and the target piles in up to 3" (`mv::close_in`,
+///   `mv::step::EPOCH_113_CHARGE_CLOSE_IN`); no charging model ends inside an enemy base.
+pub const EPOCH_113_ZONE_LAYOUT: u32 = 113;
+pub const CURRENT_RULES_EPOCH: u32 = 113;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2300,7 +2305,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 112, "the live epoch is EPOCH_112_SKIRMISH_TEXTS");
+        assert_eq!(CURRENT_RULES_EPOCH, 113, "the live epoch is EPOCH_113_ZONE_LAYOUT");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2310,11 +2315,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":112}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":113}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 112"
+            "a fresh play_game() now stamps the bumped epoch, 113"
         );
     }
 

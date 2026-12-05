@@ -7,6 +7,11 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
 ## [Unreleased]
 
 ### Changed — rules corrections
+- **Rules epoch 113 is live: deployed units stand where they were checked, and charges reach their target.** A unit
+  deployed into its zone now stands on the formation that was checked against the zone, so no base pokes out of it.
+  Every charging model now closes in on the target by its own route as far as its charge allows, and the target piles in
+  up to 3", so far more charging models end in base contact; no charging model ends inside an enemy base. Games recorded
+  before epoch 113 replay unchanged.
 - **Rules epoch 112 is live: the two skirmish games follow their own army-book wording.** In Grimdark Future: Firefight
   and AoF: Skirmish, a buff or debuff that the skirmish book lets pick "up to 3" units now does so; Disintegrate, Melee
   Slayer and Obliterate hit Tough(9) models where the mass-battle books say Tough(3); about a hundred more auras reach

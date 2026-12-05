@@ -12992,7 +12992,7 @@ func _run_ai_melee(report: Dictionary) -> void:
 		if SoloController.charge_cap_on() and solo_controller.last_snap_stayed > 0:   # rules-must-log (#183)
 			battle_log.log_event(BattleLog.Category.COMBAT, "%s: %d model%s stay at their band (Charge: up to 12\"; Unit Coherency as close as possible)"
 				% [unit.get_name(), solo_controller.last_snap_stayed, "" if solo_controller.last_snap_stayed == 1 else "s"], true)
-	# The charge close-in (the core's, `CoreActivation.charge_close_in`, from PENDING_EPOCH_CHARGE_CLOSE_IN): every charging
+	# The charge close-in (the core's, `CoreActivation.charge_close_in`, from EPOCH_113_CHARGE_CLOSE_IN): every charging
 	# model not yet in base contact is re-placed from its pre-charge spot, within the band, into contact or as close as possible.
 	var close_moves: Array = CoreActivation.charge_close_in(self, unit, target)
 	if not close_moves.is_empty():
