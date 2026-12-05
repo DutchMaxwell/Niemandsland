@@ -34,7 +34,7 @@ setting at High.
 
 ## 4. Foundry vault (Firefight)
 
-- [ ] 4.1 Architecture: the three-bay HERO wall of pointed riveted iron ribs with pierced webs (alpha-scissor masks),
+- [x] 4.1 Architecture: the three-bay HERO wall of pointed riveted iron ribs with pierced webs (alpha-scissor masks),
   pilasters, the side walls in the same grammar, the dark centre alcove with its coolant-pipe arch, the cracked dark
   floor. Proof: keep-out tests, S1-S3 beside the target. After 2.2, 2.3, 3.1.
 - [ ] 4.2 Stations and table: the smelter front with its glowing slit and the coal bunker (left), the compressor,

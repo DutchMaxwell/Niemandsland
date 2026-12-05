@@ -40,7 +40,10 @@ static func build(node: Node3D, kind: String) -> void:
 	_box(room, "Floor", slab, Vector3(mid.x, FLOOR_Y - WALL_M * 0.5, mid.y), look["floor"])
 	_box(room, "Ceiling", slab, Vector3(mid.x, FLOOR_Y + h + WALL_M * 0.5, mid.y), look["ceiling"])
 	var y := FLOOR_Y + h * 0.5
-	_box(room, "WallHero", Vector3(size.x, h, WALL_M), Vector3(mid.x, y, ROOM_MIN.y - WALL_M * 0.5), look["wall"])
+	if kind == FOUNDRY_VAULT:   # three bays of pointed iron arches with alcoves behind them
+		BoardgenVenueVault.build(room, ROOM_MIN.x, ROOM_MAX.x, ROOM_MIN.y, FLOOR_Y, h)
+	else:
+		_box(room, "WallHero", Vector3(size.x, h, WALL_M), Vector3(mid.x, y, ROOM_MIN.y - WALL_M * 0.5), look["wall"])
 	_box(room, "WallEntrance", Vector3(size.x, h, WALL_M), Vector3(mid.x, y, ROOM_MAX.y + WALL_M * 0.5), look["wall"])
 	_box(room, "WallLeft", Vector3(WALL_M, h, size.y), Vector3(ROOM_MIN.x - WALL_M * 0.5, y, mid.y), look["wall"])
 	_box(room, "WallRight", Vector3(WALL_M, h, size.y), Vector3(ROOM_MAX.x + WALL_M * 0.5, y, mid.y), look["wall"])

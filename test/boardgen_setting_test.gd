@@ -142,14 +142,16 @@ func _assert_venue(board: Node3D, kind: String) -> void:
 	if s == null:
 		return
 	assert_str(str(s.get("kind"))).is_equal(kind)
-	for part in ["Room/Floor", "Room/Ceiling", "Room/WallHero", "Room/WallEntrance", "Room/WallLeft", "Room/WallRight", "Table/Top"]:
+	var hero := ["Room/Screen0", "Room/Screen1", "Room/Screen2", "Room/Ribs", "Room/AlcoveBack", "Room/CoolantPipes"] if kind == BoardgenVenue.FOUNDRY_VAULT else ["Room/WallHero"]
+	for part in ["Room/Floor", "Room/Ceiling", "Room/WallEntrance", "Room/WallLeft", "Room/WallRight", "Table/Top"] + hero:
 		assert_object(s.get_node_or_null(part)).override_failure_message("the venue has no " + part).is_not_null()
 	assert_object(s.get_node_or_null("Backdrop")).override_failure_message("the hall's backdrop in a venue").is_null()
 	assert_int(s.find_children("*", "CollisionObject3D", true, false).size()).override_failure_message("a collider in a display-only venue").is_zero()
 	for mesh: Node in s.find_children("*", "GeometryInstance3D", true, false):
 		var g := mesh as GeometryInstance3D
-		var mat := g.material_override as BaseMaterial3D
-		assert_bool(mat != null and mat.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED).override_failure_message("%s takes the game's light" % g.name).is_true()
+		var mat := g.material_override
+		var unshaded := (mat is BaseMaterial3D and (mat as BaseMaterial3D).shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED) or (mat is ShaderMaterial and (mat as ShaderMaterial).shader.code.contains("unshaded"))
+		assert_bool(unshaded).override_failure_message("%s takes the game's light" % g.name).is_true()
 		assert_int(g.cast_shadow).override_failure_message("%s casts a shadow on the board" % g.name).is_equal(GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 	var top := s.get_node_or_null("Table/Top") as MeshInstance3D
 	if top != null:   # one table for the board and both 32 in trays beside it (x +-1.477)
@@ -304,3 +306,32 @@ func test_a_shown_venue_holds_the_camera_and_lets_it_go_with_the_board() -> void
 	board.get_parent().remove_child(board)
 	board.free()
 	assert_bool((pivot.get("camera_box") as AABB).has_volume()).override_failure_message("the camera stays boxed after the board left").is_false()
+
+
+func test_the_vault_arches_are_pointed_and_stand_on_their_feet() -> void:
+	var pts := BoardgenVenueVault.arch_points(1.0, 0.8, 1.36, 1.5)
+	var first: Vector2 = pts[0]
+	var last: Vector2 = pts[pts.size() - 1]
+	assert_vector(first).is_equal_approx(Vector2(0.2, 1.5), Vector2.ONE * 0.001)
+	assert_vector(last).is_equal_approx(Vector2(1.8, 1.5), Vector2.ONE * 0.001)
+	var apex: Vector2 = pts[BoardgenVenueVault.SEGMENTS]
+	assert_float(apex.x).is_equal_approx(1.0, 0.001)
+	for p: Vector2 in pts:
+		assert_float(p.y).is_less_equal(apex.y + 0.0001)
+	var before: Vector2 = pts[BoardgenVenueVault.SEGMENTS - 1]
+	assert_float(before.y).override_failure_message("a round arch, not a pointed one").is_less(apex.y - 0.01)
+
+
+func test_the_vault_keeps_out_of_the_camera_box() -> void:
+	_venues(true)
+	var board := _board(str_to_var(FileAccess.get_file_as_string(FIXTURE)))
+	var room := board.get_node("TableSetting/Room") as Node3D
+	var box := BoardgenVenue.CAMERA_BOX
+	for g: Node in room.find_children("*", "GeometryInstance3D", true, false):
+		var aabb := (g as GeometryInstance3D).get_aabb()
+		aabb = room.global_transform.affine_inverse() * (g as Node3D).global_transform * aabb
+		if g.name in ["Floor", "Ceiling"]:
+			continue
+		assert_bool(aabb.intersects(box)).override_failure_message("%s stands in the camera box: %s" % [g.name, aabb]).is_false()
+	board.get_parent().remove_child(board)
+	board.free()
