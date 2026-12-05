@@ -61,7 +61,7 @@ fn every_since_epoch_in_the_catalogues_is_a_named_gate() {
         for (i, _) in text.match_indices("\"since_epoch\"") {
             let tail = &text[i + 14..];
             let n: u32 = tail.trim_start_matches([':', ' ']).split(|c: char| !c.is_ascii_digit()).next().unwrap().parse().unwrap();
-            assert!([EPOCH_109_SKIRMISH_SHOT_MODS, EPOCH_110_EDITION_361, crate::acts::EPOCH_111_SKIRMISH_CATALOGUE, crate::acts::EPOCH_112_SKIRMISH_TEXTS].contains(&n), "{s}: since_epoch {n} is no named gate");
+            assert!([EPOCH_109_SKIRMISH_SHOT_MODS, EPOCH_110_EDITION_361, crate::acts::EPOCH_111_SKIRMISH_CATALOGUE, crate::acts::EPOCH_112_SKIRMISH_TEXTS, crate::acts::PENDING_EPOCH_SKIRMISH_AURA_GRANTS].contains(&n), "{s}: since_epoch {n} is no named gate");
         }
     }
 }

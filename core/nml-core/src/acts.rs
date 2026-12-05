@@ -911,6 +911,10 @@ pub const EPOCH_113_ZONE_LAYOUT: u32 = 113;
 /// the footprint its arrival spot was checked with (`deployment::place_arrived_models`), as a deployed unit does from
 /// `EPOCH_113_ZONE_LAYOUT`, instead of the fixed 5-per-rank, 4 cm grid.
 pub const PENDING_EPOCH_ARRIVAL_LAYOUT: u32 = 114;
+/// PENDING (epoch 114, the skirmish aura grants): the skirmish rows whose granted rule had no row in the skirmish books -
+/// Ravage Aura (gff Wormhole Daemons of Plague, aofs Rift Daemons of Plague) and Increased Shooting Range with its Aura (gff
+/// Elven Jesters) - read their sibling's mechanic and pick like the other skirmish auras (`rules_mechanics_skirmish_rows.json`).
+pub const PENDING_EPOCH_SKIRMISH_AURA_GRANTS: u32 = 114;
 pub const CURRENT_RULES_EPOCH: u32 = 113;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,

@@ -146,7 +146,7 @@ func _assert_venue(board: Node3D, kind: String) -> void:
 	if s == null:
 		return
 	assert_str(str(s.get("kind"))).is_equal(kind)
-	var hero := ["Room/Screen0", "Room/Screen1", "Room/Screen2", "Room/Ribs", "Room/AlcoveBack", "Room/CoolantPipes", "Room/Tracery", "Room/Transom", "Room/LouvreFrame", "Room/LouvreShaft", "Room/WashTrough", "Room/Drums", "Room/SumpGrating", "Room/Chains", "Table/DiceTin"] if kind == BoardgenVenue.FOUNDRY_VAULT else ["Room/WallHero", "Room/Window", "Room/Window2", "Room/HearthBreast", "Room/Embers", "Room/SettleBack", "Room/Cloak", "Room/Sacks", "Table/Trestle", "Table/CandleFlame", "Room/Stillage", "Room/KitchenDoor", "Room/DoorSliver", "Room/WindowLeft", "Table/Cup", "Table/Dice"]
+	var hero := ["Room/Screen0", "Room/Screen1", "Room/Screen2", "Room/Ribs", "Room/AlcoveBack", "Room/CoolantPipes", "Room/Tracery", "Room/Transom", "Room/LouvreFrame", "Room/LouvreGlow", "Room/LouvreShaft", "Room/LouvreShaftLow", "Room/WashTrough", "Room/Drums", "Room/SumpGrating", "Room/Chains", "Table/DiceTin", "Table/Board", "Table/Rivets"] if kind == BoardgenVenue.FOUNDRY_VAULT else ["Room/WallHero", "Room/Window", "Room/Window2", "Room/HearthBreast", "Room/Embers", "Room/SettleBack", "Room/Cloak1", "Room/Cloak2", "Room/Sacks", "Room/Flames", "Room/Logs", "Table/Trestle", "Table/CandleFlame", "Room/Stillage", "Room/KitchenDoor", "Room/DoorSliver", "Room/WindowLeft", "Table/Cup", "Table/Dice", "Table/Board", "Table/Strap"]
 	for part in ["Room/Floor", "Room/Ceiling", "Room/WallEntrance", "Room/WallLeft", "Room/WallRight", "Table/Top"] + hero:
 		assert_object(s.get_node_or_null(part)).override_failure_message("the venue has no " + part).is_not_null()
 	assert_object(s.get_node_or_null("Backdrop")).override_failure_message("the hall's backdrop in a venue").is_null()
@@ -160,7 +160,7 @@ func _assert_venue(board: Node3D, kind: String) -> void:
 	var top := s.get_node_or_null("Table/Top") as MeshInstance3D
 	if top != null:   # one table for the board and both 32 in trays beside it (x +-1.477)
 		assert_vector((top.mesh as BoxMesh).size).is_equal(Vector3(3.40, 0.075, 1.60))
-		assert_float(top.position.y + 0.0375).is_equal_approx(-0.010, 0.0005)
+		assert_float(top.position.y + 0.0375).is_equal_approx(-0.010 - BoardgenVenue.SEAM_DROP, 0.0005)   # boards / plates over it
 	var floor_box := s.get_node_or_null("Room/Floor") as MeshInstance3D
 	if floor_box != null:
 		assert_float(floor_box.position.y + (floor_box.mesh as BoxMesh).size.y * 0.5).is_equal_approx(-0.80, 0.0005)
@@ -420,6 +420,19 @@ func test_a_turned_section_keeps_its_shape() -> void:
 	assert_float(absf(BoardgenVenue.turned(Vector3.RIGHT, PI * 0.5, Vector3(0.46, 0.06, 0.46)).y.normalized().z)).override_failure_message("a ring lies flat").is_greater(0.999)
 
 
+## The bake's own lights (tools/boardgen/venue_bake_export.gd hands them to Blender with the room's six): each one well-formed and inside
+## its room, so a bake never lights a venue from outside its walls.
+func test_the_bake_lights_stand_inside_their_room() -> void:
+	for kind: String in BoardgenVenue.BAKE_LIGHTS:
+		var h: float = BoardgenVenue.LOOK[kind]["height"]
+		for l: Array in BoardgenVenue.BAKE_LIGHTS[kind]:
+			assert_int(l.size()).is_equal(4)
+			var at: Vector3 = l[0]
+			assert_bool(at.x > BoardgenVenue.ROOM_MIN.x and at.x < BoardgenVenue.ROOM_MAX.x and at.y > BoardgenVenue.FLOOR_Y and at.y < BoardgenVenue.FLOOR_Y + h).override_failure_message("%s: a bake light outside the room at %s" % [kind, at]).is_true()
+			assert_float(float(l[1])).is_greater(0.0)
+			assert_float(float(l[3])).is_greater(0.0)
+
+
 ## The vault's surfaces wear their age: gunmetal plate with rust streaks and worn spots, a cracked concrete floor; a small detail's foot
 ## darkens where it stands.
 
@@ -432,5 +445,39 @@ func test_the_vault_wears_rust_wear_and_cracks() -> void:
 	assert_that(floor_mat.get_shader_parameter("cracks")).override_failure_message("the vault's floor is not cracked").is_equal(1.0)
 	var wall := (board.get_node("TableSetting/Room/WallLeft") as GeometryInstance3D).material_override as ShaderMaterial
 	assert_bool(wall.get_shader_parameter("rust") is float and float(wall.get_shader_parameter("rust")) > 0.0).override_failure_message("the vault's iron has no rust streaks").is_true()
+	board.get_parent().remove_child(board)
+	board.free()
+
+
+## The inn's old plaster is stained and smoked, darker against its timbers than a fresh wall.
+func test_the_inns_plaster_is_stained() -> void:
+	var layout := _town()
+	if layout.is_empty():
+		return   # (_town() has failed the test)
+	_venues(true)
+	var board := _board(layout)
+	var wall := (board.get_node("TableSetting/Room/WallHero") as GeometryInstance3D).material_override as ShaderMaterial
+	assert_bool(wall.get_shader_parameter("grime") is float and float(wall.get_shader_parameter("grime")) >= 0.6).override_failure_message("the inn's plaster is clean").is_true()
+
+
+## A part standing inside another bakes its hidden faces black, and the game shows them where the scan is smaller than its box: the
+## vault's stations stand clear of the pilasters and of each other.
+func test_the_vault_stations_stand_clear_of_the_pilasters() -> void:
+	_venues(true)
+	var board := _board(str_to_var(FileAccess.get_file_as_string(FIXTURE)))
+	var room := board.get_node_or_null("TableSetting/Room")
+	assert_object(room).is_not_null()
+	if room != null:
+		var boxes := {}
+		for node: Node in room.get_children():
+			var mi := node as MeshInstance3D
+			if mi != null and mi.mesh != null and (str(mi.name).begins_with("Pilaster") or str(mi.name) in ["SmelterFront", "CoalBunker", "old_military_compressor"]):
+				boxes[str(mi.name)] = mi.transform * mi.mesh.get_aabb()
+		assert_int(boxes.size()).is_greater_equal(7)
+		for a: String in boxes:
+			for b: String in boxes:
+				if a < b and not (a.begins_with("Pilaster") and b.begins_with("Pilaster")):
+					var overlap: AABB = (boxes[a] as AABB).intersection(boxes[b])
+					assert_float(overlap.get_volume()).override_failure_message("%s stands inside %s" % [a, b]).is_less(0.0001)
 	board.get_parent().remove_child(board)
 	board.free()
