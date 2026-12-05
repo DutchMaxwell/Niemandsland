@@ -1,4 +1,4 @@
-// Shared by every venue surface (scripts/boardgen_venue.gd): world-triplanar tiling of the venue kit's texture set, grime, and the
+// Shared by every venue surface: world-triplanar tiling of the venue kit's texture set, grime, and the
 // room's own light - six static lights without shadows (the unbaked path) or the baked lightmap on UV2. Unshaded: no game light reaches a
 // venue surface, and venue light never reaches the board (the board does not use this shader). Each shader computes, in vertex(),
 // the venue-space position and normal (VENUE_VERTEX) into its varyings v_pos / v_nrm and passes them in.

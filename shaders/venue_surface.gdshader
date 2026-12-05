@@ -1,4 +1,4 @@
-// A venue surface (scripts/boardgen_venue.gd): the kit's tiling set or a flat tone, grime, and the room's own light (venue_common).
+// A venue surface: the kit's tiling set or a flat tone, grime, and the room's own light (venue_common).
 shader_type spatial;
 render_mode unshaded, fog_disabled;
 
