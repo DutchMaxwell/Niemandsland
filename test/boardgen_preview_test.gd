@@ -24,6 +24,7 @@ func test_a_board_built_on_a_worker_thread_is_laid_on_the_table() -> void:
 	var greybox: GDScript = load("res://scripts/boardgen_greybox.gd")
 	var has_it := (greybox.get_script_method_list() as Array).any(func(m: Dictionary) -> bool: return m.name == "attach_built")
 	assert_bool(has_it).override_failure_message("no attach_built()").is_true()
+	assert_bool(ClassDB.class_exists("NmlCore")).override_failure_message("NmlCore is not loaded (bash core/install_gdextension.sh, then re-import)").is_true()
 	if not ClassDB.class_exists("NmlCore") or not has_it:
 		return
 	var layout: Dictionary = ClassDB.instantiate("NmlCore").call("boardgen_layout_themed", 1234, "deepworks")

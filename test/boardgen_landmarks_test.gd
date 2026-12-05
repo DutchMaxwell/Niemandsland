@@ -14,6 +14,7 @@ func _fixture() -> Dictionary:
 
 
 func _core() -> Object:
+	assert_bool(ClassDB.class_exists("NmlCore")).override_failure_message("NmlCore is not loaded (bash core/install_gdextension.sh, then re-import)").is_true()
 	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
 	return core if core != null and core.has_method("boardgen_layout") else null
 
@@ -172,8 +173,6 @@ func test_live_boards_keep_every_part_over_the_board_and_a_landmark_inside_its_f
 		return
 	for board_seed in LIVE_SEEDS:
 		var layout: Dictionary = core.boardgen_layout(board_seed)
-		if not layout.has("landmarks"):
-			continue   # a core from before the landmarks
 		for p in BoardgenLandmarks.plan(layout):
 			assert_bool(absf(p["lo"].x) <= BOARD_HALF_IN and absf(p["hi"].x) <= BOARD_HALF_IN and absf(p["lo"].z) <= BOARD_HALF_IN and absf(p["hi"].z) <= BOARD_HALF_IN) \
 				.override_failure_message("seed %s: part over the table edge: %s" % [board_seed, p]).is_true()

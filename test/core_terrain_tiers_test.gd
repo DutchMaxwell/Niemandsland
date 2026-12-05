@@ -35,6 +35,7 @@ func test_the_line_reads_the_board_of_the_overlays_owner() -> void:
 
 
 func _core() -> Object:
+	assert_bool(ClassDB.class_exists("NmlCore")).override_failure_message("NmlCore is not loaded (bash core/install_gdextension.sh, then re-import)").is_true()
 	return ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
 
 
