@@ -146,7 +146,7 @@ func _assert_venue(board: Node3D, kind: String) -> void:
 	if s == null:
 		return
 	assert_str(str(s.get("kind"))).is_equal(kind)
-	var hero := ["Room/Screen0", "Room/Screen1", "Room/Screen2", "Room/Ribs", "Room/AlcoveBack", "Room/CoolantPipes", "Room/Tracery", "Room/Transom", "Room/LouvreFrame", "Room/LouvreShaft", "Room/WashTrough", "Room/Drums", "Room/SumpGrating", "Room/Chains", "Table/DiceTin", "Table/Board", "Table/Rivets"] if kind == BoardgenVenue.FOUNDRY_VAULT else ["Room/WallHero", "Room/Window", "Room/Window2", "Room/HearthBreast", "Room/Embers", "Room/SettleBack", "Room/Cloak", "Room/Sacks", "Table/Trestle", "Table/CandleFlame", "Room/Stillage", "Room/KitchenDoor", "Room/DoorSliver", "Room/WindowLeft", "Table/Cup", "Table/Dice", "Table/Board", "Table/Strap"]
+	var hero := ["Room/Screen0", "Room/Screen1", "Room/Screen2", "Room/Ribs", "Room/AlcoveBack", "Room/CoolantPipes", "Room/Tracery", "Room/Transom", "Room/LouvreFrame", "Room/LouvreGlow", "Room/LouvreShaft", "Room/LouvreShaftLow", "Room/WashTrough", "Room/Drums", "Room/SumpGrating", "Room/Chains", "Table/DiceTin", "Table/Board", "Table/Rivets"] if kind == BoardgenVenue.FOUNDRY_VAULT else ["Room/WallHero", "Room/Window", "Room/Window2", "Room/HearthBreast", "Room/Embers", "Room/SettleBack", "Room/Cloak", "Room/Sacks", "Table/Trestle", "Table/CandleFlame", "Room/Stillage", "Room/KitchenDoor", "Room/DoorSliver", "Room/WindowLeft", "Table/Cup", "Table/Dice", "Table/Board", "Table/Strap"]
 	for part in ["Room/Floor", "Room/Ceiling", "Room/WallEntrance", "Room/WallLeft", "Room/WallRight", "Table/Top"] + hero:
 		assert_object(s.get_node_or_null(part)).override_failure_message("the venue has no " + part).is_not_null()
 	assert_object(s.get_node_or_null("Backdrop")).override_failure_message("the hall's backdrop in a venue").is_null()
@@ -458,5 +458,26 @@ func test_the_inns_plaster_is_stained() -> void:
 	var board := _board(layout)
 	var wall := (board.get_node("TableSetting/Room/WallHero") as GeometryInstance3D).material_override as ShaderMaterial
 	assert_bool(wall.get_shader_parameter("grime") is float and float(wall.get_shader_parameter("grime")) >= 0.6).override_failure_message("the inn's plaster is clean").is_true()
+
+
+## A part standing inside another bakes its hidden faces black, and the game shows them where the scan is smaller than its box: the
+## vault's stations stand clear of the pilasters and of each other.
+func test_the_vault_stations_stand_clear_of_the_pilasters() -> void:
+	_venues(true)
+	var board := _board(str_to_var(FileAccess.get_file_as_string(FIXTURE)))
+	var room := board.get_node_or_null("TableSetting/Room")
+	assert_object(room).is_not_null()
+	if room != null:
+		var boxes := {}
+		for node: Node in room.get_children():
+			var mi := node as MeshInstance3D
+			if mi != null and mi.mesh != null and (str(mi.name).begins_with("Pilaster") or str(mi.name) in ["SmelterFront", "CoalBunker", "old_military_compressor"]):
+				boxes[str(mi.name)] = mi.transform * mi.mesh.get_aabb()
+		assert_int(boxes.size()).is_greater_equal(7)
+		for a: String in boxes:
+			for b: String in boxes:
+				if a < b and not (a.begins_with("Pilaster") and b.begins_with("Pilaster")):
+					var overlap: AABB = (boxes[a] as AABB).intersection(boxes[b])
+					assert_float(overlap.get_volume()).override_failure_message("%s stands inside %s" % [a, b]).is_less(0.0001)
 	board.get_parent().remove_child(board)
 	board.free()

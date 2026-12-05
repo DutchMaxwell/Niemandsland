@@ -5,9 +5,10 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled, 
 
 uniform vec3 colour : source_color = vec3(0.35, 0.45, 0.38);
 uniform float strength = 0.12;
+uniform bool rising = false;   // brightest at the bottom (a fire's glow) instead of at the top (a window's shaft)
 
 void fragment() {
-	float along = 1.0 - UV.y;
-	float edge = smoothstep(0.0, 0.25, UV.x) * smoothstep(1.0, 0.75, UV.x);
+	float along = rising ? UV.y * UV.y : 1.0 - UV.y;
+	float edge = smoothstep(0.0, 0.5, UV.x) * smoothstep(1.0, 0.5, UV.x);   // soft across: a beam, not a rod
 	ALBEDO = colour * strength * along * edge;
 }

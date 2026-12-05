@@ -12,7 +12,7 @@ const TONE := {"iron": Color(0.075, 0.07, 0.065), "coal": Color(0.03, 0.03, 0.03
 
 ## The stations under `room` (venue-local, floor at floor_y, HERO wall at z0); `kit` = BoardgenKit("venues") or null.
 static func build(room: Node3D, floor_y: float, z0: float, kit: BoardgenKit) -> void:
-	_box(room, "SmelterFront", Vector3(1.3, 2.1, 0.35), Vector3(-2.35, floor_y + 1.05, z0 + 0.25), TONE["iron"], "metal_plate_02")
+	_box(room, "SmelterFront", Vector3(1.2, 1.1, 0.35), Vector3(-2.35, floor_y + 0.55, z0 + 0.25), TONE["iron"], "metal_plate_02")   # under the springing: the bay's arch stays open over it
 	var slit := MeshInstance3D.new()
 	slit.name = "SmelterSlit"
 	var strip := BoxMesh.new()
@@ -29,15 +29,17 @@ static func build(room: Node3D, floor_y: float, z0: float, kit: BoardgenKit) -> 
 	slit.material_override = hot
 	slit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	room.add_child(slit)
-	_box(room, "CoalBunker", Vector3(0.55, 0.55, 0.5), Vector3(-1.45, floor_y + 0.275, z0 + 0.35), TONE["iron"], "rusty_metal_02")
+	# the stations stand clear of the pilasters and of each other: a part inside another bakes its hidden faces black, and they show
+	_box(room, "CoalBunker", Vector3(0.38, 0.55, 0.5), Vector3(-1.55, floor_y + 0.275, z0 + 0.35), TONE["iron"], "metal_plate_02")
 	var lumps: Array = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242
 	for i in 18:
 		var s := rng.randf_range(0.06, 0.12)
-		lumps.append({"xf": Transform3D(Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, 0.0)).scaled(Vector3.ONE * s), Vector3(-1.45 + rng.randf_range(-0.22, 0.22), floor_y + 0.56 + rng.randf() * 0.05, z0 + 0.35 + rng.randf_range(-0.18, 0.18))), "colour": TONE["coal"]})
+		lumps.append({"xf": Transform3D(Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, 0.0)).scaled(Vector3.ONE * s), Vector3(-1.55 + rng.randf_range(-0.14, 0.14), floor_y + 0.56 + rng.randf() * 0.05, z0 + 0.35 + rng.randf_range(-0.18, 0.18))), "colour": TONE["coal"]})
 	_flat(BoardgenKit.add_multimesh(room, "Coal", BoxMesh.new(), lumps, false), TONE["coal"])
-	_scan(room, kit, "old_military_compressor", Vector3(0.6, 1.18, 1.68), Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(1.95, floor_y, z0 + 0.42)))
+	BoardgenVenue.standing_on((room.get_node("Coal") as GeometryInstance3D).material_override, floor_y + 0.55)
+	_scan(room, kit, "old_military_compressor", Vector3(0.52, 1.02, 1.42), Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(2.06, floor_y, z0 + 0.42)))
 	_scan(room, kit, "garden_hose_wall_mounted_01", Vector3(0.47, 0.56, 0.25), Transform3D(Basis(), Vector3(3.05, floor_y + 0.95, z0 + 0.62)))
 	var can := CylinderMesh.new()
 	can.top_radius = 0.11
@@ -94,7 +96,7 @@ static func trestles(table: Node3D, floor_y: float, top_y: float, half_x: float,
 	_flat(BoardgenKit.add_multimesh(table, "Trestles", BoxMesh.new(), items, false), TONE["iron"])
 
 
-static func _flat(mmi: MultiMeshInstance3D, tone: Color, set_name := "rusty_metal_02") -> void:
+static func _flat(mmi: MultiMeshInstance3D, tone: Color, set_name := "metal_plate_02") -> void:
 	mmi.material_override = BoardgenVenue.surface(tone, set_name, 0.45)
 
 
