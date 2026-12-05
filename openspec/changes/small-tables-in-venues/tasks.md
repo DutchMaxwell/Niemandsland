@@ -8,8 +8,7 @@ setting at High.
 
 - [ ] 1.1 Capture tool: reset the camera pivot before every aim, lay the board on a fresh 4 x 4 ft table, assert a
   1920 x 1080 frame and the camera position, cameras S1 / S2 / S3 and G1 / G3 / G7, a `setting=off` board mask, the
-  camera transforms in the manifest; the perf baseline of today's hall and square recorded (ABAB x 3, quiet) before 2.1
-  removes them. Proof: the position assert fails on main's aim, passes after. Depends on nothing;
+  camera transforms in the manifest; option `venues=1` turns the venues switch on. Proof: the position assert fails on main's aim, passes after. Depends on nothing;
   parallel to 1.2.
 - [ ] 1.2 Value checks: a script that reads a capture pair (venue / board-only) and reports the room-vs-board luma
   ratio, glare, crush, halo and signature-colour checks and writes the side-by-side sheet against a target image.
@@ -17,12 +16,14 @@ setting at High.
 
 ## 2. Shared skeleton
 
-- [ ] 2.1 Venue skeleton: `kind_for` -> foundry vault / watchman's inn, the room box shell in flat tones, floor at
-  -0.80, `VENUE_LAYER` with the sun, fill and board lanterns skipping it; the hall and square backdrops removed.
-  Proof: the theme and room tests (red on main: `kind_for` says undercity_hall). After 1.1.
-- [ ] 2.2 The long table: 3.40 x 1.60 m top, carrier panel, the rim's frame material, tray supports hidden while a
+- [x] 2.1 Venue skeleton behind the switch `boardgen/venues` (project setting, default off; main keeps the hall and the
+  square and stays releasable): with it on, `kind_for` -> foundry vault / watchman's inn, the room box shell in flat
+  tones, floor at -0.80, a plain long table; every venue surface unshaded, shadowless and fog-free (no game light
+  reaches the room by construction, so no `VENUE_LAYER` cull masks are needed). Proof: the switch and room tests (red
+  on main: no `BoardgenVenue`). After 1.1.
+- [x] 2.2 The long table: 3.40 x 1.60 m top, carrier panel, the rim's frame material, tray supports hidden while a
   venue is shown, a plain stand for a third and fourth tray. Proof: tray and table tests. After 2.1.
-- [ ] 2.3 Camera box: the clamp while a venue is shown, released at Medium or when the board leaves. Proof: a clamp
+- [x] 2.3 Camera box: the clamp while a venue is shown, released at Medium or when the board leaves. Proof: a clamp
   test (a camera zoomed to 25 m ends inside the box). After 2.1; parallel to 2.2.
 
 ## 3. Venue kit
@@ -33,16 +34,16 @@ setting at High.
 
 ## 4. Foundry vault (Firefight)
 
-- [ ] 4.1 Architecture: the three-bay HERO wall of pointed riveted iron ribs with pierced webs (alpha-scissor masks),
+- [x] 4.1 Architecture: the three-bay HERO wall of pointed riveted iron ribs with pierced webs (alpha-scissor masks),
   pilasters, the side walls in the same grammar, the dark centre alcove with its coolant-pipe arch, the cracked dark
   floor. Proof: keep-out tests, S1-S3 beside the target. After 2.2, 2.3, 3.1.
-- [ ] 4.2 Stations and table: the smelter front with its glowing slit and the coal bunker (left), the compressor,
+- [x] 4.2 Stations and table: the smelter front with its glowing slit and the coal bunker (left), the compressor,
   gas cylinders and hose (right), the riveted iron-plate table on pointed-arch trestles, the table-top kit (dice tin,
   bolts). Proof: S1-S3 beside the target, value checks, perf A/B. After 4.1.
 
 ## 5. Watchman's inn (Skirmish)
 
-- [ ] 5.1 Architecture: rubble-stone plinth, smoked half-timbering with plaster, beams, the arched stone hearth nook,
+- [x] 5.1 Architecture: rubble-stone plinth, smoked half-timbering with plaster, beams, the arched stone hearth nook,
   the two leaded diamond-pane windows with open shutters and moonlit panes, the plank floor. Proof: keep-out tests,
   S1-S3 beside the target. After 2.2, 2.3, 3.1; parallel to 4.1.
 - [ ] 5.2 Stations and table: embers and firedogs in the hearth, the travel chest under the windows, the oak settle
@@ -58,4 +59,6 @@ setting at High.
 ## 7. Acceptance
 
 - [ ] 7.1 Acceptance run: S1 / S2 / S3 and the guard cameras for both rooms at High and Medium, every value check, ABAB
-  x 3 within the budget, no SCRIPT ERROR; archive this change. After 6.1.
+  x 3 within the budget against the quiet baseline of the hall and square (recorded before this task), no SCRIPT
+  ERROR. Then the switch defaults on and the hall, the square and their floor shader are deleted; archive this change.
+  After 6.1.

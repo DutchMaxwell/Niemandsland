@@ -27,10 +27,18 @@ func setup(size: Vector2, player_color: Color) -> void:
 		mesh.material_override = _wood
 		mesh.position = Vector3(0,-0.05,0) if i == 0 else Vector3(size.x*0.43*(-1 if i % 2 == 0 else 1),-0.21,size.y*0.43*(-1 if i < 3 else 1))
 		_support.add_child(mesh)
+	add_to_group("army_tray_style")   # a venue round the table refreshes the trays when it shows, hides or goes
 	var graphics := _graphics()
 	if graphics != null:
 		graphics.connect("settings_applied", Callable(self, "_refresh"))
 	_refresh()
+
+## The shown venue round the table, if any (group "venue_shown"): a tray on its long table needs no support of its own.
+func _venue() -> Node3D:
+	for v: Node in get_tree().get_nodes_in_group("venue_shown") if is_inside_tree() else []:
+		if (v as Node3D).is_visible_in_tree():
+			return v
+	return null
 
 ## The autoload is absent in standalone --script probes; look it up instead of naming the global.
 func _graphics() -> Node:
@@ -48,9 +56,15 @@ func _refresh(_preset_name := "") -> void:
 	if graphics == null:
 		return
 	var enabled: bool = graphics.army_tray_dressing_enabled()
-	_support.visible = enabled
+	var venue := _venue()
+	var floor_y: float = venue.call("tray_floor", get_parent().global_position) if venue != null else NAN   # NAN: on the venue's table
+	_support.visible = enabled and not (venue != null and is_nan(floor_y))
 	for i in range(1,5):
-		_support.get_child(i).visible = graphics.world_enabled(graphics.current_preset)
+		var leg := _support.get_child(i) as Node3D
+		leg.visible = graphics.world_enabled(graphics.current_preset)
+		var drop: float = (get_parent().global_position.y - 0.085 - floor_y) if venue != null and not is_nan(floor_y) else 0.25   # beside a venue's table: legs to its floor
+		leg.scale.y = drop / 0.25
+		leg.position.y = -0.085 - drop * 0.5
 	for mesh: MeshInstance3D in _originals:
 		var original: Material = _originals[mesh]
 		if not enabled:

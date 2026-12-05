@@ -189,8 +189,9 @@ func test_a_ruin_town_board_shows_the_town_sky_as_a_backdrop_only_and_gives_the_
 
 func test_a_ruin_town_board_puts_the_grade_on_with_the_finer_look_and_takes_it_off_on_low() -> void:
 	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
+	assert_bool(core != null and core.has_method("boardgen_layout_themed")).override_failure_message("no town board: NmlCore is not loaded (bash core/install_gdextension.sh, then re-import)").is_true()
 	if core == null or not core.has_method("boardgen_layout_themed"):
-		return   # (no NmlCore binding in this run)
+		return   # (failed above: the core is mandatory, test/core_extension_loaded_test.gd)
 	var env := Environment.new()   # (its own AgX contrast is already 1.25: contrast and saturation carry the check)
 	var main := _main_with(RenderState.new(env), null)
 	GraphicsSettings.current_preset = GraphicsSettings.QualityPreset.MEDIUM

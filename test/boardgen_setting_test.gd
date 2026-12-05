@@ -10,9 +10,13 @@ class StubTable extends Node3D:   # what a board reads of table.gd: the size in 
 	var table_size := Vector2(4, 4)
 
 
+## The ruined-town board, built by the Rust core. The core is mandatory (test/core_extension_loaded_test.gd): a test that cannot build
+## its board fails here in plain words, it never passes by returning early.
 func _town() -> Dictionary:
 	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
-	return core.boardgen_layout_themed(7, "ruintown") if core != null and core.has_method("boardgen_layout_themed") else {}
+	var layout: Dictionary = core.boardgen_layout_themed(7, "ruintown") if core != null and core.has_method("boardgen_layout_themed") else {}
+	assert_bool(layout.is_empty()).override_failure_message("no town board: NmlCore is not loaded (bash core/install_gdextension.sh, then re-import)").is_false()
+	return layout
 
 
 func _board(layout: Dictionary) -> Node3D:
@@ -60,7 +64,7 @@ func test_a_tiefwerk_board_stands_in_the_undercity_hall_and_takes_it_along() -> 
 func test_a_town_board_stands_on_the_town_square_and_its_planks_give_way() -> void:
 	var layout := _town()
 	if layout.is_empty():
-		return   # (no NmlCore binding in this run)
+		return   # (_town() has failed the test)
 	var board := _board(layout)
 	_assert_setting(board, "town_square")
 	var s := board.get_node_or_null("TableSetting") as Node3D
@@ -119,10 +123,252 @@ func test_the_town_square_plan_is_seeded_and_stays_off_the_table_and_inside_the_
 func test_the_square_stands_under_the_backdrop_with_no_collider() -> void:
 	var layout := _town()
 	if layout.is_empty():
-		return   # (no NmlCore binding in this run)
+		return   # (_town() has failed the test)
 	var board := _board(layout)
 	var backdrop := board.get_node_or_null("TableSetting/Backdrop")
 	assert_int(backdrop.find_children("*", "MultiMeshInstance3D", false, false).size() if backdrop != null else 0).override_failure_message("an empty square").is_greater(5)
 	assert_int(backdrop.find_children("*", "CollisionObject3D", true, false).size() if backdrop != null else 0).is_zero()
 	board.get_parent().remove_child(board)
 	board.free()
+
+
+func _venues(on: bool) -> void:
+	ProjectSettings.set_setting(BoardgenSetting.VENUES_SETTING, on)
+
+
+func after_test() -> void:
+	_venues(false)
+
+
+func _assert_venue(board: Node3D, kind: String) -> void:
+	var s := board.get_node_or_null("TableSetting")
+	assert_object(s).override_failure_message("a %s board without its venue" % kind).is_not_null()
+	if s == null:
+		return
+	assert_str(str(s.get("kind"))).is_equal(kind)
+	var hero := ["Room/Screen0", "Room/Screen1", "Room/Screen2", "Room/Ribs", "Room/AlcoveBack", "Room/CoolantPipes", "Room/LouvreFrame", "Room/LouvreShaft", "Room/WashTrough", "Room/Drums", "Room/SumpGrating", "Room/Chains", "Table/DiceTin"] if kind == BoardgenVenue.FOUNDRY_VAULT else ["Room/WallHero", "Room/Window", "Room/Window2", "Room/HearthBreast", "Room/Embers", "Room/SettleBack", "Room/Cloak", "Room/Sacks", "Table/Trestle", "Table/CandleFlame"]
+	for part in ["Room/Floor", "Room/Ceiling", "Room/WallEntrance", "Room/WallLeft", "Room/WallRight", "Table/Top"] + hero:
+		assert_object(s.get_node_or_null(part)).override_failure_message("the venue has no " + part).is_not_null()
+	assert_object(s.get_node_or_null("Backdrop")).override_failure_message("the hall's backdrop in a venue").is_null()
+	assert_int(s.find_children("*", "CollisionObject3D", true, false).size()).override_failure_message("a collider in a display-only venue").is_zero()
+	for mesh: Node in s.find_children("*", "GeometryInstance3D", true, false):
+		var g := mesh as GeometryInstance3D
+		var mat := g.material_override
+		var unshaded := (mat is BaseMaterial3D and (mat as BaseMaterial3D).shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED) or (mat is ShaderMaterial and (mat as ShaderMaterial).shader.code.contains("unshaded"))
+		assert_bool(unshaded).override_failure_message("%s takes the game's light" % g.name).is_true()
+		assert_int(g.cast_shadow).override_failure_message("%s casts a shadow on the board" % g.name).is_equal(GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	var top := s.get_node_or_null("Table/Top") as MeshInstance3D
+	if top != null:   # one table for the board and both 32 in trays beside it (x +-1.477)
+		assert_vector((top.mesh as BoxMesh).size).is_equal(Vector3(3.40, 0.075, 1.60))
+		assert_float(top.position.y + 0.0375).is_equal_approx(-0.010, 0.0005)
+	var floor_box := s.get_node_or_null("Room/Floor") as MeshInstance3D
+	if floor_box != null:
+		assert_float(floor_box.position.y + (floor_box.mesh as BoxMesh).size.y * 0.5).is_equal_approx(-0.80, 0.0005)
+
+
+func test_the_venues_switch_is_off_by_default_and_picks_the_rooms_when_on() -> void:
+	assert_bool(BoardgenSetting.venues_on()).override_failure_message("the venues are on before their acceptance").is_false()
+	_venues(true)
+	assert_str(BoardgenSetting.kind_for(BoardgenTheme.DEEPWORKS)).is_equal(BoardgenVenue.FOUNDRY_VAULT)
+	assert_str(BoardgenSetting.kind_for(BoardgenTheme.RUIN_TOWN)).is_equal(BoardgenVenue.WATCHMANS_INN)
+	assert_str(BoardgenSetting.kind_for("temperate_grassland")).is_empty()
+
+
+func test_a_tiefwerk_board_stands_in_the_foundry_vault_and_takes_it_along() -> void:
+	_venues(true)
+	var board := _board(str_to_var(FileAccess.get_file_as_string(FIXTURE)))
+	_assert_venue(board, BoardgenVenue.FOUNDRY_VAULT)
+	var table := board.get_parent()
+	table.remove_child(board)
+	board.free()
+	assert_int(table.find_children("TableSetting", "", true, false).size()).is_zero()
+
+
+func test_a_town_board_stands_in_the_watchmans_inn() -> void:
+	var layout := _town()
+	if layout.is_empty():
+		return   # (_town() has failed the test)
+	_venues(true)
+	var board := _board(layout)
+	_assert_venue(board, BoardgenVenue.WATCHMANS_INN)
+	board.get_parent().remove_child(board)
+	board.free()
+
+
+func test_the_room_box_holds_the_table_and_the_trays() -> void:
+	var size := BoardgenVenue.ROOM_MAX - BoardgenVenue.ROOM_MIN
+	assert_vector(size).is_equal_approx(Vector2(6.80, 6.00), Vector2(0.001, 0.001))
+	assert_float(BoardgenVenue.TABLE_TOP_M.x * 0.5).override_failure_message("the trays (x +-1.477) hang over the table's ends").is_greater(1.477)
+	assert_float(BoardgenVenue.ROOM_MIN.x).is_less(-BoardgenVenue.TABLE_TOP_M.x * 0.5 - 1.0)
+	assert_float(BoardgenVenue.ROOM_MAX.x).is_greater(BoardgenVenue.TABLE_TOP_M.x * 0.5 + 1.0)
+
+
+func test_the_board_lies_on_a_dark_carrier_panel() -> void:
+	_venues(true)
+	var board := _board(str_to_var(FileAccess.get_file_as_string(FIXTURE)))
+	var carrier := board.get_node_or_null("TableSetting/Table/Carrier") as MeshInstance3D
+	assert_object(carrier).override_failure_message("the board sits on the bare table top").is_not_null()
+	if carrier != null:
+		assert_vector((carrier.mesh as BoxMesh).size).is_equal(BoardgenVenue.CARRIER_M)
+		assert_float(carrier.position.y + BoardgenVenue.CARRIER_M.y * 0.5).is_equal_approx(-0.001, 0.0005)
+	board.get_parent().remove_child(board)
+	board.free()
+
+
+func test_the_rim_takes_the_venue_frame_while_shown_and_gives_it_back() -> void:
+	var table: StubTable = auto_free(StubTable.new())
+	add_child(table)
+	var rim := MeshInstance3D.new()
+	var own := StandardMaterial3D.new()
+	rim.set_meta("graphics_frame_original", own)
+	rim.material_override = own
+	table.add_child(rim)
+	BoardgenVenue.dress_table(table, BoardgenVenue.FOUNDRY_VAULT, true)
+	assert_object(rim.material_override).override_failure_message("the rim keeps the table's wood in the vault").is_not_same(own)
+	assert_that((rim.material_override as StandardMaterial3D).albedo_color).is_equal(BoardgenVenue.LOOK[BoardgenVenue.FOUNDRY_VAULT]["rim"])
+	BoardgenVenue.dress_table(table, BoardgenVenue.FOUNDRY_VAULT, false)
+	assert_object(rim.material_override).is_same(own)
+
+
+func _tray(at: Vector3) -> Node3D:
+	var tray: Node3D = auto_free(Node3D.new())
+	tray.add_child(MeshInstance3D.new())
+	add_child(tray)
+	tray.global_position = at
+	var style: Node3D = preload("res://scripts/visual/army_tray_style.gd").new()
+	style.name = "ArmyTrayStyle"
+	tray.add_child(style)
+	style.setup(Vector2(0.8128, 0.8128), Color.RED)
+	return style
+
+
+func test_a_tray_on_the_long_table_drops_its_support_and_one_beside_it_stands_on_the_floor() -> void:
+	_venues(true)
+	var board := _board(str_to_var(FileAccess.get_file_as_string(FIXTURE)))
+	var s := board.get_node("TableSetting") as BoardgenSetting
+	s.visible = true   # (High in the game; the test run's preset may be lower)
+	var on_table := _tray(Vector3(1.07, 0.0, 0.0))   # players 1 and 2: on the table
+	var beside := _tray(Vector3(0.0, 0.0, 1.07))   # players 3 and 4: beside it
+	get_tree().call_group(BoardgenVenue.TRAY_GROUP, "_refresh")
+	assert_bool((on_table.get_node("TraySupport") as Node3D).visible).override_failure_message("a tray on the table on legs of its own").is_false()
+	var leg := beside.get_node("TraySupport").get_child(1) as Node3D
+	assert_float(leg.global_position.y - 0.125 * leg.scale.y).override_failure_message("a tray beside the table on legs in the air").is_equal_approx(BoardgenVenue.FLOOR_Y, 0.002)
+	board.get_parent().remove_child(board)
+	board.free()
+	get_tree().call_group(BoardgenVenue.TRAY_GROUP, "_refresh")
+	assert_float(leg.scale.y).override_failure_message("the venue left, the legs stayed long").is_equal_approx(1.0, 0.001)
+
+
+func test_a_tray_keeps_its_support_without_a_venue() -> void:
+	var board := _board(str_to_var(FileAccess.get_file_as_string(FIXTURE)))   # the switch off: the hall, no venue
+	var style := _tray(Vector3(1.07, 0.0, 0.0))
+	get_tree().call_group(BoardgenVenue.TRAY_GROUP, "_refresh")
+	var leg := style.get_node("TraySupport").get_child(1) as Node3D
+	assert_float(leg.scale.y).is_equal_approx(1.0, 0.001)
+	assert_float(leg.position.y).is_equal_approx(-0.21, 0.001)
+	board.get_parent().remove_child(board)
+	board.free()
+
+
+func test_box_reach_stops_at_the_nearest_face() -> void:
+	var box := AABB(Vector3(-1, 0, -1), Vector3(2, 1, 2))
+	assert_float(preload("res://scripts/camera_controller.gd").box_reach(Vector3.ZERO, Vector3(1, 0, 0), box)).is_equal_approx(1.0, 0.0001)
+	assert_float(preload("res://scripts/camera_controller.gd").box_reach(Vector3(0, -0.5, 0), Vector3(0, 1, 0), box)).is_equal_approx(1.5, 0.0001)
+	assert_float(preload("res://scripts/camera_controller.gd").box_reach(Vector3.ZERO, Vector3(0.6, 0.8, 0), box)).is_equal_approx(1.25, 0.0001)
+
+
+func _camera_pivot() -> Node3D:
+	var pivot: Node3D = auto_free(preload("res://scripts/camera_controller.gd").new())
+	var camera := Camera3D.new()
+	camera.name = "Camera3D"
+	pivot.add_child(camera)
+	add_child(pivot)
+	pivot.set_process(false)
+	camera.current = true
+	return pivot
+
+
+func test_the_camera_stays_in_the_room_at_the_widest_zoom() -> void:
+	var pivot := _camera_pivot()
+	pivot.set("camera_box", BoardgenVenue.CAMERA_BOX)
+	for view: Array in [[-10.0, 0.0], [-10.0, 90.0], [-45.0, 200.0], [-80.0, 0.0]]:
+		pivot.set("_pitch", view[0])
+		pivot.set("_yaw", view[1])
+		pivot.call("set_zoom", 25.0)
+		pivot.call("_apply_camera_transform")
+		var at := (pivot.get_node("Camera3D") as Camera3D).global_position
+		assert_bool(BoardgenVenue.CAMERA_BOX.grow(0.001).has_point(at)).override_failure_message("pitch %s yaw %s: the camera left the room at %s" % [view[0], view[1], at]).is_true()
+
+
+func test_a_shown_venue_holds_the_camera_and_lets_it_go_with_the_board() -> void:
+	var pivot := _camera_pivot()
+	_venues(true)
+	var board := _board(str_to_var(FileAccess.get_file_as_string(FIXTURE)))
+	var s := board.get_node("TableSetting") as BoardgenSetting
+	s.call("_hold_camera", true)
+	assert_bool((pivot.get("camera_box") as AABB).has_volume()).override_failure_message("a venue without a camera box").is_true()
+	board.get_parent().remove_child(board)
+	board.free()
+	assert_bool((pivot.get("camera_box") as AABB).has_volume()).override_failure_message("the camera stays boxed after the board left").is_false()
+
+
+func test_the_vault_arches_are_pointed_and_stand_on_their_feet() -> void:
+	var pts := BoardgenVenueVault.arch_points(1.0, 0.8, 1.36, 1.5)
+	var first: Vector2 = pts[0]
+	var last: Vector2 = pts[pts.size() - 1]
+	assert_vector(first).is_equal_approx(Vector2(0.2, 1.5), Vector2.ONE * 0.001)
+	assert_vector(last).is_equal_approx(Vector2(1.8, 1.5), Vector2.ONE * 0.001)
+	var apex: Vector2 = pts[BoardgenVenueVault.SEGMENTS]
+	assert_float(apex.x).is_equal_approx(1.0, 0.001)
+	for p: Vector2 in pts:
+		assert_float(p.y).is_less_equal(apex.y + 0.0001)
+	var before: Vector2 = pts[BoardgenVenueVault.SEGMENTS - 1]
+	assert_float(before.y).override_failure_message("a round arch, not a pointed one").is_less(apex.y - 0.01)
+
+
+func test_the_vault_keeps_out_of_the_camera_box() -> void:
+	_venues(true)
+	var board := _board(str_to_var(FileAccess.get_file_as_string(FIXTURE)))
+	var room := board.get_node("TableSetting/Room") as Node3D
+	var box := BoardgenVenue.CAMERA_BOX
+	for g: Node in room.find_children("*", "GeometryInstance3D", true, false):
+		var aabb := (g as GeometryInstance3D).get_aabb()
+		aabb = room.global_transform.affine_inverse() * (g as Node3D).global_transform * aabb
+		if g.name in ["Floor", "Ceiling"]:
+			continue
+		assert_bool(aabb.intersects(box)).override_failure_message("%s stands in the camera box: %s" % [g.name, aabb]).is_false()
+	board.get_parent().remove_child(board)
+	board.free()
+
+
+func test_the_glow_of_hearth_and_smelter_stays_below_the_skyline() -> void:
+	_venues(true)
+	for fixture: Dictionary in [{"layout": str_to_var(FileAccess.get_file_as_string(FIXTURE)), "node": "Room/SmelterSlit"}, {"layout": _town(), "node": "Room/Embers"}]:
+		if (fixture["layout"] as Dictionary).is_empty():
+			continue   # (_town() has failed the test)
+		var board := _board(fixture["layout"])
+		var glow := board.get_node_or_null("TableSetting/" + fixture["node"]) as MeshInstance3D
+		assert_object(glow).is_not_null()
+		if glow != null:
+			var top := glow.position.y + (glow.mesh as BoxMesh).size.y * 0.5 - BoardgenVenue.FLOOR_Y
+			assert_float(top).override_failure_message("%s glows %.2f m over the floor" % [fixture["node"], top]).is_less(0.6)
+		board.get_parent().remove_child(board)
+		board.free()
+
+
+## The venue's big surfaces take the room's own light (six lights, venue-local) and the kit's tiling sets, never the game's lights.
+func test_the_venue_surfaces_take_the_rooms_own_six_lights() -> void:
+	_venues(true)
+	for fixture: Dictionary in [{"layout": str_to_var(FileAccess.get_file_as_string(FIXTURE)), "parts": ["Room/Floor", "Room/WallLeft", "Room/Screen0", "Table/Top"]}, {"layout": _town(), "parts": ["Room/Floor", "Room/WallHero", "Table/Top"]}]:
+		if (fixture["layout"] as Dictionary).is_empty():
+			continue   # (_town() has failed the test)
+		var board := _board(fixture["layout"])
+		for part: String in fixture["parts"]:
+			var g := board.get_node_or_null("TableSetting/" + part) as GeometryInstance3D
+			var mat := g.material_override as ShaderMaterial if g != null else null
+			assert_object(mat).override_failure_message("%s has no venue surface" % part).is_not_null()
+			if mat != null:
+				assert_int((mat.get_shader_parameter("light_pos") as Array).size()).override_failure_message("%s: not the room's six lights" % part).is_equal(6)
+				assert_float(float(mat.get_shader_parameter("ceiling_y"))).is_greater(0.0)
+		board.get_parent().remove_child(board)
+		board.free()
