@@ -9,7 +9,7 @@
 
 mod landing_bar {
     use super::super::*;
-    use crate::acts::{read_act_header, CURRENT_RULES_EPOCH};
+    use crate::acts::{read_act_header, EPOCH_112_SKIRMISH_TEXTS};
     use crate::io;
     use crate::mv::step::MoveRules;
     use crate::state::ProfileCache;
@@ -126,7 +126,7 @@ mod landing_bar {
     }
 
     /// The core's landing chain at `epoch`, as `sim` runs it for a CHARGE on the step path (`charge_direct`): the move, the
-    /// per-model snap when the charge engaged, the close-in (from `PENDING_EPOCH_CHARGE_CLOSE_IN`) and the pile-in.
+    /// per-model snap when the charge engaged, the close-in (from `EPOCH_113_CHARGE_CLOSE_IN`) and the pile-in.
     pub(crate) fn land(c: &Case, epoch: u32) -> (Metrics, State) {
         let (mut st, t) = (state_of(c), board_of(c));
         let start_gap: Vec<f64> = (0..st.positions[0].len()).map(|i| gap_of(&st, 0, i, 1)).collect();
@@ -240,7 +240,7 @@ mod landing_bar {
         for c in cases {
             dump(c, "start", &state_of(c));
         }
-        for (label, epoch) in [("current", CURRENT_RULES_EPOCH), ("pending", crate::mv::step::PENDING_EPOCH_CHARGE_CLOSE_IN)] {
+        for (label, epoch) in [("recorded", EPOCH_112_SKIRMISH_TEXTS), ("pending", crate::mv::step::EPOCH_113_CHARGE_CLOSE_IN)] {
             println!("== {label} (epoch {epoch})");
             for c in cases {
                 let (m, st) = land(c, epoch);
@@ -287,7 +287,7 @@ mod landing_bar {
     /// out of contact - the same bar fails on at least three of the four.
     #[test]
     fn the_four_samples_meet_the_book_from_the_pending_epoch() {
-        let pending = crate::mv::step::PENDING_EPOCH_CHARGE_CLOSE_IN;
+        let pending = crate::mv::step::EPOCH_113_CHARGE_CLOSE_IN;
         let bar = [("20v3", 9), ("20v4", 10), ("5v5", 5), ("10v1_wall", 4)];
         let all = cases();
         let mut red = 0;
@@ -296,7 +296,7 @@ mod landing_bar {
             let (now, _) = land(c, pending);
             assert!(meets(&now, contacts, 1.3), "{name} at {pending}: {}", row(c, &now));
             assert_eq!(now.defender.contact, now.defender.n, "{name}: every defender touches after the pile-in: {}", row(c, &now));
-            let (old, _) = land(c, CURRENT_RULES_EPOCH);
+            let (old, _) = land(c, EPOCH_112_SKIRMISH_TEXTS);
             red += (!meets(&old, contacts, 1.3)) as usize;
         }
         assert!(red >= 3, "the bar must fail on the recorded epoch's landing (red proof), failed on {red} of 4");
@@ -307,7 +307,7 @@ mod landing_bar {
     #[test]
     fn a_charge_goes_round_a_wall_into_contact() {
         let c = cases().into_iter().find(|c| c.name == "6v3_wall_between").expect("case");
-        let (m, st) = land(&c, crate::mv::step::PENDING_EPOCH_CHARGE_CLOSE_IN);
+        let (m, st) = land(&c, crate::mv::step::EPOCH_113_CHARGE_CLOSE_IN);
         assert_eq!(m.charger.contact, 6, "{}", row(&c, &m));
         assert_eq!(m.wall_hits, 0, "{}", row(&c, &m));
         // every charger ends on the target's side of the wall (x > -1.5) or clear of its span
@@ -317,16 +317,15 @@ mod landing_bar {
         }
     }
 
-    /// Below the pending epoch the close-in is off and the pile-in is the recorded one: every recorded game replays as it was.
+    /// Below its epoch (113) the close-in is off and the pile-in is the recorded one: every recorded game replays as it was.
     #[test]
     fn the_close_in_is_off_below_its_epoch() {
-        let pending = crate::mv::step::PENDING_EPOCH_CHARGE_CLOSE_IN;
         for c in cases() {
             let (mut st, t) = (state_of(&c), board_of(&c));
             let start = st.clone();
             st.positions[0].iter_mut().for_each(|p| p[0] += 6.0 * IN2M);
             let before = st.clone();
-            let n = MoveRules { rules_epoch: pending - 1 }.charge_close_in_state(&mut st, &start, &t, 0, 1, &[], 12.0, true);
+            let n = MoveRules { rules_epoch: crate::acts::EPOCH_112_SKIRMISH_TEXTS }.charge_close_in_state(&mut st, &start, &t, 0, 1, &[], 12.0, true);
             assert_eq!((n, &st), (0, &before), "{}: the close-in moved models below its epoch", c.name);
         }
     }
@@ -336,7 +335,7 @@ mod landing_bar {
     fn big_bases_and_difficult_ground_land_in_contact() {
         for name in ["3v2_big", "10v5_difficult", "10v10", "5v3_long"] {
             let c = cases().into_iter().find(|c| c.name == name).expect("case");
-            let (m, _) = land(&c, crate::mv::step::PENDING_EPOCH_CHARGE_CLOSE_IN);
+            let (m, _) = land(&c, crate::mv::step::EPOCH_113_CHARGE_CLOSE_IN);
             assert!(m.charger.contact == m.charger.n && m.overlaps == 0, "{}", row(&c, &m));
         }
     }
@@ -347,7 +346,7 @@ mod landing_bar {
     #[test]
     fn no_charger_ends_inside_an_enemy_base() {
         for c in cases() {
-            let (_, st) = land(&c, crate::mv::step::PENDING_EPOCH_CHARGE_CLOSE_IN);
+            let (_, st) = land(&c, crate::mv::step::EPOCH_113_CHARGE_CLOSE_IN);
             for (i, p) in st.positions[0].iter().enumerate() {
                 for (j, q) in st.positions[1].iter().enumerate() {
                     let g = ((p[0] - q[0]).hypot(p[2] - q[2]) - st.radii[0][i] - st.radii[1][j]) / IN2M;

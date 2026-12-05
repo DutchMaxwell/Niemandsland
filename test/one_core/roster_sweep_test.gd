@@ -158,14 +158,12 @@ func test_charge_helper_compares_door_against_table_and_catches_planted_faults()
 		return u
 	var ctrl := await RosterSweep.charge(_main, att_fn, foe_fn, 0)
 	assert_bool(bool(ctrl["taken"])).override_failure_message("control charge was not taken by the door").is_true()
-	# Dice, state and lines are equal; both 1" back-steps end short of 1" from the defenders (ticket SEPARATE-1IN, ds/meleepos.md):
-	# the checker reads `enemy_within_1in` on both halves, the core's is the row's `core_illegal`.
+	# Dice, state and lines are equal, and from the charge close-in (rules epoch 113) both halves end legal: the 1" back-steps
+	# that ended short of 1" from the defenders below that epoch are gone, so no half reports an illegal end.
 	assert_array(ctrl["diffs"]).override_failure_message("control charge differed: %s" % [ctrl["diffs"]]).is_empty()
-	assert_str(str(ctrl["first_diff"])).is_equal("core_illegal")
+	assert_str(str(ctrl["first_diff"])).is_equal("")
 	for half in ["table", "core"]:
-		var kinds: Array = (ctrl[half]["illegal"] as Array).map(func(i: Dictionary) -> String: return str(i["kind"]))
-		assert_bool(not kinds.is_empty() and kinds.all(func(k: String) -> bool: return k == "enemy_within_1in")) \
-			.override_failure_message("SEPARATE-1IN on the %s half: %s" % [half, ctrl[half]["illegal"]]).is_true()
+		assert_array(ctrl[half]["illegal"]).override_failure_message("illegal end on the %s half: %s" % [half, ctrl[half]["illegal"]]).is_empty()
 	# Where the models stand is a free choice when both ends are legal - a 3 in shift of the whole defender is
 	# reported (`free_position`), not a mismatch; a planted overlap on the TABLE half is reported by the checker (`table_illegal`).
 	var shift := func(_a: GameUnit, f: GameUnit) -> void:

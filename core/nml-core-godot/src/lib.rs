@@ -444,7 +444,7 @@ impl NmlCore {
         actcall::regroup_of(&self.slab[i].as_ref().unwrap().cap.state, &unit.to_string(), model_slot, terrain)
     }
 
-    /// The charge close-in (`nml_core::mv::close_in`, from `PENDING_EPOCH_CHARGE_CLOSE_IN`): on handle `h` (the board after the
+    /// The charge close-in (`nml_core::mv::close_in`, from `EPOCH_113_CHARGE_CLOSE_IN`): on handle `h` (the board after the
     /// charge move and the snap), every model of `charger` (and its joined heroes) not yet in base contact with `target` is
     /// re-placed from `origins` (WORLD metres, where each stood before the charge: the unit's alive models, then each joined
     /// hero's) within `band_in` inches, into base contact or as close as possible, keeping coherency.
@@ -460,7 +460,7 @@ impl NmlCore {
     }
 
     /// The defender's pile-in (`nml_core::mv::step::MoveRules::pile_in_state`; the book pile-in from
-    /// `PENDING_EPOCH_CHARGE_CLOSE_IN`): on handle `h`, `defender` (and its joined heroes) piles in up to 3" against `charger`.
+    /// `EPOCH_113_CHARGE_CLOSE_IN`): on handle `h`, `defender` (and its joined heroes) piles in up to 3" against `charger`.
     /// Answers as `charge_close_in`, the units being the defender's.
     #[func]
     fn pile_in(&mut self, h: i64, defender: GString, charger: GString, rules_epoch: i64) -> VarDictionary {

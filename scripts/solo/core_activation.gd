@@ -2836,13 +2836,13 @@ static func regroup(main, gu: GameUnit, fell: ModelInstance) -> bool:
 	return true
 
 
-## The charge close-in (core `mv::close_in`, `NmlCore.charge_close_in`; from AiActRecorder.PENDING_EPOCH_CHARGE_CLOSE_IN): once
+## The charge close-in (core `mv::close_in`, `NmlCore.charge_close_in`; from AiActRecorder.EPOCH_113_CHARGE_CLOSE_IN): once
 ## the AI charge has moved and snapped, the core re-places every charging model not yet in base contact from where it stood
 ## before the charge (the move's own paths, `last_move_paths` path[0]) within the band: into base contact, or as close as
 ## possible, keeping coherency (GF / AoF 3.6 Charge Moves). The same code lands a self-play charge, so table and core agree.
 ## Returns the moves to glide ({model, path, radius_m}); [] below the epoch, without a core or start, or when the core refused.
 static func charge_close_in(main, charger: GameUnit, target: GameUnit) -> Array:
-	if AiActRecorder.rules_epoch < AiActRecorder.PENDING_EPOCH_CHARGE_CLOSE_IN:
+	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_113_CHARGE_CLOSE_IN:
 		return []
 	var sc: SoloController = main.solo_controller
 	var start_of := {}
@@ -2865,11 +2865,11 @@ static func charge_close_in(main, charger: GameUnit, target: GameUnit) -> Array:
 	return _land_core_moves(main, charger, r, "charge close-in")
 
 
-## The defender's pile-in: from AiActRecorder.PENDING_EPOCH_CHARGE_CLOSE_IN the core's (`NmlCore.pile_in`, the same close-in
+## The defender's pile-in: from AiActRecorder.EPOCH_113_CHARGE_CLOSE_IN the core's (`NmlCore.pile_in`, the same close-in
 ## with 3"), below it - or without a core - the table's own `SoloController.pile_in`. Returns the moves to glide.
 static func pile_in(main, defender: GameUnit, charger: GameUnit) -> Array:
 	var sc: SoloController = main.solo_controller
-	if AiActRecorder.rules_epoch < AiActRecorder.PENDING_EPOCH_CHARGE_CLOSE_IN:
+	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_113_CHARGE_CLOSE_IN:
 		return sc.pile_in(defender, charger)
 	var h := capture(main)
 	if h == 0:
