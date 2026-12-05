@@ -43,7 +43,7 @@ setting at High.
 
 ## 5. Watchman's inn (Skirmish)
 
-- [ ] 5.1 Architecture: rubble-stone plinth, smoked half-timbering with plaster, beams, the arched stone hearth nook,
+- [x] 5.1 Architecture: rubble-stone plinth, smoked half-timbering with plaster, beams, the arched stone hearth nook,
   the two leaded diamond-pane windows with open shutters and moonlit panes, the plank floor. Proof: keep-out tests,
   S1-S3 beside the target. After 2.2, 2.3, 3.1; parallel to 4.1.
 - [ ] 5.2 Stations and table: embers and firedogs in the hearth, the travel chest under the windows, the oak settle

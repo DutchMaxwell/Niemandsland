@@ -142,7 +142,7 @@ func _assert_venue(board: Node3D, kind: String) -> void:
 	if s == null:
 		return
 	assert_str(str(s.get("kind"))).is_equal(kind)
-	var hero := ["Room/Screen0", "Room/Screen1", "Room/Screen2", "Room/Ribs", "Room/AlcoveBack", "Room/CoolantPipes"] if kind == BoardgenVenue.FOUNDRY_VAULT else ["Room/WallHero"]
+	var hero := ["Room/Screen0", "Room/Screen1", "Room/Screen2", "Room/Ribs", "Room/AlcoveBack", "Room/CoolantPipes"] if kind == BoardgenVenue.FOUNDRY_VAULT else ["Room/WallHero", "Room/Window", "Room/Window2", "Room/HearthBreast", "Room/Embers"]
 	for part in ["Room/Floor", "Room/Ceiling", "Room/WallEntrance", "Room/WallLeft", "Room/WallRight", "Table/Top"] + hero:
 		assert_object(s.get_node_or_null(part)).override_failure_message("the venue has no " + part).is_not_null()
 	assert_object(s.get_node_or_null("Backdrop")).override_failure_message("the hall's backdrop in a venue").is_null()
@@ -335,3 +335,18 @@ func test_the_vault_keeps_out_of_the_camera_box() -> void:
 		assert_bool(aabb.intersects(box)).override_failure_message("%s stands in the camera box: %s" % [g.name, aabb]).is_false()
 	board.get_parent().remove_child(board)
 	board.free()
+
+
+func test_the_glow_of_hearth_and_smelter_stays_below_the_skyline() -> void:
+	_venues(true)
+	for fixture: Dictionary in [{"layout": str_to_var(FileAccess.get_file_as_string(FIXTURE)), "node": "Room/SmelterSlit"}, {"layout": _town(), "node": "Room/Embers"}]:
+		if (fixture["layout"] as Dictionary).is_empty():
+			continue   # (no NmlCore binding in this run)
+		var board := _board(fixture["layout"])
+		var glow := board.get_node_or_null("TableSetting/" + fixture["node"]) as MeshInstance3D
+		assert_object(glow).is_not_null()
+		if glow != null:
+			var top := glow.position.y + (glow.mesh as BoxMesh).size.y * 0.5 - BoardgenVenue.FLOOR_Y
+			assert_float(top).override_failure_message("%s glows %.2f m over the floor" % [fixture["node"], top]).is_less(0.6)
+		board.get_parent().remove_child(board)
+		board.free()
