@@ -30,7 +30,7 @@ extends RefCounted
 ##
 ## ENEMY vs FRIENDLY classification: army affiliation is read from
 ## GameUnit.unit_properties["player_id"] — the durable per-army slot stamped at OPR
-## import (opr_army_manager.import_army_for_player / _spawn_unit). Two models are
+## import (opr_army_manager._spawn_unit). Two models are
 ## enemies iff their units carry DIFFERENT, KNOWN player_ids (are_enemy_players).
 ## This is deliberately army-affiliation, NOT multiplayer peer ownership: in
 ## hotseat/sandbox one human moves both armies, yet the 1" rule binds both sides, so

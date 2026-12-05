@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## Characterisation test for the Army Forge FILE import — the offline fallback
 ## when the live share-link API changes (scripts/opr_api_client.gd:509
-## `import_from_file`, reachable from the army menu scripts/opr_army_manager.gd:224).
+## `import_from_file`; no game path calls it today, only this suite).
 ##
 ## The finding this suite pins: the file import takes `_parse_army_forge_json`,
 ## NOT the tutorial board builder's offline seam (`import_from_tts_json` /

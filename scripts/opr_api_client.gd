@@ -2061,58 +2061,6 @@ func _merge_weapon_counts(target: Array[OPRWeapon], extra: Array[OPRWeapon], bun
 			target.append(weapon)
 
 
-## Create a sample/test army for development
-static func create_test_army(player_id: int = 1) -> OPRArmy:
-	var army = OPRArmy.new()
-	army.id = "test_army_%d" % player_id
-	army.name = "Test Army %d" % player_id
-	army.game_system = "Grimdark Future"
-	army.player_id = player_id
-
-	# Add some test units
-	var unit1 = OPRUnit.new()
-	unit1.name = "Battle Brothers"
-	unit1.size = 5
-	unit1.cost = 100
-	unit1.quality = 3
-	unit1.defense = 4
-	unit1.special_rules = ["Tough(3)"]
-
-	var rifle = OPRWeapon.new()
-	rifle.name = "Assault Rifle"
-	rifle.range_value = 24
-	rifle.attacks = 1
-	unit1.weapons.append(rifle)
-
-	var ccw = OPRWeapon.new()
-	ccw.name = "CCW"
-	ccw.range_value = 0
-	ccw.attacks = 1
-	unit1.weapons.append(ccw)
-
-	army.units.append(unit1)
-
-	var unit2 = OPRUnit.new()
-	unit2.name = "Heavy Support"
-	unit2.size = 3
-	unit2.cost = 150
-	unit2.quality = 3
-	unit2.defense = 5
-	unit2.special_rules = ["Slow", "Tough(6)"]
-
-	var heavy = OPRWeapon.new()
-	heavy.name = "Heavy Machinegun"
-	heavy.range_value = 36
-	heavy.attacks = 3
-	heavy.special_rules = ["AP(1)"]
-	unit2.weapons.append(heavy)
-
-	army.units.append(unit2)
-
-	army.points = army.get_total_points()
-	return army
-
-
 func named_unit_profile(book_id: String, system: String, faction: String,
 		unit_name: String, count: int) -> OPRUnit:
 	var book: Dictionary = _cached_book(book_id, system, faction)

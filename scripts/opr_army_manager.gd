@@ -233,14 +233,6 @@ func _ready() -> void:
 	add_child(model_library)
 
 
-## Import army from file for a specific player
-func import_army_for_player(file_path: String, player_id: int) -> void:
-	var army = await api_client.import_from_file(file_path)
-	if army:
-		army.player_id = player_id
-		armies[player_id] = army
-
-
 ## Spawn all units of an army on an army tray beside the table.
 ## Awaitable: any on-demand models the army needs are downloaded up front.
 func spawn_army(army: OPRApiClient.OPRArmy, _start_position: Vector3 = Vector3.ZERO) -> Array[Node3D]:
@@ -1598,8 +1590,8 @@ func create_runtime_unit(profile: Dictionary, player_id: int, positions: Array, 
 	for model in models:
 		model_to_unit[model] = unit
 		model.set_meta("unit_suffix", name_suffix)
-	# Join the owner's army so clear_army() frees these models too (otherwise they outlive their
-	# army as orphans under object_manager).
+	# Join the owner's army so the unit is listed with it. The table-reset teardown is clear_all(),
+	# which frees the models through unit_to_models.
 	if army != null and not army.units.has(unit):
 		army.units.append(unit)
 
@@ -2056,16 +2048,6 @@ func get_unit_for_model(model: Node3D) -> OPRApiClient.OPRUnit:
 	return unit
 
 
-## Get all models for a unit
-func get_models_for_unit(unit: OPRApiClient.OPRUnit) -> Array:
-	return unit_to_models.get(unit, [])
-
-
-## Get army for a player
-func get_army(player_id: int) -> OPRApiClient.OPRArmy:
-	return armies.get(player_id, null)
-
-
 ## Look up an OPR special-rule description. Checks the session cache first (populated
 ## from save/load + multiplayer sync), then the in-memory imported armies. Handles
 ## parameterised rules ("Tough(3)" -> "Tough"). Returns "" if unknown.
@@ -2251,11 +2233,6 @@ func get_all_game_units() -> Array[GameUnit]:
 	return result
 
 
-## Check if a node is a unit model
-func is_unit_model(node: Node3D) -> bool:
-	return node.is_in_group("unit") or node.is_in_group("opr_unit")
-
-
 # ===== Hero Attachment =====
 
 ## Returns the units ordered so each joined Hero comes right after its host unit
@@ -2425,35 +2402,6 @@ func clear_all() -> void:
 	current_round = 1
 	game_phase = GamePhase.DEPLOYMENT  # a fresh/cleared table is back in deployment
 	rule_state.clear()   # a fresh table owes every once-per-game rule again
-
-
-## Clear army for a specific player
-func clear_army(player_id: int) -> void:
-	var army = armies.get(player_id)
-	if not army:
-		return
-
-	for unit in army.units:
-		# Clear GameUnit mappings
-		if unit in unit_to_game_unit:
-			var game_unit = unit_to_game_unit[unit]
-			game_units.erase(game_unit.unit_id)
-			unit_to_game_unit.erase(unit)
-
-		if unit in unit_to_models:
-			var models = unit_to_models[unit]
-			for model in models:
-				if is_instance_valid(model):
-					model.queue_free()
-				model_to_unit.erase(model)
-			unit_to_models.erase(unit)
-
-	# Remove the army tray for this player (its band tints/divider/labels are children → freed with it).
-	if army_trays.has(player_id) and is_instance_valid(army_trays[player_id]):
-		army_trays[player_id].queue_free()
-		army_trays.erase(player_id)
-
-	armies.erase(player_id)
 
 
 # ===== GLB Model Loading Functions =====
