@@ -3,8 +3,8 @@
 (openspec/changes/small-tables-in-venues, design "Value"): the board reads first, the room stays darker round it.
 
 CAPTURE_DIR is a `table_setting_capture.gd ... cams=venue mask=1` run: every still <case>_<cam>_<preset>.png has a pair
-<...>_maskK.png / _maskW.png with the venue hidden over a black and a white background; where the pair agrees the pixel is
-the board's (board, trays, models), everywhere else the venue's. Per still it reports and checks:
+<...>_maskK.png / _maskW.png with the venue hidden over a black and a white background; where the board covers the background (the
+pair agrees, or a translucent puff of the board's steam) the pixel is the board's (board, trays, models), everywhere else the venue's. Per still it reports and checks:
   ratio   room median luma / board median luma in 0.40-0.65 (S1, S2, S3 only)
   glare   room pixels above luma 235 <= 0.3 % of the frame
   crush   room p5 >= 6;  legible: room p90 >= 55
@@ -30,9 +30,16 @@ def luma(rgb):
     return 0.2126 * rgb[..., 0] + 0.7152 * rgb[..., 1] + 0.0722 * rgb[..., 2]
 
 
-def board_mask(over_black, over_white, tolerance=6):
-    """True where the venue-less pair agrees: an opaque board pixel, not the background."""
-    return np.abs(over_black.astype(np.int16) - over_white.astype(np.int16)).max(axis=-1) <= tolerance
+MIN_COVER = 0.15   # a board pixel covers at least this much of the background (steam, smoke, sparks are the board's too)
+
+
+def board_mask(over_black, over_white, min_cover=MIN_COVER, tolerance=6):
+    """True where the board covers the background: opaque (the pair agrees) or partly, as a translucent puff of the board's steam.
+    The background shows through a pixel by its white - black difference against the bare background's (the frame's p99: the exposure
+    and the town's mist keep the two backgrounds from 0 and 255); where the pair barely differs at all, the pixel is the board's."""
+    diff = (over_white.astype(np.int16) - over_black.astype(np.int16)).max(axis=-1)
+    full = max(float(np.percentile(diff, 99)), tolerance + 1.0)
+    return (diff <= tolerance) | (diff / full <= 1.0 - min_cover)
 
 
 def dilate(mask, radius):
