@@ -429,8 +429,8 @@ func test_the_vault_wears_rust_wear_and_cracks() -> void:
 	_venues(true)
 	var board := _board(str_to_var(FileAccess.get_file_as_string(FIXTURE)))
 	var floor_mat := (board.get_node("TableSetting/Room/Floor") as GeometryInstance3D).material_override as ShaderMaterial
-	assert_float(float(floor_mat.get_shader_parameter("cracks"))).override_failure_message("the vault's floor is not cracked").is_equal(1.0)
+	assert_that(floor_mat.get_shader_parameter("cracks")).override_failure_message("the vault's floor is not cracked").is_equal(1.0)
 	var wall := (board.get_node("TableSetting/Room/WallLeft") as GeometryInstance3D).material_override as ShaderMaterial
-	assert_float(float(wall.get_shader_parameter("rust"))).override_failure_message("the vault's iron has no rust streaks").is_greater(0.0)
+	assert_bool(wall.get_shader_parameter("rust") is float and float(wall.get_shader_parameter("rust")) > 0.0).override_failure_message("the vault's iron has no rust streaks").is_true()
 	board.get_parent().remove_child(board)
 	board.free()
