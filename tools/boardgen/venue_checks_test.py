@@ -2,6 +2,7 @@
 import numpy as np
 
 import json
+import os
 
 import venue_checks
 from venue_checks import board_mask, check, dilate
@@ -102,14 +103,19 @@ def test_a_bright_room_next_to_the_boards_steam_still_fails_the_halo():
 
 
 def _capture(tmp_path, still, mask, name="ruintown_S2_high.png"):
-    """A capture folder as table_setting_capture.gd writes it: the still, its venue-hidden pair, the manifest."""
-    from PIL import Image
-    black = np.where(mask[..., None], still, 0).astype(np.uint8)
-    white = np.where(mask[..., None], still, 255).astype(np.uint8)
-    for suffix, img in (("", still), ("_maskK", black), ("_maskW", white)):
-        Image.fromarray(img.astype(np.uint8)).save(tmp_path / name.replace(".png", suffix + ".png"))
+    """A capture folder as table_setting_capture.gd writes it (the still, its venue-hidden pair, the manifest), run through the checks'
+    own entry point; the images are served from memory (no Pillow on the test runners), the files only stand where main() looks."""
+    images = {name: still, name.replace(".png", "_maskK.png"): np.where(mask[..., None], still, 0).astype(np.uint8),
+              name.replace(".png", "_maskW.png"): np.where(mask[..., None], still, 255).astype(np.uint8)}
+    for file_name in images:
+        (tmp_path / file_name).write_bytes(b"")
     (tmp_path / "manifest.json").write_text(json.dumps({"stills": [name]}))
-    venue_checks.main([str(tmp_path)])
+    loader = venue_checks._load
+    venue_checks._load = lambda path: images[os.path.basename(path)]
+    try:
+        venue_checks.main([str(tmp_path)])
+    finally:
+        venue_checks._load = loader
     return json.loads((tmp_path / "checks.json").read_text())[name]["halo"]["ok"]
 
 
