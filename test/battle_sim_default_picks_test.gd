@@ -24,6 +24,7 @@ func _unit(army: OPRArmyManager, uid: String, player: int, x_in: float, rules: A
 
 
 func _core() -> Object:
+	assert_bool(ClassDB.class_exists("NmlCore")).override_failure_message("NmlCore is not loaded (bash core/install_gdextension.sh, then re-import)").is_true()
 	return ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
 
 

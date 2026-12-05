@@ -47,6 +47,7 @@ func _board() -> OPRArmyManager:
 
 
 func _core() -> AuraCore:
+	assert_bool(ClassDB.class_exists("NmlCore")).override_failure_message("NmlCore is not loaded (bash core/install_gdextension.sh, then re-import)").is_true()
 	if not ClassDB.class_exists("NmlCore"):
 		return null
 	var c := AuraCore.new()
