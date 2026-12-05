@@ -1,7 +1,7 @@
 """The venue value checks fail on frames built to break each one, and pass on a frame that keeps them all."""
 import numpy as np
 
-from venue_checks import board_mask, check, dilate
+from venue_checks import HALO_LIMIT, board_mask, check, dilate, halo_limit
 
 
 def frame(room=(60, 50, 40)):
@@ -95,3 +95,22 @@ def test_a_bright_room_next_to_the_boards_steam_still_fails_the_halo():
     assert "halo" not in failing(still, board_mask(black, white))
     still[52:60, 140:190] = (200, 200, 200)   # a lit room surface right beside it: still the room's, still a halo
     assert "halo" in failing(still, board_mask(black, white))
+
+
+def test_the_halo_limit_follows_the_approved_target_on_its_camera_only():
+    assert abs(halo_limit("ruintown", "S2") - 1.1 * 0.01222) < 1e-9
+    assert halo_limit("ruintown", "G1") == HALO_LIMIT   # the board's own views have no target: the plain limit
+    assert halo_limit("", "S2") == HALO_LIMIT
+
+
+def test_a_halo_over_the_targets_own_still_fails():
+    still, mask = frame()
+    still[64:70, 130:190] = (200, 200, 200)   # about 0.6 % of the frame: over the plain limit, under the inn S2 target's 1.3 %
+    assert "halo" not in failing_case(still, mask, "S2", "ruintown")
+    assert "halo" in failing_case(still, mask, "S2", "deepworks")   # the vault's S2 target shows 0.37 %: 0.6 % fails there
+    still[40:70, 100:220] = (200, 200, 200)   # far over the inn target's too
+    assert "halo" in failing_case(still, mask, "S2", "ruintown")
+
+
+def failing_case(still, mask, cam, case):
+    return {k for k, r in check(still, mask, cam, case).items() if not r["ok"]}
