@@ -7,9 +7,9 @@ CAPTURE_DIR is a `table_setting_capture.gd ... cams=venue mask=1` run: every sti
 pair agrees, or a translucent puff of the board's steam) the pixel is the board's (board, trays, models), everywhere else the venue's. Per still it reports and checks:
   ratio   room median luma / board median luma in 0.40-0.65 (S1, S2, S3 only)
   glare   room pixels above luma 235 <= 0.3 % of the frame
-  crush   room p5 >= 6;  legible: room p90 >= 55
+  crush   room p5 >= 6;  legible: room p90 >= 55 (on an acceptance camera: >= 0.9 x the approved target's, if that is lower)
   halo    within 6 % of the frame height round the board, room pixels brighter than the board's p75 <= 0.2 % of the frame, or
-          on an acceptance camera <= 1.1 x what the approved target itself shows there (HALO_TARGET: the targets light the
+          on an acceptance camera <= 1.1 x what the approved target itself shows there (TARGET: the targets light the
           table round the board, the windows and the inn's hearth behind it; a limit stricter than the approved look is wrong)
   colour  room pixels near a board signature colour (hazard yellow, marker red, zone blue, container blue-grey) <= 0.2 %
 Writes CAPTURE_DIR/checks.json; exit 1 when a check fails. --sheet puts each S1 / S2 / S3 still beside its --target image.
@@ -25,16 +25,35 @@ SIGNATURE = {"hazard_yellow": (214, 170, 40), "marker_red": (190, 40, 35), "zone
 SIGNATURE_DISTANCE = 28.0
 RATIO_CAMS = ("S1", "S2", "S3")
 HALO_LIMIT = 0.002
-## The halo of the approved concept targets (openspec/changes/small-tables-in-venues design, the acceptance set), measured with this
-## check on each target at 1920 x 1080 with a hand-traced board mask (board, models and both trays; the targets have no mask pair).
-## Per case and acceptance camera the limit is max(HALO_LIMIT, 1.1 x the target's); the board's own views (G*) keep HALO_LIMIT.
-HALO_TARGET = {("deepworks", "S1"): 0.02124, ("deepworks", "S2"): 0.00370, ("deepworks", "S3"): 0.00503,
-               ("ruintown", "S1"): 0.01339, ("ruintown", "S2"): 0.01222, ("ruintown", "S3"): 0.00461}
+CRUSH_LIMIT = 6.0
+LEGIBLE_LIMIT = 55.0
+## The approved concept targets (openspec/changes/small-tables-in-venues design, the acceptance set) measured with these checks, each
+## target at 1920 x 1080 with a hand-traced board mask (board, models and both trays; the targets have no mask pair). A limit is never
+## stricter than the approved look on its camera: halo <= max(0.002, 1.1 x the target's), crush and legible >= min(plain, 0.9 x the
+## target's). G7 is S2's low view at yaw 0 and takes S2's target; the board's other views (G1, G3) keep the plain limits.
+TARGET = {("deepworks", "S1"): {"halo": 0.02124, "crush": 5.9, "legible": 60.9},
+          ("deepworks", "S2"): {"halo": 0.00370, "crush": 5.5, "legible": 37.9},
+          ("deepworks", "S3"): {"halo": 0.00503, "crush": 8.0, "legible": 55.1},
+          ("ruintown", "S1"): {"halo": 0.01339, "crush": 0.9, "legible": 62.1},
+          ("ruintown", "S2"): {"halo": 0.01222, "crush": 0.9, "legible": 53.2},
+          ("ruintown", "S3"): {"halo": 0.00461, "crush": 0.4, "legible": 48.5}}
+TARGET_CAM = {"G7": "S2"}
+
+
+def _target(case, cam, check_name):
+    return TARGET.get((case, TARGET_CAM.get(cam, cam)), {}).get(check_name)
 
 
 def halo_limit(case, cam):
     """The halo limit of camera `cam` in case `case`: never stricter than the approved target's own halo there."""
-    return max(HALO_LIMIT, 1.1 * HALO_TARGET.get((case, cam), 0.0))
+    t = _target(case, cam, "halo")
+    return HALO_LIMIT if t is None else max(HALO_LIMIT, 1.1 * t)
+
+
+def floor_limit(case, cam, check_name, plain):
+    """The lower bound of crush / legible on camera `cam`: never above 0.9 x what the approved target itself shows there."""
+    t = _target(case, cam, check_name)
+    return plain if t is None else min(plain, 0.9 * t)
 
 
 def luma(rgb):
@@ -82,8 +101,8 @@ def check(still, mask, cam, case=""):
     glare = float((room > 235).sum()) / frame
     out["glare"] = {"value": round(glare, 5), "ok": glare <= 0.003}
     p5, p90 = (float(v) for v in np.percentile(room, [5, 90]))
-    out["crush"] = {"value": round(p5, 1), "ok": p5 >= 6}
-    out["legible"] = {"value": round(p90, 1), "ok": p90 >= 55}
+    out["crush"] = {"value": round(p5, 1), "ok": p5 >= floor_limit(case, cam, "crush", CRUSH_LIMIT)}
+    out["legible"] = {"value": round(p90, 1), "ok": p90 >= floor_limit(case, cam, "legible", LEGIBLE_LIMIT)}
     band = dilate(mask, max(1, int(round(0.06 * y.shape[0])))) & ~mask
     halo = float((y[band] > np.percentile(board, 75)).sum()) / frame
     out["halo"] = {"value": round(halo, 5), "ok": halo <= halo_limit(case, cam)}

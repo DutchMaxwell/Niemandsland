@@ -1,7 +1,10 @@
 """The venue value checks fail on frames built to break each one, and pass on a frame that keeps them all."""
 import numpy as np
 
-from venue_checks import HALO_LIMIT, board_mask, check, dilate, halo_limit
+import json
+
+import venue_checks
+from venue_checks import board_mask, check, dilate
 
 
 def frame(room=(60, 50, 40)):
@@ -97,20 +100,45 @@ def test_a_bright_room_next_to_the_boards_steam_still_fails_the_halo():
     assert "halo" in failing(still, board_mask(black, white))
 
 
-def test_the_halo_limit_follows_the_approved_target_on_its_camera_only():
-    assert abs(halo_limit("ruintown", "S2") - 1.1 * 0.01222) < 1e-9
-    assert halo_limit("ruintown", "G1") == HALO_LIMIT   # the board's own views have no target: the plain limit
-    assert halo_limit("", "S2") == HALO_LIMIT
+
+def _capture(tmp_path, still, mask, name="ruintown_S2_high.png"):
+    """A capture folder as table_setting_capture.gd writes it: the still, its venue-hidden pair, the manifest."""
+    from PIL import Image
+    black = np.where(mask[..., None], still, 0).astype(np.uint8)
+    white = np.where(mask[..., None], still, 255).astype(np.uint8)
+    for suffix, img in (("", still), ("_maskK", black), ("_maskW", white)):
+        Image.fromarray(img.astype(np.uint8)).save(tmp_path / name.replace(".png", suffix + ".png"))
+    (tmp_path / "manifest.json").write_text(json.dumps({"stills": [name]}))
+    venue_checks.main([str(tmp_path)])
+    return json.loads((tmp_path / "checks.json").read_text())[name]["halo"]["ok"]
 
 
-def test_a_halo_over_the_targets_own_still_fails():
+def test_a_halo_far_over_the_inns_own_target_still_fails(tmp_path):
     still, mask = frame()
-    still[64:70, 130:190] = (200, 200, 200)   # about 0.6 % of the frame: over the plain limit, under the inn S2 target's 1.3 %
-    assert "halo" not in failing_case(still, mask, "S2", "ruintown")
-    assert "halo" in failing_case(still, mask, "S2", "deepworks")   # the vault's S2 target shows 0.37 %: 0.6 % fails there
-    still[40:70, 100:220] = (200, 200, 200)   # far over the inn target's too
-    assert "halo" in failing_case(still, mask, "S2", "ruintown")
+    still[30:70, 100:220] = (200, 200, 200)   # a lit room surface along the board: about 7 % of the frame, over the inn S2 target's 1.2 %
+    assert not _capture(tmp_path, still, mask)
 
 
-def failing_case(still, mask, cam, case):
-    return {k for k, r in check(still, mask, cam, case).items() if not r["ok"]}
+def test_a_halo_like_the_inns_approved_s2_passes_there(tmp_path):
+    still, mask = frame()
+    still[64:70, 130:190] = (200, 200, 200)   # about 0.6 % of the frame: over the plain 0.2 %, under the inn S2 target's 1.2 %
+    assert _capture(tmp_path, still, mask)
+
+
+def test_the_same_halo_fails_where_the_target_is_strict(tmp_path):
+    still, mask = frame()
+    still[64:70, 130:190] = (200, 200, 200)   # the vault's S2 target shows 0.37 %: 0.6 % fails there, and on the board's own view
+    assert not _capture(tmp_path, still, mask, "deepworks_S2_high.png")
+    assert not _capture(tmp_path, still, mask, "ruintown_G1_high.png")
+
+
+def test_g7_is_s2s_low_view_and_takes_its_target():
+    assert venue_checks.halo_limit("ruintown", "G7") == venue_checks.halo_limit("ruintown", "S2")
+    assert venue_checks.halo_limit("ruintown", "G1") == venue_checks.HALO_LIMIT
+
+
+def test_crush_and_legible_are_never_stricter_than_the_approved_look():
+    assert venue_checks.floor_limit("ruintown", "S3", "crush", 6.0) == 0.9 * 0.4
+    assert venue_checks.floor_limit("deepworks", "S3", "crush", 6.0) == 6.0   # the vault's S3 target passes the plain limit: it stays
+    assert abs(venue_checks.floor_limit("ruintown", "S3", "legible", 55.0) - 0.9 * 48.5) < 1e-9
+    assert venue_checks.floor_limit("ruintown", "G1", "legible", 55.0) == 55.0
