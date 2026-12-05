@@ -420,6 +420,19 @@ func test_a_turned_section_keeps_its_shape() -> void:
 	assert_float(absf(BoardgenVenue.turned(Vector3.RIGHT, PI * 0.5, Vector3(0.46, 0.06, 0.46)).y.normalized().z)).override_failure_message("a ring lies flat").is_greater(0.999)
 
 
+## The bake's own lights (tools/boardgen/venue_bake_export.gd hands them to Blender with the room's six): each one well-formed and inside
+## its room, so a bake never lights a venue from outside its walls.
+func test_the_bake_lights_stand_inside_their_room() -> void:
+	for kind: String in BoardgenVenue.BAKE_LIGHTS:
+		var h: float = BoardgenVenue.LOOK[kind]["height"]
+		for l: Array in BoardgenVenue.BAKE_LIGHTS[kind]:
+			assert_int(l.size()).is_equal(4)
+			var at: Vector3 = l[0]
+			assert_bool(at.x > BoardgenVenue.ROOM_MIN.x and at.x < BoardgenVenue.ROOM_MAX.x and at.y > BoardgenVenue.FLOOR_Y and at.y < BoardgenVenue.FLOOR_Y + h).override_failure_message("%s: a bake light outside the room at %s" % [kind, at]).is_true()
+			assert_float(float(l[1])).is_greater(0.0)
+			assert_float(float(l[3])).is_greater(0.0)
+
+
 ## The vault's surfaces wear their age: gunmetal plate with rust streaks and worn spots, a cracked concrete floor; a small detail's foot
 ## darkens where it stands.
 
