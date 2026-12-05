@@ -77,3 +77,21 @@ def test_dilate_grows_by_the_radius():
     m = np.zeros((9, 9), bool)
     m[4, 4] = True
     assert dilate(m, 2).sum() == 25
+
+
+def test_the_boards_steam_is_board_not_room():
+    black = np.zeros((4, 4, 3), np.uint8)
+    white = np.full((4, 4, 3), 255, np.uint8)
+    black[2, 2], white[2, 2] = (80, 80, 80), (220, 220, 220)   # a translucent puff: the background shows through by about half
+    assert board_mask(black, white)[2, 2] and board_mask(black, white).sum() == 1
+
+
+def test_a_bright_room_next_to_the_boards_steam_still_fails_the_halo():
+    still, mask = frame()
+    black = np.where(mask[..., None], still, 0).astype(np.uint8)
+    white = np.where(mask[..., None], still, 255).astype(np.uint8)
+    black[60:70, 140:180], white[60:70, 140:180] = (90, 90, 90), (200, 200, 200)   # steam over the board's edge: board
+    still[60:70, 140:180] = (240, 240, 240)
+    assert "halo" not in failing(still, board_mask(black, white))
+    still[52:60, 140:190] = (200, 200, 200)   # a lit room surface right beside it: still the room's, still a halo
+    assert "halo" in failing(still, board_mask(black, white))

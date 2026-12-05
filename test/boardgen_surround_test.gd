@@ -12,9 +12,13 @@ class StubTable extends Node3D:   # what the surround reads of table.gd: the siz
 	var table_size := Vector2(4, 4)
 
 
+## The ruined-town board, built by the Rust core. The core is mandatory (test/core_extension_loaded_test.gd): a test that cannot build
+## its board fails here in plain words, it never passes by returning early.
 func _town() -> Dictionary:
 	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
-	return core.boardgen_layout_themed(7, "ruintown") if core != null and core.has_method("boardgen_layout_themed") else {}
+	var layout: Dictionary = core.boardgen_layout_themed(7, "ruintown") if core != null and core.has_method("boardgen_layout_themed") else {}
+	assert_bool(layout.is_empty()).override_failure_message("no town board: NmlCore is not loaded (bash core/install_gdextension.sh, then re-import)").is_false()
+	return layout
 
 
 func test_the_deepworks_board_has_no_surround() -> void:
@@ -45,7 +49,7 @@ func test_a_board_in_the_world_group_keeps_the_world_off_the_table_until_it_leav
 func test_the_town_stands_on_a_plank_table_that_leaves_with_it() -> void:
 	var layout := _town()
 	if layout.is_empty():
-		return   # (no NmlCore binding in this run)
+		return   # (_town() has failed the test)
 	var table: StubTable = auto_free(StubTable.new())
 	add_child(table)
 	var board := BoardgenGreybox.attach(table, layout)
