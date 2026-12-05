@@ -35,6 +35,24 @@ const LIGHTS := {
 		[Vector3(3.2, -0.6, -1.6), 1.2, Color(1.0, 0.7, 0.4), 0.8], [Vector3(1.6, 0.3, -0.55), 1.4, Color(1.0, 0.7, 0.4), 0.8]],
 }
 const BAKE_GAIN := {FOUNDRY_VAULT: 0.54, WATCHMANS_INN: 1.1}   # the baked lightmap's level in the game (venue_checks: room 0.40-0.65 of the board)
+## Lights only the bake uses (the analytic fallback keeps six): in the vault, a low light at the back of each alcove (behind its
+## coolant pipes: a light at a pipe is shaded by it) so the openings read lit and deep, a low warm pool on the floor before the table
+## (under the table top: no light on the board's surround), and dim washes on the walls the wide view looks at. Venue-local position,
+## radius, colour, energy.
+const BAKE_LIGHTS := {
+	FOUNDRY_VAULT: [[Vector3(-2.27, 0.5, -3.85), 2.4, Color(0.55, 0.8, 0.75), 2.6], [Vector3(0, 0.5, -3.85), 2.4, Color(1.0, 0.7, 0.4), 2.6],
+		[Vector3(2.27, 0.5, -3.85), 2.4, Color(0.55, 0.8, 0.75), 2.6], [Vector3(0.2, -0.15, 1.6), 3.0, Color(1.0, 0.78, 0.55), 4.0], [Vector3(-2.75, -0.45, 0.75), 1.6, Color(0.6, 0.75, 0.68), 1.2], [Vector3(0, 2.6, -1.6), 3.2, Color(0.8, 0.85, 0.9), 0.7],
+		[Vector3(-2.6, 2.4, 1.6), 2.8, Color(0.8, 0.85, 0.9), 0.5], [Vector3(2.6, 2.4, 1.6), 2.8, Color(0.8, 0.85, 0.9), 0.5]],
+	WATCHMANS_INN: [[Vector3(0, 1.4, -1.6), 2.8, Color(0.76, 0.79, 0.86), 0.4], [Vector3(2.4, 1.2, 0.8), 2.6, Color(0.74, 0.77, 0.84), 0.3],
+		[Vector3(-2.4, 1.2, 1.6), 2.6, Color(0.6, 0.7, 0.95), 0.4], [Vector3(-3.0, 0.8, -0.5), 2.6, Color(0.62, 0.72, 0.92), 0.6],
+		[Vector3(3.0, 0.9, -0.6), 2.6, Color(0.78, 0.8, 0.85), 0.5], [Vector3(1.4, 1.6, -2.4), 2.4, Color(0.74, 0.77, 0.86), 0.5],
+		[Vector3(0.0, -0.3, 1.7), 2.8, Color(0.85, 0.83, 0.8), 0.9], [Vector3(0.0, -0.4, 2.8), 2.8, Color(0.8, 0.81, 0.84), 1.0],
+		[Vector3(0.0, 1.9, 1.2), 3.2, Color(0.72, 0.76, 0.86), 0.7], [Vector3(-2.3, -0.7, -1.6), 2.6, Color(1.0, 0.55, 0.25), 3.0],
+		# the hearth as the room's hero light through what it lights: its stone arch and surround (a light over the opening: the logs
+		# below stay dim, they stand over the board's far edge in the start view), a long warm pool on the floor, the near wall's corner
+		[Vector3(-2.3, 0.1, -1.5), 2.2, Color(1.0, 0.56, 0.26), 4.0], [Vector3(-2.0, -0.72, -0.7), 2.4, Color(1.0, 0.56, 0.26), 2.4],
+		[Vector3(-3.15, 0.1, -1.75), 1.8, Color(1.0, 0.55, 0.25), 1.2]],
+}
 const AMBIENT := {FOUNDRY_VAULT: Color(0.85, 0.82, 0.8), WATCHMANS_INN: Color(1.0, 0.94, 0.88)}   # linear multipliers
 
 static var _kind := ""   # the venue being built (the surfaces take its lights)
