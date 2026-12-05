@@ -67,8 +67,8 @@ const SNAP_OVERLAP_TOL_IN: f64 = 0.01;
 const UNSTABLE_MOVE_IN: f64 = 6.0;
 /// f32 trail coordinates round: a move of exactly 6" must not read as longer.
 const UNSTABLE_SLACK_IN: f64 = 1e-3;
-/// PENDING (the charge close-in, next free epoch): placeholder until the epoch batch freezes it in `acts`.
-pub const PENDING_EPOCH_CHARGE_CLOSE_IN: u32 = 113;
+/// The charge close-in, frozen in the EPOCH 113 BATCH (`acts::EPOCH_113_ZONE_LAYOUT`).
+pub const EPOCH_113_CHARGE_CLOSE_IN: u32 = 113;
 /// PENDING (REVIVE-COHERENCY, the epoch after 113): a restored model's spot needs coherency by plain distance only, as the book
 /// says; the anchor-to-spot wall line and the tier-level refusal of `sim::revive_line_blocked` stop applying. Placeholder until frozen.
 pub const PENDING_EPOCH_REVIVE_COHERENCY: u32 = 114;
@@ -1495,7 +1495,7 @@ pub(crate) fn snap_charge_state(self, state: &mut State, si: usize, ci: usize,
     Some(snap)
 }
 
-/// The charge close-in (`PENDING_EPOCH_CHARGE_CLOSE_IN`, table twin `SoloController.charge_close_in`): once the charge has
+/// The charge close-in (`EPOCH_113_CHARGE_CLOSE_IN`, table twin `SoloController.charge_close_in`): once the charge has
 /// engaged and snapped, every charging model not yet in base contact is re-placed from where it stood BEFORE the charge
 /// (`start`): into base contact with a target model, or as close as possible, by a route that fits the band and keeps
 /// the unit coherent (`close_in::CloseIn`). When the unit lost models on the way (a Dangerous test), the start no longer
@@ -1503,7 +1503,7 @@ pub(crate) fn snap_charge_state(self, state: &mut State, si: usize, ci: usize,
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn charge_close_in_state(self, state: &mut State, start: &State, t: &Terrain, si: usize, ti: usize, arcs: &[f64],
     band_in: f64, hero_attach: bool) -> usize {
-    if !rule_on(self.rules_epoch, PENDING_EPOCH_CHARGE_CLOSE_IN) || !t.is_valid() { return 0; }
+    if !rule_on(self.rules_epoch, EPOCH_113_CHARGE_CLOSE_IN) || !t.is_valid() { return 0; }
     let (mut from, mut to, mut was) = (movers_of(state, si), movers_of(state, ti), movers_of(start, si));
     if !hero_attach { from.retain(|m| m.unit == si); to.retain(|m| m.unit == ti); was.retain(|m| m.unit == si); }
     let lined = was.len() == from.len() && was.iter().zip(&from).all(|(a, b)| a.unit == b.unit && a.model == b.model);
@@ -1522,7 +1522,7 @@ pub(crate) fn charge_close_in_state(self, state: &mut State, start: &State, t: &
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn charge_close_in_from(self, state: &mut State, t: &Terrain, si: usize, ti: usize, origin: Vec<[f64; 3]>,
     budget: Vec<f64>, band_in: f64, hero_attach: bool) -> usize {
-    if !rule_on(self.rules_epoch, PENDING_EPOCH_CHARGE_CLOSE_IN) || !t.is_valid() { return 0; }
+    if !rule_on(self.rules_epoch, EPOCH_113_CHARGE_CLOSE_IN) || !t.is_valid() { return 0; }
     let (mut from, mut to) = (movers_of(state, si), movers_of(state, ti));
     if !hero_attach { from.retain(|m| m.unit == si); to.retain(|m| m.unit == ti); }
     if origin.len() != from.len() || budget.len() != from.len() { return 0; }
@@ -1546,9 +1546,9 @@ pub(crate) fn charge_close_in_from(self, state: &mut State, t: &Terrain, si: usi
 pub(crate) fn pile_in_state(self, state: &mut State, t: &Terrain, si: usize, ti: usize, hero_attach: bool) -> usize {
     let (mut dm, mut cm) = (movers_of(state, ti), movers_of(state, si));
     if !hero_attach { dm.retain(|m| m.unit == ti); cm.retain(|m| m.unit == si); }
-    // `PENDING_EPOCH_CHARGE_CLOSE_IN`: the book pile-in - each defender model not in contact moves up to 3" by the same
+    // `EPOCH_113_CHARGE_CLOSE_IN`: the book pile-in - each defender model not in contact moves up to 3" by the same
     // close-in as the chargers (any free contact point on any charging model, routed around walls and bases).
-    if rule_on(self.rules_epoch, PENDING_EPOCH_CHARGE_CLOSE_IN) {
+    if rule_on(self.rules_epoch, EPOCH_113_CHARGE_CLOSE_IN) {
         if !t.is_valid() { return 0; }
         let flying = state.profile(ti).special_rules.iter().any(|r| r == "Flying");
         return super::close_in::CloseIn {

@@ -1,5 +1,5 @@
 //! The charge CLOSE-IN and the book pile-in: where each model of a charging unit (or of the charged unit piling in) ends,
-//! per model, on the ground and routes of `mv::close_route`, from `PENDING_EPOCH_CHARGE_CLOSE_IN` (`mv::step`). The table
+//! per model, on the ground and routes of `mv::close_route`, from `EPOCH_113_CHARGE_CLOSE_IN` (`mv::step`). The table
 //! asks the same code through its doors (`table_charge_close_in` / `table_pile_in`), so both sides land a charge alike.
 //!
 //! GF / AoF 3.6 (Charge Moves): every charging model moves up to its charge distance to get into base contact with a
@@ -208,7 +208,7 @@ pub fn table_charge_close_in(state: &State, t: &Terrain, charger: usize, target:
 }
 
 /// The table's door to the pile-in (`NmlCore.pile_in`): `defender` piles in on a copy of `state` against `charger`, joined
-/// heroes on both sides, at `rules_epoch` (the book pile-in from `PENDING_EPOCH_CHARGE_CLOSE_IN`). Returns the models moved
+/// heroes on both sides, at `rules_epoch` (the book pile-in from `EPOCH_113_CHARGE_CLOSE_IN`). Returns the models moved
 /// and the copy.
 pub fn table_pile_in(state: &State, t: &Terrain, defender: usize, charger: usize, rules_epoch: u32) -> (usize, State) {
     let mut out = state.clone();

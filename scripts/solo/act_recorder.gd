@@ -216,7 +216,7 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## endpoints and Melee Shrouding band, Counter / Destructive / Piercing Hunter in melee) are stamped 92 with EPOCH_92_MELEE_CAUSES.
 ## The AI skirting Dangerous ground (a plain move's goal read and the sideways re-plan), the 3.6 faction folders resolving their rules
 ## and the volley's spell rider switched off are stamped 93 with EPOCH_93_DANGER_RULES_RIDER.
-static var rules_epoch: int = 112
+static var rules_epoch: int = 113
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are
@@ -343,12 +343,12 @@ const EPOCH_106_CORE_TIERS := 106
 const EPOCH_107_RUIN_LEDGES := 107
 ## The core's `EPOCH_110_EDITION_361` (acts.rs): from it the ledger carries `act_moved_round` (ruling R2).
 const EPOCH_110_EDITION_361 := 110
-## The core's `PENDING_EPOCH_ZONE_LAYOUT` (acts.rs): from it a deployed loose unit stands on the footprint the placer
+## The core's `EPOCH_113_ZONE_LAYOUT` (acts.rs): from it a deployed loose unit stands on the footprint the placer
 ## checked (`SoloController._place_unit_at`'s `checked` leg).
-const PENDING_EPOCH_ZONE_LAYOUT := 113
-## The core's `PENDING_EPOCH_CHARGE_CLOSE_IN` (mv/step.rs): from it every charging model closes in by its own leftover and the
+const EPOCH_113_ZONE_LAYOUT := 113
+## The core's `EPOCH_113_CHARGE_CLOSE_IN` (mv/step.rs): from it every charging model closes in by its own leftover and the
 ## pile-in reads the same close-in (`SoloController.charge_close_in` / `close_in_models`).
-const PENDING_EPOCH_CHARGE_CLOSE_IN := 113
+const EPOCH_113_CHARGE_CLOSE_IN := 113
 ## The core's `PENDING_EPOCH_DELAYED_ACTION` (pass_turn.rs): from it the core's own alternation (selfplay `_play_round`)
 ## carries the Delayed Action pass step this table plays at every epoch (`main._solo_run_both_ai_round`).
 const PENDING_EPOCH_DELAYED_ACTION := 114

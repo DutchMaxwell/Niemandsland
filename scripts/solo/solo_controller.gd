@@ -14213,7 +14213,7 @@ func _place_unit_at(unit: GameUnit, spot: Vector2, checked := false) -> void:
 	# `checked`: a deployment spot was tested with `_deploy_footprint_offsets` - from the zone-layout epoch the models stand
 	# on exactly that footprint (whole bases in the zone, big bases apart), not on the fixed grid below.
 	var offsets: Array = _deploy_footprint_offsets(unit) \
-		if checked and AiActRecorder.rules_epoch >= AiActRecorder.PENDING_EPOCH_ZONE_LAYOUT else []
+		if checked and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_113_ZONE_LAYOUT else []
 	if offsets.size() == n:
 		for i in range(n):
 			var on: Node3D = (alive[i] as ModelInstance).node
