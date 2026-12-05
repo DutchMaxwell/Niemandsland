@@ -10,6 +10,7 @@ uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable
 uniform bool has_tex = false;
 uniform bool tex_uv = false;   // a scan: its own texture on its own UVs instead of a tiling set
 uniform float tile_m = 2.0;   // one texture repeat in metres
+uniform float desat = 0.45;   // the sets are scans of bright daylight surfaces: the room keeps its colours under saturation 0.45
 uniform float grime = 0.35;   // 0 clean .. 1 filthy: noise patches, contact dirt at the floor, soot under the ceiling
 uniform float floor_y = -0.8;
 uniform float ceiling_y = 2.2;
@@ -39,6 +40,7 @@ vec3 venue_albedo(vec2 uv, vec3 v_pos, vec3 v_nrm) {
 		w /= (w.x + w.y + w.z);
 		vec3 p = v_pos / tile_m;
 		vec3 t = texture(albedo_tex, p.zy).rgb * w.x + texture(albedo_tex, p.xz).rgb * w.y + texture(albedo_tex, p.xy).rgb * w.z;
+		t = mix(t, vec3(dot(t, vec3(0.2126, 0.7152, 0.0722))), desat);
 		c = t * tone * TEX_GAIN;
 	}
 	float patches = vc_noise(v_pos * 1.7) * 0.6 + vc_noise(v_pos * 6.3) * 0.4;
