@@ -5093,6 +5093,27 @@
      "hit_penalty": 1
     }
    },
+   "Increased Shooting Range": {
+    "primitive": "Royal Legion",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "range_bonus_in": 6
+    },
+    "since_epoch": 114
+   },
+   "Increased Shooting Range Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Increased Shooting Range",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 114
+   },
    "Infiltrating Precision Strike": {
     "primitive": "Infiltrate",
     "rated": false,
@@ -13878,6 +13899,18 @@
      "rush_mod": 6,
      "charge_mod": 0
     }
+   },
+   "Ravage Aura": {
+    "primitive": "Aura Channel",
+    "rated": false,
+    "book_version": "3.6.1",
+    "params": {
+     "grants": "Ravage(+1)",
+     "aura_expand": true,
+     "max_picks": 3,
+     "lost_if_bearer_killed": true
+    },
+    "since_epoch": 114
    },
    "Regeneration Aura": {
     "primitive": "Regeneration",

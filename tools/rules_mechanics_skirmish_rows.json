@@ -423,5 +423,9 @@
 ["aofs", "orcs", "Enhanced Ferocious Aura", "aof", 112, "unit", "orcs", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}],
 ["aofs", "ratmen", "Counter in Melee Aura", "aof", 112, "unit", "common", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}],
 ["aofs", "saurians", "Counter in Melee Aura", "aof", 112, "unit", "common", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}],
-["aofs", "sky_city_dwarves", "Counter in Melee Aura", "aof", 112, "unit", "common", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}]
+["aofs", "sky_city_dwarves", "Counter in Melee Aura", "aof", 112, "unit", "common", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}],
+["gff", "wormhole_daemons_of_plague", "Ravage Aura", "gf", 114, "unit", "common", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}],
+["aofs", "rift_daemons_of_plague", "Ravage Aura", "aof", 114, "unit", "common", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}],
+["gff", "elven_jesters", "Increased Shooting Range", "gf", 114, "unit", "elven_jesters"],
+["gff", "elven_jesters", "Increased Shooting Range Aura", "gf", 114, "unit", "elven_jesters", {"aura_expand": true, "max_picks": 3, "lost_if_bearer_killed": true}]
 ]
