@@ -8,4 +8,4 @@
 
 ## 2. The bump
 
-- [ ] 2.1 Freeze the three placeholders, set `CURRENT_RULES_EPOCH` to 113, update the epoch pins and goldens, explain each golden change as layout or charge, archive this change. Depends on 1.1-1.3. Proof: a 24-game soak on terrain per system (gf, aof, gff, aofs) and the epoch gate, numbers in the pull request.
+- [x] 2.1 Freeze the three placeholders, set `CURRENT_RULES_EPOCH` to 113, update the epoch pins and goldens, explain each golden change as layout or charge, archive this change. Depends on 1.1-1.3. Proof: a 24-game soak on terrain per system (gf, aof, gff, aofs) and the epoch gate, numbers in the pull request.
