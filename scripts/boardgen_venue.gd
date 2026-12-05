@@ -23,7 +23,7 @@ const SURFACE := preload("res://shaders/venue_surface.gdshader")
 ## Per venue: the kit's texture set of each big surface (a flat tone while it is not cached), the room's own lights (venue-local
 ## position, radius, colour, energy; shaders/venue_common.gdshaderinc) and its ambient. The board never takes these.
 const SETS := {
-	FOUNDRY_VAULT: {"floor": "damaged_concrete_floor_02", "wall": "rusty_metal_02", "ceiling": "rusty_metal_02", "table": "metal_plate_02"},
+	FOUNDRY_VAULT: {"floor": "damaged_concrete_floor_02", "wall": "metal_plate_02", "ceiling": "metal_plate_02", "table": "metal_plate_02"},   # gunmetal iron (rust as streaks in the shader)
 	WATCHMANS_INN: {"floor": "old_wood_floor", "wall": "plastered_stone_wall", "ceiling": "rough_wood", "table": "wood_table_worn"},
 }
 const LIGHTS := {
