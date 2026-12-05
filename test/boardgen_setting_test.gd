@@ -10,9 +10,13 @@ class StubTable extends Node3D:   # what a board reads of table.gd: the size in 
 	var table_size := Vector2(4, 4)
 
 
+## The ruined-town board, built by the Rust core. The core is mandatory (test/core_extension_loaded_test.gd): a test that cannot build
+## its board fails here in plain words, it never passes by returning early.
 func _town() -> Dictionary:
 	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
-	return core.boardgen_layout_themed(7, "ruintown") if core != null and core.has_method("boardgen_layout_themed") else {}
+	var layout: Dictionary = core.boardgen_layout_themed(7, "ruintown") if core != null and core.has_method("boardgen_layout_themed") else {}
+	assert_bool(layout.is_empty()).override_failure_message("no town board: NmlCore is not loaded (bash core/install_gdextension.sh, then re-import)").is_false()
+	return layout
 
 
 func _board(layout: Dictionary) -> Node3D:
@@ -60,7 +64,7 @@ func test_a_tiefwerk_board_stands_in_the_undercity_hall_and_takes_it_along() -> 
 func test_a_town_board_stands_on_the_town_square_and_its_planks_give_way() -> void:
 	var layout := _town()
 	if layout.is_empty():
-		return   # (no NmlCore binding in this run)
+		return   # (_town() has failed the test)
 	var board := _board(layout)
 	_assert_setting(board, "town_square")
 	var s := board.get_node_or_null("TableSetting") as Node3D
@@ -119,7 +123,7 @@ func test_the_town_square_plan_is_seeded_and_stays_off_the_table_and_inside_the_
 func test_the_square_stands_under_the_backdrop_with_no_collider() -> void:
 	var layout := _town()
 	if layout.is_empty():
-		return   # (no NmlCore binding in this run)
+		return   # (_town() has failed the test)
 	var board := _board(layout)
 	var backdrop := board.get_node_or_null("TableSetting/Backdrop")
 	assert_int(backdrop.find_children("*", "MultiMeshInstance3D", false, false).size() if backdrop != null else 0).override_failure_message("an empty square").is_greater(5)
@@ -183,7 +187,7 @@ func test_a_tiefwerk_board_stands_in_the_foundry_vault_and_takes_it_along() -> v
 func test_a_town_board_stands_in_the_watchmans_inn() -> void:
 	var layout := _town()
 	if layout.is_empty():
-		return   # (no NmlCore binding in this run)
+		return   # (_town() has failed the test)
 	_venues(true)
 	var board := _board(layout)
 	_assert_venue(board, BoardgenVenue.WATCHMANS_INN)
@@ -341,7 +345,7 @@ func test_the_glow_of_hearth_and_smelter_stays_below_the_skyline() -> void:
 	_venues(true)
 	for fixture: Dictionary in [{"layout": str_to_var(FileAccess.get_file_as_string(FIXTURE)), "node": "Room/SmelterSlit"}, {"layout": _town(), "node": "Room/Embers"}]:
 		if (fixture["layout"] as Dictionary).is_empty():
-			continue   # (no NmlCore binding in this run)
+			continue   # (_town() has failed the test)
 		var board := _board(fixture["layout"])
 		var glow := board.get_node_or_null("TableSetting/" + fixture["node"]) as MeshInstance3D
 		assert_object(glow).is_not_null()
