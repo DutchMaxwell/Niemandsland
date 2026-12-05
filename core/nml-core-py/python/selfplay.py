@@ -89,6 +89,7 @@ import nml_core
 
 from list_to_profile import (
     _faction_from_path,
+    _granted_rules_of_item,
     deploy_unit_specs,
     profiles_from_army_forge_json,
     selections_from_army_forge_json,
@@ -3856,6 +3857,39 @@ def _play_game(
 # on the counters alone, which is exactly the evidence the B4 test must not be
 # allowed to fake — the digests have to part company because the GAME parted.
 DIGEST_EXCLUDED_FIELDS = ("wall_seconds", "dice_tally")
+
+
+def vocab_report(unknown_rules: list[str], list_paths: list[str | Path],
+                 repo_root: str | Path) -> tuple[list[str], list[str]]:
+    """Vocab report: item names whose granted rules are all known are not listed.
+
+    A result's `unknown_rules` stays the encoder's raw set (the parity gate holds it against the table). An item's
+    NAME rides the rule line like the table's card, so the raw set lists every item the vocabulary lacks even when
+    each rule the item grants is known - noise. This splits the raw set for a reader: `hidden` holds item names whose
+    granted rules are all in the vocabulary; `listed` holds every other name, plus "<item> -> <rule>" for each granted
+    rule the vocabulary lacks. Callers print the raw count next to both, so the filter is never silent."""
+    vocab = json.loads((Path(repo_root) / "data" / "encoder_rule_vocab_v1.json").read_text(encoding="utf-8"))
+    known = set(vocab["unit"]) | set(vocab["unit2"]) | set(vocab["weapon"]) | set(vocab["spell"])
+    for table in vocab.get("alias", {}).values():
+        known |= set(table)
+    grants: dict[str, list[str]] = {}
+    for path in list_paths:
+        army = json.loads(Path(path).read_text(encoding="utf-8"))
+        for unit in army.get("units", []):
+            for item in list(unit.get("loadout") or []) + list(unit.get("items") or []):
+                if isinstance(item, dict) and item.get("type") == "ArmyBookItem" and item.get("name"):
+                    grants.setdefault(str(item["name"]), _granted_rules_of_item(item))
+    listed: list[str] = []
+    hidden: list[str] = []
+    for name in sorted(set(unknown_rules)):
+        rules = grants.get(name)
+        missing = [r for r in rules or [] if re.sub(r"\(.*?\)", "", r).strip() not in known]
+        if rules and not missing:
+            hidden.append(name)
+            continue
+        listed.append(name)
+        listed.extend(f"{name} -> {r}" for r in missing)
+    return listed, hidden
 
 
 def without_core_build_stamp(result: dict) -> dict:
