@@ -47,14 +47,6 @@ const STANDARD_MARKERS = {
 	},
 }
 
-## Wound markers (special handling)
-const WOUND_MARKERS = {
-	"Wound1": {"icon": "❤️", "color": Color(0.9, 0.2, 0.2), "value": 1},
-	"Wound3": {"icon": "❤️3", "color": Color(0.9, 0.2, 0.2), "value": 3},
-	"Wound5": {"icon": "❤️5", "color": Color(0.9, 0.2, 0.2), "value": 5},
-}
-
-
 # ===== Marker Properties =====
 
 ## Type of marker
@@ -91,27 +83,6 @@ var effect: String = ""
 
 # ===== Factory Methods =====
 
-## Creates a standard OPR marker.
-static func create_standard(marker_name: String) -> UnitMarker:
-	var marker = UnitMarker.new()
-	marker.type = MarkerType.STANDARD
-	marker.name = marker_name
-
-	if STANDARD_MARKERS.has(marker_name):
-		var def = STANDARD_MARKERS[marker_name]
-		marker.icon = def.icon
-		marker.color = def.color
-		marker.tooltip = def.description
-	elif WOUND_MARKERS.has(marker_name):
-		var def = WOUND_MARKERS[marker_name]
-		marker.icon = def.icon
-		marker.color = def.color
-		marker.wound_value = def.value
-		marker.tooltip = "%d wound(s)" % def.value
-
-	return marker
-
-
 ## Creates a custom freetext marker (status token: on/off letter).
 static func create_custom(text: String, marker_color: Color = Color.WHITE, effect_text: String = "") -> UnitMarker:
 	var marker = UnitMarker.new()
@@ -130,38 +101,6 @@ static func create_counter(text: String, marker_color: Color = Color.WHITE, star
 	var marker = create_custom(text, marker_color, effect_text)
 	marker.is_counter = true
 	marker.counter_value = maxi(0, start_value)
-	return marker
-
-
-## Creates a wound marker with specific value.
-static func create_wound(value: int) -> UnitMarker:
-	var marker = UnitMarker.new()
-	marker.type = MarkerType.STANDARD
-	marker.wound_value = value
-	marker.color = Color(0.9, 0.2, 0.2)
-
-	if value == 1:
-		marker.name = "Wound1"
-		marker.icon = "❤️"
-	elif value == 3:
-		marker.name = "Wound3"
-		marker.icon = "❤️3"
-	elif value == 5:
-		marker.name = "Wound5"
-		marker.icon = "❤️5"
-	else:
-		marker.name = "Wound%d" % value
-		marker.icon = "❤️%d" % value
-
-	marker.tooltip = "%d wound(s)" % value
-	return marker
-
-
-## Creates a temporary marker that expires after a specific round.
-static func create_temporary(text: String, expires_round: int, marker_color: Color = Color.YELLOW) -> UnitMarker:
-	var marker = create_custom(text, marker_color)
-	marker.expires_on_round = expires_round
-	marker.tooltip = "%s (expires round %d)" % [text, expires_round]
 	return marker
 
 
@@ -210,25 +149,7 @@ func get_display_text() -> String:
 	return icon if not icon.is_empty() else name
 
 
-## Checks if this marker should be removed at the given round.
-func should_expire(current_round: int) -> bool:
-	return expires_on_round > 0 and current_round >= expires_on_round
-
-
 # ===== Utility =====
-
-## Gets all standard marker names.
-static func get_standard_marker_names() -> Array[String]:
-	var names: Array[String] = []
-	for key in STANDARD_MARKERS.keys():
-		names.append(key)
-	return names
-
-
-## Checks if a marker name is a standard marker.
-static func is_standard_marker(marker_name: String) -> bool:
-	return STANDARD_MARKERS.has(marker_name) or WOUND_MARKERS.has(marker_name)
-
 
 ## Common marker colors for custom markers.
 const CUSTOM_COLORS = [
