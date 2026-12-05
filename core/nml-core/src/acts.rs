@@ -907,6 +907,10 @@ pub const EPOCH_112_SKIRMISH_TEXTS: u32 = 112;
 /// - Every charging model closes in on the target by its own route, and the target piles in up to 3" (`mv::close_in`,
 ///   `mv::step::EPOCH_113_CHARGE_CLOSE_IN`); no charging model ends inside an enemy base.
 pub const EPOCH_113_ZONE_LAYOUT: u32 = 113;
+/// PENDING (epoch 114, the skirmish aura grants): the skirmish rows whose granted rule had no row in the skirmish books -
+/// Ravage Aura (gff Wormhole Daemons of Plague, aofs Rift Daemons of Plague) and Increased Shooting Range with its Aura (gff
+/// Elven Jesters) - read their sibling's mechanic and pick like the other skirmish auras (`rules_mechanics_skirmish_rows.json`).
+pub const PENDING_EPOCH_SKIRMISH_AURA_GRANTS: u32 = 114;
 pub const CURRENT_RULES_EPOCH: u32 = 113;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
