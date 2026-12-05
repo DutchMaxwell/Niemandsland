@@ -13903,7 +13903,7 @@ func _repel_ambush_note(unit: GameUnit, enemy_positions: Array) -> String:
 ## (activatable this round — arriving from Ambush is DEPLOYMENT, not an activation) and stamp the
 ## arrival round (no seizing/contesting this round). Re-Deployment's return date is spent here.
 func _finish_reserve_arrival(unit: GameUnit, spot: Vector2, occupied: Array, radius: float, round_no: int) -> void:
-	_place_unit_at(unit, spot)
+	_place_unit_at(unit, spot, true, AiActRecorder.PENDING_EPOCH_ARRIVAL_LAYOUT)
 	occupied.append({"pos": spot, "radius": radius})
 	unit.unit_properties["ambush_reserve"] = false
 	# MP (online co-op): the table that ends the round, or runs the unit's next attack, is not always the one that closed the
@@ -14186,7 +14186,7 @@ func _deploy_footprint_offsets(unit: GameUnit) -> Array:
 
 ## Put the unit AT the spot: a regiment moves as its tray and reforms its block there; a loose unit's
 ## models form a compact grid (ranks of DEPLOY_COLS). Positions broadcast so MP mirrors stay in sync.
-func _place_unit_at(unit: GameUnit, spot: Vector2, checked := false) -> void:
+func _place_unit_at(unit: GameUnit, spot: Vector2, checked := false, from_epoch := AiActRecorder.EPOCH_113_ZONE_LAYOUT) -> void:
 	if army_manager != null and army_manager.regiments is Dictionary and army_manager.regiments.has(unit.unit_id):
 		var reg = army_manager.regiments[unit.unit_id]
 		if reg != null and is_instance_valid(reg.tray):
@@ -14210,10 +14210,13 @@ func _place_unit_at(unit: GameUnit, spot: Vector2, checked := false) -> void:
 	var n: int = alive.size()
 	if n == 0:
 		return
-	# `checked`: a deployment spot was tested with `_deploy_footprint_offsets` - from the zone-layout epoch the models stand
+	# `checked`: a deployment or arrival spot was tested with `_deploy_footprint_offsets` - from `from_epoch` (the zone layout,
+	# or the arrival layout for a reserve unit) the models stand
 	# on exactly that footprint (whole bases in the zone, big bases apart), not on the fixed grid below.
-	var offsets: Array = _deploy_footprint_offsets(unit) \
-		if checked and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_113_ZONE_LAYOUT else []
+	var offsets: Array = _deploy_footprint_offsets(unit) if checked and AiActRecorder.rules_epoch >= from_epoch else []
+	if not offsets.is_empty() and offsets.size() != n:   # a joined hero rides along: the checked footprint is the host's
+		record_decision({"kind": "deploy", "unit": unit.get_name(), "rule": "Placement: %d models, footprint of %d - the fixed grid" % [
+			n, offsets.size()], "candidates": [], "chosen": "fixed grid", "why": "the checked footprint does not cover the group"})
 	if offsets.size() == n:
 		for i in range(n):
 			var on: Node3D = (alive[i] as ModelInstance).node

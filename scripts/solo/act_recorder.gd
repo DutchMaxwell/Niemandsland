@@ -346,6 +346,9 @@ const EPOCH_110_EDITION_361 := 110
 ## The core's `EPOCH_113_ZONE_LAYOUT` (acts.rs): from it a deployed loose unit stands on the footprint the placer
 ## checked (`SoloController._place_unit_at`'s `checked` leg).
 const EPOCH_113_ZONE_LAYOUT := 113
+## The core's `PENDING_EPOCH_ARRIVAL_LAYOUT` (acts.rs): from it a unit arriving from reserve stands on the footprint its
+## arrival spot was checked with (`SoloController._finish_reserve_arrival` -> `_place_unit_at`'s `checked` leg).
+const PENDING_EPOCH_ARRIVAL_LAYOUT := 114
 ## The core's `EPOCH_113_CHARGE_CLOSE_IN` (mv/step.rs): from it every charging model closes in by its own leftover and the
 ## pile-in reads the same close-in (`SoloController.charge_close_in` / `close_in_models`).
 const EPOCH_113_CHARGE_CLOSE_IN := 113

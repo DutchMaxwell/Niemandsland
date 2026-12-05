@@ -1091,6 +1091,18 @@ impl NmlCore {
         nml_core::rules::book(&system.to_string()).chain_in_at(u32::try_from(rules_epoch).unwrap_or(0))
     }
 
+    /// The core's reserve arrival layout at `spot` (`deployment::place_arrived_models` on the footprint `arrive_one` checks,
+    /// `deploy_footprint_offsets(n, base_r, false)`), in metres: the table's parity test lands the same unit beside it.
+    #[func]
+    fn arrival_layout(&self, spot: Vector2, n: i64, base_r: f64, rules_epoch: i64) -> PackedVector2Array {
+        let n = usize::try_from(n).unwrap_or(0);
+        let fp = nml_core::deployment::deploy_footprint_offsets(n, base_r, false);
+        nml_core::deployment::place_arrived_models((f64::from(spot.x), f64::from(spot.y)), n, &fp, u32::try_from(rules_epoch).unwrap_or(0))
+            .iter()
+            .map(|m| Vector2::new(m.0 as f32, m.1 as f32))
+            .collect()
+    }
+
     /// The seeded 48 x 48 in heightfield board for `seed` (`nml_core::boardgen`, point-symmetric): `cells` (`level` 0-3,
     /// inches in `level_in`), `lots`, `arteries`, `connectors` (all `Ladder`, with `edge_in`), `landmarks` (kind, footprint, core
     /// `terrain` class, `solid`), `problems` (empty = accepted).

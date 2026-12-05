@@ -1375,7 +1375,8 @@ LEGACY_FIDELITY_KNOBS: dict[str, Any] = dict(
 def _arrive_reserves(plain, reads, board, objectives, opener: int, round_no: int,
                      mission: dict[str, Any] | None = None,
                      kits: dict[str, list[dict[str, Any]]] | None = None,
-                     bearers: dict[str, dict[str, int]] | None = None) -> int:
+                     bearers: dict[str, dict[str, int]] | None = None,
+                     rules_epoch: int = nml_core.CURRENT_RULES_EPOCH) -> int:
     """The table's round-start ambush beat (`main._solo_round_start` :10096-10106
     through `_solo_alternate_ambush_arrivals` :10419-10485), over the PLAIN
     state — the same layer `_round_start` already works on.
@@ -1458,7 +1459,8 @@ def _arrive_reserves(plain, reads, board, objectives, opener: int, round_no: int
         # group is the host alone and the placement is unchanged.
         group = [key] + [h for h in u.get("attached", []) if units.get(h, {}).get("dormant")]
         counts = [int(units[k].get("dormant_models", 0)) for k in group]
-        models = nml_core.place_models((spot[0], spot[1]), sum(counts))
+        # From the arrival-layout epoch the models stand on the footprint `arrive_one` checked (a joined hero: the grid).
+        models = nml_core.place_arrived_models((spot[0], spot[1]), sum(counts), [tuple(o) for o in r["footprint"]], rules_epoch)
         at = 0
         for k, n in zip(group, counts):
             g = units[k]
@@ -3618,7 +3620,7 @@ def _play_game(
             _arrive_reserves(plain, arrivals, board, objectives, opener, round_no, mission=(
                 {"keys": mission_reserved, "cfg": reserve_cfg, "rng": rng,
                  "zones": _style_zone_args(_style_by_id(reserve_cfg.get("zone", "anywhere"), repo_root), "1")[1]}
-                if mission_reserved else None), kits=kits or None, bearers=bearers or None)
+                if mission_reserved else None), kits=kits or None, bearers=bearers or None, rules_epoch=rules_epoch)
         if live_ledger:
             _write_ledger(plain, led)
         _write_aura_prof(plain, profiles, live_grants)

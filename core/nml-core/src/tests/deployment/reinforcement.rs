@@ -139,11 +139,33 @@ use super::*;
         let i = idx(&st, "p1_0_a");
         withdraw_as_destroyed(&mut st, i, 1);
         let pi = st.roster.profile[i];
-        arrive_unit(&mut st, i, (0.0, -0.5), 2, &statics[pi]);
+        arrive_unit(&mut st, i, (0.0, -0.5), 2, &statics[pi], &[], 0);
         assert_eq!(st.alive[i], 3, "three models back on the table");
         assert_eq!(st.wounds[i], vec![2, 2, 2], "unwounded, because the copy is new");
         assert!(!st.dormant[i] && st.earliest_arrival_round[i] == -1, "off the reserve books");
         assert_eq!(st.ambush_arrived_round[i], 2, "stamped with the round it deployed in");
+    }
+
+    /// 1c. The copy lands on the footprint its arrival spot was checked with from the arrival-layout epoch (the
+    /// rollout's `arrive_one` footprint); below it, at 113, on the fixed grid as recorded.
+    #[test]
+    fn the_copy_arrives_on_its_checked_footprint_from_the_arrival_layout_epoch() {
+        use crate::acts::{EPOCH_113_ZONE_LAYOUT as OLD, PENDING_EPOCH_ARRIVAL_LAYOUT as E};
+        use crate::deployment::{deploy_footprint_offsets, place_arrived_models, place_unit_models};
+        let at = |e: u32| {
+            let (mut st, statics) = line(CURRENT_RULES_EPOCH);
+            let i = idx(&st, "p1_0_a");
+            withdraw_as_destroyed(&mut st, i, 1);
+            let pi = st.roster.profile[i];
+            let fp = deploy_footprint_offsets(3, statics[pi].base_radius, false);
+            arrive_unit(&mut st, i, (0.0, -0.5), 2, &statics[pi], &fp, e);
+            (st.positions[i].iter().map(|p| (p[0], p[2])).collect::<Vec<_>>(), fp)
+        };
+        let (now, fp) = at(E);
+        assert_eq!(now, place_arrived_models((0.0, -0.5), 3, &fp, E), "from {E}: the checked footprint");
+        let (old, _) = at(OLD);
+        assert_eq!(old, place_unit_models((0.0, -0.5), 3), "at {OLD}: the fixed grid, as recorded");
+        assert_ne!(now, old, "the two layouts differ for three 2 cm bases");
     }
 
     /// 2. THE READ, and its epoch gate. `within_in` and `once` come off the
