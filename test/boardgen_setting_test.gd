@@ -160,7 +160,7 @@ func _assert_venue(board: Node3D, kind: String) -> void:
 	var top := s.get_node_or_null("Table/Top") as MeshInstance3D
 	if top != null:   # one table for the board and both 32 in trays beside it (x +-1.477)
 		assert_vector((top.mesh as BoxMesh).size).is_equal(Vector3(3.40, 0.075, 1.60))
-		assert_float(top.position.y + 0.0375).is_equal_approx(-0.010, 0.0005)
+		assert_float(top.position.y + 0.0375).is_equal_approx(-0.010 - BoardgenVenue.SEAM_DROP, 0.0005)   # boards / plates over it
 	var floor_box := s.get_node_or_null("Room/Floor") as MeshInstance3D
 	if floor_box != null:
 		assert_float(floor_box.position.y + (floor_box.mesh as BoxMesh).size.y * 0.5).is_equal_approx(-0.80, 0.0005)
