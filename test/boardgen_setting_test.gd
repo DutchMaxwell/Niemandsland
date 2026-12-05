@@ -372,3 +372,17 @@ func test_the_venue_surfaces_take_the_rooms_own_six_lights() -> void:
 				assert_float(float(mat.get_shader_parameter("ceiling_y"))).is_greater(0.0)
 		board.get_parent().remove_child(board)
 		board.free()
+
+
+## Every texture set a venue surface uses has its mean albedo in the venue manifest: the surface's tone stays its mean colour with the
+## texture on (tex_gain = 1 / mean), whatever the scan's own brightness.
+func test_every_venue_set_has_its_mean_albedo() -> void:
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(BoardgenKit.manifest_path_of("venues")))
+	var sets: Dictionary = data.get("sets", {}) if data is Dictionary else {}
+	for kind: String in BoardgenVenue.SETS:
+		for surface: String in BoardgenVenue.SETS[kind]:
+			var set_name: String = BoardgenVenue.SETS[kind][surface]
+			var entry: Dictionary = sets.get(set_name, {})
+			assert_bool(entry.has("albedo_mean")).override_failure_message("%s has no albedo_mean in the venue manifest" % set_name).is_true()
+			assert_float(float(entry.get("albedo_mean", 0.0))).is_between(0.01, 0.5)
+			assert_float(float(BoardgenVenue._set_means().get(set_name, 0.0))).is_equal_approx(float(entry.get("albedo_mean", -1.0)), 0.0001)
