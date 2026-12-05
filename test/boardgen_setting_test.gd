@@ -146,7 +146,7 @@ func _assert_venue(board: Node3D, kind: String) -> void:
 	if s == null:
 		return
 	assert_str(str(s.get("kind"))).is_equal(kind)
-	var hero := ["Room/Screen0", "Room/Screen1", "Room/Screen2", "Room/Ribs", "Room/AlcoveBack", "Room/CoolantPipes", "Room/Tracery", "Room/Transom", "Room/LouvreFrame", "Room/LouvreGlow", "Room/LouvreShaft", "Room/LouvreShaftLow", "Room/WashTrough", "Room/Drums", "Room/SumpGrating", "Room/Chains", "Table/DiceTin"] if kind == BoardgenVenue.FOUNDRY_VAULT else ["Room/WallHero", "Room/Window", "Room/Window2", "Room/HearthBreast", "Room/Embers", "Room/SettleBack", "Room/Cloak", "Room/Sacks", "Table/Trestle", "Table/CandleFlame", "Room/Stillage", "Room/KitchenDoor", "Room/DoorSliver", "Room/WindowLeft", "Table/Cup", "Table/Dice"]
+	var hero := ["Room/Screen0", "Room/Screen1", "Room/Screen2", "Room/Ribs", "Room/AlcoveBack", "Room/CoolantPipes", "Room/Tracery", "Room/Transom", "Room/LouvreFrame", "Room/LouvreGlow", "Room/LouvreShaft", "Room/LouvreShaftLow", "Room/WashTrough", "Room/Drums", "Room/SumpGrating", "Room/Chains", "Table/DiceTin", "Table/Board", "Table/Rivets"] if kind == BoardgenVenue.FOUNDRY_VAULT else ["Room/WallHero", "Room/Window", "Room/Window2", "Room/HearthBreast", "Room/Embers", "Room/SettleBack", "Room/Cloak", "Room/Sacks", "Table/Trestle", "Table/CandleFlame", "Room/Stillage", "Room/KitchenDoor", "Room/DoorSliver", "Room/WindowLeft", "Table/Cup", "Table/Dice", "Table/Board", "Table/Strap"]
 	for part in ["Room/Floor", "Room/Ceiling", "Room/WallEntrance", "Room/WallLeft", "Room/WallRight", "Table/Top"] + hero:
 		assert_object(s.get_node_or_null(part)).override_failure_message("the venue has no " + part).is_not_null()
 	assert_object(s.get_node_or_null("Backdrop")).override_failure_message("the hall's backdrop in a venue").is_null()
@@ -160,7 +160,7 @@ func _assert_venue(board: Node3D, kind: String) -> void:
 	var top := s.get_node_or_null("Table/Top") as MeshInstance3D
 	if top != null:   # one table for the board and both 32 in trays beside it (x +-1.477)
 		assert_vector((top.mesh as BoxMesh).size).is_equal(Vector3(3.40, 0.075, 1.60))
-		assert_float(top.position.y + 0.0375).is_equal_approx(-0.010, 0.0005)
+		assert_float(top.position.y + 0.0375).is_equal_approx(-0.010 - BoardgenVenue.SEAM_DROP, 0.0005)   # boards / plates over it
 	var floor_box := s.get_node_or_null("Room/Floor") as MeshInstance3D
 	if floor_box != null:
 		assert_float(floor_box.position.y + (floor_box.mesh as BoxMesh).size.y * 0.5).is_equal_approx(-0.80, 0.0005)
@@ -447,6 +447,17 @@ func test_the_vault_wears_rust_wear_and_cracks() -> void:
 	assert_bool(wall.get_shader_parameter("rust") is float and float(wall.get_shader_parameter("rust")) > 0.0).override_failure_message("the vault's iron has no rust streaks").is_true()
 	board.get_parent().remove_child(board)
 	board.free()
+
+
+## The inn's old plaster is stained and smoked, darker against its timbers than a fresh wall.
+func test_the_inns_plaster_is_stained() -> void:
+	var layout := _town()
+	if layout.is_empty():
+		return   # (_town() has failed the test)
+	_venues(true)
+	var board := _board(layout)
+	var wall := (board.get_node("TableSetting/Room/WallHero") as GeometryInstance3D).material_override as ShaderMaterial
+	assert_bool(wall.get_shader_parameter("grime") is float and float(wall.get_shader_parameter("grime")) >= 0.6).override_failure_message("the inn's plaster is clean").is_true()
 
 
 ## A part standing inside another bakes its hidden faces black, and the game shows them where the scan is smaller than its box: the
