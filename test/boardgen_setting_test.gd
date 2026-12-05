@@ -481,3 +481,55 @@ func test_the_vault_stations_stand_clear_of_the_pilasters() -> void:
 					assert_float(overlap.get_volume()).override_failure_message("%s stands inside %s" % [a, b]).is_less(0.0001)
 	board.get_parent().remove_child(board)
 	board.free()
+
+## Every face of a hero shape faces out (BoardgenVenueShapes): Godot's front faces wind clockwise seen from the front, and each vertex
+## normal leans the way its face looks; a prism of either winding, a closed band and an open band (an arch's moulding).
+func test_a_venue_shape_faces_out_on_every_side() -> void:
+	var square := PackedVector2Array([Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)])
+	var cases: Array = []
+	for outline: PackedVector2Array in [square, PackedVector2Array([square[3], square[2], square[1], square[0]])]:
+		var st := BoardgenVenueShapes.begin()
+		BoardgenVenueShapes.add_prism(st, outline, 0.0, 0.5)
+		cases.append(st)
+	var ring := BoardgenVenueShapes.begin()
+	BoardgenVenueShapes.add_ring(ring, BoardgenVenueShapes.circle(Vector2.ZERO, 1.0, 24), BoardgenVenueShapes.circle(Vector2.ZERO, 1.3, 24), 0.0, 0.2, true)
+	cases.append(ring)
+	var arch := PackedVector2Array()
+	for k in 9:
+		arch.append(Vector2(-cos(PI * k / 8.0), sin(PI * k / 8.0)))
+	var band := BoardgenVenueShapes.begin()
+	BoardgenVenueShapes.add_ring(band, BoardgenVenueShapes.offset_path(arch, -0.1), BoardgenVenueShapes.offset_path(arch, 0.1), 0.0, 0.2, false)
+	cases.append(band)
+	for st: SurfaceTool in cases:
+		var arrays := st.commit().surface_get_arrays(0)
+		var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var n: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		assert_int(v.size()).is_greater(0)
+		assert_int((arrays[Mesh.ARRAY_TEX_UV] as PackedVector2Array).size()).override_failure_message("no first UV: the bake's lightmap would land on it").is_equal(v.size())
+		for i in range(0, v.size(), 3):
+			var face := (v[i + 1] - v[i]).cross(v[i + 2] - v[i])
+			for j in 3:
+				assert_float(face.dot(n[i + j])).override_failure_message("a back face at %s" % v[i]).is_less(0.0)
+	var shared := BoardgenVenueShapes.begin()   # a part shares its vertices: one lightmap island per surface, not per triangle
+	BoardgenVenueShapes.add_ring(shared, BoardgenVenueShapes.circle(Vector2.ZERO, 1.0, 24), BoardgenVenueShapes.circle(Vector2.ZERO, 1.3, 24), 0.0, 0.2, true)
+	var part := BoardgenVenueShapes.part(auto_free(Node3D.new()), "Ring", shared, StandardMaterial3D.new())
+	var arr := part.mesh.surface_get_arrays(0)
+	var index: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+	assert_bool(index.size() > 0 and (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() < index.size() / 2).override_failure_message("one bake island per triangle").is_true()
+
+
+## The vault's foil cut and its moulding share one outline: just inside BoardgenVenueShapes.foil a point is in the shader's foil, just
+## outside it is not (shaders/venue_vault_web.gdshader in_foil); the top lobe reaches the full radius.
+func test_a_foil_outline_follows_the_screens_cut() -> void:
+	for lf: Array in [[4, 0.42], [5, 0.38]]:
+		var r := 0.33
+		var at := r * (1.0 - float(lf[1]))
+		var inside := func(p: Vector2) -> bool:
+			var seg := TAU / float(lf[0])
+			var ang := fposmod(atan2(p.y, p.x) - PI * 0.5 + seg * 0.5, seg) - seg * 0.5
+			return p.length() < at * 0.55 or (Vector2(cos(ang), sin(ang)) * p.length()).distance_to(Vector2(at, 0.0)) < r * float(lf[1])
+		var outline := BoardgenVenueShapes.foil(Vector2.ZERO, r, lf[0], lf[1], 0.0, 60)
+		assert_float(outline[15].y).is_equal_approx(r, 0.0001)
+		for p: Vector2 in outline:
+			assert_bool(inside.call(p * 0.98) and not inside.call(p * 1.02)).override_failure_message("the moulding leaves the cut at %s" % p).is_true()
+
