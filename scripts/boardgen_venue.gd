@@ -119,6 +119,12 @@ static func place(node: Node3D) -> void:
 		mat.set_shader_parameter("venue_inv", Projection(node.global_transform.affine_inverse()))
 
 
+## `mat` for a small detail standing on a surface at height `y` (venue-local): its foot darkens there like a baked contact shadow.
+static func standing_on(mat: ShaderMaterial, y: float) -> ShaderMaterial:
+	mat.set_shader_parameter("contact_y", y)
+	return mat
+
+
 ## A venue surface: the kit's set `set_name` (or the flat `tone` while it is not cached), `dirt` grime, the room's light. `shader` = a
 ## variant built on venue_common (the vault's pierced screen).
 static func surface(tone: Color, set_name := "", dirt := 0.35, shader: Shader = SURFACE) -> ShaderMaterial:
@@ -132,6 +138,9 @@ static func surface(tone: Color, set_name := "", dirt := 0.35, shader: Shader = 
 		mat.set_shader_parameter("tile_m", _lib.tile_in(set_name) * 0.0254)
 		mat.set_shader_parameter("tex_gain", 1.0 / maxf(float(_set_means().get(set_name, 0.14)), 0.02))
 	mat.set_shader_parameter("grime", dirt)
+	if _kind == FOUNDRY_VAULT and set_name == "metal_plate_02":   # gunmetal iron: rust only as streaks, worn bright spots
+		mat.set_shader_parameter("rust", 0.35)
+		mat.set_shader_parameter("wear", 0.9)
 	mat.set_shader_parameter("floor_y", FLOOR_Y)
 	mat.set_shader_parameter("ceiling_y", FLOOR_Y + float(LOOK.get(_kind, {}).get("height", 3.0)))
 	var pos: Array[Vector4] = []
@@ -169,6 +178,8 @@ static func _build(node: Node3D, kind: String) -> void:
 	var slab := Vector3(size.x + 2 * WALL_M, WALL_M, size.y + 2 * WALL_M)
 	var sets: Dictionary = SETS[kind]
 	_box(room, "Floor", slab, Vector3(mid.x, FLOOR_Y - WALL_M * 0.5, mid.y), look["floor"], sets["floor"])
+	if kind == FOUNDRY_VAULT:   # the vault's concrete is cracked, as in the target
+		((room.get_node("Floor") as MeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("cracks", 1.0)
 	_box(room, "Ceiling", slab, Vector3(mid.x, FLOOR_Y + h + WALL_M * 0.5, mid.y), look["ceiling"], sets["ceiling"])
 	var y := FLOOR_Y + h * 0.5
 	if kind == FOUNDRY_VAULT:   # three bays of pointed iron arches with alcoves behind them

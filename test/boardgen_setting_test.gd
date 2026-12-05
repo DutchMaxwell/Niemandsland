@@ -418,3 +418,17 @@ func test_a_turned_section_keeps_its_shape() -> void:
 			assert_float(absf((pair[0] as Vector3).normalized().dot((pair[1] as Vector3).normalized()))).override_failure_message("sheared: %s" % b).is_less(0.0001)
 		assert_vector(Vector3(b.x.length(), b.y.length(), b.z.length())).is_equal_approx(case[2], Vector3.ONE * 0.0001)
 	assert_float(absf(BoardgenVenue.turned(Vector3.RIGHT, PI * 0.5, Vector3(0.46, 0.06, 0.46)).y.normalized().z)).override_failure_message("a ring lies flat").is_greater(0.999)
+
+
+## The vault's surfaces wear their age: gunmetal plate with rust streaks and worn spots, a cracked concrete floor; a small detail's foot
+## darkens where it stands.
+func test_the_vault_wears_rust_wear_and_cracks() -> void:
+	_venues(true)
+	var board := _board(str_to_var(FileAccess.get_file_as_string(FIXTURE)))
+	var floor_mat := (board.get_node("TableSetting/Room/Floor") as GeometryInstance3D).material_override as ShaderMaterial
+	assert_float(float(floor_mat.get_shader_parameter("cracks"))).override_failure_message("the vault's floor is not cracked").is_equal(1.0)
+	var wall := (board.get_node("TableSetting/Room/WallLeft") as GeometryInstance3D).material_override as ShaderMaterial
+	assert_float(float(wall.get_shader_parameter("rust"))).override_failure_message("the vault's iron has no rust streaks").is_greater(0.0)
+	assert_float(float(BoardgenVenue.standing_on(ShaderMaterial.new(), 0.1).get_shader_parameter("contact_y"))).is_equal_approx(0.1, 0.0001)
+	board.get_parent().remove_child(board)
+	board.free()
