@@ -131,6 +131,8 @@ static func _build(node: Node3D, kind: String) -> void:
 		var inn_kit := BoardgenKit.new("venues")
 		BoardgenVenueInnStations.build(room, FLOOR_Y, ROOM_MIN.y, inn_kit)
 		BoardgenVenueInnStations.table(table, inn_kit, FLOOR_Y, TABLE_TOP_Y - TABLE_TOP_M.y, TABLE_TOP_M.x * 0.5, TABLE_TOP_M.z * 0.5)
+		BoardgenVenueInnExtras.build(room, ROOM_MIN.x, ROOM_MAX.x, ROOM_MIN.y, FLOOR_Y, inn_kit)
+		BoardgenVenueInnExtras.table_kit(table, TABLE_TOP_Y)
 		inn_kit.free()
 		return
 	for sx in [-1, 1]:
