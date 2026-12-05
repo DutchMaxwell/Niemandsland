@@ -5,17 +5,24 @@ extends RefCounted
 ## herbs drying overhead, and the heavy plank table's three trestles with goblets and a candle on it. Scans from the venue kit (darkened,
 ## unshaded; boxes while not cached), the rest procedural. All in the HERO wall's zone or on the table's fields (never in the camera box).
 
-const TONE := {"oak": Color(0.07, 0.048, 0.033), "cloak_a": Color(0.08, 0.03, 0.025), "cloak_b": Color(0.045, 0.045, 0.025), "felt": Color(0.03, 0.025, 0.02), "sack": Color(0.08, 0.06, 0.045), "herb": Color(0.05, 0.055, 0.03), "flame": Color(1.0, 0.7, 0.3)}
-const SCAN_DARKEN := 0.12   # the town board runs at exposure 2.24: its room's scans darker than the vault's
+const TONE := {"oak": Color(0.07, 0.048, 0.033), "cloak_a": Color(0.06, 0.035, 0.03), "cloak_b": Color(0.04, 0.04, 0.028), "felt": Color(0.03, 0.025, 0.02), "sack": Color(0.08, 0.06, 0.045), "herb": Color(0.05, 0.055, 0.03), "flame": Color(1.0, 0.7, 0.3)}
+const SCAN_DARKEN := 0.2   # the town board runs at exposure 2.24: its room's scans a little darker than the vault's (0.12 left the chest black)
 
 
 static func build(room: Node3D, floor_y: float, z0: float, kit: BoardgenKit) -> void:
-	BoardgenVenueVaultStations._scan(room, kit, "treasure_chest", Vector3(0.96, 0.62, 0.52), Transform3D(Basis(), Vector3(0.5, floor_y, z0 + 0.32)), SCAN_DARKEN)
+	BoardgenVenueVaultStations._scan(room, kit, "treasure_chest", Vector3(0.96, 0.62, 0.52), Transform3D(Basis(Vector3.UP, PI), Vector3(0.5, floor_y, z0 + 0.32)), SCAN_DARKEN)   # its lid opens to the wall: the board sees the lid's iron-bound back, not its dark inside
 	BoardgenVenueVaultStations._scan(room, kit, "wooden_stool_01", Vector3(0.43, 0.44, 0.44), Transform3D(Basis(), Vector3(-0.85, floor_y, z0 + 0.5)), SCAN_DARKEN)
 	_box(room, "SettleSeat", Vector3(1.5, 0.45, 0.45), Vector3(2.55, floor_y + 0.225, z0 + 0.3), TONE["oak"], "medieval_wood")
 	_box(room, "SettleBack", Vector3(1.5, 1.3, 0.08), Vector3(2.55, floor_y + 0.65, z0 + 0.06), TONE["oak"], "medieval_wood")
-	for i in 2:   # cloaks on the pegs over the settle: long folds of cloth
-		_box(room, "Cloak", Vector3(0.34, 0.95, 0.1), Vector3(2.1 + 0.4 * i, floor_y + 1.75, z0 + 0.1), TONE["cloak_a" if i == 0 else "cloak_b"], "quatrefoil_jacquard_fabric")
+	var fold := CapsuleMesh.new()   # cloaks on the pegs over the settle: a long rounded fold, wider at the hem
+	fold.radius = 0.5
+	fold.height = 2.0
+	fold.radial_segments = 12
+	for i in 2:   # three folds per cloak, a little apart in depth and length
+		var cloak: Array = []
+		for f in 3:
+			cloak.append({"xf": Transform3D(Basis().scaled(Vector3(0.14, 0.47 + 0.03 * f, 0.08)), Vector3(2.0 + 0.42 * i + 0.1 * f, floor_y + 1.72 - 0.015 * f, z0 + 0.1 + 0.015 * (f % 2))), "colour": TONE["cloak_a"]})
+		BoardgenKit.add_multimesh(room, "Cloak%d" % (i + 1), fold, cloak, false).material_override = BoardgenVenue.surface(TONE["cloak_a" if i == 0 else "cloak_b"], "quatrefoil_jacquard_fabric", 0.3)
 	var brim := CylinderMesh.new()
 	brim.top_radius = 0.2
 	brim.bottom_radius = 0.2
