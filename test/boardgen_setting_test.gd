@@ -146,7 +146,7 @@ func _assert_venue(board: Node3D, kind: String) -> void:
 	if s == null:
 		return
 	assert_str(str(s.get("kind"))).is_equal(kind)
-	var hero := ["Room/Screen0", "Room/Screen1", "Room/Screen2", "Room/Ribs", "Room/AlcoveBack", "Room/CoolantPipes", "Room/Tracery", "Room/Transom", "Room/LouvreFrame", "Room/LouvreShaft", "Room/WashTrough", "Room/Drums", "Room/SumpGrating", "Room/Chains", "Table/DiceTin"] if kind == BoardgenVenue.FOUNDRY_VAULT else ["Room/WallHero", "Room/Window", "Room/Window2", "Room/HearthBreast", "Room/Embers", "Room/SettleBack", "Room/Cloak", "Room/Sacks", "Table/Trestle", "Table/CandleFlame", "Room/Stillage", "Room/KitchenDoor", "Room/DoorSliver", "Room/WindowLeft", "Table/Cup", "Table/Dice"]
+	var hero := ["Room/Screen0", "Room/Screen1", "Room/Screen2", "Room/Ribs", "Room/AlcoveBack", "Room/CoolantPipes", "Room/Tracery", "Room/Transom", "Room/LouvreFrame", "Room/LouvreShaft", "Room/WashTrough", "Room/Drums", "Room/SumpGrating", "Room/Chains", "Table/DiceTin", "Table/Board", "Table/Rivets"] if kind == BoardgenVenue.FOUNDRY_VAULT else ["Room/WallHero", "Room/Window", "Room/Window2", "Room/HearthBreast", "Room/Embers", "Room/SettleBack", "Room/Cloak", "Room/Sacks", "Table/Trestle", "Table/CandleFlame", "Room/Stillage", "Room/KitchenDoor", "Room/DoorSliver", "Room/WindowLeft", "Table/Cup", "Table/Dice", "Table/Board", "Table/Strap"]
 	for part in ["Room/Floor", "Room/Ceiling", "Room/WallEntrance", "Room/WallLeft", "Room/WallRight", "Table/Top"] + hero:
 		assert_object(s.get_node_or_null(part)).override_failure_message("the venue has no " + part).is_not_null()
 	assert_object(s.get_node_or_null("Backdrop")).override_failure_message("the hall's backdrop in a venue").is_null()
@@ -445,5 +445,18 @@ func test_the_vault_wears_rust_wear_and_cracks() -> void:
 	assert_that(floor_mat.get_shader_parameter("cracks")).override_failure_message("the vault's floor is not cracked").is_equal(1.0)
 	var wall := (board.get_node("TableSetting/Room/WallLeft") as GeometryInstance3D).material_override as ShaderMaterial
 	assert_bool(wall.get_shader_parameter("rust") is float and float(wall.get_shader_parameter("rust")) > 0.0).override_failure_message("the vault's iron has no rust streaks").is_true()
+	board.get_parent().remove_child(board)
+	board.free()
+
+
+## The inn's old plaster is stained and smoked, darker against its timbers than a fresh wall.
+func test_the_inns_plaster_is_stained() -> void:
+	var layout := _town()
+	if layout.is_empty():
+		return   # (_town() has failed the test)
+	_venues(true)
+	var board := _board(layout)
+	var wall := (board.get_node("TableSetting/Room/WallHero") as GeometryInstance3D).material_override as ShaderMaterial
+	assert_bool(wall.get_shader_parameter("grime") is float and float(wall.get_shader_parameter("grime")) >= 0.6).override_failure_message("the inn's plaster is clean").is_true()
 	board.get_parent().remove_child(board)
 	board.free()
