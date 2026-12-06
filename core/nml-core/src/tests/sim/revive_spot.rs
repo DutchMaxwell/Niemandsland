@@ -411,6 +411,44 @@ use super::*;
         assert_eq!(old.alive[0], 1, "96 keeps the wall refusal until the epoch");
     }
 
+    /// `sim::revive_spots` (the owner's click rings) follows the rules epoch of its seams, so rings and landing share one spot rule: on
+    /// the wall board 113 offers no spot and 114 the spot past the wall; on both boards each epoch's spots are that epoch's landing (x and
+    /// z: the action's end settles a model's height on the surface, the ring keeps its anchor's, as the start's `revived` does).
+    #[test]
+    fn revive_spots_follow_the_epoch_of_the_landing() {
+        let e = crate::mv::step::EPOCH_114_REVIVE_COHERENCY;
+        let (mut st, statics) = rean_line(2, 1, &[[0.0, 0.0]]);
+        let foes: Vec<[f64; 3]> = (4..13).map(|k| {
+            let a = std::f64::consts::TAU * f64::from(k) / 16.0;
+            [a.cos() * 0.034, 0.0, a.sin() * 0.034]
+        }).collect();
+        st.positions[2] = foes.clone();
+        st.wounds[2] = vec![1; foes.len()];
+        Rc::make_mut(&mut st.radii)[2] = vec![0.001; foes.len()];
+        let wall = wall_board(serde_json::json!([[[0.028, -0.05], [0.028, 0.05]]]));
+        let (tier_st, _) = rean_line(2, 1, &[[-0.6, 1.5]]);
+        let mut p: crate::terrain::PlainTerrain = serde_json::from_value(serde_json::json!({"cells": [], "sandbox": [],
+            "cell_params": {"table_size_feet": [6.0, 4.0], "grid_rotation_degrees": 0.0, "grid_size_inches": 3.0, "inches_to_meters": IN2M}})).unwrap();
+        let mut level = vec![0.0; 384];
+        level[8 * 24 + 12] = 3.0;
+        p.tiers = Some(crate::terrain::TierGrid { nx: 24, nz: 16, cell_in: 3.0, level_in: level, ladders: vec![], stairs: vec![] });
+        let tier = crate::terrain::Terrain::build(&p);
+        let spots = |st: &State, t: &crate::terrain::Terrain, epoch: u32| {
+            crate::sim::revive_spots(&statics, st, 0, Seams { rules_epoch: epoch, ..Seams::default() }, Some(t)).into_iter().map(|s| s.1).collect::<Vec<_>>()
+        };
+        let xz = |p: &[[f64; 3]]| p.iter().map(|c| [c[0], c[2]]).collect::<Vec<_>>();
+        for (st, t) in [(&st, &wall), (&tier_st, &tier)] {
+            for epoch in [e - 1, e] {
+                let (next, _) = rean_run(st, &statics, t, epoch, 1, false);
+                assert_eq!(xz(&spots(st, t, epoch)), xz(&next.positions[0][..next.positions[0].len() - 1]), "epoch {epoch}");
+            }
+        }
+        assert_ne!(spots(&tier_st, &tier, e - 1), spots(&tier_st, &tier, e), "the tier step: 114 may use the raised cell");
+        assert_eq!(spots(&st, &wall, e - 1), Vec::<[f64; 3]>::new(), "113: nothing on this side of the wall is free");
+        let past = spots(&st, &wall, e);
+        assert!(past.len() == 1 && past[0][0] > 0.028, "114: behind the wall: {past:?}");
+    }
+
     /// TICKET REVIVE-ROOF (pinned, not fixed): a unit standing on a container ROOF gets nobody back - every ring spot near it is
     /// `rest_forbidden` (the container class refuses a rest from the ground's point of view). The pin breaks when the ticket lands.
     #[test]

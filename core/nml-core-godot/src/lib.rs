@@ -434,6 +434,28 @@ impl NmlCore {
         nml_core::sim::fall_replace_needed(st, u, m)
     }
 
+    /// Where `unit`'s casualties on handle `h` stand back up if its owner brings them back (`nml_core::sim::revive_spots`):
+    /// `[{"id": "dead:<member>:<k>", "at": Vector3}]`, each spot claimed before the next; a casualty with no legal spot is left out.
+    /// The step's seams (the header's rules epoch), so the rings and the landing share one spot rule. Reads only, no die; empty for
+    /// an unknown handle or unit.
+    #[func]
+    fn revive_spots(&mut self, h: i64, unit: GString) -> VarArray {
+        let mut out = VarArray::new();
+        let Some(i) = self.index(h) else { return out };
+        let seams = self.seams_for_step();
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let slot = self.slab[i].as_ref().unwrap();
+        let Some(&si) = slot.cap.state.roster.index.get(&unit.to_string()) else { return out };
+        for (id, at) in nml_core::sim::revive_spots(&slot.statics, &slot.cap.state, si, seams, terrain.is_valid().then_some(terrain)) {
+            let mut d = VarDictionary::new();
+            d.set("id", id.as_str());
+            d.set("at", Vector3::new(at[0] as f32, at[1] as f32, at[2] as f32));
+            out.push(&d.to_variant());
+        }
+        out
+    }
+
     /// "Place for me" after a fall: the core's 1 in placer (`nml_core::sim::regroup_around`, ruling D14) for `unit` around
     /// its model `model_slot` on handle `h`. `{"ok": true, "positions": [Vector3 per model], "line"}` (line empty = nobody
     /// moved) or `{"ok": false, "reason"}`. Reads only: the table lands the positions as a move.
