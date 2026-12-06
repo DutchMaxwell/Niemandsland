@@ -13560,7 +13560,7 @@ func ambush_redeploy_ai_decision(gu: GameUnit) -> Dictionary:
 ## use is burned here. Returns the round the unit is due back in, or 0 when it may not use the rule.
 ##
 ## Carried objective markers: the rule says "dropping any objectives it might hold within 1\"" — our
-## missions only ever have STATIC markers seized at round end (seize_objectives), never carried ones,
+## missions only ever have STATIC markers seized at round end, never carried ones,
 ## so there is nothing to drop. TODO: when carry-the-relic missions ship, release the carried marker
 ## here before the unit leaves.
 ##
@@ -13609,7 +13609,7 @@ func arrive_ambush_reserve(arrival_zone: Rect2, enemy_positions: Array, beacons:
 ## objective, out of blocking terrain (reusing the deploy context), then:
 ##   • clears its `ambush_reserve` flag so it becomes ACTIVATABLE this same round — arriving from Ambush is
 ##     DEPLOYMENT, NOT an activation (GF/AoF v3.5.1 p.13; field-test finding 5: the unit could act again);
-##   • stamps `ambush_arrived_round` so seize_objectives can honour "Units that deploy via Ambush can't
+##   • stamps `ambush_arrived_round` so round-end seize can honour "Units that deploy via Ambush can't
 ##     seize or contest objectives on the round they deploy" (p.13).
 ## `occupied` accumulates placed footprints across calls (seeded once with the enemies' 9" no-go rings), so
 ## successive arrivals don't stack. Returns the arrived unit, or null when no remaining reserve unit fits

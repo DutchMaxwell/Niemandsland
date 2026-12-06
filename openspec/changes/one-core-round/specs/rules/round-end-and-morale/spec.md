@@ -1,10 +1,9 @@
 ## ADDED Requirements
 
-### Requirement: Round end and round begin resolve through the rules core on every seat type
+### Requirement: Round end resolves through the rules core on every seat type
 Objective seize, arrival-lock reasons, mission-marker steps (secret reveals, relic carry pickup, destructible markers),
-round/end VP, and round-begin opener selection SHALL resolve through `NmlCore.round_end` and `NmlCore.round_begin`
-across solo, both-AI/arena, hotseat Automatic, online Automatic, and empty-table mission reloads, with no GDScript
-table seize or mission-VP fallback path.
+and round/end VP SHALL resolve through `NmlCore.round_end` across solo, both-AI/arena, hotseat Automatic, online
+Automatic, and empty-table mission reloads, with no GDScript table seize or mission-VP fallback path.
 
 #### Scenario: Plain round end on solo, both-AI, hotseat and online seats
 - **WHEN** a round ends on a solo, both-AI, hotseat Automatic, or online Automatic table
@@ -21,6 +20,19 @@ table seize or mission-VP fallback path.
 #### Scenario: Empty-table round end on cold-started mission reload
 - **WHEN** a mission save with no units on the table books round ends
 - **THEN** `NmlCore.set_game_header` accepts empty `"profiles": {}` and `NmlCore.round_end` resolves without a table fallback
+
+### Requirement: Round begin chooses the opener through the rules core when no reserves wait
+When a controller is present and no unit waits in reserve, `NmlCore.round_begin` SHALL choose the next round's opener.
+When a unit waits in reserve or no controller is present, opener selection stays on `SoloController.ai_opens_next_round`
+or `TwoHumanTurn.next_round_opener` until reserve arrivals move into the rules core.
+
+#### Scenario: Next-round opener with no waiting reserves
+- **WHEN** a round advances on a solo, both-AI, hotseat Automatic, or online Automatic table with no units in reserve
+- **THEN** `NmlCore.round_begin` returns the next round's opener and logs `"Round N begins"`
+
+#### Scenario: Next-round opener while a unit waits in reserve
+- **WHEN** a round advances while at least one unit waits in reserve
+- **THEN** `_solo_core_round_begin` skips `NmlCore.round_begin` and the table's round-start opener logic decides after arrivals
 
 ### Requirement: End-of-game winner verdicts resolve through the rules core
 `SoloController.end_verdict` and `SoloController.winner_side` SHALL determine `"p1"`, `"p2"`, or `"draw"` through

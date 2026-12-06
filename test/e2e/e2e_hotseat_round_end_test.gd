@@ -6,8 +6,8 @@ extends GdUnitTestSuite
 ## round's last activation opens the next round. The Next Round button is disabled while any unit still
 ## has to act. Manual tables stay free: no auto-advance, no disabled button.
 ##
-## Real: scenes/main.tscn, the real radial _toggle_activation, the real _solo_auto_seize /
-## _solo_book_mission_vp, the real advance_round, the real battle_log.
+## Real: scenes/main.tscn, the real radial _toggle_activation, the real _solo_core_round_end
+## (NmlCore.round_end), the real advance_round, the real battle_log.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 

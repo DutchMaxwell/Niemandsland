@@ -325,8 +325,8 @@ static func board_rows(state: Dictionary) -> Array:
 	return rows
 
 
-## Round-end marker seize on a SIM STATE — THE BOOK'S RULE, identical to
-## SoloController.seize_objectives: one side inside the 3" ring seizes it,
+## Round-end marker seize on a SIM STATE — THE BOOK'S RULE, matching the core's
+## `playout_seize`: one side inside the 3" ring seizes it,
 ## BOTH sides near makes it NEUTRAL, nobody near leaves the owner alone.
 ## Shaken units neither seize nor contest.
 ## Corrected 16.08. It used to award the marker to the MAJORITY of units,
@@ -363,7 +363,7 @@ static func playout_seize(state: Dictionary, owners: Array) -> void:
 					continue
 		# SIDES PRESENT, NOT BODIES PRESENT. Until 16.08. this counted units and
 		# gave the marker to the majority — a rule the game does not have. The
-		# book (and SoloController.seize_objectives) says: one side near seizes
+		# book (and the core's round-end seize) says: one side near seizes
 		# it, BOTH sides near makes it NEUTRAL, nobody near leaves the owner as
 		# it was. The old version paid for crowding a contested marker, which
 		# scores exactly nothing on the table, so a policy trained in here would

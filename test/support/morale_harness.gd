@@ -26,6 +26,10 @@ static func clear_spell_mods(main: Node, unit: GameUnit) -> void:
 	main._solo_spell_mods.erase(unit.get_instance_id())
 
 
+static func has_spell_mods(main: Node, unit: GameUnit) -> bool:
+	return not (main._solo_spell_mods.get(unit.get_instance_id(), []) as Array).is_empty()
+
+
 static func core_header_done(main: Node) -> bool:
 	return main.solo_controller != null and bool(main.solo_controller._core_header_done)
 

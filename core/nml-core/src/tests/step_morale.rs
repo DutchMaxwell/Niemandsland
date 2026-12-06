@@ -93,10 +93,15 @@ fn step_morale_reads_lone_hero_shaken_when_host_is_dead_from_epoch_94() {
     st.wounds[0].clear();
     st.positions[0].clear();
     let statics = static_of(4, 4, false, false);
-    // At EPOCH_94+: stale dead-host Shaken flag does not auto-fail an unshaken lone hero.
+    // At EPOCH_94+: stale dead-host Shaken flag does not auto-fail an unshaken lone hero, and logs the Hero lender line.
     st.shaken[0] = true;
     st.shaken[1] = false;
-    assert!(matches!(step_morale(&statics, &st, "a", &MoraleArgs::default(), seams(), &[]), MoraleStep::NeedRoll { kind: "morale", .. }));
+    match step_morale(&statics, &st, "a", &MoraleArgs::default(), seams(), &[]) {
+        MoraleStep::NeedRoll { kind: "morale", lines, .. } => {
+            assert!(lines.iter().any(|l| l.text == "Hero Squad tests on behalf of Squad (Q4+)"), "missing Hero line: {lines:?}");
+        }
+        other => panic!("expected morale NeedRoll with Hero line, got {other:?}"),
+    }
     // When the lone hero itself is Shaken, it auto-fails even if the dead host flag is clear.
     st.shaken[0] = false;
     st.shaken[1] = true;

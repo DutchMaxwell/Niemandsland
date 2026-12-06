@@ -2344,7 +2344,7 @@ func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 		if not referee_pre.is_empty() and terrain_overlay != null:
 			AiActRecorder.round_end(round_no, referee_pre, terrain_overlay.get_objective_owners())
 		if round_no >= _solo_total_rounds():
-			if core_h != 0:
+			if core_h > 0:
 				solo_controller._core_node_ready().release(core_h)
 			BattleSim.prof_mark("round", _prof_rd_t0)
 			if not _solo_game_finished:
@@ -2665,7 +2665,7 @@ func _solo_finish_marker_move(entry: Dictionary) -> void:
 func _solo_end_round() -> void:
 	var core_h := _solo_core_round_end()
 	if opr_army_manager.current_round >= _solo_total_rounds():
-		if core_h != 0:
+		if core_h > 0:
 			solo_controller._core_node_ready().release(core_h)
 		if not _solo_game_finished:
 			_solo_game_finished = true
@@ -2703,7 +2703,8 @@ func _solo_end_round() -> void:
 
 
 ## Books the round end (seize, secret reveals, relic pickups, destructible markers, round/end VP) through `NmlCore`.
-## Returns the post-seize handle for `_solo_core_round_begin` when `solo_controller` is present (0 otherwise).
+## Returns the post-seize handle (> 0) for `_solo_core_round_begin` when `solo_controller` is present, -1 when a
+## controller-less round end succeeded (its one-shot handle is already released), or 0 on refusal.
 func _solo_core_round_end() -> int:
 	if not ClassDB.class_exists("NmlCore") or terrain_overlay == null or opr_army_manager == null:
 		return 0
@@ -2795,16 +2796,16 @@ func _solo_core_round_end() -> int:
 		_solo_secret_trap_hits(victim)
 	if solo_controller == null:
 		core.release(int(r["handle"]))
-		return 0
+		return -1
 	return int(r["handle"])
 
 
 ## One-core P3 step 47 (N3 b): the round begin from the core on the round end's handle `h` (released here): its
 ## "Round %d begins" line, logged here, and the opener - the side that finished first (it did NOT take the last
-## activation) unless it has no unit left. 0 = the table logs the line and picks the opener: no core round end, or a
+## activation) unless it has no unit left. 0 = the table logs the line and picks the opener: no live core handle, or a
 ## unit waits in reserve (its arrival at the round start counts for the opener; arrivals stay table code, O7).
 func _solo_core_round_begin(h: int, finished_first: int = -1) -> int:
-	if h == 0:
+	if h <= 0:
 		return 0
 	var core: Object = solo_controller._core_node_ready()
 	var r: Dictionary = {}
@@ -3033,7 +3034,7 @@ func _solo_player_label(pid: int) -> String:
 
 
 ## The plain human verdict for the finished mission — "Victory", "Defeat" or "Draw" — decided by the
-## SAME referee the result JSON uses (SoloController.end_verdict / BattleSim.mission_winner). The
+## SAME referee the result JSON uses (SoloController.end_verdict -> NmlCore.mission_winner). The
 ## finale lesson card reads this so it can never announce a result the summary contradicts.
 func _solo_lesson_verdict() -> String:
 	var owners: Array = terrain_overlay.get_objective_owners() if terrain_overlay != null else []
@@ -3047,7 +3048,7 @@ func _solo_lesson_verdict() -> String:
 	return "Draw"
 
 
-## End-of-game summary (goal 003 P2): after SOLO_GAME_ROUNDS the match ends — BattleSim.mission_winner
+## End-of-game summary (goal 003 P2): after SOLO_GAME_ROUNDS the match ends — NmlCore.mission_winner
 ## names the winner from the mission's OWN currency (NML-1048), never from a second count taken here.
 ## A battle-log block + a results dialog; the table stays as-is (the Next-Round button still works for
 ## anyone playing on).
@@ -3078,9 +3079,9 @@ func _solo_show_game_summary() -> void:
 	var side_b_label: String = _solo_player_label(ai_slot) if by_name else "NACHTMAHR"
 	var win_a: String = "%s wins" % side_a_label if by_name else "You win — NACHTMAHR yields."
 	var win_b: String = "%s wins" % side_b_label if by_name else "NACHTMAHR claims the field."
-	# NML-1048: the verdict comes from the SAME referee the result JSON uses — BattleSim.mission_winner.
+	# NML-1048: the verdict comes from the SAME referee the result JSON uses — NmlCore.mission_winner.
 	# The old line counted the markers still held at the buzzer and never opened the mission VP ledger
-	# _solo_book_mission_vp fills every round, so on the four progressive missions the two drifted apart:
+	# NmlCore.round_end fills every round, so on the four progressive missions the two drifted apart:
 	# over 633 self-play games, 55 of the 233 round_vp ones named the LOSING side (seed 3003000: board
 	# 1:2 markers, ledger 6:5 VP, referee "p1", summary "P2 wins").
 	var summary_owners: Array = terrain_overlay.get_objective_owners() if terrain_overlay != null else []
@@ -3091,7 +3092,7 @@ func _solo_show_game_summary() -> void:
 	var verdict: String = win_a if human_won else (win_b if ai_won else "Draw")
 	# The ledger IS the rule on a progressive mission, so the player has to see it next to the markers.
 	# Read it the way the referee reads it — guarded by size. A ledger shorter than the two seats is a
-	# state BattleSim.mission_winner answers with 0, and a face-off game does not own one at all, so an
+	# state NmlCore.mission_winner answers with 0, and a face-off game does not own one at all, so an
 	# unguarded read here would take the whole game-over dialog down over a figure that mission never uses.
 	var ledger: Array = SoloController.mission_vp
 	var vp_a: int = int(ledger[human_slot - 1]) if ledger.size() >= human_slot else 0
@@ -3282,7 +3283,7 @@ func _hotseat_end_round() -> void:
 		return
 	var core_h := _solo_core_round_end()
 	if opr_army_manager.current_round >= _solo_total_rounds():
-		if core_h != 0:
+		if core_h > 0:
 			solo_controller._core_node_ready().release(core_h)
 		if not _solo_game_finished:
 			_solo_game_finished = true
@@ -13448,7 +13449,10 @@ func _solo_core_morale_test(unit: GameUnit, owner: String, melee: bool, cause: S
 			_solo_spend_once_kind(unit, ["morale"], "Great Banner" if bool(r.get("skip_great_banner", false)) else "")
 		if faces.is_empty():
 			core.release(h)
-			return {"passed": true}
+			if kind == "morale":
+				return {"passed": true}
+			return {"passed": await _solo_apply_morale_outcome(unit,
+				"routed" if (melee and _solo_below_half_strength(unit)) else "shaken", false)}
 		supplied.append(faces)
 	core.release(h)
 	if str(r.get("step", "")) != "done":
@@ -15930,7 +15934,7 @@ func _reinforcement_arrive_one(original: GameUnit, round_number: int) -> void:
 	_sync_unit_property(original, "reinforcement_due_round", null)   # MP: the kept promise must not be kept again on the other table
 	_sync_unit_property(original, "reinforcement_spent", true)
 	# "Can't seize or contest objectives on the round they deploy" — the SAME stamp an Ambush arrival
-	# uses, so _solo_auto_seize's existing lock covers this rule for free.
+	# uses, so the core's round-end seize lock covers this rule for free.
 	_sync_unit_property(copy, "ambush_arrived_round", round_number)   # MP: the creation payload carries no arrival stamp for this origin
 
 	if battle_log != null:
@@ -25479,8 +25483,8 @@ func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: Strin
 
 
 ## Rules 3.6 (row UX-16): a unit Spawn places or Split creates can neither seize nor contest an objective in
-## the round it arrives. It carries the SAME round stamp an Ambush arrival does, so _solo_auto_seize,
-## BattleSim and the core's can_hold_marker read one field; rules 3.5 (below EPOCH_73_V36) had no such limit.
+## the round it arrives. It carries the SAME round stamp an Ambush arrival does, so BattleSim and the
+## core's can_hold_marker read one field; rules 3.5 (below EPOCH_73_V36) had no such limit.
 ## `origin_round` rides in the MP unit payload, so the remote side stamps the same round.
 func _solo_stamp_rule_unit_arrival(unit: GameUnit, origin: String) -> void:
 	if unit == null or not (origin in ["spawn", "split"]) or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:

@@ -25,7 +25,9 @@ verdicts, and standalone morale tests.
 - Delete the GDScript table seize, secret-reveal, carry, mission-VP, mission-winner, and morale resolvers with no
   absent-core table fallbacks; update the census and deletion-blocker guards in the same bundle.
 
-Out of scope: secret Trap D6+1 hit/save landing (`_solo_secret_trap_hits`), which stays on the shared save/wound seam
+Out of scope: round-begin opener selection when a unit waits in reserve or no controller is present (remains on
+`SoloController.ai_opens_next_round` / `TwoHumanTurn.next_round_opener` until reserve arrivals move into the core);
+secret Trap D6+1 hit/save landing (`_solo_secret_trap_hits`), which stays on the shared save/wound seam
 (`hit_save_shared` owner `trap`) until the dedicated effect sub-call retires `hit_save_shared`; GDScript search-only
 copies of `BattleSim.vp_score_*` / `apply_carry_step` / `apply_destroy_step` / `sabotage_winner` kept for the
 `gd_search` planner until planner retirement.

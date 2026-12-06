@@ -65,7 +65,7 @@ static func core_round_end(main: Node) -> int:
 
 
 static func release_core_handle(main: Node, h: int) -> void:
-	if h != 0 and main.solo_controller != null:
+	if h > 0 and main.solo_controller != null:
 		var core: Object = main.solo_controller._core_node_ready()
 		if core != null:
 			core.release(h)
@@ -73,6 +73,9 @@ static func release_core_handle(main: Node, h: int) -> void:
 
 static func book_round_end(main: Node) -> int:
 	var h := int(main._solo_core_round_end())
+	if h == 0:
+		push_error("RoundHarness.book_round_end: NmlCore refused round_end")
+		assert(false, "RoundHarness.book_round_end: NmlCore refused round_end")
 	release_core_handle(main, h)
 	return h
 
@@ -115,12 +118,20 @@ static func seize(unit_infos: Array, objectives: Array, owners: Array, markers: 
 	if not markers.is_empty():
 		plain["markers_meta"] = markers
 	var h := int(core.capture_plain(plain))
+	if h == 0:
+		push_error("RoundHarness.seize: capture_plain returned 0 (%s)" % str(core.last_error()))
+		assert(false, "RoundHarness.seize: capture_plain returned 0")
+		return {}
 	var res: Dictionary = core.round_end(h, {})
 	core.release(int(res.get("handle", 0)))
 	core.release(h)
+	if not res.has("handle") or not res.has("owners"):
+		push_error("RoundHarness.seize: NmlCore.round_end refused (%s)" % [res])
+		assert(false, "RoundHarness.seize: NmlCore.round_end refused")
+		return {}
 	var new_owners: Array = []
 	var changes: Array = []
-	var raw_owners: Array = res.get("owners", [])
+	var raw_owners: Array = res["owners"]
 	for i in range(objectives.size()):
 		var cur := int(owners[i]) if i < owners.size() else 0
 		var nxt := int(raw_owners[i]) if i < raw_owners.size() else cur

@@ -10,7 +10,7 @@ extends GdUnitTestSuite
 ## HOW THIS SUITE PROVES IT. Each scenario plays the SAME four round ends twice through the game's own
 ## functions: once straight through, once saved with SaveManager after round 1 and loaded again. The
 ## loaded game must book every later round and name the winner exactly like the game that never left
-## the table. Rounds 1-3 book through main._solo_book_mission_vp (the seam BOTH round drivers call); the
+## the table. Rounds 1-3 book through RoundHarness.book_round_end (`NmlCore.round_end`); the
 ## last round runs the real _solo_end_round, which books the final round and shows the game-over summary.
 ## Constructed: only the marker HOLDERS per round (who stands on which marker at that round end).
 

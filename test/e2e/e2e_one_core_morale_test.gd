@@ -158,7 +158,7 @@ func test_golden_morale_fixture_matches_through_core(timeout := 120000) -> void:
 	await E2EBoot.settle(get_tree())
 
 
-func _run_rule_case(spec: Dictionary, core_on: bool) -> Dictionary:
+func _run_rule_case(spec: Dictionary) -> Dictionary:
 	_clear_units()
 	MoraleHarness.clear_controller(_main)
 	SoloHarness.start(_main, [2], 1)
@@ -166,7 +166,6 @@ func _run_rule_case(spec: Dictionary, core_on: bool) -> Dictionary:
 	_main.opr_army_manager.current_round = 2
 	SoloHarness.instant(_main)
 	AiActRecorder.rules_epoch = int(spec.get("epoch", _epoch0))
-	CoreActivation._env = 1 if core_on else 0
 	var pid := int(spec.get("player", 2))
 	var u: GameUnit = ParityTable._make_unit(_main, SIDE.merged({
 		"player": pid, "name": "Squad", "quality": int(spec.get("quality", 4)),
@@ -190,7 +189,7 @@ func _run_rule_case(spec: Dictionary, core_on: bool) -> Dictionary:
 		u.unit_properties["attached_heroes"] = [hero]
 		hero.is_shaken = bool(spec.get("hero_shaken", false))
 	if spec.has("once_mod"):
-		var recs := [{"spell": str(spec["once_mod"]), "morale_mod": 1, "duration": "once"}]
+		var recs := [{"spell": str(spec["once_mod"]), "morale_mod": int(spec.get("mod_val", 1)), "duration": "once"}]
 		MoraleHarness.set_spell_mods(_main, u, recs)
 		u.unit_properties["spell_records"] = recs.duplicate(true)
 	_seed_faces(spec["faces"])
@@ -205,39 +204,77 @@ func _run_rule_case(spec: Dictionary, core_on: bool) -> Dictionary:
 		"shaken": u.is_shaken,
 		"hero_shaken": hero.is_shaken if hero != null else false,
 		"alive": u.get_alive_count(),
+		"once_kept": MoraleHarness.has_spell_mods(_main, u),
 		"lines": lines,
 		"core_used": MoraleHarness.core_header_done(_main),
 		"handles": MoraleHarness.core_live_handles(_main),
 	}
 
 
+## Expected outcomes, unit state, once-mod retention, and exact battle-log lines recorded from the
+## deleted GDScript table resolver (`origin/main` 462a4387a) across 16 rule cases.
 func test_morale_rule_matrix_matches_table(timeout := 120000) -> void:
 	var cases: Array[Dictionary] = [
-		{"name": "shaken_autofail_keeps_once", "shaken": true, "once_mod": "Great Banner", "faces": [6]},
-		{"name": "melee_rout_at_half", "melee": true, "dead": 2, "quality": 5, "faces": [2]},
-		{"name": "shooting_half_shaken_not_rout", "melee": false, "dead": 2, "quality": 5, "faces": [2]},
-		{"name": "banner_dropped_on_cause", "rules": ["Banner"], "cause": "Spell Drain", "quality": 4, "faces": [3]},
-		{"name": "bravery_aura_kept_on_cause", "rules": ["Bravery Aura"], "cause": "Spell Drain", "quality": 4, "faces": [3]},
-		{"name": "valiant_dropped_when_moved", "rules": ["Valiant"], "act_moved": true, "quality": 4, "faces": [3]},
-		{"name": "fearless_recovers", "rules": ["Fearless"], "quality": 5, "faces": [2, 5]},
-		{"name": "fearless_fails", "rules": ["Fearless"], "quality": 5, "faces": [2, 2]},
-		{"name": "no_retreat_self_wounds", "rules": ["No Retreat"], "models": 3, "quality": 5, "faces": [2, 1, 2, 5]},
-		{"name": "hero_quality_used", "player": 1, "quality": 5, "hero_quality": 3, "use_hero": true, "faces": [3]},
-		{"name": "hero_quality_declined", "player": 1, "quality": 5, "hero_quality": 3, "use_hero": false, "faces": [3]},
+		{"name": "shaken_autofail_keeps_once", "shaken": true, "once_mod": "Great Banner", "faces": [6],
+			"want": {"passed": false, "shaken": true, "hero_shaken": false, "alive": 4, "once_kept": true,
+				"lines": ["1|Squad is already Shaken — automatically fails morale (GF 3.6)", "1|Squad fails morale — Shaken"]}},
+		{"name": "melee_rout_at_half", "melee": true, "dead": 2, "quality": 5, "faces": [2],
+			"want": {"passed": false, "shaken": false, "hero_shaken": false, "alive": 0, "once_kept": false,
+				"lines": ["1|AI (Squad): 2 → failed (5+)", "1|Squad fails morale at half strength — ROUTS", "1|Squad takes 2 wounds (0/4)", "1|Squad destroyed"]}},
+		{"name": "shooting_half_shaken_not_rout", "melee": false, "dead": 2, "quality": 5, "faces": [2],
+			"want": {"passed": false, "shaken": true, "hero_shaken": false, "alive": 2, "once_kept": false,
+				"lines": ["1|AI (Squad): 2 → failed (5+)", "1|Squad fails morale — Shaken"]}},
+		{"name": "banner_dropped_on_cause", "rules": ["Banner"], "cause": "Spell Drain", "quality": 4, "faces": [3],
+			"want": {"passed": false, "shaken": true, "hero_shaken": false, "alive": 4, "once_kept": false,
+				"lines": ["1|Banner: Squad gets no +1 against Spell Drain (only shooting or melee)", "1|AI (Squad): 3 → failed (4+)", "1|Squad fails morale — Shaken"]}},
+		{"name": "bravery_aura_kept_on_cause", "rules": ["Bravery Aura"], "cause": "Spell Drain", "quality": 4, "faces": [3],
+			"want": {"passed": true, "shaken": false, "hero_shaken": false, "alive": 4, "once_kept": false,
+				"lines": ["1|Bravery Aura: Squad gets +1 to morale test rolls (passes on 3+)", "1|AI (Squad): 3 → passed (3+)", "1|Squad passes morale"]}},
+		{"name": "valiant_dropped_when_moved", "rules": ["Valiant"], "act_moved": true, "quality": 4, "faces": [3],
+			"want": {"passed": false, "shaken": true, "hero_shaken": false, "alive": 4, "once_kept": false,
+				"lines": ["1|Banner: Squad gets no +1 — it activated and moved this round (Valiant holds only while it has not)", "1|AI (Squad): 3 → failed (4+)", "1|Squad fails morale — Shaken"]}},
+		{"name": "fearless_recovers", "rules": ["Fearless"], "quality": 5, "faces": [2, 5],
+			"want": {"passed": true, "shaken": false, "hero_shaken": false, "alive": 4, "once_kept": false,
+				"lines": ["1|AI (Squad): 2 → failed (5+)", "1|AI (Squad): 5 → 1 hit (4+)", "1|Squad is Fearless — recovery die (4+) holds", "1|Squad passes morale"]}},
+		{"name": "fearless_fails", "rules": ["Fearless"], "quality": 5, "faces": [2, 2],
+			"want": {"passed": false, "shaken": true, "hero_shaken": false, "alive": 4, "once_kept": false,
+				"lines": ["1|AI (Squad): 2 → failed (5+)", "1|AI (Squad): 2 → 0 hits (4+)", "1|Squad is Fearless — recovery die (4+) fails", "1|Squad fails morale — Shaken"]}},
+		{"name": "no_retreat_self_wounds", "rules": ["No Retreat"], "models": 3, "quality": 5, "faces": [2, 1, 2, 5],
+			"want": {"passed": true, "shaken": false, "hero_shaken": false, "alive": 1, "once_kept": false,
+				"lines": ["1|AI (Squad): 2 → failed (5+)", "1|AI (Squad): 5 2 1 → 1 hit (4+)", "1|Squad has No Retreat — the test counts as passed; 2 self-wounds (1-3 on 3 dice, can't be ignored)", "1|Squad takes 2 wounds (1/3)", "1|Squad loses 2 models (1/3)", "1|Squad passes morale"]}},
+		{"name": "hero_quality_used", "player": 1, "quality": 5, "hero_quality": 3, "use_hero": true, "faces": [3],
+			"want": {"passed": true, "shaken": false, "hero_shaken": false, "alive": 4, "once_kept": false,
+				"lines": ["1|Hero Captain tests on behalf of Squad (Q3+)", "1|You: 3 → passed (3+)", "1|Squad passes morale"]}},
+		{"name": "hero_quality_declined", "player": 1, "quality": 5, "hero_quality": 3, "use_hero": false, "faces": [3],
+			"want": {"passed": false, "shaken": true, "hero_shaken": true, "alive": 4, "once_kept": false,
+				"lines": ["1|You: 3 → failed (5+)", "1|Squad fails morale — Shaken"]}},
 		{"name": "lone_hero_shaken_epoch_94", "models": 1, "dead": 1, "shaken": true, "hero_quality": 3,
-			"hero_shaken": false, "epoch": AiActRecorder.EPOCH_94_PARITY_BATCH, "faces": [4]},
+			"hero_shaken": false, "epoch": AiActRecorder.EPOCH_94_PARITY_BATCH, "faces": [4],
+			"want": {"passed": true, "shaken": true, "hero_shaken": false, "alive": 0, "once_kept": false,
+				"lines": ["1|Hero Captain tests on behalf of Squad (Q3+)", "1|AI (Squad): 4 → passed (3+)", "1|Squad passes morale"]}},
 		{"name": "lone_hero_shaken_pre_94", "models": 1, "dead": 1, "shaken": true, "hero_quality": 3,
-			"hero_shaken": false, "epoch": AiActRecorder.EPOCH_94_PARITY_BATCH - 1, "faces": [4]},
+			"hero_shaken": false, "epoch": AiActRecorder.EPOCH_94_PARITY_BATCH - 1, "faces": [4],
+			"want": {"passed": false, "shaken": true, "hero_shaken": false, "alive": 0, "once_kept": false,
+				"lines": ["1|Squad is already Shaken — automatically fails morale (GF 3.6)", "1|Squad fails morale — Shaken"]}},
+		{"name": "own_charge_melee_keeps_banner", "melee": true, "rules": ["Banner"], "cause": "its own charge", "quality": 4, "faces": [3],
+			"want": {"passed": true, "shaken": false, "hero_shaken": false, "alive": 4, "once_kept": false,
+				"lines": ["1|Banner: Squad gets +1 to morale test rolls (passes on 3+)", "1|AI (Squad): 3 → passed (3+)", "1|Squad passes morale"]}},
+		{"name": "great_banner_dropped_on_cause", "once_mod": "Great Banner", "cause": "Spell Drain", "quality": 4, "faces": [3],
+			"want": {"passed": false, "shaken": true, "hero_shaken": false, "alive": 4, "once_kept": true,
+				"lines": ["1|Great Banner: Squad gets no +1 against Spell Drain (only shooting or melee)", "1|AI (Squad): 3 → failed (4+)", "1|Squad fails morale — Shaken"]}},
+		{"name": "spell_morale_penalty_raises_target", "once_mod": "Dread", "mod_val": -1, "quality": 4, "faces": [4],
+			"want": {"passed": false, "shaken": true, "hero_shaken": false, "alive": 4, "once_kept": false,
+				"lines": ["1|Dread -1: -1 to morale test rolls — Squad passes on 5+", "1|AI (Squad): 4 → failed (5+)", "1|\"Dread\" on Squad is consumed (applies once)", "1|Squad fails morale — Shaken"]}},
 	]
 	for spec in cases:
-		var table := await _run_rule_case(spec, false)
-		var core := await _run_rule_case(spec, true)
+		var core := await _run_rule_case(spec)
+		var want: Dictionary = spec["want"]
 		var label := str(spec["name"])
 		assert_bool(bool(core["core_used"])).override_failure_message(
 			"%s bypassed NmlCore" % label).is_true()
 		assert_int(int(core["handles"])).override_failure_message(
 			"%s leaked core handle(s)" % label).is_equal(0)
-		for k in ["passed", "shaken", "hero_shaken", "alive", "lines"]:
-			assert_that(core[k]).override_failure_message("%s mismatch on %s:\n  core : %s\n  table: %s" % [
-				label, k, core[k], table[k]]).is_equal(table[k])
+		for k in ["passed", "shaken", "hero_shaken", "alive", "once_kept", "lines"]:
+			assert_that(core[k]).override_failure_message("%s mismatch on %s:\n  core : %s\n  want : %s" % [
+				label, k, core[k], want[k]]).is_equal(want[k])
 	await E2EBoot.settle(get_tree())
