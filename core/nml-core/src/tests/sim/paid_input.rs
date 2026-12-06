@@ -5,7 +5,7 @@ use super::*;
 use crate::activation::{step_activation, ActStep, Input};
 
 fn paid(dangerous: bool, beats: bool) -> Input {
-    Input::Paid { start: false, dangerous, beats, pre_melee: [0, 0] }
+    Input::Paid { start: false, dangerous, beats, surprise: false, pre_melee: [0, 0] }
 }
 
 /// (count, target, owner) of the first die the step path asks for.
@@ -41,4 +41,30 @@ fn paid_beats_skip_the_storm() {
     let step = |t: &[Input]| step_activation(&statics, &st, "a", &board, seams, t, true);
     assert!(first_roll(step(&[Input::Begin, hold.clone()])).is_some(), "unpaid: the burst rolls");
     assert!(matches!(step(&[Input::Begin, paid(false, true), hold]), ActStep::Done { .. }), "paid: no die");
+}
+
+/// The Surprise Attack burst has its own flag (`Input::Paid { surprise }`). "a" carries a 6-dice burst and holds at "b". With the burst
+/// paid (what the seams make of an old transcript's `paid {start}`) the first die is the volley's, as before; unpaid, the core fires
+/// the burst first, at the activation start. A burst that destroys the volley's own target ends in no volley: Done, no further die,
+/// one burst line, the latch burnt, the casualties on a step landing. RED: the burst under the start's flag -> the second leg asks
+/// the volley's die first.
+#[test]
+fn an_unpaid_burst_fires_first_and_a_destroyed_target_gets_no_volley() {
+    let (st, mut statics) = buff_line();
+    statics[0].surprise_attack = Some(crate::unit::SurpriseAttackSpec { dice: 6, range_in: 60.0, trigger: 2, ap: 1, needs_los: false });
+    let board = crate::terrain::Terrain::default();
+    let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, ..Seams::default() };
+    let hold = Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false };
+    let paid = |surprise: bool| Input::Paid { start: true, dangerous: false, beats: false, surprise, pre_melee: [0, 0] };
+    let step = |t: &[Input]| step_activation(&statics, &st, "a", &board, seams, t, true);
+    assert_eq!(first_roll(step(&[Input::Begin, paid(true), hold.clone()])), Some((1, 4, "a".to_string())), "paid: the volley first");
+    assert_eq!(first_roll(step(&[Input::Begin, paid(false), hold.clone()])), Some((6, 2, "a".to_string())), "unpaid: the burst first");
+    let ActStep::Done { state, lines, landings, .. } = step(&[Input::Begin, paid(false), hold, Input::Faces(vec![6; 6]), Input::Faces(vec![1; 6])])
+    else { panic!("the burst took the target: no volley die") };
+    assert_eq!((state.alive[2], state.surprise_attack_used[0]), (0, true));
+    let dead: Vec<usize> = landings.iter().filter(|l| l.unit == 2).flat_map(|l| &l.models).filter(|m| m.dead).map(|m| m.slot).collect();
+    assert_eq!(dead, [0, 1, 2], "the burst's casualties ride a step landing (the door lands wounds from landings only)");
+    assert!(lines.iter().any(|l| l.text == "b destroyed"), "{lines:?}");
+    let burst: Vec<&str> = lines.iter().filter(|l| l.rule == "surprise_attack").map(|l| l.text.as_str()).collect();
+    assert_eq!(burst, ["Surprise Attack: a strikes unawares — 6 of 6 dice hit (AP(1))"]);
 }

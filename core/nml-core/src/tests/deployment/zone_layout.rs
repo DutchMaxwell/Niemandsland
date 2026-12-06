@@ -14,7 +14,7 @@ use crate::objectives::Zone;
 fn a_deployed_unit_keeps_every_base_in_the_zone_it_was_checked_against() {
     assert_eq!(OLD, E - 1, "the old leg is the epoch right below the zone layout");
     let (n, br) = (16, 0.0125);
-    let zones = [Zone::Disc { c: [0, 0], r: 4 }];
+    let zones = [Zone::Disc { c: [0.0, 0.0], r: 4.0 }];
     let footprint = deploy_footprint_offsets(n, br, false);
     assert!(footprint.iter().all(|o| zones_contain_base(&zones, *o, br)), "the checked footprint fits the disc");
     let inside = |e: u32| place_deployed_models((0.0, 0.0), n, &footprint, e).iter().all(|m| zones_contain_base(&zones, *m, br));
@@ -64,7 +64,7 @@ fn an_arriving_unit_keeps_every_base_on_its_checked_footprint() {
     use crate::acts::EPOCH_114_ARRIVAL_LAYOUT as ARR;
     use crate::deployment::place_arrived_models;
     let (n, br) = (16, 0.0125);
-    let zones = [Zone::Disc { c: [0, 0], r: 4 }];
+    let zones = [Zone::Disc { c: [0.0, 0.0], r: 4.0 }];
     let footprint = deploy_footprint_offsets(n, br, false);
     let inside = |e: u32| place_arrived_models((0.0, 0.0), n, &footprint, e).iter().all(|m| zones_contain_base(&zones, *m, br));
     assert!(inside(ARR), "from {ARR}: every arriving base is inside");

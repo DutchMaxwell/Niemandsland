@@ -596,7 +596,7 @@ pub(crate) fn zone_admits_base(zones: &[Zone], p: (f64, f64), base_r: f64, rules
 pub fn zones_contain(zones: &[Zone], p: (f64, f64)) -> bool {
     let (x, z) = (p.0 / crate::IN2M, p.1 / crate::IN2M);
     zones.iter().any(|zn| match zn {
-        Zone::Disc { c, r } => (x - c[0] as f64).hypot(z - c[1] as f64) <= *r as f64,
+        Zone::Disc { c, r } => (x - c[0]).hypot(z - c[1]) <= *r,
         Zone::Poly(poly) => {
             let (mut inside, mut j) = (false, poly.len().wrapping_sub(1));
             for i in 0..poly.len() {
@@ -641,7 +641,7 @@ pub fn zones_fit_board(zones: &[Zone], board_in: [f64; 2]) -> Result<(), String>
                 }
             }
             Zone::Disc { c, r } => {
-                if (c[0] as f64).abs() + (*r as f64) > hx + eps || (c[1] as f64).abs() + (*r as f64) > hz + eps {
+                if c[0].abs() + *r > hx + eps || c[1].abs() + *r > hz + eps {
                     return Err(format!(
                         "deployment zone disc ({}, {}) r={r} exceeds {key} board half-extents ({hx}, {hz})",
                         c[0], c[1]
@@ -3811,6 +3811,80 @@ pub fn arrive_unit(
     st.dormant[i] = false;
     st.earliest_arrival_round[i] = -1;
     st.ambush_arrived_round[i] = round_no;
+}
+
+/// One placed base for `deploy_break`: world metres, its scalar radius (the zone and edge tests) and its true shape
+/// (round, or an oval's semi-axes and yaw: the Scout gap is measured base edge to base edge).
+#[derive(Debug, Clone, Copy)]
+pub struct JudgedBase {
+    pub pos: (f64, f64),
+    pub radius: f64,
+    pub oval: bool,
+    pub semi_x: f64,
+    pub semi_z: f64,
+    pub yaw: f32,
+}
+
+impl JudgedBase {
+    fn shape(&self) -> SettleShape {
+        SettleShape {
+            center: [self.pos.0 as f32, self.pos.1 as f32], oval: self.oval, radius: self.radius,
+            semi_x: self.semi_x, semi_z: self.semi_z, yaw: self.yaw,
+        }
+    }
+}
+
+/// Where a hand-placed unit must stand: within 12" of its own table edge (`neg_z`: the edge at -z), a catalogue style's
+/// zones, or a player-drawn zone the rules do not check.
+pub enum DeployArea {
+    Edge { board_d_in: f64, neg_z: bool },
+    Style(Vec<Zone>),
+    Custom,
+}
+
+/// Why a hand-placed unit breaks deployment (`deploy_break`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum DeployBreak {
+    /// A Scout stands `gap_in` from model `enemy` of the given enemy list, inside the Scout gap.
+    ScoutGap { gap_in: f64, enemy: usize, limit_in: f64 },
+    /// A base is not fully inside the style's zones.
+    OutsideZone,
+    /// The farthest base edge stands `far_in` from the own table edge, past 12" (plus the Scout band for a Scout).
+    PastEdge { far_in: f64, limit_in: f64 },
+}
+
+/// Warn and allow (rules 3.6 p.6, "fully within 12 in of the own table edge"; Scouts "fully within" the band past it and
+/// over 9" from enemy units that are not Scouts): why `unit`, placed by a player, breaks deployment, or `None`.
+/// `enemies` are the placed enemy bases that are not Scouts. A Scout is not held to a style's zones, as on the table.
+pub fn deploy_break(unit: &[JudgedBase], scout: bool, enemies: &[JudgedBase], area: &DeployArea, rules_epoch: u32) -> Option<DeployBreak> {
+    if scout && rule_on(rules_epoch, EPOCH_73_V36) {
+        let limit_in = 9.0;
+        let mut best: Option<(f64, usize)> = None;
+        for m in unit {
+            for (k, e) in enemies.iter().enumerate() {
+                let gap = edge_distance_in(&m.shape(), &e.shape());
+                if best.is_none_or(|(g, _)| gap < g) {
+                    best = Some((gap, k));
+                }
+            }
+        }
+        if let Some((gap_in, enemy)) = best.filter(|(g, _)| *g <= limit_in) {
+            return Some(DeployBreak::ScoutGap { gap_in, enemy, limit_in });
+        }
+    }
+    match area {
+        DeployArea::Custom => None,
+        DeployArea::Style(zones) => {
+            let out = !scout && unit.iter().any(|m| !zone_admits_base(zones, m.pos, m.radius, rules_epoch));
+            out.then_some(DeployBreak::OutsideZone)
+        }
+        DeployArea::Edge { board_d_in, neg_z } => {
+            let edge_in = board_d_in / 2.0 * if *neg_z { -1.0 } else { 1.0 };
+            let far_in = unit.iter().map(|m| (m.pos.1 / crate::IN2M - edge_in).abs() + m.radius / crate::IN2M).fold(0.0, f64::max);
+            let limit_in = 12.0 + if scout { scout_band_in(rules_epoch) } else { 0.0 };
+            (far_in > limit_in + 0.05).then_some(DeployBreak::PastEdge { far_in, limit_in })
+        }
+    }
 }
 
 #[cfg(test)]

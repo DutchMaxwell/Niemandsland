@@ -140,11 +140,13 @@ fn input_of(v: &Value) -> Option<Input> {
         "cast" => Input::Cast(cast_of(o)?),
         // meleefix: the Godot seam's `consolidate` entry, field for field; `unit` is required.
         "consolidate" => Input::Consolidate(consolidate_of(o)?),
-        // D-PAR3 14a: the Godot seam's `paid` entry; each flag absent = false.
+        // D-PAR3 14a: the Godot seam's `paid` entry; each flag absent = false, `surprise` absent = `start`,
+        // `pre_melee` = [own unit, charge target] wounds, absent = [0, 0].
         "paid" => {
             let on = |k: &str| o.get(k).and_then(Value::as_bool).unwrap_or(false);
+            let surprise = o.get("surprise").and_then(Value::as_bool).unwrap_or(on("start"));
             let pre = |i: usize| o.get("pre_melee").and_then(|v| v.get(i)).and_then(Value::as_i64).unwrap_or(0);
-            Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), pre_melee: [pre(0), pre(1)] }
+            Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), surprise, pre_melee: [pre(0), pre(1)] }
         }
         _ => return None,
     })
@@ -287,6 +289,19 @@ mod tests {
             bad[k] = odd.clone();
             assert!(input_of(&bad).is_none(), "{k} = {odd}");
         }
+    }
+
+    /// `paid`'s `surprise` reads as `start` when absent, so an old transcript keeps its meaning; a present flag wins.
+    #[test]
+    fn a_paid_surprise_defaults_to_the_start() {
+        let paid = |v: Value| match input_of(&v) {
+            Some(Input::Paid { start, surprise, .. }) => (start, surprise),
+            other => panic!("not paid: {other:?}"),
+        };
+        assert_eq!(paid(json!({"t": "paid", "start": true})), (true, true));
+        assert_eq!(paid(json!({"t": "paid"})), (false, false));
+        assert_eq!(paid(json!({"t": "paid", "start": true, "surprise": false})), (true, false));
+        assert_eq!(paid(json!({"t": "paid", "surprise": true})), (false, true));
     }
 
     /// The owner's wound-allocation answer reaches the core as the slot list it reads, however the caller spells it; any shape

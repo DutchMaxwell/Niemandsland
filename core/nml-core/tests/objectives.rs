@@ -255,7 +255,7 @@ fn attack_defend_zone_styles_match_the_tables_pinned_points() {
             assert_eq!(zones.iter().any(|zn| objectives::in_zone(x, z, zn)), want, "{id} ({x}, {z})");
         }
     }
-    assert!(matches!(objectives::zones_of_style(&cat["styles"]["centre_disc_12"])[0], Zone::Disc { r: 12, .. }));
+    assert!(matches!(objectives::zones_of_style(&cat["styles"]["centre_disc_12"])[0], Zone::Disc { r, .. } if (r - 12.0).abs() < 1e-9));
 }
 
 /// GEN-20 (lead ruling 28.11.): on ruin-town boards a quarter centre stood in a solid (house) cell 26 % and a zone-front

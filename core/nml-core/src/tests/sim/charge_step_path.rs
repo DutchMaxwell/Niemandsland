@@ -348,7 +348,7 @@ mod charge_step {
 
     /// A stepped charge led by `paid` (none = no Paid input at all), rolled from seed `seed` to its end.
     fn stepped_paid(st: &State, statics: &[UnitStatic], seed: i64, paid: Option<[i64; 2]>) -> ActStep {
-        let lead: Vec<Input> = paid.map(|pre_melee| Input::Paid { start: false, dangerous: false, beats: false, pre_melee }).into_iter().collect();
+        let lead: Vec<Input> = paid.map(|pre_melee| Input::Paid { start: false, dangerous: false, beats: false, surprise: false, pre_melee }).into_iter().collect();
         let charge = Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("p2_0_b".into()), no_step: false };
         let (mut t, mut dice) = ([vec![Input::Begin], lead, vec![charge]].concat(), Tray::seeded(seed));
         dice.set_zero_draws(true);
