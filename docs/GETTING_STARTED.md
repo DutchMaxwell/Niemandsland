@@ -49,7 +49,7 @@ The chapter earns a check mark only after the last step; you can replay it or le
 
 ### Trial by Fire — the other chapters
 
-The same menu entry lists eleven lessons in total, each on its own prepared table: First steps, Build the table, Bring your army, Activate & move, Shooting, Melee, Morale & shaken, Terrain, Spellcasting, Mission objectives, and a short game against NACHTMAHR. Play them in any order and replay them any time. A lesson always plays against the gentlest difficulty grade (Dämmerung) and never changes the grade you saved. The older **Learn the controls** entry is the classic 64-step tutorial.
+The same menu entry lists eleven lessons in total, each on its own prepared table: First steps, Build the table, Bring your army, Activate & move, Shooting, Melee, Morale & shaken, Terrain, Spellcasting, Mission objectives, and a short game against NACHTMAHR. Play them in any order and replay them any time. A lesson always plays against the gentlest difficulty grade (Dämmerung) and never changes the grade you saved. The older **Learn the controls** entry is the classic 62-step tutorial.
 
 ### Start a game
 

@@ -23,10 +23,6 @@ const _S01_STEPS := [
 
 
 const _S02_STEPS := [
-	{"id": "table_size", "text": "Open the menu (top left) and set the table to 6' x 4', the standard size.",
-		"rule": "p.6", "all": [{"check": "value_is", "args": {"key": "table_size", "value": Vector2(6, 4)}}]},
-	{"id": "biome", "text": "Pick a different battlefield biome.",
-		"rule": "", "all": [{"check": "value_changed", "args": {"key": "biome"}}]},
 	{"id": "terrain_piece", "text": "Turn on Terrain Mode and place at least three pieces of scenery, one of them a forest.",
 		"rule": "p.11", "all": [
 			{"check": "at_least", "args": {"key": "terrain_pieces", "n": 3}},

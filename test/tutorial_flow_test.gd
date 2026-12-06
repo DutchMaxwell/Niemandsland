@@ -80,7 +80,7 @@ func test_full_walk_finishes_the_track() -> void:
 			completed.append(String(result.lesson_completed))
 	assert_bool(flow.finished).is_true()
 	assert_array(completed).is_equal(["T-01", "T-02", "T-03", "T-04", "T-05", "T-06", "T-07", "T-08", "T-09a", "T-09b", "W7"])
-	assert_int(guard).is_equal(64)  # 3+5+10+7+8+10+4+3+5+5+4 steps
+	assert_int(guard).is_equal(62)  # 3+5+10+7+8+10+4+3+3+5+4 steps
 
 
 func test_finished_flow_ignores_events() -> void:
@@ -149,3 +149,15 @@ func test_w7_movement_wave_steps_and_gating_events() -> void:
 	assert_bool(last.advanced).is_true()
 	assert_str(String(last.lesson_completed)).is_equal("W7")
 	assert_bool(flow.finished).is_true()
+
+
+## DT-04: the table size and the biome are picked only in the table setup; no in-game control resizes the table or
+## swaps its biome, so a step gated on TABLE_RESIZED or BIOME_CHANGED never advances (red before: T-09a had both).
+func test_no_step_waits_on_a_table_resize_or_biome_change() -> void:
+	var stuck: Array[String] = []
+	for lesson: Dictionary in Flow.build_tool_track():
+		for step: Dictionary in lesson.get("steps", []):
+			var event := int(step.get("event", Flow.Event.NONE))
+			if event == Flow.Event.TABLE_RESIZED or event == Flow.Event.BIOME_CHANGED:
+				stuck.append("%s/%s" % [lesson.get("id", ""), step.get("id", "")])
+	assert_array(stuck).override_failure_message("steps no in-game control can finish: %s" % [stuck]).is_empty()

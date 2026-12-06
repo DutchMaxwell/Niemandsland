@@ -102,3 +102,19 @@ func test_lesson_titles_are_in_sentence_case() -> void:
 				title_cased.append(str(chapter.title))
 				break
 	assert_array(title_cased).override_failure_message("title case: %s" % [title_cased]).is_empty()
+
+
+## DT-04: no in-game control changes the table size or the biome (both are picked only in the table setup before the
+## game), so a lesson step that waits on either can never pass and strands the player until Skip. No chapter may
+## gate on them (red before: S-02 waited on table_size and biome).
+func test_no_chapter_waits_on_a_table_size_or_biome_change() -> void:
+	const UNREACHABLE := ["table_size", "biome"]
+	var stuck: Array[String] = []
+	for chapter: Dictionary in Spielschule.chapters():
+		var chapter_id := str(chapter.get("id", ""))
+		for step: Dictionary in SpielschuleLessons.steps_for(chapter_id):
+			for entry: Dictionary in step.get("all", []):
+				var key := str((entry.get("args", {}) as Dictionary).get("key", ""))
+				if UNREACHABLE.has(key):
+					stuck.append("%s/%s (%s)" % [chapter_id, step.get("id", ""), key])
+	assert_array(stuck).override_failure_message("steps no in-game control can finish: %s" % [stuck]).is_empty()
