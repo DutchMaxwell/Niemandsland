@@ -4498,11 +4498,11 @@ func _core_selfcheck(state: Dictionary, me: int, out: Dictionary) -> void:
 
 
 ## === NML-1073 M4-6a: the MOVE SEAM ==========================================
-## With the core loaded (NML_CORE unset or 1) and NML_CORE_MOVE not "0", each
+## With the core loaded (mandatory at runtime) and NML_CORE_MOVE not "0", each
 ## MovementPlanner.plan_unit_step call routes through NmlCore.plan_unit_step;
 ## a decline falls back to the GDScript planner and is logged ONCE per game.
 ## NML_CORE_SELFCHECK=1 runs BOTH and always keeps the GDScript answer, printing
-## the first field the two disagree on. NML_CORE=0 or NML_CORE_MOVE=0 = the
+## the first field the two disagree on. NML_CORE_MOVE=0 (or the tests' seam) = the
 ## GDScript path, byte for byte: one cached bool read and nothing else.
 static var _move_seam_env := -1
 static var _move_check_env := -1
@@ -4519,7 +4519,7 @@ static func _move_seam_on() -> bool:
 	return _move_seam_env == 1
 
 
-## S7 (22.09.): the move seam as a pure switch, the twin of BattleSim.core_wanted — EVERY
+## S7 (22.09.): the move seam as a pure switch (its NML_CORE twin is retired) — EVERY
 ## build routes plan_unit_step through the core unless NML_CORE_MOVE=0, so the tests play
 ## the path the player's game plays. Measured 22.09. (phase instrument, 2 seeds, 57
 ## activations): the GDScript movement planner owned 76 % of the AI decision time,
