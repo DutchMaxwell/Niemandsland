@@ -37,7 +37,6 @@ scripts/two_human_turn.gd
 scripts/ui_feedback.gd
 scripts/units.gd
 test/act_intent_test.gd
-test/battle_sim_core_wanted_test.gd
 test/boardgen_dress_module_spec_test.gd
 test/boardgen_dress_houses_test.gd
 test/boardgen_dress_mesh_test.gd
