@@ -9874,17 +9874,26 @@ func state_digest() -> String:
 ## to match start: the roll-off winner deploys first AND opens round 1 — the both-AI driver passes the
 ## winner through as `first_opener`. A defensive cap guards against a degenerate roller that ties forever.
 func roll_off(roller: Callable = Callable()) -> int:
+	if not roller.is_valid():
+		var r := DeploymentRollOff.core_roll(_rng)   # the rules core draws the dice on this controller's stream
+		for pair: Array in r["attempts"]:
+			_record_roll_off(int(pair[0]), int(pair[1]))
+		return int(r["winner"])
 	const ROLL_OFF_CAP := 100
 	for _attempt in range(ROLL_OFF_CAP):
-		var d1: int = int(roller.call()) if roller.is_valid() else _rng.randi_range(1, 6)
-		var d2: int = int(roller.call()) if roller.is_valid() else _rng.randi_range(1, 6)
-		record_decision({"kind": "roll_off", "unit": "-",
-			"rule": "roll-off (core rules): higher die wins, tied dice roll again",
-			"candidates": [], "chosen": ("P1" if d1 > d2 else ("P2" if d2 > d1 else "tie — re-roll")),
-			"why": "deployment/first-turn roll-off", "data": {"p1": d1, "p2": d2}})
+		var d1: int = int(roller.call())
+		var d2: int = int(roller.call())
+		_record_roll_off(d1, d2)
 		if d1 != d2:
 			return 1 if d1 > d2 else 2
 	return 1   # unreachable with fair dice; deterministic fallback for a broken scripted roller
+
+
+func _record_roll_off(d1: int, d2: int) -> void:
+	record_decision({"kind": "roll_off", "unit": "-",
+		"rule": "roll-off (core rules): higher die wins, tied dice roll again",
+		"candidates": [], "chosen": ("P1" if d1 > d2 else ("P2" if d2 > d1 else "tie — re-roll")),
+		"why": "deployment/first-turn roll-off", "data": {"p1": d1, "p2": d2}})
 
 
 ## Hand the pending records to the renderer and clear the buffer. The caller (main) renders them into

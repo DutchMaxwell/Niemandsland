@@ -101,6 +101,23 @@ func test_the_checker_names_a_blocker_whose_fact_is_gone() -> void:
 
 ## P4.D-13b retired the TARGET side of the non-OPR clause: both core doors ask `is_plain_target` (C-19: the human door its
 ## `_human` twin), never `is_plain`, about the target. RED: put `is_plain(target)` back into either door.
+## one-core-deploy/roll-off: no table code draws roll-off dice. The three roll-offs (the deployment roll-off of solo,
+## hotseat and online, the arena's `SoloController.roll_off`, the objective layout's) ask the rules core through
+## `DeploymentRollOff.core_roll`; only a test's scripted roller still feeds `roll_off` its own dice.
+## RED: put a `randi_range(1, 6)` back into any of the three, or drop its `core_roll(` call.
+func test_no_table_code_draws_roll_off_dice() -> void:
+	for site: Array in [["res://scripts/deployment_roll_off.gd", "static func roll("],
+			["res://scripts/solo/solo_controller.gd", "func roll_off("],
+			["res://scripts/solo/objective_layout.gd", "static func _roll_off("]]:
+		var body := _span(_source(site[0]), site[1])
+		assert_str(body).override_failure_message("%s not found in %s" % [site[1], site[0]]).is_not_empty()
+		assert_bool(body.contains("randi_range(")).override_failure_message("%s draws its own dice" % site[1]).is_false()
+		assert_bool(body.contains("core_roll(")).override_failure_message("%s does not ask the core" % site[1]).is_true()
+	var helper := _span(_source("res://scripts/deployment_roll_off.gd"), "static func core_roll(")
+	assert_bool(helper.contains("randi_range(")).override_failure_message("core_roll draws its own dice").is_false()
+	assert_bool(helper.contains(".call(\"roll_off\", rng.state)")).override_failure_message("core_roll does not ask the core").is_true()
+
+
 func test_the_target_side_of_the_non_opr_clause_is_gone() -> void:
 	var src := _source(ACTIVATION)
 	for header in ["static func run_ai(", "static func human_shoot("]:
