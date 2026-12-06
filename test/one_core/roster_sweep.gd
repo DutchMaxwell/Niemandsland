@@ -651,8 +651,8 @@ static func compare_charge_dpar1(table: Dictionary, core: Dictionary) -> Diction
 	for k in ["wounds", "alive", "shaken", "fatigued", "activated"]:
 		if table.get(k) != core.get(k):
 			add.call("RULE-UNEQUAL", "%s: table %s, core %s" % [k, table.get(k), core.get(k)])
-	# The step ledger stamps: reported, not classed - the table never stamps `act_moved_round` on an AI charger (sweep113: 64 rows, the
-	# table's defect, OD-M2 (a) ruled), so a difference here is read by hand, never silently dropped.
+	# The step ledger stamps: reported, not classed - the table never stamps `act_moved_round` on an AI charger (table defect),
+	# so a difference here is read by hand, never silently dropped.
 	var ledger_diff: Array = []
 	if table.get("ledger") != core.get("ledger"):
 		ledger_diff = [table.get("ledger"), core.get("ledger")]

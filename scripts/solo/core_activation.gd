@@ -1241,7 +1241,7 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 
 ## P4.D-48: the AI charges the core resolved through the charge door (the AI smoke and the door test read them).
 static var ai_charges := 0
-## OD-M1: the AI charges the door held (no table resolved them; `_hold_charge`).
+## AI charges the door held because the core could not take them (no table resolved them; `_hold_charge`).
 static var held_charges := 0
 ## True while the charge door drives: the core moves both units before it wounds them, so a landing names its model by slot
 ## (the table's start positions are the planner's, not the core's), and the fatigue the fight writes is the core's own.
@@ -1267,8 +1267,8 @@ static func charge_refusals(_main, unit: GameUnit, report: Dictionary) -> Array:
 ## strikes, the melee result, the loser's morale and the consolidation, and writes their lines; the delta lands Shaken, Fatigue and
 ## every moved model's end position. `pre_melee` hands over the wounds the table's part dealt before the capture (rules 3.6 tally:
 ## the charger's activation wounds or its Dangerous wounds, whichever is more, and the target's since the charger's move).
-## A human defender's strike-back is its owner's choice (`drive` -> `_owner_choice`). True = the core resolved it; false = HELD
-## (OD-M1): one battle-log line naming the reason, nothing rolled by any table.
+## A human defender's strike-back is its owner's choice (`drive` -> `_owner_choice`). True = the core resolved it; false = HELD:
+## one battle-log line naming the reason, nothing rolled by any table.
 static func run_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
 	var target = report.get("target")
 	var why: Array = charge_refusals(main, unit, report)
@@ -1309,7 +1309,7 @@ static func run_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
 	return false
 
 
-## OD-M1: an AI charge the core cannot take is HELD - the models stay where the planner's move left them, one battle-log line names
+## An AI charge the core cannot take is HELD - the models stay where the planner's move left them, one battle-log line names
 ## the reason, the census counts it (`melee_charge` / `held:<reason>`) and push_error reports it (expected only for a target with no
 ## statline, a hand-written foreign save).
 static func _hold_charge(main, unit: GameUnit, target, reason: String) -> void:

@@ -570,9 +570,9 @@ def test_check_is_red_on_a_call_site_whose_function_has_no_owner_row_and_green_o
 def test_the_real_manifest_owner_rows_equal_the_d50_counts():
     rows = [ln.split() for ln in run(REPO).stdout.splitlines() if ln.startswith("owner ")]
     by = {(r[1], r[2]): int(r[3]) for r in rows}
-    assert by[("hit_save_shared", "TOTAL")] == 43 and by[("dangerous_morale", "TOTAL")] == 13   # 14 + the idle Shaken branch's end morale (gaps3), less the deleted AI and player volleys' 10 + 1 each; less the skirmish drop (step 28a)
+    assert by[("hit_save_shared", "TOTAL")] == 42 and by[("dangerous_morale", "TOTAL")] == 13   # 14 + the idle Shaken branch's end morale (gaps3), less the deleted AI and player volleys' 10 + 1 each; less the skirmish drop (step 28a); less _run_ai_melee's _solo_apply_vs_marks (one-core-melee M1)
     sites = lambda *owners: sum(n for (_, o), n in by.items() if o in owners)
-    assert (sites("ai_volley"), sites("human_volley"), sites("melee")) == (0, 0, 22)
+    assert (sites("ai_volley"), sites("human_volley"), sites("melee")) == (0, 0, 21)
     assert sites("deathstrike", "self_destruct") == 4
     assert sum(int(r[3]) for r in rows if r[1] not in ("beats", "activation_start") and r[2] != "TOTAL" and not r[4].startswith("P4.D-")) == 30   # no door step of its own (the skirmish drop went in step 28a)
 

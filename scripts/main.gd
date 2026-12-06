@@ -1379,7 +1379,7 @@ func _solo_activate_one_ai_body() -> GameUnit:
 		await _solo_ai_core_call(unit, report, null, [])
 	elif int(report.get("action", 0)) == AiDecision.Action.CHARGE:
 		# One core M1: every AI charge resolves in the core (charge, strikes, result, morale, consolidation, Hit & Run); a charge
-		# it cannot take is held with one line (OD-M1), never resolved by a table.
+		# it cannot take is held with one line, never resolved by a table.
 		await CoreActivation.run_ai_charge(self, unit, report)
 	BattleSim.prof_mark("attack", _prof_atk_t0)
 	if report.has("cast_door"):   # CC-13a: casts left to the core and no core call ran (a branch above): a defect, reported, not repaired after the fact
@@ -25160,7 +25160,7 @@ func _solo_apply_teleport(unit: GameUnit, report: Dictionary) -> void:
 	if int(report.get("action", AiDecision.Action.HOLD)) == AiDecision.Action.HOLD \
 			and SoloController.teleport_rule_name(unit) == "Teleport":
 		return
-	if int(report.get("action", AiDecision.Action.HOLD)) == AiDecision.Action.CHARGE: return   # M1 (OD-M5): a charging AI declines it (the core charges from the route starts)
+	if int(report.get("action", AiDecision.Action.HOLD)) == AiDecision.Action.CHARGE: return   # one-core-melee M1: a charging AI declines it (the core charges from the route starts)
 	var rush: bool = int(report.get("action", 0)) == AiDecision.Action.RUSH
 	var dec: Dictionary = solo_controller.teleport_decision(unit, rush)
 	var rule := str(dec.get("rule", ""))
