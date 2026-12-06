@@ -264,14 +264,17 @@ fn hero_first(st: &State) -> State {
     s
 }
 
+/// `(member key, spot)` per revived model.
+type Spots = Vec<(String, [f64; 3])>;
+
 /// `revive_spots` with joined heroes on (as the binding's step seams have it) as `(member key, spot)`, in landing order per member,
 /// and the spots the automatic plan of the same start lands on when every die succeeds (`restored_of`: members in roster order,
 /// each one's revives in restore order); plus the spots' ids in their own order.
-fn spots_and_landing(st: &State, statics: &[UnitStatic], pool: usize) -> (Vec<(String, [f64; 3])>, Vec<(String, [f64; 3])>, Vec<String>) {
+fn spots_and_landing(st: &State, statics: &[UnitStatic], pool: usize) -> (Spots, Spots, Vec<String>) {
     let seams = Seams { rules_epoch: EPOCH, hero_attach: true, ..Seams::default() };
     let spots = crate::sim::revive_spots(statics, st, st.roster.index["a"], seams, None);
     let ids = spots.iter().map(|s| s.0.clone()).collect();
-    let mut by_member: Vec<(String, [f64; 3])> = spots.into_iter().map(|(id, at)| (id.split(':').nth(1).unwrap_or_default().to_string(), at)).collect();
+    let mut by_member: Spots = spots.into_iter().map(|(id, at)| (id.split(':').nth(1).unwrap_or_default().to_string(), at)).collect();
     by_member.sort_by_key(|s| st.roster.index[&s.0]);
     let ActStep::Done { state, .. } = ask_with(st, statics, seams, &[Input::Begin, Input::Start, Input::Faces(vec![6; pool])]) else { panic!("done") };
     (by_member, restored_of(st, &state).0.into_iter().map(|r| (r.key, r.at)).collect(), ids)
