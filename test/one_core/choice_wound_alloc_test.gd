@@ -15,6 +15,7 @@ const GUEST_PEER := 42
 const ALLOC := "slot:2,slot:2,slot:1"
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.2, "game_system": "gf",
 	"faction_folder": "robot_legions", "rules": []}
+const CAST_SEED := 76   # PCG32 faces: cast=4 (passes 4+), next6=[6,6,6,4,4,5] (3 failed 6+ saves / 6 hits at 2+)
 const CAST_MYSTIC := {"player": 2, "name": "Mystic", "models": 1, "quality": 2, "defense": 4, "tough": 1,
 	"x_in": 0.0, "z_step_in": 1.2, "base_radius_in": 0.63, "game_system": "gf", "faction_folder": "alien_hives",
 	"rules": ["Caster"]}
@@ -316,7 +317,7 @@ func test_answer_fits_is_one_option_or_a_slot_list_for_the_wound_allocation() ->
 
 ## The owner's clicks, fed whenever the prompt waits: a model index, or -1 = right-click. `seen` gets the models' wounds at
 ## every feed - the state the prompt left behind before the NEXT click, i.e. what a preview must not have touched.
-func _feed_clicks(target: GameUnit, clicks: Array, seen: Array) -> void:
+func _feed_clicks(target: GameUnit, clicks: Array, seen: Array, rebatch := false) -> void:
 	var timer := Timer.new()
 	timer.wait_time = 0.05
 	_main.add_child(timer)
@@ -326,7 +327,9 @@ func _feed_clicks(target: GameUnit, clicks: Array, seen: Array) -> void:
 			return
 		seen.append(target.models.map(func(m: ModelInstance) -> int: return m.wounds_current))
 		var i := int(queue.pop_front())
-		(_main._solo_model_pick["outcome"] as Array).append({} if i < 0 else {"unit": target, "index": i}))
+		(_main._solo_model_pick["outcome"] as Array).append({} if i < 0 else {"unit": target, "index": i})
+		if rebatch and seen.size() == 1:
+			SoloHarness.instant(_main, true))
 	timer.start()
 
 
@@ -486,6 +489,26 @@ func _make_mixed_human_squad(seat: int, unit_name: String, x_in: float) -> GameU
 	return gu
 
 
+## Runs `CoreActivation.run_casts` deterministically: batch-seeded dice (`CAST_SEED` -> cast passes, 3 failed 6+ saves)
+## roll on `_tray_rng`, then `roll_finnished` after the 2nd roll (cast + saves) flips batch OFF so `_solo_choice_local`
+## opens the owner's `#172` prompt; the first fed click restores batch mode for any follow-up roll.
+func _run_casts_seeded_prompt(caster: GameUnit, report: Dictionary, target: GameUnit, clicks: Array, seen: Array) -> bool:
+	SoloHarness.instant(_main, true)
+	_main.seed_tray_rng(CAST_SEED)
+	var rolls := [0]
+	var on_roll := func(_total: int) -> void:
+		rolls[0] += 1
+		if rolls[0] == 2:
+			SoloHarness.instant(_main, false)
+	_main.dice_roller_control.roll_finnished.connect(on_roll)
+	_feed_clicks(target, clicks, seen, true)
+	var took: bool = await CoreActivation.run_casts(_main, caster, report)
+	if _main.dice_roller_control.roll_finnished.is_connected(on_roll):
+		_main.dice_roller_control.roll_finnished.disconnect(on_roll)
+	SoloHarness.instant(_main, false)
+	return took
+
+
 ## D-PAR1: `CoreActivation.run_casts` opens `wound_alloc:<caster>:<target>:cast:0` for a local human Tough(3) defender,
 ## previews clicks without wounding, and lands the owner's chosen slots instead of the automatic slot-0 order.
 func test_cast_wound_alloc_opens_in_run_casts_for_local_human_defender(timeout := 120000) -> void:
@@ -500,19 +523,19 @@ func test_cast_wound_alloc_opens_in_run_casts_for_local_human_defender(timeout :
 			["wound_alloc:%s:%s:cast:0" % [caster.unit_id, wall.unit_id]])
 	caster.casts_current = 3
 	caster.spend_caster_points(1)
-	_main.seed_tray_rng(1)
 	var seen: Array = []
-	_feed_clicks(wall, [2, 2, 2, -1], seen)
-	var took: bool = await CoreActivation.run_casts(_main, caster, report)
+	var took: bool = await _run_casts_seeded_prompt(caster, report, wall, [2, 2, 2, -1], seen)
 	assert_bool(took).override_failure_message("run_casts did not take the cast").is_true()
 	assert_int(seen.size()).override_failure_message(
-		"local human defender was not prompted for cast wound_alloc: %s" % str(seen)).is_greater_equal(3)
+		"local human defender was not prompted for 3 cast wounds: %s" % str(seen)).is_equal(3)
 	for st in seen:
 		assert_array(st).override_failure_message("preview wounded a model early: %s" % str(seen)).is_equal([3, 3, 3])
 	assert_bool((wall.models[2] as ModelInstance).is_alive).override_failure_message(
 		"owner-chosen slot 2 should die first; alive=%s wounds=%s" % [str(_alive(wall)), str(_wounds(wall))]).is_false()
 	assert_bool((wall.models[0] as ModelInstance).is_alive).override_failure_message(
 		"slot 0 should survive when owner puts wounds on slot 2").is_true()
+	assert_array(_wounds(wall)).override_failure_message(
+		"only slot 2 should take the 3 failed saves: %s" % str(_wounds(wall))).is_equal([3, 3])
 
 
 ## D-PAR1: `CoreActivation.run_ai` with `cast_door` opens BOTH `wound_alloc:<caster>:<target>:cast:0` (spell) AND
@@ -535,7 +558,8 @@ func test_cast_and_volley_in_run_ai_open_both_wound_allocs_with_separate_unsaved
 	var h: int = CoreActivation.capture(_main)
 	assert_int(h).is_greater(0)
 	caster.spend_caster_points(1)
-	_main.seed_tray_rng(1)
+	SoloHarness.instant(_main, true)   # defender is remote (GUEST_PEER: 1), so batch mode keeps AI rolls 100% deterministic
+	_main.seed_tray_rng(CAST_SEED)
 	var out := {}
 	var run := func() -> void:
 		out["r"] = await CoreActivation.run_ai(_main, caster, report, wall, h, shots, true)
@@ -605,13 +629,13 @@ func test_cast_wound_alloc_mixed_loadout_probes_and_off_switch_guard(timeout := 
 	var report := _cast_report(caster, PSYCHIC_BLAST, [squad])
 	caster.casts_current = 3
 	caster.spend_caster_points(1)
-	_main.seed_tray_rng(1)
 	var seen: Array = []
-	_feed_clicks(squad, [7, -1], seen)
-	assert_bool(await CoreActivation.run_casts(_main, caster, report)).is_true()
-	assert_int(seen.size()).override_failure_message("mixed-loadout defender was not prompted").is_greater_equal(1)
+	assert_bool(await _run_casts_seeded_prompt(caster, report, squad, [7, -1], seen)).is_true()
+	assert_int(seen.size()).override_failure_message("mixed-loadout defender was not prompted: %s" % str(seen)).is_equal(2)
 	assert_bool((squad.models[7] as ModelInstance).is_alive).override_failure_message(
 		"owner-chosen mixed model 7 should die first").is_false()
+	assert_int(squad.get_alive_count()).override_failure_message(
+		"3 failed saves should remove 3 of 8 models").is_equal(5)
 	# Switch OFF: #172 guard defers damage casts at a human defender whose choice matters across probe_casts, run_casts, run_ai.
 	CoreActivation._choice_on = {"takedown_model": false, "wound_alloc": false, "interference": true, "strike_back": true}
 	assert_array(CoreActivation.pending_choices(_main, caster, multi_t)).is_empty()

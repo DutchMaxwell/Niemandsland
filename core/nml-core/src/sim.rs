@@ -12393,8 +12393,10 @@ fn resolve_with(
     let beats = !dice.as_ref().is_some_and(|(tray, _)| tray.paid_beats()) && !fell;
     let cast_wounds_before_su = wounds_left(&next, si);
     let cast_wounds_before_tu = ci.map_or(0, |t| wounds_left(&next, t));
+    // `Input::Casts`: the activation's casts alone stop right after this slot, the table runs the rest (no `finish_activation`).
+    let casts_only = dice.as_ref().is_some_and(|(tray, _)| tray.casts_only());
     // CC-5a: casts offered on a supplied tray are the tray path's own (`tray_cast`); the expectation model never runs beside them.
-    if seams.cast && beats && dice.as_ref().is_none_or(|(tray, _)| tray.casts().is_empty()) {
+    if seams.cast && beats && !casts_only && dice.as_ref().is_none_or(|(tray, _)| tray.casts().is_empty()) {
         let row: Vec<bool> = match cast_los {
             Some(r) => r.to_vec(),
             None => (0..next.units()).map(|j| los_clear(&next, si, j)).collect(),
@@ -12403,8 +12405,6 @@ fn resolve_with(
     }
     // CC-5b/7a/8b: the casts offered on the tray, in plan order; their wounds (CC-6) join the melee tally like the expectation cast's.
     // Activating unit wiped by Dangerous or by its own cast ends the activation here (main.gd:1290-1301); host dead + hero alive goes on.
-    // `Input::Casts`: the activation's casts alone stop right after this slot, the table runs the rest (no `finish_activation`).
-    let casts_only = dice.as_ref().is_some_and(|(tray, _)| tray.casts_only());
     if let Some((tray, shot)) = dice.as_mut() {
         let casts = if fell { Vec::new() } else { tray.casts().to_vec() };
         if !casts.is_empty() {
