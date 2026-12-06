@@ -1544,29 +1544,16 @@ pub(crate) fn tray_reanimation(
         say_rule(tray, "reanimation", side, || line.clone());
         shot.log.push(line);
     };
-    let mut members: Vec<usize> = vec![si];
-    if seams.hero_attach {
-        members.extend(next.attached[si].iter().copied());
-    }
+    let (mut members, missing, bar) = reanimation_gate(statics, next, si, seams);
     if spot_rule {
-        // EPOCH_96_PARITY_BATCH (REVIVE-MEMBERS, lead ruling): the rule fires only for a unit where ALL models carry it, and a
-        // joined hero is part of the unit - a standing joined hero without it means no roll for the whole chain.
-        let (has, standing) = (|u: usize| statics[next.roster.profile[u]].reanimation.is_some(), |u: usize| !next.positions[u].is_empty());
-        if !members.iter().any(|&u| next.profile(u).wounds_max.iter().sum::<i64>() > next.wounds[u].iter().sum::<i64>()) {
+        if !missing {
             return; // nothing to restore: no roll and no line, on both sides
         }
-        if members.iter().any(|&u| standing(u) && !has(u)) {
-            say(tray, shot, format!("Reanimation: {owner} does not reanimate — a joined model lacks the rule"));
+        if let Some(line) = bar {
+            say(tray, shot, line);
             return;
         }
-        // Lead ruling "Aura bearer dead": the Aura gives Reanimation to "this model and its unit" - with every bearer fallen the
-        // chain no longer has it (the table's `reanimation_members` ends the Aura the same way).
-        let aura = |u: usize| next.profile(u).special_rules.iter().chain(&next.profile(u).item_grants).any(|r| r.trim() == "Reanimation Aura");
-        if members.iter().any(|&u| aura(u)) && !members.iter().any(|&u| aura(u) && standing(u)) {
-            say(tray, shot, format!("Reanimation: {owner} does not reanimate — the Reanimation Aura bearer has fallen"));
-            return;
-        }
-        members.retain(|&u| has(u)); // a fallen joined hero without the rule is not in the pool
+        members.retain(|&u| statics[next.roster.profile[u]].reanimation.is_some()); // a fallen joined hero without the rule is not in the pool
     }
     // The pool — WOUND CURRENCY, per member of the carrying chain.
     let (mut gaps, mut dead) = (Vec::new(), Vec::new());
@@ -1688,6 +1675,31 @@ pub(crate) fn tray_reanimation(
         left -= if spot_rule { 0 } else { back };
         say(tray, shot, format!("Reanimation: 1 model restored ({back} wound(s) back)"));
     }
+}
+
+/// The Reanimation chain of `si` (the host, then its joined heroes when heroes join), whether any of it lacks a model or a wound,
+/// and why it does not reanimate although the host carries the rule (`None`: it may). EPOCH_96_PARITY_BATCH (REVIVE-MEMBERS, lead
+/// ruling): the rule fires only for a unit where ALL models carry it, and a joined hero is part of the unit - a standing joined hero
+/// without it means no roll for the whole chain. Lead ruling "Aura bearer dead": the Aura gives Reanimation to "this model and its
+/// unit" - with every bearer fallen the chain no longer has it (the table's `reanimation_members` ends the Aura the same way).
+/// Shared by `tray_reanimation` and the activation start alone (`activation::step_activation`, `Input::Start`).
+pub(crate) fn reanimation_gate(statics: &[UnitStatic], next: &State, si: usize, seams: Seams) -> (Vec<usize>, bool, Option<String>) {
+    let mut members: Vec<usize> = vec![si];
+    if seams.hero_attach {
+        members.extend(next.attached[si].iter().copied());
+    }
+    let owner = &statics[next.roster.profile[si]].name;
+    let (has, standing) = (|u: usize| statics[next.roster.profile[u]].reanimation.is_some(), |u: usize| !next.positions[u].is_empty());
+    let missing = members.iter().any(|&u| next.profile(u).wounds_max.iter().sum::<i64>() > next.wounds[u].iter().sum::<i64>());
+    let aura = |u: usize| next.profile(u).special_rules.iter().chain(&next.profile(u).item_grants).any(|r| r.trim() == "Reanimation Aura");
+    let bar = if members.iter().any(|&u| standing(u) && !has(u)) {
+        Some(format!("Reanimation: {owner} does not reanimate — a joined model lacks the rule"))
+    } else if members.iter().any(|&u| aura(u)) && !members.iter().any(|&u| aura(u) && standing(u)) {
+        Some(format!("Reanimation: {owner} does not reanimate — the Reanimation Aura bearer has fallen"))
+    } else {
+        None
+    };
+    (members, missing, bar)
 }
 
 /// REVIVE SPOT (`EPOCH_96_PARITY_BATCH`), the table's ring (`_solo_reanimation_spot` without the "where it fell" spot): per

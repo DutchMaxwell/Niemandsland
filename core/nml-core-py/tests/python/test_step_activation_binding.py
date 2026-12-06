@@ -148,3 +148,65 @@ def test_check_rest_reads_the_recorded_board_clean_and_a_planted_overlap_illegal
     assert overlap and overlap[0]["unit"] == unit and overlap[0]["model"] == 0 and overlap[0]["other"] == target, planted
     with pytest.raises(Exception, match="unknown unit"):
         core.check_rest(core.state_of(source["state"]), ["no such unit"])
+
+
+def test_the_activation_start_alone_goes_through_the_python_binding():
+    """`{"t": "start"}`: the activation start alone, right after `begin`. A unit without Reanimation is done at once with the
+    start's answer shape (what it restored, `revived` / `healed`, and no delta row); a misplaced or doubled start, and an action
+    after it, are the core's refusals at their index, never "not understood"."""
+    import nml_core
+
+    source = json.loads(SOURCE.read_text())
+    record = json.loads(RECORD.read_text())
+    unit = record["unit"]
+    core = nml_core.load(str(REPO))
+    core.set_header(source["header"])
+    state = core.state_of(source["state"])
+
+    done = core.step_activation(state, unit, [{"t": "begin"}, {"t": "start"}], False)
+    assert {k: v for k, v in done.items() if k != "state"} == {
+        "step": "done", "lines": [], "landings": [], "delta": [], "revived": [], "healed": [], "illegal": []}
+
+    def refused(transcript):
+        answer = core.step_activation(state, unit, transcript, False)
+        return answer["step"], answer["index"], answer["reason"]
+
+    assert refused([{"t": "begin"}, {"t": "start"}, {"t": "start"}]) == (
+        "refused", 2, "the activation start alone is asked right after the start")
+    assert refused([{"t": "begin"}, {"t": "start"}, {"t": "intent", "kind": 0}]) == (
+        "refused", 2, "the activation start alone takes only dice and choices")
+    assert refused([{"t": "begin"}, {"t": "paid", "start": True}, {"t": "start"}])[:2] == ("refused", 2)
+
+
+def test_a_reanimation_start_asks_its_pool_and_lists_the_revived_model():
+    """The recorded unit and its joined hero given Reanimation (the profile and the state's own `prof` block, in a faction whose
+    rule entry carries it), one model fallen: the start asks one roll of kind `reanimation` (1 die at the rule's 5+), and a 6
+    stands the model back up: one `revived` entry with its unit, wounds and spot, no `healed` entry, no delta row."""
+    import nml_core
+
+    source = json.loads(SOURCE.read_text())
+    record = json.loads(RECORD.read_text())
+    unit = record["unit"]
+    hero = source["state"]["units"][unit]["attached"][0]
+    for key in (unit, hero):
+        source["header"]["profiles"][key]["special_rules"].append("Reanimation")
+        source["header"]["profiles"][key]["faction_folder"] = "robot_legions"
+        source["state"]["units"][key]["prof"]["special_rules"].append("Reanimation")
+    carrier = source["state"]["units"][unit]
+    for field in ("positions", "radii", "wounds", "kits"):
+        carrier[field] = carrier[field][:-1]
+    carrier["alive"] = len(carrier["positions"])
+    core = nml_core.load(str(REPO))
+    core.set_header(source["header"])
+    state = core.state_of(source["state"])
+    start = [{"t": "begin"}, {"t": "start"}]
+
+    asked = core.step_activation(state, unit, start, False)
+    assert (asked["step"], asked["kind"], asked["count"], asked["target"], asked["owner_key"]) == (
+        "need_roll", "reanimation", 1, 5, unit), asked
+
+    done = core.step_activation(state, unit, start + [{"t": "faces", "faces": [6]}], False)
+    assert (done["step"], done["delta"], done["healed"]) == ("done", [], []), done
+    assert [(r["unit"], r["wounds"]) for r in done["revived"]] == [(unit, 1)], done["revived"]
+    assert len(done["revived"][0]["at"]) == 3
+    assert done["state"].plain()["units"][unit]["alive"] == carrier["alive"] + 1

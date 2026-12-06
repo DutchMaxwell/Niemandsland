@@ -11,10 +11,15 @@ extends GdUnitTestSuite
 const ACTIVATION := "res://scripts/solo/core_activation.gd"
 const SLICE := "res://scripts/solo/core_slice.gd"
 const MAIN := "res://scripts/main.gd"
+const CONTROLLER := "res://scripts/solo/solo_controller.gd"
+const GRADE := "res://scripts/solo/solo_grade.gd"
 const PARITY_MELEE := "res://test/parity/parity_table_melee.gd"
 
 ## name / retire = the step that removes the fact / file / header = the top-level `func` line whose body is searched
 ## ("" = the whole file) / needles = every one must be present.
+## The loop the player's boost and the AI's interference both run in `_run_human_cast`: each drawn token is spent.
+const _PAYER_SPENDS := "\n\t\t\t\tvar dd := d as Dictionary\n\t\t\t\tvar payer := dd[\"unit\"] as GameUnit" \
+	+ "\n\t\t\t\tfor i in range(int(dd[\"tokens\"])):\n\t\t\t\t\tpayer.spend_caster_points(1)"
 const BLOCKERS: Array[Dictionary] = [
 	{"name": "kill switch CoreActivation.enabled", "retire": "P4.D-41/-43", "file": ACTIVATION,
 		"header": "static func enabled() -> bool:", "needles": ["NML_ONE_CORE_ACTIVATION"]},
@@ -25,6 +30,31 @@ const BLOCKERS: Array[Dictionary] = [
 		"header": "static func refusals(", "needles": ["not gu.source_data is OPRApiClient.OPRUnit"]},
 	{"name": "parity_table_melee.gd drives the melee resolver", "retire": "P4.D-49", "file": PARITY_MELEE, "header": "",
 		"needles": ["main._run_ai_melee("]},
+	# The move family (OpenSpec change one-core-move): NACHTMAHR's decisions and moves that still run in GDScript. Each
+	# needle is the call its step removes, with the guard that makes it live where a guard decides, never a bare name.
+	{"name": "a move the core declines falls back to MovementPlanner.plan_unit_step", "retire": "one-core-move MV-11",
+		"file": CONTROLLER, "header": "func _core_move_plan(",
+		"needles": ["if seam.is_empty() or _move_check_on():\n\t\tvar planned: Array = MovementPlanner.plan_unit_step("]},
+	{"name": "an AI move toward a goal runs the GDScript move executor", "retire": "one-core-move MV-11",
+		"file": CONTROLLER, "header": "func _move_toward(",
+		"needles": ["return _execute_move(unit, _clamp_to_bounds(goal_world), inches, allow_contact, charge_target)"]},
+	{"name": "a pick the core search does not use runs the GDScript search",
+		"retire": "one-core-move MV-12 (MV-8 narrows the guard to research presets)", "file": CONTROLLER,
+		"header": "func _planner_pick_unit(", "needles": ["if not bool(pick.get(\"used\", false)):\n\t\tvar _ph_gd := 0"
+			+ "\n\t\tif act_wall_enabled():\n\t\t\t_ph_gd = _phase_enter()\n\t\tpick = AiPlanner.plan_with_rollout(state, me)"]},
+	{"name": "every grade but Albtraum plays the decision tree", "retire": "one-core-move MV-15 / MV-16 (open question Q1)",
+		"file": GRADE, "header": "static func preset_for(",
+		"needles": ["return SoloDifficulty.preset_for_nachtmahr(core_up, brain_up) if p == \"nachtmahr\" else p"]},
+	# The charge declaration gate (charge_illegal_why and the AI charge gate) calls charge_path_probe, which runs the
+	# GDScript corridor probe, and that probe plans the corridor with the GDScript planner: MV-11 cannot delete _plan_move
+	# while either holds. Two rows, so rerouting the gate (MV-9b) cannot leave the probe's row green with its fact gone.
+	{"name": "the GDScript corridor probe plans the charge corridor with _plan_move", "retire": "one-core-move MV-9c",
+		"file": CONTROLLER, "header": "func _charge_path_probe_impl(",
+		"needles": ["var planned := _plan_move(unit, models, positions, goal, band_in, true,",
+			"planned = _plan_move(unit, models, positions, goal, effective_band, true,"]},
+	{"name": "the charge declaration gate runs the GDScript corridor probe", "retire": "one-core-move MV-9b",
+		"file": CONTROLLER, "header": "func charge_path_probe(",
+		"needles": ["var result := _charge_path_probe_impl(unit, target, band_in)"]},
 	# PLAN H (H-4): the facts the table-remains plan retires.
 	{"name": "the table's Mend/Breath beats run only as the core's fallback (the else branch of the beats guard)", "retire": "P4.D-41 / H-5..H-9", "file": MAIN,
 		"header": "func _solo_activate_one_ai_body(", "needles": ["else:\n\t\tawait _solo_apply_mend(unit)\n\t\tawait _solo_apply_breath_attack(unit)"]},
@@ -32,6 +62,29 @@ const BLOCKERS: Array[Dictionary] = [
 		"header": "static func hotseat_enabled() -> bool:", "needles": ["_hotseat_env = 0 if (raw == \"0\" or raw == \"off\") else 1"]},
 	{"name": "the AI door takes a Rush only for a move-through bearer or a caster", "retire": "P4.D-41 / H-23", "file": ACTIVATION,
 		"header": "static func takes_action(", "needles": ["kind == AiDecision.Action.RUSH and (casting or moves_through(unit))"]},
+	# The cast series (OpenSpec change one-core-cast): each needle is the BEHAVIOUR its step removes (a call, a default),
+	# never a string that outlives the step, so a row cannot stay green on a leftover.
+	{"name": "the AI cast slot falls back to the table (casts the door does not take)", "retire": "one-core-cast D4", "file": MAIN,
+		"header": "func _solo_ai_casts(", "needles": ["await _solo_resolve_ai_casts(report)"]},
+	{"name": "the AI cast slot falls back to the table (casts the one call refused)", "retire": "one-core-cast D4", "file": MAIN,
+		"header": "func _solo_ai_core_call(", "needles": ["await _solo_resolve_ai_casts(report)"]},
+	# D4 may keep the wrapper and its two calls above; the table resolution inside it is what D4 deletes.
+	{"name": "the AI cast fallback resolves each cast on the table", "retire": "one-core-cast D4", "file": MAIN,
+		"header": "func _solo_resolve_ai_casts(", "needles": ["await _solo_resolve_one_cast(cast)"]},
+	{"name": "the player's cast resolves on the table", "retire": "one-core-cast D5", "file": MAIN,
+		"header": "func _run_human_cast(", "needles": ["await _solo_resolve_one_cast("]},
+	{"name": "the player's cast spends its tokens on the table (caster, boost and interference tokens)",
+		"retire": "one-core-cast D5", "file": MAIN, "header": "func _run_human_cast(",
+		"needles": ["member.spend_caster_points(threshold)", "for d in draws:" + _PAYER_SPENDS,
+			"for d in SoloController._draw_aura_tokens(ai_helpers, interference):" + _PAYER_SPENDS]},
+	{"name": "the AI cast door is OFF by default (NML_ONE_CORE_CAST=1 turns it on)", "retire": "one-core-cast C1", "file": ACTIVATION,
+		"header": "static func cast_door_enabled() -> bool:", "needles": ["_cast_env = 1 if (raw == \"1\" or raw == \"on\") else 0"]},
+	{"name": "a player's shot after a table cast is a free roll (Fire!)", "retire": "one-core-cast D5", "file": ACTIVATION,
+		"header": "static func human_shoot(", "needles": ["if refuses_after_cast(main, attacker):\n\t\treturn false"]},
+	{"name": "a player's shot after a table cast is a free roll (split fire)", "retire": "one-core-cast D5", "file": ACTIVATION,
+		"header": "static func human_shoot_split(", "needles": ["if refuses_after_cast(main, attacker):\n\t\treturn false"]},
+	{"name": "the table decides which spell records expire at the round change", "retire": "one-core-cast S1", "file": MAIN,
+		"header": "func _solo_expire_spell_tokens(", "needles": ["str((rd as Dictionary).get(\"duration\", \"\")) == \"once\""]},
 ]
 
 
@@ -79,7 +132,17 @@ func test_every_deletion_blocker_still_holds() -> void:
 func test_the_list_is_not_empty_and_names_a_step_per_row() -> void:
 	assert_int(BLOCKERS.size()).is_greater_equal(7)
 	for b in BLOCKERS:
-		assert_str(String(b["retire"])).override_failure_message("%s names no step" % b["name"]).contains("P4.D-")
+		assert_bool(_names_a_step(String(b["retire"]))).override_failure_message("%s names no step" % b["name"]).is_true()
+	# the check can fail: a change without its task label, or a label without its number, names no step
+	for bare in ["one-core-move", "one-core-move ", "one-core-move MV-", "one-core-", "retire later"]:
+		assert_bool(_names_a_step(bare)).override_failure_message("'%s' passed as a step" % bare).is_false()
+
+
+## A door-first plan step (P4.D-n), or a task of an OpenSpec change of the one core: the change, a space and its task
+## label (`one-core-move MV-9b`, `one-core-cast D4`), optionally followed by a note.
+func _names_a_step(step: String) -> bool:
+	return step.contains("P4.D-") \
+		or RegEx.create_from_string("^one-core-[a-z]+(-[a-z]+)* [A-Z]+-?[0-9]+[a-z]?( |$)").search(step) != null
 
 
 ## The checker can fail: a copy of each source without the needle (or without the function) is reported by name.
@@ -197,9 +260,9 @@ const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rule
 ## read false: the planted-fault case proves each probe can see the behaviour gone. The step that removes a behaviour flips
 ## its row in the same diff.
 const BEHAVIOURS: Array[Dictionary] = [
-	{"name": "the human activation door runs the table beats", "probe": "_probe_human_activation_door",
+	{"name": "the human activation door places Utility Buff and Precision Tag on the table", "probe": "_probe_human_activation_door",
 		"retire": "one-core-beats/human-door (a human activation the core resolved runs no table beat)",
-		"planted": ["the table heals again after the End"]},
+		"planted": ["the table places the Courage Buff after the End"]},
 	{"name": "deny group pre_attack_beat_twice", "probe": "_probe_beat_deny_group",
 		"retire": "one-core-beats/deny-lift (the beat names leave assets/solo/core_slice_deny.json)",
 		"planted": ["the AI door refuses a Reckless Piercing shooter by its name",
@@ -277,29 +340,27 @@ func _said(from: int, head: String) -> int:
 	return _main.battle_log.entries().slice(from).filter(func(e: Dictionary) -> bool: return str(e["text"]).begins_with(head)).size()
 
 
-## A Mend bearer the human slice takes, beside a Tough(6) ally with 5 wounds lost (two D3 heals cannot fill it): Start, then
-## End through the radial toggle. The core's End heals (its Mend line comes before the activation line), and then
-## `_on_solo_human_activated` heals AGAIN on the table (a second Mend line after it). Plant: the table's own once-per-activation
-## stamp `mend_round`, as if the table had already healed this round.
+## A Courage Buff bearer the human slice takes (a lifted Utility Buff name) beside a friend: Start, then End through the radial
+## toggle. The core's End resolves the activation (its Utility record stays on the core's copy), and then
+## `_on_solo_human_activated` places the buff on the table (its "Courage Buff:" line after the activation line). The beats the
+## core lands (Mend, Breath Attack, Storm Attack, Surprise Attack, Reckless Piercing) no longer run there after a core End or
+## shot: core_human_beats_door_test. Plant: the table's own once-per-activation stamp `utility_buff_round`.
 func _probe_human_activation_door(plant: bool) -> Dictionary:
 	await _table()
-	var healer := _unit(1, "Healer", 0.0, ["Mend"], "battle_brothers")
-	var ally := _unit(1, "Ally", 1.0, [], "battle_brothers", 6)
-	(ally.models[0] as ModelInstance).wounds_current = 1
+	var buffer := _unit(1, "Buffer", 0.0, ["Courage Buff"], "blessed_sisters")
+	_unit(1, "Friend", 2.0, [], "blessed_sisters")
 	_unit(2, "Foe", 30.0, [], "battle_brothers")
 	if plant:
-		healer.unit_properties["mend_round"] = _main.opr_army_manager.current_round
-	var taken: bool = CoreActivation.is_core_unit(_main, healer)
+		buffer.unit_properties["utility_buff_round"] = _main.opr_army_manager.current_round
+	var taken: bool = CoreActivation.is_core_unit(_main, buffer)
 	var from: int = _main.battle_log.entries().size()
-	var opened: bool = await E2EBoot.start_activation(_main, healer)
-	await _main.radial_menu_controller._toggle_activation({"game_unit": healer})   # End: the core resolves, then unit_activated
+	var opened: bool = await E2EBoot.start_activation(_main, buffer)
+	await _main.radial_menu_controller._toggle_activation({"game_unit": buffer})   # End: the core resolves, then unit_activated
 	await E2EBoot.settle(get_tree(), 8)
 	var at: int = from + _main.battle_log.entries().slice(from).map(func(e: Dictionary) -> String: return str(e["text"])) \
-		.find("Healer activated by P1")
-	var before := _said(from, "Mend: Healer heals") - (_said(at, "Mend: Healer heals") if at >= from else 0)
-	return {"the core takes the Mend bearer and its End ends the activation": taken and opened and healer.is_activated and at >= from,
-		"the core's End heals once": before == 1,
-		"the table heals again after the End": at >= from and _said(at, "Mend: Healer heals") == 1}
+		.find("Buffer activated by P1")
+	return {"the core takes the Courage Buff bearer and its End ends the activation": taken and opened and buffer.is_activated and at >= from,
+		"the table places the Courage Buff after the End": at >= from and _said(at, "Courage Buff: Buffer") == 1}
 
 
 ## An AI shooter carrying Reckless Piercing (aof) or Precision Shooter Buff (gf, a Utility Buff name no probe lifted) is

@@ -967,6 +967,9 @@ pub fn plain_of(cap: &Captured) -> VarDictionary {
             out.set(k, &variant_of(v));
         }
     }
+    if st.attacker != 0 {
+        out.set("attacker", st.attacker);
+    }
     if let Some(m) = &st.los_pairs {
         // Written back KEY-SORTED, the one order `state_to_plain` produces and
         // the reader above expects — the state carries it in ROSTER order.
