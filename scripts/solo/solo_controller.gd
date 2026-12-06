@@ -6688,7 +6688,7 @@ func _door_move(unit: GameUnit, goal: Vector3, inches: float, allow_contact: boo
 		move_log.call(line)
 	else:
 		board_clamp_notes.append(line)
-	print("[core] MOVE DOOR HOLD %s: %s" % [unit.get_name(), cls])
+	print("[core] MOVE DOOR HOLD %s: %s %s" % [unit.get_name(), cls, str(illegal.slice(0, 2))])
 	record_decision({"kind": "move", "unit": unit.get_name(), "rule": "D-PAR1: an illegal move of the core is not landed",
 		"candidates": [], "chosen": "hold (core refused)", "why": cls, "data": {"band_in": inches, "door": "core", "illegal": illegal}})
 	return 0
@@ -8022,7 +8022,7 @@ func _has_los(unit: GameUnit, target_unit: GameUnit) -> bool:
 
 ## Set each model node to its planned world position (Y preserved) + broadcast the batch. `models` is the
 ## node-filtered list the positions were planned from (_moving_models), so indices align 1:1.
-func _apply_model_positions(models: Array, new_positions: Array) -> void:
+func _apply_model_positions(models: Array, new_positions: Array, floors: Array = []) -> void:
 	var batch: Array = []
 	for i in range(mini(models.size(), new_positions.size())):
 		var node := (models[i] as ModelInstance).node
@@ -8032,6 +8032,8 @@ func _apply_model_positions(models: Array, new_positions: Array) -> void:
 		# Y is preserved unless climbing is wired: then the AI settles on the surface like the drop probe.
 		var ny: float = surface_y_provider.call(Vector2(np.x, np.z)) if surface_y_provider.is_valid() \
 				and climb_on() else node.global_position.y
+		if i < floors.size():   # the move door: the tier the core climbed onto (a generated board's heights are the core's)
+			ny = maxf(ny, float(floors[i]))
 		node.global_position = Vector3(np.x, ny, np.z)
 		if node.has_meta("network_id"):
 			batch.append(node.get_meta("network_id"))

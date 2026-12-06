@@ -81,6 +81,7 @@ fn answer(state: &State, t: &Terrain, land: &Landing) -> VarDictionary {
     let mut units = VarDictionary::new();
     let mut trails = VarArray::new();
     let mut ids = VarArray::new();
+    let mut heights = PackedFloat32Array::new();
     for (i, (m, p)) in land.movers.iter().zip(&land.end).enumerate() {
         let key = state.key(m.unit);
         let end = Vector3::new(p[0], p[1], p[2]);
@@ -98,11 +99,14 @@ fn answer(state: &State, t: &Terrain, land: &Landing) -> VarDictionary {
         }
         trails.push(&path.to_variant());
         ids.push(&GString::from(&format!("{key}:{}", m.model)).to_variant());
+        // The tier a model climbed onto (a generated board's heights live in the core's terrain, not the overlay's).
+        heights.push((t.tier_in_at(f64::from(p[0]) / IN2M, f64::from(p[2]) / IN2M) * IN2M) as f32);
     }
     let mut d = VarDictionary::new();
     d.set("units", &units);
     d.set("trails", &trails);
     d.set("model_ids", &ids);
+    d.set("heights", &heights);
     d.set("budget_in", land.budget_in);
     d.set("arc_in", land.arc_in);
     d.set("climb_in", land.climb_in);

@@ -2987,7 +2987,7 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 	sc.last_move_paths = []
 	if not moved:   # the table's early-out: no state write, no broadcast, no test
 		return r
-	sc._apply_model_positions(models, ends)
+	sc._apply_model_positions(models, ends, Array(r["heights"]))
 	for i in models.size():
 		sc.last_move_paths.append({"model": models[i], "path": Array(r["trails"][i]), "end": ends[i],
 			"radius_m": SoloController.model_base_radius_m(models[i])})
