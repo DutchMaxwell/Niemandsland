@@ -7,7 +7,6 @@ extends GdUnitTestSuite
 func test_registry_has_eleven_lessons() -> void:
 	var chapters := Spielschule.chapters()
 	assert_int(chapters.size()).is_equal(11)
-	assert_int(Spielschule.lesson_ids().size()).is_equal(11)
 	# The spell lesson now sits between terrain (S-08) and objectives (S-09), printed-rulebook order.
 	assert_array(Spielschule.ids()).is_equal(["S-01", "S-02", "S-03", "S-04", "S-05", "S-06", "S-07",
 		"S-08", "S-SPELL", "S-09", "S-10"])

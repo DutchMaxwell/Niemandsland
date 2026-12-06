@@ -465,7 +465,7 @@ func _add_band(root: Node3D, props: Dictionary, dist_inches: int, base_color: Co
 
 	var ring := MeshInstance3D.new()
 	ring.name = "%sRing" % tag.replace("/", "")
-	ring.mesh = _make_flat_ring_mesh(inner, outer, RING_SEGMENTS)
+	ring.mesh = make_flat_ring_mesh(inner, outer, RING_SEGMENTS)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -502,7 +502,7 @@ func _props_of(model_node: Node3D) -> Dictionary:
 		return {}
 	# Anchor the bands to the model's ACTUAL base: a per-model Tough upgrade enlarges it (the mesh
 	# stays natural-sized, but the base — and so the measuring edge — grows).
-	var effective := OPRArmyManager.effective_base_props(game_unit.unit_properties, _model_tough_of(model_node))
+	var effective := OPRArmyManager.effective_base_props(game_unit.unit_properties, model_tough_of(model_node))
 	# Fold in aura-granted movement rules from the rest of the combined unit, so a hero's "Swift
 	# Aura" (which grants Swift to the whole unit) affects every model's reach — not just the
 	# hero's (#79 aura). effective_base_props already duplicated the dict, so this is non-mutating.
@@ -577,8 +577,8 @@ static func _has_aura_rule(rules: Array) -> bool:
 
 
 ## The per-model Tough value (drives the enlarged base), 0 if none.
-func _model_tough_of(model_node: Node3D) -> int:
-	if model_node.has_meta("model_instance"):
+static func model_tough_of(model_node: Node3D) -> int:
+	if model_node and model_node.has_meta("model_instance"):
 		var m = model_node.get_meta("model_instance")
 		if m is ModelInstance and m.properties != null:
 			return int(m.properties.get("tough", 0))
@@ -586,7 +586,7 @@ func _model_tough_of(model_node: Node3D) -> int:
 
 
 ## Flat ring (annulus) mesh in the XZ plane between inner and outer radius.
-func _make_flat_ring_mesh(inner: float, outer: float, segments: int) -> ArrayMesh:
+static func make_flat_ring_mesh(inner: float, outer: float, segments: int) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in range(segments):

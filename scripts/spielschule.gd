@@ -68,14 +68,6 @@ static func chapter(id: String) -> Dictionary:
 	return {}
 
 
-## The ids of the PLAYABLE chapters (the eleven curriculum lessons).
-static func lesson_ids() -> Array[String]:
-	var out: Array[String] = []
-	for c in chapters():
-		out.append(String(c.get("id", "")))
-	return out
-
-
 ## Whether a chapter can be PLAYED now: its bundled scenario file actually exists. Reads the real
 ## filesystem (res:// resolves in editor/source AND in an exported .pck), so a chapter whose
 ## scenario has not been authored yet stays disabled ("scenario coming soon") in the picker.
