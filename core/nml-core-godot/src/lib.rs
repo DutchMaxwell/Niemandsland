@@ -501,9 +501,10 @@ impl NmlCore {
     #[func]
     fn round_end(&mut self, h: i64, words: VarDictionary) -> VarDictionary {
         let Some((mut cap, statics)) = self.copy_of(h) else { return roundcall::refused("unknown handle") };
-        match roundcall::words_of(&words).and_then(|w| nml_core::round::end_round(&mut cap.state, &w)) {
-            Ok(lines) => {
-                let mut out = roundcall::end_of(&cap.state, &lines);
+        match roundcall::words_of(&words) {
+            Ok(w) => {
+                let res = nml_core::round::end_round_full(&mut cap.state, &w);
+                let mut out = roundcall::end_of(&cap.state, &res);
                 out.set("handle", self.push(Slot { cap, statics }));
                 out
             }
@@ -512,6 +513,17 @@ impl NmlCore {
                 roundcall::refused(reason)
             }
         }
+    }
+
+    /// Referee end-of-game verdict ("p1" / "p2" / "draw") for handle `h` (0 = pure `args` verdict).
+    #[func]
+    fn mission_winner(&mut self, h: i64, args: VarDictionary) -> GString {
+        if h == 0 {
+            return GString::from(roundcall::mission_winner_of(None, &args));
+        }
+        let Some(i) = self.index(h) else { return GString::new() };
+        let st = &self.slab[i].as_ref().unwrap().cap.state;
+        GString::from(roundcall::mission_winner_of(Some(st), &args))
     }
 
     /// One-core P3 (N3 b): the round begin on handle `h` (`nml_core::round::begin_round`). `finished_first` = the side

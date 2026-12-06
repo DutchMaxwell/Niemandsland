@@ -1,12 +1,12 @@
-//! One-core P3 (N3 b): the round end and the round begin of a plain game in the table's wording. Plain missions only
-//! (O7): a mission with markers (relics, destructible or secret markers) stays table code until its family moves.
+//! Round end and round begin in the table's wording: seize, secret reveals, relic pickups,
+//! destructible markers, round/end VP, and next-round opener.
 
 use std::rc::Rc;
 
 use serde_json::{json, Value};
 
 use crate::logline::{Category, LogLine};
-use crate::mission::{playout_seize, vp_of, vp_score_end, vp_score_round};
+use crate::mission::{apply_carry_step, apply_destroy_step, apply_reveal_step, playout_seize, vp_of, vp_score_end, vp_score_round};
 use crate::rollout::cross_round;
 use crate::score::control_gap_in;
 use crate::state::State;
@@ -52,23 +52,48 @@ fn lock_reasons(state: &State, i: usize, words: &RoundWords) -> String {
     out.join("; ")
 }
 
-/// The table's round end, `_solo_auto_seize` + `_solo_book_mission_vp` (main.gd), for a plain mission: the seize of
-/// `imagined_round_end` from the final positions (its carry and destroy steps need markers), one line per objective
-/// whose owner changed (with the lock reason of a unit near it that arrived this round), one line per other objective
-/// with such a unit, then the round's VP when the mission scores per round - with the game-end bonus after the
-/// last round, as `_solo_book_mission_vp(final)` books it. Writes the owners into `state.objectives` and the ledger
-/// into `state.vp` / `state.vp_memo`. `Err` = refused, nothing written: a mission with markers is not ported (O7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RevealOut { pub index: usize, pub secret: String, pub unit_id: String }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CarryOut { pub index: usize, pub unit_id: String }
+#[derive(Debug, Default)]
+pub struct RoundEndOut { pub lines: Vec<LogLine>, pub reveals: Vec<RevealOut>, pub carried: Vec<CarryOut>, pub owners: Vec<i64> }
+
+/// The table's round end (`_solo_auto_seize` + `_solo_book_mission_vp`): seize, secret reveals,
+/// relic pickups, seize/lock lines, destructible markers, and round/end VP.
 pub fn end_round(state: &mut State, words: &RoundWords) -> Result<Vec<LogLine>, &'static str> {
-    if !state.markers_meta.is_empty() {
-        return Err("unported: mission markers");
-    }
+    Ok(end_round_full(state, words).lines)
+}
+
+pub fn end_round_full(state: &mut State, words: &RoundWords) -> RoundEndOut {
     let before: Vec<i64> = state.objectives.iter().map(|o| o.owner).collect();
     let mut owners = before.clone();
     playout_seize(state, &mut owners);
+    let (mut lines, mut reveals, mut carried, mut hidden) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    if !state.markers_meta.is_empty() {
+        let (revs, _) = apply_reveal_step(&[], state, &mut owners, None);
+        for ev in revs {
+            let kind = if ev.secret.is_empty() { "empty".to_string() } else { ev.secret.to_uppercase() };
+            lines.push(general("secret_reveal", format!("Secret marker {} revealed by {}: {kind}", ev.index + 1, state.profile(ev.unit).name)));
+            if ev.secret != "relic" {
+                hidden.push(ev.index);
+                if ev.index < state.objectives.len() { state.objectives[ev.index].owner = 0; }
+            }
+            reveals.push(RevealOut { index: ev.index, secret: ev.secret, unit_id: state.key(ev.unit).to_string() });
+        }
+        let c_before: Vec<i64> = state.markers_meta.iter().map(|m| m.carried_by).collect();
+        apply_carry_step(state, &owners);
+        for (i, mk) in state.markers_meta.iter().enumerate() {
+            if c_before[i] < 0 && mk.carried_by >= 0 {
+                let k = mk.carried_by as usize;
+                lines.push(general("relic_carry", format!("Relic picked up by {}", state.profile(k).name)));
+                carried.push(CarryOut { index: i, unit_id: state.key(k).to_string() });
+            }
+        }
+    }
     let near: Vec<String> = (0..owners.len()).map(|i| lock_reasons(state, i, words)).collect();
-    let mut lines = Vec::new();
     for (i, (&was, &now)) in before.iter().zip(&owners).enumerate() {
-        if now == was {
+        if now == was || hidden.contains(&i) {
             continue;
         }
         let why = if near[i].is_empty() { String::new() } else { format!(" — {}", near[i]) };
@@ -79,8 +104,19 @@ pub fn end_round(state: &mut State, words: &RoundWords) -> Result<Vec<LogLine>, 
         };
         lines.push(general("objective_seize", text));
     }
-    for (i, why) in near.iter().enumerate().filter(|(i, why)| !why.is_empty() && before[*i] == owners[*i]) {
+    for (i, why) in near.iter().enumerate().filter(|(i, why)| !why.is_empty() && (before[*i] == owners[*i] || hidden.contains(i))) {
         lines.push(general("objective_seize", format!("Objective {}: {why}", i + 1)));
+    }
+    let seize_owners = owners.clone();
+    if !state.markers_meta.is_empty() {
+        let d_before: Vec<bool> = state.markers_meta.iter().map(|m| m.destroyed).collect();
+        apply_destroy_step(&mut state.markers_meta, &mut owners, &mut state.destroy_seq);
+        for (i, mk) in state.markers_meta.iter().enumerate() {
+            if !d_before[i] && mk.destroyed {
+                lines.push(general("mission_destroy", format!("Mission marker of P{} DESTROYED by P{} (round {})",
+                    mk.owned_by, seize_owners.get(i).copied().unwrap_or(0), state.round)));
+            }
+        }
     }
     if &*state.scoring == "round_vp" {
         let mut vp = vp_of(state.vp.as_deref());
@@ -95,7 +131,7 @@ pub fn end_round(state: &mut State, words: &RoundWords) -> Result<Vec<LogLine>, 
         let text = format!("Mission VP after round {}: P1 {} — P2 {}", state.round, vp[0], vp[1]);
         lines.push(general("mission_vp", text));
     }
-    Ok(lines)
+    RoundEndOut { lines, reveals, carried, owners: seize_owners }
 }
 
 /// The table's round begin (`_solo_end_round` after `advance_round()`, main.gd): `cross_round` - the next round, every
@@ -113,9 +149,13 @@ pub fn begin_round(statics: &[UnitStatic], state: &mut State, finished_first: Op
 }
 
 #[cfg(test)]
+#[path = "tests/round_markers.rs"]
+mod marker_tests;
+
+#[cfg(test)]
 mod tests {
     use super::{begin_round, end_round, RoundWords};
-    use crate::state::{Marker, Objective, State};
+    use crate::state::{Objective, State};
     use crate::unit::UnitStatic;
     use crate::IN2M;
     use serde_json::json;
@@ -147,16 +187,12 @@ mod tests {
     }
 
     /// The last round: objective 2 at 5.5" has ah and bh within 3" (contested, side 2 loses it), and the game-end
-    /// majority bonus goes to side 1 on top of its round VP. A mission with a marker is refused and left as it was.
+    /// majority bonus goes to side 1 on top of its round VP.
     #[test]
-    fn the_last_round_pays_the_end_bonus_and_a_marker_mission_is_refused() {
+    fn the_last_round_pays_the_end_bonus() {
         let (owners, text) = run(&mut board(4, 5.5, 2));
         assert_eq!(owners, [1, 0]);
         assert_eq!(text, ["Objective 1 seized by P1 (Alpha)", "Objective 2 contested — goes neutral", "Mission VP after round 4: P1 4 — P2 3"]);
-        let mut st = board(2, 30.0, 0);
-        st.markers_meta.push(serde_json::from_str::<Marker>("{}").unwrap());
-        assert_eq!(end_round(&mut st, &RoundWords::default()), Err("unported: mission markers"));
-        assert_eq!((st.objectives[0].owner, st.vp.as_deref()), (0, Some(&json!([2, 3]))));
     }
 
     /// A unit that arrived this round cannot seize or contest, and the lines say why: ah (placed by Spawn) stands near

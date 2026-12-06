@@ -3,9 +3,9 @@
 use crate::{actcall, plain};
 use godot::prelude::*;
 use nml_core::logline::LogLine;
-use nml_core::mission::vp_of;
-use nml_core::round::RoundWords;
-use nml_core::state::State;
+use nml_core::mission::{mission_winner, role_winner, vp_of};
+use nml_core::round::{RoundEndOut, RoundWords};
+use nml_core::state::{Marker, State};
 
 /// `{"labels": {player id: label}, "cite": String, "placed_by": {unit key: rule}}`. An absent key reads empty; a key of
 /// another shape is refused (`Err`), never read as empty.
@@ -22,16 +22,69 @@ pub fn words_of(d: &VarDictionary) -> Result<RoundWords, &'static str> {
     Ok(w)
 }
 
-/// The round end's answer: every objective's owner, the VP ledger (`[0, 0]` without one) and its memo, the lines.
-pub fn end_of(state: &State, lines: &[LogLine]) -> VarDictionary {
+/// The round end's answer: objective owners, VP ledger and memo, lines, plus marker updates/events.
+pub fn end_of(state: &State, res: &RoundEndOut) -> VarDictionary {
     let mut out = VarDictionary::new();
-    let owners: VarArray = state.objectives.iter().map(|o| o.owner.to_variant()).collect();
+    let owners: VarArray = res.owners.iter().map(|o| o.to_variant()).collect();
     let vp = vp_of(state.vp.as_deref());
     out.set("owners", &owners);
     out.set("vp", &varray![vp[0], vp[1]]);
     out.set("vp_memo", &state.vp_memo.as_deref().map_or_else(|| VarDictionary::new().to_variant(), plain::variant_of));
-    out.set("lines", &actcall::lines_of(lines));
+    out.set("lines", &actcall::lines_of(&res.lines));
+    let mut markers = VarArray::new();
+    for mk in &state.markers_meta {
+        let mut d = VarDictionary::new();
+        d.set("revealed", mk.revealed); d.set("destroyed", mk.destroyed); d.set("destroyed_seq", mk.destroyed_seq);
+        d.set("carried_by", if mk.carried_by >= 0 { state.key(mk.carried_by as usize) } else { "" });
+        markers.push(&d.to_variant());
+    }
+    out.set("markers", &markers);
+    let seq: VarArray = state.destroy_seq.iter().map(|n| n.to_variant()).collect();
+    out.set("destroy_seq", &seq);
+    let mut reveals = VarArray::new();
+    for r in &res.reveals {
+        let mut d = VarDictionary::new();
+        d.set("index", r.index as i64); d.set("secret", r.secret.as_str()); d.set("unit_id", r.unit_id.as_str());
+        reveals.push(&d.to_variant());
+    }
+    out.set("reveals", &reveals);
+    let mut carried = VarArray::new();
+    for c in &res.carried {
+        let mut d = VarDictionary::new();
+        d.set("index", c.index as i64); d.set("unit_id", c.unit_id.as_str());
+        carried.push(&d.to_variant());
+    }
+    out.set("carried", &carried);
     out
+}
+
+/// Referee winner verdict ("p1" / "p2" / "draw"): uses the live board handle when present (including
+/// `escort` / `extract` role missions), or the pure `args` dictionary when `state` is `None`.
+pub fn mission_winner_of(state: Option<&State>, args: &VarDictionary) -> &'static str {
+    let ints = |k: &str| args.get(k).map(|v| plain::any_array(&v).iter_shared().map(|e| plain::int(&e)).collect::<Vec<_>>());
+    let num = |k: &str| args.get(k).map_or(0.0, |v| plain::num(&v));
+    if let Some(st) = state {
+        let (w, d) = (num("table_w_in"), num("table_d_in"));
+        if w > 0.0 && d > 0.0 {
+            if let Some(v) = role_winner(&st.scoring, st, args.get("deploy_edge").map_or(0, |v| plain::int(&v)), w, d) {
+                return v;
+            }
+        }
+        let owners = ints("owners").unwrap_or_else(|| st.objectives.iter().map(|o| o.owner).collect());
+        let alive = |k: &str, p: i64| args.get(k).map(|v| plain::int(&v)).filter(|&n| n >= 0)
+            .unwrap_or_else(|| (0..st.units()).filter(|&u| st.player[u] == p).map(|u| st.alive[u].max(0)).sum());
+        return mission_winner(&st.scoring, &owners, vp_of(st.vp.as_deref()), &st.markers_meta, alive("alive1", 1), alive("alive2", 2));
+    }
+    let scoring = args.get("scoring").map_or_else(|| "end".to_string(), |v| plain::text(&v));
+    let owners = ints("owners").unwrap_or_default();
+    let vpv = ints("vp").unwrap_or_default();
+    let vp = [*vpv.first().unwrap_or(&0), *vpv.get(1).unwrap_or(&0)];
+    let markers: Vec<Marker> = args.get("markers").map(|v| plain::any_array(&v).iter_shared().filter_map(|e| e.try_to::<VarDictionary>().ok()).map(|m| Marker {
+        owned_by: m.get("owned_by").map_or(0, |x| plain::int(&x)),
+        destroyed: m.get("destroyed").is_some_and(|x| plain::flag(&x)),
+        ..serde_json::from_str::<Marker>("{}").unwrap()
+    }).collect()).unwrap_or_default();
+    mission_winner(&scoring, &owners, vp, &markers, args.get("alive1").map_or(0, |v| plain::int(&v)), args.get("alive2").map_or(0, |v| plain::int(&v)))
 }
 
 /// The round begin's answer: the opener and the "Round %d begins" line.
