@@ -182,7 +182,7 @@ const _SSPELL_STEPS := [
 		"rule": "p.13", "all": [{"check": "counter_grew", "args": {"key": "cast:alpha"}}]},
 	{"id": "end_archivist", "text": "A cast does not end the activation by itself: press End activation on the Archivist's card.",
 		"rule": "p.7", "all": [{"check": "counter_grew", "args": {"key": "activated:alpha"}}]},
-	{"id": "tokens", "text": "Explained, nothing to do here: a Caster(X) gains X spell tokens every round (at most 6) and spends as many as the spell's value to cast; the cast succeeds on a 4+. Read it, then press Continue.",
+	{"id": "tokens", "text": "Explained, nothing to do here: a Caster(X) gains X spell tokens every round (at most 6) and spends as many tokens as the spell costs; the cast succeeds on a 4+. Read it, then press Continue.",
 		"rule": "p.13", "all": [{"check": "counter_grew", "args": {"key": "continue"}}]},
 ]
 

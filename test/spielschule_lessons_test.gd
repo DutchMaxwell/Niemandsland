@@ -104,8 +104,8 @@ func test_s_spell_has_five_steps_and_holds_the_ai() -> void:
 	assert_str(SpielschuleLessons.ai_mode("S-SPELL")).is_equal("hold")
 
 
-# DT-07: the explained token step must state the real Caster(X) rule (X tokens per round, capped,
-# pay the spell's value), not "gain one, spend one" -- the same screen shows spells costing 1-3.
+# The explained token step must state the real Caster(X) rule (X tokens per round, capped, pay the
+# spell's value), not "gain one, spend one" -- the same screen shows spells costing 1-3.
 func test_s_spell_tokens_step_states_the_caster_x_rule() -> void:
 	var text := ""
 	for step in SpielschuleLessons.steps_for("S-SPELL"):
