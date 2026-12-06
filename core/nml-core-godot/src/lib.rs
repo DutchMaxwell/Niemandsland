@@ -739,7 +739,7 @@ impl NmlCore {
     ///
     /// Answers either the pick — the SAME dictionary the GDScript returns, minus
     /// `intent` (a battle-log label the caller composes from the live GameUnits),
-    /// plus `leaf_state` (the winning rollout's horizon end, plain) and the
+    /// plus `leaf_state` (the winning rollout's post-opener leaf, plain) and the
     /// search trace — or `{"used": false, "unsupported": "<reason>"}` when the
     /// port declines. It never crashes the game: a panic inside the port is
     /// caught and answered as a decline like any other.

@@ -374,8 +374,9 @@ pub fn plan_with_rollout(
     Search::new(roll, act).run(state, player, &mut sc, None)
 }
 
-/// The existing search with an optional batched leaf evaluator. The default
-/// entry point delegates here with the original unarmed values.
+/// The search with the recorded playout signature (`sig`, what a corpus whose
+/// acts arbitrated must be replayed with) and an optional batched leaf
+/// evaluator; `leaf_value: None` is the unarmed search.
 #[allow(clippy::too_many_arguments)]
 pub fn plan_with_leaf_value(
     state: &State, terrain: &Terrain, statics: &[UnitStatic], knobs: &Knobs,

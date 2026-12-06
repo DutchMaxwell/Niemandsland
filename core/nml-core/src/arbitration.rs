@@ -198,7 +198,7 @@ fn resolve_stochastic(
 ///     its last round still reports the round it stood in;
 ///   * `_round_start_refresh` runs on EVERY unit of both sides, with no opener
 ///     recomputation and no `reset_round_mods` — an imagined round inherits the
-///     last one's spell modifiers, exactly as the shipped rollout does.
+///     last one's spell modifiers, exactly as `cross_round` does.
 pub fn full_playout(
     roll: &Rollout,
     state0: &State,

@@ -614,8 +614,9 @@ fn score_hand_majority(
 
 /// `eval_variant = 3` (mission-play lane, step 2; DESIGN_missions §8) — the
 /// currency the `round_vp` referee books, in EXPECTATION: the VP already
-/// banked (`state.vp`, which `imagined_round_end` writes only where tests
-/// call it) plus the rounds still to be scored times each marker's expected
+/// banked (`state.vp`, the ledger the table's round end `round::end_round`
+/// books; the rollout no longer writes it) plus the rounds still to be scored
+/// times each marker's expected
 /// yield (`2 * objective_own - 1`, the referee's three-way seize), plus the
 /// majority bonus the flavour pays (every round, at the end, or never) and an
 /// unclaimed first-seize bounty. `left` counts the rounds the referee has NOT
