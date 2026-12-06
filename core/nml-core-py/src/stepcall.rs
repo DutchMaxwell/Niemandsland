@@ -3,7 +3,7 @@
 //! `activation::step_activation` rules; the answer comes out as a plain dict (lines and landings included).
 //! The seams are the Godot binding's `seams_for_step`; positions cross the seam through f32, as a Godot
 //! `Vector3` does, so the same transcript gives the same answer on both seams.
-use nmlcore::activation::{delta_of, step_activation, ActStep, CastInput, ConsolidatePlan, Input};
+use nmlcore::activation::{delta_of, restored_of, step_activation, ActStep, CastInput, ConsolidatePlan, Input};
 use nmlcore::acts::Knobs;
 use nmlcore::io::Seams;
 use nmlcore::landing::Landing;
@@ -122,6 +122,8 @@ fn input_of(v: &Value) -> Option<Input> {
     let o = v.as_object()?;
     Some(match o.get("t")?.as_str()? {
         "begin" => Input::Begin,
+        // The Godot seam's `start` entry: the activation start alone.
+        "start" => Input::Start,
         "cancel" => Input::Cancel,
         "intent" => Input::Intent { kind: int(o.get("kind")?)?, shoot: o.get("shoot").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string), split: None, charge: o.get("charge").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string), no_step: o.get("no_step").and_then(Value::as_bool).unwrap_or(false) },
         "faces" => Input::Faces(o.get("faces")?.as_array()?.iter().map(|f| int(f).map(|n| n.clamp(0, 6) as u8)).collect::<Option<Vec<_>>>()?),
@@ -190,8 +192,15 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
         ActStep::Refused { index, reason } => refused(index, &reason),
         ActStep::Cancelled { lines } => json!({"step": "cancelled", "lines": lines_of(&lines)}),
         ActStep::Done { state: s, lines, landings, .. } => {
-            let answer = json!({"step": "done", "lines": lines_of(&lines), "landings": landings_of(state, &landings), "delta": delta_array(state, &s),
+            let mut answer = json!({"step": "done", "lines": lines_of(&lines), "landings": landings_of(state, &landings), "delta": delta_array(state, &s),
                 "illegal": legal::illegal_json(&s, &legal::landing_illegal(state, &s, terrain))});
+            // The Godot seam's start answer: what it restored, and no delta row.
+            if t.get(1) == Some(&Input::Start) {
+                let (revived, healed) = restored_of(state, &s);
+                answer["revived"] = Value::Array(revived.into_iter().map(|r| json!({"unit": r.key, "wounds": r.wounds, "at": r.at.map(|c| c as f32 as f64)})).collect());
+                answer["healed"] = Value::Array(healed.into_iter().map(|h| json!({"unit": h.key, "slot": h.slot as i64, "wounds_left": h.wounds_left})).collect());
+                answer["delta"] = json!([]);
+            }
             next = Some(s);
             answer
         }
