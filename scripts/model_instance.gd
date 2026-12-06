@@ -72,11 +72,6 @@ func get_display_name() -> String:
 	return "Model %d" % (model_index + 1)
 
 
-## Checks if this model has a specific property key.
-func has_property(key: String) -> bool:
-	return properties.has(key)
-
-
 ## Gets a property value with optional default.
 func get_property(key: String, default: Variant = null) -> Variant:
 	return properties.get(key, default)
@@ -102,11 +97,6 @@ func get_weapons() -> Array:
 ## Gets all equipment assigned to this model.
 func get_equipment() -> Array:
 	return properties.get("equipment", [])
-
-
-## Checks if this model carries specific equipment.
-func has_equipment(equipment_name: String) -> bool:
-	return equipment_name in get_equipment()
 
 
 ## Applies damage to this model. Returns true if model died.
