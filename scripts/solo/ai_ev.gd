@@ -1097,7 +1097,7 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 	var ap := int(profile.get("ap", 0)) + int(versatile.get("ap", 0))   # Versatile Attack AP(+1) mode
 	# Target-property conditional AP (Shatter/Tear/Melee Slayer/Disintegrate): value the extra AP this
 	# weapon gets against THIS target, so the AI's targeting matches the dice resolution. One truth with
-	# main._solo_conditional_ap (both read the same registry params via AiCombatMath.conditional_ap_bonus).
+	# main._solo_conditional_ap_parts (both read the same registry params via AiCombatMath.conditional_ap_bonus).
 	for cap in profile.get("cond_ap", []):
 		ap += AiCombatMath.conditional_ap_bonus(cap as Dictionary, maxi(int(def_ctx.get("tough", 1)), 1),
 			int(def_ctx.get("defense", 4)), charging, dist_in, melee, {

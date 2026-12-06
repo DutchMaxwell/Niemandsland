@@ -289,7 +289,7 @@ static func _fortified_aura_bearer_dead(gu: GameUnit) -> bool:
 
 ## `gu` (with its joined heroes) carries an inline-landing ranged weapon (Deadly or Takedown) beside at least one OTHER ranged weapon entry.
 ## One of `gu`'s units (itself, a joined hero: each stamps its own profiles) has a weapon with its own Shred and a unit-level rule of the Shred
-## primitive whose group is not plain Shred (the table's `_solo_shred_group_key`: Enhanced / Aura / Buff / Boost / in Melee / when Shooting forms
+## primitive whose group is not plain Shred (`shred_group_key`: Enhanced / Aura / Buff / Boost / in Melee / when Shooting forms
 ## belong to their base).
 static func _own_shred_beside_alias(gu: GameUnit) -> bool:
 	for u in [gu] + gu.get_attached_heroes():
@@ -304,12 +304,14 @@ static func _own_shred_beside_alias(gu: GameUnit) -> bool:
 		var faction := RulesRegistry.faction_of_unit(unit)
 		for r in unit.get_special_rules():
 			var label := rule_label(r)
-			if RulesRegistry.lookup(system, faction, label).get("primitive") == "Shred" and _shred_group_key(label) != "Shred":
+			if RulesRegistry.lookup(system, faction, label).get("primitive") == "Shred" and shred_group_key(label) != "Shred":
 				return true
 	return false
 
 
-static func _shred_group_key(rule_name: String) -> String:
+## R-1 (A2): the base name of a Shred form. "Enhanced X", "X Aura" / "X Buff" / "X Boost" and the scoped
+## "X in Melee" / "X when Shooting" are forms of X (lead ruling D2): one rule, never two rolls.
+static func shred_group_key(rule_name: String) -> String:
 	var n := rule_name.strip_edges()
 	if n.begins_with("Enhanced "):
 		n = n.substr(9)

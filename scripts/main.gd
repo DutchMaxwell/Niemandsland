@@ -3230,14 +3230,6 @@ func _solo_side_alive(pid: int) -> int:
 	return n
 
 
-func _solo_total_alive() -> int:
-	var n := 0
-	for u in opr_army_manager.get_all_game_units():
-		if u != null:
-			n += u.get_alive_count()
-	return n
-
-
 ## The slot the Solo AI plays: the first designated army, else player 2 (M1 default).
 func _solo_ai_slot() -> int:
 	for slot in solo_ai_slots:
@@ -9987,7 +9979,7 @@ func _solo_save_batch(striker: GameUnit, defender: GameUnit, weapon_name: String
 	var shred_enhanced_live: bool = not shred_enhanced.is_empty() and (shooting or charge_from_in > 0.0 or dist_in > 0.0)
 	# R-1 (A2): a scoped form of Shred is the rule Shred itself - only an alias of ANOTHER name is distance-gated.
 	if typeof(profile.get("_shred_alias")) == TYPE_STRING and str(profile["_shred_alias"]) != "" \
-			and _solo_shred_group_key(str(profile["_shred_alias"])) != "Shred":
+			and CoreSlice.shred_group_key(str(profile["_shred_alias"])) != "Shred":
 		# Army books 3.6.1: a closest-target alias (its row's `closest`) pays on a charge or a shot at the closest valid
 		# target only (the core's shred_closest); a strike-back never.
 		var shred_closest := _solo_shred_closest(striker, int(profile.get("range", 0)))
@@ -10150,7 +10142,7 @@ func _solo_save_batch(striker: GameUnit, defender: GameUnit, weapon_name: String
 	# part (unmodified 1s, never alias-gated) after the alias part below. Scoped forms of Shred stay one rule.
 	var own_apart: bool = bool(profile.get("_shred_own", false)) \
 			and typeof(profile.get("_shred_alias")) == TYPE_STRING \
-			and _solo_shred_group_key(str(profile["_shred_alias"])) != "Shred"
+			and CoreSlice.shred_group_key(str(profile["_shred_alias"])) != "Shred"
 	var shred_extra := 0
 	if shred_alias_live and profile.get("shred", false) == true:
 		var boost_rule := ""
@@ -10948,20 +10940,6 @@ func _solo_centre_at(unit: GameUnit, starts: Dictionary) -> Vector3:
 	return MoveIntent.anchor_of(pts)
 
 
-## Whether wounds from this attacker+profile bypass the defender's Regeneration (GF Advanced Rules
-## v3.5.1: Bane, Rending and Unstoppable "ignore Regeneration"; Lacerate is the AoF sibling).
-## Conditional-AP weapon rules (Shatter/Tear/Melee Slayer/Disintegrate): the extra AP this weapon gets
-## against THIS defender, summed over every such rule it carries. Fully registry-driven + system-scoped
-## (params from the striker's book) so one reader serves them all; 0 when the weapon has none or the
-## target fails the condition. Melee Slayer's charge gate reads `charging`.
-func _solo_conditional_ap(profile: Dictionary, striker: GameUnit, defender: GameUnit, charging: bool,
-		dist_in: float = -1.0, melee: bool = false) -> int:
-	var bonus := 0
-	for part in _solo_conditional_ap_parts(profile, striker, defender, charging, dist_in, melee):
-		bonus += int((part as Dictionary)["bonus"])
-	return bonus
-
-
 ## The NAMED contributions of the conditional-AP family against THIS defender — [{name, bonus}] with
 ## only the rules whose condition actually fired. One truth for the sum AND the transparency log
 ## (maintainer live-test lesson: a silent AP jump reads as a bug; see the Fortified line). The
@@ -11133,22 +11111,6 @@ func _solo_on6_ap_bonus(profile: Dictionary, striker: GameUnit) -> Dictionary:
 ## rules in all five core books, so both leaks were live.
 func _solo_shred_facet_applies(member: GameUnit, profile_range: int) -> bool:
 	return not _solo_shred_facet_name(member, profile_range).is_empty()
-
-
-## R-1 (A2): the base name of a Shred form. "Enhanced X", "X Aura" / "X Buff" / "X Boost" and the scoped
-## "X in Melee" / "X when Shooting" are forms of X (lead ruling D2): one rule, never two rolls.
-static func _solo_shred_group_key(rule_name: String) -> String:
-	var n := rule_name.strip_edges()
-	if n.begins_with("Enhanced "):
-		n = n.substr(9)
-	var trimmed := true
-	while trimmed:
-		trimmed = false
-		for suffix in [" Aura", " Buff", " Boost", " in Melee", " when Shooting"]:
-			if n.ends_with(suffix):
-				n = n.left(n.length() - suffix.length())
-				trimmed = true
-	return n
 
 
 ## The unit-level Shred stamp of one weapon profile of `member` (the ordinary volley and the Crossing Strike
@@ -19449,15 +19411,6 @@ func _make_color_swatch(tag: int, icon_size: int) -> Control:
 	swatch.custom_minimum_size = Vector2(icon_size, maxi(4, int(icon_size * 0.28)))
 	swatch.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	return swatch
-
-
-func _get_random_table_position() -> Vector3:
-	# Table size is in feet, convert to meters for positioning
-	var size_meters = table.table_size * FEET_TO_METERS  # FEET_TO_METERS
-	var margin = 0.15  # Stay away from edges
-	var x = randf_range(-size_meters.x / 2 + margin, size_meters.x / 2 - margin)
-	var z = randf_range(-size_meters.y / 2 + margin, size_meters.y / 2 - margin)
-	return Vector3(x, 0, z)  # Spawn at table surface (y=0)
 
 
 ## Show the one-time table-size chooser at the start of a fresh game.
