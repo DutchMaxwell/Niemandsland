@@ -1116,6 +1116,21 @@ impl NmlCore {
             .collect()
     }
 
+    /// The roll-off (`deployment::roll_off_traced`: one die each, tied dice roll again) on the caller's own
+    /// RandomNumberGenerator stream: `state` is its `rng.state`. Returns `{"attempts": [d1, d2, d1, d2, ...],
+    /// "winner": 1 or 2, "state": the stream after the last die}`; the caller writes `state` back, so every later draw
+    /// stays where the table's own dice would have left it.
+    #[func]
+    fn roll_off(&self, state: i64) -> VarDictionary {
+        let mut rng = nml_core::rng::GodotRng { state: state as u64, inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1 };
+        let r = nml_core::deployment::roll_off_traced(&mut rng);
+        let mut d = VarDictionary::new();
+        d.set("attempts", &r.attempts.iter().flat_map(|&(a, b)| [a, b]).collect::<PackedInt64Array>());
+        d.set("winner", r.winner);
+        d.set("state", rng.state_i64());
+        d
+    }
+
     /// The seeded 48 x 48 in heightfield board for `seed` (`nml_core::boardgen`, point-symmetric): `cells` (`level` 0-3,
     /// inches in `level_in`), `lots`, `arteries`, `connectors` (all `Ladder`, with `edge_in`), `landmarks` (kind, footprint, core
     /// `terrain` class, `solid`), `problems` (empty = accepted).
