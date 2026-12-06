@@ -5,7 +5,7 @@ headless self-play sim (`scripts/solo/solo_sim.gd`, the mirror-fairness oracle) 
 Rust rules core (`core/nml-core`), which also drives self-play and the AI's rollouts, is not tracked here. This is the M2/M3 backlog driver: the game now
 **names any unit rule the automation does not resolve, once per rule name in the battle log** (see
 `_solo_log_unmodeled_rules` in `scripts/main.gd`), so field tests
-and the phone review app *show* the gaps instead of hiding them.
+*show* the gaps instead of hiding them.
 
 > **Where this applies.** The rules below are the ones the **Automatic** engine models. Automatic is how
 > solo against the AI always runs, and it is also what an agreed Automatic **human-vs-human** table uses

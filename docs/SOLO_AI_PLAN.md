@@ -155,7 +155,7 @@ Rules v3.5.0 PDFs (see [`SOLO_AI_RULES_COVERAGE.md`](SOLO_AI_RULES_COVERAGE.md) 
 - **Relentless** (p.14 + Solo p.2): the AI Holds-and-shoots when in range, and >9" shooting turns each
   unmodified 6-to-hit into an extra hit — `_forces_hold_and_shoot` + `AiCombatMath.relentless_bonus_hits`.
 - **Medic** = the Battle Brothers **Medical Training** item, which grants **Regeneration Aura**: each wound
-  a unit takes is ignored on a 5+ — `SoloSim._apply_regeneration` (visible in the review app as regen dice).
+  a unit takes is ignored on a 5+ — `SoloSim._apply_regeneration`.
 - **Unknown-rule visibility**: any special rule a unit carries that the combat math does not model is now
   **logged once per game** (`_log_unmodeled_rules`) — the M2/M3 backlog driver. Current test-army gaps:
   Fearless, Battleborn, Blast, Reliable (all tracked in the coverage matrix).
