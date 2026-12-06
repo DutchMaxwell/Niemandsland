@@ -21,7 +21,7 @@
 //! profile weapons plus the Royal Legion range stamp, not a live spell range token; the gap is the engage gap of the
 //! core's charge test (no 4" vertical filter); sight is the state's own `sees` row AND the `los_pairs` matrix.
 //!
-//! Gated on `PENDING_EPOCH_DELAYED_ACTION`: a game below it plays exactly as before (no pass is ever offered).
+//! Gated on `EPOCH_114_DELAYED_ACTION`: a game below it plays exactly as before (no pass is ever offered).
 
 use crate::acts::rule_on;
 use crate::io::Seams;
@@ -29,9 +29,9 @@ use crate::logline::{Category, LogLine};
 use crate::state::State;
 use crate::unit::UnitStatic;
 
-/// The epoch from which the core's alternation carries the pass step. Pending: the lead names the epoch it ships in
-/// (copy: `AiActRecorder.PENDING_EPOCH_DELAYED_ACTION`, act_recorder.gd). The table plays the rule at every epoch.
-pub const PENDING_EPOCH_DELAYED_ACTION: u32 = 114;
+/// The epoch from which the core's alternation carries the pass step, frozen in the EPOCH 114 BATCH
+/// (`acts::EPOCH_114_ARRIVAL_LAYOUT`; copy: `AiActRecorder.EPOCH_114_DELAYED_ACTION`, act_recorder.gd). The table plays the rule at every epoch.
+pub const EPOCH_114_DELAYED_ACTION: u32 = 114;
 
 /// The book's rule name, the battle-log tag of an applied pass.
 pub const RULE_DELAYED_ACTION: &str = "Delayed Action";
@@ -74,7 +74,7 @@ fn reach_in(statics: &[UnitStatic], state: &State, e: usize) -> f64 {
 /// `SoloController.delayed_action_pass_choice` for `player`, the side whose turn it is. `None` = activate normally
 /// (below the epoch, no carrier, no surplus, or nothing to wait out).
 pub fn pass_choice(statics: &[UnitStatic], state: &State, player: i64, seams: Seams) -> Option<DelayedPass> {
-    if !rule_on(seams.rules_epoch, PENDING_EPOCH_DELAYED_ACTION) {
+    if !rule_on(seams.rules_epoch, EPOCH_114_DELAYED_ACTION) {
         return None;
     }
     let ha = seams.hero_attach;

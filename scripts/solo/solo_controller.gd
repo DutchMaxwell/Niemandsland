@@ -13900,7 +13900,7 @@ func _repel_ambush_note(unit: GameUnit, enemy_positions: Array) -> String:
 ## (activatable this round — arriving from Ambush is DEPLOYMENT, not an activation) and stamp the
 ## arrival round (no seizing/contesting this round). Re-Deployment's return date is spent here.
 func _finish_reserve_arrival(unit: GameUnit, spot: Vector2, occupied: Array, radius: float, round_no: int) -> void:
-	_place_unit_at(unit, spot, true, AiActRecorder.PENDING_EPOCH_ARRIVAL_LAYOUT)
+	_place_unit_at(unit, spot, true, AiActRecorder.EPOCH_114_ARRIVAL_LAYOUT)
 	occupied.append({"pos": spot, "radius": radius})
 	unit.unit_properties["ambush_reserve"] = false
 	# MP (online co-op): the table that ends the round, or runs the unit's next attack, is not always the one that closed the
