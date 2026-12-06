@@ -484,6 +484,8 @@ static func _spawn_side(main: Node, spec: Variant, seat: int, x_in: float) -> Ga
 static func _charge_half(main: Node, att_spec: Variant, foe_spec: Variant, seed_n: int, core_run: bool, opts := {}) -> Dictionary:
 	var att := _spawn_side(main, att_spec, SEAT_SHOOTER, 0.0)
 	var foe := _spawn_side(main, foe_spec, SEAT_TARGET, float(opts.get("gap_in", CHARGE_GAP_IN)))
+	# "extra_spec": a Callable returning more units (a nearer enemy for the closest-target legs), on both halves' boards.
+	var extra: Array = (opts["extra_spec"] as Callable).call() if opts.has("extra_spec") else []
 	var labels := {"att": labels_of(att), "tgt": labels_of(foe)}
 	var names := [att.get_name(), foe.get_name()]
 	var lines: Array = []
@@ -502,8 +504,12 @@ static func _charge_half(main: Node, att_spec: Variant, foe_spec: Variant, seed_
 	# The charger's own band (Fast, Slow, Quick, ...), cut by a Melee Shrouding target, as the AI's charge move reads it (the matrix CLI's `_half`):
 	# a fixed 12 in moved Slow and Fast chargers further or shorter on the table half than the door's own `charge_move`.
 	var band := float(opts["band_in"]) if opts.has("band_in") else float(MovementRangeController.move_bands_for_props(att.unit_properties).get("charge", 12.0))
+	if bool(opts.get("body_move", false)):
+		_ledger_ids(([att, foe] + extra))
 	sc._charge_move(att, foe, sc.melee_shroud_charge_in(band, foe))
 	att.unit_properties["moved_round"] = 1
+	if bool(opts.get("body_move", false)):
+		_ledger_charge_move(main, att)
 	var report := {"unit": att, "target": foe, "action": AiDecision.Action.CHARGE, "charge_from_in": from_in, "moved": true}
 	var refusals: Array = CoreActivation.charge_refusals(main, att, report)
 	var deny: Array = melee_deny_refusals(att, foe, refusals)
@@ -534,10 +540,49 @@ static func _charge_half(main: Node, att_spec: Variant, foe_spec: Variant, seed_
 		"alive": [att.get_alive_count(), foe.get_alive_count()], "shaken": [att.is_shaken, foe.is_shaken],
 		"fatigued": [att.is_fatigued, foe.is_fatigued], "rng": main._tray_rng.state, "lines": lines, "rolls": rolls,
 		"core": CoreActivation.ai_charges - charges, "refusals": refusals, "deny": deny, "labels": labels, "names": names,
-		"illegal": CoreShadow.table_illegal(main, [att, foe])}
-	free_units(main, [att, foe])
+		"illegal": CoreShadow.table_illegal(main, [att, foe]),
+		# What `compare_charge_dpar1` reads besides: whether the dice tap read this half, the names each side's rolls are owned by,
+		# and every name the two units' rules may be named by in a line.
+		"tapped": dump_dir != "", "owners": {"att": _chain_names(att), "foe": _chain_names(foe)},
+		"rule_names": rule_name_universe([att, foe])}
+	if bool(opts.get("body_move", false)):
+		var keys: Array = ([att, foe] + extra).map(func(u: GameUnit) -> String: return u.unit_id)
+		var ledger_entries: Array = main.move_trails.ledger.entries
+		for i in range(ledger_entries.size() - 1, -1, -1):
+			if keys.has(str(ledger_entries[i]["unit"])):
+				ledger_entries.remove_at(i)
+	free_units(main, [att, foe] + extra)
 	await main.get_tree().process_frame
 	return out
+
+
+## "body_move": a model the harness spawned carries no `network_id` meta (a real model does), so the movement ledger would key every model 0.
+static var _next_ledger_id := 900000
+
+
+static func _ledger_ids(units: Array) -> void:
+	for u in units:
+		for m in (u as GameUnit).models:
+			var nd: Node = (m as ModelInstance).node
+			if nd != null and not nd.has_meta("network_id"):
+				nd.set_meta("network_id", _next_ledger_id)
+				_next_ledger_id += 1
+
+
+## "body_move": the AI body's own record of the charge move (`_solo_animate_move` commits every model's route to the movement ledger,
+## main.gd `_on_trails_dropped` -> `MoveLedger.record`), without the glide. The table's 3.6.1 closest-target test judges a charge from
+## where the ledger says the charger began (`_human_charge_starts`); with no record it judged the board after the move.
+static func _ledger_charge_move(main: Node, att: GameUnit) -> void:
+	for p in main.solo_controller.last_move_paths:
+		var mi := (p as Dictionary).get("model") as ModelInstance
+		var path: Array = (p as Dictionary).get("path", [])
+		if mi == null or mi.node == null or path.size() < 2 or mi.unit != att:
+			continue
+		var pts := PackedVector2Array()
+		for v in path:
+			pts.append(Vector2((v as Vector3).x, (v as Vector3).z))
+		main.move_trails.ledger.record(int(att.unit_properties.get("player_id", SEAT_SHOOTER)), att.unit_id, att.get_name(),
+			int(mi.node.get_meta("network_id", 0)), pts, main.opr_army_manager.current_round)
 
 
 ## Compares a `table` and a `core` half from `_charge_half`: wounds, alive, Shaken, Fatigue, RNG, lines. 3d: positions (0.01") are a free
@@ -559,14 +604,218 @@ static func compare_charge(table: Dictionary, core: Dictionary) -> Dictionary:
 	return {"first_diff": first, "diffs": diffs, "free": free}
 
 
-## Plan E (step 4a): one AI charge compared door-vs-table (`table` = `_run_ai_melee`, `core` = capture before the move + door).
+## The D-PAR1 classes of `compare_charge_dpar1`, most severe first. EQUAL when none applies (only `free` differences).
+const DPAR1_ORDER := ["INSTRUMENT", "RULE-UNEQUAL", "ILLEGAL-CHOICE", "UNKNOWN", "LOG-MISSING", "CORE-EXTRA"]
+
+
+## A charge compared by the parity ruling D-PAR1 (docs/one_core/PARITY_RULING.md), a mode BESIDE the strict `compare_charge` (which stays
+## what the strict door tests read). Compared:
+## - dice: per side (charger "att", target "foe"; a roll's owner names the side) the rolls in order, each by dice count, faces and the
+##   target number it was rolled against (a modifier moves it: a to-hit 4+ vs 3+ with the same faces is unequal). The target is read as
+##   the effective one, bounded to [2, 6] (a natural 1 always fails, a natural 6 always succeeds: AiCombatMath, the accepted roll-label
+##   class of PLAN_E 19.11. where the table prints a save of 8 and the core 6). Which side rolled first is free; the roll kind is a label.
+## - state: wounds, alive, Shaken, Fatigue; the melee's outcome (no melee / a draw / which side lost) and which sides rolled a morale test.
+## - rule names: over every name the two units' rules may be named by (`rule_name_universe`), a name a table line carries and no core
+##   line does is LOG-MISSING; one the core names and the table does not is CORE-EXTRA. Wording and line order are not compared.
+## - legality: the core's end board breaking a rule more often than the table's is ILLEGAL-CHOICE; an end both share is reported.
+## - the tray RNG after: dice equal but the RNG elsewhere is UNKNOWN (a draw no roll record shows), never equal.
+## Free (reported, never unequal): positions, wording, line order, roll kinds, roll order across the two sides.
+## Returns {"verdict": the first class of DPAR1_ORDER present or "EQUAL", "classes": {class: [why]}, "free": [what differs freely]}.
+static func compare_charge_dpar1(table: Dictionary, core: Dictionary) -> Dictionary:
+	var classes := {}
+	var add := func(c: String, why: String) -> void:
+		if not classes.has(c):
+			classes[c] = []
+		(classes[c] as Array).append(why)
+	var free: Array = []
+	if not bool(table.get("tapped", false)) or not bool(core.get("tapped", false)):
+		add.call("INSTRUMENT", "no dice tap on a half (`dump_dir` unset): the rolls cannot be compared")
+	var t_rolls := _side_rolls(table)
+	var c_rolls := _side_rolls(core)
+	for side in _union(t_rolls.keys(), c_rolls.keys()):
+		var a: Array = t_rolls.get(side, [])
+		var b: Array = c_rolls.get(side, [])
+		for i in maxi(a.size(), b.size()):
+			var ra: Variant = a[i]["roll"] if i < a.size() else null
+			var rb: Variant = b[i]["roll"] if i < b.size() else null
+			if ra != rb:
+				add.call("RULE-UNEQUAL", "%s roll %d [count, faces, target]: table %s, core %s" % [side, i, ra, rb])
+				break
+			if a[i]["kind"] != b[i]["kind"]:
+				free.append("%s roll %d kind: table %s, core %s" % [side, i, a[i]["kind"], b[i]["kind"]])
+	for k in ["wounds", "alive", "shaken", "fatigued"]:
+		if table[k] != core[k]:
+			add.call("RULE-UNEQUAL", "%s: table %s, core %s" % [k, table[k], core[k]])
+	var t_out := melee_outcome(table)
+	var c_out := melee_outcome(core)
+	for k in ["melee", "morale"]:
+		if t_out[k] != c_out[k]:
+			add.call("RULE-UNEQUAL", "%s: table %s, core %s" % [k, t_out[k], c_out[k]])
+	var universe: Array = _union(table.get("rule_names", []), core.get("rule_names", []))
+	for n in universe:
+		var in_t := _named_in(table["lines"], n)
+		var in_c := _named_in(core["lines"], n)
+		if in_t and not in_c:
+			add.call("LOG-MISSING", n)
+		elif in_c and not in_t:
+			add.call("CORE-EXTRA", n)
+	var t_kinds := _illegal_kinds(table)
+	var c_kinds := _illegal_kinds(core)
+	for kind in c_kinds:
+		if int(c_kinds[kind]) > int(t_kinds.get(kind, 0)):
+			add.call("ILLEGAL-CHOICE", "core end: %s x%d, table x%d" % [kind, c_kinds[kind], t_kinds.get(kind, 0)])
+	if not c_kinds.is_empty() and not classes.has("ILLEGAL-CHOICE"):
+		free.append("both ends illegal alike: %s" % [c_kinds])
+	if table.get("rng") != core.get("rng") and not classes.has("RULE-UNEQUAL"):
+		add.call("UNKNOWN", "the tray RNG ends elsewhere with the dice equal")
+	for k in ["att", "foe"]:
+		if not positions_near(table[k], core[k]):
+			free.append("%s positions" % k)
+	if table["lines"] != core["lines"]:
+		free.append("lines (wording / order)")
+	var verdict := "EQUAL"
+	for c in DPAR1_ORDER:
+		if classes.has(c):
+			verdict = c
+			break
+	return {"verdict": verdict, "classes": classes, "free": free}
+
+
+## The rolls of one half by side ("att", "foe", or "other:<owner>"), in roll order: {"roll": [count, faces, effective target], "kind"}.
+static func _side_rolls(half: Dictionary) -> Dictionary:
+	var out := {}
+	for r in half.get("rolls", []):
+		var side := _side_of(half, str(r["owner"]))
+		if not out.has(side):
+			out[side] = []
+		(out[side] as Array).append({"roll": [int(r["count"]), r["faces"], clampi(int(r["target"]), 2, 6)], "kind": str(r["kind"])})
+	return out
+
+
+## The side a roll's owner belongs to. The table names an owner prompt's roll "AI (<unit>)".
+static func _side_of(half: Dictionary, owner: String) -> String:
+	var o := owner.trim_prefix("AI (").trim_suffix(")") if owner.begins_with("AI (") else owner
+	var owners: Dictionary = half.get("owners", {"att": [half["names"][0]], "foe": [half["names"][1]]})
+	for side in ["att", "foe"]:
+		if (owners.get(side, []) as Array).has(o):
+			return side
+	return "other:" + o
+
+
+## The rule-determined outcome of the melee in one half's lines: "melee" = "none" (no melee result: the charge fell short), "draw",
+## "both destroyed", "att lost" or "foe lost" (the result line both resolvers print, read for its verdict, not its wording); "morale" =
+## the sides that rolled a morale test (a roll of kind "morale"), sorted.
+static func melee_outcome(half: Dictionary) -> Dictionary:
+	var melee := "none"
+	for l in half["lines"]:
+		var s := str(l)
+		if not s.contains("Melee result:"):
+			continue
+		melee = "draw" if s.contains("a draw") else "both destroyed" if s.contains("both destroyed") else "?"
+		var at := s.find(" loses the melee")
+		if at >= 0:
+			var head := s.substr(0, at)
+			var names: Array = half["names"]
+			# The verdict names the loser after the last " — "; a unit name equal on both sides cannot say which (reported as the name).
+			var loser := head.substr(head.rfind(" — ") + 3) if head.rfind(" — ") >= 0 else head
+			melee = "lost: " + loser
+			if str(names[0]) != str(names[1]):
+				melee = "att lost" if loser == str(names[0]) else "foe lost" if loser == str(names[1]) else melee
+	var morale: Array = []
+	for r in half.get("rolls", []):
+		var side := _side_of(half, str(r["owner"]))
+		if str(r["kind"]) == "morale" and not morale.has(side):
+			morale.append(side)
+	morale.sort()
+	return {"melee": melee, "morale": morale}
+
+
+static func _illegal_kinds(half: Dictionary) -> Dictionary:
+	var out := {}
+	for x in half.get("illegal", []):
+		var k := str((x as Dictionary).get("kind", "?"))
+		out[k] = int(out.get(k, 0)) + 1
+	return out
+
+
+static func _union(a: Array, b: Array) -> Array:
+	var out: Array = a.duplicate()
+	for x in b:
+		if not out.has(x):
+			out.append(x)
+	out.sort()
+	return out
+
+
+## Whether a line names `n` as a word (no letter right before or after it: "Brutal" is not named by "Brutality").
+static func _named_in(lines: Array, n: String) -> bool:
+	for l in lines:
+		var s := str(l)
+		var at := s.find(n)
+		while at >= 0:
+			var end := at + n.length()
+			if (at == 0 or not _is_letter(s.unicode_at(at - 1))) and (end >= s.length() or not _is_letter(s.unicode_at(end))):
+				return true
+			at = s.find(n, at + 1)
+	return false
+
+
+static func _is_letter(c: int) -> bool:
+	return (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
+
+
+## The names a unit's own rolls carry: the unit's and its joined heroes'.
+static func _chain_names(gu: GameUnit) -> Array:
+	var out: Array = [gu.get_name()]
+	for h in gu.get_attached_heroes():
+		out.append((h as GameUnit).get_name())
+	return out
+
+
+## Every name the rules of `units` (and their joined heroes) may be named by in a battle-log line: each carried rule, its primitive and
+## every rule of the unit's book (its faction's rows and the common rows) on the same primitive (a Knightborn unit's 6+ is said as
+## "Warding", Valiant's share as "Banner").
+static func rule_name_universe(units: Array) -> Array:
+	var seen := {}
+	for u in units:
+		for gu in [u] + (u as GameUnit).get_attached_heroes():
+			var system := RulesRegistry.system_of_unit(gu)
+			var faction := RulesRegistry.faction_of_unit(gu)
+			var book: Array = []
+			var m := RulesRegistry.map_for(system)
+			var factions: Dictionary = m.get("factions", {})
+			var key := faction if factions.has(faction) else SpellsRegistry.book_key(system, faction)
+			book.append_array((factions.get(key, {}) as Dictionary).keys())
+			book.append_array((m.get("common", {}) as Dictionary).keys())
+			for n in labels_of(gu):
+				seen[n] = true
+				var p := _primitive_of(system, faction, n)
+				if p == "":
+					continue
+				seen[p] = true
+				for other in book:
+					if _primitive_of(system, faction, str(other)) == p:
+						seen[str(other)] = true
+	var out: Array = seen.keys()
+	out.sort()
+	return out
+
+
+static func _primitive_of(system: String, faction: String, n: String) -> String:
+	var p: Variant = RulesRegistry.lookup(system, faction, n).get("primitive")
+	return str(p) if p is String else ""
+
+
+## Plan E (step 4a): one AI charge compared door-vs-table (`table` = `_run_ai_melee`, `core` = capture before the move + door). "dpar1"
+## is the same pair read by `compare_charge_dpar1` (meaningful only with a dice tap, `dump_dir`; else its verdict is INSTRUMENT).
 static func charge(main: Node, att: Variant, foe: Variant, seed_n: int, opts := {}) -> Dictionary:
 	var table := await _charge_half(main, att, foe, seed_n, false, opts)
 	var core := await _charge_half(main, att, foe, seed_n, true, opts)
 	var cmp := compare_charge(table, core)
 	return {"table": table, "core": core, "taken": int(core["core"]) == 1 and int(table["core"]) == 0,
 		"refusals": table["refusals"], "deny": table["deny"], "labels": table["labels"], "names": table["names"],
-		"equal": cmp["first_diff"] == "", "first_diff": cmp["first_diff"], "diffs": cmp["diffs"], "free_position": cmp["free"]}
+		"equal": cmp["first_diff"] == "", "first_diff": cmp["first_diff"], "diffs": cmp["diffs"], "free_position": cmp["free"],
+		"dpar1": compare_charge_dpar1(table, core)}
 
 
 ## Plan E (step 4b): whether a `load_list` entry carries at least one melee weapon (`range_value <= 0`, `attacks > 0`).
