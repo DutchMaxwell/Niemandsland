@@ -2040,11 +2040,8 @@ static func default_command_picks(army: OPRArmyManager, core: Object = null) -> 
 		if not _carries_command(u) or at == null or chosen.size() >= 2:
 			continue
 		var kit := " and ".join(PackedStringArray(["Banner", "Musician"].filter(func(r: String) -> bool: return u.get_special_rules().has(r))))
-		if core == null and ClassDB.class_exists("NmlCore"):
-			core = ClassDB.instantiate("NmlCore")
 		if core == null:
-			lines.append("Command group: %s's %s reaches no other unit - the rules core is not loaded" % [u.get_name(), kit])
-			continue
+			core = ClassDB.instantiate("NmlCore")
 		var rest := others.filter(func(o: Array) -> bool: return o[0] != str(uid) and not chosen.has(o[0]))
 		var picks := chosen + Array(core.default_command_picks("aofs", PackedStringArray(u.get_special_rules()),
 			int(u.unit_properties.get("player_id", 0)), at, rest)).slice(0, 2 - chosen.size())

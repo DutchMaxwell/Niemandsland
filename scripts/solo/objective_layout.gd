@@ -35,7 +35,7 @@ extends RefCounted
 ## implementation), and every returned cell is re-verified with this file's own
 ## `is_legal` before it is accepted. The rung rides the stamp's "doctrine" key — the
 ## twin's key (the step-5 note, coordinator-approved) — beside "mode": "rulebook",
-## never instead of it. Extension absent, seam refusal, or an answer the book
+## never instead of it. A seam refusal, or an answer the book
 ## rejects: the rulebook draw runs anyway (the stream state is untouched) and the
 ## stamp says "fallback" — design 0's no-silent-fallback law; the gate reads that RED.
 
@@ -46,7 +46,6 @@ const MARKER_GAP_IN := 9      # book: "over 9 inches away from other markers"
 ## without narrowing the legal band, and is stamped so a reader can see it was a choice.
 const EDGE_MARGIN_IN := 3
 const DRAW_CAP := 1000        # random attempts per marker before the deterministic sweep
-const ROLL_OFF_CAP := 100     # SoloController.roll_off's own tie cap
 
 const IMPASSABLE := 3         # TerrainRules.TerrainType.CONTAINER — terrain_rules.gd:72-73
 
@@ -136,13 +135,7 @@ static func generate(layout_seed: int, mission: Dictionary, style: Dictionary,
 static func _doctrine_choice(mode: String, armies: Array, count: int,
 		style: Dictionary, cells: Dictionary, n: int,
 		table_w_in: float, table_d_in: float) -> Dictionary:
-	if not ClassDB.class_exists("NmlCore"):
-		printerr("[OBJECTIVES] doctrine rung '%s' requested but the NmlCore extension is absent — the rulebook draw runs instead and the stamp says \"fallback\" (gate RED)" % mode)
-		return {}
 	var core: Object = ClassDB.instantiate("NmlCore")   # the solo_controller.gd:3182 pattern
-	if core == null:
-		printerr("[OBJECTIVES] NmlCore present but not instantiable — the rulebook draw runs instead and the stamp says \"fallback\" (gate RED)")
-		return {}
 	var terrain := {"cells": [], "sandbox": [], "walls": [],
 		"cell_params": {"table_size_feet": [table_w_in / 12.0, table_d_in / 12.0],
 			"grid_rotation_degrees": 0.0, "grid_size_inches": SchoolTerrain.CELL_IN,
@@ -187,12 +180,7 @@ static func _count(mission: Dictionary, rng: RandomNumberGenerator) -> int:
 ## "The players roll-off and the winner picks who places the first objective marker."
 ## With no placement doctrine to model the CHOICE, the winner places first.
 static func _roll_off(rng: RandomNumberGenerator) -> int:
-	for _a in range(ROLL_OFF_CAP):
-		var d1 := rng.randi_range(1, 6)
-		var d2 := rng.randi_range(1, 6)
-		if d1 != d2:
-			return 1 if d1 > d2 else 2
-	return 1
+	return int(DeploymentRollOff.core_roll(rng)["winner"])   # the rules core draws the dice on this stream
 
 
 ## One accepted candidate, or [] when DRAW_CAP attempts all came back illegal.
