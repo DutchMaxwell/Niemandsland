@@ -1,0 +1,61 @@
+//! `deploy_break`: why a hand-placed unit breaks deployment (warn and allow), judged by the core for every seat type.
+
+use crate::acts::{EPOCH_104_TWO_BEARERS, EPOCH_105_ZONE_BASE_EDGE, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36};
+use crate::deployment::{deploy_break, DeployArea, DeployBreak, JudgedBase};
+use crate::objectives::Zone;
+
+const IN: f64 = crate::IN2M;
+const R: f64 = 0.016; // a 32 mm round base
+
+fn base(x_in: f64, z_in: f64) -> JudgedBase {
+    JudgedBase { pos: (x_in * IN, z_in * IN), radius: R, oval: false, semi_x: 0.0, semi_z: 0.0, yaw: 0.0 }
+}
+
+/// Player 1's edge on a 48" deep board is z = -24".
+fn edge() -> DeployArea {
+    DeployArea::Edge { board_d_in: 48.0, neg_z: true }
+}
+
+#[test]
+fn a_unit_past_12_in_from_its_edge_breaks_and_one_inside_does_not() {
+    let e = EPOCH_105_ZONE_BASE_EDGE;
+    match deploy_break(&[base(0.0, -10.0)], false, &[], &edge(), e) {
+        Some(DeployBreak::PastEdge { far_in, limit_in }) => assert!((far_in - 14.63).abs() < 0.01 && limit_in == 12.0, "{far_in}"),
+        other => panic!("14 in from the edge must break: {other:?}"),
+    }
+    assert_eq!(deploy_break(&[base(0.0, -18.0)], false, &[], &edge(), e), None);
+    assert_eq!(deploy_break(&[base(0.0, -10.0)], false, &[], &DeployArea::Custom, e), None, "a drawn zone is not checked");
+}
+
+#[test]
+fn a_scout_may_stand_in_the_band_past_12_in() {
+    let e = EPOCH_73_V36;
+    assert_eq!(deploy_break(&[base(0.0, -5.0)], true, &[], &edge(), e), None, "19.6 in: inside 12 + 9");
+    assert!(matches!(deploy_break(&[base(0.0, -2.0)], true, &[], &edge(), e), Some(DeployBreak::PastEdge { limit_in, .. }) if limit_in == 21.0));
+}
+
+/// The style zone is "fully within": a base whose centre is inside but whose rim pokes out breaks from
+/// `EPOCH_105_ZONE_BASE_EDGE`; below it the centre decides, as the table's own check did.
+#[test]
+fn a_base_poking_out_of_a_style_zone_breaks_from_the_base_edge_epoch() {
+    let zone = DeployArea::Style(vec![Zone::Poly(vec![[-36, -24], [36, -24], [36, -12], [-36, -12]])]);
+    let rim = [base(0.0, -12.3)]; // centre 0.3 in inside, a 0.63 in radius
+    assert_eq!(deploy_break(&rim, false, &[], &zone, EPOCH_105_ZONE_BASE_EDGE), Some(DeployBreak::OutsideZone));
+    assert_eq!(deploy_break(&rim, false, &[], &zone, EPOCH_104_TWO_BEARERS), None);
+    assert_eq!(deploy_break(&[base(0.0, -18.0)], false, &[], &zone, EPOCH_105_ZONE_BASE_EDGE), None);
+    assert_eq!(deploy_break(&rim, true, &[], &zone, EPOCH_105_ZONE_BASE_EDGE), None, "a Scout is not held to the style");
+}
+
+/// A Scout over 9" from enemy units that are not Scouts, base edge to base edge, from `EPOCH_73_V36`.
+#[test]
+fn a_scout_inside_the_gap_breaks_from_the_3_6_epoch() {
+    let foe = [base(20.0, 0.0), base(0.0, 0.0)];
+    match deploy_break(&[base(0.0, -8.0)], true, &foe, &edge(), EPOCH_73_V36) {
+        Some(DeployBreak::ScoutGap { gap_in, enemy, limit_in }) => {
+            assert!((gap_in - 6.74).abs() < 0.01 && enemy == 1 && limit_in == 9.0, "{gap_in} {enemy}")
+        }
+        other => panic!("6.7 in from a non-Scout must break: {other:?}"),
+    }
+    assert_eq!(deploy_break(&[base(0.0, -12.0)], true, &foe, &edge(), EPOCH_73_V36), None, "10.7 in is clear");
+    assert_eq!(deploy_break(&[base(0.0, -8.0)], true, &foe, &edge(), EPOCH_72_PLAYTEST_RULES), None, "no gap below 3.6");
+}

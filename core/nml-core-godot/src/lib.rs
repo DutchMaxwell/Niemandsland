@@ -1130,6 +1130,48 @@ impl NmlCore {
             .collect()
     }
 
+    /// Why a hand-placed unit breaks deployment (`deployment::deploy_break`, warn and allow). `query_json`:
+    /// `{"unit": [base...], "scout": bool, "enemies": [base...] (placed enemy bases that are not Scouts),
+    /// "area": "edge" | "style" | "custom", "board_d_in", "neg_z" (edge), "zones" (style: the side's catalogue polygons),
+    /// "epoch"}`, a base `[x_m, z_m, radius_m, oval, semi_x_m, semi_z_m, yaw]`. Returns `{"kind": "" | "scout_gap" |
+    /// "outside_zone" | "past_edge", "gap_in", "enemy", "far_in", "limit_in"}`.
+    #[func]
+    fn deploy_break(&self, query_json: GString) -> VarDictionary {
+        use nml_core::deployment::{DeployArea, DeployBreak, JudgedBase};
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let bases = |k: &str| -> Vec<JudgedBase> {
+            let f = |b: &serde_json::Value, i: usize| b.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0);
+            q[k].as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter().map(|b| JudgedBase {
+                pos: (f(b, 0), f(b, 1)), radius: f(b, 2), oval: b.get(3).and_then(|v| v.as_bool()).unwrap_or(false),
+                semi_x: f(b, 4), semi_z: f(b, 5), yaw: f(b, 6) as f32,
+            }).collect()
+        };
+        let area = match q["area"].as_str().unwrap_or("") {
+            "edge" => DeployArea::Edge { board_d_in: q["board_d_in"].as_f64().unwrap_or(0.0), neg_z: q["neg_z"].as_bool().unwrap_or(false) },
+            "style" => DeployArea::Style(nml_core::objectives::zones_of_list(&q["zones"])),
+            _ => DeployArea::Custom,
+        };
+        let epoch = u32::try_from(q["epoch"].as_i64().unwrap_or(0)).unwrap_or(0);
+        let mut d = VarDictionary::new();
+        let kind = match nml_core::deployment::deploy_break(&bases("unit"), q["scout"].as_bool().unwrap_or(false), &bases("enemies"), &area, epoch) {
+            None => "",
+            Some(DeployBreak::ScoutGap { gap_in, enemy, limit_in }) => {
+                d.set("gap_in", gap_in);
+                d.set("enemy", enemy as i64);
+                d.set("limit_in", limit_in);
+                "scout_gap"
+            }
+            Some(DeployBreak::OutsideZone) => "outside_zone",
+            Some(DeployBreak::PastEdge { far_in, limit_in }) => {
+                d.set("far_in", far_in);
+                d.set("limit_in", limit_in);
+                "past_edge"
+            }
+        };
+        d.set("kind", kind);
+        d
+    }
+
     /// The roll-off (`deployment::roll_off_traced`: one die each, tied dice roll again) on the caller's own
     /// RandomNumberGenerator stream: `state` is its `rng.state`. Returns `{"attempts": [d1, d2, d1, d2, ...],
     /// "winner": 1 or 2, "state": the stream after the last die}`; the caller writes `state` back, so every later draw
