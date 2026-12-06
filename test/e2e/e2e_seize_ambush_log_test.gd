@@ -38,7 +38,7 @@ func _log_text() -> String:
 
 func test_seize_line_explains_why_fresh_ambush_did_not_contest(timeout := 240000) -> void:
 	_main.terrain_overlay.update_objectives([Vector3.ZERO], [0])
-	_main._solo_auto_seize()
+	RoundHarness.book_round_end(_main)
 	assert_int(_main.terrain_overlay.get_objective_owner(0)).is_equal(1)
 	assert_str(_log_text()).contains("Objective 1 seized by P1")
 	assert_str(_log_text()).contains("FreshAmbush arrived from Ambush this round and cannot seize or contest")
@@ -47,7 +47,7 @@ func test_seize_line_explains_why_fresh_ambush_did_not_contest(timeout := 240000
 
 func test_lock_is_logged_even_when_owner_does_not_change(timeout := 240000) -> void:
 	_main.terrain_overlay.update_objectives([Vector3.ZERO], [1])
-	_main._solo_auto_seize()
+	RoundHarness.book_round_end(_main)
 	assert_int(_main.terrain_overlay.get_objective_owner(0)).is_equal(1)
 	assert_str(_log_text()).contains("FreshAmbush arrived from Ambush this round and cannot seize or contest")
 	await E2EBoot.settle(get_tree())

@@ -131,7 +131,7 @@ func _log_text() -> String:
 ## The round-end seize on THIS table with one objective at `at`: who holds it afterwards (0 = nobody).
 func _seize_owner_at(at: Vector3) -> int:
 	_main.terrain_overlay.update_objectives([at], [0])
-	_main._solo_auto_seize()
+	RoundHarness.book_round_end(_main)
 	return int(_main.terrain_overlay.get_objective_owner(0))
 
 

@@ -465,3 +465,41 @@ func test_every_behaviour_row_names_its_step_and_a_probe() -> void:
 	for b in BEHAVIOURS:
 		assert_str(String(b["retire"])).override_failure_message("%s names no step" % b["name"]).starts_with("one-core-beats/")
 		assert_bool(has_method(String(b["probe"]))).override_failure_message("%s: no probe %s" % [b["name"], b["probe"]]).is_true()
+
+
+## one-core-deploy/legality: the mission distance gates (Attack & Defend phases, mission reserve arrivals) are judged by
+## the rules core; `SoloController.gate_violation` only asks `NmlCore.deploy_gate_break` and words the answer.
+## RED: measure a distance in `gate_violation` again (`distance_to`, `_gate_edge_gap`), or drop its door call.
+func test_the_table_measures_no_deployment_gate_itself() -> void:
+	var src := _source("res://scripts/solo/solo_controller.gd")
+	var body := _span(src, "static func gate_violation(")
+	assert_str(body).override_failure_message("gate_violation not found").is_not_empty()
+	assert_bool(body.contains("distance_to(") or body.contains("_gate_edge_gap(")).override_failure_message(
+		"gate_violation measures a gate itself").is_false()
+	assert_bool(body.contains(".call(\"deploy_gate_break\"")).override_failure_message("gate_violation does not ask the core").is_true()
+	assert_bool(src.contains("static func _gate_edge_gap(")).override_failure_message("the table's gate measure is still there").is_false()
+
+
+func test_the_table_morale_resolver_is_gone() -> void:
+	var main_src := _source(MAIN)
+	assert_str(_span(main_src, "func _solo_test_unit_shaken(")).is_empty()
+	assert_str(_span(main_src, "func _solo_morale_bonus(")).is_empty()
+	assert_str(_span(main_src, "func _solo_morale_quality(")).is_empty()
+	var morale_body := _span(main_src, "func _solo_morale_test(")
+	assert_str(morale_body).contains("_solo_core_morale_test(")
+	assert_str(morale_body).not_contains("AiCombatMath.morale_result")
+	var math_src := _source("res://scripts/solo/ai_combat_math.gd")
+	for gone in ["static func morale_result(", "static func morale_result_shaken(", "static func no_retreat_wounds("]:
+		assert_str(_span(math_src, gone)).override_failure_message("%s still in ai_combat_math.gd" % gone).is_empty()
+
+
+func test_the_table_round_end_and_winner_resolvers_are_gone() -> void:
+	var main_src := _source(MAIN)
+	for gone in ["func _solo_auto_seize(", "func _solo_secret_reveals(", "func _solo_book_mission_vp(", "func _solo_alive_radii("]:
+		assert_str(_span(main_src, gone)).override_failure_message("%s still in main.gd" % gone).is_empty()
+	var sc_src := _source("res://scripts/solo/solo_controller.gd")
+	for gone in ["static func seize_objectives(", "static func _live_carrier(", "static func objective_info_in_range(", "static func carry_step(", "static func secret_reveal_step(", "static func objective_gap_in("]:
+		assert_str(_span(sc_src, gone)).override_failure_message("%s still in solo_controller.gd" % gone).is_empty()
+	var bs_src := _source("res://scripts/solo/battle_sim.gd")
+	for gone in ["static func mission_winner(", "static func escort_winner(", "static func extract_winner(", "static func role_winner("]:
+		assert_str(_span(bs_src, gone)).override_failure_message("%s still in battle_sim.gd" % gone).is_empty()

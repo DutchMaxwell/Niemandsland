@@ -2905,9 +2905,10 @@ fn control_morale_passed(
         return faces.first().map(|f| *f as i64 >= quality).unwrap_or(true);
     }
     let us = &statics[next.roster.profile[ti]];
-    let mut ctx = live_morale_ctx(statics, next, ti, false, true, seams, shot, tray);
+    let shaken = unit_shaken(next, ti, seams);
+    let mut ctx = live_morale_ctx(statics, next, ti, false, true, shaken, seams, shot, tray);
     ctx.side = next.player[ti]; // the seat the morale dice lines (Fearless, No Retreat) are said for
-    let banner_dropped = drop_banner_for_cause(statics, next, ti, false, true, Some(source.rule), None, None, unit_shaken(next, ti, seams), seams, &mut ctx, shot, tray);
+    let banner_dropped = drop_banner_for_cause(statics, next, ti, false, true, Some(source.rule), None, None, shaken, seams, &mut ctx, shot, tray);
     say_morale_bonus(statics, next, ti, false, Some(source.rule), seams, &ctx, banner_dropped, tray);
     if next.shaken[ti] {
         say_rule(tray, "morale", next.player[ti], || format!("{} is already Shaken — automatically fails morale ({CITE})", us.name));
@@ -7983,13 +7984,13 @@ fn banner_gone(statics: &[UnitStatic], state: &State, i: usize, seams: Seams) ->
 #[allow(clippy::too_many_arguments)]
 fn live_morale_ctx(
     statics: &[UnitStatic], state: &State, i: usize, melee: bool, use_hero: bool,
-    seams: Seams, shot: &mut ShootResult, tray: &mut Tray,
+    shaken: bool, seams: Seams, shot: &mut ShootResult, tray: &mut Tray,
 ) -> Ctx {
     let us = &statics[state.roster.profile[i]];
     let mut ctx = ctx_of(us, state, i);
-    // The table's `_solo_morale_quality` names who lends the Quality, once per test that rolls a die: the aura Hero, else the
+    // The table's morale quality names who lends the Quality, once per test that rolls a die: the aura Hero, else the
     // joined Hero whose Quality the unit uses.
-    let rolls = !unit_shaken(state, i, seams);
+    let rolls = !shaken;
     // A lone hero's test is its host's in the table's log: the lines name the host, whose joined heroes lend the Quality.
     let root = morale_root(state, i, seams);
     let shown = &statics[state.roster.profile[root]].name;
@@ -8327,7 +8328,7 @@ pub(crate) fn tray_morale_step(
     let shaken = if standalone && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) && state.alive[i] <= 0 && seams.hero_attach {
         state.attached[i].iter().find(|&&h| state.alive[h] > 0).map_or(state.shaken[i], |&h| state.shaken[h])
     } else { unit_shaken(state, i, seams) };
-    let mut ctx = live_morale_ctx(statics, state, i, melee, args.use_hero, seams, shot, tray);
+    let mut ctx = live_morale_ctx(statics, state, i, melee, args.use_hero, shaken, seams, shot, tray);
     ctx.side = state.player[i]; // the seat the morale dice lines (Fearless, No Retreat) are said for
     let banner_dropped = drop_banner_for_cause(statics, state, i, melee, charged_by_enemy, cause, args.over_in, args.charge_from_in, shaken, seams, &mut ctx, shot, tray);
     let banner_dropped = banner_dropped + command_banner(statics, state, i, cause, shaken, seams, &mut ctx, shot, tray);

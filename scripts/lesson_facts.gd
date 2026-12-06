@@ -226,7 +226,7 @@ func _objective_owner(i: int) -> int:
 
 ## Per-marker distance (inches) from a unit's NEAREST alive model to each objective, index-aligned to
 ## the overlay's markers (S-09 obj_within). Measured base EDGE to the marker, the SAME measure the
-## round-end seize uses (SoloController.objective_info_in_range / objective_gap_in), so the step can
+## core's round-end seize uses, so the step can
 ## never demand more than the real rule grants. INF for a marker when the unit has no placed model.
 func _obj_dists(alive: Array[ModelInstance], objectives: Array) -> Array:
 	var out: Array = []
