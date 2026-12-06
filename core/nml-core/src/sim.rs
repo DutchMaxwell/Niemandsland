@@ -277,6 +277,8 @@ fn unit_shaken(state: &State, i: usize, seams: Seams) -> bool {
     state.shaken[i] || (root != i && state.alive[root] <= 0 && state.shaken[root])
 }
 
+pub(crate) fn skip_great_banner(cause: Option<&str>, rules_epoch: u32) -> bool { cause.is_some() && rule_on(rules_epoch, crate::acts::EPOCH_73_V36) }
+
 /// `main._solo_unit_wounds_now`: from 73 the chain's wounds (host plus joined heroes), below 73 the unit's own.
 fn morale_wounds_left(state: &State, i: usize, seams: Seams) -> i64 {
     let r = morale_root(state, i, seams);
@@ -1542,29 +1544,16 @@ pub(crate) fn tray_reanimation(
         say_rule(tray, "reanimation", side, || line.clone());
         shot.log.push(line);
     };
-    let mut members: Vec<usize> = vec![si];
-    if seams.hero_attach {
-        members.extend(next.attached[si].iter().copied());
-    }
+    let (mut members, missing, bar) = reanimation_gate(statics, next, si, seams);
     if spot_rule {
-        // EPOCH_96_PARITY_BATCH (REVIVE-MEMBERS, lead ruling): the rule fires only for a unit where ALL models carry it, and a
-        // joined hero is part of the unit - a standing joined hero without it means no roll for the whole chain.
-        let (has, standing) = (|u: usize| statics[next.roster.profile[u]].reanimation.is_some(), |u: usize| !next.positions[u].is_empty());
-        if !members.iter().any(|&u| next.profile(u).wounds_max.iter().sum::<i64>() > next.wounds[u].iter().sum::<i64>()) {
+        if !missing {
             return; // nothing to restore: no roll and no line, on both sides
         }
-        if members.iter().any(|&u| standing(u) && !has(u)) {
-            say(tray, shot, format!("Reanimation: {owner} does not reanimate — a joined model lacks the rule"));
+        if let Some(line) = bar {
+            say(tray, shot, line);
             return;
         }
-        // Lead ruling "Aura bearer dead": the Aura gives Reanimation to "this model and its unit" - with every bearer fallen the
-        // chain no longer has it (the table's `reanimation_members` ends the Aura the same way).
-        let aura = |u: usize| next.profile(u).special_rules.iter().chain(&next.profile(u).item_grants).any(|r| r.trim() == "Reanimation Aura");
-        if members.iter().any(|&u| aura(u)) && !members.iter().any(|&u| aura(u) && standing(u)) {
-            say(tray, shot, format!("Reanimation: {owner} does not reanimate — the Reanimation Aura bearer has fallen"));
-            return;
-        }
-        members.retain(|&u| has(u)); // a fallen joined hero without the rule is not in the pool
+        members.retain(|&u| statics[next.roster.profile[u]].reanimation.is_some()); // a fallen joined hero without the rule is not in the pool
     }
     // The pool — WOUND CURRENCY, per member of the carrying chain.
     let (mut gaps, mut dead) = (Vec::new(), Vec::new());
@@ -1686,6 +1675,31 @@ pub(crate) fn tray_reanimation(
         left -= if spot_rule { 0 } else { back };
         say(tray, shot, format!("Reanimation: 1 model restored ({back} wound(s) back)"));
     }
+}
+
+/// The Reanimation chain of `si` (the host, then its joined heroes when heroes join), whether any of it lacks a model or a wound,
+/// and why it does not reanimate although the host carries the rule (`None`: it may). EPOCH_96_PARITY_BATCH (REVIVE-MEMBERS, lead
+/// ruling): the rule fires only for a unit where ALL models carry it, and a joined hero is part of the unit - a standing joined hero
+/// without it means no roll for the whole chain. Lead ruling "Aura bearer dead": the Aura gives Reanimation to "this model and its
+/// unit" - with every bearer fallen the chain no longer has it (the table's `reanimation_members` ends the Aura the same way).
+/// Shared by `tray_reanimation` and the activation start alone (`activation::step_activation`, `Input::Start`).
+pub(crate) fn reanimation_gate(statics: &[UnitStatic], next: &State, si: usize, seams: Seams) -> (Vec<usize>, bool, Option<String>) {
+    let mut members: Vec<usize> = vec![si];
+    if seams.hero_attach {
+        members.extend(next.attached[si].iter().copied());
+    }
+    let owner = &statics[next.roster.profile[si]].name;
+    let (has, standing) = (|u: usize| statics[next.roster.profile[u]].reanimation.is_some(), |u: usize| !next.positions[u].is_empty());
+    let missing = members.iter().any(|&u| next.profile(u).wounds_max.iter().sum::<i64>() > next.wounds[u].iter().sum::<i64>());
+    let aura = |u: usize| next.profile(u).special_rules.iter().chain(&next.profile(u).item_grants).any(|r| r.trim() == "Reanimation Aura");
+    let bar = if members.iter().any(|&u| standing(u) && !has(u)) {
+        Some(format!("Reanimation: {owner} does not reanimate — a joined model lacks the rule"))
+    } else if members.iter().any(|&u| aura(u)) && !members.iter().any(|&u| aura(u) && standing(u)) {
+        Some(format!("Reanimation: {owner} does not reanimate — the Reanimation Aura bearer has fallen"))
+    } else {
+        None
+    };
+    (members, missing, bar)
 }
 
 /// REVIVE SPOT (`EPOCH_96_PARITY_BATCH`), the table's ring (`_solo_reanimation_spot` without the "where it fell" spot): per
@@ -2880,9 +2894,9 @@ fn control_morale_passed(
         return faces.first().map(|f| *f as i64 >= quality).unwrap_or(true);
     }
     let us = &statics[next.roster.profile[ti]];
-    let mut ctx = live_morale_ctx(statics, next, ti, false, seams, shot, tray);
+    let mut ctx = live_morale_ctx(statics, next, ti, false, true, seams, shot, tray);
     ctx.side = next.player[ti]; // the seat the morale dice lines (Fearless, No Retreat) are said for
-    let banner_dropped = drop_banner_for_cause(statics, next, ti, false, true, Some(source.rule), None, None, seams, &mut ctx, shot, tray);
+    let banner_dropped = drop_banner_for_cause(statics, next, ti, false, true, Some(source.rule), None, None, unit_shaken(next, ti, seams), seams, &mut ctx, shot, tray);
     say_morale_bonus(statics, next, ti, false, Some(source.rule), seams, &ctx, banner_dropped, tray);
     if next.shaken[ti] {
         say_rule(tray, "morale", next.player[ti], || format!("{} is already Shaken — automatically fails morale ({CITE})", us.name));
@@ -7955,7 +7969,11 @@ fn banner_gone(statics: &[UnitStatic], state: &State, i: usize, seams: Seams) ->
 }
 
 /// One live context for ordinary morale and the Mind Control family.
-fn live_morale_ctx(statics: &[UnitStatic], state: &State, i: usize, melee: bool, seams: Seams, shot: &mut ShootResult, tray: &mut Tray) -> Ctx {
+#[allow(clippy::too_many_arguments)]
+fn live_morale_ctx(
+    statics: &[UnitStatic], state: &State, i: usize, melee: bool, use_hero: bool,
+    seams: Seams, shot: &mut ShootResult, tray: &mut Tray,
+) -> Ctx {
     let us = &statics[state.roster.profile[i]];
     let mut ctx = ctx_of(us, state, i);
     // The table's `_solo_morale_quality` names who lends the Quality, once per test that rolls a die: the aura Hero, else the
@@ -7964,11 +7982,11 @@ fn live_morale_ctx(statics: &[UnitStatic], state: &State, i: usize, melee: bool,
     // A lone hero's test is its host's in the table's log: the lines name the host, whose joined heroes lend the Quality.
     let root = morale_root(state, i, seams);
     let shown = &statics[state.roster.profile[root]].name;
-    if rule_on(seams.rules_epoch, EPOCH_65_MELEE_TRUTH) && seams.hero_attach {
+    if use_hero && rule_on(seams.rules_epoch, EPOCH_65_MELEE_TRUTH) && seams.hero_attach {
         ctx.quality = morale_quality(statics, state, i, seams);
     }
-    let mut lender = morale_hero(statics, state, root, seams);
-    if let Some((h, quality)) = hero_aura_quality(statics, state, i, ctx.quality, seams) {
+    let mut lender = if use_hero { morale_hero(statics, state, root, seams) } else { None };
+    if let Some((h, quality)) = use_hero.then(|| hero_aura_quality(statics, state, i, ctx.quality, seams)).flatten() {
         ctx.quality = quality;
         // HERO-AURA-LINE: the line names the book's own floor - the big games' "(Tough 9+)", none in the skirmish books.
         let floor = state.book(i).hero_aura_at(seams.rules_epoch).min_tough;
@@ -8027,10 +8045,10 @@ fn live_morale_ctx(statics: &[UnitStatic], state: &State, i: usize, melee: bool,
 #[allow(clippy::too_many_arguments)] // the cause/distance flags join the existing parity args
 fn drop_banner_for_cause(
     statics: &[UnitStatic], state: &State, i: usize, melee: bool, charged_by_enemy: bool,
-    cause: Option<&str>, over_in: Option<f64>, charge_from_in: Option<f64>, seams: Seams,
+    cause: Option<&str>, over_in: Option<f64>, charge_from_in: Option<f64>, shaken: bool, seams: Seams,
     ctx: &mut Ctx, shot: &mut ShootResult, tray: &mut Tray,
 ) -> i64 {
-    if !rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) || unit_shaken(state, i, seams) { return 0; }
+    if !rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) || shaken { return 0; }
     let us = &statics[state.roster.profile[i]];
     let shown = &statics[state.roster.profile[morale_root(state, i, seams)]].name; // a lone hero's test is its host's
     let banner = ((state.morale_bonus[i] - us.ctx.morale_rating).max(0) - banner_gone(statics, state, i, seams)).max(0);
@@ -8166,10 +8184,10 @@ const MUSICIAN_MOVE_IN: f64 = 1.0;
 /// until CMD-ROUNDTRIP, so only the own-unit half reaches them.
 #[allow(clippy::too_many_arguments)]
 fn command_banner(
-    statics: &[UnitStatic], state: &State, i: usize, cause: Option<&str>, seams: Seams,
+    statics: &[UnitStatic], state: &State, i: usize, cause: Option<&str>, shaken: bool, seams: Seams,
     ctx: &mut Ctx, shot: &mut ShootResult, tray: &mut Tray,
 ) -> i64 {
-    if !rule_on(seams.rules_epoch, crate::acts::EPOCH_103_COMMAND_BANNER) || unit_shaken(state, i, seams) {
+    if !rule_on(seams.rules_epoch, crate::acts::EPOCH_103_COMMAND_BANNER) || shaken {
         return 0;
     }
     let banner = |u: usize| command_rule(state, u, "Banner");
@@ -8267,6 +8285,9 @@ fn tray_morale(
     tray_morale_for(state, statics, i, melee, true, None, seams, tray, shot, over_in, charge_from_in);
 }
 
+/// Outcome facts returned to the standalone morale door (`round::step_morale`).
+pub(crate) struct MoraleRun { pub outcome: Morale, pub self_wounds: i64, pub already_shaken: bool, pub skip_great_banner: bool }
+
 /// `tray_morale` with its cause: `None` = shooting or melee, `Some(rule)` =
 /// any other rule that forced the test (`drop_banner_for_cause`).
 #[allow(clippy::too_many_arguments)]
@@ -8275,18 +8296,30 @@ pub(crate) fn tray_morale_for(
     cause: Option<&str>, seams: Seams, tray: &mut Tray, shot: &mut ShootResult,
     over_in: Option<f64>, charge_from_in: Option<f64>,
 ) {
+    let args = crate::round::MoraleArgs { melee, charged_by_enemy, cause: cause.map(str::to_string), over_in, charge_from_in, use_hero: true };
+    tray_morale_step(state, statics, i, &args, false, seams, tray, shot);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn tray_morale_step(
+    state: &mut State, statics: &[UnitStatic], i: usize, args: &crate::round::MoraleArgs,
+    standalone: bool, seams: Seams, tray: &mut Tray, shot: &mut ShootResult,
+) -> MoraleRun {
+    let (melee, charged_by_enemy, cause) = (args.melee, args.charged_by_enemy, args.cause.as_deref());
+    let skip_gb = skip_great_banner(cause, seams.rules_epoch);
     if !morale_side_alive(state, i, seams) {
-        return;
+        return MoraleRun { outcome: Morale::Passed, self_wounds: 0, already_shaken: false, skip_great_banner: skip_gb };
     }
     let us = &statics[state.roster.profile[i]];
     // The table's test is about the unit that was aimed at: a lone hero's lines and die labels name its host.
     let shown = &statics[state.roster.profile[morale_root(state, i, seams)]].name;
-    let mut ctx = live_morale_ctx(statics, state, i, melee, seams, shot, tray);
+    let shaken = if standalone && rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH) && state.alive[i] <= 0 && seams.hero_attach {
+        state.attached[i].iter().find(|&&h| state.alive[h] > 0).map_or(state.shaken[i], |&h| state.shaken[h])
+    } else { unit_shaken(state, i, seams) };
+    let mut ctx = live_morale_ctx(statics, state, i, melee, args.use_hero, seams, shot, tray);
     ctx.side = state.player[i]; // the seat the morale dice lines (Fearless, No Retreat) are said for
-    let banner_dropped = drop_banner_for_cause(statics, state, i, melee, charged_by_enemy, cause, over_in, charge_from_in, seams, &mut ctx, shot, tray);
-    let banner_dropped = banner_dropped + command_banner(statics, state, i, cause, seams, &mut ctx, shot, tray);
-    // G4R4 C-LONEHERO-SHAKEN: the unit's flag, the dead host's included (rules-must-log names the Shaken rule).
-    let shaken = unit_shaken(state, i, seams);
+    let banner_dropped = drop_banner_for_cause(statics, state, i, melee, charged_by_enemy, cause, args.over_in, args.charge_from_in, shaken, seams, &mut ctx, shot, tray);
+    let banner_dropped = banner_dropped + command_banner(statics, state, i, cause, shaken, seams, &mut ctx, shot, tray);
     if shaken && !state.shaken[i] {
         let host = &statics[state.roster.profile[morale_root(state, i, seams)]].name;
         shot.log.push(format!("Shaken: {} is the unit of its dead host {host}, which is Shaken — the test fails without a die", us.name));
@@ -8317,10 +8350,7 @@ pub(crate) fn tray_morale_for(
         melee,
         below_half(state, statics, us, i, seams),
         shaken,
-        // `SoloController.wounds_to_destroy` :6084 also counts the attached
-        // heroes' models; this port counts the unit's own wounds, which is the
-        // die COUNT of a No Retreat roll and nothing else.
-        wounds_left(state, i),
+        if standalone { morale_wounds_left(state, i, seams) } else { wounds_left(state, i) },
         tray,
     );
     // Rules 3.6 rules-must-log (main.gd `_solo_morale_test`): a unit Fearless by MOST of its models names the
@@ -8335,23 +8365,20 @@ pub(crate) fn tray_morale_for(
     // EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF: an auto-failed test (no die) spends no once morale buff (table `_solo_morale_test`, #2804).
     if !(shaken && rule_on(seams.rules_epoch, crate::acts::EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF)) {
         mods::spend_once_except(state, i, &[mods::Role::Morale], melee, |r| {
-            cause.is_some() && rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36)
-                && &*r.name == "Great Banner"
+            skip_gb && &*r.name == "Great Banner"
         });
     }
     let self_wounds = shot.absorb(r);
     land_wounds_with(state, i, self_wounds, seams.tray_exact, seams.rules_epoch);
     // One-core P3 step 26: the table's outcome line after the last morale die (`_solo_morale_test`'s match,
     // main.gd:13170-13184); its dice line stays the tray's. Every cause reaches that one match on the table.
-    tray.say(|| LogLine { rule: "morale", category: Category::Combat, side: state.player[i], text: match outcome {
-        Morale::Passed => format!("{shown} passes morale"),
-        Morale::Shaken => format!("{shown} fails morale — Shaken"),
-        Morale::Routed => format!("{shown} fails morale at half strength — ROUTS"),
-    }, detail: None });
-    // No Retreat's self-wounds land before the table writes its outcome: the landing report that follows this test says
-    // their wound and loss lines ahead of this line (a rout's removal, which follows the outcome, holds nothing).
-    if self_wounds > 0 {
-        tray.hold_outcome();
+    if !standalone {
+        let text = match outcome {
+            Morale::Passed => format!("{shown} passes morale"), Morale::Shaken => format!("{shown} fails morale — Shaken"),
+            Morale::Routed => format!("{shown} fails morale at half strength — ROUTS"),
+        };
+        tray.say(|| LogLine { rule: "morale", category: Category::Combat, side: state.player[i], text, detail: None });
+        if self_wounds > 0 { tray.hold_outcome(); }
     }
     match outcome {
         Morale::Passed => {}
@@ -8389,6 +8416,7 @@ pub(crate) fn tray_morale_for(
             }
         }
     }
+    MoraleRun { outcome, self_wounds, already_shaken: shaken, skip_great_banner: skip_gb }
 }
 
 /// E-24 (`main._solo_confirm_strike_back`): the defender's owner decides ONCE per melee whether it strikes back (the Counter

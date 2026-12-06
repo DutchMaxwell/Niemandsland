@@ -48,6 +48,9 @@ pub enum Input {
     /// not resolve it again: `start` = the activation-start triggers (Reanimation, Surprise Attack), `dangerous` = the move's
     /// Dangerous terrain test, `beats` = the pre-attack phase. Only directly after `Begin`.
     Paid { start: bool, dangerous: bool, beats: bool },
+    /// The activation start alone, only directly after `Begin` and followed only by `Faces` and `Choice`: the core resolves
+    /// Reanimation on the fed faces and stops (`step_activation`). Surprise Attack and the start's latch clears ride the action.
+    Start,
 }
 
 /// One push: the target unit's key, its model's slot (`state.positions` order) and where the attacker moves it. Step 29d
@@ -125,7 +128,7 @@ pub enum ActStep {
 /// The order rules, checked in their numbered order on each input; the error
 /// is the first offending input's index and its sentence. `name` is the unit's.
 pub fn order_check(name: &str, t: &[Input]) -> Result<(), (usize, String)> {
-    let (mut declared, mut shot, mut rolled, mut over) = (false, false, false, false);
+    let (mut declared, mut shot, mut rolled, mut over, mut alone) = (false, false, false, false, false);
     let mut last_seq: Option<i64> = None;
     let mut consolidated: Vec<&str> = Vec::new();
     for (i, x) in t.iter().enumerate() {
@@ -133,6 +136,8 @@ pub fn order_check(name: &str, t: &[Input]) -> Result<(), (usize, String)> {
             _ if i == 0 && *x != Input::Begin => Some("the activation was not started".to_string()),
             Input::Begin if i > 0 => Some("the activation is already started".to_string()),
             Input::Paid { .. } if i != 1 => Some("what the table paid is said right after the start".to_string()),
+            Input::Start if i != 1 => Some("the activation start alone is asked right after the start".to_string()),
+            _ if alone && !matches!(x, Input::Faces(_) | Input::Choice { .. }) => Some("the activation start alone takes only dice and choices".to_string()),
             _ if over => Some("the activation is over".to_string()),
             Input::Cancel if rolled => Some("cancel is not possible after the first die".to_string()),
             Input::Faces(_) if !declared => Some("faces before the action was declared".to_string()),
@@ -156,6 +161,7 @@ pub fn order_check(name: &str, t: &[Input]) -> Result<(), (usize, String)> {
         }
         match x {
             Input::Intent { shoot, .. } => (declared, shot) = (true, shoot.is_some()),
+            Input::Start => (declared, alone) = (true, true), // the start stands for the action: its dice and choices may follow
             Input::Faces(_) => rolled = true,
             Input::Cancel => over = true,
             Input::Cast(c) => last_seq = Some(c.seq),
@@ -700,6 +706,9 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
     if let Some((index, reason)) = cast_check(statics, state, t) {
         return ActStep::Refused { index, reason };
     }
+    if t.get(1) == Some(&Input::Start) {
+        return start_alone(statics, state, unit, terrain, seams, t);
+    }
     // D-PAR3 14a/14b: `order_check` keeps a `Paid` at index 1; the start and the beats ride the tray, the Dangerous test the seams.
     let (paid_start, paid_dangerous, paid_beats) = match t.get(1) {
         Some(Input::Paid { start, dangerous, beats }) => (*start, *dangerous, *beats),
@@ -1021,6 +1030,70 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
         }
         Step::Done(Err(u), ..) => ActStep::Refused { index: t.len(), reason: format!("{u:?}") },
     }
+}
+
+/// `[Begin, Start, Faces..]`: the activation start alone, so a door can resolve it before it captures the action's board. Only
+/// Reanimation (`sim::tray_reanimation`) runs, on a fed tray: `NeedRoll` kind "reanimation" (count = pool), or `Done` with the
+/// start's end state (`restored_of` lists what it restored). Surprise Attack, the latch clears and `Paid` belong to the action.
+/// A Shaken carrier says why it stays idle, in the table's order (`_solo_try_reanimation`): the joined-model and Aura-bearer
+/// bars first, each with its line only when something is missing, else the Shaken line, also at full strength.
+fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input]) -> ActStep {
+    let Some(&si) = state.roster.index.get(unit) else { return ActStep::Refused { index: 1, reason: format!("{unit} is no unit of this game") } };
+    if let Some((i, Input::Choice { id, .. })) = t.iter().enumerate().find(|(_, x)| matches!(x, Input::Choice { .. })) {
+        return ActStep::Refused { index: i, reason: format!("no choice is open in the activation start (got {id})") };
+    }
+    let faces: Vec<Vec<u8>> = t.iter().filter_map(|x| if let Input::Faces(f) = x { Some(f.clone()) } else { None }).collect();
+    let (name, side) = (statics[state.roster.profile[si]].name.as_str(), state.player[si]);
+    let carrier = statics[state.roster.profile[si]].reanimation.is_some() && rule_on(seams.rules_epoch, crate::acts::EPOCH_7_TABLE_RULES);
+    let resolve = |tray: &mut Tray| {
+        let (mut next, mut shot) = (state.clone(), crate::dice::ShootResult::default());
+        tray.set_zero_draws(rule_on(seams.rules_epoch, crate::acts::EPOCH_67_MARKERS_BURSTS));
+        tray.name_next("reanimation");
+        if carrier && state.shaken[si] {
+            let (_, missing, bar) = crate::sim::reanimation_gate(statics, state, si, seams);
+            match bar.filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH)) {
+                Some(text) if missing => tray.say(|| LogLine { rule: "reanimation", category: Category::Combat, side, text, detail: None }),
+                Some(_) => {}
+                None => tray.say(|| LogLine { rule: "reanimation", category: Category::General, side,
+                    text: format!("Reanimation: {name} does not reanimate — Shaken (activation stays idle)"), detail: None }),
+            }
+        } else {
+            crate::sim::tray_reanimation(statics, &mut next, si, seams, tray, &mut shot, terrain.is_valid().then_some(terrain));
+        }
+        (next, shot)
+    };
+    match step_with(&faces, resolve, |(_, shot)| shot.rolls.as_slice()) {
+        Step::NeedRoll { index, faces, kind, count, target, owner, lines, landings, .. } =>
+            ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key: state.roster.keys[si].clone(), lines, landings },
+        Step::Refused { reason, .. } => ActStep::Refused { index: t.len(), reason },
+        Step::Done((next, _), lines, landings) => ActStep::Done { state: next, lines, landings, unported: Vec::new() },
+    }
+}
+
+/// One model the activation start stood back up: its unit's key, its wounds and its spot (world metres).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Revived { pub key: String, pub wounds: i64, pub at: [f64; 3] }
+
+/// One standing model the activation start healed: its unit's key, its slot (capture order) and its wounds now.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Healed { pub key: String, pub slot: usize, pub wounds_left: i64 }
+
+/// What a `Start`'s `Done` restored, per unit in roster order: `tray_reanimation` heals in place, then inserts each revived model
+/// at slot 0, so the first `after - before` slots are the revived (listed in restore order) and the rest are the capture's slots.
+/// The door lands both lists itself; a start answers no delta row.
+pub fn restored_of(before: &State, after: &State) -> (Vec<Revived>, Vec<Healed>) {
+    let (mut revived, mut healed) = (Vec::new(), Vec::new());
+    for (u, key) in before.roster.keys.iter().enumerate() {
+        let back = after.positions[u].len().saturating_sub(before.positions[u].len());
+        for k in (0..back).rev() {
+            revived.push(Revived { key: key.clone(), wounds: after.wounds[u].get(k).copied().unwrap_or(0), at: after.positions[u][k] });
+        }
+        let now = after.wounds[u].get(back..).unwrap_or(&[]);
+        for (slot, (_, &a)) in before.wounds[u].iter().zip(now).enumerate().filter(|(_, (b, a))| a != b) {
+            healed.push(Healed { key: key.clone(), slot, wounds_left: a });
+        }
+    }
+    (revived, healed)
 }
 
 /// The roster key of the unit whose name a roll's `owner` is: the unit the supplied tray stamped for this draw (4.0-9),
