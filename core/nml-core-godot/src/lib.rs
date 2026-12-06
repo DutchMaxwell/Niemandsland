@@ -660,42 +660,12 @@ impl NmlCore {
                 None => {}
             }
         }
-        let profiles = plain::profiles_of_header(&plain::sub_dict(&header, "profiles"));
-        if profiles.list.is_empty() {
+        let Some(pdict) = header.get("profiles").and_then(|v| v.try_to::<VarDictionary>().ok()) else {
             self.last_error = "game header carries no \"profiles\"".to_string();
             return false;
-        }
-        // R5: an unreadable rules file yields an EMPTY map without an error (rules.rs
-        // rules_for) — in a packed export that is a rule-blind search wearing the core's
-        // name. Refuse the game instead; the caller's warn-once carries the reason.
-        let root = self.root();
-        let mut systems: Vec<String> = profiles.list.iter().map(|p| p.game_system.clone()).collect();
-        systems.sort();
-        systems.dedup();
-        if self.reg.is_none() {
-            self.reg = Some(Registries::new(&root));
-        }
-        // A file that could not be READ is named with its path; a file that read
-        // but parsed to nothing keeps the old "registry empty" wording.
-        let mut empty_system: Option<String> = None;
-        for s in &systems {
-            if self.reg.as_mut().unwrap().rules_for(s).empty && empty_system.is_none() {
-                empty_system = Some(s.clone());
-            }
-        }
-        // The spells file loads on the same call (spells_for caches per system,
-        // the faction is irrelevant): a missing spells file must be NAMED here,
-        // not worn as "that faction never casts".
-        for s in &systems {
-            let _ = self.reg.as_mut().unwrap().spells_for(s, "");
-        }
-        let missing = self.reg.as_ref().unwrap().missing_files().to_vec();
-        if !missing.is_empty() {
-            self.last_error = format!("rules files unreadable at {root}: {} — core declines the game", missing.join(", "));
-            return false;
-        }
-        if let Some(s) = empty_system {
-            self.last_error = format!("rules registry empty for system \"{s}\" at {root} — core declines the game");
+        };
+        let profiles = plain::profiles_of_header(&pdict);
+        if !self.validate_rules_files(&profiles) {
             return false;
         }
         let terrain = match header.get("terrain").and_then(|v| v.try_to::<VarDictionary>().ok()) {
@@ -762,11 +732,16 @@ impl NmlCore {
     #[func]
     fn add_header_profiles(&mut self, profiles: VarDictionary) -> i64 {
         self.last_error.clear();
-        let Some(h) = self.header.as_mut() else {
+        let incoming = plain::profiles_of_header(&profiles);
+        if self.header.is_none() {
             self.last_error = "set_game_header has not been called".to_string();
             return -1;
-        };
-        let Some(joined) = plain::profiles_joined(&h.profiles, plain::profiles_of_header(&profiles)) else {
+        }
+        if !self.validate_rules_files(&incoming) {
+            return -1;
+        }
+        let h = self.header.as_mut().unwrap();
+        let Some(joined) = plain::profiles_joined(&h.profiles, incoming) else {
             return 0;
         };
         let added = (joined.list.len() - h.profiles.list.len()) as i64;
@@ -1140,6 +1115,35 @@ impl NmlCore {
         nml_core::rules::book(&system.to_string()).chain_in_at(u32::try_from(rules_epoch).unwrap_or(0))
     }
 
+    /// A mission's distance gates for a unit a player placed (`deployment::gate_break`). `query_json`: `{"unit": [base...],
+    /// "enemies": [base...], "friends": [base...], "markers": [[x_m, z_m]...], "gates": {"min_from_enemy_in",
+    /// "min_from_marker_in", "max_from_friend_in"}}`, a base `[x_m, z_m, radius_m]`. Returns `{"kind": "" | "enemy" |
+    /// "marker" | "friend", "limit_in"}`.
+    #[func]
+    fn deploy_gate_break(&self, query_json: GString) -> VarDictionary {
+        use nml_core::deployment::{GateBreak, Occupied};
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let num = |v: &serde_json::Value, i: usize| v.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0);
+        let list = |k: &str| q[k].as_array().cloned().unwrap_or_default();
+        let bases = |k: &str| -> Vec<Occupied> {
+            list(k).iter().map(|b| Occupied { pos: (num(b, 0), num(b, 1)), radius: num(b, 2) }).collect()
+        };
+        let markers: Vec<(f64, f64)> = list("markers").iter().map(|p| (num(p, 0), num(p, 1))).collect();
+        let gate = |k: &str| q["gates"][k].as_f64().unwrap_or(0.0);
+        let found = nml_core::deployment::gate_break(&bases("unit"), gate("min_from_enemy_in"), gate("min_from_marker_in"),
+            gate("max_from_friend_in"), &bases("enemies"), &markers, &bases("friends"));
+        let (kind, limit_in) = match found {
+            None => ("", 0.0),
+            Some(GateBreak::FromEnemy(v)) => ("enemy", v),
+            Some(GateBreak::FromMarker(v)) => ("marker", v),
+            Some(GateBreak::FromFriend(v)) => ("friend", v),
+        };
+        let mut d = VarDictionary::new();
+        d.set("kind", kind);
+        d.set("limit_in", limit_in);
+        d
+    }
+
     /// The core's reserve arrival layout at `spot` (`deployment::place_arrived_models` on the footprint `arrive_one` checks,
     /// `deploy_footprint_offsets(n, base_r, false)`), in metres: the table's parity test lands the same unit beside it.
     #[func]
@@ -1467,6 +1471,36 @@ impl NmlCore {
     /// table always measures base edge to base edge, fire per model in range, keeps special bearers last, counts a hero in
     /// the unit's size, prices charge paths and rolls Fearless when Shaken (`main._solo_sighted_count`,
     /// `_solo_below_half_strength`, `_solo_morale_test`). `charge_needs_path` is a menu knob, not a seam: untouched.
+    /// R5: verify every game system named by `profiles` has readable, non-empty rules and spells files.
+    fn validate_rules_files(&mut self, profiles: &nml_core::state::Profiles) -> bool {
+        let root = self.root();
+        let mut systems: Vec<String> = profiles.list.iter().map(|p| p.game_system.clone()).collect();
+        systems.sort();
+        systems.dedup();
+        if self.reg.is_none() {
+            self.reg = Some(Registries::new(&root));
+        }
+        let mut empty_system: Option<String> = None;
+        for s in &systems {
+            if self.reg.as_mut().unwrap().rules_for(s).empty && empty_system.is_none() {
+                empty_system = Some(s.clone());
+            }
+        }
+        for s in &systems {
+            let _ = self.reg.as_mut().unwrap().spells_for(s, "");
+        }
+        let missing = self.reg.as_ref().unwrap().missing_files().to_vec();
+        if !missing.is_empty() {
+            self.last_error = format!("rules files unreadable at {root}: {} — core declines the game", missing.join(", "));
+            return false;
+        }
+        if let Some(s) = empty_system {
+            self.last_error = format!("rules registry empty for system \"{s}\" at {root} — core declines the game");
+            return false;
+        }
+        true
+    }
+
     fn seams_for_step(&mut self) -> Seams {
         Seams {
             moved_shoot: true, sighting: true, shelf_sight: true, hero_attach: true,

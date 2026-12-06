@@ -58,7 +58,7 @@ func _table(gap_in: float, hero_rules: Array = ["Hero", "Tough(9)"]) -> Dictiona
 
 
 func _quality(t: Dictionary) -> int:
-	return int(t["main"]._solo_morale_quality(t["squad"]))
+	return MoraleHarness.morale_target(t["main"], t["squad"])
 
 
 func _aura_lines(t: Dictionary) -> Array:

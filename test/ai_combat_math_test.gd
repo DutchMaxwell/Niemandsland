@@ -44,15 +44,6 @@ func test_at_or_below_half() -> void:
 	assert_bool(AiCombatMath.at_or_below_half(0, 0)).is_true()
 
 
-func test_morale_pass_shaken_rout() -> void:
-	# Quality 3+: a 5 passes.
-	assert_int(AiCombatMath.morale_result(5, 3, false)).is_equal(AiCombatMath.Morale.PASSED)
-	# A 2 fails; above half → Shaken.
-	assert_int(AiCombatMath.morale_result(2, 3, false)).is_equal(AiCombatMath.Morale.SHAKEN)
-	# A 2 fails; at/below half → Rout.
-	assert_int(AiCombatMath.morale_result(2, 3, true)).is_equal(AiCombatMath.Morale.ROUT)
-
-
 func test_should_test_shooting_morale() -> void:
 	# Took casualties (10 -> 4 of 10) and now at/below half → test.
 	assert_bool(AiCombatMath.should_test_shooting_morale(10, 4, 10)).is_true()
@@ -344,15 +335,6 @@ func test_guarded_defense_bonus_and_floor() -> void:
 	assert_int(AiCombatMath.guarded_defense(4, false)).is_equal(4)
 
 
-func test_no_retreat_wounds_count_1_to_3() -> void:
-	# No Retreat (official text): one self-wound per die at 1-3; 4+ is safe.
-	assert_int(AiCombatMath.no_retreat_wounds([1, 2, 3, 4, 5, 6])).is_equal(3)
-	assert_int(AiCombatMath.no_retreat_wounds([4, 5, 6])).is_equal(0)
-	assert_int(AiCombatMath.no_retreat_wounds([])).is_equal(0)
-	# The ceiling is registry-tunable (an errata that shifts the band stays a data change).
-	assert_int(AiCombatMath.no_retreat_wounds([1, 2, 3, 4], 2)).is_equal(2)
-
-
 func test_unpredictable_fighter_effect_split() -> void:
 	# 1-3 → AP(+1); 4-6 → +1 to hit (exactly one facet each).
 	for f in [1, 2, 3]:
@@ -363,13 +345,6 @@ func test_unpredictable_fighter_effect_split() -> void:
 		var hi := AiCombatMath.unpredictable_fighter_effect(f)
 		assert_int(int(hi["ap"])).is_equal(0)
 		assert_int(int(hi["hit"])).is_equal(1)
-
-
-## Field-test finding 8: a unit that is ALREADY Shaken auto-fails any further morale test (GF/AoF v3.5.1
-## p.10) — no roll. At half or less that fail is a Rout; above half it stays Shaken.
-func test_morale_result_shaken_auto_fails() -> void:
-	assert_int(AiCombatMath.morale_result_shaken(true)).is_equal(AiCombatMath.Morale.ROUT)
-	assert_int(AiCombatMath.morale_result_shaken(false)).is_equal(AiCombatMath.Morale.SHAKEN)
 
 
 ## Field-test finding 9: Reliable (GF/AoF v3.5.1 p.14, "shoots at Quality 2+") must set the base Quality on

@@ -91,7 +91,7 @@ func test_objective_owner_verdict_parity() -> void:
 		var su: Dictionary = state["units"][key]
 		snap_infos.append({"player": su["player"], "positions": su["positions"],
 			"shaken": su["shaken"]})
-	var live_owners: Array = SoloController.seize_objectives(live_infos, [obj], [0])["owners"]
-	var snap_owners: Array = SoloController.seize_objectives(snap_infos, [obj], [0])["owners"]
+	var live_owners: Array = RoundHarness.seize(live_infos, [obj], [0])["owners"]
+	var snap_owners: Array = RoundHarness.seize(snap_infos, [obj], [0])["owners"]
 	assert_that(snap_owners).is_equal(live_owners)
 	assert_int(int(live_owners[0])).is_equal(1)   # shaken P2 cannot contest -> P1 seizes

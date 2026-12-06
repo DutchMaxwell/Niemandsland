@@ -59,7 +59,9 @@ func test_decline_is_remembered_and_uses_host_quality() -> void:
 	await _main._solo_morale_test(host, "You")
 	assert_int(_prompts_seen).is_equal(1)
 	assert_bool(bool(host.unit_properties.get("hero_tests_morale", true))).is_false()
-	assert_int(_main._solo_morale_quality(host)).is_equal(5)
+	host.is_shaken = false
+	assert_int(MoraleHarness.morale_target(_main, host)).is_equal(5)
+	host.is_shaken = true
 	_schedule_answer(true)  # a reopened prompt would be counted
 	await _main._solo_morale_test(host, "You")
 	await get_tree().create_timer(0.3).timeout
@@ -73,5 +75,6 @@ func test_accept_is_remembered_and_uses_hero_quality() -> void:
 	await _main._solo_morale_test(host, "You")
 	assert_int(_prompts_seen).is_equal(1)
 	assert_bool(bool(host.unit_properties.get("hero_tests_morale", false))).is_true()
-	assert_int(_main._solo_morale_quality(host)).is_equal(3)
+	host.is_shaken = false
+	assert_int(MoraleHarness.morale_target(_main, host)).is_equal(3)
 	await Boot.settle(get_tree())
