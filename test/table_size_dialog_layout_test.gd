@@ -420,3 +420,58 @@ func test_1080p_sections_keep_the_sheets_air() -> void:
 	assert_float(second).override_failure_message("02 -> 03: %d px" % int(second)).is_between(37.0, 50.0)
 	assert_float(dialog._page.get_combined_minimum_size().y).override_failure_message("the page scrolls") \
 		.is_less_equal(dialog._scroll.size.y)
+
+
+## The menu's setup on its layout page (step 05) with the layout editor open over it, at 1080p.
+func _editor_open() -> TableSizeDialog:
+	get_tree().root.size = Vector2i(1920, 1080)
+	var dialog: TableSizeDialog = auto_free(TableSizeDialog.new())
+	dialog.layout_step = true
+	add_child(dialog)
+	for _i in 3:
+		await get_tree().process_frame
+	dialog._show_state("layout")
+	await get_tree().process_frame
+	dialog.layout.open_editor()
+	await get_tree().process_frame
+	assert_bool(dialog.layout.editor.visible).override_failure_message("the editor did not open").is_true()
+	return dialog
+
+
+func _press(dialog: TableSizeDialog, key: Key) -> void:
+	var event := InputEventKey.new()
+	event.keycode = key
+	event.pressed = true
+	dialog.push_input(event)
+	await get_tree().process_frame
+
+
+## Esc in the layout editor closes the editor, as its Close does, and the setup stays on the layout page; the next Esc
+## steps back from the page as before. RED on main: the first Esc closed the page under the still-open editor, the
+## second threw the whole setup away.
+func test_esc_in_the_layout_editor_closes_the_editor_not_the_setup() -> void:
+	var dialog := await _editor_open()
+	var cancels: Array[bool] = []
+	dialog.cancelled.connect(func() -> void: cancels.append(true))
+	var page: Control = dialog._step04
+	await _press(dialog, KEY_ESCAPE)
+	assert_bool(dialog.layout.editor.visible).override_failure_message("Esc left the editor open").is_false()
+	assert_bool(is_instance_valid(page) and page.is_visible_in_tree()) \
+		.override_failure_message("Esc closed the layout page under the editor").is_true()
+	assert_str(dialog.layout.way).override_failure_message("Esc did not close as the editor's Close").is_equal("edited")
+	assert_int(cancels.size()).override_failure_message("Esc threw the setup away").is_equal(0)
+	await _press(dialog, KEY_ESCAPE)
+	assert_bool(is_instance_valid(page)).override_failure_message("the second Esc kept the layout page").is_false()
+	assert_int(cancels.size()).override_failure_message("the second Esc threw the setup away").is_equal(0)
+
+
+## Enter in the layout editor does not create the table from under it. RED on main: it did.
+func test_enter_in_the_layout_editor_does_not_create_the_table() -> void:
+	var dialog := await _editor_open()
+	var creates: Array[Vector2] = []
+	dialog.size_chosen.connect(func(feet: Vector2) -> void: creates.append(feet))
+	assert_bool(dialog._valid).override_failure_message("the default choice is not valid").is_true()
+	for key: Key in [KEY_ENTER, KEY_KP_ENTER]:
+		await _press(dialog, key)
+	assert_int(creates.size()).override_failure_message("Enter created the table from under the editor").is_equal(0)
+	assert_bool(dialog.layout.editor.visible).override_failure_message("Enter closed the editor").is_true()
