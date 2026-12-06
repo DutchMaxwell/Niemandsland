@@ -2092,7 +2092,7 @@ mod tests {
     fn the_lines_before_the_die_equal_the_cc2_goldens() {
         use crate::mods::LiveMod;
         let golden: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(format!("{}/../../test/fixtures/one_core/golden_cast_effects.json", env!("CARGO_MANIFEST_DIR"))).expect("the CC-2 golden")).unwrap();
-        let focus = LiveMod { move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 1, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: true, name: Rc::from("Focus") };
+        let focus = LiveMod { move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 1, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: true, game: false, name: Rc::from("Focus") };
         let me = |c: CastInput| CastInput { caster: "a".into(), spell: "Warding Chant".into(), targets: vec!["a".into()], base: 4, threshold: c.threshold.max(1), ..c };
         let mut seen = 0;
         for (scenario, cast, buffs, roll) in [
@@ -2124,7 +2124,7 @@ mod tests {
         use crate::mods::LiveMod;
         let (mut st, mut statics) = die_line();
         statics[0].spell_amplifier_casting_mod = 2;
-        let focus = LiveMod { move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 1, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: true, name: Rc::from("Focus") };
+        let focus = LiveMod { move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 1, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: true, game: false, name: Rc::from("Focus") };
         st.buffs[0] = vec![focus];
         let cast = |c: CastInput| [Begin, intent(HOLD, None), Input::Cast(CastInput { base: 4, threshold: 1, ..c })];
         let ActStep::NeedRoll { target, lines, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &cast(bolt(0)), true) else { panic!("asks the die") };
@@ -2188,7 +2188,7 @@ mod tests {
         assert!(matches!(answer_dice(&statics, &st, t.clone(), &[1]).0, ActStep::Done { .. }), "a failed conduit cast is taken");
         // conduit note precedes casting records and Spell Amplifier (`caster_casting_net` solo_controller.gd:5228-5240)
         statics[0].spell_amplifier_casting_mod = 1;
-        let focus = LiveMod { move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 1, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: true, name: Rc::from("Focus") };
+        let focus = LiveMod { move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 1, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: true, game: false, name: Rc::from("Focus") };
         st.buffs[0] = vec![focus];
         let ActStep::NeedRoll { target, lines, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) else { panic!("conduit + amp") };
         assert_eq!(target, 2, "4 - 3 clamps to 2+");
@@ -2469,7 +2469,7 @@ mod tests {
             let ok = rule != "Scourge";
             cases.push((rule, st, statics, if ok { String::new() } else { format!("the core does not resolve the {rule} rule of Test Bolt yet") }));
         }
-        let ward = LiveMod { move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 1, defense_mod: 0, grants_rule: Rc::from(""), scope: Rc::from("melee"), attackers: false, once: false, name: Rc::from("Shield Wall") };
+        let ward = LiveMod { move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 1, defense_mod: 0, grants_rule: Rc::from(""), scope: Rc::from("melee"), attackers: false, once: false, game: false, name: Rc::from("Shield Wall") };
         let host = |mut st: State, mut statics: Vec<UnitStatic>, how: &str| {
             match how {
                 "record" => st.buffs[2] = vec![ward.clone()],
@@ -4186,7 +4186,7 @@ mod tests {
     fn once_buff(name: &str, scope: &str, once: bool) -> LiveMod {
         LiveMod {
             hit_mod: 1, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
-            grants_rule: "".into(), scope: scope.into(), attackers: false, once, name: name.into(),
+            grants_rule: "".into(), scope: scope.into(), attackers: false, once, game: false, name: name.into(),
         }
     }
     /// C-15: a unit whose only change is a spent once buff gets a row naming it (name, scope); a buff it still holds, a round buff
@@ -4364,7 +4364,7 @@ mod tests {
     fn a_great_musician_row_widens_the_allowance() {
         let (mut st, statics) = squad_line();
         st.buffs[0].push(crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
-            move_mod: 1, range_in: 0, grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: false, name: Rc::from("Great Musician") });
+            move_mod: 1, range_in: 0, grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: false, game: false, name: Rc::from("Great Musician") });
         let a = allowance(&statics, &st, 0, seams(), &Terrain::default());
         assert_eq!((a.advance, a.rush, &a.widened_by[..]), (7.0, 13.0, &["Great Musician".to_string()][..]));
         assert_eq!(check(&st, &statics, ADVANCE, east(6.9), true), OK);
@@ -4487,7 +4487,7 @@ mod tests {
         assert_eq!((lines.len(), lines[0].text.as_str(), lines[0].detail.as_deref()), (1, over, Some("Difficult terrain")));
         let mut debuffed = st.clone();
         debuffed.buffs[0].push(crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
-            move_mod: 0, range_in: 0, grants_rule: Rc::from("Difficult Terrain"), scope: Rc::from(""), attackers: false, once: false, name: Rc::from("Debuff") });
+            move_mod: 0, range_in: 0, grants_rule: Rc::from("Difficult Terrain"), scope: Rc::from(""), attackers: false, once: false, game: false, name: Rc::from("Debuff") });
         assert_eq!(go(&debuffed, 1.5, 8.0, true), refusal(over), "the carried debuff caps without forest");
         let mut p = st.profiles.list[0].clone();
         p.special_rules.push("Strider".into());

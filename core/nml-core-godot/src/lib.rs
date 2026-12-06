@@ -528,13 +528,14 @@ impl NmlCore {
     }
 
     /// One-core P3 (N3 b): the round begin on handle `h` (`nml_core::round::begin_round`). `finished_first` = the side
-    /// that finished activating first last round, 0 = none (the head count). Returns `{"opener", "lines": [..], "handle"}`
-    /// (the next round's state, on a NEW handle), or `{"refused": reason}` for an unknown handle.
+    /// that finished activating first last round, 0 = none (the head count). Returns `{"opener", "lines": [..],
+    /// "expired_buffs": {unit_id: [{"index", "spell", "scope"}]}, "handle"}` (the next round's state, on a NEW handle),
+    /// or `{"refused": reason}` for an unknown handle.
     #[func]
     fn round_begin(&mut self, h: i64, finished_first: i64) -> VarDictionary {
         let Some((mut cap, statics)) = self.copy_of(h) else { return roundcall::refused("unknown handle") };
-        let (opener, lines) = nml_core::round::begin_round(&statics, &mut cap.state, (finished_first != 0).then_some(finished_first));
-        let mut out = roundcall::begin_of(opener, &lines);
+        let res = nml_core::round::begin_round(&statics, &mut cap.state, (finished_first != 0).then_some(finished_first));
+        let mut out = roundcall::begin_of(&res);
         out.set("handle", self.push(Slot { cap, statics }));
         out
     }

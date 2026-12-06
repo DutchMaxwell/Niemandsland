@@ -2642,7 +2642,7 @@ pub(crate) mod tests {
             ("teleport_used", Box::new(|s| s.teleport_used[0] = true)),
             ("buffs", Box::new(|s| s.buffs[0].push(LiveMod {
                 hit_mod: 1, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
-                grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: false, name: Rc::from("")
+                grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: false, game: false, name: Rc::from("")
             }))),
             ("attached", Box::new(|s| Rc::make_mut(&mut s.attached)[2].push(0))),
             ("attached_to", Box::new(|s| Rc::make_mut(&mut s.attached_to)[2] = Some(0))),

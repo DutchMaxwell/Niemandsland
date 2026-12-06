@@ -122,7 +122,7 @@ fn step_morale_drops_banner_and_great_banner_on_named_cause() {
     st.buffs[0].push(crate::mods::LiveMod {
         hit_mod: 0, casting_mod: 0, morale_mod: 1, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0,
         range_in: 0, grants_rule: std::rc::Rc::from(""), scope: std::rc::Rc::from(""),
-        attackers: false, once: true, name: std::rc::Rc::from("Great Banner"),
+        attackers: false, once: true, game: false, name: std::rc::Rc::from("Great Banner"),
     });
     let statics = static_of(4, 4, false, false);
     // Without a cause, both +1 Banner and +1 Great Banner apply (Q4 -> target 2+).

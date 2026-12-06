@@ -35,6 +35,7 @@ use crate::sim::{reply_threat_core_with, ReplyOpts};
             scope: Rc::from(""),
             attackers: false,
             once: false,
+            game: false,
             name: Rc::from(rule),
         }
     }

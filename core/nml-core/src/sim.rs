@@ -2426,6 +2426,7 @@ fn record_buff(state: &mut State, ti: usize, b: &UtilityBuff, rules_epoch: u32) 
         scope: Rc::from(b.scope.as_str()),
         attackers: b.beneficiary == "attackers",
         once: b.once,
+        game: false,
         name: Rc::from(b.name.as_str()),
     });
     if widened {
@@ -2834,6 +2835,7 @@ fn tray_vs_marks(
                     scope: Rc::from(b.scope.as_str()),
                     attackers: b.beneficiary == "attackers",
                     once: b.once,
+                    game: false,
                     name: Rc::from(b.name.as_str()),
                 });
             } else {
@@ -2851,6 +2853,7 @@ fn tray_vs_marks(
                     scope: Rc::from(""),
                     attackers: false,
                     once: true,
+                    game: false,
                     name: Rc::from(b.name.as_str()),
                 });
             }
@@ -3485,6 +3488,7 @@ fn push_precision_target(next: &mut State, u: usize, hit_mod: i64, name: &str) {
         scope: Rc::from(""),
         attackers: true,
         once: false,
+        game: true,
         name: Rc::from(name),
     });
 }
@@ -9145,6 +9149,7 @@ fn apply_cast_effect(
             scope: Rc::from(""),
             attackers: entry.beneficiary == "attackers",
             once: true,
+            game: false,
             name: Rc::from(""),
         });
         // Rules-must-log: the landing names the granted rule, like the utility pushes.
@@ -9211,6 +9216,7 @@ fn apply_utility_effect(
                 scope: Rc::from(""),
                 attackers: false,
                 once: true,
+                game: false,
                 name: Rc::from(entry.name.as_str()),
             });
         }
@@ -9225,6 +9231,7 @@ fn apply_utility_effect(
                 scope: Rc::from(scope),
                 attackers: false,
                 once: true,
+                game: false,
                 name: Rc::from(entry.name.as_str()),
             });
         }
@@ -14196,7 +14203,7 @@ mod cast_fold_tests {
         let live_mod = |casting_mod: i64| mods::LiveMod {
             hit_mod: 0, casting_mod, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
             move_mod: 0, range_in: 0,
-            grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: false,
+            grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: false, game: false,
             name: Rc::from(""),
         };
         let damage = |s: &State| (1000 - s.wounds[3][0]) as f64 + s.wound_frac[3];

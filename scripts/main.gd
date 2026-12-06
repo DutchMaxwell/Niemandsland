@@ -447,6 +447,7 @@ var _solo_unmodeled_logged: Dictionary = {}  # rule name -> true: once-per-sessi
 var _solo_both_ai: bool = false              # BOTH sides are AI: combat auto-resolves, the game runs unattended
 var _solo_spell_tokens_active: Array = []    # spell tokens placed this round [{unit, token}] — expire at round end
 var _solo_spell_mods := {}                   # instance_id -> [{spell, hit_mod, def_mod, scope}] — MECHANICAL token effects (wave: spells F3)
+var _solo_core_round_begin_pending: bool = false   # suppresses duplicate expiry in _on_solo_round_advanced while _solo_core_round_begin lands expired_buffs
 ## NML-929: true while this client is ADOPTING state a peer sent. The adoption runs the ordinary
 ## local writers (grant overlay, props stamps), and those broadcast — without this flag the frame
 ## would bounce straight back at its sender.
@@ -2352,10 +2353,11 @@ func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 				_solo_show_game_summary()
 			break
 		# NML-1003: round-end bookkeeping the single-AI driver runs in
-		# _solo_end_round — fatigue ends with the round, spell tokens expire.
+		# _solo_end_round — fatigue ends with the round; spell records expire via _solo_core_round_begin.
 		_solo_reset_all_fatigue()
-		_solo_expire_spell_tokens()
+		_solo_core_round_begin_pending = core_h > 0
 		opr_army_manager.advance_round()
+		_solo_core_round_begin_pending = false
 		_refresh_round_visuals()
 		if network_manager != null:
 			network_manager.broadcast_round_advance()
@@ -2671,7 +2673,9 @@ func _solo_end_round() -> void:
 			_solo_game_finished = true
 			_solo_show_game_summary()
 		return
+	_solo_core_round_begin_pending = core_h > 0
 	opr_army_manager.advance_round()
+	_solo_core_round_begin_pending = false
 	_refresh_round_visuals()
 	if network_manager != null:
 		network_manager.broadcast_round_advance()
@@ -2733,7 +2737,9 @@ func _solo_core_round_end() -> int:
 		if core != null:
 			core.set_repo_root(CoreAssets.root())
 			if bool(core.set_game_header(AiActRecorder._header_line(st, Callable()))):
-				h = int(core.capture_plain(BattleSim.state_to_plain(st)))
+				var plain := BattleSim.state_to_plain(st)
+				AiActRecorder._stamp_gate_reads(st, plain)
+				h = int(core.capture_plain(plain))
 	var r: Dictionary = core.round_end(h, words) if core != null and h != 0 else {}
 	if core != null and h != 0:
 		core.release(h)
@@ -2800,21 +2806,23 @@ func _solo_core_round_end() -> int:
 	return int(r["handle"])
 
 
-## One-core P3 step 47 (N3 b): the round begin from the core on the round end's handle `h` (released here): its
-## "Round %d begins" line, logged here, and the opener - the side that finished first (it did NOT take the last
-## activation) unless it has no unit left. 0 = the table logs the line and picks the opener: no live core handle, or a
-## unit waits in reserve (its arrival at the round start counts for the opener; arrivals stay table code, O7).
+## One-core P3 step 47 (N3 b): the round begin from the core on the round end's handle `h` (released here): lands
+## the core's round-change spell-record expiry (`expired_buffs`), logs its "Round %d begins" line, and returns the
+## opener - the side that finished first (it did NOT take the last activation) unless it has no unit left. 0 = the
+## table logs the line and picks the opener: no live core handle, or a unit waits in reserve (its arrival at the round
+## start counts for the opener; arrivals stay table code, O7).
 func _solo_core_round_begin(h: int, finished_first: int = -1) -> int:
 	if h <= 0:
 		return 0
 	var core: Object = solo_controller._core_node_ready()
-	var r: Dictionary = {}
-	if not opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.unit_in_reserve(u)):
-		var first: int = finished_first if finished_first >= 0 else (
-			solo_controller.human_slot if _solo_ai_took_last_activation else solo_controller.ai_slot)
-		r = core.round_begin(h, first)
-		core.release(int(r.get("handle", 0)))
+	var first: int = finished_first if finished_first >= 0 else (
+		solo_controller.human_slot if _solo_ai_took_last_activation else solo_controller.ai_slot)
+	var r: Dictionary = core.round_begin(h, first)
+	core.release(int(r.get("handle", 0)))
 	core.release(h)
+	_solo_expire_spell_tokens(r.get("expired_buffs", {}), true)
+	if opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.unit_in_reserve(u)):
+		return 0
 	for line in r.get("lines", []):
 		if battle_log != null:
 			battle_log.log_event(int(line["category"]), str(line["text"]), true)
@@ -3292,7 +3300,9 @@ func _hotseat_end_round() -> void:
 	var opener: int = _hotseat_turn.next_round_opener() if _hotseat_turn != null else TwoHumanTurn.NONE
 	if save_manager != null:
 		save_manager.note_activation_end()   # the round is over, so no activation is open: its autosave keeps the last one
+	_solo_core_round_begin_pending = core_h > 0
 	opr_army_manager.advance_round()
+	_solo_core_round_begin_pending = false
 	_refresh_round_visuals()
 	if network_manager != null:
 		network_manager.broadcast_round_advance()
@@ -6145,69 +6155,109 @@ func _solo_spend_once_kind(member: GameUnit, roles: Array, keep_spell: String = 
 			_solo_spend_once_mods(uu, roles, false, keep_spell)
 
 
-## Round boundary: every spell token placed this round comes off again (and syncs the removal).
-func _solo_expire_spell_tokens() -> void:
-	# NML-949 belt-and-braces: the expiry is the ONE place that must never run on an empty
-	# work set — an empty set here is what left a placed token on the table forever. If the
-	# in-memory bookkeeping is gone but the units still carry their records (any load path,
-	# including one added later that forgets to call the rehydrate), rebuild it first.
+## Ask the rules core (`NmlCore.round_begin`) which live spell records expire at the round change.
+## Used by standalone expiry paths (plain MP / manual round advance, reload/direct callers) that do not
+## already hold a post-round-end core handle from `_solo_core_round_end`.
+func _solo_core_expire_round_buffs() -> Dictionary:
+	var units := {}
+	var sys: String = _solo_rules_system()
+	for key in _solo_spell_mods.keys():
+		var owner := instance_from_id(int(key)) as GameUnit
+		if owner == null or not is_instance_valid(owner):
+			continue
+		var uid := owner.unit_id if not owner.unit_id.is_empty() else str(key)
+		var buffs: Array = []
+		for rd in (_solo_spell_mods[key] as Array):
+			var rec := (rd as Dictionary).duplicate()
+			rec.erase("granted_to")
+			buffs.append(rec)
+		units[uid] = {
+			"profile": {"unit_id": uid, "name": owner.get_name(), "game_system": sys},
+			"ledger": {"buffs": buffs},
+		}
+	if units.is_empty():
+		return {}
+	var core: Object = ClassDB.instantiate("NmlCore")
+	if core == null:
+		push_error("one core: NmlCore unavailable for round spell expiry")
+		return {}
+	core.set_repo_root(CoreAssets.root())
+	var h: int = int(core.capture_plain({
+		"round": opr_army_manager.current_round if opr_army_manager != null else 1,
+		"units": units,
+	}))
+	if h <= 0:
+		push_error("one core: round spell expiry capture refused (%s)" % str(core.last_error()))
+		return {}
+	var r: Dictionary = core.round_begin(h, 0)
+	core.release(int(r.get("handle", 0)))
+	core.release(h)
+	return r.get("expired_buffs", {})
+
+
+## Round boundary: land the core's round-begin spell expiry (`expired_buffs` from `NmlCore.round_begin`),
+## revoking grants, recomputing stamps, removing visual tokens, syncing peers, and mirroring save state.
+func _solo_expire_spell_tokens(expired: Dictionary = {}, core_decided: bool = false) -> void:
+	# NML-949 belt-and-braces: rebuild in-memory bookkeeping from unit_properties if a load path left it empty.
 	if _solo_spell_mods.is_empty() and _solo_spell_tokens_active.is_empty():
 		solo_rehydrate_spell_state()
-	# NML-006: revert the mechanical side effects FIRST (grant overlays off, props stamps erased) —
-	# also on the no-controller path, so headless/batch rounds never leak a granted rule or stamp.
-	var affected: Array = []
+	if not core_decided and not _solo_spell_mods.is_empty():
+		expired = _solo_core_expire_round_buffs()
 	var expired_owners: Array = []   # NML-929: record owners whose list changed — the peer needs it
+	var expired_spells := {}         # instance_id -> {spell_name: true}
 	for key in _solo_spell_mods.keys():
-		var keep: Array = []
-		for rd in (_solo_spell_mods[key] as Array):
-			# Maintainer rules check (31.07.): apply-once effects persist across rounds until
-			# they fire (their own consumption removes them) — only round-scoped ones expire.
-			# Wave 6: duration "game" persists for the whole game the same way (Precision
-			# Target's +X — the text has no removal clause and no round bound).
-			if str((rd as Dictionary).get("duration", "")) == "once" \
-					or str((rd as Dictionary).get("duration", "")) == "game":
-				keep.append(rd)
-				continue
-			_solo_revoke_grant(rd as Dictionary)
 		var owner := instance_from_id(int(key)) as GameUnit
-		if owner != null and is_instance_valid(owner) \
-				and keep.size() != (_solo_spell_mods[key] as Array).size():
-			expired_owners.append(owner)
+		var records: Array = _solo_spell_mods[key] as Array
+		if owner == null or not is_instance_valid(owner):
+			for rd in records:
+				_solo_revoke_grant(rd as Dictionary)
+			_solo_spell_mods.erase(key)
+			continue
+		var uid := owner.unit_id if not owner.unit_id.is_empty() else str(key)
+		var drop_idx := {}
+		for e in expired.get(uid, []):
+			drop_idx[int((e as Dictionary)["index"])] = true
+		if drop_idx.is_empty():
+			continue
+		var keep: Array = []
+		var spells_gone := {}
+		for i in records.size():
+			var rd := records[i] as Dictionary
+			if drop_idx.has(i):
+				_solo_revoke_grant(rd)
+				spells_gone[str(rd.get("spell", ""))] = true
+			else:
+				keep.append(rd)
+		expired_owners.append(owner)
+		expired_spells[owner.get_instance_id()] = spells_gone
 		if keep.is_empty():
 			_solo_spell_mods.erase(key)
 		else:
 			_solo_spell_mods[key] = keep
-			continue
-		if owner != null and is_instance_valid(owner):
-			for cu in _solo_joined_chain(owner):
-				if not affected.has(cu):
-					affected.append(cu)
-	for cu in affected:
-		_sync_unit_property(cu as GameUnit, "spell_move_mod", null)   # NML-927: the expiry travels too
-		_sync_unit_property(cu as GameUnit, "spell_range_mod", null)
-	# NML-929: the round boundary is driven per client (_on_solo_round_advanced is gated on this
-	# client having an AI slot at all), so an expiry that only happened here would leave the peer
-	# holding a modifier the round has ended. The full-replace frame settles it either way.
 	for owner in expired_owners:
-		_broadcast_spell_mods(owner as GameUnit)
+		_solo_refresh_spell_stamps(owner as GameUnit)   # NML-927: stamp cleanup travels too
+		_broadcast_spell_mods(owner as GameUnit)        # NML-929: full-replace frame settles the peer
 	if radial_menu_controller == null:
 		_solo_spell_tokens_active.clear()
 		_solo_mirror_spell_state()   # NML-949: durable half of the record kept in step
 		return
 	var carried: Array = []
 	for e in _solo_spell_tokens_active:
-		var tu: GameUnit = (e as Dictionary).get("unit")
-		if bool((e as Dictionary).get("once", false)):
-			carried.append(e)   # persists until it applies (book wording)
+		var ed := e as Dictionary
+		var tu: GameUnit = ed.get("unit")
+		var tok := str(ed.get("token", ""))
+		var valid := tu != null and is_instance_valid(tu)
+		var kept_by_core: bool = valid and (_solo_spell_mods.get(tu.get_instance_id(), []) as Array).any(
+			func(rd: Variant) -> bool: return str((rd as Dictionary).get("spell", "")) == tok)
+		var expired_by_core: bool = valid and (expired_spells.get(tu.get_instance_id(), {}) as Dictionary).has(tok)
+		if kept_by_core or (not expired_by_core and bool(ed.get("once", false))):
+			carried.append(e)
 			continue
-		if tu != null and is_instance_valid(tu) and not tu.is_destroyed():
-			radial_menu_controller.remove_library_token(tu, str((e as Dictionary).get("token")))
-			# Release-pass find: a buff that never fired evaporated in silence — the player
-			# could not tell whether Shred ever applied. Name the unused expiry.
+		if valid and not tu.is_destroyed():
+			radial_menu_controller.remove_library_token(tu, tok)
 			if battle_log != null:
 				_log_rule_event(BattleLog.Category.GENERAL,
-					"\"%s\" on %s expires with the round — it was never consumed" % [
-					str((e as Dictionary).get("token")), tu.get_name()], true)
+					"\"%s\" on %s expires with the round — it was never consumed" % [tok, tu.get_name()], true)
 	_solo_spell_tokens_active = carried
 	_solo_mirror_spell_state()   # NML-949: durable half of the record kept in step
 
@@ -15733,7 +15783,8 @@ func _solo_set_fatigued(unit: GameUnit) -> void:
 ## Solo auto-game round change (goal 003 P1). Gated on an active Solo AI so manual/MP games keep managing
 ## their own markers by hand. Fires with the NEW round number.
 func _on_solo_round_advanced(_round_number: int) -> void:
-	_solo_expire_spell_tokens()   # v3.5.1: spell effects end with the round — clear the placed tokens
+	if not _solo_core_round_begin_pending:
+		_solo_expire_spell_tokens()   # v3.5.1: spell effects end with the round — clear the placed tokens
 	_solo_reset_all_fatigue()
 	_solo_activation_wounds_start.clear()   # MEL-10h: a new round starts every activation snapshot fresh
 	if solo_ai_slots.is_empty():

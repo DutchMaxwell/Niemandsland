@@ -290,6 +290,7 @@ impl PlainBuff {
             scope: Rc::from(self.scope.as_str()),
             attackers: self.beneficiary == "attackers",
             once: self.duration == "once",
+            game: self.duration == "game",
             name: Rc::from(self.spell.as_str()),
         }
     }
