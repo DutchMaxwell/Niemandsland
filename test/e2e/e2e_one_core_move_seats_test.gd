@@ -33,11 +33,11 @@ class Door extends RefCounted:
 	func last_error() -> String: return real.last_error()
 	func plan_unit_step(c: Dictionary, fast: bool, guard: int) -> Dictionary: return real.plan_unit_step(c, fast, guard)
 	func unit_move(h: int, unit: String, kind: int, dest: Vector3, target: String, band: float, fast: bool, guard: int,
-			epoch: int) -> Dictionary:
+			epoch: int, player := false) -> Dictionary:
 		asked += 1
 		if refuse:
 			return {"ok": false, "reason": "the landing breaks a rule", "illegal": [{"kind": "overlap", "unit": unit}]}
-		var r: Dictionary = real.unit_move(h, unit, kind, dest, target, band, fast, guard, epoch)
+		var r: Dictionary = real.unit_move(h, unit, kind, dest, target, band, fast, guard, epoch, player)
 		for key in r.get("units", {}):
 			r["units"][key] = (r["units"][key] as Array).map(func(p: Vector3) -> Vector3: return p + SHIFT)
 		return r
@@ -130,7 +130,7 @@ func _door_landing(u: GameUnit, kind: int, target: GameUnit, band: float) -> Arr
 		return []
 	var h := CoreActivation.capture(_main)
 	var r: Dictionary = _door.real.unit_move(h, u.unit_id, kind, Vector3.ZERO, target.unit_id, band,
-		MovementPlanner.fast_planner, MovementPlanner.fast_planner_guard, AiActRecorder.rules_epoch)
+		MovementPlanner.fast_planner, MovementPlanner.fast_planner_guard, AiActRecorder.rules_epoch, false)
 	_door.real.release(h)
 	return (r.get("units", {}).get(u.unit_id, []) as Array).map(func(p: Vector3) -> Vector3: return p + SHIFT)
 

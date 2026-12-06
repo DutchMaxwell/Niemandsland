@@ -574,7 +574,7 @@ def test_the_real_manifest_owner_rows_equal_the_d50_counts():
     sites = lambda *owners: sum(n for (_, o), n in by.items() if o in owners)
     assert (sites("ai_volley"), sites("human_volley"), sites("melee")) == (0, 0, 21)
     assert sites("deathstrike", "self_destruct") == 4
-    assert sum(int(r[3]) for r in rows if r[1] not in ("beats", "activation_start") and r[2] != "TOTAL" and not r[4].startswith("P4.D-")) == 30   # no door step of its own (the skirmish drop went in step 28a)
+    assert sum(int(r[3]) for r in rows if r[1] not in ("beats", "activation_start", "move_executor", "move_tree", "move_research") and r[2] != "TOTAL" and not r[4].startswith("P4.D-")) == 30   # no door step of its own (the skirmish drop went in step 28a)
 
 
 def test_by_group_moves_one_groups_sites_to_another_owner_and_leaves_the_other_groups_alone(tmp_path):
@@ -659,3 +659,41 @@ def test_the_real_manifest_counts_the_beats_family_with_its_own_owners():
     assert "dangerous_ai_activation" not in owners and owners["beats_human_activation"] == "one-core-beats/human-door"
     total = next(int(r[3]) for r in rows if r[2] == "TOTAL")
     assert total == sum(int(r[3]) for r in rows if r[2] != "TOTAL") > 0
+
+
+MOVE_FILES_GROUP = sorted([
+    "scripts/solo/movement_planner.gd", "scripts/solo/move_recorder.gd",
+    "scripts/solo/ai_mission_eval.gd", "scripts/solo/ai_clone.gd",
+    "scripts/solo/policy_order.gd", "scripts/solo/ai_round_planner.gd",
+    "scripts/solo/ai_shooting.gd",
+])
+MOVE_TREE_GROUP = sorted("scripts/solo/solo_controller.gd:" + n for n in (
+    "_act", "_solve_position", "_plan_for_round", "prime_round_plan", "_difficulty_target_pick"))
+MOVE_RESEARCH_GROUP = sorted("scripts/solo/solo_controller.gd:" + n for n in (
+    "_clone_active", "_solve_clone", "_teacher_rows_on", "_teacher_row",
+    "_flush_teacher_row", "_nearest_menu_entry", "_playout_net_gate", "_pick_features_wanted"))
+
+
+def test_the_real_manifest_counts_the_move_family_with_its_own_owners():
+    """one-core-move 1.5: move_executor, move_tree, move_research and move_files are counted with owners naming
+    one-core-move tasks; the deleted corridor probe and the core-routed charge_path_probe are not in move_executor."""
+    manifest = json.loads((REPO / "tools/table_census.json").read_text())
+    for g in ("move_executor", "move_tree", "move_research", "move_files"):
+        assert g in manifest["groups"], f"missing census group {g}"
+    assert sorted(manifest["groups"]["move_files"]) == MOVE_FILES_GROUP
+    assert sorted(manifest["groups"]["move_tree"]) == MOVE_TREE_GROUP
+    assert sorted(manifest["groups"]["move_research"]) == MOVE_RESEARCH_GROUP
+    exec_group = set(manifest["groups"]["move_executor"])
+    assert "scripts/solo/solo_controller.gd:_execute_move" in exec_group
+    assert "scripts/solo/solo_controller.gd:_plan_positions" in exec_group
+    assert "scripts/solo/solo_controller.gd:_plan_move" in exec_group
+    for retired in ("charge_path_probe", "_charge_path_probe_impl",
+                    "charge_snap_fits_unit_budget", "charge_snap_failed_clauses"):
+        assert f"scripts/solo/solo_controller.gd:{retired}" not in exec_group
+    printed = run(REPO).stdout.splitlines()
+    for g in ("move_executor", "move_tree", "move_research"):
+        rows = [ln.split() for ln in printed if ln.startswith(f"owner {g} ")]
+        owners = {r[2]: r[4] for r in rows if r[2] != "TOTAL"}
+        assert owners and all(step.startswith("one-core-move/") for step in owners.values()), (g, owners)
+    assert run(REPO, "--check").returncode == 0
+

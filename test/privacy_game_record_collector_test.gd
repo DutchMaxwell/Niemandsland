@@ -109,6 +109,7 @@ func test_record_names_the_opponent_main_resolved() -> void:
 func test_opponent_brain_names_erlkoenig_the_tree_and_the_loopback() -> void:
 	var sha := "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
 	assert_dict(GameRecordCollector.opponent_brain("planner_v0", false, sha)).is_equal({"engine": "erlkoenig", "id": "onnx", "hash": sha})
+	assert_dict(GameRecordCollector.opponent_brain("planner_v0", false, "")).is_equal({"engine": "erlkoenig", "id": "hand", "hash": ""})
 	assert_dict(GameRecordCollector.opponent_brain("nachtmahr", false, sha)).is_equal({"engine": "classic", "id": "nachtmahr", "hash": ""})
 	assert_dict(GameRecordCollector.opponent_brain("planner_v0", true, sha)) \
 		.override_failure_message("the developer's loopback brain has no packed file to hash") \

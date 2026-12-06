@@ -53,7 +53,7 @@ func _both(f: Dictionary) -> Array:
 		return [{"reason": "capture: " + str(_core.last_error())}, {}]
 	var dest := Vector3(a["dest"][0], a["dest"][1], a["dest"][2])
 	var door: Dictionary = _core.unit_move(h, str(a["unit"]), int(a["kind"]), dest, str(a["target"]), float(a["band_in"]),
-		bool(f["fast_planner"]), int(f["fast_planner_guard"]), epoch)
+		bool(f["fast_planner"]), int(f["fast_planner_guard"]), epoch, false)
 	_core.release(h)
 	var env: Dictionary = _core.plan_unit_step({"position_action": {"state": state, "terrain": f["terrain"],
 		"band_in": a["band_in"], "rules_epoch": epoch,
@@ -119,9 +119,9 @@ func test_the_answer_carries_the_move_facts_and_a_refusal_its_reason() -> void:
 	assert_float(float(door["budget_in"])).is_less_equal(float(f["action"]["band_in"]))
 	var h: int = _core.capture_plain({"units": _units_of(f), "round": 1, "rounds_total": 4, "scoring": "end_of_round",
 		"objectives": []})
-	var refused: Dictionary = _core.unit_move(h, "nobody", 1, Vector3.ZERO, "", 6.0, true, 0, AiActRecorder.rules_epoch)
+	var refused: Dictionary = _core.unit_move(h, "nobody", 1, Vector3.ZERO, "", 6.0, true, 0, AiActRecorder.rules_epoch, false)
 	assert_bool(bool(refused["ok"])).is_false()
 	assert_str(str(refused["reason"])).is_equal("unknown unit nobody")
-	refused = _core.unit_move(h, str(f["action"]["unit"]), 3, Vector3.ZERO, "nobody", 6.0, true, 0, AiActRecorder.rules_epoch)
+	refused = _core.unit_move(h, str(f["action"]["unit"]), 3, Vector3.ZERO, "nobody", 6.0, true, 0, AiActRecorder.rules_epoch, false)
 	assert_str(str(refused["reason"])).is_equal("unknown target nobody")
 	_core.release(h)

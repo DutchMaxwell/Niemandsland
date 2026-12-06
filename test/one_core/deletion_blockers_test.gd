@@ -33,29 +33,19 @@ const BLOCKERS: Array[Dictionary] = [
 	{"name": "a move the core declines falls back to MovementPlanner.plan_unit_step", "retire": "one-core-move MV-11",
 		"file": CONTROLLER, "header": "func _core_move_plan(",
 		"needles": ["if seam.is_empty() or _move_check_on():\n\t\tvar planned: Array = MovementPlanner.plan_unit_step("]},
-	{"name": "a player's move or a core-absent game (or a fixture without a board) runs the GDScript move executor",
+	{"name": "a core-absent game or a fixture without a board runs the GDScript move executor",
 		"retire": "one-core-move MV-11", "file": CONTROLLER, "header": "func _execute_move(",
-		"needles": ["if core_move_door and not _player_move and _move_seam_on() and _core_has_board():\n\t\treturn _door_move("]},
+		"needles": ["if core_move_door and _move_seam_on() and _core_has_board():\n\t\treturn _door_move("]},
 	{"name": "an Aircraft's mandatory straight run lands with the table's own move, not the move door",
 		"retire": "one-core-move MV-6", "file": CONTROLLER, "header": "func _act_aircraft(",
 		"needles": ["_aircraft_move(unit, dir2, move_in)"]},
-	{"name": "a pick the core search does not use runs the GDScript search",
-		"retire": "one-core-move MV-12 (MV-8 narrows the guard to research presets)", "file": CONTROLLER,
-		"header": "func _planner_pick_unit(", "needles": ["if not bool(pick.get(\"used\", false)):\n\t\tvar _ph_gd := 0"
+	{"name": "a pick the core search does not use runs the GDScript search only for research presets or when the core is off",
+		"retire": "one-core-move MV-12", "file": CONTROLLER,
+		"header": "func _planner_pick_unit(", "needles": ["if not bool(pick.get(\"used\", false)) and _gd_search_allowed(diff):\n\t\tvar _ph_gd := 0"
 			+ "\n\t\tif act_wall_enabled():\n\t\t\t_ph_gd = _phase_enter()\n\t\tpick = AiPlanner.plan_with_rollout(state, me)"]},
 	{"name": "every grade but Albtraum plays the decision tree", "retire": "one-core-move MV-15 / MV-16 (open question Q1)",
 		"file": GRADE, "header": "static func preset_for(",
 		"needles": ["return SoloDifficulty.preset_for_nachtmahr(core_up, brain_up) if p == \"nachtmahr\" else p"]},
-	# The charge declaration gate (charge_illegal_why and the AI charge gate) calls charge_path_probe, which runs the
-	# GDScript corridor probe, and that probe plans the corridor with the GDScript planner: MV-11 cannot delete _plan_move
-	# while either holds. Two rows, so rerouting the gate (MV-9b) cannot leave the probe's row green with its fact gone.
-	{"name": "the GDScript corridor probe plans the charge corridor with _plan_move", "retire": "one-core-move MV-9c",
-		"file": CONTROLLER, "header": "func _charge_path_probe_impl(",
-		"needles": ["var planned := _plan_move(unit, models, positions, goal, band_in, true,",
-			"planned = _plan_move(unit, models, positions, goal, effective_band, true,"]},
-	{"name": "the charge declaration gate runs the GDScript corridor probe", "retire": "one-core-move MV-9b",
-		"file": CONTROLLER, "header": "func charge_path_probe(",
-		"needles": ["var result := _charge_path_probe_impl(unit, target, band_in)"]},
 	# PLAN H (H-4): the facts the table-remains plan retires.
 	{"name": "the table's Mend/Breath beats run only as the core's fallback (the else branch of the beats guard)", "retire": "P4.D-41 / H-5..H-9", "file": MAIN,
 		"header": "func _solo_activate_one_ai_body(", "needles": ["else:\n\t\tawait _solo_apply_mend(unit)\n\t\tawait _solo_apply_breath_attack(unit)"]},
@@ -556,6 +546,28 @@ func test_the_table_round_end_and_winner_resolvers_are_gone() -> void:
 	var bs_src := _source("res://scripts/solo/battle_sim.gd")
 	for gone in ["static func mission_winner(", "static func escort_winner(", "static func extract_winner(", "static func role_winner("]:
 		assert_str(_span(bs_src, gone)).override_failure_message("%s still in battle_sim.gd" % gone).is_empty()
+
+
+## one-core-move MV-9b / MV-9c (flipped rows (e) and (f)): the charge declaration gate asks `CoreActivation.charge_reach`
+## (`NmlCore.charge_reach`), and the GDScript corridor probe (`_charge_path_probe_impl` + its budget/clause helpers) is gone.
+## RED: re-add `_charge_path_probe_impl(` or drop `CoreActivation.charge_reach(` in `charge_path_probe`.
+func test_the_charge_declaration_gate_runs_on_the_core_and_the_table_probe_is_gone() -> void:
+	var sc_src := _source(CONTROLLER)
+	for gone in ["func _charge_path_probe_impl(", "static func charge_snap_fits_unit_budget(",
+			"static func charge_snap_failed_clauses("]:
+		assert_str(_span(sc_src, gone)).override_failure_message("%s still in solo_controller.gd" % gone).is_empty()
+	var probe := _span(sc_src, "func charge_path_probe(")
+	assert_str(probe).override_failure_message("charge_path_probe not found").is_not_empty()
+	assert_bool(probe.contains("CoreActivation.charge_reach(")) \
+		.override_failure_message("charge_path_probe does not ask CoreActivation.charge_reach").is_true()
+	assert_bool(probe.contains("_charge_path_probe_impl") or probe.contains("_plan_move(")) \
+		.override_failure_message("charge_path_probe still calls the table corridor probe").is_false()
+	var door := _span(_source(ACTIVATION), "static func charge_reach(")
+	assert_str(door).override_failure_message("CoreActivation.charge_reach not found").is_not_empty()
+	assert_bool(door.contains(".charge_reach(")).override_failure_message("CoreActivation.charge_reach does not ask NmlCore").is_true()
+	for b in BLOCKERS:
+		assert_str(String(b["name"])).is_not_equal("the GDScript corridor probe plans the charge corridor with _plan_move")
+		assert_str(String(b["name"])).is_not_equal("the charge declaration gate runs the GDScript corridor probe")
 
 
 func test_the_table_decides_no_spell_record_expiry_at_round_change() -> void:
