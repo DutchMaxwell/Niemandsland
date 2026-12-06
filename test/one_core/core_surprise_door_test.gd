@@ -1,9 +1,9 @@
 extends GdUnitTestSuite
-## Surprise Attack in the core call (lane beats, step BT-5). A Surprise Attack bearer's AI activation used to stay off the core
-## (`_surprise_chain`): the table fired the burst after the planner had applied the move and the volley went to the core on a
-## recapture. Now the core takes it: the AI body leaves the burst to the core's one call (`report["core_surprise"]`, transcript
-## `paid {surprise: false}`), and the core fires it at the activation start from the board captured before the move (D-PAR1: "the
-## first time this unit is activated" is the activation start, before the move).
+## Surprise Attack in the core call (OpenSpec one-core-beats, task 3.4). A Surprise Attack bearer's AI activation used to stay
+## off the core (`_surprise_chain`): the table fired the burst after the planner had applied the move and the volley went to the
+## core on a recapture. Now the core takes it: the AI body leaves the burst to the core's one call (`report["core_surprise"]`,
+## transcript `paid {surprise: false}`), and the core fires it at the activation start from the board captured before the move
+## (D-PAR1: "the first time this unit is activated" is the activation start, before the move).
 ## Real: the main scene, NmlCore, the AI body (`_solo_activate_one_ai`) or its seams (`_solo_ai_activation_start`,
 ## `_solo_ai_core_call`), the dice recorder. Constructed: gf alien_hives bearers with "Surprise Attack(2)" and plain foes.
 ## RED on main: `takes_ai_activation` refuses the chain, so `table_paid` is true, the volley goes through the recapture
@@ -57,7 +57,8 @@ func _rolls() -> Array:
 
 ## A unit of `models` in a column at `x_in`; `rules` on every model. Quality 3, so the volley's dice ("3@3") never read as the
 ## burst's ("2@2").
-func _unit(player: int, unit_name: String, x_in: float, rules: Array, models := 3, tough := 1, defense := 4, faction := "alien_hives") -> GameUnit:
+func _unit(player: int, unit_name: String, x_in: float, rules: Array, models := 3, tough := 1, defense := 4,
+		faction := "alien_hives") -> GameUnit:
 	return ParityTable._make_unit(_main, {"player": player, "name": unit_name, "models": models, "x_in": x_in, "z_step_in": 1.2,
 		"quality": 3, "defense": defense, "tough": tough, "game_system": "gf", "faction_folder": faction, "rules": rules}, RIFLE)
 
@@ -218,7 +219,8 @@ func test_a_burst_that_destroys_the_target_ends_in_no_volley(timeout := 900000,
 		assert_bool(bool(r["table_paid"])).is_false()
 		assert_int(int(r["ran"])).override_failure_message("seed %d: the core did not run it" % s).is_equal(1)
 		assert_int((r["rolls"] as Array).count("2@2")).override_failure_message("seed %d: %s" % [s, r["rolls"]]).is_equal(1)
-		assert_int((r["rolls"] as Array).count("3@3")).override_failure_message("seed %d: a volley at a dead target %s" % [s, r["rolls"]]).is_equal(0)
+		assert_int((r["rolls"] as Array).count("3@3")) \
+			.override_failure_message("seed %d: a volley at a dead target %s" % [s, r["rolls"]]).is_equal(0)
 		assert_int(_burst_lines(r["lines"]).size()).is_equal(1)
 	assert_int(CoreActivation.ai_refusals).is_equal(0)
 	assert_int(killed).override_failure_message("no seed destroyed the target: the check proved nothing").is_greater(0)
