@@ -99,7 +99,7 @@ func test_defers_when_no_shot_exists_anywhere_in_reach() -> void:
 	assert_bool(bool(sol.get("used", false))).is_false()
 
 
-## No geometry wired (headless / SoloSim path) ⇒ the solver is a no-op, so the caller's plan is untouched
+## No geometry wired (headless path) ⇒ the solver is a no-op, so the caller's plan is untouched
 ## (the byte-identical determinism seam).
 func test_no_op_without_injected_geometry() -> void:
 	var p := _base_params()

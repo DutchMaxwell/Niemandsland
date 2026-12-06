@@ -726,7 +726,6 @@
 "test/solo_record_ev_honesty_test.gd": 0.1,
 "test/solo_rule_inventory_exact_test.gd": 0.1,
 "test/solo_shaken_caster_support_test.gd": 0.1,
-"test/solo_sim_test.gd": 0.3,
 "test/solo_speed_feat_latch_wire_test.gd": 0.1,
 "test/solo_speed_feat_settle_test.gd": 0.1,
 "test/solo_stall_through_toll_test.gd": 54.7,
