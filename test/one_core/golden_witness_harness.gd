@@ -82,6 +82,11 @@ const CAST_DAMAGE_FIXTURE_PATH := "res://test/fixtures/one_core/golden_cast_dama
 const CAST_EFFECTS_FAMILY := "cast_effects"
 const CAST_EFFECTS_FIXTURE_PATH := "res://test/fixtures/one_core/golden_cast_effects.json"
 const RUNNER_AI_CAST := "ai_cast"
+## CC-2b: the widened cast grid, same runner, real spells from the gf books (the core resolves a spell by its book name):
+## damage facets (Deadly, a model target, Blast, two targets, Hazardous, Pierce, Smash, Demolish, Scourge), target rules
+## (Armor, Shielded, Fortified, Guarded, a live debuff) and the chain's casters (a joined hero, two casters, a conduit).
+const CAST_MORE_FAMILY := "cast_more"
+const CAST_MORE_FIXTURE_PATH := "res://test/fixtures/one_core/golden_cast_more.json"
 ## Rolls of the volley before the wounds land: the to-hit batch and the defender's save batch. The click prompt needs
 ## _solo_batch false, the batch tray needs it true, so the flag drops after this many rolls and returns with the
 ## first pick (the pattern of test/e2e/e2e_volley_morale_test.gd).
@@ -147,6 +152,15 @@ const CAST_SEEDS: Array[int] = [0, 1, 2, 3, 4, 5, 6, 7]
 ## The effects grid's seeds, picked from a 32-seed scan by the FIRST die (the cast die): 6, 4, 5 pass a 4+; 1, 3, 2 fail it;
 ## the 3 passes the 3+ of the boosted cast and the 2 does not.
 const CAST_FX_SEEDS: Array[int] = [0, 1, 2, 3, 8, 11]
+## CC-2b: the cast die of seeds 0, 1, 2, 3 is 6, 4, 5, 1 (the effects grid's scan): at a 2+ base only seed 3 fails.
+const CAST_MORE_SEEDS: Array[int] = [0, 1, 2, 3]
+## A Caster(2) hero joined to the caster's unit (it casts from the chain) and a friendly Spell Conduit 4" behind the caster.
+const CAST_HERO := {"key": "hero", "player": 1, "name": "Seer", "models": 1, "quality": 4, "defense": 4, "tough": 1,
+	"x_in": 0.0, "z_step_in": 1.2, "base_radius_in": 0.63, "game_system": "gf", "faction_folder": "alien_hives",
+	"rules": ["Hero", "Caster(2)"], "stand_x_in": 0.0, "stand_z_in": -1.3, "weapon": CAST_STAFF}
+const CAST_CONDUIT := {"key": "cdt", "player": 1, "name": "Conduit", "models": 1, "quality": 4, "defense": 4, "tough": 1,
+	"x_in": -4.0, "z_step_in": 1.2, "base_radius_in": 0.63, "game_system": "gf", "faction_folder": "alien_hives",
+	"rules": ["Spell Conduit"]}
 
 ## The morale grid: one AI-owned unit (player 2, so no save prompt), 10 models, no weapon needed.
 const MORALE_UNIT := {"player": 2, "name": "Mor", "models": 10, "quality": 2, "defense": 4, "tough": 1,
@@ -394,6 +408,59 @@ static func cast_effects_scenarios() -> Array:
 	]
 
 
+## CC-2b: the cast shapes the deletion still lacked. Every spell is a real gf book spell (the core looks it up by name),
+## cast by a Caster(2) of that book's faction at a 2+ base. No gf book holds a Blast spell at a "model" target, so the
+## model target (Hive Shriek) and the Blast fan-out (Searing Admonition) are two rows; without Blast the table resolves a
+## model target exactly like a unit target, so that row records the result's shape, not a model-target rule.
+## `ruled` (the PARITY_RULING overlay) marks the Pierce / Smash / Demolish rows: the rule data carries an over-half-range
+## (Pierce AP+1, Smash re-rolls save 6s) or near-terrain (Demolish AP+1) condition, and Pierce also ignores positive
+## Defense modifiers when shooting; the table's spell path drops all of it (saves without a cast distance, dist_in -1, and
+## near_terrain false, like AiSpell.spell_facets). The core does not resolve them either: it refuses a spell with one of
+## these rules until its spell-damage step lifts them. So these rows are the table's record only. The rule call that the
+## conditions hold for spells is pending: that core step settles it with its book source, and the `ruled` text says so.
+static func cast_more_scenarios() -> Array:
+	var base := {"runner": RUNNER_AI_CAST, "seeds": CAST_MORE_SEEDS, "base_target": 2}
+	var row := func(name: String, book: String, spell: String, note: String, patch: Dictionary) -> Dictionary:
+		return _with(_with(base, {"name": name, "spell_name": spell, "note": note,
+			"caster": _with(CASTER, {"faction_folder": book, "rules": ["Caster(2)"]})}), patch)
+	var blast := func(name: String, note: String, patch: Dictionary) -> Dictionary:   # AP(2), 6 hits, 18"
+		return row.call(name, "alien_hives", "Psychic Blast", note, patch)
+	var far := _with(CAST_FOE, {"x_in": 14.0})   # over half of a 24" range, over 9"
+	var ruled := "pending rule call, no book source yet: %s holds for spell damage as for shooting; the table's spell" \
+		+ " path drops it and the core refuses the spell until its spell-damage step lifts the rule and settles the call"
+	var pierce := "Pierce (AP+1 over half range, and positive Defense modifiers ignored)"
+	return [
+		row.call("deadly", "soul_snatcher_cults", "Brain Burst", "AP(2) Deadly(3) at a Tough(3) foe in its 6\"",
+			{"foe": _with(CAST_FOE, {"x_in": 5.0, "models": 3, "tough": 3})}),
+		row.call("model_target", "alien_hives", "Hive Shriek", "two AP(1) hits at a model of the six-model foe", {}),
+		row.call("blast", "blessed_sisters", "Searing Admonition", "two Blast(3) hits fan out over the six models", {}),
+		row.call("two_targets", "robot_legions", "Flame Bots", "four hits on each of two foes, one Effect each",
+			{"at": ["foe", "foe2"], "foe2": _with(CAST_FOE, {"key": "foe2", "name": "Foe2", "x_in": -8.0, "models": 4})}),
+		row.call("hazardous", "goblin_reclaimers", "Pow!", "six Hazardous hits: a trigger 1 wounds the one-model caster", {}),
+		row.call("pierce", "orc_marauders", "Death Bolt", "AP(1) Pierce at 10\" of 12\"",
+			{"foe": _with(CAST_FOE, {"x_in": 10.0}), "ruled": ruled % pierce}),
+		row.call("pierce_ward", "orc_marauders", "Death Bolt", "AP(1) Pierce at 5\" of 12\" at a foe with a live +1 Defense record",
+			{"foe": _with(CAST_FOE, {"x_in": 5.0}), "foe_mod": {"kind": "buff", "modifier": {"def_mod": 1}, "duration": "round"},
+				"ruled": ruled % pierce}),
+		row.call("smash", "battle_brothers", "Cerebral Trauma", "AP(1) Smash at 14\" of 24\"",
+			{"foe": far, "ruled": ruled % "Smash (save 6s re-rolled over half range)"}),
+		row.call("demolish", "machine_cults", "Searing Shrapnel", "Demolish at a foe standing in a forest",
+			{"foe_in_terrain": true, "ruled": ruled % "Demolish (AP+1 near terrain)"}),
+		row.call("scourge", "dwarf_guilds", "Smiting Rune", "Scourge: unmodified save 1s add phantom wounds to the morale tally", {}),
+		blast.call("armor", "an Armor(4) foe of Defense 6", {"foe": _with(CAST_FOE, {"defense": 6, "rules": ["Armor(4)"]})}),
+		blast.call("shielded", "a Shielded foe: no bonus against spells", {"foe": _with(CAST_FOE, {"rules": ["Shielded"]})}),
+		blast.call("fortified", "a Fortified foe", {"foe": _with(CAST_FOE, {"faction_folder": "alien_hives", "rules": ["Fortified"]})}),
+		blast.call("guarded", "a Guarded foe at 14\"", {"foe": _with(far, {"faction_folder": "blessed_sisters", "rules": ["Guarded"]})}),
+		blast.call("hexed", "the foe carries a live -1 Defense record",
+			{"foe_mod": {"kind": "debuff", "modifier": {"def_mod": -1}, "duration": "round"}}),
+		blast.call("hero_caster", "the joined hero casts, its host is the caster unit", {"hero": CAST_HERO, "casts": [{"by": "hero"}]}),
+		blast.call("two_casters", "host and hero cast in one chain: a blast, then a buff on the host", {"hero": CAST_HERO,
+			"casts": [{}, {"by": "hero", "spell_name": "Terror Seeker", "at": ["cst"]}]}),
+		blast.call("conduit", "a Spell Conduit 4\" behind the caster: the 4+ base becomes 3+, cast from its spot",
+			{"conduit": CAST_CONDUIT, "base_target": 4, "seeds": [0, 1, 2, 3, 8]}),   # seed 8: cast die 3, passes 3+ not 4+
+	]
+
+
 ## The prompt grid: 20 Rifle shots (2 attacks per model) at a human 10-model defender, so a volley lands several wounds.
 ## `mixed`: five Rifle bearers and five "Plasma Stub" bearers (two loadouts, every model Tough 1); `tough`: one loadout,
 ## every model Tough(3). Each shape is answered two ways: `auto` (right-click at once) and `click` (the owner clicks
@@ -461,6 +528,8 @@ static func capture(main: Node, family: String = FAMILY) -> Dictionary:
 		return await capture_grid(main, CAST_DAMAGE_FAMILY, cast_damage_scenarios())
 	if family == CAST_EFFECTS_FAMILY:
 		return await capture_grid(main, CAST_EFFECTS_FAMILY, cast_effects_scenarios())
+	if family == CAST_MORE_FAMILY:
+		return await capture_grid(main, CAST_MORE_FAMILY, cast_more_scenarios())
 	var out := {"schema": SCHEMA, "family": FAMILY, "provenance": provenance(), "cases": []}
 	for sc in scenarios():
 		for seed in SEEDS:
@@ -702,18 +771,41 @@ static func _run_melee_shape_case(main: Node, sc: Dictionary, seed: int) -> Dict
 ## One cast scenario x seed: the planner's cast dict for a one-model caster, through the table's own
 ## `_solo_resolve_ai_casts` (the resolver the AI body calls after the move). Besides the lines and the final state it
 ## records, as text, the activation's tray rolls in order with their legs (`cast` = the die, `spell` = everything the
-## effect rolls) and the spell records + tokens each unit holds afterwards (`extra.mods`).
+## effect rolls) and the spell records + tokens each unit holds afterwards (`extra.mods`). CC-2b: `caster` / `foe` specs, a
+## joined `hero`, a second target `foe2`, a Spell `conduit`, a live record on the foe (`foe_mod`), a forest under it
+## (`foe_in_terrain`), a book spell by name when the scenario carries no inline `spell`, and `casts` = one chain's casts
+## in order (`by` and `at` are unit keys; {} = the scenario's one cast by the caster). The extra units are recorded last.
 static func _run_ai_cast_case(main: Node, sc: Dictionary, seed: int) -> Dictionary:
-	var caster := ParityTable._make_unit(main, CASTER, CAST_STAFF)
+	var caster := ParityTable._make_unit(main, sc.get("caster", CASTER), CAST_STAFF)
 	var foe := ParityTable._make_unit(main, sc.get("foe", CAST_FOE), {})
+	var units: Array = [caster, foe]
+	var by_key := {"cst": caster, "foe": foe}
+	for k in ["hero", "foe2", "conduit"]:
+		if sc.has(k):
+			by_key[k] = _join_hero(main, caster, sc[k]) if k == "hero" else ParityTable._make_unit(main, sc[k], {})
+			units.append(by_key[k])
+	var casts: Array = []   # built first: a missing book spell returns before any record or forest exists
+	for p in sc.get("casts", [{}]):
+		var who: GameUnit = by_key[str(p.get("by", "cst"))]
+		var name := str(p.get("spell_name", sc["spell_name"]))
+		var spell: Dictionary = sc["spell"] if sc.has("spell") else SpellsRegistry.entry_for(REGISTRY_SYSTEM,
+			str(who.unit_properties["faction_folder"]), name)
+		if spell.is_empty():
+			_free_units(main, units)
+			return {"scenario": str(sc["name"]), "seed": seed, "error": "%s has no book spell %s" % [who.get_name(), name]}
+		var at: Array = p.get("at", sc.get("at", ["cst"] if bool(sc.get("on_self", false)) else ["foe"]))
+		casts.append({"caster": who, "caster_unit": caster, "name": name, "spell": spell,
+			"targets": at.map(func(k: Variant) -> GameUnit: return by_key[str(k)]), "boost": int(sc.get("boost", 0)),
+			"interference": int(sc.get("interference", 0)), "base_target": int(sc["base_target"]),
+			"threshold": int(sc.get("threshold", spell.get("threshold", 1))), "owner_label": "AI (%s)" % who.get_name(),
+			"interference_open": false})
 	if bool(sc.get("kill_foe", false)):
 		_kill_models(foe, foe.models.size())
 	if sc.has("pre_mod"):
 		main._solo_record_spell_mod(caster, "Focus", sc["pre_mod"])   # the real placement path; its line is written before the tap
-	var cast := {"caster": caster, "caster_unit": caster, "name": str(sc["spell_name"]), "spell": sc["spell"],
-		"targets": [caster] if bool(sc.get("on_self", false)) else [foe], "boost": int(sc.get("boost", 0)),
-		"interference": int(sc.get("interference", 0)), "base_target": int(sc["base_target"]),
-		"threshold": int(sc.get("threshold", 1)), "owner_label": "AI (Mystic)", "interference_open": false}
+	if sc.has("foe_mod"):
+		main._solo_record_spell_mod(foe, "Hex", sc["foe_mod"])
+	var painted := _paint_cover(main, foe) if bool(sc.get("foe_in_terrain", false)) else {}
 	var seats: Dictionary = (main.solo_ai_slots as Dictionary).duplicate()
 	main.solo_ai_slots = {1: true, 2: true}   # both seats AI: a human foe would wait for a save card
 	main._solo_both_ai = true
@@ -723,7 +815,7 @@ static func _run_ai_cast_case(main: Node, sc: Dictionary, seed: int) -> Dictiona
 	main.battle_log.entry_added.connect(tap)
 	CoreShadow.tap.clear()
 	CoreShadow.tapping = true   # the shadow's own roll tap: kind, count, target, faces, owner and the leg of every tray roll
-	await main._solo_resolve_ai_casts({"casts": [cast]})
+	await main._solo_resolve_ai_casts({"casts": casts})
 	CoreShadow.tapping = false
 	main.battle_log.entry_added.disconnect(tap)
 	main.solo_ai_slots = seats
@@ -733,11 +825,14 @@ static func _run_ai_cast_case(main: Node, sc: Dictionary, seed: int) -> Dictiona
 		",".join((r["faces"] as Array).map(func(f: Variant) -> String: return str(int(f))))])
 	CoreShadow.tap.clear()
 	var rec := {"scenario": str(sc["name"]), "seed": seed, "epoch": AiActRecorder.rules_epoch, "lines": lines,
-		"final": _final([caster, foe]), "rng": _rng_state(main), "extra": {"rolls": rolls, "mods": _spell_state(main, [caster, foe])}}
-	for gu in [caster, foe]:
+		"final": _final(units), "rng": _rng_state(main), "extra": {"rolls": rolls, "mods": _spell_state(main, units)}}
+	if sc.has("ruled"):
+		rec["ruled"] = str(sc["ruled"])   # PARITY_RULING overlay: the table is wrong here by a lead call; compare() ignores it
+	for gu in units:
 		main._solo_spell_mods.erase((gu as GameUnit).get_instance_id())
 	main._solo_spell_tokens_active.clear()
-	_free_units(main, [caster, foe])
+	_unpaint_cover(main, painted)
+	_free_units(main, units)
 	await main.get_tree().process_frame
 	return rec
 
@@ -1061,6 +1156,8 @@ static func fixture_path(family: String = FAMILY) -> String:
 		return CAST_DAMAGE_FIXTURE_PATH
 	if family == CAST_EFFECTS_FAMILY:
 		return CAST_EFFECTS_FIXTURE_PATH
+	if family == CAST_MORE_FAMILY:
+		return CAST_MORE_FIXTURE_PATH
 	return FIXTURE_PATH
 
 
