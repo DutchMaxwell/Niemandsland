@@ -25,7 +25,7 @@ static func chapters() -> Array:
 			"goal": "Camera, selection and movement — the core tools.",
 			"scenario": "res://assets/tutorial/scenarios/s01_werkzeug_grundlagen.nml"},
 		{"id": "S-02", "title": "Build the table",
-			"goal": "Set the table size, biome and terrain.",
+			"goal": "Place terrain, lay out the table and pick a deployment type.",
 			"scenario": "res://assets/tutorial/scenarios/s02_table_setup.nml"},
 		{"id": "S-03", "title": "Bring your army",
 			"goal": "Import a OnePageRules army.",

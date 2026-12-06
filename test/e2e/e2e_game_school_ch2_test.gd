@@ -1,7 +1,8 @@
 extends GdUnitTestSuite
 ## E2E walk of Game School chapter 2 (S-02, Build the Table) over the real scenes/main.tscn:
-## the five state steps (resize, biome, one scenery piece, auto-layout, deployment type) complete
-## the chapter, and an idle boot stays on step 0 and uncompleted.
+## the three state steps (scenery pieces, auto-layout, deployment type) complete the chapter, and
+## an idle boot stays on step 0 and uncompleted. The table size and biome are picked in the table
+## setup only (no in-game control changes them), so the chapter never asks for them.
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const TEST_CFG := "user://test_game_school_ch2.cfg"
@@ -74,24 +75,13 @@ func _place_three_pieces_one_forest() -> void:
 	assert_bool(forest_placed).is_true()
 
 
-func test_s02_five_state_steps_complete_and_persist(timeout := 60000) -> void:
+func test_s02_three_state_steps_complete_and_persist(timeout := 60000) -> void:
 	assert_int(_lesson.current_index()).is_equal(0)
-	_main._set_table_size(Vector2(6, 4))
-	assert_bool(await _wait_index(1)).is_true()
-	var biomes: Array = _main.table.get_biomes()
-	var other := ""
-	for key in biomes:
-		if String(key) != _main.table.biome:
-			other = String(key)
-			break
-	assert_str(other).is_not_empty()
-	_main.table.set_biome(other)
-	assert_bool(await _wait_index(2)).is_true()
 	_place_three_pieces_one_forest()
-	assert_bool(await _wait_index(3)).is_true()
+	assert_bool(await _wait_index(1)).is_true()
 	_main.map_layout_editor._generate_terrain_layout()
 	_main.map_layout_editor._rebuild_derived()
-	assert_bool(await _wait_index(4)).is_true()
+	assert_bool(await _wait_index(2)).is_true()
 	_main.map_layout_editor.deployment_type = 1
 	_main.map_layout_editor.deployment_type_changed.emit(1)
 	var progress := SpielschuleProgress.new(TEST_CFG)

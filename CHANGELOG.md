@@ -279,6 +279,11 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
   saved before the army-list profile was stored (or a hand-written one) kept the old, slower path
   when it was the target of a volley. A unit with no Quality or Defense at all is not a valid target
   there: the battle log says so and nobody shoots it. (#2867)
+- **Game School chapter 2 and the classic tutorial no longer ask for a table size or biome change
+  the table cannot make; both can be finished without Skip.** The table size and the biome are
+  chosen when you create a new table, so "Build the table" now says so and asks you to place
+  terrain, lay out the table and pick a deployment type, and the tutorial chapter "Casual
+  terrain" starts with Terrain Mode. (#4253)
 
 ### Internal
 - CI and test groundwork for running the tests against the Rust core: a new job "All required

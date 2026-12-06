@@ -7,8 +7,8 @@ func test_s01_has_six_steps() -> void:
 	assert_array(SpielschuleLessons.steps_for("S-01")).has_size(6)
 
 
-func test_s02_has_five_steps() -> void:
-	assert_array(SpielschuleLessons.steps_for("S-02")).has_size(5)
+func test_s02_has_three_steps() -> void:
+	assert_array(SpielschuleLessons.steps_for("S-02")).has_size(3)
 
 
 func test_s03_has_four_steps() -> void:

@@ -290,10 +290,10 @@ three rotating slots that show up in CONTINUE and the load dialog (in multiplaye
 host writes them; each autosave is announced by toast and battle-log line). Older saves
 from removed import paths still load; their units come in as generic units.
 
-**Onboarding — classic guided tutorial** — **64 steps in 11 chapters** that teach on the real
+**Onboarding — classic guided tutorial** — **62 steps in 11 chapters** that teach on the real
 table, event-gated (a lesson advances only when the player actually does the action): camera
 & table, selecting, moving/rotating/arranging, measuring and rings, the full dice tray, unit
-cards & the radial menu, wounds/casualties/revive, a real army import, table & casual terrain,
+cards & the radial menu, wounds/casualties/revive, a real army import, casual terrain,
 the competitive Map Layout editor, and movement & trails (path painting, dry-brush cap, 1″
 spacing, Start-Game phase gate). It ships with a bundled board (official lists, real minis,
 auto-generated terrain), progress persistence and an end assessment. Still open for later
