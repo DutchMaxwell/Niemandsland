@@ -31,9 +31,11 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   Door-only output, no epoch. Proof: a Rust test and a door test (the landed record equals the table beat's).
 - [ ] 3.2 feat(core): the AI intent carries the Teleport / Ethereal destination. Door-only input, no epoch.
 - [ ] 3.3 feat(solo): the beats guard covers every pre-attack beat of an activation the core takes. Depends on 3.1, 3.2.
-- [ ] 3.4 feat(core): Surprise Attack fires in the core's call (its own `paid` flag), and says the rule-named
-  "Surprise Attack:" line at the human End too (today the core's burst rolls and lands the latch without it, as on `main`:
-  a D-PAR1 line gap that closes before 9.1 deletes the table beat).
+- [x] 3.4 feat(core) (#4283): Surprise Attack fires in the core's call (its own `paid` flag), and says the rule-named
+  "Surprise Attack:" line at the human End too (the core's burst rolled and landed the latch without it, a D-PAR1 line
+  gap). The burst's wounds ride a step landing (before, the table never landed them on the human End path). A charge keeps
+  the table burst until 3.5 hands the charge door the same `paid`, and a casting bearer stays off the cast door until 3.5.
+  A human target's owner places the burst's wounds through the core (`wound_alloc:<bearer>:<target>:surprise`, D-PAR1).
 - [ ] 3.5 feat(solo): the AI door takes every Rush; a charge the charge door takes leaves its beats to the core; a casting
   activation with a beat bearer is taken. One pull request each.
 

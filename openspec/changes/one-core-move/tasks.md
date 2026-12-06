@@ -1,11 +1,13 @@
 # Tasks
 
-Each task is one pull request to `main`, at most about 120 production lines (a pure deletion may be larger, one family
-per pull request). Proof per task: a test red on `main` first, the parity classes of `docs/one_core/PARITY_RULING.md`
-(D-PAR1) stay green, and every Godot log is free of script errors. Rust tasks build and test all three crates
-(`nml-core`, `nml-core-godot`, `nml-core-py`) with clippy. A deletion task makes `tools/table_census.py` (TABLE LINES
-LEFT) go down and flips its deletion-blocker rows in `test/one_core/deletion_blockers_test.gd` in the same pull request.
-The task labels MV-n are the names the blocker rows use. Epoch for every task: none, unless the task says otherwise.
+The tasks land in five bundled pull requests (each up to about 400 production lines, a pure deletion may be larger,
+one family per pull request, two independent reviews): B1 = 1.4, 2.1, 2.2, 2.3 and 2.4 (the door's charge kind);
+B2 = 1.5, 2.5, 2.6, 3.1, 3.2 and the player class of 2.3; B3 = 4.2 and 4.5; B4 = 4.1, 4.3 and 4.4; B5 = 3.3, 4.6, 4.7 and 4.8.
+Every bundled task keeps its own proof: a test red on `main` first, the parity classes of
+`docs/one_core/PARITY_RULING.md` (D-PAR1) stay green, and every Godot log is free of script errors. Rust tasks build and
+test all three crates (`nml-core`, `nml-core-godot`, `nml-core-py`) with clippy. A deletion makes `tools/table_census.py`
+(TABLE LINES LEFT) go down and flips its deletion-blocker rows in `test/one_core/deletion_blockers_test.gd` in the same
+pull request. The task labels MV-n are the names the blocker rows use. Epoch for every task: none, unless it says otherwise.
 
 ## 1. Before the door
 
@@ -19,13 +21,15 @@ The task labels MV-n are the names the blocker rows use. Epoch for every task: n
   plans the corridor with `_plan_move` (MV-9c); (f) the charge declaration gate `charge_path_probe` runs that probe
   (MV-9b). No production lines (#4278). Proof: the planted-fault case reports each row (seven needles across the six
   rows), and a fault planted in the real sources turns exactly that row red.
-- [ ] 1.4 MV-3b: the Stage A position parity report recorded again through the door. `tools/position_parity.gd` passes
+- [x] 1.4 MV-3b (B1): the Stage A position parity report recorded again through the door. `tools/position_parity.gd` passes
   `rules_epoch = AiActRecorder.rules_epoch` in its envelope and clears `core_move_door` (2.2) so its table half keeps
   measuring the GDScript executor and never compares the core with itself; the report is classified by D-PAR1, with
   legality judged by the core's placement checker on both ends. Depends on 2.1 and 2.2. Proof: three runs give the same
   report; 0 `ILLEGAL-CHOICE` on the core side; a planted fault (the core's landing shifted by one inch) reads as a
-  difference.
-- [ ] 1.5 Census groups, so every deletion below can show the counter going down. Tools and tests only. Depends on
+  difference. B1: three identical runs at the live epoch (304 positions, 123 equal, 262 within 0.5", 0 declined), the
+  baseline recorded again; D-PAR1 left 1 case illegal on the core side only and 6 on both sides, which the door holds
+  (findings for B2); the planted one-inch shift reads as a difference.
+- [ ] 1.5 (B2) Census groups, so every deletion below can show the counter going down. Tools and tests only. Depends on
   nothing; parallel. (a) `movement_planner.gd`, `ai_mission_eval.gd` and the small AI files (`ai_clone.gd`,
   `ai_shooting.gd`, `ai_round_planner.gd`, `ai_targeting.gd`). (b) A group `move_executor` of
   `scripts/solo/solo_controller.gd:<function>` ids: `_execute_move`, `_plan_positions`, `_plan_move`, `_core_move_plan`,
@@ -42,7 +46,7 @@ The task labels MV-n are the names the blocker rows use. Epoch for every task: n
 
 ## 2. The move door
 
-- [ ] 2.1 MV-4: the door `NmlCore.unit_move(h, unit, kind, dest, target, band_in, fast, guard, rules_epoch)` in
+- [x] 2.1 MV-4 (B1): the door `NmlCore.unit_move(h, unit, kind, dest, target, band_in, fast, guard, rules_epoch)` in
   `core/nml-core-godot`: on a captured handle it runs `MoveRules::plain_move` (Advance, Rush, a move away,
   consolidation) or `MoveRules::charge_move` with `snap_charge` (a charge), checks the landing with
   `mv::legal::landing_illegal`, and answers the positions per unit, the trails, the Dangerous models and dice (Tough
@@ -51,26 +55,33 @@ The task labels MV-n are the names the blocker rows use. Epoch for every task: n
   request above 120 lines). Depends on nothing; parallel with 1.5. Proof: a gdUnit door test red on `main` (no method):
   the same positions as the parity harness's `position_action` call to 1e-9, `illegal` empty; goldens byte-identical
   and the Python replay gate green (an input only the door sends, ADR 0002 last paragraph).
-- [ ] 2.2 MV-5: the table's non-charge moves ask the door first. `CoreActivation.unit_move` captures the controller's
+- [x] 2.2 MV-5 (B1): the table's non-charge moves ask the door first. `CoreActivation.unit_move` captures the controller's
   state, calls the door, lands the answer through `_apply_model_positions` (which also sends it to the other machine),
   fills the controller's move facts (paths, budget, Dangerous dice, climb, clamp notes) and records one `move`
   decision; `_execute_move` asks it when the move is neither a charge nor a player's order, and runs the table
-  executor only on a refusal (counted, printed once). A controller variable `core_move_door := true` that only the
+  executor only on a refusal (counted, printed once). B1 changed this: a refusal holds the unit with one battle-log line
+  (the requirement "A move the rules core refuses holds the unit"); the table executor runs only for a player's move, a
+  core-absent game or a fixture controller without a board (row (b)). The door refuses only what a landing adds to the
+  start (a unit torn by casualties keeps its move), a charge may end out of coherency "or as close as possible", and the
+  separation backs off 1" from the unit it fought. B1 soak (24 games): 625 moves landed, 20 held (the core's own
+  executor breaking a rule; named, B2), 0 script errors. A controller variable `core_move_door := true` that only the
   parity harness clears. Covers NACHTMAHR's Advance, Rush, kite and objective moves, consolidation, the separation
   move, Hit & Run, both-AI games and the AI seat of an online room. A move run while `_player_move` is set (the hidden
   Auto verbs and their preview) stays on the table executor until Q3 is answered, counted as its own refusal class:
   the door has no player flag, and the table never re-aims a player's order around Dangerous ground (no
   `_danger_detour`) nor lets the toll gate override it (`through_toll_verdict` gets the flag). Rewords row (b) to the
   fact that is left: a move the door refuses runs the GDScript move executor. About 90 production lines. Depends on
-  2.1. Proof: an e2e AI Advance on a Stage A case where the table and the core differ lands on the door's positions,
-  red on `main`; a 24-game both-AI soak at the live epoch: 0 AI refusals, 0 door fallbacks, every landing `illegal`
-  empty; the clamp-note and Auto-verb e2e tests green (the Auto verbs still on the table executor).
+  2.1. Proof (B1): every seat lands the door's answer in an e2e seat matrix (solo Advance, both-AI Rush, the online AI
+  seat on both machines, a hotseat-auto consolidation, an AI charge), red on `main`; a refusing door holds the unit with
+  one line, red on `main`; the 24-game both-AI soak at the live epoch: 0 door fallbacks, every landing `illegal` empty,
+  20 holds named for B2 (not the 0 refusals first asked for); the clamp-note and Auto-verb e2e tests green.
 - [ ] 2.3 MV-6: the refusal classes the 2.2 soak shows, one pull request per class (expected: a regiment tray slide, a
   joined or spawned unit). Each: the door branch and its test. Depends on 2.2. Proof: that class's fallback count is 0
   in a repeated soak. Empty when the soak shows no fallback. A player's move is its own class, blocked by Q3: with a
   `player` flag the door skips the danger sidestep and the toll override for it; if Q3 says delete, the Auto verbs go
-  with the executor in 4.2 instead.
-- [ ] 2.4 MV-9: the AI charge move. When the charge door takes the charge, the table does not run `_charge_move` (the
+  with the executor in 4.2 instead. B2 also takes an Aircraft's mandatory straight run: `_act_aircraft` lands it with
+  the table's own `_aircraft_move`, which never reaches `_execute_move` (its own blocker row).
+- [x] 2.4 MV-9 (B1, the door's charge kind): the AI charge move. When the charge door takes the charge, the table does not run `_charge_move` (the
   core lands the charge); every other `_charge_move` caller asks the door with a charge kind. Depends on 2.1 and on the
   charge door being on by default (one-core-melee). Proof: the melee goldens byte-identical, the charge door test
   green, an e2e charger that ends on the door's positions, red on `main`.

@@ -210,19 +210,22 @@ pub fn is_legal(x: i64, z: i64, pos: &[(i64, i64)], zones: &[Zone], cells: &Cell
     cells.type_at_in(x, z) != CONTAINER
 }
 
-/// A deployment zone element: a polygon, or (Attack & Defend) a disc of integer
-/// inches. `DeploymentCatalog.in_zone` is the table's twin.
+/// A deployment zone element: a polygon (integer inches), or (Attack & Defend / runtime marker disc) a disc in inches.
+/// `DeploymentCatalog.in_zone` is the table's twin.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Zone {
     Poly(Poly),
-    Disc { c: [i64; 2], r: i64 },
+    Disc { c: [f64; 2], r: f64 },
 }
 
-/// A point on the boundary counts as INSIDE for both shapes (exact integers).
+/// A point on the boundary counts as INSIDE for both shapes.
 pub fn in_zone(px: i64, pz: i64, zone: &Zone) -> bool {
     match zone {
         Zone::Poly(poly) => in_poly(px, pz, poly),
-        Zone::Disc { c, r } => (px - c[0]).pow(2) + (pz - c[1]).pow(2) <= r * r,
+        Zone::Disc { c, r } => {
+            let (dx, dz) = (px as f64 - c[0], pz as f64 - c[1]);
+            *r >= 0.0 && dx * dx + dz * dz <= r * r
+        }
     }
 }
 
@@ -273,8 +276,8 @@ pub fn zones_of_list(polys: &Value) -> Vec<Zone> {
     for poly in polys.as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
         if let Some(d) = poly.get("disc") {
             let c = d.get("c").and_then(|c| c.as_array());
-            let at = |i: usize| c.and_then(|c| c.get(i)).and_then(|v| v.as_f64()).unwrap_or(0.0) as i64;
-            let r = d.get("r_in").and_then(|v| v.as_f64()).unwrap_or(0.0) as i64;
+            let at = |i: usize| c.and_then(|c| c.get(i)).and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let r = d.get("r_in").and_then(|v| v.as_f64()).unwrap_or(0.0);
             out.push(Zone::Disc { c: [at(0), at(1)], r });
             continue;
         }

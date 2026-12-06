@@ -1275,11 +1275,7 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	_solo_log_unmodeled_rules(unit)   # once-per-session visibility of rules the automation skips
 	if target != null:
 		_solo_log_unmodeled_rules(target)
-	# D19 (a), EPOCH_67_MARKERS_BURSTS: "The first time this unit is activated…" fires at
-	# ACTIVATION START, before the move (the book's ambush trigger, not an after-the-fact
-	# shot) — moved out of the before-attacking cluster below, which ran after
-	# _solo_animate_move.
-	await _solo_apply_surprise_attack(unit)
+	var core_takes: bool = await _solo_ai_activation_start(unit, report)
 	# ACTIVATION CHOREOGRAPHY (field-test finding 7 — the maintainer's explicit staging): the camera has
 	# focused the unit (a); hold an attention beat (b); _solo_animate_move then shows the plotted corridors
 	# (c), holds a beat (d) and glides the models along them (e); a final beat (f) precedes the attack/
@@ -1312,8 +1308,6 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	# core call (`_run_ai_shooting`, or the attack block below for a unit that cannot shoot) pays it. The table rolls it
 	# here only when the core does not take the activation, or later, in front of its own volley, when the core refuses.
 	CoreShadow.note_placed(self, unit, report)   # C-4: the shadow replay's placement, before any table die of the activation
-	var core_takes: bool = CoreActivation.takes_ai_activation(self, unit, report)
-	report["table_paid"] = not core_takes   # D-PAR3 15b: the table pays this activation's pre-volley part itself
 	var core_dangerous: bool = dangerous_dice > 0 and core_takes
 	if core_dangerous:
 		report["core_dangerous"] = dangerous_dice
@@ -1375,7 +1369,8 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	var _prof_atk_t0 := BattleSim.prof_t0()   # NML-1072: live shoot/melee resolution
 	if bool(report.get("can_shoot", false)):
 		await _run_ai_shooting(report)
-	elif report.has("core_dangerous") or report.has("core_through") or report.has("cast_door") or report.has("core_beats"):   # P4.D-19/37, CC-13a, H-5: a unit that cannot shoot still owes its test / its move-through attacks / its casts / its beats: the core call, no volley
+	elif report.has("core_dangerous") or report.has("core_through") or report.has("cast_door") or report.has("core_beats") \
+			or report.has("core_surprise"):   # P4.D-19/37, CC-13a, H-5: a unit that cannot shoot still owes its test / its move-through attacks / its casts / its beats / its burst: the core call, no volley
 		await _solo_ai_core_call(unit, report, null, [])
 	elif int(report.get("action", 0)) == AiDecision.Action.CHARGE:
 		# One core P4.D-48: a charge the melee slice takes resolves in the core (charge, strikes, result, morale, consolidation).
@@ -3707,6 +3702,8 @@ func _ensure_solo_controller() -> void:
 		# (The overlay already reads the free shelf pieces: wired at game start, NML-001.)
 		solo_controller.terrain_type_at = func(p: Vector3) -> int:
 			return terrain_overlay.get_terrain_at_world_position(p) if terrain_overlay != null else int(TerrainRules.TerrainType.NONE)
+		solo_controller.move_log = func(line: String) -> void:   # one-core-move B1: a move the rules core refused (the unit held)
+			_log_rule_event(BattleLog.Category.MOVEMENT, line, true)
 		solo_controller.walls_provider = func() -> Array:
 			var w: Array = terrain_overlay.get_wall_segments_world() \
 				if terrain_overlay != null and terrain_overlay.has_method("get_wall_segments_world") else []
@@ -5125,13 +5122,30 @@ func _solo_ai_casts(unit: GameUnit, report: Dictionary, core_takes: bool) -> voi
 	await _solo_resolve_ai_casts(report)
 
 
+## Whether the core takes this AI activation, decided before its first beat, and the activation start's Surprise Attack burst. D19 (a),
+## EPOCH_67_MARKERS_BURSTS: "The first time this unit is activated…" fires at ACTIVATION START, before the move (the book's ambush
+## trigger, not an after-the-fact shot). The body runs this with the models on their route start (`_solo_present_move_start`), so
+## the table's burst measures from there. A bearer the core takes leaves the burst to the core's one call (`core_surprise`), which
+## fires it from the board captured before the move; `_solo_pay_dangerous` pays it from the route start when that call is not made
+## or refused (`_solo_surprise_from_route_start`).
+func _solo_ai_activation_start(unit: GameUnit, report: Dictionary) -> bool:
+	var core_takes: bool = CoreActivation.takes_ai_activation(self, unit, report)
+	report["table_paid"] = not core_takes   # D-PAR3 15b: the table pays this activation's pre-volley part itself
+	if core_takes and CoreActivation.surprise_due(self, unit):
+		report["core_surprise"] = true
+	else:
+		await _solo_apply_surprise_attack(unit)
+	return core_takes
+
+
 ## One core P4.D-19: the core's one call for this AI activation: the volley at `target` (null = none; `rest` = split fire's further
 ## groups, P4.D-14), and the Dangerous
 ## test the body left to the core (`report["core_dangerous"]` = its dice, an end morale from its wounds included). True =
 ## the core took the activation. Anything else (no board, a refused call) leaves the table to resolve the volley, and
 ## pays an owed test first, on the table, so a refusal costs nothing but the old order.
 func _solo_ai_core_call(unit: GameUnit, report: Dictionary, target: GameUnit, shots: Array, rest: Array = []) -> bool:
-	var owed := report.has("core_dangerous") or report.has("core_through") or report.has("cast_door") or report.has("core_beats")   # CC-13a: the casts are owed too; H-5: the beats
+	var owed := report.has("core_dangerous") or report.has("core_through") or report.has("cast_door") or report.has("core_beats") \
+		or report.has("core_surprise")   # CC-13a: the casts are owed too; H-5: the beats; the Surprise Attack burst
 	if CoreActivation.recapture_due(self, unit, report, target):   # D-PAR3 15b: the board with the table's casts and beats on it
 		solo_controller._core_node_ready().release(_solo_core_ai_h)
 		_solo_core_ai_h = CoreActivation.capture(self, true, unit)
@@ -5144,6 +5158,7 @@ func _solo_ai_core_call(unit: GameUnit, report: Dictionary, target: GameUnit, sh
 		report.erase("cast_door")
 		_solo_flush_volley_note(report)   # a cast-only activation never reached the volley's first line
 		report.erase("core_beats")
+		report.erase("core_surprise")
 		return true
 	await _solo_pay_dangerous(unit, report)
 	if report.erase("cast_door"):   # CC-13a: the core refused before any die: the casts the probe left to it, after the test, in the table's order
@@ -5153,10 +5168,12 @@ func _solo_ai_core_call(unit: GameUnit, report: Dictionary, target: GameUnit, sh
 	return false
 
 
-## One core P4.D-19/37 + H-5: the table pays what the body left to the core (no core call is made, or it refused): the Dangerous
-## test, then the pre-attack beats the guard held back (Mend, Breath Attack, Mind Control / Fatigue Debuff, Storm Attack), then the move-through attacks (Strafing, Crossing Attack). A Mend
+## One core P4.D-19/37 + H-5: the table pays what the body left to the core (no core call is made, or it refused): the activation
+## start's Surprise Attack burst, the Dangerous test, then the pre-attack beats the guard held back (Mend, Breath Attack, Mind Control / Fatigue Debuff, Storm Attack), then the move-through attacks (Strafing, Crossing Attack). A Mend
 ## caster is never taken (`cast_chain_clear`), so held casts and a held Mend never meet.
 func _solo_pay_dangerous(unit: GameUnit, report: Dictionary) -> void:
+	if report.erase("core_surprise"):
+		await _solo_surprise_from_route_start(unit)
 	var dice := int(report.get("core_dangerous", 0))
 	report.erase("core_dangerous")
 	if dice > 0:
@@ -5169,6 +5186,23 @@ func _solo_pay_dangerous(unit: GameUnit, report: Dictionary) -> void:
 	if report.erase("core_through") and not _solo_activation_unit_gone(unit):
 		await _solo_apply_strafing(unit)
 		await _solo_apply_crossing_attack(unit)
+
+
+## The Surprise Attack burst the core's call did not fire, paid after the glide: measured as the body's own burst is (D19 (a), the
+## activation start), with each moving model back on its route start (`_solo_present_move_start`); then the models stand where the
+## move left them again.
+func _solo_surprise_from_route_start(unit: GameUnit) -> void:
+	var paths: Array = solo_controller.last_move_paths if solo_controller != null else []
+	var at := {}
+	for entry in paths:
+		var model := (entry as Dictionary).get("model") as ModelInstance
+		if model != null and model.node != null and is_instance_valid(model.node):
+			at[model.node] = model.node.global_position
+	_solo_present_move_start(paths)
+	await _solo_apply_surprise_attack(unit)
+	for node in at:
+		if is_instance_valid(node):
+			(node as Node3D).global_position = at[node]
 
 
 ## Limited (once per game): a volley leaves out a weapon that already fired — the log names the book rule.
@@ -22435,6 +22469,7 @@ func _deployment_gate_refuses_start() -> bool:
 ## Warn and allow (29.11., #3864): why a hand-placed unit breaks deployment ("" = fine), in inches as the book measures:
 ## fully within 12" of the own table edge (a catalogue style's zone instead when the table draws one), a Scout fully within
 ## the band past that line and over the gap from enemy units that are not Scouts. A player-drawn zone is not checked.
+## The rules core judges it (`NmlCore.deploy_break`, a style zone base edge to base edge); this asks and words the answer.
 func table_deploy_break(gu: GameUnit) -> String:
 	var slot := int(gu.unit_properties.get("player_id", 1))
 	var flipped := terrain_overlay != null and bool(terrain_overlay.deployment_colors_flipped)
@@ -22442,36 +22477,53 @@ func table_deploy_break(gu: GameUnit) -> String:
 	if not solo_ai_slots.is_empty() and solo_controller != null and slot == solo_controller.human_slot:
 		neg_z = _solo_human_zone_is_neg_z()
 	var scout := SoloController.unit_has_scout(gu)
-	if scout and SoloController.scout_gap_in() > 0.0:
-		for e in opr_army_manager.get_game_units_for_player(3 - slot):
-			var eu := e as GameUnit
-			if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_has_scout(eu) \
-					or SoloController.unit_in_reserve(eu) or _unit_is_off_table(eu, _table_rect()):
-				continue
-			var gap := solo_controller.nearest_melee_gap_in(gu, eu)
-			if gap <= SoloController.scout_gap_in():
-				return "stands %.1f\" from %s — Scouts deploy over %d\" from enemy units that are not Scouts" % [
-					gap, eu.get_name(), int(SoloController.scout_gap_in())]
+	var enemies: Array = []
+	var foes: Array = []   # the enemy unit of each base in `enemies`
+	for e in opr_army_manager.get_game_units_for_player(3 - slot):
+		var eu := e as GameUnit
+		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_has_scout(eu) \
+				or SoloController.unit_in_reserve(eu) or _unit_is_off_table(eu, _table_rect()):
+			continue
+		for m in eu.get_alive_models():
+			var base := _judged_base(m as ModelInstance)
+			if not base.is_empty():
+				enemies.append(base)
+				foes.append(eu)
+	var unit_bases: Array = []
+	for m in gu.get_alive_models_with_attached():
+		var base := _judged_base(m as ModelInstance)
+		if not base.is_empty():
+			unit_bases.append(base)
 	var kind: int = terrain_overlay.current_deployment_type if terrain_overlay != null else 0
-	if kind == 2:   # terrain_overlay DeploymentType.CUSTOM
-		return ""
-	if kind == 3:   # DeploymentType.STYLE
-		for m in gu.get_alive_models():
-			var p: Vector3 = (m as ModelInstance).node.global_position / 0.0254
-			if not scout and not DeploymentCatalog.in_zone(terrain_overlay.style_zones(), 1 if neg_z else 2, Vector2(p.x, p.z)):
-				return "stands outside its deployment zone — units deploy fully within it"
-		return ""
-	var edge_in := _deploy_board_in().y / 2.0 * (-1.0 if neg_z else 1.0)
-	var far := 0.0
-	for m in gu.get_alive_models():
-		var mi := m as ModelInstance
-		far = maxf(far, absf(mi.node.global_position.z / 0.0254 - edge_in) + SoloController.model_base_radius_m(mi) / 0.0254)
-	var band := SoloController.scout_band_in() if scout else 0.0
-	if far <= 12.0 + band + 0.05:
-		return ""
-	if scout:
-		return "stands %.1f\" from P%d's table edge — Scouts deploy fully within %d\" past the 12\" zone" % [far, slot, int(band)]
-	return "stands %.1f\" from P%d's table edge — units deploy fully within 12\" of it" % [far, slot]
+	var q := {"unit": unit_bases,
+		"scout": scout, "enemies": enemies, "epoch": AiActRecorder.rules_epoch,
+		"area": "custom" if kind == 2 else ("style" if kind == 3 else "edge"),   # terrain_overlay DeploymentType CUSTOM / STYLE
+		"board_d_in": _deploy_board_in().y, "neg_z": neg_z,
+		"zones": (terrain_overlay.style_zones().get("zones", {}) as Dictionary).get(str(1 if neg_z else 2), []) if kind == 3 else []}
+	var why: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("deploy_break", JSON.stringify(q))
+	match str(why.get("kind", "")):
+		"scout_gap":
+			return "stands %.1f\" from %s — Scouts deploy over %d\" from enemy units that are not Scouts" % [
+				float(why["gap_in"]), (foes[int(why["enemy"])] as GameUnit).get_name(), int(why["limit_in"])]
+		"outside_zone":
+			return "stands outside its deployment zone — units deploy fully within it"
+		"past_edge":
+			if scout:
+				return "stands %.1f\" from P%d's table edge — Scouts deploy fully within %d\" past the 12\" zone" % [
+					float(why["far_in"]), slot, int(float(why["limit_in"]) - 12.0)]
+			return "stands %.1f\" from P%d's table edge — units deploy fully within 12\" of it" % [float(why["far_in"]), slot]
+	return ""
+
+
+## One base as the core's deployment judge reads it: [x_m, z_m, radius_m, oval, semi_x_m, semi_z_m, yaw], or [] without a live node.
+func _judged_base(mi: ModelInstance) -> Array:
+	if mi == null or mi.node == null or not is_instance_valid(mi.node):
+		return []
+	var p: Vector3 = mi.node.global_position
+	var shape := SeparationChecker.shape_for_model(mi)
+	var oval := shape != null and shape.kind == SeparationChecker.BaseShape.Kind.OVAL
+	return [p.x, p.z, SoloController.model_base_radius_m(mi), oval, shape.semi_x if oval else 0.0,
+		shape.semi_z if oval else 0.0, shape.yaw if oval else 0.0]
 
 
 ## Warn and allow (29.11., #3864): a drop that puts a unit on the table for the first time this deployment and breaks the
