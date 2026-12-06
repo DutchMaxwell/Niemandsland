@@ -2341,13 +2341,10 @@ func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 		# referee, the ledger after it. Dump mode only (NML_ACT_DUMP); no capture otherwise.
 		var referee_pre: Dictionary = solo_controller.capture_board() if AiActRecorder.active() else {}
 		var core_h := _solo_core_round_end()
-		if core_h == 0:
-			_solo_auto_seize()
-			_solo_book_mission_vp(round_no >= _solo_total_rounds())
 		if not referee_pre.is_empty() and terrain_overlay != null:
 			AiActRecorder.round_end(round_no, referee_pre, terrain_overlay.get_objective_owners())
 		if round_no >= _solo_total_rounds():
-			if core_h != 0:
+			if core_h > 0:
 				solo_controller._core_node_ready().release(core_h)
 			BattleSim.prof_mark("round", _prof_rd_t0)
 			if not _solo_game_finished:
@@ -2665,46 +2662,10 @@ func _solo_finish_marker_move(entry: Dictionary) -> void:
 			"%s moves the marker (round %d)" % [entry["placer"], opr_army_manager.current_round], true)
 
 
-func _solo_book_mission_vp(final: bool) -> void:
-	var has_markers: bool = not SoloController.mission_markers.is_empty()
-	if SoloController.mission_scoring != "round_vp" and not has_markers:
-		return
-	var vp_owners: Array = terrain_overlay.get_objective_owners() \
-		if terrain_overlay != null and terrain_overlay.has_method("get_objective_owners") else []
-	if has_markers:
-		# W3: owned markers the enemy alone holds are destroyed BEFORE any
-		# scoring — the destruction is the round-end event (book order).
-		var destroyed: Array = BattleSim.apply_destroy_step(
-			SoloController.mission_markers, vp_owners, SoloController.mission_destroy_seq)
-		for ev in destroyed:
-			var owner_side := int((SoloController.mission_markers[int((ev as Dictionary)["index"])] as Dictionary).get("owned_by", 0))
-			var dline := "Mission marker of P%d DESTROYED by P%d (round %d)" % [
-				owner_side, int((ev as Dictionary)["destroyed_by"]), opr_army_manager.current_round]
-			printerr("[MISSION] " + dline)
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.GENERAL, dline, true)
-	if SoloController.mission_scoring != "round_vp":
-		return
-	BattleSim.vp_score_round(vp_owners, SoloController.mission_vp,
-		SoloController.mission_vp_flavour, SoloController.mission_vp_memo,
-		SoloController.mission_markers)
-	if final:
-		BattleSim.vp_score_end(vp_owners, SoloController.mission_vp,
-			SoloController.mission_vp_flavour)
-	var line := "Mission VP after round %d: P1 %d — P2 %d" % [opr_army_manager.current_round,
-		int(SoloController.mission_vp[0]), int(SoloController.mission_vp[1])]
-	printerr("[MISSION] " + line)
-	if battle_log != null:
-		battle_log.log_event(BattleLog.Category.GENERAL, line, true)
-
-
 func _solo_end_round() -> void:
-	var core_h := _solo_core_round_end()   # one-core P3 step 47: 0 = the table books the round end
-	if core_h == 0:
-		_solo_auto_seize()
-		_solo_book_mission_vp(opr_army_manager.current_round >= _solo_total_rounds())
+	var core_h := _solo_core_round_end()
 	if opr_army_manager.current_round >= _solo_total_rounds():
-		if core_h != 0:
+		if core_h > 0:
 			solo_controller._core_node_ready().release(core_h)
 		if not _solo_game_finished:
 			_solo_game_finished = true
@@ -2741,21 +2702,16 @@ func _solo_end_round() -> void:
 	# Otherwise the human opens — the pump waits for the human's own activation (the alternation resumes there).
 
 
-## One-core P3 step 47 (N3 b): a plain mission's round end from the core under the flag - the seize, its lines (the
-## arrival lock reasons included) and the round VP, written through the seams `_solo_auto_seize` and
-## `_solo_book_mission_vp` use. Returns the handle of the state after it (the round begin starts there), or 0 = the table
-## books the round end itself: the flag is off, the mission has markers (O7), the table is empty, or the core did not
-## answer.
+## Books the round end (seize, secret reveals, relic pickups, destructible markers, round/end VP) through `NmlCore`.
+## Returns the post-seize handle (> 0) for `_solo_core_round_begin` when `solo_controller` is present, -1 when a
+## controller-less round end succeeded (its one-shot handle is already released), or 0 on refusal.
 func _solo_core_round_end() -> int:
-	if not CoreActivation.applies(self) or not SoloController.mission_markers.is_empty() or terrain_overlay == null \
-			or opr_army_manager.get_all_game_units().is_empty():
+	if not ClassDB.class_exists("NmlCore") or terrain_overlay == null or opr_army_manager == null:
 		return 0
 	if solo_controller == null:
 		var was_finished := _solo_game_finished
 		_ensure_solo_controller()
 		_solo_game_finished = was_finished
-	if solo_controller == null:
-		return 0
 	var placed_by := {}
 	for u in opr_army_manager.get_all_game_units():
 		var origin := str(u.unit_properties.get("origin", ""))
@@ -2763,43 +2719,93 @@ func _solo_core_round_end() -> int:
 			placed_by[u.unit_id] = origin.capitalize()
 	var words := {"labels": {1: _solo_player_label(1), 2: _solo_player_label(2)}, "placed_by": placed_by,
 		"cite": OPRApiClient.rules_cite(_solo_rules_system())}
-	var h := CoreActivation.capture(self)
-	var core: Object = solo_controller._core_node_ready() if h != 0 else null
-	var r: Dictionary = core.round_end(h, words) if core != null else {}
-	if core != null:
+	var core: Object = null
+	var h := 0
+	if solo_controller != null:
+		h = CoreActivation.capture(self, false, null, 0)
+		core = solo_controller._core_node_ready() if h != 0 else null
+	else:
+		core = ClassDB.instantiate("NmlCore")
+		var st := BattleSim.capture(opr_army_manager,
+			func() -> Array: return terrain_overlay.get_objectives(),
+			func(i: int) -> int: return terrain_overlay.get_objective_owner(i),
+			opr_army_manager.current_round, _solo_total_rounds())
+		if core != null:
+			core.set_repo_root(CoreAssets.root())
+			if bool(core.set_game_header(AiActRecorder._header_line(st, Callable()))):
+				h = int(core.capture_plain(BattleSim.state_to_plain(st)))
+	var r: Dictionary = core.round_end(h, words) if core != null and h != 0 else {}
+	if core != null and h != 0:
 		core.release(h)
 	if not r.has("handle"):
-		push_error("one core: the round end was refused (%s) - the table books it" % r)
+		push_error("one core: the round end was refused (%s)" % r)
 		return 0
+	var rm: Array = r.get("markers", [])
+	for i in range(mini(rm.size(), SoloController.mission_markers.size())):
+		var src: Dictionary = rm[i]
+		var dst: Dictionary = SoloController.mission_markers[i]
+		if dst.has("revealed"):
+			dst["revealed"] = bool(src.get("revealed", false))
+		if dst.has("destroyed") or bool(src.get("destroyed", false)):
+			dst["destroyed"] = bool(src.get("destroyed", false))
+		if int(src.get("destroyed_seq", 0)) > 0:
+			dst["destroyed_seq"] = int(src["destroyed_seq"])
+		if dst.has("carried_by"):
+			dst["carried_by"] = str(src.get("carried_by", ""))
+	var rseq: Array = r.get("destroy_seq", [])
+	if not rseq.is_empty():
+		SoloController.mission_destroy_seq[0] = int(rseq[0])
+	var hidden := {}
+	var trap_victims: Array = []
+	for ev in r.get("reveals", []):
+		var e: Dictionary = ev
+		var idx: int = int(e["index"])
+		if str(e["secret"]) == "relic":
+			continue
+		hidden[idx] = true
+		terrain_overlay.set_objective_carried(idx, true)
+		terrain_overlay.set_objective_owner(idx, 0)
+		if str(e["secret"]) == "trap":
+			var victim: GameUnit = opr_army_manager.game_units.get(str(e["unit_id"]), null)
+			if victim != null:
+				trap_victims.append(victim)
+	for ev in r.get("carried", []):
+		terrain_overlay.set_objective_carried(int((ev as Dictionary)["index"]), true)
 	var owners: Array = r["owners"]
 	for i in range(owners.size()):
 		var owner := int(owners[i])
 		if owner == terrain_overlay.get_objective_owner(i):
 			continue
 		terrain_overlay.set_objective_owner(i, owner)
-		solo_controller.record_decision({"kind": "seize", "unit": "objective %d" % (i + 1),
-			"rule": "Solo & Co-Op: a marker is held by the ONE side with non-Shaken models within 3\"",
-			"candidates": [], "chosen": ("neutral (contested)" if owner == 0 else _solo_player_label(owner)),
-			"why": "round-end seize", "data": {"index": i, "owner": owner, "round": opr_army_manager.current_round}})
+		if not hidden.has(i) and solo_controller != null:
+			solo_controller.record_decision({"kind": "seize", "unit": "objective %d" % (i + 1),
+				"rule": "Solo & Co-Op: a marker is held by the ONE side with non-Shaken models within 3\"",
+				"candidates": [], "chosen": ("neutral (contested)" if owner == 0 else _solo_player_label(owner)),
+				"why": "round-end seize", "data": {"index": i, "owner": owner, "round": opr_army_manager.current_round}})
 		if network_manager != null:
 			network_manager.broadcast_objective_owner(i, owner)
 	if SoloController.mission_scoring == "round_vp":
 		SoloController.mission_vp.assign(r["vp"])
 		SoloController.mission_vp_memo = r["vp_memo"]
 	for line in r["lines"]:
-		if str(line["rule"]) == "mission_vp":
+		if str(line["rule"]) in ["mission_vp", "mission_destroy"]:
 			printerr("[MISSION] " + str(line["text"]))
 		if battle_log != null:
 			battle_log.log_event(int(line["category"]), str(line["text"]), true)
+	for victim in trap_victims:
+		_solo_secret_trap_hits(victim)
+	if solo_controller == null:
+		core.release(int(r["handle"]))
+		return -1
 	return int(r["handle"])
 
 
 ## One-core P3 step 47 (N3 b): the round begin from the core on the round end's handle `h` (released here): its
 ## "Round %d begins" line, logged here, and the opener - the side that finished first (it did NOT take the last
-## activation) unless it has no unit left. 0 = the table logs the line and picks the opener: no core round end, or a
+## activation) unless it has no unit left. 0 = the table logs the line and picks the opener: no live core handle, or a
 ## unit waits in reserve (its arrival at the round start counts for the opener; arrivals stay table code, O7).
 func _solo_core_round_begin(h: int, finished_first: int = -1) -> int:
-	if h == 0:
+	if h <= 0:
 		return 0
 	var core: Object = solo_controller._core_node_ready()
 	var r: Dictionary = {}
@@ -2813,131 +2819,6 @@ func _solo_core_round_begin(h: int, finished_first: int = -1) -> int:
 		if battle_log != null:
 			battle_log.log_event(int(line["category"]), str(line["text"]), true)
 	return int(r.get("opener", 0))
-
-
-## Objective control at round end (goal 003 P2, official rule): every marker with exactly ONE side's
-## non-Shaken models within 3" is seized by (or stays with) that side; both sides near → contested/neutral;
-## nobody near → the owner persists. Pure logic in SoloController.seize_objectives; owners write through the
-## SAME seam as the manual radial pick (overlay + MP broadcast), which therefore stays a manual override.
-## Base radii (metres) of a unit's alive models, aligned with alive_positions — the seize check measures
-## from the BASE EDGE (bug 11: OPR measures from the closest point; a 25mm model with centre at 3.4" and
-## edge at ~2.9" legally holds a marker).
-func _solo_alive_radii(gu: GameUnit) -> Array:
-	var out: Array = []
-	for m in gu.get_alive_models():
-		out.append(SoloController.model_base_radius_m(m as ModelInstance))
-	return out
-
-
-func _solo_auto_seize() -> void:
-	if terrain_overlay == null or opr_army_manager == null or solo_controller == null:
-		return
-	var objectives: Array = terrain_overlay.get_objectives()
-	if objectives.is_empty():
-		return
-	var owners: Array = []
-	for i in range(objectives.size()):
-		owners.append(terrain_overlay.get_objective_owner(i))
-	var round_no: int = opr_army_manager.current_round
-	var infos: Array = []
-	for u in opr_army_manager.get_all_game_units():
-		var gu := u as GameUnit
-		if gu == null or gu.get_alive_count() <= 0:
-			continue
-		# A unit that arrived from Ambush THIS round can neither seize nor contest (GF/AoF v3.5.1 p.13);
-		# an Aircraft never can at all (GF v3.5.1 Aircraft, system-scoped via the mechanics maps).
-		var ambush_locked: bool = int(gu.unit_properties.get("ambush_arrived_round", -1)) == round_no
-		# Rules 3.6 (UX-16): Spawn / Split units carry the same lock; the log names the rule that placed them.
-		var origin := str(gu.unit_properties.get("origin", ""))
-		infos.append({"player": int(gu.unit_properties.get("player_id", 0)), "name": gu.get_name(), "shaken": gu.is_shaken,
-			"ambush_locked": ambush_locked, "lock_rule": origin.capitalize() if origin in ["spawn", "split"] else "",
-			"aircraft": SoloController.is_aircraft(gu), "unit_id": gu.unit_id,
-			"positions": solo_controller.alive_positions(gu),
-			"radii": _solo_alive_radii(gu)})
-	var res: Dictionary = SoloController.seize_objectives(infos, objectives, owners,
-		SoloController.mission_markers)
-	_solo_secret_reveals(infos, objectives, res)
-	# NML-1010 wave C step C2 (Relic Hunt/Capture & Hold): a marker just seized this round is
-	# picked up onto the seizing side's nearest eligible unit; the overlay hides its own token
-	# while carried (drop hooks re-show it — main.gd:_solo_drop_carried).
-	if not SoloController.mission_markers.is_empty():
-		for ev in SoloController.carry_step(infos, objectives, res["owners"], SoloController.mission_markers):
-			var ci: int = int((ev as Dictionary)["index"])
-			terrain_overlay.set_objective_carried(ci, true)
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.GENERAL,
-					"Relic picked up by %s" % str((ev as Dictionary).get("name", "")), true)
-	var locked_near: Dictionary = {}
-	for i in range(objectives.size()):
-		var reasons := PackedStringArray()
-		for info in infos:
-			var entry := info as Dictionary
-			if not bool(entry.get("ambush_locked", false)) or bool(entry.get("shaken", false)) \
-					or bool(entry.get("aircraft", false)):
-				continue
-			if not SoloController.objective_info_in_range(entry, objectives[i]):
-				continue
-			if str(entry.get("lock_rule", "")).is_empty():
-				reasons.append("%s arrived from Ambush this round and cannot seize or contest (%s)" % [str(entry["name"]), OPRApiClient.rules_cite(_solo_rules_system())])
-			else:
-				reasons.append("%s was placed by %s this round and cannot seize or contest (%s)" % [str(entry["name"]), str(entry["lock_rule"]), OPRApiClient.rules_cite(_solo_rules_system())])
-		if not reasons.is_empty():
-			locked_near[i] = "; ".join(reasons)
-	var changed_indices := {}
-	for c in res.get("changes", []):
-		var idx: int = int((c as Dictionary).get("index", -1))
-		var owner: int = int((c as Dictionary).get("owner", 0))
-		changed_indices[idx] = true
-		terrain_overlay.set_objective_owner(idx, owner)
-		# Emit the round-end ownership flip into the AI decision log too (field-test finding 1): the harness
-		# reads the structured records, so a seize/contest event there makes "did the AI hold anything?"
-		# measurable across a self-play run rather than only human-readable in the battle log.
-		if solo_controller != null:
-			solo_controller.record_decision({"kind": "seize", "unit": "objective %d" % (idx + 1),
-				"rule": "Solo & Co-Op: a marker is held by the ONE side with non-Shaken models within 3\"",
-				"candidates": [], "chosen": ("neutral (contested)" if owner == 0 else _solo_player_label(owner)),
-				"why": "round-end seize", "data": {"index": idx, "owner": owner, "round": round_no}})
-		if network_manager != null:
-			network_manager.broadcast_objective_owner(idx, owner)
-		if battle_log != null:
-			var reason: String = " — %s" % locked_near[idx] if locked_near.has(idx) else ""
-			if owner == 0:
-				battle_log.log_event(BattleLog.Category.GENERAL, "Objective %d contested — goes neutral%s" % [idx + 1, reason], true)
-			else:
-				battle_log.log_event(BattleLog.Category.GENERAL, "Objective %d seized by %s%s" % [idx + 1, _solo_player_label(owner), reason], true)
-	if battle_log != null:
-		for i in locked_near:
-			if not changed_indices.has(i):
-				battle_log.log_event(BattleLog.Category.GENERAL, "Objective %d: %s" % [int(i) + 1, locked_near[i]], true)
-
-
-## D12a: the attacker's seize turns up its secret markers (Smash & Grab). A trap hits the seizing
-## unit (D6+1 hits on the real tray), any non-relic marker is removed, the relic stays for the carry
-## step. A removed marker leaves the seize `changes` so the overlay does not hand it to the seizer.
-func _solo_secret_reveals(infos: Array, objectives: Array, res: Dictionary) -> void:
-	if not SoloController.mission_roles.has("attacker"):
-		return
-	var events: Array = SoloController.secret_reveal_step(infos, objectives, res["owners"],
-		SoloController.mission_markers, int(SoloController.mission_roles["attacker"]))
-	for ev in events:
-		var e := ev as Dictionary
-		var idx: int = int(e["index"])
-		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.GENERAL, "Secret marker %d revealed by %s: %s" % [
-				idx + 1, str(e["name"]), str(e["secret"]).to_upper() if str(e["secret"]) != "" else "empty"], true)
-		if str(e["secret"]) == "relic":
-			continue
-		terrain_overlay.set_objective_carried(idx, true)   # hides the removed token
-		terrain_overlay.set_objective_owner(idx, 0)
-		var kept: Array = []
-		for c in res.get("changes", []):
-			if int((c as Dictionary).get("index", -1)) != idx:
-				kept.append(c)
-		res["changes"] = kept
-		if str(e["secret"]) == "trap":
-			var victim: GameUnit = opr_army_manager.game_units.get(str(e["unit_id"]), null)
-			if victim != null:
-				_solo_secret_trap_hits(victim)
 
 
 ## Trap: D6+1 hits on the seizing unit, saved and landed through the normal save seam.
@@ -3153,7 +3034,7 @@ func _solo_player_label(pid: int) -> String:
 
 
 ## The plain human verdict for the finished mission — "Victory", "Defeat" or "Draw" — decided by the
-## SAME referee the result JSON uses (SoloController.end_verdict / BattleSim.mission_winner). The
+## SAME referee the result JSON uses (SoloController.end_verdict -> NmlCore.mission_winner). The
 ## finale lesson card reads this so it can never announce a result the summary contradicts.
 func _solo_lesson_verdict() -> String:
 	var owners: Array = terrain_overlay.get_objective_owners() if terrain_overlay != null else []
@@ -3167,7 +3048,7 @@ func _solo_lesson_verdict() -> String:
 	return "Draw"
 
 
-## End-of-game summary (goal 003 P2): after SOLO_GAME_ROUNDS the match ends — BattleSim.mission_winner
+## End-of-game summary (goal 003 P2): after SOLO_GAME_ROUNDS the match ends — NmlCore.mission_winner
 ## names the winner from the mission's OWN currency (NML-1048), never from a second count taken here.
 ## A battle-log block + a results dialog; the table stays as-is (the Next-Round button still works for
 ## anyone playing on).
@@ -3198,9 +3079,9 @@ func _solo_show_game_summary() -> void:
 	var side_b_label: String = _solo_player_label(ai_slot) if by_name else "NACHTMAHR"
 	var win_a: String = "%s wins" % side_a_label if by_name else "You win — NACHTMAHR yields."
 	var win_b: String = "%s wins" % side_b_label if by_name else "NACHTMAHR claims the field."
-	# NML-1048: the verdict comes from the SAME referee the result JSON uses — BattleSim.mission_winner.
+	# NML-1048: the verdict comes from the SAME referee the result JSON uses — NmlCore.mission_winner.
 	# The old line counted the markers still held at the buzzer and never opened the mission VP ledger
-	# _solo_book_mission_vp fills every round, so on the four progressive missions the two drifted apart:
+	# NmlCore.round_end fills every round, so on the four progressive missions the two drifted apart:
 	# over 633 self-play games, 55 of the 233 round_vp ones named the LOSING side (seed 3003000: board
 	# 1:2 markers, ledger 6:5 VP, referee "p1", summary "P2 wins").
 	var summary_owners: Array = terrain_overlay.get_objective_owners() if terrain_overlay != null else []
@@ -3211,7 +3092,7 @@ func _solo_show_game_summary() -> void:
 	var verdict: String = win_a if human_won else (win_b if ai_won else "Draw")
 	# The ledger IS the rule on a progressive mission, so the player has to see it next to the markers.
 	# Read it the way the referee reads it — guarded by size. A ledger shorter than the two seats is a
-	# state BattleSim.mission_winner answers with 0, and a face-off game does not own one at all, so an
+	# state NmlCore.mission_winner answers with 0, and a face-off game does not own one at all, so an
 	# unguarded read here would take the whole game-over dialog down over a figure that mission never uses.
 	var ledger: Array = SoloController.mission_vp
 	var vp_a: int = int(ledger[human_slot - 1]) if ledger.size() >= human_slot else 0
@@ -3401,11 +3282,8 @@ func _hotseat_end_round() -> void:
 	if opr_army_manager == null:
 		return
 	var core_h := _solo_core_round_end()
-	if core_h == 0:
-		_solo_auto_seize()
-		_solo_book_mission_vp(opr_army_manager.current_round >= _solo_total_rounds())
 	if opr_army_manager.current_round >= _solo_total_rounds():
-		if core_h != 0:
+		if core_h > 0:
 			solo_controller._core_node_ready().release(core_h)
 		if not _solo_game_finished:
 			_solo_game_finished = true
@@ -10585,12 +10463,6 @@ func _solo_regen_pick(target: GameUnit, from_spell: bool = false, shot_in: float
 		"group_gate": group_gate, "spent_feats": spent_feats}
 
 
-## Banner's morale-test bonus for a unit — gap 18a: the body now lives in
-## SoloController.morale_bonus_of so the dice path and BattleSim share ONE truth.
-func _solo_morale_bonus(unit: GameUnit) -> int:
-	return SoloController.morale_bonus_of(unit)
-
-
 ## Apply a resolved wound pair to the defender: Regeneration rolls only against the regen-able bucket
 ## (Bane / Rending / Unstoppable wounds bypass it — GF Advanced Rules v3.5.1: those rules "ignore
 ## Regeneration"; Lacerate does not), then everything lands through the normal wound machinery. Returns landed wounds.
@@ -13454,37 +13326,6 @@ func _solo_below_half_strength(unit: GameUnit) -> bool:
 	return AiCombatMath.at_or_below_half(SoloController.combined_alive(unit), SoloController.combined_total(unit))
 
 
-## `melee`: ROUT exists ONLY in melee morale tests (GF v3.5.1, PDF-verified — Windows playtest bug 9:
-## "If the test is failed, the unit is Shaken" for GENERAL tests; only the MELEE section adds "and the
-## unit only has half or less … then the unit Routs". A shooting-caused failure at half strength wrongly
-## wiped whole units before).
-func _solo_morale_quality(unit: GameUnit) -> int:
-	var best_quality: int = unit.get_quality()
-	if not _solo_is_ai_unit(unit) and not bool(unit.unit_properties.get("hero_tests_morale", true)):
-		return best_quality
-	var host_alive: bool = unit.get_alive_count() > 0
-	var best_hero: GameUnit = null
-	for attached in unit.get_attached_heroes():
-		var hero := attached as GameUnit
-		if hero == null or hero.get_alive_count() <= 0:
-			continue
-		if (not host_alive and best_hero == null) or hero.get_quality() < best_quality:
-			best_quality = hero.get_quality()
-			best_hero = hero
-	# Rules 3.6 hero aura (epoch 73); its line stands in for the joined-Hero line when it wins.
-	var aura: Dictionary = _solo_aura_hero_for_morale(unit, best_quality)
-	if not aura.is_empty():
-		best_quality = int(aura["quality"])
-		best_hero = null
-		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT, "%s (Tough 9+) lends its Quality to %s's morale test (Q%d+)" % [
-				(aura["hero"] as GameUnit).get_name(), unit.get_name(), best_quality], true)
-	if best_hero != null and battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT, "Hero %s tests on behalf of %s (Q%d+)" % [
-			best_hero.get_name(), unit.get_name(), best_quality], true)
-	return best_quality
-
-
 const HERO_AURA_TOUGH := 9
 const HERO_AURA_REACH_IN := 6.0
 
@@ -13532,177 +13373,142 @@ func _solo_ask_hero_morale_once(unit: GameUnit) -> void:
 		"Let a living Hero test morale for %s from now on?" % unit.get_name(), "Use Hero", "Use unit", true)
 
 
-## The Shaken flag a morale test of `unit` reads. From `AiActRecorder.EPOCH_94_PARITY_BATCH` a host with no models left is
-## tested through its living lone hero, which IS the unit now (p.14): the hero's own flag decides. The dead host's flag is stale once the
-## hero recovered alone (nothing clears a dead unit's Shaken) and no longer auto-fails the test. Below it the unit's own flag, as always.
-func _solo_test_unit_shaken(unit: GameUnit) -> bool:
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_94_PARITY_BATCH and unit.get_alive_count() <= 0:
-		for h in unit.get_attached_heroes():
-			var hu := h as GameUnit
-			if hu != null and hu.get_alive_count() > 0:
-				return hu.is_shaken
-	return unit.is_shaken
-
-
 ## `cause` names the rule that forced the test; "" = shooting or melee (Rules 3.6 Banner, MOR-08).
 func _solo_morale_test(unit: GameUnit, owner: String, melee: bool = false, cause: String = "",
 		over_in: float = -1.0, charge_from_in: float = -1.0) -> bool:
 	await _solo_ask_hero_morale_once(unit)
-	var below_half := _solo_below_half_strength(unit)   # single models: tough-wounds scale (p.10)
-	var result: int
-	if _solo_test_unit_shaken(unit):
-		# A unit that is ALREADY Shaken auto-fails any further morale test (GF/AoF v3.5.1 p.10: "Shaken
-		# units … always fail morale tests") — no Quality roll. At half or less this Routs it; otherwise it
-		# stays Shaken (field-test finding 8: a Shaken unit was rolling — and could pass — a repeat test).
-		result = AiCombatMath.morale_result_shaken(below_half and melee)
-		if battle_log != null:
-			_log_rule_event(BattleLog.Category.COMBAT,
-				"%s is already Shaken — automatically fails morale (%s)" % [unit.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
-	else:
-		# Banner (wave 5, system-scoped params via RulesRegistry: +1 to morale test rolls; the GFF/AoFS
-		# picked-units variant still covers the bearer's own unit) lowers the roll target, clamped to
-		# [2,6] (a natural 1 always fails). Without Banner this is the plain Quality target.
-		var morale_bonus: int = _solo_morale_bonus(unit)
-		var own_charge: bool = cause == OWN_CHARGE_CAUSE
-		# Army books 3.6.1 (EPOCH_110_EDITION_361): the Valiant family's share holds on any test while the unit has not
-		# activated and moved this round (no gap, no cause qualifier); only the rest of the Banner share keeps the gates below.
-		var v361 := AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_110_EDITION_361
-		var valiant_kept := 0
-		if v361:
-			valiant_kept = maxi(mini(SoloController.valiant_bonus_of(unit), morale_bonus - SoloController.morale_rating_of(unit)), 0)
-			if valiant_kept > 0 and not _solo_valiant_always(unit) and _solo_act_moved_this_round(unit):
-				morale_bonus -= valiant_kept
-				_log_rule_event(BattleLog.Category.COMBAT, "Banner: %s gets no +%d — it activated and moved this round (Valiant holds only while it has not)" % [
-					unit.get_name(), valiant_kept], true)
-				valiant_kept = 0
-		# Rules 3.6 Banner: the Banner family's +1 only helps a test that shooting or melee caused. Any
-		# other cause takes the Banner share back out; the Morale(X) rating and spell tokens stay.
-		if own_charge and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and not v361:
-			# MOR-09b: the test came from the unit's own charge, so it was neither shot at
-			# nor charged — only the Valiant-family share drops; plain Banner stays.
-			var own_banner_share: int = morale_bonus - SoloController.morale_rating_of(unit)
-			var own_valiant_share: int = mini(SoloController.valiant_bonus_of(unit), own_banner_share)
-			if own_valiant_share > 0:
-				morale_bonus -= own_valiant_share
-				_log_rule_event(BattleLog.Category.COMBAT,
-					"Banner: %s gets no +%d — it charged, it was not charged (Valiant needs a shot or a charge)" % [
-						unit.get_name(), own_valiant_share], true)
-		elif cause != "" and not own_charge and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-			var banner_share: int = morale_bonus - SoloController.morale_rating_of(unit) - valiant_kept
-			# Bravery Aura (army data 3.6) has no shooting/melee qualifier: its share survives any cause.
-			var bravery_share := 0
-			for bm in [unit] + unit.get_attached_heroes():
-				var bmember := bm as GameUnit
-				if bmember == null or bmember.get_alive_count() == 0:
-					continue
-				for be in RulesRegistry.unit_rules_of_primitive(bmember, "Banner"):
-					if str((be as Dictionary)["name"]) == "Bravery Aura":
-						bravery_share = maxi(bravery_share, int(((be as Dictionary).get("params", {}) as Dictionary).get("morale_bonus", 0)))
-			banner_share -= mini(bravery_share, banner_share)
-			if banner_share > 0:
-				morale_bonus -= banner_share
-				_log_rule_event(BattleLog.Category.COMBAT, "Banner: %s gets no +%d against %s (only shooting or melee)" % [
-					unit.get_name(), banner_share, cause], true)
-		elif AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and not v361:
-			# MOR-09 Valiant: inside the band only the Valiant-family share drops; a plain Banner
-			# keeps its +1. A negative distance means the caller cannot know it — keep the 3.5 read.
-			var band: float = AiCombatMath.CHARGE_LONG_RANGE_IN if melee else AiCombatMath.LONG_RANGE_IN
-			var forcing: float = charge_from_in if melee else over_in
-			if forcing >= 0.0 and forcing <= band:
-				var valiant_share: int = mini(SoloController.valiant_bonus_of(unit),
-					morale_bonus - SoloController.morale_rating_of(unit))
-				if valiant_share > 0:
-					morale_bonus -= valiant_share
-					_log_rule_event(BattleLog.Category.COMBAT, "Banner: %s gets no +%d from a %s %d\" or under (Valiant counts only beyond the gate)" % [
-						unit.get_name(), valiant_share, "charge from" if melee else "shot at", int(band)], true)
-		# NML-006 morale_mod: active spell tokens ("+1/-1 to morale test rolls", once) join the
-		# Banner bonus in the [2,6]-clamped target; spent right after the test die (rules-must-log).
-		var spell_morale := 0
-		var morale_notes: PackedStringArray = []
-		var great_banner_skipped := 0
-		var skip_great_banner: bool = cause != "" and not own_charge and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36
-		for mrd in AiSpell.mods_for(_solo_mods_of_chain(unit), "morale", melee):
-			if skip_great_banner and str((mrd as Dictionary).get("spell", "")) == "Great Banner":
-				great_banner_skipped += int((mrd as Dictionary).get("morale_mod", 0))
-				continue
-			spell_morale += int((mrd as Dictionary).get("morale_mod", 0))
-			morale_notes.append("%s %+d" % [str((mrd as Dictionary).get("spell", "")),
-				int((mrd as Dictionary).get("morale_mod", 0))])
-		if great_banner_skipped != 0:
-			_log_rule_event(BattleLog.Category.COMBAT, "Great Banner: %s gets no +%d against %s (only shooting or melee)" % [
-				unit.get_name(), great_banner_skipped, cause], true)
-		var test_target: int = AiCombatMath.morale_target(_solo_morale_quality(unit), morale_bonus + spell_morale)
-		if morale_bonus > 0 and battle_log != null:
-			var rating := SoloController.morale_rating_of(unit)
-			var family_name := str(SoloController.morale_bonus_named_of(unit).get("name", "Banner"))
-			var source := "Morale(%d)" % rating if rating > 0 else family_name
-			if rating > 0 and morale_bonus > rating:
-				source += " + " + family_name
-			battle_log.log_event(BattleLog.Category.COMBAT, "%s: %s gets +%d to morale test rolls (passes on %d+)" % [
-				source, unit.get_name(), morale_bonus, test_target], true)
-		if spell_morale != 0 and battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT, "%s: %+d to morale test rolls — %s passes on %d+" % [
-				", ".join(morale_notes), spell_morale, unit.get_name(), test_target], true)
-		var faces: Array = await _owner_roll(unit, 1, test_target, "morale",
-			"Morale test: %s (%d+)" % [unit.get_name(), test_target], {"what": "morale test", "label": owner})
-		_solo_spend_once_kind(unit, ["morale"], "Great Banner" if skip_great_banner else "")   # NML-006: spent by this test
-		if faces.is_empty():
-			return true
-		result = AiCombatMath.morale_result(int(faces[0]), test_target, below_half and melee)
-	# Fearless (GF/AoF Advanced Rules v3.5.1 p.13): a unit where all models have this rule rolls a recovery
-	# die once after a FAILED morale test; on a 4+ it counts as passed instead. Rolled visibly on the real
-	# tray. The 4+ is DATA where the mechanics map carries it (RulesRegistry; constant fallback — byte-identical seam).
-	# Rules 3.6 (EPOCH_73_V36): most models are enough; a mixed unit's log names the count.
-	if result != AiCombatMath.Morale.PASSED and _solo_rule_on_most_models(unit, "Fearless"):
-		var fearless_models := _solo_models_with_rule(unit, "Fearless")
-		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and fearless_models.x < fearless_models.y and battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT, "Fearless: %d of %d models of %s have it — most do, so the whole unit counts" % [
-				fearless_models.x, fearless_models.y, unit.get_name()], true)
-		var recover_target: int = int(RulesRegistry.unit_param(unit, "Fearless", "recover_target", AiCombatMath.FEARLESS_RECOVER_TARGET))
-		var recovery_die: Array = await _owner_roll(unit, 1, recover_target, "fearless",
-			"Morale recovery die — Fearless (%d+)" % recover_target, {"what": "Fearless recovery die", "label": owner})
-		if not recovery_die.is_empty() and DiceRules.is_success(int(recovery_die[0]), recover_target, 0):
-			result = AiCombatMath.Morale.PASSED
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.COMBAT, "%s is Fearless — recovery die (4+) holds" % unit.get_name(), true)
-		elif battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT, "%s is Fearless — recovery die (4+) fails" % unit.get_name(), true)
-	# No Retreat (quick-win batch; rule No Retreat: a failed morale test that would cause Shaken/Rout
-	# counts as passed instead. Then roll one die per wound needed to destroy the unit; each 1-3 deals
-	# one wound, which can't be ignored.): the pass is
-	# paid in self-wounds rolled visibly on the real tray (a 4+ is "safe", so the tray highlights the
-	# harmless faces); the wounds land via _solo_apply_wounds DIRECTLY — Regeneration/Resistance never
-	# roll ("can't be ignored"). Checked AFTER Fearless (the free rescue first, the paid one only if
-	# still failed); registry-gated the wave-5 way so it only fires where the unit's book fields it.
-	if result != AiCombatMath.Morale.PASSED and RulesRegistry.unit_rule_active(unit, "No Retreat"):
-		var wound_max: int = int(RulesRegistry.unit_param(unit, "No Retreat", "self_wound_max", AiCombatMath.NO_RETREAT_SELF_WOUND_MAX))
-		var dice_n: int = maxi(1, SoloController.wounds_to_destroy(unit))
-		var nr_faces: Array = await _owner_roll(unit, dice_n, wound_max + 1, "no_retreat",
-			"No Retreat self-wounds (1-%d = wound)" % wound_max, {"what": "No Retreat self-wound dice", "label": owner})
-		var self_wounds: int = AiCombatMath.no_retreat_wounds(nr_faces, wound_max)
-		result = AiCombatMath.Morale.PASSED
-		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT, "%s has No Retreat — the test counts as passed; %d self-wound%s (1-%d on %d dice, can't be ignored)" % [
-				unit.get_name(), self_wounds, ("" if self_wounds == 1 else "s"), wound_max, dice_n], true)
-		if self_wounds > 0:
-			await _solo_apply_wounds(unit, self_wounds)
-	match result:
-		AiCombatMath.Morale.PASSED:
+	return bool((await _solo_core_morale_test(unit, owner, melee, cause, over_in, charge_from_in)).get("passed", false))
+
+
+func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken: bool) -> bool:
+	match outcome:
+		"passed":
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.COMBAT, "%s passes morale" % unit.get_name())
-		AiCombatMath.Morale.SHAKEN:
-			if not _solo_test_unit_shaken(unit) and radial_menu_controller != null:
+		"shaken":
+			if not already_shaken and radial_menu_controller != null:
 				if not unit.is_shaken:
 					radial_menu_controller.card_toggle_shaken(unit)   # state + marker + MP broadcast
 				_solo_mirror_shaken(unit)   # the joined hero shares the unit's state (p.14), no 2nd token
 				_solo_drop_carried(unit, "shaken")
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.COMBAT, "%s fails morale — Shaken" % unit.get_name())
-		AiCombatMath.Morale.ROUT:
+		"routed":
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.COMBAT, "%s fails morale at half strength — ROUTS" % unit.get_name())
 			await _solo_apply_wounds(unit, unit.models.size() * 12, false)   # overkill wipes the unit via the normal flows
-	return result == AiCombatMath.Morale.PASSED
+	return outcome == "passed"
+
+
+## Resolve a standalone morale test through `NmlCore.step_morale`.
+func _solo_core_morale_test(unit: GameUnit, owner: String, melee: bool, cause: String,
+		over_in: float, charge_from_in: float) -> Dictionary:
+	if not ClassDB.class_exists("NmlCore") or opr_army_manager == null or unit == null:
+		return {}
+	if solo_controller == null:
+		var was_finished := _solo_game_finished
+		_ensure_solo_controller()
+		_solo_game_finished = was_finished
+	var cap := _solo_capture_for_morale(unit)
+	var core: Object = cap["core"]
+	var h := int(cap["h"])
+	if core == null or h == 0:
+		return {}
+	var own_charge: bool = cause == OWN_CHARGE_CAUSE
+	var opts := {
+		"melee": melee, "own_charge": own_charge, "cause": "" if own_charge else cause,
+		"over_in": over_in, "charge_from_in": charge_from_in, "rules_epoch": AiActRecorder.rules_epoch,
+		"use_hero": _solo_is_ai_unit(unit) or bool(unit.unit_properties.get("hero_tests_morale", true)),
+	}
+	var cite := OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
+	var supplied: Array = []
+	var printed := 0
+	var r: Dictionary = {}
+	for _step in 6:
+		r = core.step_morale(h, unit.unit_id, opts, supplied)
+		var lines: Array = r.get("lines", [])
+		for i in range(printed, lines.size()):
+			var line: Dictionary = lines[i]
+			var text := str(line["text"]).replace("{cite}", cite)
+			if str(line.get("rule", "")) == "banner" or text.contains("is already Shaken"):
+				_log_rule_event(int(line["category"]), text, true, str(line.get("detail", "")))
+			elif battle_log != null:
+				battle_log.log_event(int(line["category"]), text, true)
+		printed = maxi(printed, lines.size())
+		if str(r.get("step", "")) != "need_roll":
+			break
+		var kind := str(r["kind"])
+		var tgt := int(r["target"])
+		var meta: Array = ["Morale recovery die — Fearless (%d+)" % tgt, "Fearless recovery die"] if kind == "fearless" else (
+			["No Retreat self-wounds (1-%d = wound)" % (tgt - 1), "No Retreat self-wound dice"] if kind == "no_retreat"
+			else ["Morale test: %s (%d+)" % [unit.get_name(), tgt], "morale test"])
+		var faces: Array = await _owner_roll(unit, int(r["faces"]), tgt, kind, str(meta[0]), {"what": str(meta[1]), "label": owner})
+		if kind == "morale":
+			_solo_spend_once_kind(unit, ["morale"], "Great Banner" if bool(r.get("skip_great_banner", false)) else "")
+		if faces.is_empty():
+			core.release(h)
+			if kind == "morale":
+				return {"passed": true}
+			return {"passed": await _solo_apply_morale_outcome(unit,
+				"routed" if (melee and _solo_below_half_strength(unit)) else "shaken", false)}
+		supplied.append(faces)
+	core.release(h)
+	if str(r.get("step", "")) != "done":
+		push_error("one core: morale step refused (%s)" % r)
+		return {}
+	if int(r.get("self_wounds", 0)) > 0:
+		await _solo_apply_wounds(unit, int(r["self_wounds"]))
+	return {"passed": await _solo_apply_morale_outcome(unit, str(r.get("outcome", "passed")), bool(r.get("already_shaken", false)))}
+
+
+func _solo_capture_for_morale(unit: GameUnit) -> Dictionary:
+	var added_ids: Array = []
+	var prev_recs: Array = []
+	var temp_nodes: Array = []
+	for u in [unit] + unit.get_attached_heroes():
+		var gu := u as GameUnit
+		if gu == null:
+			continue
+		if not opr_army_manager.game_units.has(gu.unit_id):
+			opr_army_manager.game_units[gu.unit_id] = gu
+			added_ids.append(gu.unit_id)
+		var live_mods: Array = _solo_spell_mods.get(gu.get_instance_id(), [])
+		if not live_mods.is_empty() and gu.unit_properties.get("spell_records", []) != live_mods:
+			prev_recs.append([gu, gu.unit_properties.has("spell_records"), gu.unit_properties.get("spell_records", null)])
+			gu.unit_properties["spell_records"] = live_mods.duplicate(true)
+		for m in gu.models:
+			var mi := m as ModelInstance
+			if mi != null and mi.is_alive and mi.node == null:
+				var n := Node3D.new()
+				add_child(n)
+				mi.node = n
+				temp_nodes.append([mi, n])
+	var core: Object = null
+	var h := 0
+	if solo_controller != null:
+		h = CoreActivation.capture(self)
+		core = solo_controller._core_node_ready() if h != 0 else null
+	else:
+		core = ClassDB.instantiate("NmlCore")
+		if core != null:
+			core.set_repo_root(CoreAssets.root())
+			var st := BattleSim.capture(opr_army_manager, Callable(), Callable(), opr_army_manager.current_round, _solo_total_rounds())
+			if bool(core.set_game_header(AiActRecorder._header_line(st, Callable()))):
+				var plain := BattleSim.state_to_plain(st)
+				AiActRecorder._stamp_gate_reads(st, plain)
+				h = int(core.capture_plain(plain))
+	for pair in temp_nodes:
+		(pair[0] as ModelInstance).node = null
+		remove_child(pair[1] as Node)
+		(pair[1] as Node).free()
+	for rec in prev_recs:
+		if bool(rec[1]):
+			(rec[0] as GameUnit).unit_properties["spell_records"] = rec[2]
+		else:
+			(rec[0] as GameUnit).unit_properties.erase("spell_records")
+	for uid in added_ids:
+		opr_army_manager.game_units.erase(uid)
+	return {"core": core, "h": h}
 
 
 # === Solo P8: the player's own attack flow (radial "Shoot"/"Fight" → targeting mode → tray dice) ===
@@ -16126,7 +15932,7 @@ func _reinforcement_arrive_one(original: GameUnit, round_number: int) -> void:
 	_sync_unit_property(original, "reinforcement_due_round", null)   # MP: the kept promise must not be kept again on the other table
 	_sync_unit_property(original, "reinforcement_spent", true)
 	# "Can't seize or contest objectives on the round they deploy" — the SAME stamp an Ambush arrival
-	# uses, so _solo_auto_seize's existing lock covers this rule for free.
+	# uses, so the core's round-end seize lock covers this rule for free.
 	_sync_unit_property(copy, "ambush_arrived_round", round_number)   # MP: the creation payload carries no arrival stamp for this origin
 
 	if battle_log != null:
@@ -25675,8 +25481,8 @@ func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: Strin
 
 
 ## Rules 3.6 (row UX-16): a unit Spawn places or Split creates can neither seize nor contest an objective in
-## the round it arrives. It carries the SAME round stamp an Ambush arrival does, so _solo_auto_seize,
-## BattleSim and the core's can_hold_marker read one field; rules 3.5 (below EPOCH_73_V36) had no such limit.
+## the round it arrives. It carries the SAME round stamp an Ambush arrival does, so BattleSim and the
+## core's can_hold_marker read one field; rules 3.5 (below EPOCH_73_V36) had no such limit.
 ## `origin_round` rides in the MP unit payload, so the remote side stamps the same round.
 func _solo_stamp_rule_unit_arrival(unit: GameUnit, origin: String) -> void:
 	if unit == null or not (origin in ["spawn", "split"]) or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
