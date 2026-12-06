@@ -143,9 +143,8 @@ static func on_move_path(main, gu: GameUnit) -> bool:
 ## A core handle for the board as it stands (BattleSim.capture, plain form, gate reads); 0 on failure. `ai`: the AI activation's board, whose table once-records
 ## the landing compares against later (`land_late_once_records`). The first
 ## capture of a game sends the game header, exactly as the AI's `_core_plan` does (one header per game, shared with it),
-## so every step runs at the game's rules epoch, not at epoch 0. `refund` (unit key -> tokens): spell tokens the table already spent
-## for casts the core is about to resolve, handed back on this board so the core pays them once (`run_casts`).
-static func capture(main, ai := false, at_start: GameUnit = null, refund := {}) -> int:
+## so every step runs at the game's rules epoch, not at epoch 0.
+static func capture(main, ai := false, at_start: GameUnit = null) -> int:
 	var sc: SoloController = main.solo_controller
 	var core: Object = sc._core_node_ready() if sc != null else null
 	if core == null:
@@ -165,9 +164,6 @@ static func capture(main, ai := false, at_start: GameUnit = null, refund := {}) 
 	var plain := BattleSim.state_to_plain(state)
 	if at_start != null:
 		_put_on_start_spots(main, plain, at_start)
-	for key in refund:
-		if (plain["units"] as Dictionary).has(key):
-			plain["units"][key]["casts"] = int(plain["units"][key].get("casts", 0)) + int(refund[key])
 	AiActRecorder._stamp_gate_reads(state, plain)
 	_stamp_spent_ignore_feats(state, plain)
 	_stamp_step_ledger(state, plain, sc)
@@ -1460,15 +1456,20 @@ static var cast_sub_reasons: Array = []
 
 ## one-core-cast K1: the AI body's casts where the one call does not resolve them (a Charge, a pre-attack beat on the chain, a Surprise
 ## chain, a probe the core refused, a Rush that does not cast through the door): `[begin, casts, cast..]` on a FRESH board of the table
-## as it stands - the start, the move and the Dangerous test are the table's - with the planned casts' tokens handed back (the planner
-## spent them at plan time; the core pays them from its board). The casts are presented, landed and announced as in the one call
+## as it stands - the start, the move and the Dangerous test are the table's - with the planned casts' tokens before the planner's
+## spend (the core pays them from its board). The casts are presented, landed and announced as in the one call
 ## (`cast_context`; `_cast_leg_end` writes the `pre` block), then the table runs the rest of the activation. True = the core resolved
 ## them; false only on a refusal before any die (counted, the table casts then).
 static func run_casts(main, unit: GameUnit, report: Dictionary) -> bool:
 	if (report.get("casts", []) as Array).is_empty() or not cast_door_enabled() or not applies(main) or main.dice_roller_control == null:
 		return false
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
-	var h := capture(main, false, null, _planned_spend(report))
+	# The planner spent the casts' tokens at plan time: the board the core captures holds them as they stood before that spend, so
+	# the core pays each token once (`spend_cast_tokens`). Synchronous: the table's counts are back before anything else runs.
+	var spent := _planned_spend(report)
+	_shift_tokens(main, spent, 1)
+	var h := capture(main)
+	_shift_tokens(main, spent, -1)
 	if h == 0:
 		return false
 	var t: Array = [{"t": "begin"}, {"t": "casts"}] + cast_inputs(report)
@@ -1492,6 +1493,14 @@ static func run_casts(main, unit: GameUnit, report: Dictionary) -> bool:
 	if rolled:   # a refusal after a die is a defect: the casts are not resolved twice
 		push_error("CoreActivation.run_casts: %s - the core answered %s after a die: %s" % [unit.get_name(), r["step"], r.get("reason", "")])
 	return rolled
+
+
+## Adds `sign` times each unit's tokens in `spent` (unit key -> tokens) to its count, without a broadcast (`run_casts`' capture).
+static func _shift_tokens(main, spent: Dictionary, sign: int) -> void:
+	for key in spent:
+		var gu = main.opr_army_manager.game_units.get(key)
+		if gu is GameUnit:
+			(gu as GameUnit).casts_current += sign * int(spent[key])
 
 
 ## The tokens the planner spent for `report`'s casts at plan time, per payer key: the caster's threshold, the boost and the
