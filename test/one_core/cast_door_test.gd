@@ -478,7 +478,7 @@ func test_the_door_counts_what_it_takes_refuses_and_falls_back_for_the_soak() ->
 	# one-core-cast K1: the casts the one call could not run went through the casts-alone call; the refused spell was refused there too
 	assert_int(int(door.get("sub_taken", -1))).is_equal(1)
 	assert_int(int(door.get("sub_refusals", -1))).is_equal(1)
-	assert_str(str((door.get("sub_reasons", [""]) as Array)[0])).contains("has no spell named")
+	assert_str(str(door.get("sub_reasons", []))).contains("has no spell named")
 	# why a casting activation is not asked: no board, a unit the slice refuses (Precision Tag is on the deny list), an action the door does not take
 	CoreActivation._cast_env = 1
 	CoreActivation.cast_not_asked = {}
