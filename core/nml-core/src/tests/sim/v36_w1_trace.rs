@@ -24,6 +24,7 @@ fn rec(hit_mod: i64, rule: &str) -> crate::mods::LiveMod {
         scope: Rc::from(""),
         attackers: false,
         once: true,
+        game: false,
         name: Rc::from(rule),
     }
 }

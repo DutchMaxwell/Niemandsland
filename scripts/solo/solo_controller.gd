@@ -13316,14 +13316,19 @@ static func may_arrive_this_round(gu: GameUnit, round_number: int) -> bool:
 ## flagged `mission_reserve` + `ambush_reserve` (off-table, never activatable) and arrive only on a
 ## winning die: from `from_round` on, each round every such unit rolls once and arrives on `arrive_on`+.
 
-## How a mission reserve lands: {"zone_test": Callable(Vector2 metres) -> bool, "min_from_enemy_in",
+## How a mission reserve lands: {"zones": Array (catalog polygons/discs in inches), "min_from_enemy_in",
 ## "min_from_marker_in"} (inches; a missing key = no such gate). Set by the round flow before the arrivals.
 var _mission_arrival := {}
 
 
-func mission_arrival_set(zone_test: Callable, gates: Dictionary) -> void:
-	_mission_arrival = {"zone_test": zone_test, "min_from_enemy_in": float(gates.get("min_from_enemy_in", 0.0)),
+func mission_arrival_set(zones: Array, gates: Dictionary) -> void:
+	_mission_arrival = {"zones": zones, "min_from_enemy_in": float(gates.get("min_from_enemy_in", 0.0)),
 		"min_from_marker_in": float(gates.get("min_from_marker_in", 0.0))}
+
+
+## Whether `point_m` (world XZ metres) lies inside `zones` (catalog polygons/discs in inches), judged by the rules core.
+static func point_in_deploy_zone(zones: Array, point_m: Vector2) -> bool:
+	return bool((ClassDB.instantiate("NmlCore") as Object).call("deploy_zone_contains", JSON.stringify(zones), point_m))
 
 
 ## The AI's still-queued MAIN units, taken off the queue (what its phases did not deploy).
@@ -13556,87 +13561,60 @@ func arrive_one_ambush_unit(arrival_zone: Rect2, enemy_positions: Array, occupie
 func _try_place_reserve_unit(unit: GameUnit, arrival_zone: Rect2, occupied: Array, round_no: int,
 		enemy_positions: Array = [], beacons: Array = []) -> bool:
 	last_arrival_note = ""
-	var no_block := func(_p: Vector2) -> bool: return false
-	var ignores_terrain: bool = unit.has_special_rule("Strider") or unit.has_special_rule("Flying")
-	var blocked: Callable = _deploy_blocked_flying if ignores_terrain else _deploy_blocked_normal
-	if not blocked.is_valid():
-		blocked = no_block
-	var radius := _deploy_footprint_radius(unit)
-	var footprint := _deploy_footprint_offsets(unit)   # per-model footprint (finding 1)
-	var base_r := _deploy_base_radius(_deploy_models(unit))
+	var models := _deploy_models(unit)
+	if models.is_empty():
+		return false
 	var mission_land: bool = bool(unit.unit_properties.get("mission_reserve", false)) and not _mission_arrival.is_empty()
-	var mission_zone: Callable = _mission_arrival.get("zone_test", Callable()) if mission_land else Callable()
-	if mission_zone.is_valid():   # D8a: wholly inside the mission's arrival zone, every footprint base
-		var inner := blocked
-		var fp_offsets := footprint
-		blocked = func(p: Vector2) -> bool:
-			var outside: bool = not bool(mission_zone.call(p))
-			for off in fp_offsets:
-				outside = outside or not bool(mission_zone.call(p + off))
-			return outside or bool(inner.call(p))
-	# Ambush Beacon pass: land inside a friendly beacon's circle and EVERY enemy distance restriction is
-	# waived (maintainer ruling — "distance restrictions", plural: the 9"/3" ring AND Repel Ambushers'
-	# 12"), so the search runs against `occupied` alone (already-placed footprints / live bases). A box
-	# corner outside the circle is rejected: only a spot truly within the radius is waived.
-	for b in (beacons if not mission_land else []):   # a mission reserve has no beacon waiver
-		var bd := b as Dictionary
-		var bpos := bd["pos"] as Vector2
+	var active_beacons: Array = [] if mission_land else beacons   # a mission reserve has no beacon waiver
+	var own_ring_m: float = float(_mission_arrival.get("min_from_enemy_in", 0.0)) * INCHES_TO_METERS \
+		if mission_land else _reserve_min_enemy_dist_m(unit)
+	var min_marker_m: float = float(_mission_arrival.get("min_from_marker_in", 0.0)) * INCHES_TO_METERS \
+		if mission_land else 0.0
+	var query := {
+		"zone": arrival_zone,
+		"objectives": _deploy_objectives,
+		"occupied": occupied,
+		"enemies": enemy_positions,
+		"beacons": active_beacons,
+		"own_ring_m": own_ring_m,
+		"min_from_marker_m": min_marker_m,
+		"model_count": models.size(),
+		"base_r": _deploy_base_radius(models),
+		"flying": unit.has_special_rule("Strider") or unit.has_special_rule("Flying"),
+		"regiment": _is_regiment(unit),
+		"system": RulesRegistry.system_of_unit(unit),
+		"rules_epoch": AiActRecorder.rules_epoch,
+		"terrain": AiActRecorder._terrain_line(terrain_type_at),
+	}
+	if mission_land:
+		var shapes: Array = _mission_arrival.get("zones", [])
+		if not shapes.is_empty():
+			query["shape"] = shapes
+	var res: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("arrive_one", query)
+	if not bool(res.get("placed", false)):
+		return false
+	var spot: Vector2 = res["spot"]
+	var radius: float = float(res["radius"])
+	var positions: PackedVector2Array = res["positions"]
+	var beacon_idx: int = int(res.get("beacon_index", -1))
+	_finish_reserve_arrival(unit, spot, occupied, radius, round_no, positions)
+	if beacon_idx >= 0 and beacon_idx < active_beacons.size():
+		var bd := active_beacons[beacon_idx] as Dictionary
 		var brad := float(bd.get("radius_m", AMBUSH_BEACON_RADIUS_IN * INCHES_TO_METERS))
-		var bzone := Rect2(bpos - Vector2(brad, brad), Vector2(brad * 2.0, brad * 2.0)).intersection(arrival_zone)
-		if bzone.size.x <= 0.0 or bzone.size.y <= 0.0:
-			continue
-		var bspot := AiDeployment.best_spot(bzone, _deploy_objectives, occupied, radius, blocked, 0.025, radius, footprint, base_r)
-		if bspot == Vector2.INF or bspot.distance_to(bpos) > brad + BEACON_EPS_M:
-			continue
-		_finish_reserve_arrival(unit, bspot, occupied, radius, round_no)
-		var gap_in := nearest_enemy_gap_in(bspot, enemy_positions)
+		var gap_in := nearest_enemy_gap_in(spot, enemy_positions)
 		last_arrival_note = "Ambush Beacon: %s lands %s from the enemy — distance restrictions waived (within %d\" of %s)" % [
 			unit.get_name(), ("%.1f\"" % gap_in if gap_in < INF else "clear"),
 			int(round(brad / INCHES_TO_METERS)), str(bd.get("unit", "the beacon"))]
 		record_decision({"kind": "deploy", "unit": unit.get_name(),
 			"rule": "Ambush Beacon: friendly Ambushers deployed within %d\" of this model ignore distance restrictions from enemies" % int(round(brad / INCHES_TO_METERS)),
 			"candidates": [], "chosen": "beacon drop", "why": "ambush arrival inside a friendly beacon circle",
-			"data": {"round": round_no, "x_m": bspot.x, "z_m": bspot.y, "beacon": str(bd.get("unit", "")),
+			"data": {"round": round_no, "x_m": spot.x, "z_m": spot.y, "beacon": str(bd.get("unit", "")),
 				"enemy_gap_in": (gap_in if gap_in < INF else -1.0)}})
 		return true
-	# Bug 26: this unit's enemy no-go rings at ITS OWN arrival distance (3" Infiltrate / 9" Ambush) —
-	# added on top of the already-placed footprints in `occupied` so a mixed reserve arrives correctly.
-	# Repel Ambushers (grill round 2 cut B): an enemy entry may be a Dictionary {pos, min_dist_m} —
-	# its ring is the LARGER of the arriving unit's own distance and the enemy's projected one (the
-	# rule's hard "must be set up over 12\" away" overrides even the 3" Infiltrate concession).
-	var search_occupied: Array = occupied
-	if mission_land:   # D8a: the markers' gate, as discs the search may not enter
-		var g_marker: float = float(_mission_arrival.get("min_from_marker_in", 0.0)) * INCHES_TO_METERS
-		if g_marker > 0.0:
-			search_occupied = occupied.duplicate()
-			for mk in _deploy_objectives:
-				search_occupied.append({"pos": mk, "radius": g_marker})
-	if not enemy_positions.is_empty():
-		search_occupied = search_occupied.duplicate() if search_occupied == occupied else search_occupied
-		var ring := _reserve_min_enemy_dist_m(unit)
-		if mission_land:
-			ring = float(_mission_arrival.get("min_from_enemy_in", 0.0)) * INCHES_TO_METERS
-		for e in enemy_positions:
-			if e is Dictionary:
-				# pad_m = the enemy MODEL's base radius (maintainer field find: the ring is measured
-				# closest point to closest point — the arriving side's spread is inside the caller's
-				# footprint radius, the enemy's base edge rides in here).
-				search_occupied.append({"pos": (e as Dictionary)["pos"],
-					"radius": maxf(ring, float((e as Dictionary).get("min_dist_m", 0.0))) + float((e as Dictionary).get("pad_m", 0.0))})
-			else:
-				search_occupied.append({"pos": e, "radius": ring})
-	var spot := AiDeployment.best_spot(arrival_zone, _deploy_objectives, search_occupied, radius, blocked, 0.025, radius, footprint, base_r)
-	if spot == Vector2.INF:
-		return false
-	_finish_reserve_arrival(unit, spot, occupied, radius, round_no)
-	# Rules-must-log (DAT-16a): an enemy's Repel Ambushers widened this arrival's no-go ring — name
-	# the rule and the unit that carries it, or the placement reads as an unexplained push-out.
 	var repel_note := _repel_ambush_note(unit, enemy_positions)
 	if not repel_note.is_empty():
 		last_arrival_note = repel_note if last_arrival_note.is_empty() else last_arrival_note + " · " + repel_note
 	var min_in: int = roundi(_reserve_min_enemy_dist_m(unit) / INCHES_TO_METERS)
-	# A beacon that stood near the chosen spot and did NOT apply is NAMED — a rule that quietly does
-	# nothing reads exactly like a broken one (rules-must-log).
 	var near := beacon_cover(spot, beacons)
 	if not near.is_empty() and not bool(near["covered"]) and float(near["dist_in"]) <= AMBUSH_BEACON_NOTICE_IN:
 		last_arrival_note = "Ambush Beacon: not used — %s landed %.1f\" from %s (the waiver needs %d\" or less)" % [
@@ -13673,8 +13651,18 @@ func _repel_ambush_note(unit: GameUnit, enemy_positions: Array) -> String:
 ## The shared tail of every reserve arrival: place the unit, book its footprint, clear the reserve flag
 ## (activatable this round — arriving from Ambush is DEPLOYMENT, not an activation) and stamp the
 ## arrival round (no seizing/contesting this round). Re-Deployment's return date is spent here.
-func _finish_reserve_arrival(unit: GameUnit, spot: Vector2, occupied: Array, radius: float, round_no: int) -> void:
-	_place_unit_at(unit, spot, true, AiActRecorder.EPOCH_114_ARRIVAL_LAYOUT)
+func _finish_reserve_arrival(unit: GameUnit, spot: Vector2, occupied: Array, radius: float, round_no: int,
+		positions: PackedVector2Array = PackedVector2Array()) -> void:
+	if not positions.is_empty() and not _is_regiment(unit):
+		var alive: Array = _deploy_models(unit)
+		for i in range(mini(alive.size(), positions.size())):
+			var node: Node3D = (alive[i] as ModelInstance).node
+			if node != null and is_instance_valid(node):
+				node.global_position = Vector3(positions[i].x, node.global_position.y, positions[i].y)
+		_broadcast_positions(unit)
+		face_nearest_enemy(unit)
+	else:
+		_place_unit_at(unit, spot, true, AiActRecorder.EPOCH_114_ARRIVAL_LAYOUT)
 	occupied.append({"pos": spot, "radius": radius})
 	unit.unit_properties["ambush_reserve"] = false
 	# MP (online co-op): the table that ends the round, or runs the unit's next attack, is not always the one that closed the
@@ -13819,17 +13807,6 @@ static func should_prompt_human_ambush(round_number: int, undeployed_count: int,
 	if undeployed_count <= 0:
 		return false
 	return round_number >= 2 or rapid_count > 0
-
-
-## Guided arrival of ONE human Ambush-reserve unit (finding 5): seed `occupied` with the AI enemies' 9"
-## no-go rings and place the unit >9" from them, near an objective, terrain-legal — the same legal core as
-## the AI arrival. Returns true if placed (the caller reveals + syncs the unit). GF/AoF v3.5.1 p.13.
-func arrive_human_reserve_unit(unit: GameUnit, arrival_zone: Rect2, enemy_positions: Array,
-		occupied: Array, round_no: int, beacons: Array = []) -> bool:
-	if unit == null or unit.get_alive_count() <= 0 or not unit_in_reserve(unit):
-		return false
-	# Bug 26: pass enemy_positions through so the ring uses the unit's own distance (3" Infiltrate / 9").
-	return _try_place_reserve_unit(unit, arrival_zone, occupied, round_no, enemy_positions, beacons)
 
 
 const DEPLOY_SPACING_M := 0.04   # compact deployment grid: model-centre spacing (~1.6", coherent)

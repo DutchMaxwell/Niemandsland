@@ -3,14 +3,15 @@ extends GdUnitTestSuite
 ## the owner routing and the token landing. The REAL core resolves one cast-only activation (Infuse Bloodthirst: a debuff, so no save of the foe's remote owner is ever asked) of an AI caster;
 ## a human foe seat holds the pool (one Caster with 2 tokens). The foe's owner is a peer this test plays (a recording NetworkManager):
 ## it is asked over the owner-request path, its first answer applies once, a silent or absent owner is "no interference" with the
-## table's own line. The switch `NML_ONE_CORE_CHOICE_INTERFERENCE` starts OFF: an open cast is then refused by the probe BEFORE any
-## die and stays on the table (CC-13a's refused branch). CC-14b: the owner's answer is the table's own `InterferenceDialog` in collect
+## table's own line. The switch `NML_ONE_CORE_CHOICE_INTERFERENCE` starts ON (one-core-cast C1); with it OFF an open cast is refused by
+## the probe BEFORE any die and stays on the table (CC-13a's refused branch). CC-14b: the owner's answer is the table's own `InterferenceDialog` in collect
 ## mode (it asks, the driver spends), on the host's machine for a local human and on the owner's machine for a remote one.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const Harness := preload("res://test/one_core/golden_witness_harness.gd")
 const GUEST_PEER := 42
+const SECOND_PEER := 43
 const MYSTIC := {"key": "my", "player": 2, "name": "Mystic", "models": 1, "quality": 4, "defense": 4, "tough": 1,
 	"x_in": 0.0, "z_step_in": 1.2, "base_radius_in": 0.63, "game_system": "gf", "faction_folder": "alien_hives", "rules": ["Caster"]}
 const HELPER := {"key": "hp", "player": 1, "name": "Helper", "models": 1, "quality": 4, "defense": 4, "tough": 1,
@@ -151,15 +152,16 @@ func _choice_frames() -> Array:
 		return ask.has("choice") and str((ask["choice"] as Dictionary)["id"]).begins_with("interference:"))
 
 
-func test_the_switch_starts_off_and_the_environment_turns_it_on() -> void:
+## one-core-cast C1: the switch starts ON; "0" / "off" turns it off. RED on main: OFF by default.
+func test_the_switch_starts_on_and_the_environment_turns_it_off() -> void:
 	var saved := OS.get_environment("NML_ONE_CORE_CHOICE_INTERFERENCE")
 	OS.unset_environment("NML_ONE_CORE_CHOICE_INTERFERENCE")
 	CoreActivation._choice_on = {}
-	assert_bool(CoreActivation.choice_enabled("interference:0:a:1")).override_failure_message("ON by default").is_false()
-	OS.set_environment("NML_ONE_CORE_CHOICE_INTERFERENCE", "1")
-	CoreActivation._choice_on = {}
-	assert_bool(CoreActivation.choice_enabled("interference:0:a:1")).is_true()
+	assert_bool(CoreActivation.choice_enabled("interference:0:a:1")).override_failure_message("OFF by default").is_true()
 	assert_bool(CoreActivation.any_choice_enabled()).is_true()
+	OS.set_environment("NML_ONE_CORE_CHOICE_INTERFERENCE", "0")
+	CoreActivation._choice_on = {}
+	assert_bool(CoreActivation.choice_enabled("interference:0:a:1")).is_false()
 	if saved.is_empty():
 		OS.unset_environment("NML_ONE_CORE_CHOICE_INTERFERENCE")
 	else:
@@ -186,8 +188,8 @@ func test_the_probes_are_one_id_per_slot_with_tokens_and_one_covering_id() -> vo
 
 
 ## The probe at the body's cast slot: with the switch OFF the core refuses the OPEN cast before any die (the table keeps it,
-## CC-13a); ON it is taken. Two human foe slots are refused either way (the planner's pools carry one slot).
-func test_the_probe_takes_an_open_cast_only_with_the_switch_on_and_one_human_foe_slot() -> void:
+## CC-13a); ON it is taken. (Two human foe slots: `test_two_human_foe_slots_are_each_asked_once`.)
+func test_the_probe_takes_an_open_cast_only_with_the_switch_on() -> void:
 	_session({GUEST_PEER: 1})
 	var sc := _scenario()
 	_main._solo_core_ai_h = int(sc["h"])   # the probe reads the body's AI capture
@@ -198,12 +200,51 @@ func test_the_probe_takes_an_open_cast_only_with_the_switch_on_and_one_human_foe
 	assert_str(str(CoreActivation.cast_probe_reasons.back())).contains("cannot be asked yet")
 	CoreActivation._choice_on = {"interference": true}
 	assert_bool(CoreActivation.probe_casts(_main, sc["caster"], sc["report"])).override_failure_message(str(CoreActivation.cast_probe_reasons)).is_true()
-	var second := ParityTable._make_unit(_main, HELPER.merged({"player": 3, "name": "Second", "x_in": -6.0}, true), STAFF)   # a second human seat
-	assert_bool(CoreActivation.probe_casts(_main, sc["caster"], sc["report"])).override_failure_message("two human foe slots were taken").is_false()
-	assert_str(str(CoreActivation.cast_probe_reasons.back())).contains("more than one human foe slot")
 	_main._solo_core_ai_h = 0
 	_main.solo_controller._core_node_ready().release(int(sc["h"]))
-	assert_object(second).is_not_null()
+
+
+## one-core-cast K1.3: an online co-op AI cast against TWO human foe slots that each hold tokens within 18" goes through the AI
+## body's seams: the cast slot gives every foe slot its own pool (`_solo_ai_cast_pools`), the probe takes the open cast, and the core
+## asks each slot's owner once through `_owner_choice` (both remote here, each on its own peer); each answer leaves its own holder once
+## and both raise the cast roll. RED on main: the probe refuses "more than one human foe slot" and the table prompts each foe itself.
+func test_two_human_foe_slots_are_each_asked_once(timeout := 120000) -> void:
+	_session({GUEST_PEER: 1, SECOND_PEER: 3})
+	CoreActivation._cast_env = 1
+	var second := ParityTable._make_unit(_main, HELPER.merged({"key": "h2", "player": 3, "name": "Second", "x_in": -6.0}, true), STAFF)
+	second.casts_current = 1
+	var sc := _scenario()   # its board is captured with the second seat's holder on it
+	var report: Dictionary = sc["report"]
+	report.erase("cast_door")   # the body's own seams decide
+	var since: int = _main.battle_log.entries().size()
+	var out := {}
+	var run := func() -> void:
+		out.merge(await SoloHarness.ai_cast_slot(_main, sc["caster"], report, int(sc["h"])))
+	run.call()
+	var answered := {}
+	var waited := 0.0
+	while not out.has("r") and waited < 30.0:
+		for f in _choice_frames():
+			var p: Dictionary = f["p"]
+			if not answered.has(int(p["req"])):
+				answered[int(p["req"])] = true
+				SoloHarness.owner_roll_result(_main, int(p["req"]), ["1"])
+		await get_tree().create_timer(0.05).timeout
+		waited += 0.05
+	assert_bool(bool(out.get("marked", false))).override_failure_message("the probe refused the cast: %s" % str(CoreActivation.cast_probe_reasons)).is_true()
+	assert_bool(bool(out.get("r", false))).override_failure_message("the core did not take the activation: %s" % _log_text(since)).is_true()
+	var asked := _choice_frames()
+	var ids: Array = asked.map(func(f: Dictionary) -> String: return str(((f["p"] as Dictionary)["ask"]["choice"] as Dictionary)["id"]))
+	var peers: Array = asked.map(func(f: Dictionary) -> int: return int(f["to"]))
+	var key := (sc["caster"] as GameUnit).unit_id
+	assert_array(ids).override_failure_message("each foe slot once: %s" % str(ids)).is_equal(["interference:0:%s:1" % key, "interference:0:%s:3" % key])
+	assert_array(peers).is_equal([GUEST_PEER, SECOND_PEER])
+	assert_int((sc["helper"] as GameUnit).casts_current).override_failure_message("the first seat's holder").is_equal(1)
+	assert_int(second.casts_current).override_failure_message("the second seat's holder").is_equal(0)
+	var text := _log_text(since)
+	assert_str(text).contains("Interference: Second ×1 spends 1 token")
+	assert_int(text.count("Infuse Bloodthirst: cast roll")).override_failure_message(text).is_equal(1)
+	CoreActivation._cast_env = -1
 
 
 ## The remote owner is asked ONCE (the token holder's owner, with the pool as options), a stale second answer never overwrites the

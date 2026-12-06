@@ -220,3 +220,32 @@ func test_a_unit_in_reserve_sends_the_round_begin_to_the_table(timeout := 240000
 	_main.battle_log.entry_added.disconnect(on_entry)
 	assert_array(lines).is_empty()
 	await E2EBoot.settle(get_tree())
+
+
+func test_round_begin_expires_round_spell_records_through_the_core(timeout := 240000) -> void:
+	CoreActivation._env = 1
+	_layout(7)
+	var u: GameUnit = _main.opr_army_manager.game_units.values()[0]
+	RoundSpellHelper.place_mixed_records(_main, u)
+	assert_array(RoundSpellHelper.spell_names_of(_main, u)).is_equal(["Once Buff", "Round Buff", "Precision Target"])
+	assert_bool(u.unit_properties.has("spell_range_mod")).is_true()
+	assert_bool(u.unit_properties.has("spell_move_mod")).is_true()
+	var opener: int = RoundSpellHelper.run_core_round_begin(_main)
+	assert_int(opener).is_not_equal(0)
+	assert_array(RoundSpellHelper.spell_names_of(_main, u)) \
+		.override_failure_message("round_begin must expire round-scoped records while keeping once and game records") \
+		.is_equal(["Once Buff", "Precision Target"])
+	assert_array(RoundSpellHelper.token_names_of(_main, u)).is_equal(["Once Buff"])
+	assert_bool((u.unit_properties.get("special_rules", []) as Array).has("Poison (spell)")).is_false()
+	assert_bool((u.unit_properties.get("special_rules", []) as Array).has("Shred (spell)")).is_true()
+	assert_bool(u.unit_properties.has("spell_range_mod")).is_false()
+	assert_bool(u.unit_properties.has("spell_move_mod")).is_true()
+	# With a unit in reserve, round_begin still expires round records through the core while deferring opener to the table.
+	_layout(7)
+	var u2: GameUnit = _main.opr_army_manager.game_units.values()[0]
+	var held: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Held", "x_in": 200.0}), RIFLE)
+	held.unit_properties["ambush_reserve"] = true
+	RoundSpellHelper.place_mixed_records(_main, u2)
+	assert_int(RoundSpellHelper.run_core_round_begin(_main)).is_equal(0)
+	assert_array(RoundSpellHelper.spell_names_of(_main, u2)).is_equal(["Once Buff", "Precision Target"])
+	await E2EBoot.settle(get_tree())

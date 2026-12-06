@@ -40,6 +40,7 @@ mod movecall;
 mod mvcall;
 mod positioncall;
 mod roundcall;
+mod arrivecall;
 mod plain;
 mod brain_transport;
 mod brain;
@@ -582,13 +583,14 @@ impl NmlCore {
     }
 
     /// One-core P3 (N3 b): the round begin on handle `h` (`nml_core::round::begin_round`). `finished_first` = the side
-    /// that finished activating first last round, 0 = none (the head count). Returns `{"opener", "lines": [..], "handle"}`
-    /// (the next round's state, on a NEW handle), or `{"refused": reason}` for an unknown handle.
+    /// that finished activating first last round, 0 = none (the head count). Returns `{"opener", "lines": [..],
+    /// "expired_buffs": {unit_id: [{"index", "spell", "scope"}]}, "handle"}` (the next round's state, on a NEW handle),
+    /// or `{"refused": reason}` for an unknown handle.
     #[func]
     fn round_begin(&mut self, h: i64, finished_first: i64) -> VarDictionary {
         let Some((mut cap, statics)) = self.copy_of(h) else { return roundcall::refused("unknown handle") };
-        let (opener, lines) = nml_core::round::begin_round(&statics, &mut cap.state, (finished_first != 0).then_some(finished_first));
-        let mut out = roundcall::begin_of(opener, &lines);
+        let res = nml_core::round::begin_round(&statics, &mut cap.state, (finished_first != 0).then_some(finished_first));
+        let mut out = roundcall::begin_of(&res);
         out.set("handle", self.push(Slot { cap, statics }));
         out
     }
@@ -1295,6 +1297,32 @@ impl NmlCore {
         nml_core::objectives::marker_positions_on(&placement.to_string(), edge_in, &style, table_w_in, table_d_in,
             board.as_ref().map(|(t, s)| (t, s.as_slice())))
             .into_iter().map(|(x, z)| Vector2::new(x as f32, z as f32)).collect()
+    }
+
+    /// AI Ambush / reserve arrival placement (`deployment::arrive_one_plan`): searches beacons then the
+    /// ringed zone (with optional catalog shape, mission marker keep-out, and live terrain), returning
+    /// `{"placed", "spot", "positions", "radius", "beacon_index"}`. Empty dictionary + `last_error()` on bad input.
+    #[func]
+    fn arrive_one(&mut self, query: VarDictionary) -> VarDictionary {
+        self.last_error.clear();
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| arrivecall::arrive_one(&query)));
+        match caught {
+            Ok(Ok(d)) => d,
+            Ok(Err(e)) => {
+                self.last_error = e;
+                VarDictionary::new()
+            }
+            Err(_) => {
+                self.last_error = "panic inside arrive_one".to_string();
+                VarDictionary::new()
+            }
+        }
+    }
+
+    /// Whether world-metre point `point_m` lies inside a JSON list of catalog zone elements (`deployment::zones_contain`).
+    #[func]
+    fn deploy_zone_contains(&self, zones_json: GString, point_m: Vector2) -> bool {
+        arrivecall::zone_contains(&zones_json.to_string(), point_m)
     }
 
     #[func]
