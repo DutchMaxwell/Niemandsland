@@ -402,6 +402,7 @@ fn an_out_of_reach_volley_spends_nothing_from_96() {
         statics[2].ctx.ranged_shroud_floor_in = 6.0;
         st.buffs[2].push(crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0,
             move_mod: 0, range_in: 0, grants_rule: std::rc::Rc::from("Shred"), scope: std::rc::Rc::from(""), attackers: true, once: true,
+            game: false,
             name: std::rc::Rc::from("Shred Mark") });
         (st, statics)
     };
@@ -453,6 +454,7 @@ fn bane_mark_arms_the_melee_strikes_once_and_a_strike_back_from_96() {
     let mut st2 = st.clone();
     st2.buffs[2].push(crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0,
         range_in: 0, grants_rule: std::rc::Rc::from("Bane"), scope: std::rc::Rc::from(""), attackers: true, once: true,
+        game: false,
         name: std::rc::Rc::from("Bane Mark") });
     let (next2, s2) = run_marks_epoch(&st2, &statics, &charge("b", "a"), 9, e);
     eprintln!("STRIKE-BACK rolls={:?} marked_after={}", s2.rolls, marked(&next2));

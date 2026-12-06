@@ -185,6 +185,7 @@ fn grant(rule: &str, scope: &str, once: bool) -> LiveMod {
         scope: scope.into(),
         attackers: false,
         once,
+        game: false,
         name: std::rc::Rc::from(""),
     }
 }

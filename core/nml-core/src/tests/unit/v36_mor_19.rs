@@ -29,6 +29,7 @@ fn great_banner_line() -> (crate::state::State, Vec<UnitStatic>) {
         scope: Rc::from(""),
         attackers: false,
         once: true,
+        game: false,
         name: Rc::from("Great Banner"),
     }];
     let mut us = UnitStatic { name: "b".into(), ..Default::default() };

@@ -34,6 +34,7 @@ fn piercing_charge_grant() -> mods::LiveMod {
         scope: Rc::from(""),
         attackers: false,
         once: true,
+        game: false,
         name: Rc::from("Piercing Charge Buff"),
     }
 }

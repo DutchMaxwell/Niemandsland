@@ -28,6 +28,7 @@ use crate::menu::{candidates_tuned, Tuning};
             scope: Rc::from(""),
             attackers: false,
             once: true,
+            game: false,
             name: Rc::from(rule),
         }
     }

@@ -39,7 +39,7 @@ fn a_moved_cumbersome_unit_names_the_rule_on_the_step_path() {
 fn a_defense_token_is_named_on_the_step_path() {
     let named = |n: &str, def_mod: i64, defense_mod: i64| mods::LiveMod {
         move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod, defense_mod,
-        grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: true, name: Rc::from(n),
+        grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: true, game: false, name: Rc::from(n),
     };
     let (mut st, mut statics) = buff_line();
     statics[0].shoot[0].attacks = 8;
