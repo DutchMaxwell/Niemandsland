@@ -42,8 +42,8 @@ func test_the_shader_reads_the_four_sets_with_a_procedural_fallback_and_the_mean
 
 
 func test_the_staged_dev_library_binds_all_four_sets_when_the_renderer_can_load_them(
-		do_skip := OS.get_environment("NML_RUINTOWN_DEV_LIB").is_empty(),
-		skip_reason := "NML_RUINTOWN_DEV_LIB names the assets lane's staged library (machine-local; CI pins the shader by source above)") -> void:
+		do_skip := OS.get_environment(DEV_LIB_ENV).is_empty(),
+		skip_reason := "NML_RUINTOWN_DEV_LIB is unset: no staged library on this machine (machine-local; CI pins the shader by source above)") -> void:
 	var dev_lib := OS.get_environment(DEV_LIB_ENV)
 	assert_bool(DirAccess.dir_exists_absolute(dev_lib)).override_failure_message("%s=%s is not a folder" % [DEV_LIB_ENV, dev_lib]).is_true()
 	if is_failure():

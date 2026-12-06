@@ -185,7 +185,7 @@ func test_ambush_scout_band_guards_null_tray() -> void:
 	var children := m.get_child_count()
 	# Must not crash when handed an invalid tray (defensive early-return).
 	m._add_ambush_scout_band(null, Vector2(0.81, 0.81), Color.GRAY)
-	assert_int(m.get_child_count()).is_equal(children)   # nothing was built anywhere
+	assert_int(m.get_child_count()).is_equal(children)   # the band did not fall back onto the manager
 
 
 # ===== effective_base_props: per-model Tough enlarges the base for tokens/measuring =====

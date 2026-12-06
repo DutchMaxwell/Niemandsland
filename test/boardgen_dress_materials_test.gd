@@ -8,7 +8,7 @@ const VEG_SOLID_SHADER := "res://shaders/ruintown_dress_veg_solid.gdshader"
 const VEG_CARD_SHADER := "res://shaders/ruintown_dress_veg_card.gdshader"
 const VEG_SOLID_SET := ["wrap", "backlight", "roughness", "albedo_scale"]
 const VEG_CARD_SET := ["wrap", "backlight", "roughness", "alpha_scissor", "card_tone", "atlas", "atlas_dry"]
-## The bundled manifest; checked as well when present.
+## The bundled manifest (tracked); checked as well.
 const BUNDLED := "res://assets/ruintown_dress.json"
 ## The `materials` block of the first kit manifest, without the later vegetation and fine-stone keys: a frozen copy so the builder is tested independent of manifest edits.
 const META := {"materials": {

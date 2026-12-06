@@ -19,8 +19,8 @@ func test_every_town_set_has_a_contract_and_the_contract_keeps_one_scale() -> vo
 
 
 func test_the_staged_library_keeps_the_contract(
-		do_skip := OS.get_environment("NML_RUINTOWN_DEV_LIB").is_empty(),
-		skip_reason := "NML_RUINTOWN_DEV_LIB names the assets lane's staged library (machine-local; CI checks the contract itself above)") -> void:
+		do_skip := OS.get_environment(DEV_LIB_ENV).is_empty(),
+		skip_reason := "NML_RUINTOWN_DEV_LIB is unset: no staged library on this machine (machine-local; CI checks the contract itself above)") -> void:
 	var dir := OS.get_environment(DEV_LIB_ENV)
 	assert_bool(FileAccess.file_exists(dir.path_join("manifest.json"))).override_failure_message("%s=%s has no manifest.json" % [DEV_LIB_ENV, dir]).is_true()
 	if is_failure():
