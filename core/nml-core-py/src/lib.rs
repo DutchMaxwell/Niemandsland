@@ -1485,7 +1485,7 @@ impl Core {
     /// WITHOUT running the whole search.
     ///
     /// `sig` seeds the playout's `GodotRng` — the model's `_playout_sig`, which
-    /// the shipped escalation derives per branch as `sig*31 + i*2` (`arbitrate`).
+    /// the shipped escalation derives per branch as `sig*31 + i*2` (`arbitrate_bent`).
     /// It is an INPUT, not a port: a guessed stream is a silent lie.
     ///
     /// The dice path is the arbitration's own stochastic resolve (sub-wound

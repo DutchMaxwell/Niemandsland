@@ -57,7 +57,7 @@ use std::collections::{BinaryHeap, HashMap};
 use super::cost::{wall_blocks, zone_blocks, Grid, StepOpts, Wall, Zone};
 use super::geom2::{add, distance_to, lerp, mul, normalized, point_seg_distance, sub, to_f32, V2};
 use super::io::MoveCall;
-use super::{terrain_cost_at, CELL_IN, EPS, THETA_DIAG};
+use super::{terrain_cost_at, EPS, THETA_DIAG};
 
 /// The coarse search cell, inches. See the module header for why 2".
 pub const REACH_CELL_IN: f64 = 2.0;
@@ -501,20 +501,6 @@ impl ReachIndex {
     pub fn clear_memo(&self) {
         self.memo.borrow_mut().clear();
     }
-    /// The discs bucketed onto one cell — the unit test's window into the index.
-    pub fn disc_bucket(&self, cell: (i32, i32)) -> &[u32] {
-        if !self.in_bounds(cell) {
-            return &[];
-        }
-        self.disc_b.get(self.idx(cell))
-    }
-    /// The walls bucketed onto one cell.
-    pub fn wall_bucket(&self, cell: (i32, i32)) -> &[u32] {
-        if !self.in_bounds(cell) {
-            return &[];
-        }
-        self.wall_b.get(self.idx(cell))
-    }
     /// The rasterised terrain multiplier of one cell.
     pub fn mult_at_cell(&self, cell: (i32, i32)) -> f32 {
         if !self.in_bounds(cell) {
@@ -947,7 +933,3 @@ pub fn walk_to(path: &[V2], budget: f64) -> V2 {
     }
     path[path.len() - 1]
 }
-
-/// `TerrainRules` cell size in the coarse frame — a convenience for callers
-/// that rasterise a recorded `Grid` (3" typed cells) onto a 2" reach grid.
-pub const TERRAIN_CELL_IN: f64 = CELL_IN;

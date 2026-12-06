@@ -335,8 +335,8 @@ fn rush_dominated(
 /// `AiPlanner._other_player` ai_planner.gd:870-875 — the first unit of the other
 /// side in CAPTURE order; `player` itself when the state has no such unit.
 /// Note it does NOT skip the dead: a wiped-out side still answers as "the other
-/// player", which is what lets `rollout_boundaries` detect a dry round instead
-/// of spinning.
+/// player", so a caller that alternates seats sees a dry side instead of
+/// spinning.
 pub fn other_player(state: &State, player: i64) -> i64 {
     for i in 0..state.units() {
         if state.player[i] != player {

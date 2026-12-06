@@ -4,22 +4,16 @@
 //! (:439-452). This is what the 1-ply search pays per pool candidate, and the
 //! number it returns is the one the pick is made on.
 //!
-//! The shape of a rollout: resolve the opener, then let the two sides alternate
-//! greedy activations until BOTH are dry; that is a round end, and it is booked
-//! like a real one (seize, destroy step, VP) before the boundary is snapshotted.
-//! Cross into the next round and repeat, up to `horizon` rounds. `_blend_score`
-//! then prices every boundary and folds them into one number.
+//! The shape of a rollout: resolve the opener (the candidate's own activation
+//! plus its Coordinate hand-off) and hand back that ONE post-opener state,
+//! mid-round, with no reply, no scripted tail and no round-end bookkeeping.
+//! `blend_score` prices that leaf as it stands. The rollout crosses no round:
+//! `cross_round` serves the table's round end (`round.rs`), and
+//! `imagined_round_end` is kept for the tests that call it.
 //!
-//! Five parity traps live here, each marked at its line:
-//!   * the boundary snapshot is taken from the state the round end was booked
-//!     ON, and the walker continues on a fresh clone — sharing them would let a
-//!     later round rewrite an earlier boundary;
+//! One parity trap lives here, marked at its line:
 //!   * `vp`/`vp_memo` are REPLACED, never written in place, because
-//!     `clone_state` hands both down by reference;
-//!   * `w *= dd` is a repeated multiply, not `dd.powi(k)` — the two drift;
-//!   * the guard is `(units + 2) * rounds_left` evaluated ONCE, on the opening
-//!     state and the opening `rounds_left`;
-//!   * a tail-cap truncation is priced MID-ROUND with NO round-end bookkeeping.
+//!     `clone_state` hands both down by reference (`imagined_round_end`).
 
 use std::rc::Rc;
 
@@ -38,16 +32,11 @@ use crate::score::{score_with, score_with_variant, NO_INCOMING};
 use crate::sim::{reply_threat_opts, Scratch, Unsupported, DEFAULT_BASE_RADIUS_M};
 use crate::state::State;
 use crate::unit::UnitStatic;
-use crate::{geom, DISCOUNT};
+use crate::geom;
 
 /// The leaf's hand-eval arm (`score::score_hand_variant` 4: the held-marker currency) with the presence
 /// term weighted by points — the shipped eval; the other arms stay as eval functions for the tools.
 pub const LEAF_EVAL_VARIANT: i64 = 4;
-/// `AiPlanner.ROLLOUT_HORIZON_ROUNDS` ai_planner.gd:280.
-pub const ROLLOUT_HORIZON_ROUNDS: i64 = 2;
-/// `AiPlanner.DEPTH_DISCOUNT` ai_planner.gd:400 — the same 0.5 the mission eval
-/// discounts a future activation by, but a different rule; kept separate.
-pub const DEPTH_DISCOUNT: f64 = DISCOUNT;
 /// `GameUnit.CASTER_POINTS_CAP` game_unit.gd:56.
 pub const CASTER_POINTS_CAP: i64 = 6;
 

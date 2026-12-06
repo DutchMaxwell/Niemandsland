@@ -113,7 +113,7 @@ pub struct Pick {
     /// array (ai_planner.gd:211, :217), NOT build-order `idx` values.
     pub best_idx: i64,
     pub runner_idx: i64,
-    /// `AiPlanner._last_leaf_state` (:213) — the horizon end of the WINNING
+    /// `AiPlanner._last_leaf_state` (:213) — the post-opener leaf of the WINNING
     /// rollout, rebound every time the best is replaced. The controller reads it
     /// after the pick, so it is part of the function's answer, not a debug aid.
     ///
@@ -374,21 +374,6 @@ pub fn plan_with_rollout(
     Search::new(roll, act).run(state, player, &mut sc, None)
 }
 
-/// The same entry point WITH the recorded playout signature, which is what a
-/// corpus whose acts arbitrated has to be replayed through.
-#[allow(clippy::too_many_arguments)]
-pub fn plan_with_rollout_sig(
-    state: &State,
-    terrain: &Terrain,
-    statics: &[UnitStatic],
-    knobs: &Knobs,
-    act: &ActStatics,
-    player: i64,
-    sig: Option<i64>,
-) -> Result<Pick, Unsupported> {
-    plan_with_leaf_value(state, terrain, statics, knobs, act, player, sig, None, 0.0)
-}
-
 /// The existing search with an optional batched leaf evaluator. The default
 /// entry point delegates here with the original unarmed values.
 #[allow(clippy::too_many_arguments)]
@@ -433,8 +418,8 @@ impl<'a> Search<'a> {
 
     /// `AiPlanner.top_k_default` ai_planner.gd:52-56 — the recorded knob already
     /// IS the resolved value (`clampi(int(NML_TOP_K), 1, 32)` or the const), so a
-    /// corpus that carries no knob answers with the const. Same contract as
-    /// `Rollout::horizon`.
+    /// corpus that carries no knob answers with the const. Same contract as the
+    /// other recorded knobs.
     pub fn top_k(&self) -> i64 {
         if let Some(k) = self.bend.top_k {
             return k;
