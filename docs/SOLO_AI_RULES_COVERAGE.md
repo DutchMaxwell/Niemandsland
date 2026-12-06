@@ -1,7 +1,8 @@
 # Solo-AI — Special-Rule Coverage Matrix
 
 Systematic inventory of the OPR special rules that touch **combat / AI behaviour**, and whether the
-headless self-play sim (`scripts/solo/solo_sim.gd`, the mirror-fairness oracle) models each one — the
+headless self-play sim (`scripts/solo/solo_sim.gd`, the mirror-fairness oracle; deleted since, the `SoloSim` rows
+below are its historical record) models each one — the
 Rust rules core (`core/nml-core`), which also drives self-play and the AI's rollouts, is not tracked here. This is the M2/M3 backlog driver: the game now
 **names any unit rule the automation does not resolve, once per rule name in the battle log** (see
 `_solo_log_unmodeled_rules` in `scripts/main.gd`), so field tests
