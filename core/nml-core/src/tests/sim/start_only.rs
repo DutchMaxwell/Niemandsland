@@ -240,6 +240,81 @@ fn revive_spots_claim_each_spot_before_the_next() {
     }
 }
 
+/// Joins unit "ah" to "a" as a FALLEN hero of Tough(`tough`), carrying Reanimation or not, on its own base (`base` metres, 0 = not set).
+fn join_fallen_hero(st: &mut State, statics: &mut Vec<UnitStatic>, tough: i64, rule: bool, base: f64) {
+    join_bare_hero(st, statics);
+    let mut hero = st.profiles.list[2].clone();
+    hero.wounds_max = vec![tough];
+    st.profiles = Rc::new(Profiles { list: vec![st.profiles.list[0].clone(), st.profiles.list[1].clone(), hero], index: HashMap::new() });
+    (st.positions[1], st.wounds[1], st.alive[1]) = (vec![], vec![], 0);
+    Rc::make_mut(&mut st.radii)[1] = vec![];
+    (statics[2].base_radius, statics[2].reanimation) = (base, rule.then_some(crate::unit::ReanimationSpec { target: 5 }));
+}
+
+/// The same chain with the joined hero "ah" FIRST in the roster (index 0, the usual army-list order) and the host "a" second.
+fn hero_first(st: &State) -> State {
+    let (mut s, p) = (st.clone(), &st.roster.profile);
+    let keys: Vec<String> = ["ah", "a", "b", "bh"].map(String::from).to_vec();
+    s.roster = Rc::new(Roster { index: keys.iter().cloned().zip(0..).collect(), keys, profile: vec![p[1], p[0], p[2], p[3]] });
+    s.positions.swap(0, 1);
+    s.wounds.swap(0, 1);
+    s.alive.swap(0, 1);
+    Rc::make_mut(&mut s.radii).swap(0, 1);
+    (s.attached, s.attached_to) = (Rc::new(vec![vec![], vec![0], vec![], vec![]]), Rc::new(vec![Some(1), None, None, None]));
+    s
+}
+
+/// `revive_spots` with joined heroes on (as the binding's step seams have it) as `(member key, spot)`, in landing order per member,
+/// and the spots the automatic plan of the same start lands on when every die succeeds (`restored_of`: members in roster order,
+/// each one's revives in restore order); plus the spots' ids in their own order.
+fn spots_and_landing(st: &State, statics: &[UnitStatic], pool: usize) -> (Vec<(String, [f64; 3])>, Vec<(String, [f64; 3])>, Vec<String>) {
+    let seams = Seams { rules_epoch: EPOCH, hero_attach: true, ..Seams::default() };
+    let spots = crate::sim::revive_spots(statics, st, st.roster.index["a"], seams, None);
+    let ids = spots.iter().map(|s| s.0.clone()).collect();
+    let mut by_member: Vec<(String, [f64; 3])> = spots.into_iter().map(|(id, at)| (id.split(':').nth(1).unwrap_or_default().to_string(), at)).collect();
+    by_member.sort_by_key(|s| st.roster.index[&s.0]);
+    let ActStep::Done { state, .. } = ask_with(st, statics, seams, &[Input::Begin, Input::Start, Input::Faces(vec![6; pool])]) else { panic!("done") };
+    (by_member, restored_of(st, &state).0.into_iter().map(|r| (r.key, r.at)).collect(), ids)
+}
+
+/// A joined chain: the landing brings its casualties back cheapest first, then by unit index, and the spots follow that order. A
+/// fallen Tough(1) hero with the rule (own 25 mm base) takes the first ring before the host's Tough(3) casualty; with one wounds
+/// value (Tough(2), a 50 mm hero) a hero first in the roster comes back first. RED on the first cut of `revive_spots`, which walked
+/// the casualties in chain order (host first): the host took the hero's ring and the hero's ring was not where it landed.
+#[test]
+fn revive_spots_follow_the_landing_order_of_a_joined_chain() {
+    let (mut st, mut statics) = carrier(4, 3, &[3, 3, 3]);
+    join_fallen_hero(&mut st, &mut statics, 1, true, 0.0125);
+    let (spots, landed, ids) = spots_and_landing(&st, &statics, 4);
+    assert_eq!((landed.len(), spots), (2, landed));
+    assert_eq!(ids, ["dead:ah:0", "dead:a:0"]);
+    let (mut st, mut statics) = carrier(5, 2, &[2, 2, 2]);
+    join_fallen_hero(&mut st, &mut statics, 2, true, 0.025);
+    let (spots, landed, ids) = spots_and_landing(&hero_first(&st), &statics, 6);
+    assert_eq!((landed.len(), spots), (3, landed));
+    assert_eq!(ids, ["dead:ah:0", "dead:a:0", "dead:a:1"], "one wounds value: by unit index, the hero first");
+}
+
+/// A fallen joined hero WITHOUT the rule is not in the pool: no ring for it, and the host's casualties keep the landing's spots.
+#[test]
+fn a_fallen_joined_hero_without_the_rule_gets_no_ring() {
+    let (mut st, mut statics) = carrier(5, 2, &[2, 2, 2]);
+    join_fallen_hero(&mut st, &mut statics, 1, false, 0.0);
+    let (spots, landed, ids) = spots_and_landing(&st, &statics, 4);
+    assert_eq!(ids, ["dead:a:0", "dead:a:1"]);
+    assert_eq!((landed.len(), spots), (2, landed));
+}
+
+/// The rings use the unit's own base, as the landing does: a 50 mm casualty's first ring touches its anchor's 32 mm base with a 2 mm gap.
+#[test]
+fn revive_spots_use_the_unit_s_own_base() {
+    let (st, mut statics) = carrier(5, 2, &[2, 2, 2]);
+    statics[0].base_radius = 0.025;
+    let (spots, landed, _) = spots_and_landing(&st, &statics, 4);
+    assert_eq!((landed.len(), &spots), (2, &landed));
+    assert!((spots[0].1[0].hypot(spots[0].1[2]) - (0.016 + 0.025 + 0.002)).abs() < 1e-9, "{spots:?}");
+}
+
 fn choice(option: &str) -> Input {
     Input::Choice { id: "reanimation:a".into(), option: option.into() }
 }

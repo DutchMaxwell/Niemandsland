@@ -1628,7 +1628,7 @@ pub(crate) fn tray_reanimation(
     // EXPIRES the success (v1, main.gd:4843). ONE candidate spot: bases
     // touching the nearest standing model, away from the unit centre, clear
     // of every other unit's bases.
-    dead.sort_by(|a, b| a.2.cmp(&b.2).then(a.0.cmp(&b.0)));
+    landing_order(&mut dead);
     // EPOCH_96_PARITY_BATCH: the table's spend (`SoloController.reanimation_plan`), fixed BEFORE placing: each casualty
     // stands up at ONE wound, cheapest first, then the top-ups in the same order; an entry with no legal spot expires whole.
     let mut plan: Vec<(usize, i64, i64)> = dead.iter().map(|&(u, _, cost)| (u, cost, 0)).collect();
@@ -1694,6 +1694,12 @@ pub(crate) const REANIMATION_CHOICE: &str = "reanimation:";
 /// One entry of a Reanimation pool: `(member unit, slot or casualty ordinal, wounds it takes)`.
 type PoolEntry = (usize, usize, i64);
 
+/// The order the automatic plan brings casualties back in: cheapest first, then by unit index, each unit's casualties in their own
+/// order (a stable sort). Shared by the landing (`tray_reanimation`) and `revive_spots`, so the rings stand where the plan lands.
+fn landing_order(dead: &mut [PoolEntry]) {
+    dead.sort_by(|a, b| a.2.cmp(&b.2).then(a.0.cmp(&b.0)));
+}
+
 /// The pool's entries of `members`, in WOUND CURRENCY: each standing wounded model `(u, slot, missing wounds)` and each casualty
 /// `(u, k, wounds_max)` (at least 1). Casualty `k` is the `k`-th of the dead entries at the front of `wounds_max` (`land_wounds`
 /// removes models from the front), so a unit of one wounds value reads every casualty alike.
@@ -1755,10 +1761,11 @@ fn reanimation_spend(answer: &str, options: &[(String, i64)], successes: i64, id
     Ok(picked)
 }
 
-/// Where `si`'s casualties stand back up (the owner's click rings): per casualty `dead:<member key>:<k>` (`reanimation_entries`
-/// order), its ring spot, each claimed before the next as the landing claims it, so the automatic plan of a unit of one wounds
-/// value lands its casualties exactly there. A casualty with no legal spot is left out. No die is drawn; empty below
+/// Where `si`'s casualties stand back up (the owner's click rings): per casualty `dead:<member key>:<k>`, in the automatic plan's
+/// order (`landing_order`), its ring spot, each claimed before the next as the landing claims it, so the automatic plan lands its
+/// casualties exactly there, joined heroes included. A casualty with no legal spot is left out. No die is drawn; empty below
 /// `EPOCH_96_PARITY_BATCH` or without the rule. `seams` carries the rules epoch, so rings and landing share one spot rule.
+/// It checks no Shaken, joined-model or Aura-bearer bar: a door calls it only after the core asked `reanimation:<unit>`.
 pub fn revive_spots(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, board: Option<&Terrain>) -> Vec<(String, [f64; 3])> {
     if statics[state.roster.profile[si]].reanimation.is_none() || !rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH) {
         return Vec::new();
@@ -1766,9 +1773,9 @@ pub fn revive_spots(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     let mut members = reanimation_gate(statics, state, si, seams).0;
     members.retain(|&u| statics[state.roster.profile[u]].reanimation.is_some());
     let (anchors, book) = (reanimation_anchors(statics, state, &members), rule_on(seams.rules_epoch, crate::mv::step::EPOCH_114_REVIVE_COHERENCY));
-    let mut claimed = state.clone();
-    let mut out = Vec::new();
-    for (u, k, _) in reanimation_entries(state, &members).1 {
+    let (mut claimed, mut out, mut dead) = (state.clone(), Vec::new(), reanimation_entries(state, &members).1);
+    landing_order(&mut dead);
+    for (u, k, _) in dead {
         let r = revive_radius(statics, state, u);
         if let Some((c, _)) = revive_ring(board, &claimed, &anchors, r, book) {
             restore_model(&mut claimed, u, c, r, 1);
