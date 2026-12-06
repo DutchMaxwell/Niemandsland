@@ -4646,6 +4646,9 @@ mod tests {
     }
     const MAX_TEST_STEPS: usize = 32;
 
+    /// One casts-alone case: its name, board, statics, planned casts, face groups and choice answers.
+    type CastCase = (&'static str, State, Vec<UnitStatic>, Vec<CastInput>, Vec<Vec<u8>>, Vec<(&'static str, &'static str)>);
+
     /// one-core-cast K1.1: `[Begin, Casts, Cast..]` resolves exactly what `[Begin, intent Hold, Cast..]` resolves - the same lines, landings and
     /// delta (wounds, deaths, Shaken, tokens, buffs gained and spent) on the same dice and answers - and stops there: the unit is
     /// NOT marked activated (the table's activation goes on). Every cast shape of this file: a damage bolt, a buff and a once
@@ -4655,7 +4658,7 @@ mod tests {
     #[test]
     fn the_casts_alone_resolve_as_the_hold_does_and_leave_the_activation_open() {
         use crate::rules::{Spell, SpellModifier};
-        let mut cases: Vec<(&str, State, Vec<UnitStatic>, Vec<CastInput>, Vec<Vec<u8>>, Vec<(&str, &str)>)> = Vec::new();
+        let mut cases: Vec<CastCase> = Vec::new();
         let (st, statics) = bolt_board(4, &[], 6);
         cases.push(("bolt", st, statics, vec![test_bolt()], vec![vec![6], vec![1, 2, 5, 6], vec![2]], vec![]));
         let (mut st, mut statics) = bolt_board(0, &[], 6);
