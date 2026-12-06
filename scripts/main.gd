@@ -1370,19 +1370,17 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	else:
 		await _solo_apply_strafing(unit)
 		await _solo_apply_crossing_attack(unit)
-	var hnr_attacked: bool = bool(report.get("can_shoot", false)) \
-		or int(report.get("action", 0)) == AiDecision.Action.CHARGE
+	# M1: a charge's Hit & Run step and Retreating Strike are the core's (its charge call steps the charger after the melee).
+	var hnr_attacked: bool = bool(report.get("can_shoot", false))
 	var _prof_atk_t0 := BattleSim.prof_t0()   # NML-1072: live shoot/melee resolution
 	if bool(report.get("can_shoot", false)):
 		await _run_ai_shooting(report)
 	elif report.has("core_dangerous") or report.has("core_through") or report.has("cast_door") or report.has("core_beats"):   # P4.D-19/37, CC-13a, H-5: a unit that cannot shoot still owes its test / its move-through attacks / its casts / its beats: the core call, no volley
 		await _solo_ai_core_call(unit, report, null, [])
 	elif int(report.get("action", 0)) == AiDecision.Action.CHARGE:
-		# One core P4.D-48: a charge the melee slice takes resolves in the core (charge, strikes, result, morale, consolidation).
-		if not (CoreActivation.takes_ai_charge(self, unit, report) and await CoreActivation.run_ai_charge(self, unit, report)):
-			CoreShadow.melee_begin(self, unit, report)   # plan E: NML_CORE_SHADOW_MELEE=1 only (counting)
-			await _run_ai_melee(report)
-			CoreShadow.melee_compare(self, unit, report)
+		# One core M1: every AI charge resolves in the core (charge, strikes, result, morale, consolidation, Hit & Run); a charge
+		# it cannot take is held with one line (OD-M1), never resolved by a table.
+		await CoreActivation.run_ai_charge(self, unit, report)
 	BattleSim.prof_mark("attack", _prof_atk_t0)
 	if report.has("cast_door"):   # CC-13a: casts left to the core and no core call ran (a branch above): a defect, reported, not repaired after the fact
 		push_error("%s: the cast door took %d casts and no core call resolved them" % [unit.get_name(), (report.get("casts", []) as Array).size()])
@@ -25555,6 +25553,9 @@ func _solo_apply_teleport(unit: GameUnit, report: Dictionary) -> void:
 	unit.unit_properties.erase("teleport_used_this_activation")
 	if int(report.get("action", AiDecision.Action.HOLD)) == AiDecision.Action.HOLD \
 			and SoloController.teleport_rule_name(unit) == "Teleport":
+		return
+	# One core M1 (OD-M5): a charging AI declines the beat - the core's charge starts from the route starts and never teleports.
+	if int(report.get("action", AiDecision.Action.HOLD)) == AiDecision.Action.CHARGE:
 		return
 	var rush: bool = int(report.get("action", 0)) == AiDecision.Action.RUSH
 	var dec: Dictionary = solo_controller.teleport_decision(unit, rush)

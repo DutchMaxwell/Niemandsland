@@ -138,6 +138,11 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
   capped. Before, the drag line only turned orange. (#2691)
 
 ### Changed — NACHTMAHR (the AI opponent)
+- **Every charge of NACHTMAHR is resolved by the rules core.** At every AI seat (solo, AI against AI, an online room's AI
+  seat) the rules core fights the AI's charges with every unit rule, size, Dangerous test, cast and pre-attack ability; the
+  old separate melee code for the AI is gone. The battle log now names every rule the melee applies (Evasive, the Stealth
+  family by the name the unit carries, Precise, Unpredictable Fighter, Ravage, Armor, Unstoppable, Strafing weapons, the
+  Warding gate, a spent Limited weapon, the charger's Hit & Run step). A charging AI no longer teleports first.
 - **You choose your opponent while you prepare the table.** The table setup has a new step 04, "Who is at
   the table?": Solo against NACHTMAHR (pick its faction, the points and the seat it plays), two players on one
   screen, or an online room. NACHTMAHR's army stands in its seat when the table opens, and the "First steps" card
