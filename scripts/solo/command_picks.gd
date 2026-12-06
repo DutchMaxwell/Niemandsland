@@ -13,11 +13,11 @@ static var picking_rule := ""
 static var _core: Object = null
 
 
-## The skirmish auras of `unit` that pick (the core's `picked_auras`; empty without the extension).
+## The skirmish auras of `unit` that pick (the core's `picked_auras`).
 static func picking_auras(unit: GameUnit) -> Array:
-	if _core == null and ClassDB.class_exists("NmlCore"):
+	if _core == null:
 		_core = ClassDB.instantiate("NmlCore")
-	return [] if _core == null or unit == null else Array(_core.picked_auras(BattleSim._unit_profile(unit), AiActRecorder.rules_epoch))
+	return [] if unit == null else Array(_core.picked_auras(BattleSim._unit_profile(unit), AiActRecorder.rules_epoch))
 
 
 ## `unit`'s current picks for `rule` ("" = the command group).
@@ -155,7 +155,7 @@ static func _draw(main) -> void:
 ## #3862 (O-FT-1): the core's `rules::command_limit` over an imported list (`NmlCore.command_limit`): "" when the list's
 ## book accepts its command upgrades, else one warning line naming the second unit and its upgrade (AoF: Skirmish p.13: one
 ## model per army with each command upgrade). A warning, never a refusal: the book calls force organisation optional. A
-## unit's labels are its rules and upgrades, each once. Without the extension nothing is checked (the core is optional).
+## unit's labels are its rules and upgrades, each once.
 static func limit_warning(army: OPRApiClient.OPRArmy, core: Object = null) -> String:
 	var units: Array = []
 	for u in army.units:
@@ -164,10 +164,8 @@ static func limit_warning(army: OPRApiClient.OPRArmy, core: Object = null) -> St
 			if not labels.has(str(l).strip_edges()):
 				labels.append(str(l).strip_edges())
 		units.append([u.custom_name if not u.custom_name.is_empty() else u.name, labels])
-	if core == null and ClassDB.class_exists("NmlCore"):
-		core = ClassDB.instantiate("NmlCore")
 	if core == null:
-		return ""
+		core = ClassDB.instantiate("NmlCore")
 	var reason := str(core.command_limit(str(army.game_system_abbrev), units))
 	if reason.is_empty():
 		return ""

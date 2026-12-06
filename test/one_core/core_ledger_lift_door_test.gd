@@ -156,9 +156,10 @@ func test_a_lifted_primitive_is_taken_and_reads_the_same_in_a_real_activation() 
 
 ## The Surprise Attack burst (an Infiltrate-primitive entry) fires at the activation start on the table, and the core rolled its own copy
 ## again (16 / 16 seeds differed with the name lifted). 15a's `paid {start}` removed the core's second burst but left the volley on the
-## board captured before the burst (an end state differed). D-PAR3 15b: a Surprise Attack chain is never `core_takes` - the table pays the
-## burst and the volley goes to the core on a RECAPTURE with `paid {start, dangerous, beats}`, so the name left the deny file: taken, run
-## by the core, the burst named, and no seed differs - neither the dice nor the end state.
+## board captured before the burst (an end state differed). D-PAR3 15b took the name off the deny file (the table paid the burst, the
+## volley went to the core on a recapture). Since the burst has its own paid flag the core takes the whole activation and fires the
+## burst itself (`report["core_surprise"]`, test/one_core/core_surprise_door_test.gd): taken, run by the core, the burst named once
+## and the same roll count per seed.
 func test_the_surprise_attack_burst_is_taken_and_rolls_once() -> void:
 	var committed: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CoreSlice.DENY_PATH))
 	assert_bool((committed["deny_names"] as Dictionary).has("Surprise Attack")).override_failure_message("the name left the deny file").is_false()

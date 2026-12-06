@@ -112,12 +112,28 @@ fn the_same_faces_through_the_action_restore_the_same_models() {
     assert_eq!(rean(&start_lines), rean(&tray.all_lines()));
 }
 
+/// `Paid { start: true, surprise: false }`: the table paid the Reanimation and left the burst to the action. The action fires the burst
+/// alone (2 dice, no pool) and burns the latch; `surprise: true` (an old transcript's `paid {start}`) rolls neither, as before.
+#[test]
+fn a_paid_start_with_an_unpaid_burst_fires_the_burst_alone() {
+    let (st, mut statics) = carrier(5, 2, &[2, 1, 2]);
+    statics[0].surprise_attack = Some(crate::unit::SurpriseAttackSpec { dice: 2, range_in: 60.0, trigger: 2, ap: 1, needs_los: false });
+    let paid = |surprise: bool| Input::Paid { start: true, dangerous: false, beats: false, surprise };
+    let ActStep::Done { state, .. } = ask(&st, &statics, &[Input::Begin, paid(true), hold()]) else { panic!("all paid: no die") };
+    assert_eq!((state.alive[0], state.surprise_attack_used[0]), (3, false), "no pool, no burst");
+    let ActStep::NeedRoll { count, target, kind, .. } = ask(&st, &statics, &[Input::Begin, paid(false), hold()]) else { panic!("the burst") };
+    assert_eq!((count, target, kind), (2, 2, "surprise"), "the burst's dice, not the pool's 5");
+    let ActStep::Done { state, lines, .. } = ask(&st, &statics, &[Input::Begin, paid(false), hold(), Input::Faces(vec![1, 1])]) else { panic!("a missed burst ends it") };
+    assert_eq!((state.alive[0], state.surprise_attack_used[0]), (3, true), "no pool, the latch burnt");
+    assert_eq!(texts(&lines), ["Surprise Attack: Rean strikes unawares — 0 of 2 dice hit (AP(1))"]);
+}
+
 /// The start stands alone: right after `Begin`, never twice, never with `Paid`, and only dice and its own choice may follow it (another
 /// choice is refused, and so is an answer that is not an option). Each refusal names the input that breaks the order.
 #[test]
 fn a_start_stands_alone() {
     let (st, statics) = carrier(5, 2, &[2, 1, 2]);
-    let paid = Input::Paid { start: true, dangerous: false, beats: false };
+    let paid = Input::Paid { start: true, dangerous: false, beats: false, surprise: true };
     let refused = |t: &[Input]| match ask(&st, &statics, t) {
         ActStep::Refused { index, reason } => Some((index, reason)),
         other => panic!("{t:?} -> {other:?}"),
@@ -424,7 +440,7 @@ fn an_answer_the_core_cannot_spend_is_refused() {
 fn an_action_never_carries_the_reanimation_choice() {
     let (st, statics) = carrier(5, 2, &[2, 1, 2]);
     let why = "reanimation:a is answered in the activation start alone, never in an action";
-    let paid = Input::Paid { start: true, dangerous: false, beats: false };
+    let paid = Input::Paid { start: true, dangerous: false, beats: false, surprise: true };
     for (t, at) in [(vec![Input::Begin, hold(), choice("auto")], 2), (vec![Input::Begin, paid, hold(), choice("")], 3)] {
         let ActStep::Refused { index, reason } = ask(&st, &statics, &t) else { panic!("{t:?}") };
         assert_eq!((index, reason.as_str()), (at, why));

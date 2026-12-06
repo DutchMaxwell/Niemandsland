@@ -35,9 +35,12 @@ const BLOCKERS: Array[Dictionary] = [
 	{"name": "a move the core declines falls back to MovementPlanner.plan_unit_step", "retire": "one-core-move MV-11",
 		"file": CONTROLLER, "header": "func _core_move_plan(",
 		"needles": ["if seam.is_empty() or _move_check_on():\n\t\tvar planned: Array = MovementPlanner.plan_unit_step("]},
-	{"name": "an AI move toward a goal runs the GDScript move executor", "retire": "one-core-move MV-11",
-		"file": CONTROLLER, "header": "func _move_toward(",
-		"needles": ["return _execute_move(unit, _clamp_to_bounds(goal_world), inches, allow_contact, charge_target)"]},
+	{"name": "a player's move or a core-absent game (or a fixture without a board) runs the GDScript move executor",
+		"retire": "one-core-move MV-11", "file": CONTROLLER, "header": "func _execute_move(",
+		"needles": ["if core_move_door and not _player_move and _move_seam_on() and _core_has_board():\n\t\treturn _door_move("]},
+	{"name": "an Aircraft's mandatory straight run lands with the table's own move, not the move door",
+		"retire": "one-core-move MV-6", "file": CONTROLLER, "header": "func _act_aircraft(",
+		"needles": ["_aircraft_move(unit, dir2, move_in)"]},
 	{"name": "a pick the core search does not use runs the GDScript search",
 		"retire": "one-core-move MV-12 (MV-8 narrows the guard to research presets)", "file": CONTROLLER,
 		"header": "func _planner_pick_unit(", "needles": ["if not bool(pick.get(\"used\", false)):\n\t\tvar _ph_gd := 0"
@@ -164,24 +167,46 @@ func test_the_checker_names_a_blocker_whose_fact_is_gone() -> void:
 
 ## P4.D-13b retired the TARGET side of the non-OPR clause: both core doors ask `is_plain_target` (C-19: the human door its
 ## `_human` twin), never `is_plain`, about the target. RED: put `is_plain(target)` back into either door.
-## one-core-deploy/roll-off: the deployment roll-off of solo, hotseat and online and the arena's `SoloController.roll_off`
-## ask the rules core through `DeploymentRollOff.core_roll`; only a test's scripted roller still feeds `roll_off` its own
-## dice. ONE table roll-off still draws: `ObjectiveLayout._roll_off`, held by the dormant requirement (the objective
-## layout must not move one byte without the core extension; tools/core_dormant_check.gd), retired with it.
-## RED: put a `randi_range(1, 6)` back into either moved roll-off, or drop its `core_roll(` call.
-func test_no_table_code_draws_roll_off_dice_but_the_objective_layout() -> void:
+## one-core-deploy/roll-off: no table code draws roll-off dice. The three roll-offs (the deployment roll-off of solo,
+## hotseat and online, the arena's `SoloController.roll_off`, the objective layout's) ask the rules core through
+## `DeploymentRollOff.core_roll`, which has no absent-core branch; only a test's scripted roller still feeds `roll_off`.
+## RED: put a `randi_range(1, 6)` back into any of the three, drop its `core_roll(` call, or give `roll`/`core_roll` a fallback.
+func test_no_table_code_draws_roll_off_dice() -> void:
 	for site: Array in [["res://scripts/deployment_roll_off.gd", "static func roll("],
-			["res://scripts/solo/solo_controller.gd", "func roll_off("]]:
+			["res://scripts/solo/solo_controller.gd", "func roll_off("],
+			["res://scripts/solo/objective_layout.gd", "static func _roll_off("]]:
 		var body := _span(_source(site[0]), site[1])
 		assert_str(body).override_failure_message("%s not found in %s" % [site[1], site[0]]).is_not_empty()
 		assert_bool(body.contains("randi_range(")).override_failure_message("%s draws its own dice" % site[1]).is_false()
 		assert_bool(body.contains("core_roll(")).override_failure_message("%s does not ask the core" % site[1]).is_true()
+	assert_bool(_span(_source("res://scripts/deployment_roll_off.gd"), "static func roll(").contains("is_empty()")) \
+		.override_failure_message("DeploymentRollOff.roll keeps an empty-pairs fallback").is_false()
 	var helper := _span(_source("res://scripts/deployment_roll_off.gd"), "static func core_roll(")
 	assert_bool(helper.contains("randi_range(")).override_failure_message("core_roll draws its own dice").is_false()
+	assert_bool(helper.contains("class_exists(") or helper.contains("== null")) \
+		.override_failure_message("core_roll keeps an absent-core branch").is_false()
 	assert_bool(helper.contains(".call(\"roll_off\", rng.state)")).override_failure_message("core_roll does not ask the core").is_true()
-	# The one blocker: when the dormant requirement goes, this roll-off moves too and this line flips.
-	assert_bool(_span(_source("res://scripts/solo/objective_layout.gd"), "static func _roll_off(").contains(
-		"rng.randi_range(1, 6)")).override_failure_message("the objective roll-off moved: flip this blocker").is_true()
+
+
+## one-core-deploy: the deployment family keeps no absent-core fallback (the core is mandatory at runtime): the mission
+## markers, the objective doctrine, the command and aura picks ask the core and nothing else.
+## RED: put a `class_exists("NmlCore")` branch or a post-instantiate `core == null` / `core != null` guard back into any of these.
+func test_the_deployment_family_keeps_no_absent_core_fallback() -> void:
+	for site: Array in [["res://scripts/main.gd", "func mission_markers("],
+			["res://scripts/solo/objective_layout.gd", "static func _doctrine_choice("],
+			["res://scripts/solo/command_picks.gd", "static func picking_auras("],
+			["res://scripts/solo/command_picks.gd", "static func limit_warning("],
+			["res://scripts/solo/aura_picks.gd", "static func at_battle_start("],
+			["res://scripts/solo/battle_sim.gd", "static func default_command_picks("]]:
+		var body := _span(_source(site[0]), site[1])
+		assert_str(body).override_failure_message("%s not found in %s" % [site[1], site[0]]).is_not_empty()
+		assert_bool(body.contains("class_exists(\"NmlCore\")")).override_failure_message(
+			"%s keeps an absent-core fallback" % site[1]).is_false()
+		var at := body.find("ClassDB.instantiate(\"NmlCore\")")
+		assert_int(at).override_failure_message("%s does not instantiate NmlCore" % site[1]).is_greater_equal(0)
+		var after := body.substr(at)
+		assert_bool(after.contains("core == null") or after.contains("core != null")).override_failure_message(
+			"%s checks core for null after instantiate" % site[1]).is_false()
 
 
 func test_the_target_side_of_the_non_opr_clause_is_gone() -> void:

@@ -34,14 +34,14 @@ beats scripts/main.gd:_solo_apply_precision_target 50 1
 beats scripts/main.gd:_solo_apply_reckless_piercing 31 2
 beats scripts/main.gd:_solo_apply_storm_attack 108 4
 beats scripts/main.gd:_solo_apply_strafing 76 3
-beats scripts/main.gd:_solo_apply_surprise_attack 57 2
+beats scripts/main.gd:_solo_apply_surprise_attack 57 3
 beats scripts/main.gd:_solo_apply_teleport 40 1
 beats scripts/main.gd:_solo_apply_utility_buffs 154 5
 beats scripts/main.gd:_solo_human_strafing 26 1
 beats scripts/main.gd:_solo_resolve_spot 17 1
 beats scripts/main.gd:_solo_try_precision_spot 50 2
 beats scripts/main.gd:solo_begin_spot 48 1
-beats TOTAL 1059 41
+beats TOTAL 1059 42
 cast scripts/main.gd:_solo_resolve_ai_casts 20 2
 cast scripts/main.gd:_solo_resolve_one_cast 128 2
 cast scripts/main.gd:_solo_resolve_spell_damage 122 1
@@ -76,19 +76,19 @@ melee_charge TOTAL 1024 19
 planner scripts/solo/ai_planner.gd 1764 7
 planner scripts/solo/ai_position.gd 400 1
 planner scripts/solo/ai_spell.gd 633 4
-planner scripts/solo/battle_sim.gd 2631 25
-planner TOTAL 5428 37
+planner scripts/solo/battle_sim.gd 2627 25
+planner TOTAL 5424 37
 planner_shared scripts/solo/ai_combat_math.gd 611 8
 planner_shared scripts/solo/ai_ev.gd 1333 11
 planner_shared TOTAL 1944 19
-planner_tag erlkoenig 58 737
+planner_tag erlkoenig 58 734
 planner_tag gd_search 94 2338
 planner_tag live_helper 5 32
 planner_tag table_dead 19 99
 planner_tag table_live 66 1222
 planner_tag tools_only 10 94
 planner_tag tree 27 536
-planner_tag TOTAL 279 5058
+planner_tag TOTAL 279 5055
 owner activation_start reanim_begin_activation 1 one-core-reanimation/3.1
 owner activation_start reanim_controller_helpers 7 one-core-reanimation/3.2
 owner activation_start reanim_landing 2 one-core-reanimation/3.1
@@ -96,12 +96,12 @@ owner activation_start reanim_owner_choice 7 one-core-reanimation/2.3
 owner activation_start reanim_table_path 23 one-core-reanimation/3.1
 owner activation_start TOTAL 40 -
 owner beats beats_ai_body 15 one-core-beats/ai-body
-owner beats beats_ai_refusal 6 one-core-beats/ai-refusal
+owner beats beats_ai_refusal 7 one-core-beats/ai-refusal
 owner beats beats_attack_doors 4 one-core-beats/attack-doors
 owner beats beats_human_activation 12 one-core-beats/human-door
 owner beats beats_spot 2 one-core-beats/spot-choice
 owner beats beats_strafing 2 one-core-beats/strafing
-owner beats TOTAL 41 -
+owner beats TOTAL 42 -
 owner dangerous_morale breath 1 H-38
 owner dangerous_morale dangerous_ai_activation 5 H-44
 owner dangerous_morale dangerous_player_auto 1 H-32
@@ -120,4 +120,4 @@ owner hit_save_shared spells 5 H-45
 owner hit_save_shared table_internal 3 H-46
 owner hit_save_shared trap 2 H-42
 owner hit_save_shared TOTAL 43 -
-TABLE LINES LEFT: 11276
+TABLE LINES LEFT: 11272
