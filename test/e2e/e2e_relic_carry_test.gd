@@ -53,7 +53,7 @@ func _seed_for_morale_fail(target: int) -> int:
 func test_pickup_hides_the_token_and_shaken_carrier_drops_it() -> void:
 	var carrier := E2EBoot.make_unit(_main, 1, "Carrier", [Vector3.ZERO, Vector3(0.05, 0, 0)])
 	_main.opr_army_manager.game_units[carrier.unit_id] = carrier
-	_main._solo_auto_seize()
+	RoundHarness.book_round_end(_main)
 	assert_str(String(SoloController.mission_markers[0]["carried_by"])).is_equal(carrier.unit_id)
 	assert_bool(_main.terrain_overlay.objective_meshes[0].visible).is_false()
 	assert_str(_log_text()).contains("Relic picked up by Carrier")
@@ -70,7 +70,7 @@ func test_pickup_hides_the_token_and_shaken_carrier_drops_it() -> void:
 func test_destroyed_carrier_drops_it() -> void:
 	var carrier := E2EBoot.make_unit(_main, 1, "Carrier", [Vector3.ZERO])
 	_main.opr_army_manager.game_units[carrier.unit_id] = carrier
-	_main._solo_auto_seize()
+	RoundHarness.book_round_end(_main)
 	assert_str(String(SoloController.mission_markers[0]["carried_by"])).is_equal(carrier.unit_id)
 
 	(carrier.models[0] as ModelInstance).is_alive = false
@@ -86,6 +86,6 @@ func test_no_pickup_while_contested() -> void:
 	var p2 := E2EBoot.make_unit(_main, 2, "P2", [Vector3(0.05, 0, 0)])
 	_main.opr_army_manager.game_units[p1.unit_id] = p1
 	_main.opr_army_manager.game_units[p2.unit_id] = p2
-	_main._solo_auto_seize()
+	RoundHarness.book_round_end(_main)
 	assert_str(String(SoloController.mission_markers[0]["carried_by"])).is_equal("")
 	assert_bool(_main.terrain_overlay.objective_meshes[0].visible).is_true()
