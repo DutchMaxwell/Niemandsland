@@ -10,6 +10,39 @@ func before_test() -> void:
 	add_child(dialog)
 	dialog.size_chosen.connect(func(value: Vector2) -> void: selections.append(value))
 	dialog.cancelled.connect(func() -> void: cancellations.append(true))
+var _menu_cfg_saved := false
+var _menu_cfg_had := false
+var _menu_cfg_bytes := PackedByteArray()
+func after_test() -> void:
+	CoreActivation.offer_override = -1
+	RulesAutomation.ui_enabled_override = false
+	if not _menu_cfg_saved:
+		return
+	_menu_cfg_saved = false
+	if _menu_cfg_had:
+		FileAccess.open(RulesAutomation.MENU_CFG, FileAccess.WRITE).store_buffer(_menu_cfg_bytes)
+	else:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(RulesAutomation.MENU_CFG))
+## MS-09: the remembered Online card locks the rules pick to Manual; switching back to a local or Solo card must
+## restore the remembered pick (red on main: it stayed Manual, and the menu then remembered Manual for good).
+func test_leaving_the_online_card_restores_the_remembered_rules_pick() -> void:
+	_menu_cfg_had = FileAccess.file_exists(RulesAutomation.MENU_CFG)
+	_menu_cfg_bytes = FileAccess.get_file_as_bytes(RulesAutomation.MENU_CFG) if _menu_cfg_had else PackedByteArray()
+	_menu_cfg_saved = true
+	CoreActivation.offer_override = 1   # the offered core: Automatic is a pick to remember
+	RulesAutomation.ui_enabled_override = true
+	RulesAutomation.remember_pick(RulesAutomation.Level.AUTOMATIC)
+	SetupOpponent.remember_pick({"who": "online", "faction": "", "points": 0, "seat": 2})
+	dialog.exclusive = false   # one exclusive chooser at a time
+	var setup: TableSizeDialog = auto_free(TableSizeDialog.new())
+	setup.layout_step = true   # opened the way the menu opens it: step 04 and the last system
+	setup.selected_system = GameSystem.default_pick()
+	add_child(setup)
+	setup.opponent.apply_pick(SetupOpponent.default_pick())   # as the menu opens it: the last table's card
+	assert_int(setup.selected_rules).override_failure_message("online is not Manual").is_equal(RulesAutomation.Level.MANUAL)
+	setup.opponent.choose_who("local")
+	assert_int(setup.selected_rules).override_failure_message("the local card stayed Manual") \
+		.is_equal(RulesAutomation.Level.AUTOMATIC)
 func test_selection_does_not_create_a_table() -> void:
 	dialog._select_size("square")
 	dialog._select_biome("alien_jungle")

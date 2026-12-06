@@ -105,9 +105,12 @@ var _card_names: Array[Label] = []
 var _valid := true
 var online := false:   # an online room locks the rules pick to Manual; it follows the card of step 04
 	set(value):
+		var was_online := online
 		online = value
 		if online and selected_rules == RulesAutomation.Level.AUTOMATIC:
 			selected_rules = RulesAutomation.default_pick(true)
+		elif was_online and not online:   # back to a local or Solo card: the remembered pick, not the room's lock
+			selected_rules = RulesAutomation.default_pick(false)
 var layout_step := false   # set before add_child: the menu's setup has step 04 (the table's chooser does not)
 var layout: SetupLayout
 var _step04: Control   # the inner page: who is at the table (step 04) or the layout (step 05)
