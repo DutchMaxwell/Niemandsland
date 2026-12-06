@@ -113,42 +113,6 @@ func is_destroyed() -> bool:
 	return get_alive_count() == 0
 
 
-## Gets models that have a specific property.
-func get_models_with_property(key: String) -> Array[ModelInstance]:
-	var result: Array[ModelInstance] = []
-	for model in models:
-		if model.has_property(key):
-			result.append(model)
-	return result
-
-
-## Gets models that carry specific equipment.
-func get_models_with_equipment(equipment_name: String) -> Array[ModelInstance]:
-	var result: Array[ModelInstance] = []
-	for model in models:
-		if equipment_name in model.get_equipment():
-			result.append(model)
-	return result
-
-
-## Gets models that have a specific special rule.
-func get_models_with_rule(rule: String) -> Array[ModelInstance]:
-	var result: Array[ModelInstance] = []
-	for model in models:
-		if model.has_special_rule(rule):
-			result.append(model)
-	return result
-
-
-## Gets models with a specific marker.
-func get_models_with_marker(marker_name: String) -> Array[ModelInstance]:
-	var result: Array[ModelInstance] = []
-	for model in models:
-		if model.has_marker(marker_name):
-			result.append(model)
-	return result
-
-
 # ===== Special-Equipment Detection =====
 
 ## Extracts a weapon's display name from an OPRWeapon object or a Dictionary.
@@ -505,12 +469,6 @@ func add_marker_to_all(marker_name: String) -> void:
 func remove_marker_from_all(marker_name: String) -> void:
 	for model in models:
 		model.remove_marker(marker_name)
-
-
-## Clears all markers from all models.
-func clear_all_markers() -> void:
-	for model in models:
-		model.clear_markers()
 
 
 ## Sets a counter marker's value on all models (keeps the unit-wide token in sync).
