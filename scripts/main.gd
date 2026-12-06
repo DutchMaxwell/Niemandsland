@@ -2339,11 +2339,15 @@ func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 		# NML-1010 wave C gate (C9.2): the round-end referee record — the board BEFORE the
 		# referee, the ledger after it. Dump mode only (NML_ACT_DUMP); no capture otherwise.
 		var referee_pre: Dictionary = solo_controller.capture_board() if AiActRecorder.active() else {}
-		_solo_auto_seize()
-		_solo_book_mission_vp(round_no >= _solo_total_rounds())
+		var core_h := _solo_core_round_end()
+		if core_h == 0:
+			_solo_auto_seize()
+			_solo_book_mission_vp(round_no >= _solo_total_rounds())
 		if not referee_pre.is_empty() and terrain_overlay != null:
 			AiActRecorder.round_end(round_no, referee_pre, terrain_overlay.get_objective_owners())
 		if round_no >= _solo_total_rounds():
+			if core_h != 0:
+				solo_controller._core_node_ready().release(core_h)
 			BattleSim.prof_mark("round", _prof_rd_t0)
 			if not _solo_game_finished:
 				_solo_game_finished = true
@@ -2357,7 +2361,10 @@ func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 		_refresh_round_visuals()
 		if network_manager != null:
 			network_manager.broadcast_round_advance()
-		if battle_log != null:
+		var core_opener := _solo_core_round_begin(core_h, opener)
+		if core_opener != 0:
+			opener = core_opener
+		elif battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL, "Round %d begins" % opr_army_manager.current_round, true)
 		BattleSim.prof_mark("round", _prof_rd_t0)
 		if solo_round_done.is_valid():
@@ -2742,6 +2749,12 @@ func _solo_core_round_end() -> int:
 	if not CoreActivation.applies(self) or not SoloController.mission_markers.is_empty() or terrain_overlay == null \
 			or opr_army_manager.get_all_game_units().is_empty():
 		return 0
+	if solo_controller == null:
+		var was_finished := _solo_game_finished
+		_ensure_solo_controller()
+		_solo_game_finished = was_finished
+	if solo_controller == null:
+		return 0
 	var placed_by := {}
 	for u in opr_army_manager.get_all_game_units():
 		var origin := str(u.unit_properties.get("origin", ""))
@@ -2784,13 +2797,15 @@ func _solo_core_round_end() -> int:
 ## "Round %d begins" line, logged here, and the opener - the side that finished first (it did NOT take the last
 ## activation) unless it has no unit left. 0 = the table logs the line and picks the opener: no core round end, or a
 ## unit waits in reserve (its arrival at the round start counts for the opener; arrivals stay table code, O7).
-func _solo_core_round_begin(h: int) -> int:
+func _solo_core_round_begin(h: int, finished_first: int = -1) -> int:
 	if h == 0:
 		return 0
 	var core: Object = solo_controller._core_node_ready()
 	var r: Dictionary = {}
 	if not opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.unit_in_reserve(u)):
-		r = core.round_begin(h, solo_controller.human_slot if _solo_ai_took_last_activation else solo_controller.ai_slot)
+		var first: int = finished_first if finished_first >= 0 else (
+			solo_controller.human_slot if _solo_ai_took_last_activation else solo_controller.ai_slot)
+		r = core.round_begin(h, first)
 		core.release(int(r.get("handle", 0)))
 	core.release(h)
 	for line in r.get("lines", []):
@@ -3384,9 +3399,13 @@ func _hotseat_handover_line(just_acted: int) -> void:
 func _hotseat_end_round() -> void:
 	if opr_army_manager == null:
 		return
-	_solo_auto_seize()
-	_solo_book_mission_vp(opr_army_manager.current_round >= _solo_total_rounds())
+	var core_h := _solo_core_round_end()
+	if core_h == 0:
+		_solo_auto_seize()
+		_solo_book_mission_vp(opr_army_manager.current_round >= _solo_total_rounds())
 	if opr_army_manager.current_round >= _solo_total_rounds():
+		if core_h != 0:
+			solo_controller._core_node_ready().release(core_h)
 		if not _solo_game_finished:
 			_solo_game_finished = true
 			_solo_show_game_summary()
@@ -3398,7 +3417,11 @@ func _hotseat_end_round() -> void:
 	_refresh_round_visuals()
 	if network_manager != null:
 		network_manager.broadcast_round_advance()
-	if battle_log != null:
+	var finished_first: int = opener if opener != TwoHumanTurn.NONE else (_hotseat_turn.slot_a if _hotseat_turn != null else 1)
+	var core_opener := _solo_core_round_begin(core_h, finished_first)
+	if core_opener != 0:
+		opener = core_opener
+	elif battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Round %d begins" % opr_army_manager.current_round, true)
 	await _hotseat_start_round(opener)
 	# 3.6 gate fix: the new round's opener holds the token, and online the guest must know it — the
