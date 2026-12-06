@@ -26,7 +26,9 @@ pull request. The task labels MV-n are the names the blocker rows use. Epoch for
   measuring the GDScript executor and never compares the core with itself; the report is classified by D-PAR1, with
   legality judged by the core's placement checker on both ends. Depends on 2.1 and 2.2. Proof: three runs give the same
   report; 0 `ILLEGAL-CHOICE` on the core side; a planted fault (the core's landing shifted by one inch) reads as a
-  difference.
+  difference. B1: three identical runs at the live epoch (304 positions, 123 equal, 262 within 0.5", 0 declined), the
+  baseline recorded again; D-PAR1 left 1 case illegal on the core side only and 6 on both sides, which the door holds
+  (findings for B2); the planted one-inch shift reads as a difference.
 - [ ] 1.5 (B2) Census groups, so every deletion below can show the counter going down. Tools and tests only. Depends on
   nothing; parallel. (a) `movement_planner.gd`, `ai_mission_eval.gd` and the small AI files (`ai_clone.gd`,
   `ai_shooting.gd`, `ai_round_planner.gd`, `ai_targeting.gd`). (b) A group `move_executor` of
@@ -61,7 +63,8 @@ pull request. The task labels MV-n are the names the blocker rows use. Epoch for
   (the requirement "A move the rules core refuses holds the unit"); the table executor runs only for a player's move, a
   core-absent game or a fixture controller without a board (row (b)). The door refuses only what a landing adds to the
   start (a unit torn by casualties keeps its move), a charge may end out of coherency "or as close as possible", and the
-  separation backs off 1" from the unit it fought. A controller variable `core_move_door := true` that only the
+  separation backs off 1" from the unit it fought. B1 soak (24 games): 625 moves landed, 20 held (the core's own
+  executor breaking a rule; named, B2), 0 script errors. A controller variable `core_move_door := true` that only the
   parity harness clears. Covers NACHTMAHR's Advance, Rush, kite and objective moves, consolidation, the separation
   move, Hit & Run, both-AI games and the AI seat of an online room. A move run while `_player_move` is set (the hidden
   Auto verbs and their preview) stays on the table executor until Q3 is answered, counted as its own refusal class:
