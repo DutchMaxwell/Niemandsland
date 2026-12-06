@@ -5,11 +5,14 @@ use std::rc::Rc;
 
 use serde_json::{json, Value};
 
+use crate::dice::{Morale, ShootResult};
+use crate::io::Seams;
 use crate::logline::{Category, LogLine};
 use crate::mission::{apply_carry_step, apply_destroy_step, apply_reveal_step, playout_seize, vp_of, vp_score_end, vp_score_round};
 use crate::rollout::cross_round;
 use crate::score::control_gap_in;
 use crate::state::State;
+use crate::step::{step_with, Step};
 use crate::unit::UnitStatic;
 use crate::{CONTROL_EPS, OBJECTIVE_CONTROL_IN};
 
@@ -150,6 +153,44 @@ pub fn begin_round(statics: &[UnitStatic], state: &mut State, finished_first: Op
     }
     (opener, vec![general("round_begin", format!("Round {} begins", state.round))])
 }
+
+/// Inputs for a standalone morale test (`step_morale`), mirroring `_solo_morale_test`.
+pub struct MoraleArgs {
+    pub melee: bool, pub charged_by_enemy: bool, pub cause: Option<String>,
+    pub over_in: Option<f64>, pub charge_from_in: Option<f64>, pub use_hero: bool,
+}
+impl Default for MoraleArgs {
+    fn default() -> Self { Self { melee: false, charged_by_enemy: true, cause: None, over_in: None, charge_from_in: None, use_hero: true } }
+}
+
+/// One step of a standalone morale test on supplied dice faces.
+#[derive(Debug)]
+pub enum MoraleStep {
+    NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, skip_great_banner: bool, lines: Vec<LogLine> },
+    Done { outcome: &'static str, self_wounds: i64, already_shaken: bool, skip_great_banner: bool, lines: Vec<LogLine> },
+    Refused(String),
+}
+
+/// Run one step of the core morale resolver on `state` for roster key `key` with `supplied` dice groups.
+pub fn step_morale(statics: &[UnitStatic], state: &State, key: &str, args: &MoraleArgs, seams: Seams, supplied: &[Vec<u8>]) -> MoraleStep {
+    let Some(i) = state.roster.keys.iter().position(|k| k == key) else { return MoraleStep::Refused("unknown unit".into()) };
+    let skip_gb = crate::sim::skip_great_banner(args.cause.as_deref(), seams.rules_epoch);
+    match step_with(supplied, |tray| {
+        let (mut st, mut shot) = (state.clone(), ShootResult::default());
+        (crate::sim::tray_morale_step(&mut st, statics, i, args, true, seams, tray, &mut shot), shot)
+    }, |(_, s)| &s.rolls) {
+        Step::NeedRoll { index, faces, kind, count, target, owner, lines, .. } => MoraleStep::NeedRoll { index, faces, kind, count, target, owner, skip_great_banner: skip_gb, lines },
+        Step::Done((r, _), lines, _) => MoraleStep::Done {
+            outcome: match r.outcome { Morale::Passed => "passed", Morale::Shaken => "shaken", Morale::Routed => "routed" },
+            self_wounds: r.self_wounds, already_shaken: r.already_shaken, skip_great_banner: r.skip_great_banner, lines,
+        },
+        Step::Refused { reason, .. } => MoraleStep::Refused(reason),
+    }
+}
+
+#[cfg(test)]
+#[path = "tests/step_morale.rs"]
+mod morale_tests;
 
 #[cfg(test)]
 #[path = "tests/round_markers.rs"]

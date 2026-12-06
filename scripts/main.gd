@@ -22416,7 +22416,7 @@ func _init_game_phase_ui() -> void:
 	_roll_off_button.name = "RollOffButton"
 	_roll_off_button.focus_mode = Control.FOCUS_NONE
 	_roll_off_button.tooltip_text = "Each player rolls one die; the higher die picks a table edge and deploys first (ties roll again)."
-	_roll_off_button.pressed.connect(func() -> void: _roll_off_wire().press())
+	_roll_off_button.pressed.connect(press_roll_off)
 	panel.add_child(_roll_off_button)
 
 	_start_game_button = Button.new()
@@ -22926,6 +22926,17 @@ func _update_roll_off_button(playing: bool) -> void:
 	var res: Dictionary = _roll_off.result if _roll_off != null else {}
 	_roll_off_button.disabled = not res.is_empty()
 	_roll_off_button.text = "Roll off" if res.is_empty() else "Roll-off: P%d won" % int(res["winner"])
+
+
+## A player pressed "Roll off" (the button, or the two-instance harness as a player would): the host rolls through the
+## rules core, a guest asks the host.
+func press_roll_off() -> void:
+	_roll_off_wire().press()
+
+
+## The roll-off result this table applied, {} before the roll: {"p1", "p2", "ties", "winner"}.
+func roll_off_result() -> Dictionary:
+	return _roll_off.result.duplicate(true) if _roll_off != null else {}
 
 
 ## The online roll-off's wire half (DeploymentRollOff): the host rolls, every table applies the one result.
