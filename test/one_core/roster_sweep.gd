@@ -850,7 +850,7 @@ static func charge(main: Node, att: Variant, foe: Variant, seed_n: int, opts := 
 	var core := await _charge_half(main, att, foe, seed_n, opts)
 	var cmp := compare_charge(table, core)
 	return {"table": table, "core": core, "taken": int(core["core"]) == 1 and int(table["core"]) == 0,
-		"refusals": table["refusals"], "deny": table["deny"], "labels": table["labels"], "names": table["names"],
+		"refusals": core["refusals"], "deny": core["deny"], "labels": core["labels"], "names": core["names"],
 		"equal": cmp["first_diff"] == "", "first_diff": cmp["first_diff"], "diffs": cmp["diffs"], "free_position": cmp["free"],
 		"dpar1": compare_charge_dpar1(table, core)}
 
@@ -884,7 +884,7 @@ static func start_slot(u: GameUnit) -> Array:
 	var out: Array = []
 	if not CoreActivation.cast_chain_clear(u):
 		out.append("beat")
-	if CoreActivation._surprise_chain(u):
+	if ([u] + u.get_attached_heroes()).any(func(x) -> bool: return x is GameUnit and (x as GameUnit).has_special_rule("Surprise Attack")):
 		out.append("surprise")
 	for p in ["Caster", "Reanimation", "Spawn"]:
 		if ([u] + u.get_attached_heroes()).any(func(x) -> bool: return x is GameUnit and CoreSlice.carries(x as GameUnit, [p])):

@@ -1541,12 +1541,7 @@ impl NmlCore {
     }
 
     fn seams_for_step(&mut self) -> Seams {
-        Seams {
-            moved_shoot: true, sighting: true, shelf_sight: true, hero_attach: true,
-            range_by_base_edge: true, fire_in_range_only: true, casualties_bearers_last: true,
-            hero_counts_in_size: true, reply_threat_by_speed: true, fearless_roll_when_shaken: true,
-            ..self.seams_at_header_epoch()
-        }
+        step_seams(self.seams_at_header_epoch())
     }
 
     fn root(&mut self) -> String {
@@ -1773,4 +1768,84 @@ fn pick_out(p: &Pick, root: &plain::Captured, sig: i64) -> VarDictionary {
         out.set("deadline", &d);
     }
     out
+}
+
+/// The table's activation step path seams, layered on top of the header epoch's seams.
+/// Forces `hero_attach: true` AND `no_engage_fold: false` so joined heroes participate in
+/// `engage_gap_in` regardless of the AI preset's `BattleSim.hero_fold_enabled()` search knob.
+fn step_seams(base: Seams) -> Seams {
+    Seams {
+        moved_shoot: true, sighting: true, shelf_sight: true, hero_attach: true, no_engage_fold: false,
+        range_by_base_edge: true, fire_in_range_only: true, casualties_bearers_last: true,
+        hero_counts_in_size: true, reply_threat_by_speed: true, fearless_roll_when_shaken: true,
+        ..base
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nml_core::activation::{step_activation, ActStep, Input};
+    use nml_core::acts::{Knobs, EPOCH_73_V36};
+    use nml_core::io::state_from_json;
+    use nml_core::sim::CHARGE;
+    use nml_core::state::ProfileCache;
+    use nml_core::terrain::{PlainTerrain, Terrain};
+    use nml_core::unit::{ShootProfile, UnitStatic};
+
+    /// A joined hero whose host fell before melee must still engage on the step path even when the
+    /// header stamped `engage_fold: false` (`BattleSim.hero_fold_enabled() == false`, the default
+    /// solo preset). RED without `no_engage_fold: false`: `engage_gap_in` checks
+    /// `seams.hero_attach && !seams.no_engage_fold` and reports `falls short (inf")`.
+    #[test]
+    fn step_seams_folds_joined_hero_engage_gap_when_hero_fold_is_off() {
+        let knobs = Knobs { engage_fold: false, hero_attach: false, rules_epoch: EPOCH_73_V36, ..Default::default() };
+        let base = nml_core::plan::seams_of(&knobs);
+        assert!(!base.hero_attach && base.no_engage_fold, "header with hero_fold=false stamps no_engage_fold=true");
+        let seams = step_seams(base);
+        let header = nml_core::read_act_header(
+            r#"{"kind":"header","knobs":{},"profiles":{"a":{"unit_id":"a","name":"Sisters","quality":4,"defense":4,"tough":1,"wounds_max":[1],"model_count":1,"caster_value":0,"base_radius":0.016,"game_system":"gf","faction_folder":"robot_legions","special_rules":[],"item_grants":[],"attached_hero_rules":[],"move_bands":{"advance":6.0,"rush":12.0},"weapons":[]},"ah":{"unit_id":"ah","name":"Leader","quality":4,"defense":4,"tough":3,"wounds_max":[3],"model_count":1,"caster_value":0,"base_radius":0.016,"game_system":"gf","faction_folder":"robot_legions","special_rules":["Hero"],"item_grants":[],"attached_hero_rules":[],"move_bands":{"advance":6.0,"rush":12.0},"weapons":[]},"b":{"unit_id":"b","name":"Guard","quality":4,"defense":4,"tough":1,"wounds_max":[10],"model_count":1,"caster_value":0,"base_radius":0.016,"game_system":"gf","faction_folder":"robot_legions","special_rules":[],"item_grants":[],"attached_hero_rules":[],"move_bands":{"advance":6.0,"rush":12.0},"weapons":[]}}}"#,
+        ).expect("header");
+        let mut cache = ProfileCache::new(header.profiles);
+        let mut roster = None;
+        let state = state_from_json(
+            r#"{"round":1,"rounds_total":4,"scoring":"end","units":{"a":{"player":2,"alive":0,"wounds":[],"radii":[],"positions":[],"in_cover":false,"shaken":false,"fatigued":false,"activated":false,"casts":0,"morale_bonus":0,"aircraft":false,"dormant":false,"ambush_arrived_round":-1,"earliest_arrival_round":-1,"wound_frac":0.0,"mods":{},"mods_base":{},"bands":{"advance":6.0,"rush":12.0},"attached":["ah"]},"ah":{"player":2,"alive":1,"wounds":[3],"radii":[0.016],"positions":[[0.0127,0.0,0.0]],"in_cover":false,"shaken":false,"fatigued":false,"activated":false,"casts":0,"morale_bonus":0,"aircraft":false,"dormant":false,"ambush_arrived_round":-1,"earliest_arrival_round":-1,"wound_frac":1.0,"mods":{},"mods_base":{},"bands":{"advance":6.0,"rush":12.0},"attached_to":"a"},"b":{"player":1,"alive":1,"wounds":[10],"radii":[0.016],"positions":[[0.2032,0.0,0.0]],"in_cover":false,"shaken":false,"fatigued":false,"activated":false,"casts":0,"morale_bonus":0,"aircraft":false,"dormant":false,"ambush_arrived_round":-1,"earliest_arrival_round":-1,"wound_frac":1.0,"mods":{},"mods_base":{},"bands":{"advance":6.0,"rush":12.0}}}}"#,
+            &mut cache,
+            &mut roster,
+        ).expect("state");
+        assert_eq!(state.attached[0], vec![1], "joined hero wired into state.attached");
+        let plain_t: PlainTerrain = serde_json::from_value(serde_json::json!({
+            "cells": [], "sandbox": [],
+            "cell_params": {"table_size_feet": [6.0, 4.0], "grid_rotation_degrees": 0.0, "grid_size_inches": 3.0, "inches_to_meters": 0.0254}
+        })).expect("terrain");
+        let terrain = Terrain::build(&plain_t);
+        let club = ShootProfile { name: "Club".into(), attacks: 4, count: 1, ..Default::default() };
+        let statics = vec![
+            UnitStatic { name: "Sisters".into(), quality: 4, model_count: 1, wounds_max: vec![1], base_radius: 0.016, melee: vec![club.clone()], ..Default::default() },
+            UnitStatic { name: "Leader".into(), quality: 4, model_count: 1, wounds_max: vec![3], base_radius: 0.016, melee: vec![club], ..Default::default() },
+            UnitStatic { name: "Guard".into(), quality: 4, model_count: 1, wounds_max: vec![10], base_radius: 0.016, ..Default::default() },
+        ];
+        let run = |s: Seams| -> Vec<String> {
+            let mut t = vec![
+                Input::Begin,
+                Input::Paid { start: true, dangerous: true, beats: true, surprise: true, pre_melee: [1, 0] },
+                Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: false },
+            ];
+            loop {
+                match step_activation(&statics, &state, "a", &terrain, s, &t, true) {
+                    ActStep::NeedRoll { faces, .. } => t.push(Input::Faces(vec![6; faces])),
+                    ActStep::Done { lines, .. } => return lines.into_iter().map(|l| l.text).collect(),
+                    other => panic!("unexpected step: {other:?}"),
+                }
+                assert!(t.len() < 16);
+            }
+        };
+        let buggy = run(Seams { no_engage_fold: true, ..seams });
+        assert!(buggy.iter().any(|l| l.contains("falls short (inf\")")), "control: with no_engage_fold=true the joined hero is ignored: {buggy:?}");
+        let texts = run(seams);
+        assert!(seams.hero_attach && !seams.no_engage_fold, "step path forces hero_attach=true and no_engage_fold=false (got lines: {texts:?})");
+        assert!(texts.iter().all(|l| !l.contains("falls short")), "charge must not fall short: {texts:?}");
+        assert!(texts.iter().any(|l| l.contains("Leader strikes with Club at Guard")), "hero must strike: {texts:?}");
+        assert!(texts.iter().any(|l| l.starts_with("Melee result: ")), "melee must resolve: {texts:?}");
+    }
 }

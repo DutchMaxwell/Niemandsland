@@ -137,14 +137,14 @@ func test_every_former_deny_entry_is_taken() -> void:
 ## R5: a Hit & Run (Fighter) charger takes its step after the melee exactly once (the core's), not a second time by the body's tail.
 ## RED on main: the door refuses the bearer and the table's runner plus the body tail step it.
 func test_a_hit_and_run_charger_steps_once() -> void:
-	var units := _pair({"rules": ["Hit & Run"]}, {"models": 2})
+	var units := _pair({"faction_folder": "high_elf_fleets", "rules": ["Hit & Run"]}, {"models": 5, "tough": 3})   # Tough(3): an enemy survives so tray_hit_and_run fires
 	(units[1] as GameUnit).is_activated = true
 	_main.seed_tray_rng(4)
 	var n: int = _main.battle_log.entries().size()
 	await _activate_answering()
 	var text := _log_from(n)
 	assert_int(CoreActivation.ai_charges).override_failure_message(text).is_equal(1)
-	assert_int(text.count("steps up to 3\" after its attack")).override_failure_message("one step:\n" + text).is_less_equal(1)
+	assert_int(text.count("steps up to 3\" after its attack")).override_failure_message("one step:\n" + text).is_equal(1)
 	RosterSweep.free_units(_main, units)
 
 

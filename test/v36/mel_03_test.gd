@@ -96,11 +96,13 @@ func test_impact_rolls_before_the_counter_strike_at_epoch_73(timeout := 90000) -
 	await E2EBoot.settle(get_tree())
 
 
-## 2 chargers x Impact(6) minus 1 Counter model = 11 dice into one model saving on 6+: Impact wipes it.
+## 2 chargers x Impact(6) = 12 dice into one Counter model saving on 6+: Impact wipes it before Counter can strike.
 func test_an_impact_wipe_leaves_no_counter_strike_at_epoch_73(timeout := 90000) -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	var charger := _unit(2, "Charger", 0.0, 2, "Blade", ["Impact(6)"], 4)
-	var defender := _unit(1, "Defender", 1.0, 1, "Spikes", ["Counter"], 6)
+	var defender := _unit(1, "Defender", 1.0, 1, "Spikes", [], 6)
+	# Counter is the WEAPON's rule (the book form): the rules core reads it off the melee profile (one-core-melee M1).
+	(defender.source_data as OPRApiClient.OPRUnit).weapons[0].special_rules.assign(["Counter"])
 	_main.seed_tray_rng(7)
 	await SoloHarness.ai_charge(_main, charger, {"unit": charger, "target": defender, "charge_from_in": 1.0})
 	assert_int(_main._solo_combined_alive(defender)).is_equal(0)

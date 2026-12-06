@@ -1043,6 +1043,7 @@ static func _run_melee_case(main: Node, sc: Dictionary, seed: int) -> Dictionary
 ## the table's `_run_ai_melee` the fixtures were captured from is gone, so such a case is compared by D-PAR1 (`_compare_case_dpar1`).
 static func _door_charge(main: Node, att: GameUnit, dfn: GameUnit, sc: Dictionary) -> void:
 	CoreActivation.reset_all(main)
+	att.unit_properties["moved_round"] = main.opr_army_manager.current_round
 	await CoreActivation.run_ai_charge(main, att, {"unit": att, "target": dfn, "action": AiDecision.Action.CHARGE,
 		"charge_from_in": ParityMelee._charge_from_in(sc), "moved": true})
 	CoreActivation.reset_all(main)   # releases the door's board
