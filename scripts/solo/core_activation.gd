@@ -58,10 +58,11 @@ static func applies(main) -> bool:
 ## P4.0-6: the per-choice switch. A choice id's prefix (`takedown_model:<shooter>:<target>`) names its
 ## switch: ON only for `NML_ONE_CORE_CHOICE_<PREFIX>` = "1"/"on", so the core's automatic pick resolves exactly as before
 ## unless it is turned on. P4.D-27: the kinds in CHOICE_DEFAULT_ON start ON instead - `NML_ONE_CORE_CHOICE_WOUND_ALLOC=0`
-## (or "off") is the way back until the switch and the #172 guard are deleted. Tests set the entry per kind. CC-14a: `interference`
-## (a foe's token spend against an AI cast, `interference:<seq>:<caster>:<slot>`) starts OFF like the Takedown pick.
+## (or "off") is the way back until the switch and the #172 guard are deleted. Tests set the entry per kind. CC-14a / one-core-cast K1:
+## `interference` (a foe's token spend against an AI cast, `interference:<seq>:<caster>:<slot>`) starts ON with the cast door.
 const CHOICE_KINDS := ["takedown_model", "wound_alloc", "interference", "strike_back"]
-const CHOICE_DEFAULT_ON := ["wound_alloc", "strike_back", "versatile_mode", "spot_markers", "blast_split", "push", "push_to", "push_replace"]
+const CHOICE_DEFAULT_ON := ["wound_alloc", "strike_back", "versatile_mode", "spot_markers", "blast_split", "push", "push_to", "push_replace",
+	"interference"]
 static var _choice_on: Dictionary = {}
 
 
@@ -142,8 +143,9 @@ static func on_move_path(main, gu: GameUnit) -> bool:
 ## A core handle for the board as it stands (BattleSim.capture, plain form, gate reads); 0 on failure. `ai`: the AI activation's board, whose table once-records
 ## the landing compares against later (`land_late_once_records`). The first
 ## capture of a game sends the game header, exactly as the AI's `_core_plan` does (one header per game, shared with it),
-## so every step runs at the game's rules epoch, not at epoch 0.
-static func capture(main, ai := false, at_start: GameUnit = null) -> int:
+## so every step runs at the game's rules epoch, not at epoch 0. `refund` (unit key -> tokens): spell tokens the table already spent
+## for casts the core is about to resolve, handed back on this board so the core pays them once (`run_casts`).
+static func capture(main, ai := false, at_start: GameUnit = null, refund := {}) -> int:
 	var sc: SoloController = main.solo_controller
 	var core: Object = sc._core_node_ready() if sc != null else null
 	if core == null:
@@ -163,6 +165,9 @@ static func capture(main, ai := false, at_start: GameUnit = null) -> int:
 	var plain := BattleSim.state_to_plain(state)
 	if at_start != null:
 		_put_on_start_spots(main, plain, at_start)
+	for key in refund:
+		if (plain["units"] as Dictionary).has(key):
+			plain["units"][key]["casts"] = int(plain["units"][key].get("casts", 0)) + int(refund[key])
 	AiActRecorder._stamp_gate_reads(state, plain)
 	_stamp_spent_ignore_feats(state, plain)
 	_stamp_step_ledger(state, plain, sc)
@@ -1121,9 +1126,8 @@ static func dump_legacy() -> void:
 	if f != null:
 		var out := {"legacy": legacy, "legacy_sets": legacy_sets, "core_ai_runs": ai_runs, "core_ai_refusals": ai_refusals, "land_illegal": land_illegal,
 			"cast_door": {"seen": cast_seen, "taken": cast_taken, "fallbacks": cast_fallbacks, "probe_refusals": cast_probe_refusals,
-			"reasons": cast_probe_reasons.slice(0, 40), "not_asked": cast_not_asked}}
-		if not CoreShadow.records.is_empty():
-			out["shadow"] = CoreShadow.records   # C-4: the shadow run's volleys (NML_CORE_SHADOW=1)
+			"reasons": cast_probe_reasons.slice(0, 40), "not_asked": cast_not_asked, "sub_taken": cast_sub_taken,
+			"sub_refusals": cast_sub_refusals, "sub_reasons": cast_sub_reasons.slice(0, 40)}}
 		if not CoreShadow.melee_records.is_empty():
 			out["shadow_melee"] = CoreShadow.melee_records   # plan E: the AI charges (NML_CORE_SHADOW_MELEE=1)
 		f.store_string(JSON.stringify(out))
@@ -1358,15 +1362,16 @@ static func ai_transcript(main, unit: GameUnit, report: Dictionary, target: Game
 		+ [{"t": "placed", "positions": at, "trails": trails}, intent]
 
 
-## CC-13a: the switch `NML_ONE_CORE_CAST` (default OFF; "1" / "on" turns it on): the core resolves a casting AI activation's casts
-## in its one call (Dangerous, casts, volley) instead of the table's `_solo_resolve_ai_casts`. Nothing is player-visible with it OFF.
+## CC-13a / one-core-cast K1: the switch `NML_ONE_CORE_CAST` (default ON; "0" / "off" turns it off, the A/B lever until the AI
+## table cast is deleted): the core resolves a casting AI activation's casts in its one call (Dangerous, casts, volley), or in the
+## casts-alone sub-call (`run_casts`) where the table runs the rest of the activation.
 static var _cast_env := -1
 
 
 static func cast_door_enabled() -> bool:
 	if _cast_env < 0:
 		var raw := OS.get_environment("NML_ONE_CORE_CAST").to_lower()
-		_cast_env = 1 if (raw == "1" or raw == "on") else 0
+		_cast_env = 0 if (raw == "0" or raw == "off") else 1
 	return _cast_env == 1
 
 
@@ -1432,8 +1437,6 @@ static func probe_casts(main, unit: GameUnit, report: Dictionary) -> bool:
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	var t: Array = ai_transcript(main, unit, report, null) + cast_inputs(report)
 	var probes := interference_probes(t)
-	if not probes.is_empty() and main._solo_ai_cast_foes().size() > 1:   # CC-14a: the planner's pools carry ONE human slot, the table asks every one
-		return _probe_refused("an open cast with more than one human foe slot (the pools carry one)")
 	for id in probes:
 		t.append({"t": "choice", "id": id, "option": ""})
 	var r: Dictionary = core.step_activation(h, unit.unit_id, t, main.object_manager._strict_movement_enforced())
@@ -1446,6 +1449,63 @@ static func _probe_refused(why: String) -> bool:
 	cast_probe_refusals += 1
 	cast_probe_reasons.append(why)
 	return false
+
+
+## one-core-cast K1: the casts-alone sub-call's census (`dump_legacy`, key "cast_door"): taken, and refused before any die (with the
+## core's reasons; the table casts then).
+static var cast_sub_taken := 0
+static var cast_sub_refusals := 0
+static var cast_sub_reasons: Array = []
+
+
+## one-core-cast K1: the AI body's casts where the one call does not resolve them (a Charge, a pre-attack beat on the chain, a Surprise
+## chain, a probe the core refused, a Rush that does not cast through the door): `[begin, casts, cast..]` on a FRESH board of the table
+## as it stands - the start, the move and the Dangerous test are the table's - with the planned casts' tokens handed back (the planner
+## spent them at plan time; the core pays them from its board). The casts are presented, landed and announced as in the one call
+## (`cast_context`; `_cast_leg_end` writes the `pre` block), then the table runs the rest of the activation. True = the core resolved
+## them; false only on a refusal before any die (counted, the table casts then).
+static func run_casts(main, unit: GameUnit, report: Dictionary) -> bool:
+	if (report.get("casts", []) as Array).is_empty() or not cast_door_enabled() or not applies(main) or main.dice_roller_control == null:
+		return false
+	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
+	var h := capture(main, false, null, _planned_spend(report))
+	if h == 0:
+		return false
+	var t: Array = [{"t": "begin"}, {"t": "casts"}] + cast_inputs(report)
+	var dry := t.duplicate()   # the probe: the core checks every planned cast before it rolls anything
+	for id in interference_probes(t):
+		dry.append({"t": "choice", "id": id, "option": ""})
+	var probe: Dictionary = core.step_activation(h, unit.unit_id, dry, main.object_manager._strict_movement_enforced())
+	if probe.has("handle"):
+		core.release(int(probe["handle"]))
+	var r: Dictionary = probe
+	if str(probe["step"]) != "refused":
+		r = await drive(main, h, unit, t, true, Callable(), false, Callable(), cast_context(main, report))
+	core.release(h)
+	if str(r["step"]) == "done":
+		cast_sub_taken += 1
+		announce(main, unit, null, cast_touched(report))
+		return true
+	cast_sub_refusals += 1
+	cast_sub_reasons.append(str(r.get("reason", r["step"])))
+	var rolled := t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "faces")
+	if rolled:   # a refusal after a die is a defect: the casts are not resolved twice
+		push_error("CoreActivation.run_casts: %s - the core answered %s after a die: %s" % [unit.get_name(), r["step"], r.get("reason", "")])
+	return rolled
+
+
+## The tokens the planner spent for `report`'s casts at plan time, per payer key: the caster's threshold, the boost and the
+## planned interference payers (`_plan_member_cast`). A foe's open interference is spent at its answer, after the capture.
+static func _planned_spend(report: Dictionary) -> Dictionary:
+	var out := {}
+	for c in report.get("casts", []):
+		var cast := c as Dictionary
+		var caster: GameUnit = cast.get("caster")
+		if caster != null:
+			out[caster.unit_id] = int(out.get(caster.unit_id, 0)) + int(cast.get("threshold", 0))
+		for row in _cast_payers(cast.get("boost_sources", [])) + _cast_payers(cast.get("interference_sources", [])):
+			out[str(row[0])] = int(out.get(str(row[0]), 0)) + int(row[1])
+	return out
 
 
 ## CC-10b: the planner's cast dicts (`report["casts"]`, plan order) as the core's `Input::Cast` entries: one per planned

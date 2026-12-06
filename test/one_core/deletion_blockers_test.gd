@@ -77,8 +77,6 @@ const BLOCKERS: Array[Dictionary] = [
 		"retire": "one-core-cast D5", "file": MAIN, "header": "func _run_human_cast(",
 		"needles": ["member.spend_caster_points(threshold)", "for d in draws:" + _PAYER_SPENDS,
 			"for d in SoloController._draw_aura_tokens(ai_helpers, interference):" + _PAYER_SPENDS]},
-	{"name": "the AI cast door is OFF by default (NML_ONE_CORE_CAST=1 turns it on)", "retire": "one-core-cast C1", "file": ACTIVATION,
-		"header": "static func cast_door_enabled() -> bool:", "needles": ["_cast_env = 1 if (raw == \"1\" or raw == \"on\") else 0"]},
 	{"name": "a player's shot after a table cast is a free roll (Fire!)", "retire": "one-core-cast D5", "file": ACTIVATION,
 		"header": "static func human_shoot(", "needles": ["if refuses_after_cast(main, attacker):\n\t\treturn false"]},
 	{"name": "a player's shot after a table cast is a free roll (split fire)", "retire": "one-core-cast D5", "file": ACTIVATION,
@@ -241,6 +239,27 @@ func test_no_production_caller_reaches_a_table_resolver() -> void:
 	for b in BLOCKERS:
 		assert_str(String(b["name"])).override_failure_message("the retired row is still in BLOCKERS").is_not_equal(
 			"a player's Strafing bearer hands its strike to the AI resolver")
+
+
+## one-core-cast C1 retired the row "the AI cast door is OFF by default (NML_ONE_CORE_CAST=1 turns it on)": the door and the
+## interference choice start ON, only "0" / "off" turns them off, and the probe no longer refuses an open cast with two human foe slots.
+## RED: put the old `_cast_env = 1 if (raw == "1" or raw == "on") else 0` back, drop `"interference"` from CHOICE_DEFAULT_ON, or
+## restore the two-foe-slot refusal.
+func test_the_ai_cast_door_is_on_by_default() -> void:
+	var src := _source(ACTIVATION)
+	var door := _span(src, "static func cast_door_enabled() -> bool:")
+	assert_str(door).override_failure_message("cast_door_enabled not found").is_not_empty()
+	assert_bool(door.contains("_cast_env = 0 if (raw == \"0\" or raw == \"off\") else 1")).override_failure_message(
+		"the cast door no longer starts ON").is_true()
+	assert_bool(door.contains("_cast_env = 1 if (raw == \"1\" or raw == \"on\") else 0")).override_failure_message(
+		"the cast door starts OFF again").is_false()
+	assert_bool(CoreActivation.CHOICE_DEFAULT_ON.has("interference")).override_failure_message(
+		"the interference choice no longer starts ON").is_true()
+	assert_bool(_span(src, "static func probe_casts(").contains("more than one human foe slot")).override_failure_message(
+		"the probe refuses two human foe slots again").is_false()
+	for b in BLOCKERS:
+		assert_str(String(b["name"])).override_failure_message("the retired row is still in BLOCKERS").is_not_equal(
+			"the AI cast door is OFF by default (NML_ONE_CORE_CAST=1 turns it on)")
 
 
 # ---- Rows held by behaviour (the pre-attack beats family, one-core-beats) ----------------------------------------------------
