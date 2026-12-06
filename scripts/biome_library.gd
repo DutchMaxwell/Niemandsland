@@ -57,12 +57,7 @@ func ensure_biome(biome_key: String) -> String:
 # === Private helpers ===
 
 func _resolve_url(entry: Dictionary) -> String:
-	var url: String = entry.get("url", "")
-	if url.begins_with("http://") or url.begins_with("https://"):
-		return url
-	if not _base_url.is_empty():
-		return _base_url.path_join(url)
-	return url
+	return AssetCDN.resolve_entry_url(entry, _base_url)
 
 
 func _load_bundled_manifest() -> void:

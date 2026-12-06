@@ -29,6 +29,20 @@ func test_host_carries_no_trailing_slash() -> void:
 	assert_bool(AssetCDN.HOST.ends_with("/")).is_false()
 
 
+# ===== resolve_entry_url =====
+
+
+func test_resolve_entry_url_covers_absolute_relative_and_no_base() -> void:
+	# The one rule all eight asset libraries share: absolute passes through, relative joins the base,
+	# and with no base the relative url comes back unchanged.
+	var base := "https://cdn/terrain-source/ambience"
+	assert_str(AssetCDN.resolve_entry_url({"url": "https://other/rain.ogg"}, base)) \
+		.is_equal("https://other/rain.ogg")
+	assert_str(AssetCDN.resolve_entry_url({"url": "rain.ogg"}, base)) \
+		.is_equal("https://cdn/terrain-source/ambience/rain.ogg")
+	assert_str(AssetCDN.resolve_entry_url({"url": "rain.ogg"}, "")).is_equal("rain.ogg")
+
+
 # ===== request headers (bus 037: honest product UA so Cloudflare doesn't bot-challenge us) =====
 
 

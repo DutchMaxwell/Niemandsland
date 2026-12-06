@@ -24,6 +24,14 @@ static func expand(base_url: String) -> String:
 	return base_url.replace(TOKEN, HOST)
 
 
+## A manifest entry's download URL: absolute http(s) passes through, else joins base_url if set.
+static func resolve_entry_url(entry: Dictionary, base_url: String) -> String:
+	var url: String = entry.get("url", "")
+	if url.begins_with("http://") or url.begins_with("https://") or base_url.is_empty():
+		return url
+	return base_url.path_join(url)
+
+
 ## An HONEST product User-Agent for CDN requests. Cloudflare bot-scoring challenges empty/default library
 ## UAs (Godot sends none) for low-reputation IPs — a challenge the game can't solve, so faction models
 ## silently fail to load; an honest product UA passes and also gives us server-side analytics. Version is
