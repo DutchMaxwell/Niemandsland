@@ -3,7 +3,7 @@
 //! `step_activation`, which resolves the activation through the step API.
 
 use crate::acts::{rule_on, EPOCH_94_PARITY_BATCH};
-use crate::dice::Tray;
+use crate::dice::{FreeChoice, Tray};
 use crate::gate::INCHES_TO_METERS;
 use crate::io::{Action, Seams, SplitShot};
 use crate::landing::Landing;
@@ -12,7 +12,7 @@ use crate::mods::LiveMod;
 use crate::mv::step::{leg_crosses, DIFFICULT_MOVE_CAP_IN};
 use crate::mv::tier::{tier_crossings, TierKind};
 use crate::rng::GodotRng;
-use crate::sim::{band_parts, resolve_stochastic_tray_on_board, terrain_debuff_folds, Cover, ADVANCE, CHARGE, HOLD, REPOSITION, RUSH};
+use crate::sim::{band_parts, resolve_stochastic_tray_on_board, terrain_debuff_folds, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
 use crate::state::State;
 use crate::step::{step_with, Step};
 use crate::terrain::{is_difficult, Terrain};
@@ -813,6 +813,8 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
             };
             strike_back.retain(|w| w.1 != *id);
             strike_back.push((i, id.clone(), answer));
+        } else if id.starts_with(REANIMATION_CHOICE) {
+            return ActStep::Refused { index: i, reason: format!("{id} is answered in the activation start alone, never in an action") };
         } else {
             return ActStep::Refused {
                 index: i,
@@ -1041,11 +1043,19 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
 /// start's end state (`restored_of` lists what it restored). Surprise Attack, the latch clears and `Paid` belong to the action.
 /// A Shaken carrier says why it stays idle, in the table's order (`_solo_try_reanimation`): the joined-model and Aura-bearer
 /// bars first, each with its line only when something is missing, else the Shaken line, also at full strength.
+/// Its one choice is the owner's spend of the successes, `reanimation:<unit>` (`sim::tray_reanimation`), and no action carries it.
 fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input]) -> ActStep {
     let Some(&si) = state.roster.index.get(unit) else { return ActStep::Refused { index: 1, reason: format!("{unit} is no unit of this game") } };
-    if let Some((i, Input::Choice { id, .. })) = t.iter().enumerate().find(|(_, x)| matches!(x, Input::Choice { .. })) {
-        return ActStep::Refused { index: i, reason: format!("no choice is open in the activation start (got {id})") };
+    let id = format!("{REANIMATION_CHOICE}{unit}");
+    let mut answer: Option<(usize, Option<String>)> = None; // the last answer wins; "" only asks
+    for (i, x) in t.iter().enumerate() {
+        let Input::Choice { id: got, option } = x else { continue };
+        if *got != id {
+            return ActStep::Refused { index: i, reason: format!("the activation start asks only {id} (got {got})") };
+        }
+        answer = Some((i, (!option.is_empty()).then(|| option.clone())));
     }
+    let reached = std::cell::RefCell::new(None);
     let faces: Vec<Vec<u8>> = t.iter().filter_map(|x| if let Input::Faces(f) = x { Some(f.clone()) } else { None }).collect();
     let (name, side) = (statics[state.roster.profile[si]].name.as_str(), state.player[si]);
     let carrier = statics[state.roster.profile[si]].reanimation.is_some() && rule_on(seams.rules_epoch, crate::acts::EPOCH_7_TABLE_RULES);
@@ -1053,6 +1063,9 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
         let (mut next, mut shot) = (state.clone(), crate::dice::ShootResult::default());
         tray.set_zero_draws(rule_on(seams.rules_epoch, crate::acts::EPOCH_67_MARKERS_BURSTS));
         tray.name_next("reanimation");
+        if let Some((_, a)) = &answer {
+            tray.offer_free(id.clone(), a.clone());
+        }
         if carrier && state.shaken[si] {
             let (_, missing, bar) = crate::sim::reanimation_gate(statics, state, si, seams);
             match bar.filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH)) {
@@ -1064,13 +1077,23 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
         } else {
             crate::sim::tray_reanimation(statics, &mut next, si, seams, tray, &mut shot, terrain.is_valid().then_some(terrain));
         }
+        *reached.borrow_mut() = tray.feed().and_then(|f| f.free_choices.first().cloned());
         (next, shot)
     };
     match step_with(&faces, resolve, |(_, shot)| shot.rolls.as_slice()) {
         Step::NeedRoll { index, faces, kind, count, target, owner, lines, landings, .. } =>
             ActStep::NeedRoll { index, faces, kind, count, target, owner, owner_key: state.roster.keys[si].clone(), lines, landings },
         Step::Refused { reason, .. } => ActStep::Refused { index: t.len(), reason },
-        Step::Done((next, _), lines, landings) => ActStep::Done { state: next, lines, landings, unported: Vec::new() },
+        // A bad answer is refused at its input; an ask the spend reached is NeedChoice with the lines before it; an answer to a choice
+        // never opened (it does not matter: one candidate, or successes for all) is refused; an ask never reached is done automatic.
+        Step::Done((next, _), lines, landings) => match (answer, reached.take()) {
+            (Some((i, _)), Some(FreeChoice { bad: Some(reason), .. })) => ActStep::Refused { index: i, reason },
+            (Some((_, None)), Some(FreeChoice { reached: Some((_, owner)), hints, lines, landings, .. })) =>
+                ActStep::NeedChoice { id, options: hints, owner, lines, landings },
+            (Some((i, Some(_))), Some(FreeChoice { reached: None, .. })) =>
+                ActStep::Refused { index: i, reason: format!("no Reanimation choice is open in this activation start (got {id})") },
+            _ => ActStep::Done { state: next, lines, landings, unported: Vec::new() },
+        },
     }
 }
 
