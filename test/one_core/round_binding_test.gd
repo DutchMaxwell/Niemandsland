@@ -64,3 +64,26 @@ func test_a_malformed_words_dictionary_and_an_unknown_handle_are_refused() -> vo
 	assert_int(int(bad_root.add_header_profiles({"u": {"unit_id": "u", "name": "U", "game_system": "gf"}}))).is_equal(-1)
 	assert_str(str(bad_root.last_error())).contains("rules files unreadable")
 	_core.release(_h)
+
+
+func test_round_begin_expires_round_spell_records_and_keeps_once_and_game() -> void:
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	var ua := _unit(1, 1.0, "a")
+	ua.unit_properties["spell_records"] = [
+		{"spell": "Once Buff", "grants_rule": "Shred", "duration": "once"},
+		{"spell": "Round Buff", "def_mod": 1, "grants_rule": "Poison", "scope": "melee", "duration": "round"},
+		{"spell": "Precision Target", "hit_mod": 1, "beneficiary": "attackers", "duration": "game"},
+	]
+	army.game_units = {"a": ua, "b": _unit(2, 20.0, "b")}
+	var state := BattleSim.capture(army, func() -> Array: return [Vector3.ZERO], func(_i: int) -> int: return 0, 2, 4)
+	var plain := BattleSim.state_to_plain(state)
+	AiActRecorder._stamp_gate_reads(state, plain)
+	var h: int = _core.capture_plain(plain)
+	var r: Dictionary = _core.round_end(h, WORDS)
+	var b: Dictionary = _core.round_begin(int(r["handle"]), 1)
+	assert_bool(b.has("expired_buffs")).override_failure_message("round_begin must return expired_buffs: %s" % str(b)).is_true()
+	assert_dict(b.get("expired_buffs", {})).is_equal({"a": [{"index": 1, "spell": "Round Buff", "scope": "melee"}]})
+	var b2: Dictionary = _core.round_begin(int(b["handle"]), 2)
+	assert_dict(b2.get("expired_buffs", {})).override_failure_message("expired round buff must be gone from next round handle").is_empty()
+	for handle in [_h, h, int(r["handle"]), int(b["handle"]), int(b2["handle"])]:
+		_core.release(handle)

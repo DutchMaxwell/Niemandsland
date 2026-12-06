@@ -10,6 +10,7 @@ use super::*;
             move_mod: 0, range_in: 0,
             hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod, def_mod, defense_mod,
             grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: true,
+            game: false,
             name: Rc::from(""),
         }
     }

@@ -101,7 +101,7 @@ use crate::unit::ShieldedAlias;
             st.positions[2] = vec![[12.0 * IN2M, 0.0, 0.0], [12.0 * IN2M, 0.0, 2.5 * IN2M]];
             st.buffs[2].push(crate::mods::LiveMod {
                 hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
-                grants_rule: Rc::from("Relentless"), scope: Rc::from(""), attackers: true, once: true, name: Rc::from("Relentless Mark"),
+                grants_rule: Rc::from("Relentless"), scope: Rc::from(""), attackers: true, once: true, game: false, name: Rc::from("Relentless Mark"),
             });
             s[0].ctx.rules_epoch = crate::acts::CURRENT_RULES_EPOCH;
         };
@@ -125,7 +125,7 @@ use crate::unit::ShieldedAlias;
         assert!(pos(&lines, "Att fires Rifle at Def — 4 hits") < pos(&lines, "Piercing Feat: AP(+1) against Def"), "{lines:?}");
         let mark = |st: &mut State, _: &mut [UnitStatic]| st.buffs[0].push(crate::mods::LiveMod {
             hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
-            grants_rule: Rc::from("AP(+1) when shooting"), scope: Rc::from(""), attackers: false, once: true, name: Rc::from("Piercing Mark"),
+            grants_rule: Rc::from("AP(+1) when shooting"), scope: Rc::from(""), attackers: false, once: true, game: false, name: Rc::from("Piercing Mark"),
         });
         let lines = lines_of(mark, vec![vec![6; 4], vec![1; 4]]);
         assert!(lines.iter().any(|l| l == "Piercing Mark: friendly attackers get AP(+1) against Def (once)"), "{lines:?}");

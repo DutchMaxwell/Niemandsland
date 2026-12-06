@@ -2,9 +2,8 @@
 //! words go in as a plain dictionary, the answer comes out as one. Neither call hands Seams to the core.
 use crate::{actcall, plain};
 use godot::prelude::*;
-use nml_core::logline::LogLine;
 use nml_core::mission::{mission_winner, role_winner, vp_of};
-use nml_core::round::{MoraleArgs, MoraleStep, RoundEndOut, RoundWords};
+use nml_core::round::{MoraleArgs, MoraleStep, RoundBeginOut, RoundEndOut, RoundWords};
 use nml_core::state::{Marker, State};
 
 /// `{"labels": {player id: label}, "cite": String, "placed_by": {unit key: rule}}`. An absent key reads empty; a key of
@@ -88,11 +87,24 @@ pub fn mission_winner_of(state: Option<&State>, args: &VarDictionary) -> &'stati
     mission_winner(&scoring, &owners, vp, &markers, args.get("alive1").map_or(0, |v| plain::int(&v)), args.get("alive2").map_or(0, |v| plain::int(&v)))
 }
 
-/// The round begin's answer: the opener and the "Round %d begins" line.
-pub fn begin_of(opener: i64, lines: &[LogLine]) -> VarDictionary {
+/// The round begin's answer: the opener, the "Round %d begins" line, and per-unit expired spell records.
+pub fn begin_of(res: &RoundBeginOut) -> VarDictionary {
     let mut out = VarDictionary::new();
-    out.set("opener", opener);
-    out.set("lines", &actcall::lines_of(lines));
+    out.set("opener", res.opener);
+    out.set("lines", &actcall::lines_of(&res.lines));
+    let mut expired = VarDictionary::new();
+    for (unit_id, buffs) in &res.expired_buffs {
+        let mut arr = VarArray::new();
+        for b in buffs {
+            let mut d = VarDictionary::new();
+            d.set("index", b.index as i64);
+            d.set("spell", b.spell.as_str());
+            d.set("scope", b.scope.as_str());
+            arr.push(&d.to_variant());
+        }
+        expired.set(unit_id.as_str(), &arr);
+    }
+    out.set("expired_buffs", &expired);
     out
 }
 

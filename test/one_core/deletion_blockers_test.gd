@@ -78,14 +78,10 @@ const BLOCKERS: Array[Dictionary] = [
 		"retire": "one-core-cast D5", "file": MAIN, "header": "func _run_human_cast(",
 		"needles": ["member.spend_caster_points(threshold)", "for d in draws:" + _PAYER_SPENDS,
 			"for d in SoloController._draw_aura_tokens(ai_helpers, interference):" + _PAYER_SPENDS]},
-	{"name": "the AI cast door is OFF by default (NML_ONE_CORE_CAST=1 turns it on)", "retire": "one-core-cast C1", "file": ACTIVATION,
-		"header": "static func cast_door_enabled() -> bool:", "needles": ["_cast_env = 1 if (raw == \"1\" or raw == \"on\") else 0"]},
 	{"name": "a player's shot after a table cast is a free roll (Fire!)", "retire": "one-core-cast D5", "file": ACTIVATION,
 		"header": "static func human_shoot(", "needles": ["if refuses_after_cast(main, attacker):\n\t\treturn false"]},
 	{"name": "a player's shot after a table cast is a free roll (split fire)", "retire": "one-core-cast D5", "file": ACTIVATION,
 		"header": "static func human_shoot_split(", "needles": ["if refuses_after_cast(main, attacker):\n\t\treturn false"]},
-	{"name": "the table decides which spell records expire at the round change", "retire": "one-core-cast S1", "file": MAIN,
-		"header": "func _solo_expire_spell_tokens(", "needles": ["str((rd as Dictionary).get(\"duration\", \"\")) == \"once\""]},
 ]
 
 
@@ -297,6 +293,27 @@ func test_no_production_caller_reaches_a_table_resolver() -> void:
 	for b in BLOCKERS:
 		assert_str(String(b["name"])).override_failure_message("the retired row is still in BLOCKERS").is_not_equal(
 			"a player's Strafing bearer hands its strike to the AI resolver")
+
+
+## one-core-cast C1 retired the row "the AI cast door is OFF by default (NML_ONE_CORE_CAST=1 turns it on)": the door and the
+## interference choice start ON, only "0" / "off" turns them off, and the probe no longer refuses an open cast with two human foe slots.
+## RED: put the old `_cast_env = 1 if (raw == "1" or raw == "on") else 0` back, drop `"interference"` from CHOICE_DEFAULT_ON, or
+## restore the two-foe-slot refusal.
+func test_the_ai_cast_door_is_on_by_default() -> void:
+	var src := _source(ACTIVATION)
+	var door := _span(src, "static func cast_door_enabled() -> bool:")
+	assert_str(door).override_failure_message("cast_door_enabled not found").is_not_empty()
+	assert_bool(door.contains("_cast_env = 0 if (raw == \"0\" or raw == \"off\") else 1")).override_failure_message(
+		"the cast door no longer starts ON").is_true()
+	assert_bool(door.contains("_cast_env = 1 if (raw == \"1\" or raw == \"on\") else 0")).override_failure_message(
+		"the cast door starts OFF again").is_false()
+	assert_bool(CoreActivation.CHOICE_DEFAULT_ON.has("interference")).override_failure_message(
+		"the interference choice no longer starts ON").is_true()
+	assert_bool(_span(src, "static func probe_casts(").contains("more than one human foe slot")).override_failure_message(
+		"the probe refuses two human foe slots again").is_false()
+	for b in BLOCKERS:
+		assert_str(String(b["name"])).override_failure_message("the retired row is still in BLOCKERS").is_not_equal(
+			"the AI cast door is OFF by default (NML_ONE_CORE_CAST=1 turns it on)")
 
 
 # ---- Rows held by behaviour (the pre-attack beats family, one-core-beats) ----------------------------------------------------
@@ -539,3 +556,18 @@ func test_the_table_round_end_and_winner_resolvers_are_gone() -> void:
 	var bs_src := _source("res://scripts/solo/battle_sim.gd")
 	for gone in ["static func mission_winner(", "static func escort_winner(", "static func extract_winner(", "static func role_winner("]:
 		assert_str(_span(bs_src, gone)).override_failure_message("%s still in battle_sim.gd" % gone).is_empty()
+
+
+func test_the_table_decides_no_spell_record_expiry_at_round_change() -> void:
+	var main_src := _source(MAIN)
+	var exp_body := _span(main_src, "func _solo_expire_spell_tokens(")
+	assert_str(exp_body).is_not_empty()
+	assert_str(exp_body).not_contains("\"duration\"")
+	assert_str(exp_body).not_contains("== \"once\"")
+	assert_str(exp_body).not_contains("== \"game\"")
+	assert_str(exp_body).contains("_solo_core_expire_round_buffs(")
+	var rb_body := _span(main_src, "func _solo_core_round_begin(")
+	assert_str(rb_body).contains("expired_buffs")
+	assert_str(rb_body).contains("_solo_expire_spell_tokens(")
+	var both_ai_body := _span(main_src, "func _solo_run_both_ai_game(")
+	assert_str(both_ai_body).not_contains("_solo_expire_spell_tokens(")

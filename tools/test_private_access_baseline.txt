@@ -208,7 +208,7 @@ _solo_begin_rapid_ambush_round_one 1
 _solo_below_half_strength 2
 _solo_board_prompt 3
 _solo_book_mission_vp 2
-_solo_both_ai 13
+_solo_both_ai 11
 _solo_both_ai_opening 1
 _solo_bridge_granted_flags 15
 _solo_broadcast_ai_slots 1
@@ -232,7 +232,7 @@ _solo_coordinate_pick 2
 _solo_core_ai_h 173
 _solo_core_round_begin 3
 _solo_core_round_end 4
-_solo_core_shadow_h 7
+_solo_core_shadow_h 1
 _solo_cover_defense 3
 _solo_defense_parts 2
 _solo_defense_vs 15
@@ -359,7 +359,7 @@ _solo_replied_ids 5
 _solo_reserve_cfg 3
 _solo_reserve_slots 2
 _solo_reserve_table_presence 3
-_solo_resolve_ai_casts 14
+_solo_resolve_ai_casts 11
 _solo_resolve_one_cast 10
 _solo_resolve_reanimation 9
 _solo_resolve_saves 19
@@ -390,7 +390,7 @@ _solo_sighted_count 14
 _solo_spawn_pulse_ring 2
 _solo_spell_hit_mod 2
 _solo_spell_mods 48
-_solo_spell_tokens_active 23
+_solo_spell_tokens_active 19
 _solo_spend_once_kind 1
 _solo_spend_once_mods 1
 _solo_spend_piercing_tag 18

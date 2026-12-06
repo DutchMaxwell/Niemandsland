@@ -124,6 +124,8 @@ fn input_of(v: &Value) -> Option<Input> {
         "begin" => Input::Begin,
         // The Godot seam's `start` entry: the activation start alone.
         "start" => Input::Start,
+        // The Godot seam's `casts` entry: the activation's casts alone.
+        "casts" => Input::Casts,
         "cancel" => Input::Cancel,
         "intent" => Input::Intent { kind: int(o.get("kind")?)?, shoot: o.get("shoot").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string), split: None, charge: o.get("charge").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string), no_step: o.get("no_step").and_then(Value::as_bool).unwrap_or(false) },
         "faces" => Input::Faces(o.get("faces")?.as_array()?.iter().map(|f| int(f).map(|n| n.clamp(0, 6) as u8)).collect::<Option<Vec<_>>>()?),

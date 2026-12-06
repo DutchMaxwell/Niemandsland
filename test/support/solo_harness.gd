@@ -154,6 +154,45 @@ static func ai_charge(main: Node, unit: GameUnit, report: Dictionary) -> bool:
 	return took
 
 
+## one-core-cast K1: the AI body's cast slot and its one core call for an activation
+## without a volley, as `_solo_activate_one_ai_body` runs them on the body's board `h`:
+## the door's predicate, `_solo_ai_casts` (the probe, the casts-alone call or the table)
+## and `_solo_ai_core_call`. The board is released after (a recapture's too).
+## Returns {"takes", "marked", "r"}.
+static func ai_cast_slot(main: Node, unit: GameUnit, report: Dictionary, h: int) -> Dictionary:
+	main._solo_core_ai_h = h
+	var takes: bool = CoreActivation.takes_ai_activation(main, unit, report)
+	await main._solo_ai_casts(unit, report, takes)
+	var out := {"takes": takes, "marked": report.has("cast_door")}
+	out["r"] = await main._solo_ai_core_call(unit, report, null, [])
+	release_ai_board(main, h)
+	return out
+
+
+## one-core-cast K1: releases the AI body's board `h` and, when the volley recaptured it
+## (`table_paid`), the board that replaced it.
+static func release_ai_board(main: Node, h: int) -> void:
+	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
+	if main._solo_core_ai_h != h and main._solo_core_ai_h != 0:
+		core.release(main._solo_core_ai_h)
+	main._solo_core_ai_h = 0
+	core.release(h)
+
+
+## Runs `CoreActivation.probe_casts` against board `h` without tests touching `_solo_core_ai_h`.
+static func probe_casts(main: Node, unit: GameUnit, report: Dictionary, h: int) -> bool:
+	var prev: int = int(main._solo_core_ai_h)
+	main._solo_core_ai_h = h
+	var ok: bool = CoreActivation.probe_casts(main, unit, report)
+	main._solo_core_ai_h = prev
+	return ok
+
+
+## A remote owner's answer to the owner-roll request `req` (the network's roll result).
+static func owner_roll_result(main: Node, req: int, faces: Array) -> void:
+	main._rpc_roll_result(req, faces)
+
+
 ## The AI body's own seams for one activation whose move the test made (`last_move_paths`):
 ## `h` (the board captured before the move) is the body's board, then the activation start
 ## (`_solo_ai_activation_start`: whether the core takes it, and the Surprise Attack burst) and,

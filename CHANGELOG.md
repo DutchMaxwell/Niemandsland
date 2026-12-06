@@ -143,6 +143,12 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
   old separate melee code for the AI is gone. The battle log now names every rule the melee applies (Evasive, the Stealth
   family by the name the unit carries, Precise, Unpredictable Fighter, Ravage, Armor, Unstoppable, Strafing weapons, the
   Warding gate, a spent Limited weapon, the charger's Hit & Run step). A charging AI no longer teleports first.
+- **Every spell NACHTMAHR casts is resolved by the rules core.** A caster that charges, carries a pre-attack ability
+  (such as a buff it hands out before attacking) or follows a Surprise Attack used to cast with the older table rules;
+  its casts now go through the rules core too, with the same dice, lines and tokens. A caster whose spell the core cannot
+  resolve yet still casts on the table, and its unit's shooting is now resolved by the rules core afterwards instead of
+  being held. In an online game with two players against NACHTMAHR, each player may now spend tokens against its
+  spell, each on their own machine.
 - **You choose your opponent while you prepare the table.** The table setup has a new step 04, "Who is at
   the table?": Solo against NACHTMAHR (pick its faction, the points and the seat it plays), two players on one
   screen, or an online room. NACHTMAHR's army stands in its seat when the table opens, and the "First steps" card

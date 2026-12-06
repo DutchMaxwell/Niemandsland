@@ -361,3 +361,74 @@ func test_online_automatic_host_round_end_routes_through_core_and_broadcasts(tim
 	assert_array(guest["rpc_owners"]).is_empty()
 	assert_array(guest["rpc_advance"]).is_empty()
 	await E2EBoot.settle(get_tree())
+
+
+func _assert_mixed_expired(seat: String, unit: GameUnit) -> void:
+	assert_array(RoundSpellHelper.spell_names_of(_main, unit)) \
+		.override_failure_message("%s: round buff must expire while once and game survive" % seat) \
+		.is_equal(["Once Buff", "Precision Target"])
+	assert_array(RoundSpellHelper.token_names_of(_main, unit)) \
+		.override_failure_message("%s: round token must expire while once token survives" % seat) \
+		.is_equal(["Once Buff"])
+	assert_bool((unit.unit_properties.get("special_rules", []) as Array).has("Poison (spell)")).is_false()
+	assert_bool((unit.unit_properties.get("special_rules", []) as Array).has("Shred (spell)")).is_true()
+	assert_bool(unit.unit_properties.has("spell_range_mod")).is_false()
+	assert_bool(unit.unit_properties.has("spell_move_mod")).is_true()
+	assert_int(RoundHarness.core_live_handles(_main)) \
+		.override_failure_message("%s: leaked core handle(s)" % seat).is_equal(0)
+
+
+func test_all_four_seats_expire_round_spell_records_and_keep_once_and_game(timeout := 120000) -> void:
+	CoreActivation._env = 1
+	CoreActivation._hotseat_env = 1
+	# 1. Solo
+	_end_session()
+	RoundHarness.clear_controller(_main)
+	var u_solo: GameUnit = _stage_board(1)["p2"]
+	SoloHarness.start(_main, [2], 1)
+	_main.solo_controller.game_rounds = 4
+	RoundHarness.set_ai_took_last(_main, true)
+	RoundSpellHelper.place_mixed_records(_main, u_solo)
+	await RoundHarness.end_solo_round(_main)
+	_assert_mixed_expired("solo", u_solo)
+	# 2. Both-AI / Arena
+	_end_session()
+	RoundHarness.clear_controller(_main)
+	var u_ai: GameUnit = _stage_board(1)["p2"]
+	_main.set_both_ai(true)
+	SoloHarness.controller(_main)
+	SoloHarness.instant(_main)
+	SoloHarness.fast(_main)
+	SoloHarness.auto_saves(_main)
+	_main.solo_controller.game_rounds = 4
+	_main.solo_round_done = func(_done_round: int) -> void:
+		RoundHarness.set_game_finished(_main, true)
+	RoundSpellHelper.place_mixed_records(_main, u_ai)
+	await RoundHarness.run_both_ai(_main, 1)
+	_assert_mixed_expired("both-AI", u_ai)
+	# 3. Hotseat Automatic
+	_end_session()
+	RoundHarness.clear_controller(_main)
+	var u_hot: GameUnit = _stage_board(1)["p2"]
+	u_hot.reset_activation()
+	_main.solo_ai_slots = {}
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	await _main.hotseat_record_activation(1)
+	RoundSpellHelper.place_mixed_records(_main, u_hot)
+	u_hot.activate(1)
+	await _main.hotseat_record_activation(2)
+	_assert_mixed_expired("hotseat", u_hot)
+	# 4. Online Automatic (host)
+	RoundHarness.clear_controller(_main)
+	var u_net: GameUnit = _stage_board(1)["p2"]
+	u_net.reset_activation()
+	_fake_session(1, true)
+	_main.solo_ai_slots = {}
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	await _main.hotseat_record_activation(1)
+	RoundSpellHelper.place_mixed_records(_main, u_net)
+	u_net.activate(1)
+	await _main.hotseat_record_activation(2)
+	_assert_mixed_expired("online host", u_net)
+	_end_session()
+	await E2EBoot.settle(get_tree())

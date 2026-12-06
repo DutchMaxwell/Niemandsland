@@ -64,6 +64,9 @@ pub struct LiveMod {
     /// `duration == "once"` — spent by the first exchange that could have used
     /// it (`_solo_consume_once_mods` main.gd:3823).
     pub once: bool,
+    /// `duration == "game"` — persists for the whole game (Precision Target),
+    /// never expires at the round change.
+    pub game: bool,
     /// The record's own name — the table's `spell` key (main.gd:3751), what
     /// `_solo_log_defense_parts` names each contribution by (main.gd:5560).
     /// SEAM 4 step 2: carried for the rules-must-log line only; no fold reads
