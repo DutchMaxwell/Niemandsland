@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Merge the ctex blocks from ctex_patches/*.json into assets/model_manifest.json.
+"""Merge the ctex blocks from PATCHES_DIR/*.json into a model manifest (assets/model_manifest.json).
 
 Each unit's legacy url/sha256/size are left UNTOUCHED — clients without CtexLoader resolve only
 those — and a `ctex` block is added beside them. Deterministic (stable input ordering, 2-space
 indent to match the manifest). Safety guard: aborts if any legacy url equals the stripped ctex mesh
 (old clients would then fetch a texture-less GLB).
 
-Usage:  python3 tools/merge_ctex_manifest.py [MANIFEST [PATCHES_DIR]]
+Usage:  python3 tools/merge_ctex_manifest.py MANIFEST PATCHES_DIR [--allow-missing]
 """
 import glob
 import json
@@ -14,8 +14,12 @@ import sys
 
 
 def main(argv: list) -> int:
-    manifest_path = argv[1] if len(argv) > 1 else "assets/model_manifest.json"
-    patches_glob = (argv[2] if len(argv) > 2 else "ctex_patches") + "/*.json"
+    positional = [arg for arg in argv[1:] if not arg.startswith("--")]
+    if len(positional) != 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    manifest_path, patches_dir = positional
+    patches_glob = patches_dir + "/*.json"
     with open(manifest_path) as f:
         man = json.load(f)
     models = man["models"]

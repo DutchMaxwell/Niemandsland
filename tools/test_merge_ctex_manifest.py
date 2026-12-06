@@ -10,7 +10,7 @@ SCRIPT = os.path.join(os.path.dirname(__file__), "merge_ctex_manifest.py")
 
 def _run(manifest, patches, extra_args=()):
     tmp = tempfile.mkdtemp(prefix="ctex_merge_test_")
-    patches_dir = os.path.join(tmp, "ctex_patches")
+    patches_dir = os.path.join(tmp, "patches")
     os.mkdir(patches_dir)
     with open(os.path.join(tmp, "manifest.json"), "w") as f:
         json.dump({"models": manifest}, f)
@@ -54,3 +54,14 @@ def test_unsafe_still_fails():
         {"alien_hives.json": {"alien_hives/hive lord": CTEX}},
     )
     assert rc.returncode != 0
+
+
+def test_patches_dir_is_required():
+    tmp = tempfile.mkdtemp(prefix="ctex_merge_test_")
+    manifest = os.path.join(tmp, "manifest.json")
+    with open(manifest, "w") as f:
+        json.dump({"models": {"alien_hives/hive lord": {"sha256": "legacy1"}}}, f)
+    rc = subprocess.run([sys.executable, os.path.abspath(SCRIPT), manifest],
+                        cwd=tmp, capture_output=True, text=True)
+    assert rc.returncode == 2, "a merge without PATCHES_DIR must stop with the usage"
+    assert "Usage" in rc.stderr
