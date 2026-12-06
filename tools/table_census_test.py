@@ -572,7 +572,7 @@ def test_the_real_manifest_owner_rows_equal_the_d50_counts():
     sites = lambda *owners: sum(n for (_, o), n in by.items() if o in owners)
     assert (sites("ai_volley"), sites("human_volley"), sites("melee")) == (0, 0, 22)
     assert sites("deathstrike", "self_destruct") == 4
-    assert sum(int(r[3]) for r in rows if r[1] != "beats" and r[2] != "TOTAL" and not r[4].startswith("P4.D-")) == 30   # no door step of its own (the skirmish drop went in step 28a)
+    assert sum(int(r[3]) for r in rows if r[1] not in ("beats", "activation_start") and r[2] != "TOTAL" and not r[4].startswith("P4.D-")) == 30   # no door step of its own (the skirmish drop went in step 28a)
 
 
 def test_by_group_moves_one_groups_sites_to_another_owner_and_leaves_the_other_groups_alone(tmp_path):
@@ -585,6 +585,36 @@ def test_by_group_moves_one_groups_sites_to_another_owner_and_leaves_the_other_g
     assert "owner grp split 1 S-1" in txt and "owner grp rest 1 H-2" in txt and not any(" door " in ln for ln in txt if ln.startswith("owner "))
     assert run(root, "--check").returncode == 0
 
+
+
+ACTIVATION_START_GROUP = sorted(["scripts/main.gd:" + n for n in (
+    "_solo_apply_reanimation", "_solo_reanimation_anchors", "_solo_reanimation_aura_end", "_solo_reanimation_choice_matters",
+    "_solo_reanimation_mapped", "_solo_reanimation_on_surface", "_solo_reanimation_pick_spots", "_solo_reanimation_spot",
+    "_solo_reanimation_spot_ok", "_solo_resolve_reanimation", "_solo_try_reanimation", "_solo_unit_wounds_max")]
+    + ["scripts/solo/solo_controller.gd:" + n for n in (
+        "_reanimation_is_hero", "reanimation_aura_carrier", "reanimation_candidates", "reanimation_chain_missing",
+        "reanimation_member_lacks_rule", "reanimation_members", "reanimation_models", "reanimation_pick_step",
+        "reanimation_plan", "reanimation_pool", "rule_is_aura_granted")])
+ACTIVATION_START_GLUE = ["scripts/main.gd:" + n for n in (
+    "begin_activation", "_solo_apply_reanimation_entry", "_broadcast_restored_position", "_solo_prompt_reanimation_allocation",
+    "_solo_reanimation_strip_text", "_solo_drop_reanimation_ring", "_solo_try_spawn")] + ["scripts/solo/solo_controller.gd:has_exact_rule"]
+
+
+def test_the_real_manifest_counts_the_reanimation_start_with_its_own_owners():
+    """The table's Reanimation roll at the activation start is counted (main.gd roots + SoloController helpers); the glue
+    that lands the core's answer later is not; every prod site has an owner naming the one-core-reanimation task."""
+    manifest = json.loads((REPO / "tools/table_census.json").read_text())
+    assert sorted(manifest["groups"]["activation_start"]) == ACTIVATION_START_GROUP
+    assert not set(manifest["groups"]["activation_start"]) & set(ACTIVATION_START_GLUE)
+    printed = run(REPO).stdout.splitlines()
+    rows = [ln.split() for ln in printed if ln.startswith("owner activation_start ")]
+    owners = {r[2]: (int(r[3]), r[4]) for r in rows if r[2] != "TOTAL"}
+    assert owners and all(step.startswith("one-core-reanimation/") for _, step in owners.values())
+    assert owners["reanim_begin_activation"] == (1, "one-core-reanimation/3.1")   # the one door into the table path
+    assert next(int(r[3]) for r in rows if r[2] == "TOTAL") == sum(n for n, _ in owners.values())
+    total = next(ln.split() for ln in printed if ln.startswith("activation_start TOTAL "))
+    assert int(total[2]) > 400 and int(total[3]) > 0
+    assert run(REPO, "--check").returncode == 0
 
 BEATS_GROUP = sorted("scripts/main.gd:" + n for n in (
     "_solo_apply_breath_attack", "_solo_apply_crossing_attack", "_solo_apply_mend", "_solo_apply_mind_control",
