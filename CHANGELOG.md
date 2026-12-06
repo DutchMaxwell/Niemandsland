@@ -259,6 +259,9 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
 - **Solo: a squad inside its transport keeps its turn.** The AI no longer takes all its
   activations in a row.
 - **Solo: Delayed Action counts a squad inside a transport as a unit still to activate.**
+- **On a two-player Automatic table, the autosave at the end of a round now keeps the round's last
+  activation.** The save written as the new round began stored the board from before that last
+  activation, so Continue reopened the old round with its wounds undone.
 - **A buff that applies "once" is used up by the shot or the morale test it was meant for.** Against
   the AI and in an online room set to Automatic, a spell effect that gives +1 for one attack, or +1
   to one morale test, stayed on its unit after the shot or the morale test the rules engine

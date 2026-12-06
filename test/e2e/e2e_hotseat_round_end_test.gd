@@ -17,6 +17,7 @@ var _root_before: Array
 var _scoring_before: String
 var _vp_before: Array
 var _markers_before: Array
+var _round_save: Dictionary = {}
 
 
 func before_test() -> void:
@@ -100,6 +101,42 @@ func test_a_mission_books_its_vp_at_the_hotseat_round_end(timeout := 120000) -> 
 	await _activate(p2)           # both spent -> round end books the round's VP
 	assert_bool(_has_line("Mission VP after round 1")).override_failure_message(
 		"step 2.6a — the mission VP was not booked at the hotseat round end").is_true()
+	await E2EBoot.settle(get_tree())
+
+
+## At round_advanced (the autosave's moment): is the activation-start snapshot armed, and what does save_game write?
+func _record_round_save(_round: int) -> void:
+	_round_save["snapshot_empty"] = _main.save_manager.activation_start.is_empty()
+	var path := "user://e2e_hotseat_round_autosave_%d.nml" % Time.get_ticks_usec()
+	_round_save["err"] = _main.save_manager.save_game(path)   # the autosave's own writer
+	_round_save["state"] = JSON.parse_string(FileAccess.get_file_as_string(path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+## The round-end autosave fires inside the last activation's door: round_advanced goes out before unit_activated
+## closes the core session. What it writes must be the board as it stands (round 2, the last activation kept), not the
+## activation-start snapshot with a restart marker that makes Continue resume round 1 with that activation undone.
+func test_the_round_end_autosave_keeps_the_last_activation(timeout := 120000) -> void:
+	var p1 := _register(1, "Rifles", Vector3(-0.3, 0.0, 0.0))
+	var p2 := _register(2, "Raiders", Vector3(0.3, 0.0, 0.0))
+	_hotseat_automatic()
+	assert_bool(CoreActivation.is_lifecycle_unit(_main, p2)).override_failure_message(
+		"the rules core does not run this table (build it: core/install_gdextension.sh); this case needs it").is_true()
+	await _activate(p1)
+	_round_save = {}
+	_main.opr_army_manager.round_advanced.connect(_record_round_save)
+	await _activate(p2)           # both spent -> the round ends inside P2's door
+	_main.opr_army_manager.round_advanced.disconnect(_record_round_save)
+	assert_int(int(_round_save.get("err", FAILED))).override_failure_message(
+		"the round did not advance, or its save failed (%s)" % str(_round_save.get("err"))).is_equal(OK)
+	var state: Variant = _round_save.get("state", {})
+	var gs: Dictionary = state.get("game_state", {}) if state is Dictionary else {}
+	assert_bool(bool(_round_save.get("snapshot_empty", false))).override_failure_message(
+		"the round ended with the last activation's start snapshot still armed").is_true()
+	assert_int(int(gs.get("current_round", 0))).override_failure_message(
+		"the round-end autosave stores round %s, not round 2" % str(gs.get("current_round"))).is_equal(2)
+	assert_bool(gs.has("core_activation_restart")).override_failure_message(
+		"the round-end autosave restarts %s: Continue would undo it" % str(gs.get("core_activation_restart"))).is_false()
 	await E2EBoot.settle(get_tree())
 
 
