@@ -18,7 +18,7 @@ grade. Exit 1 when a slot is MISSING. With `--timing-out F` the same games also 
 legal pre-pick states per cell, all rounds); a cell below 12 fails the timing instrument (exit 1).
 With `--transitions-out F` a core proxy (`Tap`) records the first 9 / 8 resolves per cell in the
 `replay_transition` shape (+ `F.headers`: source -> the game header a replay needs); a cell below its quota exits 1.
-Run: ~/.cache/nml-stage0/venv/bin/python3 tools/lab2_source.py source ...
+Run: <venv with nml_core + onnxruntime>/bin/python3 tools/lab2_source.py source ...
 """
 import argparse
 import contextlib

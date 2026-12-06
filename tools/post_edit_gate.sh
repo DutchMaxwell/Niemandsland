@@ -49,7 +49,7 @@ case "$file" in
   *.rs)
     case "$file" in *"/core/"*) ;; *) exit 0 ;; esac
     [ -x "$CARGO" ] || { echo "post_edit_gate: cargo not at $CARGO -- Rust unchecked"; exit 0; }
-    out="$(cd "$ROOT/core" && CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/nml-check}" \
+    out="$(cd "$ROOT/core" && CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/post_edit_gate}" \
             timeout 300 "$CARGO" check --workspace --offline --message-format short 2>&1 \
             | grep -E "^[^ ]+: error|^error(\[|:)")"
     if [ -n "$out" ]; then

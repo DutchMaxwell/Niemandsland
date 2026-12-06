@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests for tools/lab2_source.py: real source games (1000 pt lists, bank, shipped net, top_k 2 / horizon 1).
-Run on the laptop: ~/.cache/nml-stage0/venv/bin/python3 -m pytest -q tools/lab2_source_test.py
+Run in a venv with nml_core + onnxruntime: python3 -m pytest -q tools/lab2_source_test.py
 Skip with a named reason where nml_core, onnxruntime, the bank or the lists are absent (CI)."""
 import importlib.util
 import inspect

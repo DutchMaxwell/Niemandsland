@@ -4123,7 +4123,7 @@ func test_eval_variant_follows_the_preset_and_the_env_override() -> void:
 	BattleSim._core_env = 0   # P4.D-66: pinned to the GDScript AI; with the core up the shipped brain and the Rust search decide
 	var solo: SoloController = auto_free(SoloController.new())
 	OS.set_environment("NML_EVAL_VARIANT", "")
-	# aifix_all (A/B NOT_WORSE 07.10., farm/aifix/aifix_run/AB_RESULT): the hand presets now carry the bundle, and its
+	# aifix_all (A/B NOT_WORSE 07.10., see SoloDifficulty.aifix): the hand presets now carry the bundle, and its
 	# eval_variant 4 composes variant 3 (VP term kept) with the held-marker rule -> the preset's 3 reads as 4.
 	assert_int(solo._eval_variant_for(SoloDifficulty.for_grade("planner_v0"))).is_equal(4)   # no brain in a unit test
 	var no_aifix := SoloDifficulty.for_grade("planner_v0")

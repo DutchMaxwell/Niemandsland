@@ -9,7 +9,7 @@ const BANK := "~/selfplay_out/terrain_bank_v2"
 
 
 func _tmp_dir(tag: String) -> String:
-	var d := OS.get_environment("HOME").path_join(".cache/nml-stage0-seal/tmp_" + tag)
+	var d := ProjectSettings.globalize_path("user://terrain_bank_asym_test/tmp_" + tag)
 	DirAccess.make_dir_recursive_absolute(d)
 	return d
 

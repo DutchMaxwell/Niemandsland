@@ -25,8 +25,8 @@ file:
      write=<replay> n=<N>` — the LIVE GDScript search, writing its own pick +
      trace per act.
 
-    P=core/nml-core-py/tools/policy_gate.py; V=~/venvs/nmlpolicy/bin/python
-    NET=~/netlab/nets/policy_v1.json
+    P=core/nml-core-py/tools/policy_gate.py; V=<a python with nml_core installed>
+    NET=<policy net JSON>
     $V $P --doctor <in>/acts.jsonl --out <g>/acts.jsonl
     NML_POLICY_PATH=$NET godot --headless --path <wt> \\
         -s res://tools/act_recheck.gd -- file=<g>/acts.jsonl \\
