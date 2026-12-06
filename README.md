@@ -29,8 +29,8 @@ What the code actually does today:
 - **Solo mode vs NACHTMAHR** — play a whole game against the built-in opponent. NACHTMAHR is a
   game AI (no LLM) that decides entirely offline and never cheats. In the Windows, Linux and macOS builds it
   plays with its new AI model **Erlkönig**: a search guided by a trained neural network (value net)
-  that ships with the game and runs in the Rust rules core. NACHTMAHR needs that core: where it does not load, the game
-  offers Manual play only and says so. Mark an imported army as AI-controlled,
+  that ships with the game and runs in the Rust rules core. The game needs that core to run: where it does not load,
+  the start menu says so and opens no table. Mark an imported army as AI-controlled,
   or let NACHTMAHR bring one of its own pre-built lists (fetched at runtime, cached locally).
   Deployment is a click-guided rulebook flow (roll-off, alternating placement, scouts, ambush
   arrivals), and you shoot, fight and cast through the radial menu with real dice in the tray.
@@ -150,11 +150,17 @@ Download the latest build from the [**Releases**](../../releases) page, unzip an
 
 ### From source (developers)
 
-Requires **[Godot 4.6](https://godotengine.org/download)** (Forward+ renderer).
+Requires **[Godot 4.6](https://godotengine.org/download)** (Forward+ renderer) and a **Rust toolchain**: the
+Rust rules core (`core/`, loaded as a GDExtension) is mandatory at runtime. Without it the start menu shows a
+"Rules core missing" screen and opens no table, so build and install it before the first run (and after every
+change under `core/`):
 
 ```bash
 git clone https://github.com/DutchMaxwell/Niemandsland.git
 cd Niemandsland
+cargo build --release --features onnx-tract --manifest-path core/nml-core-godot/Cargo.toml
+bash core/install_gdextension.sh
+godot --headless --import    # re-import once so Godot picks up the extension
 godot --path . --editor      # open in the editor, then F5 to run
 # or run directly:
 godot --path .
