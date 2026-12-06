@@ -54,6 +54,20 @@ static func migrate(state: Dictionary) -> Dictionary:
 	return {"ok": true, "state": migrated, "error": "", "migrated_from": version}
 
 
+## Every check load_game makes before it touches the table, in its order: the format (migrate), the rules
+## (`build_rules`, see rules_version_error), the section shapes (payload_error). The menu's Continue lookup asks
+## the same, so it never offers a save the load would refuse. Returns migrate()'s record; a refusal by the rules
+## or the shapes fails it with that reason.
+static func prepare(state: Dictionary, build_rules: String) -> Dictionary:
+	var migration := migrate(state)
+	if not bool(migration["ok"]):
+		return migration
+	var error := rules_version_error(migration["state"], build_rules)
+	if error.is_empty():
+		error = payload_error(migration["state"])
+	return migration if error.is_empty() else _fail(error)
+
+
 ## Whether `state` was played under the rules this build plays (`build_rules`, e.g. "3.6.0"). Only
 ## major.minor counts: 3.6.0 and 3.6.2 are the same rules. Returns "" when it may load, else the
 ## plain-words reason it cannot. A save without the "rules_version" key was made before 0.3.15.

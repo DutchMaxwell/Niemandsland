@@ -37,9 +37,13 @@ class StubMain:
 	var save_manager := StubSaves.new()
 	var opr_army_manager := StubArmies.new()
 	var toasts: Array[String] = []
+	var setups := 0
 
 	func _show_toast(text: String) -> void:
 		toasts.append(text)
+
+	func _prompt_table_size() -> void:
+		setups += 1
 
 
 var _main: StubMain
@@ -160,3 +164,21 @@ func test_a_load_applies_no_pending_layout() -> void:
 	var left: Variant = ProjectSettings.get_setting("niemandsland/pending_table_layout", null)
 	ProjectSettings.set_setting("niemandsland/pending_table_layout", null)
 	assert_dict(left).is_equal({"theme": "ruined_borderland"})
+
+
+## A refused load (a save of other rules, an unsupported or damaged file) opened the bare default table with only a
+## toast under the hidden HUD. RED on main: the refusal counted as the table standing, and no setup opened.
+func test_a_refused_load_opens_the_setup_not_a_bare_table() -> void:
+	var gate := _start("load")
+	if gate == null:
+		return
+	var load_cap: Variant = gate.get("_cap")
+	_main.table.battlemap_settled.emit("urban_ruins", true)
+	_main.save_manager.load_failed.emit("This save carries no rules version")
+	assert_array(_reveals).override_failure_message("a refused load revealed a bare table").is_empty()
+	assert_int(_main.setups).override_failure_message("the setup did not open").is_equal(1)
+	if gate.has_method("_on_cap"):
+		gate._on_cap(load_cap)  # what the load's CAP_S timer does while the setup stands
+	assert_array(_reveals).override_failure_message("the load's cap revealed the table under the setup").is_empty()
+	_main.table.table_resized.emit(Vector2(6, 4))  # the setup applied its size
+	assert_array(_reveals).is_equal([false])
