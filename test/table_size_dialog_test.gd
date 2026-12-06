@@ -26,12 +26,25 @@ func after_test() -> void:
 ## The remembered Online card locks the rules pick to Manual; switching back to a local or Solo card must
 ## restore the remembered pick (red on main: it stayed Manual, and the menu then remembered Manual for good).
 func test_leaving_the_online_card_restores_the_remembered_rules_pick() -> void:
+	var setup := _setup_opened_on_the_online_card(RulesAutomation.Level.AUTOMATIC)
+	setup.opponent.choose_who("local")
+	assert_int(setup.selected_rules).override_failure_message("the local card stayed Manual") \
+		.is_equal(RulesAutomation.Level.AUTOMATIC)
+## The restore reads the remembered pick, it does not force Automatic: a remembered Manual stays Manual.
+func test_leaving_the_online_card_keeps_a_remembered_manual_pick() -> void:
+	var setup := _setup_opened_on_the_online_card(RulesAutomation.Level.MANUAL)
+	setup.opponent.choose_who("local")
+	assert_int(setup.selected_rules).override_failure_message("the local card overrode a remembered Manual") \
+		.is_equal(RulesAutomation.Level.MANUAL)
+## Opens the chooser the way the menu does (step 04, the last system, the remembered card Online) with the core
+## offered and `remembered_rules` as the remembered rules pick; user://menu.cfg is restored in after_test.
+func _setup_opened_on_the_online_card(remembered_rules: int) -> TableSizeDialog:
 	_menu_cfg_had = FileAccess.file_exists(RulesAutomation.MENU_CFG)
 	_menu_cfg_bytes = FileAccess.get_file_as_bytes(RulesAutomation.MENU_CFG) if _menu_cfg_had else PackedByteArray()
 	_menu_cfg_saved = true
 	CoreActivation.offer_override = 1   # the offered core: Automatic is a pick to remember
 	RulesAutomation.ui_enabled_override = true
-	RulesAutomation.remember_pick(RulesAutomation.Level.AUTOMATIC)
+	RulesAutomation.remember_pick(remembered_rules)
 	SetupOpponent.remember_pick({"who": "online", "faction": "", "points": 0, "seat": 2})
 	dialog.exclusive = false   # one exclusive chooser at a time
 	var setup: TableSizeDialog = auto_free(TableSizeDialog.new())
@@ -40,9 +53,7 @@ func test_leaving_the_online_card_restores_the_remembered_rules_pick() -> void:
 	add_child(setup)
 	setup.opponent.apply_pick(SetupOpponent.default_pick())   # as the menu opens it: the last table's card
 	assert_int(setup.selected_rules).override_failure_message("online is not Manual").is_equal(RulesAutomation.Level.MANUAL)
-	setup.opponent.choose_who("local")
-	assert_int(setup.selected_rules).override_failure_message("the local card stayed Manual") \
-		.is_equal(RulesAutomation.Level.AUTOMATIC)
+	return setup
 func test_selection_does_not_create_a_table() -> void:
 	dialog._select_size("square")
 	dialog._select_biome("alien_jungle")
