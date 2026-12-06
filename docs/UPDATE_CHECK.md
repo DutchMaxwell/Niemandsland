@@ -35,8 +35,8 @@ Flow on launch:
    the release page instead (`OS.shell_open`). **Later** dismisses it;
    **Skip this version** persists so that exact version is never offered again.
 
-Everything is best-effort: offline, rate-limited, or malformed responses emit
-`check_failed` and the menu simply carries on.
+Everything is best-effort: offline, rate-limited, or malformed responses end the check quietly
+and the menu simply carries on.
 
 ## Windows updates and the rules core
 

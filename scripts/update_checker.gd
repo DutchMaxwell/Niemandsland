@@ -55,13 +55,6 @@ const SKIP_KEY: String = "skip_version"
 ## `release_url` opens the download page, `release_notes` is the raw changelog body.
 signal update_available(latest_version: String, release_url: String, release_notes: String)
 
-## No newer release than the running build (or none published yet).
-signal up_to_date(current_version: String)
-
-## The check could not complete (offline, rate-limited, malformed response, ...).
-## Always non-fatal: the menu simply carries on.
-signal check_failed(reason: String)
-
 # ===== Private state =====
 
 var _http: HTTPRequest
@@ -88,14 +81,13 @@ func get_current_version() -> String:
 	return str(ProjectSettings.get_setting(VERSION_SETTING, "unknown"))
 
 
-## Kick off an asynchronous check. Never blocks; results arrive via the signals above.
+## Kick off an asynchronous check. Never blocks; a newer release arrives via `update_available`.
 ## `force` ignores the user's opt-out (e.g. a manual "Check for updates" action).
 func check_for_updates(force: bool = false) -> void:
 	if _checking:
 		return
 	if OS.has_feature("web"):
-		# Web/itch is always the latest deploy — report current and do nothing.
-		up_to_date.emit(get_current_version())
+		# Web/itch is always the latest deploy — nothing to check.
 		return
 	if not force and not is_enabled():
 		return
@@ -108,8 +100,7 @@ func check_for_updates(force: bool = false) -> void:
 	])
 	var err := _http.request(RELEASES_API_URL, headers, HTTPClient.METHOD_GET)
 	if err != OK:
-		_fail("request could not start (%d)" % err)
-		return
+		return  # the request could not start
 	_checking = true
 
 
@@ -255,29 +246,23 @@ static func _compare_prerelease(a: PackedStringArray, b: PackedStringArray) -> i
 func _on_request_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	_checking = false
 	if result != HTTPRequest.RESULT_SUCCESS:
-		_fail("network error %d" % result)
-		return
+		return  # network error
 	if response_code == HTTP_NOT_FOUND:
 		# Repository has no releases yet — nothing to offer.
-		up_to_date.emit(get_current_version())
 		return
 	if response_code != HTTP_OK:
-		_fail("HTTP %d" % response_code)
-		return
+		return  # HTTP status other than 200/404
 	var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
 	if not (parsed is Array):
-		_fail("unexpected response format")
-		return
+		return  # unexpected response format
 	var releases := parsed as Array
 	var newest := _select_newest_release(releases)
 	var current := get_current_version()
 	var latest_tag := str(newest.get("tag_name", ""))
 	if latest_tag.is_empty() or not is_newer(latest_tag, current):
-		up_to_date.emit(current)
 		return
 	if is_version_skipped(latest_tag):
 		# The player asked not to be reminded about this one.
-		up_to_date.emit(current)
 		return
 	var url := _platform_asset_url(newest)
 	var notes := str(newest.get("body", ""))
@@ -341,7 +326,3 @@ func _store_value(key: String, value: Variant) -> void:
 	config.load(CONFIG_PATH)  # ignore error: a missing file just starts empty
 	config.set_value(CONFIG_SECTION, key, value)
 	config.save(CONFIG_PATH)
-
-
-func _fail(reason: String) -> void:
-	check_failed.emit(reason)
