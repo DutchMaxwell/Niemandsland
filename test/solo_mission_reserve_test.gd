@@ -80,7 +80,7 @@ func test_a_mission_reserve_lands_in_the_zone_clear_of_the_enemy_and_the_marker(
 	sc._deploy_objectives = [marker]
 	var enemy := [{"pos": Vector2(6.0 * IN2M, 22.0 * IN2M), "min_dist_m": 0.0, "pad_m": 0.016}]
 	var frame := DeploymentCatalog.zone_test("edge_band_12", 2)
-	sc.mission_arrival_set(frame, {"min_from_enemy_in": 12, "min_from_marker_in": 12})
+	sc.mission_arrival_set(DeploymentCatalog.zone_shapes("edge_band_12", 2), {"min_from_enemy_in": 12, "min_from_marker_in": 12})
 	var zone := Rect2(Vector2(-36.0 * IN2M, -24.0 * IN2M), Vector2(72.0 * IN2M, 48.0 * IN2M))
 	var arrived := sc.arrive_one_ambush_unit(zone, enemy, [], 2, [])
 	assert_object(arrived).is_equal(u)

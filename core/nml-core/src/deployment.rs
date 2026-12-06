@@ -450,6 +450,9 @@ pub fn wall_blocked(board: &Terrain, p: (f64, f64)) -> bool {
 /// CONTAINER + RUINS; FOREST floors are legal for both (deploy doctrine).
 /// `p` is world metres, exactly what `get_terrain_at_world_position` takes.
 pub fn cell_blocked(board: &Terrain, p: (f64, f64), flying: bool) -> bool {
+    if board.solid_at(p.0 / board.in2m(), p.1 / board.in2m()) {
+        return true;
+    }
     let t = board.type_at([p.0 as f32, 0.0, p.1 as f32]);
     if flying {
         t == CONTAINER || t == RUINS
@@ -3658,56 +3661,83 @@ pub fn arrive_one_in(
     base_r: f64,
     flying: bool,
 ) -> (f64, f64) {
-    // The zone's own law rides INSIDE `blocked`, so it applies to both passes:
-    // a beacon circle may reach out of an edge strip, and a waiver on enemy
-    // DISTANCES is not a waiver on where the rule says the copy may stand.
+    arrive_one_with_beacon(
+        zone, shape, objectives, occupied, enemies, beacons, own_ring_m, 0.0, board, radius, footprint, base_r, flying,
+    )
+    .0
+}
+
+/// Core arrival search returning `(spot, beacon_index)` (`None` for the ringed pass or no spot).
+/// `min_from_marker_m > 0.0` adds objective-marker keep-out discs without mutating `occupied`.
+#[allow(clippy::too_many_arguments)]
+fn arrive_one_with_beacon(
+    zone: &ArrivalZone, shape: Option<&[Zone]>, objectives: &[(f64, f64)], occupied: &mut Vec<Occupied>,
+    enemies: &[ArrivalEnemy], beacons: &[ArrivalBeacon], own_ring_m: f64, min_from_marker_m: f64,
+    board: &Terrain, radius: f64, footprint: &[(f64, f64)], base_r: f64, flying: bool,
+) -> ((f64, f64), Option<usize>) {
     let blocked = |p: (f64, f64)| {
         !zone.admits(p, radius, footprint, base_r)
             || shape.is_some_and(|z| {
-                if footprint.is_empty() {
-                    !zones_contain(z, p)
-                } else {
-                    footprint.iter().any(|o| !zones_contain(z, (p.0 + o.0, p.1 + o.1)))
-                }
+                if footprint.is_empty() { !zones_contain(z, p) }
+                else { footprint.iter().any(|o| !zones_contain(z, (p.0 + o.0, p.1 + o.1))) }
             })
             || spot_blocked(board, p, flying, radius, footprint, base_r)
     };
-    for b in beacons {
+    let mut base_occ;
+    let occ_for_beacons: &[Occupied] = if min_from_marker_m > 0.0 && !objectives.is_empty() {
+        base_occ = occupied.clone();
+        for &mk in objectives { base_occ.push(Occupied { pos: mk, radius: min_from_marker_m }); }
+        &base_occ
+    } else { occupied };
+    for (idx, b) in beacons.iter().enumerate() {
         let bzone = rect_intersection(&beacon_box(b), &zone.search_rect());
-        if bzone.size.0 <= 0.0 || bzone.size.1 <= 0.0 {
-            continue;
-        }
-        let s = best_spot(
-            &bzone, objectives, occupied, radius, &blocked, DEPLOY_SPOT_STEP_M, footprint, base_r,
-            f64::INFINITY,
-        );
-        if s.0 == f64::INFINITY || v2_dist(s, b.pos) > b.radius_m + BEACON_EPS_M {
-            continue;
-        }
+        if bzone.size.0 <= 0.0 || bzone.size.1 <= 0.0 { continue; }
+        let s = best_spot(&bzone, objectives, occ_for_beacons, radius, &blocked, DEPLOY_SPOT_STEP_M, footprint, base_r, f64::INFINITY);
+        if s.0 == f64::INFINITY || v2_dist(s, b.pos) > b.radius_m + BEACON_EPS_M { continue; }
         occupied.push(Occupied { pos: s, radius });
-        return s;
+        return (s, Some(idx));
     }
     let rect = zone.search_rect();
     let spot = if enemies.is_empty() {
-        best_spot(
-            &rect, objectives, occupied, radius, &blocked, DEPLOY_SPOT_STEP_M, footprint, base_r,
-            f64::INFINITY,
-        )
+        best_spot(&rect, objectives, occ_for_beacons, radius, &blocked, DEPLOY_SPOT_STEP_M, footprint, base_r, f64::INFINITY)
     } else {
-        let mut search = occupied.clone();
-        for e in enemies {
-            search.push(Occupied { pos: e.pos, radius: own_ring_m.max(e.min_dist_m) + e.pad_m });
-        }
-        best_spot(
-            &rect, objectives, &search, radius, &blocked, DEPLOY_SPOT_STEP_M, footprint, base_r,
-            f64::INFINITY,
-        )
+        let mut search = occ_for_beacons.to_vec();
+        for e in enemies { search.push(Occupied { pos: e.pos, radius: own_ring_m.max(e.min_dist_m) + e.pad_m }); }
+        best_spot(&rect, objectives, &search, radius, &blocked, DEPLOY_SPOT_STEP_M, footprint, base_r, f64::INFINITY)
     };
-    if spot.0 == f64::INFINITY {
-        return (f64::INFINITY, f64::INFINITY);
-    }
+    if spot.0 == f64::INFINITY { return ((f64::INFINITY, f64::INFINITY), None); }
     occupied.push(Occupied { pos: spot, radius });
-    spot
+    (spot, None)
+}
+
+/// Complete outcome of one AI Ambush or reserve arrival placement (`arrive_one_plan`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ArrivalPlan {
+    pub spot: (f64, f64),
+    pub positions: Vec<(f64, f64)>,
+    pub radius: f64,
+    pub beacon_index: Option<usize>,
+}
+
+/// Computes the arrival spot and per-model landing layout for one AI Ambush or mission reserve unit.
+/// Returns `None` when no legal spot exists (the unit stays in reserve; `occupied` is unchanged).
+#[allow(clippy::too_many_arguments)]
+pub fn arrive_one_plan(
+    zone: &ArrivalZone, shape: Option<&[Zone]>, objectives: &[(f64, f64)], occupied: &mut Vec<Occupied>,
+    enemies: &[ArrivalEnemy], beacons: &[ArrivalBeacon], own_ring_m: f64, min_from_marker_m: f64,
+    board: &Terrain, model_count: usize, base_r: f64, flying: bool, regiment: bool, system: &str, rules_epoch: u32,
+) -> Option<ArrivalPlan> {
+    if model_count == 0 { return None; }
+    let radius = deploy_footprint_radius(model_count, base_r);
+    let skirmish = crate::rules::book(system).chain_in_at(rules_epoch) <= crate::mv::SKIRMISH_CHAIN_IN;
+    let footprint = if regiment { Vec::new() } else { deploy_footprint_offsets(model_count, base_r, skirmish) };
+    let (spot, beacon_index) = arrive_one_with_beacon(
+        zone, shape, objectives, occupied, enemies, beacons, own_ring_m, min_from_marker_m,
+        board, radius, &footprint, base_r, flying,
+    );
+    if !spot.0.is_finite() || !spot.1.is_finite() { return None; }
+    let positions = if regiment { Vec::new() } else { place_arrived_models(spot, model_count, &footprint, rules_epoch) };
+    Some(ArrivalPlan { spot, positions, radius, beacon_index })
 }
 
 /// `_finish_reserve_arrival`'s state half (solo_controller.gd:10118-10123) plus

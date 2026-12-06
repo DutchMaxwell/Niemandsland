@@ -39,6 +39,7 @@ mod boardcall;
 mod mvcall;
 mod positioncall;
 mod roundcall;
+mod arrivecall;
 mod plain;
 mod brain_transport;
 mod brain;
@@ -1199,6 +1200,32 @@ impl NmlCore {
         nml_core::objectives::marker_positions_on(&placement.to_string(), edge_in, &style, table_w_in, table_d_in,
             board.as_ref().map(|(t, s)| (t, s.as_slice())))
             .into_iter().map(|(x, z)| Vector2::new(x as f32, z as f32)).collect()
+    }
+
+    /// AI Ambush / reserve arrival placement (`deployment::arrive_one_plan`): searches beacons then the
+    /// ringed zone (with optional catalog shape, mission marker keep-out, and live terrain), returning
+    /// `{"placed", "spot", "positions", "radius", "beacon_index"}`. Empty dictionary + `last_error()` on bad input.
+    #[func]
+    fn arrive_one(&mut self, query: VarDictionary) -> VarDictionary {
+        self.last_error.clear();
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| arrivecall::arrive_one(&query)));
+        match caught {
+            Ok(Ok(d)) => d,
+            Ok(Err(e)) => {
+                self.last_error = e;
+                VarDictionary::new()
+            }
+            Err(_) => {
+                self.last_error = "panic inside arrive_one".to_string();
+                VarDictionary::new()
+            }
+        }
+    }
+
+    /// Whether world-metre point `point_m` lies inside a JSON list of catalog zone elements (`deployment::zones_contain`).
+    #[func]
+    fn deploy_zone_contains(&self, zones_json: GString, point_m: Vector2) -> bool {
+        arrivecall::zone_contains(&zones_json.to_string(), point_m)
     }
 
     #[func]
