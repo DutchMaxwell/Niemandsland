@@ -1,12 +1,12 @@
-//! `rolloutbench [acts.jsonl] [rounds]` — what one full round rollout costs.
+//! `rolloutbench [acts.jsonl] [rounds]` — what one opener-leaf rollout costs.
 //!
 //! It replays exactly the work `AiPlanner.plan_with_rollout` pays per pool
 //! candidate (ai_planner.gd:200-202): `rollout_boundaries` from the act's own
-//! state, then `_blend_score` over the boundaries it returned. Every recorded
-//! pool candidate of the corpus is timed individually, so the report can give a
-//! MEDIAN as well as a mean — the distribution is wide (a rollout that ends in
-//! one boundary is roughly half the work of one that crosses a round), and a
-//! mean alone would hide that.
+//! state (the opener and its Coordinate hand-off, one post-opener leaf), then
+//! `blend_score` over that leaf. Every recorded pool candidate of the corpus is
+//! timed individually, so the report can give a MEDIAN as well as a mean — an
+//! opener that fires a Coordinate hand-off costs more than one that does not,
+//! and a mean alone would hide that. `rounds` is the number of timed passes.
 
 use std::time::Instant;
 

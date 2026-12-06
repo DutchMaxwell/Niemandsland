@@ -103,9 +103,6 @@ impl Cell {
             Cell::F(v) => v,
         }
     }
-    pub fn is_int(self) -> bool {
-        matches!(self, Cell::I(_))
-    }
 }
 
 /// The committed append-only rule vocabulary — `BattleSim._load_vocab`

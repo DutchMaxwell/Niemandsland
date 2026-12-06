@@ -189,16 +189,16 @@ fn resolve_stochastic(
 /// Four parity traps live here:
 ///   * `owners` is built ONCE from `state0` and carried through every round; it
 ///     is NOT re-read from the state at each boundary (which is what
-///     `rollout.rs::imagined_round_end` does for its single round);
+///     `rollout.rs::imagined_round_end` does for its single round — the rollout
+///     itself no longer books a round end);
 ///   * the next round's OPENER comes from `last` (the seat that moved last), not
-///     from `cross_round`'s fewer-units rule — a playout never crosses a round
-///     the way a rollout does;
+///     from `cross_round`'s fewer-units rule;
 ///   * `rounds_total` is clamped by `round0 + PLAYOUT_MAX_ROUNDS - 1`, and
 ///     `rounds_played` is `maxi(rounds_total, round0)`, so a game already past
 ///     its last round still reports the round it stood in;
 ///   * `_round_start_refresh` runs on EVERY unit of both sides, with no opener
 ///     recomputation and no `reset_round_mods` — an imagined round inherits the
-///     last one's spell modifiers, exactly as the shipped rollout does.
+///     last one's spell modifiers, exactly as `cross_round` does.
 pub fn full_playout(
     roll: &Rollout,
     state0: &State,
@@ -357,19 +357,8 @@ fn book_round_end(
 ///
 /// `sum_b`/`sum_r` accumulate the SIGNED marker delta from `player`'s side:
 /// `(p1 - p2) * (+1 for seat 1, -1 for seat 2)`.
-pub fn arbitrate(
-    roll: &Rollout,
-    state: &State,
-    best: &Candidate,
-    runner: &Candidate,
-    player: i64,
-    sig: i64,
-    sc: &mut Scratch,
-) -> Result<Arbitration, Unsupported> {
-    arbitrate_bent(roll, state, best, runner, player, sig, ArbBend::default(), sc)
-}
-
-/// The same escalation with the red-proof seams exposed.
+///
+/// `bend` exposes the red-proof seams; `ArbBend::default()` is the shipped loop.
 #[allow(clippy::too_many_arguments)]
 pub fn arbitrate_bent(
     roll: &Rollout,

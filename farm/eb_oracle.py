@@ -16,7 +16,7 @@ THE ORACLE, precisely. The planner already scores every candidate with the
 hand/rollout blend (`plan.rs` prefilter + `rollout.rs`) and the CHIMAERE seat
 re-ranks that pool with the value net (`pool_value_fn`, `value_player.py`).
 The oracle seat instead arms the core's own full-playout arbitration
-(`arbitration.rs::arbitrate`, the shipped `AiPlanner.full_playout`): the top
+(`arbitration.rs::arbitrate_bent`, the shipped `AiPlanner.full_playout`): the top
 two candidates are each played to GAME END under the cheap policy with
 STOCHASTIC dice (3 playouts per branch, escalating by 2 while the mean marker
 delta stays inside the margin, hard cap 7) and the pick is decided by the

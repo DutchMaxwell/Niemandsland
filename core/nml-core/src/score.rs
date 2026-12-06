@@ -614,13 +614,14 @@ fn score_hand_majority(
 
 /// `eval_variant = 3` (mission-play lane, step 2; DESIGN_missions §8) — the
 /// currency the `round_vp` referee books, in EXPECTATION: the VP already
-/// banked (`state.vp`, which `imagined_round_end` writes at every rollout
-/// boundary) plus the rounds still to be scored times each marker's expected
+/// banked (`state.vp`, the ledger the table's round end `round::end_round`
+/// books; the rollout no longer writes it) plus the rounds still to be scored
+/// times each marker's expected
 /// yield (`2 * objective_own - 1`, the referee's three-way seize), plus the
 /// majority bonus the flavour pays (every round, at the end, or never) and an
 /// unclaimed first-seize bounty. `left` counts the rounds the referee has NOT
-/// booked yet: a rollout boundary arrives with every unit activated and its
-/// round already in the ledger, a mid-round leaf (tail cap, live pick) still
+/// booked yet: a booked round end arrives with every unit activated and its
+/// round already in the ledger, a mid-round leaf (opener leaf, live pick) still
 /// has this round to score. Everything that is not a plain `round_vp`
 /// mission — END scoring, sabotage, the demolition flavour, no markers — is
 /// handed back to variant 0 whole, so those states score byte-identical.

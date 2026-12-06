@@ -66,7 +66,7 @@ pub use acts::{
     EPOCH_7_TABLE_RULES, EPOCH_8_PLANNER_MENU,
 };
 pub use arbitration::{
-    arbitrate, arbitrate_bent, full_playout, full_playout_bent, ArbBend, Arbitration,
+    arbitrate_bent, full_playout, full_playout_bent, ArbBend, Arbitration,
     PlayoutResult, PLAYOUT_CAP, PLAYOUT_DECIDE_MARGIN, PLAYOUT_MAX_ROUNDS,
 };
 pub use dice::{
@@ -89,7 +89,7 @@ pub use mission::{
     vp_round_add, vp_score_end, vp_score_round,
 };
 pub use plan::{
-    build_pool, plan, plan_with_rollout, plan_with_rollout_sig, rank, tuning_of, OnePly, Pick,
+    build_pool, plan, plan_with_rollout, rank, tuning_of, OnePly, Pick,
     PlanBend, ScoredRow, Search,
 };
 pub use playout::{other_player, Policy};
