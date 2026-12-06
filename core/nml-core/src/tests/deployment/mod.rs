@@ -60,6 +60,7 @@
     mod zone_layout;
     mod skirmish_a_setup;
     mod deploy_judge;
+    mod gate_break;
 
     /// The 6x4 ft board's own rectangle, world metres — the table a circle
     /// zone clamps its bounding square against (the driver's own read,

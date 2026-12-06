@@ -4498,11 +4498,11 @@ func _core_selfcheck(state: Dictionary, me: int, out: Dictionary) -> void:
 
 
 ## === NML-1073 M4-6a: the MOVE SEAM ==========================================
-## With the core loaded (NML_CORE unset or 1) and NML_CORE_MOVE not "0", each
+## With the core loaded (mandatory at runtime) and NML_CORE_MOVE not "0", each
 ## MovementPlanner.plan_unit_step call routes through NmlCore.plan_unit_step;
 ## a decline falls back to the GDScript planner and is logged ONCE per game.
 ## NML_CORE_SELFCHECK=1 runs BOTH and always keeps the GDScript answer, printing
-## the first field the two disagree on. NML_CORE=0 or NML_CORE_MOVE=0 = the
+## the first field the two disagree on. NML_CORE_MOVE=0 (or the tests' seam) = the
 ## GDScript path, byte for byte: one cached bool read and nothing else.
 static var _move_seam_env := -1
 static var _move_check_env := -1
@@ -4519,7 +4519,7 @@ static func _move_seam_on() -> bool:
 	return _move_seam_env == 1
 
 
-## S7 (22.09.): the move seam as a pure switch, the twin of BattleSim.core_wanted — EVERY
+## S7 (22.09.): the move seam as a pure switch (its NML_CORE twin is retired) — EVERY
 ## build routes plan_unit_step through the core unless NML_CORE_MOVE=0, so the tests play
 ## the path the player's game plays. Measured 22.09. (phase instrument, 2 seeds, 57
 ## activations): the GDScript movement planner owned 76 % of the AI decision time,
@@ -12662,32 +12662,21 @@ func _deploy_ring_spot(ms: Array, pts: Array, comp: Array, idx: int, blocked: Ca
 ## D6a: which deployment distance gate a placement breaks, "" when none. `models`, `enemy` and
 ## `friends` are [{"pos": Vector2, "radius": float}] (world metres), `markers` [Vector2]. Distances
 ## are base edge to base edge; a marker is a point. `friends` empty = the side's FIRST unit, which is
-## free of the friend gate (R12a).
+## free of the friend gate (R12a). The rules core judges it (`NmlCore.deploy_gate_break`); this asks and words the answer.
 static func gate_violation(gates: Dictionary, models: Array, enemy: Array, friends: Array, markers: Array) -> String:
-	var gap: float = float(gates.get("min_from_enemy_in", 0.0))
-	if gap > 0.0:
-		for m in models:
-			for e in enemy:
-				if _gate_edge_gap(m, e) <= gap * INCHES_TO_METERS:
-					return "must be more than %s\" from enemy units" % _gate_in(gap)
-	var near: float = float(gates.get("min_from_marker_in", 0.0))
-	if near > 0.0:
-		for m in models:
-			for mk in markers:
-				if (m["pos"] as Vector2).distance_to(mk as Vector2) - float(m["radius"]) <= near * INCHES_TO_METERS:
-					return "must be more than %s\" from the objective" % _gate_in(near)
-	var reach: float = float(gates.get("max_from_friend_in", 0.0))
-	if reach > 0.0 and not friends.is_empty():
-		for m in models:
-			for f in friends:
-				if _gate_edge_gap(m, f) <= reach * INCHES_TO_METERS:
-					return ""
-		return "must be within %s\" of a friendly unit" % _gate_in(reach)
+	var base := func(b: Dictionary) -> Array: return [(b["pos"] as Vector2).x, (b["pos"] as Vector2).y, float(b["radius"])]
+	var q := {"unit": models.map(base), "enemies": enemy.map(base), "friends": friends.map(base),
+		"markers": markers.map(func(p: Vector2) -> Array: return [p.x, p.y]), "gates": gates}
+	var why: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("deploy_gate_break", JSON.stringify(q))
+	var limit := _gate_in(float(why.get("limit_in", 0.0)))
+	match str(why.get("kind", "")):
+		"enemy":
+			return "must be more than %s\" from enemy units" % limit
+		"marker":
+			return "must be more than %s\" from the objective" % limit
+		"friend":
+			return "must be within %s\" of a friendly unit" % limit
 	return ""
-
-
-static func _gate_edge_gap(a: Dictionary, b: Dictionary) -> float:
-	return (a["pos"] as Vector2).distance_to(b["pos"] as Vector2) - float(a["radius"]) - float(b["radius"])
 
 
 static func _gate_in(v: float) -> String:

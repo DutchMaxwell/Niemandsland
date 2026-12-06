@@ -805,6 +805,37 @@ pub struct Occupied {
     pub radius: f64,
 }
 
+/// Which distance gate a placed unit breaks (`gate_break`), with the gate's inches.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GateBreak {
+    FromEnemy(f64),
+    FromMarker(f64),
+    FromFriend(f64),
+}
+
+/// A mission's distance gates for a unit a player placed (Attack & Defend phases, mission reserve arrivals), in
+/// inches, 0 = no such gate: more than `min_from_enemy_in` from every enemy base and `min_from_marker_in` from every
+/// objective marker, base edge to base edge (a marker is a point); within `max_from_friend_in` of a friendly base when
+/// one stands. The first broken gate in that order, or `None`.
+pub fn gate_break(
+    unit: &[Occupied], min_from_enemy_in: f64, min_from_marker_in: f64, max_from_friend_in: f64,
+    enemies: &[Occupied], markers: &[(f64, f64)], friends: &[Occupied],
+) -> Option<GateBreak> {
+    let gap = |a: &Occupied, p: (f64, f64), r: f64| (a.pos.0 - p.0).hypot(a.pos.1 - p.1) - a.radius - r;
+    let m = |inches: f64| inches * crate::IN2M;
+    if min_from_enemy_in > 0.0 && unit.iter().any(|u| enemies.iter().any(|e| gap(u, e.pos, e.radius) <= m(min_from_enemy_in))) {
+        return Some(GateBreak::FromEnemy(min_from_enemy_in));
+    }
+    if min_from_marker_in > 0.0 && unit.iter().any(|u| markers.iter().any(|&p| gap(u, p, 0.0) <= m(min_from_marker_in))) {
+        return Some(GateBreak::FromMarker(min_from_marker_in));
+    }
+    let near = |u: &Occupied| friends.iter().any(|f| gap(u, f.pos, f.radius) <= m(max_from_friend_in));
+    if max_from_friend_in > 0.0 && !friends.is_empty() && !unit.iter().any(near) {
+        return Some(GateBreak::FromFriend(max_from_friend_in));
+    }
+    None
+}
+
 /// `AiDeployment.section_rect` (ai_deployment.gd:47-49): the zone's third-strip
 /// for section 1-3; `w` divides in f64, the Rect2 ctor narrows.
 pub fn section_rect(zone: &Rect, section: i64) -> Rect {

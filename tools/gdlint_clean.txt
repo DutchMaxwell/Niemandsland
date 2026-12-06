@@ -73,7 +73,6 @@ test/arrangement_spacing_test.gd
 test/asset_download_manager_test.gd
 test/autosave_controller_test.gd
 test/battle_sim_cast_boost_test.gd
-test/battle_sim_core_wanted_test.gd
 test/battle_sim_join_scope_test.gd
 test/battle_sim_spacing_test.gd
 test/battlefield_stains_test.gd

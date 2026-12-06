@@ -81,7 +81,7 @@ func test_the_texts_say_what_is_off_and_what_still_works() -> void:
 	assert_str(CoreLoadNotice.ENGINE_OFF_LINE).contains("NACHTMAHR")
 	assert_str(CoreLoadNotice.ENGINE_OFF_LINE).contains("Automatic")
 	assert_str(CoreLoadNotice.ENGINE_OFF_LINE).contains("Manual play only")
-	assert_str(CoreLoadNotice.TEXT).contains("Manual play still works")
+	assert_str(CoreLoadNotice.TEXT).contains("cannot start")   # the start refuses without the core (core_required_test.gd)
 	# The MP driver and a support log match this mark; the wording after it may change, the mark may not.
 	assert_str(CoreLoadNotice.boot_line(false)).contains("NmlCore NOT loaded")
 
