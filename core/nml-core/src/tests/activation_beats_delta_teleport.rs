@@ -195,4 +195,12 @@ fn intent_teleport_moves_joined_chain_emits_line_and_refuses_building() {
     let bad = Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: false, teleport: Some([f64::NAN, 0.0]) };
     let seams = Seams { rules_epoch: CURRENT_RULES_EPOCH, tray_exact: true, ..Seams::default() };
     assert!(matches!(step_activation(&statics, &st, "a", &Terrain::default(), seams, &[Input::Begin, bad], true), ActStep::Refused { index: 1, .. }));
+
+    // A non-acting unit that already had teleport_used=true before this activation must not report teleport_used=true in delta.
+    let mut prior = st.clone();
+    prior.teleport_used[2] = true;
+    let shoot_b = Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false, teleport: None };
+    let (shot_after, _, _) = run_done(&statics, &prior, &board(false), vec![Input::Begin, shoot_b]);
+    let b_delta = delta_of(&prior, &shot_after);
+    assert!(b_delta.iter().all(|d| d.key != "b" || !d.teleport_used), "non-acting unit keeps prior latch without firing delta teleport_used: {b_delta:?}");
 }
