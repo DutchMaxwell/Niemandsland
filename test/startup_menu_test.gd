@@ -230,26 +230,22 @@ func test_grassland_card_hands_main_a_table_biome_id() -> void:
 	assert_str(setup.biome).is_equal("temperate_grassland")
 	assert_bool(preload("res://scripts/table.gd").BIOMES.has(setup.biome)).is_true()
 
-func test_core_missing_dialog_shows_the_notice_and_frees_itself() -> void:
+## The error screen's card (the refusal itself: test/core_required_test.gd): the player's paragraph, the developer's
+## paragraph under it, one Quit button and no way past it.
+func test_core_missing_dialog_shows_the_notice_with_quit_only() -> void:
 	var card: Variant = _menu._show_core_missing_dialog()
 	assert_bool(card is PromptCard).override_failure_message("the core notice is not a prompt card").is_true()
 	if card is not PromptCard:
 		return
 	assert_bool(card.get_parent() == _menu).is_true()
 	assert_str(card.title).is_equal(CoreLoadNotice.TITLE)
-	assert_str(card.ok_button.text).is_equal("OK")
+	assert_str(card.ok_button.text).is_equal(CoreLoadNotice.QUIT)
 	assert_object(card.cancel_button).is_null()
-	var words := _label_texts(card).filter(func(t: String) -> bool: return CoreLoadNotice.TEXT.contains(t))
-	assert_str(" ".join(words)).is_equal(CoreLoadNotice.TEXT)   # the same words, in two paragraphs
+	var texts := _label_texts(card)
+	assert_bool(texts.has(CoreLoadNotice.TEXT)).is_true()
+	assert_bool(texts.has(CoreLoadNotice.DEV_TEXT)).is_true()   # its own paragraph
 	card.ok_button.pressed.emit()
-	await get_tree().create_timer(0.45).timeout  # the card fades out first
-	assert_bool(not is_instance_valid(card) or card.is_queued_for_deletion()).is_true()
-
-func test_core_missing_warning_stays_silent_outside_the_live_scene() -> void:
-	var before := _menu.get_children().filter(func(n: Node) -> bool: return n is AcceptDialog or n is PromptCard).size()
-	_menu._maybe_warn_core_missing()
-	var after := _menu.get_children().filter(func(n: Node) -> bool: return n is AcceptDialog or n is PromptCard).size()
-	assert_int(after).is_equal(before)
+	assert_bool(await card.answer()).is_true()
 
 ## The report card: the saved path in a mono well, "Open folder" beside OK (sheet 08; red on main: one text with the path).
 func test_the_report_card_shows_the_path_in_a_well_with_an_open_folder_action() -> void:
