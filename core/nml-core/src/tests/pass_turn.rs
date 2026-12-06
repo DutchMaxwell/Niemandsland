@@ -2,7 +2,6 @@
 //! `e2e_arena_pass_turn_test.gd`, test 1) on `four_unit_line`, re-seated as one carrier against three.
 
 use super::*;
-use crate::acts::CURRENT_RULES_EPOCH;
 use crate::state::{Profiles, Roster};
 use std::rc::Rc;
 
@@ -32,7 +31,7 @@ fn at(epoch: u32) -> Seams {
 #[test]
 fn an_outnumbered_threatened_carrier_passes_and_says_the_tables_line() {
     let (statics, mut st) = one_against_three();
-    let pass = pass_choice(&statics, &st, 2, at(PENDING_EPOCH_DELAYED_ACTION)).expect("the carrier must pass");
+    let pass = pass_choice(&statics, &st, 2, at(EPOCH_114_DELAYED_ACTION)).expect("the carrier must pass");
     assert_eq!(pass, DelayedPass { unit: 0, opponent_left: 3, own_left: 1 });
     let line = apply_pass(&statics, &mut st, &pass);
     assert_eq!(
@@ -47,23 +46,22 @@ fn an_outnumbered_threatened_carrier_passes_and_says_the_tables_line() {
 #[test]
 fn below_the_epoch_nobody_passes() {
     let (statics, st) = one_against_three();
-    assert_eq!(pass_choice(&statics, &st, 2, at(CURRENT_RULES_EPOCH)), None);
-    assert_eq!(pass_choice(&statics, &st, 2, at(PENDING_EPOCH_DELAYED_ACTION - 1)), None);
+    assert_eq!(pass_choice(&statics, &st, 2, at(crate::acts::EPOCH_113_ZONE_LAYOUT)), None);
 }
 
 #[test]
 fn once_per_round_binds_the_carrier_and_a_new_round_frees_it() {
     let (statics, mut st) = one_against_three();
-    let pass = pass_choice(&statics, &st, 2, at(PENDING_EPOCH_DELAYED_ACTION)).unwrap();
+    let pass = pass_choice(&statics, &st, 2, at(EPOCH_114_DELAYED_ACTION)).unwrap();
     apply_pass(&statics, &mut st, &pass);
-    assert_eq!(pass_choice(&statics, &st, 2, at(PENDING_EPOCH_DELAYED_ACTION)), None);
+    assert_eq!(pass_choice(&statics, &st, 2, at(EPOCH_114_DELAYED_ACTION)), None);
     st.round = 2;
-    assert!(pass_choice(&statics, &st, 2, at(PENDING_EPOCH_DELAYED_ACTION)).is_some());
+    assert!(pass_choice(&statics, &st, 2, at(EPOCH_114_DELAYED_ACTION)).is_some());
 }
 
 #[test]
 fn no_surplus_no_threat_or_no_carrier_activates_normally() {
-    let e = at(PENDING_EPOCH_DELAYED_ACTION);
+    let e = at(EPOCH_114_DELAYED_ACTION);
     // equal counts: 2 against 2 is not "more"
     let (statics, mut st) = one_against_three();
     st.player = vec![2, 2, 1, 1];
@@ -97,7 +95,7 @@ fn a_joined_hero_brings_the_rule_to_its_host() {
         list: vec![st.profiles.list[0].clone(), st.profiles.list[1].clone(), st.profiles.list[1].clone()],
         index: Default::default(),
     });
-    let e = Seams { hero_attach: true, ..at(PENDING_EPOCH_DELAYED_ACTION) };
+    let e = Seams { hero_attach: true, ..at(EPOCH_114_DELAYED_ACTION) };
     let pass = pass_choice(&statics, &st, 2, e).expect("the hero's rule reaches its host");
     assert_eq!(pass, DelayedPass { unit: 0, opponent_left: 2, own_left: 1 });
 }
