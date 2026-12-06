@@ -354,7 +354,7 @@ static func _is_hero(u: Dictionary) -> bool:
 
 
 ## Once per game, log every special rule present on any unit that the combat math does not model, so field
-## tests and the review app SHOW the gaps instead of hiding them (M2/M3 backlog driver). Deduped by name.
+## tests SHOW the gaps instead of hiding them (M2/M3 backlog driver). Deduped by name.
 static func _log_unmodeled_rules(units: Array, log_lines: Array) -> void:
 	if log_lines == null:
 		return
@@ -746,7 +746,7 @@ static func _target_descriptor(e: Dictionary, dist: float, terrain: Dictionary) 
 
 ## Regeneration / Medic (GF Advanced Rules v3.5.1, p.13): a unit that has the rule rolls one die per wound
 ## it would take; each 5+ ignores that wound. Returns the wounds that actually land. Records a "regen" trace
-## roll per die so the review app shows the medic working. Units without the rule take full wounds.
+## roll per die. Units without the rule take full wounds.
 static func _apply_regeneration(unit: Dictionary, wounds: int, rng: RandomNumberGenerator,
 		log_lines: Array, rolls: Array = []) -> int:
 	if wounds <= 0 or not _has_regeneration(unit):
