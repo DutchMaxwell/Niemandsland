@@ -140,10 +140,11 @@ fn input_of(v: &Variant) -> Option<Input> {
         "cast" => Input::Cast(cast_of(&d)?),
         // meleefix: `{"t": "consolidate", "unit", "planner", "task", "marker", "lane", "spread", "runners"}`; `unit` is required.
         "consolidate" => Input::Consolidate(consolidate_of(&d)?),
-        // D-PAR3 14a: `{"t": "paid", "start", "dangerous", "beats"}`, each absent = false.
+        // D-PAR3 14a: `{"t": "paid", "start", "dangerous", "beats", "surprise"}`, each absent = false; `surprise` absent = `start`.
         "paid" => {
             let on = |k: &str| field(k).is_some_and(|v| plain::flag(&v));
-            Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats") }
+            let surprise = field("surprise").map_or(on("start"), |v| plain::flag(&v));
+            Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), surprise }
         }
         _ => return None,
     })

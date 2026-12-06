@@ -46,8 +46,9 @@ pub enum Input {
     Consolidate(ConsolidatePlan),
     /// D-PAR3 14a: what the table already resolved this activation before it captured the core's board, so the core does
     /// not resolve it again: `start` = the activation-start triggers (Reanimation, Surprise Attack), `dangerous` = the move's
-    /// Dangerous terrain test, `beats` = the pre-attack phase. Only directly after `Begin`.
-    Paid { start: bool, dangerous: bool, beats: bool },
+    /// Dangerous terrain test, `beats` = the pre-attack phase. Only directly after `Begin`. `surprise` = the Surprise Attack burst
+    /// alone (the start's other trigger): the seams read an absent key as `start`, so an old transcript reads as it always did.
+    Paid { start: bool, dangerous: bool, beats: bool, surprise: bool },
     /// The activation start alone, only directly after `Begin` and followed only by `Faces` and `Choice`: the core resolves
     /// Reanimation on the fed faces and stops (`step_activation`). Surprise Attack and the start's latch clears ride the action.
     Start,
@@ -717,12 +718,12 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
         return start_alone(statics, state, unit, terrain, seams, t);
     }
     // D-PAR3 14a/14b: `order_check` keeps a `Paid` at index 1; the start and the beats ride the tray, the Dangerous test the seams.
-    // `Input::Casts`: the table paid the start and the Dangerous test; the tray stops after the cast slot, before the beats.
+    // `Input::Casts`: the table paid the start (including Surprise Attack) and the Dangerous test; the tray stops after the cast slot, before the beats.
     let casts_alone = t.get(1) == Some(&Input::Casts);
-    let (paid_start, paid_dangerous, paid_beats) = match t.get(1) {
-        Some(Input::Paid { start, dangerous, beats }) => (*start, *dangerous, *beats),
-        Some(Input::Casts) => (true, true, false),
-        _ => (false, false, false),
+    let (paid_start, paid_dangerous, paid_beats, paid_surprise) = match t.get(1) {
+        Some(Input::Paid { start, dangerous, beats, surprise }) => (*start, *dangerous, *beats, *surprise),
+        Some(Input::Casts) => (true, true, false, true),
+        _ => (false, false, false, false),
     };
     let casts: Vec<CastInput> = t.iter().filter_map(|x| if let Input::Cast(c) = x { Some(c.clone()) } else { None }).collect();
     if paid_beats && !casts.is_empty() {
@@ -876,7 +877,7 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
             if let Some((p, trails)) = placed.clone() {
                 tray.place(p, trails);
             }
-            tray.pay(paid_start, paid_beats);
+            tray.pay(paid_start, paid_beats, paid_surprise);
             tray.stop_after_casts(casts_alone);
             tray.hold_step(no_step);
             for (_, id, answer) in &wound {
@@ -1768,6 +1769,43 @@ mod tests {
         let against = if auto_at[0] == st.positions[2][0] { "slot:0,slot:0,slot:0,slot:1" } else { "slot:1,slot:1,slot:1,slot:0" };
         let (at, wounds, lines) = survivor(alloc(&st, &statics, Some(against)));
         assert_ne!(at, auto_at, "the answer, not the automatic order, decides who survives");
+        assert_eq!((at.len(), wounds), (1, vec![2]));
+        assert!(lines.iter().any(|l| l.rule == "wound_alloc" && l.text == "b: the owner allocates 4 wounds"), "{lines:?}");
+    }
+
+    /// D-PAR1: the Surprise Attack burst's wounds are the target owner's to place, as the volley's are. "a" bursts 4 dice at the
+    /// activation start (`paid {start, surprise: false}`) and holds with no shot; 4 hits, every save fails. Offered unanswered, the
+    /// core asks `wound_alloc:a:b:surprise` of "b" after the saves; answered, the wounds land on the named slots (the automatic
+    /// order spares the other model). RED: land the burst by the core's casualty order alone -> no ask, the answer changes nothing.
+    #[test]
+    fn the_surprise_burst_asks_its_target_owner_for_the_wound_allocation() {
+        const ID: &str = "wound_alloc:a:b:surprise";
+        let (st, mut statics) = mixed_line();
+        statics[0].surprise_attack = Some(crate::unit::SurpriseAttackSpec { dice: 4, range_in: 60.0, trigger: 2, ap: 1, needs_los: false });
+        let burst = |choice: Option<&str>| {
+            let mut t = vec![Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: false }, intent(HOLD, None)];
+            t.extend(choice.map(|o| Input::Choice { id: ID.into(), option: o.into() }));
+            loop {
+                match step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) {
+                    ActStep::NeedRoll { faces, kind, .. } => t.push(Faces(vec![if kind == "defense" { 1 } else { 6 }; faces])),
+                    other => return other,
+                }
+                assert!(t.len() < 12, "{t:?}");
+            }
+        };
+        match burst(Some("")) {
+            ActStep::NeedChoice { id, options, owner, .. } => assert_eq!((id.as_str(), owner.as_str(), options.len()), (ID, "b", 2)),
+            other => panic!("expected the burst's NeedChoice, got {other:?}"),
+        }
+        let survivor = |step: ActStep| match step {
+            ActStep::Done { state, lines, .. } => (state.positions[2].clone(), state.wounds[2].clone(), lines),
+            other => panic!("expected Done, got {other:?}"),
+        };
+        let (auto_at, auto_wounds, _) = survivor(burst(None));
+        assert_eq!((auto_at.len(), auto_wounds.iter().sum::<i64>()), (1, 2), "fixture: the burst kills one model, wounds the other");
+        let against = if auto_at[0] == st.positions[2][0] { "slot:0,slot:0,slot:0,slot:1" } else { "slot:1,slot:1,slot:1,slot:0" };
+        let (at, wounds, lines) = survivor(burst(Some(against)));
+        assert_ne!(at, auto_at, "the owner's answer, not the core's order, decides who survives the burst");
         assert_eq!((at.len(), wounds), (1, vec![2]));
         assert!(lines.iter().any(|l| l.rule == "wound_alloc" && l.text == "b: the owner allocates 4 wounds"), "{lines:?}");
     }
@@ -4616,8 +4654,8 @@ mod tests {
         refused(&[Input::Casts], 0, "the activation was not started");
         refused(&[Begin, intent(HOLD, None), Input::Casts], 2, "the activation's casts alone are asked right after the start");
         refused(&[Begin, Input::Casts, Input::Casts], 2, "the activation's casts alone are asked right after the start");
-        refused(&[Begin, Input::Paid { start: true, dangerous: true, beats: false }, Input::Casts], 2, "the activation's casts alone are asked right after the start");
-        refused(&[Begin, Input::Casts, Input::Paid { start: true, dangerous: true, beats: false }], 2, "what the table paid is said right after the start");
+        refused(&[Begin, Input::Paid { start: true, dangerous: true, beats: false, surprise: true }, Input::Casts], 2, "the activation's casts alone are asked right after the start");
+        refused(&[Begin, Input::Casts, Input::Paid { start: true, dangerous: true, beats: false, surprise: true }], 2, "what the table paid is said right after the start");
         refused(&[Begin, Input::Casts, intent(HOLD, None)], 2, only);
         refused(&[Begin, Input::Casts, placed(vec![])], 2, only);
         refused(&[Begin, Input::Casts, Cancel], 2, only);

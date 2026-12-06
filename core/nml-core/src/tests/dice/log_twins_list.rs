@@ -87,7 +87,6 @@ const UNTWINNED: &[(&str, &str, &str)] = &[
     ("sim.rs", r#"Spell Drain: {} loses {} spell tokens"#, "other"),
     ("sim.rs", r#"Spell Drain: {} passes the Morale test, no token"#, "other"),
     ("sim.rs", r#"Surge: {} against {} — granted by {}, once"#, "other"),
-    ("sim.rs", r#"Surprise Attack: {owner} strikes unawares — {suc"#, "other"),
     ("sim.rs", r#"Terrain: {} climbs onto terrain (+{:.1}\" of its"#, "other"),
     ("sim.rs", r#"Terrain: {} climbs onto terrain (+{:.1}\" of its"#, "other"),
     ("sim.rs", r#"Who Can Strike: {line}"#, "twin"),

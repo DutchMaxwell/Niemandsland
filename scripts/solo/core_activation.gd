@@ -146,11 +146,26 @@ static func on_move_path(main, gu: GameUnit) -> bool:
 ## so every step runs at the game's rules epoch, not at epoch 0.
 static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) -> int:
 	var sc: SoloController = main.solo_controller
-	var core: Object = sc._core_node_ready() if sc != null else null
-	if core == null:
+	if sc == null:
 		return 0
-	var round_no: int = main.opr_army_manager.current_round
-	var state := BattleSim.capture(main.opr_army_manager, sc.objectives_provider, sc.objective_owner_of, round_no,
+	var stamp := Callable()
+	if at_start != null:
+		stamp = func(plain: Dictionary) -> void:
+			_put_on_start_spots(main, plain, at_start)
+	var h := capture_sc(sc, stamp, viewer)
+	if ai and h != 0:   # the AI activation's own board (main's activation start): the shadow's capture of the same moment must not replace it
+		_once_seen = {"h": h, "mods": _once_sigs(main)}   # what the core's board holds of the table's once-records (`land_late_once_records`)
+	return h
+
+
+## `capture` from the controller alone (its army manager is main's `opr_army_manager`): the move door's board (B1).
+## `stamp` may edit the plain form before the core reads it. 0 without a core or when the header is refused.
+static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1) -> int:
+	var core: Object = sc._core_node_ready()
+	if core == null or sc.army_manager == null:
+		return 0
+	var round_no: int = sc.army_manager.current_round
+	var state := BattleSim.capture(sc.army_manager, sc.objectives_provider, sc.objective_owner_of, round_no,
 		maxi(sc.game_rounds, round_no), sc.majority_in_cover, sc._has_los, sc.terrain_type_at,
 		int(sc.ai_slot) if viewer < 0 else viewer)
 	if not sc._core_header_done:
@@ -163,15 +178,12 @@ static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) 
 	else:
 		sc._core_refresh_terrain()
 	var plain := BattleSim.state_to_plain(state)
-	if at_start != null:
-		_put_on_start_spots(main, plain, at_start)
+	if stamp.is_valid():
+		stamp.call(plain)
 	AiActRecorder._stamp_gate_reads(state, plain)
 	_stamp_spent_ignore_feats(state, plain)
 	_stamp_step_ledger(state, plain, sc)
-	var h := int(core.capture_plain(plain))
-	if ai:   # the AI activation's own board (main's activation start): the shadow's capture of the same moment must not replace it
-		_once_seen = {"h": h, "mods": _once_sigs(main)}   # what the core's board holds of the table's once-records (`land_late_once_records`)
-	return h
+	return int(core.capture_plain(plain))
 
 
 ## C-10: the table's round stamps and latches `_ledger_of` does not carry, the table property each is read from (the State name where
@@ -271,7 +283,8 @@ const METERS_TO_INCHES := 39.3701
 ## groups join it with their own index) is probed unseen - the core opens it only where a group's landing has a real
 ## choice, and a probe nothing reached asks nothing. An empty answer means "no probe", i.e. the automatic pick.
 static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
-	var ids: Array = interference_probes(transcript) + cast_wound_probes(main, transcript)
+	var ids: Array = interference_probes(transcript) + surprise_alloc_probes(main, unit, transcript) \
+		+ cast_wound_probes(main, transcript)
 	if not any_choice_enabled():
 		return ids
 	for i in range(transcript.size() - 1, -1, -1):
@@ -308,6 +321,28 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 				and int((target as GameUnit).unit_properties.get("spot_markers", 0)) > 0:
 			ids.append("spot_markers:%s:%s" % [unit.unit_id, (target as GameUnit).unit_id])
 		return ids + _push_probes(main, unit)
+	return ids
+
+
+## D-PAR1: the wound allocation of the core's Surprise Attack burst (`wound_alloc:<bearer>:<target>:surprise`). The core picks the
+## burst's target itself, so each chain member whose burst is still unspent probes every living human-owned enemy, unseen like the
+## volley's: the core asks only the one its burst lands on, where the landing has a real choice (the table's #172 prompt asked
+## there). An AI-owned target keeps the automatic pick; an id the transcript already answered is not probed again.
+static func surprise_alloc_probes(main, unit: GameUnit, transcript: Array) -> Array:
+	var ids: Array = []
+	if not choice_enabled("wound_alloc"):
+		return ids
+	var held := transcript.map(func(e: Dictionary) -> String: return str(e.get("id", "")) if str(e.get("t", "")) == "choice" else "")
+	for b in [unit] + unit.get_attached_heroes():
+		if main.solo_controller == null or not main.solo_controller.surprise_attack_bearer_ready(b):
+			continue
+		var side := int((b as GameUnit).unit_properties.get("player_id", 0))
+		for u in main.opr_army_manager.game_units.values():
+			var gu := u as GameUnit
+			var id := "wound_alloc:%s:%s:surprise" % [(b as GameUnit).unit_id, gu.unit_id]
+			if gu.get_alive_count() > 0 and int(gu.unit_properties.get("player_id", 0)) != side \
+					and not main._solo_is_ai_unit(gu) and not held.has(id):
+				ids.append(id)
 	return ids
 
 
@@ -736,8 +771,9 @@ static func _shot_weapon(unit: GameUnit, lines: Array) -> String:
 
 ## CC-12b/12c: the core's cast legs as the door names them on the tray: [tray kind, leg]. `cast` is the die (tray kind attack,
 ## leg cast); every `spell_*` leg is a plain kind with leg spell (the table's own tags, main.gd `_solo_resolve_one_cast`).
-## The shadow reads the same map (`CoreShadow.CAST_KINDS`).
-const CAST_KINDS := {"cast": ["attack", "cast"], "spell_attack": ["attack", "spell"],
+## The shadow reads the same map (`CoreShadow.CAST_KINDS`). `surprise` is the Surprise Attack burst's die: the table's tray kind attack on
+## the main leg, and, like the cast legs, never the volley's (the stage and the Dangerous check skip it).
+const CAST_KINDS := {"surprise": ["attack", "main"], "cast": ["attack", "cast"], "spell_attack": ["attack", "spell"],
 	"spell_defense": ["defense", "spell"], "spell_morale": ["morale", "spell"],
 	"spell_fearless": ["fearless", "spell"], "spell_no_retreat": ["no_retreat", "spell"]}
 
@@ -1066,10 +1102,11 @@ static func _put_on_start_spots(main, plain: Dictionary, gu: GameUnit) -> void:
 		plain["units"][key]["positions"] = BattleSim._plain_vec3s(at)
 
 
-## D-PAR3 15b: a Surprise Attack bearer's burst fires after the capture (main.gd's activation body): the table pays the whole
-## pre-volley part and the volley goes through the recapture (`recapture_due`).
-static func _surprise_chain(unit: GameUnit) -> bool:
-	return ([unit] + unit.get_attached_heroes()).any(func(u) -> bool: return u is GameUnit and (u as GameUnit).has_special_rule("Surprise Attack"))
+## A chain member whose once-per-game Surprise Attack burst is still unspent. An activation the core takes leaves that burst to the
+## core's one call (main.gd sets `report["core_surprise"]`, `ai_transcript` sends `paid {surprise: false}`): the core fires it at the
+## activation start, from the board captured before the move ("the first time this unit is activated", D-PAR1).
+static func surprise_due(main, unit: GameUnit) -> bool:
+	return ([unit] + unit.get_attached_heroes()).any(func(u) -> bool: return main.solo_controller.surprise_attack_bearer_ready(u))
 
 
 ## D-PAR3 15b: the table paid the activation's start, Dangerous test, casts and beats (`takes_ai_activation` said no) and the
@@ -1082,7 +1119,7 @@ static func takes_ai_activation(main, unit: GameUnit, report: Dictionary) -> boo
 	var casts: Array = report.get("casts", [])
 	var takes: bool = main._solo_core_ai_h != 0 and main.dice_roller_control != null and is_plain(unit) \
 		and takes_action(unit, int(report.get("action", -1)), not casts.is_empty()) \
-		and (casts.is_empty() or (cast_door_enabled() and cast_chain_clear(unit))) and not _surprise_chain(unit)
+		and (casts.is_empty() or (cast_door_enabled() and cast_chain_clear(unit)))
 	if takes and moves_through(unit) and not main.solo_controller.last_move_paths.is_empty() \
 			and not crossed_plain(main, unit, chords_of(main.solo_controller.last_move_paths)):
 		report["through_refused"] = true   # P4.D-37c: the decision is made once, here; `run_ai` honours it after the table struck
@@ -1210,6 +1247,12 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 	# guard applies only with the switch OFF; the guard and the switch go together (P4.D-27).
 	var chooser: Array = [] if choice_enabled("wound_alloc") else parts.filter(
 		func(p: Dictionary) -> bool: return p["target"] != null and main._solo_wound_choice_matters(p["target"], 1))
+	if not choice_enabled("wound_alloc") and report.has("core_surprise") and chooser.is_empty():
+		var side := int(unit.unit_properties.get("player_id", 0))
+		for u in main.opr_army_manager.game_units.values():
+			if int((u as GameUnit).unit_properties.get("player_id", 0)) != side and main._solo_wound_choice_matters(u, 1):
+				chooser.append({"target": u})
+				break
 	var cast_chooser: GameUnit = _cast_wound_chooser(main, report) if cast_taken else null
 	if not chooser.is_empty() or cast_chooser != null:
 		var who: GameUnit = chooser[0]["target"] if not chooser.is_empty() else cast_chooser
@@ -1233,7 +1276,16 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 		sts.append(st.merged({"n": 0, "open": false, "result": false, "hits": 0, "landed": 0, "announce": [], "first": false, "test": false,
 			"before": main._solo_combined_alive(p["target"])}, true))
 	var at := [0]   # the group being shown
+	# The core's Surprise Attack burst opens the call (`core_surprise`): its die never reaches here (`CAST_KINDS`), and its saves and
+	# morale, which come before any Dangerous or attack die, are neither the Dangerous test nor the volley's.
+	var burst := [report.has("core_surprise")]
 	var beat := func(ev: String, a: Dictionary, faces: Array) -> void:
+		if burst[0] and (ev == "throw" or ev == "thrown") and not (ev == "throw" and str(a.get("kind", "")) in ["attack", "dangerous"]):
+			return
+		if burst[0]:   # the burst landed: each volley's losses count from here
+			burst[0] = false
+			for i in sts.size():
+				sts[i]["before"] = main._solo_combined_alive(parts[i]["target"]) if parts[i]["target"] != null else 0
 		if ev == "throw" and st["first"]:
 			st["first"] = false
 			st["test"] = int(a["count"]) == dice and int(a["target"]) == DANGEROUS_TARGET
@@ -1398,8 +1450,10 @@ static func ai_transcript(main, unit: GameUnit, report: Dictionary, target: Game
 		intent["split"] = split
 	# D-PAR3 15a: every AI board is captured after the table's activation start (`begin_activation`): the core skips its own.
 	var paid := bool(report.get("core_paid", false))   # D-PAR3 15b: the table paid the test, casts and beats too
-	return [{"t": "begin"}] + ([{"t": "paid", "start": true, "dangerous": paid, "beats": paid}] if start_paid_input else []) \
-		+ [{"t": "placed", "positions": at, "trails": trails}, intent]
+	var paid_entry := {"t": "paid", "start": true, "dangerous": paid, "beats": paid}
+	if report.has("core_surprise"):
+		paid_entry["surprise"] = false   # the body left the Surprise Attack burst to this call (absent = `start`)
+	return [{"t": "begin"}] + ([paid_entry] if start_paid_input else []) + [{"t": "placed", "positions": at, "trails": trails}, intent]
 
 
 ## CC-13a / one-core-cast K1: the switch `NML_ONE_CORE_CAST` (default ON; "0" / "off" turns it off, the A/B lever until the AI
@@ -1423,12 +1477,14 @@ const CAST_BEAT_PRIMITIVES := ["Mend", "Breath Attack", "Utility Buff", "Mind Co
 	"Precision Target", "Precision Spotter", "Reckless Piercing", "Storm Attack", "Teleport"]
 
 
-## CC-13a: the cast predicate: no member of the unit's chain (the unit and its joined heroes) carries a `CAST_BEAT_PRIMITIVES` rule.
+## CC-13a: the cast predicate: no member of the unit's chain (the unit and its joined heroes) carries a `CAST_BEAT_PRIMITIVES` rule,
+## or Surprise Attack (its primitive is Infiltrate, so it goes by its name): the burst's throws open the core's call before the cast
+## leg, and `drive` would close that leg before the casts. A casting bearer stays on the table until task 3.5 of one-core-beats.
 static func cast_chain_clear(unit: GameUnit) -> bool:
-	if CoreSlice.carries(unit, CAST_BEAT_PRIMITIVES):
+	if CoreSlice.carries(unit, CAST_BEAT_PRIMITIVES) or unit.has_special_rule("Surprise Attack"):
 		return false
 	for hero in unit.get_attached_heroes():
-		if hero != null and CoreSlice.carries(hero, CAST_BEAT_PRIMITIVES):
+		if hero != null and (CoreSlice.carries(hero, CAST_BEAT_PRIMITIVES) or hero.has_special_rule("Surprise Attack")):
 			return false
 	return true
 
@@ -3077,6 +3133,111 @@ static func _land_core_moves(main, gu: GameUnit, r: Dictionary, what: String) ->
 			if Vector2(now.x - (was[i] as Vector3).x, now.z - (was[i] as Vector3).z).length() > 0.0005:
 				moves.append({"model": alive[i], "path": [was[i], now], "radius_m": SoloController.model_base_radius_m(alive[i])})
 	return moves
+
+
+## one-core-move B1, the move door: one automatic move of `unit` - `kind` CAP_CHARGE on `target`, else a plain move toward
+## `goal` (an Advance, a Rush, a move away, a consolidation, a separation, Hit & Run) within `band_in` inches - solved by the
+## core on the board as it stands (`NmlCore.unit_move`) and checked by its legality checker. Landed with the table's own
+## writer (`_apply_model_positions`, which broadcasts it); fills the controller's move facts, its rules-must-log notes and
+## one `move` decision. Returns the core's answer plus "dangerous" (models that take the p.12 test); `ok` false = nothing
+## landed and the caller holds the unit.
+const KIND_SEPARATION := 5   # NmlCore.unit_move: the charger's 1" back-off after a melee (movecall.rs SEPARATION)
+
+
+static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vector3, target: GameUnit, band_in: float) -> Dictionary:
+	var h := capture_sc(sc, func(plain: Dictionary) -> void:   # the table's lateral-escape budget of this round
+		plain["sidestep_budget"] = {"round": sc._current_round(), "used": SoloController.SIDESTEP_BUDGET_PER_ROUND - sc._sidestep_budget})
+	if h == 0:
+		return {"ok": false, "reason": "the core could not read the board"}
+	var core: Object = sc._core_node_ready()
+	var r: Dictionary = core.unit_move(h, unit.unit_id, kind, goal, target.unit_id if target != null else "", band_in,
+		MovementPlanner.fast_planner, MovementPlanner.fast_planner_guard, AiActRecorder.rules_epoch)
+	core.release(h)
+	if not bool(r.get("ok", false)):
+		return r
+	var alive := {}
+	for member in [unit] + unit.get_attached_heroes():
+		alive[(member as GameUnit).unit_id] = (member as GameUnit).get_alive_models()
+	var models: Array = []
+	var ends: Array = []
+	for i in (r["model_ids"] as Array).size():
+		var id := str(r["model_ids"][i]).rsplit(":", true, 1)
+		models.append((alive.get(id[0], []) as Array)[int(id[1])])
+		ends.append(r["units"][id[0]][int(id[1])])
+	var was: Array = sc._positions_of(models)
+	var n: Dictionary = r["notes"]
+	var moved := range(models.size()).any(func(i: int) -> bool: return (ends[i] - was[i]).length() > 0.0005)
+	r["dangerous"] = int(n["dangerous_models"]) if moved else 0
+	sc.last_flow_order = []
+	sc.last_move_paths = []
+	if not moved:   # the table's early-out: no state write, no broadcast, no test
+		return r
+	sc._apply_model_positions(models, ends, Array(r["heights"]))
+	for i in models.size():
+		sc.last_move_paths.append({"model": models[i], "path": Array(r["trails"][i]), "end": ends[i],
+			"radius_m": SoloController.model_base_radius_m(models[i])})
+	sc.last_move_budget_in = float(r["budget_in"])
+	sc.last_move_climb_in = float(r["climb_in"])
+	sc.last_dangerous_dice = int(n["dangerous_dice"])
+	sc.last_dangerous_unstable_unit = unit if int(r["dangerous"]) > 0 and bool(n["unstable"]) else null
+	if bool(r["sidestep_spent"]):
+		sc._sidestep_budget -= 1
+	if n.has("stall_toll"):
+		sc.last_move_toll_note = "%s: crossing DANGEROUS ground - expected toll %.1f wounds %s cap %.1f" % [unit.get_name(),
+			float(n["stall_toll"]), "<" if float(n["stall_toll"]) < float(n["stall_cap"]) else ">=", float(n["stall_cap"])]
+	sc.board_clamp_notes.append_array(move_notes(unit.get_name(), n, float(r["budget_in"])))
+	var data := {"band_in": band_in, "budget_in": r["budget_in"], "arc_in": r["arc_in"], "achieved_in": r["arc_in"],
+		"dangerous_models": r["dangerous"], "door": "core",
+		"goal_gap_in": MoveIntent.distance_inches(MoveIntent.anchor_of(was), goal)}
+	if int(r["dangerous"]) > 0:
+		data["dangerous_why"] = dangerous_why(n)
+	data.merge(sc._move_extra, true)
+	sc._move_extra = {}
+	sc.record_decision({"kind": "move", "unit": unit.get_name(), "candidates": [], "chosen": "", "why": "core move door",
+		"rule": "%s move bands, difficult 6\" cap; the rules core's move" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
+		"data": data})
+	return r
+
+
+## The rules-must-log lines of a core move (`NmlCore.unit_move` "notes"), worded as the table's executor words them.
+static func move_notes(who: String, n: Dictionary, band_in: float) -> Array:
+	var out: Array = []
+	var count := func(k: String) -> String: return "%d model%s" % [int(n[k]), "" if int(n[k]) == 1 else "s"]
+	if int(n["flier_cut"]) > 0:
+		out.append("%s: %s stop short of a container or wall (Flying: may move through terrain, but may not end a move on it)" % [who, count.call("flier_cut")])
+	if n.has("detour") and float(n["detour"]["shift_in"]) != 0.0:
+		var shift := float(n["detour"]["shift_in"])
+		out.append("%s sidesteps %s (%.1f\" %s)" % [who, "Unstable ruins" if bool(n["detour"]["ruins"]) else "Dangerous ground",
+			absf(shift), "right" if shift > 0.0 else "left"])
+	elif n.has("detour"):
+		out.append("%s stops short of %s (%.1f\" of %.1f\", expected toll %.1f wounds)" % [who, "Unstable ruins" if bool(n["detour"]["ruins"])
+			else "Dangerous ground", float(n["detour"]["reach_in"]), float(n["detour"]["of_in"]), float(n["detour"]["toll"])])
+	if int(n["charge_cut"]) > 0:
+		out.append("%s: %s stop at the %.0f\" charge band (Charge: move up to the band, or as close as possible)" % [who, count.call("charge_cut"), band_in])
+	if bool(n["charge_torn"]):
+		out.append("%s: out of Unit Coherency after the charge (Coherency: or as close as possible)" % who)
+	if int(n["wall_kept"]) > 0:
+		out.append("%s: %s stay on their own side of a wall (Charge: no moving through walls; Unit Coherency waits)" % [who, count.call("wall_kept")])
+	if int(n["container_cut"]) > 0:
+		out.append("%s: %s stop short of a container or wall (Terrain height: a base may not end its move on a container or its wall; Unit Coherency waits)" % [who, count.call("container_cut")])
+	return out
+
+
+## Why a core move takes the Dangerous test (`dangerous_why` of the move record, the table's wording).
+static func dangerous_why(n: Dictionary) -> String:
+	var parts: Array = []
+	if bool(n["goal_in_danger"]):
+		parts.append("goal inside DANGEROUS ground")
+	if bool(n["goal_in_unstable"]):
+		parts.append("goal inside an Unstable ruin")
+	if bool(n["stall_through"]):
+		parts.append("stall through-plan (toll %.1f, cap %.1f)" % [float(n.get("stall_toll", float(n["dangerous_dice"]) / 6.0)),
+			float(n.get("stall_cap", 1.0))])
+	if int(n["stood"]) > 0:
+		parts.append("stood in/at the field edge at start")
+	if bool(n["debuff"]):
+		parts.append("carries the Dangerous Terrain rule")
+	return "; ".join(parts) if not parts.is_empty() else "route crossed despite avoidance"
 
 
 ## The "Place for me" button of `gu`'s fall lock: the core places the others; the lock lifts at the next End.

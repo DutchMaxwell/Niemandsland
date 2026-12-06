@@ -36,7 +36,7 @@
     "Unstoppable when Shooting Aura": "same probe",
     "Unwieldy Debuff": "same probe",
     "Enhanced Knightborn": "A label gap (which of Knightborn / Enhanced Knightborn names the roll group) is no refusal reason under the parity ruling D-PAR1; probe core_deny_lift_3e_test.gd: 16 AI volleys door against table at 14 and 6 in, dice and rule state equal, the core names the rule",
-    "Surprise Attack": "D-PAR3 15b: a Surprise Attack chain is never core_takes - the table pays the start burst, the Dangerous test, the casts and the beats, and the volley goes to the core on a recapture with paid {start, dangerous, beats}; probe core_ledger_lift_door_test.gd (16 real AI activations door on against off: taken, the core ran, the burst named, no seed differs)",
+    "Surprise Attack": "one-core-beats 3.4: the core takes a Surprise Attack chain and fires the burst in its one call, at the activation start (paid {surprise: false}); a refused call pays it on the table from the route start, and a charging or casting bearer stays on the table; the target owner places the burst's wounds (wound_alloc:<bearer>:<target>:surprise, D-PAR1); probes core_surprise_door_test.gd, core_surprise_alloc_door_test.gd and core_ledger_lift_door_test.gd (16 real AI activations door on against off: taken, the core ran, the burst named, no seed differs)",
     "Protection Feat": "The already-used line is the core's tray line, the spend line is said once by the door's `_land_feats` as before; probe core_protection_feat_lift_test.gd, 16 AI volleys door against table, fresh and spent: dice and rule state equal, each line said once by the core"
   },
   "groups": {
