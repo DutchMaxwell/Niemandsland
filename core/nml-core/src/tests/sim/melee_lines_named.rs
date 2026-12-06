@@ -10,12 +10,15 @@ use super::melee_landing_gaps::{exact_seams, two_unit_melee};
         Tray::supplied(faces)
     }
 
+    /// The lines the door hears and the dice the strike asked (count, target, faces).
+    type Struck = (Vec<String>, Vec<(i64, i64, Vec<u8>)>);
+
     /// The charger "Att" (3 models) strikes "Def" (5 models) on a charge from 7"; the lines the door hears and the dice it asked.
-    fn strike(tune: impl FnOnce(&mut [UnitStatic], &mut State), planted: Vec<Vec<u8>>) -> (Vec<String>, Vec<(i64, i64, Vec<u8>)>) {
+    fn strike(tune: impl FnOnce(&mut [UnitStatic], &mut State), planted: Vec<Vec<u8>>) -> Struck {
         strike_from(7.0, tune, planted)
     }
 
-    fn strike_from(from_in: f64, tune: impl FnOnce(&mut [UnitStatic], &mut State), planted: Vec<Vec<u8>>) -> (Vec<String>, Vec<(i64, i64, Vec<u8>)>) {
+    fn strike_from(from_in: f64, tune: impl FnOnce(&mut [UnitStatic], &mut State), planted: Vec<Vec<u8>>) -> Struck {
         let (mut statics, mut st) = two_unit_melee(3, 5, 1);
         tune(&mut statics, &mut st);
         let mut tray = tray_with(planted);
