@@ -20,7 +20,8 @@ func before_test() -> void:
 	SoloHarness.start(_main)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	SoloHarness.instant(_main)
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	# Core gates Bravery Aura keeping +1 on cause-named tests at EPOCH_75_TABLE_FIXES.
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_75_TABLE_FIXES
 
 
 func after_test() -> void:

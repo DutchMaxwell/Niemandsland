@@ -46,7 +46,7 @@ func _seize_with(secret: String, side: int) -> GameUnit:
 		SoloController.mission_markers[0]["carried_by"] = ""
 	var u := E2EBoot.make_unit(_main, side, "Seizer", [Vector3.ZERO])
 	_main.opr_army_manager.game_units[u.unit_id] = u
-	_main._solo_auto_seize()
+	RoundHarness.book_round_end(_main)
 	return u
 
 
