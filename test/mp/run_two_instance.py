@@ -330,6 +330,7 @@ class Run:
         self.feat_marks = False  # MP1: once-per-game Feat latches reach both tables and survive a guest rejoin
         self.one_core = False  # one-core P3 step 54: the activation digest check, its mismatch and the correction
         self.game_system = False  # game-system switch step 5: the table's system is host-owned and reaches a late joiner
+        self.roll_off = False  # one-core-deploy/roll-off: the guest presses, the host rolls through the core, both show it
         self.generated_board = ""  # GEN-12: "match" / "plant" - a host's generated board reaches a joining guest (or is refused)
         self.proxy: StallProxy | None = None
         self.proxies: dict[str, StallProxy] = {}
@@ -578,6 +579,9 @@ class Run:
             return
         if self.game_system:
             self.game_system_scenario()
+            return
+        if self.roll_off:
+            self.roll_off_scenario()
             return
         if self.generated_board:
             self.generated_board_scenario()
@@ -1190,6 +1194,28 @@ class Run:
         )
         print("[mp2] PASS game-system (host-owned, live push, late-joiner push)")
 
+    def roll_off_scenario(self) -> None:
+        """one-core-deploy/roll-off: the guest presses "Roll off"; the host rolls through the rules core and sends the one
+        result; both tables show the same dice and the same winner, and a second press (the host's) changes nothing."""
+        self.command("guest", "roll_off")
+        states = self.wait_condition(
+            "both tables applied one roll-off",
+            lambda s: all(v.get("roll_off") for v in s.values()),
+            diagnostic=lambda s: "roll_off: " + repr({r: s[r].get("roll_off") for r in s}),
+        )
+        host, guest = states["host"]["roll_off"], states["guest"]["roll_off"]
+        keys = ("p1", "p2", "winner", "ties")
+        if any(host.get(k) != guest.get(k) for k in keys):
+            raise HarnessFailure(f"the tables hold different roll-offs: host {host}, guest {guest}")
+        if host["winner"] != (1 if host["p1"] > host["p2"] else 2) or host["p1"] == host["p2"]:
+            raise HarnessFailure(f"the roll-off names the wrong winner: {host}")
+        self.command("host", "roll_off")
+        time.sleep(2.0)
+        again = self.states()
+        if any(again[r].get("roll_off") != states[r]["roll_off"] for r in ("host", "guest")):
+            raise HarnessFailure("a second press rolled again: " + repr({r: again[r].get("roll_off") for r in again}))
+        print(f"[mp2] PASS roll-off (host P1 {host['p1']} - P2 {host['p2']}, P{host['winner']} on both tables)")
+
     def generated_board_scenario(self) -> None:
         """GEN-12: the host lays a generated board (Tiefwerk, seed GEN_BOARD_SEED) through the release door; a guest that
         joins afterwards gets it through the join state (the save's table block). Both peers must name the same board
@@ -1607,6 +1633,11 @@ def parse_args() -> argparse.Namespace:
         help="Red run of the one-core push re-place phase: the defender's answer leaves this many inches off its drag.",
     )
     parser.add_argument(
+        "--roll-off-only",
+        action="store_true",
+        help="Run only the roll-off scenario: the guest presses, the host rolls through the core, both tables agree.",
+    )
+    parser.add_argument(
         "--game-system-only",
         action="store_true",
         help="Run only the game-system switch step 5 scenario: the host-owned table system, a guest's push ignored.",
@@ -1653,7 +1684,8 @@ def main() -> int:
                  silence: str = "", outage: bool = False, link_cut: bool = False,
                  rejoin_race: bool = False, guest_owed_cut: bool = False,
                  guest_answers_during_cut: bool = False, feat_marks: bool = False,
-                 one_core: bool = False, game_system: bool = False, generated_board: str = "") -> list[dict]:
+                 one_core: bool = False, game_system: bool = False, generated_board: str = "",
+                 roll_off: bool = False) -> list[dict]:
         run_dir.mkdir(parents=True, exist_ok=False)
         run = Run(args, run_dir)
         run.rules_online = rules_online
@@ -1667,6 +1699,7 @@ def main() -> int:
         run.feat_marks = feat_marks
         run.one_core = one_core
         run.game_system = game_system
+        run.roll_off = roll_off
         run.generated_board = generated_board
         try:
             print(f"[mp2] run {run_dir.name}: {run_dir}")
@@ -1701,6 +1734,10 @@ def main() -> int:
         if args.game_system_only:
             run_once(root / "game-system-01", False, None, game_system=True)
             print("[mp2] RESULT PASS: game system")
+            return 0
+        if args.roll_off_only:
+            run_once(root / "roll-off-01", False, None, roll_off=True)
+            print("[mp2] RESULT PASS: roll-off")
             return 0
         if args.generated_board_only:
             run_once(root / f"generated-board-{args.generated_board_only}", False, None, generated_board=args.generated_board_only)
@@ -1746,6 +1783,7 @@ def main() -> int:
         run_once(root / "silence-host-outage", False, None, silence="host", outage=True)
         run_once(root / "feat-marks-01", False, None, feat_marks=True)
         run_once(root / "game-system-01", False, None, game_system=True)
+        run_once(root / "roll-off-01", False, None, roll_off=True)
         run_once(root / "generated-board-01", False, None, generated_board="match")
         run_once(root / "generated-board-fallback-01", False, None, generated_board="fallback")
         if args.include_one_core:

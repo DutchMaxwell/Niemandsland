@@ -107,3 +107,35 @@ func test_a_new_deployment_rolls_off_again() -> void:
 	h.wire.reset()
 	h.wire.press()
 	assert_int(h.applied.size()).is_equal(2)
+
+
+## The roll-offs of 100 recorded arena games (`pregame_roll_off.json`, dumped by tools/pregame_dump.gd off the real
+## harness, which seeds the game stream with the game seed before the roll-off): the core rolls every one of them again,
+## die for die, and names the same winner. The switch to the core changes no recorded game.
+func test_the_core_rolls_the_recorded_games_roll_offs_unchanged() -> void:
+	var games: Array = JSON.parse_string(FileAccess.get_file_as_string("res://core/nml-core/tests/fixtures/pregame_roll_off.json"))
+	assert_int(games.size()).is_equal(100)
+	var tied := 0
+	for g: Dictionary in games:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = int(g["seed"])
+		var r := DeploymentRollOff.core_roll(rng)
+		var want: Array = (g["attempts"] as Array).map(func(p: Array) -> Array: return [int(p[0]), int(p[1])])
+		assert_array(r["attempts"]).override_failure_message("seed %d: dice" % int(g["seed"])).is_equal(want)
+		assert_int(int(r["winner"])).override_failure_message("seed %d: winner" % int(g["seed"])).is_equal(int(g["opener"]))
+		tied += 1 if want.size() > 1 else 0
+	assert_int(tied).override_failure_message("no recorded roll-off tied: the tie path is untested").is_greater(0)
+
+
+## The caller's stream goes on after the core's last die exactly where the table's own dice left it, so every later
+## draw of the game (deploy seeds, objective placement) is unchanged.
+func test_the_stream_goes_on_where_the_tables_own_dice_left_it() -> void:
+	for s in 200:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = s
+		var n: int = (DeploymentRollOff.core_roll(rng)["attempts"] as Array).size()
+		var ref := RandomNumberGenerator.new()
+		ref.seed = s
+		for _d in 2 * n:
+			ref.randi_range(1, 6)
+		assert_int(rng.randi()).override_failure_message("seed %d" % s).is_equal(ref.randi())
