@@ -4,7 +4,7 @@ use crate::{actcall, plain};
 use godot::prelude::*;
 use nml_core::logline::LogLine;
 use nml_core::mission::vp_of;
-use nml_core::round::RoundWords;
+use nml_core::round::{MoraleArgs, MoraleStep, RoundWords};
 use nml_core::state::State;
 
 /// `{"labels": {player id: label}, "cite": String, "placed_by": {unit key: rule}}`. An absent key reads empty; a key of
@@ -46,5 +46,42 @@ pub fn begin_of(opener: i64, lines: &[LogLine]) -> VarDictionary {
 pub fn refused(reason: &str) -> VarDictionary {
     let mut d = VarDictionary::new();
     d.set("refused", reason);
+    d
+}
+
+pub fn morale_refused(reason: &str) -> VarDictionary {
+    let mut d = VarDictionary::new();
+    d.set("step", "refused"); d.set("reason", reason); d
+}
+
+pub fn morale_args_of(opts: &VarDictionary) -> (MoraleArgs, Option<u32>) {
+    let flag = |k: &str, def: bool| opts.get(k).map_or(def, |v| plain::flag(&v));
+    let opt_f = |k: &str| opts.get(k).map(|v| plain::num(&v)).filter(|&x| x >= 0.0);
+    let cause = opts.get("cause").map(|v| plain::text(&v)).filter(|s| !s.is_empty());
+    let epoch = opts.get("rules_epoch").and_then(|v| u32::try_from(plain::int(&v)).ok());
+    (MoraleArgs {
+        melee: flag("melee", false), charged_by_enemy: !flag("own_charge", false), cause,
+        over_in: opt_f("over_in"), charge_from_in: opt_f("charge_from_in"), use_hero: flag("use_hero", true),
+    }, epoch)
+}
+
+pub fn supplied_of(arr: &VarArray) -> Vec<Vec<u8>> {
+    arr.iter_shared().map(|g| plain::any_array(&g).iter_shared().map(|f| plain::int(&f).clamp(0, 6) as u8).collect()).collect()
+}
+
+pub fn morale_step_of(step: MoraleStep) -> VarDictionary {
+    let mut d = VarDictionary::new();
+    match step {
+        MoraleStep::NeedRoll { index, faces, kind, count, target, owner, skip_great_banner, lines } => {
+            d.set("step", "need_roll"); d.set("index", index as i64); d.set("faces", faces as i64);
+            d.set("kind", kind); d.set("count", count); d.set("target", target);
+            d.set("owner", owner.as_str()); d.set("skip_great_banner", skip_great_banner); d.set("lines", &actcall::lines_of(&lines));
+        }
+        MoraleStep::Done { outcome, self_wounds, already_shaken, skip_great_banner, lines } => {
+            d.set("step", "done"); d.set("outcome", outcome); d.set("self_wounds", self_wounds);
+            d.set("already_shaken", already_shaken); d.set("skip_great_banner", skip_great_banner); d.set("lines", &actcall::lines_of(&lines));
+        }
+        MoraleStep::Refused(reason) => return morale_refused(&reason),
+    }
     d
 }

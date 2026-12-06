@@ -526,6 +526,20 @@ impl NmlCore {
         out
     }
 
+    /// Standalone morale test step on handle `h` (`nml_core::round::step_morale`).
+    #[func]
+    fn step_morale(&mut self, h: i64, unit: GString, opts: VarDictionary, supplied: VarArray) -> VarDictionary {
+        let Some(i) = self.index(h) else { return roundcall::morale_refused("unknown handle") };
+        let (args, ep) = roundcall::morale_args_of(&opts);
+        let mut seams = self.seams_for_step();
+        if let Some(rules_epoch) = ep {
+            seams.rules_epoch = rules_epoch;
+        }
+        let faces = roundcall::supplied_of(&supplied);
+        let slot = self.slab[i].as_ref().unwrap();
+        roundcall::morale_step_of(nml_core::round::step_morale(&slot.statics, &slot.cap.state, &unit.to_string(), &args, seams, &faces))
+    }
+
     /// `AiMissionEval.score(state, player[, reply_threat])` ai_mission_eval.gd:344.
     /// `rich` = the leaf that prices the reply threat first (ai_planner.gd:508-510).
     #[func]
