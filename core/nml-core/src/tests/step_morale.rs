@@ -84,3 +84,54 @@ fn step_morale_handles_fearless_and_no_retreat() {
         other => panic!("expected No Retreat pass Done, got {other:?}"),
     }
 }
+
+#[test]
+fn step_morale_reads_lone_hero_shaken_when_host_is_dead_from_epoch_94() {
+    let mut st = crate::sim::tests::four_unit_line();
+    st.player = vec![1, 1, 2, 2];
+    st.alive[0] = 0;
+    st.wounds[0].clear();
+    st.positions[0].clear();
+    let statics = static_of(4, 4, false, false);
+    // At EPOCH_94+: stale dead-host Shaken flag does not auto-fail an unshaken lone hero.
+    st.shaken[0] = true;
+    st.shaken[1] = false;
+    assert!(matches!(step_morale(&statics, &st, "a", &MoraleArgs::default(), seams(), &[]), MoraleStep::NeedRoll { kind: "morale", .. }));
+    // When the lone hero itself is Shaken, it auto-fails even if the dead host flag is clear.
+    st.shaken[0] = false;
+    st.shaken[1] = true;
+    assert!(matches!(step_morale(&statics, &st, "a", &MoraleArgs::default(), seams(), &[]), MoraleStep::Done { already_shaken: true, .. }));
+    // Below EPOCH_94: dead-host Shaken still auto-fails.
+    st.shaken[0] = true;
+    st.shaken[1] = false;
+    let pre94 = Seams { rules_epoch: crate::acts::EPOCH_73_V36, ..seams() };
+    assert!(matches!(step_morale(&statics, &st, "a", &MoraleArgs::default(), pre94, &[]), MoraleStep::Done { already_shaken: true, .. }));
+}
+
+#[test]
+fn step_morale_drops_banner_and_great_banner_on_named_cause() {
+    let mut st = crate::sim::tests::four_unit_line();
+    st.player = vec![1, 1, 2, 2];
+    st.alive[0] = 4;
+    st.morale_bonus[0] = 1;
+    st.buffs[0].push(crate::mods::LiveMod {
+        hit_mod: 0, casting_mod: 0, morale_mod: 1, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0,
+        range_in: 0, grants_rule: std::rc::Rc::from(""), scope: std::rc::Rc::from(""),
+        attackers: false, once: true, name: std::rc::Rc::from("Great Banner"),
+    });
+    let statics = static_of(4, 4, false, false);
+    // Without a cause, both +1 Banner and +1 Great Banner apply (Q4 -> target 2+).
+    match step_morale(&statics, &st, "a", &MoraleArgs::default(), seams(), &[]) {
+        MoraleStep::NeedRoll { target, skip_great_banner, .. } => assert_eq!((target, skip_great_banner), (2, false)),
+        other => panic!("expected NeedRoll without cause, got {other:?}"),
+    }
+    // With a non-shooting/melee cause at EPOCH_73+, both drop (target stays 4+, skip_great_banner = true).
+    let cause_args = MoraleArgs { cause: Some("Spell Drain".into()), ..Default::default() };
+    match step_morale(&statics, &st, "a", &cause_args, seams(), &[]) {
+        MoraleStep::NeedRoll { target, skip_great_banner, lines, .. } => {
+            assert_eq!((target, skip_great_banner), (4, true));
+            assert!(lines.iter().any(|l| l.text.contains("Great Banner:") && l.text.contains("Spell Drain")));
+        }
+        other => panic!("expected NeedRoll with cause, got {other:?}"),
+    }
+}

@@ -535,7 +535,7 @@ impl NmlCore {
         if let Some(rules_epoch) = ep {
             seams.rules_epoch = rules_epoch;
         }
-        let faces = roundcall::supplied_of(&supplied);
+        let Ok(faces) = roundcall::supplied_of(&supplied) else { return roundcall::morale_refused("supplied dice faces must be in 1..=6") };
         let slot = self.slab[i].as_ref().unwrap();
         roundcall::morale_step_of(nml_core::round::step_morale(&slot.statics, &slot.cap.state, &unit.to_string(), &args, seams, &faces))
     }

@@ -65,8 +65,11 @@ pub fn morale_args_of(opts: &VarDictionary) -> (MoraleArgs, Option<u32>) {
     }, epoch)
 }
 
-pub fn supplied_of(arr: &VarArray) -> Vec<Vec<u8>> {
-    arr.iter_shared().map(|g| plain::any_array(&g).iter_shared().map(|f| plain::int(&f).clamp(0, 6) as u8).collect()).collect()
+pub fn supplied_of(arr: &VarArray) -> Result<Vec<Vec<u8>>, &'static str> {
+    arr.iter_shared().map(|g| plain::any_array(&g).iter_shared().map(|f| {
+        let v = plain::int(&f);
+        (1..=6).contains(&v).then_some(v as u8).ok_or("supplied dice faces must be in 1..=6")
+    }).collect()).collect()
 }
 
 pub fn morale_step_of(step: MoraleStep) -> VarDictionary {

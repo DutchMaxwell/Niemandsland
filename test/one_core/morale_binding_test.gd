@@ -33,7 +33,9 @@ func _capture(units: Dictionary) -> int:
 	army.game_units = units
 	var state := BattleSim.capture(army, Callable(), Callable(), 2, 4)
 	assert_bool(bool(_core.set_game_header(AiActRecorder._header_line(state, Callable())))).is_true()
-	return int(_core.capture_plain(BattleSim.state_to_plain(state)))
+	var plain := BattleSim.state_to_plain(state)
+	AiActRecorder._stamp_gate_reads(state, plain)
+	return int(_core.capture_plain(plain))
 
 
 func test_step_morale_resolves_pass_shaken_rout_and_autofail() -> void:
@@ -51,6 +53,31 @@ func test_step_morale_resolves_pass_shaken_rout_and_autofail() -> void:
 	assert_str(str(r_rout["outcome"])).is_equal("routed")
 	var r_shaken: Dictionary = _core.step_morale(_h, "squad", {"melee": false}, [[2]])
 	assert_str(str(r_shaken["outcome"])).is_equal("shaken")
+	_core.release(_h)
+
+	# Already-Shaken auto-fail (shooting -> shaken, melee at half strength -> routed).
+	u.is_shaken = true
+	_h = _capture({"squad": u})
+	var rs_shoot: Dictionary = _core.step_morale(_h, "squad", {"melee": false}, [])
+	assert_str(str(rs_shoot["step"])).is_equal("done")
+	assert_bool(bool(rs_shoot["already_shaken"])).is_true()
+	assert_str(str(rs_shoot["outcome"])).is_equal("shaken")
+	var rs_melee: Dictionary = _core.step_morale(_h, "squad", {"melee": true}, [])
+	assert_bool(bool(rs_melee["already_shaken"])).is_true()
+	assert_str(str(rs_melee["outcome"])).is_equal("routed")
+	_core.release(_h)
+
+	# Cause-dropped Banner & Great Banner at EPOCH_73+: plain test gets bonus, named cause drops it.
+	var b := _unit(1, 0.0, "banner", 4, 4, ["Banner"])
+	b.unit_properties["spell_records"] = [{"spell": "Great Banner", "duration": "once", "scope": "", "morale_mod": 1}]
+	_h = _capture({"banner": b})
+	var rb_plain: Dictionary = _core.step_morale(_h, "banner", {"melee": false, "cause": ""}, [])
+	assert_int(int(rb_plain["target"])).is_equal(2)
+	assert_bool(bool(rb_plain["skip_great_banner"])).is_false()
+	var rb_cause: Dictionary = _core.step_morale(_h, "banner", {"melee": false, "cause": "Spell Drain"}, [])
+	assert_int(int(rb_cause["target"])).is_equal(4)
+	assert_bool(bool(rb_cause["skip_great_banner"])).is_true()
+	assert_str(str(_core.step_morale(_h, "banner", {}, [[7]])["step"])).is_equal("refused")
 	_core.release(_h)
 	assert_int(int(_core.live_handles())).is_equal(0)
 

@@ -135,7 +135,7 @@ pub enum MoraleStep {
 /// Run one step of the core morale resolver on `state` for roster key `key` with `supplied` dice groups.
 pub fn step_morale(statics: &[UnitStatic], state: &State, key: &str, args: &MoraleArgs, seams: Seams, supplied: &[Vec<u8>]) -> MoraleStep {
     let Some(i) = state.roster.keys.iter().position(|k| k == key) else { return MoraleStep::Refused("unknown unit".into()) };
-    let skip_gb = args.cause.is_some() && crate::acts::rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
+    let skip_gb = crate::sim::skip_great_banner(args.cause.as_deref(), seams.rules_epoch);
     match step_with(supplied, |tray| {
         let (mut st, mut shot) = (state.clone(), ShootResult::default());
         (crate::sim::tray_morale_step(&mut st, statics, i, args, true, seams, tray, &mut shot), shot)
