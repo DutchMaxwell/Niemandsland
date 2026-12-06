@@ -1817,6 +1817,7 @@ mod spot_markers_choice;
 mod versatile_choice;
 mod no_step;
 mod paid_input;
+mod start_only;
 mod step_lines;
 mod hit_and_run_score;
 mod immobile;
