@@ -466,8 +466,8 @@ const DECISION_LOG_CAP := 200
 ##   BASIC (veteran, coord ≥ COORD_THRESHOLD): every close-role unit is driven.
 ##   MINIMAL (rekrut, coord < COORD_THRESHOLD): ONLY big monsters get a standing order — the rest act
 ##           locally (re-pick nearest each round = rekrut's characteristic idle-prone weakness).
-## Only consulted under a difficulty (arena / graded human-vs-AI); the default null-AI and the SoloSim oracle
-## never enter it, so their planned decisions stay byte-identical. Every assignment is a reasoning record.
+## Only consulted under a difficulty (arena / graded human-vs-AI); the default null-AI never enters it,
+## so its planned decisions stay byte-identical. Every assignment is a reasoning record.
 enum CmdRole { CLOSE_AND_FIGHT, RANGED_LINE, FLANK, CASTER, AIRCRAFT }
 const CMD_ROLE_NAMES := ["close-and-fight", "ranged line", "flanker", "caster", "aircraft"]
 const COMMANDER_FULL_COORD := 0.9   # coordination at/above which the commander drives EVERY close-role unit
@@ -2356,7 +2356,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	# NOT dragged off it toward a marker it cannot seize this move — it holds and shoots (the Stage-3 firepower
 	# fix). Standing order, re-validated (continue while the shot holds, abort with a reason when it does not).
 	# Runs before the position solver / flank hooks so a held shot short-circuits any repositioning. Charges,
-	# the final round, and the null-AI / SoloSim path (diff2 == null) are untouched — byte-identical there.
+	# the final round, and the null-AI path (diff2 == null) are untouched — byte-identical there.
 	var ranged_hold := _commander_ranged_hold(unit, target_unit, weapons, action, int(dec["toward"]),
 		float(shoot_range), enemy_dist, ctx, diff2, rush)
 	if not ranged_hold.is_empty():
@@ -2368,7 +2368,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	# the naive single-destination pick for GRADED games (arena + graded human-vs-AI). It generalises the
 	# Wave-1 flank/anchor/yield single-hooks to EVERY archetype and BOTH channels (enemy + objective); when
 	# it overrides the plan the Wave-1 single-hooks below are skipped (their behaviour is subsumed). The
-	# default null-AI path and the SoloSim oracle never enter it (byte-identical). Charges/holds untouched.
+	# default null-AI path never enters it (byte-identical). Charges/holds untouched.
 	var solver_goal := NO_OBJECTIVE
 	var solver_used := false
 	# STEP-6 PLANNER HOOK (NML-995, plan D6): the 1-ply mission planner overrides the whole tree
@@ -3256,7 +3256,7 @@ func _shoot_ev_now(unit: GameUnit, target: GameUnit, dist_in: float) -> float:
 ## close-and-fight role return a PERSISTENT target (kept across rounds) in place of the momentary nearest,
 ## so a melee/monster keeps closing on ONE enemy instead of flip-chasing. Records the order (every unit is
 ## assigned — Killzone: no structural idle). Returns `default_target` unchanged when no difficulty is
-## configured (null-AI / SoloSim — byte-identical) or when the role is not driven at this grade's scope.
+## configured (null-AI — byte-identical) or when the role is not driven at this grade's scope.
 func _commander_apply(unit: GameUnit, default_target: GameUnit) -> GameUnit:
 	var diff := active_difficulty()
 	if diff == null:
@@ -3507,7 +3507,7 @@ static func lane_within_two_moves(enemy_dist: float, shoot_range: float, rush_in
 ## FULL (kriegsherr/albtraum) holds whenever the marker is not seizable with THIS move (not obj_in_advance);
 ## BASIC (veteran) holds only when it is out of even a Rush (not obj_in_rush) — weaker discipline; NONE
 ## (rekrut) never. Never overrides a CHARGE (melee-connects stays) and NEVER touches the FINAL round (markers
-## are all that scores then — decisiveness/urgency win). Empty return ⇒ no override (null-AI/SoloSim: diff==null).
+## are all that scores then — decisiveness/urgency win). Empty return ⇒ no override (null-AI: diff==null).
 ## Returns {} to leave the plan, or {"why": ...} to force HOLD + shoot toward the enemy.
 func _commander_ranged_hold(unit: GameUnit, target: GameUnit, weapons: Array, action: int,
 		toward: int, shoot_range: float, enemy_dist: float, ctx: Dictionary, diff: SoloDifficulty,
@@ -3822,14 +3822,14 @@ func _flank_goal(unit: GameUnit, target: GameUnit, range_in: float, advance_in: 
 
 ## Whether the joint move×target position pipeline is live for THIS activation: only when a difficulty is
 ## configured (arena / a graded human-vs-AI solo game) AND the geometry callables are wired. The default
-## null-AI path and the SoloSim fairness oracle never enter here, so both stay byte-identical (§ the
+## null-AI path never enters here, so it stays byte-identical (§ the
 ## opts-pattern discipline). Headless unit tests without injected LOS also fall through untouched.
 func _position_solver_active() -> bool:
 	return active_difficulty() != null and (los_checker.is_valid() or unit_los_checker.is_valid())
 
 
 ## Whether THIS activation routes through the 1-ply mission planner (NML-995, plan D6). Only the
-## PLANNER_V0 preset sets the flag — null-AI, NACHTMAHR and the SoloSim oracle never enter (the
+## PLANNER_V0 preset sets the flag — null-AI and NACHTMAHR never enter (the
 ## check is the only new code on their paths, so they stay byte-identical).
 func _planner_active() -> bool:
 	var diff := active_difficulty()
@@ -8137,8 +8137,8 @@ func _plan_positions(unit: GameUnit, models: Array, positions: Array, delta: Vec
 		# Fine, base-radius-inflated avoidance so the routed BASE EDGE clears the terrain too.
 		opts["avoid_fine"] = _avoid_fine_cells_in(mpos, mdelta, board_in, off, own_r_m, avoid_difficult, avoid_dangerous, board_y_in, avoid_unstable)
 	# Unified-solver inputs (real-game path only): the presence of "radii" selects the C-space / Theta* /
-	# funnel + unified-constraint-solver pipeline inside plan_unit_step. SoloSim never sets it, so its
-	# steer+A* path and the mirror-fairness oracle stay byte-identical. radii = per-model base radius (inches)
+	# funnel + unified-constraint-solver pipeline inside plan_unit_step. Without it the
+	# steer+A* path stays byte-identical. radii = per-model base radius (inches)
 	# for the anti-overlap constraint; forbid_cells = the fine (1") no-rest terrain set (Impassable +
 	# Dangerous) the solver keeps every model out of. Every move runs the solver (no rigid fast-return here)
 	# so even a straight slide can never park a model inside forbidden terrain.
@@ -9219,7 +9219,7 @@ func _nearest_uncontrolled_objective(from: Vector3, activating_unit: GameUnit = 
 	var arr: Array = objs
 	# NML-210 ROUND PLANNER (NACHTMAHR): the greedy per-unit pick below is replaced by the round's
 	# GLOBAL assignment — the unit goes to ITS promised marker (lane-spread for pairs), a planned
-	# fighter gets none. The null-difficulty path (SoloSim fairness oracle) never enters and keeps
+	# fighter gets none. The null-difficulty path never enters and keeps
 	# the official greedy byte-identically.
 	if activating_unit != null and active_difficulty() != null:
 		var tasks := _plan_for_round()
@@ -10116,7 +10116,7 @@ func filter_limited(unit: GameUnit, profiles: Array) -> Array:
 	return out
 
 
-## OPR "Determine Attacks" (mirrors SoloSim._effective_attacks): only living models' weapons count, so scale
+## OPR "Determine Attacks": only living models' weapons count, so scale
 ## a weapon group's attacks by alive/max. Pure — used by the real combat path to stop dead models attacking.
 static func effective_attacks(base_attacks: int, alive: int, max_models: int) -> int:
 	if max_models <= 0:
@@ -10863,7 +10863,7 @@ static func presentation_start_positions(move_paths: Array) -> Array:
 	return out
 
 
-## OPR objective control at ROUND END (Solo & Co-Op v3.5.0 p.6, mirrors SoloSim._seize_objectives): a marker
+## OPR objective control at ROUND END (Solo & Co-Op v3.5.0 p.6): a marker
 ## is seized by the ONE player with a non-Shaken unit model within 3"; models of two (or more) players within
 ## 3" contest it → neutral (0); nobody near → the owner PERSISTS. Shaken units can neither seize nor contest.
 ## Pure + deterministic (goal 003 P2 — the auto-seize the manual radial pick can still override).
@@ -11124,7 +11124,7 @@ func striking_models_for(member: GameUnit, enemy: GameUnit) -> int:
 	return n
 
 
-## OPR "Who Can Strike" (GF Advanced Rules v3.5.1 p.9, mirrors SoloSim._striking_models): count the striker's
+## OPR "Who Can Strike" (GF Advanced Rules v3.5.1 p.9): count the striker's
 ## alive models within 2" (base contact folded in) of ANY enemy model. World positions in METRES. Falls back
 ## to the whole living set when either side has no positions (a focused test). The REAL-GAME path uses the
 ## base-edge striking_models_for above (round 7, finding 3); this centre-space form remains for the sim and
