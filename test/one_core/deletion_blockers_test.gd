@@ -6,6 +6,7 @@ extends GdUnitTestSuite
 ##
 ## The last case proves the comparison is not blind: it plants a fault in an in-memory COPY of each source (the needle
 ## removed, or the whole function removed) and expects the checker to report exactly that blocker and its step.
+## The beats rows at the end (BEHAVIOURS) hold by what the code DOES: each runs the behaviour and reads what happened.
 
 const ACTIVATION := "res://scripts/solo/core_activation.gd"
 const SLICE := "res://scripts/solo/core_slice.gd"
@@ -205,3 +206,209 @@ func test_no_production_caller_reaches_a_table_resolver() -> void:
 	for b in BLOCKERS:
 		assert_str(String(b["name"])).override_failure_message("the retired row is still in BLOCKERS").is_not_equal(
 			"a player's Strafing bearer hands its strike to the AI resolver")
+
+
+# ---- Rows held by behaviour (the pre-attack beats family, one-core-beats) ----------------------------------------------------
+
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ParityTable := preload("res://test/parity/parity_table.gd")
+const DENY_COPY := "user://deletion_blockers_deny.json"
+## One-model plain gf units: only the rules, faction, toughness and spot differ (ParityTable._make_unit gives them an OPR kit).
+const SIDE := {"quality": 4, "defense": 4, "tough": 1, "models": 1, "z_step_in": 1.2, "game_system": "gf",
+	"faction_folder": "battle_brothers", "rules": []}
+const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []}
+
+## A search string can stay green after its fact moved (two rows of this list once did: the Auto verb's `if auto:` and the
+## guarded Breath call). These rows RUN the behaviour instead: `probe(plant)` returns {fact: bool} read off the game (battle-log lines, the
+## slice's answer), and the row holds while every fact is true. With plant = true the probe takes the behaviour away at its
+## input (the table's own once-stamps, or the deny group cut from a copy of the slice), and the facts in `planted` must then
+## read false: the planted-fault case proves each probe can see the behaviour gone. The step that removes a behaviour flips
+## its row in the same diff.
+const BEHAVIOURS: Array[Dictionary] = [
+	{"name": "the human activation door runs the table beats", "probe": "_probe_human_activation_door",
+		"retire": "one-core-beats/human-door (a human activation the core resolved runs no table beat)",
+		"planted": ["the table heals again after the End"]},
+	{"name": "deny group pre_attack_beat_twice", "probe": "_probe_beat_deny_group",
+		"retire": "one-core-beats/deny-lift (the beat names leave assets/solo/core_slice_deny.json)",
+		"planted": ["the AI door refuses a Reckless Piercing shooter by its name",
+			"the AI door refuses a Precision Shooter Buff shooter by its name"]},
+	{"name": "the human attack doors place Utility Buff and Precision Tag on the table", "probe": "_probe_attack_doors",
+		"retire": "one-core-beats/attack-doors (solo_begin_targeting / solo_begin_auto leave the beats to the core)",
+		"planted": ["solo_begin_targeting places the Courage Buff on the table",
+			"solo_begin_auto places the Precision Tag on the table"]},
+]
+
+var _runner: GdUnitSceneRunner
+var _main: Node
+var _root_before: Array
+
+
+func after_test() -> void:
+	if _main != null:
+		CoreActivation.reset_all(_main)
+		E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+	CoreActivation._env = -1
+	CoreActivation._hotseat_env = -1
+	CoreSlice.path_override = ""
+	CoreSlice.reset_cache()
+	if FileAccess.file_exists(DENY_COPY):
+		DirAccess.remove_absolute(DENY_COPY)
+	_main = null
+	_runner = null
+
+
+## "" while every fact the probe saw holds, else the sentence that names the row, its step and the first fact that moved.
+func _behaviour_check(b: Dictionary, seen: Dictionary) -> String:
+	if seen.is_empty():
+		return "blocker '%s' (retire with %s): the probe saw nothing" % [b["name"], b["retire"]]
+	for fact in seen:
+		if not bool(seen[fact]):
+			return "blocker '%s' (retire with %s): `%s` no longer holds - the behaviour moved, flip this row" % [
+				b["name"], b["retire"], fact]
+	return ""
+
+
+## The main scene as a hotseat Automatic table (two local human sides, no AI seat: a core room), cleared for one probe:
+## no unit, no session, round 1 with P1 on turn, both core switches on, the tray seeded.
+func _table() -> void:
+	if _main == null:
+		E2EBoot.arm_harness_mode()
+		_root_before = E2EBoot.root_children(get_tree())
+		_runner = scene_runner(E2EBoot.MAIN_SCENE)
+		_main = _runner.scene()
+		await _runner.simulate_frames(4)
+		_main.solo_ai_slots = {}
+		_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+		SoloHarness.instant(_main)
+		SoloHarness.controller(_main)
+	CoreActivation.reset_all(_main)
+	CoreActivation._env = 1
+	CoreActivation._hotseat_env = 1
+	for u in _main.opr_army_manager.game_units.values():
+		for m in (u as GameUnit).models:
+			(m as ModelInstance).node.queue_free()
+	_main.opr_army_manager.game_units.clear()
+	SoloHarness.fresh_hotseat_turn(_main)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 1
+	_main.seed_tray_rng(5)
+	await E2EBoot.settle(get_tree())
+
+
+func _unit(pid: int, unit_name: String, x_in: float, rules: Array, faction: String, tough := 1) -> GameUnit:
+	return ParityTable._make_unit(_main, SIDE.merged({"player": pid, "name": unit_name, "x_in": x_in, "rules": rules,
+		"faction_folder": faction, "tough": tough}, true), RIFLE)
+
+
+## The battle-log lines since entry `from` that start with `head`.
+func _said(from: int, head: String) -> int:
+	return _main.battle_log.entries().slice(from).filter(func(e: Dictionary) -> bool: return str(e["text"]).begins_with(head)).size()
+
+
+## A Mend bearer the human slice takes, beside a Tough(6) ally with 5 wounds lost (two D3 heals cannot fill it): Start, then
+## End through the radial toggle. The core's End heals (its Mend line comes before the activation line), and then
+## `_on_solo_human_activated` heals AGAIN on the table (a second Mend line after it). Plant: the table's own once-per-activation
+## stamp `mend_round`, as if the table had already healed this round.
+func _probe_human_activation_door(plant: bool) -> Dictionary:
+	await _table()
+	var healer := _unit(1, "Healer", 0.0, ["Mend"], "battle_brothers")
+	var ally := _unit(1, "Ally", 1.0, [], "battle_brothers", 6)
+	(ally.models[0] as ModelInstance).wounds_current = 1
+	_unit(2, "Foe", 30.0, [], "battle_brothers")
+	if plant:
+		healer.unit_properties["mend_round"] = _main.opr_army_manager.current_round
+	var taken: bool = CoreActivation.is_core_unit(_main, healer)
+	var from: int = _main.battle_log.entries().size()
+	var opened: bool = await E2EBoot.start_activation(_main, healer)
+	await _main.radial_menu_controller._toggle_activation({"game_unit": healer})   # End: the core resolves, then unit_activated
+	await E2EBoot.settle(get_tree(), 8)
+	var at: int = from + _main.battle_log.entries().slice(from).map(func(e: Dictionary) -> String: return str(e["text"])) \
+		.find("Healer activated by P1")
+	var before := _said(from, "Mend: Healer heals") - (_said(at, "Mend: Healer heals") if at >= from else 0)
+	return {"the core takes the Mend bearer and its End ends the activation": taken and opened and healer.is_activated and at >= from,
+		"the core's End heals once": before == 1,
+		"the table heals again after the End": at >= from and _said(at, "Mend: Healer heals") == 1}
+
+
+## An AI shooter carrying Reckless Piercing (aof) or Precision Shooter Buff (gf, a Utility Buff name no probe lifted) is
+## refused by the shipped deny slice, by the rule's name. Plant: a copy of the slice without the group.
+func _probe_beat_deny_group(plant: bool) -> Dictionary:
+	if plant:
+		var cfg: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CoreSlice.DENY_PATH))
+		(cfg["groups"] as Dictionary).erase("pre_attack_beat_twice")
+		var f := FileAccess.open(DENY_COPY, FileAccess.WRITE)
+		f.store_string(JSON.stringify(cfg))
+		f.close()
+	CoreSlice.path_override = DENY_COPY if plant else CoreSlice.DENY_PATH
+	CoreSlice.reset_cache()
+	var seen := {}
+	for c in [["aof", "daemons_of_war", "Reckless Piercing"], ["gf", "human_defense_force", "Precision Shooter Buff"]]:
+		var gu := GameUnit.new()
+		gu.unit_properties = {"special_rules": [c[2], "Tough(3)"], "game_system": c[0], "faction_folder": c[1]}
+		var w := OPRApiClient.OPRWeapon.new()
+		w.special_rules.assign(["AP(1)"])
+		var src := OPRApiClient.OPRUnit.new()
+		src.weapons.append(w)
+		gu.source_type = "opr"
+		gu.source_data = src
+		seen["the AI door refuses a %s shooter by its name" % c[2]] = CoreSlice.refusals(gu) == ["unit_rule:" + c[2]]
+	CoreSlice.path_override = ""
+	CoreSlice.reset_cache()
+	return seen
+
+
+## The two attack doors of a human unit on the core table: Shoot (`solo_begin_targeting`) for a Courage Buff bearer the core
+## takes (a lifted Utility Buff name), Advance (`solo_begin_auto`) for a Precision Tag bearer (the deny group refuses it today).
+## Each door runs the table's beat before the pick, and its line names the rule. Plant: the table's own once-stamps
+## (`utility_buff_round`, `precision_tag_used`).
+func _probe_attack_doors(plant: bool) -> Dictionary:
+	await _table()
+	var buffer := _unit(1, "Buffer", 0.0, ["Courage Buff"], "blessed_sisters")
+	_unit(1, "Friend", 2.0, [], "blessed_sisters")
+	var tagger := _unit(1, "Tagger", -3.0, ["Precision Tag"], "jackals")
+	_unit(2, "Foe", 12.0, [], "battle_brothers")
+	if plant:
+		buffer.unit_properties["utility_buff_round"] = _main.opr_army_manager.current_round
+		tagger.unit_properties["precision_tag_used"] = true
+	var seen := {"the core takes the Courage Buff bearer": CoreActivation.is_core_unit(_main, buffer)}
+	var from: int = _main.battle_log.entries().size()
+	seen["the Courage Buff bearer's activation opens"] = await E2EBoot.start_activation(_main, buffer)
+	await _main.solo_begin_targeting(buffer, false)
+	seen["solo_begin_targeting places the Courage Buff on the table"] = _said(from, "Courage Buff: Buffer") == 1
+	_main.core_activation_cancel(buffer)   # closes the pick with it
+	from = _main.battle_log.entries().size()
+	seen["the Precision Tag bearer's activation opens"] = await E2EBoot.start_activation(_main, tagger)
+	await _main.solo_begin_auto(tagger, AiDecision.Action.ADVANCE)
+	seen["solo_begin_auto places the Precision Tag on the table"] = _said(from, "Precision Tag: Tagger places") == 1
+	SoloHarness.end_targeting(_main)   # no Cancel: the table's tag is no journaled door, so the Cancel would report the board changed
+	await E2EBoot.settle(get_tree())
+	return seen
+
+
+func test_every_behaviour_blocker_still_holds(timeout := 240000) -> void:
+	for b in BEHAVIOURS:
+		var seen: Dictionary = await call(String(b["probe"]), false)
+		var verdict := _behaviour_check(b, seen)
+		assert_str(verdict).override_failure_message("%s (%s)" % [verdict, seen]).is_empty()
+
+
+## The planted-fault case of the behaviour rows: each probe with its behaviour taken away reads exactly the planted facts
+## false (the rest still true), and the checker names the row and its step.
+func test_the_checker_names_a_behaviour_blocker_whose_behaviour_is_gone(timeout := 240000) -> void:
+	for b in BEHAVIOURS:
+		var seen: Dictionary = await call(String(b["probe"]), true)
+		for fact in seen:
+			assert_bool(bool(seen[fact])).override_failure_message("'%s' planted: `%s` reads %s (%s)" % [b["name"], fact, seen[fact], seen]) \
+				.is_equal(not (b["planted"] as Array).has(fact))
+		for fact in b["planted"]:
+			assert_bool(seen.has(fact)).override_failure_message("'%s': the probe never reads `%s`" % [b["name"], fact]).is_true()
+		assert_str(_behaviour_check(b, seen)).override_failure_message("planted fault in '%s' not seen" % b["name"]) \
+			.contains(b["name"]).contains("retire with " + b["retire"]).contains(str(b["planted"][0]))
+	assert_str(_behaviour_check(BEHAVIOURS[0], {})).contains("the probe saw nothing")
+
+
+func test_every_behaviour_row_names_its_step_and_a_probe() -> void:
+	assert_int(BEHAVIOURS.size()).is_equal(3)
+	for b in BEHAVIOURS:
+		assert_str(String(b["retire"])).override_failure_message("%s names no step" % b["name"]).starts_with("one-core-beats/")
+		assert_bool(has_method(String(b["probe"]))).override_failure_message("%s: no probe %s" % [b["name"], b["probe"]]).is_true()

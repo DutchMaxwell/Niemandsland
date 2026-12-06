@@ -572,4 +572,35 @@ def test_the_real_manifest_owner_rows_equal_the_d50_counts():
     sites = lambda *owners: sum(n for (_, o), n in by.items() if o in owners)
     assert (sites("ai_volley"), sites("human_volley"), sites("melee")) == (0, 0, 22)
     assert sites("deathstrike", "self_destruct") == 4
-    assert sum(int(r[3]) for r in rows if r[2] != "TOTAL" and not r[4].startswith("P4.D-")) == 30   # no door step of its own (the skirmish drop went in step 28a)
+    assert sum(int(r[3]) for r in rows if r[1] != "beats" and r[2] != "TOTAL" and not r[4].startswith("P4.D-")) == 30   # no door step of its own (the skirmish drop went in step 28a)
+
+
+def test_by_group_moves_one_groups_sites_to_another_owner_and_leaves_the_other_groups_alone(tmp_path):
+    root = owned_repo(tmp_path)
+    manifest = json.loads((root / "tools/table_census.json").read_text())
+    manifest["owners"]["retire"]["split"] = "S-1"
+    manifest["owners"]["by_group"] = {"grp": {"scripts/a.gd:door": "split"}, "other": {"scripts/a.gd:old_b": "split"}}
+    (root / "tools/table_census.json").write_text(json.dumps(manifest))
+    txt = committed(root).read_text().splitlines()
+    assert "owner grp split 1 S-1" in txt and "owner grp rest 1 H-2" in txt and not any(" door " in ln for ln in txt if ln.startswith("owner "))
+    assert run(root, "--check").returncode == 0
+
+
+BEATS_GROUP = sorted("scripts/main.gd:" + n for n in (
+    "_solo_apply_breath_attack", "_solo_apply_crossing_attack", "_solo_apply_mend", "_solo_apply_mind_control",
+    "_solo_apply_piercing_tag", "_solo_apply_precision_tag", "_solo_apply_precision_target", "_solo_apply_reckless_piercing",
+    "_solo_apply_storm_attack", "_solo_apply_strafing", "_solo_apply_surprise_attack", "_solo_apply_teleport",
+    "_solo_apply_utility_buffs", "_solo_human_strafing", "_solo_resolve_spot", "_solo_try_precision_spot", "solo_begin_spot"))
+
+
+def test_the_real_manifest_counts_the_beats_family_with_its_own_owners():
+    """Every pre-attack beat root is counted, every prod site has a beats owner (the AI body's beat sites are not charged
+    to its Dangerous owner), and each owner names the one-core-beats step that retires it."""
+    manifest = json.loads((REPO / "tools/table_census.json").read_text())
+    assert sorted(manifest["groups"]["beats"]) == BEATS_GROUP
+    rows = [ln.split() for ln in run(REPO).stdout.splitlines() if ln.startswith("owner beats ")]
+    owners = {r[2]: r[4] for r in rows if r[2] != "TOTAL"}
+    assert owners and all(step.startswith("one-core-beats/") for step in owners.values())
+    assert "dangerous_ai_activation" not in owners and owners["beats_human_activation"] == "one-core-beats/human-door"
+    total = next(int(r[3]) for r in rows if r[2] == "TOTAL")
+    assert total == sum(int(r[3]) for r in rows if r[2] != "TOTAL") > 0

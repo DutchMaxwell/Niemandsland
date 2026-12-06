@@ -87,6 +87,16 @@ static func split_fire(main: Node, att: GameUnit, a: GameUnit, b: GameUnit, b_na
 	await main._solo_split_commit()
 
 
+## A hotseat table with no turn state: the next activation of either side opens a fresh alternation.
+static func fresh_hotseat_turn(main: Node) -> void:
+	main._hotseat_turn = null
+
+
+## Close an open target pick (the Shoot / Auto verb window) without resolving it.
+static func end_targeting(main: Node) -> void:
+	main._solo_end_targeting()
+
+
 ## The autosave's lesson pause (no save prompt mid-test).
 static func lesson_paused(main: Node, on := true) -> void:
 	main._autosave_controller.set_lesson_paused(on)
