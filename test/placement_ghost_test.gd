@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## #210 — the cursor-placement ghost's rule check, pure (PlacementGhost.validate):
 ## every base FULLY within 6" of the transport's base edge (GF v3.5.1 p.15), no base
-## overlap, inside the table. The interactive half is maintainer-tested (Testcenter);
+## overlap, inside the table. The interactive half is maintainer-tested;
 ## headless flows bypass the ghost entirely (pinned in the e2e embark suite).
 ##
 ## #reinforcement — the zone itself is now a DATA DESCRIPTOR (PlacementGhost.zone_contains):

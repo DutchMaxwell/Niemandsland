@@ -44,10 +44,8 @@ authored game materials, not calibrated surface scans. No new GLB is included.
 
 ## Review and validation
 
-[Matched comparison](https://forge.niemandsland.xyz/static/urban-biome-2026-09-22/index.html)
-compares the previous city candidate with this surface at unchanged camera/light
-settings. It also includes the original native city, original PNGs, source records,
-placement screenshots and capture timings.
+The previous city candidate was compared with this surface at unchanged camera/light
+settings.
 
 `test/manual/biome_reference_capture.gd` accepts `after quick studio surface
 --biome urban_ruins orbit placement`. The placement probe uses native spawn,

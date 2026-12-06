@@ -2,7 +2,7 @@ class_name HouseStyle
 extends RefCounted
 ## The in-game house style (maintainer decision 23.09.2026): ONE place for the design tokens and
 ## the small style builder every in-game window uses. The values are the approved HUD mockup's
-## (model-forge ingame-hud-mockup-2026-09-22/style.css); the dice window is the first consumer and
+## (2026-09-22); the dice window is the first consumer and
 ## the prototype the later windows copy.
 ##
 ## How a window uses it:
