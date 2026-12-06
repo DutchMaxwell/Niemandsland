@@ -4,7 +4,7 @@ extends GdUnitTestSuite
 ## each activation (Killzone continue/abort) rather than re-derived: a melee/monster keeps closing on ONE
 ## enemy across rounds; a ranged-line unit HOLDS a firing position with LOS + range instead of being dragged
 ## off a clean shot toward an out-of-reach marker (the Stage-3 firepower dip). Difficulty scales the
-## discipline; the null-AI / SoloSim path never enters the commander (byte-identical).
+## discipline; the null-AI path never enters the commander (byte-identical).
 
 const IN2M := 0.0254
 

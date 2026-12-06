@@ -148,8 +148,7 @@ ruleset (the old root-level `ai_*.gd` / `battle_simulator.gd` were removed and *
   spill state (see [Save format](#save-format-nml)).
 - `solo_grade.gd` (`SoloGrade`) — the player-facing difficulty ladder (Dämmerung, Zwielicht, Finsternis,
   Albtraum selectable; the choice is stored in `user://solo.cfg`). `solo_difficulty.gd` (`SoloDifficulty`) holds the
-  policy presets the grades resolve to. `solo_sim.gd` (`SoloSim`) is the headless self-play harness that runs
-  the same pure modules for balance/regression proofs.
+  policy presets the grades resolve to.
 
 **Play aids & dialogs**
 - `spell_picker_dialog.gd` (`SpellPickerDialog`) / `interference_dialog.gd` (`InterferenceDialog`)
