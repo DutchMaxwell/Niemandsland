@@ -1,6 +1,7 @@
 //! The activation start alone (`Input::Start`): the core resolves Reanimation on the fed faces and stops, so a door can resolve the
 //! start before it captures the action's board. Surprise Attack and the start's latch clears stay with the action; the Shaken line
-//! is the start branch's own (the action path stays silent on a Shaken carrier, as before).
+//! is the start branch's own (the action path stays silent on a Shaken carrier, as before). The owner's spend of the successes is
+//! the start's one choice (`reanimation:<unit>`), asked only when it matters; `revive_spots` says where each casualty would stand.
 
 use super::*;
 use crate::activation::{restored_of, step_activation, ActStep, Healed, Input};
@@ -111,8 +112,8 @@ fn the_same_faces_through_the_action_restore_the_same_models() {
     assert_eq!(rean(&start_lines), rean(&tray.all_lines()));
 }
 
-/// The start stands alone: right after `Begin`, never twice, never with `Paid`, and only dice may follow it here (a choice is refused:
-/// none is open yet). Each refusal names the input that breaks the order.
+/// The start stands alone: right after `Begin`, never twice, never with `Paid`, and only dice and its own choice may follow it (another
+/// choice is refused, and so is an answer that is not an option). Each refusal names the input that breaks the order.
 #[test]
 fn a_start_stands_alone() {
     let (st, statics) = carrier(5, 2, &[2, 1, 2]);
@@ -131,8 +132,11 @@ fn a_start_stands_alone() {
         assert_eq!(index, 3, "{later:?}: {reason}");
     }
     assert_eq!(refused(&[Input::Begin, Input::Start, pool_faces(), hold()]).unwrap().1, "the activation start alone takes only dice and choices");
+    let other = Input::Choice { id: "takedown_model:a:b".into(), option: String::new() };
+    assert_eq!(refused(&[Input::Begin, Input::Start, pool_faces(), other]), Some((3, "the activation start asks only reanimation:a (got takedown_model:a:b)".into())));
     let choice = Input::Choice { id: "reanimation:a".into(), option: "slot:1".into() };
-    assert_eq!(refused(&[Input::Begin, Input::Start, pool_faces(), choice]), Some((3, "no choice is open in the activation start (got reanimation:a)".into())));
+    assert_eq!(refused(&[Input::Begin, Input::Start, pool_faces(), choice]),
+        Some((3, "slot:1 is not an option of reanimation:a (options: slot:a:1, dead:a:0, dead:a:1, or auto)".into())));
 }
 
 /// Nothing to restore, or no rule: done at once, no die, no line, nothing restored.
@@ -202,4 +206,302 @@ fn a_start_fires_no_surprise_attack() {
     let (full, _) = carrier(3, 2, &[2, 2, 2]);
     let ActStep::Done { state, .. } = ask(&full, &statics, &[Input::Begin, Input::Start]) else { panic!("full strength: no burst either") };
     assert!(!state.surprise_attack_used[0]);
+}
+
+/// `revive_spots`: the ring spot per casualty in `dead:<member>:<k>` order, each claimed before the next, without a die: the very spots
+/// the automatic plan lands its casualties on (a unit of one wounds value), in restore order. Below the ring rule (96) it offers none.
+/// RED on main: there is no such call.
+#[test]
+fn revive_spots_are_the_automatic_landing_spots() {
+    let (st, statics) = carrier(5, 2, &[2, 2, 2]);
+    let seams = Seams { rules_epoch: EPOCH, ..Seams::default() };
+    let spots = crate::sim::revive_spots(&statics, &st, 0, seams, None);
+    let ActStep::Done { state, .. } = ask(&st, &statics, &[Input::Begin, Input::Start, Input::Faces(vec![6, 6, 6, 6])]) else { panic!("done") };
+    let landed: Vec<(String, [f64; 3])> = restored_of(&st, &state).0.iter().enumerate().map(|(k, r)| (format!("dead:a:{k}"), r.at)).collect();
+    assert_eq!((spots.len(), spots), (2, landed));
+    assert_eq!(state.positions[0].len(), 5, "both stood up");
+    assert!(crate::sim::revive_spots(&statics, &st, 0, Seams { rules_epoch: 95, ..seams }, None).is_empty(), "no ring rule below 96");
+    let mut no_rule = statics.clone();
+    no_rule[0].reanimation = None;
+    assert!(crate::sim::revive_spots(&no_rule, &st, 0, seams, None).is_empty(), "no rule, no ring");
+}
+
+/// The spots are claimed in turn: a third casualty's ring avoids the first two, and every spot is a different place.
+#[test]
+fn revive_spots_claim_each_spot_before_the_next() {
+    let (st, statics) = carrier(6, 1, &[1, 1, 1]);
+    let spots = crate::sim::revive_spots(&statics, &st, 0, Seams { rules_epoch: EPOCH, ..Seams::default() }, None);
+    let ids: Vec<&str> = spots.iter().map(|s| s.0.as_str()).collect();
+    assert_eq!(ids, ["dead:a:0", "dead:a:1", "dead:a:2"]);
+    for (i, a) in spots.iter().enumerate() {
+        for b in &spots[i + 1..] {
+            assert!((a.1[0] - b.1[0]).hypot(a.1[2] - b.1[2]) >= 2.0 * crate::sim::DEFAULT_BASE_RADIUS_M, "{a:?} {b:?}");
+        }
+    }
+}
+
+/// Joins unit "ah" to "a" as a FALLEN hero of Tough(`tough`), carrying Reanimation or not, on its own base (`base` metres, 0 = not set).
+fn join_fallen_hero(st: &mut State, statics: &mut Vec<UnitStatic>, tough: i64, rule: bool, base: f64) {
+    join_bare_hero(st, statics);
+    let mut hero = st.profiles.list[2].clone();
+    hero.wounds_max = vec![tough];
+    st.profiles = Rc::new(Profiles { list: vec![st.profiles.list[0].clone(), st.profiles.list[1].clone(), hero], index: HashMap::new() });
+    (st.positions[1], st.wounds[1], st.alive[1]) = (vec![], vec![], 0);
+    Rc::make_mut(&mut st.radii)[1] = vec![];
+    (statics[2].base_radius, statics[2].reanimation) = (base, rule.then_some(crate::unit::ReanimationSpec { target: 5 }));
+}
+
+/// The same chain with the joined hero "ah" FIRST in the roster (index 0, the usual army-list order) and the host "a" second.
+fn hero_first(st: &State) -> State {
+    let (mut s, p) = (st.clone(), &st.roster.profile);
+    let keys: Vec<String> = ["ah", "a", "b", "bh"].map(String::from).to_vec();
+    s.roster = Rc::new(Roster { index: keys.iter().cloned().zip(0..).collect(), keys, profile: vec![p[1], p[0], p[2], p[3]] });
+    s.positions.swap(0, 1);
+    s.wounds.swap(0, 1);
+    s.alive.swap(0, 1);
+    Rc::make_mut(&mut s.radii).swap(0, 1);
+    (s.attached, s.attached_to) = (Rc::new(vec![vec![], vec![0], vec![], vec![]]), Rc::new(vec![Some(1), None, None, None]));
+    s
+}
+
+/// `(member key, spot)` per revived model.
+type Spots = Vec<(String, [f64; 3])>;
+
+/// `revive_spots` with joined heroes on (as the binding's step seams have it) as `(member key, spot)`, in landing order per member,
+/// and the spots the automatic plan of the same start lands on when every die succeeds (`restored_of`: members in roster order,
+/// each one's revives in restore order); plus the spots' ids in their own order.
+fn spots_and_landing(st: &State, statics: &[UnitStatic], pool: usize) -> (Spots, Spots, Vec<String>) {
+    let seams = Seams { rules_epoch: EPOCH, hero_attach: true, ..Seams::default() };
+    let spots = crate::sim::revive_spots(statics, st, st.roster.index["a"], seams, None);
+    let ids = spots.iter().map(|s| s.0.clone()).collect();
+    let mut by_member: Spots = spots.into_iter().map(|(id, at)| (id.split(':').nth(1).unwrap_or_default().to_string(), at)).collect();
+    by_member.sort_by_key(|s| st.roster.index[&s.0]);
+    let ActStep::Done { state, .. } = ask_with(st, statics, seams, &[Input::Begin, Input::Start, Input::Faces(vec![6; pool])]) else { panic!("done") };
+    (by_member, restored_of(st, &state).0.into_iter().map(|r| (r.key, r.at)).collect(), ids)
+}
+
+/// A joined chain: the landing brings its casualties back cheapest first, then by unit index, and the spots follow that order. A
+/// fallen Tough(1) hero with the rule (own 25 mm base) takes the first ring before the host's Tough(3) casualty; with one wounds
+/// value (Tough(2), a 50 mm hero) a hero first in the roster comes back first. RED on the first cut of `revive_spots`, which walked
+/// the casualties in chain order (host first): the host took the hero's ring and the hero's ring was not where it landed.
+#[test]
+fn revive_spots_follow_the_landing_order_of_a_joined_chain() {
+    let (mut st, mut statics) = carrier(4, 3, &[3, 3, 3]);
+    join_fallen_hero(&mut st, &mut statics, 1, true, 0.0125);
+    let (spots, landed, ids) = spots_and_landing(&st, &statics, 4);
+    assert_eq!((landed.len(), spots), (2, landed));
+    assert_eq!(ids, ["dead:ah:0", "dead:a:0"]);
+    let (mut st, mut statics) = carrier(5, 2, &[2, 2, 2]);
+    join_fallen_hero(&mut st, &mut statics, 2, true, 0.025);
+    let (spots, landed, ids) = spots_and_landing(&hero_first(&st), &statics, 6);
+    assert_eq!((landed.len(), spots), (3, landed));
+    assert_eq!(ids, ["dead:ah:0", "dead:a:0", "dead:a:1"], "one wounds value: by unit index, the hero first");
+}
+
+/// Casualties come back cheapest first, then take their top-ups in that order (the table's `reanimation_plan`). A unit of Tough(3) and
+/// Tough(1) models, one of each fallen, three successes: both stand up at one wound and the Tough(3) gets the third; the spots list the
+/// Tough(1) first. Pins the sort key of `landing_order`: sorted by the casualty's ordinal, the Tough(3) would stand up first and its
+/// top-up would land on the Tough(1)'s slot. (One success cannot tell the two apart: the dead are always the front of `wounds_max`.)
+#[test]
+fn casualties_come_back_cheapest_first() {
+    let (mut st, statics) = carrier(4, 2, &[3, 1]);
+    let mut rean = st.profiles.list[0].clone();
+    rean.wounds_max = vec![3, 1, 3, 1];
+    st.profiles = Rc::new(Profiles { list: vec![rean, st.profiles.list[1].clone()], index: HashMap::new() });
+    let (next, lines) = done(start_with(&st, &statics, &[6, 6, 6, 1], None));
+    assert_eq!((next.alive[0], next.wounds[0].clone()), (4, vec![2, 1, 3, 1]), "{lines:?}");
+    let spots = crate::sim::revive_spots(&statics, &st, 0, Seams { rules_epoch: EPOCH, ..Seams::default() }, None);
+    assert_eq!(spots.iter().map(|s| s.0.as_str()).collect::<Vec<_>>(), ["dead:a:1", "dead:a:0"]);
+}
+
+/// A fallen joined hero WITHOUT the rule is not in the pool: no ring for it, and the host's casualties keep the landing's spots.
+#[test]
+fn a_fallen_joined_hero_without_the_rule_gets_no_ring() {
+    let (mut st, mut statics) = carrier(5, 2, &[2, 2, 2]);
+    join_fallen_hero(&mut st, &mut statics, 1, false, 0.0);
+    let (spots, landed, ids) = spots_and_landing(&st, &statics, 4);
+    assert_eq!(ids, ["dead:a:0", "dead:a:1"]);
+    assert_eq!((landed.len(), spots), (2, landed));
+}
+
+/// The rings use the unit's own base, as the landing does: a 50 mm casualty's first ring touches its anchor's 32 mm base with a 2 mm gap.
+#[test]
+fn revive_spots_use_the_unit_s_own_base() {
+    let (st, mut statics) = carrier(5, 2, &[2, 2, 2]);
+    statics[0].base_radius = 0.025;
+    let (spots, landed, _) = spots_and_landing(&st, &statics, 4);
+    assert_eq!((landed.len(), &spots), (2, &landed));
+    assert!((spots[0].1[0].hypot(spots[0].1[2]) - (0.016 + 0.025 + 0.002)).abs() < 1e-9, "{spots:?}");
+}
+
+fn choice(option: &str) -> Input {
+    Input::Choice { id: "reanimation:a".into(), option: option.into() }
+}
+
+fn start_with(st: &State, statics: &[UnitStatic], faces: &[u8], option: Option<&str>) -> ActStep {
+    let mut t = vec![Input::Begin, Input::Start, Input::Faces(faces.to_vec())];
+    t.extend(option.map(choice));
+    ask(st, statics, &t)
+}
+
+fn done(step: ActStep) -> (State, Vec<String>) {
+    let ActStep::Done { state, lines, .. } = step else { panic!("done: {step:?}") };
+    (state, lines.into_iter().map(|l| l.text).collect())
+}
+
+const ROLL_3: &str = "Reanimation: Rean rolls 5 dice (5) — 3 success(es)";
+const BACK_1: &str = "Reanimation: 1 model restored (1 wound(s) back)";
+const BACK_2: &str = "Reanimation: 1 model restored (2 wound(s) back)";
+
+/// The owner is asked only when the choice matters (two or more candidates, fewer successes than they take): the options heal one
+/// wound of a standing slot or bring back one casualty, by member key, with the roll line before the ask. RED on main: any choice
+/// in a start is refused.
+#[test]
+fn the_owner_is_asked_only_when_it_matters() {
+    let (st, statics) = carrier(5, 2, &[2, 1, 2]);
+    let ActStep::NeedChoice { id, options, owner, lines, landings } = start_with(&st, &statics, &[6, 5, 6, 1, 2], Some("")) else {
+        panic!("asked")
+    };
+    assert_eq!((id.as_str(), owner.as_str()), ("reanimation:a", "a"));
+    assert_eq!(options, ["slot:a:1", "dead:a:0", "dead:a:1"]);
+    assert_eq!((texts(&lines), landings.len()), (vec![ROLL_3], 0));
+    // Successes for every candidate, or one candidate only: nothing to choose, so an ask is done automatically and an answer refused.
+    let (all, _) = done(start_with(&st, &statics, &[6, 6, 6, 6, 6], Some("")));
+    assert_eq!((all.alive[0], all.wounds[0].clone()), (5, vec![2, 2, 2, 2, 2]));
+    let ActStep::Refused { index, reason } = start_with(&st, &statics, &[6, 6, 6, 6, 6], Some("slot:a:1")) else { panic!("no choice open") };
+    assert_eq!((index, reason.as_str()), (3, "no Reanimation choice is open in this activation start (got reanimation:a)"));
+    let (one, statics_one) = carrier(3, 2, &[2, 2]);
+    assert!(matches!(start_with(&one, &statics_one, &[6, 1], Some("")), ActStep::Done { .. }), "one casualty: not asked");
+}
+
+/// `auto` (no pick) spends like no ask at all, the table's automatic plan; the table's line names the automatic rest.
+#[test]
+fn an_empty_answer_is_the_automatic_plan() {
+    let (st, statics) = carrier(5, 2, &[2, 1, 2]);
+    let (plain, plain_lines) = done(start_with(&st, &statics, &[6, 5, 6, 1, 2], None));
+    let (auto, auto_lines) = done(start_with(&st, &statics, &[6, 5, 6, 1, 2], Some("auto")));
+    assert_eq!((&auto.positions, &auto.wounds, &auto.alive), (&plain.positions, &plain.wounds, &plain.alive));
+    assert_eq!(plain_lines, [ROLL_3, BACK_1, BACK_1]);
+    assert_eq!(auto_lines, [ROLL_3, "Reanimation: the remaining 3 successes are allocated automatically", BACK_1, BACK_1]);
+}
+
+/// The answer is spent in its order, one success per entry: the first-named casualty takes the first ring spot. What is left goes
+/// to the automatic plan on the board the answer left (here: it heals the model just restored before any other casualty).
+#[test]
+fn the_answer_is_spent_in_its_order_and_the_rest_automatically() {
+    let (st, statics) = carrier(5, 2, &[2, 1, 2]);
+    let (a, lines) = done(start_with(&st, &statics, &[6, 5, 6, 1, 2], Some("dead:a:0,dead:a:1,dead:a:1")));
+    assert_eq!(lines, [ROLL_3, BACK_1, BACK_2]);
+    assert_eq!((a.alive[0], a.wounds[0].clone()), (5, vec![2, 1, 2, 1, 2]), "the wounded slot is not healed: no success left");
+    let (b, _) = done(start_with(&st, &statics, &[6, 5, 6, 1, 2], Some("dead:a:1,dead:a:1,dead:a:0")));
+    assert_eq!(b.positions[0], a.positions[0], "the same two ring spots");
+    assert_eq!(b.wounds[0], [1, 2, 2, 1, 2], "the first-named casualty stands on the first spot (slot 1) with its two wounds");
+    let (rest, lines) = done(start_with(&st, &statics, &[6, 5, 6, 1, 2], Some("dead:a:0")));
+    assert_eq!(lines, [ROLL_3, BACK_1, "Reanimation: the remaining 2 successes are allocated automatically"]);
+    assert_eq!((rest.alive[0], rest.wounds[0].clone()), (4, vec![2, 2, 2, 2]), "the two heals first, so the other casualty stays down");
+    let (heal, _) = done(start_with(&st, &statics, &[6, 5, 6, 1, 2], Some("slot:a:1,dead:a:1,dead:a:1")));
+    assert_eq!((heal.alive[0], heal.wounds[0].clone()), (4, vec![2, 2, 2, 2]));
+}
+
+/// An answer the core cannot spend is refused at its input with a sentence: an id that is not offered, an id named more often than it
+/// takes successes (a wound once, a casualty up to its wounds), and more entries than successes.
+#[test]
+fn an_answer_the_core_cannot_spend_is_refused() {
+    let (st, statics) = carrier(5, 2, &[2, 1, 2]);
+    let reason = |option: &str| match start_with(&st, &statics, &[6, 5, 6, 1, 2], Some(option)) {
+        ActStep::Refused { index: 3, reason } => reason,
+        other => panic!("{option}: {other:?}"),
+    };
+    assert_eq!(reason("slot:a:0"), "slot:a:0 is not an option of reanimation:a (options: slot:a:1, dead:a:0, dead:a:1, or auto)");
+    assert_eq!(reason("slot:a:1,slot:a:1"), "slot:a:1 takes at most 1 success(es) of reanimation:a");
+    assert_eq!(reason("dead:a:0,dead:a:0,dead:a:0"), "dead:a:0 takes at most 2 success(es) of reanimation:a");
+    assert_eq!(reason("dead:a:0,dead:a:0,dead:a:1,dead:a:1"), "reanimation:a spends 4 successes, the roll has 3");
+}
+
+/// The choice rides the start alone: an action transcript (with or without what the table paid) that answers it is refused, so no
+/// recorded act can carry it.
+#[test]
+fn an_action_never_carries_the_reanimation_choice() {
+    let (st, statics) = carrier(5, 2, &[2, 1, 2]);
+    let why = "reanimation:a is answered in the activation start alone, never in an action";
+    let paid = Input::Paid { start: true, dangerous: false, beats: false };
+    for (t, at) in [(vec![Input::Begin, hold(), choice("auto")], 2), (vec![Input::Begin, paid, hold(), choice("")], 3)] {
+        let ActStep::Refused { index, reason } = ask(&st, &statics, &t) else { panic!("{t:?}") };
+        assert_eq!((index, reason.as_str()), (at, why));
+    }
+}
+
+/// A casualty the owner names with no legal spot gives its success back: the automatic plan spends it (here on the standing model's
+/// two missing wounds, which one success alone would not fill). Every ring spot of the lone anchor holds a foe's 1 mm base.
+#[test]
+fn an_answered_revive_with_no_spot_goes_to_the_automatic_rest() {
+    let (mut st, statics) = carrier(3, 3, &[1]);
+    let r = 0.016 + crate::sim::DEFAULT_BASE_RADIUS_M;
+    st.positions[2] = [0.002, 0.5 * IN2M + 0.002].iter().flat_map(|g| (0..16).map(move |k| {
+        let (sin, cos) = (std::f64::consts::TAU * f64::from(k) / 16.0).sin_cos();
+        [cos * (r + g), 0.0, sin * (r + g)]
+    })).collect();
+    st.wounds[2] = vec![1; 32];
+    Rc::make_mut(&mut st.radii)[2] = vec![0.001; 32];
+    let faces = [6, 6, 1, 1, 1, 1, 1, 1];
+    let ActStep::NeedChoice { options, .. } = start_with(&st, &statics, &faces, Some("")) else { panic!("asked") };
+    assert_eq!(options, ["slot:a:0", "dead:a:0", "dead:a:1"]);
+    let (next, lines) = done(start_with(&st, &statics, &faces, Some("dead:a:0")));
+    assert_eq!(lines, ["Reanimation: Rean rolls 8 dice (5) — 2 success(es)",
+        "Reanimation: dead:a:0 has nowhere legal to stand — its success(es) go to the automatic rest",
+        "Reanimation: the remaining 2 successes are allocated automatically"]);
+    assert_eq!((next.alive[0], next.wounds[0].clone()), (1, vec![3]), "both successes healed the standing model");
+}
+
+/// An answered heal takes every success the answer names on its slot: two on a Tough(3) model two wounds down fill it, and the
+/// third stands a casualty up. Pins the heal's `+= n` (one wound per slot would leave the model one down and a success to the rest).
+#[test]
+fn an_answered_heal_takes_each_success_named_on_its_slot() {
+    let (st, statics) = carrier(5, 3, &[1, 3, 3]);
+    let faces = [6, 6, 6, 1, 1, 1, 1, 1];
+    let ActStep::NeedChoice { options, .. } = start_with(&st, &statics, &faces, Some("")) else { panic!("asked") };
+    assert_eq!(options, ["slot:a:0", "dead:a:0", "dead:a:1"]);
+    let (next, lines) = done(start_with(&st, &statics, &faces, Some("slot:a:0,slot:a:0,dead:a:1")));
+    assert_eq!((next.alive[0], next.wounds[0].clone()), (4, vec![1, 3, 3, 3]), "{lines:?}");
+}
+
+/// An answered revive of a fallen joined hero stands the HERO up (not a host model), on its own 12.5 mm base, on the first ring
+/// spot `revive_spots` gives it; the other success goes to the automatic rest (a host casualty).
+#[test]
+fn an_answered_revive_of_a_joined_hero_stands_the_hero_up_on_its_ring() {
+    let (mut st, mut statics) = carrier(5, 2, &[2, 2, 2]);
+    join_fallen_hero(&mut st, &mut statics, 1, true, 0.0125);
+    let seams = Seams { rules_epoch: EPOCH, hero_attach: true, ..Seams::default() };
+    let t = |o: &str| vec![Input::Begin, Input::Start, Input::Faces(vec![6, 6, 1, 1, 1]), Input::Choice { id: "reanimation:a".into(), option: o.into() }];
+    let ActStep::NeedChoice { options, .. } = ask_with(&st, &statics, seams, &t("")) else { panic!("asked") };
+    assert_eq!(options, ["dead:a:0", "dead:a:1", "dead:ah:0"]);
+    let spots = crate::sim::revive_spots(&statics, &st, 0, seams, None);
+    let ActStep::Done { state, lines, .. } = ask_with(&st, &statics, seams, &t("dead:ah:0")) else { panic!("done") };
+    assert_eq!((state.positions[0].len(), state.positions[1].len()), (4, 1), "{:?}", texts(&lines));
+    assert_eq!((state.radii[1].clone(), state.wounds[1].clone()), (vec![0.0125], vec![1]));
+    assert_eq!((spots[0].0.as_str(), state.positions[1][0]), ("dead:ah:0", spots[0].1), "the hero stands on its ring");
+}
+
+/// A restore stands up a member's LAST casualty (the standing models are the tail of `wounds_max`), so a casualty named out of that
+/// order with another wounds value cannot stand up as named and the answer is refused with a sentence: here the Tough(3) casualty
+/// (`dead:a:0`) while the Tough(1) one (`dead:a:1`) is still down. RED before: three successes on `dead:a:0` stood the Tough(1) up
+/// at 3 of its 1 wound and left the Tough(3) down. Named last first, both stand up within their max, as the automatic plan does.
+#[test]
+fn a_named_casualty_stands_up_with_its_own_wounds_or_is_refused() {
+    let (mut st, statics) = carrier(4, 2, &[3, 1]);
+    let mut rean = st.profiles.list[0].clone();
+    rean.wounds_max = vec![3, 1, 3, 1];
+    st.profiles = Rc::new(Profiles { list: vec![rean, st.profiles.list[1].clone()], index: HashMap::new() });
+    let faces = [6, 6, 6, 1];
+    let ActStep::NeedChoice { options, .. } = start_with(&st, &statics, &faces, Some("")) else { panic!("asked") };
+    assert_eq!(options, ["dead:a:0", "dead:a:1"]);
+    let why = "dead:a:0 cannot stand up as named: the casualties of a stand up last one first, and the next one, dead:a:1, has 1 \
+        wound(s), not 3";
+    for answer in ["dead:a:0,dead:a:0,dead:a:0", "dead:a:0,dead:a:0", "dead:a:0,dead:a:1"] {
+        let ActStep::Refused { index, reason } = start_with(&st, &statics, &faces, Some(answer)) else { panic!("{answer}: refused") };
+        assert_eq!((index, reason.as_str()), (3, why), "{answer}");
+    }
+    let (next, lines) = done(start_with(&st, &statics, &faces, Some("dead:a:1,dead:a:0,dead:a:0")));
+    assert_eq!((next.alive[0], next.wounds[0].clone()), (4, vec![2, 1, 3, 1]), "{lines:?}");
+    assert_eq!(lines, ["Reanimation: Rean rolls 4 dice (5) — 3 success(es)", BACK_1, BACK_2]);
 }
