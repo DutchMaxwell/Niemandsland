@@ -18139,7 +18139,9 @@ func _notification(what: int) -> void:
 func _on_peer_session_ended(from_peer: int) -> void:
 	var text := "The host left — you are alone at the table" if from_peer == 1 \
 		else "%s left the table" % _peer_display_name(from_peer)
-	print("[Network] Peer %d ended its session: %s" % [from_peer, text])
+	# The log ships in "Report a problem", which cannot scrub a leaver's name (the roster has already
+	# dropped it): log the peer id and slot only; the name stays in the battle log and the toast.
+	print("[Network] Peer %d (slot %s) ended its session" % [from_peer, str(network_manager.peer_to_slot.get(from_peer, "?"))])
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, text)
 	if from_peer != 1:
