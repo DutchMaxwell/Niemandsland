@@ -4,6 +4,7 @@
     "Counts come from the script, not from this file; the notes record callers a reader would not guess.",
     "tools/solo_selfplay.gd (the headless harness that drove the table directly) was deleted; tools/arena_match.gd plays through the game loop and its core door.",
     "test/parity/parity_table.gd no longer calls _solo_resolve_ai_volley (the shoot parity table half is the frozen record in test/parity/golden/shoot/); test/parity/parity_table_melee.gd:66 still calls _run_ai_melee.",
+    "beats = the pre-attack beats the table still resolves itself (Surprise Attack, Mend, Breath Attack, the Utility Buff family with Precision Tag / Target / Spotter, Mind Control, Piercing Tag, Reckless Piercing, Storm Attack, Teleport, Strafing, Crossing Attack, and the human Spot entry); the core resolves each in its activation path. owners.by_group names the owner of a beat site whose calling function already owns other sites (the AI body, its refusal pay).",
     "A listed caller that disappears is fine on purpose; only an unlisted NEW prod caller turns --check red. To allow one, add 'file:function' to allowed_callers of the callee in the same diff as a plan step that says so.",
     "Whole-file entries (planner groups) are not gated and keep the counter; planner_tags tags every column-0 function of the 6 planner files; a new planner function must get a tag in the same diff.",
     "Tags: erlkoenig = needed by the Rust search hand-off (_core_plan: capture, state_to_plain, AiPlanner statics, act recorder); live_helper = live game logic that is not search (mission scoring); table_live = still called by a main.gd function that survives the table deletion; tree = decision tree / AiPosition; gd_search = the GDScript search (reached on a core decline or in debug/test defaults; includes its profiling marks); table_dead = dies with the table deletion (a function that gd_search also calls dies with the later of the table deletion and the search deletion); tools_only / test_only = no prod caller; dead = no caller."
@@ -14,11 +15,29 @@
     "melee_charge": ["scripts/main.gd:_run_ai_melee", "scripts/main.gd:_solo_melee_strike_phase", "scripts/main.gd:_run_human_melee", "scripts/main.gd:_solo_charge_impact", "scripts/main.gd:_solo_consolidate_melee", "scripts/main.gd:_solo_log_melee_result", "scripts/main.gd:_solo_parry_strike", "scripts/main.gd:_solo_retreating_strike"],
     "hit_save_shared": ["scripts/main.gd:_solo_hits", "scripts/main.gd:_solo_resolve_saves", "scripts/main.gd:_solo_save_batch", "scripts/main.gd:_solo_land_wounds", "scripts/main.gd:_solo_land_deadly_wounds", "scripts/main.gd:_solo_land_takedown_wounds", "scripts/main.gd:_solo_takedown_pick", "scripts/main.gd:_solo_hazardous_self_wounds", "scripts/main.gd:_solo_apply_vs_marks"],
     "dangerous_morale": ["scripts/main.gd:_run_ai_dangerous", "scripts/main.gd:_solo_shooting_morale"],
+    "beats": ["scripts/main.gd:_solo_apply_breath_attack", "scripts/main.gd:_solo_apply_crossing_attack", "scripts/main.gd:_solo_apply_mend", "scripts/main.gd:_solo_apply_mind_control", "scripts/main.gd:_solo_apply_piercing_tag", "scripts/main.gd:_solo_apply_precision_tag", "scripts/main.gd:_solo_apply_precision_target", "scripts/main.gd:_solo_apply_reckless_piercing", "scripts/main.gd:_solo_apply_storm_attack", "scripts/main.gd:_solo_apply_strafing", "scripts/main.gd:_solo_apply_surprise_attack", "scripts/main.gd:_solo_apply_teleport", "scripts/main.gd:_solo_apply_utility_buffs", "scripts/main.gd:_solo_human_strafing", "scripts/main.gd:_solo_resolve_spot", "scripts/main.gd:_solo_try_precision_spot", "scripts/main.gd:solo_begin_spot"],
     "cast": ["scripts/main.gd:_solo_resolve_ai_casts", "scripts/main.gd:_solo_resolve_one_cast", "scripts/main.gd:_solo_resolve_spell_damage"],
     "planner": ["scripts/solo/battle_sim.gd", "scripts/solo/ai_planner.gd", "scripts/solo/ai_position.gd", "scripts/solo/ai_spell.gd"],
     "planner_shared": ["scripts/solo/ai_ev.gd", "scripts/solo/ai_combat_math.gd"]
   },
   "allowed_callers": {
+    "scripts/main.gd:_solo_apply_breath_attack": ["scripts/main.gd:_on_solo_human_activated", "scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:_solo_pay_dangerous"],
+    "scripts/main.gd:_solo_apply_crossing_attack": ["scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:_solo_pay_dangerous"],
+    "scripts/main.gd:_solo_apply_mend": ["scripts/main.gd:_on_solo_human_activated", "scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:_solo_pay_dangerous"],
+    "scripts/main.gd:_solo_apply_mind_control": ["scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:_solo_pay_dangerous"],
+    "scripts/main.gd:_solo_apply_piercing_tag": ["scripts/main.gd:_solo_activate_one_ai_body"],
+    "scripts/main.gd:_solo_apply_precision_tag": ["scripts/main.gd:_on_solo_human_activated", "scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:solo_begin_auto", "scripts/main.gd:solo_begin_targeting"],
+    "scripts/main.gd:_solo_apply_precision_target": ["scripts/main.gd:_solo_activate_one_ai_body"],
+    "scripts/main.gd:_solo_apply_reckless_piercing": ["scripts/main.gd:_on_solo_human_activated", "scripts/main.gd:_solo_activate_one_ai_body"],
+    "scripts/main.gd:_solo_apply_storm_attack": ["scripts/main.gd:_on_solo_human_activated", "scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:_solo_pay_dangerous"],
+    "scripts/main.gd:_solo_apply_strafing": ["scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:_solo_pay_dangerous", "@beats"],
+    "scripts/main.gd:_solo_apply_surprise_attack": ["scripts/main.gd:_on_solo_human_activated", "scripts/main.gd:_solo_activate_one_ai_body"],
+    "scripts/main.gd:_solo_apply_teleport": ["scripts/main.gd:_solo_activate_one_ai_body"],
+    "scripts/main.gd:_solo_apply_utility_buffs": ["scripts/main.gd:_on_solo_human_activated", "scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:solo_begin_auto", "scripts/main.gd:solo_begin_targeting"],
+    "scripts/main.gd:_solo_human_strafing": ["scripts/main.gd:_on_units_dropped"],
+    "scripts/main.gd:_solo_resolve_spot": ["scripts/main.gd:_solo_spot_click"],
+    "scripts/main.gd:_solo_try_precision_spot": ["scripts/main.gd:_solo_activate_one_ai_body"],
+    "scripts/main.gd:solo_begin_spot": ["scripts/radial_menu_controller.gd:_solo_begin_spot"],
     "scripts/main.gd:_run_ai_dangerous": ["scripts/main.gd:_on_transport_spill_dangerous", "scripts/main.gd:_run_player_intent", "scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:_solo_pay_dangerous", "@melee_charge"],
     "scripts/main.gd:_run_ai_melee": ["scripts/main.gd:_solo_activate_one_ai_body"],
     "scripts/main.gd:_run_human_melee": ["scripts/main.gd:_run_human_attack"],
@@ -43,7 +62,7 @@
     "scripts/main.gd:_solo_takedown_pick": ["@human_shoot", "@melee_charge", "@ai_volley"]
   },
   "owners": {
-    "groups": ["hit_save_shared", "dangerous_morale"],
+    "groups": ["hit_save_shared", "dangerous_morale", "beats"],
     "retire": {
       "ai_volley": "P4.D-41/H-28",
       "human_volley": "P4.D-43/H-34",
@@ -58,7 +77,13 @@
       "transport_spill": "H-41",
       "dangerous_ai_activation": "H-44",
       "dangerous_player_auto": "H-32",
-      "table_internal": "H-46"
+      "table_internal": "H-46",
+      "beats_ai_body": "one-core-beats/ai-body",
+      "beats_ai_refusal": "one-core-beats/ai-refusal",
+      "beats_human_activation": "one-core-beats/human-door",
+      "beats_attack_doors": "one-core-beats/attack-doors",
+      "beats_spot": "one-core-beats/spot-choice",
+      "beats_strafing": "one-core-beats/strafing"
     },
     "functions": {
       "scripts/main.gd:_solo_melee_strike_phase": "melee",
@@ -80,6 +105,19 @@
       "scripts/main.gd:_solo_pay_dangerous": "dangerous_ai_activation",
       "scripts/main.gd:_run_player_intent": "dangerous_player_auto",
       "scripts/main.gd:_solo_resolve_saves": "table_internal"
+    },
+    "by_group": {
+      "beats": {
+        "scripts/main.gd:_solo_activate_one_ai_body": "beats_ai_body",
+        "scripts/main.gd:_solo_pay_dangerous": "beats_ai_refusal",
+        "scripts/main.gd:_on_solo_human_activated": "beats_human_activation",
+        "scripts/main.gd:solo_begin_targeting": "beats_attack_doors",
+        "scripts/main.gd:solo_begin_auto": "beats_attack_doors",
+        "scripts/main.gd:_solo_spot_click": "beats_spot",
+        "scripts/radial_menu_controller.gd:_solo_begin_spot": "beats_spot",
+        "scripts/main.gd:_on_units_dropped": "beats_strafing",
+        "scripts/main.gd:_solo_human_strafing": "beats_strafing"
+      }
     }
   },
   "tag_vocabulary": "erlkoenig live_helper table_live tree gd_search table_dead tools_only test_only dead",
