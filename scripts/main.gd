@@ -1761,6 +1761,10 @@ func _solo_replied_this_round(unit_id: String) -> bool:
 
 
 func _on_solo_human_activated(gu: GameUnit) -> void:
+	# one-core-beats/human-door: an activation the core resolved (its End or its shot) already ran the beats the core lands -
+	# Mend, Breath Attack, Storm Attack, Surprise Attack, Reckless Piercing - so the table does not run them again. Read
+	# first: the next unit_activated handler closes the session that says so.
+	var core_beats := CoreActivation.resolved_by_core(self, gu)
 	# The first solo activation IS the game start (see _solo_ensure_playing_phase), so it faces the same
 	# deployment gate as the Start-Game button — otherwise activating a unit is a second, button-free way
 	# to begin play with the rest of the army still on the tray.
@@ -1774,7 +1778,7 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 		# the unit's own activation is still the door of its once-per-activation Utility Buff.
 		if not _solo_alternation_active() and gu != null and not _solo_is_ai_unit(gu):
 			# Step 2.7a: the hotseat Mend door (Automatic only) — a human bearer heals on its own tray.
-			if _solo_hotseat_automatic():
+			if _solo_hotseat_automatic() and not core_beats:
 				await _solo_apply_mend(gu)
 			_solo_spend_moved_speed_once(gu)   # MOVE_GAPS D4: before the buff, so a new one survives
 			await _solo_apply_utility_buffs(gu)
@@ -1783,11 +1787,11 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 			await _solo_apply_precision_tag(gu)
 			# Step 2.7b: the hotseat Breath Attack door (Automatic only) — a human bearer breathes on
 			# an enemy on its own tray.
-			if _solo_hotseat_automatic():
+			if _solo_hotseat_automatic() and not core_beats:
 				await _solo_apply_breath_attack(gu)
 			# Step 2.7c: the hotseat Storm of X door (Automatic only) — a human bearer unleashes
 			# its storm on an enemy on its own tray.
-			if _solo_hotseat_automatic():
+			if _solo_hotseat_automatic() and not core_beats:
 				await _solo_apply_storm_attack(gu)
 		return
 	# ONE reply per unit per round (round 7, finding 5): the radial activation marker is a TOGGLE, so
@@ -1803,7 +1807,8 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 	_solo_coordinate_release_if_bypassed(gu)
 	# Resolver wave A — Reckless Piercing: YOUR unit's activation roll fires here (auto-opt-in with
 	# its log line, the Unpredictable precedent: resolution-integrated, both sides automatic).
-	await _solo_apply_reckless_piercing(gu)
+	if not core_beats:
+		await _solo_apply_reckless_piercing(gu)
 	# Wave 4 side fix, second door: a unit that never declared an attack still gets its
 	# once-per-activation Utility Buff (round-stamped, so a unit that already bought it at the
 	# attack door is untouched).
@@ -1812,18 +1817,19 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 	await _solo_apply_precision_tag(gu)
 	# Step 2.7a: the human Mend door (solo vs NACHTMAHR) — a human bearer heals a wounded Tough ally
 	# within 3" on its own tray, once per activation.
-	await _solo_apply_mend(gu)
-	# Surprise Attack burst: YOUR bearer's first activation fires it too (STANDALONE_SWEEP_D
-	# 2026-09-14 — the burst lived only in the AI activation body). Same once-per-game latch
-	# (`surprise_attack_used`) and same descending auto pick the AI path uses; one log line
-	# names the rule either way.
-	await _solo_apply_surprise_attack(gu)
-	# Step 2.7b: the human Breath Attack door (solo vs NACHTMAHR) — a human bearer breathes on an enemy
-	# on its own tray, once per activation.
-	await _solo_apply_breath_attack(gu)
-	# Step 2.7c: the human Storm of X door (solo vs NACHTMAHR) — a human bearer unleashes its storm on
-	# an enemy on its own tray, once per game.
-	await _solo_apply_storm_attack(gu)
+	if not core_beats:
+		await _solo_apply_mend(gu)
+		# Surprise Attack burst: YOUR bearer's first activation fires it too (STANDALONE_SWEEP_D
+		# 2026-09-14 — the burst lived only in the AI activation body). Same once-per-game latch
+		# (`surprise_attack_used`) and same descending auto pick the AI path uses; one log line
+		# names the rule either way.
+		await _solo_apply_surprise_attack(gu)
+		# Step 2.7b: the human Breath Attack door (solo vs NACHTMAHR) — a human bearer breathes on an enemy
+		# on its own tray, once per activation.
+		await _solo_apply_breath_attack(gu)
+		# Step 2.7c: the human Storm of X door (solo vs NACHTMAHR) — a human bearer unleashes its storm on
+		# an enemy on its own tray, once per game.
+		await _solo_apply_storm_attack(gu)
 	# Ambush Re-Deployment: YOUR unit's activation ends here (the activation marker IS the declaration),
 	# so this is where the once-per-game "may" is offered — before the AI answers with its reply.
 	await _solo_try_ambush_redeploy(gu)

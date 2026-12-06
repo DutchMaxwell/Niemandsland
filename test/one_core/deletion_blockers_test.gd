@@ -197,9 +197,9 @@ const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rule
 ## read false: the planted-fault case proves each probe can see the behaviour gone. The step that removes a behaviour flips
 ## its row in the same diff.
 const BEHAVIOURS: Array[Dictionary] = [
-	{"name": "the human activation door runs the table beats", "probe": "_probe_human_activation_door",
+	{"name": "the human activation door places Utility Buff and Precision Tag on the table", "probe": "_probe_human_activation_door",
 		"retire": "one-core-beats/human-door (a human activation the core resolved runs no table beat)",
-		"planted": ["the table heals again after the End"]},
+		"planted": ["the table places the Courage Buff after the End"]},
 	{"name": "deny group pre_attack_beat_twice", "probe": "_probe_beat_deny_group",
 		"retire": "one-core-beats/deny-lift (the beat names leave assets/solo/core_slice_deny.json)",
 		"planted": ["the AI door refuses a Reckless Piercing shooter by its name",
@@ -277,29 +277,27 @@ func _said(from: int, head: String) -> int:
 	return _main.battle_log.entries().slice(from).filter(func(e: Dictionary) -> bool: return str(e["text"]).begins_with(head)).size()
 
 
-## A Mend bearer the human slice takes, beside a Tough(6) ally with 5 wounds lost (two D3 heals cannot fill it): Start, then
-## End through the radial toggle. The core's End heals (its Mend line comes before the activation line), and then
-## `_on_solo_human_activated` heals AGAIN on the table (a second Mend line after it). Plant: the table's own once-per-activation
-## stamp `mend_round`, as if the table had already healed this round.
+## A Courage Buff bearer the human slice takes (a lifted Utility Buff name) beside a friend: Start, then End through the radial
+## toggle. The core's End resolves the activation (its Utility record stays on the core's copy), and then
+## `_on_solo_human_activated` places the buff on the table (its "Courage Buff:" line after the activation line). The beats the
+## core lands (Mend, Breath Attack, Storm Attack, Surprise Attack, Reckless Piercing) no longer run there after a core End or
+## shot: core_human_beats_door_test. Plant: the table's own once-per-activation stamp `utility_buff_round`.
 func _probe_human_activation_door(plant: bool) -> Dictionary:
 	await _table()
-	var healer := _unit(1, "Healer", 0.0, ["Mend"], "battle_brothers")
-	var ally := _unit(1, "Ally", 1.0, [], "battle_brothers", 6)
-	(ally.models[0] as ModelInstance).wounds_current = 1
+	var buffer := _unit(1, "Buffer", 0.0, ["Courage Buff"], "blessed_sisters")
+	_unit(1, "Friend", 2.0, [], "blessed_sisters")
 	_unit(2, "Foe", 30.0, [], "battle_brothers")
 	if plant:
-		healer.unit_properties["mend_round"] = _main.opr_army_manager.current_round
-	var taken: bool = CoreActivation.is_core_unit(_main, healer)
+		buffer.unit_properties["utility_buff_round"] = _main.opr_army_manager.current_round
+	var taken: bool = CoreActivation.is_core_unit(_main, buffer)
 	var from: int = _main.battle_log.entries().size()
-	var opened: bool = await E2EBoot.start_activation(_main, healer)
-	await _main.radial_menu_controller._toggle_activation({"game_unit": healer})   # End: the core resolves, then unit_activated
+	var opened: bool = await E2EBoot.start_activation(_main, buffer)
+	await _main.radial_menu_controller._toggle_activation({"game_unit": buffer})   # End: the core resolves, then unit_activated
 	await E2EBoot.settle(get_tree(), 8)
 	var at: int = from + _main.battle_log.entries().slice(from).map(func(e: Dictionary) -> String: return str(e["text"])) \
-		.find("Healer activated by P1")
-	var before := _said(from, "Mend: Healer heals") - (_said(at, "Mend: Healer heals") if at >= from else 0)
-	return {"the core takes the Mend bearer and its End ends the activation": taken and opened and healer.is_activated and at >= from,
-		"the core's End heals once": before == 1,
-		"the table heals again after the End": at >= from and _said(at, "Mend: Healer heals") == 1}
+		.find("Buffer activated by P1")
+	return {"the core takes the Courage Buff bearer and its End ends the activation": taken and opened and buffer.is_activated and at >= from,
+		"the table places the Courage Buff after the End": at >= from and _said(at, "Courage Buff: Buffer") == 1}
 
 
 ## An AI shooter carrying Reckless Piercing (aof) or Precision Shooter Buff (gf, a Utility Buff name no probe lifted) is
