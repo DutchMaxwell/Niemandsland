@@ -3390,6 +3390,8 @@ func _hotseat_end_round() -> void:
 			_solo_show_game_summary()
 		return
 	var opener: int = _hotseat_turn.next_round_opener() if _hotseat_turn != null else TwoHumanTurn.NONE
+	if save_manager != null:
+		save_manager.note_activation_end()   # the round is over, so no activation is open: its autosave keeps the last one
 	opr_army_manager.advance_round()
 	_refresh_round_visuals()
 	if network_manager != null:
