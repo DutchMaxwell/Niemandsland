@@ -1145,7 +1145,6 @@ func _solo_activate_one_ai() -> GameUnit:
 	if _solo_core_ai_h != 0:   # one-core P3 step 42: the body's capture, released on every path of the body
 		solo_controller._core_node_ready().release(_solo_core_ai_h)
 		_solo_core_ai_h = 0
-	CoreShadow.flush(self)   # C-19 s2: a held compare of a body that returned early
 	CoreShadow.release(self)   # C-3: the shadow board and its tap end with the body too
 	save_manager.note_activation_end()   # P4.0-7 (D5): a save after the AI activation is an ordinary one
 	if done != null and solo_activation_done.is_valid():
@@ -1311,7 +1310,6 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	# One core P4.D-19: a plain Hold/Advance's Dangerous test (and the end morale from its wounds) is the core's: the ONE
 	# core call (`_run_ai_shooting`, or the attack block below for a unit that cannot shoot) pays it. The table rolls it
 	# here only when the core does not take the activation, or later, in front of its own volley, when the core refuses.
-	CoreShadow.note_placed(self, unit, report)   # C-4: the shadow replay's placement, before any table die of the activation
 	var core_takes: bool = CoreActivation.takes_ai_activation(self, unit, report)
 	report["table_paid"] = not core_takes   # D-PAR3 15b: the table pays this activation's pre-volley part itself
 	var core_dangerous: bool = dangerous_dice > 0 and core_takes
@@ -1328,7 +1326,7 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	# point before attacking"; the official solo procedure casts after moving). The tokens were spent
 	# at plan time (the attempt's cost); here the 4+ cast die rolls on the real tray and the effect
 	# lands (spell damage saves reuse the shooting save path — no Shielded, no Cover against spells).
-	await _solo_ai_casts(unit, report, core_takes)
+	core_takes = await _solo_ai_casts(unit, report, core_takes)   # one-core-cast K1: false after a refused probe (the table pays the rest)
 	if _solo_activation_unit_gone(unit):
 		return unit
 	# Mend + Breath Attack (army-book, grill round 2 cut A): once per activation, BEFORE attacking —
@@ -1413,7 +1411,6 @@ func _solo_activate_one_ai_body() -> GameUnit:
 			"Dangerous terrain")
 	if unit != null and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
 		await _solo_try_precision_spot(unit)   # wave B: once per activation
-	CoreShadow.flush(self)   # C-19 s2: the shadow compare, after the last die the core's one call also rolls
 	# Ambush Re-Deployment fires "when a unit ... ENDS its activation" — the very last beat, after
 	# every attack and follow-up step, so the unit leaves with everything it did already resolved.
 	if unit != null and not unit.is_destroyed():
@@ -5229,24 +5226,42 @@ func _solo_flush_volley_note(report: Dictionary) -> void:
 		battle_log.log_event(BattleLog.Category.COMBAT, text, true)
 
 
-## One-core cast door (CC-13a): the AI body's cast slot. With the switch OFF, or an activation the core does not take, the table
-## resolves the planned casts as it always did. With it ON and the activation taken, a dry probe asks the core first (before any die):
-## taken -> the report is marked `cast_door` and the core's one call resolves the casts (Dangerous, casts, volley); refused -> the
-## table pays the Dangerous test the body left to the core and then resolves the casts, the old order exactly (`run_ai` refuses the
-## volley of an unmarked casting report, so the table shoots too).
-func _solo_ai_casts(unit: GameUnit, report: Dictionary, core_takes: bool) -> void:
+## One-core cast door (CC-13a, one-core-cast K1): the AI body's cast slot. With the activation taken, a dry probe asks the core first
+## (before any die): taken -> the report is marked `cast_door` and the core's one call resolves the casts (Dangerous, casts, volley);
+## refused -> the table pays the Dangerous test the body left to the core and from here on the activation's pre-volley part
+## (`table_paid`: the volley recaptures the board, so the core still fires it; the body's `core_takes` turns false). Not taken either
+## way: the casts alone go through the core on the table's board (`run_casts`); the table resolves them only when the core refuses
+## them before any die. Returns whether the one call still takes the activation.
+func _solo_ai_casts(unit: GameUnit, report: Dictionary, core_takes: bool) -> bool:
 	if (report.get("casts", []) as Array).is_empty():
-		return
+		return core_takes
 	CoreActivation.cast_seen += 1
+	_solo_ai_cast_pools(report)
 	if core_takes and CoreActivation.cast_door_enabled():
 		if CoreActivation.probe_casts(self, unit, report):
 			CoreActivation.cast_taken += 1
 			report["cast_door"] = true
-			return
+			return true
 		await _solo_pay_dangerous(unit, report)
+		report["table_paid"] = true
 	else:
 		CoreActivation.note_cast_not_asked(self, unit, report)
-	await _solo_resolve_ai_casts(report)
+	if not await CoreActivation.run_casts(self, unit, report):
+		await _solo_resolve_ai_casts(report)
+	return false
+
+
+## one-core-cast K1.3: an open AI cast offers EVERY human foe slot its own pool (the planner fills only its `human_slot`'s), so the
+## core asks each foe's owner once through `_owner_choice`, as the table's prompt asks each (online co-op, #673).
+func _solo_ai_cast_pools(report: Dictionary) -> void:
+	var foes := _solo_ai_cast_foes()
+	if foes.size() < 2 or solo_controller == null:
+		return
+	for c in report.get("casts", []):
+		var cast := c as Dictionary
+		if bool(cast.get("interference_open", false)):
+			cast["pools"] = foes.map(func(slot: Variant) -> Array: return [int(slot),
+				solo_controller._aura_casters(int(slot), cast.get("caster_unit", cast["caster"]), null)])
 
 
 ## One core P4.D-19: the core's one call for this AI activation: the volley at `target` (null = none; `rest` = split fire's further
@@ -5272,7 +5287,8 @@ func _solo_ai_core_call(unit: GameUnit, report: Dictionary, target: GameUnit, sh
 	await _solo_pay_dangerous(unit, report)
 	if report.erase("cast_door"):   # CC-13a: the core refused before any die: the casts the probe left to it, after the test, in the table's order
 		CoreActivation.cast_fallbacks += 1
-		await _solo_resolve_ai_casts(report)
+		if not await CoreActivation.run_casts(self, unit, report):
+			await _solo_resolve_ai_casts(report)
 	_solo_flush_volley_note(report)   # the table's volley follows: its note after the casts, as always
 	return false
 
