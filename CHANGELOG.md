@@ -233,6 +233,11 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
   log and message) instead of starting a game the table cannot resolve. A saved game with an AI seat
   or Automatic rules opens as a Manual game. Release builds ship the core, so only a build whose core
   library is missing sees this. (#2865)
+- **The game no longer starts without its rules core.** Every game rule now runs in the Rust rules core, so where it
+  did not load the start menu shows one "Rules core missing" screen instead of the menu: reinstall the game from the
+  releases page (a source checkout builds the core and runs `core/install_gdextension.sh`). Its one button quits; no
+  table, save, lesson or online room opens. This replaces the warning and the Manual-only play above. The developer
+  switch `NML_CORE=0` no longer turns the core off.
 
 ### Changed — saves
 - **A damaged save file no longer wipes the table.** Loading a file whose sections have the wrong

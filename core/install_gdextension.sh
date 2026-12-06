@@ -30,5 +30,5 @@ if [[ -f "$SO_PATH" || -f "$DLL_PATH" || -f "$DYLIB_PATH" ]]; then
 	echo "nml_core: library found — extension installed"
 else
 	rm -f nml_core.gdextension
-	echo "nml_core: library not built — extension not installed (GDScript fallback)"
+	echo "nml_core: library not built — extension not installed (the game refuses to start without it)"
 fi
