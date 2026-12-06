@@ -1,0 +1,6365 @@
+{
+ "cases": [
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|6",
+     "spell|defense|2x6+|AI (Foe)|4,3",
+     "spell|morale|1x4+|AI (Foe)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": true,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       true,
+       3
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 3
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Brain Burst at Foe",
+    "COMBAT|Mystic casts Brain Burst at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 6 → 1 hit (2+)",
+    "COMBAT|Brain Burst: cast roll 6 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 4 3 → 0 blocks (6+)",
+    "COMBAT|Deadly(3): 2 unsaved ×3, no carry-over → 6 wounds dealt (Brain Burst)",
+    "COMBAT|Foe loses 2 models (1/3)",
+    "COMBAT|AI (Foe): 1 → failed (4+)",
+    "COMBAT|Foe fails morale — Shaken"
+   ],
+   "rng": "5735713945700390950",
+   "scenario": "deadly",
+   "seed": 0
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|4",
+     "spell|defense|2x6+|AI (Foe)|1,2",
+     "spell|morale|1x4+|AI (Foe)|5"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       true,
+       3
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 3
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Brain Burst at Foe",
+    "COMBAT|Mystic casts Brain Burst at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 4 → 1 hit (2+)",
+    "COMBAT|Brain Burst: cast roll 4 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 2 1 → 0 blocks (6+)",
+    "COMBAT|Deadly(3): 2 unsaved ×3, no carry-over → 6 wounds dealt (Brain Burst)",
+    "COMBAT|Foe loses 2 models (1/3)",
+    "COMBAT|AI (Foe): 5 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-5114255963836862429",
+   "scenario": "deadly",
+   "seed": 1
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|5",
+     "spell|defense|2x6+|AI (Foe)|4,1",
+     "spell|morale|1x4+|AI (Foe)|3"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": true,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       true,
+       3
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 3
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Brain Burst at Foe",
+    "COMBAT|Mystic casts Brain Burst at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 5 → 1 hit (2+)",
+    "COMBAT|Brain Burst: cast roll 5 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 4 1 → 0 blocks (6+)",
+    "COMBAT|Deadly(3): 2 unsaved ×3, no carry-over → 6 wounds dealt (Brain Burst)",
+    "COMBAT|Foe loses 2 models (1/3)",
+    "COMBAT|AI (Foe): 3 → failed (4+)",
+    "COMBAT|Foe fails morale — Shaken"
+   ],
+   "rng": "2482518200335435808",
+   "scenario": "deadly",
+   "seed": 2
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 3,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       3
+      ],
+      [
+       1,
+       true,
+       3
+      ],
+      [
+       2,
+       true,
+       3
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 9
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Brain Burst at Foe",
+    "COMBAT|Mystic casts Brain Burst at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 1 → 0 hits (2+)",
+    "COMBAT|Brain Burst: cast roll 1 vs 2+ — FAILED"
+   ],
+   "rng": "3439983728589879556",
+   "scenario": "deadly",
+   "seed": 3
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|6",
+     "spell|defense|2x5+|AI (Foe)|4,3"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 4,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 4
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Hive Shriek at Foe",
+    "COMBAT|Mystic casts Hive Shriek at Foe — needs 2+ (1 token)",
+    "COMBAT|AI (Mystic): 6 → 1 hit (2+)",
+    "COMBAT|Hive Shriek: cast roll 6 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 5+ (Def 4+, AP 1)",
+    "COMBAT|AI (Foe) defends: 4 3 → 0 blocks (5+)",
+    "COMBAT|Foe takes 2 wounds (4/6)",
+    "COMBAT|Foe loses 2 models (4/6)"
+   ],
+   "rng": "-8399834672610494461",
+   "scenario": "model_target",
+   "seed": 0
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|4",
+     "spell|defense|2x5+|AI (Foe)|1,2"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 4,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 4
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Hive Shriek at Foe",
+    "COMBAT|Mystic casts Hive Shriek at Foe — needs 2+ (1 token)",
+    "COMBAT|AI (Mystic): 4 → 1 hit (2+)",
+    "COMBAT|Hive Shriek: cast roll 4 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 5+ (Def 4+, AP 1)",
+    "COMBAT|AI (Foe) defends: 2 1 → 0 blocks (5+)",
+    "COMBAT|Foe takes 2 wounds (4/6)",
+    "COMBAT|Foe loses 2 models (4/6)"
+   ],
+   "rng": "-8738384320504433132",
+   "scenario": "model_target",
+   "seed": 1
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|5",
+     "spell|defense|2x5+|AI (Foe)|4,1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 4,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 4
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Hive Shriek at Foe",
+    "COMBAT|Mystic casts Hive Shriek at Foe — needs 2+ (1 token)",
+    "COMBAT|AI (Mystic): 5 → 1 hit (2+)",
+    "COMBAT|Hive Shriek: cast roll 5 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 5+ (Def 4+, AP 1)",
+    "COMBAT|AI (Foe) defends: 4 1 → 0 blocks (5+)",
+    "COMBAT|Foe takes 2 wounds (4/6)",
+    "COMBAT|Foe loses 2 models (4/6)"
+   ],
+   "rng": "-9076933968398371803",
+   "scenario": "model_target",
+   "seed": 2
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 6,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       true,
+       1
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 6
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Hive Shriek at Foe",
+    "COMBAT|Mystic casts Hive Shriek at Foe — needs 2+ (1 token)",
+    "COMBAT|AI (Mystic): 1 → 0 hits (2+)",
+    "COMBAT|Hive Shriek: cast roll 1 vs 2+ — FAILED"
+   ],
+   "rng": "3439983728589879556",
+   "scenario": "model_target",
+   "seed": 3
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|6",
+     "spell|defense|6x4+|AI (Foe)|4,3,1,4,1,6",
+     "spell|morale|1x4+|AI (Foe)|6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 3,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 3
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Searing Admonition at Foe",
+    "COMBAT|Mystic casts Searing Admonition at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 6 → 1 hit (2+)",
+    "COMBAT|Searing Admonition: cast roll 6 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 4+",
+    "COMBAT|AI (Foe) defends: 6 4 4 3 1 1 → 3 blocks (4+)",
+    "COMBAT|Foe takes 3 wounds (3/6)",
+    "COMBAT|Foe loses 3 models (3/6)",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-8057191695202445318",
+   "scenario": "blast",
+   "seed": 0
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|4",
+     "spell|defense|6x4+|AI (Foe)|1,2,5,4,6,2",
+     "spell|morale|1x4+|AI (Foe)|6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 3,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 3
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Searing Admonition at Foe",
+    "COMBAT|Mystic casts Searing Admonition at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 4 → 1 hit (2+)",
+    "COMBAT|Searing Admonition: cast roll 4 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 4+",
+    "COMBAT|AI (Foe) defends: 6 5 4 2 2 1 → 3 blocks (4+)",
+    "COMBAT|Foe takes 3 wounds (3/6)",
+    "COMBAT|Foe loses 3 models (3/6)",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-1472948210019650105",
+   "scenario": "blast",
+   "seed": 1
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|5",
+     "spell|defense|6x4+|AI (Foe)|4,1,3,2,5,5",
+     "spell|morale|1x4+|AI (Foe)|5"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 3,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 3
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Searing Admonition at Foe",
+    "COMBAT|Mystic casts Searing Admonition at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 5 → 1 hit (2+)",
+    "COMBAT|Searing Admonition: cast roll 5 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 4+",
+    "COMBAT|AI (Foe) defends: 5 5 4 3 2 1 → 3 blocks (4+)",
+    "COMBAT|Foe takes 3 wounds (3/6)",
+    "COMBAT|Foe loses 3 models (3/6)",
+    "COMBAT|AI (Foe): 5 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "5111295275163145108",
+   "scenario": "blast",
+   "seed": 2
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 6,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       true,
+       1
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 6
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Searing Admonition at Foe",
+    "COMBAT|Mystic casts Searing Admonition at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 1 → 0 hits (2+)",
+    "COMBAT|Searing Admonition: cast roll 1 vs 2+ — FAILED"
+   ],
+   "rng": "3439983728589879556",
+   "scenario": "blast",
+   "seed": 3
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ],
+     [
+      "Foe2",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|6",
+     "spell|defense|4x4+|AI (Foe)|4,3,1,4",
+     "spell|defense|4x4+|AI (Foe2)|1,6,6,6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 4,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 4
+    },
+    {
+     "alive": 3,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ]
+     ],
+     "unit": "Foe2",
+     "wounds": 3
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Flame Bots at Foe",
+    "COMBAT|Mystic casts Flame Bots at Foe, Foe2 — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 6 → 1 hit (2+)",
+    "COMBAT|Flame Bots: cast roll 6 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 4+",
+    "COMBAT|AI (Foe) defends: 4 4 3 1 → 2 blocks (4+)",
+    "COMBAT|Foe takes 2 wounds (4/6)",
+    "COMBAT|Foe loses 2 models (4/6)",
+    "COMBAT|Foe2 saves on 4+",
+    "COMBAT|AI (Foe2) defends: 6 6 6 1 → 3 blocks (4+)",
+    "COMBAT|Foe2 takes 1 wound (3/4)",
+    "COMBAT|Foe2 loses a model (3/4)"
+   ],
+   "rng": "-5745577292707840111",
+   "scenario": "two_targets",
+   "seed": 0
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ],
+     [
+      "Foe2",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|4",
+     "spell|defense|4x4+|AI (Foe)|1,2,5,4",
+     "spell|defense|4x4+|AI (Foe2)|6,2,6,4"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 4,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 4
+    },
+    {
+     "alive": 3,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ]
+     ],
+     "unit": "Foe2",
+     "wounds": 3
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Flame Bots at Foe",
+    "COMBAT|Mystic casts Flame Bots at Foe, Foe2 — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 4 → 1 hit (2+)",
+    "COMBAT|Flame Bots: cast roll 4 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 4+",
+    "COMBAT|AI (Foe) defends: 5 4 2 1 → 2 blocks (4+)",
+    "COMBAT|Foe takes 2 wounds (4/6)",
+    "COMBAT|Foe loses 2 models (4/6)",
+    "COMBAT|Foe2 saves on 4+",
+    "COMBAT|AI (Foe2) defends: 6 6 4 2 → 3 blocks (4+)",
+    "COMBAT|Foe2 takes 1 wound (3/4)",
+    "COMBAT|Foe2 loses a model (3/4)"
+   ],
+   "rng": "8123836371601731482",
+   "scenario": "two_targets",
+   "seed": 1
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ],
+     [
+      "Foe2",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|5",
+     "spell|defense|4x4+|AI (Foe)|4,1,3,2",
+     "spell|morale|1x4+|AI (Foe)|5",
+     "spell|defense|4x4+|AI (Foe2)|5,5,1,1",
+     "spell|morale|1x4+|AI (Foe2)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 3,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 3
+    },
+    {
+     "alive": 2,
+     "shaken": true,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe2",
+     "wounds": 2
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Flame Bots at Foe",
+    "COMBAT|Mystic casts Flame Bots at Foe, Foe2 — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 5 → 1 hit (2+)",
+    "COMBAT|Flame Bots: cast roll 5 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 4+",
+    "COMBAT|AI (Foe) defends: 4 3 2 1 → 1 block (4+)",
+    "COMBAT|Foe takes 3 wounds (3/6)",
+    "COMBAT|Foe loses 3 models (3/6)",
+    "COMBAT|AI (Foe): 5 → passed (4+)",
+    "COMBAT|Foe passes morale",
+    "COMBAT|Foe2 saves on 4+",
+    "COMBAT|AI (Foe2) defends: 5 5 1 1 → 2 blocks (4+)",
+    "COMBAT|Foe2 takes 2 wounds (2/4)",
+    "COMBAT|Foe2 loses 2 models (2/4)",
+    "COMBAT|AI (Foe2): 1 → failed (4+)",
+    "COMBAT|Foe2 fails morale — Shaken"
+   ],
+   "rng": "2644563900435287021",
+   "scenario": "two_targets",
+   "seed": 2
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ],
+     [
+      "Foe2",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 6,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       true,
+       1
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 6
+    },
+    {
+     "alive": 4,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ]
+     ],
+     "unit": "Foe2",
+     "wounds": 4
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Flame Bots at Foe",
+    "COMBAT|Mystic casts Flame Bots at Foe, Foe2 — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 1 → 0 hits (2+)",
+    "COMBAT|Flame Bots: cast roll 1 vs 2+ — FAILED"
+   ],
+   "rng": "3439983728589879556",
+   "scenario": "two_targets",
+   "seed": 3
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|6",
+     "spell|attack|6x6+|AI (Mystic)|4,3,1,4,1,6",
+     "spell|defense|6x8+|AI (Foe)|6,6,6,2,4,2",
+     "spell|morale|1x4+|AI (Foe)|5"
+    ]
+   },
+   "final": [
+    {
+     "alive": 0,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 0
+    },
+    {
+     "alive": 3,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 3
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Pow! at Foe",
+    "COMBAT|Mystic casts Pow! at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 6 → 1 hit (2+)",
+    "COMBAT|Pow!: cast roll 6 vs 2+ — SUCCESS",
+    "COMBAT|AI (Mystic): 6 4 4 3 1 1 → 1 hit (6+)",
+    "COMBAT|Foe saves on 6 only (Def 4+, AP 4 — a natural 6 always saves)",
+    "COMBAT|AI (Foe) defends: 6 6 6 4 2 2 → 3 blocks (6+)",
+    "COMBAT|Foe takes 3 wounds (3/6)",
+    "COMBAT|Foe loses 3 models (3/6)",
+    "COMBAT|Mystic takes 1 wound (0/1)",
+    "COMBAT|Mystic destroyed",
+    "COMBAT|Pow!: 2 trigger rolls of 1 — Mystic takes 2 wounds",
+    "COMBAT|AI (Foe): 5 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "7114744539756843344",
+   "scenario": "hazardous",
+   "seed": 0
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|4",
+     "spell|attack|6x6+|AI (Mystic)|1,2,5,4,6,2",
+     "spell|defense|6x8+|AI (Foe)|6,4,6,2,5,3",
+     "spell|morale|1x4+|AI (Foe)|4"
+    ]
+   },
+   "final": [
+    {
+     "alive": 0,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 0
+    },
+    {
+     "alive": 2,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 2
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Pow! at Foe",
+    "COMBAT|Mystic casts Pow! at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 4 → 1 hit (2+)",
+    "COMBAT|Pow!: cast roll 4 vs 2+ — SUCCESS",
+    "COMBAT|AI (Mystic): 6 5 4 2 2 1 → 1 hit (6+)",
+    "COMBAT|Foe saves on 6 only (Def 4+, AP 4 — a natural 6 always saves)",
+    "COMBAT|AI (Foe) defends: 6 6 5 4 3 2 → 2 blocks (6+)",
+    "COMBAT|Foe takes 4 wounds (2/6)",
+    "COMBAT|Foe loses 4 models (2/6)",
+    "COMBAT|Mystic takes 1 wound (0/1)",
+    "COMBAT|Mystic destroyed",
+    "COMBAT|Pow!: 1 trigger roll of 1 — Mystic takes 1 wound",
+    "COMBAT|AI (Foe): 4 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-5234540103586539211",
+   "scenario": "hazardous",
+   "seed": 1
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|5",
+     "spell|attack|6x6+|AI (Mystic)|4,1,3,2,5,5",
+     "spell|defense|6x8+|AI (Foe)|5,1,1,1,6,1",
+     "spell|morale|1x4+|AI (Foe)|5"
+    ]
+   },
+   "final": [
+    {
+     "alive": 0,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 0
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Pow! at Foe",
+    "COMBAT|Mystic casts Pow! at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 5 → 1 hit (2+)",
+    "COMBAT|Pow!: cast roll 5 vs 2+ — SUCCESS",
+    "COMBAT|AI (Mystic): 5 5 4 3 2 1 → 0 hits (6+)",
+    "COMBAT|Foe saves on 6 only (Def 4+, AP 4 — a natural 6 always saves)",
+    "COMBAT|AI (Foe) defends: 6 5 1 1 1 1 → 1 block (6+)",
+    "COMBAT|Foe takes 5 wounds (1/6)",
+    "COMBAT|Foe loses 5 models (1/6)",
+    "COMBAT|Mystic takes 1 wound (0/1)",
+    "COMBAT|Mystic destroyed",
+    "COMBAT|Pow!: 1 trigger roll of 1 — Mystic takes 1 wound",
+    "COMBAT|AI (Foe): 5 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "862919326779629850",
+   "scenario": "hazardous",
+   "seed": 2
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 6,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       true,
+       1
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 6
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Pow! at Foe",
+    "COMBAT|Mystic casts Pow! at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 1 → 0 hits (2+)",
+    "COMBAT|Pow!: cast roll 1 vs 2+ — FAILED"
+   ],
+   "rng": "3439983728589879556",
+   "scenario": "hazardous",
+   "seed": 3
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|6",
+     "spell|defense|4x5+|AI (Foe)|4,3,1,4",
+     "spell|morale|1x4+|AI (Foe)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 2,
+     "shaken": true,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 2
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Death Bolt at Foe",
+    "COMBAT|Mystic casts Death Bolt at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 6 → 1 hit (2+)",
+    "COMBAT|Death Bolt: cast roll 6 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 5+ (Def 4+, AP 1)",
+    "COMBAT|AI (Foe) defends: 4 4 3 1 → 0 blocks (5+)",
+    "COMBAT|Foe takes 4 wounds (2/6)",
+    "COMBAT|Foe loses 4 models (2/6)",
+    "COMBAT|AI (Foe): 1 → failed (4+)",
+    "COMBAT|Foe fails morale — Shaken"
+   ],
+   "rng": "5822712955866432040",
+   "ruled": "lead rule call: the rule data's over_half_range condition holds for spells; the table's spell path drops it",
+   "scenario": "pierce",
+   "seed": 0
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|4",
+     "spell|defense|4x5+|AI (Foe)|1,2,5,4",
+     "spell|morale|1x4+|AI (Foe)|6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 3,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 3
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Death Bolt at Foe",
+    "COMBAT|Mystic casts Death Bolt at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 4 → 1 hit (2+)",
+    "COMBAT|Death Bolt: cast roll 4 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 5+ (Def 4+, AP 1)",
+    "COMBAT|AI (Foe) defends: 5 4 2 1 → 1 block (5+)",
+    "COMBAT|Foe takes 3 wounds (3/6)",
+    "COMBAT|Foe loses 3 models (3/6)",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-3865055664179818387",
+   "ruled": "lead rule call: the rule data's over_half_range condition holds for spells; the table's spell path drops it",
+   "scenario": "pierce",
+   "seed": 1
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|5",
+     "spell|defense|4x5+|AI (Foe)|4,1,3,2",
+     "spell|morale|1x4+|AI (Foe)|5"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 2,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 2
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Death Bolt at Foe",
+    "COMBAT|Mystic casts Death Bolt at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 5 → 1 hit (2+)",
+    "COMBAT|Death Bolt: cast roll 5 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 5+ (Def 4+, AP 1)",
+    "COMBAT|AI (Foe) defends: 4 3 2 1 → 0 blocks (5+)",
+    "COMBAT|Foe takes 4 wounds (2/6)",
+    "COMBAT|Foe loses 4 models (2/6)",
+    "COMBAT|AI (Foe): 5 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "4893919789483482802",
+   "ruled": "lead rule call: the rule data's over_half_range condition holds for spells; the table's spell path drops it",
+   "scenario": "pierce",
+   "seed": 2
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 6,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       true,
+       1
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 6
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Death Bolt at Foe",
+    "COMBAT|Mystic casts Death Bolt at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 1 → 0 hits (2+)",
+    "COMBAT|Death Bolt: cast roll 1 vs 2+ — FAILED"
+   ],
+   "rng": "3439983728589879556",
+   "ruled": "lead rule call: the rule data's over_half_range condition holds for spells; the table's spell path drops it",
+   "scenario": "pierce",
+   "seed": 3
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|6",
+     "spell|defense|6x5+|AI (Foe)|4,3,1,4,1,6",
+     "spell|morale|1x4+|AI (Foe)|6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Cerebral Trauma at Foe",
+    "COMBAT|Mystic casts Cerebral Trauma at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 6 → 1 hit (2+)",
+    "COMBAT|Cerebral Trauma: cast roll 6 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 5+ (Def 4+, AP 1)",
+    "COMBAT|AI (Foe) defends: 6 4 4 3 1 1 → 1 block (5+)",
+    "COMBAT|Foe takes 5 wounds (1/6)",
+    "COMBAT|Foe loses 5 models (1/6)",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-8057191695202445318",
+   "ruled": "lead rule call: the rule data's over_half_range condition holds for spells; the table's spell path drops it",
+   "scenario": "smash",
+   "seed": 0
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|4",
+     "spell|defense|6x5+|AI (Foe)|1,2,5,4,6,2",
+     "spell|morale|1x4+|AI (Foe)|6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 2,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 2
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Cerebral Trauma at Foe",
+    "COMBAT|Mystic casts Cerebral Trauma at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 4 → 1 hit (2+)",
+    "COMBAT|Cerebral Trauma: cast roll 4 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 5+ (Def 4+, AP 1)",
+    "COMBAT|AI (Foe) defends: 6 5 4 2 2 1 → 2 blocks (5+)",
+    "COMBAT|Foe takes 4 wounds (2/6)",
+    "COMBAT|Foe loses 4 models (2/6)",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-1472948210019650105",
+   "ruled": "lead rule call: the rule data's over_half_range condition holds for spells; the table's spell path drops it",
+   "scenario": "smash",
+   "seed": 1
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|5",
+     "spell|defense|6x5+|AI (Foe)|4,1,3,2,5,5",
+     "spell|morale|1x4+|AI (Foe)|5"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 2,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 2
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Cerebral Trauma at Foe",
+    "COMBAT|Mystic casts Cerebral Trauma at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 5 → 1 hit (2+)",
+    "COMBAT|Cerebral Trauma: cast roll 5 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 5+ (Def 4+, AP 1)",
+    "COMBAT|AI (Foe) defends: 5 5 4 3 2 1 → 2 blocks (5+)",
+    "COMBAT|Foe takes 4 wounds (2/6)",
+    "COMBAT|Foe loses 4 models (2/6)",
+    "COMBAT|AI (Foe): 5 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "5111295275163145108",
+   "ruled": "lead rule call: the rule data's over_half_range condition holds for spells; the table's spell path drops it",
+   "scenario": "smash",
+   "seed": 2
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 6,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       true,
+       1
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 6
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Cerebral Trauma at Foe",
+    "COMBAT|Mystic casts Cerebral Trauma at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 1 → 0 hits (2+)",
+    "COMBAT|Cerebral Trauma: cast roll 1 vs 2+ — FAILED"
+   ],
+   "rng": "3439983728589879556",
+   "ruled": "lead rule call: the rule data's over_half_range condition holds for spells; the table's spell path drops it",
+   "scenario": "smash",
+   "seed": 3
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|6",
+     "spell|defense|4x4+|AI (Foe)|4,3,1,4"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 4,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 4
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Searing Shrapnel at Foe",
+    "COMBAT|Mystic casts Searing Shrapnel at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 6 → 1 hit (2+)",
+    "COMBAT|Searing Shrapnel: cast roll 6 vs 2+ — SUCCESS",
+    "COMBAT|Cover does not apply to spell damage (its +1 is against shooting) — Foe saves on 4+",
+    "COMBAT|Foe saves on 4+",
+    "COMBAT|AI (Foe) defends: 4 4 3 1 → 2 blocks (4+)",
+    "COMBAT|Foe takes 2 wounds (4/6)",
+    "COMBAT|Foe loses 2 models (4/6)"
+   ],
+   "rng": "5295815986678782797",
+   "ruled": "lead rule call: the rule data's near_terrain condition holds for spells; the table's spell path drops it",
+   "scenario": "demolish",
+   "seed": 0
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|4",
+     "spell|defense|4x4+|AI (Foe)|1,2,5,4"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 4,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 4
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Searing Shrapnel at Foe",
+    "COMBAT|Mystic casts Searing Shrapnel at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 4 → 1 hit (2+)",
+    "COMBAT|Searing Shrapnel: cast roll 4 vs 2+ — SUCCESS",
+    "COMBAT|Cover does not apply to spell damage (its +1 is against shooting) — Foe saves on 4+",
+    "COMBAT|Foe saves on 4+",
+    "COMBAT|AI (Foe) defends: 5 4 2 1 → 2 blocks (4+)",
+    "COMBAT|Foe takes 2 wounds (4/6)",
+    "COMBAT|Foe loses 2 models (4/6)"
+   ],
+   "rng": "4182585409017107910",
+   "ruled": "lead rule call: the rule data's near_terrain condition holds for spells; the table's spell path drops it",
+   "scenario": "demolish",
+   "seed": 1
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|5",
+     "spell|defense|4x4+|AI (Foe)|4,1,3,2",
+     "spell|morale|1x4+|AI (Foe)|5"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 3,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 3
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Searing Shrapnel at Foe",
+    "COMBAT|Mystic casts Searing Shrapnel at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 5 → 1 hit (2+)",
+    "COMBAT|Searing Shrapnel: cast roll 5 vs 2+ — SUCCESS",
+    "COMBAT|Cover does not apply to spell damage (its +1 is against shooting) — Foe saves on 4+",
+    "COMBAT|Foe saves on 4+",
+    "COMBAT|AI (Foe) defends: 4 3 2 1 → 1 block (4+)",
+    "COMBAT|Foe takes 3 wounds (3/6)",
+    "COMBAT|Foe loses 3 models (3/6)",
+    "COMBAT|AI (Foe): 5 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "4893919789483482802",
+   "ruled": "lead rule call: the rule data's near_terrain condition holds for spells; the table's spell path drops it",
+   "scenario": "demolish",
+   "seed": 2
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 6,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       true,
+       1
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 6
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Searing Shrapnel at Foe",
+    "COMBAT|Mystic casts Searing Shrapnel at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 1 → 0 hits (2+)",
+    "COMBAT|Searing Shrapnel: cast roll 1 vs 2+ — FAILED"
+   ],
+   "rng": "3439983728589879556",
+   "ruled": "lead rule call: the rule data's near_terrain condition holds for spells; the table's spell path drops it",
+   "scenario": "demolish",
+   "seed": 3
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|6",
+     "spell|defense|4x4+|AI (Foe)|4,3,1,4",
+     "spell|morale|1x4+|AI (Foe)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 4,
+     "shaken": true,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 4
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Smiting Rune at Foe",
+    "COMBAT|Mystic casts Smiting Rune at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 6 → 1 hit (2+)",
+    "COMBAT|Smiting Rune: cast roll 6 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 4+",
+    "COMBAT|AI (Foe) defends: 4 4 3 1 → 2 blocks (4+)",
+    "COMBAT|Foe takes 2 wounds (4/6)",
+    "COMBAT|Foe loses 2 models (4/6)",
+    "COMBAT|Scourge: 2 phantom wounds count against Foe — they decide its morale test",
+    "COMBAT|AI (Foe): 1 → failed (4+)",
+    "COMBAT|Foe fails morale — Shaken"
+   ],
+   "rng": "5822712955866432040",
+   "scenario": "scourge",
+   "seed": 0
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|4",
+     "spell|defense|4x4+|AI (Foe)|1,2,5,4",
+     "spell|morale|1x4+|AI (Foe)|6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 4,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 4
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Smiting Rune at Foe",
+    "COMBAT|Mystic casts Smiting Rune at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 4 → 1 hit (2+)",
+    "COMBAT|Smiting Rune: cast roll 4 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 4+",
+    "COMBAT|AI (Foe) defends: 5 4 2 1 → 2 blocks (4+)",
+    "COMBAT|Foe takes 2 wounds (4/6)",
+    "COMBAT|Foe loses 2 models (4/6)",
+    "COMBAT|Scourge: 2 phantom wounds count against Foe — they decide its morale test",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-3865055664179818387",
+   "scenario": "scourge",
+   "seed": 1
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|5",
+     "spell|defense|4x4+|AI (Foe)|4,1,3,2",
+     "spell|morale|1x4+|AI (Foe)|5"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 3,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 3
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Smiting Rune at Foe",
+    "COMBAT|Mystic casts Smiting Rune at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 5 → 1 hit (2+)",
+    "COMBAT|Smiting Rune: cast roll 5 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 4+",
+    "COMBAT|AI (Foe) defends: 4 3 2 1 → 1 block (4+)",
+    "COMBAT|Foe takes 3 wounds (3/6)",
+    "COMBAT|Foe loses 3 models (3/6)",
+    "COMBAT|Scourge: 2 phantom wounds count against Foe — they do not decide its morale test",
+    "COMBAT|AI (Foe): 5 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "4893919789483482802",
+   "scenario": "scourge",
+   "seed": 2
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 6,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       true,
+       1
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 6
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Smiting Rune at Foe",
+    "COMBAT|Mystic casts Smiting Rune at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 1 → 0 hits (2+)",
+    "COMBAT|Smiting Rune: cast roll 1 vs 2+ — FAILED"
+   ],
+   "rng": "3439983728589879556",
+   "scenario": "scourge",
+   "seed": 3
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|6",
+     "spell|defense|6x6+|AI (Foe)|4,3,1,4,1,6",
+     "spell|morale|1x4+|AI (Foe)|6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 6 → 1 hit (2+)",
+    "COMBAT|Psychic Blast: cast roll 6 vs 2+ — SUCCESS",
+    "COMBAT|Foe has Armor(4): counts as Defense 4+",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 6 4 4 3 1 1 → 1 block (6+)",
+    "COMBAT|Foe takes 5 wounds (1/6)",
+    "COMBAT|Foe loses 5 models (1/6)",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-8057191695202445318",
+   "scenario": "armor",
+   "seed": 0
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|4",
+     "spell|defense|6x6+|AI (Foe)|1,2,5,4,6,2",
+     "spell|morale|1x4+|AI (Foe)|6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 4 → 1 hit (2+)",
+    "COMBAT|Psychic Blast: cast roll 4 vs 2+ — SUCCESS",
+    "COMBAT|Foe has Armor(4): counts as Defense 4+",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 6 5 4 2 2 1 → 1 block (6+)",
+    "COMBAT|Foe takes 5 wounds (1/6)",
+    "COMBAT|Foe loses 5 models (1/6)",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-1472948210019650105",
+   "scenario": "armor",
+   "seed": 1
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|5",
+     "spell|defense|6x6+|AI (Foe)|4,1,3,2,5,5"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 0,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       false,
+       0
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 0
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 5 → 1 hit (2+)",
+    "COMBAT|Psychic Blast: cast roll 5 vs 2+ — SUCCESS",
+    "COMBAT|Foe has Armor(4): counts as Defense 4+",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 5 5 4 3 2 1 → 0 blocks (6+)",
+    "COMBAT|Foe takes 6 wounds (0/6)",
+    "COMBAT|Foe destroyed"
+   ],
+   "rng": "-5578334747070007831",
+   "scenario": "armor",
+   "seed": 2
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 6,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       true,
+       1
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 6
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 1 → 0 hits (2+)",
+    "COMBAT|Psychic Blast: cast roll 1 vs 2+ — FAILED"
+   ],
+   "rng": "3439983728589879556",
+   "scenario": "armor",
+   "seed": 3
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|6",
+     "spell|defense|6x6+|AI (Foe)|4,3,1,4,1,6",
+     "spell|morale|1x4+|AI (Foe)|6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 6 → 1 hit (2+)",
+    "COMBAT|Psychic Blast: cast roll 6 vs 2+ — SUCCESS",
+    "COMBAT|Shielded does not apply to spell damage (\"hits that are not from spells\") — Foe saves on 4+",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 6 4 4 3 1 1 → 1 block (6+)",
+    "COMBAT|Foe takes 5 wounds (1/6)",
+    "COMBAT|Foe loses 5 models (1/6)",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-8057191695202445318",
+   "scenario": "shielded",
+   "seed": 0
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|4",
+     "spell|defense|6x6+|AI (Foe)|1,2,5,4,6,2",
+     "spell|morale|1x4+|AI (Foe)|6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 4 → 1 hit (2+)",
+    "COMBAT|Psychic Blast: cast roll 4 vs 2+ — SUCCESS",
+    "COMBAT|Shielded does not apply to spell damage (\"hits that are not from spells\") — Foe saves on 4+",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 6 5 4 2 2 1 → 1 block (6+)",
+    "COMBAT|Foe takes 5 wounds (1/6)",
+    "COMBAT|Foe loses 5 models (1/6)",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-1472948210019650105",
+   "scenario": "shielded",
+   "seed": 1
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|5",
+     "spell|defense|6x6+|AI (Foe)|4,1,3,2,5,5"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 0,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       false,
+       0
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 0
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 5 → 1 hit (2+)",
+    "COMBAT|Psychic Blast: cast roll 5 vs 2+ — SUCCESS",
+    "COMBAT|Shielded does not apply to spell damage (\"hits that are not from spells\") — Foe saves on 4+",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 5 5 4 3 2 1 → 0 blocks (6+)",
+    "COMBAT|Foe takes 6 wounds (0/6)",
+    "COMBAT|Foe destroyed"
+   ],
+   "rng": "-5578334747070007831",
+   "scenario": "shielded",
+   "seed": 2
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 6,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       true,
+       1
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 6
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 1 → 0 hits (2+)",
+    "COMBAT|Psychic Blast: cast roll 1 vs 2+ — FAILED"
+   ],
+   "rng": "3439983728589879556",
+   "scenario": "shielded",
+   "seed": 3
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|6",
+     "spell|defense|6x5+|AI (Foe)|4,3,1,4,1,6",
+     "spell|morale|1x4+|AI (Foe)|6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 6 → 1 hit (2+)",
+    "COMBAT|Psychic Blast: cast roll 6 vs 2+ — SUCCESS",
+    "COMBAT|Fortified: Foe takes the hits at AP(1) instead of AP(2) — saves on 5+",
+    "COMBAT|Foe saves on 5+ (Def 4+, AP 1)",
+    "COMBAT|AI (Foe) defends: 6 4 4 3 1 1 → 1 block (5+)",
+    "COMBAT|Foe takes 5 wounds (1/6)",
+    "COMBAT|Foe loses 5 models (1/6)",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-8057191695202445318",
+   "scenario": "fortified",
+   "seed": 0
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|4",
+     "spell|defense|6x5+|AI (Foe)|1,2,5,4,6,2",
+     "spell|morale|1x4+|AI (Foe)|6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 2,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 2
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 4 → 1 hit (2+)",
+    "COMBAT|Psychic Blast: cast roll 4 vs 2+ — SUCCESS",
+    "COMBAT|Fortified: Foe takes the hits at AP(1) instead of AP(2) — saves on 5+",
+    "COMBAT|Foe saves on 5+ (Def 4+, AP 1)",
+    "COMBAT|AI (Foe) defends: 6 5 4 2 2 1 → 2 blocks (5+)",
+    "COMBAT|Foe takes 4 wounds (2/6)",
+    "COMBAT|Foe loses 4 models (2/6)",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-1472948210019650105",
+   "scenario": "fortified",
+   "seed": 1
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|5",
+     "spell|defense|6x5+|AI (Foe)|4,1,3,2,5,5",
+     "spell|morale|1x4+|AI (Foe)|5"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 2,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 2
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 5 → 1 hit (2+)",
+    "COMBAT|Psychic Blast: cast roll 5 vs 2+ — SUCCESS",
+    "COMBAT|Fortified: Foe takes the hits at AP(1) instead of AP(2) — saves on 5+",
+    "COMBAT|Foe saves on 5+ (Def 4+, AP 1)",
+    "COMBAT|AI (Foe) defends: 5 5 4 3 2 1 → 2 blocks (5+)",
+    "COMBAT|Foe takes 4 wounds (2/6)",
+    "COMBAT|Foe loses 4 models (2/6)",
+    "COMBAT|AI (Foe): 5 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "5111295275163145108",
+   "scenario": "fortified",
+   "seed": 2
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 6,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       true,
+       1
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 6
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 1 → 0 hits (2+)",
+    "COMBAT|Psychic Blast: cast roll 1 vs 2+ — FAILED"
+   ],
+   "rng": "3439983728589879556",
+   "scenario": "fortified",
+   "seed": 3
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|6",
+     "spell|defense|6x6+|AI (Foe)|4,3,1,4,1,6",
+     "spell|morale|1x4+|AI (Foe)|6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 6 → 1 hit (2+)",
+    "COMBAT|Psychic Blast: cast roll 6 vs 2+ — SUCCESS",
+    "COMBAT|Guarded does not apply to spell damage (its +1 is for being shot or charged from over 9\") — Foe saves on 4+",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 6 4 4 3 1 1 → 1 block (6+)",
+    "COMBAT|Foe takes 5 wounds (1/6)",
+    "COMBAT|Foe loses 5 models (1/6)",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-8057191695202445318",
+   "scenario": "guarded",
+   "seed": 0
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|4",
+     "spell|defense|6x6+|AI (Foe)|1,2,5,4,6,2",
+     "spell|morale|1x4+|AI (Foe)|6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 4 → 1 hit (2+)",
+    "COMBAT|Psychic Blast: cast roll 4 vs 2+ — SUCCESS",
+    "COMBAT|Guarded does not apply to spell damage (its +1 is for being shot or charged from over 9\") — Foe saves on 4+",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 6 5 4 2 2 1 → 1 block (6+)",
+    "COMBAT|Foe takes 5 wounds (1/6)",
+    "COMBAT|Foe loses 5 models (1/6)",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-1472948210019650105",
+   "scenario": "guarded",
+   "seed": 1
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|5",
+     "spell|defense|6x6+|AI (Foe)|4,1,3,2,5,5"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 0,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       false,
+       0
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 0
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 5 → 1 hit (2+)",
+    "COMBAT|Psychic Blast: cast roll 5 vs 2+ — SUCCESS",
+    "COMBAT|Guarded does not apply to spell damage (its +1 is for being shot or charged from over 9\") — Foe saves on 4+",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 5 5 4 3 2 1 → 0 blocks (6+)",
+    "COMBAT|Foe takes 6 wounds (0/6)",
+    "COMBAT|Foe destroyed"
+   ],
+   "rng": "-5578334747070007831",
+   "scenario": "guarded",
+   "seed": 2
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 6,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       true,
+       1
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 6
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 1 → 0 hits (2+)",
+    "COMBAT|Psychic Blast: cast roll 1 vs 2+ — FAILED"
+   ],
+   "rng": "3439983728589879556",
+   "scenario": "guarded",
+   "seed": 3
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [
+       "Hex|hit 0|def -1|cast 0|morale 0|grants |round"
+      ],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|6",
+     "spell|defense|6x7+|AI (Foe)|4,3,1,4,1,6",
+     "spell|morale|1x4+|AI (Foe)|6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 6 → 1 hit (2+)",
+    "COMBAT|Psychic Blast: cast roll 6 vs 2+ — SUCCESS",
+    "COMBAT|-1 defense vs spell damage — Hex (Foe saves on 5+)",
+    "COMBAT|Foe saves on 6 only (Def 5+, AP 2 — a natural 6 always saves)",
+    "COMBAT|AI (Foe) defends: 6 4 4 3 1 1 → 1 block (6+)",
+    "COMBAT|Foe takes 5 wounds (1/6)",
+    "COMBAT|Foe loses 5 models (1/6)",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-8057191695202445318",
+   "scenario": "hexed",
+   "seed": 0
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [
+       "Hex|hit 0|def -1|cast 0|morale 0|grants |round"
+      ],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|4",
+     "spell|defense|6x7+|AI (Foe)|1,2,5,4,6,2",
+     "spell|morale|1x4+|AI (Foe)|6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 4 → 1 hit (2+)",
+    "COMBAT|Psychic Blast: cast roll 4 vs 2+ — SUCCESS",
+    "COMBAT|-1 defense vs spell damage — Hex (Foe saves on 5+)",
+    "COMBAT|Foe saves on 6 only (Def 5+, AP 2 — a natural 6 always saves)",
+    "COMBAT|AI (Foe) defends: 6 5 4 2 2 1 → 1 block (6+)",
+    "COMBAT|Foe takes 5 wounds (1/6)",
+    "COMBAT|Foe loses 5 models (1/6)",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-1472948210019650105",
+   "scenario": "hexed",
+   "seed": 1
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [
+       "Hex|hit 0|def -1|cast 0|morale 0|grants |round"
+      ],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|5",
+     "spell|defense|6x7+|AI (Foe)|4,1,3,2,5,5"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 0,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       false,
+       0
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 0
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 5 → 1 hit (2+)",
+    "COMBAT|Psychic Blast: cast roll 5 vs 2+ — SUCCESS",
+    "COMBAT|-1 defense vs spell damage — Hex (Foe saves on 5+)",
+    "COMBAT|Foe saves on 6 only (Def 5+, AP 2 — a natural 6 always saves)",
+    "COMBAT|AI (Foe) defends: 5 5 4 3 2 1 → 0 blocks (6+)",
+    "COMBAT|Foe takes 6 wounds (0/6)",
+    "COMBAT|Foe destroyed"
+   ],
+   "rng": "-5578334747070007831",
+   "scenario": "hexed",
+   "seed": 2
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [
+       "Hex|hit 0|def -1|cast 0|morale 0|grants |round"
+      ],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 6,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       true,
+       1
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 6
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 1 → 0 hits (2+)",
+    "COMBAT|Psychic Blast: cast roll 1 vs 2+ — FAILED"
+   ],
+   "rng": "3439983728589879556",
+   "scenario": "hexed",
+   "seed": 3
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ],
+     [
+      "Seer",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Seer)|6",
+     "spell|defense|6x6+|AI (Foe)|4,3,1,4,1,6",
+     "spell|morale|1x4+|AI (Foe)|6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Seer",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Seer casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Seer): 6 → 1 hit (2+)",
+    "COMBAT|Psychic Blast: cast roll 6 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 6 4 4 3 1 1 → 1 block (6+)",
+    "COMBAT|Foe takes 5 wounds (1/6)",
+    "COMBAT|Foe loses 5 models (1/6)",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-8057191695202445318",
+   "scenario": "hero_caster",
+   "seed": 0
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ],
+     [
+      "Seer",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Seer)|4",
+     "spell|defense|6x6+|AI (Foe)|1,2,5,4,6,2",
+     "spell|morale|1x4+|AI (Foe)|6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Seer",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Seer casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Seer): 4 → 1 hit (2+)",
+    "COMBAT|Psychic Blast: cast roll 4 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 6 5 4 2 2 1 → 1 block (6+)",
+    "COMBAT|Foe takes 5 wounds (1/6)",
+    "COMBAT|Foe loses 5 models (1/6)",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-1472948210019650105",
+   "scenario": "hero_caster",
+   "seed": 1
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ],
+     [
+      "Seer",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Seer)|5",
+     "spell|defense|6x6+|AI (Foe)|4,1,3,2,5,5"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 0,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       false,
+       0
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 0
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Seer",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Seer casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Seer): 5 → 1 hit (2+)",
+    "COMBAT|Psychic Blast: cast roll 5 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 5 5 4 3 2 1 → 0 blocks (6+)",
+    "COMBAT|Foe takes 6 wounds (0/6)",
+    "COMBAT|Foe destroyed"
+   ],
+   "rng": "-5578334747070007831",
+   "scenario": "hero_caster",
+   "seed": 2
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ],
+     [
+      "Seer",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Seer)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 6,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       true,
+       1
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 6
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Seer",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Seer casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Seer): 1 → 0 hits (2+)",
+    "COMBAT|Psychic Blast: cast roll 1 vs 2+ — FAILED"
+   ],
+   "rng": "3439983728589879556",
+   "scenario": "hero_caster",
+   "seed": 3
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [
+       "Terror Seeker|hit 0|def 0|cast 0|morale 0|grants Hit & Run Fighter|once"
+      ],
+      [
+       "Terror Seeker|once true"
+      ]
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ],
+     [
+      "Seer",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|6",
+     "spell|defense|6x6+|AI (Foe)|4,3,1,4,1,6",
+     "spell|morale|1x4+|AI (Foe)|6",
+     "cast|attack|1x2+|AI (Seer)|6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Seer",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 6 → 1 hit (2+)",
+    "COMBAT|Psychic Blast: cast roll 6 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 6 4 4 3 1 1 → 1 block (6+)",
+    "COMBAT|Foe takes 5 wounds (1/6)",
+    "COMBAT|Foe loses 5 models (1/6)",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale",
+    "COMBAT|Mystic casts Terror Seeker at Mystic",
+    "COMBAT|Seer casts Terror Seeker at Mystic — needs 2+ (1 token)",
+    "COMBAT|AI (Seer): 6 → 1 hit (2+)",
+    "COMBAT|Terror Seeker: cast roll 6 vs 2+ — SUCCESS",
+    "COMBAT|Terror Seeker takes effect on Mystic: grants Hit & Run Fighter (once)",
+    "GENERAL|\"Terror Seeker\" token placed on Mystic (persists until it applies)",
+    "COMBAT|Terror Seeker on Mystic is ACTIVE: grants Hit & Run Fighter — applies ONCE"
+   ],
+   "rng": "-5745577292707840111",
+   "scenario": "two_casters",
+   "seed": 0
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [
+       "Terror Seeker|hit 0|def 0|cast 0|morale 0|grants Hit & Run Fighter|once"
+      ],
+      [
+       "Terror Seeker|once true"
+      ]
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ],
+     [
+      "Seer",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|4",
+     "spell|defense|6x6+|AI (Foe)|1,2,5,4,6,2",
+     "spell|morale|1x4+|AI (Foe)|6",
+     "cast|attack|1x2+|AI (Seer)|4"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Seer",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 4 → 1 hit (2+)",
+    "COMBAT|Psychic Blast: cast roll 4 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 6 5 4 2 2 1 → 1 block (6+)",
+    "COMBAT|Foe takes 5 wounds (1/6)",
+    "COMBAT|Foe loses 5 models (1/6)",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale",
+    "COMBAT|Mystic casts Terror Seeker at Mystic",
+    "COMBAT|Seer casts Terror Seeker at Mystic — needs 2+ (1 token)",
+    "COMBAT|AI (Seer): 4 → 1 hit (2+)",
+    "COMBAT|Terror Seeker: cast roll 4 vs 2+ — SUCCESS",
+    "COMBAT|Terror Seeker takes effect on Mystic: grants Hit & Run Fighter (once)",
+    "GENERAL|\"Terror Seeker\" token placed on Mystic (persists until it applies)",
+    "COMBAT|Terror Seeker on Mystic is ACTIVE: grants Hit & Run Fighter — applies ONCE"
+   ],
+   "rng": "8123836371601731482",
+   "scenario": "two_casters",
+   "seed": 1
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [
+       "Terror Seeker|hit 0|def 0|cast 0|morale 0|grants Hit & Run Fighter|once"
+      ],
+      [
+       "Terror Seeker|once true"
+      ]
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ],
+     [
+      "Seer",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|5",
+     "spell|defense|6x6+|AI (Foe)|4,1,3,2,5,5",
+     "cast|attack|1x2+|AI (Seer)|5"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 0,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       false,
+       0
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 0
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Seer",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 5 → 1 hit (2+)",
+    "COMBAT|Psychic Blast: cast roll 5 vs 2+ — SUCCESS",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 5 5 4 3 2 1 → 0 blocks (6+)",
+    "COMBAT|Foe takes 6 wounds (0/6)",
+    "COMBAT|Foe destroyed",
+    "COMBAT|Mystic casts Terror Seeker at Mystic",
+    "COMBAT|Seer casts Terror Seeker at Mystic — needs 2+ (1 token)",
+    "COMBAT|AI (Seer): 5 → 1 hit (2+)",
+    "COMBAT|Terror Seeker: cast roll 5 vs 2+ — SUCCESS",
+    "COMBAT|Terror Seeker takes effect on Mystic: grants Hit & Run Fighter (once)",
+    "GENERAL|\"Terror Seeker\" token placed on Mystic (persists until it applies)",
+    "COMBAT|Terror Seeker on Mystic is ACTIVE: grants Hit & Run Fighter — applies ONCE"
+   ],
+   "rng": "5111295275163145108",
+   "scenario": "two_casters",
+   "seed": 2
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ],
+     [
+      "Seer",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|1",
+     "cast|attack|1x2+|AI (Seer)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 6,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       true,
+       1
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 6
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Seer",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 2+ (3 tokens)",
+    "COMBAT|AI (Mystic): 1 → 0 hits (2+)",
+    "COMBAT|Psychic Blast: cast roll 1 vs 2+ — FAILED",
+    "COMBAT|Mystic casts Terror Seeker at Mystic",
+    "COMBAT|Seer casts Terror Seeker at Mystic — needs 2+ (1 token)",
+    "COMBAT|AI (Seer): 1 → 0 hits (2+)",
+    "COMBAT|Terror Seeker: cast roll 1 vs 2+ — FAILED"
+   ],
+   "rng": "-5030687368022391725",
+   "scenario": "two_casters",
+   "seed": 3
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ],
+     [
+      "Conduit",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x3+|AI (Mystic)|6",
+     "spell|defense|6x6+|AI (Foe)|4,3,1,4,1,6",
+     "spell|morale|1x4+|AI (Foe)|6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Conduit",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Spell Conduit: Mystic casts as if standing at Conduit ((-0.1016, 0.0, 0.0))",
+    "COMBAT|+1 to casting rolls (Spell Conduit +1) — Mystic casts on 3+ (base 4+)",
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 3+ (3 tokens)",
+    "COMBAT|AI (Mystic): 6 → 1 hit (3+)",
+    "COMBAT|Psychic Blast: cast roll 6 vs 3+ — SUCCESS",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 6 4 4 3 1 1 → 1 block (6+)",
+    "COMBAT|Foe takes 5 wounds (1/6)",
+    "COMBAT|Foe loses 5 models (1/6)",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-8057191695202445318",
+   "scenario": "conduit",
+   "seed": 0
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ],
+     [
+      "Conduit",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x3+|AI (Mystic)|4",
+     "spell|defense|6x6+|AI (Foe)|1,2,5,4,6,2",
+     "spell|morale|1x4+|AI (Foe)|6"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 1
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Conduit",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Spell Conduit: Mystic casts as if standing at Conduit ((-0.1016, 0.0, 0.0))",
+    "COMBAT|+1 to casting rolls (Spell Conduit +1) — Mystic casts on 3+ (base 4+)",
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 3+ (3 tokens)",
+    "COMBAT|AI (Mystic): 4 → 1 hit (3+)",
+    "COMBAT|Psychic Blast: cast roll 4 vs 3+ — SUCCESS",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 6 5 4 2 2 1 → 1 block (6+)",
+    "COMBAT|Foe takes 5 wounds (1/6)",
+    "COMBAT|Foe loses 5 models (1/6)",
+    "COMBAT|AI (Foe): 6 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "-1472948210019650105",
+   "scenario": "conduit",
+   "seed": 1
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ],
+     [
+      "Conduit",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x3+|AI (Mystic)|5",
+     "spell|defense|6x6+|AI (Foe)|4,1,3,2,5,5"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 0,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       false,
+       0
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 0
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Conduit",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Spell Conduit: Mystic casts as if standing at Conduit ((-0.1016, 0.0, 0.0))",
+    "COMBAT|+1 to casting rolls (Spell Conduit +1) — Mystic casts on 3+ (base 4+)",
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 3+ (3 tokens)",
+    "COMBAT|AI (Mystic): 5 → 1 hit (3+)",
+    "COMBAT|Psychic Blast: cast roll 5 vs 3+ — SUCCESS",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 5 5 4 3 2 1 → 0 blocks (6+)",
+    "COMBAT|Foe takes 6 wounds (0/6)",
+    "COMBAT|Foe destroyed"
+   ],
+   "rng": "-5578334747070007831",
+   "scenario": "conduit",
+   "seed": 2
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ],
+     [
+      "Conduit",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x3+|AI (Mystic)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 6,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       true,
+       1
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 6
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Conduit",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Spell Conduit: Mystic casts as if standing at Conduit ((-0.1016, 0.0, 0.0))",
+    "COMBAT|+1 to casting rolls (Spell Conduit +1) — Mystic casts on 3+ (base 4+)",
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 3+ (3 tokens)",
+    "COMBAT|AI (Mystic): 1 → 0 hits (3+)",
+    "COMBAT|Psychic Blast: cast roll 1 vs 3+ — FAILED"
+   ],
+   "rng": "3439983728589879556",
+   "scenario": "conduit",
+   "seed": 3
+  }
+ ],
+ "family": "cast_more",
+ "provenance": {
+  "epoch": 114,
+  "git_sha": "ca69c572fac329d4aa3b2df702bd2641fe5b6a40",
+  "registry_sha256": "7dd1dc7907269556a11ebb6b4a1a492782d9678b4048ed2ae67ac97ecf7564c4",
+  "registry_system": "gf"
+ },
+ "schema": "nml-golden-witness-v2"
+}

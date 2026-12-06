@@ -6,7 +6,10 @@ extends GdUnitTestSuite
 ## enemy, a failed cast, a fizzle, boost + interference, a spent once-mod) through `_solo_resolve_ai_casts` and
 ## compares state + battle-log lines + the tray roll stream with its legs (`extra.rolls`) + the spell records and
 ## tokens left behind (`extra.mods`) with test/fixtures/one_core/golden_cast_{damage,effects}.json. It is the reference
-## the core's cast door (plan PLAN_C_CAST_LEGS, CC-3..CC-13) must reproduce, byte for byte.
+## the core's cast door (plan PLAN_C_CAST_LEGS, CC-3..CC-13) must reproduce, byte for byte. CC-2b adds `cast_more`
+## (golden_cast_more.json): real book spells with Deadly, a model target, Blast, two targets, Hazardous, Pierce, Smash, Demolish,
+## Scourge, targets with Armor / Shielded / Fortified / Guarded / a live debuff, a joined-hero caster, two casters in one chain
+## and a Spell Conduit. Its Pierce / Smash / Demolish rows carry the `ruled` overlay (the table drops the rule's condition).
 ## Each fault the witness must notice is planted in a copy of the fixture, so the grid is shown to fail, not assumed to.
 ##
 ## Regenerate a fixture ONLY after an intended, owned table change:
@@ -81,7 +84,7 @@ func _text(c: Dictionary) -> String:
 
 
 func test_the_cast_fixtures_match_the_old_table_path() -> void:
-	for family in [Harness.CAST_DAMAGE_FAMILY, Harness.CAST_EFFECTS_FAMILY]:
+	for family in [Harness.CAST_DAMAGE_FAMILY, Harness.CAST_EFFECTS_FAMILY, Harness.CAST_MORE_FAMILY]:
 		var want := _fixture(family)
 		var got: Dictionary = await _capture(family)
 		var problems := Harness.compare(want, got)
@@ -191,3 +194,55 @@ func test_the_recordings_exercise_what_the_scenarios_name() -> void:
 			var die := int(str(c["extra"]["rolls"][0]).split("|")[-1])
 			low_fail += 1 if die in [2, 3] else 0
 	assert_int(low_fail).override_failure_message("no failed cast with a die of 2 or 3").is_greater(0)
+
+
+## CC-2b: an edit planted in ANY one case of the widened grid is reported alone and by that case's name. The planted fact
+## rotates over a battle-log line, a unit's wounds and the cast die's leg, so every compared field is shown to fail somewhere.
+func test_a_planted_edit_in_any_widened_case_is_reported() -> void:
+	var want := _fixture(Harness.CAST_MORE_FAMILY)
+	var got: Dictionary = await _capture(Harness.CAST_MORE_FAMILY)
+	assert_array(Harness.compare(want, got)).override_failure_message("a fresh capture must match first").is_empty()
+	var missed: Array = []
+	for i in (want["cases"] as Array).size():
+		var bad := want.duplicate(true)
+		var c: Dictionary = bad["cases"][i]
+		var key := "%s:%d:" % [str(c["scenario"]), int(c["seed"])]
+		match i % 3:
+			0:
+				c["lines"][-1] = "%s (planted)" % str(c["lines"][-1])
+			1:
+				c["final"][-1]["wounds"] = int(c["final"][-1]["wounds"]) + 1
+			2:
+				c["extra"]["rolls"][0] = str(c["extra"]["rolls"][0]).replace("cast|", "spell|")
+		var p := Harness.compare(bad, got)
+		if p.size() != 1 or not str(p[0]).begins_with(key):
+			missed.append("%s plant %d -> %s" % [key, i % 3, str(p)])
+	assert_array(missed).override_failure_message("planted edits not reported alone:\n%s" % "\n".join(missed)).is_empty()
+
+
+## CC-2b: each widened row shows the rule it names on at least one seed (in its lines or its roll stream), the Hazardous row
+## wipes its one-model caster at least once, and exactly the Pierce / Smash / Demolish rows carry the `ruled` overlay.
+func test_the_widened_rows_exercise_what_they_name() -> void:
+	var more := _fixture(Harness.CAST_MORE_FAMILY)
+	var needs := {"deadly": "Deadly(3): ", "model_target": "spell|defense|2x5+", "blast": "spell|defense|6x4+",
+		"two_targets": "AI (Foe2) defends", "hazardous": "trigger roll", "pierce": "saves on 5+ (Def 4+, AP 1)",
+		"smash": "saves on 5+ (Def 4+, AP 1)", "demolish": "Cover does not apply to spell damage", "scourge": "phantom wounds",
+		"armor": "has Armor(4): counts as Defense 4+", "shielded": "Shielded does not apply to spell damage",
+		"fortified": "Fortified: Foe takes the hits at AP(1)", "guarded": "Guarded does not apply to spell damage",
+		"hexed": "-1 defense vs spell damage — Hex", "hero_caster": "cast|attack|1x2+|AI (Seer)",
+		"two_casters": "Seer casts Terror Seeker", "conduit": "Mystic casts on 3+ (base 4+)"}
+	var shown := {}
+	var ruled := {}
+	var wiped := 0
+	for c in more["cases"]:
+		var name := str(c["scenario"])
+		if (_text(c) + "\n" + "\n".join(c["extra"]["rolls"])).contains(str(needs.get(name, "<no row>"))):
+			shown[name] = true
+		if c.has("ruled"):
+			ruled[name] = true
+		if name == "hazardous" and int(c["final"][0]["alive"]) == 0:
+			wiped += 1
+	assert_array(needs.keys().filter(func(k: Variant) -> bool: return not shown.has(k))).override_failure_message(
+		"rows that never show their rule").is_empty()
+	assert_array(ruled.keys()).contains_exactly_in_any_order(["pierce", "smash", "demolish"])
+	assert_int(wiped).override_failure_message("the Hazardous row never wiped its caster").is_greater(0)
