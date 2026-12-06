@@ -39,6 +39,7 @@ func before_test() -> void:
 	CoreActivation.ai_runs = 0
 	CoreActivation.ai_refusals = 0
 	CoreActivation.dangerous_mismatches = 0
+	CoreActivation.land_illegal = 0
 
 
 func after_test() -> void:
