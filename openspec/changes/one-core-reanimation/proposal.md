@@ -2,13 +2,15 @@
 
 ## Why
 
-Reanimation is an activation-start rule that the table still resolves on its own. `begin_activation` rolls the
-pool on the dice tray and spends the successes in GDScript (`_solo_try_reanimation` and its helpers, about 470 lines in
+Reanimation is an activation-start rule that the table still resolves on its own. `begin_activation` rolls the pool on
+the dice tray and spends the successes in GDScript (`_solo_try_reanimation` and its helpers, about 470 lines in
 `main.gd` and 240 in `solo_controller.gd`), and the rules core is only told afterwards. The AI shoot door then marks the
-start as paid; the AI charge door and the human door refuse a Reanimation unit (deny group `activation_start_twice`), so
-a human Reanimation shooter's volley is left to the players' own dice today. One rules core means the core decides
-Reanimation at every seat that automates rules, and the table only throws the dice the core asks for, asks the owner
-what the core offers, and shows the result.
+start as paid. The human door refuses a Reanimation unit (deny group `activation_start_twice` in
+`core_slice_deny.json`), so a human Reanimation shooter's volley is left to the players' own dice today. The AI charge
+door is off unless `NML_ONE_CORE_CHARGE` is set, and it reads `core_slice_melee.json`, an allow slice with no groups
+that refuses any charger with a rule; the same deny group in `core_slice_melee_deny.json` is read only by the shadow
+deny view. One rules core means the core decides Reanimation at every seat that automates rules, and the table only
+throws the dice the core asks for, asks the owner what the core offers, and shows the result.
 
 ## What Changes
 
@@ -22,7 +24,9 @@ what the core offers, and shows the result.
   and lands the once-per-game latch; the table's solo burst runs only after the attack and finds the latch spent, and a
   hotseat or online room without an AI seat has no table burst at all. Today's paid-start input also skips Surprise
   Attack, so the human start at Activate (task 2.4) waits until `paid` carries its own `surprise` flag, which the
-  pre-attack-beats work plans when it moves the burst into the core call and deletes the table burst.
+  pre-attack-beats work plans when it moves the burst into the core call and deletes the table burst. This change keeps
+  that outcome for the units whose activation the rules core resolves; a unit a door leaves to the table for another
+  rule gets no burst at a hotseat or online table without an AI seat, today and after this change, until that work.
 - The start runs **once per unit per round, at the unit's first activation start, even when nothing was missing then**
   (the book's "when activated"); the start is stamped whatever it finds, while the table stamps only a unit that rolled
   or was Shaken. A cancelled activation is not "when activated": a Cancel after a start that rolled and placed nothing
@@ -36,9 +40,12 @@ what the core offers, and shows the result.
   as a choice, only when it can matter (two or more candidates and fewer successes than they can take).
 - At a human seat the start runs when the owner presses **Activate** (the recommended answer to the open question
   below), together with what `begin_activation` runs before it today: the activation-wounds snapshot, then Spawn, then
-  the start, so the order does not flip. A start that rolled a die or placed a model closes Cancel, and the core then
-  takes the unit's volley, so a human Reanimation shooter no longer gets a free roll.
-- The AI charge door tells the core that the start was paid, so a Reanimation charger is not refused.
+  the start, so the order does not flip. They run only when the core accepts the Activate; a refused Activate (another
+  unit's activation is open) runs none of them. A Spawn that placed a unit, or a start that rolled a die or placed a
+  model, closes Cancel, and the core then takes the unit's volley, so a human Reanimation shooter no longer gets a free
+  roll.
+- The melee deny slice stops refusing a Reanimation charger. The charge transcript that tells the core the start was
+  paid is the pre-attack-beats work's line, which this change depends on and does not edit.
 - The table's Reanimation resolver, its SoloController helpers and the deny group `activation_start_twice` are
   deleted. What stays at the table is glue: landing a restored model, its network position, the prompt and its rings.
 

@@ -35,15 +35,17 @@ SHALL roll nothing and the battle log SHALL say that it does not reanimate becau
 - **THEN** exactly one Reanimation roll is thrown, at the second Activate
 
 ### Requirement: Surprise Attack fires once, before the unit's first attack
-Surprise Attack SHALL fire once per game, at the unit's first activation, before its attack, and never twice, at every
-seat that automates rules. The rules core's Reanimation start input SHALL NOT resolve Surprise Attack.
+For every unit whose activation the rules core resolves, Surprise Attack SHALL fire once per game, at the unit's first
+activation, before its attack, and never twice. The rules core's Reanimation start input SHALL NOT resolve Surprise
+Attack. A unit that a door leaves to the table for another rule is not covered: a hotseat or online room without an AI
+seat throws it no burst, today and after this change, until the pre-attack-beats change.
 
 #### Scenario: A unit with both rules
 - **WHEN** a unit with Reanimation and Surprise Attack starts its first activation and then shoots
 - **THEN** the battle log shows one Reanimation roll and one Surprise Attack burst, the burst before the volley, and neither again in that activation
 
 #### Scenario: A human bearer at a solo or hotseat table
-- **WHEN** a player activates a unit with Surprise Attack, with or without Reanimation, for the first time at a solo or hotseat table and fires
+- **WHEN** a player activates a unit with Surprise Attack, with or without Reanimation, that the rules core resolves, for the first time at a solo or hotseat table and fires
 - **THEN** one Surprise Attack burst is thrown, before its volley, and none at its later activations
 
 ### Requirement: The owner spends the successes at a solo or hotseat table
@@ -61,10 +63,10 @@ and batch runs and online rooms SHALL NOT ask anybody; the core's automatic pick
 - **THEN** nobody is asked, the core's automatic pick restores the models, and both machines show them at the same spots
 
 ### Requirement: A human unit reanimates when it is activated
-At a human seat with the rules core, the start SHALL run when the owner presses Activate, before the unit moves, so
-models restored there move with the unit; Spawn SHALL resolve before it, at the same press. Once the start has rolled a
-die or placed a model, the activation SHALL no longer offer Cancel. The rules core SHALL then resolve the unit's volley,
-with dice for its living models, instead of leaving the shot to the players' own dice.
+At a human seat with the rules core, the start SHALL run when the owner presses Activate and the core accepts it,
+before the unit moves, so models restored there move with the unit; Spawn SHALL resolve before it, at the same press. An
+Activate the core refuses SHALL run neither. The rules core SHALL then resolve the unit's volley, with dice for its
+living models, instead of leaving the shot to the players' own dice.
 
 #### Scenario: A human Reanimation shooter
 - **WHEN** a player presses Activate on a unit with Reanimation and casualties and later fires
@@ -72,4 +74,16 @@ with dice for its living models, instead of leaving the shot to the players' own
 
 #### Scenario: A unit with Spawn and Reanimation
 - **WHEN** a player presses Activate on a unit with Spawn, Reanimation and casualties
-- **THEN** Spawn resolves first and then the one Reanimation roll, both at Activate, before the unit moves
+- **THEN** Spawn resolves first and then the one Reanimation roll, both at Activate, before the unit moves, and once Spawn has placed a unit the activation no longer offers Cancel
+
+#### Scenario: Activate while another unit's activation is open
+- **WHEN** a player presses Activate on a unit with Spawn and Reanimation while another unit's activation is open
+- **THEN** the core refuses the Activate and neither Spawn nor Reanimation resolves
+
+### Requirement: Cancel closes once Spawn or the start has acted
+Once Spawn has placed a unit, or the start has rolled a die or placed a model, the activation SHALL no longer offer
+Cancel. A Cancel before that SHALL leave the unit as if it had not been activated in the round.
+
+#### Scenario: Spawn placed a unit at full strength
+- **WHEN** a player presses Activate on a unit with Spawn and Reanimation at full strength and Spawn places a unit
+- **THEN** no Reanimation dice are thrown and the activation no longer offers Cancel
