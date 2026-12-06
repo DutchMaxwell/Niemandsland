@@ -84,8 +84,6 @@ const BLOCKERS: Array[Dictionary] = [
 		"header": "static func human_shoot(", "needles": ["if refuses_after_cast(main, attacker):\n\t\treturn false"]},
 	{"name": "a player's shot after a table cast is a free roll (split fire)", "retire": "one-core-cast D5", "file": ACTIVATION,
 		"header": "static func human_shoot_split(", "needles": ["if refuses_after_cast(main, attacker):\n\t\treturn false"]},
-	{"name": "the table decides which spell records expire at the round change", "retire": "one-core-cast S1", "file": MAIN,
-		"header": "func _solo_expire_spell_tokens(", "needles": ["str((rd as Dictionary).get(\"duration\", \"\")) == \"once\""]},
 ]
 
 
@@ -547,3 +545,18 @@ func test_the_table_round_end_and_winner_resolvers_are_gone() -> void:
 	var bs_src := _source("res://scripts/solo/battle_sim.gd")
 	for gone in ["static func mission_winner(", "static func escort_winner(", "static func extract_winner(", "static func role_winner("]:
 		assert_str(_span(bs_src, gone)).override_failure_message("%s still in battle_sim.gd" % gone).is_empty()
+
+
+func test_the_table_decides_no_spell_record_expiry_at_round_change() -> void:
+	var main_src := _source(MAIN)
+	var exp_body := _span(main_src, "func _solo_expire_spell_tokens(")
+	assert_str(exp_body).is_not_empty()
+	assert_str(exp_body).not_contains("\"duration\"")
+	assert_str(exp_body).not_contains("== \"once\"")
+	assert_str(exp_body).not_contains("== \"game\"")
+	assert_str(exp_body).contains("_solo_core_expire_round_buffs(")
+	var rb_body := _span(main_src, "func _solo_core_round_begin(")
+	assert_str(rb_body).contains("expired_buffs")
+	assert_str(rb_body).contains("_solo_expire_spell_tokens(")
+	var both_ai_body := _span(main_src, "func _solo_run_both_ai_game(")
+	assert_str(both_ai_body).not_contains("_solo_expire_spell_tokens(")

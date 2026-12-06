@@ -33,6 +33,7 @@ fn grant(rule: &str) -> crate::mods::LiveMod {
         scope: Rc::from(""),
         attackers: false,
         once: true,
+        game: false,
         name: Rc::from(rule),
     }
 }

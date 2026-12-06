@@ -668,6 +668,19 @@ impl Terrain {
         &self.blocker_boxes_m
     }
 
+    /// Registers the board's placed `containers` as solid blocker OBBs (reach `reach_m`)
+    /// when no banked `blocker_boxes_m` are loaded, so live-table arrival placement treats
+    /// container interiors as solid props just like the table's physics probe.
+    pub fn block_containers(&mut self, reach_m: f64) {
+        if self.blocker_boxes_m.is_empty() && !self.containers.is_empty() {
+            self.blocker_boxes_m = self
+                .containers
+                .iter()
+                .map(|b| [b.c[0], b.c[1], b.he[0], b.he[1], b.yaw, reach_m])
+                .collect();
+        }
+    }
+
     /// A world point (metres, `x`/`z`) in the movement planner's 0-origin INCH
     /// frame: `(world + half_extent) / INCHES_TO_METERS`
     /// (solo_controller.gd:5960-5968).
