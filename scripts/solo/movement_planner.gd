@@ -5,16 +5,16 @@ extends RefCounted
 ## rigid formation slide with INDIVIDUAL-MODEL steering: each model steers toward its own goal while the
 ## unit is kept in COHERENCY, thin WALL segments are treated as impassable barriers models slide around,
 ## and a model boxed in by walls is rescued with a local A* on the 3" grid. It is the shared plan-WHERE
-## brain; the sim (SoloSim) applies the resulting positions, and the real game may reuse it later.
+## brain; the caller (SoloController) applies the resulting positions.
 ##
 ## Rules cited (all distances in INCHES here; the module is unit-agnostic like TerrainRules):
 ##   • Coherency (CoherencyChecker.gd, GF Advanced Rules v3.5.1 p.7): models form an uninterrupted 1"
 ##     model-to-model chain and stay within 9" of every other model. CoherencyChecker measures edge-to-edge
 ##     with per-model base geometry; the sim's models are POINTS, so we fold a nominal base allowance
-##     (BASE_CONTACT_IN, the sim's base-contact centre distance == SoloSim.CONTACT_IN) into centre-to-centre
+##     (BASE_CONTACT_IN, the base-contact centre distance) into centre-to-centre
 ##     thresholds: two models LINK within BASE_CONTACT_IN + 1", and the unit's spread may reach
 ##     BASE_CONTACT_IN + 9". Same rule, point-model form. Do not fork the 1"/9" numbers from CoherencyChecker.
-##   • Movement / 1" enemy spacing (p.7) stays owned by SoloSim (its shipped magnitude clamp); the planner
+##   • Movement / 1" enemy spacing (p.7) stays owned by the caller (its magnitude clamp); the planner
 ##     only ever SHORTENS the per-model travel, never pushes a model past its allowance, so a spacing- and
 ##     Difficult-clamped delta handed in here is preserved. A Charge (allow_contact) is exempt from spacing.
 ##   • Walls = Impassable (terrain_overlay.gd wall segments): a thin segment blocks a model's path. The sim's
@@ -30,7 +30,7 @@ const LEDGE_CLIMB_MAX_IN := 3.0             # GF p.11: pieces over 3" tall are i
 const LEDGE_STOP_IN := 0.05                 # a model that cannot pay a climb halts this far short of the ledge
 
 # --- Coherency (mirrors CoherencyChecker; folded into centre-to-centre point space) ---
-const BASE_CONTACT_IN := 2.0                # centre-to-centre distance at base contact (== SoloSim.CONTACT_IN)
+const BASE_CONTACT_IN := 2.0                # centre-to-centre distance at base contact
 const COHERENCY_IN := 1.0                   # CoherencyChecker.COHERENCY_DISTANCE_INCHES (1" model-to-model)
 const MAX_CHAIN_IN := 9.0                   # CoherencyChecker.MAX_CHAIN_DISTANCE_INCHES (9" max spread)
 const LINK_IN := BASE_CONTACT_IN + COHERENCY_IN     # two points count as a coherency link within this
@@ -55,8 +55,8 @@ const SLIDE_ANGLES: Array[float] = [0.0, 20.0, -20.0, 45.0, -45.0, 70.0, -70.0, 
 # a UNIFIED constraint solver that satisfies base-separation, coherency, unit-spacing AND terrain-avoidance
 # TOGETHER (iterative projection) instead of the competing separate passes that traded one constraint for
 # another (self-play nightloop evidence). This branch runs ONLY when opts carries "radii" (the controller /
-# self-play path); SoloSim passes empty opts and keeps the legacy steer+A* path byte-identical, so the
-# mirror-fairness oracle is untouched. See docs: pathfinding_research.md §1.3/1.6/3.
+# self-play path); empty opts keep the legacy steer+A* path byte-identical.
+# See docs: pathfinding_research.md §1.3/1.6/3.
 const PLAN_CELL_IN := 1.0                    # any-angle search grid (~1"): matches the smallest base + OPR 1" granularity
 # Headless-sweep fast planner (set ONLY by the arena/batch driver — the shipped game leaves it false, so
 # its any-angle search is byte-identical). When on, each per-model theta_star is bounded: the search stops
@@ -515,8 +515,8 @@ static func _centroid(model_pos: Array) -> Vector2:
 
 ## True if the plain rigid translation by `delta` would drive any model's straight path through a wall —
 ## or, with `opts`, shave an inflated wall / cross a no-go zone / enter an avoided cell. When false the
-## caller can safely apply the exact rigid move (SoloSim passes no opts and keeps its fast path, so
-## open-field play — and the mirror-fairness oracle — is byte-identical to the pre-planner behaviour).
+## caller can safely apply the exact rigid move (a caller with no opts keeps the fast path, so
+## open-field play is byte-identical to the pre-planner behaviour).
 static func rigid_blocked(model_pos: Array, delta: Vector2, walls: Array, opts: Dictionary = {}) -> bool:
 	if delta == Vector2.ZERO:
 		return false
@@ -574,7 +574,7 @@ static func _off_board(p: Vector2, board: Vector2) -> bool:
 ##   delta         : intended rigid translation (its length is the per-model move allowance)
 ##   walls         : Array of [Vector2 a, Vector2 b] impassable segments (empty = open field)
 ##   grid          : TerrainRules typed 3" cells (for the A* rescue; CONTAINER = impassable)
-##   allow_contact : Charge — exempt from spacing (handled by SoloSim; here it only skips coherency easing)
+##   allow_contact : Charge — exempt from spacing (the caller's; here it only skips coherency easing)
 ##   board_in      : board X extent in inches (A* bounds + off-board rejection); the Y extent rides in
 ##                   opts["board_y_in"] — absent/0 means a square board (see board_extents)
 ##   trails        : OPTIONAL out-array — when provided it is filled with one Array[Vector2] of substep
@@ -589,8 +589,8 @@ static func plan_unit_step(model_pos: Array, delta: Vector2, walls: Array, grid:
 		return model_pos.duplicate()
 	# Real-game formation path: when opts carries per-model "radii" the caller (SoloController / self-play)
 	# wants the UNIFIED pipeline — configuration-space Theta*/funnel routing + a single constraint solver that
-	# resolves base-separation, coherency, unit-spacing and terrain-avoidance TOGETHER. SoloSim never passes
-	# radii, so its steer+A* path below (and the mirror-fairness oracle) is byte-identical.
+	# resolves base-separation, coherency, unit-spacing and terrain-avoidance TOGETHER. Without radii the
+	# steer+A* path below is byte-identical.
 	if opts.has("radii"):
 		return _plan_unit_step_unified(model_pos, delta, walls, grid, allow_contact, board_in, trails, opts)
 	# Fast path: nothing in the way → the exact rigid slide (keeps open-field play identical).
@@ -924,7 +924,7 @@ static func _reconstruct(came_from: Dictionary, current: Vector2i) -> Array:
 ## the clamp acts on the executed polyline only). The endpoint follows the cut so positions and trails
 ## stay one truth; the caller's placement gate settles any coherency debt exactly as it does after its
 ## own distance-truth trim. Opt-in via opts["difficult_cap_in"] (the controller omits the key for
-## Strider/Flying); SoloSim passes no opts, so the mirror-fairness path stays byte-identical.
+## Strider/Flying); a caller with no opts stays byte-identical.
 static func _cap_difficult_polylines(trails: Array, solved: Array, radii: Array, grid: Dictionary,
 		cap_in: float) -> void:
 	if cap_in <= 0.0 or grid.is_empty() or trails == null:

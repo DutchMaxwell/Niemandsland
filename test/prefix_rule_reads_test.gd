@@ -32,14 +32,6 @@ func test_the_indirect_los_waiver_reads_the_exact_name() -> void:
 		assert_bool(SoloController.has_indirect_ranged([_weapon(24, [label])])).override_failure_message("%s waives no line of sight" % label).is_false()
 
 
-func test_the_solo_sim_hold_and_shoot_reads_the_exact_name() -> void:
-	var unit := {"weapons": [{"range_value": 24, "special_rules": ["Relentless"]}]}
-	assert_bool(SoloSim._forces_hold_and_shoot(unit, true)).is_true()
-	for label in ["Relentless Mark", "Relentless Aura"]:
-		var other := {"weapons": [{"range_value": 24, "special_rules": [label]}]}
-		assert_bool(SoloSim._forces_hold_and_shoot(other, true)).override_failure_message("%s only labels a grant" % label).is_false()
-
-
 func test_the_target_overlay_reads_the_exact_names() -> void:
 	assert_int(AiTargeting.weapon_overlay(["Takedown"])).is_equal(AiTargeting.Overlay.TAKEDOWN)
 	assert_int(AiTargeting.weapon_overlay(["Deadly(3)"])).is_equal(AiTargeting.Overlay.DEADLY)

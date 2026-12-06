@@ -135,7 +135,9 @@ def census(root, manifest, sites=None):
 def owner_rows(sites, manifest):
     """Return (rows, unowned). The manifest's `owners` section names the groups whose prod call sites are counted per owner
     (`groups`), maps each calling function to an owner (`functions`, "file:function") and each owner to the plan step that
-    retires its sites (`retire`, one token). rows: (group, owner, sites, retire), sorted, plus one `TOTAL` row per group;
+    retires its sites (`retire`, one token). `by_group` (group -> {"file:function": owner}) names the owner of ONE group's sites
+    where the function already owns another group's (the AI body calls the Dangerous test and the beats; each retires apart).
+    rows: (group, owner, sites, retire), sorted, plus one `TOTAL` row per group;
     unowned: the call sites whose enclosing function has no owner row, as (callee, caller). A listed function that is gone is
     fine on purpose (its sites shrink); an owner without a retire token is a manifest error."""
     spec = manifest.get("owners")
@@ -145,7 +147,7 @@ def owner_rows(sites, manifest):
     for group, ident, caller in sites:
         if group not in spec["groups"]:
             continue
-        owner = spec["functions"].get(caller)
+        owner = spec.get("by_group", {}).get(group, {}).get(caller) or spec["functions"].get(caller)
         if owner is None:
             unowned.append((ident, caller))
             continue

@@ -31,7 +31,7 @@ extends RefCounted
 ## PURE + DETERMINISTIC: every board query (line of sight, cover, legality, friendly lanes) is an injected
 ## Callable; the EV is AiEv (pure). Positions are table-plane Vector2 in WORLD METRES (matching the game's
 ## x/z); distances are converted to inches with `in_per_m` for the range/EV gates. The SoloController is
-## the only adapter — it builds `p` from live units and maps the result back. SoloSim never constructs it.
+## the only adapter — it builds `p` from live units and maps the result back.
 
 # ---- Location-channel weights (few + blunt, plan §3: "1–2 weights per context"). Kept on a wounds-like
 # scale so the veto threshold (0) reads naturally: exposure and cover cancel, objective/approach add. ----
