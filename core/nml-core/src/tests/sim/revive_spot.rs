@@ -388,12 +388,12 @@ use super::*;
         assert_eq!(t.tier_in_at(b[0] / IN2M, b[2] / IN2M), 0.0, "on the anchor's level: {b:?}");
     }
 
-    /// REVIVE-COHERENCY (`PENDING_EPOCH_REVIVE_COHERENCY`, lead ruling: the book wins): coherency is plain distance, so the same
+    /// REVIVE-COHERENCY (`EPOCH_114_REVIVE_COHERENCY`, lead ruling: the book wins): coherency is plain distance, so the same
     /// wall board restores the model at the outer ring's +X spot behind the wall and logs why; the tier step board may now use the
     /// raised cell. Red before the rule: refused behind the wall, as at 96.
     #[test]
     fn revive_coherency_is_plain_distance_from_its_epoch() {
-        let e = crate::mv::step::PENDING_EPOCH_REVIVE_COHERENCY;
+        let e = crate::mv::step::EPOCH_114_REVIVE_COHERENCY;
         let (mut st, statics) = rean_line(2, 1, &[[0.0, 0.0]]);
         let foes: Vec<[f64; 3]> = (4..13).map(|k| {
             let a = std::f64::consts::TAU * f64::from(k) / 16.0;
