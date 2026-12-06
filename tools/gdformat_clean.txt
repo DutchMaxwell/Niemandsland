@@ -81,7 +81,6 @@ test/regiment_wound_counter_test.gd
 test/rule_description_sync_test.gd
 test/solo_ai_slot_sync_test.gd
 test/solo_deploy_side_test.gd
-test/solo_move_seam_wanted_test.gd
 test/solo_owner_saves_test.gd
 test/sort_table_sync_test.gd
 test/support/solo_harness.gd

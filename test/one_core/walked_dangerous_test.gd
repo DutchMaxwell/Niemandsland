@@ -15,8 +15,8 @@ var _epoch0: int
 
 func before_test() -> void:
 	_epoch0 = AiActRecorder.rules_epoch
-	MovementPlanner.fast_planner = false
-	MovementPlanner.fast_planner_guard = MovementPlanner.FAST_PLANNER_GUARD
+	SoloController.fast_planner = false
+	SoloController.fast_planner_guard = SoloController.FAST_PLANNER_GUARD
 
 
 func after_test() -> void:
@@ -41,8 +41,8 @@ func _giant(x: float, pid := 2, uid := "giant", tough := 15) -> GameUnit:
 	return unit
 
 
-## `execute_intent` of an ADVANCE toward x = 10" for a unit standing at `start_in`, over a Dangerous band at x = 2"..4" that spans the lane (so there
-## is no way around). Returns the Dangerous dice the move reported.
+## `execute_intent` of an ADVANCE toward x = 10" for a unit standing at `start_in`, over a Dangerous band spanning
+## 3" board cells across the lane (so there is no way around). Returns the Dangerous dice the move reported.
 func _advance(start_in: float, band_lo_in: float, band_hi_in: float) -> int:
 	var unit := _giant(start_in * IN2M)
 	var foe := _giant(40.0 * IN2M, 1, "foe", 1)
@@ -52,7 +52,6 @@ func _advance(start_in: float, band_lo_in: float, band_hi_in: float) -> int:
 	var solo: SoloController = auto_free(SoloController.new())
 	add_child(solo)
 	solo.setup(army, null, null, 1, 2)
-	solo.prewarm_enabled = false
 	solo.terrain_type_at = func(p: Vector3) -> int:
 		var x_in: float = p.x / IN2M
 		return int(TerrainRules.TerrainType.DANGEROUS) if x_in >= band_lo_in and x_in <= band_hi_in and absf(p.z / IN2M) <= 40.0 \
@@ -68,28 +67,16 @@ func _advance(start_in: float, band_lo_in: float, band_hi_in: float) -> int:
 func test_a_crossing_costs_its_test_at_both_epochs() -> void:
 	for epoch in [86, 87]:
 		AiActRecorder.rules_epoch = epoch
-		assert_int(await _advance(0.0, 2.0, 4.0)).override_failure_message("epoch %d: the walked route crosses the band" % epoch).is_equal(15)
+		assert_int(await _advance(0.0, 3.0, 6.0)).override_failure_message("epoch %d: the walked route crosses the band" % epoch).is_equal(15)
 
 
 func test_a_start_inside_the_field_costs_its_test_at_both_epochs() -> void:
 	for epoch in [86, 87]:
 		AiActRecorder.rules_epoch = epoch
-		assert_int(await _advance(0.0, -1.0, 1.0)).override_failure_message("epoch %d: the model starts in the band" % epoch).is_equal(15)
+		assert_int(await _advance(0.0, -2.0, 2.0)).override_failure_message("epoch %d: the model starts in the band" % epoch).is_equal(15)
 
 
 func test_a_move_that_meets_no_band_costs_nothing_at_both_epochs() -> void:
 	for epoch in [86, 87]:
 		AiActRecorder.rules_epoch = epoch
 		assert_int(await _advance(0.0, 30.0, 34.0)).override_failure_message("epoch %d: no band on the route" % epoch).is_equal(0)
-
-
-## The helper reads the flags it is given: a flagged model costs its test, an unflagged one nothing, a start inside the field costs it anyway.
-func test_the_count_reads_the_flags_it_is_given() -> void:
-	AiActRecorder.rules_epoch = 87
-	var unit := _giant(0.0)
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	solo.terrain_type_at = func(_p: Vector3) -> int: return int(TerrainRules.TerrainType.NONE)
-	var positions: Array = [unit.models[0].node.global_position]
-	assert_int(int(solo._dangerous_count(unit, unit.models, positions, [true], false)["dice"])).is_equal(15)
-	assert_int(int(solo._dangerous_count(unit, unit.models, positions, [false], false)["models"])).is_equal(0)

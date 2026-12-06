@@ -99,7 +99,7 @@ func test_player_auto_advance_across_dangerous_ground_lands_on_door_without_reai
 	var sc := SoloHarness.start(_main, [2])
 	_spy = SpyCore.new()
 	sc._core_node = _spy
-	MovementPlanner.fast_planner = false
+	SoloController.fast_planner = false
 	var o: Node = _main.terrain_overlay
 	o.grid_cells.clear()
 	# 3" Dangerous cell directly ahead of the unit's right flank (x = 3", z = 4.5"): AI sidesteps it; player does not.

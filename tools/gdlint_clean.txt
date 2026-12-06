@@ -173,7 +173,6 @@ test/solo_dangerous_activation_test.gd
 test/solo_dangerous_toll_test.gd
 test/solo_deploy_side_test.gd
 test/solo_deploy_zone_test.gd
-test/solo_move_seam_wanted_test.gd
 test/solo_owner_saves_test.gd
 test/solo_planner_clock_knob_test.gd
 test/solo_sticky_target_test.gd
@@ -203,8 +202,6 @@ test/undo_peer_filter_test.gd
 test/unit_boundary_test.gd
 test/unit_utils_test.gd
 test/v36/bg_01_test.gd
-test/v36/bg_03c_fix_test.gd
-test/v36/bg_03c_test.gd
 test/v36/dat_02_test.gd
 test/v36/dat_06_test.gd
 test/v36/dat_07_test.gd

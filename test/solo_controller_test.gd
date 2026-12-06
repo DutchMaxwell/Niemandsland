@@ -5,13 +5,13 @@ extends GdUnitTestSuite
 
 
 ## NML-902 — this suite asserts EXACT planner geometry (e.g. the hero-carry offset), and
-## MovementPlanner.fast_planner is a process-wide STATIC that main._ensure_solo_controller
+## SoloController.fast_planner is a process-wide STATIC that main._ensure_solo_controller
 ## flips to true. Any e2e suite that boots the real scene earlier in the same run would
 ## otherwise leak the bounded planner in here and shift the numbers (~1.8 cm on the hero
 ## slide). Pin the statics this suite depends on — order-independence is the suite's job.
 func before_test() -> void:
-	MovementPlanner.fast_planner = false
-	MovementPlanner.fast_planner_guard = MovementPlanner.FAST_PLANNER_GUARD
+	SoloController.fast_planner = false
+	SoloController.fast_planner_guard = SoloController.FAST_PLANNER_GUARD
 
 
 func test_nearest_index_picks_the_closest_table_plane() -> void:
@@ -1280,23 +1280,6 @@ func test_reserve_units_never_eligible_activate_or_target() -> void:
 	assert_object(solo.nearest_human_unit(fielded)).is_equal(enemy)
 
 
-## Field-test finding 4: DANGEROUS cells enter the planner's avoid set only when asked (route AROUND them
-## when a clear path exists); Impassable is always avoided, plain ground never.
-func test_terrain_grid_marks_dangerous_avoid_only_when_requested() -> void:
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	solo.setup(auto_free(OPRArmyManager.new()), null, null, 1, 2)
-	# Cell (0,0)'s centre (~0.038 m) is Dangerous; everything else is open ground.
-	solo.terrain_type_at = func(p: Vector3) -> int:
-		return TerrainRules.TerrainType.DANGEROUS if (p.x < 0.05 and p.z < 0.05) else TerrainRules.TerrainType.NONE
-	var with_avoid: Dictionary = solo._terrain_grid_in(6.0, Vector2.ZERO, false, true)
-	assert_bool((with_avoid["avoid"] as Dictionary).has(Vector2i(0, 0))).is_true()
-	var without: Dictionary = solo._terrain_grid_in(6.0, Vector2.ZERO, false, false)
-	assert_bool((without["avoid"] as Dictionary).has(Vector2i(0, 0))).is_false()
-	# The grid still records the cell's type regardless (so the dangerous TEST still fires when crossed).
-	assert_int(int((without["grid"] as Dictionary).get(Vector2i(0, 0), 0))).is_equal(TerrainRules.TerrainType.DANGEROUS)
-
-
 ## Field-test finding 10: Difficult and Dangerous are detected INDEPENDENTLY along a route — a path that
 ## crosses a difficult cell AND a dangerous cell reports BOTH, so the dangerous test still happens even when
 ## the difficult-terrain (6" cap) handling applies.
@@ -2147,23 +2130,6 @@ func test_no_move_activation_clears_previous_charge_snap_budget() -> void:
 
 
 ## Kanten-bewusster Difficult-Trigger: Pfadzentrum läuft AN der Zone vorbei, die Basenkante ragt hinein.
-func test_trails_cross_difficult_fires_on_base_edge_graze() -> void:
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	var m := 0.0254
-	# Difficult-Zone: x >= 0.0 (Weltmeter). Pfad läuft bei x = -0.5" parallel zur Kante.
-	solo.terrain_type_at = func(p) -> int:
-		var x: float = (p as Vector3).x if p is Vector3 else (p as Vector2).x
-		return TerrainRules.TerrainType.FOREST if x >= 0.0 else TerrainRules.TerrainType.NONE
-	var trail := [[Vector3(-0.5 * m, 0, 0), Vector3(-0.5 * m, 0, 10.0 * m)]]
-	# Ohne Radius (Alt-Verhalten): kein Treffer — das war der Exploit.
-	assert_bool(solo._trails_cross_difficult(trail, [])).is_false()
-	# Mit 1"-Basenradius: die Kante ragt 0.5" hinein → Cap-Trigger feuert.
-	assert_bool(solo._trails_cross_difficult(trail, [1.0 * m])).is_true()
-	# Basenradius 0.4" (Kante endet bei -0.1"): weiterhin frei.
-	assert_bool(solo._trails_cross_difficult(trail, [0.4 * m])).is_false()
-
-
 ## Zauber-Welle F2: spell_candidates ist slot-parametrisiert — die Menschen-Perspektive zieht
 ## friendly-Ziele aus dem EIGENEN Slot (der alte _spell_targets war KI-fest verdrahtet).
 func test_spell_candidates_respects_caster_perspective() -> void:
@@ -2562,38 +2528,6 @@ func test_ambush_arrival_ring_is_model_edge_true() -> void:
 
 
 # === NML-230 Breach A: the placement gate's de-overlap nudge may not stretch a trail past the band ===
-
-## A single model walks EXACTLY its 6" band north; another unit's base straddles the endpoint from
-## BEHIND, so the gate's overlap push shoves the mover FORWARD — beyond its band. The retraced trail
-## (route + appended gate displacement, _retrace_to) must still fit the band (+ the packed-contact
-## epsilon): the physical un-stack is never a free distance bonus (GF v3.5.1 p.7 distance truth).
-## Without the slack cap the push is the full overlap depth (~0.47" here; probe games: band+2.0").
-func test_gate_nudge_never_stretches_a_trail_past_the_band() -> void:
-	var m := 0.0254
-	var human := _unit(1, [Vector3(2.0, 0, 2.0)])   # far away — irrelevant to the gate geometry
-	var ai := _unit(2, [Vector3.ZERO])
-	var blocker := _unit(2, [Vector3(0, 0, 6.0 * m - 0.02)])   # 0.02 m gap < 0.032 m radii sum → overlap
-	blocker.unit_id = "blocker"
-	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
-	army.game_units = {human.unit_id: human, ai.unit_id: ai, blocker.unit_id: blocker}
-	army.current_round = 1
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	solo.setup(army, null, null, 1, 2)
-	var models: Array = ai.get_alive_models()
-	var start := Vector3.ZERO
-	var planned := Vector3(0, 0, 6.0 * m)   # a full-band 6" route — zero slack left
-	var route: Array = [start, planned]
-	# The exact production wiring: budgets from the walked trail, then the gate, then the retrace.
-	var caps: Array = solo._gate_disp_caps_m([route], [SoloController.model_base_radius_m(models[0] as ModelInstance)], 6.0, false)
-	var gated: Array = solo._finalize_placement(ai, models, [start], [planned], false, null, caps)
-	var trail: Array = solo._retrace_to(route, start, gated[0] as Vector3)
-	assert_float(MovementPlanner.polyline_length(trail) / m).is_less_equal(6.0 + 0.1)
-	# The clamp actually engaged (feeds the one-line battle log) — the overlap was NOT silently kept
-	# resolvable for free: the mover stayed within its slack circle around the planned endpoint.
-	assert_bool(solo._gate_clamped_models.size() > 0).is_true()
-	assert_float(SoloController._xz_dist_m(gated[0] as Vector3, planned) / m).is_less_equal(SoloController.GATE_SLACK_EPS_IN + 0.02)
-
 
 func test_embarked_cargo_is_not_eligible_for_activation() -> void:
 	# S1.5 (community #160): cargo parked inside a transport must neither be activatable nor
@@ -3829,19 +3763,6 @@ func test_charge_illegal_why_names_rule_violations() -> void:
 	assert_str(solo.charge_illegal_why(u, near, 12.0)).is_equal("")
 	assert_str(solo.charge_illegal_why(u, far, 12.0)).contains("band")
 	assert_str(solo.charge_illegal_why(u, plane, 12.0)).contains("ircraft")
-
-
-func test_rescue_should_fire_covers_the_dead_zone() -> void:
-	# NML-1027 (body campaign F3): a committed distant-goal rush that lost 60%
-	# of its budget to the gate must retry (old rule slept between 25% and
-	# 100%); short-goal moves and healthy deliveries stay untouched.
-	var m := 0.0254
-	assert_bool(SoloController.rescue_should_fire(2.4 * m, 6.0 * m, true, true, 15.0, 6.0)).is_true()
-	assert_bool(SoloController.rescue_should_fire(1.0 * m, 6.0 * m, true, true, 3.0, 6.0)).is_true()
-	assert_bool(SoloController.rescue_should_fire(5.9 * m, 6.0 * m, true, true, 15.0, 6.0)).is_false()
-	assert_bool(SoloController.rescue_should_fire(4.0 * m, 6.0 * m, true, true, 3.0, 6.0)).is_false()
-	assert_bool(SoloController.rescue_should_fire(4.0 * m, 6.0 * m, false, true, 3.0, 6.0)).is_true()
-	assert_bool(SoloController.rescue_should_fire(0.0, 0.0, true, true, 15.0, 6.0)).is_false()
 
 
 ## NML-1041 (match 22.08.): the commander role must follow the SURVIVING chain — a

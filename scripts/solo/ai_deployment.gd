@@ -318,7 +318,7 @@ static func make_blocked_tests(terrain_overlay: Node3D) -> Dictionary:
 		if terrain_overlay != null and terrain_overlay.has_method("get_wall_segments_world") else []
 	var near_wall := func(p: Vector2) -> bool:
 		for wseg in wall_segs:
-			if MovementPlanner.point_seg_distance(p, wseg[0], wseg[1]) < DEPLOY_WALL_CLEARANCE_M:
+			if Geom2D.point_seg_distance(p, wseg[0], wseg[1]) < DEPLOY_WALL_CLEARANCE_M:
 				return true
 		return false
 	var blocked_normal := func(p: Vector2) -> bool:

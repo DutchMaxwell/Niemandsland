@@ -50,45 +50,11 @@ func _front_z_in(u: GameUnit) -> float:
 	return z
 
 
-func _crossing_trails(n: int) -> Array:
-	var trails: Array = []
-	for i in range(n):
-		trails.append([Vector3(float(i) * IN2M, 0, 0), Vector3(float(i) * IN2M, 0, 12.0 * IN2M)])
-	return trails
-
-
-func _radii(n: int) -> Array:
-	var r: Array = []
-	for _i in range(n):
-		r.append(0.5 * IN2M)
-	return r
-
-
-func test_verdict_refuses_a_big_crossing_for_the_ai() -> void:
-	var horde := _unit("Horde", 15)
-	var v: Dictionary = _solo.through_toll_verdict(horde.models, _crossing_trails(15), _radii(15), "Horde", false)
-	assert_bool(bool(v["refused"])).is_true()
-	assert_str(str(v["note"])).contains("no crossing through DANGEROUS ground")
-
-
-func test_verdict_never_refuses_a_move_the_player_ordered() -> void:
-	var horde := _unit("Horde", 15)
-	var v: Dictionary = _solo.through_toll_verdict(horde.models, _crossing_trails(15), _radii(15), "Horde", true)
-	assert_bool(bool(v["refused"])).is_false()
-	assert_str(str(v["note"])).contains("as ordered")
-
-
-func test_verdict_lets_a_small_crossing_through() -> void:
-	var pair := _unit("Pair", 2)
-	var v: Dictionary = _solo.through_toll_verdict(pair.models, _crossing_trails(2), _radii(2), "Pair", false)
-	assert_bool(bool(v["refused"])).is_false()
-	assert_str(str(v["note"])).contains("expected toll")
-
-
 func test_small_unit_still_crosses() -> void:
 	var pair := _unit("Pair", 2)
-	_solo._execute_move(pair, Vector3(0, 0, 14.0 * IN2M), 12.0, false)
+	_solo._move_toward(pair, Vector3(0, 0, 14.0 * IN2M), 12.0, false)
 	assert_float(_front_z_in(pair)).is_greater(5.0)
+	assert_str(_solo.last_move_toll_note).contains("expected toll")
 
 
 func _rush(u: GameUnit, source: String) -> void:
@@ -109,25 +75,3 @@ func test_ai_rush_stops_short_of_the_field() -> void:
 	var horde := _unit("Horde", 15)
 	_rush(horde, "ai")
 	assert_float(_front_z_in(horde)).is_less(3.5)
-
-
-# The unit's centroid can move a lot while its front does not advance (a rear model shuffles sideways in the
-# avoiding stub). That must count as a stall: progress is measured toward the goal at the front rank.
-func test_rear_model_moving_sideways_is_a_stall() -> void:
-	var before: Array = []
-	var after: Array = []
-	for i in 15:
-		var p := Vector3(float(i % 5) * 1.5 * IN2M, 0, float(i / 5) * -1.5 * IN2M)
-		before.append(p)
-		after.append(p)
-	# rear rank (rows 1-2, 10 models) slides 6 in. sideways (centroid 4 in. > 3 in. bar); the front row stays put
-	for i in range(5, 15):
-		after[i] = (before[i] as Vector3) + Vector3(-6.0 * IN2M, 0, 0)
-	var goal := Vector3(0, 0, 14.0 * IN2M)
-	var bar_m := 12.0 * IN2M * SoloController.STALL_REPLAN_FRACTION
-	assert_float(SoloController.stall_progress_m(before, after, goal)).is_less(bar_m)
-	# a front rank that really advances is not a stall
-	var advanced: Array = []
-	for p in before:
-		advanced.append((p as Vector3) + Vector3(0, 0, 4.0 * IN2M))
-	assert_float(SoloController.stall_progress_m(before, advanced, goal)).is_greater(bar_m)

@@ -252,10 +252,10 @@ func test_a_reinforcement_copys_arrival_stamp_rides_the_wire_and_holds_on_the_ot
 # === 4. A look-ahead never speaks ====================================================================
 
 func test_a_landing_preview_sends_no_arrival_frame(timeout := 120000) -> void:
-	var fast0: bool = MovementPlanner.fast_planner
-	var guard0: Variant = MovementPlanner.fast_planner_guard
-	MovementPlanner.fast_planner = false   # deterministic precise planner (as e2e_auto_preview_test.gd)
-	MovementPlanner.fast_planner_guard = MovementPlanner.FAST_PLANNER_GUARD
+	var fast0: bool = SoloController.fast_planner
+	var guard0: Variant = SoloController.fast_planner_guard
+	SoloController.fast_planner = false   # deterministic precise planner (as e2e_auto_preview_test.gd)
+	SoloController.fast_planner_guard = SoloController.FAST_PLANNER_GUARD
 	SoloHarness.fast(_main)
 	var reserve := _unit(2, "Waiting", Vector3(5.0, 0, 0))
 	reserve.unit_properties["ambush_reserve"] = true
@@ -286,8 +286,8 @@ func test_a_landing_preview_sends_no_arrival_frame(timeout := 120000) -> void:
 	_main.solo_controller._finish_reserve_arrival(reserve, Vector2(0.3, 0.3), [], 0.0125, 2)
 	assert_array(_values("ambush_arrived_round")).is_equal([2])
 
-	MovementPlanner.fast_planner = fast0
-	MovementPlanner.fast_planner_guard = guard0
+	SoloController.fast_planner = fast0
+	SoloController.fast_planner_guard = guard0
 
 
 # === 5. Counter-proofs ================================================================================

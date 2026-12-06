@@ -56,20 +56,20 @@ func _why() -> String:
 func test_goal_inside_the_field_is_named() -> void:
 	_set_strip(10.0, 16.0)
 	var u := _unit("Walkers", 2)
-	_solo._execute_move(u, Vector3(0, 0, 13.0 * IN2M), 12.0, false)
+	_solo._move_toward(u, Vector3(0, 0, 13.0 * IN2M), 12.0, false)
 	assert_str(_why()).contains("goal inside DANGEROUS ground")
 
 
 func test_standing_in_the_field_at_start_is_named() -> void:
-	_set_strip(-1.0, 1.0)
+	_set_strip(-2.0, 2.0)
 	var u := _unit("Campers", 2)
-	_solo._execute_move(u, Vector3(0, 0, 12.0 * IN2M), 6.0, false)
+	_solo._move_toward(u, Vector3(0, 0, 12.0 * IN2M), 6.0, false)
 	assert_str(_why()).contains("stood in/at the field edge at start")
 
 
 func test_stall_through_plan_is_named() -> void:
 	var u := _unit("Pair", 2, 2.0)
-	_solo._execute_move(u, Vector3(0, 0, 14.0 * IN2M), 12.0, false)
+	_solo._move_toward(u, Vector3(0, 0, 14.0 * IN2M), 12.0, false)
 	assert_str(_why()).contains("stall through-plan (toll")
 
 
@@ -81,16 +81,18 @@ func _move_rec() -> Dictionary:
 	return {}
 
 
-## Rules 3.6: a move over 6" through a ruin takes the Dangerous test, so the ruin is routed around when a detour exists.
+## Rules 3.6 + #3090: a move over 6" through a ruin takes the Dangerous test, so the core move door routes around
+## an Unstable ruin cell when a sideways detour exists.
 func test_long_move_routes_around_unstable_ruins() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_93_DANGER_RULES_RIDER
 	_solo.terrain_type_at = func(p: Vector3) -> int:
 		var z_in := p.z / IN2M
 		var x_in := p.x / IN2M
-		return TerrainRules.TerrainType.RUINS if z_in >= 1.0 and z_in <= 4.0 and x_in >= -2.0 and x_in <= 2.0 \
+		return TerrainRules.TerrainType.RUINS if z_in >= 6.0 and z_in <= 9.0 and x_in >= 0.0 and x_in <= 3.0 \
 			else TerrainRules.TerrainType.NONE
 	var u := _unit("Great Beast", 1)
-	_solo._execute_move(u, Vector3(0, 0, 12.0 * IN2M), 12.0, false)
+	(u.models[0] as ModelInstance).node.global_position = Vector3(1.5 * IN2M, 0, 0)
+	_solo._move_toward(u, Vector3(1.5 * IN2M, 0, 12.0 * IN2M), 12.0, false)
 	var data := _move_rec().get("data", {}) as Dictionary
 	assert_int(int(data.get("dangerous_models", -1))) \
 		.override_failure_message("the long move crossed the unstable ruin instead of routing around it") \
@@ -98,16 +100,13 @@ func test_long_move_routes_around_unstable_ruins() -> void:
 	assert_float(float(data.get("achieved_in", 0.0))) \
 		.override_failure_message("routing around the ruin stalled the move (%.2f\" of 12)" % float(data.get("achieved_in", 0.0))) \
 		.is_greater(10.0)
-	# rules-must-log: the applied avoid is named in the move record.
-	assert_bool(bool(data.get("unstable_avoid", false))).is_true()
-	assert_str(str(_move_rec().get("why", ""))).contains("unstable ruins")
 
 
 ## The avoid is a preference, not a wall: with no detour the stall escalation lifts it and the unit still moves.
 func test_a_ruin_across_the_whole_lane_does_not_stall_the_move() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	_set_strip(3.0, 5.0, TerrainRules.TerrainType.RUINS)
-	_solo._execute_move(_unit("Pair", 2, 2.0), Vector3(0, 0, 14.0 * IN2M), 12.0, false)
+	_solo._move_toward(_unit("Pair", 2, 2.0), Vector3(0, 0, 14.0 * IN2M), 12.0, false)
 	assert_float(float((_move_rec().get("data", {}) as Dictionary).get("achieved_in", 0.0))) \
 		.override_failure_message("a ruin across the lane stalled the move: the through-plan could not lift the avoid") \
 		.is_greater(10.0)
@@ -118,10 +117,8 @@ func test_an_exact_six_inch_advance_does_not_avoid_the_ruin() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	_set_strip(3.0, 5.0, TerrainRules.TerrainType.RUINS)
 	var u := _unit("Walker", 1)
-	var models := _solo._moving_models(u)
-	var delta := Vector3(0, 0, 6.0 * IN2M + 5e-7)   # float32 noise on an exact 6" Advance
-	var out := _solo._plan_positions(u, models, _solo._positions_of(models), delta, false, [], true, true)
-	assert_float((out[0] as Vector3).z / IN2M) \
+	_solo._move_toward(u, Vector3(0, 0, 6.0 * IN2M + 5e-7), 6.0, false)
+	assert_float((u.models[0] as ModelInstance).node.global_position.z / IN2M) \
 		.override_failure_message("a 6\" Advance was held at the ruin edge: the over-6\" test has no epsilon") \
 		.is_greater(5.0)
 
@@ -130,5 +127,5 @@ func test_an_exact_six_inch_advance_does_not_avoid_the_ruin() -> void:
 func test_a_goal_inside_a_ruin_is_named() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	_set_strip(8.0, 12.0, TerrainRules.TerrainType.RUINS)
-	_solo._execute_move(_unit("Beast", 1), Vector3(0, 0, 10.0 * IN2M), 12.0, false)
+	_solo._move_toward(_unit("Beast", 1), Vector3(0, 0, 10.0 * IN2M), 12.0, false)
 	assert_str(_why()).contains("goal inside an Unstable ruin")

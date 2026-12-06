@@ -255,10 +255,10 @@ func test_takedown_bonus_latch_rides_the_wire_and_holds_on_the_other_table(timeo
 ## of these rules stand on the table, the preview runs for an advance and a charge on a live session, and not one
 ## unit-property frame leaves - while a REAL door run in the same test does send one (the recording is live).
 func test_a_landing_preview_sends_no_latch_frame(timeout := 120000) -> void:
-	var fast0: bool = MovementPlanner.fast_planner
-	var guard0: Variant = MovementPlanner.fast_planner_guard
-	MovementPlanner.fast_planner = false   # deterministic precise planner (as e2e_auto_preview_test.gd)
-	MovementPlanner.fast_planner_guard = MovementPlanner.FAST_PLANNER_GUARD
+	var fast0: bool = SoloController.fast_planner
+	var guard0: Variant = SoloController.fast_planner_guard
+	SoloController.fast_planner = false   # deterministic precise planner (as e2e_auto_preview_test.gd)
+	SoloController.fast_planner_guard = SoloController.FAST_PLANNER_GUARD
 	SoloHarness.fast(_main)
 	_bearer("Marksman", "Piercing Tag(2)", "alien_hives", Vector3(-30.0 * INCH, 0, 4.0 * INCH))
 	_bearer("Sniper", "Precision Tag(2)", "jackals", Vector3(-30.0 * INCH, 0, 8.0 * INCH))
@@ -292,8 +292,8 @@ func test_a_landing_preview_sends_no_latch_frame(timeout := 120000) -> void:
 	_main._solo_takedown_bonus_groups(sergeant, true)
 	assert_array(_values("takedown_bonus_used_Takedown Strike")).is_equal([true])
 
-	MovementPlanner.fast_planner = fast0
-	MovementPlanner.fast_planner_guard = guard0
+	SoloController.fast_planner = fast0
+	SoloController.fast_planner_guard = guard0
 
 
 # === 4. Counter-proofs ===========================================================================

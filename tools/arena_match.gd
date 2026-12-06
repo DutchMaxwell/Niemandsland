@@ -376,7 +376,7 @@ func _run() -> void:
 	# time" conclusion was void; re-measure with this ordering when the cap matters).
 	var _pg := OS.get_environment("NML_PLANNER_GUARD").strip_edges()
 	if _pg.is_valid_int():
-		MovementPlanner.fast_planner_guard = int(_pg)
+		SoloController.fast_planner_guard = int(_pg)
 	var solo: Node = main.get("solo_controller")
 	if solo == null:
 		printerr("[ARENA] FATAL: SoloController not created")

@@ -87,7 +87,7 @@ static func build_report(player_names: Array = [], room_code: String = "", extra
 	# A triager reads it here instead of grepping the log below.
 	var log_text := _read_log()
 	lines.append("ai_extension: %s" % ("yes" if ClassDB.class_exists("NmlCore") else "no"))
-	lines.append("ai_move: %s" % ("core" if SoloController._move_seam_on() else "gdscript"))
+	lines.append("ai_move: core")
 	lines.append("ai_opponent: %s" % last_opponent_line(log_text))
 	for k in extra:
 		lines.append("%s: %s" % [str(k), str(extra[k])])

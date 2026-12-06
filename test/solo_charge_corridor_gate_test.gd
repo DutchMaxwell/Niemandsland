@@ -8,8 +8,8 @@ const FULL_HEIGHT_WALL := [[Vector2(0.18, -0.60), Vector2(0.18, 0.60)]]
 
 
 func before_test() -> void:
-	MovementPlanner.fast_planner = false
-	MovementPlanner.fast_planner_guard = MovementPlanner.FAST_PLANNER_GUARD
+	SoloController.fast_planner = false
+	SoloController.fast_planner_guard = SoloController.FAST_PLANNER_GUARD
 
 
 func _unit(pid: int, unit_name: String, positions: Array, base: Dictionary = {}) -> GameUnit:
@@ -128,22 +128,16 @@ func test_oval_target_uses_live_base_shape_in_corridor_probe() -> void:
 	assert_bool(bool(probe["reachable"])).is_false()
 
 
-func test_rejected_probe_is_pure_even_with_prewarm_cache_enabled() -> void:
+func test_rejected_probe_is_pure() -> void:
 	var attacker := _unit(2, "Attacker", [Vector3.ZERO])
 	var target := _unit(1, "Target", [Vector3(0.28, 0, 0)])
 	var solo := _controller([attacker, target], FULL_HEIGHT_WALL)
-	solo.prewarm_enabled = true
-	solo._plan_cache = {"sentinel": {"planned": [], "trails": [], "flow_order": []}}
-	solo._plan_cache_order = ["sentinel"]
-	solo._plan_cache_hits = 7
 	solo.last_flow_order = [3, 1]
 	solo.last_move_paths = [{"sentinel": true}]
 	solo.decision_log = [{"kind": "sentinel"}]
 	solo._rng.seed = 183
 	var digest_before := solo.state_digest()
 	var decisions_before := solo.decision_log.duplicate(true)
-	var cache_before := solo._plan_cache.duplicate(true)
-	var cache_order_before := solo._plan_cache_order.duplicate()
 	var flow_before := solo.last_flow_order.duplicate()
 	var paths_before := solo.last_move_paths.duplicate(true)
 	var rng_before: int = solo._rng.state
@@ -152,11 +146,8 @@ func test_rejected_probe_is_pure_even_with_prewarm_cache_enabled() -> void:
 	assert_bool(bool(probe["reachable"])).is_false()
 	assert_str(solo.state_digest()).is_equal(digest_before)
 	assert_array(solo.decision_log).is_equal(decisions_before)
-	assert_dict(solo._plan_cache).is_equal(cache_before)
-	assert_array(solo._plan_cache_order).is_equal(cache_order_before)
 	assert_array(solo.last_flow_order).is_equal(flow_before)
 	assert_array(solo.last_move_paths).is_equal(paths_before)
-	assert_int(solo._plan_cache_hits).is_equal(7)
 	assert_int(solo._rng.state).is_equal(rng_before)
 
 

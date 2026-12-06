@@ -23,8 +23,8 @@ func before_test() -> void:
 	# Pin the movement-planner statics AFTER _ensure_solo_controller (which flips fast_planner to
 	# true) — the precise planner keeps the kite/advance geometry this suite measures deterministic
 	# (solo_controller_test.gd's own lesson about this process-wide static leaking between suites).
-	MovementPlanner.fast_planner = false
-	MovementPlanner.fast_planner_guard = MovementPlanner.FAST_PLANNER_GUARD
+	SoloController.fast_planner = false
+	SoloController.fast_planner_guard = SoloController.FAST_PLANNER_GUARD
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	SoloHarness.fast(_main)
 
