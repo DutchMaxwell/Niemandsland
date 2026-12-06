@@ -596,7 +596,7 @@ pub(crate) fn zone_admits_base(zones: &[Zone], p: (f64, f64), base_r: f64, rules
 pub fn zones_contain(zones: &[Zone], p: (f64, f64)) -> bool {
     let (x, z) = (p.0 / crate::IN2M, p.1 / crate::IN2M);
     zones.iter().any(|zn| match zn {
-        Zone::Disc { c, r } => (x - c[0] as f64).hypot(z - c[1] as f64) <= *r as f64,
+        Zone::Disc { c, r } => (x - c[0]).hypot(z - c[1]) <= *r,
         Zone::Poly(poly) => {
             let (mut inside, mut j) = (false, poly.len().wrapping_sub(1));
             for i in 0..poly.len() {
@@ -641,7 +641,7 @@ pub fn zones_fit_board(zones: &[Zone], board_in: [f64; 2]) -> Result<(), String>
                 }
             }
             Zone::Disc { c, r } => {
-                if (c[0] as f64).abs() + (*r as f64) > hx + eps || (c[1] as f64).abs() + (*r as f64) > hz + eps {
+                if c[0].abs() + *r > hx + eps || c[1].abs() + *r > hz + eps {
                     return Err(format!(
                         "deployment zone disc ({}, {}) r={r} exceeds {key} board half-extents ({hx}, {hz})",
                         c[0], c[1]

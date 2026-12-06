@@ -59,3 +59,17 @@ fn a_scout_inside_the_gap_breaks_from_the_3_6_epoch() {
     assert_eq!(deploy_break(&[base(0.0, -12.0)], true, &foe, &edge(), EPOCH_73_V36), None, "10.7 in is clear");
     assert_eq!(deploy_break(&[base(0.0, -8.0)], true, &foe, &edge(), EPOCH_72_PLAYTEST_RULES), None, "no gap below 3.6");
 }
+
+/// A disc zone with a fractional centre (such as the VIP mission's `marker_disc_12`) keeps its float centre and radius.
+#[test]
+fn a_fractional_disc_zone_keeps_its_float_centre() {
+    let zones = crate::objectives::zones_of_list(&serde_json::json!([{"disc": {"c": [2.7, -5.4], "r_in": 12.0}}]));
+    let area = DeployArea::Style(zones);
+    // 32 mm base (r = 0.63 in): far rim 11.70 in and 11.83 in from (2.7, -5.4) are both fully inside.
+    assert_eq!(deploy_break(&[base(13.77, -5.4)], false, &[], &area, EPOCH_105_ZONE_BASE_EDGE), None);
+    assert_eq!(deploy_break(&[base(13.9, -5.4)], false, &[], &area, EPOCH_105_ZONE_BASE_EDGE), None);
+    // Centre 11.6 in inside, far rim 12.23 in outside: breaks from EPOCH_105_ZONE_BASE_EDGE, passes below it.
+    let rim = [base(14.3, -5.4)];
+    assert_eq!(deploy_break(&rim, false, &[], &area, EPOCH_105_ZONE_BASE_EDGE), Some(DeployBreak::OutsideZone));
+    assert_eq!(deploy_break(&rim, false, &[], &area, EPOCH_104_TWO_BEARERS), None);
+}

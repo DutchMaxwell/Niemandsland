@@ -22647,10 +22647,17 @@ func table_deploy_break(gu: GameUnit) -> String:
 				or SoloController.unit_in_reserve(eu) or _unit_is_off_table(eu, _table_rect()):
 			continue
 		for m in eu.get_alive_models():
-			enemies.append(_judged_base(m as ModelInstance))
-			foes.append(eu)
+			var base := _judged_base(m as ModelInstance)
+			if not base.is_empty():
+				enemies.append(base)
+				foes.append(eu)
+	var unit_bases: Array = []
+	for m in gu.get_alive_models_with_attached():
+		var base := _judged_base(m as ModelInstance)
+		if not base.is_empty():
+			unit_bases.append(base)
 	var kind: int = terrain_overlay.current_deployment_type if terrain_overlay != null else 0
-	var q := {"unit": gu.get_alive_models().map(func(m: Variant) -> Array: return _judged_base(m as ModelInstance)),
+	var q := {"unit": unit_bases,
 		"scout": scout, "enemies": enemies, "epoch": AiActRecorder.rules_epoch,
 		"area": "custom" if kind == 2 else ("style" if kind == 3 else "edge"),   # terrain_overlay DeploymentType CUSTOM / STYLE
 		"board_d_in": _deploy_board_in().y, "neg_z": neg_z,
@@ -22670,8 +22677,10 @@ func table_deploy_break(gu: GameUnit) -> String:
 	return ""
 
 
-## One base as the core's deployment judge reads it: [x_m, z_m, radius_m, oval, semi_x_m, semi_z_m, yaw].
+## One base as the core's deployment judge reads it: [x_m, z_m, radius_m, oval, semi_x_m, semi_z_m, yaw], or [] without a live node.
 func _judged_base(mi: ModelInstance) -> Array:
+	if mi == null or mi.node == null or not is_instance_valid(mi.node):
+		return []
 	var p: Vector3 = mi.node.global_position
 	var shape := SeparationChecker.shape_for_model(mi)
 	var oval := shape != null and shape.kind == SeparationChecker.BaseShape.Kind.OVAL
