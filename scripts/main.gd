@@ -22435,6 +22435,7 @@ func _deployment_gate_refuses_start() -> bool:
 ## Warn and allow (29.11., #3864): why a hand-placed unit breaks deployment ("" = fine), in inches as the book measures:
 ## fully within 12" of the own table edge (a catalogue style's zone instead when the table draws one), a Scout fully within
 ## the band past that line and over the gap from enemy units that are not Scouts. A player-drawn zone is not checked.
+## The rules core judges it (`NmlCore.deploy_break`, a style zone base edge to base edge); this asks and words the answer.
 func table_deploy_break(gu: GameUnit) -> String:
 	var slot := int(gu.unit_properties.get("player_id", 1))
 	var flipped := terrain_overlay != null and bool(terrain_overlay.deployment_colors_flipped)
@@ -22442,36 +22443,53 @@ func table_deploy_break(gu: GameUnit) -> String:
 	if not solo_ai_slots.is_empty() and solo_controller != null and slot == solo_controller.human_slot:
 		neg_z = _solo_human_zone_is_neg_z()
 	var scout := SoloController.unit_has_scout(gu)
-	if scout and SoloController.scout_gap_in() > 0.0:
-		for e in opr_army_manager.get_game_units_for_player(3 - slot):
-			var eu := e as GameUnit
-			if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_has_scout(eu) \
-					or SoloController.unit_in_reserve(eu) or _unit_is_off_table(eu, _table_rect()):
-				continue
-			var gap := solo_controller.nearest_melee_gap_in(gu, eu)
-			if gap <= SoloController.scout_gap_in():
-				return "stands %.1f\" from %s — Scouts deploy over %d\" from enemy units that are not Scouts" % [
-					gap, eu.get_name(), int(SoloController.scout_gap_in())]
+	var enemies: Array = []
+	var foes: Array = []   # the enemy unit of each base in `enemies`
+	for e in opr_army_manager.get_game_units_for_player(3 - slot):
+		var eu := e as GameUnit
+		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_has_scout(eu) \
+				or SoloController.unit_in_reserve(eu) or _unit_is_off_table(eu, _table_rect()):
+			continue
+		for m in eu.get_alive_models():
+			var base := _judged_base(m as ModelInstance)
+			if not base.is_empty():
+				enemies.append(base)
+				foes.append(eu)
+	var unit_bases: Array = []
+	for m in gu.get_alive_models_with_attached():
+		var base := _judged_base(m as ModelInstance)
+		if not base.is_empty():
+			unit_bases.append(base)
 	var kind: int = terrain_overlay.current_deployment_type if terrain_overlay != null else 0
-	if kind == 2:   # terrain_overlay DeploymentType.CUSTOM
-		return ""
-	if kind == 3:   # DeploymentType.STYLE
-		for m in gu.get_alive_models():
-			var p: Vector3 = (m as ModelInstance).node.global_position / 0.0254
-			if not scout and not DeploymentCatalog.in_zone(terrain_overlay.style_zones(), 1 if neg_z else 2, Vector2(p.x, p.z)):
-				return "stands outside its deployment zone — units deploy fully within it"
-		return ""
-	var edge_in := _deploy_board_in().y / 2.0 * (-1.0 if neg_z else 1.0)
-	var far := 0.0
-	for m in gu.get_alive_models():
-		var mi := m as ModelInstance
-		far = maxf(far, absf(mi.node.global_position.z / 0.0254 - edge_in) + SoloController.model_base_radius_m(mi) / 0.0254)
-	var band := SoloController.scout_band_in() if scout else 0.0
-	if far <= 12.0 + band + 0.05:
-		return ""
-	if scout:
-		return "stands %.1f\" from P%d's table edge — Scouts deploy fully within %d\" past the 12\" zone" % [far, slot, int(band)]
-	return "stands %.1f\" from P%d's table edge — units deploy fully within 12\" of it" % [far, slot]
+	var q := {"unit": unit_bases,
+		"scout": scout, "enemies": enemies, "epoch": AiActRecorder.rules_epoch,
+		"area": "custom" if kind == 2 else ("style" if kind == 3 else "edge"),   # terrain_overlay DeploymentType CUSTOM / STYLE
+		"board_d_in": _deploy_board_in().y, "neg_z": neg_z,
+		"zones": (terrain_overlay.style_zones().get("zones", {}) as Dictionary).get(str(1 if neg_z else 2), []) if kind == 3 else []}
+	var why: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("deploy_break", JSON.stringify(q))
+	match str(why.get("kind", "")):
+		"scout_gap":
+			return "stands %.1f\" from %s — Scouts deploy over %d\" from enemy units that are not Scouts" % [
+				float(why["gap_in"]), (foes[int(why["enemy"])] as GameUnit).get_name(), int(why["limit_in"])]
+		"outside_zone":
+			return "stands outside its deployment zone — units deploy fully within it"
+		"past_edge":
+			if scout:
+				return "stands %.1f\" from P%d's table edge — Scouts deploy fully within %d\" past the 12\" zone" % [
+					float(why["far_in"]), slot, int(float(why["limit_in"]) - 12.0)]
+			return "stands %.1f\" from P%d's table edge — units deploy fully within 12\" of it" % [float(why["far_in"]), slot]
+	return ""
+
+
+## One base as the core's deployment judge reads it: [x_m, z_m, radius_m, oval, semi_x_m, semi_z_m, yaw], or [] without a live node.
+func _judged_base(mi: ModelInstance) -> Array:
+	if mi == null or mi.node == null or not is_instance_valid(mi.node):
+		return []
+	var p: Vector3 = mi.node.global_position
+	var shape := SeparationChecker.shape_for_model(mi)
+	var oval := shape != null and shape.kind == SeparationChecker.BaseShape.Kind.OVAL
+	return [p.x, p.z, SoloController.model_base_radius_m(mi), oval, shape.semi_x if oval else 0.0,
+		shape.semi_z if oval else 0.0, shape.yaw if oval else 0.0]
 
 
 ## Warn and allow (29.11., #3864): a drop that puts a unit on the table for the first time this deployment and breaks the
