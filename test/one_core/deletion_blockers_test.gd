@@ -38,6 +38,9 @@ const BLOCKERS: Array[Dictionary] = [
 	{"name": "a player's move or a core-absent game (or a fixture without a board) runs the GDScript move executor",
 		"retire": "one-core-move MV-11", "file": CONTROLLER, "header": "func _execute_move(",
 		"needles": ["if core_move_door and not _player_move and _move_seam_on() and _core_has_board():\n\t\treturn _door_move("]},
+	{"name": "an Aircraft's mandatory straight run lands with the table's own move, not the move door",
+		"retire": "one-core-move MV-6", "file": CONTROLLER, "header": "func _act_aircraft(",
+		"needles": ["_aircraft_move(unit, dir2, move_in)"]},
 	{"name": "a pick the core search does not use runs the GDScript search",
 		"retire": "one-core-move MV-12 (MV-8 narrows the guard to research presets)", "file": CONTROLLER,
 		"header": "func _planner_pick_unit(", "needles": ["if not bool(pick.get(\"used\", false)):\n\t\tvar _ph_gd := 0"

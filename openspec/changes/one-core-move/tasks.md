@@ -71,14 +71,16 @@ pull request. The task labels MV-n are the names the blocker rows use. Epoch for
   the door has no player flag, and the table never re-aims a player's order around Dangerous ground (no
   `_danger_detour`) nor lets the toll gate override it (`through_toll_verdict` gets the flag). Rewords row (b) to the
   fact that is left: a move the door refuses runs the GDScript move executor. About 90 production lines. Depends on
-  2.1. Proof: an e2e AI Advance on a Stage A case where the table and the core differ lands on the door's positions,
-  red on `main`; a 24-game both-AI soak at the live epoch: 0 AI refusals, 0 door fallbacks, every landing `illegal`
-  empty; the clamp-note and Auto-verb e2e tests green (the Auto verbs still on the table executor).
+  2.1. Proof (B1): every seat lands the door's answer in an e2e seat matrix (solo Advance, both-AI Rush, the online AI
+  seat on both machines, a hotseat-auto consolidation, an AI charge), red on `main`; a refusing door holds the unit with
+  one line, red on `main`; the 24-game both-AI soak at the live epoch: 0 door fallbacks, every landing `illegal` empty,
+  20 holds named for B2 (not the 0 refusals first asked for); the clamp-note and Auto-verb e2e tests green.
 - [ ] 2.3 MV-6: the refusal classes the 2.2 soak shows, one pull request per class (expected: a regiment tray slide, a
   joined or spawned unit). Each: the door branch and its test. Depends on 2.2. Proof: that class's fallback count is 0
   in a repeated soak. Empty when the soak shows no fallback. A player's move is its own class, blocked by Q3: with a
   `player` flag the door skips the danger sidestep and the toll override for it; if Q3 says delete, the Auto verbs go
-  with the executor in 4.2 instead.
+  with the executor in 4.2 instead. B2 also takes an Aircraft's mandatory straight run: `_act_aircraft` lands it with
+  the table's own `_aircraft_move`, which never reaches `_execute_move` (its own blocker row).
 - [x] 2.4 MV-9 (B1, the door's charge kind): the AI charge move. When the charge door takes the charge, the table does not run `_charge_move` (the
   core lands the charge); every other `_charge_move` caller asks the door with a charge kind. Depends on 2.1 and on the
   charge door being on by default (one-core-melee). Proof: the melee goldens byte-identical, the charge door test

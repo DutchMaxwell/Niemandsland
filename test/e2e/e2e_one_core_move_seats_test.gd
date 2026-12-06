@@ -5,8 +5,8 @@ extends GdUnitTestSuite
 ## (`NmlCore.unit_move`) one inch along +x. On a door branch the table lands that answer, so each unit ends one inch
 ## beside where the GDScript executor would have put it; on main the table executor lands its own move and every case
 ## is red. What the real door answers is core_unit_move_door_test.gd's subject (the core's own executor, to 1e-9).
-## Seats: a solo AI Advance, a both-AI (arena) move, the AI seat of an online room (the frame the other machine applies
-## lands it identically there), and a hotseat table set to automatic consolidating a human unit after a melee win.
+## Seats: a solo AI Advance, an AI charge, a both-AI (arena) move, the AI seat of an online room (the frame the other machine
+## applies lands it identically there), and a hotseat table set to automatic consolidating a human unit after a melee win.
 ## A refusing door holds the unit and writes one battle-log line; the table's executor never moves it.
 ##
 ## Real: scenes/main.tscn, its overlay, SoloController, CoreActivation, NetworkManager's receiver. Constructed: units.
@@ -122,6 +122,33 @@ func _assert_door_landing(u: GameUnit, table: Array, seat: String) -> void:
 		var off: float = ((now[i] as Vector3) - (table[i] as Vector3) - SHIFT).length() / IN
 		assert_float(off).override_failure_message("%s: model %d is %.3f in from the door's landing (table %s, now %s)" % [
 			seat, i, off, str(table[i]), str(now[i])]).is_less(0.001)
+
+
+## The real door's answer for `u` on the board as it stands, moved by SHIFT (what the wrapper hands the table); [] without a door.
+func _door_landing(u: GameUnit, kind: int, target: GameUnit, band: float) -> Array:
+	if not _door.real.has_method("unit_move"):
+		return []
+	var h := CoreActivation.capture(_main)
+	var r: Dictionary = _door.real.unit_move(h, u.unit_id, kind, Vector3.ZERO, target.unit_id, band,
+		MovementPlanner.fast_planner, MovementPlanner.fast_planner_guard, AiActRecorder.rules_epoch)
+	_door.real.release(h)
+	return (r.get("units", {}).get(u.unit_id, []) as Array).map(func(p: Vector3) -> Vector3: return p + SHIFT)
+
+
+## The charge door is off by default, so an AI charge's move is the table's `_charge_move`, which asks the move door with the
+## charge kind: the charger lands on the core's charge (`charge_move` + the snap). RED on main: the table's own charge move.
+func test_an_ai_charge_lands_the_doors_charge(timeout := 120000) -> void:
+	var sc := _controller([2])
+	var ai := _unit(2, "Raiders", 0.0, 8.0)
+	var foe := _unit(1, "Guards", 0.0, 1.0)
+	var want := _door_landing(ai, CoreActivation.CAP_CHARGE, foe, 12.0)
+	assert_int(want.size()).override_failure_message("the core has no move door").is_equal(3)
+	sc._charge_move(ai, foe, 12.0)
+	assert_int(_door.asked).override_failure_message("AI charge: the move door was never asked").is_greater(0)
+	var now := _at(ai)
+	for i in mini(now.size(), want.size()):
+		var off: float = ((now[i] as Vector3) - (want[i] as Vector3)).length() / IN
+		assert_float(off).override_failure_message("AI charge: model %d is %.3f in from the door's charge" % [i, off]).is_less(0.001)
 
 
 func test_a_solo_ai_advance_lands_the_doors_answer(timeout := 120000) -> void:

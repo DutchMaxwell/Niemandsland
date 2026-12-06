@@ -1,7 +1,8 @@
 //! The move door (one-core-move B1): `NmlCore.unit_move` solves one automatic move of a unit with the core's own executor
 //! (`mv::step::MoveRules` - the chain self-play moves with), checks where it lands with the core's legality checker
 //! (`mv::legal`, D-PAR1 item 4) and answers what the table lands and logs. Reads only: the table lands the positions with
-//! its own writer (and broadcast). No rule is re-implemented here.
+//! its own writer (and broadcast). No rule is re-implemented here. The distance clause of D-PAR1 item 4 is the executor's own
+//! budget (`budget_in`, the band after the Difficult cap); `legal::beyond_allowance` is not read here.
 use crate::actcall::not_ok;
 use crate::plain;
 use godot::prelude::*;
