@@ -17,6 +17,7 @@ var _main: Node
 var _before: Array
 var _saved_tutorial_mode: Variant
 var _saved_tutorial_lesson: Variant
+var _piece: Node3D
 
 
 func before_test() -> void:
@@ -31,6 +32,7 @@ func after_test() -> void:
 	ProjectSettings.set_setting("niemandsland/tutorial_mode", _saved_tutorial_mode)
 	ProjectSettings.set_setting("niemandsland/tutorial_lesson", _saved_tutorial_lesson)
 	Boot.free_stray_root_nodes(get_tree(), _before)
+	_piece = null
 	_main = null
 	_runner = null
 
@@ -77,4 +79,71 @@ func test_tutorial_entry_routes_to_the_bundled_board_and_logs_it(timeout := 6000
 	# never actually run in this suite.
 	_main._tutorial_mode = false
 
+	await Boot.settle(get_tree())
+
+
+## Records what the autosave gate would write instead of writing it. The gate itself runs for real,
+## but nothing ever reaches the save directory, not even on a red run against an unfixed main.gd
+## (that run would otherwise overwrite the oldest of the machine's real autosave slots).
+class RecordingSaveManager extends Node:
+	var saved_paths: Array = []
+
+	func save_game(path: String) -> Error:
+		saved_paths.append(path)
+		return OK
+
+
+## Boots the real main scene on the tutorial path (director kept out, as in the test above) and
+## points its real AutosaveController at a recorder, with something worth saving on the table.
+func _boot_tutorial_with_recorder() -> RecordingSaveManager:
+	ProjectSettings.set_setting("niemandsland/tutorial_mode", true)
+	ProjectSettings.set_setting("niemandsland/tutorial_lesson", "")
+	_runner = scene_runner(Boot.MAIN_SCENE)
+	_main = _runner.scene()
+	var recorder: RecordingSaveManager = auto_free(RecordingSaveManager.new())
+	_main._autosave_controller._save_manager = recorder
+	# The gate's "empty table stays silent" rule must not be what keeps the save out: one placed piece.
+	_piece = Node3D.new()
+	_piece.add_to_group("selectable")
+	_main.object_manager.add_child(_piece)
+	assert_bool(_main._autosave_controller._has_content()).is_true()
+	return recorder
+
+
+func test_the_tutorial_never_autosaves_into_a_real_slot(timeout := 60000) -> void:
+	var recorder := _boot_tutorial_with_recorder()
+	var autosave: AutosaveController = _main._autosave_controller
+	var fired: Array = []
+	autosave.autosaved.connect(func(path: String) -> void: fired.append(path))
+
+	assert_bool(autosave._lesson_paused) \
+		.override_failure_message("the tutorial did not pause autosave: its board would land in a real slot") \
+		.is_true()
+	autosave._try_autosave("periodic")
+	autosave._try_autosave("round")
+	assert_array(recorder.saved_paths) \
+		.override_failure_message("a tutorial autosave was written to %s" % [recorder.saved_paths]) \
+		.is_empty()
+	assert_array(fired).is_empty()
+
+	_main._tutorial_mode = false
+	_piece.free()
+	await Boot.settle(get_tree())
+
+
+func test_finishing_the_tutorial_gives_the_table_its_autosave_back(timeout := 60000) -> void:
+	var recorder := _boot_tutorial_with_recorder()
+	var autosave: AutosaveController = _main._autosave_controller
+	assert_bool(autosave._lesson_paused).is_true()
+
+	# "The table is yours. Play on!": from here it is the player's game, so autosave runs again.
+	_main._on_tutorial_finished(true)
+	assert_bool(autosave._lesson_paused) \
+		.override_failure_message("autosave stayed paused after the tutorial ended: the played-on game has no safety net") \
+		.is_false()
+	# Positive control for the test above: the same recorder DOES see a save once the gate is open.
+	autosave._try_autosave("periodic")
+	assert_int(recorder.saved_paths.size()).is_equal(1)
+
+	_piece.free()
 	await Boot.settle(get_tree())

@@ -952,6 +952,10 @@ func _ready() -> void:
 	if tutorial_mode:
 		ProjectSettings.set_setting("niemandsland/tutorial_mode", false)
 		_tutorial_mode = true
+		# The tutorial board must never reach the player's rotating autosave slots: the same isolation
+		# Game School gets through ScenarioLoader.begin_lesson(). Lifted in _on_tutorial_finished.
+		if _autosave_controller != null:
+			_autosave_controller.set_lesson_paused(true)
 		_tutorial_start_lesson = str(ProjectSettings.get_setting("niemandsland/tutorial_lesson", ""))
 		ProjectSettings.set_setting("niemandsland/tutorial_lesson", "")
 		if str(ProjectSettings.get_setting("niemandsland/pending_load_path", "")).is_empty() \
@@ -21809,6 +21813,9 @@ func _on_tutorial_finished(completed: bool) -> void:
 	if completed:
 		_show_toast("🎉 Tutorial complete — the table is yours. Play on!")
 	_tutorial_mode = false
+	# The table is the player's game now, so it gets its autosave safety net back.
+	if _autosave_controller != null:
+		_autosave_controller.set_lesson_paused(false)
 	if is_instance_valid(_tutorial_director):
 		_tutorial_director.queue_free()
 	_tutorial_director = null

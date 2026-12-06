@@ -238,6 +238,9 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
   Before, a failed write could leave a cut-off file and still report success. (#2718)
 
 ### Fixed
+- **The guided tutorial no longer writes its board into an autosave slot.** Autosave pauses
+  while the tutorial runs, so Continue never opens the tutorial board as a plain game and your
+  own autosaves stay untouched. Once the tutorial ends and you play on, autosave runs again.
 - **Solo: a Piercing Tag marker is used up by the volley the rules engine resolved, and the
   battle log says so.** Against the AI and in an online room set to Automatic, a unit with
   markers on it kept them after being shot (the +1 AP applied again on every later volley) and
