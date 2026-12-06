@@ -1562,7 +1562,7 @@ func _get_base_radius(unit: GameUnit, model_node: Node3D = null) -> float:
 	if unit and unit.unit_properties:
 		# Use the model's ACTUAL base when a model is given: a per-model Tough upgrade enlarges it
 		# (the mesh stays natural-sized), so tokens / equipment rings sit on the base you see.
-		var model_tough := _model_tough_of(model_node) if model_node else 0
+		var model_tough := MovementRangeController.model_tough_of(model_node) if model_node else 0
 		var props = OPRArmyManager.effective_base_props(unit.unit_properties, model_tough)
 		if props.get("base_is_oval", false) or props.get("base_is_square", false):
 			var w := float(props.get("base_width_mm", 0))
@@ -1576,15 +1576,6 @@ func _get_base_radius(unit: GameUnit, model_node: Node3D = null) -> float:
 			var base_mm = props.get("base_size_round", 32)
 			base_radius = (base_mm / 2.0) * 0.001
 	return base_radius
-
-
-## The per-model Tough value (drives the enlarged base), 0 if none.
-func _model_tough_of(model_node: Node3D) -> int:
-	if model_node and model_node.has_meta("model_instance"):
-		var m = model_node.get_meta("model_instance")
-		if m is ModelInstance and m.properties != null:
-			return int(m.properties.get("tough", 0))
-	return 0
 
 
 ## Calculates positions for tokens around the base edge, centered at 9 o'clock.
@@ -2355,7 +2346,7 @@ func _render_special_weapon_ring(model: ModelInstance) -> void:
 	var band := maxf(0.003, base_radius * 0.22)
 	var ring := MeshInstance3D.new()
 	ring.name = "Ring"
-	ring.mesh = _make_flat_ring_mesh(base_radius - band, base_radius, 48)
+	ring.mesh = MovementRangeController.make_flat_ring_mesh(base_radius - band, base_radius, 48)
 	var ring_mat := StandardMaterial3D.new()
 	ring_mat.albedo_color = ring_color
 	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -2380,23 +2371,6 @@ func _render_special_weapon_ring(model: ModelInstance) -> void:
 			_create_ring_divider(ring_root, base_radius - band, base_radius, center - seg / 2.0, divider_color)
 
 	model.node.add_child(ring_root)
-
-
-## Builds a flat ring (annulus) mesh in the XZ plane between inner and outer radius.
-func _make_flat_ring_mesh(inner: float, outer: float, segments: int) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in range(segments):
-		var a0 := TAU * i / segments
-		var a1 := TAU * (i + 1) / segments
-		var ci0 := Vector3(cos(a0) * inner, 0, sin(a0) * inner)
-		var co0 := Vector3(cos(a0) * outer, 0, sin(a0) * outer)
-		var ci1 := Vector3(cos(a1) * inner, 0, sin(a1) * inner)
-		var co1 := Vector3(cos(a1) * outer, 0, sin(a1) * outer)
-		for v in [co0, ci0, ci1, co0, ci1, co1]:
-			st.set_normal(Vector3.UP)
-			st.add_vertex(v)
-	return st.commit()
 
 
 ## Colour of a unit's bases (player colour), used so the ring matches the base.

@@ -143,7 +143,7 @@ func _build_preview_ring(model_node: Node3D, range_inches: int) -> void:
 	var root := Node3D.new()
 	root.name = SPELL_PREVIEW_NODE_NAME
 	var ring := MeshInstance3D.new()
-	ring.mesh = _make_flat_ring_mesh(inner, outer, RING_SEGMENTS)
+	ring.mesh = MovementRangeController.make_flat_ring_mesh(inner, outer, RING_SEGMENTS)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = SPELL_PREVIEW_COLOR
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -181,7 +181,7 @@ func _build_ring(model_node: Node3D, range_inches: int) -> void:
 
 	var ring := MeshInstance3D.new()
 	ring.name = "Ring"
-	ring.mesh = _make_flat_ring_mesh(inner, outer, RING_SEGMENTS)
+	ring.mesh = MovementRangeController.make_flat_ring_mesh(inner, outer, RING_SEGMENTS)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -232,31 +232,5 @@ func _props_of(model_node: Node3D) -> Dictionary:
 	if props.is_empty():
 		return {}
 	# Anchor the rings to the model's ACTUAL base: a per-model Tough upgrade enlarges it.
-	return OPRArmyManager.effective_base_props(props, _model_tough_of(model_node))
-
-
-## The per-model Tough value (drives the enlarged base), 0 if none.
-func _model_tough_of(model_node: Node3D) -> int:
-	if model_node.has_meta("model_instance"):
-		var m = model_node.get_meta("model_instance")
-		if m is ModelInstance and m.properties != null:
-			return int(m.properties.get("tough", 0))
-	return 0
-
-
-## Flat ring (annulus) mesh in the XZ plane between inner and outer radius. Mirrors
-## radial_menu_controller._make_flat_ring_mesh.
-func _make_flat_ring_mesh(inner: float, outer: float, segments: int) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in range(segments):
-		var a0 := TAU * i / segments
-		var a1 := TAU * (i + 1) / segments
-		var ci0 := Vector3(cos(a0) * inner, 0, sin(a0) * inner)
-		var co0 := Vector3(cos(a0) * outer, 0, sin(a0) * outer)
-		var ci1 := Vector3(cos(a1) * inner, 0, sin(a1) * inner)
-		var co1 := Vector3(cos(a1) * outer, 0, sin(a1) * outer)
-		for v in [co0, ci0, ci1, co0, ci1, co1]:
-			st.set_normal(Vector3.UP)
-			st.add_vertex(v)
-	return st.commit()
+	return OPRArmyManager.effective_base_props(
+		props, MovementRangeController.model_tough_of(model_node))
