@@ -1637,7 +1637,7 @@ pub(crate) fn tray_reanimation(
         let own_r = statics[next.roster.profile[u]].base_radius;
         let r = if spot_rule && own_r > 0.0 { own_r } else { DEFAULT_BASE_RADIUS_M };
         let spot = if spot_rule {
-            let book = rule_on(seams.rules_epoch, crate::mv::step::PENDING_EPOCH_REVIVE_COHERENCY);
+            let book = rule_on(seams.rules_epoch, crate::mv::step::EPOCH_114_REVIVE_COHERENCY);
             revive_ring(board, next, &anchors, r, book).map(|(c, past)| {
                 if past {
                     say(tray, shot, "Reanimation: restored by coherency distance alone (past a wall or a level step)".into());
@@ -1691,7 +1691,7 @@ pub(crate) fn tray_reanimation(
 /// REVIVE SPOT (`EPOCH_96_PARITY_BATCH`), the table's ring (`_solo_reanimation_spot` without the "where it fell" spot): per
 /// anchor in chain order, the base gap 2 mm then 0.5 in + 2 mm (both inside the 1 in coherency), 16 headings each from +X toward
 /// +Z; the first legal spot wins, at the anchor's height. `None`: nowhere legal, the model is not restored. Draws no die.
-/// `book` (`PENDING_EPOCH_REVIVE_COHERENCY`): coherency is plain distance, so `revive_line_blocked` no longer refuses a candidate;
+/// `book` (`EPOCH_114_REVIVE_COHERENCY`): coherency is plain distance, so `revive_line_blocked` no longer refuses a candidate;
 /// the second value says the chosen spot lies past a wall or on another level (the log line).
 fn revive_ring(board: Option<&Terrain>, next: &State, anchors: &[([f64; 3], f64)], r: f64, book: bool) -> Option<([f64; 3], bool)> {
     for &(a, a_r) in anchors {

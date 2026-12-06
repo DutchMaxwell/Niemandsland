@@ -907,15 +907,22 @@ pub const EPOCH_112_SKIRMISH_TEXTS: u32 = 112;
 /// - Every charging model closes in on the target by its own route, and the target piles in up to 3" (`mv::close_in`,
 ///   `mv::step::EPOCH_113_CHARGE_CLOSE_IN`); no charging model ends inside an enemy base.
 pub const EPOCH_113_ZONE_LAYOUT: u32 = 113;
-/// PENDING (epoch 114, the arrival layout): a unit arriving from reserve (Ambush, a reinforcement copy, a Spawn) stands on
-/// the footprint its arrival spot was checked with (`deployment::place_arrived_models`), as a deployed unit does from
-/// `EPOCH_113_ZONE_LAYOUT`, instead of the fixed 5-per-rank, 4 cm grid.
-pub const PENDING_EPOCH_ARRIVAL_LAYOUT: u32 = 114;
-/// PENDING (epoch 114, the skirmish aura grants): the skirmish rows whose granted rule had no row in the skirmish books -
-/// Ravage Aura (gff Wormhole Daemons of Plague, aofs Rift Daemons of Plague) and Increased Shooting Range with its Aura (gff
-/// Elven Jesters) - read their sibling's mechanic and pick like the other skirmish auras (`rules_mechanics_skirmish_rows.json`).
-pub const PENDING_EPOCH_SKIRMISH_AURA_GRANTS: u32 = 114;
-pub const CURRENT_RULES_EPOCH: u32 = 113;
+/// The EPOCH 114 BATCH (the arrival layout, the skirmish aura grants, the Delayed Action pass and the revive coherency):
+/// the changes that sat behind the `PENDING_EPOCH_ARRIVAL_LAYOUT`, `PENDING_EPOCH_SKIRMISH_AURA_GRANTS`,
+/// `PENDING_EPOCH_DELAYED_ACTION` and `PENDING_EPOCH_REVIVE_COHERENCY` (114) placeholders are now four frozen constants, and
+/// `CURRENT_RULES_EPOCH` is bumped to 114 in the same change. Records stamped 113 or below replay byte-exact. The recorder
+/// mirror (`act_recorder.gd`) stamps 114 in the same change.
+/// - A unit arriving from reserve (Ambush, a reinforcement copy, a Spawn) stands on the footprint its arrival spot was
+///   checked with (`deployment::place_arrived_models`) instead of the fixed 5-per-rank, 4 cm grid.
+/// - The skirmish rows whose granted rule had no row in the skirmish books - Ravage Aura (gff Wormhole Daemons of Plague,
+///   aofs Rift Daemons of Plague) and Increased Shooting Range with its Aura (gff Elven Jesters) - read their sibling's
+///   mechanic and pick like the other skirmish auras (`rules_mechanics_skirmish_rows.json`).
+/// - The core's alternation offers the Delayed Action pass (`pass_turn::EPOCH_114_DELAYED_ACTION`).
+/// - A restored model's spot needs coherency by plain distance only (`mv::step::EPOCH_114_REVIVE_COHERENCY`).
+pub const EPOCH_114_ARRIVAL_LAYOUT: u32 = 114;
+/// The skirmish aura grants, frozen in the EPOCH 114 BATCH (`EPOCH_114_ARRIVAL_LAYOUT`).
+pub const EPOCH_114_SKIRMISH_AURA_GRANTS: u32 = 114;
+pub const CURRENT_RULES_EPOCH: u32 = 114;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2313,7 +2320,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 113, "the live epoch is EPOCH_113_ZONE_LAYOUT");
+        assert_eq!(CURRENT_RULES_EPOCH, 114, "the live epoch is EPOCH_114_ARRIVAL_LAYOUT");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2323,11 +2330,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":113}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":114}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 113"
+            "a fresh play_game() now stamps the bumped epoch, 114"
         );
     }
 

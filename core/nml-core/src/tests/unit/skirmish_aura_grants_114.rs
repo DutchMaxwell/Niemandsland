@@ -1,8 +1,8 @@
-//! The skirmish aura grants (`PENDING_EPOCH_SKIRMISH_AURA_GRANTS`): Ravage Aura (gff Wormhole Daemons of Plague, aofs Rift
+//! The skirmish aura grants (`EPOCH_114_SKIRMISH_AURA_GRANTS`): Ravage Aura (gff Wormhole Daemons of Plague, aofs Rift
 //! Daemons of Plague) and Increased Shooting Range with its Aura (gff Elven Jesters) had no skirmish row, so the aura picked
 //! nobody and granted nothing. From the epoch they read their sibling's mechanic and pick like the other skirmish auras.
 use super::*;
-use crate::acts::{EPOCH_113_ZONE_LAYOUT as OLD, PENDING_EPOCH_SKIRMISH_AURA_GRANTS as E};
+use crate::acts::{EPOCH_113_ZONE_LAYOUT as OLD, EPOCH_114_SKIRMISH_AURA_GRANTS as E};
 
 fn reg() -> Registries { Registries::new(&format!("{}/../..", env!("CARGO_MANIFEST_DIR"))) }
 

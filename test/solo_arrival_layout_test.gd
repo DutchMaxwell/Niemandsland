@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## The table's twin of the core's arrival layout: a unit arriving from reserve (`_finish_reserve_arrival`) stands on the
-## footprint its arrival spot was checked with (`_deploy_footprint_offsets`) from `PENDING_EPOCH_ARRIVAL_LAYOUT`; below it
+## footprint its arrival spot was checked with (`_deploy_footprint_offsets`) from `EPOCH_114_ARRIVAL_LAYOUT`; below it
 ## the fixed 5-per-rank, 4 cm grid stays. Parity: the same unit at the same spot lands where the core's arrival lands it
 ## (`NmlCore.arrival_layout`). Real: the main scene, the solo controller, a 16-model unit per system.
 ## RED: `_finish_reserve_arrival` unchecked -> the 114 arrival is the fixed grid (5 per rank, 16 cm wide).
@@ -34,7 +34,7 @@ func _width(ps: Array) -> float:
 
 func test_an_arriving_unit_stands_on_its_checked_footprint_and_where_the_core_lands_it() -> void:
 	_t = await SkirmishTable.boot(self, "H")
-	var e: int = AiActRecorder.PENDING_EPOCH_ARRIVAL_LAYOUT
+	var e: int = AiActRecorder.EPOCH_114_ARRIVAL_LAYOUT
 	var core: Object = ClassDB.instantiate("NmlCore")
 	for system in ["gf", "gff"]:
 		var r: Array = _arrive(system, e)
