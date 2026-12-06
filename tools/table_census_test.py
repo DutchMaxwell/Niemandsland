@@ -584,3 +584,22 @@ def test_the_real_manifest_counts_the_beats_family_with_its_own_owners():
     assert "dangerous_ai_activation" not in owners and owners["beats_human_activation"] == "one-core-beats/human-door"
     total = next(int(r[3]) for r in rows if r[2] == "TOTAL")
     assert total == sum(int(r[3]) for r in rows if r[2] != "TOTAL") > 0
+
+
+DEPLOYMENT_ROOTS = (
+    "scripts/deployment_roll_off.gd", "scripts/solo/ai_deployment.gd", "scripts/main.gd:_deployment_gate_refuses_start",
+    "scripts/main.gd:_solo_alternate_ambush_arrivals", "scripts/main.gd:_solo_mission_reserve_rolls",
+    "scripts/main.gd:_solo_run_redeployment", "scripts/solo/solo_controller.gd:_deploy_place_id",
+    "scripts/solo/solo_controller.gd:arrive_one_ambush_unit", "scripts/solo/solo_controller.gd:redeployment_pass")
+
+
+def test_the_real_manifest_counts_the_deployment_family():
+    """Deployment, reserves, Ambush, Scout, redeploy and the roll-off are counted and every prod caller is listed; the
+    shared helpers other families call are not counted."""
+    manifest = json.loads((REPO / "tools/table_census.json").read_text())
+    group = set(manifest["groups"]["deployment"])
+    assert group.issuperset(DEPLOYMENT_ROOTS)
+    assert not group & {"scripts/solo/solo_controller.gd:" + n for n in ("_deploy_footprint_radius", "_deploy_models", "_with_reserves")}
+    total = next(ln.split() for ln in run(REPO).stdout.splitlines() if ln.startswith("deployment TOTAL "))
+    assert int(total[2]) > 2000 and int(total[3]) > 0
+    assert run(REPO, "--check").returncode == 0
