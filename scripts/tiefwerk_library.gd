@@ -200,10 +200,7 @@ func _atlas_image(map: String) -> Image:
 
 
 func _resolve_url(entry: Dictionary) -> String:
-	var url: String = entry.get("url", "")
-	if url.begins_with("http://") or url.begins_with("https://") or _base_url.is_empty():
-		return url
-	return _base_url.path_join(url)
+	return AssetCDN.resolve_entry_url(entry, _base_url)
 
 
 ## Parses a manifest JSON string into the index (also used by tests).
