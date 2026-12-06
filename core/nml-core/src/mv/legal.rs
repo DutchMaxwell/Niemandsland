@@ -103,6 +103,16 @@ pub fn landing_illegal(before: &State, after: &State, t: &Terrain) -> Vec<Illega
     rest_illegal(after, t, &moved)
 }
 
+/// The move door's check of a solved move before it lands: `landing_illegal` with every mover of `land` standing at its
+/// `end` (the solver's own answer, never re-solved). `[]` = the door may land it.
+pub fn move_illegal(before: &State, t: &Terrain, land: &super::step::Landing) -> Vec<Illegal> {
+    let mut after = before.clone();
+    for (m, p) in land.movers.iter().zip(&land.end) {
+        after.positions[m.unit][m.model] = geom::to_f64(*p);
+    }
+    landing_illegal(before, &after, t)
+}
+
 /// The bindings' shape of one list: `[{unit, model, kind, other, other_model, by_in}]`, units by roster key
 /// (`other` "" and `other_model` -1 when no other base is involved).
 pub fn illegal_json(st: &State, found: &[Illegal]) -> serde_json::Value {

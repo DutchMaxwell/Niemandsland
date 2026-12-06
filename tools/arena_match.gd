@@ -577,6 +577,7 @@ func _run() -> void:
 		int(main._solo_side_alive(1)), int(main._solo_side_alive(2)))
 	printerr("[ARENA] RESULT seed=%d dice=%d P1(%s) objectives=%d P2(%s) objectives=%d vp=%d:%d → %s" % [
 		_seed, _dice_seed, _p1_grade, p1, _p2_grade, p2, vp1, vp2, winner])
+	printerr("[ARENA] MOVE DOOR landed=%d holds=%s" % [main.solo_controller.core_move_landed, str(main.solo_controller.core_move_holds)])
 	_write_result_json(main, army_manager, opener, winner,
 		{"p1": p1, "p2": p2, "neutral": neutral, "vp1": vp1, "vp2": vp2,
 			"markers_destroyed": SoloController.mission_markers.map(

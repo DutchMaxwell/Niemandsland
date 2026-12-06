@@ -407,6 +407,16 @@ var last_move_toll_note: String = ""   # stall-escalation crossing verdict of th
 ## > 0 while preview_intent runs the executor in a sandbox: no broadcast, no recorded decision, no move record.
 var _preview_depth := 0
 var _player_move := false   # true while execute_intent runs a player-sourced intent: the toll gate never overrides it
+## one-core-move B1: every automatic move that is not the player's lands through the core's move door
+## (`CoreActivation.unit_move`). Only tools/position_parity.gd clears it: its table half measures the executor below
+## against the core and must never compare the core with itself.
+var core_move_door := true
+## Moves the door landed this game, and its refusals by class (the core's reason or the first broken rule): each held its unit.
+var core_move_landed := 0
+var core_move_holds: Dictionary = {}
+## main's battle log for a door hold (one line, whatever moved the unit); unset = the activation's board notes.
+var move_log: Callable = Callable()
+var _door_kind := CoreActivation.CAP_ADVANCE   # the move door's kind of a plain move (separate_from_melee sets its own)
 ## NML-230: model indices whose gate correction was clamped to the band slack during the LAST
 ## _finalize_placement call — the accepted gate call's count feeds the one-line battle log.
 var _gate_clamped_models: Dictionary = {}
@@ -5910,7 +5920,10 @@ func _move_toward(unit: GameUnit, goal_world: Vector3, inches: float, allow_cont
 ## straight away from the defender by MELEE_SEPARATION_IN. Returns the Dangerous-crossing model count;
 ## publishes last_move_paths so the separation replays as a visible corridor.
 func separate_from_melee(charger: GameUnit, defender_centre: Vector3) -> int:
-	return _move_away(charger, defender_centre, MELEE_SEPARATION_IN)
+	_door_kind = CoreActivation.KIND_SEPARATION   # the move door reads the book's 1" back-off from the unit it fought
+	var dang := _move_away(charger, defender_centre, MELEE_SEPARATION_IN)
+	_door_kind = CoreActivation.CAP_ADVANCE
+	return dang
 
 
 ## Where the unit's models (host + joined heroes) stand now — the "before" of `chain_moved_since`.
@@ -6199,6 +6212,8 @@ func _execute_move(unit: GameUnit, goal: Vector3, inches: float, allow_contact: 
 	last_dangerous_dice = 0
 	last_dangerous_unstable_unit = null
 	last_move_toll_note = ""
+	if core_move_door and not _player_move and _move_seam_on() and _core_has_board():
+		return _door_move(unit, goal, inches, allow_contact, charge_target)
 	var models := _moving_models(unit)
 	var positions := _positions_of(models)
 	if positions.is_empty():
@@ -6652,6 +6667,38 @@ func _execute_move(unit: GameUnit, goal: Vector3, inches: float, allow_contact: 
 		"candidates": [], "chosen": "", "why": why,
 		"data": move_data})
 	return dang
+
+
+## one-core-move B1: the move through the core's door. A refusal HOLDS the unit - one battle-log line naming the core's
+## reason, counted by class in `core_move_holds` - and is never re-solved here (D-PAR1: an illegal optional step is not
+## landed). Returns the Dangerous-crossing model count, as the executor below does.
+func _door_move(unit: GameUnit, goal: Vector3, inches: float, allow_contact: bool, charge_target: GameUnit) -> int:
+	var kind := CoreActivation.CAP_CHARGE if allow_contact else _door_kind
+	var r := CoreActivation.unit_move(self, unit, kind, goal, charge_target, inches)
+	if bool(r.get("ok", false)):
+		core_move_landed += 1
+		return int(r["dangerous"])
+	var illegal: Array = r.get("illegal", [])
+	var cls := str(r.get("reason", "no reason given")) if illegal.is_empty() \
+		else "illegal %s" % str((illegal[0] as Dictionary).get("kind", "?"))
+	core_move_holds[cls] = int(core_move_holds.get(cls, 0)) + 1
+	last_move_paths = []
+	var line := "%s holds: the rules core refused the move (%s)" % [unit.get_name(), cls]
+	if move_log.is_valid():
+		move_log.call(line)
+	else:
+		board_clamp_notes.append(line)
+	print("[core] MOVE DOOR HOLD %s: %s %s" % [unit.get_name(), cls, str(illegal.slice(0, 2))])
+	record_decision({"kind": "move", "unit": unit.get_name(), "rule": "D-PAR1: an illegal move of the core is not landed",
+		"candidates": [], "chosen": "hold (core refused)", "why": cls, "data": {"band_in": inches, "door": "core", "illegal": illegal}})
+	return 0
+
+
+## Does the core get this controller's board? The header's terrain line is main's overlay (`AiActRecorder._terrain_line`);
+## a fixture controller built without one cannot ask the door and keeps the executor below until it is deleted (B3).
+func _core_has_board() -> bool:
+	var owner: Object = terrain_type_at.get_object() if terrain_type_at.is_valid() else null
+	return owner != null and "terrain_overlay" in owner and owner.get("terrain_overlay") != null
 
 
 ## Centroid displacement (metres) between two same-length position sets — the "how far did the unit
@@ -7975,7 +8022,7 @@ func _has_los(unit: GameUnit, target_unit: GameUnit) -> bool:
 
 ## Set each model node to its planned world position (Y preserved) + broadcast the batch. `models` is the
 ## node-filtered list the positions were planned from (_moving_models), so indices align 1:1.
-func _apply_model_positions(models: Array, new_positions: Array) -> void:
+func _apply_model_positions(models: Array, new_positions: Array, floors: Array = []) -> void:
 	var batch: Array = []
 	for i in range(mini(models.size(), new_positions.size())):
 		var node := (models[i] as ModelInstance).node
@@ -7985,6 +8032,8 @@ func _apply_model_positions(models: Array, new_positions: Array) -> void:
 		# Y is preserved unless climbing is wired: then the AI settles on the surface like the drop probe.
 		var ny: float = surface_y_provider.call(Vector2(np.x, np.z)) if surface_y_provider.is_valid() \
 				and climb_on() else node.global_position.y
+		if i < floors.size():   # the move door: the tier the core climbed onto (a generated board's heights are the core's)
+			ny = maxf(ny, float(floors[i]))
 		node.global_position = Vector3(np.x, ny, np.z)
 		if node.has_meta("network_id"):
 			batch.append(node.get_meta("network_id"))
