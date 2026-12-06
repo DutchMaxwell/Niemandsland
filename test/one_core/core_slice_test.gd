@@ -279,11 +279,15 @@ func test_the_deny_switch_reads_the_measured_deny_list() -> void:
 	OS.set_environment("NML_CORE_SLICE", "deny")
 	CoreSlice.reset_cache()
 	assert_str(str(CoreSlice.config()["mode"])).is_equal("deny")
-	# C-R1 (epochs 82 + 84) ported the wound-ignore rules by name and left the deny list; DLINES2 refuses the families whose roll line the door
-	# does not write (dlines_gap row 3): the terrain and once-per-game aliases (Grounded Protection, Protection Feat) by name; the groups' rolls are said since trains 2 and 3. Tough stays taken.
+	# C-R1 (epochs 82 + 84) ported the wound-ignore rules by name and left the deny list. DLINES2 refused the families whose roll
+	# line the door did not write; the lines are said since trains 2 and 3, and D-PAR1 lifted the last line-only name (Grounded
+	# Protection) with the Takedown pair group. Tough stays taken. A shooting spell hit modifier is refused by STATE.
+	var marked := _unit([], [["AP(1)"]])
+	marked.unit_properties["spell_records"] = [{"hit_mod": 1, "scope": "shooting", "beneficiary": "attacker_own"}]
+	assert_array(CoreSlice.refusals(marked)).override_failure_message("a shooting spell hit modifier is refused by state").is_equal(["spell_hit_mod"])
 	var grounded := _unit(["Grounded Protection"], [["AP(1)"]])
 	grounded.unit_properties["faction_folder"] = "soul_snatcher_cults"
-	assert_array(CoreSlice.refusals(grounded)).is_equal(["unit_rule:Grounded Protection"])
+	assert_bool(CoreSlice.takes(grounded)).override_failure_message("Grounded Protection left the deny names (the core says its line)").is_true()
 	assert_bool(CoreSlice.takes(_unit(["Regeneration"], [["AP(1)"]]))).is_true()
 	assert_bool(CoreSlice.takes(_unit(["Tough(3)"], [["AP(1)"]]))).is_true()
 	# DS-STEALTH: Changebound (primitive Stealth) left the deny names; the dice are equal (stealth_target_door_test.gd), the one difference sits behind a refused shooter.
@@ -318,32 +322,17 @@ func test_the_deny_switch_reads_the_measured_deny_list() -> void:
 	CoreSlice.reset_cache()
 
 
-## DLINES2 19.11. (lead rule: a missing line blocks the door): every rule whose table line the door omits is refused by its primitive (a
-## `rule_line` group of the deny file) or by name, so the table resolves a volley that carries one. `rep` = [rule name, faction folder, label
-## the slice reports]; the name is a real registry entry of that faction, so the refusal comes from the file, not from the name alone. Controls:
+## DLINES2 19.11.: the rules whose table line the door now says are taken (the fixed families and every lifted family). Controls:
 ## the fixed families (Blast, Deadly alone, Reliable, Surge, Sturdy, a Bane WEAPON alias) and a plain unit stay taken.
-## RED: drop a group from the file -> its row reads [] (the door takes it).
-func test_deny_mode_refuses_the_rules_whose_table_line_the_door_omits() -> void:
+## RED: put a lifted rule back into the deny file -> its row reads the refusal.
+func test_deny_mode_takes_the_lifted_line_families() -> void:
 	OS.set_environment("NML_CORE_SLICE", "deny")
 	CoreSlice.reset_cache()
-	var rep: Array = [
-		["Grounded Protection", "soul_snatcher_cults"],
-	]
 	# Protection Feat left the names after 29a: its already-used line is the core's tray line, the spend line the door's `_land_feats` (core_protection_feat_lift_test).
 	var feat := _unit(["Protection Feat"], [[]])
 	feat.unit_properties["faction_folder"] = "alien_hives"
 	assert_array(CoreSlice.refusals(feat)).override_failure_message("Protection Feat as a unit rule is taken").is_empty()
 	assert_array(CoreSlice.refusals(feat, true)).override_failure_message("Protection Feat on a target is taken").is_empty()
-	for row in rep:
-		var as_unit := _unit([row[0]], [[]])
-		if row[1] != "":
-			as_unit.unit_properties["faction_folder"] = row[1]
-		assert_array(CoreSlice.refusals(as_unit)).override_failure_message("%s as a unit rule is taken, its line is missing on the door" % row[0]).is_equal(["unit_rule:" + row[0]])
-		assert_array(CoreSlice.refusals(as_unit, true)).override_failure_message("%s on a target is taken" % row[0]).is_equal(["unit_rule:" + row[0]])
-		var as_weapon := _unit([], [[row[0]]])
-		if row[1] != "":
-			as_weapon.unit_properties["faction_folder"] = row[1]
-		assert_array(CoreSlice.refusals(as_weapon)).override_failure_message("%s as a weapon rule is taken" % row[0]).is_equal(["weapon_rule:" + row[0]])
 	for kept in [["Blast(3)"], ["Reliable"], ["Surge when Shooting"], ["Rending"], ["Sturdy"], ["Slayer"], ["Tough(3)"]]:
 		assert_bool(CoreSlice.takes(_unit(kept, [["AP(1)"]]))).override_failure_message("%s stays on the core" % kept[0]).is_true()
 	# H-17b: Armor left with its line (`<U> has Armor(X): counts as Defense X+`, door_lines_defense_test.gd).
@@ -365,6 +354,18 @@ func test_deny_mode_refuses_the_rules_whose_table_line_the_door_omits() -> void:
 	assert_bool(CoreSlice.takes(smash)).override_failure_message("a Bane weapon alias stays on the core").is_true()
 	OS.unset_environment("NML_CORE_SLICE")
 	CoreSlice.reset_cache()
+
+
+## D-PAR1: a wording or label gap is never a refusal reason. The shoot deny file names no line-only row: no `deny_names` entry
+## (Grounded Protection left - the core stamps the terrain-gated fold and says its line) and no `rule_line` group (the Takedown
+## pair left - the picked model's label is a wording gap). RED: put either back into the file -> this fails.
+func test_the_deny_file_names_no_line_only_row() -> void:
+	var committed: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CoreSlice.DENY_PATH))
+	assert_array((committed["deny_names"] as Dictionary).keys()).override_failure_message("a deny name still cites a line gap").is_empty()
+	var groups: Dictionary = committed["groups"]
+	var line_groups: Array = groups.keys().filter(func(g: String) -> bool:
+		return str((groups[g] as Dictionary).get("kind", "")) == "rule_line")
+	assert_array(line_groups).override_failure_message("a rule_line group stays in the deny file: %s" % [line_groups]).is_empty()
 
 
 ## DLINES2 lift (epoch 95): a Deadly (or Takedown) weapon beside another ranged weapon is taken as a shooter. The core lands Deadly inline from 94 and
@@ -763,20 +764,20 @@ class _StubMain extends RefCounted:
 		return false
 
 
-## DLINES2: `SlicePin.dice_only()` is the production deny list minus its line refusals - the helper the dice parity tests read. RED: if it kept the
-## `rule_line` groups the Grounded Protection row below is refused; if it dropped every refusal the own Shred beside an alias (a STATE difference: the
-## target's wounds) would be taken. (Surprise Attack, the dice example here before, left the deny file with D-PAR3 15b.)
-func test_the_dice_only_slice_drops_the_line_refusals_and_keeps_the_dice_ones() -> void:
-	var self_repair := _unit(["Grounded Protection"], [])
-	self_repair.unit_properties["faction_folder"] = "soul_snatcher_cults"
+## The dice-only pin (the production deny list minus its line refusals) still keeps the STATE refusals: the own Shred beside an
+## alias changes the target's wounds, so it stays refused under the pin. The last line-only rows left the file (D-PAR1), so the
+## production list and the pin agree on the names: Grounded Protection is taken. RED: drop the own-Shred predicate from the pin ->
+## the state refusal reads [].
+func test_the_dice_only_slice_keeps_the_state_refusals() -> void:
+	var grounded := _unit(["Grounded Protection"], [])
+	grounded.unit_properties["faction_folder"] = "soul_snatcher_cults"
 	SlicePin.dice_only()
-	assert_bool(CoreSlice.takes(self_repair, true)).override_failure_message("Grounded Protection's missing line is not a dice difference").is_true()
-	assert_bool(CoreSlice.takes(_unit(["Shred"], []), true)).override_failure_message("Shred's missing line is not a dice difference").is_true()
+	assert_bool(CoreSlice.takes(grounded, true)).override_failure_message("Grounded Protection is taken: no line-only row stays").is_true()
 	var both := _unit(["Warbound"], [["Shred"]])
 	both.unit_properties["faction_folder"] = "war_disciples"
 	assert_bool(CoreSlice.takes(both)).override_failure_message("an own Shred beside an alias changes the state: still refused").is_false()
 	SlicePin.release_dice_only()
-	assert_bool(CoreSlice.takes(self_repair, true)).override_failure_message("the production list refuses Grounded Protection again").is_false()
+	assert_bool(CoreSlice.takes(both)).override_failure_message("the production list keeps the state refusal").is_false()
 
 
 ## DLINES3: a weapon's own Shred beside a unit-level Shred rule of another name is two rules in the table (R-1 A2) and one in the core: the target's
@@ -944,10 +945,11 @@ func test_the_deny_file_names_no_versatile_pair_group() -> void:
 	assert_array((committed["groups"] as Dictionary).keys()).override_failure_message("the Versatile pair group left the deny file at the lift").not_contains(["door_versatile_pick_modified_to_hit"])
 
 
-## DLINES train 4 (review): the table names a Takedown's picked model by its first item when it is no Tough and no special-weapon model; the core holds
-## only an item count, so its line says "trooper" (door test, one Banner carrier: 12 of 12 seeds differ). A Takedown shooter at a target with a living
-## item-carrying model is refused as a pair; no item, a dead carrier, no Takedown, and the dice-only pin (it drops line refusals) stay taken.
-func test_a_takedown_shooter_against_an_item_carrier_is_refused_as_a_pair() -> void:
+## DLINES train 4 (review) refused a Takedown shooter at a target with a living item carrier as a pair (group
+## `door_takedown_names_an_equipment_carrier`: the table names the pick by its item, the core says "trooper"). D-PAR1 lifted it - a
+## label gap is no refusal reason (probe core_deny_lift_shoot_truth_test.gd: the volley runs through the core). Every case is taken now.
+## RED: put the group back into the deny file -> the carrier pairs read `takedown_label_equipment`.
+func test_a_takedown_shooter_against_an_item_carrier_is_taken_as_a_pair() -> void:
 	OS.set_environment("NML_CORE_SLICE", "deny")
 	CoreSlice.reset_cache()
 	var sniper := _ranged_unit([["Takedown"]])
@@ -956,7 +958,7 @@ func test_a_takedown_shooter_against_an_item_carrier_is_refused_as_a_pair() -> v
 	var banner := ModelInstance.new()
 	banner.properties["equipment"] = ["Banner"]
 	carrier.models.append(banner)
-	assert_array(CoreSlice.pair_refusals(sniper, carrier)).override_failure_message("the table would say `the Banner`, the core `trooper`").is_equal(["takedown_label_equipment"])
+	assert_array(CoreSlice.pair_refusals(sniper, carrier)).override_failure_message("a label gap is no refusal").is_empty()
 	assert_array(CoreSlice.pair_refusals(plain_shooter, carrier)).override_failure_message("no Takedown: no label").is_empty()
 	var bare := _unit([], [[]])
 	bare.models.append(ModelInstance.new())
@@ -971,7 +973,7 @@ func test_a_takedown_shooter_against_an_item_carrier_is_refused_as_a_pair() -> v
 	hero_model.properties["equipment"] = ["Banner"]
 	hero.models.append(hero_model)
 	EquipmentDistributor.attach_hero_to_unit(hero, host)
-	assert_array(CoreSlice.pair_refusals(sniper, host)).override_failure_message("a joined hero can be the pick").is_equal(["takedown_label_equipment"])
+	assert_array(CoreSlice.pair_refusals(sniper, host)).override_failure_message("a joined hero carrier is taken too").is_empty()
 	SlicePin.dice_only()
 	assert_array(CoreSlice.pair_refusals(sniper, carrier)).override_failure_message("a missing line is not a dice difference").is_empty()
 	SlicePin.release_dice_only()

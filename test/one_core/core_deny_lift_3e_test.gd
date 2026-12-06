@@ -3,8 +3,8 @@ extends GdUnitTestSuite
 ## (an illegal step is not landed) no longer need. One probe per lifted entry: `SEEDS` real AI volleys through the door - the deny
 ## file takes the pair, no core landing is refused, and the core names the rule wherever the rule acts.
 ## The Harassing kite (`hit_and_run_landing`) is probed in core_hit_and_run_door_test.gd (the door takes it, #3410 refuses the
-## illegal landing) and on the gate-12 game-3 board (PR text). STAY: `door_own_shred_beside_alias` (a state difference) and
-## `door_takedown_names_an_equipment_carrier` (this probe's Banner carrier was taken with the group present too: the probe could not fail).
+## illegal landing) and on the gate-12 game-3 board (PR text). STAY: `door_own_shred_beside_alias` (a state difference). The Takedown
+## pair group left with D-PAR1 (a wording gap; core_deny_lift_shoot_truth_test.gd).
 ## Real: the main scene, NmlCore, the importer's unit builder, the live deny file. Constructed: the OPR units.
 ## The table arm left with the AI table resolver; door values are snapshot pins read on main ab595da20 (docs/adr/0005-snapshot-pins.md).
 

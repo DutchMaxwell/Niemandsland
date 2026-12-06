@@ -493,17 +493,18 @@ impl NmlCore {
         actcall::begin_of(&open_name.to_string(), &systems)
     }
 
-    /// One-core P3 (N3 b): the round end of a plain mission on handle `h` (`nml_core::round::end_round`). `words` =
-    /// `{"labels": {player id: label}, "cite": String, "placed_by": {unit key: rule}}`. Returns `{"owners": [int],
-    /// "vp": [int, int], "vp_memo", "lines": [..], "handle"}` (the state after the seize, on a NEW handle), or
-    /// `{"refused": reason}` (also in `last_error()`) for an unknown handle, a `words` of another shape or a mission with
-    /// markers (O7).
+    /// Round end on handle `h` (`nml_core::round::end_round_full`), covering plain and marker missions
+    /// (secret reveals, relic pickups, destructible markers, round/end VP). `words` = `{"labels": {player id: label},
+    /// "cite": String, "placed_by": {unit key: rule}}`. Returns `{"owners", "vp", "vp_memo", "lines", "markers",
+    /// "destroy_seq", "reveals", "carried", "handle"}` or `{"refused": reason}`. Secret `"trap"` reveals emit
+    /// `reveals` entries without rolling trap hits; the caller rolls D6+1 trap hits on each `"trap"` reveal.
     #[func]
     fn round_end(&mut self, h: i64, words: VarDictionary) -> VarDictionary {
         let Some((mut cap, statics)) = self.copy_of(h) else { return roundcall::refused("unknown handle") };
-        match roundcall::words_of(&words).and_then(|w| nml_core::round::end_round(&mut cap.state, &w)) {
-            Ok(lines) => {
-                let mut out = roundcall::end_of(&cap.state, &lines);
+        match roundcall::words_of(&words) {
+            Ok(w) => {
+                let res = nml_core::round::end_round_full(&statics, &mut cap.state, &w);
+                let mut out = roundcall::end_of(&cap.state, &res);
                 out.set("handle", self.push(Slot { cap, statics }));
                 out
             }
@@ -512,6 +513,18 @@ impl NmlCore {
                 roundcall::refused(reason)
             }
         }
+    }
+
+    /// Referee end-of-game verdict ("p1" / "p2" / "draw") for handle `h` (0 = pure `args` verdict).
+    /// Returns `""` on an unknown handle or a role mission (`escort`/`extract`) missing `table_w_in`/`table_d_in`.
+    #[func]
+    fn mission_winner(&mut self, h: i64, args: VarDictionary) -> GString {
+        if h == 0 {
+            return GString::from(roundcall::mission_winner_of(None, &args));
+        }
+        let Some(i) = self.index(h) else { return GString::new() };
+        let st = &self.slab[i].as_ref().unwrap().cap.state;
+        GString::from(roundcall::mission_winner_of(Some(st), &args))
     }
 
     /// One-core P3 (N3 b): the round begin on handle `h` (`nml_core::round::begin_round`). `finished_first` = the side
@@ -524,6 +537,20 @@ impl NmlCore {
         let mut out = roundcall::begin_of(opener, &lines);
         out.set("handle", self.push(Slot { cap, statics }));
         out
+    }
+
+    /// Standalone morale test step on handle `h` (`nml_core::round::step_morale`).
+    #[func]
+    fn step_morale(&mut self, h: i64, unit: GString, opts: VarDictionary, supplied: VarArray) -> VarDictionary {
+        let Some(i) = self.index(h) else { return roundcall::morale_refused("unknown handle") };
+        let (args, ep) = roundcall::morale_args_of(&opts);
+        let mut seams = self.seams_for_step();
+        if let Some(rules_epoch) = ep {
+            seams.rules_epoch = rules_epoch;
+        }
+        let Ok(faces) = roundcall::supplied_of(&supplied) else { return roundcall::morale_refused("supplied dice faces must be in 1..=6") };
+        let slot = self.slab[i].as_ref().unwrap();
+        roundcall::morale_step_of(nml_core::round::step_morale(&slot.statics, &slot.cap.state, &unit.to_string(), &args, seams, &faces))
     }
 
     /// `AiMissionEval.score(state, player[, reply_threat])` ai_mission_eval.gd:344.
@@ -1101,6 +1128,21 @@ impl NmlCore {
             .iter()
             .map(|m| Vector2::new(m.0 as f32, m.1 as f32))
             .collect()
+    }
+
+    /// The roll-off (`deployment::roll_off_traced`: one die each, tied dice roll again) on the caller's own
+    /// RandomNumberGenerator stream: `state` is its `rng.state`. Returns `{"attempts": [d1, d2, d1, d2, ...],
+    /// "winner": 1 or 2, "state": the stream after the last die}`; the caller writes `state` back, so every later draw
+    /// stays where the table's own dice would have left it.
+    #[func]
+    fn roll_off(&self, state: i64) -> VarDictionary {
+        let mut rng = nml_core::rng::GodotRng { state: state as u64, inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1 };
+        let r = nml_core::deployment::roll_off_traced(&mut rng);
+        let mut d = VarDictionary::new();
+        d.set("attempts", &r.attempts.iter().flat_map(|&(a, b)| [a, b]).collect::<PackedInt64Array>());
+        d.set("winner", r.winner);
+        d.set("state", rng.state_i64());
+        d
     }
 
     /// The seeded 48 x 48 in heightfield board for `seed` (`nml_core::boardgen`, point-symmetric): `cells` (`level` 0-3,
