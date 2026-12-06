@@ -445,3 +445,16 @@ func test_every_behaviour_row_names_its_step_and_a_probe() -> void:
 	for b in BEHAVIOURS:
 		assert_str(String(b["retire"])).override_failure_message("%s names no step" % b["name"]).starts_with("one-core-beats/")
 		assert_bool(has_method(String(b["probe"]))).override_failure_message("%s: no probe %s" % [b["name"], b["probe"]]).is_true()
+
+
+## one-core-deploy/legality: the mission distance gates (Attack & Defend phases, mission reserve arrivals) are judged by
+## the rules core; `SoloController.gate_violation` only asks `NmlCore.deploy_gate_break` and words the answer.
+## RED: measure a distance in `gate_violation` again (`distance_to`, `_gate_edge_gap`), or drop its door call.
+func test_the_table_measures_no_deployment_gate_itself() -> void:
+	var src := _source("res://scripts/solo/solo_controller.gd")
+	var body := _span(src, "static func gate_violation(")
+	assert_str(body).override_failure_message("gate_violation not found").is_not_empty()
+	assert_bool(body.contains("distance_to(") or body.contains("_gate_edge_gap(")).override_failure_message(
+		"gate_violation measures a gate itself").is_false()
+	assert_bool(body.contains(".call(\"deploy_gate_break\"")).override_failure_message("gate_violation does not ask the core").is_true()
+	assert_bool(src.contains("static func _gate_edge_gap(")).override_failure_message("the table's gate measure is still there").is_false()
