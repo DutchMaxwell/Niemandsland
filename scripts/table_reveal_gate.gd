@@ -22,7 +22,7 @@ var _caching := false
 var _revealed := false
 var _main: Node = null
 var _mode := ""
-var _cap := 0   # the running cap's number: only that cap may reveal
+var _cap := 0  # the running cap's number: only that cap may reveal
 
 
 ## Starts the gate under `main` for `mode`: "new" (a table from the setup), "load" or "join".
@@ -98,6 +98,17 @@ func _on_load_refused(_error: String) -> void:
 	_cap += 1
 	_watch_new_table()
 	_main._prompt_table_size()
+
+
+## A gate that leaves without a reveal (the setup's Cancel after a refused load goes back to the menu) takes the
+## menu's loading picture with it: the picture is a root child that survives the scene change, and nothing else
+## dismisses it - it would cover the menu and swallow every click.
+func _exit_tree() -> void:
+	if _revealed:
+		return
+	for overlay: Node in get_tree().get_nodes_in_group("transition_overlay"):
+		if overlay.has_method("fade_and_free"):
+			overlay.fade_and_free()
 
 
 ## The setup's layout (step 04), one frame after the resize has cleared the editor; then the table stands.

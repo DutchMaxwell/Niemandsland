@@ -46,6 +46,15 @@ class StubMain:
 		setups += 1
 
 
+## The menu's loading picture: counts the fades it is asked for.
+class StubOverlay:
+	extends Node
+	var fades := 0
+
+	func fade_and_free() -> void:
+		fades += 1
+
+
 var _main: StubMain
 var _reveals: Array = []
 var _stages: Array = []
@@ -175,10 +184,46 @@ func test_a_refused_load_opens_the_setup_not_a_bare_table() -> void:
 	var load_cap: Variant = gate.get("_cap")
 	_main.table.battlemap_settled.emit("urban_ruins", true)
 	_main.save_manager.load_failed.emit("This save carries no rules version")
-	assert_array(_reveals).override_failure_message("a refused load revealed a bare table").is_empty()
+	(
+		assert_array(_reveals)
+		. override_failure_message("a refused load revealed a bare table")
+		. is_empty()
+	)
 	assert_int(_main.setups).override_failure_message("the setup did not open").is_equal(1)
+	(
+		assert_bool(gate.has_method("_on_cap"))
+		. override_failure_message("the gate has no numbered cap: nothing disarms the load's cap")
+		. is_true()
+	)
 	if gate.has_method("_on_cap"):
 		gate._on_cap(load_cap)  # what the load's CAP_S timer does while the setup stands
-	assert_array(_reveals).override_failure_message("the load's cap revealed the table under the setup").is_empty()
+	(
+		assert_array(_reveals)
+		. override_failure_message("the load's cap revealed the table under the setup")
+		. is_empty()
+	)
 	_main.table.table_resized.emit(Vector2(6, 4))  # the setup applied its size
 	assert_array(_reveals).is_equal([false])
+
+
+## The setup's Cancel after a refused load goes back to the menu: main and its gate leave without a reveal. The
+## menu's loading picture is a root child that survives the scene change; RED before: nothing dismissed it, and the
+## menu stood behind an opaque picture that swallowed every click.
+func test_a_gate_leaving_unrevealed_takes_the_loading_picture_with_it() -> void:
+	var overlay := StubOverlay.new()
+	overlay.add_to_group("transition_overlay")
+	add_child(overlay)
+	var gate := _start("load")
+	if gate == null:
+		overlay.queue_free()
+		return
+	_main.save_manager.load_failed.emit("This save carries no rules version")
+	remove_child(_main)  # the setup's Cancel: change_scene_to_file takes main and its gate out of the tree
+	assert_array(_reveals).is_empty()
+	(
+		assert_int(overlay.fades)
+		. override_failure_message("the loading picture outlived the gate")
+		. is_equal(1)
+	)
+	overlay.queue_free()
+	add_child(_main)  # back in, so after_test frees it with its children
