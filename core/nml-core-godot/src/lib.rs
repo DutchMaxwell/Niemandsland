@@ -512,17 +512,18 @@ impl NmlCore {
         actcall::begin_of(&open_name.to_string(), &systems)
     }
 
-    /// One-core P3 (N3 b): the round end of a plain mission on handle `h` (`nml_core::round::end_round`). `words` =
-    /// `{"labels": {player id: label}, "cite": String, "placed_by": {unit key: rule}}`. Returns `{"owners": [int],
-    /// "vp": [int, int], "vp_memo", "lines": [..], "handle"}` (the state after the seize, on a NEW handle), or
-    /// `{"refused": reason}` (also in `last_error()`) for an unknown handle, a `words` of another shape or a mission with
-    /// markers (O7).
+    /// Round end on handle `h` (`nml_core::round::end_round_full`), covering plain and marker missions
+    /// (secret reveals, relic pickups, destructible markers, round/end VP). `words` = `{"labels": {player id: label},
+    /// "cite": String, "placed_by": {unit key: rule}}`. Returns `{"owners", "vp", "vp_memo", "lines", "markers",
+    /// "destroy_seq", "reveals", "carried", "handle"}` or `{"refused": reason}`. Secret `"trap"` reveals emit
+    /// `reveals` entries without rolling trap hits; the caller rolls D6+1 trap hits on each `"trap"` reveal.
     #[func]
     fn round_end(&mut self, h: i64, words: VarDictionary) -> VarDictionary {
         let Some((mut cap, statics)) = self.copy_of(h) else { return roundcall::refused("unknown handle") };
-        match roundcall::words_of(&words).and_then(|w| nml_core::round::end_round(&mut cap.state, &w)) {
-            Ok(lines) => {
-                let mut out = roundcall::end_of(&cap.state, &lines);
+        match roundcall::words_of(&words) {
+            Ok(w) => {
+                let res = nml_core::round::end_round_full(&statics, &mut cap.state, &w);
+                let mut out = roundcall::end_of(&cap.state, &res);
                 out.set("handle", self.push(Slot { cap, statics }));
                 out
             }
@@ -531,6 +532,18 @@ impl NmlCore {
                 roundcall::refused(reason)
             }
         }
+    }
+
+    /// Referee end-of-game verdict ("p1" / "p2" / "draw") for handle `h` (0 = pure `args` verdict).
+    /// Returns `""` on an unknown handle or a role mission (`escort`/`extract`) missing `table_w_in`/`table_d_in`.
+    #[func]
+    fn mission_winner(&mut self, h: i64, args: VarDictionary) -> GString {
+        if h == 0 {
+            return GString::from(roundcall::mission_winner_of(None, &args));
+        }
+        let Some(i) = self.index(h) else { return GString::new() };
+        let st = &self.slab[i].as_ref().unwrap().cap.state;
+        GString::from(roundcall::mission_winner_of(Some(st), &args))
     }
 
     /// One-core P3 (N3 b): the round begin on handle `h` (`nml_core::round::begin_round`). `finished_first` = the side
