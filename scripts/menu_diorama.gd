@@ -91,16 +91,6 @@ func get_lighting_controller() -> Node:
 	return _lighting
 
 
-func set_fov_bias(value: float) -> void:
-	_fov_bias = clampf(value,-0.5,0.5)
-
-
-func set_ambience_enabled(value: bool) -> void:
-	_ambience_enabled = value
-	if is_instance_valid(_war):
-		_war.set_war_sounds_enabled(value)
-
-
 func _setup() -> void:
 	_generation += 1
 	var generation := _generation

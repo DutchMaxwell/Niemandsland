@@ -105,17 +105,6 @@ func is_arc_visible() -> bool:
 	return _facing_viz != null and _facing_viz.is_arc_visible()
 
 
-## Whether `world_point` lies within this block's forward arc (front vs flank/rear).
-## Display aid for the measure tool — no rule is enforced.
-func arc_contains(world_point: Vector3) -> bool:
-	var facing := facing_dir()
-	return RegimentFacingVisualizer.front_arc_contains(
-		Vector2(facing.x, facing.z),
-		Vector2(global_position.x, global_position.z),
-		Vector2(world_point.x, world_point.z),
-		deg_to_rad(RegimentFacingVisualizer.FRONT_ARC_HALF_DEG))
-
-
 ## Which of the four arcs (front/flank-left/rear/flank-right) `world_point` lies in,
 ## relative to this block's facing. AoF:R v3.5.1 p.5 "Unit Facing" — four 90° quadrants.
 ## Display aid for the measure tool; no rule is enforced.

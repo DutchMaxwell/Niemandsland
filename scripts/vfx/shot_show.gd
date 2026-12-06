@@ -176,10 +176,6 @@ func release_light_pool() -> void:
 	set_process(false)
 
 
-func light_pool_size() -> int:
-	return _light_pool.size()
-
-
 func _process(delta: float) -> void:
 	if _light_pool.is_empty():
 		set_process(false)

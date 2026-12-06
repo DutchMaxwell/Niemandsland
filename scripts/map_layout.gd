@@ -130,8 +130,6 @@ var wall_segments: Array[Dictionary] = []
 
 ## Selected wall variant key for placement
 var selected_wall_key := ""
-## Wall granularity (true = 1" segments, false = 3" full edge)
-var wall_fine_mode := false
 
 ## Placed objects (trees, containers, dangerous hazards). DERIVED — see below.
 ## Each entry: {object_key: String, cell: Vector2i, offset: Vector2, object_type: String}

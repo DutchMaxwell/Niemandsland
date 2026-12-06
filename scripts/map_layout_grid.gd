@@ -40,10 +40,6 @@ func _ready() -> void:
 		parent = parent.get_parent()
 
 
-func set_map_layout(layout: Control) -> void:
-	map_layout = layout
-
-
 func _get_grid_rect() -> Rect2:
 	## Calculate the grid rectangle that maintains table aspect ratio
 	## This is the BASE rect without zoom/pan - used for aspect ratio calculations
@@ -394,18 +390,6 @@ func _clip_line_to_rect(p1: Vector2, p2: Vector2, rect: Rect2) -> Variant:
 				code2 = _compute_code.call(p2)
 
 	return null
-
-
-func _line_intersects_rect(start: Vector2, end: Vector2, rect: Rect2) -> bool:
-	## Check if a line segment intersects with a rectangle
-	# Simple bounds check
-	var min_x = min(start.x, end.x)
-	var max_x = max(start.x, end.x)
-	var min_y = min(start.y, end.y)
-	var max_y = max(start.y, end.y)
-
-	return not (max_x < rect.position.x or min_x > rect.end.x or
-				max_y < rect.position.y or min_y > rect.end.y)
 
 
 func _draw_deployment_zones(grid_rect: Rect2) -> void:

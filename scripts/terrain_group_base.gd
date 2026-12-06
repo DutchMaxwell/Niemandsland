@@ -183,23 +183,6 @@ func build(seed_val: int, trees_lib: TreesLibrary, biome_lib: BiomeLibrary = nul
 			_build_forest(rng, trees_lib)
 
 
-## Reparent already-instantiated member nodes onto this base at the given local positions
-## (used on load to reproduce a saved cluster exactly). `members` = Array of
-## {node: Node3D, position: Vector3, rotation_y: float}.
-func adopt_members(members: Array) -> void:
-	for entry in members:
-		var n := entry.get("node", null) as Node3D
-		if n == null or not is_instance_valid(n):
-			continue
-		if n.get_parent() != self:
-			if n.get_parent():
-				n.get_parent().remove_child(n)
-			add_child(n)
-		n.position = entry.get("position", Vector3.ZERO)
-		n.rotation.y = entry.get("rotation_y", 0.0)
-		n.set_meta(MEMBER_META, self)
-
-
 ## S8.5: a wood grows another biome's trees in place — the same seeded spots (like the GLB upgrade below), the pad
 ## re-cropped from that biome's map; footprint, collider and rules stay. Hazard fields keep their own models.
 func retheme(prefix: String) -> void:
