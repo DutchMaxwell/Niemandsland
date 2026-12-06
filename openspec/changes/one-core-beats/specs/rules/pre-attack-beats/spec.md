@@ -62,11 +62,10 @@ table-skipped beat lands an identical record and a table-paid beat does not doub
 - **THEN** `beat_buffs_left` does not report the spent record
 
 ### Requirement: The AI intent carries the Teleport or Ethereal destination to the rules core
-When the AI planner selects a Teleport or Ethereal reposition destination and hands the beat to the rules core, the
-activation intent SHALL carry the destination centroid `[x, z]`, the rules core SHALL reposition the unit chain rigidly
-(or refuse an impassable building and emit the refusal line), emit the reposition line and step landings, report
-`teleport_used` on the activating unit's delta, and the door SHALL land the table's teleport stamps through the shared
-writer. Malformed or non-finite teleport inputs SHALL be refused.
+When the AI planner selects a Teleport or Ethereal landing centroid and hands the beat to the rules core, the activation
+intent SHALL carry `[x, z]`, the core SHALL reposition the unit chain rigidly (or refuse an impassable building), emit
+the reposition line and step landings, and set `teleport_used` on the unit's delta so the door lands the table stamps.
+Malformed or non-finite teleport inputs SHALL be refused.
 
 #### Scenario: An AI Teleport or Ethereal unit repositions through the rules core
 - **WHEN** an AI Teleport (Advance) or Ethereal (Hold/Advance) unit hands its planned destination in `intent.teleport` to the rules core
