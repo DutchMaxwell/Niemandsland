@@ -2,7 +2,7 @@
 checked with (the self-play Ambush arrival, `selfplay._arrive_reserves`); below it, or for another size, the fixed grid."""
 import nml_core
 
-ARRIVAL_EPOCH = 114   # acts::PENDING_EPOCH_ARRIVAL_LAYOUT (not exported to Python)
+ARRIVAL_EPOCH = 114   # acts::EPOCH_114_ARRIVAL_LAYOUT (not exported to Python)
 FOOTPRINT = [(-0.06, -0.06), (-0.02, -0.06), (0.02, -0.06), (0.06, -0.06)]
 
 
