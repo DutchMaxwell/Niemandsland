@@ -75,32 +75,16 @@ static func hero_fold_enabled() -> bool:
 		_hero_fold_env = 1 if OS.get_environment("NML_HERO_FOLD") == "1" else 0
 	return hero_fold or _hero_fold_env == 1
 
-## NML-1073 M1-5 seam: NML_CORE="1" routes the rollout node to the Rust core
-## (the NmlCore GDExtension, core/nml_core.gdextension — installed from
-## core/nml_core.gdextension.in by core/install_gdextension.sh, only when the
-## .so is built). Rule R1 — the library is OPTIONAL: if it is missing or failed
-## to load the class does not exist and this returns false, so the GDScript
-## path runs unchanged. Rule R2 — wanted unless NML_CORE=0 (every build, see core_wanted).
-## One warning, once, when the seam was ASKED for and the library is absent; never an
-## error, never a warning on a checkout without the built crate when nothing asked.
+## Whether the Rust rules core (the NmlCore GDExtension, core/nml_core.gdextension, installed by
+## core/install_gdextension.sh) is loaded. The core is MANDATORY at runtime (maintainer 06.12.2026): the start menu
+## refuses to open any table without it (CoreLoadNotice), and no environment switch turns it off - this is the class
+## table's fact, read once. `_core_env` is the tests' seam: 0 pins the GDScript AI in the table-path witnesses until
+## their families are deleted.
 static var _core_env := -1
 static func core_enabled() -> bool:
 	if _core_env < 0:
-		var want := core_wanted(OS.get_environment("NML_CORE"), OS.is_debug_build())
-		var have := ClassDB.class_exists("NmlCore")
-		if want and not have:
-			push_warning("[CORE] NML_CORE=1 but the NmlCore GDExtension is not loaded — "
-				+ "the GDScript BattleSim stays in charge (NML-1073 R1).")
-		_core_env = 1 if (want and have) else 0
+		_core_env = 1 if ClassDB.class_exists("NmlCore") else 0
 	return _core_env == 1
-
-
-## The switch as a pure function (ship path 22.09.): every build wants the core
-## unless NML_CORE=0 says otherwise - release builds since 22.09., debug builds and the
-## test binary as well, so the tests play the path the player's game plays. "1" asks
-## explicitly; any other value is not a switch. `debug_build` stays in the signature for the callers.
-static func core_wanted(env: String, _debug_build: bool) -> bool:
-	return env.is_empty() or env == "1"
 
 ## NML-1072: wall-clock profile of the trainer path — env-gated NML_PROFILE=1
 ## (unset = byte-identical: the hot path pays exactly one cached bool check,
