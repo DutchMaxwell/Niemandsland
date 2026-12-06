@@ -150,7 +150,7 @@ use super::*;
     /// rollout's `arrive_one` footprint); below it, at 113, on the fixed grid as recorded.
     #[test]
     fn the_copy_arrives_on_its_checked_footprint_from_the_arrival_layout_epoch() {
-        use crate::acts::{EPOCH_113_ZONE_LAYOUT as OLD, PENDING_EPOCH_ARRIVAL_LAYOUT as E};
+        use crate::acts::{EPOCH_113_ZONE_LAYOUT as OLD, EPOCH_114_ARRIVAL_LAYOUT as E};
         use crate::deployment::{deploy_footprint_offsets, place_arrived_models, place_unit_models};
         let at = |e: u32| {
             let (mut st, statics) = line(CURRENT_RULES_EPOCH);
