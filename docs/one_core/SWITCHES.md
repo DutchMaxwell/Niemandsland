@@ -32,7 +32,7 @@ Not door switches, listed so the reproduction below finds nothing unaccounted fo
 | `NML_SIM_CAST` | OFF (`1` / `on`) | `scripts/solo/battle_sim.gd:53` | Whether resolve() runs the cast sub-phase instead of the legacy shoot-rider |
 | `NML_HERO_FOLD` | OFF (`1`) | `scripts/solo/battle_sim.gd:75` | Folds a joined hero into its host inside the imagination (process-wide; the difficulty preset also sets it) |
 | `NML_PROFILE` | OFF (`1` / `on`) | `scripts/solo/battle_sim.gd:114` | Wall-clock profiling of the trainer path (buckets nest: plan/resolve/spacing/cast/clone) |
-| `NML_CORE_MOVE` | `1` in release, `0` in debug builds | `scripts/solo/solo_controller.gd:4488` | Routes movement planning through the core; the SELFCHECK twin above runs both planners and keeps the GDScript answer |
+| `NML_CORE_MOVE` | ON (unset or `1`; `0` turns it off), every build | `scripts/solo/solo_controller.gd:4518` (`move_seam_wanted` at `:4529`) | Routes movement planning through the core; the SELFCHECK twin above runs both planners and keeps the GDScript answer |
 
 ## Keeping this list true
 
