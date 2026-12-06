@@ -27,14 +27,29 @@ func _init(send: Callable, is_host: Callable, apply: Callable) -> void:
 ## The roll itself, in the draw order the solo flow has always used: one die each, both again on a tie.
 ## Returns {"a": first player's die, "b": second player's die, "ties": the tied pairs rolled before}.
 static func roll(rng: RandomNumberGenerator) -> Dictionary:
-	var ties: Array = []
-	var a := rng.randi_range(1, 6)
-	var b := rng.randi_range(1, 6)
-	while a == b:
-		ties.append([a, b])
-		a = rng.randi_range(1, 6)
-		b = rng.randi_range(1, 6)
-	return {"a": a, "b": b, "ties": ties}
+	var pairs: Array = core_roll(rng)["attempts"]
+	if pairs.is_empty():
+		return {"a": 2, "b": 1, "ties": []}   # no core, no dice: player 1 opens, as the core's own fallback does
+	var last: Array = pairs.back()
+	return {"a": last[0], "b": last[1], "ties": pairs.slice(0, pairs.size() - 1)}
+
+
+## The roll-off through the rules core (`NmlCore.roll_off`) on `rng`'s own stream: the same dice, in the same order,
+## the table drew itself, and `rng` goes on after the last die. Returns {"attempts": [[d1, d2], ...], "winner": 1 or 2}.
+## The deployment roll-off (this one) and the arena's `SoloController.roll_off` come here. `ObjectiveLayout._roll_off`
+## still draws its own: the objective layout must not move one byte when the core extension is absent (the dormant
+## check). Without the core extension no die is drawn here and player 1 opens, with an error line.
+static func core_roll(rng: RandomNumberGenerator) -> Dictionary:
+	if not ClassDB.class_exists("NmlCore"):
+		push_error("[ROLL-OFF] the NmlCore extension is absent - no roll-off dice drawn, player 1 opens")
+		return {"attempts": [], "winner": 1}
+	var r: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("roll_off", rng.state)
+	rng.state = int(r["state"])
+	var flat: PackedInt64Array = r["attempts"]
+	var pairs: Array = []
+	for i in range(0, flat.size() - 1, 2):
+		pairs.append([int(flat[i]), int(flat[i + 1])])
+	return {"attempts": pairs, "winner": int(r["winner"])}
 
 
 ## Either player pressed "Roll off". The host rolls; a guest asks the host once; after the result it does nothing.

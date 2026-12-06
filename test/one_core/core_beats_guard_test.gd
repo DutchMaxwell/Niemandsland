@@ -77,8 +77,8 @@ func _digest(units: Array) -> Dictionary:
 
 
 ## One whole AI activation (`_solo_activate_one_ai`) of a Mend bearer with a wounded Tough model, a target 7 in away. `target_rules` /
-## `target_faction`: the target's rules (a denied rule makes the core refuse the call, so the table pays the beat).
-func _activation(seed_n: int, door: bool, target_rules: Array = [], target_faction := "battle_brothers", beat := "Mend", x_in := 7.0, att_faction := "battle_brothers") -> Dictionary:
+## `target_faction`: the target's rules. `target_ledger`: a target state (Vengeance markers make the core refuse the call, so the table pays the beat).
+func _activation(seed_n: int, door: bool, target_rules: Array = [], target_faction := "battle_brothers", beat := "Mend", x_in := 7.0, att_faction := "battle_brothers", target_ledger := {}) -> Dictionary:
 	CoreActivation._env = 1 if door else 0
 	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": "gf", "faction_folder": "battle_brothers"}
 	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 5, "x_in": -x_in, "rules": [beat], "faction_folder": att_faction}, true),
@@ -86,6 +86,8 @@ func _activation(seed_n: int, door: bool, target_rules: Array = [], target_facti
 	(att.models[4] as ModelInstance).wounds_current = 1   # the patient: a wounded Tough model within 3 in
 	var foe := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Def", "models": 5, "x_in": x_in, "rules": target_rules,
 		"faction_folder": target_faction}, true), {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
+	for k in target_ledger:
+		foe.unit_properties[k] = target_ledger[k]
 	var units: Array = [att, foe]
 	_main.seed_tray_rng(seed_n)
 	var runs_before := CoreActivation.ai_runs
@@ -117,11 +119,11 @@ func test_a_mend_bearer_the_core_takes_mends_once_and_lands_what_the_table_lands
 	assert_int(mended).override_failure_message("the patient was never healed: the check proved nothing").is_equal(16)
 
 
-## The core refuses the call (the target carries a rule the slice denies): the body's guard left the beat to the table, which pays it
+## The core refuses the call (the target carries a state the slice denies): the body's guard left the beat to the table, which pays it
 ## once, in front of its own volley - the same dice and state as the door off.
 func test_a_refused_call_pays_the_mend_on_the_table_once() -> void:
 	for s in SEEDS:
-		var on := await _activation(s, true, ["Grounded Protection"])
+		var on := await _activation(s, true, [], "battle_brothers", "Mend", 7.0, "battle_brothers", {"vengeance_markers": 1})
 		assert_int(int(on["ran"])).override_failure_message("seed %d: the core took a volley at a denied target" % s).is_equal(0)
 		assert_int(int(on["mend_dice"])).override_failure_message("seed %d: the refused activation rolled Mend %d times" % [s, on["mend_dice"]]).is_equal(1)
 

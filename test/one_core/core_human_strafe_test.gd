@@ -60,7 +60,7 @@ func after_test() -> void:
 ## One run on fresh units. `rifle`: the bearer also carries a Rifle and shoots after the Advance (Fire), else it ends its
 ## activation (End). `core_run`: flag on, the Start/drop/Fire/End doors; else the table's own path. Returns what the comparison
 ## reads plus how many strike sentences stood before the Fire/End and in all.
-func _run(s: int, rifle: bool, core_run: bool, foe_rules := []) -> Dictionary:
+func _run(s: int, rifle: bool, core_run: bool, foe_rules := [], foe_ledger := {}) -> Dictionary:
 	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Att", "models": 10, "x_in": 0.0}), STRAFE_GUN)
 	if rifle:
 		var w := OPRApiClient.OPRWeapon.new()
@@ -70,6 +70,8 @@ func _run(s: int, rifle: bool, core_run: bool, foe_rules := []) -> Dictionary:
 		w.count = 10
 		(att.source_data as OPRApiClient.OPRUnit).weapons.append(w)
 	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Def", "models": 20, "x_in": 3.0, "rules": foe_rules}, true), RIFLE.merged({"count": 20}, true))
+	for k in foe_ledger:
+		foe.unit_properties[k] = foe_ledger[k]
 	for i in foe.models.size():   # a uniform lattice ties the casualty order on a float's last bit: nudge each model
 		(foe.models[i] as ModelInstance).node.global_position.z += float((i * 7) % 5) * 0.0001
 	foe.is_activated = true   # the AI has nothing left to do: no reply, in either run
@@ -119,15 +121,15 @@ func _run(s: int, rifle: bool, core_run: bool, foe_rules := []) -> Dictionary:
 	return out
 
 
-func _sweep(name: String, rifle: bool, foe_rules := [], want_alive: Array = [], want_hurt := -1) -> void:
+func _sweep(name: String, rifle: bool, foe_rules := [], want_alive: Array = [], want_hurt := -1, foe_ledger := {}) -> void:
 	var seeds := int(OS.get_environment("NML_ONE_CORE_SEEDS")) if OS.has_environment("NML_ONE_CORE_SEEDS") else 20
-	var table_strikes: bool = not foe_rules.is_empty()   # a crossed enemy that is no plain target: the drop hands the strike to the table
+	var table_strikes: bool = not foe_rules.is_empty() or not foe_ledger.is_empty()   # a crossed enemy that is no plain target: the drop hands the strike to the table
 	var bad: Array = []
 	var hurt := 0
 	if not table_strikes and seeds > want_alive.size():
 		bad.append("%d seeds exceed the %d pinned values" % [seeds, want_alive.size()])
 	for s in seeds:
-		var core := await _run(s, rifle, true, foe_rules)
+		var core := await _run(s, rifle, true, foe_rules, foe_ledger)
 		hurt += 20 - (core["survivors"] as Array).size()
 		if not core["core_unit"]:
 			bad.append("seed %d: the bearer is no core unit in the door run" % s)
@@ -163,9 +165,9 @@ func test_a_human_strafe_bearer_strikes_with_its_end() -> void:
 	await _sweep("end", false, [], WANT_ALIVE_END, WANT_HURT_END)
 
 
-## P4.D-37c: every enemy the drop's legs cross must be a plain target. A crossed Grounded Protection unit (the deny slice refuses
-## the name, H-30) hands the strike to the table at the drop, and the activation's End is the table's too: ONE strike, at the
-## drop. RED (the flag dropped from `drop_refused`): the core strikes the Grounded Protection unit at the End, after the table's
+## P4.D-37c: every enemy the drop's legs cross must be a plain target. A crossed unit with a state the deny slice refuses (Vengeance
+## markers, H-30) hands the strike to the table at the drop, and the activation's End is the table's too: ONE strike, at the
+## drop. RED (the flag dropped from `drop_refused`): the core strikes the denied unit at the End, after the table's
 ## strike at the drop; or without the table's strike, a strike the table never made.
 func test_a_crossed_enemy_with_an_unsupported_rule_hands_the_strike_to_the_table() -> void:
-	await _sweep("end, crossed Grounded Protection", false, ["Grounded Protection"])
+	await _sweep("end, crossed denied target", false, [], [], -1, {"vengeance_markers": 1})

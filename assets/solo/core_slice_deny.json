@@ -10,9 +10,7 @@
     "Army Standard Bearer": "An upgrade's own label; the rules it grants (Fear(2)) are carried and checked on their own.",
     "Courage": "The bare base the Courage Aura expansion stamps; no map entry on either side - the +1 morale rides the aura's own Banner entry."
   },
-  "deny_names": {
-    "Grounded Protection": "door omits the table's terrain trace (Grounded Protection) or once-per-game lines (Protection Feat), dlines_gap row 3; the roll, bypass and Warding gate lines are said since dlines2/3."
-  },
+  "deny_names": {},
   "lifted_names": {
     "Regeneration Buff": "same probe (ds/h_probe_beat_names.md); the table's free regeneration for the label is fixed (exact rule names, #3156)",
     "Casting Buff": "Utility Buff names probed through real AI activations, door on against off (ds/h_probe_beat_names.md): dice, end state and battle-log lines equal in three placements, the core ran every activation and the table's line named the rule; the beat is no double resolution for these.",
@@ -60,12 +58,6 @@
       "kind": "state_difference",
       "why": "An aofs / gff aura-granted Fortified (Fortified Aura, Guardian Boost Aura; Gleaming Armour carries Fortified Aura) is a Fortified-primitive entry with `lost_if_bearer_killed`: when the bearer (the unit or a joined hero) has fallen the table stands the benefit down and says `<aura>: bearer killed -> benefit lost` once, guarded across volleys. The core stands the bare Fortified down on the same dice but writes no line (probe 16 of 16, line only); for the alias walk (Guardian Boost) it keeps the benefit, so the dice differ (defense 5+ against the table's 6+, 16 of 16). Not a rule name: `CoreSlice` refuses a TARGET in that state (`fortified_aura_bearer_dead`), switched on by this group. A live bearer and the gf / aof Aura Channel spelling are equal and taken. Probed 20.11. (ds/h14_probe_fortified_aura.md).",
       "leaves_with": "the core reading the alias loss and carrying the once-guard with its line (an epoch: the alias dice change)"
-    },
-    "door_takedown_names_an_equipment_carrier": {
-      "primitives": [],
-      "kind": "rule_line",
-      "why": "The table names the picked model of a Takedown by its label (`_solo_model_label`): Tough(X) model, the last of several weapons, else the model's FIRST ITEM (`Takedown (<w>): targets the Banner in <U>`); the core carries only an item count per model, so it writes `trooper`. Measured in a door test (Takedown at a unit with one Banner carrier: 12 of 12 seeds differ). Not a rule name: `CoreSlice.pair_refusals` refuses a Takedown shooter at a target with a living item-carrying model, switched on by this group.",
-      "leaves_with": "the capture carrying the item NAMES of a model's kit"
     },
     "activation_start_twice": {
       "primitives": [
