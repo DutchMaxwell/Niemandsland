@@ -14,6 +14,9 @@ const PARITY_MELEE := "res://test/parity/parity_table_melee.gd"
 
 ## name / retire = the step that removes the fact / file / header = the top-level `func` line whose body is searched
 ## ("" = the whole file) / needles = every one must be present.
+## The loop the player's boost and the AI's interference both run in `_run_human_cast`: each drawn token is spent.
+const _PAYER_SPENDS := "\n\t\t\t\tvar dd := d as Dictionary\n\t\t\t\tvar payer := dd[\"unit\"] as GameUnit" \
+	+ "\n\t\t\t\tfor i in range(int(dd[\"tokens\"])):\n\t\t\t\t\tpayer.spend_caster_points(1)"
 const BLOCKERS: Array[Dictionary] = [
 	{"name": "kill switch CoreActivation.enabled", "retire": "P4.D-41/-43", "file": ACTIVATION,
 		"header": "static func enabled() -> bool:", "needles": ["NML_ONE_CORE_ACTIVATION"]},
@@ -37,10 +40,15 @@ const BLOCKERS: Array[Dictionary] = [
 		"header": "func _solo_ai_casts(", "needles": ["await _solo_resolve_ai_casts(report)"]},
 	{"name": "the AI cast slot falls back to the table (casts the one call refused)", "retire": "one-core-cast D4", "file": MAIN,
 		"header": "func _solo_ai_core_call(", "needles": ["await _solo_resolve_ai_casts(report)"]},
+	# D4 may keep the wrapper and its two calls above; the table resolution inside it is what D4 deletes.
+	{"name": "the AI cast fallback resolves each cast on the table", "retire": "one-core-cast D4", "file": MAIN,
+		"header": "func _solo_resolve_ai_casts(", "needles": ["await _solo_resolve_one_cast(cast)"]},
 	{"name": "the player's cast resolves on the table", "retire": "one-core-cast D5", "file": MAIN,
 		"header": "func _run_human_cast(", "needles": ["await _solo_resolve_one_cast("]},
-	{"name": "the player's cast spends its tokens on the table", "retire": "one-core-cast C5c", "file": MAIN,
-		"header": "func _run_human_cast(", "needles": ["spend_caster_points("]},
+	{"name": "the player's cast spends its tokens on the table (caster, boost and interference tokens)",
+		"retire": "one-core-cast D5", "file": MAIN, "header": "func _run_human_cast(",
+		"needles": ["member.spend_caster_points(threshold)", "for d in draws:" + _PAYER_SPENDS,
+			"for d in SoloController._draw_aura_tokens(ai_helpers, interference):" + _PAYER_SPENDS]},
 	{"name": "the AI cast door is OFF by default (NML_ONE_CORE_CAST=1 turns it on)", "retire": "one-core-cast C1", "file": ACTIVATION,
 		"header": "static func cast_door_enabled() -> bool:", "needles": ["_cast_env = 1 if (raw == \"1\" or raw == \"on\") else 0"]},
 	{"name": "a player's shot after a table cast is a free roll (Fire!)", "retire": "one-core-cast D5", "file": ACTIVATION,

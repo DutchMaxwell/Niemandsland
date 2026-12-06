@@ -530,7 +530,7 @@ def test_the_real_manifest_lists_the_human_cast_and_the_remote_interference_entr
     assert sum(ln.startswith("human_cast scripts/main.gd:") for ln in committed_rows) == 3
 
 
-OWNERS ={"groups": ["grp"], "retire": {"door": "step-1/H-1", "rest": "H-2"},
+OWNERS = {"groups": ["grp"], "retire": {"door": "step-1/H-1", "rest": "H-2"},
           "functions": {"scripts/a.gd:door": "door", "scripts/a.gd:old_b": "rest"}}
 
 
