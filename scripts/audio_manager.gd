@@ -26,10 +26,6 @@ enum SFXType {
 	TURN_END,
 }
 
-# === Signals ===
-
-signal volume_changed(bus_name: String, volume_db: float)
-
 # === Private Variables ===
 
 var _sfx_pool: Array[AudioStreamPlayer] = []
@@ -124,28 +120,6 @@ func play_music(stream: AudioStream, fade_duration: float = CROSSFADE_DURATION) 
 	_active_music_player = next_player
 
 
-## Play music from a file path
-func play_music_from_path(path: String, fade_duration: float = CROSSFADE_DURATION) -> void:
-	if not ResourceLoader.exists(path):
-		push_warning("AudioManager: Music file not found: %s" % path)
-		return
-	var stream := load(path) as AudioStream
-	play_music(stream, fade_duration)
-
-
-## Stop music with fade out
-func stop_music(fade_duration: float = CROSSFADE_DURATION) -> void:
-	if not _active_music_player or not _active_music_player.playing:
-		return
-
-	if _crossfade_tween and _crossfade_tween.is_valid():
-		_crossfade_tween.kill()
-
-	_crossfade_tween = create_tween()
-	_crossfade_tween.tween_property(_active_music_player, "volume_db", -80.0, fade_duration)
-	_crossfade_tween.tween_callback(_active_music_player.stop)
-
-
 # === Volume Control ===
 
 ## Set volume for a bus by name (in dB)
@@ -155,7 +129,6 @@ func set_bus_volume(bus_name: String, volume_db: float) -> void:
 		push_warning("AudioManager: Bus not found: %s" % bus_name)
 		return
 	AudioServer.set_bus_volume_db(bus_idx, volume_db)
-	volume_changed.emit(bus_name, volume_db)
 	_save_volume_settings()
 
 

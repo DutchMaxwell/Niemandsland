@@ -26,8 +26,6 @@ enum State { IDLE, HUMAN_ACTIVATION, AI_ACTIVATION, ROUND_END, GAME_OVER }
 
 # === Signals ===
 
-## The active side changed (a new activation is expected from `side`).
-signal turn_changed(side: int)
 ## `side` must now activate exactly one eligible unit (the SoloController listens for AI).
 signal activation_required(side: int)
 ## A new round began (1-based).
@@ -125,7 +123,6 @@ func _begin_round() -> void:
 func _enter_activation(side: int) -> void:
 	_active_side = side
 	_state = State.HUMAN_ACTIVATION if side == Side.HUMAN else State.AI_ACTIVATION
-	turn_changed.emit(side)
 	activation_required.emit(side)
 
 

@@ -1,6 +1,5 @@
 extends Control
 ## Native Control implementation of the approved menu, independent of game routing.
-signal route_opened
 signal route_closed
 signal arrived
 const FONT = preload("res://assets/ui_glassmorphism/fonts/Inter.ttf")
@@ -507,7 +506,6 @@ func show_route(key: String) -> void:
 		focus.append(button)
 	set_focus_chain(focus)
 	focus[1].grab_focus()
-	route_opened.emit()
 
 
 ## A page of the menu (MenuPage) in place of the list: the masthead, the list, the footer links, the news card

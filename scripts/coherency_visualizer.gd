@@ -3,8 +3,6 @@ class_name CoherencyVisualizer
 ## Visual feedback system for unit coherency.
 ## Shows lines between models, highlights issues, and provides fix suggestions.
 
-signal visualization_completed(result: CoherencyChecker.CoherencyResult)
-
 ## Colors for visualization
 const COLOR_OK := Color(0.2, 0.9, 0.2, 0.8)        # Green
 const COLOR_ERROR := Color(0.9, 0.2, 0.2, 0.8)     # Red
@@ -58,13 +56,11 @@ func show_coherency(game_unit: GameUnit, is_skirmish: bool = false, animate: boo
 	var models = game_unit.get_alive_models_with_attached()
 	if models.size() <= 1:
 		visible = false
-		visualization_completed.emit(result)
 		return result
 
 	# Nothing to show for a coherent unit.
 	if result.valid:
 		visible = false
-		visualization_completed.emit(result)
 		return result
 
 	# Show the existing 1" chain in green so the connected part is visible...
@@ -100,7 +96,6 @@ func show_coherency(game_unit: GameUnit, is_skirmish: bool = false, animate: boo
 			_tween = null
 		_visualization_alpha = 1.0
 
-	visualization_completed.emit(result)
 	return result
 
 
@@ -177,16 +172,6 @@ func _create_distance_label(midpoint: Vector3, from_edge: Vector3, to_edge: Vect
 	label.rotation = Vector3(-PI / 2.0, angle, 0)
 
 	_labels.append(label)
-
-
-## Hides the coherency visualization.
-func hide_coherency() -> void:
-	if _tween:
-		_tween.kill()
-
-	_tween = create_tween()
-	_tween.tween_property(self, "_visualization_alpha", 0.0, FADE_DURATION)
-	_tween.tween_callback(_clear_visualization)
 
 
 ## Creates a thin flat line strip lying on the table between two points

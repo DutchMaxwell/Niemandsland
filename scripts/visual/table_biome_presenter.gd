@@ -40,7 +40,6 @@ const SUN_PROPS: Array[String] = ["directional_shadow_max_distance", "directiona
 	"light_volumetric_fog_energy", "light_indirect_energy", "shadow_bias", "shadow_normal_bias"]
 
 signal presentation_built(reference_biome: String)
-signal presentation_removed
 ## The biome's reference trees replaced the table's trees (may come after presentation_built).
 signal trees_dressed(reference_biome: String)
 
@@ -233,7 +232,6 @@ func teardown() -> void:
 	remove_child(presentation)
 	presentation.queue_free()
 	_restore()
-	presentation_removed.emit()
 
 
 func _snapshot() -> void:
