@@ -604,23 +604,30 @@ static func compare_charge(table: Dictionary, core: Dictionary) -> Dictionary:
 	return {"first_diff": first, "diffs": diffs, "free": free}
 
 
-## The D-PAR1 classes of `compare_charge_dpar1`, most severe first. EQUAL when none applies (only `free` differences).
-const DPAR1_ORDER := ["INSTRUMENT", "RULE-UNEQUAL", "ILLEGAL-CHOICE", "UNKNOWN", "LOG-MISSING", "CORE-EXTRA"]
+## The D-PAR1 classes of `compare_charge_dpar1`, most severe first, in the ruling's class-table order (LEGALITY-PENDING does not arise:
+## the checker reads both halves' end boards). EQUAL when none applies; FREE-CHOICE differences are reported in `free`.
+const DPAR1_ORDER := ["RULE-UNEQUAL", "ILLEGAL-CHOICE", "LOG-MISSING", "INSTRUMENT", "UNKNOWN"]
+## The one illegal kind an end the table shares (as often or more) does not make ILLEGAL-CHOICE: the 1" step back after a melee both
+## sides survive ends short of 1" on both sides alike (ticket SEPARATE-1IN, a checker question for the lead: the step is 1", not
+## "to 1" away"). Reported in `pending`. Every other illegal kind at the core's end is ILLEGAL-CHOICE whatever the table's end shows.
+const DPAR1_PENDING_ILLEGAL := ["enemy_within_1in"]
 
 
 ## A charge compared by the parity ruling D-PAR1 (docs/one_core/PARITY_RULING.md), a mode BESIDE the strict `compare_charge` (which stays
 ## what the strict door tests read). Compared:
-## - dice: per side (charger "att", target "foe"; a roll's owner names the side) the rolls in order, each by dice count, faces and the
-##   target number it was rolled against (a modifier moves it: a to-hit 4+ vs 3+ with the same faces is unequal). The target is read as
-##   the effective one, bounded to [2, 6] (a natural 1 always fails, a natural 6 always succeeds: AiCombatMath, the accepted roll-label
-##   class of PLAN_E 19.11. where the table prints a save of 8 and the core 6). Which side rolled first is free; the roll kind is a label.
+## - dice: per side (charger "att", target "foe"; a roll's owner names the side) the rolls in order, each by dice count, faces and each
+##   die's success against the target it was rolled against, read as the effective one bounded to [2, 6] (a natural 1 always fails, a
+##   natural 6 always succeeds: AiCombatMath). The printed target itself is a roll label (D-PAR1 item 5): a to-hit 4+ vs 3+ with the same
+##   faces is unequal only when some die's success differs. Which side rolled first is free; the roll kind is a label.
 ## - state: wounds, alive, Shaken, Fatigue; the melee's outcome (no melee / a draw / which side lost) and which sides rolled a morale test.
 ## - rule names: over every name the two units' rules may be named by (`rule_name_universe`), a name a table line carries and no core
-##   line does is LOG-MISSING; one the core names and the table does not is CORE-EXTRA. Wording and line order are not compared.
-## - legality: the core's end board breaking a rule more often than the table's is ILLEGAL-CHOICE; an end both share is reported.
+##   line does is LOG-MISSING; one only the core names is wording (free). The units' own names and every longer rule name are cut out of
+##   the lines first (`_named_in`). Wording and line order are not compared.
+## - legality: an illegal core end is ILLEGAL-CHOICE whatever the table's end, but for DPAR1_PENDING_ILLEGAL shared with the table.
 ## - the tray RNG after: dice equal but the RNG elsewhere is UNKNOWN (a draw no roll record shows), never equal.
-## Free (reported, never unequal): positions, wording, line order, roll kinds, roll order across the two sides.
-## Returns {"verdict": the first class of DPAR1_ORDER present or "EQUAL", "classes": {class: [why]}, "free": [what differs freely]}.
+## Free (reported, never unequal): positions, wording, line order, roll labels and kinds, roll order across the two sides.
+## Returns {"verdict": the first class of DPAR1_ORDER present or "EQUAL", "classes": {class: [why]}, "free": [what differs freely],
+## "pending": {DPAR1_PENDING_ILLEGAL kind: count} both ends share}.
 static func compare_charge_dpar1(table: Dictionary, core: Dictionary) -> Dictionary:
 	var classes := {}
 	var add := func(c: String, why: String) -> void:
@@ -639,8 +646,10 @@ static func compare_charge_dpar1(table: Dictionary, core: Dictionary) -> Diction
 			var ra: Variant = a[i]["roll"] if i < a.size() else null
 			var rb: Variant = b[i]["roll"] if i < b.size() else null
 			if ra != rb:
-				add.call("RULE-UNEQUAL", "%s roll %d [count, faces, target]: table %s, core %s" % [side, i, ra, rb])
+				add.call("RULE-UNEQUAL", "%s roll %d [count, faces, per-die success]: table %s, core %s" % [side, i, ra, rb])
 				break
+			if a[i]["target"] != b[i]["target"]:
+				free.append("%s roll %d label: table %d+, core %d+" % [side, i, a[i]["target"], b[i]["target"]])
 			if a[i]["kind"] != b[i]["kind"]:
 				free.append("%s roll %d kind: table %s, core %s" % [side, i, a[i]["kind"], b[i]["kind"]])
 	for k in ["wounds", "alive", "shaken", "fatigued"]:
@@ -652,20 +661,22 @@ static func compare_charge_dpar1(table: Dictionary, core: Dictionary) -> Diction
 		if t_out[k] != c_out[k]:
 			add.call("RULE-UNEQUAL", "%s: table %s, core %s" % [k, t_out[k], c_out[k]])
 	var universe: Array = _union(table.get("rule_names", []), core.get("rule_names", []))
+	var strip: Array = _union(_union(_unit_names(table), _unit_names(core)), universe)
 	for n in universe:
-		var in_t := _named_in(table["lines"], n)
-		var in_c := _named_in(core["lines"], n)
+		var in_t := _named_in(table["lines"], n, strip)
+		var in_c := _named_in(core["lines"], n, strip)
 		if in_t and not in_c:
 			add.call("LOG-MISSING", n)
 		elif in_c and not in_t:
-			add.call("CORE-EXTRA", n)
+			free.append("core-only name: %s" % n)
 	var t_kinds := _illegal_kinds(table)
 	var c_kinds := _illegal_kinds(core)
+	var pending := {}
 	for kind in c_kinds:
-		if int(c_kinds[kind]) > int(t_kinds.get(kind, 0)):
+		if DPAR1_PENDING_ILLEGAL.has(kind) and int(c_kinds[kind]) <= int(t_kinds.get(kind, 0)):
+			pending[kind] = c_kinds[kind]
+		else:
 			add.call("ILLEGAL-CHOICE", "core end: %s x%d, table x%d" % [kind, c_kinds[kind], t_kinds.get(kind, 0)])
-	if not c_kinds.is_empty() and not classes.has("ILLEGAL-CHOICE"):
-		free.append("both ends illegal alike: %s" % [c_kinds])
 	if table.get("rng") != core.get("rng") and not classes.has("RULE-UNEQUAL"):
 		add.call("UNKNOWN", "the tray RNG ends elsewhere with the dice equal")
 	for k in ["att", "foe"]:
@@ -678,18 +689,27 @@ static func compare_charge_dpar1(table: Dictionary, core: Dictionary) -> Diction
 		if classes.has(c):
 			verdict = c
 			break
-	return {"verdict": verdict, "classes": classes, "free": free}
+	return {"verdict": verdict, "classes": classes, "free": free, "pending": pending}
 
 
-## The rolls of one half by side ("att", "foe", or "other:<owner>"), in roll order: {"roll": [count, faces, effective target], "kind"}.
+## The rolls of one half by side ("att", "foe", or "other:<owner>"), in roll order: {"roll": [count, faces, each die's success against
+## the effective target], "target": the printed target (a label), "kind"}.
 static func _side_rolls(half: Dictionary) -> Dictionary:
 	var out := {}
 	for r in half.get("rolls", []):
 		var side := _side_of(half, str(r["owner"]))
 		if not out.has(side):
 			out[side] = []
-		(out[side] as Array).append({"roll": [int(r["count"]), r["faces"], clampi(int(r["target"]), 2, 6)], "kind": str(r["kind"])})
+		var t := clampi(int(r["target"]), 2, 6)
+		var hits: Array = (r["faces"] as Array).map(func(f: Variant) -> bool: return int(f) >= t)
+		(out[side] as Array).append({"roll": [int(r["count"]), r["faces"], hits], "target": int(r["target"]), "kind": str(r["kind"])})
 	return out
+
+
+## The names of a half's two units and their joined heroes (the roll owners).
+static func _unit_names(half: Dictionary) -> Array:
+	var owners: Dictionary = half.get("owners", {"att": [half["names"][0]], "foe": [half["names"][1]]})
+	return (owners.get("att", []) as Array) + (owners.get("foe", []) as Array)
 
 
 ## The side a roll's owner belongs to. The table names an owner prompt's roll "AI (<unit>)".
@@ -747,10 +767,16 @@ static func _union(a: Array, b: Array) -> Array:
 	return out
 
 
-## Whether a line names `n` as a word (no letter right before or after it: "Brutal" is not named by "Brutality").
-static func _named_in(lines: Array, n: String) -> bool:
+## Whether a line names `n` as a word (no letter right before or after it: "Brutal" is not named by "Brutality"), with every longer
+## name of `strip` (the units' own names, the other rule names) cut out first, longest first: a unit "Brutal Boyz" or a line naming
+## "Enhanced Havocbound" does not name "Brutal" or "Havocbound".
+static func _named_in(lines: Array, n: String, strip: Array = []) -> bool:
+	var cut: Array = strip.map(func(x: Variant) -> String: return str(x)).filter(func(x: String) -> bool: return x != n and x.contains(n))
+	cut.sort_custom(func(x: String, y: String) -> bool: return x.length() > y.length())
 	for l in lines:
 		var s := str(l)
+		for x in cut:
+			s = s.replace(x, "|")
 		var at := s.find(n)
 		while at >= 0:
 			var end := at + n.length()

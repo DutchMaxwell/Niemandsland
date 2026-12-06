@@ -19,6 +19,9 @@ const DICE := "user://charge_door_dpar1_dice"
 ## line, the core applies the rule silently. Pinned per leg so the pair stays a gate for everything else; a fixed line fails the leg
 ## until its pin goes. Changebound: "To-hit vs Def: Changebound -1 -> hits on 5+"; Knightborn: the "Warding: ..." 6+ gate line.
 const LOG_GAPS := {"Changebound unmoved": ["Changebound"], "Knightborn unmoved": ["Warding"], "Knightborn moved": ["Warding"]}
+## The one illegal kind the D-PAR1 compare lets both ends share (`RosterSweep.DPAR1_PENDING_ILLEGAL`, ticket SEPARATE-1IN), pinned by
+## name: a wider exemption fails every alias test, and so does one whose legs show it shared on no seed (settled: drop the pin then).
+const ILLEGAL_PINS := ["enemy_within_1in"]
 ## The strike-back test's tray seed (NML_STRIKE_BACK_SEED overrides). Unseeded, a rare roll (9 hits, 1 block) wiped the
 ## defender before it could strike back, so no prompt came up; seed 1207 replays exactly that, seed 1 leaves it standing.
 const STRIKE_BACK_SEED := 1
@@ -27,6 +30,7 @@ var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
 var _armed := false
+var _pending_seen := 0
 
 
 func before_test() -> void:
@@ -45,6 +49,7 @@ func before_test() -> void:
 	CoreActivation._env = 1
 	CoreActivation._charge_env = 1
 	CoreActivation.ai_charges = 0
+	_pending_seen = 0
 
 
 func after_test() -> void:
@@ -214,16 +219,27 @@ func _dpar1_pair(s: int, att_rules: Array, att_faction: String, foe_rules: Array
 ## on at least one seed, `off` on none (the leg exercises what it names: the rule acts, or stays shut). `gaps`: a FINDING pinned by name
 ## (LOG_GAPS): the core applies the rule with the table's dice and state but names it in no line. A seed whose only class is LOG-MISSING
 ## of exactly pinned names is not counted bad; the pin must show on some seed (the core naming it fails the leg: drop the pin then).
+## Every seed where the table fought (a melee result line) must have read at least one roll on each half. `morale_target` > 0: on every
+## seed whose table lines say `on`, Def's morale rolls on both halves are rolled against exactly that target.
 func _dpar1_leg(leg: String, att_rules: Array, att_faction: String, foe_rules: Array, foe_faction: String, nearer: bool, foe_moved: bool,
-		on: String, off: String) -> Array:
+		on: String, off: String, morale_target := 0) -> Array:
 	var bad: Array = []
 	var seen_on := 0
 	var gaps: Array = LOG_GAPS.get(leg, [])
 	var seen_gap := 0
+	var pend := 0
 	for s in _seeds():
 		var res := await _dpar1_pair(s, att_rules, att_faction, foe_rules, foe_faction, nearer, foe_moved)
 		var text := "\n".join(res["table"]["lines"])
 		seen_on += 1 if on != "" and text.contains(on) else 0
+		pend += 0 if (res["dpar1"]["pending"] as Dictionary).is_empty() else 1
+		for half in ["table", "core"]:
+			if text.contains("Melee result:") and (res[half]["rolls"] as Array).is_empty():
+				bad.append("%s seed %d: the table fought and the tap read no %s roll" % [leg, s, half])
+			var morale: Array = (res[half]["rolls"] as Array).filter(func(r: Dictionary) -> bool:
+				return str(r["kind"]) == "morale" and RosterSweep._side_of(res[half], str(r["owner"])) == "foe")
+			if morale_target > 0 and text.contains(on) and (morale.is_empty() or morale.any(func(r: Dictionary) -> bool: return int(r["target"]) != morale_target)):
+				bad.append("%s seed %d: %s Def morale %s, not against %d+" % [leg, s, half, morale, morale_target])
 		if off != "" and text.contains(off):
 			bad.append("%s seed %d: the table says '%s' on a leg that must not" % [leg, s, off])
 		if int(res["core"]["core"]) != 1:
@@ -238,20 +254,25 @@ func _dpar1_leg(leg: String, att_rules: Array, att_faction: String, foe_rules: A
 		bad.append("%s: no seed's table lines say '%s' - the leg compares nothing" % [leg, on])
 	if not gaps.is_empty() and seen_gap == 0:
 		bad.append("%s: the pinned LOG-MISSING %s shows on no seed - the core names it now, drop the pin" % [leg, gaps])
-	print("CHARGE_DPAR1 %s seeds=%d on=%d log_gap=%d %s bad=%d" % [leg, _seeds(), seen_on, seen_gap, gaps, bad.size()])
+	_pending_seen += pend
+	print("CHARGE_DPAR1 %s seeds=%d on=%d log_gap=%d %s pending=%d bad=%d" % [leg, _seeds(), seen_on, seen_gap, gaps, pend, bad.size()])
 	return bad
 
 
 func _assert_legs(bad: Array) -> void:
+	if RosterSweep.DPAR1_PENDING_ILLEGAL != ILLEGAL_PINS:
+		bad.append("the compare exempts %s, pinned %s" % [RosterSweep.DPAR1_PENDING_ILLEGAL, ILLEGAL_PINS])
+	if _pending_seen == 0:
+		bad.append("the pinned shared %s shows on no seed of these legs - drop the pin" % [ILLEGAL_PINS])
 	assert_array(bad).override_failure_message("door vs table by D-PAR1:\n" + "\n".join(bad.slice(0, 10))).is_empty()
 
 
 ## The instrument can fail: one real charge (Brutal at the closest target, a seed whose table lines name it), equal unplanted, then each
-## planted fault on the CORE half alone. RED with a faces-only / strict-lines / table-names-only compare: (d) passes a faces-only
-## compare, (b) fails the strict one, (e) is invisible to a compare that reads the table's names only.
+## planted fault on the CORE half alone. RED with a faces-only / target-reading / strict-lines / name-blind compare: (d2) passes a
+## faces-only compare, (d) fails one that reads the printed target, (b) fails the strict one, (i) passes one that finds a rule name
+## inside a unit's own name or a longer rule name.
 func test_the_dpar1_compare_reports_each_planted_fault() -> void:
-	# The base: a seed whose table names Brutal and a loser, both sides strike (two different charger rolls, a target roll after the first),
-	# preferably one where the charger's to-hit can move by one with every die's success unchanged (what an outcome compare misses).
+	# The base: a seed whose table names Brutal and a loser, both sides strike (two different charger rolls, a target roll after the first).
 	var base: Dictionary = {}
 	for s in _seeds():
 		var res := await _dpar1_pair(s, ["Brutal"], "orc_marauders", [], "robot_legions")
@@ -262,13 +283,8 @@ func test_the_dpar1_compare_reports_each_planted_fault() -> void:
 		if not (said.contains("Brutal: charged the closest enemy") and said.contains(" loses the melee") and mine.size() >= 2
 				and rs[mine[0]] != rs[mine[1]] and _foe_roll_between(mine, theirs) >= 0):
 			continue
-		if base.is_empty():
-			base = res
-		var faces: Array = rs[mine[0]]["faces"]
-		var tgt := clampi(int(rs[mine[0]]["target"]), 2, 6)
-		if (tgt > 2 and not faces.has(tgt - 1)) or (tgt < 6 and not faces.has(tgt)):
-			base = res
-			break
+		base = res
+		break
 	assert_bool(base.is_empty()).override_failure_message("no seed whose table lines name Brutal and a loser with both sides striking").is_false()
 	if base.is_empty():
 		return
@@ -297,27 +313,22 @@ func test_the_dpar1_compare_reports_each_planted_fault() -> void:
 	(r0["faces"] as Array)[0] = int(r0["faces"][0]) % 6 + 1
 	var vc := RosterSweep.compare_charge_dpar1(t, cc)
 	assert_str(str(vc["verdict"])).override_failure_message("(c) swapped face: %s" % [vc]).is_equal("RULE-UNEQUAL")
-	# (d) The to-hit target of the charger's attack roll moved by one with the same faces (where it can, the outcomes too): RULE-UNEQUAL.
+	# (d) A roll's printed target moved, the faces and every die's success unchanged: a roll label (D-PAR1 item 5), EQUAL with a note.
 	var dd := c.duplicate(true)
-	var hit: Dictionary = {}
-	for r in dd["rolls"]:
-		if str(r["kind"]) == "attack" and str(r["owner"]).contains("Att"):
-			hit = r
-			break
-	assert_bool(hit.is_empty()).override_failure_message("(d) no attack roll of the charger").is_false()
-	if not hit.is_empty():
-		var tgt := clampi(int(hit["target"]), 2, 6)
-		var down := tgt - 1 if tgt > 2 else tgt + 1
-		var up := tgt + 1 if tgt < 6 else tgt - 1
-		# Prefer the shift that leaves every die's success unchanged: the case a faces-only (or outcome-only) compare misses.
-		var keeps := func(to: int) -> bool:
-			return (hit["faces"] as Array).all(func(f: int) -> bool: return (f >= tgt) == (f >= to))
-		hit["target"] = down if keeps.call(down) else up
-		print("CHARGE_DPAR1 plant (d): to-hit %d+ -> %d+ on faces %s, every die's success unchanged: %s" % [tgt, hit["target"], hit["faces"],
-			keeps.call(int(hit["target"]))])
-		var vd := RosterSweep.compare_charge_dpar1(t, dd)
-		assert_str(str(vd["verdict"])).override_failure_message("(d) to-hit %d+ -> %d+, faces %s: %s" % [tgt, hit["target"], hit["faces"], vd]).is_equal("RULE-UNEQUAL")
-	# (e) The core names a rule of the units the table does not: CORE-EXTRA, reported.
+	var label := _retarget(dd["rolls"], 0)
+	assert_array(label).override_failure_message("(d) no roll whose target can move with every success kept").is_not_empty()
+	var vd := RosterSweep.compare_charge_dpar1(t, dd)
+	print("CHARGE_DPAR1 plant (d) label %s: %s" % [label, vd])
+	assert_str(str(vd["verdict"])).override_failure_message("(d) label %s: %s" % [label, vd]).is_equal("EQUAL")
+	assert_bool(label.is_empty() or (vd["free"] as Array).any(func(x: String) -> bool: return x.ends_with("label: table %d+, core %d+" % label))) \
+		.override_failure_message("(d) no label note: %s" % [vd]).is_true()
+	# (d2) A roll's target moved so that exactly one die's success flips, the faces unchanged: RULE-UNEQUAL.
+	var d2 := c.duplicate(true)
+	var flip := _retarget(d2["rolls"], 1)
+	assert_array(flip).override_failure_message("(d2) no roll with one die on the edge").is_not_empty()
+	var vd2 := RosterSweep.compare_charge_dpar1(t, d2)
+	assert_str(str(vd2["verdict"])).override_failure_message("(d2) one success flipped %s: %s" % [flip, vd2]).is_equal("RULE-UNEQUAL")
+	# (e) The core names a rule of the units the table does not: wording (D-PAR1 FREE-CHOICE), EQUAL with a note.
 	var extra_name := ""
 	for n in t["rule_names"]:
 		if not RosterSweep._named_in(t["lines"], str(n)):
@@ -327,7 +338,8 @@ func test_the_dpar1_compare_reports_each_planted_fault() -> void:
 	var e := c.duplicate(true)
 	(e["lines"] as Array).append("COMBAT|%s: a line the table does not say" % extra_name)
 	var ve := RosterSweep.compare_charge_dpar1(t, e)
-	assert_str(str(ve["verdict"])).override_failure_message("(e) core-only name: %s" % [ve]).is_equal("CORE-EXTRA")
+	assert_str(str(ve["verdict"])).override_failure_message("(e) core-only name: %s" % [ve]).is_equal("EQUAL")
+	assert_array(ve["free"]).contains(["core-only name: %s" % extra_name])
 	# (f) Roll order: two different rolls of one side swapped is RULE-UNEQUAL; the other side's roll moved between them is free.
 	var rolls: Array = c["rolls"]
 	var mine: Array = range(rolls.size()).filter(func(i: int) -> bool: return str(rolls[i]["owner"]).contains("Att"))
@@ -362,6 +374,18 @@ func test_the_dpar1_compare_reports_each_planted_fault() -> void:
 	var h2 := c.duplicate(true)
 	(h2["illegal"] as Array).append({"kind": "overlap", "model": 0, "other_model": 1, "by_in": 0.3})
 	assert_str(str(RosterSweep.compare_charge_dpar1(t, h2)["verdict"])).is_equal("ILLEGAL-CHOICE")
+	var t2 := t.duplicate(true)   # an overlap the table's end shares is still the core's illegal end
+	(t2["illegal"] as Array).append({"kind": "overlap", "model": 0, "other_model": 1, "by_in": 0.3})
+	assert_str(str(RosterSweep.compare_charge_dpar1(t2, h2)["verdict"])).override_failure_message("(h) shared overlap").is_equal("ILLEGAL-CHOICE")
+	var near := {"kind": "enemy_within_1in", "model": 0, "other_model": 1, "by_in": 0.2}   # the pinned kind: shared only as often
+	(t2["illegal"] as Array).append(near)
+	var c2 := c.duplicate(true)
+	(c2["illegal"] as Array).append(near)
+	assert_str(str(RosterSweep.compare_charge_dpar1(t, c2)["verdict"])).override_failure_message("(h) core-only 1in").is_equal("ILLEGAL-CHOICE")
+	t2["illegal"] = (t2["illegal"] as Array).filter(func(x: Dictionary) -> bool: return str(x["kind"]) != "overlap")
+	var v2 := RosterSweep.compare_charge_dpar1(t2, c2)
+	assert_str(str(v2["verdict"])).override_failure_message("(h) shared 1in: %s" % [v2]).is_equal("EQUAL")
+	assert_bool((v2["pending"] as Dictionary).has("enemy_within_1in")).is_true()
 	var h3 := c.duplicate(true)
 	h3["rng"] = int(h3["rng"]) + 1
 	assert_str(str(RosterSweep.compare_charge_dpar1(t, h3)["verdict"])).is_equal("UNKNOWN")
@@ -369,6 +393,30 @@ func test_the_dpar1_compare_reports_each_planted_fault() -> void:
 	var u := c.duplicate(true)
 	u["tapped"] = false
 	assert_str(str(RosterSweep.compare_charge_dpar1(t, u)["verdict"])).is_equal("INSTRUMENT")
+	# (i) A rule name inside a unit's own name or a longer rule name names nothing: the charger called "Brutal Boyz" and the core's Brutal
+	# line dropped is LOG-MISSING Brutal; "Havocbound" said only inside the core's "Enhanced Havocbound" line is LOG-MISSING Havocbound.
+	var ti := t.duplicate(true)
+	var ci := a.duplicate(true)
+	for x: Dictionary in [ti, ci]:
+		x["owners"]["att"] = ["Brutal Boyz"]
+		(x["rule_names"] as Array).append_array(["Enhanced Havocbound", "Havocbound"])
+		(x["lines"] as Array).append_array(["COMBAT|Brutal Boyz strikes Def", "COMBAT|Enhanced Havocbound: AP(+1)"])
+	(ti["lines"] as Array).append("COMBAT|Havocbound: AP(+1) at the closest target")
+	var vi := RosterSweep.compare_charge_dpar1(ti, ci)
+	assert_array((vi["classes"] as Dictionary).get("LOG-MISSING", [])).override_failure_message("(i) names: %s" % [vi]).contains(["Brutal", "Havocbound"])
+
+
+## Plants (d) and (d2): moves the target of the first roll whose success changes on exactly `flips` dice for some other target in
+## [2, 6], the faces unchanged. Returns [the printed target before, after], or [] when no roll allows it.
+func _retarget(rolls: Array, flips: int) -> Array:
+	for r: Dictionary in rolls:
+		var t := clampi(int(r["target"]), 2, 6)
+		for to in range(2, 7):
+			if to != t and (r["faces"] as Array).filter(func(f: Variant) -> bool: return (int(f) >= t) != (int(f) >= to)).size() == flips:
+				var before := int(r["target"])
+				r["target"] = to
+				return [before, to]
+	return []
 
 
 ## The index of the target's first roll after the charger's first one, when no other charger roll lies between them (-1 when none):
@@ -422,7 +470,7 @@ func test_a_warding_pair_is_equal_with_the_target_unmoved_and_moved() -> void:
 ## 3.6.1 (#4099): the Valiant family's morale share holds while the unit has not moved this round.
 func test_a_valiant_pair_is_equal_with_the_target_unmoved_and_moved() -> void:
 	var bad := await _dpar1_leg("Valiant unmoved", [], "robot_legions", ["Valiant"], "battle_brothers", false, false,
-		"Def loses the melee", "Banner: Def gets no +1")
+		"Def loses the melee", "Banner: Def gets no +1", int(SIDE["quality"]) - 1)
 	bad += await _dpar1_leg("Valiant moved", [], "robot_legions", ["Valiant"], "battle_brothers", false, true,
 		"Banner: Def gets no +1 — it activated and moved this round", "")
 	_assert_legs(bad)
