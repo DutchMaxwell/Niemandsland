@@ -488,6 +488,7 @@ static func _charge_half(main: Node, att_spec: Variant, foe_spec: Variant, seed_
 	var extra: Array = (opts["extra_spec"] as Callable).call() if opts.has("extra_spec") else []
 	var labels := {"att": labels_of(att), "tgt": labels_of(foe)}
 	var names := [att.get_name(), foe.get_name()]
+	var size := [main._solo_combined_alive(att), main._solo_combined_alive(foe)]
 	var lines: Array = []
 	var tap := func(e: Dictionary) -> void:
 		lines.append("%s|%s" % [BattleLog.Category.keys()[int(e["category"])], str(e["text"])])
@@ -544,7 +545,10 @@ static func _charge_half(main: Node, att_spec: Variant, foe_spec: Variant, seed_
 		# What `compare_charge_dpar1` reads besides: whether the dice tap read this half, the names each side's rolls are owned by,
 		# and every name the two units' rules may be named by in a line.
 		"tapped": dump_dir != "", "owners": {"att": _chain_names(att), "foe": _chain_names(foe)},
-		"rule_names": rule_name_universe([att, foe])}
+		"rule_names": rule_name_universe([att, foe]), "size": size, "start_slot": start_slot(att),
+		# #4285 review (item-2 gaps): the rest of the rule-determined state a charge writes - activation flags and the step ledger stamps.
+		"activated": [att.is_activated, foe.is_activated],
+		"ledger": [CoreActivation.step_ledger_of(att), CoreActivation.step_ledger_of(foe)]}
 	if bool(opts.get("body_move", false)):
 		var keys: Array = ([att, foe] + extra).map(func(u: GameUnit) -> String: return u.unit_id)
 		var ledger_entries: Array = main.move_trails.ledger.entries
@@ -627,7 +631,8 @@ const DPAR1_PENDING_ILLEGAL := ["enemy_within_1in"]
 ## - the tray RNG after: dice equal but the RNG elsewhere is UNKNOWN (a draw no roll record shows), never equal.
 ## Free (reported, never unequal): positions, wording, line order, roll labels and kinds, roll order across the two sides.
 ## Returns {"verdict": the first class of DPAR1_ORDER present or "EQUAL", "classes": {class: [why]}, "free": [what differs freely],
-## "pending": {DPAR1_PENDING_ILLEGAL kind: count} both ends share}.
+## "pending": {DPAR1_PENDING_ILLEGAL kind: count} both ends share}, "table_illegal": {kind: count the table's end shows beyond the core's}
+## (TABLE-ILLEGAL, reported only), "ledger": [table, core] step ledger stamps when they differ (reported only).
 static func compare_charge_dpar1(table: Dictionary, core: Dictionary) -> Dictionary:
 	var classes := {}
 	var add := func(c: String, why: String) -> void:
@@ -652,9 +657,14 @@ static func compare_charge_dpar1(table: Dictionary, core: Dictionary) -> Diction
 				free.append("%s roll %d label: table %d+, core %d+" % [side, i, a[i]["target"], b[i]["target"]])
 			if a[i]["kind"] != b[i]["kind"]:
 				free.append("%s roll %d kind: table %s, core %s" % [side, i, a[i]["kind"], b[i]["kind"]])
-	for k in ["wounds", "alive", "shaken", "fatigued"]:
-		if table[k] != core[k]:
-			add.call("RULE-UNEQUAL", "%s: table %s, core %s" % [k, table[k], core[k]])
+	for k in ["wounds", "alive", "shaken", "fatigued", "activated"]:
+		if table.get(k) != core.get(k):
+			add.call("RULE-UNEQUAL", "%s: table %s, core %s" % [k, table.get(k), core.get(k)])
+	# The step ledger stamps: reported, not classed - the table never stamps `act_moved_round` on an AI charger (sweep113: 64 rows, the
+	# table's defect, OD-M2 (a) ruled), so a difference here is read by hand, never silently dropped.
+	var ledger_diff: Array = []
+	if table.get("ledger") != core.get("ledger"):
+		ledger_diff = [table.get("ledger"), core.get("ledger")]
 	var t_out := melee_outcome(table)
 	var c_out := melee_outcome(core)
 	for k in ["melee", "morale"]:
@@ -677,6 +687,12 @@ static func compare_charge_dpar1(table: Dictionary, core: Dictionary) -> Diction
 			pending[kind] = c_kinds[kind]
 		else:
 			add.call("ILLEGAL-CHOICE", "core end: %s x%d, table x%d" % [kind, c_kinds[kind], t_kinds.get(kind, 0)])
+	# TABLE-ILLEGAL (#4285 review): an illegal kind the TABLE's end shows more often than the core's is reported (`table_illegal`), never
+	# a class of the core's verdict (D-PAR1: the table side is reported, the core's end is what is gated).
+	var table_only := {}
+	for kind in t_kinds:
+		if int(t_kinds[kind]) > int(c_kinds.get(kind, 0)):
+			table_only[kind] = int(t_kinds[kind]) - int(c_kinds.get(kind, 0))
 	if table.get("rng") != core.get("rng") and not classes.has("RULE-UNEQUAL"):
 		add.call("UNKNOWN", "the tray RNG ends elsewhere with the dice equal")
 	for k in ["att", "foe"]:
@@ -689,7 +705,7 @@ static func compare_charge_dpar1(table: Dictionary, core: Dictionary) -> Diction
 		if classes.has(c):
 			verdict = c
 			break
-	return {"verdict": verdict, "classes": classes, "free": free, "pending": pending}
+	return {"verdict": verdict, "classes": classes, "free": free, "pending": pending, "table_illegal": table_only, "ledger": ledger_diff}
 
 
 ## The rolls of one half by side ("att", "foe", or "other:<owner>"), in roll order: {"roll": [count, faces, each die's success against
@@ -835,13 +851,68 @@ static func _primitive_of(system: String, faction: String, n: String) -> String:
 ## Plan E (step 4a): one AI charge compared door-vs-table (`table` = `_run_ai_melee`, `core` = capture before the move + door). "dpar1"
 ## is the same pair read by `compare_charge_dpar1` (meaningful only with a dice tap, `dump_dir`; else its verdict is INSTRUMENT).
 static func charge(main: Node, att: Variant, foe: Variant, seed_n: int, opts := {}) -> Dictionary:
-	var table := await _charge_half(main, att, foe, seed_n, false, opts)
+	var table := frozen_half(str(opts.get("key", "")))
+	if table.is_empty():
+		table = await _charge_half(main, att, foe, seed_n, false, opts)
+		freeze_half(str(opts.get("key", "")), table)
 	var core := await _charge_half(main, att, foe, seed_n, true, opts)
 	var cmp := compare_charge(table, core)
 	return {"table": table, "core": core, "taken": int(core["core"]) == 1 and int(table["core"]) == 0,
 		"refusals": table["refusals"], "deny": table["deny"], "labels": table["labels"], "names": table["names"],
 		"equal": cmp["first_diff"] == "", "first_diff": cmp["first_diff"], "diffs": cmp["diffs"], "free_position": cmp["free"],
 		"dpar1": compare_charge_dpar1(table, core)}
+
+
+## M1 (one-core-melee): the table's AI melee (`_run_ai_melee`) is deleted, so a charge's TABLE half is its frozen record: every half a
+## test names by `opts["key"]` was captured from `_run_ai_melee` at rules epoch 114 on the last commit that still had it
+## (NML_FREEZE_CHARGE=<file> appends each table half the run computes; `tools`-free, `var_to_str` keeps positions and the RNG state
+## exact). `FROZEN_PATH` holds them; a key it lacks runs the table half (only where the table still exists).
+const FROZEN_PATH := "res://test/fixtures/one_core/charge_table_halves_114.txt"
+static var _frozen: Dictionary = {}
+static var _frozen_read := false
+
+
+static func frozen_half(key: String) -> Dictionary:
+	if key == "":
+		return {}
+	if not _frozen_read:
+		_frozen_read = true
+		if FileAccess.file_exists(FROZEN_PATH):
+			for line in FileAccess.get_file_as_string(FROZEN_PATH).split("\n", false):
+				var row: Variant = str_to_var(line)
+				if row is Array and (row as Array).size() == 2:
+					_frozen[str(row[0])] = row[1]
+	return (_frozen.get(key, {}) as Dictionary).duplicate(true)
+
+
+## Capture mode (NML_FREEZE_CHARGE=<absolute file>): one `var_to_str` line [key, table half] per keyed charge, appended.
+static func freeze_half(key: String, half: Dictionary) -> void:
+	var path := OS.get_environment("NML_FREEZE_CHARGE")
+	if key == "" or path == "":
+		return
+	var f := FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
+	if f == null:
+		return
+	f.seek_end()
+	var keep := half.duplicate(true)
+	keep.erase("rule_names")   # the core half carries the same universe (the same two units)
+	f.store_line(var_to_str([key, keep]).replace("\n", " "))
+	f.close()
+
+
+## The activation-start triggers the charger's chain carries, which the sweep never fires (no `begin_activation`, no AI body):
+## "beat" (a `CAST_BEAT_PRIMITIVES` rule), "surprise", "caster", "reanimation", "spawn". A row with one compares the charge
+## WITHOUT its start; its equality says nothing about the trigger.
+static func start_slot(u: GameUnit) -> Array:
+	var out: Array = []
+	if not CoreActivation.cast_chain_clear(u):
+		out.append("beat")
+	if CoreActivation._surprise_chain(u):
+		out.append("surprise")
+	for p in ["Caster", "Reanimation", "Spawn"]:
+		if ([u] + u.get_attached_heroes()).any(func(x) -> bool: return x is GameUnit and CoreSlice.carries(x as GameUnit, [p])):
+			out.append(p.to_lower())
+	return out
 
 
 ## Plan E (step 4b): whether a `load_list` entry carries at least one melee weapon (`range_value <= 0`, `attacks > 0`).
@@ -870,6 +941,7 @@ static func sweep_melee_pair(main: Node, a: Dictionary, b: Dictionary, seeds: in
 					var r: Dictionary = await charge(main, att, foe, s, call_opts)
 					rows.append({"id": id, "pair": "%s | %s" % [a["name"], b["name"]], "dir": dir, "seed": s,
 						"att": (r["names"] as Array)[0], "tgt": (r["names"] as Array)[1], "table": r["table"], "core": r["core"],
-						"deny": r["deny"], "charge_first_diff": r["first_diff"], "diffs": r["diffs"], "free_position": r["free_position"]})
+						"deny": r["deny"], "charge_first_diff": r["first_diff"], "diffs": r["diffs"], "free_position": r["free_position"],
+						"dpar1": r["dpar1"]})
 					id += 1
 	return rows

@@ -14,6 +14,8 @@ extends SceneTree
 
 const HARNESS_PATH := "res://test/one_core/roster_sweep.gd"
 const MAX_BOOT_FRAMES := 1800
+## The game systems a ring pairs lists within (a list of another system is loaded and never paired).
+const SYSTEMS := ["gf", "aof", "gff", "aofs", "aofr"]
 
 
 func _initialize() -> void:
@@ -68,7 +70,7 @@ func _run(args: Array) -> void:
 			if not l.is_empty():
 				lists.append(l)
 	var pairs: Array = []
-	for system in ["gf", "aof"]:
+	for system in SYSTEMS:
 		pairs.append_array(h.ring(lists.filter(func(l: Dictionary) -> bool: return str(l["system"]) == system)))
 	if int(_arg(args, "--max-pairs", "0")) > 0:
 		pairs = pairs.slice(0, int(_arg(args, "--max-pairs")))
@@ -86,9 +88,14 @@ func _run(args: Array) -> void:
 		return
 	h.arm(main, dice)
 	var rows: Array = []
+	# A planted fault (control run): the core half's roll `--core-swap-face N` gets one face changed, so every charge that rolls is unequal.
+	var melee_opts := {"core_swap_face": int(_arg(args, "--core-swap-face"))} if _arg(args, "--core-swap-face") != "" else {}
+	# `--body-move`: the AI body's own ledger record of the charge move (the table judges a 3.6.1 closest target from it).
+	if args.has("--body-move"):
+		melee_opts["body_move"] = true
 	for p in pairs:
 		if door == "melee":
-			rows.append_array(await h.sweep_melee_pair(main, p[0], p[1], seeds, dice, rows.size()))
+			rows.append_array(await h.sweep_melee_pair(main, p[0], p[1], seeds, dice, rows.size(), melee_opts))
 			printerr("ROSTER-SWEEP: %d charges (%s)" % [rows.size(), p[0]["name"]])
 		else:
 			rows.append_array(await h.sweep_pair(main, p[0], p[1], seeds, dice, rows.size()))
@@ -99,7 +106,7 @@ func _run(args: Array) -> void:
 	var gate: Dictionary = h.gate(cmp["verdicts"], _json(_arg(args, "--deny"), {}))
 	var cov: Dictionary = h.coverage(cmp["verdicts"])
 	var required: Array = []
-	for system in ["gf", "aof"]:
+	for system in SYSTEMS:
 		if lists.any(func(l: Dictionary) -> bool: return str(l["system"]) == system):
 			required.append_array(h.rule_names(system))
 	var exempt: Array = _json(_arg(args, "--exempt"), [])
@@ -108,6 +115,15 @@ func _run(args: Array) -> void:
 	var missing: Array = h.uncovered(cov, required, min_volleys) if min_volleys > 0 else []
 	_write(out.path_join("verdicts.jsonl"), (cmp["verdicts"] as Array).map(func(v: Dictionary) -> String: return JSON.stringify(v, "", true, true)))
 	_write(out.path_join("coverage.json"), [JSON.stringify(cov, " ", true, true)])
+	if door == "melee":
+		# Every charge in full (both halves' lines, state, sizes, start triggers, refusals; the rolls stay in the parity files, by id):
+		# what a D-PAR1 reading needs, which the verdict row (first difference only) does not carry.
+		_write(out.path_join("charges.jsonl"), rows.map(func(r: Dictionary) -> String:
+			var o := r.duplicate()
+			for half in ["table", "core"]:
+				o[half] = (r[half] as Dictionary).duplicate()
+				o[half]["rolls"] = (r[half]["rolls"] as Array).size()
+			return JSON.stringify(o, "", true, true)))
 	var fired := (cmp["verdicts"] as Array).filter(func(v: Dictionary) -> bool: return bool(v["fired"])).size()
 	var share: Dictionary = h.deny_share(cmp["verdicts"])
 	printerr("ROSTER-SWEEP-DENY-MODE fired=%d taken=%d equal=%d" % [share["fired"], share["taken"], share["equal"]])
