@@ -11,6 +11,8 @@ extends GdUnitTestSuite
 const ACTIVATION := "res://scripts/solo/core_activation.gd"
 const SLICE := "res://scripts/solo/core_slice.gd"
 const MAIN := "res://scripts/main.gd"
+const CONTROLLER := "res://scripts/solo/solo_controller.gd"
+const GRADE := "res://scripts/solo/solo_grade.gd"
 const PARITY_MELEE := "res://test/parity/parity_table_melee.gd"
 
 ## name / retire = the step that removes the fact / file / header = the top-level `func` line whose body is searched
@@ -28,6 +30,31 @@ const BLOCKERS: Array[Dictionary] = [
 		"header": "static func refusals(", "needles": ["not gu.source_data is OPRApiClient.OPRUnit"]},
 	{"name": "parity_table_melee.gd drives the melee resolver", "retire": "P4.D-49", "file": PARITY_MELEE, "header": "",
 		"needles": ["main._run_ai_melee("]},
+	# The move family (OpenSpec change one-core-move): NACHTMAHR's decisions and moves that still run in GDScript. Each
+	# needle is the call its step removes, with the guard that makes it live where a guard decides, never a bare name.
+	{"name": "a move the core declines falls back to MovementPlanner.plan_unit_step", "retire": "one-core-move MV-11",
+		"file": CONTROLLER, "header": "func _core_move_plan(",
+		"needles": ["if seam.is_empty() or _move_check_on():\n\t\tvar planned: Array = MovementPlanner.plan_unit_step("]},
+	{"name": "an AI move toward a goal runs the GDScript move executor", "retire": "one-core-move MV-11",
+		"file": CONTROLLER, "header": "func _move_toward(",
+		"needles": ["return _execute_move(unit, _clamp_to_bounds(goal_world), inches, allow_contact, charge_target)"]},
+	{"name": "a pick the core search does not use runs the GDScript search",
+		"retire": "one-core-move MV-12 (MV-8 narrows the guard to research presets)", "file": CONTROLLER,
+		"header": "func _planner_pick_unit(", "needles": ["if not bool(pick.get(\"used\", false)):\n\t\tvar _ph_gd := 0"
+			+ "\n\t\tif act_wall_enabled():\n\t\t\t_ph_gd = _phase_enter()\n\t\tpick = AiPlanner.plan_with_rollout(state, me)"]},
+	{"name": "every grade but Albtraum plays the decision tree", "retire": "one-core-move MV-15 / MV-16 (open question Q1)",
+		"file": GRADE, "header": "static func preset_for(",
+		"needles": ["return SoloDifficulty.preset_for_nachtmahr(core_up, brain_up) if p == \"nachtmahr\" else p"]},
+	# The charge declaration gate (charge_illegal_why and the AI charge gate) calls charge_path_probe, which runs the
+	# GDScript corridor probe, and that probe plans the corridor with the GDScript planner: MV-11 cannot delete _plan_move
+	# while either holds. Two rows, so rerouting the gate (MV-9b) cannot leave the probe's row green with its fact gone.
+	{"name": "the GDScript corridor probe plans the charge corridor with _plan_move", "retire": "one-core-move MV-9c",
+		"file": CONTROLLER, "header": "func _charge_path_probe_impl(",
+		"needles": ["var planned := _plan_move(unit, models, positions, goal, band_in, true,",
+			"planned = _plan_move(unit, models, positions, goal, effective_band, true,"]},
+	{"name": "the charge declaration gate runs the GDScript corridor probe", "retire": "one-core-move MV-9b",
+		"file": CONTROLLER, "header": "func charge_path_probe(",
+		"needles": ["var result := _charge_path_probe_impl(unit, target, band_in)"]},
 	# PLAN H (H-4): the facts the table-remains plan retires.
 	{"name": "the table's Mend/Breath beats run only as the core's fallback (the else branch of the beats guard)", "retire": "P4.D-41 / H-5..H-9", "file": MAIN,
 		"header": "func _solo_activate_one_ai_body(", "needles": ["else:\n\t\tawait _solo_apply_mend(unit)\n\t\tawait _solo_apply_breath_attack(unit)"]},
@@ -105,9 +132,17 @@ func test_every_deletion_blocker_still_holds() -> void:
 func test_the_list_is_not_empty_and_names_a_step_per_row() -> void:
 	assert_int(BLOCKERS.size()).is_greater_equal(7)
 	for b in BLOCKERS:
-		var step := String(b["retire"])   # a door-first plan step, or a task of an OpenSpec change of the one core
-		assert_bool(step.contains("P4.D-") or step.begins_with("one-core-")).override_failure_message(
-			"%s names no step" % b["name"]).is_true()
+		assert_bool(_names_a_step(String(b["retire"]))).override_failure_message("%s names no step" % b["name"]).is_true()
+	# the check can fail: a change without its task label, or a label without its number, names no step
+	for bare in ["one-core-move", "one-core-move ", "one-core-move MV-", "one-core-", "retire later"]:
+		assert_bool(_names_a_step(bare)).override_failure_message("'%s' passed as a step" % bare).is_false()
+
+
+## A door-first plan step (P4.D-n), or a task of an OpenSpec change of the one core: the change, a space and its task
+## label (`one-core-move MV-9b`, `one-core-cast D4`), optionally followed by a note.
+func _names_a_step(step: String) -> bool:
+	return step.contains("P4.D-") \
+		or RegEx.create_from_string("^one-core-[a-z]+(-[a-z]+)* [A-Z]+-?[0-9]+[a-z]?( |$)").search(step) != null
 
 
 ## The checker can fail: a copy of each source without the needle (or without the function) is reported by name.
