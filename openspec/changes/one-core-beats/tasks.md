@@ -11,7 +11,7 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 
 ## 2. human-door
 
-- [x] 2.1 fix(solo): a human activation the core resolved does not run Mend, Breath Attack, Storm Attack, Surprise
+- [x] 2.1 fix(solo) (#4277): a human activation the core resolved does not run Mend, Breath Attack, Storm Attack, Surprise
   Attack or Reckless Piercing again at the table (`_on_solo_human_activated`, both branches). The mark is set when
   `human_shoot` / `human_shoot_split` / `end` answer `done`, keyed by the combat unit and the round, cleared by Cancel,
   the round advance and a load. Depends on 1.1. Proof: `test/one_core/core_human_beats_door_test.gd`, red on `main`
