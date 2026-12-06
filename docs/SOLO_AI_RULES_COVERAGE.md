@@ -808,7 +808,7 @@ five highest-breadth unautomated rule families gain primitives.
 ### Registry derivation (rules are data now)
 
 - `tools/rules_mechanics_export.py` reads the maintainer's LOCAL rules registry (per-(system, faction) books;
-  path is an argument, `~`-derived default, never a hardcoded user path) and emits **derived, text-free**
+  path from `--registry` or `$RULES_REGISTRY`, no default: without either it exits 2) and emits **derived, text-free**
   mechanics maps: `assets/solo/rules_mechanics_{gf,gff,aof,aofs,aofr}.json` — rule name → `{primitive,
   params, rated, book_version}`, one `common` (core) section + per-faction sections. **No OPR rule text is
   ever committed** (generator hygiene guard + `rules_registry_test.test_committed_maps_carry_no_rule_texts`);

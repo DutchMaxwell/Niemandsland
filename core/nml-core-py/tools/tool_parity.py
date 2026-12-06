@@ -35,7 +35,7 @@ import selfplay_gate  # noqa: E402
 import sidecar_gate  # noqa: E402
 
 TOL = 1e-9  # the sidecar gate's float tolerance
-PLANT_DIR: Path | None = None  # None: `--plant` writes its corrupted copy into a fresh temp dir
+PLANT_DIR: Path | None = None  # None: `--plant` writes its corrupted copy into a fresh temp dir, removed after
 CONFIG = "legacy"
 PY_TOOL = "core_selfplay_py"
 
@@ -202,9 +202,10 @@ def main(argv: list[str]) -> int:
         apply_accept(summary, json.loads(Path(a.accept).read_text(encoding="utf-8")))
     code = exit_code(summary)
     if a.plant and not summary["refused"]:
-        plant_dir = PLANT_DIR or Path(tempfile.mkdtemp(prefix="tool_parity_plant_"))
-        planted = plant(ref_dir, seeds[0], plant_dir, a.config)
-        summary["plant_exit"] = exit_code(run_parity(planted, seeds[:1], make_play, log=lambda *_: None, config=a.config))
+        with tempfile.TemporaryDirectory(prefix="tool_parity_plant_") as tmp:  # removed after the run
+            planted = plant(ref_dir, seeds[0], PLANT_DIR or Path(tmp), a.config)
+            summary["plant_exit"] = exit_code(run_parity(planted, seeds[:1], make_play, log=lambda *_: None,
+                                                         config=a.config))
         code = code if summary["plant_exit"] == 1 else 3
         print("plant: exit %d -> %s" % (summary["plant_exit"], "red, as it must be" if code != 3 else "instrument blind"))
     Path(a.out).write_text(json.dumps(summary, indent=1, sort_keys=True, default=repr) + "\n", encoding="utf-8")

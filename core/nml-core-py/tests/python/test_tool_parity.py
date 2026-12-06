@@ -306,7 +306,8 @@ def test_a_refused_run_plants_nothing(cli, tmp_path):
 
 
 def test_the_default_plant_copy_goes_to_a_fresh_temp_dir_never_under_home(cli, monkeypatch, tmp_path):
-    """Unset, `--plant` writes its copy into a new temp dir, never a private folder under a contributor's $HOME."""
+    """Unset, `--plant` writes its copy into a new temp dir, never a private folder under a contributor's $HOME,
+    and removes that dir after the run, so repeated runs leave nothing behind in the temp dir."""
     monkeypatch.setattr(tp, "PLANT_DIR", _DEFAULT_PLANT_DIR)
     (tmp_path / "tmp").mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "tmp"))
@@ -316,6 +317,7 @@ def test_the_default_plant_copy_goes_to_a_fresh_temp_dir_never_under_home(cli, m
     code, summary = cli("--plant")
     assert code == 0 and summary["plant_exit"] == 1
     assert seen[0].parent == tmp_path / "tmp" and seen[0].name.startswith("tool_parity_plant_"), seen[0]
+    assert not seen[0].exists() and not any((tmp_path / "tmp").iterdir()), sorted((tmp_path / "tmp").iterdir())
 
 
 def test_a_dirty_core_is_refused_with_exit_2_before_loading_or_playing(cli, monkeypatch, capsys):
