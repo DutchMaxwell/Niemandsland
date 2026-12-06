@@ -4,7 +4,6 @@ class_name RadialMenu
 ## Follows UX best practices: Fitts's Law, muscle memory, gesture support.
 
 signal action_selected(action_id: String, context: Dictionary)
-signal menu_closed()
 
 # ===== Configuration =====
 
@@ -554,7 +553,6 @@ func close() -> void:
 	_tween.tween_callback(func():
 		visible = false
 		_items.clear()
-		menu_closed.emit()
 	)
 
 
