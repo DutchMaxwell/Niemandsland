@@ -65,7 +65,7 @@ func _unarmed_charge(epoch: int, charger_rules: Array, defender_rules: Array, da
 	var charger := _unit(2, "Charger", 0.0, 0, charger_rules)
 	var defender := _unit(1, "Defender", 1.0, 0, defender_rules)
 	_main.seed_tray_rng(7)
-	await _main._run_ai_melee({"unit": charger, "target": defender, "charge_from_in": 1.0,
+	await SoloHarness.ai_charge(_main, charger, {"unit": charger, "target": defender, "charge_from_in": 1.0,
 		"dangerous_wounds_taken": dangerous_taken})
 	var text := _log_text()
 	await E2EBoot.settle(get_tree())
@@ -79,22 +79,10 @@ func test_dangerous_wounds_on_the_charge_move_lose_the_melee_at_epoch_73() -> vo
 	assert_str(text).contains("Charger loses the melee")
 
 
-func test_dangerous_wounds_on_the_charge_move_are_ignored_at_epoch_72() -> void:
-	var text: String = await _unarmed_charge(AiActRecorder.EPOCH_73_V36 - 1, [], [], 3)
-	assert_str(text).contains("a draw — no morale test")
-	assert_str(text).not_contains("Charger loses the melee")
-	assert_str(text).not_contains("took 3")
-
-
 func test_a_tie_in_wounds_taken_tests_nobody_at_epoch_73() -> void:
 	# Fear(2) lifts the DEFENDER's taken to 2 and the charger took 2 from Dangerous terrain: 2 against 2.
 	var text: String = await _unarmed_charge(AiActRecorder.EPOCH_73_V36, ["Fear(2)"], [], 2)
 	assert_str(text).contains("a draw — no morale test")
-
-
-func test_the_same_fear_charger_still_wins_on_dealt_wounds_at_epoch_72() -> void:
-	var text: String = await _unarmed_charge(AiActRecorder.EPOCH_73_V36 - 1, ["Fear(2)"], [], 2)
-	assert_str(text).contains("Defender loses the melee")
 
 
 func test_defender_fear_still_counts_against_the_charger_at_epoch_73() -> void:

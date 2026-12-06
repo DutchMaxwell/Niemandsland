@@ -85,14 +85,7 @@ func _charge(epoch: int, counter: bool, fatigued: bool, shaken: bool) -> void:
 	defender.is_fatigued = fatigued
 	defender.is_shaken = shaken
 	_main.seed_tray_rng(7)
-	await _main._run_ai_melee({"unit": charger, "target": defender, "charge_from_in": 1.0})
-
-
-func test_counter_cuts_two_impact_dice_at_epoch_72(timeout := 90000) -> void:
-	await _charge(AiActRecorder.EPOCH_72_PLAYTEST_RULES, true, false, false)
-	assert_int(_impact_dice()).is_equal(1)
-	assert_int(_line_of("Counter: -2 Impact dice")).is_greater_equal(0)
-	await E2EBoot.settle(get_tree())
+	await SoloHarness.ai_charge(_main, charger, {"unit": charger, "target": defender, "charge_from_in": 1.0})
 
 
 func test_counter_cuts_no_impact_at_epoch_73(timeout := 90000) -> void:

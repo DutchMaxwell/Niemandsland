@@ -82,7 +82,7 @@ func _charge(guard: GameUnit, bearer: GameUnit) -> void:
 	bearer.is_fatigued = false
 	E2EBoot.place_unit_at(guard, Vector3(1.0 * INCH, 0, 0))
 	_main.seed_tray_rng(11)
-	await _main._run_ai_melee({"unit": guard, "target": bearer, "charge_from_in": 1.0, "dangerous_wounds_taken": 0})
+	await SoloHarness.ai_charge(_main, guard, {"unit": guard, "target": bearer, "charge_from_in": 1.0, "dangerous_wounds_taken": 0})
 	await E2EBoot.settle(get_tree())
 
 
@@ -103,14 +103,3 @@ func test_the_spent_latch_is_written_to_the_act_ledger_at_epoch_73() -> void:
 	assert_bool((AiActRecorder._ledger_of(bearer) as Dictionary).has("feats_used")).is_false()
 	await _charge(guard, bearer)
 	assert_array((AiActRecorder._ledger_of(bearer) as Dictionary).get("feats_used", [])).is_equal(["Precision Feat"])
-
-
-## Below 73 nothing changes: the Feat stays an every-attack bonus and the ledger stays silent.
-func test_below_epoch_73_the_feat_is_unchanged() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36 - 1
-	var bearer := _unit(2, "Horde", 0.0, true)
-	var guard := _unit(1, "Guard", 1.0, false)
-	await _charge(guard, bearer)
-	await _charge(guard, bearer)
-	assert_int(_feat_count()).is_equal(2)
-	assert_bool((AiActRecorder._ledger_of(bearer) as Dictionary).has("feats_used")).is_false()

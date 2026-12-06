@@ -8,7 +8,7 @@ _add_rules_toggle 1
 _adopt_saved_ai_slots 2
 _apply_rules_automatic_agreed 1
 _apply_turn_token 6
-_autosave_controller 24
+_autosave_controller 22
 _broadcast_presence 1
 _broadcast_restored_position 1
 _cache_progress_bar 9
@@ -141,7 +141,6 @@ _rules_proposal_pending 4
 _rules_start_asked 2
 _rules_start_question_due 8
 _run_ai_dangerous 5
-_run_ai_melee 22
 _run_ai_shooting 51
 _run_human_attack 27
 _run_human_cast 15
@@ -152,7 +151,6 @@ _sandbox_shelf 7
 _set_chat_visible 6
 _set_roll_purpose 2
 _set_room_code_display 1
-_set_table_size 1
 _show_action_confirm 1
 _show_dream_overlay 3
 _show_fps_advisory 7
@@ -221,7 +219,7 @@ _solo_charge_impact 8
 _solo_choice_local 2
 _solo_clear_announce 5
 _solo_combined_alive 5
-_solo_conditional_ap_parts 21
+_solo_conditional_ap_parts 17
 _solo_confirm_cast_first 3
 _solo_confirm_rule_unit 2
 _solo_confirm_strike_back 6
@@ -231,10 +229,10 @@ _solo_coordinate_click 1
 _solo_coordinate_decline 1
 _solo_coordinate_hold_active 2
 _solo_coordinate_pick 2
-_solo_core_ai_h 180
+_solo_core_ai_h 173
 _solo_core_round_begin 3
 _solo_core_round_end 4
-_solo_core_shadow_h 8
+_solo_core_shadow_h 7
 _solo_cover_defense 3
 _solo_defense_parts 2
 _solo_defense_vs 15
@@ -363,7 +361,7 @@ _solo_reserve_slots 2
 _solo_reserve_table_presence 3
 _solo_resolve_ai_casts 14
 _solo_resolve_one_cast 10
-_solo_resolve_reanimation 12
+_solo_resolve_reanimation 9
 _solo_resolve_saves 19
 _solo_resolve_spell_damage 8
 _solo_retaliate_hits 6
@@ -427,7 +425,7 @@ _solo_unit_has_unwieldy 7
 _solo_unit_held 1
 _solo_unit_los_height_m 4
 _solo_unit_wound_pool 2
-_solo_unit_wounds_now 5
+_solo_unit_wounds_now 3
 _solo_unmodeled_logged 3
 _solo_update_los_line 2
 _solo_validate_target 23
@@ -454,7 +452,7 @@ _terrain_mode_btn 1
 _toggle_settings_panel 1
 _tool_rail 4
 _top_bar 2
-_tray_rng 53
+_tray_rng 52
 _tutorial_board_pending 1
 _tutorial_director 5
 _tutorial_mode 3

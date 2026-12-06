@@ -58,7 +58,7 @@ func test_destroyed_fear_charger_loses_and_survivor_does_not_test_morale(timeout
 	var defender := _unit(1, "Defender", 1.0, 2)
 	defender.unit_properties["quality"] = 2
 	_main.seed_tray_rng(7)
-	await _main._run_ai_melee({"unit": charger, "target": defender, "charge_from_in": 1.0})
+	await SoloHarness.ai_charge(_main, charger, {"unit": charger, "target": defender, "charge_from_in": 1.0})
 	var text := _log_text()
 	assert_int(_main._solo_combined_alive(charger)).is_equal(0)
 	assert_int(_main._solo_combined_alive(defender)).is_equal(1)

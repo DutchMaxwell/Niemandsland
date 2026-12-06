@@ -5,7 +5,7 @@ extends SceneTree
 ## on the table and on the core. Writes <out>/{sweep_table,sweep_core}.jsonl (the parity files), verdicts.jsonl, coverage.json, uncovered.txt.
 ##
 ##   godot --headless --path . -s res://test/one_core/roster_sweep_cli.gd -- --lists <dir> [--lists <dir2>] [--points 1000,2000]
-##       [--door shoot|melee] [--seeds 20] [--out <dir>] [--deny <deny.json>] [--exempt <names.json>] [--min-volleys 20] [--max-pairs N]
+##       [--door shoot] [--seeds 20] [--out <dir>] [--deny <deny.json>] [--exempt <names.json>] [--min-volleys 20] [--max-pairs N]
 ##
 ## `--deny` is a JSON object {rule name: why}: a mismatching volley carrying one of them is explained, any other is red. `--min-volleys`
 ## turns the coverage into a gate: every registry rule name (minus the `--exempt` array, the "cannot occur in a volley" names) must
@@ -46,13 +46,12 @@ func _json(path: String, fallback: Variant) -> Variant:
 
 func _run(args: Array) -> void:
 	var door := _arg(args, "--door", "shoot")
-	if door != "shoot" and door != "melee":
-		printerr("ROSTER-SWEEP-FAIL: unknown --door %s (expected shoot or melee)" % door)
+	if door != "shoot":
+		printerr("ROSTER-SWEEP-FAIL: unknown --door %s (expected shoot; the melee sweep's table half is gone with one-core-melee M1)" % door)
 		quit(2)
 		return
 	ProjectSettings.set_setting("niemandsland/harness_mode", true)
 	OS.set_environment("NML_ONE_CORE_ACTIVATION", "0")
-	OS.set_environment("NML_ONE_CORE_CHARGE", "0")
 	change_scene_to_file("res://scenes/main.tscn")
 	var main := await _boot()
 	if main == null:
@@ -88,18 +87,9 @@ func _run(args: Array) -> void:
 		return
 	h.arm(main, dice)
 	var rows: Array = []
-	# A planted fault (control run): the core half's roll `--core-swap-face N` gets one face changed, so every charge that rolls is unequal.
-	var melee_opts := {"core_swap_face": int(_arg(args, "--core-swap-face"))} if _arg(args, "--core-swap-face") != "" else {}
-	# `--body-move`: the AI body's own ledger record of the charge move (the table judges a 3.6.1 closest target from it).
-	if args.has("--body-move"):
-		melee_opts["body_move"] = true
 	for p in pairs:
-		if door == "melee":
-			rows.append_array(await h.sweep_melee_pair(main, p[0], p[1], seeds, dice, rows.size(), melee_opts))
-			printerr("ROSTER-SWEEP: %d charges (%s)" % [rows.size(), p[0]["name"]])
-		else:
-			rows.append_array(await h.sweep_pair(main, p[0], p[1], seeds, dice, rows.size()))
-			printerr("ROSTER-SWEEP: %d volleys (%s)" % [rows.size(), p[0]["name"]])
+		rows.append_array(await h.sweep_pair(main, p[0], p[1], seeds, dice, rows.size()))
+		printerr("ROSTER-SWEEP: %d volleys (%s)" % [rows.size(), p[0]["name"]])
 	h.disarm(main)
 	h.release(dice)
 	var cmp: Dictionary = h.compare(rows, out)
@@ -115,15 +105,6 @@ func _run(args: Array) -> void:
 	var missing: Array = h.uncovered(cov, required, min_volleys) if min_volleys > 0 else []
 	_write(out.path_join("verdicts.jsonl"), (cmp["verdicts"] as Array).map(func(v: Dictionary) -> String: return JSON.stringify(v, "", true, true)))
 	_write(out.path_join("coverage.json"), [JSON.stringify(cov, " ", true, true)])
-	if door == "melee":
-		# Every charge in full (both halves' lines, state, sizes, start triggers, refusals; the rolls stay in the parity files, by id):
-		# what a D-PAR1 reading needs, which the verdict row (first difference only) does not carry.
-		_write(out.path_join("charges.jsonl"), rows.map(func(r: Dictionary) -> String:
-			var o := r.duplicate()
-			for half in ["table", "core"]:
-				o[half] = (r[half] as Dictionary).duplicate()
-				o[half]["rolls"] = (r[half]["rolls"] as Array).size()
-			return JSON.stringify(o, "", true, true)))
 	var fired := (cmp["verdicts"] as Array).filter(func(v: Dictionary) -> bool: return bool(v["fired"])).size()
 	var share: Dictionary = h.deny_share(cmp["verdicts"])
 	printerr("ROSTER-SWEEP-DENY-MODE fired=%d taken=%d equal=%d" % [share["fired"], share["taken"], share["equal"]])

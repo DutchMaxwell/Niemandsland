@@ -1100,7 +1100,7 @@ static func edge_gap_in(a_pos: Array, a_radii: Array, b_pos: Array, b_radii: Arr
 
 
 ## NML-1129 — BUG-3 fold, HALF 4 (mirrors sim.rs:297-320 `engage_gap_in`): the landed charge's
-## ENGAGE test asks the TABLE's own question. `main._run_ai_melee` (main.gd:7970) measures with
+## ENGAGE test asks the TABLE's own question. The table's AI melee (deleted by one-core-melee M1) measured with
 ## `SoloController.nearest_melee_gap_in` (solo_controller.gd:8536), which runs over
 ## `_moving_models` (:5385 -> `get_alive_models_with_attached()`) on BOTH sides — so an attached
 ## hero standing at the front of its host, or on the target, closes the gap. Half 2 above already

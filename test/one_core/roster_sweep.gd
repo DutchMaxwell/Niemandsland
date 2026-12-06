@@ -24,7 +24,6 @@ const SEAT_TARGET := 1
 ## that gate on it are exercised), before terrain exists.
 const DISTANCE_IN := 14.0
 const CHARGE_GAP_IN := 7.0
-const CHARGE_STRUCTURAL := ["no_charge", "human_defender", "size", "no_statline", "dangerous", "cast"]
 const ROW := 5
 
 
@@ -308,7 +307,6 @@ static func disarm(main: Node) -> void:
 	CoreActivation._charge_landing = false
 	CoreActivation.reset_all(main)
 	CoreActivation._env = -1
-	CoreActivation._charge_env = -1
 
 
 ## One pairing (`a` shoots at `b` and `b` at `a`, unit i of one against unit i of the other, round robin over the longer list), each
@@ -479,9 +477,10 @@ static func _spawn_side(main: Node, spec: Variant, seat: int, x_in: float) -> Ga
 	return (spec as Callable).call() if spec is Callable else spawn(main, spec as Dictionary, seat, x_in)
 
 
-## One half of a charge comparison (`core_run` false = table's `_run_ai_melee`, true = board capture before the move + AI charge
-## door). `att_spec` and `foe_spec` are either `load_list` entries (spawned at 0" and `gap_in`) or `Callable` factories.
-static func _charge_half(main: Node, att_spec: Variant, foe_spec: Variant, seed_n: int, core_run: bool, opts := {}) -> Dictionary:
+## The door half of a charge comparison: the planner's charge move, then the AI charge door (`run_ai_charge`: the board recaptured with
+## the charger on its route starts, the core's own charge). The table half is the frozen record (`frozen_half`): the table's AI melee
+## is gone (one-core-melee M1). `att_spec` and `foe_spec` are either `load_list` entries (spawned at 0" and `gap_in`) or `Callable` factories.
+static func _charge_half(main: Node, att_spec: Variant, foe_spec: Variant, seed_n: int, opts := {}) -> Dictionary:
 	var att := _spawn_side(main, att_spec, SEAT_SHOOTER, 0.0)
 	var foe := _spawn_side(main, foe_spec, SEAT_TARGET, float(opts.get("gap_in", CHARGE_GAP_IN)))
 	# "extra_spec": a Callable returning more units (a nearer enemy for the closest-target legs), on both halves' boards.
@@ -496,11 +495,8 @@ static func _charge_half(main: Node, att_spec: Variant, foe_spec: Variant, seed_
 	main.seed_tray_rng(seed_n)
 	var charges := CoreActivation.ai_charges
 	var sc: SoloController = main.solo_controller
-	var h := 0
-	if core_run:
-		CoreActivation.reset_all(main)
-		h = CoreActivation.capture(main)
-	main._solo_core_ai_h = h
+	CoreActivation.reset_all(main)
+	main._solo_core_ai_h = 0
 	var from_in: float = sc.charge_from_in(att, foe, MoveIntent.distance_inches(sc.unit_centre(att), sc.unit_centre(foe)))
 	# The charger's own band (Fast, Slow, Quick, ...), cut by a Melee Shrouding target, as the AI's charge move reads it (the matrix CLI's `_half`):
 	# a fixed 12 in moved Slow and Fast chargers further or shorter on the table half than the door's own `charge_move`.
@@ -513,27 +509,22 @@ static func _charge_half(main: Node, att_spec: Variant, foe_spec: Variant, seed_
 		_ledger_charge_move(main, att)
 	var report := {"unit": att, "target": foe, "action": AiDecision.Action.CHARGE, "charge_from_in": from_in, "moved": true}
 	var refusals: Array = CoreActivation.charge_refusals(main, att, report)
-	var deny: Array = melee_deny_refusals(att, foe, refusals)
-	# The body's hand-over (`_solo_activate_one_ai_body`): the door when it takes the charge (or forced by `bypass_slice`), else table.
-	if core_run and bool(opts.get("bypass_slice", false)):
-		if h != 0:
-			await CoreActivation.run_ai_charge(main, att, report)
-	elif not (CoreActivation.takes_ai_charge(main, att, report) and await CoreActivation.run_ai_charge(main, att, report)):
-		await main._run_ai_melee(report)
-	if core_run and opts.has("core_fault"):
+	var deny: Array = []
+	# The body's hand-over (`_solo_activate_one_ai_body`): every AI charge is the door's.
+	await CoreActivation.run_ai_charge(main, att, report)
+	if opts.has("core_fault"):
 		(opts["core_fault"] as Callable).call(att, foe)
-	if not core_run and opts.has("table_fault"):
-		(opts["table_fault"] as Callable).call(att, foe)
+	var live: int = main._solo_core_ai_h
 	main._solo_core_ai_h = 0
-	if h != 0:
-		sc._core_node_ready().release(h)
+	if live != 0:
+		sc._core_node_ready().release(live)
 	main.battle_log.entry_added.disconnect(tap)
 	var rolls: Array = []
 	var dump_dir := str(opts.get("dump_dir", ""))
 	if dump_dir != "":
 		AiDiceRecorder.close()
 		rolls = ParityTable._read_dice(dump_dir)
-		if core_run and opts.has("core_swap_face") and int(opts["core_swap_face"]) < rolls.size():
+		if opts.has("core_swap_face") and int(opts["core_swap_face"]) < rolls.size():
 			var faces: Array = rolls[int(opts["core_swap_face"])]["faces"]
 			if not faces.is_empty():
 				faces[0] = int(faces[0]) % 6 + 1
@@ -848,14 +839,15 @@ static func _primitive_of(system: String, faction: String, n: String) -> String:
 	return str(p) if p is String else ""
 
 
-## Plan E (step 4a): one AI charge compared door-vs-table (`table` = `_run_ai_melee`, `core` = capture before the move + door). "dpar1"
+## Plan E (step 4a): one AI charge compared door-vs-table (`table` = the frozen `_run_ai_melee` record by `opts["key"]`, `core` = the door). "dpar1"
 ## is the same pair read by `compare_charge_dpar1` (meaningful only with a dice tap, `dump_dir`; else its verdict is INSTRUMENT).
 static func charge(main: Node, att: Variant, foe: Variant, seed_n: int, opts := {}) -> Dictionary:
 	var table := frozen_half(str(opts.get("key", "")))
 	if table.is_empty():
-		table = await _charge_half(main, att, foe, seed_n, false, opts)
-		freeze_half(str(opts.get("key", "")), table)
-	var core := await _charge_half(main, att, foe, seed_n, true, opts)
+		push_error("RosterSweep.charge: no frozen table half for key '%s'" % opts.get("key", ""))
+		table = {"att": [], "foe": [], "wounds": [-1, -1], "alive": [-1, -1], "shaken": [], "fatigued": [], "rng": 0, "lines": ["NO FROZEN HALF"],
+			"rolls": [], "core": 0, "refusals": [], "deny": [], "labels": {}, "names": ["?", "?"], "illegal": [], "tapped": false}
+	var core := await _charge_half(main, att, foe, seed_n, opts)
 	var cmp := compare_charge(table, core)
 	return {"table": table, "core": core, "taken": int(core["core"]) == 1 and int(table["core"]) == 0,
 		"refusals": table["refusals"], "deny": table["deny"], "labels": table["labels"], "names": table["names"],
@@ -864,9 +856,9 @@ static func charge(main: Node, att: Variant, foe: Variant, seed_n: int, opts := 
 
 
 ## M1 (one-core-melee): the table's AI melee (`_run_ai_melee`) is deleted, so a charge's TABLE half is its frozen record: every half a
-## test names by `opts["key"]` was captured from `_run_ai_melee` at rules epoch 114 on the last commit that still had it
-## (NML_FREEZE_CHARGE=<file> appends each table half the run computes; `tools`-free, `var_to_str` keeps positions and the RNG state
-## exact). `FROZEN_PATH` holds them; a key it lacks runs the table half (only where the table still exists).
+## test names by `opts["key"]` was captured from `_run_ai_melee` at rules epoch 114 on the last commit that still had it (the PR's door
+## commit, NML_FREEZE_CHARGE=<file>; one `var_to_str` line [key, half] each, so positions and the RNG state stay exact). A key the
+## record lacks is an error, never a live table half.
 const FROZEN_PATH := "res://test/fixtures/one_core/charge_table_halves_114.txt"
 static var _frozen: Dictionary = {}
 static var _frozen_read := false
@@ -885,21 +877,6 @@ static func frozen_half(key: String) -> Dictionary:
 	return (_frozen.get(key, {}) as Dictionary).duplicate(true)
 
 
-## Capture mode (NML_FREEZE_CHARGE=<absolute file>): one `var_to_str` line [key, table half] per keyed charge, appended.
-static func freeze_half(key: String, half: Dictionary) -> void:
-	var path := OS.get_environment("NML_FREEZE_CHARGE")
-	if key == "" or path == "":
-		return
-	var f := FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
-	if f == null:
-		return
-	f.seek_end()
-	var keep := half.duplicate(true)
-	keep.erase("rule_names")   # the core half carries the same universe (the same two units)
-	f.store_line(var_to_str([key, keep]).replace("\n", " "))
-	f.close()
-
-
 ## The activation-start triggers the charger's chain carries, which the sweep never fires (no `begin_activation`, no AI body):
 ## "beat" (a `CAST_BEAT_PRIMITIVES` rule), "surprise", "caster", "reanimation", "spawn". A row with one compares the charge
 ## WITHOUT its start; its equality says nothing about the trigger.
@@ -913,35 +890,3 @@ static func start_slot(u: GameUnit) -> Array:
 		if ([u] + u.get_attached_heroes()).any(func(x) -> bool: return x is GameUnit and CoreSlice.carries(x as GameUnit, [p])):
 			out.append(p.to_lower())
 	return out
-
-
-## Plan E (step 4b): whether a `load_list` entry carries at least one melee weapon (`range_value <= 0`, `attacks > 0`).
-static func has_melee(entry: Dictionary) -> bool:
-	var ou: OPRApiClient.OPRUnit = entry["unit"]
-	return ou.weapons.any(func(w: OPRApiClient.OPRWeapon) -> bool: return w.range_value <= 0 and w.attacks > 0 and w.count > 0)
-
-
-## Plan E (step 4b): what `MELEE_DENY_PATH` plus `charge_refusals`'s structural gates would refuse for this charge.
-static func melee_deny_refusals(att: GameUnit, foe: GameUnit, refusals: Array) -> Array:
-	var out: Array = CoreSlice.melee_refusals(att, false, true) + CoreSlice.melee_refusals(foe, true, true).map(func(r: String) -> String: return "target_" + r)
-	return out + refusals.filter(func(r: String) -> bool: return CHARGE_STRUCTURAL.has(r) and not out.has(r))
-
-
-## Plan E (step 4b): melee sweep over one ring pairing: every melee unit of one list charges every enemy unit of the other, `seeds` times.
-static func sweep_melee_pair(main: Node, a: Dictionary, b: Dictionary, seeds: int, dump_dir: String, first_id := 0, opts := {}) -> Array:
-	var rows: Array = []
-	var id := first_id
-	var call_opts: Dictionary = opts.merged({"bypass_slice": true, "dump_dir": dump_dir})
-	for dir in 2:
-		var chargers: Array = ((a["units"] if dir == 0 else b["units"]) as Array).filter(has_melee)
-		var foes: Array = b["units"] if dir == 0 else a["units"]
-		for att in chargers:
-			for foe in foes:
-				for s in seeds:
-					var r: Dictionary = await charge(main, att, foe, s, call_opts)
-					rows.append({"id": id, "pair": "%s | %s" % [a["name"], b["name"]], "dir": dir, "seed": s,
-						"att": (r["names"] as Array)[0], "tgt": (r["names"] as Array)[1], "table": r["table"], "core": r["core"],
-						"deny": r["deny"], "charge_first_diff": r["first_diff"], "diffs": r["diffs"], "free_position": r["free_position"],
-						"dpar1": r["dpar1"]})
-					id += 1
-	return rows

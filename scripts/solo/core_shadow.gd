@@ -74,7 +74,7 @@ static func cast_enabled() -> bool:
 static func capture(main, peek: GameUnit) -> int:
 	tap.clear()
 	tapping = false
-	if not (enabled() or melee_enabled() or cast_enabled()) or peek == null or not CoreActivation.applies(main) or not peek.source_data is OPRApiClient.OPRUnit:
+	if not (enabled() or cast_enabled()) or peek == null or not CoreActivation.applies(main) or not peek.source_data is OPRApiClient.OPRUnit:
 		return 0
 	var h := CoreActivation.capture(main)
 	tapping = h != 0
@@ -400,151 +400,12 @@ static func release(main) -> void:
 		if core != null:
 			core.release(int(main._solo_core_shadow_h))
 	main._solo_core_shadow_h = 0
-	melee_end(main)
-	_melee = {}
-	_core_rolls = []
 	placed = []
 	_cast_pending = []
 	_buffs_before = {}
 	_core_buffs = {}
 	tap.clear()
 	tapping = false
-
-
-## The melee shadow: env NML_CORE_SHADOW_MELEE=1|on|deny (soaks only, default OFF). With the charge door off
-## the table fights every AI charge; for each one the active view's slice WOULD take (`1`/`on`: live allow file; `deny`:
-## the melee deny file) the shadow board replays it through the core's step path with the table's own faces and compares
-## rolls, end state, positions (XZ, within 0.01") and lines. Counting only; the charge door is untouched.
-static var _melee_env := -1   # -1 unread, 0 off, 1 allow view (1/on), 2 deny view (deny)
-## One record per AI charge seen: {charger, target, taken, why, deny, rules, equal, first_diff, detail, core_rolls}.
-static var melee_records: Array = []
-## The charge in flight: {why, deny, charger, target, rules, lines}; {} = none. `_line_fn` taps the battle log while the table fights it.
-static var _melee: Dictionary = {}
-static var _line_fn: Callable
-## Full core `need_roll` stream emitted during the last `_melee_diff` replay, in order (up through any diverging roll).
-static var _core_rolls: Array = []
-
-
-static func _read_melee_env() -> int:
-	if _melee_env < 0:
-		var raw := OS.get_environment("NML_CORE_SHADOW_MELEE").to_lower()
-		_melee_env = 2 if raw == "deny" else (1 if raw in ["1", "on"] else 0)
-	return _melee_env
-
-
-static func melee_enabled() -> bool:
-	return _read_melee_env() > 0
-
-
-static func melee_deny_view() -> bool:
-	return _read_melee_env() == 2
-
-
-## Rule labels carried by `gu` (unit rules, weapon rules, joined heroes' rules), base names deduplicated in order.
-static func _rule_labels(gu: GameUnit) -> Array:
-	var out: Array = []
-	if gu == null:
-		return out
-	var add := func(r: Variant) -> void:
-		var l := CoreSlice.rule_label(r)
-		if l != "" and not out.has(l):
-			out.append(l)
-	for r in gu.get_special_rules():
-		add.call(r)
-	if gu.source_data is OPRApiClient.OPRUnit:
-		for w in (gu.source_data as OPRApiClient.OPRUnit).weapons:
-			for r in w.special_rules:
-				add.call(r)
-	for hero in gu.get_attached_heroes():
-		for l in _rule_labels(hero as GameUnit):
-			if not out.has(l):
-				out.append(l)
-	return out
-
-
-## One core `need_roll` step as the melee shadow record keeps it: unfolded kind, count, target, owner, expected face count.
-static func _core_roll(r: Dictionary) -> Dictionary:
-	return {"kind": str(r["kind"]), "count": int(r["count"]), "target": int(r["target"]), "owner": str(r["owner"]), "faces": int(r["faces"])}
-
-
-## Before the table fights the charge: the slice's reading (start sizes), both names/rules, and the battle-log tap.
-static func melee_begin(main, unit: GameUnit, report: Dictionary) -> void:
-	melee_end(main)
-	if not melee_enabled() or int(main._solo_core_shadow_h) == 0:
-		return
-	var target: GameUnit = report.get("target") as GameUnit
-	var deny: Array = CoreActivation.charge_refusals(main, unit, report, true)
-	var why: Array = deny.duplicate() if melee_deny_view() else CoreActivation.charge_refusals(main, unit, report, false)
-	_melee = {"why": why, "deny": deny, "charger": unit.get_name() if unit != null else "", "target": target.get_name() if target != null else "",
-		"rules": {"charger": _rule_labels(unit), "target": _rule_labels(target)}, "lines": []}
-	var lines: Array = _melee["lines"]
-	_line_fn = func(e: Dictionary) -> void: lines.append("%s|%s" % [BattleLog.Category.keys()[int(e["category"])], str(e["text"])])
-	main.battle_log.entry_added.connect(_line_fn)
-
-
-## The tap closes (every exit, `release`).
-static func melee_end(main) -> void:
-	if _line_fn.is_valid() and main.battle_log != null and main.battle_log.entry_added.is_connected(_line_fn):
-		main.battle_log.entry_added.disconnect(_line_fn)
-	_line_fn = Callable()
-
-
-## After the table fought the charge: one record; a charge the active view takes is replayed and compared.
-static func melee_compare(main, unit: GameUnit, report: Dictionary) -> void:
-	if _melee.is_empty():
-		return
-	melee_end(main)
-	var m := _melee
-	_melee = {}
-	var rec := {"charger": m["charger"], "target": m["target"], "taken": (m["why"] as Array).is_empty(),
-		"why": m["why"], "deny": m["deny"], "rules": m["rules"], "equal": false, "first_diff": "", "detail": {}, "core_rolls": []}
-	if rec["taken"]:
-		rec["first_diff"] = _melee_diff(main, unit, report, m["lines"])
-		rec["equal"] = rec["first_diff"] == ""
-		rec["detail"] = _detail
-		rec["core_rolls"] = _core_rolls
-		rec.merge(_legal)
-	melee_records.append(rec)
-
-
-static func _melee_diff(main, unit: GameUnit, report: Dictionary, table_lines: Array) -> String:
-	var core: Object = main.solo_controller._core_node_ready()
-	var h := int(main._solo_core_shadow_h)
-	var t: Array = [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": (report["target"] as GameUnit).unit_id}]
-	var rolls: Array = tap.filter(func(r: Dictionary) -> bool: return not ["cast", "spell"].has(str(r["leg"])))
-	var r: Dictionary = core.step_activation(h, unit.unit_id, t, false)
-	_detail = {}
-	_core_rolls = []
-	var i := 0
-	while str(r["step"]) == "need_roll":
-		_core_rolls.append(_core_roll(r))
-		if i >= rolls.size() or not same_roll(gate_key(r, false), gate_key(rolls[i], true), {}) or (rolls[i]["faces"] as Array).size() != int(r["faces"]):
-			_detail = {"core": gate_key(r, false), "table": _raw(rolls[i]) if i < rolls.size() else []}
-			return "rolls"
-		t.append({"t": "faces", "faces": rolls[i]["faces"]})
-		i += 1
-		r = core.step_activation(h, unit.unit_id, t, false)
-	if str(r["step"]) != "done":
-		_detail = {"reason": str(r.get("reason", r.get("id", "")))}
-		return str(r["step"])
-	if i < rolls.size():
-		_detail = {"table": rolls.slice(i, i + 4).map(_raw)}
-		return "table_rolled_more"
-	var plain: Dictionary = core.plain_of(int(r["handle"]))
-	core.release(int(r["handle"]))
-	var diff := _state_diff(main, plain)
-	if diff == "":
-		diff = _positions_diff(main, plain)
-	diff = _legality(main, r, diff, [unit, report["target"]])
-	if diff == "":
-		var cite := OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
-		var core_lines: Array = (r.get("lines", []) as Array).map(func(l: Dictionary) -> String:
-			return "%s|%s" % [BattleLog.Category.keys()[int(l["category"])], str(l["text"]).replace("{cite}", cite)])
-		var said: Array = table_lines.filter(func(l: String) -> bool: return not is_roll_line(l))   # the tray's roll lines are the table's
-		if said != core_lines:
-			_detail = {"table": said, "core": core_lines}
-			diff = "lines"
-	return diff
 
 
 ## A table log line that is one of the tray's DICE lines ("COMBAT|AI (Unit): 6 4 → 2 hits (4+)", "... defends: ..."): the core's lines never carry

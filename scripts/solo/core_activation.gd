@@ -1125,8 +1125,6 @@ static func dump_legacy() -> void:
 			"reasons": cast_probe_reasons.slice(0, 40), "not_asked": cast_not_asked}}
 		if not CoreShadow.records.is_empty():
 			out["shadow"] = CoreShadow.records   # C-4: the shadow run's volleys (NML_CORE_SHADOW=1)
-		if not CoreShadow.melee_records.is_empty():
-			out["shadow_melee"] = CoreShadow.melee_records   # plan E: the AI charges (NML_CORE_SHADOW_MELEE=1)
 		f.store_string(JSON.stringify(out))
 
 
@@ -1251,36 +1249,10 @@ static var _charge_landing := false
 static var _beat_actor: GameUnit = null
 
 
-## P4.D-48: does the charge door take this AI charge? A board captured before the move, the tray, a CHARGE at a target, both
-## units taken by the melee slice (`CoreSlice.MELEE_PATH`: no rule at all to start), a target with a statline, no Dangerous
-## test the table rolled and no cast (the board holds neither). A human defender's strike-back is its owner's choice: the
-## core asks it (Plan E-24) and `drive` answers it through `_solo_confirm_strike_back` (E-25).
-## WIP switch, default OFF (`NML_ONE_CORE_CHARGE=1` turns it on): the core's tray melee does not yet say the table's
-## melee lines nor land its strike losses per step (measured, test/one_core/core_charge_door_test.gd), so no game takes it.
-static var _charge_env := -1
-
-
-static func charge_door_enabled() -> bool:
-	if _charge_env < 0:
-		var raw := OS.get_environment("NML_ONE_CORE_CHARGE").to_lower()
-		_charge_env = 1 if (raw == "1" or raw == "on") else 0
-	return _charge_env == 1
-
-
-## Lead decision (#3025): a melee winner of 10+ models consolidates differently on the table (0 models moved) and in the core
-## (2; both legal, the core is the reference). Until the table follows, a unit of that size on either side stays on the table.
-const MELEE_MAX_MODELS := 10
-
-
-static func takes_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
-	return charge_door_enabled() and main._solo_core_ai_h != 0 and main.dice_roller_control != null \
-		and charge_refusals(main, unit, report).is_empty()
-
-
 ## One core (M1, one-core-melee): why the core cannot take this AI charge ([] = it takes it). Every unit rule, size, Dangerous
 ## test, cast and beat is the core's now; what is left is not a charge at all, or a target with no statline to hand a save to
-## (a hand-written foreign save). `_deny` is the retired shadow view's flag, read by nothing.
-static func charge_refusals(_main, unit: GameUnit, report: Dictionary, _deny := false) -> Array:
+## (a hand-written foreign save).
+static func charge_refusals(_main, unit: GameUnit, report: Dictionary) -> Array:
 	var target = report.get("target")
 	if unit == null or not target is GameUnit or int(report.get("action", -1)) != AiDecision.Action.CHARGE:
 		return ["no_charge"]

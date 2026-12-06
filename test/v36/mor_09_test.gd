@@ -185,7 +185,7 @@ func test_a_valiant_charger_that_loses_its_own_melee_gets_no_bonus(timeout := 90
 	var charger := _melee_unit(2, "Charger", 0.0, 1, "Blade", ["Valiant"], 3, 9, 0)
 	var defender := _melee_unit(1, "Defender", 1.0, 1, "Spikes", [], 6, 9, 30)
 	_main.seed_tray_rng(7)
-	await _main._run_ai_melee({"unit": charger, "target": defender, "charge_from_in": 1.0})
+	await SoloHarness.ai_charge(_main, charger, {"unit": charger, "target": defender, "charge_from_in": 1.0})
 	assert_str(_log_text()).not_contains("Charger gets +1 to morale test rolls")
 	assert_str(_log_text()).contains("Banner: Charger gets no +1 — it charged, it was not charged")
 
@@ -237,10 +237,11 @@ func test_below_epoch_73_a_human_valiant_charger_keeps_its_old_bonus(timeout := 
 func test_a_valiant_unit_charged_from_eight_inches_keeps_its_bonus(timeout := 90000) -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	_main.solo_ai_slots = {1: true, 2: true}
-	var charger := _melee_unit(2, "Charger", 0.0, 1, "Blade", [], 6, 9, 30)
+	# The charge door measures the charge on the board (the core's own charge move), so the charger really stands 8" off.
+	var charger := _melee_unit(2, "Charger", -7.0, 1, "Blade", [], 6, 9, 30)
 	var defender := _melee_unit(1, "Defender", 1.0, 1, "Spikes", ["Valiant"], 3, 9, 0)
 	_main.seed_tray_rng(7)
-	await _main._run_ai_melee({"unit": charger, "target": defender, "charge_from_in": 8.0})
+	await SoloHarness.ai_charge(_main, charger, {"unit": charger, "target": defender, "charge_from_in": 8.0})
 	assert_str(_log_text()).contains("Defender gets +1 to morale test rolls")
 
 
@@ -251,7 +252,7 @@ func test_a_valiant_unit_charged_from_four_inches_loses_its_bonus(timeout := 900
 	var charger := _melee_unit(2, "Charger", 0.0, 1, "Blade", [], 6, 9, 30)
 	var defender := _melee_unit(1, "Defender", 1.0, 1, "Spikes", ["Valiant"], 3, 9, 0)
 	_main.seed_tray_rng(7)
-	await _main._run_ai_melee({"unit": charger, "target": defender, "charge_from_in": 4.0})
+	await SoloHarness.ai_charge(_main, charger, {"unit": charger, "target": defender, "charge_from_in": 4.0})
 	assert_str(_log_text()).not_contains("Defender gets +1 to morale test rolls")
 	assert_str(_log_text()).contains("Valiant counts only beyond the gate")
 

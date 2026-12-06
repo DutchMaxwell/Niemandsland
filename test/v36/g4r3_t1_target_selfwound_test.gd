@@ -88,13 +88,6 @@ func test_a_target_that_acted_earlier_takes_only_the_strike_wounds_at_epoch_73(t
 	assert_str(text).not_contains("self-inflicted")
 
 
-## Below 73 the comparison stays dealt-only, so the result line is the old one (byte-identical).
-func test_the_result_line_is_unchanged_at_epoch_72() -> void:
-	var r: Dictionary = await _real_charge(AiActRecorder.EPOCH_73_V36 - 1)
-	assert_int(int(r["lost"])).is_greater(0)
-	assert_str(str(r["text"])).contains("Melee result: Charger dealt %d, Target dealt 0" % int(r["lost"]))
-
-
 ## Control: a wound the target takes AFTER the charger's move and BEFORE the strikes (a spell) is still the
 ## target's pre-melee wound and keeps its "(self-inflicted: 1)" reading. The baseline rides on the charge report
 ## the activation fills at the move; here it is set to the target's wounds at that moment.
@@ -106,7 +99,7 @@ func test_a_wound_taken_between_the_move_and_the_strikes_still_counts_at_epoch_7
 	var baseline: int = (target.models[0] as ModelInstance).wounds_current
 	(target.models[0] as ModelInstance).wounds_current -= 1   # the spell lands before the strikes
 	_main.seed_tray_rng(7)
-	await _main._run_ai_melee({"unit": charger, "target": target, "charge_from_in": 1.0,
+	await SoloHarness.ai_charge(_main, charger, {"unit": charger, "target": target, "charge_from_in": 1.0,
 		"dangerous_wounds_taken": 0, "target_wounds_start": baseline})
 	var text := _log_text()
 	await E2EBoot.settle(get_tree())

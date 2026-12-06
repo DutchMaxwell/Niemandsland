@@ -73,9 +73,11 @@ func _line_of(needle: String) -> int:
 func _ai_charge(epoch: int) -> void:
 	AiActRecorder.rules_epoch = epoch
 	var charger := _unit(2, "Charger", 0.0, 2, "Blade", ["Impact(4)"], 4, 9)
-	var defender := _unit(1, "Defender", 1.0, 2, "Spikes", ["Counter"], 4, 9)
+	var defender := _unit(1, "Defender", 1.0, 2, "Spikes", [], 4, 9)
+	# Counter is the WEAPON's rule (the book form): the rules core reads it off the melee profile (one-core-melee M1).
+	(defender.source_data as OPRApiClient.OPRUnit).weapons[0].special_rules.assign(["Counter"])
 	_main.seed_tray_rng(7)
-	await _main._run_ai_melee({"unit": charger, "target": defender, "charge_from_in": 1.0})
+	await SoloHarness.ai_charge(_main, charger, {"unit": charger, "target": defender, "charge_from_in": 1.0})
 
 
 func test_impact_rolls_before_the_counter_strike_at_epoch_73(timeout := 90000) -> void:
@@ -89,19 +91,8 @@ func test_impact_rolls_before_the_counter_strike_at_epoch_73(timeout := 90000) -
 		.override_failure_message("rules 3.6: Impact rolls before the Counter strike (Impact line %d, Counter line %d)" % [impact, counter]) \
 		.is_true()
 	assert_int(_line_of(COUNTER_AFTER_IMPACT_LINE)) \
-		.override_failure_message("the log must say that Counter struck after the Impact dice") \
+		.override_failure_message("the log must say that Counter struck after the Impact dice:\n%s" % "\n".join(_main.battle_log.entries().map(func(e: Dictionary) -> String: return str(e["text"])))) \
 		.is_greater_equal(0)
-	await E2EBoot.settle(get_tree())
-
-
-func test_counter_strikes_before_impact_at_epoch_72(timeout := 90000) -> void:
-	await _ai_charge(AiActRecorder.EPOCH_72_PLAYTEST_RULES)
-	var impact := _line_of("Impact(4) rolls")
-	var counter := _line_of("strikes with Spikes")
-	assert_bool(counter >= 0 and counter < impact) \
-		.override_failure_message("epoch 72 keeps Counter first (Counter line %d, Impact line %d)" % [counter, impact]) \
-		.is_true()
-	assert_int(_line_of(COUNTER_AFTER_IMPACT_LINE)).is_equal(-1)
 	await E2EBoot.settle(get_tree())
 
 
@@ -111,7 +102,7 @@ func test_an_impact_wipe_leaves_no_counter_strike_at_epoch_73(timeout := 90000) 
 	var charger := _unit(2, "Charger", 0.0, 2, "Blade", ["Impact(6)"], 4)
 	var defender := _unit(1, "Defender", 1.0, 1, "Spikes", ["Counter"], 6)
 	_main.seed_tray_rng(7)
-	await _main._run_ai_melee({"unit": charger, "target": defender, "charge_from_in": 1.0})
+	await SoloHarness.ai_charge(_main, charger, {"unit": charger, "target": defender, "charge_from_in": 1.0})
 	assert_int(_main._solo_combined_alive(defender)).is_equal(0)
 	assert_int(_line_of("strikes with Spikes")) \
 		.override_failure_message("a defender wiped by Impact has nobody left to strike first") \

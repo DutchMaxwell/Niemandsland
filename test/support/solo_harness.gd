@@ -143,6 +143,15 @@ static func activate_one_ai(main: Node) -> GameUnit:
 	return await main._solo_activate_one_ai()
 
 
+## One AI charge through the core's charge door, as the AI body hands it over (one-core-melee M1: the table's AI melee is gone): a fresh
+## core header at the current rules epoch (a test may switch the epoch between charges), the door's own board capture, released after.
+static func ai_charge(main: Node, unit: GameUnit, report: Dictionary) -> bool:
+	CoreActivation.reset_all(main)
+	var took: bool = await CoreActivation.run_ai_charge(main, unit, report.merged({"unit": unit, "action": AiDecision.Action.CHARGE}, true))
+	CoreActivation.reset_all(main)
+	return took
+
+
 ## One AI volley through the core, as the solo loop runs it: capture the AI activation's core
 ## handle, run the AI shooting body for `report`, then release the handle.
 static func ai_shoot_through_core(main: Node, report: Dictionary) -> void:

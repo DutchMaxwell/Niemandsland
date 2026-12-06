@@ -120,7 +120,7 @@ func _charge(guard: GameUnit, bearer: GameUnit) -> void:
 	bearer.is_fatigued = false
 	Boot.place_unit_at(guard, Vector3(1.0 * INCH, 0, 0))
 	_main.seed_tray_rng(11)
-	await _main._run_ai_melee({"unit": guard, "target": bearer, "charge_from_in": 1.0, "dangerous_wounds_taken": 0})
+	await SoloHarness.ai_charge(_main, guard, {"unit": guard, "target": bearer, "charge_from_in": 1.0, "dangerous_wounds_taken": 0})
 	await Boot.settle(get_tree())
 
 
