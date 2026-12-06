@@ -51,7 +51,7 @@ bool use_stone(vec2 uv, inout vec3 ratio, inout vec3 tn) {
 	if (t_on.x < 0.5) {
 		return false;
 	}
-	if (grit_on > 0.5) {   // (plan PLAN_RUINTOWN_GRIT life train: with the grit map the house walls and the flag tops keep the procedural coursed stone - a stone per hash, no tile period)
+	if (grit_on > 0.5) {   // (with the grit map the house walls and the flag tops keep the procedural coursed stone - a stone per hash, no tile period)
 		return false;
 	}
 	vec2 tuv = vec2(uv.x, -uv.y) / t_tile.x;
@@ -230,7 +230,7 @@ vec3 timber(vec2 uv, float seed, vec3 plaster, inout vec3 emis, out float rel, f
 
 // Cobbles: staggered rounded setts about 0.6 x 0.4 in, a tone per sett, dark joints. They run along the street (`run` 0 = along x, 1 = along z) and fan round the
 // middle of a junction or a square (`fan` = the offset of that middle from the sample, inches).
-// `sett_out` (plan PLAN_RUINTOWN_GRIT): the sett's own hash, its mask (1 on the stone, 0 in the joint) and the point inside it (-0.5..0.5), for its tone and its fate.
+// `sett_out` (for the grit map's wear): the sett's own hash, its mask (1 on the stone, 0 in the joint) and the point inside it (-0.5..0.5), for its tone and its fate.
 vec3 cobble(vec2 xz, float seed, vec3 tint, float run, vec2 fan, out float rel, out vec4 sett_out) {
 	float row;
 	float x;

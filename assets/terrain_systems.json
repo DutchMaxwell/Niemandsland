@@ -1,5 +1,5 @@
 {
-  "_comment": "Which game systems a terrain offer is shown on (PLAN_GAME_SYSTEM_SWITCH, step 9). Setting = grimdark (gf, gff) / fantasy (aof, aofs, aofr); scales = battle (gf, aof, aofr) / skirmish (gff, aofs); available false = nothing offers it yet. It filters OFFERS only: pieces already on a table, in a save or sent by a peer are always drawn. GameSystem.offers reads it and fails OPEN for an id with no row; test/game_system_offers_test.gd fails CLOSED for every catalogued id.",
+  "_comment": "Which game systems a terrain offer is shown on: a table set up for one game system offers only the terrain that system uses. Setting = grimdark (gf, gff) / fantasy (aof, aofs, aofr); scales = battle (gf, aof, aofr) / skirmish (gff, aofs); available false = nothing offers it yet. It filters OFFERS only: pieces already on a table, in a save or sent by a peer are always drawn. GameSystem.offers reads it and fails OPEN for an id with no row; test/game_system_offers_test.gd fails CLOSED for every catalogued id.",
   "biome": {
     "temperate_grassland": {"settings": ["grimdark", "fantasy"]},
     "arid_desert": {"settings": ["grimdark", "fantasy"]},
