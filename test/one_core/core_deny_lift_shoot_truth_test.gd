@@ -49,11 +49,7 @@ func _activation(att: GameUnit, tgt: GameUnit, seed_n: int) -> Dictionary:
 	_main.battle_log.entry_added.connect(tap)
 	var held0 := int((CoreActivation.legacy.get("held", {}) as Dictionary).get("_all", 0))
 	_main.seed_tray_rng(seed_n)
-	_main._solo_core_ai_h = CoreActivation.capture(_main, true)
-	await _main._run_ai_shooting({"unit": att, "moved": false, "action": AiDecision.Action.HOLD})
-	if int(_main._solo_core_ai_h) != 0:
-		_main.solo_controller._core_node_ready().release(int(_main._solo_core_ai_h))
-	_main._solo_core_ai_h = 0
+	await SoloHarness.ai_shoot_through_core(_main, {"unit": att, "moved": false, "action": AiDecision.Action.HOLD})
 	_main.battle_log.entry_added.disconnect(tap)
 	return {"held": int((CoreActivation.legacy.get("held", {}) as Dictionary).get("_all", 0)) - held0,
 		"text": "\n".join(lines)}

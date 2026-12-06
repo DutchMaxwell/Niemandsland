@@ -143,6 +143,16 @@ static func activate_one_ai(main: Node) -> GameUnit:
 	return await main._solo_activate_one_ai()
 
 
+## One AI volley through the core, as the solo loop runs it: capture the AI activation's core
+## handle, run the AI shooting body for `report`, then release the handle.
+static func ai_shoot_through_core(main: Node, report: Dictionary) -> void:
+	main._solo_core_ai_h = CoreActivation.capture(main, true)
+	await main._run_ai_shooting(report)
+	if int(main._solo_core_ai_h) != 0:
+		main.solo_controller._core_node_ready().release(int(main._solo_core_ai_h))
+	main._solo_core_ai_h = 0
+
+
 ## A player's drop of `moves` as the drop signal hands it to main
 ## (`ObjectManager.selection_dropped`).
 static func drop(main: Node, moves: Array) -> void:
