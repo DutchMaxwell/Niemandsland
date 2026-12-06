@@ -1595,7 +1595,17 @@ pub(crate) fn tray_reanimation(
                     left -= n;
                 }
                 for &(o, n) in picked.iter().filter(|p| p.0 >= gaps.len()) {
-                    let u = dead[o - gaps.len()].0;
+                    let (u, _, cost) = dead[o - gaps.len()];
+                    // A restore stands up the member's LAST casualty (the standing models are the tail of `wounds_max`): a named
+                    // casualty of another wounds value cannot stand up as named, so the answer is refused (never a model above its max).
+                    let (wm, key) = (&next.profile(u).wounds_max, next.key(u));
+                    let last = wm.len().saturating_sub(next.wounds[u].len() + 1);
+                    let next_cost = wm.get(last).map_or(1, |w| (*w).max(1));
+                    if next_cost != cost {
+                        tray.refuse_free(&id, format!("{} cannot stand up as named: the casualties of {key} stand up last one first, and the \
+                            next one, dead:{key}:{last}, has {next_cost} wound(s), not {cost}", options[o].0));
+                        return;
+                    }
                     let r = revive_radius(statics, next, u);
                     let Some(spot) = ring(tray, shot, next, r) else {
                         say(tray, shot, format!("Reanimation: {} has nowhere legal to stand — its success(es) go to the automatic rest", options[o].0));

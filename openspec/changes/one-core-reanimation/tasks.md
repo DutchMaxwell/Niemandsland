@@ -6,7 +6,7 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 
 ## 1. The core resolves the start
 
-- [ ] 1.1 feat(core): the activation start alone. An input `{"t":"start"}`, allowed only right after `begin`.
+- [x] 1.1 feat(core): the activation start alone. An input `{"t":"start"}`, allowed only right after `begin`.
   `order_check` (`core/nml-core/src/activation.rs`) refuses faces and a choice before an intent today; 1.1 relaxes that
   check for a start transcript only, so in 1.1 the start can only be followed by faces (the choice arrives with 2.2);
   anything else is refused with a sentence. `step_activation` with it runs the core's Reanimation on the fed tray and
@@ -57,7 +57,7 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   114 bump. Proof: a door test (AI unit, four casualties: one pool roll per activation, table alive equals core alive,
   revived spots legal, the core's line in the log; red on `main`), the paid-start AI door test and the online restored
   position test retargeted green, a 4-game both-AI soak with 0 second start rolls and 0 script errors. Epoch: none.
-- [ ] 2.2 feat(core): the choice `reanimation:<unit>` and the revive spots. Asked only when it matters (two or more
+- [x] 2.2 feat(core): the choice `reanimation:<unit>` and the revive spots. Asked only when it matters (two or more
   candidates, fewer successes than capacity); options heal one wound of a living model or bring back one casualty; the
   answer is an ordered list, one success each, the rest automatic; an answered revive with no legal spot joins the rest
   with a line; a binding call returns the core's spot per casualty without a die. About 110 production lines. Depends

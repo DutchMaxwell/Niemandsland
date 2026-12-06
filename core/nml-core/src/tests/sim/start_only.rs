@@ -452,3 +452,56 @@ fn an_answered_revive_with_no_spot_goes_to_the_automatic_rest() {
         "Reanimation: the remaining 2 successes are allocated automatically"]);
     assert_eq!((next.alive[0], next.wounds[0].clone()), (1, vec![3]), "both successes healed the standing model");
 }
+
+/// An answered heal takes every success the answer names on its slot: two on a Tough(3) model two wounds down fill it, and the
+/// third stands a casualty up. Pins the heal's `+= n` (one wound per slot would leave the model one down and a success to the rest).
+#[test]
+fn an_answered_heal_takes_each_success_named_on_its_slot() {
+    let (st, statics) = carrier(5, 3, &[1, 3, 3]);
+    let faces = [6, 6, 6, 1, 1, 1, 1, 1];
+    let ActStep::NeedChoice { options, .. } = start_with(&st, &statics, &faces, Some("")) else { panic!("asked") };
+    assert_eq!(options, ["slot:a:0", "dead:a:0", "dead:a:1"]);
+    let (next, lines) = done(start_with(&st, &statics, &faces, Some("slot:a:0,slot:a:0,dead:a:1")));
+    assert_eq!((next.alive[0], next.wounds[0].clone()), (4, vec![1, 3, 3, 3]), "{lines:?}");
+}
+
+/// An answered revive of a fallen joined hero stands the HERO up (not a host model), on its own 12.5 mm base, on the first ring
+/// spot `revive_spots` gives it; the other success goes to the automatic rest (a host casualty).
+#[test]
+fn an_answered_revive_of_a_joined_hero_stands_the_hero_up_on_its_ring() {
+    let (mut st, mut statics) = carrier(5, 2, &[2, 2, 2]);
+    join_fallen_hero(&mut st, &mut statics, 1, true, 0.0125);
+    let seams = Seams { rules_epoch: EPOCH, hero_attach: true, ..Seams::default() };
+    let t = |o: &str| vec![Input::Begin, Input::Start, Input::Faces(vec![6, 6, 1, 1, 1]), Input::Choice { id: "reanimation:a".into(), option: o.into() }];
+    let ActStep::NeedChoice { options, .. } = ask_with(&st, &statics, seams, &t("")) else { panic!("asked") };
+    assert_eq!(options, ["dead:a:0", "dead:a:1", "dead:ah:0"]);
+    let spots = crate::sim::revive_spots(&statics, &st, 0, seams, None);
+    let ActStep::Done { state, lines, .. } = ask_with(&st, &statics, seams, &t("dead:ah:0")) else { panic!("done") };
+    assert_eq!((state.positions[0].len(), state.positions[1].len()), (4, 1), "{:?}", texts(&lines));
+    assert_eq!((state.radii[1].clone(), state.wounds[1].clone()), (vec![0.0125], vec![1]));
+    assert_eq!((spots[0].0.as_str(), state.positions[1][0]), ("dead:ah:0", spots[0].1), "the hero stands on its ring");
+}
+
+/// A restore stands up a member's LAST casualty (the standing models are the tail of `wounds_max`), so a casualty named out of that
+/// order with another wounds value cannot stand up as named and the answer is refused with a sentence: here the Tough(3) casualty
+/// (`dead:a:0`) while the Tough(1) one (`dead:a:1`) is still down. RED before: three successes on `dead:a:0` stood the Tough(1) up
+/// at 3 of its 1 wound and left the Tough(3) down. Named last first, both stand up within their max, as the automatic plan does.
+#[test]
+fn a_named_casualty_stands_up_with_its_own_wounds_or_is_refused() {
+    let (mut st, statics) = carrier(4, 2, &[3, 1]);
+    let mut rean = st.profiles.list[0].clone();
+    rean.wounds_max = vec![3, 1, 3, 1];
+    st.profiles = Rc::new(Profiles { list: vec![rean, st.profiles.list[1].clone()], index: HashMap::new() });
+    let faces = [6, 6, 6, 1];
+    let ActStep::NeedChoice { options, .. } = start_with(&st, &statics, &faces, Some("")) else { panic!("asked") };
+    assert_eq!(options, ["dead:a:0", "dead:a:1"]);
+    let why = "dead:a:0 cannot stand up as named: the casualties of a stand up last one first, and the next one, dead:a:1, has 1 \
+        wound(s), not 3";
+    for answer in ["dead:a:0,dead:a:0,dead:a:0", "dead:a:0,dead:a:0", "dead:a:0,dead:a:1"] {
+        let ActStep::Refused { index, reason } = start_with(&st, &statics, &faces, Some(answer)) else { panic!("{answer}: refused") };
+        assert_eq!((index, reason.as_str()), (3, why), "{answer}");
+    }
+    let (next, lines) = done(start_with(&st, &statics, &faces, Some("dead:a:1,dead:a:0,dead:a:0")));
+    assert_eq!((next.alive[0], next.wounds[0].clone()), (4, vec![2, 1, 3, 1]), "{lines:?}");
+    assert_eq!(lines, ["Reanimation: Rean rolls 4 dice (5) — 3 success(es)", BACK_1, BACK_2]);
+}
