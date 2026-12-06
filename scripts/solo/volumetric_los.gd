@@ -3,11 +3,11 @@ extends RefCounted
 ## The ONE volumetric line-of-sight truth (elevation program, Phase A; GF Advanced Rules v3.5.1 p.56
 ## "alternative method"): every model occupies a CYLINDER standing on its base, every terrain piece is a
 ## 3D VOLUME in real dimensions, and a sight query is ONE 3D segment from eye to eye. Pure + static, no
-## scene / mesh / physics dependency — the game (terrain_overlay, main.gd, sight fan, ruler) and the
-## headless simulator both call THIS module, so sight math and sight visuals can never disagree again.
+## scene / mesh / physics dependency — the game (terrain_overlay, main.gd, sight fan, ruler) calls
+## THIS module, so sight math and sight visuals can never disagree again.
 ##
 ## UNITS: METRES everywhere inside this module (INCHES_TO_METERS). Callers that hold inch coordinates
-## (solo_sim) convert at the boundary. Never mix the two inside a call.
+## convert at the boundary. Never mix the two inside a call.
 ##
 ## Model heights come from the BASE SIZE via the official table, NEVER from mesh bounds: meshes are
 ## optional per-client CDN content, so a mesh-derived height would desync multiplayer. Line of sight must

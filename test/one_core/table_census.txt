@@ -48,20 +48,18 @@ planner scripts/solo/ai_planner.gd 1764 7
 planner scripts/solo/ai_position.gd 400 1
 planner scripts/solo/ai_spell.gd 633 4
 planner scripts/solo/battle_sim.gd 2719 24
-planner scripts/solo/solo_sim.gd 1234 3
-planner TOTAL 6750 39
-planner_shared scripts/solo/ai_combat_math.gd 649 9
+planner TOTAL 5516 36
+planner_shared scripts/solo/ai_combat_math.gd 649 8
 planner_shared scripts/solo/ai_ev.gd 1333 11
-planner_shared TOTAL 1982 20
+planner_shared TOTAL 1982 19
 planner_tag erlkoenig 59 744
 planner_tag gd_search 87 2238
 planner_tag live_helper 16 184
 planner_tag table_dead 19 99
 planner_tag table_live 69 1234
-planner_tag test_only 1 4
-planner_tag tools_only 71 1027
+planner_tag tools_only 10 94
 planner_tag tree 27 536
-planner_tag TOTAL 349 6066
+planner_tag TOTAL 287 5129
 owner beats beats_ai_body 15 one-core-beats/ai-body
 owner beats beats_ai_refusal 6 one-core-beats/ai-refusal
 owner beats beats_attack_doors 4 one-core-beats/attack-doors
@@ -87,4 +85,4 @@ owner hit_save_shared spells 5 H-45
 owner hit_save_shared table_internal 3 H-46
 owner hit_save_shared trap 2 H-42
 owner hit_save_shared TOTAL 43 -
-TABLE LINES LEFT: 11902
+TABLE LINES LEFT: 10668

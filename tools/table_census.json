@@ -6,7 +6,7 @@
     "test/parity/parity_table.gd no longer calls _solo_resolve_ai_volley (the shoot parity table half is the frozen record in test/parity/golden/shoot/); test/parity/parity_table_melee.gd:66 still calls _run_ai_melee.",
     "beats = the pre-attack beats the table still resolves itself (Surprise Attack, Mend, Breath Attack, the Utility Buff family with Precision Tag / Target / Spotter, Mind Control, Piercing Tag, Reckless Piercing, Storm Attack, Teleport, Strafing, Crossing Attack, and the human Spot entry); the core resolves each in its activation path. owners.by_group names the owner of a beat site whose calling function already owns other sites (the AI body, its refusal pay).",
     "A listed caller that disappears is fine on purpose; only an unlisted NEW prod caller turns --check red. To allow one, add 'file:function' to allowed_callers of the callee in the same diff as a plan step that says so.",
-    "Whole-file entries (planner groups) are not gated and keep the counter; planner_tags tags every column-0 function of the 7 planner files; a new planner function must get a tag in the same diff.",
+    "Whole-file entries (planner groups) are not gated and keep the counter; planner_tags tags every column-0 function of the 6 planner files; a new planner function must get a tag in the same diff.",
     "Tags: erlkoenig = needed by the Rust search hand-off (_core_plan: capture, state_to_plain, AiPlanner statics, act recorder); live_helper = live game logic that is not search (mission scoring); table_live = still called by a main.gd function that survives the table deletion; tree = decision tree / AiPosition; gd_search = the GDScript search (reached on a core decline or in debug/test defaults; includes its profiling marks); table_dead = dies with the table deletion (a function that gd_search also calls dies with the later of the table deletion and the search deletion); tools_only / test_only = no prod caller; dead = no caller."
   ],
   "groups": {
@@ -17,7 +17,7 @@
     "dangerous_morale": ["scripts/main.gd:_run_ai_dangerous", "scripts/main.gd:_solo_shooting_morale"],
     "beats": ["scripts/main.gd:_solo_apply_breath_attack", "scripts/main.gd:_solo_apply_crossing_attack", "scripts/main.gd:_solo_apply_mend", "scripts/main.gd:_solo_apply_mind_control", "scripts/main.gd:_solo_apply_piercing_tag", "scripts/main.gd:_solo_apply_precision_tag", "scripts/main.gd:_solo_apply_precision_target", "scripts/main.gd:_solo_apply_reckless_piercing", "scripts/main.gd:_solo_apply_storm_attack", "scripts/main.gd:_solo_apply_strafing", "scripts/main.gd:_solo_apply_surprise_attack", "scripts/main.gd:_solo_apply_teleport", "scripts/main.gd:_solo_apply_utility_buffs", "scripts/main.gd:_solo_human_strafing", "scripts/main.gd:_solo_resolve_spot", "scripts/main.gd:_solo_try_precision_spot", "scripts/main.gd:solo_begin_spot"],
     "cast": ["scripts/main.gd:_solo_resolve_ai_casts", "scripts/main.gd:_solo_resolve_one_cast", "scripts/main.gd:_solo_resolve_spell_damage"],
-    "planner": ["scripts/solo/battle_sim.gd", "scripts/solo/ai_planner.gd", "scripts/solo/solo_sim.gd", "scripts/solo/ai_position.gd", "scripts/solo/ai_spell.gd"],
+    "planner": ["scripts/solo/battle_sim.gd", "scripts/solo/ai_planner.gd", "scripts/solo/ai_position.gd", "scripts/solo/ai_spell.gd"],
     "planner_shared": ["scripts/solo/ai_ev.gd", "scripts/solo/ai_combat_math.gd"]
   },
   "allowed_callers": {
@@ -153,10 +153,6 @@
       "gd_search": "_append_attached_models _append_attached_positions _apply_cast_effect _apply_expected_wounds _below_half _best_spell_target _cast_origins _cast_phase _cast_token_pool _ctx_of _draw_cast_tokens _engage_gap_in _expected_melee_morale _expected_remaining _expected_shooting_morale _fill_vocab _fold_dist_in _fold_hero_profiles _held_for _load_vocab _los_clear _morale_dither _morale_fails_expected _parse_rule _pick_cast _plan_cast_tokens _profiles_of _rule_pairs _scourge_phantom_ev _spacing_fraction _spell_damage_ev_of _spell_ev_from _unit_group _wounds_left apply_carry_step board_rows can_hold_marker clone_state control_gap_in melee_threat playout_seize prof_mark prof_t0 profile_enabled reply_threat resolve resolve_stochastic sees spell_ev_of",
       "live_helper": "apply_destroy_step escort_winner extract_winner marker_point_in mission_winner role_winner sabotage_winner vp_end_bonus vp_round_add vp_score_end vp_score_round",
       "tools_only": "_corridor_forced_through_plain _crosses_difficult_plain _melee_shroud_charge_in_plain _plain_centre board_row_indices charge_illegal_plain profile_reset reset_round_mods"
-    },
-    "scripts/solo/solo_sim.gd": {
-      "test_only": "_resolve_shooting",
-      "tools_only": "_activate _apply_regeneration _apply_wounds _collect_rules _dangerous_test _deadly _decision_label _deploy _effective_attacks _effective_melee_attacks _forces_hold_and_shoot _formation _gather_rule_names _has_regeneration _has_unactivated _is_hero _is_modeled_rule _log_unmodeled_rules _merge_weapon_types _model_centroid _morale _morale_due _move _next_unactivated _pick_overlay_target _pick_target _planner_move _resolve_melee _resolve_shooting_split _resolve_volley _roll _seg_dist _seize_objectives _side_models _snapshot _spacing_limit _strike _striking_models _target_descriptor _terrain_cells_json _terrain_move _trace_activation _trace_morale _trace_regen _trace_roll _trace_terrain _union_rules _unit_has_rule _walls_json _weapon_rule_strings alive_models default_objectives default_terrain default_walls is_alive make_unit roster simulate_game terrain_has_los terrain_los_volumes units_from_opr_json"
     }
   }
 }
