@@ -539,6 +539,20 @@ impl NmlCore {
         out
     }
 
+    /// Standalone morale test step on handle `h` (`nml_core::round::step_morale`).
+    #[func]
+    fn step_morale(&mut self, h: i64, unit: GString, opts: VarDictionary, supplied: VarArray) -> VarDictionary {
+        let Some(i) = self.index(h) else { return roundcall::morale_refused("unknown handle") };
+        let (args, ep) = roundcall::morale_args_of(&opts);
+        let mut seams = self.seams_for_step();
+        if let Some(rules_epoch) = ep {
+            seams.rules_epoch = rules_epoch;
+        }
+        let Ok(faces) = roundcall::supplied_of(&supplied) else { return roundcall::morale_refused("supplied dice faces must be in 1..=6") };
+        let slot = self.slab[i].as_ref().unwrap();
+        roundcall::morale_step_of(nml_core::round::step_morale(&slot.statics, &slot.cap.state, &unit.to_string(), &args, seams, &faces))
+    }
+
     /// `AiMissionEval.score(state, player[, reply_threat])` ai_mission_eval.gd:344.
     /// `rich` = the leaf that prices the reply threat first (ai_planner.gd:508-510).
     #[func]
@@ -1114,6 +1128,21 @@ impl NmlCore {
             .iter()
             .map(|m| Vector2::new(m.0 as f32, m.1 as f32))
             .collect()
+    }
+
+    /// The roll-off (`deployment::roll_off_traced`: one die each, tied dice roll again) on the caller's own
+    /// RandomNumberGenerator stream: `state` is its `rng.state`. Returns `{"attempts": [d1, d2, d1, d2, ...],
+    /// "winner": 1 or 2, "state": the stream after the last die}`; the caller writes `state` back, so every later draw
+    /// stays where the table's own dice would have left it.
+    #[func]
+    fn roll_off(&self, state: i64) -> VarDictionary {
+        let mut rng = nml_core::rng::GodotRng { state: state as u64, inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1 };
+        let r = nml_core::deployment::roll_off_traced(&mut rng);
+        let mut d = VarDictionary::new();
+        d.set("attempts", &r.attempts.iter().flat_map(|&(a, b)| [a, b]).collect::<PackedInt64Array>());
+        d.set("winner", r.winner);
+        d.set("state", rng.state_i64());
+        d
     }
 
     /// The seeded 48 x 48 in heightfield board for `seed` (`nml_core::boardgen`, point-symmetric): `cells` (`level` 0-3,

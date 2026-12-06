@@ -2,7 +2,7 @@ extends GdUnitTestSuite
 ## The AI volley the rules core cannot resolve is HELD - one battle-log line names the reason and the
 ## census counts it (`legacy["held"]`); the table no longer resolves it (`_solo_resolve_ai_volley` has no AI caller).
 ## Real: the main scene, NmlCore, the AI body's `_run_ai_shooting` with a board captured before the activation, the live deny file.
-## Constructed: a 3-model rifle unit and a target carrying a deny-listed rule (Grounded Protection), 10" apart.
+## Constructed: a 3-model rifle unit and a target carrying a state the deny slice refuses (Vengeance markers), 10" apart.
 ## RED (main): the table resolves the volley (the target is shot at, `legacy["ai_volley"]` +1, no held line).
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
@@ -46,8 +46,8 @@ func after_test() -> void:
 func test_a_volley_the_core_refuses_is_held_with_one_line(timeout := 300000, do_skip := not ClassDB.class_exists("NmlCore"),
 		skip_reason := "no NmlCore") -> void:
 	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Gunners", "models": 3, "x_in": 0.0}, true), RIFLE)
-	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Shrine", "models": 5, "x_in": 10.0,
-		"rules": ["Grounded Protection"]}, true), {})
+	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Shrine", "models": 5, "x_in": 10.0}, true), {})
+	foe.unit_properties["vengeance_markers"] = 1   # a target state the deny slice refuses (the last name-only row left with D-PAR1)
 	var lines: Array = []
 	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
 	_main.battle_log.entry_added.connect(tap)
@@ -66,7 +66,7 @@ func test_a_volley_the_core_refuses_is_held_with_one_line(timeout := 300000, do_
 	assert_int(int((CoreActivation.legacy.get("ai_volley", {}) as Dictionary).get("_all", 0)) - table0) \
 		.override_failure_message("no table volley:\n%s" % text).is_equal(0)
 	assert_str(text).override_failure_message("one line names the hold and its reason:\n%s" % text) \
-		.contains("Gunners: no volley — the rules core cannot resolve this volley (").contains("Grounded Protection")
+		.contains("Gunners: no volley — the rules core cannot resolve this volley (").contains("vengeance_markers")
 	assert_int(foe.get_alive_count()).override_failure_message("the held volley hurt nobody").is_equal(5)
 
 
