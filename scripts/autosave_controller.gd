@@ -27,7 +27,7 @@ var _object_manager: Node = null
 var _network_manager: Node = null
 var _last_autosave_msec: int = -1
 var _timer: Timer = null
-## Paused for the whole duration of a Game School lesson: a lesson table must NEVER autosave into
+## Paused for the whole duration of a lesson or the guided tutorial: such a table must NEVER autosave into
 ## the player's real rotating save slots (that would overwrite their game). The restore lock only
 ## covers the brief begin/end_restore window, not the lesson lifetime — so this is a separate gate.
 var _lesson_paused: bool = false
@@ -63,7 +63,7 @@ static func pick_slot(slot_times: Dictionary, slots: int = SLOTS) -> int:
 	return best_slot
 
 
-## Pause/resume autosave for a Game School lesson. Also stops the periodic timer so a tick can't
+## Pause/resume autosave for a lesson or the guided tutorial. Also stops the periodic timer so a tick can't
 ## even attempt a write mid-lesson (the round-advance hook is gated by `_lesson_paused` too).
 func set_lesson_paused(paused: bool) -> void:
 	_lesson_paused = paused
@@ -76,7 +76,7 @@ func set_lesson_paused(paused: bool) -> void:
 
 ## PURE: the full gate — every reason NOT to autosave in one testable place.
 ## `in_mp_session` = a live multiplayer session exists; `is_host` only matters then.
-## `paused` = a Game School lesson is running (a lesson table must never hit the real save slots).
+## `paused` = a lesson or the guided tutorial is running (its table must never hit the real save slots).
 static func should_autosave(in_mp_session: bool, is_host: bool, restore_in_flight: bool,
 		has_content: bool, msec_since_last: int, paused: bool = false) -> bool:
 	if paused:
