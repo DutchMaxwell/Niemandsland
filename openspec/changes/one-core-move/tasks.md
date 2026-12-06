@@ -16,7 +16,7 @@ The task labels MV-n are the names the blocker rows use. Epoch for every task: n
   GDScript executor `_execute_move` (MV-11); (c) a pick the core search does not use runs the GDScript search in
   `_planner_pick_unit` (MV-12; MV-8 narrows its guard and rewrites the row); (d) every grade but Albtraum plays the
   decision tree, `SoloGrade.preset_for` (MV-15 / MV-16); (e) the charge declaration probe `_charge_path_probe_impl`
-  plans the corridor with `_plan_move` (MV-9b). No production lines. Proof: the planted-fault case reports each row,
+  plans the corridor with `_plan_move` (MV-9b). No production lines (#4278). Proof: the planted-fault case reports each row,
   and a fault planted in the real sources turns exactly that row red.
 - [ ] 1.4 MV-3b: the Stage A position parity report recorded again through the door. `tools/position_parity.gd` passes
   `rules_epoch = AiActRecorder.rules_epoch` in its envelope and clears `core_move_door` (2.2) so its table half keeps
