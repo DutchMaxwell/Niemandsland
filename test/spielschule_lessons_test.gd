@@ -104,6 +104,19 @@ func test_s_spell_has_five_steps_and_holds_the_ai() -> void:
 	assert_str(SpielschuleLessons.ai_mode("S-SPELL")).is_equal("hold")
 
 
+# The explained token step must state the real Caster(X) rule (X tokens per round, capped, pay the
+# spell's value), not "gain one, spend one" -- the same screen shows spells costing 1-3.
+func test_s_spell_tokens_step_states_the_caster_x_rule() -> void:
+	var text := ""
+	for step in SpielschuleLessons.steps_for("S-SPELL"):
+		if str(step.get("id", "")) == "tokens":
+			text = str(step.get("text", ""))
+	assert_str(text).is_not_empty()
+	assert_str(text).not_contains("spend one")
+	assert_str(text).contains("Caster(X)")
+	assert_str(text).contains(str(GameUnit.CASTER_POINTS_CAP))
+
+
 func test_s10_has_one_step_and_plays_live() -> void:
 	assert_array(SpielschuleLessons.steps_for("S-10")).has_size(1)
 	assert_str(SpielschuleLessons.ai_mode("S-10")).is_equal("live")

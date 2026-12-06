@@ -272,6 +272,9 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
   asking you, so a squad with different weapons or a Tough model lost models you did not pick. You
   click your own casualties again, and the battle log says when the table resolves such a volley.
   (#172)
+- **The spellcasting lesson now explains that a Caster(X) gains X tokens per round and spends as
+  many tokens as the spell costs.** It used to say a caster gains one token and spends one, while
+  the same screen shows spells costing 1-3 tokens.
 - **The casting-modifier line states both numbers.** A caster with Spell Amplifier +1 used to be
   logged as "base target is 3+", which read as if the +1 had been ignored (the base is 4+). The line
   now reads "casts on 3+ (base 4+)". The roll itself did not change.
