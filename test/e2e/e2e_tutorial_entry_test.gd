@@ -101,18 +101,19 @@ func _boot_tutorial_with_recorder() -> RecordingSaveManager:
 	_runner = scene_runner(Boot.MAIN_SCENE)
 	_main = _runner.scene()
 	var recorder: RecordingSaveManager = auto_free(RecordingSaveManager.new())
-	_main._autosave_controller._save_manager = recorder
+	var autosave := SoloHarness.autosave(_main)
+	autosave._save_manager = recorder
 	# The gate's "empty table stays silent" rule must not be what keeps the save out: one placed piece.
 	_piece = Node3D.new()
 	_piece.add_to_group("selectable")
 	_main.object_manager.add_child(_piece)
-	assert_bool(_main._autosave_controller._has_content()).is_true()
+	assert_bool(autosave._has_content()).is_true()
 	return recorder
 
 
 func test_the_tutorial_never_autosaves_into_a_real_slot(timeout := 60000) -> void:
 	var recorder := _boot_tutorial_with_recorder()
-	var autosave: AutosaveController = _main._autosave_controller
+	var autosave := SoloHarness.autosave(_main)
 	var fired: Array = []
 	autosave.autosaved.connect(func(path: String) -> void: fired.append(path))
 
@@ -126,18 +127,18 @@ func test_the_tutorial_never_autosaves_into_a_real_slot(timeout := 60000) -> voi
 		.is_empty()
 	assert_array(fired).is_empty()
 
-	_main._tutorial_mode = false
+	SoloHarness.tutorial_mode(_main, false)
 	_piece.free()
 	await Boot.settle(get_tree())
 
 
 func test_finishing_the_tutorial_gives_the_table_its_autosave_back(timeout := 60000) -> void:
 	var recorder := _boot_tutorial_with_recorder()
-	var autosave: AutosaveController = _main._autosave_controller
+	var autosave := SoloHarness.autosave(_main)
 	assert_bool(autosave._lesson_paused).is_true()
 
 	# "The table is yours. Play on!": from here it is the player's game, so autosave runs again.
-	_main._on_tutorial_finished(true)
+	SoloHarness.tutorial_finished(_main, true)
 	assert_bool(autosave._lesson_paused) \
 		.override_failure_message("autosave stayed paused after the tutorial ended: the played-on game has no safety net") \
 		.is_false()
@@ -161,7 +162,7 @@ class StubLoader extends Node:
 
 func test_loading_an_own_save_mid_tutorial_gives_it_autosave_back(timeout := 60000) -> void:
 	var recorder := _boot_tutorial_with_recorder()
-	var autosave: AutosaveController = _main._autosave_controller
+	var autosave := SoloHarness.autosave(_main)
 	assert_bool(autosave._lesson_paused).is_true()
 
 	# The player picks one of their own saves in the in-game Load dialog while the tutorial still runs.
@@ -170,7 +171,7 @@ func test_loading_an_own_save_mid_tutorial_gives_it_autosave_back(timeout := 600
 	var real_manager: Node = _main.save_manager
 	var loader: StubLoader = auto_free(StubLoader.new())
 	_main.save_manager = loader
-	await _main._on_load_file_selected(own_save)
+	await SoloHarness.load_file(_main, own_save)
 	_main.save_manager = real_manager
 	assert_array(loader.loaded_paths).is_equal([own_save])
 	assert_bool(autosave._lesson_paused) \
@@ -179,6 +180,6 @@ func test_loading_an_own_save_mid_tutorial_gives_it_autosave_back(timeout := 600
 	autosave._try_autosave("periodic")
 	assert_int(recorder.saved_paths.size()).is_equal(1)
 
-	_main._tutorial_mode = false
+	SoloHarness.tutorial_mode(_main, false)
 	_piece.free()
 	await Boot.settle(get_tree())
