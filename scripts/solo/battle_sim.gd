@@ -1952,8 +1952,7 @@ static func _carries_command(u: GameUnit) -> bool:
 
 ## Ruling D16, CMD-ROUNDTRIP step CR3: at game start each AoF: Skirmish command-group unit without picks gets the core's
 ## default (`NmlCore.default_command_picks`, the two nearest living friendly units) in `unit_properties["command_picks"]`.
-## Returns one battle-log line per such unit. The rule lives in the core only: without the extension no unit gets picks
-## and its line says so. `core` is for the tests; null builds one when a unit needs it.
+## Returns one battle-log line per such unit. `core` is for the tests; null builds one when a unit needs it.
 static func default_command_picks(army: OPRArmyManager, core: Object = null) -> Array[String]:
 	var lines: Array[String] = []
 	var others: Array = []
@@ -1968,11 +1967,8 @@ static func default_command_picks(army: OPRArmyManager, core: Object = null) -> 
 		if not _carries_command(u) or at == null or chosen.size() >= 2:
 			continue
 		var kit := " and ".join(PackedStringArray(["Banner", "Musician"].filter(func(r: String) -> bool: return u.get_special_rules().has(r))))
-		if core == null and ClassDB.class_exists("NmlCore"):
-			core = ClassDB.instantiate("NmlCore")
 		if core == null:
-			lines.append("Command group: %s's %s reaches no other unit - the rules core is not loaded" % [u.get_name(), kit])
-			continue
+			core = ClassDB.instantiate("NmlCore")
 		var rest := others.filter(func(o: Array) -> bool: return o[0] != str(uid) and not chosen.has(o[0]))
 		var picks := chosen + Array(core.default_command_picks("aofs", PackedStringArray(u.get_special_rules()),
 			int(u.unit_properties.get("player_id", 0)), at, rest)).slice(0, 2 - chosen.size())
