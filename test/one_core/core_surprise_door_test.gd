@@ -1,13 +1,15 @@
 extends GdUnitTestSuite
 ## Surprise Attack in the core call (OpenSpec one-core-beats, task 3.4). A Surprise Attack bearer's AI activation used to stay
-## off the core (`_surprise_chain`): the table fired the burst after the planner had applied the move and the volley went to the
-## core on a recapture. Now the core takes it: the AI body leaves the burst to the core's one call (`report["core_surprise"]`,
-## transcript `paid {surprise: false}`), and the core fires it at the activation start from the board captured before the move
-## (D-PAR1: "the first time this unit is activated" is the activation start, before the move).
+## off the core (`_surprise_chain`): the table fired the burst at the activation start (the body's models back on their route
+## start, `_solo_present_move_start`) and the volley went to the core on a recapture. Now the core takes it: the AI body leaves
+## the burst to the core's one call (`report["core_surprise"]`, transcript `paid {surprise: false}`), and the core fires it from
+## the board captured before the move: the same moment (D-PAR1: "the first time this unit is activated" is the activation start).
+## A refused call pays the burst on the table from the route start too (`_solo_surprise_from_route_start`).
 ## Real: the main scene, NmlCore, the AI body (`_solo_activate_one_ai`) or its seams (`_solo_ai_activation_start`,
-## `_solo_ai_core_call`), the dice recorder. Constructed: gf alien_hives bearers with "Surprise Attack(2)" and plain foes.
+## `_solo_ai_core_call`, the models where the body puts them: `SoloHarness.ai_core_activation`), the dice recorder.
+## Constructed: gf alien_hives bearers with "Surprise Attack(2)" and plain foes.
 ## RED on main: `takes_ai_activation` refuses the chain, so `table_paid` is true, the volley goes through the recapture
-## (`core_paid`) and the table rolls the burst.
+## (`core_paid`) and the table rolls the burst; the seam cases fail because `_solo_ai_activation_start` does not exist there.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const Harness := preload("res://test/one_core/golden_witness_harness.gd")
@@ -115,7 +117,11 @@ func _free(units: Array) -> void:
 
 ## The body's seams for one Advance the test makes itself (the planner's move pinned): the board captured where the models stand,
 ## every model moved `move_in` along +x, then the activation start and the core call at `foe` (`SoloHarness.ai_core_activation`).
-func _seamed(seed_n: int, att: GameUnit, foe: GameUnit, move_in: float, action := AiDecision.Action.ADVANCE, shoot := true) -> Dictionary:
+## `dangerous`: a Dangerous block under the bearer before the capture, its test left to the core (the body's `core_dangerous`).
+func _seamed(seed_n: int, att: GameUnit, foe: GameUnit, move_in: float, action := AiDecision.Action.ADVANCE, shoot := true,
+		dangerous := false) -> Dictionary:
+	var painted := Harness._paint_cover(_main, att, _main.terrain_overlay.TerrainType.DANGEROUS) if dangerous else {}
+	var dice := OPRArmyManager.dangerous_dice_for(att) if dangerous else 0
 	var h := CoreActivation.capture(_main, true)
 	var paths: Array = []
 	for m in att.models:
@@ -128,17 +134,23 @@ func _seamed(seed_n: int, att: GameUnit, foe: GameUnit, move_in: float, action :
 		att.unit_properties["moved_round"] = _main.opr_army_manager.current_round   # the planner's stamp of an executed move
 	_main.seed_tray_rng(seed_n)
 	var report := {"unit": att, "target": foe, "action": action, "moved": move_in != 0.0, "can_shoot": true}
+	if dice > 0:
+		report["dangerous_dice"] = dice
+		report["core_dangerous"] = dice   # the body's deferral of a taken unit's test: the core's one call pays it
 	var lines: Array = []
 	var tap: Callable = Harness._line_tap(lines)
 	_main.battle_log.entry_added.connect(tap)
 	var runs := CoreActivation.ai_runs
+	var mismatches := CoreActivation.dangerous_mismatches
 	# `shoot` false: `_run_ai_shooting`'s branch for a unit with no target in reach (the core call without a volley)
 	var act: Dictionary = await SoloHarness.ai_core_activation(_main, att, report, h, foe if shoot else null,
 		_shots(att, 24.0) if shoot else [], action != AiDecision.Action.CHARGE)
 	_main.battle_log.entry_added.disconnect(tap)
 	_main.solo_controller.last_move_paths = []
+	Harness._unpaint_cover(_main, painted)
 	return {"takes": bool(act["takes"]), "core_surprise": (act["start"] as Dictionary).has("core_surprise"), "report": act["start"],
-		"ran": CoreActivation.ai_runs - runs, "rolls": _rolls(), "lines": lines,
+		"ran": CoreActivation.ai_runs - runs, "rolls": _rolls(), "lines": lines, "dice": dice,
+		"mismatches": CoreActivation.dangerous_mismatches - mismatches,
 		"used": bool(att.unit_properties.get("surprise_attack_used", false))}
 
 
@@ -165,7 +177,8 @@ func test_the_core_takes_a_surprise_bearer_and_fires_the_burst_once(timeout := 9
 
 
 ## Geometry, pinned 1: the bearer starts 10 in from the foe (out of the burst's 6 in) and advances 5 in toward it. The core reads the
-## activation start: no burst, and the latch burns all the same (the table, measuring after the move, fired one here).
+## activation start: no burst, and the latch burns all the same. This pins the core's reading; main's table body read the same start
+## (the case is red on main only because `_solo_ai_activation_start` does not exist there).
 @warning_ignore('unused_parameter')
 func test_a_bearer_that_moves_into_range_fires_no_burst(timeout := 300000,
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
@@ -182,7 +195,8 @@ func test_a_bearer_that_moves_into_range_fires_no_burst(timeout := 300000,
 
 
 ## Geometry, pinned 2: the bearer starts 4 in from the foe and advances 5.5 in away from it (9.5 in at the end). The core fires the
-## burst from where the models stood (the table, measuring after the move, fired none here).
+## burst from where the models stood at the activation start. This pins the core's reading; main's table body read the same start
+## (the case is red on main only because `_solo_ai_activation_start` does not exist there).
 @warning_ignore('unused_parameter')
 func test_a_bearer_that_moves_out_of_range_fires_the_burst(timeout := 300000,
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
@@ -240,6 +254,81 @@ func test_a_refused_call_pays_the_burst_on_the_table_once(timeout := 300000,
 	assert_int((r["rolls"] as Array).count("2@2")).override_failure_message("burst dice %s" % [r["rolls"]]).is_equal(1)
 	assert_int(_burst_lines(r["lines"]).size()).is_equal(1)
 	assert_bool(bool(r["used"])).is_true()
+
+
+## A refused call whose move crosses the burst's 6 in, both ways: the table pays the burst from the route start, where the body's
+## own table burst measures it (`_solo_surprise_from_route_start`), and the models then stand on their route end again. Starts 4 in
+## away and advances 5.5 in away: one burst. Starts 10 in away and advances 5 in toward the foe: none, the latch burnt. RED: pay the
+## burst where the move left the models -> no burst on the first, one on the second.
+@warning_ignore('unused_parameter')
+func test_a_refused_call_measures_the_burst_from_the_route_start(timeout := 300000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
+	for c in [{"att": -2.0, "foe": 2.0, "move": -5.5, "bursts": 1}, {"att": -5.0, "foe": 5.0, "move": 5.0, "bursts": 0}]:
+		var att := _unit(2, "Att", float(c["att"]), ["Surprise Attack(2)"])
+		var foe := _unit(1, "Def", float(c["foe"]), ["Grounded Protection"], 3, 1, 4, "battle_brothers")
+		var ends: Array = att.models.map(func(m: ModelInstance) -> float: return m.node.global_position.x + float(c["move"]) * INCH)
+		var r := await _seamed(0, att, foe, float(c["move"]))
+		var at: Array = att.models.map(func(m: ModelInstance) -> float: return m.node.global_position.x)
+		await _free([att, foe])
+		var why := "move %s: %s %s" % [c["move"], r["rolls"], _burst_lines(r["lines"])]
+		assert_bool(bool(r["takes"]) and bool(r["core_surprise"])).override_failure_message("the core took no burst: %s" % [r["report"]]).is_true()
+		assert_int(int(r["ran"])).override_failure_message("the core took a volley at a denied target").is_equal(0)
+		assert_int((r["rolls"] as Array).count("2@2")).override_failure_message(why).is_equal(int(c["bursts"]))
+		assert_int(_burst_lines(r["lines"]).size()).override_failure_message(why).is_equal(int(c["bursts"]))
+		assert_bool(bool(r["used"])).override_failure_message("the first activation burns the latch").is_true()
+		for i in ends.size():
+			assert_float(float(at[i])).override_failure_message("model %d is not back on its route end" % i).is_equal_approx(float(ends[i]), 0.0001)
+
+
+## The burst's saves and morale open the core's call before the Dangerous test: `run_ai`'s stage skips them, so the test is still
+## read from its own throw (one Dangerous line, no mismatch). A taken bearer standing in Dangerous terrain, 4 in from its target;
+## seeds whose burst missed are not counted. RED: drop the burst skip in `run_ai`'s beat -> the burst's save throw is read as the
+## test (a mismatch, no Dangerous line).
+@warning_ignore('unused_parameter')
+func test_a_burst_before_the_dangerous_test_leaves_the_test_whole(timeout := 900000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
+	var hit := 0
+	for s in SEEDS:
+		var att := _unit(2, "Att", -2.0, ["Surprise Attack(2)"])
+		var foe := _unit(1, "Def", 2.0, [])
+		var r := await _seamed(s, att, foe, 0.0, AiDecision.Action.HOLD, true, true)
+		await _free([att, foe])
+		assert_int(int(r["dice"])).override_failure_message("no Dangerous dice under the bearer").is_greater(0)
+		assert_bool(bool(r["takes"]) and bool(r["core_surprise"])).override_failure_message("seed %d: %s" % [s, r["report"]]).is_true()
+		assert_int(int(r["ran"])).override_failure_message("seed %d: the core did not run it" % s).is_equal(1)
+		if _burst_hits(r["lines"]) <= 0:
+			continue
+		hit += 1
+		var tests: Array = (r["lines"] as Array).filter(func(l: String) -> bool: return l.contains("Dangerous terrain test"))
+		assert_int(tests.size()).override_failure_message("seed %d: Dangerous lines %s\n%s" % [s, tests, "\n".join(r["lines"])]).is_equal(1)
+		assert_int(int(r["mismatches"])).override_failure_message("seed %d: the burst's throw was read as the test" % s).is_equal(0)
+	assert_int(hit).override_failure_message("no seed's burst hit: the check proved nothing").is_greater(0)
+	assert_int(CoreActivation.dangerous_mismatches).is_equal(0)
+
+
+## The cast door (switch ON) leaves a casting Surprise bearer on the table (`cast_chain_clear`) until task 3.5: the burst's throws
+## would open the core's call before the cast leg, which `drive` would then close before the casts. Control: the same bearer holding
+## without a cast is taken. RED: the predicate goes by primitive alone (Surprise Attack's is Infiltrate) -> the caster is taken.
+@warning_ignore('unused_parameter')
+func test_the_cast_door_leaves_a_casting_surprise_bearer_on_the_table(timeout := 300000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
+	CoreActivation._cast_env = 1
+	var att := _unit(2, "Att", -2.0, ["Surprise Attack(2)"])
+	var plain := _unit(2, "Plain", -6.0, [])
+	var foe := _unit(1, "Def", 2.0, [])
+	var cast := {"caster": att, "caster_unit": att, "name": "Spell", "targets": [foe]}
+	var held: Dictionary = await SoloHarness.ai_core_activation(_main, att, {"action": AiDecision.Action.HOLD, "moved": false},
+		CoreActivation.capture(_main, true), null, [], false)
+	var casting: Dictionary = await SoloHarness.ai_core_activation(_main, att,
+		{"action": AiDecision.Action.HOLD, "moved": false, "casts": [cast]}, CoreActivation.capture(_main, true), null, [], false)
+	CoreActivation._cast_env = -1
+	var clear := [CoreActivation.cast_chain_clear(plain), CoreActivation.cast_chain_clear(att)]
+	await _free([att, plain, foe])
+	assert_array(clear).is_equal([true, false])
+	assert_bool(bool(held["takes"]) and (held["start"] as Dictionary).has("core_surprise")) \
+		.override_failure_message("the control: the holding bearer is taken").is_true()
+	assert_bool(bool(casting["takes"]) or (casting["start"] as Dictionary).has("core_surprise")) \
+		.override_failure_message("the cast door took a casting Surprise bearer").is_false()
 
 
 ## A bearer with no target in reach of its guns still owes the burst: the core call is made for it alone (no volley). RED: drop

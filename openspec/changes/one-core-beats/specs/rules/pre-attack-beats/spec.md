@@ -28,7 +28,8 @@ table SHALL resolve the unit's beats as before.
 ### Requirement: The Surprise Attack burst fires at the activation start in the rules core
 When the rules core takes an AI unit's activation, the unit's Surprise Attack burst SHALL be fired by the core's call at
 the activation start, from where the models stood before they moved, once: the table SHALL NOT fire it too. When the
-core does not take the activation (a charge, a refused call), the table SHALL fire it once.
+core does not take the activation (a charge, a refused call), the table SHALL fire it once, also measured from where the
+models stood before they moved.
 
 #### Scenario: A bearer that moves into range
 - **WHEN** an AI Surprise Attack bearer starts its first activation more than 6" from every enemy and advances to within 6" of one

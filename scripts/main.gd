@@ -5246,8 +5246,10 @@ func _solo_ai_casts(unit: GameUnit, report: Dictionary, core_takes: bool) -> voi
 
 ## Whether the core takes this AI activation, decided before its first beat, and the activation start's Surprise Attack burst. D19 (a),
 ## EPOCH_67_MARKERS_BURSTS: "The first time this unit is activated…" fires at ACTIVATION START, before the move (the book's ambush
-## trigger, not an after-the-fact shot). A bearer the core takes leaves the burst to the core's one call (`core_surprise`), which
-## fires it from the board captured before the move; `_solo_pay_dangerous` pays it when that call is not made or refused.
+## trigger, not an after-the-fact shot). The body runs this with the models on their route start (`_solo_present_move_start`), so
+## the table's burst measures from there. A bearer the core takes leaves the burst to the core's one call (`core_surprise`), which
+## fires it from the board captured before the move; `_solo_pay_dangerous` pays it from the route start when that call is not made
+## or refused (`_solo_surprise_from_route_start`).
 func _solo_ai_activation_start(unit: GameUnit, report: Dictionary) -> bool:
 	var core_takes: bool = CoreActivation.takes_ai_activation(self, unit, report)
 	report["table_paid"] = not core_takes   # D-PAR3 15b: the table pays this activation's pre-volley part itself
@@ -5293,7 +5295,7 @@ func _solo_ai_core_call(unit: GameUnit, report: Dictionary, target: GameUnit, sh
 ## caster is never taken (`cast_chain_clear`), so held casts and a held Mend never meet.
 func _solo_pay_dangerous(unit: GameUnit, report: Dictionary) -> void:
 	if report.erase("core_surprise"):
-		await _solo_apply_surprise_attack(unit)
+		await _solo_surprise_from_route_start(unit)
 	var dice := int(report.get("core_dangerous", 0))
 	report.erase("core_dangerous")
 	if dice > 0:
@@ -5306,6 +5308,23 @@ func _solo_pay_dangerous(unit: GameUnit, report: Dictionary) -> void:
 	if report.erase("core_through") and not _solo_activation_unit_gone(unit):
 		await _solo_apply_strafing(unit)
 		await _solo_apply_crossing_attack(unit)
+
+
+## The Surprise Attack burst the core's call did not fire, paid after the glide: measured as the body's own burst is (D19 (a), the
+## activation start), with each moving model back on its route start (`_solo_present_move_start`); then the models stand where the
+## move left them again.
+func _solo_surprise_from_route_start(unit: GameUnit) -> void:
+	var paths: Array = solo_controller.last_move_paths if solo_controller != null else []
+	var at := {}
+	for entry in paths:
+		var model := (entry as Dictionary).get("model") as ModelInstance
+		if model != null and model.node != null and is_instance_valid(model.node):
+			at[model.node] = model.node.global_position
+	_solo_present_move_start(paths)
+	await _solo_apply_surprise_attack(unit)
+	for node in at:
+		if is_instance_valid(node):
+			(node as Node3D).global_position = at[node]
 
 
 ## Limited (once per game): a volley leaves out a weapon that already fired — the log names the book rule.

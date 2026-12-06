@@ -1391,12 +1391,14 @@ const CAST_BEAT_PRIMITIVES := ["Mend", "Breath Attack", "Utility Buff", "Mind Co
 	"Precision Target", "Precision Spotter", "Reckless Piercing", "Storm Attack", "Teleport"]
 
 
-## CC-13a: the cast predicate: no member of the unit's chain (the unit and its joined heroes) carries a `CAST_BEAT_PRIMITIVES` rule.
+## CC-13a: the cast predicate: no member of the unit's chain (the unit and its joined heroes) carries a `CAST_BEAT_PRIMITIVES` rule,
+## or Surprise Attack (its primitive is Infiltrate, so it goes by its name): the burst's throws open the core's call before the cast
+## leg, and `drive` would close that leg before the casts. A casting bearer stays on the table until task 3.5 of one-core-beats.
 static func cast_chain_clear(unit: GameUnit) -> bool:
-	if CoreSlice.carries(unit, CAST_BEAT_PRIMITIVES):
+	if CoreSlice.carries(unit, CAST_BEAT_PRIMITIVES) or unit.has_special_rule("Surprise Attack"):
 		return false
 	for hero in unit.get_attached_heroes():
-		if hero != null and CoreSlice.carries(hero, CAST_BEAT_PRIMITIVES):
+		if hero != null and (CoreSlice.carries(hero, CAST_BEAT_PRIMITIVES) or hero.has_special_rule("Surprise Attack")):
 			return false
 	return true
 
