@@ -92,6 +92,26 @@ static func lesson_paused(main: Node, on := true) -> void:
 	main._autosave_controller.set_lesson_paused(on)
 
 
+## The table's AutosaveController, for suites that drive its gate directly.
+static func autosave(main: Node) -> AutosaveController:
+	return main._autosave_controller
+
+
+## The guided tutorial flag; `false` keeps the deferred tutorial director from starting.
+static func tutorial_mode(main: Node, on: bool) -> void:
+	main._tutorial_mode = on
+
+
+## The guided tutorial's end, as the director's `tutorial_finished` signal runs it.
+static func tutorial_finished(main: Node, completed := true) -> void:
+	main._on_tutorial_finished(completed)
+
+
+## A file picked in the in-game Load dialog, as its `file_selected` signal runs it.
+static func load_file(main: Node, path: String) -> void:
+	await main._on_load_file_selected(path)
+
+
 ## One AI activation, as the solo loop runs it.
 static func activate_one_ai(main: Node) -> GameUnit:
 	return await main._solo_activate_one_ai()
