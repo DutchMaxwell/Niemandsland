@@ -180,7 +180,8 @@ class FakeClient:
 
 class LeaveStateRaceTest(unittest.TestCase):
     """The host acks leave_to_menu BEFORE it writes the state file that carries left_state, and that file is
-    replaced by remove + rename every 100 ms: a one-shot read right after the ack saw {} or a stale state
+    replaced every 100 ms (by remove + rename until #4230, by one atomic rename since): a one-shot read right
+    after the ack saw {} or a stale state
     ("leave: load after leaving returned None", PR 2763, and the guest twin "guest notice after inf s")."""
 
     GOOD = {"left": True, "load_gate": 7, "relay_connected": False, "mp_peer_relay": False}

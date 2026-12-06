@@ -32,10 +32,11 @@ surface, so the whole board is a handful of draw calls. `scripts/boardgen_dress_
   `StandardMaterial3D` in the entry's tone - never null;
 - a plain entry (`colour`) is a `StandardMaterial3D` with colour, roughness, metallic and
   optional emission;
-- the vegetation entry (`shader: "veg"`, `ct_veg`) uses `shaders/ruintown_dress_veg.gdshader` in
-  two variants, `ct_veg` (modelled plants) and `ct_veg_card` (alpha-tested card tufts from the
-  `grass_cards` atlas); a card module names its surface `ct_veg_card`
-  (`BoardgenDressKit.surface_name`) because the two variants cannot share a surface.
+- the vegetation entry `ct_veg` (`shader: "veg_solid"`, modelled plants,
+  `shaders/ruintown_dress_veg_solid.gdshader`) has a `card` variant (`shader: "veg_card"`,
+  alpha-tested card tufts from the `grass_cards` atlas, `shaders/ruintown_dress_veg_card.gdshader`);
+  both share `shaders/ruintown_dress_veg.gdshaderinc`; a card module names its surface
+  `ct_veg_card` (`BoardgenDressKit.surface_name`) because the two variants cannot share a surface.
 
 **World vs mesh UV.** Each textured entry chooses its projection with `uv`:
 
