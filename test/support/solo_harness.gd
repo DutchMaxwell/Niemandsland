@@ -143,6 +143,39 @@ static func activate_one_ai(main: Node) -> GameUnit:
 	return await main._solo_activate_one_ai()
 
 
+## The AI body's own seams for one activation whose move the test made (`last_move_paths`):
+## `h` (the board captured before the move) is the body's board, then the activation start
+## (`_solo_ai_activation_start`: whether the core takes it, and the Surprise Attack burst) and,
+## with `call`, the core's one call at `target` (null = no volley); the board is released.
+## The models stand where the body puts them: on their route start at the activation start
+## (`_solo_present_move_start`), on their route end (the glide) for the call.
+## Returns `takes` and the report as the start left it (`start`), before the call spends keys.
+static func ai_core_activation(
+	main: Node,
+	unit: GameUnit,
+	report: Dictionary,
+	h: int,
+	target: GameUnit,
+	shots: Array,
+	call := true
+) -> Dictionary:
+	main._solo_core_ai_h = h
+	var paths: Array = main.solo_controller.last_move_paths
+	main._solo_present_move_start(paths)
+	var takes: bool = await main._solo_ai_activation_start(unit, report)
+	var start := report.duplicate()
+	for p in paths:
+		var node: Node3D = (p["model"] as ModelInstance).node
+		var end: Vector3 = (p["path"] as Array)[-1]
+		node.global_position = Vector3(end.x, node.global_position.y, end.z)
+	if call:
+		await main._solo_ai_core_call(unit, report, target, shots)
+	if int(main._solo_core_ai_h) != 0:
+		main.solo_controller._core_node_ready().release(int(main._solo_core_ai_h))
+	main._solo_core_ai_h = 0
+	return {"takes": takes, "start": start}
+
+
 ## One AI volley through the core, as the solo loop runs it: capture the AI activation's core
 ## handle, run the AI shooting body for `report`, then release the handle.
 static func ai_shoot_through_core(main: Node, report: Dictionary) -> void:
