@@ -155,7 +155,7 @@ static func _draw(main) -> void:
 ## #3862 (O-FT-1): the core's `rules::command_limit` over an imported list (`NmlCore.command_limit`): "" when the list's
 ## book accepts its command upgrades, else one warning line naming the second unit and its upgrade (AoF: Skirmish p.13: one
 ## model per army with each command upgrade). A warning, never a refusal: the book calls force organisation optional. A
-## unit's labels are its rules and upgrades, each once. Without the extension nothing is checked (the core is optional).
+## unit's labels are its rules and upgrades, each once.
 static func limit_warning(army: OPRApiClient.OPRArmy, core: Object = null) -> String:
 	var units: Array = []
 	for u in army.units:

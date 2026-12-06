@@ -3910,7 +3910,7 @@ func _solo_apply_mission_if_chosen() -> void:
 
 
 ## GEN-20: the mission's fixed markers (table-centred inches) from the core's one placement, which moves a marker off
-## the solid cells of the generated board on the table; the catalog's GDScript copy without the core.
+## the solid cells of the generated board on the table.
 func mission_markers(mission: Dictionary, style: Dictionary) -> Array:
 	var w: float = table.table_size.x * 12.0
 	var d: float = table.table_size.y * 12.0

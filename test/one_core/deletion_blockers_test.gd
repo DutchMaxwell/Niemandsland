@@ -167,7 +167,7 @@ func test_the_checker_names_a_blocker_whose_fact_is_gone() -> void:
 ## one-core-deploy/roll-off: no table code draws roll-off dice. The three roll-offs (the deployment roll-off of solo,
 ## hotseat and online, the arena's `SoloController.roll_off`, the objective layout's) ask the rules core through
 ## `DeploymentRollOff.core_roll`, which has no absent-core branch; only a test's scripted roller still feeds `roll_off`.
-## RED: put a `randi_range(1, 6)` back into any of the three, drop its `core_roll(` call, or give `core_roll` a fallback.
+## RED: put a `randi_range(1, 6)` back into any of the three, drop its `core_roll(` call, or give `roll`/`core_roll` a fallback.
 func test_no_table_code_draws_roll_off_dice() -> void:
 	for site: Array in [["res://scripts/deployment_roll_off.gd", "static func roll("],
 			["res://scripts/solo/solo_controller.gd", "func roll_off("],
@@ -176,15 +176,18 @@ func test_no_table_code_draws_roll_off_dice() -> void:
 		assert_str(body).override_failure_message("%s not found in %s" % [site[1], site[0]]).is_not_empty()
 		assert_bool(body.contains("randi_range(")).override_failure_message("%s draws its own dice" % site[1]).is_false()
 		assert_bool(body.contains("core_roll(")).override_failure_message("%s does not ask the core" % site[1]).is_true()
+	assert_bool(_span(_source("res://scripts/deployment_roll_off.gd"), "static func roll(").contains("is_empty()")) \
+		.override_failure_message("DeploymentRollOff.roll keeps an empty-pairs fallback").is_false()
 	var helper := _span(_source("res://scripts/deployment_roll_off.gd"), "static func core_roll(")
 	assert_bool(helper.contains("randi_range(")).override_failure_message("core_roll draws its own dice").is_false()
-	assert_bool(helper.contains("class_exists(")).override_failure_message("core_roll keeps an absent-core branch").is_false()
+	assert_bool(helper.contains("class_exists(") or helper.contains("== null")) \
+		.override_failure_message("core_roll keeps an absent-core branch").is_false()
 	assert_bool(helper.contains(".call(\"roll_off\", rng.state)")).override_failure_message("core_roll does not ask the core").is_true()
 
 
 ## one-core-deploy: the deployment family keeps no absent-core fallback (the core is mandatory at runtime): the mission
 ## markers, the objective doctrine, the command and aura picks ask the core and nothing else.
-## RED: put a `class_exists("NmlCore")` branch back into any of these.
+## RED: put a `class_exists("NmlCore")` branch or a post-instantiate `core == null` / `core != null` guard back into any of these.
 func test_the_deployment_family_keeps_no_absent_core_fallback() -> void:
 	for site: Array in [["res://scripts/main.gd", "func mission_markers("],
 			["res://scripts/solo/objective_layout.gd", "static func _doctrine_choice("],
@@ -196,6 +199,11 @@ func test_the_deployment_family_keeps_no_absent_core_fallback() -> void:
 		assert_str(body).override_failure_message("%s not found in %s" % [site[1], site[0]]).is_not_empty()
 		assert_bool(body.contains("class_exists(\"NmlCore\")")).override_failure_message(
 			"%s keeps an absent-core fallback" % site[1]).is_false()
+		var at := body.find("ClassDB.instantiate(\"NmlCore\")")
+		assert_int(at).override_failure_message("%s does not instantiate NmlCore" % site[1]).is_greater_equal(0)
+		var after := body.substr(at)
+		assert_bool(after.contains("core == null") or after.contains("core != null")).override_failure_message(
+			"%s checks core for null after instantiate" % site[1]).is_false()
 
 
 func test_the_target_side_of_the_non_opr_clause_is_gone() -> void:

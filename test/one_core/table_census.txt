@@ -76,19 +76,19 @@ melee_charge TOTAL 1024 19
 planner scripts/solo/ai_planner.gd 1764 7
 planner scripts/solo/ai_position.gd 400 1
 planner scripts/solo/ai_spell.gd 633 4
-planner scripts/solo/battle_sim.gd 2703 24
-planner TOTAL 5500 36
+planner scripts/solo/battle_sim.gd 2699 24
+planner TOTAL 5496 36
 planner_shared scripts/solo/ai_combat_math.gd 649 8
 planner_shared scripts/solo/ai_ev.gd 1333 11
 planner_shared TOTAL 1982 19
-planner_tag erlkoenig 58 737
+planner_tag erlkoenig 58 734
 planner_tag gd_search 87 2238
 planner_tag live_helper 16 184
 planner_tag table_dead 19 99
 planner_tag table_live 69 1234
 planner_tag tools_only 10 94
 planner_tag tree 27 536
-planner_tag TOTAL 286 5122
+planner_tag TOTAL 286 5119
 owner activation_start reanim_begin_activation 1 one-core-reanimation/3.1
 owner activation_start reanim_controller_helpers 7 one-core-reanimation/3.2
 owner activation_start reanim_landing 2 one-core-reanimation/3.1
@@ -120,4 +120,4 @@ owner hit_save_shared spells 5 H-45
 owner hit_save_shared table_internal 3 H-46
 owner hit_save_shared trap 2 H-42
 owner hit_save_shared TOTAL 43 -
-TABLE LINES LEFT: 11386
+TABLE LINES LEFT: 11382

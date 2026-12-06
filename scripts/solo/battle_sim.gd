@@ -2024,8 +2024,7 @@ static func _carries_command(u: GameUnit) -> bool:
 
 ## Ruling D16, CMD-ROUNDTRIP step CR3: at game start each AoF: Skirmish command-group unit without picks gets the core's
 ## default (`NmlCore.default_command_picks`, the two nearest living friendly units) in `unit_properties["command_picks"]`.
-## Returns one battle-log line per such unit. The rule lives in the core only: without the extension no unit gets picks
-## and its line says so. `core` is for the tests; null builds one when a unit needs it.
+## Returns one battle-log line per such unit. `core` is for the tests; null builds one when a unit needs it.
 static func default_command_picks(army: OPRArmyManager, core: Object = null) -> Array[String]:
 	var lines: Array[String] = []
 	var others: Array = []

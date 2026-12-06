@@ -28,8 +28,6 @@ func _init(send: Callable, is_host: Callable, apply: Callable) -> void:
 ## Returns {"a": first player's die, "b": second player's die, "ties": the tied pairs rolled before}.
 static func roll(rng: RandomNumberGenerator) -> Dictionary:
 	var pairs: Array = core_roll(rng)["attempts"]
-	if pairs.is_empty():
-		return {"a": 2, "b": 1, "ties": []}   # no core, no dice: player 1 opens, as the core's own fallback does
 	var last: Array = pairs.back()
 	return {"a": last[0], "b": last[1], "ties": pairs.slice(0, pairs.size() - 1)}
 
