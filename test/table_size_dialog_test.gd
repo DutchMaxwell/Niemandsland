@@ -23,7 +23,7 @@ func after_test() -> void:
 		FileAccess.open(RulesAutomation.MENU_CFG, FileAccess.WRITE).store_buffer(_menu_cfg_bytes)
 	else:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(RulesAutomation.MENU_CFG))
-## MS-09: the remembered Online card locks the rules pick to Manual; switching back to a local or Solo card must
+## The remembered Online card locks the rules pick to Manual; switching back to a local or Solo card must
 ## restore the remembered pick (red on main: it stayed Manual, and the menu then remembered Manual for good).
 func test_leaving_the_online_card_restores_the_remembered_rules_pick() -> void:
 	_menu_cfg_had = FileAccess.file_exists(RulesAutomation.MENU_CFG)
