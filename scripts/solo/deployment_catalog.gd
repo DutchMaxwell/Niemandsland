@@ -139,6 +139,12 @@ static func zone_test(id: String, player: int, board_in: Vector2 = DEFAULT_BOARD
 		return in_zone(style, player, p_m / IN2M)
 
 
+## One player's catalog zone elements (polygons and/or disc objects in table inches) for the rules core.
+static func zone_shapes(id: String, player: int, board_in: Vector2 = DEFAULT_BOARD_IN) -> Array:
+	var polys: Variant = (get_style(id, board_in).get("zones", {}) as Dictionary).get(str(player))
+	return polys if polys is Array else []
+
+
 ## `player`'s zone as polygons in centered table inches, a disc approximated by `segments` points —
 ## what the overlay draws (the exact disc test stays in `in_zone`).
 static func zone_polygons(style: Dictionary, player: int, segments: int = 48) -> Array:

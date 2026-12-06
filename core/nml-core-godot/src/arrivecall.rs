@@ -1,0 +1,105 @@
+//! Marshalling for `NmlCore.arrive_one` and `NmlCore.deploy_zone_contains`: converts the live
+//! table's arrival query into `nml_core::deployment::arrive_one_plan` inputs and returns the chosen
+//! centre, per-model landing positions, footprint radius, and beacon index.
+use crate::{mvcall, plain};
+use godot::prelude::*;
+use nml_core::acts::CURRENT_RULES_EPOCH;
+use nml_core::deployment::{
+    arrive_one_plan, deploy_footprint_radius, zones_contain, ArrivalBeacon, ArrivalEnemy,
+    ArrivalZone, Occupied, Rect, AMBUSH_BEACON_RADIUS_IN, PROBE_RADIUS_M,
+};
+use nml_core::objectives::zones_of_list;
+use nml_core::terrain::Terrain;
+
+fn dnum(d: &VarDictionary, k: &str, def: f64) -> f64 { d.get(k).map_or(def, |v| plain::num(&v)) }
+fn dint(d: &VarDictionary, k: &str, def: i64) -> i64 { d.get(k).map_or(def, |v| plain::int(&v)) }
+fn darr(d: &VarDictionary, k: &str) -> VarArray { d.get(k).map_or_else(VarArray::new, |v| plain::any_array(&v)) }
+
+fn point2(v: &Variant) -> Option<(f64, f64)> {
+    if let Ok(p) = v.try_to::<Vector2>() { return Some((f64::from(p.x), f64::from(p.y))); }
+    let a = plain::any_array(v);
+    (a.len() >= 2).then(|| (plain::num(&a.at(0)), plain::num(&a.at(1))))
+}
+
+fn rect_of(v: &Variant) -> Result<Rect, String> {
+    if let Ok(r) = v.try_to::<Rect2>() {
+        return Ok(Rect::new(f64::from(r.position.x), f64::from(r.position.y), f64::from(r.size.x), f64::from(r.size.y)));
+    }
+    let a = plain::any_array(v);
+    if a.len() >= 4 {
+        return Ok(Rect::new(plain::num(&a.at(0)), plain::num(&a.at(1)), plain::num(&a.at(2)), plain::num(&a.at(3))));
+    }
+    Err("zone must be a Rect2 or [x, y, w, h]".to_string())
+}
+
+fn zone_of(q: &VarDictionary) -> Result<ArrivalZone, String> {
+    let rect = rect_of(&q.get("zone").ok_or_else(|| "missing zone".to_string())?)?;
+    match q.get("zone_kind").map(|v| plain::text(&v)).unwrap_or_default().as_str() {
+        "" | "rect" => Ok(ArrivalZone::Rect(rect)),
+        "edge_strip" => Ok(ArrivalZone::EdgeStrip { table: rect, band_m: dnum(q, "band_m", 0.0) }),
+        "circle" => Ok(ArrivalZone::Circle {
+            center: q.get("center").and_then(|v| point2(&v)).ok_or_else(|| "circle zone requires center".to_string())?,
+            radius_m: dnum(q, "radius_m", 0.0), table: rect,
+        }),
+        other => Err(format!("unknown zone_kind {other:?}")),
+    }
+}
+
+fn terrain_from_query(q: &VarDictionary) -> Result<Terrain, String> {
+    let Some(v) = q.get("terrain").filter(|v| v.get_type() != VariantType::NIL) else { return Ok(Terrain::absent()); };
+    let d = v.try_to::<VarDictionary>().map_err(|_| "terrain must be a Dictionary or null".to_string())?;
+    let mut t = Terrain::build(&plain::terrain_of(&d));
+    t.block_containers(PROBE_RADIUS_M);
+    Ok(t)
+}
+
+pub fn arrive_one(q: &VarDictionary) -> Result<VarDictionary, String> {
+    let zone = zone_of(q)?;
+    let shape = q.get("shape").filter(|v| v.get_type() != VariantType::NIL).map(|v| zones_of_list(&mvcall::flat(&v))).filter(|z| !z.is_empty());
+    let objectives: Vec<(f64, f64)> = darr(q, "objectives").iter_shared().filter_map(|v| point2(&v)).collect();
+    let mut occupied: Vec<Occupied> = darr(q, "occupied").iter_shared().filter_map(|v| v.try_to::<VarDictionary>().ok())
+        .filter_map(|d| Some(Occupied { pos: point2(&d.get("pos")?)?, radius: dnum(&d, "radius", 0.0) })).collect();
+    let enemies: Vec<ArrivalEnemy> = darr(q, "enemies").iter_shared().filter_map(|v| {
+        if let Ok(d) = v.try_to::<VarDictionary>() {
+            Some(ArrivalEnemy { pos: point2(&d.get("pos")?)?, min_dist_m: dnum(&d, "min_dist_m", 0.0), pad_m: dnum(&d, "pad_m", 0.0) })
+        } else {
+            Some(ArrivalEnemy { pos: point2(&v)?, min_dist_m: 0.0, pad_m: 0.0 })
+        }
+    }).collect();
+    let def_beacon_m = AMBUSH_BEACON_RADIUS_IN * nml_core::IN2M;
+    let beacons: Vec<ArrivalBeacon> = darr(q, "beacons").iter_shared().filter_map(|v| v.try_to::<VarDictionary>().ok())
+        .filter_map(|d| Some(ArrivalBeacon { pos: point2(&d.get("pos")?)?, radius_m: dnum(&d, "radius_m", def_beacon_m) })).collect();
+    let board = terrain_from_query(q)?;
+    let (own_ring_m, min_from_marker_m) = (dnum(q, "own_ring_m", 0.0), dnum(q, "min_from_marker_m", 0.0));
+    let model_count = usize::try_from(dint(q, "model_count", 0)).unwrap_or(0);
+    let base_r = dnum(q, "base_r", 0.0);
+    let (flying, regiment) = (q.get("flying").is_some_and(|v| plain::flag(&v)), q.get("regiment").is_some_and(|v| plain::flag(&v)));
+    let system = q.get("system").map(|v| plain::text(&v)).unwrap_or_default();
+    let rules_epoch = u32::try_from(dint(q, "rules_epoch", i64::from(CURRENT_RULES_EPOCH))).unwrap_or(CURRENT_RULES_EPOCH);
+
+    let mut out = VarDictionary::new();
+    match arrive_one_plan(&zone, shape.as_deref(), &objectives, &mut occupied, &enemies, &beacons, own_ring_m,
+        min_from_marker_m, &board, model_count, base_r, flying, regiment, &system, rules_epoch) {
+        Some(plan) => {
+            out.set("placed", true);
+            out.set("spot", Vector2::new(plan.spot.0 as f32, plan.spot.1 as f32));
+            let positions: PackedVector2Array = plan.positions.iter().map(|&(x, z)| Vector2::new(x as f32, z as f32)).collect();
+            out.set("positions", &positions);
+            out.set("radius", plan.radius);
+            out.set("beacon_index", plan.beacon_index.map_or(-1_i64, |i| i as i64));
+        }
+        None => {
+            out.set("placed", false);
+            out.set("spot", Vector2::new(f32::INFINITY, f32::INFINITY));
+            out.set("positions", &PackedVector2Array::new());
+            out.set("radius", deploy_footprint_radius(model_count, base_r));
+            out.set("beacon_index", -1_i64);
+        }
+    }
+    Ok(out)
+}
+
+pub fn zone_contains(zones_json: &str, point_m: Vector2) -> bool {
+    let val: serde_json::Value = serde_json::from_str(zones_json).unwrap_or_default();
+    zones_contain(&zones_of_list(&val), (f64::from(point_m.x), f64::from(point_m.y)))
+}

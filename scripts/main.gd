@@ -4499,7 +4499,7 @@ func _solo_mission_reserve_rolls(round_number: int) -> void:
 			_log_rule_event(BattleLog.Category.GENERAL, "Reserve roll: %s rolls %d (needs %d+) — %s" % [
 				(e["unit"] as GameUnit).get_name(), int(e["roll"]), on,
 				"arrives this round" if bool(e["arrives"]) else "stays off the table"], slot == solo_controller.ai_slot)
-	solo_controller.mission_arrival_set(DeploymentCatalog.zone_test(str(cfg.get("zone", "anywhere")), 1, _deploy_board_in()),
+	solo_controller.mission_arrival_set(DeploymentCatalog.zone_shapes(str(cfg.get("zone", "anywhere")), 1, _deploy_board_in()),
 		(cfg.get("gates", {}) as Dictionary))
 
 
@@ -4512,7 +4512,7 @@ func _solo_reserve_arrival_violation(placed: Array) -> String:
 		if cfg.is_empty() or gu == null or not bool(gu.unit_properties.get("mission_reserve", false)):
 			continue
 		var c := solo_controller.unit_centre(gu)
-		if not DeploymentCatalog.in_zone(DeploymentCatalog.get_style(str(cfg.get("zone", "anywhere")), _deploy_board_in()), 1, Vector2(c.x, c.z) / 0.0254):
+		if not SoloController.point_in_deploy_zone(DeploymentCatalog.zone_shapes(str(cfg.get("zone", "anywhere")), 1, _deploy_board_in()), Vector2(c.x, c.z)):
 			return "%s must arrive inside the marked zone — move it, then ✓" % gu.get_name()
 		var models: Array = []
 		for m in gu.get_alive_models():
@@ -16219,7 +16219,7 @@ func _solo_round_start_recovery_rule(gu: GameUnit) -> String:
 ## silent "Keep waiting", which is why the prompt "never fired" in test game 2). B8: every placement
 ## searches around ALL standing bases (both sides), so a reserve can no longer land on its own army.
 func _solo_alternate_ambush_arrivals(round_number: int) -> void:
-	if solo_controller == null or table == null or opr_army_manager == null:
+	if solo_controller == null or table == null or opr_army_manager == null or not _turn_is_host():
 		return
 	await _solo_mission_reserve_rolls(round_number)   # D8a: a roles mission's reserve dice; no-op otherwise
 	var human_is_ai: bool = solo_ai_slots.has(solo_controller.human_slot)
