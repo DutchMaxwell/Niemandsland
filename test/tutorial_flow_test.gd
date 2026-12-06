@@ -151,7 +151,7 @@ func test_w7_movement_wave_steps_and_gating_events() -> void:
 	assert_bool(flow.finished).is_true()
 
 
-## DT-04: the table size and the biome are picked only in the table setup; no in-game control resizes the table or
+## The table size and the biome are picked only in the table setup; no in-game control resizes the table or
 ## swaps its biome, so a step gated on TABLE_RESIZED or BIOME_CHANGED never advances (red before: T-09a had both).
 func test_no_step_waits_on_a_table_resize_or_biome_change() -> void:
 	var stuck: Array[String] = []
