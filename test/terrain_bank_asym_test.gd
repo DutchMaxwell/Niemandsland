@@ -49,10 +49,10 @@ func test_generate_asymmetric_differs_and_breaks_point_symmetry() -> void:
 	assert_bool(broken).is_true()
 
 
-func test_default_dump_matches_shipped_bank_and_asym_dump_is_flagged() -> void:
+func test_default_dump_matches_shipped_bank_and_asym_dump_is_flagged(
+		do_skip := not FileAccess.file_exists(BANK.replace("~", OS.get_environment("HOME")).path_join("board_21.json")),
+		skip_reason := "the shipped terrain bank (BANK) is machine-local; CI has no copy") -> void:
 	var bank := BANK.replace("~", OS.get_environment("HOME"))
-	if not FileAccess.file_exists(bank.path_join("board_21.json")):
-		return   # skipped: shipped bank absent on this machine
 	var out := _tmp_dir("default")
 	assert_int(_dump(out, "21\n22\n23\n", 1)).is_equal(0)
 	for n in [21, 22, 23]:

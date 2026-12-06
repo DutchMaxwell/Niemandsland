@@ -66,9 +66,7 @@ func test_the_manifest_gives_eleven_named_materials() -> void:
 	_check_eleven(META, 5.5)   # the nominal numbers of the frozen copy above
 
 
-func test_the_bundled_manifest_gives_thirteen_named_materials_once_it_is_on_main() -> void:
-	if not FileAccess.file_exists(BUNDLED):
-		return   # a checkout without the bundled manifest still runs the frozen copy above
+func test_the_bundled_manifest_gives_fourteen_named_materials() -> void:
 	# thirteen manifest materials make FOURTEEN surface materials: ct_veg is one entry with a card variant (ct_veg on the solid vegetation shader, ct_veg_card on the card one).
 	# PINNED to the current stone scale (ct_stone_big 3.6 in, ct_stone 3.0 in, ct_stone_fine 2.25 in): a later drift of the manifest goes red here.
 	_check_eleven(JSON.parse_string(FileAccess.get_file_as_string(BUNDLED)), 3.6, 14, TEXTURED + ["ct_stone_fine", "ct_veg", "ct_veg_card"], 2.25)
@@ -185,8 +183,6 @@ func test_each_veg_shader_declares_exactly_the_uniforms_the_script_sets_and_keep
 ## tower caps and slits read as black rectangles). Dark, not a hole: no plain non-metal material of the bundled manifest is below 0.1 in every channel
 ## (measured at the play distance: glass at 0.06 still rendered at luma 2, at 0.12 / 0.132 / 0.15 at luma 15).
 func test_no_plain_material_is_black() -> void:
-	if not FileAccess.file_exists(BUNDLED):
-		return
 	var mats: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(BUNDLED))["materials"]
 	for name: String in mats:
 		var m: Dictionary = mats[name]
@@ -199,8 +195,6 @@ func test_no_plain_material_is_black() -> void:
 ## Look review 25.11. (lane DRESS-P): the ct_matte modules (litter, sacks, crates, the fountain's leaves) paint their tones as vertex colours; a plain
 ## material that ignores them draws every one of them pure white (the litter read as snow). The bundled ct_matte uses them; an entry without the key does not.
 func test_ct_matte_takes_the_modules_vertex_colours_and_other_plain_materials_do_not() -> void:
-	if not FileAccess.file_exists(BUNDLED):
-		return
 	var mats := BoardgenDressMaterials.make(JSON.parse_string(FileAccess.get_file_as_string(BUNDLED)), null)
 	assert_bool((mats["ct_matte"] as StandardMaterial3D).vertex_color_use_as_albedo).override_failure_message("ct_matte ignores the modules' vertex colours: they draw white").is_true()
 	assert_bool((BoardgenDressMaterials.make(META, null)["ct_clay"] as StandardMaterial3D).vertex_color_use_as_albedo).is_false()

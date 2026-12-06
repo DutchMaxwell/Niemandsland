@@ -3,7 +3,7 @@ extends GdUnitTestSuite
 ## procedural surface otherwise. The headless run has a dummy renderer, so the shader is pinned by source and the binding by the library's own cache state.
 
 const SHADER := "res://shaders/ruintown_board.gdshader"
-## The assets lane's staged folder, when a machine has one: NML_RUINTOWN_DEV_LIB=<path to the staged surface library>. Unset: the staged-library test below returns early.
+## The assets lane's staged folder, when a machine has one: NML_RUINTOWN_DEV_LIB=<path to the staged surface library>. Unset: the staged-library test below is skipped.
 const DEV_LIB_ENV := "NML_RUINTOWN_DEV_LIB"
 
 
@@ -41,10 +41,13 @@ func test_the_shader_reads_the_four_sets_with_a_procedural_fallback_and_the_mean
 	assert_int(seen).is_equal(4)
 
 
-func test_the_staged_dev_library_binds_all_four_sets_when_the_renderer_can_load_them() -> void:
+func test_the_staged_dev_library_binds_all_four_sets_when_the_renderer_can_load_them(
+		do_skip := OS.get_environment("NML_RUINTOWN_DEV_LIB").is_empty(),
+		skip_reason := "NML_RUINTOWN_DEV_LIB names the assets lane's staged library (machine-local; CI pins the shader by source above)") -> void:
 	var dev_lib := OS.get_environment(DEV_LIB_ENV)
-	if dev_lib == "" or not DirAccess.dir_exists_absolute(dev_lib):
-		return   # the assets lane's staged folder is not on this machine
+	assert_bool(DirAccess.dir_exists_absolute(dev_lib)).override_failure_message("%s=%s is not a folder" % [DEV_LIB_ENV, dev_lib]).is_true()
+	if is_failure():
+		return
 	OS.set_environment("NML_RUINTOWN_LIB_DIR", dev_lib)
 	var lib: TiefwerkLibrary = auto_free(TiefwerkLibrary.new(BoardgenTheme.TOWN_LIBRARY))
 	OS.unset_environment("NML_RUINTOWN_LIB_DIR")
