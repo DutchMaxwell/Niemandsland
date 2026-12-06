@@ -8,14 +8,14 @@ extends RefCounted
 ##   mode "deny":  a unit is taken when no rule it carries is listed (the groups are the deny-list; allow by default).
 ## In both modes a rule the registry has no primitive for (unknown name, unautomated entry) is refused, and a shooter with no
 ## OPR profile never passes (a target needs none: `as_target`). C-19: the slice the AI door reads is the measured deny-list
-## (DENY_PATH, mode "deny") unless `NML_CORE_SLICE=allow` (or `plain`) asks for the old shipped allow file (PATH: mode "allow"
-## with one group, the move-through rules), the way back for one release. The HUMAN door (`*_human` below) is not switched
+## (DENY_PATH, mode "deny") unless `NML_CORE_SLICE=allow` (or `plain`) asks for the narrower shipped allow file (PATH: mode
+## "allow" with one group, the move-through rules): fewer units, so more volleys are held. The HUMAN door (`*_human` below) is not switched
 ## by C-19 (the gate measured the AI door): it reads PATH until DS-109, or the live slice when the env or a test seam names one.
 ## Melee is not part of it: the human door's Charge selector stays refused in `human_shoot`.
 ## Each group is `{"primitives": [...], "step": "<step id>", "golden": "<fixture>", "parity": "<scenario>"}`.
 
 const PATH := "res://assets/solo/core_slice_allow.json"
-## C-19: the measured deny-list (mode "deny"), the AI door's slice unless env NML_CORE_SLICE=allow|plain picks PATH (the way back).
+## C-19: the measured deny-list (mode "deny"), the AI door's slice unless env NML_CORE_SLICE=allow|plain picks the narrower PATH.
 const DENY_PATH := "res://assets/solo/core_slice_deny.json"
 ## DLINES2/3: the deny file's primitive-less groups that switch a refusal PREDICATE on (a refusal that is no rule name). A slice file without
 ## the group (a test's own, the dice-only pin for the line-only one) refuses nothing of the kind.
@@ -95,8 +95,8 @@ static func config() -> Dictionary:
 	return _loaded
 
 
-## C-19: env NML_CORE_SLICE=allow (or plain) is the way back to the shipped allow file. Unset, `deny` or any other value:
-## the deny-list, the default (read with the slice, cached with it).
+## C-19: env NML_CORE_SLICE=allow (or plain) reads the narrower shipped allow file (fewer units, so more volleys are held).
+## Unset, `deny` or any other value: the deny-list, the default (read with the slice, cached with it).
 static func allow_switched() -> bool:
 	var raw := OS.get_environment("NML_CORE_SLICE").to_lower()
 	return raw == "allow" or raw == "plain"
