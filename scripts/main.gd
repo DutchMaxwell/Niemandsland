@@ -1145,7 +1145,6 @@ func _solo_activate_one_ai() -> GameUnit:
 	if _solo_core_ai_h != 0:   # one-core P3 step 42: the body's capture, released on every path of the body
 		solo_controller._core_node_ready().release(_solo_core_ai_h)
 		_solo_core_ai_h = 0
-	CoreShadow.flush(self)   # C-19 s2: a held compare of a body that returned early
 	CoreShadow.release(self)   # C-3: the shadow board and its tap end with the body too
 	save_manager.note_activation_end()   # P4.0-7 (D5): a save after the AI activation is an ordinary one
 	if done != null and solo_activation_done.is_valid():
@@ -1311,7 +1310,6 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	# One core P4.D-19: a plain Hold/Advance's Dangerous test (and the end morale from its wounds) is the core's: the ONE
 	# core call (`_run_ai_shooting`, or the attack block below for a unit that cannot shoot) pays it. The table rolls it
 	# here only when the core does not take the activation, or later, in front of its own volley, when the core refuses.
-	CoreShadow.note_placed(self, unit, report)   # C-4: the shadow replay's placement, before any table die of the activation
 	var core_takes: bool = CoreActivation.takes_ai_activation(self, unit, report)
 	report["table_paid"] = not core_takes   # D-PAR3 15b: the table pays this activation's pre-volley part itself
 	var core_dangerous: bool = dangerous_dice > 0 and core_takes
@@ -1413,7 +1411,6 @@ func _solo_activate_one_ai_body() -> GameUnit:
 			"Dangerous terrain")
 	if unit != null and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
 		await _solo_try_precision_spot(unit)   # wave B: once per activation
-	CoreShadow.flush(self)   # C-19 s2: the shadow compare, after the last die the core's one call also rolls
 	# Ambush Re-Deployment fires "when a unit ... ENDS its activation" — the very last beat, after
 	# every attack and follow-up step, so the unit leaves with everything it did already resolved.
 	if unit != null and not unit.is_destroyed():
