@@ -253,6 +253,9 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
   back twice.
 - **Online: a returning Reinforcement copy is placed by its owner.**
 - **Online co-op: the AI keeps answering after round one on both machines.**
+- **Solo: pressing Start Deployment again during deployment or mid-battle no longer resets the
+  mission score, the captured markers or the roll-off.** Mid-battle the press now says the battle
+  is running; during deployment it is ignored, so the Attack & Defend roles stay as rolled.
 - **Solo: a squad inside its transport keeps its turn.** The AI no longer takes all its
   activations in a row.
 - **Solo: Delayed Action counts a squad inside a transport as a unit still to activate.**

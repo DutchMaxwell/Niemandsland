@@ -3909,10 +3909,18 @@ func _on_solo_deploy_pressed() -> void:
 	if solo_ai_slots.is_empty():
 		_solo_show_toast("Guided deployment plays against NACHTMAHR — tick an army as AI, or deploy freely by dragging from the trays")
 		return
+	# Both guards run BEFORE the mission is applied: applying it again zeroes the mission VP, returns
+	# captured markers to neutral and wipes the Attack & Defend roles.
+	if int(opr_army_manager.game_phase) != OPRArmyManager.GamePhase.DEPLOYMENT:
+		_solo_show_toast("Deployment is over: the battle is running")
+		return
 	_ensure_solo_controller()
 	var w: float = table.table_size.x * 0.3048
 	var d: float = table.table_size.y * 0.3048
 	var depth: float = 12.0 * 0.0254
+	# "done" stays open: a finished deployment left behind on a fresh table must not block the next game.
+	if not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done":
+		return   # deployment already running — the panel drives it
 	_solo_apply_mission_if_chosen()   # BEFORE objectives is read — an armed mission may have just placed them
 	# The AI's zone edge is chosen AFTER the roll-off (winner picks a side — GF v3.5.1 p.6);
 	# _solo_deploy_begin_side builds the zone from the choice.
@@ -3933,8 +3941,6 @@ func _on_solo_deploy_pressed() -> void:
 	# placement handed over by CLICK ("Einheit aufgestellt") — no drop guessing. "Keine Einheiten
 	# mehr" lets the opponent deploy its rest. Then the SCOUT phase (same procedure, 12" band),
 	# then the game starts with the roll-off winner taking round 1's first turn (p.7).
-	if not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done":
-		return   # deployment already running — the panel drives it
 	# The roll-off is the player's own step (maintainer 03.12.): nothing is rolled until "Roll off" is pressed.
 	_solo_deploy_fsm = {"phase": "rolloff", "human_turn": false,
 		"human_out": false, "objectives": objectives, "blocked_normal": blocked_normal,
