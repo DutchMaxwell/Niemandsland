@@ -12524,8 +12524,10 @@ fn resolve_with(
     let beats = !dice.as_ref().is_some_and(|(tray, _)| tray.paid_beats()) && !fell;
     let cast_wounds_before_su = wounds_left(&next, si);
     let cast_wounds_before_tu = ci.map_or(0, |t| wounds_left(&next, t));
+    // `Input::Casts`: the activation's casts alone stop right after this slot, the table runs the rest (no `finish_activation`).
+    let casts_only = dice.as_ref().is_some_and(|(tray, _)| tray.casts_only());
     // CC-5a: casts offered on a supplied tray are the tray path's own (`tray_cast`); the expectation model never runs beside them.
-    if seams.cast && beats && dice.as_ref().is_none_or(|(tray, _)| tray.casts().is_empty()) {
+    if seams.cast && beats && !casts_only && dice.as_ref().is_none_or(|(tray, _)| tray.casts().is_empty()) {
         let row: Vec<bool> = match cast_los {
             Some(r) => r.to_vec(),
             None => (0..next.units()).map(|j| los_clear(&next, si, j)).collect(),
@@ -12541,9 +12543,9 @@ fn resolve_with(
                 for c in casts {
                     spend_cast_tokens(&mut next, &c);
                 }
-                return Ok(finish_activation(statics, state, next, si, seams, cover));
+                return Ok(if casts_only { next } else { finish_activation(statics, state, next, si, seams, cover) });
             }
-            if next.alive[si] <= 0 && rule_on(seams.rules_epoch, EPOCH_73_V36) {
+            if state.alive[si] > 0 && next.alive[si] <= 0 && rule_on(seams.rules_epoch, EPOCH_73_V36) {
                 tray.say(|| LogLine { rule: "hero", category: Category::Combat, side: next.player[si], detail: None,
                     text: format!("{} is destroyed but its joined hero lives - the unit is not destroyed and goes on", statics[pi_s].name) });
             }
@@ -12554,9 +12556,12 @@ fn resolve_with(
                 }
             }
             if !side_up(&next, si, seams) {
-                return Ok(finish_activation(statics, state, next, si, seams, cover));
+                return Ok(if casts_only { next } else { finish_activation(statics, state, next, si, seams, cover) });
             }
         }
+    }
+    if casts_only {
+        return Ok(next);
     }
     let pre_melee_su = (cast_wounds_before_su - wounds_left(&next, si)).max(0);
     let pre_melee_tu = ci.map_or(0, |t| (cast_wounds_before_tu - wounds_left(&next, t)).max(0));

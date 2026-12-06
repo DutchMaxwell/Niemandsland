@@ -114,6 +114,8 @@ fn input_of(v: &Variant) -> Option<Input> {
         "begin" => Input::Begin,
         // `{"t": "start"}`: the activation start alone, right after `begin` (only faces and choices may follow).
         "start" => Input::Start,
+        // `{"t": "casts"}`: the activation's casts alone, right after `begin` (only casts, faces and choices may follow).
+        "casts" => Input::Casts,
         "cancel" => Input::Cancel,
         "intent" => Input::Intent {
             kind: plain::int(&field("kind")?),

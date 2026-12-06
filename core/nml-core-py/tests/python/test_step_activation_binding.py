@@ -178,6 +178,34 @@ def test_the_activation_start_alone_goes_through_the_python_binding():
     assert refused([{"t": "begin"}, {"t": "paid", "start": True}, {"t": "start"}])[:2] == ("refused", 2)
 
 
+def test_the_activations_casts_alone_go_through_the_python_binding():
+    """`{"t": "casts"}`: the activation's casts alone, right after `begin`. Without a planned cast the core is done at once with
+    the normal answer (a delta, no start keys); a doubled or misplaced casts entry and an action after it are the core's refusals
+    at their index, never "not understood". RED before the binding knew the entry: every transcript is refused at index 1."""
+    import nml_core
+
+    source = json.loads(SOURCE.read_text())
+    record = json.loads(RECORD.read_text())
+    unit = record["unit"]
+    core = nml_core.load(str(REPO))
+    core.set_header(source["header"])
+    state = core.state_of(source["state"])
+
+    done = core.step_activation(state, unit, [{"t": "begin"}, {"t": "casts"}], False)
+    assert done["step"] == "done" and done["lines"] == [] and done["landings"] == [], done
+    assert "delta" in done and "revived" not in done and "healed" not in done
+
+    def refused(transcript):
+        answer = core.step_activation(state, unit, transcript, False)
+        return answer["step"], answer["index"], answer["reason"]
+
+    assert refused([{"t": "begin"}, {"t": "casts"}, {"t": "casts"}]) == (
+        "refused", 2, "the activation's casts alone are asked right after the start")
+    assert refused([{"t": "begin"}, {"t": "casts"}, {"t": "intent", "kind": 0}]) == (
+        "refused", 2, "the activation's casts alone take only casts, dice and choices")
+    assert refused([{"t": "begin"}, {"t": "intent", "kind": 0}, {"t": "casts"}])[:2] == ("refused", 2)
+
+
 def test_a_reanimation_start_asks_its_pool_and_lists_the_revived_model():
     """The recorded unit and its joined hero given Reanimation (the profile and the state's own `prof` block, in a faction whose
     rule entry carries it), one model fallen: the start asks one roll of kind `reanimation` (1 die at the rule's 5+), and a 6
