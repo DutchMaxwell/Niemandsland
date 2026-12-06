@@ -1556,7 +1556,7 @@ pub(crate) fn tray_reanimation(
         members.retain(|&u| statics[next.roster.profile[u]].reanimation.is_some()); // a fallen joined hero without the rule is not in the pool
     }
     // The pool — WOUND CURRENCY, per member of the carrying chain.
-    let (mut gaps, mut dead) = reanimation_entries(next, &members);
+    let (mut gaps, mut dead) = reanimation_entries(next, &members, false);
     let pool: i64 = gaps.iter().map(|g| g.2).sum::<i64>() + dead.iter().map(|d| d.2).sum::<i64>();
     if pool <= 0 {
         return;
@@ -1617,8 +1617,10 @@ pub(crate) fn tray_reanimation(
                 }
                 if left > 0 {
                     say(tray, shot, format!("Reanimation: the remaining {left} success{} allocated automatically", if left == 1 { " is" } else { "es are" }));
+                    if !picked.is_empty() {
+                        (gaps, dead) = reanimation_entries(next, &members, true);
+                    }
                 }
-                (gaps, dead) = reanimation_entries(next, &members);
             }
             None => {}
         }
@@ -1714,17 +1716,19 @@ fn landing_order(dead: &mut [PoolEntry]) {
 
 /// The pool's entries of `members`, in WOUND CURRENCY: each standing wounded model `(u, slot, missing wounds)` and each casualty
 /// `(u, k, wounds_max)` (at least 1). Casualty `k` is the `k`-th of the dead entries at the front of `wounds_max` (`land_wounds`
-/// removes models from the front), so a unit of one wounds value reads every casualty alike.
-fn reanimation_entries(next: &State, members: &[usize]) -> (Vec<PoolEntry>, Vec<PoolEntry>) {
+/// removes models from the front), so a unit of one wounds value reads every casualty alike. When `tail` is set (the post-answer
+/// re-read for leftover successes), standing slots are matched to the tail of `wounds_max` so a partial restore never over-heals.
+fn reanimation_entries(next: &State, members: &[usize], tail: bool) -> (Vec<PoolEntry>, Vec<PoolEntry>) {
     let (mut gaps, mut dead) = (Vec::new(), Vec::new());
     for &u in members {
         let (wm, w) = (&next.profile(u).wounds_max, &next.wounds[u]);
+        let off = if tail { wm.len().saturating_sub(w.len()) } else { 0 };
         for (m, &cur) in w.iter().enumerate() {
-            if let Some(gap) = wm.get(m).map(|mx| mx - cur).filter(|g| *g > 0) {
+            if let Some(gap) = wm.get(off + m).map(|mx| mx - cur).filter(|g| *g > 0) {
                 gaps.push((u, m, gap));
             }
         }
-        for (k, &cost) in wm.iter().take(wm.len() - w.len()).enumerate() {
+        for (k, &cost) in wm.iter().take(wm.len().saturating_sub(w.len())).enumerate() {
             dead.push((u, k, cost.max(1)));
         }
     }
@@ -1785,7 +1789,7 @@ pub fn revive_spots(statics: &[UnitStatic], state: &State, si: usize, seams: Sea
     let mut members = reanimation_gate(statics, state, si, seams).0;
     members.retain(|&u| statics[state.roster.profile[u]].reanimation.is_some());
     let (anchors, book) = (reanimation_anchors(statics, state, &members), rule_on(seams.rules_epoch, crate::mv::step::EPOCH_114_REVIVE_COHERENCY));
-    let (mut claimed, mut out, mut dead) = (state.clone(), Vec::new(), reanimation_entries(state, &members).1);
+    let (mut claimed, mut out, mut dead) = (state.clone(), Vec::new(), reanimation_entries(state, &members, false).1);
     landing_order(&mut dead);
     for (u, k, _) in dead {
         let r = revive_radius(statics, state, u);

@@ -485,13 +485,18 @@ fn an_answered_revive_of_a_joined_hero_stands_the_hero_up_on_its_ring() {
 /// A restore stands up a member's LAST casualty (the standing models are the tail of `wounds_max`), so a casualty named out of that
 /// order with another wounds value cannot stand up as named and the answer is refused with a sentence: here the Tough(3) casualty
 /// (`dead:a:0`) while the Tough(1) one (`dead:a:1`) is still down. RED before: three successes on `dead:a:0` stood the Tough(1) up
-/// at 3 of its 1 wound and left the Tough(3) down. Named last first, both stand up within their max, as the automatic plan does.
+/// at 3 of its 1 wound and left the Tough(3) down. Named last first, both stand up within their max, as the automatic plan does —
+/// including a partial answer whose leftover successes go to the automatic rest (tail-aligned, never over-healing a Tough(1)).
 #[test]
 fn a_named_casualty_stands_up_with_its_own_wounds_or_is_refused() {
-    let (mut st, statics) = carrier(4, 2, &[3, 1]);
-    let mut rean = st.profiles.list[0].clone();
-    rean.wounds_max = vec![3, 1, 3, 1];
-    st.profiles = Rc::new(Profiles { list: vec![rean, st.profiles.list[1].clone()], index: HashMap::new() });
+    let mixed = |wm: Vec<i64>, standing: &[i64]| {
+        let (mut st, statics) = carrier(wm.len(), 2, standing);
+        let mut rean = st.profiles.list[0].clone();
+        rean.wounds_max = wm;
+        st.profiles = Rc::new(Profiles { list: vec![rean, st.profiles.list[1].clone()], index: HashMap::new() });
+        (st, statics)
+    };
+    let (st, statics) = mixed(vec![3, 1, 3, 1], &[3, 1]);
     let faces = [6, 6, 6, 1];
     let ActStep::NeedChoice { options, .. } = start_with(&st, &statics, &faces, Some("")) else { panic!("asked") };
     assert_eq!(options, ["dead:a:0", "dead:a:1"]);
@@ -504,4 +509,18 @@ fn a_named_casualty_stands_up_with_its_own_wounds_or_is_refused() {
     let (next, lines) = done(start_with(&st, &statics, &faces, Some("dead:a:1,dead:a:0,dead:a:0")));
     assert_eq!((next.alive[0], next.wounds[0].clone()), (4, vec![2, 1, 3, 1]), "{lines:?}");
     assert_eq!(lines, ["Reanimation: Rean rolls 4 dice (5) — 3 success(es)", BACK_1, BACK_2]);
+    // Partial valid last-one-first answer: the post-answer re-read aligns standing slots to the tail of `wounds_max`.
+    let (p2, p2_lines) = done(start_with(&st, &statics, &[6, 6, 1, 1], Some("dead:a:1")));
+    assert_eq!((p2.alive[0], p2.wounds[0].clone()), (4, vec![1, 1, 3, 1]), "{p2_lines:?}");
+    assert_eq!(p2_lines, ["Reanimation: Rean rolls 4 dice (5) — 2 success(es)", BACK_1,
+        "Reanimation: the remaining 1 success is allocated automatically", BACK_1]);
+    let (p3, p3_lines) = done(start_with(&st, &statics, &faces, Some("dead:a:1")));
+    assert_eq!((p3.alive[0], p3.wounds[0].clone()), (4, vec![2, 1, 3, 1]), "{p3_lines:?}");
+    assert_eq!(p3_lines, ["Reanimation: Rean rolls 4 dice (5) — 3 success(es)", BACK_1,
+        "Reanimation: the remaining 2 successes are allocated automatically", BACK_2]);
+    let (st_rev, statics_rev) = mixed(vec![1, 3, 1, 3], &[1, 3]);
+    let (rev, rev_lines) = done(start_with(&st_rev, &statics_rev, &faces, Some("dead:a:1")));
+    assert_eq!((rev.alive[0], rev.wounds[0].clone()), (3, vec![3, 1, 3]), "{rev_lines:?}");
+    assert_eq!(rev_lines, ["Reanimation: Rean rolls 4 dice (5) — 3 success(es)", BACK_1,
+        "Reanimation: the remaining 2 successes are allocated automatically"]);
 }
