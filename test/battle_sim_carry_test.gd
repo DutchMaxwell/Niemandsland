@@ -47,11 +47,21 @@ func _role_state(att: int, x_in: float, z_in: float) -> Dictionary:
 	return state
 
 
+func _core_winner(scoring: String, state: Dictionary, edge: int, w: float, d: float) -> String:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	state["scoring"] = scoring
+	assert_bool(bool(core.set_game_header(AiActRecorder._header_line(state, Callable())))).is_true()
+	var h := int(core.capture_plain(BattleSim.state_to_plain(state)))
+	var v := str(core.mission_winner(h, {"deploy_edge": edge, "table_w_in": w, "table_d_in": d}))
+	core.release(h)
+	return v
+
+
 func test_escort_winner_pins() -> void:
-	assert_str(BattleSim.escort_winner(_role_state(1, 0.0, -18.0), 1, 48.0)).is_equal("p2")
-	assert_str(BattleSim.escort_winner(_role_state(2, 0.0, -18.0), 1, 48.0)).is_equal("p1")
-	assert_str(BattleSim.escort_winner(_role_state(1, 0.0, -17.0), 1, 48.0)).is_equal("p1")
-	assert_str(BattleSim.escort_winner(_role_state(1, 0.0, 22.0), 1, 48.0)).is_equal("p1")
+	assert_str(_core_winner("escort", _role_state(1, 0.0, -18.0), 1, 72.0, 48.0)).is_equal("p2")
+	assert_str(_core_winner("escort", _role_state(2, 0.0, -18.0), 1, 72.0, 48.0)).is_equal("p1")
+	assert_str(_core_winner("escort", _role_state(1, 0.0, -17.0), 1, 72.0, 48.0)).is_equal("p1")
+	assert_str(_core_winner("escort", _role_state(1, 0.0, 22.0), 1, 72.0, 48.0)).is_equal("p1")
 
 
 func test_escort_carried_marker_uses_the_carrier_base_edge() -> void:
@@ -60,26 +70,26 @@ func test_escort_carried_marker_uses_the_carrier_base_edge() -> void:
 	state["attacker"] = 1
 	state["units"]["Carrier"]["radii"] = [1.0 * IN2M]
 	state["markers_meta"] = [{"carry": true, "carried_by": "Carrier"}]
-	assert_str(BattleSim.escort_winner(state, 1, 48.0)).is_equal("p2")
+	assert_str(_core_winner("escort", state, 1, 72.0, 48.0)).is_equal("p2")
 	state["units"]["Carrier"]["positions"] = [Vector3(0, 0, -16.5 * IN2M)]
-	assert_str(BattleSim.escort_winner(state, 1, 48.0)).is_equal("p1")
+	assert_str(_core_winner("escort", state, 1, 72.0, 48.0)).is_equal("p1")
 	state["attacker"] = 0
-	assert_str(BattleSim.escort_winner(state, 1, 48.0)).is_equal("draw")
+	assert_str(_core_winner("escort", state, 1, 72.0, 48.0)).is_equal("draw")
 
 
 func test_extract_winner_pins() -> void:
-	assert_str(BattleSim.extract_winner(_role_state(1, 30.0, 0.0), 72.0, 48.0)).is_equal("p1")
-	assert_str(BattleSim.extract_winner(_role_state(2, 0.0, 18.0), 72.0, 48.0)).is_equal("p2")
-	assert_str(BattleSim.extract_winner(_role_state(1, 29.0, 0.0), 72.0, 48.0)).is_equal("p2")
-	assert_str(BattleSim.extract_winner(_role_state(1, -30.0, -17.0), 72.0, 48.0)).is_equal("p1")
+	assert_str(_core_winner("extract", _role_state(1, 30.0, 0.0), 0, 72.0, 48.0)).is_equal("p1")
+	assert_str(_core_winner("extract", _role_state(2, 0.0, 18.0), 0, 72.0, 48.0)).is_equal("p2")
+	assert_str(_core_winner("extract", _role_state(1, 29.0, 0.0), 0, 72.0, 48.0)).is_equal("p2")
+	assert_str(_core_winner("extract", _role_state(1, -30.0, -17.0), 0, 72.0, 48.0)).is_equal("p1")
 
 
 func test_role_winner_reads_the_scoring_id_and_skips_destroyed() -> void:
 	var state := _role_state(1, 35.0, 0.0)
-	assert_str(BattleSim.role_winner("extract", state, 0, 72.0, 48.0)).is_equal("p1")
+	assert_str(_core_winner("extract", state, 0, 72.0, 48.0)).is_equal("p1")
 	state["markers_meta"][0]["destroyed"] = true
-	assert_str(BattleSim.role_winner("extract", state, 0, 72.0, 48.0)).is_equal("p2")
-	assert_str(BattleSim.role_winner("end", state, 1, 72.0, 48.0)).is_equal("")
+	assert_str(_core_winner("extract", state, 0, 72.0, 48.0)).is_equal("p2")
+	assert_str(_core_winner("end", state, 1, 72.0, 48.0)).is_equal("draw")
 
 
 ## D12c (R9a): the attacker's view of an unrevealed secret marker carries no `secret`, `carry` or
@@ -121,9 +131,16 @@ func test_the_defenders_capture_and_the_unseated_capture_keep_the_secrets() -> v
 ## D14.5d (Rescue): an `attacker_only` relic is picked up only by the ATTACKER's units — the roles
 ## stamp `attacker` on the captured state; the defender's unit on the marker leaves it where it lies.
 func test_an_attacker_only_relic_is_not_carried_by_the_defender() -> void:
-	var infos := [{"unit_id": "H", "name": "H", "player": 1, "pos": Vector3(1.0 * IN2M, 0, 0), "models": [Vector3(1.0 * IN2M, 0, 0)], "radii": [0.016]}]
+	var u := _unit(1, [Vector3(1.0 * IN2M, 0, 0)], "H")
 	SoloController.mission_roles = {"attacker": 2, "defender": 1}
-	var live_markers := [{"carry": true, "carried_by": "", "attacker_only": true}]
-	SoloController.carry_step(infos, [Vector3.ZERO], [1], live_markers)
-	assert_str(String(live_markers[0]["carried_by"])).override_failure_message("live step: the defender may not carry").is_equal("")
+	SoloController.mission_markers = [{"carry": true, "carried_by": "", "attacker_only": true}]
+	var state := _state([u], [Vector3.ZERO], [0])
+	var core: Object = ClassDB.instantiate("NmlCore")
+	assert_bool(bool(core.set_game_header(AiActRecorder._header_line(state, Callable())))).is_true()
+	var h := int(core.capture_plain(BattleSim.state_to_plain(state)))
+	var r: Dictionary = core.round_end(h, {"labels": {1: "P1", 2: "P2"}, "cite": "GF 3.6", "placed_by": {}})
+	core.release(h)
+	core.release(int(r.get("handle", 0)))
+	assert_str(String((r["markers"][0] as Dictionary)["carried_by"])).override_failure_message(
+		"core round_end: the defender may not carry").is_equal("")
 	SoloController.mission_reset("end", {})

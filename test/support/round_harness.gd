@@ -58,3 +58,84 @@ static func core_live_handles(main: Node) -> int:
 		return -1
 	var core: Object = main.solo_controller._core_node_ready()
 	return int(core.live_handles()) if core != null else -1
+
+
+static func core_round_end(main: Node) -> int:
+	return int(main._solo_core_round_end())
+
+
+static func release_core_handle(main: Node, h: int) -> void:
+	if h > 0 and main.solo_controller != null:
+		var core: Object = main.solo_controller._core_node_ready()
+		if core != null:
+			core.release(h)
+
+
+static func book_round_end(main: Node) -> int:
+	var h := int(main._solo_core_round_end())
+	if h == 0:
+		push_error("RoundHarness.book_round_end: NmlCore refused round_end")
+		assert(false, "RoundHarness.book_round_end: NmlCore refused round_end")
+	release_core_handle(main, h)
+	return h
+
+
+## Evaluate objective seize on lightweight test unit dicts through `NmlCore.round_end`, returning
+## `{"owners": Array[int], "changes": Array[{index, owner}]}`.
+static func seize(unit_infos: Array, objectives: Array, owners: Array, markers: Array = []) -> Dictionary:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	core.set_repo_root(CoreAssets.root())
+	var units := {}
+	for idx in range(unit_infos.size()):
+		var d := unit_infos[idx] as Dictionary
+		var uid := str(d.get("unit_id", "u_%d" % idx))
+		var pos_in: Array = d.get("positions", [])
+		var pos_out: Array = []
+		var radii_in: Array = d.get("radii", [])
+		var radii_out: Array = []
+		var wounds: Array = []
+		for pi in range(pos_in.size()):
+			var v := pos_in[pi] as Vector3
+			pos_out.append([v.x, v.y, v.z])
+			radii_out.append(float(radii_in[pi]) if pi < radii_in.size() else 0.0)
+			wounds.append(1)
+		units[uid] = {"player": int(d.get("player", 0)), "alive": pos_out.size(), "wounds": wounds,
+			"radii": radii_out, "positions": pos_out, "in_cover": false, "shaken": bool(d.get("shaken", false)),
+			"fatigued": false, "activated": false, "casts": 0, "morale_bonus": 0,
+			"aircraft": bool(d.get("aircraft", false)), "dormant": false,
+			"ambush_arrived_round": (1 if bool(d.get("ambush_locked", false)) else -1),
+			"earliest_arrival_round": -1, "wound_frac": 0.0, "mods": {}, "mods_base": {},
+			"bands": {"advance": 6.0, "rush": 12.0},
+			"profile": {"unit_id": uid, "name": uid, "quality": 4, "defense": 4, "tough": 1,
+				"wounds_max": wounds, "model_count": pos_out.size(), "caster_value": 0, "base_radius": 0.0,
+				"game_system": "gf", "faction_folder": "test", "special_rules": [], "item_grants": [],
+				"attached_hero_rules": [], "move_bands": {"advance": 6.0, "rush": 12.0}, "weapons": []}}
+	var objs: Array = []
+	for i in range(objectives.size()):
+		var o := objectives[i] as Vector3
+		objs.append({"pos": [o.x, o.y, o.z], "owner": int(owners[i]) if i < owners.size() else 0})
+	var plain := {"round": 1, "rounds_total": 4, "scoring": "", "units": units, "objectives": objs}
+	if not markers.is_empty():
+		plain["markers_meta"] = markers
+	var h := int(core.capture_plain(plain))
+	if h == 0:
+		push_error("RoundHarness.seize: capture_plain returned 0 (%s)" % str(core.last_error()))
+		assert(false, "RoundHarness.seize: capture_plain returned 0")
+		return {}
+	var res: Dictionary = core.round_end(h, {})
+	core.release(int(res.get("handle", 0)))
+	core.release(h)
+	if not res.has("handle") or not res.has("owners"):
+		push_error("RoundHarness.seize: NmlCore.round_end refused (%s)" % [res])
+		assert(false, "RoundHarness.seize: NmlCore.round_end refused")
+		return {}
+	var new_owners: Array = []
+	var changes: Array = []
+	var raw_owners: Array = res["owners"]
+	for i in range(objectives.size()):
+		var cur := int(owners[i]) if i < owners.size() else 0
+		var nxt := int(raw_owners[i]) if i < raw_owners.size() else cur
+		new_owners.append(nxt)
+		if nxt != cur:
+			changes.append({"index": i, "owner": nxt})
+	return {"owners": new_owners, "changes": changes}

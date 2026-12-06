@@ -143,13 +143,15 @@ static func on_move_path(main, gu: GameUnit) -> bool:
 ## the landing compares against later (`land_late_once_records`). The first
 ## capture of a game sends the game header, exactly as the AI's `_core_plan` does (one header per game, shared with it),
 ## so every step runs at the game's rules epoch, not at epoch 0.
-static func capture(main, ai := false, at_start: GameUnit = null) -> int:
+static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) -> int:
 	var sc: SoloController = main.solo_controller
 	if sc == null:
 		return 0
-	var h := capture_sc(sc, func(plain: Dictionary) -> void:
-		if at_start != null:
-			_put_on_start_spots(main, plain, at_start))
+	var stamp := Callable()
+	if at_start != null:
+		stamp = func(plain: Dictionary) -> void:
+			_put_on_start_spots(main, plain, at_start)
+	var h := capture_sc(sc, stamp, viewer)
 	if ai and h != 0:   # the AI activation's own board (main's activation start): the shadow's capture of the same moment must not replace it
 		_once_seen = {"h": h, "mods": _once_sigs(main)}   # what the core's board holds of the table's once-records (`land_late_once_records`)
 	return h
@@ -157,13 +159,14 @@ static func capture(main, ai := false, at_start: GameUnit = null) -> int:
 
 ## `capture` from the controller alone (its army manager is main's `opr_army_manager`): the move door's board (B1).
 ## `stamp` may edit the plain form before the core reads it. 0 without a core or when the header is refused.
-static func capture_sc(sc: SoloController, stamp := Callable()) -> int:
+static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1) -> int:
 	var core: Object = sc._core_node_ready()
 	if core == null or sc.army_manager == null:
 		return 0
 	var round_no: int = sc.army_manager.current_round
 	var state := BattleSim.capture(sc.army_manager, sc.objectives_provider, sc.objective_owner_of, round_no,
-		maxi(sc.game_rounds, round_no), sc.majority_in_cover, sc._has_los, sc.terrain_type_at, int(sc.ai_slot))
+		maxi(sc.game_rounds, round_no), sc.majority_in_cover, sc._has_los, sc.terrain_type_at,
+		int(sc.ai_slot) if viewer < 0 else viewer)
 	if not sc._core_header_done:
 		var head := AiActRecorder._header_line(state, sc.terrain_type_at)
 		if not bool(core.set_game_header(head)):

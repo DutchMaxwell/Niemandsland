@@ -3206,32 +3206,50 @@ func capture_board() -> Dictionary:
 		terrain_type_at, int(ai_slot))
 
 
-## D14.0: THE end-of-game referee for every consumer (summary, arena result). The role missions
-## (`escort`, `extract`) are decided on the board (BattleSim.role_winner needs the marker spots, the
-## carriers, the attacker and the table); every other scoring id keeps BattleSim.mission_winner's
-## arguments exactly as before. Returns "p1" / "p2" / "draw".
+## End-of-game referee via `NmlCore.mission_winner` across all scoring modes (`escort`, `extract`,
+## `sabotage`, `round_vp`, objective majority, surviving models). Returns "p1" / "p2" / "draw".
 func end_verdict(owners: Array, alive1: int, alive2: int) -> String:
-	if mission_scoring == "escort" or mission_scoring == "extract":
+	var core: Object = _core_node_ready()
+	if core == null or not core.has_method("mission_winner"):
+		return "draw"
+	var args := {"scoring": mission_scoring, "owners": owners, "vp": mission_vp,
+		"markers": mission_markers, "alive1": alive1, "alive2": alive2}
+	var h := 0
+	if (mission_scoring == "escort" or mission_scoring == "extract") and army_manager != null:
 		var edge := 0
 		for mk in mission_markers:
 			if edge == 0:
 				edge = int((mk as Dictionary).get("deploy_edge", 0))
 		var table_in := _table_half_extents() * 2.0 / INCHES_TO_METERS
-		var verdict := BattleSim.role_winner(mission_scoring, capture_board(), edge, table_in.x, table_in.y)
-		if verdict != "":
-			return verdict
-	return BattleSim.mission_winner(mission_scoring, owners, mission_vp, mission_markers, alive1, alive2)
+		args["deploy_edge"] = edge
+		args["table_w_in"] = table_in.x
+		args["table_d_in"] = table_in.y
+		var st := BattleSim.capture(army_manager, objectives_provider, objective_owner_of,
+			_current_round(), maxi(game_rounds, _current_round()), majority_in_cover, _has_los,
+			terrain_type_at, 0)
+		if not _core_header_done and bool(core.set_game_header(AiActRecorder._header_line(st, terrain_type_at))):
+			_core_header_done = true
+		if _core_header_done:
+			h = int(core.capture_plain(BattleSim.state_to_plain(st)))
+	var v := str(core.mission_winner(h, args))
+	if h != 0:
+		core.release(h)
+	return v if v != "" else "draw"
 
 
-## The ONE mission-referee read the finale lesson verdict and the game summary share, so the two can
-## never name different winners (NML-1048 was exactly that drift). A live controller's end_verdict is
-## authoritative — it folds the role missions and the progressive VP ledger; only a room that never
-## built a controller (plain MP/hotseat) falls back to BattleSim's pure referee. `controller` stays
-## untyped so tests can pass a double. Returns "p1" / "p2" / "draw".
+## Shared end-of-game referee for summary and finale verdict: delegates to a live controller's
+## `end_verdict`, or calls `NmlCore.mission_winner(0, ...)` directly when no controller exists.
 static func winner_side(controller, owners: Array, alive1: int, alive2: int) -> String:
 	if controller != null:
 		return controller.end_verdict(owners, alive1, alive2)
-	return BattleSim.mission_winner(mission_scoring, owners, mission_vp, mission_markers, alive1, alive2)
+	if ClassDB.class_exists("NmlCore"):
+		var core: Object = ClassDB.instantiate("NmlCore")
+		if core != null and core.has_method("mission_winner"):
+			var v := str(core.mission_winner(0, {"scoring": mission_scoring, "owners": owners,
+				"vp": mission_vp, "markers": mission_markers, "alive1": alive1, "alive2": alive2}))
+			if v != "":
+				return v
+	return "draw"
 
 
 func _is_final_round() -> bool:
@@ -10924,73 +10942,6 @@ static func presentation_start_positions(move_paths: Array) -> Array:
 ## OPR objective control at ROUND END (Solo & Co-Op v3.5.0 p.6): a marker
 ## is seized by the ONE player with a non-Shaken unit model within 3"; models of two (or more) players within
 ## 3" contest it → neutral (0); nobody near → the owner PERSISTS. Shaken units can neither seize nor contest.
-## Pure + deterministic (goal 003 P2 — the auto-seize the manual radial pick can still override).
-##   unit_infos : Array of {player: int, shaken: bool, positions: Array[Vector3] (alive models, metres)}
-##   objectives : Array[Vector3] marker world positions
-##   owners     : Array[int] current owner player ids (0 = neutral), same length as objectives
-## Returns {"owners": Array[int], "changes": Array of {index: int, owner: int}} (changes only where the
-## owner actually flipped — the caller logs + broadcasts exactly those).
-static func objective_info_in_range(info: Dictionary, objective: Vector3) -> bool:
-	var radii: Array = info.get("radii", [])
-	var positions: Array = info.get("positions", [])
-	for pi in range(positions.size()):
-		var radius_in: float = (float(radii[pi]) / 0.0254) if pi < radii.size() else 0.0
-		if MoveIntent.distance_inches(positions[pi], objective) - radius_in <= OBJECTIVE_CONTROL_IN + 0.001:
-			return true
-	return false
-
-
-## The nearest base-edge gap in inches, same measure as objective_info_in_range's ring test — the
-## live-table twin of BattleSim.control_gap_in, for the carry step's "nearest eligible unit" pick.
-static func objective_gap_in(info: Dictionary, objective: Vector3) -> float:
-	var radii: Array = info.get("radii", [])
-	var positions: Array = info.get("positions", [])
-	var best := INF
-	for pi in range(positions.size()):
-		var radius_in: float = (float(radii[pi]) / 0.0254) if pi < radii.size() else 0.0
-		best = minf(best, MoveIntent.distance_inches(positions[pi], objective) - radius_in)
-	return best
-
-
-## NML-1010 wave C step C2 — the live-table twin of BattleSim.apply_carry_step: a `carry` marker
-## just seized (owners[i] in (1,2)) and not yet carried is picked up by the seizing side's nearest
-## eligible unit (not shaken, not ambush-locked, not aircraft); ties go to whichever `unit_infos`
-## lists first. Mutates `markers` in place and returns one event per pickup for the caller to log
-## and hide the overlay token.
-static func carry_step(unit_infos: Array, objectives: Array, owners: Array, markers: Array) -> Array:
-	var events: Array = []
-	for i in range(markers.size()):
-		var mk: Dictionary = markers[i]
-		if not bool(mk.get("carry", false)) or not String(mk.get("carried_by", "")).is_empty():
-			continue
-		if i >= owners.size() or i >= objectives.size():
-			continue
-		var side := int(owners[i])
-		if side != 1 and side != 2:
-			continue
-		if bool(mk.get("attacker_only", false)) and side != int(mission_roles.get("attacker", 0)):
-			continue   # D14.5d: Rescue — only an attacking unit picks the relic up
-		var op: Vector3 = objectives[i]
-		var best_id := ""
-		var best_name := ""
-		var best_gap := INF
-		for info in unit_infos:
-			var d := info as Dictionary
-			if int(d.get("player", 0)) != side:
-				continue
-			if bool(d.get("shaken", false)) or bool(d.get("ambush_locked", false)) or bool(d.get("aircraft", false)):
-				continue
-			var gap := objective_gap_in(d, op)
-			if gap < best_gap:
-				best_gap = gap
-				best_id = String(d.get("unit_id", ""))
-				best_name = String(d.get("name", ""))
-		if not best_id.is_empty():
-			mk["carried_by"] = best_id
-			events.append({"index": i, "unit_id": best_id, "name": best_name})
-	return events
-
-
 ## D12a (R9a, AI defender): the relic is the marker FARTHEST from every table edge, the trap the
 ## NEAREST one (first index on a tie); the rest stay plain. `points_in` = marker spots in table inches.
 static func secret_assign(points_in: Array, table_w_in: float, table_d_in: float) -> Array:
@@ -11014,40 +10965,6 @@ static func secret_assign(points_in: Array, table_w_in: float, table_d_in: float
 	if trap >= 0 and trap != relic:
 		out[trap] = "trap"
 	return out
-
-
-## D12a: the round-end reveal. A secret marker the ATTACKER now holds is turned up by its nearest
-## eligible unit: the relic stays (carry_step picks it up next), a trap or a plain marker is removed
-## (`destroyed`, owner zeroed). Returns [{index, secret, unit_id, name}] in marker order.
-static func secret_reveal_step(unit_infos: Array, objectives: Array, owners: Array, markers: Array,
-		attacker: int) -> Array:
-	var events: Array = []
-	for i in range(markers.size()):
-		var mk: Dictionary = markers[i]
-		if not mk.has("secret") or bool(mk.get("revealed", false)) or bool(mk.get("destroyed", false)):
-			continue
-		if i >= owners.size() or i >= objectives.size() or int(owners[i]) != attacker:
-			continue
-		var best: Dictionary = {}
-		var best_gap := INF
-		for info in unit_infos:
-			var d := info as Dictionary
-			if int(d.get("player", 0)) != attacker or bool(d.get("shaken", false)) \
-					or bool(d.get("ambush_locked", false)) or bool(d.get("aircraft", false)):
-				continue
-			var gap := objective_gap_in(d, objectives[i])
-			if gap < best_gap:
-				best_gap = gap
-				best = d
-		if best.is_empty():
-			continue
-		mk["revealed"] = true
-		if String(mk["secret"]) != "relic":
-			mk["destroyed"] = true
-			owners[i] = 0
-		events.append({"index": i, "secret": String(mk["secret"]), "unit_id": String(best.get("unit_id", "")),
-			"name": String(best.get("name", ""))})
-	return events
 
 
 ## `drop_in` inches (default one) past the carrier's first base edge, toward the nearest opposing model.
@@ -11075,59 +10992,6 @@ static func drop_point(carrier: GameUnit, opponent_units: Array, drop_in := 1.0)
 				closest = delta.length_squared()
 				direction = delta.normalized()
 	return centre + direction * (model_base_radius_m(first) + drop_in * 0.0254)
-
-
-static func seize_objectives(unit_infos: Array, objectives: Array, owners: Array,
-		markers: Array = []) -> Dictionary:
-	var new_owners: Array = []
-	var changes: Array = []
-	for i in range(objectives.size()):
-		var current: int = int(owners[i]) if i < owners.size() else 0
-		var near_players := {}
-		# NML-1010 wave C, R1a — the live twin of BattleSim.playout_seize :358-371: a CARRIED
-		# marker is held by the carrier's side while the carrier is alive and unshaken. Its overlay
-		# spot is only where it was picked up, so the ring test is skipped for it.
-		var carrier := _live_carrier(unit_infos, markers, i)
-		if not carrier.is_empty():
-			near_players[int(carrier.get("player", 0))] = true
-		for info in (unit_infos if carrier.is_empty() else []):
-			var d := info as Dictionary
-			if bool(d.get("shaken", false)):
-				continue   # Shaken units can neither seize nor contest
-			if bool(d.get("ambush_locked", false)):
-				continue   # arrived from Ambush THIS round → can't seize or contest (GF/AoF v3.5.1 p.13)
-			if bool(d.get("aircraft", false)):
-				continue   # an Aircraft can never seize or contest objectives (GF v3.5.1, system-scoped flag)
-			var pid: int = int(d.get("player", 0))
-			if near_players.has(pid):
-				continue
-			# BASE-EDGE measure (bug 11); the round-end log uses this same predicate to identify
-			# nearby Ambush arrivals that were excluded from this verdict.
-			if objective_info_in_range(d, objectives[i]):
-				near_players[pid] = true
-		var next: int = current
-		if near_players.size() == 1:
-			next = int(near_players.keys()[0])   # seized (or held) by the only side near
-		elif near_players.size() > 1:
-			next = 0                             # contested → neutral
-		# nobody near → owner persists
-		new_owners.append(next)
-		if next != current:
-			changes.append({"index": i, "owner": next})
-	return {"owners": new_owners, "changes": changes}
-
-
-## The live info of the unit carrying marker `i` while it can still hold it (listed = alive, not
-## shaken); {} for an uncarried marker or a carrier that can no longer hold it.
-static func _live_carrier(unit_infos: Array, markers: Array, i: int) -> Dictionary:
-	if i >= markers.size() or not bool((markers[i] as Dictionary).get("carry", false)):
-		return {}
-	var key := String((markers[i] as Dictionary).get("carried_by", ""))
-	for info in unit_infos:
-		var d := info as Dictionary
-		if not key.is_empty() and String(d.get("unit_id", "")) == key and not bool(d.get("shaken", false)):
-			return d
-	return {}
 
 
 ## The epoch's strike reach across, in inches: 3" for rules 3.6 records (EPOCH_73_V36), 2" before. Every
@@ -12711,32 +12575,21 @@ func _deploy_ring_spot(ms: Array, pts: Array, comp: Array, idx: int, blocked: Ca
 ## D6a: which deployment distance gate a placement breaks, "" when none. `models`, `enemy` and
 ## `friends` are [{"pos": Vector2, "radius": float}] (world metres), `markers` [Vector2]. Distances
 ## are base edge to base edge; a marker is a point. `friends` empty = the side's FIRST unit, which is
-## free of the friend gate (R12a).
+## free of the friend gate (R12a). The rules core judges it (`NmlCore.deploy_gate_break`); this asks and words the answer.
 static func gate_violation(gates: Dictionary, models: Array, enemy: Array, friends: Array, markers: Array) -> String:
-	var gap: float = float(gates.get("min_from_enemy_in", 0.0))
-	if gap > 0.0:
-		for m in models:
-			for e in enemy:
-				if _gate_edge_gap(m, e) <= gap * INCHES_TO_METERS:
-					return "must be more than %s\" from enemy units" % _gate_in(gap)
-	var near: float = float(gates.get("min_from_marker_in", 0.0))
-	if near > 0.0:
-		for m in models:
-			for mk in markers:
-				if (m["pos"] as Vector2).distance_to(mk as Vector2) - float(m["radius"]) <= near * INCHES_TO_METERS:
-					return "must be more than %s\" from the objective" % _gate_in(near)
-	var reach: float = float(gates.get("max_from_friend_in", 0.0))
-	if reach > 0.0 and not friends.is_empty():
-		for m in models:
-			for f in friends:
-				if _gate_edge_gap(m, f) <= reach * INCHES_TO_METERS:
-					return ""
-		return "must be within %s\" of a friendly unit" % _gate_in(reach)
+	var base := func(b: Dictionary) -> Array: return [(b["pos"] as Vector2).x, (b["pos"] as Vector2).y, float(b["radius"])]
+	var q := {"unit": models.map(base), "enemies": enemy.map(base), "friends": friends.map(base),
+		"markers": markers.map(func(p: Vector2) -> Array: return [p.x, p.y]), "gates": gates}
+	var why: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("deploy_gate_break", JSON.stringify(q))
+	var limit := _gate_in(float(why.get("limit_in", 0.0)))
+	match str(why.get("kind", "")):
+		"enemy":
+			return "must be more than %s\" from enemy units" % limit
+		"marker":
+			return "must be more than %s\" from the objective" % limit
+		"friend":
+			return "must be within %s\" of a friendly unit" % limit
 	return ""
-
-
-static func _gate_edge_gap(a: Dictionary, b: Dictionary) -> float:
-	return (a["pos"] as Vector2).distance_to(b["pos"] as Vector2) - float(a["radius"]) - float(b["radius"])
 
 
 static func _gate_in(v: float) -> String:
@@ -13745,7 +13598,7 @@ func ambush_redeploy_ai_decision(gu: GameUnit) -> Dictionary:
 ## use is burned here. Returns the round the unit is due back in, or 0 when it may not use the rule.
 ##
 ## Carried objective markers: the rule says "dropping any objectives it might hold within 1\"" — our
-## missions only ever have STATIC markers seized at round end (seize_objectives), never carried ones,
+## missions only ever have STATIC markers seized at round end, never carried ones,
 ## so there is nothing to drop. TODO: when carry-the-relic missions ship, release the carried marker
 ## here before the unit leaves.
 ##
@@ -13794,7 +13647,7 @@ func arrive_ambush_reserve(arrival_zone: Rect2, enemy_positions: Array, beacons:
 ## objective, out of blocking terrain (reusing the deploy context), then:
 ##   • clears its `ambush_reserve` flag so it becomes ACTIVATABLE this same round — arriving from Ambush is
 ##     DEPLOYMENT, NOT an activation (GF/AoF v3.5.1 p.13; field-test finding 5: the unit could act again);
-##   • stamps `ambush_arrived_round` so seize_objectives can honour "Units that deploy via Ambush can't
+##   • stamps `ambush_arrived_round` so round-end seize can honour "Units that deploy via Ambush can't
 ##     seize or contest objectives on the round they deploy" (p.13).
 ## `occupied` accumulates placed footprints across calls (seeded once with the enemies' 9" no-go rings), so
 ## successive arrivals don't stack. Returns the arrived unit, or null when no remaining reserve unit fits

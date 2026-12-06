@@ -98,7 +98,7 @@ func _log_text() -> String:
 
 
 func _owner_after_round_end() -> int:
-	_main._solo_auto_seize()
+	RoundHarness.book_round_end(_main)
 	return _main.terrain_overlay.get_objective_owner(0)
 
 
