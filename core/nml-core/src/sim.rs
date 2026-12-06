@@ -1554,19 +1554,8 @@ pub(crate) fn tray_reanimation(
         members.retain(|&u| statics[next.roster.profile[u]].reanimation.is_some()); // a fallen joined hero without the rule is not in the pool
     }
     // The pool — WOUND CURRENCY, per member of the carrying chain.
-    let (mut gaps, mut dead) = (Vec::new(), Vec::new());
-    for &u in &members {
-        let (wm, w) = (&next.profile(u).wounds_max, &next.wounds[u]);
-        for (m, &cur) in w.iter().enumerate() {
-            if let Some(gap) = wm.get(m).map(|mx| mx - cur).filter(|g| *g > 0) {
-                gaps.push((u, m, gap));
-            }
-        }
-        for &cost in wm.iter().take(wm.len() - w.len()) {
-            dead.push((u, cost.max(1)));
-        }
-    }
-    let pool: i64 = gaps.iter().map(|g| g.2).sum::<i64>() + dead.iter().map(|d| d.1).sum::<i64>();
+    let (mut gaps, mut dead) = reanimation_entries(next, &members);
+    let pool: i64 = gaps.iter().map(|g| g.2).sum::<i64>() + dead.iter().map(|d| d.2).sum::<i64>();
     if pool <= 0 {
         return;
     }
@@ -1594,19 +1583,14 @@ pub(crate) fn tray_reanimation(
     // EXPIRES the success (v1, main.gd:4843). ONE candidate spot: bases
     // touching the nearest standing model, away from the unit centre, clear
     // of every other unit's bases.
-    dead.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
+    dead.sort_by(|a, b| a.2.cmp(&b.2).then(a.0.cmp(&b.0)));
     // EPOCH_96_PARITY_BATCH: the anchors are the chain's models standing BEFORE the first restore (host slot order, then
     // the joined heroes that carry the rule themselves - `SoloController.reanimation_members`), captured once - a model
     // restored a moment ago is no anchor.
-    let anchors: Vec<([f64; 3], f64)> = if spot_rule {
-        members.iter().filter(|&&u| statics[next.roster.profile[u]].reanimation.is_some()).flat_map(|&u| next.positions[u].iter().enumerate()
-            .map(|(k, p)| (*p, next.radii[u].get(k).copied().unwrap_or(DEFAULT_BASE_RADIUS_M))).collect::<Vec<_>>()).collect()
-    } else {
-        Vec::new()
-    };
+    let anchors = if spot_rule { reanimation_anchors(statics, next, &members) } else { Vec::new() };
     // EPOCH_96_PARITY_BATCH: the table's spend (`SoloController.reanimation_plan`), fixed BEFORE placing: each casualty
     // stands up at ONE wound, cheapest first, then the top-ups in the same order; an entry with no legal spot expires whole.
-    let mut plan: Vec<(usize, i64, i64)> = dead.iter().map(|&(u, cost)| (u, cost, 0)).collect();
+    let mut plan: Vec<(usize, i64, i64)> = dead.iter().map(|&(u, _, cost)| (u, cost, 0)).collect();
     if spot_rule {
         plan.truncate(left.max(0) as usize);
         left -= plan.len() as i64;
@@ -1620,9 +1604,7 @@ pub(crate) fn tray_reanimation(
         if !spot_rule && left <= 0 {
             break;
         }
-        // EPOCH_96_PARITY_BATCH: the returning model keeps its unit's own base (metres; 0 = not set).
-        let own_r = statics[next.roster.profile[u]].base_radius;
-        let r = if spot_rule && own_r > 0.0 { own_r } else { DEFAULT_BASE_RADIUS_M };
+        let r = if spot_rule { revive_radius(statics, next, u) } else { DEFAULT_BASE_RADIUS_M };
         let spot = if spot_rule {
             let book = rule_on(seams.rules_epoch, crate::mv::step::EPOCH_114_REVIVE_COHERENCY);
             revive_ring(board, next, &anchors, r, book).map(|(c, past)| {
@@ -1665,14 +1647,75 @@ pub(crate) fn tray_reanimation(
             continue;
         };
         let back = if spot_rule { planned } else { cost.min(left).max(1) };
-        next.wounds[u].insert(0, back);
-        next.positions[u].insert(0, spot);
-        Rc::make_mut(&mut next.radii)[u].insert(0, r);
-        next.kits_drop(u); // the revived body's kit is unknown: this unit falls back to slot order
-        next.alive[u] = next.positions[u].len() as i64;
+        restore_model(next, u, spot, r, back);
         left -= if spot_rule { 0 } else { back };
         say(tray, shot, format!("Reanimation: 1 model restored ({back} wound(s) back)"));
     }
+}
+
+/// One entry of a Reanimation pool: `(member unit, slot or casualty ordinal, wounds it takes)`.
+type PoolEntry = (usize, usize, i64);
+
+/// The pool's entries of `members`, in WOUND CURRENCY: each standing wounded model `(u, slot, missing wounds)` and each casualty
+/// `(u, k, wounds_max)` (at least 1). Casualty `k` is the `k`-th of the dead entries at the front of `wounds_max` (`land_wounds`
+/// removes models from the front), so a unit of one wounds value reads every casualty alike.
+fn reanimation_entries(next: &State, members: &[usize]) -> (Vec<PoolEntry>, Vec<PoolEntry>) {
+    let (mut gaps, mut dead) = (Vec::new(), Vec::new());
+    for &u in members {
+        let (wm, w) = (&next.profile(u).wounds_max, &next.wounds[u]);
+        for (m, &cur) in w.iter().enumerate() {
+            if let Some(gap) = wm.get(m).map(|mx| mx - cur).filter(|g| *g > 0) {
+                gaps.push((u, m, gap));
+            }
+        }
+        for (k, &cost) in wm.iter().take(wm.len() - w.len()).enumerate() {
+            dead.push((u, k, cost.max(1)));
+        }
+    }
+    (gaps, dead)
+}
+
+/// The anchors of a revive (`EPOCH_96_PARITY_BATCH`): every standing model of the members that carry the rule, with its base radius.
+fn reanimation_anchors(statics: &[UnitStatic], next: &State, members: &[usize]) -> Vec<([f64; 3], f64)> {
+    members.iter().filter(|&&u| statics[next.roster.profile[u]].reanimation.is_some()).flat_map(|&u| next.positions[u].iter().enumerate()
+        .map(|(k, p)| (*p, next.radii[u].get(k).copied().unwrap_or(DEFAULT_BASE_RADIUS_M))).collect::<Vec<_>>()).collect()
+}
+
+/// EPOCH_96_PARITY_BATCH: the returning model keeps its unit's own base (metres; 0 = not set).
+fn revive_radius(statics: &[UnitStatic], next: &State, u: usize) -> f64 {
+    Some(statics[next.roster.profile[u]].base_radius).filter(|r| *r > 0.0).unwrap_or(DEFAULT_BASE_RADIUS_M)
+}
+
+/// One casualty of `u` stands back up at `spot` with base radius `r` and `back` wounds, at slot 0 as every restore lands.
+fn restore_model(next: &mut State, u: usize, spot: [f64; 3], r: f64, back: i64) {
+    next.wounds[u].insert(0, back);
+    next.positions[u].insert(0, spot);
+    Rc::make_mut(&mut next.radii)[u].insert(0, r);
+    next.kits_drop(u); // the revived body's kit is unknown: this unit falls back to slot order
+    next.alive[u] = next.positions[u].len() as i64;
+}
+
+/// Where `si`'s casualties stand back up (the owner's click rings): per casualty `dead:<member key>:<k>` (`reanimation_entries`
+/// order), its ring spot, each claimed before the next as the landing claims it, so the automatic plan of a unit of one wounds
+/// value lands its casualties exactly there. A casualty with no legal spot is left out. No die is drawn; empty below
+/// `EPOCH_96_PARITY_BATCH` or without the rule. `seams` carries the rules epoch, so rings and landing share one spot rule.
+pub fn revive_spots(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, board: Option<&Terrain>) -> Vec<(String, [f64; 3])> {
+    if statics[state.roster.profile[si]].reanimation.is_none() || !rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH) {
+        return Vec::new();
+    }
+    let mut members = reanimation_gate(statics, state, si, seams).0;
+    members.retain(|&u| statics[state.roster.profile[u]].reanimation.is_some());
+    let (anchors, book) = (reanimation_anchors(statics, state, &members), rule_on(seams.rules_epoch, crate::mv::step::EPOCH_114_REVIVE_COHERENCY));
+    let mut claimed = state.clone();
+    let mut out = Vec::new();
+    for (u, k, _) in reanimation_entries(state, &members).1 {
+        let r = revive_radius(statics, state, u);
+        if let Some((c, _)) = revive_ring(board, &claimed, &anchors, r, book) {
+            restore_model(&mut claimed, u, c, r, 1);
+            out.push((format!("dead:{}:{k}", state.key(u)), c));
+        }
+    }
+    out
 }
 
 /// The Reanimation chain of `si` (the host, then its joined heroes when heroes join), whether any of it lacks a model or a wound,

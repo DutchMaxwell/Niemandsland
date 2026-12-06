@@ -1,6 +1,7 @@
 //! The activation start alone (`Input::Start`): the core resolves Reanimation on the fed faces and stops, so a door can resolve the
 //! start before it captures the action's board. Surprise Attack and the start's latch clears stay with the action; the Shaken line
-//! is the start branch's own (the action path stays silent on a Shaken carrier, as before).
+//! is the start branch's own (the action path stays silent on a Shaken carrier, as before). `revive_spots` says where each casualty
+//! would stand, the rings of the owner's click allocation.
 
 use super::*;
 use crate::activation::{restored_of, step_activation, ActStep, Healed, Input};
@@ -202,4 +203,36 @@ fn a_start_fires_no_surprise_attack() {
     let (full, _) = carrier(3, 2, &[2, 2, 2]);
     let ActStep::Done { state, .. } = ask(&full, &statics, &[Input::Begin, Input::Start]) else { panic!("full strength: no burst either") };
     assert!(!state.surprise_attack_used[0]);
+}
+
+/// `revive_spots`: the ring spot per casualty in `dead:<member>:<k>` order, each claimed before the next, without a die: the very spots
+/// the automatic plan lands its casualties on (a unit of one wounds value), in restore order. Below the ring rule (96) it offers none.
+/// RED on main: there is no such call.
+#[test]
+fn revive_spots_are_the_automatic_landing_spots() {
+    let (st, statics) = carrier(5, 2, &[2, 2, 2]);
+    let seams = Seams { rules_epoch: EPOCH, ..Seams::default() };
+    let spots = crate::sim::revive_spots(&statics, &st, 0, seams, None);
+    let ActStep::Done { state, .. } = ask(&st, &statics, &[Input::Begin, Input::Start, Input::Faces(vec![6, 6, 6, 6])]) else { panic!("done") };
+    let landed: Vec<(String, [f64; 3])> = restored_of(&st, &state).0.iter().enumerate().map(|(k, r)| (format!("dead:a:{k}"), r.at)).collect();
+    assert_eq!((spots.len(), spots), (2, landed));
+    assert_eq!(state.positions[0].len(), 5, "both stood up");
+    assert!(crate::sim::revive_spots(&statics, &st, 0, Seams { rules_epoch: 95, ..seams }, None).is_empty(), "no ring rule below 96");
+    let mut no_rule = statics.clone();
+    no_rule[0].reanimation = None;
+    assert!(crate::sim::revive_spots(&no_rule, &st, 0, seams, None).is_empty(), "no rule, no ring");
+}
+
+/// The spots are claimed in turn: a third casualty's ring avoids the first two, and every spot is a different place.
+#[test]
+fn revive_spots_claim_each_spot_before_the_next() {
+    let (st, statics) = carrier(6, 1, &[1, 1, 1]);
+    let spots = crate::sim::revive_spots(&statics, &st, 0, Seams { rules_epoch: EPOCH, ..Seams::default() }, None);
+    let ids: Vec<&str> = spots.iter().map(|s| s.0.as_str()).collect();
+    assert_eq!(ids, ["dead:a:0", "dead:a:1", "dead:a:2"]);
+    for (i, a) in spots.iter().enumerate() {
+        for b in &spots[i + 1..] {
+            assert!((a.1[0] - b.1[0]).hypot(a.1[2] - b.1[2]) >= 2.0 * crate::sim::DEFAULT_BASE_RADIUS_M, "{a:?} {b:?}");
+        }
+    }
 }
