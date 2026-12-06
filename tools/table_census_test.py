@@ -510,7 +510,27 @@ def test_the_real_manifest_lists_the_cast_resolvers_as_group_cast():
     assert sum(ln.startswith("cast scripts/main.gd:") for ln in committed_rows) == 3   # lines + prod callers only
 
 
-OWNERS = {"groups": ["grp"], "retire": {"door": "step-1/H-1", "rest": "H-2"},
+# The player's cast and the table's interference prompts are group human_cast of the REAL manifest; the foe machine's
+# online answer (the spell branch of _rpc_request_roll) is a listed, counted caller of the prompt, not a member.
+HUMAN_CAST_GROUP = ["scripts/main.gd:_run_human_cast", "scripts/main.gd:_solo_prompt_interference",
+                    "scripts/main.gd:_solo_remote_interference"]
+
+
+def test_the_real_manifest_lists_the_human_cast_and_the_remote_interference_entry():
+    manifest = json.loads((REPO / "tools/table_census.json").read_text())
+    assert sorted(manifest["groups"].get("human_cast", [])) == HUMAN_CAST_GROUP
+    prompt = "scripts/main.gd:_solo_prompt_interference"
+    assert "scripts/main.gd:_rpc_request_roll" in manifest["allowed_callers"].get(prompt, [])
+    printed = run(REPO).stdout.splitlines()
+    for ident in HUMAN_CAST_GROUP:
+        assert any(ln.startswith(f"human_cast {ident} ") and len(ln.split()) == 5 for ln in printed), ident
+    row = next(ln.split() for ln in printed if ln.startswith(f"human_cast {prompt} "))
+    assert int(row[3]) >= 5   # the human cast, the AI cast's two prompts (local, own slot online), the remote ask, the foe machine's answer
+    committed_rows = (REPO / "test/one_core/table_census.txt").read_text().splitlines()
+    assert sum(ln.startswith("human_cast scripts/main.gd:") for ln in committed_rows) == 3
+
+
+OWNERS ={"groups": ["grp"], "retire": {"door": "step-1/H-1", "rest": "H-2"},
           "functions": {"scripts/a.gd:door": "door", "scripts/a.gd:old_b": "rest"}}
 
 

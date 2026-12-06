@@ -6,6 +6,7 @@
     "test/parity/parity_table.gd no longer calls _solo_resolve_ai_volley (the shoot parity table half is the frozen record in test/parity/golden/shoot/); test/parity/parity_table_melee.gd:66 still calls _run_ai_melee.",
     "A listed caller that disappears is fine on purpose; only an unlisted NEW prod caller turns --check red. To allow one, add 'file:function' to allowed_callers of the callee in the same diff as a plan step that says so.",
     "Whole-file entries (planner groups) are not gated and keep the counter; planner_tags tags every column-0 function of the 7 planner files; a new planner function must get a tag in the same diff.",
+    "human_cast = the player's cast and the table's interference prompts. Its second table entry is the foe machine's answer to an online cast: the ask.has(\"spell\") branch of main.gd:_rpc_request_roll calls _solo_prompt_interference. That function is listed as an allowed caller of _solo_prompt_interference (a counted prod call site of the group), not as a member: _rpc_request_roll is also the owner-roll seam for core choices, reinforcements and weapon picks and outlives the cast deletion, so only the branch goes with it.",
     "Tags: erlkoenig = needed by the Rust search hand-off (_core_plan: capture, state_to_plain, AiPlanner statics, act recorder); live_helper = live game logic that is not search (mission scoring); table_live = still called by a main.gd function that survives the table deletion; tree = decision tree / AiPosition; gd_search = the GDScript search (reached on a core decline or in debug/test defaults; includes its profiling marks); table_dead = dies with the table deletion (a function that gd_search also calls dies with the later of the table deletion and the search deletion); tools_only / test_only = no prod caller; dead = no caller."
   ],
   "groups": {
@@ -15,12 +16,14 @@
     "hit_save_shared": ["scripts/main.gd:_solo_hits", "scripts/main.gd:_solo_resolve_saves", "scripts/main.gd:_solo_save_batch", "scripts/main.gd:_solo_land_wounds", "scripts/main.gd:_solo_land_deadly_wounds", "scripts/main.gd:_solo_land_takedown_wounds", "scripts/main.gd:_solo_takedown_pick", "scripts/main.gd:_solo_hazardous_self_wounds", "scripts/main.gd:_solo_apply_vs_marks"],
     "dangerous_morale": ["scripts/main.gd:_run_ai_dangerous", "scripts/main.gd:_solo_shooting_morale"],
     "cast": ["scripts/main.gd:_solo_resolve_ai_casts", "scripts/main.gd:_solo_resolve_one_cast", "scripts/main.gd:_solo_resolve_spell_damage"],
+    "human_cast": ["scripts/main.gd:_run_human_cast", "scripts/main.gd:_solo_prompt_interference", "scripts/main.gd:_solo_remote_interference"],
     "planner": ["scripts/solo/battle_sim.gd", "scripts/solo/ai_planner.gd", "scripts/solo/solo_sim.gd", "scripts/solo/ai_position.gd", "scripts/solo/ai_spell.gd"],
     "planner_shared": ["scripts/solo/ai_ev.gd", "scripts/solo/ai_combat_math.gd"]
   },
   "allowed_callers": {
     "scripts/main.gd:_run_ai_dangerous": ["scripts/main.gd:_on_transport_spill_dangerous", "scripts/main.gd:_run_player_intent", "scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:_solo_pay_dangerous", "@melee_charge"],
     "scripts/main.gd:_run_ai_melee": ["scripts/main.gd:_solo_activate_one_ai_body"],
+    "scripts/main.gd:_run_human_cast": ["scripts/main.gd:_solo_cast_click", "scripts/main.gd:_solo_targeting_input"],
     "scripts/main.gd:_run_human_melee": ["scripts/main.gd:_run_human_attack"],
     "scripts/main.gd:_solo_apply_vs_marks": ["@melee_charge", "@human_shoot", "@ai_volley"],
     "scripts/main.gd:_solo_charge_impact": ["@melee_charge"],
@@ -33,6 +36,8 @@
     "scripts/main.gd:_solo_log_melee_result": ["@melee_charge"],
     "scripts/main.gd:_solo_melee_strike_phase": ["@melee_charge"],
     "scripts/main.gd:_solo_parry_strike": ["@melee_charge"],
+    "scripts/main.gd:_solo_prompt_interference": ["scripts/main.gd:_rpc_request_roll", "scripts/main.gd:_run_human_cast", "scripts/main.gd:_solo_remote_interference", "scripts/main.gd:_solo_resolve_one_cast"],
+    "scripts/main.gd:_solo_remote_interference": ["scripts/main.gd:_run_human_cast", "scripts/main.gd:_solo_resolve_one_cast"],
     "scripts/main.gd:_solo_resolve_ai_casts": ["scripts/main.gd:_solo_ai_casts", "scripts/main.gd:_solo_ai_core_call"],
     "scripts/main.gd:_solo_resolve_one_cast": ["scripts/main.gd:_run_human_cast", "scripts/main.gd:_solo_resolve_ai_casts"],
     "scripts/main.gd:_solo_resolve_saves": ["@human_shoot", "scripts/main.gd:_solo_apply_breath_attack", "@melee_charge", "scripts/main.gd:_solo_deathstrike_hits", "@ai_volley", "scripts/main.gd:_solo_secret_trap_hits", "scripts/main.gd:_solo_self_destruct_post_melee"],

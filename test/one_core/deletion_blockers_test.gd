@@ -33,6 +33,24 @@ const BLOCKERS: Array[Dictionary] = [
 		"header": "static func hotseat_enabled() -> bool:", "needles": ["_hotseat_env = 0 if (raw == \"0\" or raw == \"off\") else 1"]},
 	{"name": "the AI door takes a Rush only for a move-through bearer or a caster", "retire": "P4.D-41 / H-23", "file": ACTIVATION,
 		"header": "static func takes_action(", "needles": ["kind == AiDecision.Action.RUSH and (casting or moves_through(unit))"]},
+	# The cast series (OpenSpec change one-core-cast): each needle is the BEHAVIOUR its step removes (a call, a default),
+	# never a string that outlives the step, so a row cannot stay green on a leftover.
+	{"name": "the AI cast slot falls back to the table (casts the door does not take)", "retire": "one-core-cast D4", "file": MAIN,
+		"header": "func _solo_ai_casts(", "needles": ["await _solo_resolve_ai_casts(report)"]},
+	{"name": "the AI cast slot falls back to the table (casts the one call refused)", "retire": "one-core-cast D4", "file": MAIN,
+		"header": "func _solo_ai_core_call(", "needles": ["await _solo_resolve_ai_casts(report)"]},
+	{"name": "the player's cast resolves on the table", "retire": "one-core-cast D5", "file": MAIN,
+		"header": "func _run_human_cast(", "needles": ["await _solo_resolve_one_cast("]},
+	{"name": "the player's cast spends its tokens on the table", "retire": "one-core-cast C5c", "file": MAIN,
+		"header": "func _run_human_cast(", "needles": ["spend_caster_points("]},
+	{"name": "the AI cast door is OFF by default (NML_ONE_CORE_CAST=1 turns it on)", "retire": "one-core-cast C1", "file": ACTIVATION,
+		"header": "static func cast_door_enabled() -> bool:", "needles": ["_cast_env = 1 if (raw == \"1\" or raw == \"on\") else 0"]},
+	{"name": "a player's shot after a table cast is a free roll (Fire!)", "retire": "one-core-cast D5", "file": ACTIVATION,
+		"header": "static func human_shoot(", "needles": ["if refuses_after_cast(main, attacker):\n\t\treturn false"]},
+	{"name": "a player's shot after a table cast is a free roll (split fire)", "retire": "one-core-cast D5", "file": ACTIVATION,
+		"header": "static func human_shoot_split(", "needles": ["if refuses_after_cast(main, attacker):\n\t\treturn false"]},
+	{"name": "the table decides which spell records expire at the round change", "retire": "one-core-cast S1", "file": MAIN,
+		"header": "func _solo_expire_spell_tokens(", "needles": ["str((rd as Dictionary).get(\"duration\", \"\")) == \"once\""]},
 ]
 
 
@@ -80,7 +98,9 @@ func test_every_deletion_blocker_still_holds() -> void:
 func test_the_list_is_not_empty_and_names_a_step_per_row() -> void:
 	assert_int(BLOCKERS.size()).is_greater_equal(8)
 	for b in BLOCKERS:
-		assert_str(String(b["retire"])).override_failure_message("%s names no step" % b["name"]).contains("P4.D-")
+		var step := String(b["retire"])   # a door-first plan step, or a task of an OpenSpec change of the one core
+		assert_bool(step.contains("P4.D-") or step.begins_with("one-core-")).override_failure_message(
+			"%s names no step" % b["name"]).is_true()
 
 
 ## The checker can fail: a copy of each source without the needle (or without the function) is reported by name.
