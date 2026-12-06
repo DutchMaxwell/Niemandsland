@@ -260,7 +260,7 @@ func _table() -> void:
 		for m in (u as GameUnit).models:
 			(m as ModelInstance).node.queue_free()
 	_main.opr_army_manager.game_units.clear()
-	_main._hotseat_turn = null
+	SoloHarness.fresh_hotseat_turn(_main)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
 	_main.seed_tray_rng(5)
@@ -347,13 +347,12 @@ func _probe_attack_doors(plant: bool) -> Dictionary:
 	seen["the Courage Buff bearer's activation opens"] = await E2EBoot.start_activation(_main, buffer)
 	await _main.solo_begin_targeting(buffer, false)
 	seen["solo_begin_targeting places the Courage Buff on the table"] = _said(from, "Courage Buff: Buffer") == 1
-	_main._solo_end_targeting()
-	_main.core_activation_cancel(buffer)
+	_main.core_activation_cancel(buffer)   # closes the pick with it
 	from = _main.battle_log.entries().size()
 	seen["the Precision Tag bearer's activation opens"] = await E2EBoot.start_activation(_main, tagger)
 	await _main.solo_begin_auto(tagger, AiDecision.Action.ADVANCE)
 	seen["solo_begin_auto places the Precision Tag on the table"] = _said(from, "Precision Tag: Tagger places") == 1
-	_main._solo_end_targeting()   # no Cancel: the table's tag is no journaled door, so the Cancel would report the board changed
+	SoloHarness.end_targeting(_main)   # no Cancel: the table's tag is no journaled door, so the Cancel would report the board changed
 	await E2EBoot.settle(get_tree())
 	return seen
 
