@@ -30,11 +30,13 @@ pub struct Ask<'a> {
     pub fast: bool,
     pub guard: i64,
     pub rules_epoch: u32,
+    pub player: bool,
 }
 
 /// The door's answer for `ask` on `state` (the board before the move): `charge_move` + `snap_charge` for a charge, else
-/// `plain_move` toward `dest`. `ok` false with `reason` when the move cannot be solved or its landing breaks a rule the
-/// start did not already break (`illegal` names each, `illegal_kept` counts the ones it kept); the table then holds the unit.
+/// `plain_move` (or `plain_move_player` when `ask.player` is set) toward `dest`. `ok` false with `reason` when the move
+/// cannot be solved or its landing breaks a rule the start did not already break (`illegal` names each, `illegal_kept`
+/// counts the ones it kept); the table then holds the unit.
 pub fn unit_move_of(state: &State, t: &Terrain, ask: &Ask) -> VarDictionary {
     let Some(&si) = state.roster.index.get(ask.unit) else { return not_ok(&format!("unknown unit {}", ask.unit)) };
     if !ask.band_in.is_finite() || ask.band_in < 0.0 {
@@ -48,23 +50,35 @@ pub fn unit_move_of(state: &State, t: &Terrain, ask: &Ask) -> VarDictionary {
             snap_in = l.snap_charge(state, ti, ask.rules_epoch);
             l
         })
+    } else if ask.player {
+        rules.plain_move_player(state, t, si, [ask.dest.x, ask.dest.y, ask.dest.z], ask.band_in, true, ask.fast, ask.guard)
     } else {
         rules.plain_move(state, t, si, [ask.dest.x, ask.dest.y, ask.dest.z], ask.band_in, true, ask.fast, ask.guard)
     };
     let Some(land) = land else { return not_ok("the move needs a board and live models") };
     // The door refuses what the landing ADDS: a rule the board already broke where the unit stood (a unit torn by its
     // casualties, a model left within 1" of an enemy) is not the move's - the table's invariant, a move never CREATES a
-    // tear (GF p.7). Coherency is the unit's, every other kind its model's.
+    // tear (GF p.7). Coherency matches by host unit (resolving joined heroes), overlap/enemy_within_1in by the same other unit.
     let mut units: Vec<usize> = land.movers.iter().map(|m| m.unit).collect();
+    units.sort_unstable();
     units.dedup();
     let before = legal::rest_illegal(state, t, &units);
+    let host_of = |u: usize| state.attached_to.get(u).copied().flatten().unwrap_or(u);
+    let same_pre = |b: &legal::Illegal, i: &legal::Illegal| {
+        b.kind == i.kind && match i.kind {
+            "coherency" => host_of(b.unit) == host_of(i.unit),
+            "overlap" | "enemy_within_1in" => b.unit == i.unit && b.model == i.model
+                && b.other.map(|(v, _)| v) == i.other.map(|(v, _)| v),
+            _ => b.unit == i.unit && b.model == i.model,
+        }
+    };
     // Two book clauses the checker does not read: a charge ends in coherency "or as close as possible" (the table's #183
     // note), and the separation moves back by 1" from the unit it fought, so ending a hair inside 1" of it is the book's.
     let fought = |v: usize| land.movers.iter().any(|m| (0..state.positions[v].len()).any(|j| geom::pair_gap_m(
         geom::to_f32(state.positions[m.unit][m.model]), state.radii[m.unit][m.model], state.base_shape(m.unit),
         geom::to_f32(state.positions[v][j]), state.radii[v][j], state.base_shape(v)) / IN2M <= CONTACT_IN));
     let (kept, illegal): (Vec<_>, Vec<_>) = legal::move_illegal(state, t, &land).into_iter().partition(|i| before.iter()
-        .any(|b| b.unit == i.unit && b.kind == i.kind && (b.model == i.model || i.kind == "coherency"))
+        .any(|b| same_pre(b, i))
         || (ask.kind == CHARGE && i.kind == "coherency")
         || (ask.kind == SEPARATION && i.kind == "enemy_within_1in" && i.other.is_some_and(|(v, _)| fought(v))));
     let mut d = answer(state, t, &land);
@@ -73,6 +87,36 @@ pub fn unit_move_of(state: &State, t: &Terrain, ask: &Ask) -> VarDictionary {
     d.set("illegal_kept", kept.len() as i64);
     d.set("ok", illegal.is_empty());
     d.set("reason", if illegal.is_empty() { "" } else { "the landing breaks a rule" });
+    d
+}
+
+/// Charge declaration gate (one-core-move MV-9b): asks `MoveRules::charge_reach` (the core menu's own predicate) whether
+/// `unit`'s executable charge corridor reaches base contact with `target` within `band_in` at `rules_epoch`.
+pub fn charge_reach_of(state: &State, t: &Terrain, unit: &str, target: &str, band_in: f64, rules_epoch: u32) -> VarDictionary {
+    let Some(&si) = state.roster.index.get(unit) else { return not_ok(&format!("unknown unit {unit}")) };
+    let Some(&ti) = state.roster.index.get(target) else { return not_ok(&format!("unknown target {target}")) };
+    if !band_in.is_finite() || band_in < 0.0 {
+        return not_ok("band_in must be a finite nonnegative number of inches");
+    }
+    let Some(r) = (MoveRules { rules_epoch }).charge_reach(state, t, si, ti, band_in, true) else {
+        return not_ok("the charge probe needs a board and live models");
+    };
+    let reason = if r.reaches {
+        String::new()
+    } else if r.failed_clauses == "overlap" {
+        "charge placement fails overlap".to_string()
+    } else {
+        format!("executable corridor cannot reach base contact within {:.1}\"", r.band_in_used)
+    };
+    let mut d = VarDictionary::new();
+    d.set("ok", true);
+    d.set("reaches", r.reaches);
+    d.set("band_in_used", r.band_in_used);
+    d.set("arc_in", r.arc_in);
+    d.set("remaining_in", r.remaining_in);
+    d.set("residual_in", r.residual_in);
+    d.set("failed_clauses", r.failed_clauses.as_str());
+    d.set("reason", reason.as_str());
     d
 }
 

@@ -29,20 +29,21 @@ pull request. The task labels MV-n are the names the blocker rows use. Epoch for
   difference. B1: three identical runs at the live epoch (304 positions, 123 equal, 262 within 0.5", 0 declined), the
   baseline recorded again; D-PAR1 left 1 case illegal on the core side only and 6 on both sides, which the door holds
   (findings for B2); the planted one-inch shift reads as a difference.
-- [ ] 1.5 (B2) Census groups, so every deletion below can show the counter going down. Tools and tests only. Depends on
+- [x] 1.5 (B2) Census groups, so every deletion below can show the counter going down. Tools and tests only. Depends on
   nothing; parallel. (a) `movement_planner.gd`, `ai_mission_eval.gd` and the small AI files (`ai_clone.gd`,
-  `ai_shooting.gd`, `ai_round_planner.gd`, `ai_targeting.gd`). (b) A group `move_executor` of
+  `ai_shooting.gd`, `ai_round_planner.gd`, `ai_targeting.gd` stays outside this family because `main.gd` AI shot assembly
+  uses it; `move_recorder.gd` and `policy_order.gd` join `move_files`). (b) A group `move_executor` of
   `scripts/solo/solo_controller.gd:<function>` ids: `_execute_move`, `_plan_positions`, `_plan_move`, `_core_move_plan`,
-  `_core_move_step`, `_core_move_diff`, `charge_path_probe` and `_charge_path_probe_impl`, plus every function of that
+  `_core_move_step`, `_core_move_diff`, plus every function of that
   file whose production callers are all in the group: the plan cache (`_plan_signature`, `_plan_cache_store`), the
   terrain-grid builders (`_terrain_grid_in`, `_avoid_fine_cells_in`, `_forbid_cells_in`), the move selfcheck
-  (`_move_check_on`, `_move_v2_same`) and the executor's other helpers (measured on 8021df7ac: 43 functions, 1,569
-  lines). Their production callers outside the group go into `allowed_callers`, the ones inside as `@move_executor`.
-  (c) A group `move_tree` with `scripts/solo/solo_controller.gd:_act`: the census counts whole functions, so `_act`
-  (779 lines) is counted whole; MV-16 deletes its tree half and the count falls, and MV-18 drops the id once what is
-  left only lands the core's decision. A task that is not a deletion but edits a function of these groups (2.2 adds
-  the door call to `_execute_move`) rewrites the counter with `--write` and says by how much. Proof:
-  `table_census.py --check` green, a census test red on `main` first. Must land before 2.5, 2.6, 4.2, 4.4, 4.5 and 4.6.
+  (`_move_check_on`, `_move_v2_same`) and the executor's other helpers (39 functions / 1,380 lines after B2 deletes
+  `_charge_path_probe_impl` + helpers and routes `charge_path_probe` to the core). Their production callers outside the
+  group go into `allowed_callers`, the ones inside as `@move_executor`.
+  (c) Groups `move_tree` (`_act`, `_solve_position`, `_plan_for_round`, `prime_round_plan`, `_difficulty_target_pick`)
+  and `move_research` (`_clone_active`, `_solve_clone`, `_teacher_rows_on`, `_teacher_row`, `_flush_teacher_row`,
+  `_nearest_menu_entry`, `_playout_net_gate`, `_pick_features_wanted`), with owners naming `one-core-move` tasks.
+  Proof: `table_census.py --check` green, a census test red on `main` first. Landed in B2.
 
 ## 2. The move door
 
@@ -77,37 +78,32 @@ pull request. The task labels MV-n are the names the blocker rows use. Epoch for
   20 holds named for B2 (not the 0 refusals first asked for); the clamp-note and Auto-verb e2e tests green.
 - [ ] 2.3 MV-6: the refusal classes the 2.2 soak shows, one pull request per class (expected: a regiment tray slide, a
   joined or spawned unit). Each: the door branch and its test. Depends on 2.2. Proof: that class's fallback count is 0
-  in a repeated soak. Empty when the soak shows no fallback. A player's move is its own class, blocked by Q3: with a
-  `player` flag the door skips the danger sidestep and the toll override for it; if Q3 says delete, the Auto verbs go
-  with the executor in 4.2 instead. B2 also takes an Aircraft's mandatory straight run: `_act_aircraft` lands it with
-  the table's own `_aircraft_move`, which never reaches `_execute_move` (its own blocker row).
+  in a repeated soak. Empty when the soak shows no fallback. Player Auto moves (OD-M1 (a)) landed in B2: `player` flag
+  on `NmlCore.unit_move` / `MoveRules::plain_move_player` (no danger sidestep, no toll override), `_execute_move` routes
+  `_player_move` (`execute_intent` + `preview_intent`) through the move door, and `movecall.rs` refines pre-existing
+  `coherency` (by host unit) and `overlap`/`enemy_within_1in` (by other unit). Remaining in 2.3: Aircraft's mandatory
+  straight run (`_act_aircraft` -> `_aircraft_move`, tracked by its own blocker row) and any remaining soak holds.
 - [x] 2.4 MV-9 (B1, the door's charge kind): the AI charge move. When the charge door takes the charge, the table does not run `_charge_move` (the
   core lands the charge); every other `_charge_move` caller asks the door with a charge kind. Depends on 2.1 and on the
   charge door being on by default (one-core-melee). Proof: the melee goldens byte-identical, the charge door test
   green, an e2e charger that ends on the door's positions, red on `main`.
-- [ ] 2.5 MV-9b: the charge declaration gate asks the core. `charge_path_probe` (called by `charge_illegal_why` and by
-  the AI charge gate) asks a door over `MoveRules::charge_reaches_contact` (which `core/nml-core/src/menu.rs` already
-  uses) and gets back whether the corridor reaches contact and the band it was judged with (the Difficult cap), which
-  the refusal sentence and the AI decision record print. Depends on 2.1 and 1.5. Proof: a charge the table's probe
-  accepts and the core refuses (or the reverse) is judged as the core says, red on `main`; the corridor-gate and
-  band-cap tests green. Flips row (f); `charge_path_probe` leaves the `move_executor` census group in the same diff (it
-  is then a door call). `_charge_path_probe_impl` is left without a production caller and goes in 2.6.
-- [ ] 2.6 MV-9c: the GDScript corridor probe is deleted: `_charge_path_probe_impl` and the two functions only it calls,
-  `charge_snap_fits_unit_budget` and `charge_snap_failed_clauses` (173 lines on 8021df7ac); their unit cases in
-  `test/solo_charge_corridor_gate_test.gd` go with them. A pure deletion. Depends on 2.5 and 1.5. Proof: row (e)
-  flips; census down; 0 script errors. With 2.5 this lets MV-11 delete `_plan_move`.
+- [x] 2.5 MV-9b (B2): the charge declaration gate asks the core. `charge_path_probe` (called by `charge_illegal_why` and by
+  the AI charge gate) asks `NmlCore.charge_reach` over `MoveRules::charge_reach` / `charge_reaches_contact` (which
+  `core/nml-core/src/menu.rs` already uses) and gets back whether the corridor reaches contact and the band it was
+  judged with (the Difficult cap), which the refusal sentence and the AI decision record print. Flips row (f);
+  `charge_path_probe` leaves `move_executor`.
+- [x] 2.6 MV-9c (B2): the GDScript corridor probe is deleted: `_charge_path_probe_impl` and the two functions only it calls,
+  `charge_snap_fits_unit_budget` and `charge_snap_failed_clauses`; their unit cases in
+  `test/solo_charge_corridor_gate_test.gd` go with them. Flips row (e).
 
 ## 3. The decision
 
-- [ ] 3.1 MV-7: Albtraum without its brain plays the core search (the hand leaf), not the decision tree:
-  `SoloDifficulty.preset_for_nachtmahr` answers `planner_v0` whenever the core is up; the picker's line says so. About
-  15 production lines. Depends on nothing. Proof: `SoloGrade.preset_for("albtraum", true, false) == "planner_v0"`, red
-  on `main`; a 4-game smoke with the brain hidden: every AI activation decided by the core, none by the GDScript
-  search; not weaker than the tree.
-- [ ] 3.2 MV-8: a pick the core search declines in a shipped grade holds the unit with one battle-log line naming the
-  core's reason; the GDScript search runs only for research presets. Rewrites row (c) to its narrowed guard. About 25
-  production lines. Depends on nothing. Proof: a gdUnit case with a stub core that declines: the unit holds and the line
-  is written, red on `main`; the 2.2 soak shows 0 declines.
+- [x] 3.1 MV-7 (B2): Albtraum without its brain plays the core search (the hand leaf), not the decision tree:
+  `SoloDifficulty.preset_for_nachtmahr` answers `planner_v0` whenever the core is up; the picker's line, start line
+  and game record collector say so.
+- [x] 3.2 MV-8 (B2): a pick the core search declines in a shipped grade holds the unit with one battle-log line naming the
+  core's reason; the GDScript search runs only for research presets/env (or when the core is off). Rewrites row (c) to
+  its narrowed guard.
 - [ ] 3.3 MV-15: the tree grades on the core search, by a handicap knob the core reads at its root pick (off by default,
   so an old header replays unchanged). Blocked by Q1 (if Q1 says delete, the grade list shrinks to Albtraum instead).
   Proof: all three crates, the replay gate byte-exact on old headers, knob off = the same pick; a 3 x 20-game ladder

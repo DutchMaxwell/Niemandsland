@@ -78,7 +78,9 @@ func build_record() -> Dictionary:
 ## developer's loopback brain has no packed file to hash), every other grade is the classic tree.
 static func opponent_brain(grade: String, dev_brain: bool, brain_sha: String) -> Dictionary:
 	if grade == "planner_v0":
-		return {"engine": "erlkoenig", "id": "loopback" if dev_brain else "onnx", "hash": "" if dev_brain else brain_sha}
+		if dev_brain:
+			return {"engine": "erlkoenig", "id": "loopback", "hash": ""}
+		return {"engine": "erlkoenig", "id": "hand" if brain_sha.is_empty() else "onnx", "hash": brain_sha}
 	return {"engine": "classic", "id": grade, "hash": ""}
 
 

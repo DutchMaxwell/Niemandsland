@@ -169,13 +169,23 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1) ->
 		int(sc.ai_slot) if viewer < 0 else viewer)
 	if not sc._core_header_done:
 		var head := AiActRecorder._header_line(state, sc.terrain_type_at)
+		if head["terrain"] == null:
+			head["terrain"] = _controller_terrain(sc)
 		if not bool(core.set_game_header(head)):
 			return 0
 		sc._core_header_done = true
 		sc._core_terrain_sig = hash(head["terrain"])
 		sc._core_statics_builds = int(core.statics_builds())   # the header's build is #1, as in _core_plan
 	else:
-		sc._core_refresh_terrain()
+		var tline: Variant = AiActRecorder._terrain_line(sc.terrain_type_at)
+		if tline != null:
+			sc._core_refresh_terrain()
+		else:
+			var syn := _controller_terrain(sc)
+			var sig := hash(syn)
+			if sig != sc._core_terrain_sig and bool(core.set_terrain(syn)):
+				sc._core_terrain_sig = sig
+		SoloController.core_join_units(core, state)
 	var plain := BattleSim.state_to_plain(state)
 	if stamp.is_valid():
 		stamp.call(plain)
@@ -3008,14 +3018,15 @@ static func _land_core_moves(main, gu: GameUnit, r: Dictionary, what: String) ->
 const KIND_SEPARATION := 5   # NmlCore.unit_move: the charger's 1" back-off after a melee (movecall.rs SEPARATION)
 
 
-static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vector3, target: GameUnit, band_in: float) -> Dictionary:
+static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vector3, target: GameUnit, band_in: float,
+		player := false) -> Dictionary:
 	var h := capture_sc(sc, func(plain: Dictionary) -> void:   # the table's lateral-escape budget of this round
 		plain["sidestep_budget"] = {"round": sc._current_round(), "used": SoloController.SIDESTEP_BUDGET_PER_ROUND - sc._sidestep_budget})
 	if h == 0:
 		return {"ok": false, "reason": "the core could not read the board"}
 	var core: Object = sc._core_node_ready()
 	var r: Dictionary = core.unit_move(h, unit.unit_id, kind, goal, target.unit_id if target != null else "", band_in,
-		MovementPlanner.fast_planner, MovementPlanner.fast_planner_guard, AiActRecorder.rules_epoch)
+		MovementPlanner.fast_planner, MovementPlanner.fast_planner_guard, AiActRecorder.rules_epoch, player)
 	core.release(h)
 	if not bool(r.get("ok", false)):
 		return r
@@ -3034,6 +3045,7 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 	r["dangerous"] = int(n["dangerous_models"]) if moved else 0
 	sc.last_flow_order = []
 	sc.last_move_paths = []
+	sc.last_core_snap_in = 0.0
 	if not moved:   # the table's early-out: no state write, no broadcast, no test
 		return r
 	sc._apply_model_positions(models, ends, Array(r["heights"]))
@@ -3042,12 +3054,14 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 			"radius_m": SoloController.model_base_radius_m(models[i])})
 	sc.last_move_budget_in = float(r["budget_in"])
 	sc.last_move_climb_in = float(r["climb_in"])
+	sc.last_core_snap_in = float(r["snap_in"]) if r.get("snap_in") != null else 0.0
 	sc.last_dangerous_dice = int(n["dangerous_dice"])
 	sc.last_dangerous_unstable_unit = unit if int(r["dangerous"]) > 0 and bool(n["unstable"]) else null
 	if bool(r["sidestep_spent"]):
 		sc._sidestep_budget -= 1
 	if n.has("stall_toll"):
-		sc.last_move_toll_note = "%s: crossing DANGEROUS ground - expected toll %.1f wounds %s cap %.1f" % [unit.get_name(),
+		sc.last_move_toll_note = "%s: crossing DANGEROUS ground%s - expected toll %.1f wounds %s cap %.1f" % [unit.get_name(),
+			" as ordered" if player and float(n["stall_toll"]) >= float(n["stall_cap"]) else "",
 			float(n["stall_toll"]), "<" if float(n["stall_toll"]) < float(n["stall_cap"]) else ">=", float(n["stall_cap"])]
 	sc.board_clamp_notes.append_array(move_notes(unit.get_name(), n, float(r["budget_in"])))
 	var data := {"band_in": band_in, "budget_in": r["budget_in"], "arc_in": r["arc_in"], "achieved_in": r["arc_in"],
@@ -3061,6 +3075,63 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 		"rule": "%s move bands, difficult 6\" cap; the rules core's move" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
 		"data": data})
 	return r
+
+
+## Charge declaration gate (one-core-move MV-9b): asks `NmlCore.charge_reach` whether `unit`'s executable corridor
+## reaches base contact with `target` within `band_in`. Pure read on models, RNG, decisions and move caches.
+static func charge_reach(sc: SoloController, unit: GameUnit, target: GameUnit, band_in: float) -> Dictionary:
+	var nearest := sc.nearest_charge_vector(unit, target)
+	var gap_in: float = float(nearest.get("gap", INF))
+	var direction: Vector2 = nearest.get("dir", Vector2.ZERO)
+	var out := {"reachable": true, "gap_in": gap_in, "band_in": band_in, "effective_band_in": band_in,
+		"direction": direction, "reason": ""}
+	if gap_in == INF or direction == Vector2.ZERO:
+		return out
+	var h := capture_sc(sc)
+	if h == 0:
+		out["reachable"] = false
+		out["reason"] = "the core could not read the board"
+		return out
+	var core: Object = sc._core_node_ready()
+	var r: Dictionary = core.charge_reach(h, unit.unit_id, target.unit_id, band_in, AiActRecorder.rules_epoch)
+	core.release(h)
+	if not bool(r.get("ok", false)):
+		out["reachable"] = false
+		out["reason"] = str(r.get("reason", "the core refused the charge probe"))
+		return out
+	var band_used := float(r.get("band_in_used", band_in))
+	out["reachable"] = bool(r.get("reaches", false))
+	out["effective_band_in"] = band_used
+	out["arc_in"] = float(r.get("arc_in", -1.0))
+	out["remaining_in"] = float(r.get("remaining_in", -1.0))
+	out["residual_in"] = float(r.get("residual_in", -1.0))
+	out["failed_clauses"] = str(r.get("failed_clauses", ""))
+	if not bool(out["reachable"]):
+		out["reason"] = str(r.get("reason", "executable corridor cannot reach base contact within %.1f\"" % band_used))
+	return out
+
+
+## Terrain line synthesized for a bare SoloController without a TerrainOverlay (unit-test fixtures).
+static func _controller_terrain(sc: SoloController) -> Dictionary:
+	var half: Vector2 = sc._table_half_extents()
+	var w_ft: float = half.x * 2.0 / (12.0 * 0.0254)
+	var d_ft: float = half.y * 2.0 / (12.0 * 0.0254)
+	var walls: Array = MoveRecorder._flatten(sc.walls_provider.call()) if sc.walls_provider.is_valid() else []
+	var cells: Array = []
+	if sc.terrain_type_at.is_valid():
+		var cell_m := 3.0 * 0.0254
+		var gs := int(ceili(sqrt(w_ft * w_ft + d_ft * d_ft) * 12.0 / 3.0))
+		if gs % 2 != 0:
+			gs += 1
+		var hg := gs * 0.5
+		for gx in gs:
+			for gz in gs:
+				var tt: int = int(sc.terrain_type_at.call(Vector3((gx + 0.5 - hg) * cell_m, 0.0, (gz + 0.5 - hg) * cell_m)))
+				if tt != TerrainRules.TerrainType.NONE:
+					cells.append([gx, gz, tt])
+	return {"cells": cells, "sandbox": [], "walls": walls,
+		"cell_params": {"table_size_feet": [w_ft, d_ft], "grid_rotation_degrees": 0.0,
+			"grid_size_inches": 3.0, "inches_to_meters": 0.0254}}
 
 
 ## The rules-must-log lines of a core move (`NmlCore.unit_move` "notes"), worded as the table's executor words them.

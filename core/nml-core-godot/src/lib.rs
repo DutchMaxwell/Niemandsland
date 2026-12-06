@@ -468,14 +468,27 @@ impl NmlCore {
     #[func]
     #[allow(clippy::too_many_arguments)]
     fn unit_move(&mut self, h: i64, unit: GString, kind: i64, dest: Vector3, target: GString, band_in: f64, fast: bool,
-        guard: i64, rules_epoch: i64) -> VarDictionary {
+        guard: i64, rules_epoch: i64, player: bool) -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         let (unit, target) = (unit.to_string(), target.to_string());
         let ask = movecall::Ask { unit: &unit, kind, dest, target: &target, band_in, fast, guard,
-            rules_epoch: u32::try_from(rules_epoch).unwrap_or(0) };
+            rules_epoch: u32::try_from(rules_epoch).unwrap_or(0), player };
         movecall::unit_move_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &ask)
+    }
+
+    /// Charge declaration gate (one-core-move MV-9b): on handle `h`, asks `MoveRules::charge_reach` whether `unit`'s
+    /// executable charge corridor reaches base contact with `target` within `band_in` at `rules_epoch`.
+    /// Returns `{"ok": true, "reaches", "band_in_used", "arc_in", "remaining_in", "residual_in", "failed_clauses", "reason"}`
+    /// or `{"ok": false, "reason"}`.
+    #[func]
+    fn charge_reach(&mut self, h: i64, unit: GString, target: GString, band_in: f64, rules_epoch: i64) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        movecall::charge_reach_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit.to_string(),
+            &target.to_string(), band_in, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
     /// The defender's pile-in (`nml_core::mv::step::MoveRules::pile_in_state`; the book pile-in from

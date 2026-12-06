@@ -2401,6 +2401,18 @@ func _act(unit: GameUnit) -> Dictionary:
 	if act_wall_enabled():
 		_phase_mark("plan", _ph_plan)
 	if bool(pl.get("used", false)):
+		if pl.has("declined"):
+			_rule_note(report, "%s holds: the rules core declined the decision (%s)" % [unit.get_name(), str(pl["declined"])], true)
+			record_decision({"kind": "action", "unit": unit.get_name(),
+				"rule": "one-core-move MV-8: a core search decline in a shipped grade holds the unit",
+				"candidates": [], "chosen": "HOLD", "why": str(pl["why"]), "data": {"declined": str(pl["declined"])}})
+			report["action"] = AiDecision.Action.HOLD
+			report["shoot"] = false
+			report["can_shoot"] = false
+			report["moved"] = false
+			report["toward"] = AiDecision.Toward.ENEMY
+			report["dist_in"] = enemy_dist
+			return report
 		planner_used = true
 		action = int(pl["action"])
 		planned_verb = action
@@ -2831,7 +2843,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 
 ## Automodus step 1.2: the executor scratch fields a preview_intent run may touch, restored afterwards.
 const PREVIEW_STATE := ["last_move_paths", "last_flow_order", "last_move_budget_in", "last_dangerous_dice", "last_dangerous_unstable_unit",
-	"last_move_toll_note", "last_move_climb_in", "board_clamp_notes", "_gate_clamped_models", "_rest_walls_cache",
+	"last_move_toll_note", "last_move_climb_in", "last_core_snap_in", "board_clamp_notes", "_gate_clamped_models", "_rest_walls_cache",
 	"_rest_walls_frame", "_core_move_warned", "_core_move_checks", "_core_move_diffs", "_move_extra", "_sidestep_budget"]
 
 
@@ -3929,7 +3941,7 @@ func _planner_pick_unit(pool: Array) -> GameUnit:
 			seam_leaf = seam.get("leaf", {})
 			seam.erase("leaf")
 			pick = seam
-	if not bool(pick.get("used", false)):
+	if not bool(pick.get("used", false)) and _gd_search_allowed(diff):
 		var _ph_gd := 0
 		if act_wall_enabled():
 			_ph_gd = _phase_enter()
@@ -3946,6 +3958,13 @@ func _planner_pick_unit(pool: Array) -> GameUnit:
 	if not act_rec.is_empty():
 		_act_line_seq = _move_act_seq   # this activation already has its FULL line
 	if not bool(pick.get("used", false)):
+		if not _gd_search_allowed(diff) and not pool.is_empty():
+			var held: GameUnit = pool[0]
+			var why := _core_last_decline if not _core_last_decline.is_empty() else "no reason given"
+			_planner_intent = {"unit": held, "round": _current_round(), "declined": why,
+				"action": {"kind": AiDecision.Action.HOLD}, "target": null,
+				"why": "core search declined (%s)" % why, "expectation": {"before": 0.0, "after": 0.0}}
+			return held
 		return null
 	var chosen: GameUnit = (state["units"][pick["unit_key"]] as Dictionary)["unit"]
 	# R3: the rollout decided unit AND action together — cache the intent so
@@ -4004,6 +4023,13 @@ var _core_node: Object = null
 var _core_header_done := false
 var _core_terrain_sig := 0                # hash of the table board last handed to the core (the header's, or a refresh)
 var _core_declines := {}                  # reason -> already warned (once per game)
+var _core_last_decline := ""              # most recent core search decline reason (one-core-move MV-8)
+
+
+## MV-8 (one-core-move): the GDScript search runs only for research presets/env or when the core is off.
+## In a shipped grade a core decline holds the unit with one battle-log line naming the core's reason.
+func _gd_search_allowed(diff: SoloDifficulty) -> bool:
+	return not BattleSim.core_enabled() or (diff != null and (diff.eval_fit or diff.playout_search)) or _playout_net_gate()
 var _core_calls := 0
 var _core_us_total := 0
 var _core_us_max := 0
@@ -4223,7 +4249,9 @@ static func core_join_units(node: Object, state: Dictionary) -> int:
 ## be built) and the caller runs the GDScript search — R1: the seam is never
 ## load-bearing. Only ever entered when BattleSim.core_enabled() is true.
 func _core_plan(state: Dictionary, me: int) -> Dictionary:
+	_core_last_decline = ""
 	if _core_node_ready() == null:
+		_core_last_decline = "core node not ready"
 		note_plan("core:no_node")
 		return {}
 	if not _core_header_done:
@@ -4231,7 +4259,8 @@ func _core_plan(state: Dictionary, me: int) -> Dictionary:
 		# a second copy here would be a second thing to keep in step with acts.jsonl.
 		var head := AiActRecorder._header_line(state, terrain_type_at)
 		if not bool(_core_node.set_game_header(head)):
-			_core_warn_once(str(_core_node.last_error()))
+			_core_last_decline = str(_core_node.last_error())
+			_core_warn_once(_core_last_decline)
 			note_plan("core:header_refused")
 			return {}
 		_core_header_done = true
@@ -4257,6 +4286,7 @@ func _core_plan(state: Dictionary, me: int) -> Dictionary:
 	var dt := Time.get_ticks_usec() - t0
 	if not bool(out.get("used", false)):
 		var why := str(out.get("unsupported", "no reason given"))
+		_core_last_decline = why
 		_core_warn_once(why)
 		note_plan("core:" + why)
 		return {}
@@ -5068,6 +5098,13 @@ func _solve_planner(unit: GameUnit) -> Dictionary:
 			and int(_planner_intent["round"]) == _current_round():
 		var cached: Dictionary = _planner_intent
 		_planner_intent = {}
+		if cached.has("declined"):
+			record_decision({"kind": "planner", "unit": unit.get_name(),
+				"rule": "one-core-move MV-8: a core search decline in a shipped grade holds the unit",
+				"candidates": [], "chosen": "Hold (core declined)", "why": str(cached["why"]),
+				"data": {"declined": str(cached["declined"])}})
+			return {"used": true, "action": AiDecision.Action.HOLD, "shoot": false,
+				"toward": AiDecision.Toward.ENEMY, "why": str(cached["why"]), "declined": str(cached["declined"])}
 		var tgt: GameUnit = cached["target"]
 		if tgt == null or not tgt.get_alive_models().is_empty():
 			var cact: Dictionary = cached["action"]
@@ -6230,7 +6267,7 @@ func _execute_move(unit: GameUnit, goal: Vector3, inches: float, allow_contact: 
 	last_dangerous_dice = 0
 	last_dangerous_unstable_unit = null
 	last_move_toll_note = ""
-	if core_move_door and not _player_move and _move_seam_on() and _core_has_board():
+	if core_move_door and _move_seam_on() and _core_has_board():
 		return _door_move(unit, goal, inches, allow_contact, charge_target)
 	var models := _moving_models(unit)
 	var positions := _positions_of(models)
@@ -6692,15 +6729,18 @@ func _execute_move(unit: GameUnit, goal: Vector3, inches: float, allow_contact: 
 ## landed). Returns the Dangerous-crossing model count, as the executor below does.
 func _door_move(unit: GameUnit, goal: Vector3, inches: float, allow_contact: bool, charge_target: GameUnit) -> int:
 	var kind := CoreActivation.CAP_CHARGE if allow_contact else _door_kind
-	var r := CoreActivation.unit_move(self, unit, kind, goal, charge_target, inches)
+	var r := CoreActivation.unit_move(self, unit, kind, goal, charge_target, inches, _player_move)
 	if bool(r.get("ok", false)):
-		core_move_landed += 1
+		if _preview_depth == 0:
+			core_move_landed += 1
 		return int(r["dangerous"])
 	var illegal: Array = r.get("illegal", [])
 	var cls := str(r.get("reason", "no reason given")) if illegal.is_empty() \
 		else "illegal %s" % str((illegal[0] as Dictionary).get("kind", "?"))
-	core_move_holds[cls] = int(core_move_holds.get(cls, 0)) + 1
 	last_move_paths = []
+	if _preview_depth > 0:
+		return 0
+	core_move_holds[cls] = int(core_move_holds.get(cls, 0)) + 1
 	var line := "%s holds: the rules core refused the move (%s)" % [unit.get_name(), cls]
 	if move_log.is_valid():
 		move_log.call(line)
@@ -11310,57 +11350,16 @@ func _charge_move(unit: GameUnit, target: GameUnit, band_in: float) -> int:
 	return _move_toward(unit, goal, band_in, true, target)
 
 
-## #183 declaration probe. A deterministic charge is available only when the same
-## corridor and final-placement constraints used by _execute_move leave enough of
-## the granted band to reach base contact. The result also carries the measured
-## values used by the caller's rejection record.
-##
-## This facade is observationally pure. The planner's dry-run mode bypasses its
-## cache, recorder, profiler and presentation writes; placement-only scratch state
-## is restored after the calculation. Models, RNG, decisions and network state are
-## never written.
+## #183 charge declaration gate (one-core-move MV-9b): asks the rules core (`NmlCore.charge_reach`) whether the
+## executable corridor reaches base contact within the granted band (after the Difficult cap). Pure read: models, RNG,
+## decisions, move caches and network state are never written.
 func charge_path_probe(unit: GameUnit, target: GameUnit, band_in: float) -> Dictionary:
-	var gate_before := _gate_clamped_models.duplicate(true)
-	var notes_before := board_clamp_notes.duplicate()
-	var walls_before := _rest_walls_cache.duplicate(true)
-	var walls_frame_before := _rest_walls_frame
-	var core_warn_before := _core_move_warned
-	var core_checks_before := _core_move_checks
-	var core_diffs_before := _core_move_diffs
-	var result := _charge_path_probe_impl(unit, target, band_in)
-	_gate_clamped_models = gate_before
-	board_clamp_notes = notes_before
-	_rest_walls_cache = walls_before
-	_rest_walls_frame = walls_frame_before
-	_core_move_warned = core_warn_before
-	_core_move_checks = core_checks_before
-	_core_move_diffs = core_diffs_before
-	return result
-
-
-static func charge_snap_fits_unit_budget(residual_in: float, longest_arc_in: float,
-		band_in: float) -> bool:
-	return charge_snap_failed_clauses(residual_in, longest_arc_in, band_in).is_empty()
-
-
-## The three clauses of charge_snap_fits_unit_budget, by name, for the ones that fail
-## (empty = fits). A rejected declaration logs this so the record says WHY.
-static func charge_snap_failed_clauses(residual_in: float, longest_arc_in: float,
-		band_in: float) -> PackedStringArray:
-	var remaining_in := maxf(0.0, band_in - longest_arc_in)
-	var failed := PackedStringArray()
-	if longest_arc_in > band_in + SeparationChecker.BASE_CONTACT_EPSILON_INCHES:
-		failed.append("arc_over_band")
-	if residual_in > MELEE_ENGAGE_IN:
-		failed.append("residual_over_engage")
-	if residual_in > remaining_in + SeparationChecker.BASE_CONTACT_EPSILON_INCHES:
-		failed.append("residual_over_remaining")
-	return failed
+	return CoreActivation.charge_reach(self, unit, target, band_in)
 
 
 ## #183 EPOCH_77_CHARGE_CAP (GF 3.6 p.9 "Charging MODELS must move by up to 12\""): the model that closes the charge —
 ## among models whose own trail fits the band, within the engage ring, and whose OWN leftover covers its residual, the
-## one with the smallest residual; -1 when none. Shared by the declaration probe and the snap (core twin `snap_pick`).
+## one with the smallest residual; -1 when none. Shared by the snap (core twin `snap_pick`).
 static func charge_snap_pick(residuals_in: Array, arcs_in: Array, band_in: float) -> int:
 	var eps := SeparationChecker.BASE_CONTACT_EPSILON_INCHES
 	var best := -1
@@ -11371,153 +11370,6 @@ static func charge_snap_pick(residuals_in: Array, arcs_in: Array, band_in: float
 				and (best < 0 or res < float(residuals_in[best])):
 			best = i
 	return best
-
-
-func _charge_path_probe_impl(unit: GameUnit, target: GameUnit, band_in: float) -> Dictionary:
-	var nearest := nearest_charge_vector(unit, target)
-	var gap_in: float = float(nearest.get("gap", INF))
-	var direction: Vector2 = nearest.get("dir", Vector2.ZERO)
-	var result := {
-		"reachable": true,
-		"gap_in": gap_in,
-		"band_in": band_in,
-		"effective_band_in": band_in,
-		"direction": direction,
-		"reason": "",
-	}
-	if gap_in == INF or direction == Vector2.ZERO:
-		return result
-	var models := _moving_models(unit)
-	var positions := _positions_of(models)
-	if positions.is_empty():
-		return result
-
-	var flying: bool = unit.has_special_rule("Flying")
-	var ignores_difficult: bool = flying or unit.has_special_rule("Strider")
-	var own_radius_m := _move_base_radius_m(models)
-	var travel_in := minf(band_in, gap_in)
-	var centre := unit_centre(unit)
-	var goal := _clamp_to_bounds(centre
-		+ Vector3(direction.x, 0.0, direction.y) * (travel_in * INCHES_TO_METERS))
-	var avoid_difficult := not ignores_difficult \
-		and not _targets_in_difficult(positions, goal, band_in, own_radius_m)
-	var avoid_dangerous := not flying \
-		and not _targets_in_dangerous(positions, goal, band_in, own_radius_m)
-	var trails: Array = []
-	var planned := _plan_move(unit, models, positions, goal, band_in, true,
-		avoid_difficult, avoid_dangerous, trails, target, true)
-
-	var radii_m: Array = []
-	for model in models:
-		radii_m.append(model_base_radius_m(model as ModelInstance))
-	var effective_band := band_in
-	# EPOCH_27_TERRAIN_DEBUFF: the charge runs the same p.11 cap a carried Difficult
-	# Terrain rule earns as the crossing trigger does (the core's charge_move shares the cap).
-	if not ignores_difficult and (_trails_cross_difficult(trails, radii_m)
-			or (AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_27_TERRAIN_DEBUFF
-				and _chain_has_special_rule(unit, "Difficult Terrain"))):
-		effective_band = minf(band_in, DIFFICULT_MOVE_CAP_IN)
-		trails = []
-		planned = _plan_move(unit, models, positions, goal, effective_band, true,
-			false, avoid_dangerous, trails, target, true)
-	result["effective_band_in"] = effective_band
-
-	# Match _execute_move's p.7 distance trim (climb priced, p.11) before the hard placement gate.
-	var budget_m := effective_band * INCHES_TO_METERS
-	var ledges_w: Array = _ledges_world(unit) if climb_cost_on() else []   # empty: the flat trim of epoch 73
-	for i in range(mini(trails.size(), planned.size())):
-		var trail := trails[i] as Array
-		if _priced_len_m(trail, ledges_w) > budget_m + 0.0005:
-			var trimmed := MovementPlanner.trim_polyline_priced(trail, budget_m, ledges_w, INCHES_TO_METERS)
-			trails[i] = trimmed
-			if not trimmed.is_empty():
-				var endpoint := trimmed.back() as Vector3
-				planned[i] = Vector3(endpoint.x, (planned[i] as Vector3).y, endpoint.z)
-	var finalized := planned
-	var charge_cut := false
-	if not _is_regiment(unit):
-		finalized = _finalize_placement(unit, models, positions, planned, true, target)
-		for i in range(mini(trails.size(), finalized.size())):
-			var kept := _retrace_wall_true(unit, trails[i] as Array, positions[i] as Vector3, finalized[i] as Vector3,
-				model_base_radius_m(models[i] as ModelInstance))
-			if charge_cap_on():   # #183: the SAME arc cap the execution applies
-				kept = _charge_arc_cap(unit, trails[i], positions[i], planned[i], finalized[i], kept,
-					model_base_radius_m(models[i] as ModelInstance),
-					_charge_band_in(trails[i], float(radii_m[i]), effective_band, ignores_difficult), ledges_w)
-				charge_cut = charge_cut or bool(kept[3])
-			trails[i] = kept[0]
-			finalized[i] = kept[1]
-
-	var target_shapes: Array = []
-	for target_model in _moving_models(target):
-		var target_shape := SeparationChecker.shape_for_model(target_model as ModelInstance)
-		if target_shape != null:
-			target_shapes.append(target_shape)
-	if target_shapes.is_empty():
-		return result
-
-	# snap_charge spends from last_move_remaining_in(), which is based on the
-	# LONGEST route in the formation, not the route of the model that will make
-	# contact. Mirror that shared unit budget here or a trailing model can consume
-	# the snap allowance after the nearest model appeared able to finish.
-	var longest_arc_in := 0.0
-	for trail in trails:
-		longest_arc_in = maxf(longest_arc_in,
-			MovementPlanner.polyline_length(trail as Array) / INCHES_TO_METERS)
-	var remaining_in := maxf(0.0, effective_band - longest_arc_in)
-	result["arc_in"] = longest_arc_in
-	result["remaining_in"] = remaining_in
-	if charge_cap_on() and not _is_regiment(unit):
-		# #183: a charge has no ladder to settle debts — an end the arc cap slid back may overlap another base.
-		var refuse := "overlap" if charge_cut and not _config_overlap_free(models, finalized, _external_obstacle_shapes(unit)) else ""
-		if refuse == "" and CHARGE_CAP_COHERENCY_REFUSES and not _config_coherent_world(models, finalized,
-				CoherencyChecker.book_chain_in(unit)):
-			refuse = "coherency"   # off by default: the execution logs the coherency debt instead
-		if refuse != "":
-			result["reachable"] = false
-			result["failed_clauses"] = refuse
-			result["reason"] = "charge placement fails %s" % refuse
-			return result
-	var best_residual_in := INF
-	var best_model := -1
-	var residuals: Array = []   # #183: per model, for the shared pick (INF = no shape)
-	var arcs: Array = []
-	for i in range(mini(models.size(), mini(finalized.size(), trails.size()))):
-		var mover_shape := SeparationChecker.shape_for_model(models[i] as ModelInstance)
-		residuals.append(INF)
-		arcs.append(MovementPlanner.polyline_length(trails[i] as Array) / INCHES_TO_METERS)
-		if mover_shape == null:
-			continue
-		var start: Vector3 = positions[i]
-		var finish: Vector3 = finalized[i]
-		mover_shape.center += Vector2(finish.x - start.x, finish.z - start.z)
-		var residual_in := INF
-		for target_shape in target_shapes:
-			residual_in = minf(residual_in,
-				SeparationChecker.edge_distance(mover_shape, target_shape as SeparationChecker.BaseShape))
-		residuals[i] = residual_in
-		if not charge_cap_on() and charge_snap_fits_unit_budget(residual_in, longest_arc_in, effective_band):
-			result["contact_model"] = i
-			result["residual_in"] = residual_in
-			return result
-		if residual_in < best_residual_in:
-			best_residual_in = residual_in
-			best_model = i
-
-	var pick := charge_snap_pick(residuals, arcs, effective_band) if charge_cap_on() \
-		and longest_arc_in <= effective_band + SeparationChecker.BASE_CONTACT_EPSILON_INCHES else -1
-	if pick >= 0:   # #183: the closing model's OWN leftover pays its snap
-		result["contact_model"] = pick
-		result["residual_in"] = residuals[pick]
-		return result
-	# Why it was refused: the clause values of the model that came closest (-1 = no model shape).
-	result["residual_in"] = best_residual_in if best_model >= 0 else -1.0
-	result["residual_model"] = best_model
-	result["failed_clauses"] = "no_model_shape" if best_model < 0 else ",".join(
-		charge_snap_failed_clauses(best_residual_in, longest_arc_in, effective_band))
-	result["reachable"] = false
-	result["reason"] = "executable corridor cannot reach base contact within %.1f\"" % effective_band
-	return result
 
 
 ## NML-002 Strafing — pure move-through test: did any of the mover's trail legs pass over one
@@ -11553,6 +11405,7 @@ static func trails_cross_unit_bases(trails: Array, target_models: Array, extra_r
 ## get into base contact … maintaining unit coherency", p.9 — is a SEPARATE rule, surfaced as a reminder.)
 ## A rigid translation keeps every relative spacing, so coherency is preserved by construction. Returns the
 ## snap distance in inches (0 when already in contact, or nothing to move). Positions broadcast for MP.
+var last_core_snap_in := 0.0
 func snap_charge(charger: GameUnit, target: GameUnit, max_snap_in: float = -1.0) -> float:
 	var models := _moving_models(charger)
 	if models.is_empty():
@@ -11560,8 +11413,13 @@ func snap_charge(charger: GameUnit, target: GameUnit, max_snap_in: float = -1.0)
 	var nv := nearest_charge_vector(charger, target)
 	var best_gap: float = float(nv.get("gap", INF))
 	var best_dir: Vector2 = nv.get("dir", Vector2.ZERO)
-	if best_gap <= SeparationChecker.BASE_CONTACT_EPSILON_INCHES or best_gap == INF or best_dir == Vector2.ZERO:
-		return 0.0   # already in clean contact (or degenerate) — nothing to snap
+	if best_gap <= SeparationChecker.BASE_CONTACT_EPSILON_INCHES:
+		var s := last_core_snap_in
+		last_core_snap_in = 0.0
+		return s
+	last_core_snap_in = 0.0
+	if best_gap == INF or best_dir == Vector2.ZERO:
+		return 0.0   # degenerate — nothing to snap
 	# Budget clamp (maintainer 2026-07-22, the 6.8" finding): the snap is MOVEMENT and must fit the
 	# remaining move budget. A clamped snap that cannot reach contact snaps nothing — the caller's
 	# falls-short branch handles it (p.8 "or as close as possible": no contact, no fight).
@@ -11609,6 +11467,11 @@ func snap_charge_per_model(charger: GameUnit, target: GameUnit) -> float:
 		res.append(best)
 		arcs.append(float(arc_of.get(m, 0.0)))
 		dirs.append(dir.normalized() if dir.length() >= 0.00001 else Vector2.ZERO)
+	if not res.is_empty() and float(res.min()) <= SeparationChecker.BASE_CONTACT_EPSILON_INCHES:
+		var s := last_core_snap_in
+		last_core_snap_in = 0.0
+		return s
+	last_core_snap_in = 0.0
 	var pick := charge_snap_pick(res, arcs, last_move_budget_in)
 	if pick < 0 or dirs[pick] == Vector2.ZERO:
 		return -float(res.min()) if not res.is_empty() and res.min() < INF else 0.0
