@@ -240,7 +240,8 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
 ### Fixed
 - **The guided tutorial no longer writes its board into an autosave slot.** Autosave pauses
   while the tutorial runs, so Continue never opens the tutorial board as a plain game and your
-  own autosaves stay untouched. Once the tutorial ends and you play on, autosave runs again.
+  own autosaves stay untouched. Once the tutorial ends and you play on, or you load one of your own
+  saves during it, autosave runs again. (#4248)
 - **Solo: a Piercing Tag marker is used up by the volley the rules engine resolved, and the
   battle log says so.** Against the AI and in an online room set to Automatic, a unit with
   markers on it kept them after being shot (the +1 AP applied again on every later volley) and

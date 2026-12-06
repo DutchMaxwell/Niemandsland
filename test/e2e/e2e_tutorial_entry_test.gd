@@ -147,3 +147,38 @@ func test_finishing_the_tutorial_gives_the_table_its_autosave_back(timeout := 60
 
 	_piece.free()
 	await Boot.settle(get_tree())
+
+
+## Stands in for SaveManager on the in-game Load path: records the path and loads nothing, so the
+## test reads the autosave gate right after the handler, with the queued tutorial board load untouched.
+class StubLoader extends Node:
+	var loaded_paths: Array = []
+
+	func load_game(path: String) -> Error:
+		loaded_paths.append(path)
+		return OK
+
+
+func test_loading_an_own_save_mid_tutorial_gives_it_autosave_back(timeout := 60000) -> void:
+	var recorder := _boot_tutorial_with_recorder()
+	var autosave: AutosaveController = _main._autosave_controller
+	assert_bool(autosave._lesson_paused).is_true()
+
+	# The player picks one of their own saves in the in-game Load dialog while the tutorial still runs.
+	# That loaded game is theirs whether or not the tutorial goes on, so it keeps its safety net.
+	var own_save := "user://saves/my_battle.nml"
+	var real_manager: Node = _main.save_manager
+	var loader: StubLoader = auto_free(StubLoader.new())
+	_main.save_manager = loader
+	await _main._on_load_file_selected(own_save)
+	_main.save_manager = real_manager
+	assert_array(loader.loaded_paths).is_equal([own_save])
+	assert_bool(autosave._lesson_paused) \
+		.override_failure_message("autosave stayed paused on the player's own save loaded mid-tutorial") \
+		.is_false()
+	autosave._try_autosave("periodic")
+	assert_int(recorder.saved_paths.size()).is_equal(1)
+
+	_main._tutorial_mode = false
+	_piece.free()
+	await Boot.settle(get_tree())
