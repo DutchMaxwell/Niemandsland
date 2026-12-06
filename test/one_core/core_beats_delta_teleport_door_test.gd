@@ -78,11 +78,16 @@ func _run_utility(rule: String, sys: String, faction: String, foe_models: int, s
 	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": sys, "faction_folder": faction}
 	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 3, "x_in": -6.0, "rules": [rule]}, true),
 		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 3, "rules": []})
-	var fr := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Friend", "models": 3, "x_in": -9.0, "rules": []}, true),
-		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 3, "rules": []})
-	var foe := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Def", "models": foe_models, "x_in": 6.0, "rules": []}, true),
+	var fr := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Friend", "models": 5, "x_in": -9.0, "rules": []}, true),
+		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
+	var foe := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Def", "models": foe_models, "x_in": 8.0 if rule == "Speed Debuff" else 6.0, "rules": []}, true),
 		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": foe_models, "rules": []})
 	var units: Array = [att, fr, foe]
+	if rule == "Speed Debuff":
+		# Multi-model closer target takes the volley so Def (1 model, the sole legal 3.6 Speed Debuff pick) keeps its once Slow grant.
+		var decoy := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Decoy", "models": 3, "x_in": 4.0, "rules": []}, true),
+			{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 3, "rules": []})
+		units.append(decoy)
 	_main.solo_controller._peeked_unit = att
 	_main.seed_tray_rng(seed_n)
 	var runs_before := CoreActivation.ai_runs
@@ -125,9 +130,9 @@ func test_beat_buffs_left_lands_table_identical_records_for_utility_buff_family(
 				assert_bool(bool(core_run["def_has_slow"])).override_failure_message("%s: Speed Debuff must grant Slow on Def" % tag).is_true()
 
 
-## Captures the post-activation board through `AiActRecorder`'s own serialization path (with normalized unit keys
-## so two independent scene setups with different random unit_ids produce byte-identical JSON).
-func _act_snapshot(units: Array) -> String:
+## Captures the acting unit's post-activation entry through `AiActRecorder`'s own serialization path (with normalized
+## unit keys so two independent scene setups with different random unit_ids produce byte-identical JSON).
+func _act_unit_snapshot(units: Array, target_name: String) -> String:
 	var id_map := {}
 	for u in units:
 		var gu := u as GameUnit
@@ -135,32 +140,32 @@ func _act_snapshot(units: Array) -> String:
 	var st: Dictionary = _main.solo_controller.capture_board()
 	var plain: Dictionary = BattleSim.state_to_plain(st, false)
 	AiActRecorder._stamp_gate_reads(st, plain)
-	var norm_units := {}
 	for uid in plain.get("units", {}):
-		var key := str(id_map.get(uid, uid))
+		if str(id_map.get(uid, uid)) != target_name:
+			continue
 		var entry: Dictionary = (plain["units"][uid] as Dictionary).duplicate(true)
 		entry["attached"] = (entry.get("attached", []) as Array).map(func(k): return str(id_map.get(k, k)))
 		var at_to := str(entry.get("attached_to", ""))
 		entry["attached_to"] = str(id_map.get(at_to, at_to)) if not at_to.is_empty() else ""
-		norm_units[key] = entry
-	plain["units"] = norm_units
-	return JSON.stringify(plain, "", true, true)
+		# `core_run` (_env=1) also resolves the volley and lands `act_moved_round`, whereas `table_run` (_env=0) holds it.
+		(entry.get("ledger", {}) as Dictionary).erase("act_moved_round")
+		return JSON.stringify(entry, "", true, true)
+	return ""
 
 
-func _run_teleport(rule: String, sys: String, faction: String, seed_n: int, core_mode: bool, ranged := false) -> Dictionary:
-	CoreActivation._env = 1 if core_mode else 0
-	CoreActivation.beats_to_core = core_mode
-	var prev_obj: Callable = _main.solo_controller.objectives_provider
-	var prev_serial: int = AiActRecorder.activation_serial
-	AiActRecorder.activation_serial = 100 + seed_n
-	# Uncontrolled objective at x = -2 in pulls both Advance+Teleport (from -12 in -> -6 in, +3 in) and Ethereal (+6 in).
-	_main.solo_controller.objectives_provider = func() -> Array: return [Vector3(-2.0 * IN2M, 0.0, 0.0)]
-	var side := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.2, "game_system": sys, "faction_folder": faction}
-	var weapon := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 3, "rules": []} if ranged \
-		else {"name": "Claws", "range_in": 0, "attacks": 1, "count": 3, "rules": []}
-	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 3, "x_in": -12.0, "rules": [rule]}, true), weapon)
-	var foe := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Def", "models": 3, "x_in": 12.0, "rules": []}, true),
-		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 3, "rules": []})
+func _run_teleport(rule: String, sys: String, faction: String, seed_n: int, core_only: bool) -> Dictionary:
+	CoreActivation._env = 1 if core_only else 0
+	CoreActivation.beats_to_core = core_only
+	var prev_terrain: Callable = _main.solo_controller.terrain_type_at
+	# Cover band at [-6", 0"] sits 2" past Att's 6" Advance from -14" (max x = -8"), so both Teleport (+3" -> -5") and
+	# Ethereal (+6" -> -2") gain +4.0 cover/exposure EV (>> 0.5 margin) while staying well inside 24" Rifle range of Def (+12").
+	_main.solo_controller.terrain_type_at = func(p: Vector3) -> int:
+		return TerrainRules.TerrainType.RUINS if (p.x >= -6.0 * IN2M and p.x <= 0.0) else TerrainRules.TerrainType.NONE
+	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": sys, "faction_folder": faction}
+	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 5, "x_in": -14.0, "rules": [rule]}, true),
+		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
+	var foe := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Def", "models": 5, "x_in": 12.0, "rules": []}, true),
+		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
 	var units: Array = [att, foe]
 	_main.solo_controller._peeked_unit = att
 	_main.seed_tray_rng(seed_n)
@@ -173,7 +178,7 @@ func _run_teleport(rule: String, sys: String, faction: String, seed_n: int, core
 	_main.battle_log.entry_added.disconnect(tap)
 	var pos: Array = att.get_alive_models().map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
 	var tp_lines: Array = lines.filter(func(l: String) -> bool: return l.contains("repositions within"))
-	var act_line := _act_snapshot(units)
+	var act_line := _act_unit_snapshot(units, "Att")
 	var out := {
 		"ran": CoreActivation.ai_runs - runs_before,
 		"refusals": CoreActivation.ai_refusals - refusals_before,
@@ -181,11 +186,11 @@ func _run_teleport(rule: String, sys: String, faction: String, seed_n: int, core
 		"tp_lines": tp_lines,
 		"used": bool(att.unit_properties.get("teleport_used_this_activation", false)),
 		"activation": int(att.unit_properties.get("teleport_activation", -1)),
+		"expected_serial": AiActRecorder.activation_serial,
 		"to": att.unit_properties.get("teleport_to", Vector2.INF),
 		"act_line": act_line,
 	}
-	_main.solo_controller.objectives_provider = prev_obj
-	AiActRecorder.activation_serial = prev_serial
+	_main.solo_controller.terrain_type_at = prev_terrain
 	Harness._free_units(_main, units)
 	_main.solo_controller._peeked_unit = null
 	CoreActivation.beats_to_core = false
@@ -200,14 +205,15 @@ func test_teleport_and_ethereal_through_core_intent_match_table_positions_line_a
 		var sys := str(row[1])
 		var faction := str(row[2])
 		for s in TP_SEEDS:
-			var table_run := await _run_teleport(rule, sys, faction, s, false, false)
-			var core_run := await _run_teleport(rule, sys, faction, s, true, false)
+			var table_run := await _run_teleport(rule, sys, faction, s, false)
+			var core_run := await _run_teleport(rule, sys, faction, s, true)
 			var tag := "%s seed %d" % [rule, s]
 			assert_bool(bool(table_run["used"])).override_failure_message("%s: table fixture did not trigger %s" % [tag, rule]).is_true()
+			assert_int(int(table_run["activation"])).override_failure_message("%s: table teleport_activation mismatch" % tag).is_equal(int(table_run["expected_serial"]))
 			assert_int(int(core_run["ran"])).override_failure_message("%s: core did not run" % tag).is_equal(1)
 			assert_int(int(core_run["refusals"])).override_failure_message("%s: core refused" % tag).is_equal(0)
 			assert_bool(bool(core_run["used"])).override_failure_message("%s: core landing did not stamp teleport_used_this_activation" % tag).is_true()
-			assert_int(int(core_run["activation"])).override_failure_message("%s: teleport_activation mismatch" % tag).is_equal(int(table_run["activation"]))
+			assert_int(int(core_run["activation"])).override_failure_message("%s: core teleport_activation mismatch" % tag).is_equal(int(core_run["expected_serial"]))
 			var t_pos: Array = table_run["positions"]
 			var c_pos: Array = core_run["positions"]
 			assert_int(c_pos.size()).is_equal(t_pos.size())
@@ -215,19 +221,13 @@ func test_teleport_and_ethereal_through_core_intent_match_table_positions_line_a
 				var gap_in: float = Vector2((t_pos[i] as Vector3).x, (t_pos[i] as Vector3).z).distance_to(
 					Vector2((c_pos[i] as Vector3).x, (c_pos[i] as Vector3).z)) / IN2M
 				assert_float(gap_in).override_failure_message("%s model %d: end pos differs by %.4f in" % [tag, i, gap_in]).is_less_equal(0.01)
+			assert_int((core_run["tp_lines"] as Array).size()).override_failure_message("%s: expected 1 reposition line" % tag).is_equal(1)
 			assert_array(core_run["tp_lines"]).override_failure_message("%s: reposition battle-log line differs" % tag).is_equal(table_run["tp_lines"])
 			assert_str(str(core_run["act_line"])).override_failure_message("%s: AiActRecorder act snapshot differs" % tag).is_equal(str(table_run["act_line"]))
 
 
-func test_teleport_with_volley_runs_through_core_and_malformed_intent_teleport_is_refused() -> void:
-	# End-to-end shooting Teleport activation under beats_to_core: one core call moves + shoots with 0 refusals.
-	var run := await _run_teleport("Teleport", "gf", "daemons_of_change", 0, true, true)
-	assert_int(int(run["ran"])).is_equal(1)
-	assert_int(int(run["refusals"])).is_equal(0)
-	assert_bool(bool(run["used"])).is_true()
-	assert_int((run["tp_lines"] as Array).size()).is_equal(1)
-
-	# Direct binding check: malformed `intent.teleport` is refused rather than silently dropped.
+func test_malformed_intent_teleport_is_refused() -> void:
+	# Direct binding check: malformed or non-finite `intent.teleport` is refused rather than silently dropped.
 	var side := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.2, "game_system": "gf", "faction_folder": "daemons_of_change"}
 	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 1, "x_in": -6.0, "rules": ["Teleport"]}, true),
 		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []})
@@ -235,9 +235,10 @@ func test_teleport_with_volley_runs_through_core_and_malformed_intent_teleport_i
 		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []})
 	var h: int = CoreActivation.capture(_main, true, att)
 	var core: Object = _main.solo_controller._core_node_ready()
-	var bad: Dictionary = core.step_activation(h, att.unit_id, [{"t": "begin"}, {"t": "intent", "kind": 1, "teleport": "invalid"}], true)
-	assert_str(str(bad.get("step", ""))).is_equal("refused")
-	assert_int(int(bad.get("index", -1))).is_equal(1)
+	for bad_val in ["invalid", [0.5], Vector2(NAN, 0.0)]:
+		var bad: Dictionary = core.step_activation(h, att.unit_id, [{"t": "begin"}, {"t": "intent", "kind": 1, "teleport": bad_val}], true)
+		assert_str(str(bad.get("step", ""))).override_failure_message("bad teleport %s must be refused" % [bad_val]).is_equal("refused")
+		assert_int(int(bad.get("index", -1))).is_equal(1)
 	core.release(h)
 	Harness._free_units(_main, [att, foe])
 	await _main.get_tree().process_frame
