@@ -21,7 +21,6 @@ const DENY_PATH := "res://assets/solo/core_slice_deny.json"
 ## the group (a test's own, the dice-only pin for the line-only one) refuses nothing of the kind.
 const OWN_SHRED_GROUP := "door_own_shred_beside_alias"
 const AMBUSH_FLYING_GROUP := "ambush_flying_landing"
-const TAKEDOWN_LABEL_GROUP := "door_takedown_names_an_equipment_carrier"
 const FORTIFIED_LOSS_GROUP := "door_omits_fortified_aura_loss_line"
 ## The primitives whose rules move a SHOOTING to-hit number: on the target (Artillery's -1, the Stealth and Evasive families, Aircraft) and on the shooter.
 const TO_HIT_ON_TARGET := ["Artillery", "Stealth", "Evasive", "Aircraft"]
@@ -177,7 +176,7 @@ static func refusals(gu: GameUnit, as_target := false, shooters_hero := false) -
 		# EPOCH_83_LONE_HERO_TARGET (below it the core shoots the dead host at the host's Defense and says nothing), and its step
 		# path says the table's lines for such a chain: the Hero line, the host's name in the hit and wound lines (the chain counted
 		# as one unit), the half-strength trigger and "Hero X tests on behalf of ...". A volley under an older stamp (a replay, a
-		# pinned test) stays on the table; current games go to the core.
+		# pinned test) is held; current games go to the core.
 		if as_target and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_83_LONE_HERO_TARGET and gu.get_alive_count() <= 0 \
 				and gu.get_attached_heroes().any(func(h) -> bool: return h is GameUnit and (h as GameUnit).get_alive_count() > 0):
 			out.append("lone_hero_target")
@@ -187,7 +186,7 @@ static func refusals(gu: GameUnit, as_target := false, shooters_hero := false) -
 					out.append(r)
 	# Deny mode, a TARGET: an aofs / gff aura-granted Fortified whose bearer has fallen. The table says `<aura>: bearer killed -> benefit lost` once
 	# on the first save batch it bites (`_solo_fortified_aura_loss_log`, a guard kept across volleys); the core stands the benefit down too (same
-	# dice) but writes no line (dlines_gap row 21). A line gap by STATE, so the volley stays on the table until the core carries the guard.
+	# dice) but writes no line (dlines_gap row 21). A line gap by STATE, so the volley is held until the core carries the guard.
 	if as_target and c["mode"] == "deny" and _has_group(FORTIFIED_LOSS_GROUP) and _fortified_aura_bearer_dead(gu):
 		out.append("fortified_aura_bearer_dead")
 	for r in _ledger_hit_refusals(gu, as_target):
@@ -211,10 +210,10 @@ static func refusals(gu: GameUnit, as_target := false, shooters_hero := false) -
 	return out
 
 
-## Deny mode, a PAIR (two groups). Versatile: the core latches a Versatile Attack pick on the plain Quality, the table on the MODIFIED to-hit
+## Deny mode, a PAIR (one group). Versatile: the core latches a Versatile Attack pick on the plain Quality, the table on the MODIFIED to-hit
 ## number, so a Versatile shooter and any to-hit modifier in play (on the target, or on the shooter itself) can pick differently: a state
 ## difference, kept by the dice-only pin until the core reads the modified number (epoch 94, `EPOCH_94_PARITY_BATCH`; no deny group since the lift: below the epoch
-## only, a replay under an older stamp). Takedown: a line difference (the picked model's label), dropped by it.
+## only, a replay under an older stamp).
 ## `pair_refusals_in` reads a named slice file like `refusals_in` (the shadow's census reads the deny file whatever the live slice is).
 static func pair_refusals(shooter: GameUnit, target: GameUnit) -> Array:
 	var out: Array = []
@@ -223,11 +222,6 @@ static func pair_refusals(shooter: GameUnit, target: GameUnit) -> Array:
 	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_94_PARITY_BATCH and _chain_carries(shooter, ["Versatile Attack"]) \
 			and (_chain_carries(target, TO_HIT_ON_TARGET) or _chain_carries(shooter, TO_HIT_ON_SHOOTER)):
 		out.append("versatile_pick_modified_to_hit")
-	# The table labels a Takedown pick that is no Tough and no special-weapon model by its first item (`_solo_model_label`); the core holds only an item COUNT.
-	if _has_group(TAKEDOWN_LABEL_GROUP) and _chain_carries(shooter, ["Takedown"]) \
-			and ([target] + target.get_attached_heroes()).any(func(u) -> bool: return u is GameUnit and (u as GameUnit).models.any(
-				func(m: ModelInstance) -> bool: return m.is_alive and not (m.properties.get("equipment", []) as Array).is_empty())):
-		out.append("takedown_label_equipment")
 	return out
 
 
