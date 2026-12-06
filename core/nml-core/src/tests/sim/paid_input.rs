@@ -5,7 +5,7 @@ use super::*;
 use crate::activation::{step_activation, ActStep, Input};
 
 fn paid(dangerous: bool, beats: bool) -> Input {
-    Input::Paid { start: false, dangerous, beats }
+    Input::Paid { start: false, dangerous, beats, pre_melee: [0, 0] }
 }
 
 /// (count, target, owner) of the first die the step path asks for.

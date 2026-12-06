@@ -128,7 +128,7 @@ impl Tray {
     /// instead of drawing. Past the last group it serves 1s and records where it
     /// first ran dry (`starved_at`) — the step API turns that into `NeedRoll`.
     pub fn supplied(groups: Vec<Vec<u8>>) -> Tray {
-        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, kinds: Vec::new(), owners: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, choice_seq: 0, casts: Vec::new(), cast_refused: None, paid: (false, false), no_step: false };
+        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, kinds: Vec::new(), owners: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, choice_seq: 0, casts: Vec::new(), cast_refused: None, paid: (false, false), paid_pre_melee: [0, 0], no_step: false };
         Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None }
     }
 
@@ -147,12 +147,18 @@ impl Tray {
         }
     }
 
-    /// D-PAR3 14a: the table already resolved this activation's start triggers / its pre-attack phase (`Input::Paid`). Only a
-    /// supplied tray keeps them; a seeded tray ignores the call.
-    pub fn pay(&mut self, start: bool, beats: bool) {
+    /// D-PAR3 14a: the table already resolved this activation's start triggers / its pre-attack phase (`Input::Paid`), and the
+    /// wounds that part dealt [own unit, charge target] (`pre_melee`). Only a supplied tray keeps them; a seeded tray ignores the call.
+    pub fn pay(&mut self, start: bool, beats: bool, pre_melee: [i64; 2]) {
         if let Some(feed) = self.feed.as_mut() {
             feed.paid = (start, beats);
+            feed.paid_pre_melee = [pre_melee[0].max(0), pre_melee[1].max(0)];
         }
+    }
+
+    /// The pre-melee wounds the table paid [own unit, charge target] (`Input::Paid { pre_melee }`; [0, 0] on every seeded tray).
+    pub fn paid_pre_melee(&self) -> [i64; 2] {
+        self.feed.as_ref().map_or([0, 0], |f| f.paid_pre_melee)
     }
 
     /// Step 20: the intent's `no_step` - the core takes no Hit & Run step after the attack (a human player drags it). Only a supplied
@@ -583,6 +589,8 @@ pub struct Feed {
     pub cast_refused: Option<(usize, i64, String)>,
     /// D-PAR3 14a: (start, beats) the table already paid (`Tray::pay`).
     paid: (bool, bool),
+    /// The table's pre-melee wounds [own unit, charge target] (`Tray::pay`).
+    paid_pre_melee: [i64; 2],
     /// Step 20: the intent's `no_step` (`Tray::hold_step`).
     no_step: bool,
 }
@@ -3559,6 +3567,10 @@ pub fn resolve_melee_leg_wipe(
     // MOR-17a (rules 3.6): Warding's 6+ needs a charge from OVER its gate. A
     // strike-back rides 0.0 — it did the charging, so the 6+ never rolls.
     let gate_on = def.gate_in_force();
+    // The gated group's own name (Knightborn, Angelic Blessing), read before `gate_shut` clears it: the verdict line below says it. The
+    // gated rule alone carries no `regen_gated` flag: its group is then the one named group that is not Regeneration.
+    let gate_name = def.regen_names.iter().zip(def.regen_gated).find(|(n, g)| *g && !n.is_empty()).map(|(n, _)| *n)
+        .or_else(|| def.regen_names.iter().copied().find(|n| !n.is_empty() && *n != "regeneration")).unwrap_or("Warding");
     let def = &if gate_on && def.regen_gate_charge_in > 0.0 && def.regen_gap_shut(charge_from_in, def.regen_gate_charge_in) { def.gate_shut() } else { def.open_named(charge_from_in, true) };
     let mut out = ShootResult::default();
     // Wave 3 — the Shielded-family alias's rules-must-log flag, the volley
@@ -3578,6 +3590,10 @@ pub fn resolve_melee_leg_wipe(
         } else {
             uf_hit = 1;
         }
+        // Rules-must-log (the table's `_solo_melee_strike_phase` line): the phase's one die and what it gave.
+        let face = faces[0];
+        say_rule(tray, "unpredictable", strikers[0].att.side, || format!("Unpredictable Fighter: {} rolls {face} → {}",
+            strikers[0].owner, if face <= 3 { "AP(+1)" } else { "+1 to hit" }));
         out.rolls.push(Roll {
             kind: "attack",
             count: 1,
@@ -3598,6 +3614,9 @@ pub fn resolve_melee_leg_wipe(
         tray.owner_next(sh.att.unit);
         let faces = tray.roll(n as usize);
         let w = faces.iter().filter(|&&f| f as i64 >= RAVAGE_WOUND_TARGET).count() as i64;
+        // Rules-must-log (the table's Ravage line): the dice and the direct wounds.
+        say_rule(tray, "ravage", sh.att.side, || format!("Ravage({}): {} rolls {n} dice → {w} wound{} (no save)", sh.att.ravage, sh.owner,
+            if w == 1 { "" } else { "s" }));
         out.rolls.push(Roll {
             kind: "attack",
             count: n,
@@ -3717,6 +3736,18 @@ pub fn resolve_melee_leg_wipe(
                 out.log.push(format!(
                     "Unstoppable: {} — negative to-hit modifiers ignored (once)", sh.owner));
             }
+            // Rules-must-log at the door (the table's `_solo_hit_mod_info` melee note): the defender's to-hit penalty by its rule's
+            // name, and the weapon's own Unstoppable when it cleared a negative modifier. Lines only: the target is unchanged.
+            if tray.feed().is_some() && k == 0 {
+                let note = melee_to_hit_note(def, if screened_melee { def.stealth_alias_penalty } else { 0 }, charge_from_in);
+                if !note.is_empty() {
+                    say_rule(tray, "to_hit", sh.att.side, || format!("To-hit vs {def_owner}: {note} → hits on {target}+"));
+                }
+            }
+            if tray.feed().is_some() && p.unstoppable && !unstop_grant_clamped && !sh.att.fatigued
+                && melee_hit_target(&ShootProfile { unstoppable: false, ..p.clone() }, sh.att, def, charging, uf_hit, charge_from_in, screened_melee).0 > raw0 {
+                say_rule(tray, "unstoppable", sh.att.side, || "Unstoppable: negative to-hit modifiers ignored".into());
+            }
             if sh.att.versatile_latched
                 && charging
                 && sh.att.versatile_gate_open(charge_from_in, crate::combat::charge_gate_in(sh.att.rules_epoch))
@@ -3763,6 +3794,7 @@ pub fn resolve_melee_leg_wipe(
             let count_target = if weapon_mod != 0 { fold_hit(def.modifier_sum, raw, weapon_mod).1 } else { target };
             if p.precise {
                 out.log.push(format!("Precise: +1 to hit on {}'s strikes", sh.owner));
+                say_rule(tray, "precise", sh.att.side, || "Precise: +1 to hit".into());
             }
             if imprecise {
                 out.log.push(format!("Imprecise: -1 to hit on {}'s strikes", sh.owner));
@@ -4166,7 +4198,7 @@ pub fn resolve_melee_leg_wipe(
     // fold's melee twin (same rule name).
     if gate_on && def.regen_gate_charge_in > 0.0 && (regenable > 0 || out.deadly_tally > 0) {
         let gate = def.regen_gate_charge_in;
-        out.log.push(if def.regen_gate_unmoved {
+        let line = if def.regen_gate_unmoved {
             if !def.regen_gate_shut && def.regen_target > 0 {
                 format!("Warding: {def_owner} ignores wounds on 6+ (has not activated and moved this round)")
             } else {
@@ -4176,7 +4208,12 @@ pub fn resolve_melee_leg_wipe(
             format!("Warding: {def_owner} ignores wounds on 6+ (charged from over {gate:.0}in)")
         } else {
             format!("Warding: no 6+ ignore, {def_owner} was charged from within {gate:.0}in")
-        });
+        };
+        // Rules-must-log at the door: the verdict under the name the unit carries (Knightborn, Angelic Blessing) and the rule it is
+        // (Warding), as the table names both.
+        let said = if gate_name == "Warding" { line.clone() } else { format!("{gate_name} (Warding){}", line.trim_start_matches("Warding")) };
+        say_rule(tray, "ignore", def.side, || said);
+        out.log.push(line);
     }
     out.caused += regen_proof + regenable + out.deadly_tally;
     // R3-C2: Deadly lands first (tray-exact order), so wounds that land on an already destroyed defender roll no ignore die.
@@ -4263,6 +4300,27 @@ pub fn parry_cancel(faces: &[u8], pools: [(i64, i64); 2]) -> [(i64, i64); 2] {
 fn takedown_pick_line(p: &ShootProfile, def_owner: &str) -> String {
     let rule = if p.takedown_rule.is_empty() { "Takedown" } else { p.takedown_rule.as_str() };
     format!("{rule} ({}): targets the most valuable model in {def_owner} — resolved as a unit of [1]", p.name)
+}
+
+/// The melee half of the table's to-hit note (`_solo_hit_mod_info`): the defender's penalty `combat::melee_hit_modifier` applied,
+/// by the rule's name (Evasive / Melee Evasion and their Boosts first, else the Stealth family's alias on a charge past its gate,
+/// Changebound, Machine-Fog, Empyrean Spirit, Grounded Stealth). "" = none applied.
+fn melee_to_hit_note(def: &Ctx, alias_pen: i64, charge_from_in: f64) -> String {
+    if def.evasive || def.melee_evasion {
+        return if def.evasive_alias && !def.evasive_alias_name.is_empty() {
+            format!("{} -1", def.evasive_alias_name)
+        } else if !def.evasive_stand_down_name.is_empty() {
+            format!("{}: -1 to hit (base Evasive stood down)", def.evasive_stand_down_name)
+        } else if def.evasive { "Evasive -1".into() } else { "Melee Evasion -1".into() };
+    }
+    if def.stealth_alias_applies_charged && alias_pen > 0 && charge_from_in > def.stealth_alias_over_in && !def.stealth_alias_name.is_empty() {
+        return if def.stealth_alias_unmoved {
+            format!("{} -{alias_pen} (has not activated and moved this round)", def.stealth_alias_name)
+        } else {
+            format!("{} -{alias_pen}", def.stealth_alias_name)
+        };
+    }
+    String::new()
 }
 
 /// Table's `_solo_hit_mod_info` shooting note (main.gd:8826-8920) in exact fragment order, plus the

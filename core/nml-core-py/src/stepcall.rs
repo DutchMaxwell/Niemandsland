@@ -143,7 +143,8 @@ fn input_of(v: &Value) -> Option<Input> {
         // D-PAR3 14a: the Godot seam's `paid` entry; each flag absent = false.
         "paid" => {
             let on = |k: &str| o.get(k).and_then(Value::as_bool).unwrap_or(false);
-            Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats") }
+            let pre = |i: usize| o.get("pre_melee").and_then(|v| v.get(i)).and_then(Value::as_i64).unwrap_or(0);
+            Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), pre_melee: [pre(0), pre(1)] }
         }
         _ => return None,
     })

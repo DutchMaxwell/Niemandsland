@@ -116,7 +116,7 @@ fn the_same_faces_through_the_action_restore_the_same_models() {
 #[test]
 fn a_start_stands_alone() {
     let (st, statics) = carrier(5, 2, &[2, 1, 2]);
-    let paid = Input::Paid { start: true, dangerous: false, beats: false };
+    let paid = Input::Paid { start: true, dangerous: false, beats: false, pre_melee: [0, 0] };
     let refused = |t: &[Input]| match ask(&st, &statics, t) {
         ActStep::Refused { index, reason } => Some((index, reason)),
         other => panic!("{t:?} -> {other:?}"),
