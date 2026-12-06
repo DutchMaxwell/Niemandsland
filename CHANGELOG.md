@@ -7,6 +7,12 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
 ## [Unreleased]
 
 ### Changed — rules corrections
+- **Rules epoch 114 is live: arriving units keep their checked formation, and four rules reach the rules core.** A unit
+  arriving from reserve (Ambush, a reinforcement copy, a Spawn) now stands on the formation its arrival spot was checked
+  with, as deployed units do since epoch 113. In Grimdark Future: Firefight and AoF: Skirmish, Ravage Aura (Wormhole and
+  Rift Daemons of Plague) and Increased Shooting Range with its Aura (Elven Jesters) now work. The AI's own game loop
+  offers the Delayed Action pass, and a restored model needs coherency by plain distance only, as the book says. Games
+  recorded before epoch 114 replay unchanged.
 - **Rules epoch 113 is live: deployed units stand where they were checked, and charges reach their target.** A unit
   deployed into its zone now stands on the formation that was checked against the zone, so no base pokes out of it.
   Every charging model now closes in on the target by its own route as far as its charge allows, and the target piles in

@@ -10,7 +10,7 @@ activated, heroes joined): P2 opens with 3 units left to activate against P1's 4
 Delayed Action and stands inside a P1 unit's 12" rush band. The table's answer, step for step: P2 passes with the
 line below, P1 takes the first activation, and the round still plays every unit out exactly once.
 
-RED on main: the core never passes, so P2 takes the first activation. Below `PENDING_EPOCH_DELAYED_ACTION` the same
+RED on main: the core never passes, so P2 takes the first activation. Below `EPOCH_114_DELAYED_ACTION` the same
 round plays exactly as before (P2 first, no pass), which is what keeps every shipped game where it was.
 """
 
@@ -26,7 +26,7 @@ import selfplay as sp
 
 REPO = str(Path(__file__).resolve().parents[4])
 GAME = Path(__file__).resolve().parent / "fixtures" / "shoot_replay"
-PENDING = getattr(nml_core, "PENDING_EPOCH_DELAYED_ACTION", 114)
+E = nml_core.EPOCH_114_DELAYED_ACTION
 IN2M = 0.0254
 
 
@@ -67,7 +67,7 @@ def _round(epoch: int):
 
 
 def test_the_core_alternation_offers_the_pass_like_the_table():
-    core, carrier, hosts, log, passes, state, nxt = _round(PENDING)
+    core, carrier, hosts, log, passes, state, nxt = _round(E)
     assert len(hosts) == 7, "the scenario must open 3 (P2) against 4 (P1)"
     assert log, "nobody activated"
     order = [(r["side"], r["unit"]) for r in log]
@@ -93,6 +93,6 @@ def test_the_core_alternation_offers_the_pass_like_the_table():
 
 
 def test_below_the_epoch_the_round_plays_as_before():
-    _, _, _, log, passes, _, _ = _round(nml_core.CURRENT_RULES_EPOCH)
+    _, _, _, log, passes, _, _ = _round(E - 1)
     assert passes == []
     assert log[0]["side"] == 2, "a game below the epoch must not pass"
