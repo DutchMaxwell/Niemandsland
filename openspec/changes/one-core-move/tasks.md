@@ -1,8 +1,8 @@
 # Tasks
 
 The tasks land in five bundled pull requests (each up to about 400 production lines, a pure deletion may be larger,
-one family per pull request, two independent reviews): B1 = 1.4, 1.5, 2.1, 2.2, 2.3 and 2.4 (the door's charge kind);
-B2 = 2.5, 2.6, 3.1, 3.2 and the player class of 2.3; B3 = 4.2 and 4.5; B4 = 4.1, 4.3 and 4.4; B5 = 3.3, 4.6, 4.7 and 4.8.
+one family per pull request, two independent reviews): B1 = 1.4, 2.1, 2.2, 2.3 and 2.4 (the door's charge kind);
+B2 = 1.5, 2.5, 2.6, 3.1, 3.2 and the player class of 2.3; B3 = 4.2 and 4.5; B4 = 4.1, 4.3 and 4.4; B5 = 3.3, 4.6, 4.7 and 4.8.
 Every bundled task keeps its own proof: a test red on `main` first, the parity classes of
 `docs/one_core/PARITY_RULING.md` (D-PAR1) stay green, and every Godot log is free of script errors. Rust tasks build and
 test all three crates (`nml-core`, `nml-core-godot`, `nml-core-py`) with clippy. A deletion makes `tools/table_census.py`
@@ -27,7 +27,7 @@ pull request. The task labels MV-n are the names the blocker rows use. Epoch for
   legality judged by the core's placement checker on both ends. Depends on 2.1 and 2.2. Proof: three runs give the same
   report; 0 `ILLEGAL-CHOICE` on the core side; a planted fault (the core's landing shifted by one inch) reads as a
   difference.
-- [x] 1.5 (B1) Census groups, so every deletion below can show the counter going down. Tools and tests only. Depends on
+- [ ] 1.5 (B2) Census groups, so every deletion below can show the counter going down. Tools and tests only. Depends on
   nothing; parallel. (a) `movement_planner.gd`, `ai_mission_eval.gd` and the small AI files (`ai_clone.gd`,
   `ai_shooting.gd`, `ai_round_planner.gd`, `ai_targeting.gd`). (b) A group `move_executor` of
   `scripts/solo/solo_controller.gd:<function>` ids: `_execute_move`, `_plan_positions`, `_plan_move`, `_core_move_plan`,
