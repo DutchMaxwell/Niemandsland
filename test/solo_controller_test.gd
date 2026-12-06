@@ -273,9 +273,9 @@ func test_ambush_reserve_unit_is_ineligible_until_it_arrives_then_can_act() -> v
 func test_seize_objectives_skips_ambush_units_on_their_arrival_round() -> void:
 	var obj: Array = [Vector3(0, 0, 0)]
 	var locked: Array = [{"player": 2, "shaken": false, "ambush_locked": true, "positions": [Vector3(0, 0, 0)]}]
-	assert_int(int((SoloController.seize_objectives(locked, obj, [0])["owners"] as Array)[0])).is_equal(0)
+	assert_int(int((RoundHarness.seize(locked, obj, [0])["owners"] as Array)[0])).is_equal(0)
 	var free: Array = [{"player": 2, "shaken": false, "ambush_locked": false, "positions": [Vector3(0, 0, 0)]}]
-	assert_int(int((SoloController.seize_objectives(free, obj, [0])["owners"] as Array)[0])).is_equal(2)
+	assert_int(int((RoundHarness.seize(free, obj, [0])["owners"] as Array)[0])).is_equal(2)
 
 
 # === Ambush variants, wave 1 (Ambush Beacon / Rapid Ambush / Ambush Re-Deployment) ============
@@ -713,7 +713,7 @@ func _info(player: int, positions: Array, shaken: bool = false) -> Dictionary:
 
 
 func test_seize_single_side_takes_the_marker() -> void:
-	var res := SoloController.seize_objectives(
+	var res := RoundHarness.seize(
 		[_info(1, [Vector3(0.02, 0, 0)])], [Vector3(0, 0, 0)], [0])
 	assert_array(res["owners"]).is_equal([1])
 	assert_int((res["changes"] as Array).size()).is_equal(1)
@@ -721,17 +721,17 @@ func test_seize_single_side_takes_the_marker() -> void:
 
 func test_seize_respects_the_3in_boundary() -> void:
 	# Exactly 3" counts; just beyond does not (owner persists at neutral, no change entry).
-	var on_edge := SoloController.seize_objectives(
+	var on_edge := RoundHarness.seize(
 		[_info(2, [Vector3(IN3, 0, 0)])], [Vector3(0, 0, 0)], [0])
 	assert_array(on_edge["owners"]).is_equal([2])
-	var beyond := SoloController.seize_objectives(
+	var beyond := RoundHarness.seize(
 		[_info(2, [Vector3(IN3 + 0.003, 0, 0)])], [Vector3(0, 0, 0)], [0])
 	assert_array(beyond["owners"]).is_equal([0])
 	assert_int((beyond["changes"] as Array).size()).is_equal(0)
 
 
 func test_seize_both_sides_near_contests_to_neutral() -> void:
-	var res := SoloController.seize_objectives(
+	var res := RoundHarness.seize(
 		[_info(1, [Vector3(0.02, 0, 0)]), _info(2, [Vector3(-0.02, 0, 0)])],
 		[Vector3(0, 0, 0)], [1])
 	assert_array(res["owners"]).is_equal([0])
@@ -739,7 +739,7 @@ func test_seize_both_sides_near_contests_to_neutral() -> void:
 
 
 func test_seize_owner_persists_when_nobody_is_near() -> void:
-	var res := SoloController.seize_objectives(
+	var res := RoundHarness.seize(
 		[_info(1, [Vector3(1.0, 0, 0)])], [Vector3(0, 0, 0)], [2])
 	assert_array(res["owners"]).is_equal([2])
 	assert_int((res["changes"] as Array).size()).is_equal(0)
@@ -747,10 +747,10 @@ func test_seize_owner_persists_when_nobody_is_near() -> void:
 
 func test_seize_shaken_units_neither_seize_nor_contest() -> void:
 	# A Shaken unit alone cannot seize; and it cannot contest the other side's seize either.
-	var alone := SoloController.seize_objectives(
+	var alone := RoundHarness.seize(
 		[_info(1, [Vector3(0.02, 0, 0)], true)], [Vector3(0, 0, 0)], [0])
 	assert_array(alone["owners"]).is_equal([0])
-	var vs := SoloController.seize_objectives(
+	var vs := RoundHarness.seize(
 		[_info(1, [Vector3(0.02, 0, 0)], true), _info(2, [Vector3(-0.02, 0, 0)])],
 		[Vector3(0, 0, 0)], [0])
 	assert_array(vs["owners"]).is_equal([2])
@@ -761,7 +761,7 @@ func test_seize_keeps_a_carried_marker_with_its_carrier() -> void:
 	# spot where the relic was picked up and no friend is near — the marker stays with the carrier.
 	var carrier := _info(1, [Vector3(0.508, 0, 0)])
 	carrier["unit_id"] = "u_carrier"
-	var res := SoloController.seize_objectives([carrier, _info(2, [Vector3(0.02, 0, 0)])],
+	var res := RoundHarness.seize([carrier, _info(2, [Vector3(0.02, 0, 0)])],
 		[Vector3(0, 0, 0)], [1], [{"carry": true, "carried_by": "u_carrier"}])
 	assert_array(res["owners"]).is_equal([1])
 	assert_int((res["changes"] as Array).size()).is_equal(0)
@@ -772,7 +772,7 @@ func test_seize_rings_a_carried_marker_once_its_carrier_is_shaken() -> void:
 	# test decides again, and the enemy on the spot takes it.
 	var carrier := _info(1, [Vector3(0.508, 0, 0)], true)
 	carrier["unit_id"] = "u_carrier"
-	var res := SoloController.seize_objectives([carrier, _info(2, [Vector3(0.02, 0, 0)])],
+	var res := RoundHarness.seize([carrier, _info(2, [Vector3(0.02, 0, 0)])],
 		[Vector3(0, 0, 0)], [1], [{"carry": true, "carried_by": "u_carrier"}])
 	assert_array(res["owners"]).is_equal([2])
 
@@ -1397,7 +1397,7 @@ func test_ai_moves_into_seize_range_of_open_marker_and_seizes() -> void:
 	assert_int(int(solo.last_report["toward"])).is_equal(AiDecision.Toward.OBJECTIVE)
 	assert_float(float(solo.last_report.get("obj_gap_after_in", 999.0))).is_less_equal(3.0)
 	var infos: Array = [{"player": 2, "shaken": false, "positions": solo.alive_positions(ai)}]
-	var res := SoloController.seize_objectives(infos, [marker], [0])
+	var res := RoundHarness.seize(infos, [marker], [0])
 	assert_int(int((res["owners"] as Array)[0])).is_equal(2)
 
 

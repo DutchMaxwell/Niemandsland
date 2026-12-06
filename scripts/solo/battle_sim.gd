@@ -586,36 +586,6 @@ static func sabotage_winner(markers: Array) -> String:
 	return "draw"
 
 
-## NML-1048 — THE end-of-game referee, so the verdict the player reads in the
-## summary can never disagree with the one the arena writes into its result:
-## a progressive mission is decided by the round_vp ledger (booked every round
-## by main._solo_book_mission_vp), sabotage by its own destroy verdict, every
-## other mission by the markers held at the end, and a board with no markers
-## at all by surviving models. Returns "p1" / "p2" / "draw". Lifted from
-## tools/arena_match.gd with the branch order intact — re-deciding the 633
-## measured self-play games through it reproduces all 633 recorded winners.
-static func mission_winner(scoring: String, owners: Array, vp: Array,
-		markers: Array, alive1: int, alive2: int) -> String:
-	if scoring == "sabotage":
-		return sabotage_winner(markers)
-	if scoring == "round_vp":
-		var v1: int = int(vp[0]) if vp.size() > 0 else 0
-		var v2: int = int(vp[1]) if vp.size() > 1 else 0
-		return ("p1" if v1 > v2 else "p2") if v1 != v2 else "draw"
-	var p1 := 0
-	var p2 := 0
-	for o in owners:
-		if int(o) == 1:
-			p1 += 1
-		elif int(o) == 2:
-			p2 += 1
-	if p1 != p2:
-		return "p1" if p1 > p2 else "p2"
-	if owners.is_empty() and alive1 != alive2:
-		return "p1" if alive1 > alive2 else "p2"
-	return "draw"
-
-
 ## D9 (R11a): a marker's horizontal point in inches — a CARRIED marker sits at its
 ## carrier's first model less that model's base radius (the carrier's nearest base
 ## edge, as control_gap_in measures), a free one at its spot. [] = destroyed/none.
@@ -636,48 +606,6 @@ static func marker_point_in(state: Dictionary, i: int) -> Array:
 		return [(ps[0] as Vector3).x / IN2M, (ps[0] as Vector3).z / IN2M, r_in]
 	var op: Vector3 = (objs[i] as Dictionary)["pos"]
 	return [op.x / IN2M, op.z / IN2M, 0.0]
-
-
-## D9 VIP verdict: a marker within 6" of the edge OPPOSITE the one the defender
-## deployed on (deploy_edge = that edge's z sign, +1/-1) = defender, else attacker.
-static func escort_winner(state: Dictionary, deploy_edge: int, table_d_in: float) -> String:
-	var att := int(state.get("attacker", 0))
-	if (att != 1 and att != 2) or deploy_edge == 0:
-		return "draw"
-	var target := -float(signi(deploy_edge))
-	var home := false
-	for i in range(state.get("objectives", []).size()):
-		var pt := marker_point_in(state, i)
-		if not pt.is_empty() and table_d_in / 2.0 - target * float(pt[1]) - float(pt[2]) <= 6.0 + CONTROL_EPS:
-			home = true
-	var defender := 3 - att
-	return "p%d" % (defender if home else att)
-
-
-## D9 Smash & Grab / Rescue verdict: a marker within 6" of ANY table edge = attacker.
-static func extract_winner(state: Dictionary, table_w_in: float, table_d_in: float) -> String:
-	var att := int(state.get("attacker", 0))
-	if att != 1 and att != 2:
-		return "draw"
-	var out := false
-	for i in range(state.get("objectives", []).size()):
-		var pt := marker_point_in(state, i)
-		if pt.is_empty():
-			continue
-		var gap := minf(table_w_in / 2.0 - absf(float(pt[0])), table_d_in / 2.0 - absf(float(pt[1]))) - float(pt[2])
-		if gap <= 6.0 + CONTROL_EPS:
-			out = true
-	return "p%d" % (att if out else 3 - att)
-
-
-## The `escort` / `extract` scoring ids of mission_winner; "" for any other id.
-static func role_winner(scoring: String, state: Dictionary, deploy_edge: int,
-		table_w_in: float, table_d_in: float) -> String:
-	if scoring == "escort":
-		return escort_winner(state, deploy_edge, table_d_in)
-	if scoring == "extract":
-		return extract_winner(state, table_w_in, table_d_in)
-	return ""
 
 
 ## One activation with stochastic rounding (core self-play games).

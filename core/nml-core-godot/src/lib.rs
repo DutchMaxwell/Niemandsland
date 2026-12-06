@@ -638,11 +638,11 @@ impl NmlCore {
                 None => {}
             }
         }
-        let profiles = plain::profiles_of_header(&plain::sub_dict(&header, "profiles"));
-        if profiles.list.is_empty() {
+        let Some(pdict) = header.get("profiles").and_then(|v| v.try_to::<VarDictionary>().ok()) else {
             self.last_error = "game header carries no \"profiles\"".to_string();
             return false;
-        }
+        };
+        let profiles = plain::profiles_of_header(&pdict);
         // R5: an unreadable rules file yields an EMPTY map without an error (rules.rs
         // rules_for) — in a packed export that is a rule-blind search wearing the core's
         // name. Refuse the game instead; the caller's warn-once carries the reason.

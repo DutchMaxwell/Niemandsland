@@ -89,7 +89,7 @@ func _hold(owners: Array) -> void:
 func _book_round(round_no: int, owners: Array) -> void:
 	_main.opr_army_manager.current_round = round_no
 	_hold(owners)
-	_main._solo_book_mission_vp(false)
+	RoundHarness.book_round_end(_main)
 
 
 ## The last round end through the real round driver: final booking + the game-over summary. Returns the

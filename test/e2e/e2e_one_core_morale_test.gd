@@ -1,0 +1,243 @@
+extends GdUnitTestSuite
+## Shared morale test routed through NmlCore.step_morale: verifies that solo, hotseat Automatic, and
+## online Automatic tables resolve `_solo_morale_test` through NmlCore without leaking handles, that
+## the 16 golden morale witness cases pass byte-for-byte on the core path, and that core and table
+## agree across Shaken auto-fail, Rout, Banner/Bravery Aura/Valiant, Fearless, No Retreat, Hero
+## quality (accept & decline), and lone-hero epoch gating.
+## Real: scenes/main.tscn, NmlCore, _solo_morale_test, battle_log. Constructed: minimal units and a
+## transport stub for the online seat check.
+
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ParityTable := preload("res://test/parity/parity_table.gd")
+const Harness := preload("res://test/one_core/golden_witness_harness.gd")
+const SIDE := {"quality": 4, "defense": 4, "tough": 1, "x_in": 0.0, "z_step_in": 1.2, "game_system": "gf",
+	"faction_folder": "robot_legions", "rules": [], "models": 4}
+
+var _runner: GdUnitSceneRunner
+var _main: Node
+var _root_before: Array
+var _real_net: Node
+var _net: Node
+var _epoch0 := 0
+
+
+func before_test() -> void:
+	_epoch0 = AiActRecorder.rules_epoch
+	E2EBoot.arm_harness_mode()
+	_root_before = E2EBoot.root_children(get_tree())
+	_runner = scene_runner(E2EBoot.MAIN_SCENE)
+	_main = _runner.scene()
+	await _runner.simulate_frames(4)
+	_real_net = _main.network_manager
+	SoloHarness.lesson_paused(_main, true)
+
+
+func after_test() -> void:
+	_end_session()
+	AiActRecorder.rules_epoch = _epoch0
+	CoreActivation.reset_all(_main)
+	CoreActivation._env = -1
+	CoreActivation._hotseat_env = -1
+	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+	_main = null
+	_runner = null
+
+
+func _clear_units() -> void:
+	for u in _main.opr_army_manager.game_units.values():
+		MoraleHarness.clear_spell_mods(_main, u as GameUnit)
+		for m in (u as GameUnit).models:
+			(m as ModelInstance).node.queue_free()
+	_main.opr_army_manager.game_units.clear()
+
+
+func _fake_online_host() -> void:
+	_end_session()
+	var src := GDScript.new()
+	src.source_code = "extends \"res://scripts/network_manager.gd\"\nvar sent: Array = []\n" \
+		+ "func is_multiplayer_active() -> bool:\n\treturn true\n" \
+		+ "func get_my_player_slot() -> int:\n\treturn 1\n" \
+		+ "func _validate_rpc_ready(_context: String = \"\") -> bool:\n\treturn true\n" \
+		+ "func _remote_call(method: String, args: Array, _target_peer: int = 0) -> void:\n" \
+		+ "\tsent.append({\"m\": method, \"a\": args})\n" \
+		+ "func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:\n" \
+		+ "\tsent.append({\"cmd\": type, \"a\": [payload, target_peer]})\n\treturn true\n"
+	assert_int(src.reload()).is_equal(OK)
+	_net = src.new()
+	_net.is_host = true
+	_net.army_manager = _main.opr_army_manager
+	_main.network_manager = _net
+
+
+func _end_session() -> void:
+	if _main != null and _real_net != null:
+		_main.network_manager = _real_net
+	if _net != null:
+		_net.free()
+		_net = null
+
+
+func _seed_faces(want: Array) -> void:
+	for cand in range(10000):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = cand
+		var ok := true
+		for w in want:
+			if rng.randi_range(1, 6) != int(w):
+				ok = false
+				break
+		if ok:
+			_main.seed_tray_rng(cand)
+			return
+	fail("no seed for faces %s" % str(want))
+
+
+func _run_seat(seat: String) -> Dictionary:
+	_end_session()
+	_clear_units()
+	MoraleHarness.clear_controller(_main)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 1
+	SoloHarness.instant(_main)
+	CoreActivation._env = 1
+	CoreActivation._hotseat_env = 1
+	if seat == "solo":
+		SoloHarness.start(_main, [2], 1)
+	elif seat == "hotseat":
+		_main.solo_ai_slots = {}
+		_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+		SoloHarness.controller(_main)
+	else:
+		_fake_online_host()
+		_main.solo_ai_slots = {}
+		_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+		SoloHarness.controller(_main)
+	var pid := 2 if seat == "solo" else 1
+	var u: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": pid, "name": "Squad", "quality": 4}, true), {})
+	_seed_faces([3])
+	var passed := await MoraleHarness.morale_test(_main, u, "AI (Squad)" if pid == 2 else "P1 (Squad)", false)
+	var out := {
+		"passed": passed,
+		"shaken": u.is_shaken,
+		"core_used": MoraleHarness.core_header_done(_main),
+		"handles": MoraleHarness.core_live_handles(_main),
+	}
+	_end_session()
+	return out
+
+
+func test_morale_routes_through_core_on_every_seat_type(timeout := 120000) -> void:
+	for seat in ["solo", "hotseat", "online"]:
+		var r := await _run_seat(seat)
+		assert_bool(bool(r["core_used"])).override_failure_message(
+			"%s morale test bypassed NmlCore" % seat).is_true()
+		assert_int(int(r["handles"])).override_failure_message(
+			"%s morale test leaked core handle(s)" % seat).is_equal(0)
+		assert_bool(bool(r["passed"])).override_failure_message("%s expected fail on 3 vs Q4+" % seat).is_false()
+		assert_bool(bool(r["shaken"])).override_failure_message("%s expected Shaken" % seat).is_true()
+	await E2EBoot.settle(get_tree())
+
+
+func test_golden_morale_fixture_matches_through_core(timeout := 120000) -> void:
+	_clear_units()
+	MoraleHarness.clear_controller(_main)
+	SoloHarness.start(_main, [2], 1)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 1
+	SoloHarness.instant(_main)
+	CoreActivation._env = 1
+	var want := Harness.load_fixture(Harness.fixture_path(Harness.MORALE_FAMILY))
+	assert_bool(want.is_empty()).is_false()
+	var got: Dictionary = await Harness.capture(_main, Harness.MORALE_FAMILY)
+	var problems := Harness.compare(want, got)
+	assert_array(problems).override_failure_message(
+		"core morale diverged from golden_morale.json:\n%s" % "\n".join(problems)).is_empty()
+	assert_bool(MoraleHarness.core_header_done(_main)).override_failure_message(
+		"golden morale capture bypassed NmlCore").is_true()
+	assert_int(MoraleHarness.core_live_handles(_main)).is_equal(0)
+	await E2EBoot.settle(get_tree())
+
+
+func _run_rule_case(spec: Dictionary, core_on: bool) -> Dictionary:
+	_clear_units()
+	MoraleHarness.clear_controller(_main)
+	SoloHarness.start(_main, [2], 1)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 2
+	SoloHarness.instant(_main)
+	AiActRecorder.rules_epoch = int(spec.get("epoch", _epoch0))
+	CoreActivation._env = 1 if core_on else 0
+	var pid := int(spec.get("player", 2))
+	var u: GameUnit = ParityTable._make_unit(_main, SIDE.merged({
+		"player": pid, "name": "Squad", "quality": int(spec.get("quality", 4)),
+		"models": int(spec.get("models", 4)), "rules": spec.get("rules", []),
+	}, true), {})
+	for i in range(int(spec.get("dead", 0))):
+		(u.models[u.models.size() - 1 - i] as ModelInstance).is_alive = false
+	u.is_shaken = bool(spec.get("shaken", false))
+	if bool(spec.get("act_moved", false)):
+		u.unit_properties["act_moved_round"] = 2
+		u.unit_properties["moved_round"] = 2
+	if spec.has("use_hero"):
+		u.unit_properties["hero_tests_morale"] = bool(spec["use_hero"])
+	var hero: GameUnit = null
+	if spec.has("hero_quality"):
+		hero = ParityTable._make_unit(_main, SIDE.merged({
+			"player": pid, "name": "Captain", "quality": int(spec["hero_quality"]),
+			"x_in": 1.0, "models": 1, "rules": spec.get("hero_rules", ["Hero"]),
+		}, true), {})
+		hero.unit_properties["attached_to"] = u
+		u.unit_properties["attached_heroes"] = [hero]
+		hero.is_shaken = bool(spec.get("hero_shaken", false))
+	if spec.has("once_mod"):
+		var recs := [{"spell": str(spec["once_mod"]), "morale_mod": 1, "duration": "once"}]
+		MoraleHarness.set_spell_mods(_main, u, recs)
+		u.unit_properties["spell_records"] = recs.duplicate(true)
+	_seed_faces(spec["faces"])
+	var lines: Array = []
+	var tap := func(e: Dictionary) -> void: lines.append("%d|%s" % [int(e["category"]), str(e["text"])])
+	_main.battle_log.entry_added.connect(tap)
+	var passed := await MoraleHarness.morale_test(_main, u, "AI (Squad)" if pid == 2 else "You",
+		bool(spec.get("melee", false)), str(spec.get("cause", "")))
+	_main.battle_log.entry_added.disconnect(tap)
+	return {
+		"passed": passed,
+		"shaken": u.is_shaken,
+		"hero_shaken": hero.is_shaken if hero != null else false,
+		"alive": u.get_alive_count(),
+		"lines": lines,
+		"core_used": MoraleHarness.core_header_done(_main),
+		"handles": MoraleHarness.core_live_handles(_main),
+	}
+
+
+func test_morale_rule_matrix_matches_table(timeout := 120000) -> void:
+	var cases: Array[Dictionary] = [
+		{"name": "shaken_autofail_keeps_once", "shaken": true, "once_mod": "Great Banner", "faces": [6]},
+		{"name": "melee_rout_at_half", "melee": true, "dead": 2, "quality": 5, "faces": [2]},
+		{"name": "shooting_half_shaken_not_rout", "melee": false, "dead": 2, "quality": 5, "faces": [2]},
+		{"name": "banner_dropped_on_cause", "rules": ["Banner"], "cause": "Spell Drain", "quality": 4, "faces": [3]},
+		{"name": "bravery_aura_kept_on_cause", "rules": ["Bravery Aura"], "cause": "Spell Drain", "quality": 4, "faces": [3]},
+		{"name": "valiant_dropped_when_moved", "rules": ["Valiant"], "act_moved": true, "quality": 4, "faces": [3]},
+		{"name": "fearless_recovers", "rules": ["Fearless"], "quality": 5, "faces": [2, 5]},
+		{"name": "fearless_fails", "rules": ["Fearless"], "quality": 5, "faces": [2, 2]},
+		{"name": "no_retreat_self_wounds", "rules": ["No Retreat"], "models": 3, "quality": 5, "faces": [2, 1, 2, 5]},
+		{"name": "hero_quality_used", "player": 1, "quality": 5, "hero_quality": 3, "use_hero": true, "faces": [3]},
+		{"name": "hero_quality_declined", "player": 1, "quality": 5, "hero_quality": 3, "use_hero": false, "faces": [3]},
+		{"name": "lone_hero_shaken_epoch_94", "models": 1, "dead": 1, "shaken": true, "hero_quality": 3,
+			"hero_shaken": false, "epoch": AiActRecorder.EPOCH_94_PARITY_BATCH, "faces": [4]},
+		{"name": "lone_hero_shaken_pre_94", "models": 1, "dead": 1, "shaken": true, "hero_quality": 3,
+			"hero_shaken": false, "epoch": AiActRecorder.EPOCH_94_PARITY_BATCH - 1, "faces": [4]},
+	]
+	for spec in cases:
+		var table := await _run_rule_case(spec, false)
+		var core := await _run_rule_case(spec, true)
+		var label := str(spec["name"])
+		assert_bool(bool(core["core_used"])).override_failure_message(
+			"%s bypassed NmlCore" % label).is_true()
+		assert_int(int(core["handles"])).override_failure_message(
+			"%s leaked core handle(s)" % label).is_equal(0)
+		for k in ["passed", "shaken", "hero_shaken", "alive", "lines"]:
+			assert_that(core[k]).override_failure_message("%s mismatch on %s:\n  core : %s\n  table: %s" % [
+				label, k, core[k], table[k]]).is_equal(table[k])
+	await E2EBoot.settle(get_tree())

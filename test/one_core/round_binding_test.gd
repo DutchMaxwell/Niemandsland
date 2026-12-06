@@ -53,4 +53,7 @@ func test_a_malformed_words_dictionary_and_an_unknown_handle_are_refused() -> vo
 	assert_bool(_core.round_end(_h, {"placed_by": {"s": 3}}).has("refused")).is_true()
 	assert_bool(_core.round_end(999999, WORDS).has("refused")).is_true()
 	assert_bool(_core.round_begin(999999, 1).has("refused")).is_true()
+	assert_bool(bool(_core.set_game_header({"profiles": {}}))).is_true()
+	assert_bool(bool(_core.set_game_header({}))).is_false()
+	assert_bool(bool(_core.set_game_header({"profiles": []}))).is_false()
 	_core.release(_h)
