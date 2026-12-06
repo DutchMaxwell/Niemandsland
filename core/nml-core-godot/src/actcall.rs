@@ -3,7 +3,7 @@
 //! rules; the answer comes out as a plain dictionary (lines and landings included).
 use crate::plain;
 use godot::prelude::*;
-use nml_core::activation::{allowance, begin_check, check_move, delta_of, drop_difficult, step_activation, ActStep, CastInput, Check, ConsolidatePlan, Drop, Input};
+use nml_core::activation::{allowance, begin_check, check_move, delta_of, drop_difficult, restored_of, step_activation, ActStep, CastInput, Check, ConsolidatePlan, Drop, Input};
 use nml_core::io::{Seams, SplitShot};
 use nml_core::landing::Landing;
 use nml_core::logline::LogLine;
@@ -112,6 +112,8 @@ fn input_of(v: &Variant) -> Option<Input> {
     let field = |k: &str| d.get(k);
     Some(match plain::text(&field("t")?).as_str() {
         "begin" => Input::Begin,
+        // `{"t": "start"}`: the activation start alone, right after `begin` (only faces and choices may follow).
+        "start" => Input::Start,
         "cancel" => Input::Cancel,
         "intent" => Input::Intent {
             kind: plain::int(&field("kind")?),
@@ -460,7 +462,16 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             }
             out.set("unported", &marks);
             out.set("landings", &landings_of(state, &landings));
-            out.set("delta", &delta_array(state, &s));
+            // A start alone answers what it restored (`revived` / `healed`), which the door lands itself, and no delta row.
+            if t.get(1) == Some(&Input::Start) {
+                let (revived, healed) = restored_of(state, &s);
+                let v3 = |p: [f64; 3]| Vector3::new(p[0] as f32, p[1] as f32, p[2] as f32);
+                out.set("revived", &revived.iter().map(|r| vdict! { "unit" => r.key.as_str(), "wounds" => r.wounds, "at" => v3(r.at) }.to_variant()).collect::<VarArray>());
+                out.set("healed", &healed.iter().map(|h| vdict! { "unit" => h.key.as_str(), "slot" => h.slot as i64, "wounds_left" => h.wounds_left }.to_variant()).collect::<VarArray>());
+                out.set("delta", &VarArray::new());
+            } else {
+                out.set("delta", &delta_array(state, &s));
+            }
             out.set("illegal", &plain::variant_of(&legal::illegal_json(&s, &legal::landing_illegal(state, &s, terrain))));
             next = Some(s);
         }
