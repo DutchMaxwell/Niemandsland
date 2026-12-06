@@ -188,14 +188,19 @@ ruleset (the old root-level `ai_*.gd` / `battle_simulator.gd` were removed and *
 `core/` is a Cargo workspace — `nml-core` (the rules port), `nml-core-godot` (the Godot
 extension) and `nml-core-py` (Python bindings) — used for fast look-ahead and training. Godot
 loads it as a GDExtension (`core/nml_core.gdextension.in`, installed by
-`core/install_gdextension.sh`). The core is **required**: CI builds and loads it in every test shard, and a release fails without it on any platform. At runtime a failed load still falls back to the decision tree and shows a warning, until that fallback is retired. Until 22.09.2026 the extension shipped dormant inside the Linux and
-Windows exports; since then **every build wants the core by default** (`BattleSim.core_wanted`,
-`NML_CORE=0` opts out): the one player-facing grade
-runs the search planner with the packed ONNX leaf evaluator (`assets/solo/brains/erlkoenig.onnx`,
-handed to `NmlCore.set_brain_onnx`) when the extension and the model load, and movement planning goes
-through the core's planner (`NML_CORE_MOVE=0` opts out). Without the built library, with a refused
-model, or with the switch off, the GDScript engine runs unchanged and the game log says which path is
-live (`opponent: erlkoenig … move=core` / `opponent: tree — …`). macOS release builds carry a
+`core/install_gdextension.sh`). The core is **required**: CI builds and loads it in every test shard, a release
+fails without it on any platform, and since 06.12.2026 **the game does not run without it**. When the extension did
+not load, the start menu (`scripts/startup_menu.gd`) shows one error screen (`CoreLoadNotice`: what is missing, the
+releases page for players, `core/install_gdextension.sh` for a source checkout) whose only button quits, and it builds
+none of its routes, so no table, save, lesson or online room opens. No environment switch turns the core off
+(`BattleSim.core_enabled()` is the class table's fact; the `NML_CORE=0` opt-out and CI's dormant check, which proved
+the game byte-identical without the core, are retired); the GDScript rules paths that still answer an absent core are
+dead code, deleted family by family. Until 22.09.2026 the extension shipped dormant inside the Linux and Windows
+exports; since then the one player-facing grade runs the search planner with the packed ONNX leaf evaluator
+(`assets/solo/brains/erlkoenig.onnx`, handed to `NmlCore.set_brain_onnx`) when the model loads, and movement planning
+goes through the core's planner (`NML_CORE_MOVE=0` opts out until the move family retires it). With a refused model
+or that switch off, the GDScript engine runs and the game log says which path is live
+(`opponent: erlkoenig … move=core` / `opponent: tree — …`). macOS release builds carry a
 universal (arm64 + x86_64) core library: it can only be built on a macOS runner, so the `export-macos` job
 of `build.yml` builds it, exports and ad-hoc signs the app and runs the exported app headless
 (`tools/core_ship_probe.tscn`, judged by `tools/assert_ship_probe.py`) before the release ships that zip; if that job

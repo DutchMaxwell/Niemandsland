@@ -48,6 +48,10 @@ func _ready() -> void:
 	# Keep Godot's built-in dialog controls in the game's English UI language too.
 	TranslationServer.set_locale("en")
 	print("[Boot] Niemandsland %s build %s" % [ProjectSettings.get_setting("application/config/version","?"),ProjectSettings.get_setting("application/config/build_hash","local-dev")])
+	# The rules core is mandatory: without it no route below is built - not even a save named on the command line.
+	if not CoreActivation.engine_offered():
+		_refuse_without_core()
+		return
 	var file_to_open := _get_save_from_cmdline()
 	if not file_to_open.is_empty():
 		ProjectSettings.set_setting("niemandsland/pending_load_path",file_to_open)
@@ -96,7 +100,6 @@ func _ready() -> void:
 		if node is Window:
 			node.visibility_changed.connect(_duck_music_for_sheets))
 	_maybe_check_for_updates()
-	_maybe_warn_core_missing()
 	if get_tree().current_scene == self:
 		(continue_btn if continue_btn.visible else start_battle_btn).grab_focus.call_deferred()
 	if ProjectSettings.get_setting("niemandsland/open_game_school", false):
@@ -517,24 +520,27 @@ func _maybe_check_for_updates() -> void:
 	UpdateChecker.check_for_updates()
 
 
-## One-core phase 1: an exported build that lost its rules core says so once per start. Warn only
-## (the game stays playable on the decision tree). Same live-scene guard as the update check, so
-## tests stay silent. _maybe_show_whats_new waits for any visible child Window, so the two never overlap.
-func _maybe_warn_core_missing() -> void:
-	if get_tree().current_scene != self:
-		return
-	if not CoreLoadNotice.should_show(OS.has_feature("template"), ClassDB.class_exists("NmlCore")):
-		return
-	if is_instance_valid(_whats_new) and _whats_new.visible:
-		await _whats_new.visibility_changed
-		await get_tree().process_frame  # Native modal ownership clears after the hide signal.
-	_show_core_missing_dialog()
+## The rules core is mandatory at runtime (maintainer 06.12.2026): a start without it gets this screen and nothing else -
+## the house sheet over the backdrop and one card that says what is missing and how to fix it. The menu's routes are
+## never built, so no table opens; the card's one button quits (the live game only - a mounted test keeps the screen).
+func _refuse_without_core() -> void:
+	print(CoreLoadNotice.REFUSED_LINE)
+	theme = ThemeManager.get_current_theme()
+	var screen := ColorRect.new()
+	screen.name = "CoreMissingScreen"
+	screen.color = HouseStyle.SHEET_FILL
+	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(screen)
+	await _show_core_missing_dialog().answer()
+	if is_inside_tree() and get_tree().current_scene == self:
+		get_tree().quit(1)
 
 
 func _show_core_missing_dialog() -> PromptCard:
-	# The closing instruction stands in its own paragraph (the same words).
-	var text := CoreLoadNotice.TEXT.replace(" Download the full game", "\n\nDownload the full game")
-	var card := _show_notice(CoreLoadNotice.TITLE, text)
+	var card := PromptCard.new(CoreLoadNotice.TITLE, CoreLoadNotice.screen_text(), CoreLoadNotice.QUIT, "")
+	card.animate = true
+	card.menu_scale = true
+	add_child(card)
 	card.set_title_tone(HouseStyle.GOLD)   # a warning (sheet 08): the title in gold, not the accent
 	return card
 
