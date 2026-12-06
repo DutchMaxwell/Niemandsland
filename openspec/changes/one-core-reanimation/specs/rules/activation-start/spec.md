@@ -1,0 +1,64 @@
+## ADDED Requirements
+
+### Requirement: The rules core resolves Reanimation at every automated seat
+At every seat that automates rules (solo, hotseat, online, both-AI, batch), the rules core SHALL decide a unit's
+Reanimation: the dice, the successes, the wounds healed, the casualties brought back and their spots. The table SHALL
+only throw the dice the core asks for, on the tray of the machine that activates the unit, and the battle log SHALL name
+Reanimation whenever it was applied.
+
+#### Scenario: An AI unit with casualties activates
+- **WHEN** an AI unit with Reanimation and four casualties starts its activation
+- **THEN** one Reanimation roll of four dice at 5+ is thrown on the tray, the models the core brings back stand on legal spots, and the battle log names Reanimation
+
+### Requirement: A free table rolls no Reanimation
+A free table (Manual, no AI seat) SHALL throw no Reanimation dice and restore nothing by itself, as today.
+
+#### Scenario: A free table
+- **WHEN** a unit with Reanimation and casualties activates on a Manual table without an AI seat
+- **THEN** no Reanimation dice are thrown for it and nothing is restored automatically
+
+### Requirement: Reanimation fires once per unit per round, at the first activation start
+A unit's Reanimation SHALL be resolved once per round, when the unit's activation starts, even when nothing was missing
+at that moment; a later door of the same activation SHALL NOT roll it again. A Shaken unit SHALL roll nothing and the
+battle log SHALL say that it does not reanimate because it is Shaken.
+
+#### Scenario: Hurt after the start
+- **WHEN** a unit with Reanimation starts its activation at full strength and loses a model to Dangerous terrain on its move
+- **THEN** no Reanimation dice are thrown at its attack in that activation
+
+#### Scenario: A Shaken unit
+- **WHEN** a Shaken unit with Reanimation and casualties starts its activation
+- **THEN** no dice are thrown and the battle log reads that the unit does not reanimate because it is Shaken
+
+### Requirement: The activation start resolves Reanimation only
+The rules core's activation start SHALL resolve Reanimation only. Surprise Attack SHALL keep firing at the table at the
+activation start, once per game as today, and the core SHALL NOT fire it a second time when it resolves the unit's
+volley or melee.
+
+#### Scenario: A unit with both rules
+- **WHEN** a unit with Reanimation and Surprise Attack starts its first activation and then shoots
+- **THEN** the battle log shows one Reanimation roll and one Surprise Attack, and neither again in that activation
+
+### Requirement: The owner spends the successes at a solo or hotseat table
+At a solo or hotseat table, when the choice can matter (two or more candidates and fewer successes than they can take),
+the player who owns the unit SHALL be asked through the rules core which wounds to heal and which casualties to bring
+back, by clicking the offered rings; a right-click SHALL leave the rest to the core's automatic pick. AI units, both-AI
+and batch runs and online rooms SHALL NOT ask anybody; the core's automatic pick spends the successes.
+
+#### Scenario: A human allocates at a hotseat table
+- **WHEN** the second seat's unit with Reanimation rolls two successes and has three candidates
+- **THEN** that seat's player is asked, only the offered rings can be clicked, and a right-click spends what is left automatically
+
+#### Scenario: An online room
+- **WHEN** a unit with Reanimation rolls successes in an online room
+- **THEN** nobody is asked, the core's automatic pick restores the models, and both machines show them at the same spots
+
+### Requirement: A human unit reanimates when it is activated
+At a human seat with the rules core, the start SHALL run when the owner presses Activate, before the unit moves, so
+models restored there move with the unit. Once the start has rolled a die, the activation SHALL no longer offer Cancel.
+The rules core SHALL then resolve the unit's volley, with dice for its living models, instead of leaving the shot to the
+players' own dice.
+
+#### Scenario: A human Reanimation shooter
+- **WHEN** a player presses Activate on a unit with Reanimation and casualties and later fires
+- **THEN** the Reanimation roll is thrown once, at Activate, Cancel is gone, no Reanimation dice are thrown at Fire, and the core resolves the volley with the restored models among the shooters

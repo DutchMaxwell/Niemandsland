@@ -1,0 +1,73 @@
+# Proposal
+
+## Why
+
+Reanimation is an activation-start rule that the table still resolves on its own. `begin_activation` rolls the
+pool on the dice tray and spends the successes in GDScript (`_solo_try_reanimation` and its helpers, about 470 lines in
+`main.gd` and 240 in `solo_controller.gd`), and the rules core is only told afterwards. The AI shoot door then marks the
+start as paid; the AI charge door and the human door refuse a Reanimation unit (deny group `activation_start_twice`), so
+a human Reanimation shooter's volley is left to the players' own dice today. One rules core means the core decides
+Reanimation at every seat that automates rules, and the table only throws the dice the core asks for, asks the owner
+what the core offers, and shows the result.
+
+## What Changes
+
+- The rules core gets an activation input that resolves the activation start alone: it asks for the Reanimation dice,
+  spends them (heal first, then bring back casualties, each on a spot the core checks) and says what came back.
+- The input resolves **Reanimation only**. Surprise Attack stays paid by the table at the activation start, as today
+  (the AI activation body and the human door each fire it before the core sees the activation). The core's "start
+  already paid" marker keeps covering both rules, so neither fires twice.
+- The start runs **once per unit per round, at the unit's first activation start, even when nothing was missing
+  then** (the book's "when activated"). The table today re-checks at every later door of the same activation, because
+  it only marks a unit that rolled or was Shaken: a unit at full strength that loses a model on its move rolls at its
+  attack door. The core does not. The AI activation already calls the start once, before its move, so the AI's games
+  follow this reading today and no rules epoch moves; only a human seat with several doors sees the difference.
+- The owner's click allocation (rings at the return spots, right-click = the rest automatic) is asked through the core
+  as a choice, only when it can matter (two or more candidates and fewer successes than they can take).
+- At a human seat the start runs when the owner presses **Activate** (the recommended answer to the open question
+  below); a start that rolled a die closes Cancel, and the core then takes the unit's volley, so a human Reanimation
+  shooter no longer gets a free roll.
+- The AI charge door tells the core that the start was paid, so a Reanimation charger is not refused.
+- The table's Reanimation resolver, its SoloController helpers and the deny group `activation_start_twice` are
+  deleted. What stays at the table is glue: landing a restored model, its network position, the prompt and its rings.
+
+### Seat matrix (after the change)
+
+Who throws the dice is unchanged from today; what changes is that the core asks for them and decides the outcome.
+
+| Seat | Who rolls the Reanimation dice | Who is asked how to spend the successes |
+| --- | --- | --- |
+| Solo, AI unit (also an AI seat in an online room) | the machine that resolves the AI, on its tray | nobody: the core's automatic pick |
+| Solo, human unit | the player, on their own tray, at Activate | the player, by clicking, when the choice matters |
+| Hotseat (Automatic, two humans at one machine) | the player whose unit activates, on the shared tray | that unit's player, by clicking, when the choice matters (both seats) |
+| Online host or guest (Automatic, no AI seat) | the owner's machine (the peer that activates the unit), on its own tray; restored positions are sent to the other machine | nobody: the core's automatic pick, as today (no owner prompt) |
+| Both-AI (arena, soak) | the tray of the one machine | nobody: the core's automatic pick |
+| Batch (headless runs) | the tray's own seeded dice, no physics | nobody: the core's automatic pick |
+| Free table (Manual: no AI seat, no hotseat or online turn order) | nobody automatically: the players roll by hand, as today | nobody |
+
+Out of scope: Spawn (it stays at the table, first, before the start); Surprise Attack; the D3 activation placement;
+the restored-model spot rule itself (rules epoch 114); an owner prompt in online rooms.
+
+### Open questions
+
+- At a human seat, does the Activate press run the start (recommended, written into the spec below), or does the start
+  run at Fire with the session board captured again? With the second answer, models restored at Fire do not move in that
+  activation, and the requirement "A human unit reanimates when it is activated" changes before this change is archived.
+- A table without the rules core: after the deletion it restores nothing. Recommended: one battle-log line saying that
+  Reanimation is not resolved because the rules core is off.
+
+## Capabilities
+
+### New Capabilities
+- `rules/activation-start`: which rules fire when a unit's activation starts, who resolves them at each seat, who rolls
+  and who is asked.
+
+### Modified Capabilities
+
+## Impact
+
+The rules core (a start-only activation input, a Reanimation choice and its spots, the Godot and Python bindings), the
+door (`scripts/solo/core_activation.gd`, `core_slice.gd`, both deny files), `begin_activation` and the human doors in
+`main.gd`, `solo_controller.gd`, the table census and the deletion-blocker rows, and the Reanimation tests (retargeted
+to the core). Recorded games keep their epoch; a witness cell that finds a rule-unequal outcome is fixed behind the next
+free rules epoch (task 1.4).
