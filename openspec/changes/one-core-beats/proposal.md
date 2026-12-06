@@ -12,9 +12,12 @@ the core asks for, asks the owner what the core offers, and shows the result.
 
 ## What Changes
 
-- A human activation the core resolved (its End or its shot answered `done`) does not run the beats the core resolves
-  and lands again at the table: Mend, Breath Attack, Storm Attack, Surprise Attack and Reckless Piercing. A core call
-  that was not taken (a free roll, a refused End, a refusal) leaves the table beats as they are.
+- A human activation the core resolved (its End or its shot answered `done`) does not run Mend and Breath Attack again
+  at the table; these two are the behaviour change. The same gate covers Storm Attack, Surprise Attack and Reckless
+  Piercing as forward guards only: today the core lands the Storm and Surprise latches before the table looks, so the
+  table already skips them, and the human slice refuses a Reckless Piercing bearer (deny group `pre_attack_beat_twice`),
+  so the core never resolves its activation; that guard becomes live with the deny-lift (8.1). A core call that was not
+  taken (a free roll, a refused End, a refusal) leaves the table beats as they are.
 - The records the core's beats place (the Utility Buff family) reach the table through the activation's result, and the
   AI's Teleport destination reaches the core with the AI's intent, so the AI body can leave every beat to the core.
 - Surprise Attack fires inside the core's call; the owner picks the Precision Tag and Precision Spotter targets through

@@ -1,13 +1,17 @@
 ## ADDED Requirements
 
 ### Requirement: A beat the rules core resolved is not repeated at the table
-When the rules core resolves a human unit's activation (its End or its shot), the beats the core resolves and lands in
-that activation (Mend, Breath Attack, Storm Attack, Surprise Attack, Reckless Piercing) SHALL happen once: the table
-SHALL NOT roll or apply them again when the unit counts as activated, at a solo, hotseat or online table.
+When the rules core resolves a human unit's activation (its End or its shot), the Mend and the Breath Attack the core
+resolves in that activation SHALL happen once: the table SHALL NOT roll or apply them again when the unit counts as
+activated, at a solo, hotseat or online table, also when that activation ends the round.
 
 #### Scenario: A Mend bearer ends its activation
 - **WHEN** a human Mend bearer beside a Tough model with five wounds lost starts its activation and ends it through the rules core
 - **THEN** one Mend die is thrown and the battle log has one "Mend:" line
+
+#### Scenario: A Mend bearer's activation ends the round
+- **WHEN** a hotseat human Mend bearer is the last unspent unit of the round and ends its activation or fires through the rules core
+- **THEN** the round ends and the battle log has one "Mend:" line
 
 #### Scenario: A Breath Attack bearer fires
 - **WHEN** a human Breath Attack bearer 4" from an enemy starts its activation and fires through the rules core

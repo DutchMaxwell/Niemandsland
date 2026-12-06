@@ -11,13 +11,19 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 
 ## 2. human-door
 
-- [x] 2.1 fix(solo) (#4277): a human activation the core resolved does not run Mend, Breath Attack, Storm Attack, Surprise
-  Attack or Reckless Piercing again at the table (`_on_solo_human_activated`, both branches). The mark is set when
-  `human_shoot` / `human_shoot_split` / `end` answer `done`, keyed by the combat unit and the round, cleared by Cancel,
-  the round advance and a load. Depends on 1.1. Proof: `test/one_core/core_human_beats_door_test.gd`, red on `main`
-  (the Mend die and line twice in the solo, hotseat and online-owner seats).
+- [x] 2.1 fix(solo) (#4277): a human activation the core resolved does not run Mend or Breath Attack again at the table
+  (`_on_solo_human_activated`, both branches). Storm Attack, Surprise Attack and Reckless Piercing sit behind the same
+  gate as forward guards (their latches already land first; Reckless becomes live with 8.1). The mark is set when
+  `human_shoot` / `human_shoot_split` / `end` answer `done`, keyed by the combat unit and the round (and the open
+  session, for a round end inside the door), cleared by Cancel, the round advance and a load. Depends on 1.1. Proof:
+  `test/one_core/core_human_beats_door_test.gd`, red on `main` (the Mend die and line twice in the solo, hotseat and
+  online-owner seats, also when the hotseat healer's End or shot ends the round). Any later human door through the core
+  (a human charge or melee door) calls `_note_resolved` on `done`, or the table beats run twice again.
 - [ ] 2.2 fix(solo): Utility Buff and the Precision Tag at the human activation door, once the core's records land (3.1)
   and the owner picks the tag (6.1). Depends on 3.1, 6.1. Proof: the buff record and the tag markers once, red on `main`.
+- [ ] 2.3 fix(solo): a Cancel of a re-opened activation (un-mark, re-mark, Cancel after a core-resolved End) keeps the
+  earlier activation's mark (today `cancel` erases the round mark, so a following End the core does not take runs the
+  table Mend again in hotseat); an un-mark and re-mark does not let the core run the activation again.
 
 ## 3. ai-body
 
@@ -25,7 +31,9 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   Door-only output, no epoch. Proof: a Rust test and a door test (the landed record equals the table beat's).
 - [ ] 3.2 feat(core): the AI intent carries the Teleport / Ethereal destination. Door-only input, no epoch.
 - [ ] 3.3 feat(solo): the beats guard covers every pre-attack beat of an activation the core takes. Depends on 3.1, 3.2.
-- [ ] 3.4 feat(core): Surprise Attack fires in the core's call (its own `paid` flag).
+- [ ] 3.4 feat(core): Surprise Attack fires in the core's call (its own `paid` flag), and says the rule-named
+  "Surprise Attack:" line at the human End too (today the core's burst rolls and lands the latch without it, as on `main`:
+  a D-PAR1 line gap that closes before 9.1 deletes the table beat).
 - [ ] 3.5 feat(solo): the AI door takes every Rush; a charge the charge door takes leaves its beats to the core; a casting
   activation with a beat bearer is taken. One pull request each.
 
@@ -53,7 +61,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 ## 8. deny-lift
 
 - [ ] 8.1 fix(slice): the deny group `pre_attack_beat_twice` and the beat-only lifted names leave
-  `assets/solo/core_slice_deny.json`. Depends on 2.2, 3.3, 6.1, 6.2.
+  `assets/solo/core_slice_deny.json`. Depends on 2.2, 3.3, 6.1, 6.2. With it the Reckless Piercing guard of 2.1 becomes
+  live: proof includes a human Reckless Piercing bearer whose activation the core resolves rolls once.
 
 ## 9. Deletions
 

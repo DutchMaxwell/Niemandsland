@@ -1761,9 +1761,10 @@ func _solo_replied_this_round(unit_id: String) -> bool:
 
 
 func _on_solo_human_activated(gu: GameUnit) -> void:
-	# one-core-beats/human-door: an activation the core resolved (its End or its shot) already ran the beats the core lands -
-	# Mend, Breath Attack, Storm Attack, Surprise Attack, Reckless Piercing - so the table does not run them again. Read
-	# first: the next unit_activated handler closes the session that says so.
+	# one-core-beats/human-door: an activation the core resolved (its End or its shot) already ran Mend and Breath Attack, so
+	# the table does not run them again. Storm Attack, Surprise Attack and Reckless Piercing are forward guards only: the core
+	# lands the Storm / Surprise latches before this handler (the table skips them anyway), and the human slice refuses a
+	# Reckless Piercing bearer until the deny-lift (task 8.1). Read first: the next unit_activated handler closes the session.
 	var core_beats := CoreActivation.resolved_by_core(self, gu)
 	# The first solo activation IS the game start (see _solo_ensure_playing_phase), so it faces the same
 	# deployment gate as the Start-Game button — otherwise activating a unit is a second, button-free way

@@ -11,8 +11,9 @@ extends GdUnitTestSuite
 ## Constructed: the Mend patient is a Tough(6) model with 5 wounds lost, so after one D3 heal the table still finds a patient
 ## (with one wound lost the table finds none and main reads once by accident).
 ## RED (on main): the Mend die (1 die at 1+) and the "Mend:" line twice in the solo, hotseat and online-owner seats, after the
-## End and after the shot; the Breath trigger die (1 die at 2+) and line twice in the same seats. The agreed room (no AI seat)
-## reads once on main too: its table never ran Mend or Breath.
+## End and after the shot, also when the healer's End or shot ends the round inside the door (hotseat); the Breath trigger die
+## (1 die at 2+) and line twice in the same seats. The agreed room (no AI seat) reads once on main too: its table never ran
+## Mend or Breath.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
@@ -212,6 +213,47 @@ func test_online_owner_shot_mends_once(timeout := 240000) -> void:
 
 func test_agreed_room_shot_mends_once(timeout := 240000) -> void:
 	await _mend_once("room", "shot")
+
+
+# ---- Mend: the healer is the round's last unspent unit (hotseat), so its End or shot ends the round inside the door ----
+
+## The round end inside the activation door advances the round before `unit_activated` reaches the table beats, so the
+## round-keyed mark reads another round: only the session's own mark (`_note_resolved` -> the session's `resolved`) tells
+## `_on_solo_human_activated` that the core already mended. The round must be 2 afterwards, so a run where the round did not
+## end cannot pass by accident.
+func _last_of_round_mends_once(leg: String) -> void:
+	_seat("hotseat")
+	var healer := _unit(1, "Healer", 0.0, ["Mend"], "battle_brothers")
+	var ally := _unit(1, "Ally", 1.0, [], "battle_brothers", 6)
+	(ally.models[0] as ModelInstance).wounds_current = 1
+	ally.is_activated = true   # the healer is the last unspent unit of the round
+	var foe := _unit(2, "Foe", 12.0, [], "battle_brothers")
+	foe.is_activated = true
+	_main.seed_tray_rng(5)
+	assert_bool(CoreActivation.is_core_unit(_main, healer)).override_failure_message("the core did not take the healer").is_true()
+	var lines: Array = []
+	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
+	_main.battle_log.entry_added.connect(tap)
+	assert_bool(await E2EBoot.start_activation(_main, healer)).override_failure_message("no session opened").is_true()
+	if leg == "end":
+		await _main.radial_menu_controller._toggle_activation({"game_unit": healer})
+	else:
+		await SoloHarness.fire(_main, healer, foe)
+	await E2EBoot.settle(get_tree(), 8)
+	_main.battle_log.entry_added.disconnect(tap)
+	var text := "\n".join(lines)
+	assert_int(_main.opr_army_manager.current_round).override_failure_message(
+		"%s: the round did not end inside the door\n%s" % [leg, text]).is_equal(2)
+	assert_int(_count(lines, func(l: String) -> bool: return l.begins_with("Mend: Healer heals"))).override_failure_message(
+		"%s: the 'Mend:' line is not said once\n%s" % [leg, text]).is_equal(1)
+
+
+func test_hotseat_round_end_inside_the_door_end_mends_once(timeout := 240000) -> void:
+	await _last_of_round_mends_once("end")
+
+
+func test_hotseat_round_end_inside_the_door_shot_mends_once(timeout := 240000) -> void:
+	await _last_of_round_mends_once("shot")
 
 
 # ---- Breath Attack: the trigger die (1 die at 2+) ----
