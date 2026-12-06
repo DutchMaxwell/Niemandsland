@@ -8538,8 +8538,14 @@ fn tray_charge_closest(
     let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
     let wants_first = strikes_first(ti) || (seams.tray_exact && hero_counter);
     let counter_blocked = v36 && (next.fatigued[ti] || next.shaken[ti]);
-    let counter_first = epoch13 && wants_first && !counter_blocked;
-    if v36 && epoch13 && wants_first {
+    // MEL-05e (`EPOCH_73_V36`, table twin `counter_strikes_first`): a chain whose every melee weapon is a spent Limited one has no
+    // Counter weapon left to strike first with; it declines (the strike phase would roll no die for it either: lines only).
+    let counter_spent = v36 && wants_first && !counter_blocked && chain_has_no_melee(statics, next, ti);
+    let counter_first = epoch13 && wants_first && !counter_blocked && !counter_spent;
+    if counter_spent {
+        let name = &statics[next.roster.profile[ti]].name;
+        say_melee(tray, next.player[ti], format!("Counter: {name} declines to strike first"));
+    } else if v36 && epoch13 && wants_first {
         let name = &statics[next.roster.profile[ti]].name;
         if counter_blocked {
             let line = format!("Counter: {name} is Fatigued - no strike-first");

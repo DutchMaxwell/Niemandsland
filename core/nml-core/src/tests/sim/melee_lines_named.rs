@@ -57,6 +57,14 @@ use super::melee_landing_gaps::{exact_seams, two_unit_melee};
         assert!(!says(&lines(|_, _| {}, vec![]), "Precise: +1 to hit"), "no rule, no line");
     }
 
+    /// An Imprecise weapon names its -1 in melee as it does in a volley (the AIG-G2 test's line). RED: only the engine log said it.
+    #[test]
+    fn an_imprecise_strike_names_its_penalty() {
+        let got = lines(|s, _| { s[0].melee[0].imprecise = true; s[0].ctx.v36_rules = true; }, vec![]);
+        assert!(says(&got, "Imprecise: -1 to hit"), "{got:?}");
+        assert!(!says(&lines(|_, _| {}, vec![]), "Imprecise: -1 to hit"), "no rule, no line");
+    }
+
     /// The defender's melee to-hit penalty names its rule (the table's to-hit note): Evasive, Melee Evasion, a named Boost, and the Stealth
     /// family's alias on a charge past its gate (Changebound here). The dice are the same with and without the line. RED: no to-hit line.
     #[test]

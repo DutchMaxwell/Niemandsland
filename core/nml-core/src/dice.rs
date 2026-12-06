@@ -3739,7 +3739,9 @@ pub fn resolve_melee_leg_wipe(
             // Rules-must-log at the door (the table's `_solo_hit_mod_info` melee note): the defender's to-hit penalty by its rule's
             // name, and the weapon's own Unstoppable when it cleared a negative modifier. Lines only: the target is unchanged.
             if tray.feed().is_some() && k == 0 {
-                let note = melee_to_hit_note(def, if screened_melee { def.stealth_alias_penalty } else { 0 }, charge_from_in);
+                let note = if sh.att.fatigued { String::new() } else {
+                    melee_to_hit_note(sh.att, def, if screened_melee { def.stealth_alias_penalty } else { 0 }, charge_from_in)
+                };
                 if !note.is_empty() {
                     say_rule(tray, "to_hit", sh.att.side, || format!("To-hit vs {def_owner}: {note} → hits on {target}+"));
                 }
@@ -3798,6 +3800,7 @@ pub fn resolve_melee_leg_wipe(
             }
             if imprecise {
                 out.log.push(format!("Imprecise: -1 to hit on {}'s strikes", sh.owner));
+                say_rule(tray, "imprecise", sh.att.side, || "Imprecise: -1 to hit".into());
             }
             let mut hits = faces_to_hits(&faces, count_target as u8) as i64;
             // SHO-18 (rules 3.6): a Surge ALIAS fires only on a charge over 6"; a non-charging
@@ -4304,23 +4307,27 @@ fn takedown_pick_line(p: &ShootProfile, def_owner: &str) -> String {
 
 /// The melee half of the table's to-hit note (`_solo_hit_mod_info`): the defender's penalty `combat::melee_hit_modifier` applied,
 /// by the rule's name (Evasive / Melee Evasion and their Boosts first, else the Stealth family's alias on a charge past its gate,
-/// Changebound, Machine-Fog, Empyrean Spirit, Grounded Stealth). "" = none applied.
-fn melee_to_hit_note(def: &Ctx, alias_pen: i64, charge_from_in: f64) -> String {
+/// Changebound, Machine-Fog, Empyrean Spirit, Grounded Stealth), then the striker's Grounded Precision and Precision Feat. "" = none.
+fn melee_to_hit_note(att: &Ctx, def: &Ctx, alias_pen: i64, charge_from_in: f64) -> String {
+    let mut notes: Vec<String> = Vec::new();
     if def.evasive || def.melee_evasion {
-        return if def.evasive_alias && !def.evasive_alias_name.is_empty() {
+        notes.push(if def.evasive_alias && !def.evasive_alias_name.is_empty() {
             format!("{} -1", def.evasive_alias_name)
         } else if !def.evasive_stand_down_name.is_empty() {
             format!("{}: -1 to hit (base Evasive stood down)", def.evasive_stand_down_name)
-        } else if def.evasive { "Evasive -1".into() } else { "Melee Evasion -1".into() };
-    }
-    if def.stealth_alias_applies_charged && alias_pen > 0 && charge_from_in > def.stealth_alias_over_in && !def.stealth_alias_name.is_empty() {
-        return if def.stealth_alias_unmoved {
+        } else if def.evasive { "Evasive -1".into() } else { "Melee Evasion -1".into() });
+    } else if def.stealth_alias_applies_charged && alias_pen > 0 && charge_from_in > def.stealth_alias_over_in && !def.stealth_alias_name.is_empty() {
+        notes.push(if def.stealth_alias_unmoved {
             format!("{} -{alias_pen} (has not activated and moved this round)", def.stealth_alias_name)
         } else {
             format!("{} -{alias_pen}", def.stealth_alias_name)
-        };
+        });
     }
-    String::new()
+    // The striker's own named bonuses the melee fold reads (`melee_hit_target`): Grounded Precision and the Precision Feat's latch.
+    let gp = grounded_precision_mod(att);
+    if gp != 0 { notes.push(format!("Grounded Precision {gp:+}")); }
+    if att.feat_hit_bonus != 0 { notes.push(format!("Precision Feat {:+}", att.feat_hit_bonus)); }
+    notes.join(", ")
 }
 
 /// Table's `_solo_hit_mod_info` shooting note (main.gd:8826-8920) in exact fragment order, plus the
