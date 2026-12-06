@@ -14,7 +14,7 @@ similar clients.
 
 | Piece | File | Role |
 |---|---|---|
-| `UpdateChecker` (autoload) | `scripts/update_checker.gd` | Fetches releases, compares versions, emits signals. Holds the pure, unit-tested SemVer logic. |
+| `UpdateChecker` (autoload) | `scripts/update_checker.gd` | Fetches releases, compares versions, emits `update_available`. Holds the pure, unit-tested SemVer logic. |
 | `UpdatePrompt` (dialog) | `scripts/update_prompt.gd` | Non-blocking "Update & Restart / Later / Skip this version" popup. |
 | `SelfUpdater` | `scripts/self_updater.gd` | Downloads the release `.zip` and installs it over the running install, then relaunches. On Windows a helper script swaps every file of the release (see [Windows updates and the rules core](#windows-updates-and-the-rules-core)). |
 | `CoreSelfHeal` | `scripts/core_self_heal.gd` | Windows export only, at boot: restores a missing `nml_core_godot.dll` once after an in-game update from `0.3.12.0`. |
@@ -35,8 +35,8 @@ Flow on launch:
    the release page instead (`OS.shell_open`). **Later** dismisses it;
    **Skip this version** persists so that exact version is never offered again.
 
-Everything is best-effort: offline, rate-limited, or malformed responses end the check quietly
-and the menu simply carries on.
+Everything is best-effort: offline, rate-limited, or malformed responses end the
+check quietly and the menu simply carries on.
 
 ## Windows updates and the rules core
 
