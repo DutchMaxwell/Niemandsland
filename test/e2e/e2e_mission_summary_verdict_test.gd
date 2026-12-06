@@ -2,7 +2,7 @@ extends GdUnitTestSuite
 ## NML-1048 — the END-OF-GAME SUMMARY must name the winner the game actually BOOKED.
 ##
 ## THE DEFECT. main._solo_show_game_summary() built its verdict from the objective markers still held
-## at the buzzer and never looked at the mission VP ledger main._solo_book_mission_vp() fills every
+## at the buzzer and never looked at the mission VP ledger `NmlCore.round_end` fills every
 ## round. On the four progressive missions (pitched_battle, domination, headquarters, mosh_pit) the
 ## ledger is the rule — held markers are only its last instalment — so the two verdicts drift apart.
 ## MEASURED over the 633 finished self-play games in ~/selfplay_out (c8_old + c8_new): of the 233 games
@@ -117,7 +117,7 @@ func test_sabotage_summary_follows_the_destroy_verdict_not_the_marker_count() ->
 	assert_str(_summary_dialog_text()).contains("NACHTMAHR claims the field.")
 
 
-## REWORK GUARD (NML-1048): BattleSim.mission_winner guards its ledger (vp.size() > 0 / > 1) — the
+## REWORK GUARD (NML-1048): NmlCore.mission_winner guards its ledger (vp.size() > 0 / > 1) — the
 ## summary that calls it did not, and read mission_vp[0]/[1] unconditionally, BEFORE the round_vp check.
 ## A face-off game owns no ledger at all, so a short array there is a state the referee accepts; its
 ## caller must not answer it by taking the whole game-over dialog down. Markers 1:2 still crown

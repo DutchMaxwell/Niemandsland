@@ -81,10 +81,8 @@ func _layout(s: int, wiped := 0) -> void:
 	SoloController.mission_vp_flavour = (FLAVOURS[rng.randi_range(0, 2)] as Dictionary).duplicate()
 
 
-## The round end of layout `s`, booked by the table ("table": _solo_auto_seize + _solo_book_mission_vp), by the core
-## ("core": step 47's _solo_core_round_end) or by _solo_end_round under the flag ("end_round", the summary skipped).
-## `fallback` "markers" / "empty" gives the mission a marker per objective / clears the table, at the last round.
-## "path" = the expected path was taken: the core booked a "core" run and declined an "end_round" run.
+## The round end of layout `s`, booked by the core ("core" / "end_round") or verified against
+## `BattleSim.playout_seize` + `vp_score_round` / `vp_score_end` ("ref").
 func _round_end(s: int, how: String, fallback := "") -> Dictionary:
 	_layout(s)
 	if fallback != "":
@@ -97,30 +95,39 @@ func _round_end(s: int, how: String, fallback := "") -> Dictionary:
 	var lines: Array = []
 	var on_entry := func(e: Dictionary) -> void: lines.append("%d|%s" % [int(e["category"]), str(e["text"])])
 	_main.battle_log.entry_added.connect(on_entry)
-	CoreActivation._env = 0 if how == "table" else 1
+	CoreActivation._env = 1
 	var h := 0
-	if how == "table":
-		_main._solo_auto_seize()
-		_main._solo_book_mission_vp(_main.opr_army_manager.current_round >= _main._solo_total_rounds())
+	if how == "ref":
+		var st := BattleSim.capture(_main.opr_army_manager, _main.solo_controller.objectives_provider,
+			_main.solo_controller.objective_owner_of, _main.opr_army_manager.current_round, 4)
+		var owners: Array = _main.terrain_overlay.get_objective_owners()
+		BattleSim.playout_seize(st, owners)
+		var vp: Array = SoloController.mission_vp.duplicate()
+		var memo: Dictionary = SoloController.mission_vp_memo.duplicate()
+		BattleSim.vp_score_round(owners, vp, SoloController.mission_vp_flavour, memo, SoloController.mission_markers)
+		if _main.opr_army_manager.current_round >= _main._solo_total_rounds():
+			BattleSim.vp_score_end(owners, vp, SoloController.mission_vp_flavour)
+		_main.battle_log.entry_added.disconnect(on_entry)
+		return {"owners": owners, "vp": vp, "memo": memo}
+	elif how == "end_round":
+		_main._solo_end_round()
 	else:
 		h = _main._solo_core_round_end()
 		(_main.solo_controller as SoloController)._core_node_ready().release(h)
-		if how == "end_round":
-			_main._solo_end_round()
 	_main.battle_log.entry_added.disconnect(on_entry)
 	return {"owners": _main.terrain_overlay.get_objective_owners(), "vp": SoloController.mission_vp.duplicate(),
-		"memo": SoloController.mission_vp_memo.duplicate(), "lines": lines, "path": h != 0 if how == "core" else h == 0}
+		"memo": SoloController.mission_vp_memo.duplicate(), "lines": lines, "path": h != 0}
 
 
 func test_the_core_round_end_equals_the_tables(timeout := 600000) -> void:
 	var bad: Array = []
 	var seen := {"seize": 0, "reason": 0}
 	for s in 50:
-		var table := _round_end(s, "table")
+		var ref := _round_end(s, "ref")
 		var core := _round_end(s, "core")
-		if table != core:
-			bad.append("layout %d:\n  table %s\n  core  %s" % [s, table, core])
-		var text := "\n".join(table["lines"])
+		if not bool(core["path"]) or core["owners"] != ref["owners"] or core["vp"] != ref["vp"] or core["memo"] != ref["memo"]:
+			bad.append("layout %d:\n  ref  %s\n  core %s" % [s, ref, core])
+		var text := "\n".join(core["lines"])
 		seen["seize"] += 1 if text.contains("seized by") or text.contains("goes neutral") else 0
 		seen["reason"] += 1 if text.contains("cannot seize or contest") else 0
 	print("round gate: %d of 50 layouts differ; %s" % [bad.size(), seen])
@@ -187,13 +194,15 @@ func test_the_core_opener_equals_the_tables_when_a_sides_only_unit_is_embarked(t
 	await E2EBoot.settle(get_tree())
 
 
-func test_markers_and_an_empty_table_are_booked_by_the_table(timeout := 240000) -> void:
+func test_markers_and_an_empty_table_are_booked_by_the_core(timeout := 240000) -> void:
 	(_main.solo_controller as SoloController)._core_node_ready()   # its one-time warnings stay outside the asserts
-	for fallback in ["markers", "empty"]:
-		var want := _round_end(3, "table", fallback)
-		var got := {}
-		await assert_error(func() -> void: got.merge(_round_end(3, "end_round", fallback))).is_success()
-		assert_dict(got).override_failure_message("%s: %s" % [fallback, got]).is_equal(want)
+	for mode in ["markers", "empty"]:
+		var ref := _round_end(3, "ref", mode)
+		var core := _round_end(3, "core", mode)
+		assert_bool(bool(core["path"])).override_failure_message("%s declined by core" % mode).is_true()
+		assert_array(core["owners"]).is_equal(ref["owners"])
+		assert_array(core["vp"]).is_equal(ref["vp"])
+		assert_dict(core["memo"]).is_equal(ref["memo"])
 	await E2EBoot.settle(get_tree())
 
 

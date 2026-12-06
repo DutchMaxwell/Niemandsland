@@ -130,14 +130,14 @@ func test_aircraft_never_seizes_and_never_contests() -> void:
 	var objectives: Array = [Vector3.ZERO]
 	# Alone within 3": an aircraft seizes nothing — the marker stays neutral.
 	var air_alone := [{"player": 2, "shaken": false, "aircraft": true, "positions": [Vector3(0.02, 0, 0)]}]
-	var res: Dictionary = SoloController.seize_objectives(air_alone, objectives, [0])
+	var res: Dictionary = RoundHarness.seize(air_alone, objectives, [0])
 	assert_int(int((res["owners"] as Array)[0])).is_equal(0)
 	# An enemy holder within 3" PLUS the aircraft: no contest — the enemy seizes it cleanly.
 	var both := [
 		{"player": 2, "shaken": false, "aircraft": true, "positions": [Vector3(0.02, 0, 0)]},
 		{"player": 1, "shaken": false, "positions": [Vector3(-0.02, 0, 0)]},
 	]
-	res = SoloController.seize_objectives(both, objectives, [0])
+	res = RoundHarness.seize(both, objectives, [0])
 	assert_int(int((res["owners"] as Array)[0])).is_equal(1)
 
 
