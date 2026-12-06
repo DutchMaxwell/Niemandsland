@@ -27,7 +27,7 @@ battle log SHALL say that it does not reanimate because it is Shaken.
 - **THEN** no Reanimation dice are thrown at its attack in that activation
 
 #### Scenario: A Shaken unit
-- **WHEN** a Shaken unit with Reanimation and casualties starts its activation
+- **WHEN** a Shaken unit with Reanimation starts its activation, with or without casualties
 - **THEN** no dice are thrown and the battle log reads that the unit does not reanimate because it is Shaken
 
 ### Requirement: The activation start resolves Reanimation only

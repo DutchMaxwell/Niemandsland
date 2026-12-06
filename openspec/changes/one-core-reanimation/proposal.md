@@ -18,10 +18,12 @@ what the core offers, and shows the result.
   (the AI activation body and the human door each fire it before the core sees the activation). The core's "start
   already paid" marker keeps covering both rules, so neither fires twice.
 - The start runs **once per unit per round, at the unit's first activation start, even when nothing was missing
-  then** (the book's "when activated"). The table today re-checks at every later door of the same activation, because
-  it only marks a unit that rolled or was Shaken: a unit at full strength that loses a model on its move rolls at its
-  attack door. The core does not. The AI activation already calls the start once, before its move, so the AI's games
-  follow this reading today and no rules epoch moves; only a human seat with several doors sees the difference.
+  then** (the book's "when activated"); the start is stamped whatever it finds, while the table stamps only a unit that
+  rolled or was Shaken. AI seats already follow this reading, so no rules epoch moves: the AI activation calls the start
+  once, before its move, and no later AI door calls it. Every human seat sees a difference, because its start moves from
+  the first committed door (after the move) to Activate (below). Today Activate does not run the start, so a human unit
+  at full strength that loses a model to Dangerous terrain on its move and then fires rolls Reanimation at Fire, its
+  first start; after the change its start at Activate found nothing to restore, and Fire rolls nothing.
 - The owner's click allocation (rings at the return spots, right-click = the rest automatic) is asked through the core
   as a choice, only when it can matter (two or more candidates and fewer successes than they can take).
 - At a human seat the start runs when the owner presses **Activate** (the recommended answer to the open question
@@ -40,7 +42,7 @@ Who throws the dice is unchanged from today; what changes is that the core asks 
 | Solo, AI unit (also an AI seat in an online room) | the machine that resolves the AI, on its tray | nobody: the core's automatic pick |
 | Solo, human unit | the player, on their own tray, at Activate | the player, by clicking, when the choice matters |
 | Hotseat (Automatic, two humans at one machine) | the player whose unit activates, on the shared tray | that unit's player, by clicking, when the choice matters (both seats) |
-| Online host or guest (Automatic, no AI seat) | the owner's machine (the peer that activates the unit), on its own tray; restored positions are sent to the other machine | nobody: the core's automatic pick, as today (no owner prompt) |
+| Online host or guest, human unit (Automatic, with or without an AI seat) | the owner's machine (the peer that activates the unit), on its own tray; restored positions are sent to the other machine | nobody: the core's automatic pick, as today (no owner prompt) |
 | Both-AI (arena, soak) | the tray of the one machine | nobody: the core's automatic pick |
 | Batch (headless runs) | the tray's own seeded dice, no physics | nobody: the core's automatic pick |
 | Free table (Manual: no AI seat, no hotseat or online turn order) | nobody automatically: the players roll by hand, as today | nobody |
@@ -69,5 +71,5 @@ the restored-model spot rule itself (rules epoch 114); an owner prompt in online
 The rules core (a start-only activation input, a Reanimation choice and its spots, the Godot and Python bindings), the
 door (`scripts/solo/core_activation.gd`, `core_slice.gd`, both deny files), `begin_activation` and the human doors in
 `main.gd`, `solo_controller.gd`, the table census and the deletion-blocker rows, and the Reanimation tests (retargeted
-to the core). Recorded games keep their epoch; a witness cell that finds a rule-unequal outcome is fixed behind the next
-free rules epoch (task 1.4).
+to the core). Recorded games keep their epoch; a witness cell that finds a rule-unequal outcome is fixed behind a
+`PENDING_EPOCH_*` placeholder that the rules lane turns live in its next batch epoch (task 1.4).

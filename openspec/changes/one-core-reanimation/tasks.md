@@ -6,14 +6,22 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 
 ## 1. The core resolves the start
 
-- [ ] 1.1 feat(core): the activation start alone. An input `{"t":"start"}`, allowed only right after `begin` and
-  followed only by faces or a choice (otherwise refused with a sentence); `step_activation` with it runs the core's
-  Reanimation on the fed tray and stops: one roll request of kind `reanimation` (count = pool, target), or done with the
-  revived and healed lists and an empty delta; a Shaken carrier gets the core's Shaken line only. Surprise Attack is not
-  part of it. Parsers in the Godot and Python bindings. About 110 production lines. Depends on nothing; parallel with
-  1.3. Proof: Rust tests (a wounded unit asks one pool roll at 5+ and the faces give the revive and heal lists, red
-  without the branch; a misplaced start is refused; full strength = done, no roll, no line; Shaken = one line, no roll;
-  the same faces through an ordinary activation give the same state); goldens byte-identical. Epoch: none.
+- [ ] 1.1 feat(core): the activation start alone. An input `{"t":"start"}`, allowed only right after `begin`.
+  `order_check` (`core/nml-core/src/activation.rs`) refuses faces and a choice before an intent today; 1.1 relaxes that
+  check for a start transcript only, so in 1.1 the start can only be followed by faces (the choice arrives with 2.2);
+  anything else is refused with a sentence. `step_activation` with it runs the core's Reanimation on the fed tray and
+  stops: one roll request of kind `reanimation` (count = pool, target), or done with the revived and healed lists and an
+  empty delta. The core has no Shaken line today (`tray_reanimation` returns silently on a Shaken unit), so 1.1 ADDS
+  the table's line on the start branch, in its words: `Reanimation: <unit> does not reanimate — Shaken (activation stays
+  idle)`, at the table's place (after the joined-model and aura-bearer checks, before the pool). Shaken wins over full
+  strength, as at the table: a Shaken unit gets that one line and no roll whether or not anything is missing; a unit
+  that is not Shaken at full strength gets no roll and no line. The line is log-only, so no epoch; no golden carries
+  Reanimation, so the goldens stay byte-identical. Surprise Attack is not part of it. Parsers in the Godot and Python
+  bindings. About 110 production lines. Depends on nothing; parallel with 1.3. Proof: Rust tests (a wounded unit asks
+  one pool roll at 5+ and the faces give the revive and heal lists, red without the branch; a misplaced start and a
+  start followed by anything but faces are refused; not Shaken at full strength = done, no roll, no line; Shaken = the
+  Shaken line, no roll, also at full strength, red on `main`; the same faces through an ordinary activation give the
+  same state); goldens byte-identical. Epoch: none.
 - [ ] 1.2 test(core): a parity witness, table start against core start, 16 seeds per case: plain unit, aura bearer
   alive and fallen, a joined hero without the rule, Tough(3) casualties, Shaken, a wall or a level step beside the
   anchors, a crowded board where a success expires, an Age of Fantasy unit, an Age of Fantasy: Regiments block, full
@@ -25,8 +33,10 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   its strip and rings) listed with its reason. Skipped if a census pull request already adds the group. Depends on
   nothing. Proof: `python3 tools/table_census.py --check` green with the new text, the old text fails `--check`.
 - [ ] 1.4 fix(core): one fix per witness class that 1.2 finds rule-unequal or log-missing, at most about 60 production
-  lines each; an outcome change goes behind the next free rules epoch after 114, and the door refuses that class until
-  the epoch is frozen. Only if 1.2 finds such a cell. Depends on 1.2. Proof: the witness cell flips; a Rust test red on
+  lines each. An outcome change rides a new `PENDING_EPOCH_*` placeholder constant (D-PAR1 "Epochs",
+  `docs/adr/0002-rules-epochs.md`) at the value the rules lane names for its next batch; the implementer picks no epoch
+  number, bumps nothing and freezes nothing. The rules lane owns the placeholders and turns them live together as one
+  batch epoch; until that batch is frozen, the door refuses that class. Only if 1.2 finds such a cell. Depends on 1.2. Proof: the witness cell flips; a Rust test red on
   `main`.
 
 ## 2. The doors ask the core
