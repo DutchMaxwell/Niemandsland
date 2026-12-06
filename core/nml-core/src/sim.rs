@@ -1566,6 +1566,51 @@ pub(crate) fn tray_reanimation(
     });
     let mut left = faces.iter().filter(|&&f| f as i64 >= spec.target).count() as i64;
     say(tray, shot, format!("Reanimation: {owner} rolls {pool} dice ({}) — {left} success(es)", spec.target));
+    // EPOCH_96_PARITY_BATCH: the anchors are the chain's models standing BEFORE the first restore (host slot order, then
+    // the joined heroes that carry the rule themselves - `SoloController.reanimation_members`), captured once - a model
+    // restored a moment ago is no anchor. (Heals move no model, so they are read before any spend.)
+    let anchors = if spot_rule { reanimation_anchors(statics, next, &members) } else { Vec::new() };
+    let book = rule_on(seams.rules_epoch, crate::mv::step::EPOCH_114_REVIVE_COHERENCY);
+    let ring = |tray: &mut Tray, shot: &mut ShootResult, next: &State, r: f64| revive_ring(board, next, &anchors, r, book).map(|(c, past)| {
+        if past {
+            say(tray, shot, "Reanimation: restored by coherency distance alone (past a wall or a level step)".into());
+        }
+        c
+    });
+    // The owner's spend (the start's choice, `activation::start_alone`), asked only when it matters (two or more candidates and
+    // fewer successes than they take, `_solo_reanimation_choice_matters`): heals first, so every slot id still names its model,
+    // then the revives in answer order; a revive with no legal spot leaves its successes to the automatic plan that follows.
+    if spot_rule && gaps.len() + dead.len() >= 2 && left > 0 && left < pool {
+        let id = format!("{REANIMATION_CHOICE}{}", next.key(si));
+        let options: Vec<(String, i64)> = gaps.iter().map(|&(u, m, gap)| (format!("slot:{}:{m}", next.key(u)), gap))
+            .chain(dead.iter().map(|&(u, k, cost)| (format!("dead:{}:{k}", next.key(u)), cost))).collect();
+        let answer = tray.reach_free_hinted(&id, next.key(si), options.iter().map(|o| o.0.clone()).collect());
+        match answer.map(|a| reanimation_spend(&a, &options, left, &id)) {
+            Some(Err(why)) => tray.refuse_free(&id, why),
+            Some(Ok(picked)) => {
+                for &(o, n) in picked.iter().filter(|p| p.0 < gaps.len()) {
+                    next.wounds[gaps[o].0][gaps[o].1] += n;
+                    left -= n;
+                }
+                for &(o, n) in picked.iter().filter(|p| p.0 >= gaps.len()) {
+                    let u = dead[o - gaps.len()].0;
+                    let r = revive_radius(statics, next, u);
+                    let Some(spot) = ring(tray, shot, next, r) else {
+                        say(tray, shot, format!("Reanimation: {} has nowhere legal to stand — its success(es) go to the automatic rest", options[o].0));
+                        continue;
+                    };
+                    restore_model(next, u, spot, r, n);
+                    left -= n;
+                    say(tray, shot, format!("Reanimation: 1 model restored ({n} wound(s) back)"));
+                }
+                if left > 0 {
+                    say(tray, shot, format!("Reanimation: the remaining {left} success{} allocated automatically", if left == 1 { " is" } else { "es are" }));
+                }
+                (gaps, dead) = reanimation_entries(next, &members);
+            }
+            None => {}
+        }
+    }
     // Phase A — living wounded: heroes first, biggest gap, index tie-break.
     gaps.sort_by(|a, b| {
         let h = |u: usize| statics[next.roster.profile[u]].is_hero as i8;
@@ -1584,10 +1629,6 @@ pub(crate) fn tray_reanimation(
     // touching the nearest standing model, away from the unit centre, clear
     // of every other unit's bases.
     dead.sort_by(|a, b| a.2.cmp(&b.2).then(a.0.cmp(&b.0)));
-    // EPOCH_96_PARITY_BATCH: the anchors are the chain's models standing BEFORE the first restore (host slot order, then
-    // the joined heroes that carry the rule themselves - `SoloController.reanimation_members`), captured once - a model
-    // restored a moment ago is no anchor.
-    let anchors = if spot_rule { reanimation_anchors(statics, next, &members) } else { Vec::new() };
     // EPOCH_96_PARITY_BATCH: the table's spend (`SoloController.reanimation_plan`), fixed BEFORE placing: each casualty
     // stands up at ONE wound, cheapest first, then the top-ups in the same order; an entry with no legal spot expires whole.
     let mut plan: Vec<(usize, i64, i64)> = dead.iter().map(|&(u, _, cost)| (u, cost, 0)).collect();
@@ -1606,13 +1647,7 @@ pub(crate) fn tray_reanimation(
         }
         let r = if spot_rule { revive_radius(statics, next, u) } else { DEFAULT_BASE_RADIUS_M };
         let spot = if spot_rule {
-            let book = rule_on(seams.rules_epoch, crate::mv::step::EPOCH_114_REVIVE_COHERENCY);
-            revive_ring(board, next, &anchors, r, book).map(|(c, past)| {
-                if past {
-                    say(tray, shot, "Reanimation: restored by coherency distance alone (past a wall or a level step)".into());
-                }
-                c
-            })
+            ring(tray, shot, next, r)
         } else {
             if next.positions[u].is_empty() {
                 continue; // nothing stands to anchor a revive
@@ -1652,6 +1687,9 @@ pub(crate) fn tray_reanimation(
         say(tray, shot, format!("Reanimation: 1 model restored ({back} wound(s) back)"));
     }
 }
+
+/// The id of the owner's Reanimation choice, `reanimation:<unit>`: asked only in the activation start alone (`Input::Start`).
+pub(crate) const REANIMATION_CHOICE: &str = "reanimation:";
 
 /// One entry of a Reanimation pool: `(member unit, slot or casualty ordinal, wounds it takes)`.
 type PoolEntry = (usize, usize, i64);
@@ -1693,6 +1731,28 @@ fn restore_model(next: &mut State, u: usize, spot: [f64; 3], r: f64, back: i64) 
     Rc::make_mut(&mut next.radii)[u].insert(0, r);
     next.kits_drop(u); // the revived body's kit is unknown: this unit falls back to slot order
     next.alive[u] = next.positions[u].len() as i64;
+}
+
+/// The owner's answer to the Reanimation choice `id`: `auto` (no pick), or option ids comma-separated, one success each, at most
+/// `successes` of them and each id at most as often as its capacity. `(option index, successes)` in first-named order, or the
+/// sentence that refuses it.
+fn reanimation_spend(answer: &str, options: &[(String, i64)], successes: i64, id: &str) -> Result<Vec<(usize, i64)>, String> {
+    let mut picked: Vec<(usize, i64)> = Vec::new();
+    for (n, entry) in answer.split(',').enumerate().filter(|_| answer != "auto") {
+        let Some(o) = options.iter().position(|x| x.0 == entry) else {
+            let all: Vec<&str> = options.iter().map(|x| x.0.as_str()).collect();
+            return Err(format!("{entry} is not an option of {id} (options: {}, or auto)", all.join(", ")));
+        };
+        if n as i64 >= successes {
+            return Err(format!("{id} spends {} successes, the roll has {successes}", answer.split(',').count()));
+        }
+        match picked.iter_mut().find(|p| p.0 == o) {
+            Some(p) if p.1 >= options[o].1 => return Err(format!("{entry} takes at most {} success(es) of {id}", options[o].1)),
+            Some(p) => p.1 += 1,
+            None => picked.push((o, 1)),
+        }
+    }
+    Ok(picked)
 }
 
 /// Where `si`'s casualties stand back up (the owner's click rings): per casualty `dead:<member key>:<k>` (`reanimation_entries`

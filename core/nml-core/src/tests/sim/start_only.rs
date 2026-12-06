@@ -1,7 +1,7 @@
 //! The activation start alone (`Input::Start`): the core resolves Reanimation on the fed faces and stops, so a door can resolve the
 //! start before it captures the action's board. Surprise Attack and the start's latch clears stay with the action; the Shaken line
-//! is the start branch's own (the action path stays silent on a Shaken carrier, as before). `revive_spots` says where each casualty
-//! would stand, the rings of the owner's click allocation.
+//! is the start branch's own (the action path stays silent on a Shaken carrier, as before). The owner's spend of the successes is
+//! the start's one choice (`reanimation:<unit>`), asked only when it matters; `revive_spots` says where each casualty would stand.
 
 use super::*;
 use crate::activation::{restored_of, step_activation, ActStep, Healed, Input};
@@ -112,8 +112,8 @@ fn the_same_faces_through_the_action_restore_the_same_models() {
     assert_eq!(rean(&start_lines), rean(&tray.all_lines()));
 }
 
-/// The start stands alone: right after `Begin`, never twice, never with `Paid`, and only dice may follow it here (a choice is refused:
-/// none is open yet). Each refusal names the input that breaks the order.
+/// The start stands alone: right after `Begin`, never twice, never with `Paid`, and only dice and its own choice may follow it (another
+/// choice is refused, and so is an answer that is not an option). Each refusal names the input that breaks the order.
 #[test]
 fn a_start_stands_alone() {
     let (st, statics) = carrier(5, 2, &[2, 1, 2]);
@@ -132,8 +132,11 @@ fn a_start_stands_alone() {
         assert_eq!(index, 3, "{later:?}: {reason}");
     }
     assert_eq!(refused(&[Input::Begin, Input::Start, pool_faces(), hold()]).unwrap().1, "the activation start alone takes only dice and choices");
+    let other = Input::Choice { id: "takedown_model:a:b".into(), option: String::new() };
+    assert_eq!(refused(&[Input::Begin, Input::Start, pool_faces(), other]), Some((3, "the activation start asks only reanimation:a (got takedown_model:a:b)".into())));
     let choice = Input::Choice { id: "reanimation:a".into(), option: "slot:1".into() };
-    assert_eq!(refused(&[Input::Begin, Input::Start, pool_faces(), choice]), Some((3, "no choice is open in the activation start (got reanimation:a)".into())));
+    assert_eq!(refused(&[Input::Begin, Input::Start, pool_faces(), choice]),
+        Some((3, "slot:1 is not an option of reanimation:a (options: slot:a:1, dead:a:0, dead:a:1, or auto)".into())));
 }
 
 /// Nothing to restore, or no rule: done at once, no die, no line, nothing restored.
@@ -235,4 +238,123 @@ fn revive_spots_claim_each_spot_before_the_next() {
             assert!((a.1[0] - b.1[0]).hypot(a.1[2] - b.1[2]) >= 2.0 * crate::sim::DEFAULT_BASE_RADIUS_M, "{a:?} {b:?}");
         }
     }
+}
+
+fn choice(option: &str) -> Input {
+    Input::Choice { id: "reanimation:a".into(), option: option.into() }
+}
+
+fn start_with(st: &State, statics: &[UnitStatic], faces: &[u8], option: Option<&str>) -> ActStep {
+    let mut t = vec![Input::Begin, Input::Start, Input::Faces(faces.to_vec())];
+    t.extend(option.map(choice));
+    ask(st, statics, &t)
+}
+
+fn done(step: ActStep) -> (State, Vec<String>) {
+    let ActStep::Done { state, lines, .. } = step else { panic!("done: {step:?}") };
+    (state, lines.into_iter().map(|l| l.text).collect())
+}
+
+const ROLL_3: &str = "Reanimation: Rean rolls 5 dice (5) — 3 success(es)";
+const BACK_1: &str = "Reanimation: 1 model restored (1 wound(s) back)";
+const BACK_2: &str = "Reanimation: 1 model restored (2 wound(s) back)";
+
+/// The owner is asked only when the choice matters (two or more candidates, fewer successes than they take): the options heal one
+/// wound of a standing slot or bring back one casualty, by member key, with the roll line before the ask. RED on main: any choice
+/// in a start is refused.
+#[test]
+fn the_owner_is_asked_only_when_it_matters() {
+    let (st, statics) = carrier(5, 2, &[2, 1, 2]);
+    let ActStep::NeedChoice { id, options, owner, lines, landings } = start_with(&st, &statics, &[6, 5, 6, 1, 2], Some("")) else {
+        panic!("asked")
+    };
+    assert_eq!((id.as_str(), owner.as_str()), ("reanimation:a", "a"));
+    assert_eq!(options, ["slot:a:1", "dead:a:0", "dead:a:1"]);
+    assert_eq!((texts(&lines), landings.len()), (vec![ROLL_3], 0));
+    // Successes for every candidate, or one candidate only: nothing to choose, so an ask is done automatically and an answer refused.
+    let (all, _) = done(start_with(&st, &statics, &[6, 6, 6, 6, 6], Some("")));
+    assert_eq!((all.alive[0], all.wounds[0].clone()), (5, vec![2, 2, 2, 2, 2]));
+    let ActStep::Refused { index, reason } = start_with(&st, &statics, &[6, 6, 6, 6, 6], Some("slot:a:1")) else { panic!("no choice open") };
+    assert_eq!((index, reason.as_str()), (3, "no Reanimation choice is open in this activation start (got reanimation:a)"));
+    let (one, statics_one) = carrier(3, 2, &[2, 2]);
+    assert!(matches!(start_with(&one, &statics_one, &[6, 1], Some("")), ActStep::Done { .. }), "one casualty: not asked");
+}
+
+/// `auto` (no pick) spends like no ask at all, the table's automatic plan; the table's line names the automatic rest.
+#[test]
+fn an_empty_answer_is_the_automatic_plan() {
+    let (st, statics) = carrier(5, 2, &[2, 1, 2]);
+    let (plain, plain_lines) = done(start_with(&st, &statics, &[6, 5, 6, 1, 2], None));
+    let (auto, auto_lines) = done(start_with(&st, &statics, &[6, 5, 6, 1, 2], Some("auto")));
+    assert_eq!((&auto.positions, &auto.wounds, &auto.alive), (&plain.positions, &plain.wounds, &plain.alive));
+    assert_eq!(plain_lines, [ROLL_3, BACK_1, BACK_1]);
+    assert_eq!(auto_lines, [ROLL_3, "Reanimation: the remaining 3 successes are allocated automatically", BACK_1, BACK_1]);
+}
+
+/// The answer is spent in its order, one success per entry: the first-named casualty takes the first ring spot. What is left goes
+/// to the automatic plan on the board the answer left (here: it heals the model just restored before any other casualty).
+#[test]
+fn the_answer_is_spent_in_its_order_and_the_rest_automatically() {
+    let (st, statics) = carrier(5, 2, &[2, 1, 2]);
+    let (a, lines) = done(start_with(&st, &statics, &[6, 5, 6, 1, 2], Some("dead:a:0,dead:a:1,dead:a:1")));
+    assert_eq!(lines, [ROLL_3, BACK_1, BACK_2]);
+    assert_eq!((a.alive[0], a.wounds[0].clone()), (5, vec![2, 1, 2, 1, 2]), "the wounded slot is not healed: no success left");
+    let (b, _) = done(start_with(&st, &statics, &[6, 5, 6, 1, 2], Some("dead:a:1,dead:a:1,dead:a:0")));
+    assert_eq!(b.positions[0], a.positions[0], "the same two ring spots");
+    assert_eq!(b.wounds[0], [1, 2, 2, 1, 2], "the first-named casualty stands on the first spot (slot 1) with its two wounds");
+    let (rest, lines) = done(start_with(&st, &statics, &[6, 5, 6, 1, 2], Some("dead:a:0")));
+    assert_eq!(lines, [ROLL_3, BACK_1, "Reanimation: the remaining 2 successes are allocated automatically"]);
+    assert_eq!((rest.alive[0], rest.wounds[0].clone()), (4, vec![2, 2, 2, 2]), "the two heals first, so the other casualty stays down");
+    let (heal, _) = done(start_with(&st, &statics, &[6, 5, 6, 1, 2], Some("slot:a:1,dead:a:1,dead:a:1")));
+    assert_eq!((heal.alive[0], heal.wounds[0].clone()), (4, vec![2, 2, 2, 2]));
+}
+
+/// An answer the core cannot spend is refused at its input with a sentence: an id that is not offered, an id named more often than it
+/// takes successes (a wound once, a casualty up to its wounds), and more entries than successes.
+#[test]
+fn an_answer_the_core_cannot_spend_is_refused() {
+    let (st, statics) = carrier(5, 2, &[2, 1, 2]);
+    let reason = |option: &str| match start_with(&st, &statics, &[6, 5, 6, 1, 2], Some(option)) {
+        ActStep::Refused { index: 3, reason } => reason,
+        other => panic!("{option}: {other:?}"),
+    };
+    assert_eq!(reason("slot:a:0"), "slot:a:0 is not an option of reanimation:a (options: slot:a:1, dead:a:0, dead:a:1, or auto)");
+    assert_eq!(reason("slot:a:1,slot:a:1"), "slot:a:1 takes at most 1 success(es) of reanimation:a");
+    assert_eq!(reason("dead:a:0,dead:a:0,dead:a:0"), "dead:a:0 takes at most 2 success(es) of reanimation:a");
+    assert_eq!(reason("dead:a:0,dead:a:0,dead:a:1,dead:a:1"), "reanimation:a spends 4 successes, the roll has 3");
+}
+
+/// The choice rides the start alone: an action transcript (with or without what the table paid) that answers it is refused, so no
+/// recorded act can carry it.
+#[test]
+fn an_action_never_carries_the_reanimation_choice() {
+    let (st, statics) = carrier(5, 2, &[2, 1, 2]);
+    let why = "reanimation:a is answered in the activation start alone, never in an action";
+    let paid = Input::Paid { start: true, dangerous: false, beats: false };
+    for (t, at) in [(vec![Input::Begin, hold(), choice("auto")], 2), (vec![Input::Begin, paid, hold(), choice("")], 3)] {
+        let ActStep::Refused { index, reason } = ask(&st, &statics, &t) else { panic!("{t:?}") };
+        assert_eq!((index, reason.as_str()), (at, why));
+    }
+}
+
+/// A casualty the owner names with no legal spot gives its success back: the automatic plan spends it (here on the standing model's
+/// two missing wounds, which one success alone would not fill). Every ring spot of the lone anchor holds a foe's 1 mm base.
+#[test]
+fn an_answered_revive_with_no_spot_goes_to_the_automatic_rest() {
+    let (mut st, statics) = carrier(3, 3, &[1]);
+    let r = 0.016 + crate::sim::DEFAULT_BASE_RADIUS_M;
+    st.positions[2] = [0.002, 0.5 * IN2M + 0.002].iter().flat_map(|g| (0..16).map(move |k| {
+        let (sin, cos) = (std::f64::consts::TAU * f64::from(k) / 16.0).sin_cos();
+        [cos * (r + g), 0.0, sin * (r + g)]
+    })).collect();
+    st.wounds[2] = vec![1; 32];
+    Rc::make_mut(&mut st.radii)[2] = vec![0.001; 32];
+    let faces = [6, 6, 1, 1, 1, 1, 1, 1];
+    let ActStep::NeedChoice { options, .. } = start_with(&st, &statics, &faces, Some("")) else { panic!("asked") };
+    assert_eq!(options, ["slot:a:0", "dead:a:0", "dead:a:1"]);
+    let (next, lines) = done(start_with(&st, &statics, &faces, Some("dead:a:0")));
+    assert_eq!(lines, ["Reanimation: Rean rolls 8 dice (5) — 2 success(es)",
+        "Reanimation: dead:a:0 has nowhere legal to stand — its success(es) go to the automatic rest",
+        "Reanimation: the remaining 2 successes are allocated automatically"]);
+    assert_eq!((next.alive[0], next.wounds[0].clone()), (1, vec![3]), "both successes healed the standing model");
 }
