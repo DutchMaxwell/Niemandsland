@@ -23,6 +23,7 @@ const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 3, "rule
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
+var _kinds: Array = []
 
 
 func before_test() -> void:
@@ -41,6 +42,8 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	if _main != null and _main.solo_controller != null:
+		_main.solo_controller.lesson_hold = false
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 	RosterSweep.disarm(_main)
@@ -50,11 +53,13 @@ func after_test() -> void:
 	_runner = null
 
 
-## The dice the activation threw, one string per roll ("count@target").
+## The dice the activation threw, one string per roll ("count@target"); `_kinds` keeps each roll's recorded tray kind as well
+## ("count@target kind").
 func _rolls() -> Array:
 	AiDiceRecorder.close()
-	return ParityTable._read_dice(ProjectSettings.globalize_path(DICE)).map(
-		func(r: Dictionary) -> String: return "%d@%d" % [int(r["count"]), int(r["target"])])
+	var recs := ParityTable._read_dice(ProjectSettings.globalize_path(DICE))
+	_kinds = recs.map(func(r: Dictionary) -> String: return "%d@%d %s" % [int(r["count"]), int(r["target"]), str(r["kind"])])
+	return recs.map(func(r: Dictionary) -> String: return "%d@%d" % [int(r["count"]), int(r["target"])])
 
 
 ## A unit of `models` in a column at `x_in`; `rules` on every model. Quality 3, so the volley's dice ("3@3") never read as the
@@ -103,6 +108,7 @@ func _real(seed_n: int, units: Array) -> Dictionary:
 	_main.battle_log.entry_added.disconnect(tap)
 	var report: Dictionary = _main.solo_controller.last_report
 	var out := {"done": done, "ran": CoreActivation.ai_runs - runs, "rolls": _rolls(), "lines": lines,
+		"can_shoot": bool(report.get("can_shoot", false)),
 		"table_paid": bool(report.get("table_paid", true)), "core_paid": bool(report.get("core_paid", false)),
 		"alive": units.map(func(u: GameUnit) -> int: return u.get_alive_count()),
 		"used": units.map(func(u: GameUnit) -> bool: return bool(u.unit_properties.get("surprise_attack_used", false)))}
@@ -168,6 +174,8 @@ func test_the_core_takes_a_surprise_bearer_and_fires_the_burst_once(timeout := 9
 			"seed %d: the table paid the activation (table_paid %s, core_paid %s)" % [s, r["table_paid"], r["core_paid"]]).is_false()
 		assert_int(int(r["ran"])).override_failure_message("seed %d: the core did not run the activation" % s).is_equal(1)
 		assert_int((r["rolls"] as Array).count("2@2")).override_failure_message("seed %d: burst dice %s" % [s, r["rolls"]]).is_equal(1)
+		# the dice record is the table's own: the core's `surprise` die is recorded as tray kind attack (`CAST_KINDS`)
+		assert_int(_kinds.count("2@2 attack")).override_failure_message("seed %d: burst record %s" % [s, _kinds]).is_equal(1)
 		assert_int(_burst_lines(r["lines"]).size()).override_failure_message("seed %d: %s" % [s, _burst_lines(r["lines"])]).is_equal(1)
 		assert_bool(bool((r["used"] as Array)[0])).override_failure_message("seed %d: the latch did not land" % s).is_true()
 		assert_int(int((r["alive"] as Array)[1])).override_failure_message("seed %d: the table's foe is not the core's (%s)" % [s, r["lines"]]) \
@@ -346,6 +354,33 @@ func test_a_bearer_with_no_shot_gets_its_burst_from_the_core(timeout := 300000,
 	assert_int((r["rolls"] as Array).count("2@2")).override_failure_message("burst dice %s" % [r["rolls"]]).is_equal(1)
 	assert_int((r["rolls"] as Array).count("3@3")).override_failure_message("a volley %s" % [r["rolls"]]).is_equal(0)
 	assert_int(_burst_lines(r["lines"]).size()).is_equal(1)
+
+
+## Real AI body (`_solo_activate_one_ai`) with `can_shoot` false (lesson hold: Hold, no target, no shot): the body's `elif` branch
+## (`or report.has("core_surprise")`) still makes the core call for the burst alone. RED: drop `or report.has("core_surprise")` from
+## `main.gd` -> no core call, no burst, and the latch stays open.
+@warning_ignore('unused_parameter')
+func test_a_real_body_bearer_that_cannot_shoot_fires_the_burst_in_the_core(timeout := 600000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
+	_main.solo_controller.lesson_hold = true
+	for s in 4:
+		var att := _unit(2, "Att", -2.0, ["Surprise Attack(2)"])
+		var foe := _unit(1, "Def", 2.0, [])
+		var r := await _real(s, [att, foe])
+		await _free([att, foe])
+		assert_bool(bool(r["can_shoot"])).override_failure_message("seed %d: fixture expected can_shoot=false" % s).is_false()
+		assert_bool(bool(r["table_paid"]) or bool(r["core_paid"])).override_failure_message(
+			"seed %d: the table paid the activation (table_paid %s, core_paid %s)" % [s, r["table_paid"], r["core_paid"]]).is_false()
+		assert_int(int(r["ran"])).override_failure_message("seed %d: the core did not run the activation" % s).is_equal(1)
+		assert_int((r["rolls"] as Array).count("2@2")).override_failure_message("seed %d: burst dice %s" % [s, r["rolls"]]).is_equal(1)
+		assert_int((r["rolls"] as Array).count("3@3")).override_failure_message("seed %d: unexpected volley %s" % [s, r["rolls"]]).is_equal(0)
+		assert_int(_burst_lines(r["lines"]).size()).override_failure_message("seed %d: %s" % [s, _burst_lines(r["lines"])]).is_equal(1)
+		assert_bool(bool((r["used"] as Array)[0])).override_failure_message("seed %d: the latch did not land" % s).is_true()
+		assert_int(int((r["alive"] as Array)[1])).override_failure_message("seed %d: the table's foe is not the core's (%s)" % [s, r["lines"]]) \
+			.is_equal(_alive_said(r["lines"], "Def", 3))
+	_main.solo_controller.lesson_hold = false
+	assert_int(CoreActivation.ai_refusals).is_equal(0)
+	assert_int(CoreActivation.dangerous_mismatches).is_equal(0)
 
 
 ## A Surprise bearer's CHARGE stays on the table path: the door takes no charge (the charge door is off by default), so the table

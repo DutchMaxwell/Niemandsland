@@ -176,6 +176,19 @@ static func ai_core_activation(
 	return {"takes": takes, "start": start}
 
 
+## The owner's #172 wound prompt (`_solo_prompt_wound_allocation`) waiting for a click:
+## click `target`'s model `index` (-1 = right-click, which ends the list).
+## False when no click is waiting.
+static func wound_pick(main: Node, target: GameUnit, index: int) -> bool:
+	if main._solo_model_pick.is_empty():
+		return false
+	var outcome: Array = main._solo_model_pick["outcome"]
+	if not outcome.is_empty():
+		return false
+	outcome.append({} if index < 0 else {"unit": target, "index": index})
+	return true
+
+
 ## One AI volley through the core, as the solo loop runs it: capture the AI activation's core
 ## handle, run the AI shooting body for `report`, then release the handle.
 static func ai_shoot_through_core(main: Node, report: Dictionary) -> void:

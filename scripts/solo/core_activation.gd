@@ -269,7 +269,7 @@ const METERS_TO_INCHES := 39.3701
 ## groups join it with their own index) is probed unseen - the core opens it only where a group's landing has a real
 ## choice, and a probe nothing reached asks nothing. An empty answer means "no probe", i.e. the automatic pick.
 static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
-	var ids: Array = interference_probes(transcript)
+	var ids: Array = interference_probes(transcript) + surprise_alloc_probes(main, unit, transcript)
 	if not any_choice_enabled():
 		return ids
 	for i in range(transcript.size() - 1, -1, -1):
@@ -306,6 +306,28 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 				and int((target as GameUnit).unit_properties.get("spot_markers", 0)) > 0:
 			ids.append("spot_markers:%s:%s" % [unit.unit_id, (target as GameUnit).unit_id])
 		return ids + _push_probes(main, unit)
+	return ids
+
+
+## D-PAR1: the wound allocation of the core's Surprise Attack burst (`wound_alloc:<bearer>:<target>:surprise`). The core picks the
+## burst's target itself, so each chain member whose burst is still unspent probes every living human-owned enemy, unseen like the
+## volley's: the core asks only the one its burst lands on, where the landing has a real choice (the table's #172 prompt asked
+## there). An AI-owned target keeps the automatic pick; an id the transcript already answered is not probed again.
+static func surprise_alloc_probes(main, unit: GameUnit, transcript: Array) -> Array:
+	var ids: Array = []
+	if not choice_enabled("wound_alloc"):
+		return ids
+	var held := transcript.map(func(e: Dictionary) -> String: return str(e.get("id", "")) if str(e.get("t", "")) == "choice" else "")
+	for b in [unit] + unit.get_attached_heroes():
+		if main.solo_controller == null or not main.solo_controller.surprise_attack_bearer_ready(b):
+			continue
+		var side := int((b as GameUnit).unit_properties.get("player_id", 0))
+		for u in main.opr_army_manager.game_units.values():
+			var gu := u as GameUnit
+			var id := "wound_alloc:%s:%s:surprise" % [(b as GameUnit).unit_id, gu.unit_id]
+			if gu.get_alive_count() > 0 and int(gu.unit_properties.get("player_id", 0)) != side \
+					and not main._solo_is_ai_unit(gu) and not held.has(id):
+				ids.append(id)
 	return ids
 
 
@@ -599,6 +621,9 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			var option: String = await main._owner_choice(owner, id, options, choice_purpose(id, transcript), wounds,
 				_interference_context(main, cx) if interference else _versatile_context(main, unit, transcript, id))
 			probes.erase(id)   # asked once: the answer follows, or the core's automatic pick stands
+			if id.begins_with("wound_alloc:"):
+				unsaved.erase(str(r["owner"]))
+				unsaved.erase("")
 			if answer_fits(id, options, option):
 				transcript.append({"t": "choice", "id": id, "option": option})
 				if interference:
@@ -1170,6 +1195,12 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 	# guard applies only with the switch OFF; the guard and the switch go together (P4.D-27).
 	var chooser: Array = [] if choice_enabled("wound_alloc") else parts.filter(
 		func(p: Dictionary) -> bool: return p["target"] != null and main._solo_wound_choice_matters(p["target"], 1))
+	if not choice_enabled("wound_alloc") and report.has("core_surprise") and chooser.is_empty():
+		var side := int(unit.unit_properties.get("player_id", 0))
+		for u in main.opr_army_manager.game_units.values():
+			if int((u as GameUnit).unit_properties.get("player_id", 0)) != side and main._solo_wound_choice_matters(u, 1):
+				chooser.append({"target": u})
+				break
 	if not chooser.is_empty():
 		main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s's owner chooses the casualties - the table resolves this volley" % [
 			unit.get_name(), chooser[0]["target"].get_name()], true)

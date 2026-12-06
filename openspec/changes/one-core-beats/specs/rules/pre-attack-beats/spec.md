@@ -42,3 +42,7 @@ models stood before they moved.
 #### Scenario: The burst destroys the planned target
 - **WHEN** the burst destroys the unit the AI planned to shoot
 - **THEN** no volley die is thrown and the activation ends normally
+
+#### Scenario: The burst wounds a human player's unit
+- **WHEN** the core's burst wounds a human player's unit whose wound allocation matters (a Tough model or mixed loadouts)
+- **THEN** that player is asked to allocate the wounds, as the table's burst asked, and the clicked models take them

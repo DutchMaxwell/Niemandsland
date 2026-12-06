@@ -1832,7 +1832,12 @@ fn surprise_strike(
     let (ab, wb) = (morale_alive(next, best, seams), morale_wounds_left(next, best, seams));
     let landed = shot.absorb(crate::dice::resolve_storm_hits_with_tray(successes, spec.ap, false, false, &def, &ut.name, tray));
     let before = chain_snapshot(next, best, tray);
-    land_wounds_with(next, best, landed, seams.tray_exact, seams.rules_epoch);
+    // D-PAR1: the target's owner places the burst's wounds when the transcript offers `wound_alloc:<bearer>:<target>:surprise`
+    // (the table's #172 prompt in `_solo_apply_wounds`); without that offer the core's casualty order lands them, as before.
+    let id = format!("wound_alloc:{}:{}:surprise", next.key(b), next.key(best));
+    let mut alloc = if seams.tray_exact { open_alloc_id(next, best, &id, (landed, 0), tray) } else { None };
+    let left = alloc.as_mut().map_or(landed, |a| land_pool_picked(next, best, landed, a, tray));
+    land_wounds_with(next, best, left, seams.tray_exact, seams.rules_epoch);
     land_chain_report(statics, next, tray, best, before); // the step landing the door lands the burst's wounds from
     if shooting_morale_trigger(next, statics, seams, ut, best, ab, wb) {
         tray_morale_for(next, statics, best, false, true, Some("Surprise Attack"), seams, tray, shot, None, None);

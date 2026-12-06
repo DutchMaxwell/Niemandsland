@@ -35,6 +35,7 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   "Surprise Attack:" line at the human End too (the core's burst rolled and landed the latch without it, a D-PAR1 line
   gap). The burst's wounds ride a step landing (before, the table never landed them on the human End path). A charge keeps
   the table burst until 3.5 hands the charge door the same `paid`, and a casting bearer stays off the cast door until 3.5.
+  A human target's owner places the burst's wounds through the core (`wound_alloc:<bearer>:<target>:surprise`, D-PAR1).
 - [ ] 3.5 feat(solo): the AI door takes every Rush; a charge the charge door takes leaves its beats to the core; a casting
   activation with a beat bearer is taken. One pull request each.
 

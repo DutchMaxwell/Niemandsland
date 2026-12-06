@@ -1762,6 +1762,43 @@ mod tests {
         assert!(lines.iter().any(|l| l.rule == "wound_alloc" && l.text == "b: the owner allocates 4 wounds"), "{lines:?}");
     }
 
+    /// D-PAR1: the Surprise Attack burst's wounds are the target owner's to place, as the volley's are. "a" bursts 4 dice at the
+    /// activation start (`paid {start, surprise: false}`) and holds with no shot; 4 hits, every save fails. Offered unanswered, the
+    /// core asks `wound_alloc:a:b:surprise` of "b" after the saves; answered, the wounds land on the named slots (the automatic
+    /// order spares the other model). RED: land the burst by the core's casualty order alone -> no ask, the answer changes nothing.
+    #[test]
+    fn the_surprise_burst_asks_its_target_owner_for_the_wound_allocation() {
+        const ID: &str = "wound_alloc:a:b:surprise";
+        let (st, mut statics) = mixed_line();
+        statics[0].surprise_attack = Some(crate::unit::SurpriseAttackSpec { dice: 4, range_in: 60.0, trigger: 2, ap: 1, needs_los: false });
+        let burst = |choice: Option<&str>| {
+            let mut t = vec![Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: false }, intent(HOLD, None)];
+            t.extend(choice.map(|o| Input::Choice { id: ID.into(), option: o.into() }));
+            loop {
+                match step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) {
+                    ActStep::NeedRoll { faces, kind, .. } => t.push(Faces(vec![if kind == "defense" { 1 } else { 6 }; faces])),
+                    other => return other,
+                }
+                assert!(t.len() < 12, "{t:?}");
+            }
+        };
+        match burst(Some("")) {
+            ActStep::NeedChoice { id, options, owner, .. } => assert_eq!((id.as_str(), owner.as_str(), options.len()), (ID, "b", 2)),
+            other => panic!("expected the burst's NeedChoice, got {other:?}"),
+        }
+        let survivor = |step: ActStep| match step {
+            ActStep::Done { state, lines, .. } => (state.positions[2].clone(), state.wounds[2].clone(), lines),
+            other => panic!("expected Done, got {other:?}"),
+        };
+        let (auto_at, auto_wounds, _) = survivor(burst(None));
+        assert_eq!((auto_at.len(), auto_wounds.iter().sum::<i64>()), (1, 2), "fixture: the burst kills one model, wounds the other");
+        let against = if auto_at[0] == st.positions[2][0] { "slot:0,slot:0,slot:0,slot:1" } else { "slot:1,slot:1,slot:1,slot:0" };
+        let (at, wounds, lines) = survivor(burst(Some(against)));
+        assert_ne!(at, auto_at, "the owner's answer, not the core's order, decides who survives the burst");
+        assert_eq!((at.len(), wounds), (1, vec![2]));
+        assert!(lines.iter().any(|l| l.rule == "wound_alloc" && l.text == "b: the owner allocates 4 wounds"), "{lines:?}");
+    }
+
     /// A slot that is no option, and an answer that is no slot list, are refused at the choice's input (RED: accept any slot ->
     /// the bogus pick lands nothing and the activation is `Done`).
     #[test]
