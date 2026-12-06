@@ -582,6 +582,11 @@ pub struct State {
     /// `buffs_spent` takes the spent ones, `buffs_gained` the others. Cleared at the activation's start, not serialised (the
     /// `buffs` shape); empty on every path with no tray cast.
     pub cast_buffs: Vec<(usize, crate::mods::LiveMod, bool)>,
+    /// Pre-attack beat buff / debuff records this activation placed (`record_buff`, `push_precision_target`), as
+    /// `(unit, record, spent, duration)` where `duration` is `"once"`, `"round"`, or `"game"`. `spent` turns true when
+    /// `spend_once_except` removes an equal once record in the same activation; `delta_of` reads unspent entries into
+    /// `beat_buffs_left`. Cleared at activation start and not serialised (same shape as `cast_buffs`).
+    pub beat_buffs: Vec<(usize, crate::mods::LiveMod, bool, &'static str)>,
     /// `EPOCH_94_PARITY_BATCH`: the casualty order measures a model's distance to the centroid the table's way (f32, see
     /// `casualty::casualty_order_of`). Set from the seams at the activation's start (`sim::resolve_with`), not serialised;
     /// false on every board that never ran one, so a capture reads the old order.

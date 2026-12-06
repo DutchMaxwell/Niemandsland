@@ -584,6 +584,13 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var landed := {}
 	if not cx.is_empty():
 		landed["cx"] = cx   # `_land_spell_buffs` reads the planned casts from here
+	for e in transcript:
+		if str((e as Dictionary).get("t", "")) == "intent" and (e as Dictionary).has("teleport"):
+			var tp: Variant = (e as Dictionary)["teleport"]
+			if tp is Vector2:
+				landed["teleport_to"] = tp
+			elif tp is Array and (tp as Array).size() == 2:
+				landed["teleport_to"] = Vector2(float(tp[0]), float(tp[1]))
 	var core_us := 0
 	var max_us := 0
 	var r: Dictionary = {}
@@ -1301,6 +1308,9 @@ static var ai_charges := 0
 static var _charge_landing := false
 ## H-8 (Plan H): the unit whose pre-attack beats the core resolves in this call (the beats guard, `report["core_beats"]`); null else.
 static var _beat_actor: GameUnit = null
+## Test seam (default false; removed once the beats guard covers every pre-attack beat): when true, the AI body skips the
+## table Utility Buff / Precision Target / Teleport beats on a taken activation so the core's delta and intent prove parity.
+static var beats_to_core := false
 
 
 ## P4.D-48: does the charge door take this AI charge? A board captured before the move, the tray, a CHARGE at a target, both
@@ -1407,6 +1417,8 @@ static func ai_transcript(main, unit: GameUnit, report: Dictionary, target: Game
 		intent["shoot"] = target.unit_id
 	if not split.is_empty():
 		intent["split"] = split
+	if report.has("teleport_to") and report["teleport_to"] is Vector2:
+		intent["teleport"] = report["teleport_to"]
 	# D-PAR3 15a: every AI board is captured after the table's activation start (`begin_activation`): the core skips its own.
 	var paid := bool(report.get("core_paid", false))   # D-PAR3 15b: the table paid the test, casts and beats too
 	var paid_entry := {"t": "paid", "start": true, "dangerous": paid, "beats": paid}
@@ -1883,6 +1895,8 @@ static func land_delta(main, delta: Array, start_models: Array, done: Dictionary
 		_land_buffs(main, gu, d)
 		_land_spell_buffs(main, gu, d, done)
 		_land_marks_left(main, gu, d)
+		_land_beat_buffs(main, gu, d)
+		_land_teleport(main, gu, d, done)
 
 
 ## HR-POS: the unit's surviving model positions after the activation (the delta's `positions`, capture slot order with the
@@ -2047,11 +2061,16 @@ static var land_late_once := true
 static var _once_seen := {"h": 0, "mods": {}}
 
 
-## A once-record's identity for the capture compare: its fields without the Regeneration grant's `used` flag, which flips with the exchange.
-static func _rec_sig(rd: Dictionary) -> String:
+## A spell/beat record's rule identity (without instance-dependent `granted_to` or Regeneration's `used` flag).
+static func rec_sig(rd: Dictionary) -> String:
 	var c := rd.duplicate()
+	c.erase("granted_to")
 	c.erase("used")
 	return JSON.stringify(c, "", true)
+
+
+static func _rec_sig(rd: Dictionary) -> String:
+	return rec_sig(rd)
 
 
 static func _once_sigs(main) -> Dictionary:
@@ -2115,6 +2134,43 @@ static func _land_marks_left(main, gu: GameUnit, d: Dictionary) -> void:
 		for _i in int(left[key][0]) - held:
 			main._solo_record_spell_mod(gu, parts[0], {"grants_rule": left[key][1], "scope": parts[1], "beneficiary": "attackers",
 				"duration": "once", "no_live_grant": true, "quiet": true})
+
+
+## Pre-attack beat buff / debuff records the core placed and left standing (`beat_buffs_left`): landed by count difference
+## through the table's own `_solo_utility_record` / `_solo_record_spell_mod` writer, so while the table still runs the beat
+## (default mode), the difference is 0 and nothing double-lands.
+static func _land_beat_buffs(main, gu: GameUnit, d: Dictionary) -> void:
+	var left := {}   # sig -> [count, name, effect]
+	for b in d.get("beat_buffs_left", []):
+		var bd := b as Dictionary
+		var name := str(bd.get("name", ""))
+		var effect: Dictionary = main._solo_utility_record(bd)
+		var rec: Dictionary = main._solo_spell_rec(name, effect)
+		if rec.is_empty():
+			continue
+		var sig := rec_sig(rec)
+		var prev: Array = left.get(sig, [0, name, effect])
+		left[sig] = [int(prev[0]) + 1, name, effect]
+	var mods: Array = main._solo_spell_mods.get(gu.get_instance_id(), [])
+	for sig in left:
+		var held: int = mods.filter(func(rd: Variant) -> bool: return rec_sig(rd as Dictionary) == sig).size()
+		var want: int = int(left[sig][0])
+		if held >= want or (held > 0 and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_95_PARITY_BATCH):
+			continue
+		for _i in want - held:
+			main._solo_record_spell_mod(gu, str(left[sig][1]), left[sig][2])
+
+
+## Teleport / Ethereal: when the core executed the activation's reposition (`teleport_used`), write the three table stamps
+## with the table's shared writer (`_solo_stamp_teleport`) so the band pass and `AiActRecorder` match the table beat.
+static func _land_teleport(main, gu: GameUnit, d: Dictionary, done: Dictionary) -> void:
+	if not bool(d.get("teleport_used", false)):
+		return
+	var to: Vector2 = done.get("teleport_to", Vector2.ZERO)
+	if not done.has("teleport_to"):
+		var c: Vector3 = main.solo_controller.unit_centre(gu)
+		to = Vector2(c.x, c.z)
+	main._solo_stamp_teleport(gu, to)
 
 
 ## CC-12a (CC-8c's `buffs_gained`): the buff / debuff effects this activation's casts landed on the unit and left standing

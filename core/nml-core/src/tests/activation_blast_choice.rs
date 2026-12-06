@@ -30,7 +30,7 @@ fn play(epoch: u32, choice: Option<&str>) -> (ActStep, Vec<i64>) {
     let (st, mut statics) = blast_line();
     statics.iter_mut().for_each(|u| u.ctx.rules_epoch = epoch);   // `ctx_for` stamps the record's epoch in a real game
     let seams = Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() };
-    let mut t = vec![Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false }];
+    let mut t = vec![Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false, teleport: None }];
     if let Some(o) = choice {
         t.push(Input::Choice { id: ID.into(), option: o.into() });
     }
@@ -89,7 +89,7 @@ fn the_spread_onto_a_neighbour_lands_on_the_table() {
     let epoch = crate::acts::CURRENT_RULES_EPOCH;
     statics.iter_mut().for_each(|u| u.ctx.rules_epoch = epoch);
     let seams = Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() };
-    let mut t = vec![Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false }];
+    let mut t = vec![Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false, teleport: None }];
     let done = loop {
         match step_activation(&statics, &st, "a", &Terrain::default(), seams, &t, true) {
             ActStep::NeedRoll { faces, kind, .. } => t.push(Faces(vec![if kind == "defense" { 1 } else { 6 }; faces])),

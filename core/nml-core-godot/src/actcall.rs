@@ -12,6 +12,23 @@ use nml_core::state::State;
 use nml_core::terrain::Terrain;
 use nml_core::unit::UnitStatic;
 
+/// An intent's optional `teleport`: a world XZ destination in metres (`Vector2` or `[x, z]` array); absent = none.
+/// Any other shape or non-finite coordinate makes the input not understood (a refusal, never a silent drop).
+fn teleport_of(v: Option<Variant>) -> Option<Option<[f64; 2]>> {
+    let Some(v) = v else { return Some(None) };
+    let pair = if let Ok(p) = v.try_to::<Vector2>() {
+        [p.x as f64, p.y as f64]
+    } else if matches!(v.get_type(), VariantType::ARRAY | VariantType::PACKED_FLOAT32_ARRAY | VariantType::PACKED_FLOAT64_ARRAY) {
+        let a: Vec<Variant> = plain::any_array(&v).iter_shared().collect();
+        let [x, z] = a.as_slice() else { return None };
+        let num = |n: &Variant| n.try_to::<f64>().ok().or_else(|| n.try_to::<i64>().ok().map(|i| i as f64));
+        [num(x)?, num(z)?]
+    } else {
+        return None;
+    };
+    (pair[0].is_finite() && pair[1].is_finite()).then_some(Some(pair))
+}
+
 /// An intent's optional `split`: an array of `{member, weapon, target}` text entries, absent = none. A value that is not
 /// such an array makes the whole input not understood (a refusal, never a silent drop).
 fn split_of(v: Option<Variant>) -> Option<Vec<SplitShot>> {
@@ -123,6 +140,8 @@ fn input_of(v: &Variant) -> Option<Input> {
             charge: field("charge").map(|s| plain::text(&s)).filter(|s| !s.is_empty()),
             // Step 20: `"no_step": true` = no core Hit & Run step (the player drags it); absent = false.
             no_step: field("no_step").is_some_and(|v| plain::flag(&v)),
+            // Teleport / Ethereal landing centroid [x, z] in world metres; absent = none.
+            teleport: teleport_of(field("teleport"))?,
         },
         "faces" => Input::Faces(plain::any_array(&field("faces")?).iter_shared().map(|f| plain::int(&f).clamp(0, 6) as u8).collect()),
         // P4.0-5: `{"t": "choice", "id": ..., "option": ...}`; an empty/absent `option` asks the core.
@@ -256,6 +275,23 @@ fn delta_array(before: &State, after: &State) -> VarArray {
             left.push(&varray![name.as_str(), scope.as_str(), grant.as_str()].to_variant());
         }
         d.set("marks_left", &left);
+        let mut beats = VarArray::new();
+        for b in &u.beat_buffs_left {
+            let mut bd = VarDictionary::new();
+            bd.set("name", b.name.as_str());
+            bd.set("hit_mod", b.hit_mod);
+            bd.set("casting_mod", b.casting_mod);
+            bd.set("morale_mod", b.morale_mod);
+            bd.set("def_mod", b.def_mod);
+            bd.set("move_mod", b.move_mod);
+            bd.set("grants_rule", b.grants_rule.as_str());
+            bd.set("scope", b.scope.as_str());
+            bd.set("beneficiary", b.beneficiary.as_str());
+            bd.set("duration", b.duration.as_str());
+            beats.push(&bd.to_variant());
+        }
+        d.set("beat_buffs_left", &beats);
+        d.set("teleport_used", u.teleport_used);
         out.push(&d.to_variant());
     }
     out
