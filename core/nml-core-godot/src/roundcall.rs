@@ -64,11 +64,12 @@ pub fn mission_winner_of(state: Option<&State>, args: &VarDictionary) -> &'stati
     let ints = |k: &str| args.get(k).map(|v| plain::any_array(&v).iter_shared().map(|e| plain::int(&e)).collect::<Vec<_>>());
     let num = |k: &str| args.get(k).map_or(0.0, |v| plain::num(&v));
     if let Some(st) = state {
-        let (w, d) = (num("table_w_in"), num("table_d_in"));
-        if w > 0.0 && d > 0.0 {
-            if let Some(v) = role_winner(&st.scoring, st, args.get("deploy_edge").map_or(0, |v| plain::int(&v)), w, d) {
-                return v;
-            }
+        if &*st.scoring == "escort" || &*st.scoring == "extract" {
+            let (w, d) = (num("table_w_in"), num("table_d_in"));
+            if w <= 0.0 || d <= 0.0 { return ""; }
+            let edge = args.get("deploy_edge").map(|v| plain::int(&v)).filter(|&e| e != 0)
+                .or_else(|| st.markers_meta.iter().map(|m| m.deploy_edge).find(|&e| e != 0)).unwrap_or(0);
+            return role_winner(&st.scoring, st, edge, w, d).unwrap_or("");
         }
         let owners = ints("owners").unwrap_or_else(|| st.objectives.iter().map(|o| o.owner).collect());
         let alive = |k: &str, p: i64| args.get(k).map(|v| plain::int(&v)).filter(|&n| n >= 0)

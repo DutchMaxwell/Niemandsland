@@ -61,17 +61,21 @@ pub struct RoundEndOut { pub lines: Vec<LogLine>, pub reveals: Vec<RevealOut>, p
 
 /// The table's round end (`_solo_auto_seize` + `_solo_book_mission_vp`): seize, secret reveals,
 /// relic pickups, seize/lock lines, destructible markers, and round/end VP.
+/// Secret `"trap"` reveals pass `tray = None` here so no trap hits are rolled inside the core;
+/// the caller rolls D6+1 trap hits for every `RevealOut` with `secret == "trap"`.
 pub fn end_round(state: &mut State, words: &RoundWords) -> Result<Vec<LogLine>, &'static str> {
-    Ok(end_round_full(state, words).lines)
+    Ok(end_round_full(&[], state, words).lines)
 }
 
-pub fn end_round_full(state: &mut State, words: &RoundWords) -> RoundEndOut {
+pub fn end_round_full(statics: &[UnitStatic], state: &mut State, words: &RoundWords) -> RoundEndOut {
     let before: Vec<i64> = state.objectives.iter().map(|o| o.owner).collect();
     let mut owners = before.clone();
     playout_seize(state, &mut owners);
+    // Measure arrival-lock reasons before `apply_carry_step` moves any objective onto its carrier.
+    let near: Vec<String> = (0..owners.len()).map(|i| lock_reasons(state, i, words)).collect();
     let (mut lines, mut reveals, mut carried, mut hidden) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     if !state.markers_meta.is_empty() {
-        let (revs, _) = apply_reveal_step(&[], state, &mut owners, None);
+        let (revs, _) = apply_reveal_step(statics, state, &mut owners, None);
         for ev in revs {
             let kind = if ev.secret.is_empty() { "empty".to_string() } else { ev.secret.to_uppercase() };
             lines.push(general("secret_reveal", format!("Secret marker {} revealed by {}: {kind}", ev.index + 1, state.profile(ev.unit).name)));
@@ -91,7 +95,6 @@ pub fn end_round_full(state: &mut State, words: &RoundWords) -> RoundEndOut {
             }
         }
     }
-    let near: Vec<String> = (0..owners.len()).map(|i| lock_reasons(state, i, words)).collect();
     for (i, (&was, &now)) in before.iter().zip(&owners).enumerate() {
         if now == was || hidden.contains(&i) {
             continue;

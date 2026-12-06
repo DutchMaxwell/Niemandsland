@@ -31,12 +31,26 @@ fn two_obj_board(round: i64, scoring: &str) -> State {
 fn end_round_picks_up_newly_seized_relic() {
     let mut st = two_obj_board(1, "end");
     st.markers_meta = vec![marker(json!({"carry": true})), marker(json!({}))];
-    let res = end_round_full(&mut st, &RoundWords::default());
+    let res = end_round_full(&[], &mut st, &RoundWords::default());
     assert_eq!(res.owners, [1, 2]);
     assert_eq!(res.carried.len(), 1);
     assert_eq!((res.carried[0].index, res.carried[0].unit_id.as_str()), (0, "a"));
     assert_eq!(st.markers_meta[0].carried_by, 0);
     assert!(res.lines.iter().any(|l| l.text.contains("Relic picked up by")));
+}
+
+#[test]
+fn end_round_measures_lock_reasons_before_relic_carry_moves_marker() {
+    let mut st = two_obj_board(2, "end");
+    st.objectives[0].pos = [-3.0 * IN2M, 0.0, 0.0];
+    st.positions[2] = vec![[-5.5 * IN2M, 0.0, 0.0]]; // "bh" within 3" of original -3" spot, >3" from carrier "a" at 0"
+    st.ambush_arrived_round[2] = 2;
+    st.markers_meta = vec![marker(json!({"carry": true})), marker(json!({}))];
+    let words = RoundWords { labels: vec![(1, "P1".into()), (2, "P2".into())], cite: "GF 3.6".into(), placed_by: vec![] };
+    let res = end_round_full(&[], &mut st, &words);
+    assert_eq!(res.carried.len(), 1);
+    assert!(res.lines.iter().any(|l| l.text.starts_with("Objective 1 seized by P1 — ")
+        && l.text.contains("arrived from Ambush this round and cannot seize or contest (GF 3.6)")));
 }
 
 #[test]
@@ -48,7 +62,7 @@ fn end_round_reveals_secret_markers_and_picks_up_revealed_relic() {
         marker(json!({"secret": "trap", "revealed": false})),
         marker(json!({"secret": "relic", "revealed": false, "carry": true})),
     ];
-    let res = end_round_full(&mut st, &RoundWords::default());
+    let res = end_round_full(&[], &mut st, &RoundWords::default());
     assert_eq!(res.reveals.len(), 2);
     assert_eq!((res.reveals[0].index, res.reveals[0].secret.as_str()), (0, "trap"));
     assert_eq!((res.reveals[1].index, res.reveals[1].secret.as_str()), (1, "relic"));
@@ -69,7 +83,7 @@ fn end_round_destroys_enemy_held_destructible_marker_and_scores_demolition() {
         marker(json!({"owned_by": 2, "destructible": true})),   // held by P1 -> destroyed
         marker(json!({"owned_by": 2, "destructible": false})),
     ];
-    let res = end_round_full(&mut st, &RoundWords::default());
+    let res = end_round_full(&[], &mut st, &RoundWords::default());
     assert!(st.markers_meta[0].destroyed);
     assert_eq!(st.destroy_seq, [1]);
     assert!(res.lines.iter().any(|l| l.rule == "mission_destroy" && l.text.contains("Mission marker of P2 DESTROYED by P1 (round 2)")));

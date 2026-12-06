@@ -81,11 +81,14 @@ func test_mission_winner_covers_all_scoring_modes_with_and_without_handle() -> v
 	SoloController.mission_roles = {"attacker": 1, "defender": 2}
 	var he := _capture(core, {"b": _unit(2, 0.0, "b")}, [Vector3(30.0 * IN2M, 0, 0)], [0], 4)
 	assert_str(str(core.mission_winner(he, {"table_w_in": 72.0, "table_d_in": 48.0}))).is_equal("p1")
+	assert_str(str(core.mission_winner(he, {}))).is_equal("")   # missing table size refused
 	core.release(he)
 
 	SoloController.mission_reset("escort", {}, [{"mobile": true, "deploy_edge": 1}])
 	SoloController.mission_roles = {"attacker": 1, "defender": 2}
 	var hv := _capture(core, {"b": _unit(2, 0.0, "b")}, [Vector3(0, 0, -18.0 * IN2M)], [0], 4)
 	assert_str(str(core.mission_winner(hv, {"deploy_edge": 1, "table_w_in": 72.0, "table_d_in": 48.0}))).is_equal("p2")
+	# deploy_edge defaults from markers_meta when omitted in args.
+	assert_str(str(core.mission_winner(hv, {"table_w_in": 72.0, "table_d_in": 48.0}))).is_equal("p2")
 	core.release(hv)
 	assert_int(int(core.live_handles())).is_equal(0)
