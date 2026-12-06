@@ -23,11 +23,7 @@ const _S01_STEPS := [
 
 
 const _S02_STEPS := [
-	{"id": "table_size", "text": "Open the menu (top left) and set the table to 6' x 4', the standard size.",
-		"rule": "p.6", "all": [{"check": "value_is", "args": {"key": "table_size", "value": Vector2(6, 4)}}]},
-	{"id": "biome", "text": "Pick a different battlefield biome.",
-		"rule": "", "all": [{"check": "value_changed", "args": {"key": "biome"}}]},
-	{"id": "terrain_piece", "text": "Turn on Terrain Mode and place at least three pieces of scenery, one of them a forest.",
+	{"id": "terrain_piece", "text": "The table size (6' x 4' is standard) and the biome are chosen when you create a new table. Turn on Terrain Mode and place at least three pieces of scenery, one of them a forest.",
 		"rule": "p.11", "all": [
 			{"check": "at_least", "args": {"key": "terrain_pieces", "n": 3}},
 			{"check": "at_least", "args": {"key": "forest_pieces", "n": 1}}]},
@@ -182,7 +178,7 @@ const _SSPELL_STEPS := [
 		"rule": "p.13", "all": [{"check": "counter_grew", "args": {"key": "cast:alpha"}}]},
 	{"id": "end_archivist", "text": "A cast does not end the activation by itself: press End activation on the Archivist's card.",
 		"rule": "p.7", "all": [{"check": "counter_grew", "args": {"key": "activated:alpha"}}]},
-	{"id": "tokens", "text": "Explained, nothing to do here: casters gain a token every round and spend one to cast, and a spell succeeds on a 4+. Read it, then press Continue.",
+	{"id": "tokens", "text": "Explained, nothing to do here: a Caster(X) gains X spell tokens every round (at most 6) and spends as many tokens as the spell costs; the cast succeeds on a 4+. Read it, then press Continue.",
 		"rule": "p.13", "all": [{"check": "counter_grew", "args": {"key": "continue"}}]},
 ]
 

@@ -59,7 +59,8 @@ func _on_editor_closed() -> void:
 	changed.emit()
 
 
-## The setup's table size and game system; a generated layout is laid out again for a new size.
+## The setup's table size and game system; a generated layout is laid out again for a new size, a loaded or
+## edited one falls back to the default way with its note.
 func set_table(size_feet: Vector2, system_id: String) -> void:
 	var resized: bool = editor.table_size_feet != size_feet
 	system = system_id
@@ -77,7 +78,7 @@ func set_table(size_feet: Vector2, system_id: String) -> void:
 		way = DEFAULT_WAY   # GENCLICK: a board drawn for another system (Tiefwerk is gff's) does not travel to this one
 		note = "%s is not a board of %s." % [str(board.get("id", "")).capitalize(), GameSystem.label(system)]
 		board = {}
-	elif way == "file" and resized:
+	elif way in ["file", "edited"] and resized:   # the editor's set_table_size has just wiped its map
 		way = DEFAULT_WAY
 		note = "The layout was made for another table size."
 	if way == "generated":

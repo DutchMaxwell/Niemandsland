@@ -244,6 +244,10 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
   Before, a failed write could leave a cut-off file and still report success. (#2718)
 
 ### Fixed
+- **The guided tutorial no longer writes its board into an autosave slot.** Autosave pauses
+  while the tutorial runs, so Continue never opens the tutorial board as a plain game and your
+  own autosaves stay untouched. Once the tutorial ends and you play on, or you load one of your own
+  saves during it, autosave runs again. (#4248)
 - **Solo: a Piercing Tag marker is used up by the volley the rules engine resolved, and the
   battle log says so.** Against the AI and in an online room set to Automatic, a unit with
   markers on it kept them after being shot (the +1 AP applied again on every later volley) and
@@ -278,6 +282,9 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
   asking you, so a squad with different weapons or a Tough model lost models you did not pick. You
   click your own casualties again, and the battle log says when the table resolves such a volley.
   (#172)
+- **The spellcasting lesson now explains that a Caster(X) gains X tokens per round and spends as
+  many tokens as the spell costs.** It used to say a caster gains one token and spends one, while
+  the same screen shows spells costing 1-3 tokens.
 - **The casting-modifier line states both numbers.** A caster with Spell Amplifier +1 used to be
   logged as "base target is 3+", which read as if the +1 had been ignored (the base is 4+). The line
   now reads "casts on 3+ (base 4+)". The roll itself did not change.
@@ -285,6 +292,11 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
   saved before the army-list profile was stored (or a hand-written one) kept the old, slower path
   when it was the target of a volley. A unit with no Quality or Defense at all is not a valid target
   there: the battle log says so and nobody shoots it. (#2867)
+- **Game School chapter 2 and the classic tutorial no longer ask for a table size or biome change
+  the table cannot make; both can be finished without Skip.** The table size and the biome are
+  chosen when you create a new table, so "Build the table" now says so and asks you to place
+  terrain, lay out the table and pick a deployment type, and the tutorial chapter "Casual
+  terrain" starts with Terrain Mode. (#4253)
 
 ### Internal
 - CI and test groundwork for running the tests against the Rust core: a new job "All required

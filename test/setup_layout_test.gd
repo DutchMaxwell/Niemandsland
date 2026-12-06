@@ -100,6 +100,24 @@ func test_a_file_for_another_size_is_refused_and_changes_nothing() -> void:
 	DirAccess.remove_absolute(path)
 
 
+## A new table size wipes the editor's map, so an edited layout goes back to the default way and the row says why.
+## Red before: the way stayed "edited" over an empty editor and Create table laid out a bare table.
+func test_a_new_size_resets_an_edited_layout_and_says_so() -> void:
+	var layout := _layout()
+	if layout == null:
+		return
+	assert_str(layout.call("load_file", "res://test/fixtures/setup_layout/three_pieces_6x4.json")).is_empty()
+	layout.get("editor").layout_closed.emit()   # the editor's Close
+	assert_str(layout.call("label")).is_equal("Edited layout")
+	layout.call("set_table", Vector2(6, 4), "gf")   # control: the same size keeps the edited map
+	assert_str(str(layout.get("way"))).is_equal("edited")
+	assert_int((layout.call("facts") as Dictionary).pieces).is_greater(0)
+	layout.call("set_table", Vector2(4, 4), "gf")
+	assert_int((layout.call("facts") as Dictionary).pieces).is_equal(0)
+	assert_str(str(layout.get("way"))).is_equal("empty")
+	assert_str(str(layout.get("note"))).is_equal("The layout was made for another table size.")
+
+
 func test_front_line_survives_the_commit_and_a_new_size_generates_again() -> void:
 	var layout := _layout()
 	if layout == null or not layout.has_method("set_deployment"):

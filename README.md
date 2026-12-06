@@ -98,9 +98,9 @@ What the code actually does today:
 - **Import / export** — Army Forge (OPR) list import; `.nml` save format with OS file
   association, plus autosave (every 5 minutes and at round changes, three rotating slots;
   CONTINUE loads the newest save).
-- **Guided tutorial** — an event-gated classic tutorial of 64 steps in 11 chapters that teaches on a
+- **Guided tutorial** — an event-gated classic tutorial of 62 steps in 11 chapters that teaches on a
   real bundled board: camera & table, selecting, move/rotate/arrange, measuring & rings, the
-  dice tray, unit cards & the radial menu, wounds & casualties, a real army import, table &
+  dice tray, unit cards & the radial menu, wounds & casualties, a real army import, casual
   terrain, the map-layout editor, and movement & trails.
 - **Trial by Fire (Game School)** — eleven short practice lessons you can play in any order and replay,
   each on its own prepared table: First Steps, Build the Table, Bring Your Army, Activate & Move,

@@ -4498,12 +4498,12 @@ func _core_selfcheck(state: Dictionary, me: int, out: Dictionary) -> void:
 
 
 ## === NML-1073 M4-6a: the MOVE SEAM ==========================================
-## NML_CORE=1 *and* NML_CORE_MOVE=1 routes each MovementPlanner.plan_unit_step
-## call through NmlCore.plan_unit_step; the port's decline (everything, until
-## M4-5 lands the solver) falls back to the GDScript planner and is logged ONCE
-## per game. NML_CORE_SELFCHECK=1 runs BOTH and always keeps the GDScript
-## answer, printing the first field the two disagree on. Both flags unset = the
-## default path, byte for byte: one cached bool read and nothing else.
+## With the core loaded (NML_CORE unset or 1) and NML_CORE_MOVE not "0", each
+## MovementPlanner.plan_unit_step call routes through NmlCore.plan_unit_step;
+## a decline falls back to the GDScript planner and is logged ONCE per game.
+## NML_CORE_SELFCHECK=1 runs BOTH and always keeps the GDScript answer, printing
+## the first field the two disagree on. NML_CORE=0 or NML_CORE_MOVE=0 = the
+## GDScript path, byte for byte: one cached bool read and nothing else.
 static var _move_seam_env := -1
 static var _move_check_env := -1
 const MOVE_SEAM_EPS := 1e-9
@@ -4519,18 +4519,15 @@ static func _move_seam_on() -> bool:
 	return _move_seam_env == 1
 
 
-## S7 (22.09.): the move seam as a pure switch, the twin of BattleSim.core_wanted — a RELEASE
-## build routes plan_unit_step through the core unless NML_CORE_MOVE=0; a debug build keeps the
-## explicit =1. Measured 22.09. (phase instrument, 2 seeds, 57 activations): the GDScript
-## movement planner owned 76 % of the AI decision time, p90 4,255 ms → 650 ms with the seam; the
-## self-check (NML_CORE_SELFCHECK) compared 2,532 plan_unit_step calls over 40 games, both grades,
-## 0 disagreements — same moves, ~15x less waiting.
-static func move_seam_wanted(env: String, debug_build: bool) -> bool:
-	if env == "1":
-		return true
-	if env == "0":
-		return false
-	return env.is_empty() and not debug_build
+## S7 (22.09.): the move seam as a pure switch, the twin of BattleSim.core_wanted — EVERY
+## build routes plan_unit_step through the core unless NML_CORE_MOVE=0, so the tests play
+## the path the player's game plays. Measured 22.09. (phase instrument, 2 seeds, 57
+## activations): the GDScript movement planner owned 76 % of the AI decision time,
+## p90 4,255 ms → 650 ms with the seam; the self-check (NML_CORE_SELFCHECK) compared
+## 2,532 plan_unit_step calls over 40 games, both grades, 0 disagreements — same moves,
+## ~15x less waiting.
+static func move_seam_wanted(env: String, _debug_build: bool) -> bool:
+	return env.is_empty() or env == "1"
 
 
 static func _move_check_on() -> bool:

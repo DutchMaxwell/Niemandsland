@@ -219,11 +219,7 @@ static func build_tool_track() -> Array:
 			{"id": "import", "text": "Paste an Army Forge share link and press Import — the units drop onto the table (needs internet; Skip lesson if offline).",
 				"event": Event.ARMY_IMPORTED, "target": TARGET_NONE, "mask": false},
 		]},
-		{"id": "T-09a", "title": "Table & casual terrain", "steps": [
-			{"id": "table_size", "text": "Open Table Size in the menu and pick a size (72x48 is standard).",
-				"event": Event.TABLE_RESIZED, "target": TARGET_NONE, "mask": false},
-			{"id": "biome", "text": "Switch the battlemap biome — grassland, desert, tundra, volcanic, jungle or urban.",
-				"event": Event.BIOME_CHANGED, "target": TARGET_NONE, "mask": false},
+		{"id": "T-09a", "title": "Casual terrain", "steps": [
 			{"id": "terrain_mode", "text": "Turn on Terrain Mode — a shelf of scenery opens.",
 				"event": Event.TERRAIN_MODE_ENTERED, "target": TARGET_NONE, "mask": false},
 			{"id": "place", "text": "Pick a ruin or forest from the shelf and place it on the table.",
