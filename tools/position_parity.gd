@@ -157,6 +157,7 @@ func _one(f: Dictionary, core: Object, diag: bool = false) -> Dictionary:
 	# below, so fallback cannot secretly provide either side of the comparison.
 	SoloController._move_seam_env = 0
 	SoloController._move_check_env = 0
+	solo.core_move_door = false   # the table half measures the GDScript executor, never the core's move door
 	var units: Dictionary = {}
 	var plain_units: Dictionary = {}
 	for spec in f["units"]:
@@ -234,6 +235,7 @@ func _one(f: Dictionary, core: Object, diag: bool = false) -> Dictionary:
 	var table_end := _points(solo._positions_of(models))
 	var envelope := {"state":{"units":plain_units,"round":int(f["round"]),"rounds_total":4,
 		"scoring":"end_of_round","objectives":[]},"terrain":f["terrain"],"band_in":action["band_in"],
+		"rules_epoch":AiActRecorder.rules_epoch,
 		"action":{"unit":action["unit"],"kind":action["kind"],"dest":action["dest"],"charge":action["target"]}}
 	started = Time.get_ticks_usec()
 	var rust: Dictionary = core.plan_unit_step({"position_action":envelope},

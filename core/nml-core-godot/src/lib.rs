@@ -36,6 +36,7 @@ use nml_core::{
 
 mod actcall;
 mod boardcall;
+mod movecall;
 mod mvcall;
 mod positioncall;
 mod roundcall;
@@ -457,6 +458,24 @@ impl NmlCore {
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         actcall::close_in_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &charger.to_string(), &target.to_string(),
             &origins, band_in, u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
+    /// The move door (one-core-move B1): one automatic move of `unit` on handle `h` (the board before it), solved by the
+    /// core's own executor and checked by its legality checker before the table lands it. `kind` 3 = a charge on `target`
+    /// (`charge_move`, then the snap; `dest` unread); any other kind (an Advance, a Rush, a move away, a consolidation, a
+    /// separation, Hit & Run) = a plain move toward `dest` (world metres) within `band_in` inches. `fast` / `guard` are the
+    /// planner's per-game statics. Answers `movecall::unit_move_of` (`ok` false + `reason` + `illegal` = the table holds).
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn unit_move(&mut self, h: i64, unit: GString, kind: i64, dest: Vector3, target: GString, band_in: f64, fast: bool,
+        guard: i64, rules_epoch: i64) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let (unit, target) = (unit.to_string(), target.to_string());
+        let ask = movecall::Ask { unit: &unit, kind, dest, target: &target, band_in, fast, guard,
+            rules_epoch: u32::try_from(rules_epoch).unwrap_or(0) };
+        movecall::unit_move_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &ask)
     }
 
     /// The defender's pile-in (`nml_core::mv::step::MoveRules::pile_in_state`; the book pile-in from
@@ -1133,6 +1152,48 @@ impl NmlCore {
             .iter()
             .map(|m| Vector2::new(m.0 as f32, m.1 as f32))
             .collect()
+    }
+
+    /// Why a hand-placed unit breaks deployment (`deployment::deploy_break`, warn and allow). `query_json`:
+    /// `{"unit": [base...], "scout": bool, "enemies": [base...] (placed enemy bases that are not Scouts),
+    /// "area": "edge" | "style" | "custom", "board_d_in", "neg_z" (edge), "zones" (style: the side's catalogue polygons),
+    /// "epoch"}`, a base `[x_m, z_m, radius_m, oval, semi_x_m, semi_z_m, yaw]`. Returns `{"kind": "" | "scout_gap" |
+    /// "outside_zone" | "past_edge", "gap_in", "enemy", "far_in", "limit_in"}`.
+    #[func]
+    fn deploy_break(&self, query_json: GString) -> VarDictionary {
+        use nml_core::deployment::{DeployArea, DeployBreak, JudgedBase};
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let bases = |k: &str| -> Vec<JudgedBase> {
+            let f = |b: &serde_json::Value, i: usize| b.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0);
+            q[k].as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter().map(|b| JudgedBase {
+                pos: (f(b, 0), f(b, 1)), radius: f(b, 2), oval: b.get(3).and_then(|v| v.as_bool()).unwrap_or(false),
+                semi_x: f(b, 4), semi_z: f(b, 5), yaw: f(b, 6) as f32,
+            }).collect()
+        };
+        let area = match q["area"].as_str().unwrap_or("") {
+            "edge" => DeployArea::Edge { board_d_in: q["board_d_in"].as_f64().unwrap_or(0.0), neg_z: q["neg_z"].as_bool().unwrap_or(false) },
+            "style" => DeployArea::Style(nml_core::objectives::zones_of_list(&q["zones"])),
+            _ => DeployArea::Custom,
+        };
+        let epoch = u32::try_from(q["epoch"].as_i64().unwrap_or(0)).unwrap_or(0);
+        let mut d = VarDictionary::new();
+        let kind = match nml_core::deployment::deploy_break(&bases("unit"), q["scout"].as_bool().unwrap_or(false), &bases("enemies"), &area, epoch) {
+            None => "",
+            Some(DeployBreak::ScoutGap { gap_in, enemy, limit_in }) => {
+                d.set("gap_in", gap_in);
+                d.set("enemy", enemy as i64);
+                d.set("limit_in", limit_in);
+                "scout_gap"
+            }
+            Some(DeployBreak::OutsideZone) => "outside_zone",
+            Some(DeployBreak::PastEdge { far_in, limit_in }) => {
+                d.set("far_in", far_in);
+                d.set("limit_in", limit_in);
+                "past_edge"
+            }
+        };
+        d.set("kind", kind);
+        d
     }
 
     /// The roll-off (`deployment::roll_off_traced`: one die each, tied dice roll again) on the caller's own
