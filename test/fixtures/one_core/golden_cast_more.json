@@ -1937,7 +1937,7 @@
     "COMBAT|Foe fails morale — Shaken"
    ],
    "rng": "5822712955866432040",
-   "ruled": "lead rule call: the rule data's over_half_range condition holds for spells; the table's spell path drops it",
+   "ruled": "pending rule call, no book source yet: Pierce (AP+1 over half range, and positive Defense modifiers ignored) holds for spell damage as for shooting; the table's spell path drops it and the core refuses the spell until its spell-damage step lifts the rule and settles the call",
    "scenario": "pierce",
    "seed": 0
   },
@@ -2028,7 +2028,7 @@
     "COMBAT|Foe passes morale"
    ],
    "rng": "-3865055664179818387",
-   "ruled": "lead rule call: the rule data's over_half_range condition holds for spells; the table's spell path drops it",
+   "ruled": "pending rule call, no book source yet: Pierce (AP+1 over half range, and positive Defense modifiers ignored) holds for spell damage as for shooting; the table's spell path drops it and the core refuses the spell until its spell-damage step lifts the rule and settles the call",
    "scenario": "pierce",
    "seed": 1
   },
@@ -2119,7 +2119,7 @@
     "COMBAT|Foe passes morale"
    ],
    "rng": "4893919789483482802",
-   "ruled": "lead rule call: the rule data's over_half_range condition holds for spells; the table's spell path drops it",
+   "ruled": "pending rule call, no book source yet: Pierce (AP+1 over half range, and positive Defense modifiers ignored) holds for spell damage as for shooting; the table's spell path drops it and the core refuses the spell until its spell-damage step lifts the rule and settles the call",
    "scenario": "pierce",
    "seed": 2
   },
@@ -2202,8 +2202,369 @@
     "COMBAT|Death Bolt: cast roll 1 vs 2+ — FAILED"
    ],
    "rng": "3439983728589879556",
-   "ruled": "lead rule call: the rule data's over_half_range condition holds for spells; the table's spell path drops it",
+   "ruled": "pending rule call, no book source yet: Pierce (AP+1 over half range, and positive Defense modifiers ignored) holds for spell damage as for shooting; the table's spell path drops it and the core refuses the spell until its spell-damage step lifts the rule and settles the call",
    "scenario": "pierce",
+   "seed": 3
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [
+       "Hex|hit 0|def 1|cast 0|morale 0|grants |round"
+      ],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|6",
+     "spell|defense|4x4+|AI (Foe)|4,3,1,4"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 4,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 4
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Death Bolt at Foe",
+    "COMBAT|Mystic casts Death Bolt at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 6 → 1 hit (2+)",
+    "COMBAT|Death Bolt: cast roll 6 vs 2+ — SUCCESS",
+    "COMBAT|+1 defense vs spell damage — Hex (Foe saves on 3+)",
+    "COMBAT|Foe saves on 4+ (Def 3+, AP 1)",
+    "COMBAT|AI (Foe) defends: 4 4 3 1 → 2 blocks (4+)",
+    "COMBAT|Foe takes 2 wounds (4/6)",
+    "COMBAT|Foe loses 2 models (4/6)"
+   ],
+   "rng": "5295815986678782797",
+   "ruled": "pending rule call, no book source yet: Pierce (AP+1 over half range, and positive Defense modifiers ignored) holds for spell damage as for shooting; the table's spell path drops it and the core refuses the spell until its spell-damage step lifts the rule and settles the call",
+   "scenario": "pierce_ward",
+   "seed": 0
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [
+       "Hex|hit 0|def 1|cast 0|morale 0|grants |round"
+      ],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|4",
+     "spell|defense|4x4+|AI (Foe)|1,2,5,4"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 4,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 4
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Death Bolt at Foe",
+    "COMBAT|Mystic casts Death Bolt at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 4 → 1 hit (2+)",
+    "COMBAT|Death Bolt: cast roll 4 vs 2+ — SUCCESS",
+    "COMBAT|+1 defense vs spell damage — Hex (Foe saves on 3+)",
+    "COMBAT|Foe saves on 4+ (Def 3+, AP 1)",
+    "COMBAT|AI (Foe) defends: 5 4 2 1 → 2 blocks (4+)",
+    "COMBAT|Foe takes 2 wounds (4/6)",
+    "COMBAT|Foe loses 2 models (4/6)"
+   ],
+   "rng": "4182585409017107910",
+   "ruled": "pending rule call, no book source yet: Pierce (AP+1 over half range, and positive Defense modifiers ignored) holds for spell damage as for shooting; the table's spell path drops it and the core refuses the spell until its spell-damage step lifts the rule and settles the call",
+   "scenario": "pierce_ward",
+   "seed": 1
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [
+       "Hex|hit 0|def 1|cast 0|morale 0|grants |round"
+      ],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|5",
+     "spell|defense|4x4+|AI (Foe)|4,1,3,2",
+     "spell|morale|1x4+|AI (Foe)|5"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 3,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 3
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Death Bolt at Foe",
+    "COMBAT|Mystic casts Death Bolt at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 5 → 1 hit (2+)",
+    "COMBAT|Death Bolt: cast roll 5 vs 2+ — SUCCESS",
+    "COMBAT|+1 defense vs spell damage — Hex (Foe saves on 3+)",
+    "COMBAT|Foe saves on 4+ (Def 3+, AP 1)",
+    "COMBAT|AI (Foe) defends: 4 3 2 1 → 1 block (4+)",
+    "COMBAT|Foe takes 3 wounds (3/6)",
+    "COMBAT|Foe loses 3 models (3/6)",
+    "COMBAT|AI (Foe): 5 → passed (4+)",
+    "COMBAT|Foe passes morale"
+   ],
+   "rng": "4893919789483482802",
+   "ruled": "pending rule call, no book source yet: Pierce (AP+1 over half range, and positive Defense modifiers ignored) holds for spell damage as for shooting; the table's spell path drops it and the core refuses the spell until its spell-damage step lifts the rule and settles the call",
+   "scenario": "pierce_ward",
+   "seed": 2
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [
+       "Hex|hit 0|def 1|cast 0|morale 0|grants |round"
+      ],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x2+|AI (Mystic)|1"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 6,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ],
+      [
+       1,
+       true,
+       1
+      ],
+      [
+       2,
+       true,
+       1
+      ],
+      [
+       3,
+       true,
+       1
+      ],
+      [
+       4,
+       true,
+       1
+      ],
+      [
+       5,
+       true,
+       1
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 6
+    }
+   ],
+   "lines": [
+    "COMBAT|Mystic casts Death Bolt at Foe",
+    "COMBAT|Mystic casts Death Bolt at Foe — needs 2+ (2 tokens)",
+    "COMBAT|AI (Mystic): 1 → 0 hits (2+)",
+    "COMBAT|Death Bolt: cast roll 1 vs 2+ — FAILED"
+   ],
+   "rng": "3439983728589879556",
+   "ruled": "pending rule call, no book source yet: Pierce (AP+1 over half range, and positive Defense modifiers ignored) holds for spell damage as for shooting; the table's spell path drops it and the core refuses the spell until its spell-damage step lifts the rule and settles the call",
+   "scenario": "pierce_ward",
    "seed": 3
   },
   {
@@ -2293,7 +2654,7 @@
     "COMBAT|Foe passes morale"
    ],
    "rng": "-8057191695202445318",
-   "ruled": "lead rule call: the rule data's over_half_range condition holds for spells; the table's spell path drops it",
+   "ruled": "pending rule call, no book source yet: Smash (save 6s re-rolled over half range) holds for spell damage as for shooting; the table's spell path drops it and the core refuses the spell until its spell-damage step lifts the rule and settles the call",
    "scenario": "smash",
    "seed": 0
   },
@@ -2384,7 +2745,7 @@
     "COMBAT|Foe passes morale"
    ],
    "rng": "-1472948210019650105",
-   "ruled": "lead rule call: the rule data's over_half_range condition holds for spells; the table's spell path drops it",
+   "ruled": "pending rule call, no book source yet: Smash (save 6s re-rolled over half range) holds for spell damage as for shooting; the table's spell path drops it and the core refuses the spell until its spell-damage step lifts the rule and settles the call",
    "scenario": "smash",
    "seed": 1
   },
@@ -2475,7 +2836,7 @@
     "COMBAT|Foe passes morale"
    ],
    "rng": "5111295275163145108",
-   "ruled": "lead rule call: the rule data's over_half_range condition holds for spells; the table's spell path drops it",
+   "ruled": "pending rule call, no book source yet: Smash (save 6s re-rolled over half range) holds for spell damage as for shooting; the table's spell path drops it and the core refuses the spell until its spell-damage step lifts the rule and settles the call",
    "scenario": "smash",
    "seed": 2
   },
@@ -2558,7 +2919,7 @@
     "COMBAT|Cerebral Trauma: cast roll 1 vs 2+ — FAILED"
    ],
    "rng": "3439983728589879556",
-   "ruled": "lead rule call: the rule data's over_half_range condition holds for spells; the table's spell path drops it",
+   "ruled": "pending rule call, no book source yet: Smash (save 6s re-rolled over half range) holds for spell damage as for shooting; the table's spell path drops it and the core refuses the spell until its spell-damage step lifts the rule and settles the call",
    "scenario": "smash",
    "seed": 3
   },
@@ -2647,7 +3008,7 @@
     "COMBAT|Foe loses 2 models (4/6)"
    ],
    "rng": "5295815986678782797",
-   "ruled": "lead rule call: the rule data's near_terrain condition holds for spells; the table's spell path drops it",
+   "ruled": "pending rule call, no book source yet: Demolish (AP+1 near terrain) holds for spell damage as for shooting; the table's spell path drops it and the core refuses the spell until its spell-damage step lifts the rule and settles the call",
    "scenario": "demolish",
    "seed": 0
   },
@@ -2736,7 +3097,7 @@
     "COMBAT|Foe loses 2 models (4/6)"
    ],
    "rng": "4182585409017107910",
-   "ruled": "lead rule call: the rule data's near_terrain condition holds for spells; the table's spell path drops it",
+   "ruled": "pending rule call, no book source yet: Demolish (AP+1 near terrain) holds for spell damage as for shooting; the table's spell path drops it and the core refuses the spell until its spell-damage step lifts the rule and settles the call",
    "scenario": "demolish",
    "seed": 1
   },
@@ -2828,7 +3189,7 @@
     "COMBAT|Foe passes morale"
    ],
    "rng": "4893919789483482802",
-   "ruled": "lead rule call: the rule data's near_terrain condition holds for spells; the table's spell path drops it",
+   "ruled": "pending rule call, no book source yet: Demolish (AP+1 near terrain) holds for spell damage as for shooting; the table's spell path drops it and the core refuses the spell until its spell-damage step lifts the rule and settles the call",
    "scenario": "demolish",
    "seed": 2
   },
@@ -2911,7 +3272,7 @@
     "COMBAT|Searing Shrapnel: cast roll 1 vs 2+ — FAILED"
    ],
    "rng": "3439983728589879556",
-   "ruled": "lead rule call: the rule data's near_terrain condition holds for spells; the table's spell path drops it",
+   "ruled": "pending rule call, no book source yet: Demolish (AP+1 near terrain) holds for spell damage as for shooting; the table's spell path drops it and the core refuses the spell until its spell-damage step lifts the rule and settles the call",
    "scenario": "demolish",
    "seed": 3
   },
@@ -6352,12 +6713,119 @@
    "rng": "3439983728589879556",
    "scenario": "conduit",
    "seed": 3
+  },
+  {
+   "epoch": 114,
+   "extra": {
+    "mods": [
+     [
+      "Mystic",
+      [],
+      []
+     ],
+     [
+      "Foe",
+      [],
+      []
+     ],
+     [
+      "Conduit",
+      [],
+      []
+     ]
+    ],
+    "rolls": [
+     "cast|attack|1x3+|AI (Mystic)|3",
+     "spell|defense|6x6+|AI (Foe)|2,3,4,5,3,3"
+    ]
+   },
+   "final": [
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Mystic",
+     "wounds": 1
+    },
+    {
+     "alive": 0,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       false,
+       0
+      ],
+      [
+       1,
+       false,
+       0
+      ],
+      [
+       2,
+       false,
+       0
+      ],
+      [
+       3,
+       false,
+       0
+      ],
+      [
+       4,
+       false,
+       0
+      ],
+      [
+       5,
+       false,
+       0
+      ]
+     ],
+     "unit": "Foe",
+     "wounds": 0
+    },
+    {
+     "alive": 1,
+     "shaken": false,
+     "slots": [
+      [
+       0,
+       true,
+       1
+      ]
+     ],
+     "unit": "Conduit",
+     "wounds": 1
+    }
+   ],
+   "lines": [
+    "COMBAT|Spell Conduit: Mystic casts as if standing at Conduit ((-0.1016, 0.0, 0.0))",
+    "COMBAT|+1 to casting rolls (Spell Conduit +1) — Mystic casts on 3+ (base 4+)",
+    "COMBAT|Mystic casts Psychic Blast at Foe",
+    "COMBAT|Mystic casts Psychic Blast at Foe — needs 3+ (3 tokens)",
+    "COMBAT|AI (Mystic): 3 → 1 hit (3+)",
+    "COMBAT|Psychic Blast: cast roll 3 vs 3+ — SUCCESS",
+    "COMBAT|Foe saves on 6+ (Def 4+, AP 2)",
+    "COMBAT|AI (Foe) defends: 5 4 3 3 3 2 → 0 blocks (6+)",
+    "COMBAT|Foe takes 6 wounds (0/6)",
+    "COMBAT|Foe destroyed"
+   ],
+   "rng": "-844173873653750609",
+   "scenario": "conduit",
+   "seed": 8
   }
  ],
  "family": "cast_more",
  "provenance": {
   "epoch": 114,
-  "git_sha": "ca69c572fac329d4aa3b2df702bd2641fe5b6a40",
+  "git_sha": "e758b48e5fe4e2d3b7a771a2075286c8d453e9af",
   "registry_sha256": "7dd1dc7907269556a11ebb6b4a1a492782d9678b4048ed2ae67ac97ecf7564c4",
   "registry_system": "gf"
  },

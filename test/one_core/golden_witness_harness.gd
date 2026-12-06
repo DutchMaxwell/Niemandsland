@@ -410,9 +410,14 @@ static func cast_effects_scenarios() -> Array:
 
 ## CC-2b: the cast shapes the deletion still lacked. Every spell is a real gf book spell (the core looks it up by name),
 ## cast by a Caster(2) of that book's faction at a 2+ base. No gf book holds a Blast spell at a "model" target, so the
-## model target (Hive Shriek) and the Blast fan-out (Searing Admonition) are two rows. `ruled` (PARITY_RULING overlay, a
-## lead rule call): the table's spell path drops the rule data's over-half-range (Pierce, Smash) and near-terrain
-## (Demolish) condition; the core reads the data, so these rows are the table's record, not the core's target.
+## model target (Hive Shriek) and the Blast fan-out (Searing Admonition) are two rows; without Blast the table resolves a
+## model target exactly like a unit target, so that row records the result's shape, not a model-target rule.
+## `ruled` (the PARITY_RULING overlay) marks the Pierce / Smash / Demolish rows: the rule data carries an over-half-range
+## (Pierce AP+1, Smash re-rolls save 6s) or near-terrain (Demolish AP+1) condition, and Pierce also ignores positive
+## Defense modifiers when shooting; the table's spell path drops all of it (saves without a cast distance, dist_in -1, and
+## near_terrain false, like AiSpell.spell_facets). The core does not resolve them either: it refuses a spell with one of
+## these rules until its spell-damage step lifts them. So these rows are the table's record only. The rule call that the
+## conditions hold for spells is pending: that core step settles it with its book source, and the `ruled` text says so.
 static func cast_more_scenarios() -> Array:
 	var base := {"runner": RUNNER_AI_CAST, "seeds": CAST_MORE_SEEDS, "base_target": 2}
 	var row := func(name: String, book: String, spell: String, note: String, patch: Dictionary) -> Dictionary:
@@ -421,7 +426,9 @@ static func cast_more_scenarios() -> Array:
 	var blast := func(name: String, note: String, patch: Dictionary) -> Dictionary:   # AP(2), 6 hits, 18"
 		return row.call(name, "alien_hives", "Psychic Blast", note, patch)
 	var far := _with(CAST_FOE, {"x_in": 14.0})   # over half of a 24" range, over 9"
-	var ruled := "lead rule call: the rule data's %s condition holds for spells; the table's spell path drops it"
+	var ruled := "pending rule call, no book source yet: %s holds for spell damage as for shooting; the table's spell" \
+		+ " path drops it and the core refuses the spell until its spell-damage step lifts the rule and settles the call"
+	var pierce := "Pierce (AP+1 over half range, and positive Defense modifiers ignored)"
 	return [
 		row.call("deadly", "soul_snatcher_cults", "Brain Burst", "AP(2) Deadly(3) at a Tough(3) foe in its 6\"",
 			{"foe": _with(CAST_FOE, {"x_in": 5.0, "models": 3, "tough": 3})}),
@@ -431,11 +438,14 @@ static func cast_more_scenarios() -> Array:
 			{"at": ["foe", "foe2"], "foe2": _with(CAST_FOE, {"key": "foe2", "name": "Foe2", "x_in": -8.0, "models": 4})}),
 		row.call("hazardous", "goblin_reclaimers", "Pow!", "six Hazardous hits: a trigger 1 wounds the one-model caster", {}),
 		row.call("pierce", "orc_marauders", "Death Bolt", "AP(1) Pierce at 10\" of 12\"",
-			{"foe": _with(CAST_FOE, {"x_in": 10.0}), "ruled": ruled % "over_half_range"}),
+			{"foe": _with(CAST_FOE, {"x_in": 10.0}), "ruled": ruled % pierce}),
+		row.call("pierce_ward", "orc_marauders", "Death Bolt", "AP(1) Pierce at 5\" of 12\" at a foe with a live +1 Defense record",
+			{"foe": _with(CAST_FOE, {"x_in": 5.0}), "foe_mod": {"kind": "buff", "modifier": {"def_mod": 1}, "duration": "round"},
+				"ruled": ruled % pierce}),
 		row.call("smash", "battle_brothers", "Cerebral Trauma", "AP(1) Smash at 14\" of 24\"",
-			{"foe": far, "ruled": ruled % "over_half_range"}),
+			{"foe": far, "ruled": ruled % "Smash (save 6s re-rolled over half range)"}),
 		row.call("demolish", "machine_cults", "Searing Shrapnel", "Demolish at a foe standing in a forest",
-			{"foe_in_terrain": true, "ruled": ruled % "near_terrain"}),
+			{"foe_in_terrain": true, "ruled": ruled % "Demolish (AP+1 near terrain)"}),
 		row.call("scourge", "dwarf_guilds", "Smiting Rune", "Scourge: unmodified save 1s add phantom wounds to the morale tally", {}),
 		blast.call("armor", "an Armor(4) foe of Defense 6", {"foe": _with(CAST_FOE, {"defense": 6, "rules": ["Armor(4)"]})}),
 		blast.call("shielded", "a Shielded foe: no bonus against spells", {"foe": _with(CAST_FOE, {"rules": ["Shielded"]})}),
@@ -447,7 +457,7 @@ static func cast_more_scenarios() -> Array:
 		blast.call("two_casters", "host and hero cast in one chain: a blast, then a buff on the host", {"hero": CAST_HERO,
 			"casts": [{}, {"by": "hero", "spell_name": "Terror Seeker", "at": ["cst"]}]}),
 		blast.call("conduit", "a Spell Conduit 4\" behind the caster: the 4+ base becomes 3+, cast from its spot",
-			{"conduit": CAST_CONDUIT, "base_target": 4}),
+			{"conduit": CAST_CONDUIT, "base_target": 4, "seeds": [0, 1, 2, 3, 8]}),   # seed 8: cast die 3, passes 3+ not 4+
 	]
 
 
@@ -774,21 +784,13 @@ static func _run_ai_cast_case(main: Node, sc: Dictionary, seed: int) -> Dictiona
 		if sc.has(k):
 			by_key[k] = _join_hero(main, caster, sc[k]) if k == "hero" else ParityTable._make_unit(main, sc[k], {})
 			units.append(by_key[k])
-	if bool(sc.get("kill_foe", false)):
-		_kill_models(foe, foe.models.size())
-	if sc.has("pre_mod"):
-		main._solo_record_spell_mod(caster, "Focus", sc["pre_mod"])   # the real placement path; its line is written before the tap
-	if sc.has("foe_mod"):
-		main._solo_record_spell_mod(foe, "Hex", sc["foe_mod"])
-	var painted := _paint_cover(main, foe) if bool(sc.get("foe_in_terrain", false)) else {}
-	var casts: Array = []
+	var casts: Array = []   # built first: a missing book spell returns before any record or forest exists
 	for p in sc.get("casts", [{}]):
 		var who: GameUnit = by_key[str(p.get("by", "cst"))]
 		var name := str(p.get("spell_name", sc["spell_name"]))
 		var spell: Dictionary = sc["spell"] if sc.has("spell") else SpellsRegistry.entry_for(REGISTRY_SYSTEM,
 			str(who.unit_properties["faction_folder"]), name)
 		if spell.is_empty():
-			_unpaint_cover(main, painted)
 			_free_units(main, units)
 			return {"scenario": str(sc["name"]), "seed": seed, "error": "%s has no book spell %s" % [who.get_name(), name]}
 		var at: Array = p.get("at", sc.get("at", ["cst"] if bool(sc.get("on_self", false)) else ["foe"]))
@@ -797,6 +799,13 @@ static func _run_ai_cast_case(main: Node, sc: Dictionary, seed: int) -> Dictiona
 			"interference": int(sc.get("interference", 0)), "base_target": int(sc["base_target"]),
 			"threshold": int(sc.get("threshold", spell.get("threshold", 1))), "owner_label": "AI (%s)" % who.get_name(),
 			"interference_open": false})
+	if bool(sc.get("kill_foe", false)):
+		_kill_models(foe, foe.models.size())
+	if sc.has("pre_mod"):
+		main._solo_record_spell_mod(caster, "Focus", sc["pre_mod"])   # the real placement path; its line is written before the tap
+	if sc.has("foe_mod"):
+		main._solo_record_spell_mod(foe, "Hex", sc["foe_mod"])
+	var painted := _paint_cover(main, foe) if bool(sc.get("foe_in_terrain", false)) else {}
 	var seats: Dictionary = (main.solo_ai_slots as Dictionary).duplicate()
 	main.solo_ai_slots = {1: true, 2: true}   # both seats AI: a human foe would wait for a save card
 	main._solo_both_ai = true
