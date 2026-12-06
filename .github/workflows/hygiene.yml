@@ -1,5 +1,9 @@
 name: Repo Hygiene
-on: [push, pull_request]
+on:
+  push:
+  # `edited`: a PR title or body changed after the last push becomes the squash commit message, so it is re-checked.
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
 jobs:
   hygiene:
     runs-on: ubuntu-latest
@@ -7,14 +11,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 1 }
-      - name: No internal working docs
-        run: |
-          BAD=$(find . -maxdepth 2 -iname "CLAUDE.md" -o -iname "HANDOFF_*.md" -o -iname "HANDOVER*.md" | grep -v node_modules || true)
-          if [ -n "$BAD" ]; then echo "::error::Internal working docs must not be committed:"; echo "$BAD"; exit 1; fi
-      - name: No hardcoded home paths
-        run: |
-          if grep -rIlE '/home/[a-z]+/' --include='*.gd' --include='*.py' --include='*.sh' . | grep -v '.github' | grep -v '^\./test/' ; then
-            echo "::error::Hardcoded /home/<user> paths found (derive from env/user:// instead)"; exit 1; fi
+      - name: The hygiene gate fails on every planted leak (self-test)
+        run: bash tools/hygiene_gate_test.sh
+      - name: No working docs, private paths or private patterns; plan ids may only fall
+        # The secret is withheld on fork PRs: FORK_PR turns its absence into a warning there, an error elsewhere.
+        env:
+          FORBIDDEN: ${{ secrets.FORBIDDEN_PATTERNS }}
+          FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: bash tools/hygiene_gate.sh
+      - name: PR title and body carry no private paths or attribution (they become the squash commit)
+        if: github.event_name == 'pull_request'
+        # Title and body reach the script through env only, never as ${{ }} inside run: (script injection).
+        env:
+          FORBIDDEN: ${{ secrets.FORBIDDEN_PATTERNS }}
+          FORK_PR: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: bash tools/hygiene_gate.sh --pr-meta
       - name: "No bundled OPR data (IP: delivered via CDN at runtime, never in-repo)"
         run: |
           if [ -d assets/ai_lists ]; then
@@ -39,14 +52,6 @@ jobs:
             echo "::error::README status badge does not say ${V} — docs lag the engine; run the truth pass (README Release checklist)"; exit 1; fi
           if ! grep -qF "**Version:** ${V}" PROJECT_STATUS.md; then
             echo "::error::PROJECT_STATUS.md version header does not say ${V} — docs lag the engine"; exit 1; fi
-      - name: No private patterns (secret-provided)
-        env:
-          FORBIDDEN: ${{ secrets.FORBIDDEN_PATTERNS }}
-        run: |
-          if [ -z "$FORBIDDEN" ]; then echo "::warning::FORBIDDEN_PATTERNS secret not set — skipping"; exit 0; fi
-          # 14.09.2026: the four imprint/privacy files carry the responsible person's name by decision; everything else stays pattern-free.
-          HITS=$(grep -rIliE "$FORBIDDEN" . --exclude-dir=.git --exclude-dir=.github --exclude=README.md --exclude=PRIVACY_DATA_SHARING.md --exclude=privacy_menu.gd --exclude=startup_menu.gd | wc -l)
-          if [ "$HITS" -gt 0 ]; then echo "::error::$HITS file(s) match private forbidden patterns (names withheld)"; exit 1; fi
   openspec:
     # The living specs and open changes under openspec/ must validate (AGENTS.md, "How to work on a change").
     # The CLI is pinned here and nowhere else; an upgrade is its own PR that regenerates .agents/skills/.

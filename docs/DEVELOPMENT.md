@@ -159,8 +159,11 @@ relay/.venv/bin/python test/mp/run_soak.py \
 the relay pytest (`relay-tests` job) on Godot 4.6 — keep it in sync with `project.godot`'s engine
 version. `.github/workflows/rust.yml` builds and tests the Rust workspace and the nml-core-py
 pytest suite; it is blocking and also gates every release tag.
-`.github/workflows/hygiene.yml` runs the repo-hygiene checks (no home paths, no bundled OPR data or
-rule text, README / PROJECT_STATUS version guard) on every push and PR.
+`.github/workflows/hygiene.yml` runs the repo-hygiene checks (no bundled OPR data or rule text,
+README / PROJECT_STATUS version guard) on every push and PR. The private-data part lives in
+`tools/hygiene_gate.sh` (working docs, home and private paths, the secret pattern list, the PR title and
+body; private plan ids may only fall, baseline `tools/hygiene_baseline.txt`), proven by
+`tools/hygiene_gate_test.sh`.
 `.github/workflows/onnx-spike.yml` runs the ONNX (tract) golden and parity tests on PRs that touch
 `core/nml-core-godot/`.
 `.github/workflows/mp-two-instance.yml` runs two real Godot peers against a local relay (advisory).

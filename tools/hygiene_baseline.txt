@@ -1,0 +1,4 @@
+# Ratchet baseline of tools/hygiene_gate.sh: one "name count" per line; counts may only fall.
+# Re-record deliberately after a sweep lowers them: tools/hygiene_gate.sh --record
+plan_ids 457
+private_paths 10
