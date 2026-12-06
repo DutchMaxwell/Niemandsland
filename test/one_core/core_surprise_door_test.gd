@@ -240,13 +240,14 @@ func test_a_burst_that_destroys_the_target_ends_in_no_volley(timeout := 900000,
 	assert_int(killed).override_failure_message("no seed destroyed the target: the check proved nothing").is_greater(0)
 
 
-## The core refuses the call before any die (the target carries a rule the slice denies): the table pays the burst the body left
+## The core refuses the call before any die (the target carries a state the slice denies): the table pays the burst the body left
 ## to the core (`_solo_pay_dangerous`), once. RED: drop the burst from the refusal pay -> no burst at all.
 @warning_ignore('unused_parameter')
 func test_a_refused_call_pays_the_burst_on_the_table_once(timeout := 300000,
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
 	var att := _unit(2, "Att", -2.0, ["Surprise Attack(2)"])
-	var foe := _unit(1, "Def", 2.0, ["Grounded Protection"], 3, 1, 4, "battle_brothers")
+	var foe := _unit(1, "Def", 2.0, [], 3, 1, 4, "battle_brothers")
+	foe.unit_properties["vengeance_markers"] = 1   # a target state the deny slice refuses
 	var r := await _seamed(0, att, foe, 0.0, AiDecision.Action.HOLD)
 	await _free([att, foe])
 	assert_bool(bool(r["takes"]) and bool(r["core_surprise"])).override_failure_message("the core took no burst: %s" % [r["report"]]).is_true()
@@ -265,7 +266,8 @@ func test_a_refused_call_measures_the_burst_from_the_route_start(timeout := 3000
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
 	for c in [{"att": -2.0, "foe": 2.0, "move": -5.5, "bursts": 1}, {"att": -5.0, "foe": 5.0, "move": 5.0, "bursts": 0}]:
 		var att := _unit(2, "Att", float(c["att"]), ["Surprise Attack(2)"])
-		var foe := _unit(1, "Def", float(c["foe"]), ["Grounded Protection"], 3, 1, 4, "battle_brothers")
+		var foe := _unit(1, "Def", float(c["foe"]), [], 3, 1, 4, "battle_brothers")
+		foe.unit_properties["vengeance_markers"] = 1   # a target state the deny slice refuses
 		var ends: Array = att.models.map(func(m: ModelInstance) -> float: return m.node.global_position.x + float(c["move"]) * INCH)
 		var r := await _seamed(0, att, foe, float(c["move"]))
 		var at: Array = att.models.map(func(m: ModelInstance) -> float: return m.node.global_position.x)
