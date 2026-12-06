@@ -143,6 +143,31 @@ static func activate_one_ai(main: Node) -> GameUnit:
 	return await main._solo_activate_one_ai()
 
 
+## The AI body's own seams for one activation whose move the test made: `h` (the board
+## captured before the move) is the body's board, then the activation start
+## (`_solo_ai_activation_start`: whether the core takes it, and the Surprise Attack burst) and,
+## with `call`, the core's one call at `target` (null = no volley); the board is released.
+## Returns `takes` and the report as the start left it (`start`), before the call spends keys.
+static func ai_core_activation(
+	main: Node,
+	unit: GameUnit,
+	report: Dictionary,
+	h: int,
+	target: GameUnit,
+	shots: Array,
+	call := true
+) -> Dictionary:
+	main._solo_core_ai_h = h
+	var takes: bool = await main._solo_ai_activation_start(unit, report)
+	var start := report.duplicate()
+	if call:
+		await main._solo_ai_core_call(unit, report, target, shots)
+	if int(main._solo_core_ai_h) != 0:
+		main.solo_controller._core_node_ready().release(int(main._solo_core_ai_h))
+	main._solo_core_ai_h = 0
+	return {"takes": takes, "start": start}
+
+
 ## A player's drop of `moves` as the drop signal hands it to main
 ## (`ObjectManager.selection_dropped`).
 static func drop(main: Node, moves: Array) -> void:

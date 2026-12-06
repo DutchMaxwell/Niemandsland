@@ -1814,6 +1814,7 @@ fn surprise_strike(
     for &t in targets.iter().skip(1) {
         if combined_alive(next, t, seams) > combined_alive(next, best, seams) { best = t; }
     }
+    tray.name_next("surprise"); // the step path names the burst's draw: the door maps it to the table's tray kind "attack"
     let faces = tray.roll(spec.dice.max(1) as usize);
     shot.rolls.push(crate::dice::Roll {
         kind: "attack", count: spec.dice, target: spec.trigger,
@@ -1821,11 +1822,16 @@ fn surprise_strike(
     });
     let successes = crate::dice::faces_to_hits(&faces, spec.trigger as u8) as i64;
     shot.log.push(format!("Surprise Attack: {owner} strikes unawares — {successes} of {} dice hit", spec.dice));
+    // The table's own line (`_solo_apply_surprise_attack`), said on the step path.
+    tray.say(|| LogLine { rule: "surprise_attack", category: Category::Combat, side: pid, detail: None,
+        text: format!("Surprise Attack: {owner} strikes unawares — {successes} of {} dice hit (AP({}))", spec.dice, spec.ap) });
     let ut = &statics[next.roster.profile[best]];
     let def = ctx_of(ut, next, best);
     let (ab, wb) = (morale_alive(next, best, seams), morale_wounds_left(next, best, seams));
     let landed = shot.absorb(crate::dice::resolve_storm_hits_with_tray(successes, spec.ap, false, false, &def, &ut.name, tray));
+    let before = chain_snapshot(next, best, tray);
     land_wounds_with(next, best, landed, seams.tray_exact, seams.rules_epoch);
+    land_chain_report(statics, next, tray, best, before); // the step landing the door lands the burst's wounds from
     if shooting_morale_trigger(next, statics, seams, ut, best, ab, wb) {
         tray_morale_for(next, statics, best, false, true, Some("Surprise Attack"), seams, tray, shot, None, None);
     }
@@ -11789,8 +11795,10 @@ fn resolve_with(
     if let Some((tray, shot)) = dice.as_mut().filter(|(tray, _)| !tray.paid_start()) {
         let board = match cover { Cover::Board(t) if t.is_valid() => Some(t), _ => None };
         tray_reanimation(statics, &mut next, si, seams, tray, shot, board);
-        // Surprise Attack (wave-5) — the same activation-trigger slot, the
-        // book's own "first time this unit is activated" beat; see above.
+    }
+    // Surprise Attack (wave-5) — the same activation-trigger slot, the book's own "first time this unit is activated" beat; see
+    // above. Its own paid flag (`Input::Paid { surprise }`): the table may pay the Reanimation and leave the burst to this call.
+    if let Some((tray, shot)) = dice.as_mut().filter(|(tray, _)| !tray.paid_surprise()) {
         tray_surprise_attack(statics, state, &mut next, si, seams, tray, shot);
     }
 

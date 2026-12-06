@@ -33,7 +33,7 @@
     "scripts/main.gd:_solo_apply_reckless_piercing": ["scripts/main.gd:_on_solo_human_activated", "scripts/main.gd:_solo_activate_one_ai_body"],
     "scripts/main.gd:_solo_apply_storm_attack": ["scripts/main.gd:_on_solo_human_activated", "scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:_solo_pay_dangerous"],
     "scripts/main.gd:_solo_apply_strafing": ["scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:_solo_pay_dangerous", "@beats"],
-    "scripts/main.gd:_solo_apply_surprise_attack": ["scripts/main.gd:_on_solo_human_activated", "scripts/main.gd:_solo_activate_one_ai_body"],
+    "scripts/main.gd:_solo_apply_surprise_attack": ["scripts/main.gd:_on_solo_human_activated", "scripts/main.gd:_solo_ai_activation_start", "scripts/main.gd:_solo_pay_dangerous"],
     "scripts/main.gd:_solo_apply_teleport": ["scripts/main.gd:_solo_activate_one_ai_body"],
     "scripts/main.gd:_solo_apply_utility_buffs": ["scripts/main.gd:_on_solo_human_activated", "scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:solo_begin_auto", "scripts/main.gd:solo_begin_targeting"],
     "scripts/main.gd:_solo_human_strafing": ["scripts/main.gd:_on_units_dropped"],
@@ -114,6 +114,7 @@
     "by_group": {
       "beats": {
         "scripts/main.gd:_solo_activate_one_ai_body": "beats_ai_body",
+        "scripts/main.gd:_solo_ai_activation_start": "beats_ai_body",
         "scripts/main.gd:_solo_pay_dangerous": "beats_ai_refusal",
         "scripts/main.gd:_on_solo_human_activated": "beats_human_activation",
         "scripts/main.gd:solo_begin_targeting": "beats_attack_doors",
