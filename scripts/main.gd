@@ -1761,6 +1761,11 @@ func _solo_replied_this_round(unit_id: String) -> bool:
 
 
 func _on_solo_human_activated(gu: GameUnit) -> void:
+	# one-core-beats/human-door: an activation the core resolved (its End or its shot) already ran Mend and Breath Attack, so
+	# the table does not run them again. Storm Attack, Surprise Attack and Reckless Piercing are forward guards only: the core
+	# lands the Storm / Surprise latches before this handler (the table skips them anyway), and the human slice refuses a
+	# Reckless Piercing bearer until the deny-lift (task 8.1). Read first: the next unit_activated handler closes the session.
+	var core_beats := CoreActivation.resolved_by_core(self, gu)
 	# The first solo activation IS the game start (see _solo_ensure_playing_phase), so it faces the same
 	# deployment gate as the Start-Game button — otherwise activating a unit is a second, button-free way
 	# to begin play with the rest of the army still on the tray.
@@ -1774,7 +1779,7 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 		# the unit's own activation is still the door of its once-per-activation Utility Buff.
 		if not _solo_alternation_active() and gu != null and not _solo_is_ai_unit(gu):
 			# Step 2.7a: the hotseat Mend door (Automatic only) — a human bearer heals on its own tray.
-			if _solo_hotseat_automatic():
+			if _solo_hotseat_automatic() and not core_beats:
 				await _solo_apply_mend(gu)
 			_solo_spend_moved_speed_once(gu)   # MOVE_GAPS D4: before the buff, so a new one survives
 			await _solo_apply_utility_buffs(gu)
@@ -1783,11 +1788,11 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 			await _solo_apply_precision_tag(gu)
 			# Step 2.7b: the hotseat Breath Attack door (Automatic only) — a human bearer breathes on
 			# an enemy on its own tray.
-			if _solo_hotseat_automatic():
+			if _solo_hotseat_automatic() and not core_beats:
 				await _solo_apply_breath_attack(gu)
 			# Step 2.7c: the hotseat Storm of X door (Automatic only) — a human bearer unleashes
 			# its storm on an enemy on its own tray.
-			if _solo_hotseat_automatic():
+			if _solo_hotseat_automatic() and not core_beats:
 				await _solo_apply_storm_attack(gu)
 		return
 	# ONE reply per unit per round (round 7, finding 5): the radial activation marker is a TOGGLE, so
@@ -1803,7 +1808,8 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 	_solo_coordinate_release_if_bypassed(gu)
 	# Resolver wave A — Reckless Piercing: YOUR unit's activation roll fires here (auto-opt-in with
 	# its log line, the Unpredictable precedent: resolution-integrated, both sides automatic).
-	await _solo_apply_reckless_piercing(gu)
+	if not core_beats:
+		await _solo_apply_reckless_piercing(gu)
 	# Wave 4 side fix, second door: a unit that never declared an attack still gets its
 	# once-per-activation Utility Buff (round-stamped, so a unit that already bought it at the
 	# attack door is untouched).
@@ -1812,18 +1818,19 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 	await _solo_apply_precision_tag(gu)
 	# Step 2.7a: the human Mend door (solo vs NACHTMAHR) — a human bearer heals a wounded Tough ally
 	# within 3" on its own tray, once per activation.
-	await _solo_apply_mend(gu)
-	# Surprise Attack burst: YOUR bearer's first activation fires it too (STANDALONE_SWEEP_D
-	# 2026-09-14 — the burst lived only in the AI activation body). Same once-per-game latch
-	# (`surprise_attack_used`) and same descending auto pick the AI path uses; one log line
-	# names the rule either way.
-	await _solo_apply_surprise_attack(gu)
-	# Step 2.7b: the human Breath Attack door (solo vs NACHTMAHR) — a human bearer breathes on an enemy
-	# on its own tray, once per activation.
-	await _solo_apply_breath_attack(gu)
-	# Step 2.7c: the human Storm of X door (solo vs NACHTMAHR) — a human bearer unleashes its storm on
-	# an enemy on its own tray, once per game.
-	await _solo_apply_storm_attack(gu)
+	if not core_beats:
+		await _solo_apply_mend(gu)
+		# Surprise Attack burst: YOUR bearer's first activation fires it too (STANDALONE_SWEEP_D
+		# 2026-09-14 — the burst lived only in the AI activation body). Same once-per-game latch
+		# (`surprise_attack_used`) and same descending auto pick the AI path uses; one log line
+		# names the rule either way.
+		await _solo_apply_surprise_attack(gu)
+		# Step 2.7b: the human Breath Attack door (solo vs NACHTMAHR) — a human bearer breathes on an enemy
+		# on its own tray, once per activation.
+		await _solo_apply_breath_attack(gu)
+		# Step 2.7c: the human Storm of X door (solo vs NACHTMAHR) — a human bearer unleashes its storm on
+		# an enemy on its own tray, once per game.
+		await _solo_apply_storm_attack(gu)
 	# Ambush Re-Deployment: YOUR unit's activation ends here (the activation marker IS the declaration),
 	# so this is where the once-per-game "may" is offered — before the AI answers with its reply.
 	await _solo_try_ambush_redeploy(gu)
@@ -2333,11 +2340,15 @@ func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 		# NML-1010 wave C gate (C9.2): the round-end referee record — the board BEFORE the
 		# referee, the ledger after it. Dump mode only (NML_ACT_DUMP); no capture otherwise.
 		var referee_pre: Dictionary = solo_controller.capture_board() if AiActRecorder.active() else {}
-		_solo_auto_seize()
-		_solo_book_mission_vp(round_no >= _solo_total_rounds())
+		var core_h := _solo_core_round_end()
+		if core_h == 0:
+			_solo_auto_seize()
+			_solo_book_mission_vp(round_no >= _solo_total_rounds())
 		if not referee_pre.is_empty() and terrain_overlay != null:
 			AiActRecorder.round_end(round_no, referee_pre, terrain_overlay.get_objective_owners())
 		if round_no >= _solo_total_rounds():
+			if core_h != 0:
+				solo_controller._core_node_ready().release(core_h)
 			BattleSim.prof_mark("round", _prof_rd_t0)
 			if not _solo_game_finished:
 				_solo_game_finished = true
@@ -2351,7 +2362,10 @@ func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 		_refresh_round_visuals()
 		if network_manager != null:
 			network_manager.broadcast_round_advance()
-		if battle_log != null:
+		var core_opener := _solo_core_round_begin(core_h, opener)
+		if core_opener != 0:
+			opener = core_opener
+		elif battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL, "Round %d begins" % opr_army_manager.current_round, true)
 		BattleSim.prof_mark("round", _prof_rd_t0)
 		if solo_round_done.is_valid():
@@ -2736,6 +2750,12 @@ func _solo_core_round_end() -> int:
 	if not CoreActivation.applies(self) or not SoloController.mission_markers.is_empty() or terrain_overlay == null \
 			or opr_army_manager.get_all_game_units().is_empty():
 		return 0
+	if solo_controller == null:
+		var was_finished := _solo_game_finished
+		_ensure_solo_controller()
+		_solo_game_finished = was_finished
+	if solo_controller == null:
+		return 0
 	var placed_by := {}
 	for u in opr_army_manager.get_all_game_units():
 		var origin := str(u.unit_properties.get("origin", ""))
@@ -2778,13 +2798,15 @@ func _solo_core_round_end() -> int:
 ## "Round %d begins" line, logged here, and the opener - the side that finished first (it did NOT take the last
 ## activation) unless it has no unit left. 0 = the table logs the line and picks the opener: no core round end, or a
 ## unit waits in reserve (its arrival at the round start counts for the opener; arrivals stay table code, O7).
-func _solo_core_round_begin(h: int) -> int:
+func _solo_core_round_begin(h: int, finished_first: int = -1) -> int:
 	if h == 0:
 		return 0
 	var core: Object = solo_controller._core_node_ready()
 	var r: Dictionary = {}
 	if not opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.unit_in_reserve(u)):
-		r = core.round_begin(h, solo_controller.human_slot if _solo_ai_took_last_activation else solo_controller.ai_slot)
+		var first: int = finished_first if finished_first >= 0 else (
+			solo_controller.human_slot if _solo_ai_took_last_activation else solo_controller.ai_slot)
+		r = core.round_begin(h, first)
 		core.release(int(r.get("handle", 0)))
 	core.release(h)
 	for line in r.get("lines", []):
@@ -3378,9 +3400,13 @@ func _hotseat_handover_line(just_acted: int) -> void:
 func _hotseat_end_round() -> void:
 	if opr_army_manager == null:
 		return
-	_solo_auto_seize()
-	_solo_book_mission_vp(opr_army_manager.current_round >= _solo_total_rounds())
+	var core_h := _solo_core_round_end()
+	if core_h == 0:
+		_solo_auto_seize()
+		_solo_book_mission_vp(opr_army_manager.current_round >= _solo_total_rounds())
 	if opr_army_manager.current_round >= _solo_total_rounds():
+		if core_h != 0:
+			solo_controller._core_node_ready().release(core_h)
 		if not _solo_game_finished:
 			_solo_game_finished = true
 			_solo_show_game_summary()
@@ -3392,7 +3418,11 @@ func _hotseat_end_round() -> void:
 	_refresh_round_visuals()
 	if network_manager != null:
 		network_manager.broadcast_round_advance()
-	if battle_log != null:
+	var finished_first: int = opener if opener != TwoHumanTurn.NONE else (_hotseat_turn.slot_a if _hotseat_turn != null else 1)
+	var core_opener := _solo_core_round_begin(core_h, finished_first)
+	if core_opener != 0:
+		opener = core_opener
+	elif battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Round %d begins" % opr_army_manager.current_round, true)
 	await _hotseat_start_round(opener)
 	# 3.6 gate fix: the new round's opener holds the token, and online the guest must know it — the

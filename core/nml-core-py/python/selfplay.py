@@ -2212,7 +2212,7 @@ def _play_round(
     `result_digest` hashes.
 
     The PASS STEP (Delayed Action, `nml_core::pass_turn`, from
-    `PENDING_EPOCH_DELAYED_ACTION`) is the table arena driver's
+    `EPOCH_114_DELAYED_ACTION`) is the table arena driver's
     (`main._solo_run_both_ai_round`): before the side whose turn it is picks,
     it may hand the turn over; no unit is activated and `last_side` stays, a
     pass is not an activation. Each applied pass says its battle-log line into
@@ -3599,7 +3599,7 @@ def _play_game(
             led["markers_meta"] = [dict(m) for m in p0["markers_meta"]]
         state = core.state_of(p0)
     log: list[dict[str, Any]] = []
-    passes: list[dict[str, Any]] = []  # Delayed Action lines, from PENDING_EPOCH_DELAYED_ACTION only
+    passes: list[dict[str, Any]] = []  # Delayed Action lines, from EPOCH_114_DELAYED_ACTION only
     rounds_log: list[dict[str, Any]] = []
     rounds_played = 0
     if play_seed is not None:  # the played generator, split off right before round 1

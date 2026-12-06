@@ -148,8 +148,7 @@ ruleset (the old root-level `ai_*.gd` / `battle_simulator.gd` were removed and *
   spill state (see [Save format](#save-format-nml)).
 - `solo_grade.gd` (`SoloGrade`) — the player-facing difficulty ladder (Dämmerung, Zwielicht, Finsternis,
   Albtraum selectable; the choice is stored in `user://solo.cfg`). `solo_difficulty.gd` (`SoloDifficulty`) holds the
-  policy presets the grades resolve to. `solo_sim.gd` (`SoloSim`) is the headless self-play harness that runs
-  the same pure modules for balance/regression proofs.
+  policy presets the grades resolve to.
 
 **Play aids & dialogs**
 - `spell_picker_dialog.gd` (`SpellPickerDialog`) / `interference_dialog.gd` (`InterferenceDialog`)
@@ -190,8 +189,8 @@ ruleset (the old root-level `ai_*.gd` / `battle_simulator.gd` were removed and *
 extension) and `nml-core-py` (Python bindings) — used for fast look-ahead and training. Godot
 loads it as a GDExtension (`core/nml_core.gdextension.in`, installed by
 `core/install_gdextension.sh`). The core is **required**: CI builds and loads it in every test shard, and a release fails without it on any platform. At runtime a failed load still falls back to the decision tree and shows a warning, until that fallback is retired. Until 22.09.2026 the extension shipped dormant inside the Linux and
-Windows exports; since then a **release build wants the core by default** (`BattleSim.core_wanted`,
-`NML_CORE=0` opts out; debug builds still need the explicit `NML_CORE=1`): the one player-facing grade
+Windows exports; since then **every build wants the core by default** (`BattleSim.core_wanted`,
+`NML_CORE=0` opts out): the one player-facing grade
 runs the search planner with the packed ONNX leaf evaluator (`assets/solo/brains/erlkoenig.onnx`,
 handed to `NmlCore.set_brain_onnx`) when the extension and the model load, and movement planning goes
 through the core's planner (`NML_CORE_MOVE=0` opts out). Without the built library, with a refused

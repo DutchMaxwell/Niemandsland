@@ -216,7 +216,7 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## endpoints and Melee Shrouding band, Counter / Destructive / Piercing Hunter in melee) are stamped 92 with EPOCH_92_MELEE_CAUSES.
 ## The AI skirting Dangerous ground (a plain move's goal read and the sideways re-plan), the 3.6 faction folders resolving their rules
 ## and the volley's spell rider switched off are stamped 93 with EPOCH_93_DANGER_RULES_RIDER.
-static var rules_epoch: int = 113
+static var rules_epoch: int = 114
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are
@@ -346,15 +346,15 @@ const EPOCH_110_EDITION_361 := 110
 ## The core's `EPOCH_113_ZONE_LAYOUT` (acts.rs): from it a deployed loose unit stands on the footprint the placer
 ## checked (`SoloController._place_unit_at`'s `checked` leg).
 const EPOCH_113_ZONE_LAYOUT := 113
-## The core's `PENDING_EPOCH_ARRIVAL_LAYOUT` (acts.rs): from it a unit arriving from reserve stands on the footprint its
+## The core's `EPOCH_114_ARRIVAL_LAYOUT` (acts.rs): from it a unit arriving from reserve stands on the footprint its
 ## arrival spot was checked with (`SoloController._finish_reserve_arrival` -> `_place_unit_at`'s `checked` leg).
-const PENDING_EPOCH_ARRIVAL_LAYOUT := 114
+const EPOCH_114_ARRIVAL_LAYOUT := 114
 ## The core's `EPOCH_113_CHARGE_CLOSE_IN` (mv/step.rs): from it every charging model closes in by its own leftover and the
 ## pile-in reads the same close-in (`SoloController.charge_close_in` / `close_in_models`).
 const EPOCH_113_CHARGE_CLOSE_IN := 113
-## The core's `PENDING_EPOCH_DELAYED_ACTION` (pass_turn.rs): from it the core's own alternation (selfplay `_play_round`)
+## The core's `EPOCH_114_DELAYED_ACTION` (pass_turn.rs): from it the core's own alternation (selfplay `_play_round`)
 ## carries the Delayed Action pass step this table plays at every epoch (`main._solo_run_both_ai_round`).
-const PENDING_EPOCH_DELAYED_ACTION := 114
+const EPOCH_114_DELAYED_ACTION := 114
 const SPAWN_PROFILES_EPOCH := 8
 
 static var _max := 5000

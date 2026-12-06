@@ -10,4 +10,4 @@
 
 ## 2. The bump
 
-- [ ] 2.1 Freeze the placeholders, set `CURRENT_RULES_EPOCH` to 114, update the epoch pins, recapture every golden or witness the change moves and explain each, and archive this change. Depends on 1.3-1.5. Proof: a 24-game soak on terrain per system (gf, aof, gff, aofs), the whole `test/one_core` group and the FT suites, and the epoch gate; the numbers go in the pull request.
+- [x] 2.1 Freeze the placeholders, set `CURRENT_RULES_EPOCH` to 114, update the epoch pins, recapture every golden or witness the change moves and explain each, and archive this change. Depends on 1.3-1.5. Proof: a 24-game soak on terrain per system (gf, aof, gff, aofs), the whole `test/one_core` group and the FT suites, and the epoch gate; the numbers go in the pull request.

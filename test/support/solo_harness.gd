@@ -87,6 +87,32 @@ static func split_fire(main: Node, att: GameUnit, a: GameUnit, b: GameUnit, b_na
 	await main._solo_split_commit()
 
 
+## A hotseat table with no turn state: the next activation of either side opens a fresh alternation.
+static func fresh_hotseat_turn(main: Node) -> void:
+	main._hotseat_turn = null
+
+
+## The turn token as an online host's broadcast hands it over: `slot` is on turn.
+static func turn_token(main: Node, slot: int) -> void:
+	main._apply_turn_token(slot)
+
+
+## A player's Fire! at `target`, as the target pick runs it once the target is clicked.
+static func fire(main: Node, att: GameUnit, target: GameUnit) -> void:
+	await main._run_human_attack(att, target, false)
+
+
+## The tray's current roll as "count@target" (read in a `roll_finnished` handler:
+## the roll's own dice and threshold).
+static func tray_roll(main: Node) -> String:
+	return "%d@%d" % [int(main._dice_count), int(main._success_target)]
+
+
+## Close an open target pick (the Shoot / Auto verb window) without resolving it.
+static func end_targeting(main: Node) -> void:
+	main._solo_end_targeting()
+
+
 ## The autosave's lesson pause (no save prompt mid-test).
 static func lesson_paused(main: Node, on := true) -> void:
 	main._autosave_controller.set_lesson_paused(on)

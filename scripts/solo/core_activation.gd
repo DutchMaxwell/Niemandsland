@@ -2,12 +2,14 @@ class_name CoreActivation
 extends RefCounted
 ## One-core P3 step 19: the table's skeleton for core-resolved activations. Every door asks one of the three
 ## predicates first. Since the 0.3.16 release the flag is ON by default; NML_ONE_CORE_ACTIVATION=0 (or "off") is the
-## kill switch that restores the old table path.
+## kill switch, and it no longer restores the table path (the table no longer resolves volleys): it switches automated
+## shooting off - every AI volley is held with one line and every player shot becomes a free dice roll.
 
 static var _env := -1
 
 
-## The flag, read once (the BattleSim.spacing_enabled pattern): ON unless the kill switch says "0" or "off".
+## The flag, read once (the BattleSim.spacing_enabled pattern): ON unless the kill switch says "0" or "off" (which
+## holds every AI volley and turns every player shot into a free dice roll; the lifecycle and move path stay on the table).
 static func enabled() -> bool:
 	if _env < 0:
 		var raw := OS.get_environment("NML_ONE_CORE_ACTIVATION").to_lower()
@@ -27,9 +29,10 @@ static func engine_offered() -> bool:
 	return ClassDB.class_exists("NmlCore")
 
 
-## P4.D-43c: the hotseat switch, read once (the master flag's pattern). ON by default; `NML_ONE_CORE_HOTSEAT=0` (or
-## "off") is the way back: a local Automatic table with no AI seat then resolves its two human sides through the core
-## like a solo or an agreed online room. Manual rooms never enter the core door.
+## P4.D-43c: the hotseat switch, read once (the master flag's pattern). ON by default: a local Automatic table with no
+## AI seat resolves its two human sides through the core like a solo or an agreed online room. `NML_ONE_CORE_HOTSEAT=0`
+## (or "off") leaves its move path on the table, but a shot is then a free dice roll (the table volley resolver is gone).
+## Manual rooms never enter the core door.
 static var _hotseat_env := -1
 
 
@@ -107,7 +110,8 @@ static func has_statline(gu: GameUnit) -> bool:
 
 
 ## P4.D-13c: a unit with no statline cannot be shot at a core table. True = the shot must not happen; ONE battle-log line
-## says why. False when the core door is not on (kill switch, hotseat with its switch off): the table shoots as it always did.
+## says why. False when the core door is not on (kill switch, hotseat with its switch off): the caller's shot is a free
+## dice roll, not a table volley.
 static func refuses_statlineless(main, attacker: GameUnit, target: GameUnit) -> bool:
 	if not applies(main) or has_statline(target):
 		return false
@@ -2385,6 +2389,7 @@ static func _refresh_card(main) -> void:
 static func close_all(main) -> void:
 	for id in _sessions.keys():
 		close_session(main, id)
+	_resolved.clear()   # one-core-beats/human-door: a new round, no activation of it is resolved yet
 
 
 ## Step 68 (O16): an effect that adds, removes or re-hosts a unit (the Reinforcement sacrifice, Disembark, Unload) commits THAT
@@ -2429,6 +2434,7 @@ static func cancel(main, gu: GameUnit) -> void:
 		main._log_rule_event(int(line["category"]), str(line["text"]), false, str(line["detail"]))
 	reset_to_start(main, gu, "")
 	undo_journal(main, gu)
+	_resolved.erase(main._solo_combat_unit(gu).unit_id)   # one-core-beats/human-door: the cancelled activation is undone
 	close_session(main, gu.unit_id)
 
 
@@ -2667,6 +2673,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 	var r: Dictionary = await drive(main, int(s["handle"]), attacker, t, false, on_throw, false, Callable() if shots.is_empty() else beat)
 	if str(r["step"]) == "done":
 		last_target = target
+		_note_resolved(main, attacker)
 	elif str(r["step"]) == "refused" and int(r["index"]) < t.size() and auto:
 		auto_refused = str(r["reason"])   # the engine already ran the Auto verb, so its refused shot is the free roll, never a stuck activation
 		return false
@@ -2739,12 +2746,39 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 	var r: Dictionary = await drive(main, int(s["handle"]), attacker, t, false, Callable(), false, beat)
 	if str(r["step"]) == "done":
 		last_target = target_a
+		_note_resolved(main, attacker)
 	elif str(r["step"]) == "refused" and int(r["index"]) < t.size():
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
 		main._show_toast(str(r["reason"]))
 	else:
 		push_error("human_shoot_split: the core answered %s for %s's split" % [r, attacker.get_name()])
 	return true
+
+
+## one-core-beats/human-door: the combat units (a joined hero's beat belongs to its host) whose activation the core resolved
+## this round, unit_id -> round: its End or its shot answered `done`, so the core already ran the unit's pre-attack beats.
+## Round-keyed like main's `_solo_replied_ids`: the radial marker is a toggle, an un-mark and re-mark keeps the mark.
+static var _resolved: Dictionary = {}
+
+
+## Notes that the core resolved `gu`'s activation (the round mark, and its open session: unit_activated reads that one
+## after a round end inside the activation door already advanced the round).
+static func _note_resolved(main, gu: GameUnit) -> void:
+	_resolved[main._solo_combat_unit(gu).unit_id] = int(main.opr_army_manager.current_round)
+	if _sessions.has(gu.unit_id):
+		(_sessions[gu.unit_id] as Dictionary)["resolved"] = true
+
+
+## Whether the core resolved `gu`'s activation (see `_resolved`): the table must not run the beats the core ran.
+static func resolved_by_core(main, gu: GameUnit) -> bool:
+	if gu == null or main.opr_army_manager == null:
+		return false
+	var host: GameUnit = main._solo_combat_unit(gu)
+	for id in [gu.unit_id, host.unit_id]:
+		if _sessions.has(id) and bool((_sessions[id] as Dictionary).get("resolved", false)):
+			return true
+	var r: Variant = _resolved.get(host.unit_id)
+	return r != null and int(r) == int(main.opr_army_manager.current_round)
 
 
 ## Step 69: the units whose End is running through the core (unit_id -> true).
@@ -2775,6 +2809,7 @@ static func end(main, gu: GameUnit, on_throw: Callable = Callable()) -> bool:
 	var r: Dictionary = await drive(main, int(_sessions[gu.unit_id]["handle"]), gu, t, false, on_throw)
 	_ending.erase(gu.unit_id)
 	if str(r["step"]) == "done":
+		_note_resolved(main, gu)
 		return _sessions.has(gu.unit_id) and (_sessions[gu.unit_id] as Dictionary).has("fall_replace") and fall_lock(main, gu)
 	if str(r["step"]) == "refused" and int(r["index"]) < t.size():
 		main._log_rule_event(BattleLog.Category.MOVEMENT, str(r["reason"]))
@@ -3022,6 +3057,7 @@ static func reset_all(main) -> void:
 		main.save_manager.note_activation_end()   # P4.0-7 (D5): a reset (a load) ends the activation on the save side too
 	_announced.clear()
 	_ending.clear()   # step 69
+	_resolved.clear()   # one-core-beats/human-door
 	last_target = null
 	_fixes_due.clear()
 	_ended_round = -1   # step 52c
