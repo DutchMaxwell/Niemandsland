@@ -4,7 +4,7 @@ extends GdUnitTestSuite
 ## attack. The GDScript table resolver no longer runs for a player's shot (the Auto verbs' shot keeps it until the Auto-verb step).
 ## Real: the main scene, NmlCore, the human session ("Activate"), `_run_human_attack` (Fire!) and
 ## `_solo_split_commit` (the declared split's Fire!), the live deny slice.
-## Constructed: a 3-model rifle unit and a target carrying Grounded Protection (the shoot slice refuses it) 10" away (a second one 14" away for the split).
+## Constructed: a 3-model rifle unit and a target carrying Vengeance markers (the shoot slice refuses that state) 10" away (a second one 14" away for the split).
 ## RED (on main): the table resolves the volley - the tray rolls dice, no free-roll line.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
@@ -12,7 +12,7 @@ const ParityTable := preload("res://test/parity/parity_table.gd")
 const SIDE := {"quality": 3, "defense": 4, "tough": 1, "z_step_in": 1.5, "game_system": "gf",
 	"faction_folder": "custodian_brothers", "rules": []}
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 4, "count": 3, "rules": []}
-const REFUSED := "Grounded Protection"
+const REFUSED := "vengeance markers"
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -52,7 +52,8 @@ func _shooter() -> GameUnit:
 
 func _foe(unit_name: String, x_in: float) -> GameUnit:
 	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": unit_name, "models": 5, "x_in": x_in,
-		"faction_folder": "robot_legions", "rules": [REFUSED]}, true), {})
+		"faction_folder": "robot_legions", "rules": []}, true), {})
+	foe.unit_properties["vengeance_markers"] = 1
 	foe.is_activated = true   # no AI reply
 	return foe
 
@@ -88,7 +89,7 @@ func test_a_shot_the_core_refuses_is_a_free_roll_with_its_reason(timeout := 3000
 	var foe := _foe("Marked", 10.0)
 	assert_bool(_main.core_activation_start(att)).override_failure_message("no Start").is_true()
 	var r := await _run(func() -> void: await _main._run_human_attack(att, foe, false))
-	_assert_free_roll(r, att, [foe], "the target's " + REFUSED)
+	_assert_free_roll(r, att, [foe], REFUSED)
 
 
 ## The declared split's Fire! at two targets the core refuses: one free roll, then the activation completes once.
@@ -101,4 +102,4 @@ func test_a_split_the_core_refuses_is_a_free_roll(timeout := 300000,
 	assert_bool(_main.core_activation_start(att)).override_failure_message("no Start").is_true()
 	_main._solo_target_mode = {"unit": att, "split_first": a, "split_second": b, "split_b_names": ["Rifle"]}
 	var r := await _run(func() -> void: await _main._solo_split_commit())
-	_assert_free_roll(r, att, [a, b], "the target's " + REFUSED)
+	_assert_free_roll(r, att, [a, b], REFUSED)
