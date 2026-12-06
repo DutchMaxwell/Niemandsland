@@ -19,6 +19,21 @@ func solo_winner_is_ai() -> Variant:
 	return _main._solo_deploy_fsm.get("winner_is_ai")
 
 
+## Put the guided deployment into a given state (a running roll-off, or a finished deployment).
+func set_solo_fsm(fsm: Dictionary) -> void:
+	_main._solo_deploy_fsm = fsm
+
+
+## The mission the Solo panel's picker armed for this game ("" = Duel).
+func arm_mission(mission_id: String) -> void:
+	_main._solo_mission_id = mission_id
+
+
+## The solo toast's text while it shows ("" when hidden or never shown).
+func toast_text() -> String:
+	return _main._solo_toast.text if _main._solo_toast != null and _main._solo_toast.visible else ""
+
+
 ## The deployment strip's go-on button (null before the strip is first shown).
 func strip_button() -> Button:
 	return _main._solo_deploy_ui_btn1
