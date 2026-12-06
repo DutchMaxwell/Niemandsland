@@ -4633,24 +4633,6 @@ func _animate_unit_to_import(game_unit) -> void:
 
 
 ## ============================================================================
-## TTS Download Manager (shared by terrain spawn)
-## ============================================================================
-
-## Lazily-created download manager for TTS asset URLs (mesh/texture), shared by
-## spawn_tts_terrain. The full TTS save-file import path that also used it was
-## removed (cleanup wave 13).
-var _download_manager: TTSDownloadManager = null
-
-
-## Get or create the download manager.
-func _get_download_manager() -> TTSDownloadManager:
-	if _download_manager == null:
-		_download_manager = TTSDownloadManager.new()
-		add_child(_download_manager)
-	return _download_manager
-
-
-## ============================================================================
 ## Arrangement Functions (TTS-style formations)
 ## ============================================================================
 
@@ -5152,105 +5134,6 @@ func _duplicate_tts_object(original: Node3D) -> Node3D:
 		copy.add_to_group("tts_import")
 
 	return copy
-
-
-## ============================================================================
-## Terrain System
-## ============================================================================
-
-## Spawn terrain from TTS URLs at given spawn position
-## Returns the spawned terrain object
-func spawn_tts_terrain(mesh_url: String, diffuse_url: String, tts_scale: Vector3, spawn_pos: Vector3, terrain_name: String = "Terrain") -> Node3D:
-	if mesh_url.is_empty():
-		push_error("spawn_tts_terrain: No mesh URL provided")
-		return null
-
-	# Get or create download manager
-	var dm = _get_download_manager()
-
-	# Check if already cached
-	var mesh_path = dm.find_cached_file(mesh_url, true)
-	var texture_path = ""
-
-	if mesh_path.is_empty():
-		# Need to download
-		dm.queue_download(mesh_url, true)
-		if not diffuse_url.is_empty():
-			dm.queue_download(diffuse_url, false)
-
-		# Wait for downloads
-		dm.start_downloads()
-		await dm.all_downloads_completed
-
-		mesh_path = dm.find_cached_file(mesh_url, true)
-
-	if not diffuse_url.is_empty():
-		texture_path = dm.find_cached_file(diffuse_url, false)
-
-	if mesh_path.is_empty():
-		push_error("spawn_tts_terrain: Failed to download mesh")
-		return null
-
-	# Load the model (no base for terrain)
-	var model_scene = _load_obj_model(mesh_path, texture_path, false)
-	if not model_scene:
-		push_error("spawn_tts_terrain: Failed to load mesh")
-		return null
-
-	# Apply TTS scale (inches to meters, plus terrain's own scale)
-	var scale_factor = 0.0254  # TTS units to meters
-	var final_scale = tts_scale * scale_factor
-	model_scene.scale = final_scale
-
-	# Calculate bounds for collision BEFORE scaling was applied (raw mesh bounds)
-	# Then apply scale to the AABB
-	var raw_aabb = _calculate_aabb(model_scene)
-	# The AABB from _calculate_aabb doesn't include parent scale, so we need to apply it
-	var mesh_aabb = AABB(
-		raw_aabb.position * final_scale,
-		raw_aabb.size * final_scale
-	)
-
-	# Ensure minimum collision size for clickability
-	var min_size = 0.05  # 5cm minimum
-	mesh_aabb.size.x = max(mesh_aabb.size.x, min_size)
-	mesh_aabb.size.y = max(mesh_aabb.size.y, min_size)
-	mesh_aabb.size.z = max(mesh_aabb.size.z, min_size)
-
-	# Create wrapper
-	_object_counter += 1
-	var wrapper = StaticBody3D.new()
-	wrapper.name = "Terrain_%s_%d" % [terrain_name.replace(" ", "_"), _object_counter]
-	wrapper.set_meta("network_id", _object_counter + 40000)  # Terrain IDs start at 40000
-	wrapper.set_meta("tts_mesh_url", mesh_url)
-	wrapper.set_meta("tts_diffuse_url", diffuse_url)
-	wrapper.set_meta("terrain_name", terrain_name)
-	wrapper.add_to_group("selectable")
-	wrapper.add_to_group("tts_import")
-	wrapper.add_to_group("terrain_piece")
-
-	# Add model
-	wrapper.add_child(model_scene)
-
-	# Add collision
-	var collision = CollisionShape3D.new()
-	var shape = BoxShape3D.new()
-	shape.size = mesh_aabb.size
-	collision.shape = shape
-	collision.position = mesh_aabb.position + mesh_aabb.size / 2
-	wrapper.add_child(collision)
-
-	# Enable shadow casting for terrain
-	_enable_shadows_recursive(wrapper)
-
-	# Add script for selection
-	wrapper.set_script(preload("res://scripts/selectable_object.gd"))
-
-	# Add to scene
-	add_child(wrapper)
-	wrapper.global_position = spawn_pos
-
-	return wrapper
 
 
 ## ============================================================================
