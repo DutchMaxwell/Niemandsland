@@ -71,8 +71,9 @@ func test_without_a_saved_grade_the_game_plays_todays_albtraum(timeout := 120000
 func test_game_start_logs_albtraum_and_its_brain_once(timeout := 120000) -> void:
 	await _boot("")
 	var d := _seat_ai()
-	var want := "NACHTMAHR — Albtraum (Erlkönig)" if d.planner else "NACHTMAHR — Albtraum (decision tree%s)" % (
-		" — Erlkönig did not load")
+	var missing := SoloGrade.erlkoenig_missing(BattleSim.core_enabled(), _main.solo_controller.shipped_brain_ready())
+	var want := ("NACHTMAHR — Albtraum (core search — Erlkönig did not load)" if missing else "NACHTMAHR — Albtraum (Erlkönig)") \
+		if d.planner else "NACHTMAHR — Albtraum (decision tree — Erlkönig did not load)"
 	_main.opr_army_manager.start_game()
 	await E2EBoot.settle(get_tree())
 	assert_array(_grade_lines()).contains_exactly([want])

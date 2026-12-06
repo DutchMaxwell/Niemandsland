@@ -1,0 +1,191 @@
+extends GdUnitTestSuite
+## one-core-move MV-9b: the charge declaration gate (`charge_path_probe`, `charge_illegal_why`, `_act`, `player_intent`)
+## asks the rules core through `NmlCore.charge_reach` (`MoveRules::charge_reaches_contact`) and prints the core's band.
+##
+## RED on main: `NmlCore.charge_reach` is missing, and a stub core that disagrees with the table probe (refusing a clean
+## lane or accepting a wall-blocked lane) is ignored because `charge_path_probe` runs the GDScript corridor probe.
+
+const IN2M := 0.0254
+const FULL_HEIGHT_WALL := [[Vector2(0.18, -0.60), Vector2(0.18, 0.60)]]
+
+
+## Minimal stub core forwarding header/capture to the real core and answering `charge_reach` with a scripted verdict.
+class StubReachCore extends RefCounted:
+	var real: Object = ClassDB.instantiate("NmlCore")
+	var reaches := false
+	var band_in_used := 6.0
+	var asked := 0
+	var last_unit := ""
+	var last_target := ""
+	var last_band := -1.0
+	func set_repo_root(p: String) -> void: real.set_repo_root(p)
+	func set_seams(a: bool, b: bool) -> void: real.set_seams(a, b)
+	func set_game_header(h: Dictionary) -> bool: return real.set_game_header(h)
+	func set_terrain(t: Dictionary) -> bool: return real.set_terrain(t)
+	func statics_builds() -> int: return real.statics_builds()
+	func header_missing(k: PackedStringArray) -> PackedStringArray: return real.header_missing(k)
+	func add_header_profiles(p: Dictionary) -> int: return real.add_header_profiles(p)
+	func capture_plain(p: Dictionary) -> int: return real.capture_plain(p)
+	func release(h: int) -> void: real.release(h)
+	func last_error() -> String: return real.last_error()
+	func plan_unit_step(c: Dictionary, fast: bool, guard: int) -> Dictionary: return real.plan_unit_step(c, fast, guard)
+	func unit_move(h: int, unit: String, kind: int, dest: Vector3, target: String, band: float, fast: bool, guard: int,
+			epoch: int, player := false) -> Dictionary:
+		return real.unit_move(h, unit, kind, dest, target, band, fast, guard, epoch, player)
+	func charge_reach(_h: int, unit: String, target: String, band_in: float, _epoch: int) -> Dictionary:
+		asked += 1
+		last_unit = unit
+		last_target = target
+		last_band = band_in
+		if reaches:
+			return {"ok": true, "reaches": true, "band_in_used": band_in_used, "arc_in": 4.0,
+				"remaining_in": maxf(0.0, band_in_used - 4.0), "residual_in": 0.0, "failed_clauses": "", "reason": ""}
+		return {"ok": true, "reaches": false, "band_in_used": band_in_used, "arc_in": band_in_used,
+			"remaining_in": 0.0, "residual_in": 2.0, "failed_clauses": "residual_over_engage",
+			"reason": "executable corridor cannot reach base contact within %.1f\"" % band_in_used}
+
+
+func _unit(pid: int, unit_name: String, positions: Array) -> GameUnit:
+	var unit := GameUnit.new()
+	unit.unit_id = unit_name.to_lower().replace(" ", "_")
+	unit.unit_properties = {
+		"player_id": pid, "name": unit_name, "quality": 4, "defense": 4, "special_rules": [],
+		"base_is_oval": false, "base_width_mm": 32, "base_depth_mm": 32, "base_size_round": 32,
+	}
+	for p in positions:
+		var m := ModelInstance.new()
+		m.is_alive = true
+		m.wounds_current = 1
+		m.wounds_max = 1
+		m.unit = unit
+		var n := Node3D.new()
+		add_child(n)
+		n.global_position = p
+		m.node = n
+		unit.models.append(m)
+	var src := OPRApiClient.OPRUnit.new()
+	var ccw := OPRApiClient.OPRWeapon.new()
+	ccw.name = "CCW"
+	ccw.range_value = 0
+	ccw.attacks = 2
+	ccw.count = 1
+	src.weapons.append(ccw)
+	unit.source_type = "opr"
+	unit.source_data = src
+	return unit
+
+
+func _controller(units: Array, walls: Array = []) -> SoloController:
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	for u in units:
+		army.game_units[(u as GameUnit).unit_id] = u
+	army.current_round = 1
+	var solo: SoloController = auto_free(SoloController.new())
+	add_child(solo)
+	solo.setup(army, null, null, 1, 2)
+	if not walls.is_empty():
+		solo.walls_provider = func() -> Array: return walls
+	return solo
+
+
+func _board_state(x_target_in: float) -> Dictionary:
+	var prof := func(uid: String) -> Dictionary:
+		return {"unit_id": uid, "name": uid, "quality": 4, "defense": 4, "model_count": 1, "wounds_max": [1],
+			"base_shape": "round", "base_w_mm": 32, "base_d_mm": 32, "game_system": "gf", "special_rules": [], "weapons": []}
+	var units := {
+		"u0": {"player": 2, "positions": [[0.0, 0.0, 0.0]], "radii": [0.016], "alive": 1, "wounds": [1],
+			"activated": false, "attached": [], "attached_to": "", "dormant": false, "aircraft": false,
+			"charge_no_difficult": false, "charge_probe_r": 0.016, "profile": prof.call("u0")},
+		"u1": {"player": 1, "positions": [[x_target_in * IN2M, 0.0, 0.0]], "radii": [0.016], "alive": 1, "wounds": [1],
+			"activated": false, "attached": [], "attached_to": "", "dormant": false, "aircraft": false,
+			"charge_no_difficult": false, "charge_probe_r": 0.016, "profile": prof.call("u1")},
+	}
+	return {"units": units, "round": 1, "rounds_total": 4, "scoring": "end_of_round", "objectives": []}
+
+
+func _terrain(walls: Array = [], cells: Array = []) -> Dictionary:
+	return {"cells": cells, "sandbox": [], "walls": walls,
+		"cell_params": {"table_size_feet": [4.0, 4.0], "grid_rotation_degrees": 0.0,
+			"grid_size_inches": 3.0, "inches_to_meters": IN2M}}
+
+
+func test_core_charge_reach_door_judges_open_wall_and_difficult_corridors() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
+	assert_object(core).override_failure_message("NmlCore extension is not loaded").is_not_null()
+	assert_bool(core.has_method("charge_reach")).override_failure_message("NmlCore.charge_reach is missing").is_true()
+	var st := _board_state(8.0)
+	var profiles := {"u0": st["units"]["u0"]["profile"], "u1": st["units"]["u1"]["profile"]}
+	var epoch := AiActRecorder.rules_epoch
+	# 1) Clean open corridor: reaches within 12.0".
+	assert_bool(core.set_game_header({"profiles": profiles, "terrain": _terrain(), "knobs": {"rules_epoch": epoch}})).is_true()
+	var h: int = core.capture_plain(st)
+	var open_r: Dictionary = core.charge_reach(h, "u0", "u1", 12.0, epoch)
+	assert_bool(bool(open_r.get("ok", false))).is_true()
+	assert_bool(bool(open_r.get("reaches", false))).is_true()
+	assert_float(float(open_r.get("band_in_used", -1.0))).is_equal_approx(12.0, 0.01)
+	# Bad arguments fail cleanly.
+	assert_bool(bool((core.charge_reach(h, "nobody", "u1", 12.0, epoch) as Dictionary).get("ok", true))).is_false()
+	assert_bool(bool((core.charge_reach(h, "u0", "nobody", 12.0, epoch) as Dictionary).get("ok", true))).is_false()
+	assert_bool(bool((core.charge_reach(h, "u0", "u1", -1.0, epoch) as Dictionary).get("ok", true))).is_false()
+	core.release(h)
+	# 2) Full-height wall blocking the corridor: refused.
+	assert_bool(core.set_terrain(_terrain([[[0.10, -0.60], [0.10, 0.60]]]))).is_true()
+	h = core.capture_plain(st)
+	var wall_r: Dictionary = core.charge_reach(h, "u0", "u1", 12.0, epoch)
+	core.release(h)
+	assert_bool(bool(wall_r.get("ok", false))).is_true()
+	assert_bool(bool(wall_r.get("reaches", true))).is_false()
+	assert_float(float(wall_r.get("band_in_used", -1.0))).is_equal_approx(12.0, 0.01)
+	assert_str(str(wall_r.get("failed_clauses", ""))).is_not_empty()
+	# 3) Difficult ground across the whole board: capped at 6.0", cannot reach 8" target.
+	var forest_cells: Array = []
+	for gx in 24:
+		for gz in 24:
+			forest_cells.append([gx, gz, TerrainRules.TerrainType.FOREST])
+	assert_bool(core.set_terrain(_terrain([], forest_cells))).is_true()
+	h = core.capture_plain(st)
+	var diff_r: Dictionary = core.charge_reach(h, "u0", "u1", 12.0, epoch)
+	core.release(h)
+	assert_bool(bool(diff_r.get("ok", false))).is_true()
+	assert_bool(bool(diff_r.get("reaches", true))).is_false()
+	assert_float(float(diff_r.get("band_in_used", -1.0))).is_equal_approx(6.0, 0.01)
+
+
+func test_charge_gate_follows_core_over_table_in_both_directions() -> void:
+	# Direction A: clean 4" lane (table probe would accept) where the core refuses with band 6.0".
+	var attacker := _unit(2, "Raiders", [Vector3.ZERO])
+	var target := _unit(1, "Guards", [Vector3(4.0 * IN2M, 0, 0)])
+	var solo := _controller([attacker, target])
+	var stub := StubReachCore.new()
+	stub.reaches = false
+	stub.band_in_used = 6.0
+	solo._core_node = stub
+	var probe := solo.charge_path_probe(attacker, target, 12.0)
+	assert_int(stub.asked).override_failure_message("charge_path_probe never asked NmlCore.charge_reach").is_greater(0)
+	assert_bool(bool(probe.get("reachable", true))).is_false()
+	assert_float(float(probe.get("effective_band_in", -1.0))).is_equal_approx(6.0, 0.01)
+	assert_str(solo.charge_illegal_why(attacker, target, 12.0)).contains("6.0\"")
+	var pi := solo.player_intent(attacker, AiDecision.Action.CHARGE, target)
+	assert_str(str(pi.get("refused", ""))).contains("6.0\"")
+	var report := solo._act(attacker)
+	assert_int(int(report.get("action", -1))).is_not_equal(AiDecision.Action.CHARGE)
+	var notes := "\n".join((report.get("rule_notes", []) as Array).map(func(n: Variant) -> String:
+		return str((n as Dictionary).get("text", n)) if n is Dictionary else str(n)))
+	assert_str(notes).contains("6.0\"")
+	var corr := solo.decision_log.filter(func(r: Dictionary) -> bool:
+		return str(r.get("rule", "")).begins_with("#183 charge declaration"))
+	assert_int(corr.size()).is_equal(1)
+	assert_float(float((corr[0]["data"] as Dictionary).get("effective_band_in", -1.0))).is_equal_approx(6.0, 0.01)
+
+	# Direction B: wall-blocked lane (table probe would refuse) where the core accepts.
+	var att2 := _unit(2, "Breachers", [Vector3.ZERO])
+	var tgt2 := _unit(1, "Defenders", [Vector3(0.28, 0, 0)])
+	var solo2 := _controller([att2, tgt2], FULL_HEIGHT_WALL)
+	var stub2 := StubReachCore.new()
+	stub2.reaches = true
+	stub2.band_in_used = 12.0
+	solo2._core_node = stub2
+	var probe2 := solo2.charge_path_probe(att2, tgt2, 12.0)
+	assert_int(stub2.asked).override_failure_message("charge_path_probe never asked NmlCore.charge_reach").is_greater(0)
+	assert_bool(bool(probe2.get("reachable", false))).is_true()
+	assert_str(solo2.charge_illegal_why(att2, tgt2, 12.0)).is_empty()

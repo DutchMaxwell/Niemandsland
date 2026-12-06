@@ -31,9 +31,9 @@ static func display_name(grade: String) -> String:
 	return str(NAMES.get(grade, grade))
 
 
-## The picker's one line per grade; Albtraum says honestly when Erlkönig did not load (Q6), on any OS.
+## The picker's one line per grade; Albtraum says honestly when Erlkönig's brain did not load (one-core-move MV-7).
 static func description(grade: String, erlkoenig_missing: bool) -> String:
-	return "Erlkönig did not load; plays the decision tree" if erlkoenig_missing and grade == "albtraum" else str(DESCRIPTIONS.get(grade, ""))
+	return "Erlkönig did not load; plays the core search" if erlkoenig_missing and grade == "albtraum" else str(DESCRIPTIONS.get(grade, ""))
 
 
 ## Solo, or the host of a co-op room: the AI runs there, so only there is the grade picked.
@@ -41,12 +41,12 @@ static func picker_visible(multiplayer_active: bool, is_host: bool) -> bool:
 	return not multiplayer_active or is_host
 
 
-## True when Albtraum would fall back to the decision tree: the core or the shipped brain is not up.
+## True when Albtraum's packed Erlkönig brain did not load (plays the core search's hand leaf while the core is up).
 static func erlkoenig_missing(core_up: bool, brain_up: bool) -> bool:
-	return SoloDifficulty.preset_for_nachtmahr(core_up, brain_up) != "planner_v0"
+	return not (core_up and brain_up)
 
 
-## Albtraum starts from "nachtmahr", the pre-ladder pin main resolves to Erlkönig or the tree ceiling.
+## Albtraum starts from "nachtmahr", the pre-ladder pin main resolves to Erlkönig or the core search's hand leaf.
 static func base_preset(grade: String) -> String:
 	var g := sanitize(grade)
 	return "nachtmahr" if g == "albtraum" else g
@@ -62,7 +62,8 @@ static func preset_for(grade: String, core_up: bool, brain_up: bool) -> String:
 static func start_line(brain: Dictionary, erlkoenig_missing: bool) -> String:
 	var id := str(brain.get("id", ""))
 	if str(brain.get("engine", "")) == "erlkoenig":
-		return "NACHTMAHR — Albtraum (Erlkönig)"
+		return "NACHTMAHR — Albtraum (core search — Erlkönig did not load)" if id == "hand" or erlkoenig_missing \
+			else "NACHTMAHR — Albtraum (Erlkönig)"
 	if id == "nachtmahr":
 		return "NACHTMAHR — Albtraum (decision tree%s)" % (" — Erlkönig did not load" if erlkoenig_missing else "")
 	return "NACHTMAHR — %s (decision tree)" % display_name(id) if selectable(id) else ""

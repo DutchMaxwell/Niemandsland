@@ -39,3 +39,12 @@ battle-log line SHALL name the core's reason; the table SHALL NOT decide the act
 #### Scenario: The core search declines
 - **WHEN** the rules core's search declines a unit's activation at Albtraum
 - **THEN** the unit holds and the battle log names the reason
+
+### Requirement: Albtraum plays the core search whenever the rules core is up
+At the Albtraum grade, NACHTMAHR SHALL run the rules core's search (`planner_v0`) whenever the rules core is up, using
+the packed brain when loaded and the core's hand leaf when the brain is absent. The grade picker and game-start line
+SHALL name the core search rather than the decision tree when the packed brain did not load.
+
+#### Scenario: Albtraum starts without its packed brain
+- **WHEN** a player starts a solo game at Albtraum with the rules core up and no packed brain loaded
+- **THEN** NACHTMAHR resolves to `planner_v0` (core search with the hand leaf) and the picker line says it plays the core search
