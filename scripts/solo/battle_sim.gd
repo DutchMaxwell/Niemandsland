@@ -2360,7 +2360,7 @@ static func state_to_plain(state: Dictionary, with_profile := true) -> Dictionar
 	for o in state.get("objectives", []):
 		obj.append({"pos": _plain_vec3((o as Dictionary)["pos"]), "owner": (o as Dictionary)["owner"]})
 	out["objectives"] = obj
-	for k in ["vp", "vp_flavour", "vp_memo", "markers_meta", "destroy_seq"]:
+	for k in ["vp", "vp_flavour", "vp_memo", "markers_meta", "destroy_seq", "attacker"]:
 		if state.has(k):
 			out[k] = state[k]
 	# The round's cast-attempt log, only when non-empty (the Rust plain_of's rule, io.rs
@@ -2429,7 +2429,7 @@ static func state_from_plain(plain: Dictionary, army: OPRArmyManager) -> Diction
 		obj.append({"pos": _vec3_of((o as Dictionary).get("pos", [])),
 			"owner": int((o as Dictionary).get("owner", 0))})
 	out["objectives"] = obj
-	for k in ["vp", "vp_flavour", "vp_memo", "markers_meta", "destroy_seq"]:
+	for k in ["vp", "vp_flavour", "vp_memo", "markers_meta", "destroy_seq", "attacker"]:
 		if plain.has(k):
 			out[k] = plain[k]
 	return out
