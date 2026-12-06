@@ -507,13 +507,12 @@ func test_map_layout_round_trip_via_json() -> void:
 
 func test_restore_markers_calls_without_crash() -> void:
 	# Verify _restore_markers_after_load doesn't crash when references are null
-	var save_manager = SaveManager.new()
+	var save_manager: SaveManager = auto_free(SaveManager.new())
 	add_child(save_manager)
 
 	# Should not crash with null radial_menu_controller
+	assert_object(save_manager.radial_menu_controller).is_null()
 	save_manager._restore_markers_after_load()
-
-	save_manager.queue_free()
 
 
 # ===== Test Helpers =====

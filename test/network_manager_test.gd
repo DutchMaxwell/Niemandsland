@@ -144,11 +144,13 @@ func test_broadcast_peer_busy_records_local_flag_offline() -> void:
 
 func test_broadcast_dice_composition_offline_is_safe() -> void:
 	var nm := _make_manager()
+	assert_bool(nm.is_multiplayer_active()).is_false()   # the offline branch is the one under test
 	nm.broadcast_dice_composition(6, [1, 0, 2, 0, 0, 0])  # offline: must not crash
 
 
 func test_broadcast_dice_color_tag_offline_is_safe() -> void:
 	var nm := _make_manager()
+	assert_bool(nm.is_multiplayer_active()).is_false()   # the offline branch is the one under test
 	nm.broadcast_dice_color_tag(2, 3)  # offline: must not crash
 
 

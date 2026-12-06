@@ -15,8 +15,6 @@ func test_surface_mask_tracks_authored_paths_and_clears() -> void:
 
 func test_surface_work_is_bounded_on_large_user_layouts() -> void:
 	var paths: TablePaths = auto_free(TablePaths.new())
-	if not paths.has_method("surface_segments"):
-		return
 	var line := []
 	for i in 100:
 		line.append([i,0])

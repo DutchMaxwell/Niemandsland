@@ -18,10 +18,13 @@ func test_every_town_set_has_a_contract_and_the_contract_keeps_one_scale() -> vo
 			assert_float(c["feature_in"]).override_failure_message("%s: feature %.2f in" % [name, c["feature_in"]]).is_greater_equal(BoardgenTheme.TOWN_FEATURE_MIN_IN)
 
 
-func test_the_staged_library_keeps_the_contract() -> void:
+func test_the_staged_library_keeps_the_contract(
+		do_skip := OS.get_environment(DEV_LIB_ENV).is_empty(),
+		skip_reason := "NML_RUINTOWN_DEV_LIB is unset: no staged library on this machine (machine-local; CI checks the contract itself above)") -> void:
 	var dir := OS.get_environment(DEV_LIB_ENV)
-	if dir == "" or not FileAccess.file_exists(dir.path_join("manifest.json")):
-		return   # no staged library on this machine
+	assert_bool(FileAccess.file_exists(dir.path_join("manifest.json"))).override_failure_message("%s=%s has no manifest.json" % [DEV_LIB_ENV, dir]).is_true()
+	if is_failure():
+		return
 	var sets: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(dir.path_join("manifest.json")))["sets"]
 	var total := 0
 	for name: String in sets:
