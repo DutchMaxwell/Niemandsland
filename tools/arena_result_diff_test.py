@@ -15,8 +15,6 @@ import json
 import os
 import sys
 
-import pytest
-
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _SPEC = importlib.util.spec_from_file_location(
     "arena_result_diff", os.path.join(_HERE, "arena_result_diff.py")

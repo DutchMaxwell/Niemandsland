@@ -16,7 +16,6 @@ census but a literal-only leg is refused.
 Run:  python3 -m pytest tools/test_epoch_gate_check.py
 """
 
-import importlib.util
 import os
 import subprocess
 import sys

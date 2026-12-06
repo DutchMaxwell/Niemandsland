@@ -11,7 +11,6 @@ rejects a weight line for a deleted suite; --keep-missing turns that off. Output
 existing file: sorted keys, one decimal, minimum 0.1.
 """
 import argparse
-import json
 import os
 import re
 import statistics

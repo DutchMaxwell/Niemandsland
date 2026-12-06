@@ -113,7 +113,7 @@ def main(argv):
     files = subprocess.run(["git", "ls-files"], capture_output=True, text=True, check=True).stdout.split("\n")[:-1]
     if argv[:1] == ["--check"]:
         errors = [e for cls in CLASSES for e in check(root, files, cls)]
-        print("\n".join(errors) or f"path classes isolated: " + ", ".join(f"{c} ({len(suites(root, files, c))} suites)" for c in CLASSES))
+        print("\n".join(errors) or "path classes isolated: " + ", ".join(f"{c} ({len(suites(root, files, c))} suites)" for c in CLASSES))
         return 1 if errors else 0
     if argv[:1] == ["--suites"]:
         print("\n".join(suites(root, files, argv[1])))
