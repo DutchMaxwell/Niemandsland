@@ -1093,6 +1093,35 @@ impl NmlCore {
         nml_core::rules::book(&system.to_string()).chain_in_at(u32::try_from(rules_epoch).unwrap_or(0))
     }
 
+    /// A mission's distance gates for a unit a player placed (`deployment::gate_break`). `query_json`: `{"unit": [base...],
+    /// "enemies": [base...], "friends": [base...], "markers": [[x_m, z_m]...], "gates": {"min_from_enemy_in",
+    /// "min_from_marker_in", "max_from_friend_in"}}`, a base `[x_m, z_m, radius_m]`. Returns `{"kind": "" | "enemy" |
+    /// "marker" | "friend", "limit_in"}`.
+    #[func]
+    fn deploy_gate_break(&self, query_json: GString) -> VarDictionary {
+        use nml_core::deployment::{GateBreak, Occupied};
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let num = |v: &serde_json::Value, i: usize| v.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0);
+        let list = |k: &str| q[k].as_array().cloned().unwrap_or_default();
+        let bases = |k: &str| -> Vec<Occupied> {
+            list(k).iter().map(|b| Occupied { pos: (num(b, 0), num(b, 1)), radius: num(b, 2) }).collect()
+        };
+        let markers: Vec<(f64, f64)> = list("markers").iter().map(|p| (num(p, 0), num(p, 1))).collect();
+        let gate = |k: &str| q["gates"][k].as_f64().unwrap_or(0.0);
+        let found = nml_core::deployment::gate_break(&bases("unit"), gate("min_from_enemy_in"), gate("min_from_marker_in"),
+            gate("max_from_friend_in"), &bases("enemies"), &markers, &bases("friends"));
+        let (kind, limit_in) = match found {
+            None => ("", 0.0),
+            Some(GateBreak::FromEnemy(v)) => ("enemy", v),
+            Some(GateBreak::FromMarker(v)) => ("marker", v),
+            Some(GateBreak::FromFriend(v)) => ("friend", v),
+        };
+        let mut d = VarDictionary::new();
+        d.set("kind", kind);
+        d.set("limit_in", limit_in);
+        d
+    }
+
     /// The core's reserve arrival layout at `spot` (`deployment::place_arrived_models` on the footprint `arrive_one` checks,
     /// `deploy_footprint_offsets(n, base_r, false)`), in metres: the table's parity test lands the same unit beside it.
     #[func]
