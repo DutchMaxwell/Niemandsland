@@ -25,10 +25,8 @@ const BLOCKERS: Array[Dictionary] = [
 	{"name": "parity_table_melee.gd drives the melee resolver", "retire": "P4.D-49", "file": PARITY_MELEE, "header": "",
 		"needles": ["main._run_ai_melee("]},
 	# PLAN H (H-4): the facts the table-remains plan retires.
-	{"name": "the AI body runs the pre-attack beats itself (Breath Attack before the volley)", "retire": "P4.D-41 / H-5..H-9", "file": MAIN,
-		"header": "func _solo_activate_one_ai_body(", "needles": ["await _solo_apply_breath_attack(unit)"]},
-	{"name": "human_shoot hands an Auto verb's volley back to the table", "retire": "P4.D-43 / H-32", "file": ACTIVATION,
-		"header": "static func human_shoot(", "needles": ["if auto:"]},
+	{"name": "the table's Mend/Breath beats run only as the core's fallback (the else branch of the beats guard)", "retire": "P4.D-41 / H-5..H-9", "file": MAIN,
+		"header": "func _solo_activate_one_ai_body(", "needles": ["else:\n\t\tawait _solo_apply_mend(unit)\n\t\tawait _solo_apply_breath_attack(unit)"]},
 	{"name": "hotseat Automatic is ON by default and NML_ONE_CORE_HOTSEAT=0 is the way back", "retire": "P4.D-43c / H-31", "file": ACTIVATION,
 		"header": "static func hotseat_enabled() -> bool:", "needles": ["_hotseat_env = 0 if (raw == \"0\" or raw == \"off\") else 1"]},
 	{"name": "the AI door takes a Rush only for a move-through bearer or a caster", "retire": "P4.D-41 / H-23", "file": ACTIVATION,
@@ -96,7 +94,7 @@ func test_every_deletion_blocker_still_holds() -> void:
 
 
 func test_the_list_is_not_empty_and_names_a_step_per_row() -> void:
-	assert_int(BLOCKERS.size()).is_greater_equal(8)
+	assert_int(BLOCKERS.size()).is_greater_equal(7)
 	for b in BLOCKERS:
 		var step := String(b["retire"])   # a door-first plan step, or a task of an OpenSpec change of the one core
 		assert_bool(step.contains("P4.D-") or step.begins_with("one-core-")).override_failure_message(
@@ -162,6 +160,21 @@ func test_the_human_door_reads_the_live_slice() -> void:
 	for b in BLOCKERS:
 		assert_str(String(b["name"])).override_failure_message("the retired row is still in BLOCKERS").is_not_equal(
 			"the human door reads the allow file, not the live slice")
+
+
+## P4.D-43 / H-32 retired the row "human_shoot hands an Auto verb's volley back to the table": `if auto:` now guards the
+## core's placement of the Auto move (`place`), and the shot itself goes through the core (the next test guards that no
+## table resolver is called). RED: drop the `place` from the `if auto:` branch, or put a table volley back into it.
+func test_the_auto_verbs_shot_goes_through_the_core() -> void:
+	var body := _span(_source(ACTIVATION), "static func human_shoot(")
+	assert_str(body).override_failure_message("human_shoot not found").is_not_empty()
+	assert_bool(body.contains("if auto:\n\t\tvar p := place(main, attacker, mode, {})")).override_failure_message(
+		"the Auto branch no longer places its move through the core").is_true()
+	assert_bool(body.contains("_run_human_shooting(")).override_failure_message(
+		"human_shoot calls the table volley resolver again").is_false()
+	for b in BLOCKERS:
+		assert_str(String(b["name"])).override_failure_message("the retired row is still in BLOCKERS").is_not_equal(
+			"human_shoot hands an Auto verb's volley back to the table")
 
 
 ## The table resolvers have no production caller left: the AI volley and move-through strike the core refuses are HELD with a
