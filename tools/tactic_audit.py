@@ -2,7 +2,7 @@
 """KI-Schmiede — tactic audit over arena selfplay captures (NML-209, D1-D7 + D9 off-board).
 
 Reads capture dirs (decisions.json + battlelog.txt) and scores every game with the named
-tactical-failure detectors from ~/Niemandsland_KI_Schmiede_Plan.md. The detectors are the
+tactical-failure detectors in audit() (a comment above each one names the failure it counts). The detectors are the
 DAUER-MESSLATTE: every AI change must not worsen any detector on the fixed seed batch.
 
 Usage:  python3 tools/tactic_audit.py <capture_dir> [<capture_dir> ...]

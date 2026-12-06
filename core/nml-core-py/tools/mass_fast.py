@@ -1,6 +1,6 @@
 """The planner-lane training corpus, on the fast trainer (NML-1073 GATE Q).
 
-Reproduces `farm/mass_wave_template.sh` (private fleet script; formula copied
+Reproduces the old fleet wave script (never public; its formula is copied
 here verbatim) with `python/selfplay.py` in the loop instead of a headless
 Godot process per game. That script drove the OLD training corpus:
 
@@ -71,7 +71,7 @@ DEFAULT_BANK = Path(os.path.expanduser("~/selfplay_out/terrain_bank"))
 
 def derive_pairing(seed: int, sizes: list[int] = DEFAULT_SIZES) -> tuple[str, str, int]:
     """`(fa, fb, sz)` for `seed`, the SAME arithmetic
-    `farm/mass_wave_template.sh` uses: `fa=F[s%6]`, `fb=F[(s/6)%6]`,
+    the old fleet wave script used: `fa=F[s%6]`, `fb=F[(s/6)%6]`,
     `sz=S[(s/36)%3]` (bash integer division == `//`). `sizes` generalises the
     modulus to `len(sizes)` so a caller may pass a different size list; the
     default (3 sizes) reproduces the old corpus's `%3` bit for bit."""

@@ -20,7 +20,7 @@
 #   DRY_RUN=0 SMOKE=1 farm/eb_runner.sh     # laptop smoke, at most 10 games
 #
 # Env: OUT, PAIRS, N_BLOCKS, SEED_LO, SEED_HI, WORKERS, DRY_RUN, SMOKE, CKPT2,
-#      BAR, SITE, NETLAB_DIR, BLOCK_SD, EUR_PER_BOX_HOUR, PY.
+#      BAR, SITE, SHA_FILE (default: SHA next to SITE), NETLAB_DIR, BLOCK_SD, EUR_PER_BOX_HOUR, PY.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -35,8 +35,8 @@ WORKERS="${WORKERS:-4}"
 DRY_RUN="${DRY_RUN:-1}"
 SMOKE="${SMOKE:-0}"
 BAR="${BAR:-5.0}"
-SITE="${SITE:-$HOME/.cache/nml-main/site}"
-SHA_FILE="$HOME/.cache/nml-main/SHA"
+SITE="${SITE:?set SITE (the built nml_core site dir)}"
+SHA_FILE="${SHA_FILE:-$(dirname "$SITE")/SHA}"
 PIN_FILE="${NML_YARDSTICK_SHA_FILE:?set NML_YARDSTICK_SHA_FILE}"
 NETLAB_DIR="${NETLAB_DIR:?set NETLAB_DIR}"
 PY="${PY:-$HOME/venvs/netlab-fixed/bin/python}"

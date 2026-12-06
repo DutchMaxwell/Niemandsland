@@ -19,7 +19,7 @@ resolved by (game_system, faction, name) with a fallback to
 154 of 383 cross-system rule names diverge (skirmish/variant rewrites).
 
 Usage:
-    python3 tools/rules_mechanics_export.py                 # default registry path
+    python3 tools/rules_mechanics_export.py                 # registry from $RULES_REGISTRY
     python3 tools/rules_mechanics_export.py --registry PATH # explicit registry
     python3 tools/rules_mechanics_export.py --check         # verify outputs are current
 """
@@ -657,8 +657,8 @@ WAVE5_DECISION_TOKENS = sorted(set(WAVE5_PRIMITIVES.values()))
 
 
 def default_registry_path() -> str:
-    # Never a hardcoded user directory — resolved from $HOME at runtime.
-    return os.path.join(os.path.expanduser("~"), "openTTS-rules", "rules")
+    # The registry is a private local checkout (it holds OPR text), so there is no public default path.
+    return os.environ.get("RULES_REGISTRY", "")
 
 
 def load_json(path: str):
@@ -829,7 +829,7 @@ def build_system_map(registry: str, system: str, sibling_maps: dict | None = Non
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--registry", default=default_registry_path(),
-                        help="path to the local rules registry (default: ~/openTTS-rules/rules)")
+                        help="path to the local rules registry (default: $RULES_REGISTRY)")
     parser.add_argument("--out", default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "solo"),
                         help="output directory (default: <repo>/assets/solo)")
     parser.add_argument("--check", action="store_true",
@@ -837,7 +837,8 @@ def main() -> int:
     args = parser.parse_args()
 
     if not os.path.isdir(args.registry):
-        print("registry not found: %s (this generator needs the maintainer's local registry)" % args.registry)
+        print("registry not found: %r (pass --registry PATH or set RULES_REGISTRY;"
+              " this generator needs the maintainer's local registry)" % args.registry)
         return 2
 
     os.makedirs(args.out, exist_ok=True)
