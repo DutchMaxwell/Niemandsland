@@ -25,9 +25,9 @@ static func army_ref() -> OPRArmyManager:
 ## gets "<X> (aura)" once. Returns one battle-log line per aura. `core` is for the tests; null builds one when needed.
 static func at_battle_start(army: OPRArmyManager, core: Object = null) -> Array[String]:
 	var lines: Array[String] = []
-	if core == null and ClassDB.class_exists("NmlCore"):
+	if core == null:
 		core = ClassDB.instantiate("NmlCore")
-	if core == null or army == null:
+	if army == null:
 		return lines
 	_army = weakref(army)
 	_said.clear()
