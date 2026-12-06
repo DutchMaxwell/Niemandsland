@@ -3266,6 +3266,7 @@ pub(crate) fn teleport_beat(
         }
     }
     next.teleport_used[si] = true;
+    next.beat_teleported = Some(si);
     if let Some(shot) = shot {
         shot.log.push(format!(
             "{}: {} repositions within {:.0}\" — landing centroid ({:.2}, {:.2}) m",
@@ -11967,6 +11968,7 @@ fn resolve_with(
     next.teleport_used[si] = false;
     next.cast_buffs.clear(); // CAST-O7: a board that already ran an activation carries no ledger into this one
     next.beat_buffs.clear(); // pre-attack beat ledger is per activation, same lifecycle as cast_buffs
+    next.beat_teleported = None;
     next.casualty_f32 = rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH);
     sc.rules_epoch = seams.rules_epoch; // wave-3 mark consumers read it off Scratch
 

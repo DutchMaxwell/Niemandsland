@@ -1232,7 +1232,7 @@ pub struct UnitDelta {
     /// Pre-attack beat buff / debuff records this activation placed (`record_buff`, `push_precision_target`) and left standing
     /// on this unit at the end of the activation. The door lands them by count difference (`CoreActivation._land_beat_buffs`).
     pub beat_buffs_left: Vec<BeatBuff>,
-    /// Whether this activation executed a Teleport / Ethereal reposition on this unit (`State::teleport_used`).
+    /// Whether this activation executed a Teleport / Ethereal reposition on this unit (`State::beat_teleported`).
     pub teleport_used: bool,
 }
 
@@ -1370,6 +1370,7 @@ pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
         let stamps_changed = stamps_of(before, u) != stamps_of(after, u);
         let pools_changed = pools_of(before, u) != pools_of(after, u);
         let beat_buffs_left = beat_buffs_left_of(after, u);
+        let teleport_used = after.beat_teleported == Some(u);
         if b != a || before.alive[u] != after.alive[u] || before.shaken[u] != after.shaken[u] || moved
             || before.fatigued[u] != after.fatigued[u] || before.casts[u] != after.casts[u]
             || stamps_changed || pools_changed
@@ -1382,7 +1383,7 @@ pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
             || before.piercing_tag_used[u] != after.piercing_tag_used[u]
             || before.piercing_tag_persistent[u] != after.piercing_tag_persistent[u]
             || before.surprise_attack_used[u] != after.surprise_attack_used[u]
-            || before.teleport_used[u] != after.teleport_used[u]
+            || teleport_used
             || before.buffs[u] != after.buffs[u]
             || cast_spent_of(after, u).next().is_some()
             || cast_gained_of(after, u).next().is_some()
@@ -1413,7 +1414,7 @@ pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
                 buffs_gained: cast_gained_of(after, u).map(|r| r.name.to_string()).collect(),
                 marks_left: marks_left(&before.buffs[u], after, u),
                 beat_buffs_left,
-                teleport_used: !before.teleport_used[u] && after.teleport_used[u],
+                teleport_used,
             });
         }
     }

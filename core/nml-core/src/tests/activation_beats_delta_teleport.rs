@@ -204,3 +204,36 @@ fn intent_teleport_moves_joined_chain_emits_line_and_refuses_building() {
     let b_delta = delta_of(&prior, &shot_after);
     assert!(b_delta.iter().all(|d| d.key != "b" || !d.teleport_used), "non-acting unit keeps prior latch without firing delta teleport_used: {b_delta:?}");
 }
+
+#[test]
+fn repeat_round_teleport_reports_delta_teleport_used_even_when_prior_latch_was_true() {
+    let i = crate::IN2M;
+    let (mut st, statics) = beat_scene("gf", "daemons_of_change", &["Teleport"], 1);
+    // Simulate round 2+: prior round left teleport_used[0] == true on the captured board before activation start.
+    st.teleport_used[0] = true;
+    let to = [2.0 * i, 0.5 * i];
+    let intent = Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: false, teleport: Some(to) };
+    let (after, _, _) = run_done(&statics, &st, &Terrain::default(), vec![Input::Begin, intent]);
+    assert!(after.teleport_used[0], "repeat-round teleport sets the latch");
+    let delta = delta_of(&st, &after);
+    let host_delta = delta.iter().find(|d| d.key == "a").expect("host delta");
+    assert!(host_delta.teleport_used, "repeat-round teleport must report teleport_used=true even when before.teleport_used was true");
+    let mut stripped = after.clone();
+    stripped.beat_teleported = None;
+    assert_eq!(crate::io::plain_of(&after), crate::io::plain_of(&stripped), "plain_of ignores beat_teleported");
+
+    // Zero-displacement repeat-round teleport still emits a delta row with teleport_used=true via the guard.
+    let same = [st.positions[0][0][0], st.positions[0][0][2]];
+    let same_intent = Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: false, teleport: Some(same) };
+    let (same_after, _, _) = run_done(&statics, &st, &Terrain::default(), vec![Input::Begin, same_intent]);
+    let same_delta = delta_of(&st, &same_after);
+    let same_host = same_delta.iter().find(|d| d.key == "a").expect("zero-shift repeat teleport must still emit a delta row");
+    assert!(same_host.teleport_used, "zero-shift repeat teleport reports teleport_used=true");
+
+    // Negative control: prior latch true, next round HOLD without teleporting must not report teleport_used=true or a spurious row.
+    let hold_no_tp = Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, teleport: None };
+    let (hold_after, _, _) = run_done(&statics, &st, &Terrain::default(), vec![Input::Begin, hold_no_tp]);
+    assert!(!hold_after.teleport_used[0], "activation start clears stale latch");
+    let hold_delta = delta_of(&st, &hold_after);
+    assert!(hold_delta.iter().all(|d| d.key != "a"), "clearing stale latch without teleporting emits no spurious row: {hold_delta:?}");
+}

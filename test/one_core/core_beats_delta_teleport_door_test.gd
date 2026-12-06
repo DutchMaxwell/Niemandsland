@@ -242,3 +242,42 @@ func test_malformed_intent_teleport_is_refused() -> void:
 	core.release(h)
 	Harness._free_units(_main, [att, foe])
 	await _main.get_tree().process_frame
+
+
+func test_repeat_round_teleport_restamps_activation_serial_and_target_when_prior_latch_is_true() -> void:
+	# Multi-round regression: on round 2+, `teleport_used_this_activation` is still true at `CoreActivation.capture`
+	# (cleared only later by `_solo_plan_teleport`). The core must still report `delta.teleport_used = true` so
+	# `_land_teleport` updates `teleport_used_this_activation`, `teleport_activation`, and `teleport_to`.
+	CoreActivation._env = 1
+	CoreActivation.beats_to_core = true
+	var prev_terrain: Callable = _main.solo_controller.terrain_type_at
+	_main.solo_controller.terrain_type_at = func(p: Vector3) -> int:
+		return TerrainRules.TerrainType.RUINS if (p.x >= -6.0 * IN2M and p.x <= 0.0) else TerrainRules.TerrainType.NONE
+	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": "gf", "faction_folder": "daemons_of_change"}
+	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 5, "x_in": -14.0, "rules": ["Teleport"]}, true),
+		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
+	var foe := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Def", "models": 5, "x_in": 12.0, "rules": []}, true),
+		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
+	var stale_serial: int = AiActRecorder.activation_serial - 1
+	var stale_to := Vector2(-99.0, -99.0)
+	att.unit_properties["teleport_used_this_activation"] = true
+	att.unit_properties["teleport_activation"] = stale_serial
+	att.unit_properties["teleport_to"] = stale_to
+	_main.solo_controller._peeked_unit = att
+	_main.seed_tray_rng(0)
+	var runs_before := CoreActivation.ai_runs
+	var refusals_before := CoreActivation.ai_refusals
+	await SoloHarness.activate_one_ai(_main)
+	assert_int(CoreActivation.ai_runs - runs_before).is_equal(1)
+	assert_int(CoreActivation.ai_refusals - refusals_before).is_equal(0)
+	assert_bool(bool(att.unit_properties.get("teleport_used_this_activation", false))).override_failure_message(
+		"repeat-round teleport must restamp teleport_used_this_activation").is_true()
+	assert_int(int(att.unit_properties.get("teleport_activation", -1))).override_failure_message(
+		"repeat-round teleport must update teleport_activation to the live serial").is_equal(AiActRecorder.activation_serial)
+	assert_bool(att.unit_properties.get("teleport_to", stale_to) != stale_to).override_failure_message(
+		"repeat-round teleport must update teleport_to").is_true()
+	_main.solo_controller.terrain_type_at = prev_terrain
+	Harness._free_units(_main, [att, foe])
+	_main.solo_controller._peeked_unit = null
+	CoreActivation.beats_to_core = false
+	await _main.get_tree().process_frame
