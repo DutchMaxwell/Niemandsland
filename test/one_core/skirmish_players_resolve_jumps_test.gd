@@ -67,13 +67,14 @@ func test_a_refused_unit_says_at_its_start_that_the_players_resolve_jumps(
 	_main.opr_army_manager.current_round = 1
 	SoloHarness.lesson_paused(_main)
 	CoreActivation._env = 1
-	var refused := _unit("gff", ["Grounded Protection"])
+	var refused := _unit("gff", [])
+	refused.unit_properties["spell_records"] = [{"hit_mod": 1, "scope": "shooting", "beneficiary": "attacker_own"}]
 	assert_bool(_main.core_activation_start(refused)).override_failure_message("no Start (refused)").is_true()
 	CoreActivation.reset_all(_main)
-	refused.unit_properties["special_rules"] = []   # the same unit, now one the core takes
+	refused.unit_properties["spell_records"] = []   # the same unit, now one the core takes
 	for m in refused.models:
 		(m as ModelInstance).properties["special_rules"] = []
 	assert_bool(_main.core_activation_start(refused)).override_failure_message("no Start (plain)").is_true()
 	var said: Array = _lines.filter(func(l: String) -> bool: return l.contains("jumping and falling resolved by the players"))
 	assert_array(said).override_failure_message("one line, the refused start's: %s" % [_lines]) \
-		.contains_exactly(["Leaper: jumping and falling resolved by the players (unit_rule:Grounded Protection)"])
+		.contains_exactly(["Leaper: jumping and falling resolved by the players (spell_hit_mod)"])
