@@ -11,6 +11,8 @@ extends GdUnitTestSuite
 ## Scourge, targets with Armor / Shielded / Fortified / Guarded / a live debuff, a joined-hero caster, two casters in one chain
 ## and a Spell Conduit. Its Pierce / Smash / Demolish rows carry the `ruled` overlay: the table's spell path drops these rules,
 ## the core refuses such spells until its spell-damage step lifts them, so the rows are the table's record only.
+## one-core-cast G part 2 adds the casts of AI activations the core's one call does not take (a caster carrying a pre-attack beat, a
+## Surprise Attack bearer, a moved caster, a Dangerous test first) and an AoF family; cast_door_test replays them through the core.
 ## Each fault the witness must notice is planted in a copy of the fixture, so the grid is shown to fail, not assumed to.
 ##
 ## Regenerate a fixture ONLY after an intended, owned table change:
@@ -221,7 +223,8 @@ func test_a_planted_edit_in_any_widened_case_is_reported() -> void:
 	assert_array(missed).override_failure_message("planted edits not reported alone:\n%s" % "\n".join(missed)).is_empty()
 
 
-## CC-2b: what each widened row records. Thirteen rows show the rule they name on at least one seed (in their lines or roll
+## CC-2b: what each widened row records (one-core-cast G part 2 adds eight rows: four AI-body shapes and four AoF spells; the
+## dangerous_first row must show the test's wound on its Tough(3) caster). Thirteen rows show the rule they name on at least one seed (in their lines or roll
 ## stream). Five rows cannot, because the table has no step for their rule on the spell path, so the check names what they
 ## do record, in a way that can fail:
 ## - pierce, pierce_ward, smash, demolish (`ruled`): the table drops the rule, so each row shows the dropped effect where
@@ -239,12 +242,17 @@ func test_the_widened_rows_exercise_what_they_name() -> void:
 		"armor": "has Armor(4): counts as Defense 4+", "shielded": "Shielded does not apply to spell damage",
 		"fortified": "Fortified: Foe takes the hits at AP(1)", "guarded": "Guarded does not apply to spell damage",
 		"hexed": "-1 defense vs spell damage — Hex", "hero_caster": "cast|attack|1x2+|AI (Seer)",
-		"two_casters": "Seer casts Terror Seeker", "conduit": "Mystic casts on 3+ (base 4+)"}
+		"two_casters": "Seer casts Terror Seeker", "conduit": "Mystic casts on 3+ (base 4+)",
+		# one-core-cast G part 2: the AI-body rows (the cast leg is the plain one) and the AoF family
+		"beat_chain": "spell|defense|6x6+", "surprise_chain": "spell|defense|6x6+", "moved": "spell|defense|6x6+",
+		"dangerous_first": "spell|defense|6x6+", "aof_blast": "spell|defense|6x4+", "aof_bane": "spell|defense|3x4+",
+		"aof_debuff": "attackers get +1 to hit against it", "aof_buff": "grants Counter in Melee"}
 	# The rule the recording cannot show, which the row's book spell must carry (the target kind for the model target).
 	var carries := {"pierce": "Pierce", "pierce_ward": "Pierce", "smash": "Smash", "demolish": "Demolish", "model_target": "model"}
 	var shown := {}
 	var ruled := {}
 	var wiped := 0
+	var hurt := 0   # G part 2: the Dangerous test before the cast wounded the Tough(3) caster
 	var flipped := 0
 	for c in more["cases"]:
 		var name := str(c["scenario"])
@@ -258,6 +266,8 @@ func test_the_widened_rows_exercise_what_they_name() -> void:
 			ruled[name] = true
 		if name == "hazardous" and int(c["final"][0]["alive"]) == 0:
 			wiped += 1
+		if name == "dangerous_first" and int(c["final"][0]["wounds"]) < 3:
+			hurt += 1
 		if name == "conduit" and str(rolls[0]).ends_with("|3") and text.contains("cast roll 3 vs 3+ — SUCCESS"):
 			flipped += 1
 	var unshown: Array = (needs.keys() + carries.keys()).filter(func(k: Variant) -> bool: return not shown.has(k))
@@ -278,6 +288,7 @@ func test_the_widened_rows_exercise_what_they_name() -> void:
 	assert_array(missing).override_failure_message("book spells without the row's rule:\n%s" % "\n".join(missing)).is_empty()
 	assert_array(ruled.keys()).contains_exactly_in_any_order(["pierce", "pierce_ward", "smash", "demolish"])
 	assert_int(wiped).override_failure_message("the Hazardous row never wiped its caster").is_greater(0)
+	assert_int(hurt).override_failure_message("the dangerous_first row never paid a wounding test").is_greater(0)
 	assert_int(flipped).override_failure_message("the conduit row never passed a cast die of 3").is_greater(0)
 
 

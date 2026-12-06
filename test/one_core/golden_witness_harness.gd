@@ -458,6 +458,46 @@ static func cast_more_scenarios() -> Array:
 			"casts": [{}, {"by": "hero", "spell_name": "Terror Seeker", "at": ["cst"]}]}),
 		blast.call("conduit", "a Spell Conduit 4\" behind the caster: the 4+ base becomes 3+, cast from its spot",
 			{"conduit": CAST_CONDUIT, "base_target": 4, "seeds": [0, 1, 2, 3, 8]}),   # seed 8: cast die 3, passes 3+ not 4+
+	] + cast_more_body_scenarios() + cast_more_aof_scenarios()
+
+
+## one-core-cast G part 2: the casts of AI activations the core's one call does not take (they go through its casts-alone call
+## since K1): the table records the same cast leg for a caster whose unit carries a pre-attack beat (Furious Buff, a Utility Buff),
+## a Surprise Attack bearer, a caster that moved 3" toward its target, and one that paid a Dangerous test first (the test is thrown
+## before the tap: its wounds are in the board the casts start from). A charging caster's cast leg is the plain one (the table's
+## runner does not read the action). `G2_BODY_ROWS` names them for the door replay.
+const G2_BODY_ROWS := ["beat_chain", "surprise_chain", "moved", "dangerous_first"]
+const G2_AOF_ROWS := ["aof_blast", "aof_bane", "aof_debuff", "aof_buff"]
+
+
+static func cast_more_body_scenarios() -> Array:
+	var base := {"runner": RUNNER_AI_CAST, "seeds": CAST_MORE_SEEDS, "base_target": 2, "spell_name": "Psychic Blast"}
+	var caster := func(rules: Array) -> Dictionary: return _with(CASTER, {"faction_folder": "alien_hives", "rules": rules})
+	return [
+		_with(base, {"name": "beat_chain", "note": "the caster carries Furious Buff (a pre-attack beat)",
+			"caster": caster.call(["Caster(2)", "Furious Buff"])}),
+		_with(base, {"name": "surprise_chain", "note": "the caster carries Surprise Attack",
+			"caster": caster.call(["Caster(2)", "Surprise Attack"])}),
+		_with(base, {"name": "moved", "note": "the caster moved 3\" toward the foe before it casts",
+			"caster": caster.call(["Caster(2)"]), "move_in": 3.0}),
+		_with(base, {"name": "dangerous_first", "note": "a Dangerous test under the caster before its cast",
+			"caster": _with(caster.call(["Caster(2)"]), {"tough": 3}), "dangerous": true}),
+	]
+
+
+## one-core-cast G part 2: the AoF family - Age of Fantasy book spells on an AoF board (the registry of `system`).
+static func cast_more_aof_scenarios() -> Array:
+	var base := {"runner": RUNNER_AI_CAST, "seeds": CAST_MORE_SEEDS, "base_target": 2, "system": "aof",
+		"foe": _with(CAST_FOE, {"game_system": "aof", "faction_folder": "human_empire"})}
+	var row := func(name: String, book: String, spell: String, note: String, patch: Dictionary) -> Dictionary:
+		return _with(_with(base, {"name": name, "spell_name": spell, "note": note,
+			"caster": _with(CASTER, {"game_system": "aof", "faction_folder": book, "rules": ["Caster(2)"]})}), patch)
+	return [
+		row.call("aof_blast", "dwarves", "Rune of Smiting", "two Blast(3) hits fan out over the six models", {}),
+		row.call("aof_bane", "orcs", "Bone Strike", "three Bane hits at a foe in its 6\"",
+			{"foe": _with(base["foe"], {"x_in": 5.0})}),
+		row.call("aof_debuff", "high_elves", "Eagle-Eyed Focus", "+1 to hit against the foe, once", {}),
+		row.call("aof_buff", "orcs", "Evil Gaze", "Counter in Melee on the caster, once", {"at": ["cst"]}),
 	]
 
 
@@ -775,7 +815,11 @@ static func _run_melee_shape_case(main: Node, sc: Dictionary, seed: int) -> Dict
 ## joined `hero`, a second target `foe2`, a Spell `conduit`, a live record on the foe (`foe_mod`), a forest under it
 ## (`foe_in_terrain`), a book spell by name when the scenario carries no inline `spell`, and `casts` = one chain's casts
 ## in order (`by` and `at` are unit keys; {} = the scenario's one cast by the caster). The extra units are recorded last.
-static func _run_ai_cast_case(main: Node, sc: Dictionary, seed: int) -> Dictionary:
+## G part 2: `system` = the spell registry's game system (default gf), `move_in` = the caster's models step that far toward the foe
+## first, `dangerous` = a Dangerous block under the caster and its test paid on the seeded tray before the tap. `door` (one-core-cast
+## K1): the casts go through the core's casts-alone call (`CoreActivation.run_casts`) instead of the table's resolver; the record
+## then carries `door` = whether the core took them.
+static func _run_ai_cast_case(main: Node, sc: Dictionary, seed: int, door := false) -> Dictionary:
 	var caster := ParityTable._make_unit(main, sc.get("caster", CASTER), CAST_STAFF)
 	var foe := ParityTable._make_unit(main, sc.get("foe", CAST_FOE), {})
 	var units: Array = [caster, foe]
@@ -788,7 +832,7 @@ static func _run_ai_cast_case(main: Node, sc: Dictionary, seed: int) -> Dictiona
 	for p in sc.get("casts", [{}]):
 		var who: GameUnit = by_key[str(p.get("by", "cst"))]
 		var name := str(p.get("spell_name", sc["spell_name"]))
-		var spell: Dictionary = sc["spell"] if sc.has("spell") else SpellsRegistry.entry_for(REGISTRY_SYSTEM,
+		var spell: Dictionary = sc["spell"] if sc.has("spell") else SpellsRegistry.entry_for(str(sc.get("system", REGISTRY_SYSTEM)),
 			str(who.unit_properties["faction_folder"]), name)
 		if spell.is_empty():
 			_free_units(main, units)
@@ -806,16 +850,25 @@ static func _run_ai_cast_case(main: Node, sc: Dictionary, seed: int) -> Dictiona
 	if sc.has("foe_mod"):
 		main._solo_record_spell_mod(foe, "Hex", sc["foe_mod"])
 	var painted := _paint_cover(main, foe) if bool(sc.get("foe_in_terrain", false)) else {}
+	for m in caster.models if sc.has("move_in") else []:
+		(m as ModelInstance).node.global_position += Vector3(float(sc["move_in"]) * 0.0254, 0.0, 0.0)
+	var hazard := _paint_cover(main, caster, main.terrain_overlay.TerrainType.DANGEROUS) if bool(sc.get("dangerous", false)) else {}
 	var seats: Dictionary = (main.solo_ai_slots as Dictionary).duplicate()
 	main.solo_ai_slots = {1: true, 2: true}   # both seats AI: a human foe would wait for a save card
 	main._solo_both_ai = true
 	main.seed_tray_rng(seed)
+	if not hazard.is_empty():
+		await main._run_ai_dangerous(caster, OPRArmyManager.dangerous_dice_for(caster))
 	var lines: Array = []
 	var tap := _line_tap(lines)
 	main.battle_log.entry_added.connect(tap)
 	CoreShadow.tap.clear()
 	CoreShadow.tapping = true   # the shadow's own roll tap: kind, count, target, faces, owner and the leg of every tray roll
-	await main._solo_resolve_ai_casts({"casts": casts})
+	var took := false
+	if door:
+		took = await CoreActivation.run_casts(main, caster, {"casts": casts})
+	else:
+		await main._solo_resolve_ai_casts({"casts": casts})
 	CoreShadow.tapping = false
 	main.battle_log.entry_added.disconnect(tap)
 	main.solo_ai_slots = seats
@@ -828,9 +881,12 @@ static func _run_ai_cast_case(main: Node, sc: Dictionary, seed: int) -> Dictiona
 		"final": _final(units), "rng": _rng_state(main), "extra": {"rolls": rolls, "mods": _spell_state(main, units)}}
 	if sc.has("ruled"):
 		rec["ruled"] = str(sc["ruled"])   # PARITY_RULING overlay: the table is wrong here by a lead call; compare() ignores it
+	if door:
+		rec["door"] = took
 	for gu in units:
 		main._solo_spell_mods.erase((gu as GameUnit).get_instance_id())
 	main._solo_spell_tokens_active.clear()
+	_unpaint_cover(main, hazard)
 	_unpaint_cover(main, painted)
 	_free_units(main, units)
 	await main.get_tree().process_frame
