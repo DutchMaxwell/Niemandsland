@@ -15,6 +15,17 @@ const GUEST_PEER := 42
 const ALLOC := "slot:2,slot:2,slot:1"
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.2, "game_system": "gf",
 	"faction_folder": "robot_legions", "rules": []}
+const CAST_MYSTIC := {"player": 2, "name": "Mystic", "models": 1, "quality": 2, "defense": 4, "tough": 1,
+	"x_in": 0.0, "z_step_in": 1.2, "base_radius_in": 0.63, "game_system": "gf", "faction_folder": "alien_hives",
+	"rules": ["Caster"]}
+const CAST_RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 6, "count": 1, "rules": []}
+const CAST_STAFF := {"name": "Staff", "range_in": 0, "attacks": 1, "count": 1, "rules": []}
+const PSYCHIC_BLAST := {"name": "Psychic Blast", "threshold": 1, "range_in": 18,
+	"target": {"side": "enemy", "count": 1, "kind": "unit"},
+	"effect": {"kind": "damage", "hits": 6, "weapon_rules": ["AP(2)"]}}
+const TERROR_SEEKER := {"name": "Terror Seeker", "threshold": 1, "range_in": 12,
+	"target": {"side": "friendly", "count": 1, "kind": "unit"},
+	"effect": {"kind": "buff", "grants_rule": "Hit & Run Fighter", "duration": "once"}}
 
 
 ## A real NetworkManager with only the transport swapped out; every send is recorded.
@@ -96,6 +107,7 @@ func before_test() -> void:
 func after_test() -> void:
 	CoreActivation._choice_on = {}
 	CoreActivation._env = -1
+	CoreActivation._cast_env = -1
 	if _main != null:
 		CoreActivation.reset_all(_main)
 		_main.network_manager = _real_net
@@ -436,3 +448,185 @@ func test_failed_saves_follow_the_cores_rule() -> void:
 	assert_int(CoreActivation.failed_saves([1, 2, 3, 4, 5, 6], 4)).is_equal(3)
 	assert_int(CoreActivation.failed_saves([1, 2, 6, 6], 2)).is_equal(1)   # a 1 fails even on a 2+ save
 	assert_int(CoreActivation.failed_saves([5, 6, 6], 7)).is_equal(1)   # a 7+ save: only a 6 saves
+
+
+## ---- D-PAR1 cast wound allocation (run_casts, run_ai cast + volley, off-switch guard) ----
+
+func _cast_report(caster: GameUnit, spell: Dictionary, targets: Array, door := false) -> Dictionary:
+	var cast := {"caster": caster, "caster_unit": caster, "name": str(spell["name"]), "spell": spell,
+		"targets": targets, "boost": 0, "interference": 0, "base_target": 2, "threshold": 1,
+		"owner_label": "AI (Mystic)", "interference_open": false, "boost_sources": [], "interference_sources": [],
+		"conduit": null, "conduit_shaken": [], "pools": []}
+	var report := {"action": AiDecision.Action.HOLD, "moved": false, "casts": [cast]}
+	if door:
+		report["cast_door"] = true
+	return report
+
+
+func _make_mixed_human_squad(seat: int, unit_name: String, x_in: float) -> GameUnit:
+	var gu: GameUnit = ParityTable._make_unit(_main, SIDE.merged({
+		"player": seat, "name": unit_name, "models": 8, "x_in": x_in}, true),
+		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 8, "rules": []})
+	var src: OPRApiClient.OPRUnit = gu.source_data
+	src.size = 8
+	var mg := OPRApiClient.OPRWeapon.new()
+	mg.name = "Machinegun"
+	mg.range_value = 30
+	mg.attacks = 3
+	mg.count = 2
+	var ccw := OPRApiClient.OPRWeapon.new()
+	ccw.name = "CCW"
+	ccw.range_value = 0
+	ccw.attacks = 1
+	ccw.count = 8
+	src.weapons.append(mg)
+	src.weapons.append(ccw)
+	src.weapons[0].count = 6
+	EquipmentDistributor.distribute(gu, EquipmentDistributor.build_loadout(src), [])
+	return gu
+
+
+## D-PAR1: `CoreActivation.run_casts` opens `wound_alloc:<caster>:<target>:cast:0` for a local human Tough(3) defender,
+## previews clicks without wounding, and lands the owner's chosen slots instead of the automatic slot-0 order.
+func test_cast_wound_alloc_opens_in_run_casts_for_local_human_defender(timeout := 120000) -> void:
+	CoreActivation._cast_env = 1
+	var caster: GameUnit = ParityTable._make_unit(_main, CAST_MYSTIC, CAST_STAFF)
+	var wall: GameUnit = ParityTable._make_unit(_main, SIDE.merged({
+		"player": 1, "name": "Wall", "models": 3, "x_in": 8.0, "tough": 3}, true), {})
+	var report := _cast_report(caster, PSYCHIC_BLAST, [wall])
+	var cast_t: Array = [{"t": "begin"}, {"t": "casts"}] + CoreActivation.cast_inputs(report)
+	assert_array(CoreActivation.pending_choices(_main, caster, cast_t)).override_failure_message(
+		"run_casts transcript must probe cast wound_alloc").contains(
+			["wound_alloc:%s:%s:cast:0" % [caster.unit_id, wall.unit_id]])
+	caster.casts_current = 3
+	caster.spend_caster_points(1)
+	_main.seed_tray_rng(1)
+	var seen: Array = []
+	_feed_clicks(wall, [2, 2, 2, -1], seen)
+	var took: bool = await CoreActivation.run_casts(_main, caster, report)
+	assert_bool(took).override_failure_message("run_casts did not take the cast").is_true()
+	assert_int(seen.size()).override_failure_message(
+		"local human defender was not prompted for cast wound_alloc: %s" % str(seen)).is_greater_equal(3)
+	for st in seen:
+		assert_array(st).override_failure_message("preview wounded a model early: %s" % str(seen)).is_equal([3, 3, 3])
+	assert_bool((wall.models[2] as ModelInstance).is_alive).override_failure_message(
+		"owner-chosen slot 2 should die first; alive=%s wounds=%s" % [str(_alive(wall)), str(_wounds(wall))]).is_false()
+	assert_bool((wall.models[0] as ModelInstance).is_alive).override_failure_message(
+		"slot 0 should survive when owner puts wounds on slot 2").is_true()
+
+
+## D-PAR1: `CoreActivation.run_ai` with `cast_door` opens BOTH `wound_alloc:<caster>:<target>:cast:0` (spell) AND
+## `wound_alloc:<unit>:<target>:0` (volley) for the same human Tough(3) defender, and clears `unsaved[defender]` between
+## them so the second prompt receives only the volley's failed saves (1), never cast + volley (3).
+func test_cast_and_volley_in_run_ai_open_both_wound_allocs_with_separate_unsaved_counts(timeout := 120000) -> void:
+	CoreActivation._cast_env = 1
+	_session({GUEST_PEER: 1})
+	_net.my_slot = 2
+	_main.solo_ai_slots = {2: true}
+	var caster: GameUnit = ParityTable._make_unit(_main, CAST_MYSTIC, CAST_RIFLE)
+	var wall: GameUnit = ParityTable._make_unit(_main, SIDE.merged({
+		"player": 1, "name": "Wall", "models": 3, "x_in": 8.0, "tough": 3}, true), {})
+	var report := _cast_report(caster, PSYCHIC_BLAST, [wall], true)
+	var shots: Array = []
+	for pr in AiShooting.profiles_in_range([(caster.source_data as OPRApiClient.OPRUnit).weapons[0]], 8.0):
+		shots.append({"member": caster, "quality": caster.get_quality(), "alive": caster.get_alive_count(),
+			"max": caster.models.size(), "reach": float(CAST_RIFLE["range_in"]), "profile": pr})
+	caster.casts_current = 1
+	var h: int = CoreActivation.capture(_main)
+	assert_int(h).is_greater(0)
+	caster.spend_caster_points(1)
+	_main.seed_tray_rng(1)
+	var out := {}
+	var run := func() -> void:
+		out["r"] = await CoreActivation.run_ai(_main, caster, report, wall, h, shots, true)
+	run.call()
+	var handled := {}
+	var defense_rolls := 0
+	var choices: Array = []
+	var waited := 0.0
+	while not out.has("r") and waited < 30.0:
+		for f in _requests():
+			var p: Dictionary = f["p"]
+			var req := int(p["req"])
+			if handled.has(req):
+				continue
+			handled[req] = true
+			var ask: Dictionary = p.get("ask", {})
+			if ask.has("choice"):
+				var ch: Dictionary = ask["choice"]
+				choices.append({"id": str(ch["id"]), "wounds": int(ch.get("wounds", -1))})
+				var ans := "slot:2,slot:2" if choices.size() == 1 else "slot:1"
+				SoloHarness.owner_roll_result(_main, req, [ans])
+			else:
+				defense_rolls += 1
+				var n := int(p.get("count", 1))
+				var faces: Array = []
+				var fails := 2 if defense_rolls == 1 else 1
+				for i in n:
+					faces.append(1 if i < fails else 6)
+				SoloHarness.owner_roll_result(_main, req, faces)
+		await get_tree().create_timer(0.05).timeout
+		waited += 0.05
+	_main.solo_controller._core_node_ready().release(h)
+	assert_bool(bool(out.get("r", false))).override_failure_message("run_ai failed: %s" % str(out)).is_true()
+	assert_int(choices.size()).override_failure_message("expected 2 wound_alloc choices, got %s" % str(choices)).is_equal(2)
+	if choices.size() == 2:
+		assert_str(str((choices[0] as Dictionary)["id"])).is_equal(
+			"wound_alloc:%s:%s:cast:0" % [caster.unit_id, wall.unit_id])
+		assert_int(int((choices[0] as Dictionary)["wounds"])).override_failure_message(
+			"cast wound_alloc count: %s" % str(choices)).is_equal(2)
+		assert_str(str((choices[1] as Dictionary)["id"])).is_equal(
+			"wound_alloc:%s:%s:0" % [caster.unit_id, wall.unit_id])
+		assert_int(int((choices[1] as Dictionary)["wounds"])).override_failure_message(
+			"volley wound_alloc must not double-count cast saves: %s" % str(choices)).is_equal(1)
+	assert_array(_wounds(wall)).override_failure_message(
+		"chosen slots did not land across cast + volley: %s" % str(_wounds(wall))).is_equal([3, 2, 1])
+
+
+## D-PAR1: mixed-loadout human defender opens `wound_alloc` in `run_casts`; multi-cast / multi-target probes skip AI
+## targets; with `NML_ONE_CORE_CHOICE_WOUND_ALLOC=0` (switch OFF), `probe_casts`, `run_casts`, and `run_ai` respect the
+## #172 guard for damage spells against human defenders whose allocation matters (while still allowing non-damage buffs).
+func test_cast_wound_alloc_mixed_loadout_probes_and_off_switch_guard(timeout := 120000) -> void:
+	CoreActivation._cast_env = 1
+	var caster: GameUnit = ParityTable._make_unit(_main, CAST_MYSTIC, CAST_STAFF)
+	var squad: GameUnit = _make_mixed_human_squad(1, "Squad", 8.0)
+	var mate: GameUnit = ParityTable._make_unit(_main, SIDE.merged({
+		"player": 1, "name": "Mate", "models": 3, "x_in": 10.0, "tough": 3}, true), {})
+	var bot: GameUnit = ParityTable._make_unit(_main, SIDE.merged({
+		"player": 2, "name": "Bot", "models": 3, "x_in": 4.0, "tough": 3}, true), {})
+	var multi_t: Array = [{"t": "begin"}, {"t": "casts"},
+		{"t": "cast", "seq": 0, "caster": caster.unit_id, "targets": [squad.unit_id, bot.unit_id]},
+		{"t": "cast", "seq": 1, "caster": "hero_1", "targets": [squad.unit_id, mate.unit_id]}]
+	assert_array(CoreActivation.pending_choices(_main, caster, multi_t)).is_equal([
+		"wound_alloc:%s:%s:cast:0" % [caster.unit_id, squad.unit_id],
+		"wound_alloc:hero_1:%s:cast:1" % squad.unit_id,
+		"wound_alloc:hero_1:%s:cast:1" % mate.unit_id])
+	# Switch ON: mixed-loadout 1W human defender opens wound_alloc prompt in run_casts and honours chosen model 7 (Machinegun).
+	var report := _cast_report(caster, PSYCHIC_BLAST, [squad])
+	caster.casts_current = 3
+	caster.spend_caster_points(1)
+	_main.seed_tray_rng(1)
+	var seen: Array = []
+	_feed_clicks(squad, [7, -1], seen)
+	assert_bool(await CoreActivation.run_casts(_main, caster, report)).is_true()
+	assert_int(seen.size()).override_failure_message("mixed-loadout defender was not prompted").is_greater_equal(1)
+	assert_bool((squad.models[7] as ModelInstance).is_alive).override_failure_message(
+		"owner-chosen mixed model 7 should die first").is_false()
+	# Switch OFF: #172 guard defers damage casts at a human defender whose choice matters across probe_casts, run_casts, run_ai.
+	CoreActivation._choice_on = {"takedown_model": false, "wound_alloc": false, "interference": true, "strike_back": true}
+	assert_array(CoreActivation.pending_choices(_main, caster, multi_t)).is_empty()
+	var dmg_report := _cast_report(caster, PSYCHIC_BLAST, [mate])
+	var dmg_door := _cast_report(caster, PSYCHIC_BLAST, [mate], true)
+	var buff_report := _cast_report(caster, TERROR_SEEKER, [caster])
+	caster.casts_current = 3
+	var h: int = CoreActivation.capture(_main)
+	caster.spend_caster_points(1)
+	assert_bool(SoloHarness.probe_casts(_main, caster, dmg_report, h)).override_failure_message(
+		"probe_casts must decline damage cast when wound_alloc switch is OFF").is_false()
+	assert_bool(await CoreActivation.run_casts(_main, caster, dmg_report)).override_failure_message(
+		"run_casts must decline damage cast when wound_alloc switch is OFF").is_false()
+	assert_bool(await CoreActivation.run_ai(_main, caster, dmg_door, null, h, [], true)).override_failure_message(
+		"run_ai must decline damage cast when wound_alloc switch is OFF").is_false()
+	assert_bool(SoloHarness.probe_casts(_main, caster, buff_report, h)).override_failure_message(
+		"probe_casts should still take non-damage buff when wound_alloc switch is OFF").is_true()
+	_main.solo_controller._core_node_ready().release(h)

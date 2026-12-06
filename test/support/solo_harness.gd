@@ -168,6 +168,15 @@ static func release_ai_board(main: Node, h: int) -> void:
 	core.release(h)
 
 
+## Runs `CoreActivation.probe_casts` against board `h` without tests touching `_solo_core_ai_h`.
+static func probe_casts(main: Node, unit: GameUnit, report: Dictionary, h: int) -> bool:
+	var prev: int = int(main._solo_core_ai_h)
+	main._solo_core_ai_h = h
+	var ok: bool = CoreActivation.probe_casts(main, unit, report)
+	main._solo_core_ai_h = prev
+	return ok
+
+
 ## A remote owner's answer to the owner-roll request `req` (the network's roll result).
 static func owner_roll_result(main: Node, req: int, faces: Array) -> void:
 	main._rpc_roll_result(req, faces)

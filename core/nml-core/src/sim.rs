@@ -12401,7 +12401,7 @@ fn resolve_with(
                 }
                 return Ok(if casts_only { next } else { finish_activation(statics, state, next, si, seams, cover) });
             }
-            if next.alive[si] <= 0 && rule_on(seams.rules_epoch, EPOCH_73_V36) {
+            if state.alive[si] > 0 && next.alive[si] <= 0 && rule_on(seams.rules_epoch, EPOCH_73_V36) {
                 tray.say(|| LogLine { rule: "hero", category: Category::Combat, side: next.player[si], detail: None,
                     text: format!("{} is destroyed but its joined hero lives - the unit is not destroyed and goes on", statics[pi_s].name) });
             }

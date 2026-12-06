@@ -4715,6 +4715,70 @@ mod tests {
         }
         assert_eq!(cases.len(), 8);
     }
+
+    /// When table Dangerous already killed the host before `Input::Casts` (`state.alive[si] == 0`) while a joined hero lives,
+    /// `sim.rs` must NOT emit a duplicate "joined hero lives" line (the table already logged it); when `state.alive[si] > 0`
+    /// and a Dangerous self-wound in this call kills the host, the line is still emitted once.
+    #[test]
+    fn casts_alone_skips_duplicate_joined_hero_lives_line_when_host_already_dead() {
+        use crate::terrain::{CellParams, PlainTerrain, DANGEROUS};
+        let (mut st, mut statics) = bolt_board(2, &[], 6);
+        statics[0].name = "Host".into();
+        statics[0].spells.clear();
+        statics[1] = UnitStatic {
+            name: "Hero".into(), model_count: 1, wounds_max: vec![3], is_caster: true,
+            ctx: crate::unit::Ctx { defense: 4, quality: 4, tough: 3, modifier_sum: true, ..Default::default() },
+            spells: vec![crate::rules::Spell { name: "Test Bolt".into(), effect_kind: "damage".into(), effect_hits: 2, threshold: 1, range_in: 12.0, ..Default::default() }],
+            ..Default::default()
+        };
+        let mut list = st.profiles.list.clone();
+        list[1].wounds_max = vec![3];
+        st.profiles = Rc::new(crate::state::Profiles { list, index: Default::default() });
+        (st.attached, st.attached_to) = (Rc::new(vec![vec![1], vec![], vec![], vec![]]), Rc::new(vec![None, Some(0), None, None]));
+        st.positions[0] = vec![[4.0 * INCHES_TO_METERS, 0.0, 0.0]];
+        st.positions[1] = vec![[1.0 * INCHES_TO_METERS, 0.0, 0.0]];
+        (st.wounds[1], st.alive[1], st.casts) = (vec![3], 1, vec![0, 1, 0, 0]);
+        Rc::make_mut(&mut st.radii)[1] = vec![0.63 * INCHES_TO_METERS];
+        st.kits[1] = Rc::new(vec![Kit { weapons: vec![], equipment: 0, wounds_max: 3 }]);
+        let hero_seams = Seams { hero_attach: true, dangerous_end_morale: true, ..seams() };
+        let hero_cast = CastInput { seq: 0, caster: "ah".into(), ..test_bolt() };
+        let hero_line = "Host is destroyed but its joined hero lives - the unit is not destroyed and goes on";
+
+        // (1) Host already dead at capture (`state.alive[0] == 0`): `Input::Casts` resolves hero cast with NO duplicate hero-lives line.
+        let mut dead_host = st.clone();
+        (dead_host.alive[0], dead_host.wounds[0], dead_host.positions[0]) = (0, vec![], vec![]);
+        let mut t1 = vec![Begin, Input::Casts, Input::Cast(hero_cast.clone())];
+        for g in [vec![6u8], vec![6, 6]] {
+            match step_activation(&statics, &dead_host, "a", &Terrain::default(), hero_seams, &t1, true) {
+                ActStep::NeedRoll { faces, .. } => {
+                    assert_eq!(faces, g.len());
+                    t1.push(Faces(g));
+                }
+                other => panic!("expected NeedRoll, got {other:?}"),
+            }
+        }
+        let ActStep::Done { state: s1, lines: l1, .. } = step_activation(&statics, &dead_host, "a", &Terrain::default(), hero_seams, &t1, true) else { panic!("expected Done") };
+        assert_eq!((s1.alive[0], s1.alive[1], s1.casts[1], s1.activated[0]), (0, 1, 0, false));
+        assert_eq!(l1.iter().filter(|l| l.text == hero_line).count(), 0, "must not duplicate joined-hero-lives line when host was already dead: {l1:?}");
+
+        // (2) Host alive at capture (`state.alive[0] == 1`) and Dangerous kills host in this call: line is emitted once.
+        let cells = vec![[16.0, 14.0, DANGEROUS as f64], [16.0, 15.0, DANGEROUS as f64]];
+        let cell_params = CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: INCHES_TO_METERS };
+        let board = Terrain::build(&PlainTerrain { cells, sandbox: vec![], pieces: vec![], containers: Vec::new(), walls: vec![], cell_params, ..Default::default() });
+        let mut t2 = vec![Begin, intent(HOLD, None), Input::Cast(hero_cast)];
+        for g in [vec![1u8, 6, 6, 6], vec![6], vec![6, 6]] {
+            match step_activation(&statics, &st, "a", &board, hero_seams, &t2, true) {
+                ActStep::NeedRoll { faces, .. } => {
+                    assert_eq!(faces, g.len());
+                    t2.push(Faces(g));
+                }
+                other => panic!("expected NeedRoll, got {other:?}"),
+            }
+        }
+        let ActStep::Done { state: s2, lines: l2, .. } = step_activation(&statics, &st, "a", &board, hero_seams, &t2, true) else { panic!("expected Done") };
+        assert_eq!((s2.alive[0], s2.alive[1], s2.casts[1]), (0, 1, 0));
+        assert_eq!(l2.iter().filter(|l| l.text == hero_line).count(), 1, "must still emit joined-hero-lives line once when this call kills the host: {l2:?}");
+    }
 }
 
 #[cfg(test)]

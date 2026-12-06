@@ -5124,7 +5124,7 @@ func _solo_ai_casts(unit: GameUnit, report: Dictionary, core_takes: bool) -> boo
 		report["table_paid"] = true
 	else:
 		CoreActivation.note_cast_not_asked(self, unit, report)
-	if not await CoreActivation.run_casts(self, unit, report):
+	if _solo_activation_unit_gone(unit) or not await CoreActivation.run_casts(self, unit, report):
 		await _solo_resolve_ai_casts(report)
 	return false
 
@@ -5165,7 +5165,7 @@ func _solo_ai_core_call(unit: GameUnit, report: Dictionary, target: GameUnit, sh
 	await _solo_pay_dangerous(unit, report)
 	if report.erase("cast_door"):   # CC-13a: the core refused before any die: the casts the probe left to it, after the test, in the table's order
 		CoreActivation.cast_fallbacks += 1
-		if not await CoreActivation.run_casts(self, unit, report):
+		if _solo_activation_unit_gone(unit) or not await CoreActivation.run_casts(self, unit, report):
 			await _solo_resolve_ai_casts(report)
 	_solo_flush_volley_note(report)   # the table's volley follows: its note after the casts, as always
 	return false

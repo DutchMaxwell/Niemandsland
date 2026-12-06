@@ -271,7 +271,7 @@ const METERS_TO_INCHES := 39.3701
 ## groups join it with their own index) is probed unseen - the core opens it only where a group's landing has a real
 ## choice, and a probe nothing reached asks nothing. An empty answer means "no probe", i.e. the automatic pick.
 static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
-	var ids: Array = interference_probes(transcript)
+	var ids: Array = interference_probes(transcript) + cast_wound_probes(main, transcript)
 	if not any_choice_enabled():
 		return ids
 	for i in range(transcript.size() - 1, -1, -1):
@@ -331,6 +331,44 @@ static func interference_probes(transcript: Array) -> Array:
 				ids.append(stem + str(int((p as Array)[0])))
 		if ids.size() == from:
 			ids.append(stem + str(int((pools[0] as Array)[0]) if not pools.is_empty() else 0))
+	return ids
+
+
+## one-core-cast / D-PAR1: the wound-allocation choices the transcript's casts may open, probed unseen like the volley's:
+## `wound_alloc:<caster>:<target>:cast:<seq>` (`sim.rs` `tray_spell_damage`) for each non-AI target (and each living non-AI
+## unit of the target's side in skirmish systems, where Blast spreads hits). [] with the switch OFF or no casts.
+static func cast_wound_probes(main, transcript: Array) -> Array:
+	var ids: Array = []
+	if not choice_enabled("wound_alloc"):
+		return ids
+	var seen := {}
+	for e in transcript:
+		if str((e as Dictionary).get("t", "")) == "choice":
+			seen[str((e as Dictionary).get("id", ""))] = true
+	for e in transcript:
+		var c: Dictionary = e
+		if str(c.get("t", "")) != "cast":
+			continue
+		var stem := "wound_alloc:%s:" % str(c.get("caster", ""))
+		var tail := ":cast:%d" % int(c.get("seq", 0))
+		for tid in c.get("targets", []):
+			var target = main.opr_army_manager.game_units.get(str(tid))
+			if not target is GameUnit or main._solo_is_ai_unit(target):
+				continue
+			var id := stem + (target as GameUnit).unit_id + tail
+			if not seen.has(id):
+				seen[id] = true
+				ids.append(id)
+			if CoherencyChecker.is_skirmish_system(target):
+				var side := int((target as GameUnit).unit_properties.get("player_id", 0))
+				for u in main.opr_army_manager.game_units.values():
+					var gu := u as GameUnit
+					if gu != null and gu.get_alive_count() > 0 and int(gu.unit_properties.get("player_id", 0)) == side \
+							and not main._solo_is_ai_unit(gu):
+						var sid := stem + gu.unit_id + tail
+						if not seen.has(sid):
+							seen[sid] = true
+							ids.append(sid)
 	return ids
 
 
@@ -601,6 +639,9 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			var option: String = await main._owner_choice(owner, id, options, choice_purpose(id, transcript), wounds,
 				_interference_context(main, cx) if interference else _versatile_context(main, unit, transcript, id))
 			probes.erase(id)   # asked once: the answer follows, or the core's automatic pick stands
+			if id.begins_with("wound_alloc:"):
+				unsaved.erase(str(r["owner"]))
+				unsaved.erase("")
 			if answer_fits(id, options, option):
 				transcript.append({"t": "choice", "id": id, "option": option})
 				if interference:
@@ -1169,9 +1210,11 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 	# guard applies only with the switch OFF; the guard and the switch go together (P4.D-27).
 	var chooser: Array = [] if choice_enabled("wound_alloc") else parts.filter(
 		func(p: Dictionary) -> bool: return p["target"] != null and main._solo_wound_choice_matters(p["target"], 1))
-	if not chooser.is_empty():
+	var cast_chooser: GameUnit = _cast_wound_chooser(main, report) if cast_taken else null
+	if not chooser.is_empty() or cast_chooser != null:
+		var who: GameUnit = chooser[0]["target"] if not chooser.is_empty() else cast_chooser
 		main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s's owner chooses the casualties - the table resolves this volley" % [
-			unit.get_name(), chooser[0]["target"].get_name()], true)
+			unit.get_name(), who.get_name()], true)
 		return false
 	var t: Array = ai_transcript(main, unit, report, target, aim)
 	if cast_taken:
@@ -1423,13 +1466,38 @@ static func note_cast_not_asked(main, unit: GameUnit, report: Dictionary) -> voi
 	cast_not_asked[why] = int(cast_not_asked.get(why, 0)) + 1
 
 
+## #172 interim (switch OFF): a damage cast's target whose owner chooses its casualties stays on the table until the
+## wound_alloc switch and guard are retired together. Null when the switch is ON or no damage cast hits such a target.
+static func _cast_wound_chooser(main, report: Dictionary) -> GameUnit:
+	if choice_enabled("wound_alloc"):
+		return null
+	for c in report.get("casts", []):
+		var cast := c as Dictionary
+		if str(((cast.get("spell", {}) as Dictionary).get("effect", {}) as Dictionary).get("kind", "")) != "damage":
+			continue
+		for t in cast.get("targets", []):
+			if not t is GameUnit:
+				continue
+			if main._solo_wound_choice_matters(t, 1):
+				return t
+			if CoherencyChecker.is_skirmish_system(t):
+				var side := int((t as GameUnit).unit_properties.get("player_id", 0))
+				for u in main.opr_army_manager.game_units.values():
+					var gu := u as GameUnit
+					if gu != null and gu != t and gu.get_alive_count() > 0 \
+							and int(gu.unit_properties.get("player_id", 0)) == side \
+							and main._solo_wound_choice_matters(gu, 1):
+						return gu
+	return null
+
+
 ## CC-13a: the dry probe at the body's cast slot: the activation's placement, intent and cast inputs, no faces. The core checks every
 ## planned cast (keys, spell, kind, target rule, interference choice) BEFORE it rolls anything, so a refusal costs no die and the
 ## table then pays the Dangerous test and resolves the casts in its own order; anything else (the first die asked, a choice,
 ## done) is a taken activation. A `done` answer holds a board: released here.
 static func probe_casts(main, unit: GameUnit, report: Dictionary) -> bool:
 	var h: int = main._solo_core_ai_h
-	if h == 0:
+	if h == 0 or _cast_wound_chooser(main, report) != null:
 		return false
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	var t: Array = ai_transcript(main, unit, report, null) + cast_inputs(report)
@@ -1462,7 +1530,8 @@ static var cast_sub_reasons: Array = []
 ## (`cast_context`; `_cast_leg_end` writes the `pre` block), then the table runs the rest of the activation. True = the core resolved
 ## them; false only on a refusal before any die (counted, the table casts then).
 static func run_casts(main, unit: GameUnit, report: Dictionary) -> bool:
-	if (report.get("casts", []) as Array).is_empty() or not cast_door_enabled() or not applies(main) or main.dice_roller_control == null:
+	if (report.get("casts", []) as Array).is_empty() or not cast_door_enabled() or not applies(main) \
+			or main.dice_roller_control == null or _cast_wound_chooser(main, report) != null:
 		return false
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	# The planner spent the casts' tokens at plan time: the board the core captures holds them as they stood before that spend, so
