@@ -2,12 +2,14 @@ class_name CoreActivation
 extends RefCounted
 ## One-core P3 step 19: the table's skeleton for core-resolved activations. Every door asks one of the three
 ## predicates first. Since the 0.3.16 release the flag is ON by default; NML_ONE_CORE_ACTIVATION=0 (or "off") is the
-## kill switch that restores the old table path.
+## kill switch, and it no longer restores the table path (the table no longer resolves volleys): it switches automated
+## shooting off - every AI volley is held with one line and every player shot becomes a free dice roll.
 
 static var _env := -1
 
 
-## The flag, read once (the BattleSim.spacing_enabled pattern): ON unless the kill switch says "0" or "off".
+## The flag, read once (the BattleSim.spacing_enabled pattern): ON unless the kill switch says "0" or "off" (which
+## holds every AI volley and turns every player shot into a free dice roll; the lifecycle and move path stay on the table).
 static func enabled() -> bool:
 	if _env < 0:
 		var raw := OS.get_environment("NML_ONE_CORE_ACTIVATION").to_lower()
@@ -27,9 +29,10 @@ static func engine_offered() -> bool:
 	return ClassDB.class_exists("NmlCore")
 
 
-## P4.D-43c: the hotseat switch, read once (the master flag's pattern). ON by default; `NML_ONE_CORE_HOTSEAT=0` (or
-## "off") is the way back: a local Automatic table with no AI seat then resolves its two human sides through the core
-## like a solo or an agreed online room. Manual rooms never enter the core door.
+## P4.D-43c: the hotseat switch, read once (the master flag's pattern). ON by default: a local Automatic table with no
+## AI seat resolves its two human sides through the core like a solo or an agreed online room. `NML_ONE_CORE_HOTSEAT=0`
+## (or "off") leaves its move path on the table, but a shot is then a free dice roll (the table volley resolver is gone).
+## Manual rooms never enter the core door.
 static var _hotseat_env := -1
 
 
@@ -107,7 +110,8 @@ static func has_statline(gu: GameUnit) -> bool:
 
 
 ## P4.D-13c: a unit with no statline cannot be shot at a core table. True = the shot must not happen; ONE battle-log line
-## says why. False when the core door is not on (kill switch, hotseat with its switch off): the table shoots as it always did.
+## says why. False when the core door is not on (kill switch, hotseat with its switch off): the caller's shot is a free
+## dice roll, not a table volley.
 static func refuses_statlineless(main, attacker: GameUnit, target: GameUnit) -> bool:
 	if not applies(main) or has_statline(target):
 		return false
