@@ -295,6 +295,22 @@ fn revive_spots_follow_the_landing_order_of_a_joined_chain() {
     assert_eq!(ids, ["dead:ah:0", "dead:a:0", "dead:a:1"], "one wounds value: by unit index, the hero first");
 }
 
+/// Casualties come back cheapest first, then take their top-ups in that order (the table's `reanimation_plan`). A unit of Tough(3) and
+/// Tough(1) models, one of each fallen, three successes: both stand up at one wound and the Tough(3) gets the third; the spots list the
+/// Tough(1) first. Pins the sort key of `landing_order`: sorted by the casualty's ordinal, the Tough(3) would stand up first and its
+/// top-up would land on the Tough(1)'s slot. (One success cannot tell the two apart: the dead are always the front of `wounds_max`.)
+#[test]
+fn casualties_come_back_cheapest_first() {
+    let (mut st, statics) = carrier(4, 2, &[3, 1]);
+    let mut rean = st.profiles.list[0].clone();
+    rean.wounds_max = vec![3, 1, 3, 1];
+    st.profiles = Rc::new(Profiles { list: vec![rean, st.profiles.list[1].clone()], index: HashMap::new() });
+    let (next, lines) = done(start_with(&st, &statics, &[6, 6, 6, 1], None));
+    assert_eq!((next.alive[0], next.wounds[0].clone()), (4, vec![2, 1, 3, 1]), "{lines:?}");
+    let spots = crate::sim::revive_spots(&statics, &st, 0, Seams { rules_epoch: EPOCH, ..Seams::default() }, None);
+    assert_eq!(spots.iter().map(|s| s.0.as_str()).collect::<Vec<_>>(), ["dead:a:1", "dead:a:0"]);
+}
+
 /// A fallen joined hero WITHOUT the rule is not in the pool: no ring for it, and the host's casualties keep the landing's spots.
 #[test]
 fn a_fallen_joined_hero_without_the_rule_gets_no_ring() {
