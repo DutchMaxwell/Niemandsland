@@ -115,8 +115,8 @@ func _run() -> void:
 # AUTOGAME (goal 003 P2): a COMPLETE 4-round match — the human side is simulated by scripted
 # activations (each human unit walks toward its nearest objective, mirroring a simple player), the AI
 # answers each with ONE activation (the in-game alternation contract), Shaken units idle-recover, the
-# exhausted side lets the other finish, objectives seize/contest at round end via the SAME pure
-# SoloController.seize_objectives main.gd runs, and the match is scored after round 4.
+# exhausted side lets the other finish, objectives seize/contest at round end via the SAME
+# NmlCore.round_end main.gd runs, and the match is scored after round 4.
 # ===================================================================================================
 
 const AUTOGAME_ROUNDS := 4   # == main.gd SOLO_GAME_ROUNDS (OPR standard match length)
@@ -146,22 +146,23 @@ func _run_autogame(solo: SoloController, army: OPRArmyManager, human: Array, ai:
 					var line := str((rec as Dictionary).get("chosen", ""))
 					plan_lines.append(line)
 					print("  [plan] %s" % line)
-		# Round end: the SAME pure seize main.gd runs, against the real model positions.
-		var infos: Array = []
-		for u in (human + ai):
-			var gu := u as GameUnit
-			if gu.get_alive_count() <= 0:
-				continue
-			infos.append({"player": int(gu.unit_properties.get("player_id", 0)),
-				"shaken": gu.is_shaken, "positions": solo.alive_positions(gu)})
-		var res: Dictionary = SoloController.seize_objectives(infos, objectives, owners)
-		for i in range((res["owners"] as Array).size()):
-			owners[i] = (res["owners"] as Array)[i]
-		for c in res.get("changes", []):
-			var idx: int = int((c as Dictionary)["index"])
-			var owner: int = int((c as Dictionary)["owner"])
-			print("  ► Objective %d %s" % [idx + 1,
-				("contested — goes neutral" if owner == 0 else "seized by P%d" % owner)])
+		# Round end: seize objectives via NmlCore.round_end against the real model positions.
+		var core: Object = solo._core_node_ready()
+		if core != null:
+			var state := BattleSim.capture(army, func() -> Array: return objectives,
+				func(i: int) -> int: return int(owners[i]) if i < owners.size() else 0,
+				round_no, AUTOGAME_ROUNDS, solo.majority_in_cover, solo._has_los, solo.terrain_type_at, 0)
+			if not solo._core_header_done and bool(core.set_game_header(AiActRecorder._header_line(state, solo.terrain_type_at))):
+				solo._core_header_done = true
+			var h := int(core.capture_plain(BattleSim.state_to_plain(state)))
+			var res: Dictionary = core.round_end(h, {"labels": {1: "P1", 2: "P2"}})
+			core.release(int(res.get("handle", 0)))
+			core.release(h)
+			var new_owners: Array = res.get("owners", [])
+			for i in range(mini(new_owners.size(), owners.size())):
+				owners[i] = int(new_owners[i])
+			for line in res.get("lines", []):
+				print("  ► %s" % str((line as Dictionary).get("text", "")))
 		# Fatigue clears at round end (OPR); activations reset for the new round.
 		for u in (human + ai):
 			(u as GameUnit).is_activated = false

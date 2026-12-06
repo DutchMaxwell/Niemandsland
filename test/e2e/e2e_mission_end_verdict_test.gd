@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## NML-1010 wave D, D14.0 — the end-of-game referee of the role missions. SoloController.end_verdict is
-## the one call the summary and the arena result make: `escort` / `extract` are decided on the board
-## (BattleSim.role_winner), every other scoring id still goes to BattleSim.mission_winner unchanged.
+## the one call the summary and the arena result make, routing `escort`, `extract`, and every other
+## scoring id through `NmlCore.mission_winner`.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 

@@ -23,7 +23,7 @@ func before_test() -> void:
 	SoloHarness.start(_main, [2], 1)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	SoloHarness.instant(_main)
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_75_TABLE_FIXES
 
 
 func after_test() -> void:

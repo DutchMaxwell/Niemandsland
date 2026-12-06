@@ -375,7 +375,7 @@ func test_the_arriving_copy_cannot_seize_but_does_activate() -> void:
 	assert_int(int(copy.unit_properties.get("ambush_arrived_round", -1))).is_equal(arrival_round)
 	var infos: Array = [{"player": 1, "shaken": false, "ambush_locked": true, "aircraft": false,
 		"positions": [Vector3.ZERO], "radii": [0.016]}]
-	var res: Dictionary = SoloController.seize_objectives(infos, [Vector3.ZERO], [0])
+	var res: Dictionary = RoundHarness.seize(infos, [Vector3.ZERO], [0])
 	assert_int(int((res.get("owners", [0]) as Array)[0])).is_equal(0) \
 		.override_failure_message("the arriving copy seized an objective in its arrival round")
 	# ...but it counts for this round's alternation exactly like an Ambush arrival.

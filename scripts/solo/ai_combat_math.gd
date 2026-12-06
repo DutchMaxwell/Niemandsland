@@ -8,10 +8,6 @@ extends RefCounted
 ##   - To-hit: roll one die per Attack; a result >= the attacker's Quality is a hit.
 ##   - Saves:  the defender rolls one die per hit; a result >= its Defense blocks the hit. AP(X) worsens
 ##             the save by X (the die must be X higher), i.e. the effective target is Defense + AP.
-##   - Morale: roll one die; >= Quality passes. On a fail the unit is Shaken; a unit that fails while at
-##             or below half strength Routs (is removed / flees).
-
-enum Morale { PASSED, SHAKEN, ROUT }
 
 # ===== Constants (each cites its OPR source) =====
 
@@ -24,21 +20,11 @@ const UNMODIFIED_SIX: int = 6
 ## unless fatigued. For each 2+ the target takes one hit."
 const IMPACT_HIT_TARGET: int = 2
 
-## Fearless recovery target (GF/AoF Advanced Rules v3.5.1, p.13): "When a unit where all models have this
-## rule fails a morale test, roll one die. On a 4+ it counts as passed instead."
-const FEARLESS_RECOVER_TARGET: int = 4
-
 ## Battleborn round-start Shaken recovery target (wave-4 army-book rule, Battle Brothers — official Army
 ## Forge text: "If a unit where all models have this rule is Shaken at the beginning of the round, roll one
 ## die. On a 4+, it stops being Shaken."). Distinct from Fearless (which rescues a FAILED morale test); this
 ## fires at ROUND START and does not consume the unit's activation.
 const BATTLEBORN_RECOVER_TARGET: int = 4
-
-## No Retreat self-wound face ceiling (army-book rule — official text: a failed morale test that causes
-## Shaken/Rout "counts as passed instead. Then, roll as many dice as the number of wounds it would take to
-## fully destroy it, and for each result of 1-3 the unit takes one wound, which can't be ignored."):
-## every die at this value or below is one unignorable self-wound.
-const NO_RETREAT_SELF_WOUND_MAX: int = 3
 
 ## Rending armour-piercing bonus (GF/AoF Advanced Rules v3.5.1, p.14): "on unmodified results of 6 to hit,
 ## those hits get AP(+4)."
@@ -337,16 +323,6 @@ static func battleborn_recovers(die_face: int, target: int = BATTLEBORN_RECOVER_
 	return DiceRules.is_success(die_face, target, 0)
 
 
-## No Retreat self-wounds from a rolled tray: one wound per die at `wound_max` or below ("for each
-## result of 1-3 the unit takes one wound"). Pure — the caller applies the wounds regen-free.
-static func no_retreat_wounds(faces: Array, wound_max: int = NO_RETREAT_SELF_WOUND_MAX) -> int:
-	var n: int = 0
-	for f in faces:
-		if int(f) <= wound_max:
-			n += 1
-	return n
-
-
 ## Fear(X) adjusted wound total for the who-won-melee check ONLY (GF/AoF Advanced Rules v3.5.1, p.13, rule
 ## Fear(X): the melee-winner comparison credits the model with X extra wounds). Rules 3.6 reads the same
 ## tally as wounds TAKEN, so the caller passes the enemy's taken total and the Fear that rides it (the
@@ -633,17 +609,3 @@ static func should_test_shooting_morale(alive_before: int, alive_now: int, total
 	if alive_now <= 0 or alive_now >= alive_before:
 		return false
 	return at_or_below_half(alive_now, total)
-
-
-## Resolve a morale test from the single rolled face. at_or_below_half decides Shaken vs Rout on a fail.
-static func morale_result(face: int, quality: int, is_at_or_below_half: bool) -> Morale:
-	if DiceRules.is_success(face, quality, 0):
-		return Morale.PASSED
-	return Morale.ROUT if is_at_or_below_half else Morale.SHAKEN
-
-
-## The forced outcome when an ALREADY-Shaken unit must take another morale test (GF/AoF v3.5.1 p.10:
-## "Shaken units … always fail morale tests"). There is no Quality roll — the test is an automatic FAIL,
-## so the standard fail branch applies: a unit at half or less Routs, otherwise it (stays) Shaken.
-static func morale_result_shaken(is_at_or_below_half: bool) -> Morale:
-	return Morale.ROUT if is_at_or_below_half else Morale.SHAKEN
