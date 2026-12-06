@@ -26,14 +26,6 @@ static func with_lods(mesh: ArrayMesh) -> ArrayMesh:
 	return out
 
 
-## Number of LOD levels of surface 0 (0 = none), for logs and tests.
-static func lod_count(mesh: ArrayMesh) -> int:
-	if mesh == null or mesh.get_surface_count() == 0:
-		return 0
-	var surface: Dictionary = RenderingServer.mesh_get_surface(mesh.get_rid(), 0)
-	return (surface.get("lods", []) as Array).size()
-
-
 static func _welded_lods(arrays: Array, step: float) -> Dictionary:
 	var positions: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL] if arrays[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()

@@ -10,7 +10,6 @@ signal load_failed(error: String)
 const SAVE_VERSION = "1.7"  # 1.7: Transport(X) embark state (NML-105) — embarked_in/cargo_unit_ids/embark_return_spots in unit_properties.
 # RULE: whoever bumps SAVE_VERSION ships the matching SaveMigrations step + fixture test in the SAME
 # change — see scripts/save_migrations.gd for the chain and docs/ARCHITECTURE.md.
-const SAVE_EXTENSION = "nml"  # Niemandsland Save
 ## Yield to the main loop every N object spawns during a load/army-receive so heavy GLB
 ## instantiation never blocks the thread for seconds — a long stall starves the relay
 ## heartbeat (_poll runs in _process) and the relay drops the client, kicking off a reconnect.

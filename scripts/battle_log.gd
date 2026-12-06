@@ -241,7 +241,3 @@ func on_unit_destroyed(unit_name: String) -> void:
 
 func on_unit_revived(unit_name: String) -> void:
 	log_event(Category.GENERAL, "%s returns to the battle" % unit_name)
-
-
-func on_unit_parked(unit_name: String) -> void:
-	log_event(Category.GENERAL, "%s wiped out" % unit_name)

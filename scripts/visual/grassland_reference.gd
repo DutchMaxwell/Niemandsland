@@ -436,10 +436,6 @@ func set_tilt_shift_enabled(enabled: bool) -> void:
 		_dof.dof_blur_amount = 0.0
 
 
-func tilt_shift_enabled() -> bool:
-	return _tilt_shift_enabled
-
-
 ## Toggles the effect for a player. Production should wire this to a settings
 ## entry instead of the key; the key is only the reference-scene shortcut.
 func _unhandled_input(event: InputEvent) -> void:

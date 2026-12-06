@@ -439,16 +439,6 @@ func clear_all() -> void:
 	_boundary_start_indices.clear()
 
 
-## Toggles visibility of all boundaries
-func set_boundaries_visible(visible_flag: bool) -> void:
-	for mesh in _boundaries.values():
-		if mesh and is_instance_valid(mesh):
-			mesh.visible = visible_flag
-	for mesh in _dead_boundaries.values():   # J8
-		if mesh and is_instance_valid(mesh):
-			mesh.visible = visible_flag
-
-
 ## Gets the token container for a unit (creates one if needed).
 ## Unit-wide tokens (Shaken, Fatigue, Activated) should be parented to this.
 func get_token_container(game_unit) -> Node3D:
@@ -550,21 +540,6 @@ func _token_surface_y(world_x: float, world_z: float, fallback_y: float) -> floa
 		var ground_y: float = object_manager._surface_y_under(Vector3(world_x, 0.0, world_z))
 		return ground_y + TOKEN_SURFACE_EPSILON
 	return fallback_y
-
-
-## Gets the anchor point on boundary at -45° from first model.
-## This is where token arrangement is centered.
-func get_boundary_anchor_point(game_unit) -> Vector3:
-	if game_unit not in _boundary_hull_points or game_unit not in _boundary_start_indices:
-		return Vector3.ZERO
-
-	var hull_points = _boundary_hull_points[game_unit]
-	if hull_points.is_empty():
-		return Vector3.ZERO
-
-	var start_index = _boundary_start_indices[game_unit]
-	var point = hull_points[start_index]
-	return Vector3(point.x, _token_surface_y(point.x, point.y, _unit_surface_y(game_unit)), point.y)
 
 
 ## Gets positions along the boundary for multiple tokens.

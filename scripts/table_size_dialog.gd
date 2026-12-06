@@ -5,9 +5,6 @@ signal size_chosen(size_feet: Vector2)
 signal cancelled
 const FEET_4X4 := Vector2(4,4)
 const FEET_6X4 := Vector2(6,4)
-const DEFAULT_SIZE := FEET_6X4
-const INCHES_TO_FEET := 1.0/12.0
-const CM_TO_FEET := 1.0/30.48
 const PAGE_ASPECT := 1768.0/1080.0
 ## Spare window height grows the preview and the biome cards only down to these proportions.
 const HERO_MIN_ASPECT := 2.2
