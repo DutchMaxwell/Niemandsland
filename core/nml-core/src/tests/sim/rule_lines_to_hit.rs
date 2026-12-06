@@ -125,7 +125,7 @@ use crate::unit::ShotModNote;
     fn a_marks_indirect_names_the_moved_penalty_it_waives() {
         let mark = |st: &mut State| st.buffs[2].push(crate::mods::LiveMod {
             hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0, range_in: 0,
-            grants_rule: Rc::from("Indirect"), scope: Rc::from(""), attackers: true, once: true, name: Rc::from("Triangulation Bots"),
+            grants_rule: Rc::from("Indirect"), scope: Rc::from(""), attackers: true, once: true, game: false, name: Rc::from("Triangulation Bots"),
         });
         let (faces, dest, note) = (|| vec![vec![6, 1, 1, 1], vec![1]], Some([6.0 * IN2M, 0.0, 0.0]), "To-hit vs Def: Indirect: no moved penalty → hits on 4+");
         let moved = rule_lines_as(ADVANCE, dest, |st, _| mark(st), faces());

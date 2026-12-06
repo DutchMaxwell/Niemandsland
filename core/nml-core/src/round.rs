@@ -140,18 +140,64 @@ pub fn end_round_full(statics: &[UnitStatic], state: &mut State, words: &RoundWo
     RoundEndOut { lines, reveals, carried, owners: seize_owners }
 }
 
-/// The table's round begin (`_solo_end_round` after `advance_round()`, main.gd): `cross_round` - the next round, every
-/// unit refreshed, the opener - and "Round %d begins". `finished_first` = the side that finished activating first last
+/// One spell record expired at the round change (`begin_round`): its 0-based index in the unit's
+/// pre-expiry `State::buffs` list, its spell name, and its scope.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExpiredBuff {
+    pub index: usize,
+    pub spell: String,
+    pub scope: String,
+}
+
+#[derive(Debug, Default)]
+pub struct RoundBeginOut {
+    pub opener: i64,
+    pub lines: Vec<LogLine>,
+    /// Per unit (roster key -> expired records in ascending index order); only units that lost at
+    /// least one record appear.
+    pub expired_buffs: Vec<(String, Vec<ExpiredBuff>)>,
+}
+
+/// Expire every round-scoped spell record on `state` (`!r.once && !r.game`), keeping `"once"` and
+/// `"game"` records. Returns `(unit_key, expired_records)` for each unit that lost at least one.
+fn expire_round_buffs(state: &mut State) -> Vec<(String, Vec<ExpiredBuff>)> {
+    let mut out = Vec::new();
+    for u in 0..state.units() {
+        let mut gone = Vec::new();
+        let mut kept = Vec::with_capacity(state.buffs[u].len());
+        for (index, r) in state.buffs[u].drain(..).enumerate() {
+            if r.once || r.game {
+                kept.push(r);
+            } else {
+                gone.push(ExpiredBuff { index, spell: r.name.to_string(), scope: r.scope.to_string() });
+            }
+        }
+        state.buffs[u] = kept;
+        if !gone.is_empty() {
+            out.push((state.key(u).to_string(), gone));
+        }
+    }
+    out
+}
+
+/// The table's round begin (`_solo_end_round` after `advance_round()`, main.gd): expire round-scoped
+/// spell records (`!once && !game`), then `cross_round` - the next round, every unit refreshed, the
+/// opener - and "Round %d begins". `finished_first` = the side that finished activating first last
 /// round (it did NOT take the last activation): it opens, unless it has no unit left on the table and the other side
 /// has one (`ai_opens_next_round`, GF and AoF). With no unit on either side it stays the opener (the table names the
 /// human side there; nothing can activate in that round). `None` = `cross_round`'s head count.
-pub fn begin_round(statics: &[UnitStatic], state: &mut State, finished_first: Option<i64>) -> (i64, Vec<LogLine>) {
+pub fn begin_round(statics: &[UnitStatic], state: &mut State, finished_first: Option<i64>) -> RoundBeginOut {
+    let expired_buffs = expire_round_buffs(state);
     let mut opener = cross_round(statics, state, finished_first);
     let has = |side: i64| (0..state.units()).any(|k| state.player[k] == side && state.alive[k] > 0 && !state.dormant[k]);
     if finished_first.is_some() && !has(opener) && has(3 - opener) {
         opener = 3 - opener;
     }
-    (opener, vec![general("round_begin", format!("Round {} begins", state.round))])
+    RoundBeginOut {
+        opener,
+        lines: vec![general("round_begin", format!("Round {} begins", state.round))],
+        expired_buffs,
+    }
 }
 
 /// Inputs for a standalone morale test (`step_morale`), mirroring `_solo_morale_test`.
@@ -266,13 +312,51 @@ mod tests {
         let statics = [UnitStatic::default()];
         let mut st = board(2, 30.0, 0);
         st.activated = vec![true; 4];
-        let (opener, lines) = begin_round(&statics, &mut st, Some(2));
-        assert_eq!((opener, st.round, st.activated.clone()), (2, 3, vec![false; 4]));
-        assert_eq!(lines.into_iter().map(|l| l.text).collect::<Vec<_>>(), ["Round 3 begins"]);
+        let res = begin_round(&statics, &mut st, Some(2));
+        assert_eq!((res.opener, st.round, st.activated.clone()), (2, 3, vec![false; 4]));
+        assert_eq!(res.lines.into_iter().map(|l| l.text).collect::<Vec<_>>(), ["Round 3 begins"]);
+        assert!(res.expired_buffs.is_empty());
         let mut st = board(2, 30.0, 0);
         st.alive = vec![0, 0, 1, 1];
-        assert_eq!(begin_round(&statics, &mut st, Some(1)).0, 2);
+        assert_eq!(begin_round(&statics, &mut st, Some(1)).opener, 2);
         st.alive = vec![1, 1, 1, 1];
-        assert_eq!(begin_round(&statics, &mut st, Some(1)).0, 1);
+        assert_eq!(begin_round(&statics, &mut st, Some(1)).opener, 1);
+    }
+
+    #[test]
+    fn round_begin_expires_round_spell_records_and_keeps_once_and_game() {
+        let statics = [UnitStatic::default()];
+        let mut st = board(2, 30.0, 0);
+        let ledger: crate::io::PlainLedger = serde_json::from_value(json!({
+            "buffs": [
+                {"spell": "Once Buff", "grants_rule": "Shred", "duration": "once"},
+                {"spell": "Round Buff", "def_mod": 1, "grants_rule": "Poison", "scope": "melee", "duration": "round"},
+                {"spell": "Precision Target", "hit_mod": 1, "beneficiary": "attackers", "duration": "game"},
+                {"spell": "Implicit Round", "hit_mod": -1}
+            ]
+        })).expect("valid ledger");
+        let keep_only: crate::io::PlainLedger = serde_json::from_value(json!({
+            "buffs": [
+                {"spell": "Hold Once", "hit_mod": 1, "duration": "once"},
+                {"spell": "Hold Game", "hit_mod": 1, "duration": "game"}
+            ]
+        })).expect("valid ledger");
+        crate::io::fold_ledger(&mut st, 0, &ledger, crate::acts::EPOCH_73_V36, 1, false, -1);
+        crate::io::fold_ledger(&mut st, 2, &keep_only, crate::acts::EPOCH_73_V36, 1, false, -1);
+        let res = begin_round(&statics, &mut st, Some(1));
+        let names: Vec<&str> = st.buffs[0].iter().map(|r| &*r.name).collect();
+        assert_eq!(names, vec!["Once Buff", "Precision Target"],
+            "round-scoped records must expire at round begin while once and game records survive");
+        assert_eq!(st.buffs[2].len(), 2, "unit holding only once and game records keeps all of them");
+        assert_eq!(res.expired_buffs, vec![(
+            st.key(0).to_string(),
+            vec![
+                super::ExpiredBuff { index: 1, spell: "Round Buff".into(), scope: "melee".into() },
+                super::ExpiredBuff { index: 3, spell: "Implicit Round".into(), scope: String::new() },
+            ],
+        )]);
+        let res2 = begin_round(&statics, &mut st, Some(2));
+        assert!(res2.expired_buffs.is_empty(), "second round_begin has no round records left to expire");
+        assert_eq!(st.buffs[0].len(), 2, "once and game records survive subsequent rounds too");
     }
 }

@@ -23,6 +23,7 @@ use super::*;
             scope: Rc::from(""),
             attackers: false,
             once: true,
+            game: false,
             name: Rc::from(""),
         }
     }

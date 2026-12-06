@@ -983,7 +983,7 @@ mod tests {
             hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0,
             defense_mod: 0, move_mod: 0, range_in: 0,
             grants_rule: Rc::from(rule), scope: Rc::from(""), attackers: false,
-            once: false, name: Rc::from(""),
+            once: false, game: false, name: Rc::from(""),
         };
         st.buffs[0] = vec![grant("Difficult Terrain"), grant("Dangerous Terrain")];
         st.vengeance_markers[0] = 2;
