@@ -15,7 +15,6 @@ real `token_ab_value_shipped` record.
 from __future__ import annotations
 
 import json
-import os
 import sys
 from pathlib import Path
 
