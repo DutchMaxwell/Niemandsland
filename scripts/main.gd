@@ -298,7 +298,7 @@ var _solo_grade_logged := ""   # the grade line this game already logged ("" = n
 var _solo_opponent_brain: Dictionary = {}  # the opponent the game really runs (GameRecordCollector.opponent_brain),
                                            # set with the "opponent:" line; {} = no AI seat graded
 var _rules_chip: Label = null                # rules-automation chip beside the round button (plan 1.3)
-var _system_chip: Label = null               # read-only game-system chip beside the rules chip (PLAN_GAME_SYSTEM_SWITCH)
+var _system_chip: Label = null               # read-only game-system chip beside the rules chip: the system the table was set up for
 var _turn_chip: Label = null                 # hotseat turn chip beside the rules chip (plan 2.T2a)
 var _rules_proposal_pending := false         # online: waiting for the other player's answer (plan 3.0)
 var _rules_agreement_mode := 0               # 0 idle, 1 proposing, 2 confirming (plan 3.0)
@@ -333,7 +333,7 @@ var _solo_model_pick: Dictionary = {}        # B5: {unit, chain, recommended, ou
 # _solo_apply_regeneration and _solo_ignore_wounds — so no await can ever observe it. Never widen a window across an await:
 # every attack in the game shares those functions, and a leaked flag would rewrite an unrelated save.
 var _solo_takedown_solo: Dictionary = {}     # {unit, index, model} or {}
-var _solo_screen: Dictionary = {}   # PLAN_COVER_36: the open volley's cover from sight blockers, or {}; nothing opens it since the table volley resolvers were removed
+var _solo_screen: Dictionary = {}   # the open volley's cover from sight blockers, or {}; nothing opens it since the table volley resolvers were removed
 var _solo_alias_charge_in: float = 0.0       # SHO-18: the melee charge gap for the alias gate
 var _solo_strike_closest := false   # army books 3.6.1: this melee strike is a charge at the closest valid target
 ## Sweep F row `Fortified Aura` (epoch 55) — the loss line's once-guard: the
@@ -6601,7 +6601,7 @@ func _solo_log_own_gap_refusal(member: GameUnit, target: GameUnit, weapon: Strin
 ## Callable only answers "can it see", never "how far".
 ## Step 2.3a: `shared_blockers` (_solo_los_blockers(shooter, null), built once for many targets) skips the
 ## per-target rebuild; the target's own unit is then left out per query by its keys (the same set).
-## PLAN_COVER_36: `foot` aims at the target model's FOOT (base centre + VolumetricLos.FOOT_LIFT_M) instead of its eye.
+## Cover from sight blockers: `foot` aims at the target model's FOOT (base centre + VolumetricLos.FOOT_LIFT_M) instead of its eye.
 func _solo_true_los_callable(shooter: GameUnit, target: GameUnit, shared_blockers = null, foot := false) -> Callable:
 	var overlay := terrain_overlay
 	var volumes: Array = overlay.los_volumes() if overlay != null and overlay.has_method("los_volumes") else []
@@ -18139,7 +18139,9 @@ func _notification(what: int) -> void:
 func _on_peer_session_ended(from_peer: int) -> void:
 	var text := "The host left — you are alone at the table" if from_peer == 1 \
 		else "%s left the table" % _peer_display_name(from_peer)
-	print("[Network] Peer %d ended its session: %s" % [from_peer, text])
+	# The log ships in "Report a problem", which cannot scrub a leaver's name (the roster has already
+	# dropped it): log the peer id and slot only; the name stays in the battle log and the toast.
+	print("[Network] Peer %d (slot %s) ended its session" % [from_peer, str(network_manager.peer_to_slot.get(from_peer, "?"))])
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, text)
 	if from_peer != 1:

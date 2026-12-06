@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## CtexLoader: the .ctex version guard + material-build error paths. The actual .ctex decode
 ## (ResourceLoader.load on a user:// path → CompressedTexture2D, BC7, mipmaps) is verified manually
-## against a real baked asset — see HANDOFF_modelforge_texture_pipeline.md — since a .ctex fixture
+## against a real baked asset (the runtime-load check in ctex_loader.gd's header) since a .ctex fixture
 ## isn't checked into the repo.
 
 const Ctex := preload("res://scripts/ctex_loader.gd")

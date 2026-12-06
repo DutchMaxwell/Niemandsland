@@ -2,7 +2,7 @@ class_name CtexLoader
 extends RefCounted
 ## Loads offline-baked .ctex (CompressedTexture2D) textures — downloaded from R2 to user://cache —
 ## and builds a StandardMaterial3D that stays GPU-compressed in VRAM (BC7 albedo/ORM, BC5 normals).
-## See HANDOFF_modelforge_texture_pipeline.md. The manifest carries, alongside the legacy raw-GLB
+## The .ctex files are baked offline by the asset pipeline. The manifest carries, alongside the legacy raw-GLB
 ## `url` (fallback), a `ctex` block: { godot_version, mesh:{url,sha256,size}, textures:{albedo,
 ## normal?,orm?} }. .ctex is engine-version-coupled (godot#108024) — the version guard falls back
 ## to the raw GLB on a mismatch. Runtime-load path verified 2026-07-01 (ResourceLoader.load on a

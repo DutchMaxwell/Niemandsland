@@ -1587,7 +1587,7 @@ def resolve_hero_attach_mode(mode: str, acts_paths) -> str:
 # its own per-game copy (D2) — see `CHARGE_GATE_MODES`.
 # `top_k` / `horizon` here are the PLANNER's own defaults — a game recorded
 # with a different mode (e.g. the OLD training corpus's
-# `NML_TOP_K=2 NML_HORIZON=1`, farm/mass_wave_template.sh:9) goes through
+# `NML_TOP_K=2 NML_HORIZON=1`) goes through
 # `play_game(top_k=..., horizon=...)`, which builds its OWN per-game copy of
 # this dict (`resolve_top_k` / `resolve_horizon`) rather than mutating it.
 TRAINER_KNOBS = {
@@ -2596,7 +2596,7 @@ def play_from_state(
 
 #: Named planner-knob bundles for ONE seat (`knob_overrides`). `aifix_all` = the audit fixes of
 #: 06.10.2026 (E1 opener, D5 game-end threat, D1 morale die, A3 held marker on eval_variant 4,
-#: D2 reply threat, E5 spent enemies skipped mid-round, D2c Immobile hold gate) — farm/aifix/AB_PRESET.md.
+#: D2 reply threat, E5 spent enemies skipped mid-round, D2c Immobile hold gate); the bundle is folded into the core.
 KNOB_PRESETS: dict[str, dict[str, Any]] = {
     # Empty: every search knob a preset used to overlay is folded into the core (the shipped search), so no named
     # bundle is left. The overlay machinery (`knob_overrides`, `--preset`) stays for knobs a future change adds.

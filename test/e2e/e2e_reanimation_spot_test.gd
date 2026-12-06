@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## E2E - REVIVE-SPOT (PLAN_REVIVE_SPOT step 5, the table twin of the core's PENDING_EPOCH_REVIVE_SPOT): a model that
+## E2E - REVIVE-SPOT (the table twin of the core's REVIVE_SPOT rule, #4155): a model that
 ## Reanimation brings back stands on a legal spot - never in impassable terrain (a container), never off the table -
 ## and the placer no longer tries the spot where the model FELL first: the ring beside the anchors, in anchor order,
 ## +X first, is the only candidate list (the core keeps no fallen position, so both sides pick the same spot).

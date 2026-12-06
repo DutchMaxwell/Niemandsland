@@ -1,6 +1,6 @@
 """GATE Q (NML-1073) -- `tools/mass_fast.py`'s pairing/size formula, pinned.
 
-The private fleet script `farm/mass_wave_template.sh` (formula copied into
+The old fleet wave script (never public; formula copied into
 `mass_fast.py`'s docstring) is the OLD training corpus's generator:
 `fa=F[s%6]`, `fb=F[(s/6)%6]`, `sz=S[(s/36)%3]` for
 `F=(alien_hives battle_brothers blessed_sisters blood_brothers

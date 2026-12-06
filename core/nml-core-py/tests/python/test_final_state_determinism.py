@@ -11,7 +11,7 @@ in-flight corpus and pinned constant stays byte-identical.
 
 The seeds are pinned to 1..100 — the terrain bank's `board_<seed>.json` covers
 them on the TEST host — and the planner knobs to the training corpus's own
-`NML_TOP_K=2 NML_HORIZON=1` (`farm/mass_wave_template.sh:9`), so a re-run of
+`NML_TOP_K=2 NML_HORIZON=1` (the old fleet wave script's knobs), so a re-run of
 this file is the same 100 games. The receipt (per-seed hashes, aggregate root,
 wall clock, peak RSS, machine fingerprint) is printed; run it with `-s` to
 read it on green:

@@ -4,7 +4,7 @@
 The value check runs the committed stand-in ONNX (v1 24 x 90 window) on the committed parity
 corpus and compares with the receipt of test_onnx_parity_receipt.py; the shipped-model checks run
 the real erlkoenig.onnx. Both skip with a named reason where onnxruntime is absent (CI); the
-laptop gate runs them in ~/.cache/nml-stage0/venv.
+local gate runs them in a venv with onnxruntime installed.
 """
 import importlib.util
 import json
@@ -29,7 +29,7 @@ try:
     import onnxruntime  # noqa: F401
     NEED = None
 except ImportError:
-    NEED = "onnxruntime not installed (CI); the laptop gate runs this in ~/.cache/nml-stage0/venv"
+    NEED = "onnxruntime not installed (CI); the local gate runs this in a venv with onnxruntime"
 needs_ort = pytest.mark.skipif(NEED is not None, reason=NEED or "")
 
 try:

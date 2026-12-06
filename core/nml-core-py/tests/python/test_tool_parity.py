@@ -41,6 +41,7 @@ from __future__ import annotations
 import copy
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -50,6 +51,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
 import selfplay as sp  # noqa: E402
 import tool_parity as tp  # noqa: E402
+
+_DEFAULT_PLANT_DIR = tp.PLANT_DIR  # read before the `cli` fixture patches it
 
 SEEDS = [1, 2]
 
@@ -300,6 +303,21 @@ def test_a_refused_run_plants_nothing(cli, tmp_path):
     empty.mkdir()
     code, summary = cli("--plant", ref=empty)
     assert code == 2 and "plant_exit" not in summary and not (tmp_path / "plant").exists()
+
+
+def test_the_default_plant_copy_goes_to_a_fresh_temp_dir_never_under_home(cli, monkeypatch, tmp_path):
+    """Unset, `--plant` writes its copy into a new temp dir, never a private folder under a contributor's $HOME,
+    and removes that dir after the run, so repeated runs leave nothing behind in the temp dir."""
+    monkeypatch.setattr(tp, "PLANT_DIR", _DEFAULT_PLANT_DIR)
+    (tmp_path / "tmp").mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "tmp"))
+    seen, real = [], tp.plant          # the spy records the dest and writes to tmp, so a red run touches no $HOME
+    monkeypatch.setattr(tp, "plant", lambda ref, seed, dest, config: seen.append(Path(dest)) or real(
+        ref, seed, tmp_path / "spy", config))
+    code, summary = cli("--plant")
+    assert code == 0 and summary["plant_exit"] == 1
+    assert seen[0].parent == tmp_path / "tmp" and seen[0].name.startswith("tool_parity_plant_"), seen[0]
+    assert not seen[0].exists() and not any((tmp_path / "tmp").iterdir()), sorted((tmp_path / "tmp").iterdir())
 
 
 def test_a_dirty_core_is_refused_with_exit_2_before_loading_or_playing(cli, monkeypatch, capsys):

@@ -144,8 +144,8 @@ MAX_PARAM_STRING = 24  # short slugs only
 
 
 def default_registry_path() -> str:
-    # Never a hardcoded user directory — resolved from $HOME at runtime.
-    return os.path.join(os.path.expanduser("~"), "openTTS-rules", "rules")
+    # The registry is a private local checkout (it holds OPR text), so there is no public default path.
+    return os.environ.get("RULES_REGISTRY", "")
 
 
 def default_cache_path(registry: str) -> str:
@@ -394,7 +394,7 @@ def build_system_map(registry: str, cache: str, system: str,
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--registry", default=default_registry_path(),
-                        help="path to the local rules registry (default: ~/openTTS-rules/rules)")
+                        help="path to the local rules registry (default: $RULES_REGISTRY)")
     parser.add_argument("--cache", default=None,
                         help="path to the registry sync tool's army-book fetch cache "
                              "(default: <registry>/../tools/.rules_cache)")
@@ -413,7 +413,8 @@ def main() -> int:
             print("army forge directory not found: %s" % args.armyforge)
             return 2
     elif not os.path.isdir(args.registry):
-        print("registry not found: %s (this generator needs the maintainer's local registry)" % args.registry)
+        print("registry not found: %r (pass --registry PATH or set RULES_REGISTRY;"
+              " this generator needs the maintainer's local registry)" % args.registry)
         return 2
     elif not os.path.isdir(cache):
         print("army-book cache not found: %s (run the registry sync tool first)" % cache)

@@ -153,7 +153,7 @@ var hero_fold: bool = false
 ## Hand-leaf arm (mission-play A/B 30.09.: +5.20 laptop, +5.77 fleet): the core's `eval_variant` 3 prices the
 ## round_vp ledger. Stamped per pick, and ONLY without the shipped brain (the net was calibrated on arm 0).
 var eval_variant: int = 0
-## aifix_all (rule-fidelity bundle E1+D5+D1+A3+D2, farm/aifix/AB_PRESET.md): measured NOT_WORSE on the HAND planner
+## aifix_all (rule-fidelity bundle E1+D5+D1+A3+D2; the A/B record is not public): measured NOT_WORSE on the HAND planner
 ## (A1 50.97 %, CI [50.05, 51.89], 5,000 paired games, 07.10.), so the hand presets carry it ON; with the shipped
 ## brain it is ON too (T2a 08.10.2026: 49.95 %, LB95 49.10 % on the shipped Erlkoenig) — see SoloController._aifix_on. Stamped per pick.
 var aifix: bool = false

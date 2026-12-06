@@ -55,15 +55,6 @@ use identical cameras and studio settings. Original PNG captures are retained;
 WebP copies are format conversions, without compositing or retouching. The
 original generated concept is labelled separately from actual engine images.
 
-Latest quality comparison against the previous reference:
-https://forge.niemandsland.xyz/static/woodland-quality-2026-09-17/index.html
-
-Earlier original/intermediate/reference comparison:
-https://forge.niemandsland.xyz/static/hero-biome-2026-09-17/index.html
-
-Previous comparison and separately simulated menu prototype:
-https://forge.niemandsland.xyz/static/biome-reference-2026-09-16/index.html
-
 ## Scope and limits
 
 - Detail is concentrated around the example woodland/ruin slice. This is not
@@ -143,14 +134,12 @@ CC BY-SA 4.0, Niemandsland Contributors. NanoBanana generated the three original
 albedos from text only. Their albedo-derived surface relief is an artistic
 approximation, not measured physical material data.
 
-Comparison: https://forge.niemandsland.xyz/static/tundra-biome-2026-09-21/index.html
-
 The capture harness now loads the actual shipped biome battlemap for `before`,
 not just the matching props over the tutorial's grass. Its metrics identify
 the selected biome and whether the baseline battlemap was cached or fell back.
 Both views retain identical cameras, resolution and studio settings; lighting
 is an intentional part of the reference change. This correction affects new
-biome captures only; older published comparisons retain their original evidence.
+biome captures only; older comparisons keep their original evidence.
 
 The reference remains opt-in, with no live rebuild on biome edits or miniature
 movement. Snow does not accumulate dynamically. Forward+ is the reviewed
@@ -180,9 +169,8 @@ records prompts, conditioning hashes, seeds, export settings and immutable CDN
 GLB hashes. Model binaries stay outside Git. Shader overrides belong to the
 reference instances and do not modify shared source mesh materials.
 
-Comparison against the preceding reference at `99894218`, with unchanged
-lighting and cameras:
-https://forge.niemandsland.xyz/static/forest-quality-2026-09-21/index.html
+The comparison against the preceding reference at `99894218` used unchanged
+lighting and cameras.
 
 This remains initial-scene dressing: forest edits, new groups, biome switches
 and moved-miniature clearings require reloading the reference. Existing dressed
@@ -231,8 +219,6 @@ Sources, prompts and source/output hashes:
 Niemandsland Contributors; procedural geometry/shaders: MIT. No new GLB or
 third-party image sources are needed.
 
-Review: https://forge.niemandsland.xyz/static/jungle-biome-2026-09-21/index.html
-
 This is authored initial-scene dressing, not vegetation growth or fluid
 simulation. Reload after terrain/biome edits or moved-miniature clearings.
 Movable forest groups retain their saved members/colliders and carry dressed
@@ -258,6 +244,3 @@ TIME-based tree/leaf shaders. That keeps legacy and current motion equations
 at the same elapsed time despite offline frame-save latency. Other biomes keep
 their existing wind path. This is gentle stem/crown sway, not an articulated
 bite, attack animation or new gameplay behavior.
-
-Motion comparison:
-https://forge.niemandsland.xyz/static/jungle-motion-2026-09-21/index.html
