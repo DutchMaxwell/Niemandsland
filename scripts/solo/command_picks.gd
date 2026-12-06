@@ -13,11 +13,11 @@ static var picking_rule := ""
 static var _core: Object = null
 
 
-## The skirmish auras of `unit` that pick (the core's `picked_auras`; empty without the extension).
+## The skirmish auras of `unit` that pick (the core's `picked_auras`).
 static func picking_auras(unit: GameUnit) -> Array:
-	if _core == null and ClassDB.class_exists("NmlCore"):
+	if _core == null:
 		_core = ClassDB.instantiate("NmlCore")
-	return [] if _core == null or unit == null else Array(_core.picked_auras(BattleSim._unit_profile(unit), AiActRecorder.rules_epoch))
+	return [] if unit == null else Array(_core.picked_auras(BattleSim._unit_profile(unit), AiActRecorder.rules_epoch))
 
 
 ## `unit`'s current picks for `rule` ("" = the command group).
@@ -164,10 +164,8 @@ static func limit_warning(army: OPRApiClient.OPRArmy, core: Object = null) -> St
 			if not labels.has(str(l).strip_edges()):
 				labels.append(str(l).strip_edges())
 		units.append([u.custom_name if not u.custom_name.is_empty() else u.name, labels])
-	if core == null and ClassDB.class_exists("NmlCore"):
-		core = ClassDB.instantiate("NmlCore")
 	if core == null:
-		return ""
+		core = ClassDB.instantiate("NmlCore")
 	var reason := str(core.command_limit(str(army.game_system_abbrev), units))
 	if reason.is_empty():
 		return ""
