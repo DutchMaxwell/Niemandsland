@@ -36,8 +36,9 @@ static func roll(rng: RandomNumberGenerator) -> Dictionary:
 
 ## The roll-off through the rules core (`NmlCore.roll_off`) on `rng`'s own stream: the same dice, in the same order,
 ## the table drew itself, and `rng` goes on after the last die. Returns {"attempts": [[d1, d2], ...], "winner": 1 or 2}.
-## Every roll-off of the table comes here (this one, `SoloController.roll_off`, `ObjectiveLayout._roll_off`): no table
-## code draws roll-off dice. Without the core extension no die is drawn and player 1 opens, with an error line.
+## The deployment roll-off (this one) and the arena's `SoloController.roll_off` come here. `ObjectiveLayout._roll_off`
+## still draws its own: the objective layout must not move one byte when the core extension is absent (the dormant
+## check). Without the core extension no die is drawn here and player 1 opens, with an error line.
 static func core_roll(rng: RandomNumberGenerator) -> Dictionary:
 	if not ClassDB.class_exists("NmlCore"):
 		push_error("[ROLL-OFF] the NmlCore extension is absent - no roll-off dice drawn, player 1 opens")

@@ -46,6 +46,7 @@ const MARKER_GAP_IN := 9      # book: "over 9 inches away from other markers"
 ## without narrowing the legal band, and is stamped so a reader can see it was a choice.
 const EDGE_MARGIN_IN := 3
 const DRAW_CAP := 1000        # random attempts per marker before the deterministic sweep
+const ROLL_OFF_CAP := 100     # SoloController.roll_off's own tie cap
 
 const IMPASSABLE := 3         # TerrainRules.TerrainType.CONTAINER — terrain_rules.gd:72-73
 
@@ -186,7 +187,12 @@ static func _count(mission: Dictionary, rng: RandomNumberGenerator) -> int:
 ## "The players roll-off and the winner picks who places the first objective marker."
 ## With no placement doctrine to model the CHOICE, the winner places first.
 static func _roll_off(rng: RandomNumberGenerator) -> int:
-	return int(DeploymentRollOff.core_roll(rng)["winner"])   # the rules core draws the dice on this stream
+	for _a in range(ROLL_OFF_CAP):
+		var d1 := rng.randi_range(1, 6)
+		var d2 := rng.randi_range(1, 6)
+		if d1 != d2:
+			return 1 if d1 > d2 else 2
+	return 1
 
 
 ## One accepted candidate, or [] when DRAW_CAP attempts all came back illegal.
