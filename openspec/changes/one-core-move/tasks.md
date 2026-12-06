@@ -11,23 +11,34 @@ The task labels MV-n are the names the blocker rows use. Epoch for every task: n
 
 - [x] 1.1 MV-1: debug builds take the core move step by default, as release builds do (#4270).
 - [x] 1.2 MV-2: the tools-only GDScript oracle `SoloSim` is deleted (#4272).
-- [x] 1.3 MV-3a: this change and five deletion-blocker rows, each naming the task that retires it: (a) a move the core
+- [x] 1.3 MV-3a: this change and six deletion-blocker rows, each naming the task that retires it: (a) a move the core
   declines falls back to `MovementPlanner.plan_unit_step` in `_core_move_plan` (MV-11); (b) `_move_toward` runs the
-  GDScript executor `_execute_move` (MV-11); (c) a pick the core search does not use runs the GDScript search in
-  `_planner_pick_unit` (MV-12; MV-8 narrows its guard and rewrites the row); (d) every grade but Albtraum plays the
-  decision tree, `SoloGrade.preset_for` (MV-15 / MV-16); (e) the charge declaration probe `_charge_path_probe_impl`
-  plans the corridor with `_plan_move` (MV-9b). No production lines (#4278). Proof: the planted-fault case reports each row,
-  and a fault planted in the real sources turns exactly that row red.
+  GDScript executor `_execute_move` (MV-11; MV-5 rewords it); (c) a pick the core search does not use runs the GDScript
+  search in `_planner_pick_unit` (MV-12; MV-8 narrows its guard and rewrites the row); (d) every grade but Albtraum plays
+  the decision tree, `SoloGrade.preset_for` (MV-15 / MV-16); (e) the GDScript corridor probe `_charge_path_probe_impl`
+  plans the corridor with `_plan_move` (MV-9c); (f) the charge declaration gate `charge_path_probe` runs that probe
+  (MV-9b). No production lines (#4278). Proof: the planted-fault case reports each row (seven needles across the six
+  rows), and a fault planted in the real sources turns exactly that row red.
 - [ ] 1.4 MV-3b: the Stage A position parity report recorded again through the door. `tools/position_parity.gd` passes
   `rules_epoch = AiActRecorder.rules_epoch` in its envelope and clears `core_move_door` (2.2) so its table half keeps
   measuring the GDScript executor and never compares the core with itself; the report is classified by D-PAR1, with
   legality judged by the core's placement checker on both ends. Depends on 2.1 and 2.2. Proof: three runs give the same
   report; 0 `ILLEGAL-CHOICE` on the core side; a planted fault (the core's landing shifted by one inch) reads as a
   difference.
-- [ ] 1.5 Census groups for `movement_planner.gd`, `ai_mission_eval.gd` and the small AI files (`ai_clone.gd`,
-  `ai_shooting.gd`, `ai_round_planner.gd`, `ai_targeting.gd`), so the deletions below can show the counter going down.
-  Tools and tests only. Depends on nothing; parallel. Proof: `table_census.py --check` green, a census test red on
-  `main` first. Must land before 4.2, 4.4 and 4.5.
+- [ ] 1.5 Census groups, so every deletion below can show the counter going down. Tools and tests only. Depends on
+  nothing; parallel. (a) `movement_planner.gd`, `ai_mission_eval.gd` and the small AI files (`ai_clone.gd`,
+  `ai_shooting.gd`, `ai_round_planner.gd`, `ai_targeting.gd`). (b) A group `move_executor` of
+  `scripts/solo/solo_controller.gd:<function>` ids: `_execute_move`, `_plan_positions`, `_plan_move`, `_core_move_plan`,
+  `_core_move_step`, `_core_move_diff`, `charge_path_probe` and `_charge_path_probe_impl`, plus every function of that
+  file whose production callers are all in the group: the plan cache (`_plan_signature`, `_plan_cache_store`), the
+  terrain-grid builders (`_terrain_grid_in`, `_avoid_fine_cells_in`, `_forbid_cells_in`), the move selfcheck
+  (`_move_check_on`, `_move_v2_same`) and the executor's other helpers (measured on 8021df7ac: 43 functions, 1,569
+  lines). Their production callers outside the group go into `allowed_callers`, the ones inside as `@move_executor`.
+  (c) A group `move_tree` with `scripts/solo/solo_controller.gd:_act`: the census counts whole functions, so `_act`
+  (779 lines) is counted whole; MV-16 deletes its tree half and the count falls, and MV-18 drops the id once what is
+  left only lands the core's decision. A task that is not a deletion but edits a function of these groups (2.2 adds
+  the door call to `_execute_move`) rewrites the counter with `--write` and says by how much. Proof:
+  `table_census.py --check` green, a census test red on `main` first. Must land before 2.5, 2.6, 4.2, 4.4, 4.5 and 4.6.
 
 ## 2. The move door
 
@@ -43,16 +54,22 @@ The task labels MV-n are the names the blocker rows use. Epoch for every task: n
 - [ ] 2.2 MV-5: the table's non-charge moves ask the door first. `CoreActivation.unit_move` captures the controller's
   state, calls the door, lands the answer through `_apply_model_positions` (which also sends it to the other machine),
   fills the controller's move facts (paths, budget, Dangerous dice, climb, clamp notes) and records one `move`
-  decision; `_execute_move` asks it when the move is not a charge, and runs the table executor only on a refusal
-  (counted, printed once). A controller variable `core_move_door := true` that only the parity harness clears. Covers
-  NACHTMAHR's Advance, Rush, kite and objective moves, consolidation, the separation move, Hit & Run, the hidden Auto
-  verbs and their preview, both-AI games and the AI seat of an online room. About 90 production lines. Depends on 2.1.
-  Proof: an e2e AI Advance on a Stage A case where the table and the core differ lands on the door's positions, red on
-  `main`; a 24-game both-AI soak at the live epoch: 0 AI refusals, 0 door fallbacks, every landing `illegal` empty;
-  the clamp-note and Auto-verb e2e tests green.
+  decision; `_execute_move` asks it when the move is neither a charge nor a player's order, and runs the table
+  executor only on a refusal (counted, printed once). A controller variable `core_move_door := true` that only the
+  parity harness clears. Covers NACHTMAHR's Advance, Rush, kite and objective moves, consolidation, the separation
+  move, Hit & Run, both-AI games and the AI seat of an online room. A move run while `_player_move` is set (the hidden
+  Auto verbs and their preview) stays on the table executor until Q3 is answered, counted as its own refusal class:
+  the door has no player flag, and the table never re-aims a player's order around Dangerous ground (no
+  `_danger_detour`) nor lets the toll gate override it (`through_toll_verdict` gets the flag). Rewords row (b) to the
+  fact that is left: a move the door refuses runs the GDScript move executor. About 90 production lines. Depends on
+  2.1. Proof: an e2e AI Advance on a Stage A case where the table and the core differ lands on the door's positions,
+  red on `main`; a 24-game both-AI soak at the live epoch: 0 AI refusals, 0 door fallbacks, every landing `illegal`
+  empty; the clamp-note and Auto-verb e2e tests green (the Auto verbs still on the table executor).
 - [ ] 2.3 MV-6: the refusal classes the 2.2 soak shows, one pull request per class (expected: a regiment tray slide, a
-  joined or spawned unit, a player's move per Q3). Each: the door branch and its test. Depends on 2.2. Proof: that
-  class's fallback count is 0 in a repeated soak. Empty when the soak shows no fallback.
+  joined or spawned unit). Each: the door branch and its test. Depends on 2.2. Proof: that class's fallback count is 0
+  in a repeated soak. Empty when the soak shows no fallback. A player's move is its own class, blocked by Q3: with a
+  `player` flag the door skips the danger sidestep and the toll override for it; if Q3 says delete, the Auto verbs go
+  with the executor in 4.2 instead.
 - [ ] 2.4 MV-9: the AI charge move. When the charge door takes the charge, the table does not run `_charge_move` (the
   core lands the charge); every other `_charge_move` caller asks the door with a charge kind. Depends on 2.1 and on the
   charge door being on by default (one-core-melee). Proof: the melee goldens byte-identical, the charge door test
@@ -60,9 +77,14 @@ The task labels MV-n are the names the blocker rows use. Epoch for every task: n
 - [ ] 2.5 MV-9b: the charge declaration gate asks the core. `charge_path_probe` (called by `charge_illegal_why` and by
   the AI charge gate) asks a door over `MoveRules::charge_reaches_contact` (which `core/nml-core/src/menu.rs` already
   uses) and gets back whether the corridor reaches contact and the band it was judged with (the Difficult cap), which
-  the refusal sentence and the AI decision record print. Depends on 2.1. Proof: a charge the table's probe accepts and
-  the core refuses (or the reverse) is judged as the core says, red on `main`; the corridor-gate and band-cap tests
-  green. Flips row (e), so MV-11 can delete `_plan_move`.
+  the refusal sentence and the AI decision record print. Depends on 2.1 and 1.5. Proof: a charge the table's probe
+  accepts and the core refuses (or the reverse) is judged as the core says, red on `main`; the corridor-gate and
+  band-cap tests green. Flips row (f); `charge_path_probe` leaves the `move_executor` census group in the same diff (it
+  is then a door call). `_charge_path_probe_impl` is left without a production caller and goes in 2.6.
+- [ ] 2.6 MV-9c: the GDScript corridor probe is deleted: `_charge_path_probe_impl` and the two functions only it calls,
+  `charge_snap_fits_unit_budget` and `charge_snap_failed_clauses` (173 lines on 8021df7ac); their unit cases in
+  `test/solo_charge_corridor_gate_test.gd` go with them. A pure deletion. Depends on 2.5 and 1.5. Proof: row (e)
+  flips; census down; 0 script errors. With 2.5 this lets MV-11 delete `_plan_move`.
 
 ## 3. The decision
 
@@ -87,9 +109,9 @@ The task labels MV-n are the names the blocker rows use. Epoch for every task: n
   left in `scripts/`.
 - [ ] 4.2 MV-11: the GDScript move executor (`_execute_move`, `_plan_positions`, `_plan_move`, the core move step and its
   selfcheck, the plan cache, the terrain-grid builders). A door refusal is then the unit staying where it stands with
-  one line. The executor tests move to the door; the parity harness's table half is frozen. Depends on 2.2, 2.3, 2.4,
-  2.5 and 1.5, after a clean soak. Proof: rows (a) and (b) flip; census down; the gdUnit shards and the position
-  parity cargo tests green.
+  one line. The executor tests move to the door; the parity harness's table half is frozen. Depends on 2.2, 2.3 (and
+  so on Q3), 2.4, 2.5, 2.6 and 1.5, after a clean soak. Proof: rows (a) and (b) flip; census down (the
+  `move_executor` group); the gdUnit shards and the position parity cargo tests green.
 - [ ] 4.3 MV-12: the GDScript search (`AiPlanner.plan_with_rollout` and its search-only functions, one file per pull
   request) and the tools only it drives; the statics the core reads stay. Depends on 3.1, 3.2 and 4.1. Proof: row (c)
   flips; an arena smoke shows no GDScript search phase.
@@ -99,7 +121,8 @@ The task labels MV-n are the names the blocker rows use. Epoch for every task: n
   helpers still called move verbatim to a small geometry file; the `NML_CORE_MOVE` switch is retired. Depends on 4.2
   and 1.5. Proof: census down; the header digest unchanged.
 - [ ] 4.6 MV-16: the decision tree (`ai_position.gd`, `ai_round_planner.gd`, the tree's target pick and the tree half
-  of `_act`), one file per pull request. Depends on 3.3. Proof: row (d) flips; the census `tree` tag at 0.
+  of `_act`), one file per pull request. Depends on 3.3 and 1.5. Proof: row (d) flips; the census `tree` tag at 0 and
+  the `move_tree` count (`_act`) down by the tree half.
 - [ ] 4.7 MV-17: `ai_shooting.gd`: the weapon readers the core adapter needs move to `battle_sim.gd`, the rest is
   deleted. Depends on the melee and pre-attack-beats deletions.
 - [ ] 4.8 MV-18: closing: census and blocker rows final, `docs/one_core/SWITCHES.md`, this change archived.

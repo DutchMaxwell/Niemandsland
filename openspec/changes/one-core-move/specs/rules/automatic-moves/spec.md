@@ -23,8 +23,10 @@ the unit and the reason. The table SHALL NOT move the unit on its own.
 - **THEN** no model of the unit moves, and the battle log names the unit and why it holds
 
 ### Requirement: The rules core judges a charge declaration
-Whether a charger's corridor reaches contact within its charge band SHALL be decided by the rules core, for NACHTMAHR's
-charge choice and for the table's charge check alike.
+Whether a charger's corridor reaches contact within its charge band SHALL be decided by the rules core at both gates on
+NACHTMAHR's side: the declaration gate before NACHTMAHR picks a charge, and the charge check that re-gates a charge its
+planner adopted (the check the hidden Auto verbs ask too). A player's own charge is dragged by hand and the rules core
+checks it already; this requirement does not cover it.
 
 #### Scenario: Every corridor ends short
 - **WHEN** every corridor from a charger to its target ends short of contact within the band the core judges

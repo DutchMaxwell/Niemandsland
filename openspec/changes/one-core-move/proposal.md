@@ -53,7 +53,8 @@ itself.
 - Q2, the research arms only GDScript serves (behaviour cloning, net playouts, the fitted leaf evaluator, the
   GDScript self-play and bench tools): retired with the GDScript search (recommended) or kept.
 - Q3, the hidden Auto verbs of a human unit (off in shipped builds): a `player` flag on the door (no danger sidestep, no
-  toll override; recommended) or deleted with the executor.
+  toll override; recommended) or deleted with the executor. Until it is answered, a player's Auto move stays on the
+  table executor (task 2.2).
 
 ## Capabilities
 

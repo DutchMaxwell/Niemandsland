@@ -42,12 +42,16 @@ const BLOCKERS: Array[Dictionary] = [
 	{"name": "every grade but Albtraum plays the decision tree", "retire": "one-core-move MV-15 / MV-16 (open question Q1)",
 		"file": GRADE, "header": "static func preset_for(",
 		"needles": ["return SoloDifficulty.preset_for_nachtmahr(core_up, brain_up) if p == \"nachtmahr\" else p"]},
-	# The charge declaration gate (charge_illegal_why and the AI charge gate) plans the charger's corridor with the
-	# GDScript planner: MV-11 cannot delete _plan_move while this legality gate still calls it.
-	{"name": "the charge declaration probe plans the corridor with the GDScript planner", "retire": "one-core-move MV-9b",
+	# The charge declaration gate (charge_illegal_why and the AI charge gate) calls charge_path_probe, which runs the
+	# GDScript corridor probe, and that probe plans the corridor with the GDScript planner: MV-11 cannot delete _plan_move
+	# while either holds. Two rows, so rerouting the gate (MV-9b) cannot leave the probe's row green with its fact gone.
+	{"name": "the GDScript corridor probe plans the charge corridor with _plan_move", "retire": "one-core-move MV-9c",
 		"file": CONTROLLER, "header": "func _charge_path_probe_impl(",
 		"needles": ["var planned := _plan_move(unit, models, positions, goal, band_in, true,",
 			"planned = _plan_move(unit, models, positions, goal, effective_band, true,"]},
+	{"name": "the charge declaration gate runs the GDScript corridor probe", "retire": "one-core-move MV-9b",
+		"file": CONTROLLER, "header": "func charge_path_probe(",
+		"needles": ["var result := _charge_path_probe_impl(unit, target, band_in)"]},
 	# PLAN H (H-4): the facts the table-remains plan retires.
 	{"name": "the table's Mend/Breath beats run only as the core's fallback (the else branch of the beats guard)", "retire": "P4.D-41 / H-5..H-9", "file": MAIN,
 		"header": "func _solo_activate_one_ai_body(", "needles": ["else:\n\t\tawait _solo_apply_mend(unit)\n\t\tawait _solo_apply_breath_attack(unit)"]},
@@ -102,9 +106,17 @@ func test_every_deletion_blocker_still_holds() -> void:
 func test_the_list_is_not_empty_and_names_a_step_per_row() -> void:
 	assert_int(BLOCKERS.size()).is_greater_equal(7)
 	for b in BLOCKERS:
-		var step := String(b["retire"])   # a door-first plan step, or a task of an OpenSpec change of the one core
-		assert_bool(step.contains("P4.D-") or step.begins_with("one-core-")).override_failure_message(
-			"%s names no step" % b["name"]).is_true()
+		assert_bool(_names_a_step(String(b["retire"]))).override_failure_message("%s names no step" % b["name"]).is_true()
+	# the check can fail: a change without its task label, or a label without its number, names no step
+	for bare in ["one-core-move", "one-core-move ", "one-core-move MV-", "one-core-", "retire later"]:
+		assert_bool(_names_a_step(bare)).override_failure_message("'%s' passed as a step" % bare).is_false()
+
+
+## A door-first plan step (P4.D-n), or a task of an OpenSpec change of the one core: the change, a space and its task
+## label (`one-core-move MV-9b`, `one-core-cast D4`), optionally followed by a note.
+func _names_a_step(step: String) -> bool:
+	return step.contains("P4.D-") \
+		or RegEx.create_from_string("^one-core-[a-z]+(-[a-z]+)* [A-Z]+-?[0-9]+[a-z]?( |$)").search(step) != null
 
 
 ## The checker can fail: a copy of each source without the needle (or without the function) is reported by name.
