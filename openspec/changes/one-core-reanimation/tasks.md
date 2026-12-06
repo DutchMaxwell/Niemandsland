@@ -10,18 +10,20 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   `order_check` (`core/nml-core/src/activation.rs`) refuses faces and a choice before an intent today; 1.1 relaxes that
   check for a start transcript only, so in 1.1 the start can only be followed by faces (the choice arrives with 2.2);
   anything else is refused with a sentence. `step_activation` with it runs the core's Reanimation on the fed tray and
-  stops: one roll request of kind `reanimation` (count = pool, target), or done with the revived and healed lists and an
-  empty delta. The core has no Shaken line today (`tray_reanimation` returns silently on a Shaken unit), so 1.1 ADDS
-  the table's line on the start branch, in its words: `Reanimation: <unit> does not reanimate — Shaken (activation stays
-  idle)`, at the table's place (after the joined-model and aura-bearer checks, before the pool). Shaken wins over full
-  strength, as at the table: a Shaken unit gets that one line and no roll whether or not anything is missing; a unit
-  that is not Shaken at full strength gets no roll and no line. The line is log-only, so no epoch; no golden carries
-  Reanimation, so the goldens stay byte-identical. Surprise Attack is not part of it. Parsers in the Godot and Python
-  bindings. About 110 production lines. Depends on nothing; parallel with 1.3. Proof: Rust tests (a wounded unit asks
-  one pool roll at 5+ and the faces give the revive and heal lists, red without the branch; a misplaced start and a
-  start followed by anything but faces are refused; not Shaken at full strength = done, no roll, no line; Shaken = the
-  Shaken line, no roll, also at full strength, red on `main`; the same faces through an ordinary activation give the
-  same state); goldens byte-identical. Epoch: none.
+  stops: one roll request of kind `reanimation` (count = pool, target), or done with the revived and healed lists (each
+  revived model with its spot). A start that heals or revives changes state, and these lists carry every change: the
+  door lands the healed wounds and revived models from the lists, not from a delta row. The core has no Shaken line
+  today (`tray_reanimation` returns silently on a Shaken unit), so 1.1 ADDS the table's line on the start branch, in its
+  words: `Reanimation: <unit> does not reanimate — Shaken (activation stays idle)`, at the table's place (after the
+  joined-model and aura-bearer checks, before the pool). Shaken wins over full strength, as at the table: a Shaken unit
+  gets that one line and no roll whether or not anything is missing; a unit that is not Shaken at full strength gets no
+  roll and no line. The line is log-only, so no epoch; no golden carries Reanimation, so the goldens stay
+  byte-identical. Surprise Attack is not part of it. Parsers in the Godot and Python bindings. About 110 production
+  lines. Depends on nothing; parallel with 1.3. Proof: Rust tests (a wounded unit asks one pool roll at 5+ and the faces
+  give the revive and heal lists, red without the branch; a misplaced start and a start followed by anything but faces
+  are refused; not Shaken at full strength = done, no roll, no line; Shaken = the Shaken line, no roll, also at full
+  strength, red on `main`; the same faces through an ordinary activation give the same state); goldens byte-identical.
+  Epoch: none.
 - [ ] 1.2 test(core): a parity witness, table start against core start, 16 seeds per case: plain unit, aura bearer
   alive and fallen, a joined hero without the rule, Tough(3) casualties, Shaken, a wall or a level step beside the
   anchors, a crowded board where a success expires, an Age of Fantasy unit, an Age of Fantasy: Regiments block, full
@@ -41,9 +43,9 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 
 ## 2. The doors ask the core
 
-- [ ] 2.1 feat(solo): the start door on. `CoreActivation.run_start(main, unit)` captures the board, sends
-  `[begin, start]`, throws the requested dice on the real tray, lands healed wounds and revived models (restored
-  positions sent in online rooms) and stamps the round before the drive. `begin_activation`: Spawn first, then
+- [ ] 2.1 feat(solo): the start door on. `CoreActivation.run_start(main, unit)` captures the board, sends `[begin,
+  start]`, throws the requested dice on the real tray, lands healed wounds and revived models from the done step's lists
+  (restored positions sent in online rooms) and stamps the round before the drive. `begin_activation`: Spawn first, then
   `run_start` for every unit whose owner is never asked (AI units at every seat, both-AI, batch, online rooms); human
   solo and hotseat units keep the table path until 2.3. About 100 production lines. Depends on 1.1, 1.2 and the epoch
   114 bump. Proof: a door test (AI unit, four casualties: one pool roll per activation, table alive equals core alive,
@@ -63,14 +65,24 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   picker are deleted. About 120 production lines. Depends on 2.1 and 2.2. Proof: the click-allocation test retargeted
   (the same clicks give the end state recorded on `main`); the hotseat second seat is asked; an online room is not;
   red on `main` (no choice asked). Epoch: none.
-- [ ] 2.4 feat(solo): the human start at Activate and the human shoot door widened. The Activate press runs the start
-  before the session board is captured; the session transcript starts `[begin, paid start]`; a start that rolled or
-  placed closes Cancel; the human door stops refusing activation-start rules and the group `activation_start_twice`
-  leaves `core_slice_deny.json`. About 60 production lines. Depends on 2.3 and the open question in the proposal.
-  Proof: the start-once door test's human case flips from the free roll to "one pool roll at Activate, none at Fire,
-  volley dice equal the living shooters, Cancel gone after a roll, kept at full strength" (red on `main`); a 16-seed
-  sweep of a Reanimation unit and an aura-granted unit through both doors; a roster sweep with 0 new refusals.
-  Epoch: none.
+- [ ] 2.4 feat(solo): the human start at Activate and the human shoot door widened. `core_activation_start`
+  (`main.gd`) awaits `begin_activation` before `open_session`: the activation-wounds snapshot, then Spawn, then
+  `run_start`, the order `begin_activation` keeps today, so the session board holds the spawned unit and the restored
+  models. It becomes a coroutine; the radial menu's Activate and the tests that call it await it. The session
+  transcript starts `[begin, paid{start: true, surprise: false}]`: the start is paid and Surprise Attack is left to the
+  core, which fires it before the volley as it does today. A start that rolled a die or placed a model closes Cancel; a
+  Cancel after a start that rolled and placed nothing clears the unit's start stamp, so its next activation in the round
+  runs the start. The human door stops refusing activation-start rules and the group `activation_start_twice` leaves
+  `core_slice_deny.json`. About 75 production lines. Depends on 2.3, the open question in the proposal, and the `paid`
+  input's own `surprise` flag from the pre-attack-beats work (its default equals `start`, so older transcripts keep
+  their meaning): today's `paid{start}` also skips Surprise Attack, so without that flag the burst would move after the
+  volley in solo and never fire at a hotseat or online table without an AI seat. Proof: the start-once door test's human
+  case flips from the free roll to "one pool roll at Activate, none at Fire, volley dice equal the living shooters,
+  Cancel gone after a roll, kept at full strength" (red on `main`); a Surprise Attack bearer with and without
+  Reanimation through the human door in solo and hotseat fires one burst, before its volley (red with `paid{start}`
+  alone); a unit with Spawn and Reanimation gets Spawn, then one pool roll, both at Activate; Activate at full strength,
+  Cancel, lose a model to enemy fire, Activate again gives one pool roll; a 16-seed sweep of a Reanimation unit and an
+  aura-granted unit through both doors; a roster sweep with 0 new refusals. Epoch: none.
 - [ ] 2.5 feat(solo): the AI charge door pays the start: the charge transcript says the start was paid, and the group
   `activation_start_twice` leaves `core_slice_melee_deny.json`. About 10 production lines. Depends on 2.1 and the AI
   charge door being on. Proof: a Reanimation charger through the charge door rolls the pool once and strikes with its
