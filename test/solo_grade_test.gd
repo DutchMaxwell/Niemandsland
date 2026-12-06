@@ -37,6 +37,7 @@ func test_grades_map_to_presets_and_only_albtraum_reaches_the_planner() -> void:
 	assert_str(SoloGrade.preset_for("zwielicht", true, true)).is_equal("zwielicht")
 	assert_str(SoloGrade.preset_for("finsternis", true, true)).is_equal("finsternis")
 	assert_str(SoloGrade.preset_for("albtraum", true, true)).is_equal("planner_v0")
+	assert_str(SoloGrade.preset_for("albtraum", true, false)).is_equal("planner_v0")
 	assert_str(SoloGrade.preset_for("albtraum", false, false)).is_equal("nachtmahr")
 	assert_str(SoloGrade.base_preset("albtraum")).is_equal("nachtmahr")   # today's pin, unchanged
 	for g in ["daemmerung", "zwielicht", "finsternis"]:
@@ -101,6 +102,8 @@ func test_harness_mode_without_an_override_never_touches_the_players_file() -> v
 
 func test_start_line_names_grade_and_brain() -> void:
 	assert_str(SoloGrade.start_line({"engine": "erlkoenig", "id": "onnx", "hash": "ab"}, false)).is_equal("NACHTMAHR — Albtraum (Erlkönig)")
+	assert_str(SoloGrade.start_line({"engine": "erlkoenig", "id": "hand", "hash": ""}, true)) \
+		.is_equal("NACHTMAHR — Albtraum (core search — Erlkönig did not load)")
 	assert_str(SoloGrade.start_line({"engine": "classic", "id": "nachtmahr", "hash": ""}, false)).is_equal("NACHTMAHR — Albtraum (decision tree)")
 	assert_str(SoloGrade.start_line({"engine": "classic", "id": "nachtmahr", "hash": ""}, true)) \
 		.is_equal("NACHTMAHR — Albtraum (decision tree — Erlkönig did not load)")

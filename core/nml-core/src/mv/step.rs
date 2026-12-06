@@ -176,6 +176,19 @@ pub struct Detour {
     pub ruins: bool,
 }
 
+/// Answer of `MoveRules::charge_reach` (one-core-move MV-9b): whether the executable charge corridor reaches base
+/// contact within the band judged (`band_in_used`, after the Difficult cap), with the measured arc, remaining band,
+/// closest residual and the failing clause(s) (empty when reachable).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChargeReach {
+    pub reaches: bool,
+    pub band_in_used: f64,
+    pub arc_in: f64,
+    pub remaining_in: f64,
+    pub residual_in: f64,
+    pub failed_clauses: String,
+}
+
 impl Landing {
     pub(crate) fn spend_sidestep(&self, state: &mut State) {
         if self.sidestep_spent { state.sidestep_budget.spend(state.round); }
@@ -558,6 +571,8 @@ struct Move<'a> {
     /// A charge may end in base contact with `ci`'s target (p.7); a non-charge
     /// move may not (`MoveCall.allow_contact`, io.rs:339). Charge = true.
     allow_contact: bool,
+    /// Player Auto order (one-core-move OD-M1 (a)): never re-aimed around Dangerous ground (`danger_detour` skipped).
+    player: bool,
 }
 
 /// `_plan_positions` :7645-7648 — the walls the solve sees and the container edges it climbs instead (heights B2,
@@ -995,8 +1010,8 @@ fn execute(&self, band_in: f64, avoid_diff: bool, radii_m: &[f64]) -> Landing {
         call = re.2;
     }
     // #3090 (`EPOCH_93_DANGER_RULES_RIDER`, table twin in `_execute_move`): a plan that still crosses Dangerous ground
-    // first tries a sideways goal shift, then stopping short (`danger_detour`).
-    if rule_on(self.rules_epoch, EPOCH_93_DANGER_RULES_RIDER) && self.avoid_dang && !self.flying && !self.allow_contact
+    // first tries a sideways goal shift, then stopping short (`danger_detour`). A player's Auto order is never re-aimed.
+    if !self.player && rule_on(self.rules_epoch, EPOCH_93_DANGER_RULES_RIDER) && self.avoid_dang && !self.flying && !self.allow_contact
         && self.any_dangerous(&trails, radii_m)
     {
         let check_diff = !self.ignores_difficult && !capped;
@@ -1759,8 +1774,23 @@ pub fn charge_move_direct(self, state: &State, t: &Terrain, si: usize, ci: usize
 /// declines (no board, no models): it has no opinion then.
 pub fn charge_reaches_contact(self, state: &State, t: &Terrain, si: usize, ci: usize,
     band_in: f64, hero_attach: bool) -> bool {
-    self.charge_landing(state, t, si, ci, band_in, hero_attach, true, crate::mv::FAST_PLANNER_GUARD)
-        .is_none_or(|(_, short)| !short)
+    self.charge_reach(state, t, si, ci, band_in, hero_attach).is_none_or(|r| r.reaches)
+}
+
+/// One-core-move MV-9b: the charge declaration gate's full answer over the same predicate `charge_reaches_contact`
+/// uses (`fast_planner = true`, `FAST_PLANNER_GUARD`). `None` when the board or models are absent.
+pub fn charge_reach(self, state: &State, t: &Terrain, si: usize, ci: usize,
+    band_in: f64, hero_attach: bool) -> Option<ChargeReach> {
+    let (land, short, closest, failed_clauses) =
+        self.charge_eval(state, t, si, ci, band_in, hero_attach, true, crate::mv::FAST_PLANNER_GUARD)?;
+    Some(ChargeReach {
+        reaches: !short,
+        band_in_used: land.budget_in,
+        arc_in: land.arc_in,
+        remaining_in: land.remaining_in(),
+        residual_in: if closest.is_finite() { closest } else { -1.0 },
+        failed_clauses,
+    })
 }
 
 /// `SoloController.unit_coherent_now` :10632 — is the unit's CURRENT configuration (its own models plus the attached
@@ -1786,6 +1816,12 @@ pub fn unit_coherent_now(self, state: &State, t: &Terrain, si: usize, hero_attac
 #[allow(clippy::too_many_arguments)]
 fn charge_landing(self, state: &State, t: &Terrain, si: usize, ci: usize,
     band_in: f64, hero_attach: bool, fast_planner: bool, guard: i64) -> Option<(Landing, bool)> {
+    self.charge_eval(state, t, si, ci, band_in, hero_attach, fast_planner, guard).map(|(l, s, _, _)| (l, s))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn charge_eval(self, state: &State, t: &Terrain, si: usize, ci: usize,
+    band_in: f64, hero_attach: bool, fast_planner: bool, guard: i64) -> Option<(Landing, bool, f64, String)> {
     let board = t.board_in();
     if !t.is_valid() || board[0] <= 0.0 || board[1] <= 0.0 {
         return None;
@@ -1851,6 +1887,7 @@ fn charge_landing(self, state: &State, t: &Terrain, si: usize, ci: usize,
         fast_planner,
         guard,
         allow_contact: true,
+        player: false,
     };
     let land = ch.execute(band_in, avoid_diff, &radii_m);
     let ext = if land.charge_cut { ch.external_discs() } else { Vec::new() };
@@ -1860,10 +1897,9 @@ fn charge_landing(self, state: &State, t: &Terrain, si: usize, ci: usize,
     // centre. Mirror it at the epoch that added the probe: a charge that ends
     // SHORT of the engage ring rides the plain approach vector, not the
     // contact-aimed one. A charge that reaches the ring is untouched.
-    let mut short = false;
+    let (mut short, mut closest, mut failed) = (false, f64::INFINITY, String::new());
     if rule_on(self.rules_epoch, EPOCH_8_PLANNER_MENU) {
         let to = movers_of(state, ci);
-        let mut closest = f64::INFINITY;
         let mut res = vec![f64::INFINITY; land.movers.len()];
         for (i, m) in land.movers.iter().enumerate() {
             let p = land.end[i];
@@ -1875,28 +1911,35 @@ fn charge_landing(self, state: &State, t: &Terrain, si: usize, ci: usize,
                 if gap < closest { closest = gap; }
             }
         }
-        // `charge_snap_fits_unit_budget` :8783 — the probe demands the residual
-        // still fits the move budget the charge left over, not just the ring.
         let remaining = land.remaining_in();
-        short = closest > crate::sim::MELEE_ENGAGE_IN
-            || closest > remaining + crate::sim::BASE_CONTACT_EPSILON_IN;
-        // `charge_snap_fits_unit_budget` :10807 — the probe's first clause: the LONGEST route of the
-        // formation must fit the band it was granted (a trailing model can walk further than the cap).
-        short |= rule_on(self.rules_epoch, EPOCH_73_V36)
-            && land.arc_in > land.budget_in + crate::sim::BASE_CONTACT_EPSILON_IN;
+        let eps = crate::sim::BASE_CONTACT_EPSILON_IN;
+        let over_band = land.arc_in > land.budget_in + eps;
+        let over_engage = closest > crate::sim::MELEE_ENGAGE_IN;
+        let over_rem = closest > remaining + eps;
+        short = over_engage || over_rem || (rule_on(self.rules_epoch, EPOCH_73_V36) && over_band);
         // #183 (`EPOCH_77_CHARGE_CAP`, table twin `charge_snap_pick`): clause 1 stays; the closing model's OWN leftover
         // pays its snap (GF 3.6 p.9), not the unit's shared remainder.
         if rule_on(self.rules_epoch, EPOCH_77_CHARGE_CAP) {
-            short = land.arc_in > land.budget_in + crate::sim::BASE_CONTACT_EPSILON_IN
-                || snap_pick(&res, &land.arcs(), land.budget_in).is_none();
+            short = over_band || snap_pick(&res, &land.arcs(), land.budget_in).is_none();
         }
-        // #183 (`EPOCH_77_CHARGE_CAP`, table twin `_charge_path_probe_impl`): a charge has no ladder to settle debts, so
+        // #183 (`EPOCH_77_CHARGE_CAP`): a charge has no ladder to settle debts, so
         // an end the arc cap slid back onto another base is not declared. Coherency is not asked (log-only default).
-        short |= land.charge_cut && !super::gate::overlap_free(&land.movers.iter()
+        let overlap_fail = land.charge_cut && !super::gate::overlap_free(&land.movers.iter()
             .zip(&land.end).map(|(m, p)| { let c = t.to_inch(*p); super::gate::Disc { c: [c[0] as f64, c[1] as f64],
                 r: radius_of(state, *m) / IN2M, shape: state.base_shape(m.unit) } }).collect::<Vec<_>>(), &ext);
+        short |= overlap_fail;
+        if overlap_fail {
+            failed.push_str("overlap");
+        } else if short {
+            let mut clauses = Vec::new();
+            if over_band { clauses.push("arc_over_band"); }
+            if over_engage { clauses.push("residual_over_engage"); }
+            if over_rem { clauses.push("residual_over_remaining"); }
+            if clauses.is_empty() { clauses.push("residual_over_remaining"); }
+            failed = clauses.join(",");
+        }
     }
-    Some((land, short))
+    Some((land, short, closest, failed))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1912,8 +1955,25 @@ pub fn plain_move(
     guard: i64,
 ) -> Option<Landing> {
     super::plain_memo::run(self.rules_epoch, state, t, si, dest, band_in, hero_attach, fast_planner, guard, || {
-        self.plain_move_fresh(state, t, si, dest, band_in, hero_attach, fast_planner, guard)
+        self.plain_move_fresh(state, t, si, dest, band_in, hero_attach, fast_planner, guard, false)
     })
+}
+
+/// One-core-move OD-M1 (a): a player's Auto move — never re-aimed around Dangerous ground (`danger_detour` skipped),
+/// bypassing the AI search memo.
+#[allow(clippy::too_many_arguments)]
+pub fn plain_move_player(
+    self,
+    state: &State,
+    t: &Terrain,
+    si: usize,
+    dest: V3,
+    band_in: f64,
+    hero_attach: bool,
+    fast_planner: bool,
+    guard: i64,
+) -> Option<Landing> {
+    self.plain_move_fresh(state, t, si, dest, band_in, hero_attach, fast_planner, guard, true)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1927,6 +1987,7 @@ fn plain_move_fresh(
     hero_attach: bool,
     fast_planner: bool,
     guard: i64,
+    player: bool,
 ) -> Option<Landing> {
     let board = t.board_in();
     if !t.is_valid() || board[0] <= 0.0 || board[1] <= 0.0 {
@@ -1981,6 +2042,7 @@ fn plain_move_fresh(
         fast_planner,
         guard,
         allow_contact: false,
+        player,
     };
     let land = mv.execute(band_in, avoid_diff, &radii_m);
     Some(land)
@@ -2824,7 +2886,7 @@ pub(crate) mod tests {
         for (k, (dx, dz, b)) in [(0.0f32, 0.0f32, 0.0f64), (0.3, 0.0, 0.0), (0.0, -0.4, -2.0), (1.5, 1.5, -6.0)].iter().enumerate() {
             for hero in [true, false] {
                 let d = [dest[0] + dx, dest[1], dest[2] + dz];
-                let fresh = rules.plain_move_fresh(&state, &t, 0, d, band + b, hero, true, g);
+                let fresh = rules.plain_move_fresh(&state, &t, 0, d, band + b, hero, true, g, false);
                 let first = rules.plain_move(&state, &t, 0, d, band + b, hero, true, g);
                 let (c0, h0) = crate::mv::plain_memo::stats();
                 let again = rules.plain_move(&state, &t, 0, d, band + b, hero, true, g);
@@ -3277,7 +3339,7 @@ pub(crate) mod tests {
             let starts: Vec<V2> = pos.iter().map(|p| t.to_inch(*p)).collect();
             let mv = Move { rules_epoch: EPOCH_73_V36, state: &st, t: &t, si: 0, ci: None, movers, pos, goal: [0.0; 3], own_r_m: IN2M,
                 avoid_dang: false, flying: false, traversal: false, ignores_difficult: false, half: [1.0, 1.0], fast_planner: true,
-                guard: 0, allow_contact: false };
+                guard: 0, allow_contact: false, player: false };
             mv.starts_torn(&starts, &[IN2M; 5])
         };
         assert!(torn("gff"), "8 in of spread is torn under gff's 6 in chain");
@@ -3357,6 +3419,47 @@ pub(crate) mod tests {
         assert!(end != start, "the defender still piles in (a shorter step): {end:?}");
         let clip = g2::point_seg_distance([-3.0, 0.0], start, end);
         assert!(clip >= 1.0, "the step sweeps {clip:.2} in from the house corner (base radius 1 in): {end:?}");
+    }
+
+    #[test]
+    fn plain_move_player_skips_danger_detour_where_ai_sidesteps() {
+        let s = IN2M as f32;
+        let line: Vec<V3> = (0..5).map(|i| [(i as f32 - 2.0) * 1.5 * s, 0.0, 0.0]).collect();
+        let st = units_state(vec![line, vec![[0.0, 0.0, 22.0 * s]]], vec![vec![0.016; 5], vec![0.016]], vec![vec![]; 2]);
+        let patch = Obb { c: [4.0 * IN2M, 6.0 * IN2M], he: [1.5 * IN2M, 2.0 * IN2M], yaw: 0.0, kind: terrain::DANGEROUS, slabs: vec![] };
+        let t = Terrain::build(&PlainTerrain { sandbox: vec![patch], cell_params: CellParams {
+            table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M },
+            ..Default::default() });
+        let rules = MoveRules { rules_epoch: EPOCH_93_DANGER_RULES_RIDER };
+        let ai = rules.plain_move(&st, &t, 0, [0.0, 0.0, 14.0 * s], 12.0, true, false, 0).unwrap();
+        let pl = rules.plain_move_player(&st, &t, 0, [0.0, 0.0, 14.0 * s], 12.0, true, false, 0).unwrap();
+        assert!(ai.notes.detour.is_some() && ai.notes.dangerous_models == 0, "AI detours: {:?}", ai.notes);
+        assert!(pl.notes.detour.is_none() && pl.notes.dangerous_models > 0, "player crosses without re-aim: {:?}", pl.notes);
+    }
+
+    #[test]
+    fn charge_reach_matches_charge_reaches_contact_and_reports_effective_band() {
+        let s = IN2M as f32;
+        let st = units_state(vec![vec![[0.0, 0.0, 0.0]], vec![[8.0 * s, 0.0, 0.0]]],
+            vec![vec![0.016], vec![0.016]], vec![vec![]; 2]);
+        let cp = CellParams { table_size_feet: [4.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: IN2M };
+        let rules = MoveRules { rules_epoch: EPOCH_94_PARITY_BATCH };
+        let open = Terrain::build(&PlainTerrain { cell_params: cp.clone(), ..Default::default() });
+        let r_open = rules.charge_reach(&st, &open, 0, 1, 12.0, true).unwrap();
+        assert!(r_open.reaches && (r_open.band_in_used - 12.0).abs() < 1e-6 && r_open.failed_clauses.is_empty());
+        assert_eq!(r_open.reaches, rules.charge_reaches_contact(&st, &open, 0, 1, 12.0, true));
+
+        let wall = Terrain::build(&PlainTerrain { walls: vec![[[0.10, -0.60], [0.10, 0.60]]],
+            cell_params: cp.clone(), ..Default::default() });
+        let r_wall = rules.charge_reach(&st, &wall, 0, 1, 12.0, true).unwrap();
+        assert!(!r_wall.reaches && (r_wall.band_in_used - 12.0).abs() < 1e-6 && !r_wall.failed_clauses.is_empty());
+        assert_eq!(r_wall.reaches, rules.charge_reaches_contact(&st, &wall, 0, 1, 12.0, true));
+
+        let forest = Obb { c: [0.0, 0.0], he: [24.0 * IN2M, 24.0 * IN2M], yaw: 0.0, kind: terrain::FOREST, slabs: vec![] };
+        let diff = Terrain::build(&PlainTerrain { sandbox: vec![forest], cell_params: cp, ..Default::default() });
+        let r_diff = rules.charge_reach(&st, &diff, 0, 1, 12.0, true).unwrap();
+        assert!(!r_diff.reaches && (r_diff.band_in_used - 6.0).abs() < 1e-6);
+        assert_eq!(r_diff.reaches, rules.charge_reaches_contact(&st, &diff, 0, 1, 12.0, true));
     }
 }
 

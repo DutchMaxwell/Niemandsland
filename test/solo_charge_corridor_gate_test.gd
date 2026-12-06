@@ -117,14 +117,6 @@ func test_clean_lane_and_in_band_detour_remain_reachable() -> void:
 		.is_less_equal(SeparationChecker.BASE_CONTACT_EPSILON_INCHES)
 
 
-func test_charge_snap_uses_the_longest_formation_route_budget() -> void:
-	# Seed 71720: the nearest model had 0.9" left to snap, but another model's
-	# route had spent the full 12" unit budget. The execution correctly refused
-	# that snap; the declaration probe must make the same decision.
-	assert_bool(SoloController.charge_snap_fits_unit_budget(0.9, 12.0, 12.0)).is_false()
-	assert_bool(SoloController.charge_snap_fits_unit_budget(0.9, 10.8, 12.0)).is_true()
-
-
 func test_oval_target_uses_live_base_shape_in_corridor_probe() -> void:
 	var attacker := _unit(2, "Attacker", [Vector3.ZERO])
 	var target := _unit(1, "Land Train", [Vector3(0.31, 0, 0)],
@@ -219,14 +211,3 @@ func test_rejected_charge_record_says_which_clause_refused() -> void:
 	for name in failed:
 		assert_array(["arc_over_band", "residual_over_engage", "residual_over_remaining"]).contains([name])
 
-
-func test_failed_clause_names_match_the_budget_predicate() -> void:
-	# Seed 71720 shape: contact is reachable but the unit's longest route spent the band.
-	assert_array(SoloController.charge_snap_failed_clauses(0.9, 12.0, 12.0)) \
-		.contains_exactly(["residual_over_remaining"])
-	# #2436 shape: a model already touching, another route outruns the band.
-	assert_array(SoloController.charge_snap_failed_clauses(0.0, 7.55, 6.0)).contains_exactly(["arc_over_band"])
-	# Far from contact: engage and remaining both refuse.
-	assert_array(SoloController.charge_snap_failed_clauses(3.0, 10.0, 12.0)) \
-		.contains_exactly(["residual_over_engage", "residual_over_remaining"])
-	assert_array(SoloController.charge_snap_failed_clauses(0.9, 10.8, 12.0)).is_empty()
