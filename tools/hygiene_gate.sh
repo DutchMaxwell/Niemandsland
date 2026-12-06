@@ -69,6 +69,7 @@ check_text() { # check_text <what> <pattern>: one rule over the PR title and bod
 
 if [ "$MODE" = pr-meta ]; then
   PR_TEXT="${PR_TITLE:-}"$'\n'"${PR_BODY:-}"
+  PR_TEXT="${PR_TEXT//\/home\/runner\//}" # quoted CI logs name the runner's own home
   check_text "private ops, cache or home path" "$PRIVATE_DIR|${RATCHET[private_paths]}|$HOME_PATH"
   check_text "attribution trailer or session link" "$ATTRIBUTION"
   if [ -n "${FORBIDDEN:-}" ]; then check_text "private forbidden pattern (names withheld)" "$FORBIDDEN"; else no_secret; fi

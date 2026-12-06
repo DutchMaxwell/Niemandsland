@@ -89,6 +89,7 @@ meta fail pr_body_trailer "attribution trailer" "fix(ui): x" "Body."$'\n\n'"Co-A
 meta fail pr_body_session_link "attribution trailer or session link" "fix(ui): x" "Body."$'\n\n'"https://example.com/code/session_01ABC"
 meta fail pr_title_secret "private forbidden pattern" "fix(ui): $SECRET" "Body."
 meta pass pr_clean "" "fix(ui): the dice window keeps its size" "Red before, green after: test/x_test.gd."
+meta pass pr_ci_log "" "fix(ui): x" "CI said: /home/runner/work/x/x/test/x_test.gd:12: assert failed"
 
 [ "$bad" -eq 0 ] && echo "hygiene_gate_test: all cases behave" || echo "hygiene_gate_test: FAILED"
 exit "$bad"
