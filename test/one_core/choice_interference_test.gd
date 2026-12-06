@@ -204,7 +204,7 @@ func test_the_probe_takes_an_open_cast_only_with_the_switch_on() -> void:
 	_main.solo_controller._core_node_ready().release(int(sc["h"]))
 
 
-## one-core-cast K1 (W4, R3): an online co-op AI cast against TWO human foe slots that each hold tokens within 18" goes through the AI
+## one-core-cast K1.3: an online co-op AI cast against TWO human foe slots that each hold tokens within 18" goes through the AI
 ## body's seams: the cast slot gives every foe slot its own pool (`_solo_ai_cast_pools`), the probe takes the open cast, and the core
 ## asks each slot's owner once through `_owner_choice` (both remote here, each on its own peer); each answer leaves its own holder once
 ## and both raise the cast roll. RED on main: the probe refuses "more than one human foe slot" and the table prompts each foe itself.
@@ -216,14 +216,10 @@ func test_two_human_foe_slots_are_each_asked_once(timeout := 120000) -> void:
 	var sc := _scenario()   # its board is captured with the second seat's holder on it
 	var report: Dictionary = sc["report"]
 	report.erase("cast_door")   # the body's own seams decide
-	_main._solo_core_ai_h = int(sc["h"])
 	var since: int = _main.battle_log.entries().size()
 	var out := {}
 	var run := func() -> void:
-		var takes: bool = CoreActivation.takes_ai_activation(_main, sc["caster"], report)
-		await _main._solo_ai_casts(sc["caster"], report, takes)
-		out["marked"] = report.has("cast_door")
-		out["r"] = await _main._solo_ai_core_call(sc["caster"], report, null, [])
+		out.merge(await SoloHarness.ai_cast_slot(_main, sc["caster"], report, int(sc["h"])))
 	run.call()
 	var answered := {}
 	var waited := 0.0
@@ -232,7 +228,7 @@ func test_two_human_foe_slots_are_each_asked_once(timeout := 120000) -> void:
 			var p: Dictionary = f["p"]
 			if not answered.has(int(p["req"])):
 				answered[int(p["req"])] = true
-				_main._rpc_roll_result(int(p["req"]), ["1"])
+				SoloHarness.owner_roll_result(_main, int(p["req"]), ["1"])
 		await get_tree().create_timer(0.05).timeout
 		waited += 0.05
 	assert_bool(bool(out.get("marked", false))).override_failure_message("the probe refused the cast: %s" % str(CoreActivation.cast_probe_reasons)).is_true()
@@ -248,8 +244,6 @@ func test_two_human_foe_slots_are_each_asked_once(timeout := 120000) -> void:
 	var text := _log_text(since)
 	assert_str(text).contains("Interference: Second ×1 spends 1 token")
 	assert_int(text.count("Infuse Bloodthirst: cast roll")).override_failure_message(text).is_equal(1)
-	_main._solo_core_ai_h = 0
-	_main.solo_controller._core_node_ready().release(int(sc["h"]))
 	CoreActivation._cast_env = -1
 
 

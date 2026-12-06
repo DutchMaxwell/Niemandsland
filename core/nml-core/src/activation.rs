@@ -4646,7 +4646,7 @@ mod tests {
     }
     const MAX_TEST_STEPS: usize = 32;
 
-    /// R4: `[Begin, Casts, Cast..]` resolves exactly what `[Begin, intent Hold, Cast..]` resolves - the same lines, landings and
+    /// one-core-cast K1.1: `[Begin, Casts, Cast..]` resolves exactly what `[Begin, intent Hold, Cast..]` resolves - the same lines, landings and
     /// delta (wounds, deaths, Shaken, tokens, buffs gained and spent) on the same dice and answers - and stops there: the unit is
     /// NOT marked activated (the table's activation goes on). Every cast shape of this file: a damage bolt, a buff and a once
     /// debuff, a hero cast with boost and interference payers, a conduit with a Shaken lender, a fizzle and a skip, a Hazardous

@@ -461,13 +461,13 @@ static func cast_more_scenarios() -> Array:
 	] + cast_more_body_scenarios() + cast_more_aof_scenarios()
 
 
-## one-core-cast G part 2: the casts of AI activations the core's one call does not take (they go through its casts-alone call
-## since K1): the table records the same cast leg for a caster whose unit carries a pre-attack beat (Furious Buff, a Utility Buff),
+## one-core-cast K1.5: the casts of AI activations the core's one call does not take (they go through its casts-alone call
+## since K1.2): the table records the same cast leg for a caster whose unit carries a pre-attack beat (Furious Buff, a Utility Buff),
 ## a Surprise Attack bearer, a caster that moved 3" toward its target, and one that paid a Dangerous test first (the test is thrown
 ## before the tap: its wounds are in the board the casts start from). A charging caster's cast leg is the plain one (the table's
-## runner does not read the action). `G2_BODY_ROWS` names them for the door replay.
-const G2_BODY_ROWS := ["beat_chain", "surprise_chain", "moved", "dangerous_first"]
-const G2_AOF_ROWS := ["aof_blast", "aof_bane", "aof_debuff", "aof_buff"]
+## runner does not read the action). `CAST_BODY_ROWS` names them for the door replay.
+const CAST_BODY_ROWS := ["beat_chain", "surprise_chain", "moved", "dangerous_first"]
+const CAST_AOF_ROWS := ["aof_blast", "aof_bane", "aof_debuff", "aof_buff"]
 
 
 static func cast_more_body_scenarios() -> Array:
@@ -485,7 +485,7 @@ static func cast_more_body_scenarios() -> Array:
 	]
 
 
-## one-core-cast G part 2: the AoF family - Age of Fantasy book spells on an AoF board (the registry of `system`).
+## one-core-cast K1.5: the AoF family - Age of Fantasy book spells on an AoF board (the registry of `system`).
 static func cast_more_aof_scenarios() -> Array:
 	var base := {"runner": RUNNER_AI_CAST, "seeds": CAST_MORE_SEEDS, "base_target": 2, "system": "aof",
 		"foe": _with(CAST_FOE, {"game_system": "aof", "faction_folder": "human_empire"})}
@@ -815,7 +815,7 @@ static func _run_melee_shape_case(main: Node, sc: Dictionary, seed: int) -> Dict
 ## joined `hero`, a second target `foe2`, a Spell `conduit`, a live record on the foe (`foe_mod`), a forest under it
 ## (`foe_in_terrain`), a book spell by name when the scenario carries no inline `spell`, and `casts` = one chain's casts
 ## in order (`by` and `at` are unit keys; {} = the scenario's one cast by the caster). The extra units are recorded last.
-## G part 2: `system` = the spell registry's game system (default gf), `move_in` = the caster's models step that far toward the foe
+## one-core-cast K1.5: `system` = the spell registry's game system (default gf), `move_in` = the caster's models step that far toward the foe
 ## first, `dangerous` = a Dangerous block under the caster and its test paid on the seeded tray before the tap. `door` (one-core-cast
 ## K1): the casts go through the core's casts-alone call (`CoreActivation.run_casts`) instead of the table's resolver; the record
 ## then carries `door` = whether the core took them.

@@ -143,6 +143,33 @@ static func activate_one_ai(main: Node) -> GameUnit:
 	return await main._solo_activate_one_ai()
 
 
+## one-core-cast K1: the AI body's cast slot and its one core call for an activation without a volley, as
+## `_solo_activate_one_ai_body` runs them on the body's board `h`: the door's predicate, `_solo_ai_casts` (the probe, the casts-alone
+## call or the table) and `_solo_ai_core_call`. The board is released after (a recapture's too). {"takes", "marked", "r"}.
+static func ai_cast_slot(main: Node, unit: GameUnit, report: Dictionary, h: int) -> Dictionary:
+	main._solo_core_ai_h = h
+	var takes: bool = CoreActivation.takes_ai_activation(main, unit, report)
+	await main._solo_ai_casts(unit, report, takes)
+	var out := {"takes": takes, "marked": report.has("cast_door")}
+	out["r"] = await main._solo_ai_core_call(unit, report, null, [])
+	release_ai_board(main, h)
+	return out
+
+
+## one-core-cast K1: releases the AI body's board `h` and, when the volley recaptured it (`table_paid`), the board that replaced it.
+static func release_ai_board(main: Node, h: int) -> void:
+	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
+	if main._solo_core_ai_h != h and main._solo_core_ai_h != 0:
+		core.release(main._solo_core_ai_h)
+	main._solo_core_ai_h = 0
+	core.release(h)
+
+
+## A remote owner's answer to the owner-roll request `req` (the network's roll result).
+static func owner_roll_result(main: Node, req: int, faces: Array) -> void:
+	main._rpc_roll_result(req, faces)
+
+
 ## A player's drop of `moves` as the drop signal hands it to main
 ## (`ObjectManager.selection_dropped`).
 static func drop(main: Node, moves: Array) -> void:

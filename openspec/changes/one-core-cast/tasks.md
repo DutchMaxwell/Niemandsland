@@ -18,6 +18,9 @@ carries. The ids C1, D4, D5 and S1 are the ones the deletion-blocker rows name (
   back; the table casts only on a refusal before any die (`cast_door.sub_refusals` in the census).
 - [x] K1.3 feat(solo): an open AI cast carries a pool per human foe slot; the probe no longer refuses two foe slots.
 - [x] K1.4 refactor(solo): the shadow cast replay and its planted faults are deleted.
+- [x] K1.5 test(core): table-path goldens (`golden_cast_more.json`) for the casts of AI activations the one call does not take
+  (a pre-attack beat on the caster's unit, a Surprise Attack bearer, a moved caster, a Dangerous test first) and an AoF family,
+  replayed through the casts-alone call. The human-cast rows wait for K3.
 
 ## K2. spell damage for every target and weapon rule; the AI table cast is deleted
 

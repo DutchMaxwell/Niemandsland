@@ -188,10 +188,7 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 			_main._solo_core_ai_h = 0   # the call cannot run (no board): the fallback owes the casts
 		await _main._solo_ai_core_call(caster, report, foe if shoot else null, shots)
 		out_marked = report.has("cast_door")
-		if _main._solo_core_ai_h != h:   # the volley recaptured the board (`table_paid`): the body's board is the new one
-			_main.solo_controller._core_node_ready().release(_main._solo_core_ai_h)
-		_main._solo_core_ai_h = 0
-		_main.solo_controller._core_node_ready().release(h)
+		SoloHarness.release_ai_board(_main, h)   # a recapture (`table_paid`) replaced the body's board: both go
 	else:
 		if dangerous > 0:
 			await _main._run_ai_dangerous(caster, dangerous)
@@ -356,7 +353,7 @@ func test_a_rushing_caster_is_taken_by_the_door(timeout := 600000) -> void:
 	Harness._free_units(_main, [caster])
 
 
-## one-core-cast K1 (R1): the casts of an AI activation the one call does not take - a charging caster, a caster whose unit carries a
+## one-core-cast K1.2: the casts of an AI activation the one call does not take - a charging caster, a caster whose unit carries a
 ## pre-attack beat (Furious Buff, a Utility Buff) - go through the core's casts-alone call (`run_casts`) on the table's board: equal to
 ## the table (lines, rolls with their legs, units, records, tokens, stage cards, `pre` block) over the seeds that pass and fail the die,
 ## for a buff, a debuff on three foes, a damage spell, a fizzle and a Dangerous test the table paid first. RED on main: the table casts
@@ -376,7 +373,7 @@ func test_casts_the_one_call_does_not_take_go_through_the_core(timeout := 900000
 	Harness._free_units(_main, [caster])
 
 
-## one-core-cast K1 (R2, fact 1): a caster with a rifle on a Dangerous block plans a spell the core refuses (its book lacks it). The
+## one-core-cast C1: a caster with a rifle on a Dangerous block plans a spell the core refuses (its book lacks it). The
 ## probe refuses the casts, so the table pays the test and casts - and the volley is still the core's: `_solo_ai_casts` marks the report
 ## `table_paid`, the one call recaptures the board and throws the volley's hit die. RED on main: `run_ai` refuses the volley of a casting
 ## report the probe refused (`cast and not cast_taken and not paid`), the volley is held and no hit die is thrown.
@@ -399,13 +396,13 @@ func test_a_refused_probe_leaves_the_volley_to_the_core(timeout := 300000) -> vo
 			"seed %d: no volley hit die after the table's cast: %s" % [s, str(rolls)]).is_true()
 
 
-## one-core-cast G part 2 through the door: the AoF rows and the AI-body rows the table recorded in golden_cast_more.json (a caster
+## one-core-cast K1.5 through the door: the AoF rows and the AI-body rows the table recorded in golden_cast_more.json (a caster
 ## carrying a pre-attack beat, a Surprise Attack bearer, a moved caster, a Dangerous test first) replayed through the core's casts-alone
 ## call (`run_casts`) on the same seeds: every case is taken and leaves the table's lines, rolls with their legs, units, rng and spell
 ## records. RED on main: there is no casts-alone call.
-func test_the_g2_rows_through_the_casts_alone_call_equal_the_tables_record(timeout := 900000) -> void:
+func test_the_body_and_aof_rows_through_the_casts_alone_call_equal_the_tables_record(timeout := 900000) -> void:
 	var want := Harness.load_fixture(Harness.fixture_path(Harness.CAST_MORE_FAMILY))
-	var names: Array = Harness.G2_BODY_ROWS + Harness.G2_AOF_ROWS
+	var names: Array = Harness.CAST_BODY_ROWS + Harness.CAST_AOF_ROWS
 	var sub := want.duplicate(true)
 	sub["cases"] = (want["cases"] as Array).filter(func(c: Variant) -> bool: return names.has(str((c as Dictionary)["scenario"])))
 	var got := {"schema": want["schema"], "family": want["family"], "provenance": Harness.provenance(), "cases": []}
@@ -417,7 +414,7 @@ func test_the_g2_rows_through_the_casts_alone_call_equal_the_tables_record(timeo
 				untaken.append("%s:%d" % [sc["name"], seed])
 			rec.erase("door")
 			(got["cases"] as Array).append(rec)
-	assert_int((sub["cases"] as Array).size()).override_failure_message("the fixture lacks the G part 2 rows").is_equal(names.size() * 4)
+	assert_int((sub["cases"] as Array).size()).override_failure_message("the fixture lacks the K1.5 rows").is_equal(names.size() * 4)
 	assert_array(untaken).override_failure_message("the core did not take: %s" % str(untaken)).is_empty()
 	var problems := Harness.compare(sub, got)
 	assert_array(problems).override_failure_message("\n".join(problems.slice(0, 6))).is_empty()

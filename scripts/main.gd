@@ -5251,7 +5251,7 @@ func _solo_ai_casts(unit: GameUnit, report: Dictionary, core_takes: bool) -> boo
 	return false
 
 
-## one-core-cast K1 (W4): an open AI cast offers EVERY human foe slot its own pool (the planner fills only its `human_slot`'s), so the
+## one-core-cast K1.3: an open AI cast offers EVERY human foe slot its own pool (the planner fills only its `human_slot`'s), so the
 ## core asks each foe's owner once through `_owner_choice`, as the table's prompt asks each (online co-op, #673).
 func _solo_ai_cast_pools(report: Dictionary) -> void:
 	var foes := _solo_ai_cast_foes()

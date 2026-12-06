@@ -11,7 +11,7 @@ extends GdUnitTestSuite
 ## Scourge, targets with Armor / Shielded / Fortified / Guarded / a live debuff, a joined-hero caster, two casters in one chain
 ## and a Spell Conduit. Its Pierce / Smash / Demolish rows carry the `ruled` overlay: the table's spell path drops these rules,
 ## the core refuses such spells until its spell-damage step lifts them, so the rows are the table's record only.
-## one-core-cast G part 2 adds the casts of AI activations the core's one call does not take (a caster carrying a pre-attack beat, a
+## one-core-cast K1.5 adds the casts of AI activations the core's one call does not take (a caster carrying a pre-attack beat, a
 ## Surprise Attack bearer, a moved caster, a Dangerous test first) and an AoF family; cast_door_test replays them through the core.
 ## Each fault the witness must notice is planted in a copy of the fixture, so the grid is shown to fail, not assumed to.
 ##
@@ -223,7 +223,7 @@ func test_a_planted_edit_in_any_widened_case_is_reported() -> void:
 	assert_array(missed).override_failure_message("planted edits not reported alone:\n%s" % "\n".join(missed)).is_empty()
 
 
-## CC-2b: what each widened row records (one-core-cast G part 2 adds eight rows: four AI-body shapes and four AoF spells; the
+## CC-2b: what each widened row records (one-core-cast K1.5 adds eight rows: four AI-body shapes and four AoF spells; the
 ## dangerous_first row must show the test's wound on its Tough(3) caster). Thirteen rows show the rule they name on at least one seed (in their lines or roll
 ## stream). Five rows cannot, because the table has no step for their rule on the spell path, so the check names what they
 ## do record, in a way that can fail:
@@ -243,7 +243,7 @@ func test_the_widened_rows_exercise_what_they_name() -> void:
 		"fortified": "Fortified: Foe takes the hits at AP(1)", "guarded": "Guarded does not apply to spell damage",
 		"hexed": "-1 defense vs spell damage — Hex", "hero_caster": "cast|attack|1x2+|AI (Seer)",
 		"two_casters": "Seer casts Terror Seeker", "conduit": "Mystic casts on 3+ (base 4+)",
-		# one-core-cast G part 2: the AI-body rows (the cast leg is the plain one) and the AoF family
+		# one-core-cast K1.5: the AI-body rows (the cast leg is the plain one) and the AoF family
 		"beat_chain": "spell|defense|6x6+", "surprise_chain": "spell|defense|6x6+", "moved": "spell|defense|6x6+",
 		"dangerous_first": "spell|defense|6x6+", "aof_blast": "spell|defense|6x4+", "aof_bane": "spell|defense|3x4+",
 		"aof_debuff": "attackers get +1 to hit against it", "aof_buff": "grants Counter in Melee"}
@@ -252,7 +252,7 @@ func test_the_widened_rows_exercise_what_they_name() -> void:
 	var shown := {}
 	var ruled := {}
 	var wiped := 0
-	var hurt := 0   # G part 2: the Dangerous test before the cast wounded the Tough(3) caster
+	var hurt := 0   # K1.5: the Dangerous test before the cast wounded the Tough(3) caster
 	var flipped := 0
 	for c in more["cases"]:
 		var name := str(c["scenario"])
