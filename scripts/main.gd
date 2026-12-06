@@ -3829,6 +3829,8 @@ func _ensure_solo_controller() -> void:
 		# (The overlay already reads the free shelf pieces: wired at game start, NML-001.)
 		solo_controller.terrain_type_at = func(p: Vector3) -> int:
 			return terrain_overlay.get_terrain_at_world_position(p) if terrain_overlay != null else int(TerrainRules.TerrainType.NONE)
+		solo_controller.move_log = func(line: String) -> void:   # one-core-move B1: a move the rules core refused (the unit held)
+			_log_rule_event(BattleLog.Category.MOVEMENT, line, true)
 		solo_controller.walls_provider = func() -> Array:
 			var w: Array = terrain_overlay.get_wall_segments_world() \
 				if terrain_overlay != null and terrain_overlay.has_method("get_wall_segments_world") else []

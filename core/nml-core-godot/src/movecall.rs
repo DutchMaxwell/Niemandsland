@@ -1,0 +1,143 @@
+//! The move door (one-core-move B1): `NmlCore.unit_move` solves one automatic move of a unit with the core's own executor
+//! (`mv::step::MoveRules` - the chain self-play moves with), checks where it lands with the core's legality checker
+//! (`mv::legal`, D-PAR1 item 4) and answers what the table lands and logs. Reads only: the table lands the positions with
+//! its own writer (and broadcast). No rule is re-implemented here.
+use crate::actcall::not_ok;
+use crate::plain;
+use godot::prelude::*;
+use nml_core::mv::legal;
+use nml_core::mv::step::{Landing, MoveNotes, MoveRules};
+use nml_core::state::State;
+use nml_core::terrain::Terrain;
+use nml_core::{geom, IN2M};
+
+/// Base contact (`legal`'s and `SeparationChecker`'s epsilon), inches.
+const CONTACT_IN: f64 = 0.05;
+
+/// `AiDecision.Action.CHARGE` / `CoreActivation.CAP_CHARGE`: the one kind the core solves as a charge.
+pub const CHARGE: i64 = 3;
+/// `CoreActivation.KIND_SEPARATION`: the charger's 1" back-off after a melee neither side lost (GF 3.6 consolidation).
+pub const SEPARATION: i64 = 5;
+
+/// One door question, as `NmlCore.unit_move` takes it.
+pub struct Ask<'a> {
+    pub unit: &'a str,
+    pub kind: i64,
+    pub dest: Vector3,
+    pub target: &'a str,
+    pub band_in: f64,
+    pub fast: bool,
+    pub guard: i64,
+    pub rules_epoch: u32,
+}
+
+/// The door's answer for `ask` on `state` (the board before the move): `charge_move` + `snap_charge` for a charge, else
+/// `plain_move` toward `dest`. `ok` false with `reason` when the move cannot be solved or its landing breaks a rule the
+/// start did not already break (`illegal` names each, `illegal_kept` counts the ones it kept); the table then holds the unit.
+pub fn unit_move_of(state: &State, t: &Terrain, ask: &Ask) -> VarDictionary {
+    let Some(&si) = state.roster.index.get(ask.unit) else { return not_ok(&format!("unknown unit {}", ask.unit)) };
+    if !ask.band_in.is_finite() || ask.band_in < 0.0 {
+        return not_ok("band_in must be a finite nonnegative number of inches");
+    }
+    let rules = MoveRules { rules_epoch: ask.rules_epoch };
+    let mut snap_in = None;
+    let land = if ask.kind == CHARGE {
+        let Some(&ti) = state.roster.index.get(ask.target) else { return not_ok(&format!("unknown target {}", ask.target)) };
+        rules.charge_move(state, t, si, ti, ask.band_in, true, ask.fast, ask.guard).map(|mut l| {
+            snap_in = l.snap_charge(state, ti, ask.rules_epoch);
+            l
+        })
+    } else {
+        rules.plain_move(state, t, si, [ask.dest.x, ask.dest.y, ask.dest.z], ask.band_in, true, ask.fast, ask.guard)
+    };
+    let Some(land) = land else { return not_ok("the move needs a board and live models") };
+    // The door refuses what the landing ADDS: a rule the board already broke where the unit stood (a unit torn by its
+    // casualties, a model left within 1" of an enemy) is not the move's - the table's invariant, a move never CREATES a
+    // tear (GF p.7). Coherency is the unit's, every other kind its model's.
+    let mut units: Vec<usize> = land.movers.iter().map(|m| m.unit).collect();
+    units.dedup();
+    let before = legal::rest_illegal(state, t, &units);
+    // Two book clauses the checker does not read: a charge ends in coherency "or as close as possible" (the table's #183
+    // note), and the separation moves back by 1" from the unit it fought, so ending a hair inside 1" of it is the book's.
+    let fought = |v: usize| land.movers.iter().any(|m| (0..state.positions[v].len()).any(|j| geom::pair_gap_m(
+        geom::to_f32(state.positions[m.unit][m.model]), state.radii[m.unit][m.model], state.base_shape(m.unit),
+        geom::to_f32(state.positions[v][j]), state.radii[v][j], state.base_shape(v)) / IN2M <= CONTACT_IN));
+    let (kept, illegal): (Vec<_>, Vec<_>) = legal::move_illegal(state, t, &land).into_iter().partition(|i| before.iter()
+        .any(|b| b.unit == i.unit && b.kind == i.kind && (b.model == i.model || i.kind == "coherency"))
+        || (ask.kind == CHARGE && i.kind == "coherency")
+        || (ask.kind == SEPARATION && i.kind == "enemy_within_1in" && i.other.is_some_and(|(v, _)| fought(v))));
+    let mut d = answer(state, t, &land);
+    d.set("snap_in", &snap_in.map_or(Variant::nil(), |v| v.to_variant()));
+    d.set("illegal", &plain::variant_of(&legal::illegal_json(state, &illegal)));
+    d.set("illegal_kept", kept.len() as i64);
+    d.set("ok", illegal.is_empty());
+    d.set("reason", if illegal.is_empty() { "" } else { "the landing breaks a rule" });
+    d
+}
+
+/// Positions per unit key (the mover and its joined heroes, alive order), the published trails (world metres, mover
+/// order, ending where each model lands), the move's numbers and the table's notes (`Landing::notes`).
+fn answer(state: &State, t: &Terrain, land: &Landing) -> VarDictionary {
+    let mut units = VarDictionary::new();
+    let mut trails = VarArray::new();
+    let mut ids = VarArray::new();
+    for (i, (m, p)) in land.movers.iter().zip(&land.end).enumerate() {
+        let key = state.key(m.unit);
+        let end = Vector3::new(p[0], p[1], p[2]);
+        let mut list = units.get(key).map(|v| v.to::<VarArray>()).unwrap_or_default();
+        list.push(&end.to_variant());
+        units.set(key, &list);
+        let y = state.positions[m.unit][m.model][1] as f32;
+        let mut path = PackedVector3Array::new();
+        for q in land.trails.get(i).map_or(&[][..], |l| l.as_slice()) {
+            let w = t.from_inch(*q, y);
+            path.push(Vector3::new(w[0], w[1], w[2]));
+        }
+        if path.as_slice().last().is_none_or(|q| q.distance_to(end) > 1e-6) {
+            path.push(end);
+        }
+        trails.push(&path.to_variant());
+        ids.push(&GString::from(&format!("{key}:{}", m.model)).to_variant());
+    }
+    let mut d = VarDictionary::new();
+    d.set("units", &units);
+    d.set("trails", &trails);
+    d.set("model_ids", &ids);
+    d.set("budget_in", land.budget_in);
+    d.set("arc_in", land.arc_in);
+    d.set("climb_in", land.climb_in);
+    d.set("sidestep_spent", land.sidestep_spent);
+    d.set("notes", &notes_of(&land.notes));
+    d
+}
+
+fn notes_of(n: &MoveNotes) -> VarDictionary {
+    let mut d = VarDictionary::new();
+    d.set("flier_cut", n.flier_cut as i64);
+    d.set("wall_kept", n.wall_kept as i64);
+    d.set("container_cut", n.container_cut as i64);
+    d.set("charge_cut", n.charge_cut as i64);
+    d.set("charge_torn", n.charge_torn);
+    d.set("stall_through", n.stall_through);
+    if let Some((toll, cap)) = n.stall_toll {
+        d.set("stall_toll", toll);
+        d.set("stall_cap", cap);
+    }
+    if let Some(det) = n.detour {
+        let mut x = VarDictionary::new();
+        x.set("shift_in", det.shift_in);
+        x.set("reach_in", det.reach_in);
+        x.set("of_in", det.of_in);
+        x.set("toll", det.toll);
+        x.set("ruins", det.ruins);
+        d.set("detour", &x);
+    }
+    d.set("goal_in_danger", n.goal_in_danger);
+    d.set("goal_in_unstable", n.goal_in_unstable);
+    d.set("dangerous_models", n.dangerous_models as i64);
+    d.set("stood", n.stood as i64);
+    d.set("debuff", n.debuff);
+    d.set("dangerous_dice", n.dangerous_dice);
+    d.set("unstable", n.unstable);
+    d
+}

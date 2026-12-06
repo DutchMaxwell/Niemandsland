@@ -73,6 +73,73 @@ melee_charge scripts/main.gd:_solo_melee_strike_phase 439 6
 melee_charge scripts/main.gd:_solo_parry_strike 28 1
 melee_charge scripts/main.gd:_solo_retreating_strike 35 2
 melee_charge TOTAL 1024 19
+move_executor scripts/solo/solo_controller.gd:_avoid_fine_cells_in 41 1
+move_executor scripts/solo/solo_controller.gd:_charge_arc_cap 27 2
+move_executor scripts/solo/solo_controller.gd:_charge_band_in 10 2
+move_executor scripts/solo/solo_controller.gd:_charge_path_probe_impl 150 1
+move_executor scripts/solo/solo_controller.gd:_core_move_diff 28 1
+move_executor scripts/solo/solo_controller.gd:_core_move_plan 28 1
+move_executor scripts/solo/solo_controller.gd:_core_move_step 21 1
+move_executor scripts/solo/solo_controller.gd:_cut_fliers_to_rest_legal 19 1
+move_executor scripts/solo/solo_controller.gd:_danger_detour 38 1
+move_executor scripts/solo/solo_controller.gd:_dangerous_count 30 2
+move_executor scripts/solo/solo_controller.gd:_execute_move 465 2
+move_executor scripts/solo/solo_controller.gd:_forbid_cells_in 40 1
+move_executor scripts/solo/solo_controller.gd:_gate_disp_caps_m 17 3
+move_executor scripts/solo/solo_controller.gd:_goal_in_dangerous 8 1
+move_executor scripts/solo/solo_controller.gd:_is_ledge_edge 10 2
+move_executor scripts/solo/solo_controller.gd:_ledges_world 9 4
+move_executor scripts/solo/solo_controller.gd:_long_unstable_move 7 2
+move_executor scripts/solo/solo_controller.gd:_move_check_on 10 1
+move_executor scripts/solo/solo_controller.gd:_move_v2_same 10 2
+move_executor scripts/solo/solo_controller.gd:_plan_cache_store 12 1
+move_executor scripts/solo/solo_controller.gd:_plan_move 20 10
+move_executor scripts/solo/solo_controller.gd:_plan_positions 213 1
+move_executor scripts/solo/solo_controller.gd:_plan_signature 29 1
+move_executor scripts/solo/solo_controller.gd:_priced_len_m 19 7
+move_executor scripts/solo/solo_controller.gd:_rest_legal_cut 17 2
+move_executor scripts/solo/solo_controller.gd:_retrace_to 15 1
+move_executor scripts/solo/solo_controller.gd:_retrace_wall_true 26 4
+move_executor scripts/solo/solo_controller.gd:_rigid_sweep_dangerous 16 2
+move_executor scripts/solo/solo_controller.gd:_rigid_targets_unstable 12 2
+move_executor scripts/solo/solo_controller.gd:_targets_in_dangerous 14 2
+move_executor scripts/solo/solo_controller.gd:_targets_in_difficult 16 2
+move_executor scripts/solo/solo_controller.gd:_terrain_grid_in 43 1
+move_executor scripts/solo/solo_controller.gd:_trail_climb_in 11 3
+move_executor scripts/solo/solo_controller.gd:_trails_cross_difficult 13 7
+move_executor scripts/solo/solo_controller.gd:_unit_wounds_now 10 1
+move_executor scripts/solo/solo_controller.gd:_walls_world 12 1
+move_executor scripts/solo/solo_controller.gd:charge_path_probe 19 2
+move_executor scripts/solo/solo_controller.gd:charge_snap_failed_clauses 16 2
+move_executor scripts/solo/solo_controller.gd:charge_snap_fits_unit_budget 7 1
+move_executor scripts/solo/solo_controller.gd:climb_cost_on 3 3
+move_executor scripts/solo/solo_controller.gd:rescue_should_fire 12 1
+move_executor scripts/solo/solo_controller.gd:stall_progress_m 19 1
+move_executor scripts/solo/solo_controller.gd:through_toll_verdict 30 1
+move_executor TOTAL 1572 90
+move_files scripts/solo/ai_clone.gd 328 5
+move_files scripts/solo/ai_mission_eval.gd 831 9
+move_files scripts/solo/ai_round_planner.gd 192 1
+move_files scripts/solo/ai_shooting.gd 242 6
+move_files scripts/solo/move_recorder.gd 276 6
+move_files scripts/solo/movement_planner.gd 2055 8
+move_files scripts/solo/policy_order.gd 134 1
+move_files TOTAL 4058 36
+move_research scripts/solo/solo_controller.gd:_clone_active 11 1
+move_research scripts/solo/solo_controller.gd:_flush_teacher_row 21 1
+move_research scripts/solo/solo_controller.gd:_nearest_menu_entry 15 1
+move_research scripts/solo/solo_controller.gd:_pick_features_wanted 6 1
+move_research scripts/solo/solo_controller.gd:_playout_net_gate 7 2
+move_research scripts/solo/solo_controller.gd:_solve_clone 123 1
+move_research scripts/solo/solo_controller.gd:_teacher_row 19 2
+move_research scripts/solo/solo_controller.gd:_teacher_rows_on 9 2
+move_research TOTAL 211 11
+move_tree scripts/solo/solo_controller.gd:_act 779 3
+move_tree scripts/solo/solo_controller.gd:_difficulty_target_pick 50 1
+move_tree scripts/solo/solo_controller.gd:_plan_for_round 61 4
+move_tree scripts/solo/solo_controller.gd:_solve_position 122 2
+move_tree scripts/solo/solo_controller.gd:prime_round_plan 8 2
+move_tree TOTAL 1020 12
 planner scripts/solo/ai_planner.gd 1764 7
 planner scripts/solo/ai_position.gd 400 1
 planner scripts/solo/ai_spell.gd 633 4
@@ -120,4 +187,12 @@ owner hit_save_shared spells 5 H-45
 owner hit_save_shared table_internal 3 H-46
 owner hit_save_shared trap 2 H-42
 owner hit_save_shared TOTAL 43 -
-TABLE LINES LEFT: 11402
+owner move_executor move_charge_gate 2 one-core-move/B2
+owner move_executor move_door_callers 2 one-core-move/B3
+owner move_executor move_executor 86 one-core-move/B3
+owner move_executor TOTAL 90 -
+owner move_research move_research 11 one-core-move/B4
+owner move_research TOTAL 11 -
+owner move_tree move_tree 12 one-core-move/B5
+owner move_tree TOTAL 12 -
+TABLE LINES LEFT: 18263

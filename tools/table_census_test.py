@@ -574,7 +574,7 @@ def test_the_real_manifest_owner_rows_equal_the_d50_counts():
     sites = lambda *owners: sum(n for (_, o), n in by.items() if o in owners)
     assert (sites("ai_volley"), sites("human_volley"), sites("melee")) == (0, 0, 22)
     assert sites("deathstrike", "self_destruct") == 4
-    assert sum(int(r[3]) for r in rows if r[1] not in ("beats", "activation_start") and r[2] != "TOTAL" and not r[4].startswith("P4.D-")) == 30   # no door step of its own (the skirmish drop went in step 28a)
+    assert sum(int(r[3]) for r in rows if r[1] not in ("beats", "activation_start") and not r[1].startswith("move_") and r[2] != "TOTAL" and not r[4].startswith("P4.D-")) == 30   # no door step of its own (the skirmish drop went in step 28a)
 
 
 def test_by_group_moves_one_groups_sites_to_another_owner_and_leaves_the_other_groups_alone(tmp_path):
@@ -659,3 +659,33 @@ def test_the_real_manifest_counts_the_beats_family_with_its_own_owners():
     assert "dangerous_ai_activation" not in owners and owners["beats_human_activation"] == "one-core-beats/human-door"
     total = next(int(r[3]) for r in rows if r[2] == "TOTAL")
     assert total == sum(int(r[3]) for r in rows if r[2] != "TOTAL") > 0
+
+
+MOVE_FILES = sorted(f"scripts/solo/{f}.gd" for f in (
+    "movement_planner", "move_recorder", "ai_mission_eval", "ai_clone", "policy_order", "ai_round_planner", "ai_shooting"))
+
+
+def test_the_real_manifest_counts_the_move_family_once_with_its_bundle_owners():
+    """one-core-move B1: the GDScript move executor (seeded by _execute_move and closed over the functions only it calls),
+    the decision tree, the research arms and the planner files are counted once, as truth; the move door that outlives the
+    executor is not a member; every prod site of the three function groups has an owner naming the bundle that retires it."""
+    manifest = json.loads((REPO / "tools/table_census.json").read_text())
+    groups = manifest["groups"]
+    sc = "scripts/solo/solo_controller.gd:"
+    executor = groups["move_executor"]
+    for name in ("_execute_move", "_plan_positions", "_plan_move", "_core_move_plan", "_charge_path_probe_impl",
+                 "through_toll_verdict", "_danger_detour", "_plan_signature"):
+        assert sc + name in executor, name
+    assert len(executor) == 43 and sc + "_door_move" not in executor and sc + "_core_has_board" not in executor
+    assert sorted(groups["move_tree"]) == sorted(sc + n for n in (
+        "_act", "_solve_position", "_plan_for_round", "prime_round_plan", "_difficulty_target_pick"))
+    assert len(groups["move_research"]) == 8 and sorted(groups["move_files"]) == MOVE_FILES
+    assert "@move_executor" in manifest["allowed_callers"][sc + "_plan_move"]
+    printed = run(REPO).stdout.splitlines()
+    totals = {ln.split()[0]: int(ln.split()[2]) for ln in printed if " TOTAL " in ln and ln.startswith("move_")}
+    assert totals["move_executor"] > 1500 and totals["move_files"] == sum(
+        len((REPO / f).read_text().splitlines()) for f in MOVE_FILES)
+    rows = [ln.split() for ln in printed if ln.startswith("owner move_")]
+    steps = {r[4] for r in rows if r[2] != "TOTAL"}
+    assert steps == {"one-core-move/B2", "one-core-move/B3", "one-core-move/B4", "one-core-move/B5"}
+    assert run(REPO, "--check").returncode == 0
