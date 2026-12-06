@@ -1,4 +1,5 @@
 activation_start scripts/main.gd:_solo_apply_reanimation 33 1
+activation_start scripts/main.gd:_solo_base_radius 9 6
 activation_start scripts/main.gd:_solo_reanimation_anchors 13 2
 activation_start scripts/main.gd:_solo_reanimation_aura_end 20 1
 activation_start scripts/main.gd:_solo_reanimation_choice_matters 27 1
@@ -21,7 +22,7 @@ activation_start scripts/solo/solo_controller.gd:reanimation_pick_step 12 1
 activation_start scripts/solo/solo_controller.gd:reanimation_plan 60 1
 activation_start scripts/solo/solo_controller.gd:reanimation_pool 12 1
 activation_start scripts/solo/solo_controller.gd:rule_is_aura_granted 12 2
-activation_start TOTAL 548 34
+activation_start TOTAL 557 40
 ai_volley TOTAL 0 0
 beats scripts/main.gd:_solo_apply_breath_attack 81 4
 beats scripts/main.gd:_solo_apply_crossing_attack 62 2
@@ -90,10 +91,10 @@ planner_tag tree 27 536
 planner_tag TOTAL 287 5129
 owner activation_start reanim_begin_activation 1 one-core-reanimation/3.1
 owner activation_start reanim_controller_helpers 7 one-core-reanimation/3.2
-owner activation_start reanim_landing 1 one-core-reanimation/3.1
-owner activation_start reanim_owner_choice 6 one-core-reanimation/2.3
-owner activation_start reanim_table_path 19 one-core-reanimation/3.1
-owner activation_start TOTAL 34 -
+owner activation_start reanim_landing 2 one-core-reanimation/3.1
+owner activation_start reanim_owner_choice 7 one-core-reanimation/2.3
+owner activation_start reanim_table_path 23 one-core-reanimation/3.1
+owner activation_start TOTAL 40 -
 owner beats beats_ai_body 15 one-core-beats/ai-body
 owner beats beats_ai_refusal 6 one-core-beats/ai-refusal
 owner beats beats_attack_doors 4 one-core-beats/attack-doors
@@ -119,4 +120,4 @@ owner hit_save_shared spells 5 H-45
 owner hit_save_shared table_internal 3 H-46
 owner hit_save_shared trap 2 H-42
 owner hit_save_shared TOTAL 43 -
-TABLE LINES LEFT: 11393
+TABLE LINES LEFT: 11402

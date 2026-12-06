@@ -1,6 +1,8 @@
 """Contract checks for tools/table_census.py on a three-function fixture (built at test time)."""
+import importlib.util
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -588,9 +590,10 @@ def test_by_group_moves_one_groups_sites_to_another_owner_and_leaves_the_other_g
 
 
 ACTIVATION_START_GROUP = sorted(["scripts/main.gd:" + n for n in (
-    "_solo_apply_reanimation", "_solo_reanimation_anchors", "_solo_reanimation_aura_end", "_solo_reanimation_choice_matters",
-    "_solo_reanimation_mapped", "_solo_reanimation_on_surface", "_solo_reanimation_pick_spots", "_solo_reanimation_spot",
-    "_solo_reanimation_spot_ok", "_solo_resolve_reanimation", "_solo_try_reanimation", "_solo_unit_wounds_max")]
+    "_solo_apply_reanimation", "_solo_base_radius", "_solo_reanimation_anchors", "_solo_reanimation_aura_end",
+    "_solo_reanimation_choice_matters", "_solo_reanimation_mapped", "_solo_reanimation_on_surface",
+    "_solo_reanimation_pick_spots", "_solo_reanimation_spot", "_solo_reanimation_spot_ok", "_solo_resolve_reanimation",
+    "_solo_try_reanimation", "_solo_unit_wounds_max")]
     + ["scripts/solo/solo_controller.gd:" + n for n in (
         "_reanimation_is_hero", "reanimation_aura_carrier", "reanimation_candidates", "reanimation_chain_missing",
         "reanimation_member_lacks_rule", "reanimation_members", "reanimation_models", "reanimation_pick_step",
@@ -598,6 +601,18 @@ ACTIVATION_START_GROUP = sorted(["scripts/main.gd:" + n for n in (
 ACTIVATION_START_GLUE = ["scripts/main.gd:" + n for n in (
     "begin_activation", "_solo_apply_reanimation_entry", "_broadcast_restored_position", "_solo_prompt_reanimation_allocation",
     "_solo_reanimation_strip_text", "_solo_drop_reanimation_ring", "_solo_try_spawn")] + ["scripts/solo/solo_controller.gd:has_exact_rule"]
+# The Reanimation-only glue is not counted, so its code spans are pinned as ceilings: table logic moved out of a member into
+# the glue would lower the census silently. Red = count the moved logic, or raise the pin in the same diff and say why.
+ACTIVATION_START_GLUE_PINS = {"_solo_apply_reanimation_entry": 52, "_broadcast_restored_position": 11,
+                              "_solo_prompt_reanimation_allocation": 70, "_solo_reanimation_strip_text": 3,
+                              "_solo_drop_reanimation_ring": 12}
+
+
+def _census_source(rel):
+    spec = importlib.util.spec_from_file_location("table_census", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.Source(REPO / rel, rel)
 
 
 def test_the_real_manifest_counts_the_reanimation_start_with_its_own_owners():
@@ -606,11 +621,21 @@ def test_the_real_manifest_counts_the_reanimation_start_with_its_own_owners():
     manifest = json.loads((REPO / "tools/table_census.json").read_text())
     assert sorted(manifest["groups"]["activation_start"]) == ACTIVATION_START_GROUP
     assert not set(manifest["groups"]["activation_start"]) & set(ACTIVATION_START_GLUE)
+    for ident in ACTIVATION_START_GLUE:   # a misspelled glue name would make the disjoint check above pass for nothing
+        file, _, name = ident.partition(":")
+        assert re.search(r"^(?:static\s+)?func\s+%s\(" % name, (REPO / file).read_text(), re.M), ident
+    main = _census_source("scripts/main.gd")
+    grown = {n: main.code_span(n) for n, pin in ACTIVATION_START_GLUE_PINS.items() if main.code_span(n) > pin}
+    assert not grown, f"uncounted Reanimation glue grew past its pin: {grown}"
     printed = run(REPO).stdout.splitlines()
     rows = [ln.split() for ln in printed if ln.startswith("owner activation_start ")]
     owners = {r[2]: (int(r[3]), r[4]) for r in rows if r[2] != "TOTAL"}
     assert owners and all(step.startswith("one-core-reanimation/") for _, step in owners.values())
     assert owners["reanim_begin_activation"] == (1, "one-core-reanimation/3.1")   # the one door into the table path
+    tasks = REPO / "openspec/changes/one-core-reanimation/tasks.md"
+    if tasks.is_file():   # the retire tokens name tasks of that change; checked once the change folder is on main
+        numbers = set(re.findall(r"^- \[[ x]\] (\d+\.\d+) ", tasks.read_text(), re.M))
+        assert {step.split("/")[1] for _, step in owners.values()} <= numbers
     assert next(int(r[3]) for r in rows if r[2] == "TOTAL") == sum(n for n, _ in owners.values())
     total = next(ln.split() for ln in printed if ln.startswith("activation_start TOTAL "))
     assert int(total[2]) > 400 and int(total[3]) > 0
