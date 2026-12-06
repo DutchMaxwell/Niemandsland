@@ -128,7 +128,7 @@ impl Tray {
     /// instead of drawing. Past the last group it serves 1s and records where it
     /// first ran dry (`starved_at`) — the step API turns that into `NeedRoll`.
     pub fn supplied(groups: Vec<Vec<u8>>) -> Tray {
-        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, kinds: Vec::new(), owners: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, choice_seq: 0, casts: Vec::new(), cast_refused: None, paid: (false, false), no_step: false };
+        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, kinds: Vec::new(), owners: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, choice_seq: 0, casts: Vec::new(), cast_refused: None, paid: (false, false), no_step: false, casts_only: false };
         Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None }
     }
 
@@ -161,6 +161,19 @@ impl Tray {
         if let Some(feed) = self.feed.as_mut() {
             feed.no_step = no_step;
         }
+    }
+
+    /// `Input::Casts`: the resolver stops right after the cast slot (no beat, no attack, no end of the activation). Only a supplied
+    /// tray keeps it; a seeded tray ignores the call.
+    pub fn stop_after_casts(&mut self, on: bool) {
+        if let Some(feed) = self.feed.as_mut() {
+            feed.casts_only = on;
+        }
+    }
+
+    /// `Input::Casts`: whether the resolver stops after the cast slot (`false` on every seeded tray).
+    pub fn casts_only(&self) -> bool {
+        self.feed.as_ref().is_some_and(|f| f.casts_only)
     }
 
     /// Step 20: whether the intent asked for no Hit & Run step (`false` on every seeded tray).
@@ -585,6 +598,8 @@ pub struct Feed {
     paid: (bool, bool),
     /// Step 20: the intent's `no_step` (`Tray::hold_step`).
     no_step: bool,
+    /// `Input::Casts`: the activation's casts alone (`Tray::stop_after_casts`).
+    casts_only: bool,
 }
 
 /// The step API's wound-allocation choice as the volley's landing sees it. `answer` = the

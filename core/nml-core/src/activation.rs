@@ -51,6 +51,10 @@ pub enum Input {
     /// The activation start alone, only directly after `Begin` and followed only by `Faces` and `Choice`: the core resolves
     /// Reanimation on the fed faces and stops (`step_activation`). Surprise Attack and the start's latch clears ride the action.
     Start,
+    /// The activation's casts alone, only directly after `Begin` and followed only by `Cast` (before the first die), `Faces` and
+    /// `Choice`: a Hold whose start and Dangerous test the table paid, on the board as it stands; the core resolves the planned
+    /// casts and stops after the cast slot (no beat, no attack, no `activated` mark, no Second Wind). The table runs the rest.
+    Casts,
 }
 
 /// One push: the target unit's key, its model's slot (`state.positions` order) and where the attacker moves it. Step 29d
@@ -128,7 +132,7 @@ pub enum ActStep {
 /// The order rules, checked in their numbered order on each input; the error
 /// is the first offending input's index and its sentence. `name` is the unit's.
 pub fn order_check(name: &str, t: &[Input]) -> Result<(), (usize, String)> {
-    let (mut declared, mut shot, mut rolled, mut over, mut alone) = (false, false, false, false, false);
+    let (mut declared, mut shot, mut rolled, mut over, mut alone, mut casts_alone) = (false, false, false, false, false, false);
     let mut last_seq: Option<i64> = None;
     let mut consolidated: Vec<&str> = Vec::new();
     for (i, x) in t.iter().enumerate() {
@@ -138,6 +142,8 @@ pub fn order_check(name: &str, t: &[Input]) -> Result<(), (usize, String)> {
             Input::Paid { .. } if i != 1 => Some("what the table paid is said right after the start".to_string()),
             Input::Start if i != 1 => Some("the activation start alone is asked right after the start".to_string()),
             _ if alone && !matches!(x, Input::Faces(_) | Input::Choice { .. }) => Some("the activation start alone takes only dice and choices".to_string()),
+            Input::Casts if i != 1 => Some("the activation's casts alone are asked right after the start".to_string()),
+            _ if casts_alone && !matches!(x, Input::Cast(_) | Input::Faces(_) | Input::Choice { .. }) => Some("the activation's casts alone take only casts, dice and choices".to_string()),
             _ if over => Some("the activation is over".to_string()),
             Input::Cancel if rolled => Some("cancel is not possible after the first die".to_string()),
             Input::Faces(_) if !declared => Some("faces before the action was declared".to_string()),
@@ -162,6 +168,7 @@ pub fn order_check(name: &str, t: &[Input]) -> Result<(), (usize, String)> {
         match x {
             Input::Intent { shoot, .. } => (declared, shot) = (true, shoot.is_some()),
             Input::Start => (declared, alone) = (true, true), // the start stands for the action: its dice and choices may follow
+            Input::Casts => (declared, casts_alone) = (true, true), // a Hold: its casts, their dice and their choices may follow
             Input::Faces(_) => rolled = true,
             Input::Cancel => over = true,
             Input::Cast(c) => last_seq = Some(c.seq),
@@ -710,8 +717,11 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
         return start_alone(statics, state, unit, terrain, seams, t);
     }
     // D-PAR3 14a/14b: `order_check` keeps a `Paid` at index 1; the start and the beats ride the tray, the Dangerous test the seams.
+    // `Input::Casts`: the table paid the start and the Dangerous test; the tray stops after the cast slot, before the beats.
+    let casts_alone = t.get(1) == Some(&Input::Casts);
     let (paid_start, paid_dangerous, paid_beats) = match t.get(1) {
         Some(Input::Paid { start, dangerous, beats }) => (*start, *dangerous, *beats),
+        Some(Input::Casts) => (true, true, false),
         _ => (false, false, false),
     };
     let casts: Vec<CastInput> = t.iter().filter_map(|x| if let Input::Cast(c) = x { Some(c.clone()) } else { None }).collect();
@@ -726,10 +736,10 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
         let text = format!("{name} cancelled its activation - back at its start.");
         return ActStep::Cancelled { lines: vec![LogLine { rule: "activation_cancel", category: Category::Movement, side, text, detail: None }] };
     }
-    let declared = t.iter().enumerate().find_map(|(i, x)| match x {
+    let declared = if casts_alone { Some((1, HOLD, None, None, None, false)) } else { t.iter().enumerate().find_map(|(i, x)| match x {
         Input::Intent { kind, shoot, split, charge, no_step } => Some((i, *kind, shoot.clone(), split.clone(), charge.clone(), *no_step)),
         _ => None,
-    });
+    }) };
     let Some((at_intent, declared, shoot, split, charge, no_step)) = declared else {
         return ActStep::Open;
     };
@@ -867,6 +877,7 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
                 tray.place(p, trails);
             }
             tray.pay(paid_start, paid_beats);
+            tray.stop_after_casts(casts_alone);
             tray.hold_step(no_step);
             for (_, id, answer) in &wound {
                 tray.offer_wound_alloc(id.clone(), answer.clone());
@@ -4591,6 +4602,115 @@ mod tests {
         assert_eq!(go(&forest_bar_board(), RUSH, east(8.0), vec![]), refusal("Squad: a model moved 8.0\" - the Rush allowance is 6.0\" in Difficult terrain."));
         assert_eq!(go(&Terrain::default(), ADVANCE, east(5.9), vec![]), OK, "open ground: the straight line");
         assert_eq!(go(&forest_bar_board(), RUSH, east(0.05), vec![]), OK, "a model that stayed crosses nothing");
+    }
+
+    // ---- `Input::Casts`: the activation's casts alone ----
+
+    /// `Casts` sits right after `Begin` and only casts (before the first die), dice and choices follow it.
+    /// RED: the `Casts` arms removed from `order_check` -> the intent, placement, cancel and second `Casts` below are `Ok`.
+    #[test]
+    fn the_casts_alone_sit_right_after_begin_and_take_only_casts_dice_and_choices() {
+        let only = "the activation's casts alone take only casts, dice and choices";
+        let choice = Input::Choice { id: "interference:0:a:1".into(), option: "1".into() };
+        assert_eq!(order_check("Squad", &[Begin, Input::Casts, cast(0), cast(1), choice.clone(), Faces(vec![4]), choice]), Ok(()));
+        refused(&[Input::Casts], 0, "the activation was not started");
+        refused(&[Begin, intent(HOLD, None), Input::Casts], 2, "the activation's casts alone are asked right after the start");
+        refused(&[Begin, Input::Casts, Input::Casts], 2, "the activation's casts alone are asked right after the start");
+        refused(&[Begin, Input::Paid { start: true, dangerous: true, beats: false }, Input::Casts], 2, "the activation's casts alone are asked right after the start");
+        refused(&[Begin, Input::Casts, Input::Paid { start: true, dangerous: true, beats: false }], 2, "what the table paid is said right after the start");
+        refused(&[Begin, Input::Casts, intent(HOLD, None)], 2, only);
+        refused(&[Begin, Input::Casts, placed(vec![])], 2, only);
+        refused(&[Begin, Input::Casts, Cancel], 2, only);
+        refused(&[Begin, Input::Casts, cast(0), Faces(vec![3]), cast(1)], 4, "a cast after the first die");
+    }
+
+    /// Drives `head` to `Done` through `step_activation`: each `NeedRoll` takes the next of `groups` (then a fixed cycle of
+    /// faces), each `NeedChoice` its answer in `answers` (else its first option). The end state, the lines and the landings.
+    fn drive_done(statics: &[UnitStatic], st: &State, head: Vec<Input>, groups: &[Vec<u8>], answers: &[(&str, &str)]) -> (State, Vec<LogLine>, Vec<Landing>) {
+        let (mut t, mut next, mut k) = (head, groups.iter(), 0usize);
+        for _ in 0..MAX_TEST_STEPS {
+            match step_activation(statics, st, "a", &Terrain::default(), seams(), &t, true) {
+                ActStep::NeedRoll { faces, .. } => {
+                    k += 1;
+                    t.push(Faces(next.next().cloned().unwrap_or_else(|| (0..faces).map(|i| [6, 1, 4, 2, 5, 3][(k + i) % 6]).collect())));
+                }
+                ActStep::NeedChoice { id, options, .. } => {
+                    let option = answers.iter().find(|a| a.0 == id).map_or(options[0].clone(), |a| a.1.to_string());
+                    t.push(Input::Choice { id, option });
+                }
+                ActStep::Done { state, lines, landings, .. } => return (state, lines, landings),
+                other => panic!("{t:?}: {other:?}"),
+            }
+        }
+        panic!("{t:?}: no end after {MAX_TEST_STEPS} steps")
+    }
+    const MAX_TEST_STEPS: usize = 32;
+
+    /// R4: `[Begin, Casts, Cast..]` resolves exactly what `[Begin, intent Hold, Cast..]` resolves - the same lines, landings and
+    /// delta (wounds, deaths, Shaken, tokens, buffs gained and spent) on the same dice and answers - and stops there: the unit is
+    /// NOT marked activated (the table's activation goes on). Every cast shape of this file: a damage bolt, a buff and a once
+    /// debuff, a hero cast with boost and interference payers, a conduit with a Shaken lender, a fizzle and a skip, a Hazardous
+    /// wipe, an interference answer and a wound allocation. RED: the `stop_after_casts` flag ignored in `resolve_with` ->
+    /// `activated` is set; `spend_cast_tokens` skipped on the casts-alone path -> the tokens differ.
+    #[test]
+    fn the_casts_alone_resolve_as_the_hold_does_and_leave_the_activation_open() {
+        use crate::rules::{Spell, SpellModifier};
+        let mut cases: Vec<(&str, State, Vec<UnitStatic>, Vec<CastInput>, Vec<Vec<u8>>, Vec<(&str, &str)>)> = Vec::new();
+        let (st, statics) = bolt_board(4, &[], 6);
+        cases.push(("bolt", st, statics, vec![test_bolt()], vec![vec![6], vec![1, 2, 5, 6], vec![2]], vec![]));
+        let (mut st, mut statics) = bolt_board(0, &[], 6);
+        let m = |def: f64| SpellModifier { present: true, def_mod: def, ..Default::default() };
+        let spell = |name: &str, kind: &str, scope: &str, m: SpellModifier| Spell { name: name.into(), effect_kind: kind.into(), threshold: 1, target_count: 1, scope: scope.into(), modifier: m, ..Default::default() };
+        statics[0].spells = vec![spell("Crippling", "debuff", "melee", m(-1.0)), spell("Ward", "buff", "", m(1.0))];
+        st.casts[0] = 5;
+        let on = |seq: i64, name: &str, at: &str, once: bool| CastInput { seq, spell: name.into(), targets: vec![at.into()], base: 2, threshold: 1, once, ..bolt(0) };
+        cases.push(("buffs", st, statics, vec![on(0, "Crippling", "b", true), on(1, "Ward", "a", false)], vec![vec![6], vec![6]], vec![]));
+        let (mut st, statics) = die_line();
+        st.casts = vec![4, 4, 0, 1];
+        let hero = CastInput { caster: "ah".into(), base: 4, boost: 2, boost_sources: vec![("ah".into(), 2)], interference: 1, interference_sources: vec![("bh".into(), 1)], threshold: 2, ..bolt(0) };
+        cases.push(("hero_boost_interference", st, statics, vec![hero], vec![vec![2]], vec![]));
+        let (mut st, mut statics) = die_line();
+        (statics[1].name, statics[1].spell_conduit, statics[1].spell_conduit_casting_mod) = ("Relay".into(), true, 1);
+        (st.positions[1], st.wounds[1], st.alive[1]) = (vec![[0.0, 0.0, 0.0], [1.016, 0.0, 0.6096]], vec![1, 1], 2);
+        statics[3].name = "ShakenRelay".into();
+        cases.push(("conduit", st, statics, vec![CastInput { base: 4, threshold: 1, conduit: "ah".into(), conduit_shaken: vec!["bh".into()], ..bolt(0) }], vec![vec![3]], vec![]));
+        let (st, statics) = wiped_line();
+        let fizzle = CastInput { threshold: 1, boost: 1, boost_sources: vec![("ah".into(), 1)], interference: 1, interference_sources: vec![("bh".into(), 1)], ..bolt(0) };
+        cases.push(("fizzle_skip", st, statics, vec![fizzle, CastInput { caster: "ah".into(), threshold: 1, ..bolt(1) }], vec![], vec![]));
+        let (mut st, mut statics) = bolt_board(4, &["Hazardous"], 6);
+        (statics[0].model_count, statics[0].wounds_max) = (2, vec![1, 1]);
+        st.positions[0] = vec![[0.0, 0.0, 0.0], [0.0, 0.0, 1.3 * INCHES_TO_METERS]];
+        (st.wounds[0], st.alive[0], st.casts[0]) = (vec![1, 1], 2, 2);
+        Rc::make_mut(&mut st.radii)[0] = vec![0.63 * INCHES_TO_METERS; 2];
+        st.kits[0] = Rc::new(vec![Kit { weapons: vec![], equipment: 0, wounds_max: 1 }; 2]);
+        cases.push(("hazardous_wipe", st, statics, vec![test_bolt(), CastInput { seq: 1, ..test_bolt() }], vec![vec![6], vec![1, 4, 1, 5], vec![6, 3, 2, 1], vec![5]], vec![]));
+        let (mut st, mut statics) = die_line();
+        statics[3].name = "FoeHero".into();
+        st.casts = vec![4, 2, 1, 2];
+        let open = CastInput { base: 4, threshold: 1, open: true, pools: vec![(1, vec![("b".into(), 1), ("bh".into(), 2)])], ..bolt(0) };
+        cases.push(("interference", st, statics, vec![open], vec![vec![6]], vec![("interference:0:a:1", "2")]));
+        let (mut st, mut statics) = bolt_board(2, &["Deadly(2)"], 2);
+        (statics[2].wounds_max, statics[2].ctx.tough) = (vec![3, 3], 3);
+        let mut list = st.profiles.list.clone();
+        list[2].wounds_max = vec![3, 3];
+        st.profiles = Rc::new(crate::state::Profiles { list, index: Default::default() });
+        st.wounds[2] = vec![3, 3];
+        st.kits[2] = Rc::new(vec![Kit { weapons: vec![1], equipment: 0, wounds_max: 3 }, Kit { weapons: vec![2], equipment: 0, wounds_max: 3 }]);
+        cases.push(("wound_alloc", st, statics, vec![test_bolt()], vec![vec![6], vec![1, 1], vec![6]], vec![("wound_alloc:a:b:cast:0", "slot:1,slot:0")]));
+        for (name, st, statics, casts, groups, answers) in &cases {
+            let probes: Vec<Input> = casts.iter().filter(|c| c.open).flat_map(|c| c.pools.iter().map(move |(slot, _)| Input::Choice { id: format!("{INTERFERENCE}{}:{}:{slot}", c.seq, c.caster), option: String::new() })).collect();
+            let head = |first: Input| [vec![Begin, first], casts.iter().cloned().map(Input::Cast).collect(), probes.clone()].concat();
+            let (alone, alone_lines, alone_landings) = drive_done(statics, st, head(Input::Casts), groups, answers);
+            let (hold, hold_lines, hold_landings) = drive_done(statics, st, head(intent(HOLD, None)), groups, answers);
+            let text = |l: &[LogLine]| l.iter().map(|l| format!("{}|{}", l.rule, l.text)).collect::<Vec<_>>();
+            assert_eq!(text(&alone_lines), text(&hold_lines), "{name}: lines");
+            assert_eq!(alone_landings, hold_landings, "{name}: landings");
+            assert_eq!(delta_of(st, &alone), delta_of(st, &hold), "{name}: delta");
+            assert_eq!((alone.wounds.clone(), alone.casts.clone(), format!("{:?}", alone.buffs)), (hold.wounds.clone(), hold.casts.clone(), format!("{:?}", hold.buffs)), "{name}: board");
+            assert!(!alone.activated[0] && hold.activated[0], "{name}: the casts alone leave the activation open ({} / {})", alone.activated[0], hold.activated[0]);
+            assert_ne!(st.casts, alone.casts, "{name}: the casts were paid");
+        }
+        assert_eq!(cases.len(), 8);
     }
 }
 

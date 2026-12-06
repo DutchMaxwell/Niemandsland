@@ -12373,6 +12373,8 @@ fn resolve_with(
     }
     // CC-5b/7a/8b: the casts offered on the tray, in plan order; their wounds (CC-6) join the melee tally like the expectation cast's.
     // Activating unit wiped by Dangerous or by its own cast ends the activation here (main.gd:1290-1301); host dead + hero alive goes on.
+    // `Input::Casts`: the activation's casts alone stop right after this slot, the table runs the rest (no `finish_activation`).
+    let casts_only = dice.as_ref().is_some_and(|(tray, _)| tray.casts_only());
     if let Some((tray, shot)) = dice.as_mut() {
         let casts = if fell { Vec::new() } else { tray.casts().to_vec() };
         if !casts.is_empty() {
@@ -12380,7 +12382,7 @@ fn resolve_with(
                 for c in casts {
                     spend_cast_tokens(&mut next, &c);
                 }
-                return Ok(finish_activation(statics, state, next, si, seams, cover));
+                return Ok(if casts_only { next } else { finish_activation(statics, state, next, si, seams, cover) });
             }
             if next.alive[si] <= 0 && rule_on(seams.rules_epoch, EPOCH_73_V36) {
                 tray.say(|| LogLine { rule: "hero", category: Category::Combat, side: next.player[si], detail: None,
@@ -12393,9 +12395,12 @@ fn resolve_with(
                 }
             }
             if !side_up(&next, si, seams) {
-                return Ok(finish_activation(statics, state, next, si, seams, cover));
+                return Ok(if casts_only { next } else { finish_activation(statics, state, next, si, seams, cover) });
             }
         }
+    }
+    if casts_only {
+        return Ok(next);
     }
     let pre_melee_su = (cast_wounds_before_su - wounds_left(&next, si)).max(0);
     let pre_melee_tu = ci.map_or(0, |t| (cast_wounds_before_tu - wounds_left(&next, t)).max(0));
