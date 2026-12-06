@@ -331,7 +331,7 @@ func test_ctx_for_applies_armor_counts_as_defense() -> void:
 func test_conditional_ap_raises_ev_only_against_qualifying_targets() -> void:
 	# Shatter (AP+2 vs Tough(3)+), stamped as cond_ap: it must raise the EV against a Tough(3) target
 	# but do nothing against a Tough(1) target — the target-property gate, valued exactly the way the
-	# dice resolution (main._solo_conditional_ap) applies it.
+	# dice resolution (main._solo_conditional_ap_parts) applies it.
 	var shatter := {"ap_bonus": 2, "condition": "vs_tough_ge", "threshold": 3}
 	var plain := _rprof()
 	var armed := _rprof({"cond_ap": [shatter]})
