@@ -865,6 +865,12 @@ func _on_close() -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if visible and layout != null and is_instance_valid(layout.editor) and layout.editor.visible:
+		if event is InputEventKey and event.pressed and event.keycode in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER]:
+			if event.keycode == KEY_ESCAPE:
+				layout.editor._on_close_pressed()   # the editor's own Close: the way reads "Edited layout"
+			get_viewport().set_input_as_handled()   # Enter creates nothing from under the open editor
+		return
 	if visible and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		if is_instance_valid(_step04) and _step04.visible:
 			_show_state("")   # Esc: from any inner page back to the first state, from there to the menu
