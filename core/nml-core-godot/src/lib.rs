@@ -41,6 +41,7 @@ mod mvcall;
 mod positioncall;
 mod roundcall;
 mod arrivecall;
+mod deploycall;
 mod plain;
 mod brain_transport;
 mod brain;
@@ -1325,12 +1326,52 @@ impl NmlCore {
         arrivecall::zone_contains(&zones_json.to_string(), point_m)
     }
 
+    /// The AI's transport fill at deployment (`deployment::transport_fill`) on the caller's RandomNumberGenerator
+    /// stream (`state` = its `rng.state`): `capacities` = the fill candidates in list order (0 = may ride). Returns
+    /// `{"fills": [transport, cargo, ...] candidate indices, "state"}`; the caller writes `state` back.
+    #[func]
+    fn deploy_fill(&self, capacities: PackedInt64Array, state: i64) -> VarDictionary {
+        deploycall::fill(capacities.as_slice(), state)
+    }
+
+    /// The AI side's deployment draws after the fill (`split_into_groups`, `assign_sections`, `placement_order`).
+    /// `state` = the caller's `rng.state`, `units_json` = `[[scout, ambush], ...]`. Returns `{"section_of", "main",
+    /// "scouts", "state"}`; empty dictionary + `last_error()` on a malformed query.
+    #[func]
+    fn deploy_order(&mut self, state: i64, units_json: GString) -> VarDictionary {
+        self.deploy_call("deploy_order", || deploycall::order(state, &units_json.to_string()))
+    }
+
+    /// One AI unit's deployment spot (`deployment::deploy_turn`): `query_json` per `deploycall::PlaceQuery`, `terrain`
+    /// the table's terrain line (null = none). Returns `{"spot", "models", "pushed", "base_r", "occupied", "events"}`;
+    /// empty dictionary + `last_error()` on a malformed query or when no spot exists (fail closed).
+    #[func]
+    fn deploy_place(&mut self, query_json: GString, terrain: Variant) -> VarDictionary {
+        self.deploy_call("deploy_place", || deploycall::place(&query_json.to_string(), &terrain))
+    }
+
     #[func]
     fn live_handles(&self) -> i64 {
         self.slab.iter().filter(|s| s.is_some()).count() as i64
     }
 
     // ------------------------------------------------------------ internals --
+
+    /// A deployment door's body: an error or a panic leaves an empty dictionary and `last_error()` (fail closed).
+    fn deploy_call(&mut self, name: &str, f: impl FnOnce() -> Result<VarDictionary, String>) -> VarDictionary {
+        self.last_error.clear();
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+            Ok(Ok(d)) => d,
+            Ok(Err(e)) => {
+                self.last_error = e;
+                VarDictionary::new()
+            }
+            Err(_) => {
+                self.last_error = format!("panic inside {name}");
+                VarDictionary::new()
+            }
+        }
+    }
 
     /// The body of `plan_with_rollout`, in `Result` form so every decline is one
     /// `?` and the public wrapper owns the marshalling of the failure.

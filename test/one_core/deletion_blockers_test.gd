@@ -162,6 +162,24 @@ func test_no_table_code_draws_roll_off_dice() -> void:
 	assert_bool(helper.contains(".call(\"roll_off\", rng.state)")).override_failure_message("core_roll does not ask the core").is_true()
 
 
+## one-core-deploy 2.1: the AI's deployment draws and spots come from the rules core. `deploy_begin` asks
+## `deploy_fill` / `deploy_order` and draws nothing itself; `_deploy_place_id` asks `deploy_spot` (`NmlCore.deploy_place`)
+## and runs no spot search of its own. RED: put an `AiDeployment.` draw or search, or a `randi_range(` back into either.
+func test_no_table_code_draws_or_searches_the_ai_deployment() -> void:
+	var src := _source("res://scripts/solo/solo_controller.gd")
+	var begin := _span(src, "func deploy_begin(")
+	var place := _span(src, "func _deploy_place_id(")
+	for body: String in [begin, place]:
+		assert_str(body).is_not_empty()
+		assert_bool(body.contains("AiDeployment.")).override_failure_message("the table draws or searches: %s" % body.left(40)).is_false()
+		assert_bool(body.contains("randi_range(")).override_failure_message("the table draws its own dice: %s" % body.left(40)).is_false()
+	assert_bool(begin.contains("\"deploy_fill\"") and begin.contains("\"deploy_order\"")).override_failure_message(
+		"deploy_begin does not ask the core for its draws").is_true()
+	assert_bool(place.contains("deploy_spot(")).override_failure_message("_deploy_place_id does not ask the core").is_true()
+	assert_bool(_span(src, "func deploy_spot(").contains(".call(\"deploy_place\"")).override_failure_message(
+		"deploy_spot does not ask NmlCore.deploy_place").is_true()
+
+
 ## one-core-deploy: the deployment family keeps no absent-core fallback (the core is mandatory at runtime): the mission
 ## markers, the objective doctrine, the command and aura picks ask the core and nothing else.
 ## RED: put a `class_exists("NmlCore")` branch or a post-instantiate `core == null` / `core != null` guard back into any of these.
