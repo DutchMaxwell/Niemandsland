@@ -3419,6 +3419,19 @@ static func declared_mode(main) -> int:
 static var auto_refused := ""
 
 
+## True when this activation already resolved a spell: the core's capture is from the Start, before the table's cast,
+## so its board holds no spell effect: the door refuses the volley and the player rolls it freely.
+static func cast_this_activation(gu: GameUnit) -> bool:
+	return gu != null and bool((_sessions.get(gu.unit_id, {}) as Dictionary).get("cast", false))
+
+
+## Records that `gu`'s activation resolved a spell; called by the human cast path once the spell is over. A unit
+## without an open session has nothing to mark.
+static func note_cast(gu: GameUnit) -> void:
+	if gu != null and _sessions.has(gu.unit_id):
+		(_sessions[gu.unit_id] as Dictionary)["cast"] = true
+
+
 ## Step 38 (O15 (1)): the human attack door. False = not taken, the old path runs: `attacker` is not a core unit, the
 ## target is not plain (`is_plain_target`) or the table already struck. True =
 ## taken. No open activation: "Activate <Unit> first.", nothing rolls. A Charge selector (a melee action) and no

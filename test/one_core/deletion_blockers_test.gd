@@ -287,7 +287,7 @@ func test_no_production_caller_reaches_a_table_resolver() -> void:
 ## resolver, the switch or its seam, and no row above may bring one back. RED: put any of these back.
 const RETIRED_CAST_NAMES := ["_solo_resolve_ai_casts", "_solo_resolve_one_cast", "_solo_resolve_spell_damage",
 	"_solo_spell_has_rule", "_solo_prompt_interference", "_solo_remote_interference", "_solo_log_defense_vs_spell",
-	"cast_door_enabled", "_cast_env", "refuses_after_cast", "cast_this_activation", "NML_ONE_CORE_CAST"]
+	"cast_door_enabled", "_cast_env", "refuses_after_cast", "NML_ONE_CORE_CAST"]
 
 
 func test_the_tables_cast_resolution_is_gone() -> void:

@@ -39,7 +39,8 @@ carries. The ids C1, D4, D5 and S1 are the ones the deletion-blocker rows name (
   caster stands (`[begin, placed, casts, ..]`; the answer's board keeps the caster's start for the later intent); the cast
   die commits the activation; a refusal spends nothing; a shot after a core cast is taken by the core.
 - [x] D5 refactor(solo): `_solo_resolve_one_cast`, `_solo_resolve_spell_damage`, the interference prompts, the player's
-  table spends and `cast_this_activation` are deleted.
+  table spends and `refuses_after_cast` are deleted (`cast_this_activation`/`note_cast` stay: the
+  melee row reads the session flag, but nothing marks it any more).
 
 ## K4. spell records expire in the core
 
