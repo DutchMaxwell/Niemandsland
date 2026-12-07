@@ -37,8 +37,6 @@ const BLOCKERS: Array[Dictionary] = [
 		"file": GRADE, "header": "static func preset_for(",
 		"needles": ["return SoloDifficulty.preset_for_nachtmahr(brain_up) if p == \"nachtmahr\" else p"]},
 	# PLAN H (H-4): the facts the table-remains plan retires.
-	{"name": "the table's Mend/Breath beats run only as the core's fallback (the else branch of the beats guard)", "retire": "P4.D-41 / H-5..H-9", "file": MAIN,
-		"header": "func _solo_activate_one_ai_body(", "needles": ["else:\n\t\tawait _solo_apply_mend(unit)\n\t\tawait _solo_apply_breath_attack(unit)"]},
 	{"name": "hotseat Automatic is ON by default and NML_ONE_CORE_HOTSEAT=0 is the way back", "retire": "P4.D-43c / H-31", "file": ACTIVATION,
 		"header": "static func hotseat_enabled() -> bool:", "needles": ["_hotseat_env = 0 if (raw == \"0\" or raw == \"off\") else 1"]},
 	# The cast series (OpenSpec change one-core-cast): each needle is the BEHAVIOUR its step removes (a call, a default),
@@ -240,6 +238,22 @@ func test_the_core_door_owns_the_volley_outcome_sentence() -> void:
 	for b in BLOCKERS:
 		assert_str(String(b["name"])).override_failure_message("the retired row is still in BLOCKERS").is_not_equal(
 			"the core door shows the table's volley outcome sentence")
+
+
+## one-core-beats DOOR-2a retired the row "the table's Mend/Breath beats run only as the core's fallback (the else branch of the
+## beats guard)": the AI body and the refused-call fallback hold an unresolved beat (OD-B1) and call no table beat.
+## RED: a `_solo_apply_mend(` call back in `_solo_activate_one_ai_body` or `_solo_pay_dangerous`.
+func test_the_ai_body_calls_no_table_beat() -> void:
+	for header in ["func _solo_activate_one_ai_body(", "func _solo_pay_dangerous("]:
+		var body := _span(_source(MAIN), header)
+		assert_str(body).override_failure_message("%s not found" % header).is_not_empty()
+		for call in ["_solo_apply_mend(", "_solo_apply_breath_attack(", "_solo_apply_utility_buffs(", "_solo_apply_storm_attack(",
+				"_solo_apply_strafing(", "_solo_apply_teleport("]:
+			assert_bool(body.contains(call)).override_failure_message("%s calls %s again" % [header, call]).is_false()
+		assert_bool(body.contains("CoreActivation.hold_beats(")).override_failure_message("%s lost the held line" % header).is_true()
+	for b in BLOCKERS:
+		assert_str(String(b["name"])).override_failure_message("the retired row is still in BLOCKERS").is_not_equal(
+			"the table's Mend/Breath beats run only as the core's fallback (the else branch of the beats guard)")
 
 
 ## H-30 (DS-109) retired the row "the human door reads the allow file, not the live slice": `human_path` is `live_path`.
@@ -739,6 +753,23 @@ func test_no_table_code_searches_a_created_units_spot() -> void:
 	assert_bool(pick.contains("_core_arrival_spots(") and create.contains("_core_arrival_spots(")).is_true()
 	assert_bool(_span(mn, "func _core_arrival_spots(").contains(".call(\"arrive_one\"")).is_true()
 
+
+## one-core-deploy 2.3: the mission reserve rules are the core's. The arrival die, the reserves a side loses with
+## nothing on the table, the one recycled copy and a phase's unit count are asked of NmlCore; the table only throws the
+## tray dice and lands the outcome. RED: put a `>= arrive_on`, an `on_table > 0` or a `match share` back into the table.
+func test_no_table_code_decides_the_mission_reserve_rules() -> void:
+	var sc := _source("res://scripts/solo/solo_controller.gd")
+	var mn := _source("res://scripts/main.gd")
+	var rolls := _span(sc, "func mission_arrival_rolls(")
+	var quota := _span(sc, "static func phase_quota(")
+	var lost := _span(mn, "func _solo_recycle_reserves_lost(")
+	var due := _span(mn, "func _solo_recycle_if_due(")
+	for pair: Array in [[rolls, "\"mission_arrivals\"", ">= arrive_on"], [quota, "\"deploy_phase_quota\"", "match share"],
+			[lost, "\"mission_reserves_lost\"", "on_table > 0"], [due, "\"mission_recycle_due\"", "or bool(gu.get_meta(\"recycle_copy_made\""]]:
+		var body: String = pair[0]
+		assert_str(body).is_not_empty()
+		assert_bool(body.contains(pair[1])).override_failure_message("the table does not ask %s" % pair[1]).is_true()
+		assert_bool(body.contains(pair[2])).override_failure_message("the table decides itself: %s" % pair[2]).is_false()
 
 ## one-core-deploy 4.1: a human placement pick is judged by the rules core. `PlacementGhost.validate` asks
 ## `NmlCore.ghost_legal`; the deployment phase's zone check asks `deploy_zone_contains` (`point_in_deploy_zone`).

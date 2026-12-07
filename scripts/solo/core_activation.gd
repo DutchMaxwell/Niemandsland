@@ -1477,16 +1477,20 @@ static func run_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
 			why = ["no_core"]
 	if not why.is_empty():
 		_hold_charge(main, unit, target, str(why[0]))
+		_hold_charge_beats(main, unit, report, str(why[0]))
 		return false
 	var tu: GameUnit = main._solo_combat_unit(target)
 	var pre_melee := [maxi(main._solo_activation_self_wounds(unit), int(report.get("dangerous_wounds_taken", 0))),
 		maxi(0, int(report.get("target_wounds_start", main._solo_unit_wounds_now(tu))) - main._solo_unit_wounds_now(tu))]
-	var t: Array = [{"t": "begin"}, {"t": "paid", "start": true, "dangerous": true, "beats": true, "pre_melee": pre_melee},
+	var t: Array = [{"t": "begin"}, {"t": "paid", "start": true, "dangerous": true, "beats": not report.has("charge_door"),
+		"surprise": not report.has("charge_door"), "pre_melee": pre_melee},
 		{"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id}]
 	var wounds := [main._solo_unit_wounds_now(unit), main._solo_unit_wounds_now(target), main._solo_combined_alive(target)]
 	main._solo_stage_begin("%s charges %s" % [unit.get_name(), target.get_name()])
 	_charge_landing = true
+	_beat_actor = unit if report.has("charge_door") else null   # the charge call resolves the charger's beats: the core writes them first
 	var r: Dictionary = await drive(main, main._solo_core_ai_h, unit, t, true)
+	_beat_actor = null
 	_charge_landing = false
 	if str(r["step"]) == "done":
 		ai_charges += 1
@@ -1503,7 +1507,16 @@ static func run_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
 	if t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "faces"):
 		return true   # a refusal after a die: the dice stand, never a second resolution
 	_hold_charge(main, unit, target, "refused")
+	_hold_charge_beats(main, unit, report, "refused")
 	return false
+
+
+## OD-B1: a charge the core took (`charge_door`) and then held before any die leaves no table to resolve what it deferred: its
+## pre-attack beats, its move-through attacks and an unspent Surprise Attack burst are held with the charge, one line.
+static func _hold_charge_beats(main, unit: GameUnit, report: Dictionary, reason: String) -> void:
+	if report.has("charge_door") and unit != null:
+		hold_beats(main, unit, "charge_" + reason, BEAT_PRIMITIVES + MOVE_THROUGH,
+			["Surprise Attack"] if surprise_due(main, unit) else [])
 
 
 ## An AI charge the core cannot take is HELD - the models stay where the planner's move left them, one battle-log line names
@@ -1581,6 +1594,33 @@ static func carries_beat(unit: GameUnit) -> bool:
 				and (CoreSlice.carries(gu, BEAT_PRIMITIVES) or gu.has_special_rule("Precision Spotter")):
 			return true
 	return false
+
+
+## OD-B1 (lead 07.12.): a pre-attack beat the core did not resolve is HELD, never resolved by a table beat function: one battle-log
+## line naming the chain's beat rules (`prims`), counted under `held_beats` (the soak's to-do list; done = 0 held).
+static func hold_beats(main, unit: GameUnit, reason: String, prims: Array = BEAT_PRIMITIVES, extra_names: Array = []) -> void:
+	var names: Array = extra_names.duplicate()
+	for u in [unit] + unit.get_attached_heroes():
+		var gu := u as GameUnit
+		if gu == null or gu.get_alive_count() <= 0:
+			continue
+		var own: Array = CoreSlice.rules_of(gu, prims)
+		if prims.has("Precision Spotter") and gu.has_special_rule("Precision Spotter"):
+			own.append("Precision Spotter")
+		for n in own:
+			if not names.has(n):
+				names.append(n)
+	if names.is_empty():
+		return
+	note_legacy(main, "held_beats", unit, [], reason)
+	main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s is held - the rules core did not resolve this activation (%s)" % [
+		unit.get_name(), ", ".join(names), reason], main._solo_is_ai_unit(unit))
+
+
+## 3.5 (charge half): an AI charge the core takes leaves its Surprise Attack burst and its pre-attack beats to the core's charge
+## call (`run_ai_charge` sends them unpaid, report["charge_door"]); the table resolves neither.
+static func takes_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
+	return charge_refusals(main, unit, report).is_empty()
 
 
 ## CC-13a: the casts a probe refused (named reasons, before any die) and how many: what the AI smoke reads.
