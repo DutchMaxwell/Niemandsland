@@ -154,7 +154,7 @@ func _switch(mode: int, answer: String) -> bool:
 ## the restore batch and the line. (The state is built by stamping `shot_round` on a started unit: after a real volley
 ## the activation is over and the step-30 gate answers first, see the next case.)
 func test_a_unit_that_shot_cannot_be_dragged_and_snaps_back() -> void:
-	assert_bool(_main.core_activation_start(_att)).is_true()
+	assert_bool(await _main.core_activation_start(_att)).is_true()
 	_att.unit_properties["shot_round"] = 1
 	var at := _poses()
 	_net.sent.clear()
@@ -171,7 +171,7 @@ func test_a_unit_that_shot_cannot_be_dragged_and_snaps_back() -> void:
 ## exactly once, in the maintainer's sentence for a unit that already activated (step 40b; the step-30 gate's "Activate
 ## <Unit> first." misled, and the table's "has already shot this round" above is only reachable with an open activation).
 func test_after_a_volley_a_drag_moves_nothing_and_says_it_already_activated() -> void:
-	assert_bool(_main.core_activation_start(_att)).is_true()
+	assert_bool(await _main.core_activation_start(_att)).is_true()
 	_main.seed_tray_rng(3)
 	await _main._run_human_attack(_att, _foe, false)
 	assert_int(int(_att.unit_properties.get("shot_round", -1))).override_failure_message("no volley").is_equal(1)
@@ -210,7 +210,7 @@ func test_the_escape_hatch_frees_the_drag_of_an_activated_unit_only() -> void:
 ## (b) Rush declared and 9" moved, then the shot: the core's O3 sentence once (log and toast), no die thrown, the unit
 ## neither stamped as having shot nor activated, its activation still open.
 func test_a_rushed_move_then_a_shot_is_refused_with_the_o3_sentence() -> void:
-	assert_bool(_main.core_activation_start(_att)).is_true()
+	assert_bool(await _main.core_activation_start(_att)).is_true()
 	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.RUSH)
 	await _drag(9.0)
 	var ended := [0]
@@ -232,7 +232,7 @@ func test_a_rushed_move_then_a_shot_is_refused_with_the_o3_sentence() -> void:
 ## the O3 line, `moved_round` as it was before the Start, and the other table told: a move and a turn per model, the
 ## trails' undo, the stamp, the line.
 func test_a_mode_switch_after_a_move_keeps_or_resets_with_the_other_table_told() -> void:
-	assert_bool(_main.core_activation_start(_att)).is_true()
+	assert_bool(await _main.core_activation_start(_att)).is_true()
 	var at := _poses()
 	await _drag(4.0)
 	var moved := _poses()

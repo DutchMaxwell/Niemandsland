@@ -60,9 +60,9 @@ static func applies(main) -> bool:
 ## unless it is turned on. P4.D-27: the kinds in CHOICE_DEFAULT_ON start ON instead - `NML_ONE_CORE_CHOICE_WOUND_ALLOC=0`
 ## (or "off") is the way back until the switch and the #172 guard are deleted. Tests set the entry per kind. CC-14a / one-core-cast K1:
 ## `interference` (a foe's token spend against an AI cast, `interference:<seq>:<caster>:<slot>`) starts ON with the cast door.
-const CHOICE_KINDS := ["takedown_model", "wound_alloc", "interference", "strike_back"]
+const CHOICE_KINDS := ["takedown_model", "wound_alloc", "interference", "strike_back", "reanimation"]
 const CHOICE_DEFAULT_ON := ["wound_alloc", "strike_back", "versatile_mode", "spot_markers", "blast_split", "push", "push_to", "push_replace",
-	"interference"]
+	"interference", "reanimation"]
 static var _choice_on: Dictionary = {}
 
 
@@ -294,7 +294,7 @@ const METERS_TO_INCHES := 39.3701
 ## choice, and a probe nothing reached asks nothing. An empty answer means "no probe", i.e. the automatic pick.
 static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 	var ids: Array = interference_probes(transcript) + surprise_alloc_probes(main, unit, transcript) \
-		+ cast_wound_probes(main, transcript)
+		+ cast_wound_probes(main, transcript) + reanimation_probes(main, unit, transcript)
 	if not any_choice_enabled():
 		return ids
 	for i in range(transcript.size() - 1, -1, -1):
@@ -434,6 +434,42 @@ static func cast_wound_probes(main, transcript: Array) -> Array:
 							seen[sid] = true
 							ids.append(sid)
 	return ids
+
+
+## one-core-reanimation: whether `unit` or any attached hero carries Reanimation / Reanimation Aura on a mapped faction.
+static func _carries_reanimation_chain(unit: GameUnit) -> bool:
+	if unit == null:
+		return false
+	var system := RulesRegistry.system_of_unit(unit)
+	if not RulesRegistry.map_for(system).is_empty() \
+			and not RulesRegistry.has_primitive(system, RulesRegistry.faction_of_unit(unit), "Reanimation"):
+		return false
+	for m in [unit] + unit.get_attached_heroes():
+		var gu := m as GameUnit
+		if gu == null:
+			continue
+		for raw in gu.get_special_rules():
+			var base := RulesRegistry.base_rule_name(str(raw))
+			if base == "Reanimation" or base == "Reanimation Aura":
+				return true
+	return false
+
+
+## one-core-reanimation (2.3): probe `reanimation:<unit>` for a human-owned activation start outside online rooms.
+static func reanimation_probes(main, unit: GameUnit, transcript: Array) -> Array:
+	if not choice_enabled("reanimation") or unit == null or main._solo_is_ai_unit(unit):
+		return []
+	if main.network_manager != null and main.network_manager.is_multiplayer_active():
+		return []
+	if transcript.size() < 2 or str((transcript[1] as Dictionary).get("t", "")) != "start":
+		return []
+	if not _carries_reanimation_chain(unit):
+		return []
+	var id := "reanimation:%s" % unit.unit_id
+	for e in transcript:
+		if str((e as Dictionary).get("t", "")) == "choice" and str((e as Dictionary).get("id", "")) == id:
+			return []
+	return [id]
 
 
 ## Whether `unit` carries a Takedown shooting profile — the core's `ShootProfile.takedown` is stamped from
@@ -608,6 +644,8 @@ static func choice_purpose(id: String, transcript: Array = []) -> String:
 			return "placement after the push"
 		"interference":
 			return _cast_spell_of(transcript, id.get_slice(":", 2)) if not transcript.is_empty() else "interference"   # the table's request names the spell
+		"reanimation":
+			return "Reanimation allocation"
 	return "choice"
 
 
@@ -622,9 +660,17 @@ static func failed_saves(faces: Array, target: int) -> int:
 static func answer_fits(id: String, options: Array, option: String) -> bool:
 	if option.is_empty():
 		return false
-	if id.get_slice(":", 0) in ["push_to", "push_replace"]:
+	var kind := id.get_slice(":", 0)
+	if kind in ["push_to", "push_replace"]:
 		return true   # a free answer (a spot or spots); the core referees it and refuses with the reason
-	if id.get_slice(":", 0) != "wound_alloc":
+	if kind == "reanimation":
+		if option == "auto":
+			return true
+		for part in option.split(","):
+			if not options.has(part):
+				return false
+		return true
+	if kind != "wound_alloc":
 		return options.has(option)
 	for slot in option.split(","):
 		if not options.has(slot):
@@ -1075,6 +1121,187 @@ static func _note_start_twice(main, unit: GameUnit, text: String) -> void:
 ## Test seam (D-PAR3 15a): false leaves `paid{start}` out of the AI transcript - the control that shows the double pool roll it prevents.
 static var start_paid_input := true
 static var ai_refusals := 0
+
+
+## one-core-reanimation (2.1 / 2.3): resolve the activation start (Reanimation) through `step_activation` `[begin, start]`.
+## Returns `{"acted": bool}` (true when a pool die was rolled or any model/wound was restored, so Activate locks Cancel).
+static func run_start(main, unit: GameUnit) -> Dictionary:
+	if unit == null or main.opr_army_manager == null or main.solo_controller == null:
+		return {"acted": false}
+	unit = main._solo_combat_unit(unit)
+	if unit == null or main.opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING:
+		return {"acted": false}
+	var cur_round: int = main.opr_army_manager.current_round
+	if int(unit.unit_properties.get("reanimated_round", -1)) == cur_round:
+		return {"acted": false}
+	if not _carries_reanimation_chain(unit):
+		return {"acted": false}
+	var h := capture(main)
+	if h == 0:
+		return {"acted": false}
+	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
+	var enforce: bool = main.object_manager._strict_movement_enforced() if main.object_manager != null else false
+	var ai: bool = main._solo_is_ai_unit(unit)
+	var alive_slots := {}
+	var dead_pools := {}
+	for m_u in [unit] + unit.get_attached_heroes():
+		var gu := m_u as GameUnit
+		if gu == null:
+			continue
+		var al: Array = []
+		var dp: Array = []
+		for m in gu.models:
+			var mi := m as ModelInstance
+			if mi.is_alive and mi.node != null and is_instance_valid(mi.node):
+				al.append(mi)
+			elif not mi.is_alive:
+				dp.append(mi)
+		alive_slots[gu.unit_id] = al
+		dead_pools[gu.unit_id] = dp
+	var t: Array = [{"t": "begin"}, {"t": "start"}]
+	var rolled := false
+	var successes := 0
+	var acted := false
+	var clicked_revives := {}
+	for _step in 8:
+		var inputs := t
+		if not main._solo_batch and not main._solo_both_ai:
+			var probes := reanimation_probes(main, unit, t)
+			if not probes.is_empty():
+				inputs = t + probes.map(func(pid: String) -> Dictionary: return {"t": "choice", "id": pid, "option": ""})
+		var r: Dictionary = core.step_activation(h, unit.unit_id, inputs, enforce)
+		var kind_step := str(r.get("step", ""))
+		if kind_step == "need_roll":
+			unit.unit_properties["reanimated_round"] = cur_round
+			rolled = true
+			acted = true
+			var target := int(r.get("target", 5))
+			var label: String = "AI (%s)" % unit.get_name() if ai else main._roller_label(unit)
+			var purpose := "Reanimation: %d+ restores models/wounds" % target
+			var faces: Array = await main._owner_roll(unit, int(r.get("faces", 0)), target, "attack", purpose,
+				{"label": label, "what": purpose})
+			successes = faces.filter(func(f: Variant) -> bool: return DiceRules.is_success(int(f), target, 0)).size()
+			t.append({"t": "faces", "faces": faces})
+			continue
+		if kind_step == "need_choice":
+			var id := str(r.get("id", ""))
+			var options: Array = r.get("options", [])
+			clicked_revives.clear()
+			var answer: String = await main._solo_prompt_core_reanimation(
+				unit, successes, options, core.revive_spots(h, unit.unit_id), alive_slots, dead_pools, clicked_revives)
+			if not answer_fits(id, options, answer):
+				clicked_revives.clear()
+				answer = "auto"
+			t.append({"t": "choice", "id": id, "option": answer})
+			continue
+		if kind_step == "refused":
+			if not t.is_empty() and str((t[-1] as Dictionary).get("t", "")) == "choice" \
+					and str((t[-1] as Dictionary).get("option", "")) != "auto":
+				main._log_rule_event(BattleLog.Category.COMBAT,
+					"Reanimation: %s — falling back to automatic allocation" % str(r.get("reason", "choice refused")), ai)
+				clicked_revives.clear()
+				(t[-1] as Dictionary)["option"] = "auto"
+				continue
+			push_error("CoreActivation.run_start: %s refused %s" % [unit.get_name(), r])
+			break
+		if kind_step == "done":
+			if int(r.get("handle", 0)) != 0:
+				core.release(int(r["handle"]))
+			for line in r.get("lines", []):
+				var txt := str((line as Dictionary).get("text", ""))
+				if txt.contains("does not reanimate — Shaken"):
+					unit.unit_properties["reanimated_round"] = cur_round
+				elif txt.contains("Aura bearer has fallen"):
+					if bool(unit.unit_properties.get("reanimation_aura_ended", false)):
+						continue
+					unit.unit_properties["reanimation_aura_ended"] = true
+				main._log_rule_event(int((line as Dictionary).get("category", BattleLog.Category.COMBAT)),
+					txt, ai, str((line as Dictionary).get("detail", "")))
+			var landed := _land_reanimation(main, unit, r.get("revived", []), r.get("healed", []), alive_slots, dead_pools, clicked_revives)
+			acted = rolled or int(landed["models"]) > 0 or int(landed["wounds"]) > 0
+			break
+		push_error("CoreActivation.run_start: %s unexpected step %s" % [unit.get_name(), r])
+		break
+	core.release(h)
+	return {"acted": acted or rolled}
+
+
+## Snap a world point onto the table surface height (same contract as `_solo_reanimation_on_surface`, without depending on the table path).
+static func surface_snap(main, p: Vector3) -> Vector3:
+	var sy: Callable = main.solo_controller.surface_y_provider if main.solo_controller != null else Callable()
+	return Vector3(p.x, float(sy.call(Vector2(p.x, p.z))), p.z) if sy.is_valid() else p
+
+
+## Land `done["healed"]` and `done["revived"]` from `step_activation` `Start` onto the live table models.
+## Honours exact owner-clicked casualties first (`clicked_revives`), then table cheapest-first lowest-index order.
+## Regiment members keep their tray rank (no world-position write, no broadcast_move); loose models snap to surface and sync wounds then move.
+static func _land_reanimation(main, unit: GameUnit, revived: Array, healed: Array,
+		alive_slots: Dictionary, dead_pools: Dictionary, clicked_revives: Dictionary = {}) -> Dictionary:
+	var models_back := 0
+	var wounds_back := 0
+	for item in healed:
+		var d := item as Dictionary
+		var uid := str(d.get("unit", ""))
+		var slot := int(d.get("slot", -1))
+		var al: Array = alive_slots.get(uid, [])
+		if slot < 0 or slot >= al.size():
+			continue
+		var m := al[slot] as ModelInstance
+		var before_w := m.wounds_current
+		m.wounds_current = clampi(int(d.get("wounds_left", m.wounds_current)), 1, maxi(m.wounds_max, 1))
+		wounds_back += maxi(m.wounds_current - before_w, 0)
+		if main.radial_menu_controller != null:
+			main.radial_menu_controller._update_wound_marker(m)
+		if main.network_manager != null and main.network_manager.has_method("broadcast_model_wounds"):
+			main.network_manager.broadcast_model_wounds(m)
+	for item in revived:
+		var d := item as Dictionary
+		var uid := str(d.get("unit", ""))
+		var gu := main.opr_army_manager.game_units.get(uid) as GameUnit
+		var dp: Array = dead_pools.get(uid, [])
+		if gu == null or dp.is_empty():
+			continue
+		var w := int(d.get("wounds", 1))
+		var m: ModelInstance = null
+		var picked_list: Array = clicked_revives.get(uid, [])
+		while not picked_list.is_empty() and m == null:
+			var cand := picked_list.pop_front() as ModelInstance
+			if dp.has(cand) and maxi(cand.wounds_max, 1) >= w:
+				m = cand
+				dp.erase(m)
+		if m == null:
+			# Automatic remainder matches SoloController.reanimation_plan: cheapest wounds_max first, lowest model_index first.
+			var best_idx := -1
+			for i in range(dp.size()):
+				var dm := dp[i] as ModelInstance
+				if maxi(dm.wounds_max, 1) < w:
+					continue
+				if best_idx < 0 or maxi(dm.wounds_max, 1) < maxi((dp[best_idx] as ModelInstance).wounds_max, 1) \
+						or (maxi(dm.wounds_max, 1) == maxi((dp[best_idx] as ModelInstance).wounds_max, 1) \
+						and dm.model_index < (dp[best_idx] as ModelInstance).model_index):
+					best_idx = i
+			m = dp[maxi(best_idx, 0)] as ModelInstance
+			dp.remove_at(maxi(best_idx, 0))
+		var in_regiment: bool = m.node != null and is_instance_valid(m.node) and m.node.has_meta(RegimentTray.MEMBER_META)
+		if main.radial_menu_controller != null:
+			main.radial_menu_controller._revive_single_model(m, gu)
+		else:
+			m.reset_wounds()
+		m.wounds_current = clampi(w, 1, maxi(m.wounds_max, 1))
+		m.is_alive = true
+		if not in_regiment and m.node != null and is_instance_valid(m.node):
+			m.node.global_position = surface_snap(main, d["at"] as Vector3)
+		models_back += 1
+		wounds_back += maxi(m.wounds_current - 1, 0)
+		if main.radial_menu_controller != null:
+			main.radial_menu_controller._update_wound_marker(m)
+		if main.network_manager != null and main.network_manager.has_method("broadcast_model_wounds"):
+			main.network_manager.broadcast_model_wounds(m)
+		if not in_regiment:
+			main._broadcast_restored_position(m)
+	if models_back > 0 or wounds_back > 0:
+		main._solo_rule_float(unit, "Reanimation +%d" % (models_back + wounds_back), Color(0.5, 1.0, 0.6))
+	return {"models": models_back, "wounds": wounds_back}
 
 ## The success target the tray stamps on a Dangerous test's roll (`sim.rs` DANGEROUS_TARGET): a 1 wounds, never a 6.
 const DANGEROUS_TARGET := 6
@@ -2688,7 +2915,7 @@ static var _sessions: Dictionary = {}
 ## R6: a unit that already moved this round (an MP rejoin brings it back moved but not activated) starts where the move
 ## ledger says the round began for it (XZ; the height stays the model's own), so a new Start cannot launder that move.
 ## False, and nothing changes, when `gu` is not a lifecycle unit, already has a session, or the capture failed.
-static func open_session(main, gu: GameUnit) -> bool:
+static func open_session(main, gu: GameUnit, rean_before: Variant = -999) -> bool:
 	if not is_lifecycle_unit(main, gu) or _sessions.has(gu.unit_id):
 		return false
 	var h := capture(main)
@@ -2708,8 +2935,12 @@ static func open_session(main, gu: GameUnit) -> bool:
 			start_pos.append(Vector3((was as Vector2).x, p.y, (was as Vector2).y) if was is Vector2 else p)
 			start_rot.append(m.node.rotation.y)
 			start_own.append(m)
-	var s := {"handle": h, "transcript": [{"t": "begin"}], "start_models": _start_models(main), "start_pos": start_pos,
-		"start_rot": start_rot, "start_own": start_own, "dice": false, "cast": false,
+	var host: GameUnit = main._solo_combat_unit(gu)
+	var rb: Variant = rean_before if not (rean_before is int and int(rean_before) == -999) \
+		else (host.unit_properties.get("reanimated_round") if host != null else null)
+	var start_t: Array = [{"t": "begin"}, {"t": "paid", "start": true, "surprise": false}] if start_paid_input else [{"t": "begin"}]
+	var s := {"handle": h, "transcript": start_t, "start_models": _start_models(main), "start_pos": start_pos,
+		"start_rot": start_rot, "start_own": start_own, "dice": false, "cast": false, "reanimated_round_before": rb,
 		"journal": _journal_records(main).merged({"props": _journal_props(main)}), "moved_before": {}, "act_moved_before": {},
 		"ledger_mark": main.move_trails.ledger.entries.size() if main.move_trails != null else 0}
 	if gu.unit_properties.has("moved_round"):
@@ -2879,7 +3110,15 @@ static func cancel(main, gu: GameUnit) -> void:
 		main._log_rule_event(int(line["category"]), str(line["text"]), false, str(line["detail"]))
 	reset_to_start(main, gu, "")
 	undo_journal(main, gu)
-	_resolved.erase(main._solo_combat_unit(gu).unit_id)   # one-core-beats/human-door: the cancelled activation is undone
+	var host: GameUnit = main._solo_combat_unit(gu)
+	if host != null:
+		main._solo_activation_wounds_start.erase(host.get_instance_id())
+		var rb: Variant = s.get("reanimated_round_before")
+		if rb == null:
+			host.unit_properties.erase("reanimated_round")
+		else:
+			host.unit_properties["reanimated_round"] = rb
+		_resolved.erase(host.unit_id)   # one-core-beats/human-door: the cancelled activation is undone
 	close_session(main, gu.unit_id)
 
 
@@ -3106,7 +3345,12 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 			return false   # the core cannot take the Auto move: the caller's free roll says why
 	var t: Array = (s["transcript"] as Array).duplicate()
 	if auto:   # the engine rolled the Auto move's Dangerous test (`_run_player_intent`), so the core does not roll it again
-		t.insert(1, {"t": "paid", "start": false, "dangerous": true, "beats": false})
+		if t.size() > 1 and str((t[1] as Dictionary).get("t", "")) == "paid":
+			var merged: Dictionary = (t[1] as Dictionary).duplicate()
+			merged["dangerous"] = true
+			t[1] = merged
+		else:
+			t.insert(1, {"t": "paid", "start": false, "dangerous": true, "beats": false})
 	t.append({"t": "intent", "kind": mode, "shoot": target.unit_id, "no_step": true})   # step 21: the player drags a Hit & Run step
 	# Step 38b: the table's presentation of a human volley (_present_human); its stage opens before the core's first line.
 	var shots := _human_shots(main, attacker, target)

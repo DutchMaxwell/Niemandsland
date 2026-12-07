@@ -94,7 +94,7 @@ func _fallen_leaper(foe := false) -> Array:
 		(ms[k] as ModelInstance).node.set_meta("network_id", 901 + k)
 		(ms[k] as ModelInstance).node.set_meta("model_instance", ms[k])
 	CoreActivation._env = 1
-	assert_bool(_main.core_activation_start(att)).override_failure_message("no Start").is_true()
+	assert_bool(await _main.core_activation_start(att)).override_failure_message("no Start").is_true()
 	_main.seed_tray_rng(0)
 	var n0: Node3D = (ms[0] as ModelInstance).node
 	var from: Vector3 = n0.global_position

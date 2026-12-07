@@ -47,7 +47,7 @@ func test_mid_activation_save_restores_the_activation_start(timeout := 120000) -
 	for u in [att, foe]:
 		_main.opr_army_manager.game_units[(u as GameUnit).unit_id] = u
 	CoreActivation._env = 1
-	assert_bool(_main.core_activation_start(att)).override_failure_message("fixture: no Start").is_true()
+	assert_bool(await _main.core_activation_start(att)).override_failure_message("fixture: no Start").is_true()
 	var start: Vector3 = (att.models[0] as ModelInstance).node.global_position
 	var path := "user://e2e_p407_mid_activation.nml"
 	(att.models[0] as ModelInstance).node.global_position.x += 4.0 * INCH   # mid-step: the move

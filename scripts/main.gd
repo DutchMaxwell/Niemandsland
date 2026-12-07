@@ -3506,9 +3506,14 @@ func core_activation_start(gu: GameUnit) -> bool:
 		_log_rule_event(BattleLog.Category.MOVEMENT, str(verdict.get("reason", "")))
 		_show_toast(str(verdict.get("reason", "")))
 		return true
-	if not CoreActivation.open_session(self, gu):
+	var host := _solo_combat_unit(gu)
+	var rean_before: Variant = host.unit_properties.get("reanimated_round") if host != null else null
+	var start_acted: bool = await begin_activation(gu)
+	if not CoreActivation.open_session(self, gu, rean_before):
 		push_error("core_activation_start: no session for %s (the capture failed)" % gu.get_name())
 		return false
+	if start_acted:
+		CoreActivation.note_commit(self, gu, "start")
 	_log_rule_event(BattleLog.Category.GENERAL, "%s begins its activation." % gu.get_name())
 	if CoherencyChecker.is_skirmish_system(gu) and not CoreActivation.is_plain_human(gu):   # step 28a: the core does not take it
 		_log_rule_event(BattleLog.Category.MOVEMENT, "%s: jumping and falling resolved by the players (%s)" % [gu.get_name(),
@@ -7355,9 +7360,136 @@ func _solo_reanimation_mapped(unit: GameUnit) -> bool:
 ## by its own round stamp, and only at a COMMITTED action: the resolving attack/cast/spot pick, the
 ## manual activation toggle, embark/disembark, the AI's peeked pick. Opening a window and cancelling
 ## it starts nothing (it used to bank a free Reanimation). Stage 2's "Activate" button calls this too.
-func begin_activation(unit: GameUnit) -> void:
+func begin_activation(unit: GameUnit) -> bool:
 	_solo_snapshot_activation_wounds(unit)
-	await _solo_try_reanimation(unit)
+	if unit == null or opr_army_manager == null or solo_controller == null:
+		return false
+	var host := _solo_combat_unit(unit)
+	if host == null or opr_army_manager.game_phase != OPRArmyManager.GamePhase.PLAYING:
+		return false
+	var spawned: bool = await _solo_try_spawn(host)
+	var started: Dictionary = await CoreActivation.run_start(self, host)
+	return spawned or bool(started.get("acted", false))
+
+
+## one-core-reanimation (2.3): interactive click prompt for the core's `reanimation:<unit>` choice.
+## Shows candidate rings at `spots` (skipping rings for AoF:R regiment tray members), records exact clicked
+## casualty models in `clicked_revives` (`uid -> Array[ModelInstance]`), emits mixed-wounds casualties last-first
+## per member (`sim.rs`), and returns the comma-separated answer (`"auto"` when none picked).
+func _solo_prompt_core_reanimation(unit: GameUnit, successes: int, options: Array, spots: Array,
+		alive_slots: Dictionary, dead_pools: Dictionary, clicked_revives: Dictionary = {}) -> String:
+	var spot_by_id := {}
+	for s in spots:
+		var sd := s as Dictionary
+		spot_by_id[str(sd.get("id", ""))] = sd.get("at", Vector3.INF)
+	var cap := {}
+	var slot_opt := {}
+	var dead_opt := {}
+	var dead_meta := {}
+	var pick_spots: Array = []
+	var rings: Array = []
+	for raw in options:
+		var opt := str(raw)
+		var parts := opt.split(":")
+		if parts.size() != 3:
+			continue
+		var uid := parts[1]
+		var idx := int(parts[2])
+		if parts[0] == "slot":
+			var al: Array = alive_slots.get(uid, [])
+			if idx >= 0 and idx < al.size():
+				var m := al[idx] as ModelInstance
+				var gap := maxi(m.wounds_max - m.wounds_current, 0)
+				if gap > 0:
+					cap[opt] = gap
+					slot_opt["%s:%d" % [uid, m.model_index]] = opt
+		elif parts[0] == "dead":
+			var dp: Array = dead_pools.get(uid, [])
+			if idx >= 0 and idx < dp.size():
+				var m := dp[idx] as ModelInstance
+				var in_reg: bool = m.node != null and is_instance_valid(m.node) and m.node.has_meta(RegimentTray.MEMBER_META)
+				var p := m.node.global_position if in_reg else (
+					CoreActivation.surface_snap(self, spot_by_id[opt] as Vector3) if spot_by_id.has(opt) else Vector3.INF)
+				if p == Vector3.INF:
+					continue
+				cap[opt] = maxi(m.wounds_max, 1)
+				dead_opt["%s:%d" % [uid, m.model_index]] = opt
+				dead_meta[opt] = {"uid": uid, "k": idx, "model": m}
+				if not in_reg:
+					rings.append(_solo_spawn_picked_ring(p))
+				pick_spots.append({"unit": m.unit, "index": m.model_index, "p": p, "r": SoloController.model_base_radius_m(m)})
+	_solo_model_pick = {"unit": unit, "chain": [unit] + unit.get_attached_heroes(),
+		"recommended": {}, "outcome": [], "spots": pick_spots}
+	var outcome: Array = _solo_model_pick["outcome"]
+	var skipped: Array = []
+	var slot_picks: Array[String] = []
+	var dead_clicks: Array[String] = []
+	var left := successes
+	if battle_log != null:
+		battle_log.log_event(BattleLog.Category.COMBAT,
+			"Reanimation: %s allocates %d success%s — CLICK a wounded model or a fallen model's ring; right-click allocates the rest" % [
+			unit.get_name(), successes, ("" if successes == 1 else "es")], false)
+	_solo_deploy_ui_show(_solo_reanimation_strip_text(unit, left),
+		"Auto-allocate the rest", func() -> void: skipped.append(true))
+	while left > 0:
+		while outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty():
+			if not is_inside_tree():
+				break
+			await get_tree().process_frame
+		if not is_inside_tree() and outcome.is_empty() and skipped.is_empty() and not _solo_model_pick.is_empty():
+			break
+		if not skipped.is_empty() or _solo_model_pick.is_empty():
+			break
+		var pick := outcome.pop_back() as Dictionary
+		var pu := pick.get("unit") as GameUnit
+		if pu == null:
+			break
+		var midx := int(pick.get("index", -1))
+		var key := "%s:%d" % [pu.unit_id, midx]
+		var opt := str(slot_opt.get(key, dead_opt.get(key, "")))
+		if opt.is_empty() or int(cap.get(opt, 0)) <= 0:
+			if battle_log != null:
+				battle_log.log_event(BattleLog.Category.COMBAT,
+					"Reanimation: that model takes no restore (%d left)" % left, false)
+			continue
+		cap[opt] = int(cap[opt]) - 1
+		if dead_opt.has(key):
+			dead_clicks.append(opt)
+		else:
+			slot_picks.append(opt)
+		left -= 1
+		if dead_opt.has(key) and int(cap[opt]) <= 0:
+			_solo_drop_reanimation_ring(pick_spots, rings, pu, midx)
+		if left > 0:
+			_solo_deploy_ui_show(_solo_reanimation_strip_text(unit, left),
+				"Auto-allocate the rest", func() -> void: skipped.append(true))
+	for rn in rings:
+		if rn is Node and is_instance_valid(rn):
+			(rn as Node).queue_free()
+	_solo_deploy_ui_hide()
+	_solo_model_pick = {}
+	# Order dead clicks per member: uniform-wounds units keep exact click order; mixed-wounds units emit last casualty first.
+	var picked: Array[String] = slot_picks.duplicate()
+	var counts := {}
+	var order_by_uid := {}
+	for opt in dead_clicks:
+		counts[opt] = int(counts.get(opt, 0)) + 1
+		var uid := str((dead_meta[opt] as Dictionary)["uid"])
+		var lst: Array = order_by_uid.get(uid, [])
+		if not lst.has(opt):
+			lst.append(opt)
+		order_by_uid[uid] = lst
+	for uid in order_by_uid:
+		var dp: Array = dead_pools.get(uid, [])
+		var opts_u: Array = order_by_uid[uid]
+		if dp.size() > 1 and dp.any(func(dm: ModelInstance) -> bool: return dm.wounds_max != (dp[0] as ModelInstance).wounds_max):
+			opts_u.sort_custom(func(a: String, b: String) -> bool:
+				return int((dead_meta[a] as Dictionary)["k"]) > int((dead_meta[b] as Dictionary)["k"]))
+		clicked_revives[uid] = opts_u.map(func(o: String) -> ModelInstance: return (dead_meta[o] as Dictionary)["model"])
+		for opt in opts_u:
+			for _c in int(counts[opt]):
+				picked.append(opt)
+	return ",".join(PackedStringArray(picked)) if not picked.is_empty() else "auto"
 
 
 ## Rules 3.6: the ACTING unit's wounds at its activation start, so the melee can count the Dangerous
@@ -25396,7 +25528,8 @@ func _solo_plan_teleport(unit: GameUnit, report: Dictionary) -> bool:
 	return true
 
 
-func _solo_try_spawn(unit: GameUnit) -> void:
+func _solo_try_spawn(unit: GameUnit) -> bool:
+	var placed := false
 	var members: Array = [unit] + unit.get_attached_heroes()
 	for value in members:
 		var member := value as GameUnit
@@ -25423,6 +25556,8 @@ func _solo_try_spawn(unit: GameUnit) -> void:
 				var reach := float(RulesRegistry.unit_param(member, "Spawn", "place_in", 0))
 				if await _solo_create_rule_unit(member, model, str(raw), reach, "spawn"):
 					spent[key] = true
+					placed = true
+	return placed
 
 
 func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: String,

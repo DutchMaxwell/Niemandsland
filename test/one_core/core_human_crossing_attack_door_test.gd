@@ -61,7 +61,7 @@ func _run(s: int) -> Dictionary:
 	_main.battle_log.entry_added.connect(tap)
 	_main.seed_tray_rng(s)
 	var rng0: int = _main._tray_rng.state
-	out["started"] = _main.core_activation_start(att)
+	out["started"] = await _main.core_activation_start(att)
 	var moves: Array = []
 	for m in att.get_alive_models():   # every model 6" toward and through the defender line: the player's drop
 		var from: Vector3 = (m as ModelInstance).node.global_position

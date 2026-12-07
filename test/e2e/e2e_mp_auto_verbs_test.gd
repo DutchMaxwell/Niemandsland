@@ -120,7 +120,7 @@ func test_preview_stays_local() -> void:
 	var u := _pair()
 	_level(RulesAutomation.Level.AUTOMATIC)
 	_fake_session(1, true)
-	assert_bool(_main.core_activation_start(u[0])).override_failure_message("no Start").is_true()
+	assert_bool(await _main.core_activation_start(u[0])).override_failure_message("no Start").is_true()
 	_net.sent.clear()   # the Start's own line went out; the preview below must add nothing
 	await _main.solo_begin_auto(u[0], AiDecision.Action.CHARGE)
 	await _runner.simulate_frames(2)
@@ -170,7 +170,7 @@ func test_guest_verb_runs_on_the_guest_and_replicates(timeout := 60000) -> void:
 	_main._hotseat_turn = TwoHumanTurn.new()   # the online turn token (3.3a): it is the guest's turn
 	_main._hotseat_turn.side_on_turn = 2
 	var start: Vector3 = mine.models[0].node.global_position
-	assert_bool(_main.core_activation_start(mine)).override_failure_message("no Start for the guest's unit").is_true()
+	assert_bool(await _main.core_activation_start(mine)).override_failure_message("no Start for the guest's unit").is_true()
 	await _main.solo_begin_auto(mine, AiDecision.Action.ADVANCE)
 	# 1.8f: the guest clicks a table point 10" toward the host's unit (the 6" Advance ends 10" away), then its shot.
 	if _main._solo_target_mode.has("auto_point"):   # a closed mode must fail below, not crash the run

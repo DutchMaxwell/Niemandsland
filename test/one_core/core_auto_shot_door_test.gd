@@ -76,7 +76,7 @@ func test_an_auto_advance_and_shoot_fires_through_the_core_from_the_end_position
 	var att := _shooter()
 	var foe := _foe(27.0)
 	var start: Vector3 = _main.solo_controller.unit_centre(att)
-	assert_bool(_main.core_activation_start(att)).override_failure_message("no Start").is_true()
+	assert_bool(await _main.core_activation_start(att)).override_failure_message("no Start").is_true()
 	var text := await _auto_advance(att, foe)
 	assert_float(_main.solo_controller.unit_centre(att).x - start.x).override_failure_message("the Auto verb did not advance:\n%s" % text) \
 		.is_greater(0.05)
@@ -96,7 +96,7 @@ func test_an_auto_shot_the_core_refuses_is_a_free_roll(timeout := 300000,
 	var att := _shooter()
 	var foe := _foe(27.0)
 	foe.unit_properties["vengeance_markers"] = 1   # a target state the deny slice refuses
-	assert_bool(_main.core_activation_start(att)).override_failure_message("no Start").is_true()
+	assert_bool(await _main.core_activation_start(att)).override_failure_message("no Start").is_true()
 	var text := await _auto_advance(att, foe)
 	assert_str(text).override_failure_message("the table resolved the Auto shot:\n%s" % text).not_contains(TABLE_LINE)
 	assert_str(text).override_failure_message(text).contains("Gunners fires at Targets: the rules core cannot resolve this shot (") \
@@ -114,7 +114,7 @@ func test_an_auto_rush_moves_past_the_advance_allowance_without_a_refusal(timeou
 	var att := _shooter()
 	var foe := _foe(40.0)
 	var start: Vector3 = _main.solo_controller.unit_centre(att)
-	assert_bool(_main.core_activation_start(att)).override_failure_message("no Start").is_true()
+	assert_bool(await _main.core_activation_start(att)).override_failure_message("no Start").is_true()
 	var lines: Array = []
 	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
 	_main.battle_log.entry_added.connect(tap)
