@@ -878,11 +878,11 @@ static func frozen_half(key: String) -> Dictionary:
 
 
 ## The activation-start triggers the charger's chain carries, which the sweep never fires (no `begin_activation`, no AI body):
-## "beat" (a `CAST_BEAT_PRIMITIVES` rule), "surprise", "caster", "reanimation", "spawn". A row with one compares the charge
+## "beat" (a `BEAT_PRIMITIVES` rule), "surprise", "caster", "reanimation", "spawn". A row with one compares the charge
 ## WITHOUT its start; its equality says nothing about the trigger.
 static func start_slot(u: GameUnit) -> Array:
 	var out: Array = []
-	if not CoreActivation.cast_chain_clear(u):
+	if CoreActivation.carries_beat(u):
 		out.append("beat")
 	if ([u] + u.get_attached_heroes()).any(func(x) -> bool: return x is GameUnit and (x as GameUnit).has_special_rule("Surprise Attack")):
 		out.append("surprise")

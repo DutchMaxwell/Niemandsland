@@ -68,3 +68,46 @@ fn an_unpaid_burst_fires_first_and_a_destroyed_target_gets_no_volley() {
     let burst: Vec<&str> = lines.iter().filter(|l| l.rule == "surprise_attack").map(|l| l.text.as_str()).collect();
     assert_eq!(burst, ["Surprise Attack: a strikes unawares — 6 of 6 dice hit (AP(1))"]);
 }
+
+/// one-core-cast DOOR (Q2): a player's cast resolves before the core runs its activation start (the start rides the later intent on
+/// the post-cast board), so no activation-start rule may read a spell record that cast placed. Probe: the Surprise Attack burst and
+/// the Reanimation pool ask the same dice and land the same casualties with a live record (every field set) on the bearer and on
+/// the burst's target as without one. PLANT: let the burst's save read the target's `def_mod` -> the second roll's target differs.
+#[test]
+fn door_q2_no_activation_start_rule_reads_a_spell_record_of_the_same_activation() {
+    let rec = |name: &str| crate::mods::LiveMod {
+        hit_mod: -1, casting_mod: -1, morale_mod: -1, ap_mod: 1, def_mod: -1, defense_mod: -1, move_mod: 1, range_in: 6,
+        grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: false, game: false, name: Rc::from(name),
+    };
+    let (st, mut statics) = buff_line();
+    statics[0].surprise_attack = Some(crate::unit::SurpriseAttackSpec { dice: 6, range_in: 60.0, trigger: 2, ap: 1, needs_los: false });
+    let board = crate::terrain::Terrain::default();
+    let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, ..Seams::default() };
+    let hold = Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, teleport: None };
+    let burst = |st: &State| {
+        let t = [Input::Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: false, pre_melee: [0, 0] }, hold.clone()];
+        let mut t = t.to_vec();
+        let mut asked = Vec::new();
+        for faces in [vec![6, 6, 3, 2, 6, 1], vec![2, 5, 1, 6], vec![3; 6], vec![4; 6]] {
+            match step_activation(&statics, st, "a", &board, seams, &t, true) {
+                ActStep::NeedRoll { kind, count, target, owner_key, .. } => {
+                    asked.push(format!("{kind}|{count}x{target}+|{owner_key}"));
+                    let n = count as usize;
+                    t.push(Input::Faces(faces.into_iter().cycle().take(n).collect()));
+                }
+                ActStep::Done { state, .. } => return (asked, state.alive.clone(), state.wounds.clone()),
+                other => panic!("{other:?}"),
+            }
+        }
+        match step_activation(&statics, st, "a", &board, seams, &t, true) {
+            ActStep::Done { state, .. } => (asked, state.alive.clone(), state.wounds.clone()),
+            other => panic!("{other:?}"),
+        }
+    };
+    let plain = burst(&st);
+    assert!(plain.0.first().is_some_and(|r| r.starts_with("surprise|6x")), "the burst opens the activation: {plain:?}");
+    let mut hexed = st.clone();
+    hexed.buffs[0] = vec![rec("Focus")];
+    hexed.buffs[2] = vec![rec("Hex")];
+    assert_eq!(burst(&hexed), plain, "a record of the same activation changes the activation start");
+}
