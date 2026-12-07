@@ -528,44 +528,66 @@ fn land_wounds_in_order(state: &mut State, ti: usize, mut left: i64, mut order: 
 struct AllocPicks {
     picks: std::vec::IntoIter<usize>,
     slots: Vec<usize>,
+    units: Vec<usize>,
     at: Vec<[f64; 3]>,
     used: usize,
 }
 
 impl AllocPicks {
-    /// The current index of the next picked model that still stands (a pick on a dead model is skipped, as a click on one is).
-    fn next(&mut self, state: &State, ti: usize) -> Option<usize> {
+    /// Current `(unit, model_idx)` of the next picked model that still stands (skips dead models and enforces the Hero
+    /// rule: a joined hero cannot take a wound while any host model lives).
+    fn next(&mut self, state: &State, ti: usize) -> Option<(usize, usize)> {
         let found = self.picks.find_map(|s| {
             let i = self.slots.iter().position(|x| *x == s)?;
-            state.positions[ti].iter().position(|p| *p == self.at[i])
+            let u = self.units[i];
+            if u != ti && state.alive[ti] > 0 {
+                return None;
+            }
+            state.positions[u].iter().position(|p| *p == self.at[i]).map(|m| (u, m))
         });
         self.used += found.is_some() as usize;
         found
     }
 }
 
-/// Group `gi`'s wound-allocation choice (`_solo_wound_choice_matters`, main.gd:16939, over the host's
-/// own models), opened where the group's landing starts: `deadly` Deadly wounds and `w` pool wounds land on `ti`, which has 2+
-/// living models and a mixed loadout or a Tough model, and either a Deadly wound or a pool smaller than its wounds is
-/// there to place. `None` = automatic: no choice named by the transcript (every seeded tray), or nothing to choose.
-/// Slots are capture slots: `tray.dead_slots` skips the models earlier landings removed.
+/// Group `gi`'s wound-allocation choice (`_solo_wound_choice_matters`, main.gd:16939), opened where the group's landing
+/// starts: `deadly` Deadly wounds and `w` pool wounds land on `ti` (host + living joined heroes), which has 2+ living
+/// models and a mixed loadout or a Tough model, and either a Deadly wound or a pool smaller than its wounds is there to
+/// place. `None` = automatic: no choice named by the transcript (every seeded tray), or nothing to choose.
 fn open_alloc(state: &State, si: usize, ti: usize, gi: usize, counts: (i64, i64), tray: &mut Tray) -> Option<AllocPicks> {
     open_alloc_id(state, ti, &format!("wound_alloc:{}:{}:{gi}", state.key(si), state.key(ti)), counts, tray)
 }
 
-/// Wound-allocation choice for an explicit `id` (volley group or cast `seq`).
+/// Wound-allocation choice for an explicit `id` (volley group, cast `seq` or melee phase) over `ti` and its living joined heroes.
 fn open_alloc_id(state: &State, ti: usize, id: &str, (w, deadly): (i64, i64), tray: &mut Tray) -> Option<AllocPicks> {
     tray.feed()?;
-    let kits = state.kits.get(ti).filter(|k| k.len() == state.wounds[ti].len())?;
-    let matters = kits.iter().any(|x| x.wounds_max > 1 || (&x.weapons, x.equipment) != (&kits[0].weapons, kits[0].equipment));
-    let alive = state.wounds[ti].len();
-    if !matters || alive < 2 || !(deadly > 0 || (w > 0 && w < state.wounds[ti].iter().sum::<i64>())) {
+    let chain: Vec<usize> = std::iter::once(ti).chain(state.attached[ti].iter().copied())
+        .filter(|&u| state.alive[u] > 0).collect();
+    let (mut kits, mut total_w, mut slot_base) = (Vec::new(), 0i64, 0usize);
+    let (mut slots, mut units, mut at) = (Vec::new(), Vec::new(), Vec::new());
+    for &u in &chain {
+        let Some(uk) = state.kits.get(u).filter(|k| k.len() == state.wounds[u].len()) else {
+            if u == ti { return None; }
+            continue;
+        };
+        kits.extend(uk.iter());
+        total_w += state.wounds[u].iter().sum::<i64>();
+        let dead = tray.dead_slots(u);
+        let u_slots: Vec<usize> = (0..).filter(|s| !dead.contains(s)).take(state.wounds[u].len()).collect();
+        let next_base = u_slots.iter().copied().chain(dead.iter().copied()).max().map_or(0, |m| m + 1);
+        for (s, &p) in u_slots.into_iter().zip(&state.positions[u]) {
+            slots.push(slot_base + s);
+            units.push(u);
+            at.push(p);
+        }
+        slot_base += next_base;
+    }
+    let matters = slots.len() >= 2 && kits.iter().any(|x| x.wounds_max > 1 || (&x.weapons, x.equipment) != (&kits[0].weapons, kits[0].equipment));
+    if !matters || !(deadly > 0 || (w > 0 && w < total_w)) {
         return None;
     }
-    let dead = tray.dead_slots(ti);
-    let slots: Vec<usize> = (0..).filter(|s| !dead.contains(s)).take(alive).collect();
     let picks = tray.wound_alloc(id, slots.clone(), state.key(ti))?;
-    Some(AllocPicks { picks: picks.into_iter(), slots, at: state.positions[ti].clone(), used: 0 })
+    Some(AllocPicks { picks: picks.into_iter(), slots, units, at, used: 0 })
 }
 
 /// `land_deadly_wounds` for the wounds the owner places (`SoloController.deadly_pick`, main.gd:10661): a
@@ -586,9 +608,9 @@ fn land_deadly_picked(state: &mut State, ti: usize, unsaved: i64, x: i64, seams:
             continue;
         }
         dealt += match if forced { None } else { alloc.next(state, ti) } {
-            Some(i) => {
-                let take = x.max(1).min(state.wounds[ti][i]);
-                land_wounds_in_order(state, ti, take, vec![i]);
+            Some((u, i)) => {
+                let take = x.max(1).min(state.wounds[u][i]);
+                land_wounds_in_order(state, u, take, vec![i]);
                 take
             }
             None => land_deadly_counted(state, ti, 1, x, seams, forced_n),
@@ -610,12 +632,27 @@ fn land_deadly_group(state: &mut State, ti: usize, unsaved: i64, x: i64, seams: 
 fn land_pool_picked(state: &mut State, ti: usize, w: i64, alloc: &mut AllocPicks, tray: &mut Tray) -> i64 {
     let mut left = w;
     while left > 0 {
-        let Some(i) = alloc.next(state, ti) else { break };
-        left -= 1 - land_wounds_in_order(state, ti, 1, vec![i]);
+        let Some((u, i)) = alloc.next(state, ti) else { break };
+        left -= 1 - land_wounds_in_order(state, u, 1, vec![i]);
     }
     tray.say(|| LogLine { rule: "wound_alloc", category: Category::Combat, side: state.player[ti],
         text: format!("{}: the owner allocates {} wound{}", state.key(ti), alloc.used, if alloc.used == 1 { "" } else { "s" }), detail: None });
     left
+}
+
+/// Opens wound allocation `id` for `w` pool wounds on `ti`; lands picked wounds first, then any remainder automatically.
+fn land_picked_or_auto(state: &mut State, ti: usize, id: &str, (w, exact): (i64, bool), seams: Seams, tray: &mut Tray, log: &mut Vec<String>) {
+    let left = match open_alloc_id(state, ti, id, (w, 0), tray) {
+        Some(mut a) => land_pool_picked(state, ti, w, &mut a, tray),
+        None => w,
+    };
+    if left > 0 {
+        if exact && seams.hero_attach && rule_on(seams.rules_epoch, EPOCH_73_V36) && state.alive[ti] <= 0 {
+            land_pool_wounds(state, ti, left, exact, seams, log);
+        } else {
+            land_wounds_with(state, ti, left, exact, seams.rules_epoch);
+        }
+    }
 }
 
 /// Rules 3.6 (`EPOCH_73_V36`, ruling D1) — a joined hero is part of the unit: the pool wounds the host's models
@@ -4656,6 +4693,10 @@ pub(crate) fn dangerous_dice(
 /// believe in. With the seam off the two lists are the hosts alone and this
 /// collapses to the single `edge_gap_in` call D5-1 wrote, byte for byte.
 /// `no_engage_fold` is the RED switch and nothing else — see `io::Seams`.
+pub(crate) fn charge_target_unit(state: &State, c: usize, seams: Seams) -> usize {
+    lone_hero_of(state, c, seams).unwrap_or_else(|| combat_unit(state, c, seams))
+}
+
 pub(crate) fn engage_gap_in(state: &State, si: usize, ti: usize, seams: Seams) -> f64 {
     let fold = seams.hero_attach && !seams.no_engage_fold;
     let side = |u: usize| -> Vec<usize> {
@@ -7648,6 +7689,20 @@ fn strike_phase_closest(
     let wipes: Option<&dyn Fn(&ShootResult) -> bool> = rule_on(seams.rules_epoch, EPOCH_73_V36).then_some(&deadly_wipes);
     let spread = blast_spread_units(next, ti, seams);
     let spread_models: Vec<i64> = spread.iter().map(|n| n.1).collect();
+    let has_takedown = parts.iter().any(|(mi, sc, _)| {
+        let melee = &statics[next.roster.profile[*mi]].melee;
+        sc.keep.iter().any(|&k| melee[k].takedown)
+    });
+    let td_pick = if has_takedown && next.wounds[ti].len() >= 2 && tray.feed().is_some() {
+        let dead = tray.dead_slots(ti);
+        let slots: Vec<usize> = (0..).filter(|s| !dead.contains(s)).take(next.wounds[ti].len()).collect();
+        let td_id = format!("takedown_model:{}:{}:melee", next.key(si), next.key(ti));
+        tray.wound_alloc(&td_id, slots.clone(), next.key(si))
+            .and_then(|v| v.first().copied())
+            .and_then(|s| slots.iter().position(|&x| x == s))
+    } else {
+        None
+    };
     let mut r = crate::dice::resolve_melee_leg_wipe(&members, &def, &ut.name, charging, cond_ap_dice, shred_alias_dice, rule_on(seams.rules_epoch, EPOCH_14_DEADLY_LANDING), charge_from_in, rule_on(seams.rules_epoch, EPOCH_22_SCREENED_MELEE), seams.tray_exact, rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36), wipes, &spread_models, tray);
     // WAVE 3, rules-must-log — the melee leg's Boost shape fired (no distance
     // here; the gated aliases never reach a melee save batch, exactly the
@@ -7710,7 +7765,16 @@ fn strike_phase_closest(
     // LANDED, overkill included (`caused += td_dealt`, main.gd:7284), and the
     // table's order holds: Takedown, Deadly, then the pool.
     let mut dealt: i64 = shot.takedown_groups.iter().sum();
-    let td_dealt = land_takedown_groups(next, ti, shot, seams.takedown_pick, None, None);
+    let td_dealt = land_takedown_groups(next, ti, shot, td_pick.or(seams.takedown_pick), None, None);
+    let alloc_id = if set == StrikeSet::CounterOnly {
+        format!("wound_alloc:{}:{}:melee:counter", next.key(si), next.key(ti))
+    } else if charging {
+        format!("wound_alloc:{}:{}:melee:strike", next.key(si), next.key(ti))
+    } else {
+        format!("wound_alloc:{}:{}:melee:back", next.key(si), next.key(ti))
+    };
+    let deadly_n: i64 = shot.deadly_groups.iter().map(|&(post, _)| post).sum();
+    let mut alloc = if seams.tray_exact { open_alloc_id(next, ti, &alloc_id, (w, deadly_n), tray) } else { None };
     // The table lands Deadly inline per weapon and says one line per weapon (`_solo_land_deadly_wounds`), then the report of the pool
     // wounds, whose "takes N wounds" count includes the inline ones (`land_chain_report_said`).
     let side = next.player[si];
@@ -7728,7 +7792,7 @@ fn strike_phase_closest(
         let (mut wdealt, mut forced) = (0, 0);
         let lens0 = if inline_on { model_counts(next, &members) } else { Vec::new() };
         for (post, gx) in groups.by_ref().take(n) {
-            let d = land_deadly_group(next, ti, post, gx, seams, &mut None, &mut forced);
+            let d = land_deadly_group(next, ti, post, gx, seams, &mut alloc, &mut forced);
             shot.log.push(format!("Deadly({gx}): {post} unsaved ×{gx}, no carry-over → {d} wounds dealt"));
             wdealt += d;
         }
@@ -7753,13 +7817,20 @@ fn strike_phase_closest(
         }
     }
     for (post, gx) in groups {
-        let d = land_deadly_wounds(next, ti, post, gx, seams);
+        let mut forced = 0;
+        let d = land_deadly_group(next, ti, post, gx, seams, &mut alloc, &mut forced);
         deadly_dealt += d;
         shot.log.push(format!("Deadly({gx}): {post} unsaved ×{gx}, no carry-over → {d} wounds dealt"));
     }
     dealt += deadly_dealt;
     if seams.tray_exact {
-        land_pool_wounds(next, ti, w, true, seams, &mut shot.log);
+        let left = match alloc.as_mut() {
+            Some(a) => land_pool_picked(next, ti, w, a, tray),
+            None => w,
+        };
+        if left > 0 {
+            land_pool_wounds(next, ti, left, true, seams, &mut shot.log);
+        }
     }
     let inline_said = (inline_on && deadly_dealt + td_dealt > 0).then_some(InlineSaid { said, pool: w });
     land_chain_report_said(statics, next, tray, ti, landed, deadly_dealt + td_dealt, inline_said.as_ref());
@@ -7798,7 +7869,8 @@ fn strike_phase_closest(
         );
         if unsaved > 0 {
             let before = chain_snapshot(next, si, tray);
-            land_wounds_with(next, si, landed, seams.tray_exact, seams.rules_epoch);
+            let ret_id = format!("wound_alloc:{}:{}:melee:retaliate", next.key(ti), next.key(si));
+            land_picked_or_auto(next, si, &ret_id, (landed, seams.tray_exact), seams, tray, &mut shot.log);
             land_chain_report(statics, next, tray, si, before);
             retaliated = unsaved; // _solo_retaliate_credit += rw (main.gd:6171)
         }
@@ -7840,7 +7912,8 @@ fn strike_phase_closest(
         );
         att_incoming += landed;
         let before = chain_snapshot(next, si, tray);
-        land_wounds_with(next, si, landed, seams.tray_exact, seams.rules_epoch);
+        let ds_id = format!("wound_alloc:{}:{}:melee:deathstrike", next.key(ti), next.key(si));
+        land_picked_or_auto(next, si, &ds_id, (landed, seams.tray_exact), seams, tray, &mut shot.log);
         land_chain_report(statics, next, tray, si, before);
     }
     // The skirmish Blast spread (ruling D12): the neighbours are no part of this melee - their wounds never join its tally,
@@ -7869,8 +7942,9 @@ fn strike_phase_closest(
 fn impact_with_parry(
     statics: &[UnitStatic], next: &mut State, si: usize, ti: usize, us: &UnitStatic, ut: &UnitStatic,
     pools: [(i64, i64); 2], parry_dice: i64, charge: Option<(f64, bool)>, tray: &mut Tray,
-    shot: &mut ShootResult, tally_post_regen: bool, rules_epoch: u32,
+    shot: &mut ShootResult, tally_post_regen: bool, seams: Seams,
 ) -> i64 {
+    let rules_epoch = seams.rules_epoch;
     let exact = matches!(charge, Some((_, true)));
     let meta = [("Impact", us.ctx.impact), ("Heavy Impact", us.ctx.heavy_impact)];
     let mut hits: [(i64, i64); 2] = [(0, 0), (0, 0)];
@@ -7908,7 +7982,8 @@ fn impact_with_parry(
         shot.regen_ignored += r.caused - r.wounds;
         let w = shot.absorb(r);
         let before = chain_snapshot(next, ti, tray);
-        land_wounds_with(next, ti, w, exact, rules_epoch);
+        let imp_id = format!("wound_alloc:{}:{}:melee:impact", next.key(si), next.key(ti));
+        land_picked_or_auto(next, ti, &imp_id, (w, exact), seams, tray, &mut shot.log);
         land_chain_report(statics, next, tray, ti, before);
     }
     caused
@@ -7949,6 +8024,7 @@ fn impact_phase(
     charge_from_in: f64,
     exact: bool,
 ) -> i64 {
+    let seams = Seams { rules_epoch, tray_exact: exact, hero_attach: true, ..Seams::default() };
     let us = &statics[next.roster.profile[si]];
     let ut = &statics[next.roster.profile[ti]];
     let mut cut_by = ctx_of(ut, next, ti);
@@ -8001,7 +8077,7 @@ fn impact_phase(
     };
     let tally_post_regen = rule_on(rules_epoch, EPOCH_73_V36);
     if parry_dice > 0 {
-        return impact_with_parry(statics, next, si, ti, us, ut, pools, parry_dice, Some((charge_from_in, exact)), tray, shot, tally_post_regen, rules_epoch);
+        return impact_with_parry(statics, next, si, ti, us, ut, pools, parry_dice, Some((charge_from_in, exact)), tray, shot, tally_post_regen, seams);
     }
     let meta = [("Impact", us.ctx.impact), ("Heavy Impact", us.ctx.heavy_impact)];
     let mut caused = 0;
@@ -8028,7 +8104,8 @@ fn impact_phase(
         shot.regen_ignored += r.caused - r.wounds;
         let w = shot.absorb(r);
         let before = chain_snapshot(next, ti, tray);
-        land_wounds_with(next, ti, w, exact, rules_epoch);
+        let imp_id = format!("wound_alloc:{}:{}:melee:impact", next.key(si), next.key(ti));
+        land_picked_or_auto(next, ti, &imp_id, (w, exact), seams, tray, &mut shot.log);
         land_chain_report(statics, next, tray, ti, before);
     }
     caused
@@ -8091,7 +8168,8 @@ fn self_destruct_post_melee(
         );
         let before_enemy = chain_snapshot(next, enemy, tray);
         // DS-GMC1 (`EPOCH_92_MELEE_CAUSES`): the table's casualty order (a wounded Tough first, kits) on every path from 92.
-        land_wounds_with(next, enemy, landed, seams.tray_exact && rule_on(seams.rules_epoch, EPOCH_92_MELEE_CAUSES), seams.rules_epoch);
+        let sd_id = format!("wound_alloc:{}:{}:melee:selfdestruct", next.key(ui), next.key(enemy));
+        land_picked_or_auto(next, enemy, &sd_id, (landed, seams.tray_exact && rule_on(seams.rules_epoch, EPOCH_92_MELEE_CAUSES)), seams, tray, &mut shot.log);
         land_chain_report(statics, next, tray, enemy, before_enemy);
     }
 }
@@ -11625,6 +11703,59 @@ fn say_melee(tray: &mut Tray, side: i64, text: String) {
 /// the sides counted with their joined heroes, then on the dice path the move's Dangerous terrain test
 /// (`_run_ai_dangerous(unit, dang)`: one die per affected model; `no_dangerous` is the RED switch of the MOVE's
 /// test, which the gate turns off when the tray already spent that leg, so this later test ignores it).
+/// Validates and applies a player's `post_melee:<unit>` free answer (`<idx>:<x>,<y>,<z>;...` in living chain order:
+/// host then living joined heroes) against the allowance from the post-melee spots, `rest_illegal` and explicit >= 1"
+/// enemy separation. Returns `Ok((cand, moved_any))` or `Err(reason)`.
+#[allow(clippy::too_many_arguments)]
+fn apply_post_melee(
+    next: &State, t: &Terrain, winner: usize, wname: &str, band_in: f64, sep: bool, answer: &str, seams: Seams,
+) -> Result<(State, bool), String> {
+    let chain: Vec<usize> = std::iter::once(winner)
+        .chain(next.attached[winner].iter().copied().filter(|&h| seams.hero_attach && next.alive[h] > 0))
+        .collect();
+    let flat: Vec<(usize, usize)> = chain.iter().flat_map(|&u| (0..next.positions[u].len()).map(move |m| (u, m))).collect();
+    let mut cand = next.clone();
+    for entry in answer.split(';').filter(|e| !e.is_empty()) {
+        let bad = || format!("{entry} is not a spot (<slot>:<x>,<y>,<z>)");
+        let (slot, xyz) = entry.split_once(':').ok_or_else(bad)?;
+        let idx = slot.parse::<usize>().map_err(|_| bad())?;
+        let v: Vec<f64> = xyz.split(',').map(|n| n.trim().parse::<f64>()).collect::<Result<_, _>>().map_err(|_| bad())?;
+        if v.len() != 3 || !v.iter().all(|x| x.is_finite()) {
+            return Err(bad());
+        }
+        let &(u, m) = flat.get(idx).ok_or_else(|| format!("model {} is no living model of {wname}", idx + 1))?;
+        cand.positions[u][m] = [v[0], v[1], v[2]];
+    }
+    let label = if sep { "pull-back" } else { "consolidation" };
+    let mut moved_any = false;
+    for &(u, m) in &flat {
+        let (a, b) = (next.positions[u][m], cand.positions[u][m]);
+        let d_in = (b[0] - a[0]).hypot(b[2] - a[2]) / IN2M;
+        if d_in > band_in + 0.01 {
+            return Err(format!("{wname}: a model moved {d_in:.1}\" - the {label} allowance is {band_in:.1}\"."));
+        }
+        moved_any |= d_in * IN2M > 0.0005;
+    }
+    if sep || moved_any {
+        if let Some(ill) = crate::mv::legal::rest_illegal(&cand, t, &chain).into_iter().next() {
+            return Err(format!("{wname}: illegal post-melee position ({})", ill.kind));
+        }
+        for &(u, m) in &flat {
+            let (p, ru) = (cand.positions[u][m], cand.radii[u].get(m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M));
+            for v in (0..cand.units()).filter(|&v| cand.alive[v] > 0 && cand.player[v] != cand.player[winner]) {
+                for (j, &q) in cand.positions[v].iter().enumerate() {
+                    let rv = cand.radii[v].get(j).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
+                    let g = geom::pair_gap_m(geom::to_f32(p), ru, cand.base_shape(u), geom::to_f32(q), rv, cand.base_shape(v)) / IN2M;
+                    if g < 1.0 - 0.01 {
+                        return Err(format!("{wname}: must end at least 1\" away from enemy units"));
+                    }
+                }
+            }
+        }
+    }
+    Ok((cand, moved_any))
+}
+
 fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cover, seams: Seams, si: usize, ti: usize, mut dice: Option<(&mut Tray, &mut ShootResult)>) {
     let v36 = rule_on(seams.rules_epoch, EPOCH_73_V36);
     let (sa, ta) = if v36 { (combined_alive(next, si, seams), combined_alive(next, ti, seams)) } else { (next.alive[si], next.alive[ti]) };
@@ -11645,16 +11776,86 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
     let side = next.player[winner];
     let say = |dice: &mut Option<(&mut Tray, &mut ShootResult)>, text: String| if let (true, Some((tray, _))) = (v36, dice.as_mut()) { say_melee(tray, side, text) };
     let holds = format!("Consolidation: {wname} holds its ground (enemy destroyed, no room to move — {CITE})");
-    let (goal, band_in, what) = if sep {
+    let band_in = if sep { 1.0 } else { CONSOLIDATE_WIN_IN };
+    let what = if sep { "moves back 1\" (the charger separates)" } else { "consolidates up to 3\" (enemy destroyed)" };
+    // Player-driven post-melee drag (`post_melee:<unit>`): emit post-melee positions before asking, referee the dragged
+    // spots against allowance, rest_illegal and >= 1" enemy spacing; no answer or "auto" falls through to the core's goal.
+    let wkey = next.roster.keys[winner].clone();
+    let pm_id = format!("post_melee:{wkey}");
+    let pm_ans = if let Some((tray, _)) = dice.as_mut() {
+        let offered = tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == pm_id));
+        if offered {
+            for u in std::iter::once(winner).chain(next.attached[winner].iter().copied())
+                .chain(sep.then_some(ti).into_iter().flat_map(|e| std::iter::once(e).chain(next.attached[e].iter().copied())))
+                .filter(|&u| next.alive[u] > 0)
+            {
+                let moved_to = next.positions[u].clone();
+                tray.land(|| Landing { unit: u, models: Vec::new(), loss_line: false, moved_to });
+            }
+            let hints = vec![if sep { "1" } else { "3" }.to_string(), if sep { "pullback" } else { "consolidate" }.to_string()];
+            tray.reach_free_hinted(&pm_id, &wkey, hints)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    if let Some(ans) = pm_ans.filter(|a| a != "auto") {
+        match apply_post_melee(next, t, winner, &wname, band_in, sep, &ans, seams) {
+            Err(why) => {
+                if let Some((tray, _)) = dice.as_mut() {
+                    tray.refuse_free(&pm_id, why);
+                }
+                return;
+            }
+            Ok((cand, moved)) => {
+                let n = match (v36 && moved, dice.as_mut()) {
+                    (true, Some((_, shot))) => {
+                        shot.log.push(format!("Consolidation: {wname} {what}"));
+                        dangerous_dice(statics, next, &cand, winner, seams, None, cover, shot, true)
+                    }
+                    _ => 0,
+                };
+                for u in std::iter::once(winner).chain(next.attached[winner].iter().copied().filter(|&h| seams.hero_attach && next.alive[h] > 0)) {
+                    next.positions[u] = cand.positions[u].clone();
+                }
+                if moved {
+                    let own = next.act_moved_round.clone();
+                    stamp_moved(next, winner, seams.hero_attach, seams.rules_epoch);
+                    if winner != si && !next.attached[si].contains(&winner) {
+                        next.act_moved_round = own;
+                    }
+                    say(&mut dice, if sep { format!("Consolidation: {wname} moves back 1\" (the charger separates — {CITE})") }
+                        else { format!("{wname} consolidates up to 3\" (enemy destroyed — {CITE})") });
+                } else {
+                    say(&mut dice, format!("Consolidation: {wname} holds its ground (enemy destroyed — {CITE})"));
+                }
+                if let (true, Some((tray, shot))) = (n > 0, dice) {
+                    shot.log.push(format!("Dangerous terrain: {wname} takes one test for the whole unit ({n} dice)"));
+                    tray.owner_next(Some(winner));
+                    tray.name_next("dangerous");
+                    let faces = tray.roll(n as usize);
+                    let w = dangerous_wounds(&faces);
+                    shot.rolls.push(crate::dice::Roll { kind: "attack", count: n, target: DANGEROUS_TARGET, faces, owner: wname });
+                    if w > 0 {
+                        let before = chain_snapshot(next, winner, tray);
+                        land_wounds_with(next, winner, w, seams.tray_exact, seams.rules_epoch);
+                        land_chain_report(statics, next, tray, winner, before);
+                    }
+                }
+                return;
+            }
+        }
+    }
+    let goal = if sep {
         let (c, d) = (geom::centre(&next.positions[si]), geom::centre(&next.positions[ti]));
-        (geom::sub(geom::mul(c, 2.0), d), 1.0, "moves back 1\" (the charger separates)")
+        geom::sub(geom::mul(c, 2.0), d)
     } else {
         // meleefix: the table's planner goal when the transcript carries its inputs (from EPOCH_96_PARITY_BATCH), else the old greedy.
-        let key = next.roster.keys[winner].clone();
-        let plan = dice.as_ref().and_then(|(tray, _)| tray.consolidation_of(&key)).filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH)).cloned();
+        let plan = dice.as_ref().and_then(|(tray, _)| tray.consolidation_of(&wkey)).filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH)).cloned();
         let goal = match &plan { Some(p) => planned_consolidation_goal(next, winner, p), None => consolidation_goal(next, winner) };
         let Some(goal) = goal else { return say(&mut dice, holds) };
-        (goal, CONSOLIDATE_WIN_IN, "consolidates up to 3\" (enemy destroyed)")
+        goal
     };
     let land = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch }).plain_move(
         next, t, winner, goal, band_in, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD);
@@ -11694,7 +11895,9 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
             let w = dangerous_wounds(&faces);
             shot.rolls.push(crate::dice::Roll { kind: "attack", count: n, target: DANGEROUS_TARGET, faces, owner: name });
             if w > 0 {
+                let before = chain_snapshot(next, winner, tray);
                 land_wounds_with(next, winner, w, seams.tray_exact, seams.rules_epoch);
+                land_chain_report(statics, next, tray, winner, before);
             }
         }
     }
@@ -12170,10 +12373,10 @@ fn resolve_with(
     // Rules 3.6 Aircraft (`EPOCH_73_V36`): the straight run replaces the band move, no planner/spacing/Dangerous test (:3080).
     let mut flew = false;
     // One-core P3: a supplied tray may carry the player's own per-model end positions for an
-    // ADVANCE/RUSH; they replace every move arm below. Seeded trays never carry one (inert).
+    // ADVANCE, RUSH or CHARGE; they replace every move arm below. Seeded trays never carry one (inert).
     let placed: Option<Vec<[f64; 3]>> = dice.as_ref().and_then(|d| d.0.placed().map(|p| p.to_vec()))
         .filter(|p| p.len() == next.positions[si].len() || p.len() == crate::activation::placed_chain_len(&next, si))
-        .filter(|_| matches!(kind, ADVANCE | RUSH));
+        .filter(|_| matches!(kind, ADVANCE | RUSH | CHARGE));
     if placed.is_none() && matches!(kind, ADVANCE | RUSH) && next.aircraft[si] && rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
         if let Some(d) = if let Cover::Board(t) = cover { aircraft_delta(statics, &next, si, t, seams.shelf_sight, seams.rules_epoch) } else { None } {
             let chain = std::iter::once(si).chain(next.attached[si].iter().copied().filter(|_| seams.hero_attach));

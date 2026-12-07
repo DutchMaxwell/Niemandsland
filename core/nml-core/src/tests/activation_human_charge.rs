@@ -43,6 +43,7 @@ fn kit(w: u16, tough: i64) -> Kit {
 /// 2-unit melee fixture: `"a"` (player 1, `n_a` models at x = 0, Tough `t_a`) and `"b"` (player 2, `n_b` models at
 /// x = `gap_in`, Tough `t_b`), plus two far-away spare units (`"a2"`, `"b2"` at ±20" z) so neither side is alone unless
 /// desired. All models have 0.5" base radius.
+#[allow(clippy::too_many_arguments)]
 fn melee_line(gap_in: f64, n_a: usize, t_a: i64, a_melee: Vec<ShootProfile>, n_b: usize, t_b: i64, b_melee: Vec<ShootProfile>) -> (State, Vec<UnitStatic>) {
     let mut st = crate::sim::tests::four_unit_line();
     let keys = vec!["a".to_string(), "a2".to_string(), "b".to_string(), "b2".to_string()];
@@ -183,7 +184,7 @@ fn r6_melee_wound_alloc_impact_counter_strike_back_differ_from_auto() {
     assert_eq!(pick_s.wounds[2], vec![3, 1], "slot 1 took the 2 impact wounds");
 
     // (2) counter: 2x Tough(3) Charger charges Counter Defender (2 Counter hits -> 2 wounds on Charger).
-    let mut counter_w = blade(1, 2);
+    let mut counter_w = blade(2, 1);
     counter_w.counter = true;
     counter_w.counter_strikes_first = Some(true);
     let (st, statics) = melee_line(6.0, 2, 3, vec![], 2, 3, vec![counter_w]);
@@ -198,7 +199,7 @@ fn r6_melee_wound_alloc_impact_counter_strike_back_differ_from_auto() {
     assert_eq!(pick_s.wounds[0], vec![3, 1]);
 
     // (3) strike + (4) back: 2x Tough(3) vs 2x Tough(3), 2 attacks each -> 2 wounds each side.
-    let (st, statics) = melee_line(6.0, 2, 3, vec![blade(1, 2)], 2, 3, vec![blade(1, 2)]);
+    let (st, statics) = melee_line(6.0, 2, 3, vec![blade(2, 1)], 2, 3, vec![blade(2, 1)]);
     let strike_id = "wound_alloc:a:b:melee:strike";
     let back_id = "wound_alloc:b:a:melee:back";
     match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: strike_id.into(), option: "".into() }], hit_fail_pass) {
@@ -301,7 +302,7 @@ fn r8_retaliate_deathstrike_selfdestruct_and_shared_pool_deadly() {
     let terrain = flat_board();
 
     // (1) Retaliate: Charger (2x Tough(3)) deals 2 wounds to Retaliate(1) Defender -> 2 Retaliate hits back on Charger.
-    let (st, mut statics) = melee_line(6.0, 2, 3, vec![blade(1, 2)], 2, 3, vec![]);
+    let (st, mut statics) = melee_line(6.0, 2, 3, vec![blade(2, 1)], 2, 3, vec![]);
     statics[2].ctx.retaliate_hits_per_wound = 1;
     let id = "wound_alloc:b:a:melee:retaliate";
     match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "".into() }], hit_fail_pass) {
