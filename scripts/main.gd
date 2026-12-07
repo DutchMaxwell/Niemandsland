@@ -1750,25 +1750,12 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 	_solo_ensure_playing_phase()
 	_solo_drop_open_pick_of(gu)   # before the early returns below: hotseat and plain rooms keep a window too
 	if not _solo_alternation_ready(gu):
-		# NML-939: a room with no AI seat (plain human-vs-human multiplayer) has no alternation to drive, but
-		# the unit's own activation is still the door of its once-per-activation Utility Buff.
+		# NML-939: a room with no AI seat (plain human-vs-human multiplayer) has no alternation to drive, but the unit's own
+		# activation is still the door of its beats: the core resolved them (`core_beats`), or the players resolve them by hand.
 		if not _solo_alternation_active() and gu != null and not _solo_is_ai_unit(gu):
-			# Step 2.7a: the hotseat Mend door (Automatic only) — a human bearer heals on its own tray.
-			if _solo_hotseat_automatic() and not core_beats:
-				await _solo_apply_mend(gu)
-			_solo_spend_moved_speed_once(gu)   # MOVE_GAPS D4: before the buff, so a new one survives
-			await _solo_apply_utility_buffs(gu)
-			# SHO-22b: the Precision Tag PLACEMENT is a once-per-game enemy pick ("during this model's
-			# activation"), auto-resolved for the human like the AI path does it (~line 1239).
-			await _solo_apply_precision_tag(gu)
-			# Step 2.7b: the hotseat Breath Attack door (Automatic only) — a human bearer breathes on
-			# an enemy on its own tray.
-			if _solo_hotseat_automatic() and not core_beats:
-				await _solo_apply_breath_attack(gu)
-			# Step 2.7c: the hotseat Storm of X door (Automatic only) — a human bearer unleashes
-			# its storm on an enemy on its own tray.
-			if _solo_hotseat_automatic() and not core_beats:
-				await _solo_apply_storm_attack(gu)
+			_solo_spend_moved_speed_once(gu)   # MOVE_GAPS D4
+			if not core_beats:
+				CoreActivation.hold_beats(self, gu, "activation")
 		return
 	# ONE reply per unit per round (round 7, finding 5): the radial activation marker is a TOGGLE, so
 	# un-marking and re-marking a unit (a mis-click fix, or re-marking after an attack) re-emitted
@@ -1781,31 +1768,15 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 	# Coordinate: an open hand-off the player walked away from (they activated somebody ELSE) is
 	# forfeited here rather than left to stall the AI's owed reply.
 	_solo_coordinate_release_if_bypassed(gu)
-	# Resolver wave A — Reckless Piercing: YOUR unit's activation roll fires here (auto-opt-in with
-	# its log line, the Unpredictable precedent: resolution-integrated, both sides automatic).
+	# one-core-beats DOOR-2b: no table beat at the human activation door. The core's End / shot resolved the unit's beats
+	# (`core_beats`); any other activation names them for the players to resolve by hand (OD-B1). The Surprise Attack burst is
+	# the activation start's (its own door), not a beat.
+	_solo_spend_moved_speed_once(gu)   # MOVE_GAPS D4
 	if not core_beats:
-		await _solo_apply_reckless_piercing(gu)
-	# Wave 4 side fix, second door: a unit that never declared an attack still gets its
-	# once-per-activation Utility Buff (round-stamped, so a unit that already bought it at the
-	# attack door is untouched).
-	_solo_spend_moved_speed_once(gu)   # MOVE_GAPS D4: before the buff, so a new one survives
-	await _solo_apply_utility_buffs(gu)
-	await _solo_apply_precision_tag(gu)
-	# Step 2.7a: the human Mend door (solo vs NACHTMAHR) — a human bearer heals a wounded Tough ally
-	# within 3" on its own tray, once per activation.
-	if not core_beats:
-		await _solo_apply_mend(gu)
-		# Surprise Attack burst: YOUR bearer's first activation fires it too (STANDALONE_SWEEP_D
-		# 2026-09-14 — the burst lived only in the AI activation body). Same once-per-game latch
-		# (`surprise_attack_used`) and same descending auto pick the AI path uses; one log line
-		# names the rule either way.
+		CoreActivation.hold_beats(self, gu, "activation")
+		# Surprise Attack burst: YOUR bearer's first activation fires it too (STANDALONE_SWEEP_D 2026-09-14). Same once-per-game
+		# latch (`surprise_attack_used`) and the same descending auto pick the AI path uses; one log line names the rule.
 		await _solo_apply_surprise_attack(gu)
-		# Step 2.7b: the human Breath Attack door (solo vs NACHTMAHR) — a human bearer breathes on an enemy
-		# on its own tray, once per activation.
-		await _solo_apply_breath_attack(gu)
-		# Step 2.7c: the human Storm of X door (solo vs NACHTMAHR) — a human bearer unleashes its storm on
-		# an enemy on its own tray, once per game.
-		await _solo_apply_storm_attack(gu)
 	# Ambush Re-Deployment: YOUR unit's activation ends here (the activation marker IS the declaration),
 	# so this is where the once-per-game "may" is offered — before the AI answers with its reply.
 	await _solo_try_ambush_redeploy(gu)
@@ -13728,11 +13699,8 @@ func solo_begin_targeting(unit: GameUnit, melee: bool) -> void:
 	if await _solo_confirm_cast_first(unit):
 		solo_begin_cast(unit)
 		return
-	# Wave 4 side fix: the Utility-Buff family is "once per activation, BEFORE attacking" — for the
-	# human that moment is declaring the attack. Round-stamped inside, so the second door
-	# (_on_solo_human_activated, for a unit that never attacks) cannot apply it twice.
-	await _solo_apply_utility_buffs(unit)
-	await _solo_apply_precision_tag(unit)
+	# one-core-beats DOOR-2b: the Utility Buff family and Precision Tag are the core's (its Fire resolves the pre-attack slot);
+	# no table beat at the attack door.
 	_solo_target_mode = {"unit": unit, "melee": melee}
 	if not melee and range_ring_controller != null and range_ring_controller.has_method("show_spell_preview"):
 		var weapons: Array = _solo_all_weapons(unit)
@@ -13788,8 +13756,7 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 	_ensure_solo_controller()
 	if _hotseat_verb_refused(unit):
 		return
-	await _solo_apply_utility_buffs(unit)
-	await _solo_apply_precision_tag(unit)
+	# one-core-beats DOOR-2b: no table beat at the attack door (the core's Fire resolves the pre-attack slot).
 	_solo_target_mode = {"unit": unit, "auto_verb": verb}
 	var bands: Dictionary = SoloController.move_bands_for_unit(unit, solo_controller.movement_range)
 	var band: float
