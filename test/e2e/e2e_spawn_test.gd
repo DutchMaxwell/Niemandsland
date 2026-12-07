@@ -55,7 +55,7 @@ func _spawned() -> Array:
 func test_spawn_activation_builds_the_book_profile_once_with_legal_bases_and_named_log() -> void:
 	var carrier := _carrier()
 	assert_object(carrier).is_not_null()
-	await _main._solo_try_reanimation(carrier)
+	await _main.begin_activation(carrier)
 	var units := _spawned()
 	assert_array(units).has_size(1)
 	if units.is_empty():
@@ -77,9 +77,9 @@ func test_spawn_activation_builds_the_book_profile_once_with_legal_bases_and_nam
 		text += str(entry["text"]) + "\n"
 	assert_str(text).contains("Spawn:")
 	assert_str(text).contains("Hatchlings")
-	await _main._solo_try_reanimation(carrier)
+	await _main.begin_activation(carrier)
 	_main.opr_army_manager.current_round += 1
-	await _main._solo_try_reanimation(carrier)
+	await _main.begin_activation(carrier)
 	assert_array(_spawned()).has_size(1)
 
 
@@ -99,7 +99,7 @@ func test_spawn_registry_entries_expose_the_consumed_placement_and_use_limits() 
 func test_spawn_uses_the_bearer_model_rule_without_a_unit_wide_grant() -> void:
 	var carrier := _carrier()
 	carrier.unit_properties["special_rules"] = []
-	await _main._solo_try_reanimation(carrier)
+	await _main.begin_activation(carrier)
 	assert_array(_spawned()).has_size(1)
 
 

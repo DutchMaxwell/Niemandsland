@@ -78,7 +78,7 @@ func _contest_marker_under(fresh: GameUnit) -> void:
 
 func _spawned_unit() -> GameUnit:
 	var carrier := _carrier("Spawn(Hatchlings [3])", "alien_hives", 1)
-	await _main._solo_try_reanimation(carrier)
+	await _main.begin_activation(carrier)
 	Boot.place_unit_at(carrier, Vector3(0.6, 0, 0.6))   # the carrier itself stays clear of the marker
 	return _created("spawn")
 
