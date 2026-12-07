@@ -74,6 +74,11 @@ static func auto_verb(main: Node, unit: GameUnit, verb: int, target: GameUnit) -
 	await main._run_player_intent(unit, verb, target)
 
 
+## Drive a WHOLE both-AI match unattended (the arena/self-play driver) from the round-1 opener.
+static func both_ai_game(main: Node, opener: int = 1) -> void:
+	await main._solo_run_both_ai_game(opener)
+
+
 ## The table's consolidation after a melee of `charger` against `defender`
 ## (it waits on the board prompt for a player's unit).
 static func consolidate(main: Node, charger: GameUnit, defender: GameUnit) -> void:

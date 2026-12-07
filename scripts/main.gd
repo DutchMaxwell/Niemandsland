@@ -2263,6 +2263,10 @@ func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 		return
 	_solo_ai_busy = true
 	_solo_game_finished = false
+	# Battle start: open play with the SAME transition the Start-Game door makes. Without it the table
+	# stayed in DEPLOYMENT and every start-of-activation rule (Reanimation, Spawn) early-returned on the
+	# phase gate — every arena both-AI soak silently undercounted them.
+	opr_army_manager.start_game()
 	var opener: int = first_opener if (first_opener == 1 or first_opener == 2) else 1
 	await _solo_both_ai_opening()   # round 1's Growth markers, then Rapid Ambush (which may land before the first activation)
 	while not _solo_game_finished:
