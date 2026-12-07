@@ -140,8 +140,8 @@ _rules_chip 6
 _rules_proposal_pending 4
 _rules_start_asked 2
 _rules_start_question_due 8
-_run_ai_dangerous 4
-_run_ai_shooting 50
+_run_ai_dangerous 5
+_run_ai_shooting 51
 _run_human_attack 27
 _run_human_cast 15
 _run_human_melee 9
@@ -227,9 +227,10 @@ _solo_coordinate_click 1
 _solo_coordinate_decline 1
 _solo_coordinate_hold_active 2
 _solo_coordinate_pick 2
-_solo_core_ai_h 170
+_solo_core_ai_h 173
 _solo_core_round_begin 3
 _solo_core_round_end 4
+_solo_core_shadow_h 1
 _solo_cover_defense 3
 _solo_defense_parts 2
 _solo_defense_vs 15
@@ -355,6 +356,7 @@ _solo_replied_ids 5
 _solo_reserve_cfg 3
 _solo_reserve_slots 2
 _solo_reserve_table_presence 3
+_solo_resolve_ai_casts 11
 _solo_resolve_one_cast 10
 _solo_resolve_reanimation 9
 _solo_resolve_saves 19

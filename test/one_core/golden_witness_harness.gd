@@ -73,9 +73,10 @@ const RUNNER_CONSOLIDATION := "melee_consolidation"
 const MELEE_FEAR_HERO_FAMILY := "melee_fear_hero"
 const MELEE_FEAR_HERO_FIXTURE_PATH := "res://test/fixtures/one_core/golden_melee_fear_hero.json"
 const RUNNER_AI_CHARGE := "ai_charge"
-## CC-2 / K2: the casts of an AI activation through `CoreActivation.run_casts` (the cast die on the tray, the effect,
-## the spell's own saves and morale), both seats AI. `cast_damage` and `cast_effects` are frozen fixtures replayed in
-## Rust (`activation.rs`); `cast_more` replays real book spells through the core door. Runner "ai_cast".
+## CC-2: the table's casts of an AI activation. The planner's cast dict goes through `_solo_resolve_ai_casts` (the cast die
+## on the tray, the effect, the spell's own saves and morale), both seats AI. `cast_damage` = a damage spell (saves, a
+## kill, the morale test); `cast_effects` = the other legs (a buff on the caster, a debuff on the enemy, a failed cast, a
+## fizzle, boost + interference, a spent once-mod). Runner "ai_cast".
 const CAST_DAMAGE_FAMILY := "cast_damage"
 const CAST_DAMAGE_FIXTURE_PATH := "res://test/fixtures/one_core/golden_cast_damage.json"
 const CAST_EFFECTS_FAMILY := "cast_effects"
@@ -809,16 +810,18 @@ static func _run_melee_shape_case(main: Node, sc: Dictionary, seed: int) -> Dict
 	return rec
 
 
-## One cast scenario x seed: the planner's cast dict for a one-model caster, through the core's casts-alone call
-## (`CoreActivation.run_casts`). Besides the lines and the final state it records, as text, the activation's tray rolls in
-## order with their legs (`cast` = the die, `spell` = everything the effect rolls) and the spell records + tokens each unit
-## holds afterwards (`extra.mods`). CC-2b: `caster` / `foe` specs, a joined `hero`, a second target `foe2`, a Spell `conduit`,
-## a live record on the foe (`foe_mod`), a forest under it (`foe_in_terrain`), a book spell by name when the scenario carries
-## no inline `spell`, and `casts` = one chain's casts in order (`by` and `at` are unit keys; {} = the scenario's one cast by
-## the caster). The extra units are recorded last. one-core-cast K1.5: `system` = the spell registry's game system (default
-## gf), `move_in` = the caster's models step that far toward the foe first, `dangerous` = a Dangerous block under the caster
-## and its test paid on the seeded tray before the tap.
-static func _run_ai_cast_case(main: Node, sc: Dictionary, seed: int) -> Dictionary:
+## One cast scenario x seed: the planner's cast dict for a one-model caster, through the table's own
+## `_solo_resolve_ai_casts` (the resolver the AI body calls after the move). Besides the lines and the final state it
+## records, as text, the activation's tray rolls in order with their legs (`cast` = the die, `spell` = everything the
+## effect rolls) and the spell records + tokens each unit holds afterwards (`extra.mods`). CC-2b: `caster` / `foe` specs, a
+## joined `hero`, a second target `foe2`, a Spell `conduit`, a live record on the foe (`foe_mod`), a forest under it
+## (`foe_in_terrain`), a book spell by name when the scenario carries no inline `spell`, and `casts` = one chain's casts
+## in order (`by` and `at` are unit keys; {} = the scenario's one cast by the caster). The extra units are recorded last.
+## one-core-cast K1.5: `system` = the spell registry's game system (default gf), `move_in` = the caster's models step that far toward the foe
+## first, `dangerous` = a Dangerous block under the caster and its test paid on the seeded tray before the tap. `door` (one-core-cast
+## K1): the casts go through the core's casts-alone call (`CoreActivation.run_casts`) instead of the table's resolver; the record
+## then carries `door` = whether the core took them.
+static func _run_ai_cast_case(main: Node, sc: Dictionary, seed: int, door := false) -> Dictionary:
 	var caster := ParityTable._make_unit(main, sc.get("caster", CASTER), CAST_STAFF)
 	var foe := ParityTable._make_unit(main, sc.get("foe", CAST_FOE), {})
 	var units: Array = [caster, foe]
@@ -837,12 +840,11 @@ static func _run_ai_cast_case(main: Node, sc: Dictionary, seed: int) -> Dictiona
 			_free_units(main, units)
 			return {"scenario": str(sc["name"]), "seed": seed, "error": "%s has no book spell %s" % [who.get_name(), name]}
 		var at: Array = p.get("at", sc.get("at", ["cst"] if bool(sc.get("on_self", false)) else ["foe"]))
-		var cond: Dictionary = main.solo_controller.caster_conduit(who) if main.solo_controller != null else {}
 		casts.append({"caster": who, "caster_unit": caster, "name": name, "spell": spell,
 			"targets": at.map(func(k: Variant) -> GameUnit: return by_key[str(k)]), "boost": int(sc.get("boost", 0)),
 			"interference": int(sc.get("interference", 0)), "base_target": int(sc["base_target"]),
 			"threshold": int(sc.get("threshold", spell.get("threshold", 1))), "owner_label": "AI (%s)" % who.get_name(),
-			"interference_open": false, "conduit": cond.get("unit"), "conduit_shaken": cond.get("shaken", [])})
+			"interference_open": false})
 	if bool(sc.get("kill_foe", false)):
 		_kill_models(foe, foe.models.size())
 	if sc.has("pre_mod"):
@@ -864,7 +866,11 @@ static func _run_ai_cast_case(main: Node, sc: Dictionary, seed: int) -> Dictiona
 	main.battle_log.entry_added.connect(tap)
 	CoreShadow.tap.clear()
 	CoreShadow.tapping = true   # the shadow's own roll tap: kind, count, target, faces, owner and the leg of every tray roll
-	var took: bool = await CoreActivation.run_casts(main, caster, {"casts": casts})
+	var took := false
+	if door:
+		took = await CoreActivation.run_casts(main, caster, {"casts": casts})
+	else:
+		await main._solo_resolve_ai_casts({"casts": casts})
 	CoreShadow.tapping = false
 	main.battle_log.entry_added.disconnect(tap)
 	main.solo_ai_slots = seats
@@ -876,9 +882,9 @@ static func _run_ai_cast_case(main: Node, sc: Dictionary, seed: int) -> Dictiona
 	var rec := {"scenario": str(sc["name"]), "seed": seed, "epoch": AiActRecorder.rules_epoch, "lines": lines,
 		"final": _final(units), "rng": _rng_state(main), "extra": {"rolls": rolls, "mods": _spell_state(main, units)}}
 	if sc.has("ruled"):
-		rec["ruled"] = str(sc["ruled"])   # PARITY_RULING overlay: the table dropped this rule; compare_cast skips literal table match
-	if not took:
-		rec["error"] = "core refused cast: %s" % str(CoreActivation.cast_sub_reasons.back() if not CoreActivation.cast_sub_reasons.is_empty() else "?")
+		rec["ruled"] = str(sc["ruled"])   # PARITY_RULING overlay: the table is wrong here by a lead call; compare() ignores it
+	if door:
+		rec["door"] = took
 	for gu in units:
 		main._solo_spell_mods.erase((gu as GameUnit).get_instance_id())
 	main._solo_spell_tokens_active.clear()
@@ -1245,7 +1251,7 @@ static func save_fixture(fixture: Dictionary, path: String = FIXTURE_PATH) -> Er
 ## Provenance is compared on what changes behaviour — the rules epoch and the registry data hash — plus the schema;
 ## the git sha is NOT a difference: a fixture is always committed by the commit AFTER the one that produced it. The
 ## caller prints the recorded sha as context (see describe_provenance()).
-static func compare(expected: Dictionary, got: Dictionary, cast_dpar1 := false) -> Array:
+static func compare(expected: Dictionary, got: Dictionary) -> Array:
 	var problems: Array = []
 	if not SCHEMAS.has(str(expected.get("schema", ""))):
 		problems.append("fixture: schema %s, want one of %s" % [str(expected.get("schema", "<none>")), str(SCHEMAS)])
@@ -1271,32 +1277,11 @@ static func compare(expected: Dictionary, got: Dictionary, cast_dpar1 := false) 
 			problems.append("%s: not in the fixture" % k)
 			continue
 		problems.append_array(_compare_case_dpar1(k, want[k] as Dictionary, c as Dictionary) if bool((c as Dictionary).get("door", false)) \
-			else _compare_case(k, want[k] as Dictionary, c as Dictionary, cast_dpar1))
+			else _compare_case(k, want[k] as Dictionary, c as Dictionary))
 	for k in want:
 		if not seen.has(k):
 			problems.append("%s: in the fixture but not in the run" % k)
 	return problems
-
-
-## D-PAR1 cast witness compare: skips literal comparison against `ruled` table rows (while still reporting any core error)
-## and treats clamped save target labels (`6+` vs unclamped `7+`+) as equal when faces, lines and outcomes match.
-static func compare_cast(expected: Dictionary, got: Dictionary) -> Array:
-	return compare(expected, got, true)
-
-
-static func _norm_cast_extra(extra: Dictionary) -> Dictionary:
-	var out := extra.duplicate(true)
-	if out.has("rolls"):
-		var normed: Array = []
-		for r in out["rolls"]:
-			var parts := str(r).split("|")
-			if parts.size() >= 3 and parts[1] == "defense":
-				var x := parts[2].split("x")
-				if x.size() == 2 and x[1].ends_with("+") and int(x[1].trim_suffix("+")) > 6:
-					parts[2] = "%sx6+" % x[0]
-			normed.append("|".join(parts))
-		out["rolls"] = normed
-	return out
 
 
 static func describe_provenance(fixture: Dictionary, run: Dictionary) -> String:
@@ -1308,13 +1293,11 @@ static func describe_provenance(fixture: Dictionary, run: Dictionary) -> String:
 		REGISTRY_SYSTEM, str(fp.get("registry_sha256", "?")), str(rp.get("registry_sha256", "?"))]
 
 
-static func _compare_case(key: String, want: Dictionary, got: Dictionary, cast_dpar1 := false) -> Array:
+static func _compare_case(key: String, want: Dictionary, got: Dictionary) -> Array:
 	var problems: Array = []
 	if got.has("error") or want.has("error"):
 		if str(got.get("error", "")) != str(want.get("error", "")):
 			problems.append("%s: error %s, fixture %s" % [key, str(got.get("error", "<none>")), str(want.get("error", "<none>"))])
-		return problems
-	if cast_dpar1 and want.has("ruled"):
 		return problems
 	var wf := _final_rows(want.get("final", []))
 	var gf := _final_rows(got.get("final", []))
@@ -1325,12 +1308,9 @@ static func _compare_case(key: String, want: Dictionary, got: Dictionary, cast_d
 	if not ws.is_empty() and ws != _slot_rows(got.get("final", [])):
 		problems.append("%s: model slots %s, fixture %s" % [
 			key, JSON.stringify(_slot_rows(got.get("final", []))), JSON.stringify(ws)])
-	if want.has("extra"):
-		var we: Dictionary = _norm_cast_extra(want["extra"]) if cast_dpar1 else want["extra"]
-		var ge: Dictionary = _norm_cast_extra(got.get("extra", {})) if cast_dpar1 else got.get("extra", {})
-		if JSON.stringify(we, "", true) != JSON.stringify(ge, "", true):
-			problems.append("%s: extra %s, fixture %s" % [key, JSON.stringify(ge, "", true),
-				JSON.stringify(we, "", true)])
+	if want.has("extra") and JSON.stringify(want["extra"], "", true) != JSON.stringify(got.get("extra", {}), "", true):
+		problems.append("%s: extra %s, fixture %s" % [key, JSON.stringify(got.get("extra", {}), "", true),
+			JSON.stringify(want["extra"], "", true)])
 	if want.has("rng") and str(want["rng"]) != str(got.get("rng", "<none>")):
 		problems.append("%s: tray rng state %s, fixture %s" % [key, str(got.get("rng", "<none>")), str(want["rng"])])
 	var wl: Array = want.get("lines", [])

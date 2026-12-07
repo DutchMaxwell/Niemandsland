@@ -42,9 +42,10 @@ beats scripts/main.gd:_solo_resolve_spot 17 1
 beats scripts/main.gd:_solo_try_precision_spot 50 2
 beats scripts/main.gd:solo_begin_spot 48 1
 beats TOTAL 1031 42
-cast scripts/main.gd:_solo_resolve_one_cast 128 1
+cast scripts/main.gd:_solo_resolve_ai_casts 20 2
+cast scripts/main.gd:_solo_resolve_one_cast 128 2
 cast scripts/main.gd:_solo_resolve_spell_damage 122 1
-cast TOTAL 250 2
+cast TOTAL 270 5
 dangerous_morale scripts/main.gd:_run_ai_dangerous 24 7
 dangerous_morale scripts/main.gd:_solo_shooting_morale 43 6
 dangerous_morale TOTAL 67 13
@@ -58,10 +59,10 @@ hit_save_shared scripts/main.gd:_solo_resolve_saves 122 8
 hit_save_shared scripts/main.gd:_solo_save_batch 237 7
 hit_save_shared scripts/main.gd:_solo_takedown_pick 34 1
 hit_save_shared TOTAL 750 42
-human_cast scripts/main.gd:_run_human_cast 96 2
+human_cast scripts/main.gd:_run_human_cast 99 2
 human_cast scripts/main.gd:_solo_prompt_interference 44 5
 human_cast scripts/main.gd:_solo_remote_interference 37 2
-human_cast TOTAL 177 9
+human_cast TOTAL 180 9
 human_shoot TOTAL 0 0
 melee_charge scripts/main.gd:_run_human_melee 106 1
 melee_charge scripts/main.gd:_solo_charge_impact 82 2
@@ -129,4 +130,4 @@ owner hit_save_shared trap 2 H-42
 owner hit_save_shared TOTAL 42 -
 owner move_tree move_tree_decision 12 one-core-move/4.6
 owner move_tree TOTAL 12 -
-TABLE LINES LEFT: 9125
+TABLE LINES LEFT: 9148

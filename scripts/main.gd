@@ -5107,18 +5107,18 @@ func _solo_flush_volley_note(report: Dictionary) -> void:
 		battle_log.log_event(BattleLog.Category.COMBAT, text, true)
 
 
-## One-core cast door (CC-13a, one-core-cast K1/K2): the AI body's cast slot. With the activation taken, a dry probe asks the core first
+## One-core cast door (CC-13a, one-core-cast K1): the AI body's cast slot. With the activation taken, a dry probe asks the core first
 ## (before any die): taken -> the report is marked `cast_door` and the core's one call resolves the casts (Dangerous, casts, volley);
 ## refused -> the table pays the Dangerous test the body left to the core and from here on the activation's pre-volley part
 ## (`table_paid`: the volley recaptures the board, so the core still fires it; the body's `core_takes` turns false). Not taken either
-## way: the casts alone go through the core on the table's board (`run_casts`); any refusal before a die is held there (no table cast
-## fallback). Returns whether the one call still takes the activation.
+## way: the casts alone go through the core on the table's board (`run_casts`); the table resolves them only when the core refuses
+## them before any die. Returns whether the one call still takes the activation.
 func _solo_ai_casts(unit: GameUnit, report: Dictionary, core_takes: bool) -> bool:
 	if (report.get("casts", []) as Array).is_empty():
 		return core_takes
 	CoreActivation.cast_seen += 1
 	_solo_ai_cast_pools(report)
-	if core_takes:
+	if core_takes and CoreActivation.cast_door_enabled():
 		if CoreActivation.probe_casts(self, unit, report):
 			CoreActivation.cast_taken += 1
 			report["cast_door"] = true
@@ -5127,8 +5127,8 @@ func _solo_ai_casts(unit: GameUnit, report: Dictionary, core_takes: bool) -> boo
 		report["table_paid"] = true
 	else:
 		CoreActivation.note_cast_not_asked(self, unit, report)
-	if not _solo_activation_unit_gone(unit):
-		await CoreActivation.run_casts(self, unit, report)
+	if _solo_activation_unit_gone(unit) or not await CoreActivation.run_casts(self, unit, report):
+		await _solo_resolve_ai_casts(report)
 	return false
 
 
@@ -5184,9 +5184,11 @@ func _solo_ai_core_call(unit: GameUnit, report: Dictionary, target: GameUnit, sh
 		report.erase("core_surprise")
 		return true
 	await _solo_pay_dangerous(unit, report)
-	if report.erase("cast_door") and not _solo_activation_unit_gone(unit):   # CC-13a / K2: the core's one call did not run; resolve the owed casts via the casts-alone call
-		await CoreActivation.run_casts(self, unit, report)
-	_solo_flush_volley_note(report)   # the volley's note after the casts, as always
+	if report.erase("cast_door"):   # CC-13a: the core refused before any die: the casts the probe left to it, after the test, in the table's order
+		CoreActivation.cast_fallbacks += 1
+		if _solo_activation_unit_gone(unit) or not await CoreActivation.run_casts(self, unit, report):
+			await _solo_resolve_ai_casts(report)
+	_solo_flush_volley_note(report)   # the table's volley follows: its note after the casts, as always
 	return false
 
 
@@ -5295,6 +5297,28 @@ func _vfx_player_volley(member: GameUnit, target: GameUnit, profile: Dictionary,
 
 
 # === Wave 6 — Caster(X) cast resolution (official Solo v3.5.0 procedure; real tray dice) ===
+
+## Resolve every cast the controller planned for this activation: announce → (human resist prompt) →
+## the 4+ cast roll on the real tray → the effect. Damage spells reuse the shooting SAVE path with two
+## rule-mandated differences: Shielded does NOT apply ("+1 to defense rolls against hits that are not
+## from spells") and Cover does NOT apply (it is granted "against shooting"); there is NO to-hit roll
+## (spells deal fixed hits). Buff/debuff/utility spells announce their effect (the live spell text) and
+## stay manually applied — the honest wave-6 boundary, mirrored in docs/SOLO_AI_RULES_COVERAGE.md.
+func _solo_resolve_ai_casts(report: Dictionary) -> void:
+	if dice_roller_control == null or solo_controller == null:
+		return
+	var flags_before: Dictionary = _solo_act_flags if not _solo_act_flags.is_empty() else _solo_unit_flags()
+	_solo_act_flags = {}
+	_solo_leg = "spell"   # AI-G4 H1a: every roll below is the cast leg's; the cast die itself re-tags to "cast"
+	for c in report.get("casts", []):
+		var cast := c as Dictionary
+		var caster: GameUnit = cast.get("caster")
+		if caster == null or caster.get_alive_count() == 0:
+			continue   # the caster died to a Dangerous-terrain test before the cast resolved
+		await _solo_resolve_one_cast(cast)
+	_solo_leg = "main"
+	_solo_record_pre_leg(flags_before)
+	_solo_refresh_caster_markers()
 
 
 ## AI-G4 H1a: {unit id: [alive models, Shaken, the living ModelInstances, their wounds, shooting-range bonus, granted rule
@@ -13964,9 +13988,71 @@ func _solo_cast_sides(unit: GameUnit) -> Dictionary:
 	return {"own": own, "foes": foes}
 
 
+## one-core-cast DOOR (C5a/C5b): the player's cast through the rules core on the activation's session. Nothing is spent here: the
+## boost dialog and the AI's counter only name their payers (`boost_sources`, `interference_sources`), a human foe slot is asked
+## through the core's `interference:` choice (`pools`), and the core pays every token (`CoreActivation.human_cast`).
+func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, targets: Array) -> void:
+	var spell_name := str(entry.get("name", "?"))
+	var threshold := int(entry.get("threshold", 1))
+	if member.casts_current < threshold:
+		_log_rule_event(BattleLog.Category.GENERAL, "%s: not enough tokens for %s" % [member.get_name(), spell_name])
+		return
+	await begin_activation(unit)   # D23: the cast is the committed action
+	if targets.size() > 1:
+		_log_rule_event(BattleLog.Category.GENERAL, "%s hits %d targets: %s" % [spell_name, targets.size(), _solo_cast_target_label(targets)])
+	var sides: Dictionary = _solo_cast_sides(unit)
+	var own_slot: int = int(sides["own"])
+	var cast := {"caster": member, "caster_unit": unit, "spell": entry, "name": spell_name, "targets": targets, "boost": 0,
+		"interference": 0, "base_target": AiSpell.CAST_BASE_TARGET, "threshold": threshold, "boost_sources": [],
+		"interference_sources": [], "pools": [], "interference_open": false}
+	var cond: Dictionary = solo_controller.caster_conduit(member)
+	cast["conduit"] = cond.get("unit")
+	cast["conduit_shaken"] = cond.get("shaken", [])
+	member.casts_current -= threshold   # the boost pool counts what is left after the attempt; given back before the core pays
+	_solo_log_shaken_lenders(own_slot)
+	var helpers: Array = solo_controller._aura_casters(own_slot, unit, null)
+	var pool := 0
+	for h in helpers:
+		pool += int((h as Dictionary)["tokens"])
+	if pool > 0:
+		var dlg := InterferenceDialog.new()
+		add_child(dlg)
+		cast["boost"] = await dlg.ask(member.get_name(), spell_name, _solo_cast_target_label(targets), AiSpell.CAST_BASE_TARGET, 0, pool, "boost")
+		cast["boost_sources"] = SoloController._draw_aura_tokens(helpers, int(cast["boost"]))
+		var payers := PackedStringArray((cast["boost_sources"] as Array).map(func(d: Dictionary) -> String: return "%s ×%d" % [(d["unit"] as GameUnit).get_name(), int(d["tokens"])]))
+		if int(cast["boost"]) > 0:
+			_log_rule_event(BattleLog.Category.COMBAT, "Boost: %s spend%s %d token%s — the cast roll improves to %d+%s" % [", ".join(payers),
+				("s" if payers.size() == 1 else ""), int(cast["boost"]), ("" if int(cast["boost"]) == 1 else "s"),
+				AiSpell.cast_target(int(cast["boost"]), 0, AiSpell.CAST_BASE_TARGET), _solo_aura_pool_note()])
+	elif _solo_side_has_caster_tokens(own_slot):
+		_log_rule_event(BattleLog.Category.COMBAT, "%s: no caster of P%d %s — no boost" % [spell_name, own_slot, _solo_aura_reach_words()], true)
+	member.casts_current += threshold
+	if not solo_ai_slots.is_empty():   # the AI's counter, shown after the player committed (rules-sequential, no leak)
+		_solo_log_shaken_lenders(solo_controller.ai_slot)
+		var ai_helpers: Array = solo_controller._aura_casters(solo_controller.ai_slot, unit, null)
+		var ai_pool := 0
+		for h in ai_helpers:
+			ai_pool += int((h as Dictionary)["tokens"])
+		if ai_pool > 0:
+			cast["interference"] = AiSpell.plan_interference(float(threshold), ai_pool, int(cast["boost"]), solo_controller.caster_cast_target(member))
+			cast["interference_sources"] = SoloController._draw_aura_tokens(ai_helpers, int(cast["interference"]))
+			if int(cast["interference"]) > 0:
+				_log_rule_event(BattleLog.Category.COMBAT, "NACHTMAHR interferes with %d token%s — your cast roll worsens to %d+%s" % [
+					int(cast["interference"]), ("" if int(cast["interference"]) == 1 else "s"), AiSpell.cast_target(int(cast["boost"]),
+					int(cast["interference"]), solo_controller.caster_cast_target(member)), _solo_aura_pool_note()], true)
+	else:   # no AI seat: each opposing player is asked by the core, at the machine that owns its tokens
+		cast["pools"] = (sides["foes"] as Array).map(func(slot: Variant) -> Array: return [int(slot), solo_controller._aura_casters(int(slot), unit, null)])
+		cast["interference_open"] = (cast["pools"] as Array).any(func(p: Array) -> bool: return not (p[1] as Array).is_empty())
+	await CoreActivation.human_cast(self, unit, cast)
+	human_cast_resolved.emit(unit)
+
+
 ## Execute the picked human cast (async; fired from the targeting click).
 func _run_human_cast(unit: GameUnit, member: GameUnit, entry: Dictionary, picked_targets) -> void:
 	if _core_door_defect(unit, "_run_human_cast"):
+		return
+	if CoreActivation.cast_door_enabled():   # one-core-cast DOOR: the rules core resolves the cast (`NML_ONE_CORE_CAST=0`: the table, until the DROP)
+		await _run_human_cast_core(unit, member, entry, picked_targets if picked_targets is Array else [picked_targets])
 		return
 	# #227: `picked_targets` is the PLAYER's pick list (Array) — legacy single-unit calls pass one.
 	var picked: Array = picked_targets if picked_targets is Array else [picked_targets]

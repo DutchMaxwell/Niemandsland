@@ -108,6 +108,7 @@ func before_test() -> void:
 func after_test() -> void:
 	CoreActivation._choice_on = {}
 	CoreActivation._env = -1
+	CoreActivation._cast_env = -1
 	if _main != null:
 		CoreActivation.reset_all(_main)
 		_main.network_manager = _real_net
@@ -511,6 +512,7 @@ func _run_casts_seeded_prompt(caster: GameUnit, report: Dictionary, target: Game
 ## D-PAR1: `CoreActivation.run_casts` opens `wound_alloc:<caster>:<target>:cast:0` for a local human Tough(3) defender,
 ## previews clicks without wounding, and lands the owner's chosen slots instead of the automatic slot-0 order.
 func test_cast_wound_alloc_opens_in_run_casts_for_local_human_defender(timeout := 120000) -> void:
+	CoreActivation._cast_env = 1
 	var caster: GameUnit = ParityTable._make_unit(_main, CAST_MYSTIC, CAST_STAFF)
 	var wall: GameUnit = ParityTable._make_unit(_main, SIDE.merged({
 		"player": 1, "name": "Wall", "models": 3, "x_in": 8.0, "tough": 3}, true), {})
@@ -540,6 +542,7 @@ func test_cast_wound_alloc_opens_in_run_casts_for_local_human_defender(timeout :
 ## `wound_alloc:<unit>:<target>:0` (volley) for the same human Tough(3) defender, and clears `unsaved[defender]` between
 ## them so the second prompt receives only the volley's failed saves (1), never cast + volley (3).
 func test_cast_and_volley_in_run_ai_open_both_wound_allocs_with_separate_unsaved_counts(timeout := 120000) -> void:
+	CoreActivation._cast_env = 1
 	_session({GUEST_PEER: 1})
 	_net.my_slot = 2
 	_main.solo_ai_slots = {2: true}
@@ -608,6 +611,7 @@ func test_cast_and_volley_in_run_ai_open_both_wound_allocs_with_separate_unsaved
 ## targets; with `NML_ONE_CORE_CHOICE_WOUND_ALLOC=0` (switch OFF), `probe_casts`, `run_casts`, and `run_ai` respect the
 ## #172 guard for damage spells against human defenders whose allocation matters (while still allowing non-damage buffs).
 func test_cast_wound_alloc_mixed_loadout_probes_and_off_switch_guard(timeout := 120000) -> void:
+	CoreActivation._cast_env = 1
 	var caster: GameUnit = ParityTable._make_unit(_main, CAST_MYSTIC, CAST_STAFF)
 	var squad: GameUnit = _make_mixed_human_squad(1, "Squad", 8.0)
 	var mate: GameUnit = ParityTable._make_unit(_main, SIDE.merged({

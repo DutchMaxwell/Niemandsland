@@ -28,9 +28,11 @@ func before_test() -> void:
 	SoloHarness.auto_saves(_main)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	CoreActivation._cast_env = 0   # one-core-cast DOOR: pinned to table cast until DROP
 
 
 func after_test() -> void:
+	CoreActivation._cast_env = -1
 	CoreActivation.reset_all(_main)
 	CoreActivation._env = -1
 	CoreActivation._hotseat_env = -1

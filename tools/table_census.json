@@ -9,7 +9,7 @@
     "A listed caller that disappears is fine on purpose; only an unlisted NEW prod caller turns --check red. To allow one, add 'file:function' to allowed_callers of the callee in the same diff as a plan step that says so.",
     "Whole-file entries (planner groups) are not gated and keep the counter; planner_tags tags every column-0 function of the 6 planner files; a new planner function must get a tag in the same diff.",
     "human_cast = the player's cast and the table's interference prompts. Its second table entry is the foe machine's answer to an online cast: the ask.has(\"spell\") branch of main.gd:_rpc_request_roll calls _solo_prompt_interference. That function is listed as an allowed caller of _solo_prompt_interference (a counted prod call site of the group), not as a member: _rpc_request_roll is also the owner-roll seam for core choices, reinforcements and weapon picks and outlives the cast deletion, so only the branch goes with it.",
-    "cast = the remaining table cast resolvers (`_solo_resolve_one_cast`, `_solo_resolve_spell_damage`), reached only by `_run_human_cast` until K3 deletes them. one-core-cast K2 deleted the AI table cast fallback (`_solo_resolve_ai_casts`) and `NML_ONE_CORE_CAST`.",
+    "cast = the AI's table cast. Since the casts-alone call (one-core-cast K1, CoreActivation.run_casts) every AI cast the one call does not take goes through the core first; _solo_resolve_ai_casts is reached only when the core refuses the casts before any die (census key cast_door.sub_refusals) or with NML_ONE_CORE_CAST=0, so the group stays counted until K2 deletes it.",
     "Tags: erlkoenig = needed by the Rust search hand-off (_core_plan: capture, state_to_plain, AiPlanner statics, act recorder); live_helper = live game logic that is not search (mission scoring); table_live = still called by a main.gd function that survives the table deletion; tree = decision tree / AiPosition; gd_search = the GDScript search (reached on a core decline or in debug/test defaults; includes its profiling marks); table_dead = dies with the table deletion (a function that gd_search also calls dies with the later of the table deletion and the search deletion); tools_only / test_only = no prod caller; dead = no caller."
   ],
   "groups": {
@@ -20,7 +20,7 @@
     "hit_save_shared": ["scripts/main.gd:_solo_hits", "scripts/main.gd:_solo_resolve_saves", "scripts/main.gd:_solo_save_batch", "scripts/main.gd:_solo_land_wounds", "scripts/main.gd:_solo_land_deadly_wounds", "scripts/main.gd:_solo_land_takedown_wounds", "scripts/main.gd:_solo_takedown_pick", "scripts/main.gd:_solo_hazardous_self_wounds", "scripts/main.gd:_solo_apply_vs_marks"],
     "dangerous_morale": ["scripts/main.gd:_run_ai_dangerous", "scripts/main.gd:_solo_shooting_morale"],
     "beats": ["scripts/main.gd:_solo_apply_breath_attack", "scripts/main.gd:_solo_apply_crossing_attack", "scripts/main.gd:_solo_apply_mend", "scripts/main.gd:_solo_apply_mind_control", "scripts/main.gd:_solo_apply_piercing_tag", "scripts/main.gd:_solo_apply_precision_tag", "scripts/main.gd:_solo_apply_precision_target", "scripts/main.gd:_solo_apply_reckless_piercing", "scripts/main.gd:_solo_apply_storm_attack", "scripts/main.gd:_solo_apply_strafing", "scripts/main.gd:_solo_apply_surprise_attack", "scripts/main.gd:_solo_apply_teleport", "scripts/main.gd:_solo_apply_utility_buffs", "scripts/main.gd:_solo_human_strafing", "scripts/main.gd:_solo_resolve_spot", "scripts/main.gd:_solo_try_precision_spot", "scripts/main.gd:solo_begin_spot"],
-    "cast": ["scripts/main.gd:_solo_resolve_one_cast", "scripts/main.gd:_solo_resolve_spell_damage"],
+    "cast": ["scripts/main.gd:_solo_resolve_ai_casts", "scripts/main.gd:_solo_resolve_one_cast", "scripts/main.gd:_solo_resolve_spell_damage"],
     "human_cast": ["scripts/main.gd:_run_human_cast", "scripts/main.gd:_solo_prompt_interference", "scripts/main.gd:_solo_remote_interference"],
     "planner": ["scripts/solo/battle_sim.gd", "scripts/solo/ai_planner.gd", "scripts/solo/ai_position.gd", "scripts/solo/ai_spell.gd"],
     "planner_shared": ["scripts/solo/ai_ev.gd", "scripts/solo/ai_combat_math.gd"],
@@ -87,7 +87,8 @@
     "scripts/main.gd:_solo_parry_strike": ["@melee_charge"],
     "scripts/main.gd:_solo_prompt_interference": ["scripts/main.gd:_rpc_request_roll", "scripts/main.gd:_run_human_cast", "scripts/main.gd:_solo_remote_interference", "scripts/main.gd:_solo_resolve_one_cast"],
     "scripts/main.gd:_solo_remote_interference": ["scripts/main.gd:_run_human_cast", "scripts/main.gd:_solo_resolve_one_cast"],
-    "scripts/main.gd:_solo_resolve_one_cast": ["scripts/main.gd:_run_human_cast"],
+    "scripts/main.gd:_solo_resolve_ai_casts": ["scripts/main.gd:_solo_ai_casts", "scripts/main.gd:_solo_ai_core_call"],
+    "scripts/main.gd:_solo_resolve_one_cast": ["scripts/main.gd:_run_human_cast", "scripts/main.gd:_solo_resolve_ai_casts"],
     "scripts/main.gd:_solo_resolve_saves": ["@human_shoot", "scripts/main.gd:_solo_apply_breath_attack", "@melee_charge", "scripts/main.gd:_solo_deathstrike_hits", "@ai_volley", "scripts/main.gd:_solo_secret_trap_hits", "scripts/main.gd:_solo_self_destruct_post_melee"],
     "scripts/main.gd:_solo_resolve_spell_damage": ["scripts/main.gd:_solo_resolve_one_cast"],
     "scripts/main.gd:_solo_retreating_strike": ["scripts/main.gd:_run_human_attack", "scripts/main.gd:_solo_activate_one_ai_body"],

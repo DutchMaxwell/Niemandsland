@@ -323,6 +323,7 @@ func test_a_burst_before_the_dangerous_test_leaves_the_test_whole(timeout := 900
 @warning_ignore('unused_parameter')
 func test_the_cast_door_leaves_a_casting_surprise_bearer_on_the_table(timeout := 300000,
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
+	CoreActivation._cast_env = 1
 	var att := _unit(2, "Att", -2.0, ["Surprise Attack(2)"])
 	var plain := _unit(2, "Plain", -6.0, [])
 	var foe := _unit(1, "Def", 2.0, [])
@@ -331,6 +332,7 @@ func test_the_cast_door_leaves_a_casting_surprise_bearer_on_the_table(timeout :=
 		CoreActivation.capture(_main, true), null, [], false)
 	var casting: Dictionary = await SoloHarness.ai_core_activation(_main, att,
 		{"action": AiDecision.Action.HOLD, "moved": false, "casts": [cast]}, CoreActivation.capture(_main, true), null, [], false)
+	CoreActivation._cast_env = -1
 	var clear := [CoreActivation.cast_chain_clear(plain), CoreActivation.cast_chain_clear(att)]
 	await _free([att, plain, foe])
 	assert_array(clear).is_equal([true, false])

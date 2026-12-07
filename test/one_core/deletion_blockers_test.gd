@@ -44,7 +44,14 @@ const BLOCKERS: Array[Dictionary] = [
 	{"name": "the AI door takes a Rush only for a move-through bearer or a caster", "retire": "P4.D-41 / H-23", "file": ACTIVATION,
 		"header": "static func takes_action(", "needles": ["kind == AiDecision.Action.RUSH and (casting or moves_through(unit))"]},
 	# The cast series (OpenSpec change one-core-cast): each needle is the BEHAVIOUR its step removes (a call, a default),
-	# never a string that outlives the step, so a row cannot stay green on a leftover. (D4 retired the AI table cast fallback.)
+	# never a string that outlives the step, so a row cannot stay green on a leftover.
+	{"name": "the AI cast slot falls back to the table (casts the door does not take)", "retire": "one-core-cast D4", "file": MAIN,
+		"header": "func _solo_ai_casts(", "needles": ["await _solo_resolve_ai_casts(report)"]},
+	{"name": "the AI cast slot falls back to the table (casts the one call refused)", "retire": "one-core-cast D4", "file": MAIN,
+		"header": "func _solo_ai_core_call(", "needles": ["await _solo_resolve_ai_casts(report)"]},
+	# D4 may keep the wrapper and its two calls above; the table resolution inside it is what D4 deletes.
+	{"name": "the AI cast fallback resolves each cast on the table", "retire": "one-core-cast D4", "file": MAIN,
+		"header": "func _solo_resolve_ai_casts(", "needles": ["await _solo_resolve_one_cast(cast)"]},
 	{"name": "the player's cast resolves on the table", "retire": "one-core-cast D5", "file": MAIN,
 		"header": "func _run_human_cast(", "needles": ["await _solo_resolve_one_cast("]},
 	{"name": "the player's cast spends its tokens on the table (caster, boost and interference tokens)",
@@ -268,39 +275,25 @@ func test_no_production_caller_reaches_a_table_resolver() -> void:
 			"a player's Strafing bearer hands its strike to the AI resolver")
 
 
-## one-core-cast C1 + D4 (K2): the AI cast door switch (`NML_ONE_CORE_CAST`, `cast_door_enabled`, `_cast_env`, `cast_fallbacks`)
-## and the AI table cast fallback (`_solo_resolve_ai_casts` and its callers in `_solo_ai_casts` / `_solo_ai_core_call`) are gone;
-## `note_cast_not_asked` carries no absent-core/switch reasons; the interference choice starts ON and the probe supports multiple
-## human foe slots.
-func test_the_ai_cast_table_fallback_and_switch_are_gone() -> void:
+## one-core-cast C1 retired the row "the AI cast door is OFF by default (NML_ONE_CORE_CAST=1 turns it on)": the door and the
+## interference choice start ON, only "0" / "off" turns them off, and the probe no longer refuses an open cast with two human foe slots.
+## RED: put the old `_cast_env = 1 if (raw == "1" or raw == "on") else 0` back, drop `"interference"` from CHOICE_DEFAULT_ON, or
+## restore the two-foe-slot refusal.
+func test_the_ai_cast_door_is_on_by_default() -> void:
 	var src := _source(ACTIVATION)
-	var main_src := _source(MAIN)
-	assert_str(_span(main_src, "func _solo_resolve_ai_casts(")).override_failure_message(
-		"_solo_resolve_ai_casts is back in main.gd").is_empty()
-	assert_bool(_span(main_src, "func _solo_ai_casts(").contains("_solo_resolve_ai_casts")).override_failure_message(
-		"_solo_ai_casts falls back to the table again").is_false()
-	assert_bool(_span(main_src, "func _solo_ai_core_call(").contains("_solo_resolve_ai_casts")).override_failure_message(
-		"_solo_ai_core_call falls back to the table again").is_false()
-	assert_bool(main_src.contains("_solo_resolve_ai_casts(")).override_failure_message(
-		"a caller still reaches _solo_resolve_ai_casts").is_false()
-	for gone in ["cast_door_enabled", "_cast_env", "NML_ONE_CORE_CAST", "cast_fallbacks"]:
-		assert_bool(src.contains(gone)).override_failure_message("%s is back in core_activation.gd" % gone).is_false()
-	var not_asked := _span(src, "static func note_cast_not_asked(")
-	for why in ["switch_off", "no_handle", "no_dice_roller"]:
-		assert_bool(not_asked.contains(why)).override_failure_message("note_cast_not_asked still lists %s" % why).is_false()
+	var door := _span(src, "static func cast_door_enabled() -> bool:")
+	assert_str(door).override_failure_message("cast_door_enabled not found").is_not_empty()
+	assert_bool(door.contains("_cast_env = 0 if (raw == \"0\" or raw == \"off\") else 1")).override_failure_message(
+		"the cast door no longer starts ON").is_true()
+	assert_bool(door.contains("_cast_env = 1 if (raw == \"1\" or raw == \"on\") else 0")).override_failure_message(
+		"the cast door starts OFF again").is_false()
 	assert_bool(CoreActivation.CHOICE_DEFAULT_ON.has("interference")).override_failure_message(
 		"the interference choice no longer starts ON").is_true()
 	assert_bool(_span(src, "static func probe_casts(").contains("more than one human foe slot")).override_failure_message(
 		"the probe refuses two human foe slots again").is_false()
-	var retired := [
-		"the AI cast door is OFF by default (NML_ONE_CORE_CAST=1 turns it on)",
-		"the AI cast slot falls back to the table (casts the door does not take)",
-		"the AI cast slot falls back to the table (casts the one call refused)",
-		"the AI cast fallback resolves each cast on the table",
-	]
 	for b in BLOCKERS:
-		assert_bool(retired.has(String(b["name"]))).override_failure_message(
-			"retired row still in BLOCKERS: %s" % String(b["name"])).is_false()
+		assert_str(String(b["name"])).override_failure_message("the retired row is still in BLOCKERS").is_not_equal(
+			"the AI cast door is OFF by default (NML_ONE_CORE_CAST=1 turns it on)")
 
 
 # ---- Rows held by behaviour (the pre-attack beats family, one-core-beats) ----------------------------------------------------

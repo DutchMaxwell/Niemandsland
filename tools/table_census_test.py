@@ -497,7 +497,7 @@ def test_gate_file_notices_a_tagged_function_that_is_gone_instead_of_counting_ze
 
 # CC-1: the cast resolvers are a census group of the REAL manifest (the plan's deletion gate counts their callers).
 REPO = Path(__file__).resolve().parents[1]
-CAST_GROUP = ["scripts/main.gd:_solo_resolve_one_cast",
+CAST_GROUP = ["scripts/main.gd:_solo_resolve_ai_casts", "scripts/main.gd:_solo_resolve_one_cast",
               "scripts/main.gd:_solo_resolve_spell_damage"]
 
 
@@ -509,7 +509,7 @@ def test_the_real_manifest_lists_the_cast_resolvers_as_group_cast():
         assert any(ln.startswith(f"cast {ident} ") and len(ln.split()) == 5 for ln in printed), ident
     assert any(ln.startswith("cast TOTAL ") for ln in printed)
     committed_rows = (REPO / "test/one_core/table_census.txt").read_text().splitlines()
-    assert sum(ln.startswith("cast scripts/main.gd:") for ln in committed_rows) == 2   # lines + prod callers only
+    assert sum(ln.startswith("cast scripts/main.gd:") for ln in committed_rows) == 3   # lines + prod callers only
 
 
 # The player's cast and the table's interference prompts are group human_cast of the REAL manifest; the foe machine's

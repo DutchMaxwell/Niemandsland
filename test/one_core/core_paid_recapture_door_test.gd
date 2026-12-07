@@ -15,7 +15,7 @@ const ParityTable := preload("res://test/parity/parity_table.gd")
 
 const MYSTIC := {"key": "my", "player": 1, "name": "Mystic", "models": 1, "quality": 4, "defense": 4, "tough": 1,
 	"x_in": 0.0, "z_step_in": 1.2, "base_radius_in": 0.63, "game_system": "gf", "faction_folder": "alien_hives",
-	"rules": ["Caster", "Furious Buff"]}
+	"rules": ["Caster"]}
 const FOE := {"key": "foe", "player": 2, "name": "Foe", "models": 6, "quality": 4, "defense": 4, "tough": 1,
 	"x_in": 8.0, "z_step_in": 1.3, "base_radius_in": 0.63, "game_system": "gf", "faction_folder": "alien_hives",
 	"rules": []}
@@ -44,9 +44,11 @@ func before_test() -> void:
 	SoloHarness.instant(_main)
 	GraphicsSettings.combat_stage_hold_s = 0.0
 	CoreActivation._env = 1
+	CoreActivation._cast_env = 0   # the cast door is off: the table casts, the volley may still be the core's (15b)
 
 
 func after_test() -> void:
+	CoreActivation._cast_env = -1
 	CoreActivation.reset_all(_main)
 	CoreActivation._env = -1
 	GraphicsSettings.combat_stage_hold_s = 2.5
