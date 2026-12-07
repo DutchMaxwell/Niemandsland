@@ -55,7 +55,7 @@ fn ask(st: &State, statics: &[UnitStatic], t: &[Input]) -> ActStep {
 }
 
 fn hold() -> Input {
-    Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false }
+    Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, teleport: None }
 }
 
 /// 1 missing wound + two fallen Tough(2) models = 5 dice; three of them succeed at 5+.

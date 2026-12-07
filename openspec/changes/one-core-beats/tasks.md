@@ -27,9 +27,16 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 
 ## 3. ai-body
 
-- [ ] 3.1 feat(core): the activation result carries the records the pre-attack beats placed; the door lands them.
-  Door-only output, no epoch. Proof: a Rust test and a door test (the landed record equals the table beat's).
-- [ ] 3.2 feat(core): the AI intent carries the Teleport / Ethereal destination. Door-only input, no epoch.
+- [x] 3.1 feat(core): the activation result carries the records the pre-attack beats placed (`State::beat_buffs`,
+  `UnitDelta::beat_buffs_left`); the door lands them by count difference (`CoreActivation._land_beat_buffs`) through the
+  shared `_solo_utility_record` writer. Door-only output, no epoch. Proof: `activation::beats_delta_teleport_tests` and
+  `test/one_core/core_beats_delta_teleport_door_test.gd` (Courage Buff, Defense Buff, Precision Debuff, Speed Debuff;
+  landed record equals the table beat's on the same seed, default path unchanged).
+- [x] 3.2 feat(core): the AI intent carries the Teleport / Ethereal destination (`Input::Intent.teleport`,
+  `ai_transcript` `report["teleport_to"]`, `_land_teleport` stamps `teleport_used_this_activation` /
+  `teleport_activation` / `teleport_to`). Door-only input, no epoch. Proof: `activation::beats_delta_teleport_tests` and
+  `test/one_core/core_beats_delta_teleport_door_test.gd` (8 seeds each for Teleport and Ethereal: positions within 0.01",
+  battle-log line equal, `AiActRecorder` snapshot byte-equal, malformed intent refused).
 - [ ] 3.3 feat(solo): the beats guard covers every pre-attack beat of an activation the core takes. Depends on 3.1, 3.2.
 - [x] 3.4 feat(core) (#4283): Surprise Attack fires in the core's call (its own `paid` flag), and says the rule-named
   "Surprise Attack:" line at the human End too (the core's burst rolled and landed the latch without it, a D-PAR1 line

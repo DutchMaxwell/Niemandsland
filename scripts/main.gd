@@ -1337,19 +1337,27 @@ func _solo_activate_one_ai_body() -> GameUnit:
 		await _solo_apply_breath_attack(unit)
 	# Coverage wave: the Utility-Buff family + Mind Control + Piercing Tag share the same
 	# once-per-activation before-attacking slot (data-driven via the primitive layer).
-	await _solo_apply_utility_buffs(unit)
+	if core_takes and CoreActivation.beats_to_core:
+		report["core_beats"] = true
+	else:
+		await _solo_apply_utility_buffs(unit)
 	if not report.has("core_beats"):   # H-8: held for the core's one call, paid by `_solo_pay_dangerous` on a refusal
 		await _solo_apply_mind_control(unit)
 	await _solo_apply_piercing_tag(unit)
 	await _solo_apply_precision_tag(unit)
-	_solo_apply_precision_target(unit)
+	if not (core_takes and CoreActivation.beats_to_core):
+		_solo_apply_precision_target(unit)
 	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
 		await _solo_try_precision_spot(unit)   # rules 3.6: the spot rolls BEFORE the bearer's attacks
 	await _solo_apply_reckless_piercing(unit)
 	if not report.has("core_beats"):   # H-7: held for the core's one call, paid by `_solo_pay_dangerous` on a refusal
 		await _solo_apply_storm_attack(unit)
 	# Surprise Attack moved to activation start (D19 a, above the move) — see the call there.
-	await _solo_apply_teleport(unit, report)   # design #816 PR 1: the before-attack reposition beat
+	if core_takes and CoreActivation.beats_to_core:
+		if _solo_plan_teleport(unit, report):
+			report["core_beats"] = true
+	else:
+		await _solo_apply_teleport(unit, report)   # design #816 PR 1: the before-attack reposition beat
 	if _solo_activation_unit_gone(unit):
 		return unit
 	# NML-002 Strafing (rule Strafing: once per activation, after moving through an enemy unit, the
@@ -23954,31 +23962,10 @@ func _solo_apply_utility_buffs(unit: GameUnit) -> void:
 								else "Slow on the whole unit (single model or joined hero)"], ai_side)
 					if blocked:
 						continue
-				# #846 Great Musician: the family's move-only knob (`move_mod`) rides the same
-				# advance_in/rush_in record fields every "speed" spell read already consumes, so the
-				# +1" lands on Advance/Rush (and Charge off Rush) with no new record key or core seam.
 				var move_mod := int(sp.get("move_mod", 0))
-				# Defense Buff / Defense Debuff (STANDALONE_SWEEP_E): the registry spells the same
-				# knob twice — the friendly row `def_mod`, the enemy row `defense_mod` — and core
-				# folds both onto ONE axis (sim.rs record_buff + ledger: `r.def_mod + r.defense_mod`).
-				# The record carries the roll-bonus sign the save rung already consumes
-				# (_solo_defense_parts -> DEF_PART_TOKEN: working Defense -= bonus), so the debuff
-				# lands on the ENEMY pick's own Defense and the buff on the friendly one.
-				var def_mod := int(sp.get("def_mod", 0)) + int(sp.get("defense_mod", 0))
-				var modifier := {"hit_mod": int(sp.get("hit_mod", 0)), "casting_mod": int(sp.get("casting_mod", 0)),
-					"morale_mod": int(sp.get("morale_mod", 0)), "def_mod": def_mod,
-					"advance_in": move_mod, "rush_in": move_mod}
-				# Wave 4 recon find: the buff data carries its own scope ("shooting"/"melee" —
-				# Precision Shooter/Fighter Buff) and AiSpell.mods_for honours it, but this record
-				# hard-coded "" — a shooting-only +1 silently applied in melee too.
-				# EPOCH 15 MARK BENEFICIARY: the record passes the entry's own beneficiary through —
-				# the Precision marks' "beneficiary": "attackers" makes the +1 feed whoever ATTACKS
-				# the marked unit (_solo_spell_hit_mod_vs, both legs), never the marked unit's own
-				# rolls. Entries without the key record "" exactly as before.
-				_solo_record_spell_mod(tgt, n, {"modifier": modifier,
-					"grants_rule": str(sp.get("grants_rule", "")), "scope": str(sp.get("scope", "")),
-					"beneficiary": str(sp.get("beneficiary", "")),
-					"duration": ("once" if bool(sp.get("once", true)) else "round")})
+				var effect := _solo_utility_record(sp)
+				var modifier: Dictionary = effect["modifier"]
+				_solo_record_spell_mod(tgt, n, effect)
 				if battle_log != null:
 					var bits: PackedStringArray = []
 					if modifier["hit_mod"] != 0: bits.append("%+d to hit" % modifier["hit_mod"])
@@ -24008,6 +23995,20 @@ func _solo_apply_utility_buffs(unit: GameUnit) -> void:
 							float(info["gap_in"]), (info["relay"] as GameUnit).get_name(),
 							float(ep.get("relay_range_in", SoloController.EBR_RELAY_RANGE_IN)),
 							float(ep.get("pick_range_in", SoloController.EBR_PICK_RANGE_IN))], ai_side)
+
+
+## One Utility Buff entry's effect dictionary for `_solo_record_spell_mod`, shared by `_solo_apply_utility_buffs` and
+## `CoreActivation._land_beat_buffs` so the table beat and core delta landing write the exact same record structure.
+func _solo_utility_record(sp: Dictionary) -> Dictionary:
+	var move_mod := int(sp.get("move_mod", 0))
+	var def_mod := int(sp.get("def_mod", 0)) + int(sp.get("defense_mod", 0))
+	var modifier := {"hit_mod": int(sp.get("hit_mod", 0)), "casting_mod": int(sp.get("casting_mod", 0)),
+		"morale_mod": int(sp.get("morale_mod", 0)), "def_mod": def_mod,
+		"advance_in": move_mod, "rush_in": move_mod}
+	return {"modifier": modifier,
+		"grants_rule": str(sp.get("grants_rule", "")), "scope": str(sp.get("scope", "")),
+		"beneficiary": str(sp.get("beneficiary", "")),
+		"duration": str(sp.get("duration", "once" if bool(sp.get("once", true)) else "round"))}
 
 
 ## Bridge unit-level rule GRANTS (spell/mark overlays, NML-006) onto a weapon profile's parsed
@@ -25288,9 +25289,7 @@ func _solo_apply_teleport(unit: GameUnit, report: Dictionary) -> void:
 		return
 	var to: Vector2 = dec.get("to", Vector2.ZERO)
 	var cap_in := SoloController.teleport_cap_in(rule, rush)
-	unit.unit_properties["teleport_used_this_activation"] = true
-	unit.unit_properties["teleport_activation"] = AiActRecorder.activation_serial
-	unit.unit_properties["teleport_to"] = to
+	_solo_stamp_teleport(unit, to)
 	var models: Array = solo_controller._moving_models(unit)
 	var centre: Vector3 = solo_controller.unit_centre(unit)
 	var delta: Vector3 = Vector3(to.x, 0.0, to.y) - Vector3(centre.x, 0.0, centre.z)
@@ -25309,6 +25308,34 @@ func _solo_apply_teleport(unit: GameUnit, report: Dictionary) -> void:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"%s: %s repositions within %d\" — landing centroid (%.2f, %.2f) m" % [
 				unit.get_name(), rule, int(cap_in), to.x, to.y], true)
+
+
+## Shared table writer for Teleport / Ethereal stamps, used by `_solo_apply_teleport` and `CoreActivation._land_teleport`.
+func _solo_stamp_teleport(unit: GameUnit, to: Vector2) -> void:
+	unit.unit_properties["teleport_used_this_activation"] = true
+	unit.unit_properties["teleport_activation"] = AiActRecorder.activation_serial
+	unit.unit_properties["teleport_to"] = to
+
+
+## AI planner decision for Teleport / Ethereal when the body hands the beat to the core: clears the prior latch,
+## queries `solo_controller.teleport_decision`, logs a decline, and on a take stores `report["teleport_to"]`.
+func _solo_plan_teleport(unit: GameUnit, report: Dictionary) -> bool:
+	if unit == null or solo_controller == null or not _solo_is_ai_unit(unit) or unit.is_destroyed():
+		return false
+	unit.unit_properties.erase("teleport_used_this_activation")
+	if int(report.get("action", AiDecision.Action.HOLD)) == AiDecision.Action.HOLD \
+			and SoloController.teleport_rule_name(unit) == "Teleport":
+		return false
+	var rush: bool = int(report.get("action", 0)) == AiDecision.Action.RUSH
+	var dec: Dictionary = solo_controller.teleport_decision(unit, rush)
+	var rule := str(dec.get("rule", ""))
+	if not bool(dec.get("used", false)):
+		if not rule.is_empty() and battle_log != null:
+			_log_rule_event(BattleLog.Category.GENERAL,
+				"%s: %s keeps its position — %s" % [unit.get_name(), rule, str(dec.get("why", ""))], true)
+		return false
+	report["teleport_to"] = dec.get("to", Vector2.ZERO)
+	return true
 
 
 func _solo_try_spawn(unit: GameUnit) -> void:

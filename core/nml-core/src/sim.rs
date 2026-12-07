@@ -2548,7 +2548,7 @@ fn record_buff(state: &mut State, ti: usize, b: &UtilityBuff, rules_epoch: u32) 
     {
         return;
     }
-    state.buffs[ti].push(mods::LiveMod {
+    let live = mods::LiveMod {
         hit_mod: b.hit_mod,
         casting_mod: b.casting_mod,
         morale_mod: b.morale_mod,
@@ -2563,7 +2563,9 @@ fn record_buff(state: &mut State, ti: usize, b: &UtilityBuff, rules_epoch: u32) 
         once: b.once,
         game: false,
         name: Rc::from(b.name.as_str()),
-    });
+    };
+    state.buffs[ti].push(live.clone());
+    state.beat_buffs.push((ti, live, false));
     if widened {
         trace_rule("utility-buff", &b.name, "ap/def row recorded (epoch 7)");
     }
@@ -3217,7 +3219,10 @@ pub(crate) fn teleport_beat(
     statics: &[UnitStatic], next: &mut State, si: usize, action: &Action, seams: Seams,
     dice: Option<&mut (&mut Tray, &mut ShootResult)>, cover: Cover,
 ) -> bool {
-    let mut shot = dice.map(|(_, sh)| &mut **sh);
+    let (mut tray, mut shot) = match dice {
+        Some((t, sh)) => (Some(&mut **t), Some(&mut **sh)),
+        None => (None, None),
+    };
     if !rule_on(seams.rules_epoch, EPOCH_8_PLANNER_MENU) || next.alive[si] <= 0 { return false; }
     let Some(spec) = statics[next.roster.profile[si]].teleport.as_ref() else { return false; };
     if spec.name == "Teleport" && rule_on(seams.rules_epoch, EPOCH_66_DISTANCE_TRUTH)
@@ -3240,8 +3245,13 @@ pub(crate) fn teleport_beat(
     // L-RF1 F7: a placement never ends on a building (the rule text is silent on terrain; lead call: refuse)
     if let Cover::Board(t) = cover {
         if lands_in_house(t, next, &chain, [dx, dz]) {
+            let line = format!("{}: {} keeps its position - a building is impassable", statics[next.roster.profile[si]].name, spec.name);
             if let Some(shot) = shot.as_deref_mut() {
-                shot.log.push(format!("{}: {} keeps its position - a building is impassable", statics[next.roster.profile[si]].name, spec.name));
+                shot.log.push(line.clone());
+            }
+            if let Some(tray) = tray.as_deref_mut() {
+                let side = next.player[si];
+                tray.say(|| LogLine { rule: "teleport", category: Category::General, side, detail: None, text: line });
             }
             return false;
         }
@@ -3250,12 +3260,29 @@ pub(crate) fn teleport_beat(
         for p in next.positions[u].iter_mut() {
             *p = [p[0] + dx as f64, p[1], p[2] + dz as f64];
         }
+        if let Some(tray) = tray.as_deref_mut() {
+            let moved_to = next.positions[u].clone();
+            tray.land(|| Landing { unit: u, models: Vec::new(), loss_line: false, moved_to });
+        }
     }
     next.teleport_used[si] = true;
+    next.beat_teleported = Some(si);
     if let Some(shot) = shot {
         shot.log.push(format!(
             "{}: {} repositions within {:.0}\" — landing centroid ({:.2}, {:.2}) m",
             spec.name, statics[next.roster.profile[si]].name, cap_in, to[0], to[1]));
+    }
+    if let Some(tray) = tray {
+        let name = statics[next.roster.profile[si]].name.clone();
+        let rule = spec.name.clone();
+        let side = next.player[si];
+        tray.say(|| LogLine {
+            rule: "teleport",
+            category: Category::General,
+            side,
+            detail: None,
+            text: format!("{name}: {rule} repositions within {cap_in:.0}\" — landing centroid ({:.2}, {:.2}) m", to[0], to[1]),
+        });
     }
     true
 }
@@ -3610,7 +3637,7 @@ fn tag_place_line(name: &str, owner: &str, statics: &[UnitStatic], next: &State,
 
 /// One persistent Precision Target record on `u` (the rules 3.6 Target: flat +1 per marked unit).
 fn push_precision_target(next: &mut State, u: usize, hit_mod: i64, name: &str) {
-    next.buffs[u].push(mods::LiveMod {
+    let live = mods::LiveMod {
         hit_mod,
         casting_mod: 0,
         morale_mod: 0,
@@ -3625,7 +3652,9 @@ fn push_precision_target(next: &mut State, u: usize, hit_mod: i64, name: &str) {
         once: false,
         game: true,
         name: Rc::from(name),
-    });
+    };
+    next.buffs[u].push(live.clone());
+    next.beat_buffs.push((u, live, false));
 }
 
 /// The rules 3.6 Target placement line: ONE standing token on each of up to X units, every tagged unit named.
@@ -11960,6 +11989,8 @@ fn resolve_with(
     // #816 PR 2 — the activation-start latch clear (main.gd:17456's erase).
     next.teleport_used[si] = false;
     next.cast_buffs.clear(); // CAST-O7: a board that already ran an activation carries no ledger into this one
+    next.beat_buffs.clear(); // pre-attack beat ledger is per activation, same lifecycle as cast_buffs
+    next.beat_teleported = None;
     next.casualty_f32 = rule_on(seams.rules_epoch, crate::acts::EPOCH_94_PARITY_BATCH);
     sc.rules_epoch = seams.rules_epoch; // wave-3 mark consumers read it off Scratch
 

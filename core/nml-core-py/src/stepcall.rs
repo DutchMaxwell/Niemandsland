@@ -39,6 +39,15 @@ fn coords(v: &Value, n: usize) -> Option<Vec<f64>> {
     a.iter().map(|x| f64_of(x).map(|f| f as f32 as f64)).collect()
 }
 
+/// An intent's optional `teleport`: `[x, z]` in world metres (f32-rounded like `coords`); absent or null = none.
+/// Any other shape or non-finite value is not understood (a refusal, never a silent drop).
+fn teleport_of(v: Option<&Value>) -> Option<Option<[f64; 2]>> {
+    match v {
+        None | Some(Value::Null) => Some(None),
+        Some(v) => coords(v, 2).filter(|c| c[0].is_finite() && c[1].is_finite()).map(|c| Some([c[0], c[1]])),
+    }
+}
+
 /// A choice's `option`: text as it is, or an array of slots (ints, or `slot:<n>` text) joined as the core reads the owner's
 /// ordered wound-allocation answer (`slot:2,slot:2,slot:0`); absent or null = "" (an ask). Any other shape is not understood:
 /// a refusal, never an ask in disguise (the Godot seam's `option_of`).
@@ -127,7 +136,7 @@ fn input_of(v: &Value) -> Option<Input> {
         // The Godot seam's `casts` entry: the activation's casts alone.
         "casts" => Input::Casts,
         "cancel" => Input::Cancel,
-        "intent" => Input::Intent { kind: int(o.get("kind")?)?, shoot: o.get("shoot").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string), split: None, charge: o.get("charge").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string), no_step: o.get("no_step").and_then(Value::as_bool).unwrap_or(false) },
+        "intent" => Input::Intent { kind: int(o.get("kind")?)?, shoot: o.get("shoot").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string), split: None, charge: o.get("charge").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string), no_step: o.get("no_step").and_then(Value::as_bool).unwrap_or(false), teleport: teleport_of(o.get("teleport"))? },
         "faces" => Input::Faces(o.get("faces")?.as_array()?.iter().map(|f| int(f).map(|n| n.clamp(0, 6) as u8)).collect::<Option<Vec<_>>>()?),
         // P4.0-5: `{"t": "choice", "id": ..., "option": ...}`; an empty/absent `option` asks the core.
         "choice" => Input::Choice { id: o.get("id")?.as_str()?.to_string(), option: option_of(o.get("option"))? },
@@ -346,7 +355,7 @@ mod tests {
         let cast = CastInput { seq: 0, caster: "a".into(), spell: "Bolt".into(), targets: vec!["b".into()], base: 4, threshold: 1, open: true, pools: vec![(2, vec![("b".into(), 2)])], ..Default::default() };
         let t = [
             Input::Begin,
-            Input::Intent { kind: 0, shoot: None, split: None, charge: None, no_step: false },
+            Input::Intent { kind: 0, shoot: None, split: None, charge: None, no_step: false, teleport: None },
             Input::Cast(cast),
             Input::Choice { id: "interference:0:a:2".into(), option: String::new() },
         ];
@@ -359,5 +368,18 @@ mod tests {
         assert_eq!(ans["landings"], json!([]));
         let texts: Vec<&str> = ans["lines"].as_array().unwrap().iter().map(|l| l["text"].as_str().unwrap()).collect();
         assert_eq!(texts, ["Mystic casts Bolt at Foe", "Mystic casts Bolt at Foe \u{2014} needs 4+ (1 token)"]);
+    }
+
+    #[test]
+    fn intent_parses_optional_teleport_destination_and_rejects_malformed() {
+        let got = input_of(&json!({"t": "intent", "kind": 1, "teleport": [0.25, -0.5]}));
+        assert_eq!(got, Some(Input::Intent { kind: 1, shoot: None, split: None, charge: None, no_step: false, teleport: Some([0.25, -0.5]) }));
+        let absent = input_of(&json!({"t": "intent", "kind": 0}));
+        assert_eq!(absent, Some(Input::Intent { kind: 0, shoot: None, split: None, charge: None, no_step: false, teleport: None }));
+        let null_tp = input_of(&json!({"t": "intent", "kind": 0, "teleport": null}));
+        assert_eq!(null_tp, absent);
+        for bad in [json!([0.1]), json!([0.1, 0.2, 0.3]), json!("here"), json!(["a", 0.2]), json!({})] {
+            assert_eq!(input_of(&json!({"t": "intent", "kind": 1, "teleport": bad})), None, "bad teleport {bad} must be refused");
+        }
     }
 }
