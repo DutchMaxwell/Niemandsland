@@ -256,8 +256,11 @@ func test_courage_and_furious_buffs_run_through_the_core_without_table_beats() -
 			assert_int(int(on["refusals"])).override_failure_message("%s: core refused" % tag).is_equal(0)
 			assert_int(int(on["splits"])).override_failure_message("%s: stamp split" % tag).is_equal(0)
 			assert_int(int(on["table_beats"])).override_failure_message("%s: table beat ran on taken activation" % tag).is_equal(0)
-			var table_lines: int = (on["lines"] as Array).filter(func(l: String) -> bool: return l.contains("%s: Att" % rule)).size()
-			assert_int(table_lines).override_failure_message("%s: table beat line still printed on door-on run" % tag).is_equal(0)
+			# D-PAR1 line parity: the core says the table's own pick line ("<rule>: Att → Friend (...)") once, in its words.
+			var pick_on: Array = (on["lines"] as Array).filter(func(l: String) -> bool: return l.contains("%s: Att" % rule))
+			var pick_off: Array = (off["lines"] as Array).filter(func(l: String) -> bool: return l.contains("%s: Att" % rule))
+			assert_array(pick_on).override_failure_message("%s: pick line %s, door-off %s" % [tag, pick_on, pick_off]).is_equal(pick_off)
+			assert_int(pick_on.size()).override_failure_message("%s: expected 1 pick line" % tag).is_equal(1)
 			var active_lines: int = (on["lines"] as Array).filter(func(l: String) -> bool: return l.contains("%s on Friend is ACTIVE" % rule)).size()
 			assert_int(active_lines).override_failure_message("%s: expected 1 ACTIVE beat line" % tag).is_equal(1)
 			assert_array(on["friend_sigs"]).override_failure_message("%s: landed record differs from door-off parity" % tag).is_equal(off["friend_sigs"])
@@ -540,3 +543,46 @@ func test_a_plain_rush_through_dangerous_resolves_in_the_core_with_table_parity(
 		assert_str(str(on["rng"])).override_failure_message("%s: tray RNG mismatch" % tag).is_equal(str(off["rng"]))
 		hurt += 1 if int(on["alive"]) < 5 else 0
 	assert_int(hurt).override_failure_message("no seed took Dangerous wounds: check proved nothing").is_greater(0)
+
+
+## Below rules 3.6 (`EPOCH_73_V36`) the Precision Spotter rolls at the END of the activation. The body's end-of-activation table spot
+## runs only when the core's call did not spot (`spotted_round` not landed this round): either way the spot rolls once and names itself
+## once (measured 07.12.: this gf bearer is no Spotter to the core below 73, so the table spots, counted as `table_beats`
+## [spot_pre_v36]). Planted fault P11: drop the `spotted_round` guard and treat every taken bearer as spotted -> the spot never fires.
+func test_a_pre_v36_precision_spotter_rolls_once_at_the_end() -> void:
+	_use_no_beat_deny_slice()
+	var epoch_before := AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36 - 1
+	var rolled := 0
+	for s in 6:
+		var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": "gf", "faction_folder": "battle_brothers"}
+		var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 3, "x_in": -7.0, "rules": ["Precision Spotter"]}, true),
+			{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 3, "rules": []})
+		var foe := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Def", "models": 5, "x_in": 7.0, "rules": []}, true),
+			{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
+		_main.solo_controller._peeked_unit = att
+		_main.seed_tray_rng(s)
+		var runs_before := CoreActivation.ai_runs
+		var tb_before := _table_beats()
+		var lines: Array = []
+		var tap: Callable = Harness._line_tap(lines)
+		_main.battle_log.entry_added.connect(tap)
+		await SoloHarness.activate_one_ai(_main)
+		_main.battle_log.entry_added.disconnect(tap)
+		var rolls := _rolls()
+		var placing: Array = lines.filter(func(l: String) -> bool: return l.contains("Precision Spotter: Att"))
+		var spot_round: int = int(att.unit_properties.get("spotted_round", -1))
+		var spot_dice: int = rolls.filter(func(r: String) -> bool: return r == "3@4:AI (Att)").size() - 1   # the volley's 3 dice too
+		Harness._free_units(_main, [att, foe])
+		_main.solo_controller._peeked_unit = null
+		await _main.get_tree().process_frame
+		var why := "seed %d: rolls %s lines %s" % [s, rolls, placing]
+		assert_int(CoreActivation.ai_runs - runs_before).override_failure_message("core did not run, " + why).is_equal(1)
+		assert_int(spot_round).override_failure_message("spotted_round not landed, " + why).is_equal(1)
+		# One spot per activation: the hit count names each marker, so the miss line or the first placement line is the beat.
+		var announce: int = placing.filter(func(l: String) -> bool: return l.contains("misses") or l.contains("(1 marker")).size()
+		assert_int(announce).override_failure_message("the spot fired %d times, %s" % [announce, why]).is_equal(1)
+		assert_int(spot_dice).override_failure_message("the spot dice rolled %d times, %s" % [spot_dice, why]).is_equal(1)
+		rolled += 1
+	AiActRecorder.rules_epoch = epoch_before
+	assert_int(rolled).is_equal(6)

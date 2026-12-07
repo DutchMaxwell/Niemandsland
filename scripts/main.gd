@@ -1400,8 +1400,12 @@ func _solo_activate_one_ai_body() -> GameUnit:
 			and int(report.get("action", 0)) != AiDecision.Action.CHARGE:
 		await _solo_shooting_morale(unit, alive_before_dangerous, _roller_label(unit), wounds_before_dangerous,
 			"Dangerous terrain")
-	if unit != null and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 \
-			and not bool(report.get("core_took_beats", false)):
+	# Below rules 3.6 the Spotter is the activation's END beat. The core's call fires it for a taken bearer and lands
+	# `spotted_round`; the table spots only when the core did not (a bearer the core does not know as a Spotter), counted.
+	if unit != null and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 and not (bool(report.get("core_took_beats", false)) \
+			and int(unit.unit_properties.get("spotted_round", -1)) == int(opr_army_manager.current_round)):
+		if bool(report.get("core_took_beats", false)):
+			CoreActivation.note_legacy(self, "table_beats", unit, [], "spot_pre_v36")
 		await _solo_try_precision_spot(unit)   # wave B: once per activation
 	# Ambush Re-Deployment fires "when a unit ... ENDS its activation" — the very last beat, after
 	# every attack and follow-up step, so the unit leaves with everything it did already resolved.

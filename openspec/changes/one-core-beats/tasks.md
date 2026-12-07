@@ -43,6 +43,14 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   temporary `CoreActivation.beats_to_core` seam is removed. Proof: `test/one_core/core_beats_guard_test.gd` (Courage
   Buff, Furious Buff, Piercing Tag, Piercing Spotter, Teleport, Re-Position Artillery; `table_beats == 0`, single die /
   line, end-state parity) and `test/one_core/core_beats_delta_teleport_door_test.gd` on the live default-ON path.
+  The core says the Utility Buff family's own lines on the step path (the record's ACTIVE line and the pick line, the 3.6 Speed
+  Debuff verdict, the no-target line, the Precision Debuff line; door-only `tray.say`, no epoch), and a human defender's owner
+  places the wounds of Breath Attack, Crossing Attack and Storm Attack through the core (`wound_alloc:<bearer>:<target>:breath`,
+  `:crossing`, `:storm:<k>`, door-only input, no epoch). Below rules 3.6 the end-of-activation table spot runs only when the
+  core's call did not spot. Proof: `activation::the_utility_buff_says_its_table_lines_on_the_step_path`,
+  `activation::the_breath_attack_asks_...`, `activation::the_storm_attack_asks_..._per_success`,
+  `crossing_attack::crossing_attack_lands_on_the_target_owners_picks`, `test/one_core/core_beat_alloc_door_test.gd`,
+  `core_beats_guard_test.gd::test_a_pre_v36_precision_spotter_rolls_once_at_the_end`.
 - [x] 3.4 feat(core) (#4283): Surprise Attack fires in the core's call (its own `paid` flag), and says the rule-named
   "Surprise Attack:" line at the human End too (the core's burst rolled and landed the latch without it, a D-PAR1 line
   gap). The burst's wounds ride a step landing (before, the table never landed them on the human End path). A charge keeps

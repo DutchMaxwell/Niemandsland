@@ -553,6 +553,13 @@ fn open_alloc(state: &State, si: usize, ti: usize, gi: usize, counts: (i64, i64)
     open_alloc_id(state, ti, &format!("wound_alloc:{}:{}:{gi}", state.key(si), state.key(ti)), counts, tray)
 }
 
+/// D-PAR1: a pre-attack beat's pool wounds (Breath, Crossing, Storm, Surprise) placed by the target's owner when the transcript
+/// offers `id`; returns the wounds left for the automatic landing (all of them when nothing is offered or nothing to choose).
+fn land_beat_alloc(state: &mut State, ti: usize, id: &str, landed: i64, seams: Seams, tray: &mut Tray) -> i64 {
+    let mut alloc = if seams.tray_exact { open_alloc_id(state, ti, id, (landed, 0), tray) } else { None };
+    alloc.as_mut().map_or(landed, |a| land_pool_picked(state, ti, landed, a, tray))
+}
+
 /// Wound-allocation choice for an explicit `id` (volley group or cast `seq`).
 fn open_alloc_id(state: &State, ti: usize, id: &str, (w, deadly): (i64, i64), tray: &mut Tray) -> Option<AllocPicks> {
     tray.feed()?;
@@ -1482,7 +1489,10 @@ pub(crate) fn tray_breath_attack(
     let out = crate::dice::resolve_breath_attack_with_tray(hits, BREATH_AP, &def, &ut.name, tray);
     let landed = shot.absorb(out);
     let before = chain_snapshot(next, ti, tray);
-    land_wounds_with(next, ti, landed, seams.tray_exact, seams.rules_epoch);
+    // D-PAR1: a human target's owner places the breath's wounds when the transcript offers `wound_alloc:<bearer>:<target>:breath`.
+    let id = format!("wound_alloc:{}:{}:breath", next.key(si), next.key(ti));
+    let left = land_beat_alloc(next, ti, &id, landed, seams, tray);
+    land_wounds_with(next, ti, left, seams.tray_exact, seams.rules_epoch);
     land_chain_report(statics, next, tray, ti, before);
     if shooting_morale_trigger(next, statics, seams, ut, ti, alive_before, wounds_before) {
         tray_morale_for(next, statics, ti, false, true, Some("Breath Attack"), seams, tray, shot, None, None);
@@ -1959,8 +1969,7 @@ fn surprise_strike(
     // D-PAR1: the target's owner places the burst's wounds when the transcript offers `wound_alloc:<bearer>:<target>:surprise`
     // (the table's #172 prompt in `_solo_apply_wounds`); without that offer the core's casualty order lands them, as before.
     let id = format!("wound_alloc:{}:{}:surprise", next.key(b), next.key(best));
-    let mut alloc = if seams.tray_exact { open_alloc_id(next, best, &id, (landed, 0), tray) } else { None };
-    let left = alloc.as_mut().map_or(landed, |a| land_pool_picked(next, best, landed, a, tray));
+    let left = land_beat_alloc(next, best, &id, landed, seams, tray);
     land_wounds_with(next, best, left, seams.tray_exact, seams.rules_epoch);
     land_chain_report(statics, next, tray, best, before); // the step landing the door lands the burst's wounds from
     if shooting_morale_trigger(next, statics, seams, ut, best, ab, wb) {
@@ -2191,7 +2200,9 @@ pub(crate) fn tray_crossing_attack(
                 if crossing_models == 1 { "" } else { "s" }) });
         if wounds > 0 {
             let before = chain_snapshot(next, target, tray);   // the landing the step API hands the table
-            land_wounds_with(next, target, wounds, seams.tray_exact, seams.rules_epoch);
+            let id = format!("wound_alloc:{}:{}:crossing", next.key(b), next.key(target));
+            let left = land_beat_alloc(next, target, &id, wounds, seams, tray);
+            land_wounds_with(next, target, left, seams.tray_exact, seams.rules_epoch);
             land_chain_report(statics, next, tray, target, before);
         }
     }
@@ -2368,6 +2379,7 @@ pub(crate) fn tray_storm_attack(
     for b in bearers {
         if next.alive[b] <= 0 { continue; }
         let owner = statics[next.roster.profile[b]].name.clone();
+        let mut storm_k = 0;
         for spec in &statics[next.roster.profile[b]].storm {
             if next.storm_used[b].iter().any(|n| n == &spec.name) { continue; }
             // The pool is THIS entry's: every alive, un-reserved, unattached
@@ -2417,7 +2429,11 @@ pub(crate) fn tray_storm_attack(
                 };
                 let landed = shot.absorb(crate::dice::resolve_storm_hits_with_tray(hits, ap, bane, shred, &def, &ut.name, tray));
                 let before = chain_snapshot(next, best, tray);
-                land_wounds_with(next, best, landed, seams.tray_exact, seams.rules_epoch);
+                // D-PAR1: one owner placement per storm success (`wound_alloc:<bearer>:<target>:storm:<k>`, k counts the bearer's hits).
+                let id = format!("wound_alloc:{}:{}:storm:{storm_k}", next.key(b), next.key(best));
+                storm_k += 1;
+                let left = land_beat_alloc(next, best, &id, landed, seams, tray);
+                land_wounds_with(next, best, left, seams.tray_exact, seams.rules_epoch);
                 land_chain_report(statics, next, tray, best, before);
                 if shooting_morale_trigger(next, statics, seams, ut, best, alive_before, wounds_before) {
                     tray_morale_for(next, statics, best, false, true, Some(&spec.name), seams, tray, shot, None, None);
@@ -2469,7 +2485,9 @@ pub const REPOSITION_MOVE_IN: f32 = 9.0;
 /// `ctx_live` folds into the to-hit and morale targets of every later tray roll
 /// (block B2b). The enemy-side Marks (`vs_target`) are skipped here on purpose:
 /// they belong to the ATTACK seam, `tray_vs_marks`.
-pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams, cover: Cover) {
+/// `tray`: the step path's tray; it says the table's own lines (`_solo_apply_utility_buffs`: the pick, the 3.6 Speed Debuff
+/// verdict, the no-target line and the Precision Debuff line), so the door needs no table beat to name the rule.
+pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: usize, seams: Seams, cover: Cover, mut tray: Option<&mut Tray>) {
     if next.alive[si] <= 0 {
         return;
     }
@@ -2497,18 +2515,39 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
             }
             let speed_debuff = b.target == "enemy" && crate::rules::base_rule_name(&b.grants_rule) == "Slow";
             let e73 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
-            for ti in utility_targets(statics, next, bearer, b, seams) {
+            let (side, member) = (next.player[si], statics[pb].name.clone());
+            // The precision rows ride `utility_buffs` too (`bonus`): `tray_precision_markers` says their lines, the table's
+            // Utility Buff loop never sees them.
+            let talk = b.bonus.is_empty();
+            let mut say = |text: String| if let (true, Some(t)) = (talk, tray.as_deref_mut()) {
+                t.say(|| LogLine { rule: "utility_buff", category: Category::Combat, side, text, detail: None });
+            };
+            let picks = utility_targets(statics, next, bearer, b, seams);
+            if picks.is_empty() {
+                say(format!("{}: {member} finds no legal target within {:.0}\" — the buff is not applied this activation", b.name, b.range_in));
+            }
+            for ti in picks {
+                let tn = statics[next.roster.profile[ti]].name.clone();
                 // Rules 3.6 Speed Debuff: an ordinary model of a multi-model
                 // unit is no legal pick; a single-model unit or a joined hero
                 // keeps the unit-level Slow grant.
                 let blocked = speed_debuff && e73 && next.alive[ti] > 1 && next.attached[ti].is_empty();
                 if speed_debuff && e73 {
-                    trace_rule("utility-buff", &b.name, &format!("{}: picks {} — {}", statics[pb].name,
-                        statics[next.roster.profile[ti]].name,
-                        if blocked { "no effect (ordinary model of a multi-model unit)" } else { "Slow on the whole unit (single model or joined hero)" }));
+                    let verdict = if blocked { "no effect (ordinary model of a multi-model unit)" } else { "Slow on the whole unit (single model or joined hero)" };
+                    trace_rule("utility-buff", &b.name, &format!("{member}: picks {tn} — {verdict}"));
+                    say(format!("Speed Debuff: {member} picks {tn} — {verdict}"));
                 }
                 if blocked { continue; }
-                record_buff(next, ti, b, seams.rules_epoch);
+                let landed = record_buff(next, ti, b, seams.rules_epoch);
+                let mut bits: Vec<String> = Vec::new();
+                for (v, what) in [(b.hit_mod, " to hit"), (b.casting_mod, " casting"), (b.morale_mod, " morale"), (b.def_mod + b.defense_mod, " Defense"), (b.move_mod, "\" move")] {
+                    if v != 0 { bits.push(format!("{v:+}{what}")); }
+                }
+                if !b.grants_rule.is_empty() { bits.push(format!("grants {}", b.grants_rule)); }
+                if landed {
+                    say(buff_active_line(b, &tn));   // the table's record line comes first (`_solo_record_spell_mod`)
+                }
+                say(format!("{}: {member} → {tn} ({}, once)", b.name, bits.join(", ")));
                 // EPOCH_58_PRECISION_DEBUFF — the fold's rules-must-log line
                 // (`trace_rule`, the ap/def + move-row shape): the debuff
                 // rides the victim's own net, so the line names the -1, the
@@ -2516,9 +2555,9 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
                 // exist from the stamp gate (`unit.rs::utility_buffs_of`),
                 // so the trace needs no epoch check of its own.
                 if b.name == "Precision Debuff" && b.hit_mod != 0 {
-                    trace_rule("utility-buff", &b.name, &format!(
-                        "{:+} to hit on {} until end of round",
-                        b.hit_mod, statics[next.roster.profile[ti]].name));
+                    let line = format!("{:+} to hit on {tn} until end of round", b.hit_mod);
+                    trace_rule("utility-buff", &b.name, &line);
+                    say(format!("{}: {line}", b.name));
                 }
             }
         }
@@ -2539,14 +2578,14 @@ pub(crate) fn tray_utility_buff(statics: &[UnitStatic], next: &mut State, si: us
 /// from epoch 12 a row whose only knob is `move_mod` lands — and the knob is
 /// carried ONLY on such a row, which is what `mods::LiveMod::move_mod`'s
 /// non-zero contract rests on.
-fn record_buff(state: &mut State, ti: usize, b: &UtilityBuff, rules_epoch: u32) {
+fn record_buff(state: &mut State, ti: usize, b: &UtilityBuff, rules_epoch: u32) -> bool {
     let widened = rule_on(rules_epoch, EPOCH_7_TABLE_RULES)
         && (b.ap_mod, b.def_mod, b.defense_mod) != (0, 0, 0);
     let move_row = rule_on(rules_epoch, EPOCH_12_MOVE_BUFF) && b.move_mod != 0;
     if b.hit_mod == 0 && b.casting_mod == 0 && b.morale_mod == 0 && b.grants_rule.is_empty()
         && !widened && !move_row
     {
-        return;
+        return false;
     }
     let live = mods::LiveMod {
         hit_mod: b.hit_mod,
@@ -2572,6 +2611,23 @@ fn record_buff(state: &mut State, ti: usize, b: &UtilityBuff, rules_epoch: u32) 
     if move_row {
         trace_rule("utility-buff", &b.name, &format!("move row recorded: +{}\" on move actions (epoch 12)", b.move_mod));
     }
+    true
+}
+
+/// The table's `... is ACTIVE` line for a landed Utility Buff record (`main._solo_place_spell_rec`, in its words).
+fn buff_active_line(b: &UtilityBuff, target: &str) -> String {
+    let hd: Vec<String> = [(b.hit_mod, "to hit"), (b.def_mod + b.defense_mod, "to defense")].iter()
+        .filter(|(v, _)| *v != 0).map(|(v, w)| format!("{v:+} {w}")).collect();
+    let mut parts: Vec<String> = Vec::new();
+    if !hd.is_empty() {
+        parts.push(if b.beneficiary == "attackers" { format!("attackers get {} against it", hd.join(", ")) } else { hd.join(", ") });
+    }
+    if b.casting_mod != 0 { parts.push(format!("{:+} to casting rolls", b.casting_mod)); }
+    if b.morale_mod != 0 { parts.push(format!("{:+} to morale test rolls", b.morale_mod)); }
+    if b.move_mod != 0 { parts.push(format!("{:+}\" advance / {:+}\" rush", b.move_mod, b.move_mod)); }
+    if !b.grants_rule.is_empty() { parts.push(format!("grants {}", b.grants_rule)); }
+    let scope = if b.scope.is_empty() { String::new() } else { format!(" ({} only)", b.scope) };
+    format!("{} on {target} is ACTIVE: {}{scope} — {}", b.name, parts.join(", "), if b.once { "applies ONCE" } else { "until end of round" })
 }
 
 /// `RadialMenu._caster_member_of` radial_menu.gd:489-499 — the unit itself or
@@ -12638,7 +12694,7 @@ fn resolve_with(
     // Mend + Breath Attack), tray path only — see `tray_utility_buff`.
     // Dice-free: no tray draw either way.
     if dice.is_some() && beats {
-        tray_utility_buff(statics, &mut next, si, seams, cover);
+        tray_utility_buff(statics, &mut next, si, seams, cover, dice.as_mut().map(|(t, _)| &mut **t));
     }
 
     // --- MIND CONTROL / Fatigue Debuff (main.gd:1070, the table's own slot

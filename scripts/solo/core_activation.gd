@@ -334,25 +334,44 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 	return ids
 
 
-## D-PAR1: the wound allocation of the core's Surprise Attack burst (`wound_alloc:<bearer>:<target>:surprise`). The core picks the
-## burst's target itself, so each chain member whose burst is still unspent probes every living human-owned enemy, unseen like the
-## volley's: the core asks only the one its burst lands on, where the landing has a real choice (the table's #172 prompt asked
-## there). An AI-owned target keeps the automatic pick; an id the transcript already answered is not probed again.
+## D-PAR1: the wound allocation of the core's pre-attack beats: the Surprise Attack burst (`wound_alloc:<bearer>:<target>:surprise`),
+## Breath Attack (`:breath`, keyed by the activating unit), Crossing Attack (`:crossing`) and Storm Attack (`:storm:<k>`, one per
+## success of the bearer). The core picks each beat's target itself, so every ready bearer probes every living human-owned enemy,
+## unseen like the volley's: the core asks only where a beat lands with a real choice (the table's #172 prompt asked there). An
+## AI-owned target keeps the automatic pick; an id the transcript already answered is not probed again.
 static func surprise_alloc_probes(main, unit: GameUnit, transcript: Array) -> Array:
 	var ids: Array = []
 	if not choice_enabled("wound_alloc"):
 		return ids
 	var held := transcript.map(func(e: Dictionary) -> String: return str(e.get("id", "")) if str(e.get("t", "")) == "choice" else "")
+	var tails := {}   # bearer unit_id -> the id tails its beats may open
 	for b in [unit] + unit.get_attached_heroes():
-		if main.solo_controller == null or not main.solo_controller.surprise_attack_bearer_ready(b):
+		var bu := b as GameUnit
+		if bu == null or bu.get_alive_count() <= 0:
 			continue
-		var side := int((b as GameUnit).unit_properties.get("player_id", 0))
-		for u in main.opr_army_manager.game_units.values():
-			var gu := u as GameUnit
-			var id := "wound_alloc:%s:%s:surprise" % [(b as GameUnit).unit_id, gu.unit_id]
-			if gu.get_alive_count() > 0 and int(gu.unit_properties.get("player_id", 0)) != side \
-					and not main._solo_is_ai_unit(gu) and not held.has(id):
-				ids.append(id)
+		var t: Array = tails.get(bu.unit_id, [])
+		if main.solo_controller != null and main.solo_controller.surprise_attack_bearer_ready(bu):
+			t.append("surprise")
+		if bu.has_special_rule("Crossing Attack"):
+			t.append("crossing")
+		var storm_dice := 0
+		for e in RulesRegistry.unit_rules_of_primitive(bu, "Storm Attack"):
+			storm_dice += int(((e as Dictionary).get("params", {}) as Dictionary).get("dice", 3))
+		for k in storm_dice:
+			t.append("storm:%d" % k)
+		tails[bu.unit_id] = t
+		if RulesRegistry.unit_rule_active(bu, "Breath Attack") and not (tails.get(unit.unit_id, []) as Array).has("breath"):
+			tails[unit.unit_id] = (tails.get(unit.unit_id, []) as Array) + ["breath"]
+	var side := int(unit.unit_properties.get("player_id", 0))
+	for u in main.opr_army_manager.game_units.values():
+		var gu := u as GameUnit
+		if gu.get_alive_count() <= 0 or int(gu.unit_properties.get("player_id", 0)) == side or main._solo_is_ai_unit(gu):
+			continue
+		for bid in tails:
+			for tail in tails[bid]:
+				var id := "wound_alloc:%s:%s:%s" % [bid, gu.unit_id, tail]
+				if not held.has(id):
+					ids.append(id)
 	return ids
 
 
@@ -2289,8 +2308,9 @@ static func _land_beat_buffs(main, gu: GameUnit, d: Dictionary) -> void:
 		var want: int = int(left[sig][0])
 		if held >= want or (held > 0 and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_95_PARITY_BATCH):
 			continue
+		var quiet: Dictionary = (left[sig][2] as Dictionary).merged({"quiet": true})   # the core said the ACTIVE line
 		for _i in want - held:
-			main._solo_record_spell_mod(gu, str(left[sig][1]), left[sig][2])
+			main._solo_record_spell_mod(gu, str(left[sig][1]), quiet)
 
 
 ## Teleport / Ethereal: when the core executed the activation's reposition (`teleport_used`), write the three table stamps

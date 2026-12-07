@@ -99,3 +99,20 @@ activations whose unit chain carries a pre-attack beat or Surprise Attack withou
 #### Scenario: A casting unit carrying a pre-attack beat or Surprise Attack runs in core order
 - **WHEN** an AI caster carrying Mend or Surprise Attack casts with the cast door enabled
 - **THEN** `takes_ai_activation` returns `true`, `cast_not_asked` records no `beat_primitive`, and the core's single call resolves Surprise Attack (at activation start), casts, and Mend in core order
+
+### Requirement: A pre-attack beat's wounds on a human unit are placed by its owner through the rules core
+When the rules core lands the wounds of Surprise Attack, Breath Attack, Crossing Attack or Storm Attack on a human-owned unit
+whose allocation has a real choice (two or more models with a Tough model or mixed loadouts), it SHALL ask that unit's owner
+(`wound_alloc:<bearer>:<target>:surprise | breath | crossing | storm:<k>`); an AI-owned unit's wounds land by the core's order.
+
+#### Scenario: A human unit takes Breath or Storm wounds from an AI bearer
+- **WHEN** an AI Breath Attack or Storm Attack bearer's taken activation wounds a human unit of Tough(3) models
+- **THEN** the owner is asked once per landing and the clicked models take the wounds
+
+### Requirement: The rules core names the Utility Buff family in the table's words
+On a taken activation the rules core SHALL say each Utility Buff placement's record line (`<rule> on <unit> is ACTIVE: ...`) and
+pick line (`<rule>: <bearer> → <unit> (<effects>, once)`) so the battle log equals the table's.
+
+#### Scenario: A Courage Buff bearer's taken activation
+- **WHEN** the core resolves the beat
+- **THEN** the battle log holds the record and pick lines once each, equal to a door-off run
