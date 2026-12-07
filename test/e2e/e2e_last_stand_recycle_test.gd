@@ -1,4 +1,6 @@
 extends GdUnitTestSuite
+
+const ReserveFacade := preload("res://test/support/reserve_facade.gd")
 ## NML-1010 D11a — Last Stand recycling on the REAL main.tscn: an attacker unit destroyed for the first
 ## time comes back as a full-strength mission reserve (once), arrives only on the mission's die, the
 ## copy's own destruction is final, and a round start with no attacker on the table loses the reserves.
@@ -87,12 +89,34 @@ func test_the_defender_is_not_recycled_and_a_round_start_without_attackers_loses
 	assert_int(_main.opr_army_manager.get_game_units_for_player(1).filter(func(g: GameUnit) -> bool: return bool(g.unit_properties.get("recycled", false))).size()).is_equal(0)
 	var a := _on_table(2, "Raiders", 2)
 	_kill(a)   # no attacker unit is left on the table, only the recycled copy in reserve
-	_main._solo_recycle_reserves_lost(1)
+	ReserveFacade.reserves_lost(_main, 1)
 	assert_int(_copies_of("Raiders").size()).override_failure_message("round 1: before from_round nothing is lost").is_equal(1)
 	assert_bool(SoloController.unit_in_reserve(_copies_of("Raiders")[0])).is_true()
-	_main._solo_recycle_reserves_lost(2)
+	ReserveFacade.reserves_lost(_main, 2)
 	assert_bool(SoloController.unit_in_reserve(_copies_of("Raiders")[0])).override_failure_message("lost at round 2's start").is_false()
 	var text := ""
 	for e in _main.battle_log.entries():
 		text += str((e as Dictionary)["text"]) + "\n"
 	assert_str(text).contains("reserve unit(s) are lost")
+
+
+func test_an_arrived_copy_destroyed_on_the_table_does_not_return() -> void:
+	var u := _on_table(2, "Strikers", 2)
+	_kill(u)
+	var c: GameUnit = _copies_of("Strikers")[0]
+	c.unit_properties.erase("mission_reserve")   # it has arrived and stands on the table now
+	c.unit_properties["ambush_reserve"] = false
+	for m in c.models:
+		(m as ModelInstance).is_alive = true
+	_kill(c)
+	assert_int(_copies_of("Strikers").size()).override_failure_message("the copy's own destruction is final").is_equal(1)
+
+
+func test_one_attacker_standing_keeps_the_reserves() -> void:
+	var keep := _on_table(2, "Wardens", 2)
+	var a := _on_table(2, "Runners", 2)
+	_kill(a)
+	ReserveFacade.reserves_lost(_main, 2)
+	assert_bool(SoloController.unit_in_reserve(_copies_of("Runners")[0])) \
+		.override_failure_message("a unit on the table keeps the side's reserves").is_true()
+	assert_bool(keep.is_destroyed()).is_false()
