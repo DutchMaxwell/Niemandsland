@@ -1882,6 +1882,73 @@ mod tests {
         assert!(lines.iter().any(|l| l.rule == "wound_alloc" && l.text == "b: the owner allocates 4 wounds"), "{lines:?}");
     }
 
+    /// D-PAR1: the pre-attack beats' pool wounds are the target owner's to place, as the Surprise burst's are. "a" holds with no
+    /// shot and its beat lands on the mixed-kit "b" (every save fails); offered unanswered the core asks `id` of "b"; answered, the
+    /// named slots take the wounds (both models wounded, where the automatic order piles them on one); not offered, no ask.
+    /// RED: land the beat by `land_wounds_with` alone (no `land_beat_alloc`) -> no ask, the answer changes nothing.
+    fn beat_alloc_case(statics: &[UnitStatic], st: &State, id: &str) {
+        let run = |choice: Option<&str>| {
+            let mut t = vec![Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: true, pre_melee: [0, 0] }, intent(HOLD, None)];
+            t.extend(choice.map(|o| Input::Choice { id: id.into(), option: o.into() }));
+            loop {
+                match step_activation(statics, st, "a", &Terrain::default(), seams(), &t, true) {
+                    ActStep::NeedRoll { faces, kind, .. } => t.push(Faces(vec![if kind == "defense" { 1 } else { 6 }; faces])),
+                    other => return other,
+                }
+                assert!(t.len() < 12, "{id}: {t:?}");
+            }
+        };
+        match run(Some("")) {
+            ActStep::NeedChoice { id: got, options, owner, .. } => assert_eq!((got.as_str(), owner.as_str(), options.len()), (id, "b", 2)),
+            other => panic!("{id}: expected the beat's NeedChoice, got {other:?}"),
+        }
+        let end = |step: ActStep| match step {
+            ActStep::Done { state, .. } => state.wounds[2].clone(),
+            other => panic!("{id}: expected Done, got {other:?}"),
+        };
+        let auto = end(run(None));
+        assert_eq!(auto.iter().sum::<i64>(), 4, "{id}: fixture: two wounds land, piled on one model: {auto:?}");
+        assert_eq!(end(run(Some("slot:0,slot:1"))), vec![2, 2], "{id}: the owner's answer spreads the two wounds");
+        assert_ne!(auto, vec![2, 2], "{id}: the automatic order piles them");
+    }
+
+    /// The core names the Utility Buff family on the step path in the table's words (`_solo_apply_utility_buffs`): the pick line
+    /// and the Precision Debuff's own line, so a taken activation needs no table beat to log the rule. RED: drop the `say` -> no
+    /// "Precision Debuff:" line on the step path.
+    #[test]
+    fn the_utility_buff_says_its_table_lines_on_the_step_path() {
+        let (st, mut statics) = mixed_line();
+        statics[0].utility_buffs = vec![crate::unit::UtilityBuff { name: "Precision Debuff".into(), target: "enemy".into(), range_in: 60.0,
+            max_targets: 1, hit_mod: -1, once: true, ..Default::default() }];
+        let mut t = vec![Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: true, pre_melee: [0, 0] }, intent(HOLD, None)];
+        let lines = loop {
+            match step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) {
+                ActStep::NeedRoll { faces, .. } => t.push(Faces(vec![6; faces])),
+                ActStep::Done { lines, .. } => break lines,
+                other => panic!("{other:?}"),
+            }
+        };
+        let said: Vec<&str> = lines.iter().filter(|l| l.rule == "utility_buff").map(|l| l.text.as_str()).collect();
+        assert_eq!(said, vec!["Precision Debuff on b is ACTIVE: -1 to hit — applies ONCE", "Precision Debuff: a → b (-1 to hit, once)",
+            "Precision Debuff: -1 to hit on b until end of round"], "{lines:?}");
+    }
+
+    #[test]
+    fn the_breath_attack_asks_its_target_owner_for_the_wound_allocation() {
+        let (mut st, mut statics) = mixed_line();
+        st.positions[2] = vec![[4.0 * INCHES_TO_METERS, 0.0, 0.0], [4.0 * INCHES_TO_METERS, 0.0, 2.5 * INCHES_TO_METERS]];
+        statics[0].breath_attack_active = true;
+        beat_alloc_case(&statics, &st, "wound_alloc:a:b:breath");
+    }
+
+    #[test]
+    fn the_storm_attack_asks_its_target_owner_per_success() {
+        let (st, mut statics) = mixed_line();
+        statics[0].storm = vec![crate::unit::StormSpec { name: "Storm of Fire".into(), dice: 1, trigger: 2, range_in: 60.0, hits: 2,
+            facet: crate::unit::StormFacet::Ap1 }];
+        beat_alloc_case(&statics, &st, "wound_alloc:a:b:storm:0");
+    }
+
     /// A slot that is no option, and an answer that is no slot list, are refused at the choice's input (RED: accept any slot ->
     /// the bogus pick lands nothing and the activation is `Done`).
     #[test]

@@ -6,7 +6,9 @@ extends GdUnitTestSuite
 ## committed deny file with the Utility Buff primitive taken out of the beat group (the lift itself is a data PR of its own), and the door really ran the core (`CoreActivation.ai_runs`).
 ## What is compared here is the LANDING: the units' once-records and the `"X" on U is consumed (applies once)` lines. The rest of the volley (dice faces and the other lines) is the
 ## lift's own test; the Slayer Mark's AP and the moved-Indirect to-hit note are core gaps of their own (PLAN H log), so the end state is not compared whole.
-## RED: `CoreActivation.land_late_once = false` (the second test) -> the records stay on the table and the consumed line is missing.
+## One-core beats DOOR-1: the beats guard leaves the bearer's beat to the core alone, so no table record is placed after the capture; the
+## tests pin that the core places and spends it (one ACTIVE line, no record left, no table consumed line). RED: the guard off
+## (`carries_beat` false) -> the table runs the beat beside the core.
 ## PLAN_FIRST_DELETION 34 FT-C3: the table arm left before step 31 (the AI table resolver retires); door values are pinned as literals read on main af5c83610.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
@@ -152,7 +154,15 @@ func _consumed(r: Dictionary) -> Array:
 	return (r["lines"] as Array).filter(func(l: Variant) -> bool: return str(l).contains(" is consumed (applies once)"))
 
 
-func test_the_table_records_a_beat_placed_are_spent_through_the_door() -> void:
+## The core's ACTIVE lines for `rule` (the record placed and spent inside the core's one call).
+func _active(r: Dictionary, rule: String) -> Array:
+	return (r["lines"] as Array).filter(func(l: Variant) -> bool: return str(l).contains(rule + " on ") and str(l).contains(" is ACTIVE"))
+
+
+## One-core beats DOOR-1: the bearer's beat runs in the core's one call only (the beats guard), so the table places no record after
+## the capture and has nothing to land: the core places and spends the record itself and says its ACTIVE line once; no record is
+## left on any unit and the table says no consumed line.
+func test_the_core_places_and_spends_the_beat_record_itself() -> void:
 	for row in NAMES:
 		var ran := 0
 		var unequal: Array = []
@@ -162,23 +172,14 @@ func test_the_table_records_a_beat_placed_are_spent_through_the_door() -> void:
 				ran += int(on["ran"])
 				if not bool(on["takes"]):
 					unequal.append("seed %d at %s: the slice refuses the bearer" % [s, placement])
-				elif _consumed(on).is_empty():
-					unequal.append("seed %d at %s: the door spent nothing, nothing was compared" % [s, placement])
-				elif _consumed(on) != WANT_CONSUMED[row[0]]:
-					unequal.append("seed %d at %s: consumed lines on %s, want %s" % [s, placement, _consumed(on), WANT_CONSUMED[row[0]]])
+				elif _active(on, row[0]).size() != 1:
+					unequal.append("seed %d at %s: ACTIVE lines %s, want one" % [s, placement, _active(on, row[0])])
+				elif not _consumed(on).is_empty():
+					unequal.append("seed %d at %s: a table consumed line %s" % [s, placement, _consumed(on)])
 				elif _mods(on) != WANT_MODS:
 					unequal.append("seed %d at %s: records on %s, want %s" % [s, placement, _mods(on), WANT_MODS])
 		assert_array(unequal).override_failure_message("%s: %d unequal, e.g. %s" % [row[0], unequal.size(), unequal.slice(0, 2)]).is_empty()
 		assert_int(ran).override_failure_message("%s: the door must run the core in every seed" % row[0]).is_equal(SEEDS * PLACEMENTS.size())
-
-
-## The check can fail: with the landing off the door leaves the table's record on the foe and says no consumed line.
-func test_without_the_landing_the_record_goes_stale() -> void:
-	CoreActivation.land_late_once = false
-	var on := await _probe("gf", "custodian_brothers", "Shred Mark", 0, 7.0, ["Caster(2)"], 3.0, true)
-	assert_int(int(on["ran"])).is_equal(1)
-	assert_array(_mods(on)["Def"]).is_equal(["Shred Mark//once"])
-	assert_array(_consumed(on)).is_empty()
 
 
 ## The shadow (`NML_CORE_SHADOW=1`) captures the same moment a second time through `CoreActivation.capture`: its board must not replace the AI activation's snapshot.
@@ -187,4 +188,4 @@ func test_the_landing_holds_with_the_shadow_capture_on() -> void:
 	var on := await _probe("gf", "custodian_brothers", "Shred Mark", 0, 7.0, ["Caster(2)"], 3.0, true)
 	assert_int(int(on["ran"])).is_equal(1)
 	assert_dict(_mods(on)).is_equal(WANT_MODS)
-	assert_int(_consumed(on).size()).is_equal(1)
+	assert_int(_active(on, "Shred Mark").size()).is_equal(1)
