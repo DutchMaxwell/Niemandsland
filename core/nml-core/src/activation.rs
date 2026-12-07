@@ -130,8 +130,9 @@ pub enum ActStep {
     /// and the table puts the models back. `lines` is the one cancel sentence.
     Cancelled { lines: Vec<LogLine> },
     /// `unported`: the resolver's own `ShootResult.unported` marks (dice.rs `mark`), so a core that
-    /// knows it diverged from the table says so; `[]` on a fully ported volley.
-    Done { state: State, lines: Vec<LogLine>, landings: Vec<Landing>, unported: Vec<&'static str> },
+    /// knows it diverged from the table says so; `[]` on a fully ported volley. `revived`: each casualty Reanimation stood back
+    /// up, `(member unit, casualty ordinal at the start)` in restore order (`ShootResult.revived`, `restored_of`).
+    Done { state: State, lines: Vec<LogLine>, landings: Vec<Landing>, unported: Vec<&'static str>, revived: Vec<(usize, usize)> },
 }
 
 /// The order rules, checked in their numbered order on each input; the error
@@ -714,11 +715,11 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
         }
         let rest: Vec<Input> = std::iter::once(Input::Begin).chain(t[2..].iter().cloned()).collect();
         return match step_activation(statics, &moved, unit, terrain, seams, &rest, enforce) {
-            ActStep::Done { state: mut s, lines, landings, unported } => {
+            ActStep::Done { state: mut s, lines, landings, unported, revived } => {
                 for &u in &chain {
                     s.positions[u] = back_to_start(&s.positions[u], &moved.positions[u], &state.positions[u]);
                 }
-                ActStep::Done { state: s, lines, landings, unported }
+                ActStep::Done { state: s, lines, landings, unported, revived }
             }
             ActStep::Refused { index, reason } => ActStep::Refused { index: if index == 0 { 0 } else { index + 1 }, reason },
             other => other,
@@ -1058,7 +1059,7 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
                     eprintln!("LANDING-GAP {unit}: {gap}");
                 }
             }
-            ActStep::Done { state: end, lines: [moved, lines].concat(), landings, unported: shot.unported }
+            ActStep::Done { state: end, lines: [moved, lines].concat(), landings, unported: shot.unported, revived: shot.revived }
         }
         Step::Done(Err(u), ..) => ActStep::Refused { index: t.len(), reason: format!("{u:?}") },
     }
@@ -1112,20 +1113,21 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
         Step::Refused { reason, .. } => ActStep::Refused { index: t.len(), reason },
         // A bad answer is refused at its input; an ask the spend reached is NeedChoice with the lines before it; an answer to a choice
         // never opened (it does not matter: one candidate, or successes for all) is refused; an ask never reached is done automatic.
-        Step::Done((next, _), lines, landings) => match (answer, reached.take()) {
+        Step::Done((next, shot), lines, landings) => match (answer, reached.take()) {
             (Some((i, _)), Some(FreeChoice { bad: Some(reason), .. })) => ActStep::Refused { index: i, reason },
             (Some((_, None)), Some(FreeChoice { reached: Some((_, owner)), hints, lines, landings, .. })) =>
                 ActStep::NeedChoice { id, options: hints, owner, lines, landings },
             (Some((i, Some(_))), Some(FreeChoice { reached: None, .. })) =>
                 ActStep::Refused { index: i, reason: format!("no Reanimation choice is open in this activation start (got {id})") },
-            _ => ActStep::Done { state: next, lines, landings, unported: Vec::new() },
+            _ => ActStep::Done { state: next, lines, landings, unported: Vec::new(), revived: shot.revived },
         },
     }
 }
 
-/// One model the activation start stood back up: its unit's key, its wounds and its spot (world metres).
+/// One model the activation start stood back up: its unit's key, which casualty it is (`dead`: the ordinal among the unit's
+/// casualties at the start, as `dead:<key>:<k>` names it), its wounds and its spot (world metres).
 #[derive(Debug, Clone, PartialEq)]
-pub struct Revived { pub key: String, pub wounds: i64, pub at: [f64; 3] }
+pub struct Revived { pub key: String, pub dead: usize, pub wounds: i64, pub at: [f64; 3] }
 
 /// One standing model the activation start healed: its unit's key, its slot (capture order) and its wounds now.
 #[derive(Debug, Clone, PartialEq)]
@@ -1133,13 +1135,16 @@ pub struct Healed { pub key: String, pub slot: usize, pub wounds_left: i64 }
 
 /// What a `Start`'s `Done` restored, per unit in roster order: `tray_reanimation` heals in place, then inserts each revived model
 /// at slot 0, so the first `after - before` slots are the revived (listed in restore order) and the rest are the capture's slots.
-/// The door lands both lists itself; a start answers no delta row.
-pub fn restored_of(before: &State, after: &State) -> (Vec<Revived>, Vec<Healed>) {
+/// `ids` is the `Done`'s `revived` (restore order), which names each revived casualty. The door lands both lists itself; a start
+/// answers no delta row.
+pub fn restored_of(before: &State, after: &State, ids: &[(usize, usize)]) -> (Vec<Revived>, Vec<Healed>) {
     let (mut revived, mut healed) = (Vec::new(), Vec::new());
     for (u, key) in before.roster.keys.iter().enumerate() {
         let back = after.positions[u].len().saturating_sub(before.positions[u].len());
+        let mut named = ids.iter().filter(|i| i.0 == u).map(|i| i.1);
         for k in (0..back).rev() {
-            revived.push(Revived { key: key.clone(), wounds: after.wounds[u].get(k).copied().unwrap_or(0), at: after.positions[u][k] });
+            let dead = named.next().unwrap_or(usize::MAX); // never unnamed: every restore records its casualty
+            revived.push(Revived { key: key.clone(), dead, wounds: after.wounds[u].get(k).copied().unwrap_or(0), at: after.positions[u][k] });
         }
         let now = after.wounds[u].get(back..).unwrap_or(&[]);
         for (slot, (_, &a)) in before.wounds[u].iter().zip(now).enumerate().filter(|(_, (b, a))| a != b) {

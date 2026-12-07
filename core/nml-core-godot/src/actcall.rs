@@ -495,7 +495,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("step", "cancelled");
             out.set("lines", &lines_of(&lines));
         }
-        ActStep::Done { state: s, lines, landings, unported } => {
+        ActStep::Done { state: s, lines, landings, unported, revived: ids } => {
             out.set("step", "done");
             out.set("lines", &lines_of(&lines));
             let mut marks = VarArray::new();
@@ -506,9 +506,9 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             out.set("landings", &landings_of(state, &landings));
             // A start alone answers what it restored (`revived` / `healed`), which the door lands itself, and no delta row.
             if t.get(1) == Some(&Input::Start) {
-                let (revived, healed) = restored_of(state, &s);
+                let (revived, healed) = restored_of(state, &s, &ids);
                 let v3 = |p: [f64; 3]| Vector3::new(p[0] as f32, p[1] as f32, p[2] as f32);
-                out.set("revived", &revived.iter().map(|r| vdict! { "unit" => r.key.as_str(), "wounds" => r.wounds, "at" => v3(r.at) }.to_variant()).collect::<VarArray>());
+                out.set("revived", &revived.iter().map(|r| vdict! { "unit" => r.key.as_str(), "dead" => r.dead as i64, "wounds" => r.wounds, "at" => v3(r.at) }.to_variant()).collect::<VarArray>());
                 out.set("healed", &healed.iter().map(|h| vdict! { "unit" => h.key.as_str(), "slot" => h.slot as i64, "wounds_left" => h.wounds_left }.to_variant()).collect::<VarArray>());
                 out.set("delta", &VarArray::new());
             } else {
