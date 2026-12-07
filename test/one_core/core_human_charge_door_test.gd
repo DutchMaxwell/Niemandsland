@@ -197,7 +197,8 @@ func test_r12_switched_off_core_holds_the_human_charge_by_hand() -> void:
 func test_r13_ai_defender_hit_and_run_step_follows_the_core_charge() -> void:
 	for with_rule: bool in [true, false]:
 		var att := _unit(1, "Charger", 1, 0.0, 1, 1)
-		var foe := _unit(2, "Raiders", 3, 6.0, 1, 3, {"defense": 2, "rules": ["Hit & Run"] if with_rule else []})
+		var foe := _unit(2, "Raiders", 3, 6.0, 1, 3, {"defense": 2, "faction_folder": "custodian_brothers",   # a book that fields Hit & Run
+			"rules": ["Hit & Run"] if with_rule else []})
 		var anchor := _unit(1, "Anchor", 1, -20.0, 1, 1)
 		_start_charge(att)
 		assert_bool(bool(_place_charge(att, foe, 0.0).get("ok", false))).is_true()
