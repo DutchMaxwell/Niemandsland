@@ -1162,7 +1162,6 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 	var rolled := false
 	var successes := 0
 	var acted := false
-	var clicked_revives := {}
 	for _step in 8:
 		var inputs := t
 		if not main._solo_batch and not main._solo_both_ai:
@@ -1186,11 +1185,9 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 		if kind_step == "need_choice":
 			var id := str(r.get("id", ""))
 			var options: Array = r.get("options", [])
-			clicked_revives.clear()
 			var answer: String = await main._solo_prompt_core_reanimation(
-				unit, successes, options, core.revive_spots(h, unit.unit_id), alive_slots, dead_pools, clicked_revives)
+				unit, successes, options, core.revive_spots(h, unit.unit_id), alive_slots, dead_pools)
 			if not answer_fits(id, options, answer):
-				clicked_revives.clear()
 				answer = "auto"
 			t.append({"t": "choice", "id": id, "option": answer})
 			continue
@@ -1199,7 +1196,6 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 					and str((t[-1] as Dictionary).get("option", "")) != "auto":
 				main._log_rule_event(BattleLog.Category.COMBAT,
 					"Reanimation: %s — falling back to automatic allocation" % str(r.get("reason", "choice refused")), ai)
-				clicked_revives.clear()
 				(t[-1] as Dictionary)["option"] = "auto"
 				continue
 			push_error("CoreActivation.run_start: %s refused %s" % [unit.get_name(), r])
@@ -1217,7 +1213,7 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 					unit.unit_properties["reanimation_aura_ended"] = true
 				main._log_rule_event(int((line as Dictionary).get("category", BattleLog.Category.COMBAT)),
 					txt, ai, str((line as Dictionary).get("detail", "")))
-			var landed := _land_reanimation(main, unit, r.get("revived", []), r.get("healed", []), alive_slots, dead_pools, clicked_revives)
+			var landed := _land_reanimation(main, unit, r.get("revived", []), r.get("healed", []), alive_slots, dead_pools)
 			acted = rolled or int(landed["models"]) > 0 or int(landed["wounds"]) > 0
 			break
 		push_error("CoreActivation.run_start: %s unexpected step %s" % [unit.get_name(), r])
@@ -1233,10 +1229,11 @@ static func surface_snap(main, p: Vector3) -> Vector3:
 
 
 ## Land `done["healed"]` and `done["revived"]` from `step_activation` `Start` onto the live table models.
-## Honours exact owner-clicked casualties first (`clicked_revives`), then table cheapest-first lowest-index order.
+## Each revived entry names its casualty (`dead`: the ordinal among the unit's casualties at the start, `dead_pools[unit][dead]`):
+## the door lands exactly that model and picks none itself; an entry without a valid name is a defect (push_error, skipped).
 ## Regiment members keep their tray rank (no world-position write, no broadcast_move); loose models snap to surface and sync wounds then move.
 static func _land_reanimation(main, unit: GameUnit, revived: Array, healed: Array,
-		alive_slots: Dictionary, dead_pools: Dictionary, clicked_revives: Dictionary = {}) -> Dictionary:
+		alive_slots: Dictionary, dead_pools: Dictionary) -> Dictionary:
 	var models_back := 0
 	var wounds_back := 0
 	for item in healed:
@@ -1254,6 +1251,7 @@ static func _land_reanimation(main, unit: GameUnit, revived: Array, healed: Arra
 			main.radial_menu_controller._update_wound_marker(m)
 		if main.network_manager != null and main.network_manager.has_method("broadcast_model_wounds"):
 			main.network_manager.broadcast_model_wounds(m)
+	var landed_dead := {}
 	for item in revived:
 		var d := item as Dictionary
 		var uid := str(d.get("unit", ""))
@@ -1262,26 +1260,14 @@ static func _land_reanimation(main, unit: GameUnit, revived: Array, healed: Arra
 		if gu == null or dp.is_empty():
 			continue
 		var w := int(d.get("wounds", 1))
-		var m: ModelInstance = null
-		var picked_list: Array = clicked_revives.get(uid, [])
-		while not picked_list.is_empty() and m == null:
-			var cand := picked_list.pop_front() as ModelInstance
-			if dp.has(cand) and maxi(cand.wounds_max, 1) >= w:
-				m = cand
-				dp.erase(m)
-		if m == null:
-			# Automatic remainder matches SoloController.reanimation_plan: cheapest wounds_max first, lowest model_index first.
-			var best_idx := -1
-			for i in range(dp.size()):
-				var dm := dp[i] as ModelInstance
-				if maxi(dm.wounds_max, 1) < w:
-					continue
-				if best_idx < 0 or maxi(dm.wounds_max, 1) < maxi((dp[best_idx] as ModelInstance).wounds_max, 1) \
-						or (maxi(dm.wounds_max, 1) == maxi((dp[best_idx] as ModelInstance).wounds_max, 1) \
-						and dm.model_index < (dp[best_idx] as ModelInstance).model_index):
-					best_idx = i
-			m = dp[maxi(best_idx, 0)] as ModelInstance
-			dp.remove_at(maxi(best_idx, 0))
+		var k := int(d.get("dead", -1))
+		var landed_k: Array = landed_dead.get(uid, [])
+		if k < 0 or k >= dp.size() or landed_k.has(k):
+			push_error("CoreActivation._land_reanimation: %s revived entry names no fallen model: %s" % [uid, d])
+			continue
+		landed_k.append(k)
+		landed_dead[uid] = landed_k
+		var m := dp[k] as ModelInstance
 		var in_regiment: bool = m.node != null and is_instance_valid(m.node) and m.node.has_meta(RegimentTray.MEMBER_META)
 		if main.radial_menu_controller != null:
 			main.radial_menu_controller._revive_single_model(m, gu)

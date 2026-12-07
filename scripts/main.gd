@@ -7401,11 +7401,11 @@ func begin_activation(unit: GameUnit) -> bool:
 
 
 ## one-core-reanimation (2.3): interactive click prompt for the core's `reanimation:<unit>` choice.
-## Shows candidate rings at `spots` (skipping rings for AoF:R regiment tray members), records exact clicked
-## casualty models in `clicked_revives` (`uid -> Array[ModelInstance]`), emits mixed-wounds casualties last-first
-## per member (`sim.rs`), and returns the comma-separated answer (`"auto"` when none picked).
+## Shows candidate rings at `spots` (skipping rings for AoF:R regiment tray members), emits mixed-wounds casualties
+## last-first per member (`sim.rs`), and returns the comma-separated answer (`"auto"` when none picked). The core's
+## `done.revived` names the casualty each restore stands up; the prompt keeps no pick of its own.
 func _solo_prompt_core_reanimation(unit: GameUnit, successes: int, options: Array, spots: Array,
-		alive_slots: Dictionary, dead_pools: Dictionary, clicked_revives: Dictionary = {}) -> String:
+		alive_slots: Dictionary, dead_pools: Dictionary) -> String:
 	var spot_by_id := {}
 	for s in spots:
 		var sd := s as Dictionary
@@ -7442,7 +7442,7 @@ func _solo_prompt_core_reanimation(unit: GameUnit, successes: int, options: Arra
 					continue
 				cap[opt] = maxi(m.wounds_max, 1)
 				dead_opt["%s:%d" % [uid, m.model_index]] = opt
-				dead_meta[opt] = {"uid": uid, "k": idx, "model": m}
+				dead_meta[opt] = {"uid": uid, "k": idx}
 				if not in_reg:
 					rings.append(_solo_spawn_picked_ring(p))
 				pick_spots.append({"unit": m.unit, "index": m.model_index, "p": p, "r": SoloController.model_base_radius_m(m)})
@@ -7513,7 +7513,6 @@ func _solo_prompt_core_reanimation(unit: GameUnit, successes: int, options: Arra
 		if dp.size() > 1 and dp.any(func(dm: ModelInstance) -> bool: return dm.wounds_max != (dp[0] as ModelInstance).wounds_max):
 			opts_u.sort_custom(func(a: String, b: String) -> bool:
 				return int((dead_meta[a] as Dictionary)["k"]) > int((dead_meta[b] as Dictionary)["k"]))
-		clicked_revives[uid] = opts_u.map(func(o: String) -> ModelInstance: return (dead_meta[o] as Dictionary)["model"])
 		for opt in opts_u:
 			for _c in int(counts[opt]):
 				picked.append(opt)
