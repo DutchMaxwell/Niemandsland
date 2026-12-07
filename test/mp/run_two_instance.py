@@ -1431,6 +1431,7 @@ class Run:
             and all(any(t.startswith(line) for t in v.get("battle_log_tail", [])) for v in s.values()),
             diagnostic=lambda s: diag(s) + " host_g1=%r" % self._unit(s, "host", "mp2_oc_g1")))
         self._wound_alloc_phase()
+        self._effect_trap_wound_alloc_phase()
         self._push_replace_phase()
 
     def _push_replace_phase(self) -> None:
@@ -1483,6 +1484,41 @@ class Run:
             diagnostic=lambda s: "wall wounds host=%r guest=%r prompt=%r tail=%r" % (
                 wounds(s, "host"), wounds(s, "guest"), s["guest"]["one_core"]["wound_prompt"],
                 s["host"].get("battle_log_tail", [])[-4:])))
+
+    def _effect_trap_wound_alloc_phase(self) -> None:
+        """one-core-effects (B1): host resolves secret Trap D6+1 hits on a guest-owned mixed-kit unit via
+        NmlCore.step_effect_hits; (a) guest receives wound_alloc:effect:<unit>:0 over the relay and clicks
+        slot 2 (both peers agree [1, 1, 0]); (b) a second unit drops/ignores the prompt mid-choice and the
+        host falls back after timeout to automatic slot 0 ([0, 1, 1] on both peers)."""
+        trap_ok, trap_drop = "mp2_trap_g", "mp2_trap_drop"
+        self.command_both("setup_trap_alloc", {"unit": trap_ok, "net_id": 9420, "x": 0.25})
+        self.wait_condition(
+            "trap alloc unit on both peers",
+            lambda s: all(self._unit(s, r, trap_ok) for r in ("host", "guest")))
+        self.command("guest", "answer_wound_prompt", {"unit": trap_ok, "clicks": [2, -1]})
+        self.command("host", "one_core_trap", {"unit": trap_ok})
+        wounds = lambda s, role, uid: self._unit(s, role, uid).get("wounds", [])
+        self.checkpoint("one-core-trap-wound-alloc", self.wait_condition(
+            "guest answered trap wound_alloc and slot 2 died on both peers",
+            lambda s: (
+                wounds(s, "host", trap_ok) == [1, 1, 0] and wounds(s, "guest", trap_ok) == [1, 1, 0]
+                and s["guest"]["one_core"]["wound_prompt"]["opened"] == 1),
+            diagnostic=lambda s: "trap_ok host=%r guest=%r prompt=%r tail=%r" % (
+                wounds(s, "host", trap_ok), wounds(s, "guest", trap_ok), s["guest"]["one_core"]["wound_prompt"],
+                s["host"].get("battle_log_tail", [])[-4:])))
+        # (b) Peer drop / unanswered prompt mid-choice -> host falls back to automatic slot 0 ([0, 1, 1]).
+        self.command_both("setup_trap_alloc", {"unit": trap_drop, "net_id": 9430, "x": 0.40, "timeout_s": 1.5})
+        self.wait_condition(
+            "trap drop unit on both peers",
+            lambda s: all(self._unit(s, r, trap_drop) for r in ("host", "guest")))
+        self.command("host", "one_core_trap", {"unit": trap_drop})
+        self.checkpoint("one-core-trap-peer-drop", self.wait_condition(
+            "host timed out unanswered trap wound_alloc and landed automatic slot 0 on both peers",
+            lambda s: wounds(s, "host", trap_drop) == [0, 1, 1] and wounds(s, "guest", trap_drop) == [0, 1, 1],
+            diagnostic=lambda s: "trap_drop host=%r guest=%r tail=%r" % (
+                wounds(s, "host", trap_drop), wounds(s, "guest", trap_drop),
+                s["host"].get("battle_log_tail", [])[-4:])))
+        self.command_both("clear_wound_prompt")
 
     def stop(self) -> None:
         for role in ("host", "guest"):

@@ -609,6 +609,31 @@ impl NmlCore {
         roundcall::morale_step_of(nml_core::round::step_morale(&slot.statics, &slot.cap.state, &unit.to_string(), &args, seams, &faces))
     }
 
+    /// Standalone effect hits step on handle `h` (`nml_core::effect::step_effect_hits`, Trap / generic effect hits).
+    #[func]
+    fn step_effect_hits(&mut self, h: i64, unit: GString, opts: VarDictionary, supplied: VarArray, choice: GString) -> VarDictionary {
+        let Some(i) = self.index(h) else { return roundcall::morale_refused("unknown handle") };
+        let (args, ep) = roundcall::effect_args_of(&opts);
+        let mut seams = self.seams_for_step();
+        if let Some(rules_epoch) = ep {
+            seams.rules_epoch = rules_epoch;
+        }
+        let Ok(faces) = roundcall::supplied_of(&supplied) else { return roundcall::morale_refused("supplied dice faces must be in 1..=6") };
+        let ch_s = choice.to_string();
+        let ch = (!ch_s.is_empty()).then_some(ch_s.as_str());
+        let (step, next_state) = {
+            let slot = self.slab[i].as_ref().unwrap();
+            nml_core::effect::step_effect_hits(&slot.statics, &slot.cap.state, &unit.to_string(), &args, seams, &faces, ch)
+        };
+        let mut out = roundcall::effect_step_of(step, &self.slab[i].as_ref().unwrap().cap.state);
+        if let Some(st) = next_state {
+            let mut copy = self.copy_of(h).unwrap();
+            copy.0.state = st;
+            out.set("handle", self.push(Slot { cap: copy.0, statics: copy.1 }));
+        }
+        out
+    }
+
     /// `AiMissionEval.score(state, player[, reply_threat])` ai_mission_eval.gd:344.
     /// `rich` = the leaf that prices the reply threat first (ai_planner.gd:508-510).
     #[func]

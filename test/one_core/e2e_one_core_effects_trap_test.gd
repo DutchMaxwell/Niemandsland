@@ -290,6 +290,17 @@ func test_human_wound_alloc_solo_hotseat_and_ai_gate(timeout := 120000) -> void:
 	_main.solo_ai_slots = {2: true}
 	var u_ai: GameUnit = _make_victim({"player": 2, "unit_name": "AiTough", "models": 3, "tough": 3, "defense": 4})["unit"]
 	assert_array(CoreActivation.pending_choices(_main, u_ai, [{"t": "begin"}, {"t": "effect"}])).is_empty()
+	# 4. EPOCH_73_V36 once-per-game Regeneration grant is spent when Trap wounds come in (even if regen ignores them all).
+	_clear_board()
+	_main.solo_ai_slots = {2: true}
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	var u_rg: GameUnit = _make_victim({"player": 2, "unit_name": "RegenGrant", "models": 5, "defense": 5, "regen_grant": true})["unit"]
+	_seed_faces([2, 1, 6, 6, 6])
+	await _main.call("_solo_secret_trap_hits", u_rg)
+	assert_int(u_rg.get_alive_count()).override_failure_message("all-ignored regen grant must keep 5/5 alive").is_equal(5)
+	var recs: Array = u_rg.unit_properties.get("spell_records", [])
+	assert_bool(not recs.is_empty() and bool((recs[0] as Dictionary).get("used", false))) \
+		.override_failure_message("EPOCH_73_V36 once-Regeneration grant must be marked used on incoming Trap wound: %s" % [recs]).is_true()
 	assert_int(int(core.live_handles())).is_equal(0)
 	await E2EBoot.settle(get_tree())
 

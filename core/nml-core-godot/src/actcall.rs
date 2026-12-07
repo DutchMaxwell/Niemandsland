@@ -191,7 +191,7 @@ pub(crate) fn lines_of(lines: &[LogLine]) -> VarArray {
     out
 }
 
-fn landings_of(state: &State, landings: &[Landing]) -> VarArray {
+pub(crate) fn landings_of(state: &State, landings: &[Landing]) -> VarArray {
     let mut out = VarArray::new();
     for l in landings {
         let mut models = VarArray::new();
