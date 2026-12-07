@@ -30,7 +30,8 @@ func after_test() -> void:
 	AiActRecorder.rules_epoch = _epoch0   # statics leak across gdUnit tests - restore
 
 
-## `n` models of Tough `tough` in a row along x, 1.5" apart from x = `x0_in`, at z = 0.
+## `n` models of Tough `tough` in a coherent formation (within GF p.7's 9" span): model 0 at `(x0_in, 0)` and the
+## rest in a 3-wide block starting 1.5" to the right, so only model 0 stands on `x <= 0.0` when `x0_in == 0.0`.
 func _unit(id: String, n: int, x0_in: float, tough: int = 1) -> GameUnit:
 	var u: GameUnit = auto_free(GameUnit.new())
 	u.unit_id = id
@@ -43,7 +44,9 @@ func _unit(id: String, n: int, x0_in: float, tough: int = 1) -> GameUnit:
 		m.wounds_current = tough
 		m.node = auto_free(Node3D.new())
 		add_child(m.node)
-		m.node.global_position = Vector3((x0_in + float(i) * 1.5) * IN2M, 0, 0)
+		var pos_in := Vector2(x0_in, 0.0) if i == 0 else Vector2(x0_in + (1.0 + float((i - 1) % 3)) * 1.5,
+			(float((i - 1) / 3) - 1.0) * 1.5)
+		m.node.global_position = Vector3(pos_in.x * IN2M, 0, pos_in.y * IN2M)
 		u.models.append(m)
 	_mgr.game_units[id] = u
 	return u
@@ -72,7 +75,7 @@ func _standing_dice(unit: GameUnit, epoch: int) -> int:
 ## The dice of a 6" move away from the field, the first model starting in it.
 func _move_dice(unit: GameUnit, epoch: int) -> int:
 	AiActRecorder.rules_epoch = epoch
-	_solo._execute_move(unit, Vector3(6.75 * IN2M, 0, 12.0 * IN2M), 6.0, false)
+	_solo._move_toward(unit, Vector3(6.75 * IN2M, 0, 12.0 * IN2M), 6.0, false)
 	return _solo.last_dangerous_dice
 
 

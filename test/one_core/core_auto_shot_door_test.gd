@@ -29,7 +29,7 @@ func before_test() -> void:
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
 	SoloHarness.instant(_main)
-	MovementPlanner.fast_planner = false   # the deterministic precise planner (as e2e_auto_preview_test.gd)
+	SoloController.fast_planner = false   # the deterministic precise planner (as e2e_auto_preview_test.gd)
 	CoreActivation._env = 1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()

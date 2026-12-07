@@ -3221,12 +3221,13 @@ const KIND_SEPARATION := 5   # NmlCore.unit_move: the charger's 1" back-off afte
 static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vector3, target: GameUnit, band_in: float,
 		player := false) -> Dictionary:
 	var h := capture_sc(sc, func(plain: Dictionary) -> void:   # the table's lateral-escape budget of this round
-		plain["sidestep_budget"] = {"round": sc._current_round(), "used": SoloController.SIDESTEP_BUDGET_PER_ROUND - sc._sidestep_budget})
+		plain["sidestep_budget"] = {"round": int(plain.get("round", sc._current_round())),
+			"used": SoloController.SIDESTEP_BUDGET_PER_ROUND - sc._sidestep_budget})
 	if h == 0:
 		return {"ok": false, "reason": "the core could not read the board"}
 	var core: Object = sc._core_node_ready()
 	var r: Dictionary = core.unit_move(h, unit.unit_id, kind, goal, target.unit_id if target != null else "", band_in,
-		MovementPlanner.fast_planner, MovementPlanner.fast_planner_guard, AiActRecorder.rules_epoch, player)
+		SoloController.fast_planner, SoloController.fast_planner_guard, AiActRecorder.rules_epoch, player)
 	core.release(h)
 	if not bool(r.get("ok", false)):
 		return r
@@ -3271,7 +3272,8 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 		data["dangerous_why"] = dangerous_why(n)
 	data.merge(sc._move_extra, true)
 	sc._move_extra = {}
-	sc.record_decision({"kind": "move", "unit": unit.get_name(), "candidates": [], "chosen": "", "why": "core move door",
+	var why := "difficult cap" if float(r["budget_in"]) + 0.01 < band_in else "core move door"
+	sc.record_decision({"kind": "move", "unit": unit.get_name(), "candidates": [], "chosen": "", "why": why,
 		"rule": "%s move bands, difficult 6\" cap; the rules core's move" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
 		"data": data})
 	return r
@@ -3316,7 +3318,7 @@ static func _controller_terrain(sc: SoloController) -> Dictionary:
 	var half: Vector2 = sc._table_half_extents()
 	var w_ft: float = half.x * 2.0 / (12.0 * 0.0254)
 	var d_ft: float = half.y * 2.0 / (12.0 * 0.0254)
-	var walls: Array = MoveRecorder._flatten(sc.walls_provider.call()) if sc.walls_provider.is_valid() else []
+	var walls: Array = AiActRecorder._flatten(sc.walls_provider.call()) if sc.walls_provider.is_valid() else []
 	var cells: Array = []
 	if sc.terrain_type_at.is_valid():
 		var cell_m := 3.0 * 0.0254

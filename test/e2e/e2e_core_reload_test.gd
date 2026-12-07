@@ -115,7 +115,6 @@ func test_reload_rebuilds_the_core_node_and_header(timeout := 120000) -> void:
 	await E2EBoot.settle(get_tree())
 
 
-func test_with_the_core_off_the_tree_is_chosen_and_logged(timeout := 120000) -> void:
-	BattleSim._core_env = 0   # core off, as a failed load or NML_CORE=0 leaves it (after_test restores)
+func test_albtraum_always_arms_the_core_planner(timeout := 120000) -> void:
 	var sc := _arm()
-	assert_bool(sc.difficulty_by_slot[2].planner).is_false()
+	assert_bool(sc.difficulty_by_slot[2].planner).is_true()

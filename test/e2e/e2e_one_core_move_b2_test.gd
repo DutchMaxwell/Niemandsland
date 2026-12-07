@@ -99,7 +99,7 @@ func test_player_auto_advance_across_dangerous_ground_lands_on_door_without_reai
 	var sc := SoloHarness.start(_main, [2])
 	_spy = SpyCore.new()
 	sc._core_node = _spy
-	MovementPlanner.fast_planner = false
+	SoloController.fast_planner = false
 	var o: Node = _main.terrain_overlay
 	o.grid_cells.clear()
 	# 3" Dangerous cell directly ahead of the unit's right flank (x = 3", z = 4.5"): AI sidesteps it; player does not.
@@ -181,10 +181,11 @@ func test_core_search_decline_in_shipped_grade_holds_unit_with_one_line_and_no_g
 		.override_failure_message("expected one battle-log line naming the decline reason, got %s" % str(_main.battle_log.entries().slice(log_before))) \
 		.is_equal(1)
 
-	# Control: a research preset (`planner_v1`, eval_fit = true) still reaches GDScript search on core decline.
+	# Control: after MV-12, a research preset (`planner_v1`) also holds on core decline without GDScript search.
 	raiders.is_activated = false
 	sc.set_difficulty(2, SoloDifficulty.for_grade("planner_v1"))
 	CoreActivation.legacy.erase("plan_decline")
 	var picked := sc._planner_pick_unit([raiders])
 	assert_object(picked).is_same(raiders)
-	assert_int(int((CoreActivation.legacy.get("plan_decline", {}) as Dictionary).get("rollout:used", 0))).is_equal(1)
+	assert_int(int((CoreActivation.legacy.get("plan_decline", {}) as Dictionary).get("rollout:used", 0))).is_equal(0)
+	assert_str(str(sc._planner_intent.get("declined", ""))).is_equal("stub core decline")

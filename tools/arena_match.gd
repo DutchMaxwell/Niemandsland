@@ -376,7 +376,7 @@ func _run() -> void:
 	# time" conclusion was void; re-measure with this ordering when the cap matters).
 	var _pg := OS.get_environment("NML_PLANNER_GUARD").strip_edges()
 	if _pg.is_valid_int():
-		MovementPlanner.fast_planner_guard = int(_pg)
+		SoloController.fast_planner_guard = int(_pg)
 	var solo: Node = main.get("solo_controller")
 	if solo == null:
 		printerr("[ARENA] FATAL: SoloController not created")
@@ -592,7 +592,6 @@ func _run() -> void:
 	AiActRecorder.close()
 	AiDiceRecorder.close()
 	AiShotRecorder.close()
-	AiPlanner.close()
 	BattleSim.prof_mark("teardown", _prof_td_t0)
 	if BattleSim.profile_enabled():   # NML-1072: final wall-clock split, one line per phase
 		for k in BattleSim.profile.keys():
@@ -771,7 +770,6 @@ func _write_result_json(main: Node, army_manager: Node, opener: int, winner: Str
 		},
 		"search_knobs": search_knobs(),
 		"decision_counts": _stringify_keys(_decision_counts),
-		"clone": clone_stamp(),
 		"meters": _stringify_keys(_meters),
 		"menu_probe": _menu_probe,
 		"teacher_rows": _teacher_rows,
@@ -809,61 +807,16 @@ func _write_result_json(main: Node, army_manager: Node, opener: int, winner: Str
 	printerr("[ARENA] result JSON: %s" % path)
 
 
-## Search-knob provenance (12.08. morning quake): a result dir must PROVE which
-## search configuration produced it — the phantom reference survived because
-## runs differed only in env vars nobody recorded. Stamped are the EFFECTIVE
-## values (the lazy accessors resolve env + default, exactly what the game
-## consumed); net_loaded is the boot-time load probe's permanent record.
-## What the CLONE actually did in THIS game — never what the environment asked
-## for. A box running a repo older than the knob ignores it silently, and the
-## run then reproduces the previous experiment while looking like a new one
-## (cost me a 45-minute wave, 16.08.). Absent stamp = old build: the scorers
-## refuse such a run instead of averaging it in.
-static func clone_stamp() -> Dictionary:
-	var want := OS.get_environment("NML_CLONE_PATH").strip_edges()
-	var k := OS.get_environment("NML_CLONE_SEARCH").strip_edges()
-	var p1 := OS.get_environment("NML_CLONE_P1").strip_edges()
-	var p2 := OS.get_environment("NML_CLONE_P2").strip_edges()
-	if p1 != "" or p2 != "":
-		var k1 := OS.get_environment("NML_CLONE_SEARCH_P1").strip_edges()
-		var k2 := OS.get_environment("NML_CLONE_SEARCH_P2").strip_edges()
-		# Turn 4: the DEEP-TEACHER knob is corpus identity — a depth-2 book must
-		# never be mistaken for a 1-ply one, so the stamp carries it (gate food).
-		var dg := OS.get_environment("NML_CLONE_SEARCH_DEPTH").strip_edges()
-		var dt := OS.get_environment("NML_CLONE_SEARCH_DEEP_TOP").strip_edges()
-		return {"requested": want, "p1": p1, "p2": p2,
-			"loaded": not AiClone.net_for(1).is_empty() or not AiClone.net_for(2).is_empty(),
-			"loaded_p1": not AiClone.net_for(1).is_empty(),
-			"loaded_p2": not AiClone.net_for(2).is_empty(),
-			"search": int(k) if k.is_valid_int() else 0,
-			"search_p1": int(k1) if k1.is_valid_int() else (int(k) if k.is_valid_int() else 0),
-			"search_p2": int(k2) if k2.is_valid_int() else (int(k) if k.is_valid_int() else 0),
-			"depth": int(dg) if dg.is_valid_int() else 0,
-			"deep_top": int(dt) if dt.is_valid_int() else (8 if dg.is_valid_int() and int(dg) > 0 else 0),
-			"seat": OS.get_environment("NML_CLONE_SIDE").strip_edges(), "stamp_version": 2}
-	var dg2 := OS.get_environment("NML_CLONE_SEARCH_DEPTH").strip_edges()
-	return {"requested": want, "loaded": not AiClone.net().is_empty(),
-		"search": int(k) if k.is_valid_int() else 0,
-		"depth": int(dg2) if dg2.is_valid_int() else 0,
-		"seat": OS.get_environment("NML_CLONE_SIDE").strip_edges(),
-		"stamp_version": 2}
-
-
+## Search-knob provenance: a result dir proves which search configuration
+## produced it — stamped are the effective values resolved from env + defaults.
 static func search_knobs() -> Dictionary:
-	var fw := OS.get_environment("NML_FIT_WEIGHTS").strip_edges()
-	var net_loaded := fw == "net" and not AiMissionEval._net().is_empty()
 	return {
 		"top_k": AiPlanner.top_k_default(),
 		"horizon": AiPlanner.horizon(),
 		"seat_depth": AiPlanner.seat_mode(),
 		"depth_discount": AiPlanner.depth_discount(),
-		"fit_weights": "net" if net_loaded else ("v2" if fw == "v2" else "v4"),
-		"fit_blend": AiMissionEval.fit_blend(),
-		"net_path": OS.get_environment("NML_NET_PATH"),
-		"net_loaded": net_loaded,
 		"playout_rich": AiPlanner.playout_rich(),
 		"playout_margin": AiPlanner.close_margin(),
-		"playout_fired": AiPlanner.playout_arbitrations,
 		# NML-1073 M5 D1-B7: the resolver behind this game's combat, the same key the act
 		# corpus header carries (act_recorder.gd `_header_line`). Constant on the table.
 		"dice": "table",
@@ -1269,20 +1222,6 @@ func _parse_config() -> void:
 			quit(1)
 			return
 
-	# Same silent-fallback class, eval side: a typo'd NML_FIT_WEIGHTS used to
-	# select v4 quietly, and a net request whose weights file is missing or
-	# unparseable used to fall back to the linear eval quietly (the "verify
-	# the net actually loaded" box probe, now enforced at boot instead).
-	var fw := OS.get_environment("NML_FIT_WEIGHTS").strip_edges()
-	if not (fw in ["", "v2", "v4", "net"]):
-		printerr("[ARENA] FATAL: unknown NML_FIT_WEIGHTS '%s' (allowed: v2, v4, net)" % fw)
-		quit(1)
-		return
-	if fw == "net" and AiMissionEval._net().is_empty():
-		printerr("[ARENA] FATAL: NML_FIT_WEIGHTS=net but no loadable model at NML_NET_PATH '%s'"
-				% OS.get_environment("NML_NET_PATH"))
-		quit(1)
-		return
 
 func _env_or(key: String, fallback: String) -> String:
 	var v := OS.get_environment(key).strip_edges()

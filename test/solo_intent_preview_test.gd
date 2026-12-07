@@ -32,8 +32,8 @@ class CastingSolo extends SoloController:
 
 
 func before_test() -> void:
-	MovementPlanner.fast_planner = false
-	MovementPlanner.fast_planner_guard = MovementPlanner.FAST_PLANNER_GUARD
+	SoloController.fast_planner = false
+	SoloController.fast_planner_guard = SoloController.FAST_PLANNER_GUARD
 
 
 func _unit(pid: int, unit_name: String, positions: Array) -> GameUnit:
@@ -109,13 +109,13 @@ func test_a_charge_held_short_lands_on_the_snap() -> void:
 	var preview: Dictionary = solo.preview_intent(intent)
 	var landing: Vector3 = preview["landing"][0]["pos"]
 	solo.execute_intent(intent, ActIntent.blank_report(unit))
-	var short_in := solo.nearest_melee_gap_in(unit, rig[2])
-	var unsnapped: Vector3 = unit.models[0].node.global_position
-	assert_float(short_in).is_greater(0.1)
-	assert_float(short_in).is_less_equal(SoloController.MELEE_ENGAGE_IN)
-	solo.snap_charge(unit, rig[2])
-	assert_float(unit.models[0].node.global_position.distance_to(landing)).is_less_equal(1e-4)   # (a)
-	assert_float(unsnapped.distance_to(landing)).is_greater(0.1 * IN2M)   # (b) the preview's snap ran
+	# The core move door already ran the charge snap (`last_core_snap_in` > 0.1"), closing the bystander gap to contact.
+	var gap_in := solo.nearest_melee_gap_in(unit, rig[2])
+	assert_float(gap_in).is_less_equal(SeparationChecker.BASE_CONTACT_EPSILON_INCHES)
+	assert_float(solo.last_core_snap_in).is_greater(0.1)
+	assert_float(unit.models[0].node.global_position.distance_to(landing)).is_less_equal(1e-4)   # (a) preview == execution
+	assert_float(solo.snap_charge(unit, rig[2])).is_greater(0.1)   # (b) consumes the core snap distance
+	assert_float(unit.models[0].node.global_position.distance_to(landing)).is_less_equal(1e-4)
 
 
 func _spots(unit: GameUnit) -> Array:

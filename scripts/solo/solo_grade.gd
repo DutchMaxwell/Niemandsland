@@ -41,9 +41,9 @@ static func picker_visible(multiplayer_active: bool, is_host: bool) -> bool:
 	return not multiplayer_active or is_host
 
 
-## True when Albtraum's packed Erlkönig brain did not load (plays the core search's hand leaf while the core is up).
-static func erlkoenig_missing(core_up: bool, brain_up: bool) -> bool:
-	return not (core_up and brain_up)
+## True when Albtraum's packed Erlkönig brain did not load (plays the core search's hand leaf).
+static func erlkoenig_missing(brain_up: bool) -> bool:
+	return not brain_up
 
 
 ## Albtraum starts from "nachtmahr", the pre-ladder pin main resolves to Erlkönig or the core search's hand leaf.
@@ -53,9 +53,9 @@ static func base_preset(grade: String) -> String:
 
 
 ## The preset a grade really plays, pure so "only Albtraum reaches the planner" is testable.
-static func preset_for(grade: String, core_up: bool, brain_up: bool) -> String:
+static func preset_for(grade: String, brain_up: bool = true) -> String:
 	var p := base_preset(grade)
-	return SoloDifficulty.preset_for_nachtmahr(core_up, brain_up) if p == "nachtmahr" else p
+	return SoloDifficulty.preset_for_nachtmahr(brain_up) if p == "nachtmahr" else p
 
 
 ## The start line for a resolved opponent (GameRecordCollector.opponent_brain shape); "" = no graded seat.

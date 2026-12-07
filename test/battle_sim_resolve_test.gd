@@ -1,10 +1,7 @@
 extends GdUnitTestSuite
-## BattleSim.resolve, movement half (phase-1 step 2a). One activation resolved
-## on a CLONE: the whole unit translates toward the goal, clamped by the
-## official move band (advance 6" / rush+charge 12" for plain infantry); the
-## input state stays untouched; the actor comes back activation-spent.
-## The first nine cases resolve through the core (`CoreResolve.resolve`); the
-## later ones still hand-compute on the GDScript twin until their own step.
+## Core resolve tests (`CoreResolve.resolve`). One activation resolved on a clone:
+## movement clamped by the official move band, combat expectation, morale, wound carry,
+## and fatigue rules; the input state stays untouched.
 
 const IN2M := 0.0254
 
@@ -235,9 +232,9 @@ func test_shooting_above_half_never_tests() -> void:
 
 
 ## Gap 18a: the Banner the dice path honours (main.gd's morale bonus) has to reach the
-## sim's expected morale too. The SAME volley, twice: a Q4 squad shot to half breaks
-## without a Banner (target 4+ -> 0.5 fail) and holds with one (3+ -> 0.333). The
-## banner-less line is the counter-probe — a merely softened morale would fail it.
+## sim's expected morale too. The SAME volley, twice: a Q4 squad in slot 0 (round 1
+## morale_dither = 0.373) shot to half breaks without a Banner (target 4+ -> 0.5 fail)
+## and holds with one (3+ -> 0.333). The banner-less line is the counter-probe.
 func test_banner_holds_a_q4_squad_that_would_otherwise_break() -> void:
 	for cfg in [[["Banner"], false], [[], true]]:
 		var shooter := _armed(2, [Vector3.ZERO], "Shooter",
@@ -246,7 +243,7 @@ func test_banner_holds_a_q4_squad_that_would_otherwise_break() -> void:
 		for i in range(4):
 			squad_pos.append(Vector3((12.0 + i) * IN2M, 0, 0))
 		var squad := _armed(1, squad_pos, "Squad", [{"name": "Rifle", "range": 24}], cfg[0])
-		var next := BattleSim.resolve(_capture([shooter, squad]),
+		var next := CoreResolve.resolve(_capture([squad, shooter]),
 			{"unit": "Shooter", "kind": AiDecision.Action.HOLD, "shoot": "Squad"})
 		var sq: Dictionary = next["units"]["Squad"]
 		assert_int(int(sq["alive"])).is_equal(2)
@@ -255,14 +252,14 @@ func test_banner_holds_a_q4_squad_that_would_otherwise_break() -> void:
 
 
 ## Single-model units measure morale in TOUGH WOUNDS (p.10): a Tough(6) hero
-## shot from 6 to 3 wounds is at half its tough value and shakes at Q4.
+## shot from 6 to 3 wounds is at half its tough value and shakes at Q4 (slot 0, dither 0.373).
 func test_single_model_tough_tests_on_the_wounds_scale() -> void:
 	var shooter := _armed(2, [Vector3.ZERO], "Shooter",
 		[{"name": "Cannon", "range": 24, "attacks": 12}])
 	var hero := _armed(1, [Vector3(12.0 * IN2M, 0, 0)], "Hero",
 		[{"name": "Rifle", "range": 24}], ["Tough(6)"], 6)
 	(hero.models[0] as ModelInstance).wounds_max = 6
-	var next := BattleSim.resolve(_capture([shooter, hero]),
+	var next := CoreResolve.resolve(_capture([hero, shooter]),
 		{"unit": "Shooter", "kind": AiDecision.Action.HOLD, "shoot": "Hero"})
 	var h: Dictionary = next["units"]["Hero"]
 	assert_int(int(h["wounds"][0])).is_equal(3)
@@ -274,7 +271,7 @@ func test_single_model_tough_tests_on_the_wounds_scale() -> void:
 func test_hold_recovers_shaken_on_the_clone() -> void:
 	var state := _state_with_grunts()
 	(state["units"]["Grunts"] as Dictionary)["shaken"] = true
-	var next := BattleSim.resolve(state, {"unit": "Grunts", "kind": AiDecision.Action.HOLD})
+	var next := CoreResolve.resolve(state, {"unit": "Grunts", "kind": AiDecision.Action.HOLD})
 	assert_bool(bool((next["units"]["Grunts"] as Dictionary)["shaken"])).is_false()
 	assert_bool(bool((state["units"]["Grunts"] as Dictionary)["shaken"])).is_true()
 
@@ -283,13 +280,13 @@ func test_hold_recovers_shaken_on_the_clone() -> void:
 
 ## Hand-computed: 4 attacks Q4 into Def4 = 1.0 wound -> 1 of 2 victims dies
 ## (at half); the club's 1 attack strikes back for 0.25 -> floored to none.
-## Loser (fewer wounds dealt) tests, Q4 fails at/below half => ROUT — the
+## Loser (fewer wounds dealt) tests, Q4 fails at/below half (slot 0, dither 0.373) => ROUT — the
 ## unit leaves the board. The winner stands untouched.
 func test_melee_loser_at_half_routs_winner_stands() -> void:
 	var brutes := _armed(2, [Vector3.ZERO], "Brutes", [{"name": "Fists", "range": 0}])
 	var victims := _armed(1, [Vector3(8.0 * IN2M, 0, 0), Vector3(9.0 * IN2M, 0, 0)],
 		"Victims", [{"name": "Club", "range": 0, "attacks": 1}])
-	var next := BattleSim.resolve(_capture([brutes, victims]),
+	var next := CoreResolve.resolve(_capture([victims, brutes]),
 		{"unit": "Brutes", "kind": AiDecision.Action.CHARGE,
 		"dest": Vector3(8.0 * IN2M, 0, 0), "charge": "Victims"})
 	var v: Dictionary = next["units"]["Victims"]
@@ -301,14 +298,14 @@ func test_melee_loser_at_half_routs_winner_stands() -> void:
 
 
 ## The same loss ABOVE half (1 of 4 dead) is only SHAKEN — Rout needs half or
-## less even in melee.
+## less even in melee (slot 0, dither 0.373).
 func test_melee_loser_above_half_is_shaken() -> void:
 	var brutes := _armed(2, [Vector3.ZERO], "Brutes", [{"name": "Fists", "range": 0}])
 	var pos: Array = []
 	for i in range(4):
 		pos.append(Vector3((8.0 + i) * IN2M, 0, 0))
 	var victims := _armed(1, pos, "Victims", [{"name": "Club", "range": 0, "attacks": 1}])
-	var next := BattleSim.resolve(_capture([brutes, victims]),
+	var next := CoreResolve.resolve(_capture([victims, brutes]),
 		{"unit": "Brutes", "kind": AiDecision.Action.CHARGE,
 		"dest": Vector3(8.0 * IN2M, 0, 0), "charge": "Victims"})
 	var v: Dictionary = next["units"]["Victims"]
@@ -329,11 +326,11 @@ func test_fractional_wounds_carry_across_volleys() -> void:
 		pos.append(Vector3((12.0 + i) * IN2M, 0, 0))
 	var squad := _armed(1, pos, "Squad", [{"name": "Rifle", "range": 24}])
 	var state := _capture([a, b, squad])
-	var s1 := BattleSim.resolve(state, {"unit": "A", "kind": AiDecision.Action.HOLD, "shoot": "Squad"})
+	var s1 := CoreResolve.resolve(state, {"unit": "A", "kind": AiDecision.Action.HOLD, "shoot": "Squad"})
 	var sq1: Dictionary = s1["units"]["Squad"]
 	assert_int(int(sq1["alive"])).is_equal(4)
 	assert_float(float(sq1.get("wound_frac", 0.0))).is_equal_approx(0.5, 0.001)
-	var s2 := BattleSim.resolve(s1, {"unit": "B", "kind": AiDecision.Action.HOLD, "shoot": "Squad"})
+	var s2 := CoreResolve.resolve(s1, {"unit": "B", "kind": AiDecision.Action.HOLD, "shoot": "Squad"})
 	assert_int(int((s2["units"]["Squad"] as Dictionary)["alive"])).is_equal(3)
 	# The input state never carries the side effect (clone contract).
 	assert_float(float((state["units"]["Squad"] as Dictionary).get("wound_frac", 0.0))).is_equal_approx(0.0, 0.001)
@@ -348,16 +345,16 @@ func test_fatigued_charger_hits_only_on_sixes_in_expectation() -> void:
 	var squad := _armed(1, [Vector3(8.0 * IN2M, 0, 0), Vector3(9.0 * IN2M, 0, 0)],
 		"Squad", [{"name": "Club", "range": 0, "attacks": 1}])
 	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
-	army.game_units = {"Grunts": grunts, "Squad": squad}
+	army.game_units = {"Squad": squad, "Grunts": grunts}
 	var state := BattleSim.capture(army, func() -> Array: return [Vector3.ZERO],
 		func(_i: int) -> int: return 0, 1, 4)
 	var charge := {"unit": "Grunts", "kind": AiDecision.Action.CHARGE,
 		"dest": Vector3(8.0 * IN2M, 0, 0), "charge": "Squad"}
-	var fresh := BattleSim.resolve(state, charge)
+	var fresh := CoreResolve.resolve(state, charge)
 	# fresh: 1 kill drops the pair to half, the loser fails morale and ROUTS (2b)
 	assert_int(int((fresh["units"]["Squad"] as Dictionary)["alive"])).is_equal(0)
 	(state["units"]["Grunts"] as Dictionary)["fatigued"] = true
-	var tired := BattleSim.resolve(state, charge)
+	var tired := CoreResolve.resolve(state, charge)
 	assert_int(int((tired["units"]["Squad"] as Dictionary)["alive"])).override_failure_message(
 		"a fatigued charger must not kill in expectation").is_equal(2)
 
@@ -374,5 +371,5 @@ func test_reach_hunt_simulator_moves_only_charge_the_extra_distance() -> void:
 	var goal := Vector3(40.0 * IN2M, 0, 0)
 	var start := _centre(state)
 	for pair in [[AiDecision.Action.RUSH, 12.0], [AiDecision.Action.CHARGE, 14.0]]:
-		var next := BattleSim.resolve(state, {"unit": "Grunts", "kind": pair[0], "dest": goal})
+		var next := CoreResolve.resolve(state, {"unit": "Grunts", "kind": pair[0], "dest": goal})
 		assert_float((_centre(next) - start).length() / IN2M).is_equal_approx(pair[1], 0.01)

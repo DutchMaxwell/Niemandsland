@@ -1,7 +1,9 @@
 extends SceneTree
-## Stage A: fixed action -> final table model positions vs the Rust executor.
-## No target selection, combat, dice, or changes to the production controller.
-const Replay := preload("res://tools/node_recheck.gd")
+## Stage A: fixed action -> final model positions vs the Rust executor.
+## Note (one-core-move MV-11/MV-14): the GDScript move executor and MovementPlanner are retired;
+## test/fixtures/position_parity/baseline.json and formation_call["planned"] are the frozen record of the
+## former table half. No target selection, combat, dice, or changes to the production controller.
+const Replay := preload("res://tools/plain_state_replay.gd")
 const IN2M := 0.0254
 
 class FixtureArmy extends OPRArmyManager:
@@ -106,9 +108,8 @@ func _run() -> void:
 			"out": out_path = kv[1]
 			"limit": limit = int(kv[1])
 			"diag": diag = kv[1] == "1"
-	if not ClassDB.class_exists("NmlCore") or OS.get_environment("NML_CORE") != "1" \
-			or OS.get_environment("NML_CORE_MOVE") != "1" or out_path.is_empty():
-		printerr("POSITION_PARITY_ERROR: extension, both MOVE flags, and out= are required")
+	if not ClassDB.class_exists("NmlCore") or out_path.is_empty():
+		printerr("POSITION_PARITY_ERROR: extension and out= are required")
 		quit(2)
 		return
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(fixture_path))
@@ -150,14 +151,8 @@ func _one(f: Dictionary, core: Object, diag: bool = false) -> Dictionary:
 	solo.setup(army, null, null)
 	solo.board_in = Vector2(f["board_in"][0], f["board_in"][1])
 	army.current_round = int(f["round"])
-	solo.prewarm_enabled = false
-	MovementPlanner.fast_planner = bool(f["fast_planner"])
-	MovementPlanner.fast_planner_guard = int(f["fast_planner_guard"])
-	# This instance is the reference oracle. The Rust path is called explicitly
-	# below, so fallback cannot secretly provide either side of the comparison.
-	SoloController._move_seam_env = 0
-	SoloController._move_check_env = 0
-	solo.core_move_door = false   # the table half measures the GDScript executor, never the core's move door
+	SoloController.fast_planner = bool(f["fast_planner"])
+	SoloController.fast_planner_guard = int(f["fast_planner_guard"])
 	var units: Dictionary = {}
 	var plain_units: Dictionary = {}
 	for spec in f["units"]:
@@ -239,7 +234,7 @@ func _one(f: Dictionary, core: Object, diag: bool = false) -> Dictionary:
 		"action":{"unit":action["unit"],"kind":action["kind"],"dest":action["dest"],"charge":action["target"]}}
 	started = Time.get_ticks_usec()
 	var rust: Dictionary = core.plan_unit_step({"position_action":envelope},
-		MovementPlanner.fast_planner,MovementPlanner.fast_planner_guard)
+		SoloController.fast_planner,SoloController.fast_planner_guard)
 	var rust_us := Time.get_ticks_usec()-started
 	var row := {"id":f["id"],"model_ids":ids,"table_end":table_end,
 		"rust_end":_points(rust.get("position_end",[])),"rust_model_ids":rust.get("model_ids",[]),
@@ -262,13 +257,11 @@ func _one(f: Dictionary, core: Object, diag: bool = false) -> Dictionary:
 			printerr("POSITION_PARITY_ERROR: formation input %s: %s" % [f["id"],core.last_error()])
 			board.queue_free()
 			return {}
-		var result: Dictionary = core.plan_unit_step(call,MovementPlanner.fast_planner,MovementPlanner.fast_planner_guard)
-		var trails: Array = []
-		var opts: Dictionary = call["opts"].duplicate(true)
-		var reference := MovementPlanner.plan_unit_step(call["model_pos"],call["delta"],call["walls"],
-			call["grid"],call["allow_contact"],call["board_in"],trails,opts)
-		row["formation"] = {"table":_points2(reference),"rust":_points2(result.get("planned",[])),
-			"recorded":f["formation_call"]["planned"],"ok":bool(result.get("ok",false)),
+		var result: Dictionary = core.plan_unit_step(call,SoloController.fast_planner,SoloController.fast_planner_guard)
+		# The GDScript MovementPlanner is retired; formation_call["planned"] is the frozen table-half record.
+		var recorded: Array = f["formation_call"]["planned"]
+		row["formation"] = {"table":recorded,"rust":_points2(result.get("planned",[])),
+			"recorded":recorded,"ok":bool(result.get("ok",false)),
 			"reason":str(result.get("decline_reason",""))}
 	# Break RefCounted model/unit and attached-hero cycles before freeing nodes.
 	for u in units.values():

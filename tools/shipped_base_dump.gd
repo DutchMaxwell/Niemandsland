@@ -50,7 +50,6 @@ static func shipped_knobs() -> Dictionary:
 	solo.shipped_brain_sha = "shipped-base-dump"
 	var diff := SoloDifficulty.for_grade("planner_v0")
 	solo._apply_aifix(diff)
-	AiMissionEval.eval_variant = solo._eval_variant_for(diff)
 	# The knobs block is state-INDEPENDENT (only profiles/terrain read the state),
 	# so an empty unit table is the exact reading a real game writes.
 	var head: Dictionary = AiActRecorder._header_line({"units": {}}, Callable())

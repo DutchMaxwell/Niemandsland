@@ -68,7 +68,7 @@ func test_record_names_the_opponent_the_game_really_ran(timeout := 120000) -> vo
 	_main._solo_interactive_grade = "nachtmahr"
 	_main._solo_apply_difficulty()
 	var brain: Dictionary = _main.game_record_collector.build_record()["brain"]
-	var ran := SoloDifficulty.preset_for_nachtmahr(BattleSim.core_enabled(), _main.solo_controller.shipped_brain_ready())
+	var ran := SoloDifficulty.preset_for_nachtmahr(_main.solo_controller.shipped_brain_ready())
 	var want := {"engine": "classic", "id": "nachtmahr", "hash": ""}
 	if ran == "planner_v0":
 		var sha: String = _main.solo_controller.shipped_brain_sha

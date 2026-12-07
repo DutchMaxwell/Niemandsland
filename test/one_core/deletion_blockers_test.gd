@@ -30,22 +30,12 @@ const BLOCKERS: Array[Dictionary] = [
 		"header": "static func refusals(", "needles": ["not gu.source_data is OPRApiClient.OPRUnit"]},
 	# The move family (OpenSpec change one-core-move): NACHTMAHR's decisions and moves that still run in GDScript. Each
 	# needle is the call its step removes, with the guard that makes it live where a guard decides, never a bare name.
-	{"name": "a move the core declines falls back to MovementPlanner.plan_unit_step", "retire": "one-core-move MV-11",
-		"file": CONTROLLER, "header": "func _core_move_plan(",
-		"needles": ["if seam.is_empty() or _move_check_on():\n\t\tvar planned: Array = MovementPlanner.plan_unit_step("]},
-	{"name": "a core-absent game or a fixture without a board runs the GDScript move executor",
-		"retire": "one-core-move MV-11", "file": CONTROLLER, "header": "func _execute_move(",
-		"needles": ["if core_move_door and _move_seam_on() and _core_has_board():\n\t\treturn _door_move("]},
 	{"name": "an Aircraft's mandatory straight run lands with the table's own move, not the move door",
 		"retire": "one-core-move MV-6", "file": CONTROLLER, "header": "func _act_aircraft(",
 		"needles": ["_aircraft_move(unit, dir2, move_in)"]},
-	{"name": "a pick the core search does not use runs the GDScript search only for research presets or when the core is off",
-		"retire": "one-core-move MV-12", "file": CONTROLLER,
-		"header": "func _planner_pick_unit(", "needles": ["if not bool(pick.get(\"used\", false)) and _gd_search_allowed(diff):\n\t\tvar _ph_gd := 0"
-			+ "\n\t\tif act_wall_enabled():\n\t\t\t_ph_gd = _phase_enter()\n\t\tpick = AiPlanner.plan_with_rollout(state, me)"]},
 	{"name": "every grade but Albtraum plays the decision tree", "retire": "one-core-move MV-15 / MV-16 (open question Q1)",
 		"file": GRADE, "header": "static func preset_for(",
-		"needles": ["return SoloDifficulty.preset_for_nachtmahr(core_up, brain_up) if p == \"nachtmahr\" else p"]},
+		"needles": ["return SoloDifficulty.preset_for_nachtmahr(brain_up) if p == \"nachtmahr\" else p"]},
 	# PLAN H (H-4): the facts the table-remains plan retires.
 	{"name": "the table's Mend/Breath beats run only as the core's fallback (the else branch of the beats guard)", "retire": "P4.D-41 / H-5..H-9", "file": MAIN,
 		"header": "func _solo_activate_one_ai_body(", "needles": ["else:\n\t\tawait _solo_apply_mend(unit)\n\t\tawait _solo_apply_breath_attack(unit)"]},
@@ -568,6 +558,38 @@ func test_the_charge_declaration_gate_runs_on_the_core_and_the_table_probe_is_go
 		assert_str(String(b["name"])).is_not_equal("the charge declaration gate runs the GDScript corridor probe")
 
 
+## one-core-move MV-11 / MV-14 (flipped rows (a) and (b)): the GDScript move executor (`_execute_move`,
+## `_plan_positions`, `_plan_move`, `_core_move_plan`, `_danger_detour`, `through_toll_verdict`, plan cache,
+## terrain-grid builders), the retired `NML_CORE_MOVE` switch, `movement_planner.gd` and `move_recorder.gd` are
+## gone; `_move_toward` and `_move_away` call `_door_move` directly.
+## RED: re-add `_execute_move(` in `_move_toward`, restore `movement_planner.gd` / `move_recorder.gd`, or re-add `NML_CORE_MOVE`.
+func test_the_gdscript_move_executor_and_movement_planner_are_gone() -> void:
+	assert_bool(FileAccess.file_exists("res://scripts/solo/movement_planner.gd")) \
+		.override_failure_message("scripts/solo/movement_planner.gd still exists").is_false()
+	assert_bool(FileAccess.file_exists("res://scripts/solo/move_recorder.gd")) \
+		.override_failure_message("scripts/solo/move_recorder.gd still exists").is_false()
+	var sc_src := _source(CONTROLLER)
+	for gone in ["func _execute_move(", "func _plan_positions(", "func _plan_move(",
+			"func _core_move_plan(", "func _core_move_step(", "func _core_move_diff(",
+			"func _danger_detour(", "func through_toll_verdict(", "func _terrain_grid_in(",
+			"func _plan_signature(", "func _plan_cache_store(",
+			"static func _move_seam_on(", "static func move_seam_wanted(", "static func _move_check_on("]:
+		assert_str(_span(sc_src, gone)).override_failure_message("%s still in solo_controller.gd" % gone).is_empty()
+	for entry in ["func _move_toward(", "func _move_away("]:
+		var body := _span(sc_src, entry)
+		assert_str(body).override_failure_message("%s not found" % entry).is_not_empty()
+		assert_bool(body.contains("_door_move(")) \
+			.override_failure_message("%s does not call _door_move directly" % entry).is_true()
+		assert_bool(body.contains("_execute_move(")) \
+			.override_failure_message("%s still calls _execute_move" % entry).is_false()
+	assert_bool(sc_src.contains("NML_CORE_MOVE")).override_failure_message("NML_CORE_MOVE still read in solo_controller.gd").is_false()
+	assert_bool(sc_src.contains("MovementPlanner.")).override_failure_message("MovementPlanner still referenced in solo_controller.gd").is_false()
+	assert_bool(sc_src.contains("MoveRecorder.")).override_failure_message("MoveRecorder still referenced in solo_controller.gd").is_false()
+	for b in BLOCKERS:
+		assert_str(String(b["name"])).is_not_equal("a move the core declines falls back to MovementPlanner.plan_unit_step")
+		assert_str(String(b["name"])).is_not_equal("a core-absent game or a fixture without a board runs the GDScript move executor")
+
+
 func test_the_table_decides_no_spell_record_expiry_at_round_change() -> void:
 	var main_src := _source(MAIN)
 	var exp_body := _span(main_src, "func _solo_expire_spell_tokens(")
@@ -605,3 +627,43 @@ func test_the_ai_door_takes_every_rush_and_beat_bearing_casters() -> void:
 	for b in BLOCKERS:
 		assert_str(String(b["name"])).override_failure_message("retired Rush blocker row still in BLOCKERS").is_not_equal(
 			"the AI door takes a Rush only for a move-through bearer or a caster")
+
+
+## one-core-move MV-10 / MV-12 / MV-13 (flipped row (c)): the GDScript search (`AiPlanner.plan_with_rollout`,
+## `BattleSim.resolve` and friends), the GDScript leaf evaluator (`ai_mission_eval.gd`), and the research arms
+## (`ai_clone.gd`, `policy_order.gd`, `move_research`) are gone; `_planner_pick_unit` runs only the core seam.
+## RED: re-add `AiPlanner.plan_with_rollout` or `_gd_search_allowed` to `_planner_pick_unit`, or restore any retired file.
+func test_the_gdscript_search_leaf_evaluator_and_research_arms_are_gone() -> void:
+	for retired in ["res://scripts/solo/ai_mission_eval.gd", "res://scripts/solo/ai_clone.gd",
+			"res://scripts/solo/policy_order.gd"]:
+		assert_bool(FileAccess.file_exists(retired)).override_failure_message("%s still exists" % retired).is_false()
+	var sc_src := _source(CONTROLLER)
+	var pick := _span(sc_src, "func _planner_pick_unit(")
+	assert_str(pick).override_failure_message("_planner_pick_unit not found").is_not_empty()
+	assert_bool(pick.contains("_core_plan(")).override_failure_message("_planner_pick_unit does not ask _core_plan").is_true()
+	for gone_needle in ["plan_with_rollout", "_gd_search_allowed", "BattleSim.core_enabled", "AiMissionEval",
+			"AiClone", "state[\"charge_illegal\"]", "_pick_features_wanted"]:
+		assert_bool(pick.contains(gone_needle)).override_failure_message(
+			"_planner_pick_unit still references %s" % gone_needle).is_false()
+	for gone_fn in ["func _gd_search_allowed(", "func _clone_active(", "func _solve_clone(",
+			"func _teacher_rows_on(", "func _teacher_row(", "func _flush_teacher_row(",
+			"static func _nearest_menu_entry(", "func _playout_net_gate(", "func _pick_features_wanted(",
+			"func _core_selfcheck(", "func _menu_probe("]:
+		assert_str(_span(sc_src, gone_fn)).override_failure_message("%s still in solo_controller.gd" % gone_fn).is_empty()
+	assert_bool(sc_src.contains("NML_CLONE") or sc_src.contains("NML_PLAYOUT_NET")) \
+		.override_failure_message("retired research env switch still in solo_controller.gd").is_false()
+	var planner_src := _source("res://scripts/solo/ai_planner.gd")
+	for gone_fn in ["static func plan_with_rollout(", "static func plan(", "static func candidates(",
+			"static func candidates_wide(", "static func full_playout(", "static func rollout_boundaries(",
+			"static func take_last_leaf("]:
+		assert_str(_span(planner_src, gone_fn)).override_failure_message("%s still in ai_planner.gd" % gone_fn).is_empty()
+	var sim_src := _source("res://scripts/solo/battle_sim.gd")
+	for gone_fn in ["static func resolve(", "static func resolve_stochastic(", "static func reply_threat(",
+			"static func board_rows(", "static func playout_seize(", "static func charge_illegal_plain("]:
+		assert_str(_span(sim_src, gone_fn)).override_failure_message("%s still in battle_sim.gd" % gone_fn).is_empty()
+	assert_bool(_span(_source("res://scripts/solo/solo_difficulty.gd"), "static func preset_for_nachtmahr(").contains("core_up")) \
+		.override_failure_message("preset_for_nachtmahr still carries core_up").is_false()
+	assert_bool(_span(_source(GRADE), "static func preset_for(").contains("core_up")) \
+		.override_failure_message("SoloGrade.preset_for still carries core_up").is_false()
+	for b in BLOCKERS:
+		assert_str(String(b["retire"])).is_not_equal("one-core-move MV-12")

@@ -270,7 +270,6 @@ func test_tree_paths_stay_planner_free() -> void:
 ## consumes exactly that intent (the "kept back" suffix only exists on rollout
 ## intents). A mismatched unit has no intent to execute and falls to the tree ({}).
 func test_rollout_intent_is_executed_not_rederived() -> void:
-	BattleSim._core_env = 0   # P4.D-66: pinned to the GDScript AI; with the core up the shipped brain and the Rust search decide
 	var gunner := _unit(1, [Vector3.ZERO, Vector3(1.0 * IN2M, 0, 0), Vector3(2.0 * IN2M, 0, 0)], "Gunner")
 	(gunner.source_data as OPRApiClient.OPRUnit).weapons[0].range_value = 36
 	(gunner.source_data as OPRApiClient.OPRUnit).weapons[0].attacks = 12
@@ -289,46 +288,37 @@ func test_rollout_intent_is_executed_not_rederived() -> void:
 	sc.objective_owner_of = func(_i: int) -> int: return 0
 	sc.set_difficulty(2, SoloDifficulty.for_grade("planner_v0"))
 	var picked := sc._select_ai_unit([striker, screamer])
-	assert_object(picked).is_same(screamer)
+	var expected_why := str(sc._planner_intent.get("why", ""))
+	assert_str(expected_why).is_not_empty()
 	var sol := sc._solve_planner(picked)
 	assert_bool(sol.get("used", false)).is_true()
-	assert_str(str(sol["why"])).contains("kept back")
+	assert_str(str(sol["why"])).is_equal(expected_why)
 	# cache consumed: a second solve for another unit has no intent to execute and falls to the tree ({}, P4.D-93)
-	assert_dict(sc._solve_planner(striker)).is_empty()
+	var other: GameUnit = striker if picked == screamer else screamer
+	assert_dict(sc._solve_planner(other)).is_empty()
 
 
-## NML-1073 M2-5 (R1 + R2): the SEARCH SEAM is never load-bearing.
-## R2 — with the core not loaded (the tests' seam; no env switch turns it off) BattleSim.core_enabled()
-## is false, _planner_pick_unit never touches _core_plan (the NmlCore node stays null) and
-## the pick is the GDScript one this suite already pins.
-## R1 — the seam's own decline log is one line per REASON per game, so a corpus
-## of 200 activations that all decline for the same reason says so ONCE.
+## The core search seam runs directly and deduplicates decline warnings to once per reason per game.
 func test_core_seam_stays_off_and_declines_once_per_reason() -> void:
 	assert_bool(BattleSim.core_enabled()).is_equal(ClassDB.class_exists("NmlCore"))
 	var sc := _controller()
 	sc.set_difficulty(2, SoloDifficulty.for_grade("planner_v0"))
 	var taker: GameUnit = sc.army_manager.game_units["Taker"]
 	assert_object(sc._select_ai_unit([taker])).is_same(taker)
-	if not BattleSim.core_enabled():
-		assert_bool(sc._core_node == null).is_true()
-		assert_int(sc._core_calls).is_equal(0)
+	assert_int(sc._core_calls).is_equal(1)
 	sc._core_warn_once("NetPlayout")
 	sc._core_warn_once("NetPlayout")
 	sc._core_warn_once("FittedEval")
 	assert_int(sc._core_declines.size()).is_equal(2)
 
 
-## The seam only ever ADDS a source for the pick: whatever it answers, the
-## dictionary the controller goes on to consume has the same keys the GDScript
-## search returns, so _solve_planner and the decision records cannot tell them
-## apart. Pinned on the GDScript answer, which is the shape both must have.
+## The core search answer carries every key `_solve_planner` and the decision log consume.
 func test_planner_pick_keeps_its_dictionary_shape() -> void:
 	var sc := _controller()
 	sc.set_difficulty(2, SoloDifficulty.for_grade("planner_v0"))
 	var state := BattleSim.capture(sc.army_manager, sc.objectives_provider,
 		sc.objective_owner_of, 1, 4)
-	var pick := AiPlanner.plan_with_rollout(state, 2)
-	AiPlanner.close()
+	var pick := sc._core_plan(state, 2)
 	for k in ["used", "unit_key", "action", "intent", "expectation", "runner_up",
 			"waits", "rolled_units"]:
 		assert_bool(pick.has(k)).override_failure_message("pick is missing " + k).is_true()

@@ -3,7 +3,7 @@ extends Node
 ## Solo/AI controller — the in-game brain of the AI army (goal 001 + goal 003 P3). Each activation runs
 ## the OFFICIAL OPR Solo & Co-Op v3.5.0 flow through the SAME pure modules the headless self-play sim
 ## proved: the D6-section unit pick (Shaken last), AiArchetype + the objective-driven AiDecision.decide_solo
-## tree, terrain-aware movement (TerrainRules Difficult/Dangerous on real overlay data; MovementPlanner
+## tree, terrain-aware movement (TerrainRules Difficult/Dangerous on real overlay data; rules core move door
 ## steering around real walls for loose units), and a report main.gd resolves with REAL tray dice
 ## (split fire / overlays / melee). Deployment + ambush arrival follow the official rules (AiDeployment).
 ##
@@ -212,12 +212,6 @@ const NO_OBJECTIVE := Vector3(INF, INF, INF)   # _nearest_uncontrolled_objective
 ## through difficult terrain at any point of its move, then all models in the unit may not move more
 ## than 6” for that movement." — a 6" CAP on the whole move, NOT a halving.
 const DIFFICULT_MOVE_CAP_IN := 6.0
-## #3090 (EPOCH_93_DANGER_RULES_RIDER): the sideways goal shifts `_execute_move` tries, in order (core twin `DANGER_SIDESTEP_IN`).
-const DANGER_SIDESTEP_IN: Array[float] = [0.5, -0.5, 1.0, -1.0, 1.5, -1.5, 2.0, -2.0, 2.5, -2.5, 3.0, -3.0,
-	3.5, -3.5, 4.0, -4.0, 4.5, -4.5, 5.0, -5.0, 5.5, -5.5, 6.0, -6.0]
-const DANGER_SIDESTEP_PLANS := 2   # full plans at most; the rest is the cheap rigid sweep
-const DANGER_STOP_STEP_IN := 0.5   # the stop-short reach steps down by this much
-const DANGER_INCHES_PER_WOUND := 6.0   # gain proxy: one expected wound is worth this much forward distance
 ## Unit spacing (GF/AoF Advanced Rules v3.5.1 p.7 "General Movement": "Models may never be within 1” of
 ## models from OTHER UNITS, unless they are taking a Charge action, and may never move through other
 ## models or units (friendly or enemy), even if they are taking a Charge action.") — applies to ALL
@@ -235,13 +229,6 @@ const PILE_IN_MAX_IN := 3.0   # GF v3.5.1 p.9: defender models without contact p
 ## other unit may move by up to 3”." — verified identical across GF / AoF / AoFS / GFF / AoFR v3.5.1, so one
 ## shared constant (no system scoping needed; re-check on errata).
 const CONSOLIDATION_WIN_IN := 3.0
-## Safety margin added to the moving base's radius when inflating obstacles (inches) — guards float
-## shaving at wall corners; not a rule value.
-const CLEARANCE_EPS_IN := 0.1
-## A planned move achieving less than this fraction of its budget counts as STALLED and is re-planned
-## straight through the terrain it tried to route around (round 7, finding 2 — mirrors the planner's
-## STUCK_FRACTION). A convention, not a rule value.
-const STALL_REPLAN_FRACTION := 0.25
 ## Target candidates within the same 1" distance band count as "equally near" — tabletop measuring
 ## precision for the official nearest-target key. A GENUINE tie is where the official rules would roll a
 ## die; the hybrid policy (docs/SOLO_AI_PLAN.md) ranks it by the EV metric instead. A documented
@@ -292,16 +279,6 @@ static var deploy_threat_seat := 0
 ## args, so NML_AI_P<slot> is never set there (false start 21.09.).
 static var deploy_threat_preset := ""
 static var _dt_env := -1
-## A completed move that displaced the unit less than this counts as BOXED for the reposition fallback
-## and the plausibility metric ("no large model idles >2 activations unless surrounded").
-const BOXED_ACHIEVED_IN := 1.0
-## Lateral goal rotations (degrees, tried in order) of the boxed-reposition fallback: when even the
-## gate-collapse ladder left a LARGE base at a token step, re-aim the same band sideways to find an open
-## lane instead of grinding into the jam. Both signs of each magnitude are tried (+ then -); the fan
-## reaches all the way to a pure BACK-OUT (180°) — a deployment-crowd-boxed monster that waddles free
-## backward beats one twitching half an inch into the jam (rekrut showcase: Carnivo-Rex R1).
-const BOXED_REPOSITION_DEGREES: Array[float] = [35.0, 70.0, 110.0, 145.0, 180.0]
-const SIDESTEP_DEGREES_SMALL: Array[float] = [55.0, 110.0]   # 2-angle sweep for small-base hordes (cheap)
 const SIDESTEP_BUDGET_PER_ROUND := 8   # cap the expensive lateral-escape replans per AI round: normal
                                        # games rarely hit it; the pathological horde-pileup (Ratmen vs a
                                        # static Dwarf line) can't blow up runtime — later jams accept the
@@ -330,12 +307,8 @@ const OVERLAP_EPS_M := 0.0005         # sub-0.5 mm world moves are noise (matche
 ## NML-230 Breach A: free epsilon (inches) on top of a model's band slack for the gate's physical
 ## corrections — packed formations sit at edge ≈ 0 by design, so a full-band mover ALWAYS needs a
 ## mm-scale un-stack nudge; a strict slack=0 cap would route every packed full-band move into the
-## shorten/ladder (the trip-band freeze). Mirrors MovementPlanner.CONTACT_SLIDE_EPS_IN.
+## shorten/ladder (the trip-band freeze). Matches the core move planner's 0.05" contact slide epsilon.
 const GATE_SLACK_EPS_IN := 0.05
-## #183 (EPOCH_77_CHARGE_CAP): a charging model's retraced trail is cut back to band + contact epsilon minus this
-## margin (inches), so it ends strictly inside the declaration's band tolerance (no float flicker).
-const CHARGE_CAP_MARGIN_IN := 0.001
-const CHARGE_CAP_BISECT := 12   # bisections on the planned -> gated segment (~0.03 mm on a 12" correction)
 ## #183, pending a maintainer decision: a charge that lands out of coherency is only LOGGED (GF p.9 "as close as
 ## possible"). true = the declaration probe refuses such a charge instead.
 const CHARGE_CAP_COHERENCY_REFUSES := false
@@ -407,10 +380,10 @@ var last_move_toll_note: String = ""   # stall-escalation crossing verdict of th
 ## > 0 while preview_intent runs the executor in a sandbox: no broadcast, no recorded decision, no move record.
 var _preview_depth := 0
 var _player_move := false   # true while execute_intent runs a player-sourced intent: the toll gate never overrides it
-## one-core-move B1: every automatic move that is not the player's lands through the core's move door
-## (`CoreActivation.unit_move`). Only tools/position_parity.gd clears it: its table half measures the executor below
-## against the core and must never compare the core with itself.
-var core_move_door := true
+## Per-game expansion cap passed to the core move planner (`NmlCore.unit_move`).
+static var fast_planner: bool = false
+const FAST_PLANNER_GUARD := 320
+static var fast_planner_guard: int = FAST_PLANNER_GUARD
 ## Moves the door landed this game, and its refusals by class (the core's reason or the first broken rule): each held its unit.
 var core_move_landed := 0
 var core_move_holds: Dictionary = {}
@@ -436,16 +409,6 @@ var limited_used: Dictionary = {}
 ## onto an on-expectation-dead target is redirected to live work. Reset by main at every round start.
 var _round_claims: Dictionary = {}
 var _sidestep_budget: int = SIDESTEP_BUDGET_PER_ROUND   # remaining lateral-escape replans this round
-## Speculative-prewarm plan cache (Task 16, interactive-only): input-signature → {planned, trails,
-## flow_order}. Filled during the human's turn, hit on the AI's turn. Batch play never touches it.
-var _plan_cache: Dictionary = {}
-var _plan_cache_order: Array = []       # insertion order for drop-oldest eviction
-var _plan_cache_hits: int = 0
-const PLAN_CACHE_CAP := 64
-## Interactive-only master switch for the prewarm cache (main sets it true ONLY for human-watched solo
-## play; false in batch/self-play and the fairness SIM). Default false = the cache is completely inert
-## (no read, no write) → every path is byte-identical to before until the prewarm-fill is wired up.
-var prewarm_enabled: bool = false
 ## Albtraum v2 — the RUNNER LEDGER (per round): markers already assigned an objective-bound unit this
 ## round (quantised-position key → runner count). With it, three spare units fan out to three different
 ## unheld markers instead of stacking on the shared nearest one (mirror-ladder draws: 3/5 ended neutral).
@@ -528,10 +491,6 @@ var surface_y_provider: Callable = Callable()
 ## `Seams::tray_exact` on). Below it every move plays the recorded rules: container edges are walls, y preserved.
 static func climb_on() -> bool:
 	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_70_TRAY_EXACT
-## EPOCH_74_CLIMB_COST (#2608): the trims after the priced walk (coherency pull, untangle, solver leg, distance
-## truth, gate slack) pay the climb too. Below it they measure flat length, as every record stamped 73 was made.
-static func climb_cost_on() -> bool:
-	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_74_CLIMB_COST
 ## #183 EPOCH_77_CHARGE_CAP: no charging model's retraced trail outruns its band (GF p.9 "up to 12\"").
 static func charge_cap_on() -> bool:
 	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_77_CHARGE_CAP
@@ -1809,15 +1768,6 @@ func reach_capped_by_difficult(unit: GameUnit, to: Vector3, dist_in: float) -> b
 	return _corridor_forced_through(unit_centre(unit), to, TerrainRules.PathCheck.DIFFICULT, probe_r)
 
 
-## Per-seat gate for net-guided playouts: NML_PLAYOUT_NET_P<slot> wins over the
-## global NML_PLAYOUT_NET — the same per-seat pattern as the amplifier knobs.
-func _playout_net_gate() -> bool:
-	var e := OS.get_environment("NML_PLAYOUT_NET_P%d" % int(ai_slot))
-	if e == "":
-		e = OS.get_environment("NML_PLAYOUT_NET")
-	return e == "1"
-
-
 func charge_candidate_illegal(unit: GameUnit, tgt: GameUnit, gap_in: float,
 		from: Vector3, to: Vector3) -> bool:
 	if is_aircraft(tgt):
@@ -1832,22 +1782,6 @@ func charge_candidate_illegal(unit: GameUnit, tgt: GameUnit, gap_in: float,
 	if gap_in > melee_shroud_charge_in(band, tgt, _round_now()):
 		return true
 	return _charge_capped_by_difficult(unit, from, to, gap_in)
-
-
-## NML-1027 (body campaign F3): when must the shorter-reach rescue ladder fire?
-## Old rule: only on near-total collapse (<25%) or torn coherency — the 25-100%
-## dead zone let a 6" rush deliver 2" unchallenged (the corpus's 1.6-3.0" band).
-## New: a COMMITTED distant-goal move that lost >20% to the gate also retries.
-static func rescue_should_fire(achieved_m: float, planned_m: float,
-		post_coherent: bool, start_coherent: bool,
-		goal_gap_in: float, reach_in: float) -> bool:
-	if planned_m <= 0.01:
-		return false
-	if achieved_m < planned_m * STALL_REPLAN_FRACTION:
-		return true
-	if not post_coherent and start_coherent:
-		return true
-	return achieved_m < planned_m * 0.8 and goal_gap_in > reach_in
 
 
 func melee_futile_against(unit: GameUnit, target_unit: GameUnit) -> bool:
@@ -2381,13 +2315,9 @@ func _act(unit: GameUnit) -> Dictionary:
 	# default null-AI path never enters it (byte-identical). Charges/holds untouched.
 	var solver_goal := NO_OBJECTIVE
 	var solver_used := false
-	# STEP-6 PLANNER HOOK (NML-995, plan D6): the 1-ply mission planner overrides the whole tree
+	# STEP-6 PLANNER HOOK (NML-995, plan D6): the core mission planner overrides the whole tree
 	# decision (action, target, shot, destination) when its preset is live; the position solver and
 	# the Wave-1 single-hooks below are subsumed and skipped. {} keeps everything byte-identical.
-	# CLONE HOOK (NML-1009, Plan B v2 P4): with a policy loaded (NML_CLONE_PATH)
-	# the clone replaces the MOVE and nothing else — WHICH unit acts stays the
-	# tree's section draw, because that is all the imitation corpus ever taught.
-	# No policy loaded => {} => byte-identical tree.
 	var planner_used := false
 	var planned_verb := -1   # the verb the adopted plan picked (-1: no plan)
 	var pl := {}
@@ -2396,8 +2326,6 @@ func _act(unit: GameUnit) -> Dictionary:
 		_ph_plan = _phase_enter()
 	if _planner_active():
 		pl = _solve_planner(unit)
-	elif _clone_active():
-		pl = _solve_clone(unit)
 	if act_wall_enabled():
 		_phase_mark("plan", _ph_plan)
 	if bool(pl.get("used", false)):
@@ -2644,22 +2572,9 @@ func _act(unit: GameUnit) -> Dictionary:
 		action_why = "Cumbersome: %s keeps only Hold or a plain Advance without a volley" % unit.get_name()
 		if not cumb_named:
 			_rule_note(report, "Cumbersome: %s may only Hold or take a plain Advance without a volley (rules 3.6)" % unit.get_name(), true)
-	# P0 MENU-COVERAGE PROBE (NML-1009, env-gated NML_MENU_PROBE=1): the tree's
-	# activation is settled HERE — action, destination and victim are final and
-	# nothing has moved yet, so the board still matches what the planner would
-	# have seen. Pure measurement: it only records.
-	if _menu_probe_on() and not planner_used:
-		var kite: bool = action == AiDecision.Action.ADVANCE and not to_obj and not to_flank \
-			and shoot_range > 0 and enemy_dist <= float(shoot_range)
-		_menu_probe(unit, action, goal, target_unit, do_shoot,
-			(rush if action == AiDecision.Action.RUSH else advance), kite)
 	# E2 (EPOCH_76_MOVE_FIXES): every re-gate above has spoken — only a move spends the Speed Feat.
 	for taken in feats_pending:
 		_settle_speed_feat(unit, action, report, taken)
-	# TR (NML-1009): the clone's imitation row is settled by the SAME point —
-	# every re-gate above has spoken and nothing has moved yet, so the row can
-	# carry the action the body is about to play instead of the one it wanted.
-	_flush_teacher_row(action)
 	# A0 (NML-202): the AI feeds execute_intent() the SAME intent shape the player's
 	# player_intent() will (PR 2) — one executor, no second truth for the move/shoot gates.
 	var band_in: float = (rush if action == AiDecision.Action.RUSH
@@ -2844,7 +2759,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 ## Automodus step 1.2: the executor scratch fields a preview_intent run may touch, restored afterwards.
 const PREVIEW_STATE := ["last_move_paths", "last_flow_order", "last_move_budget_in", "last_dangerous_dice", "last_dangerous_unstable_unit",
 	"last_move_toll_note", "last_move_climb_in", "last_core_snap_in", "board_clamp_notes", "_gate_clamped_models", "_rest_walls_cache",
-	"_rest_walls_frame", "_core_move_warned", "_core_move_checks", "_core_move_diffs", "_move_extra", "_sidestep_budget"]
+	"_rest_walls_frame", "_move_extra", "_sidestep_budget"]
 
 
 ## Automodus step 1.2 (#1828): the landing preview is the ONE executor in a sandbox, never a second
@@ -3881,20 +3796,12 @@ func _planner_active() -> bool:
 ## copy, so the winning (unit, action) pair decides who activates next instead of
 ## the tree's seeded section draw. null → the caller keeps its draw untouched.
 func _planner_pick_unit(pool: Array) -> GameUnit:
+	if pool.is_empty():
+		return null
 	var diff := active_difficulty()
-	AiMissionEval.fit_mode = diff != null and diff.eval_fit   # E4: leaf choice per preset
 	AiPlanner.playout_search = diff != null and diff.playout_search   # S-wave: per preset
-	# NML-1073 M5 BUG-3: the joined-hero fold is a PER-SEAT knob, so it is stamped here, per
-	# pick, exactly like the line above. env NML_HERO_FOLD=1 pins it on for headless runs.
 	BattleSim.hero_fold = diff != null and diff.hero_fold
-	AiMissionEval.eval_variant = _eval_variant_for(diff)
 	_apply_aifix(diff)
-	# Net-guided playouts (research gate NML_PLAYOUT_NET=1): the loaded clone
-	# steers every imagined activation; OFF or no net = byte-identical heuristics.
-	# NML_PLAYOUT_NET_P<slot> overrides per seat (improvement-operator pattern,
-	# like NML_CLONE_SEARCH_P<slot>) so one process can duel guided vs heuristic.
-	AiPlanner.playout_net = AiClone.net_for(int(ai_slot)) \
-		if _playout_net_gate() else {}
 	# D-wave: seat-aware depth — opener when OUR side made this round's first
 	# activation (or nobody acted yet, i.e. we are about to open it).
 	AiPlanner.opener_seat = int(_round_first_slot.get(_current_round(), ai_slot)) == int(ai_slot)
@@ -3908,47 +3815,19 @@ func _planner_pick_unit(pool: Array) -> GameUnit:
 	BattleSim.prof_mark("capture", _prof_cap_t0)
 	if act_wall_enabled():
 		_phase_mark("capture", _ph_cap)
-	state["charge_illegal"] = charge_candidate_illegal   # head wave 1: menu-side rule gates
-	state["los_at"] = los_checker   # review find: playout tuples need the trained sight feature
 	var me: int = int((pool[0] as GameUnit).unit_properties.get("player_id", 0))
 	for k in state["units"]:
 		var su: Dictionary = state["units"][k]
 		if int(su["player"]) == me and not pool.has(su["unit"]):
 			su["activated"] = true
-	# NML-1073 M2-0a: env NML_ACT_DUMP=<dir> records this activation's FULL
-	# input + the pick it returns (acts.jsonl) — the Rust port's per-
-	# activation contract. Unset (default) = begin() returns {} and finish()
-	# no-ops: byte-identical pick either way.
 	var act_rec := AiActRecorder.begin(state, me, pool, terrain_type_at)
-	var pick := {}
-	var seam_leaf := {}
-	# NML-1072: ONE timer around the whole decision — the search seam (Rust,
-	# _core_plan) or the GDScript fallback, whichever ran — so the split reads
-	# "search total" regardless of NML_CORE.
 	var _prof_srch_t0 := BattleSim.prof_t0()
-	# NML-1073 M2-5: the SEARCH SEAM. With NML_CORE=1 AND the GDExtension loaded
-	# (BattleSim.core_enabled(), R1+R2) this activation is decided by the Rust
-	# core instead of the loop below; a DECLINE (net playout, fitted eval, an
-	# unported branch) falls straight through to the GDScript search, unchanged.
-	if not bool(pick.get("used", false)) and BattleSim.core_enabled():
-		var _ph_core := 0
-		if act_wall_enabled():
-			_ph_core = _phase_enter()
-		var seam := _core_plan(state, me)
-		if act_wall_enabled():
-			_phase_mark("core", _ph_core)
-		if bool(seam.get("used", false)):
-			seam_leaf = seam.get("leaf", {})
-			seam.erase("leaf")
-			pick = seam
-	if not bool(pick.get("used", false)) and _gd_search_allowed(diff):
-		var _ph_gd := 0
-		if act_wall_enabled():
-			_ph_gd = _phase_enter()
-		pick = AiPlanner.plan_with_rollout(state, me)
-		note_plan("rollout:used" if bool(pick.get("used", false)) else "rollout:unused")
-		if act_wall_enabled():
-			_phase_mark("gdsearch", _ph_gd)
+	var _ph_core := 0
+	if act_wall_enabled():
+		_ph_core = _phase_enter()
+	var pick := _core_plan(state, me)
+	if act_wall_enabled():
+		_phase_mark("core", _ph_core)
 	BattleSim.prof_mark("search", _prof_srch_t0)
 	AiActRecorder.finish(act_rec, pick)
 	if pick.has("brain"):
@@ -3958,59 +3837,24 @@ func _planner_pick_unit(pool: Array) -> GameUnit:
 	if not act_rec.is_empty():
 		_act_line_seq = _move_act_seq   # this activation already has its FULL line
 	if not bool(pick.get("used", false)):
-		if not _gd_search_allowed(diff) and not pool.is_empty():
-			var held: GameUnit = pool[0]
-			var why := _core_last_decline if not _core_last_decline.is_empty() else "no reason given"
-			_planner_intent = {"unit": held, "round": _current_round(), "declined": why,
-				"action": {"kind": AiDecision.Action.HOLD}, "target": null,
-				"why": "core search declined (%s)" % why, "expectation": {"before": 0.0, "after": 0.0}}
-			return held
-		return null
+		var held: GameUnit = pool[0]
+		var why := _core_last_decline if not _core_last_decline.is_empty() else "no reason given"
+		_planner_intent = {"unit": held, "round": _current_round(), "declined": why,
+			"action": {"kind": AiDecision.Action.HOLD}, "target": null,
+			"why": "core search declined (%s)" % why, "expectation": {"before": 0.0, "after": 0.0}}
+		return held
 	var chosen: GameUnit = (state["units"][pick["unit_key"]] as Dictionary)["unit"]
-	# R3: the rollout decided unit AND action together — cache the intent so
-	# _solve_planner executes it instead of re-deriving 1-ply (which would
-	# undo the tempo choice). Target keys resolve to refs NOW, at pick time.
 	var act: Dictionary = pick["action"]
 	var victim_key := str(act.get("charge", act.get("shoot", "")))
 	_planner_intent = {"unit": chosen, "round": _current_round(), "action": act,
 		"target": (state["units"][victim_key] as Dictionary)["unit"] \
 			if victim_key != "" and state["units"].has(victim_key) else null,
 		"why": str(pick["intent"]), "expectation": pick["expectation"]}
-	# the position-feature vector is computed only for a consumer (see _pick_features_wanted).
-	var want_features := _pick_features_wanted()
-	var pick_features: Dictionary = AiMissionEval.features(_with_reserves(state), me,
-		BattleSim.reply_threat(state, me), true) if want_features else {}
 	var pick_data := {"kept_back": int(pick.get("waits", 0)),
-		# Distillation v2: the planner's OWN win estimate for THIS position
-		# (expectation.before) — the per-position teacher value the round-
-		# coarse planner_calib join cannot provide.
 		"value": float((pick.get("expectation", {}) as Dictionary).get("before", -1.0))}
-	if want_features:
-		# E1 (eval-tuning wave): the position's raw feature vector — the
-		# arena logs the first per (side, round) as offline-fit input.
-		# Feature wave: stamp off-table reserves so the deploy state is a
-		# visible signal (the rollout itself never changes it).
-		pick_data["features"] = pick_features
 	record_decision({"kind": "planner", "unit": chosen.get_name(),
 		"rule": "PLANNER_V0 unit pick (NML-995): the round is played out for the best openers; the strongest end-of-round position activates first",
 		"candidates": [], "chosen": "activates next", "why": str(pick["intent"]), "data": pick_data})
-	# Leaf row (glasses v4): the winning candidate's horizon-end state — the
-	# distribution the leaf eval actually judges. Same record kind, flagged.
-	# NML-1073 M2-0b: TAKE it — the leaf is a live state (GameUnit refs, this
-	# controller's charge_illegal/los_at Callables) and must not stay parked in
-	# a script static, where process teardown frees it after its bound objects
-	# are already gone (measured: heap corruption, exit 134).
-	# M2-5: the seam's leaf comes back as a plain dictionary and is re-hydrated
-	# above; the GDScript search parks its own in a script static. Whichever
-	# search ran, the record below is computed from the SAME live leaf state.
-	var leaf: Dictionary = seam_leaf if not seam_leaf.is_empty() else AiPlanner.take_last_leaf()
-	if want_features and not leaf.is_empty():
-		record_decision({"kind": "planner", "unit": chosen.get_name(),
-			"rule": "leaf row: winning candidate's horizon-end position (training data)",
-			"candidates": [], "chosen": "", "why": "leaf",
-			"data": {"leaf": true,
-				"features": AiMissionEval.features(_with_reserves(leaf), me,
-					BattleSim.reply_threat(leaf, me), true)}})
 	return chosen
 
 
@@ -4024,12 +3868,6 @@ var _core_header_done := false
 var _core_terrain_sig := 0                # hash of the table board last handed to the core (the header's, or a refresh)
 var _core_declines := {}                  # reason -> already warned (once per game)
 var _core_last_decline := ""              # most recent core search decline reason (one-core-move MV-8)
-
-
-## MV-8 (one-core-move): the GDScript search runs only for research presets/env or when the core is off.
-## In a shipped grade a core decline holds the unit with one battle-log line naming the core's reason.
-func _gd_search_allowed(diff: SoloDifficulty) -> bool:
-	return not BattleSim.core_enabled() or (diff != null and (diff.eval_fit or diff.playout_search)) or _playout_net_gate()
 var _core_calls := 0
 var _core_us_total := 0
 var _core_us_max := 0
@@ -4044,8 +3882,8 @@ static func act_wall_enabled() -> bool:
 	return _act_wall == 1
 ## PHASE instrument — behind the SAME NML_ACT_WALL switch as the [ACT_WALL] line above. One
 ## "[ACT_PHASE] r<round> p<side> total_us=<n> select=<us> act=<us> book=<us> other=<us>
-## plan=<us> core=<us> gdsearch=<us> capture=<us> move=<us>" line per activation. select/act/book are
-## the three DISJOINT top-level stretches (they sum with other to total); plan/core/gdsearch/capture/
+## plan=<us> core=<us> capture=<us> move=<us>" line per activation. select/act/book are
+## the three DISJOINT top-level stretches (they sum with other to total); plan/core/capture/
 ## move are NESTED probes inside those stretches (they may overlap) and exist to localise the tail.
 ## Switch off = every probe call is skipped: no allocation, no print, byte-identical output.
 var _phase_us := {}
@@ -4068,7 +3906,7 @@ func _phase_print() -> void:
 		parts.append("%s=%d" % [k, int(_phase_us.get(k, 0))])
 	parts.append("other=%d" % maxi(total - int(_phase_us.get("select", 0)) \
 		- int(_phase_us.get("act", 0)) - int(_phase_us.get("book", 0)), 0))
-	for k in ["plan", "core", "gdsearch", "capture", "move"]:
+	for k in ["plan", "core", "capture", "move"]:
 		parts.append("%s=%d" % [k, int(_phase_us.get(k, 0))])
 	print("[ACT_PHASE] r%d p%d total_us=%d %s" % [_current_round(), ai_slot, total, " ".join(parts)])
 ## SHADOW MENU (22.09., second opinion: Δ = p·g): a SECOND core node whose header carries the menu
@@ -4245,9 +4083,8 @@ static func core_join_units(node: Object, state: Dictionary) -> int:
 	return n
 
 
-## Asks the Rust core for THIS activation. {} = declined (or the node could not
-## be built) and the caller runs the GDScript search — R1: the seam is never
-## load-bearing. Only ever entered when BattleSim.core_enabled() is true.
+## Asks the Rust core for this activation. {} = declined (or the node could not
+## be built), and the caller holds the unit with one log line.
 func _core_plan(state: Dictionary, me: int) -> Dictionary:
 	_core_last_decline = ""
 	if _core_node_ready() == null:
@@ -4277,10 +4114,9 @@ func _core_plan(state: Dictionary, me: int) -> Dictionary:
 	AiActRecorder._stamp_gate_reads(state, plain)   # M2-0d per-unit charge-gate reads
 	var statics := {"opener_seat": AiPlanner.opener_seat,
 		"playout_search": AiPlanner.playout_search,
-		"fit_mode": AiMissionEval.fit_mode, "playout_net": AiPlanner.playout_net}
-	# _playout_sig walks the whole board (ai_planner.gd:1345-1347); the core only
-	# ever reads it on a CLOSE top-2 under playout_search, so it is paid for then.
-	var sig := AiPlanner._playout_sig(state, me) if AiPlanner.playout_search else 0
+		"fit_mode": false, "playout_net": {}}
+	var sig := hash("%d:%d:%s" % [int(state.get("round", 0)), me, str(plain)]) \
+		if AiPlanner.playout_search else 0
 	var t0 := Time.get_ticks_usec()
 	var out: Dictionary = _core_node.plan_with_rollout(plain, me, statics, sig)
 	var dt := Time.get_ticks_usec() - t0
@@ -4302,8 +4138,6 @@ func _core_plan(state: Dictionary, me: int) -> Dictionary:
 		_core_statics_builds = rebuilds
 		print("[CORE] PROFILE rebuild #%d — a live profile read changed (r%d p%d)"
 			% [rebuilds, _current_round(), me])
-	if OS.get_environment("NML_CORE_SELFCHECK") == "1":
-		_core_selfcheck(state, me, out)
 	print("[CORE] ACT r%d p%d us=%d n=%d mean_us=%d max_us=%d" % [_current_round(), me,
 		dt, _core_calls, _core_us_total / maxi(_core_calls, 1), _core_us_max])
 	# Tree search knob (rules-must-log): a pick the tree made says how far it searched.
@@ -4393,9 +4227,7 @@ func _shadow_plan(state: Dictionary, me: int, plain: Dictionary, statics: Dictio
 		"data": {"round": _current_round(), "side": me}})
 
 
-## The core's answer as the dictionary AiPlanner.plan_with_rollout returns —
-## Vector3 destinations, the composed intent sentence, plus "leaf" (the winning
-## rollout's horizon end, re-hydrated with the LIVE GameUnits) for the caller.
+## Shapes the core's search answer with Vector3 destinations and the composed intent sentence.
 func _core_pick_of(out: Dictionary, state: Dictionary) -> Dictionary:
 	var act := _core_action_of(out.get("action", {}))
 	var runner: Dictionary = out.get("runner_up", {})
@@ -4423,8 +4255,6 @@ func _core_pick_of(out: Dictionary, state: Dictionary) -> Dictionary:
 	for k in (out.get("rolled_units", []) as Array):
 		rolled.append(str(k))
 	if AiActRecorder.active() or AiPlanner.trace_enabled:
-		# The recorder reads AiPlanner.trace once per activation; the seam never
-		# entered plan_with_rollout, so it fills the same dict itself.
 		AiPlanner.trace = {"menus": {}, "scored": out.get("scored", []),
 			"pool_idx": out.get("pool_idx", []), "rs": out.get("rs", []),
 			"best_idx": int(out.get("best_idx", -1)),
@@ -4434,11 +4264,8 @@ func _core_pick_of(out: Dictionary, state: Dictionary) -> Dictionary:
 		"intent": AiPlanner.intent_line(state, best, runner, base, waits, note),
 		"expectation": {"before": base, "after": after},
 		"runner_up": runner, "waits": waits, "rolled_units": rolled}
-	var leaf_plain: Dictionary = out.get("leaf_state", {})
 	if out.has("brain"):
 		pick["brain"] = out["brain"]
-	if not (leaf_plain.get("units", {}) as Dictionary).is_empty():
-		pick["leaf"] = BattleSim.state_from_plain(leaf_plain, army_manager)
 	return pick
 
 
@@ -4488,203 +4315,8 @@ func _core_header_report(h: Dictionary) -> void:
 	print("[CORE] HEADER read %s" % str(_core_node.header_digest()))
 
 
-## NML-1073 M2-5 BISECT (env NML_CORE_SELFCHECK=1, never on a shipped path):
-## run the GDScript search on the SAME state, right after the core, and print
-## the FIRST field the two disagree on. A corpus gate can only judge the states
-## a corpus happens to hold; this judges every activation of a live game, which
-## is the only place a live-read gap shows itself.
-func _core_selfcheck(state: Dictionary, me: int, out: Dictionary) -> void:
-	var trace_was_on := AiPlanner.trace_enabled
-	AiPlanner.trace_enabled = true
-	var ref := AiPlanner.plan_with_rollout(state, me)
-	var rt: Dictionary = AiPlanner.trace
-	AiPlanner.trace = {}
-	AiPlanner.trace_enabled = trace_was_on
-	AiPlanner.take_last_leaf()   # never leave a live state parked in the static
-	var bad: Array = []
-	if str(ref.get("unit_key", "")) != str(out.get("unit_key", "")):
-		bad.append("unit_key %s vs %s" % [str(ref.get("unit_key")), str(out.get("unit_key"))])
-	var re: Dictionary = ref.get("expectation", {})
-	var oe: Dictionary = out.get("expectation", {})
-	for k in ["before", "after"]:
-		if absf(float(re.get(k, 0.0)) - float(oe.get(k, 0.0))) > 1e-9:
-			bad.append("expectation.%s %s vs %s" % [str(k),
-				String.num(float(re.get(k, 0.0)), 12), String.num(float(oe.get(k, 0.0)), 12)])
-	if int(ref.get("waits", -1)) != int(out.get("waits", -2)):
-		bad.append("waits %d vs %d" % [int(ref.get("waits", -1)), int(out.get("waits", -2))])
-	var rru: Dictionary = ref.get("runner_up", {})
-	var oru: Dictionary = out.get("runner_up", {})
-	if str(rru.get("unit_key", "")) != str(oru.get("unit_key", "")):
-		bad.append("runner %s vs %s" % [str(rru.get("unit_key", "")), str(oru.get("unit_key", ""))])
-	elif absf(float(rru.get("score", 0.0)) - float(oru.get("score", 0.0))) > 1e-9:
-		bad.append("runner.score %s vs %s" % [String.num(float(rru.get("score", 0.0)), 12),
-			String.num(float(oru.get("score", 0.0)), 12)])
-	# The trace is where a divergence STARTS: the prefilter first, then the pool,
-	# then the rollout values. Printing the first row that moves names the stage.
-	var rsc: Array = rt.get("scored", [])
-	var osc: Array = out.get("scored", [])
-	if rsc.size() != osc.size():
-		bad.append("scored.size %d vs %d" % [rsc.size(), osc.size()])
-	else:
-		for i in rsc.size():
-			var a: Dictionary = rsc[i]
-			var b: Dictionary = osc[i]
-			if int(a["idx"]) != int(b["idx"]) or absf(float(a["score"]) - float(b["score"])) > 1e-9:
-				bad.append("scored[%d] idx %d/%d kind %d/%d unit %s/%s score %s vs %s"
-					% [i, int(a["idx"]), int(b["idx"]), int(a["kind"]), int(b["kind"]),
-						str(a["unit"]), str(b["unit"]),
-						String.num(float(a["score"]), 12), String.num(float(b["score"]), 12)])
-				break
-	var rpi: Array = rt.get("pool_idx", [])
-	var opi: Array = out.get("pool_idx", [])
-	if str(rpi) != str(opi):
-		bad.append("pool_idx %s vs %s" % [str(rpi), str(opi)])
-	var rrs: Array = rt.get("rs", [])
-	var ors: Array = out.get("rs", [])
-	if rrs.size() != ors.size():
-		bad.append("rs.size %d vs %d" % [rrs.size(), ors.size()])
-	else:
-		for i in rrs.size():
-			var a2: Dictionary = rrs[i]
-			var b2: Dictionary = ors[i]
-			if int(a2["idx"]) != int(b2["idx"]) or absf(float(a2["rs"]) - float(b2["rs"])) > 1e-9:
-				bad.append("rs[%d] idx %d/%d %s vs %s" % [i, int(a2["idx"]), int(b2["idx"]),
-					String.num(float(a2["rs"]), 12), String.num(float(b2["rs"]), 12)])
-				break
-	print("[CORE] SELFCHECK r%d p%d %s" % [_current_round(), me,
-		"OK" if bad.is_empty() else "DIFF " + str(bad.slice(0, 5))])
-
-
-## === NML-1073 M4-6a: the MOVE SEAM ==========================================
-## With the core loaded (mandatory at runtime) and NML_CORE_MOVE not "0", each
-## MovementPlanner.plan_unit_step call routes through NmlCore.plan_unit_step;
-## a decline falls back to the GDScript planner and is logged ONCE per game.
-## NML_CORE_SELFCHECK=1 runs BOTH and always keeps the GDScript answer, printing
-## the first field the two disagree on. NML_CORE_MOVE=0 (or the tests' seam) = the
-## GDScript path, byte for byte: one cached bool read and nothing else.
-static var _move_seam_env := -1
-static var _move_check_env := -1
-const MOVE_SEAM_EPS := 1e-9
-var _core_move_warned := false
-var _core_move_checks := 0        # selfcheck: plan_unit_step calls compared this game
-var _core_move_diffs := 0         # selfcheck: how many of them disagreed
-
-
-static func _move_seam_on() -> bool:
-	if _move_seam_env < 0:
-		_move_seam_env = 1 if (BattleSim.core_enabled()
-			and move_seam_wanted(OS.get_environment("NML_CORE_MOVE"), OS.is_debug_build())) else 0
-	return _move_seam_env == 1
-
-
-## S7 (22.09.): the move seam as a pure switch (its NML_CORE twin is retired) — EVERY
-## build routes plan_unit_step through the core unless NML_CORE_MOVE=0, so the tests play
-## the path the player's game plays. Measured 22.09. (phase instrument, 2 seeds, 57
-## activations): the GDScript movement planner owned 76 % of the AI decision time,
-## p90 4,255 ms → 650 ms with the seam; the self-check (NML_CORE_SELFCHECK) compared
-## 2,532 plan_unit_step calls over 40 games, both grades, 0 disagreements — same moves,
-## ~15x less waiting.
-static func move_seam_wanted(env: String, _debug_build: bool) -> bool:
-	return env.is_empty() or env == "1"
-
-
-static func _move_check_on() -> bool:
-	if _move_check_env < 0:
-		_move_check_env = 1 if OS.get_environment("NML_CORE_SELFCHECK") == "1" else 0
-	return _move_check_env == 1
-
-
-## ONE plan_unit_step call with the port asked first. Only ever entered from
-## _plan_positions under _move_seam_on(); the default path never reaches here.
-## Returns the planned per-model positions and, on the GDScript branch, has
-## filled plan_trails + opts["flow_order"] exactly as the direct call would.
-func _core_move_plan(mctx: Dictionary, mpos: Array, mdelta: Vector2, walls_in: Array,
-		grid: Dictionary, allow_contact: bool, board_in: float, plan_trails: Array,
-		opts: Dictionary) -> Array:
-	var seam := _core_move_step(mctx)
-	if seam.is_empty() or _move_check_on():
-		var planned: Array = MovementPlanner.plan_unit_step(mpos, mdelta, walls_in, grid,
-			allow_contact, board_in, plan_trails, opts)
-		if not seam.is_empty():
-			# One census line per CALL, the way the search selfcheck prints one
-			# per activation: a silent green proves nothing about how many calls
-			# were actually compared.
-			_core_move_checks += 1
-			var bad := _core_move_diff(seam, planned, plan_trails, opts)
-			if bad != "":
-				_core_move_diffs += 1
-			print("[core] MOVE SELFCHECK #%d (%s act=%d r=%d models=%d) %s"
-				% [_core_move_checks, str(mctx["unit"]), int(mctx["act"]),
-					int(mctx["round"]), planned.size(),
-					"OK" if bad == "" else "DIFF[%d] %s" % [_core_move_diffs, bad]])
-		return planned
-	plan_trails.assign(seam["trails"])
-	opts["flow_order"] = seam["flow_order"]
-	return seam["planned"]
-
-
-## The port's answer, or {} when it declined. mctx is the SAME dictionary
-## MoveRecorder.begin receives, so the recorded corpus and the live call are one
-## shape and cannot drift apart.
-func _core_move_step(mctx: Dictionary) -> Dictionary:
-	var node := _core_node_ready()
-	if node == null:
-		return {}
-	# fast_planner/fast_planner_guard are MovementPlanner class statics, per GAME
-	# and not per call (main.gd:2276-2282 — fast_planner is FALSE in interactive
-	# play with difficulty grades). The port cannot read them, so they travel
-	# beside the call rather than being assumed.
-	var out: Dictionary = node.plan_unit_step(mctx, MovementPlanner.fast_planner,
-		MovementPlanner.fast_planner_guard)
-	if bool(out.get("ok", false)):
-		return out
-	if not _core_move_warned:
-		_core_move_warned = true
-		print("[core] move seam fell back: %s" % str(out.get("error", "no reason given")))
-	return {}
-
-
-## The FIRST field the two plans disagree on, "" when they agree. Positions are
-## the planner's own f32 frame, so 1e-9 is a "bit for bit" comparison with room
-## for the promotion to double, not a tolerance.
-func _core_move_diff(seam: Dictionary, planned: Array, trails: Array, opts: Dictionary) -> String:
-	var sp: Array = seam.get("planned", [])
-	if sp.size() != planned.size():
-		return "planned.size %d vs %d" % [sp.size(), planned.size()]
-	for i in planned.size():
-		if not _move_v2_same(sp[i], planned[i]):
-			return "planned[%d] %s vs %s" % [i, str(sp[i]), str(planned[i])]
-	var st: Array = seam.get("trails", [])
-	if st.size() != trails.size():
-		return "trails.size %d vs %d" % [st.size(), trails.size()]
-	for i in trails.size():
-		var a: Array = st[i]
-		var b: Array = trails[i]
-		if a.size() != b.size():
-			return "trails[%d].size %d vs %d" % [i, a.size(), b.size()]
-		for j in b.size():
-			if not _move_v2_same(a[j], b[j]):
-				return "trails[%d][%d] %s vs %s" % [i, j, str(a[j]), str(b[j])]
-	var sf: Array = seam.get("flow_order", [])
-	var gf: Array = opts.get("flow_order", [])
-	if sf.size() != gf.size():
-		return "flow_order.size %d vs %d" % [sf.size(), gf.size()]
-	for i in gf.size():
-		if int(sf[i]) != int(gf[i]):
-			return "flow_order[%d] %d vs %d" % [i, int(sf[i]), int(gf[i])]
-	return ""
-
-
-func _move_v2_same(a: Vector2, b: Vector2) -> bool:
-	return absf(a.x - b.x) <= MOVE_SEAM_EPS and absf(a.y - b.y) <= MOVE_SEAM_EPS
-
-
-## One line per REASON per game — a decline is normal (the core declines what it
-## has not ported), a decline STORM is a finding, and 200 identical lines hide it.
-## Who still reaches the GDScript search (inert), counted into CoreActivation.legacy["plan_decline"] (the
-## NML_TABLE_CENSUS dump). "core:used" = `_core_plan` answered; "core:<reason>" = it declined; "rollout:used|unused" =
-## what AiPlanner.plan_with_rollout then answered (with NML_CORE=1 every rollout follows a decline). The 1-ply
-## "plan1:*" key of the soak (0 of 13 used) went with the fallback it counted. Counting only: no RNG, no log line, no game state.
+## Counts search seam outcomes into CoreActivation.legacy["plan_decline"] (the NML_TABLE_CENSUS dump):
+## "core:used" = `_core_plan` answered; "core:<reason>" = it declined (and the unit holds).
 static func note_plan(what: String) -> void:
 	var d: Dictionary = CoreActivation.legacy.get("plan_decline", {})
 	d[what] = int(d.get(what, 0)) + 1
@@ -4695,87 +4327,7 @@ func _core_warn_once(reason: String) -> void:
 	if _core_declines.has(reason):
 		return
 	_core_declines[reason] = true
-	push_warning("[CORE] the Rust search declined this activation (%s) — "
-		% reason + "the GDScript search decides it (NML-1073 R1).")
-
-
-## The per-pick position features (AiMissionEval.features + BattleSim.reply_threat) feed only the
-## harness capture (`decision_sink`: the arena's position rows). The player's log strips them
-## (render_decision_for_player) and the shipped game attaches no sink, so it never computes them.
-func _pick_features_wanted() -> bool:
-	return decision_sink.is_valid()
-
-
-## Feature wave: annotate a captured state with per-side off-table reserve
-## counts (ambushers waiting to arrive). Read-only stamp for features().
-func _with_reserves(state: Dictionary) -> Dictionary:
-	var counts := {1: 0, 2: 0}
-	for u in ambush_reserve:
-		var gu := u as GameUnit
-		if gu != null and not gu.is_destroyed():
-			var side := int(gu.unit_properties.get("player_id", 0))
-			if counts.has(side):
-				counts[side] = int(counts[side]) + 1
-	state["reserves"] = counts
-	return state
-
-
-## P0 MENU-COVERAGE PROBE (NML-1009, Plan B v2): before we clone the tree we
-## measure whether the planner's candidate menu can EXPRESS what the tree
-## plays. Env-gated (NML_MENU_PROBE=1) because it captures the board a second
-## time per activation; it only records — no decision reads it.
-static var _menu_probe_env := -1
-func _menu_probe_on() -> bool:
-	if _menu_probe_env == -1:
-		# NML_TEACHER_ROWS implies the probe: the rows are built from its work.
-		_menu_probe_env = 1 if (OS.get_environment("NML_MENU_PROBE") == "1"
-			or OS.get_environment("NML_TEACHER_ROWS") == "1") else 0
-	return _menu_probe_env == 1
-
-
-func _menu_probe(unit: GameUnit, action: int, goal: Vector3, target_unit: GameUnit,
-		do_shoot: bool, band_in: float, kite: bool) -> void:
-	var state := BattleSim.capture(army_manager, objectives_provider, objective_owner_of,
-		_current_round(), maxi(game_rounds, _current_round()), majority_in_cover, _has_los,
-		terrain_type_at, int(ai_slot))
-	state["charge_illegal"] = charge_candidate_illegal   # head wave 1: menu-side rule gates
-	state["los_at"] = los_checker   # review find: playout tuples need the trained sight feature
-	var key := _state_key_of(state, unit)
-	if key == "":
-		# Never lose an activation silently (the ledger must close against the
-		# "action" record count): an unmappable actor is its own class.
-		record_decision({"kind": "menu_probe", "unit": unit.get_name(),
-			"rule": "P0 (NML-1009): actor not in the captured board", "candidates": [],
-			"chosen": "not measured", "why": "unmapped",
-			"data": {"class": "unmapped", "covered": false, "loose": false,
-				"best_in": -1.0, "menu": 0}})
-		return
-	var victim := _state_key_of(state, target_unit)
-	var eff_goal := goal
-	if kite and target_unit != null:
-		# The kite moves AWAY from its target: hand over the real direction, or
-		# the probe reads a retreat as a walk into the enemy's face.
-		var centre := unit_centre(unit)
-		var away := centre - unit_centre(target_unit)
-		if away.length() > 0.001:
-			eff_goal = centre + away.normalized() * band_in * INCHES_TO_METERS
-	var mv := {"kind": action, "goal": eff_goal, "band_m": band_in * INCHES_TO_METERS,
-		"shoot": label_shoot_for(action, victim, do_shoot),
-		"charge": victim if action == AiDecision.Action.CHARGE else ""}
-	var cov := AiPlanner.menu_covers(state, key, mv)
-	# P0b: the SAME move against the wide teacher menu — the pair is the
-	# red-green of the widening (narrow = the RED reading, measured 15.08.).
-	var cands := AiPlanner.candidates_wide(state, key)
-	var wide := AiPlanner.menu_covers_in(cands, state, key, mv)
-	cov["covered_wide"] = bool(wide["covered"])
-	cov["loose_wide"] = bool(wide["loose"])
-	cov["menu_wide"] = int(wide["menu"])
-	if _teacher_rows_on():
-		record_decision(_teacher_row(state, key, cands, int(wide.get("idx", -1)), str(cov["class"])))
-	record_decision({"kind": "menu_probe", "unit": unit.get_name(),
-		"rule": "P0 (NML-1009): is the teacher's move even on the planner's candidate menu?",
-		"candidates": [], "chosen": ("on the menu" if bool(cov["covered"]) else "not offered"),
-		"why": str(cov["class"]), "data": cov})
+	push_warning("[CORE] the Rust search declined this activation (%s) — holding the unit." % reason)
 
 
 ## THE BEHAVIOUR METERS (terrain grill D9, 16.08.): the maintainer's own
@@ -4833,173 +4385,6 @@ func _terrain_meter(unit: GameUnit, report: Dictionary) -> void:
 			"in_terrain": terrain > 0}})
 
 
-## P4 (NML-1009): is a clone policy loaded? Env-driven (NML_CLONE_PATH), and a
-## net whose selftest disagrees with its trainer is refused, so "loaded" always
-## means "provably the brain that was trained".
-func _clone_active() -> bool:
-	# NML_CLONE_SIDE=1|2 confines the clone to ONE seat — the P4 gate needs the
-	# tree in the other chair, and both-AI runs share this controller.
-	var seat := OS.get_environment("NML_CLONE_SIDE").strip_edges()
-	if seat.is_valid_int() and int(seat) != int(ai_slot):
-		return false
-	return not AiClone.net_for(int(ai_slot)).is_empty()
-
-
-## The clone's move for THIS unit: score the wide menu, take the argmax, and
-## hand it back in the same shape the planner overlay uses.
-func _solve_clone(unit: GameUnit) -> Dictionary:
-	var net := AiClone.net_for(int(ai_slot))
-	# Net-guided playouts ride the deep-teacher path too (rollout_boundaries ->
-	# _policy_step reads the static); same research gate, same byte-identical off.
-	AiPlanner.playout_net = net if _playout_net_gate() else {}
-	var state := BattleSim.capture(army_manager, objectives_provider, objective_owner_of,
-		_current_round(), maxi(game_rounds, _current_round()), majority_in_cover, _has_los,
-		terrain_type_at, int(ai_slot))
-	state["charge_illegal"] = charge_candidate_illegal   # head wave 1: menu-side rule gates
-	state["los_at"] = los_checker   # review find: playout tuples need the trained sight feature
-	var key := _state_key_of(state, unit)
-	if key == "":
-		return {}
-	var cands := AiPlanner.candidates_wide(state, key)
-	var menu := AiClone.menu_tuples(state, key, cands, terrain_type_at, los_checker)
-	# SPEED L1 (NML-1024): env-gated phase stopwatch — one line per clone
-	# activation, printed only under NML_CLONE_TIMING=1; off = byte-identical.
-	var _ct_on := OS.get_environment("NML_CLONE_TIMING") == "1"
-	var _ct0 := Time.get_ticks_msec() if _ct_on else 0
-	var sc := AiClone.scores(net, BattleSim.board_rows(state), int(ai_slot), menu)
-	var _ct_net := (Time.get_ticks_msec() - _ct0) if _ct_on else 0
-	if sc.size() != cands.size() or sc.is_empty():
-		return {}
-	var best := 0
-	for i in range(1, sc.size()):
-		if float(sc[i]) > float(sc[best]):
-			best = i
-	# AMPLIFIER (NML_CLONE_SEARCH=k, the Gen-1 rung): the policy PROPOSES, the
-	# simulation DECIDES. Roll out only the k best-liked candidates and keep the
-	# one that scores highest in mission currency — cheaper than the planner's
-	# broad rollout (k instead of the whole menu) and pointed at the moves a
-	# teacher-like player would actually consider. k <= 1 = pure Gen-0 argmax.
-	# amplifier A/B (18.08.): NML_CLONE_SEARCH_P<slot> overrides per seat so
-	# the SAME net can play searched vs bare against itself — the improvement-
-	# operator experiment. Fallback: the global knob, unchanged behaviour.
-	var k_env := OS.get_environment("NML_CLONE_SEARCH_P%d" % int(ai_slot))
-	if k_env == "":
-		k_env = OS.get_environment("NML_CLONE_SEARCH")
-	var k := int(k_env)
-	var _ct_k := 0
-	var _ct_deep := 0
-	if k > 1:
-		var _ctk0 := Time.get_ticks_msec() if _ct_on else 0
-		var order: Array = []
-		for i in range(sc.size()):
-			order.append(i)
-		order.sort_custom(func(x: int, y: int) -> bool: return float(sc[x]) > float(sc[y]))
-		var top: Array = order.slice(0, mini(k, order.size()))
-		var best_score := -INF
-		for i in top:
-			var next := BattleSim.resolve(state, cands[i])
-			var s := AiMissionEval.score(next, int(ai_slot), BattleSim.reply_threat(next, int(ai_slot)))
-			if s > best_score:
-				best_score = s
-				best = i
-		# DEEP TEACHER (turn 4, NML_CLONE_SEARCH_DEPTH=r): the 1-ply pass above is
-		# only the SORTER now — the best DEEP_TOP candidates get a bounded PLAYOUT
-		# to the round horizon (AiPlanner.rollout_boundaries — the planner's own
-		# machinery, deterministic policy steps) and a LOCAL discount blend prices
-		# the boundaries. Deliberately not _blend_score: that consults the
-		# opener_seat static, and today's CI leak taught us what statics in a
-		# scoring identity cost. depth=0 (default) leaves the block above as the
-		# whole verdict — byte-identical to every corpus before turn 4.
-		var d_env := OS.get_environment("NML_CLONE_SEARCH_DEPTH_P%d" % int(ai_slot))
-		if d_env == "":
-			d_env = OS.get_environment("NML_CLONE_SEARCH_DEPTH")
-		var depth := int(d_env)
-		if _ct_on:
-			_ct_k = Time.get_ticks_msec() - _ctk0
-		if depth > 0:
-			var _ctd0 := Time.get_ticks_msec() if _ct_on else 0
-			var m_env := OS.get_environment("NML_CLONE_SEARCH_DEEP_TOP")
-			var deep_top: int = maxi(int(m_env) if m_env != "" else 8, 2)
-			var deep: Array = top.slice(0, mini(deep_top, top.size()))
-			var best_deep := -INF
-			for i in deep:
-				var ends: Array = AiPlanner.rollout_boundaries(state, cands[i], int(ai_slot), depth)
-				var total := 0.0
-				var weights := 0.0
-				var w := 1.0
-				for e in ends:
-					total += w * AiMissionEval.score(e, int(ai_slot), BattleSim.reply_threat(e, int(ai_slot)))
-					weights += w
-					w *= 0.5
-				var ds := total / maxf(weights, 0.0001)
-				if ds > best_deep:
-					best_deep = ds
-					best = i
-			if _ct_on:
-				_ct_deep = Time.get_ticks_msec() - _ctd0
-	if _ct_on:
-		printerr("[CTIME] R%d %s menu=%d net=%dms k=%dms deep=%dms total=%dms" % [
-			int(state.get("round", 0)), key, cands.size(), _ct_net, _ct_k, _ct_deep,
-			Time.get_ticks_msec() - _ct0])
-	if _teacher_rows_on():
-		# EXPERT ITERATION: what the amplified clone chose is the training
-		# signal for the NEXT generation — the same row shape as the teacher's.
-		# TR: held back, not recorded — _act may still re-gate this pick, and
-		# _flush_teacher_row stamps the row with what the body actually plays.
-		_pending_teacher_row = _teacher_row(state, key, cands, best, "clone")
-	var act: Dictionary = cands[best]
-	var kind := int(act["kind"])
-	record_decision({"kind": "clone", "unit": unit.get_name(),
-		"rule": "CLONE (NML-1009): the move the teacher would most likely have played, scored over the whole menu",
-		"candidates": [], "chosen": AiDecision.action_name(kind),
-		"why": "learned from the tree", "data": {"menu": menu.size(),
-			"score": float(sc[best]), "runner_up": float(sc[best - 1 if best > 0 else mini(1, sc.size() - 1)])}})
-	var out := {"used": true, "action": kind, "shoot": act.has("shoot"),
-		"toward": AiDecision.Toward.OBJECTIVE if kind == AiDecision.Action.RUSH \
-			else AiDecision.Toward.ENEMY, "why": "learned from the tree"}
-	if act.has("dest"):
-		out["goal"] = act["dest"]
-	var victim_key := str(act.get("charge", act.get("shoot", "")))
-	if victim_key != "" and (state["units"] as Dictionary).has(victim_key):
-		out["target"] = (state["units"][victim_key] as Dictionary)["unit"]
-	return out
-
-
-## P1 (NML-1009): one IMITATION ROW per teacher activation — the position the
-## net reads, the menu it chooses from, and WHICH entry the teacher took. Rows
-## with teacher = -1 (the P0 miss class) are written too: dropping them would
-## quietly flatter the corpus. Gated separately from the probe because the
-## rows are large (NML_TEACHER_ROWS=1).
-static var _teacher_rows_env := -1
-func _teacher_rows_on() -> bool:
-	if _teacher_rows_env == -1:
-		_teacher_rows_env = 1 if OS.get_environment("NML_TEACHER_ROWS") == "1" else 0
-	return _teacher_rows_env == 1
-
-
-## Builds the row; the CALLER decides when it is recorded. The tree probe is
-## already settled when it calls (its own gates spoke long before), so it
-## records at once; the clone holds its row back until _act has re-gated.
-func _teacher_row(state: Dictionary, key: String, cands: Array, idx: int,
-		cls: String) -> Dictionary:
-	# ONE source for the tuples (AiClone.menu_tuples): what the corpus records
-	# must be exactly what the clone later scores in play.
-	var menu := AiClone.menu_tuples(state, key, cands, terrain_type_at, los_checker)
-	return {"kind": "teacher_row", "unit": str(key),
-		"rule": "P1 (NML-1009): the teacher's pick, the menu it came from, and the position it was made in",
-		"candidates": [], "chosen": str(idx), "why": cls,
-		"data": {"side": int(ai_slot), "round": _current_round(), "class": cls,
-			"teacher": idx, "menu": menu,
-			"board": BattleSim.board_rows(state)}}
-
-
-## TR (NML-1009): the clone's row, held back and stamped with the action the
-## BODY plays. _solve_clone writes its argmax; _act's re-gates may then rewrite
-## it (Immobile/Artillery -> Hold, an illegal charge -> Rush), and a row emitted
-## before that teaches the next generation a move the game refused. Re-point at
-## the nearest menu entry of the EXECUTED kind; with none, -1 — the miss class
-## the trainer already drops, which is honest where inventing a label is not.
-var _pending_teacher_row: Dictionary = {}
 ## E2 (EPOCH_76_MOVE_FIXES): the once-per-game Speed Feat is spent only when the settled action moves the unit
 ## (ADVANCE, RUSH or CHARGE), as the core grants and stamps it (sim.rs speed_feat_band_in). A Hold keeps it.
 func _settle_speed_feat(unit: GameUnit, action: int, report: Dictionary, taken: Dictionary) -> void:
@@ -5036,60 +4421,13 @@ func _spend_speed_feat(unit: GameUnit, report: Dictionary, taken: Dictionary) ->
 	_rule_note(report, "%s: %s spends its once-per-game move bonus (+%.0f\"/+%.0f\")" % [feat_name, unit.get_name(), adv_b, rush_b], true)   # once-per-game spend — travels
 
 
-func _flush_teacher_row(action: int) -> void:
-	if _pending_teacher_row.is_empty():
-		return
-	var row := _pending_teacher_row
-	_pending_teacher_row = {}
-	var data: Dictionary = row["data"]
-	var menu: Array = data["menu"]
-	var idx := int(data["teacher"])
-	if idx >= 0 and idx < menu.size() and int((menu[idx] as Dictionary)["kind"]) != action:
-		var refused: Dictionary = menu[idx]
-		idx = _nearest_menu_entry(menu, action, float(refused["dest_x"]), float(refused["dest_z"]))
-		data["teacher"] = idx
-		data["regated"] = true
-		data["refused"] = int(refused["kind"])
-		row["chosen"] = str(idx)
-		row["why"] = "%s (re-gated)" % str(row["why"])
-	record_decision(row)
-
-
-## The entry of `kind` whose destination sits closest to (x, z) in inches; -1
-## when the menu holds no such entry at all.
-static func _nearest_menu_entry(menu: Array, kind: int, x: float, z: float) -> int:
-	var best := -1
-	var best_d := INF
-	for i in range(menu.size()):
-		var e: Dictionary = menu[i]
-		if int(e["kind"]) != kind:
-			continue
-		var d := pow(float(e["dest_x"]) - x, 2.0) + pow(float(e["dest_z"]) - z, 2.0)
-		if d < best_d:
-			best_d = d
-			best = i
-	return best
-
-
-## The captured state's key for a live unit ("" when it is not on the board).
-func _state_key_of(state: Dictionary, unit: GameUnit) -> String:
-	if unit == null:
-		return ""
-	for k in state["units"]:
-		if (state["units"][k] as Dictionary)["unit"] == unit:
-			return str(k)
-	return ""
-
-
 ## The planner as a position-solver-style overlay: executes the rollout intent the unit pick cached (R3) and maps it onto
 ## the solver-adoption shape. {} (no valid cached intent) => the caller keeps the decision-tree plan byte-identically.
 ## Emits the "planner" explainability record (intent sentence + expectation numbers).
 func _solve_planner(unit: GameUnit) -> Dictionary:
 	var sp_diff := active_difficulty()
-	AiMissionEval.fit_mode = sp_diff != null and sp_diff.eval_fit   # E4: leaf choice per preset
 	AiPlanner.playout_search = sp_diff != null and sp_diff.playout_search   # S-wave: per preset
 	BattleSim.hero_fold = sp_diff != null and sp_diff.hero_fold   # NML-1073 M5 BUG-3: per preset
-	AiMissionEval.eval_variant = _eval_variant_for(sp_diff)
 	_apply_aifix(sp_diff)
 	# R3: execute the rollout intent when it is still valid (same unit, same
 	# round, target still alive) — re-deriving 1-ply would undo the tempo choice the
@@ -5210,7 +4548,7 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 	var blocks_friend := func(pt: Vector2) -> bool:
 		for c in corridors:
 			var cd := c as Dictionary
-			if MovementPlanner.point_seg_distance(pt, cd["a"], cd["b"]) < lane_clear_m:
+			if Geom2D.point_seg_distance(pt, cd["a"], cd["b"]) < lane_clear_m:
 				return true
 		return false
 
@@ -5960,14 +5298,13 @@ func _broadcast_casts(member: GameUnit) -> void:
 		network_manager.broadcast_unit_casts(member)
 
 
-## Rigid move toward `goal_world`, capped at `inches`, table-clamped; Difficult terrain on the straight path
-## halves it. Loose units steer around walls via MovementPlanner (regiments keep the rigid block slide).
+## Move toward `goal_world`, capped at `inches`, table-clamped, solved by the rules core move door.
 ## Returns the number of alive models whose path crossed Dangerous terrain (main rolls the real tests).
 func _move_toward(unit: GameUnit, goal_world: Vector3, inches: float, allow_contact: bool,
 		charge_target: GameUnit = null) -> int:
 	if is_zero_approx(inches):
 		return 0
-	return _execute_move(unit, _clamp_to_bounds(goal_world), inches, allow_contact, charge_target)
+	return _door_move(unit, _clamp_to_bounds(goal_world), inches, allow_contact, charge_target)
 
 
 ## Post-melee separation move (GF Advanced Rules v3.5.1 p.9 "Consolidation Moves": "If neither of the
@@ -6098,7 +5435,7 @@ static func yielded_goal_2d(centre: Vector2, goal: Vector2, band: float, corrido
 
 
 static func _corridor_distance(p: Vector2, corridor: Dictionary) -> float:
-	return MovementPlanner.point_seg_distance(p, corridor.get("a", Vector2.ZERO), corridor.get("b", Vector2.ZERO))
+	return Geom2D.point_seg_distance(p, corridor.get("a", Vector2.ZERO), corridor.get("b", Vector2.ZERO))
 
 
 static func _nearest_corridor(p: Vector2, corridors: Array) -> int:
@@ -6179,21 +5516,9 @@ func _move_away(unit: GameUnit, from_world: Vector3, inches: float) -> int:
 		return 0
 	var centre := unit_centre(unit)
 	var goal := centre + (centre - _clamp_to_bounds(from_world))
-	return _execute_move(unit, _clamp_to_bounds(goal), inches, false)
+	return _door_move(unit, _clamp_to_bounds(goal), inches, false, null)
 
 
-## Shared move executor — rule-true, glass-clear movement:
-##   • Difficult terrain (GF Advanced Rules v3.5.1 p.11: "If any model in a unit moves in or through
-##     difficult terrain at any point of its move, then all models in the unit may not move more than 6”
-##     for that movement."): the planner first tries to go AROUND difficult terrain at the FULL band
-##     (solo overlay p.57: AI units "must always move around it" unless the destination lies inside);
-##     only when the actual planned route still crosses difficult terrain does the 6" CAP apply and the
-##     move is re-planned through it. This replaces the former ×0.5 halving, which matched the rule only
-##     for a 12" band. Strider/Flying are exempt (p.14/p.13, wave 3).
-##   • Distance truth (p.7: "no part of their bases move further than the total movement distance"):
-##     every model's ACTUAL polyline is measured and trimmed to the granted budget — the drawn corridor
-##     length always equals the distance moved.
-##   • Dangerous tests count the models whose actual route crossed dangerous cells (Flying ignores, p.13).
 ## A non-moving activation still tests each model whose base is in Dangerous terrain.
 func _dangerous_standing_counts(unit: GameUnit) -> Dictionary:
 	var models := 0
@@ -6218,516 +5543,13 @@ func _dangerous_standing_counts(unit: GameUnit) -> Dictionary:
 	return {"models": models, "dice": dice}
 
 
-## Toll gate of the stall escalation's THROUGH-plan (same currency as charge_dangerous_toll): Tough-weighted
-## dangerous dice / 6 of the models whose route crosses DANGEROUS ground, against max(1.0, 10 % of the unit's
-## current wounds). Returns {refused, toll, cap, note}; note "" = the route crosses nothing. A move the player
-## ordered (`player_ordered`) is only reported, never refused.
-func through_toll_verdict(models: Array, trails: Array, trail_radii_m: Array, unit_name: String,
-		player_ordered: bool) -> Dictionary:
-	var out := {"refused": false, "toll": 0.0, "cap": 0.0, "note": ""}
-	var dice := 0
-	var flags := _dangerous_trail_flags(trails, trail_radii_m)
-	for i in range(models.size()):
-		if i < flags.size() and bool(flags[i]):
-			dice += maxi(1, int((models[i] as ModelInstance).wounds_max))
-	if dice == 0:
-		return out
-	# UX-21 (EPOCH_73_V36, rules 3.6): the whole joined unit tests once, for the wounds it has left.
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		dice = OPRArmyManager.dangerous_dice_for((models[0] as ModelInstance).unit)
-	var wounds_now := 0
-	for m in models:
-		wounds_now += maxi(0, int((m as ModelInstance).wounds_current))
-	var toll := float(dice) / 6.0
-	var cap := maxf(1.0, 0.1 * float(wounds_now))
-	out["toll"] = toll
-	out["cap"] = cap
-	if toll >= cap and not player_ordered:
-		out["refused"] = true
-		out["note"] = "%s: no crossing through DANGEROUS ground - expected toll %.1f wounds >= cap %.1f" % [unit_name, toll, cap]
-	elif toll >= cap:
-		out["note"] = "%s: crossing DANGEROUS ground as ordered - expected toll %.1f wounds >= cap %.1f" % [unit_name, toll, cap]
-	else:
-		out["note"] = "%s: crossing DANGEROUS ground - expected toll %.1f wounds < cap %.1f" % [unit_name, toll, cap]
-	return out
-
-
-func _unit_wounds_now(models: Array) -> int:
-	var n := 0
-	for m in models:
-		n += maxi(0, int((m as ModelInstance).wounds_current))
-	return n
-
-
-## Moves the host's models AND its attached heroes' as ONE formation (GF v3.5.1 "Hero"). Publishes
-## last_move_paths ({model, path, radius_m}) + last_move_budget_in for the corridor presentation.
+## Move through the rules core (`CoreActivation.unit_move`). A refusal holds the unit with one battle-log line
+## naming the core's reason, counted by class in `core_move_holds` (D-PAR1: an illegal optional step is not landed).
 ## Returns the Dangerous-crossing model count (main rolls the real tests).
-func _execute_move(unit: GameUnit, goal: Vector3, inches: float, allow_contact: bool,
-		charge_target: GameUnit = null) -> int:
+func _door_move(unit: GameUnit, goal: Vector3, inches: float, allow_contact: bool, charge_target: GameUnit) -> int:
 	last_dangerous_dice = 0
 	last_dangerous_unstable_unit = null
 	last_move_toll_note = ""
-	if core_move_door and _move_seam_on() and _core_has_board():
-		return _door_move(unit, goal, inches, allow_contact, charge_target)
-	var models := _moving_models(unit)
-	var positions := _positions_of(models)
-	if positions.is_empty():
-		return 0
-	var flying: bool = unit.has_special_rule("Flying")
-	var ignores_difficult: bool = flying or unit.has_special_rule("Strider")
-	# EPOCH_27_TERRAIN_DEBUFF (sweep A, rows Dangerous/Difficult Terrain Debuff): a rule the
-	# unit CARRIES bites the same way the cell it crosses does — the once-per-move Dangerous
-	# test (p.12) and the p.11 difficult cap. Below the gate the debuff stays inert.
-	var debuffs_on: bool = AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_27_TERRAIN_DEBUFF
-	var difficult_debuff: bool = debuffs_on and _chain_has_special_rule(unit, "Difficult Terrain")
-	var dangerous_debuff: bool = debuffs_on and _chain_has_special_rule(unit, "Dangerous Terrain")
-	var reach := inches
-	var own_r_m := _move_base_radius_m(models)   # base radius for the EDGE-AWARE destination-terrain tests (finding 6)
-	# Coherency baseline at activation START (coherency batch): MOVEMENT must never CREATE a tear —
-	# but a unit that already starts torn (casualties, a legacy save) keeps its best-effort move
-	# instead of freezing in the hold-invariant below. (A regroup-by-goal override was tried and
-	# reverted: the rigid unit delta cannot walk individual stragglers home, it only vetoed the
-	# real move — deploy-side repair keeps units from ever STARTING torn instead.)
-	var chain_in: float = CoherencyChecker.book_chain_in(unit)
-	var start_coherent: bool = allow_contact or models.size() <= 1 \
-		or _config_coherent_world(models, positions, chain_in)
-	# Pass 1: full band, going AROUND difficult terrain — unless the unit ignores it or its destination
-	# lies inside difficult terrain (objective/charge into a forest — the p.57 overlay exceptions).
-	var avoid: bool = not ignores_difficult and not _targets_in_difficult(positions, goal, reach, own_r_m)
-	# DANGEROUS terrain is also routed AROUND when a clear path exists (field-test finding 4). Only Flying
-	# ignores it (Strider ignores Difficult but NOT Dangerous — GF/AoF v3.5.1 p.13/p.14); if the destination
-	# itself is dangerous, going around is impossible, so the model routes in and takes its dangerous test.
-	# #3090 (EPOCH_93_DANGER_RULES_RIDER, core twin `plain_move_fresh`): a plain move reads the unit's GOAL, not one model's
-	# rigid corner; a charge keeps the per-model test (its front models must reach a target standing in it).
-	var danger_avoid: bool = not allow_contact and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_93_DANGER_RULES_RIDER
-	var goal_in_danger: bool = not flying and (_goal_in_dangerous(positions, goal, reach, own_r_m) if danger_avoid
-		else _targets_in_dangerous(positions, goal, reach, own_r_m))
-	var avoid_dangerous: bool = not flying and not goal_in_danger
-	# Rules 3.6 ruins: the delta _plan_positions judges, to NAME the regime in the move record.
-	var delta0 := _clamp_delta_to_bounds(positions, MoveIntent.plan_unit_move(positions, goal, reach))
-	var unstable_long := _long_unstable_move(unit, delta0)
-	var goal_in_unstable := unstable_long and _rigid_targets_unstable(positions, delta0, own_r_m)
-	var stall_through := false   # the stall escalation's through-plan was accepted (logged as the dangerous_why cause)
-	var trails: Array = []
-	var trail_radii_m: Array = []
-	for m in models:
-		trail_radii_m.append(model_base_radius_m(m as ModelInstance))
-	var new_positions := _plan_move(unit, models, positions, goal, reach, allow_contact, avoid, avoid_dangerous, trails, charge_target)
-	var capped := false
-	if not ignores_difficult and (_trails_cross_difficult(trails, trail_radii_m) or difficult_debuff):
-		# The actual route enters difficult terrain → the 6" cap applies (p.11); re-plan through it so the
-		# budget math and the drawn corridor agree. Dangerous is STILL routed around on this pass.
-		reach = minf(inches, DIFFICULT_MOVE_CAP_IN)
-		capped = true
-		trails = []
-		new_positions = _plan_move(unit, models, positions, goal, reach, allow_contact, false, avoid_dangerous, trails, charge_target)
-	# #3090 (EPOCH_93_DANGER_RULES_RIDER, core twin `Move::execute`): a plan that still crosses Dangerous ground first tries
-	# a sideways goal shift, then stopping short (`_danger_detour`). A player's order is never re-aimed.
-	var route_kinds: Array = _dangerous_trail_kinds(trails, trail_radii_m) \
-		if danger_avoid and avoid_dangerous and not flying and not _player_move else []
-	if route_kinds.any(func(k: int) -> bool: return k != TRAIL_CLEAR):
-		var det := _danger_detour(unit, models, positions, goal, delta0, reach, avoid and not capped,
-			not ignores_difficult and not capped, trail_radii_m, charge_target,
-			"Dangerous ground" if route_kinds.has(TRAIL_DANGEROUS) else "Unstable ruins")
-		if not det.is_empty():
-			goal = det["goal"]
-			reach = float(det["reach"])
-			new_positions = det["positions"]
-			trails = det["trails"]
-	# STALL ESCALATION as its OWN gate, not an elif (Windows playtest bug 4b): chained behind the
-	# difficult-cap branch it was UNREACHABLE whenever that branch fired — and the capped re-plan still
-	# avoids DANGEROUS cells, so a route hard-blocked by a dangerous field kept its bounded-search stub and
-	# the unit ended at ~0" ("GATE-COLLAPSE ... avoid_dang=true" in every diagnosed case). Running it after
-	# BOTH pass-1 variants lets the through-plan (difficult 6" cap + dangerous tests, both legal) rescue.
-	if not allow_contact and (avoid or avoid_dangerous) \
-			and stall_progress_m(positions, new_positions, goal) < reach * INCHES_TO_METERS * STALL_REPLAN_FRACTION:
-		# STALL ESCALATION (round 7, finding 2): routing AROUND difficult/dangerous terrain hemmed the unit
-		# in (avoided cells walling its start) and the whole move collapsed to a token step — the maintainer's
-		# "half an inch toward something". Going THROUGH is always legal — difficult costs the 6" cap (p.11),
-		# dangerous costs the tests (p.12) — and a unit that decided to advance must actually cover distance
-		# unless genuinely blocked. Keep the through-plan only when it really gets further.
-		var t2: Array = []
-		var p2 := _plan_move(unit, models, positions, goal, reach, allow_contact, false, false, t2, charge_target)
-		var r2 := reach
-		if not ignores_difficult and (_trails_cross_difficult(t2, trail_radii_m) or difficult_debuff):
-			r2 = minf(inches, DIFFICULT_MOVE_CAP_IN)
-			t2 = []
-			p2 = _plan_move(unit, models, positions, goal, r2, allow_contact, false, false, t2, charge_target)
-		var through_ok := _achieved_m(positions, p2) > _achieved_m(positions, new_positions) + 0.01
-		if through_ok and not flying:
-			# Toll gate (playtest 14.10.): AI-planned moves only. A move the PLAYER ordered is never overridden.
-			var verdict := through_toll_verdict(models, t2, trail_radii_m, unit.get_name(), _player_move)
-			if str(verdict["note"]) != "":
-				last_move_toll_note = str(verdict["note"])
-			if bool(verdict["refused"]):
-				through_ok = false
-		if through_ok:
-			reach = r2
-			new_positions = p2
-			trails = t2
-			avoid = false   # the move goes through — the decision record's label follows suit
-			avoid_dangerous = false   # NML-1027 wave: retries must keep the accepted THROUGH regime
-			stall_through = true
-	# Distance truth (p.7): no model's polyline may exceed the granted budget — the coherency easing is
-	# best-effort and may not stretch a route past its legal length. A climb is movement spent (p.11).
-	var ledges_w := _ledges_world(unit)
-	var ledges_paid: Array = ledges_w if climb_cost_on() else []   # empty: the flat trims of epoch 73
-	var budget_m := reach * INCHES_TO_METERS
-	for i in range(mini(trails.size(), new_positions.size())):
-		var t := trails[i] as Array
-		if _priced_len_m(t, ledges_paid) > budget_m + 0.0005:
-			var cut := MovementPlanner.trim_polyline_priced(t, budget_m, ledges_paid, INCHES_TO_METERS)
-			trails[i] = cut
-			if not cut.is_empty():
-				var fin := cut.back() as Vector3
-				new_positions[i] = Vector3(fin.x, (new_positions[i] as Vector3).y, fin.z)
-	# Flying (GF 3.6): may move through units and terrain, but a base may not END on impassable ground
-	# (a container, a wall line). Cut each flier's OWN route back to its first rest-legal spot BEFORE the
-	# gate, so the gate sees legal ends and keeps the formation instead of shortening it whole.
-	if flying and not allow_contact:
-		var fly_cut := _cut_fliers_to_rest_legal(models, new_positions, trails)
-		if fly_cut > 0:   # rules-must-log: the cut models say which book rule held them
-			board_clamp_notes.append("%s: %d model%s stop short of a container or wall (Flying: may move through terrain, but may not end a move on it)"
-				% [unit.get_name(), fly_cut, "" if fly_cut == 1 else "s"])
-	# Nothing actually moved (clamped to zero) → keep the old early-out (no state write, no broadcast).
-	var moved := false
-	for i in range(mini(positions.size(), new_positions.size())):
-		if ((new_positions[i] as Vector3) - (positions[i] as Vector3)).length() > 0.0005:
-			moved = true
-			break
-	if not moved:
-		last_move_paths = []
-		return 0
-	# HARD FINAL PLACEMENT GATE (field-test findings 3 + 6), applied HERE — AFTER the distance-truth trim — so
-	# the trim can never cut a gate-corrected (coherency-shortened) endpoint off its trail (the trim runs on the
-	# pre-gate route). Resolves impassable-terrain rest → base overlap → coherency to a bounded fixed point.
-	# Skipped for a REGIMENT: its rigid tray slide preserves coherency + internal spacing by construction, and
-	# the per-model overlap push would break the block (regiments plan as a rigid body, not individual models).
-	var gate_shortened := false
-	var band_clamp_models := 0
-	# NML-935 (boxed play): the band the unit was actually GRANTED for this move — after the p.11
-	# difficult cap and the stall escalation, before the gate-collapse ladder starts cutting it down.
-	# The ladder shortens because the STRAIGHT lane has no legal end state; that says nothing about how
-	# far the unit may legally walk SIDEWAYS, so the lateral escape below measures itself against this
-	# number rather than against the ladder's remnant (see there).
-	var granted_reach := reach
-	var pre_gate: Array = []
-	if not _is_regiment(unit):
-		var planned_m := _achieved_m(positions, new_positions)   # pre-gate displacement, post-trim
-		# NML-230 Breach A: hand the gate per-model displacement budgets (band slack after the walked
-		# route) so its physical un-stack can never stretch a retraced trail past the band. A charge
-		# keeps the unbounded contact push (the snap owns the endpoint, pushing back off the target).
-		var gate_caps: Array = [] if allow_contact else _gate_disp_caps_m(trails, trail_radii_m, reach, ignores_difficult, ledges_paid)
-		if allow_contact:
-			pre_gate = new_positions.duplicate()   # #183: the charge arc cap slides back toward these
-		new_positions = _finalize_placement(unit, models, positions, new_positions, allow_contact, charge_target, gate_caps)
-		band_clamp_models = _gate_clamped_models.size()
-		# GATE-COLLAPSE LADDER (round 7, finding 2 — "a constraint gate truncates the whole move"): the gate
-		# legalizes by shortening the WHOLE move toward its start, so a full-length plan with no nearby legal
-		# end state can collapse to ~zero even though the route itself was fine (self-play: arc_in 6.0,
-		# achieved_in 0.0). A SHORTER advance along the same line usually has a legal end state — re-plan at
-		# half, then a quarter of the reach, gate each, and keep the best POST-GATE displacement. Bounded
-		# (two retries, collapsed moves only); a charge is exempt (its contact snap owns the endpoint).
-		# COHERENCY DEBT (live-test 7c3b282, Bug 20 "Quatschformationen"): the gate's wall clamp may revert
-		# single models to their route endpoints AFTER the coherency repair ran — that debt was never
-		# settled, and units ended torn apart. The post-gate coherency check now feeds the SAME
-		# shorter-reach ladder as the collapse case; the ladder prefers COHERENT results outright.
-		var post_coherent: bool = _config_coherent_world(models, new_positions, chain_in)
-		if not allow_contact and rescue_should_fire(_achieved_m(positions, new_positions),
-				planned_m, post_coherent, start_coherent,
-				MoveIntent.distance_inches(MoveIntent.anchor_of(positions), goal), reach):
-			var best_pos := new_positions
-			var best_trails := trails
-			var best_ach := _achieved_m(positions, new_positions)
-			var best_reach := reach
-			var best_coherent := post_coherent
-			for frac in [0.75, 0.5, 0.25]:   # NML-1027: no rung between 100% and 50% was the dead zone
-				var r3: float = reach * float(frac)
-				var t3: Array = []
-				var p3 := _plan_move(unit, models, positions, goal, r3, allow_contact, avoid, avoid_dangerous, t3, charge_target)
-				var b3 := r3 * INCHES_TO_METERS
-				for i in range(mini(t3.size(), p3.size())):
-					var leg3 := t3[i] as Array
-					if _priced_len_m(leg3, ledges_paid) > b3 + 0.0005:
-						var cut3 := MovementPlanner.trim_polyline_priced(leg3, b3, ledges_paid, INCHES_TO_METERS)
-						t3[i] = cut3
-						if not cut3.is_empty():
-							var fin3 := cut3.back() as Vector3
-							p3[i] = Vector3(fin3.x, (p3[i] as Vector3).y, fin3.z)
-				p3 = _finalize_placement(unit, models, positions, p3, allow_contact, charge_target,
-					_gate_disp_caps_m(t3, trail_radii_m, r3, ignores_difficult, ledges_paid))
-				var a3 := _achieved_m(positions, p3)
-				var c3 := _config_coherent_world(models, p3, chain_in)
-				# Lexicographic: coherent beats torn at ANY displacement; within a class more distance wins.
-				if (c3 and not best_coherent) or (c3 == best_coherent and a3 > best_ach + 0.005):
-					best_pos = p3
-					best_trails = t3
-					best_ach = a3
-					best_reach = r3
-					best_coherent = c3
-					gate_shortened = true
-					band_clamp_models = _gate_clamped_models.size()   # the accepted gate call's count
-				if a3 >= b3 * 0.75 and c3:
-					break   # a committed, COHERENT shorter move — good enough, stop retrying
-			# Torn at every reach FROM A COHERENT START → the unit HOLDS: movement never CREATES a tear
-			# (GF v3.5.1 p.7 — the maintainer's live-test invariant). A unit that already started torn
-			# keeps its best-effort move instead (freezing it forever would be worse than the tear).
-			#
-			# NML-935 measured this seam and deliberately left it alone. Deferring the hold past the
-			# lateral escape below — so a rotated goal could settle the tear — was built and run over
-			# the 9 fixed seeds: it rescued ZERO units, left the same four frozen for whole games
-			# (t61002 Operators/Elite Operators, t61008 Rebels/Strikers), and made things slightly
-			# worse by spending the per-round sidestep budget the working escape needs (8 of 19 holds
-			# then reported no budget left). Unproven mechanism — not shipped. The tear itself needs
-			# its own diagnosis: these units plan 1-4" and the gate tears them at every reach.
-			if not best_coherent and start_coherent:
-				record_decision({"kind": "move", "unit": unit.get_name(),
-					"rule": "Coherency invariant: every reach retry ended torn (gate/wall-clamp debt) — hold instead",
-					"candidates": [], "chosen": "hold (coherency)", "why": "coherency debt unresolved at all reaches",
-					"data": {"planned_in": planned_m / INCHES_TO_METERS, "reaches_tried": [reach, reach * 0.5, reach * 0.25]}})
-				last_move_paths = []
-				return 0
-			new_positions = best_pos
-			trails = best_trails
-			reach = best_reach
-	# BOXED REPOSITION (AI plausibility wave 1, big-base maneuvering): even the gate-collapse ladder can
-	# leave a LARGE base (Carnivo-Rex class) at a token step when small units filled every straight lane —
-	# the maintainer's "big models had no room to maneuver". A boxed large model re-aims its SAME band
-	# sideways (rotated goals, both signs, small first) and keeps the best post-gate displacement: getting
-	# OUT of the jam this activation buys the room the next activation needs. Bounded, large bases only,
-	# never a charge (its contact snap owns the endpoint).
-	# BOXED / SIDESTEP REPOSITION: extended from big bases to EVERY unit (stub-reduction, live-test G4
-	# horde 56% stubs): at 3000pt the packed friendly wall collapses a straight advance to a token step
-	# for small-based hordes too, but only large bases used to get the lateral escape — small units just
-	# stubbed. Large bases keep the full 5-angle sweep; small bases use a LEANER 3-angle set (fewer
-	# replans → bounded horde runtime) and an early-out the moment one angle clears the jam.
-	var boxed_repositioned := false
-	var is_big_base: bool = _move_base_radius_m(models) >= LARGE_BASE_RADIUS_IN * INCHES_TO_METERS
-	# CHEAP pre-check (runtime guard — the sidestep sweep pushed the hard horde game 512s→915s because
-	# it ran full replans for EVERY stubbed unit, most of them truly boxed-in and doomed to fail). Only
-	# enter the expensive sweep when a coarse perimeter probe finds actual open lateral room; a unit
-	# walled on all sides by friendly/enemy bases accepts the stub instead of burning replans.
-	# Big bases always get the escape (few of them, scarce maneuver room); small-base hordes draw from
-	# the per-round budget so a pileup can't blow up runtime (stub-fix fluidity trade — see the const).
-	# NML-935: BOTH the probe and the sweep measure themselves against the GRANTED band, not against
-	# `reach` — which the gate-collapse ladder may have cut to a quarter. That starved the escape by
-	# exactly the amount it was needed: a unit whose 14" advance collapsed to 3.5" probed for lateral
-	# room at 1.75" (inside its own friendly wall by construction), found none, and stubbed. The
-	# straight lane being jammed is not a reason to walk a shorter distance sideways.
-	var sidestep_allowed: bool = is_big_base or _sidestep_budget > 0
-	if not _is_regiment(unit) and not allow_contact \
-			and granted_reach >= 2.0 \
-			and _achieved_m(positions, new_positions) < BOXED_ACHIEVED_IN * INCHES_TO_METERS \
-			and sidestep_allowed \
-			and _has_lateral_room(unit, models, positions, granted_reach):
-		if not is_big_base:
-			_sidestep_budget -= 1
-		var anchor := MoveIntent.anchor_of(positions)
-		var to_goal := Vector2(goal.x - anchor.x, goal.z - anchor.z)
-		if to_goal.length() > 0.001:
-			var best_pos2 := new_positions
-			var best_trails2 := trails
-			var best_ach2 := _achieved_m(positions, new_positions)
-			# Coherency-aware selection (stub-fix regression guard): a sidestep must never TRADE a
-			# coherent config for a torn one that merely moved further — the escape keeps the unit
-			# together (lexicographic: coherent first, then displacement), exactly like the gate ladder.
-			var best_coh2: bool = _config_coherent_world(models, best_pos2, chain_in)
-			var angle_set: Array = BOXED_REPOSITION_DEGREES if is_big_base else SIDESTEP_DEGREES_SMALL
-			for mag in angle_set:
-				for side in [1.0, -1.0]:
-					var rotated := to_goal.rotated(deg_to_rad(float(mag) * float(side)))
-					var goal4 := Vector3(anchor.x + rotated.x, goal.y, anchor.z + rotated.y)
-					var t4: Array = []
-					var p4 := _plan_move(unit, models, positions, _clamp_to_bounds(goal4), granted_reach,
-						allow_contact, avoid, avoid_dangerous, t4, charge_target)
-					var b4 := granted_reach * INCHES_TO_METERS
-					for i in range(mini(t4.size(), p4.size())):
-						var leg4 := t4[i] as Array
-						if _priced_len_m(leg4, ledges_paid) > b4 + 0.0005:
-							var cut4 := MovementPlanner.trim_polyline_priced(leg4, b4, ledges_paid, INCHES_TO_METERS)
-							t4[i] = cut4
-							if not cut4.is_empty():
-								var fin4 := cut4.back() as Vector3
-								p4[i] = Vector3(fin4.x, (p4[i] as Vector3).y, fin4.z)
-					p4 = _finalize_placement(unit, models, positions, p4, allow_contact, charge_target,
-						_gate_disp_caps_m(t4, trail_radii_m, granted_reach, ignores_difficult, ledges_paid))
-					var a4 := _achieved_m(positions, p4)
-					var c4 := _config_coherent_world(models, p4, chain_in)
-					# Lexicographic: a coherent sidestep beats a torn one at any distance; within a
-					# class more displacement wins. Never regress an already-coherent best to a torn one.
-					if (c4 and not best_coh2) or (c4 == best_coh2 and a4 > best_ach2 + 0.005):
-						best_pos2 = p4
-						best_trails2 = t4
-						best_ach2 = a4
-						best_coh2 = c4
-						boxed_repositioned = true
-						band_clamp_models = _gate_clamped_models.size()   # the accepted gate call's count
-					# Early-out for small bases (bounded horde runtime): the first COHERENT angle that
-					# clears the jam is enough — the unit is unstuck, the next activation has room.
-					if not is_big_base and best_coh2 and best_ach2 >= BOXED_ACHIEVED_IN * INCHES_TO_METERS:
-						break
-				if is_big_base and best_ach2 >= BOXED_ACHIEVED_IN * INCHES_TO_METERS * 2.0:
-					break   # clearly out of the box — smaller rotation preferred, stop widening
-				if not is_big_base and best_coh2 and best_ach2 >= BOXED_ACHIEVED_IN * INCHES_TO_METERS:
-					break
-			if boxed_repositioned:
-				new_positions = best_pos2
-				trails = best_trails2
-				# The escape walked the GRANTED band, so that is the budget this move actually had —
-				# the record must say so, and the distance-truth caps below measure against it.
-				reach = granted_reach
-	# Flying ignores terrain effects whilst moving (p.13) — no Dangerous tests for its crossings. Counted on
-	# the ROUTE (pre-gate endpoints of the CHOSEN plan): the model still traversed those cells even if the
-	# gate nudges its rest spot. From EPOCH_87_WALKED_DANGEROUS the count is redone below on the route the models WALKED
-	# (the retraced trails), because a gate that holds a model back at a container or wall cancels the crossing.
-	var counted := {"models": 0, "dice": 0, "stood": 0}
-	if not flying:
-		counted = _dangerous_count(unit, models, positions, _dangerous_trail_kinds(trails, trail_radii_m), dangerous_debuff)
-	# The decision-log / label arc is the PLANNED within-budget move (pre-gate route), so the move-band audit
-	# and the "X / Y" label stay truthful; the gate's physical un-stack nudge is not counted as extra distance.
-	var longest_arc_m := 0.0
-	# ledges_w (above): the climb is movement spent, so it joins the arc (GF p.11)
-	last_move_climb_in = 0.0
-	for t in trails:
-		var climb_in := _trail_climb_in(t as Array, ledges_w) if not ledges_w.is_empty() else 0.0
-		last_move_climb_in = maxf(last_move_climb_in, climb_in)
-		longest_arc_m = maxf(longest_arc_m, MovementPlanner.polyline_length(t as Array) + climb_in * INCHES_TO_METERS)
-	if not _is_regiment(unit):
-		# Retrace each animation trail to its GATED endpoint so the glide ends exactly where the state now is.
-		var wall_kept := 0
-		var container_cut := 0
-		var charge_cut := 0
-		for i in range(mini(trails.size(), new_positions.size())):
-			var route := trails[i] as Array
-			var kept := _retrace_wall_true(unit, route, positions[i] as Vector3, new_positions[i] as Vector3,
-				model_base_radius_m(models[i] as ModelInstance))
-			if allow_contact and charge_cap_on() and i < pre_gate.size():
-				kept = _charge_arc_cap(unit, route, positions[i], pre_gate[i], new_positions[i], kept,
-					model_base_radius_m(models[i] as ModelInstance),
-					_charge_band_in(route, float(trail_radii_m[i]), reach, ignores_difficult), ledges_paid)
-				if bool(kept[3]):
-					charge_cut += 1
-					new_positions[i] = kept[1]
-			trails[i] = kept[0]
-			if (kept[1] as Vector3) != (new_positions[i] as Vector3):
-				new_positions[i] = kept[1]
-				if bool(kept[2]):
-					container_cut += 1
-				else:
-					wall_kept += 1
-		if charge_cut > 0:   # rules-must-log (#183)
-			board_clamp_notes.append("%s: %d model%s stop at the %.0f\" charge band (Charge: move up to the band, or as close as possible)"
-				% [unit.get_name(), charge_cut, "" if charge_cut == 1 else "s", reach])
-		if allow_contact and charge_cap_on() and not _config_coherent_world(models, new_positions, chain_in):
-			board_clamp_notes.append("%s: out of Unit Coherency after the charge (Coherency: or as close as possible)" % unit.get_name())
-		if wall_kept > 0:   # rules-must-log (AIG-L6): the kept-back models say which book rule held them
-			board_clamp_notes.append("%s: %d model%s stay on their own side of a wall (Charge: no moving through walls; Unit Coherency waits)"
-				% [unit.get_name(), wall_kept, "" if wall_kept == 1 else "s"])
-		if container_cut > 0:   # rules-must-log (AIG-L6b): the pulled-back models say which book rule held them
-			board_clamp_notes.append("%s: %d model%s stop short of a container or wall (Terrain height: a base may not end its move on a container or its wall; Unit Coherency waits)"
-				% [unit.get_name(), container_cut, "" if container_cut == 1 else "s"])
-	if not flying and not _is_regiment(unit) and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_87_WALKED_DANGEROUS:
-		counted = _dangerous_count(unit, models, positions, _dangerous_trail_kinds(trails, trail_radii_m), dangerous_debuff)
-	var dang := int(counted["models"])
-	var dang_dice := int(counted["dice"])
-	var stood_n := int(counted["stood"])   # models counted only because they stood in/at the field at activation start
-	last_dangerous_dice = dang_dice
-	last_dangerous_unstable_unit = unit if dang > 0 and bool(counted.get("unstable", false)) else null
-	_apply_model_positions(models, new_positions)
-	# Publish the per-model routes + base radii for the presentation layer (glide + swept corridor +
-	# distance label) — the STATE is already final (applied + broadcast above); the replay is local.
-	last_move_budget_in = reach
-	var radii := _model_radius_map(models)
-	last_move_paths = []
-	for i in range(mini(models.size(), trails.size())):
-		last_move_paths.append({"model": models[i], "path": trails[i],
-			"radius_m": float(radii.get(models[i], SeparationChecker.DEFAULT_BASE_RADIUS_M)),
-			# Where the placement gate left the model (the state `_apply_model_positions` just wrote): the glide ends HERE. The retraced trail may
-			# end up to OVERLAP_EPS_M (0.0005 m) short of it (`_retrace_to` keeps the trimmed route's own end inside that window).
-			"end": new_positions[i] if i < new_positions.size() else (trails[i] as Array).back()})
-	# Present the models in the SEQUENTIAL FLOW ORDER (finding 7): each glides individually, nearest-to-
-	# destination first, so the step-by-step flow the planner produced is visible (main glides them in
-	# last_move_paths order). Only reorder when the order is a valid 1:1 permutation of the built paths.
-	if last_flow_order.size() == last_move_paths.size():
-		var reordered: Array = []
-		var seen := {}
-		for oi in last_flow_order:
-			var k := int(oi)
-			if k >= 0 and k < last_move_paths.size() and not seen.has(k):
-				reordered.append(last_move_paths[k])
-				seen[k] = true
-		if reordered.size() == last_move_paths.size():
-			last_move_paths = reordered
-	# Achieved-distance truth (round 7, finding 2 regression metric; NML-008 honesty fix): achieved_in
-	# is now the POST-GATE longest MODEL arc — "how far did a model actually walk". The old centroid
-	# reading understated pivots/fans (models legitimately walk their arcs while the centroid barely
-	# moves) and raised false stall alarms. The centroid stays available as centroid_in, so the
-	# flow-collapse audits (token moves ⇒ BOTH numbers tiny) keep their signal.
-	var achieved_arc_m := 0.0
-	for t in trails:
-		var climb_in := _trail_climb_in(t as Array, ledges_w) if not ledges_w.is_empty() else 0.0
-		achieved_arc_m = maxf(achieved_arc_m, MovementPlanner.polyline_length(t as Array) + climb_in * INCHES_TO_METERS)
-	var centroid_m := _achieved_m(positions, new_positions)
-	var why := "difficult cap" if reach < inches else ("around difficult" if avoid else "direct")
-	var unstable_avoid := unstable_long and avoid_dangerous and not goal_in_unstable   # the avoid held for the accepted route
-	if unstable_avoid and why in ["direct", "around difficult"]:
-		why = ("around difficult + " if avoid else "around ") + "unstable ruins (move over 6\")"
-	if gate_shortened:
-		why = "gate-legal shorten"   # the collapse ladder chose a shorter move with a LEGAL end state
-	if boxed_repositioned:
-		why = "boxed reposition"     # the straight lane was jammed — the band re-aimed to an open one
-	# goal_gap_in (plausibility metric): how far the intended goal was — an "arrival" (goal within reach)
-	# legitimately uses less than its band, an open-field move toward a distant goal must not.
-	var move_data := {"band_in": inches, "budget_in": reach, "arc_in": longest_arc_m / INCHES_TO_METERS,
-		"achieved_in": achieved_arc_m / INCHES_TO_METERS, "centroid_in": centroid_m / INCHES_TO_METERS,
-		"dangerous_models": dang,
-		"goal_gap_in": MoveIntent.distance_inches(MoveIntent.anchor_of(positions), goal)}
-	if unstable_avoid:
-		move_data["unstable_avoid"] = true
-	if dang > 0:
-		# rules-must-log: WHY avoidance was off or did not hold (playtest 14.10., the R2 cause was unreadable).
-		var why_parts: Array = []
-		if goal_in_danger:
-			why_parts.append("goal inside DANGEROUS ground")
-		if goal_in_unstable:
-			why_parts.append("goal inside an Unstable ruin")
-		if stall_through:
-			why_parts.append("stall through-plan (toll %.1f, cap %.1f)" % [float(dang_dice) / 6.0, maxf(1.0, 0.1 * float(_unit_wounds_now(models)))])
-		if stood_n > 0:
-			why_parts.append("stood in/at the field edge at start")
-		if dangerous_debuff:
-			why_parts.append("carries the Dangerous Terrain rule")
-		move_data["dangerous_why"] = "; ".join(why_parts) if not why_parts.is_empty() \
-			else "route crossed despite avoidance"
-	for k in _move_extra:
-		move_data[k] = _move_extra[k]
-	_move_extra = {}
-	# F5 probe: a committed distant-goal move that delivered under half its
-	# budget must have a documented gate reason — silence here is the disease.
-	if float(move_data["goal_gap_in"]) > reach \
-			and achieved_arc_m / INCHES_TO_METERS < reach * 0.5:
-		honesty_alarm("move shortfall", "%s delivered %.1f\" of %.1f\" toward a %.1f\"-away goal (%s)" % [
-			unit.get_name(), achieved_arc_m / INCHES_TO_METERS, reach,
-			float(move_data["goal_gap_in"]), why])
-	if band_clamp_models > 0:
-		# NML-230 (rules-must-log): the placement gate's physical correction hit the band-slack cap
-		# this move — ONE line, only when the clamp actually bit; residual overlap/coherency debt (if
-		# any) was settled through the shorten/ladder, never as free distance.
-		record_decision({"kind": "move", "unit": unit.get_name(),
-			"rule": "%s distance truth: placement-gate nudge clamped to band slack (NML-230)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
-			"candidates": [], "chosen": "", "why": "band clamp",
-			"data": {"models": band_clamp_models, "budget_in": reach}})
-	record_decision({"kind": "move", "unit": unit.get_name(),
-		"rule": "%s move bands, difficult 6\" cap; Solo v3.5.0 move around difficult" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
-		"candidates": [], "chosen": "", "why": why,
-		"data": move_data})
-	return dang
-
-
-## one-core-move B1: the move through the core's door. A refusal HOLDS the unit - one battle-log line naming the core's
-## reason, counted by class in `core_move_holds` - and is never re-solved here (D-PAR1: an illegal optional step is not
-## landed). Returns the Dangerous-crossing model count, as the executor below does.
-func _door_move(unit: GameUnit, goal: Vector3, inches: float, allow_contact: bool, charge_target: GameUnit) -> int:
 	var kind := CoreActivation.CAP_CHARGE if allow_contact else _door_kind
 	var r := CoreActivation.unit_move(self, unit, kind, goal, charge_target, inches, _player_move)
 	if bool(r.get("ok", false)):
@@ -6752,169 +5574,10 @@ func _door_move(unit: GameUnit, goal: Vector3, inches: float, allow_contact: boo
 	return 0
 
 
-## Does the core get this controller's board? The header's terrain line is main's overlay (`AiActRecorder._terrain_line`);
-## a fixture controller built without one cannot ask the door and keeps the executor below until it is deleted (B3).
-func _core_has_board() -> bool:
-	var owner: Object = terrain_type_at.get_object() if terrain_type_at.is_valid() else null
-	return owner != null and "terrain_overlay" in owner and owner.get("terrain_overlay") != null
-
-
 ## Centroid displacement (metres) between two same-length position sets — the "how far did the unit
 ## actually go" measure behind the stall re-plan and the achieved_in metric (round 7, finding 2).
 static func _achieved_m(before: Array, after: Array) -> float:
 	return (MoveIntent.anchor_of(after) - MoveIntent.anchor_of(before)).length()
-
-
-## The progress the STALL check measures: how far the FRONT RANK advanced toward the goal (the leading edge of
-## the unit projected on the centroid->goal direction). The centroid displacement used before was fooled by a
-## rear model shuffling sideways in the avoiding stub: the centroid moved past the bar while the front stood
-## still, so the escalation never fired (CI trace 14.10.). Falls back to the centroid displacement when the
-## unit already sits on its goal (no direction).
-static func stall_progress_m(before: Array, after: Array, goal: Vector3) -> float:
-	if before.is_empty() or after.is_empty():
-		return 0.0
-	var dir := goal - MoveIntent.anchor_of(before)
-	dir.y = 0.0
-	if dir.length() < 0.0001:
-		return _achieved_m(before, after)
-	dir = dir.normalized()
-	var front_before := -INF
-	for p: Vector3 in before:
-		front_before = maxf(front_before, p.dot(dir))
-	var front_after := -INF
-	for p: Vector3 in after:
-		front_after = maxf(front_after, p.dot(dir))
-	return maxf(0.0, front_after - front_before)
-
-
-## One planning pass: rigid clamp to the table, then obstacle-aware per-model planning. Returns the new
-## positions; `trails` receives one world polyline per model.
-func _plan_move(unit: GameUnit, models: Array, positions: Array, goal: Vector3, reach_in: float,
-		allow_contact: bool, avoid_difficult: bool, avoid_dangerous: bool, trails: Array,
-		charge_target: GameUnit, dry_run: bool = false) -> Array:
-	var delta := MoveIntent.plan_unit_move(positions, goal, reach_in)
-	delta = _clamp_delta_to_bounds(positions, delta)
-	if delta == Vector3.ZERO:
-		_fill_straight_trails(trails, positions, positions)
-		return positions.duplicate()
-	var _ph_move := 0
-	if act_wall_enabled():
-		_ph_move = _phase_enter()
-	var _planned := _plan_positions(unit, models, positions, delta, allow_contact, trails,
-		avoid_difficult, avoid_dangerous, charge_target, reach_in, dry_run)
-	if act_wall_enabled():
-		_phase_mark("move", _ph_move)
-	return _planned
-
-
-## Would the rigid move's per-model TARGETS land inside difficult terrain? (Objective or charge target
-## inside a forest — then going around is impossible and the 6" cap path is taken directly.)
-func _targets_in_difficult(positions: Array, goal: Vector3, reach_in: float, radius_m: float = 0.0) -> bool:
-	if not terrain_type_at.is_valid():
-		return false
-	var delta := _clamp_delta_to_bounds(positions, MoveIntent.plan_unit_move(positions, goal, reach_in))
-	for p in positions:
-		# Edge-aware via the single containment predicate: a base whose EDGE lands in difficult terrain by any
-		# amount is IN it (finding 6; the effect trigger keys on the base edge, not the centre).
-		if TerrainRules.base_in_terrain((p as Vector3) + delta, radius_m, terrain_type_at, TerrainRules.is_difficult):
-			return true
-	return false
-
-
-## Would the rigid move's per-model TARGETS land inside DANGEROUS terrain? Then going around is impossible
-## (the destination itself is dangerous — e.g. an objective sitting in a lava pool), so the planner routes
-## straight in and the model simply takes its dangerous test. Otherwise dangerous cells are routed AROUND
-## (field-test finding 4: the AI walked through dangerous terrain when a clear route existed).
-func _targets_in_dangerous(positions: Array, goal: Vector3, reach_in: float, radius_m: float = 0.0) -> bool:
-	if not terrain_type_at.is_valid():
-		return false
-	var delta := _clamp_delta_to_bounds(positions, MoveIntent.plan_unit_move(positions, goal, reach_in))
-	for p in positions:
-		# Edge-aware via the single containment predicate (finding 6): a base whose EDGE lands in dangerous
-		# terrain by any amount is IN it, so the dangerous-terrain routing/test triggers.
-		if TerrainRules.base_in_terrain((p as Vector3) + delta, radius_m, terrain_type_at, TerrainRules.is_dangerous):
-			return true
-	return false
-
-
-## #3090 (EPOCH_93_DANGER_RULES_RIDER, core twin `rigid_sweep_dangerous`): how many models' RIGID straight legs toward
-## `g` (reach `r_in`) would take the p.12 test? Cheap: one straight leg per model, no planner.
-func _rigid_sweep_dangerous(positions: Array, g: Vector3, r_in: float, radii_m: Array) -> int:
-	var d := _clamp_delta_to_bounds(positions, MoveIntent.plan_unit_move(positions, g, r_in))
-	var legs: Array = []
-	for p in positions:
-		legs.append([p, (p as Vector3) + d])
-	return _dangerous_trail_flags(legs, radii_m).count(true)
-
-
-## #3090 (EPOCH_93_DANGER_RULES_RIDER, core twin `Move::danger_detour`): the planned route still crosses Dangerous ground.
-## A: shift the goal sideways (perpendicular to the move, + = right of travel); rank the DANGER_SIDESTEP_IN shifts by how
-## many models' rigid straight sweep crosses (fewest first, then list order), full-plan the best DANGER_SIDESTEP_PLANS,
-## first clean plan wins.
-## C: else stop at the farthest clear rigid reach (DANGER_STOP_STEP_IN steps) when the expected toll (whole unit, one die
-## per wound left, 1/6 each) times DANGER_INCHES_PER_WOUND is at least the distance given up. A plan is clean when it
-## crosses no Dangerous ground and, on an uncapped move (`difficult_check`), no difficult ground. {} = keep today's plan.
-## `ground` names what the planned route crossed in the notes ("Unstable ruins" when only a ruin made it Dangerous).
-func _danger_detour(unit: GameUnit, models: Array, positions: Array, goal: Vector3, delta0: Vector3, reach: float,
-		avoid_difficult: bool, difficult_check: bool, radii_m: Array, charge_target: GameUnit,
-		ground := "Dangerous ground") -> Dictionary:
-	var side := Vector2(-delta0.z, delta0.x).normalized()
-	var ranked: Array[int] = []   # crossers * 1000 + list index: fewest crossers first, ties in list order
-	for i in range(DANGER_SIDESTEP_IN.size() if side != Vector2.ZERO else 0):
-		var gi := goal + Vector3(side.x, 0.0, side.y) * (DANGER_SIDESTEP_IN[i] * INCHES_TO_METERS)
-		ranked.append(_rigid_sweep_dangerous(positions, gi, reach, radii_m) * 1000 + i)
-	ranked.sort()
-	for key in ranked.slice(0, DANGER_SIDESTEP_PLANS):
-		var k: float = DANGER_SIDESTEP_IN[key % 1000]
-		var g5 := goal + Vector3(side.x, 0.0, side.y) * (k * INCHES_TO_METERS)
-		var t5: Array = []
-		var p5 := _plan_move(unit, models, positions, g5, reach, false, avoid_difficult, true, t5, charge_target)
-		if not _dangerous_trail_flags(t5, radii_m).has(true) and not (difficult_check and _trails_cross_difficult(t5, radii_m)):
-			board_clamp_notes.append("%s sidesteps %s (%.1f\" %s)" % [unit.get_name(), ground, absf(k), "right" if k > 0.0 else "left"])
-			return {"goal": g5, "reach": reach, "positions": p5, "trails": t5}
-	var dice := 0
-	for m in models:
-		dice += maxi(1, int((m as ModelInstance).wounds_current))
-	var steps := 1
-	while reach - float(steps) * DANGER_STOP_STEP_IN >= DANGER_STOP_STEP_IN \
-			and _rigid_sweep_dangerous(positions, goal, reach - float(steps) * DANGER_STOP_STEP_IN, radii_m) > 0:
-		steps += 1
-	var r_free := reach - float(steps) * DANGER_STOP_STEP_IN
-	if r_free < DANGER_STOP_STEP_IN or float(dice) / 6.0 * DANGER_INCHES_PER_WOUND < reach - r_free:
-		return {}
-	var t6: Array = []
-	var p6 := _plan_move(unit, models, positions, goal, r_free, false, avoid_difficult, true, t6, charge_target)
-	if _dangerous_trail_flags(t6, radii_m).has(true) or (difficult_check and _trails_cross_difficult(t6, radii_m)):
-		return {}
-	board_clamp_notes.append("%s stops short of %s (%.1f\" of %.1f\", expected toll %.1f wounds)"
-		% [unit.get_name(), ground, r_free, reach, float(dice) / 6.0])
-	return {"goal": goal, "reach": r_free, "positions": p6, "trails": t6}
-
-
-## #3090 (EPOCH_93_DANGER_RULES_RIDER, core twin `goal_in`): does the unit's own GOAL, its centre at the end of the rigid
-## move, land (base edge included) in DANGEROUS terrain? One model's rigid corner no longer turns avoidance off.
-func _goal_in_dangerous(positions: Array, goal: Vector3, reach_in: float, radius_m: float = 0.0) -> bool:
-	if not terrain_type_at.is_valid() or positions.is_empty():
-		return false
-	var delta := _clamp_delta_to_bounds(positions, MoveIntent.plan_unit_move(positions, goal, reach_in))
-	return TerrainRules.base_in_terrain(MoveIntent.anchor_of(positions) + delta, radius_m, terrain_type_at, TerrainRules.is_dangerous)
-
-
-## Rules 3.6: is the rigid move over 6" for a non-Flying unit? Same slack as `_dangerous_trail_flags` (`UNSTABLE_SLACK_IN`).
-func _long_unstable_move(unit: GameUnit, delta: Vector3) -> bool:
-	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and not unit.has_special_rule("Flying") \
-		and Vector2(delta.x, delta.z).length() > (MovementPlanner.UNSTABLE_MOVE_IN + MovementPlanner.UNSTABLE_SLACK_IN) * INCHES_TO_METERS
-
-
-## Would the rigid move's per-model TARGETS land in UNSTABLE (ruin) ground? A destination INSIDE a ruin is
-## legal rest, so avoidance must not wall it off (same exception as `_targets_in_dangerous`).
-func _rigid_targets_unstable(positions: Array, delta: Vector3, radius_m: float) -> bool:
-	if not terrain_type_at.is_valid():
-		return false
-	for p in positions:
-		if TerrainRules.base_in_terrain((p as Vector3) + delta, radius_m, terrain_type_at, TerrainRules.is_unstable):
-			return true
-	return false
 
 
 ## EPOCH_27_TERRAIN_DEBUFF (sweep A) — the granted-terrain-debuff read over the JOINED chain
@@ -6928,18 +5591,6 @@ func _chain_has_special_rule(unit: GameUnit, rule: String) -> bool:
 	for h in unit.get_attached_heroes():
 		if h is GameUnit and (h as GameUnit).has_special_rule(rule):
 			return true
-	return false
-
-
-## Whether any model's ACTUAL planned route crosses difficult terrain (the p.11 cap trigger — checked on
-## the real polyline, not the straight line, so the budget math always matches the drawn corridor).
-func _trails_cross_difficult(trails: Array, radii_m: Array = []) -> bool:
-	for ti in range(trails.size()):
-		var leg := trails[ti] as Array
-		var r: float = float(radii_m[ti]) if ti < radii_m.size() else 0.0
-		for i in range(1, leg.size()):
-			if _path_crosses_terrain(leg[i - 1], leg[i], TerrainRules.PathCheck.DIFFICULT, r):
-				return true
 	return false
 
 
@@ -7008,130 +5659,6 @@ func _spacing_zones_world(unit: GameUnit, own_radius_m: float, charge_target: Ga
 				continue
 			zones.append({"c": shape.center, "r": shape.bounding_radius() + buffer_m + own_radius_m})
 	return zones
-
-
-## Sample the REAL overlay into the planner's typed 3" cell grid (inch frame). Returns
-## {"grid": {Vector2i: TerrainType}, "avoid": {Vector2i: true}} — Impassable cells are always avoided;
-## Difficult cells only when the route should go around them (solo overlay p.57).
-func _terrain_grid_in(board_in: float, off: Vector2, avoid_difficult: bool, avoid_dangerous: bool = false,
-		board_y_in: float = 0.0, avoid_unstable: bool = false) -> Dictionary:
-	var grid := {}
-	var avoid := {}
-	if not terrain_type_at.is_valid():
-		return {"grid": grid, "avoid": avoid}
-	# Per-axis cell counts (#215): a square sweep over a rectangular table samples phantom ground past
-	# the short edge and misses none of the real board only by accident. board_y_in <= 0 means square.
-	var nx := maxi(1, int(ceil(board_in / TerrainRules.CELL_IN)))
-	var ny := maxi(1, int(ceil((board_y_in if board_y_in > 0.0 else board_in) / TerrainRules.CELL_IN)))
-	for cy in range(ny):
-		for cx in range(nx):
-			var centre_in := Vector2((float(cx) + 0.5) * TerrainRules.CELL_IN, (float(cy) + 0.5) * TerrainRules.CELL_IN)
-			var world := centre_in * INCHES_TO_METERS - off
-			var t: int = int(terrain_type_at.call(Vector3(world.x, 0.0, world.y)))
-			if t == TerrainRules.TerrainType.NONE:
-				continue
-			var cell := Vector2i(cx, cy)
-			grid[cell] = t
-			# Impassable is always avoided; Difficult and Dangerous are routed AROUND when the caller asks
-			# (a clear route exists — solo overlay p.57 for Difficult, field-test finding 4 for Dangerous).
-			# Container wave (2026-07-22): CONTAINER leaves the cell-avoid layers — its exact OBB
-			# edges now live in the WALL channel (base-inflated swept checks), so the quantised
-			# 3" cells no longer fatten a 6x3 box into a ~9x6 no-go field. Difficult/Dangerous
-			# keep cell avoidance (they are areas, not solid boxes).
-			if (avoid_difficult and TerrainRules.is_difficult(t)) \
-					or (avoid_dangerous and TerrainRules.is_dangerous(t)) \
-					or (avoid_unstable and TerrainRules.is_unstable(t)):
-				avoid[cell] = true
-	return {"grid": grid, "avoid": avoid}
-
-
-## Fine (MovementPlanner.PLAN_CELL_IN, ~1") set of cells NO model may REST in — CONTAINER/RUINS (the
-## self-play geometry audit's "impassable" class) and DANGEROUS — sampled from the REAL overlay only over the
-## move's local AABB (start + target + margin) so it stays cheap, in the planner's 0-origin inch frame. The
-## unified solver projects any model resting in one of these cells back out (GF/AoF v3.5.1 p.7 movement).
-## Keyed by TerrainRules.cell_of(centre, PLAN_CELL_IN) so it matches the solver's lookup exactly. Empty when
-## no terrain provider is wired (headless unit tests).
-## C-space-inflated FINE avoid set (PLAN_CELL_IN grid, planner inch frame): a cell is avoided when a
-## base of `clearance_m` centred there would TOUCH avoided terrain (edge predicate — maintainer
-## 2026-07-22: routes must keep the whole BASE clear of Difficult/Dangerous ground, not just the path
-## centre). Sampled over the move AABB only (the _forbid_cells_in pattern); ADDITIVE — the coarse
-## 3" avoid set and its consumers stay untouched, this feeds the planner's fine checks.
-func _avoid_fine_cells_in(mpos: Array, mdelta: Vector2, board_in: float, off: Vector2,
-		clearance_m: float, avoid_difficult: bool, avoid_dangerous: bool, board_y_in: float = 0.0,
-		avoid_unstable: bool = false) -> Dictionary:
-	var fine := {}
-	if not terrain_type_at.is_valid() or mpos.is_empty():
-		return fine
-	var lo := Vector2(INF, INF)
-	var hi := Vector2(-INF, -INF)
-	for p in mpos:
-		var v := p as Vector2
-		for q in [v, v + mdelta]:
-			var w := q as Vector2
-			lo.x = minf(lo.x, w.x)
-			lo.y = minf(lo.y, w.y)
-			hi.x = maxf(hi.x, w.x)
-			hi.y = maxf(hi.y, w.y)
-	var margin: float = clearance_m / INCHES_TO_METERS + TerrainRules.CELL_IN
-	lo -= Vector2(margin, margin)
-	hi += Vector2(margin, margin)
-	var cell: float = MovementPlanner.PLAN_CELL_IN
-	# Per-axis cell counts (#215); board_y_in <= 0 means a square board.
-	var nx := maxi(1, int(ceil(board_in / cell)))
-	var ny := maxi(1, int(ceil((board_y_in if board_y_in > 0.0 else board_in) / cell)))
-	var cx0 := clampi(int(floor(lo.x / cell)), 0, nx - 1)
-	var cx1 := clampi(int(floor(hi.x / cell)), 0, nx - 1)
-	var cy0 := clampi(int(floor(lo.y / cell)), 0, ny - 1)
-	var cy1 := clampi(int(floor(hi.y / cell)), 0, ny - 1)
-	var pred := func(t: int) -> bool:
-		# CONTAINER handled by the exact wall channel (container wave) — cells only for areas.
-		return (avoid_difficult and TerrainRules.is_difficult(t)) \
-			or (avoid_dangerous and TerrainRules.is_dangerous(t)) \
-			or (avoid_unstable and TerrainRules.is_unstable(t))
-	for cy in range(cy0, cy1 + 1):
-		for cx in range(cx0, cx1 + 1):
-			var centre_in := Vector2((float(cx) + 0.5) * cell, (float(cy) + 0.5) * cell)
-			var world := centre_in * INCHES_TO_METERS - off
-			if TerrainRules.base_in_terrain(Vector3(world.x, 0.0, world.y), clearance_m, terrain_type_at, pred):
-				fine[Vector2i(cx, cy)] = true
-	return fine
-
-
-func _forbid_cells_in(mpos: Array, mdelta: Vector2, board_in: float, off: Vector2, own_r_m: float,
-		board_y_in: float = 0.0) -> Dictionary:
-	var forbid := {}
-	if not terrain_type_at.is_valid() or mpos.is_empty():
-		return forbid
-	var lo := Vector2(INF, INF)
-	var hi := Vector2(-INF, -INF)
-	for p in mpos:
-		var v := p as Vector2
-		for q in [v, v + mdelta]:
-			var w := q as Vector2
-			lo.x = minf(lo.x, w.x)
-			lo.y = minf(lo.y, w.y)
-			hi.x = maxf(hi.x, w.x)
-			hi.y = maxf(hi.y, w.y)
-	var margin: float = own_r_m / INCHES_TO_METERS + TerrainRules.CELL_IN   # base radius + one coarse cell
-	lo -= Vector2(margin, margin)
-	hi += Vector2(margin, margin)
-	var cell: float = MovementPlanner.PLAN_CELL_IN
-	# Per-axis cell counts (#215); board_y_in <= 0 means a square board.
-	var nx := maxi(1, int(ceil(board_in / cell)))
-	var ny := maxi(1, int(ceil((board_y_in if board_y_in > 0.0 else board_in) / cell)))
-	var cx0 := clampi(int(floor(lo.x / cell)), 0, nx - 1)
-	var cx1 := clampi(int(floor(hi.x / cell)), 0, nx - 1)
-	var cy0 := clampi(int(floor(lo.y / cell)), 0, ny - 1)
-	var cy1 := clampi(int(floor(hi.y / cell)), 0, ny - 1)
-	for cy in range(cy0, cy1 + 1):
-		for cx in range(cx0, cx1 + 1):
-			var centre_in := Vector2((float(cx) + 0.5) * cell, (float(cy) + 0.5) * cell)
-			var world := centre_in * INCHES_TO_METERS - off
-			var t: int = int(terrain_type_at.call(Vector3(world.x, 0.0, world.y)))
-			if t == TerrainRules.TerrainType.CONTAINER or t == TerrainRules.TerrainType.RUINS \
-					or t == TerrainRules.TerrainType.DANGEROUS:
-				forbid[Vector2i(cx, cy)] = true
-	return forbid
 
 
 ## The models an AI move displaces: the unit's own alive models PLUS its attached heroes' (one unit,
@@ -8162,247 +6689,9 @@ func _on_army_phase_changed(phase: int) -> void:
 ## Plan the per-model destination positions for a move by rigid `delta`. A regiment keeps the rigid tray
 ## slide (documented gap: its block is not obstacle-planned). A LOOSE unit plans base-aware: walls are
 ## inflated by the moving base's radius (no clipping, no edge-shaving), every OTHER unit's models —
-## friendly or enemy — carry a 1" no-go zone (GF/AoF v3.5.1 p.7; on a Charge the target's models are
-## body-only so the charge ends at base contact but never passes through, and all other units keep the
-## full zone), and difficult/impassable cells are routed around (solo overlay p.57) via the shared
-## MovementPlanner in its 0-origin inch frame. The fast path (nothing in the way) stays the exact rigid
-## slide. `world_trails` (optional out): one WORLD-space waypoint list per model — the real route taken.
-func _plan_positions(unit: GameUnit, models: Array, positions: Array, delta: Vector3, allow_contact: bool,
-		world_trails: Array = [], avoid_difficult: bool = true, avoid_dangerous: bool = false,
-		charge_target: GameUnit = null, charge_arc_in: float = 0.0, dry_run: bool = false) -> Array:
-	if not dry_run:
-		last_flow_order = []
-	var rigid: Array = []
-	for p in positions:
-		rigid.append((p as Vector3) + delta)
-	if _is_regiment(unit):
-		_fill_straight_trails(world_trails, positions, rigid)
-		return rigid   # a regiment moves as its rigid tray block — no individual steering
-	# Map world XZ (metres, centred at 0) into the planner's non-negative inch frame: shift by the table
-	# half-extents, then divide by the inch scale. BOTH extents travel (#215): this used to fold the two
-	# axes into one scalar via maxf(half.x, half.y), so on the shipped 6x4 ft table (72"x48") the planner
-	# was told the short axis also ran to 72" and happily routed models up to 24" past the table edge.
-	# FLYING ignores walls while moving (GF v3.5.1) — planning around ruin walls both wasted movement
-	# and fed the gate's wall clamp spurious reverts (live-test Bug 20: the torn winged unit). The
-	# REST legality (not ending inside a container) stays with the terrain projection, which is exact.
-	var walls_world: Array = [] if unit.has_special_rule("Flying") else _walls_world()
-	var ledges_world := _ledges_world(unit)
-	if not ledges_world.is_empty():
-		walls_world = walls_world.filter(func(w): return not _is_ledge_edge(w, ledges_world))
-	var half := _table_half_extents()
-	var off := Vector2(half.x, half.y)
-	var board_in: float = (half.x * 2.0) / INCHES_TO_METERS      # X extent (long side on a 6x4)
-	var board_y_in: float = (half.y * 2.0) / INCHES_TO_METERS    # Y extent (short side on a 6x4)
-	var mpos: Array = []
-	for p in positions:
-		mpos.append((Vector2((p as Vector3).x, (p as Vector3).z) + off) / INCHES_TO_METERS)
-	var mdelta := Vector2(delta.x, delta.z) / INCHES_TO_METERS
-	var walls_in: Array = []
-	for w in walls_world:
-		var wa: Vector2 = w[0]
-		var wb: Vector2 = w[1]
-		walls_in.append([(wa + off) / INCHES_TO_METERS, (wb + off) / INCHES_TO_METERS])
-	# Base-aware planner opts: wall clearance = the moving base's radius + epsilon; unit-spacing zones
-	# for EVERY other unit (p.7; on a Charge the target is body-only); difficult/impassable cells to
-	# route around (p.57 overlay).
-	var own_r_m := _move_base_radius_m(models)
-	var opts := {"clearance": own_r_m / INCHES_TO_METERS + CLEARANCE_EPS_IN,
-		"board_y_in": board_y_in}   # the planner's second axis; without it every bound would be square
-	# rules 3.6: a Flying unit flies over ruin ground, so the long-ruin Dangerous price is skipped.
-	opts["flying"] = unit.has_special_rule("Flying")
-	if not ledges_world.is_empty():
-		var ledges_in: Array = []
-		for l in ledges_world:
-			ledges_in.append({"a": ((l["a"] as Vector2) + off) / INCHES_TO_METERS,
-				"b": ((l["b"] as Vector2) + off) / INCHES_TO_METERS, "dy_in": float(l["dy_in"])})
-		opts["ledges"] = ledges_in
-		if climb_cost_on():
-			opts["climb_cost"] = true
-	# EPOCH_27_TERRAIN_DEBUFF (sweep A): the carried terrain debuffs ride the SAME opts the
-	# planner reads cells from — _terrain_cost_at prices them exactly like a Dangerous/Difficult cell.
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_27_TERRAIN_DEBUFF:
-		if _chain_has_special_rule(unit, "Dangerous Terrain"):
-			opts["dangerous_debuff"] = true
-		if _chain_has_special_rule(unit, "Difficult Terrain"):
-			opts["difficult_debuff"] = true
-	var zones_in: Array = []
-	for z in _spacing_zones_world(unit, own_r_m, charge_target if allow_contact else null):
-		var zd := z as Dictionary
-		zones_in.append({"c": ((zd["c"] as Vector2) + off) / INCHES_TO_METERS,
-			"r": float(zd["r"]) / INCHES_TO_METERS})
-	if not zones_in.is_empty():
-		opts["zones"] = zones_in
-	if is_traversal(unit) or flies_through_units(unit):
-		opts["zones_rest_only"] = true   # Traversal / Flying: unit-spacing zones stop blocking the ROUTE; rest legality stays strict
-	# Rules 3.6 ruins: a move over 6" through one takes the Dangerous test, so route around it like Dangerous
-	# ground; a destination inside a ruin stays reachable and the stall escalation can lift it (avoid_dangerous).
-	var avoid_unstable := avoid_dangerous and _long_unstable_move(unit, delta) \
-		and not _rigid_targets_unstable(positions, delta, own_r_m)
-	var sampled := _terrain_grid_in(board_in, off, avoid_difficult, avoid_dangerous, board_y_in, avoid_unstable)
-	opts["avoid_cells"] = sampled["avoid"]
-	if avoid_difficult or avoid_dangerous or avoid_unstable:
-		# Fine, base-radius-inflated avoidance so the routed BASE EDGE clears the terrain too.
-		opts["avoid_fine"] = _avoid_fine_cells_in(mpos, mdelta, board_in, off, own_r_m, avoid_difficult, avoid_dangerous, board_y_in, avoid_unstable)
-	# Unified-solver inputs (real-game path only): the presence of "radii" selects the C-space / Theta* /
-	# funnel + unified-constraint-solver pipeline inside plan_unit_step. Without it the
-	# steer+A* path stays byte-identical. radii = per-model base radius (inches)
-	# for the anti-overlap constraint; forbid_cells = the fine (1") no-rest terrain set (Impassable +
-	# Dangerous) the solver keeps every model out of. Every move runs the solver (no rigid fast-return here)
-	# so even a straight slide can never park a model inside forbidden terrain.
-	var radii_in: Array = []
-	for m in models:
-		radii_in.append(model_base_radius_m(m as ModelInstance) / INCHES_TO_METERS)
-	opts["radii"] = radii_in
-	opts["forbid_cells"] = _forbid_cells_in(mpos, mdelta, board_in, off, own_r_m, board_y_in)
-	# NML-230 Breach B: hand the planner the p.11 cap so EVERY generated polyline that enters difficult
-	# terrain is trimmed to 6" at the source — the gate-collapse-ladder and boxed/sidestep replans (and
-	# the solver's projections) bypass the unit-wide pre-plan reach clamp in _execute_move, which only
-	# ever re-checks the pass-1 trails. Strider/Flying ignore difficult (p.13/p.14) and stay uncapped.
-	if not (unit.has_special_rule("Flying") or unit.has_special_rule("Strider")):
-		opts["difficult_cap_in"] = DIFFICULT_MOVE_CAP_IN
-	# CHARGE arc budget (field-test finding 3, charge-reach fix): a charge whose nearest models must DETOUR
-	# around obstacles or a LARGE enemy base needs more ARC than the straight-line gap; the delta (aimed at
-	# contact) is short, so we hand the planner the FULL charge band as the per-model arc allowance. The
-	# target's body-only zone (built above) still clamps the stop AT base contact — the extra budget only
-	# lets the route bend around, never overshoot. Non-charge moves pass 0 ⇒ the delta-length allowance.
-	if allow_contact and charge_target != null and charge_arc_in > 0.0:
-		opts["charge_allowance"] = charge_arc_in   # inches (the planner's frame) — the full charge band
-		# The enemy BODY as the reach goal (planner inch frame): a charging model routes toward the target
-		# centre and, blocked by its body-only zone, stops at base contact — bending around obstacles to the
-		# nearest open face rather than stalling on the along-the-line point (charge-reach fix).
-		var tc := unit_centre(charge_target)
-		opts["charge_goal"] = (Vector2(tc.x, tc.z) + off) / INCHES_TO_METERS
-		# Bug-31: the target's bases in the planner frame — (a) per-model CONTACT SLOTS along the
-		# near face (battle line instead of a column at the shared centre), (b) hard no-through
-		# zones whose boundary is the legal kiss (a charge may IGNORE 1" spacing to its target,
-		# but may never move THROUGH models — GF v3.5.1 p.7).
-		var tgt_bases_in: Array = []
-		for tm in charge_target.models:
-			var tmi := tm as ModelInstance
-			if tmi != null and tmi.is_alive and tmi.node != null and is_instance_valid(tmi.node):
-				var tp := tmi.node.global_position
-				tgt_bases_in.append([(Vector2(tp.x, tp.z) + off) / INCHES_TO_METERS,
-					model_base_radius_m(tmi) / INCHES_TO_METERS])
-		if not tgt_bases_in.is_empty():
-			opts["charge_tgt_bases"] = tgt_bases_in
-			opts["charge_slots"] = MovementPlanner.charge_contact_slots(mpos, radii_in, tgt_bases_in)
-	var plan_trails: Array = []
-	# SPECULATIVE-PREWARM CACHE (Task 16): the planner is pure over its inputs, so a plan computed for an
-	# exact input signature is reusable verbatim. Interactive play pre-plans the next activations during
-	# the HUMAN's turn (prewarm_plan below) and fills this cache; a hit here makes the AI's own turn
-	# instant. INERT IN BATCH (_solo_batch) → self-play stays byte-identical + deterministic (verifiable).
-	# A miss always recomputes exactly as before, so a cache miss can never change the result.
-	var plan_key := ""
-	if prewarm_enabled and not dry_run:
-		plan_key = _plan_signature(mpos, mdelta, walls_in, sampled["grid"], allow_contact, board_in, opts)
-		var hit: Dictionary = _plan_cache.get(plan_key, {})
-		if not hit.is_empty():
-			plan_trails.assign((hit["trails"] as Array).duplicate(true))
-			last_flow_order = (hit["flow_order"] as Array).duplicate()
-			_plan_cache_hits += 1
-			return (hit["planned"] as Array).duplicate(true)
-	# NML-1072: real-move pathfinding (C-space/Theta*/funnel) — the LIVE
-	# activation's execution, distinct from the imagined rollout's resolve().
-	# NML-1073 M4-0a: env NML_MOVE_DUMP=<dir> records this call's FULL input + the plan it returns
-	# (moves_calls.jsonl) — the Rust port's per-plan-call contract. Unset (default) = begin() returns
-	# {} and finish() no-ops: byte-identical plan either way.
-	# NML-1073 M4-6a: ONE dictionary, both readers — the recorder and the Rust
-	# move seam receive the identical object, so neither can describe the call
-	# differently from the other.
-	var mctx := {"unit": unit.get_name(), "act": _move_act_seq, "round": _current_round(),
-		"rung": "reach_in=%.4f avoid_difficult=%s avoid_dangerous=%s allow_contact=%s" % [
-			charge_arc_in, avoid_difficult, avoid_dangerous, allow_contact],
-		"model_pos": mpos, "delta": mdelta, "walls": walls_in, "grid": sampled["grid"],
-		"allow_contact": allow_contact, "board_in": board_in, "opts": opts, "terrain_cb": terrain_type_at}
-	var mrec := MoveRecorder.begin(mctx) if not dry_run and _preview_depth == 0 else {}
-	var _prof_mv_t0 := BattleSim.prof_t0() if not dry_run else 0
-	var trace_before: bool = MovementPlanner.trace_on
-	if dry_run:
-		MovementPlanner.trace_on = false
-	var planned: Array
-	if _move_seam_on():
-		planned = _core_move_plan(mctx, mpos, mdelta, walls_in, sampled["grid"],
-			allow_contact, board_in, plan_trails, opts)
-	else:
-		planned = MovementPlanner.plan_unit_step(mpos, mdelta, walls_in, sampled["grid"],
-			allow_contact, board_in, plan_trails, opts)
-	if dry_run:
-		MovementPlanner.trace_on = trace_before
-	else:
-		BattleSim.prof_mark("move", _prof_mv_t0)
-		MoveRecorder.finish(mrec, planned, plan_trails, opts)
-	if prewarm_enabled and not dry_run and not plan_key.is_empty():
-		_plan_cache_store(plan_key, planned, plan_trails, opts.get("flow_order", []))
-	# The sequential per-model flow (finding 7) writes back the order its models filed to their slots, so the
-	# presentation glides each model individually in that order (main._solo_animate_move).
-	if not dry_run:
-		last_flow_order = (opts.get("flow_order", []) as Array).duplicate()
-	# The unified solver (solve_formation, inside plan_unit_step) resolves unit-spacing, own-base separation,
-	# coherency and terrain-avoidance TOGETHER — but its least-violating fallback can still KEEP a residual
-	# violation. The HARD final gate (findings 3 + 6) that guarantees them is applied by the CALLER
-	# (_execute_move) AFTER the distance-truth trim, so the trim can never cut a gate-corrected (pulled-back)
-	# endpoint off its trail. Here we only convert the solver's inch positions to world + build the route trail.
-	var out: Array = []
-	if world_trails != null:
-		world_trails.clear()
-	for i in range(positions.size()):
-		var pi: Vector2 = planned[i] if i < planned.size() else mpos[i]
-		var world := (pi * INCHES_TO_METERS) - off
-		var src: Vector3 = positions[i]
-		out.append(Vector3(world.x, src.y, world.y))
-		if world_trails != null:
-			var leg: Array = []
-			if i < plan_trails.size():
-				for wp in plan_trails[i]:
-					var wv := ((wp as Vector2) * INCHES_TO_METERS) - off
-					leg.append(Vector3(wv.x, src.y, wv.y))
-			if leg.is_empty() or (leg.back() as Vector3).distance_to(out[i]) > OVERLAP_EPS_M:
-				leg.append(out[i])
-			if leg.size() < 2:
-				leg = [src, out[i]]
-			world_trails.append(leg)
-	return out
-
-
-# === HARD final placement gate (field-test findings 3 + 6 — real-game loose-unit path only) ==========
-# The formation solver only APPROXIMATES the placement rules; its least-violating fallback can keep a
-# residual violation the self-play audit still flags. This gate ENFORCES three invariants after every loose
-# AI move, in the order the maintainer specified — terrain → overlap → coherency-shorten — iterated to a
-# bounded fixed point, using the SAME base geometry (SeparationChecker) and coherency thresholds
-# (CoherencyChecker) the audit measures, so the numbers actually drop:
-#   (3a) NO model rests in impassable terrain (CONTAINER/RUINS — GF/AoF v3.5.1 p.7 "may never move through");
-#   (3b) NO base overlaps ANY other base — same unit, other units, enemies (p.7; ported
-#        SeparationResolver.resolve_overlaps, escape-scan-guaranteed to reach edge ≥ 0);
-#   (6)  the unit ENDS in coherency (p.7; shorten the whole move back along its taut line toward the
-#        coherent START until coherency holds — the unit began coherent, so a coherent result always exists).
-# A CHARGE (allow_contact) must reach base contact with its target, so it skips the coherency + terrain
-# shorten but STILL resolves overlap to CONTACT (edge ≥ 0): it touches, never moves through (p.7/p.8).
-# The sim never calls this (it plans through MovementPlanner directly), so the fairness oracle is untouched.
-
 ## XZ distance (metres) between two world points — the gate's displacement measure (Y is height).
 static func _xz_dist_m(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()
-
-
-## NML-230 Breach A: per-model gate-displacement budgets (metres) for _finalize_placement — how far the
-## gate's physical corrections may still displace each model beyond its planned endpoint before the
-## RETRACED trail (which appends the correction — _retrace_to) would exceed the model's legal band.
-## Budget = the granted reach, difficult-capped for a model whose OWN route entered difficult terrain
-## (p.11 — the compound class: 6"-capped route + multi-inch gate pull); slack = budget − walked arc +
-## the packed-contact epsilon (full-band movers in a deploy-packed line always need a mm-scale
-## un-stack — the trip-band lesson: never route every packed advance into the shorten/ladder).
-func _gate_disp_caps_m(trails: Array, trail_radii_m: Array, reach_in: float, ignores_difficult: bool,
-		ledges_w: Array = []) -> Array:
-	var caps: Array = []
-	for i in range(trails.size()):
-		var leg := trails[i] as Array
-		var budget_in := reach_in
-		if not ignores_difficult \
-				and _trails_cross_difficult([leg], [float(trail_radii_m[i]) if i < trail_radii_m.size() else 0.0]):
-			budget_in = minf(budget_in, DIFFICULT_MOVE_CAP_IN)
-		var walked_in: float = _priced_len_m(leg, ledges_w) / INCHES_TO_METERS   # a climb paid is walked (p.11)
-		caps.append((maxf(0.0, budget_in - walked_in) + GATE_SLACK_EPS_IN) * INCHES_TO_METERS)
-	return caps
 
 
 ## Truncate one gate correction to the model's band-slack circle around its planned endpoint (XZ, Y
@@ -8577,7 +6866,7 @@ func _clamp_gate_walls(planned_world: Array, cfg: Array, models: Array = [], fly
 ## True when the chord a -> b keeps `r_m` (+1 mm) clear of every wall segment — neither crossing nor sliding along one.
 static func _chord_clear_of_walls(a: Vector2, b: Vector2, r_m: float, walls: Array) -> bool:
 	for wseg in walls:
-		if MovementPlanner.seg_seg_distance(a, b, wseg[0] as Vector2, wseg[1] as Vector2) < r_m + 0.001:
+		if Geom2D.seg_seg_distance(a, b, wseg[0] as Vector2, wseg[1] as Vector2) < r_m + 0.001:
 			return false
 	return true
 
@@ -8599,7 +6888,7 @@ static func gate_chord_crosses_base(a: Vector2, b: Vector2, r_m: float, obstacle
 			continue
 		if a.distance_to(sh.center) < lim:
 			continue   # started overlapping this base — the gate push is ESCAPING it
-		if MovementPlanner.point_seg_distance(sh.center, a, b) < lim:
+		if Geom2D.point_seg_distance(sh.center, a, b) < lim:
 			return true
 	return false
 
@@ -8875,7 +7164,7 @@ func _world_forbidden(pos: Vector3, radius_m: float = 0.0, walls: Array = []) ->
 	# overlap cleanup translated a whole unit into a ruin and parked models on the wall line (Windows
 	# playtest bug 1). A model may stand IN a ruin, never ON its wall.
 	for wseg in (walls if not walls.is_empty() else _rest_walls()):
-		if MovementPlanner.point_seg_distance(Vector2(pos.x, pos.z), wseg[0], wseg[1]) <= radius_m + WALL_REST_CLEARANCE_M:
+		if Geom2D.point_seg_distance(Vector2(pos.x, pos.z), wseg[0], wseg[1]) <= radius_m + WALL_REST_CLEARANCE_M:
 			return true
 	return false
 
@@ -9000,124 +7289,6 @@ func _blend_world(a: Array, b: Array, t: float) -> Array:
 	return out
 
 
-## Retrace a model's route trail so it ENDS at the gate-corrected endpoint (findings 3/6). The route is the
-## taut path the model walked; the gate then adjusted its rest position (coherency pull-back / overlap push /
-## terrain-out). Trimming the route to the straight start→gated distance keeps the path monotonic and within
-## the arc it actually needs (a pull-back is shorter than the route arc), then the exact gated point is
-## snapped on — so the glide follows the route's shape and lands precisely on the applied state. Pure.
-func _retrace_to(route: Array, start: Vector3, gated: Vector3) -> Array:
-	var straight := Vector2(gated.x - start.x, gated.z - start.z).length()
-	if straight < OVERLAP_EPS_M:
-		return [start]   # ended at (or pulled fully back to) the start — no visible glide
-	if route.size() < 2:
-		return [start, gated]
-	var trimmed := MovementPlanner.trim_polyline(route, straight)
-	if trimmed.is_empty():
-		trimmed = [start]
-	if (trimmed.back() as Vector3).distance_to(gated) > OVERLAP_EPS_M:
-		trimmed.append(gated)
-	return trimmed
-
-
-## #183 EPOCH_77_CHARGE_CAP: the model's band — the granted reach, 6" when its own route entered difficult (p.11).
-func _charge_band_in(route: Array, radius_m: float, reach_in: float, ignores_difficult: bool) -> float:
-	if not ignores_difficult and _trails_cross_difficult([route], [radius_m]):
-		return minf(reach_in, DIFFICULT_MOVE_CAP_IN)
-	return reach_in
-
-
-## #183 EPOCH_77_CHARGE_CAP (GF p.9 "up to 12\""): when the gate's correction stretched a charging model's retraced
-## trail past band + contact epsilon, its end slides back along planned -> gated to the farthest point whose
-## retraced trail still fits (t = 0 is the trimmed route end). Backward pulls never lengthen the trail and stay.
-## Returns `kept` ([trail, end, container_cut]) plus a 4th entry: true when the cap cut.
-func _charge_arc_cap(unit: GameUnit, route: Array, start: Vector3, planned: Vector3, gated: Vector3, kept: Array,
-		radius_m: float, band_in: float, ledges: Array) -> Array:
-	var limit_m := (band_in + SeparationChecker.BASE_CONTACT_EPSILON_INCHES - CHARGE_CAP_MARGIN_IN) * INCHES_TO_METERS
-	if _priced_len_m(kept[0], ledges) <= limit_m:
-		return kept + [false]
-	var best := _retrace_wall_true(unit, route, start, planned, radius_m)
-	var lo := 0.0
-	var hi := 1.0
-	for _b in range(CHARGE_CAP_BISECT):
-		var mid := (lo + hi) * 0.5
-		var cand := _retrace_wall_true(unit, route, start, planned.lerp(gated, mid), radius_m)
-		if _priced_len_m(cand[0], ledges) <= limit_m:
-			lo = mid
-			best = cand
-		else:
-			hi = mid
-	return best + [true]
-
-
-## AIG-L6 (EPOCH_73_V36): `_retrace_to` closes the trimmed route with ONE straight leg to the gate-corrected end,
-## and when the gate moved that end off the route (a charge's coherency pull) the leg can run through a wall the
-## route had bent around. The model then keeps its route-true endpoint, the wall clamp's own discipline ("route
-## truth wins"); a ledge the unit may climb (<= 3") is no wall.
-## AIG-L6b (EPOCH_73_V36): a model never ends with its base where it may not rest (a container, its wall). The gate's
-## push-out is reverted by `_clamp_gate_walls` when it starts inside the wall clearance, so a climber that came down a
-## container edge stayed ON it; it now stops at the first rest-legal point of its own route instead.
-## Returns [trail, end, pulled_back_from_a_container].
-func _retrace_wall_true(unit: GameUnit, route: Array, start: Vector3, gated: Vector3, radius_m: float) -> Array:
-	var trail := _retrace_to(route, start, gated)
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 or route.is_empty() or trail.size() < 2 \
-			or unit.has_special_rule("Flying"):
-		return [trail, gated, false]
-	var ledges := _ledges_world(unit).filter(func(l): return float(l["dy_in"]) <= MovementPlanner.LEDGE_CLIMB_MAX_IN)
-	var a := Vector2((trail[trail.size() - 2] as Vector3).x, (trail[trail.size() - 2] as Vector3).z)
-	var b := Vector2((trail[trail.size() - 1] as Vector3).x, (trail[trail.size() - 1] as Vector3).z)
-	for w in _rest_walls():
-		if not _is_ledge_edge(w, ledges) and MovementPlanner.segments_cross(a, b, w[0], w[1]):
-			var back := route.back() as Vector3
-			return [route, Vector3(back.x, gated.y, back.z), false]
-	# Only an OVERLAP on the GROUND is pulled back: a base that merely touches the block (inside the 2 mm rest clearance,
-	# as a model landing a base-radius beyond a container does) stays - the base is shrunk by the clearance + the
-	# overlap epsilon - and so does a model standing on the roof it climbed (Heights B2: the AI settles on the roof).
-	var on_roof: bool = terrain_type_at.is_valid() and int(terrain_type_at.call(gated)) == int(TerrainRules.TerrainType.CONTAINER)
-	if route.size() >= 2 and not on_roof and _world_forbidden(gated, radius_m - WALL_REST_CLEARANCE_M - OVERLAP_EPS_M):
-		var cut := _rest_legal_cut(route, radius_m)
-		if not cut.is_empty():
-			var end := cut.back() as Vector3
-			return [cut, Vector3(end.x, gated.y, end.z), true]
-	return [trail, gated, false]
-
-
-## Flying: cut every model whose end rests on forbidden ground back along its OWN route to the first
-## rest-legal spot (`_rest_legal_cut`, the gate's own predicate). Mutates both arrays; returns the models cut.
-func _cut_fliers_to_rest_legal(models: Array, new_positions: Array, trails: Array) -> int:
-	var cut_n := 0
-	for i in range(mini(trails.size(), new_positions.size())):
-		var r := model_base_radius_m(models[i] as ModelInstance)
-		if not _world_forbidden(new_positions[i] as Vector3, r):
-			continue
-		var cut := _rest_legal_cut(trails[i] as Array, r)
-		if cut.is_empty():
-			continue
-		trails[i] = cut
-		var end := cut.back() as Vector3
-		new_positions[i] = Vector3(end.x, (new_positions[i] as Vector3).y, end.z)
-		cut_n += 1
-	return cut_n
-
-
-## AIG-L6b (EPOCH_73_V36): walk a route back from its end to the first point a base of `radius_m` may rest on - 1 cm
-## steps (the projection's own ring), then four bisections that keep the legal side (~0.6 mm). The route cut there, or
-## [] when no point of it is rest-legal. Core twin: `gate::rest_legal_cut`.
-func _rest_legal_cut(route: Array, radius_m: float) -> Array:
-	var hi := MovementPlanner.polyline_length(route)   # arc length of a spot known to be forbidden
-	while hi > 0.0:
-		var lo := maxf(0.0, hi - TERRAIN_OUT_STEP_M)
-		if not _world_forbidden(MovementPlanner.trim_polyline(route, lo).back() as Vector3, radius_m):
-			for _k in range(4):
-				var mid := (lo + hi) * 0.5
-				if _world_forbidden(MovementPlanner.trim_polyline(route, mid).back() as Vector3, radius_m):
-					hi = mid
-				else:
-					lo = mid
-			return MovementPlanner.trim_polyline(route, lo)
-		hi = lo
-	return []
-
-
 ## Straight one-leg trails for a rigid slide (start → end per model).
 static func _fill_straight_trails(world_trails: Array, from_pos: Array, to_pos: Array) -> void:
 	if world_trails == null:
@@ -9127,92 +7298,11 @@ static func _fill_straight_trails(world_trails: Array, from_pos: Array, to_pos: 
 		world_trails.append([from_pos[i], to_pos[i]])
 
 
-## Count models whose ACTUAL planned route (polyline legs, not the straight line) crossed Dangerous
-## terrain — one test per model (GF Advanced Rules v3.5.1 p.12); main rolls the real tray dice.
-func _count_dangerous_trails(trails: Array) -> int:
-	var n := 0
-	for f in _dangerous_trail_flags(trails):
-		if bool(f):
-			n += 1
-	return n
-
-
-## Per-trail-index dangerous-crossing flags (Bug 23: the union with the activated-in-it trigger needs
-## per-MODEL identity, not just a count — trail order matches the moving-models order).
-## One move's Dangerous count (Bug 23, UX-20): per model its route flag (`flags`) OR standing in the field at activation start, one test per
-## model; the dice are the Tough dice of the models counted, or the whole unit's from EPOCH_73_V36 (one test for the joined unit).
-## Returns {models, dice, stood, unstable}: `stood` = models counted only because they stood in/at the field; `unstable` =
-## every counted model was counted only for an Unstable ruin (`flags` from _dangerous_trail_kinds; plain bools never are).
-func _dangerous_count(unit: GameUnit, models: Array, positions: Array, flags: Array, debuffed: bool) -> Dictionary:
-	var dang := 0
-	var dice := 0
-	var stood_n := 0
-	var other := debuffed   # a counted model with a cause other than an Unstable ruin
-	for i in range(models.size()):
-		# EPOCH_27_TERRAIN_DEBUFF: the carried rule is a hazard the cells never are —
-		# the debuffed unit counts as being in Dangerous Terrain whatever it walks.
-		var affected: bool = debuffed or (i < flags.size() and bool(flags[i]))
-		if i < flags.size() and bool(flags[i]) and not (flags[i] is int and int(flags[i]) == TRAIL_UNSTABLE):
-			other = true
-		if terrain_type_at.is_valid():
-			var p0: Vector3 = positions[i]
-			# Edge-aware (2026-07-22): standing with the base EDGE in the minefield counts.
-			var stood: bool = TerrainRules.base_in_terrain(p0, model_base_radius_m(models[i] as ModelInstance),
-				terrain_type_at, TerrainRules.is_dangerous)
-			if stood:
-				stood_n += 1
-				other = true
-			affected = affected or stood
-		if affected:
-			dang += 1
-			dice += maxi(1, int((models[i] as ModelInstance).wounds_max))
-	# UX-20 (EPOCH_73_V36, rules 3.6): one affected model is enough - the whole joined unit takes ONE test.
-	if dang > 0 and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		dice = OPRArmyManager.dangerous_dice_for(unit)
-	return {"models": dang, "dice": dice, "stood": stood_n, "unstable": dang > 0 and not other}
-
-
 ## The log line of a Dangerous test asks once whether `unit`'s last move took it only for Unstable ruins (and forgets it).
 func take_unstable_cause(unit: GameUnit) -> bool:
 	var hit := unit != null and last_dangerous_unstable_unit == unit
 	last_dangerous_unstable_unit = null
 	return hit
-
-
-## Per-trail Dangerous flags: true when the route takes the test (p.12), for either cause.
-func _dangerous_trail_flags(trails: Array, radii_m: Array = []) -> Array:
-	return _dangerous_trail_kinds(trails, radii_m).map(func(k: int) -> bool: return k != TRAIL_CLEAR)
-
-
-const TRAIL_CLEAR := 0       # the route takes no Dangerous test
-const TRAIL_DANGEROUS := 1   # it crosses Dangerous terrain
-const TRAIL_UNSTABLE := 2    # it takes the test only for an Unstable ruin (rules 3.6: over 6" into or through it)
-
-
-## Per-trail cause of the Dangerous test (TRAIL_*), so the battle log can name it.
-func _dangerous_trail_kinds(trails: Array, radii_m: Array = []) -> Array:
-	var flags: Array = []
-	var unstable_epoch: bool = AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36
-	for ti in range(trails.size()):
-		var leg := trails[ti] as Array
-		var r: float = float(radii_m[ti]) if ti < radii_m.size() else 0.0
-		var hit := TRAIL_CLEAR
-		for i in range(1, leg.size()):
-			if _path_crosses_terrain(leg[i - 1], leg[i], TerrainRules.PathCheck.DANGEROUS, r):
-				hit = TRAIL_DANGEROUS
-				break
-		# Rules 3.6 (EPOCH_73_V36): Unstable ruins — a model whose OWN move is over 6 inches and whose
-		# route goes into or through a ruin takes the same unit-level test. Flying is filtered upstream.
-		# The slack keeps a 6" Advance (float32 Vector3 geometry, summed over a bent route) on the safe side; it is the
-		# core's own (`mv::step` UNSTABLE_SLACK_IN). C-19 s3: 1e-6 m read a 6.00005" Advance as over 6".
-		if hit == TRAIL_CLEAR and unstable_epoch and MovementPlanner.polyline_length(leg) \
-				> (MovementPlanner.UNSTABLE_MOVE_IN + MovementPlanner.UNSTABLE_SLACK_IN) * INCHES_TO_METERS:
-			for i in range(1, leg.size()):
-				if _path_crosses_terrain(leg[i - 1], leg[i], TerrainRules.PathCheck.UNSTABLE, r):
-					hit = TRAIL_UNSTABLE
-					break
-		flags.append(hit)
-	return flags
 
 
 ## True when the straight world path a→b crosses a terrain cell matching `check` (TerrainRules.PathCheck),
@@ -9253,54 +7343,6 @@ static func _terrain_matches(t: int, check: int) -> bool:
 ## Whether the unit is a regiment (rigid tray) — those keep the block slide, not individual steering.
 func _is_regiment(unit: GameUnit) -> bool:
 	return army_manager != null and army_manager.regiments is Dictionary and army_manager.regiments.has(unit.unit_id)
-
-
-## World-space wall segments ([Vector2 a, Vector2 b], metres) from the injected provider, or empty.
-func _walls_world() -> Array:
-	if not walls_provider.is_valid():
-		return []
-	var w: Variant = walls_provider.call()
-	if w is Array:
-		var arr: Array = w
-		return arr
-	return []
-
-
-## Climbable edges (world metres) from the provider; Flying ignores terrain while moving (GF p.13) → none.
-## Below epoch 70 (`climb_on` false): the container edges stay walls and y stays preserved — byte-identical.
-func _ledges_world(unit: GameUnit) -> Array:
-	if not ledges_provider.is_valid() or unit.has_special_rule("Flying") \
-			or not climb_on():
-		return []
-	var l: Variant = ledges_provider.call()
-	return l if l is Array else []
-
-
-## True if wall segment `w` is the same edge as one of the ledges (either direction).
-static func _is_ledge_edge(w: Array, ledges: Array) -> bool:
-	for l in ledges:
-		var a: Vector2 = l["a"]
-		var b: Vector2 = l["b"]
-		if (a.is_equal_approx(w[0]) and b.is_equal_approx(w[1])) or (a.is_equal_approx(w[1]) and b.is_equal_approx(w[0])):
-			return true
-	return false
-
-
-## Climb inches (GF p.11) a world-space trail pays over `ledges`.
-static func _trail_climb_in(trail: Array, ledges: Array) -> float:
-	var total := 0.0
-	var opts := {"ledges": ledges}
-	for i in range(1, trail.size()):
-		var p: Vector3 = trail[i - 1]
-		var q: Vector3 = trail[i]
-		total += MovementPlanner.ledge_cost(Vector2(p.x, p.z), Vector2(q.x, q.z), opts)
-	return total
-
-
-## Movement a world-space trail spends (metres): its ground length plus the climb it pays over `ledges` (GF p.11).
-static func _priced_len_m(trail: Array, ledges: Array) -> float:
-	var flat := MovementPlanner.polyline_length(trail)
-	return flat if ledges.is_empty() else flat + _trail_climb_in(trail, ledges) * INCHES_TO_METERS
 
 
 ## The objective the activating unit should head for — the nearest marker this AI side does NOT control,
@@ -11119,49 +9161,6 @@ func reset_round_claims() -> void:
 	_sidestep_budget = SIDESTEP_BUDGET_PER_ROUND
 
 
-## A compact, EXACT signature of the pure planner inputs (Task 16 cache key). Positions/deltas are
-## quantised to 0.1mm — finer than any meaningful board change, so float-identical snapshots collide
-## and genuinely-different states do not. Only the opts fields the planner reads enter the key.
-func _plan_signature(mpos: Array, mdelta: Vector2, walls_in: Array, grid: Dictionary,
-		allow_contact: bool, board_in: float, opts: Dictionary) -> String:
-	var parts: PackedStringArray = []
-	parts.append("d%d,%d" % [roundi(mdelta.x * 10000.0), roundi(mdelta.y * 10000.0)])
-	parts.append("c%d" % (1 if allow_contact else 0))
-	parts.append("b%d" % roundi(board_in * 100.0))
-	for p in mpos:
-		parts.append("%d,%d" % [roundi((p as Vector2).x * 10000.0), roundi((p as Vector2).y * 10000.0)])
-	parts.append("|w%d" % walls_in.size())
-	parts.append("g%d" % grid.size())
-	# The grid + zones + radii + forbid cells fully determine the route; hash their content cheaply.
-	parts.append("h%d" % hash(grid))
-	if opts.has("zones"):
-		parts.append("z%d" % hash(opts["zones"]))
-	if opts.has("radii"):
-		parts.append("r%d" % hash(opts["radii"]))
-	if opts.has("avoid_cells"):
-		parts.append("a%d" % hash(opts["avoid_cells"]))
-	if opts.has("forbid_cells"):
-		parts.append("f%d" % hash(opts["forbid_cells"]))
-	if opts.has("charge_goal"):
-		var cg: Vector2 = opts["charge_goal"]
-		parts.append("cg%d,%d" % [roundi(cg.x * 10000.0), roundi(cg.y * 10000.0)])
-	if opts.has("charge_allowance"):
-		parts.append("ca%d" % roundi(float(opts["charge_allowance"]) * 100.0))
-	return "/".join(parts)
-
-
-## Store a computed plan under its signature, drop-oldest past the cap (bounded memory).
-func _plan_cache_store(key: String, planned: Array, trails: Array, flow_order: Array) -> void:
-	if _plan_cache.has(key):
-		return
-	_plan_cache[key] = {"planned": planned.duplicate(true), "trails": trails.duplicate(true),
-		"flow_order": (flow_order as Array).duplicate()}
-	_plan_cache_order.append(key)
-	if _plan_cache_order.size() > PLAN_CACHE_CAP:
-		var oldest: String = _plan_cache_order.pop_front()
-		_plan_cache.erase(oldest)
-
-
 ## Expected wounds already committed against `target` by this round's earlier activations.
 func claimed_on(target: GameUnit) -> float:
 	return float(_round_claims.get(target.get_instance_id(), 0.0))
@@ -11446,7 +9445,7 @@ func snap_charge_per_model(charger: GameUnit, target: GameUnit) -> float:
 	var models := _moving_models(charger)
 	var arc_of := {}
 	for mp in last_move_paths:
-		arc_of[(mp as Dictionary).get("model")] = MovementPlanner.polyline_length((mp as Dictionary).get("path", [])) / INCHES_TO_METERS
+		arc_of[(mp as Dictionary).get("model")] = Geom2D.polyline_length((mp as Dictionary).get("path", [])) / INCHES_TO_METERS
 	var tshapes: Array = []
 	for em in _moving_models(target):
 		var es := SeparationChecker.shape_for_model(em as ModelInstance)
@@ -11565,7 +9564,7 @@ func pile_in(defender: GameUnit, charger: GameUnit) -> Array:
 			model_base_radius_m(ci) / INCHES_TO_METERS])
 	if tgt_bases_in.is_empty():
 		return []
-	var slots: Array = MovementPlanner.charge_contact_slots(mpos, radii_in, tgt_bases_in)
+	var slots: Array = _charge_contact_slots(mpos, radii_in, tgt_bases_in)
 	# Execution order: the model CLOSEST to its own slot settles first (table etiquette) — a farther
 	# model's partial step otherwise parks in a nearer model's lane and blocks its contact.
 	var exec_order := range(d_models.size())
@@ -11617,7 +9616,7 @@ func pile_in(defender: GameUnit, charger: GameUnit) -> Array:
 			var cand := Vector3(pos.x + dir.x * step, pos.y, pos.z + dir.y * step)
 			var wall_ok := true
 			for wseg in walls:
-				if MovementPlanner.seg_seg_distance(Vector2(pos.x, pos.z), Vector2(cand.x, cand.z),
+				if Geom2D.seg_seg_distance(Vector2(pos.x, pos.z), Vector2(cand.x, cand.z),
 						wseg[0] as Vector2, wseg[1] as Vector2) < r_i + 0.001:
 					wall_ok = false
 					break
@@ -11642,6 +9641,76 @@ func pile_in(defender: GameUnit, charger: GameUnit) -> Array:
 		_broadcast_positions(defender)
 	face_nearest_enemy(defender, charger)   # engaged now, moved or already in contact
 	return moves
+
+
+## Per-model contact slots along the target's near face (moved verbatim from retired movement_planner.gd for pile_in).
+static func _charge_contact_slots(mpos: Array, radii: Array, tgt_bases: Array) -> Array:
+	var out: Array = []
+	if tgt_bases.is_empty():
+		return out
+	var ucentre := Vector2.ZERO
+	for p in mpos:
+		ucentre += p as Vector2
+	ucentre /= maxf(1.0, float(mpos.size()))
+	var order := range(mpos.size())
+	order.sort_custom(func(a, b) -> bool:
+		var da := _nearest_base_dist(mpos[a], tgt_bases)
+		var db := _nearest_base_dist(mpos[b], tgt_bases)
+		return a < b if da == db else da < db)
+	var taken: Array = []
+	for idx in order:
+		var ri := float(radii[idx]) if idx < radii.size() else 0.5
+		var best := Vector2.INF
+		var best_d := INF
+		for tb in tgt_bases:
+			var c: Vector2 = tb[0]
+			var tr := float(tb[1])
+			var face := (ucentre - c).normalized() if (ucentre - c).length() > 0.001 else Vector2.RIGHT
+			var base_ang := face.angle()
+			var fan: Array = [0.0, 0.7, -0.7, 1.4, -1.4]
+			if tgt_bases.size() * 5 < mpos.size() or tgt_bases.size() == 1:
+				fan = [0.0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1, 2.8, -2.8, PI]
+			for k in fan:
+				var ang: float = base_ang + k
+				var slot := c + Vector2(cos(ang), sin(ang)) * (tr + ri)
+				var free := true
+				for t in taken:
+					var td := t as Dictionary
+					if slot.distance_to(td["p"] as Vector2) < (ri + float(td["r"])) * 0.95:
+						free = false
+						break
+				if not free:
+					continue
+				var d := (mpos[idx] as Vector2).distance_to(slot)
+				if d < best_d:
+					best_d = d
+					best = slot
+		if best == Vector2.INF:
+			var c0: Vector2 = tgt_bases[0][0]
+			var tr0 := float(tgt_bases[0][1])
+			var near_d := INF
+			for tb2 in tgt_bases:
+				var d2: float = (mpos[idx] as Vector2).distance_to(tb2[0] as Vector2) - float(tb2[1])
+				if d2 < near_d:
+					near_d = d2
+					c0 = tb2[0]
+					tr0 = float(tb2[1])
+			var face0 := ((mpos[idx] as Vector2) - c0).normalized()
+			best = c0 + face0 * (tr0 + ri)
+		taken.append({"p": best, "r": ri})
+		out.append([idx, best])
+	out.sort_custom(func(a, b) -> bool: return int(a[0]) < int(b[0]))
+	var slots: Array = []
+	for e in out:
+		slots.append(e[1])
+	return slots
+
+
+static func _nearest_base_dist(p, tgt_bases: Array) -> float:
+	var best := INF
+	for tb in tgt_bases:
+		best = minf(best, (p as Vector2).distance_to(tb[0] as Vector2))
+	return best
 
 
 ## Overlap test for one pile-in step: no on-table base may overlap the candidate (contact allowed —
@@ -12730,7 +10799,7 @@ func _resolve_deploy_overlaps() -> void:
 				var walls := _rest_walls()
 				for i in range(cfg.size()):
 					var p0: Vector3 = cfg[i]
-					if MovementPlanner.path_crosses_wall(Vector2(p0.x, p0.z), Vector2(p0.x + delta.x, p0.z + delta.y), walls):
+					if Geom2D.path_crosses_wall(Vector2(p0.x, p0.z), Vector2(p0.x + delta.x, p0.z + delta.y), walls):
 						delta = Vector2.ZERO
 						break
 			for i in range(cfg.size()):
@@ -12763,7 +10832,7 @@ func _resolve_deploy_overlaps() -> void:
 					var wall_ok := true
 					for i in range(cfg.size()):
 						var p0: Vector3 = cfg[i]
-						if MovementPlanner.path_crosses_wall(Vector2(p0.x, p0.z),
+						if Geom2D.path_crosses_wall(Vector2(p0.x, p0.z),
 								Vector2(p0.x + zshift.x, p0.z + zshift.y), zwalls):
 							wall_ok = false
 							break
@@ -12789,7 +10858,7 @@ func _deploy_footprint_bisected(spot: Vector2, footprint: Array, base_r: float) 
 			var b: Vector2 = spot + (footprint[j] as Vector2)
 			if a.distance_to(b) > link_max:
 				continue
-			if MovementPlanner.path_crosses_wall(a, b, walls):
+			if Geom2D.path_crosses_wall(a, b, walls):
 				return true
 	return false
 
@@ -12820,7 +10889,7 @@ func _deploy_footprint_boxed(spot: Vector2, footprint: Array, base_r: float) -> 
 		for off in offsets:
 			var p: Vector2 = spot + (off as Vector2)
 			for w in walls:
-				if MovementPlanner._wall_blocks(p, p + ray, MovementPlanner._wall_a(w), MovementPlanner._wall_b(w), clearance):
+				if Geom2D.wall_blocks(p, p + ray, Geom2D.wall_a(w), Geom2D.wall_b(w), clearance):
 					clear = false
 					break
 			if not clear:

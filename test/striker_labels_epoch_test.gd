@@ -68,17 +68,3 @@ func test_the_tables_bane_read_skips_the_labels_from_the_pending_epoch() -> void
 		assert_bool(_main._solo_striker_has_bane(gu, {"rules": []}, row[1])).override_failure_message("below 94: %s melee=%s" % [row[0], row[1]]).is_equal(row[2])
 		AiActRecorder.rules_epoch = AiActRecorder.EPOCH_94_PARITY_BATCH
 		assert_bool(_main._solo_striker_has_bane(gu, {"rules": []}, row[1])).override_failure_message("from 94: %s melee=%s" % [row[0], row[1]]).is_equal(row[3])
-
-
-## The planner's unit-level scan (the EV imagination): Rending / Unstoppable / Bane flags OR-ed onto every profile.
-func test_the_planner_stamps_no_flag_for_a_label_from_the_pending_epoch() -> void:
-	for row in [[["Rending"], "rending"], [["Unstoppable"], "unstoppable"], [["Bane"], "bane"], [["Rending Mark"], "rending"], [["Unstoppable Mark"], "unstoppable"], [["Bane Mark"], "bane"]]:
-		var gu := _unit_with(row[0])
-		var is_label: bool = GameUnit.is_unlisted_striker_label(row[0][0])
-		for epoch in [AiActRecorder.EPOCH_94_PARITY_BATCH - 1, AiActRecorder.EPOCH_94_PARITY_BATCH]:
-			AiActRecorder.rules_epoch = epoch
-			var profiles: Array = BattleSim._profiles_of({"unit": gu, "alive": 5}, false)
-			assert_bool(profiles.size() > 0).override_failure_message("a ranged profile exists").is_true()
-			var stamped := bool((profiles[0] as Dictionary).get(row[1], false))
-			var want: bool = not (is_label and epoch >= AiActRecorder.EPOCH_94_PARITY_BATCH)
-			assert_bool(stamped).override_failure_message("%s -> %s at epoch %d" % [row[0], row[1], epoch]).is_equal(want)

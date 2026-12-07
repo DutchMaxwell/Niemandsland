@@ -32,7 +32,7 @@ extends SceneTree
 ## corpus header and pushed into the core with set_seams().
 
 const EPS := 1e-9
-const NodeRecheck := preload("res://tools/node_recheck.gd")
+const NodeRecheck := preload("res://tools/plain_state_replay.gd")
 
 var _core: Object = null
 var _lines: Array[String] = []
