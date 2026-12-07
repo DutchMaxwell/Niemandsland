@@ -13230,7 +13230,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 	if verb == AiDecision.Action.CHARGE:
 		var gap_in: float = solo_controller.nearest_melee_gap_in(unit, target)
 		if gap_in <= SoloController.MELEE_ENGAGE_IN:
-			await _run_human_attack(unit, target, true, true, float(report.get("charge_from_in", -1.0)))   # snap, pile-in, melee, activation, AI reply
+			await _run_human_attack(unit, target, true, true)   # the core's charge, activation, AI reply
 			return
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.COMBAT,
@@ -14648,7 +14648,7 @@ func _human_charge_starts(attacker: GameUnit) -> Dictionary:
 	return starts
 
 
-func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: bool = false, charge_from_in: float = -1.0) -> void:
+func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: bool = false) -> void:
 	if attacker == null or target == null or dice_roller_control == null:
 		return
 	if _core_door_defect(attacker, "_run_human_attack"):
@@ -14660,33 +14660,8 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 	if core_melee and CoreActivation.last_target != target:
 		return
 	if melee and not core_melee:
-		# FAB-B4 (rules 3.6, core twin `tray_charge`): the charge gates read the PRE-charge edge gap, taken BEFORE
-		# the snap and pile-in close it. An Auto charge already moved and hands its own figure in (`charge_from_in`
-		# >= 0); a hand charge is measured from where the ledger says its models stood before the drag. Below
-		# EPOCH_73_V36 a human charge reads 0" as it always did.
-		var charge_gap := 0.0
-		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-			charge_gap = charge_from_in if charge_from_in >= 0.0 \
-				else solo_controller.charge_from_in(attacker, target, 0.0, _human_charge_starts(attacker))
-		# CHARGE SNAP (field-test finding 5): before the strikes, snap the charging unit into clean base
-		# contact — its nearest model touches the enemy and the rest ride forward in coherency (GF/AoF
-		# v3.5.1 p.8). A small nudge (validation already required ≤ MELEE_ENGAGE_IN); logged + broadcast.
-		var snapped: float = solo_controller.snap_charge(attacker, target)
-		if snapped > 0.05 and battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT,
-				"%s charges into base contact (+%.1f\") — the unit follows in coherency (%s)" % [attacker.get_name(), snapped, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(attacker))], true)
-		# PILE-IN (GF v3.5.1 p.9, live-test Bug 18 + NML-208): the defender here is the AI's unit — its
-		# mandatory 3" pile-in is automated and now GLIDES visibly (teleport read as "nothing happened").
-		var pile_moves: Array = CoreActivation.pile_in(self, target, attacker)
-		if not pile_moves.is_empty():
-			await _solo_animate_move(pile_moves, false)   # NML-208: pile-in always glides
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.COMBAT,
-				"%s: %d model%s pile in up to 3\" (%s)" % [target.get_name(), pile_moves.size(), ("" if pile_moves.size() == 1 else "s"), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(target))], true)
-		elif _solo_combined_alive(target) > 1 and battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT,
-			"%s: all models already in base contact — no pile-in needed (%s)" % [target.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(target))], true)
-		await _run_human_melee(attacker, target, auto, charge_gap)
+		CoreActivation.hold_human_charge(self, attacker, target)   # OD-B1: no table melee, the activation stays open
+		return
 	if melee:
 		# Hit & Run (cut C): "being in melee" covers the DEFENDER too — the AI's charged unit may take
 		# its once-per-round 3" step after the melee resolves (the human's own bearers move manually —
