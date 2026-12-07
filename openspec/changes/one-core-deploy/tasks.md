@@ -23,3 +23,10 @@ existing deployment parity suites green with zero script errors.
   suites (`test/v36/ux_12..14`, `f1b_registry_rows`, `w31_f1_vanguard_books`). Epoch: none (placement is a choice).
 - [ ] 2.2 refactor(core): the finishing pass (overlap resolve, coherency repair, regiments, joined heroes, skirmish
   chains) and Re-Deployment come from the rules core.
+
+## 4. Hand placement judged by the rules core
+
+- [x] 4.1 refactor(core): `PlacementGhost.validate` asks `NmlCore.ghost_legal` (`deployment::ghost_legal`) and the
+  deployment phase zone check asks `deploy_zone_contains`. Proof: `test/one_core/core_ghost_legal_door_test.gd` (parity
+  sweep against the frozen table law, AoF: Regiments block, fail closed), the deletion blocker
+  `test_no_table_code_judges_a_hand_placed_pick`, `core/nml-core/src/tests/deployment/ghost_legal.rs`. Epoch: none.

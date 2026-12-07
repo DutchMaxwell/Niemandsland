@@ -9878,10 +9878,11 @@ func deploy_begin(zone: Rect2, objectives: Array, blocked_normal: Callable, bloc
 	# [transport], trying to fill up its cargo limit" — filled BEFORE the queue build, so
 	# cargo rides its transport (S1.5) instead of deploying as its own drop. Lists without
 	# transports draw NOTHING here — the rng sequence (and every existing seed) is untouched.
-	# The rules core draws the fill on this stream (`NmlCore.deploy_fill`); the engine's can_embark still says
-	# whether a drawn pick fits, and a pick that does not stays off the transport.
+	# The rules core draws the fill on this stream (`NmlCore.deploy_fill`) and counts SPACES like can_embark (each
+	# candidate's `unit_embark_spaces`); can_embark still gates the landing (friendly, not riding, not destroyed).
 	var fill_cands: Array = []
 	var caps := PackedInt64Array()
+	var needs := PackedInt64Array()
 	for u0 in army_manager.get_game_units_for_player(ai_slot):
 		if u0 == null or u0.get_alive_count() <= 0 or (u0.has_method("is_attached") and u0.is_attached()):
 			continue
@@ -9889,8 +9890,11 @@ func deploy_begin(zone: Rect2, objectives: Array, blocked_normal: Callable, bloc
 		if cap > 0 or army_manager.transport_of(u0) == null:
 			fill_cands.append(u0)
 			caps.append(maxi(cap, 0))
+			needs.append(army_manager.unit_embark_spaces(u0))
 	var core: Object = ClassDB.instantiate("NmlCore")
-	var filled: Dictionary = core.call("deploy_fill", caps, rng.state)
+	var filled: Dictionary = core.call("deploy_fill", caps, needs, rng.state)
+	if filled.is_empty():
+		push_error("NmlCore.deploy_fill refused: %s" % str(core.call("last_error")))
 	rng.state = int(filled.get("state", rng.state))
 	var fills: PackedInt64Array = filled.get("fills", PackedInt64Array())
 	for k in range(0, fills.size() - 1, 2):
