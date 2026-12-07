@@ -5,7 +5,8 @@ extends GdUnitTestSuite
 ## for a declared split alike. A unit that did not cast is still taken.
 ## Real: the main scene, NmlCore, the human session ("Activate"), the real human cast path, the door's refusal line.
 ## Constructed: plain gf units and their positions.
-## RED (on main): the door takes the shot after the cast (dice thrown, `last_target` set).
+## RED (on main): the door takes the shot after the cast (dice thrown, `last_target` set). one-core-cast DOOR: this is the table's
+## cast now (`NML_ONE_CORE_CAST=0`, until the DROP deletes it); the core's cast and the shot after it: core_human_cast_door_test.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
@@ -31,6 +32,7 @@ func before_test() -> void:
 	SoloHarness.instant(_main)
 	SoloHarness.auto_saves(_main)
 	CoreActivation._env = 1
+	CoreActivation._cast_env = 0   # one-core-cast DOOR: the table's cast (the lever OFF); the core's cast is core_human_cast_door_test
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 
@@ -38,6 +40,7 @@ func before_test() -> void:
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
 	CoreActivation._env = -1
+	CoreActivation._cast_env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null

@@ -13994,9 +13994,73 @@ func _solo_cast_sides(unit: GameUnit) -> Dictionary:
 	return {"own": own, "foes": foes}
 
 
+## one-core-cast DOOR (C5a/C5b): the player's cast through the rules core on the activation's session. Nothing is spent here: the
+## boost dialog and the AI's counter only name their payers (`boost_sources`, `interference_sources`), a human foe slot is asked
+## through the core's `interference:` choice (`pools`), and the core pays every token (`CoreActivation.human_cast`).
+func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, targets: Array) -> void:
+	var spell_name := str(entry.get("name", "?"))
+	var threshold := int(entry.get("threshold", 1))
+	if member.casts_current < threshold:
+		_log_rule_event(BattleLog.Category.GENERAL, "%s: not enough tokens for %s" % [member.get_name(), spell_name])
+		return
+	await begin_activation(unit)   # D23: the cast is the committed action
+	if targets.size() > 1:
+		_log_rule_event(BattleLog.Category.GENERAL, "%s hits %d targets: %s" % [spell_name, targets.size(), _solo_cast_target_label(targets)])
+	var sides: Dictionary = _solo_cast_sides(unit)
+	var own_slot: int = int(sides["own"])
+	var cast := {"caster": member, "caster_unit": unit, "spell": entry, "name": spell_name, "targets": targets, "boost": 0,
+		"interference": 0, "base_target": AiSpell.CAST_BASE_TARGET, "threshold": threshold, "boost_sources": [],
+		"interference_sources": [], "pools": [], "interference_open": false}
+	var cond: Dictionary = solo_controller.caster_conduit(member)
+	cast["conduit"] = cond.get("unit")
+	cast["conduit_shaken"] = cond.get("shaken", [])
+	member.casts_current -= threshold   # the boost pool counts what is left after the attempt; restored synchronously before any await
+	_solo_log_shaken_lenders(own_slot)
+	var helpers: Array = solo_controller._aura_casters(own_slot, unit, null)
+	var own_has_left := _solo_side_has_caster_tokens(own_slot)
+	member.casts_current += threshold
+	var pool := 0
+	for h in helpers:
+		pool += int((h as Dictionary)["tokens"])
+	if pool > 0:
+		var dlg := InterferenceDialog.new()
+		add_child(dlg)
+		cast["boost"] = await dlg.ask(member.get_name(), spell_name, _solo_cast_target_label(targets), AiSpell.CAST_BASE_TARGET, 0, pool, "boost")
+		cast["boost_sources"] = SoloController._draw_aura_tokens(helpers, int(cast["boost"]))
+		var payers := PackedStringArray((cast["boost_sources"] as Array).map(func(d: Dictionary) -> String: return "%s ×%d" % [(d["unit"] as GameUnit).get_name(), int(d["tokens"])]))
+		if int(cast["boost"]) > 0:
+			_log_rule_event(BattleLog.Category.COMBAT, "Boost: %s spend%s %d token%s — the cast roll improves to %d+%s" % [", ".join(payers),
+				("s" if payers.size() == 1 else ""), int(cast["boost"]), ("" if int(cast["boost"]) == 1 else "s"),
+				AiSpell.cast_target(int(cast["boost"]), 0, AiSpell.CAST_BASE_TARGET), _solo_aura_pool_note()])
+			_solo_log_accumulator_lends(cast["boost_sources"], member.get_name())
+	elif own_has_left:
+		_log_rule_event(BattleLog.Category.COMBAT, "%s: no caster of P%d %s — no boost" % [spell_name, own_slot, _solo_aura_reach_words()], true)
+	if not solo_ai_slots.is_empty():   # the AI's counter, shown after the player committed (rules-sequential, no leak)
+		_solo_log_shaken_lenders(solo_controller.ai_slot)
+		var ai_helpers: Array = solo_controller._aura_casters(solo_controller.ai_slot, unit, null)
+		var ai_pool := 0
+		for h in ai_helpers:
+			ai_pool += int((h as Dictionary)["tokens"])
+		if ai_pool > 0:
+			cast["interference"] = AiSpell.plan_interference(float(threshold), ai_pool, int(cast["boost"]), solo_controller.caster_cast_target(member))
+			cast["interference_sources"] = SoloController._draw_aura_tokens(ai_helpers, int(cast["interference"]))
+			if int(cast["interference"]) > 0:
+				_log_rule_event(BattleLog.Category.COMBAT, "NACHTMAHR interferes with %d token%s — your cast roll worsens to %d+%s" % [
+					int(cast["interference"]), ("" if int(cast["interference"]) == 1 else "s"), AiSpell.cast_target(int(cast["boost"]),
+					int(cast["interference"]), solo_controller.caster_cast_target(member)), _solo_aura_pool_note()], true)
+	else:   # no AI seat: each opposing player is asked by the core, at the machine that owns its tokens
+		cast["pools"] = (sides["foes"] as Array).map(func(slot: Variant) -> Array: return [int(slot), solo_controller._aura_casters(int(slot), unit, null)])
+		cast["interference_open"] = not (cast["pools"] as Array).is_empty()
+	await CoreActivation.human_cast(self, unit, cast)
+	human_cast_resolved.emit(unit)
+
+
 ## Execute the picked human cast (async; fired from the targeting click).
 func _run_human_cast(unit: GameUnit, member: GameUnit, entry: Dictionary, picked_targets) -> void:
 	if _core_door_defect(unit, "_run_human_cast"):
+		return
+	if CoreActivation.cast_door_enabled():   # one-core-cast DOOR: the rules core resolves the cast (`NML_ONE_CORE_CAST=0`: the table, until the DROP)
+		await _run_human_cast_core(unit, member, entry, picked_targets if picked_targets is Array else [picked_targets])
 		return
 	# #227: `picked_targets` is the PLAYER's pick list (Array) — legacy single-unit calls pass one.
 	var picked: Array = picked_targets if picked_targets is Array else [picked_targets]
@@ -15878,8 +15942,17 @@ func _reinforcement_pick_spots(original: GameUnit, radii: Array, ai: bool) -> Ar
 	var margin_m: float = SoloController.reinforcement_edge_m(original)
 	var blockers: Array = _reinforcement_blockers(original)
 	var prefer: Vector3 = _reinforcement_prefer_point(original, trect)
-	var step_m: float = OPRArmyManager.INCHES_TO_METERS
-	var auto_spots: Array = SoloController.reinforcement_spots(radii, trect, margin_m, blockers, prefer, step_m)
+	var edge := {"zone": trect, "zone_kind": "edge_strip", "band_m": margin_m, "objectives": [Vector2(prefer.x, prefer.z)],
+		"flying": original.has_special_rule("Strider") or original.has_special_rule("Flying"),
+		"system": RulesRegistry.system_of_unit(original)}
+	var base_r: float = radii.reduce(func(a: float, r: float) -> float: return maxf(a, float(r)), 0.0)
+	var auto_spots: Array = []
+	# Maintainer decision (the Reanimation pattern): what legally fits is placed, the rest is forfeit. The core places
+	# the whole copy if it can; only then does the table ask it for one model fewer, down to one.
+	for n in range(radii.size(), 0, -1):
+		auto_spots = _core_arrival_spots(edge, n, base_r, blockers)
+		if not auto_spots.is_empty():
+			break
 	if ai or auto_spots.is_empty():
 		return auto_spots
 	if not _solo_i_own_unit(original):
@@ -25405,7 +25478,11 @@ func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: Strin
 	if not anchor.is_alive:
 		blockers.append({"p": center, "r": anchor_radius})
 	var bounds := _table_rect().grow(-radius)
-	var positions := _solo_rule_unit_spots(shape, zone, blockers, bounds, center, reach_in)
+	var positions := _core_arrival_spots({"zone": _table_rect(), "zone_kind": "circle",
+		"center": Vector2(center.x, center.z), "radius_m": reach_in * 0.0254 + anchor_radius,
+		"objectives": [Vector2(center.x, center.z)], "flying": profile.special_rules.any(
+			func(r: Variant) -> bool: return str(r).begins_with("Flying") or str(r).begins_with("Strider")),
+		"system": RulesRegistry.system_of_unit(carrier)}, count, radius, blockers)
 	if positions.is_empty():
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: no legal placement for %s [%d]" % [rule, unit_name, count], true)
 		return false
@@ -25494,6 +25571,27 @@ func _solo_rule_unit_shape(count: int, radius: float) -> Array:
 		shape.append({"off": Vector2(float(i % columns) - float(columns - 1) * 0.5,
 			float(i / columns) - float(rows - 1) * 0.5) * spacing, "r": radius})
 	return shape
+
+
+## The rules core's landing spots for a unit the table creates mid-game (Reinforcement's copy on the edge strip,
+## Spawn and Split inside their circle): `NmlCore.arrive_one` over `query` (zone, zone_kind and its keys, objectives,
+## flying, system) with `count` models of radius `base_r`; `blockers` are [{p: Vector3, r: float}] (every standing
+## base, rings folded in). The whole unit lands or none of it: [] when no legal spot exists.
+func _core_arrival_spots(query: Dictionary, count: int, base_r: float, blockers: Array) -> Array:
+	var q := query.duplicate()
+	q["occupied"] = blockers.map(func(b: Dictionary) -> Dictionary:
+		return {"pos": Vector2((b["p"] as Vector3).x, (b["p"] as Vector3).z), "radius": float(b["r"])})
+	q["model_count"] = count
+	q["base_r"] = base_r
+	q["regiment"] = false
+	q["rules_epoch"] = AiActRecorder.rules_epoch
+	q["terrain"] = AiActRecorder._terrain_line(_solo_terrain_sampler())
+	var res: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("arrive_one", q)
+	var out: Array = []
+	if bool(res.get("placed", false)):
+		for p: Vector2 in res.get("positions", PackedVector2Array()):
+			out.append(Vector3(p.x, 0.0, p.y))
+	return out
 
 
 func _solo_rule_unit_spots(shape: Array, zone: Dictionary, blockers: Array, bounds: Rect2,

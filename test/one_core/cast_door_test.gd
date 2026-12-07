@@ -322,17 +322,27 @@ func test_a_utility_spell_is_taken_by_the_door(timeout := 600000) -> void:
 	assert_int(CoreActivation.cast_probe_refusals).override_failure_message("a probe refused: %s" % str(CoreActivation.cast_probe_reasons)).is_equal(0)
 
 
-## CC-13a: a spell the core cannot take is refused by the probe BEFORE any die, and the table then does what it always did: it
-## pays the Dangerous test the body had left to the core, then resolves the cast (never cast -> Dangerous, c19_cast_dangerous_order).
-func test_a_refused_probe_leaves_the_table_its_old_order() -> void:
+## one-core-cast DOOR (OD-C1, AI half): a planned spell the core refuses before any die (its book lacks it) is HELD, never cast on
+## the table: the Dangerous test the table pays still comes first, no cast die is thrown, one line names the core's reason, the
+## census counts it (`held_cast`) and the planner's spend stands. RED on main: the table casts it (a cast die, no held line).
+## With `NML_ONE_CORE_CAST=0` the table still casts it (the A/B lever until the DROP).
+func test_a_refused_cast_is_held_not_cast_on_the_table() -> void:
 	CoreActivation._cast_env = 1
 	for s in [0, 1, 2]:
-		var table := await _run(UNKNOWN_BOLT, s, "table", {"dangerous": true})
+		var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
 		var body := await _run(UNKNOWN_BOLT, s, "body", {"dangerous": true})
-		assert_str(_diff(table, body)).override_failure_message("seed %d: %s" % [s, _diff(table, body)]).is_empty()
+		var rolls: Array = body["rolls"]
 		assert_bool(bool(body["takes"]) and not bool(body["marked"])).override_failure_message("taken by the predicate, not by the probe").is_true()
-		assert_bool(str((body["rolls"] as Array)[0]).begins_with("dangerous|")).override_failure_message("the Dangerous test comes first: %s" % str(body["rolls"])).is_true()
+		assert_bool(str(rolls[0]).begins_with("dangerous|")).override_failure_message("the Dangerous test comes first: %s" % str(rolls)).is_true()
+		assert_bool(rolls.any(func(r: String) -> bool: return r.begins_with("cast|"))).override_failure_message("seed %d: a cast die was thrown: %s" % [s, str(rolls)]).is_false()
+		assert_bool((body["lines"] as Array).any(func(l: Variant) -> bool: return str(l).contains("the rules core cannot resolve its cast") and str(l).ends_with("held"))) \
+			.override_failure_message("seed %d: no held line: %s" % [s, str(body["lines"])]).is_true()
+		assert_int(int(body["tokens"])).override_failure_message("seed %d: the planned spend does not stand" % s).is_equal(2)
+		assert_int(int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))).is_equal(held_before + 1)
 	assert_int(CoreActivation.cast_probe_refusals).override_failure_message(str(CoreActivation.cast_probe_reasons)).is_equal(3)
+	CoreActivation._cast_env = 0
+	var table := await _run(UNKNOWN_BOLT, 0, "body", {"dangerous": true})
+	assert_bool((table["rolls"] as Array).any(func(r: String) -> bool: return r.begins_with("cast|"))).override_failure_message("the lever OFF no longer casts on the table").is_true()
 
 
 ## A caster that RUSHES is taken too: the door used to take a Rush only for a unit that moves through, so every rushing caster stayed on
@@ -371,7 +381,7 @@ func test_casts_the_one_call_does_not_take_go_through_the_core(timeout := 900000
 
 
 ## one-core-cast C1: a caster with a rifle on a Dangerous block plans a spell the core refuses (its book lacks it). The
-## probe refuses the casts, so the table pays the test and casts - and the volley is still the core's: `_solo_ai_casts` marks the report
+## probe refuses the casts, so the table pays the test and the cast is held (one-core-cast DOOR) - and the volley is still the core's: `_solo_ai_casts` marks the report
 ## `table_paid`, the one call recaptures the board and throws the volley's hit die. RED on main: `run_ai` refuses the volley of a casting
 ## report the probe refused (`cast and not cast_taken and not paid`), the volley is held and no hit die is thrown.
 func test_a_refused_probe_leaves_the_volley_to_the_core(timeout := 300000) -> void:
@@ -389,8 +399,8 @@ func test_a_refused_probe_leaves_the_volley_to_the_core(timeout := 300000) -> vo
 				cast_at = i
 			if hit_at < 0 and str(rolls[i]).begins_with("main|attack|1x4+|AI (Mystic)|"):
 				hit_at = i
-		assert_bool(cast_at > 0 and hit_at > cast_at).override_failure_message(
-			"seed %d: no volley hit die after the table's cast: %s" % [s, str(rolls)]).is_true()
+		assert_bool(cast_at < 0 and hit_at > 0).override_failure_message(
+			"seed %d: the cast is not held or no volley hit die follows: %s" % [s, str(rolls)]).is_true()
 
 
 ## one-core-cast K1.5 through the door: the AoF rows and the AI-body rows the table recorded in golden_cast_more.json (a caster

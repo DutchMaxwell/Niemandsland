@@ -59,10 +59,10 @@ hit_save_shared scripts/main.gd:_solo_resolve_saves 122 8
 hit_save_shared scripts/main.gd:_solo_save_batch 237 7
 hit_save_shared scripts/main.gd:_solo_takedown_pick 34 1
 hit_save_shared TOTAL 750 42
-human_cast scripts/main.gd:_run_human_cast 96 2
+human_cast scripts/main.gd:_run_human_cast 99 2
 human_cast scripts/main.gd:_solo_prompt_interference 44 5
 human_cast scripts/main.gd:_solo_remote_interference 37 2
-human_cast TOTAL 177 9
+human_cast TOTAL 180 9
 human_shoot TOTAL 0 0
 melee_charge scripts/main.gd:_run_human_melee 106 1
 melee_charge scripts/main.gd:_solo_charge_impact 82 2
@@ -130,4 +130,4 @@ owner hit_save_shared trap 2 H-42
 owner hit_save_shared TOTAL 42 -
 owner move_tree move_tree_decision 12 one-core-move/4.6
 owner move_tree TOTAL 12 -
-TABLE LINES LEFT: 9145
+TABLE LINES LEFT: 9148
