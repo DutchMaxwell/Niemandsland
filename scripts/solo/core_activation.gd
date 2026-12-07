@@ -430,7 +430,7 @@ static func effect_wound_probes(main, unit: GameUnit, transcript: Array) -> Arra
 	return [id]
 
 
-## one-core-effects (B1): resolve standalone effect hits (e.g. secret Trap D6+1 hits) through `NmlCore.step_effect_hits`.
+## one-core-effects: resolve standalone effect hits (e.g. secret Trap D6+1 hits) through `NmlCore.step_effect_hits`.
 ## Throws dice on the table tray (host tray for effect hit count, owning player for saves/regeneration), asks the
 ## human owner for `wound_alloc:effect:<unit>:0` via `_owner_choice` (local or remote peer with drop fallback),
 ## lands all casualties via `land_step`, and releases every core handle.

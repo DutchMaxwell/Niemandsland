@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## One-core Effects B1 (Secret Trap hits) witness and door suite.
+## One-core Effects (Secret Trap hits) witness and door suite.
 ## Compares `CoreActivation.run_effect_hits` (`NmlCore.step_effect_hits`) against the frozen 7-case table
 ## golden recorded on origin/main (`test/fixtures/one_core/golden_effects_trap_table.json`) under D-PAR1,
 ## and pins interactive human wound allocation (`wound_alloc:effect:<unit>:0`) across solo, hotseat,

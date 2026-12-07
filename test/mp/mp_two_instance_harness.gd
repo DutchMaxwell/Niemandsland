@@ -838,7 +838,7 @@ func _seed_tray_faces(want: Array) -> void:
 			return
 
 
-## one-core-effects (B1): spawn a 3-model guest-owned mixed-kit Defense 6+ unit for Trap wound allocation
+## one-core-effects: spawn a 3-model guest-owned mixed-kit Defense 6+ unit for Trap wound allocation
 ## over the real relay. Seeds host D6=1 (2 hits) and guest saves [1, 6] (1 wound) deterministically.
 func _setup_trap_alloc(uid: String, net_id: int, pos: Vector3, timeout_s := 0.0) -> bool:
 	var unit := _spawn_unit(uid, 2, "Trap Guest", pos, net_id, 3)

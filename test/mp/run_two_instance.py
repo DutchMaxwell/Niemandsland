@@ -1486,7 +1486,7 @@ class Run:
                 s["host"].get("battle_log_tail", [])[-4:])))
 
     def _effect_trap_wound_alloc_phase(self) -> None:
-        """one-core-effects (B1): host resolves secret Trap D6+1 hits on a guest-owned mixed-kit unit via
+        """one-core-effects: host resolves secret Trap D6+1 hits on a guest-owned mixed-kit unit via
         NmlCore.step_effect_hits; (a) guest receives wound_alloc:effect:<unit>:0 over the relay and clicks
         slot 2 (both peers agree [1, 1, 0]); (b) a second unit drops/ignores the prompt mid-choice and the
         host falls back after timeout to automatic slot 0 ([0, 1, 1] on both peers)."""
