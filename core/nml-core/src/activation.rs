@@ -147,7 +147,7 @@ pub fn order_check(name: &str, t: &[Input]) -> Result<(), (usize, String)> {
             Input::Paid { .. } if i != 1 => Some("what the table paid is said right after the start".to_string()),
             Input::Start if i != 1 => Some("the activation start alone is asked right after the start".to_string()),
             _ if alone && !matches!(x, Input::Faces(_) | Input::Choice { .. }) => Some("the activation start alone takes only dice and choices".to_string()),
-            Input::Casts if i != 1 => Some("the activation's casts alone are asked right after the start".to_string()),
+            Input::Casts if i != 1 && !(i == 2 && matches!(t[1], Input::Placed { .. })) => Some("the activation's casts alone are asked right after the start".to_string()),
             _ if casts_alone && !matches!(x, Input::Cast(_) | Input::Faces(_) | Input::Choice { .. }) => Some("the activation's casts alone take only casts, dice and choices".to_string()),
             _ if over => Some("the activation is over".to_string()),
             Input::Cancel if rolled => Some("cancel is not possible after the first die".to_string()),
@@ -182,6 +182,19 @@ pub fn order_check(name: &str, t: &[Input]) -> Result<(), (usize, String)> {
         }
     }
     Ok(())
+}
+
+/// The start spot of each model left in `after` (a subsequence of `placed`: casualties only remove models, in order), so a cast
+/// measured from the placement hands back a board whose models still stand where the activation started.
+fn back_to_start(after: &[[f64; 3]], placed: &[[f64; 3]], start: &[[f64; 3]]) -> Vec<[f64; 3]> {
+    let mut j = 0;
+    after.iter().map(|q| {
+        while j < placed.len() && placed[j] != *q {
+            j += 1;
+        }
+        j += 1;
+        start.get(j - 1).copied().unwrap_or(*q)
+    }).collect()
 }
 
 /// `begin_check`'s refusal: the player-facing `reason` and the battle-log `line` the door records.
@@ -683,6 +696,33 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
     let name = at.map_or(unit, |i| statics[state.roster.profile[i]].name.as_str());
     if let Err((index, reason)) = order_check(name, t) {
         return ActStep::Refused { index, reason };
+    }
+    // one-core-cast DOOR (Q1): `[Begin, Placed, Casts, ..]` is a player's cast mid-activation: it is measured from where the caster
+    // stands (the placement), and the answer's board puts the caster chain back on its start, so the activation's later intent still
+    // sees the whole move. Indices of a refusal are the caller's.
+    if let (Some(Input::Placed { at: p, .. }), Some(Input::Casts), Some(si)) = (t.get(1), t.get(2), at) {
+        let chain: Vec<usize> = std::iter::once(si).chain(state.attached[si].iter().copied().filter(|_| p.len() == placed_chain_len(state, si))).collect();
+        if p.len() != state.positions[si].len() && p.len() != placed_chain_len(state, si) {
+            return ActStep::Refused { index: 1, reason: format!("the placement has {} models, {name} has {}", p.len(), state.positions[si].len()) };
+        }
+        let mut moved = state.clone();
+        let mut k = 0;
+        for &u in &chain {
+            let n = moved.positions[u].len();
+            moved.positions[u] = p[k..k + n].to_vec();
+            k += n;
+        }
+        let rest: Vec<Input> = std::iter::once(Input::Begin).chain(t[2..].iter().cloned()).collect();
+        return match step_activation(statics, &moved, unit, terrain, seams, &rest, enforce) {
+            ActStep::Done { state: mut s, lines, landings, unported } => {
+                for &u in &chain {
+                    s.positions[u] = back_to_start(&s.positions[u], &moved.positions[u], &state.positions[u]);
+                }
+                ActStep::Done { state: s, lines, landings, unported }
+            }
+            ActStep::Refused { index, reason } => ActStep::Refused { index: if index == 0 { 0 } else { index + 1 }, reason },
+            other => other,
+        };
     }
     // CC-5a: the static checks come first, each break with its own sentence at its cast's index, before any resolver: so before the
     // Dangerous die and before any token is spent.
@@ -4865,6 +4905,55 @@ mod tests {
         let ActStep::Done { state: s2, lines: l2, .. } = step_activation(&statics, &st, "a", &board, hero_seams, &t2, true) else { panic!("expected Done") };
         assert_eq!((s2.alive[0], s2.alive[1], s2.casts[1]), (0, 1, 0));
         assert_eq!(l2.iter().filter(|l| l.text == hero_line).count(), 1, "must still emit joined-hero-lives line once when this call kills the host: {l2:?}");
+    }
+
+    // ---- one-core-cast DOOR (Q1): a player's cast after its move, `[Begin, Placed, Casts, ..]` ----
+
+    /// The placement may sit right before `Casts` (a player who moved, then casts); nothing else may.
+    /// RED on main: `[Begin, Placed, Casts]` refused at 2 ("asked right after the start").
+    #[test]
+    fn door_q1_a_placement_may_sit_right_before_the_casts_alone() {
+        assert_eq!(order_check("Squad", &[Begin, placed(vec![]), Input::Casts, cast(0), Faces(vec![4])]), Ok(()));
+        refused(&[Begin, placed(vec![]), placed(vec![]), Input::Casts], 3, "the activation's casts alone are asked right after the start");
+        refused(&[Begin, placed(vec![]), Input::Casts, placed(vec![])], 3, "the activation's casts alone take only casts, dice and choices");
+    }
+
+    /// A caster that moved before it casts is measured from where it stands: Pierce's "over half range" reads the placement (5" from
+    /// the target: no AP+1), not the start (10": AP+1). The answer's board keeps the caster on its START, so the later intent still
+    /// sees the whole move (R-RULES F4-1). RED on main: refused. PLANT: drop the `back_to_start` restore -> the position assert fails.
+    #[test]
+    fn door_q1_a_moved_caster_casts_from_its_placement_and_the_board_keeps_its_start() {
+        let (mut st, mut statics) = bolt_board(4, &["AP(1)", "Pierce"], 6);
+        statics[0].spells[0].range_in = 12.0;
+        for p in &mut st.positions[0] { p[0] = 0.0; }
+        for p in &mut st.positions[2] { p[0] = 10.0 * INCHES_TO_METERS; }
+        let start = st.positions[0].clone();
+        let to: Vec<[f64; 3]> = start.iter().map(|p| [5.0 * INCHES_TO_METERS, p[1], p[2]]).collect();
+        let head = |from: Option<Vec<[f64; 3]>>| {
+            let mut t = vec![Begin];
+            t.extend(from.map(placed));
+            t.extend([Input::Casts, Input::Cast(test_bolt())]);
+            t
+        };
+        let (still, still_lines, _) = drive_done(&statics, &st, head(None), &[vec![6], vec![5, 5, 5, 5], vec![6]], &[]);
+        assert!(still_lines.iter().any(|l| l.text.contains("Pierce +1 AP (over half range)")), "from the start: {still_lines:?}");
+        assert_eq!(still.positions[0], start);
+        let (moved, lines, _) = drive_done(&statics, &st, head(Some(to)), &[vec![6], vec![5, 5, 5, 5], vec![6]], &[]);
+        assert!(!lines.iter().any(|l| l.text.contains("Pierce +1 AP")), "from the placement (5\"): {lines:?}");
+        assert_eq!(moved.positions[0], start, "the board keeps the caster on its start for the later intent");
+        assert!(moved.casts[0] < st.casts[0], "the cast's tokens are spent on the answer's board");
+        let ActStep::Refused { index, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &head(Some(vec![[0.0; 3]; 9])), true) else {
+            panic!("a placement of the wrong size is refused")
+        };
+        assert_eq!(index, 1);
+    }
+
+    /// `back_to_start` follows casualties: the models a cast removed are skipped, the rest go back to their own start spot.
+    #[test]
+    fn door_q1_back_to_start_skips_the_models_a_cast_removed() {
+        let (placed_at, start) = (vec![[1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [3.0, 0.0, 0.0]], vec![[0.1, 0.0, 0.0], [0.2, 0.0, 0.0], [0.3, 0.0, 0.0]]);
+        assert_eq!(back_to_start(&[[1.0, 0.0, 0.0], [3.0, 0.0, 0.0]], &placed_at, &start), vec![[0.1, 0.0, 0.0], [0.3, 0.0, 0.0]]);
+        assert_eq!(back_to_start(&[[2.0, 0.0, 0.0]], &placed_at, &start), vec![[0.2, 0.0, 0.0]]);
     }
 
     // ---- one-core-cast K2 (W1 + W2 + W3): every lifted weapon rule, target defense rule and live record ----
