@@ -105,9 +105,10 @@ func test_plain_room_door_keeps_an_unmoved_units_speed_once_record(timeout := 12
 	_assert_kept(u, "plain-room door")
 
 
-## A lone Great Musician bearer that moved buffs itself at its door (a hero may buff itself): that
-## NEW record is for its next move and must survive the door.
-func test_a_buff_the_bearer_hands_out_at_the_door_survives(timeout := 120000) -> void:
+## A lone Great Musician bearer that moved, at its door: one-core-beats DOOR-2b - the door places no buff on the table (an
+## activation the core did not resolve names it for the players: "resolve Great Musician by hand"), so nothing is spent either.
+## RED: the table's Utility Buff call back at the door -> a Great Musician record.
+func test_the_door_names_the_bearers_buff_for_the_players(timeout := 120000) -> void:
 	_seat(true)
 	var giver := E2EBoot.make_unit(_main, 1, "Great Musician", [Vector3.ZERO])
 	giver.unit_properties["game_system"] = "aof"
@@ -116,6 +117,7 @@ func test_a_buff_the_bearer_hands_out_at_the_door_survives(timeout := 120000) ->
 	giver.unit_properties["moved_round"] = ROUND
 	_main.opr_army_manager.game_units[giver.unit_id] = giver
 	await _main._on_solo_human_activated(giver)
-	assert_array(_spells_on(giver)).override_failure_message(
-			"the bearer's new Great Musician record was spent by the same door (%s)" % str(_spells_on(giver))) \
-		.is_equal(["Great Musician"])
+	assert_array(_spells_on(giver)).override_failure_message("the door placed a record (%s)" % str(_spells_on(giver))).is_empty()
+	var by_hand: Array = _main.battle_log.entries().filter(func(e: Dictionary) -> bool: \
+		return str(e["text"]).begins_with("Great Musician: resolve Great Musician by hand"))
+	assert_int(by_hand.size()).override_failure_message("no resolve-by-hand line").is_equal(1)

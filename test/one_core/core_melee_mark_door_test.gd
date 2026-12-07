@@ -27,8 +27,7 @@ var _epoch_before := 0
 
 func before_test() -> void:
 	var committed: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CoreSlice.DENY_PATH))
-	var beat: Dictionary = committed["groups"]["pre_attack_beat_twice"]
-	(beat["primitives"] as Array).erase("Utility Buff")
+	# one-core-beats DOOR-2b (8.1): the beat group left the committed deny file, so the committed slice takes Utility Buff as is.
 	var f := FileAccess.open(SLICE, FileAccess.WRITE)
 	f.store_string(JSON.stringify(committed))
 	f.close()

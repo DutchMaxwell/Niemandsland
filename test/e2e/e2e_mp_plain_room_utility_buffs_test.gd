@@ -193,40 +193,43 @@ func test_reposition_artillery_names_itself_and_moves_nothing(timeout := 120000)
 
 # === 2. The two doors =============================================================================
 
-## Door one: declaring an attack ("once per activation, BEFORE attacking").
-func test_declaring_an_attack_buys_the_buff_in_a_plain_room(timeout := 120000) -> void:
+## one-core-beats DOOR-2b (lead decision 07.12.): a plain human-vs-human room has no rules core door, so the players apply the beat
+## themselves - neither door places the buff on the table; the activation door names it once ("resolve ... by hand"), the attack
+## door says nothing (the activation door names it). RED: a table Utility Buff call back at either door -> a record on the friend.
+func _by_hand_lines() -> int:
+	return _main.battle_log.entries().filter(func(e: Dictionary) -> bool: return str(e["text"]).contains(" by hand (")).size()
+
+
+func test_declaring_an_attack_places_no_buff_in_a_plain_room(timeout := 120000) -> void:
 	var gf := _giver_and_friend()
 
 	await _main.solo_begin_targeting(gf[0], false)
 
-	assert_int(_mods_on(gf[1]).size()) \
-		.override_failure_message("declaring an attack did not resolve the Utility Buff in a plain human-vs-human room") \
-		.is_equal(1)
+	assert_int(_mods_on(gf[1]).size()).override_failure_message("the attack door placed the Utility Buff on the table").is_equal(0)
 	_assert_still_no_controller()
 
 
-## Door two: a unit that never attacks still gets its buff when its activation is completed.
-func test_a_unit_that_never_attacks_buys_the_buff_at_activation(timeout := 120000) -> void:
+func test_the_activation_door_names_the_buff_for_the_players(timeout := 120000) -> void:
 	var gf := _giver_and_friend()
 
 	await _main._on_solo_human_activated(gf[0])
 
-	assert_int(_mods_on(gf[1]).size()) \
-		.override_failure_message("completing an activation did not resolve the Utility Buff in a plain human-vs-human room") \
-		.is_equal(1)
+	assert_int(_mods_on(gf[1]).size()).override_failure_message("the activation door placed the Utility Buff on the table").is_equal(0)
+	assert_int(_by_hand_lines()).override_failure_message("no resolve-by-hand line").is_equal(1)
 	_assert_still_no_controller()
 
 
-## "Once per activation": both doors in a row buy it once, and the second door sends nothing.
-func test_both_doors_buy_it_once(timeout := 120000) -> void:
+## Both doors in a row: still no record, one by-hand line, nothing on the wire for the friend.
+func test_both_doors_name_it_once(timeout := 120000) -> void:
 	var gf := _giver_and_friend()
 
 	await _main.solo_begin_targeting(gf[0], false)
 	_fake.sent.clear()
 	await _main._on_solo_human_activated(gf[0])
 
-	assert_int(_mods_on(gf[1]).size()).override_failure_message("two doors, one application").is_equal(1)
-	assert_int(_mod_frames(gf[1]).size()).override_failure_message("the second door put a duplicate record on the wire").is_equal(0)
+	assert_int(_mods_on(gf[1]).size()).is_equal(0)
+	assert_int(_by_hand_lines()).is_equal(1)
+	assert_int(_mod_frames(gf[1]).size()).override_failure_message("a record frame for the friend").is_equal(0)
 
 
 # === 3. Counter-proof =============================================================================

@@ -1754,7 +1754,8 @@ static func carries_beat(unit: GameUnit) -> bool:
 
 
 ## OD-B1 (lead 07.12.): a pre-attack beat the core did not resolve is HELD, never resolved by a table beat function: one battle-log
-## line naming the chain's beat rules (`prims`), counted under `held_beats` (the soak's to-do list; done = 0 held).
+## line naming the chain's beat rules (`prims`), counted under `held_beats` (the soak's to-do list; done = 0 held). A player's unit
+## gets the "resolve by hand" line instead (reason `human:<reason>`): the players resolve it at the table.
 static func hold_beats(main, unit: GameUnit, reason: String, prims: Array = BEAT_PRIMITIVES, extra_names: Array = []) -> void:
 	var names: Array = extra_names.duplicate()
 	for u in [unit] + unit.get_attached_heroes():
@@ -1769,9 +1770,10 @@ static func hold_beats(main, unit: GameUnit, reason: String, prims: Array = BEAT
 				names.append(n)
 	if names.is_empty():
 		return
-	note_legacy(main, "held_beats", unit, [], reason)
-	main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s is held - the rules core did not resolve this activation (%s)" % [
-		unit.get_name(), ", ".join(names), reason], main._solo_is_ai_unit(unit))
+	var ai: bool = main._solo_is_ai_unit(unit)
+	note_legacy(main, "held_beats", unit, [], reason if ai else "human:" + reason)
+	var text := "%s: %s is held - the rules core did not resolve this activation (%s)" if ai else "%s: resolve %s by hand (%s)"
+	main._log_rule_event(BattleLog.Category.COMBAT, text % [unit.get_name(), ", ".join(names), reason], ai)
 
 
 ## 3.5 (charge half): an AI charge the core takes leaves its Surprise Attack burst and its pre-attack beats to the core's charge
