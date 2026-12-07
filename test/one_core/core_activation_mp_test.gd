@@ -933,7 +933,8 @@ func test_a_refusal_of_the_core_leaves_the_activation_open_and_says_why() -> voi
 	await _main.radial_menu_controller.card_start_activation(u)
 	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
 	await _drag_east(u, 4.0)
-	var placed: Dictionary = CoreActivation._sessions[u.unit_id]["transcript"][1]
+	var placed: Dictionary = (CoreActivation._sessions[u.unit_id]["transcript"] as Array) \
+		.filter(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "placed")[0]
 	placed["positions"] = (placed["positions"] as Array).map(func(p: Vector3) -> Vector3: return p + Vector3(5.0 * IN2M, 0.0, 0.0))
 	placed["trails"] = [[], [], [], []]
 	await _main.radial_menu_controller.card_end_activation(u)
@@ -990,7 +991,8 @@ func test_the_drag_lift_never_reaches_the_core_and_sight_is_unchanged() -> void:
 	await _main.radial_menu_controller.card_start_activation(u)
 	_main.object_manager.set_movement_cap(ObjectManager.MovementCap.ADVANCE)
 	await _drag_east(u, 1.0)
-	var placed: Array = CoreActivation._sessions[u.unit_id]["transcript"][1]["positions"]
+	var placed: Array = ((CoreActivation._sessions[u.unit_id]["transcript"] as Array) \
+		.filter(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "placed")[0] as Dictionary)["positions"]
 	for i in placed.size():
 		assert_float((placed[i] as Vector3).y).override_failure_message("placed y of model %d: %s" % [i, placed[i]]) \
 			.is_equal_approx((u.models[i] as ModelInstance).node.global_position.y, 0.0001)

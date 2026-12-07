@@ -631,7 +631,7 @@ def test_the_real_manifest_counts_the_reanimation_start_with_its_own_owners():
     rows = [ln.split() for ln in printed if ln.startswith("owner activation_start ")]
     owners = {r[2]: (int(r[3]), r[4]) for r in rows if r[2] != "TOTAL"}
     assert owners and all(step.startswith("one-core-reanimation/") for _, step in owners.values())
-    assert owners["reanim_begin_activation"] == (1, "one-core-reanimation/3.1")   # the one door into the table path
+    assert "reanim_begin_activation" not in owners   # begin_activation now enters CoreActivation.run_start (0 table doors left)
     tasks = REPO / "openspec/changes/one-core-reanimation/tasks.md"
     if tasks.is_file():   # the retire tokens name tasks of that change; checked once the change folder is on main
         numbers = set(re.findall(r"^- \[[ x]\] (\d+\.\d+) ", tasks.read_text(), re.M))

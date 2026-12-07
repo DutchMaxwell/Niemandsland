@@ -87,7 +87,7 @@ func test_a_shot_the_core_refuses_is_a_free_roll_with_its_reason(timeout := 3000
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
 	var att := _shooter()
 	var foe := _foe("Marked", 10.0)
-	assert_bool(_main.core_activation_start(att)).override_failure_message("no Start").is_true()
+	assert_bool(await _main.core_activation_start(att)).override_failure_message("no Start").is_true()
 	var r := await _run(func() -> void: await _main._run_human_attack(att, foe, false))
 	_assert_free_roll(r, att, [foe], REFUSED)
 
@@ -99,7 +99,7 @@ func test_a_split_the_core_refuses_is_a_free_roll(timeout := 300000,
 	var att := _shooter()
 	var a := _foe("Marked", 10.0)
 	var b := _foe("Flagged", 14.0)
-	assert_bool(_main.core_activation_start(att)).override_failure_message("no Start").is_true()
+	assert_bool(await _main.core_activation_start(att)).override_failure_message("no Start").is_true()
 	_main._solo_target_mode = {"unit": att, "split_first": a, "split_second": b, "split_b_names": ["Rifle"]}
 	var r := await _run(func() -> void: await _main._solo_split_commit())
 	_assert_free_roll(r, att, [a, b], REFUSED)

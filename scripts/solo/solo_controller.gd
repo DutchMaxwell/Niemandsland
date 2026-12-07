@@ -9788,12 +9788,7 @@ func deploy_next_one() -> GameUnit:
 ## D7a — deployment PHASES (Attack & Defend). Units a phase's share covers for a side with `total`
 ## main units of which `placed` already stand: half = floor(n / 2) (R5a), all, rest = what is left.
 static func phase_quota(share: String, total: int, placed: int) -> int:
-	match share:
-		"half":
-			return total / 2
-		"rest":
-			return maxi(0, total - placed)
-	return total
+	return int((ClassDB.instantiate("NmlCore") as Object).call("deploy_phase_quota", share, total, placed))
 
 
 ## The catalog's phase list, [[role, share, zone_style_id], ...]; [] for a mission without phases.
@@ -11114,15 +11109,20 @@ func mission_arrival_rolls(slot: int, round_number: int, from_round: int, arrive
 	var out: Array = []
 	if round_number < from_round or army_manager == null:
 		return out
+	var held: Array = []
+	var faces := PackedInt64Array()
 	for u in army_manager.get_game_units_for_player(slot):
 		var gu := u as GameUnit
 		if gu == null or gu.is_destroyed() or not bool(gu.unit_properties.get("mission_reserve", false)) \
 				or not bool(gu.unit_properties.get("ambush_reserve", false)):
 			continue
-		var roll: int = int(die.call())
-		var ok: bool = roll >= arrive_on
-		gu.unit_properties["mission_arrival_round"] = round_number if ok else 0
-		out.append({"unit": gu, "roll": roll, "arrives": ok})
+		held.append(gu)
+		faces.append(int(die.call()))   # the tray throws; the rules core says who arrives
+	var arrives: Array = (ClassDB.instantiate("NmlCore") as Object).call("mission_arrivals", faces, round_number, from_round, arrive_on)
+	for i in held.size():
+		var ok: bool = i < arrives.size() and bool(arrives[i])
+		(held[i] as GameUnit).unit_properties["mission_arrival_round"] = round_number if ok else 0
+		out.append({"unit": held[i], "roll": int(faces[i]), "arrives": ok})
 	return out
 
 

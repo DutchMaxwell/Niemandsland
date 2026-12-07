@@ -40,19 +40,19 @@ func after_test() -> void:
 
 ## The card's Activate for `unit` (its activation opens once), then the Auto verb's window, as a player opens it.
 func _begin_auto(unit: GameUnit, verb: int) -> void:
-	_activate(unit)
+	await _activate(unit)
 	await _main.solo_begin_auto(unit, verb)
 
 
 ## `unit`'s Auto verb run directly (the lit click's executor), inside its open activation.
 func _intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant = null) -> void:
-	_activate(unit)
+	await _activate(unit)
 	await _main._run_player_intent(unit, verb, target, point)
 
 
 func _activate(unit: GameUnit) -> void:
 	if not CoreActivation.session_open(unit.unit_id):
-		_main.core_activation_start(unit)
+		await _main.core_activation_start(unit)
 
 
 ## The Auto shot went through the rules core: its volley line is there, the table's sight line and the free roll are not.
@@ -435,9 +435,10 @@ func test_reanimated_models_are_named_in_the_log(timeout := 60000) -> void:
 	SoloHarness.instant(_main)   # tray faces from the seeded tray RNG, no allocation prompt
 	_main.seed_tray_rng(_seed_rolling(SoloController.REANIMATION_TARGET))
 	var shot := await _hover_then_click_point(bots, AiDecision.Action.ADVANCE, Vector3(10.0 * INCH, 0, 0))
-	assert_int((shot["landing"] as Array).size()).is_equal(2)
+	# one-core-reanimation (2.4): Reanimation runs at Activate before the Auto preview opens, so the restored model is already in the preview.
+	assert_int((shot["landing"] as Array).size()).is_equal(3)
 	assert_bool(fallen.is_alive).override_failure_message("fixture: the Reanimation roll restored nothing").is_true()
-	assert_str(_log_text()).contains("Auto: +1 model reanimated — not in the preview")
+	assert_str(_log_text()).contains("Reanimation: 1 model restored")
 	assert_bool(bots.is_activated).override_failure_message("the verb did not run after the Reanimation").is_true()
 	assert_str(_log_text()).contains("Advance & Shoot: no enemy in range and sight")
 

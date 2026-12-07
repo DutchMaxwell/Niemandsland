@@ -29,7 +29,7 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   no line; Shaken = the Shaken line, no roll, also at full strength, red on `main`; the same faces through an ordinary
   activation give the same state); as D-PAR1 "Epochs" asks of a door-only input: the full cargo test, the goldens
   byte-identical and the Python replay-gate tests (`core/nml-core-py/tests/python`) green. Epoch: none.
-- [ ] 1.2 test(core): a parity witness, table start against core start, 16 seeds per case: plain unit, aura bearer alive
+- [x] 1.2 test(core): a parity witness, table start against core start, 16 seeds per case: plain unit, aura bearer alive
   and fallen, a joined hero without the rule, Tough(3) casualties, Shaken, Shaken with a joined hero without the rule
   (the table gives no Shaken line), a wall or a level step beside the anchors, a crowded board where a success expires,
   an Age of Fantasy unit, an Age of Fantasy: Regiments block, full strength. Same faces to both sides; D-PAR1 items 1,
@@ -49,7 +49,7 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 
 ## 2. The doors ask the core
 
-- [ ] 2.1 feat(solo): the start door on. `CoreActivation.run_start(main, unit)` captures the board, sends `[begin,
+- [x] 2.1 feat(solo): the start door on. `CoreActivation.run_start(main, unit)` captures the board, sends `[begin,
   start]`, throws the requested dice on the real tray, lands healed wounds and revived models from the done step's lists
   (restored positions sent in online rooms) and stamps the round before the drive. `begin_activation`: Spawn first, then
   `run_start` for every unit whose owner is never asked (AI units at every seat, both-AI, batch, online rooms); human
@@ -65,14 +65,14 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   pick; the list is applied in order; an option not offered is refused with a sentence; the spots equal the automatic
   landing spots); as D-PAR1 "Epochs" asks of a door-only input: the full cargo test, the goldens byte-identical and the
   Python replay-gate tests (`core/nml-core-py/tests/python`) green. Epoch: none.
-- [ ] 2.3 feat(solo): the owner's click allocation through the core. The kind `reanimation` joins the door's choice
+- [x] 2.3 feat(solo): the owner's click allocation through the core. The kind `reanimation` joins the door's choice
   kinds, probed only for a human-owned unit outside batch, both-AI and online rooms; the table's prompt shows rings at
   the core's spots, lets only offered options be clicked and builds the answer; right-click leaves the rest to the core.
   `begin_activation` routes every unit through `run_start` when the core applies. The table's own choice gate and spot
   picker are deleted. About 120 production lines. Depends on 2.1 and 2.2. Proof: the click-allocation test retargeted
   (the same clicks give the end state recorded on `main`); the hotseat second seat is asked; an online room is not;
   red on `main` (no choice asked). Epoch: none.
-- [ ] 2.4 feat(solo): the human start at Activate and the human shoot door widened. `core_activation_start` (`main.gd`)
+- [x] 2.4 feat(solo): the human start at Activate and the human shoot door widened. `core_activation_start` (`main.gd`)
   awaits `begin_activation` only once the core's `check_begin` verdict is ok, between `check_begin` and `open_session`:
   an Activate the core refuses (another unit's activation is open) fires neither Spawn nor Reanimation.
   `begin_activation` runs the activation-wounds snapshot, then Spawn, then `run_start`, the order it keeps today, so the
@@ -100,7 +100,7 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   one pool roll, both at Activate; Activate at full strength, Cancel, lose a model to enemy fire, Activate again gives
   one pool roll; a 16-seed sweep of a Reanimation unit and an aura-granted unit through both doors; a roster sweep with
   0 new refusals. Epoch: none.
-- [ ] 2.5 feat(solo): the melee deny slice takes a Reanimation charger: the group `activation_start_twice` leaves
+- [x] 2.5 feat(solo): the melee deny slice takes a Reanimation charger: the group `activation_start_twice` leaves
   `core_slice_melee_deny.json`. The charge transcript that says the start was paid, `[begin, paid{start: true, surprise:
   false, dangerous: false, beats: false}, intent]` in `run_ai_charge`, is the pre-attack-beats work's line; this task
   does not edit it. Nothing changes live: the charge door is off unless `NML_ONE_CORE_CHARGE` is set, and the door reads

@@ -39,6 +39,7 @@ const SHAPES := {
 	"push_to:*:*": {"scenario": "push_to", "seats": ["solo", "hotseat", "online"]},
 	"push_replace:*": {"scenario": "push_replace", "seats": ["hotseat", "online"]},
 	"versatile_mode:*": {"scenario": "versatile", "seats": ["solo", "hotseat", "online"]},
+	"reanimation:*": {"scenario": "reanimation", "seats": ["solo", "hotseat"]},
 }
 
 ## Choices the core can ask that no game seam asks a human owner today: the core's automatic pick decides them. Each row names why
@@ -47,9 +48,6 @@ const KNOWN_GAPS := {
 	"takedown_model:*:*": {"scenario": "takedown",
 		"why": "OFF by default (NML_ONE_CORE_CHOICE_TAKEDOWN_MODEL): a human Takedown shooter's model pick at the shooting door is "
 			+ "the core's automatic pick; the owner prompt exists (_solo_choice_local) but is never reached"},
-	"reanimation:*": {"scenario": "",
-		"why": "answered only in the activation start; no game seam probes it - a human unit's Reanimation still runs the table's "
-			+ "own prompt (_solo_try_reanimation) until the activation start moves to the core (one-core-reanimation)"},
 }
 
 ## Ids the core builds that are not choices (options of a choice, roster keys, row keys).
@@ -282,6 +280,10 @@ func _probe(scenario: String) -> Dictionary:
 			var foe := _unit(2, "Foe", 12.0)
 			return {"ids": CoreActivation.pending_choices(_main, sniper, _shoot(foe)),
 				"want": "takedown_model:%s:%s" % [sniper.unit_id, foe.unit_id]}
+		"reanimation":
+			var bots := _unit(1, "Bots", 0.0, {"faction_folder": "robot_legions", "rules": ["Reanimation"]})
+			return {"ids": CoreActivation.pending_choices(_main, bots, [{"t": "begin"}, {"t": "start"}]),
+				"want": "reanimation:%s" % bots.unit_id}
 	return {"ids": [], "want": "<no scenario %s>" % scenario}
 
 
