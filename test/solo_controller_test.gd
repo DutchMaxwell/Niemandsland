@@ -1426,8 +1426,6 @@ func test_ai_peels_off_a_marker_another_ai_unit_already_holds() -> void:
 	assert_vector(solo._nearest_uncontrolled_objective(solo.unit_centre(holder), holder)).is_equal(near_marker)
 
 
-
-
 # === Field-test round-5 finding 3: a charge within the band must REACH base contact ===
 
 func test_charge_within_band_reaches_base_contact() -> void:
@@ -2769,21 +2767,6 @@ func _reanim_unit(pid: int, unit_name: String, wounds: Array) -> GameUnit:
 	return u
 
 
-func test_reanimation_pool_counts_wounds_not_models() -> void:
-	# Wound currency (maintainer reading): a dead Tough(3) is worth THREE dice, a living model missing
-	# two wounds two, an untouched model none.
-	var u := _reanim_unit(2, "Bots", [[3, 0], [3, 1], [1, 1], [1, 0]])
-	u.unit_properties["special_rules"] = ["Reanimation"]
-	assert_int(SoloController.reanimation_pool(u)).is_equal(3 + 2 + 0 + 1)
-	# Full strength = no dice at all.
-	var fresh := _reanim_unit(2, "Fresh", [[3, 3], [1, 1]])
-	fresh.unit_properties["special_rules"] = ["Reanimation"]
-	assert_int(SoloController.reanimation_pool(fresh)).is_equal(0)
-	# Without the rule there is nothing to roll for, however battered the unit is.
-	var plain := _reanim_unit(2, "Plain", [[3, 0], [1, 0]])
-	assert_int(SoloController.reanimation_pool(plain)).is_equal(0)
-
-
 func test_reanimation_gate_never_prefix_matches_the_aura() -> void:
 	# GameUnit.has_special_rule used to be PREFIX based, so "Reanimation Aura" answered true for
 	# "Reanimation". The carrier gate must not — otherwise a fallen Re-Animator would keep
@@ -2796,124 +2779,6 @@ func test_reanimation_gate_never_prefix_matches_the_aura() -> void:
 	assert_bool(SoloController.has_exact_rule(aura_only, "Reanimation")) \
 		.override_failure_message("the exact reader must tell 'Reanimation' from 'Reanimation Aura'") \
 		.is_false()
-
-
-func test_reanimation_aura_dies_with_its_carrier() -> void:
-	# The import expands "X Aura" onto the unit AND stamps the provenance; an aura-granted rule may
-	# only work while a living carrier is attached.
-	var host := _reanim_unit(2, "Host", [[1, 0], [1, 1]])
-	host.unit_properties["special_rules"] = ["Reanimation"]
-	host.unit_properties["aura_granted"] = ["Reanimation"]
-	var hero := _reanim_unit(2, "ReAnimator", [[3, 3]])
-	hero.unit_properties["special_rules"] = ["Hero", "Reanimation Aura", "Reanimation"]
-	hero.unit_properties["aura_granted"] = ["Reanimation"]
-	host.unit_properties["attached_heroes"] = [hero]
-	assert_int(SoloController.reanimation_members(host).size()) \
-		.override_failure_message("a living carrier projects the rule over the whole chain") \
-		.is_equal(2)
-	# The Re-Animator falls: the unit keeps the imported rule NAME but loses the rule.
-	(hero.models[0] as ModelInstance).is_alive = false
-	(hero.models[0] as ModelInstance).wounds_current = 0
-	assert_bool(SoloController.reanimation_members(host).is_empty()) \
-		.override_failure_message("an aura-granted rule must not outlive its carrier") \
-		.is_true()
-	assert_object(SoloController.reanimation_aura_carrier(host, false)).is_equal(hero)
-	assert_object(SoloController.reanimation_aura_carrier(host, true)).is_null()
-	# A unit that owns the rule itself is untouched by the carrier's death.
-	host.unit_properties["aura_granted"] = []
-	assert_bool(SoloController.reanimation_members(host).is_empty()).is_false()
-
-
-func test_reanimation_plan_fills_the_living_before_it_raises_the_dead() -> void:
-	# Priority: living wounded first (hero before rank and file, biggest gap first), then casualties
-	# cheapest-first at one wound each, then the returned models are healed up.
-	var u := _reanim_unit(2, "Bots", [[3, 1], [1, 0], [3, 0], [1, 1]])
-	u.unit_properties["special_rules"] = ["Reanimation"]
-	# Two successes: both go into the living Tough model's gap, nobody comes back yet.
-	var two := SoloController.reanimation_plan(u, 2)
-	assert_int(two.size()).is_equal(1)
-	assert_object((two[0] as Dictionary)["model"]).is_equal(u.models[0])
-	assert_int(int((two[0] as Dictionary)["wounds"])).is_equal(2)
-	assert_bool(bool((two[0] as Dictionary)["revive"])).is_false()
-	# Three: the third buys the CHEAPEST casualty back (the Tough(1) trooper, not the Tough(3) elite).
-	var three := SoloController.reanimation_plan(u, 3)
-	assert_int(three.size()).is_equal(2)
-	assert_object((three[1] as Dictionary)["model"]).is_equal(u.models[1])
-	assert_bool(bool((three[1] as Dictionary)["revive"])).is_true()
-	assert_int(int((three[1] as Dictionary)["wounds"])).is_equal(1)
-	# Six: both casualties are back and the Tough(3) one is healed up with what is left.
-	var six := SoloController.reanimation_plan(u, 6)
-	var restored := 0
-	var spent := 0
-	for step in six:
-		spent += int((step as Dictionary)["wounds"])
-		if bool((step as Dictionary)["revive"]):
-			restored += 1
-	assert_int(restored).is_equal(2)
-	assert_int(spent).is_equal(6)
-	# The plan never spends more than the unit's own shortfall (pool = 2 + 1 + 3 = 6).
-	var overkill := SoloController.reanimation_plan(u, 99)
-	var over_spent := 0
-	for step in overkill:
-		over_spent += int((step as Dictionary)["wounds"])
-	assert_int(over_spent).is_equal(SoloController.reanimation_pool(u))
-
-
-func test_reanimation_candidates_list_what_a_success_can_buy() -> void:
-	# NML-924: the owner's click prompt and the "is there a choice at all?" gate read this list.
-	# A casualty is worth its full wounds_max (one success buys it back, the rest heal it up), a
-	# living wounded model its missing wounds, an untouched model nothing.
-	var u := _reanim_unit(2, "Bots", [[3, 1], [1, 0], [3, 0], [1, 1]])
-	u.unit_properties["special_rules"] = ["Reanimation"]
-	var cands := SoloController.reanimation_candidates(u)
-	assert_int(cands.size()) \
-		.override_failure_message("the untouched trooper must not be offered as a target") \
-		.is_equal(3)
-	assert_object((cands[0] as Dictionary)["model"]).is_equal(u.models[0])
-	assert_int(int((cands[0] as Dictionary)["capacity"])).is_equal(2)
-	assert_bool(bool((cands[0] as Dictionary)["revive"])).is_false()
-	assert_int(int((cands[1] as Dictionary)["capacity"])).is_equal(1)
-	assert_bool(bool((cands[1] as Dictionary)["revive"])).is_true()
-	assert_int(int((cands[2] as Dictionary)["capacity"])) \
-		.override_failure_message("a dead Tough(3) can absorb three successes, not one") \
-		.is_equal(3)
-	# A unit at full strength offers nothing at all.
-	var fresh := _reanim_unit(2, "Fresh", [[3, 3], [1, 1]])
-	fresh.unit_properties["special_rules"] = ["Reanimation"]
-	assert_array(SoloController.reanimation_candidates(fresh)).is_empty()
-
-
-func test_reanimation_pick_step_spends_one_success_per_click() -> void:
-	# NML-924, the cast_pick_step pattern: ONE click of the owner's allocation, pure.
-	var u := _reanim_unit(2, "Bots", [[3, 1], [1, 0], [1, 1]])
-	var wounded := u.models[0] as ModelInstance
-	var fallen := u.models[1] as ModelInstance
-	var healthy := u.models[2] as ModelInstance
-	# A casualty: this success is the one that puts it back on the table.
-	var s1 := SoloController.reanimation_pick_step(2, fallen)
-	assert_bool(bool(s1["spent"])).is_true()
-	assert_bool(bool(s1["revive"])) \
-		.override_failure_message("the first success on a casualty is the revive — the placement rule hangs off it") \
-		.is_true()
-	assert_int(int(s1["left"])).is_equal(1)
-	assert_bool(bool(s1["done"])).is_false()
-	# A living wounded model: a plain heal, and the last success ends the allocation.
-	var s2 := SoloController.reanimation_pick_step(1, wounded)
-	assert_bool(bool(s2["spent"])).is_true()
-	assert_bool(bool(s2["revive"])).is_false()
-	assert_int(int(s2["left"])).is_equal(0)
-	assert_bool(bool(s2["done"])).is_true()
-	# A model at full health buys nothing — and says why, so the click is never a silent no-op.
-	var s3 := SoloController.reanimation_pick_step(2, healthy)
-	assert_bool(bool(s3["spent"])).is_false()
-	assert_int(int(s3["left"])) \
-		.override_failure_message("a refused click must not eat a success") \
-		.is_equal(2)
-	assert_str(str(s3["reason"])).is_not_empty()
-	# Degenerate inputs never spend anything either.
-	assert_bool(bool(SoloController.reanimation_pick_step(0, fallen)["spent"])).is_false()
-	assert_bool(bool(SoloController.reanimation_pick_step(0, fallen)["done"])).is_true()
-	assert_bool(bool(SoloController.reanimation_pick_step(2, null)["spent"])).is_false()
 
 
 ## Belt-and-braces gate (#215). The planner is axis-correct now, but _finalize_placement is the LAST seam

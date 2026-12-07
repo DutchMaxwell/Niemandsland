@@ -730,7 +730,6 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			# P4.D-48: a melee line carries "{cite}" where the table cites its rules book (the core holds no book version).
 			main._log_rule_event(int(line["category"]), str(line["text"]).replace("{cite}",
 				OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))), ai, str(line["detail"]))
-			_note_start_twice(main, unit, str(line["text"]))
 		printed = maxi(printed, lines.size())
 		await land_step(main, unit, r.get("landings", []), start_models, landed)
 		if not cx.is_empty() and bool(cx["pre_due"]):
@@ -1110,14 +1109,6 @@ static func _cast_leg_end(main, cx: Dictionary) -> void:
 static var ai_runs := 0
 
 
-## G1' gate `start_twice` (D-PAR3): the core rolled a Reanimation pool for a unit the table already reanimated this round
-## (`reanimated_round`, main.gd `_solo_try_reanimation`). Counted in the census as legacy["start"]["twice"].
-static func _note_start_twice(main, unit: GameUnit, text: String) -> void:
-	if text.begins_with("Reanimation: ") and text.contains(" rolls ") \
-			and int(unit.unit_properties.get("reanimated_round", -1)) == int(main.opr_army_manager.current_round):
-		var d: Dictionary = legacy.get("start", {})
-		d["twice"] = int(d.get("twice", 0)) + 1
-		legacy["start"] = d
 ## Test seam (D-PAR3 15a): false leaves `paid{start}` out of the AI transcript - the control that shows the double pool roll it prevents.
 static var start_paid_input := true
 static var ai_refusals := 0
@@ -1222,7 +1213,7 @@ static func run_start(main, unit: GameUnit) -> Dictionary:
 	return {"acted": acted or rolled}
 
 
-## Snap a world point onto the table surface height (same contract as `_solo_reanimation_on_surface`, without depending on the table path).
+## Snap a world point onto the table surface height (the surface provider the solo controller carries).
 static func surface_snap(main, p: Vector3) -> Vector3:
 	var sy: Callable = main.solo_controller.surface_y_provider if main.solo_controller != null else Callable()
 	return Vector3(p.x, float(sy.call(Vector2(p.x, p.z))), p.z) if sy.is_valid() else p

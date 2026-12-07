@@ -433,7 +433,7 @@ func test_reanimated_models_are_named_in_the_log(timeout := 60000) -> void:
 	var foe := _pickable(2, "Foe", 24.0)
 	foe.is_activated = true
 	SoloHarness.instant(_main)   # tray faces from the seeded tray RNG, no allocation prompt
-	_main.seed_tray_rng(_seed_rolling(SoloController.REANIMATION_TARGET))
+	_main.seed_tray_rng(_seed_rolling(5)   # the Reanimation pool target (5+))
 	var shot := await _hover_then_click_point(bots, AiDecision.Action.ADVANCE, Vector3(10.0 * INCH, 0, 0))
 	# one-core-reanimation (2.4): Reanimation runs at Activate before the Auto preview opens, so the restored model is already in the preview.
 	assert_int((shot["landing"] as Array).size()).is_equal(3)

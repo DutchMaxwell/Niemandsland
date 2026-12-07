@@ -5,7 +5,7 @@
     "tools/solo_selfplay.gd (the headless harness that drove the table directly) was deleted; tools/arena_match.gd plays through the game loop and its core door.",
     "test/parity/parity_table.gd no longer calls _solo_resolve_ai_volley (the shoot parity table half is the frozen record in test/parity/golden/shoot/); the melee parity table half is the frozen record in test/parity/golden/melee/ (one-core-melee M1 deleted _run_ai_melee).",
     "beats = the pre-attack beats the table still resolves itself (Surprise Attack, Mend, Breath Attack, the Utility Buff family with Precision Tag / Target / Spotter, Mind Control, Piercing Tag, Reckless Piercing, Storm Attack, Teleport, Strafing, Crossing Attack, and the human Spot entry); the core resolves each in its activation path. owners.by_group names the owner of a beat site whose calling function already owns other sites (the AI body, its refusal pay).",
-    "activation_start = the table's Reanimation (and Reanimation Aura) at the activation start: the main.gd roll, allocation and coherency spot (_solo_try_reanimation and what it calls, the owner choice's gate and spot picker, and _solo_base_radius, the base radius only these placements read) and the SoloController helpers they read; the core twin is tray_reanimation (core/nml-core/src/sim.rs) with the start-only input. Kept glue, not counted on purpose (it lands the core's answer once the door is on): _solo_apply_reanimation_entry (lands one heal or revive: wound marker, regiment re-rank, network wounds), _broadcast_restored_position (sends a restored model's spot to the peers), _solo_prompt_reanimation_allocation with _solo_reanimation_strip_text and _solo_drop_reanimation_ring (the owner's click prompt, its strip and its rings). Not members either: begin_activation (the activation start itself: the wounds snapshot, Spawn, then Reanimation), _solo_try_spawn (Spawn, its own rule) and SoloController.has_exact_rule (read by many rules). The owners name the one-core-reanimation task that retires each site: the begin_activation call, the table path and the landing's table spot with 3.1, the owner choice's sites with 2.3, the SoloController helpers' own calls with 3.2. The landing's one _solo_base_radius call feeds only the table's spot picker and goes with 3.1. Owners are per calling function, so one site is charged early: the choice gate's call inside _solo_resolve_reanimation counts under reanim_table_path (3.1) although 2.3 deletes it, and reanim_table_path drops by one when 2.3 lands. The retire tokens name task numbers of openspec/changes/one-core-reanimation/tasks.md; tools/table_census_test.py checks them against that file once it is on main. The kept glue is not counted but its spans are pinned there: a pin that goes red means table logic moved into the glue (count it) or the glue grew for a reason (raise the pin and say why).",
+    "activation_start = retired (one-core-reanimation 3.1/3.2): the table's Reanimation at the activation start is deleted; the core resolves it (tray_reanimation in core/nml-core/src/sim.rs through CoreActivation.run_start, which lands the casualty the core names). Kept glue, not counted: _broadcast_restored_position (a restored model's spot to the peers), _solo_prompt_core_reanimation with _solo_reanimation_strip_text and _solo_drop_reanimation_ring (the owner's click prompt for the core's choice, its strip and rings), begin_activation and _solo_try_spawn.",
     "A listed caller that disappears is fine on purpose; only an unlisted NEW prod caller turns --check red. To allow one, add 'file:function' to allowed_callers of the callee in the same diff as a plan step that says so.",
     "Whole-file entries (planner groups) are not gated and keep the counter; planner_tags tags every column-0 function of the 6 planner files; a new planner function must get a tag in the same diff.",
     "human_cast = the player's cast and the table's interference prompts. Its second table entry is the foe machine's answer to an online cast: the ask.has(\"spell\") branch of main.gd:_rpc_request_roll calls _solo_prompt_interference. That function is listed as an allowed caller of _solo_prompt_interference (a counted prod call site of the group), not as a member: _rpc_request_roll is also the owner-roll seam for core choices, reinforcements and weapon picks and outlives the cast deletion, so only the branch goes with it.",
@@ -13,7 +13,7 @@
     "Tags: erlkoenig = needed by the Rust search hand-off (_core_plan: capture, state_to_plain, AiPlanner statics, act recorder); live_helper = live game logic that is not search (mission scoring); table_live = still called by a main.gd function that survives the table deletion; tree = decision tree / AiPosition; gd_search = the GDScript search (reached on a core decline or in debug/test defaults; includes its profiling marks); table_dead = dies with the table deletion (a function that gd_search also calls dies with the later of the table deletion and the search deletion); tools_only / test_only = no prod caller; dead = no caller."
   ],
   "groups": {
-    "activation_start": ["scripts/main.gd:_solo_apply_reanimation", "scripts/main.gd:_solo_base_radius", "scripts/main.gd:_solo_reanimation_anchors", "scripts/main.gd:_solo_reanimation_aura_end", "scripts/main.gd:_solo_reanimation_choice_matters", "scripts/main.gd:_solo_reanimation_mapped", "scripts/main.gd:_solo_reanimation_on_surface", "scripts/main.gd:_solo_reanimation_pick_spots", "scripts/main.gd:_solo_reanimation_spot", "scripts/main.gd:_solo_reanimation_spot_ok", "scripts/main.gd:_solo_resolve_reanimation", "scripts/main.gd:_solo_try_reanimation", "scripts/main.gd:_solo_unit_wounds_max", "scripts/solo/solo_controller.gd:_reanimation_is_hero", "scripts/solo/solo_controller.gd:reanimation_aura_carrier", "scripts/solo/solo_controller.gd:reanimation_candidates", "scripts/solo/solo_controller.gd:reanimation_chain_missing", "scripts/solo/solo_controller.gd:reanimation_member_lacks_rule", "scripts/solo/solo_controller.gd:reanimation_members", "scripts/solo/solo_controller.gd:reanimation_models", "scripts/solo/solo_controller.gd:reanimation_pick_step", "scripts/solo/solo_controller.gd:reanimation_plan", "scripts/solo/solo_controller.gd:reanimation_pool", "scripts/solo/solo_controller.gd:rule_is_aura_granted"],
+    "activation_start": [],
     "ai_volley": [],
     "human_shoot": [],
     "melee_charge": ["scripts/main.gd:_solo_melee_strike_phase", "scripts/main.gd:_run_human_melee", "scripts/main.gd:_solo_charge_impact", "scripts/main.gd:_solo_consolidate_melee", "scripts/main.gd:_solo_log_melee_result", "scripts/main.gd:_solo_parry_strike", "scripts/main.gd:_solo_retreating_strike"],
@@ -30,30 +30,6 @@
     "move_files": ["scripts/solo/ai_round_planner.gd", "scripts/solo/ai_shooting.gd"]
   },
   "allowed_callers": {
-    "scripts/main.gd:_solo_apply_reanimation": ["@activation_start"],
-    "scripts/main.gd:_solo_base_radius": ["@activation_start", "scripts/main.gd:_solo_apply_reanimation_entry"],
-    "scripts/main.gd:_solo_reanimation_anchors": ["@activation_start"],
-    "scripts/main.gd:_solo_reanimation_aura_end": ["@activation_start"],
-    "scripts/main.gd:_solo_reanimation_choice_matters": ["@activation_start"],
-    "scripts/main.gd:_solo_reanimation_mapped": ["@activation_start"],
-    "scripts/main.gd:_solo_reanimation_on_surface": ["@activation_start"],
-    "scripts/main.gd:_solo_reanimation_pick_spots": ["scripts/main.gd:_solo_prompt_reanimation_allocation"],
-    "scripts/main.gd:_solo_reanimation_spot": ["@activation_start", "scripts/main.gd:_solo_apply_reanimation_entry"],
-    "scripts/main.gd:_solo_reanimation_spot_ok": ["@activation_start"],
-    "scripts/main.gd:_solo_resolve_reanimation": ["@activation_start"],
-    "scripts/main.gd:_solo_try_reanimation": ["scripts/main.gd:begin_activation"],
-    "scripts/main.gd:_solo_unit_wounds_max": ["@activation_start"],
-    "scripts/solo/solo_controller.gd:_reanimation_is_hero": ["@activation_start"],
-    "scripts/solo/solo_controller.gd:reanimation_aura_carrier": ["@activation_start"],
-    "scripts/solo/solo_controller.gd:reanimation_candidates": ["@activation_start"],
-    "scripts/solo/solo_controller.gd:reanimation_chain_missing": ["@activation_start"],
-    "scripts/solo/solo_controller.gd:reanimation_member_lacks_rule": ["@activation_start"],
-    "scripts/solo/solo_controller.gd:reanimation_members": ["@activation_start", "scripts/main.gd:_solo_prompt_reanimation_allocation"],
-    "scripts/solo/solo_controller.gd:reanimation_models": ["@activation_start"],
-    "scripts/solo/solo_controller.gd:reanimation_pick_step": ["scripts/main.gd:_solo_prompt_reanimation_allocation"],
-    "scripts/solo/solo_controller.gd:reanimation_plan": ["@activation_start"],
-    "scripts/solo/solo_controller.gd:reanimation_pool": ["@activation_start"],
-    "scripts/solo/solo_controller.gd:rule_is_aura_granted": ["@activation_start"],
     "scripts/main.gd:_solo_apply_breath_attack": ["scripts/main.gd:_on_solo_human_activated", "scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:_solo_pay_dangerous"],
     "scripts/main.gd:_solo_apply_crossing_attack": ["scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:_solo_pay_dangerous"],
     "scripts/main.gd:_solo_apply_mend": ["scripts/main.gd:_on_solo_human_activated", "scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:_solo_pay_dangerous"],
@@ -102,7 +78,7 @@
     "scripts/solo/solo_controller.gd:_difficulty_target_pick": ["scripts/solo/solo_controller.gd:nearest_human_unit"]
   },
   "owners": {
-    "groups": ["hit_save_shared", "dangerous_morale", "beats", "activation_start", "move_tree"],
+    "groups": ["hit_save_shared", "dangerous_morale", "beats", "move_tree"],
     "retire": {
       "ai_volley": "P4.D-41/H-28",
       "human_volley": "P4.D-43/H-34",
@@ -124,11 +100,6 @@
       "beats_attack_doors": "one-core-beats/attack-doors",
       "beats_spot": "one-core-beats/spot-choice",
       "beats_strafing": "one-core-beats/strafing",
-      "reanim_begin_activation": "one-core-reanimation/3.1",
-      "reanim_table_path": "one-core-reanimation/3.1",
-      "reanim_landing": "one-core-reanimation/3.1",
-      "reanim_owner_choice": "one-core-reanimation/2.3",
-      "reanim_controller_helpers": "one-core-reanimation/3.2",
       "move_research_arms": "one-core-move/4.1",
       "move_tree_decision": "one-core-move/4.6"
     },
@@ -153,26 +124,6 @@
       "scripts/main.gd:_solo_resolve_saves": "table_internal"
     },
     "by_group": {
-      "activation_start": {
-        "scripts/main.gd:begin_activation": "reanim_begin_activation",
-        "scripts/main.gd:_solo_try_reanimation": "reanim_table_path",
-        "scripts/main.gd:_solo_resolve_reanimation": "reanim_table_path",
-        "scripts/main.gd:_solo_apply_reanimation": "reanim_table_path",
-        "scripts/main.gd:_solo_reanimation_aura_end": "reanim_table_path",
-        "scripts/main.gd:_solo_reanimation_anchors": "reanim_table_path",
-        "scripts/main.gd:_solo_reanimation_spot": "reanim_table_path",
-        "scripts/main.gd:_solo_reanimation_spot_ok": "reanim_table_path",
-        "scripts/main.gd:_solo_apply_reanimation_entry": "reanim_landing",
-        "scripts/main.gd:_solo_reanimation_choice_matters": "reanim_owner_choice",
-        "scripts/main.gd:_solo_reanimation_pick_spots": "reanim_owner_choice",
-        "scripts/main.gd:_solo_prompt_reanimation_allocation": "reanim_owner_choice",
-        "scripts/solo/solo_controller.gd:reanimation_members": "reanim_controller_helpers",
-        "scripts/solo/solo_controller.gd:reanimation_member_lacks_rule": "reanim_controller_helpers",
-        "scripts/solo/solo_controller.gd:reanimation_models": "reanim_controller_helpers",
-        "scripts/solo/solo_controller.gd:reanimation_pool": "reanim_controller_helpers",
-        "scripts/solo/solo_controller.gd:reanimation_plan": "reanim_controller_helpers",
-        "scripts/solo/solo_controller.gd:reanimation_candidates": "reanim_controller_helpers"
-      },
       "beats": {
         "scripts/main.gd:_solo_activate_one_ai_body": "beats_ai_body",
         "scripts/main.gd:_solo_ai_activation_start": "beats_ai_body",

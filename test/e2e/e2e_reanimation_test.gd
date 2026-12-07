@@ -79,15 +79,15 @@ func _bots(unit_name: String, count: int, dead: int, tough: int = 1) -> GameUnit
 
 func test_activation_rolls_the_missing_wounds_and_stamps_the_round() -> void:
 	var u := _bots("Bots", 4, 2)
-	await _main._solo_try_reanimation(u)
+	await _main.begin_activation(u)
 	assert_int(int(u.unit_properties.get("reanimated_round", -1))) \
 		.override_failure_message("the activation trigger must burn its once-per-round stamp") \
 		.is_equal(_main.opr_army_manager.current_round)
 	assert_str(_log_text()) \
 		.override_failure_message("every applied rule needs its battle-log line:\n%s" % _log_text()) \
-		.contains("Reanimation: Bots rolls 2 dice (5+)")
+		.contains("Reanimation: Bots rolls 2 dice (5)")
 	# ROT-Fall (1): a second door in the SAME round must not roll again — the stamp is the guard.
-	await _main._solo_try_reanimation(u)
+	await _main.begin_activation(u)
 	assert_int(_count("Reanimation: Bots rolls")) \
 		.override_failure_message("only the FIRST activation door may roll") \
 		.is_equal(1)
@@ -98,45 +98,15 @@ func test_activation_rolls_the_missing_wounds_and_stamps_the_round() -> void:
 	var m0 := u.models[3] as ModelInstance
 	m0.wounds_current = 0
 	m0.is_alive = false
-	await _main._solo_try_reanimation(u)
+	await _main.begin_activation(u)
 	assert_int(_count("Reanimation: Bots rolls")).is_greater(1)
-
-
-func test_successes_bring_models_back_in_coherency_and_log_the_line() -> void:
-	var u := _bots("Bots", 4, 2)
-	await _main._solo_resolve_reanimation(u, 2, 5, 2)
-	assert_int(u.get_alive_count()) \
-		.override_failure_message("two successes must return both casualties") \
-		.is_equal(4)
-	for i in 4:
-		assert_bool((u.models[i] as ModelInstance).is_alive).is_true()
-	# Wound currency: a returned model stands up with exactly the ONE wound its success bought.
-	assert_int((u.models[3] as ModelInstance).wounds_current).is_equal(1)
-	assert_str(_log_text()).contains("2 model(s), 0 wound(s) restored")
-	# Coherency: every returned model touches a survivor (1" base edge to base edge).
-	var result := CoherencyChecker.check_unit_coherency(u)
-	assert_bool(result.valid) \
-		.override_failure_message("restored models must stand in coherency with the unit") \
-		.is_true()
-
-
-func test_living_wounds_are_topped_up_before_the_dead_come_back() -> void:
-	var u := _bots("Elites", 3, 1, 3)
-	(u.models[0] as ModelInstance).wounds_current = 1   # 2 wounds missing on a living Tough(3)
-	assert_int(SoloController.reanimation_pool(u)).is_equal(2 + 3)
-	await _main._solo_resolve_reanimation(u, 5, 5, 2)
-	assert_int((u.models[0] as ModelInstance).wounds_current) \
-		.override_failure_message("living wounded are filled first (v1 automatic allocation)") \
-		.is_equal(3)
-	assert_bool((u.models[2] as ModelInstance).is_alive).is_false()
-	assert_str(_log_text()).contains("0 model(s), 2 wound(s) restored")
 
 
 func test_a_shaken_unit_does_not_reanimate_and_says_so() -> void:
 	# ROT-Fall (3): the Shaken activation stays idle (GF v3.5.1 p.10) — that includes this trigger.
 	var u := _bots("Shaky", 4, 2)
 	u.is_shaken = true
-	await _main._solo_try_reanimation(u)
+	await _main.begin_activation(u)
 	assert_int(u.get_alive_count()).is_equal(2)
 	assert_str(_log_text()).contains("Reanimation: Shaky does not reanimate — Shaken (activation stays idle)")
 	assert_int(_count("Reanimation: Shaky rolls")) \
@@ -153,7 +123,7 @@ func test_the_aura_ends_with_its_carrier_and_a_prefix_lookalike_never_fires() ->
 	hero.unit_properties["aura_granted"] = ["Reanimation"]
 	hero.unit_properties["faction_folder"] = "robot_legions"
 	host.unit_properties["attached_heroes"] = [hero]
-	await _main._solo_try_reanimation(host)
+	await _main.begin_activation(host)
 	assert_int(_count("Reanimation: Legion rolls")) \
 		.override_failure_message("a living Re-Animator projects the rule over his unit") \
 		.is_equal(1)
@@ -163,43 +133,20 @@ func test_the_aura_ends_with_its_carrier_and_a_prefix_lookalike_never_fires() ->
 	(hero.models[0] as ModelInstance).wounds_current = 0
 	assert_bool(hero.has_special_rule("Reanimation")).is_true()   # fixture check: the prefix trap
 	_main.opr_army_manager.current_round += 1
-	await _main._solo_try_reanimation(host)
+	await _main.begin_activation(host)
 	assert_int(_count("Reanimation: Legion rolls")) \
 		.override_failure_message("an aura-granted rule must not outlive its carrier") \
 		.is_equal(1)
 	assert_str(_log_text()).contains("Reanimation Aura ends — ReAnimator has fallen; Legion loses Reanimation")
 	# The notice is a once-per-unit line, not a per-activation nag.
 	_main.opr_army_manager.current_round += 1
-	await _main._solo_try_reanimation(host)
+	await _main.begin_activation(host)
 	assert_int(_count("Reanimation Aura ends")).is_equal(1)
-
-
-func test_a_success_with_nowhere_legal_to_stand_expires_with_its_line() -> void:
-	# ROT-Fall (4): "new models may only be restored if they can be placed in coherency with
-	# non-restored models" — a casualty whose whole 1" neighbourhood is occupied stays down.
-	var u := _bots("Boxed", 2, 1)
-	# The casualty fell exactly onto its surviving comrade, and every ring position the placer would
-	# try is taken by other bases: nowhere legal is left.
-	(u.models[1] as ModelInstance).node.global_position = (u.models[0] as ModelInstance).node.global_position
-	var anchor: Vector3 = (u.models[0] as ModelInstance).node.global_position
-	var wall_spots: Array = []
-	for ring in 2:
-		var dist: float = 0.034 + float(ring) * (INCH * 0.5)
-		for k in 16:
-			var ang: float = TAU * float(k) / 16.0
-			wall_spots.append(Vector3(anchor.x + cos(ang) * dist, anchor.y, anchor.z + sin(ang) * dist))
-	_reg(E2EBoot.make_unit(_main, 1, "Wall", wall_spots))
-	await _main._solo_resolve_reanimation(u, 1, 5, 1)
-	assert_bool((u.models[1] as ModelInstance).is_alive) \
-		.override_failure_message("no coherent spot → the model stays down") \
-		.is_false()
-	assert_str(_log_text()).contains(
-		"Reanimation: 1 successes but only 0 models placeable — coherency to non-restored models missing")
 
 
 func test_a_full_strength_unit_rolls_nothing_at_all() -> void:
 	var u := _bots("Intact", 3, 0)
-	await _main._solo_try_reanimation(u)
+	await _main.begin_activation(u)
 	assert_int(_count("Reanimation: Intact")) \
 		.override_failure_message("no shortfall = no dice and no log noise") \
 		.is_equal(0)

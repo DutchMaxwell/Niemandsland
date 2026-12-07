@@ -9,7 +9,7 @@ extends "res://scripts/network_manager.gd"
 ## set of status queries a test needs to drive from BOTH roles (host / guest, online / solo)
 ## without a real socket pair. Everything else — build_unit_created_payload, may_create_units_for_slot,
 ## sync_unit_created's idempotency and restore-lock waiting — is inherited unmodified and runs for
-## real. Mirrors test/e2e/e2e_mp_reanimation_position_test.gd's FakeNet, one layer further down the
+## real. Mirrors the FakeNet of the retired table Reanimation position test, one layer further down the
 ## stack (that one intercepts main's calls to NetworkManager; this one intercepts NetworkManager's
 ## own send).
 

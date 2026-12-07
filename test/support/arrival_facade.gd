@@ -28,4 +28,4 @@ static func reinforcement_pick_spots(main: Node, original: GameUnit, radii: Arra
 
 
 static func try_reanimation(main: Node, unit: GameUnit) -> void:
-	await main._solo_try_reanimation(unit)
+	await main.begin_activation(unit)
