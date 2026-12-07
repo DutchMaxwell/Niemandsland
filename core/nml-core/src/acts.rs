@@ -922,7 +922,13 @@ pub const EPOCH_113_ZONE_LAYOUT: u32 = 113;
 pub const EPOCH_114_ARRIVAL_LAYOUT: u32 = 114;
 /// The skirmish aura grants, frozen in the EPOCH 114 BATCH (`EPOCH_114_ARRIVAL_LAYOUT`).
 pub const EPOCH_114_SKIRMISH_AURA_GRANTS: u32 = 114;
-pub const CURRENT_RULES_EPOCH: u32 = 114;
+/// EPOCH 115 (the placed charge, MELEE DOOR-2): `CURRENT_RULES_EPOCH` is bumped to 115 and the recorder mirror
+/// (`act_recorder.gd`) stamps 115 in the same change. Records stamped 114 or below replay byte-exact.
+/// - A CHARGE transcript's `placed` entry (the player's drag) is the charge landing: the core makes no charge move of its
+///   own and refuses a placement with no model in base contact (`sim::resolve_with`, `activation::step_activation`).
+///   Below the epoch the placement is ignored and the core's own charge move stands (ff golden `g7_melee`, epoch 104).
+pub const EPOCH_115_PLACED_CHARGE: u32 = 115;
+pub const CURRENT_RULES_EPOCH: u32 = 115;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2320,7 +2326,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 114, "the live epoch is EPOCH_114_ARRIVAL_LAYOUT");
+        assert_eq!(CURRENT_RULES_EPOCH, 115, "the live epoch is EPOCH_115_PLACED_CHARGE");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2330,11 +2336,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":114}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":115}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 114"
+            "a fresh play_game() now stamps the bumped epoch, 115"
         );
     }
 

@@ -12519,10 +12519,11 @@ fn resolve_with(
     // Rules 3.6 Aircraft (`EPOCH_73_V36`): the straight run replaces the band move, no planner/spacing/Dangerous test (:3080).
     let mut flew = false;
     // One-core P3: a supplied tray may carry the player's own per-model end positions for an
-    // ADVANCE, RUSH or CHARGE; they replace every move arm below. Seeded trays never carry one (inert).
+    // ADVANCE or RUSH, and from `EPOCH_115_PLACED_CHARGE` a CHARGE; they replace every move arm below. Seeded trays never
+    // carry one (inert); a placed CHARGE recorded below the epoch keeps the core's own charge move (ff golden g7_melee).
     let placed: Option<Vec<[f64; 3]>> = dice.as_ref().and_then(|d| d.0.placed().map(|p| p.to_vec()))
         .filter(|p| p.len() == next.positions[si].len() || p.len() == crate::activation::placed_chain_len(&next, si))
-        .filter(|_| matches!(kind, ADVANCE | RUSH | CHARGE));
+        .filter(|_| matches!(kind, ADVANCE | RUSH) || (kind == CHARGE && rule_on(seams.rules_epoch, crate::acts::EPOCH_115_PLACED_CHARGE)));
     if placed.is_none() && matches!(kind, ADVANCE | RUSH) && next.aircraft[si] && rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) {
         if let Some(d) = if let Cover::Board(t) = cover { aircraft_delta(statics, &next, si, t, seams.shelf_sight, seams.rules_epoch) } else { None } {
             let chain = std::iter::once(si).chain(next.attached[si].iter().copied().filter(|_| seams.hero_attach));

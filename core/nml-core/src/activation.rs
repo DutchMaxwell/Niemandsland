@@ -891,7 +891,9 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
             Check::Refused { reason } => return ActStep::Refused { index: pi, reason },
             Check::Ok { lines } => moved = lines,
         }
-        if kind == CHARGE {
+        // From `EPOCH_115_PLACED_CHARGE` the placed CHARGE is the landing (sim.rs), so it must reach base contact; below it
+        // the core makes its own charge move and the placement is not checked for contact (recorded replays unchanged).
+        if kind == CHARGE && rule_on(seams.rules_epoch, crate::acts::EPOCH_115_PLACED_CHARGE) {
             if let Some(tid) = charge.as_deref().and_then(|k| state.roster.index.get(k).copied()) {
                 let mut trial = state.clone();
                 let host_n = trial.positions[si].len();

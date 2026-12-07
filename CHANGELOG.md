@@ -7,6 +7,9 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
 ## [Unreleased]
 
 ### Changed — rules corrections
+- **Rules epoch 115 is live: a charge lands where the player dropped it.** The rules core takes the player's own charge
+  placement as the landing and refuses one with no model in base contact. Games recorded before epoch 115 replay
+  unchanged (their placement is ignored and the core's own charge move stands).
 - **Rules epoch 114 is live: arriving units keep their checked formation, and four rules reach the rules core.** A unit
   arriving from reserve (Ambush, a reinforcement copy, a Spawn) now stands on the formation its arrival spot was checked
   with, as deployed units do since epoch 113. In Grimdark Future: Firefight and AoF: Skirmish, Ravage Aura (Wormhole and

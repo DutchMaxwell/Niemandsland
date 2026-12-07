@@ -1,7 +1,7 @@
 //! Human charge door tests: placed CHARGE, 7 melee `wound_alloc` phases (incl. joined heroes and shared
 //! pool + Deadly picks), melee `takedown_model`, and `post_melee:<unit>` free-answer consolidation / pull-back.
 use super::*;
-use crate::acts::CURRENT_RULES_EPOCH;
+use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_114_ARRIVAL_LAYOUT, EPOCH_115_PLACED_CHARGE};
 use crate::state::{Kit, Profiles, Roster};
 use crate::terrain::{CellParams, PlainTerrain};
 use crate::unit::{Ctx, ShootProfile};
@@ -97,11 +97,23 @@ fn drive_charge(
     statics: &[UnitStatic],
     st: &State,
     terrain: &Terrain,
+    t: Vec<Input>,
+    face_fn: impl Fn(&str, usize) -> Vec<u8>,
+) -> ActStep {
+    drive_charge_at(melee_seams(), statics, st, terrain, t, face_fn)
+}
+
+/// `drive_charge` at the given seams (an epoch leg).
+fn drive_charge_at(
+    seams: Seams,
+    statics: &[UnitStatic],
+    st: &State,
+    terrain: &Terrain,
     mut t: Vec<Input>,
     face_fn: impl Fn(&str, usize) -> Vec<u8>,
 ) -> ActStep {
     for _ in 0..48 {
-        match step_activation(statics, st, "a", terrain, melee_seams(), &t, true) {
+        match step_activation(statics, st, "a", terrain, seams, &t, true) {
             ActStep::NeedRoll { faces, kind, .. } => t.push(Faces(face_fn(kind, faces))),
             other => return other,
         }
@@ -143,6 +155,37 @@ fn r6_placed_charge_lands_where_placed_and_no_placement_is_unchanged() {
     // Without Placed, existing AI charge_move still runs and lands identically to a seeded charge.
     let no_placed = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b")], hit_fail_pass);
     assert!(matches!(no_placed, ActStep::Done { state, .. } if state.alive[2] == 0));
+}
+
+/// ADR 0002 legs of `EPOCH_115_PLACED_CHARGE`: below it a recorded placed CHARGE replays as before (the placement is
+/// ignored, the core's own charge move lands, a short placement is not refused); from it the placement is the landing.
+#[test]
+fn placed_charge_is_the_landing_only_from_epoch_115_placed_charge() {
+    let terrain = flat_board();
+    let (mut st, statics) = melee_line(8.0, 1, 1, vec![blade(2, 1)], 1, 1, vec![]);
+    for spare in [1, 3] {
+        // No spare to consolidate toward: the end position is the charge landing.
+        st.alive[spare] = 0;
+        st.positions[spare].clear();
+        st.wounds[spare].clear();
+    }
+    let old = Seams { rules_epoch: EPOCH_114_ARRIVAL_LAYOUT, ..melee_seams() };
+    let new = Seams { rules_epoch: EPOCH_115_PLACED_CHARGE, ..melee_seams() };
+    let spot = |x: f64, z: f64| vec![Begin, Placed { at: vec![[x * IN2M, 0.0, z * IN2M]], trails: vec![] }, charge_intent("b")];
+    let end = |s: ActStep| match s {
+        ActStep::Done { state, lines, .. } => (state.positions[0].clone(), lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>()),
+        other => panic!("the charge must resolve Done, got {other:?}"),
+    };
+    let unplaced = end(drive_charge_at(old, &statics, &st, &terrain, vec![Begin, charge_intent("b")], hit_fail_pass));
+    let old_placed = end(drive_charge_at(old, &statics, &st, &terrain, spot(7.0, 0.3), hit_fail_pass));
+    assert_eq!(old_placed, unplaced, "below the epoch the placement is ignored: byte-identical to the core's own charge");
+    assert!(matches!(drive_charge_at(old, &statics, &st, &terrain, spot(5.0, 0.0), hit_fail_pass), ActStep::Done { .. }),
+        "below the epoch a short placement is not refused");
+    let new_placed = end(drive_charge_at(new, &statics, &st, &terrain, spot(7.0, 0.3), hit_fail_pass));
+    assert!((new_placed.0[0][2] - 0.3 * IN2M).abs() < 1e-4, "from the epoch the model lands where placed: {:?}", new_placed.0);
+    assert_ne!(new_placed, unplaced, "from the epoch the placement moves the landing");
+    assert!(matches!(drive_charge_at(new, &statics, &st, &terrain, spot(5.0, 0.0), hit_fail_pass), ActStep::Refused { index: 1, .. }),
+        "from the epoch a short placement is refused");
 }
 
 #[test]
