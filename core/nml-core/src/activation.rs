@@ -48,7 +48,10 @@ pub enum Input {
     /// not resolve it again: `start` = the activation-start triggers (Reanimation, Surprise Attack), `dangerous` = the move's
     /// Dangerous terrain test, `beats` = the pre-attack phase. Only directly after `Begin`. `surprise` = the Surprise Attack burst
     /// alone (the start's other trigger): the seams read an absent key as `start`, so an old transcript reads as it always did.
-    Paid { start: bool, dangerous: bool, beats: bool, surprise: bool },
+    /// `pre_melee` = the wounds that table part dealt [the activating unit, its charge target] before the capture (its Dangerous
+    /// test, casts, beats): the board holds the losses, the melee result (rules 3.6) adds them to the core's own pre-melee tally.
+    /// [0, 0] = none.
+    Paid { start: bool, dangerous: bool, beats: bool, surprise: bool, pre_melee: [i64; 2] },
     /// The activation start alone, only directly after `Begin` and followed only by `Faces` and `Choice`: the core resolves
     /// Reanimation on the fed faces and stops (`step_activation`). Surprise Attack and the start's latch clears ride the action.
     Start,
@@ -720,10 +723,10 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
     // D-PAR3 14a/14b: `order_check` keeps a `Paid` at index 1; the start and the beats ride the tray, the Dangerous test the seams.
     // `Input::Casts`: the table paid the start (including Surprise Attack) and the Dangerous test; the tray stops after the cast slot, before the beats.
     let casts_alone = t.get(1) == Some(&Input::Casts);
-    let (paid_start, paid_dangerous, paid_beats, paid_surprise) = match t.get(1) {
-        Some(Input::Paid { start, dangerous, beats, surprise }) => (*start, *dangerous, *beats, *surprise),
-        Some(Input::Casts) => (true, true, false, true),
-        _ => (false, false, false, false),
+    let (paid_start, paid_dangerous, paid_beats, paid_surprise, paid_pre_melee) = match t.get(1) {
+        Some(Input::Paid { start, dangerous, beats, surprise, pre_melee }) => (*start, *dangerous, *beats, *surprise, *pre_melee),
+        Some(Input::Casts) => (true, true, false, true, [0, 0]),
+        _ => (false, false, false, false, [0, 0]),
     };
     let casts: Vec<CastInput> = t.iter().filter_map(|x| if let Input::Cast(c) = x { Some(c.clone()) } else { None }).collect();
     if paid_beats && !casts.is_empty() {
@@ -879,7 +882,7 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
             if let Some((p, trails)) = placed.clone() {
                 tray.place(p, trails);
             }
-            tray.pay(paid_start, paid_beats, paid_surprise);
+            tray.pay(paid_start, paid_beats, paid_surprise, paid_pre_melee);
             tray.stop_after_casts(casts_alone);
             tray.hold_step(no_step);
             for (_, id, answer) in &wound {
@@ -1806,7 +1809,7 @@ mod tests {
         let (st, mut statics) = mixed_line();
         statics[0].surprise_attack = Some(crate::unit::SurpriseAttackSpec { dice: 4, range_in: 60.0, trigger: 2, ap: 1, needs_los: false });
         let burst = |choice: Option<&str>| {
-            let mut t = vec![Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: false }, intent(HOLD, None)];
+            let mut t = vec![Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: false, pre_melee: [0, 0] }, intent(HOLD, None)];
             t.extend(choice.map(|o| Input::Choice { id: ID.into(), option: o.into() }));
             loop {
                 match step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) {
@@ -4677,8 +4680,8 @@ mod tests {
         refused(&[Input::Casts], 0, "the activation was not started");
         refused(&[Begin, intent(HOLD, None), Input::Casts], 2, "the activation's casts alone are asked right after the start");
         refused(&[Begin, Input::Casts, Input::Casts], 2, "the activation's casts alone are asked right after the start");
-        refused(&[Begin, Input::Paid { start: true, dangerous: true, beats: false, surprise: true }, Input::Casts], 2, "the activation's casts alone are asked right after the start");
-        refused(&[Begin, Input::Casts, Input::Paid { start: true, dangerous: true, beats: false, surprise: true }], 2, "what the table paid is said right after the start");
+        refused(&[Begin, Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0] }, Input::Casts], 2, "the activation's casts alone are asked right after the start");
+        refused(&[Begin, Input::Casts, Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0] }], 2, "what the table paid is said right after the start");
         refused(&[Begin, Input::Casts, intent(HOLD, None)], 2, only);
         refused(&[Begin, Input::Casts, placed(vec![])], 2, only);
         refused(&[Begin, Input::Casts, Cancel], 2, only);

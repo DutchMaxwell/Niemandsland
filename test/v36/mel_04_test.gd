@@ -88,9 +88,10 @@ func _charge(epoch: int, brace: bool, fatigued: bool, hero: bool = false, models
 	defender.is_shaken = shaken
 	if hero:
 		var hero_unit := _unit(1, "Hero", 1.0, 1, ["Brace(1)"], [], 4, 9)
+		E2EBoot.place_unit_at(hero_unit, Vector3(1.0 * INCH, 0.0, 0.06))   # beside the host's models, not on one: a real board
 		defender.unit_properties["attached_heroes"] = [hero_unit]
 	_main.seed_tray_rng(7)
-	await _main._run_ai_melee({"unit": charger, "target": defender, "charge_from_in": 1.0})
+	await SoloHarness.ai_charge(_main, charger, {"unit": charger, "target": defender, "charge_from_in": 1.0})
 
 
 func test_brace_takes_one_impact_die_at_epoch_73(timeout := 90000) -> void:
@@ -134,7 +135,7 @@ func test_fatigued_brace_has_no_effect_at_epoch_73(timeout := 90000) -> void:
 
 func test_a_joined_heros_brace_counts_at_epoch_73(timeout := 90000) -> void:
 	await _charge(AiActRecorder.EPOCH_73_V36, false, false, true)
-	assert_int(_impact_dice()).is_equal(2)
+	assert_int(_impact_dice()).override_failure_message("\n".join(_main.battle_log.entries().map(func(e: Dictionary) -> String: return str(e["text"])))).is_equal(2)
 	await E2EBoot.settle(get_tree())
 
 

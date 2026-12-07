@@ -35,13 +35,13 @@ beats scripts/main.gd:_solo_apply_reckless_piercing 31 2
 beats scripts/main.gd:_solo_apply_storm_attack 108 4
 beats scripts/main.gd:_solo_apply_strafing 76 3
 beats scripts/main.gd:_solo_apply_surprise_attack 57 3
-beats scripts/main.gd:_solo_apply_teleport 40 1
+beats scripts/main.gd:_solo_apply_teleport 41 1
 beats scripts/main.gd:_solo_apply_utility_buffs 154 5
 beats scripts/main.gd:_solo_human_strafing 26 1
 beats scripts/main.gd:_solo_resolve_spot 17 1
 beats scripts/main.gd:_solo_try_precision_spot 50 2
 beats scripts/main.gd:solo_begin_spot 48 1
-beats TOTAL 1059 42
+beats TOTAL 1060 42
 cast scripts/main.gd:_solo_resolve_ai_casts 20 2
 cast scripts/main.gd:_solo_resolve_one_cast 128 2
 cast scripts/main.gd:_solo_resolve_spell_damage 122 1
@@ -49,7 +49,7 @@ cast TOTAL 270 5
 dangerous_morale scripts/main.gd:_run_ai_dangerous 24 7
 dangerous_morale scripts/main.gd:_solo_shooting_morale 43 6
 dangerous_morale TOTAL 67 13
-hit_save_shared scripts/main.gd:_solo_apply_vs_marks 56 2
+hit_save_shared scripts/main.gd:_solo_apply_vs_marks 56 1
 hit_save_shared scripts/main.gd:_solo_hazardous_self_wounds 28 1
 hit_save_shared scripts/main.gd:_solo_hits 141 2
 hit_save_shared scripts/main.gd:_solo_land_deadly_wounds 79 3
@@ -58,21 +58,20 @@ hit_save_shared scripts/main.gd:_solo_land_wounds 18 17
 hit_save_shared scripts/main.gd:_solo_resolve_saves 122 8
 hit_save_shared scripts/main.gd:_solo_save_batch 237 7
 hit_save_shared scripts/main.gd:_solo_takedown_pick 34 1
-hit_save_shared TOTAL 750 43
+hit_save_shared TOTAL 750 42
 human_cast scripts/main.gd:_run_human_cast 96 2
 human_cast scripts/main.gd:_solo_prompt_interference 44 5
 human_cast scripts/main.gd:_solo_remote_interference 37 2
 human_cast TOTAL 177 9
 human_shoot TOTAL 0 0
-melee_charge scripts/main.gd:_run_ai_melee 199 1
 melee_charge scripts/main.gd:_run_human_melee 106 1
-melee_charge scripts/main.gd:_solo_charge_impact 82 4
-melee_charge scripts/main.gd:_solo_consolidate_melee 95 2
-melee_charge scripts/main.gd:_solo_log_melee_result 40 2
-melee_charge scripts/main.gd:_solo_melee_strike_phase 439 6
+melee_charge scripts/main.gd:_solo_charge_impact 82 2
+melee_charge scripts/main.gd:_solo_consolidate_melee 95 1
+melee_charge scripts/main.gd:_solo_log_melee_result 40 1
+melee_charge scripts/main.gd:_solo_melee_strike_phase 439 3
 melee_charge scripts/main.gd:_solo_parry_strike 28 1
-melee_charge scripts/main.gd:_solo_retreating_strike 35 2
-melee_charge TOTAL 1024 19
+melee_charge scripts/main.gd:_solo_retreating_strike 35 1
+melee_charge TOTAL 825 10
 move_executor TOTAL 0 0
 move_files scripts/solo/ai_clone.gd 328 5
 move_files scripts/solo/ai_mission_eval.gd 831 9
@@ -134,16 +133,16 @@ owner dangerous_morale transport_spill 1 H-41
 owner dangerous_morale TOTAL 13 -
 owner hit_save_shared breath 2 H-38
 owner hit_save_shared deathstrike 2 P4.D-49/H-35
-owner hit_save_shared melee 20 P4.D-49/E-32
+owner hit_save_shared melee 19 P4.D-49/E-32
 owner hit_save_shared melee_exception 1 H-39
 owner hit_save_shared other_rule_hits 6 H-38
 owner hit_save_shared self_destruct 2 P4.D-49/H-35
 owner hit_save_shared spells 5 H-45
 owner hit_save_shared table_internal 3 H-46
 owner hit_save_shared trap 2 H-42
-owner hit_save_shared TOTAL 43 -
+owner hit_save_shared TOTAL 42 -
 owner move_research move_research_arms 12 one-core-move/4.1
 owner move_research TOTAL 12 -
 owner move_tree move_tree_decision 12 one-core-move/4.6
 owner move_tree TOTAL 12 -
-TABLE LINES LEFT: 14241
+TABLE LINES LEFT: 14043

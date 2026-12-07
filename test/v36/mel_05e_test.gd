@@ -119,7 +119,7 @@ func test_the_ai_does_not_counter_a_defender_that_cannot_strike_back_at_epoch_73
 	_main.solo_controller.mark_limited_used(defender,
 		AiShooting.melee_profiles((defender.source_data as OPRApiClient.OPRUnit).weapons)[0])
 	_main.seed_tray_rng(7)
-	await _main._run_ai_melee({"unit": charger, "target": defender, "charge_from_in": 1.0})
+	await SoloHarness.ai_charge(_main, charger, {"unit": charger, "target": defender, "charge_from_in": 1.0})
 	var text := ""
 	for e in _main.battle_log.entries():
 		text += str((e as Dictionary)["text"]) + "\n"

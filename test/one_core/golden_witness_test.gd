@@ -49,6 +49,8 @@ func after_test() -> void:
 
 func test_v2_keys_are_compared_and_a_v1_fixture_ignores_them() -> void:
 	var got: Dictionary = await Harness.capture(_main, Harness.MELEE_FAMILY)   # the AI volley family has no runner left
+	for c in got["cases"]:
+		(c as Dictionary).erase("door")   # the strict compare's own mechanics (a door case is read by D-PAR1)
 	var want: Dictionary = got.duplicate(true)
 	want["schema"] = Harness.SCHEMA
 	assert_array(Harness.compare(want, got)).override_failure_message(
@@ -85,27 +87,37 @@ func test_an_unknown_runner_is_an_error_case_not_a_crash() -> void:
 	assert_str(str(rec.get("error", ""))).contains("unknown runner")
 
 
-func test_the_melee_fixture_matches_the_old_table_path() -> void:
+## M1 (one-core-melee): the melee grid runs through the AI charge door (the table's `_run_ai_melee` it was captured from is gone) and
+## matches the frozen table record by D-PAR1: the dice, survivors, wounds and Shaken, and every rule name a fixture line says.
+func test_the_melee_door_matches_the_frozen_table_record() -> void:
 	var path := Harness.fixture_path(Harness.MELEE_FAMILY)
 	var want := Harness.load_fixture(path)
 	assert_bool(want.is_empty()).override_failure_message(
 		"fixture missing: %s — capture it with --family melee" % path).is_false()
 	var got: Dictionary = await Harness.capture(_main, Harness.MELEE_FAMILY)
+	assert_bool((got["cases"] as Array).all(func(c: Dictionary) -> bool: return bool(c.get("door", false)))).is_true()
 	var problems := Harness.compare(want, got)
 	assert_array(problems).override_failure_message(
-		"the old table path no longer matches its melee golden witness (%s):\n%s" % [
+		"the door differs from the melee golden witness by D-PAR1 (%s):\n%s" % [
 			Harness.describe_provenance(want, got), "\n".join(problems)]).is_empty()
 
 
-func test_a_planted_melee_fixture_line_is_reported() -> void:
+## The D-PAR1 witness can fail: a planted dice difference (the record's tray RNG) and a planted rule name the door never says are each
+## reported once; a reworded fixture line is not (wording is free).
+func test_planted_melee_faults_are_reported_by_dpar1() -> void:
 	var want := Harness.load_fixture(Harness.fixture_path(Harness.MELEE_FAMILY))
 	assert_bool(want.is_empty()).override_failure_message("melee fixture missing").is_false()
 	var got: Dictionary = await Harness.capture(_main, Harness.MELEE_FAMILY)
-	want["cases"][0]["lines"][0] = "%s (planted)" % str(want["cases"][0]["lines"][0])
-	var problems := Harness.compare(want, got)
-	assert_int(problems.size()).override_failure_message(
-		"a changed melee fixture line went unnoticed — the witness cannot fail").is_equal(1)
-	assert_str(str(problems[0])).contains("planted")
+	var base := Harness.compare(want, got).size()
+	want["cases"][0]["lines"][0] = "%s (reworded)" % str(want["cases"][0]["lines"][0])
+	assert_int(Harness.compare(want, got).size()).override_failure_message("wording is free under D-PAR1").is_equal(base)
+	want["cases"][0]["rng"] = "1"
+	var dice := Harness.compare(want, got)
+	assert_int(dice.size()).override_failure_message("a changed dice record went unnoticed").is_equal(base + 1)
+	assert_str("\n".join(dice)).contains("RULE-UNEQUAL dice")
+	(want["cases"][1]["lines"] as Array).append("COMBAT|Furious: planted")
+	var named := Harness.compare(want, got)
+	assert_str("\n".join(named)).override_failure_message("a fixture-only rule name went unnoticed").contains("LOG-MISSING Furious")
 
 func test_the_morale_fixture_matches_the_old_table_path() -> void:
 	var path := Harness.fixture_path(Harness.MORALE_FAMILY)
@@ -132,6 +144,7 @@ func test_a_planted_morale_fixture_line_is_reported() -> void:
 	assert_str(str(problems[0])).contains("planted")
 
 
+## The melee shapes: the table runners still in main.gd compare strictly; the AI charge case runs through the door and compares by D-PAR1.
 func test_the_melee_shapes_fixture_matches_the_old_table_path() -> void:
 	var want := Harness.load_fixture(Harness.fixture_path(Harness.MELEE_SHAPES_FAMILY))
 	assert_bool(want.is_empty()).override_failure_message(

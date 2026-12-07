@@ -79,7 +79,7 @@ func _charge(epoch: int, spent: bool) -> GameUnit:
 	if spent:
 		_main.solo_controller.mark_limited_used(defender, _melee_profile(defender))
 	_main.seed_tray_rng(7)
-	await _main._run_ai_melee({"unit": charger, "target": defender, "charge_from_in": 1.0})
+	await SoloHarness.ai_charge(_main, charger, {"unit": charger, "target": defender, "charge_from_in": 1.0})
 	await E2EBoot.settle(get_tree())
 	return defender
 
