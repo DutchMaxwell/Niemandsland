@@ -35,13 +35,13 @@ beats scripts/main.gd:_solo_apply_reckless_piercing 31 2
 beats scripts/main.gd:_solo_apply_storm_attack 108 4
 beats scripts/main.gd:_solo_apply_strafing 76 3
 beats scripts/main.gd:_solo_apply_surprise_attack 57 3
-beats scripts/main.gd:_solo_apply_teleport 41 1
-beats scripts/main.gd:_solo_apply_utility_buffs 154 5
+beats scripts/main.gd:_solo_apply_teleport 40 1
+beats scripts/main.gd:_solo_apply_utility_buffs 126 5
 beats scripts/main.gd:_solo_human_strafing 26 1
 beats scripts/main.gd:_solo_resolve_spot 17 1
 beats scripts/main.gd:_solo_try_precision_spot 50 2
 beats scripts/main.gd:solo_begin_spot 48 1
-beats TOTAL 1060 42
+beats TOTAL 1031 42
 cast scripts/main.gd:_solo_resolve_ai_casts 20 2
 cast scripts/main.gd:_solo_resolve_one_cast 128 2
 cast scripts/main.gd:_solo_resolve_spell_damage 122 1
@@ -173,4 +173,4 @@ owner move_executor move_executor_table 73 one-core-move/4.2
 owner move_executor TOTAL 73 -
 owner move_tree move_tree_decision 12 one-core-move/4.6
 owner move_tree TOTAL 12 -
-TABLE LINES LEFT: 12881
+TABLE LINES LEFT: 12852

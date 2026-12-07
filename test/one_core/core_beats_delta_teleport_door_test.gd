@@ -1,0 +1,283 @@
+extends GdUnitTestSuite
+## Red-first & parity door proof for pre-attack beat buff delta landing (`beat_buffs_left` -> `_land_beat_buffs`)
+## and AI intent Teleport / Ethereal destination (`intent.teleport` -> `teleport_beat` -> `_land_teleport`).
+##
+## 1) Utility Buff family (Courage Buff, Defense Buff, Precision Debuff, Speed Debuff):
+##    With `CoreActivation.beats_to_core = true` the AI body skips `_solo_apply_utility_buffs`; the core resolves
+##    the beat and returns the standing record in `delta.beat_buffs_left`, which `_land_beat_buffs` lands through
+##    the shared `_solo_utility_record` writer. The landed record signature (`CoreActivation.rec_sig`) equals the
+##    table beat's on the same seed. Default mode (`beats_to_core = false`) lands count difference 0 (no duplicate).
+##    RED on main: with the table beat skipped, nothing lands on the table.
+## 2) Teleport & Ethereal across 8 seeds:
+##    With `CoreActivation.beats_to_core = true`, the AI body plans `report["teleport_to"]` and skips
+##    `_solo_apply_teleport`; `ai_transcript` sends `intent["teleport"]`; the core moves the chain rigidly by the
+##    centroid delta, emits the rule line, and `land_delta` stamps `teleport_used_this_activation` /
+##    `teleport_activation` / `teleport_to` with the shared writer. End positions match the table run within 0.01",
+##    the reposition line matches exactly, and the post-activation `AiActRecorder` act line is byte-equal.
+##    RED on main: `intent.teleport` is unknown / ignored, so the unit never repositions.
+
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const Harness := preload("res://test/one_core/golden_witness_harness.gd")
+const ParityTable := preload("res://test/parity/parity_table.gd")
+const RosterSweep := preload("res://test/one_core/roster_sweep.gd")
+const DICE := "user://beats_delta_tp_dice"
+const IN2M := 0.0254
+const TP_SEEDS := 8
+
+const UTILITY_CASES := [
+	["Courage Buff", "gf", "blessed_sisters", 3, "Friend"],
+	["Defense Buff", "aof", "human_empire", 3, "Friend"],
+	["Precision Debuff", "gf", "alien_hives", 3, "Def"],
+	["Speed Debuff", "gf", "dwarf_guilds", 1, "Def"],
+]
+
+const TELEPORT_CASES := [
+	["Teleport", "gf", "daemons_of_change"],
+	["Ethereal", "aof", "ghostly_undead"],
+]
+
+var _runner: GdUnitSceneRunner
+var _main: Node
+var _root_before: Array
+
+
+func before_test() -> void:
+	CoreSlice.path_override = ""
+	CoreSlice.reset_cache()
+	CoreActivation.beats_to_core = false
+	E2EBoot.arm_harness_mode()
+	_root_before = E2EBoot.root_children(get_tree())
+	_runner = scene_runner(E2EBoot.MAIN_SCENE)
+	_main = _runner.scene()
+	await _runner.simulate_frames(4)
+	RosterSweep.arm(_main, ProjectSettings.globalize_path(DICE))
+	CoreActivation._env = 1
+	CoreActivation.ai_runs = 0
+	CoreActivation.ai_refusals = 0
+
+
+func after_test() -> void:
+	CoreActivation.beats_to_core = false
+	CoreActivation._env = 1
+	CoreSlice.path_override = ""
+	CoreSlice.reset_cache()
+	RosterSweep.disarm(_main)
+	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+	_main = null
+	_runner = null
+
+
+func _unit_sigs(gu: GameUnit) -> Array:
+	return SoloHarness.spell_mods_of(_main, gu).map(func(r: Variant) -> String: return CoreActivation.rec_sig(r as Dictionary))
+
+
+func _run_utility(rule: String, sys: String, faction: String, foe_models: int, seed_n: int, core_only: bool) -> Dictionary:
+	SoloHarness.clear_spell_mods(_main)
+	CoreActivation._env = 1
+	CoreActivation.beats_to_core = core_only
+	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": sys, "faction_folder": faction}
+	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 3, "x_in": -6.0, "rules": [rule]}, true),
+		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 3, "rules": []})
+	var fr := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Friend", "models": 5, "x_in": -9.0, "rules": []}, true),
+		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
+	var foe := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Def", "models": foe_models, "x_in": 8.0 if rule == "Speed Debuff" else 6.0, "rules": []}, true),
+		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": foe_models, "rules": []})
+	var units: Array = [att, fr, foe]
+	if rule == "Speed Debuff":
+		# Multi-model closer target takes the volley so Def (1 model, the sole legal 3.6 Speed Debuff pick) keeps its once Slow grant.
+		var decoy := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Decoy", "models": 3, "x_in": 4.0, "rules": []}, true),
+			{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 3, "rules": []})
+		units.append(decoy)
+	_main.solo_controller._peeked_unit = att
+	_main.seed_tray_rng(seed_n)
+	var runs_before := CoreActivation.ai_runs
+	var refusals_before := CoreActivation.ai_refusals
+	await SoloHarness.activate_one_ai(_main)
+	var out := {
+		"ran": CoreActivation.ai_runs - runs_before,
+		"refusals": CoreActivation.ai_refusals - refusals_before,
+		"sigs": {"Att": _unit_sigs(att), "Friend": _unit_sigs(fr), "Def": _unit_sigs(foe)},
+		"def_has_slow": foe.has_special_rule("Slow"),
+	}
+	Harness._free_units(_main, units)
+	SoloHarness.clear_spell_mods(_main)
+	_main.solo_controller._peeked_unit = null
+	CoreActivation.beats_to_core = false
+	await _main.get_tree().process_frame
+	return out
+
+
+func test_beat_buffs_left_lands_table_identical_records_for_utility_buff_family() -> void:
+	for row in UTILITY_CASES:
+		var rule := str(row[0])
+		var sys := str(row[1])
+		var faction := str(row[2])
+		var foe_models := int(row[3])
+		var holder := str(row[4])
+		for s in 4:
+			var table_run := await _run_utility(rule, sys, faction, foe_models, s, false)
+			var core_run := await _run_utility(rule, sys, faction, foe_models, s, true)
+			var tag := "%s seed %d" % [rule, s]
+			assert_int(int(table_run["ran"])).override_failure_message("%s: table-mode core did not run" % tag).is_equal(1)
+			assert_int(int(core_run["ran"])).override_failure_message("%s: beats_to_core core did not run" % tag).is_equal(1)
+			assert_int(int(core_run["refusals"])).override_failure_message("%s: beats_to_core core refused" % tag).is_equal(0)
+			var want_sigs: Array = (table_run["sigs"] as Dictionary)[holder]
+			var got_sigs: Array = (core_run["sigs"] as Dictionary)[holder]
+			assert_int(want_sigs.size()).override_failure_message("%s: default mode must place exactly 1 record (no double placement), got %s" % [tag, want_sigs]).is_equal(1)
+			assert_int(got_sigs.size()).override_failure_message("%s: beats_to_core must land 1 record on %s, got %s" % [tag, holder, got_sigs]).is_equal(1)
+			assert_array(got_sigs).override_failure_message("%s: landed record sig differs from table beat" % tag).is_equal(want_sigs)
+			if rule == "Speed Debuff":
+				assert_bool(bool(core_run["def_has_slow"])).override_failure_message("%s: Speed Debuff must grant Slow on Def" % tag).is_true()
+
+
+## Captures the acting unit's post-activation entry through `AiActRecorder`'s own serialization path (with normalized
+## unit keys so two independent scene setups with different random unit_ids produce byte-identical JSON).
+func _act_unit_snapshot(units: Array, target_name: String) -> String:
+	var id_map := {}
+	for u in units:
+		var gu := u as GameUnit
+		id_map[gu.unit_id] = gu.get_name()
+	var st: Dictionary = _main.solo_controller.capture_board()
+	var plain: Dictionary = BattleSim.state_to_plain(st, false)
+	AiActRecorder._stamp_gate_reads(st, plain)
+	for uid in plain.get("units", {}):
+		if str(id_map.get(uid, uid)) != target_name:
+			continue
+		var entry: Dictionary = (plain["units"][uid] as Dictionary).duplicate(true)
+		entry["attached"] = (entry.get("attached", []) as Array).map(func(k): return str(id_map.get(k, k)))
+		var at_to := str(entry.get("attached_to", ""))
+		entry["attached_to"] = str(id_map.get(at_to, at_to)) if not at_to.is_empty() else ""
+		# `core_run` (_env=1) also resolves the volley and lands `act_moved_round`, whereas `table_run` (_env=0) holds it.
+		(entry.get("ledger", {}) as Dictionary).erase("act_moved_round")
+		return JSON.stringify(entry, "", true, true)
+	return ""
+
+
+func _run_teleport(rule: String, sys: String, faction: String, seed_n: int, core_only: bool) -> Dictionary:
+	CoreActivation._env = 1 if core_only else 0
+	CoreActivation.beats_to_core = core_only
+	var prev_terrain: Callable = _main.solo_controller.terrain_type_at
+	# Cover band at [-6", 0"] sits 2" past Att's 6" Advance from -14" (max x = -8"), so both Teleport (+3" -> -5") and
+	# Ethereal (+6" -> -2") gain +4.0 cover/exposure EV (>> 0.5 margin) while staying well inside 24" Rifle range of Def (+12").
+	_main.solo_controller.terrain_type_at = func(p: Vector3) -> int:
+		return TerrainRules.TerrainType.RUINS if (p.x >= -6.0 * IN2M and p.x <= 0.0) else TerrainRules.TerrainType.NONE
+	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": sys, "faction_folder": faction}
+	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 5, "x_in": -14.0, "rules": [rule]}, true),
+		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
+	var foe := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Def", "models": 5, "x_in": 12.0, "rules": []}, true),
+		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
+	var units: Array = [att, foe]
+	_main.solo_controller._peeked_unit = att
+	_main.seed_tray_rng(seed_n)
+	var runs_before := CoreActivation.ai_runs
+	var refusals_before := CoreActivation.ai_refusals
+	var lines: Array = []
+	var tap: Callable = Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	await SoloHarness.activate_one_ai(_main)
+	_main.battle_log.entry_added.disconnect(tap)
+	var pos: Array = att.get_alive_models().map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
+	var tp_lines: Array = lines.filter(func(l: String) -> bool: return l.contains("repositions within"))
+	var act_line := _act_unit_snapshot(units, "Att")
+	var out := {
+		"ran": CoreActivation.ai_runs - runs_before,
+		"refusals": CoreActivation.ai_refusals - refusals_before,
+		"positions": pos,
+		"tp_lines": tp_lines,
+		"used": bool(att.unit_properties.get("teleport_used_this_activation", false)),
+		"activation": int(att.unit_properties.get("teleport_activation", -1)),
+		"expected_serial": AiActRecorder.activation_serial,
+		"to": att.unit_properties.get("teleport_to", Vector2.INF),
+		"act_line": act_line,
+	}
+	_main.solo_controller.terrain_type_at = prev_terrain
+	Harness._free_units(_main, units)
+	_main.solo_controller._peeked_unit = null
+	CoreActivation.beats_to_core = false
+	CoreActivation._env = 1
+	await _main.get_tree().process_frame
+	return out
+
+
+func test_teleport_and_ethereal_through_core_intent_match_table_positions_line_and_act_record() -> void:
+	for row in TELEPORT_CASES:
+		var rule := str(row[0])
+		var sys := str(row[1])
+		var faction := str(row[2])
+		for s in TP_SEEDS:
+			var table_run := await _run_teleport(rule, sys, faction, s, false)
+			var core_run := await _run_teleport(rule, sys, faction, s, true)
+			var tag := "%s seed %d" % [rule, s]
+			assert_bool(bool(table_run["used"])).override_failure_message("%s: table fixture did not trigger %s" % [tag, rule]).is_true()
+			assert_int(int(table_run["activation"])).override_failure_message("%s: table teleport_activation mismatch" % tag).is_equal(int(table_run["expected_serial"]))
+			assert_int(int(core_run["ran"])).override_failure_message("%s: core did not run" % tag).is_equal(1)
+			assert_int(int(core_run["refusals"])).override_failure_message("%s: core refused" % tag).is_equal(0)
+			assert_bool(bool(core_run["used"])).override_failure_message("%s: core landing did not stamp teleport_used_this_activation" % tag).is_true()
+			assert_int(int(core_run["activation"])).override_failure_message("%s: core teleport_activation mismatch" % tag).is_equal(int(core_run["expected_serial"]))
+			var t_pos: Array = table_run["positions"]
+			var c_pos: Array = core_run["positions"]
+			assert_int(c_pos.size()).is_equal(t_pos.size())
+			for i in t_pos.size():
+				var gap_in: float = Vector2((t_pos[i] as Vector3).x, (t_pos[i] as Vector3).z).distance_to(
+					Vector2((c_pos[i] as Vector3).x, (c_pos[i] as Vector3).z)) / IN2M
+				assert_float(gap_in).override_failure_message("%s model %d: end pos differs by %.4f in" % [tag, i, gap_in]).is_less_equal(0.01)
+			assert_int((core_run["tp_lines"] as Array).size()).override_failure_message("%s: expected 1 reposition line" % tag).is_equal(1)
+			assert_array(core_run["tp_lines"]).override_failure_message("%s: reposition battle-log line differs" % tag).is_equal(table_run["tp_lines"])
+			assert_str(str(core_run["act_line"])).override_failure_message("%s: AiActRecorder act snapshot differs" % tag).is_equal(str(table_run["act_line"]))
+
+
+func test_malformed_intent_teleport_is_refused() -> void:
+	# Direct binding check: malformed or non-finite `intent.teleport` is refused rather than silently dropped.
+	var side := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.2, "game_system": "gf", "faction_folder": "daemons_of_change"}
+	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 1, "x_in": -6.0, "rules": ["Teleport"]}, true),
+		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []})
+	var foe := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Def", "models": 1, "x_in": 6.0, "rules": []}, true),
+		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []})
+	var h: int = CoreActivation.capture(_main, true, att)
+	var core: Object = _main.solo_controller._core_node_ready()
+	for bad_val in ["invalid", [0.5], Vector2(NAN, 0.0)]:
+		var bad: Dictionary = core.step_activation(h, att.unit_id, [{"t": "begin"}, {"t": "intent", "kind": 1, "teleport": bad_val}], true)
+		assert_str(str(bad.get("step", ""))).override_failure_message("bad teleport %s must be refused" % [bad_val]).is_equal("refused")
+		assert_int(int(bad.get("index", -1))).is_equal(1)
+	core.release(h)
+	Harness._free_units(_main, [att, foe])
+	await _main.get_tree().process_frame
+
+
+func test_repeat_round_teleport_restamps_activation_serial_and_target_when_prior_latch_is_true() -> void:
+	# Multi-round regression: on round 2+, `teleport_used_this_activation` is still true at `CoreActivation.capture`
+	# (cleared only later by `_solo_plan_teleport`). The core must still report `delta.teleport_used = true` so
+	# `_land_teleport` updates `teleport_used_this_activation`, `teleport_activation`, and `teleport_to`.
+	CoreActivation._env = 1
+	CoreActivation.beats_to_core = true
+	var prev_terrain: Callable = _main.solo_controller.terrain_type_at
+	_main.solo_controller.terrain_type_at = func(p: Vector3) -> int:
+		return TerrainRules.TerrainType.RUINS if (p.x >= -6.0 * IN2M and p.x <= 0.0) else TerrainRules.TerrainType.NONE
+	var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": "gf", "faction_folder": "daemons_of_change"}
+	var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 5, "x_in": -14.0, "rules": ["Teleport"]}, true),
+		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
+	var foe := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Def", "models": 5, "x_in": 12.0, "rules": []}, true),
+		{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 5, "rules": []})
+	var stale_serial: int = AiActRecorder.activation_serial - 1
+	var stale_to := Vector2(-99.0, -99.0)
+	att.unit_properties["teleport_used_this_activation"] = true
+	att.unit_properties["teleport_activation"] = stale_serial
+	att.unit_properties["teleport_to"] = stale_to
+	_main.solo_controller._peeked_unit = att
+	_main.seed_tray_rng(0)
+	var runs_before := CoreActivation.ai_runs
+	var refusals_before := CoreActivation.ai_refusals
+	await SoloHarness.activate_one_ai(_main)
+	assert_int(CoreActivation.ai_runs - runs_before).is_equal(1)
+	assert_int(CoreActivation.ai_refusals - refusals_before).is_equal(0)
+	assert_bool(bool(att.unit_properties.get("teleport_used_this_activation", false))).override_failure_message(
+		"repeat-round teleport must restamp teleport_used_this_activation").is_true()
+	assert_int(int(att.unit_properties.get("teleport_activation", -1))).override_failure_message(
+		"repeat-round teleport must update teleport_activation to the live serial").is_equal(AiActRecorder.activation_serial)
+	assert_bool(att.unit_properties.get("teleport_to", stale_to) != stale_to).override_failure_message(
+		"repeat-round teleport must update teleport_to").is_true()
+	_main.solo_controller.terrain_type_at = prev_terrain
+	Harness._free_units(_main, [att, foe])
+	_main.solo_controller._peeked_unit = null
+	CoreActivation.beats_to_core = false
+	await _main.get_tree().process_frame

@@ -327,3 +327,13 @@ static func shoot_from_above(main: Node, att: GameUnit, target: GameUnit) -> voi
 	click.pressed = true
 	click.position = cam.unproject_position(at)
 	await main._solo_targeting_input(click)
+
+
+## Live spell / beat buff records held by `unit` on the table (`_solo_spell_mods`).
+static func spell_mods_of(main: Node, unit: GameUnit) -> Array:
+	return (main._solo_spell_mods.get(unit.get_instance_id(), []) as Array).duplicate(true)
+
+
+## Clears all live spell / beat buff records on the table between isolated probes.
+static func clear_spell_mods(main: Node) -> void:
+	main._solo_spell_mods.clear()

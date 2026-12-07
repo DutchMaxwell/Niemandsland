@@ -15,7 +15,7 @@ fn step(t: &[Input]) -> ActStep {
 }
 
 fn intent() -> Input {
-    Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false }
+    Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false, teleport: None }
 }
 
 #[test]
@@ -73,7 +73,7 @@ fn push_line() -> (State, Vec<UnitStatic>) {
 fn play(choices: &[(&str, &str)], push_face: u8) -> (ActStep, State) {
     let (st, statics) = push_line();
     let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, tray_exact: true, ..Seams::default() };
-    let mut t = vec![Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false }];
+    let mut t = vec![Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false, teleport: None }];
     t.extend(choices.iter().map(|(id, o)| Choice { id: (*id).into(), option: (*o).into() }));
     loop {
         match step_activation(&statics, &st, "a", &Terrain::default(), seams, &t, true) {

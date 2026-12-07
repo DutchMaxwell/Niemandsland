@@ -40,7 +40,7 @@ fn play(fx: &Value) -> Value {
     let i = &fx["intent"];
     let mut t = vec![Input::Begin, Input::Intent {
         kind: i["kind"].as_i64().unwrap_or(0), shoot: i["shoot"].as_str().map(String::from), split: None,
-        charge: i["charge"].as_str().map(String::from), no_step: false,
+        charge: i["charge"].as_str().map(String::from), no_step: false, teleport: None,
     }];
     // A move: the table's drop (`placed.at`, inches, one spot per model) with each model's dragged path (`placed.trails`).
     if let Some(p) = fx.get("placed") {

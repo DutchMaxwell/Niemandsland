@@ -42,7 +42,7 @@ fn resolve_at(e: u32, book: (&str, &str), rule: &str, on_unit: bool, carrier: &s
     st.profiles = Rc::new(crate::state::Profiles { list: profiles, index: Default::default() });
     let seams = Seams { rules_epoch: e, tray_exact: true, ..Seams::default() };
     let (shoot, charge) = if kind == CHARGE { (None, Some("b".to_string())) } else { (Some("b".to_string()), None) };
-    let mut t = vec![Input::Begin, Input::Intent { kind, shoot, split: None, charge, no_step: false }];
+    let mut t = vec![Input::Begin, Input::Intent { kind, shoot, split: None, charge, no_step: false, teleport: None }];
     let mut n = offset;
     let out = loop {
         if t.len() > 200 { break "LOOP".to_string(); }
