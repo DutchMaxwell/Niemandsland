@@ -220,13 +220,13 @@ static func grade_names() -> Array:
 	return ["nachtmahr"]
 
 
-## Ship path (one-core-move MV-7): which PRESET the player-facing grade Albtraum runs on.
-## Whenever the core is up, Albtraum runs on the core search (`planner_v0`: packed ONNX brain when
-## present, else the core's hand leaf), never the decision tree. Pure, so the choice is testable.
+## Ship path (one-core-move MV-7/MV-12): which PRESET the player-facing grade Albtraum runs on.
+## The core is mandatory at runtime, so Albtraum always runs on the core search (`planner_v0`:
+## packed ONNX brain when present, else the core's hand leaf), never the decision tree.
 const SHIP_SEARCH_TOP_K := 10        # the measured Erlkönig budget (every number of record ran 10/3)
 const SHIP_SEARCH_HORIZON := 3
-static func preset_for_nachtmahr(core_up: bool, _brain_up: bool) -> String:
-	return "planner_v0" if core_up else "nachtmahr"
+static func preset_for_nachtmahr(_brain_up: bool = true) -> String:
+	return "planner_v0"
 
 
 ## NML-1140 step 8: THE one placement resolver — all three harnesses take their

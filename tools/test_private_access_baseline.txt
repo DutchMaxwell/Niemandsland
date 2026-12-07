@@ -203,11 +203,9 @@ _solo_auto_click 2
 _solo_auto_point_click 2
 _solo_auto_point_dwell 1
 _solo_auto_saves 3
-_solo_auto_seize 9
 _solo_begin_rapid_ambush_round_one 1
 _solo_below_half_strength 2
 _solo_board_prompt 3
-_solo_book_mission_vp 2
 _solo_both_ai 11
 _solo_both_ai_opening 1
 _solo_bridge_granted_flags 15
@@ -316,7 +314,6 @@ _solo_mobile_marker_round_start 3
 _solo_modeled_rules_for 2
 _solo_model_pick 48
 _solo_mods_of_chain 5
-_solo_morale_quality 2
 _solo_morale_test 34
 _solo_most_models_note 2
 _solo_over9_defense_rule 3

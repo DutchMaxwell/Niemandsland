@@ -125,14 +125,13 @@ func test_the_ai_door_takes_a_harassing_shooter_and_refuses_its_illegal_kite(tim
 		skip_reason := "no NmlCore") -> void:
 	# PLAN_FIRST_DELETION 3e: the group `hit_and_run_landing` left the live deny file - the door takes the shooter, and #3410 refuses
 	# the landing that would put the shooter inside the column (one line, `land_illegal`). The Rust search advances the shooter before
-	# it shoots (its kite then ends clear of the column); the GDScript search holds and shoots, and its rigid kite would end inside.
-	# So the GDScript search picks here (BattleSim core off; the door still runs through NmlCore). Every seed used to reach it only
-	# because each seed's units joined after the game header and the Rust search refused them as a stale header.
+	# it shoots (its kite then ends clear of the column); the decision tree (`nachtmahr`) holds and shoots, and its rigid kite would
+	# end inside. So the decision tree picks here (the door still runs through NmlCore).
 	# RED: put the group back -> ai_runs 0 on every seed.
 	# Pinned below the epoch 96 batch (HIT_AND_RUN_PLAIN): only the old rigid kite ends inside the column; from 96 the core's step is
 	# the table's own move (the test below).
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_96_PARITY_BATCH - 1
-	BattleSim._core_env = 0
+	_main.solo_controller.set_difficulty(2, SoloDifficulty.for_grade("nachtmahr"))
 	var live := await _ai_runs()
 	for s in live.size():
 		assert_int(int(live[s][0])).override_failure_message("seed %d: the core takes the Harassing shooter (rows %s)" % [s, live]).is_equal(1)

@@ -35,13 +35,13 @@ beats scripts/main.gd:_solo_apply_reckless_piercing 31 2
 beats scripts/main.gd:_solo_apply_storm_attack 108 4
 beats scripts/main.gd:_solo_apply_strafing 76 3
 beats scripts/main.gd:_solo_apply_surprise_attack 57 3
-beats scripts/main.gd:_solo_apply_teleport 41 1
-beats scripts/main.gd:_solo_apply_utility_buffs 154 5
+beats scripts/main.gd:_solo_apply_teleport 40 1
+beats scripts/main.gd:_solo_apply_utility_buffs 126 5
 beats scripts/main.gd:_solo_human_strafing 26 1
 beats scripts/main.gd:_solo_resolve_spot 17 1
 beats scripts/main.gd:_solo_try_precision_spot 50 2
 beats scripts/main.gd:solo_begin_spot 48 1
-beats TOTAL 1060 42
+beats TOTAL 1031 42
 cast scripts/main.gd:_solo_resolve_ai_casts 20 2
 cast scripts/main.gd:_solo_resolve_one_cast 128 2
 cast scripts/main.gd:_solo_resolve_spell_damage 122 1
@@ -73,43 +73,30 @@ melee_charge scripts/main.gd:_solo_parry_strike 28 1
 melee_charge scripts/main.gd:_solo_retreating_strike 35 1
 melee_charge TOTAL 825 10
 move_executor TOTAL 0 0
-move_files scripts/solo/ai_clone.gd 328 5
-move_files scripts/solo/ai_mission_eval.gd 831 9
 move_files scripts/solo/ai_round_planner.gd 192 1
 move_files scripts/solo/ai_shooting.gd 242 6
-move_files scripts/solo/policy_order.gd 134 1
-move_files TOTAL 1727 22
-move_research scripts/solo/solo_controller.gd:_clone_active 11 1
-move_research scripts/solo/solo_controller.gd:_flush_teacher_row 21 1
-move_research scripts/solo/solo_controller.gd:_nearest_menu_entry 15 1
-move_research scripts/solo/solo_controller.gd:_pick_features_wanted 6 1
-move_research scripts/solo/solo_controller.gd:_playout_net_gate 7 3
-move_research scripts/solo/solo_controller.gd:_solve_clone 123 1
-move_research scripts/solo/solo_controller.gd:_teacher_row 19 2
-move_research scripts/solo/solo_controller.gd:_teacher_rows_on 9 2
-move_research TOTAL 211 12
-move_tree scripts/solo/solo_controller.gd:_act 791 3
+move_files TOTAL 434 7
+move_research TOTAL 0 0
+move_tree scripts/solo/solo_controller.gd:_act 772 3
 move_tree scripts/solo/solo_controller.gd:_difficulty_target_pick 50 1
 move_tree scripts/solo/solo_controller.gd:_plan_for_round 61 4
 move_tree scripts/solo/solo_controller.gd:_solve_position 122 2
 move_tree scripts/solo/solo_controller.gd:prime_round_plan 8 2
-move_tree TOTAL 1032 12
-planner scripts/solo/ai_planner.gd 1763 7
+move_tree TOTAL 1013 12
+planner scripts/solo/ai_planner.gd 281 4
 planner scripts/solo/ai_position.gd 400 1
-planner scripts/solo/ai_spell.gd 633 4
-planner scripts/solo/battle_sim.gd 2627 25
-planner TOTAL 5423 37
-planner_shared scripts/solo/ai_combat_math.gd 611 8
-planner_shared scripts/solo/ai_ev.gd 1333 11
-planner_shared TOTAL 1944 19
+planner scripts/solo/ai_spell.gd 633 3
+planner scripts/solo/battle_sim.gd 763 19
+planner TOTAL 2077 27
+planner_shared scripts/solo/ai_combat_math.gd 611 7
+planner_shared scripts/solo/ai_ev.gd 1333 10
+planner_shared TOTAL 1944 17
 planner_tag erlkoenig 58 734
-planner_tag gd_search 94 2338
 planner_tag live_helper 5 32
 planner_tag table_dead 19 99
-planner_tag table_live 66 1222
-planner_tag tools_only 10 93
+planner_tag table_live 69 1233
 planner_tag tree 27 536
-planner_tag TOTAL 279 5054
+planner_tag TOTAL 178 2634
 owner activation_start reanim_begin_activation 1 one-core-reanimation/3.1
 owner activation_start reanim_controller_helpers 7 one-core-reanimation/3.2
 owner activation_start reanim_landing 2 one-core-reanimation/3.1
@@ -141,8 +128,6 @@ owner hit_save_shared spells 5 H-45
 owner hit_save_shared table_internal 3 H-46
 owner hit_save_shared trap 2 H-42
 owner hit_save_shared TOTAL 42 -
-owner move_research move_research_arms 12 one-core-move/4.1
-owner move_research TOTAL 12 -
 owner move_tree move_tree_decision 12 one-core-move/4.6
 owner move_tree TOTAL 12 -
-TABLE LINES LEFT: 14043
+TABLE LINES LEFT: 9145

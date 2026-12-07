@@ -3,7 +3,7 @@ extends SceneTree
 ## Note (one-core-move MV-11/MV-14): the GDScript move executor and MovementPlanner are retired;
 ## test/fixtures/position_parity/baseline.json and formation_call["planned"] are the frozen record of the
 ## former table half. No target selection, combat, dice, or changes to the production controller.
-const Replay := preload("res://tools/node_recheck.gd")
+const Replay := preload("res://tools/plain_state_replay.gd")
 const IN2M := 0.0254
 
 class FixtureArmy extends OPRArmyManager:

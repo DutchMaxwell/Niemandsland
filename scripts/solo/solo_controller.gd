@@ -1768,15 +1768,6 @@ func reach_capped_by_difficult(unit: GameUnit, to: Vector3, dist_in: float) -> b
 	return _corridor_forced_through(unit_centre(unit), to, TerrainRules.PathCheck.DIFFICULT, probe_r)
 
 
-## Per-seat gate for net-guided playouts: NML_PLAYOUT_NET_P<slot> wins over the
-## global NML_PLAYOUT_NET — the same per-seat pattern as the amplifier knobs.
-func _playout_net_gate() -> bool:
-	var e := OS.get_environment("NML_PLAYOUT_NET_P%d" % int(ai_slot))
-	if e == "":
-		e = OS.get_environment("NML_PLAYOUT_NET")
-	return e == "1"
-
-
 func charge_candidate_illegal(unit: GameUnit, tgt: GameUnit, gap_in: float,
 		from: Vector3, to: Vector3) -> bool:
 	if is_aircraft(tgt):
@@ -2324,13 +2315,9 @@ func _act(unit: GameUnit) -> Dictionary:
 	# default null-AI path never enters it (byte-identical). Charges/holds untouched.
 	var solver_goal := NO_OBJECTIVE
 	var solver_used := false
-	# STEP-6 PLANNER HOOK (NML-995, plan D6): the 1-ply mission planner overrides the whole tree
+	# STEP-6 PLANNER HOOK (NML-995, plan D6): the core mission planner overrides the whole tree
 	# decision (action, target, shot, destination) when its preset is live; the position solver and
 	# the Wave-1 single-hooks below are subsumed and skipped. {} keeps everything byte-identical.
-	# CLONE HOOK (NML-1009, Plan B v2 P4): with a policy loaded (NML_CLONE_PATH)
-	# the clone replaces the MOVE and nothing else — WHICH unit acts stays the
-	# tree's section draw, because that is all the imitation corpus ever taught.
-	# No policy loaded => {} => byte-identical tree.
 	var planner_used := false
 	var planned_verb := -1   # the verb the adopted plan picked (-1: no plan)
 	var pl := {}
@@ -2339,8 +2326,6 @@ func _act(unit: GameUnit) -> Dictionary:
 		_ph_plan = _phase_enter()
 	if _planner_active():
 		pl = _solve_planner(unit)
-	elif _clone_active():
-		pl = _solve_clone(unit)
 	if act_wall_enabled():
 		_phase_mark("plan", _ph_plan)
 	if bool(pl.get("used", false)):
@@ -2587,22 +2572,9 @@ func _act(unit: GameUnit) -> Dictionary:
 		action_why = "Cumbersome: %s keeps only Hold or a plain Advance without a volley" % unit.get_name()
 		if not cumb_named:
 			_rule_note(report, "Cumbersome: %s may only Hold or take a plain Advance without a volley (rules 3.6)" % unit.get_name(), true)
-	# P0 MENU-COVERAGE PROBE (NML-1009, env-gated NML_MENU_PROBE=1): the tree's
-	# activation is settled HERE — action, destination and victim are final and
-	# nothing has moved yet, so the board still matches what the planner would
-	# have seen. Pure measurement: it only records.
-	if _menu_probe_on() and not planner_used:
-		var kite: bool = action == AiDecision.Action.ADVANCE and not to_obj and not to_flank \
-			and shoot_range > 0 and enemy_dist <= float(shoot_range)
-		_menu_probe(unit, action, goal, target_unit, do_shoot,
-			(rush if action == AiDecision.Action.RUSH else advance), kite)
 	# E2 (EPOCH_76_MOVE_FIXES): every re-gate above has spoken — only a move spends the Speed Feat.
 	for taken in feats_pending:
 		_settle_speed_feat(unit, action, report, taken)
-	# TR (NML-1009): the clone's imitation row is settled by the SAME point —
-	# every re-gate above has spoken and nothing has moved yet, so the row can
-	# carry the action the body is about to play instead of the one it wanted.
-	_flush_teacher_row(action)
 	# A0 (NML-202): the AI feeds execute_intent() the SAME intent shape the player's
 	# player_intent() will (PR 2) — one executor, no second truth for the move/shoot gates.
 	var band_in: float = (rush if action == AiDecision.Action.RUSH
@@ -3824,20 +3796,12 @@ func _planner_active() -> bool:
 ## copy, so the winning (unit, action) pair decides who activates next instead of
 ## the tree's seeded section draw. null → the caller keeps its draw untouched.
 func _planner_pick_unit(pool: Array) -> GameUnit:
+	if pool.is_empty():
+		return null
 	var diff := active_difficulty()
-	AiMissionEval.fit_mode = diff != null and diff.eval_fit   # E4: leaf choice per preset
 	AiPlanner.playout_search = diff != null and diff.playout_search   # S-wave: per preset
-	# NML-1073 M5 BUG-3: the joined-hero fold is a PER-SEAT knob, so it is stamped here, per
-	# pick, exactly like the line above. env NML_HERO_FOLD=1 pins it on for headless runs.
 	BattleSim.hero_fold = diff != null and diff.hero_fold
-	AiMissionEval.eval_variant = _eval_variant_for(diff)
 	_apply_aifix(diff)
-	# Net-guided playouts (research gate NML_PLAYOUT_NET=1): the loaded clone
-	# steers every imagined activation; OFF or no net = byte-identical heuristics.
-	# NML_PLAYOUT_NET_P<slot> overrides per seat (improvement-operator pattern,
-	# like NML_CLONE_SEARCH_P<slot>) so one process can duel guided vs heuristic.
-	AiPlanner.playout_net = AiClone.net_for(int(ai_slot)) \
-		if _playout_net_gate() else {}
 	# D-wave: seat-aware depth — opener when OUR side made this round's first
 	# activation (or nobody acted yet, i.e. we are about to open it).
 	AiPlanner.opener_seat = int(_round_first_slot.get(_current_round(), ai_slot)) == int(ai_slot)
@@ -3851,47 +3815,19 @@ func _planner_pick_unit(pool: Array) -> GameUnit:
 	BattleSim.prof_mark("capture", _prof_cap_t0)
 	if act_wall_enabled():
 		_phase_mark("capture", _ph_cap)
-	state["charge_illegal"] = charge_candidate_illegal   # head wave 1: menu-side rule gates
-	state["los_at"] = los_checker   # review find: playout tuples need the trained sight feature
 	var me: int = int((pool[0] as GameUnit).unit_properties.get("player_id", 0))
 	for k in state["units"]:
 		var su: Dictionary = state["units"][k]
 		if int(su["player"]) == me and not pool.has(su["unit"]):
 			su["activated"] = true
-	# NML-1073 M2-0a: env NML_ACT_DUMP=<dir> records this activation's FULL
-	# input + the pick it returns (acts.jsonl) — the Rust port's per-
-	# activation contract. Unset (default) = begin() returns {} and finish()
-	# no-ops: byte-identical pick either way.
 	var act_rec := AiActRecorder.begin(state, me, pool, terrain_type_at)
-	var pick := {}
-	var seam_leaf := {}
-	# NML-1072: ONE timer around the whole decision — the search seam (Rust,
-	# _core_plan) or the GDScript fallback, whichever ran — so the split reads
-	# "search total" regardless of NML_CORE.
 	var _prof_srch_t0 := BattleSim.prof_t0()
-	# NML-1073 M2-5: the SEARCH SEAM. With NML_CORE=1 AND the GDExtension loaded
-	# (BattleSim.core_enabled(), R1+R2) this activation is decided by the Rust
-	# core instead of the loop below; a DECLINE (net playout, fitted eval, an
-	# unported branch) falls straight through to the GDScript search, unchanged.
-	if not bool(pick.get("used", false)) and BattleSim.core_enabled():
-		var _ph_core := 0
-		if act_wall_enabled():
-			_ph_core = _phase_enter()
-		var seam := _core_plan(state, me)
-		if act_wall_enabled():
-			_phase_mark("core", _ph_core)
-		if bool(seam.get("used", false)):
-			seam_leaf = seam.get("leaf", {})
-			seam.erase("leaf")
-			pick = seam
-	if not bool(pick.get("used", false)) and _gd_search_allowed(diff):
-		var _ph_gd := 0
-		if act_wall_enabled():
-			_ph_gd = _phase_enter()
-		pick = AiPlanner.plan_with_rollout(state, me)
-		note_plan("rollout:used" if bool(pick.get("used", false)) else "rollout:unused")
-		if act_wall_enabled():
-			_phase_mark("gdsearch", _ph_gd)
+	var _ph_core := 0
+	if act_wall_enabled():
+		_ph_core = _phase_enter()
+	var pick := _core_plan(state, me)
+	if act_wall_enabled():
+		_phase_mark("core", _ph_core)
 	BattleSim.prof_mark("search", _prof_srch_t0)
 	AiActRecorder.finish(act_rec, pick)
 	if pick.has("brain"):
@@ -3901,59 +3837,24 @@ func _planner_pick_unit(pool: Array) -> GameUnit:
 	if not act_rec.is_empty():
 		_act_line_seq = _move_act_seq   # this activation already has its FULL line
 	if not bool(pick.get("used", false)):
-		if not _gd_search_allowed(diff) and not pool.is_empty():
-			var held: GameUnit = pool[0]
-			var why := _core_last_decline if not _core_last_decline.is_empty() else "no reason given"
-			_planner_intent = {"unit": held, "round": _current_round(), "declined": why,
-				"action": {"kind": AiDecision.Action.HOLD}, "target": null,
-				"why": "core search declined (%s)" % why, "expectation": {"before": 0.0, "after": 0.0}}
-			return held
-		return null
+		var held: GameUnit = pool[0]
+		var why := _core_last_decline if not _core_last_decline.is_empty() else "no reason given"
+		_planner_intent = {"unit": held, "round": _current_round(), "declined": why,
+			"action": {"kind": AiDecision.Action.HOLD}, "target": null,
+			"why": "core search declined (%s)" % why, "expectation": {"before": 0.0, "after": 0.0}}
+		return held
 	var chosen: GameUnit = (state["units"][pick["unit_key"]] as Dictionary)["unit"]
-	# R3: the rollout decided unit AND action together — cache the intent so
-	# _solve_planner executes it instead of re-deriving 1-ply (which would
-	# undo the tempo choice). Target keys resolve to refs NOW, at pick time.
 	var act: Dictionary = pick["action"]
 	var victim_key := str(act.get("charge", act.get("shoot", "")))
 	_planner_intent = {"unit": chosen, "round": _current_round(), "action": act,
 		"target": (state["units"][victim_key] as Dictionary)["unit"] \
 			if victim_key != "" and state["units"].has(victim_key) else null,
 		"why": str(pick["intent"]), "expectation": pick["expectation"]}
-	# the position-feature vector is computed only for a consumer (see _pick_features_wanted).
-	var want_features := _pick_features_wanted()
-	var pick_features: Dictionary = AiMissionEval.features(_with_reserves(state), me,
-		BattleSim.reply_threat(state, me), true) if want_features else {}
 	var pick_data := {"kept_back": int(pick.get("waits", 0)),
-		# Distillation v2: the planner's OWN win estimate for THIS position
-		# (expectation.before) — the per-position teacher value the round-
-		# coarse planner_calib join cannot provide.
 		"value": float((pick.get("expectation", {}) as Dictionary).get("before", -1.0))}
-	if want_features:
-		# E1 (eval-tuning wave): the position's raw feature vector — the
-		# arena logs the first per (side, round) as offline-fit input.
-		# Feature wave: stamp off-table reserves so the deploy state is a
-		# visible signal (the rollout itself never changes it).
-		pick_data["features"] = pick_features
 	record_decision({"kind": "planner", "unit": chosen.get_name(),
 		"rule": "PLANNER_V0 unit pick (NML-995): the round is played out for the best openers; the strongest end-of-round position activates first",
 		"candidates": [], "chosen": "activates next", "why": str(pick["intent"]), "data": pick_data})
-	# Leaf row (glasses v4): the winning candidate's horizon-end state — the
-	# distribution the leaf eval actually judges. Same record kind, flagged.
-	# NML-1073 M2-0b: TAKE it — the leaf is a live state (GameUnit refs, this
-	# controller's charge_illegal/los_at Callables) and must not stay parked in
-	# a script static, where process teardown frees it after its bound objects
-	# are already gone (measured: heap corruption, exit 134).
-	# M2-5: the seam's leaf comes back as a plain dictionary and is re-hydrated
-	# above; the GDScript search parks its own in a script static. Whichever
-	# search ran, the record below is computed from the SAME live leaf state.
-	var leaf: Dictionary = seam_leaf if not seam_leaf.is_empty() else AiPlanner.take_last_leaf()
-	if want_features and not leaf.is_empty():
-		record_decision({"kind": "planner", "unit": chosen.get_name(),
-			"rule": "leaf row: winning candidate's horizon-end position (training data)",
-			"candidates": [], "chosen": "", "why": "leaf",
-			"data": {"leaf": true,
-				"features": AiMissionEval.features(_with_reserves(leaf), me,
-					BattleSim.reply_threat(leaf, me), true)}})
 	return chosen
 
 
@@ -3967,12 +3868,6 @@ var _core_header_done := false
 var _core_terrain_sig := 0                # hash of the table board last handed to the core (the header's, or a refresh)
 var _core_declines := {}                  # reason -> already warned (once per game)
 var _core_last_decline := ""              # most recent core search decline reason (one-core-move MV-8)
-
-
-## MV-8 (one-core-move): the GDScript search runs only for research presets/env or when the core is off.
-## In a shipped grade a core decline holds the unit with one battle-log line naming the core's reason.
-func _gd_search_allowed(diff: SoloDifficulty) -> bool:
-	return not BattleSim.core_enabled() or (diff != null and (diff.eval_fit or diff.playout_search)) or _playout_net_gate()
 var _core_calls := 0
 var _core_us_total := 0
 var _core_us_max := 0
@@ -3987,8 +3882,8 @@ static func act_wall_enabled() -> bool:
 	return _act_wall == 1
 ## PHASE instrument — behind the SAME NML_ACT_WALL switch as the [ACT_WALL] line above. One
 ## "[ACT_PHASE] r<round> p<side> total_us=<n> select=<us> act=<us> book=<us> other=<us>
-## plan=<us> core=<us> gdsearch=<us> capture=<us> move=<us>" line per activation. select/act/book are
-## the three DISJOINT top-level stretches (they sum with other to total); plan/core/gdsearch/capture/
+## plan=<us> core=<us> capture=<us> move=<us>" line per activation. select/act/book are
+## the three DISJOINT top-level stretches (they sum with other to total); plan/core/capture/
 ## move are NESTED probes inside those stretches (they may overlap) and exist to localise the tail.
 ## Switch off = every probe call is skipped: no allocation, no print, byte-identical output.
 var _phase_us := {}
@@ -4011,7 +3906,7 @@ func _phase_print() -> void:
 		parts.append("%s=%d" % [k, int(_phase_us.get(k, 0))])
 	parts.append("other=%d" % maxi(total - int(_phase_us.get("select", 0)) \
 		- int(_phase_us.get("act", 0)) - int(_phase_us.get("book", 0)), 0))
-	for k in ["plan", "core", "gdsearch", "capture", "move"]:
+	for k in ["plan", "core", "capture", "move"]:
 		parts.append("%s=%d" % [k, int(_phase_us.get(k, 0))])
 	print("[ACT_PHASE] r%d p%d total_us=%d %s" % [_current_round(), ai_slot, total, " ".join(parts)])
 ## SHADOW MENU (22.09., second opinion: Δ = p·g): a SECOND core node whose header carries the menu
@@ -4188,9 +4083,8 @@ static func core_join_units(node: Object, state: Dictionary) -> int:
 	return n
 
 
-## Asks the Rust core for THIS activation. {} = declined (or the node could not
-## be built) and the caller runs the GDScript search — R1: the seam is never
-## load-bearing. Only ever entered when BattleSim.core_enabled() is true.
+## Asks the Rust core for this activation. {} = declined (or the node could not
+## be built), and the caller holds the unit with one log line.
 func _core_plan(state: Dictionary, me: int) -> Dictionary:
 	_core_last_decline = ""
 	if _core_node_ready() == null:
@@ -4220,10 +4114,9 @@ func _core_plan(state: Dictionary, me: int) -> Dictionary:
 	AiActRecorder._stamp_gate_reads(state, plain)   # M2-0d per-unit charge-gate reads
 	var statics := {"opener_seat": AiPlanner.opener_seat,
 		"playout_search": AiPlanner.playout_search,
-		"fit_mode": AiMissionEval.fit_mode, "playout_net": AiPlanner.playout_net}
-	# _playout_sig walks the whole board (ai_planner.gd:1345-1347); the core only
-	# ever reads it on a CLOSE top-2 under playout_search, so it is paid for then.
-	var sig := AiPlanner._playout_sig(state, me) if AiPlanner.playout_search else 0
+		"fit_mode": false, "playout_net": {}}
+	var sig := hash("%d:%d:%s" % [int(state.get("round", 0)), me, str(plain)]) \
+		if AiPlanner.playout_search else 0
 	var t0 := Time.get_ticks_usec()
 	var out: Dictionary = _core_node.plan_with_rollout(plain, me, statics, sig)
 	var dt := Time.get_ticks_usec() - t0
@@ -4245,8 +4138,6 @@ func _core_plan(state: Dictionary, me: int) -> Dictionary:
 		_core_statics_builds = rebuilds
 		print("[CORE] PROFILE rebuild #%d — a live profile read changed (r%d p%d)"
 			% [rebuilds, _current_round(), me])
-	if OS.get_environment("NML_CORE_SELFCHECK") == "1":
-		_core_selfcheck(state, me, out)
 	print("[CORE] ACT r%d p%d us=%d n=%d mean_us=%d max_us=%d" % [_current_round(), me,
 		dt, _core_calls, _core_us_total / maxi(_core_calls, 1), _core_us_max])
 	# Tree search knob (rules-must-log): a pick the tree made says how far it searched.
@@ -4336,9 +4227,7 @@ func _shadow_plan(state: Dictionary, me: int, plain: Dictionary, statics: Dictio
 		"data": {"round": _current_round(), "side": me}})
 
 
-## The core's answer as the dictionary AiPlanner.plan_with_rollout returns —
-## Vector3 destinations, the composed intent sentence, plus "leaf" (the winning
-## rollout's horizon end, re-hydrated with the LIVE GameUnits) for the caller.
+## Shapes the core's search answer with Vector3 destinations and the composed intent sentence.
 func _core_pick_of(out: Dictionary, state: Dictionary) -> Dictionary:
 	var act := _core_action_of(out.get("action", {}))
 	var runner: Dictionary = out.get("runner_up", {})
@@ -4366,8 +4255,6 @@ func _core_pick_of(out: Dictionary, state: Dictionary) -> Dictionary:
 	for k in (out.get("rolled_units", []) as Array):
 		rolled.append(str(k))
 	if AiActRecorder.active() or AiPlanner.trace_enabled:
-		# The recorder reads AiPlanner.trace once per activation; the seam never
-		# entered plan_with_rollout, so it fills the same dict itself.
 		AiPlanner.trace = {"menus": {}, "scored": out.get("scored", []),
 			"pool_idx": out.get("pool_idx", []), "rs": out.get("rs", []),
 			"best_idx": int(out.get("best_idx", -1)),
@@ -4377,11 +4264,8 @@ func _core_pick_of(out: Dictionary, state: Dictionary) -> Dictionary:
 		"intent": AiPlanner.intent_line(state, best, runner, base, waits, note),
 		"expectation": {"before": base, "after": after},
 		"runner_up": runner, "waits": waits, "rolled_units": rolled}
-	var leaf_plain: Dictionary = out.get("leaf_state", {})
 	if out.has("brain"):
 		pick["brain"] = out["brain"]
-	if not (leaf_plain.get("units", {}) as Dictionary).is_empty():
-		pick["leaf"] = BattleSim.state_from_plain(leaf_plain, army_manager)
 	return pick
 
 
@@ -4431,79 +4315,8 @@ func _core_header_report(h: Dictionary) -> void:
 	print("[CORE] HEADER read %s" % str(_core_node.header_digest()))
 
 
-## NML-1073 M2-5 BISECT (env NML_CORE_SELFCHECK=1, never on a shipped path):
-## run the GDScript search on the SAME state, right after the core, and print
-## the FIRST field the two disagree on. A corpus gate can only judge the states
-## a corpus happens to hold; this judges every activation of a live game, which
-## is the only place a live-read gap shows itself.
-func _core_selfcheck(state: Dictionary, me: int, out: Dictionary) -> void:
-	var trace_was_on := AiPlanner.trace_enabled
-	AiPlanner.trace_enabled = true
-	var ref := AiPlanner.plan_with_rollout(state, me)
-	var rt: Dictionary = AiPlanner.trace
-	AiPlanner.trace = {}
-	AiPlanner.trace_enabled = trace_was_on
-	AiPlanner.take_last_leaf()   # never leave a live state parked in the static
-	var bad: Array = []
-	if str(ref.get("unit_key", "")) != str(out.get("unit_key", "")):
-		bad.append("unit_key %s vs %s" % [str(ref.get("unit_key")), str(out.get("unit_key"))])
-	var re: Dictionary = ref.get("expectation", {})
-	var oe: Dictionary = out.get("expectation", {})
-	for k in ["before", "after"]:
-		if absf(float(re.get(k, 0.0)) - float(oe.get(k, 0.0))) > 1e-9:
-			bad.append("expectation.%s %s vs %s" % [str(k),
-				String.num(float(re.get(k, 0.0)), 12), String.num(float(oe.get(k, 0.0)), 12)])
-	if int(ref.get("waits", -1)) != int(out.get("waits", -2)):
-		bad.append("waits %d vs %d" % [int(ref.get("waits", -1)), int(out.get("waits", -2))])
-	var rru: Dictionary = ref.get("runner_up", {})
-	var oru: Dictionary = out.get("runner_up", {})
-	if str(rru.get("unit_key", "")) != str(oru.get("unit_key", "")):
-		bad.append("runner %s vs %s" % [str(rru.get("unit_key", "")), str(oru.get("unit_key", ""))])
-	elif absf(float(rru.get("score", 0.0)) - float(oru.get("score", 0.0))) > 1e-9:
-		bad.append("runner.score %s vs %s" % [String.num(float(rru.get("score", 0.0)), 12),
-			String.num(float(oru.get("score", 0.0)), 12)])
-	# The trace is where a divergence STARTS: the prefilter first, then the pool,
-	# then the rollout values. Printing the first row that moves names the stage.
-	var rsc: Array = rt.get("scored", [])
-	var osc: Array = out.get("scored", [])
-	if rsc.size() != osc.size():
-		bad.append("scored.size %d vs %d" % [rsc.size(), osc.size()])
-	else:
-		for i in rsc.size():
-			var a: Dictionary = rsc[i]
-			var b: Dictionary = osc[i]
-			if int(a["idx"]) != int(b["idx"]) or absf(float(a["score"]) - float(b["score"])) > 1e-9:
-				bad.append("scored[%d] idx %d/%d kind %d/%d unit %s/%s score %s vs %s"
-					% [i, int(a["idx"]), int(b["idx"]), int(a["kind"]), int(b["kind"]),
-						str(a["unit"]), str(b["unit"]),
-						String.num(float(a["score"]), 12), String.num(float(b["score"]), 12)])
-				break
-	var rpi: Array = rt.get("pool_idx", [])
-	var opi: Array = out.get("pool_idx", [])
-	if str(rpi) != str(opi):
-		bad.append("pool_idx %s vs %s" % [str(rpi), str(opi)])
-	var rrs: Array = rt.get("rs", [])
-	var ors: Array = out.get("rs", [])
-	if rrs.size() != ors.size():
-		bad.append("rs.size %d vs %d" % [rrs.size(), ors.size()])
-	else:
-		for i in rrs.size():
-			var a2: Dictionary = rrs[i]
-			var b2: Dictionary = ors[i]
-			if int(a2["idx"]) != int(b2["idx"]) or absf(float(a2["rs"]) - float(b2["rs"])) > 1e-9:
-				bad.append("rs[%d] idx %d/%d %s vs %s" % [i, int(a2["idx"]), int(b2["idx"]),
-					String.num(float(a2["rs"]), 12), String.num(float(b2["rs"]), 12)])
-				break
-	print("[CORE] SELFCHECK r%d p%d %s" % [_current_round(), me,
-		"OK" if bad.is_empty() else "DIFF " + str(bad.slice(0, 5))])
-
-
-## One line per REASON per game — a decline is normal (the core declines what it
-## has not ported), a decline STORM is a finding, and 200 identical lines hide it.
-## Who still reaches the GDScript search (inert), counted into CoreActivation.legacy["plan_decline"] (the
-## NML_TABLE_CENSUS dump). "core:used" = `_core_plan` answered; "core:<reason>" = it declined; "rollout:used|unused" =
-## what AiPlanner.plan_with_rollout then answered (with NML_CORE=1 every rollout follows a decline). The 1-ply
-## "plan1:*" key of the soak (0 of 13 used) went with the fallback it counted. Counting only: no RNG, no log line, no game state.
+## Counts search seam outcomes into CoreActivation.legacy["plan_decline"] (the NML_TABLE_CENSUS dump):
+## "core:used" = `_core_plan` answered; "core:<reason>" = it declined (and the unit holds).
 static func note_plan(what: String) -> void:
 	var d: Dictionary = CoreActivation.legacy.get("plan_decline", {})
 	d[what] = int(d.get(what, 0)) + 1
@@ -4514,87 +4327,7 @@ func _core_warn_once(reason: String) -> void:
 	if _core_declines.has(reason):
 		return
 	_core_declines[reason] = true
-	push_warning("[CORE] the Rust search declined this activation (%s) — "
-		% reason + "the GDScript search decides it (NML-1073 R1).")
-
-
-## The per-pick position features (AiMissionEval.features + BattleSim.reply_threat) feed only the
-## harness capture (`decision_sink`: the arena's position rows). The player's log strips them
-## (render_decision_for_player) and the shipped game attaches no sink, so it never computes them.
-func _pick_features_wanted() -> bool:
-	return decision_sink.is_valid()
-
-
-## Feature wave: annotate a captured state with per-side off-table reserve
-## counts (ambushers waiting to arrive). Read-only stamp for features().
-func _with_reserves(state: Dictionary) -> Dictionary:
-	var counts := {1: 0, 2: 0}
-	for u in ambush_reserve:
-		var gu := u as GameUnit
-		if gu != null and not gu.is_destroyed():
-			var side := int(gu.unit_properties.get("player_id", 0))
-			if counts.has(side):
-				counts[side] = int(counts[side]) + 1
-	state["reserves"] = counts
-	return state
-
-
-## P0 MENU-COVERAGE PROBE (NML-1009, Plan B v2): before we clone the tree we
-## measure whether the planner's candidate menu can EXPRESS what the tree
-## plays. Env-gated (NML_MENU_PROBE=1) because it captures the board a second
-## time per activation; it only records — no decision reads it.
-static var _menu_probe_env := -1
-func _menu_probe_on() -> bool:
-	if _menu_probe_env == -1:
-		# NML_TEACHER_ROWS implies the probe: the rows are built from its work.
-		_menu_probe_env = 1 if (OS.get_environment("NML_MENU_PROBE") == "1"
-			or OS.get_environment("NML_TEACHER_ROWS") == "1") else 0
-	return _menu_probe_env == 1
-
-
-func _menu_probe(unit: GameUnit, action: int, goal: Vector3, target_unit: GameUnit,
-		do_shoot: bool, band_in: float, kite: bool) -> void:
-	var state := BattleSim.capture(army_manager, objectives_provider, objective_owner_of,
-		_current_round(), maxi(game_rounds, _current_round()), majority_in_cover, _has_los,
-		terrain_type_at, int(ai_slot))
-	state["charge_illegal"] = charge_candidate_illegal   # head wave 1: menu-side rule gates
-	state["los_at"] = los_checker   # review find: playout tuples need the trained sight feature
-	var key := _state_key_of(state, unit)
-	if key == "":
-		# Never lose an activation silently (the ledger must close against the
-		# "action" record count): an unmappable actor is its own class.
-		record_decision({"kind": "menu_probe", "unit": unit.get_name(),
-			"rule": "P0 (NML-1009): actor not in the captured board", "candidates": [],
-			"chosen": "not measured", "why": "unmapped",
-			"data": {"class": "unmapped", "covered": false, "loose": false,
-				"best_in": -1.0, "menu": 0}})
-		return
-	var victim := _state_key_of(state, target_unit)
-	var eff_goal := goal
-	if kite and target_unit != null:
-		# The kite moves AWAY from its target: hand over the real direction, or
-		# the probe reads a retreat as a walk into the enemy's face.
-		var centre := unit_centre(unit)
-		var away := centre - unit_centre(target_unit)
-		if away.length() > 0.001:
-			eff_goal = centre + away.normalized() * band_in * INCHES_TO_METERS
-	var mv := {"kind": action, "goal": eff_goal, "band_m": band_in * INCHES_TO_METERS,
-		"shoot": label_shoot_for(action, victim, do_shoot),
-		"charge": victim if action == AiDecision.Action.CHARGE else ""}
-	var cov := AiPlanner.menu_covers(state, key, mv)
-	# P0b: the SAME move against the wide teacher menu — the pair is the
-	# red-green of the widening (narrow = the RED reading, measured 15.08.).
-	var cands := AiPlanner.candidates_wide(state, key)
-	var wide := AiPlanner.menu_covers_in(cands, state, key, mv)
-	cov["covered_wide"] = bool(wide["covered"])
-	cov["loose_wide"] = bool(wide["loose"])
-	cov["menu_wide"] = int(wide["menu"])
-	if _teacher_rows_on():
-		record_decision(_teacher_row(state, key, cands, int(wide.get("idx", -1)), str(cov["class"])))
-	record_decision({"kind": "menu_probe", "unit": unit.get_name(),
-		"rule": "P0 (NML-1009): is the teacher's move even on the planner's candidate menu?",
-		"candidates": [], "chosen": ("on the menu" if bool(cov["covered"]) else "not offered"),
-		"why": str(cov["class"]), "data": cov})
+	push_warning("[CORE] the Rust search declined this activation (%s) — holding the unit." % reason)
 
 
 ## THE BEHAVIOUR METERS (terrain grill D9, 16.08.): the maintainer's own
@@ -4652,173 +4385,6 @@ func _terrain_meter(unit: GameUnit, report: Dictionary) -> void:
 			"in_terrain": terrain > 0}})
 
 
-## P4 (NML-1009): is a clone policy loaded? Env-driven (NML_CLONE_PATH), and a
-## net whose selftest disagrees with its trainer is refused, so "loaded" always
-## means "provably the brain that was trained".
-func _clone_active() -> bool:
-	# NML_CLONE_SIDE=1|2 confines the clone to ONE seat — the P4 gate needs the
-	# tree in the other chair, and both-AI runs share this controller.
-	var seat := OS.get_environment("NML_CLONE_SIDE").strip_edges()
-	if seat.is_valid_int() and int(seat) != int(ai_slot):
-		return false
-	return not AiClone.net_for(int(ai_slot)).is_empty()
-
-
-## The clone's move for THIS unit: score the wide menu, take the argmax, and
-## hand it back in the same shape the planner overlay uses.
-func _solve_clone(unit: GameUnit) -> Dictionary:
-	var net := AiClone.net_for(int(ai_slot))
-	# Net-guided playouts ride the deep-teacher path too (rollout_boundaries ->
-	# _policy_step reads the static); same research gate, same byte-identical off.
-	AiPlanner.playout_net = net if _playout_net_gate() else {}
-	var state := BattleSim.capture(army_manager, objectives_provider, objective_owner_of,
-		_current_round(), maxi(game_rounds, _current_round()), majority_in_cover, _has_los,
-		terrain_type_at, int(ai_slot))
-	state["charge_illegal"] = charge_candidate_illegal   # head wave 1: menu-side rule gates
-	state["los_at"] = los_checker   # review find: playout tuples need the trained sight feature
-	var key := _state_key_of(state, unit)
-	if key == "":
-		return {}
-	var cands := AiPlanner.candidates_wide(state, key)
-	var menu := AiClone.menu_tuples(state, key, cands, terrain_type_at, los_checker)
-	# SPEED L1 (NML-1024): env-gated phase stopwatch — one line per clone
-	# activation, printed only under NML_CLONE_TIMING=1; off = byte-identical.
-	var _ct_on := OS.get_environment("NML_CLONE_TIMING") == "1"
-	var _ct0 := Time.get_ticks_msec() if _ct_on else 0
-	var sc := AiClone.scores(net, BattleSim.board_rows(state), int(ai_slot), menu)
-	var _ct_net := (Time.get_ticks_msec() - _ct0) if _ct_on else 0
-	if sc.size() != cands.size() or sc.is_empty():
-		return {}
-	var best := 0
-	for i in range(1, sc.size()):
-		if float(sc[i]) > float(sc[best]):
-			best = i
-	# AMPLIFIER (NML_CLONE_SEARCH=k, the Gen-1 rung): the policy PROPOSES, the
-	# simulation DECIDES. Roll out only the k best-liked candidates and keep the
-	# one that scores highest in mission currency — cheaper than the planner's
-	# broad rollout (k instead of the whole menu) and pointed at the moves a
-	# teacher-like player would actually consider. k <= 1 = pure Gen-0 argmax.
-	# amplifier A/B (18.08.): NML_CLONE_SEARCH_P<slot> overrides per seat so
-	# the SAME net can play searched vs bare against itself — the improvement-
-	# operator experiment. Fallback: the global knob, unchanged behaviour.
-	var k_env := OS.get_environment("NML_CLONE_SEARCH_P%d" % int(ai_slot))
-	if k_env == "":
-		k_env = OS.get_environment("NML_CLONE_SEARCH")
-	var k := int(k_env)
-	var _ct_k := 0
-	var _ct_deep := 0
-	if k > 1:
-		var _ctk0 := Time.get_ticks_msec() if _ct_on else 0
-		var order: Array = []
-		for i in range(sc.size()):
-			order.append(i)
-		order.sort_custom(func(x: int, y: int) -> bool: return float(sc[x]) > float(sc[y]))
-		var top: Array = order.slice(0, mini(k, order.size()))
-		var best_score := -INF
-		for i in top:
-			var next := BattleSim.resolve(state, cands[i])
-			var s := AiMissionEval.score(next, int(ai_slot), BattleSim.reply_threat(next, int(ai_slot)))
-			if s > best_score:
-				best_score = s
-				best = i
-		# DEEP TEACHER (turn 4, NML_CLONE_SEARCH_DEPTH=r): the 1-ply pass above is
-		# only the SORTER now — the best DEEP_TOP candidates get a bounded PLAYOUT
-		# to the round horizon (AiPlanner.rollout_boundaries — the planner's own
-		# machinery, deterministic policy steps) and a LOCAL discount blend prices
-		# the boundaries. Deliberately not _blend_score: that consults the
-		# opener_seat static, and today's CI leak taught us what statics in a
-		# scoring identity cost. depth=0 (default) leaves the block above as the
-		# whole verdict — byte-identical to every corpus before turn 4.
-		var d_env := OS.get_environment("NML_CLONE_SEARCH_DEPTH_P%d" % int(ai_slot))
-		if d_env == "":
-			d_env = OS.get_environment("NML_CLONE_SEARCH_DEPTH")
-		var depth := int(d_env)
-		if _ct_on:
-			_ct_k = Time.get_ticks_msec() - _ctk0
-		if depth > 0:
-			var _ctd0 := Time.get_ticks_msec() if _ct_on else 0
-			var m_env := OS.get_environment("NML_CLONE_SEARCH_DEEP_TOP")
-			var deep_top: int = maxi(int(m_env) if m_env != "" else 8, 2)
-			var deep: Array = top.slice(0, mini(deep_top, top.size()))
-			var best_deep := -INF
-			for i in deep:
-				var ends: Array = AiPlanner.rollout_boundaries(state, cands[i], int(ai_slot), depth)
-				var total := 0.0
-				var weights := 0.0
-				var w := 1.0
-				for e in ends:
-					total += w * AiMissionEval.score(e, int(ai_slot), BattleSim.reply_threat(e, int(ai_slot)))
-					weights += w
-					w *= 0.5
-				var ds := total / maxf(weights, 0.0001)
-				if ds > best_deep:
-					best_deep = ds
-					best = i
-			if _ct_on:
-				_ct_deep = Time.get_ticks_msec() - _ctd0
-	if _ct_on:
-		printerr("[CTIME] R%d %s menu=%d net=%dms k=%dms deep=%dms total=%dms" % [
-			int(state.get("round", 0)), key, cands.size(), _ct_net, _ct_k, _ct_deep,
-			Time.get_ticks_msec() - _ct0])
-	if _teacher_rows_on():
-		# EXPERT ITERATION: what the amplified clone chose is the training
-		# signal for the NEXT generation — the same row shape as the teacher's.
-		# TR: held back, not recorded — _act may still re-gate this pick, and
-		# _flush_teacher_row stamps the row with what the body actually plays.
-		_pending_teacher_row = _teacher_row(state, key, cands, best, "clone")
-	var act: Dictionary = cands[best]
-	var kind := int(act["kind"])
-	record_decision({"kind": "clone", "unit": unit.get_name(),
-		"rule": "CLONE (NML-1009): the move the teacher would most likely have played, scored over the whole menu",
-		"candidates": [], "chosen": AiDecision.action_name(kind),
-		"why": "learned from the tree", "data": {"menu": menu.size(),
-			"score": float(sc[best]), "runner_up": float(sc[best - 1 if best > 0 else mini(1, sc.size() - 1)])}})
-	var out := {"used": true, "action": kind, "shoot": act.has("shoot"),
-		"toward": AiDecision.Toward.OBJECTIVE if kind == AiDecision.Action.RUSH \
-			else AiDecision.Toward.ENEMY, "why": "learned from the tree"}
-	if act.has("dest"):
-		out["goal"] = act["dest"]
-	var victim_key := str(act.get("charge", act.get("shoot", "")))
-	if victim_key != "" and (state["units"] as Dictionary).has(victim_key):
-		out["target"] = (state["units"][victim_key] as Dictionary)["unit"]
-	return out
-
-
-## P1 (NML-1009): one IMITATION ROW per teacher activation — the position the
-## net reads, the menu it chooses from, and WHICH entry the teacher took. Rows
-## with teacher = -1 (the P0 miss class) are written too: dropping them would
-## quietly flatter the corpus. Gated separately from the probe because the
-## rows are large (NML_TEACHER_ROWS=1).
-static var _teacher_rows_env := -1
-func _teacher_rows_on() -> bool:
-	if _teacher_rows_env == -1:
-		_teacher_rows_env = 1 if OS.get_environment("NML_TEACHER_ROWS") == "1" else 0
-	return _teacher_rows_env == 1
-
-
-## Builds the row; the CALLER decides when it is recorded. The tree probe is
-## already settled when it calls (its own gates spoke long before), so it
-## records at once; the clone holds its row back until _act has re-gated.
-func _teacher_row(state: Dictionary, key: String, cands: Array, idx: int,
-		cls: String) -> Dictionary:
-	# ONE source for the tuples (AiClone.menu_tuples): what the corpus records
-	# must be exactly what the clone later scores in play.
-	var menu := AiClone.menu_tuples(state, key, cands, terrain_type_at, los_checker)
-	return {"kind": "teacher_row", "unit": str(key),
-		"rule": "P1 (NML-1009): the teacher's pick, the menu it came from, and the position it was made in",
-		"candidates": [], "chosen": str(idx), "why": cls,
-		"data": {"side": int(ai_slot), "round": _current_round(), "class": cls,
-			"teacher": idx, "menu": menu,
-			"board": BattleSim.board_rows(state)}}
-
-
-## TR (NML-1009): the clone's row, held back and stamped with the action the
-## BODY plays. _solve_clone writes its argmax; _act's re-gates may then rewrite
-## it (Immobile/Artillery -> Hold, an illegal charge -> Rush), and a row emitted
-## before that teaches the next generation a move the game refused. Re-point at
-## the nearest menu entry of the EXECUTED kind; with none, -1 — the miss class
-## the trainer already drops, which is honest where inventing a label is not.
-var _pending_teacher_row: Dictionary = {}
 ## E2 (EPOCH_76_MOVE_FIXES): the once-per-game Speed Feat is spent only when the settled action moves the unit
 ## (ADVANCE, RUSH or CHARGE), as the core grants and stamps it (sim.rs speed_feat_band_in). A Hold keeps it.
 func _settle_speed_feat(unit: GameUnit, action: int, report: Dictionary, taken: Dictionary) -> void:
@@ -4855,60 +4421,13 @@ func _spend_speed_feat(unit: GameUnit, report: Dictionary, taken: Dictionary) ->
 	_rule_note(report, "%s: %s spends its once-per-game move bonus (+%.0f\"/+%.0f\")" % [feat_name, unit.get_name(), adv_b, rush_b], true)   # once-per-game spend — travels
 
 
-func _flush_teacher_row(action: int) -> void:
-	if _pending_teacher_row.is_empty():
-		return
-	var row := _pending_teacher_row
-	_pending_teacher_row = {}
-	var data: Dictionary = row["data"]
-	var menu: Array = data["menu"]
-	var idx := int(data["teacher"])
-	if idx >= 0 and idx < menu.size() and int((menu[idx] as Dictionary)["kind"]) != action:
-		var refused: Dictionary = menu[idx]
-		idx = _nearest_menu_entry(menu, action, float(refused["dest_x"]), float(refused["dest_z"]))
-		data["teacher"] = idx
-		data["regated"] = true
-		data["refused"] = int(refused["kind"])
-		row["chosen"] = str(idx)
-		row["why"] = "%s (re-gated)" % str(row["why"])
-	record_decision(row)
-
-
-## The entry of `kind` whose destination sits closest to (x, z) in inches; -1
-## when the menu holds no such entry at all.
-static func _nearest_menu_entry(menu: Array, kind: int, x: float, z: float) -> int:
-	var best := -1
-	var best_d := INF
-	for i in range(menu.size()):
-		var e: Dictionary = menu[i]
-		if int(e["kind"]) != kind:
-			continue
-		var d := pow(float(e["dest_x"]) - x, 2.0) + pow(float(e["dest_z"]) - z, 2.0)
-		if d < best_d:
-			best_d = d
-			best = i
-	return best
-
-
-## The captured state's key for a live unit ("" when it is not on the board).
-func _state_key_of(state: Dictionary, unit: GameUnit) -> String:
-	if unit == null:
-		return ""
-	for k in state["units"]:
-		if (state["units"][k] as Dictionary)["unit"] == unit:
-			return str(k)
-	return ""
-
-
 ## The planner as a position-solver-style overlay: executes the rollout intent the unit pick cached (R3) and maps it onto
 ## the solver-adoption shape. {} (no valid cached intent) => the caller keeps the decision-tree plan byte-identically.
 ## Emits the "planner" explainability record (intent sentence + expectation numbers).
 func _solve_planner(unit: GameUnit) -> Dictionary:
 	var sp_diff := active_difficulty()
-	AiMissionEval.fit_mode = sp_diff != null and sp_diff.eval_fit   # E4: leaf choice per preset
 	AiPlanner.playout_search = sp_diff != null and sp_diff.playout_search   # S-wave: per preset
 	BattleSim.hero_fold = sp_diff != null and sp_diff.hero_fold   # NML-1073 M5 BUG-3: per preset
-	AiMissionEval.eval_variant = _eval_variant_for(sp_diff)
 	_apply_aifix(sp_diff)
 	# R3: execute the rollout intent when it is still valid (same unit, same
 	# round, target still alive) — re-deriving 1-ply would undo the tempo choice the

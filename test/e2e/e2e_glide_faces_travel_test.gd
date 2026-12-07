@@ -19,17 +19,16 @@ var _root_before: Array
 
 
 func before_test() -> void:
-	BattleSim._core_env = 0   # P4.D-66: pinned to the GDScript AI; with the core up the shipped brain and the Rust search decide
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
 	_main = _runner.scene()
 	await _runner.simulate_frames(4)
 	SoloHarness.start(_main, [2])
+	_main.solo_controller.set_difficulty(2, SoloDifficulty.for_grade("nachtmahr"))
 
 
 func after_test() -> void:
-	BattleSim._core_env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null

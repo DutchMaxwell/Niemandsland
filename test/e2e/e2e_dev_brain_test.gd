@@ -52,7 +52,7 @@ func _planner_statics_now() -> Array:
 	return [AiPlanner.opener_by_finish, AiPlanner.no_end_threat, AiPlanner.brain_knobs, AiPlanner.leaf_opener,
 		AiPlanner.brain_breadth, AiPlanner.points_strength, AiPlanner.table_fidelity, AiPlanner.playout_search,
 		BattleSim.morale_by_probability, BattleSim.reply_v2, BattleSim.reply_skip_activated, BattleSim.reply_hold_gate,
-		BattleSim.hero_fold, AiMissionEval.fit_mode, AiMissionEval.eval_variant]
+		BattleSim.hero_fold]
 
 
 func _restore_planner_statics(v: Array) -> void:
@@ -69,8 +69,6 @@ func _restore_planner_statics(v: Array) -> void:
 	BattleSim.reply_skip_activated = v[10]
 	BattleSim.reply_hold_gate = v[11]
 	BattleSim.hero_fold = v[12]
-	AiMissionEval.fit_mode = v[13]
-	AiMissionEval.eval_variant = v[14]
 
 
 func _controller() -> SoloController:

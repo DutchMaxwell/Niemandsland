@@ -46,6 +46,13 @@ static func start(main: Node, ai_slots: Array[int] = [2], human_slot := 1) -> So
 	return controller
 
 
+## Pin an explicit difficulty grade for `slot` across `start_game()` / `_solo_apply_difficulty()`.
+static func pin_grade(main: Node, slot: int, grade: String) -> void:
+	main._solo_difficulty_grades[slot] = grade
+	if main.solo_controller != null:
+		main.solo_controller.set_difficulty(slot, SoloDifficulty.for_grade(grade))
+
+
 ## Instant dice and no pacing holds (headless sweeps).
 static func instant(main: Node, on := true) -> void:
 	main._solo_batch = on

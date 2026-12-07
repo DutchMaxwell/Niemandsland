@@ -382,10 +382,10 @@ static func active() -> bool:
 
 
 ## Pre-pick capture (INPUT): call right after the un-activated-pool loop and
-## BEFORE plan_with_rollout. Returns {} when the env seam is off
+## BEFORE the core search. Returns {} when the env seam is off
 ## or the line cap is already hit — the caller's finish() then no-ops too.
-## `school_world` (NML-1073 M3-0): core_selfplay's SchoolTerrain dict, used only as
-## a terrain fallback when `terrain_cb` is invalid (core_selfplay has no overlay).
+## `school_world` (NML-1073 M3-0): optional SchoolTerrain dict, used only as
+## a terrain fallback when `terrain_cb` is invalid.
 static func begin(state: Dictionary, me: int, pool: Array, terrain_cb: Callable,
 		school_world: Dictionary = {}) -> Dictionary:
 	var f := _dump_stream()
@@ -403,29 +403,22 @@ static func begin(state: Dictionary, me: int, pool: Array, terrain_cb: Callable,
 	_stamp_gate_reads(state, plain)
 	return {"kind": "act", "round": int(state["round"]), "player": me,
 		"statics": {"opener_seat": AiPlanner.opener_seat, "playout_search": AiPlanner.playout_search,
-			"fit_mode": AiMissionEval.fit_mode, "playout_net": AiPlanner.playout_net,
+			"fit_mode": false, "playout_net": {},
 			"policy_mode": AiPlanner.policy_mode},
 		"state": plain,
-		# NML-1073 M3-0b: whether THIS activation's caller wired a real charge-legality
-		# gate — SoloController does (charge_candidate_illegal, solo_controller.gd:1450,
-		# stamped at :3002/:3358/:3475/:3704), core_selfplay.gd never does. A replay must
-		# know this to decide whether stamping the pure gate replays the live search or
-		# manufactures a veto it never applied.
 		"charge_gate": (state.get("charge_illegal", Callable()) as Callable).is_valid(),
 		"charge_illegal": _charge_illegal_matrix(state),
 		"charge_illegal_grid": _charge_illegal_grid(state), "pool": pool_keys}
 
 
-## Post-pick write (OUTPUT): call once the final pick (a core-seam pick or
-## plan_with_rollout) is settled. `pending` is begin()'s return value — {}
-## (env off / cap hit) is a silent no-op.
+## Post-pick write (OUTPUT): call once the final core pick is settled.
+## `pending` is begin()'s return value — {} (env off / cap hit) is a silent no-op.
 static func finish(pending: Dictionary, pick: Dictionary) -> void:
 	if pending.is_empty() or _stream == null or _count >= _max:
 		return
 	pending["pick"] = _flatten_vec3(pick)
-	# NML-1073 M2-0b: plan_with_rollout's search-trace bookkeeping — read once,
-	# then reset so the NEXT activation (or a core-seam pick that never calls
-	# plan_with_rollout) never carries this one's stale trace forward.
+	# Search-trace bookkeeping: read once, then reset so the next activation
+	# never carries this one's stale trace forward.
 	pending["trace"] = AiPlanner.trace
 	AiPlanner.trace = {}
 	_stream.store_line(JSON.stringify(pending, "", true, true))

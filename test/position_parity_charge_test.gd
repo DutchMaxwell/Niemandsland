@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## Replay the same fixed charge inputs and expected outputs as the Rust pins.
 const Parity := preload("res://tools/position_parity.gd")
-const Replay := preload("res://tools/node_recheck.gd")
+const Replay := preload("res://tools/plain_state_replay.gd")
 
 var _epoch0: int
 

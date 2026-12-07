@@ -81,8 +81,60 @@ func _layout(s: int, wiped := 0) -> void:
 	SoloController.mission_vp_flavour = (FLAVOURS[rng.randi_range(0, 2)] as Dictionary).duplicate()
 
 
+## Test-local rulebook oracle for plain round-end seizing and VP scoring (rules 3.6):
+## one side within 3" base-edge seizes, both sides contest to neutral, neither keeps owner.
+func _ref_round_end(st: Dictionary, owners: Array, vp: Array, memo: Dictionary) -> void:
+	var objs: Array = st.get("objectives", [])
+	var round_no := int(st.get("round", 1))
+	for i in objs.size():
+		var op: Vector3 = (objs[i] as Dictionary)["pos"]
+		var sides := {}
+		for k in st["units"]:
+			var su: Dictionary = st["units"][k]
+			if int(su.get("alive", 0)) <= 0 or bool(su.get("shaken", false)) or bool(su.get("aircraft", false)) \
+					or int(su.get("ambush_arrived_round", -1)) == round_no:
+				continue
+			var pid := int(su["player"])
+			if sides.has(pid):
+				continue
+			var ps: Array = su.get("positions", [])
+			var radii: Array = su.get("radii", [])
+			var best := INF
+			for pi in ps.size():
+				var dp: Vector3 = (ps[pi] as Vector3) - op
+				var r_in: float = (float(radii[pi]) / INCH) if pi < radii.size() else 0.0
+				best = minf(best, Vector3(dp.x, 0.0, dp.z).length() / INCH - r_in)
+			if best <= SoloController.OBJECTIVE_CONTROL_IN + 0.001:
+				sides[pid] = true
+		if sides.size() == 1:
+			owners[i] = int(sides.keys()[0])
+		elif sides.size() > 1:
+			owners[i] = 0
+	for o in owners:
+		if int(o) == 1 or int(o) == 2:
+			vp[int(o) - 1] += 1
+	var majority := str(SoloController.mission_vp_flavour.get("majority", "end"))
+	var bonus := func() -> void:
+		var m1: int = owners.count(1)
+		var m2: int = owners.count(2)
+		if m1 > m2:
+			vp[0] += 1
+		elif m2 > m1:
+			vp[1] += 1
+	if majority == "round":
+		bonus.call()
+	if bool(SoloController.mission_vp_flavour.get("first_seize", false)) and int(memo.get("first_seizer", 0)) == 0:
+		for o in owners:
+			if int(o) == 1 or int(o) == 2:
+				memo["first_seizer"] = int(o)
+				vp[int(o) - 1] += 1
+				break
+	if round_no >= _main._solo_total_rounds() and majority == "end":
+		bonus.call()
+
+
 ## The round end of layout `s`, booked by the core ("core" / "end_round") or verified against
-## `BattleSim.playout_seize` + `vp_score_round` / `vp_score_end` ("ref").
+## the rulebook oracle above ("ref").
 func _round_end(s: int, how: String, fallback := "") -> Dictionary:
 	_layout(s)
 	if fallback != "":
@@ -101,12 +153,9 @@ func _round_end(s: int, how: String, fallback := "") -> Dictionary:
 		var st := BattleSim.capture(_main.opr_army_manager, _main.solo_controller.objectives_provider,
 			_main.solo_controller.objective_owner_of, _main.opr_army_manager.current_round, 4)
 		var owners: Array = _main.terrain_overlay.get_objective_owners()
-		BattleSim.playout_seize(st, owners)
 		var vp: Array = SoloController.mission_vp.duplicate()
 		var memo: Dictionary = SoloController.mission_vp_memo.duplicate()
-		BattleSim.vp_score_round(owners, vp, SoloController.mission_vp_flavour, memo, SoloController.mission_markers)
-		if _main.opr_army_manager.current_round >= _main._solo_total_rounds():
-			BattleSim.vp_score_end(owners, vp, SoloController.mission_vp_flavour)
+		_ref_round_end(st, owners, vp, memo)
 		_main.battle_log.entry_added.disconnect(on_entry)
 		return {"owners": owners, "vp": vp, "memo": memo}
 	elif how == "end_round":
