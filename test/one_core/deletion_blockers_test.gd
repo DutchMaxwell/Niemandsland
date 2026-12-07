@@ -685,3 +685,16 @@ func test_the_gdscript_search_leaf_evaluator_and_research_arms_are_gone() -> voi
 		.override_failure_message("SoloGrade.preset_for still carries core_up").is_false()
 	for b in BLOCKERS:
 		assert_str(String(b["retire"])).is_not_equal("one-core-move MV-12")
+
+
+## one-core-deploy 3.2: a unit the table creates mid-game (Reinforcement's copy, Spawn, Split) lands on the rules core's
+## spots (`_core_arrival_spots` -> `NmlCore.arrive_one`). RED: call the table's lattice search
+## (`reinforcement_spots(` / `_solo_rule_unit_spots(`) from either placement again.
+func test_no_table_code_searches_a_created_units_spot() -> void:
+	var mn := _source("res://scripts/main.gd")
+	var pick := _span(mn, "func _reinforcement_pick_spots(")
+	var create := _span(mn, "func _solo_create_rule_unit(")
+	assert_bool(pick.contains("reinforcement_spots(")).override_failure_message("Reinforcement searches itself").is_false()
+	assert_bool(create.contains("_solo_rule_unit_spots(")).override_failure_message("Spawn/Split searches itself").is_false()
+	assert_bool(pick.contains("_core_arrival_spots(") and create.contains("_core_arrival_spots(")).is_true()
+	assert_bool(_span(mn, "func _core_arrival_spots(").contains(".call(\"arrive_one\"")).is_true()

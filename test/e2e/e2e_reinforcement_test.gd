@@ -21,6 +21,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
+const ArrivalFacade := preload("res://test/support/arrival_facade.gd")
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -468,3 +469,30 @@ func test_a_promise_survives_a_save_taken_before_the_copy_arrives() -> void:
 	assert_int(SoloController.reinforcement_due_round(loaded)).is_equal(due) \
 		.override_failure_message("the promised copy was forgotten across the save")
 	await E2EBoot.settle(get_tree())
+
+
+func test_a_pocket_too_small_for_the_whole_copy_takes_what_fits() -> void:
+	# The strip is blanketed by the carrier's own side (no enemy ring) except one 3x3 pocket: the whole 4-model copy
+	# cannot land, a single model can. The core places the copy if it can, then one model fewer, down to one.
+	var u := _carrier("Clan Rats", 4)
+	var trect := _table_rect()
+	var margin: float = SoloController.REINFORCEMENT_EDGE_IN * INCH
+	var hole := Vector2(trect.position.x + 0.9 * 20.0 * INCH, trect.position.y + 0.9 * 6.0 * INCH)
+	var wall: Array = []
+	var x: float = trect.position.x
+	while x <= trect.end.x:
+		var z: float = trect.position.y
+		while z <= trect.end.y:
+			var p := Vector3(x, 0.0, z)
+			if SoloController.reinforcement_spot_in_strip(p, 0.016, trect, margin) \
+					and not (absf(x - hole.x) < 1.0 * INCH and absf(z - hole.y) < 1.0 * INCH):
+				wall.append(p)
+			z += 0.9 * INCH
+		x += 0.9 * INCH
+	_reg(E2EBoot.make_unit(_main, 1, "OwnWall", wall))
+	var radii: Array = []
+	for i in 4:
+		radii.append(ArrivalFacade.reinforcement_model_radius(_main, u, i))
+	var spots: Array = await ArrivalFacade.reinforcement_pick_spots(_main, u, radii, true)
+	assert_int(spots.size()).override_failure_message("the pocket fits at least one model").is_greater(0)
+	assert_int(spots.size()).override_failure_message("the pocket cannot hold the whole copy").is_less(4)

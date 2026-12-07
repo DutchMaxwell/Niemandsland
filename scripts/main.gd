@@ -15953,8 +15953,17 @@ func _reinforcement_pick_spots(original: GameUnit, radii: Array, ai: bool) -> Ar
 	var margin_m: float = SoloController.reinforcement_edge_m(original)
 	var blockers: Array = _reinforcement_blockers(original)
 	var prefer: Vector3 = _reinforcement_prefer_point(original, trect)
-	var step_m: float = OPRArmyManager.INCHES_TO_METERS
-	var auto_spots: Array = SoloController.reinforcement_spots(radii, trect, margin_m, blockers, prefer, step_m)
+	var edge := {"zone": trect, "zone_kind": "edge_strip", "band_m": margin_m, "objectives": [Vector2(prefer.x, prefer.z)],
+		"flying": original.has_special_rule("Strider") or original.has_special_rule("Flying"),
+		"system": RulesRegistry.system_of_unit(original)}
+	var base_r: float = radii.reduce(func(a: float, r: float) -> float: return maxf(a, float(r)), 0.0)
+	var auto_spots: Array = []
+	# Maintainer decision (the Reanimation pattern): what legally fits is placed, the rest is forfeit. The core places
+	# the whole copy if it can; only then does the table ask it for one model fewer, down to one.
+	for n in range(radii.size(), 0, -1):
+		auto_spots = _core_arrival_spots(edge, n, base_r, blockers)
+		if not auto_spots.is_empty():
+			break
 	if ai or auto_spots.is_empty():
 		return auto_spots
 	if not _solo_i_own_unit(original):
@@ -25480,7 +25489,11 @@ func _solo_create_rule_unit(carrier: GameUnit, anchor: ModelInstance, raw: Strin
 	if not anchor.is_alive:
 		blockers.append({"p": center, "r": anchor_radius})
 	var bounds := _table_rect().grow(-radius)
-	var positions := _solo_rule_unit_spots(shape, zone, blockers, bounds, center, reach_in)
+	var positions := _core_arrival_spots({"zone": _table_rect(), "zone_kind": "circle",
+		"center": Vector2(center.x, center.z), "radius_m": reach_in * 0.0254 + anchor_radius,
+		"objectives": [Vector2(center.x, center.z)], "flying": profile.special_rules.any(
+			func(r: Variant) -> bool: return str(r).begins_with("Flying") or str(r).begins_with("Strider")),
+		"system": RulesRegistry.system_of_unit(carrier)}, count, radius, blockers)
 	if positions.is_empty():
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: no legal placement for %s [%d]" % [rule, unit_name, count], true)
 		return false
@@ -25569,6 +25582,27 @@ func _solo_rule_unit_shape(count: int, radius: float) -> Array:
 		shape.append({"off": Vector2(float(i % columns) - float(columns - 1) * 0.5,
 			float(i / columns) - float(rows - 1) * 0.5) * spacing, "r": radius})
 	return shape
+
+
+## The rules core's landing spots for a unit the table creates mid-game (Reinforcement's copy on the edge strip,
+## Spawn and Split inside their circle): `NmlCore.arrive_one` over `query` (zone, zone_kind and its keys, objectives,
+## flying, system) with `count` models of radius `base_r`; `blockers` are [{p: Vector3, r: float}] (every standing
+## base, rings folded in). The whole unit lands or none of it: [] when no legal spot exists.
+func _core_arrival_spots(query: Dictionary, count: int, base_r: float, blockers: Array) -> Array:
+	var q := query.duplicate()
+	q["occupied"] = blockers.map(func(b: Dictionary) -> Dictionary:
+		return {"pos": Vector2((b["p"] as Vector3).x, (b["p"] as Vector3).z), "radius": float(b["r"])})
+	q["model_count"] = count
+	q["base_r"] = base_r
+	q["regiment"] = false
+	q["rules_epoch"] = AiActRecorder.rules_epoch
+	q["terrain"] = AiActRecorder._terrain_line(_solo_terrain_sampler())
+	var res: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("arrive_one", q)
+	var out: Array = []
+	if bool(res.get("placed", false)):
+		for p: Vector2 in res.get("positions", PackedVector2Array()):
+			out.append(Vector3(p.x, 0.0, p.y))
+	return out
 
 
 func _solo_rule_unit_spots(shape: Array, zone: Dictionary, blockers: Array, bounds: Rect2,
