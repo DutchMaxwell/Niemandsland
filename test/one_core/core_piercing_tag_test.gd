@@ -98,7 +98,7 @@ func _volley(door: String, s: int, markers: int, source: String, core_run: bool)
 	else:
 		CoreActivation._env = 1 if core_run else 0
 		if core_run:
-			assert_bool(_main.core_activation_start(att)).override_failure_message("seed %d: no Start" % s).is_true()
+			assert_bool(await _main.core_activation_start(att)).override_failure_message("seed %d: no Start" % s).is_true()
 		await _main._run_human_attack(att, foe, false)
 		CoreActivation.close_session(_main, att.unit_id)
 		CoreActivation._env = 1

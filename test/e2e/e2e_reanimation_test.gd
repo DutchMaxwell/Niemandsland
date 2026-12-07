@@ -220,16 +220,16 @@ func _my_bots(unit_name: String, rules: Array = ["Reanimation"]) -> GameUnit:
 
 
 func test_opening_a_window_and_cancelling_rolls_no_reanimation() -> void:
+	# one-core-reanimation (2.4): Activate (`core_activation_start`) is the binding activation start;
+	# opening and cancelling a Shoot or Spot window without a live Activate (or after Activate already rolled) rolls nothing.
 	var u := _my_bots("Mine", ["Reanimation", "Precision Spotter"])
 	_reg(E2EBoot.make_unit(_main, 2, "Foe", [Vector3(10.0 * INCH, 0, 0)]))
-	await E2EBoot.start_activation(_main, u)   # the explicit activation a player opens first (the Start door rolls nothing)
-	await _main.solo_begin_targeting(u, false)   # Shoot: the targeting window opens ...
-	_main._solo_end_targeting()                  # ... and the right-click cancels it
-	await E2EBoot.start_activation(_main, u)   # the explicit activation a player opens first (the Start door rolls nothing)
-	await _main.solo_begin_spot(u)               # Spot: the pick window opens ...
-	_main._solo_end_targeting()                  # ... and is cancelled too
+	await _main.solo_begin_targeting(u, false)   # no open activation: door refuses, rolls nothing
+	_main._solo_end_targeting()
+	await _main.solo_begin_spot(u)               # no open activation: door refuses, rolls nothing
+	_main._solo_end_targeting()
 	assert_int(_count("Reanimation: Mine rolls")) \
-		.override_failure_message("a cancelled window rolled a free Reanimation:\n%s" % _log_text()) \
+		.override_failure_message("a window without Activate rolled a free Reanimation:\n%s" % _log_text()) \
 		.is_equal(0)
 	assert_int(int(u.unit_properties.get("reanimated_round", -1))).is_equal(-1)
 	assert_int(u.get_alive_count()).is_equal(2)
@@ -238,11 +238,12 @@ func test_opening_a_window_and_cancelling_rolls_no_reanimation() -> void:
 func test_the_committed_spot_pick_begins_the_activation_once() -> void:
 	var u := _my_bots("Mine", ["Reanimation", "Precision Spotter"])
 	var foe := _reg(E2EBoot.make_unit(_main, 2, "Foe", [Vector3(10.0 * INCH, 0, 0)]))
-	await E2EBoot.start_activation(_main, u)   # the explicit activation a player opens first (the Start door rolls nothing)
+	await E2EBoot.start_activation(_main, u)   # Activate runs the core activation start once
+	assert_int(_count("Reanimation: Mine rolls")).override_failure_message("Activate must roll Reanimation once").is_equal(1)
 	await _main.solo_begin_spot(u)
-	assert_int(_count("Reanimation: Mine rolls")).override_failure_message("the open window rolled already").is_equal(0)
+	assert_int(_count("Reanimation: Mine rolls")).override_failure_message("opening Spot rolled a second time").is_equal(1)
 	assert_bool((_main._solo_target_mode.get("spot_valid", []) as Array).has(foe)).is_true()
-	await _main._solo_spot_click(foe)   # the pick commits: the activation begins HERE
+	await _main._solo_spot_click(foe)
 	assert_int(_count("Reanimation: Mine rolls")).is_equal(1)
 	assert_int(int(u.unit_properties.get("reanimated_round", -1))).is_equal(_main.opr_army_manager.current_round)
 	assert_bool(_main.has_method("begin_activation")).override_failure_message("no begin_activation door").is_true()
@@ -273,12 +274,13 @@ func test_a_committed_attack_begins_the_activation_before_it_shoots() -> void:
 	u.source_data = src
 	var foe := _reg(E2EBoot.make_unit(_main, 2, "Foe", [Vector3(10.0 * INCH, 0, 0)]))
 	foe.activate(1)   # NACHTMAHR has nothing left to answer with — the reply turn is not this case
-	await E2EBoot.start_activation(_main, u)   # the explicit activation a player opens first (the Start door rolls nothing)
+	await E2EBoot.start_activation(_main, u)   # Activate runs Reanimation before the volley
+	assert_int(_count("Reanimation: Mine rolls")).override_failure_message("Activate must roll Reanimation once").is_equal(1)
 	await _main.solo_begin_targeting(u, false)
-	assert_int(_count("Reanimation: Mine rolls")).override_failure_message("the open window rolled already").is_equal(0)
+	assert_int(_count("Reanimation: Mine rolls")).override_failure_message("opening targeting rolled a second time").is_equal(1)
 	_main._solo_end_targeting()   # the target click ends the targeting mode, then attacks
 	await _main._run_human_attack(u, foe, false)
-	assert_int(_count("Reanimation: Mine rolls")).override_failure_message("the committed attack rolled no Reanimation").is_equal(1)
+	assert_int(_count("Reanimation: Mine rolls")).override_failure_message("the committed attack rolled Reanimation again").is_equal(1)
 	# "When activated": the restores come BEFORE the volley, not with the activation's end marker.
 	assert_int(_first("Foe")).override_failure_message("the volley logged nothing:\n%s" % _log_text()).is_greater(-1)
 	assert_int(_first("Reanimation: Mine rolls")) \
@@ -287,15 +289,25 @@ func test_a_committed_attack_begins_the_activation_before_it_shoots() -> void:
 
 
 func test_a_cast_refused_for_tokens_begins_nothing() -> void:
+	# Without Activate (or if Activate is refused), a cast refused for tokens rolls no Reanimation;
+	# and after an Activate that already ran, a refused cast never triggers a second roll.
 	var u := _my_bots("Mine")
 	var foe := _reg(E2EBoot.make_unit(_main, 2, "Foe", [Vector3(10.0 * INCH, 0, 0)]))
 	u.casts_current = 0
-	await E2EBoot.start_activation(_main, u)   # the explicit activation a player opens first (the Start door rolls nothing)
+	var blocker := _reg(E2EBoot.make_unit(_main, 1, "Blocker", [Vector3(-10.0 * INCH, 0, 0)]))
+	await E2EBoot.start_activation(_main, blocker)   # another unit is already active -> Mine's Activate is refused
+	await E2EBoot.start_activation(_main, u)
+	assert_int(_count("Reanimation: Mine rolls")) \
+		.override_failure_message("a refused Activate rolled a free Reanimation") \
+		.is_equal(0)
+	CoreActivation.cancel(_main, blocker)
+	await E2EBoot.start_activation(_main, u)
+	assert_int(_count("Reanimation: Mine rolls")).is_equal(1)
 	await _main._run_human_cast(u, u, {"name": "Bolt", "threshold": 2}, [foe])
 	assert_str(_log_text()).contains("Mine: not enough tokens for Bolt")
 	assert_int(_count("Reanimation: Mine rolls")) \
-		.override_failure_message("a refused cast began the activation — a free Reanimation") \
-		.is_equal(0)
+		.override_failure_message("a refused cast rolled Reanimation a second time") \
+		.is_equal(1)
 
 
 func test_the_ai_pick_is_peeked_once_and_then_consumed() -> void:

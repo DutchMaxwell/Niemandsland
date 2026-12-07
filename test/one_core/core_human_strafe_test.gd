@@ -81,7 +81,7 @@ func _run(s: int, rifle: bool, core_run: bool, foe_rules := [], foe_ledger := {}
 		m.node.set_meta("model_instance", m)
 	CoreActivation._env = 1 if core_run else 0
 	if core_run:
-		assert_bool(_main.core_activation_start(att)).override_failure_message("seed %d: no Start" % s).is_true()
+		assert_bool(await _main.core_activation_start(att)).override_failure_message("seed %d: no Start" % s).is_true()
 	var lines: Array = []
 	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
 	_main.battle_log.entry_added.connect(tap)
