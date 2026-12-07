@@ -1348,6 +1348,8 @@ impl NmlCore {
     #[func]
     fn deploy_place(&mut self, query_json: GString, terrain: Variant) -> VarDictionary {
         self.deploy_call("deploy_place", || deploycall::place(&query_json.to_string(), &terrain))
+    }
+
     /// Mission reserves (`deployment::mission_arrivals`): `faces` = one tray die per held unit, in held order;
     /// returns one bool per die, true = the unit arrives this round.
     #[func]
