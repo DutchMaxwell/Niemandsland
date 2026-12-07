@@ -11896,10 +11896,7 @@ fn say_melee(tray: &mut Tray, side: i64, text: String) {
 /// Validates and applies a player's `post_melee:<unit>` free answer (`<idx>:<x>,<y>,<z>;...` in living chain order:
 /// host then living joined heroes) against the allowance from the post-melee spots, `rest_illegal` and explicit >= 1"
 /// enemy separation. Returns `Ok((cand, moved_any))` or `Err(reason)`.
-#[allow(clippy::too_many_arguments)]
-fn apply_post_melee(
-    next: &State, t: &Terrain, winner: usize, wname: &str, (band_in, sep): (f64, bool), answer: &str, seams: Seams,
-) -> Result<(State, bool), String> {
+fn apply_post_melee(next: &State, t: &Terrain, winner: usize, wname: &str, (band_in, sep): (f64, bool), answer: &str, seams: Seams) -> Result<(State, bool), String> {
     let chain: Vec<usize> = std::iter::once(winner).chain(next.attached[winner].iter().copied().filter(|&h| seams.hero_attach && next.alive[h] > 0)).collect();
     let flat: Vec<(usize, usize)> = chain.iter().flat_map(|&u| (0..next.positions[u].len()).map(move |m| (u, m))).collect();
     let mut cand = next.clone();
@@ -11921,9 +11918,7 @@ fn apply_post_melee(
         moved_any |= d_in * IN2M > 0.0005;
     }
     if sep || moved_any {
-        if let Some(ill) = crate::mv::legal::rest_illegal(&cand, t, &chain).into_iter().next() {
-            return Err(format!("{wname}: illegal post-melee position ({})", ill.kind));
-        }
+        if let Some(ill) = crate::mv::legal::rest_illegal(&cand, t, &chain).into_iter().next() { return Err(format!("{wname}: illegal post-melee position ({})", ill.kind)); }
         let close = flat.iter().any(|&(u, m)| {
             let (p, ru) = (cand.positions[u][m], cand.radii[u].get(m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M));
             (0..cand.units()).filter(|&v| cand.alive[v] > 0 && cand.player[v] != cand.player[winner]).any(|v| {

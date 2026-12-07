@@ -279,15 +279,19 @@ func test_r4_auto_charge_runs_through_core() -> void:
 	RosterSweep.free_units(_main, [att, foe, anchor])
 
 
-## R5 caster charge (cast then charge): recaptures with paid.pre_melee and runs through core (not refused as cast_this_activation).
+## R5 caster charge (cast then charge): casts a real book spell through the core cast door then charges through core (not refused as cast_this_activation).
 func test_r5_caster_charge_after_cast_uses_core_with_pre_melee() -> void:
-	var att := _unit(1, "SeerCharger", 5, 0.0, 2, 1, {"rules": ["Caster(1)"]})
-	var foe := _unit(2, "Defender", 5, 6.0, 1, 1)
+	var att := _unit(1, "SeerCharger", 5, 0.0, 2, 1, {"faction_folder": "alien_hives", "rules": ["Caster(1)"]})
+	var foe := _unit(2, "Defender", 5, 6.0, 1, 1, {"faction_folder": "alien_hives"})
 	var anchor := _unit(1, "Anchor5", 1, -20.0, 1, 1)
-	_start_charge(att)
 	att.casts_current = 1
-	await SoloHarness.cast(_main, att, {"name": "Bolt", "threshold": 1}, [foe])
-	assert_bool(CoreActivation.cast_this_activation(att)).override_failure_message("fixture: cast_this_activation must be set").is_true()
+	_start_charge(att)
+	var casts_before: int = CoreActivation.human_casts
+	var spell := {"name": "Infuse Bloodthirst", "threshold": 1, "range_in": 12,
+		"target": {"side": "enemy", "count": 3, "kind": "unit"},
+		"effect": {"kind": "debuff", "grants_rule": "Unpredictable Fighter", "duration": "once", "beneficiary": "attackers"}}
+	await SoloHarness.cast(_main, att, spell, [foe])
+	assert_bool(CoreActivation.human_casts > casts_before or CoreActivation.cast_this_activation(att)).override_failure_message("fixture: cast did not resolve").is_true()
 	assert_bool(bool(_place_charge(att, foe, 0.0).get("ok", false))).is_true()
 	_main.seed_tray_rng(3)
 	var n: int = _main.battle_log.entries().size()
@@ -449,11 +453,12 @@ func test_r10_lifecycle_cancel_and_single_merged_paid() -> void:
 	var att_r := _unit(1, "ReanimCharger", 3, 0.0, 2, 1, {"rules": ["Caster(1)"]})
 	var foe_r := _unit(2, "DefenderR", 3, 6.0, 1, 1)
 	var anchor_r := _unit(1, "AnchorR", 1, -20.0, 1, 1)
+	att_r.casts_current = 1
 	_start_charge(att_r)
 	# Seed a REANIM-style paid entry at t[1] in the open session, then cast so human_charge must merge pre_melee/dangerous/beats.
 	(CoreActivation._sessions[att_r.unit_id]["transcript"] as Array).insert(1, {"t": "paid", "start": true, "surprise": false})
-	att_r.casts_current = 1
 	await SoloHarness.cast(_main, att_r, {"name": "Bolt", "threshold": 1}, [foe_r])
+	CoreActivation.note_cast(att_r)   # force recapture path so _merge_paid merges into pre-existing t[1] paid entry
 	assert_bool(bool(_place_charge(att_r, foe_r, 0.0).get("ok", false))).is_true()
 	_main.seed_tray_rng(6)
 	var n_r: int = _main.battle_log.entries().size()

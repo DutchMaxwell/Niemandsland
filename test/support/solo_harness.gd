@@ -363,11 +363,6 @@ static func set_owner_timeout(main: Node, seconds: float) -> void:
 		main._owner_requests.timeout_s = seconds
 
 
-## Aborts pending owner requests for a departed peer (`peer` = 0 aborts all).
-static func release_owner_waiters(main: Node, peer := 0) -> void:
-	main._solo_release_owner_waiters(peer)
-
-
 ## Re-sends pending owner requests to a rejoining peer (`peer_id`).
 static func resend_owner_requests(main: Node, peer_id: int) -> void:
 	main._resend_pending_owner_requests(peer_id)
