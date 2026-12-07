@@ -1,0 +1,184 @@
+//! Marshalling for the AI deployment doors (`NmlCore.deploy_fill`, `deploy_order`, `deploy_place`): the table's
+//! deployment queue asks the core for its draws and for each unit's spot. Every query is JSON and fails closed: a
+//! malformed or incomplete query is an error, never a default placement.
+use godot::prelude::*;
+use nml_core::deployment::{
+    self, deploy_base_radius_of, deploy_footprint_offsets, deploy_turn, Gates, ModelShape, Occupied, Rect, UnitSpec,
+};
+use nml_core::objectives::zones_of_list;
+use nml_core::rng::GodotRng;
+use nml_core::terrain::Terrain;
+use serde::Deserialize;
+
+/// The caller's `RandomNumberGenerator` stream (its `state`, default increment), as the roll-off door reads it.
+fn stream(state: i64) -> GodotRng {
+    GodotRng { state: state as u64, inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1 }
+}
+
+fn parse<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, String> {
+    serde_json::from_str(json).map_err(|e| format!("malformed deployment query: {e}"))
+}
+
+/// `deployment::transport_fill` on the caller's stream: `capacities` = the fill candidates in list order (cargo
+/// capacity, 0 = a unit that may ride). Returns `{"fills": [t, c, t, c, ...], "state"}`.
+pub fn fill(capacities: &[i64], state: i64) -> VarDictionary {
+    let mut rng = stream(state);
+    let pairs = deployment::transport_fill(capacities, &mut rng);
+    let mut d = VarDictionary::new();
+    d.set("fills", &pairs.iter().flat_map(|&(t, c)| [t as i64, c as i64]).collect::<PackedInt64Array>());
+    d.set("state", rng.state_i64());
+    d
+}
+
+/// The side's draw phase after the fill (`split_into_groups`, `assign_sections`, `placement_order`) on the stream
+/// at `state`: `units_json` = one `[scout, ambush]` row per deployable unit (alive, unattached, not riding), in list
+/// order. Returns `{"section_of": [..per unit..], "main": [..], "scouts": [..] (unit indices in deploy order), "state"}`.
+pub fn order(state: i64, units_json: &str) -> Result<VarDictionary, String> {
+    let units: Vec<(bool, bool)> = parse(units_json)?;
+    let mut rng = stream(state);
+    let specs: Vec<UnitSpec> =
+        units.iter().map(|&(scout, ambush)| UnitSpec { scout, ambush, ..UnitSpec::default() }).collect();
+    let mut section_of = vec![0_i64; specs.len()];
+    if !specs.is_empty() {
+        let groups = deployment::split_into_groups(specs.len(), &mut rng);
+        let sections = deployment::assign_sections(groups.len(), &mut rng);
+        for (g, members) in groups.iter().enumerate() {
+            for &i in members {
+                section_of[i] = sections[g];
+            }
+        }
+    }
+    let order = if specs.is_empty() { Vec::new() } else { deployment::placement_order(&specs, &mut rng) };
+    let ids = |scout: bool| order.iter().filter(|&&i| specs[i].scout == scout).map(|&i| i as i64).collect::<PackedInt64Array>();
+    let mut d = VarDictionary::new();
+    d.set("section_of", &section_of.into_iter().collect::<PackedInt64Array>());
+    d.set("main", &ids(false));
+    d.set("scouts", &ids(true));
+    d.set("state", rng.state_i64());
+    Ok(d)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlaceUnit {
+    key: String,
+    /// One `[is_oval, w_mm, d_mm, tough]` row per deployment model: the host's models, then every joined hero's.
+    models: Vec<(bool, i64, i64, i64)>,
+    scout: bool,
+    ignores_terrain: bool,
+    vanguard: bool,
+    place_in_in: f64,
+    regiment: bool,
+    skirmish: bool,
+    facing_rad: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlaceQuery {
+    unit: PlaceUnit,
+    section: i64,
+    /// `[x, y, w, h]` metres: the side's (or phase's) zone rectangle.
+    zone: [f64; 4],
+    /// The catalog shape inside the rectangle (`DeploymentCatalog.zone_shapes`); `[]` = the rectangle alone.
+    zones: serde_json::Value,
+    /// `{"min_from_enemy_in", "max_from_friend_in", "min_from_marker_in"}`; `{}` = none.
+    gates: serde_json::Map<String, serde_json::Value>,
+    /// The side's own discs so far, `[x_m, z_m, radius_m]` (the door returns the list to carry on).
+    occupied: Vec<[f64; 3]>,
+    /// The side's own placed model bases, `[x_m, z_m, radius_m]` (the friend reach is measured on them).
+    friends: Vec<[f64; 3]>,
+    /// The enemy's placed bases, `[x_m, z_m, radius_m]`.
+    enemy: Vec<[f64; 3]>,
+    objectives: Vec<[f64; 2]>,
+    /// The table's size in feet: the board's extent when no terrain line rides along.
+    table_ft: [f64; 2],
+    rules_epoch: u32,
+}
+
+fn disc(b: &[f64; 3]) -> Occupied {
+    Occupied { pos: (b[0], b[1]), radius: b[2] }
+}
+
+/// One AI unit's deployment spot (`deployment::deploy_turn`). Returns `{"spot", "models": [Vector2..], "pushed",
+/// "occupied": [[x, z, r]..], "events": [{rule, chosen, why, x_m, z_m}..], "base_r"}`.
+pub fn place(query_json: &str, terrain: &Variant) -> Result<VarDictionary, String> {
+    let q: PlaceQuery = parse(query_json)?;
+    let board = &board_of(terrain, q.table_ft)?;
+    let u = &q.unit;
+    if u.models.is_empty() {
+        return Err(format!("unit {:?} has no deployment models", u.key));
+    }
+    let model_shapes: Vec<ModelShape> =
+        u.models.iter().map(|&(is_oval, w_mm, d_mm, tough)| ModelShape { is_oval, w_mm, d_mm, tough, n: 1 }).collect();
+    let mut spec = UnitSpec {
+        key: u.key.clone(),
+        model_count: u.models.len() as i64,
+        scout: u.scout,
+        ignores_terrain: u.ignores_terrain,
+        vanguard: u.vanguard,
+        place_in_m: Some(u.place_in_in * nml_core::IN2M),
+        facing_rad: u.facing_rad,
+        model_shapes,
+        ..UnitSpec::default()
+    };
+    spec.base_r_m = deploy_base_radius_of(&spec);
+    spec.footprint = if u.regiment { Vec::new() } else { deploy_footprint_offsets(u.models.len(), spec.base_r_m, u.skirmish) };
+    let gate = |k: &str| q.gates.get(k).and_then(serde_json::Value::as_f64).unwrap_or(0.0) * nml_core::IN2M;
+    let gates = (!q.gates.is_empty()).then(|| Gates {
+        min_from_enemy_m: gate("min_from_enemy_in"),
+        max_from_friend_m: gate("max_from_friend_in"),
+        min_from_marker_m: gate("min_from_marker_in"),
+    });
+    let zones = zones_of_list(&q.zones);
+    let mut occupied: Vec<Occupied> = q.occupied.iter().map(disc).collect();
+    let friends: Vec<Occupied> = q.friends.iter().map(disc).collect();
+    let enemy: Vec<Occupied> = q.enemy.iter().map(disc).collect();
+    let objectives: Vec<(f64, f64)> = q.objectives.iter().map(|o| (o[0], o[1])).collect();
+    let (p, events) = deploy_turn(&spec, q.section, &Rect::new(q.zone[0], q.zone[1], q.zone[2], q.zone[3]),
+        (!zones.is_empty()).then_some(zones.as_slice()), gates.as_ref(), &mut occupied, &friends, &enemy, &objectives, board,
+        q.rules_epoch);
+    if !p.spot.0.is_finite() || !p.spot.1.is_finite() {
+        return Err(format!("no spot for unit {:?}", u.key));
+    }
+    let mut d = VarDictionary::new();
+    d.set("spot", Vector2::new(p.spot.0 as f32, p.spot.1 as f32));
+    d.set("models", &p.models.iter().map(|m| Vector2::new(m.0 as f32, m.1 as f32)).collect::<PackedVector2Array>());
+    d.set("pushed", p.vanguard_pushed);
+    d.set("base_r", spec.base_r_m);
+    let mut occ = VarArray::new();
+    for o in &occupied {
+        occ.push(&[o.pos.0, o.pos.1, o.radius].iter().copied().collect::<PackedFloat64Array>().to_variant());
+    }
+    d.set("occupied", &occ);
+    let mut ev = VarArray::new();
+    for e in &events {
+        let mut row = VarDictionary::new();
+        row.set("rule", e.rule.as_str());
+        row.set("chosen", e.chosen.as_str());
+        row.set("why", e.why.as_str());
+        row.set("x_m", e.data.x_m);
+        row.set("z_m", e.data.z_m);
+        ev.push(&row.to_variant());
+    }
+    d.set("events", &ev);
+    Ok(d)
+}
+
+/// The live board for a deployment query: the table's terrain line (`AiActRecorder._terrain_line`); null = a bare
+/// table of `table_ft` (the Vanguard placement keeps to its extent). Containers block like the arrival door's board.
+fn board_of(terrain: &Variant, table_ft: [f64; 2]) -> Result<Terrain, String> {
+    if terrain.get_type() == VariantType::NIL {
+        let plain: nml_core::terrain::PlainTerrain = serde_json::from_value(serde_json::json!({
+            "cells": [], "sandbox": [], "walls": [],
+            "cell_params": {"table_size_feet": table_ft, "grid_rotation_degrees": 0.0, "grid_size_inches": 6.0,
+                "inches_to_meters": nml_core::IN2M},
+        }))
+        .map_err(|e| format!("bare table: {e}"))?;
+        return Ok(Terrain::build(&plain));
+    }
+    let d = terrain.try_to::<VarDictionary>().map_err(|_| "terrain must be a Dictionary or null".to_string())?;
+    let mut t = Terrain::build(&crate::plain::terrain_of(&d));
+    t.block_containers(deployment::PROBE_RADIUS_M);
+    Ok(t)
+}

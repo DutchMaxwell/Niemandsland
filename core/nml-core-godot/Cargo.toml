@@ -18,6 +18,7 @@ onnx-ort = ["dep:ort"]
 [dependencies]
 godot = { version = "0.5.5", features = ["api-4-6"] }
 serde_json = "1"
+serde = { version = "1", features = ["derive"] }
 nml-core = { path = "../nml-core" }
 # Spike arms, off by default. ort links nothing at build time (load-dynamic);
 # the official ONNX Runtime 1.28.0 library is loaded from NML_ORT_DYLIB.
