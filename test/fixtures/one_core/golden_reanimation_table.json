@@ -1,0 +1,323 @@
+{
+  "aof_regiment_block": {
+    "alive": 10,
+    "coherency": true,
+    "hero_alive": -1,
+    "hero_wounds": 0,
+    "in_container": false,
+    "lines": [
+      "AI (Bots): 6 5 → 2 hits (5+)",
+      "Reanimation: Bots rolls 2 dice (5+) — 2 successes → 2 model(s), 0 wound(s) restored (10/10 wounds)"
+    ],
+    "reanimated_round": 2,
+    "rolls": 1,
+    "tray_ok": true,
+    "wounds_sorted": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "wounds_sum": 10
+  },
+  "aof_unit": {
+    "alive": 4,
+    "coherency": true,
+    "hero_alive": -1,
+    "hero_wounds": 0,
+    "in_container": false,
+    "lines": [
+      "AI (Bots): 6 5 → 2 hits (5+)",
+      "Bots returns to the battle",
+      "Bots returns to the battle",
+      "Reanimation: Bots rolls 2 dice (5+) — 2 successes → 2 model(s), 0 wound(s) restored (4/4 wounds)"
+    ],
+    "reanimated_round": 2,
+    "rolls": 1,
+    "tray_ok": true,
+    "wounds_sorted": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "wounds_sum": 4
+  },
+  "aura_bearer_alive": {
+    "alive": 4,
+    "coherency": true,
+    "hero_alive": 1,
+    "hero_wounds": 3,
+    "in_container": false,
+    "lines": [
+      "AI (Bots): 5 2 → 1 hit (5+)",
+      "Bots returns to the battle",
+      "Reanimation: Bots rolls 2 dice (5+) — 1 success → 1 model(s), 0 wound(s) restored (7/8 wounds)"
+    ],
+    "reanimated_round": 2,
+    "rolls": 1,
+    "tray_ok": true,
+    "wounds_sorted": [
+      0,
+      1,
+      1,
+      1,
+      1
+    ],
+    "wounds_sum": 4
+  },
+  "aura_bearer_fallen": {
+    "alive": 3,
+    "coherency": true,
+    "hero_alive": 0,
+    "hero_wounds": 0,
+    "in_container": false,
+    "lines": [
+      "Reanimation Aura ends — Hero has fallen; Bots loses Reanimation"
+    ],
+    "reanimated_round": 1,
+    "rolls": 0,
+    "tray_ok": true,
+    "wounds_sorted": [
+      0,
+      0,
+      1,
+      1,
+      1
+    ],
+    "wounds_sum": 3
+  },
+  "crowded_board_expiring_success": {
+    "alive": 1,
+    "coherency": true,
+    "hero_alive": -1,
+    "hero_wounds": 0,
+    "in_container": false,
+    "lines": [
+      "AI (Bots): 6 → 1 hit (5+)",
+      "Reanimation: Bots rolls 1 dice (5+) — 1 success → 0 model(s), 0 wound(s) restored (1/2 wounds)",
+      "Reanimation: 1 successes but only 0 models placeable — coherency to non-restored models missing"
+    ],
+    "reanimated_round": 2,
+    "rolls": 1,
+    "tray_ok": true,
+    "wounds_sorted": [
+      0,
+      1
+    ],
+    "wounds_sum": 1
+  },
+  "full_strength_not_shaken": {
+    "alive": 4,
+    "coherency": true,
+    "hero_alive": -1,
+    "hero_wounds": 0,
+    "in_container": false,
+    "lines": [],
+    "reanimated_round": -1,
+    "rolls": 0,
+    "tray_ok": true,
+    "wounds_sorted": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "wounds_sum": 4
+  },
+  "joined_hero_lacks_rule": {
+    "alive": 2,
+    "coherency": true,
+    "hero_alive": 1,
+    "hero_wounds": 3,
+    "in_container": false,
+    "lines": [
+      "Reanimation: Bots does not reanimate — a joined model lacks the rule"
+    ],
+    "reanimated_round": -1,
+    "rolls": 0,
+    "tray_ok": true,
+    "wounds_sorted": [
+      0,
+      0,
+      1,
+      1
+    ],
+    "wounds_sum": 2
+  },
+  "joined_hero_with_rule_wounded": {
+    "alive": 3,
+    "coherency": true,
+    "hero_alive": 1,
+    "hero_wounds": 3,
+    "in_container": false,
+    "lines": [
+      "AI (Bots): 6 5 2 → 2 hits (5+)",
+      "Reanimation: Bots rolls 3 dice (5+) — 2 successes → 0 model(s), 2 wound(s) restored (6/7 wounds)"
+    ],
+    "reanimated_round": 2,
+    "rolls": 1,
+    "tray_ok": true,
+    "wounds_sorted": [
+      0,
+      1,
+      1,
+      1
+    ],
+    "wounds_sum": 3
+  },
+  "plain_unit_full_restore": {
+    "alive": 4,
+    "coherency": true,
+    "hero_alive": -1,
+    "hero_wounds": 0,
+    "in_container": false,
+    "lines": [
+      "AI (Bots): 6 5 → 2 hits (5+)",
+      "Bots returns to the battle",
+      "Bots returns to the battle",
+      "Reanimation: Bots rolls 2 dice (5+) — 2 successes → 2 model(s), 0 wound(s) restored (4/4 wounds)"
+    ],
+    "reanimated_round": 2,
+    "rolls": 1,
+    "tray_ok": true,
+    "wounds_sorted": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "wounds_sum": 4
+  },
+  "plain_unit_partial": {
+    "alive": 4,
+    "coherency": true,
+    "hero_alive": -1,
+    "hero_wounds": 0,
+    "in_container": false,
+    "lines": [
+      "AI (Bots): 6 5 2 → 2 hits (5+)",
+      "Bots returns to the battle",
+      "Bots returns to the battle",
+      "Reanimation: Bots rolls 3 dice (5+) — 2 successes → 2 model(s), 0 wound(s) restored (4/5 wounds)"
+    ],
+    "reanimated_round": 2,
+    "rolls": 1,
+    "tray_ok": true,
+    "wounds_sorted": [
+      0,
+      1,
+      1,
+      1,
+      1
+    ],
+    "wounds_sum": 4
+  },
+  "shaken_at_full_strength": {
+    "alive": 4,
+    "coherency": true,
+    "hero_alive": -1,
+    "hero_wounds": 0,
+    "in_container": false,
+    "lines": [
+      "Reanimation: Bots does not reanimate — Shaken (activation stays idle)"
+    ],
+    "reanimated_round": 2,
+    "rolls": 0,
+    "tray_ok": true,
+    "wounds_sorted": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "wounds_sum": 4
+  },
+  "shaken_with_damage": {
+    "alive": 2,
+    "coherency": true,
+    "hero_alive": -1,
+    "hero_wounds": 0,
+    "in_container": false,
+    "lines": [
+      "Reanimation: Bots does not reanimate — Shaken (activation stays idle)"
+    ],
+    "reanimated_round": 2,
+    "rolls": 0,
+    "tray_ok": true,
+    "wounds_sorted": [
+      0,
+      0,
+      1,
+      1
+    ],
+    "wounds_sum": 2
+  },
+  "shaken_with_joined_hero_lacking_rule": {
+    "alive": 2,
+    "coherency": true,
+    "hero_alive": 1,
+    "hero_wounds": 3,
+    "in_container": false,
+    "lines": [
+      "Reanimation: Bots does not reanimate — a joined model lacks the rule"
+    ],
+    "reanimated_round": -1,
+    "rolls": 0,
+    "tray_ok": true,
+    "wounds_sorted": [
+      0,
+      0,
+      1,
+      1
+    ],
+    "wounds_sum": 2
+  },
+  "tough3_casualties_partial": {
+    "alive": 3,
+    "coherency": true,
+    "hero_alive": -1,
+    "hero_wounds": 0,
+    "in_container": false,
+    "lines": [
+      "AI (Bots): 6 5 5 1 → 3 hits (5+)",
+      "Bots returns to the battle",
+      "Reanimation: Bots rolls 4 dice (5+) — 3 successes → 1 model(s), 2 wound(s) restored (8/9 wounds)"
+    ],
+    "reanimated_round": 2,
+    "rolls": 1,
+    "tray_ok": true,
+    "wounds_sorted": [
+      2,
+      3,
+      3
+    ],
+    "wounds_sum": 8
+  },
+  "wall_beside_anchors": {
+    "alive": 2,
+    "coherency": true,
+    "hero_alive": -1,
+    "hero_wounds": 0,
+    "in_container": false,
+    "lines": [
+      "AI (Bots): 6 → 1 hit (5+)",
+      "Bots returns to the battle",
+      "Reanimation: Bots rolls 1 dice (5+) — 1 success → 1 model(s), 0 wound(s) restored (2/2 wounds)"
+    ],
+    "reanimated_round": 2,
+    "rolls": 1,
+    "tray_ok": true,
+    "wounds_sorted": [
+      1,
+      1
+    ],
+    "wounds_sum": 2
+  }
+}
