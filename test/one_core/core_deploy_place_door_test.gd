@@ -1,0 +1,152 @@
+extends GdUnitTestSuite
+## one-core-deploy 2.1: the AI's deployment is decided by the rules core. SoloController.deploy_begin takes its
+## transport fill, groups, sections and placement order from NmlCore.deploy_fill / deploy_order on the same stream,
+## and every AI unit lands where NmlCore.deploy_place puts it (host models and joined heroes). The doors fail closed:
+## a malformed query answers {} with last_error, and the unit stays where it stood. A guest never places the AI.
+
+const ZONE := Rect2(Vector2(-0.9144, -0.6096), Vector2(1.8288, 0.3048))
+const IN2M := 0.0254
+
+
+func _unit(pid: int, uid: String, positions: Array, props: Dictionary = {}) -> GameUnit:
+	var u := GameUnit.new()
+	u.unit_id = uid
+	u.unit_properties = {"player_id": pid, "name": uid, "quality": 4, "defense": 4}
+	u.unit_properties.merge(props, true)
+	for p in positions:
+		var m := ModelInstance.new()
+		m.is_alive = true
+		m.unit = u
+		var n := Node3D.new()
+		add_child(n)
+		n.global_position = p
+		m.node = n
+		u.models.append(m)
+	return u
+
+
+func _solo(units: Array) -> SoloController:
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	var by_id := {}
+	for u in units:
+		by_id[(u as GameUnit).unit_id] = u
+	army.game_units = by_id
+	army.current_round = 1
+	var solo: SoloController = auto_free(SoloController.new())
+	add_child(solo)
+	solo.setup(army, null, null, 1, 2)
+	return solo
+
+
+func _xz(u: GameUnit) -> Array:
+	var out: Array = []
+	for m in u.models:
+		var p: Vector3 = (m as ModelInstance).node.global_position
+		out.append(Vector2(p.x, p.z))
+	return out
+
+
+func _core() -> Object:
+	return ClassDB.instantiate("NmlCore")
+
+
+## The door's own answer for a lone 3-model unit on an empty board, asked by hand (the door contract).
+func _door_models(uid: String, rows: Array, section: int, objective: Vector2) -> PackedVector2Array:
+	var q := {"unit": {"key": uid, "models": rows, "scout": false, "ignores_terrain": false, "vanguard": false,
+			"place_in_in": 9.0, "regiment": false, "skirmish": false, "facing_rad": 0.0},
+		"section": section, "zone": [ZONE.position.x, ZONE.position.y, ZONE.size.x, ZONE.size.y], "zones": [],
+		"gates": {}, "occupied": [], "friends": [], "enemy": [], "objectives": [[objective.x, objective.y]],
+		"table_ft": [4.0, 4.0], "rules_epoch": AiActRecorder.rules_epoch}
+	var res: Dictionary = _core().call("deploy_place", JSON.stringify(q, "", false, true), null)
+	return res.get("models", PackedVector2Array())
+
+
+func test_the_ai_unit_lands_on_the_cores_spot() -> void:
+	var ai := _unit(2, "Warriors", [Vector3(2, 0, 2), Vector3(2.1, 0, 2), Vector3(2.2, 0, 2)])
+	var solo := _solo([ai])
+	solo.deploy_begin(ZONE, [Vector2(0.1, -0.2)], Callable(), Callable(), 4242)
+	assert_object(solo.deploy_next_one()).is_equal(ai)
+	var section := int((solo._deploy_alt["section_of"] as Dictionary)[0])
+	var want := _door_models("Warriors", [[false, 32, 32, 1], [false, 32, 32, 1], [false, 32, 32, 1]], section, Vector2(0.1, -0.2))
+	assert_int(want.size()).override_failure_message("NmlCore.deploy_place gave no answer").is_equal(3)
+	assert_array(_xz(ai)).override_failure_message("the AI unit must stand on the core's models %s, got %s" % [want, _xz(ai)]) \
+		.is_equal(Array(want))
+
+
+func test_the_draws_come_from_the_core_on_the_same_stream() -> void:
+	var units: Array = []
+	for i in range(5):
+		units.append(_unit(2, "U%d" % i, [Vector3(2, 0, 0.1 * i)]))
+	var solo := _solo(units)
+	solo.deploy_begin(ZONE, [Vector2.ZERO], Callable(), Callable(), 777)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 777
+	var drawn: Dictionary = _core().call("deploy_order", rng.state, JSON.stringify([[false, false], [false, false],
+		[false, false], [false, false], [false, false]]))
+	assert_array(solo._deploy_alt["queue"]).is_equal(Array(drawn["main"]))
+	var sections: Array = []
+	for i in range(5):
+		sections.append(int((solo._deploy_alt["section_of"] as Dictionary)[i]))
+	assert_array(sections).is_equal(Array(drawn["section_of"]))
+
+
+func test_a_joined_hero_rides_in_the_cores_footprint() -> void:
+	var ai := _unit(2, "Guard", [Vector3(2, 0, 2), Vector3(2.1, 0, 2)])
+	var hero := _unit(2, "Captain", [Vector3(2.3, 0, 2)], {"base_size_round": 60})
+	ai.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = ai
+	var solo := _solo([ai, hero])
+	solo.deploy_begin(ZONE, [Vector2(0.0, -0.2)], Callable(), Callable(), 99)
+	var res: Dictionary = solo.deploy_spot(ai, 1, false)   # the query the queue sends, before any settle pass
+	var want := _door_models("Guard", [[false, 32, 32, 1], [false, 32, 32, 1], [false, 60, 60, 1]], 1, Vector2(0.0, -0.2))
+	assert_int(want.size()).is_equal(3)
+	assert_array(Array(res.get("models", PackedVector2Array()))) \
+		.override_failure_message("the query must carry the joined hero's 60 mm base: %s vs %s" % [res.get("models"), want]) \
+		.is_equal(Array(want))
+	solo._land_core_models(ai, res["spot"], res["models"])
+	assert_array(_xz(ai) + _xz(hero)).is_equal(Array(want))
+
+
+func test_the_door_fails_closed_on_a_malformed_query() -> void:
+	var core := _core()
+	assert_dict(core.call("deploy_place", "{not json", null)).is_empty()
+	assert_str(str(core.call("last_error"))).contains("malformed")
+	var no_models := {"unit": {"key": "X", "models": [], "scout": false, "ignores_terrain": false, "vanguard": false,
+			"place_in_in": 9.0, "regiment": false, "skirmish": false, "facing_rad": 0.0},
+		"section": 1, "zone": [0, 0, 1, 1], "zones": [], "gates": {}, "occupied": [], "friends": [], "enemy": [],
+		"objectives": [], "table_ft": [4.0, 4.0], "rules_epoch": AiActRecorder.rules_epoch}
+	assert_dict(core.call("deploy_place", JSON.stringify(no_models), null)).is_empty()
+	assert_str(str(core.call("last_error"))).contains("no deployment models")
+	var extra := no_models.duplicate(true)
+	extra["surprise"] = 1
+	assert_dict(core.call("deploy_place", JSON.stringify(extra), null)).is_empty()
+	assert_dict(core.call("deploy_order", 1, "[[true]]")).is_empty()
+	assert_str(str(core.call("last_error"))).contains("malformed")
+
+
+func test_a_guest_never_places_the_ai() -> void:
+	var ai := _unit(2, "Warriors", [Vector3(2, 0, 2)])
+	var solo := _solo([ai])
+	solo.deploy_begin(ZONE, [Vector2.ZERO], Callable(), Callable(), 5)
+	var client := ENetMultiplayerPeer.new()
+	assert_int(client.create_client("127.0.0.1", 47911)).is_equal(OK)
+	solo.multiplayer.multiplayer_peer = client
+	var placed: GameUnit = solo.deploy_next_one()
+	solo.multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	client.close()
+	assert_object(placed).override_failure_message("a guest must not place the AI's unit").is_null()
+	assert_array(_xz(ai)).is_equal([Vector2(2, 2)])
+
+
+func test_a_host_keeps_placing_after_its_guest_dropped() -> void:
+	var ai := _unit(2, "Warriors", [Vector3(2, 0, 2)])
+	var solo := _solo([ai])
+	solo.deploy_begin(ZONE, [Vector2.ZERO], Callable(), Callable(), 5)
+	var server := ENetMultiplayerPeer.new()
+	assert_int(server.create_server(47912)).is_equal(OK)
+	solo.multiplayer.multiplayer_peer = server   # a host whose guest is gone: no peers, still the server
+	var placed: GameUnit = solo.deploy_next_one()
+	solo.multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	server.close()
+	assert_object(placed).is_equal(ai)
+	assert_bool(ZONE.grow(0.001).has_point(_xz(ai)[0])).is_true()
