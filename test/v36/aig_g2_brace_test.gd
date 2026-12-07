@@ -86,7 +86,7 @@ func _charge(epoch: int, weapon_rules: Array, unit_rules: Array, fatigued: bool 
 	var defender := _unit(1, "Defender", 1.0, 2, weapon_rules, unit_rules, 4, 9)
 	defender.is_fatigued = fatigued
 	_main.seed_tray_rng(7)
-	await _main._run_ai_melee({"unit": charger, "target": defender, "charge_from_in": 1.0})
+	await SoloHarness.ai_charge(_main, charger, {"unit": charger, "target": defender, "charge_from_in": 1.0})
 
 
 ## Control: the Brace weapon keeps its cut and its own name.

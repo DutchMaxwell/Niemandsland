@@ -5,7 +5,7 @@ extends SceneTree
 ## on the table and on the core. Writes <out>/{sweep_table,sweep_core}.jsonl (the parity files), verdicts.jsonl, coverage.json, uncovered.txt.
 ##
 ##   godot --headless --path . -s res://test/one_core/roster_sweep_cli.gd -- --lists <dir> [--lists <dir2>] [--points 1000,2000]
-##       [--door shoot|melee] [--seeds 20] [--out <dir>] [--deny <deny.json>] [--exempt <names.json>] [--min-volleys 20] [--max-pairs N]
+##       [--door shoot] [--seeds 20] [--out <dir>] [--deny <deny.json>] [--exempt <names.json>] [--min-volleys 20] [--max-pairs N]
 ##
 ## `--deny` is a JSON object {rule name: why}: a mismatching volley carrying one of them is explained, any other is red. `--min-volleys`
 ## turns the coverage into a gate: every registry rule name (minus the `--exempt` array, the "cannot occur in a volley" names) must
@@ -14,6 +14,8 @@ extends SceneTree
 
 const HARNESS_PATH := "res://test/one_core/roster_sweep.gd"
 const MAX_BOOT_FRAMES := 1800
+## The game systems a ring pairs lists within (a list of another system is loaded and never paired).
+const SYSTEMS := ["gf", "aof", "gff", "aofs", "aofr"]
 
 
 func _initialize() -> void:
@@ -44,13 +46,12 @@ func _json(path: String, fallback: Variant) -> Variant:
 
 func _run(args: Array) -> void:
 	var door := _arg(args, "--door", "shoot")
-	if door != "shoot" and door != "melee":
-		printerr("ROSTER-SWEEP-FAIL: unknown --door %s (expected shoot or melee)" % door)
+	if door != "shoot":
+		printerr("ROSTER-SWEEP-FAIL: unknown --door %s (expected shoot; the melee sweep's table half is gone with one-core-melee M1)" % door)
 		quit(2)
 		return
 	ProjectSettings.set_setting("niemandsland/harness_mode", true)
 	OS.set_environment("NML_ONE_CORE_ACTIVATION", "0")
-	OS.set_environment("NML_ONE_CORE_CHARGE", "0")
 	change_scene_to_file("res://scenes/main.tscn")
 	var main := await _boot()
 	if main == null:
@@ -68,7 +69,7 @@ func _run(args: Array) -> void:
 			if not l.is_empty():
 				lists.append(l)
 	var pairs: Array = []
-	for system in ["gf", "aof"]:
+	for system in SYSTEMS:
 		pairs.append_array(h.ring(lists.filter(func(l: Dictionary) -> bool: return str(l["system"]) == system)))
 	if int(_arg(args, "--max-pairs", "0")) > 0:
 		pairs = pairs.slice(0, int(_arg(args, "--max-pairs")))
@@ -87,19 +88,15 @@ func _run(args: Array) -> void:
 	h.arm(main, dice)
 	var rows: Array = []
 	for p in pairs:
-		if door == "melee":
-			rows.append_array(await h.sweep_melee_pair(main, p[0], p[1], seeds, dice, rows.size()))
-			printerr("ROSTER-SWEEP: %d charges (%s)" % [rows.size(), p[0]["name"]])
-		else:
-			rows.append_array(await h.sweep_pair(main, p[0], p[1], seeds, dice, rows.size()))
-			printerr("ROSTER-SWEEP: %d volleys (%s)" % [rows.size(), p[0]["name"]])
+		rows.append_array(await h.sweep_pair(main, p[0], p[1], seeds, dice, rows.size()))
+		printerr("ROSTER-SWEEP: %d volleys (%s)" % [rows.size(), p[0]["name"]])
 	h.disarm(main)
 	h.release(dice)
 	var cmp: Dictionary = h.compare(rows, out)
 	var gate: Dictionary = h.gate(cmp["verdicts"], _json(_arg(args, "--deny"), {}))
 	var cov: Dictionary = h.coverage(cmp["verdicts"])
 	var required: Array = []
-	for system in ["gf", "aof"]:
+	for system in SYSTEMS:
 		if lists.any(func(l: Dictionary) -> bool: return str(l["system"]) == system):
 			required.append_array(h.rule_names(system))
 	var exempt: Array = _json(_arg(args, "--exempt"), [])

@@ -81,7 +81,7 @@ func _charge(epoch: int, loadout: Array) -> void:
 	var charger := _unit(2, "Zeppelins", 0.0, loadout)
 	var defender := _unit(1, "Defender", 1.0, [])
 	_main.seed_tray_rng(7)
-	await _main._run_ai_melee({"unit": charger, "target": defender, "charge_from_in": 1.0})
+	await SoloHarness.ai_charge(_main, charger, {"unit": charger, "target": defender, "charge_from_in": 1.0})
 
 
 func test_the_melee_list_leaves_a_crossing_strike_weapon_out_at_epoch_73() -> void:

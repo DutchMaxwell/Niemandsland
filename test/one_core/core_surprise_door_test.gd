@@ -39,6 +39,7 @@ func before_test() -> void:
 	CoreActivation.ai_runs = 0
 	CoreActivation.ai_refusals = 0
 	CoreActivation.dangerous_mismatches = 0
+	CoreActivation.land_illegal = 0
 
 
 func after_test() -> void:
@@ -383,15 +384,15 @@ func test_a_real_body_bearer_that_cannot_shoot_fires_the_burst_in_the_core(timeo
 	assert_int(CoreActivation.dangerous_mismatches).is_equal(0)
 
 
-## A Surprise bearer's CHARGE stays on the table path: the door takes no charge (the charge door is off by default), so the table
-## fires the burst at the activation start. Control: the same unit holding is taken and leaves the burst to the core.
+## A Surprise bearer's CHARGE leaves the activation-start burst on the table (`takes_ai_activation` is false for CHARGE;
+## `run_ai_charge` recaptures after the table's start, Dangerous, casts, and beats). Control: the same unit holding is taken
+## and leaves the burst to the core.
 @warning_ignore('unused_parameter')
 func test_a_charging_bearer_keeps_the_burst_on_the_table(timeout := 300000,
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
 	var att := _unit(2, "Att", -2.0, ["Surprise Attack(2)"])
 	var foe := _unit(1, "Def", 2.0, [])
 	var charge := await _seamed(0, att, foe, 0.0, AiDecision.Action.CHARGE)
-	assert_bool(CoreActivation.charge_door_enabled()).override_failure_message("the charge door is on").is_false()
 	assert_bool(bool(charge["takes"]) or bool(charge["core_surprise"])).override_failure_message("a charge was taken").is_false()
 	assert_int((charge["rolls"] as Array).count("2@2")).override_failure_message("the table burst %s" % [charge["rolls"]]).is_equal(1)
 	assert_bool(bool(charge["used"])).is_true()
