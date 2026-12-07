@@ -140,8 +140,8 @@ _rules_chip 6
 _rules_proposal_pending 4
 _rules_start_asked 2
 _rules_start_question_due 8
-_run_ai_dangerous 2
-_run_ai_shooting 49
+_run_ai_dangerous 3
+_run_ai_shooting 50
 _run_human_attack 27
 _run_human_cast 14
 _run_human_melee 9
@@ -157,7 +157,7 @@ _show_fps_advisory 7
 _show_solo_ai_banner 3
 _show_toast 2
 _sight_fan_unit 6
-_solo_act_flags 5
+_solo_act_flags 6
 _solo_activate_one_ai 27
 _solo_activate_one_ai_body 2
 _solo_activation_self_wounds 2
@@ -165,8 +165,8 @@ _solo_activation_wounds_start 1
 _solo_after_activation 1
 _solo_ai_banner 5
 _solo_ai_busy 14
-_solo_ai_casts 3
-_solo_ai_core_call 6
+_solo_ai_casts 4
+_solo_ai_core_call 7
 _solo_ai_delayed_action_pass 3
 _solo_ai_slot 1
 _solo_ai_took_last_activation 6
@@ -195,7 +195,7 @@ _solo_auto_saves 3
 _solo_begin_rapid_ambush_round_one 1
 _solo_below_half_strength 2
 _solo_board_prompt 3
-_solo_both_ai 12
+_solo_both_ai 13
 _solo_both_ai_opening 1
 _solo_bridge_granted_flags 13
 _solo_broadcast_ai_slots 1
@@ -216,12 +216,12 @@ _solo_coordinate_click 1
 _solo_coordinate_decline 1
 _solo_coordinate_hold_active 2
 _solo_coordinate_pick 2
-_solo_core_ai_h 160
+_solo_core_ai_h 170
 _solo_core_round_begin 3
 _solo_core_round_end 4
 _solo_cover_defense 3
 _solo_defense_parts 2
-_solo_defense_vs 6
+_solo_defense_vs 8
 _solo_deploy_begin_side 6
 _solo_deploy_fsm 16
 _solo_deploy_gates_for 4
@@ -268,7 +268,7 @@ _solo_hover_enemy 2
 _solo_hover_sighted_count 4
 _solo_human_strafing 2
 _solo_ignore_group_key 1
-_solo_ignores_regen 41
+_solo_ignores_regen 45
 _solo_ignore_wounds 2
 _solo_interactive_grade 8
 _solo_is_ai_unit 12
@@ -306,7 +306,7 @@ _solo_pending_replies 30
 _solo_phase_gates 5
 _solo_pick_interference 2
 _solo_pick_unit_at 6
-_solo_place_spell_tokens 9
+_solo_place_spell_tokens 10
 _solo_place_spot_marker 9
 _solo_player_label 3
 _solo_points_advice_text 4
@@ -358,8 +358,8 @@ _solo_shred_facet_applies 8
 _solo_sighted_count 14
 _solo_spawn_pulse_ring 2
 _solo_spell_hit_mod 1
-_solo_spell_mods 37
-_solo_spell_tokens_active 17
+_solo_spell_mods 38
+_solo_spell_tokens_active 19
 _solo_spend_once_mods 1
 _solo_spend_piercing_tag 1
 _solo_spend_shot_feats 1
@@ -372,7 +372,7 @@ _solo_spot_click 5
 _solo_stamp_unit_shred 1
 _solo_stealth_family_on 4
 _solo_strike_back_block 1
-_solo_striker_has_bane 7
+_solo_striker_has_bane 8
 _solo_takedown_bonus_groups 6
 _solo_takedown_pick 1
 _solo_target_grants_indirect 1
@@ -386,7 +386,7 @@ _solo_tray_roll 5
 _solo_try_ambush_redeploy 6
 _solo_try_coordinate_ai 4
 _solo_unit_base_radius_m 2
-_solo_unit_flags 5
+_solo_unit_flags 6
 _solo_unit_has_unwieldy 7
 _solo_unit_held 1
 _solo_unit_los_height_m 4
@@ -418,7 +418,7 @@ _terrain_mode_btn 1
 _toggle_settings_panel 1
 _tool_rail 4
 _top_bar 2
-_tray_rng 49
+_tray_rng 50
 _tutorial_board_pending 1
 _tutorial_director 5
 _tutorial_mode 3
