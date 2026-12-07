@@ -687,6 +687,46 @@ func test_the_gdscript_search_leaf_evaluator_and_research_arms_are_gone() -> voi
 		assert_str(String(b["retire"])).is_not_equal("one-core-move MV-12")
 
 
+## Uncalled and test-only planner helpers, the legacy solo_field_test harness, and the dead position_parity
+## _has_lateral_room override are gone.
+## RED: restore tools/solo_field_test.gd, the position_parity override, or any of the retired planner helpers.
+func test_uncalled_planner_helpers_and_legacy_field_harness_are_gone() -> void:
+	assert_bool(FileAccess.file_exists("res://tools/solo_field_test.gd")) \
+		.override_failure_message("tools/solo_field_test.gd still exists").is_false()
+	assert_bool(_source("res://tools/position_parity.gd").contains("func _has_lateral_room(")) \
+		.override_failure_message("dead _has_lateral_room override still in tools/position_parity.gd").is_false()
+	var retired_by_file: Dictionary = {
+		"res://scripts/solo/ai_planner.gd": [
+			"static func _tail_cap_for(", "static func imagined_round_end_enabled(",
+			"static func leaf_opener_stamp(", "static func points_knob_stamp("],
+		"res://scripts/solo/battle_sim.gd": [
+			"static func state_from_plain(", "static func _vec3s_of("],
+		"res://scripts/solo/ai_combat_math.gd": [
+			"static func morale_target(", "static func wounds("],
+		"res://scripts/solo/ai_shooting.gd": [
+			"static func total_attacks("],
+		"res://scripts/solo/solo_difficulty.gd": [
+			"static func grade_names("],
+		"res://scripts/solo/ai_archetype.gd": [
+			"static func has_ranged(", "static func classify(",
+			"static func _weapon_strength(", "static func _ap(", "static func _attacks("],
+		"res://scripts/solo/ai_decision.gd": [
+			"static func decide("],
+		CONTROLLER: [
+			"static func bracket_at_or_above(", "static func charge_cap_on(",
+			"static func label_shoot_for(", "static func bearer_scaled_attacks(",
+			"func run_ai_turn(", "func charge_candidate_illegal(",
+			"func _has_lateral_room(", "func _eval_variant_for(",
+			"static func planned_cast_target(", "static func wounds_to_destroy(",
+			"static func _forces_hold_and_shoot(", "static func apply_deadly_wounds(",
+			"static func pace_next(", "static func charge_snap_pick(",
+			"func snap_charge_per_model(", "func arrive_ambush_reserve(",
+			"static func should_prompt_human_ambush("],
+	}
+	for path in retired_by_file:
+		var src := _source(path)
+		for gone_fn in retired_by_file[path]:
+			assert_str(_span(src, gone_fn)).override_failure_message("%s still in %s" % [gone_fn, path]).is_empty()
 ## one-core-deploy 3.2: a unit the table creates mid-game (Reinforcement's copy, Spawn, Split) lands on the rules core's
 ## spots (`_core_arrival_spots` -> `NmlCore.arrive_one`). RED: call the table's lattice search
 ## (`reinforcement_spots(` / `_solo_rule_unit_spots(`) from either placement again.

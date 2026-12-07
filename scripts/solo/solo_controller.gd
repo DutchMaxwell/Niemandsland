@@ -50,20 +50,6 @@ static func points_advice(factor: float, human_points: int) -> Dictionary:
 	return {"ai_defends": int(round(human_points / factor)), "ai_attacks": int(round(human_points * factor))}
 
 
-## Index of the smallest bracket >= target, else of the largest; -1 for no brackets.
-static func bracket_at_or_above(brackets: Array, target: int) -> int:
-	var best := -1
-	for i in brackets.size():
-		var p := int(brackets[i])
-		if p >= target and (best < 0 or p < int(brackets[best])):
-			best = i
-	if best < 0:
-		for i in brackets.size():
-			if best < 0 or int(brackets[i]) > int(brackets[best]):
-				best = i
-	return best
-
-
 ## The two slots by role, from the roll-off winner's pick.
 static func roles_assign(winner_slot: int, other_slot: int, winner_role: String) -> Dictionary:
 	if winner_role == "attacker":
@@ -491,9 +477,6 @@ var surface_y_provider: Callable = Callable()
 ## `Seams::tray_exact` on). Below it every move plays the recorded rules: container edges are walls, y preserved.
 static func climb_on() -> bool:
 	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_70_TRAY_EXACT
-## #183 EPOCH_77_CHARGE_CAP: no charging model's retraced trail outruns its band (GF p.9 "up to 12\"").
-static func charge_cap_on() -> bool:
-	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_77_CHARGE_CAP
 ## Largest climb (inches) any model of the last move paid — main logs it.
 var last_move_climb_in: float = 0.0
 
@@ -622,19 +605,6 @@ func is_eligible(unit) -> bool:
 ## single truth used everywhere a reserve unit must be invisible to the game: activation eligibility,
 ## movement/LOS obstacles, and target validity. Field-test finding 3: a reserve unit leaked into play.
 ## Which victim the TEACHER'S RECORDED MOVE fired at — "" when it did not fire.
-## Lifted out of _menu_probe on 17.08. so the seam is testable at all: it used
-## to be an expression buried in a scene-bound method, it read
-## `do_shoot and action == HOLD`, and that quietly threw away the shot of every
-## move that fired WHILE ADVANCING. Measured consequence: the teacher fires in
-## 39.4% of activations and the transcript admitted a shoot-capable action in
-## 13.7%, so the clone could not learn the teacher's most common combined move.
-## A CHARGE's victim rides in the separate "charge" field; only shooting here.
-static func label_shoot_for(action: int, victim: String, do_shoot: bool) -> String:
-	if not do_shoot or victim == "" or action == AiDecision.Action.CHARGE:
-		return ""
-	return victim
-
-
 ## NML-1030 (body campaign F5): the honesty alarm. Env-gated contract probe —
 ## delivered-vs-decided breaks scream instead of hiding for months. Live games
 ## log loudly; the trainings harness may later promote this to an abort.
@@ -644,16 +614,6 @@ static func honesty_alarm(tag: String, detail: String) -> void:
 		_honesty_env = 1 if OS.get_environment("NML_HONESTY_ASSERT") == "1" else 0
 	if _honesty_env == 1:
 		printerr("[HONESTY] %s — %s" % [tag, detail])
-
-
-## NML-1025 (body campaign F1): ONE attack-scaling truth for every volley
-## path. A dead bearer's weapon dies with it — special weapons (fewer copies
-## than models) fire per-copy attacks x LIVING bearers (capped by the sighted
-## count); base weapons and units without per-model loadout data keep the
-## alive/max ratio (alive_bearers_of signals -1 there).
-static func bearer_scaled_attacks(member: GameUnit, profile: Dictionary,
-		sighted: int, max_models: int) -> int:
-	return int(scaled_attacks_report(member, profile, sighted, max_models)["attacks"])
 
 
 ## NML-1035: a zero-attack weapon must be loggable, not just droppable — the
@@ -707,16 +667,6 @@ func reset_round() -> void:
 
 
 # === AI turn ===
-
-## Activates every eligible AI unit in sequence — the visible M1 "AI advances its army" turn. Returns
-## the number of units moved. (One-unit-per-press is activate_next_ai_unit(); alternating flow is driven
-## by TurnManager for when the human side is also wired.)
-func run_ai_turn() -> int:
-	var moved := 0
-	while activate_next_ai_unit() != null:
-		moved += 1
-	return moved
-
 
 ## Move + activate the next eligible AI unit. Selection is the official OPR Solo & Co-Op v3.5.0 pick:
 ## D6 → table section (1–3 = west half, 4–6 = east half; empty section → the other), a random eligible
@@ -1766,22 +1716,6 @@ func reach_capped_by_difficult(unit: GameUnit, to: Vector3, dist_in: float) -> b
 		return false
 	var probe_r := _move_base_radius_m(_moving_models(unit))
 	return _corridor_forced_through(unit_centre(unit), to, TerrainRules.PathCheck.DIFFICULT, probe_r)
-
-
-func charge_candidate_illegal(unit: GameUnit, tgt: GameUnit, gap_in: float,
-		from: Vector3, to: Vector3) -> bool:
-	if is_aircraft(tgt):
-		return true
-	# Review find (workflow 22.08.): the menu's truth is the SIM world — sim_move_bands
-	# (Musician-aware, "THE band truth for the LAB"), not the raw MRC band; a raw band
-	# silently dropped legal Musician/Teleport charges from the AI's imagination. The
-	# adoption re-gate stays the DICE truth for once-per-game boosts the sim cannot land.
-	# #845 option (b): the target's attackers-side Rapid Charge grant extends the imagined
-	# charge's reach by the granting rule's own rush_mod.
-	var band := float(sim_move_bands(unit).get("charge", 12)) + rapid_charge_reach_bonus_in(unit, tgt)
-	if gap_in > melee_shroud_charge_in(band, tgt, _round_now()):
-		return true
-	return _charge_capped_by_difficult(unit, from, to, gap_in)
 
 
 func melee_futile_against(unit: GameUnit, target_unit: GameUnit) -> bool:
@@ -3625,42 +3559,6 @@ func charge_dangerous_toll(unit: GameUnit, target_unit: GameUnit, from: Vector3,
 	return out
 
 
-## CHEAP boxed-in probe (stub-fix runtime guard): is there open lateral room the sidestep sweep could
-## actually use? Samples 8 compass points at half-reach around the unit anchor and asks whether any is
-## clear of every OTHER unit's model bases (point-distance only, no planning). True = worth the sweep;
-## false = the unit is walled in, accept the stub. Own-unit models are ignored (they move WITH it).
-func _has_lateral_room(unit: GameUnit, models: Array, positions: Array, reach_in: float) -> bool:
-	if is_traversal(unit) or flies_through_units(unit):
-		return true   # Traversal / Flying move through other units' bases — the sweep is never boxed in by them
-	var anchor := MoveIntent.anchor_of(positions)
-	var probe: float = reach_in * 0.5 * INCHES_TO_METERS
-	var own_r := _move_base_radius_m(models)
-	# Collect other units' live model centres once (cheap; centres only).
-	var others: Array = []
-	for pid in [human_slot, ai_slot]:
-		for u in army_manager.get_game_units_for_player(pid):
-			var gu := u as GameUnit
-			if gu == null or gu == unit:
-				continue
-			if gu.has_method("is_attached") and gu.is_attached():
-				continue
-			for m in gu.get_alive_models():
-				var node := (m as ModelInstance).node
-				if node != null and is_instance_valid(node):
-					others.append(Vector2(node.global_position.x, node.global_position.z))
-	for k in range(8):
-		var ang := TAU * float(k) / 8.0
-		var p := Vector2(anchor.x + cos(ang) * probe, anchor.z + sin(ang) * probe)
-		var clear := true
-		for o in others:
-			if (p - o).length() < own_r + LANE_CLEAR_MARGIN_IN * INCHES_TO_METERS * 0.5:
-				clear = false
-				break
-		if clear:
-			return true
-	return false
-
-
 ## Nearest alive-model distance (inches) from `unit` to a world position.
 func _nearest_model_gap_to_in(unit: GameUnit, pos: Vector3) -> float:
 	var best := INF
@@ -3946,18 +3844,6 @@ func _core_node_ready() -> Object:
 			else:
 				_core_warn_once("shipped brain refused: " + str(_core_node.last_error()))
 	return _core_node
-
-
-## The hand-leaf arm for this pick: the preset's `eval_variant` only while NO brain is wired (the net was
-## calibrated on arm 0, D100). env NML_EVAL_VARIANT=<n> overrides it — the net-enabled A/B's arm switch.
-func _eval_variant_for(diff: SoloDifficulty) -> int:
-	var forced := OS.get_environment("NML_EVAL_VARIANT")
-	if forced != "":
-		return int(forced)
-	var v := diff.eval_variant if diff != null and not shipped_brain_ready() else 0
-	if _aifix_on(diff) and (v == 3 or shipped_brain_ready()):
-		return 4   # A3 (score.rs score_hand_vp_hold): composes with 3 on the hand planner; the brain takes it directly (T2a ran 4 over the arm-0 net)
-	return v
 
 
 ## aifix_all for this pick: the preset's `aifix` bundle, with or without the brain (measured NOT_WORSE on the hand
@@ -4709,13 +4595,6 @@ func caster_cast_target(unit: GameUnit, from_73_only := false) -> int:
 		return AiSpell.CAST_BASE_TARGET
 	var conduit := caster_conduit(unit)
 	return int(caster_casting_net(unit, int(conduit.get("mod", 0)))["target"])
-
-
-## BattleSim's static planner twin, the origin's conduit_mod already known.
-static func planned_cast_target(unit: GameUnit, conduit_mod: int = 0) -> int:
-	if unit == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return AiSpell.CAST_BASE_TARGET
-	return int(caster_casting_net(unit, conduit_mod)["target"])
 
 
 ## The one cast attempt of a single caster member: D3+X over the faction's BOOK-ORDERED spell list,
@@ -6576,24 +6455,6 @@ static func combined_total(unit: GameUnit) -> int:
 	return n
 
 
-## Wounds it would take to FULLY DESTROY a unit including its attached heroes (No Retreat's self-wound
-## dice count): the sum of every alive model's remaining wounds. Regiments keep wounds_current in sync
-## with the pooled counter (apply_regiment_wounds), so one sum covers loose units and regiments alike;
-## the per-model max(…,1) guards a desynced 0 on a model still flagged alive.
-static func wounds_to_destroy(unit: GameUnit) -> int:
-	if unit == null:
-		return 0
-	var n: int = 0
-	for m in unit.get_alive_models():
-		n += maxi(int((m as ModelInstance).wounds_current), 1)
-	if unit.has_method("get_attached_heroes"):
-		for h in unit.get_attached_heroes():
-			if h != null:
-				for m in (h as GameUnit).get_alive_models():
-					n += maxi(int((m as ModelInstance).wounds_current), 1)
-	return n
-
-
 ## Line of sight between two units via the injected checker (main wires terrain LOS); no checker = clear.
 func _has_los(unit: GameUnit, target_unit: GameUnit) -> bool:
 	# Prefer the geometric per-model check (matches the shooting resolution's per-model gate); fall back to
@@ -7670,11 +7531,6 @@ static func hold_and_shoot_rule(weapons: Array, enemy_in_range: bool, unit: Game
 					or bool(RulesRegistry.unit_param(unit, "Indirect", "hold_and_shoot", true))):
 				return "Indirect"
 	return ""
-
-
-## Boolean form of hold_and_shoot_rule (the pre-wave-5 predicate, kept for the tests/callers).
-static func _forces_hold_and_shoot(weapons: Array, enemy_in_range: bool) -> bool:
-	return not hold_and_shoot_rule(weapons, enemy_in_range).is_empty()
 
 
 ## Whether any RANGED weapon carries Indirect (wave 5: "may target enemies that are not in line of
@@ -8865,21 +8721,6 @@ static func apply_deadly_hit(victim: ModelInstance, deadly_x: int, on_changed: C
 	return absorb
 
 
-## Deadly(X) applied to game models (GF v3.5.1 p.13): each unsaved wound lands where `deadly_pick` says (the
-## wounded Tough model first, then the defender-optimal order, a joined hero last), dealing X capped at that
-## model — no carry-over. This is the AUTOMATIC allocation (the AI defender, batch runs, tests); a human
-## defender's fresh hits are clicked in main._solo_land_deadly_wounds. Returns the wounds actually dealt (for
-## the melee comparison + summary).
-static func apply_deadly_wounds(unit: GameUnit, unsaved: int, deadly_x: int, on_changed: Callable, on_died: Callable) -> int:
-	var dealt := 0
-	for _w in range(maxi(0, unsaved)):
-		var pick := deadly_pick(unit)
-		if pick.is_empty():
-			break   # everything in the joined chain is dead — the remaining Deadly wounds are wasted
-		dealt += apply_deadly_hit((pick["unit"] as GameUnit).models[int(pick["index"])], deadly_x, on_changed, on_died)
-	return dealt
-
-
 static func apply_wounds_to_models(unit: GameUnit, wounds: int, on_changed: Callable, on_died: Callable) -> int:
 	var remaining := wounds
 	for i in chain_casualty_order(unit, wounds):
@@ -8968,14 +8809,6 @@ const PACE_FAST_SCALE := 0.15           # fast-forward multiplier on every fixed
 ## (beat) → models glide → (beat) → attacks/abilities resolve. Fast-AI compresses it by PACE_FAST_SCALE
 ## like every other fixed hold, and it is fully skipped when a pace is 0 (auto-tail stays responsive).
 const PACE_ATTENTION_S := 2.0
-
-
-static func pace_next(phase: int) -> Pace:
-	match phase:
-		Pace.ANNOUNCE: return Pace.EXECUTE
-		Pace.EXECUTE: return Pace.RESOLVE
-		Pace.RESOLVE: return Pace.OUTCOME
-		_: return Pace.DONE
 
 
 ## The FIXED hold of a phase in seconds (0 for the event-gated phases — EXECUTE ends when the animation
@@ -9356,21 +9189,6 @@ func charge_path_probe(unit: GameUnit, target: GameUnit, band_in: float) -> Dict
 	return CoreActivation.charge_reach(self, unit, target, band_in)
 
 
-## #183 EPOCH_77_CHARGE_CAP (GF 3.6 p.9 "Charging MODELS must move by up to 12\""): the model that closes the charge —
-## among models whose own trail fits the band, within the engage ring, and whose OWN leftover covers its residual, the
-## one with the smallest residual; -1 when none. Shared by the snap (core twin `snap_pick`).
-static func charge_snap_pick(residuals_in: Array, arcs_in: Array, band_in: float) -> int:
-	var eps := SeparationChecker.BASE_CONTACT_EPSILON_INCHES
-	var best := -1
-	for i in range(mini(residuals_in.size(), arcs_in.size())):
-		var res := float(residuals_in[i])
-		var arc := float(arcs_in[i])
-		if arc <= band_in + eps and res <= MELEE_ENGAGE_IN and res <= maxf(0.0, band_in - arc) + eps \
-				and (best < 0 or res < float(residuals_in[best])):
-			best = i
-	return best
-
-
 ## NML-002 Strafing — pure move-through test: did any of the mover's trail legs pass over one
 ## of the target unit's alive bases? (Only flyers legally move through enemies, but the test is
 ## carrier-agnostic — the caller gates on the weapon.) Trails/positions in world metres.
@@ -9433,80 +9251,6 @@ func snap_charge(charger: GameUnit, target: GameUnit, max_snap_in: float = -1.0)
 	_apply_model_positions(models, moved)
 	face_nearest_enemy(charger, target)
 	return best_gap
-
-
-## #183 EPOCH_77_CHARGE_CAP: the snap per model. The picked model (`charge_snap_pick` over the last move's own trails)
-## closes its residual; every model whose OWN leftover covers that snap moves with it, the rest stay at their band; a
-## mover that would land on a staying or foreign base stays too (to a fixed point). Returns the snap in inches, 0 when
-## already in contact, or minus the residual when the picked model cannot move. `last_snap_stayed` = models left behind.
-var last_snap_stayed := 0
-func snap_charge_per_model(charger: GameUnit, target: GameUnit) -> float:
-	last_snap_stayed = 0
-	var models := _moving_models(charger)
-	var arc_of := {}
-	for mp in last_move_paths:
-		arc_of[(mp as Dictionary).get("model")] = Geom2D.polyline_length((mp as Dictionary).get("path", [])) / INCHES_TO_METERS
-	var tshapes: Array = []
-	for em in _moving_models(target):
-		var es := SeparationChecker.shape_for_model(em as ModelInstance)
-		if es != null:
-			tshapes.append(es)
-	var res: Array = []
-	var arcs: Array = []
-	var dirs: Array = []
-	for m in models:
-		var cs := SeparationChecker.shape_for_model(m as ModelInstance)
-		var best := INF
-		var dir := Vector2.ZERO
-		for es in tshapes:
-			var gap: float = INF if cs == null else SeparationChecker.edge_distance(cs, es)
-			if gap < best:
-				best = gap
-				dir = (es as SeparationChecker.BaseShape).center - cs.center
-		res.append(best)
-		arcs.append(float(arc_of.get(m, 0.0)))
-		dirs.append(dir.normalized() if dir.length() >= 0.00001 else Vector2.ZERO)
-	if not res.is_empty() and float(res.min()) <= SeparationChecker.BASE_CONTACT_EPSILON_INCHES:
-		var s := last_core_snap_in
-		last_core_snap_in = 0.0
-		return s
-	last_core_snap_in = 0.0
-	var pick := charge_snap_pick(res, arcs, last_move_budget_in)
-	if pick < 0 or dirs[pick] == Vector2.ZERO:
-		return -float(res.min()) if not res.is_empty() and res.min() < INF else 0.0
-	var gap: float = res[pick]
-	if gap <= SeparationChecker.BASE_CONTACT_EPSILON_INCHES:
-		return 0.0
-	var delta := Vector3((dirs[pick] as Vector2).x, 0.0, (dirs[pick] as Vector2).y) * (gap * INCHES_TO_METERS)
-	var positions := _positions_of(models)
-	var moving := {}
-	for i in range(models.size()):
-		if maxf(0.0, last_move_budget_in - float(arcs[i])) + SeparationChecker.BASE_CONTACT_EPSILON_INCHES >= gap:
-			moving[i] = true
-	var obstacles := _external_obstacle_shapes(charger)
-	var cfg: Array = []
-	for _round in range(models.size() + 1):
-		cfg = []
-		for i in range(models.size()):
-			cfg.append((positions[i] as Vector3) + delta if moving.has(i) else positions[i])
-		var shapes := _moving_shapes_at(models, cfg)
-		var drop := -1
-		for i in moving.keys():
-			for j in range(models.size()):
-				if drop < 0 and not moving.has(j) and SeparationChecker.edge_distance(shapes[i], shapes[j]) < -SeparationResolver.RESOLVE_EPSILON_INCHES:
-					drop = i
-			for o in obstacles:
-				if drop < 0 and SeparationChecker.edge_distance(shapes[i], o) < -SeparationResolver.RESOLVE_EPSILON_INCHES:
-					drop = i
-		if drop < 0:
-			break
-		if drop == pick:
-			return -gap
-		moving.erase(drop)
-	last_snap_stayed = models.size() - moving.size()
-	_apply_model_positions(models, cfg)
-	face_nearest_enemy(charger, target)
-	return gap
 
 
 ## Remaining move budget (inches) after the last executed move: the activation budget minus the
@@ -11500,25 +11244,6 @@ func ambush_redeploy_withdraw(gu: GameUnit, round_no: int) -> int:
 	return due
 
 
-## OPR Ambush (GF/AoF Advanced Rules v3.5.1 p.13): reserved units arrive at the start of ANY round after
-## the first, placed by the same deploy rules (near the nearest objective, avoiding blocked terrain,
-## reusing the context stashed by deploy_army) but strictly MORE THAN 9" from any enemy. A unit with no
-## legal spot on a crowded table stays in reserve for a LATER round (the p.13 "any round after the first").
-## Batch form (kept for headless tests): loops the paced per-unit arrival. `arrival_zone` is the whole
-## table; `enemy_positions` are enemy unit centres in table XZ. Returns {arrived (count), arrived_units,
-## still_reserved}.
-func arrive_ambush_reserve(arrival_zone: Rect2, enemy_positions: Array, beacons: Array = []) -> Dictionary:
-	var occupied: Array = []
-	var round_no: int = army_manager.current_round if army_manager != null else 1
-	var arrived: Array = []
-	while true:
-		var u := arrive_one_ambush_unit(arrival_zone, enemy_positions, occupied, round_no, beacons)
-		if u == null:
-			break
-		arrived.append(u)
-	return {"arrived": arrived.size(), "arrived_units": arrived, "still_reserved": ambush_reserve.size()}
-
-
 ## Bring in the NEXT reserve Ambush unit that has a legal spot — the PACED arrival step (field-test
 ## finding 4: arrival must be its own announced, camera-focused, paused beat, one unit at a time, not a
 ## silent simultaneous drop). Places the unit >9" from every enemy (AMBUSH_MIN_ENEMY_DIST_M), near an
@@ -11807,16 +11532,6 @@ func occupied_from_live_bases() -> Array:
 				var p := mi.node.global_position
 				out.append({"pos": Vector2(p.x, p.z), "radius": model_base_radius_m(mi) + 0.005})
 	return out
-
-
-## Should the game PROMPT the human to deploy Ambush reserves? GF/AoF v3.5.1 p.13: reserve units MAY be
-## deployed at the start of ANY round after the first. Pure decision so the trigger is unit-testable.
-## `rapid_count` are the held reserves carrying Rapid Ambush ("may be deployed at the start of any
-## round, INCLUDING THE FIRST") — with one of those the round-1 prompt is owed too.
-static func should_prompt_human_ambush(round_number: int, undeployed_count: int, rapid_count: int = 0) -> bool:
-	if undeployed_count <= 0:
-		return false
-	return round_number >= 2 or rapid_count > 0
 
 
 const DEPLOY_SPACING_M := 0.04   # compact deployment grid: model-centre spacing (~1.6", coherent)

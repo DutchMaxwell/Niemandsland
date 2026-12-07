@@ -14,7 +14,6 @@ func _knobs(noise: float, focus: float, seed_v: int) -> SoloDifficulty:
 
 
 func test_the_one_grade_is_nachtmahr_with_every_knob_at_ceiling() -> void:
-	assert_array(SoloDifficulty.grade_names()).contains_exactly(["nachtmahr"])
 	var d := SoloDifficulty.for_grade("nachtmahr")
 	assert_str(d.grade_name).is_equal("nachtmahr")
 	assert_float(d.ev_noise).is_equal(0.0)
