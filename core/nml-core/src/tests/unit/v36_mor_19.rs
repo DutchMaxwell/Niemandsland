@@ -190,7 +190,7 @@ fn run_speed_debuff(epoch: u32) -> crate::state::State {
     let (st, statics) = speed_debuff_line(epoch);
     let mut next = st.clone();
     let seams = Seams { rules_epoch: epoch, hero_attach: true, ..Seams::default() };
-    crate::sim::tray_utility_buff(&statics, &mut next, 0, seams, crate::sim::Cover::Recorded(None));
+    crate::sim::tray_utility_buff(&statics, &mut next, 0, seams, crate::sim::Cover::Recorded(None), None);
     next
 }
 
@@ -226,6 +226,6 @@ fn speed_debuff_spares_an_ordinary_multi_model_unit_at_epoch_73() {
     Rc::make_mut(&mut st.radii)[3].clear();
     let mut next = st.clone();
     let seams = Seams { rules_epoch: EPOCH_73_V36, hero_attach: true, ..Seams::default() };
-    crate::sim::tray_utility_buff(&statics, &mut next, 0, seams, crate::sim::Cover::Recorded(None));
+    crate::sim::tray_utility_buff(&statics, &mut next, 0, seams, crate::sim::Cover::Recorded(None), None);
     assert!(!slowed(&next, 2), "the only pick is an ordinary model: no Slow: {:?}", next.buffs[2]);
 }

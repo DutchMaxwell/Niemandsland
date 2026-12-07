@@ -540,3 +540,21 @@ fn a_named_casualty_stands_up_with_its_own_wounds_or_is_refused() {
     assert_eq!(rev_lines, ["Reanimation: Rean rolls 4 dice (5) — 3 success(es)", BACK_1,
         "Reanimation: the remaining 2 successes are allocated automatically"]);
 }
+
+/// one-core-cast DOOR (Q2), the Reanimation half of `paid_input::door_q2_..`: a live record (every field set) on the carrier leaves
+/// the start's pool, its lines and the restored models as they are without one.
+#[test]
+fn door_q2_the_reanimation_pool_reads_no_spell_record() {
+    let (st, statics) = carrier(5, 2, &[2, 1, 2]);
+    let mut rec_st = st.clone();
+    rec_st.buffs[0] = vec![crate::mods::LiveMod {
+        hit_mod: -1, casting_mod: -1, morale_mod: -1, ap_mod: 1, def_mod: -1, defense_mod: -1, move_mod: 1, range_in: 6,
+        grants_rule: Rc::from(""), scope: Rc::from(""), attackers: false, once: false, game: false, name: Rc::from("Hex"),
+    }];
+    let run = |s: &State| match (ask(s, &statics, &[Input::Begin, Input::Start]), ask(s, &statics, &[Input::Begin, Input::Start, pool_faces()])) {
+        (ActStep::NeedRoll { kind, count, target, .. }, ActStep::Done { state, lines, .. }) =>
+            (kind, count, target, texts(&lines).iter().map(|t| t.to_string()).collect::<Vec<_>>(), state.alive[0], state.wounds[0].clone()),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(run(&rec_st), run(&st));
+}
