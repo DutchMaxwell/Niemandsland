@@ -242,15 +242,16 @@ func _body(s: int, core_run: bool) -> Dictionary:
 
 
 ## The real body, the refusal path: the core's move check does not know an Aircraft's mandatory 30" run (P4.D-29), so the call
-## is refused before any die and the table pays the strafe in `_solo_pay_dangerous`: ONCE (the body skipped its own calls
-## because the core was to take it). RED: the body keeps its two table calls -> two "passes over" lines; the fallback dropped
-## -> none. When D-29 teaches the core Aircraft this run is the success path: flip `core` to 1.
-func test_a_refused_core_call_leaves_the_strafe_to_the_table_once() -> void:
+## is refused before any die and `_solo_pay_dangerous` HOLDS the strafe (OD-B1): no "passes over" line, one held line naming
+## the rule (Crossing Strike). RED: a table strafe call back in the fallback -> a "passes over" line. When D-29 teaches the core Aircraft this run is
+## the success path: flip `core` to 1.
+func test_a_refused_core_call_holds_the_strafe_with_one_line() -> void:
 	_slice_with({"aircraft_test": ["Aircraft"]})
 	var bad: Array = []
 	for s in 10:
 		var core := await _body(s, true)
-		if int(core["core"]) != 0 or int(core["strafes"]) != 1:
+		var held: int = (core["lines"] as Array).filter(func(l: String) -> bool: return l.contains("Att: Crossing Strike is held - the rules core")).size()
+		if int(core["core"]) != 0 or int(core["strafes"]) != 0 or held != 1:
 			bad.append("seed %d: core runs %d, strafe lines core %d (report %s)" % [s, core["core"], core["strafes"], core["report"].get("action")])
 	print("MOVE_THROUGH body mismatches=%d" % bad.size())
 	assert_array(bad).override_failure_message("the refused call:\n" + "\n".join(bad.slice(0, 6))).is_empty()

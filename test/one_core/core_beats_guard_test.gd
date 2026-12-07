@@ -64,8 +64,8 @@ func after_test() -> void:
 	_runner = null
 
 
-func _table_beats() -> int:
-	return int((CoreActivation.legacy.get("table_beats", {}) as Dictionary).get("_all", 0))
+func _held_beats() -> int:
+	return int((CoreActivation.legacy.get("held_beats", {}) as Dictionary).get("_all", 0))
 
 
 func _use_no_beat_deny_slice() -> void:
@@ -114,7 +114,7 @@ func _activation(seed_n: int, door: bool, target_rules: Array = [], target_facti
 	var units: Array = [att, foe]
 	_main.seed_tray_rng(seed_n)
 	var runs_before := CoreActivation.ai_runs
-	var tb_before := _table_beats()
+	var tb_before := _held_beats()
 	var lines: Array = []
 	var tap: Callable = Harness._line_tap(lines)
 	_main.battle_log.entry_added.connect(tap)
@@ -122,7 +122,7 @@ func _activation(seed_n: int, door: bool, target_rules: Array = [], target_facti
 	_main.battle_log.entry_added.disconnect(tap)
 	var rolls := _rolls()
 	var latches: Array = att.unit_properties.keys().filter(func(k) -> bool: return str(k).begins_with("storm_used_") and bool(att.unit_properties[k]))
-	var out := {"ran": CoreActivation.ai_runs - runs_before, "table_beats": _table_beats() - tb_before, "rolls": rolls, "mend_dice": rolls.filter(func(r: String) -> bool: return r.begins_with("1@1:")).size(),
+	var out := {"ran": CoreActivation.ai_runs - runs_before, "held_beats": _held_beats() - tb_before, "rolls": rolls, "mend_dice": rolls.filter(func(r: String) -> bool: return r.begins_with("1@1:")).size(),
 		"mend_lines": lines.filter(func(l: String) -> bool: return l.contains("Mend")), "digest": _digest(units),
 		"latches": latches, "lines": lines.filter(func(l: String) -> bool: return not l.contains("[core]")), "beat_dice": rolls.filter(func(r: String) -> bool: return r.begins_with("1@2:")).size()}
 	Harness._free_units(_main, units)
@@ -143,13 +143,16 @@ func test_a_mend_bearer_the_core_takes_mends_once_and_lands_what_the_table_lands
 	assert_int(mended).override_failure_message("the patient was never healed: the check proved nothing").is_equal(16)
 
 
-## The core refuses the call (the target carries a state the slice denies): the body's guard left the beat to the table, which pays it
-## once, in front of its own volley - the same dice and state as the door off.
-func test_a_refused_call_pays_the_mend_on_the_table_once() -> void:
+## The core refuses the call (the target carries a state the slice denies): OD-B1 - no table resolves the beat; it is HELD, with one
+## battle-log line naming Mend and one `held_beats` count. RED: a table Mend call back in `_solo_pay_dangerous` -> a Mend die.
+func test_a_refused_call_holds_the_mend_with_one_line() -> void:
 	for s in SEEDS:
 		var on := await _activation(s, true, [], "battle_brothers", "Mend", 7.0, "battle_brothers", {"vengeance_markers": 1})
+		var held: Array = (on["lines"] as Array).filter(func(l: String) -> bool: return l.contains("Att: Mend is held - the rules core"))
 		assert_int(int(on["ran"])).override_failure_message("seed %d: the core took a volley at a denied target" % s).is_equal(0)
-		assert_int(int(on["mend_dice"])).override_failure_message("seed %d: the refused activation rolled Mend %d times" % [s, on["mend_dice"]]).is_equal(1)
+		assert_int(int(on["mend_dice"])).override_failure_message("seed %d: the refused activation rolled Mend %d times" % [s, on["mend_dice"]]).is_equal(0)
+		assert_int(held.size()).override_failure_message("seed %d: held lines %s" % [s, on["lines"]]).is_equal(1)
+		assert_int(int(on["held_beats"])).override_failure_message("seed %d: held_beats" % s).is_equal(1)
 
 
 ## H-6: a Breath Attack bearer 4 in from its target (the breath reaches 6 in): the trigger die rolls once (the core's), the end state
@@ -220,7 +223,7 @@ func _utility_probe(rule: String, faction: String, seed_n: int, door: bool, targ
 	var runs_before := CoreActivation.ai_runs
 	var refusals_before := CoreActivation.ai_refusals
 	var splits_before := CoreActivation.stamp_splits
-	var tb_before := _table_beats()
+	var tb_before := _held_beats()
 	var lines: Array = []
 	var tap: Callable = Harness._line_tap(lines)
 	_main.battle_log.entry_added.connect(tap)
@@ -230,7 +233,7 @@ func _utility_probe(rule: String, faction: String, seed_n: int, door: bool, targ
 		"ran": CoreActivation.ai_runs - runs_before,
 		"refusals": CoreActivation.ai_refusals - refusals_before,
 		"splits": CoreActivation.stamp_splits - splits_before,
-		"table_beats": _table_beats() - tb_before,
+		"held_beats": _held_beats() - tb_before,
 		"friend_sigs": SoloHarness.spell_mods_of(_main, fr).map(func(r: Variant) -> String: return CoreActivation.rec_sig(r as Dictionary)),
 		"lines": lines,
 	}
@@ -241,21 +244,30 @@ func _utility_probe(rule: String, faction: String, seed_n: int, door: bool, targ
 	return out
 
 
+## The door-off table's pick line and landed record, FROZEN (read on DOOR-1 #4302, 4 seeds, seed-independent): since DOOR-2a the
+## door-off table holds the beat (OD-B1) and is no oracle any more.
+# Snapshot pin: read from the table on the last commit that resolved beats (docs/adr/0005-snapshot-pins.md).
+const FROZEN_UTILITY := {
+	"Courage Buff": {"lines": ["COMBAT|Courage Buff: Att → Friend (+1 morale, once)"], "friend_sigs": ["{\"advance_in\":0,\"beneficiary\":\"\",\"casting_mod\":0,\"def_mod\":0,\"duration\":\"once\",\"grants_rule\":\"\",\"hit_mod\":0,\"morale_mod\":1,\"range_in\":0,\"rush_in\":0,\"scope\":\"\",\"spell\":\"Courage Buff\"}"]},
+	"Furious Buff": {"lines": ["COMBAT|Furious Buff: Att → Friend (grants Furious, once)"], "friend_sigs": ["{\"advance_in\":0,\"beneficiary\":\"\",\"casting_mod\":0,\"def_mod\":0,\"duration\":\"once\",\"grants_rule\":\"Furious\",\"hit_mod\":0,\"morale_mod\":0,\"range_in\":0,\"rush_in\":0,\"scope\":\"\",\"spell\":\"Furious Buff\"}"]},
+}
+
+
 ## Widened beats guard (one-core-beats 3.3): Courage Buff and Furious Buff run solely in the rules core on a taken
-## activation (table_beats == 0, no table arrow line, one ACTIVE line, landed record matches door-off parity), and a
-## refused activation pays the beat on the table once (table_beats == 1).
-func test_courage_and_furious_buffs_run_through_the_core_without_table_beats() -> void:
+## activation (held_beats == 0, no table arrow line, one ACTIVE line, landed record matches door-off parity), and a
+## refused activation holds the beat (OD-B1: held_beats == 1, no record placed).
+func test_courage_and_furious_buffs_run_through_the_core_without_held_beats() -> void:
 	for row in [["Courage Buff", "blessed_sisters"], ["Furious Buff", "alien_hives"]]:
 		var rule := str(row[0])
 		var faction := str(row[1])
 		for s in 4:
-			var off := await _utility_probe(rule, faction, s, false)
+			var off: Dictionary = FROZEN_UTILITY[rule]
 			var on := await _utility_probe(rule, faction, s, true)
 			var tag := "%s seed %d" % [rule, s]
 			assert_int(int(on["ran"])).override_failure_message("%s: core did not run" % tag).is_equal(1)
 			assert_int(int(on["refusals"])).override_failure_message("%s: core refused" % tag).is_equal(0)
 			assert_int(int(on["splits"])).override_failure_message("%s: stamp split" % tag).is_equal(0)
-			assert_int(int(on["table_beats"])).override_failure_message("%s: table beat ran on taken activation" % tag).is_equal(0)
+			assert_int(int(on["held_beats"])).override_failure_message("%s: table beat ran on taken activation" % tag).is_equal(0)
 			# D-PAR1 line parity: the core says the table's own pick line ("<rule>: Att → Friend (...)") once, in its words.
 			var pick_on: Array = (on["lines"] as Array).filter(func(l: String) -> bool: return l.contains("%s: Att" % rule))
 			var pick_off: Array = (off["lines"] as Array).filter(func(l: String) -> bool: return l.contains("%s: Att" % rule))
@@ -265,17 +277,17 @@ func test_courage_and_furious_buffs_run_through_the_core_without_table_beats() -
 			assert_int(active_lines).override_failure_message("%s: expected 1 ACTIVE beat line" % tag).is_equal(1)
 			assert_array(on["friend_sigs"]).override_failure_message("%s: landed record differs from door-off parity" % tag).is_equal(off["friend_sigs"])
 			assert_int((on["friend_sigs"] as Array).size()).is_equal(1)
-	# Refused call (target holds vengeance markers): _solo_pay_dangerous pays Courage Buff on the table once.
+	# Refused call (target holds vengeance markers): _solo_pay_dangerous holds Courage Buff (OD-B1), no table record.
 	var ref_off := await _utility_probe("Courage Buff", "blessed_sisters", 0, false, {"vengeance_markers": 1})
 	var ref_on := await _utility_probe("Courage Buff", "blessed_sisters", 0, true, {"vengeance_markers": 1})
 	assert_int(int(ref_on["ran"])).is_equal(0)
-	assert_int(int(ref_on["table_beats"])).override_failure_message("refused call must count table_beats == 1").is_equal(1)
-	assert_array(ref_on["friend_sigs"]).is_equal(ref_off["friend_sigs"])
+	assert_int(int(ref_on["held_beats"])).override_failure_message("refused call must count held_beats == 1").is_equal(1)
+	assert_array(ref_on["friend_sigs"]).override_failure_message("door off %s" % [ref_off["friend_sigs"]]).is_empty()
 
 
 ## Widened beats guard (one-core-beats 3.3): Piercing Tag and Piercing Spotter run solely in the rules core on a taken
-## activation (table_beats == 0, Spotter die once, beat line once, markers and latches landed without splits).
-func test_piercing_tag_and_spotter_run_through_the_core_without_table_beats() -> void:
+## activation (held_beats == 0, Spotter die once, beat line once, markers and latches landed without splits).
+func test_piercing_tag_and_spotter_run_through_the_core_without_held_beats() -> void:
 	for s in 6:
 		var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": "gf", "faction_folder": "alien_hives"}
 		var att := ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 5, "x_in": -7.0, "rules": ["Piercing Tag(2)"]}, true),
@@ -287,7 +299,7 @@ func test_piercing_tag_and_spotter_run_through_the_core_without_table_beats() ->
 		_main.seed_tray_rng(s)
 		var runs_before := CoreActivation.ai_runs
 		var splits_before := CoreActivation.stamp_splits
-		var tb_before := _table_beats()
+		var tb_before := _held_beats()
 		var lines: Array = []
 		var tap: Callable = Harness._line_tap(lines)
 		_main.battle_log.entry_added.connect(tap)
@@ -301,7 +313,7 @@ func test_piercing_tag_and_spotter_run_through_the_core_without_table_beats() ->
 		_main.solo_controller._peeked_unit = null
 		await _main.get_tree().process_frame
 		assert_int(CoreActivation.ai_runs - runs_before).override_failure_message("Piercing Tag seed %d: core did not run" % s).is_equal(1)
-		assert_int(_table_beats() - tb_before).override_failure_message("Piercing Tag seed %d: table beat ran" % s).is_equal(0)
+		assert_int(_held_beats() - tb_before).override_failure_message("Piercing Tag seed %d: table beat ran" % s).is_equal(0)
 		assert_int(CoreActivation.stamp_splits - splits_before).override_failure_message("Piercing Tag seed %d: stamp split" % s).is_equal(0)
 		assert_int(tag_lines).override_failure_message("Piercing Tag seed %d: expected 1 placement line, got %d" % [s, tag_lines]).is_equal(1)
 		assert_bool(tag_used).override_failure_message("Piercing Tag seed %d: piercing_tag_used not landed" % s).is_true()
@@ -319,7 +331,7 @@ func test_piercing_tag_and_spotter_run_through_the_core_without_table_beats() ->
 		_main.seed_tray_rng(s)
 		var runs_before := CoreActivation.ai_runs
 		var splits_before := CoreActivation.stamp_splits
-		var tb_before := _table_beats()
+		var tb_before := _held_beats()
 		var lines: Array = []
 		var tap: Callable = Harness._line_tap(lines)
 		_main.battle_log.entry_added.connect(tap)
@@ -333,7 +345,7 @@ func test_piercing_tag_and_spotter_run_through_the_core_without_table_beats() ->
 		_main.solo_controller._peeked_unit = null
 		await _main.get_tree().process_frame
 		assert_int(CoreActivation.ai_runs - runs_before).override_failure_message("Piercing Spotter seed %d: core did not run" % s).is_equal(1)
-		assert_int(_table_beats() - tb_before).override_failure_message("Piercing Spotter seed %d: table beat ran" % s).is_equal(0)
+		assert_int(_held_beats() - tb_before).override_failure_message("Piercing Spotter seed %d: table beat ran" % s).is_equal(0)
 		assert_int(CoreActivation.stamp_splits - splits_before).override_failure_message("Piercing Spotter seed %d: stamp split" % s).is_equal(0)
 		assert_int(spot_dice).override_failure_message("Piercing Spotter seed %d: spot die rolled %d times (%s)" % [s, spot_dice, rolls]).is_equal(1)
 		assert_int(spot_lines.size()).override_failure_message("Piercing Spotter seed %d: expected 1 beat line, got %s" % [s, spot_lines]).is_equal(1)
@@ -356,7 +368,7 @@ func _teleport_probe(seed_n: int, door: bool) -> Dictionary:
 	_main.solo_controller._peeked_unit = att
 	_main.seed_tray_rng(seed_n)
 	var runs_before := CoreActivation.ai_runs
-	var tb_before := _table_beats()
+	var tb_before := _held_beats()
 	var lines: Array = []
 	var tap: Callable = Harness._line_tap(lines)
 	_main.battle_log.entry_added.connect(tap)
@@ -365,7 +377,7 @@ func _teleport_probe(seed_n: int, door: bool) -> Dictionary:
 	var pos: Array = att.get_alive_models().map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
 	var out := {
 		"ran": CoreActivation.ai_runs - runs_before,
-		"table_beats": _table_beats() - tb_before,
+		"held_beats": _held_beats() - tb_before,
 		"positions": pos,
 		"used": bool(att.unit_properties.get("teleport_used_this_activation", false)),
 		"tp_lines": lines.filter(func(l: String) -> bool: return l.contains("repositions within")),
@@ -392,7 +404,7 @@ func _reposition_artillery_probe(seed_n: int, door: bool) -> Dictionary:
 	_main.solo_controller._peeked_unit = att
 	_main.seed_tray_rng(seed_n)
 	var runs_before := CoreActivation.ai_runs
-	var tb_before := _table_beats()
+	var tb_before := _held_beats()
 	var lines: Array = []
 	var tap: Callable = Harness._line_tap(lines)
 	_main.battle_log.entry_added.connect(tap)
@@ -401,7 +413,7 @@ func _reposition_artillery_probe(seed_n: int, door: bool) -> Dictionary:
 	var arty_pos: Array = arty.get_alive_models().map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
 	var out := {
 		"ran": CoreActivation.ai_runs - runs_before,
-		"table_beats": _table_beats() - tb_before,
+		"held_beats": _held_beats() - tb_before,
 		"arty_pos": arty_pos,
 		"arty_shift_in": ((arty_pos[0] as Vector3).x - start_x) / IN2M,
 		"lines": lines,
@@ -414,14 +426,25 @@ func _reposition_artillery_probe(seed_n: int, door: bool) -> Dictionary:
 
 ## Widened beats guard (one-core-beats 3.3): Teleport and Re-Position Artillery run in the rules core on taken
 ## activations (table_beats == 0, one beat line, end positions — including the other unit's artillery move — match door-off parity).
-func test_teleport_and_reposition_artillery_run_through_the_core_without_table_beats() -> void:
+## The door-off table's Teleport / Re-Position Artillery outcome, FROZEN (test/parity/golden/beats/guard_table.json, read on DOOR-1
+## #4302): since DOOR-2a the door-off table holds the beat (OD-B1) and is no oracle any more.
+func _frozen(kind: String, s: int) -> Dictionary:
+	var all: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://test/parity/golden/beats/guard_table.json"))
+	var c: Dictionary = (all[kind][str(s)] as Dictionary).duplicate()
+	for k in ["positions", "arty_pos"]:
+		if c.has(k):
+			c[k] = (c[k] as Array).map(func(v: Array) -> Vector3: return Vector3(v[0], v[1], v[2]))
+	return c
+
+
+func test_teleport_and_reposition_artillery_run_through_the_core_without_held_beats() -> void:
 	for s in 4:
-		var off := await _teleport_probe(s, false)
+		var off: Dictionary = _frozen("teleport", s)
 		var on := await _teleport_probe(s, true)
 		var tag := "Teleport seed %d" % s
 		assert_bool(bool(off["used"])).override_failure_message("%s: door-off fixture did not teleport" % tag).is_true()
 		assert_int(int(on["ran"])).override_failure_message("%s: core did not run" % tag).is_equal(1)
-		assert_int(int(on["table_beats"])).override_failure_message("%s: table beat ran" % tag).is_equal(0)
+		assert_int(int(on["held_beats"])).override_failure_message("%s: table beat ran" % tag).is_equal(0)
 		assert_bool(bool(on["used"])).override_failure_message("%s: teleport_used_this_activation not landed" % tag).is_true()
 		assert_array(on["tp_lines"]).override_failure_message("%s: reposition line differs" % tag).is_equal(off["tp_lines"])
 		assert_int((on["tp_lines"] as Array).size()).is_equal(1)
@@ -431,12 +454,12 @@ func test_teleport_and_reposition_artillery_run_through_the_core_without_table_b
 			var gap_in: float = Vector2(a.x, a.z).distance_to(Vector2(b.x, b.z)) / IN2M
 			assert_float(gap_in).override_failure_message("%s model %d: pos differs by %.4f in" % [tag, i, gap_in]).is_less_equal(0.01)
 	for s in 4:
-		var off := await _reposition_artillery_probe(s, false)
+		var off: Dictionary = _frozen("reposition_artillery", s)
 		var on := await _reposition_artillery_probe(s, true)
 		var tag := "Re-Position Artillery seed %d" % s
 		assert_float(float(off["arty_shift_in"])).override_failure_message("%s: door-off fixture did not move Arty" % tag).is_greater(6.0)
 		assert_int(int(on["ran"])).override_failure_message("%s: core did not run" % tag).is_equal(1)
-		assert_int(int(on["table_beats"])).override_failure_message("%s: table beat ran" % tag).is_equal(0)
+		assert_int(int(on["held_beats"])).override_failure_message("%s: table beat ran" % tag).is_equal(0)
 		assert_float(float(on["arty_shift_in"])).override_failure_message("%s: core did not land Arty's move" % tag).is_greater(6.0)
 		var repo_lines: Array = (on["lines"] as Array).filter(func(l: String) -> bool: return l.contains("Re-Position Artillery"))
 		assert_int(repo_lines.size()).override_failure_message("%s: expected 1 Re-Position Artillery line, got %s" % [tag, repo_lines]).is_equal(1)
@@ -451,7 +474,7 @@ func test_teleport_and_reposition_artillery_run_through_the_core_without_table_b
 
 ## One-core-beats 3.5a: the AI door takes every Rush (not only move-through bearers or casters). A plain Rush with a
 ## Mend bearer resolves Mend in the rules core (table_beats == 0, Mend die once, Mend line once, patient healed).
-func test_a_plain_rush_with_mend_runs_through_the_core_with_zero_table_beats() -> void:
+func test_a_plain_rush_with_mend_runs_through_the_core_with_zero_held_beats() -> void:
 	for s in 4:
 		CoreActivation._env = 1
 		var side := {"quality": 4, "defense": 4, "tough": 3, "z_step_in": 1.2, "game_system": "gf", "faction_folder": "battle_brothers"}
@@ -464,7 +487,7 @@ func test_a_plain_rush_with_mend_runs_through_the_core_with_zero_table_beats() -
 		_main.seed_tray_rng(s)
 		var runs_before := CoreActivation.ai_runs
 		var refusals_before := CoreActivation.ai_refusals
-		var tb_before := _table_beats()
+		var tb_before := _held_beats()
 		var lines: Array = []
 		var tap: Callable = Harness._line_tap(lines)
 		_main.battle_log.entry_added.connect(tap)
@@ -482,7 +505,7 @@ func test_a_plain_rush_with_mend_runs_through_the_core_with_zero_table_beats() -
 		assert_int(action).override_failure_message("%s: fixture must plan a RUSH (got %d)" % [tag, action]).is_equal(AiDecision.Action.RUSH)
 		assert_int(CoreActivation.ai_runs - runs_before).override_failure_message("%s: AI door did not take plain Rush" % tag).is_equal(1)
 		assert_int(CoreActivation.ai_refusals - refusals_before).is_equal(0)
-		assert_int(_table_beats() - tb_before).override_failure_message("%s: table beat ran on plain Rush" % tag).is_equal(0)
+		assert_int(_held_beats() - tb_before).override_failure_message("%s: table beat ran on plain Rush" % tag).is_equal(0)
 		assert_int(mend_dice).override_failure_message("%s: Mend die rolled %d times (%s)" % [tag, mend_dice, rolls]).is_equal(1)
 		assert_int(mend_lines).override_failure_message("%s: Mend line count %d" % [tag, mend_lines]).is_equal(1)
 		assert_int(wounds_after).override_failure_message("%s: patient was not healed" % tag).is_greater(1)
@@ -545,11 +568,10 @@ func test_a_plain_rush_through_dangerous_resolves_in_the_core_with_table_parity(
 	assert_int(hurt).override_failure_message("no seed took Dangerous wounds: check proved nothing").is_greater(0)
 
 
-## Below rules 3.6 (`EPOCH_73_V36`) the Precision Spotter rolls at the END of the activation. The body's end-of-activation table spot
-## runs only when the core's call did not spot (`spotted_round` not landed this round): either way the spot rolls once and names itself
-## once (measured 07.12.: this gf bearer is no Spotter to the core below 73, so the table spots, counted as `table_beats`
-## [spot_pre_v36]). Planted fault P11: drop the `spotted_round` guard and treat every taken bearer as spotted -> the spot never fires.
-func test_a_pre_v36_precision_spotter_rolls_once_at_the_end() -> void:
+## Below rules 3.6 (`EPOCH_73_V36`) the Precision Spotter rolls at the END of the activation. This gf bearer is no Spotter to the core
+## below 73 (measured 07.12.), and since DOOR-2a no table spots for it: the spot is HELD (OD-B1) - no spot die, one held line naming
+## Precision Spotter, `held_beats` +1 (reason spot_pre_v36). Replay-only epochs; the live game is 3.6. RED: the table spot call back.
+func test_a_pre_v36_precision_spotter_is_held_at_the_end() -> void:
 	_use_no_beat_deny_slice()
 	var epoch_before := AiActRecorder.rules_epoch
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36 - 1
@@ -563,7 +585,7 @@ func test_a_pre_v36_precision_spotter_rolls_once_at_the_end() -> void:
 		_main.solo_controller._peeked_unit = att
 		_main.seed_tray_rng(s)
 		var runs_before := CoreActivation.ai_runs
-		var tb_before := _table_beats()
+		var tb_before := _held_beats()
 		var lines: Array = []
 		var tap: Callable = Harness._line_tap(lines)
 		_main.battle_log.entry_added.connect(tap)
@@ -576,13 +598,15 @@ func test_a_pre_v36_precision_spotter_rolls_once_at_the_end() -> void:
 		Harness._free_units(_main, [att, foe])
 		_main.solo_controller._peeked_unit = null
 		await _main.get_tree().process_frame
-		var why := "seed %d: rolls %s lines %s" % [s, rolls, placing]
+		var held: Array = lines.filter(func(l: String) -> bool: return l.contains("Att: Precision Spotter is held - the rules core") \
+			and l.contains("spot_pre_v36"))
+		var why := "seed %d: rolls %s lines %s" % [s, rolls, lines]
 		assert_int(CoreActivation.ai_runs - runs_before).override_failure_message("core did not run, " + why).is_equal(1)
-		assert_int(spot_round).override_failure_message("spotted_round not landed, " + why).is_equal(1)
-		# One spot per activation: the hit count names each marker, so the miss line or the first placement line is the beat.
-		var announce: int = placing.filter(func(l: String) -> bool: return l.contains("misses") or l.contains("(1 marker")).size()
-		assert_int(announce).override_failure_message("the spot fired %d times, %s" % [announce, why]).is_equal(1)
-		assert_int(spot_dice).override_failure_message("the spot dice rolled %d times, %s" % [spot_dice, why]).is_equal(1)
+		assert_int(spot_round).override_failure_message("a spot landed, " + why).is_equal(-1)
+		assert_int(placing.size()).override_failure_message("the spot fired, " + why).is_equal(0)
+		assert_int(spot_dice).override_failure_message("the spot dice rolled %d times, %s" % [spot_dice, why]).is_equal(0)
+		assert_int(held.size()).override_failure_message("held lines, " + why).is_equal(1)
+		assert_int(_held_beats() - tb_before).override_failure_message("held_beats, " + why).is_equal(1)
 		rolled += 1
 	AiActRecorder.rules_epoch = epoch_before
 	assert_int(rolled).is_equal(6)

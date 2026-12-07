@@ -391,11 +391,10 @@ func test_a_shooting_surprise_caster_lands_its_cast_after_the_victims_rolls(time
 	var tap: Callable = Harness._line_tap(lines)
 	_main.battle_log.entry_added.connect(tap)
 	_main.seed_tray_rng(SURPRISE_CAST_SEED)
-	_main._solo_core_ai_h = h
-	var takes: bool = await _main._solo_ai_activation_start(att, report)
-	var after_casts: bool = await _main._solo_ai_casts(att, report, takes)
-	var ran: bool = await _main._solo_ai_core_call(att, report, foe, _shots(att, 24.0))
-	SoloHarness.release_ai_board(_main, h)
+	var act: Dictionary = await SoloHarness.ai_cast_and_beats(_main, att, report, h, false, foe, _shots(att, 24.0))
+	var takes := bool(act["takes"])
+	var after_casts := bool(act["after_casts"])
+	var ran := bool(act["ran"])
 	_main.battle_log.entry_added.disconnect(tap)
 	CoreActivation._cast_env = -1
 	var saves: Array = lines.filter(func(l: String) -> bool: return l.contains("AI (Def) defends"))
@@ -451,22 +450,31 @@ func test_a_real_body_bearer_that_cannot_shoot_fires_the_burst_in_the_core(timeo
 	assert_int(CoreActivation.dangerous_mismatches).is_equal(0)
 
 
-## A Surprise bearer's CHARGE leaves the activation-start burst on the table (`takes_ai_activation` is false for CHARGE;
-## `run_ai_charge` recaptures after the table's start, Dangerous, casts, and beats). Control: the same unit holding is taken
-## and leaves the burst to the core.
+## DOOR-2a (3.5, charge half): a Surprise bearer's CHARGE leaves the activation-start burst to the core's charge call
+## (`charge_door`; `run_ai_charge` sends the burst unpaid): no table burst at the start, then one core burst line and the latch
+## landed by the charge call. RED (main): the table bursts at the start. Plant: `surprise: true` in `run_ai_charge` -> no burst.
 @warning_ignore('unused_parameter')
-func test_a_charging_bearer_keeps_the_burst_on_the_table(timeout := 300000,
+func test_a_charging_bearer_leaves_the_burst_to_the_core_charge(timeout := 300000,
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
 	var att := _unit(2, "Att", -2.0, ["Surprise Attack(2)"])
 	var foe := _unit(1, "Def", 2.0, [])
 	var charge := await _seamed(0, att, foe, 0.0, AiDecision.Action.CHARGE)
-	assert_bool(bool(charge["takes"]) or bool(charge["core_surprise"])).override_failure_message("a charge was taken").is_false()
-	assert_int((charge["rolls"] as Array).count("2@2")).override_failure_message("the table burst %s" % [charge["rolls"]]).is_equal(1)
-	assert_bool(bool(charge["used"])).is_true()
-	att.unit_properties.erase("surprise_attack_used")
-	var hold := await _seamed(0, att, foe, 0.0, AiDecision.Action.HOLD)
+	var report: Dictionary = charge["report"]
+	assert_bool(bool(charge["takes"]) or bool(charge["core_surprise"])).override_failure_message("the hold door took a charge").is_false()
+	assert_bool(report.has("charge_door")).override_failure_message("the charge door did not take it %s" % [report]).is_true()
+	assert_int((charge["rolls"] as Array).count("2@2")).override_failure_message("the table burst %s" % [charge["rolls"]]).is_equal(0)
+	assert_bool(bool(charge["used"])).override_failure_message("the table spent the burst").is_false()
+	var lines: Array = []
+	var tap: Callable = Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	var ok: bool = await CoreActivation.run_ai_charge(_main, att, report)
+	_main.battle_log.entry_added.disconnect(tap)
+	var bursts: Array = lines.filter(func(l: String) -> bool: return l.contains("Surprise Attack: ") and l.contains("strikes unawares"))
+	var used: bool = bool(att.unit_properties.get("surprise_attack_used", false))
 	await _free([att, foe])
-	assert_bool(bool(hold["takes"]) and bool(hold["core_surprise"])).override_failure_message("the hold was not taken").is_true()
+	assert_bool(ok).override_failure_message("the core did not resolve the charge: " + "\n".join(lines)).is_true()
+	assert_int(bursts.size()).override_failure_message("core burst lines: " + "\n".join(lines)).is_equal(1)
+	assert_bool(used).override_failure_message("the charge call did not land the latch").is_true()
 
 
 ## Both AI seats (the arena): one Surprise bearer per side, each activates once through the real body. Both are taken, each burst

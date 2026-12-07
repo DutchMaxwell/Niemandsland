@@ -37,8 +37,6 @@ const BLOCKERS: Array[Dictionary] = [
 		"file": GRADE, "header": "static func preset_for(",
 		"needles": ["return SoloDifficulty.preset_for_nachtmahr(brain_up) if p == \"nachtmahr\" else p"]},
 	# PLAN H (H-4): the facts the table-remains plan retires.
-	{"name": "the table's Mend/Breath beats run only as the core's fallback (the else branch of the beats guard)", "retire": "P4.D-41 / H-5..H-9", "file": MAIN,
-		"header": "func _solo_activate_one_ai_body(", "needles": ["else:\n\t\tawait _solo_apply_mend(unit)\n\t\tawait _solo_apply_breath_attack(unit)"]},
 	{"name": "hotseat Automatic is ON by default and NML_ONE_CORE_HOTSEAT=0 is the way back", "retire": "P4.D-43c / H-31", "file": ACTIVATION,
 		"header": "static func hotseat_enabled() -> bool:", "needles": ["_hotseat_env = 0 if (raw == \"0\" or raw == \"off\") else 1"]},
 	# The cast series (OpenSpec change one-core-cast): each needle is the BEHAVIOUR its step removes (a call, a default),
@@ -240,6 +238,22 @@ func test_the_core_door_owns_the_volley_outcome_sentence() -> void:
 	for b in BLOCKERS:
 		assert_str(String(b["name"])).override_failure_message("the retired row is still in BLOCKERS").is_not_equal(
 			"the core door shows the table's volley outcome sentence")
+
+
+## one-core-beats DOOR-2a retired the row "the table's Mend/Breath beats run only as the core's fallback (the else branch of the
+## beats guard)": the AI body and the refused-call fallback hold an unresolved beat (OD-B1) and call no table beat.
+## RED: a `_solo_apply_mend(` call back in `_solo_activate_one_ai_body` or `_solo_pay_dangerous`.
+func test_the_ai_body_calls_no_table_beat() -> void:
+	for header in ["func _solo_activate_one_ai_body(", "func _solo_pay_dangerous("]:
+		var body := _span(_source(MAIN), header)
+		assert_str(body).override_failure_message("%s not found" % header).is_not_empty()
+		for call in ["_solo_apply_mend(", "_solo_apply_breath_attack(", "_solo_apply_utility_buffs(", "_solo_apply_storm_attack(",
+				"_solo_apply_strafing(", "_solo_apply_teleport("]:
+			assert_bool(body.contains(call)).override_failure_message("%s calls %s again" % [header, call]).is_false()
+		assert_bool(body.contains("CoreActivation.hold_beats(")).override_failure_message("%s lost the held line" % header).is_true()
+	for b in BLOCKERS:
+		assert_str(String(b["name"])).override_failure_message("the retired row is still in BLOCKERS").is_not_equal(
+			"the table's Mend/Breath beats run only as the core's fallback (the else branch of the beats guard)")
 
 
 ## H-30 (DS-109) retired the row "the human door reads the allow file, not the live slice": `human_path` is `live_path`.
