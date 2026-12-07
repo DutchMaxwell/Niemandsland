@@ -176,6 +176,7 @@ func test_r12_switched_off_core_holds_the_human_charge_by_hand() -> void:
 	CoreActivation._env = 0
 	var att := _unit(1, "Charger", 5, 0.0, 2, 1)
 	var foe := _unit(2, "Defender", 5, 1.3, 1, 1)
+	var anchor := _unit(1, "Anchor", 1, -20.0, 1, 1)   # keeps the round open: a round end would clear the activation flag
 	_main.seed_tray_rng(1)
 	var n: int = _main.battle_log.entries().size()
 	await SoloHarness.human_charge(_main, att, foe, true)
@@ -189,7 +190,7 @@ func test_r12_switched_off_core_holds_the_human_charge_by_hand() -> void:
 	assert_int(att.get_alive_count() + foe.get_alive_count()).override_failure_message("R12: a strike landed:\n" + text).is_equal(10)
 	assert_bool(att.is_activated).override_failure_message("R12: a held charge must not activate the charger").is_false()
 	assert_int(_human_charges()).is_equal(0)
-	RosterSweep.free_units(_main, [att, foe])
+	RosterSweep.free_units(_main, [att, foe, anchor])
 
 
 ## R13 the charged AI defender's Hit & Run step (the table's last melee rule, until the core takes it): after the core
@@ -197,7 +198,8 @@ func test_r12_switched_off_core_holds_the_human_charge_by_hand() -> void:
 func test_r13_ai_defender_hit_and_run_step_follows_the_core_charge() -> void:
 	for with_rule: bool in [true, false]:
 		var att := _unit(1, "Charger", 1, 0.0, 1, 1)
-		var foe := _unit(2, "Raiders", 3, 6.0, 1, 3, {"defense": 2, "rules": ["Hit & Run"] if with_rule else []})
+		var foe := _unit(2, "Raiders", 3, 6.0, 1, 3, {"defense": 2, "faction_folder": "custodian_brothers",   # a book that fields Hit & Run
+			"rules": ["Hit & Run"] if with_rule else []})
 		var anchor := _unit(1, "Anchor", 1, -20.0, 1, 1)
 		_start_charge(att)
 		assert_bool(bool(_place_charge(att, foe, 0.0).get("ok", false))).is_true()
