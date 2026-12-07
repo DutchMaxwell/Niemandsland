@@ -30,7 +30,7 @@ extends GdUnitTestSuite
 ## real SoloController, the real AiShooting weapon profile, the real dice tray (batch faces), the real
 ## battle log. Constructed: the GameUnits and their model nodes, the shot list (the shape
 ## `_run_ai_shooting` builds at main.gd:2831-2833), and the synthetic wound picks — the click raycast
-## itself is already covered by e2e_wound_allocation_test / e2e_reanimation_click_allocation_test.
+## itself is already covered by e2e_wound_allocation_test / e2e_one_core_reanimation_test.
 ##
 ## NO ASSERTION SITS BEHIND A DIE. `_solo_batch = true` draws tray faces from the GLOBAL RNG instead of
 ## awaiting the physics tray, so `seed(VOLLEY_SEED)` pins every die of a run. On top of that each case

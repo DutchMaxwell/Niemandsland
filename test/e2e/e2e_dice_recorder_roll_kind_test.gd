@@ -126,5 +126,5 @@ func test_morale_test_records_roll_kind_morale() -> void:
 ## fix touched only the seven named rule call sites and left every other `_solo_tray_roll` alone.
 func test_an_untouched_rule_roll_still_records_roll_kind_attack() -> void:
 	var u := _bots("Bots", 4, 2)
-	await _main._solo_try_reanimation(u)
+	await _main.begin_activation(u)
 	assert_str(_last_roll_kind()).is_equal("attack")

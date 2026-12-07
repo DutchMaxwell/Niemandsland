@@ -589,22 +589,12 @@ def test_by_group_moves_one_groups_sites_to_another_owner_and_leaves_the_other_g
 
 
 
-ACTIVATION_START_GROUP = sorted(["scripts/main.gd:" + n for n in (
-    "_solo_apply_reanimation", "_solo_base_radius", "_solo_reanimation_anchors", "_solo_reanimation_aura_end",
-    "_solo_reanimation_choice_matters", "_solo_reanimation_mapped", "_solo_reanimation_on_surface",
-    "_solo_reanimation_pick_spots", "_solo_reanimation_spot", "_solo_reanimation_spot_ok", "_solo_resolve_reanimation",
-    "_solo_try_reanimation", "_solo_unit_wounds_max")]
-    + ["scripts/solo/solo_controller.gd:" + n for n in (
-        "_reanimation_is_hero", "reanimation_aura_carrier", "reanimation_candidates", "reanimation_chain_missing",
-        "reanimation_member_lacks_rule", "reanimation_members", "reanimation_models", "reanimation_pick_step",
-        "reanimation_plan", "reanimation_pool", "rule_is_aura_granted")])
 ACTIVATION_START_GLUE = ["scripts/main.gd:" + n for n in (
-    "begin_activation", "_solo_apply_reanimation_entry", "_broadcast_restored_position", "_solo_prompt_reanimation_allocation",
-    "_solo_reanimation_strip_text", "_solo_drop_reanimation_ring", "_solo_try_spawn")] + ["scripts/solo/solo_controller.gd:has_exact_rule"]
-# The Reanimation-only glue is not counted, so its code spans are pinned as ceilings: table logic moved out of a member into
-# the glue would lower the census silently. Red = count the moved logic, or raise the pin in the same diff and say why.
-ACTIVATION_START_GLUE_PINS = {"_solo_apply_reanimation_entry": 52, "_broadcast_restored_position": 11,
-                              "_solo_prompt_reanimation_allocation": 70, "_solo_reanimation_strip_text": 3,
+    "begin_activation", "_broadcast_restored_position", "_solo_prompt_core_reanimation", "_solo_reanimation_strip_text",
+    "_solo_drop_reanimation_ring", "_solo_try_spawn")] + ["scripts/solo/solo_controller.gd:has_exact_rule"]
+# The Reanimation-only glue the core door keeps is not counted, so its code spans are pinned as ceilings: table logic moved
+# back into the glue would grow the table silently. Red = count it, or raise the pin in the same diff and say why.
+ACTIVATION_START_GLUE_PINS = {"_broadcast_restored_position": 11, "_solo_reanimation_strip_text": 3,
                               "_solo_drop_reanimation_ring": 12}
 
 
@@ -615,30 +605,21 @@ def _census_source(rel):
     return mod.Source(REPO / rel, rel)
 
 
-def test_the_real_manifest_counts_the_reanimation_start_with_its_own_owners():
-    """The table's Reanimation roll at the activation start is counted (main.gd roots + SoloController helpers); the glue
-    that lands the core's answer later is not; every prod site has an owner naming the one-core-reanimation task."""
+def test_the_real_manifest_retires_the_reanimation_start():
+    """The table's Reanimation roll at the activation start is deleted (one-core-reanimation 3.1/3.2): the group lists no
+    function, counts 0 lines and has no owners; the glue the core door keeps still exists and stays inside its pins."""
     manifest = json.loads((REPO / "tools/table_census.json").read_text())
-    assert sorted(manifest["groups"]["activation_start"]) == ACTIVATION_START_GROUP
-    assert not set(manifest["groups"]["activation_start"]) & set(ACTIVATION_START_GLUE)
-    for ident in ACTIVATION_START_GLUE:   # a misspelled glue name would make the disjoint check above pass for nothing
+    assert manifest["groups"]["activation_start"] == []
+    assert "activation_start" not in manifest["owners"]["groups"] and "activation_start" not in manifest["owners"]["by_group"]
+    for ident in ACTIVATION_START_GLUE:
         file, _, name = ident.partition(":")
         assert re.search(r"^(?:static\s+)?func\s+%s\(" % name, (REPO / file).read_text(), re.M), ident
     main = _census_source("scripts/main.gd")
     grown = {n: main.code_span(n) for n, pin in ACTIVATION_START_GLUE_PINS.items() if main.code_span(n) > pin}
     assert not grown, f"uncounted Reanimation glue grew past its pin: {grown}"
     printed = run(REPO).stdout.splitlines()
-    rows = [ln.split() for ln in printed if ln.startswith("owner activation_start ")]
-    owners = {r[2]: (int(r[3]), r[4]) for r in rows if r[2] != "TOTAL"}
-    assert owners and all(step.startswith("one-core-reanimation/") for _, step in owners.values())
-    assert "reanim_begin_activation" not in owners   # begin_activation now enters CoreActivation.run_start (0 table doors left)
-    tasks = REPO / "openspec/changes/one-core-reanimation/tasks.md"
-    if tasks.is_file():   # the retire tokens name tasks of that change; checked once the change folder is on main
-        numbers = set(re.findall(r"^- \[[ x]\] (\d+\.\d+) ", tasks.read_text(), re.M))
-        assert {step.split("/")[1] for _, step in owners.values()} <= numbers
-    assert next(int(r[3]) for r in rows if r[2] == "TOTAL") == sum(n for n, _ in owners.values())
-    total = next(ln.split() for ln in printed if ln.startswith("activation_start TOTAL "))
-    assert int(total[2]) > 400 and int(total[3]) > 0
+    assert any(ln.split()[:4] == ["activation_start", "TOTAL", "0", "0"] for ln in printed)
+    assert not [ln for ln in printed if ln.startswith("owner activation_start ")]
     assert run(REPO, "--check").returncode == 0
 
 BEATS_GROUP = sorted("scripts/main.gd:" + n for n in (

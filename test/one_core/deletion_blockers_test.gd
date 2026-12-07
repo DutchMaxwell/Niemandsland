@@ -220,6 +220,23 @@ func test_nothing_drives_the_tables_ai_melee() -> void:
 			"parity_table_melee.gd drives the melee resolver")
 
 
+## one-core-reanimation 3.1/3.2: the table's Reanimation at the activation start is gone (the census group `activation_start`
+## is 0): no table roll, allocation or spot picker in main.gd, no SoloController helper, and the start-paid leftovers
+## (`CoreSlice._start_paid`, `CoreActivation._note_start_twice`) went with it; `begin_activation` asks the core's start.
+## RED on main: `func _solo_try_reanimation(` is still in main.gd.
+func test_the_tables_reanimation_start_is_gone() -> void:
+	var main_src := _source(MAIN)
+	for f in ["_solo_try_reanimation", "_solo_resolve_reanimation", "_solo_apply_reanimation", "_solo_reanimation_spot",
+			"_solo_prompt_reanimation_allocation", "_solo_apply_reanimation_entry"]:
+		assert_bool(main_src.contains("func %s(" % f)).override_failure_message("main.gd: %s is back" % f).is_false()
+	for f in ["reanimation_plan", "reanimation_pool", "reanimation_members"]:
+		assert_bool(_source(CONTROLLER).contains("func %s(" % f)).override_failure_message("SoloController.%s is back" % f).is_false()
+	assert_bool(_source(SLICE).contains("_start_paid")).override_failure_message("CoreSlice._start_paid is back").is_false()
+	assert_bool(_source(ACTIVATION).contains("_note_start_twice")).override_failure_message("_note_start_twice is back").is_false()
+	assert_bool(_span(main_src, "func begin_activation(").contains("CoreActivation.run_start(")).override_failure_message(
+		"begin_activation no longer asks the core's start").is_true()
+
+
 ## P4.D-41 retired the row "the core door shows the table's volley outcome sentence": `_present` asks the door's own
 ## `volley_outcome` (the table's sentence, moved verbatim); DN-2 removed the table wrapper.
 ## RED: put `main._solo_volley_outcome(` back into `_present`, or drop either `volley_outcome` call.
