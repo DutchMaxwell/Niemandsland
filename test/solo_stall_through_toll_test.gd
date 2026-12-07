@@ -12,6 +12,8 @@ var _solo: SoloController
 
 
 func before_test() -> void:
+	SoloController.fast_planner = false
+	SoloController.fast_planner_guard = SoloController.FAST_PLANNER_GUARD
 	_mgr = auto_free(OPRArmyManager.new())
 	_solo = auto_free(SoloController.new())
 	add_child(_solo)

@@ -53,7 +53,7 @@ func test_ai_advance_climbs_a_ledge_pays_it_and_settles_on_the_roof() -> void:
 	var solo: SoloController = s[0]
 	solo._move_toward(s[1], Vector3(1.0, 0, 0), 6.0, false)
 	var node: Node3D = (s[2] as ModelInstance).node
-	assert_float(node.global_position.x / 0.0254).is_equal_approx(3.5, 0.15)   # 2" + 1.5" after the 2.5" climb
+	assert_float(node.global_position.x / 0.0254).is_equal_approx(3.5, 0.15)   # 3.0" + 0.5" after the 2.5" climb
 	assert_float(node.global_position.y).is_equal_approx(ROOF_M, 0.0001)
 	assert_float(solo.last_move_climb_in).is_equal_approx(2.5, 0.01)
 
