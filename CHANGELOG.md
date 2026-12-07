@@ -181,6 +181,15 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
   `NML_ONE_CORE_ACTIVATION=0` still turns the engine off entirely. (#3043)
 
 ### Changed — activations
+- **Your spells are resolved by the rules core, and you may still shoot after a cast.** At every seat (against the AI,
+  hotseat on Automatic, online on Automatic) your cast, its boost, the opponent's interference and the spell's damage go
+  through the rules core, which pays every token once. A spell is measured from where your caster stands when it casts,
+  even after it moved. A shot after a cast in the same activation is no longer a free dice roll: the core resolves it
+  with the spell's effect in place. A spell the core cannot resolve is refused before any die, with the reason, and
+  nothing is spent. Spell damage now also honours Pierce, Smash, Demolish and Scourge and the target's Armor, Guarded,
+  Fortified and growth markers (Shielded never counts against spells). NACHTMAHR's casts the core cannot resolve are held
+  with one line instead of being cast on the table. Setting `NML_ONE_CORE_CAST=0` before starting the game brings the
+  old table casts back for now.
 - **Activations are explicit, and a move is checked by the rules engine.** Against the AI, and in an
   online room set to Automatic, a unit of yours is activated with the card's Activate button before it
   can be dragged, shoot, cast or spend its Speed Feat. Cancel takes the activation back until the

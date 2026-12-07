@@ -74,3 +74,45 @@ Malformed or non-finite teleport inputs SHALL be refused.
 #### Scenario: A building blocks the Teleport landing or the input is malformed
 - **WHEN** the requested teleport centroid lands a model on an impassable building, or `intent.teleport` is non-finite or malformed
 - **THEN** a building landing is refused with positions unchanged and the refusal line emitted, and a malformed or non-finite `intent.teleport` is refused at the intent index
+
+### Requirement: Every pre-attack beat of a taken AI activation runs solely in the rules core
+When the rules core takes an AI activation, the AI body's beats guard SHALL hold every pre-attack beat for the core's
+single activation call without running any table beat (`table_beats == 0`). Only if the core call is not made or is
+refused before any die SHALL the table pay the held block in table order and count it under `table_beats`.
+
+#### Scenario: Taken AI activations resolve pre-attack beats in the rules core with zero table beats
+- **WHEN** an AI bearer of Courage Buff, Furious Buff, Piercing Tag, Piercing Spotter, Teleport, or Re-Position Artillery resolves a taken activation through the AI body
+- **THEN** `table_beats` is `0`, any beat die rolls once, the rule is named once in the battle log, and end state (including landed records, markers, latches, and repositioned artillery positions) matches door-off parity
+
+#### Scenario: A refused activation pays the held beats on the table once
+- **WHEN** a taken AI beat bearer's core call is refused before any die (for example against a slice-denied target state)
+- **THEN** `_solo_pay_dangerous` pays the held pre-attack beats in table order once and counts `table_beats == 1`
+
+### Requirement: The AI door takes every Rush and every beat-bearing caster
+The AI door SHALL accept every Rush activation (not only move-through bearers or casters), and SHALL accept casting
+activations whose unit chain carries a pre-attack beat or Surprise Attack without refusing them for `beat_primitive`.
+
+#### Scenario: A plain Rush bearer resolves its beat or Dangerous terrain in the rules core
+- **WHEN** an AI unit performs a plain Rush carrying Mend or crossing Dangerous terrain
+- **THEN** the AI door takes the Rush (`ai_runs == 1`), `table_beats` is `0`, the Mend or Dangerous dice roll once, and the end state matches door-off parity
+
+#### Scenario: A casting unit carrying a pre-attack beat or Surprise Attack runs in core order
+- **WHEN** an AI caster carrying Mend or Surprise Attack casts with the cast door enabled
+- **THEN** `takes_ai_activation` returns `true`, `cast_not_asked` records no `beat_primitive`, and the core's single call resolves Surprise Attack (at activation start), casts, and Mend in core order
+
+### Requirement: A pre-attack beat's wounds on a human unit are placed by its owner through the rules core
+When the rules core lands the wounds of Surprise Attack, Breath Attack, Crossing Attack or Storm Attack on a human-owned unit
+whose allocation has a real choice (two or more models with a Tough model or mixed loadouts), it SHALL ask that unit's owner
+(`wound_alloc:<bearer>:<target>:surprise | breath | crossing | storm:<k>`); an AI-owned unit's wounds land by the core's order.
+
+#### Scenario: A human unit takes Breath or Storm wounds from an AI bearer
+- **WHEN** an AI Breath Attack or Storm Attack bearer's taken activation wounds a human unit of Tough(3) models
+- **THEN** the owner is asked once per landing and the clicked models take the wounds
+
+### Requirement: The rules core names the Utility Buff family in the table's words
+On a taken activation the rules core SHALL say each Utility Buff placement's record line (`<rule> on <unit> is ACTIVE: ...`) and
+pick line (`<rule>: <bearer> → <unit> (<effects>, once)`) so the battle log equals the table's.
+
+#### Scenario: A Courage Buff bearer's taken activation
+- **WHEN** the core resolves the beat
+- **THEN** the battle log holds the record and pick lines once each, equal to a door-off run
