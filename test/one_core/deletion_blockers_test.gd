@@ -663,3 +663,16 @@ func test_the_gdscript_search_leaf_evaluator_and_research_arms_are_gone() -> voi
 		.override_failure_message("SoloGrade.preset_for still carries core_up").is_false()
 	for b in BLOCKERS:
 		assert_str(String(b["retire"])).is_not_equal("one-core-move MV-12")
+
+
+## one-core-deploy 4.1: a human placement pick is judged by the rules core. `PlacementGhost.validate` asks
+## `NmlCore.ghost_legal`; the deployment phase's zone check asks `deploy_zone_contains` (`point_in_deploy_zone`).
+## RED: put a `distance_to(` / `has_point(` judge back into validate, or `DeploymentCatalog.in_zone` into the phase check.
+func test_no_table_code_judges_a_hand_placed_pick() -> void:
+	var validate := _span(_source("res://scripts/placement_ghost.gd"), "static func validate(")
+	assert_bool(validate.contains(".call(\"ghost_legal\"")).override_failure_message("validate does not ask the core").is_true()
+	assert_bool(validate.contains("distance_to(") or validate.contains("has_point(") or validate.contains("zone_contains(")) \
+		.override_failure_message("validate judges the pick itself").is_false()
+	var phase := _span(_source("res://scripts/main.gd"), "func _solo_phase_zone_violation(")
+	assert_bool(phase.contains("point_in_deploy_zone(")).override_failure_message("the phase zone check does not ask the core").is_true()
+	assert_bool(phase.contains("DeploymentCatalog.in_zone(")).override_failure_message("the phase zone check judges itself").is_false()
