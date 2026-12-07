@@ -57,7 +57,7 @@ func test_a_half_phase_places_the_highest_points_first_and_a_later_phase_keeps_i
 	sc.deploy_begin(BAND, [Vector2.ZERO], Callable(), Callable(), 11)
 	assert_int(sc.deploy_main_total()).is_equal(5)
 	sc.deploy_prioritise_by_points()
-	sc.deploy_set_zone(DISC, DeploymentCatalog.zone_test("centre_disc_12", 2))
+	sc.deploy_set_zone(DISC, DeploymentCatalog.zone_test("centre_disc_12", 2), DeploymentCatalog.zone_shapes("centre_disc_12", 2))
 	var half := sc.deploy_place_n(SoloController.phase_quota("half", sc.deploy_main_total(), 0))
 	var names: Array = []
 	for u in half:

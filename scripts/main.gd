@@ -4324,7 +4324,8 @@ func _solo_phase_start() -> void:
 		terrain_overlay.set_style_zones(style, int(zone["player"]) if str((phases[i] as Array)[2]) == "own" else 0)
 	if ai_side:
 		solo_controller.deploy_set_zone(_solo_style_rect(style, int(zone["player"])),
-			DeploymentCatalog.zone_test(str(zone["id"]), int(zone["player"]), _deploy_board_in()))
+			DeploymentCatalog.zone_test(str(zone["id"]), int(zone["player"]), _deploy_board_in()),
+			DeploymentCatalog.zone_shapes(str(zone["id"]), int(zone["player"]), _deploy_board_in()))
 		solo_controller.deploy_set_gates(phase_gates)
 		var done: Array = solo_controller.deploy_place_n(quota)
 		placed[slot] = int(placed.get(slot, 0)) + done.size()
