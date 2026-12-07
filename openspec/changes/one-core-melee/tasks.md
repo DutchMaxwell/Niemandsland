@@ -17,6 +17,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 
 - [x] 2.1 A CHARGE with a placement on the step path (legal, base contact, else refused with a reason).
 - [ ] 2.2 The human charge door (solo, hotseat, online; the Auto verb the AI way); delete `_run_human_melee`.
+- [x] 2.3 A player's charge the core did not take (switch off, no core board) is held: one by-hand line, counted, the
+  activation stays open; no table melee.
 
 ## 3. Delete the table melee (M3)
 

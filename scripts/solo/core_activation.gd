@@ -3642,6 +3642,14 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	return true
 
 
+## OD-B1 for a player's charge the core did not take (the switch is off, or the core gave no board): no table melee. One
+## battle-log line, counted under `human_charge_held` with the reason; the caller leaves the activation open.
+static func hold_human_charge(main, unit: GameUnit, target: GameUnit) -> void:
+	var reason := "the rules core is switched off" if not applies(main) else "the rules core gave no board"
+	note_legacy(main, "human_charge_held", unit, [target], reason)
+	main._log_rule_event(BattleLog.Category.COMBAT, "%s: resolve this melee by hand (%s)" % [unit.get_name(), reason])
+
+
 ## one-core-beats/human-door: the combat units (a joined hero's beat belongs to its host) whose activation the core resolved
 ## this round, unit_id -> round: its End or its shot answered `done`, so the core already ran the unit's pre-attack beats.
 ## Round-keyed like main's `_solo_replied_ids`: the radial marker is a toggle, an un-mark and re-mark keeps the mark.

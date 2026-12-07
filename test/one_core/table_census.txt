@@ -22,14 +22,14 @@ hit_save_shared scripts/main.gd:_solo_takedown_pick 34 1
 hit_save_shared TOTAL 750 29
 human_cast TOTAL 0 0
 human_shoot TOTAL 0 0
-melee_charge scripts/main.gd:_run_human_melee 106 1
+melee_charge scripts/main.gd:_run_human_melee 106 0
 melee_charge scripts/main.gd:_solo_charge_impact 82 2
 melee_charge scripts/main.gd:_solo_consolidate_melee 95 1
 melee_charge scripts/main.gd:_solo_log_melee_result 40 1
 melee_charge scripts/main.gd:_solo_melee_strike_phase 439 3
 melee_charge scripts/main.gd:_solo_parry_strike 28 1
 melee_charge scripts/main.gd:_solo_retreating_strike 35 1
-melee_charge TOTAL 825 10
+melee_charge TOTAL 825 9
 move_executor TOTAL 0 0
 move_files scripts/solo/ai_round_planner.gd 192 1
 move_files scripts/solo/ai_shooting.gd 234 5
