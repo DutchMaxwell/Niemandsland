@@ -339,9 +339,11 @@ static func clear_spell_mods(main: Node) -> void:
 	main._solo_spell_mods.clear()
 
 
-## Runs the AI body's activation-start, cast probe, beats guard, and single core call for a shotless casting unit
-## on board `h` (released after), returning `{takes, start, marked, ran}`.
-static func ai_cast_and_beats(main: Node, unit: GameUnit, report: Dictionary, h: int, with_beats := true) -> Dictionary:
+## Runs the AI body's activation-start, cast probe, beats guard, and single core call
+## for a shotless casting unit on board `h` (released after): `{takes, start, marked, ran}`.
+static func ai_cast_and_beats(
+	main: Node, unit: GameUnit, report: Dictionary, h: int, with_beats := true
+) -> Dictionary:
 	main._solo_core_ai_h = h
 	var takes: bool = await main._solo_ai_activation_start(unit, report)
 	var start := report.duplicate()
