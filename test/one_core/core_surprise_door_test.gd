@@ -367,6 +367,48 @@ func test_the_cast_door_takes_a_casting_surprise_bearer_and_runs_burst_then_cast
 	assert_int(landed.size()).override_failure_message("the Terror Seeker effect did not land (no ACTIVE line): %s" % [lines]).is_equal(1)
 
 
+## P5 (the reviewer's path for `cx["began"]` in `drive`): a casting Surprise Attack bearer that ALSO shoots. The burst's victim
+## rolls its saves and its morale (kinds outside CAST_KINDS) BEFORE the cast leg begins; without the `began` check the first of those
+## rolls closes the not-yet-begun cast leg, so the cast's effect never lands (a shotless Hold hides it: its landing re-lands the
+## effect). Planted fault P5: drop `bool(cx["began"])` -> no ACTIVE line for the cast.
+@warning_ignore('unused_parameter')
+func test_a_shooting_surprise_caster_lands_its_cast_after_the_victims_rolls(timeout := 300000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
+	CoreActivation._cast_env = 1
+	var spell: Dictionary = SpellsRegistry.entry_for("gf", "alien_hives", "Terror Seeker")
+	var att := _unit(2, "Att", -2.0, ["Caster(2)", "Surprise Attack(2)"])
+	var foe := _unit(1, "Def", 2.0, [])
+	att.casts_current = 2
+	var cast := {"caster": att, "caster_unit": att, "name": str(spell["name"]), "spell": spell, "targets": [att],
+		"boost": 0, "interference": 0, "base_target": 4, "threshold": 1, "owner_label": "AI (Att)",
+		"interference_open": false, "boost_sources": [], "interference_sources": [],
+		"conduit": null, "conduit_shaken": [], "pools": []}
+	var report := {"unit": att, "target": foe, "action": AiDecision.Action.HOLD, "moved": false, "can_shoot": true,
+		"casts": [cast]}
+	var h := CoreActivation.capture(_main, true)
+	att.spend_caster_points(1)
+	var lines: Array = []
+	var tap: Callable = Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	_main.seed_tray_rng(SURPRISE_CAST_SEED)
+	_main._solo_core_ai_h = h
+	var takes: bool = await _main._solo_ai_activation_start(att, report)
+	var after_casts: bool = await _main._solo_ai_casts(att, report, takes)
+	var ran: bool = await _main._solo_ai_core_call(att, report, foe, _shots(att, 24.0))
+	SoloHarness.release_ai_board(_main, h)
+	_main.battle_log.entry_added.disconnect(tap)
+	CoreActivation._cast_env = -1
+	var saves: Array = lines.filter(func(l: String) -> bool: return l.contains("AI (Def) defends"))
+	var success: bool = lines.any(func(l: String) -> bool: return l.contains("Terror Seeker: cast roll") and l.ends_with("SUCCESS"))
+	var active: Array = lines.filter(func(l: String) -> bool: return l.contains("Terror Seeker on Att is ACTIVE"))
+	SoloHarness.clear_spell_mods(_main)
+	await _free([att, foe])
+	var why := "\n".join(lines)
+	assert_bool(takes and after_casts and ran).override_failure_message("not one core call: " + why).is_true()
+	assert_bool(saves.size() > 0 and success).override_failure_message("fixture: the victim must roll saves and the cast succeed: " + why).is_true()
+	assert_int(active.size()).override_failure_message("the cast effect did not land after the victim's rolls: " + why).is_equal(1)
+
+
 ## A bearer with no target in reach of its guns still owes the burst: the core call is made for it alone (no volley). RED: drop
 ## `core_surprise` from the owed list of `_solo_ai_core_call` -> no core call, the table pays the burst instead.
 @warning_ignore('unused_parameter')
