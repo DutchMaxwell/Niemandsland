@@ -14005,9 +14005,73 @@ func _solo_cast_sides(unit: GameUnit) -> Dictionary:
 	return {"own": own, "foes": foes}
 
 
+## one-core-cast DOOR (C5a/C5b): the player's cast through the rules core on the activation's session. Nothing is spent here: the
+## boost dialog and the AI's counter only name their payers (`boost_sources`, `interference_sources`), a human foe slot is asked
+## through the core's `interference:` choice (`pools`), and the core pays every token (`CoreActivation.human_cast`).
+func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, targets: Array) -> void:
+	var spell_name := str(entry.get("name", "?"))
+	var threshold := int(entry.get("threshold", 1))
+	if member.casts_current < threshold:
+		_log_rule_event(BattleLog.Category.GENERAL, "%s: not enough tokens for %s" % [member.get_name(), spell_name])
+		return
+	await begin_activation(unit)   # D23: the cast is the committed action
+	if targets.size() > 1:
+		_log_rule_event(BattleLog.Category.GENERAL, "%s hits %d targets: %s" % [spell_name, targets.size(), _solo_cast_target_label(targets)])
+	var sides: Dictionary = _solo_cast_sides(unit)
+	var own_slot: int = int(sides["own"])
+	var cast := {"caster": member, "caster_unit": unit, "spell": entry, "name": spell_name, "targets": targets, "boost": 0,
+		"interference": 0, "base_target": AiSpell.CAST_BASE_TARGET, "threshold": threshold, "boost_sources": [],
+		"interference_sources": [], "pools": [], "interference_open": false}
+	var cond: Dictionary = solo_controller.caster_conduit(member)
+	cast["conduit"] = cond.get("unit")
+	cast["conduit_shaken"] = cond.get("shaken", [])
+	member.casts_current -= threshold   # the boost pool counts what is left after the attempt; restored synchronously before any await
+	_solo_log_shaken_lenders(own_slot)
+	var helpers: Array = solo_controller._aura_casters(own_slot, unit, null)
+	var own_has_left := _solo_side_has_caster_tokens(own_slot)
+	member.casts_current += threshold
+	var pool := 0
+	for h in helpers:
+		pool += int((h as Dictionary)["tokens"])
+	if pool > 0:
+		var dlg := InterferenceDialog.new()
+		add_child(dlg)
+		cast["boost"] = await dlg.ask(member.get_name(), spell_name, _solo_cast_target_label(targets), AiSpell.CAST_BASE_TARGET, 0, pool, "boost")
+		cast["boost_sources"] = SoloController._draw_aura_tokens(helpers, int(cast["boost"]))
+		var payers := PackedStringArray((cast["boost_sources"] as Array).map(func(d: Dictionary) -> String: return "%s ×%d" % [(d["unit"] as GameUnit).get_name(), int(d["tokens"])]))
+		if int(cast["boost"]) > 0:
+			_log_rule_event(BattleLog.Category.COMBAT, "Boost: %s spend%s %d token%s — the cast roll improves to %d+%s" % [", ".join(payers),
+				("s" if payers.size() == 1 else ""), int(cast["boost"]), ("" if int(cast["boost"]) == 1 else "s"),
+				AiSpell.cast_target(int(cast["boost"]), 0, AiSpell.CAST_BASE_TARGET), _solo_aura_pool_note()])
+			_solo_log_accumulator_lends(cast["boost_sources"], member.get_name())
+	elif own_has_left:
+		_log_rule_event(BattleLog.Category.COMBAT, "%s: no caster of P%d %s — no boost" % [spell_name, own_slot, _solo_aura_reach_words()], true)
+	if not solo_ai_slots.is_empty():   # the AI's counter, shown after the player committed (rules-sequential, no leak)
+		_solo_log_shaken_lenders(solo_controller.ai_slot)
+		var ai_helpers: Array = solo_controller._aura_casters(solo_controller.ai_slot, unit, null)
+		var ai_pool := 0
+		for h in ai_helpers:
+			ai_pool += int((h as Dictionary)["tokens"])
+		if ai_pool > 0:
+			cast["interference"] = AiSpell.plan_interference(float(threshold), ai_pool, int(cast["boost"]), solo_controller.caster_cast_target(member))
+			cast["interference_sources"] = SoloController._draw_aura_tokens(ai_helpers, int(cast["interference"]))
+			if int(cast["interference"]) > 0:
+				_log_rule_event(BattleLog.Category.COMBAT, "NACHTMAHR interferes with %d token%s — your cast roll worsens to %d+%s" % [
+					int(cast["interference"]), ("" if int(cast["interference"]) == 1 else "s"), AiSpell.cast_target(int(cast["boost"]),
+					int(cast["interference"]), solo_controller.caster_cast_target(member)), _solo_aura_pool_note()], true)
+	else:   # no AI seat: each opposing player is asked by the core, at the machine that owns its tokens
+		cast["pools"] = (sides["foes"] as Array).map(func(slot: Variant) -> Array: return [int(slot), solo_controller._aura_casters(int(slot), unit, null)])
+		cast["interference_open"] = not (cast["pools"] as Array).is_empty()
+	await CoreActivation.human_cast(self, unit, cast)
+	human_cast_resolved.emit(unit)
+
+
 ## Execute the picked human cast (async; fired from the targeting click).
 func _run_human_cast(unit: GameUnit, member: GameUnit, entry: Dictionary, picked_targets) -> void:
 	if _core_door_defect(unit, "_run_human_cast"):
+		return
+	if CoreActivation.cast_door_enabled():   # one-core-cast DOOR: the rules core resolves the cast (`NML_ONE_CORE_CAST=0`: the table, until the DROP)
+		await _run_human_cast_core(unit, member, entry, picked_targets if picked_targets is Array else [picked_targets])
 		return
 	# #227: `picked_targets` is the PLAYER's pick list (Array) — legacy single-unit calls pass one.
 	var picked: Array = picked_targets if picked_targets is Array else [picked_targets]

@@ -81,8 +81,10 @@ static func consolidate(main: Node, charger: GameUnit, defender: GameUnit) -> vo
 
 
 ## Resolve a human unit's spell through the table's own cast path (it marks the core session).
-static func cast(main: Node, caster: GameUnit, entry: Dictionary, targets: Array) -> void:
-	await main._run_human_cast(caster, caster, entry, targets)
+static func cast(
+	main: Node, caster: GameUnit, entry: Dictionary, targets: Array, member: GameUnit = null
+) -> void:
+	await main._run_human_cast(caster, member if member != null else caster, entry, targets)
 
 
 ## A player's declared split, as the Fire! button of the split prompt runs it: `att` fires
@@ -198,6 +200,11 @@ static func probe_casts(main: Node, unit: GameUnit, report: Dictionary, h: int) 
 ## A remote owner's answer to the owner-roll request `req` (the network's roll result).
 static func owner_roll_result(main: Node, req: int, faces: Array) -> void:
 	main._rpc_roll_result(req, faces)
+
+
+## Release pending owner requests for a departed peer (`peer = 0` releases all).
+static func release_owner_waiters(main: Node, peer: int = 0) -> void:
+	main._solo_release_owner_waiters(peer)
 
 
 ## The AI body's own seams for one activation whose move the test made (`last_move_paths`):

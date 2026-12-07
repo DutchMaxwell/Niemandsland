@@ -4568,7 +4568,10 @@ pub fn resolve_spell_hits_with_tray(
     }
     out.bane_low = if bane.0 && bane.1 < 6 { bane.1 } else { 0 };
     let upgraded = upgraded.clamp(0, hits);
-    let base = ShootProfile { ap, deadly, bane: bane.0, shred, rules: rules.to_vec(), ..Default::default() };
+    let smash_only = bane.0
+        && rules.iter().any(|r| r.trim() == "Smash")
+        && !rules.iter().any(|r| matches!(r.split('(').next().unwrap_or("").trim(), "Bane" | "Lacerate" | "Decimate" | "Obliterate" | "Reap" | "Fragment"));
+    let base = ShootProfile { ap, deadly, bane: bane.0, bane_alias: if smash_only { "Smash".into() } else { String::new() }, shred, rules: rules.to_vec(), ..Default::default() };
     let mut w = 0;
     if upgraded > 0 {
         let hi = ShootProfile { ap: ap + on6_ap, ..base.clone() };

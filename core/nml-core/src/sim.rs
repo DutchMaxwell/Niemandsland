@@ -9882,7 +9882,8 @@ fn casting_notes(statics: &[UnitStatic], state: &State, ci: usize, conduit_mod: 
 /// the casting net (including the conduit mod) moves the base first (`caster_casting_net`), boost and interference the clamped
 /// result (`AiSpell.cast_target`). `si` is the activating unit (the announce line names it). A hit of a damage spell lands its hits
 /// on each standing target in list order (`tray_spell_damage`, CC-6a); any other effect ends `Hit`, which the step API still refuses.
-pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c: &CastInput, seams: Seams, tray: &mut Tray, shot: &mut ShootResult) -> CastEnd {
+#[allow(clippy::too_many_arguments)] // board `cover` joined the existing 7 tray-cast parameters for Demolish near-terrain
+pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c: &CastInput, cover: Cover, seams: Seams, tray: &mut Tray, shot: &mut ShootResult) -> CastEnd {
     spend_cast_tokens(state, c);
     let ci = state.roster.index.get(c.caster.as_str()).copied().unwrap_or(si);
     let (side, caster) = (state.player[ci], statics[state.roster.profile[ci]].name.clone());
@@ -9895,15 +9896,6 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
     }
     let name = |u: usize| statics[state.roster.profile[u]].name.as_str();
     let standing_idx: Vec<usize> = c.targets.iter().filter_map(|k| state.roster.index.get(k.as_str()).copied()).filter(|&t| state.alive[t] > 0).collect();
-    // CC-6a hazard 2: a record placed by an earlier cast in the same activation was not present at activation start;
-    // re-check standing targets of a damage spell before rolling its die. CC-13e: `step_activation` refuses the case at activation
-    // start (`earlier_record_break`), so this stays the guard for a direct caller.
-    if statics[state.roster.profile[ci]].spells.iter().any(|s| s.name == c.spell && s.effect_kind == "damage") {
-        if let Some(&t) = standing_idx.iter().find(|&&t| !crate::activation::damage_target_plain(statics, state, t)) {
-            tray.note_cast_refused(c.seq, format!("cast {}: {} meets {} with a rule the core does not say for spell damage yet", c.seq, name(t), c.spell));
-            return CastEnd::Hit;
-        }
-    }
     say_shaken_batteries(statics, state, side, tray);
     for k in &c.conduit_shaken {
         if let Some(&sh) = state.roster.index.get(k.as_str()) {
@@ -9911,9 +9903,11 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
         }
     }
     let mut conduit_mod = 0;
+    let mut origin = ci;
     if let Some(&cu) = (!c.conduit.is_empty()).then(|| state.roster.index.get(c.conduit.as_str())).flatten() {
         let s = &statics[state.roster.profile[cu]];
         conduit_mod = if s.spell_conduit { s.spell_conduit_casting_mod } else { 0 };
+        origin = cu;
         cast_say(tray, side, format!("Spell Conduit: {caster} casts as if standing at {} ({})", name(cu), geom::godot_vec3(geom::centre(&state.positions[cu]))));
     }
     let net = casting_net_of(statics, state, ci, seams) + conduit_mod;
@@ -9993,7 +9987,7 @@ pub(crate) fn tray_cast(statics: &[UnitStatic], state: &mut State, si: usize, c:
     match spell.effect_kind.as_str() {
         "damage" => {
             for &t in &standing_idx {
-                tray_spell_damage(statics, state, ci, si, t, c.seq, spell, None, seams, tray, shot);
+                tray_spell_damage(statics, state, ci, origin, si, t, c.seq, spell, None, cover, seams, tray, shot);
             }
             CastEnd::Landed
         }
@@ -10073,17 +10067,130 @@ fn spell_applied_facets(spell: &Spell, facets: &crate::spell::Facets, def: &Ctx,
     applied
 }
 
-/// CC-6a/6b/7a/7b/8a: a damage spell's hits on one target (`_solo_resolve_spell_damage` main.gd:5747). The printed hits are fixed
-/// (no to-hit die); rules-3.6 applied facets log before the trigger roll (`spell_attack`, 6+, caster owner for Surge / on-6 AP /
-/// Hazardous). CC-7b multiplies Blast(X) by `min(X, models)` (`1` for a `"model"` target, else `combined_alive`) and applies
-/// `effective_ap` and `bane_window` (and Shred) through `save_batch` (on-6 AP batch first, CC-7a). Shielded, Cover and the over-9"
-/// family do not count against a spell (NML-104); saves are `spell_defense` and Regeneration / Resistance (at the spell threshold,
-/// obeying `ignores_regen`) are `spell_attack`. CC-6b lands Deadly(X) per model and honours `wound_alloc` when open; CC-7a lands
-/// Hazardous trigger-1 wounds on `host` (no save/regen) before the target's morale test (`spell_morale`, O2).
-/// `fixed`: a skirmish Blast spill's share for a neighbour of the spell's target - exactly that many hits, no trigger roll
-/// (a spilled hit carries no unmodified 6) and no Blast of its own.
+/// One-core-cast K2 (W2/W3): the spell-only Defense breakdown (`_solo_defense_vs(target, HIT_SOURCE_SPELL)` and
+/// `_solo_log_defense_vs_spell`, main.gd:8273-8431). Shielded, Cover and Guarded/over-9" never apply to spells;
+/// Armor (already in `def.defense`), growth markers and unscoped live records do — and Pierce drops positive
+/// growth / record bonuses while keeping Armor and negative hexes.
+struct SpellDefense {
+    save_def: i64,
+    pierce_ignored: Vec<String>,
+    growth_parts: Vec<(String, i64)>,
+    token_parts: Vec<(String, i64)>,
+    scoped_parts: Vec<(String, String)>,
+}
+
+fn spell_shielded_label(def: &Ctx) -> Option<(String, i64)> {
+    let bonus = def.shielded_bonus();
+    if !def.shielded || bonus <= 0 {
+        return None;
+    }
+    let rule = match def.shielded_alias {
+        ShieldedAlias::None => "Shielded",
+        ShieldedAlias::PlusOneToDefense => "+1 to Defense",
+        ShieldedAlias::SturdyBoost => "Enhanced Sturdy",
+        ShieldedAlias::SafetyGearBoost => "Safety Gear Boost",
+        ShieldedAlias::TenaciousBoost => "Tenacious Boost",
+        ShieldedAlias::GroundedReinforcement => "Grounded Defense",
+        ShieldedAlias::DefenseRating => "Defense",
+    };
+    let note = if def.shielded_alias == ShieldedAlias::None && def.shielded_note { " (most of its models carry it)" } else { "" };
+    Some((format!("{rule}{note}"), bonus))
+}
+
+fn spell_defense_of(statics: &[UnitStatic], state: &State, ti: usize, def: &mut Ctx, pierce: bool, rules_epoch: u32) -> SpellDefense {
+    let (mut growth_parts, mut token_parts, mut scoped_parts, mut pierce_ignored) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut growth_sum, mut token_sum) = (0i64, 0i64);
+    if rule_on(rules_epoch, EPOCH_6_TABLE_RULES) {
+        for (name, bonus) in growth_defense_parts(statics, state, ti) {
+            if bonus == 0 {
+                continue;
+            }
+            if pierce && bonus > 0 {
+                pierce_ignored.push(format!("{name} +{bonus}"));
+            } else {
+                growth_sum += bonus;
+                growth_parts.push((name, bonus));
+            }
+        }
+    }
+    if rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
+        let mut applied_names: Vec<String> = Vec::new();
+        for u in [Some(ti), state.attached_to[ti]].into_iter().flatten() {
+            for r in &state.buffs[u] {
+                let bonus = r.def_mod + r.defense_mod;
+                if r.attackers || bonus == 0 || matches!(&*r.scope, "charging" | "melee" | "shooting") {
+                    continue;
+                }
+                applied_names.push(r.name.to_string());
+                if pierce && bonus > 0 {
+                    pierce_ignored.push(format!("{} +{bonus}", r.name));
+                } else {
+                    token_sum += bonus;
+                    token_parts.push((r.name.to_string(), bonus));
+                }
+            }
+        }
+        for u in [Some(ti), state.attached_to[ti]].into_iter().flatten() {
+            for r in &state.buffs[u] {
+                if r.attackers || (r.def_mod + r.defense_mod) == 0 || !matches!(&*r.scope, "melee" | "shooting") {
+                    continue;
+                }
+                if applied_names.iter().any(|n| n == &*r.name) {
+                    continue;
+                }
+                applied_names.push(r.name.to_string());
+                scoped_parts.push((r.name.to_string(), r.scope.to_string()));
+            }
+        }
+    }
+    def.growth_def_mod = growth_sum;
+    def.growth_def_lowers = rule_on(rules_epoch, EPOCH_7_TABLE_RULES) && growth_sum != 0;
+    def.defense_mod = -token_sum;
+    let save_def = def.defense - growth_sum - token_sum;
+    SpellDefense { save_def, pierce_ignored, growth_parts, token_parts, scoped_parts }
+}
+
 #[allow(clippy::too_many_arguments)]
-fn tray_spell_damage(statics: &[UnitStatic], state: &mut State, ci: usize, host: usize, ti: usize, seq: i64, spell: &Spell, fixed: Option<i64>, seams: Seams, tray: &mut Tray, shot: &mut ShootResult) {
+fn say_spell_defense(tray: &mut Tray, state: &State, ti: usize, ut: &UnitStatic, def: &Ctx, sd: &SpellDefense, spell_name: &str, caster_side: i64) {
+    crate::dice::say_armor(tray, def, &ut.name);
+    let shown = sd.save_def.clamp(crate::combat::BEST_HIT_TARGET, 6);
+    let side = state.player[ti];
+    if let Some((sh_name, _)) = spell_shielded_label(def) {
+        spell_say(tray, side, format!("{sh_name} does not apply to spell damage (\"hits that are not from spells\") — {} saves on {shown}+", ut.name));
+    }
+    for (name, bonus) in &sd.growth_parts {
+        spell_say(tray, side, format!("{bonus:+} defense vs spell damage — {name} ({} saves on {shown}+)", ut.name));
+    }
+    for (name, bonus) in &sd.token_parts {
+        spell_say(tray, side, format!("{bonus:+} defense vs spell damage — {name} ({} saves on {shown}+)", ut.name));
+    }
+    for (name, scope) in &sd.scoped_parts {
+        spell_say(tray, side, format!("{name} does not apply to spell damage (its modifier is scoped to {scope}) — {} saves on {shown}+", ut.name));
+    }
+    if state.in_cover[ti] {
+        spell_say(tray, side, format!("Cover does not apply to spell damage (its +1 is against shooting) — {} saves on {shown}+", ut.name));
+    }
+    if def.guarded && !def.sturdy_boost_gates_guarded {
+        let gn = if def.guarded_name.is_empty() { "Guarded" } else { def.guarded_name };
+        spell_say(tray, side, format!("{gn} does not apply to spell damage (its +1 is for being shot or charged from over 9\") — {} saves on {shown}+", ut.name));
+    }
+    if !sd.pierce_ignored.is_empty() {
+        say_rule(tray, "pierce", caster_side, || format!("Pierce: {spell_name} ignores {}", sd.pierce_ignored.join(", ")));
+    }
+}
+
+/// CC-6a/6b/7a/7b/8a + one-core-cast K2 (W1/W2/W3): a damage spell's hits on one target (`_solo_resolve_spell_damage`).
+/// The printed hits are fixed (no to-hit die); rules-3.6 applied facets (incl. Pierce / Smash over half range from caster
+/// or conduit and Demolish near terrain from the board) log before the trigger roll (`spell_attack`, 6+, caster owner).
+/// Blast(X) multiplies by `min(X, models)` (`1` for a `"model"` target, else `combined_alive`) and applies `effective_ap`,
+/// `bane_window` (plus Smash), Shred and Scourge through `save_batch`. Shielded, Cover and Guarded do not apply to spells;
+/// Armor, Fortified, growth markers and unscoped live records (incl. records placed by an earlier cast) fold via the
+/// spell-only helper (`spell_defense_of` / `say_spell_defense`). Scourge phantom wounds feed the morale trigger.
+#[allow(clippy::too_many_arguments)]
+fn tray_spell_damage(
+    statics: &[UnitStatic], state: &mut State, ci: usize, origin: usize, host: usize, ti: usize,
+    seq: i64, spell: &Spell, fixed: Option<i64>, cover: Cover, seams: Seams, tray: &mut Tray, shot: &mut ShootResult,
+) {
     if spell.effect_hits <= 0 {
         return;
     }
@@ -10095,10 +10202,27 @@ fn tray_spell_damage(statics: &[UnitStatic], state: &mut State, ci: usize, host:
     def.side = state.player[ti];
     def.playtest_rules = rule_on(seams.rules_epoch, EPOCH_72_PLAYTEST_RULES);
     def.rules_epoch = seams.rules_epoch;
+    let v36 = rule_on(seams.rules_epoch, EPOCH_73_V36);
+    let has = |name: &str| crate::rules::has_special_rule(&spell.weapon_rules, name);
+    let pierce = v36 && has("Pierce");
+    let smash = v36 && has("Smash");
+    let demolish = v36 && has("Demolish");
+    if demolish {
+        stealth_alias_terrain_gate(statics, state, ti, cover, &mut def);
+    }
+    let over_half = (pierce || smash) && spell.range_in > 0.0 && {
+        let d = volley_distance_in(state, origin, ti, seams);
+        d.is_finite() && d > spell.range_in / 2.0
+    };
+    let sd = spell_defense_of(statics, state, ti, &mut def, pierce, seams.rules_epoch);
+    let facet_def = Ctx { defense: sd.save_def, ..def };
     let facets = crate::spell::spell_facets(&spell.weapon_rules, seams.rules_epoch);
     let caster_side = state.player[ci];
-    if rule_on(seams.rules_epoch, EPOCH_73_V36) {
-        let applied = spell_applied_facets(spell, &facets, &def, state, ti);
+    if v36 {
+        let mut applied = spell_applied_facets(spell, &facets, &facet_def, state, ti);
+        if pierce && over_half { applied.push("Pierce +1 AP (over half range)".into()); }
+        if smash && over_half { applied.push("Smash \u{2014} Bane over half range".into()); }
+        if demolish && def.near_terrain { applied.push("Demolish +1 AP (near terrain)".into()); }
         if !applied.is_empty() {
             spell_say(tray, caster_side, format!("{}: {}", spell.name, applied.join(", ")));
         }
@@ -10139,11 +10263,14 @@ fn tray_spell_damage(statics: &[UnitStatic], state: &mut State, ci: usize, host:
     } else if fixed.is_none() && facets.blast > 1 {
         total_hits *= facets.blast.clamp(1, fanout.max(1));
     }
-    if state.in_cover[ti] {
-        spell_say(tray, state.player[ti], format!("Cover does not apply to spell damage (its +1 is against shooting) — {} saves on {}+", ut.name, def.defense.clamp(2, 6)));
+    say_spell_defense(tray, state, ti, ut, &def, &sd, &spell.name, caster_side);
+    let ap = crate::spell::effective_ap(&facets, &facet_def)
+        + if pierce && over_half { 1 } else { 0 }
+        + if demolish && def.near_terrain { 1 } else { 0 };
+    let mut bane = crate::spell::bane_window(&facets, &facet_def);
+    if smash && over_half {
+        bane = (true, if bane.0 { bane.1.min(6) } else { 6 });
     }
-    let ap = crate::spell::effective_ap(&facets, &def);
-    let bane = crate::spell::bane_window(&facets, &def);
     let upgraded = if facets.on6_ap > 0 { trigger_sixes.min(total_hits) } else { 0 };
     if upgraded > 0 {
         spell_say(tray, caster_side, format!("{}: {upgraded} hit{} on a 6 → AP(+{})", spell.name, if upgraded == 1 { "" } else { "s" }, facets.on6_ap));
@@ -10157,6 +10284,7 @@ fn tray_spell_damage(statics: &[UnitStatic], state: &mut State, ci: usize, host:
     }
     tray.tag_spell_regeneration(draw0); // the cast leg keeps its plain `spell_attack` for the ignore dice (the ignore groups name them `regeneration`)
     let def_incoming = out.caused > 0;
+    let phantom = out.scourge_wounds;
     let w = shot.absorb(out);
     let before = chain_snapshot(state, ti, tray);
     let deadly: i64 = shot.deadly_groups.iter().map(|d| d.0).sum();
@@ -10194,23 +10322,29 @@ fn tray_spell_damage(statics: &[UnitStatic], state: &mut State, ci: usize, host:
             spell.name, statics[state.roster.profile[host]].name));
     }
     let landed = w + deadly_dealt;
-    // CC-8a (O2): morale runs right after that target's spell damage (main.gd `_solo_resolve_spell_damage` -> `_solo_shooting_morale`),
-    // carrying the spell's name as its cause (Banner does not apply) and tagging the morale dice onto the spell leg (`spell_morale`).
-    if landed > 0 && shooting_morale_trigger(state, statics, seams, ut, ti, alive_before, wounds_before) {
+    // CC-8a (O2) + K2 W1 (Scourge): morale runs right after that target's spell damage, carrying the spell's name as its
+    // cause (Banner does not apply) and tagging the morale dice onto the spell leg (`spell_morale`); Scourge phantom wounds
+    // feed the trigger via `scourge_morale_trigger`.
+    if landed > 0 || phantom > 0 {
+        let log_from = shot.log.len();
+        let trigger = scourge_morale_trigger(state, statics, seams, ut, ti, alive_before, wounds_before, phantom, &mut shot.log);
         if tray.feed().is_some() {
             if let Some(line) = shooting_morale_line(state, statics, seams, ut, ti, alive_before, wounds_before) {
                 say_rule(tray, "morale", state.player[ti], || line);
             }
+            say_scourge(tray, state.player[ti], &shot.log[log_from..]);
         }
-        let draw0 = tray.feed().map_or(0, |f| f.draws());
-        let before_m = chain_snapshot(state, ti, tray);
-        tray_morale_for(state, statics, ti, false, true, Some(&spell.name), seams, tray, shot, None, None);
-        tray.tag_spell_morale(draw0);
-        land_chain_report(statics, state, tray, ti, before_m);
+        if trigger {
+            let draw0 = tray.feed().map_or(0, |f| f.draws());
+            let before_m = chain_snapshot(state, ti, tray);
+            tray_morale_for(state, statics, ti, false, true, Some(&spell.name), seams, tray, shot, None, None);
+            tray.tag_spell_morale(draw0);
+            land_chain_report(statics, state, tray, ti, before_m);
+        }
     }
     for (nj, h) in spill {
         if state.alive[nj] > 0 {
-            tray_spell_damage(statics, state, ci, host, nj, seq, spell, Some(h), seams, tray, shot);
+            tray_spell_damage(statics, state, ci, origin, host, nj, seq, spell, Some(h), cover, seams, tray, shot);
         }
     }
 }
@@ -12659,7 +12793,7 @@ fn resolve_with(
                     text: format!("{} is destroyed but its joined hero lives - the unit is not destroyed and goes on", statics[pi_s].name) });
             }
             for c in casts {
-                if tray_cast(statics, &mut next, si, &c, seams, tray, shot) == CastEnd::Hit {
+                if tray_cast(statics, &mut next, si, &c, cover, seams, tray, shot) == CastEnd::Hit {
                     tray.note_cast_refused(c.seq, "casts are not resolved by the core yet".into());
                     break;
                 }
