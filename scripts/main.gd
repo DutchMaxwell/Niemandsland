@@ -12980,6 +12980,9 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	if member.casts_current < threshold:
 		_log_rule_event(BattleLog.Category.GENERAL, "%s: not enough tokens for %s" % [member.get_name(), spell_name])
 		return
+	if not CoreActivation.session_open(unit.unit_id):   # the door does not apply here (a missing Start was refused above): held before anything begins
+		CoreActivation.hold_human_cast(self, unit, {"targets": targets})
+		return
 	await begin_activation(unit)   # D23: the cast is the committed action
 	if targets.size() > 1:
 		_log_rule_event(BattleLog.Category.GENERAL, "%s hits %d targets: %s" % [spell_name, targets.size(), _solo_cast_target_label(targets)])
@@ -13035,7 +13038,6 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 ## Execute the picked human cast (async; fired from the targeting click).
 func _run_human_cast(unit: GameUnit, member: GameUnit, entry: Dictionary, picked_targets) -> void:
 	if _core_door_defect(unit, "_run_human_cast"):
-		CoreActivation.hold_human_cast(self, unit, entry)   # F4: one line, counted; no table path is left to resolve it
 		return
 	await _run_human_cast_core(unit, member, entry, picked_targets if picked_targets is Array else [picked_targets])
 

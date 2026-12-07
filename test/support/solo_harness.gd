@@ -85,6 +85,11 @@ static func consolidate(main: Node, charger: GameUnit, defender: GameUnit) -> vo
 	await main._solo_consolidate_melee(charger, defender)
 
 
+## Whether `begin_activation` ran for `unit` (it takes the activation's wound snapshot first).
+static func activation_snapshot_taken(main: Node, unit: GameUnit) -> bool:
+	return main._solo_activation_wounds_start.has(main._solo_combat_unit(unit).get_instance_id())
+
+
 ## Resolve a human unit's spell through the table's own cast path (it marks the core session).
 static func cast(
 	main: Node, caster: GameUnit, entry: Dictionary, targets: Array, member: GameUnit = null
@@ -339,6 +344,52 @@ static func shoot_from_above(main: Node, att: GameUnit, target: GameUnit) -> voi
 	click.pressed = true
 	click.position = cam.unproject_position(at)
 	await main._solo_targeting_input(click)
+
+
+## The cast leg's before/after record (`_solo_unit_flags`): what the activation takes before its Dangerous test.
+static func unit_flags(main: Node) -> Dictionary:
+	return main._solo_unit_flags()
+
+
+## The activation's hand-over of `flags` to the cast leg (`_solo_act_flags`); `flags_handed_over` = entries still waiting.
+static func hand_over_flags(main: Node, flags: Dictionary) -> void:
+	main._solo_act_flags = flags
+
+
+static func flags_handed_over(main: Node) -> int:
+	return main._solo_act_flags.size()
+
+
+## The `pre` writer of a cast leg that started from `before` (`_solo_record_pre_leg`).
+static func record_pre_leg(main: Node, before: Dictionary) -> void:
+	main._solo_record_pre_leg(before)
+
+
+## The table's Dangerous test of `unit` with `dice` dice on the real tray.
+static func ai_dangerous(main: Node, unit: GameUnit, dice: int) -> void:
+	await main._run_ai_dangerous(unit, dice)
+
+
+## A spell's token on `targets`, placed as a landed cast places it.
+static func place_spell_tokens(main: Node, spell: String, targets: Array, effect: Dictionary) -> void:
+	main._solo_place_spell_tokens(spell, targets, effect)
+
+
+## A live spell record that grants `unit` `inches` of shooting reach, stamped the way every volley reads it.
+static func grant_reach(main: Node, unit: GameUnit, inches: int) -> void:
+	main._solo_spell_mods[unit.get_instance_id()] = [{"spell": "Range Buff", "range_in": inches}]
+	main._solo_refresh_spell_stamps(unit)
+
+
+## The AI body's own question after a Dangerous test: is the activating unit gone (host and joined heroes from epoch 73)?
+static func unit_gone(main: Node, unit: GameUnit) -> bool:
+	return main._solo_activation_unit_gone(unit)
+
+
+## The AI body's cast slot alone for an activation the one call does not take (no board): `_solo_ai_casts`.
+static func ai_casts_untaken(main: Node, unit: GameUnit, report: Dictionary) -> void:
+	main._solo_core_ai_h = 0
+	await main._solo_ai_casts(unit, report, false)
 
 
 ## Live spell / beat buff records held by `unit` on the table (`_solo_spell_mods`).

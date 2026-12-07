@@ -1992,7 +1992,7 @@ static var cast_sub_reasons: Array = []
 static func run_casts(main, unit: GameUnit, report: Dictionary) -> bool:
 	if (report.get("casts", []) as Array).is_empty():
 		return false   # nothing planned: no line, no count
-	if unit == null or unit.get_alive_count() == 0:   # the caster died to its Dangerous test: the table's cast-leg tail stands
+	if unit == null or main._solo_activation_unit_gone(unit):   # the body's own question (a living joined hero goes on): only the cast-leg tail stands
 		_casts_tail(main)
 		return true
 	if not applies(main):
@@ -2123,7 +2123,7 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 	var s: Dictionary = _sessions.get(unit.unit_id, {})
 	if s.is_empty():
 		push_error("CoreActivation.human_cast: %s has no open activation" % unit.get_name())
-		hold_human_cast(main, unit, cast)
+		main._show_toast("%s: the cast cannot be resolved - no open activation." % unit.get_name())
 		return false
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	var report := {"casts": [cast]}
@@ -2153,8 +2153,9 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 	return false
 
 
-## R-RULES F4: a player's cast nobody can resolve (no open activation: the master door off on a table with an AI seat): one
-## battle-log line says what to do, the census counts it as held (`legacy["held_cast"]`, reason `no_session`), nothing is spent.
+## A player's cast nobody can resolve, because the door does not apply at this table (the master door off: no session can
+## open): one battle-log line says what to do, the census counts it as held (`legacy["held_cast"]`, reason `no_session`).
+## `_run_human_cast_core` asks before the activation begins, so nothing has been spent, asked or started.
 static func hold_human_cast(main, unit: GameUnit, cast: Dictionary) -> void:
 	var why := "%s: no open activation - resolve the cast by hand" % unit.get_name()
 	main._log_rule_event(BattleLog.Category.COMBAT, why, true)
