@@ -19,8 +19,8 @@ var _epoch0: int
 
 func before_test() -> void:
 	_epoch0 = AiActRecorder.rules_epoch
-	MovementPlanner.fast_planner = false
-	MovementPlanner.fast_planner_guard = MovementPlanner.FAST_PLANNER_GUARD
+	SoloController.fast_planner = false
+	SoloController.fast_planner_guard = SoloController.FAST_PLANNER_GUARD
 
 
 func after_test() -> void:
@@ -67,7 +67,6 @@ func _charge(source: String) -> Array:
 	var solo: SoloController = auto_free(SoloController.new())
 	add_child(solo)
 	solo.setup(army, null, null, 1, 2)
-	solo.prewarm_enabled = false
 	var walls := _walls_world()
 	solo.walls_provider = func() -> Array: return walls
 	var gap_in: float = float(solo.nearest_charge_vector(charger, target).get("gap", 0.0))
@@ -88,7 +87,7 @@ func _wall_cuts(solo: SoloController) -> int:
 			var a := Vector2((path[i - 1] as Vector3).x, (path[i - 1] as Vector3).z)
 			var b := Vector2((path[i] as Vector3).x, (path[i] as Vector3).z)
 			for w in walls:
-				if MovementPlanner.segments_cross(a, b, w[0], w[1]):
+				if Geom2D.segments_cross(a, b, w[0], w[1]):
 					hit = true
 		if hit:
 			cuts += 1
@@ -111,11 +110,14 @@ func test_player_auto_charge_never_ends_a_model_across_a_wall_at_epoch_73() -> v
 		.is_equal(0)
 
 
-## Control: below 73 the recorded rules play on byte for byte - the same board still cuts the wall.
+## Control (D-PAR1): below 73 the pre-fix leg is illegal (wall cut / overlap), so the live move door holds the unit
+## instead of landing an illegal move.
 func test_charge_below_epoch_73_is_untouched() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
 	var run := _charge("ai")
-	assert_int(_wall_cuts(run[0] as SoloController)).is_greater(0)
+	var solo := run[0] as SoloController
+	assert_bool(solo.core_move_holds.is_empty()).is_false()
+	assert_int(_wall_cuts(solo)).is_equal(0)
 
 
 ## rules-must-log: the model kept on its own side of the wall says which book rule held it.

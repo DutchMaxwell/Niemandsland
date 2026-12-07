@@ -843,13 +843,8 @@ static func _terrain_line(terrain_cb: Callable, school_world: Dictionary = {}) -
 		if not slabs.is_empty():
 			piece["slabs"] = slabs
 		sandbox.append(piece)
-	# NML-1073 M5 D5-2a: world-space wall segments, metres, [[ax,ay],[bx,by]] per
-	# segment — flattened with MoveRecorder._flatten (reused, not mirrored: that
-	# helper is already reachable cross-class, the same way move_recorder.gd
-	# calls THIS class's _terrain_line above). Raw get_wall_segments_world()
-	# output, NOT move_recorder's board-local-inches walls_in — this call site
-	# has no per-move half-extents to apply that offset with, only the overlay.
-	var walls: Array = MoveRecorder._flatten(ov.get_wall_segments_world()) \
+	# World-space wall segments, metres, [[ax,ay],[bx,by]] per segment.
+	var walls: Array = _flatten(ov.get_wall_segments_world()) \
 		if ov.has_method("get_wall_segments_world") else []
 	var line := {"cells": cells, "sandbox": sandbox, "walls": walls,
 		"cell_params": {"table_size_feet": [ov.table_size_feet.x, ov.table_size_feet.y],
@@ -1273,3 +1268,22 @@ static func _charge_illegal_grid(state: Dictionary) -> Dictionary:
 					float(i) * GATE_GRID_STEP_IN, ca, cv)))
 			out["%s|%s" % [str(ak), str(vk)]] = row
 	return out
+
+
+## Recursive Vector2/Vector2i -> [x,y] flattener for JSON headers (moved verbatim from retired move_recorder.gd).
+static func _flatten(v: Variant) -> Variant:
+	if v is Vector2:
+		return [(v as Vector2).x, (v as Vector2).y]
+	if v is Vector2i:
+		return [(v as Vector2i).x, (v as Vector2i).y]
+	if v is Dictionary:
+		var out := {}
+		for k in (v as Dictionary):
+			out[str(k)] = _flatten((v as Dictionary)[k])
+		return out
+	if v is Array:
+		var out: Array = []
+		for e in (v as Array):
+			out.append(_flatten(e))
+		return out
+	return v

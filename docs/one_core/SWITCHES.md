@@ -14,7 +14,7 @@ set it before the game starts; the tests bypass the env and set the static seam 
 | `NML_CORE_SLICE` | unset (or `deny`) = both doors read the measured deny-list (C-19 for the AI door, H-30 / DS-109 for the human door); `allow` (or `plain`) = the narrower allow file for both doors | `scripts/solo/core_slice.gd` (`allow_switched`, `live_path`, `human_path`) | Picks the slice file behind "does the core take this unit": the deny-list (`assets/solo/core_slice_deny.json`, listed primitives and names are refused) or the allow file (`assets/solo/core_slice_allow.json`, only the move-through group beyond units with no rule). `allow` is not a way back: it takes fewer units, so more AI volleys are HELD and more player shots become free dice rolls. C-19 switched the AI door (the one the gate measured); H-30 / DS-109 switched the human door (lifecycle, move path, shot) to the same slice. The first load prints one line naming both modes (`[CORE] shoot slice: ...`) | the allow file and the switch go after one release (no step named yet); the deny list only shrinks and the switch dies with the slice predicate |
 | `NML_CORE_SHADOW` | OFF (`1` / `on` turns it on) | `scripts/solo/core_shadow.gd:37` | Soak-only: keeps a second core board and the table's tray-roll tap for EVERY OPR AI activation. The volley and cast compares are gone (the core resolves both; the cast replay `NML_CORE_SHADOW_CAST` and its planted faults `NML_CORE_SHADOW_PLANT` went with one-core-cast K1). No die, no line, no landing | no step named yet (decision M-2 (a) drops shadow mode; no step number assigned) |
 | `NML_ONE_CORE_CAST` | ON (`0` / `off` turns it off) | `scripts/solo/core_activation.gd` (`cast_door_enabled`) | The AI cast door: a casting AI activation the one call takes has its casts resolved there; every other AI cast goes through the casts-alone sub-call (`run_casts`) on the table's board. Off = the A/B lever: the table resolves the AI's casts (`_solo_resolve_ai_casts`) | one-core-cast K2 (the AI table cast is deleted with the switch) |
-| `NML_CORE_SELFCHECK` | OFF (`1` turns it on) | `scripts/solo/solo_controller.gd:4186`, `:4218` (read live per call), `:4508` (cached) | Debug bisect seam, never on a shipped path: runs the GDScript search on the same state right after the core and prints the FIRST field the two disagree on and a header report when the header is built; with `NML_CORE_MOVE` it also runs both move planners and keeps the GDScript answer | no step named yet (debug seam) |
+| `NML_CORE_SELFCHECK` | OFF (`1` turns it on) | `scripts/solo/solo_controller.gd:4214`, `:4248` (read live per call) | Debug bisect seam, never on a shipped path: runs the GDScript search on the same state right after the core and prints the FIRST field the two disagree on and a header report when the header is built | no step named yet (debug seam) |
 | `NML_ONE_CORE_CHOICE_WOUND_ALLOC` | ON (`0` / `off` turns it off) | `scripts/solo/core_activation.gd:48` (built from `CHOICE_KINDS`, `:40`) | The per-choice family's wound-allocation member: with it on the core opens a `wound_alloc` choice and the human owner's click list answers it (one slot per wound, a slot may repeat); with it off the interim wound-prompt guard keeps such a volley on the table | P4.D-27 (switch and the interim guard are deleted after one green soak) |
 | `NML_ONE_CORE_CHOICE_INTERFERENCE` | ON (`0` / `off` turns it off) | `scripts/solo/core_activation.gd:48` (built from `CHOICE_KINDS`, `:40`) | The same family's interference member: with it on the core asks each human foe slot that holds tokens how many it spends against an open AI cast (`interference:<seq>:<caster>:<slot>`), answered through `_owner_choice`; with it off an open AI cast is refused by the probe and the table prompts | one-core-cast K2 (with the cast door switch) |
 | `NML_ONE_CORE_CHOICE_TAKEDOWN_MODEL` | OFF (`1` / `on` turns it on) | `scripts/solo/core_activation.gd:48` (built from `CHOICE_KINDS`, `:40`) | The same family's Takedown member: with it on the core asks which model of a target a Takedown shot kills and the table asks the player for that pick; off = the core's automatic pick | no step named yet; the kill-credit widening P4.D-34 needs the choice, no retirement step is written |
@@ -34,18 +34,17 @@ Not door switches, listed so the reproduction below finds nothing unaccounted fo
 | `NML_SIM_CAST` | OFF (`1` / `on`) | `scripts/solo/battle_sim.gd:53` | Whether resolve() runs the cast sub-phase instead of the legacy shoot-rider |
 | `NML_HERO_FOLD` | OFF (`1`) | `scripts/solo/battle_sim.gd:75` | Folds a joined hero into its host inside the imagination (process-wide; the difficulty preset also sets it) |
 | `NML_PROFILE` | OFF (`1` / `on`) | `scripts/solo/battle_sim.gd:114` | Wall-clock profiling of the trainer path (buckets nest: plan/resolve/spacing/cast/clone) |
-| `NML_CORE_MOVE` | ON (unset or `1`; `0` turns it off), every build | `scripts/solo/solo_controller.gd:4518` (`move_seam_wanted` at `:4529`) | Routes movement planning through the core; the SELFCHECK twin above runs both planners and keeps the GDScript answer |
 
 ## Keeping this list true
 
 Run from the repository root. The output must match the reads tabled above (the reads in the four
-door files, 4 in the controller; the last command shows the kind list and the single read that
+door files, 2 in the controller; the last command shows the kind list and the single read that
 builds both choice names):
 
 ```
 grep -rn 'OS.get_environment("NML_' scripts/solo/core_activation.gd scripts/solo/core_slice.gd \
     scripts/solo/core_shadow.gd scripts/solo/battle_sim.gd
-grep -n 'OS.get_environment("NML_CORE_SELFCHECK\|OS.get_environment("NML_CORE_MOVE' \
+grep -n 'OS.get_environment("NML_CORE_SELFCHECK' \
     scripts/solo/solo_controller.gd
 grep -n 'CHOICE_KINDS\|CHOICE_DEFAULT_ON\|OS.get_environment("NML_ONE_CORE_CHOICE' \
     scripts/solo/core_activation.gd

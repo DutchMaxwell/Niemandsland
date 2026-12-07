@@ -30,12 +30,6 @@ const BLOCKERS: Array[Dictionary] = [
 		"header": "static func refusals(", "needles": ["not gu.source_data is OPRApiClient.OPRUnit"]},
 	# The move family (OpenSpec change one-core-move): NACHTMAHR's decisions and moves that still run in GDScript. Each
 	# needle is the call its step removes, with the guard that makes it live where a guard decides, never a bare name.
-	{"name": "a move the core declines falls back to MovementPlanner.plan_unit_step", "retire": "one-core-move MV-11",
-		"file": CONTROLLER, "header": "func _core_move_plan(",
-		"needles": ["if seam.is_empty() or _move_check_on():\n\t\tvar planned: Array = MovementPlanner.plan_unit_step("]},
-	{"name": "a core-absent game or a fixture without a board runs the GDScript move executor",
-		"retire": "one-core-move MV-11", "file": CONTROLLER, "header": "func _execute_move(",
-		"needles": ["if core_move_door and _move_seam_on() and _core_has_board():\n\t\treturn _door_move("]},
 	{"name": "an Aircraft's mandatory straight run lands with the table's own move, not the move door",
 		"retire": "one-core-move MV-6", "file": CONTROLLER, "header": "func _act_aircraft(",
 		"needles": ["_aircraft_move(unit, dir2, move_in)"]},
@@ -564,6 +558,38 @@ func test_the_charge_declaration_gate_runs_on_the_core_and_the_table_probe_is_go
 	for b in BLOCKERS:
 		assert_str(String(b["name"])).is_not_equal("the GDScript corridor probe plans the charge corridor with _plan_move")
 		assert_str(String(b["name"])).is_not_equal("the charge declaration gate runs the GDScript corridor probe")
+
+
+## one-core-move MV-11 / MV-14 (flipped rows (a) and (b)): the GDScript move executor (`_execute_move`,
+## `_plan_positions`, `_plan_move`, `_core_move_plan`, `_danger_detour`, `through_toll_verdict`, plan cache,
+## terrain-grid builders), the retired `NML_CORE_MOVE` switch, `movement_planner.gd` and `move_recorder.gd` are
+## gone; `_move_toward` and `_move_away` call `_door_move` directly.
+## RED: re-add `_execute_move(` in `_move_toward`, restore `movement_planner.gd` / `move_recorder.gd`, or re-add `NML_CORE_MOVE`.
+func test_the_gdscript_move_executor_and_movement_planner_are_gone() -> void:
+	assert_bool(FileAccess.file_exists("res://scripts/solo/movement_planner.gd")) \
+		.override_failure_message("scripts/solo/movement_planner.gd still exists").is_false()
+	assert_bool(FileAccess.file_exists("res://scripts/solo/move_recorder.gd")) \
+		.override_failure_message("scripts/solo/move_recorder.gd still exists").is_false()
+	var sc_src := _source(CONTROLLER)
+	for gone in ["func _execute_move(", "func _plan_positions(", "func _plan_move(",
+			"func _core_move_plan(", "func _core_move_step(", "func _core_move_diff(",
+			"func _danger_detour(", "func through_toll_verdict(", "func _terrain_grid_in(",
+			"func _plan_signature(", "func _plan_cache_store(",
+			"static func _move_seam_on(", "static func move_seam_wanted(", "static func _move_check_on("]:
+		assert_str(_span(sc_src, gone)).override_failure_message("%s still in solo_controller.gd" % gone).is_empty()
+	for entry in ["func _move_toward(", "func _move_away("]:
+		var body := _span(sc_src, entry)
+		assert_str(body).override_failure_message("%s not found" % entry).is_not_empty()
+		assert_bool(body.contains("_door_move(")) \
+			.override_failure_message("%s does not call _door_move directly" % entry).is_true()
+		assert_bool(body.contains("_execute_move(")) \
+			.override_failure_message("%s still calls _execute_move" % entry).is_false()
+	assert_bool(sc_src.contains("NML_CORE_MOVE")).override_failure_message("NML_CORE_MOVE still read in solo_controller.gd").is_false()
+	assert_bool(sc_src.contains("MovementPlanner.")).override_failure_message("MovementPlanner still referenced in solo_controller.gd").is_false()
+	assert_bool(sc_src.contains("MoveRecorder.")).override_failure_message("MoveRecorder still referenced in solo_controller.gd").is_false()
+	for b in BLOCKERS:
+		assert_str(String(b["name"])).is_not_equal("a move the core declines falls back to MovementPlanner.plan_unit_step")
+		assert_str(String(b["name"])).is_not_equal("a core-absent game or a fixture without a board runs the GDScript move executor")
 
 
 func test_the_table_decides_no_spell_record_expiry_at_round_change() -> void:

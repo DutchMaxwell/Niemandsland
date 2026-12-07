@@ -114,19 +114,19 @@ pull request. The task labels MV-n are the names the blocker rows use. Epoch for
 - [x] 4.1 MV-10: the research arms only GDScript serves (behaviour cloning, net playouts and the policy hooks of
   `ai_planner.gd`, with their tools and flags). Blocked by Q2. Proof: census down, no `NML_CLONE` or `NML_PLAYOUT_NET`
   left in `scripts/`.
-- [ ] 4.2 MV-11: the GDScript move executor (`_execute_move`, `_plan_positions`, `_plan_move`, the core move step and its
-  selfcheck, the plan cache, the terrain-grid builders). A door refusal is then the unit staying where it stands with
-  one line. The executor tests move to the door; the parity harness's table half is frozen. Depends on 2.2, 2.3 (and
-  so on Q3), 2.4, 2.5, 2.6 and 1.5, after a clean soak. Proof: rows (a) and (b) flip; census down (the
-  `move_executor` group); the gdUnit shards and the position parity cargo tests green.
+- [x] 4.2 MV-11 (B3): the GDScript move executor (`_execute_move`, `_plan_positions`, `_plan_move`, the core move step and its
+  selfcheck, the plan cache, the terrain-grid builders) is deleted. `_move_toward` and `_move_away` call `_door_move`
+  directly, and a door refusal holds the unit with one line. The executor tests moved to the door; the parity harness's
+  table half is frozen (`baseline.json` + `formation_call["planned"]`). Rows (a) and (b) flipped; `move_executor` at 0.
 - [x] 4.3 MV-12: the GDScript search (`AiPlanner.plan_with_rollout` and its search-only functions, one file per pull
   request) and the tools only it drives; the statics the core reads stay. Depends on 3.1, 3.2 and 4.1. Proof: row (c)
   flips; an arena smoke shows no GDScript search phase.
 - [x] 4.4 MV-13: `ai_mission_eval.gd` and the per-pick feature hooks; the core statics and act header say the core's own
   evaluator. Depends on 4.3 and 1.5. Proof: the act header is byte-identical for shipped presets; census down.
-- [ ] 4.5 MV-14: the planner pipeline of `movement_planner.gd`, `move_recorder.gd` and its tool and tests; the geometry
-  helpers still called move verbatim to a small geometry file; the `NML_CORE_MOVE` switch is retired. Depends on 4.2
-  and 1.5. Proof: census down; the header digest unchanged.
+- [x] 4.5 MV-14 (B3): `movement_planner.gd`, `move_recorder.gd`, `tools/move_recheck.gd`, and the planner-internal tests
+  are deleted; the pure 2D geometry helpers still called moved verbatim to `scripts/solo/geom2d.gd`, `fast_planner` /
+  `fast_planner_guard` moved onto `SoloController`, `_flatten` moved verbatim into `act_recorder.gd`, and the
+  `NML_CORE_MOVE` switch is retired (`docs/one_core/SWITCHES.md` updated). Census down; header digest unchanged.
 - [ ] 4.6 MV-16: the decision tree (`ai_position.gd`, `ai_round_planner.gd`, the tree's target pick and the tree half
   of `_act`), one file per pull request. Depends on 3.3 and 1.5. Proof: row (d) flips; the census `tree` tag at 0 and
   the `move_tree` count (`_act`) down by the tree half.

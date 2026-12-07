@@ -425,10 +425,10 @@ func test_the_on_kill_growth_marker_rides_the_wire_and_holds_on_the_other_table(
 ## real resolutions; the only look-ahead main has is `_solo_preview_for` (the controller under `_preview_depth`).
 ## Runtime proof with a control that a real door in the same test does send a frame.
 func test_a_landing_preview_sends_no_stamp_frame(timeout := 120000) -> void:
-	var fast0: bool = MovementPlanner.fast_planner
-	var guard0: Variant = MovementPlanner.fast_planner_guard
-	MovementPlanner.fast_planner = false   # deterministic precise planner (as e2e_auto_preview_test.gd)
-	MovementPlanner.fast_planner_guard = MovementPlanner.FAST_PLANNER_GUARD
+	var fast0: bool = SoloController.fast_planner
+	var guard0: Variant = SoloController.fast_planner_guard
+	SoloController.fast_planner = false   # deterministic precise planner (as e2e_auto_preview_test.gd)
+	SoloController.fast_planner_guard = SoloController.FAST_PLANNER_GUARD
 	SoloHarness.fast(_main)
 	var reckless := _reckless_bearer()
 	reckless.unit_properties["special_rules"] = ["Reckless Piercing", "Ravage(2)"]
@@ -459,8 +459,8 @@ func test_a_landing_preview_sends_no_stamp_frame(timeout := 120000) -> void:
 	await _main._on_units_dropped([{"node": (shooter.models[0] as ModelInstance).node, "inches": 3.0}])
 	assert_array(_values("moved_round")).is_equal([1])
 
-	MovementPlanner.fast_planner = fast0
-	MovementPlanner.fast_planner_guard = guard0
+	SoloController.fast_planner = fast0
+	SoloController.fast_planner_guard = guard0
 
 
 # === 8. Counter-proofs ================================================================================

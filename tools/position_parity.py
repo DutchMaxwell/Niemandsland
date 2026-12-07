@@ -346,8 +346,6 @@ def run_godot(args, raw, log):
         env = {k: v for k, v in os.environ.items() if not k.startswith("NML_")}
         env.update(
             {
-                "NML_CORE": "1",
-                "NML_CORE_MOVE": "1",
                 "NML_TRACE": "0",
                 "GODOT_SILENCE_ROOT_WARNING": "1",
             }

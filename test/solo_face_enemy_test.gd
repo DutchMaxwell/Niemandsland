@@ -9,10 +9,10 @@ extends GdUnitTestSuite
 const TOL_DEG := 5.0
 
 
-## NML-902: MovementPlanner.fast_planner is a process-wide static an e2e suite may leave on — pin it.
+## NML-902: SoloController.fast_planner is a process-wide static an e2e suite may leave on — pin it.
 func before_test() -> void:
-	MovementPlanner.fast_planner = false
-	MovementPlanner.fast_planner_guard = MovementPlanner.FAST_PLANNER_GUARD
+	SoloController.fast_planner = false
+	SoloController.fast_planner_guard = SoloController.FAST_PLANNER_GUARD
 
 
 func _unit(pid: int, uname: String, positions: Array, yaw := 0.0) -> GameUnit:
