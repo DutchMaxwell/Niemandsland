@@ -1986,11 +1986,21 @@ static var cast_sub_reasons: Array = []
 ## as it stands - the start, the move and the Dangerous test are the table's - with the planned casts' tokens before the planner's
 ## spend (the core pays them from its board). The casts are presented, landed and announced as in the one call
 ## (`cast_context`; `_cast_leg_end` writes the `pre` block), then the table runs the rest of the activation. True = the core
-## resolved them; a refusal before any die is HELD (counted, one line naming the core's reason).
+## dealt with: the core resolved the casts, or the list was HELD with one line and a count (the core's reason; R-RULES F1 adds
+## the guard's own reasons: switch_off, no_roller, wound_alloc_off), or the caster died to its Dangerous test and only the
+## table's cast-leg tail was written (F3). False only when nothing was planned, so a caller has no fallback left to run.
 static func run_casts(main, unit: GameUnit, report: Dictionary) -> bool:
-	if (report.get("casts", []) as Array).is_empty() or not applies(main) \
-			or main.dice_roller_control == null or _cast_wound_chooser(main, report) != null:
-		return false
+	if (report.get("casts", []) as Array).is_empty():
+		return false   # nothing planned: no line, no count
+	if unit == null or unit.get_alive_count() == 0:   # the caster died to its Dangerous test: the table's cast-leg tail stands
+		_casts_tail(main)
+		return true
+	if not applies(main):
+		return _hold_casts(main, unit, report, "switch_off")
+	if main.dice_roller_control == null:
+		return _hold_casts(main, unit, report, "no_roller")
+	if _cast_wound_chooser(main, report) != null:
+		return _hold_casts(main, unit, report, "wound_alloc_off")
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	# The planner spent the casts' tokens at plan time: the board the core captures holds them as they stood before that spend, so
 	# the core pays each token once (`spend_cast_tokens`). Synchronous: the table's counts are back before anything else runs.
@@ -2031,12 +2041,23 @@ static func _hold_casts(main, unit: GameUnit, report: Dictionary, why: String) -
 	cast_sub_refusals += 1
 	cast_sub_reasons.append(why)
 	push_error("CoreActivation.run_casts: %s - held (%s)" % [unit.get_name(), why])
+	_casts_tail(main)
 	var targets: Array = []
 	for c in report.get("casts", []):
 		targets.append_array(((c as Dictionary).get("targets", []) as Array).filter(func(x) -> bool: return x is GameUnit and not targets.has(x)))
 	note_legacy(main, "held_cast", unit, targets, why.replace(",", ";"))
 	main._log_rule_event(BattleLog.Category.COMBAT, "%s: the rules core cannot resolve its cast (%s) - held" % [unit.get_name(), why], true)
 	return true
+
+
+## R-RULES F3: the table's cast-leg tail, kept for a cast list the core never resolves (held, or the caster died to its
+## Dangerous test): the caster markers show the tokens as spent and the leg's `pre` block is written from the flags the
+## activation started with, exactly as the deleted table resolver wrote them after its loop. Once per held list.
+static func _casts_tail(main) -> void:
+	main._solo_refresh_caster_markers()
+	var before: Dictionary = main._solo_act_flags if not main._solo_act_flags.is_empty() else main._solo_unit_flags()
+	main._solo_act_flags = {}
+	main._solo_record_pre_leg(before)
 
 
 ## Local `placed` input for `human_cast`: `s["transcript"]`'s placement with living attached heroes appended (host + attached
@@ -2102,7 +2123,7 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 	var s: Dictionary = _sessions.get(unit.unit_id, {})
 	if s.is_empty():
 		push_error("CoreActivation.human_cast: %s has no open activation" % unit.get_name())
-		main._show_toast("%s: the cast cannot be resolved - no open activation." % unit.get_name())
+		hold_human_cast(main, unit, cast)
 		return false
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	var report := {"casts": [cast]}
@@ -2130,6 +2151,15 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 	main._log_rule_event(BattleLog.Category.COMBAT, why)
 	main._show_toast(why)
 	return false
+
+
+## R-RULES F4: a player's cast nobody can resolve (no open activation: the master door off on a table with an AI seat): one
+## battle-log line says what to do, the census counts it as held (`legacy["held_cast"]`, reason `no_session`), nothing is spent.
+static func hold_human_cast(main, unit: GameUnit, cast: Dictionary) -> void:
+	var why := "%s: no open activation - resolve the cast by hand" % unit.get_name()
+	main._log_rule_event(BattleLog.Category.COMBAT, why, true)
+	main._show_toast(why)
+	note_legacy(main, "held_cast", unit, (cast.get("targets", []) as Array) if cast.get("targets") is Array else [], "no_session")
 
 
 ## one-core-cast DOOR: the players' casts the core resolved (`human_cast`).

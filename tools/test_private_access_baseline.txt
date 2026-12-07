@@ -10,7 +10,6 @@ _apply_rules_automatic_agreed 1
 _apply_turn_token 6
 _autosave_controller 22
 _broadcast_presence 1
-_broadcast_restored_position 1
 _cache_progress_bar 9
 _cache_progress_label 3
 _cache_progress_panel 4
@@ -180,7 +179,6 @@ _solo_announce_spell_effect 2
 _solo_apply_difficulty 6
 _solo_apply_mission_if_chosen 21
 _solo_apply_picked_wound 1
-_solo_apply_reanimation 1
 _solo_apply_regeneration 6
 _solo_apply_strafing 6
 _solo_apply_surprise_attack 4
@@ -197,7 +195,7 @@ _solo_auto_saves 3
 _solo_begin_rapid_ambush_round_one 1
 _solo_below_half_strength 2
 _solo_board_prompt 3
-_solo_both_ai 10
+_solo_both_ai 12
 _solo_both_ai_opening 1
 _solo_bridge_granted_flags 13
 _solo_broadcast_ai_slots 1
@@ -218,7 +216,7 @@ _solo_coordinate_click 1
 _solo_coordinate_decline 1
 _solo_coordinate_hold_active 2
 _solo_coordinate_pick 2
-_solo_core_ai_h 159
+_solo_core_ai_h 160
 _solo_core_round_begin 3
 _solo_core_round_end 4
 _solo_cover_defense 3
@@ -299,7 +297,7 @@ _solo_mission_id 39
 _solo_mission_reserve_rolls 2
 _solo_mobile_marker_round_start 3
 _solo_modeled_rules_for 2
-_solo_model_pick 48
+_solo_model_pick 44
 _solo_mods_of_chain 5
 _solo_morale_test 34
 _solo_most_models_note 2
@@ -321,9 +319,6 @@ _solo_pump 5
 _solo_rapid_ambush_round_one 1
 _solo_rapid_round_one_done 3
 _solo_reach_note 2
-_solo_reanimation_anchors 1
-_solo_reanimation_choice_matters 6
-_solo_reanimation_pick_spots 1
 _solo_record_spell_mod 28
 _solo_regen_ignored 2
 _solo_regen_pick 12
@@ -338,10 +333,8 @@ _solo_replied_ids 5
 _solo_reserve_cfg 3
 _solo_reserve_slots 2
 _solo_reserve_table_presence 3
-_solo_resolve_reanimation 9
 _solo_resolve_saves 19
 _solo_retaliate_hits 6
-_solo_ring_pick_at 2
 _solo_roles_chosen 1
 _solo_roles_set 11
 _solo_round_start 1
@@ -392,7 +385,6 @@ _solo_tray_busy 3
 _solo_tray_roll 5
 _solo_try_ambush_redeploy 6
 _solo_try_coordinate_ai 4
-_solo_try_reanimation 14
 _solo_unit_base_radius_m 2
 _solo_unit_flags 5
 _solo_unit_has_unwieldy 7

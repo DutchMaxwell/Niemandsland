@@ -643,8 +643,11 @@ func test_cast_wound_alloc_mixed_loadout_probes_and_off_switch_guard(timeout := 
 	caster.spend_caster_points(1)
 	assert_bool(SoloHarness.probe_casts(_main, caster, dmg_report, h)).override_failure_message(
 		"probe_casts must decline damage cast when wound_alloc switch is OFF").is_false()
+	var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
 	assert_bool(await CoreActivation.run_casts(_main, caster, dmg_report)).override_failure_message(
-		"run_casts must decline damage cast when wound_alloc switch is OFF").is_false()
+		"run_casts must decline damage cast when wound_alloc switch is OFF (a HOLD: line + count, so true)").is_true()
+	assert_int(int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))).override_failure_message(
+		"the declined cast is not counted as held").is_equal(held_before + 1)
 	assert_bool(await CoreActivation.run_ai(_main, caster, dmg_door, null, h, [], true)).override_failure_message(
 		"run_ai must decline damage cast when wound_alloc switch is OFF").is_false()
 	assert_bool(SoloHarness.probe_casts(_main, caster, buff_report, h)).override_failure_message(

@@ -5077,8 +5077,7 @@ func _solo_ai_casts(unit: GameUnit, report: Dictionary, core_takes: bool) -> boo
 		report["table_paid"] = true
 	else:
 		CoreActivation.note_cast_not_asked(self, unit, report)
-	if not _solo_activation_unit_gone(unit):
-		await CoreActivation.run_casts(self, unit, report)
+	await CoreActivation.run_casts(self, unit, report)   # a held list writes its line and count there; nothing is left to fall back to
 	return false
 
 
@@ -5142,8 +5141,7 @@ func _solo_ai_core_call(unit: GameUnit, report: Dictionary, target: GameUnit, sh
 	await _solo_pay_dangerous(unit, report, has_cast_door)
 	if report.erase("cast_door"):   # CC-13a: the one call did not take it: the casts go through the casts-alone call, after the test
 		CoreActivation.cast_fallbacks += 1
-		if not _solo_activation_unit_gone(unit):
-			await CoreActivation.run_casts(self, unit, report)
+		await CoreActivation.run_casts(self, unit, report)
 	if has_cast_door:
 		await _solo_pay_dangerous(unit, report)
 	_solo_flush_volley_note(report)   # the table's volley follows: its note after the casts, as always
@@ -13037,6 +13035,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 ## Execute the picked human cast (async; fired from the targeting click).
 func _run_human_cast(unit: GameUnit, member: GameUnit, entry: Dictionary, picked_targets) -> void:
 	if _core_door_defect(unit, "_run_human_cast"):
+		CoreActivation.hold_human_cast(self, unit, entry)   # F4: one line, counted; no table path is left to resolve it
 		return
 	await _run_human_cast_core(unit, member, entry, picked_targets if picked_targets is Array else [picked_targets])
 

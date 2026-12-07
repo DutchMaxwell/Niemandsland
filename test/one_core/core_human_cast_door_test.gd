@@ -261,6 +261,24 @@ func test_the_players_cast_is_resolved_by_the_core(timeout := 120000) -> void:
 	assert_str(log).contains("Psychic Blast: cast roll")
 
 
+## R-RULES F4: a player's cast with no open activation (the master door off on a table with an AI seat) cannot be resolved by
+## anyone now that the table path is gone: the door says so in one battle-log line and COUNTS it as held, instead of only a toast
+## and a push_error. The activation is not begun, no token is paid, no die is thrown.
+func test_a_cast_without_an_open_activation_is_held_with_one_line(timeout := 120000) -> void:
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	seer.casts_current = 1
+	var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
+	var casts_before := CoreActivation.human_casts
+	var since: int = _main.battle_log.entries().size()
+	await SoloHarness.cast(_main, seer, PSYCHIC_BLAST, [foe])
+	var log := _log_since(since)
+	assert_str(log).override_failure_message("no 'resolve by hand' line: %s" % log).contains("resolve the cast by hand")
+	assert_int(CoreActivation.human_casts).override_failure_message("a cast was resolved without a session").is_equal(casts_before)
+	assert_int(int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))) 		.override_failure_message("the held cast is not counted: %s" % log).is_equal(held_before + 1)
+	assert_int(seer.casts_current).override_failure_message("the door spent a token without a session").is_equal(1)
+
+
 ## The boost: the dialog counts the caster's tokens left after the attempt and only names the payers; the core pays the attempt and
 ## the boost once (2 tokens -> 0) and the table names the boost. RED on main: the table spends (the core never sees the boost).
 func test_the_boost_is_named_by_the_dialog_and_paid_by_the_core(timeout := 120000) -> void:
