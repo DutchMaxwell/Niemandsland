@@ -295,7 +295,7 @@ func _human_volley(s: int, defense: int, core_run: bool, auto := false) -> Dicti
 	var spare := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Spare", "models": 1, "x_in": 40.0}), {})
 	CoreActivation._env = 1 if core_run else 0
 	if core_run:
-		assert_bool(_main.core_activation_start(att)).override_failure_message("seed %d: no Start" % s).is_true()
+		assert_bool(await _main.core_activation_start(att)).override_failure_message("seed %d: no Start" % s).is_true()
 	var lines: Array = []
 	var on_entry := func(e: Dictionary) -> void: lines.append(str(e["text"]))
 	_main.battle_log.entry_added.connect(on_entry)
@@ -375,7 +375,7 @@ func test_a_target_with_no_statline_is_not_shot_and_says_why_on_the_human_door()
 	ghost.unit_properties.erase("quality")
 	ghost.unit_properties.erase("defense")
 	ghost.is_activated = true
-	assert_bool(_main.core_activation_start(att)).override_failure_message("no Start").is_true()
+	assert_bool(await _main.core_activation_start(att)).override_failure_message("no Start").is_true()
 	_main.seed_tray_rng(0)
 	var rng_before: int = _main._tray_rng.state
 	await _main._run_human_attack(att, ghost, false)

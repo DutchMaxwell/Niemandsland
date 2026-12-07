@@ -142,7 +142,7 @@ func _ai_runs() -> Array:
 	return rows
 
 
-## One human activation per seed: "Activate" (the session), no drag, Fire.
+## One human activation per seed: "Activate" (the session runs the core start), no drag, Fire.
 func _human_runs() -> Array:
 	var rows: Array = []
 	for s in SEEDS:
@@ -156,11 +156,14 @@ func _human_runs() -> Array:
 			m.node.set_meta("model_instance", m)
 		var k0: int = (_main.solo_controller.decision_log as Array).size()
 		var e0 := _log.errs.size()
-		assert_bool(_main.core_activation_start(att)).override_failure_message("seed %d: no Start" % s).is_true()
+		var t0: int = int((CoreActivation.legacy.get("start", {}) as Dictionary).get("twice", 0))
 		_main.seed_tray_rng(s)
+		assert_bool(await _main.core_activation_start(att)).override_failure_message("seed %d: no Start" % s).is_true()
+		var locked: int = 1 if not CoreActivation.can_cancel(att.unit_id) else 0
 		await _main._run_human_attack(att, foe, false)
 		var r := _rolls(k0)
-		rows.append([r["pool"], 0, _landing_errors(e0), r["volley"], att.get_alive_count()])
+		rows.append([r["pool"], locked, _landing_errors(e0), r["volley"], att.get_alive_count(),
+			int((CoreActivation.legacy.get("start", {}) as Dictionary).get("twice", 0)) - t0])
 		CoreActivation.close_session(_main, att.unit_id)
 		_free([att, foe, spare])
 	return rows
@@ -215,8 +218,17 @@ func test_the_ai_door_takes_a_reanimation_shooter_and_rolls_the_pool_once(timeou
 
 
 @warning_ignore('unused_parameter')
-func test_the_human_door_hands_a_reanimation_shooter_to_the_free_roll(timeout := 600000, do_skip := not ClassDB.class_exists("NmlCore"),
+func test_the_human_door_takes_a_reanimation_shooter_and_rolls_the_pool_once(timeout := 600000, do_skip := not ClassDB.class_exists("NmlCore"),
 		skip_reason := "no NmlCore") -> void:
-	_assert_once(await _human_runs(), "human")
-	_without_group()
-	_assert_control_fails(await _without_landing_invariant(_human_runs), "human")
+	var live := await _human_runs()
+	for s in live.size():
+		var row: Array = live[s]
+		assert_int(int(row[0])).override_failure_message("human door seed %d: the pool is rolled once (rows %s)" % [s, live]).is_equal(1)
+		assert_int(int(row[1])).override_failure_message("human door seed %d: Cancel is locked after Reanimation roll (rows %s)" % [s, live]).is_equal(1)
+		assert_int(int(row[2])).override_failure_message("human door seed %d: no landing error" % s).is_equal(0)
+		assert_int(int(row[3])).override_failure_message("human door seed %d: the volley's dice are the living shooters (rows %s)" % [s, live]).is_equal(int(row[4]))
+		assert_int(int(row[5])).override_failure_message("human door seed %d: start_twice reads 0 with paid (rows %s)" % [s, live]).is_equal(0)
+	CoreActivation.start_paid_input = false   # the control: the same activation without `paid{start}`
+	var control := await _without_landing_invariant(_human_runs)
+	CoreActivation.start_paid_input = true
+	_assert_control_fails(control, "human")

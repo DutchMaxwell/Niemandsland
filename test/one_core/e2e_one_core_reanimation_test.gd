@@ -379,39 +379,35 @@ func test_interactive_click_allocation_solo_hotseat_and_online_gate(timeout := 1
 	assert_bool(CoreActivation.CHOICE_DEFAULT_ON.has("reanimation")).override_failure_message("reanimation not in CHOICE_DEFAULT_ON").is_true()
 	assert_bool(CoreActivation.choice_enabled("reanimation")).override_failure_message("reanimation choice not ON by default").is_true()
 	assert_str(CoreActivation.choice_purpose("reanimation:u")).is_not_equal("choice")
-	# 1. Solo P1 interactive: Tough(3) model[0] at 1/3 + dead model[1] (1W) + full model[2] (1W); 2 successes.
-	# Automatic plan heals Tough(3) to 3/3 and leaves model[1] dead; owner clicks fallen model[1] ring once,
-	# then RMB hands remaining 1 success to auto (heals Tough(3) to 2/3).
+	# 1. Solo P1 interactive: 3-model 1W unit (1 dead) + joined Tough(3) Hero at 1/3 (both carry Reanimation); 2 successes.
+	# Automatic plan heals Hero 1->3 and leaves fallen trooper dead; owner clicks fallen trooper ring once,
+	# then RMB hands remaining 1 success to auto (heals Hero 1->2).
 	_clear_board()
 	_main.solo_ai_slots = {2: true}
-	var built := _make_reanim_unit({"player": 1, "unit_name": "Legion", "models": 3, "tough": 1, "dead": 0})
+	var built := _make_reanim_unit({"player": 1, "unit_name": "Legion", "models": 3, "tough": 1, "dead": 1,
+		"hero_rules": ["Hero", "Reanimation"], "hero_tough": 3, "hero_wounds": 1})
 	var u: GameUnit = built["unit"]
-	(u.models[0] as ModelInstance).wounds_max = 3
-	(u.models[0] as ModelInstance).wounds_current = 1
-	(u.models[1] as ModelInstance).wounds_current = 0
-	(u.models[1] as ModelInstance).is_alive = false
+	var h1: GameUnit = built["hero"]
 	var start_t := [{"t": "begin"}, {"t": "start"}]
 	assert_array(CoreActivation.pending_choices(_main, u, start_t)).override_failure_message("solo human start must probe reanimation:<unit>").contains(["reanimation:%s" % u.unit_id])
 	var seen1 := []
-	await _run_seeded_interactive_start(u, [6, 5, 2], [{"unit": u, "index": 1}, {}], seen1)
+	await _run_seeded_interactive_start(u, [6, 5, 2], [{"unit": u, "index": 2}, {}], seen1)
 	assert_bool(not seen1.is_empty()).override_failure_message("solo P1 prompt never opened").is_true()
-	assert_int(u.get_alive_count()).override_failure_message("owner clicked fallen model[1] -> must revive").is_equal(3)
-	assert_int((u.models[0] as ModelInstance).wounds_current).override_failure_message("remaining 1 success heals Tough(3) 1->2").is_equal(2)
+	assert_int(u.get_alive_count()).override_failure_message("owner clicked fallen model[2] -> must revive").is_equal(3)
+	assert_int((h1.models[0] as ModelInstance).wounds_current).override_failure_message("remaining 1 success heals Hero 1->2").is_equal(2)
 	# 2. Hotseat P2 interactive: seat 2 is human, must also open the prompt.
 	_clear_board()
 	_main.solo_ai_slots = {}
-	var built2 := _make_reanim_unit({"player": 2, "unit_name": "LegionP2", "models": 3, "tough": 1, "dead": 0})
+	var built2 := _make_reanim_unit({"player": 2, "unit_name": "LegionP2", "models": 3, "tough": 1, "dead": 1,
+		"hero_rules": ["Hero", "Reanimation"], "hero_tough": 3, "hero_wounds": 1})
 	var u2: GameUnit = built2["unit"]
-	(u2.models[0] as ModelInstance).wounds_max = 3
-	(u2.models[0] as ModelInstance).wounds_current = 1
-	(u2.models[1] as ModelInstance).wounds_current = 0
-	(u2.models[1] as ModelInstance).is_alive = false
+	var h2: GameUnit = built2["hero"]
 	assert_array(CoreActivation.pending_choices(_main, u2, start_t)).override_failure_message("hotseat P2 start must probe reanimation:<unit>").contains(["reanimation:%s" % u2.unit_id])
 	var seen2 := []
-	await _run_seeded_interactive_start(u2, [6, 5, 2], [{"unit": u2, "index": 1}, {}], seen2)
+	await _run_seeded_interactive_start(u2, [6, 5, 2], [{"unit": u2, "index": 2}, {}], seen2)
 	assert_bool(not seen2.is_empty()).override_failure_message("hotseat P2 prompt never opened").is_true()
 	assert_int(u2.get_alive_count()).override_failure_message("hotseat P2 owner click must revive").is_equal(3)
-	assert_int((u2.models[0] as ModelInstance).wounds_current).is_equal(2)
+	assert_int((h2.models[0] as ModelInstance).wounds_current).override_failure_message("hotseat P2 remaining 1 success heals Hero 1->2").is_equal(2)
 	# 3. AI owner must NOT be probed.
 	_clear_board()
 	_main.solo_ai_slots = {2: true}
@@ -513,7 +509,7 @@ func test_activate_lifecycle_cancel_lock_and_slice_widening(timeout := 120000) -
 		"faction_folder": "alien_hives", "rules": ["Surprise Attack(2)"]}, true), RIFLE.merged({"count": 4}, true))
 	var close_foe := ParityTable._make_unit(_main, GF_SIDE.merged({"player": 2, "name": "CloseFoe", "models": 4, "x_in": 4.0, "rules": []}, true), RIFLE.merged({"count": 4}, true))
 	assert_bool(await _main.core_activation_start(amb)).is_true()
-	_seed_faces([5, 5, 5, 5, 5, 5, 5, 5, 5, 5])
+	_main.seed_tray_rng(42)
 	var fired_s: bool = await CoreActivation.human_shoot(_main, amb, close_foe)
 	assert_bool(fired_s).override_failure_message("human shoot door must take Surprise Attack unit").is_true()
 	var burst_lines := 0

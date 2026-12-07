@@ -126,7 +126,7 @@ func _boot_table(epoch: int) -> Array:
 ## core), then Shoot.
 func _door_fire(attacker: GameUnit, target: GameUnit, moved_in := 0.0) -> void:
 	CoreActivation._env = 1
-	assert_bool(_main.core_activation_start(attacker)).override_failure_message("no Start").is_true()
+	assert_bool(await _main.core_activation_start(attacker)).override_failure_message("no Start").is_true()
 	if moved_in > 0.0:
 		(attacker.models[0] as ModelInstance).node.global_position.x += moved_in * INCH
 		assert_bool(_main.attacked_unit_drag_refused(attacker, moved_in)).override_failure_message("the drop was refused").is_false()

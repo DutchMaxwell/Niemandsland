@@ -102,7 +102,7 @@ func _round_trip(answer: String, wire := Callable()) -> Array:
 	var gunner := _unit(1, "Gunner", 1, 2, {"name": "Rifle", "range_in": 24, "attacks": 2, "count": 1, "rules": []})
 	var squad := _unit(2, "Squad", 4, 6, {})
 	CoreActivation._env = 1
-	assert_bool(_main.core_activation_start(gunner)).override_failure_message("no Start").is_true()
+	assert_bool(await _main.core_activation_start(gunner)).override_failure_message("no Start").is_true()
 	var s: Dictionary = CoreActivation._sessions[gunner.unit_id]
 	var t: Array = (s["transcript"] as Array).duplicate()
 	t.append_array([{"t": "intent", "kind": 0, "shoot": squad.unit_id}, {"t": "faces", "faces": [6, 6]}, {"t": "faces", "faces": [1, 1]},
