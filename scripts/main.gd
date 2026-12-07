@@ -14008,9 +14008,11 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 	var cond: Dictionary = solo_controller.caster_conduit(member)
 	cast["conduit"] = cond.get("unit")
 	cast["conduit_shaken"] = cond.get("shaken", [])
-	member.casts_current -= threshold   # the boost pool counts what is left after the attempt; given back before the core pays
+	member.casts_current -= threshold   # the boost pool counts what is left after the attempt; restored synchronously before any await
 	_solo_log_shaken_lenders(own_slot)
 	var helpers: Array = solo_controller._aura_casters(own_slot, unit, null)
+	var own_has_left := _solo_side_has_caster_tokens(own_slot)
+	member.casts_current += threshold
 	var pool := 0
 	for h in helpers:
 		pool += int((h as Dictionary)["tokens"])
@@ -14024,9 +14026,9 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 			_log_rule_event(BattleLog.Category.COMBAT, "Boost: %s spend%s %d token%s — the cast roll improves to %d+%s" % [", ".join(payers),
 				("s" if payers.size() == 1 else ""), int(cast["boost"]), ("" if int(cast["boost"]) == 1 else "s"),
 				AiSpell.cast_target(int(cast["boost"]), 0, AiSpell.CAST_BASE_TARGET), _solo_aura_pool_note()])
-	elif _solo_side_has_caster_tokens(own_slot):
+			_solo_log_accumulator_lends(cast["boost_sources"], member.get_name())
+	elif own_has_left:
 		_log_rule_event(BattleLog.Category.COMBAT, "%s: no caster of P%d %s — no boost" % [spell_name, own_slot, _solo_aura_reach_words()], true)
-	member.casts_current += threshold
 	if not solo_ai_slots.is_empty():   # the AI's counter, shown after the player committed (rules-sequential, no leak)
 		_solo_log_shaken_lenders(solo_controller.ai_slot)
 		var ai_helpers: Array = solo_controller._aura_casters(solo_controller.ai_slot, unit, null)
@@ -14042,7 +14044,7 @@ func _run_human_cast_core(unit: GameUnit, member: GameUnit, entry: Dictionary, t
 					int(cast["interference"]), solo_controller.caster_cast_target(member)), _solo_aura_pool_note()], true)
 	else:   # no AI seat: each opposing player is asked by the core, at the machine that owns its tokens
 		cast["pools"] = (sides["foes"] as Array).map(func(slot: Variant) -> Array: return [int(slot), solo_controller._aura_casters(int(slot), unit, null)])
-		cast["interference_open"] = (cast["pools"] as Array).any(func(p: Array) -> bool: return not (p[1] as Array).is_empty())
+		cast["interference_open"] = not (cast["pools"] as Array).is_empty()
 	await CoreActivation.human_cast(self, unit, cast)
 	human_cast_resolved.emit(unit)
 

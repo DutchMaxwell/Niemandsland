@@ -1653,11 +1653,65 @@ static func _hold_casts(main, unit: GameUnit, report: Dictionary, why: String) -
 	return true
 
 
+## Local `placed` input for `human_cast`: `s["transcript"]`'s placement with living attached heroes appended (host + attached
+## heroes in alive order = Rust's `placed_chain_len`), without touching `s["transcript"]`.
+static func _cast_placed(main, unit: GameUnit, s: Dictionary) -> Array:
+	var placed := (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed").slice(-1)
+	if placed.is_empty():
+		return []
+	var heroes: Array = unit.get_attached_heroes() if unit.has_method("get_attached_heroes") else []
+	if heroes.is_empty():
+		return placed
+	var entry: Dictionary = (placed[0] as Dictionary).duplicate()
+	var pos: Array = (entry.get("positions", []) as Array).duplicate()
+	if pos.size() == unit.get_alive_models().size():
+		for hero in heroes:
+			if hero is GameUnit:
+				for m in (hero as GameUnit).get_alive_models():
+					pos.append(main.object_manager.resting_position((m as ModelInstance).node))
+	entry["positions"] = pos
+	return [entry]
+
+
+## Prunes any models of `unit` that a cast removed (e.g. Hazardous self-wounds) out of `s["transcript"]`'s `placed` entry
+## (keeping `begin`, any `paid` at `t[1]`, and surviving slots intact). Closes the session cleanly if `unit` was wiped.
+static func _prune_cast_losses(main, unit: GameUnit, s: Dictionary, delta: Array) -> void:
+	for d in delta:
+		if str((d as Dictionary).get("unit", "")) != unit.unit_id:
+			continue
+		if int((d as Dictionary).get("alive", 1)) <= 0:
+			_note_resolved(main, unit)
+			close_session(main, unit.unit_id)
+			return
+		var gone: Array = (d as Dictionary).get("removed", [])
+		if gone.is_empty():
+			return
+		for i in (s["transcript"] as Array).size():
+			var e: Dictionary = (s["transcript"] as Array)[i]
+			if str(e.get("t", "")) != "placed":
+				continue
+			var pos: Array = e.get("positions", [])
+			var tr: Array = e.get("trails", [])
+			var keep_p: Array = []
+			var keep_t: Array = []
+			for j in pos.size():
+				if not gone.has(j):
+					keep_p.append(pos[j])
+					if j < tr.size():
+						keep_t.append(tr[j])
+			var copy := e.duplicate()
+			copy["positions"] = keep_p
+			copy["trails"] = keep_t
+			(s["transcript"] as Array)[i] = copy
+			return
+
+
 ## one-core-cast DOOR (C5a/C5b, OD-C1 human half): the player's `cast` (a planned-cast dict: payers named, nothing spent) through the
 ## casts-alone call on the activation's SESSION board: `[begin, placed?, casts, cast]` - the caster is measured from where it stands
 ## (the session's placement), and the answer's board keeps it on its start (the later shot / End sees the whole move). The session
-## transcript is not touched; the session handle becomes the post-cast board. The cast's die commits the activation (`note_die`). A
-## refusal before any die: one line + toast with the core's reason, nothing spent, the activation stays open. True = resolved.
+## transcript keeps its shape (any Hazardous losses on `unit` are pruned from its `placed` entry); the session handle becomes the
+## post-cast board. The cast's die commits the activation (`note_die`). A refusal before any die: one line + toast with the core's
+## reason, nothing spent, the activation stays open. True = resolved.
 static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 	var s: Dictionary = _sessions.get(unit.unit_id, {})
 	if s.is_empty():
@@ -1666,8 +1720,7 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 		return false
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	var report := {"casts": [cast]}
-	var t: Array = [{"t": "begin"}] + (s["transcript"] as Array).filter(func(e: Dictionary) -> bool: return str(e["t"]) == "placed").slice(-1) \
-		+ [{"t": "casts"}] + cast_inputs(report)
+	var t: Array = [{"t": "begin"}] + _cast_placed(main, unit, s) + [{"t": "casts"}] + cast_inputs(report)
 	var dry := t.duplicate()
 	for id in interference_probes(t):
 		dry.append({"t": "choice", "id": id, "option": ""})
@@ -1681,6 +1734,7 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 	if str(r["step"]) == "done":
 		core.release(int(s["handle"]))
 		s["handle"] = int(r["handle"])
+		_prune_cast_losses(main, unit, s, r.get("delta", []))
 		human_casts += 1
 		return true
 	if t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "faces"):
