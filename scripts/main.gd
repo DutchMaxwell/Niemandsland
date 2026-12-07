@@ -11823,7 +11823,10 @@ func _owner_roll_fallback(unit: GameUnit, count: int, target: int, roll_kind: St
 ## the returned option against the core's options; "" always means "automatic".
 func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, wounds := 0, ctx := {}) -> String:
 	if _solo_is_ai_unit(unit) or _solo_i_own_unit(unit):
-		return await _solo_choice_local(unit, id, options, wounds, ctx)
+		var local: String = await _solo_choice_local(unit, id, options, wounds, ctx)
+		if local.is_empty() and id.begins_with("post_melee:") and not _solo_is_ai_unit(unit) and not _solo_batch and battle_log != null:
+			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: no answer to the %s — the core moves %s" % [_solo_owner_name(unit), purpose, unit.get_name()], true)
+		return local
 	var owner_peer := _solo_peer_for_slot(unit_owner_slot(unit.unit_properties))
 	if owner_peer == 0 and _rejoin_handshake_pending():
 		var wait_until := Time.get_ticks_msec() + int(OWNER_REJOIN_WAIT_S * 1000.0)
@@ -11846,6 +11849,8 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 	elif id.begins_with("push_replace:"):   # step 29e-2a/b: the timeout is named on both tables, the core places the rest
 		_log_rule_event(BattleLog.Category.MOVEMENT, ("Push: %s's seat is empty - the core places the rest within 1 in" if owner_peer == 0
 			else "Push: no answer from %%s within %d s - the core places the rest within 1 in" % ceili(_owner_roll_timeout_s)) % _solo_owner_name(unit), true)
+	elif id.begins_with("post_melee:") and battle_log != null:
+		battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: no answer to the %s — the core moves %s" % [_solo_owner_name(unit), purpose, unit.get_name()], true)
 	elif battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: no answer to the %s — the automatic pick stands" % [_solo_owner_name(unit), purpose], true)
@@ -11882,6 +11887,8 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		return await CoreActivation.pick_push_spot(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2)))
 	if id.get_slice(":", 0) == "push_replace":   # step 29e-2a: the defender places the rest
 		return await CoreActivation.pick_push_replace(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options)
+	if id.get_slice(":", 0) == "post_melee":
+		return await CoreActivation.pick_post_melee(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options)
 	if id.get_slice(":", 0) == "blast_split":   # step 29c: the defender picks which units take the Blast remainder
 		return await _solo_ask_blast_split(opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options)
 	if id.get_slice(":", 0) == "spot_markers":   # the table's own marker dialog; the count is one of the core's options "0".."N"
@@ -11901,8 +11908,7 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 	if picked == null or idx < 0 or idx >= picked.models.size():
 		return ""
 	var slot: int = target.get_alive_models().find(picked.models[idx])
-	var option := "slot:%d" % slot
-	return option if slot >= 0 and options.has(option) else ""
+	return str(options[slot]) if slot >= 0 and slot < options.size() else ""
 
 
 ## CC-14b: the owner's answer to the core's interference choice - the table's own tableau (`InterferenceDialog`, +/- tokens with a live
@@ -11924,7 +11930,7 @@ func _solo_pick_interference(options: Array, ctx: Dictionary) -> String:
 ## `wounds` = the failed saves the driver counted (0 = unknown: the prompt stays open until right-click). "" = nothing was
 ## clicked, or the options do not match the models on this table: the core's own order stands.
 func _solo_pick_wound_slots(target: GameUnit, options: Array, wounds: int) -> String:
-	if target == null or target.get_alive_models().size() != options.size():
+	if target == null or target.get_alive_models_with_attached().size() != options.size():
 		return ""
 	var picks: Array = []
 	await _solo_prompt_wound_allocation(target, wounds, int(target.unit_properties.get("player_id", 1)), Callable(), "", picks)
@@ -15179,7 +15185,10 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 	await begin_activation(attacker)   # D23: the resolving attack is the committed action
 	_solo_log_unmodeled_rules(attacker)
 	_solo_log_unmodeled_rules(target)
-	if melee:
+	var core_melee := melee and await CoreActivation.human_charge(self, attacker, target, auto)
+	if core_melee and CoreActivation.last_target != target:
+		return
+	if melee and not core_melee:
 		# FAB-B4 (rules 3.6, core twin `tray_charge`): the charge gates read the PRE-charge edge gap, taken BEFORE
 		# the snap and pile-in close it. An Auto charge already moved and hands its own figure in (`charge_from_in`
 		# >= 0); a hand charge is measured from where the ledger says its models stood before the drag. Below
@@ -15207,6 +15216,7 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 			battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: all models already in base contact — no pile-in needed (%s)" % [target.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(target))], true)
 		await _run_human_melee(attacker, target, auto, charge_gap)
+	if melee:
 		# Hit & Run (cut C): "being in melee" covers the DEFENDER too — the AI's charged unit may take
 		# its once-per-round 3" step after the melee resolves (the human's own bearers move manually —
 		# on a two-human table the defender is one, #1719).
@@ -15219,13 +15229,13 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 		elif target != null and not target.is_destroyed() and _solo_is_ai_unit(target) and battle_log != null \
 				and not solo_controller.last_hit_and_run_note.is_empty():   # UX-19: only some models carry it
 			battle_log.log_event(BattleLog.Category.MOVEMENT, solo_controller.last_hit_and_run_note, true)
-	elif not await CoreActivation.human_shoot(self, attacker, target, Callable(), auto):   # step 38 (O15 (1)): a core unit's volley
+	if not melee and not await CoreActivation.human_shoot(self, attacker, target, Callable(), auto):   # step 38 (O15 (1)): a core unit's volley
 		CoreActivation.note_legacy(self, "human_shoot", attacker, [target])
 		var why: String = CoreActivation.auto_refused if not CoreActivation.auto_refused.is_empty() \
 			else _solo_free_roll_why(attacker, [target])   # an Auto move the core refused names the core's reason
 		CoreActivation.auto_refused = ""
 		_solo_human_free_roll(attacker, target, why)
-	elif CoreActivation.last_target != target:
+	elif not melee and CoreActivation.last_target != target:
 		return   # the core refused the shot (it notes the target of a shot it resolved): nothing was shot, the activation stays open
 	# X1 (test game 2, double-shoot exploit): a resolved attack IS the unit's activation — it completes
 	# for SURVIVORS and wiped units alike. The old rule auto-completed only wiped attackers (finding 5);
@@ -15239,8 +15249,7 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 		attacker.unit_properties["shot_round"] = opr_army_manager.current_round
 	human_attack_resolved.emit(attacker, melee)
 	await _solo_complete_human_attack(attacker)
-	if not melee:
-		CoreActivation.close_session(self, attacker.unit_id)   # step 38: the toggle above ended a core volley's activation
+	CoreActivation.close_session(self, attacker.unit_id)   # close core activation session after toggle completes
 
 
 ## NML-216 wave B — Precision Spotter (army book): "Once per activation, pick one enemy
@@ -16566,7 +16575,7 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, pid: int, appl
 	var open := collect is Array and wounds <= 0
 	var left := wounds
 	if open:
-		for m in target.get_alive_models():
+		for m in target.get_alive_models_with_attached():
 			left += maxi(int((m as ModelInstance).wounds_current), 1)
 	var count := func(n: int) -> String: return "the wounds" if open else "%d wound%s" % [n, "" if n == 1 else "s"]
 	if battle_log != null:
@@ -16599,7 +16608,9 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, pid: int, appl
 		# #590 (GF v3.5.1 p.14): a joined hero is part of the unit — it may not take a wound while
 		# any of the unit's OWN models still stand. Re-checked on every click (never cached), so a
 		# host destroyed by an earlier click in this same batch opens the hero up immediately.
-		if not SoloController.wound_pick_eligible(target, pu):
+		var host_standing: bool = target.get_alive_models().any(func(m: ModelInstance) -> bool:
+			return int(m.wounds_current) - int(shown.get(m, 0)) > 0) if collect is Array else not SoloController.wound_pick_eligible(target, pu)
+		if pu != target and host_standing:
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.COMBAT,
 					"%s is part of %s — its own models take wounds first (%s)" % [
@@ -16607,8 +16618,8 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, pid: int, appl
 			continue
 		if collect is Array:
 			# A click on a model the preview already took down is skipped, as the core skips a pick on a dead model.
-			var at := target.get_alive_models().find(mi)
-			if pu != target or at < 0 or int(mi.wounds_current) - int(shown.get(mi, 0)) <= 0:
+			var at := target.get_alive_models_with_attached().find(mi)
+			if at < 0 or int(mi.wounds_current) - int(shown.get(mi, 0)) <= 0:
 				continue
 			shown[mi] = int(shown.get(mi, 0)) + 1
 			(collect as Array).append(at)

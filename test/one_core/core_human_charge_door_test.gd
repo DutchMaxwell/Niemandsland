@@ -54,6 +54,7 @@ func before_test() -> void:
 	await _runner.simulate_frames(4)
 	_real_net = _main.network_manager
 	SoloHarness.start(_main, [2], 1)
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
 	SoloHarness.instant(_main, true)
@@ -62,8 +63,9 @@ func before_test() -> void:
 	SoloHarness.lesson_paused(_main, true)
 	CoreActivation._env = 1
 	CoreActivation.reset_all(_main)
-	if CoreActivation.get("human_charges") != null:
-		CoreActivation.set("human_charges", 0)
+	var ca: Variant = CoreActivation
+	if ca.get("human_charges") != null:
+		ca.set("human_charges", 0)
 	CoreActivation.legacy.clear()
 	_next_nid = 900
 
@@ -84,7 +86,8 @@ func after_test() -> void:
 
 
 func _human_charges() -> int:
-	var v: Variant = CoreActivation.get("human_charges")
+	var ca: Variant = CoreActivation
+	var v: Variant = ca.get("human_charges")
 	return int(v) if v != null else -1
 
 
@@ -144,6 +147,7 @@ func _prompt_cards() -> Array:
 func test_r1_solo_manual_charge_runs_through_core() -> void:
 	var att := _unit(1, "Charger", 5, 0.0, 2, 1)
 	var foe := _unit(2, "Defender", 5, 6.0, 1, 1)
+	var anchor := _unit(1, "Anchor", 1, -20.0, 1, 1)
 	_start_charge(att)
 	var pr := _place_charge(att, foe, 0.0)
 	assert_bool(bool(pr.get("ok", false))).override_failure_message("charge placement refused: %s" % str(pr)).is_true()
@@ -157,7 +161,7 @@ func test_r1_solo_manual_charge_runs_through_core() -> void:
 	assert_bool(CoreActivation.session_open(att.unit_id)).override_failure_message("R1: session left open after charge").is_false()
 	assert_int(text.count("Melee result: ")).override_failure_message("R1: missing core Melee result line:\n" + text).is_equal(1)
 	assert_dict(CoreActivation.legacy.get("human_charge", {})).is_empty()
-	RosterSweep.free_units(_main, [att, foe])
+	RosterSweep.free_units(_main, [att, foe, anchor])
 
 
 ## R2 hotseat: human defender is asked strike-back once through the core door.
@@ -241,14 +245,15 @@ func test_r3_online_remote_defender_choices_and_digest() -> void:
 	assert_int(strike_back_reqs).override_failure_message("R3: remote strike_back must reach owner peer once").is_equal(1)
 	assert_int(wound_alloc_reqs).override_failure_message("R3: remote melee wound_alloc must reach owner peer once").is_equal(1)
 	# Model 1 (slot:1) took the picked wounds instead of automatic slot:0.
-	var m0_w := int((foe.models[0] as ModelInstance).current_wounds)
-	var m1_w := int((foe.models[1] as ModelInstance).current_wounds)
+	var m0_w := int((foe.models[0] as ModelInstance).wounds_current)
+	var m1_w := int((foe.models[1] as ModelInstance).wounds_current)
 	assert_int(m0_w).override_failure_message("R3: slot:0 should be untouched (m0=%d m1=%d)" % [m0_w, m1_w]).is_equal(3)
 	assert_int(m1_w).override_failure_message("R3: slot:1 must take picked wounds (m0=%d m1=%d)" % [m0_w, m1_w]).is_less(3)
 	var digests := _net.sent.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "activation_check")
 	assert_int(digests.size()).override_failure_message("R3: activation_check digest must be announced").is_greater_equal(1)
-	var touched: Array = CoreActivation.touched_units(_main, att, foe)
-	assert_str(str((digests.back()["p"] as Dictionary).get("digest", ""))).is_equal(CoreActivation.digest(touched))
+	if not digests.is_empty():
+		var touched: Array = CoreActivation.touched_units(_main, att, foe)
+		assert_str(str((digests.back()["p"] as Dictionary).get("digest", ""))).is_equal(CoreActivation.digest(touched))
 	RosterSweep.free_units(_main, [att, foe])
 
 
@@ -256,6 +261,8 @@ func test_r3_online_remote_defender_choices_and_digest() -> void:
 func test_r4_auto_charge_runs_through_core() -> void:
 	var att := _unit(1, "AutoCharger", 5, 0.0, 2, 1)
 	var foe := _unit(2, "Defender", 5, 6.0, 1, 1)
+	var anchor := _unit(1, "Anchor4", 1, -20.0, 1, 1)
+	_start_charge(att)
 	_main.seed_tray_rng(2)
 	var n: int = _main.battle_log.entries().size()
 	await SoloHarness.auto_verb(_main, att, AiDecision.Action.CHARGE, foe)
@@ -264,13 +271,14 @@ func test_r4_auto_charge_runs_through_core() -> void:
 	assert_bool(CoreActivation.resolved_by_core(_main, att)).override_failure_message("R4: Auto charge not marked resolved_by_core").is_true()
 	assert_bool(att.is_activated).is_true()
 	assert_int(text.count("Melee result: ")).override_failure_message(text).is_equal(1)
-	RosterSweep.free_units(_main, [att, foe])
+	RosterSweep.free_units(_main, [att, foe, anchor])
 
 
 ## R5 caster charge (cast then charge): recaptures with paid.pre_melee and runs through core (not refused as cast_this_activation).
 func test_r5_caster_charge_after_cast_uses_core_with_pre_melee() -> void:
 	var att := _unit(1, "SeerCharger", 5, 0.0, 2, 1, {"rules": ["Caster(1)"]})
 	var foe := _unit(2, "Defender", 5, 6.0, 1, 1)
+	var anchor := _unit(1, "Anchor5", 1, -20.0, 1, 1)
 	_start_charge(att)
 	att.casts_current = 1
 	await SoloHarness.cast(_main, att, {"name": "Bolt", "threshold": 1}, [foe])
@@ -284,7 +292,7 @@ func test_r5_caster_charge_after_cast_uses_core_with_pre_melee() -> void:
 	assert_bool(CoreActivation.resolved_by_core(_main, att)).is_true()
 	assert_bool(att.is_activated).is_true()
 	assert_bool(text.contains("cast_this_activation")).override_failure_message("R5: melee must not refuse after cast:\n" + text).is_false()
-	RosterSweep.free_units(_main, [att, foe])
+	RosterSweep.free_units(_main, [att, foe, anchor])
 
 
 ## R9 post_melee drag on the table: winner's legal drag lands, over-allowance is refused & re-asked,
@@ -295,6 +303,7 @@ func test_r9_post_melee_winner_drag_refusal_fallback_and_loser_pullback() -> voi
 	var att := _unit(1, "Winner", 1, 0.0, 6, 3, {"quality": 2})
 	var foe := _unit(2, "Fragile", 1, 6.0, 0, 1, {"defense": 6})
 	var spare := _unit(2, "FarFoe", 1, 20.0, 0, 1)
+	spare.is_activated = true
 	(spare.models[0] as ModelInstance).node.global_position.z = 12.0 * IN2M
 	_start_charge(att)
 	assert_bool(bool(_place_charge(att, foe, 0.0).get("ok", false))).is_true()
@@ -332,6 +341,7 @@ func test_r9_post_melee_winner_drag_refusal_fallback_and_loser_pullback() -> voi
 	var att_b := _unit(1, "WinnerB", 1, 0.0, 6, 3, {"quality": 2})
 	var foe_b := _unit(2, "FragileB", 1, 6.0, 0, 1, {"defense": 6})
 	var spare_b := _unit(2, "FarFoeB", 1, 20.0, 0, 1)
+	spare_b.is_activated = true
 	(spare_b.models[0] as ModelInstance).node.global_position.z = 12.0 * IN2M
 	_start_charge(att_b)
 	assert_bool(bool(_place_charge(att_b, foe_b, 0.0).get("ok", false))).is_true()
@@ -360,6 +370,7 @@ func test_r9_post_melee_winner_drag_refusal_fallback_and_loser_pullback() -> voi
 	CoreActivation.reset_all(_main)
 	var att_c := _unit(1, "LoserCharger", 1, 0.0, 0, 3, {"quality": 2, "defense": 6})
 	var foe_c := _unit(2, "Wall", 1, 6.0, 2, 3, {"quality": 2})
+	foe_c.is_activated = true
 	_start_charge(att_c)
 	assert_bool(bool(_place_charge(att_c, foe_c, 0.0).get("ok", false))).is_true()
 	_main.seed_tray_rng(5)
@@ -427,10 +438,12 @@ func test_r10_lifecycle_cancel_and_single_merged_paid() -> void:
 	# (c) REANIM t[1] paid entry ({start:true, surprise:false}) + cast recapture merges into ONE paid entry (never two -> order_check OK).
 	_main.solo_ai_slots = {2: true}
 	CoreActivation.reset_all(_main)
-	if CoreActivation.get("human_charges") != null:
-		CoreActivation.set("human_charges", 0)
+	var ca: Variant = CoreActivation
+	if ca.get("human_charges") != null:
+		ca.set("human_charges", 0)
 	var att_r := _unit(1, "ReanimCharger", 3, 0.0, 2, 1, {"rules": ["Caster(1)"]})
 	var foe_r := _unit(2, "DefenderR", 3, 6.0, 1, 1)
+	var anchor_r := _unit(1, "AnchorR", 1, -20.0, 1, 1)
 	_start_charge(att_r)
 	# Seed a REANIM-style paid entry at t[1] in the open session, then cast so human_charge must merge pre_melee/dangerous/beats.
 	(CoreActivation._sessions[att_r.unit_id]["transcript"] as Array).insert(1, {"t": "paid", "start": true, "surprise": false})
@@ -444,7 +457,7 @@ func test_r10_lifecycle_cancel_and_single_merged_paid() -> void:
 	assert_int(_human_charges()).override_failure_message("R10c: charge with pre-existing t[1] paid must resolve in core:\n" + text_r).is_equal(1)
 	assert_bool(att_r.is_activated).override_failure_message("R10c: unit must activate cleanly (no double-paid order_check refusal):\n" + text_r).is_true()
 	assert_int(text_r.count("Melee result: ")).is_equal(1)
-	RosterSweep.free_units(_main, [att_r, foe_r])
+	RosterSweep.free_units(_main, [att_r, foe_r, anchor_r])
 
 
 ## R11 MP peer drop mid-choice (FakeNet): remote owner timeout mid-strike-back falls back to automatic + line
@@ -496,8 +509,9 @@ func test_r11_mp_peer_drop_mid_choice_timeout_and_replay() -> void:
 	assert_int(text.count("no answer to the strike-back choice")).override_failure_message("R11a: timeout fallback line missing:\n" + text).is_equal(1)
 	var digests := _net.sent.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "activation_check")
 	assert_int(digests.size()).is_greater_equal(1)
-	var touched: Array = CoreActivation.touched_units(_main, att, foe)
-	assert_str(str((digests.back()["p"] as Dictionary).get("digest", ""))).is_equal(CoreActivation.digest(touched))
+	if not digests.is_empty():
+		var touched: Array = CoreActivation.touched_units(_main, att, foe)
+		assert_str(str((digests.back()["p"] as Dictionary).get("digest", ""))).is_equal(CoreActivation.digest(touched))
 
 	# (b) Rejoin replay: re-sending a choice request replays the stored answer once, opening no second prompt.
 	_net.sent.clear()
