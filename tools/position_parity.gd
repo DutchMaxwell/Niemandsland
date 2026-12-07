@@ -77,12 +77,6 @@ class TableProbe extends SoloController:
 				"out": _trace_points(out)})
 		return out
 
-	func _has_lateral_room(unit: GameUnit, models: Array, positions: Array, reach_in: float) -> bool:
-		var room := super._has_lateral_room(unit, models, positions, reach_in)
-		if room:
-			stages["boxed_escape"] = true
-		return room
-
 	func record_decision(rec: Dictionary) -> void:
 		if str(rec.get("rule", "")).begins_with("Coherency invariant: every reach retry ended torn"):
 			stages["coherency_hold"] = true

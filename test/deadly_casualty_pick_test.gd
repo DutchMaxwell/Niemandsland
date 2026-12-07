@@ -32,7 +32,13 @@ func _unit(pid: int, count: int, tough: Array = []) -> GameUnit:
 
 
 func _deal(u: GameUnit, unsaved: int, x: int) -> int:
-	return SoloController.apply_deadly_wounds(u, unsaved, x, Callable(), Callable())
+	var dealt := 0
+	for _w in range(maxi(0, unsaved)):
+		var pick := SoloController.deadly_pick(u)
+		if pick.is_empty():
+			break
+		dealt += SoloController.apply_deadly_hit((pick["unit"] as GameUnit).models[int(pick["index"])], x, Callable(), Callable())
+	return dealt
 
 
 func test_a_lone_tough_model_takes_the_wound_capped_at_what_it_has() -> void:

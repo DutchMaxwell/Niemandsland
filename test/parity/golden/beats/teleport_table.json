@@ -1,0 +1,533 @@
+{
+ "_note": "Frozen door-off table witness of the Teleport / Ethereal beat (end positions, reposition line, act record), read on the last commit whose table resolved AI beats (one-core-beats DOOR-1). Read by core_beats_delta_teleport_door_test.gd.",
+ "cases": {
+  "Ethereal/0": {
+   "act_line": "{\"activated\":true,\"aircraft\":false,\"alive\":5,\"ambush_arrived_round\":-1,\"attached\":[],\"attached_to\":\"\",\"bands\":{\"advance\":0,\"charge\":6,\"rush\":6},\"casts\":0,\"charge_no_difficult\":false,\"charge_probe_r\":0.016,\"fatigued\":false,\"in_cover\":true,\"kits\":[{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3}],\"ledger\":{\"moved_round\":1,\"teleport\":{\"to\":\"(-0.059012, 0.063193)\",\"used\":true}},\"los\":{\"e2e_p1_Def\":true},\"mods\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"mods_base\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"morale_bonus\":0,\"player\":2,\"positions\":[[-0.058127596974372864,0.0,-0.032727599143981934],[-0.06350000202655792,0.0,0.01269996166229248],[-0.050799980759620667,0.0,0.06095999479293823],[-0.06350000202655792,0.0,0.11430001258850098],[-0.05913080275058746,0.0,0.16073083877563477]],\"prof\":{\"attached_hero_rules\":[],\"caster_value\":0,\"item_grants\":[],\"max_activation_advance_bonus_in\":0.0,\"shooting_range_bonus\":0,\"special_rules\":[\"Ethereal\",\"Tough(3)\"],\"tough\":3},\"radii\":[0.016,0.016,0.016,0.016,0.016],\"shaken\":false,\"wounds\":[3,3,3,3,3]}",
+   "positions": [
+    [
+     -0.0581275969743729,
+     0.0,
+     -0.0327275991439819
+    ],
+    [
+     -0.0635000020265579,
+     0.0,
+     0.0126999616622925
+    ],
+    [
+     -0.0507999807596207,
+     0.0,
+     0.0609599947929382
+    ],
+    [
+     -0.0635000020265579,
+     0.0,
+     0.114300012588501
+    ],
+    [
+     -0.0591308027505875,
+     0.0,
+     0.160730838775635
+    ]
+   ],
+   "tp_lines": [
+    "GENERAL|Att: Ethereal repositions within 6\" — landing centroid (-0.06, 0.06) m"
+   ]
+  },
+  "Ethereal/1": {
+   "act_line": "{\"activated\":true,\"aircraft\":false,\"alive\":5,\"ambush_arrived_round\":-1,\"attached\":[],\"attached_to\":\"\",\"bands\":{\"advance\":0,\"charge\":6,\"rush\":6},\"casts\":0,\"charge_no_difficult\":false,\"charge_probe_r\":0.016,\"fatigued\":false,\"in_cover\":true,\"kits\":[{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3}],\"ledger\":{\"moved_round\":1,\"teleport\":{\"to\":\"(-0.059012, 0.063193)\",\"used\":true}},\"los\":{\"e2e_p1_Def\":true},\"mods\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"mods_base\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"morale_bonus\":0,\"player\":2,\"positions\":[[-0.058127596974372864,0.0,-0.032727599143981934],[-0.06350000202655792,0.0,0.01269996166229248],[-0.050799980759620667,0.0,0.06095999479293823],[-0.06350000202655792,0.0,0.11430001258850098],[-0.05913080275058746,0.0,0.16073083877563477]],\"prof\":{\"attached_hero_rules\":[],\"caster_value\":0,\"item_grants\":[],\"max_activation_advance_bonus_in\":0.0,\"shooting_range_bonus\":0,\"special_rules\":[\"Ethereal\",\"Tough(3)\"],\"tough\":3},\"radii\":[0.016,0.016,0.016,0.016,0.016],\"shaken\":false,\"wounds\":[3,3,3,3,3]}",
+   "positions": [
+    [
+     -0.0581275969743729,
+     0.0,
+     -0.0327275991439819
+    ],
+    [
+     -0.0635000020265579,
+     0.0,
+     0.0126999616622925
+    ],
+    [
+     -0.0507999807596207,
+     0.0,
+     0.0609599947929382
+    ],
+    [
+     -0.0635000020265579,
+     0.0,
+     0.114300012588501
+    ],
+    [
+     -0.0591308027505875,
+     0.0,
+     0.160730838775635
+    ]
+   ],
+   "tp_lines": [
+    "GENERAL|Att: Ethereal repositions within 6\" — landing centroid (-0.06, 0.06) m"
+   ]
+  },
+  "Ethereal/2": {
+   "act_line": "{\"activated\":true,\"aircraft\":false,\"alive\":5,\"ambush_arrived_round\":-1,\"attached\":[],\"attached_to\":\"\",\"bands\":{\"advance\":0,\"charge\":6,\"rush\":6},\"casts\":0,\"charge_no_difficult\":false,\"charge_probe_r\":0.016,\"fatigued\":false,\"in_cover\":true,\"kits\":[{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3}],\"ledger\":{\"moved_round\":1,\"teleport\":{\"to\":\"(-0.059012, 0.063193)\",\"used\":true}},\"los\":{\"e2e_p1_Def\":true},\"mods\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"mods_base\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"morale_bonus\":0,\"player\":2,\"positions\":[[-0.058127596974372864,0.0,-0.032727599143981934],[-0.06350000202655792,0.0,0.01269996166229248],[-0.050799980759620667,0.0,0.06095999479293823],[-0.06350000202655792,0.0,0.11430001258850098],[-0.05913080275058746,0.0,0.16073083877563477]],\"prof\":{\"attached_hero_rules\":[],\"caster_value\":0,\"item_grants\":[],\"max_activation_advance_bonus_in\":0.0,\"shooting_range_bonus\":0,\"special_rules\":[\"Ethereal\",\"Tough(3)\"],\"tough\":3},\"radii\":[0.016,0.016,0.016,0.016,0.016],\"shaken\":false,\"wounds\":[3,3,3,3,3]}",
+   "positions": [
+    [
+     -0.0581275969743729,
+     0.0,
+     -0.0327275991439819
+    ],
+    [
+     -0.0635000020265579,
+     0.0,
+     0.0126999616622925
+    ],
+    [
+     -0.0507999807596207,
+     0.0,
+     0.0609599947929382
+    ],
+    [
+     -0.0635000020265579,
+     0.0,
+     0.114300012588501
+    ],
+    [
+     -0.0591308027505875,
+     0.0,
+     0.160730838775635
+    ]
+   ],
+   "tp_lines": [
+    "GENERAL|Att: Ethereal repositions within 6\" — landing centroid (-0.06, 0.06) m"
+   ]
+  },
+  "Ethereal/3": {
+   "act_line": "{\"activated\":true,\"aircraft\":false,\"alive\":5,\"ambush_arrived_round\":-1,\"attached\":[],\"attached_to\":\"\",\"bands\":{\"advance\":0,\"charge\":6,\"rush\":6},\"casts\":0,\"charge_no_difficult\":false,\"charge_probe_r\":0.016,\"fatigued\":false,\"in_cover\":true,\"kits\":[{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3}],\"ledger\":{\"moved_round\":1,\"teleport\":{\"to\":\"(-0.059012, 0.063193)\",\"used\":true}},\"los\":{\"e2e_p1_Def\":true},\"mods\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"mods_base\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"morale_bonus\":0,\"player\":2,\"positions\":[[-0.058127596974372864,0.0,-0.032727599143981934],[-0.06350000202655792,0.0,0.01269996166229248],[-0.050799980759620667,0.0,0.06095999479293823],[-0.06350000202655792,0.0,0.11430001258850098],[-0.05913080275058746,0.0,0.16073083877563477]],\"prof\":{\"attached_hero_rules\":[],\"caster_value\":0,\"item_grants\":[],\"max_activation_advance_bonus_in\":0.0,\"shooting_range_bonus\":0,\"special_rules\":[\"Ethereal\",\"Tough(3)\"],\"tough\":3},\"radii\":[0.016,0.016,0.016,0.016,0.016],\"shaken\":false,\"wounds\":[3,3,3,3,3]}",
+   "positions": [
+    [
+     -0.0581275969743729,
+     0.0,
+     -0.0327275991439819
+    ],
+    [
+     -0.0635000020265579,
+     0.0,
+     0.0126999616622925
+    ],
+    [
+     -0.0507999807596207,
+     0.0,
+     0.0609599947929382
+    ],
+    [
+     -0.0635000020265579,
+     0.0,
+     0.114300012588501
+    ],
+    [
+     -0.0591308027505875,
+     0.0,
+     0.160730838775635
+    ]
+   ],
+   "tp_lines": [
+    "GENERAL|Att: Ethereal repositions within 6\" — landing centroid (-0.06, 0.06) m"
+   ]
+  },
+  "Ethereal/4": {
+   "act_line": "{\"activated\":true,\"aircraft\":false,\"alive\":5,\"ambush_arrived_round\":-1,\"attached\":[],\"attached_to\":\"\",\"bands\":{\"advance\":0,\"charge\":6,\"rush\":6},\"casts\":0,\"charge_no_difficult\":false,\"charge_probe_r\":0.016,\"fatigued\":false,\"in_cover\":true,\"kits\":[{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3}],\"ledger\":{\"moved_round\":1,\"teleport\":{\"to\":\"(-0.059012, 0.063193)\",\"used\":true}},\"los\":{\"e2e_p1_Def\":true},\"mods\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"mods_base\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"morale_bonus\":0,\"player\":2,\"positions\":[[-0.058127596974372864,0.0,-0.032727599143981934],[-0.06350000202655792,0.0,0.01269996166229248],[-0.050799980759620667,0.0,0.06095999479293823],[-0.06350000202655792,0.0,0.11430001258850098],[-0.05913080275058746,0.0,0.16073083877563477]],\"prof\":{\"attached_hero_rules\":[],\"caster_value\":0,\"item_grants\":[],\"max_activation_advance_bonus_in\":0.0,\"shooting_range_bonus\":0,\"special_rules\":[\"Ethereal\",\"Tough(3)\"],\"tough\":3},\"radii\":[0.016,0.016,0.016,0.016,0.016],\"shaken\":false,\"wounds\":[3,3,3,3,3]}",
+   "positions": [
+    [
+     -0.0581275969743729,
+     0.0,
+     -0.0327275991439819
+    ],
+    [
+     -0.0635000020265579,
+     0.0,
+     0.0126999616622925
+    ],
+    [
+     -0.0507999807596207,
+     0.0,
+     0.0609599947929382
+    ],
+    [
+     -0.0635000020265579,
+     0.0,
+     0.114300012588501
+    ],
+    [
+     -0.0591308027505875,
+     0.0,
+     0.160730838775635
+    ]
+   ],
+   "tp_lines": [
+    "GENERAL|Att: Ethereal repositions within 6\" — landing centroid (-0.06, 0.06) m"
+   ]
+  },
+  "Ethereal/5": {
+   "act_line": "{\"activated\":true,\"aircraft\":false,\"alive\":5,\"ambush_arrived_round\":-1,\"attached\":[],\"attached_to\":\"\",\"bands\":{\"advance\":0,\"charge\":6,\"rush\":6},\"casts\":0,\"charge_no_difficult\":false,\"charge_probe_r\":0.016,\"fatigued\":false,\"in_cover\":true,\"kits\":[{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3}],\"ledger\":{\"moved_round\":1,\"teleport\":{\"to\":\"(-0.059012, 0.063193)\",\"used\":true}},\"los\":{\"e2e_p1_Def\":true},\"mods\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"mods_base\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"morale_bonus\":0,\"player\":2,\"positions\":[[-0.058127596974372864,0.0,-0.032727599143981934],[-0.06350000202655792,0.0,0.01269996166229248],[-0.050799980759620667,0.0,0.06095999479293823],[-0.06350000202655792,0.0,0.11430001258850098],[-0.05913080275058746,0.0,0.16073083877563477]],\"prof\":{\"attached_hero_rules\":[],\"caster_value\":0,\"item_grants\":[],\"max_activation_advance_bonus_in\":0.0,\"shooting_range_bonus\":0,\"special_rules\":[\"Ethereal\",\"Tough(3)\"],\"tough\":3},\"radii\":[0.016,0.016,0.016,0.016,0.016],\"shaken\":false,\"wounds\":[3,3,3,3,3]}",
+   "positions": [
+    [
+     -0.0581275969743729,
+     0.0,
+     -0.0327275991439819
+    ],
+    [
+     -0.0635000020265579,
+     0.0,
+     0.0126999616622925
+    ],
+    [
+     -0.0507999807596207,
+     0.0,
+     0.0609599947929382
+    ],
+    [
+     -0.0635000020265579,
+     0.0,
+     0.114300012588501
+    ],
+    [
+     -0.0591308027505875,
+     0.0,
+     0.160730838775635
+    ]
+   ],
+   "tp_lines": [
+    "GENERAL|Att: Ethereal repositions within 6\" — landing centroid (-0.06, 0.06) m"
+   ]
+  },
+  "Ethereal/6": {
+   "act_line": "{\"activated\":true,\"aircraft\":false,\"alive\":5,\"ambush_arrived_round\":-1,\"attached\":[],\"attached_to\":\"\",\"bands\":{\"advance\":0,\"charge\":6,\"rush\":6},\"casts\":0,\"charge_no_difficult\":false,\"charge_probe_r\":0.016,\"fatigued\":false,\"in_cover\":true,\"kits\":[{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3}],\"ledger\":{\"moved_round\":1,\"teleport\":{\"to\":\"(-0.059012, 0.063193)\",\"used\":true}},\"los\":{\"e2e_p1_Def\":true},\"mods\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"mods_base\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"morale_bonus\":0,\"player\":2,\"positions\":[[-0.058127596974372864,0.0,-0.032727599143981934],[-0.06350000202655792,0.0,0.01269996166229248],[-0.050799980759620667,0.0,0.06095999479293823],[-0.06350000202655792,0.0,0.11430001258850098],[-0.05913080275058746,0.0,0.16073083877563477]],\"prof\":{\"attached_hero_rules\":[],\"caster_value\":0,\"item_grants\":[],\"max_activation_advance_bonus_in\":0.0,\"shooting_range_bonus\":0,\"special_rules\":[\"Ethereal\",\"Tough(3)\"],\"tough\":3},\"radii\":[0.016,0.016,0.016,0.016,0.016],\"shaken\":false,\"wounds\":[3,3,3,3,3]}",
+   "positions": [
+    [
+     -0.0581275969743729,
+     0.0,
+     -0.0327275991439819
+    ],
+    [
+     -0.0635000020265579,
+     0.0,
+     0.0126999616622925
+    ],
+    [
+     -0.0507999807596207,
+     0.0,
+     0.0609599947929382
+    ],
+    [
+     -0.0635000020265579,
+     0.0,
+     0.114300012588501
+    ],
+    [
+     -0.0591308027505875,
+     0.0,
+     0.160730838775635
+    ]
+   ],
+   "tp_lines": [
+    "GENERAL|Att: Ethereal repositions within 6\" — landing centroid (-0.06, 0.06) m"
+   ]
+  },
+  "Ethereal/7": {
+   "act_line": "{\"activated\":true,\"aircraft\":false,\"alive\":5,\"ambush_arrived_round\":-1,\"attached\":[],\"attached_to\":\"\",\"bands\":{\"advance\":0,\"charge\":6,\"rush\":6},\"casts\":0,\"charge_no_difficult\":false,\"charge_probe_r\":0.016,\"fatigued\":false,\"in_cover\":true,\"kits\":[{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3}],\"ledger\":{\"moved_round\":1,\"teleport\":{\"to\":\"(-0.059012, 0.063193)\",\"used\":true}},\"los\":{\"e2e_p1_Def\":true},\"mods\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"mods_base\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"morale_bonus\":0,\"player\":2,\"positions\":[[-0.058127596974372864,0.0,-0.032727599143981934],[-0.06350000202655792,0.0,0.01269996166229248],[-0.050799980759620667,0.0,0.06095999479293823],[-0.06350000202655792,0.0,0.11430001258850098],[-0.05913080275058746,0.0,0.16073083877563477]],\"prof\":{\"attached_hero_rules\":[],\"caster_value\":0,\"item_grants\":[],\"max_activation_advance_bonus_in\":0.0,\"shooting_range_bonus\":0,\"special_rules\":[\"Ethereal\",\"Tough(3)\"],\"tough\":3},\"radii\":[0.016,0.016,0.016,0.016,0.016],\"shaken\":false,\"wounds\":[3,3,3,3,3]}",
+   "positions": [
+    [
+     -0.0581275969743729,
+     0.0,
+     -0.0327275991439819
+    ],
+    [
+     -0.0635000020265579,
+     0.0,
+     0.0126999616622925
+    ],
+    [
+     -0.0507999807596207,
+     0.0,
+     0.0609599947929382
+    ],
+    [
+     -0.0635000020265579,
+     0.0,
+     0.114300012588501
+    ],
+    [
+     -0.0591308027505875,
+     0.0,
+     0.160730838775635
+    ]
+   ],
+   "tp_lines": [
+    "GENERAL|Att: Ethereal repositions within 6\" — landing centroid (-0.06, 0.06) m"
+   ]
+  },
+  "Teleport/0": {
+   "act_line": "{\"activated\":true,\"aircraft\":false,\"alive\":5,\"ambush_arrived_round\":-1,\"attached\":[],\"attached_to\":\"\",\"bands\":{\"advance\":6,\"charge\":12,\"rush\":12},\"casts\":0,\"charge_no_difficult\":false,\"charge_probe_r\":0.016,\"fatigued\":false,\"in_cover\":true,\"kits\":[{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3}],\"ledger\":{\"moved_round\":1,\"teleport\":{\"to\":\"(-0.135212, 0.063193)\",\"used\":true}},\"los\":{\"e2e_p1_Def\":true},\"mods\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"mods_base\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"morale_bonus\":0,\"player\":2,\"positions\":[[-0.13432760536670685,0.0,-0.032727599143981934],[-0.1397000104188919,0.0,0.01269996166229248],[-0.12699998915195465,0.0,0.06095999479293823],[-0.1397000104188919,0.0,0.11430001258850098],[-0.13533081114292145,0.0,0.16073083877563477]],\"prof\":{\"attached_hero_rules\":[],\"caster_value\":0,\"item_grants\":[],\"max_activation_advance_bonus_in\":3.0,\"shooting_range_bonus\":0,\"special_rules\":[\"Teleport\",\"Tough(3)\"],\"tough\":3},\"radii\":[0.016,0.016,0.016,0.016,0.016],\"shaken\":false,\"wounds\":[3,3,3,3,3]}",
+   "positions": [
+    [
+     -0.134327605366707,
+     0.0,
+     -0.0327275991439819
+    ],
+    [
+     -0.139700010418892,
+     0.0,
+     0.0126999616622925
+    ],
+    [
+     -0.126999989151955,
+     0.0,
+     0.0609599947929382
+    ],
+    [
+     -0.139700010418892,
+     0.0,
+     0.114300012588501
+    ],
+    [
+     -0.135330811142921,
+     0.0,
+     0.160730838775635
+    ]
+   ],
+   "tp_lines": [
+    "GENERAL|Att: Teleport repositions within 3\" — landing centroid (-0.14, 0.06) m"
+   ]
+  },
+  "Teleport/1": {
+   "act_line": "{\"activated\":true,\"aircraft\":false,\"alive\":5,\"ambush_arrived_round\":-1,\"attached\":[],\"attached_to\":\"\",\"bands\":{\"advance\":6,\"charge\":12,\"rush\":12},\"casts\":0,\"charge_no_difficult\":false,\"charge_probe_r\":0.016,\"fatigued\":false,\"in_cover\":true,\"kits\":[{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3}],\"ledger\":{\"moved_round\":1,\"teleport\":{\"to\":\"(-0.135212, 0.063193)\",\"used\":true}},\"los\":{\"e2e_p1_Def\":true},\"mods\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"mods_base\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"morale_bonus\":0,\"player\":2,\"positions\":[[-0.13432760536670685,0.0,-0.032727599143981934],[-0.1397000104188919,0.0,0.01269996166229248],[-0.12699998915195465,0.0,0.06095999479293823],[-0.1397000104188919,0.0,0.11430001258850098],[-0.13533081114292145,0.0,0.16073083877563477]],\"prof\":{\"attached_hero_rules\":[],\"caster_value\":0,\"item_grants\":[],\"max_activation_advance_bonus_in\":3.0,\"shooting_range_bonus\":0,\"special_rules\":[\"Teleport\",\"Tough(3)\"],\"tough\":3},\"radii\":[0.016,0.016,0.016,0.016,0.016],\"shaken\":false,\"wounds\":[3,3,3,3,3]}",
+   "positions": [
+    [
+     -0.134327605366707,
+     0.0,
+     -0.0327275991439819
+    ],
+    [
+     -0.139700010418892,
+     0.0,
+     0.0126999616622925
+    ],
+    [
+     -0.126999989151955,
+     0.0,
+     0.0609599947929382
+    ],
+    [
+     -0.139700010418892,
+     0.0,
+     0.114300012588501
+    ],
+    [
+     -0.135330811142921,
+     0.0,
+     0.160730838775635
+    ]
+   ],
+   "tp_lines": [
+    "GENERAL|Att: Teleport repositions within 3\" — landing centroid (-0.14, 0.06) m"
+   ]
+  },
+  "Teleport/2": {
+   "act_line": "{\"activated\":true,\"aircraft\":false,\"alive\":5,\"ambush_arrived_round\":-1,\"attached\":[],\"attached_to\":\"\",\"bands\":{\"advance\":6,\"charge\":12,\"rush\":12},\"casts\":0,\"charge_no_difficult\":false,\"charge_probe_r\":0.016,\"fatigued\":false,\"in_cover\":true,\"kits\":[{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3}],\"ledger\":{\"moved_round\":1,\"teleport\":{\"to\":\"(-0.135212, 0.063193)\",\"used\":true}},\"los\":{\"e2e_p1_Def\":true},\"mods\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"mods_base\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"morale_bonus\":0,\"player\":2,\"positions\":[[-0.13432760536670685,0.0,-0.032727599143981934],[-0.1397000104188919,0.0,0.01269996166229248],[-0.12699998915195465,0.0,0.06095999479293823],[-0.1397000104188919,0.0,0.11430001258850098],[-0.13533081114292145,0.0,0.16073083877563477]],\"prof\":{\"attached_hero_rules\":[],\"caster_value\":0,\"item_grants\":[],\"max_activation_advance_bonus_in\":3.0,\"shooting_range_bonus\":0,\"special_rules\":[\"Teleport\",\"Tough(3)\"],\"tough\":3},\"radii\":[0.016,0.016,0.016,0.016,0.016],\"shaken\":false,\"wounds\":[3,3,3,3,3]}",
+   "positions": [
+    [
+     -0.134327605366707,
+     0.0,
+     -0.0327275991439819
+    ],
+    [
+     -0.139700010418892,
+     0.0,
+     0.0126999616622925
+    ],
+    [
+     -0.126999989151955,
+     0.0,
+     0.0609599947929382
+    ],
+    [
+     -0.139700010418892,
+     0.0,
+     0.114300012588501
+    ],
+    [
+     -0.135330811142921,
+     0.0,
+     0.160730838775635
+    ]
+   ],
+   "tp_lines": [
+    "GENERAL|Att: Teleport repositions within 3\" — landing centroid (-0.14, 0.06) m"
+   ]
+  },
+  "Teleport/3": {
+   "act_line": "{\"activated\":true,\"aircraft\":false,\"alive\":5,\"ambush_arrived_round\":-1,\"attached\":[],\"attached_to\":\"\",\"bands\":{\"advance\":6,\"charge\":12,\"rush\":12},\"casts\":0,\"charge_no_difficult\":false,\"charge_probe_r\":0.016,\"fatigued\":false,\"in_cover\":true,\"kits\":[{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3}],\"ledger\":{\"moved_round\":1,\"teleport\":{\"to\":\"(-0.135212, 0.063193)\",\"used\":true}},\"los\":{\"e2e_p1_Def\":true},\"mods\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"mods_base\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"morale_bonus\":0,\"player\":2,\"positions\":[[-0.13432760536670685,0.0,-0.032727599143981934],[-0.1397000104188919,0.0,0.01269996166229248],[-0.12699998915195465,0.0,0.06095999479293823],[-0.1397000104188919,0.0,0.11430001258850098],[-0.13533081114292145,0.0,0.16073083877563477]],\"prof\":{\"attached_hero_rules\":[],\"caster_value\":0,\"item_grants\":[],\"max_activation_advance_bonus_in\":3.0,\"shooting_range_bonus\":0,\"special_rules\":[\"Teleport\",\"Tough(3)\"],\"tough\":3},\"radii\":[0.016,0.016,0.016,0.016,0.016],\"shaken\":false,\"wounds\":[3,3,3,3,3]}",
+   "positions": [
+    [
+     -0.134327605366707,
+     0.0,
+     -0.0327275991439819
+    ],
+    [
+     -0.139700010418892,
+     0.0,
+     0.0126999616622925
+    ],
+    [
+     -0.126999989151955,
+     0.0,
+     0.0609599947929382
+    ],
+    [
+     -0.139700010418892,
+     0.0,
+     0.114300012588501
+    ],
+    [
+     -0.135330811142921,
+     0.0,
+     0.160730838775635
+    ]
+   ],
+   "tp_lines": [
+    "GENERAL|Att: Teleport repositions within 3\" — landing centroid (-0.14, 0.06) m"
+   ]
+  },
+  "Teleport/4": {
+   "act_line": "{\"activated\":true,\"aircraft\":false,\"alive\":5,\"ambush_arrived_round\":-1,\"attached\":[],\"attached_to\":\"\",\"bands\":{\"advance\":6,\"charge\":12,\"rush\":12},\"casts\":0,\"charge_no_difficult\":false,\"charge_probe_r\":0.016,\"fatigued\":false,\"in_cover\":true,\"kits\":[{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3}],\"ledger\":{\"moved_round\":1,\"teleport\":{\"to\":\"(-0.135212, 0.063193)\",\"used\":true}},\"los\":{\"e2e_p1_Def\":true},\"mods\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"mods_base\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"morale_bonus\":0,\"player\":2,\"positions\":[[-0.13432760536670685,0.0,-0.032727599143981934],[-0.1397000104188919,0.0,0.01269996166229248],[-0.12699998915195465,0.0,0.06095999479293823],[-0.1397000104188919,0.0,0.11430001258850098],[-0.13533081114292145,0.0,0.16073083877563477]],\"prof\":{\"attached_hero_rules\":[],\"caster_value\":0,\"item_grants\":[],\"max_activation_advance_bonus_in\":3.0,\"shooting_range_bonus\":0,\"special_rules\":[\"Teleport\",\"Tough(3)\"],\"tough\":3},\"radii\":[0.016,0.016,0.016,0.016,0.016],\"shaken\":false,\"wounds\":[3,3,3,3,3]}",
+   "positions": [
+    [
+     -0.134327605366707,
+     0.0,
+     -0.0327275991439819
+    ],
+    [
+     -0.139700010418892,
+     0.0,
+     0.0126999616622925
+    ],
+    [
+     -0.126999989151955,
+     0.0,
+     0.0609599947929382
+    ],
+    [
+     -0.139700010418892,
+     0.0,
+     0.114300012588501
+    ],
+    [
+     -0.135330811142921,
+     0.0,
+     0.160730838775635
+    ]
+   ],
+   "tp_lines": [
+    "GENERAL|Att: Teleport repositions within 3\" — landing centroid (-0.14, 0.06) m"
+   ]
+  },
+  "Teleport/5": {
+   "act_line": "{\"activated\":true,\"aircraft\":false,\"alive\":5,\"ambush_arrived_round\":-1,\"attached\":[],\"attached_to\":\"\",\"bands\":{\"advance\":6,\"charge\":12,\"rush\":12},\"casts\":0,\"charge_no_difficult\":false,\"charge_probe_r\":0.016,\"fatigued\":false,\"in_cover\":true,\"kits\":[{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3}],\"ledger\":{\"moved_round\":1,\"teleport\":{\"to\":\"(-0.135212, 0.063193)\",\"used\":true}},\"los\":{\"e2e_p1_Def\":true},\"mods\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"mods_base\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"morale_bonus\":0,\"player\":2,\"positions\":[[-0.13432760536670685,0.0,-0.032727599143981934],[-0.1397000104188919,0.0,0.01269996166229248],[-0.12699998915195465,0.0,0.06095999479293823],[-0.1397000104188919,0.0,0.11430001258850098],[-0.13533081114292145,0.0,0.16073083877563477]],\"prof\":{\"attached_hero_rules\":[],\"caster_value\":0,\"item_grants\":[],\"max_activation_advance_bonus_in\":3.0,\"shooting_range_bonus\":0,\"special_rules\":[\"Teleport\",\"Tough(3)\"],\"tough\":3},\"radii\":[0.016,0.016,0.016,0.016,0.016],\"shaken\":false,\"wounds\":[3,3,3,3,3]}",
+   "positions": [
+    [
+     -0.134327605366707,
+     0.0,
+     -0.0327275991439819
+    ],
+    [
+     -0.139700010418892,
+     0.0,
+     0.0126999616622925
+    ],
+    [
+     -0.126999989151955,
+     0.0,
+     0.0609599947929382
+    ],
+    [
+     -0.139700010418892,
+     0.0,
+     0.114300012588501
+    ],
+    [
+     -0.135330811142921,
+     0.0,
+     0.160730838775635
+    ]
+   ],
+   "tp_lines": [
+    "GENERAL|Att: Teleport repositions within 3\" — landing centroid (-0.14, 0.06) m"
+   ]
+  },
+  "Teleport/6": {
+   "act_line": "{\"activated\":true,\"aircraft\":false,\"alive\":5,\"ambush_arrived_round\":-1,\"attached\":[],\"attached_to\":\"\",\"bands\":{\"advance\":6,\"charge\":12,\"rush\":12},\"casts\":0,\"charge_no_difficult\":false,\"charge_probe_r\":0.016,\"fatigued\":false,\"in_cover\":true,\"kits\":[{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3}],\"ledger\":{\"moved_round\":1,\"teleport\":{\"to\":\"(-0.135212, 0.063193)\",\"used\":true}},\"los\":{\"e2e_p1_Def\":true},\"mods\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"mods_base\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"morale_bonus\":0,\"player\":2,\"positions\":[[-0.13432760536670685,0.0,-0.032727599143981934],[-0.1397000104188919,0.0,0.01269996166229248],[-0.12699998915195465,0.0,0.06095999479293823],[-0.1397000104188919,0.0,0.11430001258850098],[-0.13533081114292145,0.0,0.16073083877563477]],\"prof\":{\"attached_hero_rules\":[],\"caster_value\":0,\"item_grants\":[],\"max_activation_advance_bonus_in\":3.0,\"shooting_range_bonus\":0,\"special_rules\":[\"Teleport\",\"Tough(3)\"],\"tough\":3},\"radii\":[0.016,0.016,0.016,0.016,0.016],\"shaken\":false,\"wounds\":[3,3,3,3,3]}",
+   "positions": [
+    [
+     -0.134327605366707,
+     0.0,
+     -0.0327275991439819
+    ],
+    [
+     -0.139700010418892,
+     0.0,
+     0.0126999616622925
+    ],
+    [
+     -0.126999989151955,
+     0.0,
+     0.0609599947929382
+    ],
+    [
+     -0.139700010418892,
+     0.0,
+     0.114300012588501
+    ],
+    [
+     -0.135330811142921,
+     0.0,
+     0.160730838775635
+    ]
+   ],
+   "tp_lines": [
+    "GENERAL|Att: Teleport repositions within 3\" — landing centroid (-0.14, 0.06) m"
+   ]
+  },
+  "Teleport/7": {
+   "act_line": "{\"activated\":true,\"aircraft\":false,\"alive\":5,\"ambush_arrived_round\":-1,\"attached\":[],\"attached_to\":\"\",\"bands\":{\"advance\":6,\"charge\":12,\"rush\":12},\"casts\":0,\"charge_no_difficult\":false,\"charge_probe_r\":0.016,\"fatigued\":false,\"in_cover\":true,\"kits\":[{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3},{\"equipment\":0,\"weapons\":[],\"wounds_max\":3}],\"ledger\":{\"moved_round\":1,\"teleport\":{\"to\":\"(-0.135212, 0.063193)\",\"used\":true}},\"los\":{\"e2e_p1_Def\":true},\"mods\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"mods_base\":{\"advance\":0.0,\"def\":0,\"hit\":0,\"morale\":0,\"range_in\":0.0,\"rush\":0.0},\"morale_bonus\":0,\"player\":2,\"positions\":[[-0.13432760536670685,0.0,-0.032727599143981934],[-0.1397000104188919,0.0,0.01269996166229248],[-0.12699998915195465,0.0,0.06095999479293823],[-0.1397000104188919,0.0,0.11430001258850098],[-0.13533081114292145,0.0,0.16073083877563477]],\"prof\":{\"attached_hero_rules\":[],\"caster_value\":0,\"item_grants\":[],\"max_activation_advance_bonus_in\":3.0,\"shooting_range_bonus\":0,\"special_rules\":[\"Teleport\",\"Tough(3)\"],\"tough\":3},\"radii\":[0.016,0.016,0.016,0.016,0.016],\"shaken\":false,\"wounds\":[3,3,3,3,3]}",
+   "positions": [
+    [
+     -0.134327605366707,
+     0.0,
+     -0.0327275991439819
+    ],
+    [
+     -0.139700010418892,
+     0.0,
+     0.0126999616622925
+    ],
+    [
+     -0.126999989151955,
+     0.0,
+     0.0609599947929382
+    ],
+    [
+     -0.139700010418892,
+     0.0,
+     0.114300012588501
+    ],
+    [
+     -0.135330811142921,
+     0.0,
+     0.160730838775635
+    ]
+   ],
+   "tp_lines": [
+    "GENERAL|Att: Teleport repositions within 3\" — landing centroid (-0.14, 0.06) m"
+   ]
+  }
+ }
+}

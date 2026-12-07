@@ -37,8 +37,6 @@ const BLOCKERS: Array[Dictionary] = [
 		"file": GRADE, "header": "static func preset_for(",
 		"needles": ["return SoloDifficulty.preset_for_nachtmahr(brain_up) if p == \"nachtmahr\" else p"]},
 	# PLAN H (H-4): the facts the table-remains plan retires.
-	{"name": "the table's Mend/Breath beats run only as the core's fallback (the else branch of the beats guard)", "retire": "P4.D-41 / H-5..H-9", "file": MAIN,
-		"header": "func _solo_activate_one_ai_body(", "needles": ["else:\n\t\tawait _solo_apply_mend(unit)\n\t\tawait _solo_apply_breath_attack(unit)"]},
 	{"name": "hotseat Automatic is ON by default and NML_ONE_CORE_HOTSEAT=0 is the way back", "retire": "P4.D-43c / H-31", "file": ACTIVATION,
 		"header": "static func hotseat_enabled() -> bool:", "needles": ["_hotseat_env = 0 if (raw == \"0\" or raw == \"off\") else 1"]},
 	# The cast series (OpenSpec change one-core-cast): each needle is the BEHAVIOUR its step removes (a call, a default),
@@ -240,6 +238,22 @@ func test_the_core_door_owns_the_volley_outcome_sentence() -> void:
 	for b in BLOCKERS:
 		assert_str(String(b["name"])).override_failure_message("the retired row is still in BLOCKERS").is_not_equal(
 			"the core door shows the table's volley outcome sentence")
+
+
+## one-core-beats DOOR-2a retired the row "the table's Mend/Breath beats run only as the core's fallback (the else branch of the
+## beats guard)": the AI body and the refused-call fallback hold an unresolved beat (OD-B1) and call no table beat.
+## RED: a `_solo_apply_mend(` call back in `_solo_activate_one_ai_body` or `_solo_pay_dangerous`.
+func test_the_ai_body_calls_no_table_beat() -> void:
+	for header in ["func _solo_activate_one_ai_body(", "func _solo_pay_dangerous("]:
+		var body := _span(_source(MAIN), header)
+		assert_str(body).override_failure_message("%s not found" % header).is_not_empty()
+		for call in ["_solo_apply_mend(", "_solo_apply_breath_attack(", "_solo_apply_utility_buffs(", "_solo_apply_storm_attack(",
+				"_solo_apply_strafing(", "_solo_apply_teleport("]:
+			assert_bool(body.contains(call)).override_failure_message("%s calls %s again" % [header, call]).is_false()
+		assert_bool(body.contains("CoreActivation.hold_beats(")).override_failure_message("%s lost the held line" % header).is_true()
+	for b in BLOCKERS:
+		assert_str(String(b["name"])).override_failure_message("the retired row is still in BLOCKERS").is_not_equal(
+			"the table's Mend/Breath beats run only as the core's fallback (the else branch of the beats guard)")
 
 
 ## H-30 (DS-109) retired the row "the human door reads the allow file, not the live slice": `human_path` is `live_path`.
@@ -687,6 +701,46 @@ func test_the_gdscript_search_leaf_evaluator_and_research_arms_are_gone() -> voi
 		assert_str(String(b["retire"])).is_not_equal("one-core-move MV-12")
 
 
+## Uncalled and test-only planner helpers, the legacy solo_field_test harness, and the dead position_parity
+## _has_lateral_room override are gone.
+## RED: restore tools/solo_field_test.gd, the position_parity override, or any of the retired planner helpers.
+func test_uncalled_planner_helpers_and_legacy_field_harness_are_gone() -> void:
+	assert_bool(FileAccess.file_exists("res://tools/solo_field_test.gd")) \
+		.override_failure_message("tools/solo_field_test.gd still exists").is_false()
+	assert_bool(_source("res://tools/position_parity.gd").contains("func _has_lateral_room(")) \
+		.override_failure_message("dead _has_lateral_room override still in tools/position_parity.gd").is_false()
+	var retired_by_file: Dictionary = {
+		"res://scripts/solo/ai_planner.gd": [
+			"static func _tail_cap_for(", "static func imagined_round_end_enabled(",
+			"static func leaf_opener_stamp(", "static func points_knob_stamp("],
+		"res://scripts/solo/battle_sim.gd": [
+			"static func state_from_plain(", "static func _vec3s_of("],
+		"res://scripts/solo/ai_combat_math.gd": [
+			"static func morale_target(", "static func wounds("],
+		"res://scripts/solo/ai_shooting.gd": [
+			"static func total_attacks("],
+		"res://scripts/solo/solo_difficulty.gd": [
+			"static func grade_names("],
+		"res://scripts/solo/ai_archetype.gd": [
+			"static func has_ranged(", "static func classify(",
+			"static func _weapon_strength(", "static func _ap(", "static func _attacks("],
+		"res://scripts/solo/ai_decision.gd": [
+			"static func decide("],
+		CONTROLLER: [
+			"static func bracket_at_or_above(", "static func charge_cap_on(",
+			"static func label_shoot_for(", "static func bearer_scaled_attacks(",
+			"func run_ai_turn(", "func charge_candidate_illegal(",
+			"func _has_lateral_room(", "func _eval_variant_for(",
+			"static func planned_cast_target(", "static func wounds_to_destroy(",
+			"static func _forces_hold_and_shoot(", "static func apply_deadly_wounds(",
+			"static func pace_next(", "static func charge_snap_pick(",
+			"func snap_charge_per_model(", "func arrive_ambush_reserve(",
+			"static func should_prompt_human_ambush("],
+	}
+	for path in retired_by_file:
+		var src := _source(path)
+		for gone_fn in retired_by_file[path]:
+			assert_str(_span(src, gone_fn)).override_failure_message("%s still in %s" % [gone_fn, path]).is_empty()
 ## one-core-deploy 3.2: a unit the table creates mid-game (Reinforcement's copy, Spawn, Split) lands on the rules core's
 ## spots (`_core_arrival_spots` -> `NmlCore.arrive_one`). RED: call the table's lattice search
 ## (`reinforcement_spots(` / `_solo_rule_unit_spots(`) from either placement again.
