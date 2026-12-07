@@ -86,7 +86,7 @@ func test_a_ruin_floor_jump_is_rolled_once(do_skip := not ClassDB.class_exists("
 	var node: Node3D = (att.models[0] as ModelInstance).node
 	node.global_position = Vector3(walk[1].x, top_y, walk[1].y)
 	CoreActivation._env = 1
-	assert_bool(_main.core_activation_start(att)).override_failure_message("no Start").is_true()
+	assert_bool(await _main.core_activation_start(att)).override_failure_message("no Start").is_true()
 	var lines: Array = []
 	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
 	_main.battle_log.entry_added.connect(tap)

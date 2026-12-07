@@ -19,8 +19,10 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   `test/one_core/core_human_beats_door_test.gd`, red on `main` (the Mend die and line twice in the solo, hotseat and
   online-owner seats, also when the hotseat healer's End or shot ends the round). Any later human door through the core
   (a human charge or melee door) calls `_note_resolved` on `done`, or the table beats run twice again.
-- [ ] 2.2 fix(solo): Utility Buff and the Precision Tag at the human activation door, once the core's records land (3.1)
+- [x] 2.2 fix(solo): Utility Buff and the Precision Tag at the human activation door, once the core's records land (3.1)
   and the owner picks the tag (6.1). Depends on 3.1, 6.1. Proof: the buff record and the tag markers once, red on `main`.
+  DOOR-2b: done - no table Utility Buff / Precision Tag at the human activation door; a core-resolved activation has
+  them from the core, any other names its beats for the players ("resolve ... by hand", `held_beats` `human:`).
 - [ ] 2.3 fix(solo): a Cancel of a re-opened activation (un-mark, re-mark, Cancel after a core-resolved End) keeps the
   earlier activation's mark (today `cancel` erases the round mark, so a following End the core does not take runs the
   table Mend again in hotseat); an un-mark and re-mark does not let the core run the activation again.
@@ -64,17 +66,20 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 
 ## 4. ai-refusal
 
-- [ ] 4.1 feat(solo): a beat the core does not resolve is held (AI, one battle-log line) or named for the players to
+- [x] 4.1 feat(solo): a beat the core does not resolve is held (AI, one battle-log line) or named for the players to
   resolve by hand (human); `_solo_pay_dangerous` stops paying table beats. Depends on 3.3 and the open decisions of the
   plan (held line, human Re-Position Artillery and Teleport, Manual rooms).
   AI half done (DOOR-2a): `CoreActivation.hold_beats` (one line, `held_beats` counter) in the AI body, `_solo_pay_dangerous`
   and the pre-3.6 Spotter; proof `core_beats_guard_test.gd`, `core_move_through_test.gd`, frozen door-off witnesses in
   `test/parity/golden/beats/`. The human "resolve by hand" line comes with the human doors (DOOR-2b).
+  DOOR-2b: the human half - `hold_beats` says "<unit>: resolve <rules> by hand (<reason>)" for a player's unit, counted
+  `human:<reason>`.
 
 ## 5. attack-doors
 
-- [ ] 5.1 fix(solo): `solo_begin_targeting` / `solo_begin_auto` leave Utility Buff and the Precision Tag to the core.
+- [x] 5.1 fix(solo): `solo_begin_targeting` / `solo_begin_auto` leave Utility Buff and the Precision Tag to the core.
   Depends on 3.1, 6.1.
+  DOOR-2b: done (`e2e_one_core_lifecycle_rules_test`, `e2e_mp_plain_room_utility_buffs_test`).
 
 ## 6. spot-choice
 
@@ -85,14 +90,20 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 
 - [ ] 7.1 refactor(solo): a human Strafing bearer's strike resolves in the core only; the table arm of
   `_solo_human_strafing` is deleted.
+  DOOR-2b: kept. The human arm of `_solo_apply_strafing` rolls no die: it already names the crossed
+  target once per round and hands the strike to the players as a free roll
+  (`aig_g2_crossing_strike_human_test`). A blanket by-hand line would lose the crossing check and the
+  once-per-round stamp. The arm goes with the DROP, with the crossing detection kept.
 
 ## 8. deny-lift
 
-- [ ] 8.1 fix(slice): the deny group `pre_attack_beat_twice` and the beat-only lifted names leave
+- [x] 8.1 fix(slice): the deny group `pre_attack_beat_twice` and the beat-only lifted names leave
   `assets/solo/core_slice_deny.json`. Depends on 2.2, 3.3, 6.1, 6.2. With it the Reckless Piercing guard of 2.1 becomes
   live: proof includes a human Reckless Piercing bearer whose activation the core resolves rolls once.
   Moved to DOOR-2b: lifting the group while the human attack doors still run the table's Utility Buff / Precision Tag would
   make a human Precision Tag shooter a core unit with the beat resolved twice (table door + core).
+  DOOR-2b: done - the group and the 23 Utility Buff lifted names left the deny file (`core_slice_test`,
+  `deletion_blockers_test`).
 
 ## 9. Deletions
 

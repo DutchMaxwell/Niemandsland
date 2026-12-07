@@ -75,7 +75,7 @@ func test_a_core_fall_lands_at_the_foot_with_its_wounds(do_skip := not ClassDB.c
 		(ms[k] as ModelInstance).node.set_meta("network_id", 901 + k)
 		(ms[k] as ModelInstance).node.set_meta("model_instance", ms[k])
 	CoreActivation._env = 1
-	assert_bool(_main.core_activation_start(att)).override_failure_message("no Start").is_true()
+	assert_bool(await _main.core_activation_start(att)).override_failure_message("no Start").is_true()
 	_main.seed_tray_rng(0)   # seed 0: the jump misses, the fall wounds the model once - it dies (Tough 1)
 	var lines: Array = []
 	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
