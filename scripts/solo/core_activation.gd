@@ -294,7 +294,8 @@ const METERS_TO_INCHES := 39.3701
 ## choice, and a probe nothing reached asks nothing. An empty answer means "no probe", i.e. the automatic pick.
 static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 	var ids: Array = interference_probes(transcript) + surprise_alloc_probes(main, unit, transcript) \
-		+ cast_wound_probes(main, transcript) + reanimation_probes(main, unit, transcript)
+		+ cast_wound_probes(main, transcript) + effect_wound_probes(main, unit, transcript) \
+		+ reanimation_probes(main, unit, transcript)
 	if not any_choice_enabled():
 		return ids
 	for i in range(transcript.size() - 1, -1, -1):
@@ -436,6 +437,19 @@ static func cast_wound_probes(main, transcript: Array) -> Array:
 	return ids
 
 
+## one-core-effects: probe `wound_alloc:effect:<unit>:0` for human-owned effect transcripts (`[{"t": "begin"}, {"t": "effect"}]`).
+static func effect_wound_probes(main, unit: GameUnit, transcript: Array) -> Array:
+	if not choice_enabled("wound_alloc") or unit == null or main._solo_is_ai_unit(unit):
+		return []
+	if transcript.size() < 2 or str((transcript[1] as Dictionary).get("t", "")) != "effect":
+		return []
+	var id := "wound_alloc:effect:%s:0" % unit.unit_id
+	for e in transcript:
+		if str((e as Dictionary).get("t", "")) == "choice" and str((e as Dictionary).get("id", "")) == id:
+			return []
+	return [id]
+
+
 ## one-core-reanimation: whether `unit` or any attached hero carries Reanimation / Reanimation Aura on a mapped faction.
 static func _carries_reanimation_chain(unit: GameUnit) -> bool:
 	if unit == null:
@@ -470,6 +484,75 @@ static func reanimation_probes(main, unit: GameUnit, transcript: Array) -> Array
 		if str((e as Dictionary).get("t", "")) == "choice" and str((e as Dictionary).get("id", "")) == id:
 			return []
 	return [id]
+
+
+## one-core-effects: resolve standalone effect hits (e.g. secret Trap D6+1 hits) through `NmlCore.step_effect_hits`.
+## Throws dice on the table tray (host tray for effect hit count, owning player for saves/regeneration), asks the
+## human owner for `wound_alloc:effect:<unit>:0` via `_owner_choice` (local or remote peer with drop fallback),
+## lands all casualties via `land_step`, and releases every core handle.
+static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
+	if victim == null or main.opr_army_manager == null or main.solo_controller == null:
+		return 0
+	var h := capture(main)
+	if h == 0:
+		push_error("CoreActivation.run_effect_hits: capture failed for %s" % victim.get_name())
+		return 0
+	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
+	var ai: bool = main._solo_is_ai_unit(victim)
+	var name := str(opts.get("name", "Trap"))
+	var args := opts.duplicate()
+	args["rules_epoch"] = AiActRecorder.rules_epoch
+	args["human_owner"] = not effect_wound_probes(main, victim, [{"t": "begin"}, {"t": "effect"}]).is_empty()
+	var supplied: Array = []
+	var choice := ""
+	var printed := 0
+	var start_models := _start_models(main)
+	var landed := {}
+	var wounds_landed := 0
+	var label: String = "AI (%s)" % victim.get_name() if ai else main._roller_label(victim)
+	for _step in 16:
+		var r: Dictionary = core.step_effect_hits(h, victim.unit_id, args, supplied, choice)
+		var lines: Array = r.get("lines", [])
+		for i in range(printed, lines.size()):
+			var ln: Dictionary = lines[i]
+			main._log_rule_event(int(ln.get("category", BattleLog.Category.COMBAT)), str(ln.get("text", "")),
+				ai, str(ln.get("detail", "")))
+		printed = maxi(printed, lines.size())
+		await land_step(main, victim, r.get("landings", []), start_models, landed)
+		var step := str(r.get("step", ""))
+		if step == "need_roll":
+			var kind := str(r.get("kind", ""))
+			var count := int(r.get("faces", 0))
+			var target := int(r.get("target", 1))
+			var faces: Array = []
+			if kind == "effect_hits":
+				faces = await main._solo_tray_roll(count, target, label, "attack", "%s: D6+1 hits on %s" % [name, victim.get_name()])
+			else:
+				var purpose := ("Defense save vs %s" if kind == "defense" else "Regeneration vs %s") % name
+				faces = await main._owner_roll(victim, count, target, kind, purpose, {"label": label, "what": purpose})
+			if faces.is_empty():
+				main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s roll cancelled — no wounds landed" % [name, victim.get_name()], ai)
+				break
+			supplied.append(faces)
+			continue
+		if step == "need_choice":
+			var id := str(r.get("id", ""))
+			var options: Array = r.get("options", [])
+			var opt: String = await main._owner_choice(victim, id, options, choice_purpose(id), int(r.get("wounds", 0)))
+			choice = opt if answer_fits(id, options, opt) else "auto"
+			continue
+		if step == "done":
+			if bool(r.get("spent_regen_grant", false)):
+				main._solo_mark_regen_grant_used(victim)
+				main._solo_mirror_spell_state()
+			wounds_landed = int(r.get("wounds_landed", 0))
+			if int(r.get("handle", 0)) != 0:
+				core.release(int(r["handle"]))
+			break
+		push_error("CoreActivation.run_effect_hits: %s refused %s" % [victim.get_name(), r])
+		break
+	core.release(h)
+	return wounds_landed
 
 
 ## Whether `unit` carries a Takedown shooting profile — the core's `ShootProfile.takedown` is stamped from
