@@ -3921,6 +3921,24 @@ pub fn recycle_destroyed(st: &mut crate::state::State, side: i64, round_no: i64)
     out
 }
 
+/// D8a mission reserves (Attack & Defend): a held unit arrives this round when the round has reached
+/// `from_round` and its die (`faces`, one per held unit in held order) shows `arrive_on` or more.
+pub fn mission_arrivals(faces: &[i64], round_no: i64, from_round: i64, arrive_on: i64) -> Vec<bool> {
+    faces.iter().map(|&d| round_no >= from_round && d >= arrive_on).collect()
+}
+
+/// D11a (Last Stand, R8a): at a round start (from `from_round` on, recycle missions only) a side with
+/// held mission reserves and no unit standing on the table loses those reserves.
+pub fn mission_reserves_lost(recycle: bool, round_no: i64, from_round: i64, on_table: usize, held: usize) -> bool {
+    recycle && round_no >= from_round && on_table == 0 && held > 0
+}
+
+/// D11a: a covered side's unit destroyed for the FIRST time returns to reserve as one full-strength copy;
+/// a copy (`recycled`), a unit still held in reserve and a unit whose copy exists already do not.
+pub fn mission_recycle_due(recycle: bool, covered: bool, recycled: bool, held: bool, copy_made: bool) -> bool {
+    recycle && covered && !recycled && !held && !copy_made
+}
+
 /// Puts a parked unit back on the table at `spot`, in the round `round_no`.
 /// The STATICS ride in explicitly since the S5 template seam (SPAWN_DESIGN
 /// _2026-09-08 §3.3): the caller owns which profile's shape the unit comes

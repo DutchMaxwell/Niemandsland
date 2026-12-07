@@ -4,12 +4,12 @@ extends GdUnitTestSuite
 ##
 ## 1) Utility Buff family (Courage Buff, Defense Buff, Precision Debuff, Speed Debuff):
 ##    With the beats guard live (`CoreActivation._env = 1`), the AI body skips `_solo_apply_utility_buffs`
-##    (`table_beats == 0`); the core resolves the beat and returns the standing record in `delta.beat_buffs_left`,
+##    (`held_beats == 0`); the core resolves the beat and returns the standing record in `delta.beat_buffs_left`,
 ##    which `_land_beat_buffs` lands through the shared `_solo_utility_record` writer. The landed record signature
 ##    (`CoreActivation.rec_sig`) equals the door-off table beat's on the same seed.
 ## 2) Teleport & Ethereal across 8 seeds:
 ##    With the beats guard live (`CoreActivation._env = 1`), the AI body plans `report["teleport_to"]` and skips
-##    `_solo_apply_teleport` (`table_beats == 0`); `ai_transcript` sends `intent["teleport"]`; the core moves the
+##    `_solo_apply_teleport` (`held_beats == 0`); `ai_transcript` sends `intent["teleport"]`; the core moves the
 ##    chain rigidly by the centroid delta, emits the rule line, and `land_delta` stamps `teleport_used_this_activation` /
 ##    `teleport_activation` / `teleport_to` with the shared writer. End positions match the door-off table run within 0.01",
 ##    the reposition line matches exactly, and the post-activation `AiActRecorder` act line is byte-equal.
@@ -67,8 +67,8 @@ func after_test() -> void:
 	_runner = null
 
 
-func _table_beats() -> int:
-	return int((CoreActivation.legacy.get("table_beats", {}) as Dictionary).get("_all", 0))
+func _held_beats() -> int:
+	return int((CoreActivation.legacy.get("held_beats", {}) as Dictionary).get("_all", 0))
 
 
 func _unit_sigs(gu: GameUnit) -> Array:
@@ -95,12 +95,12 @@ func _run_utility(rule: String, sys: String, faction: String, foe_models: int, s
 	_main.seed_tray_rng(seed_n)
 	var runs_before := CoreActivation.ai_runs
 	var refusals_before := CoreActivation.ai_refusals
-	var tb_before := _table_beats()
+	var tb_before := _held_beats()
 	await SoloHarness.activate_one_ai(_main)
 	var out := {
 		"ran": CoreActivation.ai_runs - runs_before,
 		"refusals": CoreActivation.ai_refusals - refusals_before,
-		"table_beats": _table_beats() - tb_before,
+		"held_beats": _held_beats() - tb_before,
 		"sigs": {"Att": _unit_sigs(att), "Friend": _unit_sigs(fr), "Def": _unit_sigs(foe)},
 		"def_has_slow": foe.has_special_rule("Slow"),
 	}
@@ -110,6 +110,21 @@ func _run_utility(rule: String, sys: String, faction: String, foe_models: int, s
 	CoreActivation._env = 1
 	await _main.get_tree().process_frame
 	return out
+
+
+## The record the table's beat placed, per rule: a FROZEN witness read from the door-off table on DOOR-1 (#4302, 07.12., 4 seeds,
+## seed-independent). DOOR-2a: the door-off table no longer resolves a beat (OD-B1: held, one line, `held_beats`), so the table is
+## no oracle any more.
+# Snapshot pin: read from the table on the last commit that resolved beats (docs/adr/0005-snapshot-pins.md).
+const WANT_RECORD := {"Courage Buff": {"morale_mod": 1}, "Defense Buff": {"def_mod": 1}, "Precision Debuff": {"hit_mod": -1},
+	"Speed Debuff": {"grants_rule": "Slow"}}
+
+
+func _want_sig(rule: String) -> String:
+	var rec := {"advance_in": 0, "beneficiary": "", "casting_mod": 0, "def_mod": 0, "duration": "once", "grants_rule": "", "hit_mod": 0,
+		"morale_mod": 0, "range_in": 0, "rush_in": 0, "scope": "", "spell": rule}
+	rec.merge(WANT_RECORD[rule], true)
+	return JSON.stringify(rec, "", true)
 
 
 func test_beat_buffs_left_lands_table_identical_records_for_utility_buff_family() -> void:
@@ -124,15 +139,13 @@ func test_beat_buffs_left_lands_table_identical_records_for_utility_buff_family(
 			var core_run := await _run_utility(rule, sys, faction, foe_models, s, true)
 			var tag := "%s seed %d" % [rule, s]
 			assert_int(int(table_run["ran"])).override_failure_message("%s: door-off run must stay on table" % tag).is_equal(0)
-			assert_int(int(table_run["table_beats"])).override_failure_message("%s: door-off run must count table_beats" % tag).is_equal(1)
+			assert_int(int(table_run["held_beats"])).override_failure_message("%s: door-off run must hold the beat" % tag).is_equal(1)
+			assert_array((table_run["sigs"] as Dictionary)[holder]).override_failure_message("%s: the table placed a record" % tag).is_empty()
 			assert_int(int(core_run["ran"])).override_failure_message("%s: core did not run" % tag).is_equal(1)
 			assert_int(int(core_run["refusals"])).override_failure_message("%s: core refused" % tag).is_equal(0)
-			assert_int(int(core_run["table_beats"])).override_failure_message("%s: door-on run must not run table beats" % tag).is_equal(0)
-			var want_sigs: Array = (table_run["sigs"] as Dictionary)[holder]
+			assert_int(int(core_run["held_beats"])).override_failure_message("%s: door-on run must not hold beats" % tag).is_equal(0)
 			var got_sigs: Array = (core_run["sigs"] as Dictionary)[holder]
-			assert_int(want_sigs.size()).override_failure_message("%s: table mode must place exactly 1 record, got %s" % [tag, want_sigs]).is_equal(1)
-			assert_int(got_sigs.size()).override_failure_message("%s: core mode must land 1 record on %s, got %s" % [tag, holder, got_sigs]).is_equal(1)
-			assert_array(got_sigs).override_failure_message("%s: landed record sig differs from table beat" % tag).is_equal(want_sigs)
+			assert_array(got_sigs).override_failure_message("%s: landed record sig differs from the frozen table witness" % tag).is_equal([_want_sig(rule)])
 			if rule == "Speed Debuff":
 				assert_bool(bool(core_run["def_has_slow"])).override_failure_message("%s: Speed Debuff must grant Slow on Def" % tag).is_true()
 
@@ -204,17 +217,24 @@ func _run_teleport(rule: String, sys: String, faction: String, seed_n: int, core
 	return out
 
 
+## The door-off table's Teleport / Ethereal outcome, FROZEN (test/parity/golden/beats/teleport_table.json, read on DOOR-1 #4302):
+## since DOOR-2a the door-off table holds the beat (OD-B1) and is no oracle any more.
+func _frozen_teleport(rule: String, s: int) -> Dictionary:
+	var all: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://test/parity/golden/beats/teleport_table.json"))
+	var c: Dictionary = all["cases"]["%s/%d" % [rule, s]]
+	return {"positions": (c["positions"] as Array).map(func(v: Array) -> Vector3: return Vector3(v[0], v[1], v[2])),
+		"tp_lines": c["tp_lines"], "act_line": c["act_line"]}
+
+
 func test_teleport_and_ethereal_through_core_intent_match_table_positions_line_and_act_record() -> void:
 	for row in TELEPORT_CASES:
 		var rule := str(row[0])
 		var sys := str(row[1])
 		var faction := str(row[2])
 		for s in TP_SEEDS:
-			var table_run := await _run_teleport(rule, sys, faction, s, false)
 			var core_run := await _run_teleport(rule, sys, faction, s, true)
 			var tag := "%s seed %d" % [rule, s]
-			assert_bool(bool(table_run["used"])).override_failure_message("%s: table fixture did not trigger %s" % [tag, rule]).is_true()
-			assert_int(int(table_run["activation"])).override_failure_message("%s: table teleport_activation mismatch" % tag).is_equal(int(table_run["expected_serial"]))
+			var table_run: Dictionary = _frozen_teleport(rule, s)
 			assert_int(int(core_run["ran"])).override_failure_message("%s: core did not run" % tag).is_equal(1)
 			assert_int(int(core_run["refusals"])).override_failure_message("%s: core refused" % tag).is_equal(0)
 			assert_bool(bool(core_run["used"])).override_failure_message("%s: core landing did not stamp teleport_used_this_activation" % tag).is_true()

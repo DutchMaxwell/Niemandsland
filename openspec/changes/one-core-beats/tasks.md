@@ -56,17 +56,20 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   gap). The burst's wounds ride a step landing (before, the table never landed them on the human End path). A charge keeps
   the table burst until 3.5 hands the charge door the same `paid`, and a casting bearer stays off the cast door until 3.5.
   A human target's owner places the burst's wounds through the core (`wound_alloc:<bearer>:<target>:surprise`, D-PAR1).
-- [ ] 3.5 feat(solo): the AI door takes every Rush (done: `CoreActivation.takes_action`, Rush blocker row flipped, proof
+- [x] 3.5 feat(solo): the AI door takes every Rush (done: `CoreActivation.takes_action`, Rush blocker row flipped, proof
   in `core_beats_guard_test.gd` and `core_dangerous_test.gd`) and a casting activation with a beat bearer is taken (done:
   `CAST_BEAT_PRIMITIVES` / `cast_chain_clear` / `beat_primitive` deleted, proof in `cast_door_test.gd` and
-  `core_surprise_door_test.gd`); the charge half stays paid-by-table in `run_ai_charge` (#4294 recapture + `paid.beats`)
-  until table beats are retired in 4.1 / 9.1.
+  `core_surprise_door_test.gd`); the charge half (DOOR-2a): a charge the core takes (`takes_ai_charge`, `charge_door`) leaves
+  its Surprise burst and beats to `run_ai_charge` (sent unpaid), proof in `core_surprise_door_test.gd`.
 
 ## 4. ai-refusal
 
 - [ ] 4.1 feat(solo): a beat the core does not resolve is held (AI, one battle-log line) or named for the players to
   resolve by hand (human); `_solo_pay_dangerous` stops paying table beats. Depends on 3.3 and the open decisions of the
   plan (held line, human Re-Position Artillery and Teleport, Manual rooms).
+  AI half done (DOOR-2a): `CoreActivation.hold_beats` (one line, `held_beats` counter) in the AI body, `_solo_pay_dangerous`
+  and the pre-3.6 Spotter; proof `core_beats_guard_test.gd`, `core_move_through_test.gd`, frozen door-off witnesses in
+  `test/parity/golden/beats/`. The human "resolve by hand" line comes with the human doors (DOOR-2b).
 
 ## 5. attack-doors
 
@@ -88,6 +91,8 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 - [ ] 8.1 fix(slice): the deny group `pre_attack_beat_twice` and the beat-only lifted names leave
   `assets/solo/core_slice_deny.json`. Depends on 2.2, 3.3, 6.1, 6.2. With it the Reckless Piercing guard of 2.1 becomes
   live: proof includes a human Reckless Piercing bearer whose activation the core resolves rolls once.
+  Moved to DOOR-2b: lifting the group while the human attack doors still run the table's Utility Buff / Precision Tag would
+  make a human Precision Tag shooter a core unit with the beat resolved twice (table door + core).
 
 ## 9. Deletions
 
