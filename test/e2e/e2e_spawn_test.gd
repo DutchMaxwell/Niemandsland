@@ -2,6 +2,7 @@ extends GdUnitTestSuite
 
 const Boot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
+const ArrivalFacade := preload("res://test/support/arrival_facade.gd")
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _roots: Array
@@ -117,7 +118,7 @@ func test_a_full_spawn_circle_places_nothing_and_says_so() -> void:
 	var block: GameUnit = _main.opr_army_manager.create_runtime_unit({"opr_unit": _wall_profile(wall.size()),
 		"faction_folder": "alien_hives"}, 1, wall, "fixture")
 	assert_object(block).is_not_null()
-	await _main._solo_try_reanimation(carrier)
+	await ArrivalFacade.try_reanimation(_main, carrier)
 	assert_array(_spawned()).override_failure_message("a spawn landed outside its 6\" circle").is_empty()
 	var text := ""
 	for entry in _main.battle_log.entries():

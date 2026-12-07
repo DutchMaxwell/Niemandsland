@@ -21,6 +21,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
+const ArrivalFacade := preload("res://test/support/arrival_facade.gd")
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -491,7 +492,7 @@ func test_a_pocket_too_small_for_the_whole_copy_takes_what_fits() -> void:
 	_reg(E2EBoot.make_unit(_main, 1, "OwnWall", wall))
 	var radii: Array = []
 	for i in 4:
-		radii.append(_main._reinforcement_model_radius(u, i))
-	var spots: Array = await _main._reinforcement_pick_spots(u, radii, true)
+		radii.append(ArrivalFacade.reinforcement_model_radius(_main, u, i))
+	var spots: Array = await ArrivalFacade.reinforcement_pick_spots(_main, u, radii, true)
 	assert_int(spots.size()).override_failure_message("the pocket fits at least one model").is_greater(0)
 	assert_int(spots.size()).override_failure_message("the pocket cannot hold the whole copy").is_less(4)

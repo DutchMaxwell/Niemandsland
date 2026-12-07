@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
+const ArrivalFacade := preload("res://test/support/arrival_facade.gd")
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -66,12 +67,12 @@ func test_the_reinforcement_copy_lands_on_the_cores_edge_strip_spot() -> void:
 	var u := _unit(2, "Clan Rats", 3, Vector3(0.0, 0.0, 0.0))
 	_unit(1, "Wall", 2, Vector3(0.0, 0.0, 0.55))
 	var radii: Array = [0.0125, 0.0125, 0.0125]
-	var trect: Rect2 = _main._table_rect()
-	var prefer: Vector3 = _main._reinforcement_prefer_point(u, trect)
+	var trect: Rect2 = ArrivalFacade.table_rect(_main)
+	var prefer: Vector3 = ArrivalFacade.reinforcement_prefer_point(_main, u, trect)
 	var want := _core_positions({"zone": trect, "zone_kind": "edge_strip", "band_m": SoloController.reinforcement_edge_m(u),
-		"objectives": [Vector2(prefer.x, prefer.z)], "flying": false, "system": "gf"}, 3, 0.0125, _main._reinforcement_blockers(u))
+		"objectives": [Vector2(prefer.x, prefer.z)], "flying": false, "system": "gf"}, 3, 0.0125, ArrivalFacade.reinforcement_blockers(_main, u))
 	assert_int(want.size()).override_failure_message("NmlCore.arrive_one placed nothing").is_equal(3)
-	var got: Array = await _main._reinforcement_pick_spots(u, radii, true)
+	var got: Array = await ArrivalFacade.reinforcement_pick_spots(_main, u, radii, true)
 	assert_array(got).override_failure_message("the copy must land on the core's spots %s, got %s" % [want, got]).is_equal(want)
 
 
@@ -80,13 +81,13 @@ func test_a_spawned_unit_lands_on_the_cores_circle_spot() -> void:
 	var anchor := carrier.models[0] as ModelInstance
 	var centre := anchor.node.global_position
 	var reach_m: float = 6.0 * INCH + SoloController.model_base_radius_m(anchor)
-	var want := _core_positions({"zone": _main._table_rect(), "zone_kind": "circle", "center": Vector2(centre.x, centre.z),
+	var want := _core_positions({"zone": ArrivalFacade.table_rect(_main), "zone_kind": "circle", "center": Vector2(centre.x, centre.z),
 		"radius_m": reach_m, "objectives": [Vector2(centre.x, centre.z)], "flying": false, "system": "gf"}, 3, 0.0125,
-		_main._reinforcement_blockers(null))
+		ArrivalFacade.reinforcement_blockers(_main, null))
 	assert_int(want.size()).is_equal(3)
-	var got: Array = _main._core_arrival_spots({"zone": _main._table_rect(), "zone_kind": "circle",
+	var got: Array = ArrivalFacade.core_arrival_spots(_main, {"zone": ArrivalFacade.table_rect(_main), "zone_kind": "circle",
 		"center": Vector2(centre.x, centre.z), "radius_m": reach_m, "objectives": [Vector2(centre.x, centre.z)],
-		"flying": false, "system": "gf"}, 3, 0.0125, _main._reinforcement_blockers(null))
+		"flying": false, "system": "gf"}, 3, 0.0125, ArrivalFacade.reinforcement_blockers(_main, null))
 	assert_array(got).is_equal(want)
 	for p: Vector3 in got:
 		assert_float(Vector2(p.x, p.z).distance_to(Vector2(centre.x, centre.z))).is_less_equal(reach_m)
