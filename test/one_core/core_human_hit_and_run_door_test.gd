@@ -57,7 +57,7 @@ func _shoot(s: int) -> Dictionary:
 	var lines: Array = []
 	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
 	_main.battle_log.entry_added.connect(tap)
-	assert_bool(_main.core_activation_start(att)).override_failure_message("seed %d: no Start" % s).is_true()
+	assert_bool(await _main.core_activation_start(att)).override_failure_message("seed %d: no Start" % s).is_true()
 	_main.seed_tray_rng(s)
 	await _main._run_human_attack(att, foe, false)
 	_main.battle_log.entry_added.disconnect(tap)
