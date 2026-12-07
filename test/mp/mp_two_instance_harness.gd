@@ -379,10 +379,10 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 				_main.call("_solo_secret_trap_hits", tu)
 	elif action == "clear_wound_prompt":
 		ok = true
-		_main._solo_model_pick = {}
+		_main.set("_solo_model_pick", {})
 		SoloHarness.instant(_main)
 		if _saved_choice_timeout > 0.0:
-			_main._owner_roll_timeout_s = _saved_choice_timeout
+			_main.set("_owner_roll_timeout_s", _saved_choice_timeout)
 			_saved_choice_timeout = 0.0
 	elif action == "one_core_shoot":
 		ok = _require_role("host", action) and await _one_core_shoot(_unit(str(payload.get("unit", ""))), _unit(str(payload.get("target", ""))))
@@ -853,8 +853,8 @@ func _setup_trap_alloc(uid: String, net_id: int, pos: Vector3, timeout_s := 0.0)
 	if _role == "host":
 		_seed_tray_faces([1])
 		if timeout_s > 0.0:
-			_saved_choice_timeout = float(_main._owner_roll_timeout_s)
-			_main._owner_roll_timeout_s = timeout_s
+			_saved_choice_timeout = float(_main.get("_owner_roll_timeout_s"))
+			_main.set("_owner_roll_timeout_s", timeout_s)
 	else:
 		_seed_tray_faces([1, 6])
 		SoloHarness.instant(_main)
