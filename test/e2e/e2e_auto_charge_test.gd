@@ -79,7 +79,8 @@ func _log_text() -> String:
 	return text
 
 
-func test_a_legal_charge_reaches_contact_fights_and_books_the_ai_reply(timeout := 60000) -> void:
+## The suite pins the rules core OFF: the Auto charge still moves into reach, the melee itself is held (no table melee).
+func test_a_legal_charge_reaches_contact_and_the_switched_off_core_holds_the_melee(timeout := 60000) -> void:
 	var attacker := _armed(1, "Chargers", Vector3.ZERO)
 	var enemy := _armed(2, "Foe", Vector3(8.0 * INCH, 0, 0))
 	var attacker_start: Vector3 = attacker.models[0].node.global_position
@@ -100,24 +101,13 @@ func test_a_legal_charge_reaches_contact_fights_and_books_the_ai_reply(timeout :
 	assert_float(end_gap) \
 		.override_failure_message("the charger ended no closer to the target's recorded position") \
 		.is_less(start_gap)
-	var gap: float = _main.solo_controller.nearest_melee_gap_in(attacker, enemy)
-	# Consolidation (GF v3.5.1 p.9) steps the charger back exactly 1" when neither side is destroyed,
-	# so the FINAL gap settles at MELEE_ENGAGE_IN itself (a hair of float rounding included) — OR one
-	# side didn't survive the exchange at all (nearest_melee_gap_in reads INF with no models left),
-	# which is just as valid a "the charge reached and fought" outcome as a draw.
-	assert_bool(gap <= SoloController.MELEE_ENGAGE_IN + 0.001 or is_inf(gap)) \
-		.override_failure_message("gap %.3f\" is neither a settled melee distance nor a wipe (inf)" % gap) \
-		.is_true()
 	var text := _log_text()
 	assert_str(text).contains("Auto:")
-	assert_str(text).contains("charges")
 	assert_str(text) \
-		.override_failure_message("no melee line after the charge (log: %s)" % text.strip_edges()) \
-		.contains("into melee")
-	assert_bool(attacker.is_activated).is_true()
-	assert_int(_main._solo_pending_replies) \
-		.override_failure_message("the AI's answering activation was never booked/resolved") \
-		.is_equal(0)
+		.override_failure_message("no by-hand line after the charge (log: %s)" % text.strip_edges()) \
+		.contains("Chargers: resolve this melee by hand (the rules core is switched off)")
+	assert_bool(text.contains("Melee result")).override_failure_message("a table melee resolved the charge").is_false()
+	assert_bool(attacker.is_activated).override_failure_message("a held charge must not complete the activation").is_false()
 
 
 func test_a_charge_out_of_band_is_refused_and_moves_nothing() -> void:
