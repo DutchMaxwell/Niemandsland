@@ -532,7 +532,9 @@ func test_deny_mode_takes_the_growth_markers_family() -> void:
 ## Reckless Piercing, a Utility Buff once-record). Each case is [system, faction folder, rule]; the faction folder is the map
 ## that gives the rule its primitive. Piercing Tag stays taken (LD-6, measured equal through the door). RED: take the group
 ## out of assets/solo/core_slice_deny.json -> every case below is taken instead of refused.
-func test_deny_mode_refuses_the_pre_attack_beat_bearers() -> void:
+## one-core-beats DOOR-2b (8.1): no table beat runs beside the core at any seat, so the `pre_attack_beat_twice` group left the deny
+## file: the former beat bearers are taken, as shooters and as targets. RED: the group back in assets/solo/core_slice_deny.json.
+func test_deny_mode_takes_the_former_pre_attack_beat_bearers() -> void:
 	OS.set_environment("NML_CORE_SLICE", "deny")
 	CoreSlice.reset_cache()
 	var cases := [
@@ -543,11 +545,11 @@ func test_deny_mode_refuses_the_pre_attack_beat_bearers() -> void:
 		bearer.unit_properties["game_system"] = c[0]
 		bearer.unit_properties["faction_folder"] = c[1]
 		assert_array(CoreSlice.refusals(bearer)).override_failure_message(
-			"%s (%s/%s) must stay on the table in deny mode" % [c[2], c[0], c[1]]).is_equal(["unit_rule:" + c[2]])
+			"%s (%s/%s) is refused again in deny mode" % [c[2], c[0], c[1]]).is_empty()
 		# H-9a: the beat is the bearer's own act, so a bearer SHOT AT is taken (the group's side is the shooter; probe ds/h_probe_beat_targets.md).
 		assert_array(CoreSlice.refusals(bearer, true)).override_failure_message(
 			"%s (%s/%s) as a target does not act in the volley" % [c[2], c[0], c[1]]).is_empty()
-	# H-9b: the Utility Buff names probed equal through real activations leave the group by name (`lifted_names`); the rest of the family stays refused.
+	# H-9b: the Utility Buff names once lifted by name (`lifted_names`) stay taken.
 	for lifted in [["gf", "eternal_dynasty", "Casting Buff"], ["gf", "blessed_sisters", "Courage Buff"], ["gf", "dwarf_guilds", "Speed Debuff"],
 			["gf", "blessed_sisters", "Precision Fighter Buff"], ["gf", "robot_legions", "Unstoppable when Shooting Aura"],
 			["gf", "dark_elf_raiders", "Regeneration Buff"], ["gf", "alien_hives", "Furious Buff"], ["gf", "custodian_brothers", "Shred Mark"],
@@ -564,13 +566,13 @@ func test_deny_mode_refuses_the_pre_attack_beat_bearers() -> void:
 	var plain := _unit(["Tough(3)"], [["AP(1)"]])
 	plain.unit_properties["faction_folder"] = "battle_brothers"
 	assert_array(CoreSlice.refusals(plain)).is_empty()
-	# A joined hero's beat rule keeps its host on the table (deny mode reads the hero's rules too).
+	# A joined hero's beat rule no longer keeps its host on the table.
 	var host := _unit(["Tough(3)"], [["AP(1)"]])
 	host.unit_properties["faction_folder"] = "battle_brothers"
 	var healer := _unit(["Hero", "Precision Tag"], [])
 	healer.unit_properties["faction_folder"] = "jackals"
 	EquipmentDistributor.attach_hero_to_unit(healer, host)
-	assert_array(CoreSlice.refusals(host)).contains(["unit_rule:Precision Tag"])
+	assert_array(CoreSlice.refusals(host)).override_failure_message("the hero's Precision Tag refuses its host again").is_empty()
 	assert_array(CoreSlice.refusals(host, true)).override_failure_message("the same host shot at: the hero's Precision Tag does not act in the volley").is_empty()
 	OS.unset_environment("NML_CORE_SLICE")
 	CoreSlice.reset_cache()
