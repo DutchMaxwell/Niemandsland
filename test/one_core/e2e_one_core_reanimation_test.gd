@@ -578,18 +578,19 @@ func test_activate_lifecycle_cancel_lock_and_slice_widening(timeout := 120000) -
 func test_identity_clicks_and_mixed_wounds_refused_fallback(timeout := 120000) -> void:
 	if OS.get_environment("NML_RECORD_REANIM_GOLDEN") == "1":
 		return
-	# 1. Distinct weapons, non-last click: click models[1] (Plasma) when models[1..3] are dead; exactly Plasma returns.
+	# 1. Distinct weapons, middle casualty click (neither lowest nor last): click models[2] (Flamer) when models[1..3] are dead;
+	# auto lowest-index would pick Plasma (models[1]), last-dead would pick Rifle (models[3]) — only clicked_revives returns Flamer.
 	_clear_board()
 	_main.solo_ai_slots = {2: true}
 	var b1 := _make_reanim_unit({"player": 1, "unit_name": "Specialists", "models": 4, "dead_indices": [1, 2, 3],
 		"weapons_per_model": ["Rifle", "Plasma", "Flamer", "Rifle"]})
 	var u1: GameUnit = b1["unit"]
 	var s1 := []
-	await _run_seeded_interactive_start(u1, [6, 2, 2], [{"unit": u1, "index": 1}], s1)
+	await _run_seeded_interactive_start(u1, [6, 2, 2], [{"unit": u1, "index": 2}], s1)
 	assert_bool(not s1.is_empty()).is_true()
-	assert_bool((u1.models[1] as ModelInstance).is_alive).override_failure_message("clicked Plasma (models[1]) must stand up").is_true()
-	assert_bool((u1.models[2] as ModelInstance).is_alive).override_failure_message("unclicked Flamer (models[2]) must stay dead").is_false()
-	assert_bool((u1.models[3] as ModelInstance).is_alive).override_failure_message("last dead Rifle (models[3]) must stay dead").is_false()
+	assert_bool((u1.models[2] as ModelInstance).is_alive).override_failure_message("clicked middle Flamer (models[2]) must stand up").is_true()
+	assert_bool((u1.models[1] as ModelInstance).is_alive).override_failure_message("unclicked lowest Plasma (models[1]) must stay dead").is_false()
+	assert_bool((u1.models[3] as ModelInstance).is_alive).override_failure_message("unclicked last Rifle (models[3]) must stay dead").is_false()
 	# 2. Click middle model (models[2] Flamer), then RMB auto for 2nd success -> Flamer + lowest remaining (models[1] Plasma); models[3] stays dead.
 	_clear_board()
 	_main.solo_ai_slots = {2: true}
