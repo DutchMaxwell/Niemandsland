@@ -86,7 +86,7 @@ func test_an_arena_match_enters_playing_and_rolls_reanimation(timeout := 180000)
 	_reanimating("Bots", P1_LINE)
 	_register(2, "Grenzer", P2_LINE)
 
-	await _main._solo_run_both_ai_game(1)
+	await SoloHarness.both_ai_game(_main, 1)
 
 	assert_int(_main.opr_army_manager.game_phase) \
 		.override_failure_message("the arena match left the table in DEPLOYMENT — the battle start never ran") \
