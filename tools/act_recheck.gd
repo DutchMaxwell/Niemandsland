@@ -3,7 +3,7 @@ extends RefCounted
 ## test/ai_planner_act_recorder_test.gd. The GDScript replay driver went with
 ## the retired GDScript search (one-core-move MV-12).
 
-const EPS := 1e-4
+const EPS := 1e-9
 
 
 static func _los_blocked_from_recorded(state: Dictionary, plain_state: Dictionary) -> Callable:
