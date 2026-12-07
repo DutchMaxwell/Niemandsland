@@ -756,7 +756,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		var purpose := ""
 		if kind == "cast":
 			purpose = "Casting %s (%d+)" % [_cast_spell_of(transcript, str(r.get("owner_key", ""))), int(r["target"])]
-		if not cx.is_empty() and bool(cx["began"]) and mapped.is_empty() and kind != "dangerous":
+		if not cx.is_empty() and mapped.is_empty() and kind != "dangerous":
 			await _cast_finish(main, cx)
 			_cast_leg_end(main, cx)
 		if on_throw.is_valid():
