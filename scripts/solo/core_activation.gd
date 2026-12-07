@@ -1988,8 +1988,8 @@ static var cast_sub_reasons: Array = []
 ## (`cast_context`; `_cast_leg_end` writes the `pre` block), then the table runs the rest of the activation. True = the core
 ## resolved them; a refusal before any die is HELD (counted, one line naming the core's reason).
 static func run_casts(main, unit: GameUnit, report: Dictionary) -> bool:
-	if (report.get("casts", []) as Array).is_empty() or not applies(main) or main.dice_roller_control == null \
-			or _cast_wound_chooser(main, report) != null:
+	if (report.get("casts", []) as Array).is_empty() or not applies(main) \
+			or main.dice_roller_control == null or _cast_wound_chooser(main, report) != null:
 		return false
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	# The planner spent the casts' tokens at plan time: the board the core captures holds them as they stood before that spend, so

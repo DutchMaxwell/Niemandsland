@@ -1,28 +1,4 @@
-activation_start scripts/main.gd:_solo_apply_reanimation 33 1
-activation_start scripts/main.gd:_solo_base_radius 9 6
-activation_start scripts/main.gd:_solo_reanimation_anchors 13 2
-activation_start scripts/main.gd:_solo_reanimation_aura_end 20 1
-activation_start scripts/main.gd:_solo_reanimation_choice_matters 27 1
-activation_start scripts/main.gd:_solo_reanimation_mapped 13 1
-activation_start scripts/main.gd:_solo_reanimation_on_surface 8 1
-activation_start scripts/main.gd:_solo_reanimation_pick_spots 35 1
-activation_start scripts/main.gd:_solo_reanimation_spot 25 2
-activation_start scripts/main.gd:_solo_reanimation_spot_ok 43 1
-activation_start scripts/main.gd:_solo_resolve_reanimation 36 1
-activation_start scripts/main.gd:_solo_try_reanimation 53 0
-activation_start scripts/main.gd:_solo_unit_wounds_max 18 3
-activation_start scripts/solo/solo_controller.gd:_reanimation_is_hero 23 1
-activation_start scripts/solo/solo_controller.gd:reanimation_aura_carrier 21 1
-activation_start scripts/solo/solo_controller.gd:reanimation_candidates 23 1
-activation_start scripts/solo/solo_controller.gd:reanimation_chain_missing 10 1
-activation_start scripts/solo/solo_controller.gd:reanimation_member_lacks_rule 9 1
-activation_start scripts/solo/solo_controller.gd:reanimation_members 25 3
-activation_start scripts/solo/solo_controller.gd:reanimation_models 17 5
-activation_start scripts/solo/solo_controller.gd:reanimation_pick_step 12 1
-activation_start scripts/solo/solo_controller.gd:reanimation_plan 60 1
-activation_start scripts/solo/solo_controller.gd:reanimation_pool 12 1
-activation_start scripts/solo/solo_controller.gd:rule_is_aura_granted 12 2
-activation_start TOTAL 557 39
+activation_start TOTAL 0 0
 ai_volley TOTAL 0 0
 beats scripts/main.gd:_solo_apply_strafing 76 1
 beats scripts/main.gd:_solo_apply_surprise_attack 46 3
@@ -79,11 +55,6 @@ planner_tag table_dead 19 99
 planner_tag table_live 67 1229
 planner_tag tree 27 536
 planner_tag TOTAL 170 2588
-owner activation_start reanim_controller_helpers 7 one-core-reanimation/3.2
-owner activation_start reanim_landing 2 one-core-reanimation/3.1
-owner activation_start reanim_owner_choice 7 one-core-reanimation/2.3
-owner activation_start reanim_table_path 23 one-core-reanimation/3.1
-owner activation_start TOTAL 39 -
 owner beats beats_ai_body 1 one-core-beats/ai-body
 owner beats beats_ai_refusal 1 one-core-beats/ai-refusal
 owner beats beats_human_activation 1 one-core-beats/human-door
@@ -105,4 +76,4 @@ owner hit_save_shared table_internal 3 H-46
 owner hit_save_shared TOTAL 29 -
 owner move_tree move_tree_decision 12 one-core-move/4.6
 owner move_tree TOTAL 12 -
-TABLE LINES LEFT: 7797
+TABLE LINES LEFT: 7240
