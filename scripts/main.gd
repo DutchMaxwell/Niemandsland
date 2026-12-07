@@ -15248,9 +15248,9 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 		# Fable A6/F6: the shooting leg is what makes the later drag illegal — stamp it here,
 		# where the table already knows this attack was a volley.
 		attacker.unit_properties["shot_round"] = opr_army_manager.current_round
-	human_attack_resolved.emit(attacker, melee)
 	await _solo_complete_human_attack(attacker)
-	CoreActivation.close_session(self, attacker.unit_id)   # close core activation session after toggle completes
+	CoreActivation.close_session(self, attacker.unit_id)
+	human_attack_resolved.emit(attacker, melee)
 
 
 ## NML-216 wave B — Precision Spotter (army book): "Once per activation, pick one enemy

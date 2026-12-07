@@ -299,7 +299,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 		return ids
 	for i in range(transcript.size() - 1, -1, -1):
 		var e: Dictionary = transcript[i]
-		if str(e.get("t", "")) == "choice":
+		if str(e.get("t", "")) == "choice" and str(e.get("option", "")) != "auto":
 			return ids   # already asked in this transcript: never a second probe
 		if str(e.get("t", "")) != "intent":
 			continue
@@ -312,7 +312,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 				ids.append("strike_back:%s:%s" % [unit.unit_id, cg.unit_id])
 			if choice_enabled("wound_alloc"):
 				if not main._solo_is_ai_unit(cg):
-					for ph in ["impact", "strike", "selfdestruct"]:
+					for ph in ["impact", "strike", "retaliate", "deathstrike", "selfdestruct"]:
 						ids.append("wound_alloc:%s:%s:melee:%s" % [unit.unit_id, cg.unit_id, ph])
 				if not main._solo_is_ai_unit(unit):
 					for ph in ["counter", "back", "retaliate", "deathstrike", "selfdestruct"]:
@@ -699,6 +699,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var max_us := 0
 	var r: Dictionary = {}
 	var probes := pending_choices(main, unit, transcript)
+	var is_charge := transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent" and int(e.get("kind", -1)) == AiDecision.Action.CHARGE)
 	var unsaved := {}   # P4.D-24: the saves each defender failed (by key) in this call's throws - the wound prompt's count
 	for step in MAX_STEPS:
 		var inputs := transcript
@@ -721,7 +722,10 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))), ai, str(line["detail"]))
 			_note_start_twice(main, unit, str(line["text"]))
 		printed = maxi(printed, lines.size())
+		var prev_cl := _charge_landing
+		_charge_landing = prev_cl or is_charge
 		await land_step(main, unit, r.get("landings", []), start_models, landed)
+		_charge_landing = prev_cl
 		if not cx.is_empty() and bool(cx["pre_due"]):
 			_cast_leg_end(main, cx)
 		# Step 29e-1: a push spot the core refuses is said once and asked again (the dice are in the transcript, nothing rerolls).
@@ -767,11 +771,11 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				regroup(main, unit, landed["moved_self"])   # 27c-3 (D-27c Q3): an AI unit always takes the core placer
 			if not cx.is_empty():
 				await _cast_finish(main, cx)
-			var prev_cl := _charge_landing
-			_charge_landing = _charge_landing or transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent" and int(e.get("kind", -1)) == AiDecision.Action.CHARGE)
+			var prev_cl2 := _charge_landing
+			_charge_landing = prev_cl2 or is_charge
 			await land_delta(main, _tokens_the_core_changed(core, h, r.get("delta", [])), start_models, landed,
 				new_breaks(core, h, r.get("illegal", [])))
-			_charge_landing = prev_cl
+			_charge_landing = prev_cl2
 			if not keep_handle:
 				core.release(int(r.get("handle", 0)))
 				r.erase("handle")
@@ -3124,6 +3128,7 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	elif not t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "placed"):
 		t.append({"t": "placed", "positions": attacker.get_alive_models_with_attached().map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node)), "trails": []})
 	t.append({"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id, "no_step": true})
+	if auto: t.append({"t": "choice", "id": "post_melee:%s" % attacker.unit_id, "option": "auto"})
 	main._solo_stage_begin("%s charges %s" % [attacker.get_name(), target.get_name()])
 	_skip_post_melee = attacker.unit_id if auto else ""
 	var r: Dictionary = await drive(main, h, attacker, t, false, func(_k: String, _i: int) -> void: note_commit(main, attacker, "charge"))

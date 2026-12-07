@@ -153,12 +153,17 @@ func test_r1_solo_manual_charge_runs_through_core() -> void:
 	assert_bool(bool(pr.get("ok", false))).override_failure_message("charge placement refused: %s" % str(pr)).is_true()
 	_main.seed_tray_rng(1)
 	var n: int = _main.battle_log.entries().size()
+	var session_open_at_emit: Array = []
+	var on_resolved := func(_a: GameUnit, _m: bool) -> void: session_open_at_emit.append(CoreActivation.session_open(att.unit_id))
+	_main.human_attack_resolved.connect(on_resolved)
 	await SoloHarness.human_charge(_main, att, foe, false)
+	_main.human_attack_resolved.disconnect(on_resolved)
 	var text := _log_from(n)
 	assert_int(_human_charges()).override_failure_message("R1: human_charge did not run in core:\n" + text).is_equal(1)
 	assert_bool(CoreActivation.resolved_by_core(_main, att)).override_failure_message("R1: unit not marked resolved_by_core").is_true()
 	assert_bool(att.is_activated).override_failure_message("R1: charger was not activated").is_true()
 	assert_bool(CoreActivation.session_open(att.unit_id)).override_failure_message("R1: session left open after charge").is_false()
+	assert_array(session_open_at_emit).override_failure_message("R1: close_session must run before human_attack_resolved.emit").is_equal([false])
 	assert_int(text.count("Melee result: ")).override_failure_message("R1: missing core Melee result line:\n" + text).is_equal(1)
 	assert_dict(CoreActivation.legacy.get("human_charge", {})).is_empty()
 	RosterSweep.free_units(_main, [att, foe, anchor])
@@ -541,3 +546,144 @@ func test_r11_mp_peer_drop_mid_choice_timeout_and_replay() -> void:
 	assert_array((res2[1]["p"] as Dictionary)["faces"]).is_equal(["hold"])
 	assert_array(_prompt_cards()).override_failure_message("R11b: replay opened a second prompt").is_empty()
 	RosterSweep.free_units(_main, [att, foe])
+
+
+## R8 reverse direction (defender prompted): when a human defender strikes back into a charger carrying
+## Retaliate or Deathstrike, the defender IS prompted for `wound_alloc:<charger>:<defender>:melee:{retaliate|deathstrike}`
+## and the defender's slot pick lands on the table.
+func test_r8_human_defender_prompted_for_charger_retaliate_and_deathstrike() -> void:
+	_main.solo_ai_slots = {}
+	_session({GUEST_PEER: 2}, 1)
+	# (a) Retaliate on Charger -> defender strikes back -> wound_alloc:<att>:<foe>:melee:retaliate asked of defender.
+	var att_r := _unit(1, "SpinyCharger", 2, 0.0, 0, 3, {"faction_folder": "goblin_reclaimers", "rules": ["Retaliate(1)"], "defense": 6})
+	var foe_r := _unit(2, "HumanDefR", 2, 6.0, 1, 3, {"quality": 2, "defense": 6})
+	_start_charge(att_r)
+	assert_bool(bool(_place_charge(att_r, foe_r, 0.0).get("ok", false))).is_true()
+	_main.seed_tray_rng(9)
+	var done_r: Array = []
+	(func() -> void:
+		await SoloHarness.human_charge(_main, att_r, foe_r, false)
+		done_r.append(true)).call()
+	var seen_idx := 0
+	var ret_reqs := 0
+	for _i in 1200:
+		if not done_r.is_empty():
+			break
+		while seen_idx < _net.sent.size():
+			var pkt: Dictionary = _net.sent[seen_idx]
+			seen_idx += 1
+			if str(pkt["t"]) != "request_roll":
+				continue
+			var p: Dictionary = pkt["p"]
+			var req := int(p["req"])
+			var ask: Dictionary = p.get("ask", {})
+			if ask.has("choice"):
+				var cid := str((ask["choice"] as Dictionary).get("id", ""))
+				if cid.begins_with("strike_back:"):
+					SoloHarness.owner_roll_result(_main, req, ["strike"])
+				elif cid == "wound_alloc:%s:%s:melee:retaliate" % [att_r.unit_id, foe_r.unit_id]:
+					ret_reqs += 1
+					SoloHarness.owner_roll_result(_main, req, ["slot:1,slot:1"])
+				else:
+					SoloHarness.owner_roll_result(_main, req, [""])
+			else:
+				var cnt := int(p.get("count", 1))
+				var face := 1 if str(p.get("kind", "")) == "defense" else 6
+				var faces: Array = []
+				for _k in cnt:
+					faces.append(face)
+				SoloHarness.owner_roll_result(_main, req, faces)
+		await get_tree().process_frame
+	assert_bool(done_r.is_empty()).override_failure_message("R8a: retaliate charge did not finish").is_false()
+	assert_int(ret_reqs).override_failure_message("R8a: human defender must be asked melee:retaliate once").is_equal(1)
+	assert_int(int((foe_r.models[0] as ModelInstance).wounds_current)).override_failure_message("R8a: slot:0 must stay untouched").is_equal(3)
+	assert_int(int((foe_r.models[1] as ModelInstance).wounds_current)).override_failure_message("R8a: slot:1 must take picked retaliate wounds").is_less(3)
+	RosterSweep.free_units(_main, [att_r, foe_r])
+
+	# (b) Deathstrike on Charger -> defender strikes back killing 1 model -> wound_alloc:<att>:<foe>:melee:deathstrike asked of defender.
+	CoreActivation.reset_all(_main)
+	_net.sent.clear()
+	var att_d := _unit(1, "BombCharger", 2, 0.0, 0, 1, {"faction_folder": "goblin_reclaimers", "rules": ["Deathstrike(1)"], "defense": 6})
+	var foe_d := _unit(2, "HumanDefD", 2, 6.0, 1, 3, {"quality": 2, "defense": 6})
+	_start_charge(att_d)
+	assert_bool(bool(_place_charge(att_d, foe_d, 0.0).get("ok", false))).is_true()
+	_main.seed_tray_rng(10)
+	var done_d: Array = []
+	(func() -> void:
+		await SoloHarness.human_charge(_main, att_d, foe_d, false)
+		done_d.append(true)).call()
+	seen_idx = 0
+	var ds_reqs := 0
+	for _i in 1200:
+		if not done_d.is_empty():
+			break
+		while seen_idx < _net.sent.size():
+			var pkt: Dictionary = _net.sent[seen_idx]
+			seen_idx += 1
+			if str(pkt["t"]) != "request_roll":
+				continue
+			var p: Dictionary = pkt["p"]
+			var req := int(p["req"])
+			var ask: Dictionary = p.get("ask", {})
+			if ask.has("choice"):
+				var cid := str((ask["choice"] as Dictionary).get("id", ""))
+				if cid.begins_with("strike_back:"):
+					SoloHarness.owner_roll_result(_main, req, ["strike"])
+				elif cid == "wound_alloc:%s:%s:melee:deathstrike" % [att_d.unit_id, foe_d.unit_id]:
+					ds_reqs += 1
+					SoloHarness.owner_roll_result(_main, req, ["slot:1,slot:1"])
+				else:
+					SoloHarness.owner_roll_result(_main, req, [""])
+			else:
+				var cnt := int(p.get("count", 1))
+				var face := 1 if str(p.get("kind", "")) == "defense" else 6
+				var faces: Array = []
+				for _k in cnt:
+					faces.append(face)
+				SoloHarness.owner_roll_result(_main, req, faces)
+		await get_tree().process_frame
+	assert_bool(done_d.is_empty()).override_failure_message("R8b: deathstrike charge did not finish").is_false()
+	assert_int(ds_reqs).override_failure_message("R8b: human defender must be asked melee:deathstrike once").is_equal(1)
+	assert_int(int((foe_d.models[0] as ModelInstance).wounds_current)).override_failure_message("R8b: slot:0 must stay untouched").is_equal(3)
+	assert_int(int((foe_d.models[1] as ModelInstance).wounds_current)).override_failure_message("R8b: slot:1 must take picked deathstrike wounds").is_less(3)
+	RosterSweep.free_units(_main, [att_d, foe_d])
+
+
+## R4b Auto charge post-melee log: when the core places a consolidation or 1" pull-back on an Auto charge,
+## it writes one battle-log line per move naming unit, exact distance in inches, and why (Auto charge).
+func test_r4_auto_charge_logs_core_placed_consolidation_and_pullback() -> void:
+	# (a) Winner consolidation on Auto charge: AutoWinner wipes AutoFragile and consolidates toward AutoFarFoe.
+	var att := _unit(1, "AutoWinner", 1, 0.0, 6, 3, {"quality": 2})
+	var foe := _unit(2, "AutoFragile", 1, 6.0, 0, 1, {"defense": 6})
+	var spare := _unit(2, "AutoFarFoe", 1, 20.0, 0, 1)
+	spare.is_activated = true
+	(spare.models[0] as ModelInstance).node.global_position.z = 12.0 * IN2M
+	var anchor := _unit(1, "AnchorA", 1, -20.0, 1, 1)
+	_start_charge(att)
+	_main.seed_tray_rng(4)
+	var n_a: int = _main.battle_log.entries().size()
+	await SoloHarness.auto_verb(_main, att, AiDecision.Action.CHARGE, foe)
+	var text_a := _log_from(n_a)
+	assert_int(_human_charges()).override_failure_message("R4b-a: Auto consolidation did not run in core:\n" + text_a).is_equal(1)
+	assert_float((att.models[0] as ModelInstance).node.global_position.z).override_failure_message("R4b-a: core must move AutoWinner toward AutoFarFoe").is_greater(0.5 * IN2M)
+	var cons_re := RegEx.create_from_string("Consolidation: AutoWinner consolidates \\d+\\.\\d\" \\(Auto charge — enemy destroyed")
+	assert_int(cons_re.search_all(text_a).size()).override_failure_message("R4b-a: missing Auto charge consolidation log line (unit, distance, why):\n" + text_a).is_equal(1)
+	RosterSweep.free_units(_main, [att, foe, spare, anchor])
+
+	# (b) 1" pull-back on Auto charge: both sides survive -> core pulls AutoPuller back 1.0".
+	CoreActivation.reset_all(_main)
+	var ca: Variant = CoreActivation
+	ca.set("human_charges", 0)
+	var att_b := _unit(1, "AutoPuller", 1, 0.0, 0, 3, {"quality": 2, "defense": 2})
+	var foe_b := _unit(2, "AutoWall", 1, 6.0, 1, 3, {"quality": 2, "defense": 2})
+	foe_b.is_activated = true
+	var anchor_b := _unit(1, "AnchorB", 1, -20.0, 1, 1)
+	_start_charge(att_b)
+	_main.seed_tray_rng(5)
+	var n_b: int = _main.battle_log.entries().size()
+	await SoloHarness.auto_verb(_main, att_b, AiDecision.Action.CHARGE, foe_b)
+	var text_b := _log_from(n_b)
+	assert_int(_human_charges()).override_failure_message("R4b-b: Auto pull-back did not run in core:\n" + text_b).is_equal(1)
+	assert_int(text_b.count("Consolidation: AutoPuller pulls back 1.0\" (Auto charge — charger separates")).override_failure_message(
+		"R4b-b: missing Auto charge pull-back log line (unit, distance, why):\n" + text_b).is_equal(1)
+	RosterSweep.free_units(_main, [att_b, foe_b, anchor_b])

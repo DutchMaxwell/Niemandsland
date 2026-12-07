@@ -314,6 +314,19 @@ fn r8_retaliate_deathstrike_selfdestruct_and_shared_pool_deadly() {
     assert_ne!(pick_s.wounds[0], auto_s.wounds[0], "retaliate alloc must differ from auto");
     assert_eq!(pick_s.wounds[0], vec![3, 1]);
 
+    // (1b) Reverse Retaliate: Charger has Retaliate(1), Defender (2x Tough(3)) strikes back for 2 wounds -> 2 Retaliate hits on Defender.
+    let (st, mut statics) = melee_line(6.0, 2, 3, vec![], 2, 3, vec![blade(2, 1)]);
+    statics[0].ctx.retaliate_hits_per_wound = 1;
+    let id = "wound_alloc:a:b:melee:retaliate";
+    match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "".into() }], hit_fail_pass) {
+        ActStep::NeedChoice { id: got, owner, .. } => assert_eq!((got.as_str(), owner.as_str()), (id, "b")),
+        other => panic!("reverse retaliate wound_alloc must open NeedChoice on defender, got {other:?}"),
+    }
+    let ActStep::Done { state: auto_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b")], hit_fail_pass) else { panic!() };
+    let ActStep::Done { state: pick_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "slot:1,slot:1".into() }], hit_fail_pass) else { panic!() };
+    assert_ne!(pick_s.wounds[2], auto_s.wounds[2], "reverse retaliate alloc must differ from auto");
+    assert_eq!(pick_s.wounds[2], vec![3, 1]);
+
     // (2) Deathstrike: Charger (2x Tough(3)) kills 1 model of Deathstrike(2) Defender -> 2 hits on Charger.
     let (st, mut statics) = melee_line(6.0, 2, 3, vec![blade(1, 1)], 2, 1, vec![]);
     statics[2].ctx.death_hits_per_kill = 2;
@@ -326,6 +339,19 @@ fn r8_retaliate_deathstrike_selfdestruct_and_shared_pool_deadly() {
     let ActStep::Done { state: pick_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "slot:1,slot:1".into() }], hit_fail_pass) else { panic!() };
     assert_ne!(pick_s.wounds[0], auto_s.wounds[0], "deathstrike alloc must differ from auto");
     assert_eq!(pick_s.wounds[0], vec![3, 1]);
+
+    // (2b) Reverse Deathstrike: Charger (2x Tough(1)) has Deathstrike(2), Defender (2x Tough(3)) strikes back killing 1 -> 2 hits on Defender.
+    let (st, mut statics) = melee_line(6.0, 2, 1, vec![], 2, 3, vec![blade(1, 1)]);
+    statics[0].ctx.death_hits_per_kill = 2;
+    let id = "wound_alloc:a:b:melee:deathstrike";
+    match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "".into() }], hit_fail_pass) {
+        ActStep::NeedChoice { id: got, owner, .. } => assert_eq!((got.as_str(), owner.as_str()), (id, "b")),
+        other => panic!("reverse deathstrike wound_alloc must open NeedChoice on defender, got {other:?}"),
+    }
+    let ActStep::Done { state: auto_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b")], hit_fail_pass) else { panic!() };
+    let ActStep::Done { state: pick_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "slot:1,slot:1".into() }], hit_fail_pass) else { panic!() };
+    assert_ne!(pick_s.wounds[2], auto_s.wounds[2], "reverse deathstrike alloc must differ from auto");
+    assert_eq!(pick_s.wounds[2], vec![3, 1]);
 
     // (3a) Self-Destruct (charger detonates -> hits defender): wound_alloc:a:b:melee:selfdestruct
     let (st, mut statics) = melee_line(6.0, 1, 3, vec![], 2, 3, vec![]);
@@ -438,4 +464,18 @@ fn r9_post_melee_winner_consolidation_and_loser_pullback() {
         }
         other => panic!("winning defender must ask post_melee:b, got {other:?}"),
     }
+
+    // (4) Auto charge option="auto": core places consolidation & 1" pull-back with one battle-log line naming unit, distance, why.
+    let (st, statics) = melee_line(6.0, 1, 3, vec![blade(4, 1)], 1, 1, vec![]);
+    let ActStep::Done { lines: cons_lines, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "auto".into() }], hit_fail_pass) else {
+        panic!("auto winner consolidation must resolve Done");
+    };
+    assert!(cons_lines.iter().any(|l| l.text.contains("Charger consolidates ") && l.text.contains("\" (Auto charge — enemy destroyed")),
+        "missing Auto charge consolidation log line: {:?}", cons_lines.iter().map(|l| &l.text).collect::<Vec<_>>());
+    let (st, statics) = melee_line(6.0, 1, 3, vec![], 1, 3, vec![blade(1, 1)]);
+    let ActStep::Done { lines: pull_lines, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "auto".into() }], hit_fail_pass) else {
+        panic!("auto pull-back must resolve Done");
+    };
+    assert!(pull_lines.iter().any(|l| l.text.contains("Charger pulls back 1.0\" (Auto charge — charger separates")),
+        "missing Auto charge pull-back log line: {:?}", pull_lines.iter().map(|l| &l.text).collect::<Vec<_>>());
 }

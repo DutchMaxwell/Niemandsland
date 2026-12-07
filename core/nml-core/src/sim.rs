@@ -11748,6 +11748,16 @@ fn apply_post_melee(
     Ok((cand, moved_any))
 }
 
+fn roll_consolidate_dangerous(statics: &[UnitStatic], next: &mut State, winner: usize, name: String, n: i64, seams: Seams, (tray, shot): (&mut Tray, &mut ShootResult)) {
+    shot.log.push(format!("Dangerous terrain: {name} takes one test for the whole unit ({n} dice)"));
+    tray.owner_next(Some(winner));
+    tray.name_next("dangerous"); // the table's kind (main.gd `_run_ai_dangerous`): its dice line counts the 1s
+    let faces = tray.roll(n as usize);
+    let w = dangerous_wounds(&faces);
+    shot.rolls.push(crate::dice::Roll { kind: "attack", count: n, target: DANGEROUS_TARGET, faces, owner: name });
+    if w > 0 { let b = chain_snapshot(next, winner, tray); land_wounds_with(next, winner, w, seams.tray_exact, seams.rules_epoch); land_chain_report(statics, next, tray, winner, b); }
+}
+
 fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cover, seams: Seams, si: usize, ti: usize, mut dice: Option<(&mut Tray, &mut ShootResult)>) {
     let v36 = rule_on(seams.rules_epoch, EPOCH_73_V36);
     let (sa, ta) = if v36 { (combined_alive(next, si, seams), combined_alive(next, ti, seams)) } else { (next.alive[si], next.alive[ti]) };
@@ -11770,18 +11780,19 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
     let holds = format!("Consolidation: {wname} holds its ground (enemy destroyed, no room to move — {CITE})");
     let wkey = next.roster.keys[winner].clone();
     let pm_id = format!("post_melee:{wkey}");
+    let mut auto_pm = false;
     if let Some(ans) = dice.as_mut().and_then(|(tray, _)| {
-        tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == pm_id)).then(|| {
-            for u in std::iter::once(winner).chain(next.attached[winner].iter().copied())
-                .chain(sep.then_some(ti).into_iter().flat_map(|e| std::iter::once(e).chain(next.attached[e].iter().copied())))
-                .filter(|&u| next.alive[u] > 0)
-            {
-                let moved_to = next.positions[u].clone();
-                tray.land(|| Landing { unit: u, models: Vec::new(), loss_line: false, moved_to });
-            }
-            tray.reach_free_hinted(&pm_id, &wkey, vec![if sep { "1" } else { "3" }.into(), if sep { "pullback" } else { "consolidate" }.into()])
-        }).flatten()
-    }).filter(|a| a != "auto") {
+        let is_auto = tray.feed().and_then(|f| f.free_choices.iter().find(|c| c.id == pm_id).map(|c| c.answer.as_deref() == Some("auto")))?;
+        if is_auto { auto_pm = true; return None; }
+        for u in std::iter::once(winner).chain(next.attached[winner].iter().copied())
+            .chain(sep.then_some(ti).into_iter().flat_map(|e| std::iter::once(e).chain(next.attached[e].iter().copied())))
+            .filter(|&u| next.alive[u] > 0)
+        {
+            let moved_to = next.positions[u].clone();
+            tray.land(|| Landing { unit: u, models: Vec::new(), loss_line: false, moved_to });
+        }
+        tray.reach_free_hinted(&pm_id, &wkey, vec![if sep { "1" } else { "3" }.into(), if sep { "pullback" } else { "consolidate" }.into()])
+    }) {
         let (band_in, what) = if sep { (1.0, "moves back 1\" (the charger separates)") } else { (CONSOLIDATE_WIN_IN, "consolidates up to 3\" (enemy destroyed)") };
         let (cand, moved) = match apply_post_melee(next, t, winner, &wname, (band_in, sep), &ans, seams) {
             Ok(v) => v,
@@ -11802,15 +11813,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
             stamp_moved(next, winner, seams.hero_attach, seams.rules_epoch);
             if winner != si && !next.attached[si].contains(&winner) { next.act_moved_round = own; }
         }
-        if let (true, Some((tray, shot))) = (n > 0, dice) {
-            shot.log.push(format!("Dangerous terrain: {wname} takes one test for the whole unit ({n} dice)"));
-            tray.owner_next(Some(winner));
-            tray.name_next("dangerous");
-            let faces = tray.roll(n as usize);
-            let w = dangerous_wounds(&faces);
-            shot.rolls.push(crate::dice::Roll { kind: "attack", count: n, target: DANGEROUS_TARGET, faces, owner: wname });
-            if w > 0 { let b = chain_snapshot(next, winner, tray); land_wounds_with(next, winner, w, seams.tray_exact, seams.rules_epoch); land_chain_report(statics, next, tray, winner, b); }
-        }
+        if let (true, Some(d)) = (n > 0, dice) { roll_consolidate_dangerous(statics, next, winner, wname, n, seams, d); }
         return;
     }
     let (goal, band_in, what) = if sep {
@@ -11826,13 +11829,16 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
     };
     let land = (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch }).plain_move(
         next, t, winner, goal, band_in, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD);
-    let moved = land.as_ref().is_some_and(|l| l.movers.iter().zip(&l.end).any(|(m, e)| geom::length(geom::sub(*e, geom::to_f32(next.positions[m.unit][m.model]))) > 0.0005));
+    let dist_in = land.as_ref().map_or(0.0, |l| l.movers.iter().zip(&l.end).map(|(m, e)| geom::length(geom::sub(*e, geom::to_f32(next.positions[m.unit][m.model]))) as f64 / IN2M).fold(0.0_f64, f64::max));
+    let moved = dist_in * IN2M > 0.0005;
     if sep {
         // The table says what the models really did (`_solo_consolidate_melee`): the step back, or that no legal spot let them take it.
-        say(&mut dice, if moved { format!("Consolidation: {wname} moves back 1\" (the charger separates — {CITE})") }
+        say(&mut dice, if moved && auto_pm { format!("Consolidation: {wname} pulls back {dist_in:.1}\" (Auto charge — charger separates, {CITE})") }
+            else if moved { format!("Consolidation: {wname} moves back 1\" (the charger separates — {CITE})") }
             else { format!("Consolidation: {wname} stays put (no legal spot to move back 1\" — {CITE})") });
     } else {
-        say(&mut dice, if moved { format!("{wname} consolidates up to 3\" (enemy destroyed — {CITE})") } else { holds });
+        say(&mut dice, if moved && auto_pm { format!("Consolidation: {wname} consolidates {dist_in:.1}\" (Auto charge — enemy destroyed, {CITE})") }
+            else if moved { format!("{wname} consolidates up to 3\" (enemy destroyed — {CITE})") } else { holds });
     }
     if let Some(land) = land {
         // `_execute_move` tests only a move that moved (its 0.0005 m early-out); the count reads the pre-move state.
@@ -11854,19 +11860,7 @@ fn consolidate_after_melee(next: &mut State, statics: &[UnitStatic], cover: Cove
         if winner != si && !next.attached[si].contains(&winner) {
             next.act_moved_round = own;
         }
-        if let (true, Some((tray, shot))) = (n > 0, dice) {
-            shot.log.push(format!("Dangerous terrain: {name} takes one test for the whole unit ({n} dice)"));
-            tray.owner_next(Some(winner));
-            tray.name_next("dangerous"); // the table's kind (main.gd `_run_ai_dangerous`): its dice line counts the 1s
-            let faces = tray.roll(n as usize);
-            let w = dangerous_wounds(&faces);
-            shot.rolls.push(crate::dice::Roll { kind: "attack", count: n, target: DANGEROUS_TARGET, faces, owner: name });
-            if w > 0 {
-                let before = chain_snapshot(next, winner, tray);
-                land_wounds_with(next, winner, w, seams.tray_exact, seams.rules_epoch);
-                land_chain_report(statics, next, tray, winner, before);
-            }
-        }
+        if let (true, Some(d)) = (n > 0, dice) { roll_consolidate_dangerous(statics, next, winner, name, n, seams, d); }
     }
 }
 
