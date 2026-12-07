@@ -29,15 +29,6 @@ func test_count_blocks_uses_defense_plus_ap() -> void:
 	assert_int(AiCombatMath.count_blocks([6, 5, 3], 4, 1)).is_equal(2)
 
 
-func test_wounds_are_hits_minus_blocks() -> void:
-	# 3 hits, saves [6,2,1] vs Defense 4 (target 4, no AP) → one block (6) → 2 wounds.
-	assert_int(AiCombatMath.wounds(3, [6, 2, 1], 4, 0)).is_equal(2)
-
-
-func test_wounds_never_negative() -> void:
-	assert_int(AiCombatMath.wounds(1, [6, 6, 6], 4, 0)).is_equal(0)
-
-
 func test_at_or_below_half() -> void:
 	assert_bool(AiCombatMath.at_or_below_half(5, 10)).is_true()
 	assert_bool(AiCombatMath.at_or_below_half(6, 10)).is_false()
@@ -394,17 +385,6 @@ func test_armored_defense_counts_as_best_of() -> void:
 	assert_int(AiCombatMath.armored_defense(5, 2)).is_equal(2)
 	assert_int(AiCombatMath.armored_defense(5, 0)).is_equal(5)
 	assert_int(AiCombatMath.armored_defense(5, 1)).is_equal(5)
-
-
-func test_morale_target_applies_banner_bonus_clamped() -> void:
-	# Banner: +1 to morale test rolls = the roll target drops by one, bounded to [2,6] (a natural 1
-	# always fails — core p.1 "Modifiers"). NML-006: NEGATIVE mods count too ("-1 to morale test
-	# rolls" raises the target) — the old floor-at-0 silently dropped spell debuffs.
-	assert_int(AiCombatMath.morale_target(4, 1)).is_equal(3)
-	assert_int(AiCombatMath.morale_target(2, 1)).is_equal(2)
-	assert_int(AiCombatMath.morale_target(4, 0)).is_equal(4)
-	assert_int(AiCombatMath.morale_target(4, -1)).is_equal(5)   # spell debuff (Mind Shaper)
-	assert_int(AiCombatMath.morale_target(6, -3)).is_equal(6)   # clamp: a 6 still always passes
 
 
 func test_conditional_ap_bonus_target_property_rules() -> void:

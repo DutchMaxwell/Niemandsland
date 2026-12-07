@@ -75,27 +75,6 @@ static func horizon() -> int:
 	return _hz
 
 
-static var _tail_cap_env := {}
-
-
-static func _tail_cap_for(me: int) -> int:
-	if not _tail_cap_env.has(me):
-		var e := OS.get_environment("NML_PLAYOUT_TAIL_CAP_P%d" % me)
-		if e == "":
-			e = OS.get_environment("NML_PLAYOUT_TAIL_CAP")
-		_tail_cap_env[me] = maxi(int(e), 0) if e != "" else 0
-	return int(_tail_cap_env[me])
-
-
-static var _ire_env := -1
-
-
-static func imagined_round_end_enabled() -> bool:
-	if _ire_env < 0:
-		_ire_env = 0 if OS.get_environment("NML_IMAGINED_ROUND_END") == "off" else 1
-	return _ire_env == 1
-
-
 const DEPTH_DISCOUNT := 0.5
 static var _dd_env := -1.0
 
@@ -117,10 +96,6 @@ static var brain_knobs := false
 static var leaf_opener := false
 
 
-static func leaf_opener_stamp() -> Dictionary:
-	return {"leaf_opener_only": true} if leaf_opener else {}
-
-
 static var brain_breadth := 0
 
 
@@ -131,12 +106,6 @@ static func brain_breadth_stamp() -> Dictionary:
 
 
 static var points_strength := false
-
-
-static func points_knob_stamp() -> Dictionary:
-	if not points_strength:
-		return {}
-	return {"strength_by_points": true}
 
 
 static var table_fidelity := false

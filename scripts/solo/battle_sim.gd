@@ -585,42 +585,11 @@ static func state_to_plain(state: Dictionary, with_profile := true) -> Dictionar
 	return out
 
 
-## Inverse of state_to_plain(state, false) — a plain state back as a live
-## BattleSim state, every unit key resolved to the GameUnit the army manager holds.
-static func state_from_plain(plain: Dictionary, army: OPRArmyManager) -> Dictionary:
-	var units := {}
-	for uid in (plain.get("units", {}) as Dictionary):
-		var pu: Dictionary = (plain["units"] as Dictionary)[uid]
-		var su: Dictionary = pu.duplicate(true)
-		su["positions"] = _vec3s_of(pu.get("positions", []))
-		su["unit"] = (army.game_units as Dictionary).get(str(uid)) if army != null else null
-		units[str(uid)] = su
-	var out := {"round": int(plain.get("round", 0)),
-		"rounds_total": int(plain.get("rounds_total", 0)),
-		"units": units, "scoring": str(plain.get("scoring", ""))}
-	var obj: Array = []
-	for o in (plain.get("objectives", []) as Array):
-		obj.append({"pos": _vec3_of((o as Dictionary).get("pos", [])),
-			"owner": int((o as Dictionary).get("owner", 0))})
-	out["objectives"] = obj
-	for k in ["vp", "vp_flavour", "vp_memo", "markers_meta", "destroy_seq", "attacker"]:
-		if plain.has(k):
-			out[k] = plain[k]
-	return out
-
-
 static func _vec3_of(a: Variant) -> Vector3:
 	var arr: Array = a as Array if a is Array else []
 	return Vector3(float(arr[0]) if arr.size() > 0 else 0.0,
 		float(arr[1]) if arr.size() > 1 else 0.0,
 		float(arr[2]) if arr.size() > 2 else 0.0)
-
-
-static func _vec3s_of(a: Array) -> Array:
-	var out: Array = []
-	for v in a:
-		out.append(_vec3_of(v))
-	return out
 
 
 static func _plain_vec3(v: Vector3) -> Array:
