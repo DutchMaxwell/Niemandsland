@@ -698,6 +698,7 @@ dependencies = [
  "godot",
  "nml-core",
  "ort",
+ "serde",
  "serde_json",
  "sha2",
  "time",

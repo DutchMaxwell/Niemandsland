@@ -13,6 +13,17 @@ existing deployment parity suites green with zero script errors.
   joined hero, fractional disc centre, oval enemy), and `e2e_solo_deploy_zone_warn_test`,
   `e2e_ft_01_deployment_test`, `e2e_ft_02_scout_test`. Epoch: none (warn and allow only).
 
+## 2. AI deployment through the rules core
+
+- [x] 2.1 refactor(core): the AI's deployment draws (`NmlCore.deploy_fill`, `deploy_order`) and spots
+  (`NmlCore.deploy_place` over `deployment::deploy_turn`) come from the rules core; joined-hero bases ride in the query;
+  the mission friend reach is measured on real bases (`deploy_place_id_reach`); the doors fail closed; a guest never
+  places the AI. Proof: `test/one_core/core_deploy_place_door_test.gd`, the deletion blocker
+  `test_no_table_code_draws_or_searches_the_ai_deployment`, `test/solo_deploy_gates_test.gd`, the Vanguard and Scout
+  suites (`test/v36/ux_12..14`, `f1b_registry_rows`, `w31_f1_vanguard_books`). Epoch: none (placement is a choice).
+- [ ] 2.2 refactor(core): the finishing pass (overlap resolve, coherency repair, regiments, joined heroes, skirmish
+  chains) and Re-Deployment come from the rules core.
+
 ## 3. Mission reserves through the rules core
 
 - [x] 3.1 refactor(core): the arrival die, the lost reserves, the one recycled copy and the phase quota are asked of the

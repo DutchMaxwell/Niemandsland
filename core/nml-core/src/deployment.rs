@@ -1286,6 +1286,35 @@ pub fn deploy_place_id_gated(
     gates: Option<&Gates>,
     enemy: &[Occupied],
 ) -> PlaceOutcome {
+    deploy_place_id_reach(zone, sec, forward_y, objectives, occupied, board, walls, radius, footprint, base_r, flying,
+        vanguard, push_m, rules_epoch, zones, gates, enemy, &[])
+}
+
+/// `deploy_place_id_gated` with the friend reach measured on real bases: with `friend_bases` (the side's placed model
+/// bases) a spot is near a friend only when one of the unit's own footprint bases stands within the reach of one of
+/// them, base edge to base edge (the gate a human placement is judged by, `gate_break`). Empty = the footprint-disc
+/// reach of `deploy_place_id_gated`, byte-identical.
+#[allow(clippy::too_many_arguments)]
+pub fn deploy_place_id_reach(
+    zone: &Rect,
+    sec: &Rect,
+    forward_y: f64,
+    objectives: &[(f64, f64)],
+    occupied: &mut Vec<Occupied>,
+    board: &Terrain,
+    walls: &[WallSeg],
+    radius: f64,
+    footprint: &[(f64, f64)],
+    base_r: f64,
+    flying: bool,
+    vanguard: bool,
+    push_m: f64,
+    rules_epoch: u32,
+    zones: Option<&[Zone]>,
+    gates: Option<&Gates>,
+    enemy: &[Occupied],
+    friend_bases: &[Occupied],
+) -> PlaceOutcome {
     let terrain_only =
         |p: (f64, f64)| spot_blocked(board, p, flying, radius, footprint, base_r);
     // discs the search may not enter: gate + radius around every enemy base, the marker gate around
@@ -1324,9 +1353,16 @@ pub fn deploy_place_id_gated(
         if friends.is_empty() || reach <= 0.0 {
             return zone_blocked(p);
         }
-        let near = friends.iter().any(|f| {
-            ((p.0 - f.pos.0).powi(2) + (p.1 - f.pos.1).powi(2)).sqrt() <= radius + f.radius + reach
-        });
+        let near = if friend_bases.is_empty() {
+            friends.iter().any(|f| ((p.0 - f.pos.0).powi(2) + (p.1 - f.pos.1).powi(2)).sqrt() <= radius + f.radius + reach)
+        } else {
+            let own: Vec<(f64, f64)> = if footprint.is_empty() { vec![(0.0, 0.0)] } else { footprint.to_vec() };
+            own.iter().any(|o| {
+                friend_bases.iter().any(|f| {
+                    ((p.0 + o.0 - f.pos.0).powi(2) + (p.1 + o.1 - f.pos.1).powi(2)).sqrt() - base_r - f.radius <= reach
+                })
+            })
+        };
         if near { zone_blocked(p) } else { true }
     };
     let mut spot = best_spot(
@@ -1586,6 +1622,8 @@ pub struct SideQueue {
     /// D6b: the side's distance gates (main queue only), None = today's path.
     gates: Option<Gates>,
     forward_y: f64,
+    /// The side's placed model bases for the friend reach (`deploy_place_id_reach`); empty = the footprint-disc reach.
+    friend_bases: Vec<Occupied>,
 }
 
 /// `deploy_begin` (solo_controller.gd:8950-9047) ALONE: the side's whole draw
@@ -1619,6 +1657,7 @@ fn deploy_begin(specs: &[UnitSpec], zone: &Rect, seed_value: i64) -> SideQueue {
         zones: None,
         gates: None,
         forward_y: if zone.pos.1.abs() < end.1.abs() { zone.pos.1 } else { end.1 },
+        friend_bases: Vec::new(),
     };
     if specs.is_empty() {
         return q; // deploy_begin's empty-roster early return (:8984)
@@ -1682,12 +1721,12 @@ fn deploy_place_next(
     let scout_gap_m = if s.scout && rule_on(rules_epoch, EPOCH_73_V36) { SCOUT_GAP_IN * 0.0254 } else { 0.0 };
     let scout_gate = (scout_gap_m > 0.0).then_some(Gates { min_from_enemy_m: scout_gap_m, ..Default::default() });
     let occ_len = q.occupied.len();
-    let mut o = deploy_place_id_gated(
+    let mut o = deploy_place_id_reach(
         &unit_zone, &sec, fwd, objectives, &mut q.occupied, board, walls,
         radius, &s.footprint, base_r, s.ignores_terrain, s.vanguard, push_m, rules_epoch,
         if s.scout { None } else { q.zones.as_deref() },
         if s.scout { scout_gate.as_ref() } else { q.gates.as_ref() },
-        enemy,
+        enemy, &q.friend_bases,
     );
     // No band spot clears the gap: fall back to the non-Scout path in its own zone.
     if scout_gap_m > 0.0 && scout_enemy_gap_in(o.spot, &s.footprint, base_r, enemy) <= SCOUT_GAP_IN {
@@ -1744,6 +1783,43 @@ fn deploy_place_next(
             data: DeployEventData { x_m: o.spot.0, z_m: o.spot.1, gain_in: 0.0 },
         });
     }
+}
+
+/// One AI deployment turn for the live game (`NmlCore.deploy_place`): `spec` lands in `zone` (its `section`, or the
+/// Scout band) through the same ladder a whole-side deployment uses, against the side's own `occupied` discs so far
+/// (the search's retry marks and the new footprint are appended), the side's placed model bases (`friends`, the friend
+/// reach measured base edge to base edge) and the enemy's placed bases. Returns the placement and the turn's rule lines
+/// (Vanguard push, Scout gap fallback).
+#[allow(clippy::too_many_arguments)]
+pub fn deploy_turn(
+    spec: &UnitSpec,
+    section: i64,
+    zone: &Rect,
+    zones: Option<&[Zone]>,
+    gates: Option<&Gates>,
+    occupied: &mut Vec<Occupied>,
+    friends: &[Occupied],
+    enemy: &[Occupied],
+    objectives: &[(f64, f64)],
+    board: &Terrain,
+    rules_epoch: u32,
+) -> (Placement, Vec<DeployEvent>) {
+    let end = zone.end();
+    let mut q = SideQueue {
+        out: SideDeploy::default(),
+        main: Vec::new(),
+        scouts: Vec::new(),
+        section_of: vec![section],
+        occupied: std::mem::take(occupied),
+        zone: *zone,
+        zones: zones.map(<[Zone]>::to_vec),
+        gates: gates.copied(),
+        forward_y: if zone.pos.1.abs() < end.1.abs() { zone.pos.1 } else { end.1 },
+        friend_bases: friends.to_vec(),
+    };
+    deploy_place_next(&mut q, std::slice::from_ref(spec), 0, objectives, board, board.walls_world_tiered_m(), rules_epoch, enemy);
+    *occupied = q.occupied;
+    (q.out.placements.pop().unwrap_or_default(), q.out.events)
 }
 
 /// One side's whole pregame (design §3.2) in WHOLE-SIDE order: `deploy_begin`,

@@ -9858,12 +9858,15 @@ var _deploy_zone_test := Callable()
 # D6a — Attack & Defend distance gates for the AI's main placements: {"min_from_enemy_in",
 # "max_from_friend_in", "min_from_marker_in"} in inches (a missing key = no such gate). {} = today's path.
 var _deploy_gates := {}
+# The catalog shape of the AI's zone (`DeploymentCatalog.zone_shapes`, table inches) the rules core places in; [] = the rect.
+var _deploy_zone_shapes: Array = []
 
 
-func deploy_begin(zone: Rect2, objectives: Array, blocked_normal: Callable, blocked_flying: Callable, seed_value: int, zone_test: Callable = Callable(), gates: Dictionary = {}) -> int:
+func deploy_begin(zone: Rect2, objectives: Array, blocked_normal: Callable, blocked_flying: Callable, seed_value: int, zone_test: Callable = Callable(), gates: Dictionary = {}, zone_shapes: Array = []) -> int:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	_deploy_zone_test = zone_test
+	_deploy_zone_shapes = zone_shapes
 	_deploy_gates = gates
 	# Stash the context so the round-2 ambush arrival reuses the same objectives + terrain rules.
 	_deploy_objectives = objectives
@@ -9875,26 +9878,29 @@ func deploy_begin(zone: Rect2, objectives: Array, blocked_normal: Callable, bloc
 	# [transport], trying to fill up its cargo limit" — filled BEFORE the queue build, so
 	# cargo rides its transport (S1.5) instead of deploying as its own drop. Lists without
 	# transports draw NOTHING here — the rng sequence (and every existing seed) is untouched.
-	var fill_transports: Array = []
-	var fill_pool: Array = []
+	# The rules core draws the fill on this stream (`NmlCore.deploy_fill`); the engine's can_embark still says
+	# whether a drawn pick fits, and a pick that does not stays off the transport.
+	var fill_cands: Array = []
+	var caps := PackedInt64Array()
 	for u0 in army_manager.get_game_units_for_player(ai_slot):
 		if u0 == null or u0.get_alive_count() <= 0 or (u0.has_method("is_attached") and u0.is_attached()):
 			continue
-		if army_manager.transport_capacity(u0) > 0:
-			fill_transports.append(u0)
-		elif army_manager.transport_of(u0) == null:
-			fill_pool.append(u0)
-	for tr0 in fill_transports:
-		var tries: Array = fill_pool.duplicate()
-		while not tries.is_empty():
-			var pick: GameUnit = tries.pop_at(rng.randi_range(0, tries.size() - 1))
-			if bool(army_manager.can_embark(pick, tr0).get("ok", false)) \
-					and army_manager.set_unit_embarked(pick, tr0, true):
-				fill_pool.erase(pick)
-				record_decision({"kind": "mission", "unit": tr0.get_name(),
-					"rule": "Official Solo rules p.58: the AI fills each transport with random units up to its cargo limit",
-					"candidates": [], "chosen": "loads %s" % pick.get_name(),
-					"why": "transport fill at deployment", "data": {}})
+		var cap: int = army_manager.transport_capacity(u0)
+		if cap > 0 or army_manager.transport_of(u0) == null:
+			fill_cands.append(u0)
+			caps.append(maxi(cap, 0))
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var filled: Dictionary = core.call("deploy_fill", caps, rng.state)
+	rng.state = int(filled.get("state", rng.state))
+	var fills: PackedInt64Array = filled.get("fills", PackedInt64Array())
+	for k in range(0, fills.size() - 1, 2):
+		var tr0: GameUnit = fill_cands[fills[k]]
+		var pick: GameUnit = fill_cands[fills[k + 1]]
+		if bool(army_manager.can_embark(pick, tr0).get("ok", false)) and army_manager.set_unit_embarked(pick, tr0, true):
+			record_decision({"kind": "mission", "unit": tr0.get_name(),
+				"rule": "Official Solo rules p.58: the AI fills each transport with random units up to its cargo limit",
+				"candidates": [], "chosen": "loads %s" % pick.get_name(),
+				"why": "transport fill at deployment", "data": {}})
 	var all_units: Array = []
 	for u in army_manager.get_game_units_for_player(ai_slot):
 		# Attached heroes deploy WITH their host unit (coherency!), never as their own drop.
@@ -9904,12 +9910,6 @@ func deploy_begin(zone: Rect2, objectives: Array, blocked_normal: Callable, bloc
 			all_units.append(u)
 	if all_units.is_empty():
 		return 0
-	var groups := AiDeployment.split_into_groups(all_units.size(), rng)
-	var sections := AiDeployment.assign_sections(groups.size(), rng)
-	var section_of := {}
-	for g in range(groups.size()):
-		for i in groups[g]:
-			section_of[int(i)] = int(sections[g])
 	var flags: Array = []
 	# Both-AI games share ONE controller: a side's (re-)begin may only reset
 	# ITS OWN reserve. The unconditional clear() silently deleted the FIRST
@@ -9944,23 +9944,29 @@ func deploy_begin(zone: Rect2, objectives: Array, blocked_normal: Callable, bloc
 	_deploy_zone_of = kept_zones   # Bug 8: the overlap cleanup constrains each unit to ITS recorded zone
 	_redeploy_done = false    # Re-Deployment (wave 7) fires once, at the game-start transition
 	# Forward-edge doctrine: the zone edge toward the table centre — every metre behind it is
-	# first-turn movement given away (A/B-gated scoring term in AiDeployment.best_spot).
+	# first-turn movement given away (the core's forward-edge term).
 	var forward_y: float = zone.position.y if absf(zone.position.y) < absf(zone.end.y) else zone.end.y
 	# B9 Scout (GF v3.5.1, PDF-verified): scouts deploy in their OWN phase after all other units
 	# ("After all other units are deployed … fully within 12\" of their deployment zone") — so they
 	# get a SEPARATE queue the caller drains via deploy_next_scout() once the main phase is done.
-	var scout_ids := {}
+	# The side's draws (groups, sections, placement order) come from the rules core on the same stream.
+	var rows: Array = []
 	for f in flags:
-		var fd := f as Dictionary
-		if bool(fd.get("scout", false)) and not bool(fd.get("ambush", false)):
-			scout_ids[int(fd["id"])] = true
-	var main_queue: Array = []
-	var scout_queue: Array = []
-	for id in AiDeployment.placement_order(flags, rng):
-		if scout_ids.has(int(id)):
-			scout_queue.append(int(id))
-		else:
-			main_queue.append(int(id))
+		rows.append([bool((f as Dictionary)["scout"]), bool((f as Dictionary)["ambush"])])
+	var drawn: Dictionary = core.call("deploy_order", rng.state, JSON.stringify(rows))
+	if drawn.is_empty():
+		push_error("NmlCore.deploy_order refused: %s" % str(core.call("last_error")))
+		return 0
+	rng.state = int(drawn["state"])
+	var section_of := {}
+	var sections: PackedInt64Array = drawn["section_of"]
+	for i in range(sections.size()):
+		section_of[i] = int(sections[i])
+	var main_queue: Array = Array(drawn["main"])
+	var scout_queue: Array = Array(drawn["scouts"])
+	var scout_ids := {}
+	for id in scout_queue:
+		scout_ids[int(id)] = true
 	_deploy_alt = {"zone": zone, "queue": main_queue, "scout_queue": scout_queue,
 		"all_units": all_units, "section_of": section_of, "occupied": [], "deployed": 0,
 		"seed": seed_value, "forward_y": forward_y, "scout_ids": scout_ids,
@@ -10071,8 +10077,9 @@ func deploy_prioritise_by_points() -> Array:
 
 
 ## A phase's zone for the AI's next placements: the bounding rect plus the optional shape probe.
-func deploy_set_zone(zone: Rect2, zone_test: Callable = Callable()) -> void:
+func deploy_set_zone(zone: Rect2, zone_test: Callable = Callable(), zone_shapes: Array = []) -> void:
 	_deploy_alt["zone"] = zone
+	_deploy_zone_shapes = zone_shapes
 	_deploy_alt["forward_y"] = zone.position.y if absf(zone.position.y) < absf(zone.end.y) else zone.end.y
 	_deploy_zone_test = zone_test
 
@@ -10103,189 +10110,119 @@ func deploy_next_scout() -> GameUnit:
 
 func _deploy_place_id(id: int) -> GameUnit:
 	var zone: Rect2 = _deploy_alt["zone"]
-	var all_units: Array = _deploy_alt["all_units"]
-	var section_of: Dictionary = _deploy_alt["section_of"]
-	var occupied: Array = _deploy_alt["occupied"]
-	var objectives: Array = _deploy_objectives
 	var forward_y: float = float(_deploy_alt.get("forward_y", INF))
-	var blocked_normal: Callable = _deploy_alt["blocked_normal"]
-	var blocked_flying: Callable = _deploy_alt["blocked_flying"]
-	var unit: GameUnit = all_units[id]
-	# B9 Scout: a scout searches the zone EXTENDED forward by its band (scout_band_in), whole-width — it
-	# deploys after all others (queue order) and its forward edge is the band's edge.
+	var unit: GameUnit = (_deploy_alt["all_units"] as Array)[id]
+	var section: int = int((_deploy_alt["section_of"] as Dictionary).get(id, 2))
 	var is_scout: bool = (_deploy_alt.get("scout_ids", {}) as Dictionary).has(id)
-	var scout_gap_fallback := bool(_deploy_alt.get("_scout_gap_fallback", false))
-	var own_zone: Rect2 = zone
-	if is_scout and not scout_gap_fallback:
-		zone = scout_extended_zone(zone, forward_y)
-		forward_y = zone.position.y if absf(zone.position.y) < absf(zone.end.y) else zone.end.y
-	var sec := zone if (is_scout and not scout_gap_fallback) else AiDeployment.section_rect(zone, int(section_of.get(id, 2)))
-	# Deployment REFORMS the unit into a compact grid at its spot — measuring the staging import
-	# rows made wide units never fit their section and they were skipped silently (field test:
-	# "only a few miniatures deploy"). The footprint is the grid the unit WILL take.
-	var radius := _deploy_footprint_radius(unit)
-	var footprint := _deploy_footprint_offsets(unit)   # exact per-model grid → checks every base (finding 1)
-	var base_r := _deploy_base_radius(_deploy_models(unit))
-	var ignores_terrain: bool = unit.has_special_rule("Strider") or unit.has_special_rule("Flying")
-	var blocked := blocked_flying if ignores_terrain else blocked_normal
-	var terrain_only := blocked   # Vanguard pushes measure TERRAIN only (may leave the zone by rule)
-	# M2b — arbitrary deployment zones: outside the polygon counts as BLOCKED ground, so the
-	# spot search zone-checks every candidate base inside the rect section. v0 limits, named:
-	# scouts stay rect-only (their 12" forward band is legal past the zone by rule) and the
-	# overlap-cleanup reshift stays rect-only. Invalid callable = today's path, byte-identical.
-	if not is_scout and _deploy_zone_test.is_valid():
-		var ztest := _deploy_zone_test
-		# D5: wholly within the zone — every footprint base is probed, not only the centre
-		var fp_offsets := footprint
-		blocked = func(p: Vector2) -> bool:
-			var outside: bool = not bool(ztest.call(p))
-			for off in fp_offsets:
-				outside = outside or not bool(ztest.call(p + off))
-			return outside \
-				or (terrain_only.is_valid() and bool(terrain_only.call(p)))
-	# D6a — Attack & Defend distance gates (main placements only, like the zone shape): a disc per
-	# enemy model / marker the search may not enter, and the friend reach as a blocked-ground test.
-	var gate_occ: Array = []
-	if not is_scout and not _deploy_gates.is_empty():
-		var g_enemy := float(_deploy_gates.get("min_from_enemy_in", 0.0)) * INCHES_TO_METERS
-		if g_enemy > 0.0:
-			for e in bases_of_slot(human_slot):
-				gate_occ.append({"pos": e["pos"], "radius": g_enemy + float(e["radius"])})
-		var g_marker := float(_deploy_gates.get("min_from_marker_in", 0.0)) * INCHES_TO_METERS
-		if g_marker > 0.0:
-			for mk in objectives:
-				gate_occ.append({"pos": mk, "radius": g_marker})
-		var g_friend := float(_deploy_gates.get("max_from_friend_in", 0.0)) * INCHES_TO_METERS
-		if g_friend > 0.0 and not occupied.is_empty():
-			var inner_blocked := blocked
-			var friends: Array = occupied.duplicate()
-			blocked = func(p: Vector2) -> bool:
-				for f in friends:
-					if p.distance_to((f as Dictionary)["pos"]) <= radius + float((f as Dictionary)["radius"]) + g_friend:
-						return bool(inner_blocked.call(p)) if inner_blocked.is_valid() else false
-				return true
-	# UX-13: a Scout's search rejects spots within 9" of a non-Scout enemy; an enemy Scout does not count.
-	var gap_enemy: Array = []
-	if is_scout and not scout_gap_fallback and scout_gap_in() > 0.0:
-		gap_enemy = bases_of_slot(human_slot, null, true)
-		for e in gap_enemy:
-			gate_occ.append({"pos": e["pos"], "radius": scout_gap_in() * INCHES_TO_METERS + float(e["radius"])})
-	var occ_len := occupied.size()
-	var threat := _deploy_threat_cb(unit)
-	var threat_w := deploy_threat_in * INCHES_TO_METERS if threat.is_valid() else 0.0
-	var spot := AiDeployment.best_spot(sec, objectives, occupied + gate_occ, radius, blocked, 0.025, radius, footprint, base_r, forward_y, threat, threat_w)
-	var spot_why := "best legal spot toward nearest objective (section, forward-edge doctrine)"
-	if threat.is_valid() and spot != Vector2.INF:
-		spot_why += " (threat-aware: %d enemy envelope(s) over the spot)" % int(threat.call(spot))
-	# DEPLOYLARGE: a LARGE base confined to its section may sit far behind the zone's forward edge
-	# while a neighbour section still holds a legal forward spot — ONE whole-zone re-search takes the
-	# nearer spot. The candidate is chosen BEFORE the wall-bisect retry loop below, so the loop runs
-	# on the final spot either way. Switch off = byte-identical to today.
-	var sec_behind := absf(spot.y - forward_y)
-	if (large_zone_search and not is_scout and spot != Vector2.INF and forward_y != INF
-			and base_r >= LARGE_BASE_RADIUS_IN * INCHES_TO_METERS
-			and sec_behind > LARGE_ZONE_SPOT_BEHIND_M):
-		var zone_spot := AiDeployment.best_spot(zone, objectives, occupied + gate_occ, radius, blocked,
-				0.025, radius, footprint, base_r, forward_y, threat, threat_w)
-		if zone_spot != Vector2.INF and absf(zone_spot.y - forward_y) < sec_behind:
-			spot = zone_spot
-			spot_why = "large base — whole-zone forward spot (section spot was %.1f\" behind the forward edge)" % (sec_behind / INCHES_TO_METERS)
-	# Wall-bisect retries (bug 12c): a spot whose formation grid a wall cuts in half is vetoed by
-	# marking it occupied and re-searching — the unit must never START the game split across a wall.
-	for _retry in range(4):
-		if spot == Vector2.INF:
-			break
-		var bisected := _deploy_footprint_bisected(spot, footprint, base_r)
-		if not bisected and not _deploy_footprint_boxed(spot, footprint, base_r):
-			break
-		occupied.append({"pos": spot, "radius": radius * 0.6})
-		spot = AiDeployment.best_spot(sec, objectives, occupied + gate_occ, radius, blocked, 0.025, radius, footprint, base_r, forward_y, threat, threat_w)
-		spot_why = "re-sited — wall bisected the formation" if bisected \
-				else "re-sited — walls boxed the base in (no straight 12\" exit)"
-	if spot == Vector2.INF:
-		spot = AiDeployment.best_spot(zone, objectives, occupied + gate_occ, radius, blocked, 0.025, radius, footprint, base_r, forward_y, threat, threat_w)
-		spot_why = "section full — whole-zone fallback"
-	if spot == Vector2.INF:
-		# Crowded out of every spaced spot: relax the 1" spacing (allow neighbours to bunch) but STILL
-		# reject blocking/impassable terrain — the army MUST deploy, yet a legal footprint always beats
-		# a spot inside a wall/forest (field-test finding 3: units deployed inside blocking terrain).
-		spot = AiDeployment.best_spot(zone, objectives, gate_occ, radius, blocked, 0.025, radius, footprint, base_r, forward_y, threat, threat_w)
-		spot_why = "crowded — nearest legal (non-terrain) spot, spacing relaxed"
-	if spot == Vector2.INF:
-		# Truly no fully terrain-legal cell anywhere (a terrain-choked table) — must still deploy, so pick
-		# the CLEAREST ground: the spot with the fewest model bases in blocking/dangerous terrain (finding
-		# 1: the old last resort dumped the unit blindly at the section centre, which sat inside a ruin).
-		spot = AiDeployment.least_blocked_spot(zone, objectives, radius, blocked, 0.05, base_r, footprint)
-		spot_why = "terrain-choked — clearest (least-blocked) ground in the zone"
-	# UX-13: no band spot clears the gap — set up in its own zone (gap off); roll back search marks.
-	if is_scout and not scout_gap_fallback and not gap_enemy.is_empty() \
-			and not scout_gap_clear(spot, footprint, base_r, gap_enemy):
-		occupied.resize(occ_len)
-		_deploy_alt["_scout_gap_fallback"] = true
-		var fallback := _deploy_place_id(id)
-		_deploy_alt.erase("_scout_gap_fallback")
-		return fallback
-	_place_unit_at(unit, spot, true)
-	_deploy_zone_of[unit] = zone   # containment for the cleanup (Bug 8)
-	# Vanguard (sweeps A/C — official text: "After this model is deployed, it may be
-	# placed anywhere fully within 9\" of its position."): from EPOCH_16_FREE_PLACEMENT
-	# the placement is the rule's FREE choice within the radius (_vanguard_free_place —
-	# the pushed spot may leave the deploy zone, and may now also step sideways or
-	# backwards); below the gate the corpus's recorded directional push toward the
-	# table centre replays (_vanguard_push). Terrain / own-army overlap / wall-bisect
-	# are checked either way; enemy-model overlap is not (deployment separation makes
-	# it moot in practice — documented edge).
-	if RulesRegistry.unit_rule_active(unit, "Vanguard") \
-			or not RulesRegistry.unit_rules_of_primitive(unit, "Vanguard").is_empty():
-		var v_spot: Vector2
-		# UX-14: from 73 the free placement also keeps the 9" gap to non-Vanguard enemies.
-		var v_occ: Array = occupied
-		if not is_scout and vanguard_gap_in() > 0.0:
-			v_occ = occupied.duplicate()
-			for e in bases_of_slot(human_slot, null, false, true):
-				v_occ.append({"pos": e["pos"], "radius": vanguard_gap_in() * INCHES_TO_METERS + float(e["radius"])})
+	var res := deploy_spot(unit, section, is_scout)
+	if res.is_empty():
+		return null   # fail closed: deploy_spot logged the core's refusal; the unit stays on its tray
+	var spot: Vector2 = res["spot"]
+	_land_core_models(unit, spot, res["models"])
+	(_deploy_alt.get_or_add("placed", []) as Array).append(unit)
+	# containment for the cleanup (Bug 8): the side zone, a scout's band; a Vanguard placement may leave it
+	_deploy_zone_of[unit] = scout_extended_zone(zone, forward_y) if is_scout else zone
+	if bool(res["pushed"]):
+		_deploy_zone_of.erase(unit)
 		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_16_FREE_PLACEMENT:
-			var push_m := float(RulesRegistry.unit_param(unit, "Vanguard", "place_in", 9.0)) * INCHES_TO_METERS
-			v_spot = _vanguard_free_place(spot, objectives, v_occ, terrain_only, radius, footprint, base_r, push_m)
-		else:
-			v_spot = _vanguard_push(unit, spot, zone, v_occ, terrain_only, radius, footprint, base_r)
-		if v_spot != spot:
-			_place_unit_at(unit, v_spot, true)
-			_deploy_zone_of.erase(unit)   # the placed spot MAY legally leave the zone
-			var free := AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_16_FREE_PLACEMENT
-			if free:
-				vanguard_notes.append(_vanguard_note(unit))
-			var rule_text := "Vanguard: after deploying, the unit may be placed anywhere fully within 9\" of its position"
-			var chosen := "%.1f\" repositioned" % (spot.distance_to(v_spot) / INCHES_TO_METERS)
-			var why := "vanguard free placement"
-			if not free:
-				rule_text = "Vanguard: after deploying, the unit may be placed within 9\" — pushed toward the enemy side"
-				chosen = "+%.1f\" forward" % (spot.distance_to(v_spot) / INCHES_TO_METERS)
-				why = "vanguard forward placement"
-			if vanguard_gap_in() > 0.0:
-				rule_text += ", more than %d\" from enemy units that do not have Vanguard" % int(vanguard_gap_in())
-			record_decision({"kind": "deploy", "unit": unit.get_name(), "unit_id": id,
-				"rule": rule_text,
-				"candidates": [], "chosen": chosen, "why": why,
-				"data": {"x_m": v_spot.x, "z_m": v_spot.y}})
-			spot = v_spot
+			vanguard_notes.append(_vanguard_note(unit))
+	for e in res["events"]:
+		var ev := e as Dictionary
+		record_decision({"kind": "deploy", "unit": unit.get_name(), "unit_id": id, "rule": str(ev["rule"]),
+			"candidates": [], "chosen": str(ev["chosen"]), "why": str(ev["why"]),
+			"data": {"x_m": float(ev["x_m"]), "z_m": float(ev["z_m"])}})
 	var deploy_rule := "Solo v3.5.0 AI deployment: objective-near spot in the unit's section; Scout/Ambush overlays"
 	if is_scout:   # rules-must-log: the Scout band and gap this placement used, in the epoch's inches
-		if scout_gap_fallback:
-			deploy_rule += " — Scout gap: no spot more than %d\" from enemy units that are not Scouts in the band; set up in its own zone" % int(scout_gap_in())
-		else:
-			deploy_rule += " — Scout: set up after the other units, at most %d\" ahead of its own zone" % int(scout_band_in())
-			if scout_gap_in() > 0.0:
-				deploy_rule += ", more than %d\" from enemy units that are not Scouts" % int(scout_gap_in())
-	record_decision({"kind": "deploy", "unit": unit.get_name(), "unit_id": id,
-		"rule": deploy_rule,
-		"candidates": [], "chosen": "", "why": spot_why,
-		"data": {"section": int(section_of.get(id, 2)), "x_m": spot.x, "z_m": spot.y}})
-	occupied.append({"pos": spot, "radius": radius})
+		deploy_rule += " — Scout: set up after the other units, at most %d\" ahead of its own zone" % int(scout_band_in())
+		if scout_gap_in() > 0.0:
+			deploy_rule += ", more than %d\" from enemy units that are not Scouts" % int(scout_gap_in())
+	record_decision({"kind": "deploy", "unit": unit.get_name(), "unit_id": id, "rule": deploy_rule,
+		"candidates": [], "chosen": "", "why": "the rules core's deployment spot (NmlCore.deploy_place)",
+		"data": {"section": section, "x_m": spot.x, "z_m": spot.y}})
 	_deploy_alt["deployed"] = int(_deploy_alt.get("deployed", 0)) + 1
 	if deploy_pending() == 0 and deploy_scouts_pending() == 0:
 		deploy_finish()   # the LAST unit overall (main or scout) triggers the settle pass
 	return unit
+
+
+## One AI unit's deployment spot, decided by the rules core (`NmlCore.deploy_place`): the unit's models (host
+## and joined heroes) as base rows, the side's zone and section, the mission gates, the side's own discs so far
+## and the enemy's placed bases. Carries the core's disc list on. Empty = the core refused (logged, fail closed).
+func deploy_spot(unit: GameUnit, section: int, is_scout: bool) -> Dictionary:
+	if is_inside_tree() and multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+		record_decision({"kind": "deploy", "unit": unit.get_name(), "rule": "AI deployment: host authority",
+			"candidates": [], "chosen": "not placed", "why": "a guest never places the AI: the host decides and sends the positions",
+			"data": {}})
+		return {}
+	var zone: Rect2 = _deploy_alt["zone"]
+	var rows: Array = []
+	for m in _deploy_models(unit):
+		var mi := m as ModelInstance
+		var props: Dictionary = (mi.unit as GameUnit).unit_properties if mi.unit is GameUnit else {}
+		var oval := bool(props.get("base_is_oval", false))
+		var round_mm := int(props.get("base_size_round", SeparationChecker.DEFAULT_BASE_MM))
+		rows.append([oval, int(props.get("base_width_mm", SeparationChecker.DEFAULT_BASE_MM)) if oval else round_mm,
+			int(props.get("base_depth_mm", SeparationChecker.DEFAULT_BASE_MM)) if oval else round_mm,
+			int(mi.properties.get("tough", 1)) if mi.properties else 1])
+	var first: Node3D = (_deploy_models(unit)[0] as ModelInstance).node if not rows.is_empty() else null
+	var discs := func(list: Array) -> Array:
+		var out: Array = []
+		for o in list:
+			var p: Vector2 = (o as Dictionary)["pos"]
+			out.append([p.x, p.y, float((o as Dictionary)["radius"])])
+		return out
+	var friends: Array = []   # the side's model bases placed so far this deployment (the friend reach reads them)
+	for p in _deploy_alt.get("placed", []):
+		for m in _deploy_models(p as GameUnit):
+			var node: Node3D = (m as ModelInstance).node
+			if node != null and is_instance_valid(node):
+				friends.append({"pos": Vector2(node.global_position.x, node.global_position.z),
+					"radius": model_base_radius_m(m as ModelInstance)})
+	var half := _table_half_extents()
+	var marks: Array = []
+	for o in _deploy_objectives:
+		marks.append([(o as Vector2).x, (o as Vector2).y])
+	var query := {"unit": {"key": unit.get_name(), "models": rows, "scout": is_scout,
+			"ignores_terrain": unit.has_special_rule("Strider") or unit.has_special_rule("Flying"),
+			"vanguard": RulesRegistry.unit_rule_active(unit, "Vanguard") or not RulesRegistry.unit_rules_of_primitive(unit, "Vanguard").is_empty(),
+			"place_in_in": float(RulesRegistry.unit_param(unit, "Vanguard", "place_in", 9.0)),
+			"regiment": _is_regiment(unit), "skirmish": CoherencyChecker.book_chain_in(unit) <= 6.0,
+			"facing_rad": first.rotation.y if first != null and is_instance_valid(first) else 0.0},
+		"section": section, "zone": [zone.position.x, zone.position.y, zone.size.x, zone.size.y],
+		"zones": _deploy_zone_shapes, "gates": _deploy_gates,
+		"occupied": discs.call(_deploy_alt["occupied"]),
+		"friends": discs.call(friends),
+		"enemy": discs.call(bases_of_slot(human_slot, null, is_scout)),
+		"objectives": marks, "table_ft": [half.x * 2.0 / 0.3048, half.y * 2.0 / 0.3048],
+		"rules_epoch": AiActRecorder.rules_epoch}
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var res: Dictionary = core.call("deploy_place", JSON.stringify(query, "", false, true), AiActRecorder._terrain_line(terrain_type_at))
+	if res.is_empty():
+		var why := str(core.call("last_error"))
+		push_error("NmlCore.deploy_place refused %s: %s" % [unit.get_name(), why])
+		record_decision({"kind": "deploy", "unit": unit.get_name(), "rule": "AI deployment through the rules core",
+			"candidates": [], "chosen": "not placed", "why": "the rules core refused the query: %s" % why, "data": {}})
+		return {}
+	var carried: Array = []
+	for o in res["occupied"]:
+		var row: PackedFloat64Array = o
+		carried.append({"pos": Vector2(row[0], row[1]), "radius": row[2]})
+	_deploy_alt["occupied"] = carried
+	return res
+
+
+## Land a placed unit on the core's model rows (host first, then joined heroes); a regiment reforms as its tray.
+func _land_core_models(unit: GameUnit, spot: Vector2, models: PackedVector2Array) -> void:
+	var alive: Array = _deploy_models(unit)
+	if _is_regiment(unit) or models.size() != alive.size():
+		_place_unit_at(unit, spot, true)
+		return
+	for i in range(alive.size()):
+		var node: Node3D = (alive[i] as ModelInstance).node
+		if node != null and is_instance_valid(node):
+			node.global_position = Vector3(models[i].x, node.global_position.y, models[i].y)
+	_broadcast_positions(unit)
+	face_nearest_enemy(unit)
 
 
 ## The finishing pass after the LAST placement: clear residual overlaps the relaxed "must deploy"
