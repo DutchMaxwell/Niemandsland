@@ -645,3 +645,21 @@ func test_the_gdscript_search_leaf_evaluator_and_research_arms_are_gone() -> voi
 		.override_failure_message("SoloGrade.preset_for still carries core_up").is_false()
 	for b in BLOCKERS:
 		assert_str(String(b["retire"])).is_not_equal("one-core-move MV-12")
+
+
+## one-core-deploy 2.3: the mission reserve rules are the core's. The arrival die, the reserves a side loses with
+## nothing on the table, the one recycled copy and a phase's unit count are asked of NmlCore; the table only throws the
+## tray dice and lands the outcome. RED: put a `>= arrive_on`, an `on_table > 0` or a `match share` back into the table.
+func test_no_table_code_decides_the_mission_reserve_rules() -> void:
+	var sc := _source("res://scripts/solo/solo_controller.gd")
+	var mn := _source("res://scripts/main.gd")
+	var rolls := _span(sc, "func mission_arrival_rolls(")
+	var quota := _span(sc, "static func phase_quota(")
+	var lost := _span(mn, "func _solo_recycle_reserves_lost(")
+	var due := _span(mn, "func _solo_recycle_if_due(")
+	for pair: Array in [[rolls, "\"mission_arrivals\"", ">= arrive_on"], [quota, "\"deploy_phase_quota\"", "match share"],
+			[lost, "\"mission_reserves_lost\"", "on_table > 0"], [due, "\"mission_recycle_due\"", "or bool(gu.get_meta(\"recycle_copy_made\""]]:
+		var body: String = pair[0]
+		assert_str(body).is_not_empty()
+		assert_bool(body.contains(pair[1])).override_failure_message("the table does not ask %s" % pair[1]).is_true()
+		assert_bool(body.contains(pair[2])).override_failure_message("the table decides itself: %s" % pair[2]).is_false()

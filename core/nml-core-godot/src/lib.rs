@@ -1325,6 +1325,38 @@ impl NmlCore {
         arrivecall::zone_contains(&zones_json.to_string(), point_m)
     }
 
+    /// Mission reserves (`deployment::mission_arrivals`): `faces` = one tray die per held unit, in held order;
+    /// returns one bool per die, true = the unit arrives this round.
+    #[func]
+    fn mission_arrivals(&self, faces: PackedInt64Array, round_no: i64, from_round: i64, arrive_on: i64) -> VarArray {
+        let mut out = VarArray::new();
+        for b in nml_core::deployment::mission_arrivals(faces.as_slice(), round_no, from_round, arrive_on) {
+            out.push(&b.to_variant());
+        }
+        out
+    }
+
+    /// Whether a side with `held` mission reserves and `on_table` standing units loses them at this round's start
+    /// (`deployment::mission_reserves_lost`).
+    #[func]
+    fn mission_reserves_lost(&self, recycle: bool, round_no: i64, from_round: i64, on_table: i64, held: i64) -> bool {
+        let n = |v: i64| usize::try_from(v).unwrap_or(0);
+        nml_core::deployment::mission_reserves_lost(recycle, round_no, from_round, n(on_table), n(held))
+    }
+
+    /// Whether a destroyed unit returns to reserve as its one copy (`deployment::mission_recycle_due`).
+    #[func]
+    fn mission_recycle_due(&self, recycle: bool, covered: bool, recycled: bool, held: bool, copy_made: bool) -> bool {
+        nml_core::deployment::mission_recycle_due(recycle, covered, recycled, held, copy_made)
+    }
+
+    /// A deployment phase's unit count (`deployment::phase_quota`): "half" = floor(n / 2), "rest" = what is left, else all.
+    #[func]
+    fn deploy_phase_quota(&self, share: GString, total: i64, placed: i64) -> i64 {
+        let n = |v: i64| usize::try_from(v).unwrap_or(0);
+        nml_core::deployment::phase_quota(&share.to_string(), n(total), n(placed)) as i64
+    }
+
     #[func]
     fn live_handles(&self) -> i64 {
         self.slab.iter().filter(|s| s.is_some()).count() as i64

@@ -4410,14 +4410,13 @@ func _solo_mission_reserves_set_aside() -> void:
 ## unit already dead and every one of those signals comes here.
 func _solo_recycle_if_due(gu: GameUnit) -> void:
 	var cfg := _solo_reserve_cfg()
-	if cfg.is_empty() or not bool(cfg.get("recycle", false)) or gu == null or table == null:
-		return
-	if bool(gu.unit_properties.get("recycled", false)) or bool(gu.unit_properties.get("mission_reserve", false)) \
-			or bool(gu.get_meta("recycle_copy_made", false)):
+	if cfg.is_empty() or gu == null or table == null:
 		return
 	var pid: int = int(gu.unit_properties.get("player_id", 0))
 	var src := gu.source_data as OPRApiClient.OPRUnit
-	if not _solo_reserve_slots(cfg).has(pid) or src == null:
+	if src == null or not bool((ClassDB.instantiate("NmlCore") as Object).call("mission_recycle_due",
+			bool(cfg.get("recycle", false)), _solo_reserve_slots(cfg).has(pid), bool(gu.unit_properties.get("recycled", false)),
+			bool(gu.unit_properties.get("mission_reserve", false)), bool(gu.get_meta("recycle_copy_made", false)))):
 		return
 	var profile := src.duplicate_unit()
 	profile.selection_id = ""
@@ -4442,8 +4441,9 @@ func _solo_recycle_if_due(gu: GameUnit) -> void:
 ## D11a: at a round start with no unit of a covering side left on the table, that side's reserves are lost.
 func _solo_recycle_reserves_lost(round_number: int) -> void:
 	var cfg := _solo_reserve_cfg()
-	if cfg.is_empty() or not bool(cfg.get("recycle", false)) or round_number < int(cfg.get("from_round", 2)):
+	if cfg.is_empty():
 		return
+	var core: Object = ClassDB.instantiate("NmlCore")
 	for slot in _solo_reserve_slots(cfg):
 		var held: Array = []
 		var on_table := 0
@@ -4455,7 +4455,8 @@ func _solo_recycle_reserves_lost(round_number: int) -> void:
 				held.append(gu)
 			else:
 				on_table += 1
-		if on_table > 0 or held.is_empty():
+		if not bool(core.call("mission_reserves_lost", bool(cfg.get("recycle", false)), round_number,
+				int(cfg.get("from_round", 2)), on_table, held.size())):
 			continue
 		for gu in held:
 			(gu as GameUnit).unit_properties["ambush_reserve"] = false
