@@ -71,21 +71,25 @@ static func zone_contains(zone: Dictionary, p: Vector3, r: float, bounds: Rect2)
 ## `at` must sit fully within the zone, off every blocker, inside the table rect.
 static func validate(shape: Array, at: Vector3, rot: float, zone: Dictionary,
 		blockers: Array, bounds: Rect2) -> bool:
+	if shape.is_empty():
+		return true
+	var bases: Array = []
 	for s in shape:
 		var sd := s as Dictionary
 		var off := (sd["off"] as Vector2).rotated(rot)
-		var r := float(sd["r"])
-		var p := Vector3(at.x + off.x, 0.0, at.z + off.y)
-		if not zone_contains(zone, p, r, bounds):
-			return false   # base not FULLY within the zone (GF v3.5.1 p.15 / OPR "Reinforcement")
-		if not bounds.has_point(Vector2(p.x, p.z)):
-			return false
-		for b in blockers:
-			var bd := b as Dictionary
-			var bp := bd["p"] as Vector3
-			if Vector2(p.x, p.z).distance_to(Vector2(bp.x, bp.z)) < r + float(bd["r"]):
-				return false
-	return true
+		bases.append([at.x + off.x, at.z + off.y, float(sd["r"])])
+	var q := {"zone": bounds, "bounds": bounds, "bases": bases,
+		"blockers": blockers.map(func(b: Dictionary) -> Array: return [(b["p"] as Vector3).x, (b["p"] as Vector3).z, float(b["r"])])}
+	match String(zone.get("kind", "")):
+		"circle":
+			q["zone_kind"] = "circle"
+			q["center"] = Vector2((zone["c"] as Vector3).x, (zone["c"] as Vector3).z)
+			q["radius_m"] = float(zone["m"])
+		"edge_strip":
+			q["zone_kind"] = "edge_strip"
+			q["band_m"] = float(zone["m"])
+	# The rules core judges the pick (zone fully, on the table, off every base); a malformed query answers false.
+	return bool((ClassDB.instantiate("NmlCore") as Object).call("ghost_legal", q))
 
 
 func begin(shape: Array, zone: Dictionary, blockers: Array, bounds: Rect2,

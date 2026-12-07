@@ -128,3 +128,4 @@
         assert_eq!(bounds(&g1), (-36, 36, -24, -12));
         assert_eq!(bounds(&g2), (-36, 36, 12, 24));
     }
+mod ghost_legal;
