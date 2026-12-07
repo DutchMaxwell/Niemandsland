@@ -96,3 +96,25 @@ func test_the_defender_is_not_recycled_and_a_round_start_without_attackers_loses
 	for e in _main.battle_log.entries():
 		text += str((e as Dictionary)["text"]) + "\n"
 	assert_str(text).contains("reserve unit(s) are lost")
+
+
+func test_an_arrived_copy_destroyed_on_the_table_does_not_return() -> void:
+	var u := _on_table(2, "Strikers", 2)
+	_kill(u)
+	var c: GameUnit = _copies_of("Strikers")[0]
+	c.unit_properties.erase("mission_reserve")   # it has arrived and stands on the table now
+	c.unit_properties["ambush_reserve"] = false
+	for m in c.models:
+		(m as ModelInstance).is_alive = true
+	_kill(c)
+	assert_int(_copies_of("Strikers").size()).override_failure_message("the copy's own destruction is final").is_equal(1)
+
+
+func test_one_attacker_standing_keeps_the_reserves() -> void:
+	var keep := _on_table(2, "Wardens", 2)
+	var a := _on_table(2, "Runners", 2)
+	_kill(a)
+	_main._solo_recycle_reserves_lost(2)
+	assert_bool(SoloController.unit_in_reserve(_copies_of("Runners")[0])) \
+		.override_failure_message("a unit on the table keeps the side's reserves").is_true()
+	assert_bool(keep.is_destroyed()).is_false()

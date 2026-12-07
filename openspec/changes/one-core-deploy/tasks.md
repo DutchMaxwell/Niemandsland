@@ -12,3 +12,11 @@ existing deployment parity suites green with zero script errors.
   `core/nml-core/src/tests/deployment/deploy_judge.rs`, `test/deploy_judge_door_test.gd` (style rim, edge, Scout gap,
   joined hero, fractional disc centre, oval enemy), and `e2e_solo_deploy_zone_warn_test`,
   `e2e_ft_01_deployment_test`, `e2e_ft_02_scout_test`. Epoch: none (warn and allow only).
+
+## 3. Mission reserves through the rules core
+
+- [x] 3.1 refactor(core): the arrival die, the lost reserves, the one recycled copy and the phase quota are asked of the
+  rules core (`NmlCore.mission_arrivals`, `mission_reserves_lost`, `mission_recycle_due`, `deploy_phase_quota`). Proof:
+  `test/one_core/core_mission_reserve_door_test.gd`, the deletion blocker
+  `test_no_table_code_decides_the_mission_reserve_rules`, `test/e2e/e2e_last_stand_recycle_test.gd`. Epoch: none.
+- [ ] 3.2 refactor(core): the Reinforcement, Spawn and Split spots come from the rules core (`NmlCore.arrive_one`).
