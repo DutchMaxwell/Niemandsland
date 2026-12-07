@@ -330,3 +330,18 @@ static func spell_mods_of(main: Node, unit: GameUnit) -> Array:
 ## Clears all live spell / beat buff records on the table between isolated probes.
 static func clear_spell_mods(main: Node) -> void:
 	main._solo_spell_mods.clear()
+
+
+## Runs the AI body's activation-start, cast probe, beats guard, and single core call for a shotless casting unit
+## on board `h` (released after), returning `{takes, start, marked, ran}`.
+static func ai_cast_and_beats(main: Node, unit: GameUnit, report: Dictionary, h: int, with_beats := true) -> Dictionary:
+	main._solo_core_ai_h = h
+	var takes: bool = await main._solo_ai_activation_start(unit, report)
+	var start := report.duplicate()
+	var after_casts: bool = await main._solo_ai_casts(unit, report, takes)
+	if after_casts and with_beats:
+		report["core_beats"] = true
+	var marked := report.has("cast_door")
+	var ran: bool = await main._solo_ai_core_call(unit, report, null, [])
+	release_ai_board(main, h)
+	return {"takes": takes, "start": start, "marked": marked, "ran": ran}

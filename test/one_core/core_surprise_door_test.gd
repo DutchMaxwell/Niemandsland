@@ -317,29 +317,44 @@ func test_a_burst_before_the_dangerous_test_leaves_the_test_whole(timeout := 900
 	assert_int(CoreActivation.dangerous_mismatches).is_equal(0)
 
 
-## The cast door (switch ON) leaves a casting Surprise bearer on the table (`cast_chain_clear`) until task 3.5: the burst's throws
-## would open the core's call before the cast leg, which `drive` would then close before the casts. Control: the same bearer holding
-## without a cast is taken. RED: the predicate goes by primitive alone (Surprise Attack's is Infiltrate) -> the caster is taken.
+## One-core-beats 3.5b: the cast door (switch ON) takes a casting Surprise Attack bearer too; the burst runs at
+## activation start before the cast leg without closing `cx` early, and the cast runs right after.
 @warning_ignore('unused_parameter')
-func test_the_cast_door_leaves_a_casting_surprise_bearer_on_the_table(timeout := 300000,
+func test_the_cast_door_takes_a_casting_surprise_bearer_and_runs_burst_then_casts(timeout := 300000,
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
 	CoreActivation._cast_env = 1
-	var att := _unit(2, "Att", -2.0, ["Surprise Attack(2)"])
-	var plain := _unit(2, "Plain", -6.0, [])
+	var spell: Dictionary = SpellsRegistry.entry_for("gf", "alien_hives", "Terror Seeker")
+	var att := _unit(2, "Att", -2.0, ["Caster(2)", "Surprise Attack(2)"])
 	var foe := _unit(1, "Def", 2.0, [])
-	var cast := {"caster": att, "caster_unit": att, "name": "Spell", "targets": [foe]}
-	var held: Dictionary = await SoloHarness.ai_core_activation(_main, att, {"action": AiDecision.Action.HOLD, "moved": false},
-		CoreActivation.capture(_main, true), null, [], false)
-	var casting: Dictionary = await SoloHarness.ai_core_activation(_main, att,
-		{"action": AiDecision.Action.HOLD, "moved": false, "casts": [cast]}, CoreActivation.capture(_main, true), null, [], false)
+	att.casts_current = 2
+	var cast := {"caster": att, "caster_unit": att, "name": str(spell["name"]), "spell": spell, "targets": [att],
+		"boost": 0, "interference": 0, "base_target": 4, "threshold": 1, "owner_label": "AI (Att)",
+		"interference_open": false, "boost_sources": [], "interference_sources": [],
+		"conduit": null, "conduit_shaken": [], "pools": []}
+	var report := {"action": AiDecision.Action.HOLD, "moved": false, "casts": [cast]}
+	var h := CoreActivation.capture(_main, true)
+	att.spend_caster_points(1)
+	var lines: Array = []
+	var tap: Callable = Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	_main.seed_tray_rng(0)
+	var runs_before := CoreActivation.ai_runs
+	var casting: Dictionary = await SoloHarness.ai_cast_and_beats(_main, att, report, h, false)
+	_main.battle_log.entry_added.disconnect(tap)
+	var burst_used: bool = bool(att.unit_properties.get("surprise_attack_used", false))
+	var burst_lines: Array = _burst_lines(lines)
+	var cast_lines: Array = lines.filter(func(l: String) -> bool: return l.contains("Terror Seeker"))
 	CoreActivation._cast_env = -1
-	var clear := [CoreActivation.cast_chain_clear(plain), CoreActivation.cast_chain_clear(att)]
-	await _free([att, plain, foe])
-	assert_array(clear).is_equal([true, false])
-	assert_bool(bool(held["takes"]) and (held["start"] as Dictionary).has("core_surprise")) \
-		.override_failure_message("the control: the holding bearer is taken").is_true()
-	assert_bool(bool(casting["takes"]) or (casting["start"] as Dictionary).has("core_surprise")) \
-		.override_failure_message("the cast door took a casting Surprise bearer").is_false()
+	SoloHarness.clear_spell_mods(_main)
+	await _free([att, foe])
+	assert_bool(bool(casting["takes"]) and (casting["start"] as Dictionary).has("core_surprise")) \
+		.override_failure_message("the cast door must take a casting Surprise Attack bearer").is_true()
+	assert_bool(bool(casting["marked"]) and bool(casting["ran"])) \
+		.override_failure_message("the core one-call must resolve both burst and cast").is_true()
+	assert_int(CoreActivation.ai_runs - runs_before).is_equal(1)
+	assert_bool(burst_used).override_failure_message("Surprise Attack latch must land").is_true()
+	assert_int(burst_lines.size()).override_failure_message("expected 1 Surprise Attack line: %s" % [lines]).is_equal(1)
+	assert_int(cast_lines.size()).override_failure_message("cast must still run after the burst: %s" % [lines]).is_greater(0)
 
 
 ## A bearer with no target in reach of its guns still owes the burst: the core call is made for it alone (no volley). RED: drop

@@ -37,14 +37,22 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   `teleport_activation` / `teleport_to`). Door-only input, no epoch. Proof: `activation::beats_delta_teleport_tests` and
   `test/one_core/core_beats_delta_teleport_door_test.gd` (8 seeds each for Teleport and Ethereal: positions within 0.01",
   battle-log line equal, `AiActRecorder` snapshot byte-equal, malformed intent refused).
-- [ ] 3.3 feat(solo): the beats guard covers every pre-attack beat of an activation the core takes. Depends on 3.1, 3.2.
+- [x] 3.3 feat(solo): the beats guard covers every pre-attack beat of an activation the core takes
+  (`CoreActivation.carries_beat` / `BEAT_PRIMITIVES`), `_solo_pay_dangerous` pays the whole block in table order only on
+  refusal before any die, `CoreActivation.note_legacy(self, "table_beats", ...)` counts every table beat run, and the
+  temporary `CoreActivation.beats_to_core` seam is removed. Proof: `test/one_core/core_beats_guard_test.gd` (Courage
+  Buff, Furious Buff, Piercing Tag, Piercing Spotter, Teleport, Re-Position Artillery; `table_beats == 0`, single die /
+  line, end-state parity) and `test/one_core/core_beats_delta_teleport_door_test.gd` on the live default-ON path.
 - [x] 3.4 feat(core) (#4283): Surprise Attack fires in the core's call (its own `paid` flag), and says the rule-named
   "Surprise Attack:" line at the human End too (the core's burst rolled and landed the latch without it, a D-PAR1 line
   gap). The burst's wounds ride a step landing (before, the table never landed them on the human End path). A charge keeps
   the table burst until 3.5 hands the charge door the same `paid`, and a casting bearer stays off the cast door until 3.5.
   A human target's owner places the burst's wounds through the core (`wound_alloc:<bearer>:<target>:surprise`, D-PAR1).
-- [ ] 3.5 feat(solo): the AI door takes every Rush; a charge the charge door takes leaves its beats to the core; a casting
-  activation with a beat bearer is taken. One pull request each.
+- [ ] 3.5 feat(solo): the AI door takes every Rush (done: `CoreActivation.takes_action`, Rush blocker row flipped, proof
+  in `core_beats_guard_test.gd` and `core_dangerous_test.gd`) and a casting activation with a beat bearer is taken (done:
+  `CAST_BEAT_PRIMITIVES` / `cast_chain_clear` / `beat_primitive` deleted, proof in `cast_door_test.gd` and
+  `core_surprise_door_test.gd`); the charge half stays paid-by-table in `run_ai_charge` (#4294 recapture + `paid.beats`)
+  until table beats are retired in 4.1 / 9.1.
 
 ## 4. ai-refusal
 
