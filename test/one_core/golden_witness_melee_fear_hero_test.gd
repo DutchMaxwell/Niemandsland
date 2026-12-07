@@ -2,8 +2,8 @@ extends GdUnitTestSuite
 ## P4.D-47b - the golden witness of Fear and a joined hero in melee, on the OLD table path.
 ##
 ## Companion of golden_witness_test.gd (same boot, same kill switch): it replays family `melee_fear_hero`
-## (the AI charge cases through the core's door; the player-charge and consolidation cases stay in the fixture as the frozen
-## record of the deleted table runners) and compares with test/fixtures/one_core/golden_melee_fear_hero.json.
+## (the AI charge through the core's door, the player's charge through the human charge door; the consolidation cases of
+## the deleted single table functions stay in the fixture as their frozen record) and compares with test/fixtures/one_core/golden_melee_fear_hero.json.
 ## A fault the witness must notice is planted in a copy of the fixture, so the grid is shown to fail, not assumed to.
 ##
 ## Regenerate the fixture ONLY after an intended, owned table change:
@@ -73,25 +73,46 @@ func _case(fixture: Dictionary, scenario: String, seed: int) -> Dictionary:
 func test_the_melee_fear_hero_fixture_matches_the_old_table_path() -> void:
 	var want := _fixture()
 	var got: Dictionary = await _capture()
-	var problems := Harness.compare(want, got, true)   # the player-charge and consolidation cases are frozen: their table runners are gone
+	var problems := Harness.compare(want, got, true)   # the consolidation cases are frozen: their table functions are gone
 	assert_array(problems).override_failure_message("melee Fear/hero witness differs (%s):\n%s" % [
 		Harness.describe_provenance(want, got), "\n".join(problems)]).is_empty()
 
 
-## One capture, one planted fault: it changes exactly one recorded fact in a copy of the fixture, and the compare must
-## name exactly that fact. (The log-line, position and missing-row plants sat on table-runner cases; those are frozen.)
+## One capture, one planted fault per shape that still runs (every AI charge and every player charge scenario): each changes
+## exactly one recorded fact in a copy of the fixture, and the compare must name exactly that case. Then the three kinds of
+## fact D-PAR1 compares: a wound, a missing hero row, the dice. (Wording and positions are free for a door case; the
+## consolidation rows of the single table functions are frozen.)
 func test_planted_faults_in_the_fixture_are_each_reported() -> void:
 	var want := _fixture()
 	var got: Dictionary = await _capture()
 	assert_array(Harness.compare(want, got, true)).override_failure_message(
 		"a fresh capture must match the fixture before a fault is planted").is_empty()
-	# one recorded wound of the first hero case's hero (the unit total moves, the slot row moves with it)
-	var b := want.duplicate(true)
-	var hero_case := _case(b, "hero_charger", 17)
-	hero_case["final"][2]["wounds"] = int(hero_case["final"][2]["wounds"]) - 1
-	var pb := Harness.compare(b, got, true)
-	assert_int(pb.size()).override_failure_message("a changed hero wound went unnoticed: %s" % str(pb)).is_equal(1)
-	assert_str("\n".join(pb)).contains("hero_charger:17")
+	var first_seed := {}   # scenario -> the first seed the run resolved
+	for c in got["cases"]:
+		if not first_seed.has(str(c["scenario"])):
+			first_seed[str(c["scenario"])] = int(c["seed"])
+	assert_array(first_seed.keys()).contains(["fear_charger", "fear_defender", "hero_charger", "hero_defender", "hero_fear_chain",
+		"fear_human", "furious_human", "hero_human"])
+	for scenario: String in first_seed:
+		var key := "%s:%d" % [scenario, int(first_seed[scenario])]
+		var a := want.duplicate(true)
+		var row: Dictionary = _case(a, scenario, int(first_seed[scenario]))["final"][0]
+		row["wounds"] = int(row["wounds"]) + 1
+		var pa := Harness.compare(a, got, true)
+		assert_int(pa.size()).override_failure_message("%s: a changed wound went unnoticed: %s" % [key, str(pa)]).is_equal(1)
+		assert_str("\n".join(pa)).contains(key)
+	# a hero row that is not in the recording (the player's charge with a joined hero)
+	var d := want.duplicate(true)
+	(_case(d, "hero_human", int(first_seed["hero_human"]))["final"] as Array).pop_back()
+	var pd := Harness.compare(d, got, true)
+	assert_int(pd.size()).override_failure_message("a missing hero row went unnoticed: %s" % str(pd)).is_equal(1)
+	assert_str("\n".join(pd)).contains("hero_human:%d" % int(first_seed["hero_human"]))
+	# the dice: another tray state than the table's
+	var e := want.duplicate(true)
+	_case(e, "furious_human", int(first_seed["furious_human"]))["rng"] = "1"
+	var pe := Harness.compare(e, got, true)
+	assert_int(pe.size()).override_failure_message("changed dice went unnoticed: %s" % str(pe)).is_equal(1)
+	assert_str("\n".join(pe)).contains("RULE-UNEQUAL dice")
 
 
 ## The fixture must show what its scenario names. A witness whose Fear never changes a result, or whose hero never

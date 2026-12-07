@@ -297,7 +297,7 @@ _solo_mods_of_chain 5
 _solo_morale_test 34
 _solo_most_models_note 2
 _solo_over9_defense_rule 3
-_solo_pending_replies 30
+_solo_pending_replies 29
 _solo_phase_gates 5
 _solo_pick_interference 2
 _solo_pick_unit_at 6

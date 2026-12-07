@@ -234,3 +234,19 @@ func test_a_fizzled_cast_still_closes_its_card(timeout := 240000) -> void:
 		.contains(["Cast"])
 	assert_str(_card_text("Cast")).contains("fizzles")
 	await E2EBoot.settle(get_tree())   # the activation's trailing bookkeeping, before gdUnit reads
+
+
+## Inertness counter-check for the melee seam: a selfplay sweep sets batch and never forces the
+## stage, so nothing is captured and nothing holds (the headless-without-force half is covered
+## by the volley test above).
+func test_a_batch_melee_never_pays_for_the_stage(timeout := 240000) -> void:
+	SoloHarness.instant(_main)
+	var charger := _melee_unit(1, "Tank", Vector3.ZERO, 1, "Chainblade", 2)
+	var foe := _melee_unit(2, "Foe", Vector3(1.0 * INCH, 0, 0), 3, "", 0)
+	GraphicsSettings.combat_stage_hold_s = 2.5   # would stall per phase if the stage were live
+	CoreActivation.open_session(_main, charger)   # the Charge button opens the activation
+	await SoloHarness.human_charge(_main, charger, foe, true)
+	assert_array(_main.combat_stage._phases) \
+		.override_failure_message("a batch sweep must never capture or hold") \
+		.is_empty()
+	await E2EBoot.settle(get_tree())   # the activation's trailing bookkeeping, before gdUnit reads

@@ -320,3 +320,21 @@ func test_plain_banner_and_the_morale_rating_form_keep_their_names() -> void:
 		"Morale(2) + Hold the Line passes on 2+\n" + _log_text()).is_true()
 	assert_str(_log_text()).contains(
 		"Morale(2) + Hold the Line: Rated gets +3 to morale test rolls (passes on 2+)")
+
+
+## MOR-09b human twin: the player's Valiant charger loses its own melee to an AI defender.
+func _human_valiant_charger_loses() -> void:
+	_arm_pump()
+	_main.solo_ai_slots = {2: true}
+	var charger := _melee_unit(1, "Charger", 0.0, 1, "Blade", ["Valiant"], 3, 9, 0)
+	var defender := _melee_unit(2, "Defender", 1.0, 1, "Spikes", [], 6, 9, 30)
+	_main.seed_tray_rng(7)
+	CoreActivation.open_session(_main, charger)   # the Charge button opens the activation
+	await SoloHarness.human_charge(_main, charger, defender, true)
+
+
+func test_a_human_valiant_charger_that_loses_its_own_melee_gets_no_bonus(timeout := 90000) -> void:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	await _human_valiant_charger_loses()
+	assert_str(_log_text()).not_contains("Charger gets +1 to morale test rolls")
+	assert_str(_log_text()).contains("Banner: Charger gets no +1 — it charged, it was not charged")

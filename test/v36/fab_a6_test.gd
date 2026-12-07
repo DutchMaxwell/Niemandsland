@@ -176,3 +176,22 @@ func test_a_human_hit_and_run_step_longer_than_three_inches_is_refused(timeout :
 	assert_vector(node.global_position) \
 		.override_failure_message("a 4\" Hit & Run step was allowed (log: %s)" % _log_text().strip_edges()) \
 		.is_equal_approx(from, Vector3.ONE * 0.0001)
+
+
+## Lead 09:16: the lock is the SHOT, not the activation — a melee survivor keeps its
+## post-melee containment/back-step drag (the old is_activated read refused it).
+func test_the_post_melee_containment_drag_still_works(timeout := 240000) -> void:
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	_controller_without_reply()
+	var gun := _gun(Vector3.ZERO, "Gun")
+	var foe := _foe(Vector3(1.0 * INCH, 0, 0))
+	await _main.begin_activation(gun)
+	CoreActivation.open_session(_main, gun)   # the Charge button opens the activation
+	await SoloHarness.human_charge(_main, gun, foe, true)
+	await E2EBoot.settle(get_tree())
+	var node: Node3D = (gun.models[0] as ModelInstance).node
+	var from := node.global_position
+	await _drag(node, from, from + Vector3(0, 0, 3.0 * INCH))
+	assert_vector(node.global_position) \
+		.override_failure_message("a melee survivor's containment drag was refused (log: %s)" % _log_text().strip_edges()) \
+		.is_equal_approx(from + Vector3(0, 0, 3.0 * INCH), Vector3.ONE * 0.0001)

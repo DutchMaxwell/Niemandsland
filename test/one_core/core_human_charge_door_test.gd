@@ -746,3 +746,219 @@ func test_r4_auto_charge_logs_core_placed_consolidation_and_pullback() -> void:
 	assert_int(text_b.count("Consolidation: AutoPuller pulls back 1.0\" (Auto charge — charger separates")).override_failure_message(
 		"R4b-b: missing Auto charge pull-back log line (unit, distance, why):\n" + text_b).is_equal(1)
 	RosterSweep.free_units(_main, [att_b, foe_b, anchor_b])
+
+
+# ===== The rule cases the deleted table melee pinned, proven on the door (one fight each, tray seed 7) =====
+
+## One Auto charge of `att` at `foe` through the door; the battle log lines it wrote.
+func _fight(att: GameUnit, foe: GameUnit) -> String:
+	_unit(1, "Anchor", 1, -20.0)   # both sides keep a unit, so no wipe ends the game mid-fight
+	_unit(2, "Anchor2", 1, 40.0)
+	_start_charge(att)
+	assert_bool(bool(_place_charge(att, foe, 0.0).get("ok", false))).is_true()
+	_main.seed_tray_rng(7)
+	var n: int = _main.battle_log.entries().size()
+	await SoloHarness.human_charge(_main, att, foe, true)
+	assert_int(_human_charges()).override_failure_message("the charge did not run in the core").is_equal(1)
+	return _log_from(n)
+
+
+## `text` between the first `from` and the first `to` after it ("" when `from` is missing; to the end when `to` is).
+func _between(text: String, from: String, to: String) -> String:
+	var a := text.find(from)
+	if a < 0:
+		return ""
+	var b := text.find(to, a + from.length())
+	return text.substr(a) if b < 0 else text.substr(a, b - a)
+
+
+func test_r14_impact_hits_take_no_unit_melee_ap_and_the_weapon_strike_does() -> void:
+	var att := _unit(1, "Att", 2, 0.0, 3, 1, {"faction_folder": "orc_marauders", "rules": ["Impact(6)", "Piercing Fighter"]})
+	var foe := _unit(2, "Def", 2, 6.0, 2, 9, {"faction_folder": "orc_marauders"})
+	var text := await _fight(att, foe)
+	var impact := _between(text, "Impact(6) rolls 12 dice", "Att strikes with Blade")
+	assert_str(impact).override_failure_message("Impact saves must be plain:\n%s" % text).contains("Def saves on 4+\n")
+	assert_str(impact).not_contains("Piercing Fighter")
+	var strike := _between(text, "Att strikes with Blade", "Def strikes with Blade")
+	assert_str(strike).contains("Piercing Fighter: AP(+1) against Def")
+	assert_str(strike).contains("Def saves on 5+ (Def 4+, AP 1)")
+
+
+func test_r15_retaliate_and_deathstrike_hits_take_no_unit_melee_ap() -> void:
+	var att := _unit(1, "Att", 1, 0.0, 30, 30, {"faction_folder": "orc_marauders"})
+	var foe := _unit(2, "Def", 2, 6.0, 2, 9, {"faction_folder": "blood_prime_brothers", "defense": 6, "rules": ["Retaliate(2)", "Piercing Fighter"]})
+	var text := await _fight(att, foe)
+	var lash := _between(text, "Retaliate: Def lashes back", "Def strikes with Blade")
+	assert_str(lash).override_failure_message("Retaliate hits must be saved plainly:\n%s" % text).contains("Att saves on 4+\n")
+	assert_str(lash).not_contains("Piercing Fighter")
+	assert_str(_between(text, "Def strikes with Blade", "Melee result")).contains("Att saves on 5+ (Def 4+, AP 1)")
+
+
+func test_r16_deathstrike_hits_take_no_unit_melee_ap() -> void:
+	var att := _unit(1, "Att", 1, 0.0, 30, 30, {"faction_folder": "orc_marauders"})
+	var foe := _unit(2, "Def", 2, 6.0, 2, 1, {"faction_folder": "infected_colonies", "defense": 6, "rules": ["Deathstrike(2)", "Piercing Fighter"]})
+	var text := await _fight(att, foe)
+	var dying := _between(text, "Deathstrike: Def's dying models lash out", "Melee result")
+	assert_str(dying).override_failure_message("Deathstrike hits must be saved plainly:\n%s" % text).contains("Att saves on 4+\n")
+	assert_str(dying).not_contains("Piercing Fighter")
+	assert_str(text).contains("Melee result: Att took 0, Def took")   # a wiped defender is no loser with a morale test
+
+
+func test_r17_impact_hits_take_neither_bane_nor_the_chargers_unstoppable() -> void:
+	var att := _unit(1, "Att", 1, 0.0, 20, 1, {"faction_folder": "orc_marauders", "rules": ["Bane", "Unstoppable", "Impact(30)"]})
+	var foe := _unit(2, "Def", 2, 6.0, 2, 30, {"faction_folder": "orc_marauders", "rules": ["Regeneration"]})
+	var text := await _fight(att, foe)
+	var impact := _between(text, "Impact(30) rolls 30 dice", "Att strikes with Blade")
+	assert_str(impact).override_failure_message("Impact wounds must meet Regeneration:\n%s" % text).contains("regeneration dice")
+	assert_str(impact).not_contains("Bane:")
+	var strike := _between(text, "Att strikes with Blade", "Def strikes with Blade")
+	assert_str(strike).contains("Bane: Def re-rolls")
+	assert_str(strike).contains("wounds ignore Regeneration — no regeneration roll")
+
+
+func test_r18_impact_hits_take_no_piercing_mark_grant() -> void:
+	var att := _unit(1, "Att", 2, 0.0, 3, 1, {"rules": ["Impact(6)"]})
+	var foe := _unit(2, "Def", 2, 6.0, 2, 9)
+	SoloHarness.record_spell_mod(_main, foe, "Piercing Fighting Mark", {"grants_rule": "AP(+1) in melee",
+		"beneficiary": "attackers", "duration": "once", "scope": "melee", "no_live_grant": true})
+	var text := await _fight(att, foe)
+	assert_str(_between(text, "Impact(6) rolls 12 dice", "Att strikes with Blade")).override_failure_message(
+		"Impact saves must be plain:\n%s" % text).contains("Def saves on 4+\n")
+	assert_str(_between(text, "Att strikes with Blade", "Def strikes with Blade")).contains("Def saves on 5+ (Def 4+, AP 1)")
+
+
+func test_r19_a_deadly_weapon_triggers_retaliate_with_its_multiplied_wounds() -> void:
+	var att := _unit(1, "Att", 1, 0.0, 20, 30, {}, {"rules": ["Deadly(3)"]})
+	var foe := _unit(2, "Def", 6, 6.0, 2, 3, {"faction_folder": "alien_hives", "rules": ["Retaliate(3)"]})
+	var text := await _fight(att, foe)
+	assert_str(text).contains("Deadly(3): 6 unsaved ×3, no carry-over → 18 wounds dealt (Blade)")
+	assert_str(text).contains("Retaliate: Def lashes back — 54 hits (Def: 18 wounds × 3)")
+
+
+func test_r20_thrust_works_on_the_charge_and_not_on_the_strike_back() -> void:
+	var att := _unit(1, "Att", 2, 0.0, 4, 3, {"quality": 4}, {"rules": ["Thrust"]})
+	var foe := _unit(2, "Def", 2, 6.0, 2, 3, {"quality": 4}, {"rules": ["Thrust"]})
+	var text := await _fight(att, foe)
+	var strike := _between(text, "Att charges Def", "Att strikes with Blade")
+	assert_str(strike).override_failure_message("a charging Thrust weapon hits one better:\n%s" % text).contains("hits (3+)")
+	assert_str(_between(text, "Att strikes with Blade", "Def strikes with Blade")).contains("Def saves on 5+ (Def 4+, AP 1)")
+	var back := _between(text, "Def takes", "Melee result")
+	assert_str(back).override_failure_message("the strike back rolls plain quality:\n%s" % text).contains("(4+)\nDef strikes with Blade")
+	assert_str(back).contains("Att saves on 4+\n")
+
+
+func test_r22_versatile_picks_on_its_own_charge_and_never_on_the_strike_back() -> void:
+	var att := _unit(1, "Att", 2, 0.0, 2, 3)
+	var foe := _unit(2, "Def", 2, 6.0, 2, 3, {"rules": ["Versatile Expert"]})
+	var text := await _fight(att, foe)
+	assert_str(text).contains("Def strikes with Blade")
+	assert_str(text).override_failure_message("a strike back must not pick:\n%s" % text).not_contains(" picks ")
+	CoreActivation.reset_all(_main)
+	CoreActivation.human_charges = 0
+	_main.opr_army_manager.current_round += 1
+	var expert := _unit(1, "Experts", 2, 0.0, 2, 3, {"z_step_in": 1.3, "rules": ["Versatile Expert"]})
+	for m in expert.models:
+		(m as ModelInstance).node.global_position.z += 12.0 * IN2M
+	var grunts := _unit(2, "Grunts", 2, 6.0, 2, 3)
+	for m in grunts.models:
+		(m as ModelInstance).node.global_position.z += 12.0 * IN2M
+	_start_charge(expert)
+	assert_bool(bool(_place_charge(expert, grunts, 0.0).get("ok", false))).is_true()
+	var n: int = _main.battle_log.entries().size()
+	await SoloHarness.human_charge(_main, expert, grunts, true)
+	assert_str(_log_from(n)).contains("Versatile Expert: Experts picks ")
+
+
+func test_r23_counter_and_its_counter_attack_alias_strike_first_exactly_once() -> void:
+	var att := _unit(1, "Att", 2, 0.0, 2, 3)
+	var foe := _unit(2, "Def", 2, 6.0, 2, 3, {"game_system": "aof", "faction_folder": "ratmen", "rules": ["Counter-Attack"]})
+	var text := await _fight(att, foe)
+	assert_int(text.count("Counter: Def strikes first")).override_failure_message(text).is_equal(1)
+	assert_int(text.count("Def strikes with Blade")).override_failure_message("the alias must not strike twice:\n%s" % text).is_equal(1)
+	assert_bool(text.find("Def strikes with Blade") < text.find("Att strikes with Blade")).is_true()
+
+
+func test_r24_a_unit_without_counter_strikes_back_after_the_charger() -> void:
+	var att := _unit(1, "Att", 2, 0.0, 2, 3)
+	var foe := _unit(2, "Def", 2, 6.0, 2, 3)
+	var text := await _fight(att, foe)
+	assert_str(text).not_contains("strikes first")
+	assert_bool(text.find("Att strikes with Blade") < text.find("Def strikes with Blade")).is_true()
+
+
+func test_r25_a_shaken_defender_strikes_back_as_fatigued() -> void:
+	var att := _unit(1, "Att", 2, 0.0, 2, 3)
+	var foe := _unit(2, "Def", 3, 6.0, 2, 3)
+	foe.is_shaken = true
+	var text := await _fight(att, foe)
+	assert_str(text).contains("Shaken: Def strikes back counting as fatigued (6+)")
+	assert_str(_between(text, "Shaken: Def strikes back", "Def strikes with Blade")).contains("(6+)\n")
+
+
+func test_r26_a_limited_assault_weapon_is_spent_by_its_melee() -> void:
+	var att := _unit(1, "Att", 1, 0.0, 2, 3, {}, {"name": "Assault Pistol", "range_in": 12, "rules": ["Assault", "Limited"]})
+	var foe := _unit(2, "Def", 3, 6.0, 2, 3)
+	var text := await _fight(att, foe)
+	assert_str(text).contains("Assault: Assault Pistol also strikes in melee")
+	assert_int(text.count("Assault Pistol (Limited) is used up in melee")).is_equal(1)
+
+
+func test_r27_unstoppable_strips_evasive_in_melee_printed_and_granted() -> void:
+	var att := _unit(1, "Att", 2, 0.0, 4, 3, {"quality": 4}, {"rules": ["Unstoppable"]})
+	var foe := _unit(2, "Def", 2, 6.0, 2, 3, {"rules": ["Evasive"]})
+	var text := await _fight(att, foe)
+	assert_str(text).contains("Unstoppable: negative to-hit modifiers ignored")
+	assert_str(_between(text, "Att charges Def", "Att strikes with Blade")).contains("hits (4+)")
+
+
+func test_r28_a_plain_strike_pays_evasive_and_a_spell_granted_unstoppable_does_not() -> void:
+	var att := _unit(1, "Att", 2, 0.0, 4, 3, {"quality": 4})
+	var foe := _unit(2, "Def", 2, 6.0, 2, 3, {"rules": ["Evasive"]})
+	SoloHarness.record_spell_mod(_main, att, "Drain Spirit", {"grants_rule": "Unstoppable", "beneficiary": "", "scope": "melee", "duration": "once"})
+	var text := await _fight(att, foe)
+	assert_str(_between(text, "Att charges Def", "Att strikes with Blade")).override_failure_message(text).contains("hits (4+)")
+	assert_str(_between(text, "Att strikes with Blade", "Melee result")).override_failure_message(
+		"the control: the plain strike back pays nothing, the charger's Evasive-free roll is the grant:\n%s" % text).contains("(3+)\nDef strikes with Blade")
+
+
+func test_r29_ravage_rolls_its_pool_once_before_the_strike() -> void:
+	var att := _unit(1, "Att", 2, 0.0, 2, 3, {"game_system": "aof", "faction_folder": "beastmen", "rules": ["Ravage(2)"]})
+	var foe := _unit(2, "Def", 3, 6.0, 2, 3)
+	var text := await _fight(att, foe)
+	assert_int(text.count("Ravage(2): Att rolls 4 dice")).override_failure_message(text).is_equal(1)
+
+
+func test_r29b_regenerative_strength_rolls_its_tokens_once_and_stamps_the_round() -> void:
+	var att := _unit(1, "Att", 1, 0.0, 1, 3, {"faction_folder": "alien_hives", "rules": ["Regenerative Strength"], "ledger": {"growth_regenerative_strength": 3}})
+	var foe := _unit(2, "Def", 6, 6.0, 1, 3)
+	var text := await _fight(att, foe)
+	assert_int(text.count("Regenerative Strength: Att rolls 3 dice")).override_failure_message(text).is_equal(1)
+	assert_int(int(att.unit_properties.get("regenerative_strength_round", -1))).override_failure_message(
+		"the once-per-round stamp must come back onto the unit").is_equal(1)
+
+
+func test_r30_parry_cuts_strike_hits_and_no_impact_hit() -> void:
+	var att := _unit(1, "Att", 2, 0.0, 6, 3, {"rules": ["Impact(3)"]})
+	var foe := _unit(2, "Def", 3, 6.0, 2, 9, {"rules": ["Parry(1)"]})
+	var text := await _fight(att, foe)
+	assert_str(_between(text, "Impact(3) rolls 6 dice", "Att strikes with Blade")).not_contains("Parry")
+	assert_int(text.count("Parry: Def rolls 3 dice")).override_failure_message(text).is_equal(1)
+
+
+func test_r32_the_survivor_that_cannot_move_still_logs_its_consolidation() -> void:
+	var att := _unit(1, "Att", 1, 0.0, 20, 1, {"rules": ["Impact(30)"]})
+	var foe := _unit(2, "Def", 2, 6.0, 2, 30)
+	var text := await _fight(att, foe)
+	assert_str(text).contains("Att destroyed")
+	assert_int(text.count("onsolidat")).override_failure_message("every applied rule logs:\n%s" % text).is_greater_equal(1)
+	assert_str(text).override_failure_message("a wiped charger takes no morale test:\n%s" % text).not_contains("Att passes morale")
+
+
+func test_r33_a_spell_defense_buff_is_named_on_the_melee_save() -> void:
+	var att := _unit(1, "Att", 2, 0.0, 4, 3)
+	var foe := _unit(2, "Def", 2, 6.0, 2, 3)
+	SoloHarness.record_spell_mod(_main, foe, "Warding Chant", {"kind": "buff", "modifier": {"def_mod": 1}, "duration": "round"})
+	var text := await _fight(att, foe)
+	var save := _between(text, "Att strikes with Blade", "Def strikes with Blade")
+	assert_str(save).override_failure_message("the buff must be named on the save:\n%s" % text).contains("Warding Chant")
+	assert_str(save).contains("saves on 3+")

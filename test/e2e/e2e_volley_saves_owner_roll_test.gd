@@ -196,3 +196,44 @@ func test_a_solo_volley_at_an_ai_unit_still_auto_rolls(timeout := 120000) -> voi
 	await _door_fire(shooter, target)
 	assert_int(_prompts.size()).override_failure_message("an AI unit's saves opened a prompt").is_equal(0)
 	assert_str(_log_text()).contains("AI (Wardens) defends: ")
+
+
+func _drive_charge(charger: GameUnit, defender: GameUnit) -> void:
+	CoreActivation.open_session(_main, charger)   # the Charge button opens the activation
+	await SoloHarness.human_charge(_main, charger, defender, true)
+	_flow_done = true
+
+
+## Control: the same guest striking the host's unit in MELEE already routes the saves to the owner.
+func test_a_melee_strike_at_the_other_humans_unit_asks_its_owner_to_roll(timeout := 120000) -> void:
+	var host_unit := _armed(1, "Guards", 1.2, 0)
+	var mine := _armed(2, "Raiders", 0.0, 0)
+	_drive_charge(mine, host_unit)
+	var seen: Array = await _serve()
+	assert_bool(_flow_done).is_true()
+	var kinds: Array = seen.map(func(s: Array) -> String: return str(s[0]))
+	assert_bool(kinds.has("defense")).override_failure_message(
+		"melee saves of the host's unit did not go to its owner (requests: %s)" % str(seen)).is_true()
+	assert_str(_log_text()).not_contains(" defends: ")
+	assert_str(_log_text()).contains("Host rolled their defense")
+
+
+## Step 3.6 audit: a human charge's Impact hits at the other human's unit are that unit's saves too.
+func test_an_impact_charge_at_the_other_humans_unit_asks_its_owner_to_roll(timeout := 120000) -> void:
+	var host_unit := _armed(1, "Guards", 1.2, 0)
+	var mine := _armed(2, "Raiders", 0.0, 0)
+	mine.unit_properties["special_rules"] = ["Impact(10)"]
+	_drive_charge(mine, host_unit)
+	var seen: Array = await _serve()
+	assert_bool(_flow_done).is_true()
+	# The core's request carries no purpose text: the Impact saves are the FIRST defense request after the Impact line.
+	var text := _log_text()
+	var at_impact := text.find("Impact(10) rolls 10 dice")
+	assert_int(at_impact).override_failure_message("fixture: no Impact roll:\n%s" % text).is_greater_equal(0)
+	assert_int(seen.filter(func(s: Array) -> bool: return str(s[0]) == "defense").size()).override_failure_message(
+		"the Impact saves of the host's unit never went to its owner (requests: %s)" % str(seen)).is_greater_equal(1)
+	var at_wait := text.find("Waiting for Host", at_impact)
+	var at_strike := text.find("Raiders strikes with", at_impact)
+	assert_bool(at_wait > at_impact and (at_strike < 0 or at_wait < at_strike)).override_failure_message(
+		"the owner was not asked for the Impact saves before the strike:\n%s" % text).is_true()
+	assert_str(_log_text()).not_contains("Host defends: ")

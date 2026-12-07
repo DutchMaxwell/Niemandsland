@@ -142,3 +142,24 @@ func test_a_planted_morale_fixture_line_is_reported() -> void:
 	assert_int(problems.size()).override_failure_message(
 		"a changed morale fixture line went unnoticed — the witness cannot fail").is_equal(1)
 	assert_str(str(problems[0])).contains("planted")
+
+
+## The melee shapes: the player's charge replays through the human charge door and compares by D-PAR1; the single-function rows are frozen.
+func test_the_melee_shapes_fixture_matches_the_human_charge_door() -> void:
+	var want := Harness.load_fixture(Harness.fixture_path(Harness.MELEE_SHAPES_FAMILY))
+	assert_bool(want.is_empty()).override_failure_message(
+		"fixture missing: %s" % Harness.MELEE_SHAPES_FIXTURE_PATH).is_false()
+	var got: Dictionary = await Harness.capture(_main, Harness.MELEE_SHAPES_FAMILY)
+	assert_int((got["cases"] as Array).size()).is_equal(Harness.SEEDS.size())
+	var problems := Harness.compare(want, got, true)
+	assert_array(problems).override_failure_message("melee-shapes witness differs (%s):\n%s" % [
+		Harness.describe_provenance(want, got), "\n".join(problems)]).is_empty()
+	# planted: one recorded wound of the defender in a copy of the fixture, and the compare names exactly that case
+	var planted := want.duplicate(true)
+	for c in planted["cases"]:
+		if str(c["scenario"]) == "human_charge" and int(c["seed"]) == int(Harness.SEEDS[0]):
+			c["final"][0]["wounds"] = int(c["final"][0]["wounds"]) - 1
+	var found := Harness.compare(planted, got, true)
+	assert_int(found.size()).override_failure_message("a changed wound went unnoticed - the witness cannot fail: %s" % str(found)).is_equal(1)
+	assert_str("\n".join(found)).contains("human_charge:%d" % int(Harness.SEEDS[0]))
+
