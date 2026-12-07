@@ -1,0 +1,696 @@
+extends GdUnitTestSuite
+## Dangerous Terrain + Wound Morale + human hero-morale choice through the rules core.
+## Frozen table witness recorded on unmodified origin/main (`test/fixtures/one_core/golden_effects_dangerous_table.json`),
+## covering plain/zero/unstable/epoch/wreck/human-auto/shaken-idle/deferred-morale/lone-hero cases plus the
+## solo/hotseat/AI/online seat matrix, remote peer wound_alloc + peer-drop fallback, and human hero-morale choice.
+## Real: scenes/main.tscn, NmlCore, CoreActivation, BattleLog, SoloController, DiceRollerControl.
+## Constructed: deterministic units (ParityTable/E2EBoot), painted Dangerous cells, FakeNet transport stub.
+
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ParityTable := preload("res://test/parity/parity_table.gd")
+const GOLDEN_PATH := "res://test/fixtures/one_core/golden_effects_dangerous_table.json"
+const GUEST_PEER := 42
+const INCH := 0.0254
+const SIDE := {
+	"quality": 4, "defense": 4, "tough": 1, "x_in": 0.0, "z_step_in": 1.2,
+	"game_system": "gf", "faction_folder": "battle_brothers", "rules": [],
+}
+const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 4, "rules": []}
+
+
+class FakeNet extends "res://scripts/network_manager.gd":
+	var sent: Array = []
+	var my_slot := 1
+
+	func is_multiplayer_active() -> bool:
+		return true
+
+	func get_my_player_slot() -> int:
+		return my_slot
+
+	func _validate_rpc_ready(_context: String = "") -> bool:
+		return true
+
+	func slot_has_human_peer(slot: int) -> bool:
+		return slot != my_slot and peer_to_slot.values().has(slot)
+
+	func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:
+		sent.append({"t": type, "p": payload, "to": target_peer})
+		return true
+
+	func broadcast_log_event(_category: int, _text: String, _ai: bool = false, _detail: String = "") -> void:
+		pass
+
+	func broadcast_model_wounds(_m: Variant) -> void:
+		pass
+
+
+var _runner: GdUnitSceneRunner
+var _main: Node
+var _root_before: Array
+var _real_net: Node
+var _net: FakeNet
+var _epoch0 := 0
+var _painted: Dictionary = {}
+
+
+func before_test() -> void:
+	_epoch0 = AiActRecorder.rules_epoch
+	E2EBoot.arm_harness_mode()
+	_root_before = E2EBoot.root_children(get_tree())
+	_runner = scene_runner(E2EBoot.MAIN_SCENE)
+	_main = _runner.scene()
+	await _runner.simulate_frames(4)
+	_real_net = _main.network_manager
+	SoloHarness.lesson_paused(_main, true)
+	SoloHarness.start(_main, [2], 1)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 1
+	SoloHarness.instant(_main)
+	SoloHarness.fast(_main)
+	SoloHarness.auto_saves(_main)
+	CoreActivation._choice_on = {}
+	_painted = {}
+
+
+func after_test() -> void:
+	_unpaint()
+	_end_session()
+	AiActRecorder.rules_epoch = _epoch0
+	if _main != null:
+		CoreActivation.reset_all(_main)
+		CoreActivation._env = -1
+		CoreActivation._choice_on = {}
+		_main.solo_ai_slots = {}
+	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+	_main = null
+	_runner = null
+
+
+func _unpaint() -> void:
+	if _main != null and not _painted.is_empty():
+		DangerousHarness.unpaint_cells(_main, _painted)
+		_painted = {}
+
+
+func _end_session() -> void:
+	if _main != null and _real_net != null:
+		_main.network_manager = _real_net
+	if _net != null:
+		_net.free()
+		_net = null
+
+
+func _online_host(peers: Dictionary) -> void:
+	_end_session()
+	_net = FakeNet.new()
+	_net.is_host = true
+	_net.my_slot = 1
+	_net.army_manager = _main.opr_army_manager
+	_net.peer_to_slot = peers
+	_main.network_manager = _net
+	_main.solo_ai_slots = {}
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	SoloHarness.controller(_main)
+
+
+func _reset_board(ai_slots: Array[int] = [2], epoch := -1) -> void:
+	_unpaint()
+	_end_session()
+	DangerousHarness.clear_units(_main)
+	CoreActivation.reset_all(_main)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 1
+	AiActRecorder.rules_epoch = _epoch0 if epoch < 0 else epoch
+	if ai_slots.is_empty():
+		_main.solo_ai_slots = {}
+		_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+		SoloHarness.controller(_main)
+	else:
+		SoloHarness.start(_main, ai_slots, 1)
+	SoloHarness.instant(_main)
+	SoloHarness.fast(_main)
+	SoloHarness.auto_saves(_main)
+	_main.battle_log.clear()
+
+
+func _seed_faces(want: Array) -> void:
+	for cand in range(200000):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = cand
+		var ok := true
+		for w in want:
+			if rng.randi_range(1, 6) != int(w):
+				ok = false
+				break
+		if ok:
+			_main.seed_tray_rng(cand)
+			return
+	fail("no tray RNG seed found for faces %s" % str(want))
+
+
+func _make_unit(pid: int, unit_name: String, models: int, x_in := 0.0, extra := {}, weapon := {}) -> GameUnit:
+	var spec := SIDE.merged({"player": pid, "name": unit_name, "models": models, "x_in": x_in}, true).merged(extra, true)
+	var u: GameUnit = ParityTable._make_unit(_main, spec, weapon)
+	# Progressive z spacing breaks every centroid distance tie so casualty order is unique across table & core.
+	for i in range(models):
+		var m := u.models[i] as ModelInstance
+		if m != null and m.node != null:
+			m.node.global_position = Vector3(x_in * INCH, 0.0, (float(i) * 1.2 + float(i * i) * 0.12) * INCH)
+	return u
+
+
+func _make_mixed_tough_unit(pid: int, unit_name: String, x_in := 0.0) -> GameUnit:
+	var u := _make_unit(pid, unit_name, 2, x_in, {}, {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 2, "rules": []})
+	var m0 := u.models[0] as ModelInstance
+	var m1 := u.models[1] as ModelInstance
+	m0.wounds_max = 1
+	m0.wounds_current = 1
+	m0.properties["weapons"] = [{"name": "Rifle"}]
+	m1.wounds_max = 3
+	m1.wounds_current = 3
+	m1.properties["weapons"] = [{"name": "Flamer"}]
+	return u
+
+
+func _join_hero(host: GameUnit, hero: GameUnit) -> void:
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
+
+
+func _snap(u: GameUnit, hero: GameUnit = null) -> Dictionary:
+	var out := {
+		"alive": u.get_alive_count(),
+		"wounds": u.models.map(func(m: ModelInstance) -> int: return m.wounds_current if m.is_alive else 0),
+		"shaken": u.is_shaken,
+	}
+	if hero != null:
+		out["hero_alive"] = hero.get_alive_count()
+		out["hero_wounds"] = hero.models.map(func(m: ModelInstance) -> int: return m.wounds_current if m.is_alive else 0)
+		out["hero_shaken"] = hero.is_shaken
+	return out
+
+
+func _log_lines() -> Array:
+	var out: Array = []
+	for e in _main.battle_log.entries():
+		out.append("%d|%s" % [int((e as Dictionary)["category"]), str((e as Dictionary)["text"])])
+	return out
+
+
+static func _norm_lines(lines: Array) -> Array:
+	return lines.filter(func(l: Variant) -> bool: return not str(l).contains(": the owner allocates "))
+
+
+func _feed_clicks(target: GameUnit, clicks: Array, seen: Array, rebatch := false) -> Timer:
+	var timer := Timer.new()
+	timer.wait_time = 0.04
+	_main.add_child(timer)
+	var queue := clicks.duplicate()
+	timer.timeout.connect(func() -> void:
+		if DangerousHarness.model_pick_empty(_main) or queue.is_empty():
+			return
+		var idx := int(queue.front())
+		var snap: Array = target.models.map(func(m: ModelInstance) -> int: return m.wounds_current if m.is_alive else 0)
+		if SoloHarness.wound_pick(_main, target, idx):
+			queue.pop_front()
+			seen.append(snap)
+			if rebatch and queue.is_empty():
+				SoloHarness.instant(_main, true))
+	timer.start()
+	return timer
+
+
+func _schedule_hero_prompt(accept: bool, seen: Array) -> Timer:
+	var timer := Timer.new()
+	timer.wait_time = 0.04
+	_main.add_child(timer)
+	timer.timeout.connect(func() -> void:
+		if not is_instance_valid(_main):
+			return
+		for c in _main.get_children():
+			if c is PromptCard and (c as PromptCard).visible and (c as PromptCard).title == "Hero morale":
+				seen.append(true)
+				if accept:
+					(c as PromptCard).ok_button.pressed.emit()
+				else:
+					(c as PromptCard).cancel_button.pressed.emit()
+				timer.stop()
+				return)
+	timer.start()
+	return timer
+
+
+func _until(cond: Callable, seconds := 20.0) -> void:
+	var waited := 0.0
+	while not cond.call() and waited < seconds:
+		await get_tree().create_timer(0.04).timeout
+		waited += 0.04
+
+
+func _requests() -> Array:
+	return _net.sent.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll") if _net != null else []
+
+
+func _run_golden_case(case_name: String) -> Dictionary:
+	match case_name:
+		"plain_wounds":
+			_reset_board([2], AiActRecorder.EPOCH_73_V36)
+			var u := _make_unit(2, "Grunts", 4, 0.0, {}, RIFLE)
+			_seed_faces([1, 4, 1, 5])
+			await DangerousHarness.pay_dangerous(_main, u, 4)
+			return {"case": case_name, "state": _snap(u), "lines": _log_lines()}
+		"zero_wounds":
+			_reset_board([2], AiActRecorder.EPOCH_73_V36)
+			var u := _make_unit(2, "Scouts", 4, 0.0, {}, RIFLE)
+			_seed_faces([2, 3, 4, 6])
+			await DangerousHarness.pay_dangerous(_main, u, 4)
+			return {"case": case_name, "state": _snap(u), "lines": _log_lines()}
+		"unstable_ruin":
+			_reset_board([2], AiActRecorder.EPOCH_73_V36)
+			var u := _make_unit(2, "Beasts", 4, 0.0, {}, RIFLE)
+			DangerousHarness.set_unstable_cause(_main, u)
+			_seed_faces([1, 5, 6, 3])
+			await DangerousHarness.pay_dangerous(_main, u, 4)
+			return {"case": case_name, "state": _snap(u), "lines": _log_lines()}
+		"epoch_pre73":
+			_reset_board([2], AiActRecorder.EPOCH_73_V36 - 1)
+			var u := _make_unit(2, "OldGuard", 4, 0.0, {}, RIFLE)
+			_seed_faces([1, 3, 5, 2])
+			await DangerousHarness.pay_dangerous(_main, u, 4)
+			return {"case": case_name, "state": _snap(u), "lines": _log_lines()}
+		"epoch_73_plus":
+			_reset_board([2], AiActRecorder.EPOCH_73_V36)
+			var u := _make_unit(2, "NewGuard", 4, 0.0, {}, RIFLE)
+			_seed_faces([1, 3, 5, 2])
+			await DangerousHarness.pay_dangerous(_main, u, 4)
+			return {"case": case_name, "state": _snap(u), "lines": _log_lines()}
+		"transport_wreck":
+			_reset_board([2], AiActRecorder.EPOCH_73_V36)
+			var tr := _make_unit(2, "Carrier", 1, -6.0, {"rules": ["Transport(6)"]})
+			var cargo := _make_unit(2, "Cargo", 3, 0.0, {}, RIFLE)
+			_seed_faces([1, 6, 1])
+			await DangerousHarness.transport_spill(_main, tr, [cargo])
+			return {"case": case_name, "state": _snap(cargo), "lines": _log_lines()}
+		"human_auto_mixed_tough":
+			_reset_board([2], AiActRecorder.EPOCH_73_V36)
+			CoreActivation._env = 0
+			var walkers := _make_mixed_tough_unit(1, "Walkers", 0.0)
+			_make_unit(1, "Reserve", 1, -10.0, {}, {})
+			var foe := _make_unit(2, "Dummy", 1, 20.0, {}, {})
+			foe.is_activated = true
+			_painted = DangerousHarness.paint_dangerous_cells(_main, [
+				Vector3(4.0 * INCH, 0.0, 0.0), Vector3(7.0 * INCH, 0.0, 0.0)])
+			_seed_faces([1, 3, 5, 4])
+			var rolls := [0]
+			var on_roll := func(_t: int) -> void:
+				rolls[0] += 1
+				if rolls[0] == 1:
+					SoloHarness.instant(_main, false)
+			_main.dice_roller_control.roll_finnished.connect(on_roll)
+			var seen: Array = []
+			var timer := _feed_clicks(walkers, [1], seen, true)
+			await SoloHarness.auto_verb(_main, walkers, AiDecision.Action.RUSH, foe)
+			if _main.dice_roller_control.roll_finnished.is_connected(on_roll):
+				_main.dice_roller_control.roll_finnished.disconnect(on_roll)
+			timer.queue_free()
+			SoloHarness.instant(_main, true)
+			CoreActivation._env = -1
+			return {"case": case_name, "state": _snap(walkers), "prompt_clicks": seen.size(), "lines": _log_lines()}
+		"shaken_idle_autofail":
+			_reset_board([2], AiActRecorder.EPOCH_73_V36)
+			CoreActivation._env = 0
+			var u := _make_unit(2, "ShakenSquad", 6, 0.0, {}, RIFLE)
+			for idx in [3, 4, 5]:
+				(u.models[idx] as ModelInstance).is_alive = false
+			u.is_shaken = true
+			_make_unit(1, "Spotter", 1, 20.0, {}, {})
+			_painted = DangerousHarness.paint_dangerous_cells(_main, [Vector3.ZERO])
+			_seed_faces([1, 5, 4])
+			await SoloHarness.activate_one_ai(_main)
+			CoreActivation._env = -1
+			return {"case": case_name, "state": _snap(u), "lines": _log_lines()}
+		"deferred_morale_single_tough":
+			_reset_board([2], AiActRecorder.EPOCH_73_V36)
+			var titan := _make_unit(2, "Titan", 1, 0.0, {"tough": 3, "quality": 4}, {})
+			var alive0 := SoloController.combined_alive(titan)
+			var wounds0 := DangerousHarness.unit_wounds_now(_main, titan)
+			_seed_faces([1, 1, 5, 2])
+			await DangerousHarness.pay_dangerous(_main, titan, 3)
+			await DangerousHarness.shooting_morale(_main, titan, alive0, wounds0, "Dangerous terrain")
+			return {"case": case_name, "state": _snap(titan), "lines": _log_lines()}
+		"deferred_morale_combined_hero":
+			_reset_board([2], AiActRecorder.EPOCH_73_V36)
+			var host := _make_unit(2, "Infantry", 3, 0.0, {"quality": 5}, RIFLE)
+			var hero := _make_unit(2, "Captain", 1, 0.6, {"quality": 3, "tough": 3, "rules": ["Hero"]}, {})
+			_join_hero(host, hero)
+			var alive0 := SoloController.combined_alive(host)
+			var wounds0 := DangerousHarness.unit_wounds_now(_main, host)
+			_seed_faces([1, 1, 4, 5, 6, 4, 3])
+			await DangerousHarness.pay_dangerous(_main, host, 6)
+			await DangerousHarness.shooting_morale(_main, host, alive0, wounds0, "Dangerous terrain")
+			return {"case": case_name, "state": _snap(host, hero), "lines": _log_lines()}
+		"host_dead_lone_hero_73":
+			_reset_board([2], AiActRecorder.EPOCH_73_V36)
+			var host := _make_unit(2, "Bodyguard", 1, 0.0, {"quality": 4}, {})
+			var hero := _make_unit(2, "Champion", 1, 0.6, {"quality": 3, "tough": 3, "rules": ["Hero"]}, {})
+			_join_hero(host, hero)
+			_seed_faces([1, 1, 4, 5])
+			await DangerousHarness.pay_dangerous(_main, host, 4)
+			return {"case": case_name, "state": _snap(host, hero), "lines": _log_lines()}
+	return {"case": case_name, "error": "unknown case"}
+
+
+const GOLDEN_CASES := [
+	"plain_wounds",
+	"zero_wounds",
+	"unstable_ruin",
+	"epoch_pre73",
+	"epoch_73_plus",
+	"transport_wreck",
+	"human_auto_mixed_tough",
+	"shaken_idle_autofail",
+	"deferred_morale_single_tough",
+	"deferred_morale_combined_hero",
+	"host_dead_lone_hero_73",
+]
+
+
+func _record_or_load_golden() -> Dictionary:
+	if OS.get_environment("NML_RECORD_DANGEROUS_GOLDEN") == "1":
+		var recorded := {"schema": "nml-effects-dangerous-golden-v1", "cases": []}
+		for cname in GOLDEN_CASES:
+			(recorded["cases"] as Array).append(await _run_golden_case(cname))
+		var f := FileAccess.open(GOLDEN_PATH, FileAccess.WRITE)
+		assert_object(f).is_not_null()
+		f.store_string(JSON.stringify(recorded, "  ") + "\n")
+		f.close()
+		return {"recorded": true, "data": recorded}
+	assert_bool(FileAccess.file_exists(GOLDEN_PATH)).override_failure_message(
+		"frozen golden missing: %s" % GOLDEN_PATH).is_true()
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(GOLDEN_PATH))
+	assert_bool(parsed is Dictionary).is_true()
+	return {"recorded": false, "data": parsed}
+
+
+func test_frozen_golden_dangerous_cases_match_through_core(timeout := 120000) -> void:
+	var loaded := await _record_or_load_golden()
+	if bool(loaded["recorded"]):
+		return
+	var core := DangerousHarness.core_node(_main)
+	assert_object(core).is_not_null()
+	assert_bool(core.has_method("step_dangerous")).override_failure_message(
+		"NmlCore.step_dangerous missing (red-first on origin/main)").is_true()
+	assert_bool(core.has_method("step_wound_morale")).override_failure_message(
+		"NmlCore.step_wound_morale missing (red-first on origin/main)").is_true()
+	assert_bool(DangerousHarness.has_core_method("run_dangerous")).override_failure_message(
+		"CoreActivation.run_dangerous missing (red-first on origin/main)").is_true()
+	assert_bool(DangerousHarness.has_core_method("run_wound_morale")).override_failure_message(
+		"CoreActivation.run_wound_morale missing (red-first on origin/main)").is_true()
+	var dang_before := DangerousHarness.core_counter("dangerous_core_runs")
+	var morale_before := DangerousHarness.core_counter("wound_morale_core_runs")
+	var want_cases: Array = (loaded["data"] as Dictionary).get("cases", [])
+	assert_int(want_cases.size()).is_equal(GOLDEN_CASES.size())
+	for want in want_cases:
+		var cname := str((want as Dictionary)["case"])
+		var got := await _run_golden_case(cname)
+		assert_dict(got["state"]).override_failure_message(
+			"%s state mismatch:\n  got : %s\n  want: %s" % [cname, got["state"], want["state"]]).is_equal(want["state"])
+		assert_array(_norm_lines(got["lines"])).override_failure_message(
+			"%s lines mismatch:\n  got : %s\n  want: %s" % [cname, got["lines"], want["lines"]]) \
+			.is_equal(_norm_lines(want["lines"]))
+		if cname == "human_auto_mixed_tough":
+			assert_int(int(got.get("prompt_clicks", 0))).is_equal(1)
+			assert_bool((got["lines"] as Array).any(func(l: Variant) -> bool:
+				return str(l).contains(": the owner allocates 1 wound"))) \
+				.override_failure_message("core wound_alloc line missing: %s" % [got["lines"]]).is_true()
+		assert_int(DangerousHarness.core_live_handles(_main)).override_failure_message(
+			"%s leaked core handles" % cname).is_equal(0)
+	assert_int(DangerousHarness.core_counter("dangerous_core_runs") - dang_before).override_failure_message(
+		"dangerous cases bypassed CoreActivation.run_dangerous").is_greater_equal(GOLDEN_CASES.size())
+	assert_int(DangerousHarness.core_counter("wound_morale_core_runs") - morale_before).override_failure_message(
+		"deferred morale cases bypassed CoreActivation.run_wound_morale").is_greater_equal(2)
+	await E2EBoot.settle(get_tree())
+
+
+func test_wound_alloc_dangerous_seats_solo_hotseat_and_ai_gate(timeout := 120000) -> void:
+	if OS.get_environment("NML_RECORD_DANGEROUS_GOLDEN") == "1":
+		return
+	assert_bool(DangerousHarness.has_core_method("run_dangerous")).override_failure_message(
+		"CoreActivation.run_dangerous missing (red-first)").is_true()
+	# 1. Solo human (seat 1) mixed-Tough unit: prompts and lands on owner's clicked slot 1 (not auto slot 0).
+	_reset_board([2], AiActRecorder.EPOCH_73_V36)
+	var solo_human := _make_mixed_tough_unit(1, "SoloHuman", 0.0)
+	_seed_faces([1, 4, 5, 6])
+	var on_solo := func(_t: int) -> void: SoloHarness.instant(_main, false)
+	_main.dice_roller_control.roll_finnished.connect(on_solo, CONNECT_ONE_SHOT)
+	var seen_solo: Array = []
+	var t_solo := _feed_clicks(solo_human, [1], seen_solo, true)
+	await DangerousHarness.run_dangerous(_main, solo_human, 4)
+	t_solo.queue_free()
+	SoloHarness.instant(_main, true)
+	assert_int(seen_solo.size()).override_failure_message("solo human was not prompted for wound_alloc:dangerous").is_equal(1)
+	assert_array(_snap(solo_human)["wounds"]).override_failure_message("clicked Tough model must take the wound").is_equal([1, 2])
+	assert_int(DangerousHarness.core_live_handles(_main)).is_equal(0)
+
+	# 2. Solo AI (seat 2) mixed-Tough unit: never prompts even with batch OFF; automatic order takes 1W slot 0.
+	_reset_board([2], AiActRecorder.EPOCH_73_V36)
+	var solo_ai := _make_mixed_tough_unit(2, "SoloAI", 0.0)
+	_seed_faces([1, 4, 5, 6])
+	var on_ai := func(_t: int) -> void: SoloHarness.instant(_main, false)
+	_main.dice_roller_control.roll_finnished.connect(on_ai, CONNECT_ONE_SHOT)
+	var seen_ai: Array = []
+	var t_ai := _feed_clicks(solo_ai, [1], seen_ai, true)
+	await DangerousHarness.run_dangerous(_main, solo_ai, 4)
+	t_ai.queue_free()
+	SoloHarness.instant(_main, true)
+	assert_int(seen_ai.size()).override_failure_message("AI unit must never open wound_alloc prompt").is_equal(0)
+	assert_array(_snap(solo_ai)["wounds"]).override_failure_message("AI must take automatic casualty order").is_equal([0, 3])
+	assert_int(DangerousHarness.core_live_handles(_main)).is_equal(0)
+
+	# 3. Hotseat Automatic (both seats human): seat 2 human unit prompts and lands clicked slot 1.
+	_reset_board([], AiActRecorder.EPOCH_73_V36)
+	var hs_p2 := _make_mixed_tough_unit(2, "HotseatP2", 0.0)
+	_seed_faces([1, 4, 5, 6])
+	var on_hs := func(_t: int) -> void: SoloHarness.instant(_main, false)
+	_main.dice_roller_control.roll_finnished.connect(on_hs, CONNECT_ONE_SHOT)
+	var seen_hs: Array = []
+	var t_hs := _feed_clicks(hs_p2, [1], seen_hs, true)
+	await DangerousHarness.run_dangerous(_main, hs_p2, 4)
+	t_hs.queue_free()
+	SoloHarness.instant(_main, true)
+	assert_int(seen_hs.size()).override_failure_message("hotseat P2 human was not prompted for wound_alloc:dangerous").is_equal(1)
+	assert_array(_snap(hs_p2)["wounds"]).is_equal([1, 2])
+	assert_int(DangerousHarness.core_live_handles(_main)).is_equal(0)
+	await E2EBoot.settle(get_tree())
+
+
+func test_online_host_authority_remote_wound_alloc_and_peer_drop_fallback(timeout := 120000) -> void:
+	if OS.get_environment("NML_RECORD_DANGEROUS_GOLDEN") == "1":
+		return
+	assert_bool(DangerousHarness.has_core_method("run_dangerous")).override_failure_message(
+		"CoreActivation.run_dangerous missing (red-first)").is_true()
+	# Case A: Host resolves dangerous terrain on guest's (slot 2) mixed-Tough unit; guest rolls [1,4,5,6], then picks slot:1.
+	_reset_board([], AiActRecorder.EPOCH_73_V36)
+	_online_host({GUEST_PEER: 2})
+	var guest_u := _make_mixed_tough_unit(2, "RemoteWalkers", 0.0)
+	var done_a := [false]
+	(func() -> void:
+		await DangerousHarness.run_dangerous(_main, guest_u, 4)
+		done_a[0] = true).call()
+	await _until(func() -> bool: return _requests().size() >= 1 or done_a[0])
+	assert_int(_requests().size()).override_failure_message("host must ask guest peer for dangerous roll").is_greater_equal(1)
+	if not _requests().is_empty():
+		var roll_req := int((_requests()[0]["p"] as Dictionary)["req"])
+		SoloHarness.owner_roll_result(_main, roll_req, [1, 4, 5, 6])
+	await _until(func() -> bool: return _requests().size() >= 2 or done_a[0])
+	var choice_frames := _requests().filter(func(f: Dictionary) -> bool:
+		var ask: Dictionary = (f["p"] as Dictionary).get("ask", {})
+		return ask.has("choice") and str((ask["choice"] as Dictionary).get("id", "")) == "wound_alloc:dangerous:%s:0" % guest_u.unit_id)
+	assert_int(choice_frames.size()).override_failure_message(
+		"host did not ask remote peer for wound_alloc:dangerous: %s" % str(_requests())).is_equal(1)
+	if not choice_frames.is_empty():
+		assert_int(int(choice_frames[0]["to"])).is_equal(GUEST_PEER)
+		SoloHarness.owner_roll_result(_main, int((choice_frames[0]["p"] as Dictionary)["req"]), ["slot:1"])
+	await _until(func() -> bool: return done_a[0])
+	assert_bool(done_a[0]).override_failure_message("remote wound_alloc dangerous call hung").is_true()
+	assert_array(_snap(guest_u)["wounds"]).override_failure_message("guest's slot:1 choice must land on host").is_equal([1, 2])
+	assert_int(DangerousHarness.core_live_handles(_main)).is_equal(0)
+
+	# Case B: Peer drops mid-prompt -> host falls back to automatic order cleanly, 0 hang, 0 leaked handles.
+	_reset_board([], AiActRecorder.EPOCH_73_V36)
+	_online_host({GUEST_PEER: 2})
+	var drop_u := _make_mixed_tough_unit(2, "DropWalkers", 0.0)
+	var done_b := [false]
+	(func() -> void:
+		await DangerousHarness.run_dangerous(_main, drop_u, 4)
+		done_b[0] = true).call()
+	await _until(func() -> bool: return _requests().size() >= 1 or done_b[0])
+	if not _requests().is_empty():
+		SoloHarness.owner_roll_result(_main, int((_requests()[0]["p"] as Dictionary)["req"]), [1, 4, 5, 6])
+	await _until(func() -> bool: return _requests().size() >= 2 or done_b[0])
+	assert_int(_requests().size()).override_failure_message("host must open remote wound_alloc before drop").is_equal(2)
+	DangerousHarness.release_owner_waiters(_main, GUEST_PEER)
+	await _until(func() -> bool: return done_b[0])
+	assert_bool(done_b[0]).override_failure_message("peer drop mid-prompt hung dangerous resolution").is_true()
+	assert_array(_snap(drop_u)["wounds"]).override_failure_message("peer drop must fall back to automatic slot 0").is_equal([0, 3])
+	assert_bool(_log_lines().any(func(l: Variant) -> bool: return str(l).contains("no answer to the wound allocation"))) \
+		.override_failure_message("peer drop fallback line missing: %s" % [_log_lines()]).is_true()
+	assert_int(DangerousHarness.core_live_handles(_main)).is_equal(0)
+	_end_session()
+	await E2EBoot.settle(get_tree())
+
+
+func test_hero_morale_choice_local_and_online_with_peer_drop(timeout := 120000) -> void:
+	if OS.get_environment("NML_RECORD_DANGEROUS_GOLDEN") == "1":
+		return
+	assert_bool(DangerousHarness.has_core_method("run_wound_morale")).override_failure_message(
+		"CoreActivation.run_wound_morale missing (red-first)").is_true()
+	assert_bool(CoreActivation.choice_enabled("hero_morale")).override_failure_message(
+		"hero_morale choice must be ON by default").is_true()
+
+	# 1. Local human interactive: decline ("Use unit") -> uses host Q5+ (face 3 fails -> Shaken), remembered on 2nd test.
+	_reset_board([2], AiActRecorder.EPOCH_73_V36)
+	var host_no := _make_unit(1, "SquadDecline", 4, 0.0, {"quality": 5}, RIFLE)
+	var hero_no := _make_unit(1, "HeroDecline", 1, 0.6, {"quality": 3, "tough": 3, "rules": ["Hero"]}, {})
+	_join_hero(host_no, hero_no)
+	(host_no.models[2] as ModelInstance).is_alive = false
+	(host_no.models[3] as ModelInstance).is_alive = false
+	SoloHarness.instant(_main, false)
+	_seed_faces([3])
+	var seen_no: Array = []
+	var t_no := _schedule_hero_prompt(false, seen_no)
+	# Flip back to batch once the prompt resolves so the morale roll runs instantaneously headless.
+	var rebatch_no := Timer.new()
+	rebatch_no.wait_time = 0.05
+	_main.add_child(rebatch_no)
+	rebatch_no.timeout.connect(func() -> void:
+		if not seen_no.is_empty():
+			SoloHarness.instant(_main, true)
+			rebatch_no.stop())
+	rebatch_no.start()
+	await DangerousHarness.shooting_morale(_main, host_no, 5, 7, "Dangerous terrain")
+	t_no.queue_free()
+	rebatch_no.queue_free()
+	SoloHarness.instant(_main, true)
+	assert_int(seen_no.size()).override_failure_message("Hero morale prompt did not open on wound morale").is_equal(1)
+	assert_bool(bool(host_no.unit_properties.get("hero_tests_morale", true))).is_false()
+	assert_bool(host_no.is_shaken).override_failure_message("declined hero morale must use host Q5+ (3 fails)").is_true()
+	assert_int(DangerousHarness.core_live_handles(_main)).is_equal(0)
+
+	# 2. Local human interactive: accept ("Use Hero") -> uses hero Q3+ (face 3 passes!).
+	_reset_board([2], AiActRecorder.EPOCH_73_V36)
+	var host_yes := _make_unit(1, "SquadAccept", 4, 0.0, {"quality": 5}, RIFLE)
+	var hero_yes := _make_unit(1, "HeroAccept", 1, 0.6, {"quality": 3, "tough": 3, "rules": ["Hero"]}, {})
+	_join_hero(host_yes, hero_yes)
+	(host_yes.models[2] as ModelInstance).is_alive = false
+	(host_yes.models[3] as ModelInstance).is_alive = false
+	SoloHarness.instant(_main, false)
+	_seed_faces([3])
+	var seen_yes: Array = []
+	var t_yes := _schedule_hero_prompt(true, seen_yes)
+	var rebatch_yes := Timer.new()
+	rebatch_yes.wait_time = 0.05
+	_main.add_child(rebatch_yes)
+	rebatch_yes.timeout.connect(func() -> void:
+		if not seen_yes.is_empty():
+			SoloHarness.instant(_main, true)
+			rebatch_yes.stop())
+	rebatch_yes.start()
+	await DangerousHarness.shooting_morale(_main, host_yes, 5, 7, "Dangerous terrain")
+	t_yes.queue_free()
+	rebatch_yes.queue_free()
+	SoloHarness.instant(_main, true)
+	assert_int(seen_yes.size()).is_equal(1)
+	assert_bool(bool(host_yes.unit_properties.get("hero_tests_morale", false))).is_true()
+	assert_bool(host_yes.is_shaken).override_failure_message("accepted hero morale must use hero Q3+ (3 passes)").is_false()
+	assert_int(DangerousHarness.core_live_handles(_main)).is_equal(0)
+
+	# 3. Online host-authority remote peer hero_morale choice + peer-drop mid-prompt fallback.
+	_reset_board([], AiActRecorder.EPOCH_73_V36)
+	_online_host({GUEST_PEER: 2})
+	var rem_host := _make_unit(2, "RemoteSquad", 4, 0.0, {"quality": 5}, RIFLE)
+	var rem_hero := _make_unit(2, "RemoteHero", 1, 0.6, {"quality": 3, "tough": 3, "rules": ["Hero"]}, {})
+	_join_hero(rem_host, rem_hero)
+	(rem_host.models[2] as ModelInstance).is_alive = false
+	(rem_host.models[3] as ModelInstance).is_alive = false
+	var done_rem := [false]
+	(func() -> void:
+		await DangerousHarness.shooting_morale(_main, rem_host, 5, 7, "Dangerous terrain")
+		done_rem[0] = true).call()
+	await _until(func() -> bool: return _requests().size() >= 1 or done_rem[0])
+	var hm_frames := _requests().filter(func(f: Dictionary) -> bool:
+		var ask: Dictionary = (f["p"] as Dictionary).get("ask", {})
+		return ask.has("choice") and str((ask["choice"] as Dictionary).get("id", "")) == "hero_morale:%s" % rem_host.unit_id)
+	assert_int(hm_frames.size()).override_failure_message("host must ask guest peer for hero_morale choice: %s" % str(_requests())).is_equal(1)
+	if not hm_frames.is_empty():
+		SoloHarness.owner_roll_result(_main, int((hm_frames[0]["p"] as Dictionary)["req"]), ["unit"])
+	await _until(func() -> bool: return _requests().size() >= 2 or done_rem[0])
+	if _requests().size() >= 2:
+		SoloHarness.owner_roll_result(_main, int((_requests()[1]["p"] as Dictionary)["req"]), [3])
+	await _until(func() -> bool: return done_rem[0])
+	assert_bool(done_rem[0]).is_true()
+	assert_bool(bool(rem_host.unit_properties.get("hero_tests_morale", true))).is_false()
+	assert_bool(rem_host.is_shaken).override_failure_message("remote decline must use host Q5+ (3 fails)").is_true()
+	assert_int(DangerousHarness.core_live_handles(_main)).is_equal(0)
+
+	# 4. Online peer drop mid-hero_morale prompt -> defaults cleanly to Hero Q3+ (3 passes), 0 hang.
+	_reset_board([], AiActRecorder.EPOCH_73_V36)
+	_online_host({GUEST_PEER: 2})
+	var drop_host := _make_unit(2, "DropHeroSquad", 4, 0.0, {"quality": 5}, RIFLE)
+	var drop_hero := _make_unit(2, "DropHero", 1, 0.6, {"quality": 3, "tough": 3, "rules": ["Hero"]}, {})
+	_join_hero(drop_host, drop_hero)
+	(drop_host.models[2] as ModelInstance).is_alive = false
+	(drop_host.models[3] as ModelInstance).is_alive = false
+	_seed_faces([3])
+	var done_drop := [false]
+	(func() -> void:
+		await DangerousHarness.shooting_morale(_main, drop_host, 5, 7, "Dangerous terrain")
+		done_drop[0] = true).call()
+	await _until(func() -> bool: return _requests().size() >= 1 or done_drop[0])
+	DangerousHarness.release_owner_waiters(_main, GUEST_PEER)
+	# Also release the subsequent remote morale roll so auto-roll fallback draws our seeded [3].
+	await _until(func() -> bool: return _requests().size() >= 2 or done_drop[0])
+	if not done_drop[0]:
+		DangerousHarness.release_owner_waiters(_main, GUEST_PEER)
+	await _until(func() -> bool: return done_drop[0])
+	assert_bool(done_drop[0]).override_failure_message("peer drop mid-hero_morale hung").is_true()
+	assert_bool(drop_host.is_shaken).override_failure_message("fallback use_hero=true must use Q3+ (3 passes)").is_false()
+	assert_int(DangerousHarness.core_live_handles(_main)).is_equal(0)
+	_end_session()
+	await E2EBoot.settle(get_tree())
+
+
+func test_core_dangerous_and_wound_morale_bindings_and_handle_hygiene(timeout := 120000) -> void:
+	if OS.get_environment("NML_RECORD_DANGEROUS_GOLDEN") == "1":
+		return
+	_reset_board([2], AiActRecorder.EPOCH_73_V36)
+	var u := _make_unit(2, "BindUnit", 3, 0.0, {}, RIFLE)
+	var cap := DangerousHarness.core_capture(_main, u)
+	var core: Object = cap["core"]
+	var h := int(cap["h"])
+	assert_object(core).is_not_null()
+	assert_int(h).is_greater(0)
+	assert_bool(core.has_method("step_dangerous")).override_failure_message("step_dangerous missing").is_true()
+	assert_bool(core.has_method("step_wound_morale")).override_failure_message("step_wound_morale missing").is_true()
+	if not core.has_method("step_dangerous") or not core.has_method("step_wound_morale"):
+		core.release(h)
+		return
+	assert_str(str((core.call("step_dangerous", 999999, u.unit_id, {}, [], "") as Dictionary)["step"])).is_equal("refused")
+	assert_str(str((core.call("step_dangerous", h, "missing", {}, [], "") as Dictionary)["step"])).is_equal("refused")
+	assert_str(str((core.call("step_dangerous", h, u.unit_id, {"dice": 3, "human_owner": true}, [[1, 4, 5]], "bad_slot") as Dictionary)["step"])).is_equal("refused")
+	assert_str(str((core.call("step_wound_morale", 999999, u.unit_id, {}, []) as Dictionary)["step"])).is_equal("refused")
+	assert_str(str((core.call("step_wound_morale", h, "missing", {}, []) as Dictionary)["step"])).is_equal("refused")
+	var r0: Dictionary = core.call("step_dangerous", h, u.unit_id, {"dice": 3, "wreck": true, "cite": "GF 3.6"}, [], "")
+	assert_str(str(r0["step"])).is_equal("need_roll")
+	assert_str(str(r0["kind"])).is_equal("dangerous")
+	assert_int(int(r0["count"])).is_equal(3)
+	assert_int(int(r0["target"])).is_equal(6)
+	assert_int((r0["lines"] as Array).size()).is_equal(2)
+	var r1: Dictionary = core.call("step_dangerous", h, u.unit_id, {"dice": 3, "wreck": true, "cite": "GF 3.6"}, [[1, 4, 5]], "")
+	assert_str(str(r1["step"])).is_equal("done")
+	assert_int(int(r1["wounds_landed"])).is_equal(1)
+	core.release(int(r1.get("handle", 0)))
+	core.release(h)
+	assert_int(int(core.live_handles())).is_equal(0)
+	await E2EBoot.settle(get_tree())
