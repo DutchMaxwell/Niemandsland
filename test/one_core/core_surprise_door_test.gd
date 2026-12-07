@@ -317,8 +317,12 @@ func test_a_burst_before_the_dangerous_test_leaves_the_test_whole(timeout := 900
 	assert_int(CoreActivation.dangerous_mismatches).is_equal(0)
 
 
+## A seed whose cast roll succeeds (measured): the effect then has to land.
+const SURPRISE_CAST_SEED := 1
+
+
 ## One-core-beats 3.5b: the cast door (switch ON) takes a casting Surprise Attack bearer too; the burst runs at
-## activation start before the cast leg without closing `cx` early, and the cast runs right after.
+## activation start before the cast leg without closing `cx` early, and the cast runs right after and lands its effect.
 @warning_ignore('unused_parameter')
 func test_the_cast_door_takes_a_casting_surprise_bearer_and_runs_burst_then_casts(timeout := 300000,
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
@@ -337,13 +341,14 @@ func test_the_cast_door_takes_a_casting_surprise_bearer_and_runs_burst_then_cast
 	var lines: Array = []
 	var tap: Callable = Harness._line_tap(lines)
 	_main.battle_log.entry_added.connect(tap)
-	_main.seed_tray_rng(0)
+	_main.seed_tray_rng(SURPRISE_CAST_SEED)
 	var runs_before := CoreActivation.ai_runs
 	var casting: Dictionary = await SoloHarness.ai_cast_and_beats(_main, att, report, h, false)
 	_main.battle_log.entry_added.disconnect(tap)
 	var burst_used: bool = bool(att.unit_properties.get("surprise_attack_used", false))
 	var burst_lines: Array = _burst_lines(lines)
 	var cast_lines: Array = lines.filter(func(l: String) -> bool: return l.contains("Terror Seeker"))
+	var landed: Array = lines.filter(func(l: String) -> bool: return l.contains("Terror Seeker on Att is ACTIVE"))
 	CoreActivation._cast_env = -1
 	SoloHarness.clear_spell_mods(_main)
 	await _free([att, foe])
@@ -355,6 +360,11 @@ func test_the_cast_door_takes_a_casting_surprise_bearer_and_runs_burst_then_cast
 	assert_bool(burst_used).override_failure_message("Surprise Attack latch must land").is_true()
 	assert_int(burst_lines.size()).override_failure_message("expected 1 Surprise Attack line: %s" % [lines]).is_equal(1)
 	assert_int(cast_lines.size()).override_failure_message("cast must still run after the burst: %s" % [lines]).is_greater(0)
+	# The cast's effect lands after the burst (the burst's roll must not close the cast leg before it began: `cx["began"]` in
+	# `drive`). The seed's cast roll succeeds. Planted fault P5: drop `bool(cx["began"])` -> the leg ends on the burst, its effect never lands.
+	assert_bool(lines.any(func(l: String) -> bool: return l.contains("Terror Seeker: cast roll") and l.ends_with("SUCCESS"))) \
+		.override_failure_message("fixture: the seed's cast must succeed: %s" % [lines]).is_true()
+	assert_int(landed.size()).override_failure_message("the Terror Seeker effect did not land (no ACTIVE line): %s" % [lines]).is_equal(1)
 
 
 ## A bearer with no target in reach of its guns still owes the burst: the core call is made for it alone (no volley). RED: drop
