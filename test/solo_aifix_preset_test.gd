@@ -5,7 +5,6 @@ extends GdUnitTestSuite
 
 func after_test() -> void:
 	OS.unset_environment("NML_AIFIX")
-	OS.unset_environment("NML_EVAL_VARIANT")
 	BattleSim._core_env = -1
 	AiPlanner.opener_by_finish = false
 	AiPlanner.no_end_threat = false
@@ -22,7 +21,7 @@ func test_the_hand_planner_presets_carry_aifix_and_the_net_presets_do_not() -> v
 		assert_bool(SoloDifficulty.for_grade(name).aifix).is_false()
 
 
-func test_a_hand_pick_stamps_the_bundle_and_variant_4() -> void:
+func test_a_hand_pick_stamps_the_bundle() -> void:
 	var solo: SoloController = auto_free(SoloController.new())
 	var diff := SoloDifficulty.for_grade("planner_v0")
 	solo._apply_aifix(diff)
@@ -32,17 +31,15 @@ func test_a_hand_pick_stamps_the_bundle_and_variant_4() -> void:
 	assert_bool(BattleSim.reply_v2).is_true()
 	assert_bool(BattleSim.reply_skip_activated).is_true()
 	assert_bool(BattleSim.reply_hold_gate).is_true()
-	assert_int(solo._eval_variant_for(diff)).is_equal(4)   # preset 3 composes into 4
 
 
-func test_a_preset_without_aifix_stamps_nothing_and_keeps_variant_3() -> void:
-	BattleSim._core_env = 0   # P4.D-66: pinned to the GDScript AI; with the core up the shipped brain and the Rust search decide
+func test_a_preset_without_aifix_stamps_nothing() -> void:
+	BattleSim._core_env = 0   # pinned to the GDScript AI; with the core up the shipped brain and the Rust search decide
 	var solo: SoloController = auto_free(SoloController.new())
 	var diff := SoloDifficulty.for_grade("planner_v0")
 	diff.aifix = false
 	solo._apply_aifix(diff)
 	assert_bool(BattleSim.reply_v2).is_false()
-	assert_int(solo._eval_variant_for(diff)).is_equal(3)
 
 
 func test_the_env_switch_forces_the_bundle_either_way() -> void:
@@ -68,7 +65,7 @@ func test_brain_wired_planner_v0_stamps_the_measured_aifix_all_preset() -> void:
 	var diff := SoloDifficulty.for_grade("planner_v0")
 	assert_bool(solo._aifix_on(diff)).is_true()
 	solo._apply_aifix(diff)
-	# KNOB_PRESETS["aifix_all"]: opener_by_finish, no_end_threat, morale_by_probability, eval_variant 4,
+	# KNOB_PRESETS["aifix_all"]: opener_by_finish, no_end_threat, morale_by_probability,
 	# reply_v2, reply_skip_activated, reply_hold_gate
 	assert_bool(AiPlanner.opener_by_finish).is_true()
 	assert_bool(AiPlanner.no_end_threat).is_true()
@@ -76,19 +73,3 @@ func test_brain_wired_planner_v0_stamps_the_measured_aifix_all_preset() -> void:
 	assert_bool(BattleSim.reply_v2).is_true()
 	assert_bool(BattleSim.reply_skip_activated).is_true()
 	assert_bool(BattleSim.reply_hold_gate).is_true()
-	assert_int(solo._eval_variant_for(diff)).is_equal(4)
-
-
-func test_brain_wired_variant_is_4_only_with_aifix() -> void:
-	var solo := _brain_wired_solo()
-	assert_int(solo._eval_variant_for(SoloDifficulty.for_grade("planner_v0"))).is_equal(4)
-	var no_aifix := SoloDifficulty.for_grade("planner_v0")
-	no_aifix.aifix = false
-	assert_int(solo._eval_variant_for(no_aifix)).is_equal(0)   # the net stays on arm 0 (D100)
-	assert_int(solo._eval_variant_for(SoloDifficulty.for_grade("nachtmahr"))).is_equal(0)
-	OS.set_environment("NML_AIFIX", "0")
-	assert_bool(solo._aifix_on(SoloDifficulty.for_grade("planner_v0"))).is_false()
-	assert_int(solo._eval_variant_for(SoloDifficulty.for_grade("planner_v0"))).is_equal(0)
-	OS.set_environment("NML_EVAL_VARIANT", "2")
-	OS.set_environment("NML_AIFIX", "1")
-	assert_int(solo._eval_variant_for(SoloDifficulty.for_grade("planner_v0"))).is_equal(2)   # env override first
