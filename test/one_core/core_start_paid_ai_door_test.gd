@@ -91,7 +91,7 @@ func _activation(rule: String, s: int) -> Dictionary:
 	var dice: Array = (_main.solo_controller.decision_log as Array).slice(k0).filter(
 		func(r: Dictionary) -> bool: return str(r.get("kind", "")) == "dice" and str(r.get("roll_kind", "")) == "attack")
 	var out := {"pool": dice.filter(func(r: Dictionary) -> bool: return int(r["target"]) == POOL_TARGET).size(), "runs": CoreActivation.ai_runs,
-		"rea_lines": lines.filter(func(l: String) -> bool: return l.contains("Reanimation")).size()}
+		"rea_lines": lines.filter(func(l: String) -> bool: return l.contains("Reanimation: ") and l.contains(" rolls ")).size()}
 	_free([ai, hu])
 	await _main.get_tree().process_frame
 	return out

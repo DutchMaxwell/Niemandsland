@@ -456,8 +456,13 @@ func test_r10_lifecycle_cancel_and_single_merged_paid() -> void:
 	var anchor_r := _unit(1, "AnchorR", 1, -20.0, 1, 1)
 	att_r.casts_current = 1
 	_start_charge(att_r)
-	# Seed a REANIM-style paid entry at t[1] in the open session, then cast so human_charge must merge pre_melee/dangerous/beats.
-	(CoreActivation._sessions[att_r.unit_id]["transcript"] as Array).insert(1, {"t": "paid", "start": true, "surprise": false})
+	# Seed a REANIM-style paid entry at t[1] in the open session (open_session may already have seeded the start's paid
+	# entry), then cast so human_charge must merge pre_melee/dangerous/beats into that one paid entry (never two).
+	var tr_r: Array = CoreActivation._sessions[att_r.unit_id]["transcript"]
+	if tr_r.size() > 1 and str((tr_r[1] as Dictionary).get("t", "")) == "paid":
+		tr_r[1] = {"t": "paid", "start": true, "surprise": false}
+	else:
+		tr_r.insert(1, {"t": "paid", "start": true, "surprise": false})
 	await SoloHarness.cast(_main, att_r, {"name": "Bolt", "threshold": 1}, [foe_r])
 	CoreActivation.note_cast(att_r)   # force recapture path so _merge_paid merges into pre-existing t[1] paid entry
 	assert_bool(bool(_place_charge(att_r, foe_r, 0.0).get("ok", false))).is_true()
