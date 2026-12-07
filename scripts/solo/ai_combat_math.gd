@@ -124,11 +124,6 @@ static func count_blocks(save_faces: Array, defense: int, armor_piercing: int) -
 	return DiceRules.count_successes(_ints(save_faces), save_target(defense, armor_piercing), 0)
 
 
-## Wounds that get through = hits the defender failed to save, never negative.
-static func wounds(hit_count: int, save_faces: Array, defense: int, armor_piercing: int) -> int:
-	return maxi(0, hit_count - count_blocks(save_faces, defense, armor_piercing))
-
-
 ## Probability a single d6 meets a success target (goal 003 P2 — the "expected damage" AI metric). OPR:
 ## a face >= target succeeds, but a 6 ALWAYS succeeds and a 1 ALWAYS fails, so the chance is bounded to
 ## [1/6, 5/6]: target <= 2 → 5/6 (only a 1 fails), target >= 6 → 1/6 (only a 6 saves the impossible-looking
@@ -575,14 +570,6 @@ static func armored_defense(defense: int, armor_x: int) -> int:
 	if armor_x < BEST_HIT_TARGET:
 		return defense
 	return mini(defense, armor_x)
-
-
-## Morale-test roll target under a net roll modifier (wave 5 — Banner's +1 to morale test rolls;
-## NML-006 — spell morale_mod, which can be NEGATIVE: '-1 to morale test rolls' raises the target):
-## quality lowered by the bonus, bounded to [2, 6] (a natural 1 always fails, a 6 always passes —
-## GF/AoF v3.5.1 p.1 "Modifiers"). With bonus 0 this is the plain quality target.
-static func morale_target(quality: int, morale_bonus: int) -> int:
-	return clampi(quality - morale_bonus, BEST_HIT_TARGET, UNMODIFIED_SIX)
 
 
 ## A unit is "at or below half" when its alive count has dropped to <= half its starting size (the OPR

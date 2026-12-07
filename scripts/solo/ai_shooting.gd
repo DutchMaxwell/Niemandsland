@@ -183,14 +183,6 @@ static func _profile(w: Variant, attacks: int, range_in: int) -> Dictionary:
 	}
 
 
-## Total dice a shooting activation would roll (quick eligibility check for the decision tree).
-static func total_attacks(profiles: Array) -> int:
-	var n := 0
-	for p in profiles:
-		n += int((p as Dictionary).get("attacks", 0))
-	return n
-
-
 # === Field access (OPRWeapon object OR dict) ===
 
 ## Raw special-rule strings of a weapon (e.g. ["AP(1)", "Deadly(3)", "Relentless"]).

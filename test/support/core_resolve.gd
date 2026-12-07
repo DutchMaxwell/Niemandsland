@@ -31,6 +31,37 @@ static func resolve(state: Dictionary, action: Dictionary, seams := {}) -> Dicti
 		var gu: Variant = (state["units"][key] as Dictionary).get("unit")
 		if gu is GameUnit:
 			army.game_units[str(key)] = gu
-	var next := BattleSim.state_from_plain(plain, army)
+	var next := state_from_plain(plain, army)
 	army.free()
 	return next
+
+
+## Inverse of BattleSim.state_to_plain(state, false) — a plain state back as a live
+## BattleSim state, every unit key resolved to the GameUnit the army manager holds.
+static func state_from_plain(plain: Dictionary, army: OPRArmyManager) -> Dictionary:
+	var units := {}
+	for uid in (plain.get("units", {}) as Dictionary):
+		var pu: Dictionary = (plain["units"] as Dictionary)[uid]
+		var su: Dictionary = pu.duplicate(true)
+		su["positions"] = _vec3s_of(pu.get("positions", []))
+		su["unit"] = (army.game_units as Dictionary).get(str(uid)) if army != null else null
+		units[str(uid)] = su
+	var out := {"round": int(plain.get("round", 0)),
+		"rounds_total": int(plain.get("rounds_total", 0)),
+		"units": units, "scoring": str(plain.get("scoring", ""))}
+	var obj: Array = []
+	for o in (plain.get("objectives", []) as Array):
+		obj.append({"pos": BattleSim._vec3_of((o as Dictionary).get("pos", [])),
+			"owner": int((o as Dictionary).get("owner", 0))})
+	out["objectives"] = obj
+	for k in ["vp", "vp_flavour", "vp_memo", "markers_meta", "destroy_seq", "attacker"]:
+		if plain.has(k):
+			out[k] = plain[k]
+	return out
+
+
+static func _vec3s_of(a: Array) -> Array:
+	var out: Array = []
+	for v in a:
+		out.append(BattleSim._vec3_of(v))
+	return out
