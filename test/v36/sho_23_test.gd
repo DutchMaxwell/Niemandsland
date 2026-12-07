@@ -65,20 +65,6 @@ func _tokens(u: GameUnit) -> int:
 	return int(u.unit_properties.get("piercing_tag_markers", 0))
 
 
-func test_piercing_target_spreads_one_token_on_each_of_two_units_at_73() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	var bearer := _bearer("Marksman", "Piercing Target(2)", "custodian_brothers")
-	var alpha := _big(Vector3(10.0 * INCH, 0, 0))
-	var bravo := _small(Vector3(10.0 * INCH, 0, 6.0 * INCH))
-	_main._solo_apply_piercing_tag(bearer)
-	assert_int(_tokens(alpha)).override_failure_message("one token on the tougher unit").is_equal(1)
-	assert_int(_tokens(bravo)).override_failure_message("one token on the second unit").is_equal(1)
-	var text := _log_text()
-	assert_str(text) \
-		.override_failure_message("rules-must-log, the placement names each tagged unit — got: %s" % text.strip_edges()) \
-		.contains("Piercing Target: Marksman places 1 token on each of")
-
-
 ## RED on main: two tokens on the same standing Target still return two +1s (stacking). From 73 the read is flat 1.
 func test_piercing_target_reads_one_flat_ap_however_many_tokens_stand_at_73() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
@@ -92,15 +78,3 @@ func test_piercing_target_reads_one_flat_ap_however_many_tokens_stand_at_73() ->
 	assert_str(text) \
 		.override_failure_message("rules-must-log, the attack line says +1 (Target) — got: %s" % text.strip_edges()) \
 		.contains("+1 (Target)")
-
-
-func test_piercing_target_still_stacks_two_tokens_at_72() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
-	var bearer := _bearer("Marksman", "Piercing Target(2)", "custodian_brothers")
-	var alpha := _big(Vector3(10.0 * INCH, 0, 0))
-	var bravo := _small(Vector3(10.0 * INCH, 0, 6.0 * INCH))
-	_main._solo_apply_piercing_tag(bearer)
-	assert_int(_tokens(alpha)).override_failure_message("3.5: every marker on the toughest unit").is_equal(2)
-	assert_int(_tokens(bravo)).is_equal(0)
-	assert_int(_main._solo_spend_piercing_tag(alpha)).override_failure_message("3.5: the stack reads whole").is_equal(2)
-

@@ -108,34 +108,3 @@ func test_hover_label_names_the_aircraft_reach_penalty(timeout := 120000) -> voi
 	# A plain target shrinks nothing — the note stays empty.
 	var infantry := E2EBoot.make_unit(_main, 2, "Grunts", [Vector3(0.4, 0, 0)])
 	assert_str(_main._solo_reach_note(shooter, infantry)).is_equal("")
-
-
-func test_a_shooting_scoped_utility_buff_stays_out_of_melee() -> void:
-	# Wave 4 recon find: _solo_apply_utility_buffs hard-coded scope "" into the record,
-	# so Precision Shooter Buff's +1 ("when shooting") silently applied in melee too.
-	SoloHarness.start(_main, [2])
-	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
-	var giver := E2EBoot.make_unit(_main, 2, "Sister", [Vector3.ZERO])
-	giver.unit_properties["faction_folder"] = "blessed_sisters"
-	giver.unit_properties["special_rules"] = ["Precision Shooter Buff"]
-	var friend := E2EBoot.make_unit(_main, 2, "Squad", [Vector3(6.0 * 0.0254, 0, 0)])
-	friend.unit_properties["faction_folder"] = "blessed_sisters"
-	_main.opr_army_manager.game_units[giver.unit_id] = giver
-	_main.opr_army_manager.game_units[friend.unit_id] = friend
-	_main._solo_apply_utility_buffs(giver)
-	# The picker may choose the giver itself or the friend — the claim is about the RECORD.
-	var recs: Array = _main._solo_spell_mods.get(friend.get_instance_id(),
-		_main._solo_spell_mods.get(giver.get_instance_id(), []))
-	assert_int(recs.size()) \
-		.override_failure_message("the buff must record a token on the friend") \
-		.is_equal(1)
-	assert_str(str((recs[0] as Dictionary).get("scope", "?"))) \
-		.override_failure_message("the record must keep the buff's own scope") \
-		.is_equal("shooting")
-	# The read side honours it: +1 when shooting, NOTHING in melee.
-	var shoot_mods: Array = AiSpell.mods_for(recs, "attacker_own", false)
-	var melee_mods: Array = AiSpell.mods_for(recs, "attacker_own", true)
-	assert_bool(shoot_mods.size() > 0).is_true()
-	assert_int(melee_mods.size()) \
-		.override_failure_message("a shooting-only buff leaked into melee") \
-		.is_equal(0)

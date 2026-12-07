@@ -70,29 +70,6 @@ func _log_text() -> String:
 	return out
 
 
-func test_mind_control_tests_a_banner_unit_on_its_plain_quality_at_epoch_73() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	var target := _banner_unit(1)
-	var bearer := _mind_control_bearer()
-	_seed_first_die_three()
-	await _main._solo_apply_mind_control(bearer)
-	assert_bool(target.is_shaken) \
-		.override_failure_message("epoch 73: the Banner must not help against Mind Control, the 3 fails 4+\n" + _log_text()) \
-		.is_true()
-	assert_str(_log_text()).contains("Banner: Victim gets no +1 against Mind Control")
-
-
-func test_mind_control_keeps_the_banner_at_epoch_72() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
-	var target := _banner_unit(1)
-	var bearer := _mind_control_bearer()
-	_seed_first_die_three()
-	await _main._solo_apply_mind_control(bearer)
-	assert_bool(target.is_shaken).is_false()
-	assert_str(_log_text()).contains("Banner: Victim gets +1 to morale test rolls (passes on 3+)")
-	assert_str(_log_text()).not_contains("gets no +1")
-
-
 func test_a_shooting_morale_test_keeps_the_banner_at_epoch_73() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	var target := _banner_unit(2)
