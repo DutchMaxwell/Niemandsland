@@ -137,11 +137,11 @@ func test_the_aura_ends_with_its_carrier_and_a_prefix_lookalike_never_fires() ->
 	assert_int(_count("Reanimation: Legion rolls")) \
 		.override_failure_message("an aura-granted rule must not outlive its carrier") \
 		.is_equal(1)
-	assert_str(_log_text()).contains("Reanimation Aura ends — ReAnimator has fallen; Legion loses Reanimation")
+	assert_str(_log_text()).contains("Reanimation: Legion does not reanimate — the Reanimation Aura bearer has fallen")
 	# The notice is a once-per-unit line, not a per-activation nag.
 	_main.opr_army_manager.current_round += 1
 	await _main.begin_activation(host)
-	assert_int(_count("Reanimation Aura ends")).is_equal(1)
+	assert_int(_count("Reanimation Aura bearer has fallen")).is_equal(1)
 
 
 func test_a_full_strength_unit_rolls_nothing_at_all() -> void:
