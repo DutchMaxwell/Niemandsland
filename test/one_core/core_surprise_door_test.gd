@@ -337,7 +337,6 @@ const SURPRISE_CAST_SEED := 1
 @warning_ignore('unused_parameter')
 func test_the_cast_door_takes_a_casting_surprise_bearer_and_runs_burst_then_casts(timeout := 300000,
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
-	CoreActivation._cast_env = 1
 	var spell: Dictionary = SpellsRegistry.entry_for("gf", "alien_hives", "Terror Seeker")
 	var att := _unit(2, "Att", -2.0, ["Caster(2)", "Surprise Attack(2)"])
 	var foe := _unit(1, "Def", 2.0, [])
@@ -360,7 +359,6 @@ func test_the_cast_door_takes_a_casting_surprise_bearer_and_runs_burst_then_cast
 	var burst_lines: Array = _burst_lines(lines)
 	var cast_lines: Array = lines.filter(func(l: String) -> bool: return l.contains("Terror Seeker"))
 	var landed: Array = lines.filter(func(l: String) -> bool: return l.contains("Terror Seeker on Att is ACTIVE"))
-	CoreActivation._cast_env = -1
 	SoloHarness.clear_spell_mods(_main)
 	await _free([att, foe])
 	assert_bool(bool(casting["takes"]) and (casting["start"] as Dictionary).has("core_surprise")) \
@@ -385,7 +383,6 @@ func test_the_cast_door_takes_a_casting_surprise_bearer_and_runs_burst_then_cast
 @warning_ignore('unused_parameter')
 func test_a_shooting_surprise_caster_lands_its_cast_after_the_victims_rolls(timeout := 300000,
 		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
-	CoreActivation._cast_env = 1
 	var spell: Dictionary = SpellsRegistry.entry_for("gf", "alien_hives", "Terror Seeker")
 	var att := _unit(2, "Att", -2.0, ["Caster(2)", "Surprise Attack(2)"])
 	var foe := _unit(1, "Def", 2.0, [])
@@ -407,7 +404,6 @@ func test_a_shooting_surprise_caster_lands_its_cast_after_the_victims_rolls(time
 	var after_casts := bool(act["after_casts"])
 	var ran := bool(act["ran"])
 	_main.battle_log.entry_added.disconnect(tap)
-	CoreActivation._cast_env = -1
 	var saves: Array = lines.filter(func(l: String) -> bool: return l.contains("AI (Def) defends"))
 	var success: bool = lines.any(func(l: String) -> bool: return l.contains("Terror Seeker: cast roll") and l.ends_with("SUCCESS"))
 	var active: Array = lines.filter(func(l: String) -> bool: return l.contains("Terror Seeker on Att is ACTIVE"))

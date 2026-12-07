@@ -203,7 +203,6 @@ test/v36/dat_11_test.gd
 test/v36/g4_t5_test.gd
 test/v36/mel_09e_test.gd
 test/v36/mel_09efix_test.gd
-test/v36/mor_15_test.gd
 test/v36/mor_16a_test.gd
 test/v36/mor_16c_test.gd
 test/v36/mor_19b_test.gd

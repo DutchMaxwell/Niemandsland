@@ -7,7 +7,7 @@ carries. The ids C1, D4, D5 and S1 are the ones the deletion-blocker rows name (
 
 ## K1. every AI cast at every AI seat through the core
 
-- [x] C1 feat(solo): the AI cast door (`NML_ONE_CORE_CAST`) and the `interference` choice are ON by default; `0` / `off`
+- [x] C1 feat(solo): the AI cast door (its switch, deleted with D4) and the `interference` choice are ON by default; `0` / `off`
   is the A/B lever until K2. A probe the core refuses leaves the rest of the activation to the table (`table_paid`), so
   the volley recaptures the board and the core fires it.
 - [x] K1.1 feat(core): `Input::Casts` (`{"t": "casts"}` at index 1; then only `Cast` before the first die, `Faces`,
@@ -28,8 +28,8 @@ carries. The ids C1, D4, D5 and S1 are the ones the deletion-blocker rows name (
 - [x] W2 feat(core): spell damage against Armor, Shielded (not against spells), Guarded, Fortified, growth markers.
 - [x] W3 feat(core): a damage target whose chain carries a live record, including one an earlier cast of the activation placed.
 - [x] H1 feat(solo): an AI cast the core refuses before any die is held with one line (`held_cast` in the census); the
-  planned spend stands and the table no longer casts it (`NML_ONE_CORE_CAST=0` keeps the table until D4).
-- [ ] D4 refactor(solo): `_solo_resolve_ai_casts`, the fallbacks in `_solo_ai_casts` and `_solo_ai_core_call`, the cast
+  planned spend stands and the table no longer casts it (D4 deleted the table path; there is no switch back).
+- [x] D4 refactor(solo): `_solo_resolve_ai_casts`, the fallbacks in `_solo_ai_casts` and `_solo_ai_core_call`, the cast
   door switch and its absent-core reasons are deleted.
 
 ## K3. the player's cast through the core; the table cast resolver is deleted
@@ -38,7 +38,7 @@ carries. The ids C1, D4, D5 and S1 are the ones the deletion-blocker rows name (
   dialog, the AI's counter-interference, a human foe's interference through `_owner_choice`), measured from where the
   caster stands (`[begin, placed, casts, ..]`; the answer's board keeps the caster's start for the later intent); the cast
   die commits the activation; a refusal spends nothing; a shot after a core cast is taken by the core.
-- [ ] D5 refactor(solo): `_solo_resolve_one_cast`, `_solo_resolve_spell_damage`, the interference prompts, the player's
+- [x] D5 refactor(solo): `_solo_resolve_one_cast`, `_solo_resolve_spell_damage`, the interference prompts, the player's
   table spends and `cast_this_activation` are deleted.
 
 ## K4. spell records expire in the core

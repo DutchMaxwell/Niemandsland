@@ -210,7 +210,6 @@ func test_the_probe_takes_an_open_cast_only_with_the_switch_on() -> void:
 ## and both raise the cast roll. RED on main: the probe refuses "more than one human foe slot" and the table prompts each foe itself.
 func test_two_human_foe_slots_are_each_asked_once(timeout := 120000) -> void:
 	_session({GUEST_PEER: 1, SECOND_PEER: 3})
-	CoreActivation._cast_env = 1
 	var second := ParityTable._make_unit(_main, HELPER.merged({"key": "h2", "player": 3, "name": "Second", "x_in": -6.0}, true), STAFF)
 	second.casts_current = 1
 	var sc := _scenario()   # its board is captured with the second seat's holder on it
@@ -244,7 +243,6 @@ func test_two_human_foe_slots_are_each_asked_once(timeout := 120000) -> void:
 	var text := _log_text(since)
 	assert_str(text).contains("Interference: Second ×1 spends 1 token")
 	assert_int(text.count("Infuse Bloodthirst: cast roll")).override_failure_message(text).is_equal(1)
-	CoreActivation._cast_env = -1
 
 
 ## The remote owner is asked ONCE (the token holder's owner, with the pool as options), a stale second answer never overwrites the

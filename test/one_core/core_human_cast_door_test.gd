@@ -7,7 +7,7 @@ extends GdUnitTestSuite
 ## through the core's `interference:` choice (hotseat: the local dialog; online: the owner's peer; an empty seat: no interference).
 ## Real: the main scene, NmlCore, the session ("Activate"), `_run_human_cast`, the tray and the dialogs.
 ## Constructed: alien_hives units with real book spells, their positions and token counts.
-## RED (on main): the table resolves the cast (no `human_casts`), the shot after it is refused (`cast_this_activation`), the
+## RED (on main, before one-core-cast D5): the table resolved the cast (no `human_casts`), the shot after it was refused, the
 ## caster's token is spent before the session sees it.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
@@ -160,14 +160,12 @@ func before_test() -> void:
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)
 	CoreActivation._env = 1
-	CoreActivation._cast_env = -1
 	CoreActivation._hotseat_env = 1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 
 
 func after_test() -> void:
-	CoreActivation._cast_env = -1
 	CoreActivation._hotseat_env = -1
 	if _main != null:
 		CoreActivation.reset_all(_main)

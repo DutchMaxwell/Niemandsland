@@ -497,39 +497,20 @@ def test_gate_file_notices_a_tagged_function_that_is_gone_instead_of_counting_ze
 
 # CC-1: the cast resolvers are a census group of the REAL manifest (the plan's deletion gate counts their callers).
 REPO = Path(__file__).resolve().parents[1]
-CAST_GROUP = ["scripts/main.gd:_solo_resolve_ai_casts", "scripts/main.gd:_solo_resolve_one_cast",
-              "scripts/main.gd:_solo_resolve_spell_damage"]
+RETIRED_CAST_NAMES = ["_solo_resolve_ai_casts", "_solo_resolve_one_cast", "_solo_resolve_spell_damage",
+                     "_solo_prompt_interference", "_solo_remote_interference"]
 
 
-def test_the_real_manifest_lists_the_cast_resolvers_as_group_cast():
+def test_the_cast_groups_are_empty_and_their_resolvers_are_gone():
     manifest = json.loads((REPO / "tools/table_census.json").read_text())
-    assert sorted(manifest["groups"].get("cast", [])) == CAST_GROUP
+    assert manifest["groups"].get("cast", []) == [] and manifest["groups"].get("human_cast", []) == []
+    main = (REPO / "scripts/main.gd").read_text()
+    for name in RETIRED_CAST_NAMES:   # one-core-cast D4/D5 deleted the table's spell resolution
+        assert name not in main, name
     printed = run(REPO).stdout.splitlines()
-    for ident in CAST_GROUP:   # one row per resolver: group, id, lines, prod callers, test callers
-        assert any(ln.startswith(f"cast {ident} ") and len(ln.split()) == 5 for ln in printed), ident
-    assert any(ln.startswith("cast TOTAL ") for ln in printed)
+    assert not any(ln.startswith(("cast scripts/", "human_cast scripts/")) for ln in printed)
     committed_rows = (REPO / "test/one_core/table_census.txt").read_text().splitlines()
-    assert sum(ln.startswith("cast scripts/main.gd:") for ln in committed_rows) == 3   # lines + prod callers only
-
-
-# The player's cast and the table's interference prompts are group human_cast of the REAL manifest; the foe machine's
-# online answer (the spell branch of _rpc_request_roll) is a listed, counted caller of the prompt, not a member.
-HUMAN_CAST_GROUP = ["scripts/main.gd:_run_human_cast", "scripts/main.gd:_solo_prompt_interference",
-                    "scripts/main.gd:_solo_remote_interference"]
-
-
-def test_the_real_manifest_lists_the_human_cast_and_the_remote_interference_entry():
-    manifest = json.loads((REPO / "tools/table_census.json").read_text())
-    assert sorted(manifest["groups"].get("human_cast", [])) == HUMAN_CAST_GROUP
-    prompt = "scripts/main.gd:_solo_prompt_interference"
-    assert "scripts/main.gd:_rpc_request_roll" in manifest["allowed_callers"].get(prompt, [])
-    printed = run(REPO).stdout.splitlines()
-    for ident in HUMAN_CAST_GROUP:
-        assert any(ln.startswith(f"human_cast {ident} ") and len(ln.split()) == 5 for ln in printed), ident
-    row = next(ln.split() for ln in printed if ln.startswith(f"human_cast {prompt} "))
-    assert int(row[3]) >= 5   # the human cast, the AI cast's two prompts (local, own slot online), the remote ask, the foe machine's answer
-    committed_rows = (REPO / "test/one_core/table_census.txt").read_text().splitlines()
-    assert sum(ln.startswith("human_cast scripts/main.gd:") for ln in committed_rows) == 3
+    assert not any(ln.startswith(("cast scripts/", "human_cast scripts/")) for ln in committed_rows)
 
 
 OWNERS = {"groups": ["grp"], "retire": {"door": "step-1/H-1", "rest": "H-2"},
@@ -570,11 +551,11 @@ def test_check_is_red_on_a_call_site_whose_function_has_no_owner_row_and_green_o
 def test_the_real_manifest_owner_rows_equal_the_d50_counts():
     rows = [ln.split() for ln in run(REPO).stdout.splitlines() if ln.startswith("owner ")]
     by = {(r[1], r[2]): int(r[3]) for r in rows}
-    assert by[("hit_save_shared", "TOTAL")] == 40 and by[("dangerous_morale", "TOTAL")] == 13   # 42 less _solo_secret_trap_hits' 2 sites (one-core-effects 1.2)
+    assert by[("hit_save_shared", "TOTAL")] == 35 and by[("dangerous_morale", "TOTAL")] == 12   # 42 less _solo_secret_trap_hits' 2 sites (one-core-effects 1.2) and the spells owner's 5 + 1 (one-core-cast D4 deleted the AI spell resolver)
     sites = lambda *owners: sum(n for (_, o), n in by.items() if o in owners)
     assert (sites("ai_volley"), sites("human_volley"), sites("melee")) == (0, 0, 21)
     assert sites("deathstrike", "self_destruct") == 4
-    assert sum(int(r[3]) for r in rows if r[1] not in ("beats", "activation_start", "move_executor", "move_tree", "move_research") and r[2] != "TOTAL" and not r[4].startswith("P4.D-")) == 28   # 30 less _solo_secret_trap_hits' 2 sites (one-core-effects 1.2)
+    assert sum(int(r[3]) for r in rows if r[1] not in ("beats", "activation_start", "move_executor", "move_tree", "move_research") and r[2] != "TOTAL" and not r[4].startswith("P4.D-")) == 22   # 30 less _solo_secret_trap_hits' 2 sites (one-core-effects 1.2) and the spells owner's 6 (one-core-cast D4)
 
 
 def test_by_group_moves_one_groups_sites_to_another_owner_and_leaves_the_other_groups_alone(tmp_path):

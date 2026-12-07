@@ -2638,7 +2638,7 @@ mod tests {
     }
 
     /// CC-6a: Cover is for shots: a target in cover saves a spell at its own Defense, and says so before the save line (NML-104, the
-    /// table's `_solo_log_defense_vs_spell`). The same faces as the golden's `bolt_saves` seed 0 (4+: 3 blocks of 6, then morale 6).
+    /// table's old spell-defense line, deleted with one-core-cast D5). The same faces as the golden's `bolt_saves` seed 0 (4+: 3 blocks of 6, then morale 6).
     /// RED: the cover folded in (`defense - 1`) -> the save asks 3+ and blocks 4.
     #[test]
     fn a_target_in_cover_saves_a_spell_at_its_own_defense_and_says_so() {
@@ -3292,7 +3292,8 @@ mod tests {
         assert!(lines.iter().any(|l| l.text == "Shred: 1 Defense roll of 1 \u{2192} +1 wound"), "{lines:?}");
     }
 
-    /// CC-7b: applied-facets lines and conditional AP (`effective_ap`) match `_solo_resolve_spell_damage` (Destructive above/at
+    /// CC-7b: applied-facets lines and conditional AP (`effective_ap`) match the table's old spell-damage resolver, deleted with
+    /// one-core-cast D5 (Destructive above/at
     /// half, Fracture, Shatter, Puncture, Disintegrate, Tear).
     #[test]
     fn spell_applied_facets_line_and_conditional_ap_match_table() {

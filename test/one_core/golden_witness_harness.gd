@@ -73,7 +73,7 @@ const RUNNER_CONSOLIDATION := "melee_consolidation"
 const MELEE_FEAR_HERO_FAMILY := "melee_fear_hero"
 const MELEE_FEAR_HERO_FIXTURE_PATH := "res://test/fixtures/one_core/golden_melee_fear_hero.json"
 const RUNNER_AI_CHARGE := "ai_charge"
-## CC-2: the table's casts of an AI activation. The planner's cast dict goes through `_solo_resolve_ai_casts` (the cast die
+## CC-2: the casts of an AI activation. The planner's cast dict goes through the door's casts-alone call `CoreActivation.run_casts` (the cast die
 ## on the tray, the effect, the spell's own saves and morale), both seats AI. `cast_damage` = a damage spell (saves, a
 ## kill, the morale test); `cast_effects` = the other legs (a buff on the caster, a debuff on the enemy, a failed cast, a
 ## fizzle, boost + interference, a spent once-mod). Runner "ai_cast".
@@ -532,9 +532,9 @@ static func _with(base: Dictionary, patch: Dictionary) -> Dictionary:
 ## Puts a freshly booted main.tscn into the state the grid needs and proves the OLD table path is active: the
 ## kill switch was set by the caller (env) but CoreActivation caches its decision once, so the cache is dropped
 ## here. False = the one-core flag is on; the caller must not record anything then.
-static func configure(main: Node) -> bool:
-	CoreActivation._env = -1
-	if CoreActivation.enabled():
+static func configure(main: Node, door := false) -> bool:
+	CoreActivation._env = 1 if door else -1
+	if CoreActivation.enabled() != door:
 		return false
 	SoloHarness.start(main, [2])
 	main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
@@ -811,7 +811,7 @@ static func _run_melee_shape_case(main: Node, sc: Dictionary, seed: int) -> Dict
 
 
 ## One cast scenario x seed: the planner's cast dict for a one-model caster, through the table's own
-## `_solo_resolve_ai_casts` (the resolver the AI body calls after the move). Besides the lines and the final state it
+## `CoreActivation.run_casts` (the resolver the AI body calls after the move). Besides the lines and the final state it
 ## records, as text, the activation's tray rolls in order with their legs (`cast` = the die, `spell` = everything the
 ## effect rolls) and the spell records + tokens each unit holds afterwards (`extra.mods`). CC-2b: `caster` / `foe` specs, a
 ## joined `hero`, a second target `foe2`, a Spell `conduit`, a live record on the foe (`foe_mod`), a forest under it
@@ -866,11 +866,7 @@ static func _run_ai_cast_case(main: Node, sc: Dictionary, seed: int, door := fal
 	main.battle_log.entry_added.connect(tap)
 	CoreShadow.tap.clear()
 	CoreShadow.tapping = true   # the shadow's own roll tap: kind, count, target, faces, owner and the leg of every tray roll
-	var took := false
-	if door:
-		took = await CoreActivation.run_casts(main, caster, {"casts": casts})
-	else:
-		await main._solo_resolve_ai_casts({"casts": casts})
+	var took: bool = await CoreActivation.run_casts(main, caster, {"casts": casts})
 	CoreShadow.tapping = false
 	main.battle_log.entry_added.disconnect(tap)
 	main.solo_ai_slots = seats
