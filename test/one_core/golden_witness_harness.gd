@@ -633,8 +633,6 @@ static func _run_case(main: Node, sc: Dictionary, seed: int) -> Dictionary:
 			return await _run_dangerous_case(main, sc, seed)
 		RUNNER_AI_INTO_HUMAN:
 			return await _run_into_human_case(main, sc, seed)
-		RUNNER_AI_MOVE_THROUGH:
-			return await _run_move_through_case(main, sc, seed)
 		RUNNER_AI_CAST:
 			return await _run_ai_cast_case(main, sc, seed)
 		RUNNER_HUMAN_CHARGE, RUNNER_STRIKE_BACK, RUNNER_MELEE_IMPACT, RUNNER_MELEE_COUNTER, RUNNER_CONSOLIDATION, \
@@ -707,52 +705,6 @@ static func _run_dangerous_case(main: Node, sc: Dictionary, seed: int) -> Dictio
 	if not lines.any(func(l: Variant) -> bool: return str(l).contains("Dangerous terrain test")):
 		rec = {"scenario": str(sc["name"]), "seed": seed, "error": "no Dangerous line was logged (dice %d)" % dice}
 	_unpaint_cover(main, painted)
-	_free_units(main, [att, dfn])
-	await main.get_tree().process_frame
-	return rec
-
-
-## One move-through scenario x seed: the bearer's models walk along x to `dest_in` (the planner's own `last_move_paths` shape),
-## then the body's order: Strafing, Crossing Attack, and (`rifle`) the activation's volley. The case errors when nothing was
-## crossed (no move-through line was logged).
-static func _run_move_through_case(main: Node, sc: Dictionary, seed: int) -> Dictionary:
-	var att := ParityTable._make_unit(main, sc["attacker"], (sc["weapon"] as Dictionary).duplicate(true))
-	var dfn := ParityTable._make_unit(main, sc["defender"], _with(RIFLE, {"count": 20}))
-	if bool(sc.get("rifle", false)):
-		var w := OPRApiClient.OPRWeapon.new()
-		w.name = "Rifle"
-		w.range_value = 24
-		w.attacks = 1
-		w.count = 10
-		(att.source_data as OPRApiClient.OPRUnit).weapons.append(w)
-	for i in dfn.models.size():
-		(dfn.models[i] as ModelInstance).node.global_position.z += float((i * 7) % 5) * 0.0001
-	var seats: Dictionary = (main.solo_ai_slots as Dictionary).duplicate()
-	main.solo_ai_slots = {1: true, 2: true}   # both seats AI: a human defender would wait for a save click
-	main.solo_controller.ai_slot = 2
-	main.solo_controller.human_slot = 1
-	var legs: Array = []
-	for m in att.get_alive_models():
-		var from: Vector3 = (m as ModelInstance).node.global_position
-		var to := Vector3(float(sc["dest_in"]) * 0.0254, from.y, from.z)
-		legs.append({"model": m, "path": [from, to]})
-		(m as ModelInstance).node.global_position = to
-	main.solo_controller.last_move_paths = legs
-	att.unit_properties["moved_round"] = 1
-	main.seed_tray_rng(seed)
-	var lines: Array = []
-	var tap := _line_tap(lines)
-	main.battle_log.entry_added.connect(tap)
-	await main._solo_apply_strafing(att)
-	await main._solo_apply_crossing_attack(att)
-	if bool(sc.get("rifle", false)):
-		await main._run_ai_shooting({"unit": att, "moved": true, "action": AiDecision.Action.ADVANCE})
-	main.battle_log.entry_added.disconnect(tap)
-	main.solo_ai_slots = seats
-	var rec := {"scenario": str(sc["name"]), "seed": seed, "epoch": AiActRecorder.rules_epoch,
-		"lines": lines, "final": _final([att, dfn]), "rng": _rng_state(main)}
-	if not lines.any(func(l: Variant) -> bool: return str(l).contains("passes over") or str(l).contains("Crossing Attack")):
-		rec = {"scenario": str(sc["name"]), "seed": seed, "error": "no move-through line was logged"}
 	_free_units(main, [att, dfn])
 	await main.get_tree().process_frame
 	return rec

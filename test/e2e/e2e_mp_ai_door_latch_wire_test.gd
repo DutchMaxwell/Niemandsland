@@ -139,59 +139,6 @@ func _log_count(needle: String) -> int:
 
 # === 1. Piercing Tag / Precision Tag / Precision Target ==========================================
 
-func test_piercing_tag_latch_rides_the_wire_and_holds_on_the_other_table(timeout := 120000) -> void:
-	var tagger := _bearer("Marksman", "Piercing Tag(2)", "alien_hives")
-	var alpha := _foe("Alpha", Vector3(10.0 * INCH, 0, 0))
-	await _main._solo_apply_piercing_tag(tagger)
-	assert_array(_values("piercing_tag_used")) \
-		.override_failure_message("the once-per-game latch never reached the wire (frames: %s)" % str(_frames())) \
-		.is_equal([true])
-	assert_str(_first_unit("piercing_tag_used")).is_equal(tagger.unit_id)
-
-	_replay_on_the_other_table(tagger, "piercing_tag_used")
-	var before := int(alpha.unit_properties.get("piercing_tag_markers", 0))
-	await _main._solo_apply_piercing_tag(tagger)
-	assert_int(int(alpha.unit_properties.get("piercing_tag_markers", 0))) \
-		.override_failure_message("the other table placed the once-per-game Piercing Tag a second time") \
-		.is_equal(before)
-
-
-func test_precision_tag_latch_rides_the_wire_and_holds_on_the_other_table(timeout := 120000) -> void:
-	var tagger := _bearer("Marksman", "Precision Tag(2)", "jackals")
-	var alpha := _foe("Alpha", Vector3(10.0 * INCH, 0, 0))
-	await _main._solo_apply_precision_tag(tagger)
-	assert_array(_values("precision_tag_used")) \
-		.override_failure_message("the once-per-game latch never reached the wire (frames: %s)" % str(_frames())) \
-		.is_equal([true])
-	assert_str(_first_unit("precision_tag_used")).is_equal(tagger.unit_id)
-
-	_replay_on_the_other_table(tagger, "precision_tag_used")
-	var before := int(alpha.unit_properties.get("tag_markers", 0))
-	await _main._solo_apply_precision_tag(tagger)
-	assert_int(int(alpha.unit_properties.get("tag_markers", 0))) \
-		.override_failure_message("the other table placed the once-per-game Precision Tag a second time") \
-		.is_equal(before)
-
-
-func test_precision_target_latch_rides_the_wire_and_holds_on_the_other_table(timeout := 120000) -> void:
-	var tagger := _bearer("Marksman", "Precision Target", "blessed_sisters")
-	var alpha := _foe("Alpha", Vector3(10.0 * INCH, 0, 0))
-	_main._solo_apply_precision_target(tagger)
-	assert_array(_values("precision_target_used")) \
-		.override_failure_message("the once-per-game latch never reached the wire (frames: %s)" % str(_frames())) \
-		.is_equal([true])
-	assert_str(_first_unit("precision_target_used")).is_equal(tagger.unit_id)
-
-	_replay_on_the_other_table(tagger, "precision_target_used")
-	var before := _log_count("Precision Target:")
-	_main._solo_apply_precision_target(tagger)
-	assert_int(_log_count("Precision Target:")) \
-		.override_failure_message("the other table placed the once-per-game Precision Target a second time (alpha: %s)" % str(alpha.unit_properties)) \
-		.is_equal(before)
-
-
-# === 2. Surprise Attack / Storm Attack / Takedown bonus =========================================
-
 func test_surprise_attack_latch_rides_the_wire_and_holds_on_the_other_table(timeout := 120000) -> void:
 	var bearer := _bearer("Skulker", "Surprise Attack", "jackals")
 	_foe("Target", Vector3(40.0 * INCH, 0, 0), 1)   # far outside the 6" range: the latch burns anyway
@@ -205,28 +152,6 @@ func test_surprise_attack_latch_rides_the_wire_and_holds_on_the_other_table(time
 	assert_bool(_main.solo_controller.surprise_attack_bearer_ready(bearer)) \
 		.override_failure_message("the other table still reads the bearer as READY to burst a second time") \
 		.is_false()
-
-
-func test_storm_attack_latch_rides_the_wire_and_holds_on_the_other_table(timeout := 120000) -> void:
-	# Both seats are AI here only so the storm's hits do not stop on a human's save prompt (a headless run has no
-	# clicker): the latch under test is the bearer's, whoever the target is.
-	SoloHarness.start(_main, [1, 2], 1)
-	# The faction the existing hotseat storm suite uses: the rule lives only in the daemon sections of the map.
-	var stormer := _bearer("Stormer", "Storm of War", "daemons_of_war")
-	stormer.unit_properties.erase("game_system")
-	_foe("Foe", Vector3(6.0 * INCH, 0, 0), 3)
-	await _main._solo_apply_storm_attack(stormer)
-	assert_array(_values("storm_used_storm_of_war")) \
-		.override_failure_message("the once-per-game latch never reached the wire (frames: %s)" % str(_frames())) \
-		.is_equal([true])
-	assert_str(_first_unit("storm_used_storm_of_war")).is_equal(stormer.unit_id)
-	assert_int(_log_count("unleashes the storm")).override_failure_message("fixture check: the storm fired once").is_equal(1)
-
-	_replay_on_the_other_table(stormer, "storm_used_storm_of_war")
-	await _main._solo_apply_storm_attack(stormer)
-	assert_int(_log_count("unleashes the storm")) \
-		.override_failure_message("the other table unleashed the once-per-game storm a second time") \
-		.is_equal(1)
 
 
 func test_takedown_bonus_latch_rides_the_wire_and_holds_on_the_other_table(timeout := 120000) -> void:
@@ -297,23 +222,6 @@ func test_a_landing_preview_sends_no_latch_frame(timeout := 120000) -> void:
 
 
 # === 4. Counter-proofs ===========================================================================
-
-## Offline the whole thing must stay silent and still latch.
-func test_a_solo_game_latches_without_a_frame(timeout := 120000) -> void:
-	_fake.active = false
-	var tagger := _bearer("Marksman", "Piercing Tag(2)", "alien_hives")
-	_foe("Alpha", Vector3(10.0 * INCH, 0, 0))
-	var bearer := _bearer("Sergeant", "Takedown Strike", "alien_hives")
-
-	await _main._solo_apply_piercing_tag(tagger)
-	_main._solo_takedown_bonus_groups(bearer, true)
-
-	assert_bool(bool(tagger.unit_properties.get("piercing_tag_used", false))).is_true()
-	assert_bool(bool(bearer.unit_properties.get("takedown_bonus_used_Takedown Strike", false))).is_true()
-	assert_array(_frames()) \
-		.override_failure_message("an offline game broadcast hidden state") \
-		.is_empty()
-
 
 ## The allow-list is still a boundary: the latch keys and their two name prefixes are listed, nothing else.
 func test_the_receiver_takes_the_latch_keys_and_still_refuses_other_keys(timeout := 120000) -> void:

@@ -234,6 +234,23 @@ func test_the_ai_body_calls_no_table_beat() -> void:
 			"the table's Mend/Breath beats run only as the core's fallback (the else branch of the beats guard)")
 
 
+## one-core-beats DROP: the table's pre-attack beat runners are deleted (the core resolves every beat; an unresolved one is held,
+## OD-B1). Kept on purpose: Surprise Attack (the refused-call / activation-start pay), the player's move-through strike
+## (`_solo_human_strafing` and the human arm of `_solo_apply_strafing`, task 7.1) and the radial Spot pair (task 6.2).
+## RED: any of the deleted runners back in main.gd, or a kept entry gone without its step.
+func test_the_table_beat_runners_are_gone() -> void:
+	var src := _source(MAIN)
+	for name in ["_solo_apply_breath_attack", "_solo_apply_crossing_attack", "_solo_apply_mend", "_solo_apply_mind_control",
+			"_solo_apply_piercing_tag", "_solo_apply_precision_tag", "_solo_apply_precision_target", "_solo_apply_reckless_piercing",
+			"_solo_apply_storm_attack", "_solo_apply_teleport", "_solo_apply_utility_buffs", "_solo_try_precision_spot",
+			"_solo_mend_pick", "_solo_utility_targets", "_solo_log_ebr_refusals"]:
+		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
+	for name in ["_solo_apply_surprise_attack", "_solo_human_strafing", "_solo_apply_strafing", "_solo_resolve_spot", "solo_begin_spot"]:
+		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("%s went without its step" % name).is_true()
+	assert_bool(_source(CONTROLLER).contains("\nfunc forced_straight_move(")).override_failure_message(
+		"forced_straight_move (Mind Control's table move) is back").is_false()
+
+
 ## H-30 (DS-109) retired the row "the human door reads the allow file, not the live slice": `human_path` is `live_path`.
 ## RED: put `return PATH` back into `human_path`, or drop its `live_path()` call.
 func test_the_human_door_reads_the_live_slice() -> void:

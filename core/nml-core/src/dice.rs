@@ -792,6 +792,9 @@ pub struct ShootResult {
     /// hits", main.gd:6162-6165). Carried beside the dice stream, never a roll
     /// of its own.
     pub log: Vec<String>,
+    /// Reanimation: each casualty this activation stood back up, `(member unit, casualty ordinal)` in restore order. The ordinal
+    /// counts the member's casualties at the activation's start (`dead:<key>:<k>`), so a door lands exactly that model.
+    pub revived: Vec<(usize, usize)>,
     /// The skirmish Blast spread: one entry per weapon that spread, in firing order. Empty when the volley spread nothing.
     pub blast_spill: Vec<BlastSpill>,
     /// The skirmish Jumping rule: each model of the activating unit whose jump failed - (unit, model, inches it fell) -

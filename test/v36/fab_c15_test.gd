@@ -98,29 +98,6 @@ func test_the_stealth_buff_bearer_is_not_stealth_itself_at_73() -> void:
 		.is_equal(0)
 
 
-func test_the_table_grants_stealth_to_a_friendly_within_twelve_at_73() -> void:
-	_set_epoch(AiActRecorder.EPOCH_73_V36)
-	var bearer := _unit(1, "Bearer", "robot_legions", ["Stealth Buff"], 1)
-	var friend := _unit(1, "Friend", "robot_legions", [], 3, Vector3(5.0 * 0.0254, 0.0, 0.0))
-	_main._solo_apply_utility_buffs(bearer)
-	var records: Array = _main._solo_spell_mods.get(friend.get_instance_id(), [])
-	assert_array(records).override_failure_message("the 5\" friend receives the once-grant").has_size(1)
-	if records.is_empty():
-		return
-	var rec: Dictionary = records[0]
-	assert_str(str(rec.get("grants_rule", ""))).is_equal("Stealth")
-	assert_bool(friend.has_special_rule("Stealth")) \
-		.override_failure_message("the granted Stealth lands on the picked friendly").is_true()
-	assert_bool(bearer.has_special_rule("Stealth")) \
-		.override_failure_message("the bearer stays out of it").is_false()
-	var log_text := _log_text()
-	assert_str(log_text).override_failure_message("log: %s" % log_text.strip_edges()).contains("Stealth Buff")
-	assert_str(log_text).contains("Friend")
-	assert_str(log_text).contains("Stealth")
-
-
-# === the Spell Resistance guard ===============================================================
-
 func test_a_mixed_unit_keeps_the_most_models_spell_resistance_at_73() -> void:
 	_set_epoch(AiActRecorder.EPOCH_73_V36)
 	var squad := _unit(1, "Squad", "robot_legions", ["Spell Resistance"], 3)

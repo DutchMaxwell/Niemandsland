@@ -1604,6 +1604,8 @@ pub(crate) fn tray_reanimation(
     }
     // The pool — WOUND CURRENCY, per member of the carrying chain.
     let (mut gaps, mut dead) = reanimation_entries(next, &members, false);
+    // The casualties not stood up yet, by their ordinal at this start (`dead:<key>:<k>`): the door lands the model each restore names.
+    let mut unrevived = dead.clone();
     let pool: i64 = gaps.iter().map(|g| g.2).sum::<i64>() + dead.iter().map(|d| d.2).sum::<i64>();
     if pool <= 0 {
         return;
@@ -1642,7 +1644,7 @@ pub(crate) fn tray_reanimation(
                     left -= n;
                 }
                 for &(o, n) in picked.iter().filter(|p| p.0 >= gaps.len()) {
-                    let (u, _, cost) = dead[o - gaps.len()];
+                    let (u, k, cost) = dead[o - gaps.len()];
                     // A restore stands up the member's LAST casualty (the standing models are the tail of `wounds_max`): a named
                     // casualty of another wounds value cannot stand up as named, so the answer is refused (never a model above its max).
                     let (wm, key) = (&next.profile(u).wounds_max, next.key(u));
@@ -1659,13 +1661,17 @@ pub(crate) fn tray_reanimation(
                         continue;
                     };
                     restore_model(next, u, spot, r, n);
+                    unrevived.retain(|d| (d.0, d.1) != (u, k));
+                    shot.revived.push((u, k));
                     left -= n;
                     say(tray, shot, format!("Reanimation: 1 model restored ({n} wound(s) back)"));
                 }
                 if left > 0 {
                     say(tray, shot, format!("Reanimation: the remaining {left} success{} allocated automatically", if left == 1 { " is" } else { "es are" }));
                     if !picked.is_empty() {
-                        (gaps, dead) = reanimation_entries(next, &members, true);
+                        // The rest stands up the casualties nobody named, each under its own ordinal: a named one with no spot
+                        // stays among them (its success went to the rest), so no restore lands under another model's name.
+                        (gaps, dead) = (reanimation_entries(next, &members, true).0, unrevived.clone());
                     }
                 }
             }
@@ -1692,17 +1698,17 @@ pub(crate) fn tray_reanimation(
     landing_order(&mut dead);
     // EPOCH_96_PARITY_BATCH: the table's spend (`SoloController.reanimation_plan`), fixed BEFORE placing: each casualty
     // stands up at ONE wound, cheapest first, then the top-ups in the same order; an entry with no legal spot expires whole.
-    let mut plan: Vec<(usize, i64, i64)> = dead.iter().map(|&(u, _, cost)| (u, cost, 0)).collect();
+    let mut plan: Vec<(usize, usize, i64, i64)> = dead.iter().map(|&(u, k, cost)| (u, k, cost, 0)).collect();
     if spot_rule {
         plan.truncate(left.max(0) as usize);
         left -= plan.len() as i64;
         for e in plan.iter_mut() {
-            let top = (e.1 - 1).min(left);
-            e.2 = 1 + top;
+            let top = (e.2 - 1).min(left);
+            e.3 = 1 + top;
             left -= top;
         }
     }
-    for &(u, cost, planned) in &plan {
+    for &(u, k, cost, planned) in &plan {
         if !spot_rule && left <= 0 {
             break;
         }
@@ -1744,6 +1750,7 @@ pub(crate) fn tray_reanimation(
         };
         let back = if spot_rule { planned } else { cost.min(left).max(1) };
         restore_model(next, u, spot, r, back);
+        shot.revived.push((u, k));
         left -= if spot_rule { 0 } else { back };
         say(tray, shot, format!("Reanimation: 1 model restored ({back} wound(s) back)"));
     }
