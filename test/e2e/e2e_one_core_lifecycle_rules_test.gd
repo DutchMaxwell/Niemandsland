@@ -170,9 +170,10 @@ func _cancel_and_check(u: GameUnit, at: Array, spent: Array) -> void:
 	assert_int(CoreActivation.tripwire_hits).override_failure_message("an unjournaled door").is_equal(0)
 
 
-## (a) A Utility Buff bearer: the Shoot pick spends the buff onto the friendly Boyz (a record and a granted rule on
-## ANOTHER unit); the pick is right-clicked away; Cancel gives it all back on both units.
-func test_cancel_gives_back_a_utility_buff_on_another_unit() -> void:
+## (a) A Utility Buff bearer: since one-core-beats DOOR-2b the Shoot pick spends nothing on the table (the core's Fire resolves the
+## buff in its pre-attack slot), so a right-clicked pick and a Cancel leave both units clean: no record, no stamp, no record frame.
+## RED: the table's Utility Buff call back at `solo_begin_targeting` -> a record on the friend at the pick.
+func test_a_cancelled_pick_spends_no_utility_buff() -> void:
 	var boss := _orc("Boss", 3, 0.0, ["Piercing Assault Buff"])
 	var boyz := _orc("Boyz", 5, -6.0, [])
 	_orc("Raiders", 5, 20.0, [], 2)
@@ -180,18 +181,15 @@ func test_cancel_gives_back_a_utility_buff_on_another_unit() -> void:
 	await _start(boss)
 	var at := _poses(boss)
 	await _drag(boss, 4.0)
-	await _main.solo_begin_targeting(boss, false)   # the buff is spent at the pick, not at the shot
+	await _main.solo_begin_targeting(boss, false)
 	_main._solo_end_targeting()   # the right-click
-	assert_bool(not (_main._solo_spell_mods.get(boyz.get_instance_id(), []) as Array).is_empty()) \
-		.override_failure_message("fixture: the buff did not land on the friend").is_true()
-	assert_bool(int(boss.unit_properties.get("utility_buff_round", -1)) == 1).override_failure_message("fixture: no stamp").is_true()
-	await _cancel_and_check(boss, at, ["Boss: Piercing Assault Buff is unspent again."])
+	assert_array(_main._solo_spell_mods.get(boyz.get_instance_id(), [])).override_failure_message("the pick spent the buff on the table").is_empty()
+	assert_bool(boss.unit_properties.has("utility_buff_round")).override_failure_message("the pick stamped the buff").is_false()
+	await _cancel_and_check(boss, at, [])
 	for u: GameUnit in [boss, boyz]:
 		assert_array(_main._solo_spell_mods.get(u.get_instance_id(), [])).override_failure_message("%s keeps a record" % u.get_name()).is_empty()
-	assert_array(boyz.unit_properties["special_rules"]).override_failure_message("the friend keeps the granted rule").is_equal(boyz_rules)
-	assert_bool(boss.unit_properties.has("utility_buff_round")).override_failure_message("the stamp stays").is_false()
-	var spell_frames: Array = _frames("sync_spell_mods").map(func(f: Dictionary) -> Array: return f["a"])
-	assert_array(spell_frames).override_failure_message("one record frame, for the friend only: %s" % [spell_frames]).is_equal([[boyz.unit_id, []]])
+	assert_array(boyz.unit_properties["special_rules"]).override_failure_message("the friend gained a rule").is_equal(boyz_rules)
+	assert_array(_frames("sync_spell_mods")).override_failure_message("a record frame").is_empty()
 
 
 ## (a) A Speed Feat unit: the feat's latch and record go back on Cancel, the latch through exactly one property frame.
@@ -233,8 +231,8 @@ func test_end_after_a_move_activates_and_the_ai_replies_once() -> void:
 	assert_int(foes.filter(func(g: GameUnit) -> bool: return g.is_activated).size()).override_failure_message("the AI replies once").is_equal(1)
 
 
-## (d) Flag off: the same doors work without a Start and nothing of the lifecycle exists - the Shoot pick opens and spends
-## the buff, the feat is spent, the card offers no "Cancel".
+## (d) Flag off: the same doors work without a Start and nothing of the lifecycle exists - the Shoot pick opens (it spends no
+## buff on the table since one-core-beats DOOR-2b), the feat is spent, the card offers no "Cancel".
 func test_flag_off_the_doors_work_without_a_start() -> void:
 	CoreActivation._env = 0
 	var boss := _orc("Boss", 3, 0.0, ["Piercing Assault Buff"])
@@ -243,8 +241,8 @@ func test_flag_off_the_doors_work_without_a_start() -> void:
 	_orc("Raiders", 5, 20.0, [], 2)
 	await _main.solo_begin_targeting(boss, false)
 	assert_object(_main._solo_target_mode.get("unit")).override_failure_message("no pick without the flag").is_same(boss)
-	assert_bool(int(boss.unit_properties.get("utility_buff_round", -1)) == 1).override_failure_message("the buff was not spent").is_true()
-	assert_bool(not (_main._solo_spell_mods.get(boyz.get_instance_id(), []) as Array).is_empty()).is_true()
+	assert_bool(boss.unit_properties.has("utility_buff_round")).override_failure_message("the pick spent the buff on the table").is_false()
+	assert_array(_main._solo_spell_mods.get(boyz.get_instance_id(), [])).is_empty()
 	_main._solo_end_targeting()
 	_main.solo_spend_speed_feat(runner_unit)
 	assert_bool(bool(runner_unit.unit_properties.get(FEAT, false))).override_failure_message("the feat was not spent").is_true()

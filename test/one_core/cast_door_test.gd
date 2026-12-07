@@ -363,6 +363,19 @@ func test_a_rushing_caster_is_taken_by_the_door(timeout := 600000) -> void:
 	Harness._free_units(_main, [caster])
 
 
+## A copy of the shipped deny slice with a test group that refuses the Utility Buff primitive (`on`), or the shipped slice back.
+func _refuse_utility_buff(on: bool) -> void:
+	CoreSlice.path_override = ""
+	if on:
+		var cfg: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CoreSlice.DENY_PATH))
+		cfg["groups"]["test_refused_utility_buff"] = {"primitives": ["Utility Buff"], "kind": "test"}
+		var f := FileAccess.open("user://cast_door_refused_slice.json", FileAccess.WRITE)
+		f.store_string(JSON.stringify(cfg))
+		f.close()
+		CoreSlice.path_override = "user://cast_door_refused_slice.json"
+	CoreSlice.reset_cache()
+
+
 ## one-core-cast K1.2: the casts of an AI activation the one call does not take - a charging caster, a caster whose unit carries a
 ## slice-refused rule (Unpredictable Fighter Mark) - go through the core's casts-alone call (`run_casts`) on the table's board: equal to
 ## the table (lines, rolls with their legs, units, records, tokens, stage cards, `pre` block) over the seeds that pass and fail the die,
@@ -372,7 +385,9 @@ func test_casts_the_one_call_does_not_take_go_through_the_core(timeout := 900000
 	CoreActivation._cast_env = -1   # the default: ON
 	var bad: Array = []
 	bad.append_array(await _grid(TERROR_SEEKER, {"charge": true}, "sub"))
+	_refuse_utility_buff(true)   # one-core-beats DOOR-2b lifted the beat group; a test group keeps this caster slice-refused
 	bad.append_array(await _grid(TERROR_SEEKER, {"rules": ["Caster", "Unpredictable Fighter Mark"]}, "sub"))
+	_refuse_utility_buff(false)
 	bad.append_array(await _grid(BLOODTHIRST, {"charge": true}, "sub"))
 	bad.append_array(await _grid(PSYCHIC_BLAST, {"charge": true, "foe_models": 10}, "sub"))
 	bad.append_array(await _grid(BLOODTHIRST, {"charge": true, "fizzle": true}, "sub"))
@@ -483,7 +498,8 @@ func test_the_door_counts_what_it_takes_refuses_and_falls_back_for_the_soak() ->
 	assert_int(int(door.get("sub_taken", -1))).is_equal(1)
 	assert_int(int(door.get("sub_refusals", -1))).is_equal(1)
 	assert_str(str(door.get("sub_reasons", []))).contains("has no spell named")
-	# why a casting activation is not asked: no board, a unit the slice refuses (Precision Tag is on the deny list), an action the door does not take
+	# why a casting activation is not asked: no board, a unit the slice refuses (a test group refuses Precision Tag since one-core-beats
+	# DOOR-2b lifted the beat group), an action the door does not take
 	CoreActivation._cast_env = 1
 	CoreActivation.cast_not_asked = {}
 	var plain := ParityTable._make_unit(_main, MYSTIC, STAFF)
@@ -491,7 +507,9 @@ func test_the_door_counts_what_it_takes_refuses_and_falls_back_for_the_soak() ->
 	var report := {"action": AiDecision.Action.HOLD, "casts": [{}]}
 	CoreActivation.note_cast_not_asked(_main, plain, report)   # no handle
 	_main._solo_core_ai_h = CoreActivation.capture(_main)
+	_refuse_utility_buff(true)
 	CoreActivation.note_cast_not_asked(_main, mender, report)   # a Precision Tag carrier: the slice refuses it first
+	_refuse_utility_buff(false)
 	CoreActivation.note_cast_not_asked(_main, plain, {"action": AiDecision.Action.CHARGE, "casts": [{}]})
 	_main.solo_controller._core_node_ready().release(_main._solo_core_ai_h)
 	_main._solo_core_ai_h = 0

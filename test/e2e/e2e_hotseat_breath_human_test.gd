@@ -83,7 +83,7 @@ func _lines_with(needle: String) -> int:
 	return n
 
 
-func test_a_human_bearer_breathes_on_an_enemy(timeout := 120000) -> void:
+func test_a_human_bearer_breathes_on_an_enemy_by_hand(timeout := 120000) -> void:
 	# Breath Attack reaches 6" (0.152 m). The fixtures must sit INSIDE that, or the green finds no
 	# target and the positive assertion fails for the wrong reason (the 2.7a lesson: 1 m = 39.4").
 	var breather := _register(1, "Breather", Vector3(0.0, 0.0, 0.0), ["Breath Attack"], "alien_hives")
@@ -94,17 +94,10 @@ func test_a_human_bearer_breathes_on_an_enemy(timeout := 120000) -> void:
 	_hotseat_automatic()
 	_main.seed_tray_rng(_seed_with_trigger_success())
 	await _activate(breather)
-	assert_int(_lines_with("Breath Attack:")) \
-		.override_failure_message("step 2.7b — the human Breath Attack bearer did not fire") \
-		.is_equal(1)
-	assert_int(_lines_with("breathes on Foe")) \
-		.override_failure_message("step 2.7b — the human bearer did not breathe on the enemy") \
-		.is_equal(1)
-	assert_int(_lines_with("breathes on Breather") + _lines_with("breathes on Ally")) \
-		.override_failure_message("step 2.7b — the human bearer breathed on its own side") \
-		.is_equal(0)
-	await E2EBoot.settle(get_tree())
-
+	# one-core-beats DOOR-2b (OD-B1): this activation reaches the door without a core End, so no table beat runs; one line names
+	# the beat for the players (the core-resolved hotseat beat: core_human_beats_door_test).
+	assert_int(_lines_with("Breath Attack:")).override_failure_message("a table beat ran at the door").is_equal(0)
+	assert_int(_lines_with("resolve ")).override_failure_message("no resolve-by-hand line").is_equal(1)
 
 func test_a_bearer_without_the_rule_does_not_fire(timeout := 120000) -> void:
 	var plain := _register(1, "Rifles", Vector3(0.0, 0.0, 0.0), [], "alien_hives")
