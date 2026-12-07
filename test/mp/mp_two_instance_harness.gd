@@ -401,7 +401,6 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 	elif action == "answer_wound_prompt":
 		ok = _require_role("guest", action)   # the guest's real click answers the choice: fire-and-forget, the volley waits for it
 		if ok:
-		if ok:
 			_feed_wound_clicks(payload.get("clicks", []), str(payload.get("unit", WA_DEFENDER)))
 	elif action == "setup_dangerous_alloc":
 		ok = _setup_dangerous_alloc()
