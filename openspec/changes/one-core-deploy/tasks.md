@@ -31,3 +31,10 @@ existing deployment parity suites green with zero script errors.
   `test/one_core/core_mission_reserve_door_test.gd`, the deletion blocker
   `test_no_table_code_decides_the_mission_reserve_rules`, `test/e2e/e2e_last_stand_recycle_test.gd`. Epoch: none.
 - [ ] 3.2 refactor(core): the Reinforcement, Spawn and Split spots come from the rules core (`NmlCore.arrive_one`).
+
+## 4. Hand placement judged by the rules core
+
+- [x] 4.1 refactor(core): `PlacementGhost.validate` asks `NmlCore.ghost_legal` (`deployment::ghost_legal`) and the
+  deployment phase zone check asks `deploy_zone_contains`. Proof: `test/one_core/core_ghost_legal_door_test.gd` (parity
+  sweep against the frozen table law, AoF: Regiments block, fail closed), the deletion blocker
+  `test_no_table_code_judges_a_hand_placed_pick`, `core/nml-core/src/tests/deployment/ghost_legal.rs`. Epoch: none.

@@ -103,3 +103,28 @@ pub fn zone_contains(zones_json: &str, point_m: Vector2) -> bool {
     let val: serde_json::Value = serde_json::from_str(zones_json).unwrap_or_default();
     zones_contain(&zones_of_list(&val), (f64::from(point_m.x), f64::from(point_m.y)))
 }
+
+/// `PlacementGhost.validate` through the core (`deployment::ghost_legal`): `zone` + `zone_kind` (+ `band_m` / `center`,
+/// `radius_m`) as for `arrive_one`, `bases` = [[x, z, r]], `blockers` = [[x, z, r]], `bounds` = [x, y, w, h].
+pub fn ghost_legal(q: &VarDictionary) -> Result<bool, String> {
+    let zone = zone_of(q)?;
+    let bounds = rect_of(&q.get("bounds").ok_or_else(|| "missing bounds".to_string())?)?;
+    let triples = |key: &str| -> Result<Vec<(f64, f64, f64)>, String> {
+        darr(q, key)
+            .iter_shared()
+            .map(|v| {
+                let a = v.try_to::<VarArray>().map_err(|_| format!("{key} rows must be [x, z, r]"))?;
+                if a.len() != 3 {
+                    return Err(format!("{key} rows must be [x, z, r]"));
+                }
+                Ok((plain::num(&a.at(0)), plain::num(&a.at(1)), plain::num(&a.at(2))))
+            })
+            .collect()
+    };
+    let bases = triples("bases")?;
+    if bases.is_empty() {
+        return Err("no bases to judge".to_string());
+    }
+    let blockers: Vec<Occupied> = triples("blockers")?.into_iter().map(|(x, z, r)| Occupied { pos: (x, z), radius: r }).collect();
+    Ok(nml_core::deployment::ghost_legal(&zone, &bases, &blockers, &bounds))
+}

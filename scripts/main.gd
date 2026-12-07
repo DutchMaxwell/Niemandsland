@@ -4551,7 +4551,8 @@ func _solo_phase_zone_violation(gu: GameUnit) -> String:
 	var phases: Array = _solo_deploy_fsm["phases"]
 	var zone := _solo_phase_zone(phases[int(_solo_deploy_fsm["phase_i"])] as Array, solo_controller.human_slot)
 	var c := solo_controller.unit_centre(gu)
-	if DeploymentCatalog.in_zone(zone["style"], int(zone["player"]), Vector2(c.x, c.z) / 0.0254):
+	if SoloController.point_in_deploy_zone(DeploymentCatalog.zone_shapes(str(zone["id"]), int(zone["player"]),
+			_deploy_board_in()), Vector2(c.x, c.z)):
 		return ""
 	return "must be placed inside the marked zone"
 

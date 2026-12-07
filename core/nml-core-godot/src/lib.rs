@@ -1320,6 +1320,24 @@ impl NmlCore {
         }
     }
 
+    /// Whether a hand-placed formation is legal (`deployment::ghost_legal`, `PlacementGhost.validate`'s law). Fail closed:
+    /// a malformed query answers false and sets `last_error()`.
+    #[func]
+    fn ghost_legal(&mut self, query: VarDictionary) -> bool {
+        self.last_error.clear();
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| arrivecall::ghost_legal(&query))) {
+            Ok(Ok(b)) => b,
+            Ok(Err(e)) => {
+                self.last_error = e;
+                false
+            }
+            Err(_) => {
+                self.last_error = "ghost_legal panicked".to_string();
+                false
+            }
+        }
+    }
+
     /// Whether world-metre point `point_m` lies inside a JSON list of catalog zone elements (`deployment::zones_contain`).
     #[func]
     fn deploy_zone_contains(&self, zones_json: GString, point_m: Vector2) -> bool {

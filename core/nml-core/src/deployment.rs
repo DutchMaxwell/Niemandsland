@@ -3646,6 +3646,26 @@ impl ArrivalZone {
     }
 }
 
+/// `PlacementGhost.validate`: a hand-placed formation is legal when every base `(x, z, r)` stands fully within `zone`,
+/// its centre lies on `bounds` (Godot's half-open `Rect2.has_point`) and it overlaps no `blockers` base. A regiment
+/// tray rides in as one base of the tray's radius, so its legality is the tray's, as on the table. A `Rect` zone places
+/// no zone restriction (only bounds and blockers), like the ghost's unknown zone kind.
+pub fn ghost_legal(zone: &ArrivalZone, bases: &[(f64, f64, f64)], blockers: &[Occupied], bounds: &Rect) -> bool {
+    let end = bounds.end();
+    bases.iter().all(|&(x, z, r)| {
+        let (px, pz) = (x as f32, z as f32);
+        zone.admits((x, z), r, &[], r)
+            && px >= bounds.pos.0 as f32
+            && px < end.0 as f32
+            && pz >= bounds.pos.1 as f32
+            && pz < end.1 as f32
+            && blockers.iter().all(|b| {
+                let (dx, dz) = (px - b.pos.0 as f32, pz - b.pos.1 as f32);
+                (dx * dx + dz * dz).sqrt() >= (r + b.radius) as f32
+            })
+    })
+}
+
 /// `PlacementGhost.circle_zone`'s test (placement_ghost.gd:31) as the spot
 /// search asks it (SPAWN_DESIGN_2026-09-08 §3.5): a base of radius `r`
 /// centred at `p` stands fully inside the circle when the point of the base
