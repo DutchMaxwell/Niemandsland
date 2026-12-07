@@ -27,6 +27,9 @@ const SHAPES := {
 	"wound_alloc:*:*:*": {"scenario": "volley_alloc", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:surprise": {"scenario": "surprise_alloc", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:cast:*": {"scenario": "cast_alloc", "seats": ["solo", "hotseat", "online"]},
+	"wound_alloc:*:*:breath": {"scenario": "breath_alloc", "seats": ["solo", "hotseat", "online"]},
+	"wound_alloc:*:*:crossing": {"scenario": "crossing_alloc", "seats": ["solo", "hotseat", "online"]},
+	"wound_alloc:*:*:storm:*": {"scenario": "storm_alloc", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:melee:impact": {"scenario": "melee_alloc_impact", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:melee:counter": {"scenario": "melee_alloc_counter", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:melee:strike": {"scenario": "melee_alloc_strike", "seats": ["solo", "hotseat", "online"]},
@@ -224,6 +227,14 @@ func _probe(scenario: String) -> Dictionary:
 			var camp := _unit(1, "Camp", 6.0)
 			return {"ids": CoreActivation.pending_choices(_main, lurker, [{"t": "begin"}]),
 				"want": "wound_alloc:%s:%s:surprise" % [lurker.unit_id, camp.unit_id]}
+		"breath_alloc", "crossing_alloc", "storm_alloc":
+			var beat: Array = {"breath_alloc": ["Breath Attack", "alien_hives", "breath"],
+				"crossing_alloc": ["Crossing Attack(2)", "high_elf_fleets", "crossing"],
+				"storm_alloc": ["Storm of War", "daemons_of_war", "storm:0"]}[scenario]
+			var bearer := _unit(2, "Bearer", 0.0, {"rules": [beat[0]], "faction_folder": beat[1]})
+			var camp := _unit(1, "Camp", 6.0)
+			return {"ids": CoreActivation.pending_choices(_main, bearer, [{"t": "begin"}]),
+				"want": "wound_alloc:%s:%s:%s" % [bearer.unit_id, camp.unit_id, beat[2]]}
 		"cast_alloc":
 			var mystic := _unit(2, "Mystic", 0.0, {"rules": ["Caster(2)"]})
 			var mark := _unit(1, "Mark", 12.0)

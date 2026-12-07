@@ -132,7 +132,7 @@ use super::*;
             }
             let mut tray = Tray::supplied(vec![vec![face]]);
             let mut shot = ShootResult::default();
-            let end = tray_cast(&statics, &mut st, 0, c, Seams::default(), &mut tray, &mut shot);
+            let end = tray_cast(&statics, &mut st, 0, c, Cover::Recorded(None), Seams::default(), &mut tray, &mut shot);
             (end, st.casts[0], tray.all_lines().len(), shot.rolls.len())
         };
         let run = |down: Option<usize>, face: u8| run_with(&c, down, face, false);

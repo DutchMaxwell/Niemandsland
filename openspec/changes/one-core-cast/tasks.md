@@ -24,18 +24,22 @@ carries. The ids C1, D4, D5 and S1 are the ones the deletion-blocker rows name (
 
 ## K2. spell damage for every target and weapon rule; the AI table cast is deleted
 
-- [ ] W1 feat(core): spell damage with Pierce, Smash, Demolish (rule data) and Scourge.
-- [ ] W2 feat(core): spell damage against Armor, Shielded (not against spells), Guarded, Fortified, growth markers.
-- [ ] W3 feat(core): a damage target whose chain carries a live record, including one an earlier cast of the activation placed.
-- [ ] D4 refactor(solo): a cast the core refuses is held with one line (AI); `_solo_resolve_ai_casts`, the fallbacks in
-  `_solo_ai_casts` and `_solo_ai_core_call`, the cast door switch and its absent-core reasons are deleted.
+- [x] W1 feat(core): spell damage with Pierce, Smash, Demolish (rule data) and Scourge.
+- [x] W2 feat(core): spell damage against Armor, Shielded (not against spells), Guarded, Fortified, growth markers.
+- [x] W3 feat(core): a damage target whose chain carries a live record, including one an earlier cast of the activation placed.
+- [x] H1 feat(solo): an AI cast the core refuses before any die is held with one line (`held_cast` in the census); the
+  planned spend stands and the table no longer casts it (`NML_ONE_CORE_CAST=0` keeps the table until D4).
+- [ ] D4 refactor(solo): `_solo_resolve_ai_casts`, the fallbacks in `_solo_ai_casts` and `_solo_ai_core_call`, the cast
+  door switch and its absent-core reasons are deleted.
 
 ## K3. the player's cast through the core; the table cast resolver is deleted
 
-- [ ] D5 feat(solo): the player's cast goes through the casts-alone call on the activation's session (boost from the
-  dialog, the AI's counter-interference, a human foe's interference through `_owner_choice`); a shot after a core cast is
-  taken by the core; `_solo_resolve_one_cast`, `_solo_resolve_spell_damage`, the interference prompts and the player's
-  table spends are deleted.
+- [x] C5 feat(solo): the player's cast goes through the casts-alone call on the activation's session (boost from the
+  dialog, the AI's counter-interference, a human foe's interference through `_owner_choice`), measured from where the
+  caster stands (`[begin, placed, casts, ..]`; the answer's board keeps the caster's start for the later intent); the cast
+  die commits the activation; a refusal spends nothing; a shot after a core cast is taken by the core.
+- [ ] D5 refactor(solo): `_solo_resolve_one_cast`, `_solo_resolve_spell_damage`, the interference prompts, the player's
+  table spends and `cast_this_activation` are deleted.
 
 ## K4. spell records expire in the core
 

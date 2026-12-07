@@ -81,8 +81,10 @@ static func consolidate(main: Node, charger: GameUnit, defender: GameUnit) -> vo
 
 
 ## Resolve a human unit's spell through the table's own cast path (it marks the core session).
-static func cast(main: Node, caster: GameUnit, entry: Dictionary, targets: Array) -> void:
-	await main._run_human_cast(caster, caster, entry, targets)
+static func cast(
+	main: Node, caster: GameUnit, entry: Dictionary, targets: Array, member: GameUnit = null
+) -> void:
+	await main._run_human_cast(caster, member if member != null else caster, entry, targets)
 
 
 ## A player's declared split, as the Fire! button of the split prompt runs it: `att` fires
@@ -198,6 +200,11 @@ static func probe_casts(main: Node, unit: GameUnit, report: Dictionary, h: int) 
 ## A remote owner's answer to the owner-roll request `req` (the network's roll result).
 static func owner_roll_result(main: Node, req: int, faces: Array) -> void:
 	main._rpc_roll_result(req, faces)
+
+
+## Release pending owner requests for a departed peer (`peer = 0` releases all).
+static func release_owner_waiters(main: Node, peer: int = 0) -> void:
+	main._solo_release_owner_waiters(peer)
 
 
 ## The AI body's own seams for one activation whose move the test made (`last_move_paths`):
@@ -369,3 +376,20 @@ static func resend_owner_requests(main: Node, peer_id: int) -> void:
 ## Whether a model-pick prompt (`_solo_model_pick`) is currently open on `main`.
 static func model_pick_open(main: Node) -> bool:
 	return not main._solo_model_pick.is_empty()
+
+
+## Runs the AI body's activation-start, cast probe, beats guard, and single core call
+## for a shotless casting unit on board `h` (released after): `{takes, start, marked, ran}`.
+static func ai_cast_and_beats(
+	main: Node, unit: GameUnit, report: Dictionary, h: int, with_beats := true
+) -> Dictionary:
+	main._solo_core_ai_h = h
+	var takes: bool = await main._solo_ai_activation_start(unit, report)
+	var start := report.duplicate()
+	var after_casts: bool = await main._solo_ai_casts(unit, report, takes)
+	if after_casts and with_beats:
+		report["core_beats"] = true
+	var marked := report.has("cast_door")
+	var ran: bool = await main._solo_ai_core_call(unit, report, null, [])
+	release_ai_board(main, h)
+	return {"takes": takes, "start": start, "marked": marked, "ran": ran}
