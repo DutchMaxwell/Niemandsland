@@ -309,7 +309,7 @@ func test_r5_caster_charge_after_cast_uses_core_with_pre_melee() -> void:
 func test_r9_post_melee_winner_drag_refusal_fallback_and_loser_pullback() -> void:
 	SoloHarness.instant(_main, false)
 	# (a) Winner consolidation: drag 5" -> refused & re-asked, then drag 2" -> lands at +2" Z.
-	var att := _unit(1, "Winner", 1, 0.0, 6, 3, {"quality": 2})
+	var att := _unit(1, "Winner", 1, 0.0, 12, 3, {"quality": 2}, {"rules": ["AP(4)"]})
 	var foe := _unit(2, "Fragile", 1, 6.0, 0, 1, {"defense": 6})
 	var spare := _unit(2, "FarFoe", 1, 20.0, 0, 1)
 	spare.is_activated = true
@@ -347,7 +347,7 @@ func test_r9_post_melee_winner_drag_refusal_fallback_and_loser_pullback() -> voi
 
 	# (b) No answer (cancel Esc): core's automatic goal moves winner AND logs one fallback line.
 	CoreActivation.reset_all(_main)
-	var att_b := _unit(1, "WinnerB", 1, 0.0, 6, 3, {"quality": 2})
+	var att_b := _unit(1, "WinnerB", 1, 0.0, 12, 3, {"quality": 2}, {"rules": ["AP(4)"]})
 	var foe_b := _unit(2, "FragileB", 1, 6.0, 0, 1, {"defense": 6})
 	var spare_b := _unit(2, "FarFoeB", 1, 20.0, 0, 1)
 	spare_b.is_activated = true
@@ -376,9 +376,10 @@ func test_r9_post_melee_winner_drag_refusal_fallback_and_loser_pullback() -> voi
 	RosterSweep.free_units(_main, [att_b, foe_b, spare_b])
 
 	# (c) Loser-charger 1" pull-back: band is 1.0", dragged 1" back lands where dragged.
+	# Tough(12) vs max 5 wounds guarantees LoserCharger ends > half strength (7+/12), so it can never die or rout regardless of 3D dice.
 	CoreActivation.reset_all(_main)
-	var att_c := _unit(1, "LoserCharger", 1, 0.0, 0, 3, {"quality": 2, "defense": 6})
-	var foe_c := _unit(2, "Wall", 1, 6.0, 2, 3, {"quality": 2})
+	var att_c := _unit(1, "LoserCharger", 1, 0.0, 0, 12, {"quality": 2, "defense": 6})
+	var foe_c := _unit(2, "Wall", 1, 6.0, 5, 6, {"quality": 2}, {"rules": ["AP(4)"]})
 	foe_c.is_activated = true
 	_start_charge(att_c)
 	assert_bool(bool(_place_charge(att_c, foe_c, 0.0).get("ok", false))).is_true()
