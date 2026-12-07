@@ -218,6 +218,37 @@ fn transport_fill_draw_law_final_pop_draws_nothing() {
     assert_eq!(rng.state_i64(), mirror.state_i64(), "final pop must draw nothing");
 }
 
+/// DEPLOY-FILL-SPACES: the fill counts SPACES. A Transport(2) with two 3-space
+/// squads (never fit) and two 1-space units (both fit) loads both singles on
+/// every seed, on the same draws as the unit-count fill; an untransportable
+/// unit (-1) never loads.
+#[test]
+fn transport_fill_by_spaces_loads_what_fits_on_the_same_draws() {
+    for seed in [1_i64, 7, 42, 4711, 9001] {
+        let mut rng = GodotRng::new(seed);
+        let fills = deployment::transport_fill_spaces(&[2, 0, 0, 0, 0, 0], &[0, 3, 3, 1, 1, -1], &mut rng);
+        let mut cargo: Vec<usize> = fills.iter().map(|&(_, c)| c).collect();
+        cargo.sort_unstable();
+        assert_eq!(cargo, vec![3, 4], "seed {seed}: both singles ride, the squads and the untransportable walk");
+        let mut by_units = GodotRng::new(seed);
+        let _ = deployment::transport_fill(&[2, 0, 0, 0, 0, 0], &mut by_units);
+        assert_eq!(rng.state_i64(), by_units.state_i64(), "seed {seed}: the same draws as the unit-count fill");
+    }
+}
+
+/// All needs 1 is the unit-count fill, pair for pair.
+#[test]
+fn transport_fill_by_spaces_with_unit_needs_is_the_unit_fill() {
+    for seed in [3_i64, 99, 2024] {
+        let caps = [3, 0, 0, 2, 0, 0, 0];
+        let (mut a, mut b) = (GodotRng::new(seed), GodotRng::new(seed));
+        assert_eq!(
+            deployment::transport_fill_spaces(&caps, &[1; 7], &mut a),
+            deployment::transport_fill(&caps, &mut b)
+        );
+    }
+}
+
 // ==== NML-1152 step 4a — the blocked-test geometry against the fixture dumps ====
 //
 // The 100 raw pregame dumps (50 boards, both seat orders) record each unit's
