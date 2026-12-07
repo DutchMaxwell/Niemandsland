@@ -100,3 +100,37 @@ func test_spawn_uses_the_bearer_model_rule_without_a_unit_wide_grant() -> void:
 	carrier.unit_properties["special_rules"] = []
 	await _main._solo_try_reanimation(carrier)
 	assert_array(_spawned()).has_size(1)
+
+
+func test_a_full_spawn_circle_places_nothing_and_says_so() -> void:
+	var carrier := _carrier()
+	# Blanket the 6" circle (plus a margin) with enemy bases: no legal spot is left inside the reach.
+	var wall: Array = []
+	var x := -8.0 * INCH
+	while x <= 8.0 * INCH:
+		var z := -8.0 * INCH
+		while z <= 8.0 * INCH:
+			if Vector2(x, z).length() > 1.2 * INCH:
+				wall.append(Vector3(x, 0.0, z))
+			z += 0.9 * INCH
+		x += 0.9 * INCH
+	var block: GameUnit = _main.opr_army_manager.create_runtime_unit({"opr_unit": _wall_profile(wall.size()),
+		"faction_folder": "alien_hives"}, 1, wall, "fixture")
+	assert_object(block).is_not_null()
+	await _main._solo_try_reanimation(carrier)
+	assert_array(_spawned()).override_failure_message("a spawn landed outside its 6\" circle").is_empty()
+	var text := ""
+	for entry in _main.battle_log.entries():
+		text += str(entry["text"]) + "\n"
+	assert_str(text).contains("no legal placement")
+
+
+func _wall_profile(n: int) -> OPRApiClient.OPRUnit:
+	var p := OPRApiClient.OPRUnit.new()
+	p.name = "Wall"
+	p.size = n
+	p.quality = 4
+	p.defense = 4
+	p.game_system = "gf"
+	p.base_size_round = 25
+	return p
