@@ -1,0 +1,899 @@
+extends GdUnitTestSuite
+## one-core-cast DOOR (C5a/C5b, OD-C1 human half): the player's cast goes through the rules core on the activation's session at
+## every human seat. The core throws the cast die and pays every token once (nothing is spent before it asks), the session's handle
+## becomes the post-cast board while its transcript stays as it was, the cast's die commits the activation (Cancel goes), and a
+## shot after the cast is the core's. A caster that moved before it cast keeps its move on the session board (the later intent
+## still sees it). A cast the core refuses before any die spends nothing and leaves the activation open. A human foe is asked
+## through the core's `interference:` choice (hotseat: the local dialog; online: the owner's peer; an empty seat: no interference).
+## Real: the main scene, NmlCore, the session ("Activate"), `_run_human_cast`, the tray and the dialogs.
+## Constructed: alien_hives units with real book spells, their positions and token counts.
+## RED (on main): the table resolves the cast (no `human_casts`), the shot after it is refused (`cast_this_activation`), the
+## caster's token is spent before the session sees it.
+
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ParityTable := preload("res://test/parity/parity_table.gd")
+const Harness := preload("res://test/one_core/golden_witness_harness.gd")
+const SEER := {
+	"key": "seer",
+	"player": 1,
+	"name": "Seer",
+	"models": 1,
+	"quality": 4,
+	"defense": 4,
+	"tough": 1,
+	"x_in": 0.0,
+	"z_step_in": 1.2,
+	"base_radius_in": 0.63,
+	"game_system": "gf",
+	"faction_folder": "alien_hives",
+	"rules": ["Caster"]
+}
+const FOE := {
+	"key": "foe",
+	"player": 2,
+	"name": "Foe",
+	"models": 6,
+	"quality": 4,
+	"defense": 4,
+	"tough": 1,
+	"x_in": 10.0,
+	"z_step_in": 1.3,
+	"base_radius_in": 0.63,
+	"game_system": "gf",
+	"faction_folder": "alien_hives",
+	"rules": []
+}
+const WARDEN := {
+	"key": "warden",
+	"player": 2,
+	"name": "Warden",
+	"models": 1,
+	"quality": 4,
+	"defense": 4,
+	"tough": 1,
+	"x_in": 12.0,
+	"z_step_in": 1.2,
+	"base_radius_in": 0.63,
+	"game_system": "gf",
+	"faction_folder": "alien_hives",
+	"rules": ["Caster"]
+}
+const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []}
+const PSYCHIC_BLAST := {
+	"name": "Psychic Blast",
+	"threshold": 1,
+	"range_in": 18,
+	"target": {"side": "enemy", "count": 1, "kind": "unit"},
+	"effect": {"kind": "damage", "hits": 6, "weapon_rules": ["AP(2)"]}
+}
+const BLOODTHIRST := {
+	"name": "Infuse Bloodthirst",
+	"threshold": 1,
+	"range_in": 12,
+	"target": {"side": "enemy", "count": 3, "kind": "unit"},
+	"effect":
+	{
+		"kind": "debuff",
+		"grants_rule": "Unpredictable Fighter",
+		"duration": "once",
+		"beneficiary": "attackers"
+	}
+}
+const UNKNOWN_BOLT := {
+	"name": "Unknown Bolt",
+	"threshold": 1,
+	"range_in": 18,
+	"target": {"side": "enemy", "count": 1, "kind": "unit"},
+	"effect": {"kind": "damage", "hits": 3, "weapon_rules": []}
+}
+const POWER_SURGE := {
+	"name": "Power Surge",
+	"threshold": 1,
+	"range_in": 18,
+	"needs_los": true,
+	"target": {"side": "enemy", "count": 1, "kind": "model"},
+	"effect": {"kind": "damage", "hits": 2, "weapon_rules": ["Hazardous"]}
+}
+const DEATH_BOLT := {
+	"name": "Death Bolt",
+	"threshold": 2,
+	"range_in": 12,
+	"needs_los": true,
+	"target": {"side": "enemy", "count": 1, "kind": "unit"},
+	"effect": {"kind": "damage", "hits": 4, "weapon_rules": ["AP(1)", "Pierce"]}
+}
+const RUNE_OF_SPITE := {
+	"name": "Rune of Spite",
+	"threshold": 1,
+	"range_in": 18,
+	"needs_los": true,
+	"target": {"side": "enemy", "count": 1, "kind": "unit"},
+	"effect": {"kind": "debuff", "modifier": {"advance_in": -2, "rush_in": -4}, "duration": "once"}
+}
+const GUEST_PEER := 42
+const CAST_SEED_3_FAILS := 76  # cast=4 (passes 4+), saves=[6,6,6,4,4,5] -> 3 failed 6+ saves
+
+
+## A real NetworkManager with only the transport swapped out; this machine sits in slot 1 (the caster's).
+class FakeNet:
+	extends "res://scripts/network_manager.gd"
+	var sent: Array = []
+
+	func is_multiplayer_active() -> bool:
+		return true
+
+	func get_my_player_slot() -> int:
+		return 1
+
+	func _validate_rpc_ready(_context: String = "") -> bool:
+		return true
+
+	func send_command(type: String, payload: Variant = {}, target_peer: int = 0) -> bool:
+		sent.append({"t": type, "p": payload, "to": target_peer})
+		return true
+
+	func broadcast_log_event(
+		_category: int, _text: String, _ai: bool = false, _detail: String = ""
+	) -> void:
+		pass
+
+
+var _runner: GdUnitSceneRunner
+var _main: Node
+var _root_before: Array
+var _real_net: Node
+var _units: Array = []
+
+
+func before_test() -> void:
+	E2EBoot.arm_harness_mode()
+	_root_before = E2EBoot.root_children(get_tree())
+	_runner = scene_runner(E2EBoot.MAIN_SCENE)
+	_main = _runner.scene()
+	await _runner.simulate_frames(4)
+	_real_net = _main.network_manager
+	SoloHarness.start(_main, [2], 1)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 1
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	SoloHarness.instant(_main)
+	SoloHarness.fast(_main)
+	SoloHarness.auto_saves(_main)
+	CoreActivation._env = 1
+	CoreActivation._cast_env = -1
+	CoreActivation._hotseat_env = 1
+	CoreSlice.path_override = ""
+	CoreSlice.reset_cache()
+
+
+func after_test() -> void:
+	CoreActivation._cast_env = -1
+	CoreActivation._hotseat_env = -1
+	if _main != null:
+		CoreActivation.reset_all(_main)
+		_main.network_manager = _real_net
+		_main.radial_menu_controller.network_manager = _real_net
+		Harness._free_units(_main, _units)
+	CoreActivation._env = -1
+	_units.clear()
+	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+	_main = null
+	_runner = null
+
+
+func _unit(spec: Dictionary, weapon: Dictionary = {}) -> GameUnit:
+	var u := ParityTable._make_unit(_main, spec, weapon)
+	for i in u.models.size():
+		(u.models[i] as ModelInstance).node.set_meta(
+			"network_id", 900 + int(spec["player"]) * 100 + _units.size() * 10 + i
+		)
+		(u.models[i] as ModelInstance).node.set_meta("model_instance", u.models[i])
+	_units.append(u)
+	return u
+
+
+## The seer's Start with `cap` declared; `tokens` set before capture (1 = no boost dialog opens).
+func _started(
+	seer: GameUnit, cap: int = ObjectManager.MovementCap.ADVANCE, tokens := 1
+) -> Dictionary:
+	CoreActivation.last_target = null
+	seer.casts_current = tokens
+	(
+		assert_bool(CoreActivation.open_session(_main, seer))
+		. override_failure_message("no session")
+		. is_true()
+	)
+	_main.object_manager.set_movement_cap(cap)
+	return CoreActivation._sessions[seer.unit_id]
+
+
+func _log_since(since: int) -> String:
+	var text := ""
+	var entries: Array = _main.battle_log.entries()
+	for i in range(since, entries.size()):
+		text += str((entries[i] as Dictionary)["text"]) + "\n"
+	return text
+
+
+func _until(cond: Callable, seconds := 20.0) -> void:
+	var waited := 0.0
+	while not cond.call() and waited < seconds:
+		await get_tree().create_timer(0.05).timeout
+		waited += 0.05
+
+
+## Solo (AI seat 2): the core throws the cast die and the spell's saves, pays the token once, swaps the session board and keeps the
+## session transcript; the die commits the activation. PLANT: the session keeps the pre-cast board (no swap) -> red.
+func test_the_players_cast_is_resolved_by_the_core(timeout := 120000) -> void:
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	var s := _started(seer)
+	var handle := int(s["handle"])
+	var transcript: Array = (s["transcript"] as Array).duplicate(true)
+	var before := CoreActivation.human_casts
+	var since: int = _main.battle_log.entries().size()
+	_main.seed_tray_rng(1)
+	await SoloHarness.cast(_main, seer, PSYCHIC_BLAST, [foe])
+	var log := _log_since(since)
+	(
+		assert_int(CoreActivation.human_casts)
+		. override_failure_message("the core did not resolve the cast: %s" % log)
+		. is_equal(before + 1)
+	)
+	(
+		assert_int(seer.casts_current)
+		. override_failure_message("the token is not paid exactly once")
+		. is_equal(0)
+	)
+	(
+		assert_int(int(s["handle"]))
+		. override_failure_message("the session still holds the pre-cast board")
+		. is_not_equal(handle)
+	)
+	(
+		assert_array(s["transcript"])
+		. override_failure_message("the cast rewrote the session transcript")
+		. is_equal(transcript)
+	)
+	(
+		assert_bool(bool(s["dice"]))
+		. override_failure_message("the cast die did not commit the activation (Cancel stays)")
+		. is_true()
+	)
+	assert_str(log).contains("Psychic Blast: cast roll")
+
+
+## The boost: the dialog counts the caster's tokens left after the attempt and only names the payers; the core pays the attempt and
+## the boost once (2 tokens -> 0) and the table names the boost. RED on main: the table spends (the core never sees the boost).
+func test_the_boost_is_named_by_the_dialog_and_paid_by_the_core(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer, ObjectManager.MovementCap.ADVANCE, 2)
+	var before := CoreActivation.human_casts
+	var since: int = _main.battle_log.entries().size()
+	_main.seed_tray_rng(1)
+	var done := [false]
+	var run := func() -> void:
+		await SoloHarness.cast(_main, seer, BLOODTHIRST, [foe])
+		done[0] = true
+	run.call()
+	await _until(func() -> bool: return _card("Boost your cast?") != null or done[0])
+	var card := _card("Boost your cast?")
+	(
+		assert_object(card)
+		. override_failure_message("no boost dialog: %s" % _log_since(since))
+		. is_not_null()
+	)
+	if card != null:
+		(
+			assert_int(seer.casts_current)
+			. override_failure_message(
+				"caster tokens must stay unmutated across the boost dialog await"
+			)
+			. is_equal(2)
+		)
+		(
+			assert_int((card.get_parent() as InterferenceDialog)._pool)
+			. override_failure_message(
+				"the dialog does not count the tokens left after the attempt"
+			)
+			. is_equal(1)
+		)
+		card.resolve(1)
+	await _until(func() -> bool: return done[0])
+	assert_int(CoreActivation.human_casts).is_equal(before + 1)
+	(
+		assert_int(seer.casts_current)
+		. override_failure_message("attempt + boost not paid exactly once")
+		. is_equal(0)
+	)
+	assert_str(_log_since(since)).contains("Boost: Seer \u00d71 spends 1 token")
+	assert_str(_log_since(since)).contains("+1 boost")
+
+
+## A shot after the cast is the core's (the session board holds the spell's effect now). RED on main: refused, free roll.
+func test_a_shot_after_the_cast_is_taken_by_the_core(timeout := 120000) -> void:
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	_started(seer)
+	_main.seed_tray_rng(2)
+	await SoloHarness.cast(_main, seer, BLOODTHIRST, [foe])
+	var taken: bool = await CoreActivation.human_shoot(_main, seer, foe)
+	(
+		assert_bool(taken)
+		. override_failure_message("the shot after the cast was left to the table")
+		. is_true()
+	)
+	(
+		assert_bool(CoreActivation.last_target == foe)
+		. override_failure_message("the core did not resolve the shot")
+		. is_true()
+	)
+
+
+## A cast the core refuses before any die: one line and a toast with the reason, nothing spent, the board and Cancel untouched.
+## PLANT: a table spend left in `_run_human_cast_core` before the core is asked -> the token is gone -> red.
+func test_a_refused_cast_spends_nothing_and_keeps_the_activation_open(timeout := 120000) -> void:
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	var s := _started(seer)
+	var handle := int(s["handle"])
+	var since: int = _main.battle_log.entries().size()
+	await SoloHarness.cast(_main, seer, UNKNOWN_BOLT, [foe])
+	assert_int(seer.casts_current).is_equal(1)
+	assert_int(int(s["handle"])).is_equal(handle)
+	(
+		assert_bool(bool(s["dice"]))
+		. override_failure_message("a refused cast committed the activation")
+		. is_false()
+	)
+	assert_str(_log_since(since)).contains("Seer cannot cast Unknown Bolt")
+	assert_int(foe.get_alive_count()).is_equal(6)
+
+
+## R-RULES F4-1: a caster that RUSHED, then cast, still rushed for the core: its shot is refused with the Rush sentence (the
+## session board kept the start, so the intent sees the whole move). PLANT: drop the Rust `back_to_start` -> the shot is taken.
+func test_a_moved_caster_keeps_its_move_after_the_cast(timeout := 120000) -> void:
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	var s := _started(seer, ObjectManager.MovementCap.RUSH)
+	for m in seer.models:
+		(m as ModelInstance).node.global_position += Vector3(4.0 * 0.0254, 0.0, 0.0)
+	var placed: Dictionary = CoreActivation.place(
+		_main, seer, CoreActivation.declared_mode(_main), {}
+	)
+	(
+		assert_bool(bool(placed.get("ok", false)))
+		. override_failure_message("the move was refused: %s" % placed)
+		. is_true()
+	)
+	_main.seed_tray_rng(2)
+	await SoloHarness.cast(_main, seer, BLOODTHIRST, [foe])
+	(
+		assert_bool(
+			(s["transcript"] as Array).any(
+				func(e: Dictionary) -> bool: return str(e["t"]) == "placed"
+			)
+		)
+		. is_true()
+	)
+	var since: int = _main.battle_log.entries().size()
+	var taken: bool = await CoreActivation.human_shoot(_main, seer, foe)
+	assert_bool(taken).is_true()
+	(
+		assert_bool(CoreActivation.last_target == null)
+		. override_failure_message("the core forgot the Rush: it fired")
+		. is_true()
+	)
+	assert_str(_log_since(since)).contains("rushed this activation")
+
+
+## Hotseat (no AI seat): the opposing player is asked by the core (`interference:0:<caster>:2`) on this screen's dialog; its answer
+## is spent once by the core. A damage cast at a human defender probes the defender's wound allocation through the core.
+## PLANT: the cast not `open` for a human foe slot -> the foe is never asked -> red.
+func test_hotseat_the_foe_answers_the_cores_interference(timeout := 120000) -> void:
+	_main.solo_ai_slots = {}
+	SoloHarness.fresh_hotseat_turn(_main)
+	SoloHarness.controller(_main)
+	SoloHarness.turn_token(_main, 1)
+	SoloHarness.instant(_main, false)
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	var warden := _unit(WARDEN)
+	warden.casts_current = 2
+	_started(seer)
+	var probes := CoreActivation.cast_wound_probes(
+		_main, [{"t": "cast", "seq": 0, "caster": seer.unit_id, "targets": [foe.unit_id]}]
+	)
+	assert_array(probes).contains(["wound_alloc:%s:%s:cast:0" % [seer.unit_id, foe.unit_id]])
+	var since: int = _main.battle_log.entries().size()
+	_main.seed_tray_rng(4)
+	var done := [false]
+	var run := func() -> void:
+		await SoloHarness.cast(_main, seer, BLOODTHIRST, [foe])
+		done[0] = true
+	run.call()
+	await _until(func() -> bool: return _card() != null or done[0])
+	var card := _card()
+	(
+		assert_object(card)
+		. override_failure_message("the foe was not asked: %s" % _log_since(since))
+		. is_not_null()
+	)
+	if card != null:
+		card.resolve(1)
+	await _until(func() -> bool: return done[0])
+	(
+		assert_int(warden.casts_current)
+		. override_failure_message("the answer was not spent once")
+		. is_equal(1)
+	)
+	assert_str(_log_since(since)).contains("Interference: Warden ×1 spends 1 token")
+
+
+## Online (no AI seat, the foe on a peer): the foe's slot is asked over the owner path; a foe whose seat dropped is no interference
+## (the table's line), the cast resolves once and the foe's tokens stay.
+func test_online_an_empty_foe_seat_is_no_interference(timeout := 120000) -> void:
+	var net := FakeNet.new()
+	auto_free(net)
+	net.army_manager = _main.opr_army_manager
+	net.peer_to_slot = {}  # the foe's peer dropped
+	_main.network_manager = net
+	_main.radial_menu_controller.network_manager = net
+	_main.solo_ai_slots = {}
+	SoloHarness.controller(_main)
+	SoloHarness.turn_token(_main, 1)
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	var warden := _unit(WARDEN)
+	warden.casts_current = 2
+	_started(seer)
+	var before := CoreActivation.human_casts
+	var since: int = _main.battle_log.entries().size()
+	_main.seed_tray_rng(4)
+	await SoloHarness.cast(_main, seer, BLOODTHIRST, [foe])
+	(
+		assert_int(CoreActivation.human_casts)
+		. override_failure_message("not resolved once: %s" % _log_since(since))
+		. is_equal(before + 1)
+	)
+	assert_int(warden.casts_current).is_equal(2)
+	assert_str(_log_since(since)).contains("seat is empty — no interference")
+
+
+## Moved caster + Hazardous casualty: `human_cast` prunes removed indices from `s["transcript"]`'s `placed` entry so the later
+## shot / End succeeds with no model-count mismatch; a wiped caster closes its session cleanly so End never soft-locks.
+## PLANT: skip `_prune_cast_losses` in `human_cast` -> the later shot is refused ("placement does not match the unit's models").
+func test_moved_hazardous_casualty_prunes_placed_and_keeps_activation_playable(
+	timeout := 120000
+) -> void:
+	var haz_spec := SEER.merged(
+		{"name": "Warlock", "models": 3, "faction_folder": "ratmen_clans"}, true
+	)
+	var seer := _unit(haz_spec, RIFLE.merged({"count": 3}, true))
+	var foe := _unit(FOE)
+	var s := _started(seer, ObjectManager.MovementCap.ADVANCE, 1)
+	for m in seer.models:
+		(m as ModelInstance).node.global_position += Vector3(3.0 * 0.0254, 0.0, 0.0)
+	var placed: Dictionary = CoreActivation.place(
+		_main, seer, CoreActivation.declared_mode(_main), {}
+	)
+	assert_bool(bool(placed.get("ok", false))).is_true()
+	_main.seed_tray_rng(1)  # seed 1 passes Power Surge 4+ and rolls a Hazardous 1
+	await SoloHarness.cast(_main, seer, POWER_SURGE, [foe])
+	(
+		assert_int(seer.get_alive_count())
+		. override_failure_message(
+			"expected 1 Hazardous casualty (alive=%d)" % seer.get_alive_count()
+		)
+		. is_equal(2)
+	)
+	var after_placed: Array = (s["transcript"] as Array).filter(
+		func(e: Dictionary) -> bool: return str(e["t"]) == "placed"
+	)
+	assert_int(after_placed.size()).is_equal(1)
+	(
+		assert_int(((after_placed[0] as Dictionary)["positions"] as Array).size())
+		. override_failure_message("placed entry was not pruned to match surviving models")
+		. is_equal(seer.get_alive_count())
+	)
+	(
+		assert_int(((after_placed[0] as Dictionary)["trails"] as Array).size())
+		. override_failure_message("placed trails were not pruned to match surviving models")
+		. is_equal(seer.get_alive_count())
+	)
+	var since: int = _main.battle_log.entries().size()
+	var taken: bool = await CoreActivation.human_shoot(_main, seer, foe)
+	assert_bool(taken).is_true()
+	(
+		assert_bool(CoreActivation.last_target == foe)
+		. override_failure_message(
+			"later shot after Hazardous loss was refused: %s" % _log_since(since)
+		)
+		. is_true()
+	)
+	# Wiped 1-model moved caster: session closes cleanly instead of trapping End open.
+	var lone := _unit(
+		SEER.merged({"name": "LoneWarlock", "models": 1, "faction_folder": "ratmen_clans"}, true),
+		RIFLE
+	)
+	_started(lone, ObjectManager.MovementCap.ADVANCE, 1)
+	for m in lone.models:
+		(m as ModelInstance).node.global_position += Vector3(2.0 * 0.0254, 0.0, 0.0)
+	(
+		assert_bool(
+			bool(
+				CoreActivation.place(_main, lone, CoreActivation.declared_mode(_main), {}).get(
+					"ok", false
+				)
+			)
+		)
+		. is_true()
+	)
+	_main.seed_tray_rng(1)
+	await SoloHarness.cast(_main, lone, POWER_SURGE, [foe])
+	(
+		assert_int(lone.get_alive_count())
+		. override_failure_message("lone caster did not die to Hazardous")
+		. is_equal(0)
+	)
+	(
+		assert_bool(CoreActivation._sessions.has(lone.unit_id))
+		. override_failure_message("wiped caster left its session open")
+		. is_false()
+	)
+	(
+		assert_bool(await CoreActivation.end(_main, lone))
+		. override_failure_message("End soft-locked on a wiped caster")
+		. is_false()
+	)
+
+
+## Moved host + joined Caster Hero: `human_cast` appends living attached heroes' resting spots to its local `placed` input
+## (`placed_chain_len`) without mutating `s["transcript"]`, so Pierce over half range measures from where the hero moved.
+## PLANT: drop attached hero spots in `_cast_placed` -> hero casts from start 5" (under half range) -> no Pierce +1 AP line.
+func test_moved_host_with_joined_caster_hero_measures_pierce_from_moved_spot(
+	timeout := 120000
+) -> void:
+	var host := _unit(
+		SEER.merged(
+			{
+				"name": "Boyz",
+				"models": 3,
+				"x_in": 5.0,
+				"faction_folder": "orc_marauders",
+				"rules": []
+			},
+			true
+		),
+		RIFLE.merged({"count": 3}, true)
+	)
+	var hero := _unit(
+		SEER.merged(
+			{
+				"name": "Shaman",
+				"models": 1,
+				"x_in": 5.0,
+				"faction_folder": "orc_marauders",
+				"rules": ["Hero", "Caster(2)"]
+			},
+			true
+		)
+	)
+	hero.unit_properties["attached_to"] = host
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.casts_current = 2
+	var foe := _unit(FOE)
+	var s := _started(host, ObjectManager.MovementCap.ADVANCE, 0)
+	# Move host + joined hero from 5" back to 0" (edge gap ~8.74" > 6" = over half of Death Bolt's 12" range).
+	for u in [host, hero]:
+		for m in (u as GameUnit).models:
+			(m as ModelInstance).node.global_position += Vector3(-5.0 * 0.0254, 0.0, 0.0)
+	var placed: Dictionary = CoreActivation.place(
+		_main, host, CoreActivation.declared_mode(_main), {}
+	)
+	assert_bool(bool(placed.get("ok", false))).override_failure_message(str(placed)).is_true()
+	var since: int = _main.battle_log.entries().size()
+	_main.seed_tray_rng(1)
+	await SoloHarness.cast(_main, host, DEATH_BOLT, [foe], hero)
+	var log := _log_since(since)
+	(
+		assert_str(log)
+		. override_failure_message(
+			"Pierce over half range did not measure from the joined hero's moved spot: %s" % log
+		)
+		. contains("Pierce +1 AP (over half range)")
+	)
+	var stored: Array = (s["transcript"] as Array).filter(
+		func(e: Dictionary) -> bool: return str(e["t"]) == "placed"
+	)
+	(
+		assert_int(((stored[0] as Dictionary)["positions"] as Array).size())
+		. override_failure_message("human_cast mutated s['transcript']'s host placement")
+		. is_equal(host.get_alive_count())
+	)
+	var shot_taken: bool = await CoreActivation.human_shoot(_main, host, foe)
+	assert_bool(shot_taken).is_true()
+	assert_bool(CoreActivation.last_target == foe).is_true()
+
+
+## Rules-must-log: a Spell Accumulator battery boosting a core-resolved player cast emits its lend line.
+## PLANT: remove `_solo_log_accumulator_lends` from `_run_human_cast_core` -> red.
+func test_spell_accumulator_boost_logs_lend_line(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	var seer := _unit(
+		SEER.merged(
+			{"game_system": "aof", "faction_folder": "dwarves", "rules": ["Caster(1)"]}, true
+		),
+		RIFLE
+	)
+	var battery := _unit(
+		SEER.merged(
+			{
+				"name": "Battery",
+				"x_in": 6.0,
+				"game_system": "aof",
+				"faction_folder": "dwarves",
+				"rules": ["Spell Accumulator(2)"]
+			},
+			true
+		)
+	)
+	battery.casts_current = 2
+	var foe := _unit(FOE.merged({"game_system": "aof", "faction_folder": "dwarves"}, true))
+	_started(seer, ObjectManager.MovementCap.ADVANCE, 1)
+	var since: int = _main.battle_log.entries().size()
+	_main.seed_tray_rng(1)
+	var done := [false]
+	var run := func() -> void:
+		await SoloHarness.cast(_main, seer, RUNE_OF_SPITE, [foe])
+		done[0] = true
+	run.call()
+	await _until(func() -> bool: return _card("Boost your cast?") != null or done[0])
+	var card := _card("Boost your cast?")
+	assert_object(card).override_failure_message("no boost dialog").is_not_null()
+	if card != null:
+		card.resolve(1)
+	await _until(func() -> bool: return done[0])
+	var log := _log_since(since)
+	assert_int(battery.casts_current).is_equal(1)
+	assert_int(seer.casts_current).is_equal(0)
+	(
+		assert_str(log)
+		. override_failure_message("missing Spell Accumulator lend line: %s" % log)
+		. contains("Spell Accumulator: Battery lends 1 token(s) to Seer")
+	)
+
+
+## Rules-must-log: a hotseat human foe with tokens out of 18" reach keeps `open = true` so the core emits the no-interference line.
+## PLANT: set `interference_open` only when a pool is non-empty -> no "no interference" line -> red.
+func test_hotseat_out_of_reach_foe_logs_no_interference(timeout := 120000) -> void:
+	_main.solo_ai_slots = {}
+	SoloHarness.fresh_hotseat_turn(_main)
+	SoloHarness.controller(_main)
+	SoloHarness.turn_token(_main, 1)
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	var warden := _unit(WARDEN.merged({"x_in": 30.0}, true))
+	warden.casts_current = 2
+	_started(seer)
+	var since: int = _main.battle_log.entries().size()
+	_main.seed_tray_rng(4)
+	await SoloHarness.cast(_main, seer, BLOODTHIRST, [foe])
+	var log := _log_since(since)
+	assert_int(warden.casts_current).is_equal(2)
+	assert_str(log).override_failure_message("missing out-of-reach foe line: %s" % log).contains(
+		"Infuse Bloodthirst: no caster of P2 "
+	)
+	assert_str(log).contains("— no interference")
+
+
+func _wounds(u: GameUnit) -> Array:
+	return u.get_alive_models().map(func(m: ModelInstance) -> int: return m.wounds_current)
+
+
+func _requests(net: FakeNet) -> Array:
+	return net.sent.filter(func(f: Dictionary) -> bool: return str(f["t"]) == "request_roll")
+
+
+func _seed_rolling(min_face: int) -> int:
+	var rng := RandomNumberGenerator.new()
+	for s in range(1, 200):
+		rng.seed = s
+		if rng.randi_range(1, 6) >= min_face:
+			return s
+	return 1
+
+
+## Hotseat damage cast at a Tough(3) human defender: the core opens `wound_alloc:<caster>:<target>:cast:0`, the local defender
+## clicks slot 2 twice and slot 1 once, and those exact wounds land (not the core's automatic slot-0 kill).
+func test_hotseat_damage_cast_opens_local_wound_alloc_and_lands_pick(timeout := 120000) -> void:
+	_main.solo_ai_slots = {}
+	SoloHarness.fresh_hotseat_turn(_main)
+	SoloHarness.controller(_main)
+	SoloHarness.turn_token(_main, 1)
+	SoloHarness.instant(_main, true)
+	var seer := _unit(SEER, RIFLE)
+	var wall := _unit(FOE.merged({"name": "Wall", "models": 3, "tough": 3}, true))
+	_started(seer)
+	_main.seed_tray_rng(CAST_SEED_3_FAILS)
+	var rolls := [0]
+	var on_roll := func(_total: int) -> void:
+		rolls[0] += 1
+		if rolls[0] == 2:
+			SoloHarness.instant(_main, false)
+	_main.dice_roller_control.roll_finnished.connect(on_roll)
+	var clicks := [2, 2, 1, -1]
+	var timer := Timer.new()
+	timer.wait_time = 0.05
+	_main.add_child(timer)
+	timer.timeout.connect(
+		func() -> void:
+			if clicks.is_empty():
+				return
+			if SoloHarness.wound_pick(_main, wall, int(clicks[0])):
+				clicks.pop_front()
+				if clicks.is_empty():
+					SoloHarness.instant(_main, true)
+	)
+	timer.start()
+	var before := CoreActivation.human_casts
+	await SoloHarness.cast(_main, seer, PSYCHIC_BLAST, [wall])
+	if _main.dice_roller_control.roll_finnished.is_connected(on_roll):
+		_main.dice_roller_control.roll_finnished.disconnect(on_roll)
+	timer.stop()
+	timer.queue_free()
+	assert_int(CoreActivation.human_casts).is_equal(before + 1)
+	(
+		assert_array(_wounds(wall))
+		. override_failure_message(
+			"local wound_alloc pick did not land on Tough(3) defender: %s" % str(_wounds(wall))
+		)
+		. is_equal([3, 2, 1])
+	)
+
+
+## Online connected peer: remote peer 42 answers BOTH `interference:0:<caster>:2` and `wound_alloc:<caster>:<target>:cast:0`
+## over `request_roll` / `_rpc_roll_result`; a stale second reply is ignored and the chosen wounds land once.
+func test_online_connected_peer_answers_interference_and_cast_wound_alloc(
+	timeout := 120000
+) -> void:
+	var net := FakeNet.new()
+	auto_free(net)
+	net.army_manager = _main.opr_army_manager
+	net.peer_to_slot = {1: 1, GUEST_PEER: 2}
+	_main.network_manager = net
+	_main.radial_menu_controller.network_manager = net
+	_main.solo_ai_slots = {}
+	SoloHarness.controller(_main)
+	SoloHarness.turn_token(_main, 1)
+	var seer := _unit(SEER, RIFLE)
+	var wall := _unit(FOE.merged({"name": "Wall", "models": 3, "tough": 3}, true))
+	var warden := _unit(WARDEN)
+	warden.casts_current = 2
+	_started(seer)
+	_main.seed_tray_rng(_seed_rolling(5))  # passes 5+ even after 1 remote interference token
+	var done := [false]
+	var run := func() -> void:
+		await SoloHarness.cast(_main, seer, PSYCHIC_BLAST, [wall])
+		done[0] = true
+	run.call()
+	var answered := {}
+	var seen_choices: Array = []
+	await _until(
+		func() -> bool:
+			for f in _requests(net):
+				var p: Dictionary = f["p"]
+				var req := int(p["req"])
+				if answered.has(req):
+					continue
+				answered[req] = true
+				var ask: Dictionary = p.get("ask", {})
+				if ask.has("choice"):
+					var cid := str((ask["choice"] as Dictionary)["id"])
+					seen_choices.append(cid)
+					if cid.begins_with("interference:"):
+						SoloHarness.owner_roll_result(_main, req, ["1"])
+					elif cid.begins_with("wound_alloc:"):
+						SoloHarness.owner_roll_result(_main, req, ["slot:2,slot:2,slot:1"])
+						SoloHarness.owner_roll_result(_main, req, ["slot:0,slot:0,slot:0"])
+				else:
+					SoloHarness.owner_roll_result(_main, req, [1, 1, 1, 6, 6, 6])
+			return done[0]
+	)
+	assert_bool(done[0]).override_failure_message("online cast did not finish").is_true()
+	(
+		assert_int(warden.casts_current)
+		. override_failure_message("remote interference not spent once")
+		. is_equal(1)
+	)
+	assert_array(seen_choices).contains(
+		[
+			"interference:0:%s:2" % seer.unit_id,
+			"wound_alloc:%s:%s:cast:0" % [seer.unit_id, wall.unit_id]
+		]
+	)
+	(
+		assert_int(
+			(
+				seen_choices
+				. filter(func(id: String) -> bool: return id.begins_with("wound_alloc:"))
+				. size()
+			)
+		)
+		. is_equal(1)
+	)
+	(
+		assert_array(_wounds(wall))
+		. override_failure_message("remote wound_alloc pick did not land: %s" % str(_wounds(wall)))
+		. is_equal([3, 2, 1])
+	)
+
+
+## Online peer drop mid-choice: while awaiting remote `wound_alloc:<caster>:<target>:cast:0`, peer 42 drops
+## (`release_owner_waiters`); the choice is asked once, the core's automatic pick stands, and no double landing occurs.
+func test_online_peer_drop_mid_cast_wound_alloc_falls_back_to_auto_once(timeout := 120000) -> void:
+	var net := FakeNet.new()
+	auto_free(net)
+	net.army_manager = _main.opr_army_manager
+	net.peer_to_slot = {1: 1, GUEST_PEER: 2}
+	_main.network_manager = net
+	_main.radial_menu_controller.network_manager = net
+	_main.solo_ai_slots = {}
+	SoloHarness.controller(_main)
+	SoloHarness.turn_token(_main, 1)
+	var seer := _unit(SEER, RIFLE)
+	var wall := _unit(FOE.merged({"name": "Wall", "models": 3, "tough": 3}, true))
+	_started(seer)
+	var before := CoreActivation.human_casts
+	_main.seed_tray_rng(CAST_SEED_3_FAILS)
+	var done := [false]
+	var run := func() -> void:
+		await SoloHarness.cast(_main, seer, PSYCHIC_BLAST, [wall])
+		done[0] = true
+	run.call()
+	var answered := {}
+	var alloc_asks := [0]
+	await _until(
+		func() -> bool:
+			for f in _requests(net):
+				var p: Dictionary = f["p"]
+				var req := int(p["req"])
+				if answered.has(req):
+					continue
+				answered[req] = true
+				var ask: Dictionary = p.get("ask", {})
+				if ask.has("choice"):
+					var cid := str((ask["choice"] as Dictionary)["id"])
+					if cid.begins_with("wound_alloc:"):
+						alloc_asks[0] += 1
+						net.peer_to_slot = {1: 1}
+						SoloHarness.release_owner_waiters(_main, GUEST_PEER)
+				else:
+					SoloHarness.owner_roll_result(_main, req, [1, 1, 1, 6, 6, 6])
+			return done[0]
+	)
+	assert_bool(done[0]).override_failure_message("cast hung after peer drop").is_true()
+	assert_int(CoreActivation.human_casts).is_equal(before + 1)
+	(
+		assert_int(alloc_asks[0])
+		. override_failure_message("wound_alloc must be asked exactly once")
+		. is_equal(1)
+	)
+	(
+		assert_array(_wounds(wall))
+		. override_failure_message(
+			"automatic fallback pick did not stand cleanly after peer drop: %s" % str(_wounds(wall))
+		)
+		. is_equal([3, 3])
+	)
+
+
+func _card(title := "Enemy spell!") -> PromptCard:
+	for n in _main.get_children():
+		if n is InterferenceDialog:
+			for c in n.get_children():
+				if c is PromptCard and (c as PromptCard).title == title:
+					return c
+	return null
