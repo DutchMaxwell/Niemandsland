@@ -147,7 +147,6 @@ func _attacks(rolls: Array) -> int:
 ## `load_list` entries with `bypass_slice` for the melee sweep. RED: stub `compare_charge` -> planted faults read equal.
 func test_charge_helper_compares_door_against_table_and_catches_planted_faults() -> void:
 	RosterSweep.arm(_main, ProjectSettings.globalize_path(DICE))
-	CoreActivation._charge_env = 1
 	var side := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.3, "game_system": "gf", "faction_folder": "robot_legions", "rules": []}
 	var blade := {"name": "Blade", "range_in": 0, "attacks": 2, "count": 5, "rules": []}
 	var att_fn := func() -> GameUnit: return ParityTable._make_unit(_main, side.merged({"player": 2, "name": "Att", "models": 5, "x_in": 0.0}, true), blade)
@@ -156,7 +155,7 @@ func test_charge_helper_compares_door_against_table_and_catches_planted_faults()
 		for i in u.models.size():
 			(u.models[i] as ModelInstance).node.global_position.z += float((i * 7) % 5) * 0.0001
 		return u
-	var ctrl := await RosterSweep.charge(_main, att_fn, foe_fn, 0)
+	var ctrl := await RosterSweep.charge(_main, att_fn, foe_fn, 0, {"key": "rst|ctrl"})
 	assert_bool(bool(ctrl["taken"])).override_failure_message("control charge was not taken by the door").is_true()
 	# Dice, state and lines are equal, and from the charge close-in (rules epoch 113) both halves end legal: the 1" back-steps
 	# that ended short of 1" from the defenders below that epoch are gone, so no half reports an illegal end.
@@ -169,68 +168,21 @@ func test_charge_helper_compares_door_against_table_and_catches_planted_faults()
 	var shift := func(_a: GameUnit, f: GameUnit) -> void:
 		for m in f.get_alive_models():
 			(m as ModelInstance).node.global_position.x += 3.0 * RosterSweep.INCH
-	var moved := await RosterSweep.charge(_main, att_fn, foe_fn, 0, {"core_fault": shift})
+	var moved := await RosterSweep.charge(_main, att_fn, foe_fn, 0, {"core_fault": shift, "key": "rst|ctrl"})
 	assert_bool(bool(moved["equal"])).override_failure_message("a legal 3 in difference read as a mismatch: %s" % [moved["diffs"]]).is_true()
 	assert_array(moved["free_position"]).override_failure_message("the 3 in difference went unreported").is_not_empty()
+	# A planted overlap on the CORE half is reported by the checker (the table half is the frozen record now).
 	var stack := func(_a: GameUnit, f: GameUnit) -> void:
 		(f.get_alive_models()[1] as ModelInstance).node.global_position = (f.get_alive_models()[0] as ModelInstance).node.global_position
-	var stacked := await RosterSweep.charge(_main, att_fn, foe_fn, 0, {"table_fault": stack})
-	assert_array((stacked["table"]["illegal"] as Array).map(func(i: Dictionary) -> String: return str(i["kind"]))) \
-		.override_failure_message("a planted overlap on the table half went unseen: %s" % [stacked["table"]]).contains(["overlap"])
+	var stacked := await RosterSweep.charge(_main, att_fn, foe_fn, 0, {"core_fault": stack, "key": "rst|ctrl"})
+	assert_array((stacked["core"]["illegal"] as Array).map(func(i: Dictionary) -> String: return str(i["kind"]))) \
+		.override_failure_message("a planted overlap on the core half went unseen: %s" % [stacked["core"]]).contains(["overlap"])
 	var flip := func(_a: GameUnit, f: GameUnit) -> void: f.is_shaken = not f.is_shaken
-	var shaken := await RosterSweep.charge(_main, att_fn, foe_fn, 0, {"core_fault": flip})
+	var shaken := await RosterSweep.charge(_main, att_fn, foe_fn, 0, {"core_fault": flip, "key": "rst|ctrl"})
 	assert_bool(bool(shaken["equal"])).override_failure_message("a Shaken fault went unseen").is_false()
 	assert_str(str(shaken["first_diff"])).is_equal("shaken")
 	var lists := _lists()
-	var real_res := await RosterSweep.charge(_main, lists[0]["units"][0], lists[1]["units"][1], 0, {"bypass_slice": true})
+	var real_res := await RosterSweep.charge(_main, lists[0]["units"][0], lists[1]["units"][1], 0, {"bypass_slice": true, "key": "rst|real"})
 	assert_bool(bool(real_res["taken"])).override_failure_message("real list charge was not driven through the core").is_true()
-	assert_array(real_res["refusals"]).is_not_empty()
+	assert_array(real_res["refusals"]).override_failure_message("M1: the charge door refuses no rule (only no_charge / no_statline)").is_empty()
 	assert_array(real_res["core"]["lines"]).is_not_empty()
-
-
-func _melee_entry(nm: String, size: int, rng: int, w_rules: Array[String] = []) -> Dictionary:
-	var ou := OPRApiClient.OPRUnit.new()
-	ou.name = nm; ou.size = size; ou.quality = 4; ou.defense = 4; ou.game_system = "gf"
-	var w := OPRApiClient.OPRWeapon.new()
-	w.name = "Blade" if rng == 0 else "Rifle"; w.range_value = rng; w.attacks = 2; w.count = size; w.special_rules.assign(w_rules)
-	ou.weapons = [w]
-	return {"unit": ou, "faction": "robot_legions", "system": "gf"}
-
-
-## Melee sweep (`--door melee`) sweeps ring pairs x melee units x enemy units x seeds, emits JSON verdict rows
-## with `taken`, `deny`, `equal`, `first_diff` like the shoot sweep, and marks planted fault rows UNEQUAL.
-## RED: stub `verdicts()` melee `first_diff` to "" -> planted fault rows read equal.
-func test_melee_sweep_pair_emits_verdict_rows_and_catches_planted_fault() -> void:
-	var dice := ProjectSettings.globalize_path(DICE)
-	RosterSweep.arm(_main, dice)
-	var blades := _melee_entry("Blades", 1, 0, ["AP(1)"])
-	var rifles := _melee_entry("Rifles", 1, 24)
-	var guards := _melee_entry("Guards", 1, 0)
-	var horde := _melee_entry("Horde", 10, 0)
-	assert_bool(RosterSweep.has_melee(blades) and not RosterSweep.has_melee(rifles)).is_true()
-	var rows: Array = await RosterSweep.sweep_melee_pair(_main, {"name": "A", "system": "gf", "units": [blades, rifles]},
-		{"name": "B", "system": "gf", "units": [guards, horde]}, 1, dice)
-	assert_int(rows.size()).override_failure_message("1x2 + 2x2 = 6 melee-charger x enemy charges").is_equal(6)
-	var cmp := RosterSweep.compare(rows, OUT)
-	assert_array(cmp["problems"]).is_empty()
-	var vs: Array = cmp["verdicts"]
-	assert_bool(vs.all(func(v: Dictionary) -> bool: return str(v["att"]) != "Rifles") and vs.any(func(v: Dictionary) -> bool: return str(v["tgt"]) == "Rifles")).is_true()
-	for v in vs:
-		for k in ["id", "pair", "att", "tgt", "seed", "fired", "taken", "deny", "equal", "first_diff", "labels"]:
-			assert_bool((v as Dictionary).has(k)).override_failure_message("missing key %s" % k).is_true()
-		if str(v["att"]) == "Horde" or str(v["tgt"]) == "Horde":
-			assert_bool(bool(v["taken"])).is_false()
-			assert_array(v["deny"]).contains(["size"])
-		else:
-			assert_bool(bool(v["fired"]) and bool(v["taken"]) and bool(v["equal"])).override_failure_message("control row failed: %s" % [v]).is_true()
-			assert_array(v["deny"]).is_empty()
-			assert_str(str(v["first_diff"])).is_empty()
-	assert_dict(RosterSweep.deny_share(vs)).contains_key_value("taken", 3).contains_key_value("equal", 3)
-	var small := [{"name": "A", "system": "gf", "units": [blades]}, {"name": "B", "system": "gf", "units": [guards]}]
-	for case in [[{"core_fault": func(_a: GameUnit, f: GameUnit) -> void: f.is_shaken = not f.is_shaken}, "shaken", 0], [{"core_swap_face": 0}, "rolls", 2]]:
-		var fault := RosterSweep.compare(await RosterSweep.sweep_melee_pair(_main, small[0], small[1], 1, dice, 0, case[0]), OUT)
-		for v in fault["verdicts"]:
-			assert_bool(bool(v["equal"])).override_failure_message("planted %s fault unseen: %s" % [case[1], v]).is_false()
-			assert_str(str(v["first_diff"])).is_equal(str(case[1]))
-		assert_int((RosterSweep.deny_share(fault["verdicts"])["unequal"] as Array).size()).is_equal(2)
-		assert_int(int(fault["roll_mismatches"])).is_equal(int(case[2]))

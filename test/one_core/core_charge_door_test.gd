@@ -1,10 +1,11 @@
 extends GdUnitTestSuite
-## One core P4.D-48: the AI charge door. A plain AI charge (no rule on either side, an AI defender) hands the activation to the
-## core's step path instead of `_run_ai_melee`: the core lands the charge (`charge_move` from the board before the move, the snap, the pile-in), the
-## strikes, the melee result, the loser's morale and the consolidation; the table lands Shaken, Fatigue and the end positions
-## from the delta. Seed for seed against the table's own `_run_ai_melee` (the door off): survivors, wounds, positions (within
-## 0.01"), Shaken, Fatigue, the tray RNG after and the battle-log lines in order.
-## Real: the main scene, NmlCore, the planner's own charge move (`SoloController._charge_move`), `_run_ai_melee`.
+## One core P4.D-48 / M1: the AI charge door. Every AI charge goes through the core's step path: the core lands the charge (`charge_move`
+## from the board recaptured with the charger on its route starts, the snap, the pile-in), the strikes, the melee result, the loser's morale
+## and the consolidation; the table lands Shaken, Fatigue and the end positions from the delta. Seed for seed against the FROZEN record
+## of the table's `_run_ai_melee` (test/fixtures/one_core/charge_table_halves_114.txt; the table's AI melee is gone, one-core-melee M1):
+## survivors, wounds, positions (within 0.01"), Shaken, Fatigue, the tray RNG after and the battle-log lines in order (strict), and the
+## 3.6.1 alias legs by D-PAR1.
+## Real: the main scene, NmlCore, the planner's own charge move (`SoloController._charge_move`), the door's `run_ai_charge`.
 ## Constructed: OPR units (ParityTable) at both seats AI. NML_ONE_CORE_SEEDS overrides 16.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
@@ -15,10 +16,10 @@ const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.3, "game_s
 const BLADE := {"name": "Blade", "range_in": 0, "attacks": 2, "count": 10, "rules": []}
 ## The D-PAR1 cases' dice tap (`RosterSweep.arm`): the table's dice recorder file, read back per half.
 const DICE := "user://charge_door_dpar1_dice"
-## FINDINGS of the alias pairs on main (D-PAR1 LOG-MISSING, not RULE-UNEQUAL: dice and state equal on every seed): the table says the
-## line, the core applies the rule silently. Pinned per leg so the pair stays a gate for everything else; a fixed line fails the leg
-## until its pin goes. Changebound: "To-hit vs Def: Changebound -1 -> hits on 5+"; Knightborn: the "Warding: ..." 6+ gate line.
-const LOG_GAPS := {"Changebound unmoved": ["Changebound"], "Knightborn unmoved": ["Warding"], "Knightborn moved": ["Warding"]}
+## FINDINGS of the alias pairs pinned by name (D-PAR1 LOG-MISSING: the table says the line, the core applies the rule silently); a fixed
+## line fails the leg until its pin goes. M1 fixed the two found on main (the core's melee to-hit line names Changebound, its Warding gate
+## line names Knightborn (Warding)), so none is pinned: every leg is EQUAL. RED on main: Changebound unmoved and both Knightborn legs.
+const LOG_GAPS := {}
 ## The one illegal kind the D-PAR1 compare lets both ends share (`RosterSweep.DPAR1_PENDING_ILLEGAL`, ticket SEPARATE-1IN), pinned by
 ## name: a wider exemption fails every alias test, and so does one whose legs show it shared on no seed (settled: drop the pin then).
 const ILLEGAL_PINS := ["enemy_within_1in"]
@@ -31,6 +32,8 @@ var _main: Node
 var _root_before: Array
 var _armed := false
 var _pending_seen := 0
+var _table_illegal_seen := 0
+var _ledger_seen := 0
 
 
 func before_test() -> void:
@@ -47,7 +50,6 @@ func before_test() -> void:
 	SoloHarness.fast(_main)
 	_main._autosave_controller.set_lesson_paused(true)
 	CoreActivation._env = 1
-	CoreActivation._charge_env = 1
 	CoreActivation.ai_charges = 0
 	_pending_seen = 0
 
@@ -59,7 +61,6 @@ func after_test() -> void:
 	CoreActivation._charge_landing = false
 	CoreActivation.reset_all(_main)
 	CoreActivation._env = -1
-	CoreActivation._charge_env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -77,7 +78,8 @@ func _pair(s: int, models: int, foe_models: int, gap_in: float, foe_attacks := 1
 		for i in foe.models.size():
 			(foe.models[i] as ModelInstance).node.global_position.z += float((i * 7) % 5) * 0.0001
 		return foe
-	return await RosterSweep.charge(_main, att_fn, foe_fn, s)
+	return await RosterSweep.charge(_main, att_fn, foe_fn, s, {"key": "pair|%d|%d|%d|%.1f|%d" % [s, models, foe_models, gap_in, foe_attacks],
+		"bypass_slice": true})
 
 
 func _sweep(name: String, models: int, foe_models: int, gap_in: float, foe_attacks := 1) -> void:
@@ -106,29 +108,29 @@ func test_a_plain_charge_that_wipes_the_defender_out() -> void:
 	await _sweep("wipe", 8, 2, 6.0)
 
 
-## A 10-model unit on either side stays on the table (`MELEE_MAX_MODELS`, the known consolidation difference of #3025): the
-## door does not take it. RED: drop the size clause from `takes_ai_charge` -> the door takes it.
-func test_a_ten_model_unit_stays_on_the_table() -> void:
+## M1: a 10-model unit on either side is the door's (the size cap `MELEE_MAX_MODELS` is gone; the 10+ consolidation is the core's, the
+## named accepted difference of #3025: where the winner stands is a free choice). RED on main: refused `size`, the table fights it.
+func test_a_ten_model_unit_is_the_doors() -> void:
 	for sides in [[10, 2], [5, 10]]:
 		var res := await _pair(0, sides[0], sides[1], 6.0)
-		assert_int(int(res["core"]["core"])).override_failure_message("the door took a %d v %d charge" % sides).is_equal(0)
-		assert_bool(bool(res["taken"])).is_false()
-		assert_array(res["refusals"]).contains(["size"])
+		assert_int(int(res["core"]["core"])).override_failure_message("the door did not take a %d v %d charge" % sides).is_equal(1)
+		assert_array(res["refusals"]).is_empty()
+		for k in ["wounds", "alive", "shaken", "fatigued"]:
+			assert_that(res["core"][k]).override_failure_message("%d v %d %s: core %s, table %s" % [sides[0], sides[1], k, res["core"][k],
+				res["table"][k]]).is_equal(res["table"][k])
 
 
-## A charge under a rules epoch older than 73 stays on the table: the core's result line is the 3.6 one ("took"), the table's older one says "dealt"
-## (the flip's red `g4r3_t1_target_selfwound_test` > `test_the_result_line_is_unchanged_at_epoch_72`). From 73 the door takes it. RED: drop the clause -> `[]` at 72.
-func test_a_charge_under_an_old_epoch_stays_on_the_table() -> void:
+## M1: a charge under a rules epoch older than 73 is the door's too: the core keeps its old legs (ADR 0002), no table melee is left to
+## take it. RED on main: refused `old_epoch` below 73.
+func test_a_charge_under_an_old_epoch_is_the_doors_too() -> void:
 	var before: int = AiActRecorder.rules_epoch
 	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Att", "models": 5, "x_in": 0.0}, true), BLADE.merged({"count": 5}, true))
 	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Def", "models": 8, "x_in": 7.0}, true), BLADE.merged({"count": 8, "attacks": 1}, true))
 	var report := {"unit": att, "target": foe, "action": AiDecision.Action.CHARGE, "moved": true}
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36 - 1
-	assert_array(CoreActivation.charge_refusals(_main, att, report, true)).override_failure_message("epoch 72 stays on the table").is_equal(["old_epoch"])
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	assert_array(CoreActivation.charge_refusals(_main, att, report, true)).override_failure_message("epoch 73 is the door's").is_empty()
+	assert_array(CoreActivation.charge_refusals(_main, att, report)).override_failure_message("epoch 72 is the door's").is_empty()
 	AiActRecorder.rules_epoch = before
-	assert_array(CoreActivation.charge_refusals(_main, att, report, true)).override_failure_message("the current epoch is the door's").is_empty()
+	assert_array(CoreActivation.charge_refusals(_main, att, report)).override_failure_message("the current epoch is the door's").is_empty()
 	RosterSweep.free_units(_main, [att, foe])
 
 
@@ -146,9 +148,7 @@ func test_a_human_defender_answers_the_strike_back_once() -> void:
 		var n: int = _main.battle_log.entries().size()
 		var alive_before := att.get_alive_models().size()
 		_main.seed_tray_rng(int(OS.get_environment("NML_STRIKE_BACK_SEED")) if OS.has_environment("NML_STRIKE_BACK_SEED") else STRIKE_BACK_SEED)
-		CoreActivation.reset_all(_main)
-		var h := CoreActivation.capture(_main)
-		_main._solo_core_ai_h = h
+		CoreActivation.reset_all(_main)   # the door captures its own board (run_ai_charge)
 		var out: Array = []
 		(func() -> void: out.append(await CoreActivation.run_ai_charge(_main, att, report))).call()
 		var asked := 0
@@ -169,8 +169,7 @@ func test_a_human_defender_answers_the_strike_back_once() -> void:
 		assert_int(text.count(line)).override_failure_message("'%s' once in:\n%s" % [line, text]).is_equal(1)
 		if not answer:
 			assert_int(att.get_alive_models().size()).override_failure_message("a held strike-back kills nobody").is_equal(alive_before)
-		_main._solo_core_ai_h = 0
-		_main.solo_controller._core_node_ready().release(h)
+		CoreActivation.reset_all(_main)   # releases the door's board
 		RosterSweep.free_units(_main, [att, foe])
 
 
@@ -207,7 +206,8 @@ func _dpar1_pair(s: int, att_rules: Array, att_faction: String, foe_rules: Array
 		if foe_moved:
 			foe.unit_properties["act_moved_round"] = _main.opr_army_manager.current_round
 		return foe
-	var opts := {"bypass_slice": true, "body_move": body_move, "dump_dir": ProjectSettings.globalize_path(DICE)}
+	var opts := {"bypass_slice": true, "body_move": body_move, "dump_dir": ProjectSettings.globalize_path(DICE),
+		"key": "dpar1|%d|%s|%s|%s|%s|%s|%s|%s" % [s, att_rules, att_faction, foe_rules, foe_faction, nearer, foe_moved, body_move]}
 	if nearer:
 		opts["extra_spec"] = func() -> Array:
 			return [ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Near", "models": 1, "x_in": -4.0}, true),
@@ -245,6 +245,8 @@ func _dpar1_leg(leg: String, att_rules: Array, att_faction: String, foe_rules: A
 		if int(res["core"]["core"]) != 1:
 			bad.append("%s seed %d: the door did not take the charge (%s)" % [leg, s, res["core"]["core"]])
 		var d: Dictionary = res["dpar1"]
+		_table_illegal_seen += 0 if (d.get("table_illegal", {}) as Dictionary).is_empty() else 1   # TABLE-ILLEGAL: reported, never the core's verdict
+		_ledger_seen += 0 if (d.get("ledger", []) as Array).is_empty() else 1
 		var pinned: bool = str(d["verdict"]) == "LOG-MISSING" and (d["classes"] as Dictionary).size() == 1 \
 			and (d["classes"]["LOG-MISSING"] as Array).all(func(n: String) -> bool: return gaps.has(n))
 		seen_gap += 1 if pinned else 0
@@ -255,7 +257,10 @@ func _dpar1_leg(leg: String, att_rules: Array, att_faction: String, foe_rules: A
 	if not gaps.is_empty() and seen_gap == 0:
 		bad.append("%s: the pinned LOG-MISSING %s shows on no seed - the core names it now, drop the pin" % [leg, gaps])
 	_pending_seen += pend
-	print("CHARGE_DPAR1 %s seeds=%d on=%d log_gap=%d %s pending=%d bad=%d" % [leg, _seeds(), seen_on, seen_gap, gaps, pend, bad.size()])
+	print("CHARGE_DPAR1 %s seeds=%d on=%d log_gap=%d %s pending=%d table_illegal=%d ledger=%d bad=%d" % [leg, _seeds(), seen_on, seen_gap, gaps,
+		pend, _table_illegal_seen, _ledger_seen, bad.size()])
+	_table_illegal_seen = 0
+	_ledger_seen = 0
 	return bad
 
 
@@ -330,7 +335,7 @@ func test_the_dpar1_compare_reports_each_planted_fault() -> void:
 	assert_str(str(vd2["verdict"])).override_failure_message("(d2) one success flipped %s: %s" % [flip, vd2]).is_equal("RULE-UNEQUAL")
 	# (e) The core names a rule of the units the table does not: wording (D-PAR1 FREE-CHOICE), EQUAL with a note.
 	var extra_name := ""
-	for n in t["rule_names"]:
+	for n in c["rule_names"]:   # the same two units: the frozen table half does not repeat the universe
 		if not RosterSweep._named_in(t["lines"], str(n)):
 			extra_name = str(n)
 			break
@@ -399,7 +404,7 @@ func test_the_dpar1_compare_reports_each_planted_fault() -> void:
 	var ci := a.duplicate(true)
 	for x: Dictionary in [ti, ci]:
 		x["owners"]["att"] = ["Brutal Boyz"]
-		(x["rule_names"] as Array).append_array(["Enhanced Havocbound", "Havocbound"])
+		x["rule_names"] = (x.get("rule_names", []) as Array) + ["Enhanced Havocbound", "Havocbound"]   # the frozen half carries none
 		(x["lines"] as Array).append_array(["COMBAT|Brutal Boyz strikes Def", "COMBAT|Enhanced Havocbound: AP(+1)"])
 	(ti["lines"] as Array).append("COMBAT|Havocbound: AP(+1) at the closest target")
 	var vi := RosterSweep.compare_charge_dpar1(ti, ci)
@@ -471,8 +476,9 @@ func test_a_warding_pair_is_equal_with_the_target_unmoved_and_moved() -> void:
 func test_a_valiant_pair_is_equal_with_the_target_unmoved_and_moved() -> void:
 	var bad := await _dpar1_leg("Valiant unmoved", [], "robot_legions", ["Valiant"], "battle_brothers", false, false,
 		"Def loses the melee", "Banner: Def gets no +1", int(SIDE["quality"]) - 1)
+	# The moved leg's morale is against the plain Quality (no +1): pinned, so a silent +1 kept on one half shows (#4285 review).
 	bad += await _dpar1_leg("Valiant moved", [], "robot_legions", ["Valiant"], "battle_brothers", false, true,
-		"Banner: Def gets no +1 — it activated and moved this round", "")
+		"Banner: Def gets no +1 — it activated and moved this round", "", int(SIDE["quality"]))
 	_assert_legs(bad)
 
 

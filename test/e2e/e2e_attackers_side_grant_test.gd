@@ -197,7 +197,7 @@ func _blood_dome_charge(epoch: int) -> String:
 		"beneficiary": "", "duration": "once", "scope": ""})
 	await _main.begin_activation(charger)
 	_main.seed_tray_rng(7)
-	await _main._run_ai_melee({"unit": charger, "target": sisters, "charge_from_in": 1.0,
+	await SoloHarness.ai_charge(_main, charger, {"unit": charger, "target": sisters, "charge_from_in": 1.0,
 		"dangerous_wounds_taken": 0})
 	var text := _log_text()
 	await E2EBoot.settle(get_tree())
@@ -223,9 +223,3 @@ func test_a_once_evasive_grant_survives_the_chargers_own_strike_at_epoch_73() ->
 	assert_bool(text.find(consumed) > text.find("AI (Sisters):")) \
 		.override_failure_message("the grant was spent before the strike-back it was meant for:\n%s" % text) \
 		.is_true()
-
-
-## Below 73 the old order stands (byte-identical): the charger's strike spends the grant, the strike-back hits on 3+.
-func test_a_once_evasive_grant_is_still_spent_by_the_chargers_strike_below_epoch_73() -> void:
-	var text: String = await _blood_dome_charge(AiActRecorder.EPOCH_73_V36 - 1)
-	assert_str(_line_starting(text, "AI (Sisters):")).ends_with("(3+)")

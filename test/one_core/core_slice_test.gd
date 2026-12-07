@@ -656,7 +656,7 @@ func test_deny_mode_takes_an_unmapped_upgrade_label() -> void:
 ## primitive reaches a unit that gets the rule from a joined hero's Reanimation Aura (the import copies it onto the host and the hero).
 ## Shot at, a bearer is taken (it does not activate in the shooter's volley); a Bounding bearer stays taken (measured equal: the core refuses
 ## a bonus move and the table resolves it). D-PAR3 15a: the AI shoot door's transcript says the table paid the start (`paid{start}`), so
-## `refusals` (the AI door) takes the shooter; `refusals_human` and the charge door keep refusing it. RED: drop the group -> the human
+## `refusals` (the AI door) takes the shooter; `refusals_human` keeps refusing it (the charge door has no slice since M1). RED: drop the group -> the human
 ## door's shooters read [].
 func test_deny_mode_refuses_an_activation_start_bearer_as_shooter() -> void:
 	OS.set_environment("NML_CORE_SLICE", "deny")
@@ -668,7 +668,6 @@ func test_deny_mode_refuses_an_activation_start_bearer_as_shooter() -> void:
 		assert_array(CoreSlice.refusals(bearer)).override_failure_message("%s/%s Reanimation shooter at the AI door (15a: paid)" % c).is_empty()
 		assert_array(CoreSlice.refusals_human(bearer)).override_failure_message("%s/%s Reanimation shooter at the human door" % c).is_equal(["unit_rule:Reanimation"])
 		assert_array(CoreSlice.refusals(bearer, true)).override_failure_message("%s/%s Reanimation target" % c).is_empty()
-		assert_array(CoreSlice.melee_refusals(bearer, false, true)).override_failure_message("%s/%s Reanimation charger" % c).is_equal(["unit_rule:Reanimation"])
 	# A host without the rule, joined by a hero with Reanimation Aura: the import's aura pass gives both Reanimation.
 	var host := _unit(["Tough(3)"], [["AP(1)"]])
 	var hero := _unit(["Hero", "Reanimation Aura"], [])
@@ -689,7 +688,7 @@ func test_deny_mode_refuses_an_activation_start_bearer_as_shooter() -> void:
 
 ## Lane shootfix (containment) kept every Hit & Run family SHOOTER on the table (group `hit_and_run_landing`: the core's rigid step landed bases
 ## inside other units). PLAN_FIRST_DELETION 3e lifted the shoot file's group: #3410 refuses a landing that creates a break (core_hit_and_run_door_test.gd).
-## Shooter and target are taken now. Hit & Run Fighter steps only after melee: refused as a charger by the MELEE file's group, which stays.
+## Shooter and target are taken now. Hit & Run Fighter steps only after melee (a charger is the core's, one-core-melee M1).
 ## RED: put the group back into the shoot deny file -> the shooters read their rule.
 func test_deny_mode_takes_a_hit_and_run_family_shooter() -> void:
 	OS.set_environment("NML_CORE_SLICE", "deny")
@@ -703,56 +702,6 @@ func test_deny_mode_takes_a_hit_and_run_family_shooter() -> void:
 	var fighter := _unit(["Hit & Run Fighter"], [["AP(1)"]])
 	fighter.unit_properties["faction_folder"] = "alien_hives"
 	assert_array(CoreSlice.refusals(fighter)).override_failure_message("a Fighter-only bearer does not step after a volley").is_empty()
-	assert_array(CoreSlice.melee_refusals(fighter, false, true)).override_failure_message("Hit & Run Fighter charger").is_equal(["unit_rule:Hit & Run Fighter"])
-	OS.unset_environment("NML_CORE_SLICE")
-	CoreSlice.reset_cache()
-
-
-## Plan E step 2: the melee deny slice (`MELEE_DENY_PATH`, mode "deny", door "melee") sits beside the allow file.
-## A unit with AP(1) is refused by the allow file (`deny = false`, default) and taken by the deny file (`deny = true`),
-## as charger and as target; inert names and unmapped upgrade labels pass in deny mode; joined heroes stay refused
-## (`attached_heroes`), while a standalone Hero passes. Reading the melee deny file does not disturb the live shoot slice.
-## RED: `melee_refusals` ignores `deny` (reads MELEE_PATH) or `config()` rejects MELEE_DENY_PATH's door -> AP is refused.
-func test_the_melee_deny_slice_takes_ap_and_refuses_attachments() -> void:
-	var raw := FileAccess.get_file_as_string(CoreSlice.MELEE_DENY_PATH) if FileAccess.file_exists(CoreSlice.MELEE_DENY_PATH) else ""
-	var parsed: Variant = JSON.parse_string(raw) if not raw.is_empty() else null
-	var data: Dictionary = parsed if parsed is Dictionary else {}
-	assert_bool(parsed is Dictionary).override_failure_message("%s unreadable" % CoreSlice.MELEE_DENY_PATH).is_true()
-	assert_str(str(data.get("schema"))).is_equal(CoreSlice.SCHEMA)
-	assert_str(str(data.get("door"))).is_equal("melee")
-	assert_str(str(data.get("mode"))).is_equal("deny")
-	assert_bool(bool(data.get("unmapped_inert", false))).is_true()
-	assert_array((data.get("inert", {}) as Dictionary).keys()).contains(["Unique", "Army Standard Bearer", "Courage"])
-	assert_array((data.get("deny_names", {}) as Dictionary).keys()).is_equal(["Angelic Blessing", "Unmovable", "Power Shrooms", "Cleric", "Furious Buff", "Precision Attacks Buff", "Hold the Line", "Destroyer"])
-	assert_array((data.get("groups", {}) as Dictionary).keys()).is_equal(["attached_heroes", "unpredictable_fighter_die", "strafing_not_in_melee", "evasive_to_hit_line",
-		"breath_attack_dice_in_melee", "ravage_line", "armor_line", "hit_and_run_landing", "ambush_flying_landing", "activation_start_twice"])
-	for g in (data["groups"] as Dictionary):
-		assert_str(str(data["groups"][g].get("why", ""))).override_failure_message("group %s names its measurement" % g).is_not_empty()
-		assert_str(str(data["groups"][g].get("leaves_with", ""))).override_failure_message("group %s names what lifts it" % g).is_not_empty()
-	var ap := _unit([], [["AP(1)"]])
-	assert_array(CoreSlice.melee_refusals(ap)).is_equal(["weapon_rule:AP"])
-	assert_array(CoreSlice.melee_refusals(ap, true, false)).is_equal(["weapon_rule:AP"])
-	assert_array(CoreSlice.melee_refusals(ap, false, true)).override_failure_message("melee deny must take AP charger").is_empty()
-	assert_array(CoreSlice.melee_refusals(ap, true, true)).override_failure_message("melee deny must take AP target").is_empty()
-	assert_array(CoreSlice.melee_refusals(_unit(["Unique", "Army Standard Bearer", "Courage", "Some Upgrade Label"], [["AP(1)"]]), false, true)).is_empty()
-	assert_array(CoreSlice.melee_refusals(_unit(["Hero"], [["AP(1)"]]), false, true)).override_failure_message("standalone Hero is taken").is_empty()
-	var host := _unit(["Tough(3)"], [["AP(1)"]])
-	var hero := _unit(["Hero"], [])
-	EquipmentDistributor.attach_hero_to_unit(hero, host)
-	assert_array(CoreSlice.melee_refusals(host, false, true)).is_equal(["attached"])
-	assert_array(CoreSlice.melee_refusals(hero, true, true)).is_equal(["attached"])
-	assert_array(CoreSlice.melee_refusals(_unit([], [["Unpredictable Fighter"]]), false, true)).override_failure_message("an Unpredictable Fighter weapon is refused in the deny view").is_not_empty()
-	assert_array(CoreSlice.melee_refusals(_unit(["Armor(1)"], [["AP(1)"]]), false, true)).override_failure_message("an Armor unit is refused in the deny view").is_not_empty()
-	assert_array(CoreSlice.melee_refusals(_unit(["Angelic Blessing"], [["AP(1)"]]), true, true)).override_failure_message("a denied name is refused on the target side").is_not_empty()
-	# melee95: Ambush and Flying on ONE charger is refused as a pair; either alone, and the pair on a target, are taken.
-	assert_array(CoreSlice.melee_refusals(_unit(["Ambush", "Flying"], [["AP(1)"]]), false, true)).override_failure_message("an Ambush + Flying charger is refused").is_equal(["ambush_flying_landing"])
-	assert_array(CoreSlice.melee_refusals(_unit(["Ambush"], [["AP(1)"]]), false, true)).override_failure_message("Ambush alone is taken").is_empty()
-	assert_array(CoreSlice.melee_refusals(_unit(["Flying"], [["AP(1)"]]), false, true)).override_failure_message("Flying alone is taken").is_empty()
-	assert_array(CoreSlice.melee_refusals(_unit(["Ambush", "Flying"], [["AP(1)"]]), true, true)).override_failure_message("the pair on a target is taken").is_empty()
-	OS.set_environment("NML_CORE_SLICE", "allow")
-	CoreSlice.reset_cache()
-	assert_array(CoreSlice.melee_refusals(ap, false, true)).is_empty()
-	assert_str(str(CoreSlice.config()["mode"])).is_equal("allow")
 	OS.unset_environment("NML_CORE_SLICE")
 	CoreSlice.reset_cache()
 

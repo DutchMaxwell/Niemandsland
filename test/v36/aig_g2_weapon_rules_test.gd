@@ -76,7 +76,7 @@ func _charge(epoch: int, weapon_rules: Array, dagger_rules: Variant = null) -> G
 	var charger := _unit(2, "Charger", 0.0, weapon_rules, dagger_rules)
 	var defender := _unit(1, "Defender", 1.0, [])
 	_main.seed_tray_rng(7)
-	await _main._run_ai_melee({"unit": charger, "target": defender, "charge_from_in": 1.0})
+	await SoloHarness.ai_charge(_main, charger, {"unit": charger, "target": defender, "charge_from_in": 1.0})
 	return charger
 
 
