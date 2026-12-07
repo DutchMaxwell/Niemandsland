@@ -838,25 +838,27 @@ func _seed_tray_faces(want: Array) -> void:
 			return
 
 
-## one-core-effects: spawn a 3-model guest-owned mixed-kit Defense 6+ unit for Trap wound allocation
-## over the real relay. Seeds host D6=1 (2 hits) and guest saves [1, 6] (1 wound) deterministically.
+## one-core-effects: spawn a 3-model Tough(4) guest-owned mixed-kit Defense 6+ unit for Trap wound allocation
+## over the real relay. With 4 wounds per model (8 wounds across slots 0-1) and D6+1 <= 7 Trap hits,
+## automatic allocation NEVER touches slot 2 (wounds[2] == 4) while guest click [2, -1] ALWAYS wounds slot 2.
 func _setup_trap_alloc(uid: String, net_id: int, pos: Vector3, timeout_s := 0.0) -> bool:
 	var unit := _spawn_unit(uid, 2, "Trap Guest", pos, net_id, 3)
 	if unit == null:
 		return false
-	unit.unit_properties.merge({"game_system": "gf", "faction_folder": "robot_legions", "defense": 6}, true)
+	unit.unit_properties.merge({"game_system": "gf", "faction_folder": "robot_legions", "defense": 6, "tough": 4}, true)
 	for m in unit.models:
 		var mi := m as ModelInstance
+		mi.wounds_max = 4
+		mi.wounds_current = 4
 		mi.properties["weapons"] = [{"name": "Core Pistol" if mi.model_index == 2 else "Core Rifle"}]
 	_main.opr_army_manager.game_units[unit.unit_id] = unit
 	_main.radial_menu_controller.initialize_status_markers_for_unit(unit)
 	if _role == "host":
-		_seed_tray_faces([1])
+		_seed_tray_faces([4])
 		if timeout_s > 0.0:
 			_saved_choice_timeout = float(_main.get("_owner_roll_timeout_s"))
 			_main.set("_owner_roll_timeout_s", timeout_s)
 	else:
-		_seed_tray_faces([1, 6])
 		SoloHarness.instant(_main)
 		SoloHarness.auto_saves(_main)
 		_wa_prompt = {"opened": 0, "clicks": 0}
