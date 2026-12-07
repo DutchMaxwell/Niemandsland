@@ -62,8 +62,10 @@ static func applies(main) -> bool:
 ## `interference` (a foe's token spend against an AI cast, `interference:<seq>:<caster>:<slot>`) starts ON with the cast door.
 const CHOICE_KINDS := ["takedown_model", "wound_alloc", "interference", "strike_back"]
 const CHOICE_DEFAULT_ON := ["wound_alloc", "strike_back", "versatile_mode", "spot_markers", "blast_split", "push", "push_to", "push_replace",
-	"interference"]
+	"interference", "hero_morale"]
 static var _choice_on: Dictionary = {}
+static var dangerous_core_runs := 0
+static var wound_morale_core_runs := 0
 
 
 static func choice_enabled(id: String) -> bool:
@@ -294,7 +296,8 @@ const METERS_TO_INCHES := 39.3701
 ## choice, and a probe nothing reached asks nothing. An empty answer means "no probe", i.e. the automatic pick.
 static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 	var ids: Array = interference_probes(transcript) + surprise_alloc_probes(main, unit, transcript) \
-		+ cast_wound_probes(main, transcript)
+		+ cast_wound_probes(main, transcript) + dangerous_wound_probes(main, unit, transcript) \
+		+ hero_morale_probes(main, unit, transcript)
 	if not any_choice_enabled():
 		return ids
 	for i in range(transcript.size() - 1, -1, -1):
@@ -414,6 +417,38 @@ static func cast_wound_probes(main, transcript: Array) -> Array:
 						if not seen.has(sid):
 							seen[sid] = true
 							ids.append(sid)
+	return ids
+
+
+## Dangerous terrain wound allocation (`wound_alloc:dangerous:<unit>:0`) for human units where allocation matters.
+static func dangerous_wound_probes(main, unit: GameUnit, transcript: Array) -> Array:
+	if unit == null or not choice_enabled("wound_alloc") or main._solo_is_ai_unit(unit): return []
+	var id := "wound_alloc:dangerous:%s:0" % unit.unit_id
+	var alive := unit.get_alive_models()
+	if alive.size() < 2 or transcript.any(func(e: Variant) -> bool: return str((e as Dictionary).get("id", "")) == id): return []
+	var kit := func(m: ModelInstance) -> String: return "%s|%s" % [m.properties.get("weapons", []), m.properties.get("equipment", [])]
+	var k0: String = kit.call(alive[0])
+	return [id] if alive.any(func(m: Variant) -> bool: return int((m as ModelInstance).wounds_max) > 1 or str(kit.call(m)) != k0) else []
+
+
+## Human hero-morale choice (`hero_morale:<unit>`) for involved human units with undecided `hero_tests_morale` and a living hero.
+static func hero_morale_probes(main, unit: GameUnit, transcript: Array) -> Array:
+	if not choice_enabled("hero_morale"): return []
+	var seen := {}
+	var cands: Array = [unit] if unit != null else []
+	for d in transcript:
+		if str(d.get("t", "")) == "choice": seen[str(d.get("id", ""))] = true
+		elif str(d.get("t", "")) == "intent":
+			for k in ["shoot", "charge"]:
+				var u = main.opr_army_manager.game_units.get(str(d.get(k, "")))
+				if u is GameUnit and not cands.has(u): cands.append(u)
+	var ids: Array = []
+	for gu in cands:
+		if gu == null or main._solo_is_ai_unit(gu) or gu.unit_properties.has("hero_tests_morale") or gu.get_alive_count() <= 0: continue
+		var id := "hero_morale:%s" % gu.unit_id
+		if not seen.has(id) and (gu.get_attached_heroes().any(func(h: Variant) -> bool: return h is GameUnit and (h as GameUnit).get_alive_count() > 0) \
+				or not (main._solo_aura_hero_for_morale(gu, gu.get_quality()) as Dictionary).is_empty()):
+			seen[id] = true; ids.append(id)
 	return ids
 
 
@@ -589,6 +624,8 @@ static func choice_purpose(id: String, transcript: Array = []) -> String:
 			return "placement after the push"
 		"interference":
 			return _cast_spell_of(transcript, id.get_slice(":", 2)) if not transcript.is_empty() else "interference"   # the table's request names the spell
+		"hero_morale":
+			return "hero morale choice"
 	return "choice"
 
 
@@ -694,6 +731,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			if id.begins_with("wound_alloc:"):
 				unsaved.erase(str(r["owner"]))
 				unsaved.erase("")
+			if id.begins_with("hero_morale:"):
+				owner.unit_properties["hero_tests_morale"] = (option != "unit")
 			if answer_fits(id, options, option):
 				transcript.append({"t": "choice", "id": id, "option": option})
 				if interference:
@@ -3895,3 +3934,90 @@ static func note_round_end(army) -> void:
 	_ended_rows.clear()
 	for gu in army.game_units.values():
 		_ended_rows[(gu as GameUnit).unit_id] = rows([gu])[0]
+
+
+static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Dictionary, owner_label: String, reg = null) -> Dictionary:
+	var cap: Dictionary = main._solo_capture_for_morale(unit)
+	var core: Object = cap["core"]; var h := int(cap["h"])
+	if core == null or h == 0:
+		push_error("CoreActivation._step_effect: failed to capture core state for %s" % unit.get_name()); return {}
+	var cite: String = OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
+	var start_models: Array = _start_models(main) if is_dangerous and reg == null else []
+	var landed := {}; var supplied: Array = []; var choice := ""; var printed := 0; var r: Dictionary = {}
+	for _step in 10:
+		r = core.step_dangerous(h, unit.unit_id, core_opts, supplied, choice) if is_dangerous else core.step_wound_morale(h, unit.unit_id, core_opts, supplied)
+		for i in range(printed, (r.get("lines", []) as Array).size()):
+			var line: Dictionary = r["lines"][i]
+			var text := str(line["text"]).replace("{cite}", cite)
+			if str(line.get("rule", "")) in ["dangerous", "banner", "wound_alloc"] or text.contains("is already Shaken") or text.contains("fights on alone"):
+				main._log_rule_event(int(line["category"]), text, true, str(line.get("detail", "")))
+			elif main.battle_log != null: main.battle_log.log_event(int(line["category"]), text, true)
+		printed = maxi(printed, (r.get("lines", []) as Array).size())
+		if is_dangerous and reg == null: await land_step(main, unit, r.get("landings", []), start_models, landed)
+		var st := str(r.get("step", ""))
+		if st == "need_choice":
+			var id := str(r["id"]); var options: Array = r.get("options", [])
+			var opt: String = await main._owner_choice(unit, id, options, choice_purpose(id), int(r.get("wounds", 0)))
+			if id.begins_with("wound_alloc:"): choice = opt if answer_fits(id, options, opt) else "auto"
+			else:
+				unit.unit_properties["hero_tests_morale"] = (opt != "unit"); core_opts["use_hero"] = (opt != "unit"); core_opts["ask_hero_morale"] = false
+			continue
+		if st != "need_roll": break
+		var kind := str(r["kind"]); var tgt := int(r["target"])
+		var meta: Array = {"dangerous": ["Dangerous terrain: %s (a 1 wounds)" % unit.get_name(), "Dangerous terrain test"],
+			"fearless": ["Morale recovery die — Fearless (%d+)" % tgt, "Fearless recovery die"],
+			"no_retreat": ["No Retreat self-wounds (1-%d = wound)" % (tgt - 1), "No Retreat self-wound dice"]}.get(kind,
+			["Morale test: %s (%d+)" % [unit.get_name(), tgt], "morale test"])
+		var faces: Array = await main._owner_roll(unit, int(r["faces"]), tgt, kind, str(meta[0]), {"label": owner_label, "what": str(meta[1])})
+		if kind == "morale": main._solo_spend_once_kind(unit, ["morale"], "Great Banner" if bool(r.get("skip_great_banner", false)) else "")
+		if faces.is_empty(): core.release(h); return r
+		supplied.append(faces)
+	if int(r.get("handle", 0)) != 0: core.release(int(r["handle"])); r.erase("handle")
+	core.release(h)
+	if str(r.get("step", "")) != "done":
+		push_error("CoreActivation._step_effect: %s refused (%s)" % [unit.get_name(), r]); return r
+	if bool(r.get("morale_checked", false)) or bool(r.get("triggered", false)):
+		if int(r.get("self_wounds", 0)) > 0: await main._solo_apply_wounds(unit, int(r["self_wounds"]))
+		await main._solo_apply_morale_outcome(unit, str(r.get("outcome", "passed")), bool(r.get("already_shaken", false)))
+	return r
+
+
+## Standalone Dangerous Terrain test routed exclusively through `NmlCore.step_dangerous`.
+static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictionary:
+	if unit == null or main.dice_roller_control == null or (dice <= 0 and not bool(opts.get("from_terrain", false))): return {}
+	var reg = main.opr_army_manager.regiments.get(unit.unit_id) if main.opr_army_manager != null else null
+	var ai: bool = main._solo_is_ai_unit(unit)
+	var r: Dictionary = await _step_effect(main, unit, true, {
+		"dice": dice, "wreck": bool(opts.get("wreck", false)),
+		"unstable": bool(opts["unstable"]) if opts.has("unstable") else (main.solo_controller != null and main.solo_controller.take_unstable_cause(unit)),
+		"cite": OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
+		"human_owner": reg == null and not dangerous_wound_probes(main, unit, []).is_empty(),
+		"check_morale": bool(opts.get("check_morale", false)), "rules_epoch": AiActRecorder.rules_epoch,
+		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
+		"ask_hero_morale": not hero_morale_probes(main, unit, []).is_empty(),
+	}, main._roller_label(unit), reg)
+	if str(r.get("step", "")) == "done":
+		dangerous_core_runs += 1
+		var w := int(r.get("wounds_landed", 0))
+		if w > 0:
+			main._solo_mark_regen_grant_used(unit)
+			if reg != null: main.opr_army_manager.apply_regiment_wounds(reg, int(reg.wounds_taken) + w)
+			elif unit.is_destroyed() and main.radial_menu_controller != null:
+				for hu in unit.get_attached_heroes():
+					if hu is GameUnit and (hu as GameUnit).get_alive_count() > 0:
+						main.radial_menu_controller._update_shaken_markers(hu); main.radial_menu_controller._update_fatigued_markers(hu)
+	return r
+
+
+## Deferred wound-triggered morale check routed exclusively through `NmlCore.step_wound_morale`.
+static func run_wound_morale(main, unit: GameUnit, alive_before: int, wounds_before: int, opts := {}) -> Dictionary:
+	if unit == null: return {}
+	var ai: bool = main._solo_is_ai_unit(unit)
+	var r: Dictionary = await _step_effect(main, unit, false, {
+		"alive_before": alive_before, "wounds_before": wounds_before, "melee": bool(opts.get("melee", false)),
+		"cause": str(opts.get("cause", "Dangerous terrain")), "rules_epoch": AiActRecorder.rules_epoch,
+		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
+		"ask_hero_morale": not hero_morale_probes(main, unit, []).is_empty(),
+	}, str(opts.get("owner", main._roller_label(unit))))
+	if str(r.get("step", "")) == "done": wound_morale_core_runs += 1
+	return r

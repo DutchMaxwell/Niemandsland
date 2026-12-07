@@ -14,9 +14,10 @@ static func has_core_method(method_name: String) -> bool:
 
 
 static func core_counter(prop_name: String) -> int:
-	for p in CA.get_script_property_list():
-		if str((p as Dictionary).get("name", "")) == prop_name:
-			return int(CA.get(prop_name))
+	if prop_name == "dangerous_core_runs":
+		return CoreActivation.dangerous_core_runs
+	if prop_name == "wound_morale_core_runs":
+		return CoreActivation.wound_morale_core_runs
 	return 0
 
 

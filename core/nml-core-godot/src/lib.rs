@@ -610,6 +610,35 @@ impl NmlCore {
         roundcall::morale_step_of(nml_core::round::step_morale(&slot.statics, &slot.cap.state, &unit.to_string(), &args, seams, &faces))
     }
 
+    /// Standalone Dangerous Terrain step on handle `h` (`nml_core::dangerous::step_dangerous`).
+    #[func]
+    fn step_dangerous(&mut self, h: i64, unit: GString, opts: VarDictionary, supplied: VarArray, choice: GString) -> VarDictionary {
+        let Some(i) = self.index(h) else { return roundcall::morale_refused("unknown handle") };
+        let Ok(faces) = roundcall::supplied_of(&supplied) else { return roundcall::morale_refused("supplied dice faces must be in 1..=6") };
+        let (args, ep) = roundcall::dangerous_args_of(&opts);
+        let mut seams = self.seams_for_step(); if let Some(e) = ep { seams.rules_epoch = e; }
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map_or(&absent, |hd| &hd.terrain);
+        let (mut out, next, meta, statics) = {
+            let s = self.slab[i].as_ref().unwrap();
+            let (out, next) = roundcall::dangerous_step_of(&s.cap.state, nml_core::dangerous::step_dangerous(&s.statics, &s.cap.state, &unit.to_string(), terrain, &args, seams, &faces, &choice.to_string()));
+            (out, next, (s.cap.extras.clone(), s.cap.mask.clone(), s.cap.has_los), Rc::clone(&s.statics))
+        };
+        if let Some(state) = next { out.set("handle", self.push(Slot { cap: Captured { state, extras: meta.0, mask: meta.1, has_los: meta.2, dropped: Vec::new() }, statics })); }
+        out
+    }
+
+    /// Standalone deferred wound-morale step on handle `h` (`nml_core::dangerous::step_wound_morale`).
+    #[func]
+    fn step_wound_morale(&mut self, h: i64, unit: GString, opts: VarDictionary, supplied: VarArray) -> VarDictionary {
+        let Some(i) = self.index(h) else { return roundcall::morale_refused("unknown handle") };
+        let Ok(faces) = roundcall::supplied_of(&supplied) else { return roundcall::morale_refused("supplied dice faces must be in 1..=6") };
+        let (args, ep) = roundcall::wound_morale_args_of(&opts);
+        let mut seams = self.seams_for_step(); if let Some(e) = ep { seams.rules_epoch = e; }
+        let s = self.slab[i].as_ref().unwrap();
+        roundcall::wound_morale_step_of(nml_core::dangerous::step_wound_morale(&s.statics, &s.cap.state, &unit.to_string(), &args, seams, &faces))
+    }
+
     /// `AiMissionEval.score(state, player[, reply_threat])` ai_mission_eval.gd:344.
     /// `rich` = the leaf that prices the reply threat first (ai_planner.gd:508-510).
     #[func]

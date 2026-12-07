@@ -12,6 +12,7 @@ pub mod boardgen;
 pub mod cast_move_ev;
 pub mod casualty;
 pub mod combat;
+pub mod dangerous;
 pub mod deployment;
 pub mod dice;
 pub mod doctrine;
