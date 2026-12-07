@@ -243,12 +243,22 @@ pub fn placement_order(specs: &[UnitSpec], rng: &mut GodotRng) -> Vec<usize> {
 /// non-transport units up to its cargo limit: one `randi_range(0, len-1)` draw
 /// per pop from a duplicated candidate pool until drained — the final pop (one
 /// candidate left) draws NOTHING (the engine's `randi_range(0,0)` fast path).
-/// The capacity gate is a unit-count stand-in for the engine's space-count
-/// can_embark (opr_army_manager.gd:2930: `unit_embark_spaces` vs
-/// `cap − transport_used_spaces`, plus untransportable/pre-embarked failures
-/// not mirrored) — exact for the transport-free corpus lists. Returns
+/// The capacity gate here counts UNITS (every pick needs one space): the
+/// stand-in the transport-free corpus lists were pinned with. The table asks
+/// `transport_fill_spaces` with each unit's real spaces. Returns
 /// (transport, cargo) index pairs.
 pub fn transport_fill(capacities: &[i64], rng: &mut GodotRng) -> Vec<(usize, usize)> {
+    transport_fill_spaces(capacities, &vec![1; capacities.len()], rng)
+}
+
+/// `transport_fill` with the engine's space count (`can_embark`,
+/// opr_army_manager.gd: `unit_embark_spaces` vs `cap - transport_used_spaces`):
+/// `needs[i]` = the spaces unit `i` takes (its models, joined heroes included;
+/// negative = untransportable). Every pool unit is drawn once per transport, as
+/// before, and loads only when its spaces fit what is left, so a squad too big
+/// for the hold never blocks a smaller unit drawn after it. The draw sequence
+/// is `transport_fill`'s, draw for draw. Returns (transport, cargo) pairs.
+pub fn transport_fill_spaces(capacities: &[i64], needs: &[i64], rng: &mut GodotRng) -> Vec<(usize, usize)> {
     let mut fills: Vec<(usize, usize)> = Vec::new();
     let mut pool: Vec<usize> = (0..capacities.len()).filter(|&i| capacities[i] <= 0).collect();
     for (tr, &cap) in capacities.iter().enumerate() {
@@ -256,11 +266,12 @@ pub fn transport_fill(capacities: &[i64], rng: &mut GodotRng) -> Vec<(usize, usi
             continue;
         }
         let mut tries = pool.clone();
-        let mut loaded = 0usize;
+        let mut used = 0i64;
         while !tries.is_empty() {
             let pick = tries.remove(rng.randi_range(0, tries.len() as i64 - 1) as usize);
-            if loaded < cap as usize {
-                loaded += 1;
+            let need = needs.get(pick).copied().unwrap_or(1);
+            if need >= 0 && used + need <= cap {
+                used += need;
                 let at = pool.iter().position(|&p| p == pick).expect("pick in pool");
                 pool.remove(at);
                 fills.push((tr, pick));
