@@ -4912,6 +4912,10 @@ mod dead_resolution_tests;
 mod beats_delta_teleport_tests;
 
 #[cfg(test)]
+#[path = "tests/activation_human_charge.rs"]
+mod human_charge_tests;
+
+#[cfg(test)]
 mod ruin_ledge_tests {
     use super::*;
     use crate::terrain::{CellParams, Obb, PlainTerrain, Slab, TierGrid};
