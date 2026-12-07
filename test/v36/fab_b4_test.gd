@@ -98,7 +98,8 @@ func test_warding_gets_its_six_plus_when_charged_from_over_six_at_epoch_73() -> 
 func test_warding_keeps_the_old_read_at_epoch_72() -> void:
 	var text: String = await _warding_charge(AiActRecorder.EPOCH_72_PLAYTEST_RULES)
 	assert_str(text).override_failure_message("epoch 72 keeps the unconditional 6+: %s" % text) \
-		.contains("Warding dice (6+)")
+		.contains("1 hit (6+)")
+	assert_str(text).contains("Wardens takes 9 wounds")
 	assert_str(text).override_failure_message("epoch 72 has no charge distance gate: %s" % text) \
 		.not_contains("charged from over 6in")
 
@@ -190,5 +191,7 @@ func test_a_charge_without_a_ledger_move_reads_its_current_gap_at_epoch_73() -> 
 func test_a_dragged_charge_keeps_the_old_read_at_epoch_72() -> void:
 	var text: String = await _dragged_warding_charge(AiActRecorder.EPOCH_72_PLAYTEST_RULES, 0.0)
 	assert_str(text).override_failure_message("epoch 72 keeps the unconditional 6+: %s" % text) \
-		.contains("Warding dice (6+)")
-	assert_str(text).not_contains("charged from over 6in")
+		.contains("1 hit (6+)")
+	assert_str(text).contains("Wardens takes 9 wounds")
+	assert_str(text).override_failure_message("epoch 72 has no charge distance gate: %s" % text) \
+		.not_contains("charged from over 6in")

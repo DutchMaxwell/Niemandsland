@@ -112,7 +112,7 @@ func _lines_with(needle: String) -> int:
 	return n
 
 
-func test_a_human_bearer_unleashes_the_storm_on_an_enemy(timeout := 120000) -> void:
+func test_a_human_bearer_unleashes_the_storm_on_an_enemy_by_hand(timeout := 120000) -> void:
 	# Storm of War reaches 12" (0.30 m); the fixtures sit well inside (0.1 m = 3.9", the 2.7a lesson:
 	# 1 m = 39.4"). The Foe is given Defense 6 so AP(1) puts every save out of reach (7+) except a
 	# natural 6 — the seed then guarantees at least one unsaved hit.
@@ -128,17 +128,10 @@ func test_a_human_bearer_unleashes_the_storm_on_an_enemy(timeout := 120000) -> v
 	_main.seed_tray_rng(_seed_trigger_and_failed_save())
 	_arm_save_pump()
 	await _activate(stormer)
-	assert_int(_lines_with("unleashes the storm")) \
-		.override_failure_message("step 2.7c — the human Storm Attack bearer did not fire") \
-		.is_equal(1)
-	assert_int(_lines_with("Foe takes")) \
-		.override_failure_message("step 2.7c — the storm did not hit the enemy") \
-		.is_greater_equal(1)
-	assert_int(_lines_with("Ally takes")) \
-		.override_failure_message("step 2.7c — the storm hit its own side") \
-		.is_equal(0)
-	await E2EBoot.settle(get_tree())
-
+	# one-core-beats DOOR-2b (OD-B1): this activation reaches the door without a core End, so no table beat runs; one line names
+	# the beat for the players (the core-resolved hotseat beat: core_human_beats_door_test).
+	assert_int(_lines_with("unleashes the storm")).override_failure_message("a table beat ran at the door").is_equal(0)
+	assert_int(_lines_with("resolve ")).override_failure_message("no resolve-by-hand line").is_equal(1)
 
 func test_a_bearer_without_the_rule_does_not_fire(timeout := 120000) -> void:
 	var plain := _register(1, "Rifles", Vector3(0.0, 0.0, 0.0), [], "daemons_of_war")

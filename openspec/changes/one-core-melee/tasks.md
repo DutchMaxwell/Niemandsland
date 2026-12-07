@@ -15,7 +15,7 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 
 ## 2. Every human charge in the core (M2)
 
-- [ ] 2.1 A CHARGE with a placement on the step path (legal, base contact, else refused with a reason).
+- [x] 2.1 A CHARGE with a placement on the step path (legal, base contact, else refused with a reason).
 - [ ] 2.2 The human charge door (solo, hotseat, online; the Auto verb the AI way); delete `_run_human_melee`.
 
 ## 3. Delete the table melee (M3)

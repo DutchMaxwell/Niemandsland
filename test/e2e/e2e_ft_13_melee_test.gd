@@ -34,7 +34,18 @@ func _charge(sys: String, gap_in: float, seed_value: int, c_rules: Array = [], d
 	_t.main.seed_tray_rng(seed_value)
 	assert_bool(await _t.start(c)).override_failure_message("C starts").is_true()
 	await _t.walk(c, gap_in, 0.0, CoreActivation.CAP_CHARGE)
-	await _t.aim(c, d, true)
+	var done: Array = []
+	(func() -> void:
+		await _t.aim(c, d, true)
+		done.append(true)).call()
+	for _i in 600:
+		if not done.is_empty():
+			break
+		for node: Node in _t.main.get_tree().root.find_children("*", "", true, false):
+			if node is PromptCard and not node.is_queued_for_deletion() and (node as PromptCard)._outcome.is_empty():
+				(node as PromptCard).resolve(true)
+		await get_tree().process_frame
+	assert_bool(done.is_empty()).override_failure_message("melee aim did not settle").is_false()
 	return [c, d]
 
 
@@ -44,10 +55,10 @@ func _has(line: String) -> bool:
 
 func test_gff_the_loser_fails_and_routs(timeout := 120000) -> void:
 	var cd := await _charge("gff", 10.0, 12)
-	for line in ["Charger charges Defender into melee", "Defender takes 2 wounds (1/3 wounds)",
+	for line in ["Charger charges Defender", "Defender takes 2 wounds (1/3 wounds)",
 			"Defender strikes with Knife at Charger — 1 hit", "Charger takes 1 wound (2/3 wounds)",
 			"Melee result: Charger took 1, Defender took 2 — Defender loses the melee",
-			"Defender fails morale at half strength — ROUTS", "Consolidation: Charger may move up to 3\""]:
+			"Defender fails morale at half strength — ROUTS", "Charger consolidates up to 3\""]:
 		assert_bool(_has(line)).override_failure_message("the line '%s': %s" % [line, _t.lines]).is_true()
 	assert_int((cd[1] as GameUnit).get_alive_count()).override_failure_message("D routed = removed").is_equal(0)
 
@@ -55,7 +66,7 @@ func test_gff_the_loser_fails_and_routs(timeout := 120000) -> void:
 func test_gff_the_loser_passes_and_the_charger_pulls_back(timeout := 120000) -> void:
 	var cd := await _charge("gff", 10.0, 31)
 	for line in ["Melee result: Charger took 0, Defender took 2 — Defender loses the melee", "Defender passes morale",
-			"Consolidation: move Charger back 1\""]:
+			"Consolidation: Charger moves back 1\""]:
 		assert_bool(_has(line)).override_failure_message("the line '%s': %s" % [line, _t.lines]).is_true()
 	assert_int((cd[1] as GameUnit).get_alive_count()).override_failure_message("D stays").is_equal(1)
 

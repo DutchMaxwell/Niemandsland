@@ -570,11 +570,11 @@ def test_check_is_red_on_a_call_site_whose_function_has_no_owner_row_and_green_o
 def test_the_real_manifest_owner_rows_equal_the_d50_counts():
     rows = [ln.split() for ln in run(REPO).stdout.splitlines() if ln.startswith("owner ")]
     by = {(r[1], r[2]): int(r[3]) for r in rows}
-    assert by[("hit_save_shared", "TOTAL")] == 42 and by[("dangerous_morale", "TOTAL")] == 13   # 14 + the idle Shaken branch's end morale (gaps3), less the deleted AI and player volleys' 10 + 1 each; less the skirmish drop (step 28a); less _run_ai_melee's _solo_apply_vs_marks (one-core-melee M1)
+    assert by[("hit_save_shared", "TOTAL")] == 34 and by[("dangerous_morale", "TOTAL")] == 11   # 14 + the idle Shaken branch's end morale (gaps3), less the deleted AI and player volleys' 10 + 1 each; less the skirmish drop (step 28a); less _run_ai_melee's _solo_apply_vs_marks (one-core-melee M1); less the deleted beat runners' 6 + 2 (one-core-beats DROP); less _solo_secret_trap_hits' 2 sites (one-core-effects 1.2)
     sites = lambda *owners: sum(n for (_, o), n in by.items() if o in owners)
     assert (sites("ai_volley"), sites("human_volley"), sites("melee")) == (0, 0, 21)
     assert sites("deathstrike", "self_destruct") == 4
-    assert sum(int(r[3]) for r in rows if r[1] not in ("beats", "activation_start", "move_executor", "move_tree", "move_research") and r[2] != "TOTAL" and not r[4].startswith("P4.D-")) == 30   # no door step of its own (the skirmish drop went in step 28a)
+    assert sum(int(r[3]) for r in rows if r[1] not in ("beats", "activation_start", "move_executor", "move_tree", "move_research") and r[2] != "TOTAL" and not r[4].startswith("P4.D-")) == 20   # no door step of its own (the skirmish drop went in step 28a; the beats DROP took 8; one-core-effects 1.2 took 2)
 
 
 def test_by_group_moves_one_groups_sites_to_another_owner_and_leaves_the_other_groups_alone(tmp_path):
@@ -623,10 +623,7 @@ def test_the_real_manifest_retires_the_reanimation_start():
     assert run(REPO, "--check").returncode == 0
 
 BEATS_GROUP = sorted("scripts/main.gd:" + n for n in (
-    "_solo_apply_breath_attack", "_solo_apply_crossing_attack", "_solo_apply_mend", "_solo_apply_mind_control",
-    "_solo_apply_piercing_tag", "_solo_apply_precision_tag", "_solo_apply_precision_target", "_solo_apply_reckless_piercing",
-    "_solo_apply_storm_attack", "_solo_apply_strafing", "_solo_apply_surprise_attack", "_solo_apply_teleport",
-    "_solo_apply_utility_buffs", "_solo_human_strafing", "_solo_resolve_spot", "_solo_try_precision_spot", "solo_begin_spot"))
+    "_solo_apply_strafing", "_solo_apply_surprise_attack", "_solo_human_strafing", "_solo_resolve_spot", "solo_begin_spot"))
 
 
 def test_the_real_manifest_counts_the_beats_family_with_its_own_owners():

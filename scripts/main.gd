@@ -1750,25 +1750,12 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 	_solo_ensure_playing_phase()
 	_solo_drop_open_pick_of(gu)   # before the early returns below: hotseat and plain rooms keep a window too
 	if not _solo_alternation_ready(gu):
-		# NML-939: a room with no AI seat (plain human-vs-human multiplayer) has no alternation to drive, but
-		# the unit's own activation is still the door of its once-per-activation Utility Buff.
+		# NML-939: a room with no AI seat (plain human-vs-human multiplayer) has no alternation to drive, but the unit's own
+		# activation is still the door of its beats: the core resolved them (`core_beats`), or the players resolve them by hand.
 		if not _solo_alternation_active() and gu != null and not _solo_is_ai_unit(gu):
-			# Step 2.7a: the hotseat Mend door (Automatic only) — a human bearer heals on its own tray.
-			if _solo_hotseat_automatic() and not core_beats:
-				await _solo_apply_mend(gu)
-			_solo_spend_moved_speed_once(gu)   # MOVE_GAPS D4: before the buff, so a new one survives
-			await _solo_apply_utility_buffs(gu)
-			# SHO-22b: the Precision Tag PLACEMENT is a once-per-game enemy pick ("during this model's
-			# activation"), auto-resolved for the human like the AI path does it (~line 1239).
-			await _solo_apply_precision_tag(gu)
-			# Step 2.7b: the hotseat Breath Attack door (Automatic only) — a human bearer breathes on
-			# an enemy on its own tray.
-			if _solo_hotseat_automatic() and not core_beats:
-				await _solo_apply_breath_attack(gu)
-			# Step 2.7c: the hotseat Storm of X door (Automatic only) — a human bearer unleashes
-			# its storm on an enemy on its own tray.
-			if _solo_hotseat_automatic() and not core_beats:
-				await _solo_apply_storm_attack(gu)
+			_solo_spend_moved_speed_once(gu)   # MOVE_GAPS D4
+			if not core_beats:
+				CoreActivation.hold_beats(self, gu, "activation")
 		return
 	# ONE reply per unit per round (round 7, finding 5): the radial activation marker is a TOGGLE, so
 	# un-marking and re-marking a unit (a mis-click fix, or re-marking after an attack) re-emitted
@@ -1781,31 +1768,15 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 	# Coordinate: an open hand-off the player walked away from (they activated somebody ELSE) is
 	# forfeited here rather than left to stall the AI's owed reply.
 	_solo_coordinate_release_if_bypassed(gu)
-	# Resolver wave A — Reckless Piercing: YOUR unit's activation roll fires here (auto-opt-in with
-	# its log line, the Unpredictable precedent: resolution-integrated, both sides automatic).
+	# one-core-beats DOOR-2b: no table beat at the human activation door. The core's End / shot resolved the unit's beats
+	# (`core_beats`); any other activation names them for the players to resolve by hand (OD-B1). The Surprise Attack burst is
+	# the activation start's (its own door), not a beat.
+	_solo_spend_moved_speed_once(gu)   # MOVE_GAPS D4
 	if not core_beats:
-		await _solo_apply_reckless_piercing(gu)
-	# Wave 4 side fix, second door: a unit that never declared an attack still gets its
-	# once-per-activation Utility Buff (round-stamped, so a unit that already bought it at the
-	# attack door is untouched).
-	_solo_spend_moved_speed_once(gu)   # MOVE_GAPS D4: before the buff, so a new one survives
-	await _solo_apply_utility_buffs(gu)
-	await _solo_apply_precision_tag(gu)
-	# Step 2.7a: the human Mend door (solo vs NACHTMAHR) — a human bearer heals a wounded Tough ally
-	# within 3" on its own tray, once per activation.
-	if not core_beats:
-		await _solo_apply_mend(gu)
-		# Surprise Attack burst: YOUR bearer's first activation fires it too (STANDALONE_SWEEP_D
-		# 2026-09-14 — the burst lived only in the AI activation body). Same once-per-game latch
-		# (`surprise_attack_used`) and same descending auto pick the AI path uses; one log line
-		# names the rule either way.
+		CoreActivation.hold_beats(self, gu, "activation")
+		# Surprise Attack burst: YOUR bearer's first activation fires it too (STANDALONE_SWEEP_D 2026-09-14). Same once-per-game
+		# latch (`surprise_attack_used`) and the same descending auto pick the AI path uses; one log line names the rule.
 		await _solo_apply_surprise_attack(gu)
-		# Step 2.7b: the human Breath Attack door (solo vs NACHTMAHR) — a human bearer breathes on an enemy
-		# on its own tray, once per activation.
-		await _solo_apply_breath_attack(gu)
-		# Step 2.7c: the human Storm of X door (solo vs NACHTMAHR) — a human bearer unleashes its storm on
-		# an enemy on its own tray, once per game.
-		await _solo_apply_storm_attack(gu)
 	# Ambush Re-Deployment: YOUR unit's activation ends here (the activation marker IS the declaration),
 	# so this is where the once-per-game "may" is offered — before the AI answers with its reply.
 	await _solo_try_ambush_redeploy(gu)
@@ -2292,6 +2263,10 @@ func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 		return
 	_solo_ai_busy = true
 	_solo_game_finished = false
+	# Battle start: open play with the SAME transition the Start-Game door makes. Without it the table
+	# stayed in DEPLOYMENT and every start-of-activation rule (Reanimation, Spawn) early-returned on the
+	# phase gate — every arena both-AI soak silently undercounted them.
+	opr_army_manager.start_game()
 	var opener: int = first_opener if (first_opener == 1 or first_opener == 2) else 1
 	await _solo_both_ai_opening()   # round 1's Growth markers, then Rapid Ambush (which may land before the first activation)
 	while not _solo_game_finished:
@@ -2797,20 +2772,9 @@ func _solo_core_round_begin(h: int, finished_first: int = -1) -> int:
 	return int(r.get("opener", 0))
 
 
-## Trap: D6+1 hits on the seizing unit, saved and landed through the normal save seam.
+## Trap: D6+1 hits on the seizing unit, resolved through the rules core (`NmlCore.step_effect_hits`).
 func _solo_secret_trap_hits(victim: GameUnit) -> void:
-	var faces: Array = await _solo_tray_roll(1, 1, _roller_label(victim), "attack",
-		"Trap: D6+1 hits on %s" % victim.get_name())
-	if faces.is_empty():
-		return
-	var hits: int = int(faces[0]) + 1
-	if battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT, "Trap: %s takes %d hits" % [victim.get_name(), hits], true)
-	var profile: Dictionary = {"name": "Trap", "ap": 0, "deadly": 0, "rules": [], "_impact_pool": true}
-	var w: int = await _solo_resolve_saves(victim, victim, "Trap", [], hits,
-		_solo_defense_vs(victim, AiCombatMath.HIT_SOURCE_MELEE), profile, not _solo_is_ai_unit(victim), true)
-	if w > 0:
-		await _solo_land_wounds(victim, w, 0)
+	await CoreActivation.run_effect_hits(self, victim, {"name": "Trap", "hits_dice": "d6+1", "ap": 0, "melee_defense": true})
 
 
 ## D12a: the defender assigns trap and relic when the roles are known. The human's two clicks are
@@ -7680,200 +7644,6 @@ func _solo_has_mind_control(unit: GameUnit) -> bool:
 	return false
 
 
-## A living bearer of the beat `rule` in `unit`'s chain (the unit and its attached heroes): what `_solo_apply_mend` and the beats
-## guard (H-5, H-6) ask.
-func _solo_has_beat(unit: GameUnit, rule: String) -> bool:
-	var chain: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		chain = chain + unit.get_attached_heroes()
-	for b in chain:
-		var bu := b as GameUnit
-		if bu != null and bu.get_alive_count() > 0 and RulesRegistry.unit_rule_active(bu, rule):
-			return true
-	return false
-
-
-## Mend (army-book, grill round 2 cut A — rule Mend: once per activation, before attacking, the
-## bearer heals D3 wounds on one friendly Tough model within 3"): the AI heals the WOUNDED
-## Tough model (wounds_max > 1 — Tough(1) regiment pools are excluded by the rule's wording) with the
-## most wounds lost within 3" of the bearer's unit, hero tiebreak; one visible tray die is the D3
-## (1-2→1, 3-4→2, 5-6→3); the heal runs through the same wound-marker + MP seams the damage paths use.
-## Distances are model-centre reads (documented simplification — slightly conservative for the AI).
-## Step 2.7a: a Human bearer now gets the SAME auto-pick and rolls its D3 on its OWN tray (_owner_roll) —
-## the wording is a plain instruction (no "may"), so Mend is automatic for humans too, once per
-## activation (round-stamped). No-op without Mend.
-func _solo_apply_mend(unit: GameUnit) -> void:
-	if unit == null or opr_army_manager == null:
-		return
-	var ai_side := _solo_is_ai_unit(unit)
-	if not ai_side:
-		# Once per activation, round-stamped: the hotseat door re-emits unit_activated, so a second
-		# pass in the same round must not heal (or roll) again. The AI path calls this once per
-		# activation and keeps its own no-latch flow.
-		if int(unit.unit_properties.get("mend_round", -1)) == opr_army_manager.current_round:
-			return
-	var bearers: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		bearers = bearers + unit.get_attached_heroes()
-	if not _solo_has_beat(unit, "Mend"):
-		return
-	var patient := _solo_mend_pick(unit, bearers)
-	if patient == null:
-		return
-	if not ai_side:
-		unit.unit_properties["mend_round"] = opr_army_manager.current_round   # stamp before the roll
-	# The D3 value roll: the AI keeps its own tray call byte-identical; a human rolls on its OWN tray
-	# (the _owner_roll seam), so the die lands on the owner's side, not NACHTMAHR's.
-	var face: Array
-	if ai_side:
-		face = await _solo_tray_roll(1, 1, "AI (%s)" % unit.get_name())   # a pure D3 value roll
-	else:
-		face = await _owner_roll(unit, 1, 1, "mend", "Mend")
-	if face.is_empty():
-		return
-	var d3: int = (int(face[0]) + 1) / 2
-	var lost: int = maxi(patient.wounds_max - patient.wounds_current, 0)
-	var healed: int = mini(d3, lost)
-	if healed <= 0:
-		return
-	patient.heal(healed)
-	if radial_menu_controller != null:
-		radial_menu_controller._update_wound_marker(patient)
-	if network_manager != null and network_manager.has_method("broadcast_model_wounds"):
-		network_manager.broadcast_model_wounds(patient)
-	if battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT, "Mend: %s heals %d wound%s (D3 rolled %d) — patient now %d/%d" % [
-			unit.get_name(), healed, ("" if healed == 1 else "s"), int(face[0]), patient.wounds_current, patient.wounds_max], ai_side)
-
-
-## Breath Attack (army-book, grill round 2 cut A — rule Breath Attack: once per activation, before
-## attacking, roll one die; on a 2+ one enemy unit within 6" in line of sight takes 1 hit with
-## Blast(3) and AP(1)): one breath per AI unit activation (documented simplification, however many
-## bearers). The AI picks the enemy in range + LOS worth the most expected wounds — Blast(3) counts
-## min(3, models) hits, saved at the Shielded/Armor Defense with AP(1); Blast ignores Cover, and the
-## 6" range can never trip Guarded's over-9 gate. Resolves through the normal save + wound-landing
-## path (Regeneration applies), then the post-shooting morale trigger. Human bearers apply the rule
-## manually. Registry-gated + parameter-tuned; no-op without the rule.
-func _solo_apply_breath_attack(unit: GameUnit) -> void:
-	if unit == null or opr_army_manager == null:
-		return
-	var ai_side := _solo_is_ai_unit(unit)
-	if ai_side and solo_controller == null:
-		return   # the AI path needs its controller; a human bearer does not (step 2.7b)
-	if not ai_side and int(unit.unit_properties.get("breath_round", -1)) == opr_army_manager.current_round:
-		return   # once per activation (the hotseat door re-emits unit_activated)
-	var bearers: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		bearers = bearers + unit.get_attached_heroes()
-	var active := false
-	for b in bearers:
-		var bu := b as GameUnit
-		if bu != null and bu.get_alive_count() > 0 and RulesRegistry.unit_rule_active(bu, "Breath Attack"):
-			active = true
-			break
-	if not active:
-		return
-	var range_in: float = float(RulesRegistry.unit_param(unit, "Breath Attack", "range_in", 6.0))
-	var blast_x: int = int(RulesRegistry.unit_param(unit, "Breath Attack", "blast", 3))
-	var b_ap: int = int(RulesRegistry.unit_param(unit, "Breath Attack", "ap", 1))
-	var trigger: int = int(RulesRegistry.unit_param(unit, "Breath Attack", "trigger_target", 2))
-	var btarget: GameUnit = null
-	var best := 0.0
-	# Step 2.7b: the AI keeps its hardcoded human_slot loop byte-identical; a human bearer picks among
-	# the units whose owner is NOT its own (solo: the AI seat; hotseat: the other human).
-	var candidates: Array = []
-	if ai_side:
-		candidates = opr_army_manager.get_game_units_for_player(solo_controller.human_slot)
-	else:
-		var bearer_slot := unit_owner_slot(unit.unit_properties)
-		for u in opr_army_manager.get_all_game_units():
-			if u != null and unit_owner_slot(u.unit_properties) != bearer_slot:
-				candidates.append(u)
-	for h in candidates:
-		var hu := h as GameUnit
-		if hu == null or _solo_combined_alive(hu) <= 0 or SoloController.unit_in_reserve(hu):
-			continue
-		if hu.has_method("is_attached") and hu.is_attached():
-			continue
-		if _solo_nearest_model_gap_in(unit, hu, INF) > range_in or not _solo_has_los(unit, hu):
-			continue
-		var score: float = float(mini(blast_x, _solo_combined_alive(hu))) \
-			* (1.0 - AiEv.block_chance(_solo_defense_vs(hu), b_ap, false))
-		if score > best:
-			best = score
-			btarget = hu
-	if btarget == null:
-		return
-	if not ai_side:
-		unit.unit_properties["breath_round"] = opr_army_manager.current_round   # stamp before the roll
-	# The trigger die: the AI keeps its own tray call byte-identical; a human rolls on its OWN tray.
-	var face: Array
-	if ai_side:
-		face = await _solo_tray_roll(1, trigger, "AI (%s)" % unit.get_name())
-	else:
-		face = await _owner_roll(unit, 1, trigger, "breath", "Breath Attack")
-	if face.is_empty() or not DiceRules.is_success(int(face[0]), trigger, 0):
-		if battle_log != null and not face.is_empty():
-			battle_log.log_event(BattleLog.Category.COMBAT, "Breath Attack: %s rolls %d — fizzles (needs %d+)" % [
-				unit.get_name(), int(face[0]), trigger], ai_side)
-		return
-	var alive_before: int = SoloController.combined_alive(btarget)   # NML-966: trigger reads combined
-	var wounds_before: int = _solo_unit_wounds_now(btarget)
-	var bhits: int = maxi(mini(blast_x, _solo_combined_alive(btarget)), 1)
-	if battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT, "Breath Attack: %s breathes on %s — %d hit%s (Blast(%d), AP(%d))" % [
-			unit.get_name(), btarget.get_name(), bhits, ("" if bhits == 1 else "s"), blast_x, b_ap], ai_side)
-	var bprofile: Dictionary = {"name": "Breath Attack", "ap": b_ap, "deadly": 0, "blast": blast_x, "rules": [], "_impact_pool": true}
-	var w: int = await _solo_resolve_saves(unit, btarget, "Breath Attack", [], bhits,
-		_solo_defense_vs(btarget), bprofile, not _solo_is_ai_unit(btarget), false)
-	if w > 0:
-		await _solo_land_wounds(btarget, w, 0)
-	await _solo_shooting_morale(btarget, alive_before, _roller_label(btarget), wounds_before, "Breath Attack")
-	_solo_consume_once_mods(unit, btarget, false)   # F4: once-mods spent by this exchange
-
-
-## The Mend patient: the most-wounded alive Tough model (wounds_max > 1) within 3" of any alive model
-## of the bearer's unit/heroes — friendly units of the same player, attached heroes included; ties
-## prefer heroes. Null when nobody qualifies (then Mend simply does not fire this activation).
-func _solo_mend_pick(unit: GameUnit, bearers: Array) -> ModelInstance:
-	var bearer_positions: Array = []
-	for b in bearers:
-		var bu := b as GameUnit
-		if bu == null:
-			continue
-		for m in bu.get_alive_models():
-			var mi := m as ModelInstance
-			if mi.node != null and is_instance_valid(mi.node):
-				bearer_positions.append(mi.node.global_position)
-	if bearer_positions.is_empty():
-		return null
-	var pid: int = int(unit.unit_properties.get("player_id", 0))
-	var best: ModelInstance = null
-	var best_key: int = -1
-	for u in opr_army_manager.get_game_units_for_player(pid):
-		var fu := u as GameUnit
-		if fu == null:
-			continue
-		for m in fu.get_alive_models():
-			var mi := m as ModelInstance
-			if mi.wounds_max <= 1 or mi.wounds_current >= mi.wounds_max:
-				continue
-			if mi.node == null or not is_instance_valid(mi.node):
-				continue
-			var in_reach := false
-			for bp in bearer_positions:
-				if MoveIntent.distance_inches(bp, mi.node.global_position) <= 3.0:
-					in_reach = true
-					break
-			if not in_reach:
-				continue
-			var key: int = (mi.wounds_max - mi.wounds_current) * 2 + (1 if fu.is_hero() else 0)
-			if key > best_key:
-				best_key = key
-				best = mi
-	return best
-
-
 ## The attack-die rule a striker benefits from ("" when none): the wave-4 MELEE-ONLY Unpredictable
 ## Fighter (Mummified) or the generic army-book Unpredictable ("when attacking" — shooting and melee,
 ## registry-gated the wave-5 way). Exact-match so neither rule fires the other, and never both.
@@ -11464,7 +11234,10 @@ func _owner_roll_fallback(unit: GameUnit, count: int, target: int, roll_kind: St
 ## the returned option against the core's options; "" always means "automatic".
 func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, wounds := 0, ctx := {}) -> String:
 	if _solo_is_ai_unit(unit) or _solo_i_own_unit(unit):
-		return await _solo_choice_local(unit, id, options, wounds, ctx)
+		var local: String = await _solo_choice_local(unit, id, options, wounds, ctx)
+		if local.is_empty() and id.begins_with("post_melee:") and not _solo_is_ai_unit(unit) and not _solo_batch and battle_log != null:
+			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: no answer to the %s — the core moves %s" % [_solo_owner_name(unit), purpose, unit.get_name()], true)
+		return local
 	var owner_peer := _solo_peer_for_slot(unit_owner_slot(unit.unit_properties))
 	if owner_peer == 0 and _rejoin_handshake_pending():
 		var wait_until := Time.get_ticks_msec() + int(OWNER_REJOIN_WAIT_S * 1000.0)
@@ -11487,6 +11260,8 @@ func _owner_choice(unit: GameUnit, id: String, options: Array, purpose: String, 
 	elif id.begins_with("push_replace:"):   # step 29e-2a/b: the timeout is named on both tables, the core places the rest
 		_log_rule_event(BattleLog.Category.MOVEMENT, ("Push: %s's seat is empty - the core places the rest within 1 in" if owner_peer == 0
 			else "Push: no answer from %%s within %d s - the core places the rest within 1 in" % ceili(_owner_roll_timeout_s)) % _solo_owner_name(unit), true)
+	elif id.begins_with("post_melee:") and battle_log != null:
+		battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: no answer to the %s — the core moves %s" % [_solo_owner_name(unit), purpose, unit.get_name()], true)
 	elif battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: no answer to the %s — the automatic pick stands" % [_solo_owner_name(unit), purpose], true)
@@ -11523,6 +11298,8 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		return await CoreActivation.pick_push_spot(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2)))
 	if id.get_slice(":", 0) == "push_replace":   # step 29e-2a: the defender places the rest
 		return await CoreActivation.pick_push_replace(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options)
+	if id.get_slice(":", 0) == "post_melee":
+		return await CoreActivation.pick_post_melee(self, opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options)
 	if id.get_slice(":", 0) == "blast_split":   # step 29c: the defender picks which units take the Blast remainder
 		return await _solo_ask_blast_split(opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1)), options)
 	if id.get_slice(":", 0) == "spot_markers":   # the table's own marker dialog; the count is one of the core's options "0".."N"
@@ -11542,8 +11319,7 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 	if picked == null or idx < 0 or idx >= picked.models.size():
 		return ""
 	var slot: int = target.get_alive_models().find(picked.models[idx])
-	var option := "slot:%d" % slot
-	return option if slot >= 0 and options.has(option) else ""
+	return str(options[slot]) if slot >= 0 and slot < options.size() else ""
 
 
 ## CC-14b: the owner's answer to the core's interference choice - the table's own tableau (`InterferenceDialog`, +/- tokens with a live
@@ -11565,7 +11341,7 @@ func _solo_pick_interference(options: Array, ctx: Dictionary) -> String:
 ## `wounds` = the failed saves the driver counted (0 = unknown: the prompt stays open until right-click). "" = nothing was
 ## clicked, or the options do not match the models on this table: the core's own order stands.
 func _solo_pick_wound_slots(target: GameUnit, options: Array, wounds: int) -> String:
-	if target == null or target.get_alive_models().size() != options.size():
+	if target == null or target.get_alive_models_with_attached().size() != options.size():
 		return ""
 	var picks: Array = []
 	await _solo_prompt_wound_allocation(target, wounds, int(target.unit_properties.get("player_id", 1)), Callable(), "", picks)
@@ -13259,11 +13035,8 @@ func solo_begin_targeting(unit: GameUnit, melee: bool) -> void:
 	if await _solo_confirm_cast_first(unit):
 		solo_begin_cast(unit)
 		return
-	# Wave 4 side fix: the Utility-Buff family is "once per activation, BEFORE attacking" — for the
-	# human that moment is declaring the attack. Round-stamped inside, so the second door
-	# (_on_solo_human_activated, for a unit that never attacks) cannot apply it twice.
-	await _solo_apply_utility_buffs(unit)
-	await _solo_apply_precision_tag(unit)
+	# one-core-beats DOOR-2b: the Utility Buff family and Precision Tag are the core's (its Fire resolves the pre-attack slot);
+	# no table beat at the attack door.
 	_solo_target_mode = {"unit": unit, "melee": melee}
 	if not melee and range_ring_controller != null and range_ring_controller.has_method("show_spell_preview"):
 		var weapons: Array = _solo_all_weapons(unit)
@@ -13319,8 +13092,7 @@ func solo_begin_auto(unit: GameUnit, verb: int) -> void:
 	_ensure_solo_controller()
 	if _hotseat_verb_refused(unit):
 		return
-	await _solo_apply_utility_buffs(unit)
-	await _solo_apply_precision_tag(unit)
+	# one-core-beats DOOR-2b: no table beat at the attack door (the core's Fire resolves the pre-attack slot).
 	_solo_target_mode = {"unit": unit, "auto_verb": verb}
 	var bands: Dictionary = SoloController.move_bands_for_unit(unit, solo_controller.movement_range)
 	var band: float
@@ -14884,7 +14656,10 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 	await begin_activation(attacker)   # D23: the resolving attack is the committed action
 	_solo_log_unmodeled_rules(attacker)
 	_solo_log_unmodeled_rules(target)
-	if melee:
+	var core_melee := melee and await CoreActivation.human_charge(self, attacker, target, auto)
+	if core_melee and CoreActivation.last_target != target:
+		return
+	if melee and not core_melee:
 		# FAB-B4 (rules 3.6, core twin `tray_charge`): the charge gates read the PRE-charge edge gap, taken BEFORE
 		# the snap and pile-in close it. An Auto charge already moved and hands its own figure in (`charge_from_in`
 		# >= 0); a hand charge is measured from where the ledger says its models stood before the drag. Below
@@ -14912,6 +14687,7 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 			battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: all models already in base contact — no pile-in needed (%s)" % [target.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(target))], true)
 		await _run_human_melee(attacker, target, auto, charge_gap)
+	if melee:
 		# Hit & Run (cut C): "being in melee" covers the DEFENDER too — the AI's charged unit may take
 		# its once-per-round 3" step after the melee resolves (the human's own bearers move manually —
 		# on a two-human table the defender is one, #1719).
@@ -14924,13 +14700,13 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 		elif target != null and not target.is_destroyed() and _solo_is_ai_unit(target) and battle_log != null \
 				and not solo_controller.last_hit_and_run_note.is_empty():   # UX-19: only some models carry it
 			battle_log.log_event(BattleLog.Category.MOVEMENT, solo_controller.last_hit_and_run_note, true)
-	elif not await CoreActivation.human_shoot(self, attacker, target, Callable(), auto):   # step 38 (O15 (1)): a core unit's volley
+	if not melee and not await CoreActivation.human_shoot(self, attacker, target, Callable(), auto):   # step 38 (O15 (1)): a core unit's volley
 		CoreActivation.note_legacy(self, "human_shoot", attacker, [target])
 		var why: String = CoreActivation.auto_refused if not CoreActivation.auto_refused.is_empty() \
 			else _solo_free_roll_why(attacker, [target])   # an Auto move the core refused names the core's reason
 		CoreActivation.auto_refused = ""
 		_solo_human_free_roll(attacker, target, why)
-	elif CoreActivation.last_target != target:
+	elif not melee and CoreActivation.last_target != target:
 		return   # the core refused the shot (it notes the target of a shot it resolved): nothing was shot, the activation stays open
 	# X1 (test game 2, double-shoot exploit): a resolved attack IS the unit's activation — it completes
 	# for SURVIVORS and wiped units alike. The old rule auto-completed only wiped attackers (finding 5);
@@ -14942,64 +14718,9 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 		# Fable A6/F6: the shooting leg is what makes the later drag illegal — stamp it here,
 		# where the table already knows this attack was a volley.
 		attacker.unit_properties["shot_round"] = opr_army_manager.current_round
-	human_attack_resolved.emit(attacker, melee)
 	await _solo_complete_human_attack(attacker)
-	if not melee:
-		CoreActivation.close_session(self, attacker.unit_id)   # step 38: the toggle above ended a core volley's activation
-
-
-## NML-216 wave B — Precision Spotter (army book): "Once per activation, pick one enemy
-## unit within 30\" and in line of sight of this model and roll one die, on a 4+ place a
-## marker on it." (PRECISION_TEXT_2026-09-15 §3 — the 3.5.3 books say 30", the old 36"
-## read was DAO Union 3.5.2 and is one book version stale.) V1 auto-picks the NEAREST
-## spottable enemy for both sides (logged; pick agency is a noted refinement). Markers
-## live on the target; the next friendly volley consumes them for +X to hit.
-func _solo_try_precision_spot(unit: GameUnit) -> void:
-	if unit == null or solo_controller == null or opr_army_manager == null:
-		return
-	var bearer := false
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	for m in members:
-		var mu := m as GameUnit
-		if mu != null and (mu.has_special_rule("Precision Spotter") \
-				or not RulesRegistry.unit_rules_of_primitive(mu, "Precision Spotter").is_empty()):
-			bearer = true
-			break
-	if not bearer:
-		return
-	# Once per activation — the radial path stamps on the pick (solo_begin_spot); the AI
-	# arm stamps HERE, so a re-activated carrier (Martial Prowess) does not roll twice.
-	unit.unit_properties["spotted_round"] = opr_army_manager.current_round
-	var own_pid: int = int(unit.unit_properties.get("player_id", 0))
-	var best: GameUnit = null
-	var best_d := 30.0
-	for e in opr_army_manager.get_all_game_units():
-		var eu := e as GameUnit
-		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu):
-			continue
-		if int(eu.unit_properties.get("player_id", 0)) == own_pid:
-			continue
-		var d := solo_controller.nearest_melee_gap_in(unit, eu)
-		if d <= best_d and _solo_has_los(unit, eu):
-			best = eu
-			best_d = d
-	if best == null:
-		return
-	# NML-980: one die per alive laser-carrying model in the chain, each 4+ its own marker.
-	var dice := maxi(solo_controller.precision_spot_dice_of(unit), 1)
-	var faces: Array = await _solo_tray_roll(dice, 4, _roller_label(unit), "attack",
-		"Precision Spotter: %d die%s (4+) mark %s" % [dice, ("" if dice == 1 else "s"), best.get_name()])
-	var hits := 0
-	for f in faces:
-		if int(f) >= 4:
-			hits += 1
-			_solo_place_spot_marker(unit, best)
-	if hits == 0 and battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT,
-			"Precision Spotter: %s misses the mark on %s (needed 4+, %d die%s)" % [
-			unit.get_name(), best.get_name(), dice, ("" if dice == 1 else "s")], _solo_is_ai_unit(unit))
+	CoreActivation.close_session(self, attacker.unit_id)
+	human_attack_resolved.emit(attacker, melee)
 
 
 ## Shared marker placement (AI auto-spot + the radial spot): property, VISIBLE "Spotted"
@@ -16280,7 +16001,7 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, pid: int, appl
 	var open := collect is Array and wounds <= 0
 	var left := wounds
 	if open:
-		for m in target.get_alive_models():
+		for m in target.get_alive_models_with_attached():
 			left += maxi(int((m as ModelInstance).wounds_current), 1)
 	var count := func(n: int) -> String: return "the wounds" if open else "%d wound%s" % [n, "" if n == 1 else "s"]
 	if battle_log != null:
@@ -16313,7 +16034,9 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, pid: int, appl
 		# #590 (GF v3.5.1 p.14): a joined hero is part of the unit — it may not take a wound while
 		# any of the unit's OWN models still stand. Re-checked on every click (never cached), so a
 		# host destroyed by an earlier click in this same batch opens the hero up immediately.
-		if not SoloController.wound_pick_eligible(target, pu):
+		var host_standing: bool = target.get_alive_models().any(func(m: ModelInstance) -> bool:
+			return int(m.wounds_current) - int(shown.get(m, 0)) > 0) if collect is Array else not SoloController.wound_pick_eligible(target, pu)
+		if pu != target and host_standing:
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.COMBAT,
 					"%s is part of %s — its own models take wounds first (%s)" % [
@@ -16321,8 +16044,8 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, pid: int, appl
 			continue
 		if collect is Array:
 			# A click on a model the preview already took down is skipped, as the core skips a pick on a dead model.
-			var at := target.get_alive_models().find(mi)
-			if pu != target or at < 0 or int(mi.wounds_current) - int(shown.get(mi, 0)) <= 0:
+			var at := target.get_alive_models_with_attached().find(mi)
+			if at < 0 or int(mi.wounds_current) - int(shown.get(mi, 0)) <= 0:
 				continue
 			shown[mi] = int(shown.get(mi, 0)) + 1
 			(collect as Array).append(at)
@@ -23392,91 +23115,6 @@ func _on_remote_unit_created(game_unit: GameUnit, origin: String) -> void:
 
 # === Coverage wave (2026-07-23): the Utility-Buff family — "once per activation, before attacking" ===
 
-## Best legal target for a utility buff/debuff. kind: "friendly" / "friendly_caster" /
-## "friendly_artillery" / "enemy". Value proxy: the biggest unit benefits (or suffers) most.
-func _solo_utility_target(bearer: GameUnit, kind: String, range_in: float, needs_los: bool) -> GameUnit:
-	var picks := _solo_utility_targets(bearer, kind, range_in, needs_los, 1)
-	return picks[0] as GameUnit if not picks.is_empty() else null
-
-
-## Wave 4: the relay bookkeeping of the LAST _solo_utility_targets() call — {target -> {relay, gap_in}}
-## for every pick that only became legal through Extended Buff Range, so the caller can name the rule
-## in its log line. Rebuilt per call; never read across calls.
-var _solo_ebr_relays: Dictionary = {}
-
-
-## Up to `max_targets` legal targets for a utility buff/debuff, best value first. The Skirmish books
-## print the same buff family as "pick up to 4 friendly units" while GF/AoF print "pick one" — that
-## is a params difference (max_targets), not a second rule.
-##
-## WAVE 4 — Extended Buff Range rides on the ONE range line here. A candidate beyond `range_in` is
-## still legal when the relay clause applies (see SoloController.ebr_relay_ok). The waiver is bound
-## to the utility-buff pick specifically — friendly side, at the printed 12" pick range — because
-## that is exactly what the rule extends: "special rules that allow it to pick friendly units within
-## 12" (except for spells)". Spells never reach this function at all (they run through
-## SoloController.spell_candidates), and enemy-side marks/debuffs are not "friendly units", so both
-## stay at their own printed range.
-func _solo_utility_targets(bearer: GameUnit, kind: String, range_in: float, needs_los: bool,
-		max_targets: int = 1, prefer_model_debuff: bool = false) -> Array:
-	_solo_ebr_relays = {}
-	if opr_army_manager == null or bearer == null:
-		return []
-	# NML-939: a plain human-vs-human room has no controller (see _ensure_solo_controller), so its seats
-	# come from the units themselves: the enemy is every OTHER player's army.
-	var own_slot := int(bearer.unit_properties.get("player_id", solo_controller.ai_slot if solo_controller != null else 0))
-	var enemy := kind == "enemy"
-	var slot: int = own_slot
-	var pool: Array = []
-	if enemy and solo_controller == null:
-		for other in opr_army_manager.get_all_game_units():
-			if int(other.unit_properties.get("player_id", 0)) != own_slot:
-				pool.append(other)
-	else:
-		if enemy:
-			slot = solo_controller.human_slot if own_slot == solo_controller.ai_slot else solo_controller.ai_slot
-		pool = opr_army_manager.get_game_units_for_player(slot)
-	# The relay unit is the BUFFING HERO'S OWN unit: the rule hands the extended reach to "that
-	# Hero" — the one inside the friendly unit that carries Extended Buff Range — so a joined hero
-	# relays through its host. Exactly ONE hop: the extended pick may not itself become a new relay.
-	var relay: GameUnit = _solo_combat_unit(bearer)
-	var ebr_open: bool = kind == "friendly" and is_equal_approx(range_in, SoloController.EBR_PICK_RANGE_IN)
-	var scored: Array = []
-	for u in pool:
-		var gu := u as GameUnit
-		if gu == null or gu.get_alive_count() == 0 or SoloController.unit_in_reserve(gu):
-			continue
-		if gu.has_method("is_attached") and gu.is_attached():
-			continue
-		if kind == "friendly_caster" and RadialMenu._caster_member_of(gu) == null:
-			continue
-		if kind == "friendly_artillery" and not gu.has_special_rule("Artillery"):
-			continue
-		var d := MoveIntent.distance_inches(_los_unit_centre(bearer), _los_unit_centre(gu))
-		var relayed_gap := -1.0
-		if d > range_in:
-			if not ebr_open or gu == relay:
-				continue
-			relayed_gap = _solo_ebr_relay_gap(relay, gu)
-			if relayed_gap < 0.0:
-				continue
-		if needs_los and not _solo_has_los(bearer, gu):
-			continue
-		var v := float(gu.get_alive_count()) + float(_solo_unit_tough(gu))
-		if prefer_model_debuff and (gu.get_alive_count() == 1 or not gu.get_attached_heroes().is_empty()):
-			v += 100.0
-		scored.append({"unit": gu, "value": v, "relay_gap": relayed_gap})
-	scored.sort_custom(func(a, b): return float(a["value"]) > float(b["value"]))
-	var out: Array = []
-	for row in scored:
-		if out.size() >= maxi(max_targets, 1):
-			break
-		var gu := (row as Dictionary)["unit"] as GameUnit
-		out.append(gu)
-		if float((row as Dictionary)["relay_gap"]) >= 0.0:
-			_solo_ebr_relays[gu] = {"relay": relay, "gap_in": float((row as Dictionary)["relay_gap"])}
-	return out
-
-
 ## Extended Buff Range: the BASE-EDGE gap from the relay unit to `target` when the relay clause is
 ## satisfied, or -1 when it is not. Edge-measured on purpose — at 24" a centre reading is off by
 ## most of a vehicle oval, and the house rule is that ruler and engine agree (24" link, then the
@@ -23492,53 +23130,6 @@ func _solo_ebr_relay_gap(relay: GameUnit, target: GameUnit) -> float:
 		solo_controller.ebr_relay_has_hero(relay, float(params["hero_link_in"])),
 		gap, float(params["relay_range_in"]))
 	return gap if ok else -1.0
-
-
-## Rules-must-log, negative half: the NEAREST friendly Extended Buff Range carrier that the buff did
-## NOT reach, with the clause that failed. A silently missing relay reads exactly like a broken rule,
-## which is the whole reason this line exists. One line per resolver call — the nearest carrier is
-## the one the player was looking at.
-func _solo_log_ebr_refusals(member: GameUnit, picks: Array, range_in: float) -> void:
-	if battle_log == null or solo_controller == null or opr_army_manager == null:
-		return
-	var relay: GameUnit = _solo_combat_unit(member)
-	var slot := int(member.unit_properties.get("player_id", solo_controller.ai_slot))
-	var worst: GameUnit = null
-	var worst_gap := INF
-	for u in opr_army_manager.get_game_units_for_player(slot):
-		var gu := u as GameUnit
-		if gu == null or gu == relay or gu.get_alive_count() == 0 or SoloController.unit_in_reserve(gu):
-			continue
-		if gu.has_method("is_attached") and gu.is_attached():
-			continue
-		if picks.has(gu) or SoloController.ebr_params_of(gu).is_empty():
-			continue
-		var d := MoveIntent.distance_inches(solo_controller.unit_centre(member), solo_controller.unit_centre(gu))
-		if d <= range_in:
-			continue   # it was in normal range anyway — the relay had nothing to do
-		var gap: float = solo_controller.nearest_melee_gap_in(relay, gu)
-		if gap < worst_gap:
-			worst_gap = gap
-			worst = gu
-	if worst == null:
-		return
-	var params := SoloController.ebr_params_of(worst)
-	var hero_link := float(params["hero_link_in"])
-	var relay_range := float(params["relay_range_in"])
-	var why := ""
-	if not SoloController.unit_carries_ebr(relay):
-		why = "%s does not carry the rule itself" % relay.get_name()
-	elif not solo_controller.ebr_relay_has_hero(relay, hero_link):
-		why = ("no living Hero within %.0f\" of %s" % [hero_link, relay.get_name()]) if hero_link > 0.0 \
-			else "no living Hero in %s" % relay.get_name()
-	elif worst_gap > relay_range:
-		why = "the link is %.1f\", over the %.0f\" limit" % [worst_gap, relay_range]
-	else:
-		return   # the relay held; the target was skipped for another reason (value/LOS)
-	_log_rule_event(BattleLog.Category.COMBAT,
-		"%s: %s cannot reach %s — %s (no relay, the %.0f\" pick stands)" % [
-			SoloController.RULE_EXTENDED_BUFF_RANGE, member.get_name(), worst.get_name(), why, range_in],
-		_solo_is_ai_unit(member))
 
 
 ## Rules-must-log, spell half: Extended Buff Range explicitly does NOT extend spells ("except for
@@ -23565,144 +23156,6 @@ func _solo_log_ebr_spell_exclusion(caster: GameUnit, spell_name: String, range_i
 				SoloController.RULE_EXTENDED_BUFF_RANGE, gu.get_name(), spell_name, range_in],
 			_solo_is_ai_unit(caster))
 		return
-
-
-## Apply every Utility-Buff rule the activating unit (incl. heroes) carries: the effect lands as an
-## F4 once-mod record (the SAME machinery spell tokens use — hit/casting/morale readers + consume
-## + logs, one truth). Re-Position Artillery instead shifts a friendly Artillery unit without LOS.
-##
-## WAVE 4 SIDE FIX — this resolver used to bail on `not _solo_is_ai_unit(unit)`, so the whole
-## buff-GIVER family was NACHTMAHR-only: a human player's Precision Shooter Buff / Furious Buff /
-## Entrenched Buff simply never happened. It now runs for both sides. The human's v1 is an AUTO
-## target pick (same value proxy the AI uses) with its own log line — picking the target by click
-## is a follow-up; every application is named in the log, so nothing happens silently.
-##
-## The human reaches this from TWO doors ("once per activation, before attacking"): declaring an
-## attack (solo_begin_targeting) and, for a unit that never attacks, completing its activation. The
-## round stamp keeps that to ONE application per unit per round — the same guard Reanimation and
-## Reckless Piercing use.
-func _solo_apply_utility_buffs(unit: GameUnit) -> void:
-	# NML-939: no controller requirement. A plain human-vs-human room never has one (#196 keeps it that
-	# way — its existence would summon NACHTMAHR), and the buff needs only the units and their geometry.
-	if opr_army_manager == null or unit == null:
-		return
-	if not _solo_is_ai_unit(unit):
-		# NML-929: this used to bail out in a live multiplayer game. The effect lands as a once-mod
-		# record + grant overlay, and that record did not ride the wire — applying it would have put
-		# a modifier on one client's dice and not the other's, which is worse than a rule that does
-		# nothing. The records now travel (_broadcast_spell_mods on every record, consumption and
-		# expiry), so the human path is as wide in multiplayer as it is offline.
-		if int(unit.unit_properties.get("utility_buff_round", -1)) == opr_army_manager.current_round:
-			return
-		unit.unit_properties["utility_buff_round"] = opr_army_manager.current_round
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	for m in members:
-		var member := m as GameUnit
-		if member == null or member.get_alive_count() == 0:
-			continue
-		for e in RulesRegistry.unit_rules_of_primitive(member, "Utility Buff"):
-			var ed := e as Dictionary
-			var n := str(ed["name"])
-			var sp: Dictionary = ed.get("params", {})
-			# Resolver wave A: vs-target Marks ("... Mark") are ENEMY-side picks consumed at the
-			# attack seam (_solo_apply_vs_marks); MOR-16b's Spell Drain is the same seam at
-			# epoch 73+, not a friendly buff. Below 73 the row stays on this friendly path.
-			if bool(sp.get("vs_target", false)) or (AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and int(sp.get("spell_token_drain", 0)) > 0):
-				continue
-			var range_in := float(sp.get("range_in", 12.0))
-			# Re-Position Artillery: a friendly Artillery model may immediately move up to 9".
-			if float(sp.get("reposition_in", 0.0)) > 0.0:
-				if solo_controller == null or not _solo_is_ai_unit(unit):
-					# NML-939: the mover is the AI planner's (controller-only) and moves NACHTMAHR's guns only
-					# (#1719). A human's gun is moved by hand, so the rule names itself instead.
-					if battle_log != null:
-						_log_rule_event(BattleLog.Category.MOVEMENT,
-							"%s: %s may re-position a friendly Artillery unit within %.0f\" by up to %.0f\" — move it by hand" % [
-								n, member.get_name(), range_in, float(sp.get("reposition_in", 9.0))], false)
-					continue
-				var arty := _solo_utility_target(member, "friendly_artillery", range_in, false)
-				if arty != null and solo_controller.best_shoot_target_now(arty) == null:
-					var to_enemy := solo_controller.nearest_human_unit(arty)
-					if to_enemy != null:
-						var a := solo_controller.unit_centre(arty)
-						var b := solo_controller.unit_centre(to_enemy)
-						var moved := solo_controller.forced_straight_move(arty,
-							Vector2(b.x - a.x, b.z - a.z), float(sp.get("reposition_in", 9.0)))
-						if moved > 0.0 and battle_log != null:
-							_log_rule_event(BattleLog.Category.MOVEMENT,
-								"%s: %s re-positions %s up to %.0f\" (no firing lane)" % [n, member.get_name(), arty.get_name(), moved], true)
-				continue
-			var kind := str(sp.get("target", "friendly"))
-			# Rules 3.6 Speed Debuff (MOR-19): one enemy MODEL is picked, so prefer
-			# a single-model unit or one whose joined hero keeps the Slow on the unit.
-			var speed_debuff: bool = kind == "enemy" and str(sp.get("grants_rule", "")) == "Slow" \
-				and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36
-			# Skirmish books print this family as "pick up to 4"; GF/AoF print "pick one" — data,
-			# not code (params.max_targets, defaulting to the one-target wording).
-			var picks := _solo_utility_targets(member, kind, range_in,
-				bool(sp.get("needs_los", false)), int(sp.get("max_targets", 1)), speed_debuff)
-			var relays: Dictionary = _solo_ebr_relays.duplicate()
-			# The negative half of the transparency deal, BEFORE the empty-pick exit: a friendly
-			# carrier that stayed out of reach because the relay clause did not hold is named too.
-			if kind == "friendly" and is_equal_approx(range_in, SoloController.EBR_PICK_RANGE_IN):
-				_solo_log_ebr_refusals(member, picks, range_in)
-			if picks.is_empty():
-				# Transparency wave: a silent `continue` reads like a broken rule. Say that the
-				# rule fired and found nobody.
-				if battle_log != null:
-					_log_rule_event(BattleLog.Category.COMBAT,
-						"%s: %s finds no legal target within %.0f\" — the buff is not applied this activation" % [
-							n, member.get_name(), range_in], _solo_is_ai_unit(unit))
-				continue
-			var ai_side := _solo_is_ai_unit(unit)
-			for t in picks:
-				var tgt := t as GameUnit
-				# Speed Debuff: an ordinary model of a multi-model unit is no legal
-				# pick; a single-model unit or a joined hero keeps the Slow grant.
-				if speed_debuff:
-					var blocked: bool = tgt.get_alive_count() > 1 and tgt.get_attached_heroes().is_empty()
-					if battle_log != null:
-						_log_rule_event(BattleLog.Category.COMBAT, "Speed Debuff: %s picks %s — %s" % [
-							member.get_name(), tgt.get_name(),
-							"no effect (ordinary model of a multi-model unit)" if blocked \
-								else "Slow on the whole unit (single model or joined hero)"], ai_side)
-					if blocked:
-						continue
-				var move_mod := int(sp.get("move_mod", 0))
-				var effect := _solo_utility_record(sp)
-				var modifier: Dictionary = effect["modifier"]
-				_solo_record_spell_mod(tgt, n, effect)
-				if battle_log != null:
-					var bits: PackedStringArray = []
-					if modifier["hit_mod"] != 0: bits.append("%+d to hit" % modifier["hit_mod"])
-					if modifier["casting_mod"] != 0: bits.append("%+d casting" % modifier["casting_mod"])
-					if modifier["morale_mod"] != 0: bits.append("%+d morale" % modifier["morale_mod"])
-					if modifier["def_mod"] != 0: bits.append("%+d Defense" % modifier["def_mod"])
-					if move_mod != 0: bits.append("%+d\" move" % move_mod)
-					if not str(sp.get("grants_rule", "")).is_empty(): bits.append("grants %s" % str(sp.get("grants_rule", "")))
-					_log_rule_event(BattleLog.Category.COMBAT, "%s: %s → %s (%s, once)" % [
-						n, member.get_name(), tgt.get_name(), ", ".join(bits)], ai_side)
-				# EPOCH_58_PRECISION_DEBUFF (precision text sweep 15.09.): the
-				# debuff's own rules-must-log line — the generic announce reads
-				# "X → Y (-1 to hit, once)", but the book's effect is the
-				# VICTIM's next attack roll, so this line names the -1, the
-				# victim and the lifetime, the way the core's fold trace does
-				# (sim.rs tray_utility_buff).
-				if n == "Precision Debuff" and modifier["hit_mod"] != 0:
-					_log_rule_event(BattleLog.Category.COMBAT,
-						"%s: %+d to hit on %s until end of round" % [n, modifier["hit_mod"], tgt.get_name()], ai_side)
-				# Rules-must-log: the reach that only existed because of the relay gets its own line.
-				if relays.has(tgt) and battle_log != null:
-					var info: Dictionary = relays[tgt]
-					var ep := SoloController.ebr_params_of(tgt)
-					_log_rule_event(BattleLog.Category.COMBAT,
-						"%s: %s reaches %s at %.1f\" — relayed via %s (%.0f\" link, the %.0f\" pick is waived)" % [
-							SoloController.RULE_EXTENDED_BUFF_RANGE, member.get_name(), tgt.get_name(),
-							float(info["gap_in"]), (info["relay"] as GameUnit).get_name(),
-							float(ep.get("relay_range_in", SoloController.EBR_RELAY_RANGE_IN)),
-							float(ep.get("pick_range_in", SoloController.EBR_PICK_RANGE_IN))], ai_side)
 
 
 ## One Utility Buff entry's effect dictionary for `_solo_record_spell_mod`, shared by `_solo_apply_utility_buffs` and
@@ -24178,40 +23631,6 @@ func _solo_target_grants_indirect(target: GameUnit) -> bool:
 	return false
 
 
-## Reckless Piercing (resolver wave A — "when activated, you may roll one die. On a 2+ their
-## weapons get AP(+1) when attacking until the end of the round, but on a 1 enemy units get AP(+1)
-## when attacking them instead"): one real tray die at the before-attacking slot; the outcome is a
-## round-scoped props stamp read by _solo_reckless_ap at every AP seam. The AI always opts in — the
-## 5-in-6 upside dwarfs the backfire.
-func _solo_apply_reckless_piercing(unit: GameUnit) -> void:
-	if opr_army_manager == null or unit == null:
-		return
-	for e in RulesRegistry.unit_rules_of_primitive(unit, "Reckless Piercing"):
-		var ed := e as Dictionary
-		var n := str(ed["name"])
-		var sp: Dictionary = ed.get("params", {})
-		if int(unit.unit_properties.get("reckless_rolled_round", -1)) == opr_army_manager.current_round:
-			break
-		unit.unit_properties["reckless_rolled_round"] = opr_army_manager.current_round
-		var tgt_v := int(sp.get("roll_target", 2))
-		var who := "AI (%s)" % unit.get_name() if _solo_is_ai_unit(unit) else unit.get_name()
-		var faces: Array = await _solo_tray_roll(1, tgt_v, who)
-		var face: int = int(faces[0]) if not faces.is_empty() else 1
-		if face >= tgt_v:
-			for cm in _solo_joined_chain(unit):
-				_sync_unit_property(cm as GameUnit, "reckless_ap_round", opr_army_manager.current_round)   # MP: attacks on the other table read the stamps
-			if battle_log != null:
-				_log_rule_event(BattleLog.Category.COMBAT,
-					"%s: %s rolls %d — weapons get AP(+1) until the end of the round" % [n, unit.get_name(), face], true)
-		else:
-			for cm in _solo_joined_chain(unit):
-				_sync_unit_property(cm as GameUnit, "reckless_backfire_round", opr_army_manager.current_round)
-			if battle_log != null:
-				_log_rule_event(BattleLog.Category.COMBAT,
-					"%s: %s rolls a 1 — enemies get AP(+1) against it until the end of the round" % [n, unit.get_name()], true)
-		break
-
-
 ## Net Reckless-Piercing AP bonus for one attack: +1 when the ATTACKER's chain carries this round's
 ## buff stamp, +1 more when the TARGET's chain carries this round's backfire stamp.
 func _solo_reckless_ap(attacker: GameUnit, target: GameUnit) -> int:
@@ -24230,144 +23649,6 @@ func _solo_reckless_ap(attacker: GameUnit, target: GameUnit) -> int:
 				bonus += 1
 				break
 	return bonus
-
-
-## Mind Control ("pick one enemy within 18\" in LOS, it takes a morale test; if failed you may move
-## it up to 6\" in a straight line"): the AI pulls the holder OFF the marker it defends — denial by
-## displacement. The target takes the shared morale test; the shift is the shared forced straight move.
-func _solo_apply_mind_control(unit: GameUnit) -> void:
-	if solo_controller == null or unit == null or not _solo_is_ai_unit(unit):
-		return
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	var round_now: int = opr_army_manager.current_round if opr_army_manager != null else -1
-	for m in members:
-		var member := m as GameUnit
-		if member == null or member.get_alive_count() == 0:
-			continue
-		for e in RulesRegistry.unit_rules_of_primitive(member, "Mind Control"):
-			var ed := e as Dictionary
-			var n := str(ed["name"])
-			var sp: Dictionary = ed.get("params", {})
-			var tgt := _solo_utility_target(member, "enemy", float(sp.get("range_in", 18.0)), bool(sp.get("needs_los", true)))
-			if tgt == null:
-				continue
-			var passed: bool = await _solo_morale_test(tgt, _roller_label(tgt), false, n)
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.COMBAT, "%s: %s forces a morale test on %s — %s" % [
-					n, member.get_name(), tgt.get_name(), ("passed" if passed else "FAILED")], true)
-			if passed:
-				continue
-			for cm in _solo_joined_chain(tgt):
-				(cm as GameUnit).is_shaken = true
-			# Fatigue Debuff (resolver wave A): the failed test fatigues instead of displacing —
-			# the target strikes on unmodified 6s in melee until it next activates.
-			if str(sp.get("effect", "")) == "fatigue":
-				for cm in _solo_joined_chain(tgt):
-					(cm as GameUnit).is_fatigued = true
-				if battle_log != null:
-					_log_rule_event(BattleLog.Category.COMBAT,
-						"%s: %s is FATIGUED (melee hits only on unmodified 6s)" % [n, tgt.get_name()], true)
-				continue
-			# MOR-18, rules 3.6: a unit is MOVED by Mind Control only once per round — the test
-			# above still ran and its Shaken stands, the displacement is skipped.
-			if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-				and int(tgt.unit_properties.get("mind_control_moved_round", -1)) == round_now:
-				if battle_log != null:
-					battle_log.log_event(BattleLog.Category.MOVEMENT,
-						"%s: %s was already moved by Mind Control this round — it stays put" % [n, tgt.get_name()], true)
-				continue
-			# Displace away from the marker the target is nearest to (denial), else away from us.
-			var c := solo_controller.unit_centre(tgt)
-			var away := Vector2(c.x - solo_controller.unit_centre(member).x, c.z - solo_controller.unit_centre(member).z)
-			var obj := solo_controller._nearest_uncontrolled_objective(c, null)
-			if obj != SoloController.NO_OBJECTIVE:
-				away = Vector2(c.x - obj.x, c.z - obj.z)
-			var moved := solo_controller.forced_straight_move(tgt, away, float(sp.get("move_in", 6.0)))
-			if moved > 0.0 and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-				_sync_unit_property(tgt, "mind_control_moved_round", round_now)   # MP: a second bearer answered on the other table must see it
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.MOVEMENT,
-					"%s: %s fails the morale test — Shaken, moved %.0f\" in a straight line (away from the marker)" % [n, tgt.get_name(), moved], true)
-
-
-## Piercing Tag ("once per game … place X markers on an enemy within 24\"/LOS; attackers remove
-## markers before rolling to block for +AP(Y)"): the AI tags the TOUGHEST enemy; the next friendly
-## volley against it spends every marker (+AP per marker) — see _solo_spend_piercing_tag.
-## W3-4 (a), EPOCH_67_MARKERS_BURSTS: an entry whose registry params carry `place_roll` (Piercing
-## Spotter, book: "once per activation … roll one die, on a 4+ place a marker") no longer shares
-## the once-per-GAME `piercing_tag_used` latch — it rolls the printed die (the Precision Spotter
-## shape, _solo_try_precision_spot) and gates on a per-activation-ROUND stamp instead.
-func _solo_apply_piercing_tag(unit: GameUnit) -> void:
-	if solo_controller == null or unit == null or not _solo_is_ai_unit(unit):
-		return
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	var round_now: int = opr_army_manager.current_round if opr_army_manager != null else -1
-	for m in members:
-		var member := m as GameUnit
-		if member == null or member.get_alive_count() == 0:
-			continue
-		for e in RulesRegistry.unit_rules_of_primitive(member, "Piercing Tag"):
-			var ed := e as Dictionary
-			var n := str(ed["name"])
-			var sp: Dictionary = ed.get("params", {})
-			var place_roll := int(sp.get("place_roll", 0))
-			if place_roll > 0:
-				if int(member.unit_properties.get("piercing_spot_round", -1)) == round_now:
-					continue
-			elif bool(member.unit_properties.get("piercing_tag_used", false)):
-				continue
-			var tgt := _solo_utility_target(member, "enemy", float(sp.get("range_in", 24.0)), bool(sp.get("needs_los", true)))
-			if tgt == null:
-				continue
-			var markers: int = maxi(int((e as Dictionary).get("rating", 0)), 1)
-			if place_roll > 0:
-				member.unit_properties["piercing_spot_round"] = round_now
-				var faces: Array = await _solo_tray_roll(1, place_roll, _roller_label(member), "attack",
-					"%s: %d+ marks %s" % [n, place_roll, tgt.get_name()])
-				if faces.is_empty() or int(faces[0]) < place_roll:
-					if battle_log != null:
-						_log_rule_event(BattleLog.Category.COMBAT,
-							"%s: %s misses the mark on %s (needed %d+)" % [n, member.get_name(), tgt.get_name(), place_roll], true)
-					continue
-			else:
-				_sync_unit_property(member, "piercing_tag_used", true)   # MP (online co-op): the AI answers each human on that human's machine, so the latch rides the wire
-			# Rules 3.6 (EPOCH_73_V36): Tags stack X tokens or spread one each; Targets put ONE token on each of
-			# up to X units and give a flat +1 (the 3.5 reading scaled with the token count).
-			var v36: bool = AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36
-			var v36_tag: bool = n == "Piercing Tag" and v36
-			var v36_target: bool = n == "Piercing Target" and v36
-			var picks: Array = _solo_utility_targets(member, "enemy", float(sp.get("range_in", 24.0)), bool(sp.get("needs_los", true)), markers) if (v36_tag or v36_target) else []
-			var spread: bool = picks.size() >= 2
-			if not spread:
-				picks = [tgt]
-			for p in picks:
-				var pu := p as GameUnit
-				# MP (online co-op): the AI answers each human on that human's machine, so the pool and its source
-				# ride the wire (_sync_unit_property writes AND broadcasts) - the other table spends from the same pool.
-				_sync_unit_property(pu, "piercing_tag_markers", int(pu.unit_properties.get("piercing_tag_markers", 0)) + (1 if (spread or v36_target) else markers))
-				# D42 (a), EPOCH_67_MARKERS_BURSTS: which name placed the marker, so the spend
-				# half (_solo_spend_piercing_tag) knows whether the pool stands (Piercing
-				# Target, no removal clause) or spends whole (the rest of the family).
-				_sync_unit_property(pu, "piercing_tag_source", n)
-			if v36_target:
-				var names := picks.map(func(p): return (p as GameUnit).get_name())
-				_log_rule_event(BattleLog.Category.COMBAT,
-					"%s: %s places 1 token on each of %s — a friendly attack gets +1 AP" % [n, member.get_name(), ", ".join(names)], true)
-				continue
-			if v36_tag:
-				var placed := "1 token each, spread over %d units" % picks.size() if spread \
-					else "%d token%s, stacked on %s" % [markers, ("" if markers == 1 else "s"), tgt.get_name()]
-				_log_rule_event(BattleLog.Category.COMBAT,
-					"%s: %s places %s — a friendly attack may spend one token for +1 AP" % [n, member.get_name(), placed], true)
-				continue
-			if battle_log != null:
-				_log_rule_event(BattleLog.Category.COMBAT,
-					"%s: %s places %d marker%s on %s — friendly attackers may spend them for +AP" % [
-					n, member.get_name(), markers, ("" if markers == 1 else "s"), tgt.get_name()], true)
 
 
 ## Spend every Piercing-Tag marker on the target for +AP(markers) on THIS volley (the AI spends all
@@ -24400,42 +23681,6 @@ func _solo_spend_piercing_tag(target: GameUnit) -> int:
 	return markers
 
 
-## The unit's "Utility Buff" entries that carry one display name. SHO-22b: every shipped map entry stamps
-## Precision Tag (and its Spotter/Target siblings) with the "Utility Buff" primitive, so the old
-## `unit_rules_of_primitive(member, "Precision Tag")` found nothing — this walks the same list the core
-## builds in `core/nml-core/src/unit.rs::utility_buffs_of`.
-func _solo_utility_buff_entries_named(member: GameUnit, rule_name: String) -> Array:
-	var out: Array = []
-	for e in RulesRegistry.unit_rules_of_primitive(member, "Utility Buff"):
-		var ed := e as Dictionary
-		if str(ed.get("name", "")) == rule_name:
-			out.append(ed)
-	return out
-
-
-## UX-SHO22b-PICK test seam: empty in play. A test assigns a Callable to answer the Precision Tag pick
-## without opening the house card.
-var _solo_ask_precision_tag_pick: Callable = Callable()
-## The Precision Tag pick, split out: AI keeps today's policy; a HUMAN bearer from EPOCH_73_V36 picks
-## target and stack-vs-spread itself; below 73 the single auto target stays.
-func _solo_precision_tag_choice(member: GameUnit, legal: Array, markers: int) -> Dictionary:
-	if legal.is_empty():
-		return {}
-	var auto: Dictionary = {"target": legal[0], "spread": legal.size() >= 2}
-	if _solo_is_ai_unit(member) or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return auto
-	var picked: Dictionary
-	if _solo_ask_precision_tag_pick.is_valid():
-		picked = await _solo_ask_precision_tag_pick.call(member, legal, markers)
-	elif ProjectSettings.get_setting("niemandsland/harness_mode", false):
-		return auto   # a headless harness has no clicker — the safe default is today's pick
-	else:
-		picked = await _solo_precision_tag_pick_dialog(member, legal, markers)
-	if picked.is_empty() or not (picked.get("target") is GameUnit):
-		return auto
-	return {"target": picked["target"], "spread": bool(picked.get("spread", false)) and legal.size() >= 2}
-
-
 ## The house card: one line per legal enemy, then — when a spread is legal — stack vs spread.
 func _solo_precision_tag_pick_dialog(member: GameUnit, legal: Array, markers: int) -> Dictionary:
 	var card := PromptCard.new("Precision Tag",
@@ -24457,193 +23702,6 @@ func _solo_precision_tag_pick_dialog(member: GameUnit, legal: Array, markers: in
 				markers, picked.get_name(), markers], "Spread 1 each", "Stack on %s" % picked.get_name())
 	return {"target": picked, "spread": spread}
 
-
-## Precision Tag (PRECISION_TEXT_2026-09-15 §4 — "Once per game, during this model's activation, pick one
-## enemy unit within 24\" and in line of sight of it, and place X markers on it. When attacking, friendly
-## units may remove markers from their target before rolling to hit to get +Y to hit rolls, where Y is the
-## number of removed markers."): the bearer tags the TOUGHEST enemy (the _solo_apply_piercing_tag shape);
-## the next friendly volley spends every marker for +1 to hit each.
-## SHO-22b: reads the shipped "Utility Buff" entries (`_solo_utility_buff_entries_named`) and runs for both
-## sides — the core's `tray_precision_markers` places it at every epoch, so this is a table bug fix with NO
-## epoch gate. Rules 3.6 (EPOCH_73_V36) mirror SHO-22: X tokens stacked on one unit, or one token on each
-## of up to X units.
-func _solo_apply_precision_tag(unit: GameUnit) -> void:
-	if opr_army_manager == null or unit == null:
-		return
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	for m in members:
-		var member := m as GameUnit
-		if member == null or member.get_alive_count() == 0:
-			continue
-		if bool(member.unit_properties.get("precision_tag_used", false)):
-			continue
-		for e in _solo_utility_buff_entries_named(member, "Precision Tag"):
-			var ed := e as Dictionary
-			if bool(member.unit_properties.get("precision_tag_used", false)):
-				break
-			var sp: Dictionary = ed.get("params", {})
-			var range_in := float(sp.get("range_in", 24.0))
-			var needs_los := bool(sp.get("needs_los", true))
-			var tgt := _solo_utility_target(member, "enemy", range_in, needs_los)
-			if tgt == null:
-				continue
-			_sync_unit_property(member, "precision_tag_used", true)   # MP (online co-op): the AI answers each human on that human's machine, so the latch rides the wire
-			var rating: int = int(ed.get("rating", 0))
-			var markers: int = maxi(rating if rating > 0 else int(sp.get("markers", 1)), 1)
-			var v36_tag: bool = AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36
-			var legal: Array = _solo_utility_targets(member, "enemy", range_in, needs_los, markers) if v36_tag else []
-			if legal.is_empty():
-				legal = [tgt]
-			var choice: Dictionary = await _solo_precision_tag_choice(member, legal, markers)
-			var chosen: GameUnit = choice.get("target", tgt) as GameUnit
-			var spread: bool = bool(choice.get("spread", false))
-			var picks: Array = [chosen]
-			if spread:
-				for lp in legal:
-					if picks.size() >= markers:
-						break
-					if lp != chosen:
-						picks.append(lp)
-			var per: int = 1 if spread else markers
-			for p in picks:
-				var pu := p as GameUnit
-				# NML-927: the count rides the wire. The seam writes AND broadcasts, but only when the value
-				# CHANGES - pre-writing the key here made it see "unchanged" and the other table never heard.
-				_sync_unit_property(pu, "tag_markers", int(pu.unit_properties.get("tag_markers", 0)) + per)
-			if v36_tag:
-				var placed := "1 token each, spread over %d units" % picks.size() if spread \
-					else "%d token%s, stacked on %s" % [markers, ("" if markers == 1 else "s"), chosen.get_name()]
-				if battle_log != null:
-					_log_rule_event(BattleLog.Category.COMBAT,
-						"Precision Tag: %s places %s — a friendly attack may spend one token for +1 to hit" % [
-						member.get_name(), placed], true)
-				_solo_rule_float(chosen, "Tagged +%d!" % per)
-				continue
-			if battle_log != null:
-				_log_rule_event(BattleLog.Category.COMBAT,
-					"Precision Tag: %s places %d marker%s on %s — friendly attackers may remove markers for +1 to hit each" % [
-					member.get_name(), markers, ("" if markers == 1 else "s"), chosen.get_name()], true)
-			_solo_rule_float(chosen, "Tagged +%d!" % markers)
-
-
-## Precision Target (PRECISION_TEXT_2026-09-15 §5 — "Once per game, during this model's activation, pick one
-## enemy unit within 18\" and in line of sight of it, and place X markers on it. Friendly units get +X to hit
-## rolls when attacking it."): the bonus rides ONE PERSISTENT attackers-side mod record on the target —
-## every friendly volley AND strike folds it (_solo_spell_hit_mod_vs, both legs), nothing is ever spent
-## (the text has no removal clause). duration "game": _solo_consume_once_mods spends "once" records only,
-## and the round-end expiry keeps "game" rows too.
-func _solo_apply_precision_target(unit: GameUnit) -> void:
-	if solo_controller == null or unit == null or not _solo_is_ai_unit(unit):
-		return
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	for m in members:
-		var member := m as GameUnit
-		if member == null or member.get_alive_count() == 0:
-			continue
-		if bool(member.unit_properties.get("precision_target_used", false)):
-			continue
-		for e in _solo_utility_buff_entries_named(member, "Precision Target"):
-			var ed := e as Dictionary
-			if bool(member.unit_properties.get("precision_target_used", false)):
-				break
-			var sp: Dictionary = ed.get("params", {})
-			var tgt := _solo_utility_target(member, "enemy", float(sp.get("range_in", 18.0)), bool(sp.get("needs_los", true)))
-			if tgt == null:
-				continue
-			_sync_unit_property(member, "precision_target_used", true)   # MP (online co-op): the AI answers each human on that human's machine, so the latch rides the wire
-			var markers: int = maxi(int(ed.get("rating", 0)), 1)
-			# Rules 3.6 (EPOCH_73_V36): Targets put ONE token on each of up to X units and give a flat +1
-			# (the 3.5 reading stacked all markers on one pick); below 73 the old stack stays byte-exact.
-			var v36: bool = AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36
-			var picks: Array = _solo_utility_targets(member, "enemy", float(sp.get("range_in", 18.0)),
-				bool(sp.get("needs_los", true)), markers) if v36 else [tgt]
-			if picks.is_empty():
-				picks = [tgt]
-			for p in picks:
-				var pu := p as GameUnit
-				_solo_record_spell_mod(pu, "Precision Target", {
-					"modifier": {"hit_mod": 1 if v36 else markers},
-					"beneficiary": "attackers",
-					"duration": "game"})
-				_solo_rule_float(pu, "Targeted +%d!" % (1 if v36 else markers))
-			if v36:
-				var names := picks.map(func(p): return (p as GameUnit).get_name())
-				_log_rule_event(BattleLog.Category.COMBAT,
-					"Precision Target: %s places 1 token on each of %s — a friendly attack gets +1 to hit" % [member.get_name(), ", ".join(names)], true)
-
-
-## Coverage wave — Crossing Attack(X) ("once per activation, when this model moves through enemy
-## units, pick one of them and roll X dice; each 6+ = one wound"): the Strafing trigger seam —
-## trails vs enemy bases, nearest crossed enemy, direct wounds (no hit roll, no save; Regeneration
-## applies — no ignore clause in the text).
-## D20 (a): "this model" is a MODEL rule (GF p.4) — each bearer (host, then each attached hero)
-## rolls off ITS OWN trails only, X dice PER crossing model, and a joined hero's own entry fires
-## too (the shared per-activation early-return dropped; each bearer's own registry loop still
-## fires once per bearer via the "once per activation" per-bearer read below).
-func _solo_apply_crossing_attack(unit: GameUnit) -> void:
-	if unit == null or solo_controller == null or not _solo_is_ai_unit(unit) \
-			or solo_controller.last_move_paths.is_empty():
-		return
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	for m in members:
-		var member := m as GameUnit
-		if member == null or member.get_alive_count() == 0:
-			continue
-		var own_models: Array = member.get_alive_models()
-		var own_trails: Array = []
-		for mp in solo_controller.last_move_paths:
-			var md := mp as Dictionary
-			if own_models.has(md.get("model")):
-				own_trails.append(md.get("path", []))
-		if own_trails.is_empty():
-			continue
-		for e in RulesRegistry.unit_rules_of_primitive(member, "Crossing Attack"):
-			var ed := e as Dictionary
-			var n := str(ed["name"])
-			var dice_per_model: int = maxi(int(ed.get("rating", 0)), 1)
-			var wound_target := int((ed.get("params", {}) as Dictionary).get("wound_target", 6))
-			var crossed: Array = []
-			for eo in opr_army_manager.get_game_units_for_player(solo_controller.enemy_slot_of(member)):
-				var eu := eo as GameUnit
-				if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu):
-					continue
-				if eu.has_method("is_attached") and eu.is_attached():
-					continue
-				if SoloController.trails_cross_unit_bases(own_trails, eu.models):
-					crossed.append(eu)
-			if crossed.is_empty():
-				continue
-			crossed.sort_custom(func(a, b) -> bool:
-				return MoveIntent.distance_inches(solo_controller.unit_centre(unit), solo_controller.unit_centre(a)) \
-					< MoveIntent.distance_inches(solo_controller.unit_centre(unit), solo_controller.unit_centre(b)))
-			var target := crossed[0] as GameUnit
-			var crossing_models := 0
-			for trail in own_trails:
-				if SoloController.trails_cross_unit_bases([trail], target.models):
-					crossing_models += 1
-			crossing_models = maxi(crossing_models, 1)
-			var dice := dice_per_model * crossing_models
-			var faces: Array = await _solo_tray_roll(dice, wound_target, "AI (%s)" % member.get_name())
-			var wounds := 0
-			for f in faces:
-				if int(f) >= wound_target:
-					wounds += 1
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.COMBAT,
-					"%s: %d model%s of %s cross %s — %d of %d dice wound (no save)" % [
-					n, crossing_models, ("" if crossing_models == 1 else "s"),
-					member.get_name(), target.get_name(), wounds, dice], true)
-			if wounds > 0:
-				await _solo_land_wounds(target, wounds, 0)
-
-
-# === Coverage wave: the Growth-Marker family (Defensive Frenzy / Piercing Growth / Precision Growth) ===
 
 ## Marker count for one growth rule (state: unit_properties["growth_<rule>"], capped by the rule).
 func _solo_growth_markers(unit: GameUnit, rule_name: String) -> int:
@@ -24787,112 +23845,6 @@ func _solo_growth_incoming_ap(defender: GameUnit) -> Dictionary:
 	return best
 
 
-## Coverage wave — Storm Attack family (chaos "Storm of X": "Once per game, when this model is
-## activated, before attacking, roll 3 dice. For each 2+ one enemy unit within 12\" takes 3 hits
-## with <facet>."): generic resolver, facet-parameterised (surge = extra hit on 6 per hit die,
-## shred / bane ride the save batch, ap1 = AP(1)). Once per game per bearer; AI-side automation
-## (human bearers keep their manual workflow, like Mend/Breath).
-func _solo_apply_storm_attack(unit: GameUnit) -> void:
-	if unit == null or opr_army_manager == null:
-		return
-	var ai_side := _solo_is_ai_unit(unit)
-	if ai_side and solo_controller == null:
-		return   # the AI path needs its controller; a human bearer does not (step 2.7c)
-	var bearers: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		bearers = bearers + unit.get_attached_heroes()
-	for b in bearers:
-		var bu := b as GameUnit
-		if bu == null or bu.get_alive_count() == 0:
-			continue
-		for e in RulesRegistry.unit_rules_of_primitive(bu, "Storm Attack"):
-			var ed := e as Dictionary
-			var n := str(ed["name"])
-			var flag := "storm_used_%s" % n.to_snake_case()
-			if bool(bu.unit_properties.get(flag, false)):
-				continue
-			var sp: Dictionary = ed.get("params", {})
-			var range_in := float(sp.get("range_in", 12.0))
-			# Step 2.7c: the AI keeps its hardcoded enemy-slot loop byte-identical; a human bearer
-			# picks among the units whose owner is NOT its own (solo: the AI seat; hotseat: the other
-			# human) — the same procedure the Breath Attack door uses.
-			var candidates: Array = []
-			if ai_side:
-				candidates = opr_army_manager.get_game_units_for_player(solo_controller.enemy_slot_of(bu))
-			else:
-				var bearer_slot := unit_owner_slot(bu.unit_properties)
-				for u in opr_army_manager.get_all_game_units():
-					if u != null and unit_owner_slot(u.unit_properties) != bearer_slot:
-						candidates.append(u)
-			# Fire only when at least one enemy is in reach (don't waste the once-per-game).
-			var targets_in_reach: Array = []
-			for h in candidates:
-				var hu := h as GameUnit
-				if hu == null or _solo_combined_alive(hu) <= 0 or SoloController.unit_in_reserve(hu):
-					continue
-				if hu.has_method("is_attached") and hu.is_attached():
-					continue
-				if _solo_nearest_model_gap_in(unit, hu, INF) <= range_in:
-					targets_in_reach.append(hu)
-			if targets_in_reach.is_empty():
-				continue
-			_sync_unit_property(bu, flag, true)   # MP (online co-op): the AI answers each human on that human's machine, so the latch rides the wire
-			var dice := int(sp.get("dice", 3))
-			var trigger := int(sp.get("trigger_target", 2))
-			# The trigger dice: the AI keeps its own tray call byte-identical; a human rolls on its OWN tray.
-			var faces: Array
-			if ai_side:
-				faces = await _solo_tray_roll(dice, trigger, "AI (%s)" % bu.get_name())
-			else:
-				faces = await _owner_roll(bu, dice, trigger, "storm", "Storm Attack")
-			var successes := 0
-			for f in faces:
-				if int(f) >= trigger:
-					successes += 1
-			if battle_log != null:
-				_log_rule_event(BattleLog.Category.COMBAT, "%s: %s unleashes the storm — %d of %d dice hit (once per game)" % [
-					n, bu.get_name(), successes, dice], ai_side)
-			var facet := str(sp.get("facet", "ap1"))
-			var profile := {"name": n, "attacks": int(sp.get("hits", 3)),
-				"ap": (1 if facet == "ap1" else 0), "shred": facet == "shred",
-				"bane": facet == "bane", "rules": []}
-			for _i in range(successes):
-				# Best target per success (repeatable — the text allows stacking the same unit).
-				targets_in_reach.sort_custom(func(a, b) -> bool:
-					return _solo_combined_alive(a as GameUnit) > _solo_combined_alive(b as GameUnit))
-				var tgt := targets_in_reach[0] as GameUnit
-				var hits := int(sp.get("hits", 3))
-				if facet == "surge":
-					var s_faces: Array
-					if ai_side:
-						s_faces = await _solo_tray_roll(hits, 6, "AI (%s)" % bu.get_name())
-					else:
-						s_faces = await _owner_roll(bu, hits, 6, "storm", "Storm Attack")
-					for sf in s_faces:
-						if int(sf) == 6:
-							hits += 1
-				# Direct save batch (the spell path's own route): the burst's facet
-				# rides Bane/Shred/AP through the batch — _solo_resolve_saves derives
-				# Bane from the striker's rules only, which never sees the facet.
-				var alive_before: int = _solo_combined_alive(tgt)
-				var wounds_before: int = _solo_unit_wounds_now(tgt)
-				var w: int = await _solo_save_batch(bu, tgt, n, hits,
-					_solo_defense_vs(tgt), int(profile.get("ap", 0)), profile,
-					not _solo_is_ai_unit(tgt), facet == "bane", true, false)
-				# Bane wounds bypass Regeneration (`_solo_ignores_regen`'s own
-				# ladder); everything else lands regenerable.
-				if facet == "bane":
-					await _solo_land_wounds(tgt, 0, w)
-				else:
-					await _solo_land_wounds(tgt, w, 0)
-				# Post-shooting morale, the Breath Attack twin's tail (main.gd:5423).
-				await _solo_shooting_morale(tgt, alive_before, _roller_label(tgt), wounds_before, n)
-				if _solo_combined_alive(tgt) <= 0:
-					targets_in_reach.erase(tgt)
-					if targets_in_reach.is_empty():
-						break
-
-
 ## Surprise Attack burst (army-book; audit D 2026-09-08 — the table arm of #810's core read).
 ## Official text: "Counts as having Infiltrate. The first time this unit is activated, pick one
 ## enemy unit within 6\" in line of sight, and roll X dice. For each 2+ it takes one hit with
@@ -24965,57 +23917,6 @@ func _solo_apply_surprise_attack(unit: GameUnit) -> void:
 			_solo_defense_vs(tgt), ap, profile, not _solo_is_ai_unit(tgt), false, true, false)
 		await _solo_land_wounds(tgt, w, 0)
 		await _solo_shooting_morale(tgt, alive_before, _roller_label(tgt), wounds_before, "Surprise Attack")
-
-
-## Teleport / Ethereal (design #816, PR 1 — table side): the BEFORE-ATTACK reposition beat, run
-## after the move/charge resolves and before shooting/melee, in the same once-per-activation
-## before-attacking slot the Storm Attack beat uses. AI side only (the human keeps the manual
-## drag). The band penalty is keyed to the activation that took the placement: a take stamps
-## `teleport_activation` with the live activation serial, and the band pass prices the -6"/-6"
-## only while that stamp still equals the serial — pure reads, so previews and the move agree.
-## The once-per-activation latch keeps its old activation-start clear here, so the next
-## activation may place again; below epoch 73 the band pass ignores the stamp and the penalty
-## stays permanently folded. Asks the
-## controller's EV-margin policy, and on a take: writes the record the act recorder folds
-## (used-flag + landing centroid), glides the RIGID formation to the new centroid (house rule:
-## nothing teleports-invisibly), and logs ONE line naming rule, band cap and landing centroid.
-func _solo_apply_teleport(unit: GameUnit, report: Dictionary) -> void:
-	if unit == null or solo_controller == null or not _solo_is_ai_unit(unit) or unit.is_destroyed():
-		return
-	unit.unit_properties.erase("teleport_used_this_activation")
-	if int(report.get("action", AiDecision.Action.HOLD)) == AiDecision.Action.HOLD \
-			and SoloController.teleport_rule_name(unit) == "Teleport":
-		return
-	if int(report.get("action", AiDecision.Action.HOLD)) == AiDecision.Action.CHARGE: return   # one-core-melee M1: a charging AI declines it (the core charges from the route starts)
-	var rush: bool = int(report.get("action", 0)) == AiDecision.Action.RUSH
-	var dec: Dictionary = solo_controller.teleport_decision(unit, rush)
-	var rule := str(dec.get("rule", ""))
-	if not bool(dec.get("used", false)):
-		if not rule.is_empty() and battle_log != null:
-			_log_rule_event(BattleLog.Category.GENERAL,
-				"%s: %s keeps its position — %s" % [unit.get_name(), rule, str(dec.get("why", ""))], true)
-		return
-	var to: Vector2 = dec.get("to", Vector2.ZERO)
-	var cap_in := SoloController.teleport_cap_in(rule, rush)
-	_solo_stamp_teleport(unit, to)
-	var models: Array = solo_controller._moving_models(unit)
-	var centre: Vector3 = solo_controller.unit_centre(unit)
-	var delta: Vector3 = Vector3(to.x, 0.0, to.y) - Vector3(centre.x, 0.0, centre.z)
-	var paths: Array = []
-	for m in models:
-		var mi := m as ModelInstance
-		if mi == null or mi.node == null or not is_instance_valid(mi.node):
-			continue
-		var start: Vector3 = mi.node.global_position
-		mi.node.global_position = start + delta
-		paths.append({"model": mi, "path": [start, start + delta],
-			"radius_m": SoloController.model_base_radius_m(mi)})
-	solo_controller._broadcast_positions(unit)
-	await _solo_animate_move(paths, false)   # the glide IS the teleport's visible house-rule form
-	if battle_log != null:
-		_log_rule_event(BattleLog.Category.GENERAL,
-			"%s: %s repositions within %d\" — landing centroid (%.2f, %.2f) m" % [
-				unit.get_name(), rule, int(cap_in), to.x, to.y], true)
 
 
 ## Shared table writer for Teleport / Ethereal stamps, used by `_solo_apply_teleport` and `CoreActivation._land_teleport`.

@@ -11510,37 +11510,6 @@ func _broadcast_positions(unit: GameUnit) -> void:
 		network_manager.broadcast_move_batch(batch)
 
 
-## Coverage wave — a forced STRAIGHT shift of every model by up to `dist_in` along `dir` (table-
-## plane, clamped to the table edge; Mind Control's "move it up to 6\" in a straight line").
-## Returns the applied inches. No terrain legality (the rule moves THROUGH the open — dangerous
-## terrain adjudication stays with the table owner); positions broadcast like every AI move.
-func forced_straight_move(unit: GameUnit, dir: Vector2, dist_in: float) -> float:
-	var models := _moving_models(unit)
-	if models.is_empty() or dir.length() < 0.001 or dist_in <= 0.0:
-		return 0.0
-	var d := dir.normalized()
-	var step_m: float = dist_in * INCHES_TO_METERS
-	var positions := _positions_of(models)
-	var planned: Array = []
-	for p in positions:
-		var v := p as Vector3
-		planned.append(Vector3(v.x + d.x * step_m, v.y, v.z + d.y * step_m))
-	# Clamp the SHARED step so the whole unit stays on the table (the _axis_scale edge logic).
-	var half := _table_half_extents()
-	var scale := 1.0
-	for i in range(models.size()):
-		var v := positions[i] as Vector3
-		scale = minf(scale, _axis_scale(v.x, d.x * step_m, half.x))
-		scale = minf(scale, _axis_scale(v.z, d.y * step_m, half.y))
-	for i in range(planned.size()):
-		var v0 := positions[i] as Vector3
-		planned[i] = Vector3(v0.x + d.x * step_m * scale, v0.y, v0.z + d.y * step_m * scale)
-	_apply_model_positions(models, planned)
-	_broadcast_positions(unit)
-	face_nearest_enemy(unit)
-	return dist_in
-
-
 ## Coverage wave — Second Wind (Inquisitorial Agent / Martial Prowess): once per game a full-
 ## carrier unit may activate a SECOND time in a round (fatigue cleared); army cap = one third of
 ## the carriers (rounded up) per round. Candidate = the not-yet-used carrier with the best

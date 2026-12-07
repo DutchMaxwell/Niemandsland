@@ -81,21 +81,16 @@ func _wounded_ally(pid: int, unit_name: String, at: Vector3) -> GameUnit:
 	return u
 
 
-func test_a_human_mend_bearer_heals_a_wounded_tough_ally(timeout := 120000) -> void:
+func test_a_human_mend_bearer_heals_a_wounded_tough_ally_by_hand(timeout := 120000) -> void:
 	var healer := _register(1, "Healer", Vector3(-0.3, 0.0, 0.0), ["Mend"], "battle_brothers")
 	var ally := _wounded_ally(1, "ToughAlly", Vector3(-0.25, 0.0, 0.0))
 	_register(2, "Raiders", Vector3(0.3, 0.0, 0.3))
 	_hotseat_automatic()
 	await _activate(healer)
-	var m := ally.models[0] as ModelInstance
-	assert_int(m.wounds_current) \
-		.override_failure_message("step 2.7a — the human Mend bearer did not heal the wounded Tough ally") \
-		.is_greater(1)
-	assert_int(_lines_with("Mend:")) \
-		.override_failure_message("step 2.7a — no Mend result line was logged for the human bearer") \
-		.is_equal(1)
-	await E2EBoot.settle(get_tree())
-
+	# one-core-beats DOOR-2b (OD-B1): this activation reaches the door without a core End, so no table beat runs; one line names
+	# the beat for the players (the core-resolved hotseat beat: core_human_beats_door_test).
+	assert_int(_lines_with("Mend:")).override_failure_message("a table beat ran at the door").is_equal(0)
+	assert_int(_lines_with("resolve ")).override_failure_message("no resolve-by-hand line").is_equal(1)
 
 func test_mend_does_not_fire_on_a_manual_table(timeout := 120000) -> void:
 	var healer := _register(1, "Healer", Vector3(-0.3, 0.0, 0.0), ["Mend"], "battle_brothers")

@@ -815,7 +815,9 @@ func test_the_journal_puts_back_every_units_spell_records() -> void:
 	CoreActivation.tripwire_hits = 0
 	assert_bool(CoreActivation.open_session(_main, boss)).is_true()
 	_main.solo_spend_speed_feat(boss)
-	_main._solo_apply_utility_buffs(boss)
+	# The buff's record on the friend, landed the way the core's delta lands it (the table's Utility Buff beat is gone).
+	var sp: Dictionary = (RulesRegistry.unit_rules_of_primitive(boss, "Utility Buff")[0] as Dictionary).get("params", {})
+	CoreActivation._land_beat_buffs(_main, boyz, {"beat_buffs_left": [sp.merged({"name": "Piercing Assault Buff"})]})
 	assert_bool(boss.unit_properties.has("spell_move_mod") and boyz_rules.has("Piercing Assault (spell)")) \
 		.override_failure_message("fixture: %s / %s" % [boss.unit_properties, boyz_rules]).is_true()
 	boss.unit_properties["display_suffix"] = " (2)"

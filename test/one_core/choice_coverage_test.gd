@@ -27,9 +27,20 @@ const SHAPES := {
 	"wound_alloc:*:*:*": {"scenario": "volley_alloc", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:surprise": {"scenario": "surprise_alloc", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:cast:*": {"scenario": "cast_alloc", "seats": ["solo", "hotseat", "online"]},
+	"wound_alloc:effect:*:0": {"scenario": "effect_alloc", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:breath": {"scenario": "breath_alloc", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:crossing": {"scenario": "crossing_alloc", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:storm:*": {"scenario": "storm_alloc", "seats": ["solo", "hotseat", "online"]},
+	"wound_alloc:*:*:melee:impact": {"scenario": "melee_alloc_impact", "seats": ["solo", "hotseat", "online"]},
+	"wound_alloc:*:*:melee:counter": {"scenario": "melee_alloc_counter", "seats": ["solo", "hotseat", "online"]},
+	"wound_alloc:*:*:melee:strike": {"scenario": "melee_alloc_strike", "seats": ["solo", "hotseat", "online"]},
+	"wound_alloc:*:*:melee:back": {"scenario": "melee_alloc_back", "seats": ["solo", "hotseat", "online"]},
+	"wound_alloc:*:*:melee:retaliate": {"scenario": "melee_alloc_retaliate", "seats": ["solo", "hotseat", "online"]},
+	"wound_alloc:*:*:melee:deathstrike": {"scenario": "melee_alloc_deathstrike", "seats": ["solo", "hotseat", "online"]},
+	"wound_alloc:*:*:melee:selfdestruct": {"scenario": "melee_alloc_selfdestruct", "seats": ["solo", "hotseat", "online"]},
+	"takedown_model:*:*": {"scenario": "takedown", "seats": ["solo", "hotseat", "online"]},
+	"takedown_model:*:*:melee": {"scenario": "takedown_melee", "seats": ["solo", "hotseat", "online"]},
+	"post_melee:*": {"scenario": "post_melee", "seats": ["solo", "hotseat", "online"]},
 	"interference:*:*:*": {"scenario": "interference", "seats": ["solo", "hotseat", "online"]},
 	"spot_markers:*:*": {"scenario": "spot_markers", "seats": ["solo", "hotseat", "online"]},
 	"strike_back:*:*": {"scenario": "strike_back", "seats": ["solo", "hotseat", "online"]},
@@ -44,9 +55,6 @@ const SHAPES := {
 ## Choices the core can ask that no game seam asks a human owner today: the core's automatic pick decides them. Each row names why
 ## and where it belongs; the row is deleted when the choice is wired (test (4) goes red until it is).
 const KNOWN_GAPS := {
-	"takedown_model:*:*": {"scenario": "takedown",
-		"why": "OFF by default (NML_ONE_CORE_CHOICE_TAKEDOWN_MODEL): a human Takedown shooter's model pick at the shooting door is "
-			+ "the core's automatic pick; the owner prompt exists (_solo_choice_local) but is never reached"},
 }
 
 ## Ids the core builds that are not choices (options of a choice, roster keys, row keys).
@@ -233,6 +241,10 @@ func _probe(scenario: String) -> Dictionary:
 				"targets": [mark.unit_id]}]
 			return {"ids": CoreActivation.pending_choices(_main, mystic, t),
 				"want": "wound_alloc:%s:%s:cast:0" % [mystic.unit_id, mark.unit_id]}
+		"effect_alloc":
+			var victim := _unit(1, "Victim", 6.0)
+			return {"ids": CoreActivation.pending_choices(_main, victim, [{"t": "begin"}, {"t": "effect"}]),
+				"want": "wound_alloc:effect:%s:0" % victim.unit_id}
 		"interference":
 			var seer := _unit(2, "Seer", 0.0, {"rules": ["Caster(2)"]})
 			var warden := _unit(1, "Warden", 12.0, {"rules": ["Caster(2)"]})
@@ -275,6 +287,33 @@ func _probe(scenario: String) -> Dictionary:
 			var foe := _unit(2, "Foe", 12.0)
 			return {"ids": CoreActivation.pending_choices(_main, sniper, _shoot(foe)),
 				"want": "takedown_model:%s:%s" % [sniper.unit_id, foe.unit_id]}
+		"takedown_melee":
+			var duelist := _unit(1, "Duelist", 0.0, {}, {"name": "Duel Blade", "range_in": 0, "attacks": 1, "count": 1,
+				"rules": ["Takedown"]})
+			var foe := _unit(2, "Foe", 6.0)
+			var t := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": foe.unit_id}]
+			return {"ids": CoreActivation.pending_choices(_main, duelist, t),
+				"want": "takedown_model:%s:%s:melee" % [duelist.unit_id, foe.unit_id]}
+		"melee_alloc_impact", "melee_alloc_strike", "melee_alloc_selfdestruct":
+			var charger := _unit(2, "Charger", 0.0)
+			var holder := _unit(1, "Holder", 6.0)
+			var phase := scenario.trim_prefix("melee_alloc_")
+			var t := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": holder.unit_id}]
+			return {"ids": CoreActivation.pending_choices(_main, charger, t),
+				"want": "wound_alloc:%s:%s:melee:%s" % [charger.unit_id, holder.unit_id, phase]}
+		"melee_alloc_counter", "melee_alloc_back", "melee_alloc_retaliate", "melee_alloc_deathstrike":
+			var charger := _unit(1, "Charger", 0.0)
+			var holder := _unit(2, "Holder", 6.0)
+			var phase := scenario.trim_prefix("melee_alloc_")
+			var t := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": holder.unit_id}]
+			return {"ids": CoreActivation.pending_choices(_main, charger, t),
+				"want": "wound_alloc:%s:%s:melee:%s" % [holder.unit_id, charger.unit_id, phase]}
+		"post_melee":
+			var charger := _unit(1, "Charger", 0.0)
+			var holder := _unit(2, "Holder", 6.0)
+			var t := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": holder.unit_id}]
+			return {"ids": CoreActivation.pending_choices(_main, charger, t),
+				"want": "post_melee:%s" % charger.unit_id}
 		"reanimation":
 			var bots := _unit(1, "Bots", 0.0, {"faction_folder": "robot_legions", "rules": ["Reanimation"]})
 			return {"ids": CoreActivation.pending_choices(_main, bots, [{"t": "begin"}, {"t": "start"}]),
