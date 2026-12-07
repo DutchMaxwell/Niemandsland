@@ -41,8 +41,6 @@ const BLOCKERS: Array[Dictionary] = [
 		"header": "func _solo_activate_one_ai_body(", "needles": ["else:\n\t\tawait _solo_apply_mend(unit)\n\t\tawait _solo_apply_breath_attack(unit)"]},
 	{"name": "hotseat Automatic is ON by default and NML_ONE_CORE_HOTSEAT=0 is the way back", "retire": "P4.D-43c / H-31", "file": ACTIVATION,
 		"header": "static func hotseat_enabled() -> bool:", "needles": ["_hotseat_env = 0 if (raw == \"0\" or raw == \"off\") else 1"]},
-	{"name": "the AI door takes a Rush only for a move-through bearer or a caster", "retire": "P4.D-41 / H-23", "file": ACTIVATION,
-		"header": "static func takes_action(", "needles": ["kind == AiDecision.Action.RUSH and (casting or moves_through(unit))"]},
 	# The cast series (OpenSpec change one-core-cast): each needle is the BEHAVIOUR its step removes (a call, a default),
 	# never a string that outlives the step, so a row cannot stay green on a leftover.
 	{"name": "the AI cast slot falls back to the table (casts the door does not take)", "retire": "one-core-cast D4", "file": MAIN,
@@ -625,6 +623,30 @@ func test_the_table_decides_no_spell_record_expiry_at_round_change() -> void:
 	assert_str(both_ai_body).not_contains("_solo_expire_spell_tokens(")
 
 
+## One-core-beats 3.5a: the AI door takes every Hold, Advance, and Rush (no move-through or casting gate on Rush), and
+## casting activations with pre-attack beat bearers are no longer excluded (`cast_chain_clear` / `beat_primitive` gone).
+func test_the_ai_door_takes_every_rush_and_beat_bearing_casters() -> void:
+	var src := _source(ACTIVATION)
+	var body := _span(src, "static func takes_action(")
+	assert_str(body).override_failure_message("takes_action not found").is_not_empty()
+	assert_bool(body.contains("moves_through(") or body.contains("casting or")).override_failure_message(
+		"takes_action still gates Rush on move-through or casting").is_false()
+	assert_bool(body.contains("AiDecision.Action.RUSH")).override_failure_message(
+		"takes_action does not list RUSH").is_true()
+	var plain := GameUnit.new()
+	assert_bool(CoreActivation.takes_action(plain, AiDecision.Action.RUSH)).override_failure_message(
+		"plain Rush must be taken by takes_action").is_true()
+	assert_bool(CoreActivation.takes_action(plain, AiDecision.Action.CHARGE)).override_failure_message(
+		"Charge uses the charge door, not takes_action").is_false()
+	assert_str(_span(src, "static func cast_chain_clear(")).override_failure_message(
+		"cast_chain_clear is still in core_activation.gd").is_empty()
+	assert_bool(src.contains("CAST_BEAT_PRIMITIVES") or src.contains("beat_primitive")).override_failure_message(
+		"CAST_BEAT_PRIMITIVES / beat_primitive still in core_activation.gd").is_false()
+	for b in BLOCKERS:
+		assert_str(String(b["name"])).override_failure_message("retired Rush blocker row still in BLOCKERS").is_not_equal(
+			"the AI door takes a Rush only for a move-through bearer or a caster")
+
+
 ## one-core-move MV-10 / MV-12 / MV-13 (flipped row (c)): the GDScript search (`AiPlanner.plan_with_rollout`,
 ## `BattleSim.resolve` and friends), the GDScript leaf evaluator (`ai_mission_eval.gd`), and the research arms
 ## (`ai_clone.gd`, `policy_order.gd`, `move_research`) are gone; `_planner_pick_unit` runs only the core seam.
@@ -663,6 +685,19 @@ func test_the_gdscript_search_leaf_evaluator_and_research_arms_are_gone() -> voi
 		.override_failure_message("SoloGrade.preset_for still carries core_up").is_false()
 	for b in BLOCKERS:
 		assert_str(String(b["retire"])).is_not_equal("one-core-move MV-12")
+
+
+## one-core-deploy 3.2: a unit the table creates mid-game (Reinforcement's copy, Spawn, Split) lands on the rules core's
+## spots (`_core_arrival_spots` -> `NmlCore.arrive_one`). RED: call the table's lattice search
+## (`reinforcement_spots(` / `_solo_rule_unit_spots(`) from either placement again.
+func test_no_table_code_searches_a_created_units_spot() -> void:
+	var mn := _source("res://scripts/main.gd")
+	var pick := _span(mn, "func _reinforcement_pick_spots(")
+	var create := _span(mn, "func _solo_create_rule_unit(")
+	assert_bool(pick.contains("reinforcement_spots(")).override_failure_message("Reinforcement searches itself").is_false()
+	assert_bool(create.contains("_solo_rule_unit_spots(")).override_failure_message("Spawn/Split searches itself").is_false()
+	assert_bool(pick.contains("_core_arrival_spots(") and create.contains("_core_arrival_spots(")).is_true()
+	assert_bool(_span(mn, "func _core_arrival_spots(").contains(".call(\"arrive_one\"")).is_true()
 
 
 ## one-core-deploy 2.3: the mission reserve rules are the core's. The arrival die, the reserves a side loses with

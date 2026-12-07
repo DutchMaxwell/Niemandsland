@@ -322,17 +322,27 @@ func test_a_utility_spell_is_taken_by_the_door(timeout := 600000) -> void:
 	assert_int(CoreActivation.cast_probe_refusals).override_failure_message("a probe refused: %s" % str(CoreActivation.cast_probe_reasons)).is_equal(0)
 
 
-## CC-13a: a spell the core cannot take is refused by the probe BEFORE any die, and the table then does what it always did: it
-## pays the Dangerous test the body had left to the core, then resolves the cast (never cast -> Dangerous, c19_cast_dangerous_order).
-func test_a_refused_probe_leaves_the_table_its_old_order() -> void:
+## one-core-cast DOOR (OD-C1, AI half): a planned spell the core refuses before any die (its book lacks it) is HELD, never cast on
+## the table: the Dangerous test the table pays still comes first, no cast die is thrown, one line names the core's reason, the
+## census counts it (`held_cast`) and the planner's spend stands. RED on main: the table casts it (a cast die, no held line).
+## With `NML_ONE_CORE_CAST=0` the table still casts it (the A/B lever until the DROP).
+func test_a_refused_cast_is_held_not_cast_on_the_table() -> void:
 	CoreActivation._cast_env = 1
 	for s in [0, 1, 2]:
-		var table := await _run(UNKNOWN_BOLT, s, "table", {"dangerous": true})
+		var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
 		var body := await _run(UNKNOWN_BOLT, s, "body", {"dangerous": true})
-		assert_str(_diff(table, body)).override_failure_message("seed %d: %s" % [s, _diff(table, body)]).is_empty()
+		var rolls: Array = body["rolls"]
 		assert_bool(bool(body["takes"]) and not bool(body["marked"])).override_failure_message("taken by the predicate, not by the probe").is_true()
-		assert_bool(str((body["rolls"] as Array)[0]).begins_with("dangerous|")).override_failure_message("the Dangerous test comes first: %s" % str(body["rolls"])).is_true()
+		assert_bool(str(rolls[0]).begins_with("dangerous|")).override_failure_message("the Dangerous test comes first: %s" % str(rolls)).is_true()
+		assert_bool(rolls.any(func(r: String) -> bool: return r.begins_with("cast|"))).override_failure_message("seed %d: a cast die was thrown: %s" % [s, str(rolls)]).is_false()
+		assert_bool((body["lines"] as Array).any(func(l: Variant) -> bool: return str(l).contains("the rules core cannot resolve its cast") and str(l).ends_with("held"))) \
+			.override_failure_message("seed %d: no held line: %s" % [s, str(body["lines"])]).is_true()
+		assert_int(int(body["tokens"])).override_failure_message("seed %d: the planned spend does not stand" % s).is_equal(2)
+		assert_int(int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))).is_equal(held_before + 1)
 	assert_int(CoreActivation.cast_probe_refusals).override_failure_message(str(CoreActivation.cast_probe_reasons)).is_equal(3)
+	CoreActivation._cast_env = 0
+	var table := await _run(UNKNOWN_BOLT, 0, "body", {"dangerous": true})
+	assert_bool((table["rolls"] as Array).any(func(r: String) -> bool: return r.begins_with("cast|"))).override_failure_message("the lever OFF no longer casts on the table").is_true()
 
 
 ## A caster that RUSHES is taken too: the door used to take a Rush only for a unit that moves through, so every rushing caster stayed on
@@ -347,14 +357,14 @@ func test_a_rushing_caster_is_taken_by_the_door(timeout := 600000) -> void:
 	bad.append_array(await _grid(PSYCHIC_BLAST, {"rush": true, "foe_models": 10}, "body"))
 	assert_array(bad).override_failure_message("\n".join(bad.slice(0, 2))).is_empty()
 	var caster := ParityTable._make_unit(_main, MYSTIC, STAFF)
-	assert_bool(CoreActivation.takes_action(caster, AiDecision.Action.RUSH)).override_failure_message("a Rush without casts is taken").is_false()
+	assert_bool(CoreActivation.takes_action(caster, AiDecision.Action.RUSH)).override_failure_message("every Rush is taken by the AI door").is_true()
 	assert_bool(CoreActivation.takes_action(caster, AiDecision.Action.RUSH, true)).is_true()
 	assert_bool(CoreActivation.takes_action(caster, AiDecision.Action.CHARGE, true)).override_failure_message("a Charge caster is another door").is_false()
 	Harness._free_units(_main, [caster])
 
 
 ## one-core-cast K1.2: the casts of an AI activation the one call does not take - a charging caster, a caster whose unit carries a
-## pre-attack beat (Furious Buff, a Utility Buff) - go through the core's casts-alone call (`run_casts`) on the table's board: equal to
+## slice-refused rule (Unpredictable Fighter Mark) - go through the core's casts-alone call (`run_casts`) on the table's board: equal to
 ## the table (lines, rolls with their legs, units, records, tokens, stage cards, `pre` block) over the seeds that pass and fail the die,
 ## for a buff, a debuff on three foes, a damage spell, a fizzle and a Dangerous test the table paid first. RED on main: the table casts
 ## (no casts-alone call exists).
@@ -362,19 +372,16 @@ func test_casts_the_one_call_does_not_take_go_through_the_core(timeout := 900000
 	CoreActivation._cast_env = -1   # the default: ON
 	var bad: Array = []
 	bad.append_array(await _grid(TERROR_SEEKER, {"charge": true}, "sub"))
-	bad.append_array(await _grid(TERROR_SEEKER, {"rules": ["Caster", "Furious Buff"]}, "sub"))
+	bad.append_array(await _grid(TERROR_SEEKER, {"rules": ["Caster", "Unpredictable Fighter Mark"]}, "sub"))
 	bad.append_array(await _grid(BLOODTHIRST, {"charge": true}, "sub"))
 	bad.append_array(await _grid(PSYCHIC_BLAST, {"charge": true, "foe_models": 10}, "sub"))
 	bad.append_array(await _grid(BLOODTHIRST, {"charge": true, "fizzle": true}, "sub"))
 	bad.append_array(await _grid(TERROR_SEEKER, {"charge": true, "dangerous": true, "seeds": [0, 1, 2, 8, 11]}, "sub"))
 	assert_array(bad).override_failure_message("\n".join(bad.slice(0, 2))).is_empty()
-	var caster := ParityTable._make_unit(_main, MYSTIC.merged({"rules": ["Caster", "Furious Buff"]}, true), STAFF)
-	assert_bool(CoreActivation.cast_chain_clear(caster)).override_failure_message("Furious Buff is not a pre-attack beat").is_false()
-	Harness._free_units(_main, [caster])
 
 
 ## one-core-cast C1: a caster with a rifle on a Dangerous block plans a spell the core refuses (its book lacks it). The
-## probe refuses the casts, so the table pays the test and casts - and the volley is still the core's: `_solo_ai_casts` marks the report
+## probe refuses the casts, so the table pays the test and the cast is held (one-core-cast DOOR) - and the volley is still the core's: `_solo_ai_casts` marks the report
 ## `table_paid`, the one call recaptures the board and throws the volley's hit die. RED on main: `run_ai` refuses the volley of a casting
 ## report the probe refused (`cast and not cast_taken and not paid`), the volley is held and no hit die is thrown.
 func test_a_refused_probe_leaves_the_volley_to_the_core(timeout := 300000) -> void:
@@ -392,8 +399,8 @@ func test_a_refused_probe_leaves_the_volley_to_the_core(timeout := 300000) -> vo
 				cast_at = i
 			if hit_at < 0 and str(rolls[i]).begins_with("main|attack|1x4+|AI (Mystic)|"):
 				hit_at = i
-		assert_bool(cast_at > 0 and hit_at > cast_at).override_failure_message(
-			"seed %d: no volley hit die after the table's cast: %s" % [s, str(rolls)]).is_true()
+		assert_bool(cast_at < 0 and hit_at > 0).override_failure_message(
+			"seed %d: the cast is not held or no volley hit die follows: %s" % [s, str(rolls)]).is_true()
 
 
 ## one-core-cast K1.5 through the door: the AoF rows and the AI-body rows the table recorded in golden_cast_more.json (a caster
@@ -491,21 +498,55 @@ func test_the_door_counts_what_it_takes_refuses_and_falls_back_for_the_soak() ->
 	assert_dict(CoreActivation.cast_not_asked).is_equal({"no_handle": 1, "unit:unit_rule:Precision Tag": 1, "action:%d" % AiDecision.Action.CHARGE: 1})
 
 
-## CC-13a: the cast predicate: a unit (or a joined hero) that carries a table-only pre-attack beat (Mend here) stays on the table
-## even with the switch ON; a plain caster is taken.
-func test_a_unit_with_a_pre_attack_beat_stays_on_the_table() -> void:
+## One-core-beats 3.5b: a casting activation carrying a pre-attack beat (Mend here) is taken by the AI door's single
+## core call (no `beat_primitive` refusal in `cast_not_asked`) and runs casts then Mend in core order.
+func test_a_casting_unit_with_a_pre_attack_beat_is_taken_in_core_order() -> void:
 	CoreActivation._cast_env = 1
-	var plain := ParityTable._make_unit(_main, MYSTIC, STAFF)
-	var mender := ParityTable._make_unit(_main, MYSTIC.merged({"key": "mn", "name": "Mender", "faction_folder": "robot_legions", "rules": ["Caster", "Mend"]}, true), STAFF)
-	var cast := {"caster": mender, "caster_unit": mender, "name": "Terror Seeker", "spell": TERROR_SEEKER, "targets": [mender]}
+	CoreActivation.cast_not_asked = {}
+	var spell: Dictionary = SpellsRegistry.entry_for("gf", "battle_brothers", "Protective Dome")
+	var mender := ParityTable._make_unit(_main, MYSTIC.merged({
+		"key": "mn", "name": "Mender", "faction_folder": "battle_brothers", "models": 2, "tough": 3, "rules": ["Caster", "Mend"]
+	}, true), STAFF)
+	var foe := ParityTable._make_unit(_main, FOE, {})
+	(mender.models[1] as ModelInstance).wounds_current = 1
+	mender.casts_current = 2
+	var cast := {"caster": mender, "caster_unit": mender, "name": str(spell["name"]), "spell": spell,
+		"targets": [mender], "boost": 0, "interference": 0, "base_target": 4, "threshold": 1,
+		"owner_label": "AI (Mender)", "interference_open": false, "boost_sources": [], "interference_sources": [],
+		"conduit": null, "conduit_shaken": [], "pools": []}
 	var report := {"action": AiDecision.Action.HOLD, "moved": false, "casts": [cast]}
-	assert_bool(CoreActivation.cast_chain_clear(plain)).is_true()
-	assert_bool(CoreActivation.cast_chain_clear(mender)).override_failure_message("Mend is a table-only beat").is_false()
-	_main._solo_core_ai_h = CoreActivation.capture(_main)
-	assert_bool(CoreActivation.takes_ai_activation(_main, mender, report)).is_false()
-	_main.solo_controller._core_node_ready().release(_main._solo_core_ai_h)
-	_main._solo_core_ai_h = 0
-	Harness._free_units(_main, [plain, mender])
+	var h := CoreActivation.capture(_main)
+	mender.spend_caster_points(1)
+	var lines: Array = []
+	var tap := Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	CoreShadow.tap.clear()
+	CoreShadow.tapping = true
+	_main.seed_tray_rng(0)
+	var runs_before := CoreActivation.ai_runs
+	var res: Dictionary = await SoloHarness.ai_cast_and_beats(_main, mender, report, h)
+	CoreShadow.tapping = false
+	_main.battle_log.entry_added.disconnect(tap)
+	var rolls: Array = CoreShadow.tap.duplicate()
+	CoreShadow.tap.clear()
+	var wounds_after: int = (mender.models[1] as ModelInstance).wounds_current
+	SoloHarness.clear_spell_mods(_main)
+	Harness._free_units(_main, [mender, foe])
+	assert_bool(bool(res["takes"])).override_failure_message("a Mend caster must be taken by takes_ai_activation").is_true()
+	assert_bool(CoreActivation.cast_not_asked.has("beat_primitive")).override_failure_message("beat_primitive refusal must be gone: %s" % [CoreActivation.cast_not_asked]).is_false()
+	assert_bool(bool(res["marked"])).override_failure_message("probe_casts must mark cast_door for a Mend caster").is_true()
+	assert_int(CoreActivation.ai_runs - runs_before).override_failure_message("core one-call must run for a Mend caster").is_equal(1)
+	var cast_idx := -1
+	var mend_idx := -1
+	for i in rolls.size():
+		var r: Dictionary = rolls[i]
+		if cast_idx < 0 and str(r.get("leg", "")) == "cast":
+			cast_idx = i
+		if mend_idx < 0 and int(r.get("count", 0)) == 1 and int(r.get("target", 0)) == 1:
+			mend_idx = i
+	assert_bool(cast_idx >= 0 and mend_idx > cast_idx).override_failure_message("expected cast roll before Mend roll, got %s" % [rolls]).is_true()
+	assert_int(lines.filter(func(l: String) -> bool: return l.contains("Mend:")).size()).is_equal(1)
+	assert_int(wounds_after).override_failure_message("Mend must heal the wounded Tough model").is_greater(1)
 
 
 const MORTAR := {"name": "Mortar", "range_in": 24, "attacks": 1, "count": 1, "rules": ["Indirect"]}

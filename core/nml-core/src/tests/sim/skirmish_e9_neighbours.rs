@@ -110,7 +110,7 @@ fn spell_game(sys: &str, epoch: u32, seed: i64) -> (State, ShootResult) {
     let c = crate::activation::CastInput { seq: 0, caster: "a".into(), spell: "Storm".into(), targets: vec!["b".into()], base: 4, threshold: 1, ..Default::default() };
     let seams = Seams { rules_epoch: epoch, tray_exact: true, ..Seams::default() };
     let (mut tray, mut shot) = (Tray::seeded(seed), ShootResult::default());
-    crate::sim::tray_cast(&statics, &mut st, 0, &c, seams, &mut tray, &mut shot);
+    crate::sim::tray_cast(&statics, &mut st, 0, &c, crate::sim::Cover::Recorded(None), seams, &mut tray, &mut shot);
     (st, shot)
 }
 
