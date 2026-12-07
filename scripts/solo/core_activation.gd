@@ -465,7 +465,7 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 	var name := str(opts.get("name", "Trap"))
 	var args := opts.duplicate()
 	args["rules_epoch"] = AiActRecorder.rules_epoch
-	args["human_owner"] = not ai and choice_enabled("wound_alloc")
+	args["human_owner"] = not effect_wound_probes(main, victim, [{"t": "begin"}, {"t": "effect"}]).is_empty()
 	var supplied: Array = []
 	var choice := ""
 	var printed := 0
@@ -494,6 +494,7 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 				var purpose := ("Defense save vs %s" if kind == "defense" else "Regeneration vs %s") % name
 				faces = await main._owner_roll(victim, count, target, kind, purpose, {"label": label, "what": purpose})
 			if faces.is_empty():
+				main._log_rule_event(BattleLog.Category.COMBAT, "%s: %s roll cancelled — no wounds landed" % [name, victim.get_name()], ai)
 				break
 			supplied.append(faces)
 			continue
