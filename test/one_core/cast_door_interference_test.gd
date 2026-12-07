@@ -1,10 +1,8 @@
 extends GdUnitTestSuite
-## CC-14b: a foe's interference against an AI cast, table vs door. The same planned cast (the planner's own pool: `_aura_casters`)
-## runs twice on fresh units and the same tray seed: once through the table's `_solo_resolve_ai_casts` (the foe's dialog spends the
-## tokens itself), once through `CoreActivation.run_ai` with the report marked `cast_door` (the dialog only asks, the core spends).
-## The foe answers the same count each time. Both must leave the same battle-log lines, tray rolls with their legs, unit state, spell
-## records, rng and token counts. Real: the main scene, NmlCore, the table's resolver, tray and `InterferenceDialog`.
-## Constructed: alien_hives units (a caster with a real spell book, a foe holding 2 spell tokens within 18").
+## CC-14b / K2: a foe's interference against an AI cast through the core door (one-call `body` vs casts-alone `run_casts`).
+## The dialog only asks (collect mode), the core spends the foe's tokens. Both paths must leave identical battle-log lines,
+## tray rolls with their legs, unit state, spell records, rng, token counts and dialog card texts across answers 0 / 1 / 2
+## and a net-adjusted 3+ base. Real: the main scene, NmlCore, tray and `InterferenceDialog`.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const Harness := preload("res://test/one_core/golden_witness_harness.gd")
@@ -45,7 +43,6 @@ func before_test() -> void:
 	SoloHarness.fast(_main)
 	GraphicsSettings.combat_stage_hold_s = 0.0
 	CoreActivation._env = 1
-	CoreActivation._cast_env = 1
 	CoreActivation._choice_on = {"interference": true}
 
 
@@ -56,7 +53,6 @@ func after_test() -> void:
 	AiActRecorder._header_written = false
 	CoreActivation.reset_all(_main)
 	CoreActivation._env = -1
-	CoreActivation._cast_env = -1
 	CoreActivation._choice_on = {}
 	GraphicsSettings.combat_stage_hold_s = 2.5
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
@@ -95,9 +91,9 @@ func _answer_cards(shown: Array, stop: Array) -> void:
 		await get_tree().process_frame
 
 
-## One activation on fresh units; `door` = through the AI body's own seams with the switches ON (`takes_ai_activation`, the probe in
-## `_solo_ai_casts`, the core's one call `_solo_ai_core_call`). Returns everything both paths must agree on.
-func _run(seed: int, answer: int, door: bool, net := false) -> Dictionary:
+## One activation on fresh units; `one_call` = through the AI body's one-call seams (`takes_ai_activation`, `_solo_ai_casts`,
+## `_solo_ai_core_call`), else through `CoreActivation.run_casts`. Both paths must agree on every recorded field.
+func _run(seed: int, answer: int, one_call: bool, net := false) -> Dictionary:
 	_answer = answer
 	var caster := ParityTable._make_unit(_main, MYSTIC, STAFF)
 	if net:   # a casting record on the caster: the dialog's base target is the net-adjusted 3+, not the book's 4+
@@ -113,7 +109,7 @@ func _run(seed: int, answer: int, door: bool, net := false) -> Dictionary:
 	var report := {"action": AiDecision.Action.HOLD, "moved": false, "casts": [cast]}
 	_main._solo_spell_tokens_active.clear()
 	assert_int(pool.size()).override_failure_message("the planner's pool is empty").is_equal(1)
-	var h := CoreActivation.capture(_main) if door else 0   # the tokens BEFORE the plan's spend: the core pays them itself
+	var h := CoreActivation.capture(_main) if one_call else 0
 	caster.spend_caster_points(1)   # the planner pays the attempt at plan time
 	_main._solo_act_flags = _main._solo_unit_flags()
 	var lines: Array = []
@@ -125,7 +121,7 @@ func _run(seed: int, answer: int, door: bool, net := false) -> Dictionary:
 	var shown: Array = []
 	var stop := [false]
 	_answer_cards(shown, stop)
-	if door:
+	if one_call:
 		_main._solo_core_ai_h = h
 		var takes: bool = CoreActivation.takes_ai_activation(_main, caster, report)
 		assert_bool(takes).override_failure_message("the door does not take the casting activation").is_true()
@@ -133,12 +129,13 @@ func _run(seed: int, answer: int, door: bool, net := false) -> Dictionary:
 		assert_bool(report.has("cast_door")).override_failure_message("the probe refused the open cast: %s" % str(CoreActivation.cast_probe_reasons)).is_true()
 		var runs := CoreActivation.ai_runs
 		await _main._solo_ai_core_call(caster, report, null, [])
-		assert_int(CoreActivation.ai_runs).override_failure_message("the core did not resolve the cast (the fallback did)").is_equal(runs + 1)
+		assert_int(CoreActivation.ai_runs).override_failure_message("the core did not resolve the cast").is_equal(runs + 1)
 		assert_bool(report.has("cast_door")).override_failure_message("the mark outlived the core call").is_false()
 		_main._solo_core_ai_h = 0
 		_main.solo_controller._core_node_ready().release(h)
 	else:
-		await _main._solo_resolve_ai_casts(report)
+		var took: bool = await CoreActivation.run_casts(_main, caster, report)
+		assert_bool(took).override_failure_message("run_casts refused the open cast: %s" % str(CoreActivation.cast_sub_reasons)).is_true()
 	stop[0] = true
 	await get_tree().process_frame
 	CoreShadow.tapping = false

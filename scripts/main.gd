@@ -5109,18 +5109,18 @@ func _solo_flush_volley_note(report: Dictionary) -> void:
 		battle_log.log_event(BattleLog.Category.COMBAT, text, true)
 
 
-## One-core cast door (CC-13a, one-core-cast K1): the AI body's cast slot. With the activation taken, a dry probe asks the core first
+## One-core cast door (CC-13a, one-core-cast K1/K2): the AI body's cast slot. With the activation taken, a dry probe asks the core first
 ## (before any die): taken -> the report is marked `cast_door` and the core's one call resolves the casts (Dangerous, casts, volley);
 ## refused -> the table pays the Dangerous test the body left to the core and from here on the activation's pre-volley part
 ## (`table_paid`: the volley recaptures the board, so the core still fires it; the body's `core_takes` turns false). Not taken either
-## way: the casts alone go through the core on the table's board (`run_casts`); the table resolves them only when the core refuses
-## them before any die. Returns whether the one call still takes the activation.
+## way: the casts alone go through the core on the table's board (`run_casts`); any refusal before a die is held there (no table cast
+## fallback). Returns whether the one call still takes the activation.
 func _solo_ai_casts(unit: GameUnit, report: Dictionary, core_takes: bool) -> bool:
 	if (report.get("casts", []) as Array).is_empty():
 		return core_takes
 	CoreActivation.cast_seen += 1
 	_solo_ai_cast_pools(report)
-	if core_takes and CoreActivation.cast_door_enabled():
+	if core_takes:
 		if CoreActivation.probe_casts(self, unit, report):
 			CoreActivation.cast_taken += 1
 			report["cast_door"] = true
@@ -5129,8 +5129,8 @@ func _solo_ai_casts(unit: GameUnit, report: Dictionary, core_takes: bool) -> boo
 		report["table_paid"] = true
 	else:
 		CoreActivation.note_cast_not_asked(self, unit, report)
-	if _solo_activation_unit_gone(unit) or not await CoreActivation.run_casts(self, unit, report):
-		await _solo_resolve_ai_casts(report)
+	if not _solo_activation_unit_gone(unit):
+		await CoreActivation.run_casts(self, unit, report)
 	return false
 
 
@@ -5186,11 +5186,9 @@ func _solo_ai_core_call(unit: GameUnit, report: Dictionary, target: GameUnit, sh
 		report.erase("core_surprise")
 		return true
 	await _solo_pay_dangerous(unit, report)
-	if report.erase("cast_door"):   # CC-13a: the core refused before any die: the casts the probe left to it, after the test, in the table's order
-		CoreActivation.cast_fallbacks += 1
-		if _solo_activation_unit_gone(unit) or not await CoreActivation.run_casts(self, unit, report):
-			await _solo_resolve_ai_casts(report)
-	_solo_flush_volley_note(report)   # the table's volley follows: its note after the casts, as always
+	if report.erase("cast_door") and not _solo_activation_unit_gone(unit):   # CC-13a / K2: the core's one call did not run; resolve the owed casts via the casts-alone call
+		await CoreActivation.run_casts(self, unit, report)
+	_solo_flush_volley_note(report)   # the volley's note after the casts, as always
 	return false
 
 
@@ -5299,28 +5297,6 @@ func _vfx_player_volley(member: GameUnit, target: GameUnit, profile: Dictionary,
 
 
 # === Wave 6 — Caster(X) cast resolution (official Solo v3.5.0 procedure; real tray dice) ===
-
-## Resolve every cast the controller planned for this activation: announce → (human resist prompt) →
-## the 4+ cast roll on the real tray → the effect. Damage spells reuse the shooting SAVE path with two
-## rule-mandated differences: Shielded does NOT apply ("+1 to defense rolls against hits that are not
-## from spells") and Cover does NOT apply (it is granted "against shooting"); there is NO to-hit roll
-## (spells deal fixed hits). Buff/debuff/utility spells announce their effect (the live spell text) and
-## stay manually applied — the honest wave-6 boundary, mirrored in docs/SOLO_AI_RULES_COVERAGE.md.
-func _solo_resolve_ai_casts(report: Dictionary) -> void:
-	if dice_roller_control == null or solo_controller == null:
-		return
-	var flags_before: Dictionary = _solo_act_flags if not _solo_act_flags.is_empty() else _solo_unit_flags()
-	_solo_act_flags = {}
-	_solo_leg = "spell"   # AI-G4 H1a: every roll below is the cast leg's; the cast die itself re-tags to "cast"
-	for c in report.get("casts", []):
-		var cast := c as Dictionary
-		var caster: GameUnit = cast.get("caster")
-		if caster == null or caster.get_alive_count() == 0:
-			continue   # the caster died to a Dangerous-terrain test before the cast resolved
-		await _solo_resolve_one_cast(cast)
-	_solo_leg = "main"
-	_solo_record_pre_leg(flags_before)
-	_solo_refresh_caster_markers()
 
 
 ## AI-G4 H1a: {unit id: [alive models, Shaken, the living ModelInstances, their wounds, shooting-range bonus, granted rule

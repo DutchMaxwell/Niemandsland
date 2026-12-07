@@ -29,7 +29,9 @@ func before_test() -> void:
 	await _runner.simulate_frames(4)
 	SoloHarness.start(_main, [1, 2], 2)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 1
 	SoloHarness.instant(_main)
+	CoreActivation._env = 1
 	DirAccess.make_dir_recursive_absolute(_DUMP_DIR)
 	# Both recorders cache their env check + stream in statics — reset per test (the idiom of
 	# e2e_dice_recorder_roll_kind_test.gd and ai_planner_act_recorder_test.gd).
@@ -45,6 +47,9 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	if _main != null:
+		CoreActivation.reset_all(_main)
+	CoreActivation._env = -1
 	AiDiceRecorder.close()
 	AiActRecorder.close()
 	OS.set_environment("NML_DICE_DUMP", "")
@@ -91,6 +96,9 @@ func _caster() -> GameUnit:
 	opr.weapons = ws
 	c.source_type = "opr"
 	c.source_data = opr
+	c.unit_properties["game_system"] = "gf"
+	c.unit_properties["faction_folder"] = "change_disciples"
+	c.unit_properties["special_rules"] = ["Caster(2)"]
 	_main.opr_army_manager.game_units[c.unit_id] = c
 	return c
 
@@ -105,6 +113,9 @@ func _foe() -> GameUnit:
 	opr.weapons = ws
 	u.source_type = "opr"
 	u.source_data = opr
+	u.unit_properties["game_system"] = "gf"
+	u.unit_properties["faction_folder"] = "change_disciples"
+	u.unit_properties["special_rules"] = []
 	for m in u.models:
 		(m as ModelInstance).wounds_max = 1
 		(m as ModelInstance).wounds_current = 1
@@ -112,12 +123,13 @@ func _foe() -> GameUnit:
 	return u
 
 
-## A real damage spell entry (the shape the planner hands the resolver): ten fixed hits at AP(4)
-## against Defense 4+, so only natural 6s save and the five-model unit falls.
+## A real book damage spell (`change_disciples` Power Bolt): four fixed hits at AP(2) against Defense 4+, so only natural
+## 6s save and the five-model unit is thinned without being wiped.
 func _cast(caster: GameUnit, foe: GameUnit) -> Dictionary:
-	return {"caster": caster, "caster_unit": caster, "name": "Test Bolt", "targets": [foe], "boost": 0,
-		"interference": 0, "base_target": 2, "threshold": 1, "owner_label": "AI (Mystic)",
-		"spell": {"range_in": 12, "effect": {"kind": "damage", "hits": 10, "weapon_rules": ["AP(4)"]},
+	return {"caster": caster, "caster_unit": caster, "name": "Power Bolt", "targets": [foe], "boost": 0,
+		"interference": 0, "base_target": 2, "threshold": 2, "owner_label": "AI (Mystic)", "interference_open": false,
+		"boost_sources": [], "interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": [],
+		"spell": {"range_in": 12, "effect": {"kind": "damage", "hits": 4, "weapon_rules": ["AP(2)"]},
 			"target": {"kind": "unit", "side": "enemy"}}}
 
 
@@ -145,7 +157,7 @@ func test_a_cast_act_writes_the_legs_cast_spell_main() -> void:
 	var foe := _foe()
 	_open_act(caster)
 	_main.seed_tray_rng(_seed_where_the_cast_passes())
-	await _main._solo_resolve_ai_casts({"casts": [_cast(caster, foe)]})
+	assert_bool(await CoreActivation.run_casts(_main, caster, {"casts": [_cast(caster, foe)]})).is_true()
 	await _main._solo_tray_roll(4, 4, "AI (Mystic)")   # the volley that follows the cast leg
 	var legs := _legs()
 	assert_array(legs).override_failure_message("legs: %s" % str(legs)).is_not_empty()
@@ -167,7 +179,7 @@ func test_the_act_carries_a_pre_block_with_the_cast_leg_casualties() -> void:
 	var foe := _foe()
 	_open_act(caster)
 	_main.seed_tray_rng(_seed_where_the_cast_passes())
-	await _main._solo_resolve_ai_casts({"casts": [_cast(caster, foe)]})
+	assert_bool(await CoreActivation.run_casts(_main, caster, {"casts": [_cast(caster, foe)]})).is_true()
 	assert_int(foe.get_alive_count()).override_failure_message("the fixture bolt must kill someone").is_less(5)
 	var pre := _pre_lines()
 	assert_int(pre.size()).override_failure_message("one pre line per cast leg").is_equal(1)
@@ -185,16 +197,15 @@ func test_the_act_carries_a_pre_block_with_the_cast_leg_casualties() -> void:
 ## only how many. The gates kept the FIRST k models of the act-start list, but a spell kills whichever models the wound
 ## allocation picks (aof_1000_net_033 act 9: the table's spell killed other models than the gate's list dropped). `keep`
 ## = the positions, in the unit's act-start list of living models, that still stand; `of` = that list's length (the gate
-## applies `keep` only to a per-model list of that size). Live path: the real spell resolver over a real five-model unit.
+## applies `keep` only to a per-model list of that size). Live path: the real cast door over a real five-model unit.
 func test_the_pre_block_names_the_models_the_cast_leg_left_standing() -> void:
 	var caster := _caster()
 	var foe := _foe()
 	_open_act(caster)
 	var start: Array = foe.get_alive_models()
 	var cast := _cast(caster, foe)
-	((cast["spell"] as Dictionary)["effect"] as Dictionary)["hits"] = 3   # a bolt that thins the unit, not wipes it
 	_main.seed_tray_rng(_seed_where_the_cast_passes())
-	await _main._solo_resolve_ai_casts({"casts": [cast]})
+	assert_bool(await CoreActivation.run_casts(_main, caster, {"casts": [cast]})).is_true()
 	assert_int(foe.get_alive_count()).override_failure_message("the bolt must kill someone, and not everyone").is_between(1, 4)
 	var want: Array = []
 	for i in range(start.size()):
@@ -219,6 +230,9 @@ func _shooter() -> GameUnit:
 	opr.weapons = ws
 	u.source_type = "opr"
 	u.source_data = opr
+	u.unit_properties["game_system"] = "gf"
+	u.unit_properties["faction_folder"] = "change_disciples"
+	u.unit_properties["special_rules"] = ["Caster(2)", "Tough(2)"]
 	for m in u.models:
 		(m as ModelInstance).wounds_max = 2
 		(m as ModelInstance).wounds_current = 2
@@ -238,7 +252,7 @@ func _wounds_total(u: GameUnit) -> int:
 ## legs, so the shooter's own losses from that test must come from the pre block - and the snapshot behind the diff
 ## was taken AFTER the test, so the shooter never showed up in it. The activation now takes the snapshot before the
 ## test and hands it to the cast leg (`_solo_act_flags`); the unit's wounds ride along (a Tough model that survived at half Tough is the
-## morale trigger). Live path: the real dangerous resolver, then the real cast leg, over a real five-model unit.
+## morale trigger). Live path: the real dangerous resolver, then the real cast door, over a real five-model unit.
 func test_the_pre_block_carries_the_shooters_own_dangerous_terrain_losses() -> void:
 	var runner := _shooter()
 	var foe := _foe()
@@ -251,7 +265,7 @@ func test_the_pre_block_carries_the_shooters_own_dangerous_terrain_losses() -> v
 		tries += 1
 	assert_int(_wounds_total(runner)).override_failure_message("fixture broken: the dangerous test must wound the runners").is_less(10)
 	_main.set("_solo_act_flags", start)   # the activation's hand-over to the cast leg (set(): a no-op where the member is absent)
-	await _main._solo_resolve_ai_casts({"casts": [_cast(runner, foe)]})
+	assert_bool(await CoreActivation.run_casts(_main, runner, {"casts": [_cast(runner, foe)]})).is_true()
 	var pre := _pre_lines()
 	assert_int(pre.size()).override_failure_message("one pre line per cast leg").is_equal(1)
 	if pre.is_empty():
@@ -289,7 +303,8 @@ func test_the_pre_block_carries_a_spell_granted_reach() -> void:
 ## once. The unit casts it on itself, the shape gf_1000_net_037 act 10 recorded.
 func _breath_of_change(caster: GameUnit) -> Dictionary:
 	return {"caster": caster, "caster_unit": caster, "name": "Breath of Change", "targets": [caster], "boost": 0,
-		"interference": 0, "base_target": 2, "threshold": 2, "owner_label": "AI (Mystic)",
+		"interference": 0, "base_target": 2, "threshold": 2, "owner_label": "AI (Mystic)", "interference_open": false,
+		"boost_sources": [], "interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": [],
 		"spell": {"range_in": 12, "effect": {"kind": "buff", "grants_rule": "Bane when Shooting", "duration": "once"},
 			"target": {"side": "friendly", "count": 2, "kind": "unit"}}}
 
@@ -298,12 +313,12 @@ func _breath_of_change(caster: GameUnit) -> Dictionary:
 ## "Bane when Shooting", gf_1000_net_037 act 10) changes nothing the pre block measured - no model fell, no reach grew -
 ## so the replay's core never saw the grant and the defender's re-roll was missing. The pre block now names the rules
 ## the cast leg added to a unit's spell records as `grants`. Live path: the real spell entry through the real cast
-## resolver, the real token placement and the real pre writer.
+## door, the real token placement and the real pre writer.
 func test_the_pre_block_carries_the_rule_a_cast_granted() -> void:
 	var caster := _caster()
 	_open_act(caster)
 	_main.seed_tray_rng(_seed_where_the_cast_passes())
-	await _main._solo_resolve_ai_casts({"casts": [_breath_of_change(caster)]})
+	assert_bool(await CoreActivation.run_casts(_main, caster, {"casts": [_breath_of_change(caster)]})).is_true()
 	assert_int((_main._solo_spell_mods.get(caster.get_instance_id(), []) as Array).size()) \
 		.override_failure_message("fixture broken: the cast must place the grant token").is_equal(1)
 	var pre := _pre_lines()
@@ -324,7 +339,7 @@ func test_pre_names_only_the_grants_the_cast_leg_added() -> void:
 		{"kind": "buff", "grants_rule": "Bane when Shooting", "duration": "once"})
 	_open_act(caster)
 	_main.seed_tray_rng(_seed_where_the_cast_passes())
-	await _main._solo_resolve_ai_casts({"casts": [_breath_of_change(caster)]})
+	assert_bool(await CoreActivation.run_casts(_main, caster, {"casts": [_breath_of_change(caster)]})).is_true()
 	var units: Dictionary = (_pre_lines()[0] as Dictionary).get("units", {})
 	assert_array((units.get(caster.unit_id, {}) as Dictionary).get("grants", [])) \
 		.override_failure_message("pre: %s" % str(units)).is_equal(["Bane when Shooting"])
@@ -337,7 +352,7 @@ func test_a_cast_that_grants_nothing_writes_no_grants_key() -> void:
 	var foe := _foe()
 	_open_act(caster)
 	_main.seed_tray_rng(_seed_where_the_cast_passes())
-	await _main._solo_resolve_ai_casts({"casts": [_cast(caster, foe)]})
+	assert_bool(await CoreActivation.run_casts(_main, caster, {"casts": [_cast(caster, foe)]})).is_true()
 	var units: Dictionary = (_pre_lines()[0] as Dictionary).get("units", {})
 	for uid in units:
 		assert_bool((units[uid] as Dictionary).has("grants")).override_failure_message("pre: %s" % str(units)).is_false()
@@ -349,6 +364,6 @@ func test_below_epoch_73_nothing_new_is_written() -> void:
 	var foe := _foe()
 	_open_act(caster)
 	_main.seed_tray_rng(_seed_where_the_cast_passes())
-	await _main._solo_resolve_ai_casts({"casts": [_cast(caster, foe)]})
+	assert_bool(await CoreActivation.run_casts(_main, caster, {"casts": [_cast(caster, foe)]})).is_true()
 	assert_array(_legs().filter(func(l: Variant) -> bool: return l != "<none>")).is_empty()
 	assert_array(_pre_lines()).is_empty()

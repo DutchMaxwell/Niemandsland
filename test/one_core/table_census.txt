@@ -42,10 +42,9 @@ beats scripts/main.gd:_solo_resolve_spot 17 1
 beats scripts/main.gd:_solo_try_precision_spot 50 2
 beats scripts/main.gd:solo_begin_spot 48 1
 beats TOTAL 1059 42
-cast scripts/main.gd:_solo_resolve_ai_casts 20 2
-cast scripts/main.gd:_solo_resolve_one_cast 128 2
+cast scripts/main.gd:_solo_resolve_one_cast 128 1
 cast scripts/main.gd:_solo_resolve_spell_damage 122 1
-cast TOTAL 270 5
+cast TOTAL 250 2
 dangerous_morale scripts/main.gd:_run_ai_dangerous 24 7
 dangerous_morale scripts/main.gd:_solo_shooting_morale 43 6
 dangerous_morale TOTAL 67 13
@@ -189,4 +188,4 @@ owner move_research move_research_arms 12 one-core-move/4.1
 owner move_research TOTAL 12 -
 owner move_tree move_tree_decision 12 one-core-move/4.6
 owner move_tree TOTAL 12 -
-TABLE LINES LEFT: 17953
+TABLE LINES LEFT: 17933

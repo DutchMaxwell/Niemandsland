@@ -24,10 +24,10 @@ carries. The ids C1, D4, D5 and S1 are the ones the deletion-blocker rows name (
 
 ## K2. spell damage for every target and weapon rule; the AI table cast is deleted
 
-- [ ] W1 feat(core): spell damage with Pierce, Smash, Demolish (rule data) and Scourge.
-- [ ] W2 feat(core): spell damage against Armor, Shielded (not against spells), Guarded, Fortified, growth markers.
-- [ ] W3 feat(core): a damage target whose chain carries a live record, including one an earlier cast of the activation placed.
-- [ ] D4 refactor(solo): a cast the core refuses is held with one line (AI); `_solo_resolve_ai_casts`, the fallbacks in
+- [x] W1 feat(core): spell damage with Pierce, Smash, Demolish (rule data) and Scourge.
+- [x] W2 feat(core): spell damage against Armor, Shielded (not against spells), Guarded, Fortified, growth markers.
+- [x] W3 feat(core): a damage target whose chain carries a live record, including one an earlier cast of the activation placed.
+- [x] D4 refactor(solo): a cast the core refuses is held with one line (AI); `_solo_resolve_ai_casts`, the fallbacks in
   `_solo_ai_casts` and `_solo_ai_core_call`, the cast door switch and its absent-core reasons are deleted.
 
 ## K3. the player's cast through the core; the table cast resolver is deleted

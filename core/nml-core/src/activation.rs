@@ -620,55 +620,26 @@ fn cast_break(statics: &[UnitStatic], state: &State, left: &mut [i64], c: &CastI
         left[i] -= n;
     }
     if spell.effect_kind == "damage" {
-        return damage_break(statics, state, c, spell).map(|why| format!("cast {}: {why}", c.seq)).or_else(|| earlier_record_break(statics, state, c, t));
+        return damage_break(c, spell).map(|why| format!("cast {}: {why}", c.seq));
     }
     None
 }
 
-/// CC-13e (hazard 2, seen at activation start): a damage cast whose standing target - or a unit joined to it - is a target of an EARLIER
-/// cast of the same transcript whose spell places a record (a non-damage spell with a modifier or a grant). `sim::tray_cast` would refuse
-/// it at resolution, after that earlier cast's die was thrown and the rest of the activation lost; here it is refused before any die, so
-/// the table resolves all the casts in its own order. Conservative: the earlier cast may fail its die and place nothing.
-fn earlier_record_break(statics: &[UnitStatic], state: &State, c: &CastInput, t: &[Input]) -> Option<String> {
-    let places = |e: &CastInput| state.roster.index.get(e.caster.as_str()).is_some_and(|&ci| {
-        statics[state.roster.profile[ci]].spells.iter().any(|s| s.name == e.spell && s.effect_kind != "damage" && !crate::sim::spell_effect_less(s))
-    });
-    let placed: Vec<(i64, usize)> = t.iter().filter_map(|x| if let Input::Cast(e) = x { Some(e) } else { None }).filter(|e| e.seq < c.seq && places(e))
-        .flat_map(|e| e.targets.iter().filter_map(|k| state.roster.index.get(k.as_str()).map(|&u| (e.seq, u)))).collect();
-    let spell = &c.spell;
-    c.targets.iter().filter_map(|k| state.roster.index.get(k.as_str()).copied()).filter(|&u| state.alive[u] > 0).find_map(|u| {
-        let chain = std::iter::once(u).chain(state.attached_to[u]).chain(state.attached[u].iter().copied());
-        let (seq, _) = chain.filter_map(|m| placed.iter().find(|p| p.1 == m)).next()?;
-        Some(format!("cast {}: {} meets {spell} after cast {seq} placed a record on it or its joined unit (the core does not say that for spell damage yet)", c.seq, statics[state.roster.profile[u]].name))
-    })
-}
-
-/// CC-6a/8b: whether target `t` carries no rule or live record that moves its save or says a line the core lacks for
-/// spell damage. Checked at activation start (`damage_break`) AND re-checked at cast resolution (`sim::tray_cast`, CC-6a
-/// hazard 2) because an earlier cast in the same activation may place a record on `t` or its joined chain.
-pub(crate) fn damage_target_plain(statics: &[UnitStatic], state: &State, t: usize) -> bool {
-    let d = &statics[state.roster.profile[t]].ctx;
-    let armor = state.profiles.list.get(state.roster.profile[t]).is_some_and(|p| crate::rules::has_special_rule(&p.special_rules, "Armor"));
-    let chain_clear = std::iter::once(t).chain(state.attached_to[t]).chain(state.attached[t].iter().copied()).all(|u| state.buffs[u].is_empty());
-    chain_clear && state.growth_markers[t] <= 0 && !(armor || d.shielded || d.guarded || d.fortified)
-}
-
-/// CC-6a/6b/7a/7b: why the core cannot resolve a damage spell's hits exactly yet, `None` when it can. Weapon rules: all ported
-/// damage-spell facets (`AP`, `Deadly`, `Surge`, `Hazardous`, `Crack`, `Blast`, `Bane`, `Lacerate`, `Shred`, `Destructive`, `Fracture`,
-/// `Puncture`, `Disintegrate`, `Shatter`, `Tear`, `Purge`, `Decimate`, `Obliterate`, `Reap`, `Fragment`; `Scourge` and unknown rules
-/// stay refused). Target: no rule or record that moves its save or says a line the core lacks (a live modifier or grant on its chain,
-/// growth markers, Shielded, Guarded, Fortified, Armor); Regeneration and its family are resolved at the spell threshold (CC-6b).
-fn damage_break(statics: &[UnitStatic], state: &State, c: &CastInput, spell: &crate::rules::Spell) -> Option<String> {
-    if let Some(rule) = spell.weapon_rules.iter().find(|r| r.split('(').next().is_none_or(|n| !matches!(
+/// CC-6a/6b/7a/7b + one-core-cast K2 (W1/W2/W3): why the core cannot resolve a damage spell's hits, `None` when it can.
+/// Weapon rules: all ported damage-spell facets (`AP`, `Deadly`, `Surge`, `Hazardous`, `Crack`, `Blast`, `Bane`, `Lacerate`,
+/// `Shred`, `Destructive`, `Fracture`, `Puncture`, `Disintegrate`, `Shatter`, `Tear`, `Purge`, `Decimate`, `Obliterate`,
+/// `Reap`, `Fragment`, `Pierce`, `Smash`, `Demolish`, `Scourge`); unknown rules stay refused. Every target rule and live
+/// record (Armor, Shielded, Guarded, Fortified, growth markers, Regeneration family, live buffs/debuffs including records
+/// placed by earlier casts of the same activation) is resolved by `sim::tray_spell_damage`.
+fn damage_break(c: &CastInput, spell: &crate::rules::Spell) -> Option<String> {
+    let rule = spell.weapon_rules.iter().find(|r| r.split('(').next().is_none_or(|n| !matches!(
         n.trim(),
         "AP" | "Deadly" | "Surge" | "Hazardous" | "Crack" | "Blast" | "Bane" | "Lacerate" | "Shred"
             | "Destructive" | "Fracture" | "Puncture" | "Disintegrate" | "Shatter" | "Tear"
             | "Purge" | "Decimate" | "Obliterate" | "Reap" | "Fragment"
-    ))) {
-        return Some(format!("the core does not resolve the {rule} rule of {} yet", c.spell));
-    }
-    let t = c.targets.iter().filter_map(|k| state.roster.index.get(k.as_str()).copied()).find(|&t| !damage_target_plain(statics, state, t))?;
-    Some(format!("{} meets {} with a rule the core does not say for spell damage yet", statics[state.roster.profile[t]].name, c.spell))
+            | "Pierce" | "Smash" | "Demolish" | "Scourge"
+    )))?;
+    Some(format!("the core does not resolve the {rule} rule of {} yet", c.spell))
 }
 
 /// CC-5a: the first planned cast in the transcript that `cast_break` refuses, as (its input index, the sentence).
@@ -2525,20 +2496,18 @@ mod tests {
         assert_eq!((state.alive[2], state.shaken[2]), (3, false));
     }
 
-    /// CC-6a/6b: a spell and a target the core cannot resolve EXACTLY are refused at the cast's own input before any die, each with its
-    /// own sentence: a weapon rule outside AP/Deadly, and a target that saves with a rule or record the core does not fold or say for
-    /// spell damage yet (a live record on its chain, growth markers, Shielded, Guarded, Fortified, Armor). Plain boards, AP, Deadly and
-    /// Regeneration targets ask the die. RED: a check removed -> the case asks the cast die instead.
+    /// CC-6a/6b + one-core-cast K2: every ported damage weapon rule (incl. Pierce, Smash, Demolish, Scourge) and every
+    /// target rule or live record (Armor, Shielded, Guarded, Fortified, growth markers, live records on the target or its
+    /// joined host) asks the cast die; only an unknown weapon rule stays refused at its cast's index before any die.
     #[test]
     fn a_damage_spell_or_target_the_core_cannot_resolve_exactly_is_refused_before_the_die() {
         let ask = |st: &State, statics: &[UnitStatic]| step_activation(statics, st, "a", &Terrain::default(), seams(), &[Begin, intent(HOLD, None), Input::Cast(test_bolt())], true);
         let (st, statics) = bolt_board(6, &["AP(1)"], 6);
         assert!(matches!(ask(&st, &statics), ActStep::NeedRoll { kind: "cast", .. }), "control: the plain board asks the die");
-        let target = "Foe meets Test Bolt with a rule the core does not say for spell damage yet";
         let mut cases: Vec<(&str, State, Vec<UnitStatic>, String)> = Vec::new();
-        for rule in ["Blast(3)", "Deadly(3)", "Hazardous", "Surge", "Crack", "Bane", "Scourge", "AP"] {
+        for rule in ["Blast(3)", "Deadly(3)", "Hazardous", "Surge", "Crack", "Bane", "Pierce", "Smash", "Demolish", "Scourge", "AP", "UnknownFacet"] {
             let (st, statics) = bolt_board(6, &["AP(1)", rule], 6);
-            let ok = rule != "Scourge";
+            let ok = rule != "UnknownFacet";
             cases.push((rule, st, statics, if ok { String::new() } else { format!("the core does not resolve the {rule} rule of Test Bolt yet") }));
         }
         let ward = LiveMod { move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 1, defense_mod: 0, grants_rule: Rc::from(""), scope: Rc::from("melee"), attackers: false, once: false, game: false, name: Rc::from("Shield Wall") };
@@ -2556,13 +2525,13 @@ mod tests {
         };
         for how in ["record", "markers", "Regeneration", "Shielded", "Guarded", "Fortified"] {
             let (st, statics) = host(bolt_board(6, &[], 6).0, bolt_board(6, &[], 6).1, how);
-            cases.push((how, st, statics, if how == "Regeneration" { String::new() } else { target.to_string() }));
+            cases.push((how, st, statics, String::new()));
         }
         let (mut st, statics) = bolt_board(6, &[], 6);
         let mut list = st.profiles.list.clone();
         list[2].special_rules = vec!["Armor(3)".into()];
         st.profiles = Rc::new(crate::state::Profiles { list, index: Default::default() });
-        cases.push(("Armor", st, statics, target.to_string()));
+        cases.push(("Armor", st, statics, String::new()));
         for (what, st, statics, why) in cases {
             match ask(&st, &statics) {
                 ActStep::Refused { index: 2, reason } => assert_eq!(reason, format!("cast 0: {why}"), "{what}"),
@@ -2570,11 +2539,11 @@ mod tests {
                 other => panic!("{what}: {other:?}"),
             }
         }
-        // a joined hero as the target meets its HOST's records too (the table's `_solo_mods_of_chain`: the unit and its host)
+        // a joined hero as the target meets its HOST's records too and now asks the cast die
         let (mut st, statics) = bolt_board(6, &[], 6);
         (st.attached_to, st.buffs[2]) = (Rc::new(vec![None, None, None, Some(2)]), vec![ward.clone()]);
         let hero = [Begin, intent(HOLD, None), Input::Cast(CastInput { targets: vec!["bh".into()], ..test_bolt() })];
-        assert!(matches!(step_activation(&statics, &st, "a", &Terrain::default(), seams(), &hero, true), ActStep::Refused { index: 2, reason } if reason == "cast 0: bh meets Test Bolt with a rule the core does not say for spell damage yet"));
+        assert!(matches!(step_activation(&statics, &st, "a", &Terrain::default(), seams(), &hero, true), ActStep::NeedRoll { kind: "cast", .. }));
     }
 
     /// CC-6a/8a: every standing target of the spell takes its hits, in list order, each saved on its own dice (and testing morale
@@ -2787,7 +2756,7 @@ mod tests {
             statics[2].ctx.regen_named = regen_named;
             let mut tray = Tray::supplied(faces);
             let mut shot = ShootResult::default();
-            tray_cast(&statics, &mut st, 0, &test_bolt(), seams(), &mut tray, &mut shot);
+            tray_cast(&statics, &mut st, 0, &test_bolt(), crate::sim::Cover::Recorded(None), seams(), &mut tray, &mut shot);
             (st.alive[2], shot.rolls)
         };
         // Regeneration (named) bypassed by Disintegrate: only cast + save (no regen roll), 2 die.
@@ -3660,42 +3629,50 @@ mod tests {
         assert_eq!((&*state.buffs[0][0].grants_rule, &*state.buffs[1][0].grants_rule), ("Fearless", "Fearless"));
     }
 
-    /// CC-6a hazard 2, CC-13e: a record an earlier cast of the SAME activation would place is not on the board at activation start,
-    /// so a following damage cast on that target (or its joined unit) used to be refused at resolution, after the earlier cast's
-    /// die. `earlier_record_break` refuses it at its own input before any die, whatever the earlier die shows.
+    /// CC-13e lifted (one-core-cast K2 W3): a record an earlier cast of the SAME activation places on the target (or its
+    /// joined host) is now read by the following damage cast and resolves `Done` (no refusal before or after the die).
     #[test]
-    fn cc13e_damage_cast_after_an_earlier_record_is_refused_before_any_die() {
+    fn cc13e_damage_cast_after_an_earlier_record_resolves_with_the_new_record() {
         use crate::rules::{Spell, SpellModifier};
         let (mut st, mut statics) = bolt_board(2, &[], 6);
         st.casts = vec![4, 0, 0, 0];
         let debuff = Spell { name: "Withering".into(), effect_kind: "debuff".into(), threshold: 1, target_count: 1, modifier: SpellModifier { present: true, def_mod: -1.0, ..Default::default() }, ..Default::default() };
-        let hollow = Spell { name: "Hollow".into(), effect_kind: "debuff".into(), threshold: 1, target_count: 1, ..Default::default() };
-        statics[0].spells.extend([debuff, hollow]);
-        let first = |spell: &str, target: &str| CastInput { seq: 0, spell: spell.into(), targets: vec![target.into()], base: 4, threshold: 1, once: false, ..bolt(0) };
-        let run = |c0: CastInput, c1: CastInput, st: &State, faces: Option<u8>| {
+        statics[0].spells.push(debuff);
+        let first = |target: &str| CastInput { seq: 0, spell: "Withering".into(), targets: vec![target.into()], base: 2, threshold: 1, once: false, ..bolt(0) };
+        let drive = |statics: &[UnitStatic], st: &State, c0: CastInput, c1: CastInput, groups: &[Vec<u8>]| {
             let mut t = vec![Begin, intent(HOLD, None), Input::Cast(c0), Input::Cast(c1)];
-            t.extend(faces.map(|f| Faces(vec![f])));
-            step_activation(&statics, st, "a", &Terrain::default(), seams(), &t, true)
-        };
-        let why = "cast 1: Foe meets Test Bolt after cast 0 placed a record on it or its joined unit (the core does not say that for spell damage yet)";
-        // The earlier cast would put a debuff on Foe: the damage cast is refused at its input (index 3), no die asked, and the same
-        // whatever the earlier die shows (Cast 0 is not even rolled).
-        for faces in [None, Some(6), Some(1)] {
-            match run(first("Withering", "b"), CastInput { seq: 1, ..test_bolt() }, &st, faces) {
-                ActStep::Refused { index: 3, reason } => assert_eq!(reason, why, "faces {faces:?}"),
-                other => panic!("faces {faces:?}: expected Cast 1 refused at start, got {other:?}"),
+            let mut asked = Vec::new();
+            for g in groups {
+                match step_activation(statics, st, "a", &Terrain::default(), seams(), &t, true) {
+                    ActStep::NeedRoll { kind, count, target, owner, faces, .. } => {
+                        assert_eq!(faces, g.len());
+                        asked.push(format!("{kind}|{count}x{target}+|{owner}"));
+                        t.push(Faces(g.clone()));
+                    }
+                    other => panic!("expected NeedRoll, got {other:?}"),
+                }
             }
-        }
-        // Controls: a buff on self (not Foe's chain), an effect-less debuff on Foe (places nothing) and a damage cast first: the earlier die is asked.
-        for c0 in [first("Withering", "a"), first("Hollow", "b"), CastInput { seq: 0, ..test_bolt() }] {
-            assert!(matches!(run(c0, CastInput { seq: 1, ..test_bolt() }, &st, None), ActStep::NeedRoll { kind: "cast", .. }), "not refused");
-        }
-        // Joined hero: the debuff lands on host "b", the damage cast targets attached hero "bh": refused too.
+            (step_activation(statics, st, "a", &Terrain::default(), seams(), &t, true), asked)
+        };
+        // Cast 0 places Withering (-1 def) on Foe, Cast 1 lands Test Bolt at 5+ (Def 4+ worsened by -1).
+        let (done, asked) = drive(&statics, &st, first("b"), CastInput { seq: 1, ..test_bolt() }, &[vec![6], vec![6], vec![4, 5]]);
+        let ActStep::Done { state, lines, .. } = done else { panic!("expected Done, got {done:?}") };
+        assert_eq!(asked, ["cast|1x2+|Mystic", "cast|1x2+|Mystic", "spell_defense|2x5+|Foe"]);
+        assert_eq!(state.alive[2], 5);
+        assert!(lines.iter().any(|l| l.text == "-1 defense vs spell damage \u{2014} Withering (Foe saves on 5+)"), "{lines:?}");
+
+        // Joined hero: cast 0 places Withering on host "b", cast 1 targets attached hero "bh": host record is read and resolves Done.
+        statics[3] = UnitStatic { name: "Guard".into(), model_count: 1, wounds_max: vec![2], ctx: crate::unit::Ctx { defense: 4, quality: 4, tough: 2, modifier_sum: true, ..Default::default() }, ..Default::default() };
         st.attached_to = Rc::new(vec![None, None, None, Some(2)]);
         st.attached = Rc::new(vec![vec![], vec![], vec![3], vec![]]);
-        (st.alive[3], st.wounds[3], st.positions[3]) = (1, vec![1], vec![[8.0 * INCHES_TO_METERS, 0.0, 0.0]]);
+        (st.alive[3], st.wounds[3], st.positions[3]) = (1, vec![2], vec![[8.0 * INCHES_TO_METERS, 0.0, 0.0]]);
+        Rc::make_mut(&mut st.radii)[3] = vec![0.63 * INCHES_TO_METERS];
         let hero = CastInput { seq: 1, targets: vec!["bh".into()], ..test_bolt() };
-        assert!(matches!(run(first("Withering", "b"), hero, &st, None), ActStep::Refused { index: 3, reason } if reason.starts_with("cast 1: bh meets Test Bolt after cast 0")));
+        let (done_h, asked_h) = drive(&statics, &st, first("b"), hero, &[vec![6], vec![6], vec![4, 5], vec![6]]);
+        let ActStep::Done { state: sh, lines: lh, .. } = done_h else { panic!("expected Done for hero, got {done_h:?}") };
+        assert_eq!(asked_h, ["cast|1x2+|Mystic", "cast|1x2+|Mystic", "spell_defense|2x5+|Guard", "spell_morale|1x4+|Guard"]);
+        assert_eq!(sh.wounds[3], vec![1]);
+        assert!(lh.iter().any(|l| l.text == "-1 defense vs spell damage \u{2014} Withering (Guard saves on 5+)"), "{lh:?}");
     }
 
     // ---- CC-9a: NeedChoice carries lines and landings ----
@@ -4839,6 +4816,234 @@ mod tests {
         let ActStep::Done { state: s2, lines: l2, .. } = step_activation(&statics, &st, "a", &board, hero_seams, &t2, true) else { panic!("expected Done") };
         assert_eq!((s2.alive[0], s2.alive[1], s2.casts[1]), (0, 1, 0));
         assert_eq!(l2.iter().filter(|l| l.text == hero_line).count(), 1, "must still emit joined-hero-lives line once when this call kills the host: {l2:?}");
+    }
+
+    // ---- one-core-cast K2 (W1 + W2 + W3): every lifted weapon rule, target defense rule and live record ----
+
+    #[test]
+    fn k2_w1_pierce_over_half_range_from_caster_or_conduit_and_ignores_positive_def_mods() {
+        let (mut st, mut statics) = bolt_board(4, &["AP(1)", "Pierce"], 6);
+        statics[0].spells[0].range_in = 12.0;
+        // (1) At 10" of 12" (edge gap 8.74" > 6"): Pierce adds AP+1 -> saves on 6+ (Def 4+, AP 2).
+        for p in &mut st.positions[2] { p[0] = 10.0 * INCHES_TO_METERS; }
+        let (done, asked) = replay(&statics, &st, test_bolt(), &[vec![6], vec![5, 5, 5, 5], vec![6]]);
+        let ActStep::Done { state, lines, .. } = done else { panic!("expected Done, got {done:?}") };
+        assert_eq!(asked, ["cast|1x2+|Mystic", "spell_defense|4x6+|Foe", "spell_morale|1x4+|Foe"]);
+        assert_eq!(state.alive[2], 2, "5s fail 6+ save with Pierce AP+1");
+        assert!(lines.iter().any(|l| l.text.contains("Pierce +1 AP (over half range)")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.text == "Foe saves on 6+ (Def 4+, AP 2)"), "{lines:?}");
+
+        // (2) At 5" of 12" (edge gap 3.74" <= 6"): NO AP+1, but Pierce ignores positive +1 Ward while keeping -1 Hex.
+        for p in &mut st.positions[2] { p[0] = 5.0 * INCHES_TO_METERS; }
+        let mk_mod = |name: &str, d: i64| LiveMod {
+            move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0,
+            def_mod: d, defense_mod: 0, grants_rule: Rc::from(""), scope: Rc::from(""),
+            attackers: false, once: false, game: false, name: Rc::from(name),
+        };
+        st.buffs[2] = vec![mk_mod("Ward", 1), mk_mod("Hex", -1)];
+        let (done2, asked2) = replay(&statics, &st, test_bolt(), &[vec![6], vec![5, 5, 6, 6]]);
+        let ActStep::Done { state: s2, lines: l2, .. } = done2 else { panic!("expected Done, got {done2:?}") };
+        assert_eq!(asked2, ["cast|1x2+|Mystic", "spell_defense|4x6+|Foe"]);
+        assert_eq!(s2.alive[2], 4, "Hex -1 kept (Def 5+ + AP 1 = 6+), Ward +1 ignored");
+        assert!(l2.iter().any(|l| l.text == "Pierce: Test Bolt ignores Ward +1"), "{l2:?}");
+        assert!(l2.iter().any(|l| l.text == "-1 defense vs spell damage \u{2014} Hex (Foe saves on 5+)"), "{l2:?}");
+        assert!(!l2.iter().any(|l| l.text.contains("Pierce +1 AP")), "under half range: {l2:?}");
+
+        // (3) Same 5" caster-to-target, cast through Conduit at -4" (edge gap 7.74" > 6"): over half range FROM CONDUIT -> AP+1!
+        st.buffs[2].clear();
+        statics[1].name = "Conduit".into();
+        statics[1].spell_conduit = true;
+        statics[1].spell_conduit_casting_mod = 1;
+        st.positions[1] = vec![[-4.0 * INCHES_TO_METERS, 0.0, 0.0]];
+        (st.alive[1], st.wounds[1]) = (1, vec![1]);
+        Rc::make_mut(&mut st.radii)[1] = vec![0.63 * INCHES_TO_METERS];
+        let cast_c = CastInput { conduit: "ah".into(), ..test_bolt() };
+        let (done3, asked3) = replay(&statics, &st, cast_c, &[vec![6], vec![5, 5, 6, 6]]);
+        let ActStep::Done { state: s3, lines: l3, .. } = done3 else { panic!("expected Done, got {done3:?}") };
+        assert_eq!(asked3, ["cast|1x2+|Mystic", "spell_defense|4x6+|Foe"]);
+        assert_eq!(s3.alive[2], 4, "conduit puts target over half range: AP(2) -> 6+");
+        assert!(l3.iter().any(|l| l.text.contains("Pierce +1 AP (over half range)")), "{l3:?}");
+    }
+
+    #[test]
+    fn k2_w1_smash_rerolls_save_sixes_over_half_range_without_bypassing_regen() {
+        let (mut st, mut statics) = bolt_board(4, &["AP(1)", "Smash"], 6);
+        statics[0].spells[0].range_in = 24.0;
+        statics[2].ctx.regeneration = true;
+        statics[2].ctx.regen_target = 5;
+        statics[2].ctx.regen_target_spell = 5;
+        // (1) Over half range (14" of 24"): unmodified save 6s re-roll with Smash line, Regeneration STILL rolls.
+        for p in &mut st.positions[2] { p[0] = 14.0 * INCHES_TO_METERS; }
+        let (done, asked) = replay(&statics, &st, test_bolt(), &[vec![6], vec![6, 5, 4, 4], vec![1], vec![5, 1, 1]]);
+        let ActStep::Done { state, lines, .. } = done else { panic!("expected Done, got {done:?}") };
+        assert_eq!(asked, ["cast|1x2+|Mystic", "spell_defense|4x5+|Foe", "spell_defense|1x5+|Foe", "spell_attack|3x5+|Foe"]);
+        assert_eq!(state.alive[2], 4, "3 unsaved (re-rolled 6 failed), 1 regenerated -> 2 wounds");
+        assert!(lines.iter().any(|l| l.text.contains("Smash \u{2014} Bane over half range")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.text == "Smash: Foe re-rolls 1 unmodified Defense 6"), "{lines:?}");
+
+        // (2) Under half range (8" of 24"): no re-roll, no Smash line.
+        for p in &mut st.positions[2] { p[0] = 8.0 * INCHES_TO_METERS; }
+        let (done2, asked2) = replay(&statics, &st, test_bolt(), &[vec![6], vec![6, 5, 4, 4], vec![1, 1]]);
+        let ActStep::Done { state: s2, lines: l2, .. } = done2 else { panic!("expected Done, got {done2:?}") };
+        assert_eq!(asked2, ["cast|1x2+|Mystic", "spell_defense|4x5+|Foe", "spell_attack|2x5+|Foe"]);
+        assert_eq!(s2.alive[2], 4);
+        assert!(!l2.iter().any(|l| l.text.contains("Smash")), "{l2:?}");
+    }
+
+    #[test]
+    fn k2_w1_demolish_adds_ap_near_terrain_from_board_only() {
+        use crate::terrain::{CellParams, PlainTerrain, FOREST};
+        let (mut st, mut statics) = bolt_board(4, &["Demolish"], 6);
+        statics[0].spells[0].range_in = 12.0;
+        // Foe at x = 8", z = 0..6.5" -> on a 6x4 ft square 3"-cell grid (half_grid = 15): x=8" is col 17, z=0..6.5" is rows 15..17.
+        let mut cells = Vec::new();
+        for cx in 16..=19 {
+            for cz in 14..=18 {
+                cells.push([cx as f64, cz as f64, FOREST as f64]);
+            }
+        }
+        let cell_params = CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0, grid_size_inches: 3.0, inches_to_meters: INCHES_TO_METERS };
+        let board = Terrain::build(&PlainTerrain { cells, sandbox: vec![], pieces: vec![], containers: Vec::new(), walls: vec![], cell_params, ..Default::default() });
+        st.in_cover[2] = true;
+        let run_on = |st: &State, terrain: &Terrain, faces: &[Vec<u8>]| {
+            let mut t = vec![Begin, intent(HOLD, None), Input::Cast(test_bolt())];
+            let mut asked = Vec::new();
+            for g in faces {
+                match step_activation(&statics, st, "a", terrain, seams(), &t, true) {
+                    ActStep::NeedRoll { kind, count, target, owner, faces: n, .. } => {
+                        assert_eq!(n, g.len());
+                        asked.push(format!("{kind}|{count}x{target}+|{owner}"));
+                        t.push(Faces(g.clone()));
+                    }
+                    other => return (other, asked),
+                }
+            }
+            (step_activation(&statics, st, "a", terrain, seams(), &t, true), asked)
+        };
+        let (done, asked) = run_on(&st, &board, &[vec![6], vec![4, 4, 5, 5]]);
+        let ActStep::Done { state, lines, .. } = done else { panic!("expected Done, got {done:?}") };
+        assert_eq!(asked, ["cast|1x2+|Mystic", "spell_defense|4x5+|Foe"]);
+        assert_eq!(state.alive[2], 4, "near terrain -> Demolish AP+1 -> 4s fail 5+");
+        assert!(lines.iter().any(|l| l.text.contains("Demolish +1 AP (near terrain)")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.text.contains("Cover does not apply to spell damage")), "{lines:?}");
+
+        // In the open (empty board): no Demolish AP+1 -> saves on 4+.
+        st.in_cover[2] = false;
+        let (done2, asked2) = run_on(&st, &Terrain::default(), &[vec![6], vec![4, 4, 5, 5]]);
+        let ActStep::Done { state: s2, lines: l2, .. } = done2 else { panic!("expected Done, got {done2:?}") };
+        assert_eq!(asked2, ["cast|1x2+|Mystic", "spell_defense|4x4+|Foe"]);
+        assert_eq!(s2.alive[2], 6, "in the open -> no Demolish AP+1 -> 4s save");
+        assert!(!l2.iter().any(|l| l.text.contains("Demolish")), "{l2:?}");
+    }
+
+    #[test]
+    fn k2_w1_scourge_phantom_wounds_decide_spell_morale() {
+        let (st, statics) = bolt_board(4, &["Scourge"], 6);
+        // 4 hits at 4+: faces [4, 3, 1, 4] -> 2 blocks, 2 real wounds (4/6 left, above half), 1 unmodified 1 -> 2 phantom wounds -> tips morale!
+        let (done, asked) = replay(&statics, &st, test_bolt(), &[vec![6], vec![4, 3, 1, 4], vec![1]]);
+        let ActStep::Done { state, lines, .. } = done else { panic!("expected Done, got {done:?}") };
+        assert_eq!(asked, ["cast|1x2+|Mystic", "spell_defense|4x4+|Foe", "spell_morale|1x4+|Foe"]);
+        assert_eq!((state.alive[2], state.shaken[2]), (4, true));
+        assert!(lines.iter().any(|l| l.text == "Scourge: 2 phantom wounds count against Foe \u{2014} they decide its morale test"), "{lines:?}");
+    }
+
+    #[test]
+    fn k2_w2_spell_damage_handles_armor_shielded_guarded_fortified_and_growth_markers() {
+        // (1) Armor(4) on Defense 6+ -> counts as 4+ (+ AP 2 = 6+), logs Armor line.
+        let (st, mut statics) = bolt_board(2, &["AP(2)"], 6);
+        statics[2].ctx.defense = 4;
+        statics[2].ctx.armor_line = 4;
+        let (done, asked) = replay(&statics, &st, test_bolt(), &[vec![6], vec![6, 5]]);
+        let ActStep::Done { state, lines, .. } = done else { panic!("Armor: {done:?}") };
+        assert_eq!(asked, ["cast|1x2+|Mystic", "spell_defense|2x6+|Foe"]);
+        assert_eq!(state.alive[2], 5);
+        assert!(lines.iter().any(|l| l.text == "Foe has Armor(4): counts as Defense 4+"), "{lines:?}");
+
+        // (2) Shielded does NOT apply to spells -> saves at 4+ (+ AP 2 = 6+), logs negative Shielded line.
+        let (st, mut statics) = bolt_board(2, &["AP(2)"], 6);
+        statics[2].ctx.shielded = true;
+        let (done, asked) = replay(&statics, &st, test_bolt(), &[vec![6], vec![5, 6]]);
+        let ActStep::Done { state, lines, .. } = done else { panic!("Shielded: {done:?}") };
+        assert_eq!(asked, ["cast|1x2+|Mystic", "spell_defense|2x6+|Foe"]);
+        assert_eq!(state.alive[2], 5, "Shielded must not improve save to 5+");
+        assert!(lines.iter().any(|l| l.text == "Shielded does not apply to spell damage (\"hits that are not from spells\") \u{2014} Foe saves on 4+"), "{lines:?}");
+
+        // (3) Guarded does NOT apply to spells -> saves at 4+ (+ AP 2 = 6+), logs negative Guarded line.
+        let (st, mut statics) = bolt_board(2, &["AP(2)"], 6);
+        statics[2].ctx.guarded = true;
+        statics[2].ctx.guarded_name = "Guarded";
+        let (done, asked) = replay(&statics, &st, test_bolt(), &[vec![6], vec![5, 6]]);
+        let ActStep::Done { state, lines, .. } = done else { panic!("Guarded: {done:?}") };
+        assert_eq!(asked, ["cast|1x2+|Mystic", "spell_defense|2x6+|Foe"]);
+        assert_eq!(state.alive[2], 5);
+        assert!(lines.iter().any(|l| l.text == "Guarded does not apply to spell damage (its +1 is for being shot or charged from over 9\") \u{2014} Foe saves on 4+"), "{lines:?}");
+
+        // (4) Fortified reduces AP(2) to AP(1) -> saves at 5+, logs Fortified line.
+        let (st, mut statics) = bolt_board(2, &["AP(2)"], 6);
+        statics[2].ctx.fortified = true;
+        let (done, asked) = replay(&statics, &st, test_bolt(), &[vec![6], vec![5, 4]]);
+        let ActStep::Done { state, lines, .. } = done else { panic!("Fortified: {done:?}") };
+        assert_eq!(asked, ["cast|1x2+|Mystic", "spell_defense|2x5+|Foe"]);
+        assert_eq!(state.alive[2], 5, "5 saves at 5+ with Fortified AP(1)");
+        assert!(lines.iter().any(|l| l.text == "Fortified: Foe takes the hits at AP(1) instead of AP(2) \u{2014} saves on 5+"), "{lines:?}");
+
+        // (5) Growth markers (Defensive Growth +1/marker, Fortified Growth -1 AP/2 markers) with 2 markers -> Def 2+, AP 1 -> saves on 3+.
+        let (mut st, mut statics) = bolt_board(2, &["AP(2)"], 6);
+        st.growth_markers[2] = 2;
+        statics[2].growth = vec![
+            crate::unit::GrowthRule { name: "Defensive Growth".into(), defense_per_marker: 1, ..Default::default() },
+            crate::unit::GrowthRule { name: "Fortified Growth".into(), enemy_ap_per_two: -1, ..Default::default() },
+        ];
+        let (done, asked) = replay(&statics, &st, test_bolt(), &[vec![6], vec![3, 2]]);
+        let ActStep::Done { state, lines, .. } = done else { panic!("Growth: {done:?}") };
+        assert_eq!(asked, ["cast|1x2+|Mystic", "spell_defense|2x3+|Foe"]);
+        assert_eq!(state.alive[2], 5, "3 saves at 3+ with Defensive Growth +2 and Fortified Growth AP(-1)");
+        assert!(lines.iter().any(|l| l.text == "+2 defense vs spell damage \u{2014} Defensive Growth (Foe saves on 2+)"), "{lines:?}");
+        assert!(lines.iter().any(|l| l.text == "Fortified Growth: Foe takes the hits at AP(1) instead of AP(2) \u{2014} saves on 3+"), "{lines:?}");
+    }
+
+    #[test]
+    fn k2_w3_spell_damage_reads_live_records_scopes_and_earlier_cast_records() {
+        use crate::rules::{Spell, SpellModifier};
+        let mk_mod = |name: &str, d: i64, scope: &str| LiveMod {
+            move_mod: 0, range_in: 0, hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0,
+            def_mod: d, defense_mod: 0, grants_rule: Rc::from(""), scope: Rc::from(scope),
+            attackers: false, once: false, game: false, name: Rc::from(name),
+        };
+        // (1) Live unscoped -1 debuff + melee-scoped +1 buff: Hex applies (Def 5+), melee buff does NOT apply.
+        let (mut st, statics) = bolt_board(2, &["AP(2)"], 6);
+        st.buffs[2] = vec![mk_mod("Hex", -1, ""), mk_mod("Shield Wall", 1, "melee"), mk_mod("Dust Screen", 1, "shooting")];
+        let (done, asked) = replay(&statics, &st, test_bolt(), &[vec![6], vec![6, 5]]);
+        let ActStep::Done { state, lines, .. } = done else { panic!("live mods: {done:?}") };
+        assert_eq!(asked, ["cast|1x2+|Mystic", "spell_defense|2x6+|Foe"]);
+        assert_eq!(state.alive[2], 5);
+        assert!(lines.iter().any(|l| l.text == "-1 defense vs spell damage \u{2014} Hex (Foe saves on 5+)"), "{lines:?}");
+        assert!(lines.iter().any(|l| l.text == "Shield Wall does not apply to spell damage (its modifier is scoped to melee) \u{2014} Foe saves on 5+"), "{lines:?}");
+        assert!(lines.iter().any(|l| l.text == "Dust Screen does not apply to spell damage (its modifier is scoped to shooting) \u{2014} Foe saves on 5+"), "{lines:?}");
+        assert!(lines.iter().any(|l| l.text == "Foe saves on 6 only (Def 5+, AP 2 \u{2014} a natural 6 always saves)"), "{lines:?}");
+
+        // (2) Earlier cast in the SAME activation (CC-13e): cast 0 places Withering (-1 def) on Foe, cast 1 (Test Bolt) reads it and resolves Done!
+        let (mut st, mut statics) = bolt_board(2, &[], 6);
+        st.casts = vec![4, 0, 0, 0];
+        statics[0].spells.push(Spell { name: "Withering".into(), effect_kind: "debuff".into(), threshold: 1, target_count: 1, modifier: SpellModifier { present: true, def_mod: -1.0, ..Default::default() }, ..Default::default() });
+        let c0 = CastInput { seq: 0, spell: "Withering".into(), targets: vec!["b".into()], base: 2, threshold: 1, once: false, ..bolt(0) };
+        let c1 = CastInput { seq: 1, ..test_bolt() };
+        let mut t = vec![Begin, intent(HOLD, None), Input::Cast(c0), Input::Cast(c1)];
+        let mut asked2 = Vec::new();
+        for g in [vec![6u8], vec![6], vec![4, 5]] {
+            match step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) {
+                ActStep::NeedRoll { kind, count, target, owner, faces, .. } => {
+                    assert_eq!(faces, g.len());
+                    asked2.push(format!("{kind}|{count}x{target}+|{owner}"));
+                    t.push(Faces(g));
+                }
+                other => panic!("expected NeedRoll, got {other:?}"),
+            }
+        }
+        let ActStep::Done { state: s2, lines: l2, .. } = step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) else { panic!("expected Done") };
+        assert_eq!(asked2, ["cast|1x2+|Mystic", "cast|1x2+|Mystic", "spell_defense|2x5+|Foe"]);
+        assert_eq!(s2.alive[2], 5, "4 fails 5+ save because cast 0 placed Withering -1 on Foe");
+        assert!(l2.iter().any(|l| l.text == "-1 defense vs spell damage \u{2014} Withering (Foe saves on 5+)"), "{l2:?}");
     }
 }
 
