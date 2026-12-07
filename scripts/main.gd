@@ -1109,7 +1109,6 @@ func _run_solo_ai_turn() -> void:
 	# already shows — and the round plan is primed on its OWN frame so the round-start
 	# whole-army compute never compounds onto the first unit's burst.
 	_show_dream_overlay()
-	solo_controller.prime_round_plan()
 	if not _solo_batch:
 		await get_tree().process_frame
 	var moved := 0
@@ -2019,9 +2018,6 @@ func _solo_pump() -> void:
 		return
 	_solo_ai_busy = true
 	_show_dream_overlay()   # centred "NACHTMAHR dreams…" for the WHOLE AI compute phase (maintainer)
-	# Community #163: pay the round-start whole-army plan on its own frame (cached — the
-	# first activation would otherwise build it lazily inside its synchronous burst).
-	solo_controller.prime_round_plan()
 	if not _solo_batch:
 		await get_tree().process_frame
 	var tail_count := 0

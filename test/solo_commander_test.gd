@@ -110,20 +110,6 @@ func test_kriegsherr_shooter_holds_the_clean_shot_off_an_unreachable_marker() ->
 	assert_str(str((hf.get("data", {}) as Dictionary).get("order", ""))).is_equal("hold_fire")
 
 
-func test_planner_promise_outbids_the_hold_on_a_cheap_reachable_marker() -> void:
-	# NML-210 doctrine: a rush-reachable marker (13", ONE march round) with a modest volley in hand
-	# is a PROMISED seize — the round planner priced the trade, and the commander hold must not
-	# freeze a promised runner (that would rebuild the baseline's 82%-short pathology). The unit
-	# moves toward the marker instead of holding.
-	var kh := _shooter_board(13.0)
-	var sc_kh: SoloController = kh[0]
-	sc_kh.difficulty_seed = 7
-	sc_kh.set_difficulty(2, SoloDifficulty.for_grade("nachtmahr", 7))
-	sc_kh.activate_next_ai_unit()
-	assert_int(int(sc_kh.last_report.get("action", -1))).is_not_equal(AiDecision.Action.HOLD)
-	assert_bool(bool(sc_kh.last_report.get("to_objective", false)) 		or int(sc_kh.last_report.get("action", -1)) != AiDecision.Action.HOLD).is_true()
-
-
 func test_zero_persistence_tier_never_holds_fire() -> void:
 	# NML-211: NONE-tier machinery (persistence 0) kept alive for the later persona rebuild.
 	var pair := _shooter_board(30.0)
@@ -149,29 +135,6 @@ func test_null_ai_shooter_never_enters_the_commander() -> void:
 	assert_int(int(sc.last_report.get("action", -1))).is_not_equal(AiDecision.Action.HOLD)
 	for rec in sc.drain_decisions():
 		assert_str(str((rec as Dictionary).get("kind", ""))).is_not_equal("commander")
-
-
-func test_seize_task_shooter_without_a_shot_marches_with_no_hold_order() -> void:
-	# NML-210: enemy 40" away (out of the 24" rifle) with a FEASIBLE marker 30" off — the round
-	# plan sends the gun to the marker. A promised runner carries NO hold-fire order at all (its
-	# abort record disappears BY DESIGN; the "AI [plan]" record is the transparency line now),
-	# and the unit is never frozen.
-	var gun := _unit(2, [Vector3.ZERO], [], "Gunners")
-	_arm(gun, [{"name": "Rifle", "range": 24, "attacks": 3, "rules": []}])
-	var enemy := _unit(1, [Vector3(40.0 * IN2M, 0, 0)], [], "Grunts")
-	var sc := _controller([gun, enemy])
-	_wire_objectives(sc, [Vector3(0, 0, 30.0 * IN2M)])
-	sc.difficulty_seed = 7
-	sc.set_difficulty(2, SoloDifficulty.for_grade("nachtmahr", 7))
-	sc.activate_next_ai_unit()
-	assert_int(int(sc.last_report.get("action", -1))).is_not_equal(AiDecision.Action.HOLD)
-	var recs := sc.drain_decisions()
-	assert_bool(_hold_fire_record(recs).is_empty()).is_true()
-	var has_plan := false
-	for rec in recs:
-		if str((rec as Dictionary).get("kind", "")) == "plan":
-			has_plan = true
-	assert_bool(has_plan).is_true()
 
 
 func test_ranged_hold_is_not_frozen_in_the_final_round() -> void:

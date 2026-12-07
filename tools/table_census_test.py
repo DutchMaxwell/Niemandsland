@@ -662,10 +662,10 @@ def test_the_real_manifest_counts_the_beats_family_with_its_own_owners():
 
 
 MOVE_FILES_GROUP = sorted([
-    "scripts/solo/ai_round_planner.gd", "scripts/solo/ai_shooting.gd",
+    "scripts/solo/ai_shooting.gd",
 ])
 MOVE_TREE_GROUP = sorted("scripts/solo/solo_controller.gd:" + n for n in (
-    "_act", "_solve_position", "_plan_for_round", "prime_round_plan", "_difficulty_target_pick"))
+    "_act", "_difficulty_target_pick"))
 
 
 def test_the_real_manifest_counts_the_move_family_with_its_own_owners():

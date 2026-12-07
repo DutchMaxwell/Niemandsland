@@ -12,8 +12,6 @@
 "test/ai_planner_candidates_test.gd": 0.1,
 "test/ai_planner_depth_seam_test.gd": 0.1,
 "test/ai_planner_describe_test.gd": 0.1,
-"test/ai_position_test.gd": 0.1,
-"test/ai_round_planner_test.gd": 0.1,
 "test/ai_shooting_test.gd": 0.1,
 "test/ai_shot_recorder_test.gd": 0.1,
 "test/ai_spell_test.gd": 0.3,

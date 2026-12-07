@@ -73,21 +73,17 @@ melee_charge scripts/main.gd:_solo_parry_strike 28 1
 melee_charge scripts/main.gd:_solo_retreating_strike 35 1
 melee_charge TOTAL 825 10
 move_executor TOTAL 0 0
-move_files scripts/solo/ai_round_planner.gd 192 1
 move_files scripts/solo/ai_shooting.gd 242 6
-move_files TOTAL 434 7
+move_files TOTAL 242 6
 move_research TOTAL 0 0
-move_tree scripts/solo/solo_controller.gd:_act 772 3
+move_tree scripts/solo/solo_controller.gd:_act 735 3
 move_tree scripts/solo/solo_controller.gd:_difficulty_target_pick 50 1
-move_tree scripts/solo/solo_controller.gd:_plan_for_round 61 4
-move_tree scripts/solo/solo_controller.gd:_solve_position 122 2
-move_tree scripts/solo/solo_controller.gd:prime_round_plan 8 2
-move_tree TOTAL 1013 12
+move_tree TOTAL 785 4
 planner scripts/solo/ai_planner.gd 281 4
-planner scripts/solo/ai_position.gd 400 1
+planner scripts/solo/ai_position.gd 74 1
 planner scripts/solo/ai_spell.gd 633 3
 planner scripts/solo/battle_sim.gd 763 19
-planner TOTAL 2077 27
+planner TOTAL 1751 27
 planner_shared scripts/solo/ai_combat_math.gd 611 7
 planner_shared scripts/solo/ai_ev.gd 1333 10
 planner_shared TOTAL 1944 17
@@ -95,8 +91,8 @@ planner_tag erlkoenig 58 734
 planner_tag live_helper 5 32
 planner_tag table_dead 19 99
 planner_tag table_live 69 1233
-planner_tag tree 27 536
-planner_tag TOTAL 178 2634
+planner_tag tree 20 298
+planner_tag TOTAL 171 2396
 owner activation_start reanim_begin_activation 1 one-core-reanimation/3.1
 owner activation_start reanim_controller_helpers 7 one-core-reanimation/3.2
 owner activation_start reanim_landing 2 one-core-reanimation/3.1
@@ -128,6 +124,6 @@ owner hit_save_shared spells 5 H-45
 owner hit_save_shared table_internal 3 H-46
 owner hit_save_shared trap 2 H-42
 owner hit_save_shared TOTAL 42 -
-owner move_tree move_tree_decision 12 one-core-move/4.6
-owner move_tree TOTAL 12 -
-TABLE LINES LEFT: 9145
+owner move_tree move_tree_decision 4 one-core-move/4.6
+owner move_tree TOTAL 4 -
+TABLE LINES LEFT: 8399

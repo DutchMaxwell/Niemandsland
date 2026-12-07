@@ -2250,26 +2250,6 @@ func _act(unit: GameUnit) -> Dictionary:
 			"candidates": [], "chosen": "rushes (EV floor)", "why": "ev-floor tempo",
 			"data": {"obj_dist_in": obj_dist, "enemy_dist_in": enemy_dist,
 				"shoot_after_advance": bool(ctx["shoot_after_advance"])}})
-	# NML-210 PLAN ENFORCEMENT: the official tree parks a shooter with a target in range (HOLD) —
-	# but a PROMISED runner off its marker must march, or the plan's feasible arrival dissolves
-	# back into the baseline's 82%-short pathology. The planner already priced the volley trade.
-	# Rule-driven holds (Relentless / Immobile) still override below; on the marker it holds fine.
-	elif diff2 != null and action == AiDecision.Action.HOLD and has_obj \
-			and str((_plan_for_round().get(unit.unit_id, {}) as Dictionary).get("kind", "")) == "seize" \
-			and obj_dist > OBJECTIVE_CONTROL_IN:
-		# (No enemy_in_charge guard: a HOLD here is never a foregone charge — a charging unit's
-		# action is CHARGE, not HOLD. The planner priced the threat when it promised the arrival.)
-		action = AiDecision.Action.RUSH
-		do_shoot = false
-		if obj_dist <= advance + OBJECTIVE_CONTROL_IN and bool(ctx["shoot_after_advance"]):
-			action = AiDecision.Action.ADVANCE
-			do_shoot = true
-		dec["toward"] = AiDecision.Toward.OBJECTIVE
-		action_why = "round plan: the promised arrival beats the hold"
-		record_decision({"kind": "plan", "unit": unit.get_name(),
-			"rule": "Round planner (NML-210): a seize-task unit off its marker marches — the promised arrival outbids the tree's hold",
-			"candidates": [], "chosen": AiDecision.action_name(action) + " toward objective",
-			"why": "plan enforcement", "data": {"obj_dist_in": obj_dist}})
 	# Relentless / Indirect overlay (Solo & Co-Op AI overlays; Indirect is wave 5): a Relentless or
 	# Indirect ranged weapon with an enemy in range → Hold and shoot. The record names the trigger.
 	var hold_rule := hold_and_shoot_rule(weapons, shoot_range > 0 and enemy_dist <= float(shoot_range), unit)
@@ -2318,7 +2298,6 @@ func _act(unit: GameUnit) -> Dictionary:
 	# STEP-6 PLANNER HOOK (NML-995, plan D6): the core mission planner overrides the whole tree
 	# decision (action, target, shot, destination) when its preset is live; the position solver and
 	# the Wave-1 single-hooks below are subsumed and skipped. {} keeps everything byte-identical.
-	var planner_used := false
 	var planned_verb := -1   # the verb the adopted plan picked (-1: no plan)
 	var pl := {}
 	var _ph_plan := 0
@@ -2341,7 +2320,6 @@ func _act(unit: GameUnit) -> Dictionary:
 			report["toward"] = AiDecision.Toward.ENEMY
 			report["dist_in"] = enemy_dist
 			return report
-		planner_used = true
 		action = int(pl["action"])
 		planned_verb = action
 		do_shoot = bool(pl["shoot"])
@@ -2397,21 +2375,6 @@ func _act(unit: GameUnit) -> Dictionary:
 				_rule_note(report, "%s: the adopted charge on %s was rejected (%s); rushes instead" % [
 					unit.get_name(), target_unit.get_name(), charge_deny], true)
 		_rule_note(report, str(pl["why"]), false)
-	if not planner_used and (action == AiDecision.Action.RUSH or action == AiDecision.Action.ADVANCE) and _position_solver_active():
-		var sol := _solve_position(unit, target_unit, weapons, archetype, advance, rush, obj_pos, has_obj, int(dec["toward"]), do_shoot)
-		if bool(sol.get("used", false)):
-			solver_used = true
-			action = int(sol["action"])
-			do_shoot = bool(sol["shoot"])
-			dec["toward"] = int(sol["toward"])
-			action_why = str(sol["why"])
-			var new_target := sol.get("target", target_unit) as GameUnit
-			if new_target != null and new_target != target_unit:
-				target_unit = new_target
-				report["target"] = target_unit
-				tcentre = unit_centre(target_unit)
-				enemy_dist = MoveIntent.distance_inches(centre, tcentre)
-			solver_goal = sol["goal"]
 	# FAST-UNIT FLANKING DOCTRINE (AI plausibility wave 1): a fast ranged unit that would walk toward an
 	# enemy it can't shoot THIS activation (out of range, or range without line of sight) instead heads
 	# for a FLANK firing anchor — a stand-off point on the target's flank with range + LOS. Reachable
@@ -3471,12 +3434,6 @@ func _commander_ranged_hold(unit: GameUnit, target: GameUnit, weapons: Array, ac
 		return {}
 	if _commander_role(unit) != CmdRole.RANGED_LINE:
 		return {}
-	# NML-210: a unit the ROUND PLANNER sent to a marker is never frozen by the hold — the plan
-	# already priced the volley trade (feasible arrival beats it), and freezing a promised runner
-	# would rebuild the baseline's 82%-short pathology overlay by overlay.
-	var plan_task: Dictionary = _plan_for_round().get(unit.unit_id, {}) if active_difficulty() != null else {}
-	if str(plan_task.get("kind", "")) == "seize":
-		return {}
 	var tier := diff.persistence_tier()
 	if tier <= 0:
 		return {}
@@ -3771,16 +3728,6 @@ func _flank_goal(unit: GameUnit, target: GameUnit, range_in: float, advance_in: 
 				best = {"found": true, "goal": anchor, "within_advance": reach_now,
 					"angle_deg": float(mag) * float(side), "dist_in": dist_to, "ring_in": ring_in, "ev": ring_ev}
 	return best
-
-
-# ===== AI plausibility stage 1 — the dedicated POSITION SOLVER adapter (AiPosition) =====
-
-## Whether the joint move×target position pipeline is live for THIS activation: only when a difficulty is
-## configured (arena / a graded human-vs-AI solo game) AND the geometry callables are wired. The default
-## null-AI path never enters here, so it stays byte-identical (§ the
-## opts-pattern discipline). Headless unit tests without injected LOS also fall through untouched.
-func _position_solver_active() -> bool:
-	return active_difficulty() != null and (los_checker.is_valid() or unit_los_checker.is_valid())
 
 
 ## Whether THIS activation routes through the 1-ply mission planner (NML-995, plan D6). Only the
@@ -4466,160 +4413,6 @@ func _solve_planner(unit: GameUnit) -> Dictionary:
 	# activation. The GDScript 1-ply AiPlanner.plan that used to answer here said `used:false` in 13 of 13 soak cases.
 	_planner_intent = {}
 	return {}
-
-
-## Difficulty → position-band width: the ev_noise knob finally gets a real surface (POSITION choice). A
-## wide band at Rekrut (2nd/3rd-best firing spot allowed), narrowing to argmax at Kriegsherr/Albtraum.
-func _position_band_frac(diff: SoloDifficulty) -> float:
-	return diff.ev_noise if diff != null else 0.0
-
-
-## Build the AiPosition params from live units and run the solver. Returns {} (no override) when the
-## solver is inactive or finds nothing worth changing; otherwise the mapped result the caller applies:
-## {used, action:int(AiDecision.Action), shoot:bool, toward:int(AiDecision.Toward), target:GameUnit,
-##  goal:Vector3, why:String}. Pure of side effects apart from the one explainability record it emits.
-func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, archetype: int,
-		advance: float, rush: float, obj_pos: Vector3, has_obj: bool, dec_toward: int, do_shoot: bool) -> Dictionary:
-	var diff := active_difficulty()
-	if diff == null or unit == null or primary_target == null:
-		return {}
-	var centre := unit_centre(unit)
-	var yy := centre.y
-	var in_per_m := 1.0 / INCHES_TO_METERS
-	var own_pid: int = int(unit.unit_properties.get("player_id", 0))
-	var to_obj: bool = dec_toward == AiDecision.Toward.OBJECTIVE and has_obj
-	var is_shooter: bool = (archetype == AiArchetype.Type.SHOOTING or archetype == AiArchetype.Type.HYBRID) \
-		and not AiShooting.profiles_in_range(weapons, 0.0).is_empty()
-
-	# Attacker channel: OUR ranged volley (Sergeant-stamped, expended-Limited filtered) + context.
-	var our_profiles: Array = AiEv.stamp_sergeant(filter_limited(unit, AiShooting.profiles_in_range(weapons, 0.0)), unit)
-	var our_ctx: Dictionary = AiEv.ctx_for(unit, false, 0)
-	var base_range_in: float = float(AiArchetype.max_range_inches(weapons)) + shooting_range_bonus(unit)
-
-	# Target + threat lists — every LIVE enemy of THIS unit's side (side-agnostic: both-AI arena defenders
-	# target their own enemies). Aircraft are unshootable-for-free targets but valid firing targets.
-	var targets: Array = []
-	var threats: Array = []
-	if army_manager != null:
-		for g in army_manager.get_all_game_units():
-			var gu := g as GameUnit
-			if gu == null or gu.is_destroyed() or unit_in_reserve(gu):
-				continue
-			if int(gu.unit_properties.get("player_id", 0)) == own_pid:
-				continue
-			if gu.has_method("is_attached") and gu.is_attached():
-				continue
-			var gc := unit_centre(gu)
-			var g2 := Vector2(gc.x, gc.z)
-			var pen: float = target_range_penalty_in(gu) if is_aircraft(gu) else 0.0
-			targets.append({"centre": g2,
-				"def_ctx": AiEv.ctx_for(gu, majority_in_cover(gu), counter_models_of(gu)),
-				"range_penalty_in": pen})
-			threats.append({"centre": g2, "range_in": float(AiArchetype.max_range_inches(_unit_weapons(gu)))})
-	if is_shooter and targets.is_empty():
-		return {}
-
-	# Legality + geometry closures (capture the acting unit's footprint + the live spacing zones once).
-	var own_r := _deploy_footprint_radius(unit)
-	var zones := _spacing_zones_world(unit, own_r, null)
-	# The coarse centre-to-centre terrain LOS is the hypothetical-spot gate (per-model LOS needs real units
-	# placed at the candidate — the same gate Wave-1's flank/anchor already validate candidates with).
-	var los_at := func(a: Vector2, b: Vector2) -> bool:
-		if los_checker.is_valid():
-			return bool(los_checker.call(Vector3(a.x, yy, a.y), Vector3(b.x, yy, b.y)))
-		return true
-	var cover_at := func(pt: Vector2) -> bool:
-		if not terrain_type_at.is_valid():
-			return false
-		return TerrainRules.gives_cover(int(terrain_type_at.call(Vector3(pt.x, yy, pt.y))))
-	var legal_at := func(pt: Vector2) -> bool:
-		var w := Vector3(pt.x, yy, pt.y)
-		if _clamp_to_bounds(w).distance_to(w) > 0.0005:
-			return false
-		if _world_forbidden(w, own_r):
-			return false
-		for z in zones:
-			if ((z as Dictionary)["c"] as Vector2).distance_to(pt) < float((z as Dictionary)["r"]):
-				return false
-		return true
-	# Friendly firing lanes to yield (Wave-1 coordination, extended to the whole candidate set).
-	var corridors := _friendly_fire_corridors(unit)
-	var lane_clear_m: float = _deploy_footprint_radius(unit) + LANE_CLEAR_MARGIN_IN * INCHES_TO_METERS
-	var blocks_friend := func(pt: Vector2) -> bool:
-		for c in corridors:
-			var cd := c as Dictionary
-			if Geom2D.point_seg_distance(pt, cd["a"], cd["b"]) < lane_clear_m:
-				return true
-		return false
-
-	var naive_goal := obj_pos if to_obj else unit_centre(primary_target)
-	var params := {
-		"from": Vector2(centre.x, centre.z),
-		"toward": Vector2(naive_goal.x, naive_goal.z),
-		"advance_m": advance * INCHES_TO_METERS,
-		"rush_m": rush * INCHES_TO_METERS,
-		"quick_shot": (unit.has_special_rule("Quick Shot") and RulesRegistry.unit_rule_active(unit, "Quick Shot")) \
-			or AiSpell.granted_rules_of(unit, primary_target).has("Quick Shot"),   # GH #325 spell grant
-		"our_profiles": our_profiles, "our_ctx": our_ctx, "shoot_range_in": base_range_in,
-		"targets": targets, "threats": threats, "in_per_m": in_per_m, "is_shooter": is_shooter,
-		"objective": ({"pos": Vector2(obj_pos.x, obj_pos.z),
-			"seize_ring_m": OBJECTIVE_CONTROL_IN * INCHES_TO_METERS,
-			"to_objective": to_obj, "final_round": _is_final_round()} if has_obj else {}),
-		"los": los_at, "cover_at": cover_at, "legal_at": legal_at, "blocks_friend": blocks_friend,
-		"band_frac_pick": _position_band_frac(diff),
-		# A distinct seed part (7331) decorrelates the POSITION band draw from the target-tie draw, which
-		# also runs noisy_pick on the same activation seed — same reproducibility, independent deviations.
-		"pick": func(n: int) -> int: return diff.noisy_pick(n, _knob_seed_parts(unit) + [7331]),
-	}
-	var sol := AiPosition.solve(params)
-	if not bool(sol.get("used", false)):
-		return {}
-
-	var ti: int = int(sol.get("target_index", -1))
-	var chosen_target: GameUnit = primary_target
-	if ti >= 0 and ti < targets.size() and army_manager != null:
-		# Map the winning target descriptor back to its GameUnit (re-walk in the same order it was built).
-		chosen_target = _enemy_by_centre(unit, (targets[ti] as Dictionary)["centre"])
-		if chosen_target == null:
-			chosen_target = primary_target
-	var goal2: Vector2 = sol["goal"]
-	var goal := Vector3(goal2.x, yy, goal2.y)
-	var act: int = AiDecision.Action.ADVANCE if str(sol["action"]) == "advance" else AiDecision.Action.RUSH
-	var toward: int = AiDecision.Toward.OBJECTIVE if str(sol["toward"]) == "objective" else AiDecision.Toward.ENEMY
-	record_decision({"kind": "position", "unit": unit.get_name(),
-		"rule": "Stage 1 position solver: joint move×target enumeration → hard filters (LOS/range/cover/lane) → dual-channel (EV + location veto) → argmax within the %s band" % diff.grade_name,
-		"candidates": [], "chosen": AiDecision.action_name(act) + (" and shoots" if bool(sol["shoot"]) else ""),
-		"why": str(sol.get("why", "")),
-		"data": {"considered": int(sol.get("considered", 0)), "shooters": int(sol.get("shooters", 0)),
-			"filtered": sol.get("filtered", {}), "chosen_ev": float(sol.get("chosen_ev", 0.0)),
-			"chosen_loc": float(sol.get("chosen_loc", 0.0)), "deviation": int(sol.get("deviation", 0)),
-			"grade": diff.grade_name}})
-	return {"used": true, "action": act, "shoot": bool(sol["shoot"]), "toward": toward,
-		"target": chosen_target, "goal": goal, "why": str(sol.get("why", ""))}
-
-
-## Map a target descriptor's world-plane centre back to its live GameUnit (nearest enemy centre match). The
-## descriptor list is built from live units in one pass, so an exact-centre match recovers the unit.
-func _enemy_by_centre(unit: GameUnit, centre2: Vector2) -> GameUnit:
-	if army_manager == null:
-		return null
-	var own_pid: int = int(unit.unit_properties.get("player_id", 0))
-	var best: GameUnit = null
-	var best_d := INF
-	for g in army_manager.get_all_game_units():
-		var gu := g as GameUnit
-		if gu == null or gu.is_destroyed() or unit_in_reserve(gu):
-			continue
-		if int(gu.unit_properties.get("player_id", 0)) == own_pid:
-			continue
-		if gu.has_method("is_attached") and gu.is_attached():
-			continue
-		var gc := unit_centre(gu)
-		var d := Vector2(gc.x, gc.z).distance_to(centre2)
-		if d < best_d:
-			best_d = d
-			best = gu
-	return best
 
 
 # ===== Wave 6 — the Caster(X) cast phase (official Solo & Co-Op v3.5.0 "Caster" procedure) =====
@@ -7366,44 +7159,6 @@ func _nearest_uncontrolled_objective(from: Vector3, activating_unit: GameUnit = 
 	if not (objs is Array):
 		return NO_OBJECTIVE
 	var arr: Array = objs
-	# NML-210 ROUND PLANNER (NACHTMAHR): the greedy per-unit pick below is replaced by the round's
-	# GLOBAL assignment — the unit goes to ITS promised marker (lane-spread for pairs), a planned
-	# fighter gets none. The null-difficulty path never enters and keeps
-	# the official greedy byte-identically.
-	if activating_unit != null and active_difficulty() != null:
-		var tasks := _plan_for_round()
-		if tasks.has(activating_unit.unit_id):
-			var task: Dictionary = tasks[activating_unit.unit_id]
-			if str(task.get("kind", "")) == "seize":
-				var mi: int = int(task.get("marker", -1))
-				if mi >= 0 and mi < arr.size():
-					var mpos: Vector3 = arr[mi]
-					# Promise done (a runner arrived earlier this round)? Re-purpose: fight on.
-					if _units_controlling(mpos, ai_slot, activating_unit) > _units_controlling(mpos, human_slot, null):
-						return NO_OBJECTIVE
-					var lane: int = int(task.get("lane", 0))
-					if lane > 0:
-						# Lateral lane spread for the contested pair: stay inside the 3" seize ring.
-						var dirv: Vector3 = mpos - from
-						dirv.y = 0.0
-						var perp := Vector3(-dirv.z, 0.0, dirv.x).normalized()
-						return mpos + perp * (2.5 * 0.0254)
-					return mpos
-			elif str(task.get("kind", "")) == "fight":
-				# GARRISON LOCK (maintainer: "wieder bleiben einheiten doof stehen oder ruckeln blöd
-				# herum"; trace g61005: a unit stands ON its marker in R1 and walks away in R2, then
-				# never returns — 22 such A-B-A swings across 8 games). A "fight" task used to drop
-				# the objective entirely, so a unit already HOLDING a marker was sent hunting and gave
-				# the marker up for free. If this unit is the only reason we hold a marker, that
-				# marker stays its objective: obj_dist ≈ 0, _move_toward bails on is_zero_approx, and
-				# the unit simply stands its ground and keeps shooting.
-				var garrison := _garrisoned_marker(activating_unit, arr)
-				if garrison != NO_OBJECTIVE:
-					record_decision({"kind": "garrison", "unit": activating_unit.get_name(),
-						"rule": "holds the objective it is standing on instead of leaving it uncontested",
-						"candidates": [], "chosen": "stay", "why": "sole holder", "data": {}})
-					return garrison
-				return NO_OBJECTIVE
 	# albtraum v2 (endgame_convergence): a marker that already has a runner this round ranks a tier
 	# below an unclaimed one — simultaneous objective trips FAN OUT across different markers instead
 	# of stacking on the shared nearest. Inactive (tier contribution 0) for every other grade/default,
@@ -7434,72 +7189,6 @@ func _nearest_uncontrolled_objective(from: Vector3, activating_unit: GameUnit = 
 	return best
 
 
-## NML-210 — per-(round, side) plan cache: the global assignment is built ONCE per round per acting
-## side and re-read by every activation (the seize branch above re-validates arrivals live).
-var _round_plans := {}
-
-## Build (or fetch) the acting side's round plan. Explainable by construction: the plan line lands
-## as an "AI [plan]" record → battle log (rules-must-log).
-func _plan_for_round() -> Dictionary:
-	var rnd := _current_round()
-	var cached: Dictionary = _round_plans.get(ai_slot, {})
-	if int(cached.get("round", -1)) == rnd:
-		return cached.get("tasks", {})
-	var markers_in: Array = []
-	if objectives_provider.is_valid():
-		var objs: Variant = objectives_provider.call()
-		if objs is Array:
-			for i in range((objs as Array).size()):
-				var mpos: Vector3 = (objs as Array)[i]
-				var owner: int = int(objective_owner_of.call(i)) if objective_owner_of.is_valid() else 0
-				var ai_holds: bool = owner == ai_slot \
-					or _units_controlling(mpos, ai_slot, null) > _units_controlling(mpos, human_slot, null)
-				var enemy_holds: bool = not ai_holds and (owner == human_slot \
-					or _units_controlling(mpos, human_slot, null) > _units_controlling(mpos, ai_slot, null))
-				markers_in.append({"index": i, "pos": mpos, "ai_owned": ai_holds,
-					"enemy_owned": enemy_holds,
-					"enemy_near": _units_controlling(mpos, human_slot, null)})
-	var units_in: Array = []
-	for g in army_manager.get_game_units_for_player(ai_slot):
-		var gu := g as GameUnit
-		if gu == null or gu.is_destroyed() or unit_in_reserve(gu):
-			continue
-		if gu.has_method("is_attached") and gu.is_attached():
-			continue
-		# NML-1038: markers whose corridor is forced through difficult ground get a
-		# capped FIRST leg in the planner's arrival math (p.11) — data, not a callable,
-		# so the pure core stays pure.
-		var capped: Array = []
-		for m in markers_in:
-			var md: Dictionary = m
-			var d_in := MoveIntent.distance_inches(unit_centre(gu), md["pos"] as Vector3)
-			if reach_capped_by_difficult(gu, md["pos"] as Vector3, d_in):
-				capped.append(int(md["index"]))
-		units_in.append({"key": gu.unit_id, "name": gu.get_name(), "centre": unit_centre(gu),
-			"band_in": float(move_bands_for_unit(gu, movement_range).get("rush", 12.0)),
-			"ev_best": _plan_ev_of(gu), "capped_markers": capped})
-	# game_rounds is 0 until a game configures it (fixtures, casual flows) — the OPR standard is
-	# 4 rounds; without the default every arrival reads infeasible and the whole army "fights".
-	var total_rounds: int = game_rounds if game_rounds > 0 else 4
-	# Lone-runner guard input: the enemy's off-table reserves (on the tray for both players).
-	var enemy_reserves := 0
-	for r in ambush_reserve:
-		var ru := r as GameUnit
-		if ru != null and not ru.is_destroyed() and int(ru.unit_properties.get("player_id", 0)) == human_slot:
-			enemy_reserves += 1
-	var sol := AiRoundPlanner.solve({"units": units_in, "markers": markers_in,
-		"rounds_left": maxi(total_rounds - rnd + 1, 1), "current_round": rnd,
-		"enemy_reserves": enemy_reserves})
-	_round_plans[ai_slot] = {"round": rnd, "tasks": sol.get("tasks", {})}
-	# E2 (test game 1): the plan record fires EVERY round — an all-fight round logs its own line
-	# ("everyone fights"), so a silent round never reads like a dead planner again.
-	record_decision({"kind": "plan", "unit": "NACHTMAHR",
-		"rule": "Round planner (NML-210): ONE global unit×marker assignment per round — feasible arrivals only, one runner per free marker, pairs+lanes on enemy-held markers, shooters pay their volley EV to walk",
-		"candidates": [], "chosen": str(sol.get("log", "")), "why": "round plan",
-		"data": {"round": rnd, "rounds_left": maxi(total_rounds - rnd + 1, 1)}})
-	return sol.get("tasks", {})
-
-
 ## Cheap fight-opportunity proxy for the planner: the unit's volley EV against its nearest enemy.
 func _plan_ev_of(gu: GameUnit) -> float:
 	var tgt := nearest_human_unit(gu)
@@ -7512,31 +7201,6 @@ func _plan_ev_of(gu: GameUnit) -> float:
 ## official "Controlling Objectives" presence, Solo & Co-Op v3.5.0 p.2 — counted per UNIT, not per model).
 ## `exclude` drops one unit from the tally (the unit currently deciding its own move). Reserve/attached
 ## units never count (they are not free-standing on the table).
-## The marker this unit is currently the SOLE reason we hold — i.e. one of its live models sits
-## inside the control ring and, without this unit, our side controls it with nobody. Returns
-## NO_OBJECTIVE when the unit holds nothing, or when a friend would keep the marker anyway (then it
-## is free to go fight). Ties are broken by the nearest model, so a unit straddling two rings keeps
-## the one it is deepest in.
-func _garrisoned_marker(unit: GameUnit, arr: Array) -> Vector3:
-	if unit == null or unit.is_destroyed() or unit.is_shaken or is_aircraft(unit):
-		return NO_OBJECTIVE
-	var best := NO_OBJECTIVE
-	var best_d := INF
-	for o in arr:
-		var marker: Vector3 = o
-		var gap := INF
-		for p in alive_positions(unit):
-			gap = minf(gap, MoveIntent.distance_inches(p, marker))
-		if gap > OBJECTIVE_CONTROL_IN + 0.001:
-			continue
-		if _units_controlling(marker, ai_slot, unit) > 0:
-			continue   # a friend holds it too — this unit is not needed here
-		if gap < best_d:
-			best_d = gap
-			best = marker
-	return best
-
-
 func _units_controlling(obj: Vector3, slot: int, exclude: GameUnit) -> int:
 	if army_manager == null:
 		return 0
@@ -7931,17 +7595,6 @@ static func precision_spot_dice_of(unit: GameUnit) -> int:
 ## Append one structured decision record (see decision_log). Ring-buffered: the oldest record is
 ## dropped past DECISION_LOG_CAP, so an undrained buffer stays bounded in long games. A configured
 ## decision_sink sees every record first (lossless — the harness capture is not subject to eviction).
-## Idempotent round-plan primer (community #163): builds — or returns the cached — whole-
-## army round plan so the async drivers pay the round-start compute on its OWN frame
-## instead of compounding it onto the first unit's activation burst. The plan is cached
-## per (round, slot) and its inputs (unit positions, objective ownership) do not change
-## between round start and the first activation, so priming early yields the identical
-## plan the first activation would have built lazily. No-op without a graded difficulty.
-func prime_round_plan() -> void:
-	if active_difficulty() != null:
-		_plan_for_round()
-
-
 ## M0-2 (NML-1073): the controller-side rng tap — draws _rng.randi_range(lo, hi) exactly as every call
 ## site below already did, and (when tracing is on) appends an "rng" decision record. Write-only:
 ## nothing downstream reads the record back, so the draw itself is unchanged whether tracing is on or off.
@@ -11107,19 +10760,8 @@ func hit_and_run_move(unit: GameUnit, after_shoot: bool = true) -> bool:
 	if int(unit.unit_properties.get("hit_and_run_round", -1)) == round_no:
 		return false   # one shared per-round use (a both-halves bearer is hypothetical — documented)
 	var move_in := float(RulesRegistry.unit_param(unit, rule, "move_in", HIT_AND_RUN_MOVE_IN))
-	var centre := unit_centre(unit)
 	var enemy := _nearest_enemy_of(unit)
-	var obj_pos := _nearest_uncontrolled_objective(centre, unit)
-	var has_obj: bool = obj_pos != NO_OBJECTIVE
 	var moved := false
-	if _position_solver_active() and enemy != null:
-		var weapons := _unit_weapons(unit)
-		var archetype := AiEv.classify(weapons, AiEv.ctx_for(unit, false, 0))
-		var sol := _solve_position(unit, enemy, weapons, archetype, move_in, move_in, obj_pos, has_obj,
-			AiDecision.Toward.OBJECTIVE if has_obj else AiDecision.Toward.ENEMY, false)
-		if bool(sol.get("used", false)):
-			_move_toward(unit, sol.get("goal", centre) as Vector3, move_in, false)
-			moved = true
 	if not moved and enemy != null:
 		_move_away(unit, unit_centre(enemy), move_in)
 		moved = true

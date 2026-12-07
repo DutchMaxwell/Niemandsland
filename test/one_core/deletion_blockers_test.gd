@@ -645,3 +645,28 @@ func test_the_gdscript_search_leaf_evaluator_and_research_arms_are_gone() -> voi
 		.override_failure_message("SoloGrade.preset_for still carries core_up").is_false()
 	for b in BLOCKERS:
 		assert_str(String(b["retire"])).is_not_equal("one-core-move MV-12")
+
+
+## The round planner (`ai_round_planner.gd`, `_plan_for_round`, `prime_round_plan`, `_garrisoned_marker`)
+## and the `AiPosition.solve` search tree (`_solve_position` + 7 `AiPosition` helpers) are gone;
+## `AiPosition` retains only `_evaluate`, `_threatened`, and `_seize_in` for `teleport_decision`.
+## RED: restore `ai_round_planner.gd`, `AiPosition.solve`, `_solve_position`, `_plan_for_round`, or `prime_round_plan`.
+func test_the_round_planner_and_position_solver_are_gone() -> void:
+	assert_bool(FileAccess.file_exists("res://scripts/solo/ai_round_planner.gd")) \
+		.override_failure_message("scripts/solo/ai_round_planner.gd still exists").is_false()
+	var pos_src := _source("res://scripts/solo/ai_position.gd")
+	for gone_fn in ["static func solve(", "static func _candidate_points(",
+			"static func _covered_shot_exists(", "static func _positive_loc_exists(",
+			"static func _band_pick(", "static func _worth_overriding(", "static func _why("]:
+		assert_str(_span(pos_src, gone_fn)).override_failure_message("%s still in ai_position.gd" % gone_fn).is_empty()
+	for live_fn in ["static func _evaluate(", "static func _threatened(", "static func _seize_in("]:
+		assert_str(_span(pos_src, live_fn)).override_failure_message("%s missing from ai_position.gd" % live_fn).is_not_empty()
+	var sc_src := _source(CONTROLLER)
+	for gone_fn in ["func _position_solver_active(", "func _position_band_frac(",
+			"func _solve_position(", "func _enemy_by_centre(",
+			"func _plan_for_round(", "func _garrisoned_marker(", "func prime_round_plan("]:
+		assert_str(_span(sc_src, gone_fn)).override_failure_message("%s still in solo_controller.gd" % gone_fn).is_empty()
+	for gone_ref in ["AiRoundPlanner", "AiPosition.solve", "_round_plans"]:
+		assert_bool(sc_src.contains(gone_ref)).override_failure_message("%s still referenced in solo_controller.gd" % gone_ref).is_false()
+	assert_bool(_source(MAIN).contains("prime_round_plan(")) \
+		.override_failure_message("prime_round_plan still called in main.gd").is_false()
