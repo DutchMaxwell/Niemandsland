@@ -176,7 +176,6 @@ _solo_ambush_human_turn 4
 _solo_ambush_redeploy_execute 5
 _solo_animate_move 5
 _solo_announce_spell_effect 2
-_solo_apply_crossing_attack 1
 _solo_apply_difficulty 6
 _solo_apply_mission_if_chosen 21
 _solo_apply_picked_wound 1

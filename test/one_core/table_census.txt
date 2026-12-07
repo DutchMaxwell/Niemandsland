@@ -42,11 +42,11 @@ hit_save_shared scripts/main.gd:_solo_hazardous_self_wounds 28 1
 hit_save_shared scripts/main.gd:_solo_hits 141 2
 hit_save_shared scripts/main.gd:_solo_land_deadly_wounds 79 3
 hit_save_shared scripts/main.gd:_solo_land_takedown_wounds 35 2
-hit_save_shared scripts/main.gd:_solo_land_wounds 18 13
-hit_save_shared scripts/main.gd:_solo_resolve_saves 122 7
+hit_save_shared scripts/main.gd:_solo_land_wounds 18 12
+hit_save_shared scripts/main.gd:_solo_resolve_saves 122 6
 hit_save_shared scripts/main.gd:_solo_save_batch 237 6
 hit_save_shared scripts/main.gd:_solo_takedown_pick 34 1
-hit_save_shared TOTAL 750 36
+hit_save_shared TOTAL 750 34
 human_cast scripts/main.gd:_run_human_cast 99 2
 human_cast scripts/main.gd:_solo_prompt_interference 44 5
 human_cast scripts/main.gd:_solo_remote_interference 37 2
@@ -110,8 +110,7 @@ owner hit_save_shared other_rule_hits 2 H-38
 owner hit_save_shared self_destruct 2 P4.D-49/H-35
 owner hit_save_shared spells 5 H-45
 owner hit_save_shared table_internal 3 H-46
-owner hit_save_shared trap 2 H-42
-owner hit_save_shared TOTAL 36 -
+owner hit_save_shared TOTAL 34 -
 owner move_tree move_tree_decision 12 one-core-move/4.6
 owner move_tree TOTAL 12 -
 TABLE LINES LEFT: 8247
