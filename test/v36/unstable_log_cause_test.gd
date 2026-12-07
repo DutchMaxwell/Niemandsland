@@ -57,7 +57,7 @@ func _line_move(tag: String, type: int, patch: Rect2, player: bool) -> GameUnit:
 		m.node.global_position = Vector3((float(i) - 2.0) * 1.5 * IN2M, 0, 0)
 		u.models.append(m)
 	_mgr.game_units[tag] = u
-	u.set_meta("dang", _solo._execute_move(u, Vector3(0, 0, 14.0 * IN2M), 12.0, false))
+	u.set_meta("dang", _solo._move_toward(u, Vector3(0, 0, 14.0 * IN2M), 12.0, false))
 	_mgr.game_units.erase(tag)
 	return u
 

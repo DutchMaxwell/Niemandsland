@@ -22,8 +22,8 @@ func before_test() -> void:
 	await _runner.simulate_frames(4)
 	_real_net = _main.network_manager
 	SoloHarness.start(_main, [2])
-	MovementPlanner.fast_planner = false
-	MovementPlanner.fast_planner_guard = MovementPlanner.FAST_PLANNER_GUARD
+	SoloController.fast_planner = false
+	SoloController.fast_planner_guard = SoloController.FAST_PLANNER_GUARD
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	SoloHarness.fast(_main)
 

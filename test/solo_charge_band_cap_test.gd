@@ -12,8 +12,8 @@ var _epoch_before := 0
 
 func before_test() -> void:
 	_epoch_before = AiActRecorder.rules_epoch
-	MovementPlanner.fast_planner = false
-	MovementPlanner.fast_planner_guard = MovementPlanner.FAST_PLANNER_GUARD
+	SoloController.fast_planner = false
+	SoloController.fast_planner_guard = SoloController.FAST_PLANNER_GUARD
 
 
 ## Restore the live epoch this test found: pinning a fixed epoch here leaked into every suite that ran after it in
@@ -87,7 +87,7 @@ func _longest_walk_in(solo: SoloController) -> float:
 		var path: Array = (e as Dictionary)["path"]
 		var now := ((e as Dictionary)["model"] as ModelInstance).node.global_position
 		var tail := 0.0 if path.is_empty() else Vector2((path.back() as Vector3).x - now.x, (path.back() as Vector3).z - now.z).length()
-		longest = maxf(longest, (MovementPlanner.polyline_length(path) + tail) / IN2M)
+		longest = maxf(longest, (Geom2D.polyline_length(path) + tail) / IN2M)
 	return longest
 
 
@@ -120,20 +120,24 @@ func test_the_arc_cap_holds_the_6_inch_difficult_band() -> void:
 
 
 func test_a_hounds_line_with_a_far_trailing_route_charges_on_its_own_budget() -> void:
-	# 3x4 coherent line, nearest edge 1.5": a trailing route spends ~11.7" of the 12" band, the closing model ~1.5".
-	var old: Array = _scene(76, 3, 4, 3.0, 2.0, false)
+	# 3x4 coherent line, nearest edge 1.5": a trailing route spends ~12" of the 12" band, the closing model snaps on
+	# its own leftover budget while the trailing models stay at their band (dz=2.2 avoids self-overlap under D-PAR1).
+	var old: Array = _scene(76, 3, 4, 3.0, 2.2, false)
 	var old_probe: Dictionary = (old[0] as SoloController).charge_path_probe(old[1], old[2], 12.0)
 	assert_bool(bool(old_probe["reachable"])).is_false()
-	assert_str(str(old_probe["failed_clauses"])).is_equal("residual_over_remaining")
-	var sc: Array = _scene(77, 3, 4, 3.0, 2.0, false)
+	assert_str(str(old_probe["failed_clauses"])).contains("residual_over_remaining")
+	var sc: Array = _scene(77, 3, 4, 3.0, 2.2, false)
 	var solo: SoloController = sc[0]
 	assert_bool(bool(solo.charge_path_probe(sc[1], sc[2], 12.0)["reachable"])).is_true()
 	var report := solo._act(sc[1])
 	assert_int(int(report.get("action", -1))).is_equal(AiDecision.Action.CHARGE)
-	assert_float(solo.snap_charge_per_model(sc[1], sc[2])).is_greater(0.0)
+	assert_dict(solo.core_move_holds).is_empty()
+	var snap_in := solo.snap_charge_per_model(sc[1], sc[2])
+	assert_float(snap_in).is_greater(0.0)
 	assert_float(solo.nearest_melee_gap_in(sc[1], sc[2])).is_less_equal(EPS)
-	assert_int(solo.last_snap_stayed).is_greater(0)
-	assert_float(_longest_walk_in(solo)).is_less_equal(12.0 + EPS)
+	var longest := _longest_walk_in(solo)
+	assert_float(longest).is_less_equal(12.0 + EPS)
+	assert_float(longest + snap_in).is_greater(12.0 + EPS)   # trailing model could not have taken the snap and stayed in band
 
 
 func test_the_snap_pick_is_the_closing_models_own_budget() -> void:

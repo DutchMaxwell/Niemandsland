@@ -48,9 +48,8 @@ func _plan_end_x(rules: Array) -> float:
 	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
 	army.game_units = {"mover": mover, "wall": wall}
 	solo.army_manager = army
-	var models: Array = solo._moving_models(mover)
-	var out: Array = solo._plan_positions(mover, models, solo._positions_of(models), Vector3(10.0 * IN_M, 0, 0), false)
-	return (out[0] as Vector3).x / IN_M
+	solo._move_toward(mover, Vector3(10.0 * IN_M, 0, 0), 10.0, false)
+	return (mover.models[0] as ModelInstance).node.global_position.x / IN_M
 
 
 func test_flying_unit_moves_through_a_wall_of_units() -> void:

@@ -2264,13 +2264,12 @@ func _solo_apply_difficulty() -> void:
 			AiPlanner.set_search_budget(SoloDifficulty.SHIP_SEARCH_TOP_K, SoloDifficulty.SHIP_SEARCH_HORIZON)
 			if not solo_ai_slots.is_empty():
 				_solo_opponent_brain = GameRecordCollector.opponent_brain(interactive_grade, dev_brain, solo_controller.shipped_brain_sha)
-			print("opponent: erlkoenig brain=%s top_k=%d horizon=%d move=%s" % [
+			print("opponent: erlkoenig brain=%s top_k=%d horizon=%d move=core" % [
 				"loopback" if dev_brain else ("onnx " + solo_controller.shipped_brain_sha.left(8) if brain_up else "hand"),
 				SoloController.header_top_k(SoloDifficulty.for_grade(interactive_grade, _solo_arena_seed), solo_controller.shipped_brain_ready()),
-				AiPlanner.horizon(), "core" if SoloController._move_seam_on() else "gdscript"])
+				AiPlanner.horizon()])
 		else:
-			print("opponent: tree — core %s, brain %s, move=%s" % ["up" if core_up else "off", "up" if brain_up else "none",
-				"core" if SoloController._move_seam_on() else "gdscript"])
+			print("opponent: tree — core %s, brain %s, move=core" % ["up" if core_up else "off", "up" if brain_up else "none"])
 	else:   # a lower ladder grade: the tree, never the planner — and no stale "opponent:" line in a report
 		print("opponent: tree — grade %s" % interactive_grade)
 	for pid in solo_ai_slots:   # Human slots stay human; explicit arena grades above take precedence.
@@ -3675,13 +3674,13 @@ func _ensure_solo_controller() -> void:
 		# on 2000pt boards (field report "dauert Ewigkeiten"). The bound is the ~11× headless win with a
 		# negligible path change, so the INTERACTIVE game bounds it too (arena keeps _solo_batch control for
 		# its byte-identical batch=0 mode; interactive = no arena grades → always bound).
-		MovementPlanner.fast_planner = _solo_batch or _solo_difficulty_grades.is_empty()
+		SoloController.fast_planner = _solo_batch or _solo_difficulty_grades.is_empty()
 		# One tight cap for arena AND interactive: the "route into Dangerous" bug was the planner's soft-cost
 		# blindness (fixed algorithmically — path-integral costs + cost-aware relaxation), NOT the cap. A
 		# valid guard measurement (same seed, env seam AFTER this reset) showed the cap dominates runtime:
 		# 320→88s vs 2400→456s per arena game — a raised interactive cap would bring the "AI turns take
 		# minutes" complaint right back. Detour-finding under the 320 cap is proven by the planner test.
-		MovementPlanner.fast_planner_guard = MovementPlanner.FAST_PLANNER_GUARD
+		SoloController.fast_planner_guard = SoloController.FAST_PLANNER_GUARD
 		# (difficulty is applied by the _solo_apply_difficulty() call at the end of this function — the ONE
 		# application point, so a recreated controller can never lose its grades.)
 		# Terrain line of sight for the AI's POSITIONAL thinking (coarse point-to-point fallback for
@@ -12436,7 +12435,7 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true) -> void:
 		var body := _solo_spawn_move_corridor(path, y, float((entry as Dictionary).get("radius_m", 0.0125)), true)
 		if body != null:
 			corridors.append(body)
-		var arc: float = MovementPlanner.polyline_length(path)
+		var arc: float = Geom2D.polyline_length(path)
 		if arc > longest_len:
 			longest_len = arc
 			longest_path = path

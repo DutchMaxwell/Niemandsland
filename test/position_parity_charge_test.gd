@@ -15,9 +15,8 @@ func after_test() -> void:
 
 
 func test_charge_gate_shape_and_snap_pins_match_the_table() -> void:
-	# These pins are the frozen pre-3.6 charge geometry. From EPOCH_73_V36 the AI
-	# prices a long ruin leg as Dangerous ground (BG-03c), which the pins predate.
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
+	# Stage A charge_gates pins match core/nml-core/tests/position_parity_charge.rs (rules_epoch = 6).
+	AiActRecorder.rules_epoch = 6
 	var pins: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(
 		"res://test/fixtures/position_parity/charge_gates.json"))
 	var corpus: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(
@@ -28,6 +27,14 @@ func test_charge_gate_shape_and_snap_pins_match_the_table() -> void:
 			if candidate["id"] == pin["id"]: fixture = candidate
 		assert_bool(fixture.is_empty()).is_false()
 		var got := _table_charge(fixture)
+		# D-PAR1: pre-epoch-8 failed-charge pins (`snap_in < 0`) end illegally (`enemy_within_1in` /
+		# `forbidden_rest`), so the live move door holds them (raw epoch-6 geometry stays pinned in
+		# core/nml-core/tests/position_parity_charge.rs).
+		if pin["snap_in"] != null and float(pin["snap_in"]) < 0.0:
+			assert_bool((got["holds"] as Dictionary).is_empty()) \
+				.override_failure_message("%s: illegal charge not held" % str(pin["id"])) \
+				.is_false()
+			continue
 		assert_int(got["end"].size()).is_equal(pin["expected_world"].size())
 		for i in got["end"].size():
 			var p: Array = pin["expected_world"][i]
@@ -36,12 +43,13 @@ func test_charge_gate_shape_and_snap_pins_match_the_table() -> void:
 		if pin["snap_in"] == null:
 			assert_bool(got["snap_in"] == null).is_true()
 		else:
-			assert_float(absf(float(got["snap_in"])-float(pin["snap_in"]))
-				).is_less_equal(float(pins["tolerance_in"]))
+			assert_bool(got["snap_in"] != null).is_true()
+			if got["snap_in"] != null:
+				assert_float(absf(float(got["snap_in"])-float(pin["snap_in"]))
+					).is_less_equal(float(pins["tolerance_in"]))
 
 func _table_charge(fixture: Dictionary) -> Dictionary:
-	var previous := [MovementPlanner.fast_planner, MovementPlanner.fast_planner_guard,
-		SoloController._move_seam_env, SoloController._move_check_env]
+	var previous := [SoloController.fast_planner, SoloController.fast_planner_guard]
 	var board: Node3D = auto_free(Node3D.new())
 	add_child(board)
 	var army := Parity.FixtureArmy.new()
@@ -50,12 +58,9 @@ func _table_charge(fixture: Dictionary) -> Dictionary:
 	board.add_child(solo)
 	solo.setup(army,null,null)
 	solo.board_in = Vector2(fixture["board_in"][0],fixture["board_in"][1])
-	solo.prewarm_enabled = false
 	army.current_round = int(fixture["round"])
-	MovementPlanner.fast_planner = bool(fixture["fast_planner"])
-	MovementPlanner.fast_planner_guard = int(fixture["fast_planner_guard"])
-	SoloController._move_seam_env = 0
-	SoloController._move_check_env = 0
+	SoloController.fast_planner = bool(fixture["fast_planner"])
+	SoloController.fast_planner_guard = int(fixture["fast_planner_guard"])
 	var units: Dictionary = {}
 	for spec in fixture["units"]:
 		var unit := GameUnit.new()
@@ -97,7 +102,11 @@ func _table_charge(fixture: Dictionary) -> Dictionary:
 	var snap: Variant = null
 	if solo.nearest_melee_gap_in(actor,target) <= SoloController.MELEE_ENGAGE_IN:
 		snap = solo.snap_charge(actor,target,solo.last_move_remaining_in())
-	var result := {"end":solo._positions_of(solo._moving_models(actor)),"snap_in":snap}
+	var result := {
+		"end": solo._positions_of(solo._moving_models(actor)),
+		"snap_in": snap,
+		"holds": solo.core_move_holds.duplicate(),
+	}
 	for unit in units.values():
 		unit.unit_properties["attached_heroes"] = []
 		unit.unit_properties["attached_to"] = null
@@ -106,10 +115,8 @@ func _table_charge(fixture: Dictionary) -> Dictionary:
 			model.node = null
 		unit.models.clear()
 	army.game_units.clear()
-	MovementPlanner.fast_planner = bool(previous[0])
-	MovementPlanner.fast_planner_guard = int(previous[1])
-	SoloController._move_seam_env = int(previous[2])
-	SoloController._move_check_env = int(previous[3])
+	SoloController.fast_planner = bool(previous[0])
+	SoloController.fast_planner_guard = int(previous[1])
 	return result
 
 func test_charge_snap_positive_and_budget_boundary_probes() -> void:

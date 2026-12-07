@@ -3,6 +3,19 @@ extends GdUnitTestSuite
 const Parity := preload("res://tools/position_parity.gd")
 const Replay := preload("res://tools/node_recheck.gd")
 
+var _epoch0: int
+
+
+func before_test() -> void:
+	_epoch0 = AiActRecorder.rules_epoch
+	# Stage A boxed_escape pins match core/nml-core/tests/position_parity_boxed.rs (rules_epoch = 6).
+	AiActRecorder.rules_epoch = 6
+
+
+func after_test() -> void:
+	AiActRecorder.rules_epoch = _epoch0
+
+
 func test_boxed_escape_pins_match_the_table() -> void:
 	var pins: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(
 		"res://test/fixtures/position_parity/boxed_escape.json"))
@@ -23,8 +36,7 @@ func test_boxed_escape_pins_match_the_table() -> void:
 			).is_less_equal(float(pins["tolerance_in"]))
 
 func _table_move(fixture: Dictionary) -> Dictionary:
-	var previous := [MovementPlanner.fast_planner, MovementPlanner.fast_planner_guard,
-		SoloController._move_seam_env, SoloController._move_check_env]
+	var previous := [SoloController.fast_planner, SoloController.fast_planner_guard]
 	var board: Node3D = auto_free(Node3D.new())
 	add_child(board)
 	var army := Parity.FixtureArmy.new()
@@ -35,12 +47,9 @@ func _table_move(fixture: Dictionary) -> Dictionary:
 	solo._sidestep_budget = int(fixture.get("sidestep_budget_left",8))
 	if bool(fixture.get("reset_sidestep_budget",false)): solo.reset_round_claims()
 	solo.board_in = Vector2(fixture["board_in"][0],fixture["board_in"][1])
-	solo.prewarm_enabled = false
 	army.current_round = int(fixture["round"])
-	MovementPlanner.fast_planner = bool(fixture["fast_planner"])
-	MovementPlanner.fast_planner_guard = int(fixture["fast_planner_guard"])
-	SoloController._move_seam_env = 0
-	SoloController._move_check_env = 0
+	SoloController.fast_planner = bool(fixture["fast_planner"])
+	SoloController.fast_planner_guard = int(fixture["fast_planner_guard"])
 	var units: Dictionary = {}
 	for spec in fixture["units"]:
 		var unit := GameUnit.new()
@@ -88,10 +97,8 @@ func _table_move(fixture: Dictionary) -> Dictionary:
 			model.node = null
 		unit.models.clear()
 	army.game_units.clear()
-	MovementPlanner.fast_planner = bool(previous[0])
-	MovementPlanner.fast_planner_guard = int(previous[1])
-	SoloController._move_seam_env = int(previous[2])
-	SoloController._move_check_env = int(previous[3])
+	SoloController.fast_planner = bool(previous[0])
+	SoloController.fast_planner_guard = int(previous[1])
 	return result
 
 func test_boxed_budget_exhaustion_round_reset_and_large_base_exemption() -> void:
