@@ -70,7 +70,7 @@ mod charge_step {
         let (mut hit, mut struck_back, mut impact) = (0, 0, 0);
         for seed in 0..200i64 {
             let (want, shot) = resolve_stochastic_tray_on_board(statics, st, &action, &board, seams(), &mut GodotRng::new(seed), &mut Tray::seeded(seed)).unwrap();
-            let charge = Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("p2_0_b".into()), no_step: false };
+            let charge = Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("p2_0_b".into()), no_step: false, teleport: None };
             let (mut t, mut dice, mut rolls, mut faces) = (vec![Input::Begin, charge], Tray::seeded(seed), Vec::new(), Vec::new());
             dice.set_zero_draws(true);
             let (state, lines, landings) = loop {
@@ -108,7 +108,7 @@ mod charge_step {
     fn a_stepped_charge_moves_with_the_header_movement_seam_off() {
         let (st, statics) = scene(2, &[], 2);
         let board = clear_board();
-        let charge = Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("p2_0_b".into()), no_step: false };
+        let charge = Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("p2_0_b".into()), no_step: false, teleport: None };
         let off = Seams { movement: false, plain_only: true, ..seams() };
         for seed in 0..16i64 {
             let run = |s: Seams| {
@@ -196,7 +196,7 @@ mod charge_step {
     }
 
     fn run_stepped_charge(st: &State, statics: &[UnitStatic], board: &crate::terrain::Terrain, s: Seams, seed: i64) -> (State, usize) {
-        let charge = Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("p2_0_b".into()), no_step: false };
+        let charge = Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("p2_0_b".into()), no_step: false, teleport: None };
         let (mut t, mut dice, mut rolls) = (vec![Input::Begin, charge], Tray::seeded(seed), 0usize);
         dice.set_zero_draws(true);
         loop {
@@ -333,7 +333,7 @@ mod charge_step {
 
     /// A stepped charge with `extra` inputs after the intent, rolled from seed `seed` to its end.
     fn stepped(st: &State, statics: &[UnitStatic], seed: i64, extra: &[Input]) -> ActStep {
-        let charge = Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("p2_0_b".into()), no_step: false };
+        let charge = Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("p2_0_b".into()), no_step: false, teleport: None };
         let (mut t, mut dice) = ([vec![Input::Begin, charge], extra.to_vec()].concat(), Tray::seeded(seed));
         dice.set_zero_draws(true);
         loop {
@@ -342,6 +342,51 @@ mod charge_step {
                 other => return other,
             }
         }
+    }
+
+    // ---- `Input::Paid { pre_melee }`: the wounds the table's own pre-attack part dealt count in the melee result ----
+
+    /// A stepped charge led by `paid` (none = no Paid input at all), rolled from seed `seed` to its end.
+    fn stepped_paid(st: &State, statics: &[UnitStatic], seed: i64, paid: Option<[i64; 2]>) -> ActStep {
+        let lead: Vec<Input> = paid.map(|pre_melee| Input::Paid { start: false, dangerous: false, beats: false, surprise: false, pre_melee }).into_iter().collect();
+        let charge = Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("p2_0_b".into()), no_step: false, teleport: None };
+        let (mut t, mut dice) = ([vec![Input::Begin], lead, vec![charge]].concat(), Tray::seeded(seed));
+        dice.set_zero_draws(true);
+        loop {
+            match step_activation(statics, st, "p1_0_a", &clear_board(), seams(), &t, true) {
+                ActStep::NeedRoll { faces: n, .. } => t.push(Input::Faces(dice.roll(n))),
+                other => return other,
+            }
+        }
+    }
+
+    fn result_line(lines: &[String]) -> String {
+        lines.iter().find(|l| l.starts_with("Melee result: ")).cloned().unwrap_or_default()
+    }
+
+    /// `paid.pre_melee` [2, 0] = the charger took 2 wounds on the table before the capture: the defender's score rises by 2
+    /// ("self-inflicted: 2"), which flips the melee on some seed; [0, 2] lifts the charger's score the same way. No `Paid` and
+    /// `pre_melee: [0, 0]` are byte-identical (state and lines). RED (the paid tally not added in `sim.rs`): no seed differs.
+    #[test]
+    fn paid_pre_melee_wounds_count_in_the_melee_result() {
+        let (st, statics) = scene(2, &[], 2);
+        let (mut flipped, mut said) = (0, 0);
+        for seed in 0..64i64 {
+            let (none, none_lines) = done(stepped_paid(&st, &statics, seed, None));
+            let (zero, zero_lines) = done(stepped_paid(&st, &statics, seed, Some([0, 0])));
+            assert_eq!((&zero, &zero_lines), (&none, &none_lines), "seed {seed}: [0, 0] = no key");
+            let (own, own_lines) = done(stepped_paid(&st, &statics, seed, Some([2, 0])));
+            let (_, foe_lines) = done(stepped_paid(&st, &statics, seed, Some([0, 2])));
+            let (base, own_r, foe_r) = (result_line(&none_lines), result_line(&own_lines), result_line(&foe_lines));
+            if base.is_empty() {
+                continue;
+            }
+            assert!(own_r.contains("self-inflicted: 2"), "seed {seed}: the charger's paid wounds count: {own_r}");
+            assert!(foe_r.contains("self-inflicted: 2"), "seed {seed}: the target's paid wounds count: {foe_r}");
+            said += 1;
+            flipped += (own != none || own_r.split(" — ").nth(1) != base.split(" — ").nth(1)) as usize;
+        }
+        assert!(said > 0 && flipped > 0, "said {said}, flipped {flipped}");
     }
 
     fn done(step: ActStep) -> (State, Vec<String>) {

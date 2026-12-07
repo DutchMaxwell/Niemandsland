@@ -46,3 +46,31 @@ models stood before they moved.
 #### Scenario: The burst wounds a human player's unit
 - **WHEN** the core's burst wounds a human player's unit whose wound allocation matters (a Tough model or mixed loadouts)
 - **THEN** that player is asked to allocate the wounds, as the table's burst asked, and the clicked models take them
+
+### Requirement: Pre-attack beat buff records ride the activation delta to the table
+When the rules core places pre-attack buff or debuff records (Utility Buff family and Precision Target) during an
+activation and leaves them standing at activation end, the activation delta SHALL carry those unspent records in
+`beat_buffs_left`, and the door SHALL land them by count difference through the shared table record writer so that a
+table-skipped beat lands an identical record and a table-paid beat does not double-land.
+
+#### Scenario: A Utility Buff record stands after the activation
+- **WHEN** an AI bearer of Courage Buff, Defense Buff, Precision Debuff, or Speed Debuff resolves its activation through the rules core with the table beat skipped
+- **THEN** `beat_buffs_left` carries the placed record and the table holds the exact same record signature (and Slow grant for Speed Debuff) as the table beat on the same seed
+
+#### Scenario: A once beat buff is spent in the same activation
+- **WHEN** a bearer places a once Utility Buff on itself and spends it in its own attack in the same activation
+- **THEN** `beat_buffs_left` does not report the spent record
+
+### Requirement: The AI intent carries the Teleport or Ethereal destination to the rules core
+When the AI planner selects a Teleport or Ethereal landing centroid and hands the beat to the rules core, the activation
+intent SHALL carry `[x, z]`, the core SHALL reposition the unit chain rigidly (or refuse an impassable building), emit
+the reposition line and step landings, and set `teleport_used` on the unit's delta so the door lands the table stamps.
+Malformed or non-finite teleport inputs SHALL be refused.
+
+#### Scenario: An AI Teleport or Ethereal unit repositions through the rules core
+- **WHEN** an AI Teleport (Advance) or Ethereal (Hold/Advance) unit hands its planned destination in `intent.teleport` to the rules core
+- **THEN** end model positions match the table beat within 0.01", the reposition battle-log line matches, the table stamps match, and the recorded act snapshot is byte-equal
+
+#### Scenario: A building blocks the Teleport landing or the input is malformed
+- **WHEN** the requested teleport centroid lands a model on an impassable building, or `intent.teleport` is non-finite or malformed
+- **THEN** a building landing is refused with positions unchanged and the refusal line emitted, and a malformed or non-finite `intent.teleport` is refused at the intent index

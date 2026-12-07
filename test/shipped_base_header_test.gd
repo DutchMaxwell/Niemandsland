@@ -24,7 +24,6 @@ func after_test() -> void:
 	# and act_recorder_mission_stamp_test then reading 'true' where it asserts the default 'false'.
 	BattleSim._core_env = -1
 	BattleSim.hero_fold = false
-	AiMissionEval.eval_variant = 0
 	AiPlanner.opener_by_finish = false
 	AiPlanner.no_end_threat = false
 	BattleSim.morale_by_probability = false

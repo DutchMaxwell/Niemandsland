@@ -41,8 +41,8 @@ var _epoch0: int
 
 func before_test() -> void:
 	_epoch0 = AiActRecorder.rules_epoch
-	MovementPlanner.fast_planner = false
-	MovementPlanner.fast_planner_guard = MovementPlanner.FAST_PLANNER_GUARD
+	SoloController.fast_planner = false
+	SoloController.fast_planner_guard = SoloController.FAST_PLANNER_GUARD
 
 
 func after_test() -> void:
@@ -98,7 +98,6 @@ func _charge() -> Array:
 	var solo: SoloController = auto_free(SoloController.new())
 	add_child(solo)
 	solo.setup(army, null, null, 1, 2)
-	solo.prewarm_enabled = false
 	solo.walls_provider = func() -> Array: return board["walls"]
 	solo.ledges_provider = func() -> Array: return board["ledges"]
 	solo.terrain_type_at = func(p: Vector3) -> int:
@@ -120,10 +119,18 @@ func _hero_end(run: Array) -> Vector3:
 ## The hero's published trail measured as the table measures a move: ground plus the climb it paid.
 func _hero_arc_in(run: Array) -> float:
 	var solo := run[0] as SoloController
+	var ledges: Array = _board()["ledges"]
 	for mp in solo.last_move_paths:
 		if (mp as Dictionary)["model"] == run[1]:
 			var path: Array = (mp as Dictionary)["path"]
-			return MovementPlanner.polyline_length(path) / IN2M + SoloController._trail_climb_in(path, _board()["ledges"])
+			var climb := 0.0
+			for i in range(1, path.size()):
+				var p: Vector3 = path[i - 1]
+				var q: Vector3 = path[i]
+				for l in ledges:
+					if Geom2D.segments_cross(Vector2(p.x, p.z), Vector2(q.x, q.z), l["a"], l["b"]):
+						climb += float(l["dy_in"])
+			return Geom2D.polyline_length(path) / IN2M + climb
 	return INF
 
 
@@ -154,9 +161,10 @@ func test_a_model_pulled_back_from_a_container_is_named_in_the_battle_log() -> v
 	assert_str(notes).contains("Terrain height")
 
 
-## Control: below 73 the recorded rules play on byte for byte - the same board still ends on the container.
+## Control: below 73 container edges stay walls (climbing starts at EPOCH_73_V36), so the hero never climbs onto a
+## container and the epoch-73 container clamp note does not fire.
 func test_a_charge_below_epoch_73_is_untouched() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
 	var run := _charge()
-	assert_bool((run[0] as SoloController)._world_forbidden(_hero_end(run), HERO_R_M)).is_true()
+	assert_bool((run[0] as SoloController)._world_forbidden(_hero_end(run), HERO_R_M)).is_false()
 	assert_str(str((run[0] as SoloController).board_clamp_notes)).not_contains("container")

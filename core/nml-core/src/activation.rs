@@ -27,7 +27,8 @@ pub enum Input {
     /// per (member, weapon) the target key it fires at; `None` (or empty) = the one `shoot` target.
     /// `charge` is a `sim::CHARGE`'s target key (the core lands the charge with `charge_move`, then strikes).
     /// Step 20: `no_step` = the core takes no Hit & Run step after the attack (a human bearer's player drags it).
-    Intent { kind: i64, shoot: Option<String>, split: Option<Vec<SplitShot>>, charge: Option<String>, no_step: bool },
+    /// `teleport` = optional Teleport / Ethereal landing centroid `[x, z]` (world metres) decided by the AI planner.
+    Intent { kind: i64, shoot: Option<String>, split: Option<Vec<SplitShot>>, charge: Option<String>, no_step: bool, teleport: Option<[f64; 2]> },
     /// One thrown face group, in the order the core asked for them.
     Faces(Vec<u8>),
     /// The unit's model positions after a drag (`at`) and each model's walked path this
@@ -48,7 +49,10 @@ pub enum Input {
     /// not resolve it again: `start` = the activation-start triggers (Reanimation, Surprise Attack), `dangerous` = the move's
     /// Dangerous terrain test, `beats` = the pre-attack phase. Only directly after `Begin`. `surprise` = the Surprise Attack burst
     /// alone (the start's other trigger): the seams read an absent key as `start`, so an old transcript reads as it always did.
-    Paid { start: bool, dangerous: bool, beats: bool, surprise: bool },
+    /// `pre_melee` = the wounds that table part dealt [the activating unit, its charge target] before the capture (its Dangerous
+    /// test, casts, beats): the board holds the losses, the melee result (rules 3.6) adds them to the core's own pre-melee tally.
+    /// [0, 0] = none.
+    Paid { start: bool, dangerous: bool, beats: bool, surprise: bool, pre_melee: [i64; 2] },
     /// The activation start alone, only directly after `Begin` and followed only by `Faces` and `Choice`: the core resolves
     /// Reanimation on the fed faces and stops (`step_activation`). Surprise Attack and the start's latch clears ride the action.
     Start,
@@ -691,10 +695,10 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
     // D-PAR3 14a/14b: `order_check` keeps a `Paid` at index 1; the start and the beats ride the tray, the Dangerous test the seams.
     // `Input::Casts`: the table paid the start (including Surprise Attack) and the Dangerous test; the tray stops after the cast slot, before the beats.
     let casts_alone = t.get(1) == Some(&Input::Casts);
-    let (paid_start, paid_dangerous, paid_beats, paid_surprise) = match t.get(1) {
-        Some(Input::Paid { start, dangerous, beats, surprise }) => (*start, *dangerous, *beats, *surprise),
-        Some(Input::Casts) => (true, true, false, true),
-        _ => (false, false, false, false),
+    let (paid_start, paid_dangerous, paid_beats, paid_surprise, paid_pre_melee) = match t.get(1) {
+        Some(Input::Paid { start, dangerous, beats, surprise, pre_melee }) => (*start, *dangerous, *beats, *surprise, *pre_melee),
+        Some(Input::Casts) => (true, true, false, true, [0, 0]),
+        _ => (false, false, false, false, [0, 0]),
     };
     let casts: Vec<CastInput> = t.iter().filter_map(|x| if let Input::Cast(c) = x { Some(c.clone()) } else { None }).collect();
     if paid_beats && !casts.is_empty() {
@@ -708,19 +712,22 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
         let text = format!("{name} cancelled its activation - back at its start.");
         return ActStep::Cancelled { lines: vec![LogLine { rule: "activation_cancel", category: Category::Movement, side, text, detail: None }] };
     }
-    let declared = if casts_alone { Some((1, HOLD, None, None, None, false)) } else { t.iter().enumerate().find_map(|(i, x)| match x {
-        Input::Intent { kind, shoot, split, charge, no_step } => Some((i, *kind, shoot.clone(), split.clone(), charge.clone(), *no_step)),
+    let declared = if casts_alone { Some((1, HOLD, None, None, None, false, None)) } else { t.iter().enumerate().find_map(|(i, x)| match x {
+        Input::Intent { kind, shoot, split, charge, no_step, teleport } => Some((i, *kind, shoot.clone(), split.clone(), charge.clone(), *no_step, *teleport)),
         _ => None,
     }) };
-    let Some((at_intent, declared, shoot, split, charge, no_step)) = declared else {
+    let Some((at_intent, declared, shoot, split, charge, no_step, teleport)) = declared else {
         return ActStep::Open;
     };
+    if teleport.is_some_and(|p| !p[0].is_finite() || !p[1].is_finite()) {
+        return ActStep::Refused { index: at_intent, reason: "teleport destination is not finite".to_string() };
+    }
     let placed = t.iter().rev().find_map(|x| match x {
         Input::Placed { at, trails } => Some((at.clone(), trails.clone())),
         _ => None,
     });
     let start = at.map_or(&[][..], |i| state.positions[i].as_slice());
-    let kind = effective_kind(declared, start, placed.as_ref().map(|(p, _)| p.as_slice()));
+    let kind = if teleport.is_some() { declared } else { effective_kind(declared, start, placed.as_ref().map(|(p, _)| p.as_slice())) };
     if kind == RUSH && shoot.is_some() {
         return ActStep::Refused { index: at_intent, reason: format!("{name} rushed this activation - it cannot shoot.") };
     }
@@ -836,7 +843,7 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
             Check::Ok { lines } => moved = lines,
         }
     }
-    let action = Action { kind, unit: unit.to_string(), dest: None, shoot, charge, patient: false, split, traced: None, teleport: None };
+    let action = Action { kind, unit: unit.to_string(), dest: None, shoot, charge, patient: false, split, traced: None, teleport };
     let faces: Vec<Vec<u8>> = t.iter().filter_map(|x| if let Input::Faces(f) = x { Some(f.clone()) } else { None }).collect();
     // The spike's non-tray seed: a plain activation never draws from it.
     let reached_wound = std::cell::RefCell::new(Vec::new());
@@ -850,7 +857,7 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
             if let Some((p, trails)) = placed.clone() {
                 tray.place(p, trails);
             }
-            tray.pay(paid_start, paid_beats, paid_surprise);
+            tray.pay(paid_start, paid_beats, paid_surprise, paid_pre_melee);
             tray.stop_after_casts(casts_alone);
             tray.hold_step(no_step);
             for (_, id, answer) in &wound {
@@ -1196,6 +1203,26 @@ pub struct UnitDelta {
     /// did not hold at the start, as (record name, scope, granted rule). The table keeps such a record on the marked unit after a volley for a later charger; the door
     /// never ran the table's `_solo_apply_vs_marks`, so `land_delta` records them (silently: the core said the pick and the record's lines).
     pub marks_left: Vec<(String, String, String)>,
+    /// Pre-attack beat buff / debuff records this activation placed (`record_buff`, `push_precision_target`) and left standing
+    /// on this unit at the end of the activation. The door lands them by count difference (`CoreActivation._land_beat_buffs`).
+    pub beat_buffs_left: Vec<BeatBuff>,
+    /// Whether this activation executed a Teleport / Ethereal reposition on this unit (`State::beat_teleported`).
+    pub teleport_used: bool,
+}
+
+/// One pre-attack beat buff / debuff record left standing on a unit at activation end (`UnitDelta::beat_buffs_left`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BeatBuff {
+    pub name: String,
+    pub hit_mod: i64,
+    pub casting_mod: i64,
+    pub morale_mod: i64,
+    pub def_mod: i64,
+    pub move_mod: i64,
+    pub grants_rule: String,
+    pub scope: String,
+    pub beneficiary: String,
+    pub duration: String,
 }
 
 /// The once buffs of `before` that `after` no longer holds, as (record name, scope). Each record is first matched to an identical
@@ -1241,6 +1268,22 @@ fn cast_spent_of(after: &State, u: usize) -> impl Iterator<Item = &LiveMod> {
 /// CC-8c: the effects this activation's casts landed on unit `u` and nothing spent, in placement order.
 fn cast_gained_of(after: &State, u: usize) -> impl Iterator<Item = &LiveMod> {
     after.cast_buffs.iter().filter(move |(cu, _, spent)| *cu == u && !*spent).map(|(_, r, _)| r)
+}
+
+/// Pre-attack beat records this activation placed on unit `u` and left standing at the end, in placement order.
+fn beat_buffs_left_of(after: &State, u: usize) -> Vec<BeatBuff> {
+    after.beat_buffs.iter().filter(|(bu, _, spent)| *bu == u && !*spent).map(|(_, r, _)| BeatBuff {
+        name: r.name.to_string(),
+        hit_mod: r.hit_mod,
+        casting_mod: r.casting_mod,
+        morale_mod: r.morale_mod,
+        def_mod: r.def_mod + r.defense_mod,
+        move_mod: r.move_mod,
+        grants_rule: r.grants_rule.to_string(),
+        scope: r.scope.to_string(),
+        beneficiary: if r.attackers { "attackers".to_string() } else { String::new() },
+        duration: if r.once { "once" } else if r.game { "game" } else { "round" }.to_string(),
+    }).collect()
 }
 
 /// The names `after` holds that `before` did not, in `after`'s order.
@@ -1300,6 +1343,8 @@ pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
         }
         let stamps_changed = stamps_of(before, u) != stamps_of(after, u);
         let pools_changed = pools_of(before, u) != pools_of(after, u);
+        let beat_buffs_left = beat_buffs_left_of(after, u);
+        let teleport_used = after.beat_teleported == Some(u);
         if b != a || before.alive[u] != after.alive[u] || before.shaken[u] != after.shaken[u] || moved
             || before.fatigued[u] != after.fatigued[u] || before.casts[u] != after.casts[u]
             || stamps_changed || pools_changed
@@ -1312,9 +1357,11 @@ pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
             || before.piercing_tag_used[u] != after.piercing_tag_used[u]
             || before.piercing_tag_persistent[u] != after.piercing_tag_persistent[u]
             || before.surprise_attack_used[u] != after.surprise_attack_used[u]
+            || teleport_used
             || before.buffs[u] != after.buffs[u]
             || cast_spent_of(after, u).next().is_some()
             || cast_gained_of(after, u).next().is_some()
+            || !beat_buffs_left.is_empty()
         {
             out.push(UnitDelta {
                 key: key.clone(),
@@ -1340,6 +1387,8 @@ pub fn delta_of(before: &State, after: &State) -> Vec<UnitDelta> {
                 buffs_spent: spent_buffs(&before.buffs[u], after, u),
                 buffs_gained: cast_gained_of(after, u).map(|r| r.name.to_string()).collect(),
                 marks_left: marks_left(&before.buffs[u], after, u),
+                beat_buffs_left,
+                teleport_used,
             });
         }
     }
@@ -1357,7 +1406,7 @@ mod tests {
     }
 
     fn intent(kind: i64, shoot: Option<&str>) -> Input {
-        Input::Intent { kind, shoot: shoot.map(String::from), split: None, charge: None, no_step: false }
+        Input::Intent { kind, shoot: shoot.map(String::from), split: None, charge: None, no_step: false, teleport: None }
     }
 
     /// A planned cast with the given `seq` and every other field at its default.
@@ -1410,7 +1459,7 @@ mod tests {
     fn rule8_reposition_is_not_on_the_step_path_and_a_charge_names_its_target() {
         refused(&[Begin, placed(vec![]), intent(REPOSITION, None)], 2, "not on the step path yet");
         refused(&[Begin, intent(CHARGE, None)], 1, "a charge names its target");
-        let charge = Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: false };
+        let charge = Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: false, teleport: None };
         assert_eq!(order_check("Squad", &[Begin, charge, Faces(vec![4])]), Ok(()));
     }
 
@@ -1607,7 +1656,7 @@ mod tests {
         for seed in 0..200i64 {
             let split = |split: Option<Vec<SplitShot>>| Action { kind: HOLD, unit: "a".into(), dest: None, shoot: Some("b".into()), charge: None, patient: false, split, traced: None, teleport: None };
             let (want, shot) = resolve_stochastic_tray_on_board(&statics, &st, &split(Some(aim.clone())), &Terrain::default(), seams(), &mut GodotRng::new(seed), &mut Tray::seeded(seed)).unwrap();
-            let (got, rolls) = drive(&statics, &st, vec![Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: Some(aim.clone()), charge: None, no_step: false }], seed);
+            let (got, rolls) = drive(&statics, &st, vec![Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: Some(aim.clone()), charge: None, no_step: false, teleport: None }], seed);
             let ActStep::Done { state, lines, .. } = got else { panic!("seed {seed}: {got:?}") };
             let fold = |r: Roll| Roll { kind: if r.kind == "morale" { "attack" } else { r.kind }, ..r };
             assert_eq!(rolls.into_iter().map(fold).collect::<Vec<_>>(), shot.rolls, "seed {seed}");
@@ -1777,7 +1826,7 @@ mod tests {
         let (st, mut statics) = mixed_line();
         statics[0].surprise_attack = Some(crate::unit::SurpriseAttackSpec { dice: 4, range_in: 60.0, trigger: 2, ap: 1, needs_los: false });
         let burst = |choice: Option<&str>| {
-            let mut t = vec![Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: false }, intent(HOLD, None)];
+            let mut t = vec![Begin, Input::Paid { start: true, dangerous: false, beats: false, surprise: false, pre_melee: [0, 0] }, intent(HOLD, None)];
             t.extend(choice.map(|o| Input::Choice { id: ID.into(), option: o.into() }));
             loop {
                 match step_activation(&statics, &st, "a", &Terrain::default(), seams(), &t, true) {
@@ -4654,8 +4703,8 @@ mod tests {
         refused(&[Input::Casts], 0, "the activation was not started");
         refused(&[Begin, intent(HOLD, None), Input::Casts], 2, "the activation's casts alone are asked right after the start");
         refused(&[Begin, Input::Casts, Input::Casts], 2, "the activation's casts alone are asked right after the start");
-        refused(&[Begin, Input::Paid { start: true, dangerous: true, beats: false, surprise: true }, Input::Casts], 2, "the activation's casts alone are asked right after the start");
-        refused(&[Begin, Input::Casts, Input::Paid { start: true, dangerous: true, beats: false, surprise: true }], 2, "what the table paid is said right after the start");
+        refused(&[Begin, Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0] }, Input::Casts], 2, "the activation's casts alone are asked right after the start");
+        refused(&[Begin, Input::Casts, Input::Paid { start: true, dangerous: true, beats: false, surprise: true, pre_melee: [0, 0] }], 2, "what the table paid is said right after the start");
         refused(&[Begin, Input::Casts, intent(HOLD, None)], 2, only);
         refused(&[Begin, Input::Casts, placed(vec![])], 2, only);
         refused(&[Begin, Input::Casts, Cancel], 2, only);
@@ -5062,6 +5111,10 @@ mod push_choice_tests;
 #[cfg(test)]
 #[path = "tests/activation_dead_resolution.rs"]
 mod dead_resolution_tests;
+
+#[cfg(test)]
+#[path = "tests/activation_beats_delta_teleport.rs"]
+mod beats_delta_teleport_tests;
 
 #[cfg(test)]
 mod ruin_ledge_tests {

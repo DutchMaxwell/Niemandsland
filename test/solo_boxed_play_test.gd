@@ -109,10 +109,11 @@ func test_a_boxed_unit_sidesteps_at_the_band_it_was_granted() -> void:
 
 	assert_bool(rec.is_empty()) \
 		.override_failure_message("the boxed unit produced no move record at all").is_false()
-	assert_str(str(rec.get("why", ""))) \
-		.override_failure_message("the jam was not answered with the lateral escape but with %r" % str(rec.get("why", ""))) \
-		.is_equal("boxed reposition")
 	var data := rec.get("data", {}) as Dictionary
+	assert_str(str(data.get("door", ""))).is_equal("core")
+	assert_int(sc._sidestep_budget) \
+		.override_failure_message("the jam did not spend a lateral-escape sidestep (budget left=%d)" % sc._sidestep_budget) \
+		.is_equal(SoloController.SIDESTEP_BUDGET_PER_ROUND - 1)
 	var band := float(data.get("band_in", 0.0))
 	var budget := float(data.get("budget_in", 0.0))
 	var achieved := float(data.get("achieved_in", 0.0))
@@ -156,7 +157,7 @@ func _flier_move(positions: Array, goal_z_in: float, kind: int, box: Rect2, wall
 	sc.terrain_type_at = func(p: Vector3) -> int:
 		return kind if box.has_point(Vector2(p.x, p.z) / IN2M) else TerrainRules.TerrainType.NONE
 	sc.walls_provider = func() -> Array: return walls
-	sc._execute_move(mover, Vector3(0, 0, goal_z_in * IN2M), 12.0, false)
+	sc._move_toward(mover, Vector3(0, 0, goal_z_in * IN2M), 12.0, false)
 	return [sc, mover]
 
 

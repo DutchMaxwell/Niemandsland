@@ -45,7 +45,6 @@ scripts/solo/core_assets.gd
 scripts/solo/dice_recorder.gd
 scripts/solo/model_kits_export.gd
 scripts/solo/move_intent.gd
-scripts/solo/policy_order.gd
 scripts/solo/shot_recorder.gd
 scripts/theme_manager.gd
 scripts/token_library.gd
@@ -62,8 +61,6 @@ scripts/war_ambience.gd
 scripts/whats_new_dialog.gd
 test/act_intent_test.gd
 test/act_recorder_round_end_test.gd
-test/ai_clone_parity_test.gd
-test/ai_planner_menu_probe_test.gd
 test/ai_targeting_takedown_test.gd
 test/ambience_synth_test.gd
 test/army_books_index_test.gd
@@ -72,7 +69,6 @@ test/army_tray_style_test.gd
 test/arrangement_spacing_test.gd
 test/asset_download_manager_test.gd
 test/autosave_controller_test.gd
-test/battle_sim_cast_boost_test.gd
 test/battle_sim_join_scope_test.gd
 test/battle_sim_spacing_test.gd
 test/battlefield_stains_test.gd
@@ -142,7 +138,6 @@ test/per_model_base_test.gd
 test/pickup_ghost_controller_test.gd
 test/pinned_ruler_test.gd
 test/player_identity_test.gd
-test/policy_order_twin_test.gd
 test/position_parity_charge_test.gd
 test/position_parity_shapes_test.gd
 test/position_parity_shorten_test.gd
@@ -168,12 +163,10 @@ test/sim_parity_core_test.gd
 test/solo_act_phase_test.gd
 test/solo_ai_slot_sync_test.gd
 test/solo_cargo_round_end_test.gd
-test/solo_clone_teacher_row_test.gd
 test/solo_dangerous_activation_test.gd
 test/solo_dangerous_toll_test.gd
 test/solo_deploy_side_test.gd
 test/solo_deploy_zone_test.gd
-test/solo_move_seam_wanted_test.gd
 test/solo_owner_saves_test.gd
 test/solo_planner_clock_knob_test.gd
 test/solo_sticky_target_test.gd
@@ -203,8 +196,6 @@ test/undo_peer_filter_test.gd
 test/unit_boundary_test.gd
 test/unit_utils_test.gd
 test/v36/bg_01_test.gd
-test/v36/bg_03c_fix_test.gd
-test/v36/bg_03c_test.gd
 test/v36/dat_02_test.gd
 test/v36/dat_06_test.gd
 test/v36/dat_07_test.gd
@@ -238,7 +229,6 @@ tools/export_model_kits.gd
 tools/idle_autoload_probe.gd
 tools/move_seam_roundtrip.gd
 tools/objective_fixture.gd
-tools/policy_dump.gd
 tools/rng_fixture.gd
 tools/rng_range_fixture.gd
 tools/shipped_base_dump.gd

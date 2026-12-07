@@ -21,6 +21,7 @@ class Door extends RefCounted:
 	var real: Object = ClassDB.instantiate("NmlCore")
 	var refuse := false
 	var asked := 0
+	var last_unshifted: Dictionary = {}
 	func set_repo_root(p: String) -> void: real.set_repo_root(p)
 	func set_seams(a: bool, b: bool) -> void: real.set_seams(a, b)
 	func set_game_header(h: Dictionary) -> bool: return real.set_game_header(h)
@@ -38,6 +39,7 @@ class Door extends RefCounted:
 		if refuse:
 			return {"ok": false, "reason": "the landing breaks a rule", "illegal": [{"kind": "overlap", "unit": unit}]}
 		var r: Dictionary = real.unit_move(h, unit, kind, dest, target, band, fast, guard, epoch, player)
+		last_unshifted = (r.get("units", {}) as Dictionary).duplicate(true)
 		for key in r.get("units", {}):
 			r["units"][key] = (r["units"][key] as Array).map(func(p: Vector3) -> Vector3: return p + SHIFT)
 		return r
@@ -103,25 +105,16 @@ func _at(u: GameUnit) -> Array:
 	return u.get_alive_models().map(func(m: ModelInstance) -> Vector3: return m.node.global_position)
 
 
-## The table executor's landing of the same move (the door switched off), the unit put back where it stood.
-func _table_landing(sc: SoloController, u: GameUnit, move: Callable) -> Array:
-	var start := _at(u)
-	sc.set("core_move_door", false)
-	move.call()
-	var table := _at(u)
-	sc.set("core_move_door", true)
-	sc._apply_model_positions(u.get_alive_models(), start)
-	return table
-
-
-## Every model one inch (+x) beside the table executor's landing: the wrapped door's answer, landed.
-func _assert_door_landing(u: GameUnit, table: Array, seat: String) -> void:
+## Every model one inch (+x) beside the real core's unshifted answer: the wrapped door's answer, landed.
+func _assert_door_landing(u: GameUnit, seat: String) -> void:
 	assert_int(_door.asked).override_failure_message("%s: the move door was never asked" % seat).is_greater(0)
+	var base: Array = _door.last_unshifted.get(u.unit_id, [])
 	var now := _at(u)
+	assert_int(base.size()).override_failure_message("%s: no door landing recorded" % seat).is_equal(now.size())
 	for i in now.size():
-		var off: float = ((now[i] as Vector3) - (table[i] as Vector3) - SHIFT).length() / IN
-		assert_float(off).override_failure_message("%s: model %d is %.3f in from the door's landing (table %s, now %s)" % [
-			seat, i, off, str(table[i]), str(now[i])]).is_less(0.001)
+		var off: float = ((now[i] as Vector3) - (base[i] as Vector3) - SHIFT).length() / IN
+		assert_float(off).override_failure_message("%s: model %d is %.3f in from the door's landing (base %s, now %s)" % [
+			seat, i, off, str(base[i]), str(now[i])]).is_less(0.001)
 
 
 ## The real door's answer for `u` on the board as it stands, moved by SHIFT (what the wrapper hands the table); [] without a door.
@@ -130,7 +123,7 @@ func _door_landing(u: GameUnit, kind: int, target: GameUnit, band: float) -> Arr
 		return []
 	var h := CoreActivation.capture(_main)
 	var r: Dictionary = _door.real.unit_move(h, u.unit_id, kind, Vector3.ZERO, target.unit_id, band,
-		MovementPlanner.fast_planner, MovementPlanner.fast_planner_guard, AiActRecorder.rules_epoch, false)
+		SoloController.fast_planner, SoloController.fast_planner_guard, AiActRecorder.rules_epoch, false)
 	_door.real.release(h)
 	return (r.get("units", {}).get(u.unit_id, []) as Array).map(func(p: Vector3) -> Vector3: return p + SHIFT)
 
@@ -156,9 +149,8 @@ func test_a_solo_ai_advance_lands_the_doors_answer(timeout := 120000) -> void:
 	var ai := _unit(2, "Raiders", -10.0, 8.0)
 	_unit(1, "Guards", -10.0, -12.0)
 	var goal := Vector3(-8.5 * IN, 0, 0)
-	var table := _table_landing(sc, ai, func() -> void: sc._move_toward(ai, goal, 6.0, false))
 	sc._move_toward(ai, goal, 6.0, false)
-	_assert_door_landing(ai, table, "solo AI Advance")
+	_assert_door_landing(ai, "solo AI Advance")
 	var rec: Dictionary = sc.decision_log.back()
 	assert_str(str((rec.get("data", {}) as Dictionary).get("door", ""))).is_equal("core")
 
@@ -170,9 +162,8 @@ func test_a_both_ai_arena_move_lands_the_doors_answer(timeout := 120000) -> void
 	sc.ai_slot = 1   # the arena hands the controller to the side whose unit activates
 	sc.human_slot = 2
 	var goal := Vector3(11.5 * IN, 0, 2.0 * IN)
-	var table := _table_landing(sc, p1, func() -> void: sc._move_toward(p1, goal, 12.0, false))
 	sc._move_toward(p1, goal, 12.0, false)
-	_assert_door_landing(p1, table, "both-AI arena Rush")
+	_assert_door_landing(p1, "both-AI arena Rush")
 
 
 func test_the_ai_seat_of_an_online_room_lands_the_same_on_both_machines(timeout := 120000) -> void:
@@ -184,10 +175,9 @@ func test_the_ai_seat_of_an_online_room_lands_the_same_on_both_machines(timeout 
 	_unit(1, "Guards", -20.0, -12.0)
 	var goal := Vector3(-18.5 * IN, 0, 0)
 	var start := _at(ai)
-	var table := _table_landing(sc, ai, func() -> void: sc._move_toward(ai, goal, 6.0, false))
 	net.wire.clear()
 	sc._move_toward(ai, goal, 6.0, false)
-	_assert_door_landing(ai, table, "online AI seat (host)")
+	_assert_door_landing(ai, "online AI seat (host)")
 	var here := _at(ai)
 	var batch: Array = []
 	for w in net.wire:
@@ -209,9 +199,8 @@ func test_a_hotseat_auto_table_consolidates_a_human_unit_through_the_door(timeou
 	var sc := _controller([])
 	var human := _unit(1, "Wardens", 20.0, -6.0)
 	_unit(2, "Raiders", 20.0, 6.0)
-	var table := _table_landing(sc, human, func() -> void: sc.consolidate_after_melee_win(human))
 	sc.consolidate_after_melee_win(human)
-	_assert_door_landing(human, table, "hotseat auto consolidation")
+	_assert_door_landing(human, "hotseat auto consolidation")
 
 
 func test_a_refusing_door_holds_the_unit_with_one_line(timeout := 120000) -> void:

@@ -46,6 +46,13 @@ static func start(main: Node, ai_slots: Array[int] = [2], human_slot := 1) -> So
 	return controller
 
 
+## Pin an explicit difficulty grade for `slot` across `start_game()` / `_solo_apply_difficulty()`.
+static func pin_grade(main: Node, slot: int, grade: String) -> void:
+	main._solo_difficulty_grades[slot] = grade
+	if main.solo_controller != null:
+		main.solo_controller.set_difficulty(slot, SoloDifficulty.for_grade(grade))
+
+
 ## Instant dice and no pacing holds (headless sweeps).
 static func instant(main: Node, on := true) -> void:
 	main._solo_batch = on
@@ -141,6 +148,17 @@ static func load_file(main: Node, path: String) -> void:
 ## One AI activation, as the solo loop runs it.
 static func activate_one_ai(main: Node) -> GameUnit:
 	return await main._solo_activate_one_ai()
+
+
+## One AI charge through the core's charge door, as the AI body hands it over (one-core-melee M1:
+## the table's AI melee is gone): a fresh core header at the current rules epoch (a test may switch
+## the epoch between charges) and the door's own board capture, released after.
+static func ai_charge(main: Node, unit: GameUnit, report: Dictionary) -> bool:
+	CoreActivation.reset_all(main)
+	var charge_report := report.merged({"unit": unit, "action": AiDecision.Action.CHARGE}, true)
+	var took: bool = await CoreActivation.run_ai_charge(main, unit, charge_report)
+	CoreActivation.reset_all(main)
+	return took
 
 
 ## one-core-cast K1: the AI body's cast slot and its one core call for an activation
@@ -309,3 +327,13 @@ static func shoot_from_above(main: Node, att: GameUnit, target: GameUnit) -> voi
 	click.pressed = true
 	click.position = cam.unproject_position(at)
 	await main._solo_targeting_input(click)
+
+
+## Live spell / beat buff records held by `unit` on the table (`_solo_spell_mods`).
+static func spell_mods_of(main: Node, unit: GameUnit) -> Array:
+	return (main._solo_spell_mods.get(unit.get_instance_id(), []) as Array).duplicate(true)
+
+
+## Clears all live spell / beat buff records on the table between isolated probes.
+static func clear_spell_mods(main: Node) -> void:
+	main._solo_spell_mods.clear()

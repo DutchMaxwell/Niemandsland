@@ -1298,7 +1298,7 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	var dangerous_dice: int = int(report.get("dangerous_dice", dangerous_models))
 	var alive_before_dangerous: int = SoloController.combined_alive(unit)   # NML-966: combined for the morale trigger
 	var wounds_before_dangerous: int = _solo_unit_wounds_now(unit)
-	# G4-R3 T1 (EPOCH_73_V36): the charge target's wound baseline at the charger's move; _run_ai_melee reads the
+	# G4-R3 T1 (EPOCH_73_V36): the charge target's wound baseline at the charger's move; the charge door reads the
 	# delta BEFORE the strikes (the target's own activation counter is stale once it has acted this round).
 	if target != null and int(report.get("action", 0)) == AiDecision.Action.CHARGE \
 			and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
@@ -1337,19 +1337,27 @@ func _solo_activate_one_ai_body() -> GameUnit:
 		await _solo_apply_breath_attack(unit)
 	# Coverage wave: the Utility-Buff family + Mind Control + Piercing Tag share the same
 	# once-per-activation before-attacking slot (data-driven via the primitive layer).
-	await _solo_apply_utility_buffs(unit)
+	if core_takes and CoreActivation.beats_to_core:
+		report["core_beats"] = true
+	else:
+		await _solo_apply_utility_buffs(unit)
 	if not report.has("core_beats"):   # H-8: held for the core's one call, paid by `_solo_pay_dangerous` on a refusal
 		await _solo_apply_mind_control(unit)
 	await _solo_apply_piercing_tag(unit)
 	await _solo_apply_precision_tag(unit)
-	_solo_apply_precision_target(unit)
+	if not (core_takes and CoreActivation.beats_to_core):
+		_solo_apply_precision_target(unit)
 	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
 		await _solo_try_precision_spot(unit)   # rules 3.6: the spot rolls BEFORE the bearer's attacks
 	await _solo_apply_reckless_piercing(unit)
 	if not report.has("core_beats"):   # H-7: held for the core's one call, paid by `_solo_pay_dangerous` on a refusal
 		await _solo_apply_storm_attack(unit)
 	# Surprise Attack moved to activation start (D19 a, above the move) — see the call there.
-	await _solo_apply_teleport(unit, report)   # design #816 PR 1: the before-attack reposition beat
+	if core_takes and CoreActivation.beats_to_core:
+		if _solo_plan_teleport(unit, report):
+			report["core_beats"] = true
+	else:
+		await _solo_apply_teleport(unit, report)   # design #816 PR 1: the before-attack reposition beat
 	if _solo_activation_unit_gone(unit):
 		return unit
 	# NML-002 Strafing (rule Strafing: once per activation, after moving through an enemy unit, the
@@ -1363,8 +1371,8 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	else:
 		await _solo_apply_strafing(unit)
 		await _solo_apply_crossing_attack(unit)
-	var hnr_attacked: bool = bool(report.get("can_shoot", false)) \
-		or int(report.get("action", 0)) == AiDecision.Action.CHARGE
+	# M1: a charge's Hit & Run step and Retreating Strike are the core's (its charge call steps the charger after the melee).
+	var hnr_attacked: bool = bool(report.get("can_shoot", false))
 	var _prof_atk_t0 := BattleSim.prof_t0()   # NML-1072: live shoot/melee resolution
 	if bool(report.get("can_shoot", false)):
 		await _run_ai_shooting(report)
@@ -1372,11 +1380,9 @@ func _solo_activate_one_ai_body() -> GameUnit:
 			or report.has("core_surprise"):   # P4.D-19/37, CC-13a, H-5: a unit that cannot shoot still owes its test / its move-through attacks / its casts / its beats / its burst: the core call, no volley
 		await _solo_ai_core_call(unit, report, null, [])
 	elif int(report.get("action", 0)) == AiDecision.Action.CHARGE:
-		# One core P4.D-48: a charge the melee slice takes resolves in the core (charge, strikes, result, morale, consolidation).
-		if not (CoreActivation.takes_ai_charge(self, unit, report) and await CoreActivation.run_ai_charge(self, unit, report)):
-			CoreShadow.melee_begin(self, unit, report)   # plan E: NML_CORE_SHADOW_MELEE=1 only (counting)
-			await _run_ai_melee(report)
-			CoreShadow.melee_compare(self, unit, report)
+		# One core M1: every AI charge resolves in the core (charge, strikes, result, morale, consolidation, Hit & Run); a charge
+		# it cannot take is held with one line, never resolved by a table.
+		await CoreActivation.run_ai_charge(self, unit, report)
 	BattleSim.prof_mark("attack", _prof_atk_t0)
 	if report.has("cast_door"):   # CC-13a: casts left to the core and no core call ran (a branch above): a defect, reported, not repaired after the fact
 		push_error("%s: the cast door took %d casts and no core call resolved them" % [unit.get_name(), (report.get("casts", []) as Array).size()])
@@ -1392,8 +1398,6 @@ func _solo_activate_one_ai_body() -> GameUnit:
 			and solo_controller.hit_and_run_move(unit, bool(report.get("can_shoot", false))):
 		if battle_log != null:
 			battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: %s steps up to 3\" after its attack" % [solo_controller._hit_and_run_pick(unit, bool(report.get("can_shoot", false))), unit.get_name()], true)
-		if not bool(report.get("can_shoot", false)):
-			await _solo_retreating_strike(unit)   # resolver wave A: the post-MELEE step may lash out
 	elif hnr_attacked and not unit.is_destroyed() and battle_log != null \
 			and not solo_controller.last_hit_and_run_note.is_empty():   # UX-19: only some models carry it
 		battle_log.log_event(BattleLog.Category.MOVEMENT, solo_controller.last_hit_and_run_note, true)
@@ -2247,26 +2251,20 @@ func _solo_apply_difficulty() -> void:
 	var interactive_grade := _solo_interactive_grade
 	if not solo_ai_slots.is_empty():
 		_solo_opponent_brain = GameRecordCollector.opponent_brain(interactive_grade, false, "")
-	# Ship path (22.09.): NACHTMAHR runs on the search planner with the packed net when the
-	# core and its brain are up (Erlkönig), else on the decision tree. The developer's
-	# loopback brain (NML_BRAIN_URL, debug builds) counts as a brain too. ONE log line says
-	# which — a player's bug report must be able to tell the two apart.
+	# Ship path (one-core-move MV-12): NACHTMAHR always runs on the core search (`planner_v0`),
+	# with the packed net when present else the core's hand leaf. The developer's loopback brain
+	# (NML_BRAIN_URL, debug builds) counts as a brain too. ONE log line says which.
 	if interactive_grade == "nachtmahr":
-		var core_up := BattleSim.core_enabled()
 		var dev_brain := OS.is_debug_build() and not OS.get_environment("NML_BRAIN_URL").is_empty()
 		var brain_up := dev_brain or solo_controller.shipped_brain_ready()
-		interactive_grade = SoloDifficulty.preset_for_nachtmahr(core_up, brain_up)
-		if interactive_grade == "planner_v0":
-			AiPlanner.set_search_budget(SoloDifficulty.SHIP_SEARCH_TOP_K, SoloDifficulty.SHIP_SEARCH_HORIZON)
-			if not solo_ai_slots.is_empty():
-				_solo_opponent_brain = GameRecordCollector.opponent_brain(interactive_grade, dev_brain, solo_controller.shipped_brain_sha)
-			print("opponent: erlkoenig brain=%s top_k=%d horizon=%d move=%s" % [
-				"loopback" if dev_brain else ("onnx " + solo_controller.shipped_brain_sha.left(8) if brain_up else "hand"),
-				SoloController.header_top_k(SoloDifficulty.for_grade(interactive_grade, _solo_arena_seed), solo_controller.shipped_brain_ready()),
-				AiPlanner.horizon(), "core" if SoloController._move_seam_on() else "gdscript"])
-		else:
-			print("opponent: tree — core %s, brain %s, move=%s" % ["up" if core_up else "off", "up" if brain_up else "none",
-				"core" if SoloController._move_seam_on() else "gdscript"])
+		interactive_grade = SoloDifficulty.preset_for_nachtmahr(brain_up)
+		AiPlanner.set_search_budget(SoloDifficulty.SHIP_SEARCH_TOP_K, SoloDifficulty.SHIP_SEARCH_HORIZON)
+		if not solo_ai_slots.is_empty():
+			_solo_opponent_brain = GameRecordCollector.opponent_brain(interactive_grade, dev_brain, solo_controller.shipped_brain_sha)
+		print("opponent: erlkoenig brain=%s top_k=%d horizon=%d move=core" % [
+			"loopback" if dev_brain else ("onnx " + solo_controller.shipped_brain_sha.left(8) if brain_up else "hand"),
+			SoloController.header_top_k(SoloDifficulty.for_grade(interactive_grade, _solo_arena_seed), solo_controller.shipped_brain_ready()),
+			AiPlanner.horizon()])
 	else:   # a lower ladder grade: the tree, never the planner — and no stale "opponent:" line in a report
 		print("opponent: tree — grade %s" % interactive_grade)
 	for pid in solo_ai_slots:   # Human slots stay human; explicit arena grades above take precedence.
@@ -3671,13 +3669,13 @@ func _ensure_solo_controller() -> void:
 		# on 2000pt boards (field report "dauert Ewigkeiten"). The bound is the ~11× headless win with a
 		# negligible path change, so the INTERACTIVE game bounds it too (arena keeps _solo_batch control for
 		# its byte-identical batch=0 mode; interactive = no arena grades → always bound).
-		MovementPlanner.fast_planner = _solo_batch or _solo_difficulty_grades.is_empty()
+		SoloController.fast_planner = _solo_batch or _solo_difficulty_grades.is_empty()
 		# One tight cap for arena AND interactive: the "route into Dangerous" bug was the planner's soft-cost
 		# blindness (fixed algorithmically — path-integral costs + cost-aware relaxation), NOT the cap. A
 		# valid guard measurement (same seed, env seam AFTER this reset) showed the cap dominates runtime:
 		# 320→88s vs 2400→456s per arena game — a raised interactive cap would bring the "AI turns take
 		# minutes" complaint right back. Detour-finding under the 320 cap is proven by the planner test.
-		MovementPlanner.fast_planner_guard = MovementPlanner.FAST_PLANNER_GUARD
+		SoloController.fast_planner_guard = SoloController.FAST_PLANNER_GUARD
 		# (difficulty is applied by the _solo_apply_difficulty() call at the end of this function — the ONE
 		# application point, so a recreated controller can never lose its grades.)
 		# Terrain line of sight for the AI's POSITIONAL thinking (coarse point-to-point fallback for
@@ -12408,7 +12406,7 @@ func _solo_animate_move(move_paths: Array, allow_snap: bool = true) -> void:
 		var body := _solo_spawn_move_corridor(path, y, float((entry as Dictionary).get("radius_m", 0.0125)), true)
 		if body != null:
 			corridors.append(body)
-		var arc: float = MovementPlanner.polyline_length(path)
+		var arc: float = Geom2D.polyline_length(path)
 		if arc > longest_len:
 			longest_len = arc
 			longest_path = path
@@ -12885,204 +12883,6 @@ func _solo_log_unmodeled_rules(unit: GameUnit) -> void:
 		_solo_unmodeled_logged[rule_name] = true
 		if not modeled:
 			battle_log.log_event(BattleLog.Category.GENERAL, "Note: \"%s\" is not automated in solo — apply it manually" % rule_name, true)
-
-
-## Resolve a landed AI charge (goal 001 P4): the human defender's Counter weapons strike FIRST (one
-## strike-back choice covers the whole melee), then Impact (Counter-reduced), then the AI's strikes
-## (fatigued units hit only on 6s; the human saves per profile), then the human's remaining strike-back;
-## both sides that struck become Fatigued (OPR: first melee each round); the Fear-adjusted loser tests
-## morale (fail → Shaken; at/below half → Routs).
-func _run_ai_melee(report: Dictionary) -> void:
-	var unit: GameUnit = report.get("unit")
-	var target: GameUnit = report.get("target")
-	if unit == null or target == null or dice_roller_control == null:
-		return
-	# G4-T9: the pre-melee activation wounds (Dangerous move, a spell, ...) are read HERE, before Counter, Impact
-	# and the strikes, like `_run_human_melee`; read after them the strike-back wounds would count twice.
-	var pre_melee_self_wounds: int = _solo_activation_self_wounds(unit)
-	# G4-R3 T1: the TARGET's pre-melee wounds (a spell between the move and the strikes), read here from the baseline
-	# the move stored — not from its activation counter, which would book the fight's own wounds a second time.
-	var pre_melee_target_wounds: int = 0
-	if report.has("target_wounds_start"):
-		pre_melee_target_wounds = maxi(0, int(report["target_wounds_start"]) - _solo_unit_wounds_now(_solo_combat_unit(target)))
-	_solo_stage_begin("%s charges %s" % [unit.get_name(), target.get_name()])
-	# The charge must actually reach combat, measured base-to-base (field-test finding 5): the planner ends
-	# the charge at/near base contact, so the gap between the nearest models — not the unit centres — is the
-	# true reach test. Within MELEE_ENGAGE_IN it snaps to clean contact; beyond it the charge falls short.
-	var gap_in: float = solo_controller.nearest_melee_gap_in(unit, target)
-	if gap_in > SoloController.MELEE_ENGAGE_IN:
-		if battle_log != null:
-			var msg := "%s's charge falls short (%.1f\")" % [unit.get_name(), gap_in]
-			if is_inf(gap_in):
-				var info := solo_controller.nearest_melee_pair_info(unit, target, false)
-				if info["gap_in"] <= SoloController.MELEE_ENGAGE_IN:
-					msg = "%s's charge falls short — %.1f\" above, melee reaches %.0f\" up (%s)" \
-						% [unit.get_name(), info["height_in"], SoloController.melee_vertical_in(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))]
-			_log_rule_event(BattleLog.Category.COMBAT, msg, true)
-		# Stage seam: an early exit still closes its phase boundary — the falls-short line gets
-		# its own card instead of bleeding into the next activation.
-		await _solo_stage_phase("Charge")
-		_solo_stage_end()
-		return
-	# The snap spends REMAINING budget (maintainer 2026-07-22: path 6.0" + snap 0.9" = illegal 6.9").
-	# #183 (EPOCH_77_CHARGE_CAP): each model spends its OWN leftover (GF 3.6 p.9); a model without one stays at its band.
-	var snapped_ai: float = solo_controller.snap_charge_per_model(unit, target) if SoloController.charge_cap_on() \
-		else solo_controller.snap_charge(unit, target, solo_controller.last_move_remaining_in())
-	if snapped_ai < 0.0:
-		if battle_log != null:
-			_log_rule_event(BattleLog.Category.COMBAT,
-				"%s's charge falls short (%.1f\" gap, move budget spent) — %s 'as close as possible'" % [unit.get_name(), -snapped_ai, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
-		await _solo_stage_phase("Charge")
-		_solo_stage_end()
-		return
-	if snapped_ai > 0.05 and battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT,
-			"%s charges into base contact (+%.1f\") — %s" % [unit.get_name(), snapped_ai, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
-		if SoloController.charge_cap_on() and solo_controller.last_snap_stayed > 0:   # rules-must-log (#183)
-			battle_log.log_event(BattleLog.Category.COMBAT, "%s: %d model%s stay at their band (Charge: up to 12\"; Unit Coherency as close as possible)"
-				% [unit.get_name(), solo_controller.last_snap_stayed, "" if solo_controller.last_snap_stayed == 1 else "s"], true)
-	# The charge close-in (the core's, `CoreActivation.charge_close_in`, from EPOCH_113_CHARGE_CLOSE_IN): every charging
-	# model not yet in base contact is re-placed from its pre-charge spot, within the band, into contact or as close as possible.
-	var close_moves: Array = CoreActivation.charge_close_in(self, unit, target)
-	if not close_moves.is_empty():
-		await _solo_animate_move(close_moves, false)
-		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT,
-				"%s: %d model%s close in to base contact, or as close as possible (Charge: up to 12\"; Unit Coherency)" \
-				% [unit.get_name(), close_moves.size(), "" if close_moves.size() == 1 else "s"], true)
-	# PILE-IN (GF v3.5.1 p.9, live-test Bug 18 + NML-208): once the chargers stand, every defender
-	# model without base contact MUST move up to 3" into contact — mandatory, so automated for both
-	# sides, VISIBLY (the models glide; a teleport read as "nothing happened" in the live test).
-	# Silent-correct reads as broken: a multi-model defender with nothing to do says so in the log.
-	var pile_moves: Array = CoreActivation.pile_in(self, target, unit)
-	if not pile_moves.is_empty():
-		await _solo_animate_move(pile_moves, false)   # NML-208: pile-in always glides
-		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT,
-				"%s: %d model%s pile in up to 3\" (%s)" % [target.get_name(), pile_moves.size(), ("" if pile_moves.size() == 1 else "s"), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(target))], true)
-	elif _solo_combined_alive(target) > 1 and battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT,
-			"%s: all models already in base contact — no pile-in needed (%s)" % [target.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(target))], true)
-	var ai_caused := 0
-	var human_caused := 0
-	_solo_hazard_self.clear()
-	_solo_regen_ignored = 0
-	_solo_melee_scourge.clear()
-	var target_models_before: int = _solo_combined_alive(target)
-	# ANNOUNCE: who charges whom — highlights + line + toast, held before the first strike.
-	var announce := _solo_show_attack_announce(unit, target, "charges")
-	await _solo_stage_phase("Charge", SoloController.Pace.ANNOUNCE)
-	# — Counter (GF/AoF v3.5.1 p.13: "Strikes first with this weapon when charged"): the human defender's
-	#   Counter weapons resolve BEFORE the charger's attacks; up to epoch 72 also before Impact, from rules 3.6
-	#   after it (the Impact cut by Counter models is counted first either way). One strike-back choice
-	#   covers the whole melee: Counter weapons now, remaining weapons in the normal slot, or neither. —
-	# Native both-AI (AI ARENA): when the DEFENDER is AI, it ALWAYS strikes back (Solo & Co-Op v3.5.0 p.57:
-	# "the AI always strikes back") and auto-rolls its saves — no human ConfirmationDialog. The human defender
-	# still gets the one strike-back choice. `_defender_is_ai` drives both the strike-back and every save UX.
-	var defender_is_ai: bool = _solo_is_ai_unit(target)
-	var strike_back := -1   # -1 = not yet asked, 0 = declined, 1 = strikes
-	# The strike-first half of the Counter gate is the entry's param (dead-parameter fold, twin of
-	# #1006, core `strikes_first.unwrap_or(true)`); the recorded true replays byte-identically.
-	var counter_first: bool = _solo_has_counter(target) and SoloController.counter_strikes_first(target)
-	_solo_log_counter_first_decision(target, counter_first)
-	# Rules 3.6 (core twin `tray_charge`): Impact rolls before either side strikes, so its block and card
-	# move ahead of Counter and of the strike-back prompt; a defender wiped by Impact gets neither.
-	var impact_first: bool = AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36
-	if impact_first:
-		ai_caused += await _solo_charge_impact(unit, target, not defender_is_ai, float(report.get("charge_from_in", 0.0)))
-		await _solo_stage_phase("Impact")
-	if counter_first and _solo_combined_alive(target) > 0:
-		strike_back = 1 if defender_is_ai or await _solo_confirm_strike_back(target, unit, true) else 0
-		if strike_back == 0 and battle_log != null:
-			_log_rule_event(BattleLog.Category.COMBAT, "Counter: %s declines to strike first" % target.get_name(), not defender_is_ai)
-		if strike_back == 1:
-			if impact_first and battle_log != null:
-				battle_log.log_event(BattleLog.Category.COMBAT,
-					"Counter: %s strikes first, after the Impact dice (%s)" % [target.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(target))], true)
-			human_caused += await _solo_melee_strike_phase(target, unit, false, SoloStrike.COUNTER_ONLY)
-			ai_caused += _solo_take_retaliate_credit()
-	# Stage seam: the boundary sits OUTSIDE the Counter branches, so a declined (or absent)
-	# counter-strike still closes the card — an empty phase is simply no beat.
-	await _solo_stage_phase("Counter")
-	# — Impact(X) auto-hits fire BEFORE the normal strikes (GF/AoF v3.5.1 p.13; reduced by Counter models);
-	#   applied + tallied inside. The charger may already be wiped by Counter — nothing left to roll then.
-	#   human_defends is derived (false when the AI defends → saves auto-roll on the tray). —
-	if not impact_first and _solo_combined_alive(unit) > 0:
-		ai_caused += await _solo_charge_impact(unit, target, not defender_is_ai, float(report.get("charge_from_in", 0.0)))
-	if not impact_first:
-		await _solo_stage_phase("Impact")
-	# Resolver wave A — vs-target Marks: the charger's pre-attack pick lands on this melee's defender.
-	await _solo_apply_vs_marks(unit, target, 0.0)
-	# Unwieldy (resolver wave A — "strikes last when charging"): the CHARGER's strikes swap behind
-	# the defender's strike-back; Counter and Impact keep their slots.
-	var charger_last: bool = _solo_unit_has_unwieldy(unit, target)
-	if charger_last and battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT, "Unwieldy: %s strikes last on the charge" % unit.get_name(), true)
-	_solo_log_unwieldy_mixed(unit, charger_last)
-	for phase_slot in range(2):
-		if (phase_slot == 0) != charger_last:
-			# — AI strikes (unit + attached heroes; only models within 2" strike; Deadly multiplies wounds). The AI
-			#   is the charger here, so Furious/Thrust charge bonuses apply (charging = true) —
-			if _solo_combined_alive(unit) > 0 and _solo_combined_alive(target) > 0:
-				ai_caused += await _solo_melee_strike_phase(unit, target, true, SoloStrike.ALL, float(report.get("charge_from_in", 0.0)))
-				human_caused += _solo_take_retaliate_credit()
-				_solo_set_fatigued(unit)
-			await _solo_stage_phase("%s strikes" % unit.get_name())
-		else:
-			# — Strike back (the human's choice; OPR lets the defender strike back — unit + attached heroes). With
-			#   Counter the choice was already made; only the NON-Counter weapons remain for this slot. —
-			if _solo_combined_alive(target) > 0 and _solo_combined_alive(unit) > 0:
-				if strike_back == -1:
-					# B14 (test game 2): a defender with NO melee weapons cannot strike back — GF v3.5.1 has
-					# no CCW fallback. No dialog, no phantom fatigue; the rule gets its log line instead.
-					# MEL-02b: from epoch 73 a defender whose every melee profile is a spent Limited weapon
-					# is in the same spot (the per-profile filter empties the group, not the group list).
-					var block := _solo_strike_back_block(target, unit)
-					if block != "":
-						strike_back = 0
-						if battle_log != null:
-							var line := "%s has no melee weapons — cannot strike back (%s)" % [target.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(target))]
-							if block == "spent":
-								line = "%s's melee weapons are all spent (Limited) — cannot strike back (%s)" % [target.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(target))]
-							_log_rule_event(BattleLog.Category.COMBAT, line, defender_is_ai)
-					else:
-						strike_back = 1 if defender_is_ai or await _solo_confirm_strike_back(target, unit, false) else 0
-				if strike_back == 1:
-					human_caused += await _solo_melee_strike_phase(target, unit, false,
-						SoloStrike.NON_COUNTER if counter_first else SoloStrike.ALL)
-					ai_caused += _solo_take_retaliate_credit()
-					_solo_set_fatigued(target)
-			await _solo_stage_phase("%s strikes back" % target.get_name())
-	_solo_clear_announce(announce)
-	# Resolver wave A — Self-Destruct survival half: "after both sides have finished attacking".
-	await _solo_self_destruct_post_melee(unit, target)
-	await _solo_self_destruct_post_melee(target, unit)
-	# — Morale: a destroyed side loses first; otherwise the lower wound score loses (tie = nobody). Fear(X) (GF/AoF
-	#   v3.5.1 p.13) counts as +X dealt wounds for THIS comparison only (never changes wounds applied) —
-	var self_taken: int = maxi(pre_melee_self_wounds, int(report.get("dangerous_wounds_taken", 0)))
-	var scores: Array = _solo_melee_scores(unit, ai_caused, target, human_caused, self_taken, pre_melee_target_wounds)
-	var ai_score: int = scores[0]
-	var human_score: int = scores[1]
-	var loser: GameUnit = _solo_melee_loser(unit, ai_score, target, human_score)
-	_solo_log_melee_result(unit, ai_caused, ai_score, target, human_caused, human_score)
-	await _solo_stage_phase("Melee result")
-	if loser != null and _solo_combined_alive(loser) > 0:
-		if loser == target:
-			await _solo_morale_test(loser, _roller_label(loser), true, "", -1.0,
-				float(report.get("charge_from_in", -1.0)))
-		else:
-			await _solo_morale_test(loser, _roller_label(loser), true, OWN_CHARGE_CAUSE, -1.0, -1.0)
-	await _solo_stage_phase("Morale")
-	# — Consolidation (GF v3.5.1 p.9, after morale): neither destroyed → the CHARGER (the AI here) moves
-	#   back 1"; one side destroyed → the survivor consolidates up to 3" (round 7, finding 4) —
-	await _solo_consolidate_melee(unit, target)
-	await _solo_stage_phase("Consolidation")
-	# OUTCOME: one readable melee summary (toast + hold).
-	await _solo_show_outcome("Melee: %s deals %d — takes %d back — %s loses %d model%s" % [
-		unit.get_name(), ai_caused, human_caused, target.get_name(),
-		target_models_before - _solo_combined_alive(target),
-		("" if target_models_before - _solo_combined_alive(target) == 1 else "s")])
-	_solo_stage_end()
 
 
 ## Rules 3.6 (EPOCH_73_V36): the loser TOOK more wounds in the activation, so each side scores what its ENEMY took:
@@ -15767,7 +15567,7 @@ func _run_human_melee(attacker: GameUnit, target: GameUnit, auto: bool = false, 
 	_solo_log_melee_result(attacker, human_caused, human_score, target, ai_caused, ai_score)
 	await _solo_stage_phase("Melee result")
 	if loser != null and _solo_combined_alive(loser) > 0:
-		if loser == attacker:   # MOR-09b: the charger lost its own melee — twin of _run_ai_melee
+		if loser == attacker:   # MOR-09b: the charger lost its own melee — twin of the core's AI charge
 			await _solo_morale_test(loser, _roller_label(loser), true, OWN_CHARGE_CAUSE, -1.0, -1.0)
 		else:
 			await _solo_morale_test(loser, _roller_label(loser), true, "", -1.0, charge_from_in)   # "Names, not You" (rules plan 2.5)
@@ -22053,10 +21853,10 @@ func _refresh_solo_panel() -> void:
 	GameMenu.section(solo_panel_box)
 
 
-## The fact behind the picker text: Erlkönig needs the core and the shipped (or developer) brain.
+## The fact behind the picker text: Erlkönig needs the shipped (or developer) brain.
 func _solo_erlkoenig_missing() -> bool:
 	var dev_brain := OS.is_debug_build() and not OS.get_environment("NML_BRAIN_URL").is_empty()
-	return SoloGrade.erlkoenig_missing(BattleSim.core_enabled(), dev_brain or solo_controller == null or solo_controller.shipped_brain_ready())   # no controller yet: not yet known to be missing
+	return SoloGrade.erlkoenig_missing(dev_brain or solo_controller == null or solo_controller.shipped_brain_ready())   # no controller yet: not yet known to be missing
 
 
 ## The grade dropdown: name + one-line description per grade, NACHTMAHR greyed "coming" (grill Q5/Q6).
@@ -24132,31 +23932,10 @@ func _solo_apply_utility_buffs(unit: GameUnit) -> void:
 								else "Slow on the whole unit (single model or joined hero)"], ai_side)
 					if blocked:
 						continue
-				# #846 Great Musician: the family's move-only knob (`move_mod`) rides the same
-				# advance_in/rush_in record fields every "speed" spell read already consumes, so the
-				# +1" lands on Advance/Rush (and Charge off Rush) with no new record key or core seam.
 				var move_mod := int(sp.get("move_mod", 0))
-				# Defense Buff / Defense Debuff (STANDALONE_SWEEP_E): the registry spells the same
-				# knob twice — the friendly row `def_mod`, the enemy row `defense_mod` — and core
-				# folds both onto ONE axis (sim.rs record_buff + ledger: `r.def_mod + r.defense_mod`).
-				# The record carries the roll-bonus sign the save rung already consumes
-				# (_solo_defense_parts -> DEF_PART_TOKEN: working Defense -= bonus), so the debuff
-				# lands on the ENEMY pick's own Defense and the buff on the friendly one.
-				var def_mod := int(sp.get("def_mod", 0)) + int(sp.get("defense_mod", 0))
-				var modifier := {"hit_mod": int(sp.get("hit_mod", 0)), "casting_mod": int(sp.get("casting_mod", 0)),
-					"morale_mod": int(sp.get("morale_mod", 0)), "def_mod": def_mod,
-					"advance_in": move_mod, "rush_in": move_mod}
-				# Wave 4 recon find: the buff data carries its own scope ("shooting"/"melee" —
-				# Precision Shooter/Fighter Buff) and AiSpell.mods_for honours it, but this record
-				# hard-coded "" — a shooting-only +1 silently applied in melee too.
-				# EPOCH 15 MARK BENEFICIARY: the record passes the entry's own beneficiary through —
-				# the Precision marks' "beneficiary": "attackers" makes the +1 feed whoever ATTACKS
-				# the marked unit (_solo_spell_hit_mod_vs, both legs), never the marked unit's own
-				# rolls. Entries without the key record "" exactly as before.
-				_solo_record_spell_mod(tgt, n, {"modifier": modifier,
-					"grants_rule": str(sp.get("grants_rule", "")), "scope": str(sp.get("scope", "")),
-					"beneficiary": str(sp.get("beneficiary", "")),
-					"duration": ("once" if bool(sp.get("once", true)) else "round")})
+				var effect := _solo_utility_record(sp)
+				var modifier: Dictionary = effect["modifier"]
+				_solo_record_spell_mod(tgt, n, effect)
 				if battle_log != null:
 					var bits: PackedStringArray = []
 					if modifier["hit_mod"] != 0: bits.append("%+d to hit" % modifier["hit_mod"])
@@ -24186,6 +23965,20 @@ func _solo_apply_utility_buffs(unit: GameUnit) -> void:
 							float(info["gap_in"]), (info["relay"] as GameUnit).get_name(),
 							float(ep.get("relay_range_in", SoloController.EBR_RELAY_RANGE_IN)),
 							float(ep.get("pick_range_in", SoloController.EBR_PICK_RANGE_IN))], ai_side)
+
+
+## One Utility Buff entry's effect dictionary for `_solo_record_spell_mod`, shared by `_solo_apply_utility_buffs` and
+## `CoreActivation._land_beat_buffs` so the table beat and core delta landing write the exact same record structure.
+func _solo_utility_record(sp: Dictionary) -> Dictionary:
+	var move_mod := int(sp.get("move_mod", 0))
+	var def_mod := int(sp.get("def_mod", 0)) + int(sp.get("defense_mod", 0))
+	var modifier := {"hit_mod": int(sp.get("hit_mod", 0)), "casting_mod": int(sp.get("casting_mod", 0)),
+		"morale_mod": int(sp.get("morale_mod", 0)), "def_mod": def_mod,
+		"advance_in": move_mod, "rush_in": move_mod}
+	return {"modifier": modifier,
+		"grants_rule": str(sp.get("grants_rule", "")), "scope": str(sp.get("scope", "")),
+		"beneficiary": str(sp.get("beneficiary", "")),
+		"duration": str(sp.get("duration", "once" if bool(sp.get("once", true)) else "round"))}
 
 
 ## Bridge unit-level rule GRANTS (spell/mark overlays, NML-006) onto a weapon profile's parsed
@@ -25455,6 +25248,7 @@ func _solo_apply_teleport(unit: GameUnit, report: Dictionary) -> void:
 	if int(report.get("action", AiDecision.Action.HOLD)) == AiDecision.Action.HOLD \
 			and SoloController.teleport_rule_name(unit) == "Teleport":
 		return
+	if int(report.get("action", AiDecision.Action.HOLD)) == AiDecision.Action.CHARGE: return   # one-core-melee M1: a charging AI declines it (the core charges from the route starts)
 	var rush: bool = int(report.get("action", 0)) == AiDecision.Action.RUSH
 	var dec: Dictionary = solo_controller.teleport_decision(unit, rush)
 	var rule := str(dec.get("rule", ""))
@@ -25465,9 +25259,7 @@ func _solo_apply_teleport(unit: GameUnit, report: Dictionary) -> void:
 		return
 	var to: Vector2 = dec.get("to", Vector2.ZERO)
 	var cap_in := SoloController.teleport_cap_in(rule, rush)
-	unit.unit_properties["teleport_used_this_activation"] = true
-	unit.unit_properties["teleport_activation"] = AiActRecorder.activation_serial
-	unit.unit_properties["teleport_to"] = to
+	_solo_stamp_teleport(unit, to)
 	var models: Array = solo_controller._moving_models(unit)
 	var centre: Vector3 = solo_controller.unit_centre(unit)
 	var delta: Vector3 = Vector3(to.x, 0.0, to.y) - Vector3(centre.x, 0.0, centre.z)
@@ -25486,6 +25278,34 @@ func _solo_apply_teleport(unit: GameUnit, report: Dictionary) -> void:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"%s: %s repositions within %d\" — landing centroid (%.2f, %.2f) m" % [
 				unit.get_name(), rule, int(cap_in), to.x, to.y], true)
+
+
+## Shared table writer for Teleport / Ethereal stamps, used by `_solo_apply_teleport` and `CoreActivation._land_teleport`.
+func _solo_stamp_teleport(unit: GameUnit, to: Vector2) -> void:
+	unit.unit_properties["teleport_used_this_activation"] = true
+	unit.unit_properties["teleport_activation"] = AiActRecorder.activation_serial
+	unit.unit_properties["teleport_to"] = to
+
+
+## AI planner decision for Teleport / Ethereal when the body hands the beat to the core: clears the prior latch,
+## queries `solo_controller.teleport_decision`, logs a decline, and on a take stores `report["teleport_to"]`.
+func _solo_plan_teleport(unit: GameUnit, report: Dictionary) -> bool:
+	if unit == null or solo_controller == null or not _solo_is_ai_unit(unit) or unit.is_destroyed():
+		return false
+	unit.unit_properties.erase("teleport_used_this_activation")
+	if int(report.get("action", AiDecision.Action.HOLD)) == AiDecision.Action.HOLD \
+			and SoloController.teleport_rule_name(unit) == "Teleport":
+		return false
+	var rush: bool = int(report.get("action", 0)) == AiDecision.Action.RUSH
+	var dec: Dictionary = solo_controller.teleport_decision(unit, rush)
+	var rule := str(dec.get("rule", ""))
+	if not bool(dec.get("used", false)):
+		if not rule.is_empty() and battle_log != null:
+			_log_rule_event(BattleLog.Category.GENERAL,
+				"%s: %s keeps its position — %s" % [unit.get_name(), rule, str(dec.get("why", ""))], true)
+		return false
+	report["teleport_to"] = dec.get("to", Vector2.ZERO)
+	return true
 
 
 func _solo_try_spawn(unit: GameUnit) -> void:

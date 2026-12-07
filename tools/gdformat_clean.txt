@@ -69,7 +69,6 @@ test/one_core/core_activation_object_manager_parity_test.gd
 test/one_core/slice_pin.gd
 test/opr_round_test.gd
 test/player_palette_test.gd
-test/policy_order_twin_test.gd
 test/reference_movable_forest_test.gd
 test/regiment_casualty_test.gd
 test/regiment_formation_test.gd
@@ -81,7 +80,6 @@ test/regiment_wound_counter_test.gd
 test/rule_description_sync_test.gd
 test/solo_ai_slot_sync_test.gd
 test/solo_deploy_side_test.gd
-test/solo_move_seam_wanted_test.gd
 test/solo_owner_saves_test.gd
 test/sort_table_sync_test.gd
 test/support/solo_harness.gd

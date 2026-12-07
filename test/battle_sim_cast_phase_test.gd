@@ -145,17 +145,3 @@ func test_shaken_caster_casts_nothing() -> void:
 	assert_int(int((next["units"]["Wizard"] as Dictionary)["casts"])).is_equal(1)
 	assert_array(next.get("cast_events", [])).is_empty()
 	assert_float(float((next["units"]["Squad"] as Dictionary).get("wound_frac", 0.0))).is_equal(0.0)
-
-
-## Spell mods are ROUND-SCOPED: the round-loop reset (called where activated/fatigued are cleared)
-## puts every unit back on its CAPTURE-TIME base, so a round-2 snapshot never carries round-1 buffs.
-## The buff is hand-set here; the reset is the subject.
-func test_round_reset_returns_mods_to_the_capture_base() -> void:
-	var state := _melee_caster_state(6.0, 6, "rebel_guerrillas", 6)
-	var su: Dictionary = state["units"]["Wizard"]
-	var base: Dictionary = (su.get("mods_base", {}) as Dictionary).duplicate(true)
-	su["mods"] = base.duplicate(true)
-	(su["mods"] as Dictionary)["morale"] = float(base.get("morale", 0.0)) + 1.0
-	assert_that(su["mods"]).is_not_equal(base)
-	BattleSim.reset_round_mods(state)
-	assert_that(su["mods"]).is_equal(base)

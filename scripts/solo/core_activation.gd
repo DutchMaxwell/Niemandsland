@@ -634,6 +634,13 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var landed := {}
 	if not cx.is_empty():
 		landed["cx"] = cx   # `_land_spell_buffs` reads the planned casts from here
+	for e in transcript:
+		if str((e as Dictionary).get("t", "")) == "intent" and (e as Dictionary).has("teleport"):
+			var tp: Variant = (e as Dictionary)["teleport"]
+			if tp is Vector2:
+				landed["teleport_to"] = tp
+			elif tp is Array and (tp as Array).size() == 2:
+				landed["teleport_to"] = Vector2(float(tp[0]), float(tp[1]))
 	var core_us := 0
 	var max_us := 0
 	var r: Dictionary = {}
@@ -1210,11 +1217,10 @@ static func dump_legacy() -> void:
 	var f := FileAccess.open(path, FileAccess.WRITE) if path != "" else null
 	if f != null:
 		var out := {"legacy": legacy, "legacy_sets": legacy_sets, "core_ai_runs": ai_runs, "core_ai_refusals": ai_refusals, "land_illegal": land_illegal,
+			"core_ai_charges": ai_charges, "held_ai_charges": held_charges,
 			"cast_door": {"seen": cast_seen, "taken": cast_taken, "probe_refusals": cast_probe_refusals,
 			"reasons": cast_probe_reasons.slice(0, 40), "not_asked": cast_not_asked, "sub_taken": cast_sub_taken,
 			"sub_refusals": cast_sub_refusals, "sub_reasons": cast_sub_reasons.slice(0, 40)}}
-		if not CoreShadow.melee_records.is_empty():
-			out["shadow_melee"] = CoreShadow.melee_records   # plan E: the AI charges (NML_CORE_SHADOW_MELEE=1)
 		f.store_string(JSON.stringify(out))
 
 
@@ -1345,72 +1351,54 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 
 ## P4.D-48: the AI charges the core resolved through the charge door (the AI smoke and the door test read them).
 static var ai_charges := 0
+## AI charges the door held because the core could not take them (no table resolved them; `_hold_charge`).
+static var held_charges := 0
 ## True while the charge door drives: the core moves both units before it wounds them, so a landing names its model by slot
 ## (the table's start positions are the planner's, not the core's), and the fatigue the fight writes is the core's own.
 static var _charge_landing := false
 ## H-8 (Plan H): the unit whose pre-attack beats the core resolves in this call (the beats guard, `report["core_beats"]`); null else.
 static var _beat_actor: GameUnit = null
+## Test seam (default false; removed once the beats guard covers every pre-attack beat): when true, the AI body skips the
+## table Utility Buff / Precision Target / Teleport beats on a taken activation so the core's delta and intent prove parity.
+static var beats_to_core := false
 
 
-## P4.D-48: does the charge door take this AI charge? A board captured before the move, the tray, a CHARGE at a target, both
-## units taken by the melee slice (`CoreSlice.MELEE_PATH`: no rule at all to start), a target with a statline, no Dangerous
-## test the table rolled and no cast (the board holds neither). A human defender's strike-back is its owner's choice: the
-## core asks it (Plan E-24) and `drive` answers it through `_solo_confirm_strike_back` (E-25).
-## WIP switch, default OFF (`NML_ONE_CORE_CHARGE=1` turns it on): the core's tray melee does not yet say the table's
-## melee lines nor land its strike losses per step (measured, test/one_core/core_charge_door_test.gd), so no game takes it.
-static var _charge_env := -1
-
-
-static func charge_door_enabled() -> bool:
-	if _charge_env < 0:
-		var raw := OS.get_environment("NML_ONE_CORE_CHARGE").to_lower()
-		_charge_env = 1 if (raw == "1" or raw == "on") else 0
-	return _charge_env == 1
-
-
-## Lead decision (#3025): a melee winner of 10+ models consolidates differently on the table (0 models moved) and in the core
-## (2; both legal, the core is the reference). Until the table follows, a unit of that size on either side stays on the table.
-const MELEE_MAX_MODELS := 10
-
-
-static func takes_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
-	return charge_door_enabled() and main._solo_core_ai_h != 0 and main.dice_roller_control != null \
-		and charge_refusals(main, unit, report).is_empty()
-
-
-## Plan E (melee shadow): why the charge door's slice refuses this AI charge, by reason ([] = it takes it); the door's own
-## predicate apart from the switch, the board and the tray. Read before the table fights (the sizes are the start's).
-## `deny` reads `CoreSlice.MELEE_DENY_PATH` instead of the live allow file (shadow deny view only; the door leaves it false).
-static func charge_refusals(main, unit: GameUnit, report: Dictionary, deny := false) -> Array:
+## One core (M1, one-core-melee): why the core cannot take this AI charge ([] = it takes it). Every unit rule, size, Dangerous
+## test, cast and beat is the core's now; what is left is not a charge at all, or a target with no statline to hand a save to
+## (a hand-written foreign save).
+static func charge_refusals(_main, unit: GameUnit, report: Dictionary) -> Array:
 	var target = report.get("target")
 	if unit == null or not target is GameUnit or int(report.get("action", -1)) != AiDecision.Action.CHARGE:
 		return ["no_charge"]
-	var out: Array = CoreSlice.melee_refusals(unit, false, deny) + CoreSlice.melee_refusals(target, true, deny).map(func(r): return "target_" + r)
-	if main._solo_combined_alive(unit) >= MELEE_MAX_MODELS or main._solo_combined_alive(target) >= MELEE_MAX_MODELS:
-		out.append("size")
-	if not has_statline(target):
-		out.append("no_statline")
-	if int(report.get("dangerous_dice", report.get("dangerous_models", 0))) != 0:
-		out.append("dangerous")
-	if not (report.get("casts", []) as Array).is_empty():
-		out.append("cast")
-	# The core's melee transcript is the rules-3.6 one (its result line and the sides' tallies read `EPOCH_73_V36`, the table's older line says
-	# "dealt" where the core says "took"): a charge under an older stamp (a replay, a pinned test) stays on the table, as a pre-83 lone hero does for a volley.
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		out.append("old_epoch")
-	return out
+	return [] if has_statline(target) else ["no_statline"]
 
 
-## P4.D-48: the AI charge through the core's step path (`_run_ai_melee` hands over). The core lands the charge with its own
-## `charge_move` from the board before the move (authoritative, lead decision: the planner's drop is not sent), then
-## the snap, the pile-in, the strikes, the melee result, the loser's morale and the consolidation, and writes their lines;
-## the delta lands Shaken, Fatigue and every moved model's end position. The target's pre-melee wounds (`target_wounds_start`)
-## are the core's own read of the same board. True = the core resolved it (or a refusal after a die: never twice).
+## P4.D-48 / M1: every AI charge at every AI seat (solo, both-AI, an online room's AI seat) goes through the core's step path; the
+## table has no AI melee. The board is captured HERE, after the table paid the activation's start, Dangerous test, casts and beats
+## (`paid`), with the charger and its joined heroes back on their route starts (`capture(main, true, unit)`), so the core lands the
+## charge with its own `charge_move` (authoritative, lead decision: the planner's drop is not sent), then the snap, the pile-in, the
+## strikes, the melee result, the loser's morale and the consolidation, and writes their lines; the delta lands Shaken, Fatigue and
+## every moved model's end position. `pre_melee` hands over the wounds the table's part dealt before the capture (rules 3.6 tally:
+## the charger's activation wounds or its Dangerous wounds, whichever is more, and the target's since the charger's move).
+## A human defender's strike-back is its owner's choice (`drive` -> `_owner_choice`). True = the core resolved it; false = HELD:
+## one battle-log line naming the reason, nothing rolled by any table.
 static func run_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
-	var target: GameUnit = report["target"]
-	# No placement: the core's charge move is the landing (lead decision), so the planner's drop is neither checked nor used
-	# (its routes may end where a later separation nudge moved a model, which the core's trail check refuses).
-	var t: Array = [{"t": "begin"}, {"t": "intent", "kind": int(report.get("action", -1)), "charge": target.unit_id}]
+	var target = report.get("target")
+	var why: Array = charge_refusals(main, unit, report)
+	if why.is_empty():
+		if main._solo_core_ai_h != 0:
+			main.solo_controller._core_node_ready().release(main._solo_core_ai_h)
+		main._solo_core_ai_h = capture(main, true, unit)
+		if main._solo_core_ai_h == 0 or main.dice_roller_control == null:
+			why = ["no_core"]
+	if not why.is_empty():
+		_hold_charge(main, unit, target, str(why[0]))
+		return false
+	var tu: GameUnit = main._solo_combat_unit(target)
+	var pre_melee := [maxi(main._solo_activation_self_wounds(unit), int(report.get("dangerous_wounds_taken", 0))),
+		maxi(0, int(report.get("target_wounds_start", main._solo_unit_wounds_now(tu))) - main._solo_unit_wounds_now(tu))]
+	var t: Array = [{"t": "begin"}, {"t": "paid", "start": true, "dangerous": true, "beats": true, "pre_melee": pre_melee},
+		{"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id}]
 	var wounds := [main._solo_unit_wounds_now(unit), main._solo_unit_wounds_now(target), main._solo_combined_alive(target)]
 	main._solo_stage_begin("%s charges %s" % [unit.get_name(), target.get_name()])
 	_charge_landing = true
@@ -1428,7 +1416,22 @@ static func run_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
 	main._solo_stage_end()
 	ai_refusals += 1
 	push_error("CoreActivation.run_ai_charge: %s - the core answered %s: %s" % [unit.get_name(), r["step"], r.get("reason", "")])
-	return t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "faces")
+	if t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "faces"):
+		return true   # a refusal after a die: the dice stand, never a second resolution
+	_hold_charge(main, unit, target, "refused")
+	return false
+
+
+## An AI charge the core cannot take is HELD - the models stay where the planner's move left them, one battle-log line names
+## the reason, the census counts it (`melee_charge` / `held:<reason>`) and push_error reports it (expected only for a target with no
+## statline, a hand-written foreign save).
+static func _hold_charge(main, unit: GameUnit, target, reason: String) -> void:
+	held_charges += 1
+	note_legacy(main, "melee_charge", unit, [target] if target is GameUnit else [], "held:" + reason)
+	push_error("CoreActivation.run_ai_charge: %s - the charge is held (%s)" % [unit.get_name() if unit != null else "?", reason])
+	if main.battle_log != null and unit != null:
+		main._log_rule_event(BattleLog.Category.COMBAT, "%s holds its charge%s: the rules core cannot resolve it (%s)" % [unit.get_name(),
+			(" at %s" % (target as GameUnit).get_name()) if target is GameUnit else "", reason], true)
 
 
 ## C-2: the AI activation's transcript before its first die: begin, the models where they stand now (with the routes they
@@ -1456,6 +1459,8 @@ static func ai_transcript(main, unit: GameUnit, report: Dictionary, target: Game
 		intent["shoot"] = target.unit_id
 	if not split.is_empty():
 		intent["split"] = split
+	if report.has("teleport_to") and report["teleport_to"] is Vector2:
+		intent["teleport"] = report["teleport_to"]
 	# D-PAR3 15a: every AI board is captured after the table's activation start (`begin_activation`): the core skips its own.
 	var paid := bool(report.get("core_paid", false))   # D-PAR3 15b: the table paid the test, casts and beats too
 	var paid_entry := {"t": "paid", "start": true, "dangerous": paid, "beats": paid}
@@ -2034,6 +2039,8 @@ static func land_delta(main, delta: Array, start_models: Array, done: Dictionary
 		_land_buffs(main, gu, d)
 		_land_spell_buffs(main, gu, d, done)
 		_land_marks_left(main, gu, d)
+		_land_beat_buffs(main, gu, d)
+		_land_teleport(main, gu, d, done)
 
 
 ## HR-POS: the unit's surviving model positions after the activation (the delta's `positions`, capture slot order with the
@@ -2198,11 +2205,16 @@ static var land_late_once := true
 static var _once_seen := {"h": 0, "mods": {}}
 
 
-## A once-record's identity for the capture compare: its fields without the Regeneration grant's `used` flag, which flips with the exchange.
-static func _rec_sig(rd: Dictionary) -> String:
+## A spell/beat record's rule identity (without instance-dependent `granted_to` or Regeneration's `used` flag).
+static func rec_sig(rd: Dictionary) -> String:
 	var c := rd.duplicate()
+	c.erase("granted_to")
 	c.erase("used")
 	return JSON.stringify(c, "", true)
+
+
+static func _rec_sig(rd: Dictionary) -> String:
+	return rec_sig(rd)
 
 
 static func _once_sigs(main) -> Dictionary:
@@ -2266,6 +2278,43 @@ static func _land_marks_left(main, gu: GameUnit, d: Dictionary) -> void:
 		for _i in int(left[key][0]) - held:
 			main._solo_record_spell_mod(gu, parts[0], {"grants_rule": left[key][1], "scope": parts[1], "beneficiary": "attackers",
 				"duration": "once", "no_live_grant": true, "quiet": true})
+
+
+## Pre-attack beat buff / debuff records the core placed and left standing (`beat_buffs_left`): landed by count difference
+## through the table's own `_solo_utility_record` / `_solo_record_spell_mod` writer, so while the table still runs the beat
+## (default mode), the difference is 0 and nothing double-lands.
+static func _land_beat_buffs(main, gu: GameUnit, d: Dictionary) -> void:
+	var left := {}   # sig -> [count, name, effect]
+	for b in d.get("beat_buffs_left", []):
+		var bd := b as Dictionary
+		var name := str(bd.get("name", ""))
+		var effect: Dictionary = main._solo_utility_record(bd)
+		var rec: Dictionary = main._solo_spell_rec(name, effect)
+		if rec.is_empty():
+			continue
+		var sig := rec_sig(rec)
+		var prev: Array = left.get(sig, [0, name, effect])
+		left[sig] = [int(prev[0]) + 1, name, effect]
+	var mods: Array = main._solo_spell_mods.get(gu.get_instance_id(), [])
+	for sig in left:
+		var held: int = mods.filter(func(rd: Variant) -> bool: return rec_sig(rd as Dictionary) == sig).size()
+		var want: int = int(left[sig][0])
+		if held >= want or (held > 0 and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_95_PARITY_BATCH):
+			continue
+		for _i in want - held:
+			main._solo_record_spell_mod(gu, str(left[sig][1]), left[sig][2])
+
+
+## Teleport / Ethereal: when the core executed the activation's reposition (`teleport_used`), write the three table stamps
+## with the table's shared writer (`_solo_stamp_teleport`) so the band pass and `AiActRecorder` match the table beat.
+static func _land_teleport(main, gu: GameUnit, d: Dictionary, done: Dictionary) -> void:
+	if not bool(d.get("teleport_used", false)):
+		return
+	var to: Vector2 = done.get("teleport_to", Vector2.ZERO)
+	if not done.has("teleport_to"):
+		var c: Vector3 = main.solo_controller.unit_centre(gu)
+		to = Vector2(c.x, c.z)
+	main._solo_stamp_teleport(gu, to)
 
 
 ## CC-12a (CC-8c's `buffs_gained`): the buff / debuff effects this activation's casts landed on the unit and left standing
@@ -3162,12 +3211,13 @@ const KIND_SEPARATION := 5   # NmlCore.unit_move: the charger's 1" back-off afte
 static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vector3, target: GameUnit, band_in: float,
 		player := false) -> Dictionary:
 	var h := capture_sc(sc, func(plain: Dictionary) -> void:   # the table's lateral-escape budget of this round
-		plain["sidestep_budget"] = {"round": sc._current_round(), "used": SoloController.SIDESTEP_BUDGET_PER_ROUND - sc._sidestep_budget})
+		plain["sidestep_budget"] = {"round": int(plain.get("round", sc._current_round())),
+			"used": SoloController.SIDESTEP_BUDGET_PER_ROUND - sc._sidestep_budget})
 	if h == 0:
 		return {"ok": false, "reason": "the core could not read the board"}
 	var core: Object = sc._core_node_ready()
 	var r: Dictionary = core.unit_move(h, unit.unit_id, kind, goal, target.unit_id if target != null else "", band_in,
-		MovementPlanner.fast_planner, MovementPlanner.fast_planner_guard, AiActRecorder.rules_epoch, player)
+		SoloController.fast_planner, SoloController.fast_planner_guard, AiActRecorder.rules_epoch, player)
 	core.release(h)
 	if not bool(r.get("ok", false)):
 		return r
@@ -3212,7 +3262,8 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 		data["dangerous_why"] = dangerous_why(n)
 	data.merge(sc._move_extra, true)
 	sc._move_extra = {}
-	sc.record_decision({"kind": "move", "unit": unit.get_name(), "candidates": [], "chosen": "", "why": "core move door",
+	var why := "difficult cap" if float(r["budget_in"]) + 0.01 < band_in else "core move door"
+	sc.record_decision({"kind": "move", "unit": unit.get_name(), "candidates": [], "chosen": "", "why": why,
 		"rule": "%s move bands, difficult 6\" cap; the rules core's move" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
 		"data": data})
 	return r
@@ -3257,7 +3308,7 @@ static func _controller_terrain(sc: SoloController) -> Dictionary:
 	var half: Vector2 = sc._table_half_extents()
 	var w_ft: float = half.x * 2.0 / (12.0 * 0.0254)
 	var d_ft: float = half.y * 2.0 / (12.0 * 0.0254)
-	var walls: Array = MoveRecorder._flatten(sc.walls_provider.call()) if sc.walls_provider.is_valid() else []
+	var walls: Array = AiActRecorder._flatten(sc.walls_provider.call()) if sc.walls_provider.is_valid() else []
 	var cells: Array = []
 	if sc.terrain_type_at.is_valid():
 		var cell_m := 3.0 * 0.0254

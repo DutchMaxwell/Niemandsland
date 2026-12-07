@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## Pin the production table's shortening call and the Rust port to one capture.
-const Replay := preload("res://tools/node_recheck.gd")
+const Replay := preload("res://tools/plain_state_replay.gd")
 
 func test_pinned_whole_unit_shorten_reaches_the_table_placement() -> void:
 	var pin: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(

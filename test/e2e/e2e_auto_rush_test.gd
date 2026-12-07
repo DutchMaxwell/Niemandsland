@@ -20,8 +20,8 @@ func before_test() -> void:
 	_main = _runner.scene()
 	await _runner.simulate_frames(4)
 	SoloHarness.start(_main)
-	MovementPlanner.fast_planner = false   # deterministic geometry — see e2e_auto_advance_test.gd
-	MovementPlanner.fast_planner_guard = MovementPlanner.FAST_PLANNER_GUARD
+	SoloController.fast_planner = false   # deterministic geometry — see e2e_auto_advance_test.gd
+	SoloController.fast_planner_guard = SoloController.FAST_PLANNER_GUARD
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	SoloHarness.fast(_main)
 

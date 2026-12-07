@@ -156,7 +156,7 @@ func _run() -> void:
 		if _walls:
 			# walls=1: the header line carries the table's walls, flattened exactly as the live
 			# table's header does (AiActRecorder._terrain_line). Off: the line keeps `[]`.
-			world["walls"] = MoveRecorder._flatten(_ovl.get_wall_segments_world())
+			world["walls"] = AiActRecorder._flatten(_ovl.get_wall_segments_world())
 			board["terrain"] = AiActRecorder._school_terrain_line(world)
 		var walls: Array = []
 		for seg in _ovl.get_wall_segments_world():

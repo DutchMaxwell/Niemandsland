@@ -794,12 +794,14 @@ static func _run_melee_shape_case(main: Node, sc: Dictionary, seed: int) -> Dict
 		RUNNER_CONSOLIDATION:
 			await main._solo_consolidate_melee(att, dfn, true)
 		RUNNER_AI_CHARGE:
-			await main._run_ai_melee({"unit": att, "target": dfn, "charge_from_in": ParityMelee._charge_from_in(sc)})
+			await _door_charge(main, att, dfn, sc)
 	main.battle_log.entry_added.disconnect(tap)
 	SoloHarness.auto_saves(main, false)   # only this runner raises it (unset is the game default: the card is asked)
 	main.solo_ai_slots = seats
 	var rec := {"scenario": str(sc["name"]), "seed": seed, "epoch": AiActRecorder.rules_epoch,
 		"lines": lines, "final": _final(chain), "rng": _rng_state(main)}
+	if runner == RUNNER_AI_CHARGE:
+		rec["door"] = true
 	if bool(sc.get("positions", false)):
 		rec["extra"] = {"pos": _positions_in(chain)}
 	_free_units(main, chain + idle)
@@ -1078,13 +1080,23 @@ static func _run_melee_case(main: Node, sc: Dictionary, seed: int) -> Dictionary
 	var tap := func(e: Dictionary) -> void:
 		lines.append("%s|%s" % [BattleLog.Category.keys()[int(e["category"])], str(e["text"])])
 	main.battle_log.entry_added.connect(tap)
-	await main._run_ai_melee({"unit": att, "target": dfn, "charge_from_in": ParityMelee._charge_from_in(sc)})
+	await _door_charge(main, att, dfn, sc)
 	main.battle_log.entry_added.disconnect(tap)
 	var rec := {"scenario": str(sc["name"]), "seed": seed, "epoch": AiActRecorder.rules_epoch,
-		"lines": lines, "final": _final([att, dfn]), "rng": _rng_state(main)}
+		"lines": lines, "final": _final([att, dfn]), "rng": _rng_state(main), "door": true}
 	_free_units(main, [att, dfn])
 	await main.get_tree().process_frame
 	return rec
+
+
+## M1 (one-core-melee): the AI charge of a melee case goes through the door (`run_ai_charge`, the core's charge from the board as it stands);
+## the table's `_run_ai_melee` the fixtures were captured from is gone, so such a case is compared by D-PAR1 (`_compare_case_dpar1`).
+static func _door_charge(main: Node, att: GameUnit, dfn: GameUnit, sc: Dictionary) -> void:
+	CoreActivation.reset_all(main)
+	att.unit_properties["moved_round"] = main.opr_army_manager.current_round
+	await CoreActivation.run_ai_charge(main, att, {"unit": att, "target": dfn, "action": AiDecision.Action.CHARGE,
+		"charge_from_in": ParityMelee._charge_from_in(sc), "moved": true})
+	CoreActivation.reset_all(main)   # releases the door's board
 
 
 ## One morale scenario x seed on one AI-owned unit: optionally lose models and/or place the one-use buff, seed the
@@ -1258,7 +1270,8 @@ static func compare(expected: Dictionary, got: Dictionary, cast_dpar1 := false) 
 		if not want.has(k):
 			problems.append("%s: not in the fixture" % k)
 			continue
-		problems.append_array(_compare_case(k, want[k] as Dictionary, c as Dictionary, cast_dpar1))
+		problems.append_array(_compare_case_dpar1(k, want[k] as Dictionary, c as Dictionary) if bool((c as Dictionary).get("door", false)) \
+			else _compare_case(k, want[k] as Dictionary, c as Dictionary, cast_dpar1))
 	for k in want:
 		if not seen.has(k):
 			problems.append("%s: in the fixture but not in the run" % k)
@@ -1327,6 +1340,31 @@ static func _compare_case(key: String, want: Dictionary, got: Dictionary, cast_d
 		var g := str(gl[i]) if i < gl.size() else "<missing>"
 		if w != g:
 			problems.append("%s: line %d is %s, fixture %s" % [key, i, JSON.stringify(g), JSON.stringify(w)])
+	return problems
+
+
+## The rule names a melee case's lines may carry (the scenarios' unit and weapon rules, the result and the consolidation): D-PAR1's
+## LOG-MISSING reads them.
+const DPAR1_NAMES := ["AP(", "Impact", "Furious", "Counter", "Fear", "Melee result", "Shaken", "Routs"]
+
+
+## D-PAR1 (docs/one_core/PARITY_RULING.md) for a case the door resolved against the table's frozen record: the dice (the tray RNG ends
+## where the table's did: the same dice drawn), the rule-determined state (each unit's survivors, wounds, Shaken; which model fell and
+## where the models stand are free), and every rule name a fixture line carries is said by a door line (LOG-MISSING). Wording, line
+## order and positions are free.
+static func _compare_case_dpar1(key: String, want: Dictionary, got: Dictionary) -> Array:
+	var problems: Array = []
+	if str(want.get("rng", "")) != str(got.get("rng", "<none>")):
+		problems.append("%s: RULE-UNEQUAL dice: tray rng state %s, fixture %s" % [key, str(got.get("rng", "<none>")), str(want.get("rng", ""))])
+	var wf := _final_rows(want.get("final", []))
+	var gf := _final_rows(got.get("final", []))
+	if wf != gf:
+		problems.append("%s: RULE-UNEQUAL final state %s, fixture %s" % [key, JSON.stringify(gf), JSON.stringify(wf)])
+	var wl := "\n".join(PackedStringArray((want.get("lines", []) as Array).map(func(l: Variant) -> String: return str(l))))
+	var gl := "\n".join(PackedStringArray((got.get("lines", []) as Array).map(func(l: Variant) -> String: return str(l))))
+	for n in DPAR1_NAMES:
+		if wl.contains(n) and not gl.contains(n):
+			problems.append("%s: LOG-MISSING %s" % [key, n])
 	return problems
 
 

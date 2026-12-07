@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 
 const ActRecheck := preload("res://tools/act_recheck.gd")   ## NML-1073 M3-0b
-const NodeRecheck := preload("res://tools/node_recheck.gd")   ## NML-1073 M3-0c
+const NodeRecheck := preload("res://tools/plain_state_replay.gd")   ## NML-1073 M3-0c
 ## NML-1073 M2-0a: AiActRecorder (scripts/solo/act_recorder.gd) captures every
 ## planner ACTIVATION — the full input the search read (state, charge-illegal
 ## matrix, statics) plus the pick it returned — as one JSON line, preceded by
@@ -85,7 +85,6 @@ func after_test() -> void:
 	# the measured "corrupted size vs. prev_size in fastbins" (exit 134) that
 	# turned CI red AFTER a fully green suite.
 	AiActRecorder.close()
-	AiPlanner.close()
 	AiActRecorder.rules_epoch = _epoch0
 	OS.set_environment("NML_ACT_DUMP", "")
 	var d := DirAccess.open(_DUMP_DIR)
@@ -171,7 +170,7 @@ func _planner_statics() -> Array:
 	return [AiPlanner.opener_by_finish, AiPlanner.no_end_threat, AiPlanner.brain_knobs, AiPlanner.leaf_opener,
 		AiPlanner.brain_breadth, AiPlanner.points_strength, AiPlanner.table_fidelity, AiPlanner.playout_search,
 		BattleSim.morale_by_probability, BattleSim.reply_v2, BattleSim.reply_skip_activated, BattleSim.reply_hold_gate,
-		BattleSim.hero_fold, AiMissionEval.fit_mode, AiMissionEval.eval_variant]
+		BattleSim.hero_fold]
 
 
 func _restore_planner_statics(v: Array) -> void:
@@ -188,8 +187,6 @@ func _restore_planner_statics(v: Array) -> void:
 	BattleSim.reply_skip_activated = v[10]
 	BattleSim.reply_hold_gate = v[11]
 	BattleSim.hero_fold = v[12]
-	AiMissionEval.fit_mode = v[13]
-	AiMissionEval.eval_variant = v[14]
 
 
 ## The act line for unit B (player 2, Cumbersome) planned as `planned_kind`, then B's real activation (_act).
@@ -423,68 +420,6 @@ func test_trace_rides_on_the_act_line_and_is_read_once() -> void:
 	assert_int(int(trace["best_idx"])).is_equal(0)
 	assert_int(int(trace["runner_idx"])).is_equal(-1)
 	assert_object(trace["arbitration"]).is_null()
-
-
-## NML-1073 M2-0d: BattleSim.charge_illegal_plain reproduces
-## SoloController.charge_candidate_illegal (solo_controller.gd:1434-1447) from the
-## CAPTURE alone — no GameUnit, no live overlay. Every gate line has its own case:
-## the aircraft veto, the rush band (incl. Melee Shrouding), the 6" difficult cap and
-## its Strider/Flying exemption, and the terrain corridor via the header Callable.
-func test_charge_illegal_plain_is_a_pure_function_of_the_capture() -> void:
-	var board := {"units": {
-		"A": {"positions": [[0.0, 0.0, 0.0]], "alive": 1, "player": 1, "aircraft": false,
-			"bands": {"advance": 6.0, "rush": 12.0},
-			"charge_probe_r": 0.016, "charge_no_difficult": false},
-		"B": {"positions": [[6.0 * IN2M, 0.0, 0.0]], "alive": 1, "player": 2, "aircraft": false,
-			"bands": {"advance": 6.0, "rush": 12.0},
-			"charge_probe_r": 0.016, "charge_no_difficult": false},
-		"P": {"positions": [[6.0 * IN2M, 0.0, 0.0]], "alive": 1, "player": 2, "aircraft": true,
-			"bands": {"advance": 6.0, "rush": 12.0},
-			"charge_probe_r": 0.016, "charge_no_difficult": false},
-		"S": {"positions": [[6.0 * IN2M, 0.0, 0.0]], "alive": 1, "player": 2, "aircraft": false,
-			"bands": {"advance": 6.0, "rush": 12.0}, "shroud": [3.0, 6.0],
-			"charge_probe_r": 0.016, "charge_no_difficult": false}}}
-	var open_board := {}   # no header terrain seam = no difficult ground anywhere
-
-	# 6" apart in the open, 12" rush band: a 5" gap is inside the band AND under the
-	# 6" difficult cap -> legal. 13" is past the band -> illegal.
-	assert_bool(BattleSim.charge_illegal_plain(board, open_board, "A", "B", 5.0)).is_false()
-	assert_bool(BattleSim.charge_illegal_plain(board, open_board, "A", "B", 13.0)).is_true()
-	# Aircraft victim: the gate's first line, illegal at any gap.
-	assert_bool(BattleSim.charge_illegal_plain(board, open_board, "A", "P", 0.0)).is_true()
-	# Melee Shrouding -3" to a floor of 6": the 12" band reaches 9", not 9.5".
-	assert_bool(BattleSim.charge_illegal_plain(board, open_board, "A", "S", 9.0)).is_false()
-	assert_bool(BattleSim.charge_illegal_plain(board, open_board, "A", "S", 9.5)).is_true()
-
-	# All-forest board: over the cap, every corridor (straight + both 4" doglegs)
-	# crosses difficult ground -> capped out; under the cap the rule never triggers.
-	var forest := {"terrain_at": func(_p: Vector3) -> int: return TerrainRules.TerrainType.FOREST}
-	assert_bool(BattleSim.charge_illegal_plain(board, forest, "A", "B", 10.0)).is_true()
-	assert_bool(BattleSim.charge_illegal_plain(board, forest, "A", "B", 5.0)).is_false()
-	# Strider/Flying ignore difficult (p.13).
-	(board["units"]["A"] as Dictionary)["charge_no_difficult"] = true
-	assert_bool(BattleSim.charge_illegal_plain(board, forest, "A", "B", 10.0)).is_false()
-
-
-## G4-T8 twin of SoloController._charge_capped_by_difficult: forest under the TARGET's base only, the
-## charger's leg (gap 6.5") open -> from epoch 73 the plain gate probes to the contact point and lets it
-## through; below 73 it still probes to the target's centre and caps it.
-func test_charge_illegal_plain_probes_to_the_contact_point_from_epoch_73() -> void:
-	var board := {"units": {
-		"A": {"positions": [[0.0, 0.0, 0.0]], "alive": 1, "player": 1, "aircraft": false,
-			"bands": {"advance": 6.0, "rush": 12.0}, "charge_probe_r": 0.016, "charge_no_difficult": false},
-		"B": {"positions": [[7.76 * IN2M, 0.0, 0.0]], "alive": 1, "player": 2, "aircraft": false,
-			"bands": {"advance": 6.0, "rush": 12.0}, "charge_probe_r": 0.016, "charge_no_difficult": false}}}
-	var under_target := {"terrain_at": func(p: Vector3) -> int:
-		return TerrainRules.TerrainType.FOREST if p.x >= 7.56 * IN2M else TerrainRules.TerrainType.NONE}
-	var epoch0: int = AiActRecorder.rules_epoch
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	var at73: bool = BattleSim.charge_illegal_plain(board, under_target, "A", "B", 6.5)
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36 - 1
-	var at72: bool = BattleSim.charge_illegal_plain(board, under_target, "A", "B", 6.5)
-	AiActRecorder.rules_epoch = epoch0
-	assert_bool(at73).is_false()
-	assert_bool(at72).is_true()
 
 
 ## NML-1073 M2-5b: a hero that FALLS stops lending its rules to the unit it
