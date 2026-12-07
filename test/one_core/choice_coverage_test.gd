@@ -1,0 +1,331 @@
+extends GdUnitTestSuite
+## Choice coverage: every choice the rules core can ask is asked of a human owner, at every human seat, by default.
+## A choice the core can open but the game never probes is decided silently by the core's automatic pick for a human - the class
+## of defect behind three late review findings (the cast wound allocation never probed, the Surprise Attack burst's casualties
+## picked for a human owner, a choice that was only ON in tests that forced its switch).
+## The list of choices is read from the core's own sources (every `format!("<kind>:...")` id and every `const X: &str = "<kind>:"`
+## prefix under core/nml-core/src), not copied by hand: a new choice id in the core turns this suite red until it is either probed
+## here or pinned in KNOWN_GAPS with its reason.
+## Checked, with the switch cache empty and every `NML_ONE_CORE_CHOICE_*` variable unset (the shipped default):
+## (1) every id shape the core builds is a row of SHAPES, KNOWN_GAPS or NOT_CHOICE, and every row still exists in the core;
+## (2) every kind is ON by default and has its own sentence (`choice_purpose`);
+## (3) `CoreActivation.pending_choices` (the game seam every core activation goes through, `drive`) probes the exact id for a
+##     human owner in solo (beside an AI seat), hotseat and an online room;
+## (4) every pinned gap is still a gap (fixing one without removing the pin is red).
+## Real: the main scene, the door's probe code. Constructed: the units (ParityTable), the online peer (a recording NetworkManager).
+
+const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ParityTable := preload("res://test/parity/parity_table.gd")
+const CORE_SRC := "res://core/nml-core/src"
+const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.5, "game_system": "gf",
+	"faction_folder": "battle_brothers", "rules": []}
+const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 2, "count": 2, "rules": []}
+
+## Every choice id shape the core builds, and the scenario that must probe it for a human owner. `seats`: where the owner is human
+## (a push is the human attacker's choice; the pushed unit's placement belongs to a human defender, so it needs two human sides).
+const SHAPES := {
+	"wound_alloc:*:*:*": {"scenario": "volley_alloc", "seats": ["solo", "hotseat", "online"]},
+	"wound_alloc:*:*:surprise": {"scenario": "surprise_alloc", "seats": ["solo", "hotseat", "online"]},
+	"wound_alloc:*:*:cast:*": {"scenario": "cast_alloc", "seats": ["solo", "hotseat", "online"]},
+	"interference:*:*:*": {"scenario": "interference", "seats": ["solo", "hotseat", "online"]},
+	"spot_markers:*:*": {"scenario": "spot_markers", "seats": ["solo", "hotseat", "online"]},
+	"strike_back:*:*": {"scenario": "strike_back", "seats": ["solo", "hotseat", "online"]},
+	"blast_split:*:*": {"scenario": "blast_split", "seats": ["solo", "hotseat", "online"]},
+	"push:*:*": {"scenario": "push", "seats": ["solo", "hotseat", "online"]},
+	"push_to:*:*": {"scenario": "push_to", "seats": ["solo", "hotseat", "online"]},
+	"push_replace:*": {"scenario": "push_replace", "seats": ["hotseat", "online"]},
+	"versatile_mode:*": {"scenario": "versatile", "seats": ["solo", "hotseat", "online"]},
+}
+
+## Choices the core can ask that no game seam asks a human owner today: the core's automatic pick decides them. Each row names why
+## and where it belongs; the row is deleted when the choice is wired (test (4) goes red until it is).
+const KNOWN_GAPS := {
+	"takedown_model:*:*": {"scenario": "takedown",
+		"why": "OFF by default (NML_ONE_CORE_CHOICE_TAKEDOWN_MODEL): a human Takedown shooter's model pick at the shooting door is "
+			+ "the core's automatic pick; the owner prompt exists (_solo_choice_local) but is never reached"},
+	"reanimation:*": {"scenario": "",
+		"why": "answered only in the activation start; no game seam probes it - a human unit's Reanimation still runs the table's "
+			+ "own prompt (_solo_try_reanimation) until the activation start moves to the core (one-core-reanimation)"},
+}
+
+## Ids the core builds that are not choices (options of a choice, roster keys, row keys).
+const NOT_CHOICE := {
+	"slot": "an option of wound_alloc / takedown_model",
+	"dead": "an option of the reanimation choice",
+	"spawn": "a roster key of a spawned unit",
+	"spell": "a rules-row key",
+	"pushed": "a free-answer hint of push_replace",
+}
+
+var _runner: GdUnitSceneRunner
+var _main: Node
+var _root_before: Array
+var _real_net: Variant
+var _env_before := {}
+
+
+## A real NetworkManager with only the transport swapped out (the online room's remote peer owns slot 2).
+class FakeNet extends "res://scripts/network_manager.gd":
+	func is_multiplayer_active() -> bool:
+		return true
+
+	func get_my_player_slot() -> int:
+		return 1
+
+	func _validate_rpc_ready(_context: String = "") -> bool:
+		return true
+
+	func slot_has_human_peer(slot: int) -> bool:
+		return slot == 2
+
+	func send_command(_type: String, _payload: Variant = {}, _target_peer: int = 0) -> bool:
+		return true
+
+	func broadcast_log_event(_category: int, _text: String, _ai: bool = false, _detail: String = "") -> void:
+		pass
+
+
+func before_test() -> void:
+	E2EBoot.arm_harness_mode()
+	_root_before = E2EBoot.root_children(get_tree())
+	_runner = scene_runner(E2EBoot.MAIN_SCENE)
+	_main = _runner.scene()
+	await _runner.simulate_frames(4)
+	_real_net = _main.network_manager
+	SoloHarness.start(_main, [2], 1)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 1
+	SoloHarness.instant(_main)
+	# The shipped default: no switch variable, an empty switch cache (no test forces a kind on).
+	for kind in _core_kinds():
+		var name := "NML_ONE_CORE_CHOICE_%s" % str(kind).to_upper()
+		if OS.has_environment(name):
+			_env_before[name] = OS.get_environment(name)
+			OS.unset_environment(name)
+	CoreActivation._choice_on = {}
+
+
+func after_test() -> void:
+	for name in _env_before:
+		OS.set_environment(str(name), str(_env_before[name]))
+	_env_before = {}
+	CoreActivation._choice_on = {}
+	if _main != null:
+		CoreActivation.reset_all(_main)
+		_main.network_manager = _real_net
+		_main.solo_ai_slots = {}
+	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
+	_main = null
+	_runner = null
+
+
+# ---- the core's own list ----
+
+static func _rust_files(dir: String) -> Array:
+	var out: Array = []
+	for f in DirAccess.get_files_at(dir):
+		if str(f).ends_with(".rs"):
+			out.append(dir.path_join(f))
+	for d in DirAccess.get_directories_at(dir):
+		out.append_array(_rust_files(dir.path_join(d)))
+	return out
+
+
+## Every id shape the core's sources build: `format!("kind:{a}:{b}")` -> `kind:*:*`; a `{CONST}` that names a choice prefix is
+## expanded (`format!("{VERSATILE_MODE}{unit}")` -> `versatile_mode:*`); a prefix constant no format builds counts as `kind:*`.
+## A shape ending in ":" is a stem (a prefix match), not an id. Tests under src/ are read too: an id only a test builds is still an
+## id the core accepts.
+static func core_shapes() -> Dictionary:
+	var consts := {}
+	var formats: Array = []
+	var const_re := RegEx.create_from_string("const ([A-Z_]+): &str = \"([a-z_]+:)\";")
+	var fmt_re := RegEx.create_from_string("format!\\(\\s*\"([^\"]*)\"")
+	for path in _rust_files(CORE_SRC):
+		var src := FileAccess.get_file_as_string(str(path))
+		for m in const_re.search_all(src):
+			consts[m.get_string(1)] = m.get_string(2)
+		for m in fmt_re.search_all(src):
+			formats.append(m.get_string(1))
+	var named := RegEx.create_from_string("\\{([A-Z_]+)\\}")
+	var hole := RegEx.create_from_string("\\{[^}]*\\}")
+	var id_like := RegEx.create_from_string("^[a-z_]+:[^ ]*$")
+	var shapes := {}
+	for f in formats:
+		var s := str(f)
+		for m in named.search_all(s):
+			if consts.has(m.get_string(1)):
+				s = s.replace(m.get_string(0), str(consts[m.get_string(1)]))
+		s = hole.sub(s, "*", true)
+		if id_like.search(s) != null and not s.ends_with(":"):
+			shapes[s] = true
+	for c in consts.values():
+		var kind := str(c).trim_suffix(":")
+		if not shapes.keys().any(func(s: String) -> bool: return s.get_slice(":", 0) == kind):
+			shapes[kind + ":*"] = true
+	return shapes
+
+
+static func _core_kinds() -> Array:
+	var kinds: Array = []
+	for s in core_shapes():
+		var kind := str(s).get_slice(":", 0)
+		if not NOT_CHOICE.has(kind) and not kinds.has(kind):
+			kinds.append(kind)
+	return kinds
+
+
+static func _shape_matches(shape: String, id: String) -> bool:
+	return RegEx.create_from_string("^" + shape.replace("*", "[^:]+") + "$").search(id) != null
+
+
+# ---- seats and scenarios ----
+
+func _seat(seat: String) -> void:
+	_main.network_manager = _real_net
+	match seat:
+		"solo":
+			_main.solo_ai_slots = {2: true}
+		"hotseat":
+			_main.solo_ai_slots = {}
+		"online":
+			var net: FakeNet = auto_free(FakeNet.new())
+			net.army_manager = _main.opr_army_manager
+			_main.network_manager = net
+			_main.solo_ai_slots = {}
+
+
+func _unit(player: int, name: String, x_in: float, extra := {}, weapon := RIFLE) -> GameUnit:
+	return ParityTable._make_unit(_main, SIDE.merged({"player": player, "name": name, "models": 3, "x_in": x_in}, true)
+		.merged(extra, true), weapon)
+
+
+static func _shoot(target: GameUnit) -> Array:
+	return [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.HOLD, "shoot": target.unit_id}]
+
+
+## {"ids": what the seam probes, "want": the exact id the core would ask}. Seat 1 is always the human owner of the choice.
+func _probe(scenario: String) -> Dictionary:
+	var gff := {"game_system": "gff", "faction_folder": "robot_legions"}
+	match scenario:
+		"volley_alloc":
+			var gun := _unit(2, "Gun", 0.0)
+			var wall := _unit(1, "Wall", 12.0)
+			return {"ids": CoreActivation.pending_choices(_main, gun, _shoot(wall)),
+				"want": "wound_alloc:%s:%s:0" % [gun.unit_id, wall.unit_id]}
+		"surprise_alloc":
+			var lurker := _unit(2, "Lurker", 0.0, {"rules": ["Surprise Attack"]})
+			var camp := _unit(1, "Camp", 6.0)
+			return {"ids": CoreActivation.pending_choices(_main, lurker, [{"t": "begin"}]),
+				"want": "wound_alloc:%s:%s:surprise" % [lurker.unit_id, camp.unit_id]}
+		"cast_alloc":
+			var mystic := _unit(2, "Mystic", 0.0, {"rules": ["Caster(2)"]})
+			var mark := _unit(1, "Mark", 12.0)
+			var t := [{"t": "begin"}, {"t": "cast", "seq": 0, "caster": mystic.unit_id, "open": false, "pools": [],
+				"targets": [mark.unit_id]}]
+			return {"ids": CoreActivation.pending_choices(_main, mystic, t),
+				"want": "wound_alloc:%s:%s:cast:0" % [mystic.unit_id, mark.unit_id]}
+		"interference":
+			var seer := _unit(2, "Seer", 0.0, {"rules": ["Caster(2)"]})
+			var warden := _unit(1, "Warden", 12.0, {"rules": ["Caster(2)"]})
+			var t := [{"t": "begin"}, {"t": "cast", "seq": 0, "caster": seer.unit_id, "open": true,
+				"pools": [[1, [[warden.unit_id, 2]]]], "targets": []}]
+			return {"ids": CoreActivation.pending_choices(_main, seer, t), "want": "interference:0:%s:1" % seer.unit_id}
+		"spot_markers":
+			var spotter := _unit(1, "Spotter", 0.0)
+			var prey := _unit(2, "Prey", 12.0)
+			prey.unit_properties["spot_markers"] = 2
+			return {"ids": CoreActivation.pending_choices(_main, spotter, _shoot(prey)),
+				"want": "spot_markers:%s:%s" % [spotter.unit_id, prey.unit_id]}
+		"strike_back":
+			var charger := _unit(2, "Charger", 0.0)
+			var holder := _unit(1, "Holder", 6.0)
+			var t := [{"t": "begin"}, {"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": holder.unit_id}]
+			return {"ids": CoreActivation.pending_choices(_main, charger, t),
+				"want": "strike_back:%s:%s" % [charger.unit_id, holder.unit_id]}
+		"blast_split":
+			var mortar := _unit(2, "Mortar", 0.0, gff, {"name": "Mortar", "range_in": 24, "attacks": 1, "count": 1, "rules": ["Blast(3)"]})
+			var squad := _unit(1, "Squad", 12.0, gff)
+			return {"ids": CoreActivation.pending_choices(_main, mortar, _shoot(squad)),
+				"want": "blast_split:%s:%s" % [mortar.unit_id, squad.unit_id]}
+		"push", "push_to":
+			var raider := _unit(1, "Raider", 0.0, gff)
+			var foe := _unit(2, "Foe", 12.0, gff)
+			return {"ids": CoreActivation.pending_choices(_main, raider, _shoot(foe)),
+				"want": "%s:%s:%s" % [scenario, raider.unit_id, foe.unit_id]}
+		"push_replace":
+			var raider := _unit(2, "Raider", 0.0, gff)
+			var foe := _unit(1, "Foe", 12.0, gff)
+			return {"ids": CoreActivation.pending_choices(_main, raider, _shoot(foe)), "want": "push_replace:%s" % foe.unit_id}
+		"versatile":
+			var vets := _unit(1, "Vets", 0.0, {"rules": ["Versatile Attack"]})
+			var foe := _unit(2, "Foe", 12.0)
+			return {"ids": CoreActivation.pending_choices(_main, vets, _shoot(foe)), "want": "versatile_mode:%s" % vets.unit_id}
+		"takedown":
+			var sniper := _unit(1, "Sniper", 0.0, {}, {"name": "Sniper Rifle", "range_in": 30, "attacks": 1, "count": 1,
+				"rules": ["Takedown"]})
+			var foe := _unit(2, "Foe", 12.0)
+			return {"ids": CoreActivation.pending_choices(_main, sniper, _shoot(foe)),
+				"want": "takedown_model:%s:%s" % [sniper.unit_id, foe.unit_id]}
+	return {"ids": [], "want": "<no scenario %s>" % scenario}
+
+
+# ---- the checks ----
+
+func test_every_choice_shape_the_core_builds_is_classified() -> void:
+	var shapes := core_shapes()
+	assert_bool(shapes.has("wound_alloc:*:*:cast:*") and shapes.has("versatile_mode:*")) \
+		.override_failure_message("the source scan found no choice ids (read %s?): %s" % [CORE_SRC, shapes.keys()]).is_true()
+	var unclassified: Array = shapes.keys().filter(func(s: String) -> bool:
+		return not SHAPES.has(s) and not KNOWN_GAPS.has(s) and not NOT_CHOICE.has(s.get_slice(":", 0)))
+	assert_array(unclassified).override_failure_message(("the core builds choice ids nobody probes: %s - probe each for its human "
+		+ "owner (CoreActivation.pending_choices) and add a SHAPES row, or pin it in KNOWN_GAPS with the reason") % [unclassified]) \
+		.is_empty()
+	var gone: Array = SHAPES.keys().filter(func(s: String) -> bool: return not shapes.has(s)) \
+		+ KNOWN_GAPS.keys().filter(func(s: String) -> bool: return not shapes.has(s))
+	assert_array(gone).override_failure_message("rows for ids the core no longer builds: %s" % [gone]).is_empty()
+
+
+func test_every_choice_kind_is_on_by_default_and_named() -> void:
+	var gap_kinds: Array = KNOWN_GAPS.keys().map(func(s: String) -> String: return s.get_slice(":", 0))
+	var off: Array = []
+	var unnamed: Array = []
+	for kind in _core_kinds():
+		if gap_kinds.has(kind):
+			continue
+		if not CoreActivation.CHOICE_DEFAULT_ON.has(kind) or not CoreActivation.choice_enabled(str(kind)):
+			off.append(kind)
+		if CoreActivation.choice_purpose("%s:a:b:0" % kind) == "choice":
+			unnamed.append(kind)
+	assert_array(off).override_failure_message("choice kinds OFF by default (the core decides them for a human): %s" % [off]).is_empty()
+	assert_array(unnamed).override_failure_message("choice kinds without an owner sentence (choice_purpose): %s" % [unnamed]).is_empty()
+
+
+func test_every_choice_is_probed_for_a_human_owner_at_every_seat() -> void:
+	var missed: Array = []
+	for shape in SHAPES:
+		var row: Dictionary = SHAPES[shape]
+		for seat in row["seats"]:
+			_seat(str(seat))
+			var p := _probe(str(row["scenario"]))
+			if not _shape_matches(str(shape), str(p["want"])):
+				missed.append("%s: scenario id %s does not have this shape" % [shape, p["want"]])
+			elif not (p["ids"] as Array).has(p["want"]):
+				missed.append("%s @ %s: %s not probed (probed %s)" % [shape, seat, p["want"], p["ids"]])
+	assert_array(missed).override_failure_message("choices a human owner is never asked:\n%s" % "\n".join(missed)).is_empty()
+
+
+func test_every_pinned_gap_is_still_a_gap() -> void:
+	var fixed: Array = []
+	for shape in KNOWN_GAPS:
+		var row: Dictionary = KNOWN_GAPS[shape]
+		var kind := str(shape).get_slice(":", 0)
+		if CoreActivation.CHOICE_DEFAULT_ON.has(kind) or CoreActivation.choice_enabled(kind):
+			fixed.append("%s is ON by default now" % shape)
+		if not str(row["scenario"]).is_empty():
+			for seat in ["solo", "hotseat", "online"]:
+				_seat(seat)
+				var p := _probe(str(row["scenario"]))
+				if (p["ids"] as Array).has(p["want"]):
+					fixed.append("%s @ %s is probed now" % [shape, seat])
+	assert_array(fixed).override_failure_message("a pinned gap is closed - move its row from KNOWN_GAPS to SHAPES: %s" % [fixed]) \
+		.is_empty()
