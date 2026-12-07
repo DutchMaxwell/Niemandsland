@@ -24,24 +24,24 @@ activation_start scripts/solo/solo_controller.gd:reanimation_pool 12 1
 activation_start scripts/solo/solo_controller.gd:rule_is_aura_granted 12 2
 activation_start TOTAL 557 39
 ai_volley TOTAL 0 0
-beats scripts/main.gd:_solo_apply_breath_attack 81 2
+beats scripts/main.gd:_solo_apply_breath_attack 81 0
 beats scripts/main.gd:_solo_apply_crossing_attack 62 0
-beats scripts/main.gd:_solo_apply_mend 52 2
+beats scripts/main.gd:_solo_apply_mend 52 0
 beats scripts/main.gd:_solo_apply_mind_control 64 0
 beats scripts/main.gd:_solo_apply_piercing_tag 76 0
-beats scripts/main.gd:_solo_apply_precision_tag 67 4
+beats scripts/main.gd:_solo_apply_precision_tag 67 0
 beats scripts/main.gd:_solo_apply_precision_target 50 0
-beats scripts/main.gd:_solo_apply_reckless_piercing 31 1
-beats scripts/main.gd:_solo_apply_storm_attack 108 2
+beats scripts/main.gd:_solo_apply_reckless_piercing 31 0
+beats scripts/main.gd:_solo_apply_storm_attack 108 0
 beats scripts/main.gd:_solo_apply_strafing 76 1
 beats scripts/main.gd:_solo_apply_surprise_attack 57 3
 beats scripts/main.gd:_solo_apply_teleport 40 0
-beats scripts/main.gd:_solo_apply_utility_buffs 126 4
+beats scripts/main.gd:_solo_apply_utility_buffs 126 0
 beats scripts/main.gd:_solo_human_strafing 26 1
 beats scripts/main.gd:_solo_resolve_spot 17 1
 beats scripts/main.gd:_solo_try_precision_spot 50 0
 beats scripts/main.gd:solo_begin_spot 48 1
-beats TOTAL 1031 22
+beats TOTAL 1031 7
 cast scripts/main.gd:_solo_resolve_ai_casts 20 2
 cast scripts/main.gd:_solo_resolve_one_cast 128 2
 cast scripts/main.gd:_solo_resolve_spell_damage 122 1
@@ -104,11 +104,10 @@ owner activation_start reanim_table_path 23 one-core-reanimation/3.1
 owner activation_start TOTAL 39 -
 owner beats beats_ai_body 1 one-core-beats/ai-body
 owner beats beats_ai_refusal 1 one-core-beats/ai-refusal
-owner beats beats_attack_doors 4 one-core-beats/attack-doors
-owner beats beats_human_activation 12 one-core-beats/human-door
+owner beats beats_human_activation 1 one-core-beats/human-door
 owner beats beats_spot 2 one-core-beats/spot-choice
 owner beats beats_strafing 2 one-core-beats/strafing
-owner beats TOTAL 22 -
+owner beats TOTAL 7 -
 owner dangerous_morale breath 1 H-38
 owner dangerous_morale dangerous_ai_activation 5 H-44
 owner dangerous_morale dangerous_player_auto 1 H-32

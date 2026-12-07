@@ -351,6 +351,33 @@ static func clear_spell_mods(main: Node) -> void:
 	main._solo_spell_mods.clear()
 
 
+## A player's melee charge at `target` through the human attack door (`auto` = engine Auto charge).
+static func human_charge(main: Node, att: GameUnit, target: GameUnit, auto := false) -> void:
+	await main._run_human_attack(att, target, true, auto)
+
+
+## Delivers a `request_roll` RPC from `from_peer` to `main` (FakeNet online tests).
+static func owner_request_roll(main: Node, rq: Dictionary, from_peer: int) -> void:
+	await main._rpc_request_roll(rq, from_peer)
+
+
+## Sets the remote owner request timeout in seconds (shortened in timeout tests).
+static func set_owner_timeout(main: Node, seconds: float) -> void:
+	main._owner_roll_timeout_s = seconds
+	if main._owner_requests != null:
+		main._owner_requests.timeout_s = seconds
+
+
+## Re-sends pending owner requests to a rejoining peer (`peer_id`).
+static func resend_owner_requests(main: Node, peer_id: int) -> void:
+	main._resend_pending_owner_requests(peer_id)
+
+
+## Whether a model-pick prompt (`_solo_model_pick`) is currently open on `main`.
+static func model_pick_open(main: Node) -> bool:
+	return not main._solo_model_pick.is_empty()
+
+
 ## Runs the AI body's activation-start, cast probe, beats guard, and single core call
 ## for a shotless casting unit on board `h` (released after): `{takes, start, marked, ran}`.
 static func ai_cast_and_beats(

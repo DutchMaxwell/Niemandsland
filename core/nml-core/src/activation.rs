@@ -683,6 +683,8 @@ const PUSH: &str = "push:";
 const PUSH_TO: &str = "push_to:";
 /// Step 29d-2: the defender's own placement of the pushed unit's other models (`push_replace:<target>`).
 const PUSH_REPLACE: &str = "push_replace:";
+/// Post-melee consolidation or 1" pull-back (`post_melee:<unit>`), answered by the moving unit's owner.
+const POST_MELEE: &str = "post_melee:";
 /// Step 22a (OD-2: a player's own pick is asked of the player): the ids of the Versatile mode choice
 /// (`versatile_mode:<activating unit>`, options `ap` / `hit`) start with this. It rides the strike-back list (a two-way choice).
 const VERSATILE_MODE: &str = "versatile_mode:";
@@ -781,7 +783,14 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
     let mut free: Vec<(usize, String, Option<String>)> = Vec::new();
     for (i, x) in t.iter().enumerate() {
         let Input::Choice { id, option } = x else { continue };
-        if id.starts_with(TAKEDOWN_MODEL) {
+        if id.starts_with(TAKEDOWN_MODEL) && id.ends_with(":melee") {
+            let slot = option.strip_prefix("slot:").and_then(|s| s.parse::<usize>().ok());
+            if !option.is_empty() && slot.is_none() {
+                return ActStep::Refused { index: i, reason: format!("{option} is not a slot (slot:<n>) for {id}") };
+            }
+            wound.retain(|w| w.1 != *id);
+            wound.push((i, id.clone(), slot.map(|n| vec![n])));
+        } else if id.starts_with(TAKEDOWN_MODEL) {
             takedown = Some((i, id.as_str(), option.as_str()));
         } else if id.starts_with(WOUND_ALLOC) {
             let slots = option.split(',').map(|s| s.strip_prefix("slot:")?.parse::<usize>().ok()).collect::<Option<Vec<_>>>();
@@ -820,7 +829,7 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
             };
             strike_back.retain(|w| w.1 != *id);
             strike_back.push((i, id.clone(), answer));
-        } else if id.starts_with(PUSH_TO) || id.starts_with(PUSH_REPLACE) {
+        } else if id.starts_with(PUSH_TO) || id.starts_with(PUSH_REPLACE) || id.starts_with(POST_MELEE) {
             free.retain(|w| w.1 != *id);
             free.push((i, id.clone(), (!option.is_empty()).then(|| option.clone())));
         } else if id.starts_with(BLAST_SPLIT) {
@@ -843,7 +852,7 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
         } else {
             return ActStep::Refused {
                 index: i,
-                reason: format!("unknown choice kind {id} (expected {TAKEDOWN_MODEL}, {WOUND_ALLOC}, {INTERFERENCE}, {SPOT_MARKERS}, {STRIKE_BACK}, {BLAST_SPLIT}, {PUSH}, {PUSH_TO}, {PUSH_REPLACE} or {VERSATILE_MODE})"),
+                reason: format!("unknown choice kind {id} (expected {TAKEDOWN_MODEL}, {WOUND_ALLOC}, {INTERFERENCE}, {SPOT_MARKERS}, {STRIKE_BACK}, {BLAST_SPLIT}, {PUSH}, {PUSH_TO}, {PUSH_REPLACE}, {POST_MELEE} or {VERSATILE_MODE})"),
             };
         }
     }
@@ -881,6 +890,30 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
         match check_move(statics, state, si, seams, terrain, &drop, enforce) {
             Check::Refused { reason } => return ActStep::Refused { index: pi, reason },
             Check::Ok { lines } => moved = lines,
+        }
+        // From `EPOCH_115_PLACED_CHARGE` the placed CHARGE is the landing (sim.rs), so it must reach base contact; below it
+        // the core makes its own charge move and the placement is not checked for contact (recorded replays unchanged).
+        if kind == CHARGE && rule_on(seams.rules_epoch, crate::acts::EPOCH_115_PLACED_CHARGE) {
+            if let Some(tid) = charge.as_deref().and_then(|k| state.roster.index.get(k).copied()) {
+                let mut trial = state.clone();
+                let host_n = trial.positions[si].len();
+                if seams.hero_attach && p.len() == placed_chain_len(&trial, si) {
+                    let mut at_p = host_n;
+                    for h in trial.attached[si].clone() {
+                        let n = trial.positions[h].len();
+                        trial.positions[h] = p[at_p..at_p + n].to_vec();
+                        at_p += n;
+                    }
+                }
+                trial.positions[si] = p.iter().take(host_n).copied().collect();
+                let target = crate::sim::charge_target_unit(&trial, tid, seams);
+                if crate::sim::engage_gap_in(&trial, si, target, seams) > crate::sim::MELEE_ENGAGE_IN {
+                    return ActStep::Refused {
+                        index: pi,
+                        reason: format!("{name}: move at least one model into base contact to charge."),
+                    };
+                }
+            }
         }
     }
     let action = Action { kind, unit: unit.to_string(), dest: None, shoot, charge, patient: false, split, traced: None, teleport };
@@ -5271,6 +5304,10 @@ mod dead_resolution_tests;
 #[cfg(test)]
 #[path = "tests/activation_beats_delta_teleport.rs"]
 mod beats_delta_teleport_tests;
+
+#[cfg(test)]
+#[path = "tests/activation_human_charge.rs"]
+mod human_charge_tests;
 
 #[cfg(test)]
 mod ruin_ledge_tests {
