@@ -349,7 +349,12 @@ static func clear_spell_mods(main: Node) -> void:
 ## Runs the AI body's activation-start, cast probe, beats guard, and single core call
 ## for a shotless casting unit on board `h` (released after): `{takes, start, marked, ran}`.
 static func ai_cast_and_beats(
-	main: Node, unit: GameUnit, report: Dictionary, h: int, with_beats := true, target: GameUnit = null,
+	main: Node,
+	unit: GameUnit,
+	report: Dictionary,
+	h: int,
+	with_beats := true,
+	target: GameUnit = null,
 	shots: Array = []
 ) -> Dictionary:
 	main._solo_core_ai_h = h
@@ -361,4 +366,6 @@ static func ai_cast_and_beats(
 	var marked := report.has("cast_door")
 	var ran: bool = await main._solo_ai_core_call(unit, report, target, shots)
 	release_ai_board(main, h)
-	return {"takes": takes, "start": start, "marked": marked, "ran": ran, "after_casts": after_casts}
+	return {
+		"takes": takes, "start": start, "marked": marked, "ran": ran, "after_casts": after_casts
+	}
