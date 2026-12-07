@@ -115,35 +115,6 @@ func test_trap_hits_get_no_unit_melee_ap_from_the_seized_unit(timeout := 90000) 
 	await E2EBoot.settle(get_tree())
 
 
-func _breath(rules: Array, system: String, faction: String) -> void:
-	var bearer := _unit(2, "Dragon", [Vector3.ZERO], system, faction, ["Breath Attack"] + rules)
-	_unit(1, "Victims", [Vector3(3 * INCH, 0, 0), Vector3(3 * INCH, 0, 0.7 * INCH), Vector3(3 * INCH, 0, -0.7 * INCH)],
-		"gf", "orc_marauders", ["Tough(9)"])
-	for s in range(1, 25):   # the trigger die has to succeed once
-		_main.seed_tray_rng(s)
-		await _main._solo_apply_breath_attack(bearer)
-		if _log_text().contains("breathes on"):
-			return
-
-
-## The shooting-scoped unit rule (Piercing Shooter) of the breathing bearer must not add to the breath's own AP 1.
-func test_breath_gets_no_unit_shooting_ap_from_the_bearer(timeout := 90000) -> void:
-	await _breath(["Piercing Shooter"], "gf", "alien_hives")
-	assert_str(_log_text()).contains("breathes on")
-	assert_array(_lines(" saves on ")).is_equal(["Victims saves on 5+ (Def 4+, AP 1)"])
-	assert_str(_log_text()).not_contains("Piercing Shooter: AP(")
-	await E2EBoot.settle(get_tree())
-
-
-## Slayer (a hold-or-charge AP rule, shooting leg) in a book that carries it together with Breath Attack.
-func test_breath_gets_no_slayer_ap_from_the_bearer(timeout := 90000) -> void:
-	await _breath(["Slayer"], "aof", "kingdom_of_angels")
-	assert_str(_log_text()).contains("breathes on")
-	assert_array(_lines(" saves on ")).is_equal(["Victims saves on 5+ (Def 4+, AP 1)"])
-	assert_str(_log_text()).not_contains("Slayer: AP(")
-	await E2EBoot.settle(get_tree())
-
-
 func test_retaliate_hits_get_no_unit_melee_ap_from_the_retaliating_unit(timeout := 90000) -> void:
 	var striker := _unit(1, "Hitters", [Vector3.ZERO], "gf", "orc_marauders", [], 30)
 	var lasher := _unit(2, "Lashers", [Vector3(0.5 * INCH, 0, -0.5 * INCH), Vector3(0.5 * INCH, 0, 0.5 * INCH)],

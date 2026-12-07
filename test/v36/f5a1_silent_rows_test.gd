@@ -106,25 +106,6 @@ func test_takedown_shot_makes_its_extra_attack_in_elven_jesters() -> void:
 	assert_str(_takedown_log("elven_jesters")).contains("Takedown Shot: Shooter makes one extra attack")
 
 
-## Piercing Target: the AI marks an enemy within 18" and the log names the book rule.
-func _piercing_target_log(faction: String) -> String:
-	var spotter := _unit(2, "Watcher", Vector3.ZERO, "gf", faction, ["Piercing Target"])
-	_unit(1, "Marked", Vector3(10.0 * IN2M, 0, 0), "gf", "alien_hives", [])
-	_main.opr_army_manager.current_round = 1
-	await _main._solo_apply_piercing_tag(spotter)
-	return _log_text()
-
-
-func test_piercing_target_control_custodian_brothers() -> void:
-	assert_str(await _piercing_target_log("custodian_brothers")).contains("Piercing Target: Watcher places 1 token")
-
-
-func test_piercing_target_places_its_token_in_alien_hives() -> void:
-	var text: String = await _piercing_target_log("alien_hives")
-	assert_str(text).override_failure_message("gf/alien_hives: Piercing Target silently dropped (log: %s)" % text) \
-		.contains("Piercing Target: Watcher places 1 token")
-
-
 ## Melee Slayer: AP(+2) on a charge against Tough(3)+; the named part is what the strike's log prints.
 func _slayer_parts(faction: String) -> Array:
 	var striker := _unit(2, "Charger", Vector3.ZERO, "gf", faction, ["Melee Slayer"])

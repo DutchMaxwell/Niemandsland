@@ -642,10 +642,7 @@ def test_the_real_manifest_counts_the_reanimation_start_with_its_own_owners():
     assert run(REPO, "--check").returncode == 0
 
 BEATS_GROUP = sorted("scripts/main.gd:" + n for n in (
-    "_solo_apply_breath_attack", "_solo_apply_crossing_attack", "_solo_apply_mend", "_solo_apply_mind_control",
-    "_solo_apply_piercing_tag", "_solo_apply_precision_tag", "_solo_apply_precision_target", "_solo_apply_reckless_piercing",
-    "_solo_apply_storm_attack", "_solo_apply_strafing", "_solo_apply_surprise_attack", "_solo_apply_teleport",
-    "_solo_apply_utility_buffs", "_solo_human_strafing", "_solo_resolve_spot", "_solo_try_precision_spot", "solo_begin_spot"))
+    "_solo_apply_strafing", "_solo_apply_surprise_attack", "_solo_human_strafing", "_solo_resolve_spot", "solo_begin_spot"))
 
 
 def test_the_real_manifest_counts_the_beats_family_with_its_own_owners():

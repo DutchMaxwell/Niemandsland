@@ -68,51 +68,6 @@ func _log_text() -> String:
 	return text
 
 
-## Piercing Spotter: the AI rolls its printed 4+ die (seed 1 is a forced hit) and the log names the book rule.
-func _piercing_spotter_log(faction: String) -> String:
-	_main.seed_tray_rng(1)
-	var spotter := _unit(2, "Watcher", Vector3.ZERO, "aof", faction, ["Piercing Spotter"])
-	_unit(1, "Marked", Vector3(10.0 * INCH, 0, 0), "aof", "beastmen", [])
-	_main.opr_army_manager.current_round = 1
-	await _main._solo_apply_piercing_tag(spotter)
-	return _log_text()
-
-
-func test_piercing_spotter_control_mummified_undead() -> void:
-	assert_str(await _piercing_spotter_log("mummified_undead")).contains("Piercing Spotter: Watcher places 1 marker on Marked")
-
-
-func test_piercing_spotter_places_its_marker_in_duchies_of_vinci() -> void:
-	var text: String = await _piercing_spotter_log("duchies_of_vinci")
-	assert_str(text).override_failure_message("aof/duchies_of_vinci: Piercing Spotter silently dropped (log: %s)" % text) \
-		.contains("Piercing Spotter: Watcher places 1 marker on Marked")
-
-
-func test_piercing_spotter_places_its_marker_in_sky_city_dwarves() -> void:
-	var text: String = await _piercing_spotter_log("sky_city_dwarves")
-	assert_str(text).override_failure_message("aof/sky_city_dwarves: Piercing Spotter silently dropped (log: %s)" % text) \
-		.contains("Piercing Spotter: Watcher places 1 marker on Marked")
-
-
-## Precision Spotter: the AI spots at the end of its activation; the table reads the rule by name, so this is green
-## on main as well (a control that the table side already applied it; the core was the silent one).
-func _precision_spot_log(faction: String) -> String:
-	_main.seed_tray_rng(1)
-	var spotter := _unit(2, "Eyes", Vector3.ZERO, "aof", faction, ["Precision Spotter"])
-	_unit(1, "Marked", Vector3(10.0 * INCH, 0, 0), "aof", "beastmen", [])
-	_main.opr_army_manager.current_round = 1
-	await _main._solo_try_precision_spot(spotter)
-	return _log_text()
-
-
-func test_precision_spotter_control_duchies_of_vinci() -> void:
-	assert_str(await _precision_spot_log("duchies_of_vinci")).contains("Precision Spotter: Eyes marks Marked")
-
-
-func test_precision_spotter_already_marks_in_saurians_on_the_table() -> void:
-	assert_str(await _precision_spot_log("saurians")).contains("Precision Spotter: Eyes marks Marked")
-
-
 ## Slayer: AP(+2) on a charge against a Tough(3)+ target; the named part is what the strike's log prints.
 func _slayer_parts(faction: String) -> Array:
 	var striker := _unit(2, "Charger", Vector3.ZERO, "aof", faction, ["Slayer"])
