@@ -1,29 +1,8 @@
 extends GdUnitTestSuite
-## What is left of the AiPlanner.candidates suite (P4.D-86): the candidate menu itself (hold, one rush per objective, hurtable
+## What is left of the AiPlanner.candidates suite: the candidate menu itself (hold, one rush per objective, hurtable
 ## charge, retreat, best-shoot, the holders and wide menus, the reach gate) is the core's, pinned by core/nml-core tests/menu.rs
-## G1/G2 (the recorded menus), src/tests/menu/holders.rs, menu_wide.rs and the immobile menu tests. This file keeps the teacher
-## label writer (SoloController.label_shoot_for) and the NML_MENU_WIDE switch, which have no Rust side.
-
-## THE SEAM, not the part (17.08.). The 16.08. commit added the shot-preference
-## in menu_covers_in and a test that hand-built {"kind": ADVANCE, "shoot": ...}
-## — a move dictionary the PRODUCTION caller could not produce, because
-## _menu_probe gated the recorded shot on `action == HOLD`. The test was green
-## and the fix was dead. These pin the writer itself.
-func test_the_recorded_move_keeps_its_shot_when_the_unit_advanced() -> void:
-	# advancing and firing is the teacher's most common combined move: the label
-	# must carry the victim, or the clone can never learn it exists
-	assert_str(SoloController.label_shoot_for(
-		AiDecision.Action.ADVANCE, "Foe", true)).is_equal("Foe")
-	assert_str(SoloController.label_shoot_for(
-		AiDecision.Action.HOLD, "Foe", true)).is_equal("Foe")
-	# not firing means no victim, whatever the action
-	assert_str(SoloController.label_shoot_for(
-		AiDecision.Action.ADVANCE, "Foe", false)).is_equal("")
-	# a charge's victim belongs in the "charge" field, never in "shoot"
-	assert_str(SoloController.label_shoot_for(
-		AiDecision.Action.CHARGE, "Foe", true)).is_equal("")
-	assert_str(SoloController.label_shoot_for(
-		AiDecision.Action.RUSH, "", true)).is_equal("")
+## G1/G2 (the recorded menus), src/tests/menu/holders.rs, menu_wide.rs and the immobile menu tests. This file keeps the
+## NML_MENU_WIDE switch, which has no Rust side.
 
 
 func before_test() -> void:

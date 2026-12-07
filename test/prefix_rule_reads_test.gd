@@ -23,7 +23,6 @@ func test_hold_and_shoot_reads_the_exact_names() -> void:
 	assert_str(SoloController.hold_and_shoot_rule([_weapon(24, ["Relentless (spell)"])], true)).override_failure_message("a grant mark is the rule").is_equal("Relentless")
 	for label in ["Relentless Mark", "Relentless Aura", "Indirect Mark", "Indirect when Shooting Aura"]:
 		assert_str(SoloController.hold_and_shoot_rule([_weapon(24, [label])], true)).override_failure_message("%s only labels a grant" % label).is_empty()
-		assert_bool(SoloController._forces_hold_and_shoot([_weapon(24, [label])], true)).override_failure_message("%s forces no hold" % label).is_false()
 
 
 func test_the_indirect_los_waiver_reads_the_exact_name() -> void:

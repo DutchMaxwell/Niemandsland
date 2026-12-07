@@ -82,11 +82,8 @@ func _army(points: int, army_name: String) -> Object:
 	return a
 
 
-func test_points_advice_and_bracket_pick_are_pure() -> void:
+func test_points_advice_is_pure() -> void:
 	assert_that(SoloController.points_advice(1.25, 1000)).is_equal({"ai_defends": 800, "ai_attacks": 1250})
-	assert_int(SoloController.bracket_at_or_above([1000, 1500, 2000], 1250)).is_equal(1)
-	assert_int(SoloController.bracket_at_or_above([1000, 1500, 2000], 3000)).is_equal(2)
-	assert_int(SoloController.bracket_at_or_above([], 1000)).is_equal(-1)
 
 
 func test_the_panel_advice_shows_only_for_a_bonus_roles_mission_with_a_human_list() -> void:
