@@ -1,0 +1,524 @@
+//! Human charge door tests: placed CHARGE, 7 melee `wound_alloc` phases (incl. joined heroes and shared
+//! pool + Deadly picks), melee `takedown_model`, and `post_melee:<unit>` free-answer consolidation / pull-back.
+use super::*;
+use crate::acts::{CURRENT_RULES_EPOCH, EPOCH_114_ARRIVAL_LAYOUT, EPOCH_115_PLACED_CHARGE};
+use crate::state::{Kit, Profiles, Roster};
+use crate::terrain::{CellParams, PlainTerrain};
+use crate::unit::{Ctx, ShootProfile};
+use crate::IN2M;
+use std::rc::Rc;
+use Input::{Begin, Choice, Faces, Intent, Placed};
+
+fn flat_board() -> Terrain {
+    Terrain::build(&PlainTerrain {
+        cell_params: CellParams {
+            table_size_feet: [4.0, 4.0],
+            grid_rotation_degrees: 0.0,
+            grid_size_inches: 3.0,
+            inches_to_meters: IN2M,
+        },
+        ..Default::default()
+    })
+}
+
+fn melee_seams() -> Seams {
+    Seams {
+        rules_epoch: CURRENT_RULES_EPOCH,
+        tray_exact: true,
+        hero_attach: true,
+        hero_last: true,
+        consolidate: true,
+        ..Seams::default()
+    }
+}
+
+fn blade(attacks: i64, count: i64) -> ShootProfile {
+    ShootProfile { name: "Blade".into(), attacks, count, range: 0, ..Default::default() }
+}
+
+fn kit(w: u16, tough: i64) -> Kit {
+    Kit { weapons: vec![w], equipment: 0, wounds_max: tough }
+}
+
+/// 2-unit melee fixture: `"a"` (player 1, `n_a` models at x = 0, Tough `t_a`) and `"b"` (player 2, `n_b` models at
+/// x = `gap_in`, Tough `t_b`), plus two far-away spare units (`"a2"`, `"b2"` at ±20" z) so neither side is alone unless
+/// desired. All models have 0.5" base radius.
+#[allow(clippy::too_many_arguments)]
+fn melee_line(gap_in: f64, n_a: usize, t_a: i64, a_melee: Vec<ShootProfile>, n_b: usize, t_b: i64, b_melee: Vec<ShootProfile>) -> (State, Vec<UnitStatic>) {
+    let mut st = crate::sim::tests::four_unit_line();
+    let keys = vec!["a".to_string(), "a2".to_string(), "b".to_string(), "b2".to_string()];
+    st.roster = Rc::new(Roster { index: keys.iter().cloned().zip(0..).collect(), keys, profile: vec![0, 1, 2, 3] });
+    let mut p = st.profiles.list[0].clone();
+    p.game_system = "gf".into();
+    st.profiles = Rc::new(Profiles { list: vec![p; 4], index: Default::default() });
+    let at = |x: f64, z: f64| [x * IN2M, 0.0, z * IN2M];
+    st.positions = vec![
+        (0..n_a).map(|k| at(0.0, 1.5 * k as f64)).collect(),
+        vec![at(-20.0, 20.0)],
+        (0..n_b).map(|k| at(gap_in, 1.5 * k as f64)).collect(),
+        vec![at(20.0, 20.0)],
+    ];
+    st.radii = Rc::new(vec![vec![0.5 * IN2M; n_a], vec![0.5 * IN2M], vec![0.5 * IN2M; n_b], vec![0.5 * IN2M]]);
+    st.wounds = vec![vec![t_a; n_a], vec![1], vec![t_b; n_b], vec![1]];
+    st.alive = vec![n_a as i64, 1, n_b as i64, 1];
+    st.player = vec![1, 1, 2, 2];
+    st.attached = Rc::new(vec![Vec::new(); 4]);
+    st.attached_to = Rc::new(vec![None; 4]);
+    st.kits = vec![
+        Rc::new((0..n_a).map(|k| kit((k + 1) as u16, t_a)).collect()),
+        Rc::new(vec![kit(1, 1)]),
+        Rc::new((0..n_b).map(|k| kit((k + 1) as u16, t_b)).collect()),
+        Rc::new(vec![kit(1, 1)]),
+    ];
+    let unit = |name: &str, n: usize, t: i64, melee: Vec<ShootProfile>| UnitStatic {
+        name: name.into(),
+        melee,
+        model_count: n as i64,
+        wounds_max: vec![t; n],
+        ctx: Ctx { quality: 3, defense: 4, tough: t, models: n as i64, rules_epoch: CURRENT_RULES_EPOCH, ..Default::default() },
+        ..Default::default()
+    };
+    let statics = vec![
+        unit("Charger", n_a, t_a, a_melee),
+        unit("SpareA", 1, 1, vec![]),
+        unit("Defender", n_b, t_b, b_melee),
+        unit("SpareB", 1, 1, vec![]),
+    ];
+    (st, statics)
+}
+
+fn charge_intent(target: &str) -> Input {
+    Intent { kind: CHARGE, shoot: None, split: None, charge: Some(target.into()), no_step: true, teleport: None }
+}
+
+/// Drive a charge to its next non-roll answer (`NeedChoice`, `Refused`, `Done`), feeding hits (6) on attacks, fails (1)
+/// on defense, passes (6) on morale unless overridden by `face_fn`.
+fn drive_charge(
+    statics: &[UnitStatic],
+    st: &State,
+    terrain: &Terrain,
+    t: Vec<Input>,
+    face_fn: impl Fn(&str, usize) -> Vec<u8>,
+) -> ActStep {
+    drive_charge_at(melee_seams(), statics, st, terrain, t, face_fn)
+}
+
+/// `drive_charge` at the given seams (an epoch leg).
+fn drive_charge_at(
+    seams: Seams,
+    statics: &[UnitStatic],
+    st: &State,
+    terrain: &Terrain,
+    mut t: Vec<Input>,
+    face_fn: impl Fn(&str, usize) -> Vec<u8>,
+) -> ActStep {
+    for _ in 0..48 {
+        match step_activation(statics, st, "a", terrain, seams, &t, true) {
+            ActStep::NeedRoll { faces, kind, .. } => t.push(Faces(face_fn(kind, faces))),
+            other => return other,
+        }
+    }
+    panic!("charge did not settle: {t:?}")
+}
+
+fn hit_fail_pass(kind: &str, n: usize) -> Vec<u8> {
+    vec![if kind == "defense" { 1 } else { 6 }; n]
+}
+
+fn hit_fail_rout(kind: &str, n: usize) -> Vec<u8> {
+    vec![if kind == "defense" || kind == "morale" { 1 } else { 6 }; n]
+}
+
+// ---- Placed CHARGE + 4 core melee wound_alloc phases + melee takedown + joined-hero model set ----
+
+#[test]
+fn r6_placed_charge_lands_where_placed_and_no_placement_is_unchanged() {
+    let terrain = flat_board();
+    let (mut st, statics) = melee_line(8.0, 2, 1, vec![blade(4, 2)], 2, 1, vec![]);
+    // Remove spares so consolidation has no objective or other enemy to chase: end positions = charge landing.
+    st.alive[1] = 0;
+    st.positions[1].clear();
+    st.wounds[1].clear();
+    st.alive[3] = 0;
+    st.positions[3].clear();
+    st.wounds[3].clear();
+    // Place model 0 in base contact with b[0] at (8", 0) (radius 0.5" + 0.5" = 1.0" -> x = 7.0"),
+    // and model 1 trailing at (6.0", 1.5") (in coherency, deliberately NOT closed in to x = 7.0").
+    let placed_at = vec![[7.0 * IN2M, 0.0, 0.0], [6.0 * IN2M, 0.0, 1.5 * IN2M]];
+    let t = vec![Begin, Placed { at: placed_at.clone(), trails: vec![] }, charge_intent("b")];
+    let ActStep::Done { state: end, .. } = drive_charge(&statics, &st, &terrain, t, hit_fail_pass) else {
+        panic!("placed charge must resolve Done");
+    };
+    assert_eq!(end.alive[2], 0, "fixture: charger wipes defender");
+    assert!((end.positions[0][0][0] - placed_at[0][0]).abs() < 1e-4, "model 0 lands where placed: {:?}", end.positions[0]);
+    assert!((end.positions[0][1][0] - placed_at[1][0]).abs() < 1e-4, "model 1 lands where placed (no charge_close_in): {:?}", end.positions[0]);
+    // Without Placed, existing AI charge_move still runs and lands identically to a seeded charge.
+    let no_placed = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b")], hit_fail_pass);
+    assert!(matches!(no_placed, ActStep::Done { state, .. } if state.alive[2] == 0));
+}
+
+/// ADR 0002 legs of `EPOCH_115_PLACED_CHARGE`: below it a recorded placed CHARGE replays as before (the placement is
+/// ignored, the core's own charge move lands, a short placement is not refused); from it the placement is the landing.
+#[test]
+fn placed_charge_is_the_landing_only_from_epoch_115_placed_charge() {
+    let terrain = flat_board();
+    let (mut st, statics) = melee_line(8.0, 1, 1, vec![blade(2, 1)], 1, 1, vec![]);
+    for spare in [1, 3] {
+        // No spare to consolidate toward: the end position is the charge landing.
+        st.alive[spare] = 0;
+        st.positions[spare].clear();
+        st.wounds[spare].clear();
+    }
+    let old = Seams { rules_epoch: EPOCH_114_ARRIVAL_LAYOUT, ..melee_seams() };
+    let new = Seams { rules_epoch: EPOCH_115_PLACED_CHARGE, ..melee_seams() };
+    let spot = |x: f64, z: f64| vec![Begin, Placed { at: vec![[x * IN2M, 0.0, z * IN2M]], trails: vec![] }, charge_intent("b")];
+    let end = |s: ActStep| match s {
+        ActStep::Done { state, lines, .. } => (state.positions[0].clone(), lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>()),
+        other => panic!("the charge must resolve Done, got {other:?}"),
+    };
+    let unplaced = end(drive_charge_at(old, &statics, &st, &terrain, vec![Begin, charge_intent("b")], hit_fail_pass));
+    let old_placed = end(drive_charge_at(old, &statics, &st, &terrain, spot(7.0, 0.3), hit_fail_pass));
+    assert_eq!(old_placed, unplaced, "below the epoch the placement is ignored: byte-identical to the core's own charge");
+    assert!(matches!(drive_charge_at(old, &statics, &st, &terrain, spot(5.0, 0.0), hit_fail_pass), ActStep::Done { .. }),
+        "below the epoch a short placement is not refused");
+    let new_placed = end(drive_charge_at(new, &statics, &st, &terrain, spot(7.0, 0.3), hit_fail_pass));
+    assert!((new_placed.0[0][2] - 0.3 * IN2M).abs() < 1e-4, "from the epoch the model lands where placed: {:?}", new_placed.0);
+    assert_ne!(new_placed, unplaced, "from the epoch the placement moves the landing");
+    assert!(matches!(drive_charge_at(new, &statics, &st, &terrain, spot(5.0, 0.0), hit_fail_pass), ActStep::Refused { index: 1, .. }),
+        "from the epoch a short placement is refused");
+}
+
+#[test]
+fn r6_placed_charge_no_contact_and_over_allowance_are_refused_before_any_roll() {
+    let terrain = flat_board();
+    let (st, statics) = melee_line(8.0, 1, 1, vec![blade(2, 1)], 1, 1, vec![blade(1, 1)]);
+    // 2" away from b (at x = 5.0", b at 8.0", radii 0.5"+0.5" -> edge gap 2.0" > 1.0"): refused before any roll.
+    let short = vec![Begin, Placed { at: vec![[5.0 * IN2M, 0.0, 0.0]], trails: vec![] }, charge_intent("b")];
+    match step_activation(&statics, &st, "a", &terrain, melee_seams(), &short, true) {
+        ActStep::Refused { index: 1, reason } => assert!(reason.contains("base contact"), "{reason}"),
+        other => panic!("no-contact placed charge must be Refused, got {other:?}"),
+    }
+    // Over 12" charge allowance (b at 16", placed at 15" -> walked 15" > 12"): refused with allowance reason.
+    let (st_far, statics_far) = melee_line(16.0, 1, 1, vec![blade(2, 1)], 1, 1, vec![blade(1, 1)]);
+    let over = vec![Begin, Placed { at: vec![[15.0 * IN2M, 0.0, 0.0]], trails: vec![] }, charge_intent("b")];
+    match step_activation(&statics_far, &st_far, "a", &terrain, melee_seams(), &over, true) {
+        ActStep::Refused { index: 1, reason } => assert!(reason.contains("allowance"), "{reason}"),
+        other => panic!("over-allowance placed charge must be Refused, got {other:?}"),
+    }
+}
+
+#[test]
+fn r6_melee_wound_alloc_impact_counter_strike_back_differ_from_auto() {
+    let terrain = flat_board();
+    // (1) impact: Charger with Impact(2) charges 2x Tough(3) Defender (no melee attacks so only Impact wounds).
+    let (st, mut statics) = melee_line(6.0, 2, 3, vec![], 2, 3, vec![]);
+    statics[0].ctx.impact = 1; // 2 models * Impact(1) = 2 dice -> 2 hits -> 2 wounds on Defender
+    let id = "wound_alloc:a:b:melee:impact";
+    match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "".into() }], hit_fail_pass) {
+        ActStep::NeedChoice { id: got, options, owner, .. } => {
+            assert_eq!((got.as_str(), owner.as_str()), (id, "b"));
+            assert_eq!(options, vec!["slot:0", "slot:1"]);
+        }
+        other => panic!("impact wound_alloc must open NeedChoice, got {other:?}"),
+    }
+    let ActStep::Done { state: auto_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b")], hit_fail_pass) else { panic!() };
+    let ActStep::Done { state: pick_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "slot:1,slot:1".into() }], hit_fail_pass) else { panic!() };
+    assert_ne!(pick_s.wounds[2], auto_s.wounds[2], "impact allocation must differ from automatic");
+    assert_eq!(pick_s.wounds[2], vec![3, 1], "slot 1 took the 2 impact wounds");
+
+    // (2) counter: 2x Tough(3) Charger charges Counter Defender (2 Counter hits -> 2 wounds on Charger).
+    let mut counter_w = blade(2, 1);
+    counter_w.counter = true;
+    counter_w.counter_strikes_first = Some(true);
+    let (st, statics) = melee_line(6.0, 2, 3, vec![], 2, 3, vec![counter_w]);
+    let id = "wound_alloc:b:a:melee:counter";
+    match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "".into() }], hit_fail_pass) {
+        ActStep::NeedChoice { id: got, owner, .. } => assert_eq!((got.as_str(), owner.as_str()), (id, "a")),
+        other => panic!("counter wound_alloc must open NeedChoice, got {other:?}"),
+    }
+    let ActStep::Done { state: auto_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b")], hit_fail_pass) else { panic!() };
+    let ActStep::Done { state: pick_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "slot:1,slot:1".into() }], hit_fail_pass) else { panic!() };
+    assert_ne!(pick_s.wounds[0], auto_s.wounds[0], "counter allocation must differ from automatic");
+    assert_eq!(pick_s.wounds[0], vec![3, 1]);
+
+    // (3) strike + (4) back: 2x Tough(3) vs 2x Tough(3), 2 attacks each -> 2 wounds each side.
+    let (st, statics) = melee_line(6.0, 2, 3, vec![blade(2, 1)], 2, 3, vec![blade(2, 1)]);
+    let strike_id = "wound_alloc:a:b:melee:strike";
+    let back_id = "wound_alloc:b:a:melee:back";
+    match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: strike_id.into(), option: "".into() }], hit_fail_pass) {
+        ActStep::NeedChoice { id: got, owner, .. } => assert_eq!((got.as_str(), owner.as_str()), (strike_id, "b")),
+        other => panic!("strike wound_alloc must open NeedChoice, got {other:?}"),
+    }
+    match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: strike_id.into(), option: "slot:1,slot:1".into() }, Choice { id: back_id.into(), option: "".into() }], hit_fail_pass) {
+        ActStep::NeedChoice { id: got, owner, .. } => assert_eq!((got.as_str(), owner.as_str()), (back_id, "a")),
+        other => panic!("back wound_alloc must open NeedChoice, got {other:?}"),
+    }
+    let ActStep::Done { state: auto_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b")], hit_fail_pass) else { panic!() };
+    let ActStep::Done { state: pick_s, .. } = drive_charge(&statics, &st, &terrain, vec![
+        Begin, charge_intent("b"),
+        Choice { id: strike_id.into(), option: "slot:1,slot:1".into() },
+        Choice { id: back_id.into(), option: "slot:1,slot:1".into() },
+    ], hit_fail_pass) else { panic!() };
+    assert_ne!(pick_s.wounds[2], auto_s.wounds[2], "strike alloc differs");
+    assert_ne!(pick_s.wounds[0], auto_s.wounds[0], "back alloc differs");
+    assert_eq!((&pick_s.wounds[2], &pick_s.wounds[0]), (&vec![3, 1], &vec![3, 1]));
+}
+
+#[test]
+fn r6_melee_takedown_model_opens_and_differs_from_auto() {
+    let terrain = flat_board();
+    let mut td = blade(1, 1);
+    td.takedown = true;
+    let (st, statics) = melee_line(6.0, 1, 3, vec![td], 2, 3, vec![]);
+    let id = "takedown_model:a:b:melee";
+    match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "".into() }], hit_fail_pass) {
+        ActStep::NeedChoice { id: got, options, owner, .. } => {
+            assert_eq!((got.as_str(), owner.as_str()), (id, "a"));
+            assert_eq!(options, vec!["slot:0", "slot:1"]);
+        }
+        other => panic!("melee takedown_model must open NeedChoice, got {other:?}"),
+    }
+    let ActStep::Done { state: auto_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b")], hit_fail_pass) else { panic!() };
+    let ActStep::Done { state: pick_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "slot:0".into() }], hit_fail_pass) else { panic!() };
+    assert_ne!(pick_s.wounds[2], auto_s.wounds[2], "takedown pick slot:0 must differ from automatic slot:1");
+    assert_eq!(pick_s.wounds[2], vec![2, 3]);
+}
+
+#[test]
+fn r6_wound_alloc_joined_hero_chain_model_set() {
+    // Joined-hero wound allocation: Defender "b" has 1 host model (1W, slot:0) + 2 joined heroes "h1" (Tough(3), slot:1) and "h2" (Tough(3), slot:2).
+    // Charger deals 2 wounds -> host dies (1W), 1W spills to the joined heroes. Host-only alloc sees alive=1 and opens NOTHING.
+    let terrain = flat_board();
+    let mut st = crate::sim::tests::four_unit_line();
+    let keys = vec!["a".to_string(), "b".to_string(), "h1".to_string(), "h2".to_string()];
+    st.roster = Rc::new(Roster { index: keys.iter().cloned().zip(0..).collect(), keys, profile: vec![0, 1, 2, 3] });
+    let mut p = st.profiles.list[0].clone();
+    p.game_system = "gf".into();
+    st.profiles = Rc::new(Profiles { list: vec![p; 4], index: Default::default() });
+    let at = |x: f64, z: f64| [x * IN2M, 0.0, z * IN2M];
+    st.positions = vec![vec![at(0.0, 0.0)], vec![at(6.0, 0.0)], vec![at(6.0, 1.5)], vec![at(6.0, 3.0)]];
+    st.radii = Rc::new(vec![vec![0.5 * IN2M]; 4]);
+    st.wounds = vec![vec![3], vec![1], vec![3], vec![3]];
+    st.alive = vec![1, 1, 1, 1];
+    st.player = vec![1, 2, 2, 2];
+    st.attached = Rc::new(vec![Vec::new(), vec![2, 3], Vec::new(), Vec::new()]);
+    st.attached_to = Rc::new(vec![None, None, Some(1), Some(1)]);
+    st.kits = vec![
+        Rc::new(vec![kit(1, 3)]),
+        Rc::new(vec![kit(2, 1)]),
+        Rc::new(vec![kit(3, 3)]),
+        Rc::new(vec![kit(4, 3)]),
+    ];
+    let mk = |name: &str, t: i64, hero: bool, melee: Vec<ShootProfile>| UnitStatic {
+        name: name.into(),
+        is_hero: hero,
+        melee,
+        model_count: 1,
+        wounds_max: vec![t],
+        ctx: Ctx { quality: 3, defense: 4, tough: t, models: 1, rules_epoch: CURRENT_RULES_EPOCH, ..Default::default() },
+        ..Default::default()
+    };
+    let statics = vec![
+        mk("Charger", 3, false, vec![blade(2, 1)]),
+        mk("Defender", 1, false, vec![]),
+        mk("Hero1", 3, true, vec![]),
+        mk("Hero2", 3, true, vec![]),
+    ];
+    let id = "wound_alloc:a:b:melee:strike";
+    match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "".into() }], hit_fail_pass) {
+        ActStep::NeedChoice { id: got, options, owner, .. } => {
+            assert_eq!((got.as_str(), owner.as_str()), (id, "b"));
+            assert_eq!(options, vec!["slot:0", "slot:1", "slot:2"], "host + both joined heroes in model set");
+        }
+        other => panic!("joined-hero chain must open wound_alloc, got {other:?}"),
+    }
+    let ActStep::Done { state: auto_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b")], hit_fail_pass) else { panic!() };
+    let ActStep::Done { state: pick_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "slot:0,slot:2".into() }], hit_fail_pass) else { panic!() };
+    assert_eq!((&auto_s.wounds[2], &auto_s.wounds[3]), (&vec![2], &vec![3]), "automatic wounds Hero1");
+    assert_eq!((&pick_s.wounds[2], &pick_s.wounds[3]), (&vec![3], &vec![2]), "owner pick wounds Hero2 instead");
+}
+
+// ---- Retaliate, Deathstrike, Self-Destruct (both directions), shared pool + Deadly ----
+
+#[test]
+fn r8_retaliate_deathstrike_selfdestruct_and_shared_pool_deadly() {
+    let terrain = flat_board();
+
+    // (1) Retaliate: Charger (2x Tough(3)) deals 2 wounds to Retaliate(1) Defender -> 2 Retaliate hits back on Charger.
+    let (st, mut statics) = melee_line(6.0, 2, 3, vec![blade(2, 1)], 2, 3, vec![]);
+    statics[2].ctx.retaliate_hits_per_wound = 1;
+    let id = "wound_alloc:b:a:melee:retaliate";
+    match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "".into() }], hit_fail_pass) {
+        ActStep::NeedChoice { id: got, owner, .. } => assert_eq!((got.as_str(), owner.as_str()), (id, "a")),
+        other => panic!("retaliate wound_alloc must open NeedChoice, got {other:?}"),
+    }
+    let ActStep::Done { state: auto_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b")], hit_fail_pass) else { panic!() };
+    let ActStep::Done { state: pick_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "slot:1,slot:1".into() }], hit_fail_pass) else { panic!() };
+    assert_ne!(pick_s.wounds[0], auto_s.wounds[0], "retaliate alloc must differ from auto");
+    assert_eq!(pick_s.wounds[0], vec![3, 1]);
+
+    // (1b) Reverse Retaliate: Charger has Retaliate(1), Defender (2x Tough(3)) strikes back for 2 wounds -> 2 Retaliate hits on Defender.
+    let (st, mut statics) = melee_line(6.0, 2, 3, vec![], 2, 3, vec![blade(2, 1)]);
+    statics[0].ctx.retaliate_hits_per_wound = 1;
+    let id = "wound_alloc:a:b:melee:retaliate";
+    match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "".into() }], hit_fail_pass) {
+        ActStep::NeedChoice { id: got, owner, .. } => assert_eq!((got.as_str(), owner.as_str()), (id, "b")),
+        other => panic!("reverse retaliate wound_alloc must open NeedChoice on defender, got {other:?}"),
+    }
+    let ActStep::Done { state: auto_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b")], hit_fail_pass) else { panic!() };
+    let ActStep::Done { state: pick_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "slot:1,slot:1".into() }], hit_fail_pass) else { panic!() };
+    assert_ne!(pick_s.wounds[2], auto_s.wounds[2], "reverse retaliate alloc must differ from auto");
+    assert_eq!(pick_s.wounds[2], vec![3, 1]);
+
+    // (2) Deathstrike: Charger (2x Tough(3)) kills 1 model of Deathstrike(2) Defender -> 2 hits on Charger.
+    let (st, mut statics) = melee_line(6.0, 2, 3, vec![blade(1, 1)], 2, 1, vec![]);
+    statics[2].ctx.death_hits_per_kill = 2;
+    let id = "wound_alloc:b:a:melee:deathstrike";
+    match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "".into() }], hit_fail_pass) {
+        ActStep::NeedChoice { id: got, owner, .. } => assert_eq!((got.as_str(), owner.as_str()), (id, "a")),
+        other => panic!("deathstrike wound_alloc must open NeedChoice, got {other:?}"),
+    }
+    let ActStep::Done { state: auto_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b")], hit_fail_pass) else { panic!() };
+    let ActStep::Done { state: pick_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "slot:1,slot:1".into() }], hit_fail_pass) else { panic!() };
+    assert_ne!(pick_s.wounds[0], auto_s.wounds[0], "deathstrike alloc must differ from auto");
+    assert_eq!(pick_s.wounds[0], vec![3, 1]);
+
+    // (2b) Reverse Deathstrike: Charger (2x Tough(1)) has Deathstrike(2), Defender (2x Tough(3)) strikes back killing 1 -> 2 hits on Defender.
+    let (st, mut statics) = melee_line(6.0, 2, 1, vec![], 2, 3, vec![blade(1, 1)]);
+    statics[0].ctx.death_hits_per_kill = 2;
+    let id = "wound_alloc:a:b:melee:deathstrike";
+    match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "".into() }], hit_fail_pass) {
+        ActStep::NeedChoice { id: got, owner, .. } => assert_eq!((got.as_str(), owner.as_str()), (id, "b")),
+        other => panic!("reverse deathstrike wound_alloc must open NeedChoice on defender, got {other:?}"),
+    }
+    let ActStep::Done { state: auto_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b")], hit_fail_pass) else { panic!() };
+    let ActStep::Done { state: pick_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "slot:1,slot:1".into() }], hit_fail_pass) else { panic!() };
+    assert_ne!(pick_s.wounds[2], auto_s.wounds[2], "reverse deathstrike alloc must differ from auto");
+    assert_eq!(pick_s.wounds[2], vec![3, 1]);
+
+    // (3a) Self-Destruct (charger detonates -> hits defender): wound_alloc:a:b:melee:selfdestruct
+    let (st, mut statics) = melee_line(6.0, 1, 3, vec![], 2, 3, vec![]);
+    statics[0].ctx.self_destruct_rating = 2;
+    let id = "wound_alloc:a:b:melee:selfdestruct";
+    match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "".into() }], hit_fail_pass) {
+        ActStep::NeedChoice { id: got, owner, .. } => assert_eq!((got.as_str(), owner.as_str()), (id, "b")),
+        other => panic!("selfdestruct (a->b) must open NeedChoice, got {other:?}"),
+    }
+    let ActStep::Done { state: auto_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b")], hit_fail_pass) else { panic!() };
+    let ActStep::Done { state: pick_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "slot:1,slot:1".into() }], hit_fail_pass) else { panic!() };
+    assert_ne!(pick_s.wounds[2], auto_s.wounds[2], "selfdestruct a->b differs");
+    assert_eq!(pick_s.wounds[2], vec![3, 1]);
+
+    // (3b) Self-Destruct (defender detonates -> hits charger): wound_alloc:b:a:melee:selfdestruct
+    let (st, mut statics) = melee_line(6.0, 2, 3, vec![], 1, 3, vec![]);
+    statics[2].ctx.self_destruct_rating = 2;
+    let id = "wound_alloc:b:a:melee:selfdestruct";
+    match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "".into() }], hit_fail_pass) {
+        ActStep::NeedChoice { id: got, owner, .. } => assert_eq!((got.as_str(), owner.as_str()), (id, "a")),
+        other => panic!("selfdestruct (b->a) must open NeedChoice, got {other:?}"),
+    }
+    let ActStep::Done { state: auto_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b")], hit_fail_pass) else { panic!() };
+    let ActStep::Done { state: pick_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "slot:1,slot:1".into() }], hit_fail_pass) else { panic!() };
+    assert_ne!(pick_s.wounds[0], auto_s.wounds[0], "selfdestruct b->a differs");
+    assert_eq!(pick_s.wounds[0], vec![3, 1]);
+
+    // (4) Pool + Deadly share ONE open_alloc_id pick list: Deadly(3) weapon + plain 1W weapon vs 3x Tough(3) Defender.
+    let mut lance = blade(1, 1);
+    lance.name = "Lance".into();
+    lance.deadly = 3;
+    let mut knife = blade(1, 1);
+    knife.name = "Knife".into();
+    let (st, statics) = melee_line(6.0, 1, 3, vec![lance, knife], 3, 3, vec![]);
+    let id = "wound_alloc:a:b:melee:strike";
+    // Pick list: first pick (slot:2) takes Deadly(3) -> dies; second pick (slot:1) takes pool 1W -> 2W left; slot:0 untouched (3W).
+    let ActStep::Done { state: pick_s, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "slot:2,slot:1".into() }], hit_fail_pass) else {
+        panic!("shared pool+Deadly must resolve Done");
+    };
+    assert_eq!(pick_s.wounds[2], vec![3, 2], "Deadly killed slot:2, pool wounded slot:1, slot:0 untouched");
+}
+
+// ---- post_melee:<unit> free-answer winner consolidation & loser-charger 1" pull-back ----
+
+#[test]
+fn r9_post_melee_winner_consolidation_and_loser_pullback() {
+    let terrain = flat_board();
+    // (1) Winner consolidation (charger wipes defender): asks post_melee:a, legal 2" drag lands, 5" refused, no answer = core goal.
+    let (st, statics) = melee_line(6.0, 1, 3, vec![blade(4, 1)], 1, 1, vec![]);
+    let id = "post_melee:a";
+    let (base_x, base_z) = match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "".into() }], hit_fail_pass) {
+        ActStep::NeedChoice { id: got, options, owner, landings, .. } => {
+            assert_eq!((got.as_str(), owner.as_str()), (id, "a"));
+            assert_eq!(options, vec!["3", "consolidate"]);
+            let moved = landings.iter().rev().find(|l| l.unit == 0 && !l.moved_to.is_empty()).expect("pre-choice landing moves charger to melee end");
+            (moved.moved_to[0][0], moved.moved_to[0][2])
+        }
+        other => panic!("winner consolidation must ask post_melee:a, got {other:?}"),
+    };
+    // Legal 2" drag north (+z):
+    let good = format!("0:{},0,{}", base_x, base_z + 2.0 * IN2M);
+    let ActStep::Done { state: end_good, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: good }], hit_fail_pass) else {
+        panic!("legal 2\" consolidation must succeed");
+    };
+    assert!((end_good.positions[0][0][2] - (base_z + 2.0 * IN2M)).abs() < 1e-4, "winner moved to dragged spot: {:?}", end_good.positions[0]);
+    // Over-allowance 5" drag: refused with allowance reason!
+    let bad = format!("0:{},0,{}", base_x, base_z + 5.0 * IN2M);
+    match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: bad }], hit_fail_pass) {
+        ActStep::Refused { reason, .. } => assert!(reason.contains("allowance"), "{reason}"),
+        other => panic!("over-allowance consolidation must be Refused, got {other:?}"),
+    }
+    // No answer: core moves charger toward SpareB (automatic goal)!
+    let ActStep::Done { state: end_auto, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b")], hit_fail_pass) else { panic!() };
+    assert!(end_auto.positions[0][0][2] > base_z + 0.5 * IN2M, "core's own goal moves winner toward enemy");
+
+    // (2) Loser-charger 1" pull-back (both sides survive, charger loses & passes morale): asks post_melee:a with ["1", "pullback"].
+    let (st, statics) = melee_line(6.0, 1, 3, vec![], 1, 3, vec![blade(1, 1)]);
+    let (pull_x, pull_z) = match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "".into() }], hit_fail_pass) {
+        ActStep::NeedChoice { id: got, options, owner, landings, .. } => {
+            assert_eq!((got.as_str(), owner.as_str()), (id, "a"));
+            assert_eq!(options, vec!["1", "pullback"]);
+            let moved = landings.iter().rev().find(|l| l.unit == 0 && !l.moved_to.is_empty()).expect("pre-choice landing");
+            (moved.moved_to[0][0], moved.moved_to[0][2])
+        }
+        other => panic!("pull-back must ask post_melee:a, got {other:?}"),
+    };
+    let pull_good = format!("0:{},0,{}", pull_x - 1.0 * IN2M, pull_z);
+    let ActStep::Done { state: end_pull, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: pull_good }], hit_fail_pass) else {
+        panic!("legal 1\" pull-back must succeed");
+    };
+    assert!((end_pull.positions[0][0][0] - (pull_x - 1.0 * IN2M)).abs() < 1e-4, "pull-back landed at dragged spot");
+    let pull_over = format!("0:{},0,{}", pull_x - 2.0 * IN2M, pull_z);
+    match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: pull_over }], hit_fail_pass) {
+        ActStep::Refused { reason, .. } => assert!(reason.contains("allowance"), "{reason}"),
+        other => panic!("2\" pull-back must be Refused, got {other:?}"),
+    }
+    // Staying within 1" of enemy (0.3" pull-back) must also be Refused (must separate to >= 1"):
+    let pull_short = format!("0:{},0,{}", pull_x - 0.3 * IN2M, pull_z);
+    match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: pull_short }], hit_fail_pass) {
+        ActStep::Refused { reason, .. } => assert!(!reason.is_empty(), "{reason}"),
+        other => panic!("pull-back leaving enemy within 1\" must be Refused, got {other:?}"),
+    }
+
+    // (3) Human defender wins (charger routed/wiped): asks post_melee:b of owner "b"!
+    let (st, statics) = melee_line(6.0, 1, 1, vec![], 1, 3, vec![blade(4, 1)]);
+    match drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: "post_melee:b".into(), option: "".into() }], hit_fail_rout) {
+        ActStep::NeedChoice { id: got, options, owner, .. } => {
+            assert_eq!((got.as_str(), owner.as_str()), ("post_melee:b", "b"));
+            assert_eq!(options, vec!["3", "consolidate"]);
+        }
+        other => panic!("winning defender must ask post_melee:b, got {other:?}"),
+    }
+
+    // (4) Auto charge option="auto": core places consolidation & 1" pull-back with one battle-log line naming unit, distance, why.
+    let (st, statics) = melee_line(6.0, 1, 3, vec![blade(4, 1)], 1, 1, vec![]);
+    let ActStep::Done { lines: cons_lines, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "auto".into() }], hit_fail_pass) else {
+        panic!("auto winner consolidation must resolve Done");
+    };
+    assert!(cons_lines.iter().any(|l| l.text.contains("Charger consolidates ") && l.text.contains("\" (Auto charge — enemy destroyed")),
+        "missing Auto charge consolidation log line: {:?}", cons_lines.iter().map(|l| &l.text).collect::<Vec<_>>());
+    let (st, statics) = melee_line(6.0, 1, 3, vec![], 1, 3, vec![blade(1, 1)]);
+    let ActStep::Done { lines: pull_lines, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b"), Choice { id: id.into(), option: "auto".into() }], hit_fail_pass) else {
+        panic!("auto pull-back must resolve Done");
+    };
+    assert!(pull_lines.iter().any(|l| l.text.contains("Charger pulls back 1.0\" (Auto charge — charger separates")),
+        "missing Auto charge pull-back log line: {:?}", pull_lines.iter().map(|l| &l.text).collect::<Vec<_>>());
+}

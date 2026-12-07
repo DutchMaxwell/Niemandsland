@@ -191,13 +191,13 @@ func _frames_asking_for_the_choice() -> Array:
 		return ask.has("choice") and str((ask["choice"] as Dictionary)["id"]).begins_with("wound_alloc:"))
 
 
-## The default is ON since P4.D-27 (the Takedown pick stays OFF); `NML_ONE_CORE_CHOICE_WOUND_ALLOC=0` or "off" is the way back.
+## Both wound_alloc and takedown_model default ON; `NML_ONE_CORE_CHOICE_<KIND>=0` or "off" turns a kind off.
 func test_the_switch_is_on_by_default_and_the_environment_turns_it_off() -> void:
 	var saved := OS.get_environment("NML_ONE_CORE_CHOICE_WOUND_ALLOC")
 	OS.unset_environment("NML_ONE_CORE_CHOICE_WOUND_ALLOC")
 	CoreActivation._choice_on = {}
 	assert_bool(CoreActivation.choice_enabled("wound_alloc:a:b:0")).override_failure_message("the switch is not ON by default").is_true()
-	assert_bool(CoreActivation.choice_enabled("takedown_model:a:b")).override_failure_message("the Takedown pick turned on too").is_false()
+	assert_bool(CoreActivation.choice_enabled("takedown_model:a:b")).override_failure_message("takedown_model is ON by default").is_true()
 	for raw in ["0", "off", "OFF"]:
 		OS.set_environment("NML_ONE_CORE_CHOICE_WOUND_ALLOC", raw)
 		CoreActivation._choice_on = {}
