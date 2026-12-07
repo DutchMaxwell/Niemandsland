@@ -20,6 +20,17 @@ const SEEDS := 8
 const INCH := 0.0254
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 3, "rules": []}
 
+class ErrLogger extends Logger:
+	var errs: PackedStringArray = PackedStringArray()
+
+	func _log_error(_function: String, _file: String, _line: int, code: String, rationale: String, _editor_notify: bool,
+			_error_type: int, _script_backtrace: Array) -> void:
+		errs.append(rationale if not rationale.is_empty() else code)
+
+	func _log_message(_message: String, _error: bool) -> void:
+		pass
+
+
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
@@ -475,6 +486,64 @@ func test_a_charging_bearer_leaves_the_burst_to_the_core_charge(timeout := 30000
 	assert_bool(ok).override_failure_message("the core did not resolve the charge: " + "\n".join(lines)).is_true()
 	assert_int(bursts.size()).override_failure_message("core burst lines: " + "\n".join(lines)).is_equal(1)
 	assert_bool(used).override_failure_message("the charge call did not land the latch").is_true()
+
+
+## #4313 R-RULES: a charging Precision Tag + Surprise bearer through the charge door: the core places the tag once and the table
+## lands its markers as the core's own first write (`_beat_actor` set around the charge call): no stamp split, the Precision Tag
+## line once, the markers on the foe. Plants: `_beat_actor` not set -> a stamp split; `beats: true` in `run_ai_charge` -> no tag.
+@warning_ignore('unused_parameter')
+func test_a_charging_tag_bearer_tags_once_through_the_charge_call(timeout := 300000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
+	var att := _unit(2, "Att", -2.0, ["Surprise Attack(2)", "Precision Tag"], 3, 1, 4, "jackals")
+	var foe := _unit(1, "Def", 2.0, [], 3, 3)
+	var charge := await _seamed(0, att, foe, 0.0, AiDecision.Action.CHARGE)
+	var report: Dictionary = charge["report"]
+	att.unit_properties["moved_round"] = _main.opr_army_manager.current_round   # the planner's stamp of the executed charge move
+	var splits := CoreActivation.stamp_splits
+	var lines: Array = []
+	var tap: Callable = Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	var log := ErrLogger.new()
+	OS.add_logger(log)
+	var ok: bool = await CoreActivation.run_ai_charge(_main, att, report)
+	OS.remove_logger(log)
+	_main.battle_log.entry_added.disconnect(tap)
+	var land_errs := Array(log.errs).filter(func(e: String) -> bool: return e.contains("land_delta"))
+	var tags: Array = lines.filter(func(l: String) -> bool: return l.contains("Precision Tag: Att places"))
+	var markers := int(foe.unit_properties.get("tag_markers", 0))
+	await _free([att, foe])
+	var why := "\n".join(lines)
+	assert_bool(report.has("charge_door") and ok).override_failure_message("the charge door did not resolve it: " + why).is_true()
+	assert_int(tags.size()).override_failure_message("Precision Tag lines: " + why).is_equal(1)
+	assert_int(markers).override_failure_message("no tag markers on the foe: " + why).is_greater(0)
+	assert_int(CoreActivation.stamp_splits - splits).override_failure_message("a stamp split: " + why).is_equal(0)
+	assert_array(land_errs).override_failure_message("land_delta splits: %s" % [land_errs]).is_empty()
+
+
+## #4313 R-RULES: a charge the core took and then held before any die (no tray: `no_core`) holds what it deferred with the
+## charge: one held line naming the beat and the unspent Surprise Attack burst. RED: no `_hold_charge_beats` on that path.
+@warning_ignore('unused_parameter')
+func test_a_charge_held_before_any_die_holds_its_deferred_beats(timeout := 300000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
+	var att := _unit(2, "Att", -2.0, ["Surprise Attack(2)", "Precision Tag"], 3, 1, 4, "jackals")
+	var foe := _unit(1, "Def", 2.0, [], 3, 3)
+	var charge := await _seamed(0, att, foe, 0.0, AiDecision.Action.CHARGE)
+	var report: Dictionary = charge["report"]
+	var lines: Array = []
+	var tap: Callable = Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	var roller = _main.dice_roller_control
+	_main.dice_roller_control = null
+	var ok: bool = await CoreActivation.run_ai_charge(_main, att, report)
+	_main.dice_roller_control = roller
+	_main.battle_log.entry_added.disconnect(tap)
+	await _free([att, foe])
+	var held: Array = lines.filter(func(l: String) -> bool: return l.contains("is held - the rules core") and l.contains("charge_no_core"))
+	var why := "\n".join(lines)
+	assert_bool(ok).override_failure_message("the charge was not held").is_false()
+	assert_int(held.size()).override_failure_message("held lines: " + why).is_equal(1)
+	assert_bool(held.size() == 1 and str(held[0]).contains("Precision Tag") and str(held[0]).contains("Surprise Attack")) \
+		.override_failure_message(why).is_true()
 
 
 ## Both AI seats (the arena): one Surprise bearer per side, each activates once through the real body. Both are taken, each burst
