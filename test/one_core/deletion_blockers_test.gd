@@ -28,8 +28,6 @@ const BLOCKERS: Array[Dictionary] = [
 	{"name": "non-OPR clause of is_plain (the attacker side; the target side went with P4.D-13b)",
 		"retire": "the P4.D-13 follow-up, before P4.D-41", "file": SLICE,
 		"header": "static func refusals(", "needles": ["not gu.source_data is OPRApiClient.OPRUnit"]},
-	{"name": "parity_table_melee.gd drives the melee resolver", "retire": "P4.D-49", "file": PARITY_MELEE, "header": "",
-		"needles": ["main._run_ai_melee("]},
 	# The move family (OpenSpec change one-core-move): NACHTMAHR's decisions and moves that still run in GDScript. Each
 	# needle is the call its step removes, with the guard that makes it live where a guard decides, never a bare name.
 	{"name": "a move the core declines falls back to MovementPlanner.plan_unit_step", "retire": "one-core-move MV-11",
@@ -203,6 +201,19 @@ func test_the_target_side_of_the_non_opr_clause_is_gone() -> void:
 		assert_str(body).override_failure_message("%s not found" % header).is_not_empty()
 		assert_bool(body.contains("is_plain(target)")).override_failure_message("%s asks is_plain(target) again" % header).is_false()
 		assert_bool(body.contains(asks)).override_failure_message("%s lost %s" % [header, asks]).is_true()
+
+
+## one-core-melee M1 retired the row "parity_table_melee.gd drives the melee resolver": the table's AI melee (`_run_ai_melee`) is gone,
+## nothing drives it, and the melee parity reads its frozen record (test/parity/golden/melee/, melee_frozen_parity_test.gd).
+## RED on main: `main._run_ai_melee(` is still in parity_table_melee.gd and `func _run_ai_melee(` in main.gd.
+func test_nothing_drives_the_tables_ai_melee() -> void:
+	assert_bool(_source(PARITY_MELEE).contains("main._run_ai_melee(")).override_failure_message(
+		"parity_table_melee.gd drives the table's AI melee again").is_false()
+	assert_bool(_source(MAIN).contains("func _run_ai_melee(")).override_failure_message("the table's AI melee is back in main.gd").is_false()
+	assert_bool(_source(ACTIVATION).contains("NML_ONE_CORE_CHARGE")).override_failure_message("the charge door's switch is back").is_false()
+	for b in BLOCKERS:
+		assert_str(String(b["name"])).override_failure_message("the retired row is still in BLOCKERS").is_not_equal(
+			"parity_table_melee.gd drives the melee resolver")
 
 
 ## P4.D-41 retired the row "the core door shows the table's volley outcome sentence": `_present` asks the door's own

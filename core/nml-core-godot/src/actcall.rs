@@ -159,11 +159,14 @@ fn input_of(v: &Variant) -> Option<Input> {
         "cast" => Input::Cast(cast_of(&d)?),
         // meleefix: `{"t": "consolidate", "unit", "planner", "task", "marker", "lane", "spread", "runners"}`; `unit` is required.
         "consolidate" => Input::Consolidate(consolidate_of(&d)?),
-        // D-PAR3 14a: `{"t": "paid", "start", "dangerous", "beats", "surprise"}`, each absent = false; `surprise` absent = `start`.
+        // D-PAR3 14a: `{"t": "paid", "start", "dangerous", "beats", "surprise", "pre_melee"}`, each flag absent = false,
+        // `surprise` absent = `start`, `pre_melee` = [own unit, charge target] wounds, absent = [0, 0].
         "paid" => {
             let on = |k: &str| field(k).is_some_and(|v| plain::flag(&v));
             let surprise = field("surprise").map_or(on("start"), |v| plain::flag(&v));
-            Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), surprise }
+            let pre: Vec<i64> = field("pre_melee").map_or(Vec::new(), |v| plain::any_array(&v).iter_shared().map(|w| plain::int(&w)).collect());
+            let pre_melee = [pre.first().copied().unwrap_or(0), pre.get(1).copied().unwrap_or(0)];
+            Input::Paid { start: on("start"), dangerous: on("dangerous"), beats: on("beats"), surprise, pre_melee }
         }
         _ => return None,
     })

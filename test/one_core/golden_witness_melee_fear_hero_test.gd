@@ -86,9 +86,12 @@ func test_planted_faults_in_the_fixture_are_each_reported() -> void:
 	var got: Dictionary = await _capture()
 	assert_array(Harness.compare(want, got)).override_failure_message(
 		"a fresh capture must match the fixture before a fault is planted").is_empty()
-	# 1. a battle-log line
+	# 1. a battle-log line of a case a table runner still resolves (an AI charge case is the door's: its wording is free, D-PAR1)
 	var a := want.duplicate(true)
-	a["cases"][0]["lines"][0] = "%s (planted)" % str(a["cases"][0]["lines"][0])
+	var strict := (got["cases"] as Array).find_custom(func(c: Dictionary) -> bool: return not bool(c.get("door", false)))
+	assert_int(strict).override_failure_message("no case of a table runner left").is_greater_equal(0)
+	var at := _case(a, str(got["cases"][strict]["scenario"]), int(got["cases"][strict]["seed"]))
+	at["lines"][0] = "%s (planted)" % str(at["lines"][0])
 	var pa := Harness.compare(a, got)
 	assert_int(pa.size()).override_failure_message("a changed log line went unnoticed: %s" % str(pa)).is_equal(1)
 	assert_str("\n".join(pa)).contains("planted")

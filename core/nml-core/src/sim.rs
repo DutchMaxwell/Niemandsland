@@ -7378,6 +7378,17 @@ fn strike_phase_closest(
             }
         }
     }
+    // AIG-G2 R3 rules-must-log (`EPOCH_73_V36`): a Strafing / Crossing Strike weapon never strikes in melee, so every strike names it
+    // once per such weapon of each living member (the table's `_solo_log_crossing_strike_melee`).
+    if rule_on(seams.rules_epoch, EPOCH_73_V36) && tray.feed().is_some() {
+        for (mi, _, _) in parts.iter() {
+            let um = &statics[next.roster.profile[*mi]];
+            for sp in &um.strafe_shoot {
+                say_melee(tray, next.player[*mi], format!("{}: {} attacks only when {} moves through an enemy unit — it does not strike in melee",
+                    crate::unit::strafing_rule_name(std::iter::once(sp)), sp.name, um.name));
+            }
+        }
+    }
     // G4-C8a rules-must-log: "Who Can Strike" names itself when fewer models strike than live (the table's
     // MEL-02 line, main.gd `_solo_attack_groups`, which prints the same text without the rule name).
     let who_can_strike: Vec<(i64, String)> = if rule_on(seams.rules_epoch, EPOCH_73_V36) {
@@ -7463,7 +7474,8 @@ fn strike_phase_closest(
     let ut = &statics[next.roster.profile[ti]];
     let mut def = with_modifier_sum(with_cond_ap_state(ctx_live(ctx_of(ut, next, ti), statics, next, ti, true, seams.rules_epoch), statics, next, ti, seams), seams.rules_epoch);
     def.side = next.player[ti];
-    // The table's `_solo_log_defense_parts` lines, the first thing `_solo_melee_strike_phase` says: the Shielded family, then the growth ladder.
+    // The table's `_solo_log_defense_parts` lines, the first thing `_solo_melee_strike_phase` says: Armor, the Shielded family, then the growth ladder.
+    crate::dice::say_armor(tray, &def, &ut.name);
     crate::dice::say_shielded(tray, &def, &ut.name);
     crate::dice::say_growth_defense(tray, &def, &ut.name, &growth_defense_parts(statics, next, ti));
     crate::dice::say_sturdy_replaces(tray, &def);
@@ -8695,8 +8707,14 @@ fn tray_charge_closest(
     let v36 = rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36);
     let wants_first = strikes_first(ti) || (seams.tray_exact && hero_counter);
     let counter_blocked = v36 && (next.fatigued[ti] || next.shaken[ti]);
-    let counter_first = epoch13 && wants_first && !counter_blocked;
-    if v36 && epoch13 && wants_first {
+    // MEL-05e (`EPOCH_73_V36`, table twin `counter_strikes_first`): a chain whose every melee weapon is a spent Limited one has no
+    // Counter weapon left to strike first with; it declines (the strike phase would roll no die for it either: lines only).
+    let counter_spent = v36 && wants_first && !counter_blocked && chain_has_no_melee(statics, next, ti);
+    let counter_first = epoch13 && wants_first && !counter_blocked && !counter_spent;
+    if counter_spent {
+        let name = &statics[next.roster.profile[ti]].name;
+        say_melee(tray, next.player[ti], format!("Counter: {name} declines to strike first"));
+    } else if v36 && epoch13 && wants_first {
         let name = &statics[next.roster.profile[ti]].name;
         if counter_blocked {
             let line = format!("Counter: {name} is Fatigued - no strike-first");
@@ -8780,7 +8798,11 @@ fn tray_charge_closest(
                     "{} has no melee weapons - cannot strike back",
                     statics[next.roster.profile[ti]].name
                 ));
-                say_melee(tray, next.player[ti], format!("{} has no melee weapons — cannot strike back ({CITE})", statics[next.roster.profile[ti]].name));
+                // MEL-02b rules-must-log: a chain whose melee profiles are all spent Limited ones names the rule (the table's "spent" line).
+                let spent = std::iter::once(ti).chain(next.attached[ti].iter().copied()).any(|mi| next.alive[mi] > 0 && !statics[next.roster.profile[mi]].melee.is_empty());
+                let tn = &statics[next.roster.profile[ti]].name;
+                say_melee(tray, next.player[ti], if spent { format!("{tn}'s melee weapons are all spent (Limited) — cannot strike back ({CITE})") }
+                    else { format!("{tn} has no melee weapons — cannot strike back ({CITE})") });
             } else if strike_back_answer(next, si, ti, &tname, tray, &mut strikes_back) {
                 // R3-C1 (`EPOCH_73_V36`, the Hero rule): the host's models are gone, a joined hero stands - it strikes back.
                 if let Some(h) = next.attached[ti].iter().copied().find(|&h| next.alive[h] > 0).filter(|_| next.alive[ti] <= 0) {
@@ -12594,8 +12616,10 @@ fn resolve_with(
     if casts_only {
         return Ok(next);
     }
-    let pre_melee_su = (cast_wounds_before_su - wounds_left(&next, si)).max(0);
-    let pre_melee_tu = ci.map_or(0, |t| (cast_wounds_before_tu - wounds_left(&next, t)).max(0));
+    // `Input::Paid { pre_melee }`: what the table's own pre-attack part (Dangerous, casts, beats) dealt before its capture counts too.
+    let paid_pre = dice.as_ref().map_or([0, 0], |(tray, _)| tray.paid_pre_melee());
+    let pre_melee_su = (cast_wounds_before_su - wounds_left(&next, si)).max(0) + paid_pre[0];
+    let pre_melee_tu = ci.map_or(0, |t| (cast_wounds_before_tu - wounds_left(&next, t)).max(0)) + paid_pre[1];
 
     // --- MEND (main.gd:1056-1058), the pre-attack slot — every action kind,
     // tray path only. See `tray_mend`; no bearer, no patient, no draw.
@@ -13879,8 +13903,14 @@ fn resolve_with(
             } else {
                 (us.hit_and_run_rule.clone(), us.hit_and_run_move_in.to_string())
             };
-            if let Some((_, shot)) = dice.as_mut() {
+            if let Some((tray, shot)) = dice.as_mut() {
                 shot.log.push(format!("{rule}: {} steps up to {band}\" after its attack", us.name));
+                // Rules-must-log at the door (M1): the charger's step after its melee is said in the table's words (main.gd's body tail);
+                // the volley leg's step is the body's own line.
+                if !shot_leg {
+                    let text = format!("{rule}: {} steps up to {band}\" after its attack", us.name);
+                    tray.say(|| LogLine { rule: "hit_and_run", category: Category::Movement, side: next.player[si], detail: None, text });
+                }
             }
             // Rules 3.6 (row W1.TRACE) — the melee leg's post-attack step
             // names itself once (arm `hit-and-run`).

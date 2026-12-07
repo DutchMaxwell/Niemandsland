@@ -5,7 +5,7 @@ use super::*;
 use crate::activation::{step_activation, ActStep, Input};
 
 fn paid(dangerous: bool, beats: bool) -> Input {
-    Input::Paid { start: false, dangerous, beats, surprise: false }
+    Input::Paid { start: false, dangerous, beats, surprise: false, pre_melee: [0, 0] }
 }
 
 /// (count, target, owner) of the first die the step path asks for.
@@ -55,7 +55,7 @@ fn an_unpaid_burst_fires_first_and_a_destroyed_target_gets_no_volley() {
     let board = crate::terrain::Terrain::default();
     let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, ..Seams::default() };
     let hold = Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false, teleport: None };
-    let paid = |surprise: bool| Input::Paid { start: true, dangerous: false, beats: false, surprise };
+    let paid = |surprise: bool| Input::Paid { start: true, dangerous: false, beats: false, surprise, pre_melee: [0, 0] };
     let step = |t: &[Input]| step_activation(&statics, &st, "a", &board, seams, t, true);
     assert_eq!(first_roll(step(&[Input::Begin, paid(true), hold.clone()])), Some((1, 4, "a".to_string())), "paid: the volley first");
     assert_eq!(first_roll(step(&[Input::Begin, paid(false), hold.clone()])), Some((6, 2, "a".to_string())), "unpaid: the burst first");

@@ -10,11 +10,14 @@ var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
 var _epoch0: int
+var _hero_fold0: bool
 
 
 func before_test() -> void:
 	BattleSim._core_env = 0   # P4.D-66: pinned to the GDScript AI; with the core up the shipped brain and the Rust search decide
 	_epoch0 = AiActRecorder.rules_epoch
+	_hero_fold0 = BattleSim.hero_fold
+	BattleSim.hero_fold = false   # default solo preset: step path must still fold joined heroes
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
 	_runner = scene_runner(E2EBoot.MAIN_SCENE)
@@ -25,14 +28,20 @@ func before_test() -> void:
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
 	SoloHarness.instant(_main)
-	# The charge path crosses a Dangerous-terrain strip between the charger and its target.
-	_main.solo_controller.terrain_type_at = func(p: Vector3) -> int:
-		return TerrainRules.TerrainType.DANGEROUS if absf(p.x - 4.0 * INCH) < 1.5 * INCH \
-			else TerrainRules.TerrainType.NONE
+	# The charge path crosses a Dangerous-terrain field between the charger and its target.
+	# Paint directly on terrain_overlay so NmlCore receives a valid board; covering both [3", 6")
+	# and [6", 9") keeps the target's contact face in the field so the surviving hero charges
+	# straight through rather than stalling against an infinite avoid wall once the host dies.
+	var overlay: Node3D = _main.terrain_overlay
+	var strip_x: int = overlay.world_to_cell(Vector3(4.5 * INCH, 0.0, 0.0)).x
+	for dx in [0, 1]:
+		for cz in range(0, 32):
+			overlay.grid_cells[Vector2i(strip_x + dx, cz)] = overlay.TerrainType.DANGEROUS
 
 
 func after_test() -> void:
 	BattleSim._core_env = -1
+	BattleSim.hero_fold = _hero_fold0
 	AiActRecorder.rules_epoch = _epoch0   # statics leak across gdUnit tests — restore
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
