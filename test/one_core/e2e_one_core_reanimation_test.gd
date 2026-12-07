@@ -485,15 +485,17 @@ func test_activate_lifecycle_cancel_lock_and_slice_widening(timeout := 120000) -
 	await _main.core_activation_start(ub)
 	assert_int(ub.get_alive_count()).override_failure_message("refused check_begin must NOT run Reanimation").is_equal(2)
 	assert_int(int(ub.unit_properties.get("reanimated_round", -1))).is_equal(-1)
-	# 4a. Reanimation human volley: 1 Reanimation roll at Activate, 0 second pool rolls at Fire.
+	# 4a. Reanimation human volley with remaining casualty: 1 Reanimation roll at Activate, 0 second pool rolls at Fire.
 	CoreActivation.reset_all(_main)
 	_main.battle_log.clear()
+	(u.models[2] as ModelInstance).wounds_current = 0
+	(u.models[2] as ModelInstance).is_alive = false
 	(u.models[3] as ModelInstance).wounds_current = 0
 	(u.models[3] as ModelInstance).is_alive = false
 	u.unit_properties.erase("reanimated_round")
-	_seed_faces([6])
+	_seed_faces([6, 2])
 	assert_bool(await _main.core_activation_start(u)).is_true()
-	assert_int(u.get_alive_count()).is_equal(4)
+	assert_int(u.get_alive_count()).is_equal(3)
 	var fired_r: bool = await CoreActivation.human_shoot(_main, u, foe)
 	assert_bool(fired_r).override_failure_message("human shoot door must take Reanimation unit").is_true()
 	var pool_lines := 0
