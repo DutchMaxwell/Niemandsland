@@ -117,9 +117,13 @@ func test_the_door_fails_closed_on_a_malformed_query() -> void:
 		"objectives": [], "table_ft": [4.0, 4.0], "rules_epoch": AiActRecorder.rules_epoch}
 	assert_dict(core.call("deploy_place", JSON.stringify(no_models), null)).is_empty()
 	assert_str(str(core.call("last_error"))).contains("no deployment models")
-	var extra := no_models.duplicate(true)
+	var extra := no_models.duplicate(true)   # a complete query that places, plus one key the door does not know
+	extra["unit"]["models"] = [[false, 32, 32, 1]]
+	extra["zone"] = [ZONE.position.x, ZONE.position.y, ZONE.size.x, ZONE.size.y]
+	assert_dict(core.call("deploy_place", JSON.stringify(extra), null)).is_not_empty()
 	extra["surprise"] = 1
 	assert_dict(core.call("deploy_place", JSON.stringify(extra), null)).is_empty()
+	assert_str(str(core.call("last_error"))).contains("unknown field")
 	assert_dict(core.call("deploy_order", 1, "[[true]]")).is_empty()
 	assert_str(str(core.call("last_error"))).contains("malformed")
 
