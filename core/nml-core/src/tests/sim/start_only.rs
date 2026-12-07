@@ -594,3 +594,27 @@ fn the_done_names_each_revived_casualty() {
     Rc::make_mut(&mut st.radii)[2] = vec![0.001; 32];
     assert_eq!(named(start_with(&st, &statics, &[6, 6, 1, 1, 1, 1, 1, 1], Some("dead:a:0"))), []);
 }
+
+/// The owner names the host's casualty, whose ring is full, while the joined hero (own 4 mm base) still fits
+/// between the foes. The named success goes to the automatic rest, which stands the HERO up: `done.revived` names the hero's
+/// casualty under its own unit and ordinal, never the blocked host casualty the owner clicked.
+#[test]
+fn a_blocked_named_casualty_leaves_the_other_member_named() {
+    let (mut st, mut statics) = carrier(3, 3, &[3]);
+    join_fallen_hero(&mut st, &mut statics, 1, true, 0.004);
+    let r = 0.016 + crate::sim::DEFAULT_BASE_RADIUS_M;
+    st.positions[2] = [0.002, 0.5 * IN2M + 0.002].iter().flat_map(|g| (0..16).map(move |k| {
+        let (sin, cos) = (std::f64::consts::TAU * f64::from(k) / 16.0).sin_cos();
+        [cos * (r + g), 0.0, sin * (r + g)]
+    })).collect();
+    st.wounds[2] = vec![1; 32];
+    Rc::make_mut(&mut st.radii)[2] = vec![0.001; 32];
+    let seams = Seams { rules_epoch: EPOCH, hero_attach: true, ..Seams::default() };
+    let spots = crate::sim::revive_spots(&statics, &st, 0, seams, None);
+    assert_eq!(spots.iter().map(|s| s.0.as_str()).collect::<Vec<_>>(), ["dead:ah:0"], "fixture: only the hero fits");
+    let t = |o: &str| vec![Input::Begin, Input::Start, Input::Faces(vec![6, 1, 1, 1, 1, 1, 1]), Input::Choice { id: "reanimation:a".into(), option: o.into() }];
+    let ActStep::Done { state, revived, lines, .. } = ask_with(&st, &statics, seams, &t("dead:a:0")) else { panic!("done") };
+    assert_eq!(revived, [(1, 0)], "{:?}", texts(&lines));
+    let got: Vec<(String, usize)> = restored_of(&st, &state, &revived).0.into_iter().map(|r| (r.key, r.dead)).collect();
+    assert_eq!(got, [("ah".to_string(), 0)], "the door is told the hero's casualty");
+}
