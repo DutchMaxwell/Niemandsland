@@ -847,6 +847,18 @@ func test_r20_thrust_works_on_the_charge_and_not_on_the_strike_back() -> void:
 	assert_str(back).contains("Att saves on 4+\n")
 
 
+func test_r21_a_granted_thrust_works_on_the_charge_and_not_on_the_strike_back() -> void:
+	var att := _unit(1, "Att", 2, 0.0, 4, 3, {"quality": 4})
+	var foe := _unit(2, "Def", 2, 6.0, 2, 3, {"quality": 4})
+	for u: GameUnit in [att, foe]:
+		SoloHarness.record_spell_mod(_main, u, "Lance Drill", {"grants_rule": "Thrust", "beneficiary": "", "scope": "melee", "duration": "round"})
+	var text := await _fight(att, foe)
+	assert_str(_between(text, "Att charges Def", "Att strikes with Blade")).override_failure_message(
+		"a granted Thrust hits one better on the charge:\n%s" % text).contains("hits (3+)")
+	assert_str(_between(text, "Att strikes with Blade", "Def strikes with Blade")).contains("Def saves on 5+ (Def 4+, AP 1)")
+	assert_str(_between(text, "Def takes", "Melee result")).contains("(4+)\nDef strikes with Blade")
+
+
 func test_r22_versatile_picks_on_its_own_charge_and_never_on_the_strike_back() -> void:
 	var att := _unit(1, "Att", 2, 0.0, 2, 3)
 	var foe := _unit(2, "Def", 2, 6.0, 2, 3, {"rules": ["Versatile Expert"]})
