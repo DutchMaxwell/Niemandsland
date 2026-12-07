@@ -487,6 +487,7 @@ static func run_effect_hits(main, victim: GameUnit, opts := {}) -> int:
 		if step == "done":
 			if bool(r.get("spent_regen_grant", false)):
 				main._solo_mark_regen_grant_used(victim)
+				main._solo_mirror_spell_state()
 			wounds_landed = int(r.get("wounds_landed", 0))
 			if int(r.get("handle", 0)) != 0:
 				core.release(int(r["handle"]))
