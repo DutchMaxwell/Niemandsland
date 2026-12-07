@@ -10,7 +10,6 @@ _apply_rules_automatic_agreed 1
 _apply_turn_token 6
 _autosave_controller 22
 _broadcast_presence 1
-_broadcast_restored_position 1
 _cache_progress_bar 9
 _cache_progress_label 3
 _cache_progress_panel 4
@@ -144,7 +143,6 @@ _run_ai_dangerous 5
 _run_ai_shooting 51
 _run_human_attack 27
 _run_human_cast 15
-_run_human_melee 9
 _run_player_intent 10
 _run_solo_ai_turn 3
 _sandbox_shelf 7
@@ -179,7 +177,6 @@ _solo_announce_spell_effect 2
 _solo_apply_difficulty 6
 _solo_apply_mission_if_chosen 21
 _solo_apply_picked_wound 1
-_solo_apply_reanimation 1
 _solo_apply_regeneration 6
 _solo_apply_strafing 6
 _solo_apply_surprise_attack 4
@@ -203,7 +200,6 @@ _solo_broadcast_ai_slots 1
 _solo_cast_click 2
 _solo_cast_sides 1
 _solo_chain_fear 1
-_solo_charge_impact 8
 _solo_choice_local 2
 _solo_clear_announce 5
 _solo_combined_alive 5
@@ -211,7 +207,6 @@ _solo_conditional_ap_parts 17
 _solo_confirm_cast_first 3
 _solo_confirm_rule_unit 2
 _solo_confirm_strike_back 6
-_solo_consolidate_melee 2
 _solo_consume_once_mods 12
 _solo_coordinate_click 1
 _solo_coordinate_decline 1
@@ -239,7 +234,7 @@ _solo_deploy_ui_label 1
 _solo_deploy_ui_panel 6
 _solo_deploy_ui_show 10
 _solo_dev 5
-_solo_dice_trace_enabled 5
+_solo_dice_trace_enabled 1
 _solo_difficulty_grades 4
 _solo_dream_overlay 3
 _solo_drop_carried 6
@@ -281,7 +276,6 @@ _solo_live_announce_human 3
 _solo_log_ambush_variant_lines 1
 _solo_log_dangerous_test 1
 _solo_log_grade 1
-_solo_log_melee_result 2
 _solo_log_shaken_lenders 1
 _solo_log_unmodeled_rules 8
 _solo_log_vanguard_notes 1
@@ -290,17 +284,15 @@ _solo_los_blockers 2
 _solo_los_label 5
 _solo_los_line 4
 _solo_majority_in_cover 5
-_solo_melee_loser 1
 _solo_melee_parry_dice 3
-_solo_melee_scores 4
-_solo_melee_strike_phase 42
+_solo_melee_scores 3
 _solo_mirror_spell_state 4
 _solo_mission_has_roles 3
 _solo_mission_id 39
 _solo_mission_reserve_rolls 2
 _solo_mobile_marker_round_start 3
 _solo_modeled_rules_for 2
-_solo_model_pick 48
+_solo_model_pick 44
 _solo_mods_of_chain 5
 _solo_morale_test 34
 _solo_most_models_note 2
@@ -322,13 +314,9 @@ _solo_pump 5
 _solo_rapid_ambush_round_one 1
 _solo_rapid_round_one_done 3
 _solo_reach_note 2
-_solo_reanimation_anchors 1
-_solo_reanimation_choice_matters 6
-_solo_reanimation_pick_spots 1
 _solo_record_pre_leg 1
-_solo_record_spell_mod 28
+_solo_record_spell_mod 27
 _solo_refresh_spell_stamps 1
-_solo_regen_ignored 2
 _solo_regen_pick 12
 _solo_regen_target 1
 _solo_reinforcement_ai_offers 1
@@ -344,11 +332,9 @@ _solo_reserve_slots 2
 _solo_reserve_table_presence 3
 _solo_resolve_ai_casts 11
 _solo_resolve_one_cast 10
-_solo_resolve_reanimation 9
 _solo_resolve_saves 19
 _solo_resolve_spell_damage 8
 _solo_retaliate_hits 6
-_solo_ring_pick_at 2
 _solo_roles_chosen 1
 _solo_roles_set 11
 _solo_round_start 1
@@ -385,7 +371,6 @@ _solo_split_or_attack 1
 _solo_spot_click 5
 _solo_stamp_unit_shred 1
 _solo_stealth_family_on 4
-_solo_strike_back_block 1
 _solo_striker_has_bane 8
 _solo_takedown_bonus_groups 6
 _solo_takedown_pick 1
@@ -399,7 +384,6 @@ _solo_tray_busy 3
 _solo_tray_roll 6
 _solo_try_ambush_redeploy 6
 _solo_try_coordinate_ai 4
-_solo_try_reanimation 14
 _solo_unit_base_radius_m 2
 _solo_unit_flags 8
 _solo_unit_has_unwieldy 7
@@ -412,7 +396,7 @@ _solo_update_los_line 2
 _solo_validate_target 23
 _solo_vengeance_bonus 2
 _solo_vengeance_on_destroyed 1
-_solo_versatile_latch_read 3
+_solo_versatile_latch_read 1
 _solo_vip_setup 1
 _solo_volley_sighted 7
 _solo_warn_ambush_proximity 4

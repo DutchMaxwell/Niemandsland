@@ -79,12 +79,6 @@ static func both_ai_game(main: Node, opener: int = 1) -> void:
 	await main._solo_run_both_ai_game(opener)
 
 
-## The table's consolidation after a melee of `charger` against `defender`
-## (it waits on the board prompt for a player's unit).
-static func consolidate(main: Node, charger: GameUnit, defender: GameUnit) -> void:
-	await main._solo_consolidate_melee(charger, defender)
-
-
 ## Resolve a human unit's spell through the table's own cast path (it marks the core session).
 static func cast(
 	main: Node, caster: GameUnit, entry: Dictionary, targets: Array, member: GameUnit = null

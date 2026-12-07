@@ -67,13 +67,3 @@ func test_destroyed_fear_charger_loses_and_survivor_does_not_test_morale(timeout
 	assert_str(text).contains("Fear Charger loses the melee")
 	assert_str(text).not_contains("Morale test: Defender")
 	await E2EBoot.settle(get_tree())
-
-
-func test_mutual_wipe_names_no_loser() -> void:
-	var charger := _unit(2, "Charger", 0.0, 0)
-	var defender := _unit(1, "Defender", 1.0, 0)
-	(charger.models[0] as ModelInstance).is_alive = false
-	(defender.models[0] as ModelInstance).is_alive = false
-	assert_object(_main._solo_melee_loser(charger, 3, defender, 1)).is_null()
-	_main._solo_log_melee_result(charger, 3, 3, defender, 1, 1)
-	assert_str(_log_text()).contains("both destroyed — no morale test")

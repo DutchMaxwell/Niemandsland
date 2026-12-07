@@ -58,35 +58,6 @@ func _log_text() -> String:
 	return text
 
 
-## The human charge's activation start snapshots the wounds, then the Dangerous-terrain move costs 2.
-## Two unarmed units carry the verdict through the snapshot alone.
-func _human_charge(epoch: int, move_wounds: int) -> String:
-	AiActRecorder.rules_epoch = epoch
-	var charger := _unit(1, "Charger", 0.0)
-	var defender := _unit(2, "Defender", 1.0)
-	await _main.begin_activation(charger)
-	(charger.models[0] as ModelInstance).wounds_current -= move_wounds
-	_main.seed_tray_rng(7)
-	await _main._run_human_melee(charger, defender)
-	var text := _log_text()
-	await E2EBoot.settle(get_tree())
-	return text
-
-
-func test_human_dangerous_wounds_on_the_charge_move_lose_the_melee_at_epoch_73() -> void:
-	var text: String = await _human_charge(AiActRecorder.EPOCH_73_V36, 2)
-	assert_str(text).contains("Charger took 2")
-	assert_str(text).contains("Defender took 0")
-	assert_str(text).contains("Charger loses the melee")
-
-
-func test_human_dangerous_wounds_on_the_charge_move_are_ignored_at_epoch_72() -> void:
-	var text: String = await _human_charge(AiActRecorder.EPOCH_73_V36 - 1, 2)
-	assert_str(text).contains("a draw — no morale test")
-	assert_str(text).not_contains("Charger loses the melee")
-	assert_str(text).not_contains("took 2")
-
-
 func test_a_second_activation_door_does_not_rebaseline_the_snapshot() -> void:
 	# _run_player_intent opens begin_activation before the move and _run_human_attack opens it again
 	# before the strikes; the second door must keep the activation-start snapshot.

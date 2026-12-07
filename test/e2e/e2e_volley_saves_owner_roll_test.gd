@@ -131,16 +131,6 @@ func _drive_volley(shooter: GameUnit, target: GameUnit) -> void:
 	_flow_done = true
 
 
-func _drive_charge(charger: GameUnit, defender: GameUnit) -> void:
-	await _main._run_human_melee(charger, defender, true)   # auto: no consolidation board prompt
-	_flow_done = true
-
-
-func _drive_melee(striker: GameUnit, defender: GameUnit) -> void:
-	await _main._solo_melee_strike_phase(striker, defender, true, 0)   # 0 = SoloStrike.ALL
-	_flow_done = true
-
-
 func test_a_volley_at_the_other_humans_unit_asks_its_owner_to_roll(timeout := 120000) -> void:
 	var host_unit := _armed(1, "Guards", -10.0, 12)
 	var mine := _armed(2, "Raiders", 0.0, 12)
@@ -153,35 +143,6 @@ func test_a_volley_at_the_other_humans_unit_asks_its_owner_to_roll(timeout := 12
 	assert_str(_log_text()).override_failure_message("the guest rolled the host's saves on its own tray") \
 		.not_contains(" defends: ")
 	assert_str(_log_text()).contains("Host rolled their defense")
-
-
-## Control: the same guest striking the host's unit in MELEE already routes the saves to the owner.
-func test_a_melee_strike_at_the_other_humans_unit_asks_its_owner_to_roll(timeout := 120000) -> void:
-	var host_unit := _armed(1, "Guards", 1.2, 0)
-	var mine := _armed(2, "Raiders", 0.0, 0)
-	_drive_melee(mine, host_unit)
-	var seen: Array = await _serve()
-	assert_bool(_flow_done).is_true()
-	var kinds: Array = seen.map(func(s: Array) -> String: return str(s[0]))
-	assert_bool(kinds.has("defense")).override_failure_message(
-		"melee saves of the host's unit did not go to its owner (requests: %s)" % str(seen)).is_true()
-	assert_str(_log_text()).not_contains(" defends: ")
-	assert_str(_log_text()).contains("rolled their defense saves")
-
-
-## Step 3.6 audit: a human charge's Impact hits at the other human's unit are that unit's saves too.
-func test_an_impact_charge_at_the_other_humans_unit_asks_its_owner_to_roll(timeout := 120000) -> void:
-	var host_unit := _armed(1, "Guards", 1.2, 0)
-	var mine := _armed(2, "Raiders", 0.0, 0)
-	mine.unit_properties["special_rules"] = ["Impact(10)"]
-	_drive_charge(mine, host_unit)
-	var seen: Array = await _serve()
-	assert_bool(_flow_done).is_true()
-	var impact: Array = seen.filter(func(s: Array) -> bool:
-		return str(s[0]) == "defense" and str(s[1]).contains("Impact"))
-	assert_int(impact.size()).override_failure_message(
-		"the Impact saves of the host's unit never went to its owner (requests: %s)" % str(seen)).is_equal(1)
-	assert_str(_log_text()).not_contains("Host defends: ")
 
 
 ## The save prompt waits for a click no headless run makes: a repeating timer answers every

@@ -2,10 +2,9 @@ extends GdUnitTestSuite
 ## P4.D-47b - the golden witness of Fear and a joined hero in melee, on the OLD table path.
 ##
 ## Companion of golden_witness_test.gd (same boot, same kill switch): it replays family `melee_fear_hero`
-## (AI charge through `_run_ai_melee`, the player's charge through `_run_human_melee`, consolidation after both) and
-## compares state + battle-log lines + model positions with test/fixtures/one_core/golden_melee_fear_hero.json.
-## Each fault the witness must notice is planted in a copy of the fixture (a log line, a recorded wound, a model
-## position, a missing hero row), so the grid is shown to fail, not assumed to.
+## (the AI charge cases through the core's door; the player-charge and consolidation cases stay in the fixture as the frozen
+## record of the deleted table runners) and compares with test/fixtures/one_core/golden_melee_fear_hero.json.
+## A fault the witness must notice is planted in a copy of the fixture, so the grid is shown to fail, not assumed to.
 ##
 ## Regenerate the fixture ONLY after an intended, owned table change:
 ##   godot --headless -s res://test/one_core/golden_witness.gd -- --capture --family melee_fear_hero
@@ -74,48 +73,25 @@ func _case(fixture: Dictionary, scenario: String, seed: int) -> Dictionary:
 func test_the_melee_fear_hero_fixture_matches_the_old_table_path() -> void:
 	var want := _fixture()
 	var got: Dictionary = await _capture()
-	var problems := Harness.compare(want, got)
+	var problems := Harness.compare(want, got, true)   # the player-charge and consolidation cases are frozen: their table runners are gone
 	assert_array(problems).override_failure_message("melee Fear/hero witness differs (%s):\n%s" % [
 		Harness.describe_provenance(want, got), "\n".join(problems)]).is_empty()
 
 
-## One capture, four planted faults: each changes exactly one recorded fact in a copy of the fixture, and the compare
-## must name exactly that fact.
+## One capture, one planted fault: it changes exactly one recorded fact in a copy of the fixture, and the compare must
+## name exactly that fact. (The log-line, position and missing-row plants sat on table-runner cases; those are frozen.)
 func test_planted_faults_in_the_fixture_are_each_reported() -> void:
 	var want := _fixture()
 	var got: Dictionary = await _capture()
-	assert_array(Harness.compare(want, got)).override_failure_message(
+	assert_array(Harness.compare(want, got, true)).override_failure_message(
 		"a fresh capture must match the fixture before a fault is planted").is_empty()
-	# 1. a battle-log line of a case a table runner still resolves (an AI charge case is the door's: its wording is free, D-PAR1)
-	var a := want.duplicate(true)
-	var strict := (got["cases"] as Array).find_custom(func(c: Dictionary) -> bool: return not bool(c.get("door", false)))
-	assert_int(strict).override_failure_message("no case of a table runner left").is_greater_equal(0)
-	var at := _case(a, str(got["cases"][strict]["scenario"]), int(got["cases"][strict]["seed"]))
-	at["lines"][0] = "%s (planted)" % str(at["lines"][0])
-	var pa := Harness.compare(a, got)
-	assert_int(pa.size()).override_failure_message("a changed log line went unnoticed: %s" % str(pa)).is_equal(1)
-	assert_str("\n".join(pa)).contains("planted")
-	# 2. one recorded wound of the first hero case's hero (the unit total moves, the slot row moves with it)
+	# one recorded wound of the first hero case's hero (the unit total moves, the slot row moves with it)
 	var b := want.duplicate(true)
 	var hero_case := _case(b, "hero_charger", 17)
 	hero_case["final"][2]["wounds"] = int(hero_case["final"][2]["wounds"]) - 1
-	var pb := Harness.compare(b, got)
+	var pb := Harness.compare(b, got, true)
 	assert_int(pb.size()).override_failure_message("a changed hero wound went unnoticed: %s" % str(pb)).is_equal(1)
 	assert_str("\n".join(pb)).contains("hero_charger:17")
-	# 3. a model position after consolidation (state the older fixtures never recorded)
-	var c := want.duplicate(true)
-	var moved := _case(c, "consolidation_win", 0)
-	moved["extra"]["pos"][0][1][0][0] = "0.00"
-	var pc := Harness.compare(c, got)
-	assert_int(pc.size()).override_failure_message("a changed model position went unnoticed: %s" % str(pc)).is_equal(1)
-	assert_str("\n".join(pc)).contains("consolidation_win:0")
-	# 4. a hero row that is not in the recording
-	var d := want.duplicate(true)
-	var no_hero := _case(d, "hero_human", 0)
-	(no_hero["final"] as Array).pop_back()
-	var pd := Harness.compare(d, got)
-	assert_int(pd.size()).override_failure_message("a missing hero row went unnoticed: %s" % str(pd)).is_greater_equal(1)
-	assert_str("\n".join(pd)).contains("hero_human:0")
 
 
 ## The fixture must show what its scenario names. A witness whose Fear never changes a result, or whose hero never

@@ -252,46 +252,6 @@ func test_a_take_back_unstamps_the_other_table_too(timeout := 120000) -> void:
 
 # === 2. Ravage / Regenerative Strength: once per round, on either table =============================
 
-func test_the_ravage_stamp_rides_the_wire_and_holds_on_the_other_table(timeout := 120000) -> void:
-	var u := _striker("Ravage(2)", "alien_hives")
-	var foe := _foe_of(u)
-	await _main._solo_melee_strike_phase(u, foe, false, 0)
-	assert_int(_log_text().count("Ravage(2): Maulers rolls")).override_failure_message("fixture check: Ravage rolled once").is_equal(1)
-	assert_array(_values("ravage_round")) \
-		.override_failure_message("the once-per-round stamp never reached the wire (frames: %s)" % str(_frames())) \
-		.is_equal([1])
-	assert_str(_first_unit("ravage_round")).is_equal(u.unit_id)
-
-	# The same unit is attacked on the other table later in the round: its strike-back reads its own copy there.
-	var frames := _take_frames()
-	u.unit_properties.erase("ravage_round")
-	_replay(frames)
-	await _main._solo_melee_strike_phase(u, foe, false, 0)
-	assert_int(_log_text().count("Ravage(2): Maulers rolls")) \
-		.override_failure_message("the other table rolled the once-per-round Ravage a second time:\n%s" % _log_text()) \
-		.is_equal(1)
-	await E2EBoot.settle(get_tree())
-
-
-func test_the_regenerative_strength_stamp_rides_the_wire_and_holds_on_the_other_table(timeout := 120000) -> void:
-	var u := _striker("Regenerative Strength", "alien_hives", 3)
-	var foe := _foe_of(u)
-	await _main._solo_melee_strike_phase(u, foe, false, 0)
-	assert_int(_log_text().count("Regenerative Strength: Maulers rolls 3 dice")).override_failure_message("fixture check: the dice rolled once").is_equal(1)
-	assert_array(_values("regenerative_strength_round")) \
-		.override_failure_message("the once-per-round stamp never reached the wire (frames: %s)" % str(_frames())) \
-		.is_equal([1])
-
-	var frames := _take_frames()
-	u.unit_properties.erase("regenerative_strength_round")
-	_replay(frames)
-	await _main._solo_melee_strike_phase(u, foe, false, 0)
-	assert_int(_log_text().count("Regenerative Strength: Maulers rolls 3 dice")) \
-		.override_failure_message("the other table rolled the once-per-round token dice a second time:\n%s" % _log_text()) \
-		.is_equal(1)
-	await E2EBoot.settle(get_tree())
-
-
 # === 3. Reckless Piercing: the round stamps on the bearer chain ======================================
 
 func _reckless_bearer() -> GameUnit:
