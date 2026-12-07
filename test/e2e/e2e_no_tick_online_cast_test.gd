@@ -31,9 +31,11 @@ func before_test() -> void:
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC   # the room agreed (3.0)
 	_real_net = _main.network_manager
+	CoreActivation._cast_env = 0   # one-core-cast DOOR: pinned to table cast until DROP
 
 
 func after_test() -> void:
+	CoreActivation._cast_env = -1
 	AiActRecorder.rules_epoch = _epoch0   # statics leak across gdUnit tests: restore
 	_end_session()
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)

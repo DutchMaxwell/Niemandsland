@@ -249,3 +249,40 @@ use crate::rules::Registries;
         );
         assert!(shot.log.iter().all(|l| !l.contains("Crossing Attack")));
     }
+
+    /// D-PAR1: the Crossing Attack's wounds are the target owner's to place (`wound_alloc:a:b:crossing`). "b" is two Tough(3)
+    /// models with mixed kits on the lane; both crossing dice wound (6, 6, no save). Offered with an answer, the named slots take
+    /// one wound each; not offered, the automatic order piles both on one model. RED: land by `land_wounds_with` alone -> the
+    /// answer changes nothing.
+    #[test]
+    fn crossing_attack_lands_on_the_target_owners_picks() {
+        use crate::state::Kit;
+        let (mut st, mut statics) = crossing_line();
+        st.positions[1] = vec![[5.0 * IN2M, 0.0, 0.0], [5.0 * IN2M, 0.0, 2.5 * IN2M]];
+        st.wounds[1] = vec![3, 3];
+        st.alive[1] = 2;
+        Rc::make_mut(&mut st.radii)[1] = vec![IN2M; 2];
+        let kit = |w: u16| Kit { weapons: vec![w], equipment: 0, wounds_max: 3 };
+        st.kits = vec![Rc::new(Vec::new()), Rc::new(vec![kit(1), kit(2)])];
+        statics[1].model_count = 2;
+        statics[1].wounds_max = vec![3, 3];
+        (statics[1].ctx.tough, statics[1].ctx.models) = (3, 2);
+        let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, tray_exact: true, ..Seams::default() };
+        let run = |answer: Option<Vec<usize>>| {
+            let mut tray = Tray::supplied(vec![vec![6, 6], vec![6; 8], vec![6; 8]]);
+            if answer.is_some() {
+                tray.offer_wound_alloc("wound_alloc:a:b:crossing".into(), answer);
+            }
+            let (next, shot) = resolve_stochastic_tray_on_board(&statics, &st, &advance_to(12.0),
+                &crate::terrain::Terrain::default(), seams, &mut crate::rng::GodotRng::new(0), &mut tray).unwrap();
+            assert!(shot.log.iter().any(|l| l.contains("Crossing Attack") && l.contains("2 of 2 dice wound")), "{:?}", shot.log);
+            let reached = tray.feed().map(|f| f.wound_choices.iter().any(|c| c.reached.is_some())).unwrap_or(false);
+            (next.wounds[1].clone(), reached)
+        };
+        let (auto, _) = run(None);
+        assert_eq!(auto.iter().sum::<i64>(), 4, "fixture: two wounds land: {auto:?}");
+        assert_ne!(auto, vec![2, 2], "fixture: the automatic order piles them on one model");
+        let (picked, reached) = run(Some(vec![0, 1]));
+        assert!(reached, "the crossing landing reaches the offered choice");
+        assert_eq!(picked, vec![2, 2], "the owner's answer spreads the two wounds");
+    }
