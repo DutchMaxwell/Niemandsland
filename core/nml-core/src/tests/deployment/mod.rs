@@ -61,6 +61,7 @@
     mod skirmish_a_setup;
     mod deploy_judge;
     mod gate_break;
+    mod mission_reserve;
 
     /// The 6x4 ft board's own rectangle, world metres — the table a circle
     /// zone clamps its bounding square against (the driver's own read,
@@ -128,3 +129,4 @@
         assert_eq!(bounds(&g1), (-36, 36, -24, -12));
         assert_eq!(bounds(&g2), (-36, 36, 12, 24));
     }
+mod ghost_legal;

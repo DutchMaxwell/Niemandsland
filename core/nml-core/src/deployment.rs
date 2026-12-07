@@ -243,12 +243,22 @@ pub fn placement_order(specs: &[UnitSpec], rng: &mut GodotRng) -> Vec<usize> {
 /// non-transport units up to its cargo limit: one `randi_range(0, len-1)` draw
 /// per pop from a duplicated candidate pool until drained — the final pop (one
 /// candidate left) draws NOTHING (the engine's `randi_range(0,0)` fast path).
-/// The capacity gate is a unit-count stand-in for the engine's space-count
-/// can_embark (opr_army_manager.gd:2930: `unit_embark_spaces` vs
-/// `cap − transport_used_spaces`, plus untransportable/pre-embarked failures
-/// not mirrored) — exact for the transport-free corpus lists. Returns
+/// The capacity gate here counts UNITS (every pick needs one space): the
+/// stand-in the transport-free corpus lists were pinned with. The table asks
+/// `transport_fill_spaces` with each unit's real spaces. Returns
 /// (transport, cargo) index pairs.
 pub fn transport_fill(capacities: &[i64], rng: &mut GodotRng) -> Vec<(usize, usize)> {
+    transport_fill_spaces(capacities, &vec![1; capacities.len()], rng)
+}
+
+/// `transport_fill` with the engine's space count (`can_embark`,
+/// opr_army_manager.gd: `unit_embark_spaces` vs `cap - transport_used_spaces`):
+/// `needs[i]` = the spaces unit `i` takes (its models, joined heroes included;
+/// negative = untransportable). Every pool unit is drawn once per transport, as
+/// before, and loads only when its spaces fit what is left, so a squad too big
+/// for the hold never blocks a smaller unit drawn after it. The draw sequence
+/// is `transport_fill`'s, draw for draw. Returns (transport, cargo) pairs.
+pub fn transport_fill_spaces(capacities: &[i64], needs: &[i64], rng: &mut GodotRng) -> Vec<(usize, usize)> {
     let mut fills: Vec<(usize, usize)> = Vec::new();
     let mut pool: Vec<usize> = (0..capacities.len()).filter(|&i| capacities[i] <= 0).collect();
     for (tr, &cap) in capacities.iter().enumerate() {
@@ -256,11 +266,12 @@ pub fn transport_fill(capacities: &[i64], rng: &mut GodotRng) -> Vec<(usize, usi
             continue;
         }
         let mut tries = pool.clone();
-        let mut loaded = 0usize;
+        let mut used = 0i64;
         while !tries.is_empty() {
             let pick = tries.remove(rng.randi_range(0, tries.len() as i64 - 1) as usize);
-            if loaded < cap as usize {
-                loaded += 1;
+            let need = needs.get(pick).copied().unwrap_or(1);
+            if need >= 0 && used + need <= cap {
+                used += need;
                 let at = pool.iter().position(|&p| p == pick).expect("pick in pool");
                 pool.remove(at);
                 fills.push((tr, pick));
@@ -3646,6 +3657,26 @@ impl ArrivalZone {
     }
 }
 
+/// `PlacementGhost.validate`: a hand-placed formation is legal when every base `(x, z, r)` stands fully within `zone`,
+/// its centre lies on `bounds` (Godot's half-open `Rect2.has_point`) and it overlaps no `blockers` base. A regiment
+/// tray rides in as one base of the tray's radius, so its legality is the tray's, as on the table. A `Rect` zone places
+/// no zone restriction (only bounds and blockers), like the ghost's unknown zone kind.
+pub fn ghost_legal(zone: &ArrivalZone, bases: &[(f64, f64, f64)], blockers: &[Occupied], bounds: &Rect) -> bool {
+    let end = bounds.end();
+    bases.iter().all(|&(x, z, r)| {
+        let (px, pz) = (x as f32, z as f32);
+        zone.admits((x, z), r, &[], r)
+            && px >= bounds.pos.0 as f32
+            && px < end.0 as f32
+            && pz >= bounds.pos.1 as f32
+            && pz < end.1 as f32
+            && blockers.iter().all(|b| {
+                let (dx, dz) = (px - b.pos.0 as f32, pz - b.pos.1 as f32);
+                (dx * dx + dz * dz).sqrt() >= (r + b.radius) as f32
+            })
+    })
+}
+
 /// `PlacementGhost.circle_zone`'s test (placement_ghost.gd:31) as the spot
 /// search asks it (SPAWN_DESIGN_2026-09-08 §3.5): a base of radius `r`
 /// centred at `p` stands fully inside the circle when the point of the base
@@ -3888,6 +3919,24 @@ pub fn recycle_destroyed(st: &mut crate::state::State, side: i64, round_no: i64)
         out.push(i);
     }
     out
+}
+
+/// D8a mission reserves (Attack & Defend): a held unit arrives this round when the round has reached
+/// `from_round` and its die (`faces`, one per held unit in held order) shows `arrive_on` or more.
+pub fn mission_arrivals(faces: &[i64], round_no: i64, from_round: i64, arrive_on: i64) -> Vec<bool> {
+    faces.iter().map(|&d| round_no >= from_round && d >= arrive_on).collect()
+}
+
+/// D11a (Last Stand, R8a): at a round start (from `from_round` on, recycle missions only) a side with
+/// held mission reserves and no unit standing on the table loses those reserves.
+pub fn mission_reserves_lost(recycle: bool, round_no: i64, from_round: i64, on_table: usize, held: usize) -> bool {
+    recycle && round_no >= from_round && on_table == 0 && held > 0
+}
+
+/// D11a: a covered side's unit destroyed for the FIRST time returns to reserve as one full-strength copy;
+/// a copy (`recycled`), a unit still held in reserve and a unit whose copy exists already do not.
+pub fn mission_recycle_due(recycle: bool, covered: bool, recycled: bool, held: bool, copy_made: bool) -> bool {
+    recycle && covered && !recycled && !held && !copy_made
 }
 
 /// Puts a parked unit back on the table at `spot`, in the round `round_no`.

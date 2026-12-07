@@ -215,11 +215,6 @@ static func for_grade(name: String, p_base_seed: int = 0) -> SoloDifficulty:
 	return d
 
 
-## The available grade names — exactly one: NACHTMAHR (weaker personas return as presets later).
-static func grade_names() -> Array:
-	return ["nachtmahr"]
-
-
 ## Ship path (one-core-move MV-7/MV-12): which PRESET the player-facing grade Albtraum runs on.
 ## The core is mandatory at runtime, so Albtraum always runs on the core search (`planner_v0`:
 ## packed ONNX brain when present, else the core's hand leaf), never the decision tree.

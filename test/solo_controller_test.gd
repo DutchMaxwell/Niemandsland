@@ -141,24 +141,6 @@ func test_targeting_prefers_a_not_yet_activated_human_over_a_nearer_activated_on
 	assert_bool(solo.last_target_passed_activated).is_false()
 
 
-func test_run_ai_turn_activates_every_eligible_ai_unit() -> void:
-	var human := _unit(1, [Vector3(0, 0, 0)])
-	var ai1 := _unit(2, [Vector3(0.4, 0, 0)])
-	var ai2 := _unit(2, [Vector3(0, 0, 0.4)])
-	ai2.unit_id = "ai2"
-	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
-	army.game_units = {human.unit_id: human, ai1.unit_id: ai1, ai2.unit_id: ai2}
-	army.current_round = 1
-
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	solo.setup(army, null, null, 1, 2)
-
-	assert_int(solo.run_ai_turn()).is_equal(2)
-	assert_bool(ai1.is_activated).is_true()
-	assert_bool(ai2.is_activated).is_true()
-
-
 func test_ambush_reserve_arrives_round_two_and_empties() -> void:
 	var enemy := _unit(1, [Vector3(0, 0, 0)])           # human unit at the table centre
 	var ambusher := _unit(2, [Vector3(3, 0, 3)])        # held in reserve (staging position)
@@ -174,9 +156,9 @@ func test_ambush_reserve_arrives_round_two_and_empties() -> void:
 
 	# 4ft table; the enemy sits at the origin — the ambusher must land MORE THAN 9" (0.2286 m) away.
 	var zone := Rect2(Vector2(-0.61, -0.61), Vector2(1.22, 1.22))
-	var res: Dictionary = solo.arrive_ambush_reserve(zone, [Vector2(0, 0)])
+	var arrived: GameUnit = solo.arrive_one_ambush_unit(zone, [Vector2(0, 0)], [], 2)
 
-	assert_int(int(res["arrived"])).is_equal(1)
+	assert_object(arrived).is_same(ambusher)
 	assert_int(solo.ambush_reserve.size()).is_equal(0)   # reserve emptied
 	var c := solo.unit_centre(ambusher)
 	assert_float(Vector2(c.x, c.z).length()).is_greater(0.2286)   # >9" from the enemy
@@ -196,8 +178,8 @@ func test_repel_ambushers_pushes_the_arrival_ring_to_12_inches() -> void:
 	solo.ambush_reserve = [ambusher]
 	solo._deploy_objectives = [Vector2(0.4, 0.4)]
 	var zone := Rect2(Vector2(-0.61, -0.61), Vector2(1.22, 1.22))
-	var res: Dictionary = solo.arrive_ambush_reserve(zone, [{"pos": Vector2(0, 0), "min_dist_m": 12.0 * 0.0254}])
-	assert_int(int(res["arrived"])).is_equal(1)
+	var arrived: GameUnit = solo.arrive_one_ambush_unit(zone, [{"pos": Vector2(0, 0), "min_dist_m": 12.0 * 0.0254}], [], 2)
+	assert_object(arrived).is_same(ambusher)
 	var c := solo.unit_centre(ambusher)
 	assert_float(Vector2(c.x, c.z).length()).is_greater(0.3048)   # >12", not merely >9"
 
@@ -206,8 +188,8 @@ func test_ambush_arrival_is_noop_with_empty_reserve() -> void:
 	var solo: SoloController = auto_free(SoloController.new())
 	add_child(solo)
 	solo.setup(auto_free(OPRArmyManager.new()), null, null, 1, 2)
-	var res: Dictionary = solo.arrive_ambush_reserve(Rect2(0, 0, 1, 1), [])
-	assert_int(int(res["arrived"])).is_equal(0)
+	var arrived: GameUnit = solo.arrive_one_ambush_unit(Rect2(0, 0, 1, 1), [], [], 2)
+	assert_object(arrived).is_null()
 
 
 ## NML-1087 (maintainer game 27.08.): a joined hero whose HOST has been wiped IS the unit ("fights on
@@ -1004,18 +986,6 @@ func test_should_snap_move_only_below_one_inch_and_only_when_allowed() -> void:
 
 # === Human Ambush reserves (field-test finding 5: the game must ASK) ===
 
-func test_should_prompt_human_ambush_only_from_round_two_with_reserves() -> void:
-	var S := SoloController
-	assert_bool(S.should_prompt_human_ambush(1, 2)).is_false()   # no ambush arrival in round 1 (p.13)
-	assert_bool(S.should_prompt_human_ambush(2, 0)).is_false()   # round 2 but nothing held
-	assert_bool(S.should_prompt_human_ambush(2, 1)).is_true()    # round 2 with a reserve → ASK
-	assert_bool(S.should_prompt_human_ambush(4, 3)).is_true()    # any later round too
-	# Rapid Ambush ("including the first"): a round-1 prompt is owed as soon as ONE carrier waits —
-	# but only for the carrier, and never with an empty reserve.
-	assert_bool(S.should_prompt_human_ambush(1, 2, 1)).is_true()
-	assert_bool(S.should_prompt_human_ambush(1, 0, 1)).is_false()
-
-
 func test_set_aside_human_ambush_marks_only_the_humans_ambush_units() -> void:
 	var ambusher := _unit(1, [Vector3(0.3, 0, 0.3)])
 	ambusher.unit_id = "amb1"
@@ -1076,15 +1046,6 @@ func test_apply_wounds_removes_outermost_first_and_returns_leftover() -> void:
 
 
 # === AI-action pacing machine (goal 003 game-feel — pure) ===
-
-func test_pace_phases_run_in_order_and_end() -> void:
-	var S := SoloController
-	assert_int(S.pace_next(S.Pace.ANNOUNCE)).is_equal(S.Pace.EXECUTE)
-	assert_int(S.pace_next(S.Pace.EXECUTE)).is_equal(S.Pace.RESOLVE)
-	assert_int(S.pace_next(S.Pace.RESOLVE)).is_equal(S.Pace.OUTCOME)
-	assert_int(S.pace_next(S.Pace.OUTCOME)).is_equal(S.Pace.DONE)
-	assert_int(S.pace_next(S.Pace.DONE)).is_equal(S.Pace.DONE)
-
 
 func test_pace_holds_are_readable_and_fast_forward_shrinks_them() -> void:
 	var S := SoloController
@@ -1613,8 +1574,6 @@ func test_hold_and_shoot_overlay_names_relentless_or_indirect() -> void:
 	# Out of range → no overlay; melee Indirect (range 0) never counts.
 	assert_str(SoloController.hold_and_shoot_rule([_weapon(24, ["Indirect"])], false)).is_equal("")
 	assert_str(SoloController.hold_and_shoot_rule([_weapon(0, ["Indirect"])], true)).is_equal("")
-	# The boolean wrapper keeps the pre-wave-5 contract.
-	assert_bool(SoloController._forces_hold_and_shoot([_weapon(24, ["Indirect"])], true)).is_true()
 
 
 func test_has_indirect_ranged_ignores_melee_weapons() -> void:
@@ -1899,20 +1858,6 @@ func test_torn_unit_regroups_at_activation_start() -> void:
 			regrouped = true
 	assert_bool(regrouped).is_true()
 	assert_bool(solo.unit_coherent_now(ai)).is_true()
-
-
-## No Retreat's self-wound dice count: the wounds it would take to FULLY destroy the unit — every
-## alive model's remaining wounds summed (a wounded Tough model counts its remainder, dead models 0),
-## attached heroes included (they are part of the unit).
-func test_wounds_to_destroy_sums_remaining_wounds() -> void:
-	var u := _unit(2, [Vector3.ZERO, Vector3(0.05, 0, 0), Vector3(0.10, 0, 0)])
-	u.models[0].wounds_max = 3
-	u.models[0].wounds_current = 2   # a wounded Tough(3): 2 left
-	u.models[1].wounds_current = 1   # plain model
-	u.models[2].is_alive = false
-	u.models[2].wounds_current = 0   # dead: contributes nothing
-	assert_int(SoloController.wounds_to_destroy(u)).is_equal(3)
-	assert_int(SoloController.wounds_to_destroy(null)).is_equal(0)
 
 
 ## Shrouding family (quick-win wave): the registry-aware reach seams. Ranged Shrouding trims a
@@ -2202,8 +2147,7 @@ func _cap_to_contact_scene(epoch: int) -> Dictionary:
 	var from := Vector3(0.0, 0, 0)
 	var to := Vector3(7.76 * 0.0254, 0, 0)
 	var out := {"gap": gap,
-		"capped": solo._charge_capped_by_difficult(charger, from, to, gap),
-		"illegal": solo.charge_candidate_illegal(charger, target, gap, from, to)}
+		"capped": solo._charge_capped_by_difficult(charger, from, to, gap)}
 	AiActRecorder.rules_epoch = epoch0
 	return out
 
@@ -2212,7 +2156,6 @@ func test_the_cap_gate_probes_to_the_contact_point_at_epoch_73() -> void:
 	var r := _cap_to_contact_scene(AiActRecorder.EPOCH_73_V36)
 	assert_float(float(r["gap"])).is_greater(6.0)   # over the 6" cap, so the gate is live
 	assert_bool(bool(r["capped"])).is_false()
-	assert_bool(bool(r["illegal"])).is_false()
 
 
 ## Below 73 the probe still runs to the target's centre (byte-identical).
@@ -2220,7 +2163,6 @@ func test_the_cap_gate_still_probes_to_the_centre_below_epoch_73() -> void:
 	var r := _cap_to_contact_scene(AiActRecorder.EPOCH_73_V36 - 1)
 	assert_float(float(r["gap"])).is_greater(6.0)
 	assert_bool(bool(r["capped"])).is_true()
-	assert_bool(bool(r["illegal"])).is_true()
 
 
 ## NML-002 Strafing: purer Move-Through-Test — Trail-Bein über einer Basis zählt, vorbei nicht.
@@ -3520,14 +3462,14 @@ func test_bearer_scaled_attacks_gates_the_ai_volley() -> void:
 		{"name": "Fusion Gun", "attacks": 2, "count": 1, "specialRules": []},
 	], [])
 	u.models[0].is_alive = false   # the fusion bearer dies (limited items fill from model 0)
-	assert_int(SoloController.bearer_scaled_attacks(u,
-		{"name": "Fusion Gun", "attacks": 2, "count": 1}, 2, 3)).is_equal(0)
-	assert_int(SoloController.bearer_scaled_attacks(u,
-		{"name": "Rifle", "attacks": 3, "count": 3}, 2, 3)) \
+	assert_int(int(SoloController.scaled_attacks_report(u,
+		{"name": "Fusion Gun", "attacks": 2, "count": 1}, 2, 3)["attacks"])).is_equal(0)
+	assert_int(int(SoloController.scaled_attacks_report(u,
+		{"name": "Rifle", "attacks": 3, "count": 3}, 2, 3)["attacks"])) \
 		.is_equal(SoloController.effective_attacks(3, 2, 3))
 	var bare := _unit(1, [Vector3.ZERO, Vector3(0.1, 0, 0)])
-	assert_int(SoloController.bearer_scaled_attacks(bare,
-		{"name": "Gun", "attacks": 4, "count": 1}, 1, 2)) \
+	assert_int(int(SoloController.scaled_attacks_report(bare,
+		{"name": "Gun", "attacks": 4, "count": 1}, 1, 2)["attacks"])) \
 		.is_equal(SoloController.effective_attacks(4, 1, 2))
 
 
@@ -3849,25 +3791,6 @@ func test_auto_saves_after_intent_latches_on() -> void:
 	assert_bool(SoloController.auto_saves_after_intent(false, true)).is_true()
 	assert_bool(SoloController.auto_saves_after_intent(true, false)).is_true()
 	assert_bool(SoloController.auto_saves_after_intent(true, true)).is_true()
-
-
-## D100: the hand-leaf preset arms arm 3 only without a brain; env NML_EVAL_VARIANT is the net-enabled A/B's per-run switch.
-func test_eval_variant_follows_the_preset_and_the_env_override() -> void:
-	BattleSim._core_env = 0   # P4.D-66: pinned to the GDScript AI; with the core up the shipped brain and the Rust search decide
-	var solo: SoloController = auto_free(SoloController.new())
-	OS.set_environment("NML_EVAL_VARIANT", "")
-	# aifix_all (A/B NOT_WORSE 07.10., see SoloDifficulty.aifix): the hand presets now carry the bundle, and its
-	# eval_variant 4 composes variant 3 (VP term kept) with the held-marker rule -> the preset's 3 reads as 4.
-	assert_int(solo._eval_variant_for(SoloDifficulty.for_grade("planner_v0"))).is_equal(4)   # no brain in a unit test
-	var no_aifix := SoloDifficulty.for_grade("planner_v0")
-	no_aifix.aifix = false
-	assert_int(solo._eval_variant_for(no_aifix)).is_equal(3)   # the pre-aifix mapping, still intact without the bundle
-	assert_int(solo._eval_variant_for(SoloDifficulty.for_grade("nachtmahr"))).is_equal(0)
-	OS.set_environment("NML_EVAL_VARIANT", "0")
-	assert_int(solo._eval_variant_for(SoloDifficulty.for_grade("planner_v0"))).is_equal(0)
-	OS.set_environment("NML_EVAL_VARIANT", "3")
-	assert_int(solo._eval_variant_for(SoloDifficulty.for_grade("nachtmahr"))).is_equal(3)
-	OS.set_environment("NML_EVAL_VARIANT", "")
 
 
 ## PLANNER-CHAIN: the AI planner's coherency cap reads the unit's book chain (CoherencyChecker.book_chain_in), not a fixed

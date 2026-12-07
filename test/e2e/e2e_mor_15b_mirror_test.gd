@@ -102,7 +102,6 @@ func test_the_mirror_never_lags_the_live_fold_at_72_and_73(timeout := 180000) ->
 	assert_int(SoloController.caster_casting_net(caster)["target"]).is_equal(5)
 	assert_int(_solo.caster_cast_target(caster)) \
 		.override_failure_message("the Shaken conduit lowered the target").is_equal(5)
-	assert_int(SoloController.planned_cast_target(caster, 0)).is_equal(5)
 	AiActRecorder.rules_epoch = 72
-	assert_int(SoloController.planned_cast_target(caster, 0)) \
+	assert_int(_solo.caster_cast_target(caster, true)) \
 		.override_failure_message("below 73 the planner must stay blind").is_equal(4)

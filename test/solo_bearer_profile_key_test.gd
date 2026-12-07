@@ -30,7 +30,7 @@ func _ogres(per_model: Array) -> GameUnit:
 func _swing(gu: GameUnit) -> int:
 	var total := 0
 	for p in Profiles.melee_profiles([_a2, _a1]):
-		total += SoloController.bearer_scaled_attacks(gu, p, gu.models.size(), gu.models.size())
+		total += int(SoloController.scaled_attacks_report(gu, p, gu.models.size(), gu.models.size())["attacks"])
 	return total
 
 

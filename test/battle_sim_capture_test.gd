@@ -178,7 +178,7 @@ func test_state_from_plain_round_trips_the_dynamic_layer() -> void:
 	var objs := [Vector3(5.0 * IN2M, 0, 0)]
 	var state := BattleSim.capture(army, func() -> Array: return objs,
 		func(_i: int) -> int: return 1, 2, 4)
-	var back := BattleSim.state_from_plain(BattleSim.state_to_plain(state, false), army)
+	var back := CoreResolve.state_from_plain(BattleSim.state_to_plain(state, false), army)
 	assert_int(int(back["round"])).is_equal(int(state["round"]))
 	assert_int(int(back["rounds_total"])).is_equal(int(state["rounds_total"]))
 	assert_str(str(back["scoring"])).is_equal(str(state["scoring"]))
@@ -202,7 +202,7 @@ func test_state_from_plain_is_a_copy() -> void:
 	var grunts := _unit(2, [Vector3.ZERO], "Grunts")
 	var army := _army([grunts])
 	var state := BattleSim.capture(army, func() -> Array: return [], Callable(), 1, 4)
-	var back := BattleSim.state_from_plain(BattleSim.state_to_plain(state, false), army)
+	var back := CoreResolve.state_from_plain(BattleSim.state_to_plain(state, false), army)
 	(back["units"]["Grunts"] as Dictionary)["alive"] = 99
 	(back["units"]["Grunts"] as Dictionary)["positions"][0] = Vector3(9, 9, 9)
 	assert_int(int((state["units"]["Grunts"] as Dictionary)["alive"])).is_equal(1)

@@ -132,36 +132,9 @@ func test_a_hounds_line_with_a_far_trailing_route_charges_on_its_own_budget() ->
 	var report := solo._act(sc[1])
 	assert_int(int(report.get("action", -1))).is_equal(AiDecision.Action.CHARGE)
 	assert_dict(solo.core_move_holds).is_empty()
-	var snap_in := solo.snap_charge_per_model(sc[1], sc[2])
+	var snap_in := solo.snap_charge(sc[1], sc[2])
 	assert_float(snap_in).is_greater(0.0)
 	assert_float(solo.nearest_melee_gap_in(sc[1], sc[2])).is_less_equal(EPS)
 	var longest := _longest_walk_in(solo)
 	assert_float(longest).is_less_equal(12.0 + EPS)
 	assert_float(longest + snap_in).is_greater(12.0 + EPS)   # trailing model could not have taken the snap and stayed in band
-
-
-func test_the_snap_pick_is_the_closing_models_own_budget() -> void:
-	# Model 1 is nearer but its own trail spent the band; model 0 can afford its 0.8".
-	assert_int(SoloController.charge_snap_pick([0.8, 0.3], [1.5, 11.9], 12.0)).is_equal(0)
-	assert_int(SoloController.charge_snap_pick([1.2, 0.3], [1.5, 11.9], 12.0)).is_equal(-1)   # 1.2" > the 1" ring
-	assert_int(SoloController.charge_snap_pick([0.0, 0.0], [12.2, 1.0], 12.0)).is_equal(1)   # an over-band trail never closes
-	# Twin parity with the core's `snap_pick` (step.rs `snap_pick_grid_checksum_matches_the_table`).
-	assert_int(_pick_grid_checksum()).is_equal(PICK_GRID_CHECKSUM)
-
-
-const PICK_GRID_CHECKSUM := 11715374026
-
-
-## Deterministic grid over (residual a, residual b, arc a, arc b, band): sum of (pick + 2) * running index.
-static func _pick_grid_checksum() -> int:
-	var sum := 0
-	var k := 0
-	for band in [3.0, 6.0, 12.0]:
-		for ra in range(0, 13):
-			for rb in range(0, 13):
-				for aa in range(0, 14):
-					for ab in range(0, 14):
-						k += 1
-						var pick := SoloController.charge_snap_pick([ra * 0.1, rb * 0.1], [aa * band / 12.0, ab * band / 12.0], band)
-						sum += (pick + 2) * k
-	return sum

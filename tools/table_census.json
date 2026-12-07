@@ -145,7 +145,7 @@
     "scripts/solo/ai_combat_math.gd": {
       "live_helper": "success_chance",
       "table_dead": "bane_reroll_count_from blocks_with_bane_from count_hits fear_adjusted_wounds fortified_entry_cut furious_bonus_hits hit_ev hit_mod_worth_logging impact_hits ravage_wounds relentless_bonus_hits rending_ap_hits sergeant_bonus_hits should_test_shooting_morale shred_bonus_wounds surge_bonus_hits unpredictable_fighter_effect",
-      "table_live": "_ints armored_defense at_or_below_half battleborn_recovers blast_hits closest_valid_target cond_met conditional_ap_bonus conditional_ap_why count_blocks covered_defense deadly_multiplier deadly_regen_dealt fortified_ap guarded_defense melee_hit_modifier modified_hit_target morale_target pierce_ignores reliable_quality save_target shielded_defense shooting_hit_modifier shown_target thrust_to_hit unmodified_sixes wounds",
+      "table_live": "_ints armored_defense at_or_below_half battleborn_recovers blast_hits closest_valid_target cond_met conditional_ap_bonus conditional_ap_why count_blocks covered_defense deadly_multiplier deadly_regen_dealt fortified_ap guarded_defense melee_hit_modifier modified_hit_target pierce_ignores reliable_quality save_target shielded_defense shooting_hit_modifier shown_target thrust_to_hit unmodified_sixes",
       "tree": "impact_total_dice shrouded_reach"
     },
     "scripts/solo/ai_ev.gd": {
@@ -156,7 +156,7 @@
       "tree": "block_chance_from charge_score classify impact_ev melee_ev ravage_ev shoot_ev"
     },
     "scripts/solo/ai_planner.gd": {
-      "erlkoenig": "_advance_label _centre _describe _enemy_keys _intent _menu_holders_on _name_of _nearest_enemy _tail_cap_for brain_breadth_stamp clock_knobs close_margin depth_discount horizon imagined_round_end_enabled intent_line leaf_opener_stamp menu_advance_k_on menu_wide_on playout_rich playout_rush_k_on points_knob_stamp seat_mode set_search_budget table_fidelity_stamp top_k_default"
+      "erlkoenig": "_advance_label _centre _describe _enemy_keys _intent _menu_holders_on _name_of _nearest_enemy brain_breadth_stamp clock_knobs close_margin depth_discount horizon intent_line menu_advance_k_on menu_wide_on playout_rich playout_rush_k_on seat_mode set_search_budget table_fidelity_stamp top_k_default"
     },
     "scripts/solo/ai_position.gd": {
       "tree": "_band_pick _candidate_points _covered_shot_exists _evaluate _positive_loc_exists _seize_in _threatened _why _worth_overriding solve"
@@ -167,7 +167,7 @@
       "tree": "_side_ev boost_value_of grant_facet official_pick_order plan_boost spell_amplifier_mod spell_damage_ev spell_modifier_delta"
     },
     "scripts/solo/battle_sim.gd": {
-      "erlkoenig": "_attached_hero_rules _bearer_slot _carries_command _centre_of _command_bearer _granted_rules _living_centre _model_kit _plain_vec3 _plain_vec3s _stamp_hero_aura _unit_profile _vec3_of _vec3s_of capture carries_command cast_phase_enabled core_enabled default_command_picks dist_in edge_gap_in hero_fold_enabled mask_secret_for spacing_enabled state_from_plain state_to_plain unit_profile_dyn",
+      "erlkoenig": "_attached_hero_rules _bearer_slot _carries_command _centre_of _command_bearer _granted_rules _living_centre _model_kit _plain_vec3 _plain_vec3s _stamp_hero_aura _unit_profile _vec3_of capture carries_command cast_phase_enabled core_enabled default_command_picks dist_in edge_gap_in hero_fold_enabled mask_secret_for spacing_enabled state_to_plain unit_profile_dyn",
       "table_live": "prof_mark prof_t0 profile_enabled"
     }
   }

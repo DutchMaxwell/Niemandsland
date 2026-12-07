@@ -320,3 +320,30 @@ func test_ai_cargo_disembarks_on_first_activation() -> void:
 		.override_failure_message("#230 — the embarked AI cargo did not disembark on its first activation") \
 		.is_null()
 	assert_bool(grunts.is_activated).is_true()
+
+
+## DEPLOY-FILL-SPACES: the AI fills a transport by SPACES (Transport(X) counts models), not by units. A Transport(2)
+## with two 3-model squads (never fit) and two 1-model units (both fit) must carry both singles on every seed: each
+## pool unit is tried once and loads when its models fit the free spaces.
+func test_ai_deploy_fills_its_transport_by_spaces_not_by_units() -> void:
+	_solo_playing_on()
+	var failed: Array = []
+	for seed_value in [1, 7, 42, 4711, 9001]:
+		var truck := E2EBoot.make_unit(_main, 2, "AI Van %d" % seed_value, [Vector3.ZERO])
+		truck.unit_properties["special_rules"] = ["Transport(2)"]
+		var squads: Array = []
+		for k in 2:
+			squads.append(E2EBoot.make_unit(_main, 2, "Squad %d %d" % [seed_value, k],
+				[Vector3(0.3, 0, 0.1 * k), Vector3(0.32, 0, 0.1 * k), Vector3(0.34, 0, 0.1 * k)]))
+		var singles: Array = []
+		for k in 2:
+			singles.append(E2EBoot.make_unit(_main, 2, "Single %d %d" % [seed_value, k], [Vector3(0.5, 0, 0.1 * k)]))
+		_main.opr_army_manager.game_units.clear()
+		for u in [truck] + squads + singles:
+			_main.opr_army_manager.game_units[u.unit_id] = u
+		var blocked := func(_p: Vector3) -> bool: return false
+		_main.solo_controller.deploy_begin(Rect2(-0.5, -0.5, 1.0, 1.0), [], blocked, blocked, seed_value)
+		for s in singles:
+			if _main.opr_army_manager.transport_of(s) != truck:
+				failed.append("seed %d: %s walks" % [seed_value, (s as GameUnit).get_name()])
+	assert_array(failed).override_failure_message("the fill counted units, not spaces: %s" % [failed]).is_empty()
