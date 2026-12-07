@@ -1,0 +1,16 @@
+# Tasks: one-core-effects
+
+## 1. Trap / Effect Hits Door
+
+- [x] 1.1 Implement `nml_core::effect::step_effect_hits` (`sim::tray_effect_hits`) and bind `NmlCore.step_effect_hits` with `wound_alloc:effect:<unit>:0` human choice and epoch 73+ Regeneration grant handling.
+- [x] 1.2 Route `scripts/main.gd:_solo_secret_trap_hits` exclusively through `CoreActivation.run_effect_hits`, wire `effect_wound_probes` into `pending_choices` and `choice_coverage_test.gd`, and verify against the frozen 7-case table golden (`test/fixtures/one_core/golden_effects_trap_table.json`), solo/hotseat/online remote peer + peer-drop tests, and planted faults.
+
+## 2. Dangerous Terrain & Wound Morale Door
+
+- [ ] 2.1 Implement `NmlCore.step_dangerous` and `NmlCore.step_wound_morale` (including human `wound_alloc:dangerous:<unit>:0` and hero morale choice) and route all standalone dangerous terrain and deferred dangerous morale call sites through the core.
+- [ ] 2.2 Verify against the frozen dangerous-terrain table golden, solo/hotseat/online remote peer + peer-drop tests, and planted faults.
+
+## 3. Shared Hit/Save & Dangerous/Morale Deletion
+
+- [ ] 3.1 Delete `hit_save_shared` (9 functions, 750 census lines) and `dangerous_morale` (2 functions, 67 census lines) plus any newly uncalled helpers after Cast, Beats, and Melee drops merge.
+- [ ] 3.2 Add deletion blockers and final dice-origin proof gate.

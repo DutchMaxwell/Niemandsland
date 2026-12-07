@@ -4,6 +4,7 @@ use crate::{actcall, plain};
 use godot::prelude::*;
 use nml_core::dangerous::{DangerousArgs, DangerousStep, WoundMoraleArgs};
 use nml_core::dice::Morale;
+use nml_core::effect::{EffectHitsArgs, EffectStep};
 use nml_core::mission::{mission_winner, role_winner, vp_of};
 use nml_core::round::{MoraleArgs, MoraleStep, RoundBeginOut, RoundEndOut, RoundWords};
 use nml_core::state::{Marker, State};
@@ -209,4 +210,58 @@ pub fn wound_morale_args_of(opts: &VarDictionary) -> (WoundMoraleArgs, Option<u3
 pub fn wound_morale_step_of(step: Option<MoraleStep>) -> VarDictionary {
     let Some(s) = step else { let mut d = VarDictionary::new(); d.set("step", "done"); d.set("triggered", false); d.set("lines", &VarArray::new()); return d; };
     let mut d = morale_step_of(s); d.set("triggered", true); d
+}
+
+pub fn effect_args_of(opts: &VarDictionary) -> (EffectHitsArgs, Option<u32>) {
+    let text = |k: &str, def: &str| opts.get(k).map_or_else(|| def.to_string(), |v| plain::text(&v));
+    let int = |k: &str, def: i64| opts.get(k).map_or(def, |v| plain::int(&v));
+    let flag = |k: &str, def: bool| opts.get(k).map_or(def, |v| plain::flag(&v));
+    let epoch = opts.get("rules_epoch").and_then(|v| u32::try_from(plain::int(&v)).ok());
+    (
+        EffectHitsArgs {
+            name: text("name", "Trap"),
+            hits_dice: text("hits_dice", "d6+1"),
+            hits: int("hits", 0),
+            ap: int("ap", 0),
+            melee_defense: flag("melee_defense", true),
+            human_owner: flag("human_owner", false),
+        },
+        epoch,
+    )
+}
+
+pub fn effect_step_of(step: EffectStep, state: &State) -> VarDictionary {
+    let mut d = VarDictionary::new();
+    match step {
+        EffectStep::NeedRoll { index, faces, kind, count, target, owner, lines, landings } => {
+            d.set("step", "need_roll");
+            d.set("index", index as i64);
+            d.set("faces", faces as i64);
+            d.set("kind", kind);
+            d.set("count", count);
+            d.set("target", target);
+            d.set("owner", owner.as_str());
+            d.set("lines", &actcall::lines_of(&lines));
+            d.set("landings", &actcall::landings_of(state, &landings));
+        }
+        EffectStep::NeedChoice { id, options, owner, wounds, lines, landings } => {
+            d.set("step", "need_choice");
+            d.set("id", id.as_str());
+            let opts: VarArray = options.iter().map(|s| s.as_str().to_variant()).collect();
+            d.set("options", &opts);
+            d.set("owner", owner.as_str());
+            d.set("wounds", wounds);
+            d.set("lines", &actcall::lines_of(&lines));
+            d.set("landings", &actcall::landings_of(state, &landings));
+        }
+        EffectStep::Done { landings, lines, wounds_landed, spent_regen_grant } => {
+            d.set("step", "done");
+            d.set("landings", &actcall::landings_of(state, &landings));
+            d.set("lines", &actcall::lines_of(&lines));
+            d.set("wounds_landed", wounds_landed);
+            d.set("spent_regen_grant", spent_regen_grant);
+        }
+        EffectStep::Refused(reason) => return morale_refused(&reason),
+    }
+    d
 }

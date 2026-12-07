@@ -14305,6 +14305,79 @@ fn refresh_los_pairs(next: &mut State, parent: &State, terrain: &Terrain, seams:
     next.los_pairs = Some(Rc::new(m));
 }
 
+/// Standalone effect hits (Trap / non-attack hit pools, `one-core-effects`): optionally rolls the
+/// D6+1 hit count, resolves saves and wound-ignore rules through `dice::resolve_breath_attack_with_tray`
+/// with live defense context (`ctx_live`), marks/spends a once-per-game Regeneration grant at
+/// `EPOCH_73_V36+` when wounds come in, opens `choice_id` (`wound_alloc:effect:<key>:0`) when offered,
+/// and lands wounds with `EPOCH_73_V36` hero-spill and full chain reporting.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn tray_effect_hits(
+    statics: &[UnitStatic],
+    next: &mut State,
+    ti: usize,
+    name: &str,
+    hits_dice: &str,
+    fixed_hits: i64,
+    ap: i64,
+    melee_defense: bool,
+    choice_id: &str,
+    seams: Seams,
+    tray: &mut Tray,
+) -> (ShootResult, i64, bool) {
+    let mut shot = ShootResult::default();
+    if next.alive[ti] <= 0 {
+        return (shot, 0, false);
+    }
+    let ut = &statics[next.roster.profile[ti]];
+    let hits = if hits_dice == "d6+1" {
+        tray.owner_next(Some(ti));
+        tray.name_next("effect_hits");
+        let f = tray.roll(1);
+        let h = f[0] as i64 + 1;
+        shot.rolls.push(crate::dice::Roll { kind: "effect_hits", count: 1, target: 1, faces: f, owner: ut.name.clone() });
+        tray.say(|| LogLine {
+            rule: "trap",
+            category: Category::Combat,
+            side: next.player[ti],
+            text: format!("{name}: {} takes {h} hits", ut.name),
+            detail: None,
+        });
+        h
+    } else {
+        fixed_hits
+    };
+    if hits <= 0 {
+        return (shot, 0, false);
+    }
+    let def = ctx_live(ctx_of(ut, next, ti), statics, next, ti, melee_defense, seams.rules_epoch);
+    let res = crate::dice::resolve_breath_attack_with_tray(hits, ap, &def, &ut.name, tray);
+    shot.rolls.extend(res.rolls);
+    shot.log.extend(res.log);
+    shot.caused = res.caused;
+    shot.wounds = res.wounds;
+    let v36 = rule_on(seams.rules_epoch, EPOCH_73_V36);
+    let had_grant = [Some(ti), next.attached_to[ti]]
+        .into_iter()
+        .flatten()
+        .any(|u| next.buffs[u].iter().any(mods::is_regen_grant));
+    let spent_regen_grant = v36 && res.caused > 0 && had_grant;
+    if spent_regen_grant {
+        mods::spend_once_except(next, ti, &[mods::Role::Grant], melee_defense, |r| !mods::is_regen_grant(r));
+    }
+    if res.wounds > 0 {
+        let before = chain_snapshot(next, ti, tray);
+        let mut left = res.wounds;
+        if let Some(mut alloc) = open_alloc_id(next, ti, choice_id, (left, 0), tray) {
+            left = land_pool_picked(next, ti, left, &mut alloc, tray);
+        }
+        if left > 0 {
+            land_pool_wounds(next, ti, left, false, seams, &mut shot.log);
+        }
+        land_chain_report(statics, next, tray, ti, before);
+    }
+    (shot, res.wounds, spent_regen_grant)
+}
+
 #[cfg(test)]
 mod d6a_tests {
     use super::*;

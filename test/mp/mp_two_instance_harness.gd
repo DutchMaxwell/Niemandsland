@@ -82,6 +82,7 @@ var _tray_rolls: Array = []       # 3.5: every roll this tray showed, "local: <p
 var _oc_received: Dictionary = {}   # step 54: digest-check command types this table received, type -> count
 var _wa_armed := false              # P4.D-25: the guest's batch dice are switched off once its defence roll is in
 var _wa_prompt := {"opened": 0, "clicks": 0}   # P4.D-25: the guest's wound prompt: opened, scripted clicks fed
+var _saved_choice_timeout := 0.0
 var _pr := {"opened": 0, "spot": [], "pushed": 0}   # step 29e-2b: the defender's re-place: prompt opened, its dragged spot
 var _dang := {"opened": 0, "clicks": 0, "done": 0, "drop_opened": 0}
 var _dang_armed := false
@@ -370,6 +371,23 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 		ok = await _one_core_activate_move_end(_unit(str(payload.get("unit", ""))))
 	elif action == "setup_wound_alloc":
 		ok = _setup_wound_alloc()
+	elif action == "setup_trap_alloc":
+		ok = _setup_trap_alloc(str(payload.get("unit", "mp2_trap_g")), int(payload.get("net_id", 9420)),
+			Vector3(float(payload.get("x", 0.25)), 0.0, 0.35), float(payload.get("timeout_s", 0.0)))
+	elif action == "one_core_trap":
+		ok = _require_role("host", action)
+		if ok:
+			var tu := _unit(str(payload.get("unit", "mp2_trap_g")))
+			ok = tu != null
+			if ok:
+				_main.call("_solo_secret_trap_hits", tu)
+	elif action == "clear_wound_prompt":
+		ok = true
+		_main.set("_solo_model_pick", {})
+		SoloHarness.instant(_main)
+		if _saved_choice_timeout > 0.0:
+			_main.set("_owner_roll_timeout_s", _saved_choice_timeout)
+			_saved_choice_timeout = 0.0
 	elif action == "one_core_shoot":
 		ok = _require_role("host", action) and await _one_core_shoot(_unit(str(payload.get("unit", ""))), _unit(str(payload.get("target", ""))))
 	elif action == "setup_push_replace":
@@ -383,7 +401,8 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 	elif action == "answer_wound_prompt":
 		ok = _require_role("guest", action)   # the guest's real click answers the choice: fire-and-forget, the volley waits for it
 		if ok:
-			_feed_wound_clicks(payload.get("clicks", []))
+		if ok:
+			_feed_wound_clicks(payload.get("clicks", []), str(payload.get("unit", WA_DEFENDER)))
 	elif action == "setup_dangerous_alloc":
 		ok = _setup_dangerous_alloc()
 	elif action == "one_core_dangerous":
@@ -821,6 +840,48 @@ func _setup_wound_alloc() -> bool:
 	return true
 
 
+func _seed_tray_faces(want: Array) -> void:
+	for cand in range(50000):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = cand
+		var ok := true
+		for w in want:
+			if rng.randi_range(1, 6) != int(w):
+				ok = false
+				break
+		if ok:
+			_main.seed_tray_rng(cand)
+			return
+
+
+## one-core-effects: spawn a 3-model Tough(4) guest-owned mixed-kit Defense 6+ unit for Trap wound allocation
+## over the real relay. With 4 wounds per model (8 wounds across slots 0-1) and D6+1 <= 7 Trap hits,
+## automatic allocation NEVER touches slot 2 (wounds[2] == 4) while guest click [2, -1] ALWAYS wounds slot 2.
+func _setup_trap_alloc(uid: String, net_id: int, pos: Vector3, timeout_s := 0.0) -> bool:
+	var unit := _spawn_unit(uid, 2, "Trap Guest", pos, net_id, 3)
+	if unit == null:
+		return false
+	unit.unit_properties.merge({"game_system": "gf", "faction_folder": "robot_legions", "defense": 6, "tough": 4}, true)
+	for m in unit.models:
+		var mi := m as ModelInstance
+		mi.wounds_max = 4
+		mi.wounds_current = 4
+		mi.properties["weapons"] = [{"name": "Core Pistol" if mi.model_index == 2 else "Core Rifle"}]
+	_main.opr_army_manager.game_units[unit.unit_id] = unit
+	_main.radial_menu_controller.initialize_status_markers_for_unit(unit)
+	if _role == "host":
+		_seed_tray_faces([4])
+		if timeout_s > 0.0:
+			_saved_choice_timeout = float(_main.get("_owner_roll_timeout_s"))
+			_main.set("_owner_roll_timeout_s", timeout_s)
+	else:
+		SoloHarness.instant(_main)
+		SoloHarness.auto_saves(_main)
+		_wa_prompt = {"opened": 0, "clicks": 0}
+		_wa_armed = true
+	return true
+
+
 ## Step 29e-2b: a gff gunner of the side on turn (`attacker` slot) and the other side's four-model Defense 6, Quality 6 squad.
 func _setup_push_replace(attacker: int) -> bool:
 	for spec in [[PR_ATTACKER, attacker, "Push Gunner", Vector3(-0.15, 0.0, -0.30), 9500, 1], [PR_DEFENDER, 3 - attacker, "Push Squad", Vector3(0.15, 0.0, -0.30), 9510, 4]]:
@@ -930,8 +991,8 @@ func _one_core_shoot(shooter: GameUnit, target: GameUnit) -> bool:
 
 ## P4.D-25 + dangerous wound_alloc: when the wound prompt opens, click the scripted model indices (-1 = right-click),
 ## or hold open until disconnect (`hold_open = true`); once closed, restore batch mode.
-func _feed_wound_clicks(clicks: Array, target_unit: GameUnit = null, counter: Dictionary = {}, hold_open := false) -> void:
-	var wall := target_unit if target_unit != null else _unit(WA_DEFENDER)
+func _feed_wound_clicks(clicks: Array, target_unit = null, counter: Dictionary = {}, hold_open := false) -> void:
+	var wall: GameUnit = target_unit if target_unit is GameUnit else _unit(str(target_unit) if target_unit != null else WA_DEFENDER)
 	var rec := counter if not counter.is_empty() else _wa_prompt
 	var queue := clicks.duplicate()
 	var deadline := Time.get_ticks_msec() + 90000

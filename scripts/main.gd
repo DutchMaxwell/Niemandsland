@@ -2762,20 +2762,9 @@ func _solo_core_round_begin(h: int, finished_first: int = -1) -> int:
 	return int(r.get("opener", 0))
 
 
-## Trap: D6+1 hits on the seizing unit, saved and landed through the normal save seam.
+## Trap: D6+1 hits on the seizing unit, resolved through the rules core (`NmlCore.step_effect_hits`).
 func _solo_secret_trap_hits(victim: GameUnit) -> void:
-	var faces: Array = await _solo_tray_roll(1, 1, _roller_label(victim), "attack",
-		"Trap: D6+1 hits on %s" % victim.get_name())
-	if faces.is_empty():
-		return
-	var hits: int = int(faces[0]) + 1
-	if battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT, "Trap: %s takes %d hits" % [victim.get_name(), hits], true)
-	var profile: Dictionary = {"name": "Trap", "ap": 0, "deadly": 0, "rules": [], "_impact_pool": true}
-	var w: int = await _solo_resolve_saves(victim, victim, "Trap", [], hits,
-		_solo_defense_vs(victim, AiCombatMath.HIT_SOURCE_MELEE), profile, not _solo_is_ai_unit(victim), true)
-	if w > 0:
-		await _solo_land_wounds(victim, w, 0)
+	await CoreActivation.run_effect_hits(self, victim, {"name": "Trap", "hits_dice": "d6+1", "ap": 0, "melee_defense": true})
 
 
 ## D12a: the defender assigns trap and relic when the roles are known. The human's two clicks are

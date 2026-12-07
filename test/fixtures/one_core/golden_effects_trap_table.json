@@ -1,0 +1,145 @@
+{
+  "high_defense_shielded": {
+    "alive": 3,
+    "hero_alive": -1,
+    "hero_wounds": 0,
+    "lines": [
+      "AI (Victim): 4 → 1 hit (1+)",
+      "Trap: Victim takes 5 hits",
+      "Victim saves on 2+",
+      "AI (Victim) defends: 6 5 2 1 1 → 3 blocks (2+)",
+      "Victim takes 2 wounds (3/5)",
+      "Victim loses 2 models (3/5)"
+    ],
+    "wounds_sorted": [
+      0,
+      0,
+      1,
+      1,
+      1
+    ],
+    "wounds_sum": 3
+  },
+  "lethal_wipe_hero_spill_e73": {
+    "alive": 0,
+    "hero_alive": 1,
+    "hero_wounds": 1,
+    "lines": [
+      "AI (Victim): 4 → 1 hit (1+)",
+      "Trap: Victim takes 5 hits",
+      "Victim saves on 5+",
+      "AI (Victim) defends: 6 1 1 1 1 → 1 block (5+)",
+      "Victim takes 4 wounds (1/3)",
+      "Victim loses 2 models (1/3)"
+    ],
+    "wounds_sorted": [
+      0,
+      0
+    ],
+    "wounds_sum": 0
+  },
+  "plain_ai_victim": {
+    "alive": 3,
+    "hero_alive": -1,
+    "hero_wounds": 0,
+    "lines": [
+      "AI (Victim): 3 → 1 hit (1+)",
+      "Trap: Victim takes 4 hits",
+      "Victim saves on 4+",
+      "AI (Victim) defends: 6 5 2 1 → 2 blocks (4+)",
+      "Victim takes 2 wounds (3/5)",
+      "Victim loses 2 models (3/5)"
+    ],
+    "wounds_sorted": [
+      0,
+      0,
+      1,
+      1,
+      1
+    ],
+    "wounds_sum": 3
+  },
+  "regen_epoch73": {
+    "alive": 4,
+    "hero_alive": -1,
+    "hero_wounds": 0,
+    "lines": [
+      "AI (Victim): 2 → 1 hit (1+)",
+      "Trap: Victim takes 3 hits",
+      "Victim saves on 5+",
+      "AI (Victim) defends: 6 1 1 → 1 block (5+)",
+      "AI (Victim): 6 2 → 1 hit (5+)",
+      "Victim rolls 2 regeneration dice (5+) — 1 wound ignored",
+      "Victim takes 1 wound (4/5)",
+      "Victim loses a model (4/5)"
+    ],
+    "wounds_sorted": [
+      0,
+      1,
+      1,
+      1,
+      1
+    ],
+    "wounds_sum": 4
+  },
+  "regen_pre73": {
+    "alive": 4,
+    "hero_alive": -1,
+    "hero_wounds": 0,
+    "lines": [
+      "AI (Victim): 2 → 1 hit (1+)",
+      "Trap: Victim takes 3 hits",
+      "Victim saves on 5+",
+      "AI (Victim) defends: 6 1 1 → 1 block (5+)",
+      "AI (Victim): 6 2 → 1 hit (5+)",
+      "Victim rolls 2 regeneration dice (5+) — 1 wound ignored",
+      "Victim takes 1 wound (4/5)",
+      "Victim loses a model (4/5)"
+    ],
+    "wounds_sorted": [
+      0,
+      1,
+      1,
+      1,
+      1
+    ],
+    "wounds_sum": 4
+  },
+  "tough3_partial": {
+    "alive": 3,
+    "hero_alive": -1,
+    "hero_wounds": 0,
+    "lines": [
+      "AI (Victim): 2 → 1 hit (1+)",
+      "Trap: Victim takes 3 hits",
+      "Victim saves on 4+",
+      "AI (Victim) defends: 6 2 1 → 1 block (4+)",
+      "Victim takes 2 wounds (3/3)"
+    ],
+    "wounds_sorted": [
+      1,
+      3,
+      3
+    ],
+    "wounds_sum": 7
+  },
+  "zero_wounds_all_saved": {
+    "alive": 5,
+    "hero_alive": -1,
+    "hero_wounds": 0,
+    "lines": [
+      "AI (Victim): 1 → 0 hits (1+)",
+      "Trap: Victim takes 2 hits",
+      "Victim saves on 2+",
+      "AI (Victim) defends: 6 5 → 2 blocks (2+)"
+    ],
+    "wounds_sorted": [
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "wounds_sum": 5
+  }
+}
