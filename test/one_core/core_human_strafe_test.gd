@@ -133,9 +133,8 @@ func _sweep(name: String, rifle: bool, foe_rules := [], want_alive: Array = [], 
 		hurt += 20 - (core["survivors"] as Array).size()
 		if not core["core_unit"]:
 			bad.append("seed %d: the bearer is no core unit in the door run" % s)
-		# The strike moved from the drop to the Fire / End: none at the drop, one in all. A drop that hands the strike to the table
-		# (one-core-beats DOOR-2b, OD-B1): no table strike either, the players resolve it by hand.
-		if int(core["at_drop"]) != 0 or int(core["strikes"]) != (0 if table_strikes else 1):
+		# The strike moved from the drop to the Fire / End: none at the drop (one when the drop hands it to the table), one in all.
+		if int(core["at_drop"]) != (1 if table_strikes else 0) or int(core["strikes"]) != 1:
 			bad.append("seed %d: strikes at the drop / in all: core %d/%d" % [s, core["at_drop"], core["strikes"]])
 		if core["table_struck"] != table_strikes:
 			bad.append("seed %d: the drop handed the strike to the table: %s (want %s)" % [s, core["table_struck"], table_strikes])
@@ -167,8 +166,8 @@ func test_a_human_strafe_bearer_strikes_with_its_end() -> void:
 
 
 ## P4.D-37c: every enemy the drop's legs cross must be a plain target. A crossed unit with a state the deny slice refuses (Vengeance
-## markers, H-30) takes the strike away from the core at the drop; since one-core-beats DOOR-2b no table strikes either (OD-B1:
-## the players resolve it by hand): NO strike. RED (the flag dropped from `drop_refused`): the core strikes the denied unit at
-## the End; or the table's strike back at the drop.
-func test_a_crossed_enemy_with_an_unsupported_rule_leaves_the_strike_to_the_players() -> void:
+## markers, H-30) hands the strike to the table at the drop, and the activation's End is the table's too: ONE strike, at the
+## drop. RED (the flag dropped from `drop_refused`): the core strikes the denied unit at the End, after the table's
+## strike at the drop; or without the table's strike, a strike the table never made.
+func test_a_crossed_enemy_with_an_unsupported_rule_hands_the_strike_to_the_table() -> void:
 	await _sweep("end, crossed denied target", false, [], [], -1, {"vengeance_markers": 1})

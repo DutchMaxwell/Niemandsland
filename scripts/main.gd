@@ -4904,11 +4904,11 @@ func _solo_human_strafing(moves: Array) -> void:
 			if not is_inside_tree():
 				return
 			await get_tree().process_frame
-		if CoreActivation.is_core_unit(self, unit) and CoreActivation.session_open((unit as GameUnit).unit_id) \
-				and not CoreActivation.table_struck(unit as GameUnit):
-			continue   # P4.D-37b: the core strikes with the activation's Fire / End, from the trails the session holds
-		# one-core-beats DOOR-2b (7.1): no table strike; the players resolve it by hand (OD-B1)
-		CoreActivation.hold_beats(self, unit as GameUnit, "strafing", CoreActivation.MOVE_THROUGH)
+		if CoreActivation.is_core_unit(self, unit) and CoreActivation.session_open((unit as GameUnit).unit_id):
+			if not CoreActivation.table_struck(unit as GameUnit):
+				continue   # P4.D-37b: the core strikes with the activation's Fire / End, from the trails the session holds
+			CoreActivation.note_commit(self, unit as GameUnit, "strike")   # P4.D-37c: the table's strike is a die: no Cancel after it
+		await _solo_apply_strafing(unit as GameUnit, legs[unit])
 
 
 func _run_ai_shooting(report: Dictionary) -> void:

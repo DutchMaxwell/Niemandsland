@@ -88,10 +88,12 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 
 ## 7. strafing
 
-- [x] 7.1 refactor(solo): a human Strafing bearer's strike resolves in the core only; the table arm of
+- [ ] 7.1 refactor(solo): a human Strafing bearer's strike resolves in the core only; the table arm of
   `_solo_human_strafing` is deleted.
-  DOOR-2b: done - the table arm is gone; a drop that hands the strike away is named for the players
-  (`core_human_strafe_test`).
+  DOOR-2b: kept. The human arm of `_solo_apply_strafing` rolls no die: it already names the crossed
+  target once per round and hands the strike to the players as a free roll
+  (`aig_g2_crossing_strike_human_test`). A blanket by-hand line would lose the crossing check and the
+  once-per-round stamp. The arm goes with the DROP, with the crossing detection kept.
 
 ## 8. deny-lift
 
