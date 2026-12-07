@@ -140,14 +140,20 @@ func _make_reanim_unit(spec: Dictionary) -> Dictionary:
 		"x_in": float(spec.get("x_in", 0.0)),
 		"rules": rules,
 	}, true), weapon)
+	var wm_ov: Array = spec.get("wounds_max_override", [])
+	var weap_ov: Array = spec.get("weapons_per_model", [])
 	for i in range(count):
 		var m := u.models[i] as ModelInstance
+		var mw := int(wm_ov[i]) if i < wm_ov.size() else tough
 		m.model_index = i
-		m.wounds_max = tough
-		m.wounds_current = tough
+		m.wounds_max = mw
+		m.wounds_current = mw
 		m.is_alive = true
+		if i < weap_ov.size():
+			m.properties["weapons"] = [{"name": str(weap_ov[i]), "range": 24, "attacks": 1, "specialRules": []}]
 	var tray: RegimentTray = null
 	var dead_n := int(spec.get("dead", 0))
+	var dead_indices: Array = spec.get("dead_indices", [])
 	if bool(spec.get("regiment", false)):
 		# Form the tray while every model is alive so all members enter the tray, then drop casualties like manual rank removal.
 		tray = RegimentTray.new()
@@ -172,10 +178,16 @@ func _make_reanim_unit(spec: Dictionary) -> Dictionary:
 				var m := u.models[i] as ModelInstance
 				m.wounds_current = int(ov[i])
 				m.is_alive = m.wounds_current > 0
-		for i in range(count - dead_n, count):
-			var m := u.models[i] as ModelInstance
-			m.wounds_current = 0
-			m.is_alive = false
+		if not dead_indices.is_empty():
+			for raw_di in dead_indices:
+				var dm := u.models[int(raw_di)] as ModelInstance
+				dm.wounds_current = 0
+				dm.is_alive = false
+		else:
+			for i in range(count - dead_n, count):
+				var m := u.models[i] as ModelInstance
+				m.wounds_current = 0
+				m.is_alive = false
 	u.is_shaken = bool(spec.get("shaken", false))
 	if spec.has("reanimated_round"):
 		u.unit_properties["reanimated_round"] = int(spec["reanimated_round"])
@@ -235,14 +247,28 @@ func _golden_specs() -> Array[Dictionary]:
 		{"name": "aof_unit", "system": "aof", "models": 4, "dead": 2, "faces": [6, 5]},
 		{"name": "aof_regiment_block", "system": "aofr", "models": 10, "dead": 2, "regiment": true, "faces": [6, 5]},
 		{"name": "full_strength_not_shaken", "models": 4, "dead": 0, "faces": [6]},
+		{"name": "distinct_weapon_lowest_index", "models": 4, "dead_indices": [2, 3],
+			"weapons_per_model": ["Rifle", "Rifle", "Gauss Blaster", "Flayer"], "faces": [6, 2]},
+		{"name": "mixed_wounds_auto_cheapest_first", "models": 4, "wounds_max_override": [3, 1, 3, 1],
+			"dead_indices": [0, 1], "weapons_per_model": ["Sergeant Blade", "Plasma", "Sergeant", "Rifle"], "faces": [6, 2, 2, 2]},
 	]
+
+
+func _model_weapon_name(m: ModelInstance) -> String:
+	var ws: Array = m.properties.get("weapons", [])
+	return str((ws[0] as Dictionary).get("name", "")) if not ws.is_empty() else ""
 
 
 func _snapshot_case(u: GameUnit, hero: GameUnit, tray: RegimentTray, roll_count: int) -> Dictionary:
 	var wounds: Array = []
+	var alive_indices: Array = []
+	var alive_weapons: Array = []
 	for m in u.models:
 		var mi := m as ModelInstance
 		wounds.append(mi.wounds_current if mi.is_alive else 0)
+		if mi.is_alive:
+			alive_indices.append(mi.model_index)
+			alive_weapons.append(_model_weapon_name(mi))
 	var lines: Array = []
 	for e in _main.battle_log.entries():
 		lines.append(str((e as Dictionary)["text"]))
@@ -269,7 +295,9 @@ func _snapshot_case(u: GameUnit, hero: GameUnit, tray: RegimentTray, roll_count:
 	return {
 		"alive": u.get_alive_count(),
 		"wounds_sum": wounds.reduce(func(a: int, b: int) -> int: return a + b, 0),
-		"wounds_sorted": wounds.duplicate(),
+		"wounds_by_index": wounds,
+		"alive_indices": alive_indices,
+		"alive_weapons": alive_weapons,
 		"hero_alive": hero.get_alive_count() if hero != null else -1,
 		"hero_wounds": (hero.models[0] as ModelInstance).wounds_current if (hero != null and hero.get_alive_count() > 0) else 0,
 		"reanimated_round": int(u.unit_properties.get("reanimated_round", -1)),
@@ -281,7 +309,7 @@ func _snapshot_case(u: GameUnit, hero: GameUnit, tray: RegimentTray, roll_count:
 	}
 
 
-func _run_golden_case(spec: Dictionary) -> Dictionary:
+func _run_golden_case(spec: Dictionary, record_table := false) -> Dictionary:
 	_clear_board()
 	_main.opr_army_manager.current_round = 2
 	var built := _make_reanim_unit(spec)
@@ -294,20 +322,19 @@ func _run_golden_case(spec: Dictionary) -> Dictionary:
 		if str(entry.get("text", "")).contains("rolls ") and str(entry.get("text", "")).begins_with("Reanimation:"):
 			rolls[0] = int(rolls[0]) + 1
 	_main.battle_log.entry_added.connect(count_rolls)
-	await _main.begin_activation(u)
+	if record_table:
+		await _main.call("_solo_try_reanimation", u)
+	else:
+		await _main.begin_activation(u)
 	_main.battle_log.entry_added.disconnect(count_rolls)
-	var snap := _snapshot_case(u, hero, tray, int(rolls[0]))
-	var ws: Array = snap["wounds_sorted"]
-	ws.sort()
-	snap["wounds_sorted"] = ws
-	return snap
+	return _snapshot_case(u, hero, tray, int(rolls[0]))
 
 
 func test_frozen_table_golden_matches_core_start(timeout := 180000) -> void:
 	if OS.get_environment("NML_RECORD_REANIM_GOLDEN") == "1":
 		var out := {}
 		for spec in _golden_specs():
-			out[str(spec["name"])] = await _run_golden_case(spec)
+			out[str(spec["name"])] = await _run_golden_case(spec, true)
 		var f := FileAccess.open(GOLDEN_PATH, FileAccess.WRITE)
 		assert_bool(f != null).is_true()
 		f.store_string(JSON.stringify(out, "  ", true) + "\n")
@@ -323,10 +350,14 @@ func test_frozen_table_golden_matches_core_start(timeout := 180000) -> void:
 		var cname := str(spec["name"])
 		var want: Dictionary = golden[cname]
 		var got := await _run_golden_case(spec)
-		var want_ws: Array = (want["wounds_sorted"] as Array).map(func(v: Variant) -> int: return int(v))
+		var want_w: Array = (want["wounds_by_index"] as Array).map(func(v: Variant) -> int: return int(v))
+		var want_idx: Array = (want["alive_indices"] as Array).map(func(v: Variant) -> int: return int(v))
+		var want_wp: Array = (want["alive_weapons"] as Array).map(func(v: Variant) -> String: return str(v))
 		assert_int(int(got["alive"])).override_failure_message("%s alive: got %s want %s\nlines=%s" % [cname, got["alive"], want["alive"], got["lines"]]).is_equal(int(want["alive"]))
 		assert_int(int(got["wounds_sum"])).override_failure_message("%s wounds_sum: got %s want %s\nlines=%s" % [cname, got["wounds_sum"], want["wounds_sum"], got["lines"]]).is_equal(int(want["wounds_sum"]))
-		assert_array(got["wounds_sorted"]).override_failure_message("%s wounds_sorted: got %s want %s" % [cname, got["wounds_sorted"], want_ws]).is_equal(want_ws)
+		assert_array(got["wounds_by_index"]).override_failure_message("%s wounds_by_index: got %s want %s" % [cname, got["wounds_by_index"], want_w]).is_equal(want_w)
+		assert_array(got["alive_indices"]).override_failure_message("%s alive_indices: got %s want %s" % [cname, got["alive_indices"], want_idx]).is_equal(want_idx)
+		assert_array(got["alive_weapons"]).override_failure_message("%s alive_weapons: got %s want %s" % [cname, got["alive_weapons"], want_wp]).is_equal(want_wp)
 		assert_int(int(got["hero_alive"])).override_failure_message("%s hero_alive: got %s want %s" % [cname, got["hero_alive"], want["hero_alive"]]).is_equal(int(want["hero_alive"]))
 		assert_int(int(got["hero_wounds"])).override_failure_message("%s hero_wounds: got %s want %s" % [cname, got["hero_wounds"], want["hero_wounds"]]).is_equal(int(want["hero_wounds"]))
 		assert_int(int(got["reanimated_round"])).override_failure_message("%s reanimated_round: got %s want %s" % [cname, got["reanimated_round"], want["reanimated_round"]]).is_equal(int(want["reanimated_round"]))
@@ -334,23 +365,32 @@ func test_frozen_table_golden_matches_core_start(timeout := 180000) -> void:
 		assert_bool(bool(got["in_container"])).override_failure_message("%s restored into container" % cname).is_false()
 		assert_bool(bool(got["tray_ok"])).override_failure_message("%s regiment model left tray or rank" % cname).is_true()
 		assert_bool(bool(got["coherency"])).override_failure_message("%s coherency broken" % cname).is_true()
-		var want_logged: bool = (want["lines"] as Array).any(func(s: String) -> bool: return s.contains("Reanimation"))
-		var got_logged: bool = (got["lines"] as Array).any(func(s: String) -> bool: return s.contains("Reanimation"))
-		assert_bool(got_logged).override_failure_message("%s log-missing: want_lines=%s got_lines=%s" % [cname, want["lines"], got["lines"]]).is_equal(want_logged)
+		var want_lines: Array = want["lines"]
+		var got_lines: Array = got["lines"]
+		if want_lines.is_empty():
+			assert_array(got_lines).override_failure_message("%s expected silent log, got %s" % [cname, got_lines]).is_empty()
+		for wl_raw in want_lines:
+			var wl := str(wl_raw)
+			if wl.begins_with("AI ("):
+				assert_bool(got_lines.has(wl)).override_failure_message("%s missing exact roll tray line %s in %s" % [cname, wl, got_lines]).is_true()
+			elif wl.begins_with("Reanimation: ") and wl.contains(" rolls "):
+				var prefix := wl.replace("(5+)", "(5)").split(" success")[0] + " success"
+				assert_bool(got_lines.any(func(s: String) -> bool: return s.begins_with(prefix))) \
+					.override_failure_message("%s missing pool summary prefix '%s' in %s" % [cname, prefix, got_lines]).is_true()
 		if cname == "shaken_with_damage" or cname == "shaken_at_full_strength":
-			assert_bool((got["lines"] as Array).any(func(s: String) -> bool: return s.contains("does not reanimate — Shaken"))).is_true()
+			assert_bool(got_lines.any(func(s: String) -> bool: return s.contains("does not reanimate — Shaken"))).is_true()
 		elif cname == "joined_hero_lacks_rule" or cname == "shaken_with_joined_hero_lacking_rule":
-			assert_bool((got["lines"] as Array).any(func(s: String) -> bool: return s.contains("a joined model lacks the rule"))).is_true()
+			assert_bool(got_lines.any(func(s: String) -> bool: return s.contains("a joined model lacks the rule"))).is_true()
 		elif cname == "aura_bearer_fallen":
-			assert_bool((got["lines"] as Array).any(func(s: String) -> bool: return s.contains("Aura bearer has fallen"))).is_true()
+			assert_bool(got_lines.any(func(s: String) -> bool: return s.contains("Aura bearer has fallen"))).is_true()
 		var core: Object = _main.solo_controller._core_node_ready()
 		assert_int(int(core.live_handles())).override_failure_message("%s leaked core handle" % cname).is_equal(0)
 	await E2EBoot.settle(get_tree())
 
 
-## Runs `begin_activation(u)` with batch-seeded dice (no physics dice hang headless), flipping batch OFF right after
-## the Reanimation roll finishes so the interactive click prompt opens, then feeding `clicks` into `_solo_model_pick`.
-func _run_seeded_interactive_start(u: GameUnit, faces: Array, clicks: Array, seen_prompt: Array) -> void:
+## Runs `begin_activation(u)` (or `core_activation_start(u)` when `via_activate` is true) with batch-seeded dice,
+## flipping batch OFF right after the Reanimation roll finishes so the interactive click prompt opens, then feeding `clicks`.
+func _run_seeded_interactive_start(u: GameUnit, faces: Array, clicks: Array, seen_prompt: Array, via_activate := false) -> void:
 	SoloHarness.instant(_main, true)
 	_seed_faces(faces)
 	var on_roll := func(_total: int) -> void:
@@ -367,7 +407,10 @@ func _run_seeded_interactive_start(u: GameUnit, faces: Array, clicks: Array, see
 				((pick as Dictionary)["outcome"] as Array).append(pending.pop_front())
 			await get_tree().process_frame
 	feed.call()
-	await _main.begin_activation(u)
+	if via_activate:
+		await _main.core_activation_start(u)
+	else:
+		await _main.begin_activation(u)
 	if _main.dice_roller_control.roll_finnished.is_connected(on_roll):
 		_main.dice_roller_control.roll_finnished.disconnect(on_roll)
 	SoloHarness.instant(_main, true)
@@ -529,4 +572,66 @@ func test_activate_lifecycle_cancel_lock_and_slice_widening(timeout := 120000) -
 	assert_bool(await _main.core_activation_start(u)).is_true()
 	var auto_ok: bool = await CoreActivation.human_shoot(_main, u, foe, Callable(), true)
 	assert_bool(auto_ok).override_failure_message("Auto shoot with paid.start must merge paid.dangerous without refusal (auto_refused=%s)" % CoreActivation.auto_refused).is_true()
+	await E2EBoot.settle(get_tree())
+
+
+func test_identity_clicks_and_mixed_wounds_refused_fallback(timeout := 120000) -> void:
+	if OS.get_environment("NML_RECORD_REANIM_GOLDEN") == "1":
+		return
+	# 1. Distinct weapons, non-last click: click models[1] (Plasma) when models[1..3] are dead; exactly Plasma returns.
+	_clear_board()
+	_main.solo_ai_slots = {2: true}
+	var b1 := _make_reanim_unit({"player": 1, "unit_name": "Specialists", "models": 4, "dead_indices": [1, 2, 3],
+		"weapons_per_model": ["Rifle", "Plasma", "Flamer", "Rifle"]})
+	var u1: GameUnit = b1["unit"]
+	var s1 := []
+	await _run_seeded_interactive_start(u1, [6, 2, 2], [{"unit": u1, "index": 1}], s1)
+	assert_bool(not s1.is_empty()).is_true()
+	assert_bool((u1.models[1] as ModelInstance).is_alive).override_failure_message("clicked Plasma (models[1]) must stand up").is_true()
+	assert_bool((u1.models[2] as ModelInstance).is_alive).override_failure_message("unclicked Flamer (models[2]) must stay dead").is_false()
+	assert_bool((u1.models[3] as ModelInstance).is_alive).override_failure_message("last dead Rifle (models[3]) must stay dead").is_false()
+	# 2. Click middle model (models[2] Flamer), then RMB auto for 2nd success -> Flamer + lowest remaining (models[1] Plasma); models[3] stays dead.
+	_clear_board()
+	_main.solo_ai_slots = {2: true}
+	var b2 := _make_reanim_unit({"player": 1, "unit_name": "Specialists2", "models": 4, "dead_indices": [1, 2, 3],
+		"weapons_per_model": ["Rifle", "Plasma", "Flamer", "Rifle"]})
+	var u2: GameUnit = b2["unit"]
+	var s2 := []
+	await _run_seeded_interactive_start(u2, [6, 5, 2], [{"unit": u2, "index": 2}, {}], s2)
+	assert_bool(not s2.is_empty()).is_true()
+	assert_bool((u2.models[2] as ModelInstance).is_alive).override_failure_message("clicked Flamer (models[2]) must stand up").is_true()
+	assert_bool((u2.models[1] as ModelInstance).is_alive).override_failure_message("auto remainder must pick lowest index Plasma (models[1])").is_true()
+	assert_bool((u2.models[3] as ModelInstance).is_alive).override_failure_message("last dead Rifle (models[3]) must stay dead").is_false()
+	# 3. Mixed-wounds [3, 1, 1] last-first click: owner clicks 3W Sergeant (models[0]) first, then 1W Plasma (models[1]) ->
+	# prompt emits last casualty first (dead:u:1,dead:u:0), core accepts without refusal, both stand up with 1W each.
+	_clear_board()
+	_main.solo_ai_slots = {2: true}
+	var b3 := _make_reanim_unit({"player": 1, "unit_name": "MixedSquad", "models": 4, "wounds_max_override": [3, 1, 3, 1],
+		"dead_indices": [0, 1], "weapons_per_model": ["Sergeant Blade", "Plasma", "Sergeant", "Rifle"]})
+	var u3: GameUnit = b3["unit"]
+	var s3 := []
+	await _run_seeded_interactive_start(u3, [6, 5, 2, 2], [{"unit": u3, "index": 0}, {"unit": u3, "index": 1}], s3)
+	assert_bool(not s3.is_empty()).is_true()
+	assert_bool((u3.models[0] as ModelInstance).is_alive).override_failure_message("mixed-wounds Sergeant (models[0]) must stand up").is_true()
+	assert_bool((u3.models[1] as ModelInstance).is_alive).override_failure_message("mixed-wounds Plasma (models[1]) must stand up").is_true()
+	assert_int((u3.models[0] as ModelInstance).wounds_current).is_equal(1)
+	assert_int((u3.models[1] as ModelInstance).wounds_current).is_equal(1)
+	# 4. Mixed-wounds out-of-order single click via Activate: owner clicks 3W models[0] with 1 success ->
+	# core refuses out-of-order named casualty -> door falls back to "auto" (0 SCRIPT ERROR), revives 1W models[1], AND locks Cancel.
+	_clear_board()
+	_main.solo_ai_slots = {2: true}
+	var b4 := _make_reanim_unit({"player": 1, "unit_name": "MixedRefuse", "models": 4, "wounds_max_override": [3, 1, 3, 1],
+		"dead_indices": [0, 1], "weapons_per_model": ["Sergeant Blade", "Plasma", "Sergeant", "Rifle"]})
+	var u4: GameUnit = b4["unit"]
+	var s4 := []
+	await _run_seeded_interactive_start(u4, [6, 2, 2, 2], [{"unit": u4, "index": 0}], s4, true)
+	assert_bool(not s4.is_empty()).is_true()
+	assert_bool((u4.models[1] as ModelInstance).is_alive).override_failure_message("refused mixed click must fall back to auto and revive 1W models[1]").is_true()
+	assert_bool((u4.models[0] as ModelInstance).is_alive).override_failure_message("3W models[0] must stay dead on 1-success auto fallback").is_false()
+	assert_bool(CoreActivation.can_cancel(u4.unit_id)).override_failure_message("Cancel must stay locked after Reanimation roll even on refused click").is_false()
+	var saw_fallback := false
+	for e in _main.battle_log.entries():
+		if str((e as Dictionary)["text"]).contains("falling back to automatic allocation"):
+			saw_fallback = true
+	assert_bool(saw_fallback).override_failure_message("refused click fallback must log notice").is_true()
 	await E2EBoot.settle(get_tree())

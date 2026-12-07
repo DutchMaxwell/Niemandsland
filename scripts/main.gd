@@ -7384,10 +7384,11 @@ func begin_activation(unit: GameUnit) -> bool:
 
 
 ## one-core-reanimation (2.3): interactive click prompt for the core's `reanimation:<unit>` choice.
-## Shows candidate rings at `spots` (skipping rings for AoF:R regiment tray members), accepts only offered options,
-## and returns the ordered comma-separated answer (`"auto"` when none picked) so the core resolves the rest.
+## Shows candidate rings at `spots` (skipping rings for AoF:R regiment tray members), records exact clicked
+## casualty models in `clicked_revives` (`uid -> Array[ModelInstance]`), emits mixed-wounds casualties last-first
+## per member (`sim.rs`), and returns the comma-separated answer (`"auto"` when none picked).
 func _solo_prompt_core_reanimation(unit: GameUnit, successes: int, options: Array, spots: Array,
-		alive_slots: Dictionary, dead_pools: Dictionary) -> String:
+		alive_slots: Dictionary, dead_pools: Dictionary, clicked_revives: Dictionary = {}) -> String:
 	var spot_by_id := {}
 	for s in spots:
 		var sd := s as Dictionary
@@ -7395,6 +7396,7 @@ func _solo_prompt_core_reanimation(unit: GameUnit, successes: int, options: Arra
 	var cap := {}
 	var slot_opt := {}
 	var dead_opt := {}
+	var dead_meta := {}
 	var pick_spots: Array = []
 	var rings: Array = []
 	for raw in options:
@@ -7423,6 +7425,7 @@ func _solo_prompt_core_reanimation(unit: GameUnit, successes: int, options: Arra
 					continue
 				cap[opt] = maxi(m.wounds_max, 1)
 				dead_opt["%s:%d" % [uid, m.model_index]] = opt
+				dead_meta[opt] = {"uid": uid, "k": idx, "model": m}
 				if not in_reg:
 					rings.append(_solo_spawn_picked_ring(p))
 				pick_spots.append({"unit": m.unit, "index": m.model_index, "p": p, "r": SoloController.model_base_radius_m(m)})
@@ -7430,7 +7433,8 @@ func _solo_prompt_core_reanimation(unit: GameUnit, successes: int, options: Arra
 		"recommended": {}, "outcome": [], "spots": pick_spots}
 	var outcome: Array = _solo_model_pick["outcome"]
 	var skipped: Array = []
-	var picked: Array[String] = []
+	var slot_picks: Array[String] = []
+	var dead_clicks: Array[String] = []
 	var left := successes
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
@@ -7460,7 +7464,10 @@ func _solo_prompt_core_reanimation(unit: GameUnit, successes: int, options: Arra
 					"Reanimation: that model takes no restore (%d left)" % left, false)
 			continue
 		cap[opt] = int(cap[opt]) - 1
-		picked.append(opt)
+		if dead_opt.has(key):
+			dead_clicks.append(opt)
+		else:
+			slot_picks.append(opt)
 		left -= 1
 		if dead_opt.has(key) and int(cap[opt]) <= 0:
 			_solo_drop_reanimation_ring(pick_spots, rings, pu, midx)
@@ -7472,6 +7479,27 @@ func _solo_prompt_core_reanimation(unit: GameUnit, successes: int, options: Arra
 			(rn as Node).queue_free()
 	_solo_deploy_ui_hide()
 	_solo_model_pick = {}
+	# Order dead clicks per member: uniform-wounds units keep exact click order; mixed-wounds units emit last casualty first.
+	var picked: Array[String] = slot_picks.duplicate()
+	var counts := {}
+	var order_by_uid := {}
+	for opt in dead_clicks:
+		counts[opt] = int(counts.get(opt, 0)) + 1
+		var uid := str((dead_meta[opt] as Dictionary)["uid"])
+		var lst: Array = order_by_uid.get(uid, [])
+		if not lst.has(opt):
+			lst.append(opt)
+		order_by_uid[uid] = lst
+	for uid in order_by_uid:
+		var dp: Array = dead_pools.get(uid, [])
+		var opts_u: Array = order_by_uid[uid]
+		if dp.size() > 1 and dp.any(func(dm: ModelInstance) -> bool: return dm.wounds_max != (dp[0] as ModelInstance).wounds_max):
+			opts_u.sort_custom(func(a: String, b: String) -> bool:
+				return int((dead_meta[a] as Dictionary)["k"]) > int((dead_meta[b] as Dictionary)["k"]))
+		clicked_revives[uid] = opts_u.map(func(o: String) -> ModelInstance: return (dead_meta[o] as Dictionary)["model"])
+		for opt in opts_u:
+			for _c in int(counts[opt]):
+				picked.append(opt)
 	return ",".join(PackedStringArray(picked)) if not picked.is_empty() else "auto"
 
 
