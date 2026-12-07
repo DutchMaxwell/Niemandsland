@@ -1321,41 +1321,25 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	# Pre-attack beats guard: when the rules core takes this AI activation and the unit's chain carries any pre-attack
 	# beat (Mend, Breath Attack, Utility Buff family incl. Re-Position Artillery & Precision Tag/Target/Spotter, Mind
 	# Control / Fatigue Debuff, Piercing Tag/Target/Spotter, Reckless Piercing, Storm Attack, Teleport / Ethereal), the
-	# core's single activation call resolves them; `_solo_pay_dangerous` pays the whole block in table order only if that
-	# call is refused before any die.
+	# core's single activation call resolves them (a charge: the core's charge call, `charge_door`). Any other activation, or
+	# a call refused before any die (`_solo_pay_dangerous`), HOLDS them with one line (OD-B1): no table resolves a beat.
 	if core_takes and CoreActivation.carries_beat(unit):
 		report["core_beats"] = true
 		_solo_plan_teleport(unit, report)
-	else:
-		await _solo_apply_mend(unit)
-		await _solo_apply_breath_attack(unit)
-		await _solo_apply_utility_buffs(unit)
-		await _solo_apply_mind_control(unit)
-		await _solo_apply_piercing_tag(unit)
-		await _solo_apply_precision_tag(unit)
-		_solo_apply_precision_target(unit)
-		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-			await _solo_try_precision_spot(unit)   # rules 3.6: the spot rolls BEFORE the bearer's attacks
-		await _solo_apply_reckless_piercing(unit)
-		await _solo_apply_storm_attack(unit)
-		await _solo_apply_teleport(unit, report)   # design #816 PR 1: the before-attack reposition beat
-		if CoreActivation.carries_beat(unit):
-			CoreActivation.note_legacy(self, "table_beats", unit, [], "ai_body")
+	elif not report.has("charge_door"):
+		CoreActivation.hold_beats(self, unit, "ai_body")
 	if _solo_activation_unit_gone(unit):
 		return unit
 	# NML-002 Strafing (rule Strafing: once per activation, after moving through an enemy unit, the
 	# bearer picks one and attacks it with this weapon as if shooting; the weapon has no other use):
 	# the trigger fires on the EXECUTED trails — independent of the
 	# normal shoot decision (the weapon is excluded from every regular volley).
-	# A move-through bearer the core takes leaves both Strafing and Crossing Attack to the core's one call;
-	# the table resolves them only when that call is not made or refused (`_solo_pay_dangerous`).
+	# A move-through bearer the core takes leaves both Strafing and Crossing Attack to the core's one call (a charge: its
+	# charge call); otherwise, or when that call is refused (`_solo_pay_dangerous`), they are held (OD-B1).
 	if core_takes and CoreActivation.moves_through(unit) and not solo_controller.last_move_paths.is_empty():
 		report["core_through"] = true
-	else:
-		await _solo_apply_strafing(unit)
-		await _solo_apply_crossing_attack(unit)
-		if CoreActivation.moves_through(unit) and not solo_controller.last_move_paths.is_empty():
-			CoreActivation.note_legacy(self, "table_beats", unit, [], "move_through")
+	elif not report.has("charge_door") and CoreActivation.moves_through(unit) and not solo_controller.last_move_paths.is_empty():
+		CoreActivation.hold_beats(self, unit, "move_through", CoreActivation.MOVE_THROUGH)
 	# M1: a charge's Hit & Run step and Retreating Strike are the core's (its charge call steps the charger after the melee).
 	var hnr_attacked: bool = bool(report.get("can_shoot", false))
 	var _prof_atk_t0 := BattleSim.prof_t0()   # NML-1072: live shoot/melee resolution
@@ -1395,12 +1379,10 @@ func _solo_activate_one_ai_body() -> GameUnit:
 		await CoreActivation.run_wound_morale(self, unit, alive_before_dangerous, wounds_before_dangerous,
 			{"cause": "Dangerous terrain"})
 	# Below rules 3.6 the Spotter is the activation's END beat. The core's call fires it for a taken bearer and lands
-	# `spotted_round`; the table spots only when the core did not (a bearer the core does not know as a Spotter), counted.
-	if unit != null and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 and not (bool(report.get("core_took_beats", false)) \
-			and int(unit.unit_properties.get("spotted_round", -1)) == int(opr_army_manager.current_round)):
-		if bool(report.get("core_took_beats", false)):
-			CoreActivation.note_legacy(self, "table_beats", unit, [], "spot_pre_v36")
-		await _solo_try_precision_spot(unit)   # wave B: once per activation
+	# `spotted_round`; a bearer the core did not spot (one it does not know as a Spotter) is held (OD-B1).
+	if unit != null and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 and bool(report.get("core_took_beats", false)) \
+			and int(unit.unit_properties.get("spotted_round", -1)) != int(opr_army_manager.current_round):
+		CoreActivation.hold_beats(self, unit, "spot_pre_v36", ["Precision Spotter"])
 	# Ambush Re-Deployment fires "when a unit ... ENDS its activation" — the very last beat, after
 	# every attack and follow-up step, so the unit leaves with everything it did already resolved.
 	if unit != null and not unit.is_destroyed():
@@ -4401,14 +4383,13 @@ func _solo_mission_reserves_set_aside() -> void:
 ## unit already dead and every one of those signals comes here.
 func _solo_recycle_if_due(gu: GameUnit) -> void:
 	var cfg := _solo_reserve_cfg()
-	if cfg.is_empty() or not bool(cfg.get("recycle", false)) or gu == null or table == null:
-		return
-	if bool(gu.unit_properties.get("recycled", false)) or bool(gu.unit_properties.get("mission_reserve", false)) \
-			or bool(gu.get_meta("recycle_copy_made", false)):
+	if cfg.is_empty() or gu == null or table == null:
 		return
 	var pid: int = int(gu.unit_properties.get("player_id", 0))
 	var src := gu.source_data as OPRApiClient.OPRUnit
-	if not _solo_reserve_slots(cfg).has(pid) or src == null:
+	if src == null or not bool((ClassDB.instantiate("NmlCore") as Object).call("mission_recycle_due",
+			bool(cfg.get("recycle", false)), _solo_reserve_slots(cfg).has(pid), bool(gu.unit_properties.get("recycled", false)),
+			bool(gu.unit_properties.get("mission_reserve", false)), bool(gu.get_meta("recycle_copy_made", false)))):
 		return
 	var profile := src.duplicate_unit()
 	profile.selection_id = ""
@@ -4433,8 +4414,9 @@ func _solo_recycle_if_due(gu: GameUnit) -> void:
 ## D11a: at a round start with no unit of a covering side left on the table, that side's reserves are lost.
 func _solo_recycle_reserves_lost(round_number: int) -> void:
 	var cfg := _solo_reserve_cfg()
-	if cfg.is_empty() or not bool(cfg.get("recycle", false)) or round_number < int(cfg.get("from_round", 2)):
+	if cfg.is_empty():
 		return
+	var core: Object = ClassDB.instantiate("NmlCore")
 	for slot in _solo_reserve_slots(cfg):
 		var held: Array = []
 		var on_table := 0
@@ -4446,7 +4428,8 @@ func _solo_recycle_reserves_lost(round_number: int) -> void:
 				held.append(gu)
 			else:
 				on_table += 1
-		if on_table > 0 or held.is_empty():
+		if not bool(core.call("mission_reserves_lost", bool(cfg.get("recycle", false)), round_number,
+				int(cfg.get("from_round", 2)), on_table, held.size())):
 			continue
 		for gu in held:
 			(gu as GameUnit).unit_properties["ambush_reserve"] = false
@@ -4544,7 +4527,8 @@ func _solo_phase_zone_violation(gu: GameUnit) -> String:
 	var phases: Array = _solo_deploy_fsm["phases"]
 	var zone := _solo_phase_zone(phases[int(_solo_deploy_fsm["phase_i"])] as Array, solo_controller.human_slot)
 	var c := solo_controller.unit_centre(gu)
-	if DeploymentCatalog.in_zone(zone["style"], int(zone["player"]), Vector2(c.x, c.z) / 0.0254):
+	if SoloController.point_in_deploy_zone(DeploymentCatalog.zone_shapes(str(zone["id"]), int(zone["player"]),
+			_deploy_board_in()), Vector2(c.x, c.z)):
 		return ""
 	return "must be placed inside the marked zone"
 
@@ -5145,9 +5129,11 @@ func _solo_ai_cast_pools(report: Dictionary) -> void:
 func _solo_ai_activation_start(unit: GameUnit, report: Dictionary) -> bool:
 	var core_takes: bool = CoreActivation.takes_ai_activation(self, unit, report)
 	report["table_paid"] = not core_takes   # D-PAR3 15b: the table pays this activation's pre-volley part itself
+	if not core_takes and CoreActivation.takes_ai_charge(self, unit, report):
+		report["charge_door"] = true   # 3.5: the burst and the beats ride the core's charge call
 	if core_takes and CoreActivation.surprise_due(self, unit):
 		report["core_surprise"] = true
-	else:
+	elif not report.has("charge_door"):
 		await _solo_apply_surprise_attack(unit)
 	return core_takes
 
@@ -5201,26 +5187,12 @@ func _solo_pay_dangerous(unit: GameUnit, report: Dictionary, pre_cast_only := fa
 		await CoreActivation.run_dangerous(self, unit, dice)
 	if pre_cast_only:
 		return
-	if report.erase("core_beats") and not _solo_activation_unit_gone(unit):
+	if report.erase("core_beats") and not _solo_activation_unit_gone(unit):   # OD-B1: held, no table beat
 		report.erase("teleport_to")
-		CoreActivation.note_legacy(self, "table_beats", unit, [], "refused")
-		await _solo_apply_mend(unit)
-		await _solo_apply_breath_attack(unit)
-		await _solo_apply_utility_buffs(unit)
-		await _solo_apply_mind_control(unit)
-		await _solo_apply_piercing_tag(unit)
-		await _solo_apply_precision_tag(unit)
-		_solo_apply_precision_target(unit)
-		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-			await _solo_try_precision_spot(unit)
-		await _solo_apply_reckless_piercing(unit)
-		await _solo_apply_storm_attack(unit)
-		if not report.erase("teleport_declined"):
-			await _solo_apply_teleport(unit, report)
+		report.erase("teleport_declined")
+		CoreActivation.hold_beats(self, unit, "refused")
 	if report.erase("core_through") and not _solo_activation_unit_gone(unit):
-		CoreActivation.note_legacy(self, "table_beats", unit, [], "refused_through")
-		await _solo_apply_strafing(unit)
-		await _solo_apply_crossing_attack(unit)
+		CoreActivation.hold_beats(self, unit, "refused_through", CoreActivation.MOVE_THROUGH)
 
 
 ## The Surprise Attack burst the core's call did not fire, paid after the glide: measured as the body's own burst is (D19 (a), the

@@ -19,11 +19,11 @@ fn parse<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, String> {
     serde_json::from_str(json).map_err(|e| format!("malformed deployment query: {e}"))
 }
 
-/// `deployment::transport_fill` on the caller's stream: `capacities` = the fill candidates in list order (cargo
-/// capacity, 0 = a unit that may ride). Returns `{"fills": [t, c, t, c, ...], "state"}`.
-pub fn fill(capacities: &[i64], state: i64) -> VarDictionary {
+/// `deployment::transport_fill_spaces` on the caller's stream: `capacities` = the fill candidates in list order (cargo
+/// capacity, 0 = a unit that may ride), `needs` = each candidate's spaces. Returns `{"fills": [t, c, ...], "state"}`.
+pub fn fill(capacities: &[i64], needs: &[i64], state: i64) -> VarDictionary {
     let mut rng = stream(state);
-    let pairs = deployment::transport_fill(capacities, &mut rng);
+    let pairs = deployment::transport_fill_spaces(capacities, needs, &mut rng);
     let mut d = VarDictionary::new();
     d.set("fills", &pairs.iter().flat_map(|&(t, c)| [t as i64, c as i64]).collect::<PackedInt64Array>());
     d.set("state", rng.state_i64());

@@ -147,7 +147,9 @@ func _scripted_battle(face: bool) -> Dictionary:
 	var no_block := func(_p: Vector2) -> bool: return false
 	solo.deploy_army(zone, [Vector2(0, 0)], no_block, no_block, 7)
 	solo.army_manager.start_game()
-	var moved := solo.run_ai_turn()
+	var moved := 0
+	while solo.activate_next_ai_unit() != null:
+		moved += 1
 	var out := {"moved": moved, "digest": solo.state_digest(), "rng": solo._rng.state,
 		"positions": [], "log": [], "ai_yaws": [], "human_yaws": []}
 	for u in [h1, h2, a1, a2]:
