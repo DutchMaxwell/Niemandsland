@@ -663,26 +663,21 @@ def test_the_real_manifest_counts_the_beats_family_with_its_own_owners():
 
 MOVE_FILES_GROUP = sorted([
     "scripts/solo/movement_planner.gd", "scripts/solo/move_recorder.gd",
-    "scripts/solo/ai_mission_eval.gd", "scripts/solo/ai_clone.gd",
-    "scripts/solo/policy_order.gd", "scripts/solo/ai_round_planner.gd",
-    "scripts/solo/ai_shooting.gd",
+    "scripts/solo/ai_round_planner.gd", "scripts/solo/ai_shooting.gd",
 ])
 MOVE_TREE_GROUP = sorted("scripts/solo/solo_controller.gd:" + n for n in (
     "_act", "_solve_position", "_plan_for_round", "prime_round_plan", "_difficulty_target_pick"))
-MOVE_RESEARCH_GROUP = sorted("scripts/solo/solo_controller.gd:" + n for n in (
-    "_clone_active", "_solve_clone", "_teacher_rows_on", "_teacher_row",
-    "_flush_teacher_row", "_nearest_menu_entry", "_playout_net_gate", "_pick_features_wanted"))
 
 
 def test_the_real_manifest_counts_the_move_family_with_its_own_owners():
-    """one-core-move 1.5: move_executor, move_tree, move_research and move_files are counted with owners naming
-    one-core-move tasks; the deleted corridor probe and the core-routed charge_path_probe are not in move_executor."""
+    """one-core-move 1.5 / 4.1 / 4.3 / 4.4: move_executor, move_tree and move_files are counted with owners naming
+    one-core-move tasks; move_research, the GDScript search (gd_search), leaf evaluator and research files are gone."""
     manifest = json.loads((REPO / "tools/table_census.json").read_text())
     for g in ("move_executor", "move_tree", "move_research", "move_files"):
         assert g in manifest["groups"], f"missing census group {g}"
     assert sorted(manifest["groups"]["move_files"]) == MOVE_FILES_GROUP
     assert sorted(manifest["groups"]["move_tree"]) == MOVE_TREE_GROUP
-    assert sorted(manifest["groups"]["move_research"]) == MOVE_RESEARCH_GROUP
+    assert manifest["groups"]["move_research"] == []
     exec_group = set(manifest["groups"]["move_executor"])
     assert "scripts/solo/solo_controller.gd:_execute_move" in exec_group
     assert "scripts/solo/solo_controller.gd:_plan_positions" in exec_group
@@ -691,9 +686,10 @@ def test_the_real_manifest_counts_the_move_family_with_its_own_owners():
                     "charge_snap_fits_unit_budget", "charge_snap_failed_clauses"):
         assert f"scripts/solo/solo_controller.gd:{retired}" not in exec_group
     printed = run(REPO).stdout.splitlines()
-    for g in ("move_executor", "move_tree", "move_research"):
+    for g in ("move_executor", "move_tree"):
         rows = [ln.split() for ln in printed if ln.startswith(f"owner {g} ")]
         owners = {r[2]: r[4] for r in rows if r[2] != "TOTAL"}
         assert owners and all(step.startswith("one-core-move/") for step in owners.values()), (g, owners)
     assert run(REPO, "--check").returncode == 0
+    assert run(REPO, "--gate-tag", "gd_search").returncode == 0
 

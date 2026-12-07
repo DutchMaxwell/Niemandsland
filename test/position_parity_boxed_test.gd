@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## Replay the same fixed move inputs and expected outputs as the Rust pins.
 const Parity := preload("res://tools/position_parity.gd")
-const Replay := preload("res://tools/node_recheck.gd")
+const Replay := preload("res://tools/plain_state_replay.gd")
 
 func test_boxed_escape_pins_match_the_table() -> void:
 	var pins: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(

@@ -13,7 +13,6 @@ var _epoch0: int
 
 
 func before_test() -> void:
-	BattleSim._core_env = 0   # P4.D-66: pinned to the GDScript AI; with the core up the shipped brain and the Rust search decide
 	_epoch0 = AiActRecorder.rules_epoch
 	E2EBoot.arm_harness_mode()
 	_root_before = E2EBoot.root_children(get_tree())
@@ -22,6 +21,8 @@ func before_test() -> void:
 	await _runner.simulate_frames(4)
 	# both seats AI: saves and strike-backs auto-resolve, no dialog
 	SoloHarness.start(_main, [1, 2], 1)
+	_main.solo_controller.set_difficulty(1, SoloDifficulty.for_grade("nachtmahr"))
+	_main.solo_controller.set_difficulty(2, SoloDifficulty.for_grade("nachtmahr"))
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.current_round = 1
 	SoloHarness.instant(_main)
@@ -32,7 +33,6 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	BattleSim._core_env = -1
 	AiActRecorder.rules_epoch = _epoch0   # statics leak across gdUnit tests — restore
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null

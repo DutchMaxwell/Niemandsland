@@ -26,8 +26,8 @@
     "planner_shared": ["scripts/solo/ai_ev.gd", "scripts/solo/ai_combat_math.gd"],
     "move_executor": ["scripts/solo/solo_controller.gd:_avoid_fine_cells_in", "scripts/solo/solo_controller.gd:_charge_arc_cap", "scripts/solo/solo_controller.gd:_charge_band_in", "scripts/solo/solo_controller.gd:_core_move_diff", "scripts/solo/solo_controller.gd:_core_move_plan", "scripts/solo/solo_controller.gd:_core_move_step", "scripts/solo/solo_controller.gd:_cut_fliers_to_rest_legal", "scripts/solo/solo_controller.gd:_danger_detour", "scripts/solo/solo_controller.gd:_dangerous_count", "scripts/solo/solo_controller.gd:_execute_move", "scripts/solo/solo_controller.gd:_forbid_cells_in", "scripts/solo/solo_controller.gd:_gate_disp_caps_m", "scripts/solo/solo_controller.gd:_goal_in_dangerous", "scripts/solo/solo_controller.gd:_is_ledge_edge", "scripts/solo/solo_controller.gd:_ledges_world", "scripts/solo/solo_controller.gd:_long_unstable_move", "scripts/solo/solo_controller.gd:_move_check_on", "scripts/solo/solo_controller.gd:_move_v2_same", "scripts/solo/solo_controller.gd:_plan_cache_store", "scripts/solo/solo_controller.gd:_plan_move", "scripts/solo/solo_controller.gd:_plan_positions", "scripts/solo/solo_controller.gd:_plan_signature", "scripts/solo/solo_controller.gd:_priced_len_m", "scripts/solo/solo_controller.gd:_rest_legal_cut", "scripts/solo/solo_controller.gd:_retrace_to", "scripts/solo/solo_controller.gd:_retrace_wall_true", "scripts/solo/solo_controller.gd:_rigid_sweep_dangerous", "scripts/solo/solo_controller.gd:_rigid_targets_unstable", "scripts/solo/solo_controller.gd:_targets_in_dangerous", "scripts/solo/solo_controller.gd:_targets_in_difficult", "scripts/solo/solo_controller.gd:_terrain_grid_in", "scripts/solo/solo_controller.gd:_trail_climb_in", "scripts/solo/solo_controller.gd:_trails_cross_difficult", "scripts/solo/solo_controller.gd:_unit_wounds_now", "scripts/solo/solo_controller.gd:_walls_world", "scripts/solo/solo_controller.gd:climb_cost_on", "scripts/solo/solo_controller.gd:rescue_should_fire", "scripts/solo/solo_controller.gd:stall_progress_m", "scripts/solo/solo_controller.gd:through_toll_verdict"],
     "move_tree": ["scripts/solo/solo_controller.gd:_act", "scripts/solo/solo_controller.gd:_difficulty_target_pick", "scripts/solo/solo_controller.gd:_plan_for_round", "scripts/solo/solo_controller.gd:_solve_position", "scripts/solo/solo_controller.gd:prime_round_plan"],
-    "move_research": ["scripts/solo/solo_controller.gd:_clone_active", "scripts/solo/solo_controller.gd:_flush_teacher_row", "scripts/solo/solo_controller.gd:_nearest_menu_entry", "scripts/solo/solo_controller.gd:_pick_features_wanted", "scripts/solo/solo_controller.gd:_playout_net_gate", "scripts/solo/solo_controller.gd:_solve_clone", "scripts/solo/solo_controller.gd:_teacher_row", "scripts/solo/solo_controller.gd:_teacher_rows_on"],
-    "move_files": ["scripts/solo/ai_clone.gd", "scripts/solo/ai_mission_eval.gd", "scripts/solo/ai_round_planner.gd", "scripts/solo/ai_shooting.gd", "scripts/solo/move_recorder.gd", "scripts/solo/movement_planner.gd", "scripts/solo/policy_order.gd"]
+    "move_research": [],
+    "move_files": ["scripts/solo/ai_round_planner.gd", "scripts/solo/ai_shooting.gd", "scripts/solo/move_recorder.gd", "scripts/solo/movement_planner.gd"]
   },
   "allowed_callers": {
     "scripts/main.gd:_solo_apply_reanimation": ["@activation_start"],
@@ -139,18 +139,10 @@
     "scripts/solo/solo_controller.gd:_solve_position": ["@move_tree", "scripts/solo/solo_controller.gd:hit_and_run_move"],
     "scripts/solo/solo_controller.gd:_plan_for_round": ["@move_tree", "scripts/solo/solo_controller.gd:_commander_ranged_hold", "scripts/solo/solo_controller.gd:_nearest_uncontrolled_objective"],
     "scripts/solo/solo_controller.gd:prime_round_plan": ["scripts/main.gd:_run_solo_ai_turn", "scripts/main.gd:_solo_pump"],
-    "scripts/solo/solo_controller.gd:_difficulty_target_pick": ["scripts/solo/solo_controller.gd:nearest_human_unit"],
-    "scripts/solo/solo_controller.gd:_clone_active": ["scripts/solo/solo_controller.gd:_act"],
-    "scripts/solo/solo_controller.gd:_solve_clone": ["scripts/solo/solo_controller.gd:_act"],
-    "scripts/solo/solo_controller.gd:_teacher_rows_on": ["@move_research", "scripts/solo/solo_controller.gd:_menu_probe"],
-    "scripts/solo/solo_controller.gd:_teacher_row": ["@move_research", "scripts/solo/solo_controller.gd:_menu_probe"],
-    "scripts/solo/solo_controller.gd:_flush_teacher_row": ["scripts/solo/solo_controller.gd:_act"],
-    "scripts/solo/solo_controller.gd:_nearest_menu_entry": ["@move_research"],
-    "scripts/solo/solo_controller.gd:_playout_net_gate": ["@move_research", "scripts/solo/solo_controller.gd:_gd_search_allowed", "scripts/solo/solo_controller.gd:_planner_pick_unit"],
-    "scripts/solo/solo_controller.gd:_pick_features_wanted": ["scripts/solo/solo_controller.gd:_planner_pick_unit"]
+    "scripts/solo/solo_controller.gd:_difficulty_target_pick": ["scripts/solo/solo_controller.gd:nearest_human_unit"]
   },
   "owners": {
-    "groups": ["hit_save_shared", "dangerous_morale", "beats", "activation_start", "move_executor", "move_tree", "move_research"],
+    "groups": ["hit_save_shared", "dangerous_morale", "beats", "activation_start", "move_executor", "move_tree"],
     "retire": {
       "ai_volley": "P4.D-41/H-28",
       "human_volley": "P4.D-43/H-34",
@@ -237,8 +229,7 @@
         "scripts/main.gd:_solo_human_strafing": "beats_strafing"
       },
       "move_executor": {"scripts/solo/solo_controller.gd:_charge_arc_cap": "move_executor_table", "scripts/solo/solo_controller.gd:_charge_band_in": "move_executor_table", "scripts/solo/solo_controller.gd:_core_move_diff": "move_executor_table", "scripts/solo/solo_controller.gd:_core_move_plan": "move_executor_table", "scripts/solo/solo_controller.gd:_cut_fliers_to_rest_legal": "move_executor_table", "scripts/solo/solo_controller.gd:_danger_detour": "move_executor_table", "scripts/solo/solo_controller.gd:_execute_move": "move_executor_table", "scripts/solo/solo_controller.gd:_gate_disp_caps_m": "move_executor_table", "scripts/solo/solo_controller.gd:_move_away": "move_executor_table", "scripts/solo/solo_controller.gd:_move_toward": "move_executor_table", "scripts/solo/solo_controller.gd:_plan_move": "move_executor_table", "scripts/solo/solo_controller.gd:_plan_positions": "move_executor_table", "scripts/solo/solo_controller.gd:_priced_len_m": "move_executor_table", "scripts/solo/solo_controller.gd:_retrace_wall_true": "move_executor_table"},
-      "move_tree": {"scripts/main.gd:_run_solo_ai_turn": "move_tree_decision", "scripts/main.gd:_solo_pump": "move_tree_decision", "scripts/solo/solo_controller.gd:_act": "move_tree_decision", "scripts/solo/solo_controller.gd:_commander_ranged_hold": "move_tree_decision", "scripts/solo/solo_controller.gd:_nearest_uncontrolled_objective": "move_tree_decision", "scripts/solo/solo_controller.gd:activate_next_ai_unit": "move_tree_decision", "scripts/solo/solo_controller.gd:hit_and_run_move": "move_tree_decision", "scripts/solo/solo_controller.gd:nearest_human_unit": "move_tree_decision", "scripts/solo/solo_controller.gd:prime_round_plan": "move_tree_decision", "scripts/table_opponent_layer.gd:_unhandled_key_input": "move_tree_decision"},
-      "move_research": {"scripts/solo/solo_controller.gd:_act": "move_research_arms", "scripts/solo/solo_controller.gd:_flush_teacher_row": "move_research_arms", "scripts/solo/solo_controller.gd:_gd_search_allowed": "move_research_arms", "scripts/solo/solo_controller.gd:_menu_probe": "move_research_arms", "scripts/solo/solo_controller.gd:_planner_pick_unit": "move_research_arms", "scripts/solo/solo_controller.gd:_solve_clone": "move_research_arms"}
+      "move_tree": {"scripts/main.gd:_run_solo_ai_turn": "move_tree_decision", "scripts/main.gd:_solo_pump": "move_tree_decision", "scripts/solo/solo_controller.gd:_act": "move_tree_decision", "scripts/solo/solo_controller.gd:_commander_ranged_hold": "move_tree_decision", "scripts/solo/solo_controller.gd:_nearest_uncontrolled_objective": "move_tree_decision", "scripts/solo/solo_controller.gd:activate_next_ai_unit": "move_tree_decision", "scripts/solo/solo_controller.gd:hit_and_run_move": "move_tree_decision", "scripts/solo/solo_controller.gd:nearest_human_unit": "move_tree_decision", "scripts/solo/solo_controller.gd:prime_round_plan": "move_tree_decision", "scripts/table_opponent_layer.gd:_unhandled_key_input": "move_tree_decision"}
     }
   },
   "tag_vocabulary": "erlkoenig live_helper table_live tree gd_search table_dead tools_only test_only dead",
@@ -257,9 +248,7 @@
       "tree": "block_chance_from charge_score classify impact_ev melee_ev ravage_ev shoot_ev"
     },
     "scripts/solo/ai_planner.gd": {
-      "erlkoenig": "_advance_label _centre _describe _enemy_keys _intent _menu_holders_on _name_of _nearest_enemy _tail_cap_for brain_breadth_stamp clock_knobs close_margin depth_discount horizon imagined_round_end_enabled intent_line leaf_opener_stamp menu_advance_k_on menu_wide_on playout_rich playout_rush_k_on points_knob_stamp seat_mode set_search_budget table_fidelity_stamp top_k_default",
-      "gd_search": "_advance_shoots _below_half _best_charge _best_shoot _blend_score _can_activate _can_shoot_at _clamp_to_band _cross_round _end_threat _gap_m _imagined_round_end _marker_holder _node_dump_stream _order_mode _other_player _plain_candidates _playout_pick _playout_round_tail _playout_sig _policy_candidates _policy_step _policy_step_net _record_node _reorder_within_unit _round_start_refresh _safe_advance _second_wave _unactivated candidates candidates_wide full_playout menu_covers menu_covers_in plan plan_with_rollout rollout_boundaries take_last_leaf",
-      "tools_only": "close close_node_dump"
+      "erlkoenig": "_advance_label _centre _describe _enemy_keys _intent _menu_holders_on _name_of _nearest_enemy _tail_cap_for brain_breadth_stamp clock_knobs close_margin depth_discount horizon imagined_round_end_enabled intent_line leaf_opener_stamp menu_advance_k_on menu_wide_on playout_rich playout_rush_k_on points_knob_stamp seat_mode set_search_budget table_fidelity_stamp top_k_default"
     },
     "scripts/solo/ai_position.gd": {
       "tree": "_band_pick _candidate_points _covered_shot_exists _evaluate _positive_loc_exists _seize_in _threatened _why _worth_overriding solve"
@@ -271,8 +260,7 @@
     },
     "scripts/solo/battle_sim.gd": {
       "erlkoenig": "_attached_hero_rules _bearer_slot _carries_command _centre_of _command_bearer _granted_rules _living_centre _model_kit _plain_vec3 _plain_vec3s _stamp_hero_aura _unit_profile _vec3_of _vec3s_of capture carries_command cast_phase_enabled core_enabled default_command_picks dist_in edge_gap_in hero_fold_enabled mask_secret_for spacing_enabled state_from_plain state_to_plain unit_profile_dyn",
-      "gd_search": "_append_attached_models _append_attached_positions _apply_cast_effect _apply_expected_wounds _below_half _best_spell_target _cast_origins _cast_phase _cast_token_pool _ctx_of _draw_cast_tokens _engage_gap_in _expected_melee_morale _expected_remaining _expected_shooting_morale _fill_vocab _fold_dist_in _fold_hero_profiles _held_for _load_vocab _los_clear _morale_dither _morale_fails_expected _parse_rule _pick_cast _plan_cast_tokens _profiles_of _rule_pairs _scourge_phantom_ev _spacing_fraction _spell_damage_ev_of _spell_ev_from _unit_group _wounds_left apply_carry_step apply_destroy_step board_rows can_hold_marker clone_state control_gap_in marker_point_in melee_threat playout_seize prof_mark prof_t0 profile_enabled reply_threat resolve resolve_stochastic sabotage_winner sees spell_ev_of vp_end_bonus vp_round_add vp_score_end vp_score_round",
-      "tools_only": "_corridor_forced_through_plain _crosses_difficult_plain _melee_shroud_charge_in_plain _plain_centre board_row_indices charge_illegal_plain profile_reset reset_round_mods"
+      "table_live": "prof_mark prof_t0 profile_enabled"
     }
   }
 }

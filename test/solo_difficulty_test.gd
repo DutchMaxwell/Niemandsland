@@ -135,13 +135,12 @@ func test_resolver_env_beats_preset_and_preset_decides_when_unset() -> void:
 	assert_str(_resolve_with_env("style", "nachtmahr", "nachtmahr", "")).is_equal("?")
 
 
-## Ship path (one-core-move MV-7): Albtraum runs on the core search (`planner_v0`: packed ONNX brain when
-## up, else the core's hand leaf) whenever the core is up.
+## Ship path (one-core-move MV-7/MV-12): Albtraum always runs on the core search (`planner_v0`:
+## packed ONNX brain when up, else the core's hand leaf), never the decision tree.
 func test_nachtmahr_runs_on_the_planner_only_with_core_and_brain() -> void:
-	assert_str(SoloDifficulty.preset_for_nachtmahr(true, true)).is_equal("planner_v0")
-	assert_str(SoloDifficulty.preset_for_nachtmahr(true, false)).is_equal("planner_v0")
-	assert_str(SoloDifficulty.preset_for_nachtmahr(false, true)).is_equal("nachtmahr")
-	assert_str(SoloDifficulty.preset_for_nachtmahr(false, false)).is_equal("nachtmahr")
+	assert_str(SoloDifficulty.preset_for_nachtmahr(true)).is_equal("planner_v0")
+	assert_str(SoloDifficulty.preset_for_nachtmahr(false)).is_equal("planner_v0")
+	assert_str(SoloDifficulty.preset_for_nachtmahr()).is_equal("planner_v0")
 	# The shipped budget is the MEASURED one (every Erlkönig number of record ran 10/3).
 	assert_int(SoloDifficulty.SHIP_SEARCH_TOP_K).is_equal(10)
 	assert_int(SoloDifficulty.SHIP_SEARCH_HORIZON).is_equal(3)

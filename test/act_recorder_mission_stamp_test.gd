@@ -156,7 +156,5 @@ func test_the_header_stamps_the_aifix_knobs() -> void:
 
 
 func test_the_header_does_not_stamp_the_eval_variant() -> void:
-	AiMissionEval.eval_variant = 3
 	var k: Dictionary = AiActRecorder._header_line(_state(), Callable()).get("knobs", {})
-	AiMissionEval.eval_variant = 0
 	assert_bool(k.has("eval_variant")).override_failure_message("the leaf eval is the core's own; no arm to stamp").is_false()

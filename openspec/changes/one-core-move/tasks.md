@@ -111,7 +111,7 @@ pull request. The task labels MV-n are the names the blocker rows use. Epoch for
 
 ## 4. Deletions
 
-- [ ] 4.1 MV-10: the research arms only GDScript serves (behaviour cloning, net playouts and the policy hooks of
+- [x] 4.1 MV-10: the research arms only GDScript serves (behaviour cloning, net playouts and the policy hooks of
   `ai_planner.gd`, with their tools and flags). Blocked by Q2. Proof: census down, no `NML_CLONE` or `NML_PLAYOUT_NET`
   left in `scripts/`.
 - [ ] 4.2 MV-11: the GDScript move executor (`_execute_move`, `_plan_positions`, `_plan_move`, the core move step and its
@@ -119,10 +119,10 @@ pull request. The task labels MV-n are the names the blocker rows use. Epoch for
   one line. The executor tests move to the door; the parity harness's table half is frozen. Depends on 2.2, 2.3 (and
   so on Q3), 2.4, 2.5, 2.6 and 1.5, after a clean soak. Proof: rows (a) and (b) flip; census down (the
   `move_executor` group); the gdUnit shards and the position parity cargo tests green.
-- [ ] 4.3 MV-12: the GDScript search (`AiPlanner.plan_with_rollout` and its search-only functions, one file per pull
+- [x] 4.3 MV-12: the GDScript search (`AiPlanner.plan_with_rollout` and its search-only functions, one file per pull
   request) and the tools only it drives; the statics the core reads stay. Depends on 3.1, 3.2 and 4.1. Proof: row (c)
   flips; an arena smoke shows no GDScript search phase.
-- [ ] 4.4 MV-13: `ai_mission_eval.gd` and the per-pick feature hooks; the core statics and act header say the core's own
+- [x] 4.4 MV-13: `ai_mission_eval.gd` and the per-pick feature hooks; the core statics and act header say the core's own
   evaluator. Depends on 4.3 and 1.5. Proof: the act header is byte-identical for shipped presets; census down.
 - [ ] 4.5 MV-14: the planner pipeline of `movement_planner.gd`, `move_recorder.gd` and its tool and tests; the geometry
   helpers still called move verbatim to a small geometry file; the `NML_CORE_MOVE` switch is retired. Depends on 4.2

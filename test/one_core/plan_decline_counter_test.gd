@@ -1,10 +1,8 @@
 extends GdUnitTestSuite
-## P4.D-61 / one-core-move MV-8: the planner decline counter. `SoloController.note_plan` counts planner outcomes into
-## CoreActivation.legacy["plan_decline"]: "core:<reason>" when `_core_plan` declines, "rollout:used|unused" when the
-## GDScript AiPlanner.plan_with_rollout fallback runs (only for research presets / env or with the core off).
-## On a shipped grade (`planner_v0`), a core decline holds the unit with one note naming the core's reason and does not
-## fall back to GDScript search. On a research preset, counting does not alter the GDScript decision. Constructed: bare
-## units, a stub core node.
+## P4.D-61 / one-core-move MV-8 / MV-12: the planner decline counter. `SoloController.note_plan` counts planner outcomes
+## into CoreActivation.legacy["plan_decline"]: "core:<reason>" when `_core_plan` declines. With the GDScript search
+## retired, any core decline (shipped or research preset) holds the unit with one note naming the core's reason.
+## Constructed: bare units, a stub core node.
 
 const IN2M := 0.0254
 
@@ -35,11 +33,9 @@ func after_test() -> void:
 	OS.unset_environment("NML_TABLE_CENSUS")
 	OS.unset_environment("NML_AIFIX")
 	OS.unset_environment("NML_EVAL_VARIANT")
-	OS.unset_environment("NML_PLAYOUT_NET")
 	AiPlanner.opener_by_finish = false
 	AiPlanner.no_end_threat = false
 	AiPlanner.playout_search = false
-	AiMissionEval.fit_mode = false
 	BattleSim.hero_fold = false
 	BattleSim.morale_by_probability = false
 	BattleSim.reply_v2 = false
@@ -135,31 +131,19 @@ func test_a_refused_game_header_is_counted_as_a_decline() -> void:
 	assert_int(_decline_notes(report, "header refused").size()).is_equal(1)
 
 
-func test_a_declining_core_on_a_research_preset_decides_exactly_like_no_core() -> void:
-	var off := _controller(null, "planner_v1")
-	var chosen_off := _pick(off)
-	var log_off := str(off.decision_log)
-	assert_int(_plan_decline().get("rollout:used", 0) + _plan_decline().get("rollout:unused", 0)).is_equal(1)
-	assert_bool(_plan_decline().keys().any(func(k: String) -> bool: return k.begins_with("core:"))).is_false()
-	CoreActivation.legacy.clear()
-	var declining := _controller(StubCore.new(), "planner_v1")
-	var chosen_dec := _pick(declining)
-	var d := _plan_decline()
-	assert_int(d.get("core:PlantedReason", 0)).override_failure_message("counts: %s" % [d]).is_equal(1)
-	assert_int(d.get("rollout:used", 0) + d.get("rollout:unused", 0)).override_failure_message("counts: %s" % [d]).is_equal(1)
-	assert_str(chosen_dec.unit_id).is_equal(chosen_off.unit_id)
-	assert_object(chosen_dec).is_same(declining.army_manager.game_units["Taker"])
-	assert_str(str(declining.decision_log)).override_failure_message("a decline changed the planner's decision record").is_equal(log_off)
-
-
-func test_explicit_gd_search_env_falls_back_after_counting_a_decline() -> void:
-	OS.set_environment("NML_PLAYOUT_NET", "1")
-	var sc := _controller(StubCore.new(), "planner_v0")
-	var chosen := _pick(sc)
-	var d := _plan_decline()
-	assert_int(d.get("core:PlantedReason", 0)).override_failure_message("counts: %s" % [d]).is_equal(1)
-	assert_int(d.get("rollout:used", 0) + d.get("rollout:unused", 0)).override_failure_message("counts: %s" % [d]).is_equal(1)
-	assert_object(chosen).is_same(sc.army_manager.game_units["Taker"])
+func test_a_declining_core_on_a_research_preset_holds_without_gdscript_fallback() -> void:
+	for grade in ["planner_v1", "planner_v0s"]:
+		CoreActivation.legacy.clear()
+		var declining := _controller(StubCore.new(), grade)
+		var chosen := _pick(declining)
+		var d := _plan_decline()
+		assert_int(d.get("core:PlantedReason", 0)).override_failure_message("%s counts: %s" % [grade, d]).is_equal(1)
+		assert_int(d.get("rollout:used", 0) + d.get("rollout:unused", 0)) \
+			.override_failure_message("%s counts: %s" % [grade, d]).is_equal(0)
+		assert_object(chosen).is_same(declining.army_manager.game_units["Idler"])
+		var report := declining._act(chosen)
+		assert_int(int(report.get("action", -1))).is_equal(AiDecision.Action.HOLD)
+		assert_int(_decline_notes(report, "PlantedReason").size()).is_equal(1)
 
 
 func test_counting_draws_no_dice() -> void:

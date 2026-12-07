@@ -122,15 +122,12 @@ static func reset_ai_statics() -> void:
 	AiPlanner.points_strength = false
 	AiPlanner.table_fidelity = false
 	AiPlanner.playout_search = false
-	AiPlanner.playout_net = {}
 	AiPlanner.opener_seat = false
 	BattleSim.morale_by_probability = false
 	BattleSim.reply_v2 = false
 	BattleSim.reply_skip_activated = false
 	BattleSim.reply_hold_gate = false
 	BattleSim.hero_fold = false
-	AiMissionEval.fit_mode = false
-	AiMissionEval.eval_variant = 0
 
 
 ## Push a real mouse button event through the viewport's full input pipeline (_input -> GUI ->

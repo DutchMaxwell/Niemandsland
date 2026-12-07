@@ -1,7 +1,7 @@
 extends SceneTree
 ## Stage A: fixed action -> final table model positions vs the Rust executor.
 ## No target selection, combat, dice, or changes to the production controller.
-const Replay := preload("res://tools/node_recheck.gd")
+const Replay := preload("res://tools/plain_state_replay.gd")
 const IN2M := 0.0254
 
 class FixtureArmy extends OPRArmyManager:

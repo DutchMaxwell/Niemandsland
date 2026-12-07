@@ -63,7 +63,7 @@ func test_without_a_saved_grade_the_game_plays_todays_albtraum(timeout := 120000
 	await _boot("")
 	assert_str(_main._solo_interactive_grade).is_equal("nachtmahr")
 	var d := _seat_ai()
-	var ran := SoloDifficulty.preset_for_nachtmahr(BattleSim.core_enabled(), _main.solo_controller.shipped_brain_ready())
+	var ran := SoloDifficulty.preset_for_nachtmahr(_main.solo_controller.shipped_brain_ready())
 	assert_str(d.grade_name).is_equal(ran)
 	await E2EBoot.settle(get_tree())
 
@@ -71,7 +71,7 @@ func test_without_a_saved_grade_the_game_plays_todays_albtraum(timeout := 120000
 func test_game_start_logs_albtraum_and_its_brain_once(timeout := 120000) -> void:
 	await _boot("")
 	var d := _seat_ai()
-	var missing := SoloGrade.erlkoenig_missing(BattleSim.core_enabled(), _main.solo_controller.shipped_brain_ready())
+	var missing := SoloGrade.erlkoenig_missing(_main.solo_controller.shipped_brain_ready())
 	var want := ("NACHTMAHR — Albtraum (core search — Erlkönig did not load)" if missing else "NACHTMAHR — Albtraum (Erlkönig)") \
 		if d.planner else "NACHTMAHR — Albtraum (decision tree — Erlkönig did not load)"
 	_main.opr_army_manager.start_game()
