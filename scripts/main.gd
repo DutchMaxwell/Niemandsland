@@ -7857,41 +7857,6 @@ func _solo_ips_melee_mod(striker: GameUnit) -> Dictionary:
 	return {"mod": 1, "note": "Infiltrating Precision Strike: +1 to hit in melee this round"}
 
 
-## Retreating Strike (resolver wave A — "once per round, when this unit ends its move within 3\"
-## of enemy units after being in melee, pick one of them and roll X dice for each model with this
-## rule in this unit; for each 6+ the target takes one wound"): fires on the automated post-melee
-## Hit-&-Run step (the human's manual post-melee drag is untracked — the Versatile precedent).
-func _solo_retreating_strike(unit: GameUnit) -> void:
-	if unit == null or solo_controller == null or opr_army_manager == null:
-		return
-	for m in _solo_joined_chain(unit):
-		var member := m as GameUnit
-		if member.get_alive_count() == 0:
-			continue
-		for e in RulesRegistry.unit_rules_of_primitive(member, "Ravage"):
-			var ed := e as Dictionary
-			if str((ed.get("params", {}) as Dictionary).get("trigger", "")) != "post_melee_move":
-				continue
-			var n := str(ed["name"])
-			if int(member.unit_properties.get("retreating_strike_round", -1)) == opr_army_manager.current_round:
-				continue
-			var tgt := solo_controller.nearest_human_unit(unit)
-			if tgt == null or solo_controller.nearest_melee_gap_in(unit, tgt) > 3.0:
-				continue
-			member.unit_properties["retreating_strike_round"] = opr_army_manager.current_round
-			var x := maxi(int(ed.get("rating", 0)), 1)
-			var dice := x * member.get_alive_count()
-			var owner_lbl: String = _roller_label(member)
-			var rs_faces: Array = await _solo_tray_roll(dice, AiCombatMath.RAVAGE_WOUND_TARGET, owner_lbl, "ravage")
-			var wounds: int = AiCombatMath.ravage_wounds(rs_faces)
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.COMBAT,
-					"%s: %s strikes while retreating — %d dice → %d wound%s on %s (no save)" % [
-					n, member.get_name(), dice, wounds, ("" if wounds == 1 else "s"), tgt.get_name()], true)
-			if wounds > 0:
-				await _solo_land_wounds(tgt, wounds, 0)
-
-
 ## Vengeance placement ("when this unit is fully destroyed, place as many Vengeance markers on the
 ## unit that destroyed it as models with this rule in this unit at the beginning of the game"):
 ## fires at the three shared kill seams (both volley paths + melee consolidation). Marker count =
@@ -13160,19 +13125,6 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 	if melee and not core_melee:
 		CoreActivation.hold_human_charge(self, attacker, target)   # OD-B1: no table melee, the activation stays open
 		return
-	if melee and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_117_DEFENDER_STEP:   # from 117 the core's own step (M4a)
-		# Hit & Run (cut C): "being in melee" covers the DEFENDER too — the AI's charged unit may take
-		# its once-per-round 3" step after the melee resolves (the human's own bearers move manually —
-		# on a two-human table the defender is one, #1719).
-		# after_shoot=false: the melee leg (covers the Fighter half, never the Shooter half).
-		if target != null and not target.is_destroyed() and _solo_is_ai_unit(target) \
-				and solo_controller.hit_and_run_move(target, false):
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: %s steps up to 3\" out of the melee" % [solo_controller._hit_and_run_pick(target, false), target.get_name()], true)
-			await _solo_retreating_strike(target)   # resolver wave A: the post-melee step may lash out
-		elif target != null and not target.is_destroyed() and _solo_is_ai_unit(target) and battle_log != null \
-				and not solo_controller.last_hit_and_run_note.is_empty():   # UX-19: only some models carry it
-			battle_log.log_event(BattleLog.Category.MOVEMENT, solo_controller.last_hit_and_run_note, true)
 	if not melee and not await CoreActivation.human_shoot(self, attacker, target, Callable(), auto):   # step 38 (O15 (1)): a core unit's volley
 		CoreActivation.note_legacy(self, "human_shoot", attacker, [target])
 		var why: String = CoreActivation.auto_refused if not CoreActivation.auto_refused.is_empty() \

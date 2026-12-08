@@ -225,9 +225,9 @@ deploy_sequence scripts/solo/solo_controller.gd:vanguard_notes 4 1
 deploy_sequence TOTAL 1312 165
 hit_save_shared scripts/main.gd:_solo_apply_vs_marks 56 0
 hit_save_shared scripts/main.gd:_solo_hits 141 0
-hit_save_shared scripts/main.gd:_solo_land_wounds 18 2
+hit_save_shared scripts/main.gd:_solo_land_wounds 18 1
 hit_save_shared scripts/main.gd:_solo_save_batch 237 1
-hit_save_shared TOTAL 452 3
+hit_save_shared TOTAL 452 2
 human_cast TOTAL 0 0
 human_shoot TOTAL 0 0
 marker_setup scripts/main.gd:_solo_defender_places_markers 31 1
@@ -239,8 +239,7 @@ marker_setup scripts/solo/objective_layout.gd:_roll_off 5 1
 marker_setup scripts/solo/objective_layout.gd:_sweep 11 1
 marker_setup scripts/solo/objective_layout.gd:generate 52 4
 marker_setup TOTAL 157 13
-melee_charge scripts/main.gd:_solo_retreating_strike 35 1
-melee_charge TOTAL 35 1
+melee_charge TOTAL 0 0
 move_executor TOTAL 0 0
 move_files scripts/solo/ai_shooting.gd 234 5
 move_files TOTAL 234 5
@@ -330,9 +329,8 @@ owner beats beats_strafing 2 one-core-beats/strafing
 owner beats TOTAL 7 -
 owner dangerous_morale other_rule_hits 1 H-38
 owner dangerous_morale TOTAL 1 -
-owner hit_save_shared melee_exception 1 H-39
 owner hit_save_shared other_rule_hits 2 H-38
-owner hit_save_shared TOTAL 3 -
+owner hit_save_shared TOTAL 2 -
 owner move_tree move_tree_decision 2 one-core-move/4.6
 owner move_tree TOTAL 2 -
 AI LAYER LINES: 2218
@@ -450,4 +448,4 @@ adapter deployment scripts/solo/solo_controller.gd:point_in_deploy_zone 5 return
 adapter deployment scripts/solo/solo_controller.gd:reinforcement_zone_text 7 builds a log or prompt text from values other functions decided
 adapter deployment scripts/terrain_overlay.gd:set_style_zones 7 draws zones or tray bands
 adapter deployment scripts/terrain_overlay.gd:style_zones 4 draws zones or tray bands
-TABLE LINES LEFT: 7942
+TABLE LINES LEFT: 7907

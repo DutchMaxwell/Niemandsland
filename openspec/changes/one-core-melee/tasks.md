@@ -26,5 +26,5 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 
 ## 4. The charged defender's Hit & Run step (M4)
 
-- [ ] 4.1 The core takes the charged defender's Hit & Run step and Retreating Strike behind rules epoch 115; delete
+- [x] 4.1 The core takes the charged defender's Hit & Run step and Retreating Strike behind rules epoch 117; delete
   `_solo_retreating_strike`.
