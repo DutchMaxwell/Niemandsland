@@ -280,7 +280,6 @@ planner_shared scripts/solo/ai_ev.gd:bane_boost_window 26 1
 planner_shared scripts/solo/ai_ev.gd:block_chance 9 8
 planner_shared scripts/solo/ai_ev.gd:brace_unit_rule 10 2
 planner_shared scripts/solo/ai_ev.gd:charge_score 39 4
-planner_shared scripts/solo/ai_ev.gd:ctx_for 81 39
 planner_shared scripts/solo/ai_ev.gd:facet_applies 12 15
 planner_shared scripts/solo/ai_ev.gd:guarded_family_on 7 1
 planner_shared scripts/solo/ai_ev.gd:has_exact_rule 17 13
@@ -292,7 +291,6 @@ planner_shared scripts/solo/ai_ev.gd:most_models_family_on 10 6
 planner_shared scripts/solo/ai_ev.gd:most_models_of 5 1
 planner_shared scripts/solo/ai_ev.gd:over_in_gate 14 4
 planner_shared scripts/solo/ai_ev.gd:precision_base_stands_down 10 1
-planner_shared scripts/solo/ai_ev.gd:profile_ev 228 5
 planner_shared scripts/solo/ai_ev.gd:ravage_ev 16 1
 planner_shared scripts/solo/ai_ev.gd:regen_family_on 8 5
 planner_shared scripts/solo/ai_ev.gd:rule_on_all_models 24 11
@@ -305,7 +303,7 @@ planner_shared scripts/solo/ai_ev.gd:takedown_rule_for_profile 10 2
 planner_shared scripts/solo/ai_ev.gd:unit_rating 14 13
 planner_shared scripts/solo/ai_ev.gd:versatile_best_mode 14 2
 planner_shared scripts/solo/ai_ev.gd:versatile_enabled 5 2
-planner_shared TOTAL 1850 249
+planner_shared TOTAL 1541 205
 planner_tag erlkoenig 52 692
 planner_tag live_helper 5 32
 planner_tag table_dead 16 90
@@ -324,9 +322,12 @@ owner hit_save_shared other_rule_hits 2 H-38
 owner hit_save_shared TOTAL 2 -
 owner move_tree move_tree_decision 2 one-core-move/4.6
 owner move_tree TOTAL 2 -
-AI LAYER LINES: 2218
+AI LAYER LINES: 2603
+ai_layer scripts/main.gd:_solo_pick_overlay_target 76 The AI's shooting target pick: ranks the valid human units by the solo targeting key and breaks ties by expected wounds; the rules core referees the volley at the pick (it checks validity again and refuses an invalid target). Called by _run_ai_shooting only.
 ai_layer scripts/solo/ai_ev.gd:block_chance_from 16 Expected share of hits a defender saves, for AiSpell.spell_damage_ev, its only caller; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.
 ai_layer scripts/solo/ai_ev.gd:classify 13 Sorts a unit into shooter, fighter or mixed for the AI's move choice; called by _act, _commander_role and hit_and_run_move, never through the target pick the retreating strike uses.
+ai_layer scripts/solo/ai_ev.gd:ctx_for 81 Builds the stat context the AI's value estimates read (Quality, Defense, cover, held); called by the controller's choosers and the AI's target pick, never by a resolver.
+ai_layer scripts/solo/ai_ev.gd:profile_ev 228 Expected wounds of one weapon profile against one defender, the value the AI ranks legal targets and actions by; called by the AI's target pick (_solo_pick_overlay_target) and AiEv's own shoot, melee and charge estimates, never by a resolver.
 ai_layer scripts/solo/ai_planner.gd 250 Search knobs and the intent sentence for the log; read by the controller, main.gd, the hand-off adapter and the activation recorder.
 ai_layer scripts/solo/ai_position.gd 400 Scores candidate spots for the AI's position choice (advance spot, Hit & Run, Teleport); no dice; called by SoloController._solve_position only.
 ai_layer scripts/solo/ai_round_planner.gd 192 Assigns AI units to markers, a choice among legal moves; called by SoloController._plan_for_round only.
@@ -441,4 +442,4 @@ adapter deployment scripts/solo/solo_controller.gd:point_in_deploy_zone 5 return
 adapter deployment scripts/solo/solo_controller.gd:reinforcement_zone_text 7 builds a log or prompt text from values other functions decided
 adapter deployment scripts/terrain_overlay.gd:set_style_zones 7 draws zones or tray bands
 adapter deployment scripts/terrain_overlay.gd:style_zones 4 draws zones or tray bands
-TABLE LINES LEFT: 7665
+TABLE LINES LEFT: 7356
