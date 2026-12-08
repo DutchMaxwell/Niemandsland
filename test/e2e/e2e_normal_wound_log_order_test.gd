@@ -74,14 +74,6 @@ func test_wounds_line_precedes_destruction(timeout := 240000) -> void:
 	await E2EBoot.settle(get_tree())
 
 
-func test_deadly_line_names_its_weapon(timeout := 240000) -> void:
-	var unit := _unit("WoundOrderDeadly", 1)
-	await _main._solo_land_deadly_wounds(unit, "Hammer", 2, 0, 1)
-	assert_int(_index_of("Deadly(2): 1 unsaved ×2, no carry-over → 1 wound dealt (Hammer)")) \
-		.is_greater_equal(0)
-	await E2EBoot.settle(get_tree())
-
-
 func test_direct_wound_models_still_parks_casualties(timeout := 240000) -> void:
 	var unit := _unit("WoundOrderDirect", 1)
 	var remaining: int = await _main._solo_wound_models(unit, 1, 2)

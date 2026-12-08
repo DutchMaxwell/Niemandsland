@@ -56,6 +56,8 @@ from pathlib import Path
 
 FUNC = re.compile(r"^(?:static\s+)?func\s+(\w+)")
 TOP = re.compile(r"^(?:static\b|func\b|class\b|const\b|var\b|signal\b|enum\b|extends\b|@)")
+# A top-level data declaration (`file:NAME` ids): const / var / static var / enum at column 0, annotations allowed.
+TOP_DECL = re.compile(r"^(?:@\w+(?:\([^)]*\))?\s+)*(?:static\s+)?(?:const|var|enum)\s+(\w+)")
 CALLISH = re.compile(r"\b(?:call|call_deferred|callv|Callable|bind)\b")
 CLASS = re.compile(r"^class_name\s+(\w+)")
 # The dice and random entry points of scripts/: none may appear in the source of an ai_layer id, nor in any function it
@@ -105,9 +107,19 @@ class Source:
         self.code = [strip_comment(ln) if "#" in ln else ln for ln in self.lines]
         self.text = "\n".join(self.code)
         self.funcs = [(i, m.group(1)) for i, ln in enumerate(self.lines) if (m := FUNC.match(ln))]
+        self.decls = [(i, m.group(1)) for i, ln in enumerate(self.lines) if (m := TOP_DECL.match(ln))]
+
+    def start(self, name):
+        """First line of a column-0 function or, failing that, of a top-level data declaration (const/var/enum)."""
+        return next((i for i, n in self.funcs + self.decls if n == name), None)
+
+    def is_decl(self, name):
+        return all(n != name for _, n in self.funcs) and any(n == name for _, n in self.decls)
 
     def span(self, name):
-        start = next((i for i, n in self.funcs if n == name), None)
+        """Lines of a function or top-level declaration: from its first line to the next column-0 declaration, so the
+        spans of one file never overlap and the comment block above a declaration belongs to the one before it."""
+        start = self.start(name)
         if start is None:
             return None
         return next((i for i in range(start + 1, len(self.lines)) if TOP.match(self.lines[i])), len(self.lines)) - start
@@ -156,11 +168,20 @@ def census(root, manifest, sites=None, sources=None):
                 rows.append((group, ident, len(src.lines), n[True], n[False]))
                 continue
             call, ref = re.compile(r"\b%s\(" % name), re.compile(r"[\"']%s[\"']" % name)
+            own = range(0)
+            if src.is_decl(name):  # a data declaration is "called" wherever its name is read; its own lines are not a reader
+                call, own = re.compile(r"\b%s\b" % name), range(src.start(name), src.start(name) + src.span(name))
+                klass = next((m.group(1) for ln in src.lines if (m := CLASS.match(ln))), None)
+                far = re.compile(r"\b%s\.%s\b" % (klass, name) if klass else r"\.%s\b" % name)  # another file names the class
             for rel, other in sources.items():
                 for i, code in enumerate(other.code if name in other.text else ()):
-                    if (m := FUNC.match(code)) and m.group(1) == name:
+                    if ((m := FUNC.match(code)) and m.group(1) == name) or (rel == file and i in own):
                         continue
-                    if call.search(code) or (ref.search(code) and CALLISH.search(code)):
+                    if own and rel != file:
+                        hit = far.search(code)
+                    else:
+                        hit = call.search(code) or (ref.search(code) and CALLISH.search(code))
+                    if hit:
                         n[not rel.startswith("test/")] += 1
                         caller = f"{rel}:{other.enclosing(i)}"
                         ok = {caller, "@" + members.get(caller, "\0")} & set(allowed.get(ident, []))
@@ -230,7 +251,7 @@ def ai_layer(root, manifest, sources):
                 for o, g in sorted(counted.items()) if _overlap(ident, o)]
         bad += [f"ai_layer {ident} overlaps the ai_layer id {o}: its lines would be listed twice"
                 for o in sorted(spec) if o != ident and _overlap(ident, o)]
-        start = next(i for i, n in src.funcs if n == name) if name else 0
+        start = src.start(name) if name else 0
         lines = src.span(name) if name else len(src.lines)
         if dice := dice_tokens(src.code[start:start + lines]):
             bad.append(f"ai_layer {ident} holds a dice or random token ({', '.join(dice)}): dice are rules, not an AI choice")
@@ -246,6 +267,12 @@ def ai_layer(root, manifest, sources):
     census(root, {"groups": {"ai_layer": [i for i in live if ":" in i]}}, sites, sources)
     bad += [f"ai_layer {ident} is called from rule code {caller} (group {rule[caller]}): it decides a rule outcome there"
             for _, ident, caller in sorted(set(sites)) if caller in rule]
+    # Data is stricter than calls: a top-level declaration read by ANY counted function (not only RULE_FILES) is rule
+    # data, whether it is an ai_layer id of its own or sits inside a whole-file ai_layer id.
+    fn_ids = {i: g for i, g in counted.items() if ":" in i}
+    bad += [f"ai_layer {ident} is read by counted code {caller} (group {fn_ids[caller]}): rule data stays counted"
+            for _, ident, caller in sorted(set(sites))
+            if caller in fn_ids and caller not in rule and sources[ident.partition(":")[0]].is_decl(ident.partition(":")[2])]
     for ident in (i for i in live if ":" not in i):
         klass = next((m.group(1) for ln in sources[ident].lines if (m := CLASS.match(ln))), "(?!)")
         pat = re.compile(r"\b%s\b|res://%s" % (klass, re.escape(ident)))
@@ -254,6 +281,14 @@ def ai_layer(root, manifest, sources):
             start = next((i for i, n in src.funcs if n == name), None) if src else None
             if start is not None and pat.search("\n".join(src.code[start:start + src.span(name)])):
                 bad.append(f"ai_layer {ident} is used by rule code {caller} (group {g}): it decides a rule outcome there")
+        names = "|".join(sorted({n for _, n in sources[ident].decls}))
+        data = re.compile(r"\b%s\.(%s)\b" % (klass, names)) if names else None
+        for caller, g in sorted(fn_ids.items()) if data else ():
+            src, name = sources.get(caller.partition(":")[0]), caller.partition(":")[2]
+            start = src.start(name) if src else None
+            if start is not None and src.rel != ident and (m := data.search("\n".join(src.code[start:start + src.span(name)]))):
+                bad.append(f"ai_layer {ident}: its declaration {m.group(1)} is read by counted code {caller} (group {g}): "
+                           "rule data stays counted")
     return rows, bad
 
 
