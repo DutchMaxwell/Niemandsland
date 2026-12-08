@@ -73,3 +73,31 @@ fn a_fractional_disc_zone_keeps_its_float_centre() {
     assert_eq!(deploy_break(&rim, false, &[], &area, EPOCH_105_ZONE_BASE_EDGE), Some(DeployBreak::OutsideZone));
     assert_eq!(deploy_break(&rim, false, &[], &area, EPOCH_104_TWO_BEARERS), None);
 }
+
+/// GF / AoF Advanced Rulebook 3.6.0 p.6: the roll-off winner places one unit, the opponent one, "then the players
+/// continue alternating in placing one unit each": the first deployer may stand one unit ahead, the other side never,
+/// while the other side still has units to place.
+#[test]
+fn players_alternate_one_unit_each_from_the_roll_off_winner() {
+    use crate::deployment::{deploy_order_break, OrderBreak};
+    // P1 won: its first unit (1 to 0) is in turn, a second one before P2 answers (2 to 0) is not.
+    assert_eq!(deploy_order_break(false, 6, 1, 1, 1, 0, true), None);
+    assert_eq!(deploy_order_break(false, 5, 1, 1, 2, 0, true), Some(OrderBreak::OutOfTurn { mine: 2, theirs: 0 }));
+    // P2 lost: one each is in turn (1 to 1), a second in a row (2 to 1) is not.
+    assert_eq!(deploy_order_break(false, 5, 2, 1, 1, 1, true), None);
+    assert_eq!(deploy_order_break(false, 4, 2, 1, 2, 1, true), Some(OrderBreak::OutOfTurn { mine: 2, theirs: 1 }));
+    // The same 1 to 0 by the loser is out of turn: the roll-off, not the first placer, decides.
+    assert_eq!(deploy_order_break(false, 6, 2, 1, 1, 0, true), Some(OrderBreak::OutOfTurn { mine: 1, theirs: 0 }));
+    // "until all units have been deployed": once the other side has nothing left, the rest is placed in a row.
+    assert_eq!(deploy_order_break(false, 2, 1, 1, 4, 2, false), None);
+}
+
+/// 3.6.1 army-book Scout: "After all other units are deployed, may be deployed ...": a Scout placed while non-Scout
+/// units of either side are still waiting breaks the order; a Scout is no unit of the alternation.
+#[test]
+fn a_scout_waits_until_every_other_unit_is_down() {
+    use crate::deployment::{deploy_order_break, OrderBreak};
+    assert_eq!(deploy_order_break(true, 4, 1, 1, 0, 0, true), Some(OrderBreak::ScoutEarly { waiting: 4 }));
+    assert_eq!(deploy_order_break(true, 0, 2, 1, 0, 3, false), None);
+    assert_eq!(deploy_order_break(true, 0, 1, 1, 9, 0, false), None, "Scouts are not counted against the alternation");
+}

@@ -79,8 +79,8 @@ deploy_arrival scripts/solo/solo_controller.gd:reserve_alias_claim 18 1
 deploy_arrival scripts/solo/solo_controller.gd:set_aside_human_ambush 27 1
 deploy_arrival scripts/solo/solo_controller.gd:unit_all_models_ambush_redeploy 13 1
 deploy_arrival scripts/solo/solo_controller.gd:unit_has_ambush 22 5
-deploy_arrival scripts/solo/solo_controller.gd:unit_in_reserve 9 84
-deploy_arrival TOTAL 1348 237
+deploy_arrival scripts/solo/solo_controller.gd:unit_in_reserve 9 85
+deploy_arrival TOTAL 1348 238
 deploy_dead TOTAL 0 0
 deploy_placement scripts/solo/ai_deployment.gd:DEPLOY_WALL_CLEARANCE_M 7 1
 deploy_placement scripts/solo/ai_deployment.gd:FORWARD_EDGE_W 8 1
@@ -175,7 +175,6 @@ deploy_sequence scripts/main.gd:_solo_phase_zone_violation 16 1
 deploy_sequence scripts/main.gd:_solo_roles_chosen 6 2
 deploy_sequence scripts/main.gd:_solo_roles_set 16 2
 deploy_sequence scripts/main.gd:_solo_run_redeployment 35 1
-deploy_sequence scripts/main.gd:_table_warn_deploy_order 28 1
 deploy_sequence scripts/main.gd:_units_still_on_tray 29 2
 deploy_sequence scripts/main.gd:solo_scout_starts_with_first_turn 5 1
 deploy_sequence scripts/main.gd:table_deploy_break 46 1
@@ -184,11 +183,11 @@ deploy_sequence scripts/solo/solo_controller.gd:_deploy_blocked_flying 3 3
 deploy_sequence scripts/solo/solo_controller.gd:_deploy_blocked_normal 1 3
 deploy_sequence scripts/solo/solo_controller.gd:_deploy_gates 2 3
 deploy_sequence scripts/solo/solo_controller.gd:_deploy_place_id 40 2
-deploy_sequence scripts/solo/solo_controller.gd:_deploy_zone_shapes 3 7
+deploy_sequence scripts/solo/solo_controller.gd:_deploy_zone_shapes 3 8
 deploy_sequence scripts/solo/solo_controller.gd:bases_of_slot 25 4
 deploy_sequence scripts/solo/solo_controller.gd:deploy_army 10 1
 deploy_sequence scripts/solo/solo_controller.gd:deploy_begin 118 3
-deploy_sequence scripts/solo/solo_controller.gd:deploy_finish 14 2
+deploy_sequence scripts/solo/solo_controller.gd:deploy_finish 85 2
 deploy_sequence scripts/solo/solo_controller.gd:deploy_main_total 6 1
 deploy_sequence scripts/solo/solo_controller.gd:deploy_next_one 9 5
 deploy_sequence scripts/solo/solo_controller.gd:deploy_next_scout 7 4
@@ -203,7 +202,7 @@ deploy_sequence scripts/solo/solo_controller.gd:deploy_scouts_pending 7 6
 deploy_sequence scripts/solo/solo_controller.gd:deploy_set_gates 5 1
 deploy_sequence scripts/solo/solo_controller.gd:deploy_set_zone 7 1
 deploy_sequence scripts/solo/solo_controller.gd:deploy_side_resolve 9 1
-deploy_sequence scripts/solo/solo_controller.gd:deploy_spot 64 1
+deploy_sequence scripts/solo/solo_controller.gd:deploy_spot 56 1
 deploy_sequence scripts/solo/solo_controller.gd:deploy_take_queue 11 1
 deploy_sequence scripts/solo/solo_controller.gd:nearest_enemy_gap_in 16 1
 deploy_sequence scripts/solo/solo_controller.gd:occupied_from_live_bases 16 1
@@ -215,7 +214,7 @@ deploy_sequence scripts/solo/solo_controller.gd:scout_gap_in 5 4
 deploy_sequence scripts/solo/solo_controller.gd:unit_has_scout 13 11
 deploy_sequence scripts/solo/solo_controller.gd:unit_has_vanguard 10 1
 deploy_sequence scripts/solo/solo_controller.gd:vanguard_notes 4 1
-deploy_sequence TOTAL 1278 165
+deploy_sequence TOTAL 1313 165
 hit_save_shared scripts/main.gd:_solo_land_wounds 18 1
 hit_save_shared scripts/main.gd:_solo_save_batch 237 1
 hit_save_shared TOTAL 255 2
@@ -346,7 +345,7 @@ ai_layer scripts/solo/solo_controller.gd:_difficulty_target_pick 50 The AI picks
 ai_layer scripts/solo/solo_controller.gd:_plan_for_round 61 Assigns AI units to markers, a choice among legal moves; called by _act, _commander_ranged_hold, _nearest_uncontrolled_objective and prime_round_plan.
 ai_layer scripts/solo/solo_controller.gd:_solve_position 122 The AI picks a spot among legal ones and the move door referees the move; called by _act and hit_and_run_move.
 ai_layer scripts/solo/solo_controller.gd:prime_round_plan 8 Starts the round's marker assignment for the AI; called by main.gd's AI turn pump (_run_solo_ai_turn, _solo_pump).
-ADAPTER LINES: 1229
+ADAPTER LINES: 1274
 adapter deployment scripts/deployment_roll_off.gd:on_command 10 relays the roll-off between host and guest; the dice come from the core door roll_off
 adapter deployment scripts/deployment_roll_off.gd:press 10 relays the roll-off between host and guest; the dice come from the core door roll_off
 adapter deployment scripts/deployment_roll_off.gd:reset 4 relays the roll-off between host and guest; the dice come from the core door roll_off
@@ -399,6 +398,7 @@ adapter deployment scripts/main.gd:_solo_strip_fire 21 deployment panel: shows a
 adapter deployment scripts/main.gd:_solo_style_rect 12 bounding box of a zone polygon for the core door deploy_place
 adapter deployment scripts/main.gd:_solo_unlock_table 13 lifts the mouse limit of a prompt
 adapter deployment scripts/main.gd:_sync_move_trails_deployment 8 switches the move trails off during deployment
+adapter deployment scripts/main.gd:_table_warn_deploy_order 33 counts the table for the core door deploy_order_break and words its answer; without a roll-off the first placer stands in for it
 adapter deployment scripts/main.gd:_table_warn_deployment 13 shows the refusal the core door deploy_break returned (through table_deploy_break)
 adapter deployment scripts/main.gd:_tray_names 19 builds a log or prompt text from values other functions decided
 adapter deployment scripts/main.gd:solo_scout_band_words 9 builds a log or prompt text from values other functions decided
@@ -427,8 +427,9 @@ adapter deployment scripts/solo/deployment_catalog.gd:styles_for_board 12 reads 
 adapter deployment scripts/solo/deployment_catalog.gd:zone_polygons 18 reads the deployment zone catalogue (data access)
 adapter deployment scripts/solo/deployment_catalog.gd:zone_shapes 7 reads the deployment zone catalogue (data access)
 adapter deployment scripts/solo/objective_layout.gd:_doctrine_choice 35 packs the query of the core door doctrine_place and returns its answer
+adapter deployment scripts/solo/solo_controller.gd:_deploy_base_rows 15 marshals each model's base into the core deployment doors' query rows (deploy_place, deploy_settle); decides nothing
 adapter deployment scripts/solo/solo_controller.gd:_gate_in 5 formats a distance for a refusal text
-adapter deployment scripts/solo/solo_controller.gd:_land_core_models 16 moves the models onto the positions the core door deploy_place returned
+adapter deployment scripts/solo/solo_controller.gd:_land_core_models 13 moves the models onto the positions the core door deploy_place returned
 adapter deployment scripts/solo/solo_controller.gd:_vanguard_note 11 builds a log or prompt text from values other functions decided
 adapter deployment scripts/solo/solo_controller.gd:base_in_deploy_zone 6 returns the answer of the core door deploy_zone_admits_base
 adapter deployment scripts/solo/solo_controller.gd:gate_violation 16 packs the query of the core door deploy_gate_break and turns its answer into the refusal text
@@ -437,4 +438,4 @@ adapter deployment scripts/solo/solo_controller.gd:point_in_deploy_zone 5 return
 adapter deployment scripts/solo/solo_controller.gd:reinforcement_zone_text 7 builds a log or prompt text from values other functions decided
 adapter deployment scripts/terrain_overlay.gd:set_style_zones 7 draws zones or tray bands
 adapter deployment scripts/terrain_overlay.gd:style_zones 4 draws zones or tray bands
-TABLE LINES LEFT: 7602
+TABLE LINES LEFT: 7637
