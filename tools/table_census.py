@@ -161,6 +161,7 @@ def census(root, manifest, sites=None, sources=None):
     members = {i: g for g, ids in manifest["groups"].items() for i in ids}
     allowed = manifest.get("allowed_callers", {})
     rows, bad = [], set()
+    klasses = {m.group(1): rel for rel, s in sources.items() for ln in s.lines[:40] if (m := CLASS.match(ln))}
     for group, ids in sorted(manifest["groups"].items()):
         for ident in sorted(ids):
             file, _, name = ident.partition(":")
@@ -190,6 +191,12 @@ def census(root, manifest, sites=None, sources=None):
                         hit = far.search(code)
                     else:
                         hit = call.search(code) or (ref.search(code) and CALLISH.search(code))
+                        if hit and rel != file and other.span(name) is not None and not other.is_decl(name) \
+                                and not re.search(r"\.\s*%s\(" % name, code) and not ref.search(code):
+                            hit = None   # a bare name( in a file with its own function of that name calls its own
+                        if hit and (q := re.search(r"\b([A-Z]\w*)\s*\.\s*%s\(" % name, code)) and \
+                                klasses.get(q.group(1), file) != file and len(call.findall(code)) == 1:
+                            hit = None   # Other.name( names another script class that has its own function of that name
                     if hit:
                         n[not rel.startswith("test/")] += 1
                         caller = f"{rel}:{other.enclosing(i)}"

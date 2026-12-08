@@ -243,7 +243,7 @@
     "scripts/solo/ai_deployment.gd:_blocked_at": ["@deploy_placement"],
     "scripts/solo/ai_deployment.gd:_disc_sample_offsets": ["@deploy_placement"],
     "scripts/solo/ai_deployment.gd:_nearest_objective_distance": ["@deploy_placement"],
-    "scripts/solo/ai_deployment.gd:_shuffle": ["@deploy_dead", "scripts/boardgen_town_life.gd:_add_crows", "scripts/boardgen_town_life.gd:_add_rats", "scripts/boardgen_town_scenes.gd:plan"],
+    "scripts/solo/ai_deployment.gd:_shuffle": ["@deploy_dead"],
     "scripts/solo/ai_deployment.gd:_spot_free": ["@deploy_placement"],
     "scripts/solo/ai_deployment.gd:best_spot": ["@deploy_placement"],
     "scripts/solo/ai_deployment.gd:footprint_margins": ["@deploy_placement"],
