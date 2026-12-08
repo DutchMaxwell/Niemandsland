@@ -849,6 +849,20 @@ func test_the_table_zone_probe_is_gone() -> void:
 		.override_failure_message("the controller keeps a zone probe").is_false()
 
 
+## one-core-deploy 3.2 (D4 door): the Reinforcement round start is the core's (`NmlCore.reinforcement_round_start`, rules
+## epoch 121). Both round starts call the door's beat; neither runs the table's own arrival search or AI offer any more.
+## RED: put `_reinforcement_arrivals(` or `_solo_reinforcement_ai_offers(` back into a round start.
+func test_the_reinforcement_round_start_asks_the_core() -> void:
+	var mn := _source("res://scripts/main.gd")
+	assert_bool(_span(mn, "func _reinforcement_round_start(").contains("\"reinforcement_round_start\"")) \
+		.override_failure_message("the beat does not ask the core").is_true()
+	for fn in ["func _solo_round_start(", "func _solo_both_ai_round_start("]:
+		var body := _span(mn, fn)
+		assert_bool(body.contains("_reinforcement_round_start(")).override_failure_message("%s skips the door" % fn).is_true()
+		assert_bool(body.contains("_reinforcement_arrivals(") or body.contains("_solo_reinforcement_ai_offers(")) \
+			.override_failure_message("%s still runs the table's own Reinforcement beat" % fn).is_false()
+
+
 ## one-core-deploy 2.3: the mission reserve rules are the core's. The arrival die, the reserves a side loses with
 ## nothing on the table, the one recycled copy and a phase's unit count are asked of NmlCore; the table only throws the
 ## tray dice and lands the outcome. RED: put a `>= arrive_on`, an `on_table > 0` or a `match share` back into the table.

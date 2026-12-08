@@ -387,31 +387,30 @@ func _cancel_open_ghost() -> void:
 			return
 
 
-## "R rotates, Esc drops it" names two keys on one keyboard. Broadcasting it would tell the opponent
+## "R rotates, Esc declines" names two keys on one keyboard. Broadcasting it would tell the opponent
 ## to press keys that do nothing on their machine.
 func test_the_placement_prompt_stays_local(timeout := 120000) -> void:
 	var u := _carrier("Clan Rats", 2)
 	await _drive_placement_ghost(u)
-	assert_int(_logged_containing("R rotates, Esc drops it")) \
+	assert_int(_logged_containing("R rotates, Esc declines")) \
 		.override_failure_message("fixture check: the prompt must be written locally:\n%s" % _log_text()) \
 		.is_equal(1)
-	assert_int(_sent_containing("R rotates, Esc drops it")) \
+	assert_int(_sent_containing("R rotates, Esc declines")) \
 		.override_failure_message("a keyboard prompt for the local hand was broadcast to the opponent (sent: %s)" % str(_sent_lines())) \
 		.is_equal(0)
 	await E2EBoot.settle(get_tree())
 
 
-## The cancel answer to that same prompt: the copy still arrives, only at the automatic spot. It is
-## the mis-click correction of exclusion 3, one screen wide.
-func test_the_cancelled_placement_line_stays_local(timeout := 120000) -> void:
+## The cancel answer to that same prompt is a DECLINE ("you MAY place a new copy", RULING 08.12.b): the ghost hands
+## back no spots, and the arrival then logs the lost return as a rule line that travels (the opponent sees it too).
+func test_a_cancelled_placement_declines_and_the_lost_line_travels(timeout := 120000) -> void:
 	var u := _carrier("Clan Rats", 2)
 	await _drive_placement_ghost(u)
-	assert_int(_logged_containing("placement cancelled")) \
-		.override_failure_message("fixture check: the cancel must be answered locally:\n%s" % _log_text()) \
-		.is_equal(1)
-	assert_int(_sent_containing("placement cancelled")) \
-		.override_failure_message("a mis-click correction aimed at the local hand was broadcast (sent: %s)" % str(_sent_lines())) \
-		.is_equal(0)
+	assert_int(_logged_containing("placement cancelled")).override_failure_message("no 'automatic spot' answer any more").is_equal(0)
+	_main._reinforcement_lost(u, 3)
+	assert_int(_logged_containing("so the return is lost")).override_failure_message("the lost line:\n%s" % _log_text()).is_equal(1)
+	assert_int(_sent_containing("so the return is lost")) \
+		.override_failure_message("the lost return was not broadcast (sent: %s)" % str(_sent_lines())).is_equal(1)
 	await E2EBoot.settle(get_tree())
 
 
@@ -566,9 +565,9 @@ func test_the_no_free_spot_line_travels(timeout := 120000) -> void:
 	await E2EBoot.settle(get_tree())
 
 
-## Place what fits, forfeit the rest — the maintainer's Reanimation pattern. A short unit that says
-## nothing looks to the opponent exactly like a unit that lost models to shooting they missed.
-func test_the_forfeit_line_travels(timeout := 120000) -> void:
+## A copy is the WHOLE unit (RULING 08.12.b): a window that holds only part of it places nothing - no short copy,
+## no forfeit line - and the "no free spot" answer travels to the opponent.
+func test_a_window_too_small_for_the_whole_copy_places_nothing(timeout := 120000) -> void:
 	var u := _carrier("Clan Rats", 4)
 	var inch: float = OPRArmyManager.INCHES_TO_METERS
 	var trect: Rect2 = _main._table_rect()
@@ -577,12 +576,9 @@ func test_the_forfeit_line_travels(timeout := 120000) -> void:
 	# row with room for one or two models — never the whole four.
 	_blanket_edge_strip(Rect2(trect.position, Vector2(4.0 * inch, 2.6 * inch)))
 	await _main._reinforcement_arrive_one(u, 3)
-	assert_int(_logged_containing("forfeited")) \
-		.override_failure_message("fixture check: the window must fit some but not all of the unit:\n%s" % _log_text()) \
-		.is_equal(1)
-	assert_int(_sent_containing("forfeited")) \
-		.override_failure_message("models were forfeited silently as far as the opponent is concerned (sent: %s)" % str(_sent_lines())) \
-		.is_equal(1)
+	assert_int(_logged_containing("forfeited")).override_failure_message("a short copy was placed:\n%s" % _log_text()).is_equal(0)
+	assert_int(_sent_containing("no free spot")) \
+		.override_failure_message("the refusal did not travel (sent: %s)" % str(_sent_lines())).is_equal(1)
 	await E2EBoot.settle(get_tree())
 
 
