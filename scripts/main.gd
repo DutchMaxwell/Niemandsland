@@ -1427,27 +1427,34 @@ func _solo_ensure_playing_phase() -> void:
 		_solo_begin_rapid_ambush_round_one()
 
 
-## Re-Deployment at the game-start transition (wave 7): the AI counter-deploys up to two
-## carriers now that the human's arrangement is final; human carriers get a rules reminder.
+## Re-Deployment at the game-start transition: the rules core re-places the AI side's units (up to two, alternating,
+## the side that activates next first: round 1's opener, the roll-off winner); a human army holding the rule is told
+## what the player may do by hand - the game does not judge the player's re-deployment yet.
 func _solo_run_redeployment() -> void:
 	if solo_controller == null:
 		return
-	for r in solo_controller.redeployment_pass():
+	var winner_is_ai := bool(_solo_deploy_fsm.get("winner_is_ai", true))
+	var first: int = solo_controller.ai_slot if winner_is_ai else solo_controller.human_slot
+	for r in solo_controller.redeployment_pass(first):
 		var rd := r as Dictionary
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.MOVEMENT,
 				"Re-Deployment: %s is removed and deployed again (%.1f\" nearer a marker) — %s" % [
 				(rd["unit"] as GameUnit).get_name(), float(rd["gain_in"]), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(rd["unit"] as GameUnit))], true)
 	if battle_log != null and opr_army_manager != null:
-		var yours: PackedStringArray = []
+		var carrier: GameUnit = null
 		for u in opr_army_manager.get_game_units_for_player(solo_controller.human_slot):
 			var gu := u as GameUnit
-			if gu != null and gu.get_alive_count() > 0 and RulesRegistry.unit_rule_active(gu, "Re-Deployment") \
-					and not (gu.has_method("is_attached") and gu.is_attached()):
-				yours.append(gu.get_name())
-		if not yours.is_empty():
+			if gu != null and gu.get_alive_count() > 0 and not (gu.has_method("is_attached") and gu.is_attached()):
+				carrier = SoloController.redeploy_carrier_of(gu)
+				if carrier != null:
+					break
+		if carrier != null:
 			battle_log.log_event(BattleLog.Category.GENERAL,
-				"Re-Deployment: you may remove up to two of yours and deploy them again now (%s)" % ", ".join(yours), false)
+				("Re-Deployment (%s): you may now remove up to two of your units from the table, any units, and deploy them "
+				+ "again (the book: players alternate one unit at a time, %s first; the AI has already placed its own). "
+				+ "Move them by hand - the game does not check this yet.")
+				% [carrier.get_name(), "the AI" if winner_is_ai else "you"], false)
 
 
 ## Rapid Ambush (army-book: "Counts as having Ambush, but may be deployed at the start of any round,

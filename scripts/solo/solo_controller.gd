@@ -10030,66 +10030,79 @@ var _redeploy_done: bool:
 const REDEPLOY_MIN_GAIN_IN := 3.0     # re-place only when the new spot is at least this much nearer a marker
 
 
-## Re-Deployment (wave 7 — official text: "After all other units are deployed (excluding units
-## that were set aside), you may remove up to two friendly units from the table and deploy them
-## again."): the AI deployed blind to the human's final arrangement — the game-start transition
-## IS the rule's counter-deploy moment. Re-places up to max_units carriers whose recorded zone
-## now offers a spot >= REDEPLOY_MIN_GAIN_IN closer to an objective. Returns [{unit, gain_in}].
-func redeployment_pass() -> Array:
+## Re-Deployment at the game-start transition, decided by the rules core (`NmlCore.deploy_redeploy`; 3.6.1 army books:
+## "After all other units are deployed (excluding units that were set aside), you may remove up to two friendly units
+## from the table and deploy them again. Players alternate in placing Re-Deployment units, starting with the player
+## that activates next."). An AI side holding the rule (a carrier, or a hero joined to one) re-places up to two of its
+## units on the table; the core says which, in which order (`first_side` 1|2 = the side that activates next) and where.
+## A human side moves nothing here (main logs what the player may do). Host only online. Returns [{unit, gain_in}].
+func redeployment_pass(first_side: int = 1) -> Array:
 	var out: Array = []
-	if _redeploy_done or army_manager == null:
+	if _redeploy_done or army_manager == null or (is_inside_tree() and multiplayer.has_multiplayer_peer() and not multiplayer.is_server()):
 		return out
 	_redeploy_done = true
-	var carriers: Array = []
-	for u in army_manager.get_game_units_for_player(ai_slot):
-		var gu := u as GameUnit
-		if gu == null or gu.get_alive_count() <= 0 or unit_in_reserve(gu):
+	var half := _table_half_extents()
+	var ai_slots: Array = difficulty_by_slot.keys() if not difficulty_by_slot.is_empty() else [ai_slot]
+	var zones := [[-half.x, -half.y, half.x * 2.0, half.y * 2.0], [-half.x, -half.y, half.x * 2.0, half.y * 2.0]]
+	var zoned := [false, false]
+	var by_key := {}
+	var rows: Array = []
+	for u in army_manager.get_all_game_units():
+		var unit := u as GameUnit
+		var ms: Array = _deploy_models(unit) if unit != null and unit.get_alive_count() > 0 else []
+		if ms.is_empty() or unit_in_reserve(unit) or (unit.has_method("is_attached") and unit.is_attached()):
+			continue   # an attached hero's models ride in its host's rows
+		var pid := int(unit.unit_properties.get("player_id", 0))
+		if pid != 1 and pid != 2:
 			continue
-		if gu.has_method("is_attached") and gu.is_attached():
-			continue
-		if RulesRegistry.unit_rule_active(gu, "Re-Deployment") and _deploy_zone_of.has(gu):
-			carriers.append(gu)
-	if carriers.is_empty():
+		var base_rows: Array = _deploy_base_rows(ms)
+		var carrier: GameUnit = redeploy_carrier_of(unit)
+		var c := unit_centre(unit)
+		if _deploy_zone_of.has(unit) and not zoned[pid - 1] and not RulesRegistry.unit_rule_active(unit, "Scout"):
+			var z: Rect2 = _deploy_zone_of[unit]   # the side's zone of record (a Scout's is its band)
+			zones[pid - 1] = [z.position.x, z.position.y, z.size.x, z.size.y]
+			zoned[pid - 1] = true
+		rows.append({"key": unit.get_name(), "models": base_rows, "side": pid, "pos": [c.x, c.z],
+			"scout": RulesRegistry.unit_rule_active(unit, "Scout"),
+			"ignores_terrain": unit.has_special_rule("Strider") or unit.has_special_rule("Flying"),
+			"regiment": _is_regiment(unit), "skirmish": CoherencyChecker.book_chain_in(unit) <= 6.0,
+			"facing_rad": (ms[0] as ModelInstance).node.rotation.y, "re_deploy": carrier != null and ai_slots.has(pid),
+			"max_units": int(RulesRegistry.unit_param(carrier, "Re-Deployment", "max_units", 2)) if carrier != null else 2})
+		by_key[unit.get_name()] = unit
+	var marks: Array = []
+	for o in _deploy_objectives:
+		marks.append([(o as Vector2).x, (o as Vector2).y])
+	var q := {"units": rows, "zones": zones, "objectives": marks, "first_side": first_side if first_side == 2 else 1,
+		"table_ft": [half.x * 2.0 / 0.3048, half.y * 2.0 / 0.3048], "rules_epoch": AiActRecorder.rules_epoch}
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var res: Dictionary = core.call("deploy_redeploy", JSON.stringify(q, "", false, true), AiActRecorder._terrain_line(terrain_type_at))
+	if res.is_empty():
+		push_error("NmlCore.deploy_redeploy refused Re-Deployment: %s" % str(core.call("last_error")))
 		return out
-	var max_units := int(RulesRegistry.unit_param(carriers[0], "Re-Deployment", "max_units", 2))
-	var no_block := func(_p: Vector2) -> bool: return false
-	for gu in carriers:
-		if out.size() >= max_units:
-			break
-		var unit := gu as GameUnit
-		var zone: Rect2 = _deploy_zone_of[unit]
-		var radius := _deploy_footprint_radius(unit)
-		var footprint := _deploy_footprint_offsets(unit)
-		var base_r := _deploy_base_radius(_deploy_models(unit))
-		var ignores_terrain: bool = unit.has_special_rule("Strider") or unit.has_special_rule("Flying")
-		var blocked: Callable = _deploy_blocked_flying if ignores_terrain else _deploy_blocked_normal
-		if not blocked.is_valid():
-			blocked = no_block
-		# Occupied = every OTHER on-table unit's footprint (both sides — current, post-arrangement truth).
-		var occupied: Array = []
-		for o in army_manager.get_all_game_units():
-			var ou := o as GameUnit
-			if ou == null or ou == unit or ou.get_alive_count() <= 0 or unit_in_reserve(ou):
-				continue
-			occupied.append({"pos": Vector2(unit_centre(ou).x, unit_centre(ou).z),
-				"radius": _deploy_footprint_radius(ou)})
-		var spot := AiDeployment.best_spot(zone, _deploy_objectives, occupied, radius, blocked, 0.025, radius, footprint, base_r)
-		if spot == Vector2.INF:
-			continue
-		var cur := Vector2(unit_centre(unit).x, unit_centre(unit).z)
-		var gain_m := _nearest_objective_dist_m(cur) - _nearest_objective_dist_m(spot)
-		var gain_in := gain_m / INCHES_TO_METERS
-		if gain_in < REDEPLOY_MIN_GAIN_IN:
-			continue
-		_place_unit_at(unit, spot, true)
-		record_decision({"kind": "deploy", "unit": unit.get_name(),
-			"rule": "Re-Deployment: after all other units are deployed, remove up to two friendly units and deploy them again",
-			"candidates": [], "chosen": "re-placed %.1f\" nearer a marker" % gain_in,
-			"why": "counter-deploy at game start", "data": {"gain_in": snappedf(gain_in, 0.1)}})
-		out.append({"unit": unit, "gain_in": gain_in})
+	for e in res["events"]:
+		var ev := e as Dictionary
+		record_decision({"kind": "deploy", "unit": str(ev["unit"]), "rule": str(ev["rule"]), "candidates": [],
+			"chosen": str(ev["chosen"]), "why": str(ev["why"]), "data": {}})
+	for r in res["re_placed"]:
+		var rp := r as Dictionary
+		var unit := by_key[str(rp["key"])] as GameUnit
+		_land_core_models(unit, rp["spot"], rp["models"])
+		out.append({"unit": unit, "gain_in": float(rp["gain_in"])})
 	if not out.is_empty():
-		_resolve_deploy_overlaps()
+		deploy_finish()
 	return out
+
+
+## The unit (or a hero joined to it) whose Re-Deployment the army holds, or null. A joined Commander is attached to its
+## host; its rule still counts for the army (the book's rule is the army's to use, wherever the hero stands).
+static func redeploy_carrier_of(unit: GameUnit) -> GameUnit:
+	if RulesRegistry.unit_rule_active(unit, "Re-Deployment"):
+		return unit
+	for h in unit.get_attached_heroes():
+		var hero := h as GameUnit
+		if hero != null and hero.get_alive_count() > 0 and RulesRegistry.unit_rule_active(hero, "Re-Deployment"):
+			return hero
+	return null
 
 
 func _nearest_objective_dist_m(p: Vector2) -> float:
