@@ -128,3 +128,23 @@ fn re_position_artillery_sees_no_target_behind_the_wood_from_119() {
     assert!(has(&open, EPOCH_119_RULE_SIGHT), "in the open: a shoot target");
     assert!(has(&wood, EPOCH_117_DEFENDER_STEP), "below 119 the gate stays open");
 }
+
+/// "Models can't see through solid obstacles, including the perimeter of other units (friendly or enemy), but they can
+/// always see through friendly models from their own unit" (3.6.0, Line of Sight). One bearer model at x 0, a wide model
+/// at x 6" on the line to "b": as the bearer's own joined hero it never blocks; as another friendly unit it does.
+#[test]
+fn own_unit_models_never_block_a_rule_pick_other_units_do() {
+    let open = board(false);
+    let (mut st, _) = buff_line();
+    st.positions[0] = vec![[0.0, 0.0, 0.0]];
+    st.radii = Rc::new(vec![vec![IN2M], vec![2.0 * IN2M], vec![IN2M; 3], vec![]]);
+    st.alive[0] = 1;
+    st.positions[1] = vec![[6.0 * IN2M, 0.0, 0.0]];
+    let s119 = seams(EPOCH_119_RULE_SIGHT);
+    st.attached = Rc::new(vec![vec![1], vec![], vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None, Some(0), None, None]);
+    assert!(rule_sight(&st, Some(&open), 0, 2, s119), "the bearer's own joined hero does not block its sight");
+    st.attached = Rc::new(vec![vec![], vec![], vec![], vec![]]);
+    st.attached_to = Rc::new(vec![None, None, None, None]);
+    assert!(!rule_sight(&st, Some(&open), 0, 2, s119), "another friendly unit on the line blocks it");
+}
