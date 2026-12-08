@@ -849,6 +849,19 @@ func test_the_table_zone_probe_is_gone() -> void:
 		.override_failure_message("the controller keeps a zone probe").is_false()
 
 
+## D5 DROP-SETTLE-A: the deployment finish's coherency repair is the core's (`NmlCore.deploy_settle`). The table's repair
+## family and the held units' table path are gone. RED: put `_repair_deploy_coherency`, `_deploy_ring_spot` or a
+## `_repair_deploy_coherency(` call in deploy_finish back.
+func test_the_table_no_longer_repairs_the_deployment_finish() -> void:
+	var src := _source(CONTROLLER)
+	for f in ["func _repair_deploy_coherency(", "func _deploy_ring_spot(", "func _repair_once_toward_forward(",
+			"func _repair_spot_in_zone(", "func _deploy_footprint_boxed(", "func _deploy_spot_free(", "static var repair_in_zone"]:
+		assert_bool(src.contains(f)).override_failure_message("the table's deployment repair is back: %s" % f).is_false()
+	var finish := _span(src, "func deploy_finish(")
+	assert_str(finish).override_failure_message("deploy_finish not found: the scan is blind").is_not_empty()
+	assert_bool(finish.contains("_resolve_deploy_overlaps(")).override_failure_message("deploy_finish runs the table's overlap pass").is_false()
+
+
 ## one-core-deploy 2.3: the mission reserve rules are the core's. The arrival die, the reserves a side loses with
 ## nothing on the table, the one recycled copy and a phase's unit count are asked of NmlCore; the table only throws the
 ## tray dice and lands the outcome. RED: put a `>= arrive_on`, an `on_table > 0` or a `match share` back into the table.
