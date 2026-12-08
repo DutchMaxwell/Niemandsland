@@ -13657,8 +13657,8 @@ func _reinforcement_sacrifice(unit: GameUnit) -> void:
 		# Which of the rule's two triggers fired is named, so the log reads as a decision, not an event.
 		var trigger: String = " while Shaken" if was_shaken else " (it was already destroyed)"
 		_log_rule_event(BattleLog.Category.GENERAL,
-			"Reinforcement: %s is removed from the table as destroyed%s — a fresh copy arrives within 12\" of a table edge at the start of round %d" % [
-				unit.get_name(), trigger, due], ai)
+			"Reinforcement: %s is removed from the table as destroyed%s — a fresh copy arrives %s at the start of round %d" % [
+				unit.get_name(), trigger, SoloController.reinforcement_zone_text(SoloController.reinforcement_edge_m(unit)), due], ai)
 
 
 ## NACHTMAHR's side of the offer. The human clicks the radial entry; the AI reviews its own carriers
