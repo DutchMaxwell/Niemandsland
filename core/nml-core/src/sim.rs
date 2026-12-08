@@ -4389,7 +4389,14 @@ pub(crate) fn tray_retreating_strike(
             faces: faces.clone(), owner: statics[next.roster.profile[bearer]].name.clone(),
         });
         let landed = crate::dice::regen_batch(w, 0, &def, &def_owner, tray, &mut shot.rolls);
+        // LANDING-INVARIANT find: the strike's wounds reach the table as landings of their own (the table lands only landings).
+        let before = chain_snapshot(next, ti, tray);
         land_wounds_with(next, ti, landed, seams.tray_exact, seams.rules_epoch);
+        for (u, at, wounds) in before.into_iter().flatten() {
+            if let Some(l) = landing_of(next, u, &at, &wounds, &tray.dead_slots(u)) {
+                tray.land(|| l);
+            }
+        }
         shot.log.push(format!(
             "{}: {} strikes while retreating -- {} dice -> {} wound(s) on {} (no save)",
             spec.name, statics[next.roster.profile[bearer]].name, dice, w, def_owner));
