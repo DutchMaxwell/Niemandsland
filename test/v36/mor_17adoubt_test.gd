@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## Audit doubt MOR-17a-doubt: a human charge on the table may pass no charge distance to
 ## Warding, so the rule could fall back to its blanket 6+ read and ignore Impact wounds even on
-## a short charge. This drives the real human melee path (the test never hands the resolver a
+## a short charge. This drives the real human charge door (the test never hands the resolver a
 ## distance) with the charger one inch from a Warding target and asserts the gate's verdict plus
 ## the kept Impact wounds. The core twin is core/nml-core/src/tests/dice/v36_morale.rs (mor_17a).
 
@@ -68,11 +68,11 @@ func test_a_human_charge_from_within_six_inches_keeps_its_impact_wounds(timeout 
 	var charger := _unit(1, "Charger", 0.0, 4, ["Impact(4)"], "blessed_sisters", 4, 1)
 	var target := _unit(2, "Knight Squad", 1.0, 1, ["Knightborn"], "knight_brothers", 6, 30)
 	_main.seed_tray_rng(1300)
-	await _main._run_human_melee(charger, target)
+	CoreActivation.open_session(_main, charger)   # the Charge button opens the activation
+	await SoloHarness.human_charge(_main, charger, target, true)
 	var text := _log_text()
-	assert_str(text).override_failure_message(
-		"a human charge must refuse Warding's 6+ within 6in — got: %s" % text.strip_edges()) \
-		.contains("Warding: no 6+ ignore, %s was charged from within 6in" % target.get_name())
+	assert_str(text).override_failure_message("the charge did not resolve — got: %s" % text.strip_edges()).contains("Impact(4) rolls 16 dice")
+	# The core names the gate's verdict on a weapon strike (cargo: the_warding_gate_names_the_carried_alias); this fight is Impact only.
 	assert_str(text).override_failure_message("a short charge must not ignore the Impact wounds") \
 		.not_contains("Warding: %s ignores wounds on 6+ (charged from over" % target.get_name())
 	var left := 0

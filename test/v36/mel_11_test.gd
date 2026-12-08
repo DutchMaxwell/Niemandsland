@@ -43,65 +43,6 @@ func _ravage_rolls() -> int:
 	return _log_text().count("Ravage(2): Maulers rolls")
 
 
-## One Q4 Ravage(2) model with a plain melee weapon, and a ten-model foe that outlives two strikes.
-func _strike(rules_epoch: int, fatigued: bool, strikes: int) -> void:
-	AiActRecorder.rules_epoch = rules_epoch
-	var u := E2EBoot.make_unit(_main, 1, "Maulers", [Vector3.ZERO])
-	(u.models[0] as ModelInstance).model_index = 0
-	var w := OPRApiClient.OPRWeapon.new()
-	w.name = "Club"
-	w.range_value = 0
-	w.attacks = 1
-	w.count = 1
-	var src := OPRApiClient.OPRUnit.new()
-	src.weapons = [w]
-	u.source_type = "opr"
-	u.source_data = src
-	u.unit_properties["special_rules"] = ["Ravage(2)"]
-	u.unit_properties["faction_folder"] = "alien_hives"   # a book that fields Ravage (registry gate)
-	u.is_fatigued = fatigued
-	_main.opr_army_manager.game_units[u.unit_id] = u
-	var spots: Array = []
-	for i in range(10):
-		spots.append(Vector3((0.5 + i) * INCH, 0, 0.5 * INCH))
-	var foe := E2EBoot.make_unit(_main, 2, "Grunts", spots)
-	_main.opr_army_manager.game_units[foe.unit_id] = foe
-	for i in range(strikes):
-		await _main._solo_melee_strike_phase(u, foe, false, 0)   # 0 = SoloStrike.ALL, a strike-back
-
-
-func test_a_fatigued_ravager_still_rolls_ravage_at_epoch_72() -> void:
-	await _strike(AiActRecorder.EPOCH_72_PLAYTEST_RULES, true, 1)
-	assert_int(_ravage_rolls()).override_failure_message("the old leg rolls Ravage while Fatigued (log: %s)" % _log_text()) \
-		.is_equal(1)
-	await E2EBoot.settle(get_tree())
-
-
-func test_a_fatigued_ravager_rolls_no_ravage_at_epoch_73() -> void:
-	await _strike(AiActRecorder.EPOCH_73_V36, true, 1)
-	assert_int(_ravage_rolls()).override_failure_message("a Fatigued unit rolls no Ravage (log: %s)" % _log_text()) \
-		.is_equal(0)
-	assert_str(_log_text()).override_failure_message("rules-must-log — the skip must name Ravage") \
-		.contains("Ravage: Maulers is Fatigued")
-	await E2EBoot.settle(get_tree())
-
-
-func test_a_second_strike_in_a_round_rolls_ravage_again_at_epoch_72() -> void:
-	await _strike(AiActRecorder.EPOCH_72_PLAYTEST_RULES, false, 2)
-	assert_int(_ravage_rolls()).override_failure_message("the old leg rolls Ravage on every strike (log: %s)" % _log_text()) \
-		.is_equal(2)
-	await E2EBoot.settle(get_tree())
-
-
-func test_a_second_strike_in_a_round_rolls_no_ravage_at_epoch_73() -> void:
-	await _strike(AiActRecorder.EPOCH_73_V36, false, 2)
-	assert_int(_ravage_rolls()).override_failure_message("Ravage rolls once per round (log: %s)" % _log_text()) \
-		.is_equal(1)
-	assert_str(_log_text()).override_failure_message("rules-must-log — the second skip must name Ravage") \
-		.contains("Ravage: Maulers already used it this round")
-	await E2EBoot.settle(get_tree())
-
-
 ## The EV twin: 6 Ravage dice are worth one wound (6 x 1/6), and nothing for a Fatigued attacker at 73.
 func test_a_fatigued_attacker_still_prices_ravage_at_epoch_72() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES

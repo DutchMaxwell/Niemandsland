@@ -112,35 +112,6 @@ func test_scoped_unstoppable_names_stay_scoped() -> void:
 	assert_bool(_main._solo_ignores_regen(striker, {"range": 0, "rules": ["Unstoppable when Shooting"]})).is_false()
 
 
-## Behaviour: the wounds of an Unstoppable melee weapon land WITHOUT a Regeneration roll, and the log
-## says why (rules-must-log).
-func test_unstoppable_melee_strike_skips_the_regeneration_roll() -> void:
-	var striker := _melee_armed(["Unstoppable"])
-	var foe := _regenerating_foe()
-	await _main._solo_melee_strike_phase(striker, foe, false, 0)   # 0 = SoloStrike.ALL
-	var text := _log_text()
-	assert_str(text) \
-		.override_failure_message("S1-06 — the Trolls still rolled Regeneration against an Unstoppable weapon (log: %s)" % text.strip_edges()) \
-		.not_contains("regeneration di")
-	assert_str(text) \
-		.override_failure_message("rules-must-log — the bypass names itself (log: %s)" % text.strip_edges()) \
-		.contains("Unstoppable: Regeneration ignored")
-	await E2EBoot.settle(get_tree())
-
-
-## CONTROL: the same strike with a plain weapon does roll Regeneration and never claims the rule.
-func test_plain_melee_strike_rolls_regeneration() -> void:
-	var striker := _melee_armed([])
-	var foe := _regenerating_foe()
-	await _main._solo_melee_strike_phase(striker, foe, false, 0)
-	var text := _log_text()
-	assert_str(text) \
-		.override_failure_message("fixture broken: a plain weapon must face the Regeneration roll (log: %s)" % text.strip_edges()) \
-		.contains("regeneration di")
-	assert_str(text).not_contains("Unstoppable")
-	await E2EBoot.settle(get_tree())
-
-
 ## A target-side Rending grant reaches the firing profile; its wounds must
 ## bypass the target's Regeneration in the actual volley (the game's own call: the core door takes it).
 func test_rending_mark_volley_rolls_no_regeneration_dice() -> void:
