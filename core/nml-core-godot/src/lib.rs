@@ -2015,7 +2015,7 @@ mod tests {
             let mut t = vec![
                 Input::Begin,
                 Input::Paid { start: true, dangerous: true, beats: true, surprise: true, pre_melee: [1, 0] },
-                Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: false, teleport: None },
+                Input::Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: false, no_defender_step: false, teleport: None },
             ];
             loop {
                 match step_activation(&statics, &state, "a", &terrain, s, &t, true) {

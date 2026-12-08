@@ -8,7 +8,7 @@ use crate::activation::{step_activation, ActStep, Input};
 fn after(st: &State, statics: &[UnitStatic], no_step: bool) -> State {
     let seams = Seams { rules_epoch: 95, ..Seams::default() };
     let board = crate::terrain::Terrain::default();
-    let mut t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step, teleport: None }];
+    let mut t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step, no_defender_step: false, teleport: None }];
     for _ in 0..40 {
         match step_activation(statics, st, "a", &board, seams, &t, false) {
             ActStep::NeedRoll { faces, .. } => t.push(Input::Faces(vec![6; faces])),
