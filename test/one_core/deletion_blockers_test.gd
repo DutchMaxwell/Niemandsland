@@ -874,6 +874,21 @@ func test_the_reinforcement_round_start_asks_the_core() -> void:
 			.override_failure_message("%s still runs the table's own Reinforcement beat" % fn).is_false()
 
 
+## D3 DROP: Re-Deployment is the core's (`NmlCore.deploy_redeploy`). The table's spot search (`AiDeployment.best_spot` and
+## its helpers) and the gain rule are gone. RED: put `best_spot`, `_nearest_objective_dist_m` or `REDEPLOY_MIN_GAIN_IN` back.
+func test_the_table_no_longer_searches_a_re_deployment_spot() -> void:
+	var dep := _source("res://scripts/solo/ai_deployment.gd")
+	for f in ["static func best_spot(", "static func _blocked_at(", "static func footprint_margins(", "static func _spot_free(",
+			"static func _disc_sample_offsets(", "static func _base_edge_offsets(", "static func _nearest_objective_distance("]:
+		assert_bool(dep.contains(f)).override_failure_message("the table's spot search is back: %s" % f).is_false()
+	var src := _source(CONTROLLER)
+	assert_bool(src.contains("func _nearest_objective_dist_m(")).override_failure_message("the table's gain rule is back").is_false()
+	assert_bool(src.contains("const REDEPLOY_MIN_GAIN_IN")).override_failure_message("the table's 3 in gain is back").is_false()
+	var pass_body := _span(src, "func redeployment_pass(")
+	assert_str(pass_body).override_failure_message("redeployment_pass not found: the scan is blind").is_not_empty()
+	assert_bool(pass_body.contains("\"deploy_redeploy\"")).override_failure_message("Re-Deployment does not ask the core").is_true()
+
+
 ## one-core-deploy 2.3: the mission reserve rules are the core's. The arrival die, the reserves a side loses with
 ## nothing on the table, the one recycled copy and a phase's unit count are asked of NmlCore; the table only throws the
 ## tray dice and lands the outcome. RED: put a `>= arrive_on`, an `on_table > 0` or a `match share` back into the table.
