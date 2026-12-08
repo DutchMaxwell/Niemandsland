@@ -142,6 +142,8 @@ fn input_of(v: &Variant) -> Option<Input> {
             charge: field("charge").map(|s| plain::text(&s)).filter(|s| !s.is_empty()),
             // Step 20: `"no_step": true` = no core Hit & Run step (the player drags it); absent = false.
             no_step: field("no_step").is_some_and(|v| plain::flag(&v)),
+            // `"no_defender_step": true` = no core Hit & Run step for the charged unit (its player drags it); absent = false.
+            no_defender_step: field("no_defender_step").is_some_and(|v| plain::flag(&v)),
             // Teleport / Ethereal landing centroid [x, z] in world metres; absent = none.
             teleport: teleport_of(field("teleport"))?,
         },

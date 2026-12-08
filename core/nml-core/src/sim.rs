@@ -4389,7 +4389,14 @@ pub(crate) fn tray_retreating_strike(
             faces: faces.clone(), owner: statics[next.roster.profile[bearer]].name.clone(),
         });
         let landed = crate::dice::regen_batch(w, 0, &def, &def_owner, tray, &mut shot.rolls);
+        // LANDING-INVARIANT find: the strike's wounds reach the table as landings of their own (the table lands only landings).
+        let before = chain_snapshot(next, ti, tray);
         land_wounds_with(next, ti, landed, seams.tray_exact, seams.rules_epoch);
+        for (u, at, wounds) in before.into_iter().flatten() {
+            if let Some(l) = landing_of(next, u, &at, &wounds, &tray.dead_slots(u)) {
+                tray.land(|| l);
+            }
+        }
         shot.log.push(format!(
             "{}: {} strikes while retreating -- {} dice -> {} wound(s) on {} (no save)",
             spec.name, statics[next.roster.profile[bearer]].name, dice, w, def_owner));
@@ -4512,6 +4519,43 @@ fn tray_hit_and_run(
     next.hit_and_run_round[si] = next.round;
     next.moved_round[si] = next.round;
     true
+}
+
+/// `EPOCH_117_DEFENDER_STEP` - the CHARGED unit's once-per-round Hit & Run step after the melee it was charged in (the
+/// table's `_run_human_attack` tail, now for every charge): the same step and the same Retreating Strike the acting unit
+/// takes, with `after_shoot = false` (the full rule or the Fighter half). Every exit that is not "the unit does not carry
+/// the rule / is gone / used it this round" says one line: the step, a refusal (the mixed unit, UX-19; nowhere to step),
+/// or - when the intent says `no_defender_step` - that its player moves it (no core step, the round's use stays open).
+fn defender_step(statics: &[UnitStatic], next: &mut State, ti: usize, seams: Seams, cover: Cover, tray: &mut Tray, shot: &mut ShootResult) {
+    let ut = &statics[next.roster.profile[ti]];
+    let carries = ut.hit_and_run_active || ut.hit_and_run_fighter_active;
+    if next.alive[ti] <= 0 || next.hit_and_run_round[ti] == next.round {
+        return;
+    }
+    let (rule, band) = if !ut.hit_and_run_rule.is_empty() {
+        (ut.hit_and_run_rule.clone(), ut.hit_and_run_move_in.to_string())
+    } else {
+        ((if ut.hit_and_run_active { "Hit & Run" } else { "Hit & Run Fighter" }).to_string(), HIT_AND_RUN_MOVE_IN.to_string())
+    };
+    // (line, its rule tag): "hit_and_run" = the step, "hit_and_run_owner" = its player moves it (the normal rule for a
+    // player's unit), "hit_and_run_held" = a refusal (the mixed unit, UX-19; no enemy to step from or no room on the board).
+    let (text, tag) = if hit_and_run_mixed(statics, next, ti, false, seams.rules_epoch) {
+        (format!("Hit & Run: {} stays put - not every model in the unit has the rule", ut.name), "hit_and_run_held")
+    } else if !carries {
+        return;
+    } else if tray.no_defender_step() {
+        (format!("{rule}: {} may step up to {band}\" out of the melee - its player moves it", ut.name), "hit_and_run_owner")
+    } else if tray_hit_and_run(statics, next, ti, seams, cover, false) {
+        (format!("{rule}: {} steps up to {band}\" out of the melee", ut.name), "hit_and_run")
+    } else {
+        (format!("{rule}: {} stays put - it finds no step out of the melee", ut.name), "hit_and_run_held")
+    };
+    let stepped = tag == "hit_and_run";
+    shot.log.push(text.clone());
+    tray.say(|| LogLine { rule: tag, category: Category::Movement, side: next.player[ti], detail: None, text });
+    if stepped {
+        tray_retreating_strike(statics, next, ti, seams, tray, shot);
+    }
 }
 
 /// UX-19 (F10, ruling D-PERMODEL) — the table's `hit_and_run_move` gate: from
@@ -13949,6 +13993,7 @@ fn resolve_with(
     // NML-1073 S1d: it is measured against MELEE_ENGAGE_IN (1"), the TABLE's own
     // engage-and-snap distance, not the 0.25" contact epsilon. Unconditional,
     // not seam-gated: this is the landing rule itself, not a research seam.
+    let mut fought: Option<usize> = None; // the unit this charge fought (`EPOCH_117_DEFENDER_STEP`)
     if kind == CHARGE {
         if let Some(ti) = ci {
             // D5-4: over `_moving_models` on BOTH sides once `hero_attach`
@@ -14154,6 +14199,7 @@ fn resolve_with(
                 if seams.consolidate || rule_on(seams.rules_epoch, EPOCH_73_V36) {
                     consolidate_after_melee(&mut next, statics, cover, seams, si, ti, dice.as_mut().map(|d| (&mut *d.0, &mut *d.1)));
                 }
+                fought = Some(ti);
             } else if let Some((tray, _)) = dice.as_mut() {
                 // The table's falls-short lines (`_run_ai_melee`): out of the engage reach, or the snap's budget spent.
                 let sname = &statics[pi_s].name;
@@ -14318,6 +14364,10 @@ fn resolve_with(
                     statics[next.roster.profile[si]].name
                 ));
             }
+        }
+        // `EPOCH_117_DEFENDER_STEP`: "being in melee" covers the charged unit too - after the charger's own step.
+        if let (Some(ti), Some((tray, shot))) = (fought.filter(|_| rule_on(seams.rules_epoch, crate::acts::EPOCH_117_DEFENDER_STEP)), dice.as_mut()) {
+            defender_step(statics, &mut next, ti, seams, cover, tray, shot);
         }
     }
 

@@ -128,7 +128,7 @@ impl Tray {
     /// instead of drawing. Past the last group it serves 1s and records where it
     /// first ran dry (`starved_at`) — the step API turns that into `NeedRoll`.
     pub fn supplied(groups: Vec<Vec<u8>>) -> Tray {
-        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, kinds: Vec::new(), owners: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, choice_seq: 0, casts: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, casts_only: false };
+        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, kinds: Vec::new(), owners: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, choice_seq: 0, casts: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false };
         Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None }
     }
 
@@ -181,6 +181,19 @@ impl Tray {
     /// `Input::Casts`: whether the resolver stops after the cast slot (`false` on every seeded tray).
     pub fn casts_only(&self) -> bool {
         self.feed.as_ref().is_some_and(|f| f.casts_only)
+    }
+
+    /// The intent's `no_defender_step` - the core takes no Hit & Run step for the charged unit (its player drags it). Only a
+    /// supplied tray keeps it; a seeded tray ignores the call.
+    pub fn hold_defender_step(&mut self, on: bool) {
+        if let Some(feed) = self.feed.as_mut() {
+            feed.no_defender_step = on;
+        }
+    }
+
+    /// Whether the intent asked for no Hit & Run step of the charged unit (`false` on every seeded tray).
+    pub fn no_defender_step(&self) -> bool {
+        self.feed.as_ref().is_some_and(|f| f.no_defender_step)
     }
 
     /// Step 20: whether the intent asked for no Hit & Run step (`false` on every seeded tray).
@@ -612,6 +625,8 @@ pub struct Feed {
     paid_pre_melee: [i64; 2],
     /// Step 20: the intent's `no_step` (`Tray::hold_step`).
     no_step: bool,
+    /// The intent's `no_defender_step` (`Tray::hold_defender_step`).
+    no_defender_step: bool,
     /// `Input::Casts`: the activation's casts alone (`Tray::stop_after_casts`).
     casts_only: bool,
 }

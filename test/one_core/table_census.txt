@@ -224,15 +224,11 @@ deploy_sequence scripts/solo/solo_controller.gd:unit_has_vanguard 10 1
 deploy_sequence scripts/solo/solo_controller.gd:vanguard_notes 4 1
 deploy_sequence TOTAL 1312 165
 hit_save_shared scripts/main.gd:_solo_apply_vs_marks 56 0
-hit_save_shared scripts/main.gd:_solo_hazardous_self_wounds 28 0
 hit_save_shared scripts/main.gd:_solo_hits 141 0
-hit_save_shared scripts/main.gd:_solo_land_deadly_wounds 79 0
-hit_save_shared scripts/main.gd:_solo_land_takedown_wounds 35 0
 hit_save_shared scripts/main.gd:_solo_land_wounds 18 4
 hit_save_shared scripts/main.gd:_solo_resolve_saves 122 2
 hit_save_shared scripts/main.gd:_solo_save_batch 237 4
-hit_save_shared scripts/main.gd:_solo_takedown_pick 34 0
-hit_save_shared TOTAL 750 10
+hit_save_shared TOTAL 574 10
 human_cast TOTAL 0 0
 human_shoot TOTAL 0 0
 marker_setup scripts/main.gd:_solo_defender_places_markers 31 1
@@ -316,11 +312,11 @@ planner_shared scripts/solo/ai_ev.gd:rule_on_most_models 20 11
 planner_shared scripts/solo/ai_ev.gd:shoot_ev 17 10
 planner_shared scripts/solo/ai_ev.gd:stamp_conditional_ap 47 2
 planner_shared scripts/solo/ai_ev.gd:stamp_sergeant 230 30
-planner_shared scripts/solo/ai_ev.gd:takedown_rule_for_profile 10 3
+planner_shared scripts/solo/ai_ev.gd:takedown_rule_for_profile 10 2
 planner_shared scripts/solo/ai_ev.gd:unit_rating 14 13
 planner_shared scripts/solo/ai_ev.gd:versatile_best_mode 14 2
 planner_shared scripts/solo/ai_ev.gd:versatile_enabled 5 2
-planner_shared TOTAL 1850 251
+planner_shared TOTAL 1850 250
 planner_tag erlkoenig 52 692
 planner_tag live_helper 5 32
 planner_tag table_dead 16 90
@@ -458,4 +454,4 @@ adapter deployment scripts/solo/solo_controller.gd:point_in_deploy_zone 5 return
 adapter deployment scripts/solo/solo_controller.gd:reinforcement_zone_text 7 builds a log or prompt text from values other functions decided
 adapter deployment scripts/terrain_overlay.gd:set_style_zones 7 draws zones or tray bands
 adapter deployment scripts/terrain_overlay.gd:style_zones 4 draws zones or tray bands
-TABLE LINES LEFT: 8240
+TABLE LINES LEFT: 8064
