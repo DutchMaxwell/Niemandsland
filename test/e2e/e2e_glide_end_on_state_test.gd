@@ -4,7 +4,7 @@ extends GdUnitTestSuite
 ## to set each model to the route's last point, so after every move a model stood 0.01 to 0.02 in off its own state (the charger's 1 in separation back-step of the
 ## melee roster sweep: 49 of 880 charges differed from the core, which ends on the gated spot). The move now publishes the gated spot as `end` and the glide ends on it.
 ##
-## Real: scenes/main.tscn, the real SoloController executor (`separate_from_melee` -> `_execute_move`) and the real glide (`_solo_animate_move`).
+## Real: scenes/main.tscn, the real SoloController executor (`_move_away` -> `_execute_move`) and the real glide (`_solo_animate_move`).
 ## Constructed: the GameUnits and their model nodes, and one hand-made route whose last point lies 3 mm off its `end`.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
@@ -61,7 +61,7 @@ func test_a_separation_back_step_ends_every_model_on_its_applied_state() -> void
 	var inch := 0.0254
 	var charger := _register(2, "Charger", [Vector3(5.6 * inch, 0.0, -1.4 * inch), Vector3(5.6 * inch, 0.0, 0.0), Vector3(5.6 * inch, 0.0, 1.4 * inch)])
 	var defender := _register(1, "Defender", [Vector3(7.0 * inch, 0.0, 0.0)])
-	_main.solo_controller.separate_from_melee(charger, _main.solo_controller.unit_centre(defender))
+	_main.solo_controller._move_away(charger, _main.solo_controller.unit_centre(defender), 1.0)
 	var paths: Array = _main.solo_controller.last_move_paths
 	assert_int(paths.size()).override_failure_message("the back-step moved nobody: nothing to compare").is_equal(3)
 	var applied: Dictionary = {}
