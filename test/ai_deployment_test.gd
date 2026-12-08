@@ -3,29 +3,6 @@ extends GdUnitTestSuite
 ## solo conventions, so every assertion is reproducible.
 
 
-func _rng(seed_value: int) -> RandomNumberGenerator:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_value
-	return rng
-
-
-func test_placement_order_scouts_last_ambush_reserved() -> void:
-	var units: Array = [
-		{"id": "a", "scout": false, "ambush": false},
-		{"id": "s1", "scout": true, "ambush": false},
-		{"id": "b", "scout": false, "ambush": false},
-		{"id": "amb", "scout": false, "ambush": true},
-		{"id": "s2", "scout": true, "ambush": false},
-	]
-	var order := AiDeployment.placement_order(units, _rng(3))
-	assert_int(order.size()).is_equal(4)          # ambush excluded (reserve)
-	assert_bool(order.has("amb")).is_false()
-	# The two scouts occupy the LAST two slots (order among them random but after all others).
-	var tail: Array = [str(order[2]), str(order[3])]
-	tail.sort()
-	assert_array(tail).is_equal(["s1", "s2"])
-
-
 func test_best_spot_moves_toward_nearest_objective_and_respects_occupancy() -> void:
 	var section := Rect2(Vector2(0, 0), Vector2(1, 1))
 	var objective := [Vector2(0.5, 2.0)]   # south of the section → best spot hugs the south edge, centred

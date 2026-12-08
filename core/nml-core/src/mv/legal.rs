@@ -113,6 +113,30 @@ pub fn move_illegal(before: &State, t: &Terrain, land: &super::step::Landing) ->
     landing_illegal(before, &after, t)
 }
 
+/// What a solved move ADDS, as the move door judges it: `(kept, illegal)`. `kept` = breaks the board already carried where
+/// the unit stood (a move never has to repair them; coherency matches by host, overlap and the 1" zone by the same other
+/// unit) and the two book clauses the checker does not read (`charge`: a charge ends in coherency "or as close as possible";
+/// `separation`: ending a hair inside 1" of the unit just fought). `illegal` empty = the door lands the move.
+pub fn move_new_illegal(state: &State, t: &Terrain, land: &super::step::Landing, charge: bool, separation: bool) -> (Vec<Illegal>, Vec<Illegal>) {
+    let mut units: Vec<usize> = land.movers.iter().map(|m| m.unit).collect();
+    units.sort_unstable();
+    units.dedup();
+    let before = rest_illegal(state, t, &units);
+    let host_of = |u: usize| state.attached_to.get(u).copied().flatten().unwrap_or(u);
+    let same_pre = |b: &Illegal, i: &Illegal| {
+        b.kind == i.kind && match i.kind {
+            "coherency" => host_of(b.unit) == host_of(i.unit),
+            "overlap" | "enemy_within_1in" => b.unit == i.unit && b.model == i.model
+                && b.other.map(|(v, _)| v) == i.other.map(|(v, _)| v),
+            _ => b.unit == i.unit && b.model == i.model,
+        }
+    };
+    let fought = |v: usize| land.movers.iter().any(|m| (0..state.positions[v].len()).any(|j| gap_in(state, m.unit, m.model, v, j) <= CONTACT_IN));
+    move_illegal(state, t, land).into_iter().partition(|i| before.iter().any(|b| same_pre(b, i))
+        || (charge && i.kind == "coherency")
+        || (separation && i.kind == "enemy_within_1in" && i.other.is_some_and(|(v, _)| fought(v))))
+}
+
 /// The bindings' shape of one list: `[{unit, model, kind, other, other_model, by_in}]`, units by roster key
 /// (`other` "" and `other_model` -1 when no other base is involved).
 pub fn illegal_json(st: &State, found: &[Illegal]) -> serde_json::Value {

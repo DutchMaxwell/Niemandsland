@@ -5,6 +5,7 @@
  "dice": "table",
  "engage_fold": true,
  "hero_attach": true,
+ "legal_roots": true,
  "playout_margin": 0.02,
  "playout_rich": true,
  "rule_vocab_version": 9,
