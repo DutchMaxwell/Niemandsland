@@ -130,6 +130,8 @@ const WANT_UNPREDICTABLE_FIGHTER_MARK := [
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
+## Stamp splits `_compare` saw over its volleys.
+var _splits := 0
 
 
 func before_test() -> void:
@@ -180,7 +182,9 @@ func _compare(mark: Array) -> Array:
 	var target := _entry("Def", [], mark[1], mark[2])
 	var got: Array = []
 	for s in SEEDS:
+		var before := CoreActivation.stamp_splits
 		var door := await RosterSweep.volley(_main, shooter, target, s, true, dice)
+		_splits += CoreActivation.stamp_splits - before
 		got.append(_named(door["lines"], mark[0]))
 	return got
 
@@ -189,7 +193,11 @@ func test_a_mark_says_the_pick_the_record_and_the_spend_on_both_halves() -> void
 	var want := [WANT_FURIOUS_MARK, WANT_RENDING_MARK, WANT_UNSTOPPABLE_MARK, WANT_PIERCING_SHOOTING_MARK,
 		WANT_UNPREDICTABLE_SHOOTER_MARK, WANT_UNPREDICTABLE_FIGHTER_MARK]
 	for i in MARKS.size():
+		_splits = 0
 		var got: Array = await _compare(MARKS[i])
+		# The core is the only writer of the marking bearer's `vs_mark_round` on a volley (the table writer left with #3546),
+		# so landing it is no core/table stamp split.
+		assert_int(_splits).override_failure_message("%s: the volley landing reported a stamp split" % MARKS[i][0]).is_equal(0)
 		var fired := got.filter(func(l: Array) -> bool: return not l.is_empty()).size()
 		assert_int(fired).override_failure_message("%s: the door never said a Mark line, nothing is pinned" % MARKS[i][0]).is_equal(SEEDS)
 		assert_array(got).override_failure_message("%s: the door's Mark lines moved from the pinned values" % MARKS[i][0]).is_equal(want[i])
