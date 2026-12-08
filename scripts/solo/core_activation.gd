@@ -996,7 +996,7 @@ static func _shot_weapon(unit: GameUnit, lines: Array) -> String:
 
 
 ## CC-12b/12c: the core's cast legs as the door names them on the tray: [tray kind, leg]. `cast` is the die (tray kind attack,
-## leg cast); every `spell_*` leg is a plain kind with leg spell (the table's own tags, main.gd `_solo_resolve_one_cast`).
+## leg cast); every `spell_*` leg is a plain kind with leg spell (the table's own tags).
 ## The shadow reads the same map (`CoreShadow.CAST_KINDS`). `surprise` is the Surprise Attack burst's die: the table's tray kind attack on
 ## the main leg, and, like the cast legs, never the volley's (the stage and the Dangerous check skip it).
 const CAST_KINDS := {"surprise": ["attack", "main"], "cast": ["attack", "cast"], "spell_attack": ["attack", "spell"],
@@ -1105,7 +1105,7 @@ static func _cast_throw(main, cx: Dictionary) -> void:
 
 
 ## CC-14b: what the foe's dialog shows about the cast on the stage: caster, spell, targets, the base target after the casting net
-## (conduit mod included, as the table's `_solo_resolve_one_cast` clamps it) and the boost. {} when no cast is on the stage.
+## (conduit mod included) and the boost. {} when no cast is on the stage.
 static func _interference_context(main, cx: Dictionary) -> Dictionary:
 	var c := _cast_of(cx)
 	if c.is_empty():
@@ -1184,7 +1184,7 @@ static func _cast_finish(main, cx: Dictionary) -> void:
 	if str(effect.get("kind", "")) != "damage":
 		land_cast_effect(main, cx, int(cur["idx"]))
 	else:
-		for t in c.get("targets", []):   # the table's toast after each target's damage (`_solo_resolve_spell_damage`)
+		for t in c.get("targets", []):   # the table's toast after each target's damage
 			var hits := int((cur["hits"] as Dictionary).get((t as GameUnit).unit_id, 0))
 			if hits <= 0:
 				continue
@@ -1235,7 +1235,7 @@ static func _cast_open_volley(cx: Dictionary) -> void:
 
 ## CC-12a/12c: the cast leg is over and its casualties have landed (the next roll is the volley's, or the core is done): the
 ## caster discs show the spent tokens, and the leg's `pre` block is written - the units the casts changed, so the replay gates
-## start the core from the state the volley started from (the table's `_solo_resolve_ai_casts` tail). Once per activation.
+## start the core from the state the volley started from. Once per activation.
 ## A Shaken a spell's morale test left lands with the delta, after a volley's `pre`: the block misses it (known gap).
 static func _cast_leg_end(main, cx: Dictionary) -> void:
 	if bool(cx["ended"]):
@@ -1459,11 +1459,9 @@ static func takes_action(_unit: GameUnit, kind: int, _casting := false) -> bool:
 ## P4.D-19: does the AI body hand this activation to the core? A board was captured for it before its move, the tray
 ## exists, the action is one the door takes (`takes_action`), and the unit is plain. True = the activation's Dangerous test
 ## and the end morale from its wounds are the core's: the body rolls neither (see `run_ai`'s `owns_dangerous`).
-## C-19 (deny mode): an activation that casts (`report["casts"]`) is NOT taken. `run_ai` refuses it anyway (the "cast" clause), but
-## by then the body had deferred the Dangerous test and resolved the casts first: cast -> Dangerous, where the table pays Dangerous
-## -> cast (a caster the test kills must not cast). The whole activation stays on the table, in the table's own order; a caster
-## With the cast door ON (`cast_door_enabled`) a casting activation IS taken (including chains carrying pre-attack beats
-## or Surprise Attack); the body then probes the casts (`probe_casts`) before it pays or resolves anything.
+## C-19 (deny mode): a casting activation IS taken here (including chains carrying pre-attack beats or a Surprise Attack), but the
+## body probes the casts (`probe_casts`) before it pays or resolves anything, so a caster the Dangerous test kills never casts.
+## `run_ai`'s "cast" clause still refuses a casting report it was handed without the probe's mark; the body never does that.
 ## D-PAR3 15b: a capture taken after the table moved `gu` puts it and its joined heroes back on each model's route start
 ## (`last_move_paths`), so the transcript's placement replays the move through the core's move check. A model without a
 ## route stays. Stamps and latches stay the table's (fd_paid_brief.md (iii)).
@@ -1510,8 +1508,7 @@ static func recapture_due(main, unit: GameUnit, report: Dictionary, target: Game
 static func takes_ai_activation(main, unit: GameUnit, report: Dictionary) -> bool:
 	var casts: Array = report.get("casts", [])
 	var takes: bool = main._solo_core_ai_h != 0 and main.dice_roller_control != null and is_plain(unit) \
-		and takes_action(unit, int(report.get("action", -1)), not casts.is_empty()) \
-		and (casts.is_empty() or cast_door_enabled())
+		and takes_action(unit, int(report.get("action", -1)), not casts.is_empty())
 	if takes and moves_through(unit) and not main.solo_controller.last_move_paths.is_empty() \
 			and not crossed_plain(main, unit, chords_of(main.solo_controller.last_move_paths)):
 		report["through_refused"] = true   # P4.D-37c: the decision is made once, here; `run_ai` honours it after the table struck
@@ -1620,7 +1617,7 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 	var table_rolled := not owns_dangerous and reported > 0 and not paid
 	var parts: Array = [{"target": target, "shots": shots}] + rest
 	var aim := split_aim(parts)
-	# A unit that cast this activation: the table resolved the casts after the capture (`_solo_resolve_ai_casts`), so the
+	# A unit that cast this activation: the casts were resolved after the capture, so the
 	# board `h` holds no spell effect - the volley stays on the table (the shadow's "cast" reason names it). CC-12: unless the
 	# caller marked the report `cast_door` (the cast door took the activation; CC-13a sets it, nothing does today): then the core
 	# resolves the planned casts from this capture and the table does not.
@@ -1859,19 +1856,6 @@ static func ai_transcript(main, unit: GameUnit, report: Dictionary, target: Game
 	return [{"t": "begin"}] + ([paid_entry] if start_paid_input else []) + [{"t": "placed", "positions": at, "trails": trails}, intent]
 
 
-## CC-13a / one-core-cast K1: the switch `NML_ONE_CORE_CAST` (default ON; "0" / "off" turns it off, the A/B lever until the AI
-## table cast is deleted): the core resolves a casting AI activation's casts in its one call (Dangerous, casts, volley), or in the
-## casts-alone sub-call (`run_casts`) where the table runs the rest of the activation.
-static var _cast_env := -1
-
-
-static func cast_door_enabled() -> bool:
-	if _cast_env < 0:
-		var raw := OS.get_environment("NML_ONE_CORE_CAST").to_lower()
-		_cast_env = 0 if (raw == "0" or raw == "off") else 1
-	return _cast_env == 1
-
-
 ## Rule primitives of the pre-attack beats resolved by the rules core on a taken AI activation (`main.gd` beats guard).
 const BEAT_PRIMITIVES := ["Mend", "Breath Attack", "Utility Buff", "Mind Control", "Piercing Tag", "Precision Tag",
 	"Precision Target", "Precision Spotter", "Reckless Piercing", "Storm Attack", "Teleport"]
@@ -1922,8 +1906,8 @@ static func takes_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
 static var cast_probe_refusals := 0
 static var cast_probe_reasons: Array = []
 ## CC-15 prep: the cast door's census for the soak (`dump_legacy`, key "cast_door"): casting activations that reached the body's cast
-## slot (`cast_seen`), the probe's takes (`cast_taken`), and the marked ones whose core call could not run, so the table cast after all
-## (`cast_fallbacks`, the late-lines case: the volley's own pre-lines print before the table's casts).
+## slot (`cast_seen`), the probe's takes (`cast_taken`), and the marked ones whose core call could not run, so the casts-alone call
+## resolves them after the test (`cast_fallbacks`, the late-lines case: the volley's own pre-lines print before the casts).
 static var cast_seen := 0
 static var cast_taken := 0
 static var cast_fallbacks := 0
@@ -1931,13 +1915,11 @@ static var cast_fallbacks := 0
 static var cast_not_asked: Dictionary = {}
 
 
-## The first reason `takes_ai_activation` (in its own order) said no to a casting activation: the switch is off, no board,
-## no dice roller, a unit the slice refuses (its first refusal named), an action the door does not take, else the move-through refusal.
+## The first reason `takes_ai_activation` (in its own order) said no to a casting activation: no board, no dice roller,
+## a unit the slice refuses (its first refusal named), an action the door does not take, else the move-through refusal.
 static func note_cast_not_asked(main, unit: GameUnit, report: Dictionary) -> void:
 	var why := "through_refused"
-	if not cast_door_enabled():
-		why = "switch_off"
-	elif main._solo_core_ai_h == 0:
+	if main._solo_core_ai_h == 0:
 		why = "no_handle"
 	elif main.dice_roller_control == null:
 		why = "no_dice_roller"
@@ -2009,12 +1991,22 @@ static var cast_sub_reasons: Array = []
 ## chain, a probe the core refused, a Rush that does not cast through the door): `[begin, casts, cast..]` on a FRESH board of the table
 ## as it stands - the start, the move and the Dangerous test are the table's - with the planned casts' tokens before the planner's
 ## spend (the core pays them from its board). The casts are presented, landed and announced as in the one call
-## (`cast_context`; `_cast_leg_end` writes the `pre` block), then the table runs the rest of the activation. True = the core resolved
-## them; false only on a refusal before any die (counted, the table casts then).
+## (`cast_context`; `_cast_leg_end` writes the `pre` block), then the table runs the rest of the activation. True = the core
+## dealt with: the core resolved the casts, or the list was HELD with one line and a count (the core's reason; R-RULES F1 adds
+## the guard's own reasons: switch_off, no_roller, wound_alloc_off), or the caster died to its Dangerous test and only the
+## table's cast-leg tail was written (F3). False only when nothing was planned, so a caller has no fallback left to run.
 static func run_casts(main, unit: GameUnit, report: Dictionary) -> bool:
-	if (report.get("casts", []) as Array).is_empty() or not cast_door_enabled() or not applies(main) \
-			or main.dice_roller_control == null or _cast_wound_chooser(main, report) != null:
-		return false
+	if (report.get("casts", []) as Array).is_empty():
+		return false   # nothing planned: no line, no count
+	if unit == null or main._solo_activation_unit_gone(unit):   # the body's own question (a living joined hero goes on): only the cast-leg tail stands
+		_casts_tail(main)
+		return true
+	if not applies(main):
+		return _hold_casts(main, unit, report, "switch_off")
+	if main.dice_roller_control == null:
+		return _hold_casts(main, unit, report, "no_roller")
+	if _cast_wound_chooser(main, report) != null:
+		return _hold_casts(main, unit, report, "wound_alloc_off")
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	# The planner spent the casts' tokens at plan time: the board the core captures holds them as they stood before that spend, so
 	# the core pays each token once (`spend_cast_tokens`). Synchronous: the table's counts are back before anything else runs.
@@ -2055,12 +2047,23 @@ static func _hold_casts(main, unit: GameUnit, report: Dictionary, why: String) -
 	cast_sub_refusals += 1
 	cast_sub_reasons.append(why)
 	push_error("CoreActivation.run_casts: %s - held (%s)" % [unit.get_name(), why])
+	_casts_tail(main)
 	var targets: Array = []
 	for c in report.get("casts", []):
 		targets.append_array(((c as Dictionary).get("targets", []) as Array).filter(func(x) -> bool: return x is GameUnit and not targets.has(x)))
 	note_legacy(main, "held_cast", unit, targets, why.replace(",", ";"))
 	main._log_rule_event(BattleLog.Category.COMBAT, "%s: the rules core cannot resolve its cast (%s) - held" % [unit.get_name(), why], true)
 	return true
+
+
+## R-RULES F3: the table's cast-leg tail, kept for a cast list the core never resolves (held, or the caster died to its
+## Dangerous test): the caster markers show the tokens as spent and the leg's `pre` block is written from the flags the
+## activation started with, exactly as the deleted table resolver wrote them after its loop. Once per held list.
+static func _casts_tail(main) -> void:
+	main._solo_refresh_caster_markers()
+	var before: Dictionary = main._solo_act_flags if not main._solo_act_flags.is_empty() else main._solo_unit_flags()
+	main._solo_act_flags = {}
+	main._solo_record_pre_leg(before)
 
 
 ## Local `placed` input for `human_cast`: `s["transcript"]`'s placement with living attached heroes appended (host + attached
@@ -2154,6 +2157,16 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 	main._log_rule_event(BattleLog.Category.COMBAT, why)
 	main._show_toast(why)
 	return false
+
+
+## A player's cast nobody can resolve, because the door does not apply at this table (the master door off: no session can
+## open): one battle-log line says what to do, the census counts it as held (`legacy["held_cast"]`, reason `no_session`).
+## `_run_human_cast_core` asks before the activation begins, so nothing has been spent, asked or started.
+static func hold_human_cast(main, unit: GameUnit, cast: Dictionary) -> void:
+	var why := "%s: no open activation - resolve the cast by hand" % unit.get_name()
+	main._log_rule_event(BattleLog.Category.COMBAT, why, true)
+	main._show_toast(why)
+	note_legacy(main, "held_cast", unit, (cast.get("targets", []) as Array) if cast.get("targets") is Array else [], "no_session")
 
 
 ## one-core-cast DOOR: the players' casts the core resolved (`human_cast`).
@@ -3485,15 +3498,6 @@ static func note_cast(gu: GameUnit) -> void:
 		(_sessions[gu.unit_id] as Dictionary)["cast"] = true
 
 
-## One line that names why a volley of this activation is a free roll after a cast; true = the door refuses it.
-static func refuses_after_cast(main, attacker: GameUnit) -> bool:
-	if not cast_this_activation(attacker):
-		return false
-	main._log_rule_event(BattleLog.Category.COMBAT,
-		"%s already cast a spell this activation - its volley is a free roll (cast_this_activation)" % attacker.get_name())
-	return true
-
-
 ## Step 38 (O15 (1)): the human attack door. False = not taken, the old path runs: `attacker` is not a core unit, the
 ## target is not plain (`is_plain_target`) or the table already struck. True =
 ## taken. No open activation: "Activate <Unit> first.", nothing rolls. A Charge selector (a melee action) and no
@@ -3515,8 +3519,6 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 	if refuses_statlineless(main, attacker, target):
 		return true   # nothing was shot: `last_target` is not the target, the caller returns and the activation stays open
 	if not is_core_unit(main, attacker) or not is_plain_target_human(target) or table_struck(attacker):
-		return false
-	if refuses_after_cast(main, attacker):
 		return false
 	if main.core_door_refused(attacker):
 		return true
@@ -3578,8 +3580,6 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, target_b: GameUnit, b_names: Array) -> bool:
 	if not is_core_unit(main, attacker) or not is_plain_target_human(target_a) or not is_plain_target_human(target_b) \
 			or int(main.object_manager._movement_cap) == CAP_CHARGE or table_struck(attacker):
-		return false
-	if refuses_after_cast(main, attacker):
 		return false
 	if main.core_door_refused(attacker):
 		return true

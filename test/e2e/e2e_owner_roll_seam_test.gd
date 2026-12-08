@@ -471,29 +471,26 @@ var _interf_result := -1
 var _interf_done := false
 
 
-func _run_interference(caster: GameUnit) -> void:
-	_interf_result = await _main._solo_remote_interference(caster, caster, "Test Hex", 0, "", 2)
+## The core's interference choice, asked of its owner: the count of tokens the owner spends ("0"/"1"/"2").
+func _run_interference(witch: GameUnit) -> void:
+	_interf_result = int(await _main._owner_choice(witch, "interference:0:caster:2", ["0", "1", "2"], "Test Hex"))
 	_interf_done = true
 
 
 ## Geometry for the caster auras: a solo controller plus a Caster(1) on the foe slot within reach.
 func _seed_interference_foe() -> GameUnit:
 	SoloHarness.start(_main, [3])
-	var caster := _unit(1, "Spell Guard")
 	var foe_caster := E2EBoot.make_unit(_main, 2, "Foe Witch", [Vector3(0.05, 0.0, 0.0)])
 	foe_caster.unit_properties["special_rules"] = ["Caster(1)"]
 	foe_caster.initialize_caster_points()
 	_main.opr_army_manager.game_units[foe_caster.unit_id] = foe_caster
-	return caster
+	return foe_caster
 
 
 func test_control_an_empty_seat_still_logs_empty(timeout := 120000) -> void:
-	assert_bool(_main.has_method("_solo_remote_interference")).is_true()
-	if not _main.has_method("_solo_remote_interference"):
-		return
 	_fake_session({1: 1}, {})
-	var caster := _seed_interference_foe()
-	var spent: int = await _main._solo_remote_interference(caster, caster, "Test Hex", 0, "", 2)
+	var witch := _seed_interference_foe()
+	var spent: int = int(await _main._owner_choice(witch, "interference:0:caster:2", ["0", "1", "2"], "Test Hex"))
 	assert_int(spent).override_failure_message("an empty seat spends nothing").is_equal(0)
 	assert_str(_log_text()).override_failure_message(
 		"nobody is reconnecting - the seat is empty at once").contains("seat is empty")
@@ -502,15 +499,12 @@ func test_control_an_empty_seat_still_logs_empty(timeout := 120000) -> void:
 
 
 func test_interference_waits_for_a_returning_owner(timeout := 120000) -> void:
-	assert_bool(_main.has_method("_solo_remote_interference")).is_true()
-	if not _main.has_method("_solo_remote_interference"):
-		return
 	# The guest is back (connected) but not re-slotted yet: exactly the re-handshake window.
 	_fake_session({1: 1}, {GUEST_PEER: "Guest"})
 	_main._owner_roll_timeout_s = 5.0
 	_net.connected_peers = Array([GUEST_PEER], TYPE_INT, "", null)
-	var caster := _seed_interference_foe()
-	_run_interference(caster)
+	var witch := _seed_interference_foe()
+	_run_interference(witch)
 	for _i in 8:
 		await get_tree().process_frame
 	assert_bool(_interf_done).override_failure_message(
@@ -531,8 +525,9 @@ func test_interference_waits_for_a_returning_owner(timeout := 120000) -> void:
 	var sent: Array = _requests()[0]
 	assert_int(int(sent[2])).override_failure_message("addressed to the owner's peer").is_equal(GUEST_PEER)
 	var rq: Dictionary = sent[1]
-	assert_str(str(rq["kind"])).is_equal("interference")
-	_main._on_network_command("roll_result", {"req": int(rq["req"]), "faces": [1]}, GUEST_PEER)
+	assert_str(str(rq["kind"])).is_equal("choice")
+	assert_str(str((rq["ask"] as Dictionary)["choice"]["id"])).starts_with("interference:")
+	_main._on_network_command("roll_result", {"req": int(rq["req"]), "faces": ["1"]}, GUEST_PEER)
 	for _i in 40:
 		if _interf_done:
 			break

@@ -185,57 +185,6 @@ func test_a_full_miss_weapon_still_closes_its_phase_card() -> void:
 
 # === Stage 2 — the melee exchange and the cast procedure ride the same stage ===
 
-func test_a_cast_walks_the_stage_phases(timeout := 240000) -> void:
-	SoloHarness.instant(_main)
-	var caster := _armed(1, "Mystic", Vector3.ZERO, [])
-	var ally := _armed(1, "Ward", Vector3(2.0 * INCH, 0, 0), [])
-	_main.combat_stage.force_for_tests = true
-	GraphicsSettings.combat_stage_hold_s = 0.0
-	var cast := {"caster": caster, "caster_unit": caster,
-		"spell": {"effect": {"kind": "buff", "grants_rule": "Fearless"}},
-		"name": "Warding Chant", "targets": [ally], "boost": 0, "interference": 0,
-		"base_target": 2, "threshold": 1, "owner_label": "You", "human_cast": true}
-	# A natural 1 always fails (DiceRules), so no cast is certain — repeat until one succeeds.
-	# Each cast is its own activation, so the assertions read the SUCCESSFUL one's history;
-	# 8 tries at 2+ leaves a 6e-7 chance of never getting there.
-	var tries := 0
-	while tries < 8:
-		await _main._solo_resolve_one_cast(cast)
-		tries += 1
-		if _card_text("Cast roll").contains("SUCCESS"):
-			break
-	var titles := _phase_titles()
-	assert_array(titles) \
-		.override_failure_message("the cast must walk the stage (got: %s)" % str(titles)) \
-		.contains(["Cast", "Cast roll", "Effect"])
-	assert_str(_card_text("Cast")).contains("Mystic casts Warding Chant at Ward")
-	assert_str(_card_text("Cast roll")).contains("cast roll")
-	assert_str(_card_text("Effect")).contains("Warding Chant takes effect on Ward")
-	# The effect must live in the Effect card — a missing boundary would drop it into the roll card.
-	assert_str(_text_outside("Effect")) \
-		.override_failure_message("the effect line bled out of the Effect card") \
-		.not_contains("takes effect on")
-	await E2EBoot.settle(get_tree())   # the activation's trailing bookkeeping, before gdUnit reads
-
-
-## The early-exit lesson from the 0-hit weapon, on the cast path: a spell whose targets are all
-## gone returns before any die — and must still close its card, or the fizzle line bleeds into
-## whatever activation comes next. No dice involved, so this one is exact.
-func test_a_fizzled_cast_still_closes_its_card(timeout := 240000) -> void:
-	SoloHarness.instant(_main)
-	var caster := _armed(1, "Mystic", Vector3.ZERO, [])
-	_main.combat_stage.force_for_tests = true
-	GraphicsSettings.combat_stage_hold_s = 0.0
-	await _main._solo_resolve_one_cast({"caster": caster, "caster_unit": caster,
-		"spell": {"effect": {"kind": "buff"}}, "name": "Warding Chant", "targets": [],
-		"base_target": 2, "threshold": 1, "owner_label": "You"})
-	assert_array(_phase_titles()) \
-		.override_failure_message("the fizzle must close its own card") \
-		.contains(["Cast"])
-	assert_str(_card_text("Cast")).contains("fizzles")
-	await E2EBoot.settle(get_tree())   # the activation's trailing bookkeeping, before gdUnit reads
-
-
 ## Batch mode is the harness lever for the two things a headless melee cannot do: the physics dice tray (batch draws fair
 ## faces instantly) and the consolidation prompt. The stage is forced ON TOP (force_for_tests wins over batch by design).
 ## Deterministic, not likely: the defender has no melee weapon (it can never deal a wound) and the charger has Fear(1)

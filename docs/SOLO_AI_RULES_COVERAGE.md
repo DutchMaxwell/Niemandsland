@@ -928,7 +928,10 @@ Def 2-3+ and regen-bypass) against the CONCRETE defender; unknown facets are con
   the D3, the chosen spell/targets, boost + interference token counts, p_cast, tokens before/after)
   and kind `cast_skip` (why the caster held).
 
-### Resolution layer — real tray dice (`main._solo_resolve_ai_casts`)
+### Resolution layer — real tray dice (`CoreActivation.run_casts`)
+
+The table's own resolver is gone (one-core-cast D4); the door runs the core and the table lands
+its answer.
 
 announce → resist? → roll → saves → effect, matching the shooting choreography: attribution
 highlights + a battle-log line stating cost/boost/interference and the needed roll; then in a
