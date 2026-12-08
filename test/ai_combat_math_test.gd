@@ -108,12 +108,6 @@ func test_rending_ap_bonus_is_plus_four() -> void:
 	assert_int(AiCombatMath.RENDING_AP_BONUS).is_equal(4)
 
 
-func test_impact_hits_score_on_two_plus() -> void:
-	# Impact (GF/AoF v3.5.1 p.13): each of the X charge dice is a hit on 2+.
-	assert_int(AiCombatMath.impact_hits([2, 3, 6, 1, 1])).is_equal(3)
-	assert_int(AiCombatMath.impact_hits([1, 1, 1])).is_equal(0)
-
-
 func test_thrust_to_hit_improves_by_one_when_charging() -> void:
 	# Thrust (GF/AoF v3.5.1 p.14): +1 to hit on a charge (a lower needed face); unchanged otherwise.
 	assert_int(AiCombatMath.thrust_to_hit(4, true)).is_equal(3)
@@ -324,18 +318,6 @@ func test_guarded_defense_bonus_and_floor() -> void:
 	assert_int(AiCombatMath.guarded_defense(4, true)).is_equal(3)
 	assert_int(AiCombatMath.guarded_defense(2, true)).is_equal(1)
 	assert_int(AiCombatMath.guarded_defense(4, false)).is_equal(4)
-
-
-func test_unpredictable_fighter_effect_split() -> void:
-	# 1-3 → AP(+1); 4-6 → +1 to hit (exactly one facet each).
-	for f in [1, 2, 3]:
-		var lo := AiCombatMath.unpredictable_fighter_effect(f)
-		assert_int(int(lo["ap"])).is_equal(1)
-		assert_int(int(lo["hit"])).is_equal(0)
-	for f in [4, 5, 6]:
-		var hi := AiCombatMath.unpredictable_fighter_effect(f)
-		assert_int(int(hi["ap"])).is_equal(0)
-		assert_int(int(hi["hit"])).is_equal(1)
 
 
 ## Field-test finding 9: Reliable (GF/AoF v3.5.1 p.14, "shoots at Quality 2+") must set the base Quality on
