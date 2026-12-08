@@ -223,10 +223,10 @@ deploy_sequence scripts/solo/solo_controller.gd:unit_has_scout 13 11
 deploy_sequence scripts/solo/solo_controller.gd:unit_has_vanguard 10 1
 deploy_sequence scripts/solo/solo_controller.gd:vanguard_notes 4 1
 deploy_sequence TOTAL 1312 165
-hit_save_shared scripts/main.gd:_solo_land_wounds 18 4
+hit_save_shared scripts/main.gd:_solo_land_wounds 18 3
 hit_save_shared scripts/main.gd:_solo_resolve_saves 122 2
 hit_save_shared scripts/main.gd:_solo_save_batch 237 4
-hit_save_shared TOTAL 377 10
+hit_save_shared TOTAL 377 9
 human_cast TOTAL 0 0
 human_shoot TOTAL 0 0
 marker_setup scripts/main.gd:_solo_defender_places_markers 31 1
@@ -238,8 +238,7 @@ marker_setup scripts/solo/objective_layout.gd:_roll_off 5 1
 marker_setup scripts/solo/objective_layout.gd:_sweep 11 1
 marker_setup scripts/solo/objective_layout.gd:generate 52 4
 marker_setup TOTAL 157 13
-melee_charge scripts/main.gd:_solo_retreating_strike 35 1
-melee_charge TOTAL 35 1
+melee_charge TOTAL 0 0
 move_executor TOTAL 0 0
 move_files scripts/solo/ai_shooting.gd 234 5
 move_files TOTAL 234 5
@@ -330,11 +329,10 @@ owner beats TOTAL 7 -
 owner dangerous_morale other_rule_hits 1 H-38
 owner dangerous_morale TOTAL 1 -
 owner hit_save_shared deathstrike 2 P4.D-49/H-35
-owner hit_save_shared melee_exception 1 H-39
 owner hit_save_shared other_rule_hits 2 H-38
 owner hit_save_shared self_destruct 2 P4.D-49/H-35
 owner hit_save_shared table_internal 3 H-46
-owner hit_save_shared TOTAL 10 -
+owner hit_save_shared TOTAL 9 -
 owner move_tree move_tree_decision 2 one-core-move/4.6
 owner move_tree TOTAL 2 -
 AI LAYER LINES: 2218
@@ -452,4 +450,4 @@ adapter deployment scripts/solo/solo_controller.gd:point_in_deploy_zone 5 return
 adapter deployment scripts/solo/solo_controller.gd:reinforcement_zone_text 7 builds a log or prompt text from values other functions decided
 adapter deployment scripts/terrain_overlay.gd:set_style_zones 7 draws zones or tray bands
 adapter deployment scripts/terrain_overlay.gd:style_zones 4 draws zones or tray bands
-TABLE LINES LEFT: 7867
+TABLE LINES LEFT: 7832
