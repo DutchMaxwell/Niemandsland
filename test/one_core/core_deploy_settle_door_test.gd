@@ -148,12 +148,14 @@ func test_no_live_deploy_call_passes_a_zone_probe_or_shapes() -> void:
 				at = src.find(name, at + 1)
 				if args.is_empty() or args[0].begins_with("zone: Rect2"):
 					continue   # a definition
+				if args.size() >= 8 and args[5] == "zone_test" and args[7] == "zone_shapes":
+					continue   # deploy_army forwards its own parameters to deploy_begin; its callers are scanned
 				calls += 1
 				var probe: String = args[5] if args.size() > 5 else "Callable()"
 				assert_bool(probe == "Callable()" or probe == "zone_test").override_failure_message(
 					"%s passes a zone probe to %s: %s" % [path, name, probe]).is_true()
 				assert_int(args.size()).override_failure_message("%s passes zone shapes to %s" % [path, name]).is_less(8)
-	assert_int(calls).override_failure_message("no deploy call found: the scan is blind").is_greater_equal(4)
+	assert_int(calls).override_failure_message("no deploy call found: the scan is blind").is_greater_equal(3)   # main x1, arena x2
 
 
 ## The top-level arguments of a call whose "(" ends just before `from` (nesting and strings aware enough for GDScript).
