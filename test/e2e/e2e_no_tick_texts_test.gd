@@ -28,11 +28,9 @@ func before_test() -> void:
 	SoloHarness.auto_saves(_main)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
-	CoreActivation._cast_env = 0   # one-core-cast DOOR: pinned to table cast until DROP
 
 
 func after_test() -> void:
-	CoreActivation._cast_env = -1
 	CoreActivation.reset_all(_main)
 	CoreActivation._env = -1
 	CoreActivation._hotseat_env = -1
@@ -122,8 +120,20 @@ func _interference_card() -> PromptCard:
 	return null
 
 
+## The door's own boost prompt ("Boost your cast?"), answered "no boost".
+func _boost_card() -> PromptCard:
+	for n in _main.get_children():
+		if n is InterferenceDialog:
+			for c in n.get_children():
+				if c is PromptCard and (c as PromptCard).title == "Boost your cast?":
+					return c
+	return null
+
+
 func test_a_two_human_cast_asks_the_opponent_never_nachtmahr(timeout := 120000) -> void:
 	var seer := _reg(1, "Seer", 0.0, 1, ["Caster(2)"])
+	seer.unit_properties["game_system"] = "aof"
+	seer.unit_properties["faction_folder"] = "dwarves"   # a book with spell data (Rune of Spite)
 	seer.casts_current = 2
 	var foe := _reg(2, "Raiders", 10.0)
 	var witch := _reg(2, "Witch", -6.0, 1, ["Caster(2)"])   # behind the seer: nothing blocks its sight
@@ -133,10 +143,13 @@ func test_a_two_human_cast_asks_the_opponent_never_nachtmahr(timeout := 120000) 
 	var start: int = _main.battle_log.entries().size()
 	var done := [false]
 	(func() -> void:
-		await _main._run_human_cast(seer, seer, {"name": "Bolt", "threshold": 2}, [foe])
+		await _main._run_human_cast(seer, seer, {"name": "Rune of Spite", "threshold": 1}, [foe])
 		done[0] = true).call()
 	var card: PromptCard = null
 	for _i in 300:
+		var boost := _boost_card()
+		if boost != null:
+			boost.resolve(0)   # the caster's own pool prompt: no boost
 		card = _interference_card()
 		if card != null or done[0]:
 			break

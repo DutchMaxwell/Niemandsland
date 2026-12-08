@@ -18,6 +18,7 @@ var _root_before: Array
 var _real_net: Node
 var _net: Node
 var _epoch0: int
+var _boost_stop: Array = [false]
 
 
 func before_test() -> void:
@@ -31,11 +32,12 @@ func before_test() -> void:
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC   # the room agreed (3.0)
 	_real_net = _main.network_manager
-	CoreActivation._cast_env = 0   # one-core-cast DOOR: pinned to table cast until DROP
+	_boost_stop = [false]
+	_answer_boost(_boost_stop)
 
 
 func after_test() -> void:
-	CoreActivation._cast_env = -1
+	_boost_stop[0] = true
 	AiActRecorder.rules_epoch = _epoch0   # statics leak across gdUnit tests: restore
 	_end_session()
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
@@ -67,9 +69,12 @@ func _end_session() -> void:
 		_net = null
 
 
-func _reg(pid: int, unit_name: String, x_in: float, rules: Array = []) -> GameUnit:
+func _reg(pid: int, unit_name: String, x_in: float, rules: Array = [], system := "", faction := "") -> GameUnit:
 	var u := E2EBoot.make_unit(_main, pid, unit_name, [Vector3(x_in * INCH, 0.0, 0.0)])
 	u.unit_properties["special_rules"] = rules
+	if not system.is_empty():
+		u.unit_properties["game_system"] = system
+		u.unit_properties["faction_folder"] = faction
 	_main.opr_army_manager.game_units[u.unit_id] = u
 	return u
 
@@ -105,9 +110,20 @@ func _wait(cond: Callable) -> void:
 		await get_tree().process_frame
 
 
+## The door's own boost prompt (the caster's own pool): answered "no boost" so the cast reaches the foe's ask.
+func _answer_boost(stop: Array) -> void:
+	while not stop[0]:
+		for n in _main.get_children():
+			if n is InterferenceDialog:
+				for c in n.get_children():
+					if c is PromptCard and (c as PromptCard).title == "Boost your cast?":
+						(c as PromptCard).resolve(0)
+		await get_tree().process_frame
+
+
 ## P1 (this machine) casts at P2's unit; P2's caster stands within 18" with two tokens.
 func _cast_setup() -> Array:
-	var seer := _reg(1, "Seer", 0.0, ["Caster(2)"])
+	var seer := _reg(1, "Seer", 0.0, ["Caster(2)"], "aof", "dwarves")
 	seer.casts_current = 2
 	var foe := _reg(2, "Raiders", 10.0)
 	var witch := _reg(2, "Witch", -6.0, ["Caster(2)"])
@@ -126,7 +142,7 @@ func test_an_online_cast_asks_the_remote_opponent(timeout := 120000) -> void:
 	var done := [false]
 	(func() -> void:
 		await E2EBoot.start_activation(_main, seer)   # the explicit activation a player opens first
-		await _main._run_human_cast(seer, seer, {"name": "Bolt", "threshold": 2}, [units[1]])
+		await _main._run_human_cast(seer, seer, {"name": "Rune of Spite", "threshold": 1}, [units[1]])
 		done[0] = true).call()
 	await _wait(func() -> bool: return done[0] or not _sent("request_roll").is_empty())
 	var asks := _sent("request_roll")
@@ -156,7 +172,7 @@ func test_an_online_cast_asks_the_remote_opponent(timeout := 120000) -> void:
 	var text := _log_from(start)
 	assert_bool(done[0]).override_failure_message("the cast never resolved:\n%s" % text).is_true()
 	assert_str(text).override_failure_message("the guest's token did not worsen the roll:\n%s" % text) \
-		.contains("-1 interference")
+		.contains("Interference: Witch ×1 spends 1 token — the cast roll worsens to 5+")
 	assert_int(witch.casts_current).override_failure_message("P2's token was not spent by P2's choice:\n%s" % text) \
 		.is_equal(1)
 	await E2EBoot.settle(get_tree())
@@ -170,7 +186,7 @@ func test_an_online_cast_at_a_vacant_seat_resolves_without_interference(timeout 
 	var done := [false]
 	(func() -> void:
 		await E2EBoot.start_activation(_main, units[0])   # the explicit activation a player opens first
-		await _main._run_human_cast(units[0], units[0], {"name": "Bolt", "threshold": 2}, [units[1]])
+		await _main._run_human_cast(units[0], units[0], {"name": "Rune of Spite", "threshold": 1}, [units[1]])
 		done[0] = true).call()
 	await _wait(func() -> bool: return done[0])
 	var text := _log_from(start)
@@ -195,7 +211,7 @@ func test_an_online_cast_with_the_sight_line_blocked_logs_why_nobody_interferes_
 	var done := [false]
 	(func() -> void:
 		await E2EBoot.start_activation(_main, units[0])   # the explicit activation a player opens first
-		await _main._run_human_cast(units[0], units[0], {"name": "Bolt", "threshold": 2}, [units[1]])
+		await _main._run_human_cast(units[0], units[0], {"name": "Rune of Spite", "threshold": 1}, [units[1]])
 		done[0] = true).call()
 	await _wait(func() -> bool: return done[0])
 	var text := _log_from(start)
@@ -220,7 +236,7 @@ func test_an_online_cast_asks_the_hidden_remote_caster_at_epoch_73(timeout := 12
 	var done := [false]
 	(func() -> void:
 		await E2EBoot.start_activation(_main, units[0])   # the explicit activation a player opens first
-		await _main._run_human_cast(units[0], units[0], {"name": "Bolt", "threshold": 2}, [units[1]])
+		await _main._run_human_cast(units[0], units[0], {"name": "Rune of Spite", "threshold": 1}, [units[1]])
 		done[0] = true).call()
 	await _wait(func() -> bool: return done[0] or not _sent("request_roll").is_empty())
 	var asks := _sent("request_roll")
@@ -255,7 +271,7 @@ func test_an_online_cast_asks_the_hidden_remote_caster_at_epoch_73(timeout := 12
 ## The game stays silent: no "no boost" line, because there is nobody to boost with.
 func test_control_a_lone_caster_without_tokens_logs_no_boost_line(timeout := 120000) -> void:
 	_fake_session()
-	var seer := _reg(1, "Seer", 0.0, ["Caster(2)"])
+	var seer := _reg(1, "Seer", 0.0, ["Caster(2)"], "aof", "dwarves")
 	seer.casts_current = 2
 	var foe := _reg(2, "Raiders", 10.0)
 	SoloHarness.controller(_main)
@@ -263,7 +279,7 @@ func test_control_a_lone_caster_without_tokens_logs_no_boost_line(timeout := 120
 	var done := [false]
 	(func() -> void:
 		await E2EBoot.start_activation(_main, seer)   # the explicit activation a player opens first
-		await _main._run_human_cast(seer, seer, {"name": "Bolt", "threshold": 2}, [foe])
+		await _main._run_human_cast(seer, seer, {"name": "Rune of Spite", "threshold": 1}, [foe])
 		done[0] = true).call()
 	await _wait(func() -> bool: return done[0])
 	var text := _log_from(start)
@@ -280,8 +296,8 @@ func test_control_a_lone_caster_without_tokens_logs_no_boost_line(timeout := 120
 func test_a_cast_with_the_friendly_caster_out_of_sight_logs_why_nobody_boosts_at_epoch_72(timeout := 120000) -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
 	_fake_session()
-	var seer := _reg(1, "Seer", 0.0, ["Caster(2)"])
-	seer.casts_current = 2
+	var seer := _reg(1, "Seer", 0.0, ["Caster(2)"], "aof", "dwarves")
+	seer.casts_current = 1   # its own token pays the attempt: the pool is empty, the side still holds one (the Witch's)
 	var foe := _reg(2, "Raiders", 10.0)
 	# Second P1 caster WITH tokens but 20" away — beyond 18" aura range
 	var witch := _reg(1, "Witch", -20.0, ["Caster(2)"])
@@ -292,7 +308,7 @@ func test_a_cast_with_the_friendly_caster_out_of_sight_logs_why_nobody_boosts_at
 	var done := [false]
 	(func() -> void:
 		await E2EBoot.start_activation(_main, seer)   # the explicit activation a player opens first
-		await _main._run_human_cast(seer, seer, {"name": "Bolt", "threshold": 2}, [foe])
+		await _main._run_human_cast(seer, seer, {"name": "Rune of Spite", "threshold": 1}, [foe])
 		done[0] = true).call()
 	await _wait(func() -> bool: return done[0])
 	var text := _log_from(start)
@@ -308,8 +324,8 @@ func test_a_cast_with_the_friendly_caster_out_of_sight_logs_why_nobody_boosts_at
 func test_the_no_boost_line_names_the_reach_without_sight_at_epoch_73(timeout := 120000) -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	_fake_session()
-	var seer := _reg(1, "Seer", 0.0, ["Caster(2)"])
-	seer.casts_current = 2
+	var seer := _reg(1, "Seer", 0.0, ["Caster(2)"], "aof", "dwarves")
+	seer.casts_current = 1   # its own token pays the attempt: the pool is empty, the side still holds one (the Witch's)
 	var foe := _reg(2, "Raiders", 10.0)
 	var witch := _reg(1, "Witch", -20.0, ["Caster(2)"])
 	witch.casts_current = 2
@@ -318,7 +334,7 @@ func test_the_no_boost_line_names_the_reach_without_sight_at_epoch_73(timeout :=
 	var done := [false]
 	(func() -> void:
 		await E2EBoot.start_activation(_main, seer)   # the explicit activation a player opens first
-		await _main._run_human_cast(seer, seer, {"name": "Bolt", "threshold": 2}, [foe])
+		await _main._run_human_cast(seer, seer, {"name": "Rune of Spite", "threshold": 1}, [foe])
 		done[0] = true).call()
 	await _wait(func() -> bool: return done[0])
 	var text := _log_from(start)

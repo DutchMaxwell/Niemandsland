@@ -1,10 +1,9 @@
 extends GdUnitTestSuite
-## CC-14b: a foe's interference against an AI cast, table vs door. The same planned cast (the planner's own pool: `_aura_casters`)
-## runs twice on fresh units and the same tray seed: once through the table's `_solo_resolve_ai_casts` (the foe's dialog spends the
-## tokens itself), once through `CoreActivation.run_ai` with the report marked `cast_door` (the dialog only asks, the core spends).
-## The foe answers the same count each time. Both must leave the same battle-log lines, tray rolls with their legs, unit state, spell
-## records, rng and token counts. Real: the main scene, NmlCore, the table's resolver, tray and `InterferenceDialog`.
-## Constructed: alien_hives units (a caster with a real spell book, a foe holding 2 spell tokens within 18").
+## CC-14b: a foe's interference against an AI cast through the door. The planned cast (the planner's own pool: `_aura_casters`) runs
+## through the AI body's seams with the door ON (`takes_ai_activation`, the probe in `_solo_ai_casts`, the core's one call
+## `_solo_ai_core_call`): the foe's dialog only asks, the core spends. The foe answers 0, 1 or 2 tokens. Real: the main scene, NmlCore,
+## tray and `InterferenceDialog`. Constructed: alien_hives units (a caster with a real spell book, a foe holding 2 spell tokens
+## within 18").
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const Harness := preload("res://test/one_core/golden_witness_harness.gd")
@@ -45,7 +44,6 @@ func before_test() -> void:
 	SoloHarness.fast(_main)
 	GraphicsSettings.combat_stage_hold_s = 0.0
 	CoreActivation._env = 1
-	CoreActivation._cast_env = 1
 	CoreActivation._choice_on = {"interference": true}
 
 
@@ -56,7 +54,6 @@ func after_test() -> void:
 	AiActRecorder._header_written = false
 	CoreActivation.reset_all(_main)
 	CoreActivation._env = -1
-	CoreActivation._cast_env = -1
 	CoreActivation._choice_on = {}
 	GraphicsSettings.combat_stage_hold_s = 2.5
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
@@ -84,8 +81,8 @@ func _texts(n: Node) -> Array:
 	return out
 
 
-## The foe's player answers the dialog with `_answer` tokens whenever it opens (the table's own prompt and the door's collect mode
-## are the same card); `shown` gets the texts of every card that opened (title, info, the preview with the cast roll it shows).
+## The foe's player answers the dialog with `_answer` tokens whenever it opens; `shown` gets the texts of every card that opened
+## (title, info, the preview with the cast roll it shows).
 func _answer_cards(shown: Array, stop: Array) -> void:
 	while not stop[0]:
 		var card := _card()
@@ -95,9 +92,8 @@ func _answer_cards(shown: Array, stop: Array) -> void:
 		await get_tree().process_frame
 
 
-## One activation on fresh units; `door` = through the AI body's own seams with the switches ON (`takes_ai_activation`, the probe in
-## `_solo_ai_casts`, the core's one call `_solo_ai_core_call`). Returns everything both paths must agree on.
-func _run(seed: int, answer: int, door: bool, net := false) -> Dictionary:
+## One activation on fresh units through the door's seams. Returns the lines, the tray rolls, the units' state and the cards.
+func _run(seed: int, answer: int, net := false) -> Dictionary:
 	_answer = answer
 	var caster := ParityTable._make_unit(_main, MYSTIC, STAFF)
 	if net:   # a casting record on the caster: the dialog's base target is the net-adjusted 3+, not the book's 4+
@@ -113,7 +109,7 @@ func _run(seed: int, answer: int, door: bool, net := false) -> Dictionary:
 	var report := {"action": AiDecision.Action.HOLD, "moved": false, "casts": [cast]}
 	_main._solo_spell_tokens_active.clear()
 	assert_int(pool.size()).override_failure_message("the planner's pool is empty").is_equal(1)
-	var h := CoreActivation.capture(_main) if door else 0   # the tokens BEFORE the plan's spend: the core pays them itself
+	var h := CoreActivation.capture(_main)   # the tokens BEFORE the plan's spend: the core pays them itself
 	caster.spend_caster_points(1)   # the planner pays the attempt at plan time
 	_main._solo_act_flags = _main._solo_unit_flags()
 	var lines: Array = []
@@ -125,20 +121,17 @@ func _run(seed: int, answer: int, door: bool, net := false) -> Dictionary:
 	var shown: Array = []
 	var stop := [false]
 	_answer_cards(shown, stop)
-	if door:
-		_main._solo_core_ai_h = h
-		var takes: bool = CoreActivation.takes_ai_activation(_main, caster, report)
-		assert_bool(takes).override_failure_message("the door does not take the casting activation").is_true()
-		await _main._solo_ai_casts(caster, report, takes)
-		assert_bool(report.has("cast_door")).override_failure_message("the probe refused the open cast: %s" % str(CoreActivation.cast_probe_reasons)).is_true()
-		var runs := CoreActivation.ai_runs
-		await _main._solo_ai_core_call(caster, report, null, [])
-		assert_int(CoreActivation.ai_runs).override_failure_message("the core did not resolve the cast (the fallback did)").is_equal(runs + 1)
-		assert_bool(report.has("cast_door")).override_failure_message("the mark outlived the core call").is_false()
-		_main._solo_core_ai_h = 0
-		_main.solo_controller._core_node_ready().release(h)
-	else:
-		await _main._solo_resolve_ai_casts(report)
+	_main._solo_core_ai_h = h
+	var takes: bool = CoreActivation.takes_ai_activation(_main, caster, report)
+	assert_bool(takes).override_failure_message("the door does not take the casting activation").is_true()
+	await _main._solo_ai_casts(caster, report, takes)
+	assert_bool(report.has("cast_door")).override_failure_message("the probe refused the open cast: %s" % str(CoreActivation.cast_probe_reasons)).is_true()
+	var runs := CoreActivation.ai_runs
+	await _main._solo_ai_core_call(caster, report, null, [])
+	assert_int(CoreActivation.ai_runs).override_failure_message("the core did not resolve the cast (the fallback did)").is_equal(runs + 1)
+	assert_bool(report.has("cast_door")).override_failure_message("the mark outlived the core call").is_false()
+	_main._solo_core_ai_h = 0
+	_main.solo_controller._core_node_ready().release(h)
 	stop[0] = true
 	await get_tree().process_frame
 	CoreShadow.tapping = false
@@ -157,45 +150,30 @@ func _run(seed: int, answer: int, door: bool, net := false) -> Dictionary:
 	return out
 
 
-func _diff(table: Dictionary, door: Dictionary) -> String:
-	for k in ["lines", "rolls", "final", "rng", "mods", "tokens", "cards"]:
-		if table[k] != door[k]:
-			var a: Array = table[k] if table[k] is Array else [table[k]]
-			var b: Array = door[k] if door[k] is Array else [door[k]]
-			return "%s\n table %s\n door  %s" % [k, "\n       ".join(PackedStringArray(a.map(func(v: Variant) -> String: return str(v)))),
-				"\n       ".join(PackedStringArray(b.map(func(v: Variant) -> String: return str(v))))]
-	return ""
-
-
-## The foe spends 0, 1 or 2 tokens on the dialog: table and door leave the same lines, dice, units, records and token counts, and the
-## dialog opened once each. The tokens that were spent are the answer, from the foe's only holder.
-func test_a_foes_interference_through_the_door_is_the_tables(timeout := 600000) -> void:
+## The foe spends 0, 1 or 2 tokens on the dialog: the dialog opens once, the tokens that were spent are the answer (from the foe's
+## only holder), and the core rolls the cast die.
+func test_a_foes_interference_through_the_door_spends_the_answer(timeout := 600000) -> void:
 	var bad: Array = []
 	var spent_seen := {}
 	for answer in [0, 1, 2]:
 		for s in SEEDS:
-			var table := await _run(s, answer, false)
-			var door := await _run(s, answer, true)
+			var door := await _run(s, answer)
 			spent_seen[answer] = 2 - int((door["tokens"] as Array)[1])
-			var d := _diff(table, door)
-			if d != "":
-				bad.append("answer %d seed %d: %s" % [answer, s, d])
-			elif (door["cards"] as Array).size() != 1:
+			if (door["cards"] as Array).size() != 1:
 				bad.append("answer %d seed %d: the dialog opened %d times" % [answer, s, (door["cards"] as Array).size()])
+			elif not (door["rolls"] as Array).any(func(r: String) -> bool: return r.begins_with("cast|")):
+				bad.append("answer %d seed %d: no cast die: %s" % [answer, s, str(door["rolls"])])
 	assert_array(bad).override_failure_message("\n".join(bad.slice(0, 2))).is_empty()
 	assert_dict(spent_seen).override_failure_message("the tokens spent are not the answer").is_equal({0: 0, 1: 1, 2: 2})
 
 
-## With a casting record on the caster the dialog shows the net-adjusted base (3+): the same card text from the table and the door
-## (the door recomputes it from the planner's cast dict as `_solo_resolve_one_cast` does), and the die rolls at the net-adjusted target.
-func test_the_dialog_shows_the_net_adjusted_base_on_both_paths(timeout := 600000) -> void:
+## With a casting record on the caster the dialog shows the net-adjusted base (3+), and the cast die rolls at that target.
+func test_the_dialog_shows_the_net_adjusted_base() -> void:
 	var bad: Array = []
 	for s in SEEDS:
-		var table := await _run(s, 1, false, true)
-		var door := await _run(s, 1, true, true)
-		var d := _diff(table, door)
-		if d != "":
-			bad.append("seed %d: %s" % [s, d])
-		elif not "\n".join(PackedStringArray(((door["cards"] as Array)[0] as Array).map(func(t: Variant) -> String: return str(t)))).contains("3+ \u2192 4+"):
+		var door := await _run(s, 1, true)
+		if not "\n".join(PackedStringArray(((door["cards"] as Array)[0] as Array).map(func(t: Variant) -> String: return str(t)))).contains("3+ \u2192 4+"):
 			bad.append("seed %d: the preview does not start from the net-adjusted 3+: %s" % [s, str(door["cards"])])
+		elif not (door["rolls"] as Array).any(func(r: String) -> bool: return r.contains("|1x4+|")):
+			bad.append("seed %d: the cast die does not roll at the net-adjusted 3+ plus the foe's token (4+): %s" % [s, str(door["rolls"])])
 	assert_array(bad).override_failure_message("\n".join(bad.slice(0, 2))).is_empty()

@@ -6,27 +6,21 @@ beats scripts/main.gd:_solo_human_strafing 26 1
 beats scripts/main.gd:_solo_resolve_spot 17 1
 beats scripts/main.gd:solo_begin_spot 48 1
 beats TOTAL 213 7
-cast scripts/main.gd:_solo_resolve_ai_casts 20 2
-cast scripts/main.gd:_solo_resolve_one_cast 128 2
-cast scripts/main.gd:_solo_resolve_spell_damage 122 1
-cast TOTAL 270 5
+cast TOTAL 0 0
 dangerous_morale scripts/main.gd:_run_ai_dangerous 24 5
-dangerous_morale scripts/main.gd:_solo_shooting_morale 43 4
-dangerous_morale TOTAL 67 9
+dangerous_morale scripts/main.gd:_solo_shooting_morale 43 3
+dangerous_morale TOTAL 67 8
 hit_save_shared scripts/main.gd:_solo_apply_vs_marks 56 0
 hit_save_shared scripts/main.gd:_solo_hazardous_self_wounds 28 0
 hit_save_shared scripts/main.gd:_solo_hits 141 0
-hit_save_shared scripts/main.gd:_solo_land_deadly_wounds 79 1
+hit_save_shared scripts/main.gd:_solo_land_deadly_wounds 79 0
 hit_save_shared scripts/main.gd:_solo_land_takedown_wounds 35 0
-hit_save_shared scripts/main.gd:_solo_land_wounds 18 6
+hit_save_shared scripts/main.gd:_solo_land_wounds 18 4
 hit_save_shared scripts/main.gd:_solo_resolve_saves 122 2
-hit_save_shared scripts/main.gd:_solo_save_batch 237 6
+hit_save_shared scripts/main.gd:_solo_save_batch 237 4
 hit_save_shared scripts/main.gd:_solo_takedown_pick 34 0
-hit_save_shared TOTAL 750 15
-human_cast scripts/main.gd:_run_human_cast 99 2
-human_cast scripts/main.gd:_solo_prompt_interference 44 5
-human_cast scripts/main.gd:_solo_remote_interference 37 2
-human_cast TOTAL 180 9
+hit_save_shared TOTAL 750 10
+human_cast TOTAL 0 0
 human_shoot TOTAL 0 0
 melee_charge scripts/main.gd:_solo_retreating_strike 35 1
 melee_charge TOTAL 35 1
@@ -64,16 +58,14 @@ owner beats TOTAL 7 -
 owner dangerous_morale dangerous_ai_activation 5 H-44
 owner dangerous_morale dangerous_player_auto 1 H-32
 owner dangerous_morale other_rule_hits 1 H-38
-owner dangerous_morale spells 1 H-45
 owner dangerous_morale transport_spill 1 H-41
-owner dangerous_morale TOTAL 9 -
+owner dangerous_morale TOTAL 8 -
 owner hit_save_shared deathstrike 2 P4.D-49/H-35
 owner hit_save_shared melee_exception 1 H-39
 owner hit_save_shared other_rule_hits 2 H-38
 owner hit_save_shared self_destruct 2 P4.D-49/H-35
-owner hit_save_shared spells 5 H-45
 owner hit_save_shared table_internal 3 H-46
-owner hit_save_shared TOTAL 15 -
+owner hit_save_shared TOTAL 10 -
 owner move_tree move_tree_decision 12 one-core-move/4.6
 owner move_tree TOTAL 12 -
-TABLE LINES LEFT: 6900
+TABLE LINES LEFT: 6450

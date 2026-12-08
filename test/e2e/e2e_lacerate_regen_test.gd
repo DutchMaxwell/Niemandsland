@@ -80,20 +80,11 @@ func _gun(rules: Array, attacks: int = 60, reach: int = 24) -> OPRApiClient.OPRW
 	return w
 
 
-func _spell(weapon_rules: Array) -> String:
-	var caster := _attacker()
-	var foe := _self_repair_foe()
-	var entry := {"effect": {"kind": "damage", "hits": 12, "weapon_rules": weapon_rules},
-		"target": {"kind": "unit", "side": "enemy"}}
-	_main.seed_tray_rng(7)
-	await _main._solo_resolve_spell_damage(caster, caster, "Test Bolt", entry, foe)
-	var text := _log_text()
-	await E2EBoot.settle(get_tree())
-	return text
-
-
 # ===== the decision =====
 
+## Weapon half only: the spell half drove the table's deleted `_solo_resolve_spell_damage` (one-core-cast D4/D5)
+## and went with it; the core's spell save reads the same facets.
+##
 ## The claim: a weapon's Lacerate does not ignore Regeneration — shooting or melee, even with the
 ## profile's `bane` flag (AiShooting folds Lacerate into it for the re-roll) and the registry entry.
 func test_lacerate_weapon_does_not_ignore_regeneration() -> void:
@@ -121,24 +112,3 @@ func test_bane_and_rending_weapons_still_ignore_regeneration() -> void:
 	var attacker := _attacker()
 	assert_bool(_main._solo_ignores_regen(attacker, AiShooting.profiles_in_range([_gun(["Bane"])], 0.0)[0])).is_true()
 	assert_bool(_main._solo_ignores_regen(attacker, AiShooting.profiles_in_range([_gun(["Rending"])], 0.0)[0])).is_true()
-
-
-# ===== the spell =====
-
-## The claim on the spell path: a damage spell with Lacerate still meets the Self-Repair roll.
-func test_lacerate_spell_rolls_self_repair() -> void:
-	var text: String = await _spell(["AP(4)", "Lacerate"])
-	assert_str(text) \
-		.override_failure_message("A1 — the Lacerate spell wounds skipped Self-Repair (log: %s)" % text.strip_edges()) \
-		.contains("self-repair di")
-	assert_str(text).not_contains("ignore Regeneration")
-
-
-## A Bane spell skips only Regeneration: Self-Repair still rolls and the log says so.
-func test_bane_spell_still_rolls_self_repair_and_says_so() -> void:
-	var text: String = await _spell(["AP(4)", "Bane"])
-	assert_str(text).contains("self-repair di")
-	assert_str(text) \
-		.override_failure_message("A1 — the still-rolling Self-Repair must be logged (log: %s)" % text.strip_edges()) \
-		.contains("ignore only Regeneration — Self-Repair still rolls")
-	assert_str(text).not_contains("no self-repair roll")
