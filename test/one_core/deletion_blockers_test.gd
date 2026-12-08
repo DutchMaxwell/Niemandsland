@@ -299,8 +299,25 @@ func test_the_table_wound_landing_helpers_are_gone() -> void:
 	for name in RETIRED_LANDING_HELPERS:
 		var hits: Array = code.filter(func(l: String) -> bool: return l.contains("%s(" % name))
 		assert_array(hits).override_failure_message("main.gd still has or calls %s: %s" % [name, hits]).is_empty()
-	for kept in ["_solo_hits", "_solo_resolve_saves", "_solo_land_wounds"]:
+	for kept in ["_solo_hits", "_solo_land_wounds"]:
 		assert_bool(_source(MAIN).contains("\nfunc %s(" % kept)).override_failure_message("%s went with the helpers" % kept).is_true()
+
+
+## DROP-0b: Deathstrike's and Self-Destruct's table hits and the table save step they alone still reached are deleted - the
+## two had no production caller after the melee DROP (the core resolves both inside the charge), and with them
+## `_solo_resolve_saves` lost its last two. Kept: `_solo_save_batch` and `_solo_land_wounds`, which Surprise Attack still
+## reaches.
+## RED: any of the three functions, or a call to one, back in main.gd.
+const RETIRED_SAVE_STEP := ["_solo_deathstrike_hits", "_solo_self_destruct_post_melee", "_solo_resolve_saves"]
+
+
+func test_the_table_save_step_and_its_two_dead_callers_are_gone() -> void:
+	var code: Array = Array(_source(MAIN).split("\n")).filter(func(l: String) -> bool: return not l.strip_edges().begins_with("#"))
+	for name in RETIRED_SAVE_STEP:
+		var hits: Array = code.filter(func(l: String) -> bool: return l.contains("%s(" % name))
+		assert_array(hits).override_failure_message("main.gd still has or calls %s: %s" % [name, hits]).is_empty()
+	for kept in ["_solo_save_batch", "_solo_land_wounds"]:
+		assert_bool(_source(MAIN).contains("\nfunc %s(" % kept)).override_failure_message("%s went with the save step" % kept).is_true()
 
 
 ## H-30 (DS-109) retired the row "the human door reads the allow file, not the live slice": `human_path` is `live_path`.

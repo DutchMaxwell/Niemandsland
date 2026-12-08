@@ -26,7 +26,7 @@
     "ai_volley": [],
     "human_shoot": [],
     "melee_charge": ["scripts/main.gd:_solo_retreating_strike"],
-    "hit_save_shared": ["scripts/main.gd:_solo_hits", "scripts/main.gd:_solo_resolve_saves", "scripts/main.gd:_solo_save_batch", "scripts/main.gd:_solo_land_wounds", "scripts/main.gd:_solo_apply_vs_marks"],
+    "hit_save_shared": ["scripts/main.gd:_solo_hits", "scripts/main.gd:_solo_save_batch", "scripts/main.gd:_solo_land_wounds", "scripts/main.gd:_solo_apply_vs_marks"],
     "dangerous_morale": ["scripts/main.gd:_run_ai_dangerous", "scripts/main.gd:_solo_shooting_morale"],
     "beats": ["scripts/main.gd:_solo_apply_strafing", "scripts/main.gd:_solo_apply_surprise_attack", "scripts/main.gd:_solo_human_strafing", "scripts/main.gd:_solo_resolve_spot", "scripts/main.gd:solo_begin_spot"],
     "cast": [],
@@ -449,8 +449,7 @@
     "scripts/main.gd:_run_ai_dangerous": ["scripts/main.gd:_on_transport_spill_dangerous", "scripts/main.gd:_run_player_intent", "scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:_solo_pay_dangerous", "@melee_charge"],
     "scripts/main.gd:_solo_apply_vs_marks": ["@melee_charge", "@human_shoot", "@ai_volley"],
     "scripts/main.gd:_solo_hits": ["@human_shoot", "@melee_charge", "@ai_volley"],
-    "scripts/main.gd:_solo_land_wounds": ["@human_shoot", "scripts/main.gd:_solo_apply_surprise_attack", "@melee_charge", "scripts/main.gd:_solo_deathstrike_hits", "@ai_volley", "scripts/main.gd:_solo_secret_trap_hits", "scripts/main.gd:_solo_self_destruct_post_melee"],
-    "scripts/main.gd:_solo_resolve_saves": ["@human_shoot", "@melee_charge", "scripts/main.gd:_solo_deathstrike_hits", "@ai_volley", "scripts/main.gd:_solo_secret_trap_hits", "scripts/main.gd:_solo_self_destruct_post_melee"],
+    "scripts/main.gd:_solo_land_wounds": ["@human_shoot", "scripts/main.gd:_solo_apply_surprise_attack", "@melee_charge", "@ai_volley", "scripts/main.gd:_solo_secret_trap_hits"],
     "scripts/main.gd:_solo_retreating_strike": ["scripts/main.gd:_run_human_attack", "scripts/main.gd:_solo_activate_one_ai_body"],
     "scripts/main.gd:_solo_save_batch": ["scripts/main.gd:_solo_apply_surprise_attack", "@hit_save_shared"],
     "scripts/main.gd:_solo_shooting_morale": ["@human_shoot", "scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:_solo_apply_surprise_attack", "@ai_volley"],
@@ -466,8 +465,6 @@
       "ai_volley": "P4.D-41/H-28",
       "human_volley": "P4.D-43/H-34",
       "melee": "P4.D-49/E-32",
-      "deathstrike": "P4.D-49/H-35",
-      "self_destruct": "P4.D-49/H-35",
       "melee_exception": "H-39",
       "breath": "H-38",
       "other_rule_hits": "H-38",
@@ -486,16 +483,13 @@
       "move_tree_decision": "one-core-move/4.6"
     },
     "functions": {
-      "scripts/main.gd:_solo_deathstrike_hits": "deathstrike",
-      "scripts/main.gd:_solo_self_destruct_post_melee": "self_destruct",
       "scripts/main.gd:_solo_retreating_strike": "melee_exception",
       "scripts/main.gd:_solo_apply_surprise_attack": "other_rule_hits",
       "scripts/main.gd:_solo_secret_trap_hits": "trap",
       "scripts/main.gd:_on_transport_spill_dangerous": "transport_spill",
       "scripts/main.gd:_solo_activate_one_ai_body": "dangerous_ai_activation",
       "scripts/main.gd:_solo_pay_dangerous": "dangerous_ai_activation",
-      "scripts/main.gd:_run_player_intent": "dangerous_player_auto",
-      "scripts/main.gd:_solo_resolve_saves": "table_internal"
+      "scripts/main.gd:_run_player_intent": "dangerous_player_auto"
     },
     "by_group": {
       "beats": {

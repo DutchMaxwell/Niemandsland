@@ -88,32 +88,3 @@ func test_the_bearers_share_saves_one_ap_better_in_the_ev_at_epoch_73() -> void:
 		{"defense": 4, "tough": 1, "models": 5}, 12.0, false)
 	assert_float(ev).override_failure_message("the bearer's share must save at AP(+1), got %f" % ev) \
 		.is_equal_approx(2.0 + 2.0 / 3.0, 0.0001)
-
-
-func test_the_bearers_hits_save_as_their_own_batch_at_ap_plus_1_and_log_it_at_epoch_73() -> void:
-	# 60 hits, the bearer's share 12 of 60 attacks = 12 hits, rolled FIRST at AP(+1): Defense 4 saves
-	# on 5+, so each 4 among those first 12 save dice becomes a wound the plain volley would have saved.
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 1300
-	var fours := 0
-	for i in range(12):
-		if rng.randi_range(1, 6) == 4:
-			fours += 1
-	assert_int(fours).override_failure_message("fixture: seed 1300 must roll a 4 in the first 12").is_greater(0)
-	var striker := _unit([], "gf", "battle_brothers", 5)
-	var foe := _unit([], "gf", "battle_brothers", 5)
-	var plain := {"name": "Rifle", "range": 24, "attacks": 60, "ap": 0, "rules": []}
-	var stamped := plain.duplicate()
-	stamped["sergeant_ap"] = 1
-	stamped["sergeant_ap_attacks"] = 12
-	stamped["sergeant_rule"] = "Sergeant"
-	_main.seed_tray_rng(1300)
-	var baseline: int = await _main._solo_resolve_saves(striker, foe, "Rifle", [], 60, 4,
-		plain, false, false, true, false, 12.0)
-	_main.seed_tray_rng(1300)
-	var log_start: int = _main.battle_log.entries().size()
-	var with_sergeant: int = await _main._solo_resolve_saves(striker, foe, "Rifle", [], 60, 4,
-		stamped, false, false, true, false, 12.0)
-	assert_int(with_sergeant - baseline) \
-		.override_failure_message("the bearer's 12 hits must save at AP(+1)").is_equal(fours)
-	assert_str(_log_text(log_start)).contains("Sergeant: Fixture strikes 12 hits with AP(+1)")
