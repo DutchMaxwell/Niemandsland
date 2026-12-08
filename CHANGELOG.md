@@ -7,6 +7,9 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
 ## [Unreleased]
 
 ### Changed — rules corrections
+- **Rules epoch 116 is live: a joined hero rolls its own Impact dice.** Impact is rolled per model carrying it, and a
+  hero joined to a unit is a model of that unit: on a charge the hero's Impact (and Heavy Impact) dice now join the
+  unit's. Until now only the unit's own models rolled. Games recorded before epoch 116 replay unchanged.
 - **Rules epoch 115 is live: a charge lands where the player dropped it.** The rules core takes the player's own charge
   placement as the landing and refuses one with no model in base contact. Games recorded before epoch 115 replay
   unchanged (their placement is ignored and the core's own charge move stands).

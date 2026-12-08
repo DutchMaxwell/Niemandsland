@@ -6,6 +6,7 @@
 //!    with the host's models (the table melee rolled them from rules 3.6 on).
 //! 2. Ravage rolls once per round across two melees of the same round, not only inside one.
 use super::super::*;
+use crate::acts::{EPOCH_115_PLACED_CHARGE, EPOCH_116_HERO_IMPACT};
 
 /// A 2-model Impact(`host_impact`) charger (unit 0) with a joined 1-model Impact(`hero_impact`) hero (unit 2) into a
 /// 3-model Tough(9) defender (unit 1). Returns the dice of every Impact roll in tray order.
@@ -38,21 +39,25 @@ fn hero_charge(epoch: u32, host_impact: i64, hero_impact: i64) -> Vec<i64> {
 }
 
 #[test]
-fn a_joined_heros_impact_dice_are_rolled_with_the_hosts() {
-    let dice: i64 = hero_charge(crate::acts::CURRENT_RULES_EPOCH, 2, 3).iter().sum();
-    assert_eq!(dice, 7, "2 models x Impact(2) + the hero's Impact(3)");
+fn a_joined_heros_impact_dice_are_rolled_with_the_hosts_from_epoch_116() {
+    assert_eq!(hero_charge(EPOCH_116_HERO_IMPACT, 2, 3), [7], "2 models x Impact(2) + the hero's Impact(3), one pool");
 }
 
 #[test]
-fn a_joined_hero_rolls_its_impact_when_the_host_has_none() {
-    let dice: i64 = hero_charge(crate::acts::CURRENT_RULES_EPOCH, 0, 3).iter().sum();
-    assert_eq!(dice, 3, "the hero's own Impact(3)");
+fn a_joined_hero_rolls_its_impact_when_the_host_has_none_from_epoch_116() {
+    assert_eq!(hero_charge(EPOCH_116_HERO_IMPACT, 0, 3), [3], "the hero's own Impact(3)");
 }
 
 #[test]
 fn a_plain_joined_hero_adds_no_impact_die() {
-    let dice: i64 = hero_charge(crate::acts::CURRENT_RULES_EPOCH, 2, 0).iter().sum();
-    assert_eq!(dice, 4, "2 models x Impact(2), nothing from the hero");
+    assert_eq!(hero_charge(EPOCH_116_HERO_IMPACT, 2, 0), [4], "2 models x Impact(2), nothing from the hero");
+}
+
+/// ADR 0002, the old leg: a record stamped 115 or below replays with the host's dice only.
+#[test]
+fn only_the_host_rolls_impact_at_epoch_115() {
+    assert_eq!(hero_charge(EPOCH_115_PLACED_CHARGE, 2, 3), [4], "the hero's Impact(3) is not rolled below the epoch");
+    assert!(hero_charge(EPOCH_115_PLACED_CHARGE, 0, 3).is_empty(), "a host without Impact rolls nothing below the epoch");
 }
 
 /// Two chargers (units 0 and 2) hit the same 3-model Ravage(2) defender (unit 1) in ONE round: its strike-back rolls
