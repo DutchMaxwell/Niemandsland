@@ -946,3 +946,73 @@ def test_check_is_red_when_a_property_getter_rolls(tmp_path):
     plain = "extends RefCounted\n\nvar value: int = 3\n\nfunc pick() -> int:\n\treturn value + 1\n"
     (tmp_path / "scripts/box.gd").unlink()
     assert run(plant_repo(tmp_path, plain, {}), "--write").returncode == 0
+
+
+# --- `file:NAME` ids: a top-level data declaration is counted, gated and guarded like a function --------------------
+DATA_PROD = """class_name Chooser
+extends RefCounted
+
+# the file header is nobody's
+const SAVE_TARGET := 5
+## weights of the AI's own pick
+const PICK_WEIGHTS := {
+	"near": 2,
+}
+
+func save_on(face: int) -> bool:
+	return face >= SAVE_TARGET
+
+func pick_spot(spots: Array) -> int:
+	return spots.size() * int(PICK_WEIGHTS["near"])
+"""
+SAVE, WEIGHTS = "scripts/solo/chooser.gd:SAVE_TARGET", "scripts/solo/chooser.gd:PICK_WEIGHTS"
+SAVE_ON = "scripts/solo/chooser.gd:save_on"
+
+
+def data_repo(root, manifest, rules="extends Node\n"):
+    ai_repo(root, manifest, rules)
+    (root / "scripts/solo/chooser.gd").write_text(DATA_PROD)
+    return root
+
+
+def test_a_top_level_declaration_is_a_counted_id_with_its_span_and_readers(tmp_path):
+    root = data_repo(tmp_path, {"groups": {"grp": [SAVE, SAVE_ON]}, "allowed_callers": {SAVE: ["@grp"]}})
+    out = run(root).stdout                                # 2 lines to the next declaration (its trailing comment), 1 reader
+    assert f"grp {SAVE} 2 1 0\n" in out and "TABLE LINES LEFT: 5\n" in out
+    committed(root)
+    assert run(root, "--check").returncode == 0
+    reader = "extends Node\n\nfunc _ready() -> void:\n\tprint(Chooser.SAVE_TARGET)\n"
+    (root / "scripts/main.gd").write_text(reader)         # a new reader in another file is gated like a new caller
+    res = run(root, "--check")
+    assert res.returncode == 1 and f"new caller of {SAVE}: scripts/main.gd:_ready" in res.stdout
+
+
+def test_an_unknown_declaration_id_is_refused(tmp_path):
+    root = data_repo(tmp_path, {"groups": {"grp": ["scripts/solo/chooser.gd:NO_SUCH_CONST"]}})
+    res = run(root)
+    assert res.returncode != 0 and "scripts/solo/chooser.gd:NO_SUCH_CONST not found" in res.stdout + res.stderr
+
+
+def test_check_is_red_on_an_ai_layer_declaration_read_by_counted_code(tmp_path):
+    root = data_repo(tmp_path, ai_manifest({WEIGHTS: "weights of the AI's own pick"}, grp=[SAVE_ON]))
+    assert run(root, "--write").returncode == 0           # read by the uncounted pick only: an AI-layer declaration
+    assert f"AI LAYER LINES: 4\nai_layer {WEIGHTS} 4 weights of the AI's own pick\n" in run(root).stdout
+    res = run(data_repo(tmp_path, ai_manifest({SAVE: "a number"}, grp=[SAVE_ON])), "--check")
+    assert res.returncode == 1                            # the counted save_on reads it, in the AI's own file too
+    assert f"ai_layer {SAVE} is read by counted code {SAVE_ON} (group grp): rule data stays counted" in res.stdout
+    rule = "scripts/main.gd:_solo_hits"
+    rules = "extends Node\n\nfunc _solo_hits() -> int:\n\treturn Chooser.SAVE_TARGET\n"
+    res = run(data_repo(tmp_path, ai_manifest({SAVE: "a number"}, grp=[], rules=[rule]), rules), "--check")
+    assert res.returncode == 1 and f"ai_layer {SAVE} is called from rule code {rule} (group rules)" in res.stdout
+
+
+def test_check_is_red_on_a_whole_ai_layer_file_whose_declaration_counted_code_reads(tmp_path):
+    other = "class_name Saver\nextends RefCounted\n\nfunc roll_target() -> int:\n\treturn Chooser.SAVE_TARGET\n"
+    manifest = ai_manifest({"scripts/solo/chooser.gd": "the whole chooser"}, grp=["scripts/solo/saver.gd:roll_target"])
+    root = data_repo(tmp_path, manifest)
+    (root / "scripts/solo/saver.gd").write_text(other)
+    res = run(root, "--check")
+    assert res.returncode == 1 and ("ai_layer scripts/solo/chooser.gd: its declaration SAVE_TARGET is read by counted code "
+                                    "scripts/solo/saver.gd:roll_target (group grp): rule data stays counted") in res.stdout
+    (root / "scripts/solo/saver.gd").write_text(other.replace("Chooser.SAVE_TARGET", "5"))
+    assert run(root, "--write").returncode == 0 and run(root, "--check").returncode == 0
