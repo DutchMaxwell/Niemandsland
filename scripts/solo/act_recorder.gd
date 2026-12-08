@@ -349,8 +349,6 @@ const EPOCH_113_ZONE_LAYOUT := 113
 ## The core's `EPOCH_114_ARRIVAL_LAYOUT` (acts.rs): from it a unit arriving from reserve stands on the footprint its
 ## arrival spot was checked with (`SoloController._finish_reserve_arrival` -> `_place_unit_at`'s `checked` leg).
 const EPOCH_114_ARRIVAL_LAYOUT := 114
-## The core's `EPOCH_117_DEFENDER_STEP` (acts.rs): from it the core takes the charged unit's Hit & Run step itself.
-const EPOCH_117_DEFENDER_STEP := 117
 ## The core's `EPOCH_113_CHARGE_CLOSE_IN` (mv/step.rs): from it every charging model closes in by its own leftover and the
 ## pile-in reads the same close-in (`SoloController.charge_close_in` / `close_in_models`).
 const EPOCH_113_CHARGE_CLOSE_IN := 113
