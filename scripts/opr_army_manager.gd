@@ -2315,8 +2315,9 @@ var last_hero_join_refusals: Array = []
 
 
 ## The joined-Hero pass with its GameUnit lookup handed IN — same split as
-## expand_auras_of above (NML-1105). The rules core judges every join (GF / AoF 3.6.1 p.2: "Heroes with up to
-## Tough(6) may deploy as part of one multi-model unit without another Hero"; the Skirmish books never join):
+## expand_auras_of above (NML-1105). The rules core judges every join (GF / AoF Advanced 3.6.0 p.14, AoF: Regiments
+## p.16: "Heroes with up to Tough(6) may deploy as part of one multi-model unit without another Hero"; the Skirmish
+## books never join):
 ## a refused Hero stays its own unit, its list link is cleared, and the returned lines say why.
 static func attach_joined_heroes_of(units: Array, by_unit: Dictionary) -> Array:
 	var refusals: Array = []

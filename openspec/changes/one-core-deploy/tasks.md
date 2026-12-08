@@ -41,8 +41,8 @@ existing deployment parity suites green with zero script errors.
 
 ## 5. Hero joins judged by the rules core
 
-- [x] 5.1 fix(solo): a list's joined Hero is attached only when the rules core allows it
-  (`NmlCore.hero_join_refusal` over `rules::hero_join_refusal_for`): GF / AoF 3.6.1 p.2 "Heroes with up to Tough(6)
+- [ ] 5.1 fix(solo): a list's joined Hero is attached only when the rules core allows it
+  (`NmlCore.hero_join_refusal` over `rules::hero_join_refusal_for`): GF / AoF Advanced 3.6.0 p.14 and AoF: Regiments p.16 "Heroes with up to Tough(6)
   may deploy as part of one multi-model unit without another Hero"; the Skirmish books never join. A refused Hero
   deploys as his own unit with a battle-log line. Proof: `test/hero_join_gate_test.gd`, the cargo case
   `rules::tests::a_hero_joins_only_by_the_book`. Epoch: none (joins are list input; a record carries its attachments).

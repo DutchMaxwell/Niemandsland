@@ -1,7 +1,8 @@
 extends GdUnitTestSuite
 ## The live Hero join asks the rules core (rules::hero_join_refusal_for) before it attaches a list's
-## joined Hero. GF / AoF Core Rules 3.6.1 p.2 (Hero): "Heroes with up to Tough(6) may deploy as part of
-## one multi-model unit without another Hero". GFF / AoFS 3.6.1 p.2 (Hero) names no joining at all: "Units
+## joined Hero. GF / AoF Advanced Rulebook 3.6.0 p.14 and AoF: Regiments p.16 (Hero): "Heroes with up to Tough(6)
+## may deploy as part of one multi-model unit without another Hero". GFF / AoFS Advanced 3.6.0 p.14 (Hero) names no
+## joining at all: "Units
 ## within 6" of friendly Heroes may use the Hero's Quality for Morale Tests" - Heroes never join there.
 ## A refused Hero deploys as his own unit, his list link is cleared (the capture derives joins from it)
 ## and the refusal is returned as a battle-log line. Every case runs the table's import path
@@ -69,7 +70,7 @@ func _refused(r: Dictionary, hero_i: int, words: String) -> void:
 
 
 func test_a_hero_with_up_to_tough_6_joins_a_multi_model_unit() -> void:
-	for sys in ["gf", "aof"]:
+	for sys in ["gf", "aof", "aofr"]:
 		for tough in [0, 3, 6]:
 			var r := _import({"gameSystem": sys, "units": [_host(5), _hero("Captain", tough, "h1")]})
 			assert_bool(_joined(r, 0, 1)).override_failure_message("%s Tough(%d)" % [sys, tough]).is_true()
@@ -77,20 +78,22 @@ func test_a_hero_with_up_to_tough_6_joins_a_multi_model_unit() -> void:
 
 
 func test_a_hero_over_tough_6_deploys_as_his_own_unit() -> void:
-	for sys in ["gf", "aof"]:
+	for sys in ["gf", "aof", "aofr"]:
 		var r := _import({"gameSystem": sys, "units": [_host(5), _hero("Lord", 9, "h1")]})
 		_refused(r, 1, "only Heroes with up to Tough(6) may deploy as part of a unit")
 
 
 func test_a_hero_may_not_join_a_one_model_unit() -> void:
-	var r := _import({"gameSystem": "gf", "units": [_host(1), _hero("Captain", 3, "h1")]})
-	_refused(r, 1, "a Hero may only join a multi-model unit")
+	for sys in ["gf", "aofr"]:
+		var r := _import({"gameSystem": sys, "units": [_host(1), _hero("Captain", 3, "h1")]})
+		_refused(r, 1, "a Hero may only join a multi-model unit")
 
 
 func test_a_second_hero_may_not_join_the_same_unit() -> void:
-	var r := _import({"gameSystem": "gf", "units": [_host(5), _hero("Captain", 3, "h1"), _hero("Priest", 3, "h2")]})
-	assert_bool(_joined(r, 0, 1)).override_failure_message("the first Hero joins").is_true()
-	_refused(r, 2, "a Hero may only join a unit without another Hero")
+	for sys in ["gf", "aofr"]:
+		var r := _import({"gameSystem": sys, "units": [_host(5), _hero("Captain", 3, "h1"), _hero("Priest", 3, "h2")]})
+		assert_bool(_joined(r, 0, 1)).override_failure_message("%s: the first Hero joins" % sys).is_true()
+		_refused(r, 2, "a Hero may only join a unit without another Hero")
 
 
 func test_skirmish_heroes_never_join() -> void:

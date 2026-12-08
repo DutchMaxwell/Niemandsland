@@ -172,18 +172,19 @@ impl Book {
 /// Why a list's joined Hero is refused in a game system whose Heroes never join units.
 pub const HERO_JOIN_REFUSED: &str = "Heroes may not join units in this game system";
 
-/// GF / AoF 3.6.1 Core Rules p.2 (Hero): "Heroes with up to Tough(6) may deploy as part of one multi-model unit
-/// without another Hero" - the three ways a list's join breaks it.
+/// GF / AoF Advanced Rulebook 3.6.0 p.14 (Hero), AoF: Regiments 3.6.0 p.16 the same: "Heroes with up to Tough(6) may
+/// deploy as part of one multi-model unit without another Hero" (and "a Hero may never leave its unit or join another
+/// one") - the three ways a list's join breaks it.
 pub const HERO_JOIN_TOO_TOUGH: &str = "only Heroes with up to Tough(6) may deploy as part of a unit";
 pub const HERO_JOIN_SINGLE_MODEL: &str = "a Hero may only join a multi-model unit";
 pub const HERO_JOIN_SECOND_HERO: &str = "a Hero may only join a unit without another Hero";
-/// The Tough limit of a joining Hero (GF / AoF 3.6.1 p.2).
+/// The Tough limit of a joining Hero (GF / AoF / AoF: Regiments, Hero).
 pub const HERO_JOIN_MAX_TOUGH: i64 = 6;
 
 /// `Some(reason)` when a list's Hero with `hero_tough` may not deploy as part of a host unit of `host_models` models
 /// that already carries `host_heroes` joined Heroes (`host_is_hero`: the host is a Hero itself), in `system` at
-/// `rules_epoch`; `None` when it may. The Skirmish books never join (`hero_join_refusal`); the mass-battle books
-/// (gf, aof) apply the p.2 Hero text. Regiments (aofr) keep their own joining and are only checked for the Skirmish rule.
+/// `rules_epoch`; `None` when it may. The Skirmish books never join (`hero_join_refusal`; GFF / AoFS Advanced 3.6.0
+/// p.14 Hero names no joining); the mass-battle books (gf, aof, aofr) apply the Hero text above.
 pub fn hero_join_refusal_for(
     system: &str,
     rules_epoch: u32,
@@ -195,7 +196,7 @@ pub fn hero_join_refusal_for(
     if let Some(r) = hero_join_refusal(system, rules_epoch) {
         return Some(r);
     }
-    if !matches!(book(system).system, "gf" | "aof") {
+    if !matches!(book(system).system, "gf" | "aof" | "aofr") {
         return None;
     }
     if hero_tough > HERO_JOIN_MAX_TOUGH {
@@ -1274,12 +1275,12 @@ mod tests {
         }
     }
 
-    /// GF / AoF 3.6.1 p.2: "Heroes with up to Tough(6) may deploy as part of one multi-model unit without another
-    /// Hero"; the Skirmish books never join; a regiment host is not judged by the mass-battle text.
+    /// GF / AoF Advanced 3.6.0 p.14 and AoF: Regiments p.16 (Hero): "Heroes with up to Tough(6) may deploy as part of
+    /// one multi-model unit without another Hero"; the Skirmish books (GFF / AoFS p.14) never join.
     #[test]
     fn a_hero_joins_only_by_the_book() {
         let e = crate::acts::CURRENT_RULES_EPOCH;
-        for sys in ["gf", "aof"] {
+        for sys in ["gf", "aof", "aofr"] {
             assert_eq!(hero_join_refusal_for(sys, e, 6, 10, 0, false), None, "{sys}: Tough(6) into 10 models");
             assert_eq!(hero_join_refusal_for(sys, e, 0, 2, 0, false), None, "{sys}: a plain Hero into 2 models");
             assert_eq!(hero_join_refusal_for(sys, e, 9, 10, 0, false), Some(HERO_JOIN_TOO_TOUGH), "{sys}: Tough(9)");
@@ -1290,7 +1291,6 @@ mod tests {
         for sys in ["gff", "aofs"] {
             assert_eq!(hero_join_refusal_for(sys, e, 0, 10, 0, false), Some(HERO_JOIN_REFUSED), "{sys} never joins");
         }
-        assert_eq!(hero_join_refusal_for("aofr", e, 9, 1, 1, true), None, "a regiment keeps its own joining");
     }
 
     /// AoF: Skirmish fields one Sergeant, one Musician and one Banner per army; a second of any one is refused by
