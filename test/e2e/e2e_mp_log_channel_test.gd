@@ -407,7 +407,7 @@ func test_a_cancelled_placement_declines_and_the_lost_line_travels(timeout := 12
 	var u := _carrier("Clan Rats", 2)
 	await _drive_placement_ghost(u)
 	assert_int(_logged_containing("placement cancelled")).override_failure_message("no 'automatic spot' answer any more").is_equal(0)
-	_main._reinforcement_lost(u, 3)
+	ArrivalFacade.reinforcement_lost(_main, u, 3)
 	assert_int(_logged_containing("so the return is lost")).override_failure_message("the lost line:\n%s" % _log_text()).is_equal(1)
 	assert_int(_sent_containing("so the return is lost")) \
 		.override_failure_message("the lost return was not broadcast (sent: %s)" % str(_sent_lines())).is_equal(1)

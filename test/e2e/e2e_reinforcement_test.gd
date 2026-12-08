@@ -530,11 +530,11 @@ func test_a_full_strip_loses_the_return_at_the_round_start() -> void:
 		x += 0.9 * INCH
 	_reg(E2EBoot.make_unit(_main, 1, "OwnWall", wall))
 	_main.opr_army_manager.current_round = due
-	await _main._solo_round_start(due)
+	await ArrivalFacade.round_start(_main, due)
 	assert_object(_copy_of(u)).override_failure_message("a copy was placed in a full strip").is_null()
 	assert_int(SoloController.reinforcement_due_round(u)).override_failure_message("the promise kept its date").is_equal(-1)
 	assert_bool(bool(u.unit_properties.get("reinforcement_spent", false))).is_true()
 	assert_str(_log_text()).contains("so the return is lost")
 	_main.opr_army_manager.current_round = due + 1
-	await _main._solo_round_start(due + 1)
+	await ArrivalFacade.round_start(_main, due + 1)
 	assert_object(_copy_of(u)).override_failure_message("the lost return came back a round later").is_null()
