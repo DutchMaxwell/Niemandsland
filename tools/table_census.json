@@ -231,7 +231,7 @@
     "scripts/main.gd:_solo_reserve_table_presence": ["@deploy_arrival"],
     "scripts/main.gd:_solo_roles_chosen": ["@deploy_sequence"],
     "scripts/main.gd:_solo_roles_set": ["@deploy_sequence"],
-    "scripts/main.gd:_solo_run_redeployment": ["scripts/main.gd:_solo_ensure_playing_phase"],
+    "scripts/main.gd:_solo_run_redeployment": ["scripts/main.gd:_solo_ensure_playing_phase", "scripts/main.gd:_solo_run_both_ai_game"],
     "scripts/main.gd:_solo_secret_markers_assign": ["@deploy_sequence"],
     "scripts/main.gd:_solo_stamp_rule_unit_arrival": ["scripts/main.gd:_on_remote_unit_created", "scripts/main.gd:_solo_create_rule_unit"],
     "scripts/main.gd:_solo_try_ambush_redeploy": ["scripts/main.gd:_on_solo_human_activated", "scripts/main.gd:_solo_activate_one_ai_body"],

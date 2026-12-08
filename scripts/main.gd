@@ -1430,18 +1430,18 @@ func _solo_ensure_playing_phase() -> void:
 ## Re-Deployment at the game-start transition: the rules core re-places the AI side's units (up to two, alternating,
 ## the side that activates next first: round 1's opener, the roll-off winner); a human army holding the rule is told
 ## what the player may do by hand - the game does not judge the player's re-deployment yet.
-func _solo_run_redeployment() -> void:
+func _solo_run_redeployment(opener: int = 0) -> void:
 	if solo_controller == null:
 		return
 	var winner_is_ai := bool(_solo_deploy_fsm.get("winner_is_ai", true))
-	var first: int = solo_controller.ai_slot if winner_is_ai else solo_controller.human_slot
+	var first: int = opener if opener == 1 or opener == 2 else (solo_controller.ai_slot if winner_is_ai else solo_controller.human_slot)
 	for r in solo_controller.redeployment_pass(first):
 		var rd := r as Dictionary
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.MOVEMENT,
 				"Re-Deployment: %s is removed and deployed again (%.1f\" nearer a marker) — %s" % [
 				(rd["unit"] as GameUnit).get_name(), float(rd["gain_in"]), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(rd["unit"] as GameUnit))], true)
-	if battle_log != null and opr_army_manager != null:
+	if battle_log != null and opr_army_manager != null and not solo_ai_slots.has(solo_controller.human_slot):
 		var carrier: GameUnit = null
 		for u in opr_army_manager.get_game_units_for_player(solo_controller.human_slot):
 			var gu := u as GameUnit
@@ -2270,6 +2270,7 @@ func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 	# phase gate — every arena both-AI soak silently undercounted them.
 	opr_army_manager.start_game()
 	var opener: int = first_opener if (first_opener == 1 or first_opener == 2) else 1
+	_solo_run_redeployment(opener)   # both sides hold the book's Re-Deployment in a both-AI game too
 	await _solo_both_ai_opening()   # round 1's Growth markers, then Rapid Ambush (which may land before the first activation)
 	while not _solo_game_finished:
 		var round_no: int = opr_army_manager.current_round
