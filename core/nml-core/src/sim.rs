@@ -12603,14 +12603,10 @@ fn resolve_with(
             }
         }
     }
-    if let (true, Cover::Board(t)) = (seams.legal_landing, cover) {
-        // The root resolves a charge without its move (`plain_only`); the door's own charge solve is judged here instead.
-        let probe = match (landing.as_ref(), ci) {
-            (None, Some(ti)) if placed.is_none() && kind == CHARGE && band_in > 0.0 => (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch })
-                .charge_move(&next, t, si, ti, band_in, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD),
-            _ => None,
-        };
-        if landing.as_ref().or(probe.as_ref()).is_some_and(|land| !crate::mv::legal::move_new_illegal(&next, t, land, kind == CHARGE, false).1.is_empty()) {
+    // `Seams::legal_landing` judges the move this resolve SOLVED (a plain Advance / Rush). A root charge carries no landing
+    // here (`plain_only`): the table lands a charge through its own charge solve, snap and step, so it is not judged.
+    if let (true, Some(land), Cover::Board(t)) = (seams.legal_landing, landing.as_ref(), cover) {
+        if kind != CHARGE && !crate::mv::legal::move_new_illegal(&next, t, land, false, false).1.is_empty() {
             return Err(Unsupported::IllegalLanding);
         }
     }
