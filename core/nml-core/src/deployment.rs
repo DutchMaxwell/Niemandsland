@@ -4079,6 +4079,29 @@ pub fn deploy_break(unit: &[JudgedBase], scout: bool, enemies: &[JudgedBase], ar
     }
 }
 
+/// Why a hand-placed unit breaks the deployment ORDER (`deploy_order_break`, warn and allow).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrderBreak {
+    /// A Scout placed while `waiting` non-Scout units of either side are still to deploy.
+    ScoutEarly { waiting: u32 },
+    /// The side has `mine` units down to the other side's `theirs`, more than the alternation allows.
+    OutOfTurn { mine: u32, theirs: u32 },
+}
+
+/// Warn and allow (GF / AoF Advanced Rulebook 3.6.0 p.6: the roll-off winner "places one unit", then the opponent
+/// "places one unit ... Then the players continue alternating in placing one unit each, until all units have been
+/// deployed"; 3.6.1 army-book Scout: "After all other units are deployed, may be deployed"): why placing one more unit
+/// of `slot` breaks the order, or `None`. `mine` / `theirs` count the non-Scout units of `slot` / the other side on the
+/// table with this one; `first_slot` deployed first and may stand one unit ahead, the other side never, while the other
+/// side `other_waiting`; `waiting_non_scouts` counts the non-Scout units of both sides still to deploy.
+pub fn deploy_order_break(scout: bool, waiting_non_scouts: u32, slot: u8, first_slot: u8, mine: u32, theirs: u32, other_waiting: bool) -> Option<OrderBreak> {
+    if scout {
+        return (waiting_non_scouts > 0).then_some(OrderBreak::ScoutEarly { waiting: waiting_non_scouts });
+    }
+    let ahead = u32::from(slot == first_slot);
+    (mine > theirs + ahead && other_waiting).then_some(OrderBreak::OutOfTurn { mine, theirs })
+}
+
 /// Base overlap below this is noise, not a fault: `SoloController.OVERLAP_EPS_M` (0.5 mm) in inches.
 pub const SETTLE_OVERLAP_TOL_IN: f64 = 0.0005 / crate::IN2M;
 /// Containment slack in metres (the same 0.5 mm): a base touching its zone or the table edge is inside.

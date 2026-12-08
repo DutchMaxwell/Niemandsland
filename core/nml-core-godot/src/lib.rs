@@ -1287,6 +1287,34 @@ impl NmlCore {
         d
     }
 
+    /// Why a hand-placed unit breaks the deployment order (`deployment::deploy_order_break`, warn and allow).
+    /// `query_json`: `{"scout": bool, "waiting_non_scouts", "slot", "first_slot", "mine", "theirs", "other_waiting": bool}`.
+    /// Returns `{"kind": "" | "scout_early" | "out_of_turn", "waiting", "mine", "theirs"}`.
+    #[func]
+    fn deploy_order_break(&self, query_json: GString) -> VarDictionary {
+        use nml_core::deployment::OrderBreak;
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let n = |k: &str| u32::try_from(q[k].as_i64().unwrap_or(0)).unwrap_or(0);
+        let b = |k: &str| q[k].as_bool().unwrap_or(false);
+        let slot = u8::try_from(n("slot")).unwrap_or(0);
+        let first = u8::try_from(n("first_slot")).unwrap_or(0);
+        let mut d = VarDictionary::new();
+        let kind = match nml_core::deployment::deploy_order_break(b("scout"), n("waiting_non_scouts"), slot, first, n("mine"), n("theirs"), b("other_waiting")) {
+            None => "",
+            Some(OrderBreak::ScoutEarly { waiting }) => {
+                d.set("waiting", i64::from(waiting));
+                "scout_early"
+            }
+            Some(OrderBreak::OutOfTurn { mine, theirs }) => {
+                d.set("mine", i64::from(mine));
+                d.set("theirs", i64::from(theirs));
+                "out_of_turn"
+            }
+        };
+        d.set("kind", kind);
+        d
+    }
+
     /// The roll-off (`deployment::roll_off_traced`: one die each, tied dice roll again) on the caller's own
     /// RandomNumberGenerator stream: `state` is its `rng.state`. Returns `{"attempts": [d1, d2, d1, d2, ...],
     /// "winner": 1 or 2, "state": the stream after the last die}`; the caller writes `state` back, so every later draw
