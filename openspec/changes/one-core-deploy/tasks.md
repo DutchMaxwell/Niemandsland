@@ -21,6 +21,11 @@ existing deployment parity suites green with zero script errors.
   places the AI. Proof: `test/one_core/core_deploy_place_door_test.gd`, the deletion blocker
   `test_no_table_code_draws_or_searches_the_ai_deployment`, `test/solo_deploy_gates_test.gd`, the Vanguard and Scout
   suites (`test/v36/ux_12..14`, `f1b_registry_rows`, `w31_f1_vanguard_books`). Epoch: none (placement is a choice).
+- [x] 2.2a feat(core): the finish's end-state judge and fixed units, core only (`deployment::settle_verdicts`,
+  `deploy_finish_fixed`): one verdict per unit (zone, table edge, forbidden rest, coherency, overlaps, 1" to an enemy);
+  a fixed (player-placed) unit is never moved by the finish and stays an obstacle. Proof:
+  `core/nml-core/src/tests/deployment/settle_verdicts.rs` (one case per verdict kind, the recorded seed-33 finish as an
+  expected-illegal verdict, byte identity of `deploy_finish_all` against digests taken before the mask). Epoch: none.
 - [ ] 2.2 refactor(core): the finishing pass (overlap resolve, coherency repair, regiments, joined heroes, skirmish
   chains) and Re-Deployment come from the rules core.
 

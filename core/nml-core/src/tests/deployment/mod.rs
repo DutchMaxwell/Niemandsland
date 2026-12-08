@@ -62,6 +62,7 @@
     mod deploy_judge;
     mod gate_break;
     mod mission_reserve;
+    mod settle_verdicts;
 
     /// The 6x4 ft board's own rectangle, world metres — the table a circle
     /// zone clamps its bounding square against (the driver's own read,
