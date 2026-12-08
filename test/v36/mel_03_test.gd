@@ -110,27 +110,3 @@ func test_an_impact_wipe_leaves_no_counter_strike_at_epoch_73(timeout := 90000) 
 		.override_failure_message("a defender wiped by Impact has nobody left to strike first") \
 		.is_equal(-1)
 	await E2EBoot.settle(get_tree())
-
-
-## Your charge: the AI defender's Counter strike and its stage card both follow the Impact card.
-func test_your_charge_rolls_impact_before_the_counter_card_at_epoch_73(timeout := 90000) -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	var charger := _unit(1, "Charger", 0.0, 2, "Blade", ["Impact(4)"], 4, 9)
-	var defender := _unit(2, "Defender", 1.0, 2, "Spikes", ["Counter"], 4, 9)
-	_main.combat_stage.force_for_tests = true
-	GraphicsSettings.combat_stage_hold_s = 0.0
-	_main.seed_tray_rng(7)
-	await _main._run_human_melee(charger, defender)
-	var impact := _line_of("Impact(4) rolls")
-	var counter := _line_of("strikes with Spikes")
-	assert_bool(impact >= 0 and impact < counter) \
-		.override_failure_message("rules 3.6: Impact rolls before the Counter strike (Impact line %d, Counter line %d)" % [impact, counter]) \
-		.is_true()
-	assert_int(_line_of(COUNTER_AFTER_IMPACT_LINE)).is_greater_equal(0)
-	var titles: Array = []
-	for ph in _main.combat_stage._phases:
-		titles.append(str((ph as Dictionary)["title"]))
-	assert_bool(titles.has("Impact") and titles.find("Impact") < titles.find("Counter")) \
-		.override_failure_message("the Impact card must come before the Counter card (got: %s)" % str(titles)) \
-		.is_true()
-	await E2EBoot.settle(get_tree())

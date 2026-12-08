@@ -182,19 +182,3 @@ func test_a_cancelling_hex_no_longer_silences_both_rules(timeout := 240000) -> v
 
 
 # ===== (5) the melee strike phase reads the same truth =====
-
-func test_the_melee_path_names_the_same_contribution(timeout := 240000) -> void:
-	# The striker carries no melee weapon on purpose: the defence lines are written BEFORE any
-	# weapon group is rolled, so this exercises the seam without a whole fight around it.
-	var striker := _unit(1, "Brawlers", Vector3.ZERO, 1)
-	var foe := _unit(2, "Grunts", Vector3(0.5 * INCH, 0, 0))
-	_buff("Warding Chant", foe, 1)
-	await _main._solo_melee_strike_phase(striker, foe, false, 0)   # 0 = SoloStrike.ALL
-	var text := _log_text()
-	assert_str(text) \
-		.override_failure_message("melee read the same parts seam but printed the old collective label (log: %s)" % text.strip_edges()) \
-		.contains("Grunts is Warding Chant: +1 Defense (saves on 3+)")
-	assert_int(_count("is Shielded")) \
-		.override_failure_message("no model in the fixture carries Shielded (log: %s)" % text.strip_edges()) \
-		.is_equal(0)
-	await E2EBoot.settle(get_tree())

@@ -290,6 +290,22 @@ func test_the_table_beat_runners_are_gone() -> void:
 		"forced_straight_move (Mind Control's table move) is back").is_false()
 
 
+## one-core-melee DROP: the table's melee is deleted (the core resolves every charge at every seat; a player's charge the core
+## did not take is held, OD-B1). Kept on purpose: `_solo_retreating_strike` and the charged AI defender's Hit & Run step in
+## `_run_human_attack` (task 4.1: the core has no defender step yet).
+## RED: any of the deleted functions back in main.gd, the table fallback back in the attack door, or the kept step gone.
+func test_the_table_melee_is_gone() -> void:
+	var src := _source(MAIN)
+	for name in ["_run_human_melee", "_solo_melee_strike_phase", "_solo_charge_impact", "_solo_parry_strike",
+			"_solo_consolidate_melee", "_solo_log_melee_result"]:
+		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
+		assert_bool(src.contains("%s(" % name)).override_failure_message("main.gd still calls %s" % name).is_false()
+	assert_bool(src.contains("CoreActivation.hold_human_charge(self, attacker, target)")).override_failure_message(
+		"the attack door no longer holds a charge the core did not take").is_true()
+	assert_bool(src.contains("\nfunc _solo_retreating_strike(")).override_failure_message(
+		"_solo_retreating_strike went without its step (task 4.1)").is_true()
+
+
 ## H-30 (DS-109) retired the row "the human door reads the allow file, not the live slice": `human_path` is `live_path`.
 ## RED: put `return PATH` back into `human_path`, or drop its `live_path()` call.
 func test_the_human_door_reads_the_live_slice() -> void:

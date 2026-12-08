@@ -45,17 +45,6 @@ func _unit(name: String, models: int, rules: Array, faction: String = "blessed_s
 	return u
 
 
-func _impact(epoch: int, charge_in: float) -> Probe:
-	AiActRecorder.rules_epoch = epoch
-	var main: Probe = auto_free(Probe.new())
-	main.battle_log = auto_free(BattleLog.new())
-	main.faces = [2, 2, 2, 2]
-	var charger := _unit("Charger", 1, ["Impact(2)"])
-	var defender := _unit("Target", 1, ["Guarded"])
-	await main._solo_charge_impact(charger, defender, false, charge_in)
-	return main
-
-
 func _log_text(main: Node) -> String:
 	var text := ""
 	for e in main.battle_log.entries():
@@ -71,29 +60,3 @@ func test_the_guarded_charge_gate_is_six_inches_at_epoch_73_and_nine_below_it() 
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
 	assert_float(float(main._solo_guarded_charge_gate())) \
 		.override_failure_message("below 73 the old over-9\" reading").is_equal_approx(9.0, 1e-6)
-
-
-func test_a_guarded_unit_charged_from_seven_inches_saves_one_better_at_epoch_73() -> void:
-	var main := await _impact(AiActRecorder.EPOCH_73_V36, 7.0)
-	assert_int(main.defense_seen).override_failure_message("charged from over 6\": 4+ becomes 3+") \
-		.is_equal(3)
-	var text := _log_text(main)
-	assert_str(text) \
-		.override_failure_message("rules-must-log: the applied gate names Guarded and the 6\" band — got: %s" % text.strip_edges()) \
-		.contains("Guarded") \
-		.contains("over 6\"")
-
-
-func test_a_guarded_unit_charged_from_five_inches_keeps_its_save() -> void:
-	var main := await _impact(AiActRecorder.EPOCH_73_V36, 5.0)
-	assert_int(main.defense_seen).override_failure_message("inside the gate: the bare Defense").is_equal(4)
-
-
-func test_a_guarded_unit_charged_from_seven_inches_keeps_its_save_at_epoch_72() -> void:
-	var main := await _impact(AiActRecorder.EPOCH_72_PLAYTEST_RULES, 7.0)
-	assert_int(main.defense_seen).override_failure_message("below 73 only over 9\" pays").is_equal(4)
-
-
-func test_a_guarded_unit_charged_from_over_nine_inches_still_saves_one_better_at_epoch_72() -> void:
-	var main := await _impact(AiActRecorder.EPOCH_72_PLAYTEST_RULES, 10.0)
-	assert_int(main.defense_seen).override_failure_message("the old over-9\" reading is unchanged").is_equal(3)
