@@ -40,11 +40,12 @@ func _controller(units: Array) -> SoloController:
 	return sc
 
 
-## Deploy a fresh 2-unit AI army under `ztest` and return every model position.
-func _deployed_positions(ztest: Callable, tag: String) -> Array:
+## Deploy a fresh 2-unit AI army inside `shapes` (catalog polygons in table inches, [] = the rect) and return every
+## model position.
+func _deployed_positions(shapes: Array, tag: String) -> Array:
 	var units: Array = [_unit(2, 3, "A_" + tag), _unit(2, 3, "B_" + tag)]
 	var sc := _controller(units)
-	sc.deploy_army(ZONE, [Vector2(0.0, 0.0)], Callable(), Callable(), 11, ztest)
+	sc.deploy_army(ZONE, [Vector2(0.0, 0.0)], Callable(), Callable(), 11, Callable(), {}, shapes)
 	var out: Array = []
 	for u in units:
 		for m in (u as GameUnit).models:
@@ -52,21 +53,20 @@ func _deployed_positions(ztest: Callable, tag: String) -> Array:
 	return out
 
 
-## Parity: an always-true probe must reproduce the rect-only path EXACTLY —
-## the wrapper may not perturb a single position when the zone never binds.
-func test_always_true_probe_is_byte_identical_to_rect_path() -> void:
-	var plain := _deployed_positions(Callable(), "plain")
-	var probed := _deployed_positions(func(_p: Vector2) -> bool: return true, "probed")
+## Parity: a shape that covers the whole zone must reproduce the rect-only path EXACTLY —
+## the shape may not perturb a single position when it never binds.
+func test_a_shape_that_never_binds_is_byte_identical_to_rect_path() -> void:
+	var plain := _deployed_positions([], "plain")
+	var probed := _deployed_positions([[[-36, -24], [36, -24], [36, 24], [-36, 24]]], "probed")
 	assert_int(probed.size()).is_equal(plain.size())
 	for i in range(plain.size()):
 		assert_that(probed[i]).is_equal(plain[i])
 
 
-## The probe BINDS: a zone cut to the x>0 half must keep every deployed
-## base out of the left half (spot search treats outside as blocked).
-func test_probe_confines_deployment_to_the_allowed_half() -> void:
-	var right_half := func(p: Vector2) -> bool: return p.x > 0.0
-	var positions := _deployed_positions(right_half, "half")
+## The shape BINDS: a zone cut to the x>0 half must keep every deployed
+## base out of the left half (the rules core places inside the shape, the repair keeps it there).
+func test_a_shape_confines_deployment_to_the_allowed_half() -> void:
+	var positions := _deployed_positions([[[0, -24], [36, -24], [36, -12], [0, -12]]], "half")
 	assert_int(positions.size()).is_equal(6)
 	for p in positions:
 		assert_float((p as Vector3).x).is_greater(0.0)
@@ -90,8 +90,8 @@ func test_a_12_inch_disc_zone_holds_every_model_of_a_crowded_army() -> void:
 	for i in range(7):
 		units.append(_unit(2, 5, "D%d" % i))
 	var sc := _controller(units)
-	sc.deploy_army(disc_rect, [Vector2(0.0, 0.0)], Callable(), Callable(), 11,
-		DeploymentCatalog.zone_test("centre_disc_12", 2))
+	sc.deploy_army(disc_rect, [Vector2(0.0, 0.0)], Callable(), Callable(), 11, Callable(), {},
+		DeploymentCatalog.zone_shapes("centre_disc_12", 2))
 	var outside := 0
 	var spots := {}
 	for u in units:
@@ -102,3 +102,21 @@ func test_a_12_inch_disc_zone_holds_every_model_of_a_crowded_army() -> void:
 				outside += 1
 	assert_int(spots.size()).override_failure_message("units were not placed").is_greater(20)
 	assert_int(outside).override_failure_message("%d models outside the disc" % outside).is_equal(0)
+
+
+## The cleanup's own zone checks read the catalog SHAPE through the rules core's zone door, with no probe handed in:
+## a formation inside the bounding rect but outside the shape is out of zone, and the re-shift walks it back in.
+func test_the_cleanup_judges_the_zone_shape_without_a_probe() -> void:
+	var units: Array = [_unit(2, 3, "S_a"), _unit(2, 3, "S_b")]
+	var sc := _controller(units)
+	sc.deploy_begin(ZONE, [Vector2(0.0, 0.0)], Callable(), Callable(), 11, Callable(), {},
+		[[[0, -24], [36, -24], [36, -12], [0, -12]]])
+	sc.deploy_remaining()
+	var unit := units[0] as GameUnit
+	var left: Array = []
+	for i in range(3):
+		left.append(Vector3(-0.50 + 0.04 * i, 0.0, -0.45))
+	assert_bool(sc._deploy_cfg_in_zone(unit, unit.models, left)) \
+		.override_failure_message("a formation left of the shape counts as inside the zone").is_false()
+	var shift: Vector2 = sc._deploy_zone_reshift(unit, unit.models, left)
+	assert_float(left[0].x + shift.x).override_failure_message("the re-shift left the formation outside the shape").is_greater(0.0)

@@ -296,7 +296,7 @@
     "scripts/solo/solo_controller.gd:_deploy_ring_spot": ["@deploy_placement"],
     "scripts/solo/solo_controller.gd:_deploy_spot_free": ["@deploy_placement"],
     "scripts/solo/solo_controller.gd:_deploy_zone_reshift": ["@deploy_placement"],
-    "scripts/solo/solo_controller.gd:_deploy_zone_shapes": ["@deploy_sequence"],
+    "scripts/solo/solo_controller.gd:_deploy_zone_shapes": ["@deploy_placement", "@deploy_sequence"],
     "scripts/solo/solo_controller.gd:_deploy_zone_test": ["@deploy_placement", "@deploy_sequence"],
     "scripts/solo/solo_controller.gd:_finish_reserve_arrival": ["@deploy_arrival"],
     "scripts/solo/solo_controller.gd:_mission_arrival": ["@deploy_arrival"],

@@ -117,7 +117,7 @@ deploy_placement scripts/solo/solo_controller.gd:_deploy_objectives 1 6
 deploy_placement scripts/solo/solo_controller.gd:_deploy_ring_spot 51 4
 deploy_placement scripts/solo/solo_controller.gd:_deploy_spot_free 27 1
 deploy_placement scripts/solo/solo_controller.gd:_deploy_zone_reshift 29 1
-deploy_placement scripts/solo/solo_controller.gd:_deploy_zone_test 3 6
+deploy_placement scripts/solo/solo_controller.gd:_deploy_zone_test 3 2
 deploy_placement scripts/solo/solo_controller.gd:_nearest_objective_dist_m 10 1
 deploy_placement scripts/solo/solo_controller.gd:_place_unit_at 57 3
 deploy_placement scripts/solo/solo_controller.gd:_redeploy_done 9 3
@@ -127,7 +127,7 @@ deploy_placement scripts/solo/solo_controller.gd:_repair_spot_in_zone 13 1
 deploy_placement scripts/solo/solo_controller.gd:_resolve_deploy_overlaps 83 3
 deploy_placement scripts/solo/solo_controller.gd:redeployment_pass 57 1
 deploy_placement scripts/solo/solo_controller.gd:repair_in_zone 3 2
-deploy_placement TOTAL 837 113
+deploy_placement TOTAL 837 109
 deploy_reinforcement scripts/equipment_distributor.gd:detach_hero 16 1
 deploy_reinforcement scripts/main.gd:_reinforcement_arrivals 11 3
 deploy_reinforcement scripts/main.gd:_reinforcement_arrive_one 80 1
@@ -186,12 +186,12 @@ deploy_sequence scripts/main.gd:solo_scout_starts_with_first_turn 5 1
 deploy_sequence scripts/main.gd:table_deploy_break 46 1
 deploy_sequence scripts/solo/deployment_catalog.gd:IN2M 2 1
 deploy_sequence scripts/solo/deployment_catalog.gd:in_zone 24 1
-deploy_sequence scripts/solo/deployment_catalog.gd:zone_test 7 2
+deploy_sequence scripts/solo/deployment_catalog.gd:zone_test 7 1
 deploy_sequence scripts/solo/solo_controller.gd:_deploy_blocked_flying 3 3
 deploy_sequence scripts/solo/solo_controller.gd:_deploy_blocked_normal 1 3
 deploy_sequence scripts/solo/solo_controller.gd:_deploy_gates 2 3
 deploy_sequence scripts/solo/solo_controller.gd:_deploy_place_id 40 2
-deploy_sequence scripts/solo/solo_controller.gd:_deploy_zone_shapes 3 3
+deploy_sequence scripts/solo/solo_controller.gd:_deploy_zone_shapes 3 7
 deploy_sequence scripts/solo/solo_controller.gd:bases_of_slot 25 4
 deploy_sequence scripts/solo/solo_controller.gd:deploy_army 10 1
 deploy_sequence scripts/solo/solo_controller.gd:deploy_begin 119 3
@@ -222,7 +222,7 @@ deploy_sequence scripts/solo/solo_controller.gd:scout_gap_in 5 4
 deploy_sequence scripts/solo/solo_controller.gd:unit_has_scout 13 11
 deploy_sequence scripts/solo/solo_controller.gd:unit_has_vanguard 10 1
 deploy_sequence scripts/solo/solo_controller.gd:vanguard_notes 4 1
-deploy_sequence TOTAL 1312 165
+deploy_sequence TOTAL 1312 168
 hit_save_shared scripts/main.gd:_solo_apply_vs_marks 56 0
 hit_save_shared scripts/main.gd:_solo_hits 141 0
 hit_save_shared scripts/main.gd:_solo_land_wounds 18 4

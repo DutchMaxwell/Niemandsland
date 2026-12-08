@@ -335,7 +335,7 @@ func _p1_units() -> Array:
 ## True when there is at least one deployed player-1 model and every one of them stands inside the
 ## standard Front Line deployment zone (p.6). No units -> false, so the step cannot fake completion.
 func _p1_all_in_zone(units: Array) -> bool:
-	var probe := DeploymentCatalog.zone_test("front_line", 1)
+	var shapes := DeploymentCatalog.zone_shapes("front_line", 1)
 	var models := 0
 	for unit in units:
 		if not unit is GameUnit:
@@ -345,6 +345,6 @@ func _p1_all_in_zone(units: Array) -> bool:
 				continue
 			models += 1
 			var at := Vector2(model.node.global_position.x, model.node.global_position.z)
-			if not probe.call(at):
+			if not SoloController.point_in_deploy_zone(shapes, at):
 				return false
 	return models > 0

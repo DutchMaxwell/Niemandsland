@@ -9248,8 +9248,8 @@ static func _axis_scale(start: float, d: float, limit: float) -> float:
 ## `zone` = the AI deployment zone in table XZ; `objectives` = XZ points; `blocked_normal` /
 ## `blocked_flying` classify terrain for ground vs Strider/Flying units. Seeded → reproducible.
 ## Returns {deployed, reserved, seed}.
-func deploy_army(zone: Rect2, objectives: Array, blocked_normal: Callable, blocked_flying: Callable, seed_value: int, zone_test: Callable = Callable(), gates: Dictionary = {}) -> Dictionary:
-	deploy_begin(zone, objectives, blocked_normal, blocked_flying, seed_value, zone_test, gates)
+func deploy_army(zone: Rect2, objectives: Array, blocked_normal: Callable, blocked_flying: Callable, seed_value: int, zone_test: Callable = Callable(), gates: Dictionary = {}, zone_shapes: Array = []) -> Dictionary:
+	deploy_begin(zone, objectives, blocked_normal, blocked_flying, seed_value, zone_test, gates, zone_shapes)
 	return deploy_remaining()
 
 
@@ -9885,7 +9885,7 @@ func bases_of_slot(slot: int, except_unit: GameUnit = null, non_scout_only: bool
 func _repair_spot_in_zone(unit: GameUnit, p: Vector2, base_r: float) -> bool:
 	if _deploy_zone_of.has(unit) and not (_deploy_zone_of[unit] as Rect2).has_point(p):
 		return false
-	if _deploy_zone_of.has(unit) and _deploy_zone_test.is_valid() and not bool(_deploy_zone_test.call(p)):
+	if _deploy_zone_of.has(unit) and not _deploy_zone_shapes.is_empty() and not point_in_deploy_zone(_deploy_zone_shapes, p):
 		return false   # D5: the catalog zone shape (a disc), not only its bounding rect
 	var margin := base_r + INCHES_TO_METERS
 	var h := _table_half_extents()
@@ -10051,7 +10051,7 @@ func _deploy_cfg_in_zone(unit: GameUnit, models: Array, cfg: Array) -> bool:
 		if p.x - r < zone.position.x or p.x + r > zone.end.x \
 				or p.z - r < zone.position.y or p.z + r > zone.end.y:
 			return false
-		if _deploy_zone_test.is_valid() and not bool(_deploy_zone_test.call(Vector2(p.x, p.z))):
+		if not _deploy_zone_shapes.is_empty() and not point_in_deploy_zone(_deploy_zone_shapes, Vector2(p.x, p.z)):
 			return false   # D5: the catalog zone shape, not only its bounding rect
 	return true
 
@@ -10071,7 +10071,7 @@ func _deploy_zone_reshift(unit: GameUnit, models: Array, cfg: Array) -> Vector2:
 		shift.x = minf(shift.x, zone.end.x - (p.x + r + shift.x))
 		shift.y = maxf(shift.y, zone.position.y - (p.z - r + shift.y))
 		shift.y = minf(shift.y, zone.end.y - (p.z + r + shift.y))
-	if _deploy_zone_test.is_valid():
+	if not _deploy_zone_shapes.is_empty():
 		# D5: a non-rectangular zone — walk the whole unit toward the zone's centre in 0.25" steps
 		# until every base centre passes the shape test (convex zones; bounded).
 		var to_centre := (zone.get_center() - Vector2(cfg[0].x, cfg[0].z) - shift).normalized() * 0.25 * INCHES_TO_METERS
@@ -10079,7 +10079,7 @@ func _deploy_zone_reshift(unit: GameUnit, models: Array, cfg: Array) -> Vector2:
 			var all_in := true
 			for i in range(cfg.size()):
 				var q: Vector3 = cfg[i]
-				if not bool(_deploy_zone_test.call(Vector2(q.x + shift.x, q.z + shift.y))):
+				if not point_in_deploy_zone(_deploy_zone_shapes, Vector2(q.x + shift.x, q.z + shift.y)):
 					all_in = false
 					break
 			if all_in:
