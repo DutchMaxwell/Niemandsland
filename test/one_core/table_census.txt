@@ -68,4 +68,5 @@ owner hit_save_shared table_internal 3 H-46
 owner hit_save_shared TOTAL 10 -
 owner move_tree move_tree_decision 12 one-core-move/4.6
 owner move_tree TOTAL 12 -
+AI LAYER LINES: 0
 TABLE LINES LEFT: 6450
