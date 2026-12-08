@@ -1138,3 +1138,49 @@ func test_m4a_a_unit_under_a_hit_and_run_aura_steps_too() -> void:
 		"the aura-granted rule must reach the charged unit's step:\n%s" % text).is_equal(1)
 	assert_int(int(def.unit_properties.get("hit_and_run_round", -1))).is_equal(_main.opr_army_manager.current_round)
 	assert_int(CoreActivation.held_defender_steps).is_equal(0)
+
+
+const STRIKER := {"game_system": "aof", "faction_folder": "dark_elves", "rules": ["Harassing", "Retreating Strike(6)"]}
+
+
+## The wounds the one Retreating Strike line in `text` says it dealt (-1 when there is not exactly one such line).
+func _strike_wounds(text: String, on: String) -> int:
+	var re := RegEx.create_from_string("strikes while retreating — \\d+ dice → (\\d+) wounds? on %s " % on)
+	var hits := re.search_all(text)
+	return int((hits[0] as RegExMatch).get_string(1)) if hits.size() == 1 else -1
+
+
+## A Retreating Strike's wounds reach the TABLE (the door lands wounds only from the core's landings) - the acting
+## unit's own strike after its Hit & Run step (an AI charger: the core takes its step): the struck one-model unit shows
+## exactly the wounds the strike line says.
+func test_m4a_the_chargers_own_retreating_strike_marks_its_wounds_on_the_table() -> void:
+	_main.solo_ai_slots = {1: true, 2: true}
+	var att := _unit(1, "Att", 3, 0.0, 0, 9, STRIKER)
+	var def := _unit(2, "Def", 1, 1.2, 1, 30, {"game_system": "aof", "faction_folder": "dark_elves"})
+	var n: int = _main.battle_log.entries().size()
+	var took: Array = []
+	(func() -> void: took.append(await SoloHarness.ai_charge(_main, att, {"target": def}))).call()
+	for _i in 2400:
+		if not took.is_empty():
+			break
+		await get_tree().process_frame
+	var text := _log_from(n)
+	assert_array(took).override_failure_message("the charge did not finish:\n%s" % text).is_equal([true])
+	var w := _strike_wounds(text, "Def")
+	assert_int(w).override_failure_message("fixture: one strike line with wounds:\n%s" % text).is_greater(0)
+	var m := def.models[0] as ModelInstance
+	assert_int(m.wounds_max - m.wounds_current).override_failure_message(
+		"the table shows the strike's %d wounds on the struck model:\n%s" % [w, text]).is_equal(w)
+
+
+## ... and the charged unit's strike after its step (M4a): the struck one-model charger shows exactly the wounds the
+## strike line says.
+func test_m4a_the_charged_units_retreating_strike_marks_its_wounds_on_the_table() -> void:
+	var att := _unit(1, "Att", 1, 0.0, 1, 30, {"game_system": "aof", "faction_folder": "dark_elves"})
+	var def := _unit(2, "Def", 3, 6.0, 0, 9, STRIKER)
+	var text := await _fight(att, def)
+	var w := _strike_wounds(text, "Att")
+	assert_int(w).override_failure_message("fixture: one strike line with wounds:\n%s" % text).is_greater(0)
+	var m := att.models[0] as ModelInstance
+	assert_int(m.wounds_max - m.wounds_current).override_failure_message(
+		"the table shows the strike's %d wounds on the struck model:\n%s" % [w, text]).is_equal(w)
