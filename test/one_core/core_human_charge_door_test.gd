@@ -974,3 +974,32 @@ func test_r33_a_spell_defense_buff_is_named_on_the_melee_save() -> void:
 	var save := _between(text, "Att strikes with Blade", "Def strikes with Blade")
 	assert_str(save).override_failure_message("the buff must be named on the save:\n%s" % text).contains("Warding Chant")
 	assert_str(save).contains("saves on 3+")
+
+
+## Moved from the source scan of the table's two consolidation lines: both door lines (the pull-back and the survivor's
+## consolidation) name the step outside the rules citation in parentheses.
+func test_r34_every_consolidation_line_names_it_outside_the_citation() -> void:
+	var text := await _fight(_unit(1, "Att", 2, 0.0, 2, 3), _unit(2, "Def", 2, 6.0, 2, 3))
+	CoreActivation.reset_all(_main)
+	CoreActivation.human_charges = 0
+	_main.opr_army_manager.current_round += 1
+	var killer := _unit(1, "Killer", 1, 0.0, 20, 30, {}, {"rules": ["Deadly(3)"]})
+	var prey := _unit(2, "Prey", 2, 6.0, 2, 1)
+	for u: GameUnit in [killer, prey]:
+		for m in u.models:
+			(m as ModelInstance).node.global_position.z += 12.0 * IN2M
+	_start_charge(killer)
+	assert_bool(bool(_place_charge(killer, prey, 0.0).get("ok", false))).is_true()
+	var n: int = _main.battle_log.entries().size()
+	await SoloHarness.human_charge(_main, killer, prey, true)
+	text += _log_from(n)
+	var cite := RegEx.create_from_string("\\([^()]*\\)")
+	var checked := 0
+	for line in text.split("\n"):
+		if not line.contains("3.6") or not line.to_lower().contains("consolidat") and not line.contains("pulls back"):
+			continue
+		checked += 1
+		assert_bool(cite.sub(line, "", true).to_lower().contains("consolidat")).override_failure_message(
+			"this line names the consolidation only inside the citation: '%s'" % line).is_true()
+	assert_int(checked).override_failure_message("no consolidation line with a citation:\n%s" % text).is_greater_equal(2)
+

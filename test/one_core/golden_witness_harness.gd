@@ -701,7 +701,7 @@ static func _run_melee_shape_case(main: Node, sc: Dictionary, seed: int) -> Dict
 	main.solo_ai_slots = {2: true} if runner == RUNNER_HUMAN_CHARGE else {1: true, 2: true}
 	if runner == RUNNER_HUMAN_CHARGE:
 		SoloHarness.auto_saves(main)   # the human charger's saves against the strike-back roll on the tray, no card
-		SoloHarness.fast(main)   # no glide in the AI seat's turn that follows
+		SoloHarness.hold_ai_reply(main)   # the AI seat's reply would act with the units the case records (a Shaken unit recovers)
 	main.seed_tray_rng(seed)
 	var lines: Array = []
 	var tap := _line_tap(lines)
@@ -719,12 +719,10 @@ static func _run_melee_shape_case(main: Node, sc: Dictionary, seed: int) -> Dict
 	rec["door"] = true   # both runners are the core's: compared by D-PAR1
 	if bool(sc.get("positions", false)):
 		rec["extra"] = {"pos": _positions_in(chain)}
-	if runner == RUNNER_HUMAN_CHARGE:   # the AI seat takes its own turn after the player's activation: let it end before its units are freed
-		for _i in 8:
-			await main.get_tree().process_frame
-		SoloHarness.fast(main, false)
 	_free_units(main, chain + idle)
 	await main.get_tree().process_frame
+	if runner == RUNNER_HUMAN_CHARGE:
+		SoloHarness.hold_ai_reply(main, false)
 	return rec
 
 

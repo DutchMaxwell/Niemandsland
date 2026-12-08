@@ -340,6 +340,13 @@ static func spell_mods_of(main: Node, unit: GameUnit) -> Array:
 	return (main._solo_spell_mods.get(unit.get_instance_id(), []) as Array).duplicate(true)
 
 
+## Holds the AI seat's reply to a player's activation back, or (off) drops what is owed.
+static func hold_ai_reply(main: Node, on := true) -> void:
+	main._solo_ai_busy = on
+	if not on:
+		main._solo_pending_replies = 0
+
+
 ## Puts a live spell record on `unit`, as a resolved cast does (`effect` = its effect dict).
 static func record_spell_mod(main: Node, unit: GameUnit, spell: String, effect: Dictionary) -> void:
 	main._solo_record_spell_mod(unit, spell, effect)
