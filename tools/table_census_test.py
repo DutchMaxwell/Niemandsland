@@ -620,11 +620,9 @@ def test_the_real_manifest_counts_the_beats_family_with_its_own_owners():
     assert total == sum(int(r[3]) for r in rows if r[2] != "TOTAL") > 0
 
 
-MOVE_FILES_GROUP = sorted([
-    "scripts/solo/ai_round_planner.gd", "scripts/solo/ai_shooting.gd",
-])
-MOVE_TREE_GROUP = sorted("scripts/solo/solo_controller.gd:" + n for n in (
-    "_act", "_solve_position", "_plan_for_round", "prime_round_plan", "_difficulty_target_pick"))
+# The round planner file and the four choosing functions of the controller are AI layer now (manifest `ai_layer`).
+MOVE_FILES_GROUP = ["scripts/solo/ai_shooting.gd"]
+MOVE_TREE_GROUP = ["scripts/solo/solo_controller.gd:_act"]
 
 
 def test_the_real_manifest_counts_the_move_family_with_its_own_owners():
