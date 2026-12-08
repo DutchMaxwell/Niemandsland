@@ -73,7 +73,6 @@ planner_shared scripts/solo/ai_ev.gd:bane_boost_window 26 1
 planner_shared scripts/solo/ai_ev.gd:block_chance 9 8
 planner_shared scripts/solo/ai_ev.gd:brace_unit_rule 10 2
 planner_shared scripts/solo/ai_ev.gd:charge_score 39 4
-planner_shared scripts/solo/ai_ev.gd:classify 13 4
 planner_shared scripts/solo/ai_ev.gd:ctx_for 81 39
 planner_shared scripts/solo/ai_ev.gd:facet_applies 12 15
 planner_shared scripts/solo/ai_ev.gd:guarded_family_on 7 1
@@ -99,7 +98,7 @@ planner_shared scripts/solo/ai_ev.gd:takedown_rule_for_profile 10 3
 planner_shared scripts/solo/ai_ev.gd:unit_rating 14 13
 planner_shared scripts/solo/ai_ev.gd:versatile_best_mode 14 2
 planner_shared scripts/solo/ai_ev.gd:versatile_enabled 5 2
-planner_shared TOTAL 1863 258
+planner_shared TOTAL 1850 254
 planner_tag erlkoenig 52 692
 planner_tag live_helper 5 32
 planner_tag table_dead 16 90
@@ -125,8 +124,9 @@ owner hit_save_shared table_internal 3 H-46
 owner hit_save_shared TOTAL 10 -
 owner move_tree move_tree_decision 3 one-core-move/4.6
 owner move_tree TOTAL 3 -
-AI LAYER LINES: 2205
+AI LAYER LINES: 2218
 ai_layer scripts/solo/ai_ev.gd:block_chance_from 16 Expected share of hits a defender saves, for AiSpell.spell_damage_ev, its only caller; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.
+ai_layer scripts/solo/ai_ev.gd:classify 13 Sorts a unit into shooter, fighter or mixed for the AI's move choice; called by _act, _commander_role and hit_and_run_move, never through the target pick the retreating strike uses.
 ai_layer scripts/solo/ai_planner.gd 250 Search knobs and the intent sentence for the log; read by the controller, main.gd, the hand-off adapter and the activation recorder.
 ai_layer scripts/solo/ai_position.gd 400 Scores candidate spots for the AI's position choice (advance spot, Hit & Run, Teleport); no dice; called by SoloController._solve_position only.
 ai_layer scripts/solo/ai_round_planner.gd 192 Assigns AI units to markers, a choice among legal moves; called by SoloController._plan_for_round only.
@@ -149,4 +149,4 @@ ai_layer scripts/solo/solo_controller.gd:_difficulty_target_pick 50 The AI picks
 ai_layer scripts/solo/solo_controller.gd:_plan_for_round 61 Assigns AI units to markers, a choice among legal moves; called by _act, _commander_ranged_hold, _nearest_uncontrolled_objective and prime_round_plan.
 ai_layer scripts/solo/solo_controller.gd:_solve_position 122 The AI picks a spot among legal ones and the move door referees the move; called by _act and hit_and_run_move.
 ai_layer scripts/solo/solo_controller.gd:prime_round_plan 8 Starts the round's marker assignment for the AI; called by main.gd's AI turn pump (_run_solo_ai_turn, _solo_pump).
-TABLE LINES LEFT: 4166
+TABLE LINES LEFT: 4153
