@@ -14,6 +14,7 @@ const TRANSPORT_UNIT := "mp2_transport"
 const AI_STRIKER_UNIT := "mp2_aistrike"
 const SAVE_DEFENDER_UNIT := "mp2_defend"
 const SAVE_WEAPON := "Harness Blade"
+const OwnerResendHarness := preload("res://test/support/owner_resend_harness.gd")
 const SPELL_NAME := "Harness Round Buff"
 const GROWTH_KEY := "growth_piercing_growth"
 const P1A_UNIT := "mp2_p1a"
@@ -693,7 +694,7 @@ func _run_remote_save_attack() -> void:
 	var attacker: GameUnit = _unit(AI_STRIKER_UNIT) if _role == "host" else _unit(SAVE_DEFENDER_UNIT)
 	var defender: GameUnit = _unit(SAVE_DEFENDER_UNIT) if _role == "host" else _unit(SPELL_UNIT)
 	# The owner-roll seam the core doors use for another human's saves (the table save batch is gone).
-	var faces: Array = await _main._owner_roll(defender, 3, 4, "defense", "Defense save vs %s" % SAVE_WEAPON,
+	var faces: Array = await OwnerResendHarness.new(_main).owner_roll(defender, 3, 4, "defense", "Defense save vs %s" % SAVE_WEAPON,
 		{"what": "defense saves vs %s" % SAVE_WEAPON, "striker": attacker.get_name(), "weapon": SAVE_WEAPON,
 		"defense": 4, "ap": 0})
 	var wounds := 0
