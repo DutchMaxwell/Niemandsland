@@ -51,10 +51,11 @@ func test_the_roles_step_sets_up_the_marker_and_the_disc_zone() -> void:
 	assert_int(spots.size()).is_equal(1)
 	assert_float((spots[0] as Vector3).z / 0.0254).is_equal_approx(21.0, 0.001)
 	assert_int(_main.terrain_overlay.get_objective_owner(0)).is_equal(2)
-	var disc := DeploymentCatalog.get_style("marker_disc_12")
-	assert_bool(DeploymentCatalog.in_zone(disc, 2, Vector2(0, 21 - 11))).is_true()
-	assert_bool(DeploymentCatalog.in_zone(disc, 2, Vector2(0, 21 - 13))).is_false()
-	assert_bool(DeploymentCatalog.in_zone(disc, 1, Vector2(11, 21))).is_true()
+	var disc2 := DeploymentCatalog.zone_shapes("marker_disc_12", 2)
+	var disc1 := DeploymentCatalog.zone_shapes("marker_disc_12", 1)
+	assert_bool(SoloController.point_in_deploy_zone(disc2, Vector2(0, 21 - 11) * 0.0254)).is_true()
+	assert_bool(SoloController.point_in_deploy_zone(disc2, Vector2(0, 21 - 13) * 0.0254)).is_false()
+	assert_bool(SoloController.point_in_deploy_zone(disc1, Vector2(11, 21) * 0.0254)).is_true()
 
 
 func test_the_shipped_entry_drives_the_same_setup() -> void:
@@ -105,7 +106,8 @@ func test_a_human_defender_clicks_the_far_band_and_the_edge_follows_the_click() 
 	var spot: Vector3 = _main.terrain_overlay.get_objectives()[0]
 	assert_float(spot.x / 0.0254).is_equal_approx(12.0, 0.3)
 	assert_float(spot.z / 0.0254).is_equal_approx(21.0, 0.3)
-	assert_bool(DeploymentCatalog.in_zone(DeploymentCatalog.get_style("marker_disc_12"), 1, Vector2(12, 11))).is_true()
+	assert_bool(SoloController.point_in_deploy_zone(DeploymentCatalog.zone_shapes("marker_disc_12", 1), Vector2(12, 11) * 0.0254)) \
+		.is_true()
 
 
 func test_a_click_outside_the_bands_keeps_the_pick_open_and_escape_takes_the_ai_rule() -> void:
