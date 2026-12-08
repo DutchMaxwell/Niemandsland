@@ -139,10 +139,12 @@ func _log_count(needle: String) -> int:
 
 # === 1. Piercing Tag / Precision Tag / Precision Target ==========================================
 
-func test_surprise_attack_latch_rides_the_wire_and_holds_on_the_other_table(timeout := 120000) -> void:
+@warning_ignore('unused_parameter')
+func test_surprise_attack_latch_rides_the_wire_and_holds_on_the_other_table(timeout := 120000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
 	var bearer := _bearer("Skulker", "Surprise Attack", "jackals")
 	_foe("Target", Vector3(40.0 * INCH, 0, 0), 1)   # far outside the 6" range: the latch burns anyway
-	await _main._solo_apply_surprise_attack(bearer)
+	await CoreActivation.run_surprise(_main, bearer)   # the burst's only door since the table burst was deleted
 	assert_array(_values("surprise_attack_used")) \
 		.override_failure_message("the first-activation latch never reached the wire (frames: %s)" % str(_frames())) \
 		.is_equal([true])

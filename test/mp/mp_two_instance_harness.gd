@@ -692,8 +692,14 @@ func _unit(unit_id: String) -> GameUnit:
 func _run_remote_save_attack() -> void:
 	var attacker: GameUnit = _unit(AI_STRIKER_UNIT) if _role == "host" else _unit(SAVE_DEFENDER_UNIT)
 	var defender: GameUnit = _unit(SAVE_DEFENDER_UNIT) if _role == "host" else _unit(SPELL_UNIT)
-	var wounds: int = await _main._solo_save_batch(attacker, defender, SAVE_WEAPON, 3, 4, 0,
-		{"name": SAVE_WEAPON}, true, false)
+	# The owner-roll seam the core doors use for another human's saves (the table save batch is gone).
+	var faces: Array = await _main._owner_roll(defender, 3, 4, "defense", "Defense save vs %s" % SAVE_WEAPON,
+		{"what": "defense saves vs %s" % SAVE_WEAPON, "striker": attacker.get_name(), "weapon": SAVE_WEAPON,
+		"defense": 4, "ap": 0})
+	var wounds := 0
+	for f in faces:
+		if int(f) < 4:
+			wounds += 1
 	_remote_save_wounds = wounds
 
 
