@@ -205,13 +205,13 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
         }),
         ActStep::Refused { index, reason } => refused(index, &reason),
         ActStep::Cancelled { lines } => json!({"step": "cancelled", "lines": lines_of(&lines)}),
-        ActStep::Done { state: s, lines, landings, .. } => {
+        ActStep::Done { state: s, lines, landings, revived: ids, .. } => {
             let mut answer = json!({"step": "done", "lines": lines_of(&lines), "landings": landings_of(state, &landings), "delta": delta_array(state, &s),
                 "illegal": legal::illegal_json(&s, &legal::landing_illegal(state, &s, terrain))});
             // The Godot seam's start answer: what it restored, and no delta row.
             if t.get(1) == Some(&Input::Start) {
-                let (revived, healed) = restored_of(state, &s);
-                answer["revived"] = Value::Array(revived.into_iter().map(|r| json!({"unit": r.key, "wounds": r.wounds, "at": r.at.map(|c| c as f32 as f64)})).collect());
+                let (revived, healed) = restored_of(state, &s, &ids);
+                answer["revived"] = Value::Array(revived.into_iter().map(|r| json!({"unit": r.key, "dead": r.dead as i64, "wounds": r.wounds, "at": r.at.map(|c| c as f32 as f64)})).collect());
                 answer["healed"] = Value::Array(healed.into_iter().map(|h| json!({"unit": h.key, "slot": h.slot as i64, "wounds_left": h.wounds_left})).collect());
                 answer["delta"] = json!([]);
             }

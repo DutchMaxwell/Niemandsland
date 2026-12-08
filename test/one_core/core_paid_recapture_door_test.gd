@@ -1,12 +1,13 @@
 extends GdUnitTestSuite
-## D-PAR3 step 15b: an AI shooter that CASTS before its volley (cast door off) was refused by the door for `cast` (the board captured
-## at the activation start holds no spell effect). Now the table pays the whole pre-volley part (`takes_ai_activation` said no ->
-## `report["table_paid"]`), and the volley goes to the core on a RECAPTURE taken right before it (the casts on the board, the
-## shooter put back on its move's start spots) with `paid {start, dangerous, beats}` (14a/14b): no die twice.
+## D-PAR3 step 15b: an AI shooter that CASTS before its volley pays the whole pre-volley part itself (`takes_ai_activation`
+## said no -> `report["table_paid"]`), and the volley goes to the core on a RECAPTURE taken right before it (the shooter put
+## back on its move's start spots) with `paid {start, dangerous, beats}` (14a/14b): no die twice. The cast is the vehicle that
+## makes the activation `table_paid`: since one-core-cast D4/D5 there is no table cast, so the probe refuses a spell the core's
+## book lacks and the casts-alone call HOLDS it (one line, counted); the recapture under test is unchanged.
 ## Per seed the activation runs through the AI body's seams (`takes_ai_activation`, `_solo_ai_casts`, `_solo_ai_core_call`), as
 ## cast_door_test.gd drives them. (The table-side compare left with the table's AI volley.)
-## Real: the main scene, NmlCore, the table's cast resolver, the door. Constructed: a one-model caster with a rifle
-## (Psychic Blast at a six-model foe), HOLD.
+## Real: the main scene, NmlCore, the door. Constructed: a one-model caster with a rifle (a bolt no book holds, at a
+## six-model foe), HOLD.
 ## RED (main without 15b): the door refuses the volley (core runs 0) and the table shoots.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
@@ -20,7 +21,8 @@ const FOE := {"key": "foe", "player": 2, "name": "Foe", "models": 6, "quality": 
 	"x_in": 8.0, "z_step_in": 1.3, "base_radius_in": 0.63, "game_system": "gf", "faction_folder": "alien_hives",
 	"rules": []}
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 3, "count": 1, "rules": []}
-const PSYCHIC_BLAST := {"name": "Psychic Blast", "threshold": 1, "range_in": 18,
+## A spell no book holds: the probe refuses it before any die, so the body pays the activation and the volley recaptures.
+const UNKNOWN_BOLT := {"name": "Unknown Bolt", "threshold": 1, "range_in": 18,
 	"target": {"side": "enemy", "count": 1, "kind": "unit"},
 	"effect": {"kind": "damage", "hits": 6, "weapon_rules": ["AP(2)"]}}
 const SEEDS := 16
@@ -44,11 +46,9 @@ func before_test() -> void:
 	SoloHarness.instant(_main)
 	GraphicsSettings.combat_stage_hold_s = 0.0
 	CoreActivation._env = 1
-	CoreActivation._cast_env = 0   # the cast door is off: the table casts, the volley may still be the core's (15b)
 
 
 func after_test() -> void:
-	CoreActivation._cast_env = -1
 	CoreActivation.reset_all(_main)
 	CoreActivation._env = -1
 	GraphicsSettings.combat_stage_hold_s = 2.5
@@ -61,7 +61,7 @@ func _run(seed: int, body: bool) -> Dictionary:
 	CoreActivation.reset_all(_main)
 	var caster := ParityTable._make_unit(_main, MYSTIC, RIFLE)
 	var foe := ParityTable._make_unit(_main, FOE, {})
-	var cast := {"caster": caster, "caster_unit": caster, "name": str(PSYCHIC_BLAST["name"]), "spell": PSYCHIC_BLAST,
+	var cast := {"caster": caster, "caster_unit": caster, "name": str(UNKNOWN_BOLT["name"]), "spell": UNKNOWN_BOLT,
 		"targets": [foe], "boost": 0, "interference": 0, "base_target": 4, "threshold": 1,
 		"owner_label": "AI (Mystic)", "interference_open": false, "boost_sources": [], "interference_sources": [],
 		"conduit": null, "conduit_shaken": [], "pools": []}

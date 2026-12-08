@@ -28,11 +28,9 @@ func before_test() -> void:
 	SoloHarness.auto_saves(_main)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
-	CoreActivation._cast_env = 0   # one-core-cast DOOR: pinned to table cast until DROP
 
 
 func after_test() -> void:
-	CoreActivation._cast_env = -1
 	CoreActivation.reset_all(_main)
 	CoreActivation._env = -1
 	CoreActivation._hotseat_env = -1
@@ -111,33 +109,6 @@ func _untick_after_a_ticked_game() -> void:
 
 # --- 2. The morale roll of a human attack ---
 
-## 11 of 20 models stand, Defense 6+: any wound drops the unit to half, 8 wounds cannot wipe it.
-func _assert_morale_by_name(melee: bool) -> void:
-	var attacker := _armed("Rifles", 0 if melee else 24)
-	var foe := _reg(2, "Raiders", 0.6 if melee else 8.0, 20)
-	foe.unit_properties["defense"] = 6
-	for i in range(11, 20):
-		(foe.models[i] as ModelInstance).is_alive = false   # the far end of the line
-	SoloHarness.controller(_main)
-	var start: int = _main.battle_log.entries().size()
-	if melee:
-		await _main._run_human_melee(attacker, foe, true)
-	else:
-		await _door_fire(attacker, foe)
-	var text := _log_from(start)
-	assert_bool(text.contains("Raiders passes morale") or text.contains("Raiders fails morale")) \
-		.override_failure_message("fixture: no morale result:\n%s" % text).is_true()
-	_assert_no_ai(text, "the %s morale roll" % ("melee" if melee else "shooting"))
-
-
-func test_a_volley_morale_roll_names_the_defending_player(timeout := 120000) -> void:
-	await _assert_morale_by_name(false)
-
-
-func test_a_melee_morale_roll_names_the_losing_player(timeout := 120000) -> void:
-	await _assert_morale_by_name(true)
-
-
 # --- 3. The cast step: the opponent decides its own interference ---
 
 func _interference_card() -> PromptCard:
@@ -149,8 +120,20 @@ func _interference_card() -> PromptCard:
 	return null
 
 
+## The door's own boost prompt ("Boost your cast?"), answered "no boost".
+func _boost_card() -> PromptCard:
+	for n in _main.get_children():
+		if n is InterferenceDialog:
+			for c in n.get_children():
+				if c is PromptCard and (c as PromptCard).title == "Boost your cast?":
+					return c
+	return null
+
+
 func test_a_two_human_cast_asks_the_opponent_never_nachtmahr(timeout := 120000) -> void:
 	var seer := _reg(1, "Seer", 0.0, 1, ["Caster(2)"])
+	seer.unit_properties["game_system"] = "aof"
+	seer.unit_properties["faction_folder"] = "dwarves"   # a book with spell data (Rune of Spite)
 	seer.casts_current = 2
 	var foe := _reg(2, "Raiders", 10.0)
 	var witch := _reg(2, "Witch", -6.0, 1, ["Caster(2)"])   # behind the seer: nothing blocks its sight
@@ -160,10 +143,13 @@ func test_a_two_human_cast_asks_the_opponent_never_nachtmahr(timeout := 120000) 
 	var start: int = _main.battle_log.entries().size()
 	var done := [false]
 	(func() -> void:
-		await _main._run_human_cast(seer, seer, {"name": "Bolt", "threshold": 2}, [foe])
+		await _main._run_human_cast(seer, seer, {"name": "Rune of Spite", "threshold": 1}, [foe])
 		done[0] = true).call()
 	var card: PromptCard = null
 	for _i in 300:
+		var boost := _boost_card()
+		if boost != null:
+			boost.resolve(0)   # the caster's own pool prompt: no boost
 		card = _interference_card()
 		if card != null or done[0]:
 			break
@@ -285,3 +271,31 @@ func test_automatic_table_activation_names_the_player(timeout := 120000) -> void
 func test_a_removed_tick_activation_names_the_player(timeout := 120000) -> void:
 	_untick_after_a_ticked_game()
 	await _assert_activation_by_name("(b) tick removed")
+
+
+## 11 of 20 models stand, Defense 6+: any wound drops the unit to half, 8 wounds cannot wipe it.
+func _assert_morale_by_name(melee: bool) -> void:
+	var attacker := _armed("Rifles", 0 if melee else 24)
+	var foe := _reg(2, "Raiders", 0.6 if melee else 8.0, 20)
+	foe.unit_properties["defense"] = 6
+	for i in range(11, 20):
+		(foe.models[i] as ModelInstance).is_alive = false   # the far end of the line
+	SoloHarness.controller(_main)
+	var start: int = _main.battle_log.entries().size()
+	if melee:
+		CoreActivation.open_session(_main, attacker)   # the Charge button opens the activation
+		await SoloHarness.human_charge(_main, attacker, foe, true)
+	else:
+		await _door_fire(attacker, foe)
+	var text := _log_from(start)
+	assert_bool(text.contains("Raiders passes morale") or text.contains("Raiders fails morale")) \
+		.override_failure_message("fixture: no morale result:\n%s" % text).is_true()
+	_assert_no_ai(text, "the %s morale roll" % ("melee" if melee else "shooting"))
+
+
+func test_a_volley_morale_roll_names_the_defending_player(timeout := 120000) -> void:
+	await _assert_morale_by_name(false)
+
+
+func test_a_melee_morale_roll_names_the_losing_player(timeout := 120000) -> void:
+	await _assert_morale_by_name(true)

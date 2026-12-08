@@ -74,10 +74,14 @@ static func auto_verb(main: Node, unit: GameUnit, verb: int, target: GameUnit) -
 	await main._run_player_intent(unit, verb, target)
 
 
-## The table's consolidation after a melee of `charger` against `defender`
-## (it waits on the board prompt for a player's unit).
-static func consolidate(main: Node, charger: GameUnit, defender: GameUnit) -> void:
-	await main._solo_consolidate_melee(charger, defender)
+## Drive a WHOLE both-AI match unattended (the arena/self-play driver) from the round-1 opener.
+static func both_ai_game(main: Node, opener: int = 1) -> void:
+	await main._solo_run_both_ai_game(opener)
+
+
+## Whether `begin_activation` ran for `unit` (it takes the activation's wound snapshot first).
+static func activation_snapshot_taken(main: Node, unit: GameUnit) -> bool:
+	return main._solo_activation_wounds_start.has(main._solo_combat_unit(unit).get_instance_id())
 
 
 ## Resolve a human unit's spell through the table's own cast path (it marks the core session).
@@ -336,14 +340,106 @@ static func shoot_from_above(main: Node, att: GameUnit, target: GameUnit) -> voi
 	await main._solo_targeting_input(click)
 
 
+## The cast leg's before/after record (`_solo_unit_flags`): what the activation takes
+## before its Dangerous test.
+static func unit_flags(main: Node) -> Dictionary:
+	return main._solo_unit_flags()
+
+
+## The activation's hand-over of `flags` to the cast leg (`_solo_act_flags`);
+## `flags_handed_over` = entries still waiting.
+static func hand_over_flags(main: Node, flags: Dictionary) -> void:
+	main._solo_act_flags = flags
+
+
+static func flags_handed_over(main: Node) -> int:
+	return main._solo_act_flags.size()
+
+
+## The `pre` writer of a cast leg that started from `before` (`_solo_record_pre_leg`).
+static func record_pre_leg(main: Node, before: Dictionary) -> void:
+	main._solo_record_pre_leg(before)
+
+
+## The table's Dangerous test of `unit` with `dice` dice on the real tray.
+static func ai_dangerous(main: Node, unit: GameUnit, dice: int) -> void:
+	await main._run_ai_dangerous(unit, dice)
+
+
+## A spell's token on `targets`, placed as a landed cast places it.
+static func place_spell_tokens(
+	main: Node, spell: String, targets: Array, effect: Dictionary
+) -> void:
+	main._solo_place_spell_tokens(spell, targets, effect)
+
+
+## A live spell record that grants `unit` `inches` of shooting reach, stamped the way
+## every volley reads it.
+static func grant_reach(main: Node, unit: GameUnit, inches: int) -> void:
+	main._solo_spell_mods[unit.get_instance_id()] = [{"spell": "Range Buff", "range_in": inches}]
+	main._solo_refresh_spell_stamps(unit)
+
+
+## The AI body's own question after a Dangerous test: is the activating unit gone
+## (host and joined heroes from epoch 73)?
+static func unit_gone(main: Node, unit: GameUnit) -> bool:
+	return main._solo_activation_unit_gone(unit)
+
+
+## The AI body's cast slot alone for an activation the one call does not take (no board):
+## `_solo_ai_casts`.
+static func ai_casts_untaken(main: Node, unit: GameUnit, report: Dictionary) -> void:
+	main._solo_core_ai_h = 0
+	await main._solo_ai_casts(unit, report, false)
+
+
 ## Live spell / beat buff records held by `unit` on the table (`_solo_spell_mods`).
 static func spell_mods_of(main: Node, unit: GameUnit) -> Array:
 	return (main._solo_spell_mods.get(unit.get_instance_id(), []) as Array).duplicate(true)
 
 
+## Holds the AI seat's reply to a player's activation back, or (off) drops what is owed.
+static func hold_ai_reply(main: Node, on := true) -> void:
+	main._solo_ai_busy = on
+	if not on:
+		main._solo_pending_replies = 0
+
+
+## Puts a live spell record on `unit`, as a resolved cast does (`effect` = its effect dict).
+static func record_spell_mod(main: Node, unit: GameUnit, spell: String, effect: Dictionary) -> void:
+	main._solo_record_spell_mod(unit, spell, effect)
+
+
 ## Clears all live spell / beat buff records on the table between isolated probes.
 static func clear_spell_mods(main: Node) -> void:
 	main._solo_spell_mods.clear()
+
+
+## A player's melee charge at `target` through the human attack door (`auto` = engine Auto charge).
+static func human_charge(main: Node, att: GameUnit, target: GameUnit, auto := false) -> void:
+	await main._run_human_attack(att, target, true, auto)
+
+
+## Delivers a `request_roll` RPC from `from_peer` to `main` (FakeNet online tests).
+static func owner_request_roll(main: Node, rq: Dictionary, from_peer: int) -> void:
+	await main._rpc_request_roll(rq, from_peer)
+
+
+## Sets the remote owner request timeout in seconds (shortened in timeout tests).
+static func set_owner_timeout(main: Node, seconds: float) -> void:
+	main._owner_roll_timeout_s = seconds
+	if main._owner_requests != null:
+		main._owner_requests.timeout_s = seconds
+
+
+## Re-sends pending owner requests to a rejoining peer (`peer_id`).
+static func resend_owner_requests(main: Node, peer_id: int) -> void:
+	main._resend_pending_owner_requests(peer_id)
+
+
+## Whether a model-pick prompt (`_solo_model_pick`) is currently open on `main`.
+static func model_pick_open(main: Node) -> bool:
+	return not main._solo_model_pick.is_empty()
 
 
 ## Runs the AI body's activation-start, cast probe, beats guard, and single core call

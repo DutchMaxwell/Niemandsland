@@ -60,20 +60,18 @@ const MOVE_THROUGH_FAMILY := "move_through"
 const MOVE_THROUGH_FIXTURE_PATH := "res://test/fixtures/one_core/golden_move_through.json"
 const RUNNER_AI_MOVE_THROUGH := "ai_move_through"
 ## P4.D-47: the melee shapes the charge/strike/strike-back family resolves outside the one `_run_ai_melee` body —
-## the human charge, the bare strike-back, Impact, Counter and consolidation. One runner kind per shape.
+## the human charge, the bare strike-back, Impact, Counter and consolidation. The single table functions are gone: the player's charge
+## replays through the human charge door (D-PAR1), the other rows are the frozen record of what the table resolved.
 const MELEE_SHAPES_FAMILY := "melee_shapes"
 const MELEE_SHAPES_FIXTURE_PATH := "res://test/fixtures/one_core/golden_melee_shapes.json"
-const RUNNER_HUMAN_CHARGE := "human_charge"
-const RUNNER_STRIKE_BACK := "melee_strike_back"
-const RUNNER_MELEE_IMPACT := "melee_impact"
-const RUNNER_MELEE_COUNTER := "melee_counter"
-const RUNNER_CONSOLIDATION := "melee_consolidation"
 ## P4.D-47b: Fear and a joined hero through the whole charge — the melee-result comparison, the hero's own strikes and
 ## wounds, the chain's consolidation — on the AI charge (`_run_ai_melee`) and the human charge, with positions recorded.
 const MELEE_FEAR_HERO_FAMILY := "melee_fear_hero"
 const MELEE_FEAR_HERO_FIXTURE_PATH := "res://test/fixtures/one_core/golden_melee_fear_hero.json"
 const RUNNER_AI_CHARGE := "ai_charge"
-## CC-2: the table's casts of an AI activation. The planner's cast dict goes through `_solo_resolve_ai_casts` (the cast die
+## The player's charge through the human charge door (the core resolves it; the fixture rows are the deleted table melee's record).
+const RUNNER_HUMAN_CHARGE := "human_charge"
+## CC-2: the casts of an AI activation. The planner's cast dict goes through the door's casts-alone call `CoreActivation.run_casts` (the cast die
 ## on the tray, the effect, the spell's own saves and morale), both seats AI. `cast_damage` = a damage spell (saves, a
 ## kill, the morale test); `cast_effects` = the other legs (a buff on the caster, a debuff on the enemy, a failed cast, a
 ## fizzle, boost + interference, a spent once-mod). Runner "ai_cast".
@@ -298,25 +296,12 @@ static func move_through_scenarios() -> Array:
 	]
 
 
-## The melee-shape grid: each shape drives ONE table function of the melee path on the parity gate's board, with
-## the dice a real exchange would roll. `kill_defender` empties the defender before a consolidation case, so the
-## winner branch is recorded beside the neither-destroyed back-step.
+## The melee-shape grid: the one shape with a live path, the player's charge, through the human charge door. The other
+## rows of the fixture (bare strike-back, Impact, Counter, consolidation as single table functions) are frozen.
 static func melee_shape_scenarios() -> Array:
-	var base := {"attacker": MELEE_ATTACKER, "defender": MELEE_DEFENDER, "charge": CHARGE, "weapon": BLADE, "defender_weapon": DEF_BLADE, "seeds": SEEDS}
-	return [
-		_with(base, {"name": "human_charge", "runner": RUNNER_HUMAN_CHARGE,
-			"note": "the player's charge through main._run_human_melee (auto intent: its consolidation runs)"}),
-		_with(base, {"name": "strike_back", "runner": RUNNER_STRIKE_BACK,
-			"note": "the charged defender's strike-back as its own phase"}),
-		_with(base, {"name": "impact", "runner": RUNNER_MELEE_IMPACT, "attacker": _with(MELEE_ATTACKER, {"rules": ["Impact(1)"]}),
-			"note": "Impact(1) on the charger: ten auto-hit dice before the strikes"}),
-		_with(base, {"name": "counter", "runner": RUNNER_MELEE_COUNTER, "defender_weapon": _with(DEF_BLADE, {"rules": ["Counter"]}),
-			"note": "Counter on the defender's blade: the strike-first phase alone"}),
-		_with(base, {"name": "consolidation_back", "runner": RUNNER_CONSOLIDATION,
-			"note": "neither unit destroyed: the charger separates 1\" back"}),
-		_with(base, {"name": "consolidation_win", "runner": RUNNER_CONSOLIDATION, "kill_defender": true,
-			"note": "enemy destroyed: the survivor consolidates, or holds when no goal is left"}),
-	]
+	return [{"name": "human_charge", "runner": RUNNER_HUMAN_CHARGE, "attacker": MELEE_ATTACKER, "defender": MELEE_DEFENDER,
+		"charge": CHARGE, "weapon": BLADE, "defender_weapon": DEF_BLADE, "seeds": SEEDS,
+		"note": "the player's charge through the human charge door (Auto intent: its consolidation runs)"}]
 
 
 ## The Fear / joined-hero grid (P4.D-47b). Same board as the melee shapes; every case also records where the models
@@ -328,41 +313,29 @@ static func melee_fear_hero_scenarios() -> Array:
 		"defender_weapon": DEF_BLADE, "seeds": SEEDS, "positions": true, "runner": RUNNER_AI_CHARGE,
 		"bystander": BYSTANDER}
 	var fear_hero := _with(ATT_HERO, {"rules": ["Hero", "Fear(2)"]})
-	var small := _with(MELEE_ATTACKER, {"models": 3})
 	# Seeds picked from a 40-seed scan: each Fear grid holds seeds where the same dice WITHOUT Fear end the melee
 	# another way (a loss becomes a draw, a draw a loss, the loser changes) and one where Fear changes nothing.
 	var fear_seeds: Array[int] = [0, 3, 4, 9]
-	var no_dice: Array[int] = [0, 17]
 	return [
 		_with(base, {"name": "fear_charger", "attacker": _with(MELEE_ATTACKER, {"rules": ["Fear(2)"]}), "seeds": fear_seeds,
 			"note": "AI charge, Fear(2) on the charger: the enemy's tally counts two wounds more in the result"}),
 		_with(base, {"name": "fear_defender", "defender": _with(MELEE_DEFENDER, {"rules": ["Fear(2)"]}),
 			"seeds": [1, 4, 6, 8] as Array[int],
 			"note": "AI charge, Fear(2) on the defender: the strike-back side carries the bonus"}),
-		_with(base, {"name": "fear_human", "runner": RUNNER_HUMAN_CHARGE, "seeds": fear_seeds,
-			"attacker": _with(MELEE_ATTACKER, {"rules": ["Fear(2)"]}),
-			"note": "the player's charge with Fear(2) on the charger"}),
-		_with(base, {"name": "furious_human", "runner": RUNNER_HUMAN_CHARGE,
-			"attacker": _with(MELEE_ATTACKER, {"rules": ["Furious"]}),
-			"note": "the player's charge with Furious: sixes add a hit on the charge"}),
 		_with(base, {"name": "hero_charger", "attacker_hero": ATT_HERO,
 			"note": "AI charge, a hero joined to the charger: its blade strikes with the host's"}),
 		_with(base, {"name": "hero_defender", "defender_hero": DEF_HERO,
 			"note": "AI charge into a host with a joined hero: the hero strikes back and soaks wounds last"}),
 		_with(base, {"name": "hero_fear_chain", "attacker_hero": fear_hero, "seeds": [2, 4, 9, 12] as Array[int],
 			"note": "the hero carries Fear(2), the host none: the chain's rating is the sum of the living"}),
+		_with(base, {"name": "fear_human", "runner": RUNNER_HUMAN_CHARGE, "seeds": fear_seeds,
+			"attacker": _with(MELEE_ATTACKER, {"rules": ["Fear(2)"]}),
+			"note": "the player's charge with Fear(2) on the charger"}),
+		_with(base, {"name": "furious_human", "runner": RUNNER_HUMAN_CHARGE,
+			"attacker": _with(MELEE_ATTACKER, {"rules": ["Furious"]}),
+			"note": "the player's charge with Furious: sixes add a hit on the charge"}),
 		_with(base, {"name": "hero_human", "runner": RUNNER_HUMAN_CHARGE, "attacker_hero": ATT_HERO,
 			"note": "the player's charge with a joined hero"}),
-		_with(base, {"name": "consolidation_back", "runner": RUNNER_CONSOLIDATION, "attacker": small, "seeds": no_dice,
-			"note": "neither destroyed, a 3-model charger (a 10-model rank does not move on this board): it separates 1\" back"}),
-		_with(base, {"name": "consolidation_win", "runner": RUNNER_CONSOLIDATION, "attacker": small, "kill_defender": true,
-			"seeds": no_dice, "note": "enemy destroyed, a far enemy left: the survivor consolidates up to 3\" toward it"}),
-		_with(base, {"name": "hero_consolidation_back", "runner": RUNNER_CONSOLIDATION, "attacker": small,
-			"attacker_hero": ATT_HERO, "seeds": no_dice,
-			"note": "neither destroyed, a hero joined to the 3-model charger: where does the hero stand afterwards"}),
-		_with(base, {"name": "hero_consolidation_win", "runner": RUNNER_CONSOLIDATION, "attacker": small,
-			"attacker_hero": ATT_HERO, "kill_defender": true, "seeds": no_dice,
-			"note": "enemy destroyed, a hero joined to the 3-model survivor: does the hero consolidate with the unit"}),
 	]
 
 
@@ -532,9 +505,9 @@ static func _with(base: Dictionary, patch: Dictionary) -> Dictionary:
 ## Puts a freshly booted main.tscn into the state the grid needs and proves the OLD table path is active: the
 ## kill switch was set by the caller (env) but CoreActivation caches its decision once, so the cache is dropped
 ## here. False = the one-core flag is on; the caller must not record anything then.
-static func configure(main: Node) -> bool:
-	CoreActivation._env = -1
-	if CoreActivation.enabled():
+static func configure(main: Node, door := false) -> bool:
+	CoreActivation._env = 1 if door else -1
+	if CoreActivation.enabled() != door:
 		return false
 	SoloHarness.start(main, [2])
 	main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
@@ -560,10 +533,10 @@ static func capture(main: Node, family: String = FAMILY) -> Dictionary:
 		return await capture_grid(main, MIXED_FAMILY, mixed_scenarios())
 	if family == MOVE_THROUGH_FAMILY:
 		return await capture_grid(main, MOVE_THROUGH_FAMILY, move_through_scenarios())
-	if family == MELEE_SHAPES_FAMILY:
-		return await capture_grid(main, MELEE_SHAPES_FAMILY, melee_shape_scenarios())
 	if family == MELEE_FEAR_HERO_FAMILY:
 		return await capture_grid(main, MELEE_FEAR_HERO_FAMILY, melee_fear_hero_scenarios())
+	if family == MELEE_SHAPES_FAMILY:
+		return await capture_grid(main, MELEE_SHAPES_FAMILY, melee_shape_scenarios())
 	if family == CAST_DAMAGE_FAMILY:
 		return await capture_grid(main, CAST_DAMAGE_FAMILY, cast_damage_scenarios())
 	if family == CAST_EFFECTS_FAMILY:
@@ -633,12 +606,9 @@ static func _run_case(main: Node, sc: Dictionary, seed: int) -> Dictionary:
 			return await _run_dangerous_case(main, sc, seed)
 		RUNNER_AI_INTO_HUMAN:
 			return await _run_into_human_case(main, sc, seed)
-		RUNNER_AI_MOVE_THROUGH:
-			return await _run_move_through_case(main, sc, seed)
 		RUNNER_AI_CAST:
 			return await _run_ai_cast_case(main, sc, seed)
-		RUNNER_HUMAN_CHARGE, RUNNER_STRIKE_BACK, RUNNER_MELEE_IMPACT, RUNNER_MELEE_COUNTER, RUNNER_CONSOLIDATION, \
-		RUNNER_AI_CHARGE:
+		RUNNER_AI_CHARGE, RUNNER_HUMAN_CHARGE:
 			return await _run_melee_shape_case(main, sc, seed)
 	return {"scenario": str(sc["name"]), "seed": seed, "error": "unknown runner %s" % runner}
 
@@ -712,54 +682,8 @@ static func _run_dangerous_case(main: Node, sc: Dictionary, seed: int) -> Dictio
 	return rec
 
 
-## One move-through scenario x seed: the bearer's models walk along x to `dest_in` (the planner's own `last_move_paths` shape),
-## then the body's order: Strafing, Crossing Attack, and (`rifle`) the activation's volley. The case errors when nothing was
-## crossed (no move-through line was logged).
-static func _run_move_through_case(main: Node, sc: Dictionary, seed: int) -> Dictionary:
-	var att := ParityTable._make_unit(main, sc["attacker"], (sc["weapon"] as Dictionary).duplicate(true))
-	var dfn := ParityTable._make_unit(main, sc["defender"], _with(RIFLE, {"count": 20}))
-	if bool(sc.get("rifle", false)):
-		var w := OPRApiClient.OPRWeapon.new()
-		w.name = "Rifle"
-		w.range_value = 24
-		w.attacks = 1
-		w.count = 10
-		(att.source_data as OPRApiClient.OPRUnit).weapons.append(w)
-	for i in dfn.models.size():
-		(dfn.models[i] as ModelInstance).node.global_position.z += float((i * 7) % 5) * 0.0001
-	var seats: Dictionary = (main.solo_ai_slots as Dictionary).duplicate()
-	main.solo_ai_slots = {1: true, 2: true}   # both seats AI: a human defender would wait for a save click
-	main.solo_controller.ai_slot = 2
-	main.solo_controller.human_slot = 1
-	var legs: Array = []
-	for m in att.get_alive_models():
-		var from: Vector3 = (m as ModelInstance).node.global_position
-		var to := Vector3(float(sc["dest_in"]) * 0.0254, from.y, from.z)
-		legs.append({"model": m, "path": [from, to]})
-		(m as ModelInstance).node.global_position = to
-	main.solo_controller.last_move_paths = legs
-	att.unit_properties["moved_round"] = 1
-	main.seed_tray_rng(seed)
-	var lines: Array = []
-	var tap := _line_tap(lines)
-	main.battle_log.entry_added.connect(tap)
-	await main._solo_apply_strafing(att)
-	await main._solo_apply_crossing_attack(att)
-	if bool(sc.get("rifle", false)):
-		await main._run_ai_shooting({"unit": att, "moved": true, "action": AiDecision.Action.ADVANCE})
-	main.battle_log.entry_added.disconnect(tap)
-	main.solo_ai_slots = seats
-	var rec := {"scenario": str(sc["name"]), "seed": seed, "epoch": AiActRecorder.rules_epoch,
-		"lines": lines, "final": _final([att, dfn]), "rng": _rng_state(main)}
-	if not lines.any(func(l: Variant) -> bool: return str(l).contains("passes over") or str(l).contains("Crossing Attack")):
-		rec = {"scenario": str(sc["name"]), "seed": seed, "error": "no move-through line was logged"}
-	_free_units(main, [att, dfn])
-	await main.get_tree().process_frame
-	return rec
-
-
-## One melee-shape scenario x seed: the parity gate's board, then the shape's own table function. Both seats are AI
-## (a human seat would wait for a card) except the human charge, whose owner saves go through the auto-saves seam.
+## One melee-shape scenario x seed: the parity gate's board, then the AI charge through the core's door. Both seats are AI
+## (a human seat would wait for a card).
 static func _run_melee_shape_case(main: Node, sc: Dictionary, seed: int) -> Dictionary:
 	var pair: Array = ParityMelee._units(main, sc, {})
 	var att := pair[0] as GameUnit
@@ -772,46 +696,38 @@ static func _run_melee_shape_case(main: Node, sc: Dictionary, seed: int) -> Dict
 	var idle: Array = []   # built, never recorded: freed with the rest
 	if sc.has("bystander"):
 		idle.append(ParityTable._make_unit(main, sc["bystander"], {}))
-	if bool(sc.get("kill_defender", false)):
-		_kill_models(dfn, dfn.models.size())
 	var runner := str(sc["runner"])
 	var seats: Dictionary = (main.solo_ai_slots as Dictionary).duplicate()
 	main.solo_ai_slots = {2: true} if runner == RUNNER_HUMAN_CHARGE else {1: true, 2: true}
 	if runner == RUNNER_HUMAN_CHARGE:
 		SoloHarness.auto_saves(main)   # the human charger's saves against the strike-back roll on the tray, no card
+		SoloHarness.hold_ai_reply(main)   # the AI seat's reply would act with the units the case records (a Shaken unit recovers)
 	main.seed_tray_rng(seed)
 	var lines: Array = []
 	var tap := _line_tap(lines)
 	main.battle_log.entry_added.connect(tap)
 	match runner:
-		RUNNER_HUMAN_CHARGE:
-			await main._run_human_melee(att, dfn, true, ParityMelee._charge_from_in(sc))
-		RUNNER_STRIKE_BACK:
-			await main._solo_melee_strike_phase(dfn, att, false, 0)   # 0 = SoloStrike.ALL
-		RUNNER_MELEE_IMPACT:
-			await main._solo_charge_impact(att, dfn, false, ParityMelee._charge_from_in(sc))
-		RUNNER_MELEE_COUNTER:
-			await main._solo_melee_strike_phase(dfn, att, false, 1)   # 1 = SoloStrike.COUNTER_ONLY
-		RUNNER_CONSOLIDATION:
-			await main._solo_consolidate_melee(att, dfn, true)
 		RUNNER_AI_CHARGE:
 			await _door_charge(main, att, dfn, sc)
+		RUNNER_HUMAN_CHARGE:
+			await _door_human_charge(main, att, dfn)
 	main.battle_log.entry_added.disconnect(tap)
 	SoloHarness.auto_saves(main, false)   # only this runner raises it (unset is the game default: the card is asked)
 	main.solo_ai_slots = seats
 	var rec := {"scenario": str(sc["name"]), "seed": seed, "epoch": AiActRecorder.rules_epoch,
 		"lines": lines, "final": _final(chain), "rng": _rng_state(main)}
-	if runner == RUNNER_AI_CHARGE:
-		rec["door"] = true
+	rec["door"] = true   # both runners are the core's: compared by D-PAR1
 	if bool(sc.get("positions", false)):
 		rec["extra"] = {"pos": _positions_in(chain)}
 	_free_units(main, chain + idle)
 	await main.get_tree().process_frame
+	if runner == RUNNER_HUMAN_CHARGE:
+		SoloHarness.hold_ai_reply(main, false)
 	return rec
 
 
 ## One cast scenario x seed: the planner's cast dict for a one-model caster, through the table's own
-## `_solo_resolve_ai_casts` (the resolver the AI body calls after the move). Besides the lines and the final state it
+## `CoreActivation.run_casts` (the resolver the AI body calls after the move). Besides the lines and the final state it
 ## records, as text, the activation's tray rolls in order with their legs (`cast` = the die, `spell` = everything the
 ## effect rolls) and the spell records + tokens each unit holds afterwards (`extra.mods`). CC-2b: `caster` / `foe` specs, a
 ## joined `hero`, a second target `foe2`, a Spell `conduit`, a live record on the foe (`foe_mod`), a forest under it
@@ -866,11 +782,7 @@ static func _run_ai_cast_case(main: Node, sc: Dictionary, seed: int, door := fal
 	main.battle_log.entry_added.connect(tap)
 	CoreShadow.tap.clear()
 	CoreShadow.tapping = true   # the shadow's own roll tap: kind, count, target, faces, owner and the leg of every tray roll
-	var took := false
-	if door:
-		took = await CoreActivation.run_casts(main, caster, {"casts": casts})
-	else:
-		await main._solo_resolve_ai_casts({"casts": casts})
+	var took: bool = await CoreActivation.run_casts(main, caster, {"casts": casts})
 	CoreShadow.tapping = false
 	main.battle_log.entry_added.disconnect(tap)
 	main.solo_ai_slots = seats
@@ -1105,6 +1017,19 @@ static func _door_charge(main: Node, att: GameUnit, dfn: GameUnit, sc: Dictionar
 	CoreActivation.reset_all(main)   # releases the door's board
 
 
+## The player's charge of a melee case: the activation is opened and the charge placed where the unit stands (the Charge button's path),
+## then the human charge door resolves it as an Auto charge. False from the door (the charge is held) leaves the case unresolved.
+static func _door_human_charge(main: Node, att: GameUnit, dfn: GameUnit) -> void:
+	var env: int = CoreActivation._env
+	CoreActivation._env = 1   # the witness suites run with the kill switch on, where this door holds the charge instead
+	CoreActivation.reset_all(main)
+	CoreActivation.open_session(main, att)
+	CoreActivation.place(main, att, 3, {})
+	await SoloHarness.human_charge(main, att, dfn, true)
+	CoreActivation.reset_all(main)
+	CoreActivation._env = env
+
+
 ## One morale scenario x seed on one AI-owned unit: optionally lose models and/or place the one-use buff, seed the
 ## real tray, run the table's real morale test, and record the outcome lines and the unit's final state.
 static func _run_morale_case(main: Node, sc: Dictionary, seed: int) -> Dictionary:
@@ -1251,7 +1176,7 @@ static func save_fixture(fixture: Dictionary, path: String = FIXTURE_PATH) -> Er
 ## Provenance is compared on what changes behaviour — the rules epoch and the registry data hash — plus the schema;
 ## the git sha is NOT a difference: a fixture is always committed by the commit AFTER the one that produced it. The
 ## caller prints the recorded sha as context (see describe_provenance()).
-static func compare(expected: Dictionary, got: Dictionary) -> Array:
+static func compare(expected: Dictionary, got: Dictionary, ran_only := false) -> Array:
 	var problems: Array = []
 	if not SCHEMAS.has(str(expected.get("schema", ""))):
 		problems.append("fixture: schema %s, want one of %s" % [str(expected.get("schema", "<none>")), str(SCHEMAS)])
@@ -1279,7 +1204,7 @@ static func compare(expected: Dictionary, got: Dictionary) -> Array:
 		problems.append_array(_compare_case_dpar1(k, want[k] as Dictionary, c as Dictionary) if bool((c as Dictionary).get("door", false)) \
 			else _compare_case(k, want[k] as Dictionary, c as Dictionary))
 	for k in want:
-		if not seen.has(k):
+		if not seen.has(k) and not ran_only:   # ran_only: the fixture also keeps the frozen cases of deleted table runners
 			problems.append("%s: in the fixture but not in the run" % k)
 	return problems
 

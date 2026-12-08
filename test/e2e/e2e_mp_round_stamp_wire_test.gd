@@ -252,46 +252,6 @@ func test_a_take_back_unstamps_the_other_table_too(timeout := 120000) -> void:
 
 # === 2. Ravage / Regenerative Strength: once per round, on either table =============================
 
-func test_the_ravage_stamp_rides_the_wire_and_holds_on_the_other_table(timeout := 120000) -> void:
-	var u := _striker("Ravage(2)", "alien_hives")
-	var foe := _foe_of(u)
-	await _main._solo_melee_strike_phase(u, foe, false, 0)
-	assert_int(_log_text().count("Ravage(2): Maulers rolls")).override_failure_message("fixture check: Ravage rolled once").is_equal(1)
-	assert_array(_values("ravage_round")) \
-		.override_failure_message("the once-per-round stamp never reached the wire (frames: %s)" % str(_frames())) \
-		.is_equal([1])
-	assert_str(_first_unit("ravage_round")).is_equal(u.unit_id)
-
-	# The same unit is attacked on the other table later in the round: its strike-back reads its own copy there.
-	var frames := _take_frames()
-	u.unit_properties.erase("ravage_round")
-	_replay(frames)
-	await _main._solo_melee_strike_phase(u, foe, false, 0)
-	assert_int(_log_text().count("Ravage(2): Maulers rolls")) \
-		.override_failure_message("the other table rolled the once-per-round Ravage a second time:\n%s" % _log_text()) \
-		.is_equal(1)
-	await E2EBoot.settle(get_tree())
-
-
-func test_the_regenerative_strength_stamp_rides_the_wire_and_holds_on_the_other_table(timeout := 120000) -> void:
-	var u := _striker("Regenerative Strength", "alien_hives", 3)
-	var foe := _foe_of(u)
-	await _main._solo_melee_strike_phase(u, foe, false, 0)
-	assert_int(_log_text().count("Regenerative Strength: Maulers rolls 3 dice")).override_failure_message("fixture check: the dice rolled once").is_equal(1)
-	assert_array(_values("regenerative_strength_round")) \
-		.override_failure_message("the once-per-round stamp never reached the wire (frames: %s)" % str(_frames())) \
-		.is_equal([1])
-
-	var frames := _take_frames()
-	u.unit_properties.erase("regenerative_strength_round")
-	_replay(frames)
-	await _main._solo_melee_strike_phase(u, foe, false, 0)
-	assert_int(_log_text().count("Regenerative Strength: Maulers rolls 3 dice")) \
-		.override_failure_message("the other table rolled the once-per-round token dice a second time:\n%s" % _log_text()) \
-		.is_equal(1)
-	await E2EBoot.settle(get_tree())
-
-
 # === 3. Reckless Piercing: the round stamps on the bearer chain ======================================
 
 func _reckless_bearer() -> GameUnit:
@@ -301,78 +261,6 @@ func _reckless_bearer() -> GameUnit:
 	bearer.unit_properties["special_rules"] = ["Reckless Piercing"]
 	return bearer
 
-
-func test_reckless_ap_stamp_rides_the_wire_and_holds_on_the_other_table(timeout := 120000) -> void:
-	var bearer := _reckless_bearer()
-	var other := _unit(1, "Defenders", HUMAN_LINE)
-	_seed_first_die(3)   # 2+ : the weapons get AP(+1)
-	await _main._solo_apply_reckless_piercing(bearer)
-	assert_array(_values("reckless_ap_round")) \
-		.override_failure_message("the buff stamp never reached the wire (frames: %s)" % str(_frames())) \
-		.is_equal([1])
-	assert_str(_first_unit("reckless_ap_round")).is_equal(bearer.unit_id)
-
-	# The bearer's strike-back on the other table is an attack there: it must carry the AP.
-	var frames := _take_frames()
-	bearer.unit_properties.erase("reckless_ap_round")
-	assert_int(_main._solo_reckless_ap(bearer, other)).override_failure_message("control: a table that heard nothing adds no AP").is_equal(0)
-	_replay(frames)
-	assert_int(_main._solo_reckless_ap(bearer, other)) \
-		.override_failure_message("the other table's attack by the bearer carries no AP(+1)") \
-		.is_equal(1)
-
-
-func test_reckless_backfire_stamp_rides_the_wire_and_holds_on_the_other_table(timeout := 120000) -> void:
-	var bearer := _reckless_bearer()
-	var other := _unit(1, "Defenders", HUMAN_LINE)
-	_seed_first_die(1)   # a 1: the enemies get AP(+1) against the bearer
-	await _main._solo_apply_reckless_piercing(bearer)
-	assert_array(_values("reckless_backfire_round")) \
-		.override_failure_message("the backfire stamp never reached the wire (frames: %s)" % str(_frames())) \
-		.is_equal([1])
-
-	var frames := _take_frames()
-	bearer.unit_properties.erase("reckless_backfire_round")
-	_replay(frames)
-	assert_int(_main._solo_reckless_ap(other, bearer)) \
-		.override_failure_message("the other table's attack against the bearer carries no AP(+1) from the backfire") \
-		.is_equal(1)
-
-
-# === 4. Mind Control: moved once per round, whichever bearer's table answers =========================
-
-func test_the_mind_control_stamp_rides_the_wire_and_holds_on_the_other_table(timeout := 120000) -> void:
-	_main.opr_army_manager.current_round = 3
-	var target := _unit(1, "Victim", Vector3(5.0 * INCH, 0, 0))
-	var first := _unit(2, "First", Vector3.ZERO)
-	var second := _unit(2, "Second", Vector3(0.5 * INCH, 0, 0))
-	for b in [first, second]:
-		(b as GameUnit).unit_properties["game_system"] = "gf"
-		(b as GameUnit).unit_properties["faction_folder"] = "jackals"
-		(b as GameUnit).unit_properties["special_rules"] = ["Mind Control"]
-	_seed_first_die(3)   # a fail on the target's Quality 4
-	var before: Vector3 = _main.solo_controller.unit_centre(target)
-	await _main._solo_apply_mind_control(first)
-	var after_first: Vector3 = _main.solo_controller.unit_centre(target)
-	assert_float(before.distance_to(after_first)).override_failure_message("fixture check: the first bearer moves it").is_greater(5.0 * INCH)
-	assert_array(_values("mind_control_moved_round")) \
-		.override_failure_message("the once-per-round stamp never reached the wire (frames: %s)" % str(_frames())) \
-		.is_equal([3])
-	assert_str(_first_unit("mind_control_moved_round")).is_equal(target.unit_id)
-
-	# The second bearer is answered on the other table.
-	var frames := _take_frames()
-	target.unit_properties.erase("mind_control_moved_round")
-	_replay(frames)
-	_seed_first_die(3)
-	await _main._solo_apply_mind_control(second)
-	assert_float(after_first.distance_to(_main.solo_controller.unit_centre(target))) \
-		.override_failure_message("the other table moved the unit by Mind Control a second time in one round:\n%s" % _log_text()) \
-		.is_equal_approx(0.0, 0.001)
-	await E2EBoot.settle(get_tree())
-
-
-# === 5. Vengeance markers ============================================================================
 
 func test_vengeance_markers_ride_the_wire_and_hold_on_the_other_table(timeout := 120000) -> void:
 	var fallen := _unit(2, "Honour Guard", AI_LINE, 3)

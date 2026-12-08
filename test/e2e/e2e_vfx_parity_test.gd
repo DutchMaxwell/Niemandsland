@@ -1,13 +1,16 @@
 extends GdUnitTestSuite
 ## E2E — the special-effects release gate: the same seeded dice give the same hits, wounds, casualties,
 ## battle log and RNG state with the combat effects ON and OFF. A real AI volley (tracers + result pips)
-## and a real damage cast (seal + pips) run on a fresh boot per arm; the cues read the resolution and must
-## never steer it. The first test records the OFF arm, the second replays the ON arm and compares — and it
+## and a real damage cast through the cast door (seal + pips; retargeted from the deleted table resolver,
+## one-core-cast D4/D5) run on a fresh boot per arm; the cues read the resolution and must never steer it. The first test records the OFF arm, the second replays the ON arm and compares — and it
 ## also proves the ON arm really drew (a parity check over an arm that drew nothing would prove nothing).
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
 const SEED := 4711
+const PSYCHIC_BLAST := {"name": "Psychic Blast", "threshold": 1, "range_in": 18,
+	"target": {"side": "enemy", "count": 1, "kind": "unit"},
+	"effect": {"kind": "damage", "hits": 3, "weapon_rules": ["AP(1)"]}}
 
 static var _off_arm := {}
 
@@ -92,9 +95,19 @@ func _arm(effects_on: bool) -> Dictionary:
 	seed(SEED)
 	_main.seed_tray_rng(SEED)
 	await _door_volley(shooters)
-	await _main._solo_resolve_one_cast({"caster": shooters, "caster_unit": shooters, "name": "Spark",
-		"spell": {"range_in": 18, "effect": {"kind": "damage", "hits": 3, "ap": 1}}, "targets": [target],
-		"boost": 0, "interference": 1, "base_target": 2, "threshold": 1})
+	var caster := _unit(1, "Seer", 1, 0.0)   # a fresh caster: the volley spent the shooters' activation
+	caster.unit_properties["special_rules"] = ["Caster(1)"]
+	caster.unit_properties["game_system"] = "gf"
+	caster.unit_properties["faction_folder"] = "alien_hives"
+	caster.casts_current = 1
+	var h := CoreActivation.capture(_main)
+	_main._solo_core_ai_h = h
+	var cast := {"caster": caster, "caster_unit": caster, "name": "Psychic Blast", "spell": PSYCHIC_BLAST,
+		"targets": [target], "boost": 0, "interference": 0, "base_target": 4, "threshold": 1}
+	assert_bool(await CoreActivation.run_casts(_main, caster, {"casts": [cast]})).override_failure_message(
+		"the cast door did not resolve the cast").is_true()
+	_main.solo_controller._core_node_ready().release(h)
+	_main._solo_core_ai_h = 0
 	await get_tree().create_timer(ShotShow.CHAOS_S + 0.2).timeout   # every round leaves inside the chaos window
 	_main.shot_show.sound_cue.disconnect(count_round)
 	var log := ""

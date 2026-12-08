@@ -78,14 +78,14 @@ fn a_start_asks_the_pool_and_restores() {
     };
     assert_eq!((index, faces, kind, count, target, owner_key.as_str()), (0, 5, "reanimation", 5, 5, "a"));
     assert!(lines.is_empty(), "{lines:?}");
-    let ActStep::Done { state, lines, landings, unported } = ask(&st, &statics, &[Input::Begin, Input::Start, pool_faces()]) else {
+    let ActStep::Done { state, lines, landings, unported, revived: ids } = ask(&st, &statics, &[Input::Begin, Input::Start, pool_faces()]) else {
         panic!("done on the pool's faces")
     };
     assert_eq!(texts(&lines), ["Reanimation: Rean rolls 5 dice (5) — 3 success(es)", "Reanimation: 1 model restored (1 wound(s) back)",
         "Reanimation: 1 model restored (1 wound(s) back)"]);
     assert!(landings.is_empty() && unported.is_empty());
     assert_eq!((state.alive[0], state.wounds[0].clone()), (5, vec![1, 1, 2, 2, 2]));
-    let (revived, healed) = restored_of(&st, &state);
+    let (revived, healed) = restored_of(&st, &state, &ids);
     assert_eq!(healed, vec![Healed { key: "a".into(), slot: 1, wounds_left: 2 }]);
     let got: Vec<(&str, i64, [f64; 3])> = revived.iter().map(|r| (r.key.as_str(), r.wounds, r.at)).collect();
     assert_eq!(got, [("a", 1, state.positions[0][1]), ("a", 1, state.positions[0][0])], "the first revive sits at slot 1 after the second");
@@ -161,12 +161,12 @@ fn a_start_with_nothing_to_restore_is_quiet() {
     let (st, statics) = carrier(3, 2, &[2, 2, 2]);
     let ActStep::Done { state, lines, .. } = ask(&st, &statics, &[Input::Begin, Input::Start]) else { panic!("no die at full strength") };
     assert!(lines.is_empty(), "{lines:?}");
-    assert_eq!(restored_of(&st, &state), (vec![], vec![]));
+    assert_eq!(restored_of(&st, &state, &[]), (vec![], vec![]));
     let (st, mut statics) = carrier(5, 2, &[2, 1, 2]);
     statics[0].reanimation = None;
     let ActStep::Done { state, lines, .. } = ask(&st, &statics, &[Input::Begin, Input::Start]) else { panic!("no die without the rule") };
     assert!(lines.is_empty(), "{lines:?}");
-    assert_eq!(restored_of(&st, &state), (vec![], vec![]));
+    assert_eq!(restored_of(&st, &state, &[]), (vec![], vec![]));
 }
 
 /// The table's Shaken line (`_solo_try_reanimation`), said by the start branch: a Shaken carrier rolls nothing and says why, wounded or
@@ -179,7 +179,7 @@ fn a_shaken_start_says_why_it_stays_idle() {
         let ActStep::Done { state, lines, .. } = ask(&st, &statics, &[Input::Begin, Input::Start]) else { panic!("{wounds:?}: no die when Shaken") };
         let got: Vec<(&str, Category, &str)> = lines.iter().map(|l| (l.rule, l.category, l.text.as_str())).collect();
         assert_eq!(got, [("reanimation", Category::General, LINE_SHAKEN)], "{wounds:?}");
-        assert_eq!(restored_of(&st, &state), (vec![], vec![]));
+        assert_eq!(restored_of(&st, &state, &[]), (vec![], vec![]));
     }
 }
 
@@ -232,8 +232,8 @@ fn revive_spots_are_the_automatic_landing_spots() {
     let (st, statics) = carrier(5, 2, &[2, 2, 2]);
     let seams = Seams { rules_epoch: EPOCH, ..Seams::default() };
     let spots = crate::sim::revive_spots(&statics, &st, 0, seams, None);
-    let ActStep::Done { state, .. } = ask(&st, &statics, &[Input::Begin, Input::Start, Input::Faces(vec![6, 6, 6, 6])]) else { panic!("done") };
-    let landed: Vec<(String, [f64; 3])> = restored_of(&st, &state).0.iter().enumerate().map(|(k, r)| (format!("dead:a:{k}"), r.at)).collect();
+    let ActStep::Done { state, revived: ids, .. } = ask(&st, &statics, &[Input::Begin, Input::Start, Input::Faces(vec![6, 6, 6, 6])]) else { panic!("done") };
+    let landed: Vec<(String, [f64; 3])> = restored_of(&st, &state, &ids).0.iter().enumerate().map(|(k, r)| (format!("dead:a:{k}"), r.at)).collect();
     assert_eq!((spots.len(), spots), (2, landed));
     assert_eq!(state.positions[0].len(), 5, "both stood up");
     assert!(crate::sim::revive_spots(&statics, &st, 0, Seams { rules_epoch: 95, ..seams }, None).is_empty(), "no ring rule below 96");
@@ -292,8 +292,8 @@ fn spots_and_landing(st: &State, statics: &[UnitStatic], pool: usize) -> (Spots,
     let ids = spots.iter().map(|s| s.0.clone()).collect();
     let mut by_member: Spots = spots.into_iter().map(|(id, at)| (id.split(':').nth(1).unwrap_or_default().to_string(), at)).collect();
     by_member.sort_by_key(|s| st.roster.index[&s.0]);
-    let ActStep::Done { state, .. } = ask_with(st, statics, seams, &[Input::Begin, Input::Start, Input::Faces(vec![6; pool])]) else { panic!("done") };
-    (by_member, restored_of(st, &state).0.into_iter().map(|r| (r.key, r.at)).collect(), ids)
+    let ActStep::Done { state, revived: named, .. } = ask_with(st, statics, seams, &[Input::Begin, Input::Start, Input::Faces(vec![6; pool])]) else { panic!("done") };
+    (by_member, restored_of(st, &state, &named).0.into_iter().map(|r| (r.key, r.at)).collect(), ids)
 }
 
 /// A joined chain: the landing brings its casualties back cheapest first, then by unit index, and the spots follow that order. A
@@ -557,4 +557,64 @@ fn door_q2_the_reanimation_pool_reads_no_spell_record() {
         other => panic!("{other:?}"),
     };
     assert_eq!(run(&rec_st), run(&st));
+}
+
+/// The `Done` names every casualty it stood up, `(member, ordinal at the start)` in restore order, so a door lands exactly that
+/// model and derives no pick: a named casualty under its own ordinal and the automatic rest under the lowest ordinal nobody named;
+/// the automatic plan cheapest first (a Tough(1) casualty before a Tough(3) one); a named casualty with no legal spot is never named
+/// (its success went to the rest). RED before: `Done` carried no names.
+#[test]
+fn the_done_names_each_revived_casualty() {
+    let named = |step: ActStep| match step {
+        ActStep::Done { revived, .. } => revived,
+        other => panic!("done: {other:?}"),
+    };
+    let (st, statics) = carrier(6, 1, &[1, 1, 1]);
+    assert_eq!(named(start_with(&st, &statics, &[6, 6, 1], None)), [(0, 0), (0, 1)], "automatic: lowest ordinal first");
+    assert_eq!(named(start_with(&st, &statics, &[6, 6, 1], Some("dead:a:1"))), [(0, 1), (0, 0)], "named first, rest lowest unnamed");
+    assert_eq!(named(start_with(&st, &statics, &[6, 6, 1], Some("dead:a:2,dead:a:1"))), [(0, 2), (0, 1)]);
+    let ids = named(start_with(&st, &statics, &[6, 6, 1], Some("dead:a:2")));
+    let ActStep::Done { state, .. } = start_with(&st, &statics, &[6, 6, 1], Some("dead:a:2")) else { panic!("done") };
+    let got: Vec<(String, usize)> = restored_of(&st, &state, &ids).0.into_iter().map(|r| (r.key, r.dead)).collect();
+    assert_eq!(got, [("a".to_string(), 2), ("a".to_string(), 0)], "restored_of names each revive in restore order");
+    let mut mixed = carrier(4, 2, &[3, 1]);
+    let mut rean = mixed.0.profiles.list[0].clone();
+    rean.wounds_max = vec![3, 1, 3, 1];
+    mixed.0.profiles = Rc::new(Profiles { list: vec![rean, mixed.0.profiles.list[1].clone()], index: HashMap::new() });
+    assert_eq!(named(start_with(&mixed.0, &mixed.1, &[6, 1, 1, 1], None)), [(0, 1)], "cheapest first: the Tough(1) casualty");
+    assert_eq!(named(start_with(&mixed.0, &mixed.1, &[6, 6, 6, 1], Some("dead:a:1,dead:a:0,dead:a:0"))), [(0, 1), (0, 0)]);
+    // The lone anchor's ring is full: the named casualty finds no spot and is not named; nothing stands up.
+    let (mut st, statics) = carrier(3, 3, &[1]);
+    let r = 0.016 + crate::sim::DEFAULT_BASE_RADIUS_M;
+    st.positions[2] = [0.002, 0.5 * IN2M + 0.002].iter().flat_map(|g| (0..16).map(move |k| {
+        let (sin, cos) = (std::f64::consts::TAU * f64::from(k) / 16.0).sin_cos();
+        [cos * (r + g), 0.0, sin * (r + g)]
+    })).collect();
+    st.wounds[2] = vec![1; 32];
+    Rc::make_mut(&mut st.radii)[2] = vec![0.001; 32];
+    assert_eq!(named(start_with(&st, &statics, &[6, 6, 1, 1, 1, 1, 1, 1], Some("dead:a:0"))), []);
+}
+
+/// The owner names the host's casualty, whose ring is full, while the joined hero (own 4 mm base) still fits
+/// between the foes. The named success goes to the automatic rest, which stands the HERO up: `done.revived` names the hero's
+/// casualty under its own unit and ordinal, never the blocked host casualty the owner clicked.
+#[test]
+fn a_blocked_named_casualty_leaves_the_other_member_named() {
+    let (mut st, mut statics) = carrier(3, 3, &[3]);
+    join_fallen_hero(&mut st, &mut statics, 1, true, 0.004);
+    let r = 0.016 + crate::sim::DEFAULT_BASE_RADIUS_M;
+    st.positions[2] = [0.002, 0.5 * IN2M + 0.002].iter().flat_map(|g| (0..16).map(move |k| {
+        let (sin, cos) = (std::f64::consts::TAU * f64::from(k) / 16.0).sin_cos();
+        [cos * (r + g), 0.0, sin * (r + g)]
+    })).collect();
+    st.wounds[2] = vec![1; 32];
+    Rc::make_mut(&mut st.radii)[2] = vec![0.001; 32];
+    let seams = Seams { rules_epoch: EPOCH, hero_attach: true, ..Seams::default() };
+    let spots = crate::sim::revive_spots(&statics, &st, 0, seams, None);
+    assert_eq!(spots.iter().map(|s| s.0.as_str()).collect::<Vec<_>>(), ["dead:ah:0"], "fixture: only the hero fits");
+    let t = |o: &str| vec![Input::Begin, Input::Start, Input::Faces(vec![6, 1, 1, 1, 1, 1, 1]), Input::Choice { id: "reanimation:a".into(), option: o.into() }];
+    let ActStep::Done { state, revived, lines, .. } = ask_with(&st, &statics, seams, &t("dead:a:0")) else { panic!("done") };
+    assert_eq!(revived, [(1, 0)], "{:?}", texts(&lines));
+    let got: Vec<(String, usize)> = restored_of(&st, &state, &revived).0.into_iter().map(|r| (r.key, r.dead)).collect();
+    assert_eq!(got, [("ah".to_string(), 0)], "the door is told the hero's casualty");
 }

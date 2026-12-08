@@ -166,7 +166,8 @@ func _wait_resolved(count: int, max_ms: int) -> void:
 func _attack_line_logged(attacker: GameUnit, melee: bool) -> bool:
 	var text := _log_text()
 	if melee:
-		return text.find("%s charges Foe into melee" % attacker.get_name()) != -1
+		return text.find("%s charges Foe into melee" % attacker.get_name()) != -1 \
+			or text.find("%s charges Foe\n" % attacker.get_name()) != -1
 	# The table prints the sight count; a plain human unit's volley goes through the core (one-core release), whose
 	# declaration beat reads "<unit> fires at <target>" instead (by design, plan note 14.11).
 	return (text.find("%s: " % attacker.get_name()) != -1 and text.find("with line of sight + range") != -1) \

@@ -692,10 +692,9 @@ func test_the_growth_kill_marker_travels(timeout := 120000) -> void:
 # one out because it is Shaken. Without them the opponent sees a spell come out smaller than its
 # own arithmetic predicts and has nothing to check it against — the shape of a bug, not of a rule.
 #
-# The cast half reuses the fixture of e2e_shaken_conduit_test.gd (a caster plus a conduit 6" away,
-# driven through the REAL _solo_resolve_one_cast in batch mode) — but on the SHIPPED map rather
-# than an injected one: that suite injects requires_not_shaken: false to pin the opposite branch,
-# and here the real human_inquisition entry already carries requires_not_shaken: true.
+# The cast half drives a REAL human cast through the cast door (a caster plus a conduit 6" away) on
+# the SHIPPED map: the human_inquisition entry carries requires_not_shaken: true, so the Shaken
+# conduit is skipped and the core says so.
 
 
 ## A Shaken human-slot unit carrying one registry-resolved rule. game_system is stated rather than
@@ -735,12 +734,16 @@ func test_the_shaken_lender_line_travels(timeout := 120000) -> void:
 ## same code path a game produces it from — not by calling the logger directly.
 func test_the_shaken_conduit_line_travels(timeout := 120000) -> void:
 	var caster := _register(1, "Hierarch", HUMAN_LINE)
+	caster.unit_properties["game_system"] = "gf"
+	caster.unit_properties["faction_folder"] = "human_inquisition"
+	caster.unit_properties["special_rules"] = ["Caster(1)"]
+	caster.casts_current = 1
 	var conduit := _shaken_rule_unit("Conduit", "Spell Conduit", "Spell Conduit",
 		HUMAN_LINE + Vector3(6.0 * OPRArmyManager.INCHES_TO_METERS, 0.0, 0.0))
-	# A self-targeted, deliberately inert buff: the conduit sweep runs before the die roll, so the
-	# spell's own effect is irrelevant to what is asserted here.
-	await _main._solo_resolve_one_cast({"caster": caster, "caster_unit": caster, "name": "Test Buff",
-		"spell": {"effect": {"kind": "buff"}}, "targets": [caster], "boost": 0, "interference": 0})
+	# A self-targeted buff from the caster's own book: the conduit sweep runs before the die roll, so
+	# the spell's own effect is irrelevant to what is asserted here.
+	assert_bool(CoreActivation.open_session(_main, caster)).override_failure_message("no activation session for the caster").is_true()
+	await _main._run_human_cast(caster, caster, {"name": "Shock Speed", "threshold": 1}, [caster])
 	assert_int(_logged_containing("%s is Shaken — its conduit does not help" % conduit.get_name())) \
 		.override_failure_message("fixture check: the conduit must be skipped for being Shaken:\n%s" % _log_text()) \
 		.is_equal(1)

@@ -113,7 +113,7 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 
 ## 3. The table path goes
 
-- [ ] 3.1 refactor(solo): delete the table Reanimation path in `main.gd` (try, mapped, resolve, aura end, anchors,
+- [x] 3.1 refactor(solo): delete the table Reanimation path in `main.gd` (try, mapped, resolve, aura end, anchors,
   apply, spot and its surface checks, the rules header); Spawn's call moves into `begin_activation`. Tests that drove
   the table resolver are deleted or retargeted to the core start; the private-access baseline, the deletion-blocker rows
   and the census are updated. The start-paid leftovers go too: `CoreSlice._start_paid`, its `start_kind` table and the
@@ -125,7 +125,7 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   roll that input prevents. The census and the private-access baseline drop what they list of these. Pure deletion
   (about -320). Depends on 2.4 and 2.5. Proof: the witness from 1.2 green on the parent commit, the one-core,
   Reanimation, Spawn and online suites green with 0 script errors; table lines left go down.
-- [ ] 3.2 refactor(solo): delete the SoloController Reanimation helpers (members, lacks rule, chain missing, aura
+- [x] 3.2 refactor(solo): delete the SoloController Reanimation helpers (members, lacks rule, chain missing, aura
   carrier, pool, models, plan, candidates, pick step, hero check, aura-granted check, the Reanimation constants; the
   exact-rule check stays) and their unit tests; the Rust tests cover the rule. Pure deletion (about -220). Depends on
   3.1. Proof: as 3.1; table lines left go down.

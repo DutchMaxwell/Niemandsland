@@ -155,18 +155,3 @@ func test_a_human_defender_keeps_its_hit_and_run(timeout := 120000) -> void:
 	await _main._run_human_attack(rifles, raiders, true, true)
 	_refute(_log_from(start), "Hit & Run: Raiders", "the engine moved P2's unit out of the melee")
 	await E2EBoot.settle(get_tree())
-
-
-## (a) item 6: Re-Position Artillery on a human gun names itself; the AI mover never moves it.
-func test_a_human_gun_is_repositioned_by_hand(timeout := 120000) -> void:
-	var captain := _reg(1, "Gun Captain", Vector3.ZERO, ["Hero", "Re-Position Artillery"])
-	captain.unit_properties["faction_folder"] = "battle_brothers"   # a book that fields the rule
-	var gun := _reg(1, "Field Gun", Vector3(4.0 * INCH, 0.0, 0.0), ["Artillery"])
-	_reg(2, "Raiders", Vector3(30.0 * INCH, 0.0, 0.0))
-	_automatic()
-	var before: Vector3 = _main._los_unit_centre(gun)
-	var start: int = _main.battle_log.entries().size()
-	await _main._solo_apply_utility_buffs(captain)
-	var text := _log_from(start)
-	assert_str(text).override_failure_message("the rule did not name itself:\n%s" % text).contains("move it by hand")
-	assert_vector(_main._los_unit_centre(gun)).override_failure_message("the AI mover moved P1's gun:\n%s" % text).is_equal(before)

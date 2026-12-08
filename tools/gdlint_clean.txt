@@ -96,10 +96,8 @@ test/e2e/e2e_dice_recorder_roll_kind_test.gd
 test/e2e/e2e_hero_morale_prompt_test.gd
 test/e2e/e2e_hero_morale_quality_test.gd
 test/e2e/e2e_morale_rule_test.gd
-test/e2e/e2e_precision_debuff_record_test.gd
 test/e2e/e2e_rules_online_level_test.gd
 test/e2e/e2e_takedown_shooting_test.gd
-test/e2e/e2e_teleport_once_test.gd
 test/fire_placement_test.gd
 test/fixtures/boardgen/lighting_stub.gd
 test/fortified_aura_test.gd
@@ -203,11 +201,9 @@ test/v36/dat_11_test.gd
 test/v36/g4_t5_test.gd
 test/v36/mel_09e_test.gd
 test/v36/mel_09efix_test.gd
-test/v36/mor_15_test.gd
 test/v36/mor_16a_test.gd
 test/v36/mor_16c_test.gd
 test/v36/mor_19b_test.gd
-test/v36/mor_19bfix_test.gd
 test/v36/sho_02_test.gd
 test/v36/sho_06e_test.gd
 test/v36/sho_10_test.gd

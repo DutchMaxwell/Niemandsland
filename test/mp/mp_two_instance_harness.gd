@@ -703,13 +703,16 @@ func _run_protect_roll(unit: GameUnit, wounds: int) -> void:
 	_protect_done[unit.unit_id] = left
 
 
-## #1882: host resolves a cast whose interference belongs to the GUEST (a "spell" owner request).
+## #1882: host resolves a cast whose interference belongs to the GUEST (the core's interference choice, asked of
+## the guest's caster through the owner-request seam).
 func _run_remote_interference() -> void:
 	SoloHarness.controller(_main)   # geometry for the caster auras (no AI seat is designated)
-	var caster: GameUnit = _unit(SPELL_UNIT)
-	var target: GameUnit = _unit(SAVE_DEFENDER_UNIT)
-	_interference_spent = await _main._solo_remote_interference(caster, caster, INTERFERENCE_SPELL, 0,
-		target.get_name() if target != null else "", 2)
+	var witch: GameUnit = _unit(GUEST_CASTER_UNIT)
+	if witch == null:
+		_failure = "no guest caster for the interference ask"
+		return
+	_interference_spent = int(await _main._owner_choice(witch, "interference:0:harness:2", ["0", "1", "2"],
+		INTERFERENCE_SPELL))
 
 
 func _interference_card() -> PromptCard:

@@ -497,39 +497,20 @@ def test_gate_file_notices_a_tagged_function_that_is_gone_instead_of_counting_ze
 
 # CC-1: the cast resolvers are a census group of the REAL manifest (the plan's deletion gate counts their callers).
 REPO = Path(__file__).resolve().parents[1]
-CAST_GROUP = ["scripts/main.gd:_solo_resolve_ai_casts", "scripts/main.gd:_solo_resolve_one_cast",
-              "scripts/main.gd:_solo_resolve_spell_damage"]
+RETIRED_CAST_NAMES = ["_solo_resolve_ai_casts", "_solo_resolve_one_cast", "_solo_resolve_spell_damage",
+                     "_solo_prompt_interference", "_solo_remote_interference"]
 
 
-def test_the_real_manifest_lists_the_cast_resolvers_as_group_cast():
+def test_the_cast_groups_are_empty_and_their_resolvers_are_gone():
     manifest = json.loads((REPO / "tools/table_census.json").read_text())
-    assert sorted(manifest["groups"].get("cast", [])) == CAST_GROUP
+    assert manifest["groups"].get("cast", []) == [] and manifest["groups"].get("human_cast", []) == []
+    main = (REPO / "scripts/main.gd").read_text()
+    for name in RETIRED_CAST_NAMES:   # one-core-cast D4/D5 deleted the table's spell resolution
+        assert name not in main, name
     printed = run(REPO).stdout.splitlines()
-    for ident in CAST_GROUP:   # one row per resolver: group, id, lines, prod callers, test callers
-        assert any(ln.startswith(f"cast {ident} ") and len(ln.split()) == 5 for ln in printed), ident
-    assert any(ln.startswith("cast TOTAL ") for ln in printed)
+    assert not any(ln.startswith(("cast scripts/", "human_cast scripts/")) for ln in printed)
     committed_rows = (REPO / "test/one_core/table_census.txt").read_text().splitlines()
-    assert sum(ln.startswith("cast scripts/main.gd:") for ln in committed_rows) == 3   # lines + prod callers only
-
-
-# The player's cast and the table's interference prompts are group human_cast of the REAL manifest; the foe machine's
-# online answer (the spell branch of _rpc_request_roll) is a listed, counted caller of the prompt, not a member.
-HUMAN_CAST_GROUP = ["scripts/main.gd:_run_human_cast", "scripts/main.gd:_solo_prompt_interference",
-                    "scripts/main.gd:_solo_remote_interference"]
-
-
-def test_the_real_manifest_lists_the_human_cast_and_the_remote_interference_entry():
-    manifest = json.loads((REPO / "tools/table_census.json").read_text())
-    assert sorted(manifest["groups"].get("human_cast", [])) == HUMAN_CAST_GROUP
-    prompt = "scripts/main.gd:_solo_prompt_interference"
-    assert "scripts/main.gd:_rpc_request_roll" in manifest["allowed_callers"].get(prompt, [])
-    printed = run(REPO).stdout.splitlines()
-    for ident in HUMAN_CAST_GROUP:
-        assert any(ln.startswith(f"human_cast {ident} ") and len(ln.split()) == 5 for ln in printed), ident
-    row = next(ln.split() for ln in printed if ln.startswith(f"human_cast {prompt} "))
-    assert int(row[3]) >= 5   # the human cast, the AI cast's two prompts (local, own slot online), the remote ask, the foe machine's answer
-    committed_rows = (REPO / "test/one_core/table_census.txt").read_text().splitlines()
-    assert sum(ln.startswith("human_cast scripts/main.gd:") for ln in committed_rows) == 3
+    assert not any(ln.startswith(("cast scripts/", "human_cast scripts/")) for ln in committed_rows)
 
 
 OWNERS = {"groups": ["grp"], "retire": {"door": "step-1/H-1", "rest": "H-2"},
@@ -570,11 +551,11 @@ def test_check_is_red_on_a_call_site_whose_function_has_no_owner_row_and_green_o
 def test_the_real_manifest_owner_rows_equal_the_d50_counts():
     rows = [ln.split() for ln in run(REPO).stdout.splitlines() if ln.startswith("owner ")]
     by = {(r[1], r[2]): int(r[3]) for r in rows}
-    assert by[("hit_save_shared", "TOTAL")] == 40 and by[("dangerous_morale", "TOTAL")] == 6   # 42 less _solo_secret_trap_hits' 2 sites (one-core-effects 1.2); 13 less the 7 dangerous terrain + wound morale sites routed through CoreActivation.run_dangerous / run_wound_morale
+    assert by[("hit_save_shared", "TOTAL")] == 10 and by[("dangerous_morale", "TOTAL")] == 1   # (the melee DROP took the table melee's 19 + 2) 14 + the idle Shaken branch's end morale (gaps3), less the deleted AI and player volleys' 10 + 1 each; less the skirmish drop (step 28a); less _run_ai_melee's _solo_apply_vs_marks (one-core-melee M1); less the deleted beat runners' 6 + 2 (one-core-beats DROP); less _solo_secret_trap_hits' 2 sites (one-core-effects 1.2); less the spells owner's 5 + 1 (one-core-cast D4 deleted _solo_resolve_spell_damage); less the 7 dangerous terrain + wound morale sites routed through CoreActivation.run_dangerous / run_wound_morale
     sites = lambda *owners: sum(n for (_, o), n in by.items() if o in owners)
-    assert (sites("ai_volley"), sites("human_volley"), sites("melee")) == (0, 0, 21)
+    assert (sites("ai_volley"), sites("human_volley"), sites("melee")) == (0, 0, 0)
     assert sites("deathstrike", "self_destruct") == 4
-    assert sum(int(r[3]) for r in rows if r[1] not in ("beats", "activation_start", "move_executor", "move_tree", "move_research") and r[2] != "TOTAL" and not r[4].startswith("P4.D-")) == 21   # 30 less the 7 retired dangerous_morale sites and _solo_secret_trap_hits' 2 sites
+    assert sum(int(r[3]) for r in rows if r[1] not in ("beats", "activation_start", "move_executor", "move_tree", "move_research") and r[2] != "TOTAL" and not r[4].startswith("P4.D-")) == 7   # no door step of its own (the skirmish drop went in step 28a; the beats DROP took 8; one-core-effects 1.2 took 2; one-core-cast D4 took the spells owner's 5 + 1)   # no door step of its own (the skirmish drop went in step 28a; the beats DROP took 8; one-core-effects 1.2 took 2); less the 7 retired dangerous_morale sites
 
 
 def test_by_group_moves_one_groups_sites_to_another_owner_and_leaves_the_other_groups_alone(tmp_path):
@@ -589,22 +570,12 @@ def test_by_group_moves_one_groups_sites_to_another_owner_and_leaves_the_other_g
 
 
 
-ACTIVATION_START_GROUP = sorted(["scripts/main.gd:" + n for n in (
-    "_solo_apply_reanimation", "_solo_base_radius", "_solo_reanimation_anchors", "_solo_reanimation_aura_end",
-    "_solo_reanimation_choice_matters", "_solo_reanimation_mapped", "_solo_reanimation_on_surface",
-    "_solo_reanimation_pick_spots", "_solo_reanimation_spot", "_solo_reanimation_spot_ok", "_solo_resolve_reanimation",
-    "_solo_try_reanimation", "_solo_unit_wounds_max")]
-    + ["scripts/solo/solo_controller.gd:" + n for n in (
-        "_reanimation_is_hero", "reanimation_aura_carrier", "reanimation_candidates", "reanimation_chain_missing",
-        "reanimation_member_lacks_rule", "reanimation_members", "reanimation_models", "reanimation_pick_step",
-        "reanimation_plan", "reanimation_pool", "rule_is_aura_granted")])
 ACTIVATION_START_GLUE = ["scripts/main.gd:" + n for n in (
-    "begin_activation", "_solo_apply_reanimation_entry", "_broadcast_restored_position", "_solo_prompt_reanimation_allocation",
-    "_solo_reanimation_strip_text", "_solo_drop_reanimation_ring", "_solo_try_spawn")] + ["scripts/solo/solo_controller.gd:has_exact_rule"]
-# The Reanimation-only glue is not counted, so its code spans are pinned as ceilings: table logic moved out of a member into
-# the glue would lower the census silently. Red = count the moved logic, or raise the pin in the same diff and say why.
-ACTIVATION_START_GLUE_PINS = {"_solo_apply_reanimation_entry": 52, "_broadcast_restored_position": 11,
-                              "_solo_prompt_reanimation_allocation": 70, "_solo_reanimation_strip_text": 3,
+    "begin_activation", "_broadcast_restored_position", "_solo_prompt_core_reanimation", "_solo_reanimation_strip_text",
+    "_solo_drop_reanimation_ring", "_solo_try_spawn")] + ["scripts/solo/solo_controller.gd:has_exact_rule"]
+# The Reanimation-only glue the core door keeps is not counted, so its code spans are pinned as ceilings: table logic moved
+# back into the glue would grow the table silently. Red = count it, or raise the pin in the same diff and say why.
+ACTIVATION_START_GLUE_PINS = {"_broadcast_restored_position": 11, "_solo_reanimation_strip_text": 3,
                               "_solo_drop_reanimation_ring": 12}
 
 
@@ -615,37 +586,25 @@ def _census_source(rel):
     return mod.Source(REPO / rel, rel)
 
 
-def test_the_real_manifest_counts_the_reanimation_start_with_its_own_owners():
-    """The table's Reanimation roll at the activation start is counted (main.gd roots + SoloController helpers); the glue
-    that lands the core's answer later is not; every prod site has an owner naming the one-core-reanimation task."""
+def test_the_real_manifest_retires_the_reanimation_start():
+    """The table's Reanimation roll at the activation start is deleted (one-core-reanimation 3.1/3.2): the group lists no
+    function, counts 0 lines and has no owners; the glue the core door keeps still exists and stays inside its pins."""
     manifest = json.loads((REPO / "tools/table_census.json").read_text())
-    assert sorted(manifest["groups"]["activation_start"]) == ACTIVATION_START_GROUP
-    assert not set(manifest["groups"]["activation_start"]) & set(ACTIVATION_START_GLUE)
-    for ident in ACTIVATION_START_GLUE:   # a misspelled glue name would make the disjoint check above pass for nothing
+    assert manifest["groups"]["activation_start"] == []
+    assert "activation_start" not in manifest["owners"]["groups"] and "activation_start" not in manifest["owners"]["by_group"]
+    for ident in ACTIVATION_START_GLUE:
         file, _, name = ident.partition(":")
         assert re.search(r"^(?:static\s+)?func\s+%s\(" % name, (REPO / file).read_text(), re.M), ident
     main = _census_source("scripts/main.gd")
     grown = {n: main.code_span(n) for n, pin in ACTIVATION_START_GLUE_PINS.items() if main.code_span(n) > pin}
     assert not grown, f"uncounted Reanimation glue grew past its pin: {grown}"
     printed = run(REPO).stdout.splitlines()
-    rows = [ln.split() for ln in printed if ln.startswith("owner activation_start ")]
-    owners = {r[2]: (int(r[3]), r[4]) for r in rows if r[2] != "TOTAL"}
-    assert owners and all(step.startswith("one-core-reanimation/") for _, step in owners.values())
-    assert "reanim_begin_activation" not in owners   # begin_activation now enters CoreActivation.run_start (0 table doors left)
-    tasks = REPO / "openspec/changes/one-core-reanimation/tasks.md"
-    if tasks.is_file():   # the retire tokens name tasks of that change; checked once the change folder is on main
-        numbers = set(re.findall(r"^- \[[ x]\] (\d+\.\d+) ", tasks.read_text(), re.M))
-        assert {step.split("/")[1] for _, step in owners.values()} <= numbers
-    assert next(int(r[3]) for r in rows if r[2] == "TOTAL") == sum(n for n, _ in owners.values())
-    total = next(ln.split() for ln in printed if ln.startswith("activation_start TOTAL "))
-    assert int(total[2]) > 400 and int(total[3]) > 0
+    assert any(ln.split()[:4] == ["activation_start", "TOTAL", "0", "0"] for ln in printed)
+    assert not [ln for ln in printed if ln.startswith("owner activation_start ")]
     assert run(REPO, "--check").returncode == 0
 
 BEATS_GROUP = sorted("scripts/main.gd:" + n for n in (
-    "_solo_apply_breath_attack", "_solo_apply_crossing_attack", "_solo_apply_mend", "_solo_apply_mind_control",
-    "_solo_apply_piercing_tag", "_solo_apply_precision_tag", "_solo_apply_precision_target", "_solo_apply_reckless_piercing",
-    "_solo_apply_storm_attack", "_solo_apply_strafing", "_solo_apply_surprise_attack", "_solo_apply_teleport",
-    "_solo_apply_utility_buffs", "_solo_human_strafing", "_solo_resolve_spot", "_solo_try_precision_spot", "solo_begin_spot"))
+    "_solo_apply_strafing", "_solo_apply_surprise_attack", "_solo_human_strafing", "_solo_resolve_spot", "solo_begin_spot"))
 
 
 def test_the_real_manifest_counts_the_beats_family_with_its_own_owners():

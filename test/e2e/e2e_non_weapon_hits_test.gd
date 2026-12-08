@@ -94,76 +94,11 @@ func _pierce_mark(on_unit: GameUnit) -> void:
 
 # ------------------------------------------------------------------ (a) conditional AP, one per site
 
-## CONTROL: the rule is live in this fixture — on a real weapon strike a unit-level melee AP rule reaches the save.
-func test_control_unit_melee_ap_reaches_a_real_weapon_strike(timeout := 90000) -> void:
-	var striker := _unit(1, "Hitters", [Vector3.ZERO], "gf", "alien_hives", ["Piercing Fighter"], 24)
-	var foe := _unit(2, "Anvils", [Vector3(0.5 * INCH, 0, -0.5 * INCH), Vector3(0.5 * INCH, 0, 0.5 * INCH)],
-		"gf", "orc_marauders", [], 4)
-	_main.seed_tray_rng(7)
-	await _main._solo_melee_strike_phase(striker, foe, true, ALL)
-	assert_array(_lines(" saves on ")).is_equal(["Anvils saves on 5+ (Def 4+, AP 1)"])
-	assert_str(_log_text()).contains("Piercing Fighter: AP(+1) against Anvils")
-	await E2EBoot.settle(get_tree())
-
-
 func test_trap_hits_get_no_unit_melee_ap_from_the_seized_unit(timeout := 90000) -> void:
 	var victim := _unit(2, "Victim", [Vector3.ZERO, Vector3(0.7 * INCH, 0, 0)], "gf", "alien_hives", ["Piercing Fighter"])
 	_main.seed_tray_rng(7)
 	await _main._solo_secret_trap_hits(victim)
 	assert_array(_lines(" saves on ")).is_equal(["Victim saves on 4+"])
-	assert_str(_log_text()).not_contains("Piercing Fighter: AP(")
-	await E2EBoot.settle(get_tree())
-
-
-func _breath(rules: Array, system: String, faction: String) -> void:
-	var bearer := _unit(2, "Dragon", [Vector3.ZERO], system, faction, ["Breath Attack"] + rules)
-	_unit(1, "Victims", [Vector3(3 * INCH, 0, 0), Vector3(3 * INCH, 0, 0.7 * INCH), Vector3(3 * INCH, 0, -0.7 * INCH)],
-		"gf", "orc_marauders", ["Tough(9)"])
-	for s in range(1, 25):   # the trigger die has to succeed once
-		_main.seed_tray_rng(s)
-		await _main._solo_apply_breath_attack(bearer)
-		if _log_text().contains("breathes on"):
-			return
-
-
-## The shooting-scoped unit rule (Piercing Shooter) of the breathing bearer must not add to the breath's own AP 1.
-func test_breath_gets_no_unit_shooting_ap_from_the_bearer(timeout := 90000) -> void:
-	await _breath(["Piercing Shooter"], "gf", "alien_hives")
-	assert_str(_log_text()).contains("breathes on")
-	assert_array(_lines(" saves on ")).is_equal(["Victims saves on 5+ (Def 4+, AP 1)"])
-	assert_str(_log_text()).not_contains("Piercing Shooter: AP(")
-	await E2EBoot.settle(get_tree())
-
-
-## Slayer (a hold-or-charge AP rule, shooting leg) in a book that carries it together with Breath Attack.
-func test_breath_gets_no_slayer_ap_from_the_bearer(timeout := 90000) -> void:
-	await _breath(["Slayer"], "aof", "kingdom_of_angels")
-	assert_str(_log_text()).contains("breathes on")
-	assert_array(_lines(" saves on ")).is_equal(["Victims saves on 5+ (Def 4+, AP 1)"])
-	assert_str(_log_text()).not_contains("Slayer: AP(")
-	await E2EBoot.settle(get_tree())
-
-
-func test_retaliate_hits_get_no_unit_melee_ap_from_the_retaliating_unit(timeout := 90000) -> void:
-	var striker := _unit(1, "Hitters", [Vector3.ZERO], "gf", "orc_marauders", [], 30)
-	var lasher := _unit(2, "Lashers", [Vector3(0.5 * INCH, 0, -0.5 * INCH), Vector3(0.5 * INCH, 0, 0.5 * INCH)],
-		"gf", "blood_prime_brothers", ["Retaliate(2)", "Piercing Fighter"], 4, 9, 6)
-	_main.seed_tray_rng(7)
-	await _main._solo_melee_strike_phase(striker, lasher, false, ALL)
-	assert_str(_log_text()).contains("Retaliate: Lashers lashes back")
-	assert_array(_lines("Hitters saves on ")).is_equal(["Hitters saves on 4+"])
-	assert_str(_log_text()).not_contains("Piercing Fighter: AP(")
-	await E2EBoot.settle(get_tree())
-
-
-func test_deathstrike_hits_get_no_unit_melee_ap_from_the_dying_unit(timeout := 90000) -> void:
-	var striker := _unit(1, "Hitters", [Vector3.ZERO], "gf", "orc_marauders", [], 30)
-	var dying := _unit(2, "Martyrs", [Vector3(0.5 * INCH, 0, -0.5 * INCH), Vector3(0.5 * INCH, 0, 0.5 * INCH)],
-		"gf", "infected_colonies", ["Deathstrike(2)", "Piercing Fighter"], 4, 1, 6)
-	_main.seed_tray_rng(7)
-	await _main._solo_melee_strike_phase(striker, dying, false, ALL)
-	assert_str(_log_text()).contains("dying models lash out")
-	assert_array(_lines("Hitters saves on ")).is_equal(["Hitters saves on 4+"])
 	assert_str(_log_text()).not_contains("Piercing Fighter: AP(")
 	await E2EBoot.settle(get_tree())
 
@@ -181,26 +116,6 @@ func test_self_destruct_hits_get_no_unit_melee_ap_from_the_detonating_unit(timeo
 
 # --------------------------------------------------------------------- (b) the Bane save re-roll (Impact)
 
-## CONTROL: the same unit-level Bane on a real weapon strike makes the defender re-roll its Defense 6s.
-func test_control_unit_bane_rerolls_the_saves_of_a_real_weapon_strike(timeout := 90000) -> void:
-	var striker := _unit(1, "Hitters", [Vector3.ZERO], "gf", "orc_marauders", ["Bane"], 60)
-	var foe := _tough_foe()
-	_main.seed_tray_rng(7)
-	await _main._solo_melee_strike_phase(striker, foe, true, ALL)
-	assert_str(_log_text()).contains("re-rolls")
-	await E2EBoot.settle(get_tree())
-
-
-func test_impact_hits_give_the_defender_no_bane_reroll_from_the_charger(timeout := 90000) -> void:
-	var charger := _unit(1, "Rammers", [Vector3.ZERO], "gf", "orc_marauders", ["Bane", "Impact(30)"], 2)
-	_main.seed_tray_rng(7)
-	await _main._solo_charge_impact(charger, _tough_foe(), false)
-	assert_str(_log_text()).contains("Impact(30) rolls 30 dice")
-	assert_array(_lines(" saves on ")).is_equal(["Anvils saves on 4+"])
-	assert_str(_log_text()).not_contains("re-rolls")
-	await E2EBoot.settle(get_tree())
-
-
 # ----------------------------------------------------------- (c) the Regeneration bypass (Impact)
 
 ## CONTROL: a unit-level Unstoppable cuts through Regeneration for a real weapon profile, not for a marked hit.
@@ -211,20 +126,6 @@ func test_the_regeneration_bypass_is_read_for_a_weapon_profile_and_skipped_for_a
 	var hit: Dictionary = {"name": "Impact", "ap": 0, "deadly": 0, "rules": [], "_impact_pool": true}
 	assert_bool(_main._solo_ignores_regen(charger, weapon, foe)).is_true()
 	assert_bool(_main._solo_ignores_regen(charger, hit, foe)).is_false()
-	await E2EBoot.settle(get_tree())
-
-
-## The same read through the real Impact path: the wounds Impact causes meet the defender's Regeneration.
-func test_impact_wounds_are_not_regeneration_proof_from_the_chargers_unit_rule(timeout := 90000) -> void:
-	var charger := _unit(1, "Rammers", [Vector3.ZERO], "gf", "orc_marauders", ["Unstoppable", "Impact(30)"], 2)
-	var foe := _unit(2, "Anvils", [Vector3(0.5 * INCH, 0, -0.5 * INCH), Vector3(0.5 * INCH, 0, 0.5 * INCH)],
-		"gf", "orc_marauders", ["Tough(30)", "Regeneration"], 4, 30)
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	_main.seed_tray_rng(7)
-	_main._solo_regen_ignored = 0
-	await _main._solo_charge_impact(charger, foe, false)
-	assert_str(_log_text()).contains("Impact(30) rolls 30 dice")
-	assert_int(_main._solo_regen_ignored).is_greater(0)
 	await E2EBoot.settle(get_tree())
 
 
@@ -248,17 +149,5 @@ func test_self_destruct_hits_get_no_piercing_mark_grant(timeout := 90000) -> voi
 	await _main._solo_self_destruct_post_melee(bomb, enemy)
 	assert_str(_log_text()).contains("detonates after the melee")
 	assert_array(_lines("Enemies saves on ")).is_equal(["Enemies saves on 4+"])
-	assert_str(_log_text()).not_contains("Piercing Mark")
-	await E2EBoot.settle(get_tree())
-
-
-func test_impact_hits_get_no_piercing_mark_grant(timeout := 90000) -> void:
-	var charger := _unit(1, "Rammers", [Vector3.ZERO], "gf", "orc_marauders", ["Impact(30)"], 2)
-	var foe := _tough_foe()
-	_pierce_mark(foe)
-	_main.seed_tray_rng(7)
-	await _main._solo_charge_impact(charger, foe, false)
-	assert_str(_log_text()).contains("Impact(30) rolls 30 dice")
-	assert_array(_lines(" saves on ")).is_equal(["Anvils saves on 4+"])
 	assert_str(_log_text()).not_contains("Piercing Mark")
 	await E2EBoot.settle(get_tree())

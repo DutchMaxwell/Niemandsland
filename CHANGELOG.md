@@ -7,6 +7,9 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
 ## [Unreleased]
 
 ### Changed — rules corrections
+- **Rules epoch 115 is live: a charge lands where the player dropped it.** The rules core takes the player's own charge
+  placement as the landing and refuses one with no model in base contact. Games recorded before epoch 115 replay
+  unchanged (their placement is ignored and the core's own charge move stands).
 - **Rules epoch 114 is live: arriving units keep their checked formation, and four rules reach the rules core.** A unit
   arriving from reserve (Ambush, a reinforcement copy, a Spawn) now stands on the formation its arrival spot was checked
   with, as deployed units do since epoch 113. In Grimdark Future: Firefight and AoF: Skirmish, Ravage Aura (Wormhole and
@@ -188,8 +191,7 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
   with the spell's effect in place. A spell the core cannot resolve is refused before any die, with the reason, and
   nothing is spent. Spell damage now also honours Pierce, Smash, Demolish and Scourge and the target's Armor, Guarded,
   Fortified and growth markers (Shielded never counts against spells). NACHTMAHR's casts the core cannot resolve are held
-  with one line instead of being cast on the table. Setting `NML_ONE_CORE_CAST=0` before starting the game brings the
-  old table casts back for now.
+  with one line instead of being cast on the table. The table's own cast resolution is gone: there is no switch back.
 - **Activations are explicit, and a move is checked by the rules engine.** Against the AI, and in an
   online room set to Automatic, a unit of yours is activated with the card's Activate button before it
   can be dragged, shoot, cast or spend its Speed Feat. Cancel takes the activation back until the

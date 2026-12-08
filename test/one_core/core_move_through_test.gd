@@ -22,6 +22,9 @@ const WANT_ALIVE_RUSH := [14, 14, 16, 15, 13, 13, 12, 14, 16, 14, 14, 16, 16, 14
 const WANT_ALIVE_ADVANCE := [12, 10, 14, 11, 10, 8, 10, 13, 14, 11, 12, 14, 12, 11, 13, 12, 13, 16, 7, 13]
 # Snapshot pin: read from the rules core on main, not derived from the rulebook (docs/adr/0005-snapshot-pins.md).
 const WANT_ALIVE_WIPE := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+# Snapshot pin: read from the rules core before the table's Crossing Attack runner was deleted, where the core matched the
+# table on all 20 seeds (not derived from the rulebook, docs/adr/0005-snapshot-pins.md).
+const WANT_ALIVE_CROSSING := [14, 17, 19, 15, 17, 12, 16, 14, 17, 14, 15, 16, 17, 15, 17, 18, 17, 17, 17, 19]
 const SIDE := {"quality": 4, "defense": 4, "tough": 1, "z_step_in": 1.2, "game_system": "gf",
 	"faction_folder": "robot_legions", "rules": []}
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 10, "rules": []}
@@ -130,7 +133,6 @@ func _run(weapon: Dictionary, unit_rules: Array, kind: int, s: int, core_run: bo
 		report["core_through"] = true
 	else:
 		await _main._solo_apply_strafing(att)
-		await _main._solo_apply_crossing_attack(att)
 	if rifle:
 		await _main._run_ai_shooting(report)
 	elif core_run:
@@ -199,7 +201,7 @@ func test_a_target_the_core_strafe_wiped_out_is_not_shot_at() -> void:
 
 ## Crossing Attack (unit rule, X dice per crossing model, wound on 6, no save).
 func test_a_crossing_attack_rolls_in_the_core() -> void:
-	await _sweep("crossing_attack", RIFLE, ["Crossing Attack(2)"], AiDecision.Action.RUSH)
+	await _sweep("crossing_attack", RIFLE, ["Crossing Attack(2)"], AiDecision.Action.RUSH, 20, false, WANT_ALIVE_CROSSING)
 
 
 ## The shipped slice plus a test group (Aircraft: the one rule a real AI move-through needs; its lane is the straight run).

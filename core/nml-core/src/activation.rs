@@ -130,8 +130,9 @@ pub enum ActStep {
     /// and the table puts the models back. `lines` is the one cancel sentence.
     Cancelled { lines: Vec<LogLine> },
     /// `unported`: the resolver's own `ShootResult.unported` marks (dice.rs `mark`), so a core that
-    /// knows it diverged from the table says so; `[]` on a fully ported volley.
-    Done { state: State, lines: Vec<LogLine>, landings: Vec<Landing>, unported: Vec<&'static str> },
+    /// knows it diverged from the table says so; `[]` on a fully ported volley. `revived`: each casualty Reanimation stood back
+    /// up, `(member unit, casualty ordinal at the start)` in restore order (`ShootResult.revived`, `restored_of`).
+    Done { state: State, lines: Vec<LogLine>, landings: Vec<Landing>, unported: Vec<&'static str>, revived: Vec<(usize, usize)> },
 }
 
 /// The order rules, checked in their numbered order on each input; the error
@@ -683,6 +684,8 @@ const PUSH: &str = "push:";
 const PUSH_TO: &str = "push_to:";
 /// Step 29d-2: the defender's own placement of the pushed unit's other models (`push_replace:<target>`).
 const PUSH_REPLACE: &str = "push_replace:";
+/// Post-melee consolidation or 1" pull-back (`post_melee:<unit>`), answered by the moving unit's owner.
+const POST_MELEE: &str = "post_melee:";
 /// Step 22a (OD-2: a player's own pick is asked of the player): the ids of the Versatile mode choice
 /// (`versatile_mode:<activating unit>`, options `ap` / `hit`) start with this. It rides the strike-back list (a two-way choice).
 const VERSATILE_MODE: &str = "versatile_mode:";
@@ -716,11 +719,11 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
         }
         let rest: Vec<Input> = std::iter::once(Input::Begin).chain(t[2..].iter().cloned()).collect();
         return match step_activation(statics, &moved, unit, terrain, seams, &rest, enforce) {
-            ActStep::Done { state: mut s, lines, landings, unported } => {
+            ActStep::Done { state: mut s, lines, landings, unported, revived } => {
                 for &u in &chain {
                     s.positions[u] = back_to_start(&s.positions[u], &moved.positions[u], &state.positions[u]);
                 }
-                ActStep::Done { state: s, lines, landings, unported }
+                ActStep::Done { state: s, lines, landings, unported, revived }
             }
             ActStep::Refused { index, reason } => ActStep::Refused { index: if index == 0 { 0 } else { index + 1 }, reason },
             other => other,
@@ -783,7 +786,14 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
     let mut free: Vec<(usize, String, Option<String>)> = Vec::new();
     for (i, x) in t.iter().enumerate() {
         let Input::Choice { id, option } = x else { continue };
-        if id.starts_with(TAKEDOWN_MODEL) {
+        if id.starts_with(TAKEDOWN_MODEL) && id.ends_with(":melee") {
+            let slot = option.strip_prefix("slot:").and_then(|s| s.parse::<usize>().ok());
+            if !option.is_empty() && slot.is_none() {
+                return ActStep::Refused { index: i, reason: format!("{option} is not a slot (slot:<n>) for {id}") };
+            }
+            wound.retain(|w| w.1 != *id);
+            wound.push((i, id.clone(), slot.map(|n| vec![n])));
+        } else if id.starts_with(TAKEDOWN_MODEL) {
             takedown = Some((i, id.as_str(), option.as_str()));
         } else if id.starts_with(WOUND_ALLOC) {
             let slots = option.split(',').map(|s| s.strip_prefix("slot:")?.parse::<usize>().ok()).collect::<Option<Vec<_>>>();
@@ -822,7 +832,7 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
             };
             strike_back.retain(|w| w.1 != *id);
             strike_back.push((i, id.clone(), answer));
-        } else if id.starts_with(PUSH_TO) || id.starts_with(PUSH_REPLACE) {
+        } else if id.starts_with(PUSH_TO) || id.starts_with(PUSH_REPLACE) || id.starts_with(POST_MELEE) {
             free.retain(|w| w.1 != *id);
             free.push((i, id.clone(), (!option.is_empty()).then(|| option.clone())));
         } else if id.starts_with(BLAST_SPLIT) {
@@ -850,7 +860,7 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
         } else {
             return ActStep::Refused {
                 index: i,
-                reason: format!("unknown choice kind {id} (expected {TAKEDOWN_MODEL}, {WOUND_ALLOC}, {INTERFERENCE}, {SPOT_MARKERS}, {STRIKE_BACK}, {BLAST_SPLIT}, {PUSH}, {PUSH_TO}, {PUSH_REPLACE} or {VERSATILE_MODE})"),
+                reason: format!("unknown choice kind {id} (expected {TAKEDOWN_MODEL}, {WOUND_ALLOC}, {INTERFERENCE}, {SPOT_MARKERS}, {STRIKE_BACK}, {BLAST_SPLIT}, {PUSH}, {PUSH_TO}, {PUSH_REPLACE}, {POST_MELEE} or {VERSATILE_MODE})"),
             };
         }
     }
@@ -888,6 +898,30 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
         match check_move(statics, state, si, seams, terrain, &drop, enforce) {
             Check::Refused { reason } => return ActStep::Refused { index: pi, reason },
             Check::Ok { lines } => moved = lines,
+        }
+        // From `EPOCH_115_PLACED_CHARGE` the placed CHARGE is the landing (sim.rs), so it must reach base contact; below it
+        // the core makes its own charge move and the placement is not checked for contact (recorded replays unchanged).
+        if kind == CHARGE && rule_on(seams.rules_epoch, crate::acts::EPOCH_115_PLACED_CHARGE) {
+            if let Some(tid) = charge.as_deref().and_then(|k| state.roster.index.get(k).copied()) {
+                let mut trial = state.clone();
+                let host_n = trial.positions[si].len();
+                if seams.hero_attach && p.len() == placed_chain_len(&trial, si) {
+                    let mut at_p = host_n;
+                    for h in trial.attached[si].clone() {
+                        let n = trial.positions[h].len();
+                        trial.positions[h] = p[at_p..at_p + n].to_vec();
+                        at_p += n;
+                    }
+                }
+                trial.positions[si] = p.iter().take(host_n).copied().collect();
+                let target = crate::sim::charge_target_unit(&trial, tid, seams);
+                if crate::sim::engage_gap_in(&trial, si, target, seams) > crate::sim::MELEE_ENGAGE_IN {
+                    return ActStep::Refused {
+                        index: pi,
+                        reason: format!("{name}: move at least one model into base contact to charge."),
+                    };
+                }
+            }
         }
     }
     let action = Action { kind, unit: unit.to_string(), dest: None, shoot, charge, patient: false, split, traced: None, teleport };
@@ -1067,7 +1101,7 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
                     eprintln!("LANDING-GAP {unit}: {gap}");
                 }
             }
-            ActStep::Done { state: end, lines: [moved, lines].concat(), landings, unported: shot.unported }
+            ActStep::Done { state: end, lines: [moved, lines].concat(), landings, unported: shot.unported, revived: shot.revived }
         }
         Step::Done(Err(u), ..) => ActStep::Refused { index: t.len(), reason: format!("{u:?}") },
     }
@@ -1121,20 +1155,21 @@ fn start_alone(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terr
         Step::Refused { reason, .. } => ActStep::Refused { index: t.len(), reason },
         // A bad answer is refused at its input; an ask the spend reached is NeedChoice with the lines before it; an answer to a choice
         // never opened (it does not matter: one candidate, or successes for all) is refused; an ask never reached is done automatic.
-        Step::Done((next, _), lines, landings) => match (answer, reached.take()) {
+        Step::Done((next, shot), lines, landings) => match (answer, reached.take()) {
             (Some((i, _)), Some(FreeChoice { bad: Some(reason), .. })) => ActStep::Refused { index: i, reason },
             (Some((_, None)), Some(FreeChoice { reached: Some((_, owner)), hints, lines, landings, .. })) =>
                 ActStep::NeedChoice { id, options: hints, owner, lines, landings },
             (Some((i, Some(_))), Some(FreeChoice { reached: None, .. })) =>
                 ActStep::Refused { index: i, reason: format!("no Reanimation choice is open in this activation start (got {id})") },
-            _ => ActStep::Done { state: next, lines, landings, unported: Vec::new() },
+            _ => ActStep::Done { state: next, lines, landings, unported: Vec::new(), revived: shot.revived },
         },
     }
 }
 
-/// One model the activation start stood back up: its unit's key, its wounds and its spot (world metres).
+/// One model the activation start stood back up: its unit's key, which casualty it is (`dead`: the ordinal among the unit's
+/// casualties at the start, as `dead:<key>:<k>` names it), its wounds and its spot (world metres).
 #[derive(Debug, Clone, PartialEq)]
-pub struct Revived { pub key: String, pub wounds: i64, pub at: [f64; 3] }
+pub struct Revived { pub key: String, pub dead: usize, pub wounds: i64, pub at: [f64; 3] }
 
 /// One standing model the activation start healed: its unit's key, its slot (capture order) and its wounds now.
 #[derive(Debug, Clone, PartialEq)]
@@ -1142,13 +1177,16 @@ pub struct Healed { pub key: String, pub slot: usize, pub wounds_left: i64 }
 
 /// What a `Start`'s `Done` restored, per unit in roster order: `tray_reanimation` heals in place, then inserts each revived model
 /// at slot 0, so the first `after - before` slots are the revived (listed in restore order) and the rest are the capture's slots.
-/// The door lands both lists itself; a start answers no delta row.
-pub fn restored_of(before: &State, after: &State) -> (Vec<Revived>, Vec<Healed>) {
+/// `ids` is the `Done`'s `revived` (restore order), which names each revived casualty. The door lands both lists itself; a start
+/// answers no delta row.
+pub fn restored_of(before: &State, after: &State, ids: &[(usize, usize)]) -> (Vec<Revived>, Vec<Healed>) {
     let (mut revived, mut healed) = (Vec::new(), Vec::new());
     for (u, key) in before.roster.keys.iter().enumerate() {
         let back = after.positions[u].len().saturating_sub(before.positions[u].len());
+        let mut named = ids.iter().filter(|i| i.0 == u).map(|i| i.1);
         for k in (0..back).rev() {
-            revived.push(Revived { key: key.clone(), wounds: after.wounds[u].get(k).copied().unwrap_or(0), at: after.positions[u][k] });
+            let dead = named.next().unwrap_or(usize::MAX); // never unnamed: every restore records its casualty
+            revived.push(Revived { key: key.clone(), dead, wounds: after.wounds[u].get(k).copied().unwrap_or(0), at: after.positions[u][k] });
         }
         let now = after.wounds[u].get(back..).unwrap_or(&[]);
         for (slot, (_, &a)) in before.wounds[u].iter().zip(now).enumerate().filter(|(_, (b, a))| a != b) {
@@ -2647,7 +2685,7 @@ mod tests {
     }
 
     /// CC-6a: Cover is for shots: a target in cover saves a spell at its own Defense, and says so before the save line (NML-104, the
-    /// table's `_solo_log_defense_vs_spell`). The same faces as the golden's `bolt_saves` seed 0 (4+: 3 blocks of 6, then morale 6).
+    /// table's old spell-defense line, deleted with one-core-cast D5). The same faces as the golden's `bolt_saves` seed 0 (4+: 3 blocks of 6, then morale 6).
     /// RED: the cover folded in (`defense - 1`) -> the save asks 3+ and blocks 4.
     #[test]
     fn a_target_in_cover_saves_a_spell_at_its_own_defense_and_says_so() {
@@ -3301,7 +3339,8 @@ mod tests {
         assert!(lines.iter().any(|l| l.text == "Shred: 1 Defense roll of 1 \u{2192} +1 wound"), "{lines:?}");
     }
 
-    /// CC-7b: applied-facets lines and conditional AP (`effective_ap`) match `_solo_resolve_spell_damage` (Destructive above/at
+    /// CC-7b: applied-facets lines and conditional AP (`effective_ap`) match the table's old spell-damage resolver, deleted with
+    /// one-core-cast D5 (Destructive above/at
     /// half, Fracture, Shatter, Puncture, Disintegrate, Tear).
     #[test]
     fn spell_applied_facets_line_and_conditional_ap_match_table() {
@@ -5280,6 +5319,10 @@ mod dead_resolution_tests;
 #[cfg(test)]
 #[path = "tests/activation_beats_delta_teleport.rs"]
 mod beats_delta_teleport_tests;
+
+#[cfg(test)]
+#[path = "tests/activation_human_charge.rs"]
+mod human_charge_tests;
 
 #[cfg(test)]
 mod ruin_ledge_tests {

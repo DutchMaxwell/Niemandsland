@@ -1,12 +1,12 @@
 extends GdUnitTestSuite
 ## One-core activation start (Reanimation) witness and door suite.
-## Compares `CoreActivation.run_start` against the frozen 15-case table golden recorded on origin/main
+## Compares `CoreActivation.run_start` against the frozen 17-case table golden recorded on origin/main
 ## (`test/fixtures/one_core/golden_reanimation_table.json`) under D-PAR1, and pins interactive click
 ## allocation (solo + hotseat + online/batch/both-AI gates), Activate lifecycle (refused check_begin,
 ## Cancel lock, Cancel snapshot clear, re-Activate after damage, Surprise + Reanimation human volley,
 ## Auto shoot paid-merge), and online restored-position / AoF:R regiment tray sync.
 ##
-## Record golden on unmodified origin/main: NML_RECORD_REANIM_GOLDEN=1.
+## The golden is frozen: the table path that recorded it is deleted (one-core-reanimation 3.1).
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
@@ -309,7 +309,7 @@ func _snapshot_case(u: GameUnit, hero: GameUnit, tray: RegimentTray, roll_count:
 	}
 
 
-func _run_golden_case(spec: Dictionary, record_table := false) -> Dictionary:
+func _run_golden_case(spec: Dictionary) -> Dictionary:
 	_clear_board()
 	_main.opr_army_manager.current_round = 2
 	var built := _make_reanim_unit(spec)
@@ -322,25 +322,12 @@ func _run_golden_case(spec: Dictionary, record_table := false) -> Dictionary:
 		if str(entry.get("text", "")).contains("rolls ") and str(entry.get("text", "")).begins_with("Reanimation:"):
 			rolls[0] = int(rolls[0]) + 1
 	_main.battle_log.entry_added.connect(count_rolls)
-	if record_table:
-		await _main.call("_solo_try_reanimation", u)
-	else:
-		await _main.begin_activation(u)
+	await _main.begin_activation(u)
 	_main.battle_log.entry_added.disconnect(count_rolls)
 	return _snapshot_case(u, hero, tray, int(rolls[0]))
 
 
 func test_frozen_table_golden_matches_core_start(timeout := 180000) -> void:
-	if OS.get_environment("NML_RECORD_REANIM_GOLDEN") == "1":
-		var out := {}
-		for spec in _golden_specs():
-			out[str(spec["name"])] = await _run_golden_case(spec, true)
-		var f := FileAccess.open(GOLDEN_PATH, FileAccess.WRITE)
-		assert_bool(f != null).is_true()
-		f.store_string(JSON.stringify(out, "  ", true) + "\n")
-		f.close()
-		await E2EBoot.settle(get_tree())
-		return
 	assert_bool(FileAccess.file_exists(GOLDEN_PATH)).override_failure_message("missing frozen golden %s" % GOLDEN_PATH).is_true()
 	var golden: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GOLDEN_PATH))
 	var has_run_start: bool = (CoreActivation as Script).get_script_method_list().any(
@@ -374,9 +361,21 @@ func test_frozen_table_golden_matches_core_start(timeout := 180000) -> void:
 			if wl.begins_with("AI ("):
 				assert_bool(got_lines.has(wl)).override_failure_message("%s missing exact roll tray line %s in %s" % [cname, wl, got_lines]).is_true()
 			elif wl.begins_with("Reanimation: ") and wl.contains(" rolls "):
-				var prefix := wl.replace("(5+)", "(5)").split(" success")[0] + " success"
-				assert_bool(got_lines.any(func(s: String) -> bool: return s.begins_with(prefix))) \
-					.override_failure_message("%s missing pool summary prefix '%s' in %s" % [cname, prefix, got_lines]).is_true()
+				# The table's summary carries pool, target, successes and models back; the core says the same numbers in its own
+				# words: the full pool line, then one restore line per model.
+				var rx := RegEx.create_from_string("^Reanimation: (.+) rolls (\\d+) dice \\((\\d+)\\+\\) — (\\d+) success(?:es)? → (\\d+) model")
+				var mt := rx.search(wl)
+				assert_object(mt).override_failure_message("%s unparsed table pool line %s" % [cname, wl]).is_not_null()
+				var pool_line := "Reanimation: %s rolls %s dice (%s) — %s success(es)" % [
+					mt.get_string(1), mt.get_string(2), mt.get_string(3), mt.get_string(4)]
+				assert_int(got_lines.count(pool_line)).override_failure_message("%s want exactly one pool line '%s' in %s" % [
+					cname, pool_line, got_lines]).is_equal(1)
+				var restores := got_lines.filter(func(s: String) -> bool: return s.begins_with("Reanimation: 1 model restored")).size()
+				assert_int(restores).override_failure_message("%s restore lines: got %d want %s in %s" % [
+					cname, restores, mt.get_string(5), got_lines]).is_equal(int(mt.get_string(5)))
+		var returns := func(ls: Array) -> Array: return ls.filter(func(s: Variant) -> bool: return str(s).ends_with(" returns to the battle"))
+		assert_array(returns.call(got_lines)).override_failure_message("%s 'returns to the battle' lines: got %s want %s" % [
+			cname, returns.call(got_lines), returns.call(want_lines)]).is_equal(returns.call(want_lines))
 		if cname == "shaken_with_damage" or cname == "shaken_at_full_strength":
 			assert_bool(got_lines.any(func(s: String) -> bool: return s.contains("does not reanimate — Shaken"))).is_true()
 		elif cname == "joined_hero_lacks_rule" or cname == "shaken_with_joined_hero_lacking_rule":
@@ -579,7 +578,7 @@ func test_identity_clicks_and_mixed_wounds_refused_fallback(timeout := 120000) -
 	if OS.get_environment("NML_RECORD_REANIM_GOLDEN") == "1":
 		return
 	# 1. Distinct weapons, middle casualty click (neither lowest nor last): click models[2] (Flamer) when models[1..3] are dead;
-	# auto lowest-index would pick Plasma (models[1]), last-dead would pick Rifle (models[3]) — only clicked_revives returns Flamer.
+	# auto lowest-index would pick Plasma (models[1]), last-dead would pick Rifle (models[3]) — only the core's named casualty returns Flamer.
 	_clear_board()
 	_main.solo_ai_slots = {2: true}
 	var b1 := _make_reanim_unit({"player": 1, "unit_name": "Specialists", "models": 4, "dead_indices": [1, 2, 3],
@@ -635,4 +634,25 @@ func test_identity_clicks_and_mixed_wounds_refused_fallback(timeout := 120000) -
 		if str((e as Dictionary)["text"]).contains("falling back to automatic allocation"):
 			saw_fallback = true
 	assert_bool(saw_fallback).override_failure_message("refused click fallback must log notice").is_true()
+	await E2EBoot.settle(get_tree())
+
+
+## The door lands the casualty the core names (`done.revived[].dead`, the ordinal among the unit's casualties at the start) and
+## derives no pick: named 1 of [Plasma, Flamer, Rifle] stands the Flamer up, never the cheapest lowest-index Plasma.
+## RED before: the door ignored `dead` and picked Plasma itself.
+func test_land_reanimation_lands_the_named_casualty(timeout := 60000) -> void:
+	if OS.get_environment("NML_RECORD_REANIM_GOLDEN") == "1":
+		return
+	_clear_board()
+	var u: GameUnit = _make_reanim_unit({"models": 4, "dead_indices": [1, 2, 3],
+		"weapons_per_model": ["Rifle", "Plasma", "Flamer", "Rifle"]})["unit"]
+	var m0 := u.models[0] as ModelInstance
+	var at: Vector3 = m0.node.global_position + Vector3(0.04, 0.0, 0.0)
+	var dead := [u.models[1], u.models[2], u.models[3]]
+	var entry := {"unit": u.unit_id, "dead": 1, "wounds": 1, "at": at}
+	var landed: Dictionary = CoreActivation._land_reanimation(_main, u, [entry], [], {u.unit_id: [m0]}, {u.unit_id: dead})
+	assert_int(int(landed["models"])).override_failure_message("one named casualty, one model back: %s" % landed).is_equal(1)
+	assert_bool((u.models[2] as ModelInstance).is_alive).override_failure_message("the named Flamer (dead 1) must stand up").is_true()
+	assert_bool((u.models[1] as ModelInstance).is_alive).override_failure_message("the unnamed Plasma must stay down").is_false()
+	assert_bool((u.models[3] as ModelInstance).is_alive).override_failure_message("the unnamed Rifle must stay down").is_false()
 	await E2EBoot.settle(get_tree())

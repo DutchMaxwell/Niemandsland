@@ -17,9 +17,6 @@ const PARITY_MELEE := "res://test/parity/parity_table_melee.gd"
 
 ## name / retire = the step that removes the fact / file / header = the top-level `func` line whose body is searched
 ## ("" = the whole file) / needles = every one must be present.
-## The loop the player's boost and the AI's interference both run in `_run_human_cast`: each drawn token is spent.
-const _PAYER_SPENDS := "\n\t\t\t\tvar dd := d as Dictionary\n\t\t\t\tvar payer := dd[\"unit\"] as GameUnit" \
-	+ "\n\t\t\t\tfor i in range(int(dd[\"tokens\"])):\n\t\t\t\t\tpayer.spend_caster_points(1)"
 const BLOCKERS: Array[Dictionary] = [
 	{"name": "kill switch CoreActivation.enabled", "retire": "P4.D-41/-43", "file": ACTIVATION,
 		"header": "static func enabled() -> bool:", "needles": ["NML_ONE_CORE_ACTIVATION"]},
@@ -39,25 +36,6 @@ const BLOCKERS: Array[Dictionary] = [
 	# PLAN H (H-4): the facts the table-remains plan retires.
 	{"name": "hotseat Automatic is ON by default and NML_ONE_CORE_HOTSEAT=0 is the way back", "retire": "P4.D-43c / H-31", "file": ACTIVATION,
 		"header": "static func hotseat_enabled() -> bool:", "needles": ["_hotseat_env = 0 if (raw == \"0\" or raw == \"off\") else 1"]},
-	# The cast series (OpenSpec change one-core-cast): each needle is the BEHAVIOUR its step removes (a call, a default),
-	# never a string that outlives the step, so a row cannot stay green on a leftover.
-	{"name": "the AI cast slot falls back to the table (casts the door does not take)", "retire": "one-core-cast D4", "file": MAIN,
-		"header": "func _solo_ai_casts(", "needles": ["await _solo_resolve_ai_casts(report)"]},
-	{"name": "the AI cast slot falls back to the table (casts the one call refused)", "retire": "one-core-cast D4", "file": MAIN,
-		"header": "func _solo_ai_core_call(", "needles": ["await _solo_resolve_ai_casts(report)"]},
-	# D4 may keep the wrapper and its two calls above; the table resolution inside it is what D4 deletes.
-	{"name": "the AI cast fallback resolves each cast on the table", "retire": "one-core-cast D4", "file": MAIN,
-		"header": "func _solo_resolve_ai_casts(", "needles": ["await _solo_resolve_one_cast(cast)"]},
-	{"name": "the player's cast resolves on the table", "retire": "one-core-cast D5", "file": MAIN,
-		"header": "func _run_human_cast(", "needles": ["await _solo_resolve_one_cast("]},
-	{"name": "the player's cast spends its tokens on the table (caster, boost and interference tokens)",
-		"retire": "one-core-cast D5", "file": MAIN, "header": "func _run_human_cast(",
-		"needles": ["member.spend_caster_points(threshold)", "for d in draws:" + _PAYER_SPENDS,
-			"for d in SoloController._draw_aura_tokens(ai_helpers, interference):" + _PAYER_SPENDS]},
-	{"name": "a player's shot after a table cast is a free roll (Fire!)", "retire": "one-core-cast D5", "file": ACTIVATION,
-		"header": "static func human_shoot(", "needles": ["if refuses_after_cast(main, attacker):\n\t\treturn false"]},
-	{"name": "a player's shot after a table cast is a free roll (split fire)", "retire": "one-core-cast D5", "file": ACTIVATION,
-		"header": "static func human_shoot_split(", "needles": ["if refuses_after_cast(main, attacker):\n\t\treturn false"]},
 ]
 
 
@@ -103,7 +81,7 @@ func test_every_deletion_blocker_still_holds() -> void:
 
 
 func test_the_list_is_not_empty_and_names_a_step_per_row() -> void:
-	assert_int(BLOCKERS.size()).is_greater_equal(7)
+	assert_int(BLOCKERS.size()).is_greater_equal(6)   # the two cast rows went with one-core-cast D4/D5
 	for b in BLOCKERS:
 		assert_bool(_names_a_step(String(b["retire"]))).override_failure_message("%s names no step" % b["name"]).is_true()
 	# the check can fail: a change without its task label, or a label without its number, names no step
@@ -220,6 +198,23 @@ func test_nothing_drives_the_tables_ai_melee() -> void:
 			"parity_table_melee.gd drives the melee resolver")
 
 
+## one-core-reanimation 3.1/3.2: the table's Reanimation at the activation start is gone (the census group `activation_start`
+## is 0): no table roll, allocation or spot picker in main.gd, no SoloController helper, and the start-paid leftovers
+## (`CoreSlice._start_paid`, `CoreActivation._note_start_twice`) went with it; `begin_activation` asks the core's start.
+## RED on main: `func _solo_try_reanimation(` is still in main.gd.
+func test_the_tables_reanimation_start_is_gone() -> void:
+	var main_src := _source(MAIN)
+	for f in ["_solo_try_reanimation", "_solo_resolve_reanimation", "_solo_apply_reanimation", "_solo_reanimation_spot",
+			"_solo_prompt_reanimation_allocation", "_solo_apply_reanimation_entry"]:
+		assert_bool(main_src.contains("func %s(" % f)).override_failure_message("main.gd: %s is back" % f).is_false()
+	for f in ["reanimation_plan", "reanimation_pool", "reanimation_members"]:
+		assert_bool(_source(CONTROLLER).contains("func %s(" % f)).override_failure_message("SoloController.%s is back" % f).is_false()
+	assert_bool(_source(SLICE).contains("_start_paid")).override_failure_message("CoreSlice._start_paid is back").is_false()
+	assert_bool(_source(ACTIVATION).contains("_note_start_twice")).override_failure_message("_note_start_twice is back").is_false()
+	assert_bool(_span(main_src, "func begin_activation(").contains("CoreActivation.run_start(")).override_failure_message(
+		"begin_activation no longer asks the core's start").is_true()
+
+
 ## P4.D-41 retired the row "the core door shows the table's volley outcome sentence": `_present` asks the door's own
 ## `volley_outcome` (the table's sentence, moved verbatim); DN-2 removed the table wrapper.
 ## RED: put `main._solo_volley_outcome(` back into `_present`, or drop either `volley_outcome` call.
@@ -254,6 +249,39 @@ func test_the_ai_body_calls_no_table_beat() -> void:
 	for b in BLOCKERS:
 		assert_str(String(b["name"])).override_failure_message("the retired row is still in BLOCKERS").is_not_equal(
 			"the table's Mend/Breath beats run only as the core's fallback (the else branch of the beats guard)")
+
+
+## one-core-beats DROP: the table's pre-attack beat runners are deleted (the core resolves every beat; an unresolved one is held,
+## OD-B1). Kept on purpose: Surprise Attack (the refused-call / activation-start pay), the player's move-through strike
+## (`_solo_human_strafing` and the human arm of `_solo_apply_strafing`, task 7.1) and the radial Spot pair (task 6.2).
+## RED: any of the deleted runners back in main.gd, or a kept entry gone without its step.
+func test_the_table_beat_runners_are_gone() -> void:
+	var src := _source(MAIN)
+	for name in ["_solo_apply_breath_attack", "_solo_apply_crossing_attack", "_solo_apply_mend", "_solo_apply_mind_control",
+			"_solo_apply_piercing_tag", "_solo_apply_precision_tag", "_solo_apply_precision_target", "_solo_apply_reckless_piercing",
+			"_solo_apply_storm_attack", "_solo_apply_teleport", "_solo_apply_utility_buffs", "_solo_try_precision_spot",
+			"_solo_mend_pick", "_solo_utility_targets", "_solo_log_ebr_refusals"]:
+		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
+	for name in ["_solo_apply_surprise_attack", "_solo_human_strafing", "_solo_apply_strafing", "_solo_resolve_spot", "solo_begin_spot"]:
+		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("%s went without its step" % name).is_true()
+	assert_bool(_source(CONTROLLER).contains("\nfunc forced_straight_move(")).override_failure_message(
+		"forced_straight_move (Mind Control's table move) is back").is_false()
+
+
+## one-core-melee DROP: the table's melee is deleted (the core resolves every charge at every seat; a player's charge the core
+## did not take is held, OD-B1). Kept on purpose: `_solo_retreating_strike` and the charged AI defender's Hit & Run step in
+## `_run_human_attack` (task 4.1: the core has no defender step yet).
+## RED: any of the deleted functions back in main.gd, the table fallback back in the attack door, or the kept step gone.
+func test_the_table_melee_is_gone() -> void:
+	var src := _source(MAIN)
+	for name in ["_run_human_melee", "_solo_melee_strike_phase", "_solo_charge_impact", "_solo_parry_strike",
+			"_solo_consolidate_melee", "_solo_log_melee_result"]:
+		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
+		assert_bool(src.contains("%s(" % name)).override_failure_message("main.gd still calls %s" % name).is_false()
+	assert_bool(src.contains("CoreActivation.hold_human_charge(self, attacker, target)")).override_failure_message(
+		"the attack door no longer holds a charge the core did not take").is_true()
+	assert_bool(src.contains("\nfunc _solo_retreating_strike(")).override_failure_message(
+		"_solo_retreating_strike went without its step (task 4.1)").is_true()
 
 
 ## H-30 (DS-109) retired the row "the human door reads the allow file, not the live slice": `human_path` is `live_path`.
@@ -305,25 +333,25 @@ func test_no_production_caller_reaches_a_table_resolver() -> void:
 			"a player's Strafing bearer hands its strike to the AI resolver")
 
 
-## one-core-cast C1 retired the row "the AI cast door is OFF by default (NML_ONE_CORE_CAST=1 turns it on)": the door and the
-## interference choice start ON, only "0" / "off" turns them off, and the probe no longer refuses an open cast with two human foe slots.
-## RED: put the old `_cast_env = 1 if (raw == "1" or raw == "on") else 0` back, drop `"interference"` from CHOICE_DEFAULT_ON, or
-## restore the two-foe-slot refusal.
-func test_the_ai_cast_door_is_on_by_default() -> void:
-	var src := _source(ACTIVATION)
-	var door := _span(src, "static func cast_door_enabled() -> bool:")
-	assert_str(door).override_failure_message("cast_door_enabled not found").is_not_empty()
-	assert_bool(door.contains("_cast_env = 0 if (raw == \"0\" or raw == \"off\") else 1")).override_failure_message(
-		"the cast door no longer starts ON").is_true()
-	assert_bool(door.contains("_cast_env = 1 if (raw == \"1\" or raw == \"on\") else 0")).override_failure_message(
-		"the cast door starts OFF again").is_false()
+## one-core-cast D4/D5 retired the cast rows: the table's cast resolution is deleted. Neither source names a deleted
+## resolver, the switch or its seam, and no row above may bring one back. RED: put any of these back.
+const RETIRED_CAST_NAMES := ["_solo_resolve_ai_casts", "_solo_resolve_one_cast", "_solo_resolve_spell_damage",
+	"_solo_spell_has_rule", "_solo_prompt_interference", "_solo_remote_interference", "_solo_log_defense_vs_spell",
+	"cast_door_enabled", "_cast_env", "refuses_after_cast", "NML_ONE_CORE_CAST"]
+
+
+func test_the_tables_cast_resolution_is_gone() -> void:
+	for name in RETIRED_CAST_NAMES:
+		for path in [MAIN, ACTIVATION]:
+			assert_bool(_source(path).contains(name)).override_failure_message(
+				"%s is back in %s" % [name, path]).is_false()
 	assert_bool(CoreActivation.CHOICE_DEFAULT_ON.has("interference")).override_failure_message(
 		"the interference choice no longer starts ON").is_true()
-	assert_bool(_span(src, "static func probe_casts(").contains("more than one human foe slot")).override_failure_message(
+	assert_bool(_span(_source(ACTIVATION), "static func probe_casts(").contains("more than one human foe slot")).override_failure_message(
 		"the probe refuses two human foe slots again").is_false()
 	for b in BLOCKERS:
-		assert_str(String(b["name"])).override_failure_message("the retired row is still in BLOCKERS").is_not_equal(
-			"the AI cast door is OFF by default (NML_ONE_CORE_CAST=1 turns it on)")
+		assert_bool(String(b["name"]).to_lower().contains("cast")).override_failure_message(
+			"a cast row is still in BLOCKERS: %s" % b["name"]).is_false()
 
 
 # ---- Rows held by behaviour (the pre-attack beats family, one-core-beats) ----------------------------------------------------
