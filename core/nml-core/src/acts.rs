@@ -941,7 +941,17 @@ pub const EPOCH_116_HERO_IMPACT: u32 = 116;
 ///   (`sim::defender_step`). A transcript whose intent says `no_defender_step` (the charged unit's player drags it)
 ///   gets no step and one line. Below the epoch the charged unit never steps.
 pub const EPOCH_117_DEFENDER_STEP: u32 = 117;
-pub const CURRENT_RULES_EPOCH: u32 = 117;
+/// EPOCH 121 (Reinforcement, the whole copy at its one moment; RULING 08.12.b): `CURRENT_RULES_EPOCH` is bumped to 121
+/// and the recorder mirror (`act_recorder.gd`) stamps 121 in the same change (118-120 are taken by other lanes). Records
+/// stamped 117 or below replay byte-exact. Army books 3.6.1: "At the beginning of the next round after a unit where all
+/// models have this rule is destroyed, after Ambushers have been deployed, you may place a new copy of it fully within 9"
+/// of any table edge, over 9" away from enemy units."
+/// - A copy is due only at the round start its promise names; a whole copy with no legal spot there is LOST (one trace
+///   line), never kept for a later round (`rollout::reinforcement_arrivals`). Below the epoch it kept its date.
+/// - A copy placed in the same beat blocks the next one with its real model bases, not one disc of its whole footprint.
+/// - A carrier whose faction has no rules-map entry lands within 9" (the 3.6 band), not 12" (`unit::reinforcement_of`).
+pub const EPOCH_121_REINFORCEMENT_WHOLE_COPY: u32 = 121;
+pub const CURRENT_RULES_EPOCH: u32 = 121;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
