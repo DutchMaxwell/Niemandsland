@@ -145,12 +145,12 @@ deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_chain 14 1
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_copy_rules 13 1
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_due 14 1
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_due_round 8 2
-deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_edge_m 6 2
+deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_edge_m 6 4
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_enemy_ring_m 8 3
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_offered 6 2
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_refusal 24 2
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_shape 21 1
-deploy_reinforcement TOTAL 387 38
+deploy_reinforcement TOTAL 387 40
 deploy_sequence scripts/deployment_roll_off.gd:_host_roll 7 2
 deploy_sequence scripts/deployment_roll_off.gd:_init 9 13
 deploy_sequence scripts/deployment_roll_off.gd:_rng 3 2
@@ -223,11 +223,9 @@ deploy_sequence scripts/solo/solo_controller.gd:unit_has_scout 13 11
 deploy_sequence scripts/solo/solo_controller.gd:unit_has_vanguard 10 1
 deploy_sequence scripts/solo/solo_controller.gd:vanguard_notes 4 1
 deploy_sequence TOTAL 1312 165
-hit_save_shared scripts/main.gd:_solo_apply_vs_marks 56 0
-hit_save_shared scripts/main.gd:_solo_hits 141 0
 hit_save_shared scripts/main.gd:_solo_land_wounds 18 1
 hit_save_shared scripts/main.gd:_solo_save_batch 237 1
-hit_save_shared TOTAL 452 2
+hit_save_shared TOTAL 255 2
 human_cast TOTAL 0 0
 human_shoot TOTAL 0 0
 marker_setup scripts/main.gd:_solo_defender_places_markers 31 1
@@ -448,4 +446,4 @@ adapter deployment scripts/solo/solo_controller.gd:point_in_deploy_zone 5 return
 adapter deployment scripts/solo/solo_controller.gd:reinforcement_zone_text 7 builds a log or prompt text from values other functions decided
 adapter deployment scripts/terrain_overlay.gd:set_style_zones 7 draws zones or tray bands
 adapter deployment scripts/terrain_overlay.gd:style_zones 4 draws zones or tray bands
-TABLE LINES LEFT: 7907
+TABLE LINES LEFT: 7710
