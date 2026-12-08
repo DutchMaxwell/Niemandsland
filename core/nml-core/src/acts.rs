@@ -946,7 +946,15 @@ pub const EPOCH_116_HERO_IMPACT: u32 = 116;
 ///   (`sim::defender_step`). A transcript whose intent says `no_defender_step` (the charged unit's player drags it)
 ///   gets no step and one line. Below the epoch the charged unit never steps.
 pub const EPOCH_117_DEFENDER_STEP: u32 = 117;
-pub const CURRENT_RULES_EPOCH: u32 = 117;
+/// EPOCH 122 (Re-Deployment by the book; 118-121 are taken by other lanes): `CURRENT_RULES_EPOCH` is bumped to 122 and
+/// the recorder mirror (`act_recorder.gd`) stamps 122 in the same change. Records stamped 117 or below replay byte-exact.
+/// - Re-Deployment (3.6.1 army books, the Commander upgrade): "After all other units are deployed (excluding units that
+///   were set aside), you may remove up to two friendly units from the table and deploy them again. Players alternate in
+///   placing Re-Deployment units, starting with the player that activates next." `deployment::redeployment_pass_from`
+///   lets a side holding the rule re-place ANY of its units on the table (not only the carriers), up to its cap, both
+///   sides, alternating from the side that activates next. Below the epoch only the carriers re-place, side 1 first.
+pub const EPOCH_122_REDEPLOY_BOOK: u32 = 122;
+pub const CURRENT_RULES_EPOCH: u32 = 122;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2345,7 +2353,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 117, "the live epoch is EPOCH_117_DEFENDER_STEP");
+        assert_eq!(CURRENT_RULES_EPOCH, 122, "the live epoch is EPOCH_122_REDEPLOY_BOOK");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2355,11 +2363,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":117}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":122}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 117"
+            "a fresh play_game() now stamps the bumped epoch, 122"
         );
     }
 
