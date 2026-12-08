@@ -24,8 +24,10 @@ The manifest's `ai_layer` section maps an id (same form as in a group) to a reas
 CHOOSES for the AI (a spell, a target, a spot), rolls no dice and decides no rule outcome. Such an id leaves its group,
 so the group rows and TABLE LINES LEFT hold counted lines only; the report lists it as `ai_layer <id> <lines> <reason>`
 under `AI LAYER LINES: N`, just above the counter. Hard failures (ai_layer()): an id that is also counted in a group
-(or overlaps a counted id of the same file), an empty reason, a dice or random token in its source (DICE_TOKENS), an id
-that is gone, and a caller in a counted rule function of RULE_FILES.
+(or overlaps a counted id of the same file), an empty reason, a dice or random token in its source or in any function of
+scripts/ it reaches by calls (DICE_TOKENS; CallGraph: by name, transitive, the message names the chain; NOT followed
+are a Callable that arrives as a value, a name built at run time, calls into the engine, and a method several scripts
+define when it is called on a value whose class the calling file never names), an id that is gone, and a caller in a counted rule function of RULE_FILES.
 
   python3 tools/table_census.py            print the report
   python3 tools/table_census.py --write    rewrite the committed report (lines and prod callers only)
@@ -57,14 +59,24 @@ FUNC = re.compile(r"^(?:static\s+)?func\s+(\w+)")
 TOP = re.compile(r"^(?:static\b|func\b|class\b|const\b|var\b|signal\b|enum\b|extends\b|@)")
 CALLISH = re.compile(r"\b(?:call|call_deferred|callv|Callable|bind)\b")
 CLASS = re.compile(r"^class_name\s+(\w+)")
-# The dice and random entry points of scripts/: none may appear in the source of an ai_layer id (comments do not count).
-# Table dice: the AI controller's traced draw, the tray roll and its owner/free-roll doors, the core roll, the quick
-# roll and every `roll_...(` call; engine randomness: randi/randf/randfn/randomize (+ _range), any rng object,
-# RandomNumberGenerator, shuffle() and pick_random().
+# The dice and random entry points of scripts/: none may appear in the source of an ai_layer id, nor in any function it
+# reaches by calls (comments do not count). Table dice: the AI controller's traced draw, the tray roll and its
+# owner/free-roll doors, the Parry and ignore-group rolls, the core roll, the quick roll, `.roll(` / `.reroll(` on the
+# dice roller and every `roll_...(` call; engine randomness: randi/randf/randfn/randomize (+ _range), a `..._rng`
+# object, RandomNumberGenerator, shuffle() and pick_random(). A bare `rng` counts too (BARE_RNG), unless the function
+# declares it as a plain local that is no generator (NOT_AN_RNG: `var rng := int(...)`, a range in inches).
 DICE_TOKENS = (r"\b_draw_traced\b", r"\b_solo_tray_roll\b", r"\b_owner_roll\w*", r"\b_solo_human_free_roll\b",
-               r"\bcore_roll\b", r"\bquick_roll\b", r"\broll_\w+\(", r"\brand(?:i|f|fn|omize)(?:_range)?\b",
-               r"\b\w*rng\b", r"\bRandomNumberGenerator\b", r"\bshuffle\(", r"\bpick_random\(")
+               r"\b_solo_parry_roll\b", r"\b_solo_roll_ignore_group\b", r"\bcore_roll\b", r"\bquick_roll\b",
+               r"\.(?:roll|reroll)\(", r"\broll_\w+\(", r"\brand(?:i|f|fn|omize)(?:_range)?\b", r"\b\w*_rng\b",
+               r"\bRandomNumberGenerator\b", r"\bshuffle\(", r"\bpick_random\(")
 DICE = re.compile("|".join(DICE_TOKENS))
+BARE_RNG = re.compile(r"\brng\b")
+NOT_AN_RNG = re.compile(r"\bvar\s+rng\b[^=]*=(?!.*(?:rng|RandomNumberGenerator))")
+ANY_FUNC = re.compile(r"^(\s*)(?:static\s+)?func\s+(\w+)")
+CALL = re.compile(r"(?:\b([A-Za-z_]\w*)\s*\.\s*)?\b([A-Za-z_]\w*)\s*\(")
+PRELOAD = re.compile(r"^\s*(?:const|var)\s+(\w+)\s*(?::\s*\w+\s*)?:?=\s*preload\(\s*[\"']res://([^\"']+)[\"']")
+INNER = re.compile(r"^\s*class\s+(\w+)")
+WORD = re.compile(r"[A-Za-z_]\w*")
 # Rule code for the ai_layer caller guard: a counted function of these files resolves rules on the table, so a
 # function it calls is not a mere AI choice. (The AI's own decision code in scripts/solo/ may call its choosers.)
 RULE_FILES = ("scripts/main.gd",)
@@ -194,12 +206,13 @@ def ai_layer(root, manifest, sources):
     the census span rule. The model: an AI-layer id is NOT a member of any group, so a group's rows and TOTAL stay the
     sum of counted lines and nothing is subtracted behind the reader's back. Problems (each red for --check/--write):
     (a) the id is also counted (in a group, or it overlaps a counted or another ai_layer id of the same file: it would
-    be listed twice and never leave the counter); (b) no reason; (c) a DICE token in its source; (d) the id is not in
+    be listed twice and never leave the counter); (b) no reason; (c) a dice token (dice_tokens) in its source or in any
+    function it reaches by calls (CallGraph: name-based and transitive, the message names the chain); (d) the id is not in
     the source; (e) a caller in a counted function of RULE_FILES (a function id: a `name(`/Callable site like the group
     callers; a whole file: its class name or path inside such a function)."""
     spec = manifest.get("ai_layer", {})
     counted = {i: g for g, ids in manifest["groups"].items() for i in ids}
-    rows, bad, live = [], [], []
+    rows, bad, live, graph = [], [], [], CallGraph(sources) if spec else None
     for ident, reason in sorted(spec.items()):
         file, _, name = ident.partition(":")
         src = sources.get(file)
@@ -215,8 +228,13 @@ def ai_layer(root, manifest, sources):
                 for o in sorted(spec) if o != ident and _overlap(ident, o)]
         start = next(i for i, n in src.funcs if n == name) if name else 0
         lines = src.span(name) if name else len(src.lines)
-        if dice := sorted({m.group(0) for code in src.code[start:start + lines] for m in DICE.finditer(code)}):
+        if dice := dice_tokens(src.code[start:start + lines]):
             bad.append(f"ai_layer {ident} holds a dice or random token ({', '.join(dice)}): dice are rules, not an AI choice")
+        elif file in graph.by_file and (hit := graph.dice_chain(
+                [n for nodes in graph.by_file[file].values() for n in nodes if not name or (n[1] == name and n[2] == start)])):
+            chain = " -> ".join([ident] + [f"{rel}:{fn}" for rel, fn, _, _ in hit[0][1 if name else 0:]])
+            bad.append(f"ai_layer {ident} reaches a dice or random token by calls: {chain} -> {', '.join(hit[1])} "
+                       "(dice are rules, not an AI choice)")
         rows.append((ident, lines, " ".join(str(reason).split()) if isinstance(reason, str) else ""))
     rule = {i: g for i, g in counted.items() if i.partition(":")[0] in RULE_FILES and ":" in i}
     sites = []
@@ -232,6 +250,105 @@ def ai_layer(root, manifest, sources):
             if start is not None and pat.search("\n".join(src.code[start:start + src.span(name)])):
                 bad.append(f"ai_layer {ident} is used by rule code {caller} (group {g}): it decides a rule outcome there")
     return rows, bad
+
+
+def dice_tokens(lines):
+    """The dice and random tokens in a function's code lines (DICE, plus a bare `rng` that is not a plain local)."""
+    found = {m.group(0).lstrip(".") for code in lines for m in DICE.finditer(code)}
+    if any(BARE_RNG.search(code) for code in lines) and not any(NOT_AN_RNG.search(code) for code in lines):
+        found.add("rng")
+    return sorted(found)
+
+
+class CallGraph:
+    """The functions of scripts/ and who calls whom, by name (no types are known): the input of the transitive dice
+    guard. A function = any `func`, also one of an inner class; its body runs to the next top-level declaration
+    (column 0) or to the next line indented no deeper (inner class). A call inside a body resolves to:
+    - `ClassName.f(` / `Alias.f(` (a class_name, a preloaded script, an inner class): that file's `f`; a capitalised
+      receiver that is none of these is an engine class and is not followed;
+    - a bare `f(` or `self.f(`: this file's `f`, else every `f` of scripts/ (an inherited one);
+    - `anything.f(`: the one `f` of scripts/ when a single file defines it; when several do, the `f` of this file and
+      of every class this file names (the receiver's type has to come from somewhere);
+    - a bare mention of a function of this file without `(` (a Callable, a signal connection): that function;
+    - a quoted "f" on a call/Callable line: every `f` of scripts/.
+    Wide on purpose: a false red is a manifest question, a false green hides a die. NOT followed (the guard's limit):
+    a Callable that arrives as a value (a parameter, a stored lambda), a name built at run time, calls into the engine,
+    and a method several scripts define when it is called on a value whose class the calling file never names."""
+
+    def __init__(self, sources):
+        self.src = {rel: s for rel, s in sources.items() if rel.startswith("scripts/")}
+        self.by_name, self.by_file, self.klass, self.alias, self._callees, self._named = {}, {}, {}, {}, {}, {}
+        for rel, s in self.src.items():
+            for ln in s.lines:
+                if m := CLASS.match(ln):
+                    self.klass[m.group(1)] = rel
+                elif m := PRELOAD.match(ln):
+                    self.alias[(rel, m.group(1))] = m.group(2)
+                elif m := INNER.match(ln):
+                    self.alias[(rel, m.group(1))] = rel
+            for i, ln in enumerate(s.lines):
+                if not (m := ANY_FUNC.match(ln)):
+                    continue
+                if m.group(1):
+                    end = next((k for k in range(i + 1, len(s.lines)) if s.code[k].strip() and
+                                len(s.code[k]) - len(s.code[k].lstrip()) <= len(m.group(1))), len(s.lines))
+                else:
+                    end = i + s.span(m.group(2)) if next(k for k, n in s.funcs if n == m.group(2)) == i else \
+                        next((k for k in range(i + 1, len(s.lines)) if TOP.match(s.lines[k])), len(s.lines))
+                node = (rel, m.group(2), i, end)
+                self.by_name.setdefault(m.group(2), []).append(node)
+                self.by_file.setdefault(rel, {}).setdefault(m.group(2), []).append(node)
+
+    def names(self, rel):
+        """The files whose class `rel` names (its own, a class_name it mentions, a script it preloads)."""
+        if rel not in self._named:
+            words = set(WORD.findall(self.src[rel].text))
+            self._named[rel] = {rel} | {f for k, f in self.klass.items() if k in words} | \
+                {f for (r, _), f in self.alias.items() if r == rel}
+        return self._named[rel]
+
+    def code(self, node):
+        return self.src[node[0]].code[node[2]:node[3]]
+
+    def callees(self, node):
+        if node not in self._callees:
+            mine, out = self.by_file[node[0]], []
+            for code in self.code(node)[1:]:
+                for m in CALL.finditer(code):
+                    qual, name = m.group(1) or "", m.group(2)
+                    if name not in self.by_name:
+                        continue
+                    dotted = not qual and code[:m.start()].rstrip().endswith(".")
+                    home = self.alias.get((node[0], qual)) or self.klass.get(qual)
+                    if home and name in self.by_file.get(home, {}):
+                        out += self.by_file[home][name]
+                    elif qual[:1].isupper() and not home:
+                        continue                      # an engine class (FileAccess.open, Vector2.from_angle)
+                    elif not dotted and qual in ("", "self"):
+                        out += mine.get(name) or self.by_name[name]
+                    elif len({n[0] for n in self.by_name[name]}) == 1:
+                        out += self.by_name[name]
+                    else:
+                        out += [n for n in self.by_name[name] if n[0] in self.names(node[0])]
+                out += [n for w in WORD.findall(code) if w in mine for n in mine[w]]
+                if CALLISH.search(code):
+                    out += [n for q in re.findall(r"[\"'](\w+)[\"']", code) for n in self.by_name.get(q, [])]
+            self._callees[node] = list(dict.fromkeys(n for n in out if n != node))
+        return self._callees[node]
+
+    def dice_chain(self, roots):
+        """Breadth first from `roots` (nodes): the shortest call chain to a function that holds a dice token, as
+        ([node, ...], tokens), or None. Every function is visited once, so a call cycle ends."""
+        seen, queue = set(roots), [(r, [r]) for r in roots]
+        while queue:
+            node, path = queue.pop(0)
+            if tokens := dice_tokens(self.code(node)):
+                return path, tokens
+            for nxt in self.callees(node):
+                if nxt not in seen:
+                    seen.add(nxt)
+                    queue.append((nxt, path + [nxt]))
+        return None
 
 
 def planner_tags(root, manifest):
