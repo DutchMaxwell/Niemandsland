@@ -167,28 +167,6 @@ func test_s06_six_steps_complete(timeout := 60000) -> void:
 	await Boot.settle(get_tree())
 
 
-## The ch6 flake: when the strike-back wipes Alpha, the AI survivor (the enemy squad) often has
-## nowhere to consolidate, and `_solo_consolidate_melee` logged NOTHING on that empty-move branch —
-## so `log:consolidate` never fired and S-06 step 4 could never pass. The rule is applied even with
-## an empty move, so it must still log (house rule: every applied rule logs).
-func test_ai_survivor_without_a_move_still_logs_consolidation(timeout := 60000) -> void:
-	var alpha := _find("alpha")
-	var target := _find("target")
-	assert_object(alpha).is_not_null()
-	assert_object(target).is_not_null()
-	for model in alpha.models:
-		(model as ModelInstance).is_alive = false   # simulate the strike-back wiping Alpha
-	assert_bool(alpha.is_destroyed()).is_true()
-
-	var before := _consolidation_lines()
-	await _main._solo_consolidate_melee(alpha, target)   # the AI survivor has no enemy and no objective
-
-	assert_int(_consolidation_lines()) \
-		.override_failure_message("the held-ground AI survivor must still log a consolidation line") \
-		.is_greater(before)
-	await Boot.settle(get_tree())
-
-
 func test_idle_s06_stays_unfinished(timeout := 60000) -> void:
 	await get_tree().create_timer(3.0).timeout
 	var progress := SpielschuleProgress.new(TEST_CFG)

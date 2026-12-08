@@ -50,7 +50,6 @@ test/e2e/e2e_autosave_toast_test.gd
 test/e2e/e2e_fearless_all_models_test.gd
 test/e2e/e2e_hero_morale_quality_test.gd
 test/e2e/e2e_melee_wipe_no_morale_test.gd
-test/e2e/e2e_versatile_strike_back_test.gd
 test/e2e/recording_net.gd
 test/hover_glow_test.gd
 test/hud_components_test.gd

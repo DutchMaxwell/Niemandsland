@@ -7,29 +7,23 @@ beats scripts/main.gd:_solo_resolve_spot 17 1
 beats scripts/main.gd:solo_begin_spot 48 1
 beats TOTAL 213 7
 cast TOTAL 0 0
-dangerous_morale scripts/main.gd:_run_ai_dangerous 24 7
+dangerous_morale scripts/main.gd:_run_ai_dangerous 24 5
 dangerous_morale scripts/main.gd:_solo_shooting_morale 43 3
-dangerous_morale TOTAL 67 10
-hit_save_shared scripts/main.gd:_solo_apply_vs_marks 56 1
-hit_save_shared scripts/main.gd:_solo_hazardous_self_wounds 28 1
-hit_save_shared scripts/main.gd:_solo_hits 141 2
-hit_save_shared scripts/main.gd:_solo_land_deadly_wounds 79 2
-hit_save_shared scripts/main.gd:_solo_land_takedown_wounds 35 2
-hit_save_shared scripts/main.gd:_solo_land_wounds 18 10
-hit_save_shared scripts/main.gd:_solo_resolve_saves 122 6
+dangerous_morale TOTAL 67 8
+hit_save_shared scripts/main.gd:_solo_apply_vs_marks 56 0
+hit_save_shared scripts/main.gd:_solo_hazardous_self_wounds 28 0
+hit_save_shared scripts/main.gd:_solo_hits 141 0
+hit_save_shared scripts/main.gd:_solo_land_deadly_wounds 79 0
+hit_save_shared scripts/main.gd:_solo_land_takedown_wounds 35 0
+hit_save_shared scripts/main.gd:_solo_land_wounds 18 4
+hit_save_shared scripts/main.gd:_solo_resolve_saves 122 2
 hit_save_shared scripts/main.gd:_solo_save_batch 237 4
-hit_save_shared scripts/main.gd:_solo_takedown_pick 34 1
-hit_save_shared TOTAL 750 29
+hit_save_shared scripts/main.gd:_solo_takedown_pick 34 0
+hit_save_shared TOTAL 750 10
 human_cast TOTAL 0 0
 human_shoot TOTAL 0 0
-melee_charge scripts/main.gd:_run_human_melee 106 0
-melee_charge scripts/main.gd:_solo_charge_impact 82 2
-melee_charge scripts/main.gd:_solo_consolidate_melee 95 1
-melee_charge scripts/main.gd:_solo_log_melee_result 40 1
-melee_charge scripts/main.gd:_solo_melee_strike_phase 439 3
-melee_charge scripts/main.gd:_solo_parry_strike 28 1
 melee_charge scripts/main.gd:_solo_retreating_strike 35 1
-melee_charge TOTAL 825 9
+melee_charge TOTAL 35 1
 move_executor TOTAL 0 0
 move_files scripts/solo/ai_round_planner.gd 192 1
 move_files scripts/solo/ai_shooting.gd 234 5
@@ -63,17 +57,15 @@ owner beats beats_strafing 2 one-core-beats/strafing
 owner beats TOTAL 7 -
 owner dangerous_morale dangerous_ai_activation 5 H-44
 owner dangerous_morale dangerous_player_auto 1 H-32
-owner dangerous_morale melee 2 P4.D-49/E-32
 owner dangerous_morale other_rule_hits 1 H-38
 owner dangerous_morale transport_spill 1 H-41
-owner dangerous_morale TOTAL 10 -
+owner dangerous_morale TOTAL 8 -
 owner hit_save_shared deathstrike 2 P4.D-49/H-35
-owner hit_save_shared melee 19 P4.D-49/E-32
 owner hit_save_shared melee_exception 1 H-39
 owner hit_save_shared other_rule_hits 2 H-38
 owner hit_save_shared self_destruct 2 P4.D-49/H-35
 owner hit_save_shared table_internal 3 H-46
-owner hit_save_shared TOTAL 29 -
+owner hit_save_shared TOTAL 10 -
 owner move_tree move_tree_decision 12 one-core-move/4.6
 owner move_tree TOTAL 12 -
-TABLE LINES LEFT: 7240
+TABLE LINES LEFT: 6450

@@ -65,67 +65,6 @@ func _plain_foe() -> GameUnit:
 	return foe
 
 
-## The claim: a Thrust weapon that is NOT charging (the strike-back) hits at the plain Quality (4+).
-func test_thrust_weapon_strikes_back_at_plain_quality() -> void:
-	var striker := _melee_armed(1, "Lancers", Vector3.ZERO, ["Thrust"])
-	var foe := _plain_foe()
-	await _main._solo_melee_strike_phase(striker, foe, false, 0)   # 0 = SoloStrike.ALL, charging = false
-	var text := _log_text()
-	assert_str(text) \
-		.override_failure_message("S1-01 — the strike-back rolled with Thrust's +1 to hit (3+) although nothing charged (log: %s)" % text.strip_edges()) \
-		.not_contains("(3+)")
-	assert_str(text) \
-		.override_failure_message("fixture broken: a Q4 strike-back must roll at 4+ (log: %s)" % text.strip_edges()) \
-		.contains("(4+)")
-	assert_str(text) \
-		.override_failure_message("Thrust does nothing off the charge — the log may not claim it (log: %s)" % text.strip_edges()) \
-		.not_contains("Thrust")
-	await E2EBoot.settle(get_tree())
-
-
-## CONTROL + LOG: on the charge the +1 to hit stands (3+) and the rule says so in the battle log.
-func test_thrust_weapon_charging_hits_one_better_and_logs() -> void:
-	var striker := _melee_armed(1, "Lancers", Vector3.ZERO, ["Thrust"])
-	var foe := _plain_foe()
-	await _main._solo_melee_strike_phase(striker, foe, true, 0)   # charging = true
-	var text := _log_text()
-	assert_str(text) \
-		.override_failure_message("the charging Thrust weapon must roll at 3+ (log: %s)" % text.strip_edges()) \
-		.contains("(3+)")
-	assert_str(text) \
-		.override_failure_message("rules-must-log — the charge's Thrust bonus is applied and must be named (log: %s)" % text.strip_edges()) \
-		.contains("Thrust")
-	await E2EBoot.settle(get_tree())
-
-
-## CONTROL: a plain weapon on the charge gets nothing — the fix must not hand out Thrust for free.
-func test_plain_weapon_charging_rolls_plain_quality() -> void:
-	var striker := _melee_armed(1, "Brawlers", Vector3.ZERO, [])
-	var foe := _plain_foe()
-	await _main._solo_melee_strike_phase(striker, foe, true, 0)
-	var text := _log_text()
-	assert_str(text) \
-		.override_failure_message("a weapon without Thrust rolls at the plain Quality on the charge (log: %s)" % text.strip_edges()) \
-		.contains("(4+)")
-	assert_str(text).not_contains("Thrust")
-	await E2EBoot.settle(get_tree())
-
-
-## D21 (EPOCH_68_MODIFIER_SUM): the to-hit modifiers are ONE sum clamped once — Q2 + Thrust (+1) vs
-## Evasive (-1) is 2+, not the 3+ the old per-step 2+ floor produced.
-func test_thrust_charge_against_evasive_is_one_sum() -> void:
-	var striker := _melee_armed(1, "Lancers", Vector3.ZERO, ["Thrust"])
-	striker.unit_properties["quality"] = 2
-	var foe := _plain_foe()
-	foe.unit_properties["special_rules"] = ["Evasive"]
-	await _main._solo_melee_strike_phase(striker, foe, true, 0)
-	var text := _log_text()
-	assert_str(text) \
-		.override_failure_message("Q2 Thrust charge vs Evasive must hit on 2+ (log: %s)" % text.strip_edges()) \
-		.contains("(2+)")
-	await E2EBoot.settle(get_tree())
-
-
 # ===== a Thrust GRANT (unit-level record) must reach the charge like the printed weapon rule =====
 
 ## The shape of an own-store grant record: `grants_rule` names the rule, the optional scope and
@@ -179,32 +118,3 @@ func test_an_already_set_thrust_flag_and_no_grant_leave_the_profile_untouched() 
 	var printed := {"range": 0, "rules": [], "thrust": true}
 	assert_bool(is_same(_main._solo_bridge_granted_flags(striker, printed, null), printed)) \
 		.override_failure_message("flag already set: the very same profile object must come back").is_true()
-
-
-## END TO END: the granted Thrust on a charge rolls at 3+ and says so; on the strike-back, nothing.
-func test_a_granted_thrust_charge_hits_one_better_and_logs() -> void:
-	var striker := _melee_armed(1, "Lancers", Vector3.ZERO, [])
-	_grant_thrust(striker)
-	var foe := _plain_foe()
-	await _main._solo_melee_strike_phase(striker, foe, true, 0)   # charging = true
-	var text := _log_text()
-	assert_str(text) \
-		.override_failure_message("a granted Thrust must roll the charge at 3+ (log: %s)" % text.strip_edges()) \
-		.contains("(3+)")
-	assert_str(text) \
-		.override_failure_message("rules-must-log — the granted Thrust bonus must be named (log: %s)" % text.strip_edges()) \
-		.contains("Thrust: +1 to hit and AP(+1) on the charge")
-	await E2EBoot.settle(get_tree())
-
-
-func test_a_granted_thrust_does_nothing_on_the_strike_back() -> void:
-	var striker := _melee_armed(1, "Lancers", Vector3.ZERO, [])
-	_grant_thrust(striker)
-	var foe := _plain_foe()
-	await _main._solo_melee_strike_phase(striker, foe, false, 0)   # charging = false
-	var text := _log_text()
-	assert_str(text) \
-		.override_failure_message("off the charge a granted Thrust must roll plain Quality (log: %s)" % text.strip_edges()) \
-		.contains("(4+)")
-	assert_str(text).not_contains("Thrust: +1")
-	await E2EBoot.settle(get_tree())

@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
-## UX-08b (0.3.15, rules 3.6): the Game School reads the Dangerous, rout and ruin lines of rules 3.6,
-## and every consolidation combat log line names the marker outside its citation parenthetical.
+## UX-08b (0.3.15, rules 3.6): the Game School reads the Dangerous, rout and ruin lines of rules 3.6. (The consolidation
+## wording check moved to the human charge door suite: the core writes those lines now.)
 
 const Lessons := preload("res://scripts/spielschule_lessons.gd")
 
@@ -26,33 +26,6 @@ func test_dangerous_lesson_step_names_one_test_per_unit() -> void:
 		"the dangerous step does not roll a die per wound: '%s'" % text).is_true()
 	assert_bool(lower.contains("per model")).override_failure_message(
 		"the dangerous step still rolls one die per model: '%s'" % text).is_false()
-
-
-func test_every_consolidation_log_line_names_it_outside_the_citation() -> void:
-	var file := FileAccess.open("res://scripts/main.gd", FileAccess.READ)
-	assert_object(file).override_failure_message(
-		"cannot read res://scripts/main.gd").is_not_null()
-	if file == null:
-		return
-	var cite_paren := RegEx.create_from_string("\\([^()]*%s[^()]*\\)")
-	var checked := 0
-	while not file.eof_reached():
-		var line := file.get_line()
-		var stripped := line.strip_edges()
-		if stripped.begins_with("#"):
-			continue
-		if not line.contains("log_event"):
-			continue
-		if not line.to_lower().contains("consolidat"):
-			continue
-		if not line.contains("OPRApiClient.rules_cite"):
-			continue
-		checked += 1
-		var outside := cite_paren.sub(line, "", true)
-		assert_bool(outside.to_lower().contains("consolidat")).override_failure_message(
-			"this consolidation log line only names it inside the citation: '%s'" % line).is_true()
-	assert_int(checked).override_failure_message(
-		"found no consolidation log line carrying the citation").is_greater(0)
 
 
 func test_ruins_lesson_step_names_unstable_terrain() -> void:

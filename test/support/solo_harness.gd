@@ -79,12 +79,6 @@ static func both_ai_game(main: Node, opener: int = 1) -> void:
 	await main._solo_run_both_ai_game(opener)
 
 
-## The table's consolidation after a melee of `charger` against `defender`
-## (it waits on the board prompt for a player's unit).
-static func consolidate(main: Node, charger: GameUnit, defender: GameUnit) -> void:
-	await main._solo_consolidate_melee(charger, defender)
-
-
 ## Whether `begin_activation` ran for `unit` (it takes the activation's wound snapshot first).
 static func activation_snapshot_taken(main: Node, unit: GameUnit) -> bool:
 	return main._solo_activation_wounds_start.has(main._solo_combat_unit(unit).get_instance_id())
@@ -402,6 +396,18 @@ static func ai_casts_untaken(main: Node, unit: GameUnit, report: Dictionary) -> 
 ## Live spell / beat buff records held by `unit` on the table (`_solo_spell_mods`).
 static func spell_mods_of(main: Node, unit: GameUnit) -> Array:
 	return (main._solo_spell_mods.get(unit.get_instance_id(), []) as Array).duplicate(true)
+
+
+## Holds the AI seat's reply to a player's activation back, or (off) drops what is owed.
+static func hold_ai_reply(main: Node, on := true) -> void:
+	main._solo_ai_busy = on
+	if not on:
+		main._solo_pending_replies = 0
+
+
+## Puts a live spell record on `unit`, as a resolved cast does (`effect` = its effect dict).
+static func record_spell_mod(main: Node, unit: GameUnit, spell: String, effect: Dictionary) -> void:
+	main._solo_record_spell_mod(unit, spell, effect)
 
 
 ## Clears all live spell / beat buff records on the table between isolated probes.

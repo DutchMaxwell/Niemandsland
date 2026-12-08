@@ -185,40 +185,6 @@ func test_a_full_miss_weapon_still_closes_its_phase_card() -> void:
 
 # === Stage 2 — the melee exchange and the cast procedure ride the same stage ===
 
-## Why batch mode: it is the harness lever for the two things a headless melee cannot do —
-## the physics dice tray (batch draws fair faces instantly) and the consolidation board prompt
-## (batch answers it, nobody can click). The stage is forced ON TOP: CombatStage.active() lets
-## force_for_tests win over batch by design, which is exactly what makes this testable.
-## The melee is rigged so its outcome is DETERMINISTIC, not likely: the defender has no melee
-## weapon (it can never deal a wound) and the charger has Fear(1) (+1 on the who-won tally),
-## so the defender always loses the comparison, and 2 attacks can never kill 3 models, so it
-## always survives to test morale.
-func test_human_charge_walks_the_melee_stage_phases(timeout := 240000) -> void:
-	SoloHarness.instant(_main)
-	var charger := _melee_unit(1, "Tank", Vector3.ZERO, 1, "Chainblade", 2)
-	charger.unit_properties["special_rules"] = ["Fear(1)"]
-	var foe := _melee_unit(2, "Foe", Vector3(1.0 * INCH, 0, 0), 3, "", 0)
-	_main.combat_stage.force_for_tests = true
-	GraphicsSettings.combat_stage_hold_s = 0.0
-	await _main._run_human_melee(charger, foe)
-	var titles := _phase_titles()
-	assert_array(titles) \
-		.override_failure_message("the melee must walk the stage (got: %s)" % str(titles)) \
-		.contains(["Charge", "Tank strikes", "Foe strikes back", "Melee result", "Morale"])
-	assert_str(_card_text("Charge")).contains("Tank charges Foe")
-	# The strike-back card exists BECAUSE its boundary sits outside the branch: the defender has
-	# no melee weapon, so the whole wave is the one rule line saying so.
-	assert_str(_card_text("Foe strikes back")).contains("no melee weapons in reach")
-	# Fear(1) against a defender that cannot deal a wound: the verdict is fixed, and the tally
-	# names the Fear-adjusted value.
-	assert_str(_card_text("Melee result")).contains("Foe loses the melee")
-	assert_str(_card_text("Melee result")).contains("Fear: ")
-	assert_str(_text_outside("Melee result")) \
-		.override_failure_message("the melee verdict bled out of its own card") \
-		.not_contains("Melee result:")
-	await E2EBoot.settle(get_tree())   # the activation's trailing bookkeeping, before gdUnit reads
-
-
 ## Inertness counter-check for the melee seam: a selfplay sweep sets batch and never forces the
 ## stage, so nothing is captured and nothing holds (the headless-without-force half is covered
 ## by the volley test above).
@@ -227,7 +193,8 @@ func test_a_batch_melee_never_pays_for_the_stage(timeout := 240000) -> void:
 	var charger := _melee_unit(1, "Tank", Vector3.ZERO, 1, "Chainblade", 2)
 	var foe := _melee_unit(2, "Foe", Vector3(1.0 * INCH, 0, 0), 3, "", 0)
 	GraphicsSettings.combat_stage_hold_s = 2.5   # would stall per phase if the stage were live
-	await _main._run_human_melee(charger, foe)
+	CoreActivation.open_session(_main, charger)   # the Charge button opens the activation
+	await SoloHarness.human_charge(_main, charger, foe, true)
 	assert_array(_main.combat_stage._phases) \
 		.override_failure_message("a batch sweep must never capture or hold") \
 		.is_empty()

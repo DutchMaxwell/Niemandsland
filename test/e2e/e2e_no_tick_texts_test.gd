@@ -109,33 +109,6 @@ func _untick_after_a_ticked_game() -> void:
 
 # --- 2. The morale roll of a human attack ---
 
-## 11 of 20 models stand, Defense 6+: any wound drops the unit to half, 8 wounds cannot wipe it.
-func _assert_morale_by_name(melee: bool) -> void:
-	var attacker := _armed("Rifles", 0 if melee else 24)
-	var foe := _reg(2, "Raiders", 0.6 if melee else 8.0, 20)
-	foe.unit_properties["defense"] = 6
-	for i in range(11, 20):
-		(foe.models[i] as ModelInstance).is_alive = false   # the far end of the line
-	SoloHarness.controller(_main)
-	var start: int = _main.battle_log.entries().size()
-	if melee:
-		await _main._run_human_melee(attacker, foe, true)
-	else:
-		await _door_fire(attacker, foe)
-	var text := _log_from(start)
-	assert_bool(text.contains("Raiders passes morale") or text.contains("Raiders fails morale")) \
-		.override_failure_message("fixture: no morale result:\n%s" % text).is_true()
-	_assert_no_ai(text, "the %s morale roll" % ("melee" if melee else "shooting"))
-
-
-func test_a_volley_morale_roll_names_the_defending_player(timeout := 120000) -> void:
-	await _assert_morale_by_name(false)
-
-
-func test_a_melee_morale_roll_names_the_losing_player(timeout := 120000) -> void:
-	await _assert_morale_by_name(true)
-
-
 # --- 3. The cast step: the opponent decides its own interference ---
 
 func _interference_card() -> PromptCard:
@@ -298,3 +271,31 @@ func test_automatic_table_activation_names_the_player(timeout := 120000) -> void
 func test_a_removed_tick_activation_names_the_player(timeout := 120000) -> void:
 	_untick_after_a_ticked_game()
 	await _assert_activation_by_name("(b) tick removed")
+
+
+## 11 of 20 models stand, Defense 6+: any wound drops the unit to half, 8 wounds cannot wipe it.
+func _assert_morale_by_name(melee: bool) -> void:
+	var attacker := _armed("Rifles", 0 if melee else 24)
+	var foe := _reg(2, "Raiders", 0.6 if melee else 8.0, 20)
+	foe.unit_properties["defense"] = 6
+	for i in range(11, 20):
+		(foe.models[i] as ModelInstance).is_alive = false   # the far end of the line
+	SoloHarness.controller(_main)
+	var start: int = _main.battle_log.entries().size()
+	if melee:
+		CoreActivation.open_session(_main, attacker)   # the Charge button opens the activation
+		await SoloHarness.human_charge(_main, attacker, foe, true)
+	else:
+		await _door_fire(attacker, foe)
+	var text := _log_from(start)
+	assert_bool(text.contains("Raiders passes morale") or text.contains("Raiders fails morale")) \
+		.override_failure_message("fixture: no morale result:\n%s" % text).is_true()
+	_assert_no_ai(text, "the %s morale roll" % ("melee" if melee else "shooting"))
+
+
+func test_a_volley_morale_roll_names_the_defending_player(timeout := 120000) -> void:
+	await _assert_morale_by_name(false)
+
+
+func test_a_melee_morale_roll_names_the_losing_player(timeout := 120000) -> void:
+	await _assert_morale_by_name(true)

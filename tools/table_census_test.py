@@ -551,9 +551,9 @@ def test_check_is_red_on_a_call_site_whose_function_has_no_owner_row_and_green_o
 def test_the_real_manifest_owner_rows_equal_the_d50_counts():
     rows = [ln.split() for ln in run(REPO).stdout.splitlines() if ln.startswith("owner ")]
     by = {(r[1], r[2]): int(r[3]) for r in rows}
-    assert by[("hit_save_shared", "TOTAL")] == 29 and by[("dangerous_morale", "TOTAL")] == 10   # 14 + the idle Shaken branch's end morale (gaps3), less the deleted AI and player volleys' 10 + 1 each; less the skirmish drop (step 28a); less _run_ai_melee's _solo_apply_vs_marks (one-core-melee M1); less the deleted beat runners' 6 + 2 (one-core-beats DROP); less _solo_secret_trap_hits' 2 sites (one-core-effects 1.2); less the spells owner's 5 + 1 (one-core-cast D4 deleted _solo_resolve_spell_damage)
+    assert by[("hit_save_shared", "TOTAL")] == 10 and by[("dangerous_morale", "TOTAL")] == 8   # (the melee DROP took the table melee's 19 + 2) 14 + the idle Shaken branch's end morale (gaps3), less the deleted AI and player volleys' 10 + 1 each; less the skirmish drop (step 28a); less _run_ai_melee's _solo_apply_vs_marks (one-core-melee M1); less the deleted beat runners' 6 + 2 (one-core-beats DROP); less _solo_secret_trap_hits' 2 sites (one-core-effects 1.2); less the spells owner's 5 + 1 (one-core-cast D4 deleted _solo_resolve_spell_damage)
     sites = lambda *owners: sum(n for (_, o), n in by.items() if o in owners)
-    assert (sites("ai_volley"), sites("human_volley"), sites("melee")) == (0, 0, 21)
+    assert (sites("ai_volley"), sites("human_volley"), sites("melee")) == (0, 0, 0)
     assert sites("deathstrike", "self_destruct") == 4
     assert sum(int(r[3]) for r in rows if r[1] not in ("beats", "activation_start", "move_executor", "move_tree", "move_research") and r[2] != "TOTAL" and not r[4].startswith("P4.D-")) == 14   # no door step of its own (the skirmish drop went in step 28a; the beats DROP took 8; one-core-effects 1.2 took 2; one-core-cast D4 took the spells owner's 5 + 1)   # no door step of its own (the skirmish drop went in step 28a; the beats DROP took 8; one-core-effects 1.2 took 2)
 
