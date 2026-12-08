@@ -154,6 +154,11 @@ pub struct Knobs {
     /// byte-identical; absent from every shipped header.
     #[serde(default)]
     pub deadline_after_preselect: bool,
+    /// The search's root menu drops a move whose landing the move door would refuse (`Seams::legal_landing`,
+    /// `mv::legal::move_new_illegal`). The table's header stamps it (`act_recorder.gd`); absent from every corpus
+    /// recorded before it, so those replay their recorded menus row for row.
+    #[serde(default)]
+    pub legal_roots: bool,
     /// W2 S0 — `Seams::melee_reach`: `"all"` is today's behaviour (every alive
     /// model of the unit strikes); `"table"` is the p.9 rule, scaling by the
     /// models within 2" of an enemy model instead. Absent from every corpus
@@ -1680,6 +1685,7 @@ impl Default for Knobs {
             pool_wall_ms: 0,
             deadline_us: 0,
             deadline_after_preselect: false,
+            legal_roots: false,
             melee_reach: MeleeReach::All,
             consolidate: false,
             cond_ap_dice: false,

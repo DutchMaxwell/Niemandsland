@@ -797,6 +797,8 @@ impl Core {
             takedown_pick: None,
             // DS-GMC2: step-path CHARGE only; replay and trainer rollouts stay off.
             charge_direct: false,
+            // The search's root menu sets it itself (`Policy::resolve_root_legal`).
+            legal_landing: false,
         }
     }
 
@@ -891,6 +893,7 @@ impl Core {
         m.insert("rule_vocab_version".into(), self.knobs.rule_vocab_version.into());
         m.insert("pool_wall_ms".into(), self.knobs.pool_wall_ms.into());
         m.insert("deadline_us".into(), self.knobs.deadline_us.into());
+        m.insert("legal_roots".into(), self.knobs.legal_roots.into());
         m.insert("deadline_after_preselect".into(), self.knobs.deadline_after_preselect.into());
         m.insert(
             "melee_reach".into(),

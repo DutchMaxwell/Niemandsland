@@ -82,3 +82,28 @@ fn red_the_old_fold_on_default_moves_the_charge_row() {
     println!("RED fold forced ON: charge row idx {CHARGE_IDX} twin {:.17} vs table {:.17}, |diff| {diff:.3e}", row.1, want.score);
     assert!(diff > EPS, "folding the hero's weapon into a pre-fold corpus changed nothing");
 }
+
+/// `Knobs::legal_roots` on a recorded act: the root menu loses exactly the rows whose landing the move door would refuse
+/// (`Policy::resolve_root_legal` answers `IllegalLanding`), and at least one such row exists here - with the knob off (every
+/// corpus recorded before it) the search still scores it, as the recorded prefilter did (RED: without the filter in
+/// `Search::prefilter` both menus are equal).
+#[test]
+fn the_legal_roots_knob_drops_the_rows_the_move_door_refuses() {
+    let c = load_acts(FIXTURE).unwrap_or_else(|e| panic!("{e}"));
+    let statics = build_act_statics(&c, REPO);
+    let seams = seams_of(&c, !c.knobs.engage_fold);
+    let act = &c.acts[0];
+    let menu = |legal_roots: bool| {
+        let knobs = nml_core::acts::Knobs { legal_roots, ..c.knobs };
+        let search = Search::new(Rollout::new(Policy::new(&statics, &c.terrain, seams), knobs), &act.statics);
+        search.run(&act.state, act.player, &mut Scratch::default(), None).unwrap_or_else(|u| panic!("declined: {u:?}")).cands
+    };
+    let (off, on) = (menu(false), menu(true));
+    let policy = Policy::new(&statics, &c.terrain, seams);
+    let refused = |cand: &nml_core::menu::Candidate| matches!(policy.resolve_root_legal(&act.state, cand), Err(nml_core::sim::Unsupported::IllegalLanding));
+    let n = off.iter().filter(|cand| refused(cand)).count();
+    assert_eq!(off.len(), act.scored.len(), "knob off: the recorded menu");
+    assert!(n > 0, "the recorded menu holds a row the door refuses");
+    assert_eq!(on.len(), off.len() - n, "knob on: exactly those rows are gone");
+    assert!(!on.iter().any(refused), "and none is left");
+}

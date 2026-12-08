@@ -125,6 +125,8 @@ pub enum Unsupported {
     /// `plan_with_rollout` scored nothing at all — the GDScript answers
     /// `{"used": false}` (ai_planner.gd:141-142), which is not a pick.
     NoCandidate,
+    /// `Seams::legal_landing`: the move's landing breaks a rule the move door refuses. The root menu drops the candidate.
+    IllegalLanding,
     /// `top_k <= 0`: the search degrades to the 1-ply `plan()` (:126), whose
     /// dictionary has neither `waits` nor `rolled_units`. Call `plan::plan`.
     OnePlyDegrade,
@@ -12599,6 +12601,17 @@ fn resolve_with(
                     crate::mv::FAST_PLANNER_GUARD,
                 );
             }
+        }
+    }
+    if let (true, Cover::Board(t)) = (seams.legal_landing, cover) {
+        // The root resolves a charge without its move (`plain_only`); the door's own charge solve is judged here instead.
+        let probe = match (landing.as_ref(), ci) {
+            (None, Some(ti)) if placed.is_none() && kind == CHARGE && band_in > 0.0 => (crate::mv::step::MoveRules { rules_epoch: seams.rules_epoch })
+                .charge_move(&next, t, si, ti, band_in, seams.hero_attach, true, crate::mv::FAST_PLANNER_GUARD),
+            _ => None,
+        };
+        if landing.as_ref().or(probe.as_ref()).is_some_and(|land| !crate::mv::legal::move_new_illegal(&next, t, land, kind == CHARGE, false).1.is_empty()) {
+            return Err(Unsupported::IllegalLanding);
         }
     }
     if let Some(land) = landing.as_ref() {
