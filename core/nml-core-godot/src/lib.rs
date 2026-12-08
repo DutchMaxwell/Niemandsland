@@ -1417,6 +1417,14 @@ impl NmlCore {
         arrivecall::zone_contains(&zones_json.to_string(), point_m)
     }
 
+    /// Whether a base of radius `base_r_m` centred at world-metre `point_m` stands inside a JSON list of catalog zone
+    /// elements - the deploy placer's own test (`deployment::zone_admits_base`): from `EPOCH_105_ZONE_BASE_EDGE` the
+    /// WHOLE base ("fully within", GF / AoF 3.6 p.6), below it the centre.
+    #[func]
+    fn deploy_zone_admits_base(&self, zones_json: GString, point_m: Vector2, base_r_m: f64, rules_epoch: i64) -> bool {
+        arrivecall::zone_admits_base(&zones_json.to_string(), point_m, base_r_m, rules_epoch)
+    }
+
     /// The AI's transport fill at deployment (`deployment::transport_fill_spaces`) on the caller's
     /// RandomNumberGenerator stream (`state` = its `rng.state`): `capacities` = the fill candidates in list order
     /// (0 = may ride), `needs` = the spaces each candidate takes (`unit_embark_spaces`, -1 = untransportable).

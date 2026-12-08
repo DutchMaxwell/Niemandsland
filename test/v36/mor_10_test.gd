@@ -145,21 +145,20 @@ func test_the_ai_unit_takes_the_hero_quality_without_a_choice() -> void:
 	assert_int(_quality(t)).is_equal(3)
 
 
-## RED on origin/main: a batch run records the once-per-unit answer for a unit an aura Hero helps,
-## the same way it does for a joined Hero.
-func test_batch_answers_the_hero_choice_for_a_unit_near_an_aura_hero() -> void:
+## The once-per-unit `hero_morale` choice is offered for a unit an aura Hero helps, the same way it is for a joined
+## Hero, and no longer once the unit has its answer.
+func test_the_hero_choice_is_offered_for_a_unit_near_an_aura_hero() -> void:
 	var t := _table(5.0)
-	SoloHarness.instant(t["main"])
-	await t["main"]._solo_ask_hero_morale_once(t["squad"])
-	assert_bool((t["squad"] as GameUnit).unit_properties.has("hero_tests_morale")).is_true()
+	var squad := t["squad"] as GameUnit
+	assert_array(CoreActivation.hero_morale_probes(t["main"], squad, [])).is_equal(["hero_morale:%s" % squad.unit_id])
+	squad.unit_properties["hero_tests_morale"] = true
+	assert_array(CoreActivation.hero_morale_probes(t["main"], squad, [])).is_empty()
 
 
 ## Control: no Hero near, no choice to make.
-func test_no_hero_choice_is_recorded_for_a_unit_far_from_the_aura_hero() -> void:
+func test_no_hero_choice_is_offered_for_a_unit_far_from_the_aura_hero() -> void:
 	var t := _table(7.0)
-	SoloHarness.instant(t["main"])
-	await t["main"]._solo_ask_hero_morale_once(t["squad"])
-	assert_bool((t["squad"] as GameUnit).unit_properties.has("hero_tests_morale")).is_false()
+	assert_array(CoreActivation.hero_morale_probes(t["main"], t["squad"], [])).is_empty()
 
 
 ## rules-must-log (RED on origin/main): the applied aura names the Hero and the unit.

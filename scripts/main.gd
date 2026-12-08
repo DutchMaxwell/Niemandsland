@@ -9589,30 +9589,6 @@ func _solo_owner_name(unit: GameUnit) -> String:
 	return "player %d" % owner_slot
 
 
-## Dangerous terrain (GF Advanced Rules v3.5.1 p.12): each model that crossed a Dangerous cell rolls one REAL
-## tray die; a 1 is a wound to the unit. A drop to half strength or less then tests morale (goal 003 P3).
-func _run_ai_dangerous(unit: GameUnit, model_count: int) -> void:
-	if unit == null or dice_roller_control == null or model_count <= 0:
-		return
-	_solo_log_dangerous_test(unit, model_count)
-	# A1 (NML-202): a player-driven auto intent can land here too (execute_intent's dangerous-terrain
-	# tap doesn't know which side moved) — the tray label must say "You"/the co-op owner, not "AI".
-	var faces: Array = await _solo_tray_roll(model_count, 6, _roller_label(unit), "dangerous",
-		"Dangerous terrain: %s (a 1 wounds)" % unit.get_name())
-	var wounds := 0
-	for f in faces:
-		if int(f) == 1:
-			wounds += 1
-	if wounds <= 0:
-		return
-	await _solo_apply_wounds(unit, wounds)
-	_solo_log_dangerous_wounds(unit, wounds)
-	# NOTE (field-test finding 7): the morale test from these wounds is NOT rolled here — dangerous-terrain
-	# damage neither consumes the activation nor prevents shooting (GF/AoF v3.5.1 p.12). Morale is tested at
-	# the END of the activation (in _solo_activate_one_ai), after the unit has acted, so a surviving unit
-	# still shoots this turn.
-
-
 ## The sentence that opens a Dangerous terrain test. One writer for the table's roll and for the core door's (P4.D-19:
 ## the core prints no sentence for the test).
 func _solo_log_dangerous_test(unit: GameUnit, dice: int) -> void:
@@ -11196,27 +11172,6 @@ func _solo_aura_hero_for_morale(unit: GameUnit, own_quality: int) -> Dictionary:
 		if solo_controller.nearest_melee_gap_in(unit, hero) <= HERO_AURA_REACH_IN:
 			best = {"hero": hero, "quality": quality}
 	return best
-
-
-func _solo_ask_hero_morale_once(unit: GameUnit) -> void:
-	if _solo_is_ai_unit(unit) or unit.unit_properties.has("hero_tests_morale"):
-		return
-	var has_hero := false
-	for attached in unit.get_attached_heroes():
-		var hero := attached as GameUnit
-		if hero != null and hero.get_alive_count() > 0:
-			has_hero = true
-			break
-	# Rules 3.6 hero aura: the same once-per-unit choice covers a Tough(9)+ Hero close by ("Use unit" = off).
-	if not has_hero and not _solo_aura_hero_for_morale(unit, unit.get_quality()).is_empty():
-		has_hero = true
-	if not has_hero:
-		return
-	if _solo_batch:
-		unit.unit_properties["hero_tests_morale"] = true
-		return
-	unit.unit_properties["hero_tests_morale"] = await _solo_ask("Hero morale",
-		"Let a living Hero test morale for %s from now on?" % unit.get_name(), "Use Hero", "Use unit", true)
 
 
 ## `cause` names the rule that forced the test; "" = shooting or melee (Rules 3.6 Banner, MOR-08).

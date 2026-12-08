@@ -313,6 +313,16 @@ func test_the_table_wound_landing_helpers_are_gone() -> void:
 		assert_bool(_source(MAIN).contains("\nfunc %s(" % kept)).override_failure_message("%s went with the helpers" % kept).is_true()
 
 
+## DROP-0c: the table's own Dangerous terrain roll and its once-per-unit Hero morale question are deleted - every
+## Dangerous test runs through `CoreActivation.run_dangerous`, and the question is the `hero_morale` choice of the morale
+## door. RED: either function, or a call to one, back in main.gd.
+func test_the_table_dangerous_roll_and_hero_morale_question_are_gone() -> void:
+	var code: Array = Array(_source(MAIN).split("\n")).filter(func(l: String) -> bool: return not l.strip_edges().begins_with("#"))
+	for name in ["_run_ai_dangerous", "_solo_ask_hero_morale_once"]:
+		var hits: Array = code.filter(func(l: String) -> bool: return l.contains("%s(" % name))
+		assert_array(hits).override_failure_message("main.gd still has or calls %s: %s" % [name, hits]).is_empty()
+
+
 ## H-30 (DS-109) retired the row "the human door reads the allow file, not the live slice": `human_path` is `live_path`.
 ## RED: put `return PATH` back into `human_path`, or drop its `live_path()` call.
 func test_the_human_door_reads_the_live_slice() -> void:
@@ -798,6 +808,17 @@ func test_no_table_code_searches_a_created_units_spot() -> void:
 	assert_bool(pick.contains("_core_arrival_spots(") and create.contains("_core_arrival_spots(")).is_true()
 	assert_bool(_span(mn, "func _core_arrival_spots(").contains(".call(\"arrive_one\"")).is_true()
 	assert_str(_span(_source(CONTROLLER), "static func reinforcement_spots(")).override_failure_message("the table's lattice search is still there").is_empty()
+
+
+## The deployment dead drop: the table's own placement order (with its shuffle) and its edge-strip test have no caller
+## since the rules core draws the order (`NmlCore.deploy_order`) and finds the arrival spot (`NmlCore.arrive_one`).
+## RED: bring any of the three back.
+func test_the_uncalled_deployment_helpers_are_gone() -> void:
+	var dep := _source("res://scripts/solo/ai_deployment.gd")
+	assert_str(_span(dep, "static func placement_order(")).override_failure_message("the table's placement order is back").is_empty()
+	assert_str(_span(dep, "static func _shuffle(")).override_failure_message("the table's deployment shuffle is back").is_empty()
+	assert_str(_span(_source(CONTROLLER), "static func reinforcement_spot_in_strip(")) \
+		.override_failure_message("the table's edge-strip test is back").is_empty()
 
 
 ## one-core-deploy 2.3: the mission reserve rules are the core's. The arrival die, the reserves a side loses with

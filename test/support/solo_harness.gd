@@ -381,11 +381,6 @@ static func record_pre_leg(main: Node, before: Dictionary) -> void:
 	main._solo_record_pre_leg(before)
 
 
-## The table's Dangerous test of `unit` with `dice` dice on the real tray.
-static func ai_dangerous(main: Node, unit: GameUnit, dice: int) -> void:
-	await main._run_ai_dangerous(unit, dice)
-
-
 ## A spell's token on `targets`, placed as a landed cast places it.
 static func place_spell_tokens(
 	main: Node, spell: String, targets: Array, effect: Dictionary
@@ -485,3 +480,8 @@ static func ai_cast_and_beats(
 	return {
 		"takes": takes, "start": start, "marked": marked, "ran": ran, "after_casts": after_casts
 	}
+
+
+## The local prompt of one owner choice (`_solo_choice_local`): "" when nobody answers.
+static func choice_local(main: Node, unit: GameUnit, id: String, options: Array) -> String:
+	return await main._solo_choice_local(unit, id, options)
