@@ -1519,7 +1519,7 @@
     fn breath_save_owner(statics: &[UnitStatic], st: &mut State) -> String {
         let mut shot = ShootResult::default();
         let mut tray = Tray::seeded(5);
-        tray_breath_attack(statics, st, 0, Seams::default(), &mut tray, &mut shot);
+        tray_breath_attack(statics, st, 0, Seams::default(), &mut tray, &mut shot, None);
         shot.rolls.iter().find(|r| r.kind == "defense")
             .map(|r| r.owner.clone())
             .unwrap_or_default()
@@ -1837,6 +1837,7 @@ mod mend;
 mod missions;
 mod objective_reach;
 mod pierce_mark_grants;
+mod rule_sight;
 mod precision_markers;
 mod move_buff;
 mod move_grants;

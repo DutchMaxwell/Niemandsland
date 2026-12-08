@@ -1287,6 +1287,34 @@ impl NmlCore {
         d
     }
 
+    /// Why a hand-placed unit breaks the deployment order (`deployment::deploy_order_break`, warn and allow).
+    /// `query_json`: `{"scout": bool, "waiting_non_scouts", "slot", "first_slot", "mine", "theirs", "other_waiting": bool}`.
+    /// Returns `{"kind": "" | "scout_early" | "out_of_turn", "waiting", "mine", "theirs"}`.
+    #[func]
+    fn deploy_order_break(&self, query_json: GString) -> VarDictionary {
+        use nml_core::deployment::OrderBreak;
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let n = |k: &str| u32::try_from(q[k].as_i64().unwrap_or(0)).unwrap_or(0);
+        let b = |k: &str| q[k].as_bool().unwrap_or(false);
+        let slot = u8::try_from(n("slot")).unwrap_or(0);
+        let first = u8::try_from(n("first_slot")).unwrap_or(0);
+        let mut d = VarDictionary::new();
+        let kind = match nml_core::deployment::deploy_order_break(b("scout"), n("waiting_non_scouts"), slot, first, n("mine"), n("theirs"), b("other_waiting")) {
+            None => "",
+            Some(OrderBreak::ScoutEarly { waiting }) => {
+                d.set("waiting", i64::from(waiting));
+                "scout_early"
+            }
+            Some(OrderBreak::OutOfTurn { mine, theirs }) => {
+                d.set("mine", i64::from(mine));
+                d.set("theirs", i64::from(theirs));
+                "out_of_turn"
+            }
+        };
+        d.set("kind", kind);
+        d
+    }
+
     /// The start gate (`deployment::deploy_start_refusal`): which units still have to be placed before play may start.
     /// `rows_json`: `[[alive, attached, reserve, ambush, embarked, off_table], ...]` (bools, one row per unit). Returns
     /// the row indices that hold the start; empty = play may start.
@@ -1467,6 +1495,12 @@ impl NmlCore {
     #[func]
     fn deploy_place(&mut self, query_json: GString, terrain: Variant) -> VarDictionary {
         self.deploy_call("deploy_place", || deploycall::place(&query_json.to_string(), &terrain))
+    }
+
+    /// The deployment finish (`deployment::deploy_finish_fixed` + `settle_verdicts`): see `deploycall::settle`.
+    #[func]
+    fn deploy_settle(&mut self, query_json: GString, terrain: Variant) -> VarDictionary {
+        self.deploy_call("deploy_settle", || deploycall::settle(&query_json.to_string(), &terrain))
     }
 
     /// Mission reserves (`deployment::mission_arrivals`): `faces` = one tray die per held unit, in held order;

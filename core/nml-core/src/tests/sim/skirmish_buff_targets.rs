@@ -21,7 +21,7 @@ fn picks(b: &crate::unit::UtilityBuff, epoch: u32) -> usize {
     st.player = vec![0; 4];
     st.positions = [0.0, 2.0, 6.0, 9.0].iter().map(|x| vec![[x * IN2M, 0.0, 0.0]]).collect();
     let statics = vec![UnitStatic::default()];
-    utility_targets(&statics, &st, 0, b, Seams { rules_epoch: epoch, ..Seams::default() }).len()
+    utility_targets(&statics, &st, 0, b, Seams { rules_epoch: epoch, ..Seams::default() }, None).len()
 }
 
 #[test]

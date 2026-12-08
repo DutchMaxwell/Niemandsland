@@ -52,8 +52,14 @@ existing deployment parity suites green with zero script errors.
   deploys as his own unit with a battle-log line. Proof: `test/hero_join_gate_test.gd`, the cargo case
   `rules::tests::a_hero_joins_only_by_the_book`. Epoch: none (joins are list input; a record carries its attachments).
 
-## 6. Deployment start judged by the rules core
+## 6. Deployment order judged by the rules core
 
+- [x] 6.1 refactor(core): a hand-placed table's order warning asks `NmlCore.deploy_order_break`
+  (`deployment::deploy_order_break`): GF / AoF Advanced 3.6.0 p.6 "the players continue alternating in placing one unit
+  each" from the roll-off winner (one unit ahead at most), and the 3.6.1 Scout "After all other units are deployed".
+  Warn and allow, as before. Without a roll-off the first placer stands in for it and the lines say so. Proof:
+  `test/one_core/core_deploy_order_door_test.gd` (parity sweep against the frozen table law), the FT-1 e2e,
+  `core/nml-core/src/tests/deployment/deploy_judge.rs`. Epoch: none (a warning, nothing is decided).
 - [x] 6.2 refactor(core): the start gate asks `NmlCore.deploy_start_refusal` (`deployment::deploy_start_refusal`): GF /
   AoF Advanced 3.6.0 p.6 "Once all units have been deployed, the game begins"; set aside (Ambush, mission reserve),
   embarked, joined or dead units never hold the start; Scouts are not exempt. Proof:

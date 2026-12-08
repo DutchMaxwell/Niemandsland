@@ -112,7 +112,7 @@ use super::*;
         let (st, statics) = breath_line();
         let mut next = st.clone();
         let mut tray = Tray::supplied(vec![vec![6], vec![1, 1, 1]]);
-        tray_breath_attack(&statics, &mut next, 0, Seams::default(), &mut tray, &mut ShootResult::default());
+        tray_breath_attack(&statics, &mut next, 0, Seams::default(), &mut tray, &mut ShootResult::default(), None);
         let lines: Vec<String> = tray.all_lines().into_iter().map(|l| l.text).collect();
         assert_eq!(lines.first().map(String::as_str), Some("Breath Attack: a breathes on b — 3 hits (Blast(3), AP(1))"), "{lines:?}");
         assert!(lines.iter().any(|l| l == "b destroyed"), "{lines:?}");
@@ -121,7 +121,7 @@ use super::*;
         assert_eq!((landings[0].unit, landings[0].models.iter().filter(|m| m.dead).count()), (2, 3));
         let mut fizzled = st.clone();
         let mut tray = Tray::supplied(vec![vec![1]]);
-        tray_breath_attack(&statics, &mut fizzled, 0, Seams::default(), &mut tray, &mut ShootResult::default());
+        tray_breath_attack(&statics, &mut fizzled, 0, Seams::default(), &mut tray, &mut ShootResult::default(), None);
         assert_eq!(tray.all_lines().into_iter().map(|l| l.text).collect::<Vec<_>>(), ["Breath Attack: a rolls 1 — fizzles (needs 2+)"]);
         assert!(tray.all_landings().is_empty());
     }

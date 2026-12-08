@@ -19963,9 +19963,9 @@ func _judged_base(mi: ModelInstance) -> Array:
 
 
 ## Warn and allow (29.11., #3864): a drop that puts a unit on the table for the first time this deployment and breaks the
-## order - one unit each in turn from the side that placed first (the roll-off winner, which may stand one unit ahead)
-## while the other still has units on its tray, or a Scout before every other unit is down (Scouts deploy after all
-## others). Counted from the table, so an online peer sees both sides.
+## order. The rules core judges it (`NmlCore.deploy_order_break`: one unit each in turn from the roll-off winner, which may
+## stand one unit ahead, and Scouts after all others); this counts the table and words the answer. Without a roll-off
+## the side that placed first is counted as first, and the lines say so. Counted from the table, so a peer sees both sides.
 func _table_warn_deploy_order(moves: Array) -> void:
 	var trect := _table_rect()
 	for mv in moves:
@@ -19976,21 +19976,26 @@ func _table_warn_deploy_order(moves: Array) -> void:
 		var slot := int(gu.unit_properties.get("player_id", 1))
 		var cite := OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))
 		var waiting := _units_still_on_tray(-1).filter(func(u: GameUnit) -> bool: return not SoloController.unit_has_scout(u))
-		if SoloController.unit_has_scout(gu):
-			if not waiting.is_empty():
-				_warn_table_rule("⚠ %s is a Scout placed while %d other unit(s) are still on the trays — Scouts deploy after all others (%s); it stands" % [
-					gu.get_name(), waiting.size(), cite])
-			continue
+		var scout := SoloController.unit_has_scout(gu)
 		var mine := _deployed_count(slot, trect)
 		var theirs := _deployed_count(3 - slot, trect)
-		if _deploy_first_slot == 0:   # the roll-off winner deploys first (an online peer may have seen the other side first)
+		var rolled := _roll_off != null and not _roll_off.result.is_empty()
+		var no_roll := "" if rolled else "no roll-off was made; first placer counted as first; "
+		if _deploy_first_slot == 0 and not scout:
 			_deploy_first_slot = 3 - slot if theirs > 0 else slot
-			_log_rule_event(BattleLog.Category.GENERAL, "Deployment: P%d places first — the roll-off winner; one unit each in turn from here (%s)" % [
-				_deploy_first_slot, cite])
-		var ahead := 1 if slot == _deploy_first_slot else 0   # the winner may stand one unit ahead, the other side never
-		if mine > theirs + ahead and waiting.any(func(u: GameUnit) -> bool: return int(u.unit_properties.get("player_id", 1)) != slot):
-			_warn_table_rule("⚠ P%d places %s with %d units down to P%d's %d — players alternate placing one unit each (%s); it stands" % [
-				slot, gu.get_name(), mine, 3 - slot, theirs, cite])
+			_log_rule_event(BattleLog.Category.GENERAL, "Deployment: P%d places first — %sone unit each in turn from here (%s)" % [
+				_deploy_first_slot, "the roll-off winner; " if rolled else no_roll, cite])
+		var q := {"scout": scout, "waiting_non_scouts": waiting.size(), "slot": slot, "first_slot": _deploy_first_slot,
+			"mine": mine, "theirs": theirs,
+			"other_waiting": waiting.any(func(u: GameUnit) -> bool: return int(u.unit_properties.get("player_id", 1)) != slot)}
+		var why: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("deploy_order_break", JSON.stringify(q))
+		match str(why.get("kind", "")):
+			"scout_early":
+				_warn_table_rule("⚠ %s is a Scout placed while %d other unit(s) are still on the trays — Scouts deploy after all others (%s); it stands" % [
+					gu.get_name(), int(why["waiting"]), cite])
+			"out_of_turn":
+				_warn_table_rule("⚠ P%d places %s with %d units down to P%d's %d — players alternate placing one unit each (%s%s); it stands" % [
+					slot, gu.get_name(), int(why["mine"]), 3 - slot, int(why["theirs"]), no_roll, cite])
 
 
 ## Units of `slot` standing on the table for the deployment's turn order (Scouts, reserves and joined heroes not counted).
@@ -20208,11 +20213,13 @@ func _update_game_phase_ui() -> void:
 			_game_phase_status_label.visible = false
 
 
-## The online "Roll off" button: offered on a hand-placed online table in deployment until the roll-off is done,
-## then it names the winner. The guided solo deployment rolls off on its own strip instead.
+## The "Roll off" button of a hand-placed table (online and hot-seat; book p.6: the players roll off, the winner deploys
+## first): offered in deployment until the roll-off is done, then it names the winner. Off the network this table is
+## the host and rolls itself. The guided solo deployment rolls off on its own strip instead.
 func _update_roll_off_button(playing: bool) -> void:
 	var in_mp: bool = network_manager != null and network_manager.is_multiplayer_active()
-	_roll_off_button.visible = in_mp and not playing
+	var hotseat: bool = not in_mp and solo_ai_slots.is_empty() and not _tutorial_mode
+	_roll_off_button.visible = (in_mp or hotseat) and not playing
 	var res: Dictionary = _roll_off.result if _roll_off != null else {}
 	_roll_off_button.disabled = not res.is_empty()
 	_roll_off_button.text = "Roll off" if res.is_empty() else "Roll-off: P%d won" % int(res["winner"])
