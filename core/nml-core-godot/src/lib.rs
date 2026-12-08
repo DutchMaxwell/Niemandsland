@@ -1392,6 +1392,25 @@ impl NmlCore {
         }
     }
 
+    /// Why a list's joined Hero may not deploy as part of its host (`rules::hero_join_refusal_for`): "" when it may.
+    /// `host_models` = the host's model count, `host_heroes` = Heroes already joined to it, `host_is_hero` = the host is
+    /// a Hero itself.
+    #[func]
+    fn hero_join_refusal(
+        &self,
+        system: GString,
+        rules_epoch: i64,
+        hero_tough: i64,
+        host_models: i64,
+        host_heroes: i64,
+        host_is_hero: bool,
+    ) -> GString {
+        let epoch = u32::try_from(rules_epoch.max(0)).unwrap_or(u32::MAX);
+        nml_core::rules::hero_join_refusal_for(&system.to_string(), epoch, hero_tough, host_models, host_heroes, host_is_hero)
+            .unwrap_or("")
+            .into()
+    }
+
     /// Whether world-metre point `point_m` lies inside a JSON list of catalog zone elements (`deployment::zones_contain`).
     #[func]
     fn deploy_zone_contains(&self, zones_json: GString, point_m: Vector2) -> bool {

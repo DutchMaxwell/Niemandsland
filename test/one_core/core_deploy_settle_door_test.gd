@@ -134,9 +134,9 @@ func test_a_skirmish_unit_is_held_counted_and_repaired_by_the_table() -> void:
 	assert_bool(res.is_empty()).override_failure_message("a malformed query fails closed").is_true()
 
 
-## The "zone shape" hold never fires live: every production caller of deploy_begin / deploy_army passes no zone probe
-## (the 6th argument) and no zone shapes (the 8th). If a caller starts passing one, this goes red and the hold needs
-## the PORT (zone shapes in the core finish) first.
+## The "zone shape" hold never fires live: no production caller of deploy_begin / deploy_army passes zone shapes (the
+## 7th argument; the zone probe argument is gone since #4353). If a caller starts passing them, this goes red and the hold
+## needs the PORT (zone shapes in the core finish) first.
 func test_no_live_deploy_call_passes_a_zone_probe_or_shapes() -> void:
 	var calls := 0
 	for path in ["res://scripts/main.gd", "res://tools/arena_match.gd", "res://scripts/solo/solo_controller.gd"]:
@@ -148,13 +148,10 @@ func test_no_live_deploy_call_passes_a_zone_probe_or_shapes() -> void:
 				at = src.find(name, at + 1)
 				if args.is_empty() or args[0].begins_with("zone: Rect2"):
 					continue   # a definition
-				if args.size() >= 8 and args[5] == "zone_test" and args[7] == "zone_shapes":
+				if args.size() >= 7 and args[5] == "gates" and args[6] == "zone_shapes":
 					continue   # deploy_army forwards its own parameters to deploy_begin; its callers are scanned
 				calls += 1
-				var probe: String = args[5] if args.size() > 5 else "Callable()"
-				assert_bool(probe == "Callable()" or probe == "zone_test").override_failure_message(
-					"%s passes a zone probe to %s: %s" % [path, name, probe]).is_true()
-				assert_int(args.size()).override_failure_message("%s passes zone shapes to %s" % [path, name]).is_less(8)
+				assert_int(args.size()).override_failure_message("%s passes zone shapes to %s" % [path, name]).is_less(7)
 	assert_int(calls).override_failure_message("no deploy call found: the scan is blind").is_greater_equal(3)   # main x1, arena x2
 
 

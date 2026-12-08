@@ -9233,8 +9233,8 @@ static func _axis_scale(start: float, d: float, limit: float) -> float:
 ## `zone` = the AI deployment zone in table XZ; `objectives` = XZ points; `blocked_normal` /
 ## `blocked_flying` classify terrain for ground vs Strider/Flying units. Seeded → reproducible.
 ## Returns {deployed, reserved, seed}.
-func deploy_army(zone: Rect2, objectives: Array, blocked_normal: Callable, blocked_flying: Callable, seed_value: int, zone_test: Callable = Callable(), gates: Dictionary = {}, zone_shapes: Array = []) -> Dictionary:
-	deploy_begin(zone, objectives, blocked_normal, blocked_flying, seed_value, zone_test, gates, zone_shapes)
+func deploy_army(zone: Rect2, objectives: Array, blocked_normal: Callable, blocked_flying: Callable, seed_value: int, gates: Dictionary = {}, zone_shapes: Array = []) -> Dictionary:
+	deploy_begin(zone, objectives, blocked_normal, blocked_flying, seed_value, gates, zone_shapes)
 	return deploy_remaining()
 
 
@@ -9244,9 +9244,6 @@ func deploy_army(zone: Rect2, objectives: Array, blocked_normal: Callable, block
 ## when the human is out of units). Same rng draw order as the old all-at-once deploy_army, so a
 ## fixed seed still produces byte-identical placements.
 var _deploy_alt := {}   # {"zone", "queue", "all_units", "section_of", "occupied", "deployed", "seed", "forward_y", "blocked_normal", "blocked_flying"}
-# M2b — arbitrary deployment zones: optional probe Callable(Vector2 world metres) -> bool
-# (DeploymentCatalog.zone_test). Invalid = today's rect-only deployment, byte-identical.
-var _deploy_zone_test := Callable()
 # D6a — Attack & Defend distance gates for the AI's main placements: {"min_from_enemy_in",
 # "max_from_friend_in", "min_from_marker_in"} in inches (a missing key = no such gate). {} = today's path.
 var _deploy_gates := {}
@@ -9254,10 +9251,9 @@ var _deploy_gates := {}
 var _deploy_zone_shapes: Array = []
 
 
-func deploy_begin(zone: Rect2, objectives: Array, blocked_normal: Callable, blocked_flying: Callable, seed_value: int, zone_test: Callable = Callable(), gates: Dictionary = {}, zone_shapes: Array = []) -> int:
+func deploy_begin(zone: Rect2, objectives: Array, blocked_normal: Callable, blocked_flying: Callable, seed_value: int, gates: Dictionary = {}, zone_shapes: Array = []) -> int:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
-	_deploy_zone_test = zone_test
 	_deploy_zone_shapes = zone_shapes
 	_deploy_gates = gates
 	# Stash the context so the round-2 ambush arrival reuses the same objectives + terrain rules.
@@ -9457,12 +9453,11 @@ func deploy_prioritise_by_points() -> Array:
 	return names
 
 
-## A phase's zone for the AI's next placements: the bounding rect plus the optional shape probe.
-func deploy_set_zone(zone: Rect2, zone_test: Callable = Callable(), zone_shapes: Array = []) -> void:
+## A phase's zone for the AI's next placements: the bounding rect plus the catalog shape ([] = the rect).
+func deploy_set_zone(zone: Rect2, zone_shapes: Array = []) -> void:
 	_deploy_alt["zone"] = zone
 	_deploy_zone_shapes = zone_shapes
 	_deploy_alt["forward_y"] = zone.position.y if absf(zone.position.y) < absf(zone.end.y) else zone.end.y
-	_deploy_zone_test = zone_test
 
 
 ## A phase's own distance gates for the AI's next placements (D7d); {} = none.
@@ -9632,7 +9627,7 @@ func deploy_finish() -> void:
 			zone.size.x, zone.size.y], "side": pid, "fixed": not ai_slots.has(pid), "regiment": _is_regiment(unit),
 			"flying": unit.has_special_rule("Strider") or unit.has_special_rule("Flying"),
 			"skirmish": CoherencyChecker.book_chain_in(unit) <= 6.0, "facing_rad": (ms[0] as ModelInstance).node.rotation.y,
-			"shaped": _deploy_zone_of.has(unit) and (_deploy_zone_test.is_valid() or not _deploy_zone_shapes.is_empty())})
+			"shaped": _deploy_zone_of.has(unit) and not _deploy_zone_shapes.is_empty()})
 		units.append(unit)
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var q := {"units": rows, "tray": tray, "table_ft": [half.x * 2.0 / 0.3048, half.y * 2.0 / 0.3048]}
