@@ -216,7 +216,7 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## endpoints and Melee Shrouding band, Counter / Destructive / Piercing Hunter in melee) are stamped 92 with EPOCH_92_MELEE_CAUSES.
 ## The AI skirting Dangerous ground (a plain move's goal read and the sideways re-plan), the 3.6 faction folders resolving their rules
 ## and the volley's spell rider switched off are stamped 93 with EPOCH_93_DANGER_RULES_RIDER.
-static var rules_epoch: int = 115
+static var rules_epoch: int = 117
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are
@@ -349,6 +349,8 @@ const EPOCH_113_ZONE_LAYOUT := 113
 ## The core's `EPOCH_114_ARRIVAL_LAYOUT` (acts.rs): from it a unit arriving from reserve stands on the footprint its
 ## arrival spot was checked with (`SoloController._finish_reserve_arrival` -> `_place_unit_at`'s `checked` leg).
 const EPOCH_114_ARRIVAL_LAYOUT := 114
+## The core's `EPOCH_117_DEFENDER_STEP` (acts.rs): from it the core takes the charged unit's Hit & Run step itself.
+const EPOCH_117_DEFENDER_STEP := 117
 ## The core's `EPOCH_113_CHARGE_CLOSE_IN` (mv/step.rs): from it every charging model closes in by its own leftover and the
 ## pile-in reads the same close-in (`SoloController.charge_close_in` / `close_in_models`).
 const EPOCH_113_CHARGE_CLOSE_IN := 113

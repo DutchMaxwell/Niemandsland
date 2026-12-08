@@ -284,6 +284,25 @@ func test_the_table_melee_is_gone() -> void:
 		"_solo_retreating_strike went without its step (task 4.1)").is_true()
 
 
+## Helpers DROP 1 (wound landing): the table's Deadly and Takedown landing and its Hazardous self-wounds are deleted - no
+## production code called them after the volley and melee DROPs (the core lands Deadly, Takedown and Hazardous of every
+## volley and charge). Kept: `_solo_hits` / `_solo_resolve_saves` / `_solo_land_wounds`, which Surprise Attack, the trap,
+## Deathstrike, Self-Destruct and the Hit & Run step still reach.
+## RED: any of these functions, or a call to one, back in main.gd.
+const RETIRED_LANDING_HELPERS := [
+	"_solo_land_deadly_wounds", "_solo_takedown_pick", "_solo_log_takedown_context", "_solo_land_takedown_wounds",
+	"_solo_hazardous_self_wounds", "_solo_hazardous_bearer_wounds", "_solo_hazardous_bearer"]
+
+
+func test_the_table_wound_landing_helpers_are_gone() -> void:
+	var code: Array = Array(_source(MAIN).split("\n")).filter(func(l: String) -> bool: return not l.strip_edges().begins_with("#"))
+	for name in RETIRED_LANDING_HELPERS:
+		var hits: Array = code.filter(func(l: String) -> bool: return l.contains("%s(" % name))
+		assert_array(hits).override_failure_message("main.gd still has or calls %s: %s" % [name, hits]).is_empty()
+	for kept in ["_solo_hits", "_solo_resolve_saves", "_solo_land_wounds"]:
+		assert_bool(_source(MAIN).contains("\nfunc %s(" % kept)).override_failure_message("%s went with the helpers" % kept).is_true()
+
+
 ## H-30 (DS-109) retired the row "the human door reads the allow file, not the live slice": `human_path` is `live_path`.
 ## RED: put `return PATH` back into `human_path`, or drop its `live_path()` call.
 func test_the_human_door_reads_the_live_slice() -> void:
@@ -731,7 +750,8 @@ func test_uncalled_planner_helpers_and_legacy_field_harness_are_gone() -> void:
 		"res://scripts/solo/battle_sim.gd": [
 			"static func state_from_plain(", "static func _vec3s_of("],
 		"res://scripts/solo/ai_combat_math.gd": [
-			"static func morale_target(", "static func wounds("],
+			"static func morale_target(", "static func wounds(", "static func hit_ev(",
+			"static func impact_hits(", "static func unpredictable_fighter_effect("],
 		"res://scripts/solo/ai_shooting.gd": [
 			"static func total_attacks("],
 		"res://scripts/solo/solo_difficulty.gd": [
@@ -767,6 +787,7 @@ func test_no_table_code_searches_a_created_units_spot() -> void:
 	assert_bool(create.contains("_solo_rule_unit_spots(")).override_failure_message("Spawn/Split searches itself").is_false()
 	assert_bool(pick.contains("_core_arrival_spots(") and create.contains("_core_arrival_spots(")).is_true()
 	assert_bool(_span(mn, "func _core_arrival_spots(").contains(".call(\"arrive_one\"")).is_true()
+	assert_str(_span(_source(CONTROLLER), "static func reinforcement_spots(")).override_failure_message("the table's lattice search is still there").is_empty()
 
 
 ## one-core-deploy 2.3: the mission reserve rules are the core's. The arrival die, the reserves a side loses with

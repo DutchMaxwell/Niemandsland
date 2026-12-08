@@ -7,6 +7,13 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
 ## [Unreleased]
 
 ### Changed — rules corrections
+- **Rules epoch 117 is live: a charged unit takes its Hit & Run step.** A unit that was charged fought in the melee
+  too: when every model carries Hit & Run (or Hit & Run Fighter) it steps up to 3" out of the melee once per round, for
+  every charge, and may lash out with Retreating Strike. A player's own charged unit stays the player's to move; the
+  battle log says so. Games recorded before epoch 117 replay unchanged.
+- **Rules epoch 116 is live: a joined hero rolls its own Impact dice.** Impact is rolled per model carrying it, and a
+  hero joined to a unit is a model of that unit: on a charge the hero's Impact (and Heavy Impact) dice now join the
+  unit's. Until now only the unit's own models rolled. Games recorded before epoch 116 replay unchanged.
 - **Rules epoch 115 is live: a charge lands where the player dropped it.** The rules core takes the player's own charge
   placement as the landing and refuses one with no model in base contact. Games recorded before epoch 115 replay
   unchanged (their placement is ignored and the core's own charge move stands).

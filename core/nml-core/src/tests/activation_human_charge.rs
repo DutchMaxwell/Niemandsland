@@ -88,7 +88,7 @@ fn melee_line(gap_in: f64, n_a: usize, t_a: i64, a_melee: Vec<ShootProfile>, n_b
 }
 
 fn charge_intent(target: &str) -> Input {
-    Intent { kind: CHARGE, shoot: None, split: None, charge: Some(target.into()), no_step: true, teleport: None }
+    Intent { kind: CHARGE, shoot: None, split: None, charge: Some(target.into()), no_step: true, no_defender_step: false, teleport: None }
 }
 
 /// Drive a charge to its next non-roll answer (`NeedChoice`, `Refused`, `Done`), feeding hits (6) on attacks, fails (1)
@@ -522,3 +522,134 @@ fn r9_post_melee_winner_consolidation_and_loser_pullback() {
     assert!(pull_lines.iter().any(|l| l.text.contains("Charger pulls back 1.0\" (Auto charge — charger separates")),
         "missing Auto charge pull-back log line: {:?}", pull_lines.iter().map(|l| &l.text).collect::<Vec<_>>());
 }
+
+// ---- one-core-melee M4a: the charged unit's Hit & Run step (`EPOCH_117_DEFENDER_STEP`) ----
+
+/// A 1-model Tough(3) Charger 6" from a 2-model Tough(3) Defender carrying Hit & Run Fighter; every attack misses, so
+/// both units stand after the melee. `tune` edits the fixture before the charge.
+fn defender_step_charge(epoch: u32, intent: Input, tune: impl Fn(&mut State, &mut Vec<UnitStatic>)) -> (State, State, Vec<String>, Vec<&'static str>) {
+    let terrain = flat_board();
+    let (mut st, mut statics) = melee_line(6.0, 1, 3, vec![blade(1, 1)], 2, 3, vec![blade(1, 2)]);
+    statics[2].hit_and_run_fighter_active = true;
+    tune(&mut st, &mut statics);
+    let kinds = std::cell::RefCell::new(Vec::new());
+    let faces = |kind: &'static str, n: usize| {
+        kinds.borrow_mut().push(kind);
+        vec![if kind == "morale" || kind == "ravage" { 6 } else { 1 }; n]
+    };
+    let mut t = vec![Begin, intent];
+    let seams = Seams { rules_epoch: epoch, ..melee_seams() };
+    for _ in 0..48 {
+        match step_activation(&statics, &st, "a", &terrain, seams, &t, true) {
+            ActStep::NeedRoll { faces: n, kind, .. } => t.push(Faces(faces(kind, n))),
+            ActStep::Done { state, lines, .. } => return (st, state, lines.into_iter().map(|l| l.text).collect(), kinds.into_inner()),
+            other => panic!("the charge must resolve Done, got {other:?}"),
+        }
+    }
+    panic!("charge did not settle")
+}
+
+/// How far (inches) the unit's centre stands from where the same charge leaves it without the defender step (the 116
+/// leg, same dice): the melee itself moves both units, so the step is measured against that board.
+fn stepped_in(end: &State, intent: &Input, tune: impl Fn(&mut State, &mut Vec<UnitStatic>), unit: usize) -> f64 {
+    let (_, base, _, _) = defender_step_charge(crate::acts::EPOCH_116_HERO_IMPACT, intent.clone(), tune);
+    let (a, b) = (crate::geom::centre(&base.positions[unit]), crate::geom::centre(&end.positions[unit]));
+    f64::from(((a[0] - b[0]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()) / IN2M
+}
+
+const STEP_LINE: &str = "Hit & Run Fighter: Defender steps up to 3\" out of the melee";
+
+/// R1 + R5: from the epoch the charged Hit & Run Fighter unit steps once (at most 3", stamped, one line); a record
+/// stamped 116 replays without the step; a unit without the rule never steps.
+#[test]
+fn m4a_the_charged_hit_and_run_unit_steps_out_of_the_melee_from_epoch_117() {
+    let none = |_: &mut State, _: &mut Vec<UnitStatic>| {};
+    let (st, end, lines, _) = defender_step_charge(crate::acts::EPOCH_117_DEFENDER_STEP, charge_intent("b"), none);
+    let moved = stepped_in(&end, &charge_intent("b"), none, 2);
+    assert!(moved > 0.5 && moved <= 3.0 + 1e-4, "the charged unit steps at most 3\": {moved}");
+    assert_eq!((end.hit_and_run_round[2], end.moved_round[2]), (st.round, st.round), "the step stamps its round");
+    assert_eq!(lines.iter().filter(|l| l.as_str() == STEP_LINE).count(), 1, "one step line: {lines:?}");
+    let (st, old, lines, _) = defender_step_charge(crate::acts::EPOCH_116_HERO_IMPACT, charge_intent("b"), none);
+    assert_ne!(old.hit_and_run_round[2], st.round, "the 116 leg: no step, no stamp");
+    assert!(!lines.iter().any(|l| l.contains("out of the melee")), "the 116 leg says nothing: {lines:?}");
+    let plain_unit = |_: &mut State, s: &mut Vec<UnitStatic>| s[2].hit_and_run_fighter_active = false;
+    let (_, plain, lines, _) = defender_step_charge(CURRENT_RULES_EPOCH, charge_intent("b"), plain_unit);
+    assert!(stepped_in(&plain, &charge_intent("b"), plain_unit, 2) < 1e-6, "no rule, no step");
+    assert!(!lines.iter().any(|l| l.contains("Hit & Run")), "no rule, no line: {lines:?}");
+    // The Shooter half is the shooting leg's: it never steps out of a melee.
+    let shooter_half = |_: &mut State, s: &mut Vec<UnitStatic>| {
+        s[2].hit_and_run_fighter_active = false;
+        s[2].hit_and_run_shooter_active = true;
+    };
+    let (_, shooter, _, _) = defender_step_charge(CURRENT_RULES_EPOCH, charge_intent("b"), shooter_half);
+    assert!(stepped_in(&shooter, &charge_intent("b"), shooter_half, 2) < 1e-6, "the Shooter half does not step after a melee");
+}
+
+/// R2: the step may lash out - Retreating Strike rolls `rating x alive` "ravage" dice once at the nearest enemy within 3".
+#[test]
+fn m4a_the_charged_units_step_rolls_its_retreating_strike_once() {
+    let striker = |_: &mut State, s: &mut Vec<UnitStatic>| {
+        s[2].retreating_strikes = vec![crate::unit::RetreatingStrikeSpec { name: "Retreating Strike".into(), rating: 2, trigger: "post_melee_move".into() }];
+    };
+    let (st, end, lines, kinds) = defender_step_charge(CURRENT_RULES_EPOCH, charge_intent("b"), striker);
+    assert_eq!(kinds.iter().filter(|k| **k == "ravage").count(), 1, "one Retreating Strike roll: {kinds:?} {lines:?}");
+    assert_eq!(end.retreating_strike_round[2], st.round, "the strike stamps its round");
+    assert!(lines.iter().any(|l| l == "Retreating Strike: Defender strikes while retreating — 4 dice → 4 wounds on Charger (no save)"), "{lines:?}");
+    assert_eq!((st.alive[0], end.alive[0]), (1, 0), "the wounds land with no save: the Tough(3) Charger falls");
+    // A unit that already struck this round steps but does not strike again.
+    let struck = |st: &mut State, s: &mut Vec<UnitStatic>| {
+        striker(st, s);
+        st.retreating_strike_round[2] = st.round;
+    };
+    let (_, _, lines, kinds) = defender_step_charge(CURRENT_RULES_EPOCH, charge_intent("b"), struck);
+    assert!(!kinds.contains(&"ravage") && lines.iter().any(|l| l == STEP_LINE), "once per round: the step, no second strike: {lines:?}");
+}
+
+/// R3 + R4 and the hold: a mixed unit stays put with its line; a wiped unit and one that used the rule this round get
+/// nothing; `no_defender_step` (its player drags it) takes no step, keeps the round's use open and says so once.
+#[test]
+fn m4a_every_other_exit_of_the_charged_units_step() {
+    let hero = |st: &mut State, _: &mut Vec<UnitStatic>| {
+        // SpareB becomes a hero without the rule joined to the Defender.
+        st.positions[3] = vec![[6.0 * IN2M, 0.0, -1.5 * IN2M]];
+        (st.attached, st.attached_to) = (Rc::new(vec![vec![], vec![], vec![3], vec![]]), Rc::new(vec![None, None, None, Some(2)]));
+    };
+    let (_, mixed, lines, _) = defender_step_charge(CURRENT_RULES_EPOCH, charge_intent("b"), hero);
+    assert!(stepped_in(&mixed, &charge_intent("b"), hero, 2) < 1e-6, "a mixed unit stays put");
+    assert_eq!(lines.iter().filter(|l| l.as_str() == "Hit & Run: Defender stays put - not every model in the unit has the rule").count(), 1, "{lines:?}");
+    let spent = |st: &mut State, _: &mut Vec<UnitStatic>| st.hit_and_run_round[2] = st.round;
+    let (_, used, lines, _) = defender_step_charge(CURRENT_RULES_EPOCH, charge_intent("b"), spent);
+    assert!(stepped_in(&used, &charge_intent("b"), spent, 2) < 1e-6, "once per round: a unit that used the rule this round stays");
+    assert!(!lines.iter().any(|l| l.contains("Hit & Run")), "and says nothing: {lines:?}");
+    let drags = Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: true, no_defender_step: true, teleport: None };
+    let none = |_: &mut State, _: &mut Vec<UnitStatic>| {};
+    let (st, held, lines, _) = defender_step_charge(CURRENT_RULES_EPOCH, drags.clone(), none);
+    assert!(stepped_in(&held, &drags, none, 2) < 1e-6 && held.hit_and_run_round[2] != st.round, "its player drags it: no core step, the use stays open");
+    assert_eq!(lines.iter().filter(|l| l.as_str() == "Hit & Run Fighter: Defender may step up to 3\" out of the melee - its player moves it").count(), 1, "{lines:?}");
+}
+
+/// R4: a charged unit the melee wiped takes no step and says nothing.
+#[test]
+fn m4a_a_wiped_charged_unit_takes_no_step() {
+    let terrain = flat_board();
+    let (st, mut statics) = melee_line(6.0, 2, 1, vec![blade(4, 2)], 2, 1, vec![]);
+    statics[2].hit_and_run_fighter_active = true;
+    let ActStep::Done { state, lines, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b")], hit_fail_pass) else { panic!() };
+    assert_eq!(state.alive[2], 0, "fixture: the charge wipes the unit");
+    assert!(!lines.iter().any(|l| l.text.contains("Hit & Run")), "a wiped unit says nothing");
+}
+
+/// A charged unit that finds no step (here: no enemy left to step away from) is refused with one line, never silently.
+#[test]
+fn m4a_a_charged_unit_with_no_step_to_take_says_so() {
+    let terrain = flat_board();
+    let (mut st, mut statics) = melee_line(6.0, 1, 1, vec![blade(1, 1)], 2, 3, vec![blade(1, 2)]);
+    statics[2].hit_and_run_fighter_active = true;
+    (st.alive[1], st.positions[1], st.wounds[1]) = (0, vec![], vec![]); // the charger stands alone and falls to the strike-back
+    let ActStep::Done { state, lines, .. } = drive_charge(&statics, &st, &terrain, vec![Begin, charge_intent("b")], hit_fail_pass) else { panic!() };
+    assert_eq!((state.alive[0], state.alive[2] > 0), (0, true), "fixture: the strike-back kills the charger");
+    let held: Vec<_> = lines.iter().filter(|l| l.rule == "hit_and_run_held").map(|l| l.text.as_str()).collect();
+    assert_eq!(held, ["Hit & Run Fighter: Defender stays put - it finds no step out of the melee"], "{:?}", lines.iter().map(|l| &l.text).collect::<Vec<_>>());
+    assert_ne!(state.hit_and_run_round[2], st.round, "no step, the round's use stays open");
+}
+
