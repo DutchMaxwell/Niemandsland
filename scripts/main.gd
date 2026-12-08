@@ -4165,7 +4165,7 @@ func _solo_deploy_begin_side(ai_neg_z: bool) -> void:
 	var zone := Rect2(Vector2(-w / 2.0, zmin), Vector2(w, depth))
 	var queued: int = solo_controller.deploy_begin(zone, _solo_deploy_fsm.get("objectives", []),
 		_solo_deploy_fsm.get("blocked_normal", Callable()), _solo_deploy_fsm.get("blocked_flying", Callable()),
-		int(_solo_deploy_fsm.get("seed", 0)), Callable(), _solo_deploy_gates_for(solo_controller.ai_slot))
+		int(_solo_deploy_fsm.get("seed", 0)), _solo_deploy_gates_for(solo_controller.ai_slot))
 	print("[Solo/AI] deployment queued: %d AI unit(s) (%d scouts held for the scout phase)" % [
 		queued, solo_controller.deploy_scouts_pending()])
 	# Ambush reserves on BOTH sides (GF/AoF v3.5.1 p.13 "May be set aside before deployment") —
@@ -4269,7 +4269,6 @@ func _solo_phase_start() -> void:
 		terrain_overlay.set_style_zones(style, int(zone["player"]) if str((phases[i] as Array)[2]) == "own" else 0)
 	if ai_side:
 		solo_controller.deploy_set_zone(_solo_style_rect(style, int(zone["player"])),
-			DeploymentCatalog.zone_test(str(zone["id"]), int(zone["player"]), _deploy_board_in()),
 			DeploymentCatalog.zone_shapes(str(zone["id"]), int(zone["player"]), _deploy_board_in()))
 		solo_controller.deploy_set_gates(phase_gates)
 		var done: Array = solo_controller.deploy_place_n(quota)
@@ -21115,6 +21114,7 @@ func _init_radial_menu() -> void:
 
 	# Connect army_spawned signal to initialize caster markers for imported units
 	opr_army_manager.army_spawned.connect(_on_army_spawned_init_caster_markers)
+	opr_army_manager.army_spawned.connect(_on_army_spawned_log_hero_joins)
 	# A unit created MID-GAME (Reinforcement, and the Spawn/Split family behind it) needs the exact
 	# same HUD treatment. The dock only ever rebuilt on army_spawned, so without this a runtime unit
 	# was on the table but had no card and no markers.
@@ -21133,6 +21133,14 @@ func is_radial_menu_open() -> bool:
 
 
 ## Initialize caster and status markers for all units when an army is spawned
+## A list's Hero join the rules core refused (Tough over 6, a one-model host, a second Hero, a Skirmish book) is
+## named in the battle log: the Hero deploys as his own unit, never silently.
+func _on_army_spawned_log_hero_joins(_army: OPRApiClient.OPRArmy, _models: Array[Node3D]) -> void:
+	for line in opr_army_manager.last_hero_join_refusals:
+		if battle_log != null:
+			battle_log.log_event(BattleLog.Category.GENERAL, "Hero join refused: %s" % str(line), false)
+
+
 func _on_army_spawned_init_caster_markers(army: OPRApiClient.OPRArmy, _models: Array[Node3D]) -> void:
 	if not radial_menu_controller:
 		return
