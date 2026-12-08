@@ -62,8 +62,10 @@ static func applies(main) -> bool:
 ## `interference` (a foe's token spend against an AI cast, `interference:<seq>:<caster>:<slot>`) starts ON with the cast door.
 const CHOICE_KINDS := ["takedown_model", "wound_alloc", "interference", "strike_back", "reanimation"]
 const CHOICE_DEFAULT_ON := ["takedown_model", "wound_alloc", "strike_back", "versatile_mode", "spot_markers", "blast_split",
-	"push", "push_to", "push_replace", "post_melee", "interference", "reanimation"]
+	"push", "push_to", "push_replace", "post_melee", "interference", "reanimation", "hero_morale"]
 static var _choice_on: Dictionary = {}
+static var dangerous_core_runs := 0
+static var wound_morale_core_runs := 0
 
 
 static func choice_enabled(id: String) -> bool:
@@ -295,7 +297,8 @@ const METERS_TO_INCHES := 39.3701
 static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 	var ids: Array = interference_probes(transcript) + surprise_alloc_probes(main, unit, transcript) \
 		+ cast_wound_probes(main, transcript) + effect_wound_probes(main, unit, transcript) \
-		+ reanimation_probes(main, unit, transcript)
+		+ dangerous_wound_probes(main, unit, transcript) + reanimation_probes(main, unit, transcript) \
+		+ hero_morale_probes(main, unit, transcript)
 	if not any_choice_enabled():
 		return ids
 	for i in range(transcript.size() - 1, -1, -1):
@@ -455,6 +458,36 @@ static func cast_wound_probes(main, transcript: Array) -> Array:
 						if not seen.has(sid):
 							seen[sid] = true
 							ids.append(sid)
+	return ids
+
+
+## Dangerous terrain wound allocation (`wound_alloc:dangerous:<unit>:0`), probed unseen like the cast's: offered for every
+## human-owned unit that is no regiment. The core opens it only where host + living joined heroes have a real choice.
+static func dangerous_wound_probes(main, unit: GameUnit, transcript: Array) -> Array:
+	if unit == null or not choice_enabled("wound_alloc") or main._solo_is_ai_unit(unit): return []
+	if main.opr_army_manager != null and main.opr_army_manager.regiments.has(unit.unit_id): return []
+	var id := "wound_alloc:dangerous:%s:0" % unit.unit_id
+	return [] if transcript.any(func(e: Variant) -> bool: return str((e as Dictionary).get("id", "")) == id) else [id]
+
+
+## Human hero-morale choice (`hero_morale:<unit>`) for involved human units with undecided `hero_tests_morale` and a living hero.
+static func hero_morale_probes(main, unit: GameUnit, transcript: Array) -> Array:
+	if not choice_enabled("hero_morale"): return []
+	var seen := {}
+	var cands: Array = [unit] if unit != null else []
+	for d in transcript:
+		if str(d.get("t", "")) == "choice": seen[str(d.get("id", ""))] = true
+		elif str(d.get("t", "")) == "intent":
+			for k in ["shoot", "charge"]:
+				var u = main.opr_army_manager.game_units.get(str(d.get(k, "")))
+				if u is GameUnit and not cands.has(u): cands.append(u)
+	var ids: Array = []
+	for gu in cands:
+		if gu == null or main._solo_is_ai_unit(gu) or gu.unit_properties.has("hero_tests_morale") or gu.get_alive_count() <= 0: continue
+		var id := "hero_morale:%s" % gu.unit_id
+		if not seen.has(id) and (gu.get_attached_heroes().any(func(h: Variant) -> bool: return h is GameUnit and (h as GameUnit).get_alive_count() > 0) \
+				or not (main._solo_aura_hero_for_morale(gu, gu.get_quality()) as Dictionary).is_empty()):
+			seen[id] = true; ids.append(id)
 	return ids
 
 
@@ -779,6 +812,8 @@ static func choice_purpose(id: String, transcript: Array = []) -> String:
 			return "post-melee move"
 		"interference":
 			return _cast_spell_of(transcript, id.get_slice(":", 2)) if not transcript.is_empty() else "interference"   # the table's request names the spell
+		"hero_morale":
+			return "hero morale choice"
 		"reanimation":
 			return "Reanimation allocation"
 	return "choice"
@@ -826,7 +861,8 @@ static func answer_fits(id: String, options: Array, option: String) -> bool:
 ## table's own kind, leg and purpose (`CAST_KINDS`), the cast presentation follows the core's lines and dice, a hit buff /
 ## debuff lands on the table as the cast resolves, and the cast leg's `pre` block is written when the casts are over. Empty = no casts.
 static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
-		on_throw: Callable = Callable(), keep_handle := false, beat: Callable = Callable(), cx := {}) -> Dictionary:
+		on_throw: Callable = Callable(), keep_handle := false, beat: Callable = Callable(), cx := {},
+		on_line: Callable = Callable()) -> Dictionary:
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	var enforce: bool = main.object_manager._strict_movement_enforced()
 	var printed := 0
@@ -863,6 +899,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			var line: Dictionary = lines[i]
 			if not cx.is_empty():
 				await _cast_line(main, unit, cx, line)
+			if on_line.is_valid():
+				await on_line.call(line)   # the melee show cuts its phase card before the line that opens the next one
 			# P4.D-48: a melee line carries "{cite}" where the table cites its rules book (the core holds no book version).
 			main._log_rule_event(int(line["category"]), str(line["text"]).replace("{cite}",
 				OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))), ai, str(line["detail"]))
@@ -897,6 +935,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			if id.begins_with("wound_alloc:"):
 				unsaved.erase(str(r["owner"]))
 				unsaved.erase("")
+			if id.begins_with("hero_morale:"):
+				owner.unit_properties["hero_tests_morale"] = (option != "unit")
 			if answer_fits(id, options, option):
 				transcript.append({"t": "choice", "id": id, "option": option})
 				if interference:
@@ -916,6 +956,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				regroup(main, unit, landed["moved_self"])   # 27c-3 (D-27c Q3): an AI unit always takes the core placer
 			if not cx.is_empty():
 				await _cast_finish(main, cx)
+			held_defender_steps += lines.filter(func(l: Dictionary) -> bool: return str(l.get("rule", "")) == "hit_and_run_held").size()
 			var prev_cl2 := _charge_landing
 			_charge_landing = prev_cl2 or is_charge
 			await land_delta(main, _tokens_the_core_changed(core, h, r.get("delta", [])), start_models, landed,
@@ -1586,7 +1627,7 @@ static func dump_legacy() -> void:
 	var f := FileAccess.open(path, FileAccess.WRITE) if path != "" else null
 	if f != null:
 		var out := {"legacy": legacy, "legacy_sets": legacy_sets, "core_ai_runs": ai_runs, "core_ai_refusals": ai_refusals, "land_illegal": land_illegal,
-			"core_ai_charges": ai_charges, "held_ai_charges": held_charges,
+			"core_ai_charges": ai_charges, "held_ai_charges": held_charges, "held_defender_steps": held_defender_steps,
 			"cast_door": {"seen": cast_seen, "taken": cast_taken, "fallbacks": cast_fallbacks, "probe_refusals": cast_probe_refusals,
 			"reasons": cast_probe_reasons.slice(0, 40), "not_asked": cast_not_asked, "sub_taken": cast_sub_taken,
 			"sub_refusals": cast_sub_refusals, "sub_reasons": cast_sub_reasons.slice(0, 40)}}
@@ -1724,6 +1765,8 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 static var ai_charges := 0
 ## AI charges the door held because the core could not take them (no table resolved them; `_hold_charge`).
 static var held_charges := 0
+## M4a: how often the core refused a charged unit its Hit & Run step and said so (a mixed unit, or nowhere to step).
+static var held_defender_steps := 0
 ## True while the charge door drives: the core moves both units before it wounds them, so a landing names its model by slot
 ## (the table's start positions are the planner's, not the core's), and the fatigue the fight writes is the core's own.
 static var _charge_landing := false
@@ -1768,12 +1811,15 @@ static func run_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
 		maxi(0, int(report.get("target_wounds_start", main._solo_unit_wounds_now(tu))) - main._solo_unit_wounds_now(tu))]
 	var t: Array = [{"t": "begin"}, {"t": "paid", "start": true, "dangerous": true, "beats": not report.has("charge_door"),
 		"surprise": not report.has("charge_door"), "pre_melee": pre_melee},
-		{"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id}]
+		{"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id, "no_defender_step": not main._solo_is_ai_unit(target)}]
 	var wounds := [main._solo_unit_wounds_now(unit), main._solo_unit_wounds_now(target), main._solo_combined_alive(target)]
 	main._solo_stage_begin("%s charges %s" % [unit.get_name(), target.get_name()])
 	_charge_landing = true
 	_beat_actor = unit if report.has("charge_door") else null   # the charge call resolves the charger's beats: the core writes them first
-	var r: Dictionary = await drive(main, main._solo_core_ai_h, unit, t, true)
+	var show := {"cur": "Charge", "att": unit, "def": tu}
+	var r: Dictionary = await drive(main, main._solo_core_ai_h, unit, t, true, Callable(), false,
+		func(ev: String, a: Dictionary, faces: Array) -> void: await _melee_beat(main, t, show, ev, a, faces), {},
+		func(line: Dictionary) -> void: await _melee_line(main, show, line))
 	_beat_actor = null
 	_charge_landing = false
 	if str(r["step"]) == "done":
@@ -2281,6 +2327,58 @@ static func _record_shots(main, unit: GameUnit, target: GameUnit, shots: Array, 
 ## The AP it returns is not used: the core's volley carries it.
 static func _spend_tag(main, target: GameUnit) -> void:
 	main._solo_spend_piercing_tag(target)
+
+
+## The melee show on the core's steps (presentation only: stage cards and hit cues, no die, no state, no log line). `show` holds the
+## open card's title (`cur`), the charger (`att`), the charged unit (`def`) and the unit of the last hit roll (`striker`). A card
+## is titled when it closes, so a line can still rename the open one (the Impact dice are thrown before the line that names them).
+static func _melee_card(main, show: Dictionary, next: String) -> void:
+	if str(show["cur"]) != next:
+		await main._solo_stage_phase(str(show["cur"]))
+		show["cur"] = next
+
+
+## Before each hit roll the striker's card opens (the charger's side: "<charger> strikes"; the other: "Counter" after the
+## core's strike-first line, else "<target> strikes back"); after each save roll the hits burst at the struck models; the
+## morale roll opens "Morale"; the end closes the open card.
+static func _melee_beat(main, transcript: Array, show: Dictionary, ev: String, a: Dictionary, faces: Array) -> void:
+	var kind := str(a.get("kind", ""))
+	if ev == "done":
+		await main._solo_stage_phase(str(show["cur"]))
+	elif ev != "throw" and ev != "thrown":
+		return
+	var roller := _roller_of(main, show["att"], transcript, str(a.get("owner", "")), str(a.get("owner_key", "")))
+	var side := func(u: GameUnit) -> int: return int(u.unit_properties.get("player_id", 0))
+	var own: bool = roller != null and side.call(roller) == side.call(show["att"])
+	if ev == "throw" and kind == "attack":
+		show["striker"] = roller
+		var counter: bool = not own and bool(show.get("counter", false))
+		show.erase("counter")
+		await _melee_card(main, show, "%s strikes" % (show["att"] as GameUnit).get_name() if own else "Counter" if counter \
+			else "%s strikes back" % (show["def"] as GameUnit).get_name())
+	elif ev == "throw" and kind == "morale":
+		await _melee_card(main, show, "Morale")
+	elif ev == "thrown" and kind == "defense" and show.get("striker") != null and roller != null \
+			and side.call(show["striker"]) != side.call(roller):
+		main._vfx_hit_strip(roller, faces.size(), AiCombatMath.count_blocks(faces, int(a["target"]), 0), show["striker"])
+
+
+## The cards a core line opens or renames, before the line is logged: Impact, the strike-back nobody rolls, the result, Morale
+## without a roll, Consolidation.
+static func _melee_line(main, show: Dictionary, line: Dictionary) -> void:
+	var text := str(line["text"])
+	if text.contains("Impact(") and text.contains(" rolls "):
+		show["cur"] = "Impact"
+	elif text.begins_with("Counter: "):
+		show["counter"] = true
+	elif text.contains("no melee weapons"):
+		await _melee_card(main, show, "%s strikes back" % (show["def"] as GameUnit).get_name())
+	elif text.begins_with("Melee result:"):
+		await _melee_card(main, show, "Melee result")
+	elif text.begins_with("Consolidation:") or text.contains(" consolidates "):
+		await _melee_card(main, show, "Consolidation")
+	elif str(show["cur"]) == "Melee result" and text.contains("morale"):
+		await _melee_card(main, show, "Morale")
 
 
 ## Step 42b: the table's show around an AI volley (_solo_resolve_ai_volley's calls in its order) on the core's steps:
@@ -2959,7 +3057,7 @@ static func _land_stamps(main, gu: GameUnit, d: Dictionary) -> void:
 		# of melee-only once-per-round stamps (`growth_strike_round` -> `regenerative_strength_round`).
 		var first_pick: bool = key == "versatile_pick_round" and value == int(main.opr_army_manager.current_round) and was < value   # the core latched this round, the table did not (see `_land_versatile_mode`)
 		first_pick = first_pick or key == "act_moved_round"   # lead ruling R2: the core is the only writer of the own-activation move stamp
-		if not (_charge_landing and key in ["growth_strike_round", "moved_round", "vs_mark_round"]) and not first_pick and not (_beat_actor != null and BEAT_STAMPS.has(key)):
+		if not (_charge_landing and key in ["growth_strike_round", "moved_round", "vs_mark_round", "retreating_strike_round"]) and not first_pick and not (_beat_actor != null and BEAT_STAMPS.has(key)):
 			stamp_splits += 1
 			push_error("CoreActivation.land_delta: %s.%s differs (table %d, core %d)" % [gu.get_name(), prop, was, value])
 		main._sync_unit_property(gu, prop, value)
@@ -3622,11 +3720,16 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		t = t.filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed")
 	elif not t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "placed"):
 		t.append({"t": "placed", "positions": attacker.get_alive_models_with_attached().map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node)), "trails": []})
-	t.append({"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id, "no_step": true})
+	# M4a: the core takes the charged unit's Hit & Run step for an AI-owned unit; a player's own unit is the player's drag.
+	t.append({"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id, "no_step": true,
+		"no_defender_step": not main._solo_is_ai_unit(target)})
 	if auto: t.append({"t": "choice", "id": "post_melee:%s" % attacker.unit_id, "option": "auto"})
 	main._solo_stage_begin("%s charges %s" % [attacker.get_name(), target.get_name()])
 	_skip_post_melee = attacker.unit_id if auto else ""
-	var r: Dictionary = await drive(main, h, attacker, t, false, func(_k: String, _i: int) -> void: note_commit(main, attacker, "charge"))
+	var show := {"cur": "Charge", "att": attacker, "def": tu}
+	var r: Dictionary = await drive(main, h, attacker, t, false, func(_k: String, _i: int) -> void: note_commit(main, attacker, "charge"), false,
+		func(ev: String, a: Dictionary, faces: Array) -> void: await _melee_beat(main, t, show, ev, a, faces), {},
+		func(line: Dictionary) -> void: await _melee_line(main, show, line))
 	_skip_post_melee = ""
 	main._solo_stage_end()
 	if temp_h != 0: core.release(temp_h)
@@ -4536,3 +4639,102 @@ static func note_round_end(army) -> void:
 	_ended_rows.clear()
 	for gu in army.game_units.values():
 		_ended_rows[(gu as GameUnit).unit_id] = rows([gu])[0]
+
+
+## An exit of the Dangerous door that skips the test (or the morale test it owes): nothing is rolled on the table. One
+## battle-log line says what to do by hand, the census counts the hold (`legacy["held_dangerous"]` /
+## `legacy["held_wound_morale"]`) under `reason`: no_tray, no_board, refused, empty_roll.
+static func _hold_effect(main, unit: GameUnit, is_dangerous: bool, reason: String, text: String) -> void:
+	var what := "Dangerous test" if is_dangerous else "morale test"
+	main._log_rule_event(BattleLog.Category.COMBAT, "%s: resolve this %s by hand (%s)" % [unit.get_name(), what, text], true)
+	note_legacy(main, "held_dangerous" if is_dangerous else "held_wound_morale", unit, [], reason)
+
+
+static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Dictionary, owner_label: String, reg = null) -> Dictionary:
+	var cap: Dictionary = main._solo_capture_for_morale(unit)
+	var core: Object = cap["core"]; var h := int(cap["h"])
+	if core == null or h == 0:
+		_hold_effect(main, unit, is_dangerous, "no_board", "the rules core gave no board"); return {}
+	var cite: String = OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
+	var start_models: Array = _start_models(main) if is_dangerous and reg == null else []
+	var landed := {}; var supplied: Array = []; var choice := ""; var printed := 0; var r: Dictionary = {}
+	for _step in 10:
+		r = core.step_dangerous(h, unit.unit_id, core_opts, supplied, choice) if is_dangerous else core.step_wound_morale(h, unit.unit_id, core_opts, supplied)
+		for i in range(printed, (r.get("lines", []) as Array).size()):
+			var line: Dictionary = r["lines"][i]
+			var text := str(line["text"]).replace("{cite}", cite)
+			if str(line.get("rule", "")) in ["dangerous", "banner", "wound_alloc"] or text.contains("is already Shaken") or text.contains("fights on alone"):
+				main._log_rule_event(int(line["category"]), text, true, str(line.get("detail", "")))
+			elif main.battle_log != null: main.battle_log.log_event(int(line["category"]), text, true)
+		printed = maxi(printed, (r.get("lines", []) as Array).size())
+		if is_dangerous and reg == null: await land_step(main, unit, r.get("landings", []), start_models, landed)
+		var st := str(r.get("step", ""))
+		if st == "need_choice":
+			var id := str(r["id"]); var options: Array = r.get("options", [])
+			var opt: String = await main._owner_choice(unit, id, options, choice_purpose(id), int(r.get("wounds", 0)))
+			if id.begins_with("wound_alloc:"): choice = opt if answer_fits(id, options, opt) else "auto"
+			else:
+				unit.unit_properties["hero_tests_morale"] = (opt != "unit"); core_opts["use_hero"] = (opt != "unit"); core_opts["ask_hero_morale"] = false
+			continue
+		if st != "need_roll": break
+		var kind := str(r["kind"]); var tgt := int(r["target"])
+		var meta: Array = {"dangerous": ["Dangerous terrain: %s (a 1 wounds)" % unit.get_name(), "Dangerous terrain test"],
+			"fearless": ["Morale recovery die — Fearless (%d+)" % tgt, "Fearless recovery die"],
+			"no_retreat": ["No Retreat self-wounds (1-%d = wound)" % (tgt - 1), "No Retreat self-wound dice"]}.get(kind,
+			["Morale test: %s (%d+)" % [unit.get_name(), tgt], "morale test"])
+		var faces: Array = await main._owner_roll(unit, int(r["faces"]), tgt, kind, str(meta[0]), {"label": owner_label, "what": str(meta[1])})
+		if kind == "morale": main._solo_spend_once_kind(unit, ["morale"], "Great Banner" if bool(r.get("skip_great_banner", false)) else "")
+		if faces.is_empty():
+			core.release(h); _hold_effect(main, unit, is_dangerous, "empty_roll", "the roll came back empty"); return r
+		supplied.append(faces)
+	if int(r.get("handle", 0)) != 0: core.release(int(r["handle"])); r.erase("handle")
+	core.release(h)
+	if str(r.get("step", "")) != "done":
+		_hold_effect(main, unit, is_dangerous, "refused", "the rules core refused: %s" % str(r.get("reason", r.get("step", "no answer")))); return r
+	if bool(r.get("morale_checked", false)) or bool(r.get("triggered", false)):
+		if int(r.get("self_wounds", 0)) > 0: await main._solo_apply_wounds(unit, int(r["self_wounds"]))
+		await main._solo_apply_morale_outcome(unit, str(r.get("outcome", "passed")), bool(r.get("already_shaken", false)))
+	return r
+
+
+## Standalone Dangerous Terrain test routed exclusively through `NmlCore.step_dangerous`.
+static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictionary:
+	if unit == null or (dice <= 0 and not bool(opts.get("from_terrain", false))): return {}
+	if main.dice_roller_control == null:
+		_hold_effect(main, unit, true, "no_tray", "no dice tray"); return {}
+	var reg = main.opr_army_manager.regiments.get(unit.unit_id) if main.opr_army_manager != null else null
+	var ai: bool = main._solo_is_ai_unit(unit)
+	var r: Dictionary = await _step_effect(main, unit, true, {
+		"dice": dice, "wreck": bool(opts.get("wreck", false)),
+		"unstable": bool(opts["unstable"]) if opts.has("unstable") else (main.solo_controller != null and main.solo_controller.take_unstable_cause(unit)),
+		"cite": OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
+		"human_owner": reg == null and not dangerous_wound_probes(main, unit, []).is_empty(),
+		"check_morale": bool(opts.get("check_morale", false)), "rules_epoch": AiActRecorder.rules_epoch,
+		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
+		"ask_hero_morale": not hero_morale_probes(main, unit, []).is_empty(),
+	}, main._roller_label(unit), reg)
+	if str(r.get("step", "")) == "done":
+		dangerous_core_runs += 1
+		var w := int(r.get("wounds_landed", 0))
+		if w > 0:
+			main._solo_mark_regen_grant_used(unit)
+			if reg != null: main.opr_army_manager.apply_regiment_wounds(reg, int(reg.wounds_taken) + w)
+			elif unit.is_destroyed() and main.radial_menu_controller != null:
+				for hu in unit.get_attached_heroes():
+					if hu is GameUnit and (hu as GameUnit).get_alive_count() > 0:
+						main.radial_menu_controller._update_shaken_markers(hu); main.radial_menu_controller._update_fatigued_markers(hu)
+	return r
+
+
+## Deferred wound-triggered morale check routed exclusively through `NmlCore.step_wound_morale`.
+static func run_wound_morale(main, unit: GameUnit, alive_before: int, wounds_before: int, opts := {}) -> Dictionary:
+	if unit == null: return {}
+	var ai: bool = main._solo_is_ai_unit(unit)
+	var r: Dictionary = await _step_effect(main, unit, false, {
+		"alive_before": alive_before, "wounds_before": wounds_before, "melee": bool(opts.get("melee", false)),
+		"cause": str(opts.get("cause", "Dangerous terrain")), "rules_epoch": AiActRecorder.rules_epoch,
+		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
+		"ask_hero_morale": not hero_morale_probes(main, unit, []).is_empty(),
+	}, str(opts.get("owner", main._roller_label(unit))))
+	if str(r.get("step", "")) == "done": wound_morale_core_runs += 1
+	return r

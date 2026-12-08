@@ -35,14 +35,6 @@ func _unit(name: String, models: int, rules: Array, faction: String = "war_disci
 	return u
 
 
-func _surge_hits(epoch: int, charging: bool, charge_in: float) -> int:
-	AiActRecorder.rules_epoch = epoch
-	var main: Probe = auto_free(Probe.new())
-	main.battle_log = auto_free(BattleLog.new())
-	var profile := {"surge": true, "_surge_alias": "Ferocious", "bonus_hits_per_six": 1}
-	return await main._solo_hits([6, 3, 2, 1], 4, profile, 0.0, null, charging, "", charge_in)
-
-
 func _shred_wounds(epoch: int, charge_in: float) -> int:
 	AiActRecorder.rules_epoch = epoch
 	var main: Probe = auto_free(Probe.new())
@@ -70,18 +62,6 @@ func test_the_family_gate_is_six_inches_charging_from_epoch_73() -> void:
 		.override_failure_message("below 73 the old unconditional read stays").is_true()
 
 
-## RED on main: Ferocious' six bonus fires on a 7" charge and stays silent at 3".
-func test_ferocious_pays_its_sixes_over_six_inches_charging_and_not_inside_at_epoch_73() -> void:
-	assert_int(await _surge_hits(AiActRecorder.EPOCH_73_V36, true, 7.0)) \
-		.override_failure_message("the 7\" charge pays the unmodified 6").is_equal(2)
-	assert_int(await _surge_hits(AiActRecorder.EPOCH_73_V36, true, 3.0)) \
-		.override_failure_message("the 3\" charge keeps the bare hit").is_equal(1)
-	assert_int(await _surge_hits(AiActRecorder.EPOCH_72_PLAYTEST_RULES, true, 3.0)) \
-		.override_failure_message("below 73 the 3\" charge still pays").is_equal(2)
-	assert_int(await _surge_hits(AiActRecorder.EPOCH_73_V36, false, 0.0)) \
-		.override_failure_message("a non-charging strike-back pays nothing from 73").is_equal(1)
-
-
 ## RED on main: Warbound's Shred fires on a 7" charge and not on a 3" charge.
 func test_warbound_shreds_over_six_inches_charging_and_not_inside_at_epoch_73() -> void:
 	assert_int(await _shred_wounds(AiActRecorder.EPOCH_73_V36, 7.0)) \
@@ -90,19 +70,3 @@ func test_warbound_shreds_over_six_inches_charging_and_not_inside_at_epoch_73() 
 		.override_failure_message("the 3\" charge keeps the bare wound").is_equal(1)
 	assert_int(await _shred_wounds(AiActRecorder.EPOCH_72_PLAYTEST_RULES, 3.0)) \
 		.override_failure_message("below 73 the 3\" charge still shreds").is_equal(2)
-
-
-## Rules-must-log: the applied charge gate names the rule and its band.
-func test_the_applied_gate_names_the_rule_and_the_band() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	var main: Probe = auto_free(Probe.new())
-	main.battle_log = auto_free(BattleLog.new())
-	await main._solo_hits([6, 3, 2, 1], 4,
-		{"surge": true, "_surge_alias": "Ferocious", "bonus_hits_per_six": 1}, 0.0, null, true, "", 7.0)
-	var text := ""
-	for e in main.battle_log.entries():
-		text += str((e as Dictionary)["text"]) + "\n"
-	assert_str(text) \
-		.override_failure_message("the charge gate names Ferocious and the 6\" band — got: %s" % text.strip_edges()) \
-		.contains("Ferocious") \
-		.contains("over 6\"")

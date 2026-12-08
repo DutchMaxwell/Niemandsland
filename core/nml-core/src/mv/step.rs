@@ -56,6 +56,10 @@ const OVERLAP_EPS_M: f64 = 0.0005;
 /// `SoloController.GATE_SLACK_EPS_IN` :159 — the packed-contact epsilon every
 /// gate displacement budget carries on top of its band slack.
 const GATE_SLACK_EPS_IN: f64 = 0.05;
+/// The furthest a model's landed trail may run past its band: the trim leaves `OVERLAP_EPS_M` (`trim_to_band`) and the
+/// gate may still displace a full-band mover by `GATE_SLACK_EPS_IN` (`gate_caps`). The activation step's distance check
+/// (`activation::check_move`) accepts exactly this, so a move this door lands is never refused there.
+pub const DOOR_BAND_SLACK_IN: f64 = GATE_SLACK_EPS_IN + OVERLAP_EPS_M / IN2M;
 /// `SoloController.CHARGE_CAP_MARGIN_IN` / `CHARGE_CAP_BISECT` (#183): a capped charge trail ends strictly inside
 /// band + contact epsilon; twelve bisections on the pre-gate -> gated segment.
 const CHARGE_CAP_MARGIN_IN: f64 = 0.001;

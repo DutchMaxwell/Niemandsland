@@ -28,6 +28,13 @@ under `AI LAYER LINES: N`, just above the counter. Hard failures (ai_layer()): a
 scripts/ it reaches by calls or property get/set bodies (DICE_TOKENS; CallGraph: by name, transitive, the message names
 the chain; its limit is spelled out there), an id that is gone, and a caller in a counted rule function of RULE_FILES.
 
+The manifest's `sweeps` section names rule families taken by call graph instead of by name: {sweep: {"groups": [...],
+"adapters": {function id: reason}}}. The groups are counted as always; an adapter decides nothing (it packs a core
+door's query and applies its answer, draws a panel, writes a log text, relays to a peer) and is listed as
+`adapter <sweep> <id> <lines> <reason>` under `ADAPTER LINES: N`, outside the counter. Hard failures (sweeps()): an
+adapter that is counted too, has no reason, holds a dice token or is gone, and the closure: a function that no group,
+ai_layer or adapter lists while every one of its callers sits in the sweep.
+
   python3 tools/table_census.py            print the report
   python3 tools/table_census.py --write    rewrite the committed report (lines and prod callers only)
   python3 tools/table_census.py --runtime census.json   print the report + the soak's table share of AI volleys
@@ -86,6 +93,8 @@ WORD = re.compile(r"[A-Za-z_]\w*")
 # Rule code for the ai_layer caller guard: a counted function of these files resolves rules on the table, so a
 # function it calls is not a mere AI choice. (The AI's own decision code in scripts/solo/ may call its choosers.)
 RULE_FILES = ("scripts/main.gd",)
+# Entered by the engine, not by a caller: a sweep never takes one in for having no caller outside the family.
+ENGINE_ENTRY = re.compile(r"^_(?:ready|process|physics_process|input|unhandled_input|unhandled_key_input|notification|init|enter_tree|exit_tree|draw)$|^_on_")
 
 
 def strip_comment(line):
@@ -152,6 +161,7 @@ def census(root, manifest, sites=None, sources=None):
     members = {i: g for g, ids in manifest["groups"].items() for i in ids}
     allowed = manifest.get("allowed_callers", {})
     rows, bad = [], set()
+    klasses = {m.group(1): rel for rel, s in sources.items() for ln in s.lines[:40] if (m := CLASS.match(ln))}
     for group, ids in sorted(manifest["groups"].items()):
         for ident in sorted(ids):
             file, _, name = ident.partition(":")
@@ -181,6 +191,12 @@ def census(root, manifest, sites=None, sources=None):
                         hit = far.search(code)
                     else:
                         hit = call.search(code) or (ref.search(code) and CALLISH.search(code))
+                        if hit and rel != file and other.span(name) is not None and not other.is_decl(name) \
+                                and not re.search(r"\.\s*%s\(" % name, code) and not ref.search(code):
+                            hit = None   # a bare name( in a file with its own function of that name calls its own
+                        if hit and (q := re.search(r"\b([A-Z]\w*)\s*\.\s*%s\(" % name, code)) and \
+                                klasses.get(q.group(1), file) != file and len(call.findall(code)) == 1:
+                            hit = None   # Other.name( names another script class that has its own function of that name
                     if hit:
                         n[not rel.startswith("test/")] += 1
                         caller = f"{rel}:{other.enclosing(i)}"
@@ -289,6 +305,57 @@ def ai_layer(root, manifest, sources):
             if start is not None and src.rel != ident and (m := data.search("\n".join(src.code[start:start + src.span(name)]))):
                 bad.append(f"ai_layer {ident}: its declaration {m.group(1)} is read by counted code {caller} (group {g}): "
                            "rule data stays counted")
+    return rows, bad
+
+
+def sweeps(root, manifest, sources):
+    """Return (rows, problems) for the manifest's `sweeps` section: {name: {"groups": [group, ...], "adapters": {function
+    id: reason}}}. A sweep is one rule family taken by its call graph instead of by its names: its counted groups plus
+    its adapters (functions that decide nothing: they pack a core door's query and apply its answer, draw a panel, write
+    a log line, relay to a peer). rows: (sweep, id, lines, reason); adapter lines never enter the counter. Problems:
+    an adapter that is no function id, is not in the source, has no reason, is also counted or an ai_layer id, or holds a
+    dice or random token (dice are rules); and the closure: a column-0 function of scripts/ that no group, ai_layer or
+    adapter lists, is no engine entry (ENGINE_ENTRY) and whose callers (CallGraph, at least one) ALL sit in the sweep.
+    Such a function belongs to the family whatever its name is, so somebody has to say what it is."""
+    spec = manifest.get("sweeps", {})
+    if not spec:
+        return [], []
+    counted = {i: g for g, ids in manifest["groups"].items() for i in ids}
+    classified = set(counted) | set(manifest.get("ai_layer", {})) | {i for sw in spec.values() for i in sw.get("adapters", {})}
+    graph, rows, bad, callers = CallGraph(sources, root), [], [], {}
+    ident = lambda node: f"{node[0]}:{node[1]}"
+    for nodes in graph.by_name.values():
+        for node in nodes:
+            for callee in graph.callees(node):
+                callers.setdefault(callee, set()).add(ident(node))
+    for sweep, sw in sorted(spec.items()):
+        adapters = sw.get("adapters", {})
+        for i, reason in sorted(adapters.items()):
+            file, _, name = i.partition(":")
+            src = sources.get(file)
+            if not name:
+                bad.append(f"adapter {i} is not a function id (a sweep lists functions, 'file:function')")
+                continue
+            if src is None or src.span(name) is None:
+                bad.append(f"adapter {i} is not in the source (a deleted function leaves the manifest in the same diff)")
+                continue
+            if not isinstance(reason, str) or not reason.strip():
+                bad.append(f"adapter {i} has no reason (name the door it calls, or say why it decides nothing)")
+            bad += [f"adapter {i} is also counted in group {g} as {o}: a function is a rule or an adapter, never both"
+                    for o, g in sorted(counted.items()) if _overlap(i, o)]
+            bad += [f"adapter {i} is also the ai_layer id {o}" for o in sorted(manifest.get("ai_layer", {})) if _overlap(i, o)]
+            if dice := dice_tokens(src.code[src.start(name):src.start(name) + src.span(name)]):
+                bad.append(f"adapter {i} holds a dice or random token ({', '.join(dice)}): dice are rules, it is counted")
+            rows.append((sweep, i, src.span(name), " ".join(str(reason).split()) if isinstance(reason, str) else ""))
+        family = {i for g in sw.get("groups", []) for i in manifest["groups"].get(g, [])} | set(adapters)
+        for rel, funcs in sorted(graph.by_file.items()):
+            for name, nodes in sorted(funcs.items()):
+                node = next((n for n in nodes if n[2] == sources[rel].start(name)), None)
+                who = callers.get(node, set()) - {f"{rel}:{name}"}
+                if node and who and who <= family and f"{rel}:{name}" not in classified and rel not in classified \
+                        and not ENGINE_ENTRY.match(name):
+                    bad.append(f"sweep {sweep}: {rel}:{name} is not classified - every caller sits in the sweep "
+                               f"({', '.join(sorted(who)[:3])}): list it in a group of the sweep, or as an adapter with its reason")
     return rows, bad
 
 
@@ -496,7 +563,7 @@ def tool_callers(root, manifest, files):
     return rows, hits
 
 
-def render(rows, tags=None, callers=None, owners=None, groups=(), ai=None):
+def render(rows, tags=None, callers=None, owners=None, groups=(), ai=None, adapters=None):
     """`groups`: the manifest's group names; a group whose functions are all deleted (an empty list) still prints its
     `TOTAL 0` row, so the report shows the retired group. `ai`: the ai_layer rows (None = the manifest has no such
     section, nothing is printed; an empty list prints `AI LAYER LINES: 0`). They never enter the counter."""
@@ -514,6 +581,9 @@ def render(rows, tags=None, callers=None, owners=None, groups=(), ai=None):
     if ai is not None:
         out.append(f"AI LAYER LINES: {sum(n for _, n, _ in ai)}")
         out += [f"ai_layer {ident} {n} {reason}" for ident, n, reason in ai]
+    if adapters:
+        out.append(f"ADAPTER LINES: {sum(r[2] for r in adapters)}")
+        out += [f"adapter {sweep} {ident} {n} {reason}" for sweep, ident, n, reason in adapters]
     out.append(f"TABLE LINES LEFT: {total}")
     if callers:
         out += ["", "TEST CALLERS BY TAG"] + [f"test_callers {tag} {n} {sites}" for tag, (n, sites) in sorted(callers.items())]
@@ -525,7 +595,7 @@ def prod_only(text):
     the text `--write` commits. A test added or removed must not move the committed file nor turn --check red; the
     printed report keeps both."""
     head = text.split("TEST CALLERS BY TAG", 1)[0].rstrip()
-    return "".join(" ".join(p[:-1] if len(p) == 5 and p[0] not in ("owner", "ai_layer") else p) + "\n" for p in (ln.split() for ln in head.splitlines()))
+    return "".join(" ".join(p[:-1] if len(p) == 5 and p[0] not in ("owner", "ai_layer", "adapter") else p) + "\n" for p in (ln.split() for ln in head.splitlines()))
 
 
 def _parse_report(text):
@@ -540,6 +610,8 @@ def _parse_report(text):
                 out[("AI LAYER LINES:",)] = (int(p[3]),)
             elif p and p[0] == "ai_layer":
                 out[("ai_layer", p[1])] = (int(p[2]),)
+            elif p and p[0] == "adapter":
+                out[("adapter", p[2])] = (int(p[3]),)
             elif p and p[0] == "owner" and len(p) == 5:
                 out[("owner", f"{p[1]}:{p[2]}")] = (int(p[3]),)
             elif len(p) == 4:
@@ -735,18 +807,19 @@ def main(argv=None):
     sites, sources = [], load_sources(args.root)
     rows, bad = census(args.root, manifest, sites, sources)
     ai_rows, ai_bad = ai_layer(args.root, manifest, sources) if "ai_layer" in manifest else (None, [])
+    adapter_rows, sweep_bad = sweeps(args.root, manifest, sources)
     owners, unowned = owner_rows(sites, manifest)
     tags, untagged = planner_tags(args.root, manifest)
     callers, hits = test_callers(args.root, manifest)
     gate = hits.get(args.gate_tag, []) if args.gate_tag else []
     for ident in gate:
         print(f"::error::test caller of {args.gate_tag}: {ident}")
-    text = render(rows, tags, callers, owners, manifest["groups"], ai_rows)
-    for problem in untagged + ai_bad:
+    text = render(rows, tags, callers, owners, manifest["groups"], ai_rows, adapter_rows)
+    for problem in untagged + ai_bad + sweep_bad:
         print(f"::error::{problem}")
     for callee, caller in unowned:
         print(f"::error::call site of {callee} in {caller} has no owner row (add the function to owners.functions of tools/table_census.json)")
-    if (untagged or unowned or ai_bad) and (args.write or args.check):
+    if (untagged or unowned or ai_bad or sweep_bad) and (args.write or args.check):
         return 1
     want = prod_only(text)
     if args.write:

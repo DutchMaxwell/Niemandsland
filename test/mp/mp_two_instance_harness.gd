@@ -44,6 +44,8 @@ const WA_SHOOTER := "mp2_wa_h"
 const WA_DEFENDER := "mp2_wa_g"
 const PR_ATTACKER := "mp2_pr_a"   # step 29e-2b: the push phase's gunner (the side on turn) and the pushed four-model squad
 const PR_DEFENDER := "mp2_pr_d"
+const DANG_UNIT := "mp2_dang_g"   # dangerous terrain wound_alloc: guest-owned mixed-Tough unit
+const DANG_DROP_UNIT := "mp2_dang_drop"   # dangerous terrain peer-drop mid-prompt fallback unit
 
 var _args: Dictionary = {}
 var _main: Node = null
@@ -82,6 +84,8 @@ var _wa_armed := false              # P4.D-25: the guest's batch dice are switch
 var _wa_prompt := {"opened": 0, "clicks": 0}   # P4.D-25: the guest's wound prompt: opened, scripted clicks fed
 var _saved_choice_timeout := 0.0
 var _pr := {"opened": 0, "spot": [], "pushed": 0}   # step 29e-2b: the defender's re-place: prompt opened, its dragged spot
+var _dang := {"opened": 0, "clicks": 0, "done": 0, "drop_opened": 0}
+var _dang_armed := false
 
 
 func _ready() -> void:
@@ -398,6 +402,17 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 		ok = _require_role("guest", action)   # the guest's real click answers the choice: fire-and-forget, the volley waits for it
 		if ok:
 			_feed_wound_clicks(payload.get("clicks", []), str(payload.get("unit", WA_DEFENDER)))
+	elif action == "setup_dangerous_alloc":
+		ok = _setup_dangerous_alloc()
+	elif action == "one_core_dangerous":
+		ok = _require_role("host", action)
+		if ok:
+			_run_one_core_dangerous(str(payload.get("unit", DANG_UNIT)), int(payload.get("dice", 4)))
+	elif action == "arm_dangerous_prompt":
+		ok = _require_role("guest", action)
+		if ok:
+			_arm_dangerous_prompt(str(payload.get("unit", DANG_UNIT)), payload.get("clicks", []),
+				int(payload.get("dice", 4)), int(payload.get("seed", 0)), bool(payload.get("hold_open", false)))
 	elif action == "plant_desync":
 		# Step 54: the host's copy of the guest unit loses a model's wound and gains a wrong Activated flag, nothing on the
 		# wire (round 2: nobody has activated yet).
@@ -976,25 +991,98 @@ func _one_core_shoot(shooter: GameUnit, target: GameUnit) -> bool:
 	return true
 
 
-## P4.D-25: the guest's player: when the wound prompt opens, click the scripted model indices (-1 = right-click), one per
-## frame as the prompt takes them; once it closes the guest's dice are batch again.
-func _feed_wound_clicks(clicks: Array, unit_id := WA_DEFENDER) -> void:
-	var wall := _unit(unit_id)
+## P4.D-25 + dangerous wound_alloc: when the wound prompt opens, click the scripted model indices (-1 = right-click),
+## or hold open until disconnect (`hold_open = true`); once closed, restore batch mode.
+func _feed_wound_clicks(clicks: Array, target_unit = null, counter: Dictionary = {}, hold_open := false) -> void:
+	var wall: GameUnit = target_unit if target_unit is GameUnit else _unit(str(target_unit) if target_unit != null else WA_DEFENDER)
+	var rec := counter if not counter.is_empty() else _wa_prompt
 	var queue := clicks.duplicate()
 	var deadline := Time.get_ticks_msec() + 90000
+	var opened_here := false
 	while Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
 		if _main._solo_model_pick.is_empty():
-			if int(_wa_prompt["opened"]) > 0:
+			if opened_here:
 				break
 			continue
-		_wa_prompt["opened"] = 1
+		opened_here = true
+		if hold_open:
+			rec["drop_opened"] = 1
+			return
+		rec["opened"] = int(rec["opened"]) + 1 if not counter.is_empty() else 1
 		var outcome: Array = _main._solo_model_pick["outcome"]
 		if outcome.is_empty() and not queue.is_empty():
 			var i := int(queue.pop_front())
 			outcome.append({} if i < 0 else {"unit": wall, "index": i})
-			_wa_prompt["clicks"] = int(_wa_prompt["clicks"]) + 1
+			rec["clicks"] = int(rec["clicks"]) + 1
 	SoloHarness.instant(_main)
+
+
+func _setup_dangerous_alloc() -> bool:
+	var specs := [
+		[DANG_UNIT, 2, "Dang Guest", Vector3(0.15, 0.0, -0.10), 9600],
+		[DANG_DROP_UNIT, 2, "Dang Drop", Vector3(0.15, 0.0, 0.05), 9610],
+	]
+	for spec in specs:
+		var unit := _spawn_unit(str(spec[0]), int(spec[1]), str(spec[2]), spec[3], int(spec[4]), 2)
+		if unit == null:
+			return false
+		var rifle := OPRApiClient.OPRWeapon.new()
+		rifle.name = "Core Rifle"
+		rifle.range_value = 24
+		rifle.attacks = 1
+		unit.source_type = "opr"
+		unit.source_data = OPRApiClient.OPRUnit.new()
+		(unit.source_data as OPRApiClient.OPRUnit).weapons.assign([rifle])
+		unit.unit_properties.merge({"game_system": "gf", "faction_folder": "battle_brothers"}, true)
+		var m0 := unit.models[0] as ModelInstance
+		var m1 := unit.models[1] as ModelInstance
+		m0.wounds_max = 1
+		m0.wounds_current = 1
+		m0.properties["weapons"] = [{"name": "Core Rifle"}]
+		m1.wounds_max = 3
+		m1.wounds_current = 3
+		m1.properties["weapons"] = [{"name": "Core Flamer"}]
+		_main.opr_army_manager.game_units[unit.unit_id] = unit
+		_main.radial_menu_controller.initialize_status_markers_for_unit(unit)
+	return true
+
+
+func _run_one_core_dangerous(unit_id: String, dice: int) -> void:
+	var u := _unit(unit_id)
+	if u == null:
+		_fail("one_core_dangerous: unknown unit %s" % unit_id)
+		return
+	await CoreActivation.run_dangerous(_main, u, dice)
+	_dang["done"] = int(_dang["done"]) + 1
+
+
+func _seed_with_one_fail(dice: int) -> int:
+	var rng := RandomNumberGenerator.new()
+	for s in range(1, 5000):
+		rng.seed = s
+		var ones := 0
+		for _i in dice:
+			if rng.randi_range(1, 6) == 1:
+				ones += 1
+		if ones == 1:
+			return s
+	return 1
+
+
+func _arm_dangerous_prompt(unit_id: String, clicks: Array, dice: int, rng_seed: int, hold_open: bool) -> void:
+	var u := _unit(unit_id)
+	if u == null:
+		return
+	_main.seed_tray_rng(rng_seed if rng_seed > 0 else _seed_with_one_fail(dice))
+	SoloHarness.instant(_main, true)
+	_dang_armed = true
+	var on_roll := func(_total: int) -> void:
+		if _dang_armed:
+			_dang_armed = false
+			SoloHarness.instant(_main, false)
+	_main.dice_roller_control.roll_finnished.connect(on_roll, CONNECT_ONE_SHOT)
+	_feed_wound_clicks(clicks, u, _dang, hold_open)
 
 
 func opr_round() -> int:
@@ -1057,7 +1145,7 @@ func _snapshot() -> Dictionary:
 		"tray_rolls": _tray_rolls.duplicate(),
 		"protect_done": _protect_done.duplicate(),
 		"rolled_lines": [],
-		"one_core": {"received": _oc_received.duplicate(), "checks_ok": CoreActivation.checks_ok, "wound_prompt": _wa_prompt.duplicate(), "push_replace": _pr.duplicate()},
+		"one_core": {"received": _oc_received.duplicate(), "checks_ok": CoreActivation.checks_ok, "wound_prompt": _wa_prompt.duplicate(), "push_replace": _pr.duplicate(), "dangerous": _dang.duplicate()},
 	}
 	if _main != null and _main.get("object_manager") != null:
 		for child in _main.object_manager.get_children():

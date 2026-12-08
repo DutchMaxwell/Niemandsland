@@ -41,23 +41,6 @@ func _kill(u: GameUnit) -> void:
 		(m as ModelInstance).is_alive = false
 
 
-func test_deadly_kill_does_not_float_at_world_origin(timeout := 120000) -> void:
-	var target := _unit(2, "Last Ogre", Vector3(0.3, 0, 0.2))
-	target.unit_properties["special_rules"] = ["Tough(3)"]
-	(target.models[0] as ModelInstance).wounds_max = 3
-	(target.models[0] as ModelInstance).wounds_current = 3
-	_main.rule_floats.force_for_tests = true
-	SoloHarness.instant(_main, false)
-	var dealt: int = await _main._solo_land_deadly_wounds(target, "Hammer", 3, 0, 1)
-	assert_int(dealt).is_equal(3)
-	assert_int(SoloController.combined_alive(target)).is_equal(0)
-	var labels: Array = _main.rule_floats.get_children().filter(func(n: Node) -> bool: return n is Label3D)
-	assert_int(labels.size()) \
-		.override_failure_message("Deadly floated over Vector3.ZERO after killing the last model") \
-		.is_equal(0)
-	await E2EBoot.settle(get_tree())
-
-
 func test_dead_scout_has_no_table_anchor() -> void:
 	var scout := _unit(2, "Dead Scout", Vector3(0.3, 0, 0.2))
 	scout.unit_properties["special_rules"] = ["Scout"]

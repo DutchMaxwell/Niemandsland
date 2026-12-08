@@ -1223,13 +1223,7 @@ func _solo_activate_one_ai_body() -> GameUnit:
 				report["core_dangerous"] = int(report["dangerous_dice"])
 				await _solo_ai_core_call(unit, report, null, [])
 			else:
-				var idle_alive: int = SoloController.combined_alive(unit)
-				var idle_wounds: int = _solo_unit_wounds_now(unit)
-				await _run_ai_dangerous(unit, int(report["dangerous_dice"]))
-				# GF 3.6 p.10: wounds that leave the unit at half or less owe the end-of-activation morale test; a Shaken
-				# unit fails it without a die (the core's order: test while Shaken, recover last).
-				if not unit.is_destroyed():
-					await _solo_shooting_morale(unit, idle_alive, _roller_label(unit), idle_wounds, "Dangerous terrain")
+				await CoreActivation.run_dangerous(self, unit, int(report["dangerous_dice"]), {"check_morale": true})
 			if unit.is_destroyed():
 				return unit
 		if bool(report.get("aircraft", false)) and not solo_controller.last_move_paths.is_empty():
@@ -1311,7 +1305,7 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	if core_dangerous:
 		report["core_dangerous"] = dangerous_dice
 	elif dangerous_dice > 0:
-		await _run_ai_dangerous(unit, dangerous_dice)
+		await CoreActivation.run_dangerous(self, unit, dangerous_dice)
 	report["dangerous_wounds_taken"] = wounds_before_dangerous - _solo_unit_wounds_now(unit)   # rules 3.6 melee tally
 	if _solo_activation_unit_gone(unit):
 		return unit
@@ -1382,8 +1376,8 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	# the end of an activation"), so it is excluded here. It fires on wounds that leave the unit at ≤half.
 	if dangerous_models > 0 and not unit.is_destroyed() and not bool(report.get("core_took_dangerous", false)) \
 			and int(report.get("action", 0)) != AiDecision.Action.CHARGE:
-		await _solo_shooting_morale(unit, alive_before_dangerous, _roller_label(unit), wounds_before_dangerous,
-			"Dangerous terrain")
+		await CoreActivation.run_wound_morale(self, unit, alive_before_dangerous, wounds_before_dangerous,
+			{"cause": "Dangerous terrain"})
 	# Below rules 3.6 the Spotter is the activation's END beat. The core's call fires it for a taken bearer and lands
 	# `spotted_round`; a bearer the core did not spot (one it does not know as a Spotter) is held (OD-B1).
 	if unit != null and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 and bool(report.get("core_took_beats", false)) \
@@ -5157,7 +5151,7 @@ func _solo_pay_dangerous(unit: GameUnit, report: Dictionary, pre_cast_only := fa
 	var dice := int(report.get("core_dangerous", 0))
 	report.erase("core_dangerous")
 	if dice > 0:
-		await _run_ai_dangerous(unit, dice)
+		await CoreActivation.run_dangerous(self, unit, dice)
 	if pre_cast_only:
 		return
 	if report.erase("core_beats") and not _solo_activation_unit_gone(unit):   # OD-B1: held, no table beat
@@ -6570,149 +6564,6 @@ func _solo_screened(unit: GameUnit) -> bool:
 	return bool(_solo_screen["screened"])
 
 
-## Hits from a to-hit roll, plus the "on an unmodified 6" bonus-hit rules and Blast. Relentless (>9"
-## shooting: each unmodified 6 adds a hit; `dist_in`=0 in melee yields no bonus), Surge (each unmodified 6
-## adds a hit at ANY range — shooting or melee), and Furious (each unmodified 6 in melee adds a hit, but
-## only for the CHARGING unit — `charging`). Those extra hits resolve BEFORE Blast(X) (GF v3.5.1: Blast
-## multiplies "after resolving other special rules"), which then scales each hit ×min(X, target models).
-## Every multiplication is battle-logged so it is VISIBLE. Uses the shared AiCombatMath.
-func _solo_hits(faces: Array, to_hit: int, profile: Dictionary, dist_in: float, target: GameUnit = null, charging: bool = false, roller: String = "", charge_from_in: float = 0.0, blast_models: int = -1, shooting: bool = false) -> int:
-	# `to_hit` is the caller's UNCLAMPED summed target (D21): Precise's flat +1 folds into that sum and the
-	# one clamp happens here, so a penalty the old per-step clamp swallowed still counts against the +1.
-	# AIG-G2 (EPOCH_73_V36): a weapon-borne Imprecise is Precise's mirror, folded into the same sum.
-	var imprecise: bool = bool(profile.get("imprecise", false))
-	to_hit = AiCombatMath.modified_hit_target(to_hit, (1 if bool(profile.get("precise", false)) else 0) - (1 if imprecise else 0))
-	if bool(profile.get("precise", false)) and battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT, "Precise: +1 to hit", true)
-	if imprecise and battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT, "Imprecise: -1 to hit", true)
-	var hits: int = AiCombatMath.count_hits(faces, to_hit)
-	if bool(profile.get("relentless", false)):
-		var rel_bonus: int = AiCombatMath.relentless_bonus_hits(faces, dist_in)
-		if rel_bonus > 0 and battle_log != null:
-			# Rules-must-log (wave A): the bonus used to land silently — a "1 hit" line that reads
-			# "2 hits" without explanation looks broken, not Relentless. NML-987 origin tag: when the
-			# Relentless flag came in from the target's attackers-side spell grant (Foresight, ...),
-			# the log line names the source spell + the target so the flip is not orphaned by a
-			# silent consume of the token elsewhere.
-			var origin_spell := str(profile.get("_relentless_from_spell", ""))
-			var origin_tag := ""
-			if not origin_spell.is_empty() and target != null:
-				origin_tag = " — from %s on %s" % [origin_spell, target.get_name()]
-			battle_log.log_event(BattleLog.Category.COMBAT, "Relentless: +%d hit%s (unmodified 6s)%s" % [
-				rel_bonus, ("" if rel_bonus == 1 else "s"), origin_tag], true)
-			_solo_rule_float(target, "Relentless +%d" % rel_bonus)
-		hits += rel_bonus
-	if bool(profile.get("surge", false)):
-		var surge_alias := str(profile.get("_surge_alias", ""))
-		# The 3.6 "no distance condition" sentinel (over_in 0) loosens the SHOT leg only:
-		# a melee strike-back and a short charge keep the charge/shot gate (SHO-18b).
-		# C-19 (gate soak 18.11., Pistoleer Sisters): a volley fired at base contact measures an edge gap of 0" or less,
-		# so `dist_in > 0.0` alone read it as melee and the alias paid nothing; the shooting callers say so (`shooting`).
-		var shot_leg: bool = shooting or dist_in > 0.0
-		var sentinel_shot: bool = shot_leg and not charging \
-			and float(profile.get("surge_over_in", 0.0)) < 0.0
-		# Army books 3.6.1: a closest-target alias pays on a charge at the closest valid target only (the core's surge_closest).
-		var surge_closest := bool(profile.get("_surge_closest", false))
-		var surge_alias_live: bool = surge_alias.is_empty() or (charging and _solo_strike_closest if surge_closest
-			else sentinel_shot or (_solo_alias_charge_over(charging, charge_from_in) if charging else _solo_alias_family_over(dist_in)))
-		# Coverage wave: Surge-family gates — within_in (Point-Blank Surge: only within 12") and the
-		# Devout-Boost upgrade (successful unmodified 5s count too when engaging from over 9").
-		var within := float(profile.get("surge_within_in", 0.0))
-		if surge_alias_live and (within <= 0.0 or dist_in <= within):
-			# The entry's own per-six bonus (dead-parameter recount 2026-09-15,
-			# family 2): every shipped row prints 1, so the recorded
-			# +1-per-six replay is unchanged.
-			var bonus: int = AiCombatMath.surge_bonus_hits(faces) * int(profile.get("bonus_hits_per_six", 1))
-			var surge_fives: int = 0
-			if int(profile.get("surge_low", 6)) < 6 and dist_in > float(profile.get("surge_over_in", 0.0)):
-				for f in faces:
-					if int(f) == 5 and 5 >= to_hit:
-						surge_fives += 1
-			bonus += surge_fives
-			if bonus > 0 and battle_log != null:
-				if charging and surge_closest:
-					battle_log.log_event(BattleLog.Category.COMBAT, "%s: charged the closest enemy — bonus hits on unmodified 6s" % surge_alias, true)
-				elif charging and not surge_alias.is_empty():
-					battle_log.log_event(BattleLog.Category.COMBAT,
-						"%s: charged from over %d\" — bonus hits on unmodified 6s" % [
-							surge_alias, int(AiCombatMath.CHARGE_LONG_RANGE_IN)], true)
-				elif not surge_alias.is_empty() and shot_leg:
-					if sentinel_shot and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-						# Rules 3.6: a plain alias pays at any range, so its line names no 9" band.
-						battle_log.log_event(BattleLog.Category.COMBAT,
-							"%s: bonus hits on unmodified 6s" % surge_alias, true)
-					else:
-						battle_log.log_event(BattleLog.Category.COMBAT,
-							"%s: shot from over %d\" — bonus hits on unmodified 6s" % [
-								surge_alias, int(AiCombatMath.LONG_RANGE_IN)], true)
-				# #193 rules-must-log: this was the LAST silent on-6 branch — a "2 hits" tray that
-				# resolves as "3 hits" reads broken, not Surge. EPOCH 38 SURGE MARK: the bridge
-				# (_solo_bridge_granted_flags) folds the marked target's once-grant into THIS
-				# profile flag and tags the source — the mark's own consumption names itself.
-				var surge_src := str(profile.get("_surge_from_spell", ""))
-				if surge_src == "Surge Mark":
-					battle_log.log_event(BattleLog.Category.COMBAT,
-						"Surge Mark: +%d hit%s (unmodified 6s) against the marked %s (once)" % [
-							bonus, ("" if bonus == 1 else "s"),
-							(target.get_name() if target != null else "target")], true)
-					_solo_rule_float(target, "Surge Mark +%d" % bonus)
-				else:
-					battle_log.log_event(BattleLog.Category.COMBAT, "Surge: +%d hit%s (unmodified %s)" % [
-						bonus, ("" if bonus == 1 else "s"), ("6s" if surge_fives == 0 else "5-6s")], true)
-					_solo_rule_float(target, "Surge +%d" % bonus)
-			hits += bonus
-	# Coverage wave: the extra-ATTACK form (Bloodborn/Clan Warrior/Primal/Predator Fighter — "for
-	# each unmodified 6 to hit, roll +1 attack; doesn't apply to newly generated attacks"): the
-	# extra dice are ROLLED (visible tray), not auto-hits, and never re-trigger.
-	if bool(profile.get("surge_attack", false)):
-		var sixes: int = AiCombatMath.surge_bonus_hits(faces)
-		# Primal Boost upgrade: successful unmodified 5s spawn attacks too.
-		if int(profile.get("surge_attack_low", 6)) < 6:
-			for f in faces:
-				if int(f) == 5 and 5 >= to_hit:
-					sixes += 1
-		if sixes > 0:
-			var extra_faces: Array = await _solo_tray_roll(sixes, to_hit, roller if not roller.is_empty() else "AI")
-			var extra_hits: int = AiCombatMath.count_hits(extra_faces, to_hit)
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.COMBAT, "%s: %d extra attack%s from unmodified 6s — %d hit%s" % [
-					str(profile.get("surge_attack_rule", "Extra attacks")), sixes, ("" if sixes == 1 else "s"),
-					extra_hits, ("" if extra_hits == 1 else "s")], true)
-			hits += extra_hits
-	if bool(profile.get("furious", false)):
-		var fur_bonus: int = AiCombatMath.furious_bonus_hits(faces, charging)
-		if fur_bonus > 0 and battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT, "Furious: +%d hit%s on the charge (unmodified 6s)" % [
-				fur_bonus, ("" if fur_bonus == 1 else "s")], true)
-		hits += fur_bonus
-	# Sergeant (wave 5, model-level: the bearer's unmodified 6s deal +1 hit — stamped onto ONE profile
-	# per member by AiEv.stamp_sergeant; the bonus is capped at the bearer's own attack share).
-	var sergeant_attacks: int = int(profile.get("sergeant_attacks", 0))
-	if sergeant_attacks > 0:
-		var sergeant_hits: int = AiCombatMath.sergeant_bonus_hits(faces, sergeant_attacks)
-		if sergeant_hits > 0 and battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT, "Sergeant: +%d hit%s (unmodified 6s)" % [
-				sergeant_hits, ("" if sergeant_hits == 1 else "s")], true)
-		hits += sergeant_hits
-	var blast: int = int(profile.get("blast", 0))
-	if hits > 0 and blast > 1 and target != null:
-		# TC-023 — a Takedown resolves "as if it was a unit of [1]" (GF v3.5.1 p.14), so Blast has exactly
-		# one model to spill onto and can never multiply. Read off the profile, not the takedown flag:
-		# the flag's window is synchronous and has already closed by the time the dice are counted.
-		# C-BLAST-CAP-GROUPS (EPOCH_73_V36, lead ruling D2): a volley fires simultaneously, so a volley caller passes the
-		# models standing at ITS START (`blast_models` >= 0) and the cap ignores the casualties of earlier weapon groups.
-		var models_in_target: int = 1 if bool(profile.get("takedown", false)) else (blast_models if blast_models >= 0 else _solo_combined_alive(target))
-		var boosted: int = AiCombatMath.blast_hits(hits, blast, models_in_target)
-		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT,
-				blast_log_text(blast, hits, boosted, models_in_target) \
-				+ (" (cap read when the volley started)" if blast_models > _solo_combined_alive(target) else ""), true)
-			_solo_rule_float(target, "Blast ×%d → %d" % [maxi(boosted / maxi(hits, 1), 1), boosted])
-		hits = boosted
-	return hits
-
-
 ## The Blast battle-log line — ALWAYS emitted (community #169): a capped ×1 blast used to
 ## stay silent, which read as "full blast, cap missing". When the cap clamps the
 ## multiplier below X, the line names the model count that did it. Static + pure for the
@@ -7861,41 +7712,6 @@ func _solo_ips_melee_mod(striker: GameUnit) -> Dictionary:
 	if int(striker.unit_properties.get("ambush_arrived_round", -1)) != opr_army_manager.current_round:
 		return {}
 	return {"mod": 1, "note": "Infiltrating Precision Strike: +1 to hit in melee this round"}
-
-
-## Retreating Strike (resolver wave A — "once per round, when this unit ends its move within 3\"
-## of enemy units after being in melee, pick one of them and roll X dice for each model with this
-## rule in this unit; for each 6+ the target takes one wound"): fires on the automated post-melee
-## Hit-&-Run step (the human's manual post-melee drag is untracked — the Versatile precedent).
-func _solo_retreating_strike(unit: GameUnit) -> void:
-	if unit == null or solo_controller == null or opr_army_manager == null:
-		return
-	for m in _solo_joined_chain(unit):
-		var member := m as GameUnit
-		if member.get_alive_count() == 0:
-			continue
-		for e in RulesRegistry.unit_rules_of_primitive(member, "Ravage"):
-			var ed := e as Dictionary
-			if str((ed.get("params", {}) as Dictionary).get("trigger", "")) != "post_melee_move":
-				continue
-			var n := str(ed["name"])
-			if int(member.unit_properties.get("retreating_strike_round", -1)) == opr_army_manager.current_round:
-				continue
-			var tgt := solo_controller.nearest_human_unit(unit)
-			if tgt == null or solo_controller.nearest_melee_gap_in(unit, tgt) > 3.0:
-				continue
-			member.unit_properties["retreating_strike_round"] = opr_army_manager.current_round
-			var x := maxi(int(ed.get("rating", 0)), 1)
-			var dice := x * member.get_alive_count()
-			var owner_lbl: String = _roller_label(member)
-			var rs_faces: Array = await _solo_tray_roll(dice, AiCombatMath.RAVAGE_WOUND_TARGET, owner_lbl, "ravage")
-			var wounds: int = AiCombatMath.ravage_wounds(rs_faces)
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.COMBAT,
-					"%s: %s strikes while retreating — %d dice → %d wound%s on %s (no save)" % [
-					n, member.get_name(), dice, wounds, ("" if wounds == 1 else "s"), tgt.get_name()], true)
-			if wounds > 0:
-				await _solo_land_wounds(tgt, wounds, 0)
 
 
 ## Vengeance placement ("when this unit is fully destroyed, place as many Vengeance markers on the
@@ -9074,117 +8890,6 @@ func _solo_ignore_wounds(target: GameUnit, regenable: int, bypassed: int, from_s
 	return pool if joined else pool + bypass
 
 
-## Deadly(X) landing (GF v3.5.1 p.13, no carry-over): each unsaved wound deals X to ONE model, capped at what
-## that model has left — excess lost. D17 (Q8): a wound goes first to the already-wounded Tough model (p.15,
-## automatic — SoloController.deadly_pick), a joined hero last; when a FRESH model is about to be hit the
-## DEFENDER picks: a human defender clicks the model through the same prompt as for normal wounds (#172), the
-## AI defender / batch / MP take the defender-optimal casualty order.
-## A4 (maintainer rulings 29.10.2026: "pro Wunde einen Reparaturwurf", "Drei Wuerfe muessen gelingen"): each
-## unsaved wound is assigned and multiplied FIRST, the Regeneration family rolls all X wounds (even past what
-## the model has left), and only the survivors land, capped at the model — the Takedown landing's order.
-## `from_spell`: a damage spell's Deadly wounds (Resistance and its kin roll at their spell threshold).
-## Returns the wounds actually dealt (the melee comparison + summary).
-func _solo_land_deadly_wounds(target: GameUnit, weapon_name: String, deadly_x: int,
-		regenable_unsaved: int, regen_proof_unsaved: int, from_spell: bool = false, shot_in: float = -1.0) -> int:
-	var proof: int = maxi(regen_proof_unsaved, 0)
-	var surviving: int = proof + maxi(regenable_unsaved, 0)   # unsaved Deadly wounds, before ×X
-	if surviving <= 0:
-		return 0
-	var pid: int = int(target.unit_properties.get("player_id", 1))
-	var on_changed := func(m: ModelInstance) -> void:
-		if radial_menu_controller != null:
-			radial_menu_controller._update_wound_marker(m)
-		if network_manager != null and network_manager.has_method("broadcast_model_wounds"):
-			network_manager.broadcast_model_wounds(m)
-	# NML-1090: the removals are COLLECTED here and carried out below, AFTER the Deadly line is
-	# written. set_loose_model_dead emits loose_model_dead_changed, and the battle log turns that into
-	# "<unit> destroyed" / "<unit> loses a model" — parking a model from inside the apply loop
-	# therefore printed the EFFECT one line above its CAUSE. Same frame, same models, same order; the
-	# wound arithmetic (apply_deadly_wounds) never reads the parked state, only is_alive/wounds_current.
-	var died_models: Array[ModelInstance] = []
-	var on_died := func(m: ModelInstance) -> void:
-		died_models.append(m)
-	# D17: per wound — forced onto a wounded Tough model, else the defender picks a fresh one (a human clicks it).
-	# A4: the click only CHOOSES the model; the roll and the ×X land below, for the clicked or the auto pick.
-	var acc := {"dealt": 0, "forced": 0, "victim": null}
-	var take := func(_pu: GameUnit, mi: ModelInstance) -> void:
-		acc["victim"] = mi
-	var auto_rest := false   # a right-click / the strip button = "auto-allocate the rest" of this volley
-	# C-WARDING-DEADLY (EPOCH_73_V36, lead ruling D3): the shot's distance reaches the Regeneration family, so the
-	# Warding / Knightborn 6+ gate shuts on Deadly wounds from within 9" too; its verdict is logged once.
-	var gate_in: float = shot_in if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else -1.0
-	var gate_logged := false
-	for w_i in range(surviving):
-		var pick: Dictionary = SoloController.deadly_pick(target)
-		if pick.is_empty():
-			break   # everything in the joined chain is dead — the remaining Deadly wounds are wasted
-		acc["victim"] = null
-		if bool(pick["forced"]):
-			acc["forced"] += 1
-		elif not auto_rest and _solo_wound_choice_matters(target, 1):
-			var left: int = await _solo_prompt_wound_allocation(target, 1, pid, take, "Deadly(%d): " % deadly_x)
-			if left != 0:
-				auto_rest = true
-		var victim := acc["victim"] as ModelInstance
-		if victim == null:
-			victim = (pick["unit"] as GameUnit).models[int(pick["index"])]
-		var mult: int = maxi(1, deadly_x)   # apply_deadly_hit caps what survives at the model
-		# One logged die per multiplied wound; a bypassed wound (A1) logs its skip and meets every other named rule.
-		mult = await _solo_ignore_wounds(target, mult if w_i >= proof else 0, 0 if w_i >= proof else mult,
-			from_spell, {}, gate_in, -1.0, not gate_logged)
-		gate_logged = true
-		if mult > 0:
-			acc["dealt"] += SoloController.apply_deadly_hit(victim, mult, on_changed, on_died)
-	var dealt: int = int(acc["dealt"])
-	if battle_log != null and dealt > 0:
-		battle_log.log_event(BattleLog.Category.COMBAT, "Deadly(%d): %d unsaved ×%d, no carry-over → %d wound%s dealt (%s)" % [
-			deadly_x, surviving, deadly_x, dealt, ("" if dealt == 1 else "s"), weapon_name], true)
-		_solo_rule_float(target, "Deadly(%d) → %d" % [deadly_x, dealt], Color(1.0, 0.5, 0.4))
-		if int(acc["forced"]) > 0:
-			battle_log.log_event(BattleLog.Category.COMBAT, "Deadly(%d): %d wound%s finish the already-wounded Tough model first (%s)" % [
-				deadly_x, int(acc["forced"]), ("" if int(acc["forced"]) == 1 else "s"), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(target))], true)
-	# A joined hero's casualties are parked through the hero's OWN unit (its unit_id), like the normal wound path.
-	var died_by_owner := {}   # GameUnit -> Array[ModelInstance]
-	for m in died_models:
-		var owner_unit: GameUnit = (m.unit as GameUnit) if m.unit != null else target
-		if not died_by_owner.has(owner_unit):
-			var fresh: Array[ModelInstance] = []
-			died_by_owner[owner_unit] = fresh
-		(died_by_owner[owner_unit] as Array[ModelInstance]).append(m)
-	for owner_unit in died_by_owner:
-		await _solo_remove_dead_models(owner_unit, died_by_owner[owner_unit], pid)
-	return dealt
-
-
-## TC-023 (maintainer, 2026-07-27: "must I not pick a model FIRST and roll afterwards?") — yes. The
-## Takedown model is the TARGET (GF v3.5.1 p.14: "may pick any model in the target unit as its individual
-## target"), so it is chosen BEFORE a single die is thrown: the AI takes its own recommendation, a human
-## attacker CLICKS the model (the B5 flow below, unchanged). Returns {"unit", "index", "model"}, or {}
-## when the chain has no living model — the shot then resolves against the unit exactly as before, so a
-## wiped target can never strand the loop. The pick is unconditional now: it is a targeting decision, not
-## a wound-distribution one, so it happens even when the shot ends up saving everything.
-func _solo_takedown_pick(attacker: GameUnit, target: GameUnit, weapon_name: String, melee: bool = false) -> Dictionary:
-	var pick: Dictionary = SoloController.attacker_pick_target(target)
-	if pick.is_empty():
-		return {}
-	# _solo_batch (headless self-play) has no clicker, and the pick's frame-spin would never end there.
-	# The arena marks both slots AI today, so this only guards a future human-attacker batch run.
-	if not _solo_is_ai_unit(attacker) and not _solo_batch:
-		pick = await _solo_prompt_takedown_model(target, weapon_name, pick)
-	var owner := pick.get("unit") as GameUnit
-	var idx: int = int(pick.get("index", -1))
-	if owner == null or not is_instance_valid(owner) or idx < 0 or idx >= owner.models.size():
-		return {}
-	var m: ModelInstance = owner.models[idx]
-	if m == null or not m.is_alive:
-		return {}
-	if battle_log != null:
-		var rule_name := AiEv.takedown_rule_for_profile(attacker, 0 if melee else 1)
-		battle_log.log_event(BattleLog.Category.COMBAT, "%s (%s): targets the %s in %s — resolved as a unit of [1]" % [
-			rule_name if not rule_name.is_empty() else "Takedown", weapon_name, _solo_model_label(owner, idx), owner.get_name()], true)
-	return {"unit": owner, "index": idx, "model": m}
-
-
 ## TC-023 — the numbers of a Takedown attack, resolved as a unit of [1] (GF v3.5.1 p.14). Everything
 ## target-side comes from the PICKED MODEL instead of its unit:
 ##   * to-hit modifiers — the model's own unit's rules (the rulebook's example: a Stealth hero inside a
@@ -9218,75 +8923,6 @@ func _solo_takedown_context(member: GameUnit, pick: Dictionary, dist_in: float, 
 	_solo_takedown_solo = {}
 	return {"unit": owner, "mod": info, "defense": defense, "covered": covered,
 		"in_cover": in_cover, "over9_rule": over9_rule}
-
-
-## Rules-must-log: a Takedown resolves on numbers that differ from the rest of its unit's, and a silently
-## correct rule reads like a broken one. One line names the model, the modifiers that fired against IT,
-## the cover decision (shooting) and the save target the picked model actually rolls at. The cover clause
-## is derived from `save_def` — the number the dice really use — NOT from the model's cover state alone:
-## a Blast / Indirect / Ignores-Cover profile and a Defense already at the 2+ floor both leave a model
-## standing in woods saving at its uncovered value, and a line that claims "+1 Defense" there contradicts
-## the very roll it explains (worse than no line at all).
-func _solo_log_takedown_context(weapon_name: String, pick: Dictionary, ctx: Dictionary, to_hit: int,
-		save_def: int, melee: bool) -> void:
-	if battle_log == null or ctx.is_empty():
-		return
-	var owner := ctx.get("unit") as GameUnit
-	var parts: PackedStringArray = ["hits on %d+" % to_hit]
-	var note: String = str((ctx.get("mod", {}) as Dictionary).get("note", ""))
-	if not note.is_empty():
-		parts.append(note)
-	if not melee:
-		var base_def: int = int(ctx.get("defense", 0))
-		var cov_def: int = int(ctx.get("covered", 0))
-		if not bool(ctx.get("in_cover", false)):
-			parts.append("no cover of its own")
-		elif cov_def == base_def:
-			parts.append("in cover, but Defense is already %d+" % AiCombatMath.shown_target(base_def))
-		elif save_def == cov_def:
-			parts.append("in cover: +1 Defense")
-		else:
-			parts.append("in cover, but this weapon ignores cover")
-	if not str(ctx.get("over9_rule", "")).is_empty():
-		parts.append("%s: +1 Defense" % str(ctx["over9_rule"]))
-	parts.append("saves on %d+" % AiCombatMath.shown_target(save_def))
-	battle_log.log_event(BattleLog.Category.COMBAT, "Takedown (%s) vs the %s of %s — unit of [1]: %s" % [
-		weapon_name, _solo_model_label(owner, int(pick.get("index", -1))), owner.get_name(),
-		", ".join(parts)], true)
-
-
-## Bug 25 — land Takedown wounds on the model that was picked BEFORE the roll (resolved as a unit of [1]).
-## Overkill past that model is lost (a unit of [1] has nowhere to spill). Regeneration is the PICKED
-## model's own unit's roll (TC-023: it used to be a unit-level roll standing in front of the pick).
-## Returns the wounds that actually landed.
-func _solo_land_takedown_wounds(target: GameUnit, weapon_name: String, pick: Dictionary,
-		regenable: int, regen_proof: int) -> int:
-	var owner := pick.get("unit") as GameUnit
-	if owner == null or not is_instance_valid(owner):
-		return 0
-	# TC-023: the ignore roll is the PICKED MODEL's unit-of-[1] roll — a Regeneration/medic hero joined to a
-	# plain squad no longer covers the sniped trooper (and the hero's own roll still stands when HE is hit).
-	var landed: int = await _solo_ignore_wounds(owner, regenable, regen_proof, false, pick)
-	if landed <= 0:
-		return 0
-	var pid: int = int(owner.unit_properties.get("player_id", target.unit_properties.get("player_id", 1)))
-	var before: int = _solo_combined_alive(target)
-	var on_changed := func(m: ModelInstance) -> void:
-		if radial_menu_controller != null:
-			radial_menu_controller._update_wound_marker(m)
-		if network_manager != null and network_manager.has_method("broadcast_model_wounds"):
-			network_manager.broadcast_model_wounds(m)
-	var died_models: Array[ModelInstance] = []
-	var on_died := func(m: ModelInstance) -> void:
-		died_models.append(m)
-	SoloController.apply_wounds_to_model(owner, int(pick.get("index", -1)), landed, on_changed, on_died)
-	await _solo_remove_dead_models(owner, died_models, pid)
-	if battle_log != null:
-		var killed: int = before - _solo_combined_alive(target)
-		battle_log.log_event(BattleLog.Category.COMBAT, "Takedown (%s): the %s of %s is %s" % [
-			weapon_name, _solo_model_label(owner, int(pick.get("index", -1))), owner.get_name(),
-			("killed" if killed > 0 else "wounded")], true)
-	return landed
 
 
 ## The human's Takedown model pick (GF v3.5.1 p.14) — B5 (test game 2, decided): a real CLICK on the
@@ -10039,10 +9675,7 @@ func _on_transport_spill_dangerous(_transport: GameUnit, spilled: Array) -> void
 		var unit := (p as Array)[0] as GameUnit
 		if unit == null or unit.is_destroyed():
 			continue
-		if battle_log != null:
-			_log_rule_event(BattleLog.Category.COMBAT,
-				"%s takes its Dangerous Terrain test after the wreck (%s)" % [unit.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
-		await _run_ai_dangerous(unit, int((p as Array)[1]))
+		await CoreActivation.run_dangerous(self, unit, int((p as Array)[1]), {"wreck": true})
 
 
 ## Alive models of the unit INCLUDING its attached heroes (a unit is destroyed only when both are gone).
@@ -10317,6 +9950,14 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		return ""
 	if id.get_slice(":", 0) == "wound_alloc":
 		return await _solo_pick_wound_slots(opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2)), options, wounds)
+	if id.get_slice(":", 0) == "hero_morale":
+		var hu := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1))
+		if hu == null:
+			hu = unit
+		if hu == null:
+			return ""
+		return "hero" if await _solo_ask("Hero morale",
+			"Let a living Hero test morale for %s from now on?" % hu.get_name(), "Use Hero", "Use unit", true) else "unit"
 	if id.get_slice(":", 0) == "versatile_mode":   # step 22b: the table's own Versatile prompt, the answer as the core's option
 		var vm: Dictionary = await _solo_prompt_versatile(str(ctx.get("weapon", "Weapon")), ctx.get("recommended", {"ap": 1, "hit_mod": 0}))
 		return "ap" if int(vm.get("ap", 0)) > 0 else "hit"
@@ -11581,7 +11222,6 @@ func _solo_ask_hero_morale_once(unit: GameUnit) -> void:
 ## `cause` names the rule that forced the test; "" = shooting or melee (Rules 3.6 Banner, MOR-08).
 func _solo_morale_test(unit: GameUnit, owner: String, melee: bool = false, cause: String = "",
 		over_in: float = -1.0, charge_from_in: float = -1.0) -> bool:
-	await _solo_ask_hero_morale_once(unit)
 	return bool((await _solo_core_morale_test(unit, owner, melee, cause, over_in, charge_from_in)).get("passed", false))
 
 
@@ -11624,12 +11264,13 @@ func _solo_core_morale_test(unit: GameUnit, owner: String, melee: bool, cause: S
 		"melee": melee, "own_charge": own_charge, "cause": "" if own_charge else cause,
 		"over_in": over_in, "charge_from_in": charge_from_in, "rules_epoch": AiActRecorder.rules_epoch,
 		"use_hero": _solo_is_ai_unit(unit) or bool(unit.unit_properties.get("hero_tests_morale", true)),
+		"ask_hero_morale": not CoreActivation.hero_morale_probes(self, unit, []).is_empty(),
 	}
 	var cite := OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
 	var supplied: Array = []
 	var printed := 0
 	var r: Dictionary = {}
-	for _step in 6:
+	for _step in 8:
 		r = core.step_morale(h, unit.unit_id, opts, supplied)
 		var lines: Array = r.get("lines", [])
 		for i in range(printed, lines.size()):
@@ -11640,6 +11281,14 @@ func _solo_core_morale_test(unit: GameUnit, owner: String, melee: bool, cause: S
 			elif battle_log != null:
 				battle_log.log_event(int(line["category"]), text, true)
 		printed = maxi(printed, lines.size())
+		if str(r.get("step", "")) == "need_choice":
+			var id := str(r["id"])
+			var opt: String = await _owner_choice(unit, id, r.get("options", []), CoreActivation.choice_purpose(id))
+			var use_hero: bool = (opt != "unit")
+			unit.unit_properties["hero_tests_morale"] = use_hero
+			opts["use_hero"] = use_hero
+			opts["ask_hero_morale"] = false
+			continue
 		if str(r.get("step", "")) != "need_roll":
 			break
 		var kind := str(r["kind"])
@@ -12112,7 +11761,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 		_solo_spend_once_kind(unit, ["speed"])   # NML-006: speed once-mods are spent by the executed move
 	var dangerous_dice: int = int(report.get("dangerous_dice", 0))
 	if dangerous_dice > 0:
-		await _run_ai_dangerous(unit, dangerous_dice)
+		await CoreActivation.run_dangerous(self, unit, dangerous_dice)
 		if unit.is_destroyed():
 			return
 	if verb == AiDecision.Action.CHARGE:
@@ -13460,19 +13109,6 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 	if melee and not core_melee:
 		CoreActivation.hold_human_charge(self, attacker, target)   # OD-B1: no table melee, the activation stays open
 		return
-	if melee:
-		# Hit & Run (cut C): "being in melee" covers the DEFENDER too — the AI's charged unit may take
-		# its once-per-round 3" step after the melee resolves (the human's own bearers move manually —
-		# on a two-human table the defender is one, #1719).
-		# after_shoot=false: the melee leg (covers the Fighter half, never the Shooter half).
-		if target != null and not target.is_destroyed() and _solo_is_ai_unit(target) \
-				and solo_controller.hit_and_run_move(target, false):
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.MOVEMENT, "%s: %s steps up to 3\" out of the melee" % [solo_controller._hit_and_run_pick(target, false), target.get_name()], true)
-			await _solo_retreating_strike(target)   # resolver wave A: the post-melee step may lash out
-		elif target != null and not target.is_destroyed() and _solo_is_ai_unit(target) and battle_log != null \
-				and not solo_controller.last_hit_and_run_note.is_empty():   # UX-19: only some models carry it
-			battle_log.log_event(BattleLog.Category.MOVEMENT, solo_controller.last_hit_and_run_note, true)
 	if not melee and not await CoreActivation.human_shoot(self, attacker, target, Callable(), auto):   # step 38 (O15 (1)): a core unit's volley
 		CoreActivation.note_legacy(self, "human_shoot", attacker, [target])
 		var why: String = CoreActivation.auto_refused if not CoreActivation.auto_refused.is_empty() \
@@ -13830,8 +13466,8 @@ func _reinforcement_sacrifice(unit: GameUnit) -> void:
 		# Which of the rule's two triggers fired is named, so the log reads as a decision, not an event.
 		var trigger: String = " while Shaken" if was_shaken else " (it was already destroyed)"
 		_log_rule_event(BattleLog.Category.GENERAL,
-			"Reinforcement: %s is removed from the table as destroyed%s — a fresh copy arrives within 12\" of a table edge at the start of round %d" % [
-				unit.get_name(), trigger, due], ai)
+			"Reinforcement: %s is removed from the table as destroyed%s — a fresh copy arrives %s at the start of round %d" % [
+				unit.get_name(), trigger, SoloController.reinforcement_zone_text(SoloController.reinforcement_edge_m(unit)), due], ai)
 
 
 ## NACHTMAHR's side of the offer. The human clicks the radial entry; the AI reviews its own carriers
@@ -21969,83 +21605,6 @@ func _solo_takedown_bonus_groups(unit: GameUnit, melee: bool) -> Array:
 	return out
 
 
-## Hazardous self-wound half (resolver wave A): every unmodified 1 rolled to hit with a Hazardous
-## weapon wounds the FIRER's unit ("this model's unit takes one wound on unmodified rolls of 1 to
-## hit"). Direct wounds — no save, same as Dangerous terrain; fires at all three hit-roll seams.
-## Rules 3.6 (EPOCH_73_V36): the wound lands on the BEARER model instead, X wounds when the weapon
-## also has Blast(X) or Deadly(X) (_solo_hazardous_bearer_wounds).
-func _solo_hazardous_self_wounds(owner_unit: GameUnit, profile: Dictionary, faces: Array) -> void:
-	if owner_unit == null or not bool(profile.get("hazardous", false)):
-		return
-	var ones := 0
-	for f in faces:
-		if int(f) == 1:
-			ones += 1
-	if ones <= 0:
-		return
-	var hz_id: int = owner_unit.get_instance_id()
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		# MEL-10: the tally counts the wounds really taken (each 1 wounds X with Blast/Deadly, as the bearer path does).
-		_solo_hazard_self[hz_id] = int(_solo_hazard_self.get(hz_id, 0)) + ones * maxi(maxi(int(profile.get("blast", 0)), int(profile.get("deadly", 0))), 1)
-		await _solo_hazardous_bearer_wounds(owner_unit, profile, ones)
-		return
-	_solo_hazard_self[hz_id] = int(_solo_hazard_self.get(hz_id, 0)) + ones
-	if battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT,
-			"Hazardous: %s rolls %d unmodified 1%s to hit — takes %d wound%s" % [
-			owner_unit.get_name(), ones, ("" if ones == 1 else "s"), ones, ("" if ones == 1 else "s")], true)
-	await _solo_apply_wounds(owner_unit, ones)
-
-
-## Rules 3.6 Hazardous (EPOCH_73_V36): each unmodified 1 wounds the BEARER model — a joined hero his own, a
-## firing model of a Tough unit itself — for X wounds when the weapon also has Blast(X) or Deadly(X) (the
-## larger of the two if it has both), capped at the model like Deadly (no carry-over). When the bearer falls,
-## the next 1 goes to the next living bearer. With no bearer on record (pooled regiment, older save) the
-## unit takes the X-scaled wounds, as before.
-func _solo_hazardous_bearer_wounds(owner_unit: GameUnit, profile: Dictionary, ones: int) -> void:
-	var x: int = maxi(maxi(int(profile.get("blast", 0)), int(profile.get("deadly", 0))), 1)
-	var weapon: String = str(profile.get("name", "?"))
-	var pooled: bool = opr_army_manager != null and opr_army_manager.regiments.has(owner_unit.unit_id)
-	var pid: int = int(owner_unit.unit_properties.get("player_id", 1))
-	var on_changed := func(m: ModelInstance) -> void:
-		if radial_menu_controller != null:
-			radial_menu_controller._update_wound_marker(m)
-		if network_manager != null and network_manager.has_method("broadcast_model_wounds"):
-			network_manager.broadcast_model_wounds(m)
-	for _i in range(ones):
-		var bearer: ModelInstance = null if pooled else _solo_hazardous_bearer(owner_unit, weapon)
-		if bearer == null:
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.COMBAT, "Hazardous: %s has no bearer on record — the unit takes %d wound%s (%s)" % [
-					owner_unit.get_name(), x, ("" if x == 1 else "s"), weapon], true)
-			await _solo_apply_wounds(owner_unit, x)
-			continue
-		var bearer_unit: GameUnit = (bearer.unit as GameUnit) if bearer.unit != null else owner_unit
-		var died_models: Array[ModelInstance] = []
-		var dealt: int = SoloController.apply_deadly_hit(bearer, x, on_changed, func(m: ModelInstance) -> void: died_models.append(m))
-		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT, "Hazardous: %s model %d takes %d wound%s (%s%s)" % [
-				bearer_unit.get_name(), bearer.model_index + 1, dealt, ("" if dealt == 1 else "s"),
-				("Blast/Deadly %d, " % x if x > 1 else ""), weapon], true)
-		if not died_models.is_empty():
-			await _solo_remove_dead_models(bearer_unit, died_models, pid)
-	_solo_hero_carries_on(owner_unit)
-
-
-## The first living model of the firing unit's joined chain whose pinned loadout carries `weapon`, or null.
-func _solo_hazardous_bearer(owner_unit: GameUnit, weapon: String) -> ModelInstance:
-	for cu in _solo_joined_chain(owner_unit):
-		for m in (cu as GameUnit).models:
-			var mi := m as ModelInstance
-			if mi == null or not mi.is_alive:
-				continue
-			for w in mi.get_weapons():
-				var w_name: String = str((w as Dictionary).get("name", "")) if w is Dictionary else (str(w.name) if "name" in w else "")
-				if w_name == weapon:
-					return mi
-	return null
-
-
 ## AIG-G2 (rules 3.6, EPOCH_73_V36): do "all", "some" or "none" of a living unit's own melee weapons carry
 ## `rule_name`? The strike order is per unit, so only "all" moves it (the core's `unwieldy`/`unwieldy_mixed`).
 func _solo_melee_weapon_cover(unit: GameUnit, rule_name: String) -> String:
@@ -22154,65 +21713,6 @@ func _solo_self_destruct_post_melee(unit: GameUnit, enemy: GameUnit) -> void:
 				if sw > 0:
 					await _solo_land_wounds(enemy, sw, 0)
 			break
-
-
-## vs-target Marks (resolver wave A — "once per activation, before attacking, pick one enemy unit
-## within 18\" in line of sight, which friendly units gets <Rule> against once"): the pick IS the
-## attack target (the one enemy the bearer is about to fight — the rule's natural use), and the
-## mark is consumed by this very attack. #845 option (b): the base rule ("<Name> Mark" minus
-## " Mark") is recorded ON THE MARKED ENEMY with beneficiary "attackers" and no live overlay, so
-## every friendly attack against that enemy reads it target-aware (the bearer included, but only
-## against the marked enemy) and the once-mod consumption clears it after the exchange.
-## Symmetric: both volley paths + melee.
-func _solo_apply_vs_marks(attacker: GameUnit, target: GameUnit, dist_in: float) -> void:
-	if attacker == null or target == null or opr_army_manager == null:
-		return
-	for m in _solo_joined_chain(attacker):
-		var member := m as GameUnit
-		if member.get_alive_count() == 0:
-			continue
-		if int(member.unit_properties.get("vs_mark_round", -1)) == opr_army_manager.current_round:
-			continue   # once per activation — at most one activation per round (Second Wind aside)
-		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-			if await _solo_apply_spell_drain(member, target, dist_in):
-				continue
-		for e in RulesRegistry.unit_rules_of_primitive(member, "Utility Buff"):
-			var ed := e as Dictionary
-			var sp: Dictionary = ed.get("params", {})
-			if not bool(sp.get("vs_target", false)):
-				continue
-			var n := str(ed["name"])
-			if dist_in > float(sp.get("range_in", 18.0)):
-				continue
-			# NML-936 (v3.5.3 audit): the printed rule picks its enemy "within 18\" IN LINE OF SIGHT",
-			# but only the range was ever measured — so a Mark landed on a unit standing behind a solid
-			# wall and the attack got the extra rule for free. Sight is judged by the same test the
-			# shooting path uses. `needs_los` may waive it from the data; the printed default requires it.
-			if bool(sp.get("needs_los", true)) and not _solo_has_los(member, target):
-				if battle_log != null:
-					_log_rule_event(BattleLog.Category.COMBAT,
-						"%s: %s has no target in sight — %s is not marked and the rule is not applied" % [
-							n, member.get_name(), target.get_name()], _solo_is_ai_unit(member))
-				continue
-			member.unit_properties["vs_mark_round"] = opr_army_manager.current_round
-			var base := n.trim_suffix(" Mark")
-			# EPOCH 23 INERT MARKS (MARK_FAMILY_SWEEP_2026-09-14): the entry's own
-			# grants_rule ("AP(+1) in melee" / "AP(+1) when shooting") is the rule
-			# the mark hands the attackers — the base name has no reader in either
-			# layer, so the mark was stamped and spent for nothing. Entries without
-			# a grants_rule keep the base name exactly as before; the entry's own
-			# scope rides too, so the AP grant reads only in its own phase.
-			var grant := str(sp.get("grants_rule", base))
-			if grant.is_empty():
-				grant = base
-			if battle_log != null:
-				_log_rule_event(BattleLog.Category.COMBAT, "%s: %s marks %s — friendly units attacking it gain %s (once)" % [
-					n, member.get_name(), target.get_name(), grant], true)
-			# #845 option (b): the record lands on the MARKED ENEMY (beneficiary "attackers") and
-			# carries no live overlay — the target-aware readers serve any friendly attacker, the
-			# bearer only while it acts against this enemy. The once-consumption spends it after.
-			_solo_record_spell_mod(target, n, {"grants_rule": grant, "scope": str(sp.get("scope", "")), "beneficiary": "attackers",
-				"duration": "once", "no_live_grant": true})
 
 
 ## MOR-16b: the table half of Spell Drain. The bearer's one enemy pick is the

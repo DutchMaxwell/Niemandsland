@@ -250,6 +250,13 @@ class LinkCutFlagTest(unittest.TestCase):
         with mock.patch.object(sys, "argv", argv):
             args = driver.parse_args()
         self.assertFalse(args.include_link_cut)
+        self.assertFalse(args.dangerous_alloc_only)
+
+    def test_dangerous_alloc_only_parses(self):
+        argv = ["run_two_instance.py", "--run-dir", "/tmp/mp2", "--dangerous-alloc-only"]
+        with mock.patch.object(sys, "argv", argv):
+            args = driver.parse_args()
+        self.assertTrue(args.dangerous_alloc_only)
 
 
 class GuestAnswersDuringCutFlagTest(unittest.TestCase):

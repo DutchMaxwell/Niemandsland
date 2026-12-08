@@ -11,7 +11,7 @@ fn run(answer: Option<&str>) -> ActStep {
     st.spot_markers[2] = 2;
     let seams = Seams { rules_epoch: 95, ..Seams::default() };
     let board = crate::terrain::Terrain::default();
-    let mut t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false, teleport: None }];
+    let mut t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
     t.extend(answer.map(|o| Input::Choice { id: "spot_markers:a:b".into(), option: o.into() }));
     for _ in 0..40 {
         match step_activation(&statics, &st, "a", &board, seams, &t, false) {

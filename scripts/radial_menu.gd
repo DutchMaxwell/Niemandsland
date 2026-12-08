@@ -686,7 +686,8 @@ static func reinforcement_items(game_unit: GameUnit) -> Array[RadialMenuItem]:
 	var out: Array[RadialMenuItem] = []
 	if game_unit != null and SoloController.reinforcement_offered(game_unit):
 		out.append(RadialMenuItem.new("reinforce", "Reinforce", "⟲", true,
-			"Reinforcement: while this unit IS Shaken — or once it is fully destroyed — remove it from the table as destroyed; a fresh copy of it returns within 12\" of any table edge at the start of the next round, after the Ambushers. The copy cannot seize objectives that round and does not have the rule."))
+			"Reinforcement: while this unit IS Shaken — or once it is fully destroyed — remove it from the table as destroyed; a fresh copy of it returns %s at the start of the next round, after the Ambushers. The copy cannot seize objectives that round and does not have the rule."
+				% SoloController.reinforcement_zone_text(SoloController.reinforcement_edge_m(game_unit))))
 	return out
 
 

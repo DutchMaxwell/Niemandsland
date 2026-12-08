@@ -193,8 +193,8 @@ func test_r12_switched_off_core_holds_the_human_charge_by_hand() -> void:
 	RosterSweep.free_units(_main, [att, foe, anchor])
 
 
-## R13 the charged AI defender's Hit & Run step (the table's last melee rule, until the core takes it): after the core
-## resolved a player's charge, a Hit & Run defender steps once (line + round stamp); a defender without the rule does not.
+## R13 the charged AI defender's Hit & Run step (the core's own from rules epoch 117, M4a): with a player's charge
+## a Hit & Run defender steps once (line + round stamp); a defender without the rule does not.
 func test_r13_ai_defender_hit_and_run_step_follows_the_core_charge() -> void:
 	for with_rule: bool in [true, false]:
 		var att := _unit(1, "Charger", 1, 0.0, 1, 1)
@@ -1032,3 +1032,164 @@ func test_r35_a_joined_heros_own_impact_dice_are_rolled_with_the_units() -> void
 ## R35 old leg: a game recorded before rules epoch 116 replays with the unit's own models only, 2 x 2 = 4 dice.
 func test_r35_before_epoch_116_only_the_units_own_models_roll_impact() -> void:
 	assert_str(await _hero_impact_line(115)).contains("Impact(2) rolls 4 dice")
+
+
+## M4a fixture: Att (1 model, Tough 9) charges Def (2 models, Tough 9, Hit & Run Fighter); nobody can die, so the charged
+## unit is alive for its step. Returns [battle log of the charge, Def].
+func _charge_a_hit_and_run_unit(def_rules: Array = ["Hit & Run Fighter"]) -> Array:
+	var att := _unit(1, "Att", 1, 0.0, 1, 9)
+	var def := _unit(2, "Def", 2, 6.0, 1, 9, {"faction_folder": "orc_marauders", "rules": def_rules})
+	CoreActivation.held_defender_steps = 0
+	var out: Array = []
+	(func() -> void: out.append(await _fight(att, def))).call()
+	for _i in 2400:   # a player's charged unit is asked its strike-back: answer every prompt
+		if not out.is_empty():
+			break
+		for card in _prompt_cards():
+			(card as PromptCard).resolve(true)
+		await get_tree().process_frame
+	assert_bool(out.is_empty()).override_failure_message("the charge did not finish").is_false()
+	return [str(out[0]) if not out.is_empty() else "", def]
+
+
+## M4a (rules epoch 117): the charged AI unit's once-per-round Hit & Run step is the core's - one line in the table's
+## words, the models land from the core's delta, the round stamp is on the unit, nothing is counted as held.
+func test_m4a_a_charged_ai_hit_and_run_unit_steps_out_of_the_melee() -> void:
+	var got := await _charge_a_hit_and_run_unit()
+	var text := str(got[0])
+	var def := got[1] as GameUnit
+	assert_int(text.count("Hit & Run Fighter: Def steps up to 3\" out of the melee")).override_failure_message(
+		"exactly one step line:\n%s" % text).is_equal(1)
+	assert_int(int(def.unit_properties.get("hit_and_run_round", -1))).override_failure_message(
+		"the step stamps its round on the unit").is_equal(_main.opr_army_manager.current_round)
+	var gap: float = _main.solo_controller.nearest_melee_gap_in(def, _main.opr_army_manager.game_units.values().filter(
+		func(u: GameUnit) -> bool: return u.get_name() == "Att")[0])
+	assert_float(gap).override_failure_message("the step moves the unit out of the melee (gap %.2f\")" % gap).is_greater(1.5)
+	assert_int(CoreActivation.held_defender_steps).override_failure_message("a step is not a hold").is_equal(0)
+
+
+## M4a: a player's own charged unit is the player's to move - the core takes no step, keeps the round's use open and
+## says so once; that is the normal rule, not a hold.
+func test_m4a_a_players_charged_hit_and_run_unit_is_the_players_to_move() -> void:
+	_main.solo_ai_slots = {}   # hotseat: seat 2 is a player's
+	var got := await _charge_a_hit_and_run_unit()
+	var text := str(got[0])
+	assert_int(text.count("Hit & Run Fighter: Def may step up to 3\" out of the melee - its player moves it")).override_failure_message(
+		"exactly one line:\n%s" % text).is_equal(1)
+	assert_str(text).not_contains("steps up to 3\" out of the melee")
+	assert_int(int((got[1] as GameUnit).unit_properties.get("hit_and_run_round", -1))).override_failure_message(
+		"the round's use stays open for the drag").is_not_equal(_main.opr_army_manager.current_round)
+	assert_int(CoreActivation.held_defender_steps).override_failure_message("the player's own move is not a hold").is_equal(0)
+
+
+## M4a: a refusal is said and counted - a unit whose joined hero does not carry the rule stays put (UX-19).
+func test_m4a_a_refused_step_is_said_once_and_counted() -> void:
+	var att := _unit(1, "Att", 1, 0.0, 1, 9)
+	var def := _unit(2, "Def", 2, 6.0, 1, 9, {"faction_folder": "orc_marauders", "rules": ["Hit & Run Fighter"]})
+	var hero := _unit(2, "Boss", 1, 6.0, 1, 9, {"faction_folder": "orc_marauders", "rules": ["Hero"]})
+	(hero.models[0] as ModelInstance).node.global_position.z = -1.3 * IN2M
+	hero.unit_properties["attached_to"] = def
+	def.unit_properties["attached_heroes"] = [hero]
+	CoreActivation.held_defender_steps = 0
+	var text := await _fight(att, def)
+	assert_int(text.count("Hit & Run: Def stays put - not every model in the unit has the rule")).override_failure_message(
+		"exactly one refusal line:\n%s" % text).is_equal(1)
+	assert_int(CoreActivation.held_defender_steps).override_failure_message("a refusal counts once").is_equal(1)
+
+
+## M4a: the step is every charge's - an AI charger's target steps too (both seats AI), and an AI charging a player's
+## unit leaves the step to its player.
+func test_m4a_an_ai_charge_gives_the_charged_unit_its_step_too() -> void:
+	for both_ai: bool in [true, false]:
+		_main.solo_ai_slots = {1: true, 2: true} if both_ai else {1: true}
+		var att := _unit(1, "Att", 1, 0.0, 1, 9)
+		var def := _unit(2, "Def", 2, 1.2, 1, 9, {"faction_folder": "orc_marauders", "rules": ["Hit & Run Fighter"]})
+		var n: int = _main.battle_log.entries().size()
+		var took: Array = []
+		(func() -> void: took.append(await SoloHarness.ai_charge(_main, att, {"target": def}))).call()
+		for _i in 2400:   # a player's charged unit is asked its strike-back: answer every prompt
+			if not took.is_empty():
+				break
+			for card in _prompt_cards():
+				(card as PromptCard).resolve(true)
+			await get_tree().process_frame
+		var text := _log_from(n)
+		assert_array(took).override_failure_message("both seats AI = %s: the charge did not finish:\n%s" % [both_ai, text]).is_equal([true])
+		assert_int(text.count("Hit & Run Fighter: Def steps up to 3\" out of the melee")).override_failure_message(
+			"both seats AI = %s:\n%s" % [both_ai, text]).is_equal(1 if both_ai else 0)
+		assert_int(text.count("Def may step up to 3\" out of the melee - its player moves it")).override_failure_message(
+			"both seats AI = %s:\n%s" % [both_ai, text]).is_equal(0 if both_ai else 1)
+		RosterSweep.free_units(_main, [att, def])
+		CoreActivation.reset_all(_main)
+
+
+## M4a, the banner form (the stock orc lists): a joined hero's Hit & Run Fighter Aura grants the rule to its unit and
+## itself, so every model carries it and the charged unit steps like one that has the rule by name.
+func test_m4a_a_unit_under_a_hit_and_run_aura_steps_too() -> void:
+	var att := _unit(1, "Att", 1, 0.0, 1, 9)
+	var def := _unit(2, "Def", 2, 6.0, 1, 9, {"faction_folder": "orc_marauders"})
+	var hero := _unit(2, "Boss", 1, 6.0, 1, 9, {"faction_folder": "orc_marauders", "rules": ["Hero", "Hit & Run Fighter Aura"]})
+	(hero.models[0] as ModelInstance).node.global_position.z = -1.3 * IN2M
+	hero.unit_properties["attached_to"] = def
+	def.unit_properties["attached_heroes"] = [hero]
+	CoreActivation.held_defender_steps = 0
+	var text := await _fight(att, def)
+	assert_int(text.count("Def steps up to 3\" out of the melee")).override_failure_message(
+		"the aura-granted rule must reach the charged unit's step:\n%s" % text).is_equal(1)
+	assert_int(int(def.unit_properties.get("hit_and_run_round", -1))).is_equal(_main.opr_army_manager.current_round)
+	assert_int(CoreActivation.held_defender_steps).is_equal(0)
+
+
+const STRIKER := {"game_system": "aof", "faction_folder": "dark_elves", "rules": ["Harassing", "Retreating Strike(6)"]}
+
+
+## The wounds the one Retreating Strike line in `text` says it dealt (-1 when there is not exactly one such line).
+func _strike_wounds(text: String, on: String) -> int:
+	var re := RegEx.create_from_string("strikes while retreating — \\d+ dice → (\\d+) wounds? on %s " % on)
+	var hits := re.search_all(text)
+	return int((hits[0] as RegExMatch).get_string(1)) if hits.size() == 1 else -1
+
+
+## A Retreating Strike's wounds reach the TABLE (the door lands wounds only from the core's landings) - the acting
+## unit's own strike after its Hit & Run step (an AI charger: the core takes its step): the struck one-model unit shows
+## exactly the wounds the strike line says.
+func test_m4a_the_chargers_own_retreating_strike_marks_its_wounds_on_the_table() -> void:
+	_main.solo_ai_slots = {1: true, 2: true}
+	var att := _unit(1, "Att", 3, 0.0, 0, 9, STRIKER)
+	CoreActivation.stamp_splits = 0
+	var def := _unit(2, "Def", 1, 1.2, 1, 30, {"game_system": "aof", "faction_folder": "dark_elves"})
+	_main.seed_tray_rng(7)  # unseeded, the 18-dice 6+ strike can roll 0 wounds
+	var n: int = _main.battle_log.entries().size()
+	var took: Array = []
+	(func() -> void: took.append(await SoloHarness.ai_charge(_main, att, {"target": def}))).call()
+	for _i in 2400:
+		if not took.is_empty():
+			break
+		await get_tree().process_frame
+	var text := _log_from(n)
+	assert_array(took).override_failure_message("the charge did not finish:\n%s" % text).is_equal([true])
+	var w := _strike_wounds(text, "Def")
+	assert_int(w).override_failure_message("fixture: one strike line with wounds:\n%s" % text).is_greater(0)
+	var m := def.models[0] as ModelInstance
+	assert_int(m.wounds_max - m.wounds_current).override_failure_message(
+		"the table shows the strike's %d wounds on the struck model:\n%s" % [w, text]).is_equal(w)
+	# The core is the first writer of the strike's round stamp on a charge it resolved: no split is counted (the counter
+	# and the "differs" push_error are one statement pair in `_land_stamps`).
+	assert_int(CoreActivation.stamp_splits).override_failure_message("the strike's stamp is not a core/table split").is_equal(0)
+
+
+## ... and the charged unit's strike after its step (M4a): the struck one-model charger shows exactly the wounds the
+## strike line says.
+func test_m4a_the_charged_units_retreating_strike_marks_its_wounds_on_the_table() -> void:
+	var att := _unit(1, "Att", 1, 0.0, 1, 30, {"game_system": "aof", "faction_folder": "dark_elves"})
+	var def := _unit(2, "Def", 3, 6.0, 0, 9, STRIKER)
+	CoreActivation.stamp_splits = 0
+	var text := await _fight(att, def)
+	var w := _strike_wounds(text, "Att")
+	assert_int(w).override_failure_message("fixture: one strike line with wounds:\n%s" % text).is_greater(0)
+	var m := att.models[0] as ModelInstance
+	assert_int(m.wounds_max - m.wounds_current).override_failure_message(
+		"the table shows the strike's %d wounds on the struck model:\n%s" % [w, text]).is_equal(w)
+	# The core is the first writer of the strike's round stamp on a charge it resolved: no split is counted (the counter
+	# and the "differs" push_error are one statement pair in `_land_stamps`).
+	assert_int(CoreActivation.stamp_splits).override_failure_message("the strike's stamp is not a core/table split").is_equal(0)
