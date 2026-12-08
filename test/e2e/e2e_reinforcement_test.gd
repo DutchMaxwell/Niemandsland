@@ -347,7 +347,7 @@ func test_the_copy_lands_fully_within_twelve_inches_of_a_table_edge() -> void:
 	for m in copy.get_alive_models():
 		var mi := m as ModelInstance
 		var r: float = SoloController.model_base_radius_m(mi)
-		assert_bool(SoloController.reinforcement_spot_in_strip(mi.node.global_position, r, trect, margin)).is_true() \
+		assert_bool(ArrivalFacade.spot_in_edge_strip(mi.node.global_position, r, trect, margin)).is_true() \
 			.override_failure_message("a model landed outside the 12\" edge strip at %s" % str(mi.node.global_position))
 	await E2EBoot.settle(get_tree())
 
@@ -359,7 +359,7 @@ func test_every_table_edge_is_legal_including_the_enemys() -> void:
 	var margin: float = SoloController.REINFORCEMENT_EDGE_IN * INCH
 	var r := 0.016
 	var far_edge_spot := Vector3(0.0, 0.0, trect.end.y - r - 0.001)
-	assert_bool(SoloController.reinforcement_spot_in_strip(far_edge_spot, r, trect, margin)).is_true() \
+	assert_bool(ArrivalFacade.spot_in_edge_strip(far_edge_spot, r, trect, margin)).is_true() \
 		.override_failure_message("the enemy's own table edge was refused")
 	# An enemy standing 2" away changes nothing: he is not a blocker unless the bases would overlap.
 	var enemy_near := Vector3(2.0 * INCH, 0.0, trect.end.y - r - 0.001)
@@ -409,7 +409,7 @@ func test_a_crowded_edge_places_what_fits_and_forfeits_the_rest_with_a_line() ->
 	while x <= trect.end.x:
 		var z: float = trect.position.y
 		while z <= trect.end.y:
-			if SoloController.reinforcement_spot_in_strip(Vector3(x, 0.0, z), 0.016, trect, margin):
+			if ArrivalFacade.spot_in_edge_strip(Vector3(x, 0.0, z), 0.016, trect, margin):
 				wall.append(Vector3(x, 0.0, z))
 			z += 0.9 * INCH
 		x += 0.9 * INCH
@@ -493,7 +493,7 @@ func test_a_pocket_too_small_for_the_whole_copy_takes_what_fits() -> void:
 		var z: float = trect.position.y
 		while z <= trect.end.y:
 			var p := Vector3(x, 0.0, z)
-			if SoloController.reinforcement_spot_in_strip(p, 0.016, trect, margin) \
+			if ArrivalFacade.spot_in_edge_strip(p, 0.016, trect, margin) \
 					and not (absf(x - hole.x) < 1.0 * INCH and absf(z - hole.y) < 1.0 * INCH):
 				wall.append(p)
 			z += 0.9 * INCH

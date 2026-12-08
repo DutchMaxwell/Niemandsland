@@ -270,3 +270,32 @@ use super::*;
         assert!(old.rolls.iter().all(|r| r.owner != "a"), "without it the crossing rolls nothing: {:?}", old.rolls);
         assert!(old.unported.contains(&"dangerous_rigid_end_only"), "{:?}", old.unported);
     }
+
+    /// The search's root menu (`Seams::legal_landing`): an Advance whose solved landing ends inside 1" of an enemy is a move
+    /// the door refuses (`mv::legal::move_new_illegal`), so it is no candidate. Without the seam the same move still
+    /// resolves, as every replay and rollout ply does (RED: drop the check in `resolve_with` and the first arm is `Ok`).
+    #[test]
+    fn a_landing_the_move_door_refuses_is_no_root_candidate() {
+        let (mut st, statics) = buff_line();
+        let t = crate::mv::step::tests::board(vec![]);
+        // Five 32 mm models in a column; three enemy models stand beside the line the column's far end walks.
+        let r = 0.63 * IN2M;
+        let enemy_at = |x: f64| (0..3).map(|i| [x * IN2M, 0.0, (2.0 + i as f64 * 1.3) * IN2M]).collect::<Vec<_>>();
+        st.positions[0] = (0..5).map(|i| [0.0, 0.0, i as f64 * 1.3 * IN2M]).collect();
+        st.positions[1] = vec![[0.0, 0.0, -20.0 * IN2M]];
+        st.positions[2] = enemy_at(6.0);
+        st.radii = Rc::new(vec![vec![r; 5], vec![IN2M], vec![r; 3], vec![]]);
+        (st.wounds[0], st.alive[0]) = (vec![1; 5], 5);
+        let seams = Seams { movement: true, ..Seams::default() };
+        let land = crate::mv::step::plain_move(&st, &t, 0, [(8.0 * IN2M) as f32, 0.0, 0.0], 6.0, false, true, crate::mv::FAST_PLANNER_GUARD)
+            .expect("a real board");
+        let (_, illegal) = crate::mv::legal::move_new_illegal(&st, &t, &land, false, false, crate::acts::CURRENT_RULES_EPOCH);
+        assert!(illegal.iter().any(|i| i.kind == "enemy_within_1in"), "the planted landing must break the 1\" zone: {illegal:?}");
+        assert_eq!(resolve_on_board(&statics, &st, &advance_to(8.0), &t, Seams { legal_landing: true, ..seams }),
+            Err(Unsupported::IllegalLanding));
+        assert!(resolve_on_board(&statics, &st, &advance_to(8.0), &t, seams).is_ok(), "seam off: byte-identical resolve");
+        // A legal landing passes the seam untouched.
+        st.positions[2] = enemy_at(30.0);
+        assert_eq!(resolve_on_board(&statics, &st, &advance_to(8.0), &t, Seams { legal_landing: true, ..seams }),
+            resolve_on_board(&statics, &st, &advance_to(8.0), &t, seams));
+    }

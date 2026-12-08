@@ -6090,21 +6090,6 @@ static func reinforcement_shape(radii: Array, gap_m: float) -> Array:
 	return shape
 
 
-## Whether a base of radius `r` centred at `p` stands FULLY on the table AND FULLY within `margin_m`
-## of at least one table edge. Kept here as well as in PlacementGhost.zone_contains so the automatic
-## path and the interactive ghost are provably measuring the same strip (both are pinned by tests).
-static func reinforcement_spot_in_strip(p: Vector3, r: float, table: Rect2, margin_m: float) -> bool:
-	if p.x - r < table.position.x or p.x + r > table.end.x:
-		return false
-	if p.z - r < table.position.y or p.z + r > table.end.y:
-		return false
-	# "Fully within m of edge E" = the point of the base FARTHEST from E is still within m of E.
-	return (p.x + r) - table.position.x <= margin_m \
-		or table.end.x - (p.x - r) <= margin_m \
-		or (p.z + r) - table.position.y <= margin_m \
-		or table.end.y - (p.z - r) <= margin_m
-
-
 ## Total model count of a unit INCLUDING its attached heroes (the denominator shown next to
 ## combined_alive in log lines — "(alive/total)" must count the same pool on both sides).
 static func combined_total(unit: GameUnit) -> int:

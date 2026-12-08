@@ -10,10 +10,7 @@ use nml_core::mv::legal;
 use nml_core::mv::step::{Landing, MoveNotes, MoveRules};
 use nml_core::state::State;
 use nml_core::terrain::Terrain;
-use nml_core::{geom, IN2M};
-
-/// Base contact (`legal`'s and `SeparationChecker`'s epsilon), inches.
-const CONTACT_IN: f64 = 0.05;
+use nml_core::IN2M;
 
 /// `AiDecision.Action.CHARGE` / `CoreActivation.CAP_CHARGE`: the one kind the core solves as a charge.
 pub const CHARGE: i64 = 3;
@@ -56,31 +53,9 @@ pub fn unit_move_of(state: &State, t: &Terrain, ask: &Ask) -> VarDictionary {
         rules.plain_move(state, t, si, [ask.dest.x, ask.dest.y, ask.dest.z], ask.band_in, true, ask.fast, ask.guard)
     };
     let Some(land) = land else { return not_ok("the move needs a board and live models") };
-    // The door refuses what the landing ADDS: a rule the board already broke where the unit stood (a unit torn by its
-    // casualties, a model left within 1" of an enemy) is not the move's - the table's invariant, a move never CREATES a
-    // tear (GF p.7). Coherency matches by host unit (resolving joined heroes), overlap/enemy_within_1in by the same other unit.
-    let mut units: Vec<usize> = land.movers.iter().map(|m| m.unit).collect();
-    units.sort_unstable();
-    units.dedup();
-    let before = legal::rest_illegal(state, t, &units, ask.rules_epoch);
-    let host_of = |u: usize| state.attached_to.get(u).copied().flatten().unwrap_or(u);
-    let same_pre = |b: &legal::Illegal, i: &legal::Illegal| {
-        b.kind == i.kind && match i.kind {
-            "coherency" => host_of(b.unit) == host_of(i.unit),
-            "overlap" | "enemy_within_1in" => b.unit == i.unit && b.model == i.model
-                && b.other.map(|(v, _)| v) == i.other.map(|(v, _)| v),
-            _ => b.unit == i.unit && b.model == i.model,
-        }
-    };
-    // Two book clauses the checker does not read: a charge ends in coherency "or as close as possible" (the table's #183
-    // note), and the separation moves back by 1" from the unit it fought, so ending a hair inside 1" of it is the book's.
-    let fought = |v: usize| land.movers.iter().any(|m| (0..state.positions[v].len()).any(|j| geom::pair_gap_m(
-        geom::to_f32(state.positions[m.unit][m.model]), state.radii[m.unit][m.model], state.base_shape(m.unit),
-        geom::to_f32(state.positions[v][j]), state.radii[v][j], state.base_shape(v)) / IN2M <= CONTACT_IN));
-    let (kept, illegal): (Vec<_>, Vec<_>) = legal::move_illegal(state, t, &land, ask.rules_epoch).into_iter().partition(|i| before.iter()
-        .any(|b| same_pre(b, i))
-        || (ask.kind == CHARGE && i.kind == "coherency")
-        || (ask.kind == SEPARATION && i.kind == "enemy_within_1in" && i.other.is_some_and(|(v, _)| fought(v))));
+    // The door refuses what the landing ADDS (`legal::move_new_illegal`): a rule the board already broke where the unit
+    // stood is not the move's - the table's invariant, a move never CREATES a tear (GF p.7).
+    let (kept, illegal) = legal::move_new_illegal(state, t, &land, ask.kind == CHARGE, ask.kind == SEPARATION, ask.rules_epoch);
     let mut d = answer(state, t, &land);
     d.set("snap_in", &snap_in.map_or(Variant::nil(), |v| v.to_variant()));
     d.set("illegal", &plain::variant_of(&legal::illegal_json(state, &illegal)));
