@@ -1003,3 +1003,32 @@ func test_r34_every_consolidation_line_names_it_outside_the_citation() -> void:
 			"this line names the consolidation only inside the citation: '%s'" % line).is_true()
 	assert_int(checked).override_failure_message("no consolidation line with a citation:\n%s" % text).is_greater_equal(2)
 
+
+
+## Two Impact(2) Lancers with a joined Impact(3) hero charge: the Impact line of the player's charge at `epoch`.
+func _hero_impact_line(epoch: int) -> String:
+	var epoch0: int = AiActRecorder.rules_epoch
+	AiActRecorder.rules_epoch = epoch
+	var att := _unit(1, "Lancers", 2, 0.0, 1, 1, {"rules": ["Impact(2)"]})
+	var hero := _unit(1, "Captain", 1, 0.0, 1, 3, {"rules": ["Hero", "Impact(3)"]})
+	(hero.models[0] as ModelInstance).node.global_position.z = -1.3 * IN2M
+	hero.unit_properties["attached_to"] = att
+	att.unit_properties["attached_heroes"] = [hero]
+	var foe := _unit(2, "Def", 3, 6.0, 1, 9)
+	var text := await _fight(att, foe)
+	AiActRecorder.rules_epoch = epoch0   # statics leak across gdUnit tests: restore
+	for line in text.split("\n"):
+		if line.contains("Impact(") and line.contains(" rolls "):
+			return line
+	return "no Impact line in:\n" + text
+
+
+## R35 (rules 3.6 Impact + Hero, rules epoch 116): Impact is rolled per model that carries it and a joined hero is a
+## model of the unit, so the player's charge rolls the hero's own Impact dice with the unit's: 2 x 2 + 3 = 7.
+func test_r35_a_joined_heros_own_impact_dice_are_rolled_with_the_units() -> void:
+	assert_str(await _hero_impact_line(116)).contains("Impact(2) rolls 7 dice")
+
+
+## R35 old leg: a game recorded before rules epoch 116 replays with the unit's own models only, 2 x 2 = 4 dice.
+func test_r35_before_epoch_116_only_the_units_own_models_roll_impact() -> void:
+	assert_str(await _hero_impact_line(115)).contains("Impact(2) rolls 4 dice")
