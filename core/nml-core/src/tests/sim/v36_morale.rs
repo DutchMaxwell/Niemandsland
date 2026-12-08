@@ -293,7 +293,7 @@ mod mor_16a {
         let seams = Seams { rules_epoch: epoch, ..Seams::default() };
         let mut tray = Tray::seeded(seed);
         let mut shot = ShootResult::default();
-        crate::sim::tray_vs_marks(statics, st, 0, 2, dist, seams, &mut tray, &mut shot);
+        crate::sim::tray_vs_marks(statics, st, 0, 2, dist, seams, &mut tray, &mut shot, None);
         shot
     }
 
@@ -379,7 +379,7 @@ mod mor_16a {
         let seams = Seams { rules_epoch: EPOCH_73_V36, hero_attach: true, ..Seams::default() };
         let mut tray = Tray::seeded(seed_failing(4));
         let mut shot = ShootResult::default();
-        crate::sim::tray_vs_marks(&statics, &mut st, 0, 2, 10.0, seams, &mut tray, &mut shot);
+        crate::sim::tray_vs_marks(&statics, &mut st, 0, 2, 10.0, seams, &mut tray, &mut shot, None);
         assert_eq!(st.casts[3], 3, "the joined caster hero pays the two tokens");
         assert_eq!(st.casts[2], 0, "the host's empty pool is untouched");
         assert!(
@@ -475,7 +475,7 @@ mod mor_16c {
         let seams = Seams { rules_epoch: epoch, ..Seams::default() };
         let mut tray = Tray::seeded(seed);
         let mut shot = ShootResult::default();
-        crate::sim::tray_vs_marks(statics, st, 0, 2, dist, seams, &mut tray, &mut shot);
+        crate::sim::tray_vs_marks(statics, st, 0, 2, dist, seams, &mut tray, &mut shot, None);
         (tray, shot)
     }
 
@@ -514,7 +514,7 @@ mod mor_16c {
         let seams = Seams { rules_epoch: EPOCH_73_V36, hero_attach: true, ..Seams::default() };
         let mut tray = Tray::seeded(seed);
         let mut shot = ShootResult::default();
-        crate::sim::tray_vs_marks(&statics, &mut st, 0, 2, 10.0, seams, &mut tray, &mut shot);
+        crate::sim::tray_vs_marks(&statics, &mut st, 0, 2, 10.0, seams, &mut tray, &mut shot, None);
         assert!(st.shaken[2] && st.shaken[3], "the target and its joined hero");
     }
 

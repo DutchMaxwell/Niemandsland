@@ -186,3 +186,29 @@ func test_a_rejoining_guest_gets_the_roll_off_from_the_state_push(timeout := 120
 	assert_bool(btn.disabled).override_failure_message("the guest is offered Roll off again").is_true()
 	assert_str(btn.text).is_equal("Roll-off: P%d won" % int(res["winner"]))
 	_main.network_manager = real_net
+
+
+## Hot-seat (no network, no AI seat): the book's roll-off decides who deploys first here too (GF / AoF Advanced 3.6.0
+## p.6 "The winning player first chooses one long table edge to deploy on"). Before, the table had no roll-off and
+## counted the first placer as the winner. The table rolls itself, logs the one line and the winner deploys first.
+func test_hotseat_rolls_off_with_the_same_button(timeout := 120000) -> void:
+	_reg(1, "Rifles", -TRAY_P2)
+	_reg(2, "Raiders", TRAY_P2)
+	_f.refresh_phase_ui()
+	var btn := _main.find_child("RollOffButton", true, false) as Button
+	assert_object(btn).is_not_null()
+	if btn == null:
+		return
+	assert_bool(btn.visible).override_failure_message("a hot-seat table offers no Roll off").is_true()
+	var n: int = _main.battle_log.entries().size()
+	btn.pressed.emit()
+	await E2EBoot.settle(get_tree())
+	btn.pressed.emit()   # a second press
+	await E2EBoot.settle(get_tree())
+	var res: Dictionary = _f.online_result()
+	assert_int(int(res.get("winner", 0))).override_failure_message("no roll-off result on the hot-seat table").is_not_equal(0)
+	assert_int(_log_since(n).count("Deployment roll-off: P1 %d — P2 %d. P%d wins" % [res.get("p1", 0), res.get("p2", 0), res.get("winner", 0)])) \
+		.override_failure_message("one roll-off line:\n%s" % _log_since(n)).is_equal(1)
+	assert_array(_tray_faces()).is_equal([int(res.get("p1", 0)), int(res.get("p2", 0))])
+	assert_int(_f.deploy_first_slot()).is_equal(int(res.get("winner", 0)))
+	assert_bool(btn.disabled).is_true()
