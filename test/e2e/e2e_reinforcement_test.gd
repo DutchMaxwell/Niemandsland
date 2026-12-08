@@ -270,6 +270,12 @@ func test_the_offer_stands_for_as_long_as_the_unit_is_shaken() -> void:
 	assert_int(SoloController.reinforcement_due_round(u)) \
 		.is_equal(SoloController.reinforcement_arrival_round(_main.opr_army_manager.current_round))
 	assert_str(_log_text()).contains("is removed from the table as destroyed while Shaken")
+	# The promise names the rule's own landing zone (3.6: fully within 9" of an edge, over 9" from every enemy), the
+	# same words the arrival logs, never a number of its own.
+	var zone_text: String = SoloController.reinforcement_zone_text(SoloController.reinforcement_edge_m(u))
+	assert_str(_log_text()).contains("a fresh copy arrives %s at the start of round" % zone_text)
+	assert_str(_log_text()).override_failure_message("the promise still names the 3.5 strip (12\")").not_contains("within 12\"")
+	assert_str((RadialMenu.reinforcement_items(u)[0] as RadialMenu.RadialMenuItem).tooltip).contains("returns %s at the start" % zone_text)
 	assert_int(u.get_alive_count()).is_equal(0) \
 		.override_failure_message("the unit is still standing — 'remove it from the table as destroyed' did not happen")
 	await E2EBoot.settle(get_tree())
