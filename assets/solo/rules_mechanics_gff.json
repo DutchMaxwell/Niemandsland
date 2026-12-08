@@ -10054,7 +10054,7 @@
    "Reinforcement": {
     "primitive": "Reinforcement",
     "rated": false,
-    "book_version": "3.5.3",
+    "book_version": "3.6.1",
     "params": {
      "trigger": "shaken_or_destroyed",
      "redeploy": "table_edge",
@@ -11501,7 +11501,7 @@
    "Reinforcement": {
     "primitive": "Reinforcement",
     "rated": false,
-    "book_version": "3.5.3",
+    "book_version": "3.6.1",
     "params": {
      "trigger": "shaken_or_destroyed",
      "redeploy": "table_edge",
@@ -13193,7 +13193,7 @@
    "Reinforcement": {
     "primitive": "Reinforcement",
     "rated": false,
-    "book_version": "3.5.3",
+    "book_version": "3.6.1",
     "params": {
      "trigger": "shaken_or_destroyed",
      "redeploy": "table_edge",
