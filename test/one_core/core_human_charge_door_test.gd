@@ -1157,6 +1157,7 @@ func test_m4a_the_chargers_own_retreating_strike_marks_its_wounds_on_the_table()
 	_main.solo_ai_slots = {1: true, 2: true}
 	var att := _unit(1, "Att", 3, 0.0, 0, 9, STRIKER)
 	var def := _unit(2, "Def", 1, 1.2, 1, 30, {"game_system": "aof", "faction_folder": "dark_elves"})
+	_main.seed_tray_rng(7)  # unseeded, the 18-dice 6+ strike can roll 0 wounds
 	var n: int = _main.battle_log.entries().size()
 	var took: Array = []
 	(func() -> void: took.append(await SoloHarness.ai_charge(_main, att, {"target": def}))).call()
