@@ -7,7 +7,7 @@ extends GdUnitTestSuite
 ## through the core's `interference:` choice (hotseat: the local dialog; online: the owner's peer; an empty seat: no interference).
 ## Real: the main scene, NmlCore, the session ("Activate"), `_run_human_cast`, the tray and the dialogs.
 ## Constructed: alien_hives units with real book spells, their positions and token counts.
-## RED (on main): the table resolves the cast (no `human_casts`), the shot after it is refused (`cast_this_activation`), the
+## RED (on main, before one-core-cast D5): the table resolved the cast (no `human_casts`), the shot after it was refused, the
 ## caster's token is spent before the session sees it.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
@@ -160,14 +160,12 @@ func before_test() -> void:
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)
 	CoreActivation._env = 1
-	CoreActivation._cast_env = -1
 	CoreActivation._hotseat_env = 1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 
 
 func after_test() -> void:
-	CoreActivation._cast_env = -1
 	CoreActivation._hotseat_env = -1
 	if _main != null:
 		CoreActivation.reset_all(_main)
@@ -261,6 +259,69 @@ func test_the_players_cast_is_resolved_by_the_core(timeout := 120000) -> void:
 		. is_true()
 	)
 	assert_str(log).contains("Psychic Blast: cast roll")
+
+
+## Round 3 (R3-2): a lifecycle unit that only lacks its Start is NOT a hold: the door answers with the one sentence every
+## door gives ("Activate <unit> first."), nothing is counted as held, no activation begins, no token is paid.
+## RED before the fix: the cast also wrote "resolve the cast by hand" and counted a `held_cast`.
+func test_a_cast_before_the_start_is_refused_with_one_line_and_is_no_hold(timeout := 120000) -> void:
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	seer.casts_current = 1
+	var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
+	var casts_before := CoreActivation.human_casts
+	var since: int = _main.battle_log.entries().size()
+	await SoloHarness.cast(_main, seer, PSYCHIC_BLAST, [foe])
+	var log := _log_since(since)
+	assert_str(log).override_failure_message("no 'Activate first' line: %s" % log).contains("Activate Seer first.")
+	assert_str(log).override_failure_message("a unit that only needs its Start was told to resolve by hand: %s" % log) \
+		.not_contains("resolve the cast by hand")
+	assert_int(log.split("\n", false).size()).override_failure_message("more than the one refusal line: %s" % log).is_equal(1)
+	assert_int(int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))) \
+		.override_failure_message("a missing Start was counted as a held cast: %s" % log).is_equal(held_before)
+	assert_int(CoreActivation.human_casts).override_failure_message("a cast was resolved without a session").is_equal(casts_before)
+	assert_int(seer.casts_current).override_failure_message("the door spent a token without a session").is_equal(1)
+	assert_bool(SoloHarness.activation_snapshot_taken(_main, seer)).override_failure_message("the refused cast began the activation").is_false()
+
+
+## Round 3 (R3-2): the master door OFF (`NML_ONE_CORE_ACTIVATION=0`) on a table with an AI seat: no session can open, so
+## nobody can resolve a player's cast. It is held BEFORE anything else happens: one "resolve the cast by hand" line and one
+## `held_cast` count (`no_session`), no boost dialog (the caster has a spare token, so it would open), no Boost / interference
+## line, no activation start, no token paid. RED before the fix: the activation began and the boost dialog opened first.
+func test_the_door_off_holds_a_players_cast_before_the_activation_begins(timeout := 120000) -> void:
+	SoloHarness.instant(_main, false)
+	CoreActivation._env = 0   # NML_ONE_CORE_ACTIVATION=0
+	var seer := _unit(SEER, RIFLE)
+	var foe := _unit(FOE)
+	seer.casts_current = 2
+	assert_bool(CoreActivation.applies(_main) or CoreActivation.is_lifecycle_unit(_main, seer)) \
+		.override_failure_message("fixture: the door must not apply").is_false()
+	var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
+	var no_session_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("no_session", 0))
+	var casts_before := CoreActivation.human_casts
+	var since: int = _main.battle_log.entries().size()
+	var done := [false]
+	var run := func() -> void:
+		await SoloHarness.cast(_main, seer, PSYCHIC_BLAST, [foe])
+		done[0] = true
+	run.call()
+	await _until(func() -> bool: return _card("Boost your cast?") != null or done[0], 5.0)
+	var card := _card("Boost your cast?")
+	assert_object(card).override_failure_message("the boost dialog opened for a cast nobody can resolve").is_null()
+	if card != null:
+		card.resolve(0)
+	await _until(func() -> bool: return done[0])
+	var log := _log_since(since)
+	assert_int(log.count("resolve the cast by hand")).override_failure_message("not exactly one 'resolve by hand' line: %s" % log).is_equal(1)
+	assert_int(log.split("\n", false).size()).override_failure_message("more than the one hold line: %s" % log).is_equal(1)
+	for word in ["Boost", "boost", "interferes"]:
+		assert_str(log).override_failure_message("a spend line before the hold: %s" % log).not_contains(word)
+	assert_int(int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))) \
+		.override_failure_message("the held cast is not counted once: %s" % log).is_equal(held_before + 1)
+	assert_int(int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("no_session", 0))).is_equal(no_session_before + 1)
+	assert_bool(SoloHarness.activation_snapshot_taken(_main, seer)).override_failure_message("the held cast began the activation").is_false()
+	assert_int(CoreActivation.human_casts).override_failure_message("a cast was resolved with the door off").is_equal(casts_before)
+	assert_int(seer.casts_current).override_failure_message("a token was spent on a held cast").is_equal(2)
 
 
 ## The boost: the dialog counts the caster's tokens left after the attempt and only names the payers; the core pays the attempt and

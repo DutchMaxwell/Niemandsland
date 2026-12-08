@@ -26,11 +26,9 @@ func before_test() -> void:
 	SoloHarness.start(_main)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	SoloHarness.instant(_main)
-	CoreActivation._cast_env = 0   # one-core-cast DOOR: pinned to table cast until DROP
 
 
 func after_test() -> void:
-	CoreActivation._cast_env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -102,7 +100,7 @@ func _cast_with_one_boost(seer: GameUnit, target: GameUnit) -> String:
 	var done := [false]
 	(func() -> void:
 		await E2EBoot.start_activation(_main, seer)   # the explicit activation a player opens first
-		await _main._run_human_cast(seer, seer, {"name": "Bolt", "threshold": 1}, [target])
+		await _main._run_human_cast(seer, seer, {"name": "Rune of Spite", "threshold": 1}, [target])
 		done[0] = true).call()
 	await _wait(func() -> bool: return done[0] or _boost_card() != null)
 	var card := _boost_card()
@@ -130,8 +128,8 @@ func test_a_plain_caster_refill_does_not_name_caster_group(timeout := 120000) ->
 
 
 func test_a_plain_caster_lend_does_not_name_spell_accumulator(timeout := 120000) -> void:
-	var seer := _reg(1, "Seer", 0.0, 1, ["Caster(1)"])
-	var helper := _reg(1, "Helper", 6.0, 2, ["Caster(2)"])
+	var seer := _reg(1, "Seer", 0.0, 1, ["Caster(1)"], "aof", "dwarves")
+	var helper := _reg(1, "Helper", 6.0, 2, ["Caster(2)"], "aof", "dwarves")
 	var brutes := _reg(2, "Brutes", 10.0, 0, [])
 	var text := await _cast_with_one_boost(seer, brutes)
 	assert_int(helper.casts_current).override_failure_message(

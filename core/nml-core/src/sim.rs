@@ -9853,8 +9853,8 @@ pub(crate) fn cast_phase(
             state.cast_events.push(Rc::new(ev));
         }
         if origin_mod != 0 {
-            // Rules-must-log (#782), the table's own line shape (main.gd
-            // `_solo_resolve_one_cast`).
+            // Rules-must-log (#782), the table's old line shape (deleted with
+            // one-core-cast D5).
             let line = format!(
                 "Spell Conduit: {} casts as if standing at {} ({:+} to the cast target)",
                 statics[state.roster.profile[ci]].name, statics[state.roster.profile[ou]].name, origin_mod
@@ -9939,7 +9939,7 @@ pub(crate) fn cast_phase(
 }
 
 /// CC-5b/5c: how an offered cast ends. Before any die: its caster is down when the cast resolves (a Dangerous test, an earlier cast's
-/// Hazardous), skipped silently as `_solo_resolve_ai_casts` does; no target stands, the cast fizzles. At the cast die: it fails, or it
+/// Hazardous), skipped silently as the table's old AI cast did (deleted with one-core-cast D4); no target stands, the cast fizzles. At the cast die: it fails, or it
 /// succeeds: `Landed` = a damage spell's hits are saved and landed (CC-6a), `Hit` = the effect is CC-8b's (a buff or debuff), so the
 /// step API refuses a `Hit` for now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -10010,7 +10010,7 @@ fn casting_notes(statics: &[UnitStatic], state: &State, ci: usize, conduit_mod: 
     notes
 }
 
-/// CC-5b/5c/5d: one offered cast (`_solo_resolve_one_cast` main.gd:5598, after the plan's own spend). The tokens go first and stay
+/// CC-5b/5c/5d: one offered cast (the table's old one-cast resolver, deleted with one-core-cast D5, after the plan's own spend). The tokens go first and stay
 /// spent whatever follows: the table paid them at plan time, so its capture holds the counts BEFORE the plan and the core pays them
 /// here, the threshold from the caster, boost and interference from the listed payers in list order. A skipped cast then says
 /// nothing, a fizzled one says so. Otherwise the shaken-battery, conduit, casting-net and announce/needs lines, the cast die (kind
@@ -10179,7 +10179,7 @@ fn tray_spell_effect(state: &mut State, targets: &[usize], c: &CastInput, spell:
     }
 }
 
-/// CC-7b: the rules-3.6 "applied facets" clauses for `_solo_resolve_spell_damage` (main.gd:5756-5784), in table order.
+/// CC-7b: the rules-3.6 "applied facets" clauses the table's old spell-damage resolver applied (deleted with one-core-cast D5), in table order.
 fn spell_applied_facets(spell: &Spell, facets: &crate::spell::Facets, def: &Ctx, state: &State, ti: usize) -> Vec<String> {
     let has = |name: &str| crate::rules::has_special_rule(&spell.weapon_rules, name);
     let state_name = match (state.shaken[ti], state.fatigued[ti]) {
@@ -10204,7 +10204,7 @@ fn spell_applied_facets(spell: &Spell, facets: &crate::spell::Facets, def: &Ctx,
 }
 
 /// One-core-cast K2 (W2/W3): the spell-only Defense breakdown (`_solo_defense_vs(target, HIT_SOURCE_SPELL)` and
-/// `_solo_log_defense_vs_spell`, main.gd:8273-8431). Shielded, Cover and Guarded/over-9" never apply to spells;
+/// the table's old spell-defense line, deleted with one-core-cast D5). Shielded, Cover and Guarded/over-9" never apply to spells;
 /// Armor (already in `def.defense`), growth markers and unscoped live records do — and Pierce drops positive
 /// growth / record bonuses while keeping Armor and negative hexes.
 struct SpellDefense {
@@ -10315,7 +10315,8 @@ fn say_spell_defense(tray: &mut Tray, state: &State, ti: usize, ut: &UnitStatic,
     }
 }
 
-/// CC-6a/6b/7a/7b/8a + one-core-cast K2 (W1/W2/W3): a damage spell's hits on one target (`_solo_resolve_spell_damage`).
+/// CC-6a/6b/7a/7b/8a + one-core-cast K2 (W1/W2/W3): a damage spell's hits on one target (the table's old
+/// spell-damage resolver, deleted with one-core-cast D5).
 /// The printed hits are fixed (no to-hit die); rules-3.6 applied facets (incl. Pierce / Smash over half range from caster
 /// or conduit and Demolish near terrain from the board) log before the trigger roll (`spell_attack`, 6+, caster owner).
 /// Blast(X) multiplies by `min(X, models)` (`1` for a `"model"` target, else `combined_alive`) and applies `effective_ap`,

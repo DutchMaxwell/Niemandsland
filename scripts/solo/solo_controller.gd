@@ -9513,21 +9513,6 @@ static func scout_gap_in() -> float:
 	return 9.0 if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 0.0
 
 
-## UX-14 (EPOCH_73_V36): the 9" Vanguard gap to enemy units that do not have Vanguard (deployment.rs).
-static func vanguard_gap_in() -> float:
-	return 9.0 if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 0.0
-
-
-## True when no candidate base clears the Scout gap (`enemy` = [{"pos", "radius"}]).
-static func scout_gap_clear(spot: Vector2, footprint: Array, base_r: float, enemy: Array) -> bool:
-	var gap := scout_gap_in() * INCHES_TO_METERS
-	for off in (footprint if not footprint.is_empty() else [Vector2.ZERO]):
-		for e in enemy:
-			if (spot + (off as Vector2)).distance_to((e as Dictionary)["pos"]) - base_r - float((e as Dictionary)["radius"]) <= gap:
-				return false
-	return true
-
-
 ## B9: the deployment zone extended toward the table centre by the Scout band (scout_band_in).
 static func scout_extended_zone(zone: Rect2, forward_y: float) -> Rect2:
 	var ext := scout_band_in() * INCHES_TO_METERS
@@ -10302,26 +10287,6 @@ func _resolve_deploy_overlaps() -> void:
 			_apply_model_positions(models, cfg)
 
 
-## Deploy footprint wall-bisect test (watch-loop bug 12c): a chosen spot whose formation GRID is cut by a
-## ruin/container wall (models on both sides) starts the unit split in half — it then wedges through the
-## gap all game (render act006: 4 models above, 6 below the wall). Any neighbour LINK of the footprint
-## crossing a wall segment = bisected. Cheap: pairs within one grid pitch only, walls cached per frame.
-func _deploy_footprint_bisected(spot: Vector2, footprint: Array, base_r: float) -> bool:
-	var walls := _rest_walls()
-	if walls.is_empty() or footprint.size() <= 1:
-		return false
-	var link_max := base_r * 3.0 + 0.03   # one grid pitch + slack
-	for i in range(footprint.size()):
-		for j in range(i + 1, footprint.size()):
-			var a: Vector2 = spot + (footprint[i] as Vector2)
-			var b: Vector2 = spot + (footprint[j] as Vector2)
-			if a.distance_to(b) > link_max:
-				continue
-			if Geom2D.path_crosses_wall(a, b, walls):
-				return true
-	return false
-
-
 const DEPLOY_EXIT_REACH_M := 0.3048        # one 12" move: the ray a base must be able to slide along
 const DEPLOY_EXIT_DIRS := 16
 const DEPLOY_EXIT_CLEARANCE_PAD_M := 0.005  # below the 2 cm deploy wall margin: the base starts clear
@@ -10391,89 +10356,6 @@ static func _carries_infiltrate_alias(unit: GameUnit) -> bool:
 ## The battle-log line for one free placement, naming the BOOK entry that granted it.
 static func _vanguard_note(unit: GameUnit) -> String:
 	return "%s: %s takes its free 9\" placement after deploying" % [RulesRegistry.primitive_book_name(unit, "Vanguard"), unit.get_name()]
-
-
-## Vanguard's forward push: candidate spots along the toward-table-centre line at 100/75/50/25% of the
-## 9" placement, first legal one wins ({} checks: own-army occupied rings, blocking terrain under every
-## model of the footprint, no wall-bisect). Returns the original spot when nothing forward is legal.
-func _vanguard_push(unit: GameUnit, spot: Vector2, zone: Rect2, occupied: Array, blocked: Callable,
-		radius: float, footprint: Array, base_r: float) -> Vector2:
-	var fwd := Vector2.ZERO - zone.get_center()
-	if fwd.length() < 0.001:
-		return spot
-	fwd = fwd.normalized()
-	var push_m := float(RulesRegistry.unit_param(unit, "Vanguard", "place_in", 9.0)) * INCHES_TO_METERS
-	for frac in [1.0, 0.75, 0.5, 0.25]:
-		var cand := spot + fwd * (push_m * float(frac))
-		if _deploy_spot_clear(cand, occupied, blocked, radius, footprint, base_r):
-			return cand
-	return spot
-
-
-## The EPOCH_16 Vanguard FREE placement (sweeps A/C fix — "After this model is deployed, it may
-## be placed anywhere fully within 9\" of its position"): a FREE choice within the radius, not
-## the directional push toward the table centre (that law stays for the recorded corpora below
-## the gate). THE SCAN LAW — the core's `vanguard_free_place` (deployment.rs) mirrored
-## line-for-line, every float boundary included, or recorded games diverge: 0.025 m candidates
-## over the disc's bounding box (scalar-ctor `Rect2` so the f64 arithmetic narrows at the same
-## boundary, repeated `+= step` in f64, `<= end + 0.0001` bounds, candidates narrowed like the
-## `Vector2` ctor, y-outer/x-inner — `best_spot`'s own scan law). Admissible = the base fits the
-## radius (`distance_to + base_r <= push_m + 0.0001` — "fully within" honest), the centre stays
-## on the table (the repo's own movement-bound law: half extents minus BOUNDS_MARGIN_M), and
-## `_deploy_spot_clear` passes. The CURRENT spot is scored FIRST; a candidate wins on a STRICT
-## `<` of the nearest-objective distance (first minimum in scan order) — the unit only moves
-## when a legal spot is strictly closer to the nearest objective.
-func _vanguard_free_place(spot: Vector2, objectives: Array, occupied: Array, blocked: Callable,
-		radius: float, footprint: Array, base_r: float, push_m: float) -> Vector2:
-	var half := _table_half_extents()
-	var hx: float = half.x - BOUNDS_MARGIN_M
-	var hy: float = half.y - BOUNDS_MARGIN_M
-	var bounds := Rect2(spot.x - push_m, spot.y - push_m, 2.0 * push_m, 2.0 * push_m)
-	var best := spot
-	var best_score := _vanguard_objective_dist(spot, objectives, bounds)
-	var end := bounds.end
-	var y: float = bounds.position.y
-	while y <= end.y + 0.0001:
-		var x: float = bounds.position.x
-		while x <= end.x + 0.0001:
-			var cand := Vector2(x, y)
-			if absf(cand.x) <= hx and absf(cand.y) <= hy \
-					and cand.distance_to(spot) + base_r <= push_m + 0.0001 \
-					and _deploy_spot_clear(cand, occupied, blocked, radius, footprint, base_r):
-				var score := _vanguard_objective_dist(cand, objectives, bounds)
-				if score < best_score:
-					best_score = score
-					best = cand
-			x += 0.025
-		y += 0.025
-	return best
-
-
-## The free placement's score: the nearest objective's table-plane distance
-## (Vector2.distance_to, the f32 law), the bounding box's centre when no
-## objective exists — the core's `nearest_objective_distance` verbatim.
-func _vanguard_objective_dist(p: Vector2, objectives: Array, bounds: Rect2) -> float:
-	if objectives.is_empty():
-		return p.distance_to(bounds.get_center())
-	var best_d := INF
-	for o in objectives:
-		best_d = minf(best_d, p.distance_to(o as Vector2))
-	return best_d
-
-
-## Whether a deploy spot is legal for a unit's footprint: clear of the occupied rings, every model of
-## the formation off blocking terrain, and the formation not wall-bisected (the deploy invariants).
-func _deploy_spot_clear(spot: Vector2, occupied: Array, blocked: Callable, radius: float,
-		footprint: Array, base_r: float) -> bool:
-	for o in occupied:
-		var od := o as Dictionary
-		if spot.distance_to(od["pos"]) < radius + float(od["radius"]):
-			return false
-	if blocked.is_valid():
-		for off in footprint:
-			if bool(blocked.call(spot + (off as Vector2))):
-				return false
-	return not _deploy_footprint_bisected(spot, footprint, base_r)
 
 
 ## Hit & Run (army-book, grill round 2 cut C — official text: "Once per round, units where all models
