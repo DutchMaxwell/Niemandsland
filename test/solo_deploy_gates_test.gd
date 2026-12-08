@@ -58,7 +58,7 @@ func _deploy_against_an_enemy_in_the_zone(gates: Dictionary, tag: String) -> flo
 	for i in range(6):   # enough units that one takes the centre section by the objective
 		mine.append(_unit(2, 2, "U%d_%s" % [i, tag]))
 	var sc := _controller(mine + [enemy])
-	sc.deploy_army(ZONE, [Vector2(0.0, -18.0 * IN2M)], Callable(), Callable(), 11, Callable(), gates)
+	sc.deploy_army(ZONE, [Vector2(0.0, -18.0 * IN2M)], Callable(), Callable(), 11, gates)
 	var nearest := INF
 	for u in mine:
 		for m in (u as GameUnit).models:
@@ -77,7 +77,7 @@ func test_every_ai_unit_after_the_first_stays_within_reach_of_a_friend() -> void
 	for i in range(4):
 		units.append(_unit(2, 2, "F%d" % i))
 	var sc := _controller(units)
-	sc.deploy_army(ZONE, [Vector2(30.0 * IN2M, -18.0 * IN2M)], Callable(), Callable(), 11, Callable(), {"max_from_friend_in": 6})
+	sc.deploy_army(ZONE, [Vector2(30.0 * IN2M, -18.0 * IN2M)], Callable(), Callable(), 11, {"max_from_friend_in": 6})
 	var bases := sc.bases_of_slot(2)
 	var lonely := 0
 	for u in units:

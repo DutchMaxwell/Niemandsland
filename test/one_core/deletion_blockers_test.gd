@@ -838,6 +838,17 @@ func test_the_uncalled_deployment_helpers_are_gone() -> void:
 		.override_failure_message("the table's edge-strip test is back").is_empty()
 
 
+## The deployment zone drop: the table's own zone probe (`DeploymentCatalog.in_zone` / `zone_test`) and the
+## controller's stored probe are gone; every zone question asks the rules core (`point_in_deploy_zone`,
+## `base_in_deploy_zone`). RED: bring the probe back.
+func test_the_table_zone_probe_is_gone() -> void:
+	var cat := _source("res://scripts/solo/deployment_catalog.gd")
+	assert_str(_span(cat, "static func in_zone(")).override_failure_message("the table's zone test is back").is_empty()
+	assert_str(_span(cat, "static func zone_test(")).override_failure_message("the table's zone probe is back").is_empty()
+	assert_bool(_source(CONTROLLER).contains("_deploy_zone_test")) \
+		.override_failure_message("the controller keeps a zone probe").is_false()
+
+
 ## one-core-deploy 2.3: the mission reserve rules are the core's. The arrival die, the reserves a side loses with
 ## nothing on the table, the one recycled copy and a phase's unit count are asked of NmlCore; the table only throws the
 ## tray dice and lands the outcome. RED: put a `>= arrive_on`, an `on_table > 0` or a `match share` back into the table.
