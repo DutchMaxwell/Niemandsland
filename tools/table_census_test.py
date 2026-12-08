@@ -1014,3 +1014,86 @@ def test_check_is_red_on_a_whole_ai_layer_file_whose_declaration_counted_code_re
                                     "scripts/solo/saver.gd:roll_target (group grp): rule data stays counted") in res.stdout
     (root / "scripts/solo/saver.gd").write_text(other.replace("Chooser.SAVE_TARGET", "5"))
     assert run(root, "--write").returncode == 0 and run(root, "--check").returncode == 0
+
+
+SWEEP_PROD = """class_name Fixture
+extends RefCounted
+
+func rule_entry() -> void:
+	_helper()
+	_pack()
+
+func _helper() -> int:
+	return 9
+
+func _pack() -> void:
+	_core.call("door", 1)
+
+func _shared() -> void:
+	pass
+
+func outsider() -> void:
+	_shared()
+	_roller()
+
+func _roller() -> int:
+	return _draw_traced(1, 6, "d6")
+"""
+
+
+def sweep_repo(tmp_path, groups, adapters, more=None):
+    root = repo(tmp_path)
+    (root / "scripts/a.gd").write_text(SWEEP_PROD)
+    manifest = {"groups": {"fam": groups}, "allowed_callers": {i: ["@fam"] for i in groups},
+                "sweeps": {"family": {"groups": ["fam"], "adapters": adapters}}}
+    manifest.update(more or {})
+    (root / "tools/table_census.json").write_text(json.dumps(manifest))
+    return root
+
+
+def test_an_adapter_is_listed_with_lines_and_reason_and_never_enters_the_counter(tmp_path):
+    root = sweep_repo(tmp_path, ["scripts/a.gd:rule_entry", "scripts/a.gd:_helper"],
+                      {"scripts/a.gd:_pack": "packs the query of the door and applies its answer"})
+    out = run(root).stdout.splitlines()
+    assert "ADAPTER LINES: 3" in out
+    assert "adapter family scripts/a.gd:_pack 3 packs the query of the door and applies its answer" in out
+    assert out[-1] == "TABLE LINES LEFT: 7"            # rule_entry 4 + _helper 3; the adapter's 3 lines are not in it
+    txt = committed(root)
+    assert "adapter family scripts/a.gd:_pack 3 packs the query of the door and applies its answer" in txt.read_text().splitlines()
+    assert run(root, "--check").returncode == 0
+
+
+def test_check_is_red_on_a_swept_function_that_nobody_classified(tmp_path):
+    # _helper is called by rule_entry only: every caller sits in the family, so it belongs to the sweep
+    root = sweep_repo(tmp_path, ["scripts/a.gd:rule_entry"], {"scripts/a.gd:_pack": "packs the query of the door"})
+    res = run(root, "--check")
+    assert res.returncode == 1
+    assert "sweep family: scripts/a.gd:_helper is not classified" in res.stdout
+    assert "_shared" not in res.stdout and "_roller" not in res.stdout   # their caller is outside the family
+    assert run(root, "--write").returncode == 1
+
+
+def test_check_is_red_when_a_classified_adapter_leaves_the_manifest_but_not_the_code(tmp_path):
+    root = sweep_repo(tmp_path, ["scripts/a.gd:rule_entry", "scripts/a.gd:_helper"],
+                      {"scripts/a.gd:_pack": "packs the query of the door", "scripts/a.gd:_shared": "a relay"})
+    committed(root)
+    manifest = json.loads((root / "tools/table_census.json").read_text())
+    del manifest["sweeps"]["family"]["adapters"]["scripts/a.gd:_shared"]   # outsider still calls it: the closure is silent
+    (root / "tools/table_census.json").write_text(json.dumps(manifest))
+    res = run(root, "--check")
+    assert res.returncode == 1
+    assert "scripts/a.gd:_shared is missing from tools/table_census.json" in res.stdout
+
+
+def test_check_is_red_on_an_adapter_that_breaks_a_guard(tmp_path):
+    cases = (({"scripts/a.gd:_helper": "a relay"}, "adapter scripts/a.gd:_helper is also counted in group fam"),
+             ({"scripts/a.gd:_pack": " "}, "adapter scripts/a.gd:_pack has no reason"),
+             ({"scripts/a.gd:_roller": "a relay"}, "adapter scripts/a.gd:_roller holds a dice or random token"),
+             ({"scripts/a.gd:gone": "a relay"}, "adapter scripts/a.gd:gone is not in the source"),
+             ({"scripts/a.gd": "a relay"}, "adapter scripts/a.gd is not a function id"))
+    for i, (adapters, message) in enumerate(cases):
+        root = sweep_repo(tmp_path / str(i), ["scripts/a.gd:rule_entry", "scripts/a.gd:_helper"],
+                          {"scripts/a.gd:_pack": "packs the query of the door", **adapters})
+        res = run(root, "--check")
+        assert res.returncode == 1, message
+        assert message in res.stdout
