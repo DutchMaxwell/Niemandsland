@@ -35,14 +35,6 @@ func _unit(name: String, models: int, rules: Array, faction: String = "war_disci
 	return u
 
 
-func _surge_hits(epoch: int, dist_in: float) -> int:
-	AiActRecorder.rules_epoch = epoch
-	var main: Probe = auto_free(Probe.new())
-	main.battle_log = auto_free(BattleLog.new())
-	var profile := {"surge": true, "_surge_alias": "Ferocious", "bonus_hits_per_six": 1}
-	return await main._solo_hits([6, 3, 2, 1], 4, profile, dist_in)
-
-
 func _shred_wounds(epoch: int, dist_in: float) -> int:
 	AiActRecorder.rules_epoch = epoch
 	var main: Probe = auto_free(Probe.new())
@@ -68,16 +60,6 @@ func test_the_family_gate_is_nine_inches_shooting_from_epoch_73() -> void:
 		.override_failure_message("below 73 the old unconditional read stays").is_true()
 
 
-## RED on main: Ferocious' six bonus fires at 10" and stays silent at 7".
-func test_ferocious_pays_its_sixes_over_nine_inches_and_not_inside_at_epoch_73() -> void:
-	assert_int(await _surge_hits(AiActRecorder.EPOCH_73_V36, 10.0)) \
-		.override_failure_message("10\" pays the unmodified 6").is_equal(2)
-	assert_int(await _surge_hits(AiActRecorder.EPOCH_73_V36, 7.0)) \
-		.override_failure_message("7\" keeps the bare hit").is_equal(1)
-	assert_int(await _surge_hits(AiActRecorder.EPOCH_72_PLAYTEST_RULES, 7.0)) \
-		.override_failure_message("below 73 the 7\" shot still pays").is_equal(2)
-
-
 ## RED on main: Warbound's Shred fires on a 10" shot and not on a 7" shot.
 func test_warbound_shreds_over_nine_inches_shooting_and_not_inside_at_epoch_73() -> void:
 	assert_int(await _shred_wounds(AiActRecorder.EPOCH_73_V36, 10.0)) \
@@ -86,19 +68,3 @@ func test_warbound_shreds_over_nine_inches_shooting_and_not_inside_at_epoch_73()
 		.override_failure_message("the 7\" shot keeps the bare wound").is_equal(1)
 	assert_int(await _shred_wounds(AiActRecorder.EPOCH_72_PLAYTEST_RULES, 7.0)) \
 		.override_failure_message("below 73 the 7\" shot still shreds").is_equal(2)
-
-
-## Rules-must-log: the applied gate names the rule and its band.
-func test_the_applied_gates_name_the_rule_and_the_band() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	var main: Probe = auto_free(Probe.new())
-	main.battle_log = auto_free(BattleLog.new())
-	await main._solo_hits([6, 3, 2, 1], 4,
-		{"surge": true, "_surge_alias": "Ferocious", "bonus_hits_per_six": 1}, 10.0)
-	var text := ""
-	for e in main.battle_log.entries():
-		text += str((e as Dictionary)["text"]) + "\n"
-	assert_str(text) \
-		.override_failure_message("the shot gate names Ferocious and the 9\" band — got: %s" % text.strip_edges()) \
-		.contains("Ferocious") \
-		.contains("over 9\"")

@@ -284,6 +284,16 @@ func test_the_table_melee_is_gone() -> void:
 		"_solo_retreating_strike went without its step (task 4.1)").is_true()
 
 
+## DROP-0a, hit side: `_solo_hits` and `_solo_apply_vs_marks` are deleted - no production code called them after the volley
+## and melee DROPs (the core rolls the hits and lands the marks of every volley and charge).
+## RED: either function, or a call to one, back in main.gd.
+func test_the_table_hit_roll_and_mark_seam_are_gone() -> void:
+	var code: Array = Array(_source(MAIN).split("\n")).filter(func(l: String) -> bool: return not l.strip_edges().begins_with("#"))
+	for name in ["_solo_hits", "_solo_apply_vs_marks"]:
+		var hits: Array = code.filter(func(l: String) -> bool: return l.contains("%s(" % name))
+		assert_array(hits).override_failure_message("main.gd still has or calls %s: %s" % [name, hits]).is_empty()
+
+
 ## H-30 (DS-109) retired the row "the human door reads the allow file, not the live slice": `human_path` is `live_path`.
 ## RED: put `return PATH` back into `human_path`, or drop its `live_path()` call.
 func test_the_human_door_reads_the_live_slice() -> void:

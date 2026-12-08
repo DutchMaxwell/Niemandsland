@@ -101,48 +101,6 @@ func _log_text() -> String:
 	return text
 
 
-# NOTE ON ORDER: this control test is declared BEFORE the RED test below on purpose — measured
-# on Godot 4.6.2 headless, gdUnit4's static test-discovery scanner (GdScriptParser /
-# GdUnitTestDiscoverer, which walks the file's SOURCE TEXT to enrich each reflected test method)
-# silently drops whichever test is declared AFTER this suite's RED test if that RED test comes
-# first: "Executed test cases: (1/1)" instead of (2/2), with the second test never even logging
-# STARTED. Swapping the declaration order reproducibly restores (2/2). Declaration order carries
-# no semantic meaning for gdUnit test execution otherwise, so this is a harmless workaround for a
-# tooling quirk, not a test-logic change.
-func test_a_mark_still_reaches_a_target_in_the_open() -> void:
-	# Control: identical fixture, no wall — the mark must land whether or not the fix lands.
-	_inject_mark_map()
-	var pair := _bearer_and_target()
-	var bearer: GameUnit = pair[0]
-	var target: GameUnit = pair[1]
-	_main.opr_army_manager.current_round = 1
-	_main._solo_apply_vs_marks(bearer, target, 6.0)
-	var granted := _attacker_records(target)
-	assert_array(granted) \
-		.override_failure_message("control fixture: an UNBLOCKED Mark within range must still land on the " +
-			"TARGET (#845 option (b); attacker-side records: %s)" % str(granted)) \
-		.contains(["Bane"])
-
-
-func test_a_mark_does_not_reach_a_target_behind_a_wall() -> void:
-	_inject_mark_map()
-	_wall_between(_main.terrain_overlay)
-	var pair := _bearer_and_target()
-	var bearer: GameUnit = pair[0]
-	var target: GameUnit = pair[1]
-	_main.opr_army_manager.current_round = 1
-	# 6" — well inside the rule's 18" range, so ONLY line of sight can refuse it.
-	_main._solo_apply_vs_marks(bearer, target, 6.0)
-	var granted := _attacker_records(target)
-	assert_array(granted) \
-		.override_failure_message("NML-936 — Bane Mark landed on a target BEHIND A WALL (no LOS gate in " +
-			"_solo_apply_vs_marks; the target's attacker-side records now read: %s)" % str(granted)) \
-		.not_contains(["Bane"])
-	assert_str(_log_text()) \
-		.override_failure_message("NML-936 — no logged line refuses the Mark for lack of sight (log:\n%s)" % _log_text()) \
-		.contains("sight")
-
-
 # =====================================================================================
 # NML-972 (elevation program, Phase A / W3.11) — the SHOOTING truth reads real heights.
 # =====================================================================================
@@ -316,44 +274,6 @@ func test_an_aircraft_target_is_visible_from_inside_the_container() -> void:
 		.is_true()
 
 
-# =====================================================================================
-# #845 option (b) — attacker-side Marks land on the TARGET.
-# =====================================================================================
-# _solo_apply_vs_marks is gated on params["vs_target"] (main.gd:17162) and
-# _solo_apply_utility_buffs skips that same key (main.gd:16906); every other Mark the consumer
-# handles carries it. The Dark Elves entry shipped "vs_marked" instead — a key no code path
-# reads — so the mark was dead on the table. This drives the REAL aof/dark_elves registry entry
-# (no synthetic injection) and pins the book's own outcome: the bearer marks the enemy, the
-# base rule "Rapid Charge" (name minus " Mark") is recorded on the TARGET with
-# beneficiary "attackers", a friendly unit attacking that target gains it, and the bearer
-# itself gains nothing live.
-func test_the_real_rapid_charge_mark_lands_on_the_target() -> void:
-	var bearer := E2EBoot.make_unit(_main, 1, "Bearer", [Vector3(-0.3, 0, 0)])
-	bearer.unit_properties["game_system"] = "aof"
-	bearer.unit_properties["faction_folder"] = "dark_elves"
-	bearer.unit_properties["special_rules"] = ["Rapid Charge Mark"]
-	var target := E2EBoot.make_unit(_main, 2, "Target", [Vector3(0.3, 0, 0)])
-	target.unit_properties["game_system"] = "aof"
-	target.unit_properties["faction_folder"] = "dark_elves"
-	var ally := E2EBoot.make_unit(_main, 1, "Ally", [Vector3(0.0, 0, 0.3)])
-	_main.opr_army_manager.game_units[target.unit_id] = target   # the NML-949 mirror walks the manager
-	_main.opr_army_manager.current_round = 1
-	_main._solo_apply_vs_marks(bearer, target, 6.0)
-	var on_target := _attacker_records(target)
-	assert_array(on_target) \
-		.override_failure_message("#845 option (b) — the Rapid Charge Mark's attackers-side record must " +
-			"land on the TARGET (target records: %s). The registry gate key stays vs_target." % str(on_target)) \
-		.contains(["Rapid Charge"])
-	assert_bool(bearer.has_special_rule("Rapid Charge")) \
-		.override_failure_message("#845 option (b) — the bearer itself must gain nothing live from carrying " +
-			"the Mark; the grant belongs to units acting against the marked enemy") \
-		.is_false()
-	assert_bool(AiSpell.granted_rules_of(ally, target, false).has("Rapid Charge")) \
-		.override_failure_message("#845 option (b) — a friendly unit acting against the marked enemy must " +
-			"read Rapid Charge off the TARGET's record") \
-		.is_true()
-
-
 # #845 follow-up — the book (aof Dark Elves v3.5.3): "... which friendly units gets Rapid Charge
 # against once (next time the effect would apply)". Rapid Charge only ever applies to a charge, so
 # the volley that placed the mark (main.gd: _solo_apply_vs_marks, then _solo_consume_once_mods
@@ -372,7 +292,7 @@ func test_the_real_rapid_charge_mark_survives_the_volley_and_is_spent_by_the_cha
 	ally.unit_properties["faction_folder"] = "dark_elves"
 	_main.opr_army_manager.game_units[target.unit_id] = target   # the NML-949 mirror walks the manager
 	_main.opr_army_manager.current_round = 1
-	_main._solo_apply_vs_marks(bearer, target, 6.0)
+	SoloHarness.land_vs_mark(_main, bearer, target)
 	_main._solo_consume_once_mods(bearer, target, false)   # the marking volley's own consumption
 	assert_float(SoloController.rapid_charge_reach_bonus_in(ally, target)) \
 		.override_failure_message("#845 — the marking VOLLEY spent the Rapid Charge Mark (target records " +
@@ -396,7 +316,7 @@ func test_the_real_furious_mark_lands_on_the_target_and_arms_a_charger() -> void
 	target.unit_properties["faction_folder"] = "ossified_undead"
 	var ally := E2EBoot.make_unit(_main, 1, "Ally", [Vector3(0.0, 0, 0.3)])
 	_main.opr_army_manager.current_round = 1
-	_main._solo_apply_vs_marks(bearer, target, 6.0)
+	SoloHarness.land_vs_mark(_main, bearer, target)
 	var on_target := _attacker_records(target)
 	assert_array(on_target) \
 		.override_failure_message("#845 option (b) — the Furious Mark's attackers-side record must land on " +
@@ -445,7 +365,7 @@ func test_an_unstoppable_mark_cuts_through_the_targets_regeneration() -> void:
 		.is_false()
 	_main.opr_army_manager.game_units[target.unit_id] = target   # the NML-949 mirror walks the manager
 	_main.opr_army_manager.current_round = 1
-	_main._solo_apply_vs_marks(bearer, target, 6.0)
+	SoloHarness.land_vs_mark(_main, bearer, target)
 	var profile: Dictionary = _main._solo_bridge_granted_flags(ally, {}, target)
 	assert_bool(bool(profile.get("unstoppable", false))) \
 		.override_failure_message("the marked target's attackers-side record must bridge the " +

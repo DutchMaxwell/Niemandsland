@@ -38,21 +38,6 @@ func _float_labels() -> Array:
 	return out
 
 
-func test_combat_seams_float_their_rules(timeout := 120000) -> void:
-	var foe := E2EBoot.make_unit(_main, 2, "Foe", [Vector3.ZERO, Vector3(0.05, 0, 0)])
-	_main.opr_army_manager.game_units[foe.unit_id] = foe
-	# A Surge six + Blast volley: both rule texts must appear at the table.
-	var _hits: int = await _main._solo_hits([6, 3], 3, {"surge": true, "blast": 3}, 14.0, foe)
-	await _runner.simulate_frames(2)
-	var texts := ""
-	for l in _float_labels():
-		texts += (l as Label3D).text + "\n"
-	assert_str(texts) \
-		.override_failure_message("stage 2 — no rule floats spawned at the table (labels: %s)" % texts.strip_edges()) \
-		.contains("Surge +1")
-	assert_str(texts).contains("Blast")
-
-
 func test_burst_cascades_into_distinct_slots(timeout := 120000) -> void:
 	var foe := E2EBoot.make_unit(_main, 2, "Foe", [Vector3.ZERO])
 	_main.opr_army_manager.game_units[foe.unit_id] = foe
