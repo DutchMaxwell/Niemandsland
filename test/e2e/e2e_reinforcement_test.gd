@@ -274,6 +274,8 @@ func test_the_offer_stands_for_as_long_as_the_unit_is_shaken() -> void:
 	# same words the arrival logs, never a number of its own.
 	var zone_text: String = SoloController.reinforcement_zone_text(SoloController.reinforcement_edge_m(u))
 	assert_str(_log_text()).contains("a fresh copy arrives %s at the start of round" % zone_text)
+	# 3.6.0 army book: "place a new copy of it FULLY within 9\" of any table edge" - the word is the rule (no base may stick out).
+	assert_str(zone_text).override_failure_message("the zone text drops the book's 'fully'").starts_with("fully within 9\" of a table edge")
 	assert_str(_log_text()).override_failure_message("the promise still names the 3.5 strip (12\")").not_contains("within 12\"")
 	assert_str((RadialMenu.reinforcement_items(u)[0] as RadialMenu.RadialMenuItem).tooltip).contains("returns %s at the start" % zone_text)
 	assert_int(u.get_alive_count()).is_equal(0) \
@@ -422,7 +424,7 @@ func test_a_crowded_edge_places_what_fits_and_forfeits_the_rest_with_a_line() ->
 	var text := _log_text()
 	if copy == null:
 		# Not one model fit anywhere: then the promise must be KEPT for a later round, out loud.
-		assert_str(text).contains("no free spot within 9\"")
+		assert_str(text).contains("no free spot fully within 9\"")
 		assert_int(SoloController.reinforcement_due_round(u)).is_greater(0) \
 			.override_failure_message("the promise evaporated instead of waiting for a freer round")
 	else:
