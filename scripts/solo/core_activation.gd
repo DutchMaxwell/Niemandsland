@@ -3058,7 +3058,7 @@ static func _land_stamps(main, gu: GameUnit, d: Dictionary) -> void:
 		var first_pick: bool = key == "versatile_pick_round" and value == int(main.opr_army_manager.current_round) and was < value   # the core latched this round, the table did not (see `_land_versatile_mode`)
 		first_pick = first_pick or key == "act_moved_round"   # lead ruling R2: the core is the only writer of the own-activation move stamp
 		first_pick = first_pick or key == "vs_mark_round"   # the core is the only writer of the Mark latch: the table writer left the volley with #3546
-		if not (_charge_landing and key in ["growth_strike_round", "moved_round", "vs_mark_round"]) and not first_pick and not (_beat_actor != null and BEAT_STAMPS.has(key)):
+		if not (_charge_landing and key in ["growth_strike_round", "moved_round", "vs_mark_round", "retreating_strike_round"]) and not first_pick and not (_beat_actor != null and BEAT_STAMPS.has(key)):
 			stamp_splits += 1
 			push_error("CoreActivation.land_delta: %s.%s differs (table %d, core %d)" % [gu.get_name(), prop, was, value])
 		main._sync_unit_property(gu, prop, value)
