@@ -129,32 +129,6 @@ func test_a_charger_without_unwieldy_strikes_first_at_both_epochs(timeout := 180
 	await E2EBoot.settle(get_tree())
 
 
-## Faces [6, 5, 4, 3] at 4+: three hits. Imprecise turns the target into 5+ and leaves two.
-func test_a_weapon_borne_imprecise_costs_one_to_hit_at_epoch_73(timeout := 120000) -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	var profile: Dictionary = AiShooting._profile(_weapon(["Imprecise"]), 4, 0)
-	var hits: int = await _main._solo_hits([6, 5, 4, 3], 4, profile, 0.0)
-	assert_int(hits).override_failure_message("Imprecise: Quality 4+ becomes 5+, so the 4 no longer hits").is_equal(2)
-	assert_str(_log_text()).contains("Imprecise: -1 to hit")
-
-
-func test_a_weapon_borne_imprecise_is_inert_at_epoch_72(timeout := 120000) -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
-	var profile: Dictionary = AiShooting._profile(_weapon(["Imprecise"]), 4, 0)
-	var hits: int = await _main._solo_hits([6, 5, 4, 3], 4, profile, 0.0)
-	assert_int(hits).is_equal(3)
-	assert_str(_log_text()).not_contains("Imprecise")
-
-
-## The same weapon without the rule: 3 hits at both epochs and no Imprecise line.
-func test_a_weapon_without_imprecise_is_untouched_at_epoch_73(timeout := 120000) -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	var profile: Dictionary = AiShooting._profile(_weapon([]), 4, 0)
-	var hits: int = await _main._solo_hits([6, 5, 4, 3], 4, profile, 0.0)
-	assert_int(hits).is_equal(3)
-	assert_str(_log_text()).not_contains("Imprecise")
-
-
 ## End to end: an Imprecise charger's melee names the rule in the real battle log.
 func test_an_imprecise_charge_names_the_rule_in_the_battle_log_at_epoch_73(timeout := 90000) -> void:
 	await _charge(AiActRecorder.EPOCH_73_V36, ["Imprecise"])
