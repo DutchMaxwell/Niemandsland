@@ -296,6 +296,13 @@ impl<'a> Policy<'a> {
         }
     }
 
+    /// `resolve_root` for the root MENU: a candidate whose landing the move door would refuse answers
+    /// `Unsupported::IllegalLanding` (`Seams::legal_landing`), so the search never picks a move the table cannot land.
+    pub fn resolve_root_legal(&self, state: &State, c: &Candidate) -> Result<State, Unsupported> {
+        let seams = Seams { legal_landing: true, ..self.root_seams.unwrap_or(self.seams) };
+        resolve_on_board_reach(self.statics, state, &c.action(), self.terrain, seams, self.reach)
+    }
+
     pub fn resolve(&self, state: &State, c: &Candidate) -> Result<State, Unsupported> {
         let a: Action = c.action();
         resolve_on_board_reach(self.statics, state, &a, self.terrain, self.seams, self.reach)

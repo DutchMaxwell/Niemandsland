@@ -601,7 +601,7 @@ pub fn zones_contain_base(zones: &[Zone], p: (f64, f64), r_m: f64) -> bool {
 }
 
 /// The deploy placer's zone test for one base: from `EPOCH_105_ZONE_BASE_EDGE` the whole base, below it the centre.
-pub(crate) fn zone_admits_base(zones: &[Zone], p: (f64, f64), base_r: f64, rules_epoch: u32) -> bool {
+pub fn zone_admits_base(zones: &[Zone], p: (f64, f64), base_r: f64, rules_epoch: u32) -> bool {
     if rule_on(rules_epoch, EPOCH_105_ZONE_BASE_EDGE) { zones_contain_base(zones, p, base_r) } else { zones_contain(zones, p) }
 }
 
@@ -2739,8 +2739,18 @@ pub fn world_forbidden(board: &Terrain, walls: &[WallSeg], p: (f64, f64), r: f64
 /// External obstacles = every OTHER unit's CURRENT bases (live positions,
 /// `:6676-6695`; aircraft excluded — none in the corpus).
 pub fn resolve_deploy_overlaps(units: &mut [SettleUnit], board: &Terrain, walls: &[WallSeg]) {
+    resolve_deploy_overlaps_fixed(units, &vec![false; units.len()], board, walls)
+}
+
+/// `resolve_deploy_overlaps` with FIXED units (D5 ruling A: a player's placed unit): a fixed unit is never moved,
+/// it stays an obstacle every other unit is pushed off.
+pub fn resolve_deploy_overlaps_fixed(units: &mut [SettleUnit], fixed: &[bool], board: &Terrain, walls: &[WallSeg]) {
+    assert_eq!(fixed.len(), units.len(), "one fixed flag per unit");
     for _sweep in 0..4 {
         for ui in 0..units.len() {
+            if fixed[ui] {
+                continue;
+            }
             let n = units[ui].models.len();
             if n == 0 {
                 continue;
@@ -3017,10 +3027,22 @@ pub fn deploy_finish_all(
     walls: &[WallSeg],
     tray: &[([f32; 2], f64)],
 ) {
-    resolve_deploy_overlaps(units, board, walls);
+    deploy_finish_fixed(units, &vec![false; units.len()], board, walls, tray)
+}
+
+/// `deploy_finish_all` with FIXED units (D5 ruling A): the finish never moves a fixed unit's models; they stay
+/// obstacles for the resolve and the repair. All-false = `deploy_finish_all`.
+pub fn deploy_finish_fixed(
+    units: &mut [SettleUnit],
+    fixed: &[bool],
+    board: &Terrain,
+    walls: &[WallSeg],
+    tray: &[([f32; 2], f64)],
+) {
+    resolve_deploy_overlaps_fixed(units, fixed, board, walls);
     for _round in 0..2 {
-        if repair_deploy_coherency(units, board, walls, tray) {
-            resolve_deploy_overlaps(units, board, walls);
+        if repair_deploy_coherency_fixed(units, fixed, board, walls, tray) {
+            resolve_deploy_overlaps_fixed(units, fixed, board, walls);
         } else {
             break;
         }
@@ -3281,8 +3303,23 @@ pub fn repair_deploy_coherency(
     walls: &[WallSeg],
     tray: &[([f32; 2], f64)],
 ) -> bool {
+    repair_deploy_coherency_fixed(units, &vec![false; units.len()], board, walls, tray)
+}
+
+/// `repair_deploy_coherency` with FIXED units: a fixed unit is never repaired (its bases still block ring spots).
+pub fn repair_deploy_coherency_fixed(
+    units: &mut [SettleUnit],
+    fixed: &[bool],
+    board: &Terrain,
+    walls: &[WallSeg],
+    tray: &[([f32; 2], f64)],
+) -> bool {
+    assert_eq!(fixed.len(), units.len(), "one fixed flag per unit");
     let mut forced_any = false;
     for ui in 0..units.len() {
+        if fixed[ui] {
+            continue;
+        }
         let flying = units[ui].flying;
         // The repair's base radius — the table's `_deploy_base_radius` over
         // the unit's own models (:10263): the largest bounding radius floored
@@ -4040,6 +4077,109 @@ pub fn deploy_break(unit: &[JudgedBase], scout: bool, enemies: &[JudgedBase], ar
             (far_in > limit_in + 0.05).then_some(DeployBreak::PastEdge { far_in, limit_in })
         }
     }
+}
+
+/// Base overlap below this is noise, not a fault: `SoloController.OVERLAP_EPS_M` (0.5 mm) in inches.
+pub const SETTLE_OVERLAP_TOL_IN: f64 = 0.0005 / crate::IN2M;
+/// Containment slack in metres (the same 0.5 mm): a base touching its zone or the table edge is inside.
+const SETTLE_EDGE_TOL_M: f64 = 0.0005;
+
+/// One unit's end state after the deployment finish, judged by the core's own helpers (D5 F3). Counts are models;
+/// `min_enemy_gap_in` is the closest base edge to an enemy base (infinity without enemies).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SettleVerdict {
+    /// Bases not fully within the unit's zone (book p.6 "fully within"; ovals judged by their bounding circle).
+    pub out_of_zone: usize,
+    pub off_table: usize,
+    /// Bases resting on a container or inside a wall's clearance (`world_forbidden`).
+    pub forbidden_rest: usize,
+    pub coherent: bool,
+    pub overlap_own: usize,
+    pub overlap_other: usize,
+    pub overlap_tray: usize,
+    pub min_enemy_gap_in: f64,
+}
+
+impl SettleVerdict {
+    /// Why the end state is illegal, in a fixed order; empty = legal. The texts go verbatim into the table's log.
+    pub fn reasons(&self) -> Vec<&'static str> {
+        [
+            (self.out_of_zone > 0, "out of zone"),
+            (self.off_table > 0, "off the table"),
+            (self.forbidden_rest > 0, "forbidden rest"),
+            (!self.coherent, "not coherent"),
+            (self.overlap_own > 0, "overlaps own model"),
+            (self.overlap_other > 0, "overlaps another unit"),
+            (self.overlap_tray > 0, "overlaps a tray model"),
+            (self.min_enemy_gap_in < 1.0, "within 1 in of an enemy"),
+        ]
+        .into_iter()
+        .filter_map(|(bad, why)| bad.then_some(why))
+        .collect()
+    }
+
+    pub fn legal(&self) -> bool {
+        self.reasons().is_empty()
+    }
+}
+
+/// D5 F3: the legality of every unit's end state after a deployment finish, one verdict per unit in `units` order.
+/// `sides[i]` is unit i's player (enemy = another side), `chain_in[i]` its coherency chain (9", or 6" for a
+/// skirmish unit). `tray` = the bases still on a side tray, as `deploy_finish_all` reads them. The table extent is
+/// `board.board_in()` (4x4 ft when absent, as the repair's edge gate). Read-only: judges, never moves.
+pub fn settle_verdicts(
+    units: &[SettleUnit],
+    sides: &[i64],
+    chain_in: &[f64],
+    board: &Terrain,
+    walls: &[WallSeg],
+    tray: &[([f32; 2], f64)],
+) -> Vec<SettleVerdict> {
+    assert!(sides.len() == units.len() && chain_in.len() == units.len(), "one side and one chain per unit");
+    let [bw_in, bd_in] = board.board_in();
+    let half = (
+        (if bw_in > 0.0 { bw_in } else { 48.0 }) * crate::IN2M * 0.5,
+        (if bd_in > 0.0 { bd_in } else { 48.0 }) * crate::IN2M * 0.5,
+    );
+    let t = SETTLE_EDGE_TOL_M;
+    let shapes: Vec<Vec<SettleShape>> =
+        units.iter().map(|u| u.models.iter().zip(&u.geoms).map(|(m, g)| g.settle_shape(*m)).collect()).collect();
+    let mut out = Vec::with_capacity(units.len());
+    for (ui, u) in units.iter().enumerate() {
+        let mut v = SettleVerdict {
+            out_of_zone: 0,
+            off_table: 0,
+            forbidden_rest: 0,
+            coherent: config_coherent(&shapes[ui], chain_in[ui]),
+            overlap_own: 0,
+            overlap_other: 0,
+            overlap_tray: 0,
+            min_enemy_gap_in: f64::INFINITY,
+        };
+        let ((zx, zy), (ex, ey)) = (u.zone.pos, u.zone.end());
+        for (i, s) in shapes[ui].iter().enumerate() {
+            let (p, r) = ((s.center[0] as f64, s.center[1] as f64), s.bounding_radius());
+            v.out_of_zone += usize::from(p.0 - r < zx - t || p.0 + r > ex + t || p.1 - r < zy - t || p.1 + r > ey + t);
+            v.off_table += usize::from(p.0.abs() + r > half.0 + t || p.1.abs() + r > half.1 + t);
+            v.forbidden_rest += usize::from(world_forbidden(board, walls, p, r));
+            v.overlap_own += shapes[ui][i + 1..].iter().filter(|o| edge_distance_in(s, o) < -SETTLE_OVERLAP_TOL_IN).count();
+            for (uj, other) in shapes.iter().enumerate().filter(|&(uj, _)| uj != ui) {
+                for o in other {
+                    let g = edge_distance_in(s, o);
+                    v.overlap_other += usize::from(g < -SETTLE_OVERLAP_TOL_IN);
+                    if sides[uj] != sides[ui] {
+                        v.min_enemy_gap_in = v.min_enemy_gap_in.min(g);
+                    }
+                }
+            }
+            for (tp, tr) in tray {
+                let (dx, dy) = ((s.center[0] - tp[0]) as f64, (s.center[1] - tp[1]) as f64);
+                v.overlap_tray += usize::from(((dx * dx + dy * dy).sqrt() - r - tr) / crate::IN2M < -SETTLE_OVERLAP_TOL_IN);
+            }
+        }
+        out.push(v);
+    }
+    out
 }
 
 #[cfg(test)]

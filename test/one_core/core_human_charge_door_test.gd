@@ -1156,6 +1156,7 @@ func _strike_wounds(text: String, on: String) -> int:
 func test_m4a_the_chargers_own_retreating_strike_marks_its_wounds_on_the_table() -> void:
 	_main.solo_ai_slots = {1: true, 2: true}
 	var att := _unit(1, "Att", 3, 0.0, 0, 9, STRIKER)
+	CoreActivation.stamp_splits = 0
 	var def := _unit(2, "Def", 1, 1.2, 1, 30, {"game_system": "aof", "faction_folder": "dark_elves"})
 	_main.seed_tray_rng(7)  # unseeded, the 18-dice 6+ strike can roll 0 wounds
 	var n: int = _main.battle_log.entries().size()
@@ -1172,6 +1173,9 @@ func test_m4a_the_chargers_own_retreating_strike_marks_its_wounds_on_the_table()
 	var m := def.models[0] as ModelInstance
 	assert_int(m.wounds_max - m.wounds_current).override_failure_message(
 		"the table shows the strike's %d wounds on the struck model:\n%s" % [w, text]).is_equal(w)
+	# The core is the first writer of the strike's round stamp on a charge it resolved: no split is counted (the counter
+	# and the "differs" push_error are one statement pair in `_land_stamps`).
+	assert_int(CoreActivation.stamp_splits).override_failure_message("the strike's stamp is not a core/table split").is_equal(0)
 
 
 ## ... and the charged unit's strike after its step (M4a): the struck one-model charger shows exactly the wounds the
@@ -1179,9 +1183,13 @@ func test_m4a_the_chargers_own_retreating_strike_marks_its_wounds_on_the_table()
 func test_m4a_the_charged_units_retreating_strike_marks_its_wounds_on_the_table() -> void:
 	var att := _unit(1, "Att", 1, 0.0, 1, 30, {"game_system": "aof", "faction_folder": "dark_elves"})
 	var def := _unit(2, "Def", 3, 6.0, 0, 9, STRIKER)
+	CoreActivation.stamp_splits = 0
 	var text := await _fight(att, def)
 	var w := _strike_wounds(text, "Att")
 	assert_int(w).override_failure_message("fixture: one strike line with wounds:\n%s" % text).is_greater(0)
 	var m := att.models[0] as ModelInstance
 	assert_int(m.wounds_max - m.wounds_current).override_failure_message(
 		"the table shows the strike's %d wounds on the struck model:\n%s" % [w, text]).is_equal(w)
+	# The core is the first writer of the strike's round stamp on a charge it resolved: no split is counted (the counter
+	# and the "differs" push_error are one statement pair in `_land_stamps`).
+	assert_int(CoreActivation.stamp_splits).override_failure_message("the strike's stamp is not a core/table split").is_equal(0)

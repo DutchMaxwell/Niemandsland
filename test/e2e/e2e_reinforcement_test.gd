@@ -274,6 +274,8 @@ func test_the_offer_stands_for_as_long_as_the_unit_is_shaken() -> void:
 	# same words the arrival logs, never a number of its own.
 	var zone_text: String = SoloController.reinforcement_zone_text(SoloController.reinforcement_edge_m(u))
 	assert_str(_log_text()).contains("a fresh copy arrives %s at the start of round" % zone_text)
+	# 3.6.0 army book: "place a new copy of it FULLY within 9\" of any table edge" - the word is the rule (no base may stick out).
+	assert_str(zone_text).override_failure_message("the zone text drops the book's 'fully'").starts_with("fully within 9\" of a table edge")
 	assert_str(_log_text()).override_failure_message("the promise still names the 3.5 strip (12\")").not_contains("within 12\"")
 	assert_str((RadialMenu.reinforcement_items(u)[0] as RadialMenu.RadialMenuItem).tooltip).contains("returns %s at the start" % zone_text)
 	assert_int(u.get_alive_count()).is_equal(0) \
@@ -345,7 +347,7 @@ func test_the_copy_lands_fully_within_twelve_inches_of_a_table_edge() -> void:
 	for m in copy.get_alive_models():
 		var mi := m as ModelInstance
 		var r: float = SoloController.model_base_radius_m(mi)
-		assert_bool(SoloController.reinforcement_spot_in_strip(mi.node.global_position, r, trect, margin)).is_true() \
+		assert_bool(ArrivalFacade.spot_in_edge_strip(mi.node.global_position, r, trect, margin)).is_true() \
 			.override_failure_message("a model landed outside the 12\" edge strip at %s" % str(mi.node.global_position))
 	await E2EBoot.settle(get_tree())
 
@@ -357,7 +359,7 @@ func test_every_table_edge_is_legal_including_the_enemys() -> void:
 	var margin: float = SoloController.REINFORCEMENT_EDGE_IN * INCH
 	var r := 0.016
 	var far_edge_spot := Vector3(0.0, 0.0, trect.end.y - r - 0.001)
-	assert_bool(SoloController.reinforcement_spot_in_strip(far_edge_spot, r, trect, margin)).is_true() \
+	assert_bool(ArrivalFacade.spot_in_edge_strip(far_edge_spot, r, trect, margin)).is_true() \
 		.override_failure_message("the enemy's own table edge was refused")
 	# An enemy standing 2" away changes nothing: he is not a blocker unless the bases would overlap.
 	var enemy_near := Vector3(2.0 * INCH, 0.0, trect.end.y - r - 0.001)
@@ -407,7 +409,7 @@ func test_a_crowded_edge_places_what_fits_and_forfeits_the_rest_with_a_line() ->
 	while x <= trect.end.x:
 		var z: float = trect.position.y
 		while z <= trect.end.y:
-			if SoloController.reinforcement_spot_in_strip(Vector3(x, 0.0, z), 0.016, trect, margin):
+			if ArrivalFacade.spot_in_edge_strip(Vector3(x, 0.0, z), 0.016, trect, margin):
 				wall.append(Vector3(x, 0.0, z))
 			z += 0.9 * INCH
 		x += 0.9 * INCH
@@ -422,7 +424,7 @@ func test_a_crowded_edge_places_what_fits_and_forfeits_the_rest_with_a_line() ->
 	var text := _log_text()
 	if copy == null:
 		# Not one model fit anywhere: then the promise must be KEPT for a later round, out loud.
-		assert_str(text).contains("no free spot within 9\"")
+		assert_str(text).contains("no free spot fully within 9\"")
 		assert_int(SoloController.reinforcement_due_round(u)).is_greater(0) \
 			.override_failure_message("the promise evaporated instead of waiting for a freer round")
 	else:
@@ -491,7 +493,7 @@ func test_a_pocket_too_small_for_the_whole_copy_takes_what_fits() -> void:
 		var z: float = trect.position.y
 		while z <= trect.end.y:
 			var p := Vector3(x, 0.0, z)
-			if SoloController.reinforcement_spot_in_strip(p, 0.016, trect, margin) \
+			if ArrivalFacade.spot_in_edge_strip(p, 0.016, trect, margin) \
 					and not (absf(x - hole.x) < 1.0 * INCH and absf(z - hole.y) < 1.0 * INCH):
 				wall.append(p)
 			z += 0.9 * INCH
