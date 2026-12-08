@@ -37,12 +37,63 @@ move_tree scripts/solo/solo_controller.gd:prime_round_plan 8 2
 move_tree TOTAL 1013 12
 planner scripts/solo/ai_planner.gd 250 4
 planner scripts/solo/ai_position.gd 400 1
-planner scripts/solo/ai_spell.gd 633 3
+planner scripts/solo/ai_spell.gd:_granted_rules_into 28 2
+planner scripts/solo/ai_spell.gd:attacker_grant_source 17 1
+planner scripts/solo/ai_spell.gd:attacker_grants_from_target 24 2
+planner scripts/solo/ai_spell.gd:bridge_flag_for 15 1
+planner scripts/solo/ai_spell.gd:cast_success_chance 7 11
+planner scripts/solo/ai_spell.gd:cast_target 7 8
+planner scripts/solo/ai_spell.gd:granted_rules_of 9 10
+planner scripts/solo/ai_spell.gd:mods_for 56 10
+planner scripts/solo/ai_spell.gd:plan_interference 10 2
+planner scripts/solo/ai_spell.gd:spell_amplifier_mod 28 1
 planner scripts/solo/battle_sim.gd 732 18
-planner TOTAL 2015 26
+planner TOTAL 1583 71
 planner_shared scripts/solo/ai_combat_math.gd 598 6
-planner_shared scripts/solo/ai_ev.gd 1333 10
-planner_shared TOTAL 1931 16
+planner_shared scripts/solo/ai_ev.gd:_alias_gate_fires 6 1
+planner_shared scripts/solo/ai_ev.gd:_below_half_live 14 1
+planner_shared scripts/solo/ai_ev.gd:_brace_cut 29 1
+planner_shared scripts/solo/ai_ev.gd:_fortified_over_in 16 1
+planner_shared scripts/solo/ai_ev.gd:_parry_cancels 16 1
+planner_shared scripts/solo/ai_ev.gd:_parry_carrier_dice 16 1
+planner_shared scripts/solo/ai_ev.gd:_parry_dice 19 1
+planner_shared scripts/solo/ai_ev.gd:_regen_target 37 3
+planner_shared scripts/solo/ai_ev.gd:_stamp_map_cover_regen 23 1
+planner_shared scripts/solo/ai_ev.gd:_stamp_weapon_bane_alias 25 1
+planner_shared scripts/solo/ai_ev.gd:aircraft_hit_penalty 6 2
+planner_shared scripts/solo/ai_ev.gd:aura_granted_rule 21 2
+planner_shared scripts/solo/ai_ev.gd:aura_granted_rules 16 1
+planner_shared scripts/solo/ai_ev.gd:bane_applies 17 2
+planner_shared scripts/solo/ai_ev.gd:bane_boost_window 26 1
+planner_shared scripts/solo/ai_ev.gd:block_chance 9 9
+planner_shared scripts/solo/ai_ev.gd:brace_unit_rule 10 2
+planner_shared scripts/solo/ai_ev.gd:charge_score 39 4
+planner_shared scripts/solo/ai_ev.gd:classify 13 4
+planner_shared scripts/solo/ai_ev.gd:ctx_for 81 39
+planner_shared scripts/solo/ai_ev.gd:facet_applies 12 15
+planner_shared scripts/solo/ai_ev.gd:guarded_family_on 7 1
+planner_shared scripts/solo/ai_ev.gd:has_exact_rule 17 16
+planner_shared scripts/solo/ai_ev.gd:impact_ev 36 1
+planner_shared scripts/solo/ai_ev.gd:lacerate_only 16 2
+planner_shared scripts/solo/ai_ev.gd:melee_ev 15 5
+planner_shared scripts/solo/ai_ev.gd:melee_evasion_on 17 1
+planner_shared scripts/solo/ai_ev.gd:most_models_family_on 10 6
+planner_shared scripts/solo/ai_ev.gd:most_models_of 5 1
+planner_shared scripts/solo/ai_ev.gd:over_in_gate 14 4
+planner_shared scripts/solo/ai_ev.gd:precision_base_stands_down 10 1
+planner_shared scripts/solo/ai_ev.gd:profile_ev 228 5
+planner_shared scripts/solo/ai_ev.gd:ravage_ev 16 1
+planner_shared scripts/solo/ai_ev.gd:regen_family_on 8 5
+planner_shared scripts/solo/ai_ev.gd:rule_on_all_models 24 11
+planner_shared scripts/solo/ai_ev.gd:rule_on_defence_family 8 6
+planner_shared scripts/solo/ai_ev.gd:rule_on_most_models 20 11
+planner_shared scripts/solo/ai_ev.gd:shoot_ev 17 10
+planner_shared scripts/solo/ai_ev.gd:stamp_conditional_ap 47 2
+planner_shared scripts/solo/ai_ev.gd:stamp_sergeant 230 30
+planner_shared scripts/solo/ai_ev.gd:takedown_rule_for_profile 10 3
+planner_shared scripts/solo/ai_ev.gd:unit_rating 14 13
+planner_shared scripts/solo/ai_ev.gd:versatile_best_mode 14 2
+planner_shared TOTAL 1832 236
 planner_tag erlkoenig 52 692
 planner_tag live_helper 5 32
 planner_tag table_dead 19 99
@@ -68,5 +119,17 @@ owner hit_save_shared table_internal 3 H-46
 owner hit_save_shared TOTAL 10 -
 owner move_tree move_tree_decision 12 one-core-move/4.6
 owner move_tree TOTAL 12 -
-AI LAYER LINES: 0
-TABLE LINES LEFT: 6450
+AI LAYER LINES: 352
+ai_layer scripts/solo/ai_ev.gd:block_chance_from 16 Expected share of hits a defender saves, for AiSpell.spell_damage_ev, its only caller; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.
+ai_layer scripts/solo/ai_spell.gd:_rating 11 Reads a rule's rating for spell_facets, its only caller; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.
+ai_layer scripts/solo/ai_spell.gd:_side_ev 13 Expected attack value of one side with and without a modifier, for spell_modifier_delta, its only caller; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.
+ai_layer scripts/solo/ai_spell.gd:bane_window 29 Estimates the save re-roll share of a damage spell for spell_damage_ev, its only caller; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.
+ai_layer scripts/solo/ai_spell.gd:boost_value_of 21 Value of one more token on a cast, for the AI's boost choice; called by SoloController._plan_member_cast only; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.
+ai_layer scripts/solo/ai_spell.gd:effective_ap 20 Estimates the armour piercing of a damage spell for spell_damage_ev, its only caller; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.
+ai_layer scripts/solo/ai_spell.gd:grant_facet 16 Maps a granted rule to the stat it changes for the value estimate; called by spell_modifier_delta only; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.
+ai_layer scripts/solo/ai_spell.gd:official_pick_order 23 Orders a caster's spells for the pick; called by SoloController._plan_member_cast only; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.
+ai_layer scripts/solo/ai_spell.gd:plan_boost 16 Decides how many tokens the AI adds to its own cast; called by SoloController._plan_member_cast only; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.
+ai_layer scripts/solo/ai_spell.gd:spell_damage_ev 61 Expected wounds of a damage spell; called by SoloController._spell_ev_for only; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.
+ai_layer scripts/solo/ai_spell.gd:spell_facets 89 Collects a spell's damage and modifier facets for the value estimate; called by SoloController._spell_ev_for only; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.
+ai_layer scripts/solo/ai_spell.gd:spell_modifier_delta 37 Expected value of a buff or debuff spell; called by the controller's five spell value helpers (_modifier_delta, _modifier_value_on_attack, _modifier_value_on_defense, _debuff_value_on_target_attack, _debuff_value_on_target_defense), all of them under _spell_ev_for; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.
+TABLE LINES LEFT: 5919
