@@ -148,6 +148,7 @@
         "scripts/solo/deployment_catalog.gd:zone_polygons": "reads the deployment zone catalogue (data access)",
         "scripts/solo/deployment_catalog.gd:zone_shapes": "reads the deployment zone catalogue (data access)",
         "scripts/solo/objective_layout.gd:_doctrine_choice": "packs the query of the core door doctrine_place and returns its answer",
+        "scripts/solo/solo_controller.gd:_deploy_base_rows": "marshals each model's base into the core deployment doors' query rows (deploy_place, deploy_settle); decides nothing",
         "scripts/solo/solo_controller.gd:_gate_in": "formats a distance for a refusal text",
         "scripts/solo/solo_controller.gd:_land_core_models": "moves the models onto the positions the core door deploy_place returned",
         "scripts/solo/solo_controller.gd:_vanguard_note": "builds a log or prompt text from values other functions decided",

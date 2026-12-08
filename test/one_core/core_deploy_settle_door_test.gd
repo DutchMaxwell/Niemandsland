@@ -1,0 +1,182 @@
+extends GdUnitTestSuite
+## one-core-deploy 2.2: the deployment finish is decided by the rules core (NmlCore.deploy_settle). A player's units
+## are fixed obstacles (the finish never moves them); an AI unit lands on the core's answer; a unit the core repair
+## does not model yet (regiment, skirmish chain, zone shape) is held, counted, and keeps the table path. A host with a
+## joined hero is settled by the core as ONE unit (GF 3.6.0 core rules p.2 Hero: "may deploy as part of one multi-model
+## unit"; p.1: "Unit members must stay within 1\" of at least one other member, and within 9\" of all other members").
+
+const ZONE := Rect2(Vector2(-0.6096, -0.6096), Vector2(1.2192, 0.3048))
+
+
+func _unit(pid: int, uid: String, positions: Array, props: Dictionary = {}) -> GameUnit:
+	var u := GameUnit.new()
+	u.unit_id = uid
+	u.unit_properties = {"player_id": pid, "name": uid, "quality": 4, "defense": 4}
+	u.unit_properties.merge(props, true)
+	for p in positions:
+		var m := ModelInstance.new()
+		m.is_alive = true
+		m.unit = u
+		var n := Node3D.new()
+		add_child(n)
+		n.global_position = p
+		m.node = n
+		u.models.append(m)
+	return u
+
+
+## Units in the given order (the finish walks `get_all_game_units`); slot 1 = the player, slot 2 = the AI.
+func _solo(units: Array) -> SoloController:
+	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
+	var by_id := {}
+	for u in units:
+		by_id[(u as GameUnit).unit_id] = u
+	army.game_units = by_id
+	army.current_round = 1
+	var solo: SoloController = auto_free(SoloController.new())
+	add_child(solo)
+	solo.setup(army, null, null, 1, 2)
+	for u in units:
+		solo._deploy_zone_of[u] = ZONE
+	return solo
+
+
+func _xz(u: GameUnit) -> Array:
+	var out: Array = []
+	for m in u.models:
+		var p: Vector3 = (m as ModelInstance).node.global_position
+		out.append(Vector2(p.x, p.z))
+	return out
+
+
+func _row(x: float, z: float) -> Array:
+	return [Vector3(x, 0, z), Vector3(x + 0.033, 0, z), Vector3(x + 0.066, 0, z)]
+
+
+## Ruling A: the player's unit stands where the player put it; the AI unit lying on it is the one pushed off.
+## Red on main: the table's overlap pass walks the player's unit first and shifts it.
+func test_a_players_unit_overlapped_by_an_ai_unit_stays_and_the_ai_unit_moves() -> void:
+	var human := _unit(1, "Mine", _row(0.0, -0.45))
+	var ai := _unit(2, "Theirs", _row(0.04, -0.45))
+	var solo := _solo([human, ai])
+	var human_before := _xz(human)
+	var ai_before := _xz(ai)
+	solo.deploy_finish()
+	assert_array(_xz(human)).override_failure_message("the finish moved the player's models: %s -> %s" % [
+		human_before, _xz(human)]).is_equal(human_before)
+	assert_array(_xz(ai)).override_failure_message("the AI unit must be pushed off").is_not_equal(ai_before)
+	for a in _xz(ai):
+		for h in human_before:
+			assert_float((a as Vector2).distance_to(h)).override_failure_message("AI base still on the player's").is_greater_equal(0.032 - 0.0005)
+
+
+## The AI unit lands exactly on the core's answer for the same query (a torn unit: the repair works).
+func test_an_ai_unit_lands_on_the_cores_answer() -> void:
+	var ai := _unit(2, "Torn", [Vector3(0.0, 0, -0.45), Vector3(0.033, 0, -0.45), Vector3(0.25, 0, -0.45)])
+	var solo := _solo([ai])
+	var q := {"units": [{"models": [[false, 32, 32, 1], [false, 32, 32, 1], [false, 32, 32, 1]],
+		"pos": [[0.0, -0.45], [0.033, -0.45], [0.25, -0.45]], "zone": [ZONE.position.x, ZONE.position.y, ZONE.size.x,
+		ZONE.size.y], "side": 2, "fixed": false, "regiment": false, "flying": false, "skirmish": false,
+		"facing_rad": 0.0}], "tray": [], "table_ft": [4.0, 4.0]}
+	var res: Dictionary = ClassDB.instantiate("NmlCore").call("deploy_settle", JSON.stringify(q, "", false, true), null)
+	assert_bool(res.is_empty()).override_failure_message("deploy_settle refused the query").is_false()
+	var want: PackedVector2Array = res["units"][0]
+	assert_bool(want[2].distance_to(Vector2(0.25, -0.45)) > 0.01).override_failure_message("the core repaired nothing").is_true()
+	solo.deploy_finish()
+	var got := _xz(ai)
+	for k in range(3):
+		assert_float((got[k] as Vector2).distance_to(want[k])).override_failure_message(
+			"model %d: table %s vs core %s" % [k, got[k], want[k]]).is_less(0.00001)
+	assert_int(solo.deploy_settle_held).is_equal(0)
+
+
+## PORT-JOINED: a host with a joined hero is not held. The core settles host + hero as one unit: the hero standing 6"
+## off its host (past the 1" link) is re-placed into the chain, and the counter stays 0.
+func test_a_host_with_a_joined_hero_is_settled_by_the_core_as_one_unit() -> void:
+	var host := _unit(2, "Host", _row(0.0, -0.45))
+	var hero := _unit(2, "Hero", [Vector3(0.066 + 6.0 * 0.0254, 0, -0.45)], {"base_size_round": 40})
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
+	var solo := _solo([host, hero])
+	assert_bool(solo.unit_coherent_now(host)).override_failure_message("fixture: the hero must start out of the chain").is_false()
+	solo.deploy_finish()
+	assert_int(solo.deploy_settle_held).override_failure_message("a joined host must not be held").is_equal(0)
+	assert_bool(solo.unit_coherent_now(host)).override_failure_message("host + hero must end coherent: %s %s" % [
+		_xz(host), _xz(hero)]).is_true()
+
+
+## The Hero rule caps a joining Hero at Tough(6), but the table's list import joins whatever the list says
+## (`OPRArmyManager.attach_joined_heroes_of` checks no Tough). The door follows the table's join state: a Tough(9) Hero
+## joined to a host rides in the host's rows (never its own unit, never held), the same as the table path did.
+func test_a_joined_hero_above_tough_6_still_rides_with_its_host() -> void:
+	var host := _unit(2, "Host9", _row(0.0, -0.45))
+	var hero := _unit(2, "Hero9", [Vector3(0.066 + 6.0 * 0.0254, 0, -0.45)], {"base_size_round": 50})
+	(hero.models[0] as ModelInstance).properties = {"tough": 9}
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
+	var solo := _solo([host, hero])
+	solo.deploy_finish()
+	assert_int(solo.deploy_settle_held).is_equal(0)
+	assert_bool(solo.unit_coherent_now(host)).override_failure_message("the Tough(9) hero is settled as part of its host: %s %s" % [
+		_xz(host), _xz(hero)]).is_true()
+
+## A skirmish unit (6" chain) is not in the core repair yet: the door holds it, the counter says so, and the
+## table path still repairs that unit (and only that unit).
+func test_a_skirmish_unit_is_held_counted_and_repaired_by_the_table() -> void:
+	var torn := [Vector3(0.0, 0, -0.45), Vector3(0.033, 0, -0.45), Vector3(0.3, 0, -0.45)]
+	var ai := _unit(2, "Skirmishers", torn, {"game_system": "aofs"})
+	var solo := _solo([ai])
+	solo.deploy_finish()
+	assert_int(solo.deploy_settle_held).override_failure_message("the skirmish unit must be held and counted").is_equal(1)
+	assert_bool(solo.unit_coherent_now(ai)).override_failure_message("the table path must still repair it: %s" % [
+		_xz(ai)]).is_true()
+	var res: Dictionary = ClassDB.instantiate("NmlCore").call("deploy_settle", "not json", null)
+	assert_bool(res.is_empty()).override_failure_message("a malformed query fails closed").is_true()
+
+
+## The "zone shape" hold never fires live: every production caller of deploy_begin / deploy_army passes no zone probe
+## (the 6th argument) and no zone shapes (the 8th). If a caller starts passing one, this goes red and the hold needs
+## the PORT (zone shapes in the core finish) first.
+func test_no_live_deploy_call_passes_a_zone_probe_or_shapes() -> void:
+	var calls := 0
+	for path in ["res://scripts/main.gd", "res://tools/arena_match.gd", "res://scripts/solo/solo_controller.gd"]:
+		var src := FileAccess.get_file_as_string(path)
+		for name in ["deploy_begin(", "deploy_army("]:
+			var at := src.find(name)
+			while at >= 0:
+				var args := _call_args(src, at + name.length())
+				at = src.find(name, at + 1)
+				if args.is_empty() or args[0].begins_with("zone: Rect2"):
+					continue   # a definition
+				calls += 1
+				var probe: String = args[5] if args.size() > 5 else "Callable()"
+				assert_bool(probe == "Callable()" or probe == "zone_test").override_failure_message(
+					"%s passes a zone probe to %s: %s" % [path, name, probe]).is_true()
+				assert_int(args.size()).override_failure_message("%s passes zone shapes to %s" % [path, name]).is_less(8)
+	assert_int(calls).override_failure_message("no deploy call found: the scan is blind").is_greater_equal(4)
+
+
+## The top-level arguments of a call whose "(" ends just before `from` (nesting and strings aware enough for GDScript).
+func _call_args(src: String, from: int) -> Array:
+	var out: Array = []
+	var depth := 0
+	var cur := ""
+	var quoted := false
+	for k in range(from, src.length()):
+		var ch := src[k]
+		if ch == "\"":
+			quoted = not quoted
+		elif not quoted and ch in "([{":
+			depth += 1
+		elif not quoted and ch in ")]}":
+			if depth == 0:
+				if not cur.strip_edges().is_empty():
+					out.append(cur.strip_edges())
+				return out
+			depth -= 1
+		elif not quoted and ch == "," and depth == 0:
+			out.append(cur.strip_edges())
+			cur = ""
+			continue
+		cur += ch
+	return out
