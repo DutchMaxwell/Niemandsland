@@ -66,9 +66,11 @@ func test_a_melee_strike_that_hits_bursts_at_the_struck_models_and_cleans_up(tim
 	_main.opr_army_manager.game_units[foe.unit_id] = foe
 	CoreActivation._env = 1
 	CoreActivation.open_session(_main, striker)   # the Charge button opens the activation
+	_main.seed_tray_rng(7)
 	await SoloHarness.human_charge(_main, striker, foe, true)
-	assert_int(_melee_sounds.size()).override_failure_message("12 attacks at 4+ hit: the struck models show it").is_greater(0)
-	assert_int(_melee_sounds.size()).override_failure_message("never more than the struck unit's models").is_less_equal(2)
+	# One striker, one weapon, an unarmed foe: exactly one save throw, so exactly one hit strip. It shows one cue per
+	# struck model nearest the striker; the seeded tray lands at least two of the 12 attacks, so both Grunts are struck.
+	assert_int(_melee_sounds.size()).override_failure_message("one cue per struck model of the one strike").is_equal(2)
 	assert_int(_bursts).override_failure_message("flash, sparks and dust per struck model").is_greater_equal(3 * _melee_sounds.size())
 	await get_tree().create_timer(3.0).timeout
 	assert_int(_main.shot_show.get_children().filter(func(c: Node) -> bool: return c is FxBurst).size()) \
@@ -84,8 +86,10 @@ func test_an_ai_melee_strike_that_hits_bursts_at_the_struck_models(timeout := 24
 	SoloHarness.auto_saves(_main)   # the charged player's saves roll without the dialog
 	SoloHarness.fast(_main)
 	CoreActivation._env = 1
+	_main.seed_tray_rng(7)
 	assert_bool(await SoloHarness.ai_charge(_main, striker, {"target": foe})).is_true()
-	assert_int(_melee_sounds.size()).override_failure_message("12 attacks at 4+ hit: the struck models show it").is_greater(0)
-	assert_int(_melee_sounds.size()).override_failure_message("never more than the struck unit's models").is_less_equal(2)
+	# One striker, one weapon, an unarmed foe: exactly one save throw, so exactly one hit strip. It shows one cue per
+	# struck model nearest the striker; the seeded tray lands at least two of the 12 attacks, so both Grunts are struck.
+	assert_int(_melee_sounds.size()).override_failure_message("one cue per struck model of the one strike").is_equal(2)
 	assert_int(_bursts).override_failure_message("flash, sparks and dust per struck model").is_greater_equal(3 * _melee_sounds.size())
 	await E2EBoot.settle(get_tree())
