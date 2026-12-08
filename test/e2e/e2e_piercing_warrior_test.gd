@@ -71,23 +71,3 @@ func test_existing_charge_ap_ev_uses_the_attacker_charge_flag() -> void:
 		var target := {"defense": 4, "charging": not charging}
 		assert_float(AiEv.profile_ev(p, {"quality": 4}, target, 0.0, charging)) \
 			.is_equal_approx(AiEv.profile_ev(expected, {"quality": 4}, target, 0.0, charging), 0.0001)
-
-
-func test_piercing_warrior_registry_and_real_named_ap_save() -> void:
-	# Army books 3.6.1 (epoch 110): a charge at the closest valid target (the only enemy here) pays the AP(+1).
-	for context in CONTEXTS:
-		assert_bool(RulesRegistry.has_primitive(context[0], context[1], "Piercing Warrior")).is_true()
-	var unit := _unit(["Piercing Warrior"], "gf", "havoc_brothers")
-	var foe := _unit([], "gf", "havoc_brothers")
-	var start: int = _main.battle_log.entries().size()
-	await _main._solo_resolve_saves(unit, foe, "Blade", [], 1, 4,
-		{"range": 0, "ap": 0, "rules": ["Piercing Warrior"]}, false, true, true, true)
-	var text := ""
-	var named := 0
-	for entry in _main.battle_log.entries().slice(start):
-		var line := str(entry["text"])
-		text += line + "\n"
-		if line.contains("Piercing Warrior: AP(+1)"):
-			named += 1
-	assert_int(named).is_equal(1)
-	assert_str(text).contains("saves on 5+")

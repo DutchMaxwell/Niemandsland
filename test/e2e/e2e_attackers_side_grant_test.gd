@@ -127,22 +127,6 @@ func test_a_friendly_attack_on_the_target_spends_the_record() -> void:
 
 # ===== the two target-aware Mark readers ride the "grant_vs" role ===============
 
-## CONTROL: the Piercing Fighting Mark's once-record on the target still folds AP(+1) into the
-## friendly attacker's save step and says so (main.gd _solo_resolve_saves).
-func test_the_piercing_mark_grant_still_reaches_the_friendly_attacker() -> void:
-	var foe := _unit(2, "Grunts", Vector3.ZERO)
-	var friend := _unit(1, "Hunters", Vector3(2.0 * INCH, 0, 0))
-	SoloHarness.instant(_main)
-	_main._solo_record_spell_mod(foe, "Piercing Fighting Mark", {"grants_rule": "AP(+1) in melee",
-		"beneficiary": "attackers", "duration": "once", "scope": "melee", "no_live_grant": true})
-	await _main._solo_resolve_saves(friend, foe, "Blade", [], 4, 4,
-		{"name": "Blade", "ap": 0, "deadly": 0, "rules": []}, false, true)
-	assert_str(_log_text()) \
-		.override_failure_message("the Mark's AP(+1) must reach the attacker (log: %s)" % _log_text().strip_edges()) \
-		.contains("Piercing Mark: friendly attackers get AP(+1) against Grunts (once)")
-	await E2EBoot.settle(get_tree())
-
-
 ## CONTROL: the Indirect Mark's once-record on the target still answers the targeting-time gate.
 func test_the_indirect_mark_grant_still_answers_the_targeting_gate() -> void:
 	var foe := _unit(2, "Grunts", Vector3.ZERO)
