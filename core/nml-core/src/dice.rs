@@ -4559,7 +4559,8 @@ pub fn resolve_breath_attack_with_tray(
     out
 }
 
-/// CC-6a/6b/7a/7b: a damage spell's fixed hits saved on the tray, `_solo_resolve_spell_damage` main.gd:5747 -> `_solo_save_batch` at
+/// CC-6a/6b/7a/7b: a damage spell's fixed hits saved on the tray, as the table's old spell-damage resolver did (deleted with
+/// one-core-cast D5) through `_solo_save_batch`, at
 /// the Defense a SPELL hit meets (NML-104): the unit's own Defense, Armor already in it, and neither Shielded nor Cover nor the over-9"
 /// family (their wording limits them to attacks), so the batch saves at `def.defense`, never the volley's ladder.
 /// CC-7a: when `upgraded > 0`, the on-6 AP batch (`ap + on6_ap`) saves FIRST, then `hits - upgraded` at `ap`, combined into one landing.

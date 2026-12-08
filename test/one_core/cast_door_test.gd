@@ -1,11 +1,10 @@
 extends GdUnitTestSuite
-## CC-12: the cast door's table side. The same planned cast runs twice on fresh units and the same tray seed: once through the
-## table's `_solo_resolve_ai_casts` (the old path), once through `CoreActivation.run_ai` with the report marked `cast_door`
-## (the core resolves the cast from one capture, the door shows and lands it). Both must leave the same lines, tray rolls with
-## their legs (12c), unit state, spell records and tokens, caster tokens, `pre` block (12c) and the same combat-stage cards in
-## the same order (12b); a hit buff / debuff is on the table before the volley starts (12a), the next capture carries it.
-## Real: the main scene, NmlCore, the table's resolver, tray, stage and landing code. Constructed: alien_hives units with a
-## real spell book (Terror Seeker, Infuse Bloodthirst, Psychic Blast). Nothing sets `cast_door` outside this suite yet (CC-13a).
+## The cast door's own side: a planned cast runs through `CoreActivation.run_ai` (the report marked `cast_door`), through the AI
+## body's seams (`takes_ai_activation`, the probe, the one call) or through the casts-alone call (`run_casts`), and the door shows
+## and lands it: lines, tray rolls with their legs (12c), unit state, spell records and tokens, caster tokens, `pre` block (12c)
+## and the combat-stage cards in the same order (12b); a hit buff / debuff is on the table before the volley starts (12a), the
+## next capture carries it. Real: the main scene, NmlCore, tray, stage and landing code. Constructed: alien_hives units with a
+## real spell book (Terror Seeker, Infuse Bloodthirst, Psychic Blast). The table's own resolver is gone (one-core-cast DROP).
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const Harness := preload("res://test/one_core/golden_witness_harness.gd")
@@ -28,7 +27,7 @@ const BLOODTHIRST := {"name": "Infuse Bloodthirst", "threshold": 1, "range_in": 
 const PSYCHIC_BLAST := {"name": "Psychic Blast", "threshold": 1, "range_in": 18,
 	"target": {"side": "enemy", "count": 1, "kind": "unit"},
 	"effect": {"kind": "damage", "hits": 6, "weapon_rules": ["AP(2)"]}}
-## A spell the core's spell book does not hold: its probe refuses it before any die (the table casts it from the planner's entry).
+## A spell the core's spell book does not hold: its probe refuses it before any die, and the door holds the cast.
 const UNKNOWN_BOLT := {"name": "Unknown Bolt", "threshold": 1, "range_in": 18,
 	"target": {"side": "enemy", "count": 1, "kind": "unit"},
 	"effect": {"kind": "damage", "hits": 3, "weapon_rules": []}}
@@ -86,13 +85,11 @@ func before_test() -> void:
 	_main.add_child(_rec)
 	_main.combat_stage = _rec
 	CoreActivation._env = 1
-	CoreActivation._cast_env = -1
 	CoreActivation.cast_probe_refusals = 0
 	CoreActivation.cast_probe_reasons.clear()
 
 
 func after_test() -> void:
-	CoreActivation._cast_env = -1
 	AiActRecorder.rules_epoch = _epoch_before
 	AiActRecorder._stream = null
 	AiActRecorder._checked = false
@@ -105,24 +102,25 @@ func after_test() -> void:
 	_runner = null
 
 
-## One activation on fresh units: the caster (a rifle when `shoot`), the foe (six models, or gone for `fizzle`). `mode`: "table" =
-## the table's resolvers; "run_ai" = `CoreActivation.run_ai` with the report marked `cast_door` (CC-12); "body" = the AI body's own
-## seams behind the switch (CC-13a): `takes_ai_activation`, `_solo_ai_casts` (the probe), `_solo_ai_core_call`; "sub" = the same seams
-## for an activation the one call does not take (`opts.charge`: a Charge; `opts.rules`: the caster's rules, e.g. a pre-attack beat), whose
-## casts go through the casts-alone call (`run_casts`, one-core-cast K1). `opts.dangerous`
-## = a Dangerous block under the caster (the test the body owes) (the core's when it takes the activation, else the table pays it before the casts).
-## Returns everything both paths must agree on.
+## One activation on fresh units: the caster (a rifle when `shoot`), the foe (six models, or gone for `fizzle`). `mode`: "run_ai" =
+## `CoreActivation.run_ai` with the report marked `cast_door`; "body" = the AI body's own seams behind the door: `takes_ai_activation`,
+## `_solo_ai_casts` (the probe), `_solo_ai_core_call`; "sub" = the same seams for an activation the one call does not take
+## (`opts.charge`: a Charge; `opts.rules`: the caster's rules, e.g. a pre-attack beat), whose casts go through the casts-alone call
+## (`run_casts`, one-core-cast K1). `opts.dangerous` = a Dangerous block under the caster (the test the body owes; the core's when it
+## takes the activation). Returns what the door did and what the table now holds.
 func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
-	var door := mode != "table"
 	var shoot: bool = bool(opts.get("shoot", false))
 	var spec: Dictionary = MYSTIC.merged({"faction_folder": str(opts["faction"])}, true) if opts.has("faction") else MYSTIC
 	if opts.has("rules"):
 		spec = spec.merged({"rules": opts["rules"]}, true)
+	if opts.has("caster_tough"):   # a Tough caster: its Dangerous test can wound it without killing it
+		spec = spec.merged({"tough": int(opts["caster_tough"])}, true)
 	var caster := ParityTable._make_unit(_main, spec, RIFLE if shoot else STAFF)   # `faction`: the book the caster's spell comes from (utility spells live in other factions)
-	var foe := ParityTable._make_unit(_main, FOE.merged({"models": int(opts.get("foe_models", 6))}, true), {})
+	var foe := ParityTable._make_unit(_main, FOE.merged({"models": int(opts.get("foe_models", 6)),
+		"tough": int(opts.get("foe_tough", 1))}, true), {})
 	if bool(opts.get("fizzle", false)):
 		Harness._kill_models(foe, foe.models.size())
-	var painted := {}   # a Dangerous block under the caster: the core rolls the test from the captured board, the table's forced dice match
+	var painted := {}   # a Dangerous block under the caster: the core rolls the test from the captured board
 	var dangerous := 0
 	if bool(opts.get("dangerous", false)):
 		painted = Harness._paint_cover(_main, caster, _main.terrain_overlay.TerrainType.DANGEROUS)
@@ -150,14 +148,14 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 				"max": caster.models.size(), "reach": float(RIFLE["range_in"]), "profile": pr})
 	_main._solo_spell_tokens_active.clear()
 	caster.casts_current = 1 if shoot else 3   # a spare token would feed the core's modelled spell rider on the volley (#3110, pending epoch 93)
-	var h := CoreActivation.capture(_main) if door else 0   # the tokens BEFORE the plan's spend: the core pays them itself
+	var h := CoreActivation.capture(_main)   # the tokens BEFORE the plan's spend: the core pays them itself
 	caster.spend_caster_points(1)   # the planner pays the attempt at plan time
 	if bool(opts.get("rush", false)):
 		for m in caster.models:
 			(m as ModelInstance).node.global_position += Vector3(-8.0 * 0.0254, 0.0, 0.0)
 		caster.unit_properties["moved_round"] = _main.opr_army_manager.current_round   # the table's own stamp of a move
 	_main._solo_act_flags = _main._solo_unit_flags()   # the AI body's own, taken before the Dangerous test
-	var pre_path := "user://cast_door_pre_%s.jsonl" % ("door" if door else "table")
+	var pre_path := "user://cast_door_pre.jsonl"
 	AiActRecorder._stream = FileAccess.open(pre_path, FileAccess.WRITE)
 	AiActRecorder._checked = true
 	AiActRecorder._header_written = true
@@ -173,8 +171,8 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 		var ran: bool = await CoreActivation.run_ai(_main, caster, report, foe if shoot else null, h, shots, not shoot)
 		assert_bool(ran).override_failure_message("the door refused the cast activation").is_true()
 		_main.solo_controller._core_node_ready().release(h)
-	elif mode == "body" or mode == "sub":
-		_main._solo_core_ai_h = h
+	else:
+		_main._solo_core_ai_h = 0 if bool(opts.get("no_board", false)) else h   # the switch off: the body captures no board, so it never asks the one call
 		if dangerous > 0:
 			report["dangerous_dice"] = dangerous
 		var takes: bool = CoreActivation.takes_ai_activation(_main, caster, report)
@@ -184,15 +182,9 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 		elif dangerous > 0:
 			await _main._run_ai_dangerous(caster, dangerous)
 		await _main._solo_ai_casts(caster, report, takes)
-		if opts.get("no_core_call", false):
-			_main._solo_core_ai_h = 0   # the call cannot run (no board): the fallback owes the casts
 		await _main._solo_ai_core_call(caster, report, foe if shoot else null, shots)
 		out_marked = report.has("cast_door")
 		SoloHarness.release_ai_board(_main, h)   # a recapture (`table_paid`) replaced the body's board: both go
-	else:
-		if dangerous > 0:
-			await _main._run_ai_dangerous(caster, dangerous)
-		await _main._solo_resolve_ai_casts(report)
 	CoreShadow.tapping = false
 	_main.battle_log.entry_added.disconnect(tap)
 	(AiActRecorder._stream as FileAccess).close()
@@ -204,13 +196,15 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 		str(r["leg"]), str(r["kind"]), int(r["count"]), int(r["target"]), str(r["owner"]),
 		",".join((r["faces"] as Array).map(func(f: Variant) -> String: return str(int(f))))])
 	CoreShadow.tap.clear()
+	var disc: Node = (caster.models[0] as ModelInstance).node.get_node_or_null("CasterMarker/NumberLabel")
 	# The consume line of a once record the volley spent is the volley door's own (`_land_buffs` at the delta, inside the stage's
 	# last card; the table writes it outside the cards): not a cast difference, the lines list above still compares it.
 	var cards: Array = _rec.calls.map(func(c: String) -> String:
 		return _CONSUMED.sub(c, "", true))
 	var out := {"lines": lines, "rolls": rolls, "final": Harness._final([caster, foe]), "rng": Harness._rng_state(_main),
 		"mods": Harness._spell_state(_main, [caster, foe]), "tokens": caster.casts_current, "pre": pre,
-		"takes": out_takes, "marked": out_marked, "core_ran": CoreActivation.ai_runs - runs_before, "cards": cards,
+		"takes": out_takes, "marked": out_marked, "ids": [caster.unit_id, foe.unit_id], "flags_left": SoloHarness.flags_handed_over(_main),
+		"marker": str((disc as Label3D).text) if disc is Label3D else "", "caster_wounds": Harness._final([caster]), "core_ran": CoreActivation.ai_runs - runs_before, "cards": cards,
 		"sub_taken": CoreActivation.cast_sub_taken - int(subs_before[0]), "fallbacks": CoreActivation.cast_fallbacks - int(subs_before[1]), "ledger": AiActRecorder._ledger_of(caster).get("buffs", []).size()
 			+ AiActRecorder._ledger_of(foe).get("buffs", []).size()}
 	for gu in [caster, foe]:
@@ -222,29 +216,18 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 	return out
 
 
-## The first field two runs differ in, as text; "" = equal.
-func _diff(table: Dictionary, door: Dictionary) -> String:
-	for k in ["lines", "rolls", "final", "rng", "mods", "tokens", "pre", "ledger", "cards"]:   # `takes` / `marked` are the switch's own
-		if table[k] != door[k]:
-			var a: Array = table[k] if table[k] is Array else [table[k]]
-			var b: Array = door[k] if door[k] is Array else [door[k]]
-			return "%s\n table %s\n door  %s" % [k, "\n       ".join(PackedStringArray(a.map(func(v: Variant) -> String: return str(v)))),
-				"\n       ".join(PackedStringArray(b.map(func(v: Variant) -> String: return str(v))))]
-	return ""
-
-
+## Runs `spell` over the seeds and returns the door invariants each run broke; "" = all good.
 func _grid(spell: Dictionary, opts := {}, mode := "run_ai") -> Array:
 	var bad: Array = []
 	var landed := 0
 	for s in (opts.get("seeds", SEEDS) as Array):
-		var table := await _run(spell, s, "table", opts)
 		var door := await _run(spell, s, mode, opts)
 		landed += 1 if (door["rolls"] as Array).size() > 0 else 0
-		var d := _diff(table, door)
-		if d != "":
-			bad.append("%s seed %d: %s" % [spell["name"], s, d])
+		if mode == "run_ai" and int(door["core_ran"]) != 1:
+			bad.append("%s seed %d: the core did not resolve the cast (one call ran %d times)" % [
+				spell["name"], s, door["core_ran"]])
 		if mode == "body" and (not bool(door["takes"]) or bool(door["marked"]) or int(door["core_ran"]) != 1):
-			bad.append("%s seed %d: takes %s, mark left %s, core ran %d (must be 1: the core resolved the casts, not the table's fallback)" % [
+			bad.append("%s seed %d: takes %s, mark left %s, core ran %d (must be 1: the core resolved the casts)" % [
 				spell["name"], s, door["takes"], door["marked"], door["core_ran"]])
 		if mode == "sub" and (bool(door["takes"]) or int(door["sub_taken"]) != 1 or int(door["fallbacks"]) != 0):
 			bad.append("%s seed %d: takes %s, casts-alone calls %d, fallbacks %d (must be 0 / 1 / 0: the core resolved the casts)" % [
@@ -255,8 +238,8 @@ func _grid(spell: Dictionary, opts := {}, mode := "run_ai") -> Array:
 
 
 ## 12a + 12b + 12c: a buff on the caster itself, a debuff on the foe, a damage spell, a fizzle, each over seeds that pass and
-## fail the 4+ die. (The cast-then-volley case left with the table's AI volley: the table side has no volley to compare.)
-func test_a_cast_through_the_door_is_the_table_cast(timeout := 600000) -> void:
+## fail the 4+ die, resolved by the core's one call.
+func test_a_cast_through_the_door_is_resolved_by_the_core(timeout := 600000) -> void:
 	var bad: Array = []
 	bad.append_array(await _grid(TERROR_SEEKER))
 	bad.append_array(await _grid(BLOODTHIRST))
@@ -295,39 +278,31 @@ func test_the_delta_lands_a_gained_buff_once() -> void:
 	Harness._free_units(_main, [caster])
 
 
-## CC-13a: with the switch ON the AI body's own seams take the cast: `takes_ai_activation`, the probe, the core's one call. The same
-## cases as the door grid above, through `_solo_ai_casts` + `_solo_ai_core_call` instead of a hand-marked `run_ai`; the Dangerous
-## test the body owes rides the core's call and is thrown BEFORE the cast die, as the table pays it. Equal to the table path.
-func test_the_body_takes_a_cast_through_the_switch(timeout := 600000) -> void:
-	CoreActivation._cast_env = 1
+## CC-13a: the AI body's own seams take the cast: `takes_ai_activation`, the probe, the core's one call. The Dangerous test the
+## body owes rides the core's call and is thrown BEFORE the cast die.
+func test_the_body_takes_a_cast_through_the_door(timeout := 600000) -> void:
 	var bad: Array = []
 	bad.append_array(await _grid(TERROR_SEEKER, {}, "body"))
 	bad.append_array(await _grid(BLOODTHIRST, {}, "body"))
 	bad.append_array(await _grid(PSYCHIC_BLAST, {"foe_models": 10}, "body"))
 	bad.append_array(await _grid(BLOODTHIRST, {"fizzle": true}, "body"))
-	# seed 3's Dangerous die is a 1 that destroys the one-model caster: the door's destroyed-unit lines differ from the table's there
-	# (the volley door's own, `e2e_one_core_ai_dangerous_test`), not a cast matter
-	bad.append_array(await _grid(TERROR_SEEKER, {"dangerous": true, "seeds": [0, 1, 2, 8, 11]}, "body"))
+	bad.append_array(await _grid(TERROR_SEEKER, {"dangerous": true}, "body"))
 	assert_array(bad).override_failure_message("\n".join(bad.slice(0, 2))).is_empty()
 	assert_int(CoreActivation.cast_probe_refusals).override_failure_message("a probe refused: %s" % str(CoreActivation.cast_probe_reasons)).is_equal(0)
 
 
-## CC-13f: a UTILITY spell (the table: announce + token + the book's manual note, nothing mechanical) is taken by the door: Terrifying
-## Fury of a Daemons of War caster, through the body's seams, equal to the table (lines incl. the manual note, rolls, records, tokens,
-## stage cards) and resolved by the core, over seeds that pass and fail the 4+ die.
+## CC-13f: a UTILITY spell (announce + token + the book's manual note, nothing mechanical) is taken by the door: Terrifying
+## Fury of a Daemons of War caster, through the body's seams, resolved by the core, over seeds that pass and fail the 4+ die.
 func test_a_utility_spell_is_taken_by_the_door(timeout := 600000) -> void:
-	CoreActivation._cast_env = 1
 	var bad: Array = await _grid(TERRIFYING_FURY, {"faction": "daemons_of_war"}, "body")
 	assert_array(bad).override_failure_message("\n".join(bad.slice(0, 2))).is_empty()
 	assert_int(CoreActivation.cast_probe_refusals).override_failure_message("a probe refused: %s" % str(CoreActivation.cast_probe_reasons)).is_equal(0)
 
 
-## one-core-cast DOOR (OD-C1, AI half): a planned spell the core refuses before any die (its book lacks it) is HELD, never cast on
-## the table: the Dangerous test the table pays still comes first, no cast die is thrown, one line names the core's reason, the
-## census counts it (`held_cast`) and the planner's spend stands. RED on main: the table casts it (a cast die, no held line).
-## With `NML_ONE_CORE_CAST=0` the table still casts it (the A/B lever until the DROP).
+## one-core-cast DOOR (OD-C1, AI half): a planned spell the core refuses before any die (its book lacks it) is HELD, never cast:
+## the Dangerous test the body pays still comes first, no cast die is thrown, one line names the core's reason, the census counts
+## it (`held_cast`) and the planner's spend stands.
 func test_a_refused_cast_is_held_not_cast_on_the_table() -> void:
-	CoreActivation._cast_env = 1
 	for s in [0, 1, 2]:
 		var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
 		var body := await _run(UNKNOWN_BOLT, s, "body", {"dangerous": true})
@@ -340,17 +315,245 @@ func test_a_refused_cast_is_held_not_cast_on_the_table() -> void:
 		assert_int(int(body["tokens"])).override_failure_message("seed %d: the planned spend does not stand" % s).is_equal(2)
 		assert_int(int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))).is_equal(held_before + 1)
 	assert_int(CoreActivation.cast_probe_refusals).override_failure_message(str(CoreActivation.cast_probe_reasons)).is_equal(3)
-	CoreActivation._cast_env = 0
-	var table := await _run(UNKNOWN_BOLT, 0, "body", {"dangerous": true})
-	assert_bool((table["rolls"] as Array).any(func(r: String) -> bool: return r.begins_with("cast|"))).override_failure_message("the lever OFF no longer casts on the table").is_true()
 
 
-## A caster that RUSHES is taken too: the door used to take a Rush only for a unit that moves through, so every rushing caster stayed on
-## the table (23 of the 25 casting activations never asked of the door in a 10-game soak). The planner's Rush (8 in, inside the 12 in
-## allowance) then the casts, through the body's seams, equal to the table: lines, rolls, units (positions included), records, tokens.
-## The core must have resolved them (`core_ran`), not the fallback.
+## R-RULES F2 (retargeted from v36/g4_h1a_test): the `pre` block the door writes for a cast leg names the units the
+## casts changed - the survivors of a damage cast (`alive`, `keep`, `of`, `wounds`) and the rule a buff granted
+## (`grants`) - so the replay gates can start the core from the state the volley started from.
+func test_the_pre_block_names_the_cast_legs_survivors_and_its_grants() -> void:
+	var rec := {}
+	var hit := {}
+	for s in SEEDS:   # the 4+ throws pass on some seeds and fizzle on others: take the first leg that changed a unit
+		var damaged: Dictionary = await _run(PSYCHIC_BLAST, s, "run_ai")
+		var lines: Array = damaged["pre"]
+		assert_int(lines.size()).override_failure_message("one pre line per cast leg: %s" % str(lines)).is_equal(1)
+		if lines.is_empty():
+			continue
+		rec = JSON.parse_string(str(lines[0]))
+		for uid in ((rec as Dictionary).get("units", {}) as Dictionary):
+			if (((rec["units"] as Dictionary)[uid]) as Dictionary).has("keep"):
+				hit = (rec["units"] as Dictionary)[uid]
+		if not hit.is_empty():
+			break
+	assert_bool(hit.has("alive")).override_failure_message("the damage leg's survivor count: %s" % str(rec)).is_true()
+	assert_bool(hit.has("of")).override_failure_message("F-PRE-SURV's start list length: %s" % str(rec)).is_true()
+	assert_array(hit.get("keep", [])).override_failure_message("F-PRE-SURV's survivors: %s" % str(rec)).is_not_empty()
+	assert_int(int(hit.get("alive", -1))).is_equal((hit.get("keep", []) as Array).size())
+	var grec := {}
+	var keys: Array = []
+	for s in SEEDS:
+		var granted: Dictionary = await _run(TERROR_SEEKER, s, "run_ai")
+		if (granted["pre"] as Array).is_empty():
+			continue
+		grec = JSON.parse_string(str((granted["pre"] as Array)[0]))
+		keys.clear()
+		for uid in (grec.get("units", {}) as Dictionary):
+			keys.append_array(((grec["units"] as Dictionary)[uid] as Dictionary).keys())
+		if keys.has("grants"):
+			break
+	assert_bool(keys.has("grants")).override_failure_message("F-PRE-TOKENS' granted rule: %s" % str(grec)).is_true()
+
+
+## Round 3 (R3-1): from epoch 73 a host wiped by its own Dangerous test goes on while its joined hero lives ("is destroyed but
+## its joined hero lives"), and the body hands the hero's planned cast to the casts-alone call. That call must ask the body's
+## own question (`_solo_activation_unit_gone`: host AND joined heroes), not the host's models: the hero's cast is resolved by
+## the core (a cast die) or held (one line, one count), never dropped with its plan-time token spent.
+## RED before the fix: no cast die, no held line, no count - the call wrote the tail and returned.
+func test_a_living_joined_caster_hero_of_a_wiped_host_still_casts(timeout := 300000) -> void:
+	AiActRecorder.rules_epoch = maxi(AiActRecorder.rules_epoch, AiActRecorder.EPOCH_73_V36)
+	var host := ParityTable._make_unit(_main, MYSTIC.merged({"key": "bz", "name": "Boyz", "models": 3, "rules": []}, true), STAFF)
+	var hero := ParityTable._make_unit(_main, MYSTIC.merged({"key": "sh", "name": "Shaman", "x_in": -1.5,
+		"rules": ["Hero", "Caster"]}, true), STAFF)
+	var foe := ParityTable._make_unit(_main, FOE, {})
+	hero.unit_properties["attached_to"] = host
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.casts_current = 3
+	hero.spend_caster_points(1)   # the planner pays the attempt at plan time
+	Harness._kill_models(host, host.models.size())   # the host's own Dangerous test took every model of the host
+	assert_bool(host.is_destroyed() and not SoloHarness.unit_gone(_main, host)) \
+		.override_failure_message("fixture: the host must be down and the unit must go on with its hero").is_true()
+	var cast := {"caster": hero, "caster_unit": host, "name": "Psychic Blast", "spell": PSYCHIC_BLAST, "targets": [foe],
+		"boost": 0, "interference": 0, "base_target": 4, "threshold": 1, "owner_label": "AI (Shaman)", "interference_open": false,
+		"boost_sources": [], "interference_sources": [], "conduit": null, "conduit_shaken": [], "pools": []}
+	var report := {"action": AiDecision.Action.CHARGE, "moved": false, "target": foe, "casts": [cast]}
+	var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
+	var taken_before := CoreActivation.cast_sub_taken
+	var lines: Array = []
+	var tap := Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	CoreShadow.tap.clear()
+	CoreShadow.tapping = true
+	_main.seed_tray_rng(0)
+	await SoloHarness.ai_casts_untaken(_main, host, report)   # the body's cast slot for an activation the one call does not take
+	CoreShadow.tapping = false
+	_main.battle_log.entry_added.disconnect(tap)
+	var dice: Array = CoreShadow.tap.filter(func(r: Dictionary) -> bool: return str(r["leg"]) == "cast")
+	CoreShadow.tap.clear()
+	var held := lines.filter(func(l: Variant) -> bool: return str(l).contains("the rules core cannot resolve its cast"))
+	var counted := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0)) - held_before
+	var tokens := hero.casts_current
+	Harness._free_units(_main, [host, hero, foe])
+	assert_bool(dice.size() == 1 or (held.size() == 1 and counted == 1)) \
+		.override_failure_message("the hero's cast was dropped: %d cast dice, %d held lines, %d held counts: %s" % [
+			dice.size(), held.size(), counted, str(lines)]).is_true()
+	assert_int(dice.size()).override_failure_message("the core did not throw the hero's cast die: %s" % str(lines)).is_equal(1)
+	assert_int(CoreActivation.cast_sub_taken - taken_before).override_failure_message("the casts-alone call did not take it").is_equal(1)
+	assert_int(held.size() + counted).override_failure_message("a resolved cast is not held as well: %s" % str(lines)).is_equal(0)
+	assert_int(tokens).override_failure_message("the attempt is paid once, at plan time").is_equal(2)
+
+
+## Round 3 (R3-3): the cast-leg tail (`_casts_tail`) for a caster that DIES to the Dangerous test the table pays after a refused
+## probe: no cast die, no held line and no count (a dead caster casts nothing, as on the table), but the caster discs are
+## refreshed and the `pre` block is written from the flags taken before the test, so it names the caster's own loss.
+## PLANT: drop the tail from `run_casts`' died-caster branch -> no pre line.
+func test_a_caster_that_dies_to_its_dangerous_test_leaves_the_cast_leg_tail(timeout := 300000) -> void:
+	var seen := false
+	for s in range(0, 24):
+		var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
+		var body := await _run(UNKNOWN_BOLT, s, "body", {"dangerous": true})
+		if int(((body["caster_wounds"] as Array)[0] as Dictionary)["alive"]) > 0:
+			continue   # the caster passed its test on this seed (the held case below)
+		seen = true
+		var rolls: Array = body["rolls"]
+		assert_bool(rolls.any(func(r: String) -> bool: return r.begins_with("cast|"))).override_failure_message("a dead caster cast: %s" % str(rolls)).is_false()
+		assert_bool((body["lines"] as Array).any(func(l: Variant) -> bool: return str(l).contains("the rules core cannot resolve its cast"))) \
+			.override_failure_message("a dead caster's list is not a hold: %s" % str(body["lines"])).is_false()
+		assert_int(int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))).is_equal(held_before)
+		_assert_tail(body, 0)
+		break
+	assert_bool(seen).override_failure_message("fixture: no seed killed the caster in its Dangerous test").is_true()
+
+
+## Round 3 (R3-3): the same tail on a HELD list (the master door off, the guard's own reason): the Tough caster loses a wound to
+## the Dangerous test the table rolled, the list is held, and the tail still refreshes the discs and writes the `pre` block
+## with that loss. PLANT: drop the tail from `_hold_casts` -> no pre line, the disc keeps the old count.
+func test_a_held_cast_list_leaves_the_cast_leg_tail(timeout := 300000) -> void:
+	var seen := false
+	CoreActivation._env = 0
+	for s in range(0, 24):
+		var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
+		var door := await _run(PSYCHIC_BLAST, s, "sub", {"no_board": true, "dangerous": true, "caster_tough": 3})
+		var left := int(((door["caster_wounds"] as Array)[0] as Dictionary)["wounds"])
+		if left <= 0 or left >= 3:
+			continue   # unhurt or dead: not the case under test
+		seen = true
+		_assert_held(door, held_before, "switch_off", "the master door is off")
+		_assert_tail(door, left)
+		break
+	CoreActivation._env = 1
+	assert_bool(seen).override_failure_message("fixture: no seed wounded the caster without killing it").is_true()
+
+
+## Round 3 (R3-5): a cast list the CORE refuses before any die (its book lacks the spell) is held with the same tail: the `pre`
+## block is written on the refusal too, with the wound the Dangerous test (paid by the table after the refused probe) took.
+## PLANT: drop the tail from `_hold_casts` -> no pre line.
+func test_a_core_refusal_writes_the_pre_block(timeout := 300000) -> void:
+	var seen := false
+	for s in range(0, 24):
+		var body := await _run(UNKNOWN_BOLT, s, "body", {"dangerous": true, "caster_tough": 3})
+		var left := int(((body["caster_wounds"] as Array)[0] as Dictionary)["wounds"])
+		if left <= 0 or left >= 3:
+			continue
+		seen = true
+		assert_bool((body["lines"] as Array).any(func(l: Variant) -> bool: return str(l).contains("the rules core cannot resolve its cast") and str(l).ends_with("held"))) \
+			.override_failure_message("seed %d: the refused list is not held: %s" % [s, str(body["lines"])]).is_true()
+		_assert_tail(body, left)
+		break
+	assert_bool(seen).override_failure_message("fixture: no seed wounded the caster without killing it").is_true()
+	assert_int(CoreActivation.cast_probe_refusals).override_failure_message("the core's probe did not refuse").is_greater(0)
+
+
+## The cast-leg tail of one run: ONE `pre` line whose block names the caster with what the Dangerous test left of it
+## (`wounds_left` = 0: dead, `alive` 0), the hand-over flags are used up, and the caster's disc shows the tokens after the
+## planner's spend (2 of 3).
+func _assert_tail(door: Dictionary, wounds_left: int) -> void:
+	var pre: Array = door["pre"]
+	assert_int(pre.size()).override_failure_message("one pre line per cast leg: %s" % str(pre)).is_equal(1)
+	if pre.is_empty():
+		return
+	var units: Dictionary = (JSON.parse_string(str(pre[0])) as Dictionary).get("units", {})
+	var rec: Dictionary = units.get(str((door["ids"] as Array)[0]), {})
+	assert_bool(rec.is_empty()).override_failure_message("the caster's own Dangerous loss is not in pre: %s" % str(pre[0])).is_false()
+	assert_int(int(rec.get("alive", -1))).override_failure_message("pre: %s" % str(rec)).is_equal(1 if wounds_left > 0 else 0)
+	var wounds: Array = (rec.get("wounds", []) as Array).map(func(v: Variant) -> int: return int(v))   # JSON numbers are floats
+	assert_array(wounds).override_failure_message("pre: %s" % str(rec)).is_equal([wounds_left] if wounds_left > 0 else [])
+	assert_int(int(door["flags_left"])).override_failure_message("the hand-over flags were not used up").is_equal(0)
+	if wounds_left > 0:
+		assert_str(str(door["marker"])).override_failure_message("the caster disc was not refreshed").is_equal("2")
+
+
+## R-RULES F1: a planned burst of casts that fails the casts-alone call's opening guard must not vanish: the door holds the
+## list with one line naming the reason, counts it as `held_cast`, throws no cast die and leaves the planner's spend standing.
+## The guard's three reasons are reachable from the switches: the master door off, the wound-allocation choice off for a
+## damage cast whose owner picks casualties, and no dice roller. RED before F1: the guard returned false with nothing written.
+func test_a_cast_list_that_fails_the_guard_is_held_switch_off() -> void:
+	var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
+	CoreActivation._env = 0
+	_main._solo_core_ai_h = 0
+	var door := await _run(TERROR_SEEKER, 0, "sub", {"no_board": true})
+	CoreActivation._env = 1
+	_assert_held(door, held_before, "switch_off", "the master door is off")
+
+
+func test_a_damage_cast_with_the_wound_allocation_choice_off_is_held() -> void:
+	# The chooser only matters for a PLAYER's unit, so P2 is the player here and the foe is a Tough unit; the cast is passed
+	# to `run_casts` itself, the guard under test.
+	var caster := ParityTable._make_unit(_main, MYSTIC, STAFF)
+	var foe := ParityTable._make_unit(_main, FOE.merged({"models": 2, "tough": 2}, true), {})
+	var slots: Dictionary = (_main.solo_ai_slots as Dictionary).duplicate()
+	_main.solo_ai_slots.clear()
+	_main.solo_ai_slots[1] = true   # only P1 is the AI; the foe (P2) is a player's unit
+	_main._solo_both_ai = false
+	SoloHarness.instant(_main, false)   # the sweep flag, and the chooser is never asked in a sweep
+	CoreActivation._choice_on["wound_alloc"] = false
+	caster.casts_current = 2
+	var cast := {"caster": caster, "caster_unit": caster, "name": "Psychic Blast", "spell": PSYCHIC_BLAST, "targets": [foe],
+		"boost": 0, "interference": 0, "base_target": 4, "threshold": 1}
+	assert_object(CoreActivation._cast_wound_chooser(_main, {"casts": [cast]})).override_failure_message("fixture: no chooser") \
+		.is_not_null()
+	var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
+	var lines: Array = []
+	var tap := Harness._line_tap(lines)
+	_main.battle_log.entry_added.connect(tap)
+	var took: bool = await CoreActivation.run_casts(_main, caster, {"casts": [cast]})
+	_main.battle_log.entry_added.disconnect(tap)
+	_main.solo_ai_slots.clear()
+	for k in slots:
+		_main.solo_ai_slots[k] = slots[k]
+	_main._solo_both_ai = true
+	SoloHarness.instant(_main, true)
+	CoreActivation._choice_on.erase("wound_alloc")
+	Harness._free_units(_main, [caster, foe])
+	assert_bool(took).override_failure_message("a held list is dealt with, so the call must answer true").is_true()
+	_assert_held({"lines": lines, "rolls": [], "tokens": caster.casts_current, "takes": false},
+		held_before, "wound_alloc_off", "the target's owner picks casualties with the choice off")
+
+
+func test_a_cast_without_a_dice_roller_is_held() -> void:
+	var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
+	var roller = _main.dice_roller_control
+	_main.dice_roller_control = null
+	var door := await _run(TERROR_SEEKER, 0, "sub")
+	_main.dice_roller_control = roller
+	_assert_held(door, held_before, "no_roller", "no tray")
+
+
+## The F1 invariants of one held cast list: one held line naming the reason, one `held_cast` count, no cast die, the planned
+## spend unspent by the door (`tokens` = 2: the planner paid its attempt at plan time).
+func _assert_held(door: Dictionary, held_before: int, why: String, note: String) -> void:
+	var lines: Array = door["lines"]
+	var held := lines.filter(func(l: Variant) -> bool: return str(l).contains("the rules core cannot resolve its cast (%s) - held" % why))
+	assert_int(held.size()).override_failure_message("%s: no held line with %s: %s" % [note, why, str(lines)]).is_equal(1)
+	assert_bool((door["rolls"] as Array).any(func(r: String) -> bool: return r.begins_with("cast|"))) 		.override_failure_message("%s: a cast die was thrown: %s" % [note, str(door["rolls"])]).is_false()
+	assert_int(int(door["tokens"])).override_failure_message("%s: the door spent tokens" % note).is_equal(2)
+	assert_int(int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))) 		.override_failure_message("%s: the hold is not counted" % note).is_equal(held_before + 1)
+	assert_bool(bool(door["takes"])).override_failure_message("%s: an activation with the door off was taken" % note).is_false()
+
+
+## A caster that RUSHES is taken too: the door used to take a Rush only for a unit that moves through, so every rushing caster stayed
+## on the table (23 of the 25 casting activations never asked of the door in a 10-game soak). The planner's Rush (8 in, inside the 12 in
+## allowance) then the casts, through the body's seams. The core must have resolved them (`core_ran`), not a fallback.
 func test_a_rushing_caster_is_taken_by_the_door(timeout := 600000) -> void:
-	CoreActivation._cast_env = 1
 	var bad: Array = []
 	bad.append_array(await _grid(TERROR_SEEKER, {"rush": true}, "body"))
 	bad.append_array(await _grid(BLOODTHIRST, {"rush": true}, "body"))
@@ -377,12 +580,9 @@ func _refuse_utility_buff(on: bool) -> void:
 
 
 ## one-core-cast K1.2: the casts of an AI activation the one call does not take - a charging caster, a caster whose unit carries a
-## slice-refused rule (Unpredictable Fighter Mark) - go through the core's casts-alone call (`run_casts`) on the table's board: equal to
-## the table (lines, rolls with their legs, units, records, tokens, stage cards, `pre` block) over the seeds that pass and fail the die,
-## for a buff, a debuff on three foes, a damage spell, a fizzle and a Dangerous test the table paid first. RED on main: the table casts
-## (no casts-alone call exists).
+## slice-refused rule (Unpredictable Fighter Mark) - go through the core's casts-alone call (`run_casts`) on the table's board, for a
+## buff, a debuff on three foes, a damage spell, a fizzle and a Dangerous test the body paid first.
 func test_casts_the_one_call_does_not_take_go_through_the_core(timeout := 900000) -> void:
-	CoreActivation._cast_env = -1   # the default: ON
 	var bad: Array = []
 	bad.append_array(await _grid(TERROR_SEEKER, {"charge": true}, "sub"))
 	_refuse_utility_buff(true)   # one-core-beats DOOR-2b lifted the beat group; a test group keeps this caster slice-refused
@@ -391,16 +591,15 @@ func test_casts_the_one_call_does_not_take_go_through_the_core(timeout := 900000
 	bad.append_array(await _grid(BLOODTHIRST, {"charge": true}, "sub"))
 	bad.append_array(await _grid(PSYCHIC_BLAST, {"charge": true, "foe_models": 10}, "sub"))
 	bad.append_array(await _grid(BLOODTHIRST, {"charge": true, "fizzle": true}, "sub"))
+	# seed 3's Dangerous die is a 1 that destroys the one-model caster: no activation is left to cast
 	bad.append_array(await _grid(TERROR_SEEKER, {"charge": true, "dangerous": true, "seeds": [0, 1, 2, 8, 11]}, "sub"))
 	assert_array(bad).override_failure_message("\n".join(bad.slice(0, 2))).is_empty()
 
 
 ## one-core-cast C1: a caster with a rifle on a Dangerous block plans a spell the core refuses (its book lacks it). The
-## probe refuses the casts, so the table pays the test and the cast is held (one-core-cast DOOR) - and the volley is still the core's: `_solo_ai_casts` marks the report
-## `table_paid`, the one call recaptures the board and throws the volley's hit die. RED on main: `run_ai` refuses the volley of a casting
-## report the probe refused (`cast and not cast_taken and not paid`), the volley is held and no hit die is thrown.
+## probe refuses the casts, so the body pays the test and the cast is held (one-core-cast DOOR) - and the volley is still the core's:
+## `_solo_ai_casts` marks the report `table_paid`, the one call recaptures the board and throws the volley's hit die.
 func test_a_refused_probe_leaves_the_volley_to_the_core(timeout := 300000) -> void:
-	CoreActivation._cast_env = -1
 	for s in [0, 1, 2]:
 		var body := await _run(UNKNOWN_BOLT, s, "body", {"dangerous": true, "shoot": true})
 		var rolls: Array = body["rolls"]
@@ -420,8 +619,8 @@ func test_a_refused_probe_leaves_the_volley_to_the_core(timeout := 300000) -> vo
 
 ## one-core-cast K1.5 through the door: the AoF rows and the AI-body rows the table recorded in golden_cast_more.json (a caster
 ## carrying a pre-attack beat, a Surprise Attack bearer, a moved caster, a Dangerous test first) replayed through the core's casts-alone
-## call (`run_casts`) on the same seeds: every case is taken and leaves the table's lines, rolls with their legs, units, rng and spell
-## records. RED on main: there is no casts-alone call.
+## call (`run_casts`) on the same seeds: every case is taken and leaves the recorded lines, rolls with their legs, units, rng and spell
+## records.
 func test_the_body_and_aof_rows_through_the_casts_alone_call_equal_the_tables_record(timeout := 900000) -> void:
 	var want := Harness.load_fixture(Harness.fixture_path(Harness.CAST_MORE_FAMILY))
 	var names: Array = Harness.CAST_BODY_ROWS + Harness.CAST_AOF_ROWS
@@ -442,31 +641,9 @@ func test_the_body_and_aof_rows_through_the_casts_alone_call_equal_the_tables_re
 	assert_array(problems).override_failure_message("\n".join(problems.slice(0, 6))).is_empty()
 
 
-## CC-13a: with the switch OFF nothing changes: the activation is not taken (CC-2c's line), no mark, the table casts.
-func test_the_switch_off_keeps_the_old_path() -> void:
-	CoreActivation._cast_env = 0
-	var table := await _run(TERROR_SEEKER, 0, "table")
-	var body := await _run(TERROR_SEEKER, 0, "body")
-	assert_str(_diff(table, body)).is_empty()
-	assert_bool(bool(body["takes"]) or bool(body["marked"])).is_false()
-	assert_int(CoreActivation.cast_probe_refusals).is_equal(0)
-
-
-## CC-13a: a marked activation whose core call cannot run (no board) owes the casts: the fallback pays the test and casts on the
-## table, the activation's old order.
-func test_a_core_call_that_cannot_run_leaves_the_casts_to_the_table() -> void:
-	CoreActivation._cast_env = 1
-	for s in [0, 1]:
-		var table := await _run(TERROR_SEEKER, s, "table", {"dangerous": true})
-		var body := await _run(TERROR_SEEKER, s, "body", {"dangerous": true, "no_core_call": true})
-		assert_str(_diff(table, body)).override_failure_message("seed %d: %s" % [s, _diff(table, body)]).is_empty()
-		assert_bool(bool(body["takes"]) and not bool(body["marked"])).is_true()
-
-
-## CC-15 prep: the door's census for the soak. Casting activations seen at the body's cast slot, the probe's takes, its refusals (with
-## the core's reason) and the marked activations whose core call could not run, all in the census file the soak reads.
+## CC-15 prep: the door's census for the soak. Casting activations seen at the body's cast slot, the probe's takes and its refusals
+## (with the core's reason), and the casts the one call did not take but the casts-alone call did, all in the census file the soak reads.
 func test_the_door_counts_what_it_takes_refuses_and_falls_back_for_the_soak() -> void:
-	CoreActivation._cast_env = 1
 	CoreActivation.cast_seen = 0
 	CoreActivation.cast_taken = 0
 	CoreActivation.cast_fallbacks = 0
@@ -478,29 +655,25 @@ func test_the_door_counts_what_it_takes_refuses_and_falls_back_for_the_soak() ->
 	CoreActivation.cast_sub_reasons = []
 	await _run(TERROR_SEEKER, 0, "body")   # taken
 	await _run(UNKNOWN_BOLT, 0, "body")   # refused by the probe before any die
-	await _run(TERROR_SEEKER, 0, "body", {"no_core_call": true})   # taken, the core call cannot run: the table casts after all
-	CoreActivation._cast_env = 0
-	await _run(TERROR_SEEKER, 0, "body")   # the switch is off: seen, not asked
+	await _run(TERROR_SEEKER, 0, "body", {"charge": true})   # taken by the predicate, its casts by the casts-alone call
 	var path := ProjectSettings.globalize_path("user://cc15_census.json")
 	var saved := OS.get_environment("NML_TABLE_CENSUS")
 	OS.set_environment("NML_TABLE_CENSUS", path)
 	CoreActivation.dump_legacy()
 	OS.set_environment("NML_TABLE_CENSUS", saved)
 	var door: Dictionary = (JSON.parse_string(FileAccess.get_file_as_string(path)) as Dictionary).get("cast_door", {})
-	assert_int(int(door.get("seen", -1))).is_equal(4)
-	assert_int(int(door.get("taken", -1))).is_equal(2)
-	assert_int(int(door.get("fallbacks", -1))).is_equal(1)
+	assert_int(int(door.get("seen", -1))).is_equal(3)
+	assert_int(int(door.get("taken", -1))).is_equal(1)
+	assert_int(int(door.get("fallbacks", -1))).is_equal(0)
 	assert_int(int(door.get("probe_refusals", -1))).is_equal(1)
 	assert_int((door.get("reasons", []) as Array).size()).is_equal(1)
 	assert_str(str((door["reasons"] as Array)[0])).contains("has no spell named")
-	assert_int(int((door.get("not_asked", {}) as Dictionary).get("switch_off", -1))).is_equal(1)
 	# one-core-cast K1: the casts the one call could not run went through the casts-alone call; the refused spell was refused there too
 	assert_int(int(door.get("sub_taken", -1))).is_equal(1)
 	assert_int(int(door.get("sub_refusals", -1))).is_equal(1)
 	assert_str(str(door.get("sub_reasons", []))).contains("has no spell named")
 	# why a casting activation is not asked: no board, a unit the slice refuses (a test group refuses Precision Tag since one-core-beats
 	# DOOR-2b lifted the beat group), an action the door does not take
-	CoreActivation._cast_env = 1
 	CoreActivation.cast_not_asked = {}
 	var plain := ParityTable._make_unit(_main, MYSTIC, STAFF)
 	var mender := ParityTable._make_unit(_main, MYSTIC.merged({"key": "mn", "name": "Mender", "faction_folder": "jackals", "rules": ["Caster", "Precision Tag"]}, true), STAFF)
@@ -519,7 +692,6 @@ func test_the_door_counts_what_it_takes_refuses_and_falls_back_for_the_soak() ->
 ## One-core-beats 3.5b: a casting activation carrying a pre-attack beat (Mend here) is taken by the AI door's single
 ## core call (no `beat_primitive` refusal in `cast_not_asked`) and runs casts then Mend in core order.
 func test_a_casting_unit_with_a_pre_attack_beat_is_taken_in_core_order() -> void:
-	CoreActivation._cast_env = 1
 	CoreActivation.cast_not_asked = {}
 	var spell: Dictionary = SpellsRegistry.entry_for("gf", "battle_brothers", "Protective Dome")
 	var mender := ParityTable._make_unit(_main, MYSTIC.merged({
@@ -571,9 +743,9 @@ const MORTAR := {"name": "Mortar", "range_in": 24, "attacks": 1, "count": 1, "ru
 const INDIRECT_NOTE := "Indirect: Mystic did not Hold \u2014 its Indirect weapons need line of sight"
 
 
-## The volley body's own call (`_run_ai_shooting`) after the cast slot: an Advancing caster with an Indirect weapon. `door` = the cast
-## slot's probe marks the report and the core's call resolves casts and volley; else the table casts, then shoots. Returns the lines.
-func _run_note(seed: int, door: bool, no_core := false) -> Array:
+## The volley body's own call (`_run_ai_shooting`) after the cast slot: an Advancing caster with an Indirect weapon, whose casts
+## the door resolves. Returns the lines.
+func _run_note(seed: int) -> Array:
 	var caster := ParityTable._make_unit(_main, MYSTIC, MORTAR)
 	var foe := ParityTable._make_unit(_main, FOE, {})
 	var cast := {"caster": caster, "caster_unit": caster, "name": str(BLOODTHIRST["name"]), "spell": BLOODTHIRST, "targets": [foe],
@@ -584,27 +756,21 @@ func _run_note(seed: int, door: bool, no_core := false) -> Array:
 	_main.solo_controller.human_slot = 2
 	_main._solo_spell_tokens_active.clear()
 	caster.casts_current = 1
-	var h := CoreActivation.capture(_main) if door else 0
+	var h := CoreActivation.capture(_main)
 	caster.spend_caster_points(1)
 	_main._solo_act_flags = _main._solo_unit_flags()
 	var lines: Array = []
 	var tap := Harness._line_tap(lines)
 	_main.battle_log.entry_added.connect(tap)
 	_main.seed_tray_rng(seed)
-	if door:
-		_main._solo_core_ai_h = h
-		var takes: bool = CoreActivation.takes_ai_activation(_main, caster, report)
-		await _main._solo_ai_casts(caster, report, takes)
-		assert_bool(report.has("cast_door")).override_failure_message("the probe did not take the activation: %s" % str(CoreActivation.cast_probe_reasons)).is_true()
-		if no_core:
-			_main._solo_core_ai_h = 0   # the core call cannot run: the table's fallback casts after the note's line was held
-		await _main._run_ai_shooting(report)
-		assert_bool(report.has("volley_note")).override_failure_message("the held note outlived the call").is_false()
-		_main._solo_core_ai_h = 0
-		_main.solo_controller._core_node_ready().release(h)
-	else:
-		await _main._solo_resolve_ai_casts(report)
-		await _main._run_ai_shooting(report)
+	_main._solo_core_ai_h = h
+	var takes: bool = CoreActivation.takes_ai_activation(_main, caster, report)
+	await _main._solo_ai_casts(caster, report, takes)
+	assert_bool(report.has("cast_door")).override_failure_message("the probe did not take the activation: %s" % str(CoreActivation.cast_probe_reasons)).is_true()
+	await _main._run_ai_shooting(report)
+	assert_bool(report.has("volley_note")).override_failure_message("the held note outlived the call").is_false()
+	_main._solo_core_ai_h = 0
+	_main.solo_controller._core_node_ready().release(h)
 	_main.battle_log.entry_added.disconnect(tap)
 	_main.solo_controller.ai_slot = 2
 	_main.solo_controller.human_slot = 1
@@ -616,31 +782,13 @@ func _run_note(seed: int, door: bool, no_core := false) -> Array:
 	return lines
 
 
-## The lines up to and including the Indirect note ("" -> the whole list when it is missing): what the casts and the note must agree on.
-## What follows (the volley's own lines: the table writes "To-hit vs ...: Indirect: no moved penalty", the core "Indirect: no moved penalty:
-## <unit> shoots after moving") is a different matter, a volley-door line difference that casts do not touch.
-func _until_note(lines: Array) -> Array:
-	var texts := lines.map(func(l: Variant) -> String: return str(l).get_slice("|", 1))
-	var at := texts.find(INDIRECT_NOTE)
-	return lines.slice(0, at + 1) if at >= 0 else lines
-
-
-## The Indirect note is the volley body's line, written before its core call; the table's order is casts, note, "<unit> fires at": with
-## the cast door (taken, or handed back to the table when the core call cannot run) the note waits and lands there too. The note is
-## written exactly once, and the casts' lines before it are the table's.
+## The Indirect note is the volley body's line, written before its core call; with the cast door the note waits and lands after
+## the casts. The note is written exactly once, and the casts' lines come before it.
 func test_the_indirect_note_keeps_the_tables_place_behind_the_casts() -> void:
-	CoreActivation._cast_env = 1
 	var bad: Array = []
 	for s in SEEDS:
-		var table := await _run_note(s, false)
-		var texts := table.map(func(l: Variant) -> String: return str(l).get_slice("|", 1))
+		var door := await _run_note(s)
+		var texts := door.map(func(l: Variant) -> String: return str(l).get_slice("|", 1))
 		if texts.count(INDIRECT_NOTE) != 1 or texts.find(INDIRECT_NOTE) < 4:
-			bad.append("seed %d: the table's note is not after its casts (the fixture is wrong): %s" % [s, str(texts)])
-			continue
-		for variant in [false, true]:
-			var door := await _run_note(s, true, variant)
-			var d := _until_note(door)
-			var t := _until_note(table)
-			if d != t or door.map(func(l: Variant) -> String: return str(l).get_slice("|", 1)).count(INDIRECT_NOTE) != 1:
-				bad.append("seed %d (core call can run: %s):\n table %s\n door  %s" % [s, not variant, str(t), str(d)])
+			bad.append("seed %d: the note is not written once after the casts: %s" % [s, str(texts)])
 	assert_array(bad).override_failure_message("\n".join(bad.slice(0, 2))).is_empty()

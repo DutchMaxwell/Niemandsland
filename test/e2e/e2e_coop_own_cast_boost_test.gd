@@ -28,11 +28,9 @@ func before_test() -> void:
 	SoloHarness.instant(_main)
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	_real_net = _main.network_manager
-	CoreActivation._cast_env = 0   # one-core-cast DOOR: pinned to table cast until DROP
 
 
 func after_test() -> void:
-	CoreActivation._cast_env = -1
 	_end_session()
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
@@ -68,6 +66,9 @@ func _end_session() -> void:
 func _reg(pid: int, unit_name: String, x_in: float, tokens: int = 0) -> GameUnit:
 	var u := E2EBoot.make_unit(_main, pid, unit_name, [Vector3(x_in * INCH, 0.0, 0.0)])
 	u.unit_properties["special_rules"] = ["Caster(2)"] if tokens > 0 else []
+	if unit_name == "Seer":
+		u.unit_properties["game_system"] = "aof"
+		u.unit_properties["faction_folder"] = "dwarves"   # a book with spell data (Rune of Spite)
 	u.casts_current = tokens
 	_main.opr_army_manager.game_units[u.unit_id] = u
 	return u
@@ -103,7 +104,7 @@ func _cast_with_one_boost(seer: GameUnit, brutes: GameUnit) -> String:
 	var done := [false]
 	(func() -> void:
 		await E2EBoot.start_activation(_main, seer)   # the explicit activation a player opens first
-		await _main._run_human_cast(seer, seer, {"name": "Bolt", "threshold": 1}, [brutes])
+		await _main._run_human_cast(seer, seer, {"name": "Rune of Spite", "threshold": 1}, [brutes])
 		done[0] = true).call()
 	await _wait(func() -> bool: return done[0] or _boost_card() != null)
 	var card := _boost_card()

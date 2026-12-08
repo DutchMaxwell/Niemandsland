@@ -497,39 +497,20 @@ def test_gate_file_notices_a_tagged_function_that_is_gone_instead_of_counting_ze
 
 # CC-1: the cast resolvers are a census group of the REAL manifest (the plan's deletion gate counts their callers).
 REPO = Path(__file__).resolve().parents[1]
-CAST_GROUP = ["scripts/main.gd:_solo_resolve_ai_casts", "scripts/main.gd:_solo_resolve_one_cast",
-              "scripts/main.gd:_solo_resolve_spell_damage"]
+RETIRED_CAST_NAMES = ["_solo_resolve_ai_casts", "_solo_resolve_one_cast", "_solo_resolve_spell_damage",
+                     "_solo_prompt_interference", "_solo_remote_interference"]
 
 
-def test_the_real_manifest_lists_the_cast_resolvers_as_group_cast():
+def test_the_cast_groups_are_empty_and_their_resolvers_are_gone():
     manifest = json.loads((REPO / "tools/table_census.json").read_text())
-    assert sorted(manifest["groups"].get("cast", [])) == CAST_GROUP
+    assert manifest["groups"].get("cast", []) == [] and manifest["groups"].get("human_cast", []) == []
+    main = (REPO / "scripts/main.gd").read_text()
+    for name in RETIRED_CAST_NAMES:   # one-core-cast D4/D5 deleted the table's spell resolution
+        assert name not in main, name
     printed = run(REPO).stdout.splitlines()
-    for ident in CAST_GROUP:   # one row per resolver: group, id, lines, prod callers, test callers
-        assert any(ln.startswith(f"cast {ident} ") and len(ln.split()) == 5 for ln in printed), ident
-    assert any(ln.startswith("cast TOTAL ") for ln in printed)
+    assert not any(ln.startswith(("cast scripts/", "human_cast scripts/")) for ln in printed)
     committed_rows = (REPO / "test/one_core/table_census.txt").read_text().splitlines()
-    assert sum(ln.startswith("cast scripts/main.gd:") for ln in committed_rows) == 3   # lines + prod callers only
-
-
-# The player's cast and the table's interference prompts are group human_cast of the REAL manifest; the foe machine's
-# online answer (the spell branch of _rpc_request_roll) is a listed, counted caller of the prompt, not a member.
-HUMAN_CAST_GROUP = ["scripts/main.gd:_run_human_cast", "scripts/main.gd:_solo_prompt_interference",
-                    "scripts/main.gd:_solo_remote_interference"]
-
-
-def test_the_real_manifest_lists_the_human_cast_and_the_remote_interference_entry():
-    manifest = json.loads((REPO / "tools/table_census.json").read_text())
-    assert sorted(manifest["groups"].get("human_cast", [])) == HUMAN_CAST_GROUP
-    prompt = "scripts/main.gd:_solo_prompt_interference"
-    assert "scripts/main.gd:_rpc_request_roll" in manifest["allowed_callers"].get(prompt, [])
-    printed = run(REPO).stdout.splitlines()
-    for ident in HUMAN_CAST_GROUP:
-        assert any(ln.startswith(f"human_cast {ident} ") and len(ln.split()) == 5 for ln in printed), ident
-    row = next(ln.split() for ln in printed if ln.startswith(f"human_cast {prompt} "))
-    assert int(row[3]) >= 5   # the human cast, the AI cast's two prompts (local, own slot online), the remote ask, the foe machine's answer
-    committed_rows = (REPO / "test/one_core/table_census.txt").read_text().splitlines()
-    assert sum(ln.startswith("human_cast scripts/main.gd:") for ln in committed_rows) == 3
+    assert not any(ln.startswith(("cast scripts/", "human_cast scripts/")) for ln in committed_rows)
 
 
 OWNERS = {"groups": ["grp"], "retire": {"door": "step-1/H-1", "rest": "H-2"},
@@ -570,11 +551,11 @@ def test_check_is_red_on_a_call_site_whose_function_has_no_owner_row_and_green_o
 def test_the_real_manifest_owner_rows_equal_the_d50_counts():
     rows = [ln.split() for ln in run(REPO).stdout.splitlines() if ln.startswith("owner ")]
     by = {(r[1], r[2]): int(r[3]) for r in rows}
-    assert by[("hit_save_shared", "TOTAL")] == 15 and by[("dangerous_morale", "TOTAL")] == 9   # (the melee DROP took the table melee's 19 + 2) 14 + the idle Shaken branch's end morale (gaps3), less the deleted AI and player volleys' 10 + 1 each; less the skirmish drop (step 28a); less _run_ai_melee's _solo_apply_vs_marks (one-core-melee M1); less the deleted beat runners' 6 + 2 (one-core-beats DROP); less _solo_secret_trap_hits' 2 sites (one-core-effects 1.2)
+    assert by[("hit_save_shared", "TOTAL")] == 10 and by[("dangerous_morale", "TOTAL")] == 8   # (the melee DROP took the table melee's 19 + 2) 14 + the idle Shaken branch's end morale (gaps3), less the deleted AI and player volleys' 10 + 1 each; less the skirmish drop (step 28a); less _run_ai_melee's _solo_apply_vs_marks (one-core-melee M1); less the deleted beat runners' 6 + 2 (one-core-beats DROP); less _solo_secret_trap_hits' 2 sites (one-core-effects 1.2); less the spells owner's 5 + 1 (one-core-cast D4 deleted _solo_resolve_spell_damage)
     sites = lambda *owners: sum(n for (_, o), n in by.items() if o in owners)
     assert (sites("ai_volley"), sites("human_volley"), sites("melee")) == (0, 0, 0)
     assert sites("deathstrike", "self_destruct") == 4
-    assert sum(int(r[3]) for r in rows if r[1] not in ("beats", "activation_start", "move_executor", "move_tree", "move_research") and r[2] != "TOTAL" and not r[4].startswith("P4.D-")) == 20   # no door step of its own (the skirmish drop went in step 28a; the beats DROP took 8; one-core-effects 1.2 took 2)
+    assert sum(int(r[3]) for r in rows if r[1] not in ("beats", "activation_start", "move_executor", "move_tree", "move_research") and r[2] != "TOTAL" and not r[4].startswith("P4.D-")) == 14   # no door step of its own (the skirmish drop went in step 28a; the beats DROP took 8; one-core-effects 1.2 took 2; one-core-cast D4 took the spells owner's 5 + 1)   # no door step of its own (the skirmish drop went in step 28a; the beats DROP took 8; one-core-effects 1.2 took 2)
 
 
 def test_by_group_moves_one_groups_sites_to_another_owner_and_leaves_the_other_groups_alone(tmp_path):
@@ -665,3 +646,303 @@ def test_the_real_manifest_counts_the_move_family_with_its_own_owners():
     assert run(REPO, "--check").returncode == 0
     assert run(REPO, "--gate-tag", "gd_search").returncode == 0
 
+
+
+# --- ai_layer: AI choices are listed with a reason, leave the counter and are guarded against dice ---------------
+AI_PROD = """class_name Chooser
+extends RefCounted
+
+func pick_spot(spots: Array) -> int:
+	return spots.size() - 1   # randi() in a comment is not a die
+
+func pick_die() -> int:
+	return _rng.randi_range(1, 6)
+
+func resolve() -> int:
+	return pick_spot([])
+"""
+AI_RULES = "extends Node\n\nfunc _solo_hits() -> int:\n\treturn Chooser.pick_spot([])\n\nfunc _ai_turn() -> int:\n\treturn Chooser.pick_spot([])\n"
+PICK = "scripts/solo/chooser.gd:pick_spot"
+AI_MANIFEST = {"groups": {"grp": ["scripts/solo/chooser.gd:resolve"], "rules": []}, "ai_layer": {}}
+
+
+def ai_repo(root, manifest, rules=""):
+    for rel, text in (("scripts/solo/chooser.gd", AI_PROD), ("scripts/main.gd", rules or "extends Node\n")):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    for sub in ("tools", "test/one_core"):
+        (root / sub).mkdir(parents=True, exist_ok=True)
+    (root / "tools/table_census.json").write_text(json.dumps(manifest))
+    return root
+
+
+def ai_manifest(layer, grp=("scripts/solo/chooser.gd:resolve",), rules=()):
+    return {"groups": {"grp": list(grp), "rules": list(rules)}, "ai_layer": layer}
+
+
+def test_an_empty_ai_layer_prints_its_block_and_leaves_the_counter_alone(tmp_path):
+    root = ai_repo(tmp_path, {"groups": AI_MANIFEST["groups"]})
+    before = run(root).stdout
+    assert "AI LAYER" not in before                       # no section in the manifest: the report is as it was
+    (root / "tools/table_census.json").write_text(json.dumps(AI_MANIFEST))
+    after = run(root).stdout
+    assert after == before.replace("TABLE LINES LEFT: 2\n", "AI LAYER LINES: 0\nTABLE LINES LEFT: 2\n")
+    assert committed(root).read_text().endswith("AI LAYER LINES: 0\nTABLE LINES LEFT: 2\n") and run(root, "--check").returncode == 0
+
+
+def test_an_ai_layer_id_leaves_its_group_and_the_counter_and_is_listed_with_lines_and_reason(tmp_path):
+    both = ("scripts/solo/chooser.gd:resolve", PICK)
+    root = ai_repo(tmp_path, ai_manifest({}, grp=both))
+    assert "grp TOTAL 5 1 0\nrules TOTAL 0 0 0\nAI LAYER LINES: 0\nTABLE LINES LEFT: 5\n" in run(root).stdout
+    committed(root)
+    (root / "tools/table_census.json").write_text(json.dumps(ai_manifest({PICK: "picks  a spot; no dice"})))
+    assert run(root, "--check").returncode == 1           # a move the committed report does not show is stale
+    assert run(root, "--write").returncode == 0 and run(root, "--check").returncode == 0
+    out = run(root).stdout
+    assert f"grp TOTAL 2 0 0\nrules TOTAL 0 0 0\nAI LAYER LINES: 3\nai_layer {PICK} 3 picks a spot; no dice\nTABLE LINES LEFT: 2\n" in out
+    assert (root / "test/one_core/table_census.txt").read_text().endswith(
+        f"AI LAYER LINES: 3\nai_layer {PICK} 3 picks a spot; no dice\nTABLE LINES LEFT: 2\n")
+    (root / "tools/table_census.json").write_text(json.dumps(ai_manifest({PICK: "another reason"})))
+    res = run(root, "--check")                            # the committed reason is part of the report
+    assert res.returncode == 1 and "counter is stale" in res.stdout
+    (root / "tools/table_census.json").write_text(json.dumps(ai_manifest({})))
+    res = run(root, "--check")                            # an id cannot drop out of both lists while it exists
+    assert res.returncode == 1 and f"{PICK} is missing from tools/table_census.json" in res.stdout
+
+
+def test_check_is_red_on_an_ai_layer_id_that_is_also_counted(tmp_path):
+    both = ("scripts/solo/chooser.gd:resolve", PICK)
+    root = ai_repo(tmp_path, ai_manifest({PICK: "picks a spot"}, grp=both))
+    for mode in ("--check", "--write"):
+        res = run(root, mode)
+        assert res.returncode == 1 and f"ai_layer {PICK} is also counted in group grp as {PICK}" in res.stdout
+    assert not (root / "test/one_core/table_census.txt").exists()
+    # a function of a counted whole file is still counted with the file: listing it would subtract nothing
+    (root / "tools/table_census.json").write_text(json.dumps(ai_manifest({PICK: "picks a spot"}, grp=["scripts/solo/chooser.gd"])))
+    res = run(root, "--check")
+    assert res.returncode == 1 and f"ai_layer {PICK} is also counted in group grp as scripts/solo/chooser.gd:" in res.stdout
+    # a whole file and one of its functions, both in ai_layer, would list the same lines twice
+    twice = ai_manifest({PICK: "picks a spot", "scripts/solo/chooser.gd": "the chooser"}, grp=[])
+    (root / "tools/table_census.json").write_text(json.dumps(twice))
+    res = run(root, "--check")
+    assert res.returncode == 1 and f"ai_layer {PICK} overlaps the ai_layer id scripts/solo/chooser.gd:" in res.stdout
+    (root / "tools/table_census.json").write_text(json.dumps(ai_manifest({PICK: "picks a spot"})))
+    assert run(root, "--write").returncode == 0 and run(root, "--check").returncode == 0
+
+
+def test_check_is_red_on_an_ai_layer_id_without_a_reason(tmp_path):
+    for reason in ("", "   ", None, 7):
+        root = ai_repo(tmp_path, ai_manifest({PICK: reason}))
+        res = run(root, "--check")
+        assert res.returncode == 1 and f"ai_layer {PICK} has no reason" in res.stdout, repr(reason)
+    assert run(root, "--write").returncode == 1
+
+
+def test_check_is_red_on_a_dice_token_inside_an_ai_layer_id(tmp_path):
+    die = "scripts/solo/chooser.gd:pick_die"
+    root = ai_repo(tmp_path, ai_manifest({die: "claims to be a choice"}))
+    res = run(root, "--check")
+    assert res.returncode == 1 and f"ai_layer {die} holds a dice or random token (_rng, randi_range)" in res.stdout
+    whole = ai_manifest({"scripts/solo/chooser.gd": "the whole chooser"}, grp=[])
+    (root / "tools/table_census.json").write_text(json.dumps(whole))
+    res = run(root, "--check")                            # a whole file is searched whole
+    assert res.returncode == 1 and "ai_layer scripts/solo/chooser.gd holds a dice or random token" in res.stdout
+    (root / "tools/table_census.json").write_text(json.dumps(ai_manifest({PICK: "picks a spot"})))
+    assert run(root, "--write").returncode == 0           # the commented randi() in pick_spot is not a die
+
+
+def test_every_dice_entry_point_is_a_dice_token():
+    spec = importlib.util.spec_from_file_location("table_census", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    for code in ("_draw_traced(1, 3, \"d3\")", "main._solo_tray_roll(n)", "_owner_roll(u)", "_owner_roll_fallback(u)",
+                 "_solo_human_free_roll(u)", "core.core_roll(3)", "quick_roll()", "DeploymentRollOff.roll_off(a)",
+                 "randi() % 6", "randf()", "randi_range(1, 6)", "randf_range(0, 1)", "rng.randfn()", "randomize()",
+                 "_rng.seed = 4", "tray_rng.state", "RandomNumberGenerator.new()", "pool.shuffle()", "pool.pick_random()",
+                 "_solo_parry_roll(2, unit)", "_solo_roll_ignore_group(t, 3, 5, name)", "dice_roller_control.roll()",
+                 "dice_roller_control.reroll(indices)"):
+        assert mod.DICE.search(code), code
+    for code in ("plan_with_rollout(state)", "SoloController.unit_in_reserve(u)", "scroll_to(3)", "var operand := 1",
+                 "enrolled.size()", "_roller_label(u)", "wrong.append(x)", "var rng := int(d.get(\"range\", 0))",
+                 "if rng > 0:", "payroll(3)"):
+        assert not mod.DICE.search(code), code
+
+
+def test_check_is_red_on_an_ai_layer_id_that_is_not_in_the_source(tmp_path):
+    for ghost in ("scripts/solo/chooser.gd:vanished", "scripts/solo/gone.gd"):
+        root = ai_repo(tmp_path, ai_manifest({ghost: "was a choice"}))
+        for mode in ("--check", "--write"):
+            res = run(root, mode)
+            assert res.returncode == 1 and f"ai_layer {ghost} is not in the source" in res.stdout
+
+
+def test_check_is_red_on_an_ai_layer_function_called_from_counted_rule_code(tmp_path):
+    rule = "scripts/main.gd:_solo_hits"
+    root = ai_repo(tmp_path, ai_manifest({PICK: "picks a spot"}, rules=[rule]), AI_RULES)
+    res = run(root, "--check")
+    assert res.returncode == 1 and f"ai_layer {PICK} is called from rule code {rule} (group rules)" in res.stdout
+    assert "_ai_turn" not in res.stdout                   # an uncounted caller (the AI's own turn) is no offender
+    assert "chooser.gd:resolve (" not in res.stdout       # nor is the AI's own counted decision code outside main.gd
+    whole = ai_manifest({"scripts/solo/chooser.gd": "the whole chooser"}, grp=[], rules=[rule])
+    (root / "tools/table_census.json").write_text(json.dumps(whole))
+    res = run(root, "--check")                            # a whole file: its class name inside the rule function
+    assert res.returncode == 1 and f"ai_layer scripts/solo/chooser.gd is used by rule code {rule} (group rules)" in res.stdout
+    # once the rule function is no longer counted (deleted from the table), the same entry is green
+    (root / "tools/table_census.json").write_text(json.dumps(ai_manifest({PICK: "picks a spot"})))
+    assert run(root, "--write").returncode == 0 and run(root, "--check").returncode == 0
+
+
+def test_the_real_tree_body_cannot_be_declared_ai_layer(tmp_path):
+    """The planted fault on the real sources: the decision-tree body rolls a die, so moving it to ai_layer is red."""
+    act = "scripts/solo/solo_controller.gd:_act"
+    manifest = json.loads((REPO / "tools/table_census.json").read_text())
+    manifest["groups"]["move_tree"].remove(act)
+    manifest["ai_layer"][act] = "claims to be a choice"
+    (tmp_path / "m.json").write_text(json.dumps(manifest))
+    res = run(REPO, "--manifest", str(tmp_path / "m.json"), "--txt", str(tmp_path / "t.txt"), "--check")
+    assert res.returncode == 1 and f"ai_layer {act} holds a dice or random token (_draw_traced)" in res.stdout
+
+
+# --- the dice guard follows calls (by name, transitively) ---------------------------------------------------------
+CHAIN_PROD = """class_name Chain
+extends RefCounted
+
+func pick_near(spots: Array) -> int:
+	return _score(spots)
+
+func pick_far(spots: Array) -> int:
+	return Helper.rank(spots)
+
+func loop_a(n: int) -> int:
+	return loop_b(n)
+
+func loop_b(n: int) -> int:
+	return loop_a(n - 1) if n > 0 else pure(n)
+
+func pure(n: int) -> int:
+	return n + 1
+
+func spin_a(n: int) -> int:
+	return spin_b(n)
+
+func spin_b(n: int) -> int:
+	return spin_a(n - 1) if n > 0 else _score([])
+
+func in_range(d: Dictionary) -> bool:
+	var rng := int(d.get("range", 0))
+	return rng > 0 and pure(rng) > 1
+
+func _score(spots: Array) -> int:
+	return randi_range(0, spots.size())
+"""
+CHAIN_HELPER = """class_name Helper
+extends RefCounted
+
+static func rank(spots: Array) -> int:
+	return _tie_break(spots)
+
+static func _tie_break(spots: Array) -> int:
+	var tray := RandomNumberGenerator.new()
+	return tray.randi_range(0, spots.size())
+"""
+
+
+def chain_repo(root, *names):
+    for rel, text in (("scripts/solo/chain.gd", CHAIN_PROD), ("scripts/solo/helper.gd", CHAIN_HELPER), ("scripts/main.gd", "extends Node\n")):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    for sub in ("tools", "test/one_core"):
+        (root / sub).mkdir(parents=True, exist_ok=True)
+    layer = {"scripts/solo/chain.gd:" + n: "claims to be a choice" for n in names}
+    (root / "tools/table_census.json").write_text(json.dumps({"groups": {"grp": []}, "ai_layer": layer}))
+    return root
+
+
+def test_check_is_red_when_a_helper_of_an_ai_layer_id_rolls(tmp_path):
+    res = run(chain_repo(tmp_path, "pick_near"), "--check")
+    assert res.returncode == 1 and ("ai_layer scripts/solo/chain.gd:pick_near reaches a dice or random token by calls: "
+                                    "scripts/solo/chain.gd:pick_near -> scripts/solo/chain.gd:_score -> randi_range") in res.stdout
+    assert run(tmp_path, "--write").returncode == 1
+
+
+def test_check_is_red_when_the_die_is_two_calls_down_in_another_file(tmp_path):
+    res = run(chain_repo(tmp_path, "pick_far"), "--check")
+    assert res.returncode == 1 and ("scripts/solo/chain.gd:pick_far -> scripts/solo/helper.gd:rank -> "
+                                    "scripts/solo/helper.gd:_tie_break -> RandomNumberGenerator, randi_range") in res.stdout
+
+
+def test_a_call_cycle_ends_green_without_a_die_and_red_with_one_behind_it(tmp_path):
+    root = chain_repo(tmp_path, "loop_a", "loop_b", "pure")
+    res = subprocess.run([sys.executable, str(SCRIPT), "--root", str(root), "--write"], capture_output=True, text=True, timeout=60)
+    assert res.returncode == 0 and "reaches a dice" not in res.stdout
+    assert run(root, "--check").returncode == 0
+    assert "AI LAYER LINES: 9\n" in (root / "test/one_core/table_census.txt").read_text()
+    res = subprocess.run([sys.executable, str(SCRIPT), "--root", str(chain_repo(tmp_path, "spin_a")), "--check"],
+                         capture_output=True, text=True, timeout=60)
+    assert res.returncode == 1 and ("scripts/solo/chain.gd:spin_a -> scripts/solo/chain.gd:spin_b -> "
+                                    "scripts/solo/chain.gd:_score -> randi_range") in res.stdout
+
+
+def test_a_local_named_rng_that_holds_a_range_is_not_a_die(tmp_path):
+    root = chain_repo(tmp_path, "in_range")
+    res = run(root, "--write")
+    assert res.returncode == 0, res.stdout
+    assert run(root, "--check").returncode == 0
+    with (root / "scripts/solo/chain.gd").open("a") as f:   # a real generator under the same name stays a die
+        f.write("\nfunc with_generator(rng: RandomNumberGenerator, pool: Array) -> void:\n\tHelper.mix(pool, rng)\n")
+    chain_repo_layer = {"scripts/solo/chain.gd:with_generator": "claims to be a choice"}
+    (root / "tools/table_census.json").write_text(json.dumps({"groups": {"grp": []}, "ai_layer": chain_repo_layer}))
+    res = run(root, "--check")
+    assert res.returncode == 1 and "holds a dice or random token (RandomNumberGenerator, rng)" in res.stdout
+
+
+# --- round 3: autoload singletons, capitalised receiver variables, property get/set bodies -------------------------
+def plant_repo(root, chooser, extra):
+    """`chooser`: the text of scripts/solo/pick.gd (its `pick` is the ai_layer id); `extra`: {rel: text}."""
+    for rel, text in {"scripts/solo/pick.gd": chooser, "scripts/main.gd": "extends Node\n", **extra}.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    for sub in ("tools", "test/one_core"):
+        (root / sub).mkdir(parents=True, exist_ok=True)
+    layer = {"scripts/solo/pick.gd:pick": "claims to be a choice"}
+    (root / "tools/table_census.json").write_text(json.dumps({"groups": {"grp": []}, "ai_layer": layer}))
+    return root
+
+
+ROLLS = "extends Node\n\nfunc draw_it() -> int:\n\treturn randi_range(1, 6)\n"
+QUIET = "extends Node\n\nfunc draw_it() -> int:\n\treturn 4\n"
+
+
+def test_check_is_red_when_an_autoload_singleton_without_class_name_rolls(tmp_path):
+    root = plant_repo(tmp_path, "extends RefCounted\n\nfunc pick() -> int:\n\treturn Global.draw_it()\n",
+                      {"scripts/globals.gd": ROLLS, "scripts/other.gd": QUIET,
+                       "project.godot": "[application]\nname=\"x\"\n\n[autoload]\n\nGlobal=\"*res://scripts/globals.gd\"\n\n[debug]\n"})
+    res = run(root, "--check")
+    assert res.returncode == 1 and ("scripts/solo/pick.gd:pick -> scripts/globals.gd:draw_it -> randi_range") in res.stdout
+    (root / "scripts/globals.gd").write_text(QUIET)       # the same call on a singleton that rolls nothing is green
+    assert run(root, "--write").returncode == 0
+
+
+def test_check_is_red_when_a_capitalised_receiver_variable_rolls(tmp_path):
+    chooser = "extends RefCounted\n\nfunc pick() -> int:\n\tvar Helper := HelperA.new()\n\treturn Helper.draw_it()\n"
+    root = plant_repo(tmp_path, chooser, {"scripts/helper_a.gd": "class_name HelperA\n" + ROLLS})
+    res = run(root, "--check")
+    assert res.returncode == 1 and ("scripts/solo/pick.gd:pick -> scripts/helper_a.gd:draw_it -> randi_range") in res.stdout
+    # an engine class stays unfollowed: a capitalised name that is no script, no autoload and not declared in the file
+    engine = "extends RefCounted\n\nfunc pick() -> int:\n\treturn FileAccess.draw_it()\n"
+    assert run(plant_repo(tmp_path, engine, {}), "--write").returncode == 0
+
+
+def test_check_is_red_when_a_property_getter_rolls(tmp_path):
+    chooser = ("extends RefCounted\n\nvar value: int:\n\tget:\n\t\treturn randi_range(1, 6)\n\n"
+               "func pick() -> int:\n\treturn value + 1\n")
+    res = run(plant_repo(tmp_path, chooser, {}), "--check")
+    assert res.returncode == 1 and "scripts/solo/pick.gd:pick -> scripts/solo/pick.gd:value -> randi_range" in res.stdout
+    # the getter of another script, read through a value
+    other = "extends RefCounted\n\nfunc pick(box) -> int:\n\treturn box.face_up + 1\n"
+    box = "extends RefCounted\n\nvar face_up: int:\n\tget: return _draw()\n\nfunc _draw() -> int:\n\treturn randi() % 6\n"
+    res = run(plant_repo(tmp_path, other, {"scripts/box.gd": box}), "--check")
+    assert res.returncode == 1 and ("scripts/solo/pick.gd:pick -> scripts/box.gd:face_up -> scripts/box.gd:_draw -> randi") in res.stdout
+    plain = "extends RefCounted\n\nvar value: int = 3\n\nfunc pick() -> int:\n\treturn value + 1\n"
+    (tmp_path / "scripts/box.gd").unlink()
+    assert run(plant_repo(tmp_path, plain, {}), "--write").returncode == 0
