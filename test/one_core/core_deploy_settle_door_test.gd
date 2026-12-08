@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 ## one-core-deploy 2.2: the deployment finish is decided by the rules core (NmlCore.deploy_settle). A player's units
 ## are fixed obstacles (the finish never moves them); an AI unit lands on the core's answer; a unit the core repair
-## does not model yet (regiment, skirmish chain, zone shape) is held, counted, and keeps the table path. A host with a
+## does not model yet (a unit under a zone shape) is held, counted, and keeps the table path; a regiment is a fixed tray. A host with a
 ## joined hero is settled by the core as ONE unit (GF 3.6.0 core rules p.2 Hero: "may deploy as part of one multi-model
 ## unit"; p.1: "Unit members must stay within 1\" of at least one other member, and within 9\" of all other members").
 
@@ -47,6 +47,10 @@ func _xz(u: GameUnit) -> Array:
 		var p: Vector3 = (m as ModelInstance).node.global_position
 		out.append(Vector2(p.x, p.z))
 	return out
+
+
+func _row2(x: float) -> Array:
+	return [Vector2(x, -0.45), Vector2(x + 0.033, -0.45), Vector2(x + 0.066, -0.45)]
 
 
 func _row(x: float, z: float) -> Array:
@@ -133,6 +137,20 @@ func test_a_skirmish_unit_is_settled_by_the_core_at_its_6_in_chain() -> void:
 	assert_bool(solo.unit_coherent_now(ai)).override_failure_message("the core repairs it to 6 in: %s" % [_xz(ai)]).is_true()
 	var res: Dictionary = ClassDB.instantiate("NmlCore").call("deploy_settle", "not json", null)
 	assert_bool(res.is_empty()).override_failure_message("a malformed query fails closed").is_true()
+
+
+## PORT-REGIMENT: a regiment (a rank-and-file tray) is one rigid block the finish never reforms - not held, a fixed
+## obstacle: the AI unit lying on it is pushed off, the tray stays where it stands.
+func test_a_regiment_is_a_fixed_tray_and_not_held() -> void:
+	var reg := _unit(2, "Regiment", _row(0.0, -0.45))
+	var other := _unit(2, "Other", _row(0.04, -0.45))
+	var solo := _solo([reg, other])
+	solo.army_manager.regiments[reg.unit_id] = true
+	var reg_before := _xz(reg)
+	solo.deploy_finish()
+	assert_int(solo.deploy_settle_held).override_failure_message("a regiment is no longer held").is_equal(0)
+	assert_array(_xz(reg)).override_failure_message("the tray never moves").is_equal(reg_before)
+	assert_array(_xz(other)).override_failure_message("the other AI unit is pushed off the tray").is_not_equal(_row2(0.04))
 
 
 ## The "zone shape" hold never fires live: no production caller of deploy_begin / deploy_army passes zone shapes (the
