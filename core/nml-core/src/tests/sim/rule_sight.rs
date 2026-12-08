@@ -148,3 +148,23 @@ fn own_unit_models_never_block_a_rule_pick_other_units_do() {
     st.attached_to = Rc::new(vec![None, None, None, None]);
     assert!(!rule_sight(&st, Some(&open), 0, 2, s119), "another friendly unit on the line blocks it");
 }
+
+/// Gate sim.rs `tray_breath_attack` (3.5.x Breath Attack, AoF Regiments): "On a 2+ one enemy unit within 6\" in line of
+/// sight takes 1 hit with Blast(3) and AP(1)". The breather at x 4.5", its target at x 10" - the wood (x 6..9") between.
+#[test]
+fn a_breath_attack_needs_sight_on_the_board_from_119() {
+    let (wood, open) = (board(true), board(false));
+    let (mut st0, statics) = breath_line();
+    st0.profiles = Rc::new(Profiles { list: vec![st0.profiles.list[0].clone(); 4], index: HashMap::new() });
+    st0.positions[0] = vec![[4.5 * IN2M, 0.0, 0.0]];
+    st0.positions[2] = vec![[10.0 * IN2M, 0.0, 0.0], [10.02 * IN2M, 0.0, 0.0], [10.04 * IN2M, 0.0, 0.0]];
+    let breathes = |b: &crate::terrain::Terrain, epoch: u32| {
+        let mut next = st0.clone();
+        let mut tray = Tray::supplied(vec![vec![6], vec![1, 1, 1]]);
+        tray_breath_attack(&statics, &mut next, 0, seams(epoch), &mut tray, &mut ShootResult::default(), board_of(Cover::Board(b)));
+        tray.all_lines().iter().any(|l| l.text.starts_with("Breath Attack: a breathes on b"))
+    };
+    assert!(!breathes(&wood, EPOCH_119_RULE_SIGHT), "behind the wood: no target, no breath");
+    assert!(breathes(&open, EPOCH_119_RULE_SIGHT), "in the open: the breath lands");
+    assert!(breathes(&wood, EPOCH_117_DEFENDER_STEP), "below 119 the gate stays open");
+}

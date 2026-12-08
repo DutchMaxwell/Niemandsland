@@ -117,4 +117,5 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
   vs-target Marks, the Precision Spotter pick, Re-Position Artillery's shoot-target check) ask the core's per-model sight
   on the live board (`sim::rule_sight` -> `sight::unit_sees`), the door's `los` rows without a board. Rules epoch 119
   (`EPOCH_119_RULE_SIGHT`; 118 is reserved). Before, they read only the `los_pairs` matrix, which no door capture sends,
-  so they were open in the game. The Breath Attack gate is left as it is: its rulebook text is a separate call.
+  so they were open in the game. The 3.5.x Breath Attack (AoF Regiments) is gated the same way: its book text names line
+  of sight.

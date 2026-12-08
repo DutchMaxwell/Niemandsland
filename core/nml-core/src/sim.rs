@@ -1452,9 +1452,10 @@ fn stamp_blast_models(def: &mut Ctx, state: &State, ti: usize, seams: Seams) {
 }
 
 /// BLOCK B3 — the breath-weapon primitive on the tray path's pre-attack slot,
-/// right after Mend: `_solo_apply_breath_attack` main.gd:5262-5330. Official
-/// text: "Once per activation, before attacking, pick one enemy unit within
-/// 6\" and roll one die; on a 2+ it takes 3 hits with Blast(3) and AP(1)."
+/// right after Mend: `_solo_apply_breath_attack` main.gd:5262-5330. Book text
+/// (3.5.x, every Breath Attack carrier; the rule has no 3.6 entry, AoF Regiments still plays it): "Once per
+/// activation, before attacking, roll one die. On a 2+ one enemy unit within 6\" in line of sight takes 1 hit with
+/// Blast(3) and AP(1)." The one hit's Blast(3) is the up-to-3 hits below.
 /// One breath PER AI UNIT ACTIVATION however many bearers carry it (main.gd's
 /// own doc comment, :5263-5264) — the bearer check only asks whether ANY
 /// bearer is active, exactly like `tray_mend`'s.
@@ -1483,6 +1484,7 @@ pub(crate) fn tray_breath_attack(
     seams: Seams,
     tray: &mut Tray,
     shot: &mut ShootResult,
+    board: Option<&Terrain>,
 ) {
     if next.alive[si] <= 0 {
         return;
@@ -1511,7 +1513,7 @@ pub(crate) fn tray_breath_attack(
             &next.positions[si], &next.radii[si], &next.positions[ti], &next.radii[ti],
             DEFAULT_BASE_RADIUS_M,
         );
-        if gap > BREATH_RANGE_IN || !los_clear(next, si, ti) {
+        if gap > BREATH_RANGE_IN || !rule_sight(next, board, si, ti, seams) {
             continue;
         }
         let ut = &statics[next.roster.profile[ti]];
@@ -13101,7 +13103,7 @@ fn resolve_with(
     // pre-attack slot order — every action kind, tray path only. See
     // `tray_breath_attack`; no bearer, no target, no draw.
     if let (true, Some((tray, shot))) = (beats, dice.as_mut()) {
-        tray_breath_attack(statics, &mut next, si, seams, tray, shot);
+        tray_breath_attack(statics, &mut next, si, seams, tray, shot, board_of(cover));
     }
 
     // --- Utility Buff / Re-Position Artillery (main.gd:1062, right after
