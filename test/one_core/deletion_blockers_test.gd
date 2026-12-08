@@ -810,6 +810,17 @@ func test_no_table_code_searches_a_created_units_spot() -> void:
 	assert_str(_span(_source(CONTROLLER), "static func reinforcement_spots(")).override_failure_message("the table's lattice search is still there").is_empty()
 
 
+## The deployment dead drop: the table's own placement order (with its shuffle) and its edge-strip test have no caller
+## since the rules core draws the order (`NmlCore.deploy_order`) and finds the arrival spot (`NmlCore.arrive_one`).
+## RED: bring any of the three back.
+func test_the_uncalled_deployment_helpers_are_gone() -> void:
+	var dep := _source("res://scripts/solo/ai_deployment.gd")
+	assert_str(_span(dep, "static func placement_order(")).override_failure_message("the table's placement order is back").is_empty()
+	assert_str(_span(dep, "static func _shuffle(")).override_failure_message("the table's deployment shuffle is back").is_empty()
+	assert_str(_span(_source(CONTROLLER), "static func reinforcement_spot_in_strip(")) \
+		.override_failure_message("the table's edge-strip test is back").is_empty()
+
+
 ## one-core-deploy 2.3: the mission reserve rules are the core's. The arrival die, the reserves a side loses with
 ## nothing on the table, the one recycled copy and a phase's unit count are asked of NmlCore; the table only throws the
 ## tray dice and lands the outcome. RED: put a `>= arrive_on`, an `on_table > 0` or a `match share` back into the table.

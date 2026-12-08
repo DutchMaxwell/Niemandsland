@@ -81,10 +81,7 @@ deploy_arrival scripts/solo/solo_controller.gd:unit_all_models_ambush_redeploy 1
 deploy_arrival scripts/solo/solo_controller.gd:unit_has_ambush 22 5
 deploy_arrival scripts/solo/solo_controller.gd:unit_in_reserve 9 84
 deploy_arrival TOTAL 1348 237
-deploy_dead scripts/solo/ai_deployment.gd:_shuffle 8 2
-deploy_dead scripts/solo/ai_deployment.gd:placement_order 24 0
-deploy_dead scripts/solo/solo_controller.gd:reinforcement_spot_in_strip 14 0
-deploy_dead TOTAL 46 2
+deploy_dead TOTAL 0 0
 deploy_placement scripts/solo/ai_deployment.gd:DEPLOY_WALL_CLEARANCE_M 7 1
 deploy_placement scripts/solo/ai_deployment.gd:FORWARD_EDGE_W 8 1
 deploy_placement scripts/solo/ai_deployment.gd:TERRAIN_SAMPLE_STEP_M 6 2
@@ -148,8 +145,8 @@ deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_edge_m 6 4
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_enemy_ring_m 8 3
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_offered 6 2
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_refusal 24 2
-deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_shape 21 1
-deploy_reinforcement TOTAL 387 40
+deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_shape 20 1
+deploy_reinforcement TOTAL 386 40
 deploy_sequence scripts/deployment_roll_off.gd:_host_roll 7 2
 deploy_sequence scripts/deployment_roll_off.gd:_init 9 13
 deploy_sequence scripts/deployment_roll_off.gd:_rng 3 2
@@ -449,4 +446,4 @@ adapter deployment scripts/solo/solo_controller.gd:point_in_deploy_zone 5 return
 adapter deployment scripts/solo/solo_controller.gd:reinforcement_zone_text 7 builds a log or prompt text from values other functions decided
 adapter deployment scripts/terrain_overlay.gd:set_style_zones 7 draws zones or tray bands
 adapter deployment scripts/terrain_overlay.gd:style_zones 4 draws zones or tray bands
-TABLE LINES LEFT: 7808
+TABLE LINES LEFT: 7761
