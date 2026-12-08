@@ -78,7 +78,7 @@ use super::*;
         tray_breath_attack(
             &statics, &mut st, 0,
             Seams { hero_attach: true, ..Seams::default() },
-            &mut tray, &mut shot,
+            &mut tray, &mut shot, None,
         );
         assert!(shot.rolls.is_empty(), "no living bearer, no breath die: {:?}", shot.rolls);
     }
@@ -94,7 +94,7 @@ use super::*;
         st.alive[2] = 0;
         let mut shot = ShootResult::default();
         let mut tray = Tray::seeded(5);
-        tray_breath_attack(&statics, &mut st, 0, Seams::default(), &mut tray, &mut shot);
+        tray_breath_attack(&statics, &mut st, 0, Seams::default(), &mut tray, &mut shot, None);
         assert!(
             shot.rolls.iter().any(|r| r.kind == "attack"),
             "the trigger die is drawn at the attached enemy: {:?}", shot.rolls

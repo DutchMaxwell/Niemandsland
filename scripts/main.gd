@@ -20211,11 +20211,13 @@ func _update_game_phase_ui() -> void:
 			_game_phase_status_label.visible = false
 
 
-## The online "Roll off" button: offered on a hand-placed online table in deployment until the roll-off is done,
-## then it names the winner. The guided solo deployment rolls off on its own strip instead.
+## The "Roll off" button of a hand-placed table (online and hot-seat; book p.6: the players roll off, the winner deploys
+## first): offered in deployment until the roll-off is done, then it names the winner. Off the network this table is
+## the host and rolls itself. The guided solo deployment rolls off on its own strip instead.
 func _update_roll_off_button(playing: bool) -> void:
 	var in_mp: bool = network_manager != null and network_manager.is_multiplayer_active()
-	_roll_off_button.visible = in_mp and not playing
+	var hotseat: bool = not in_mp and solo_ai_slots.is_empty() and not _tutorial_mode
+	_roll_off_button.visible = (in_mp or hotseat) and not playing
 	var res: Dictionary = _roll_off.result if _roll_off != null else {}
 	_roll_off_button.disabled = not res.is_empty()
 	_roll_off_button.text = "Roll off" if res.is_empty() else "Roll-off: P%d won" % int(res["winner"])
