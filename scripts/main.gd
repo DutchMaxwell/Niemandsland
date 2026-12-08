@@ -13467,7 +13467,7 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 	if melee and not core_melee:
 		CoreActivation.hold_human_charge(self, attacker, target)   # OD-B1: no table melee, the activation stays open
 		return
-	if melee:
+	if melee and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_117_DEFENDER_STEP:   # from 117 the core's own step (M4a)
 		# Hit & Run (cut C): "being in melee" covers the DEFENDER too — the AI's charged unit may take
 		# its once-per-round 3" step after the melee resolves (the human's own bearers move manually —
 		# on a two-human table the defender is one, #1719).
