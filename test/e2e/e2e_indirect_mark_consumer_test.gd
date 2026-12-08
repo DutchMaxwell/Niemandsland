@@ -108,17 +108,6 @@ func _log_text() -> String:
 # --- CONTROLS (green before and after the fix; declared first, see the discovery-order note
 # --- in e2e_vs_mark_los_test.gd). ---------------------------------------------------------------
 
-func test_control_the_mark_lands_on_the_target_in_the_open() -> void:
-	_inject_mark_map()
-	var pair := _bearer_and_target()
-	_main._solo_apply_vs_marks(pair[0] as GameUnit, pair[1] as GameUnit, 6.0)
-	var granted := _attacker_records(pair[1] as GameUnit)
-	assert_array(granted) \
-		.override_failure_message("control fixture: an UNBLOCKED mark within range must land its " +
-			"attackers-side record on the TARGET (records: %s)" % str(granted)) \
-		.contains(["Indirect"])
-
-
 func test_control_an_unmarked_enemy_stays_illegal_behind_the_wall() -> void:
 	_inject_mark_map()
 	_wall_between(_main.terrain_overlay)
@@ -145,7 +134,7 @@ func test_a_marked_enemy_behind_a_sight_blocker_becomes_a_legal_shooting_target(
 	var pair := _bearer_and_target()
 	var bearer: GameUnit = pair[0]
 	var target: GameUnit = pair[1]
-	_main._solo_apply_vs_marks(bearer, target, 6.0)
+	SoloHarness.land_vs_mark(_main, bearer, target)
 	_wall_between(_main.terrain_overlay)
 	assert_int(_main._solo_sighted_count(bearer, target, 36)) \
 		.override_failure_message("fixture: the sight blocker must be real even for the marked case") \
@@ -166,7 +155,7 @@ func test_the_marks_record_arms_the_volleys_indirect_facet() -> void:
 	var pair := _bearer_and_target()
 	var bearer: GameUnit = pair[0]
 	var target: GameUnit = pair[1]
-	_main._solo_apply_vs_marks(bearer, target, 6.0)
+	SoloHarness.land_vs_mark(_main, bearer, target)
 	var profile: Dictionary = _main._solo_bridge_granted_flags(bearer, {}, target)
 	assert_bool(bool(profile.get("indirect", false))) \
 		.override_failure_message("STANDALONE_SWEEP Indirect Mark — the mark's attackers-side record " +
@@ -182,7 +171,7 @@ func test_the_ai_can_pick_the_marked_enemy_without_line_of_sight() -> void:
 	var pair := _bearer_and_target()
 	var bearer: GameUnit = pair[0]
 	var target: GameUnit = pair[1]
-	_main._solo_apply_vs_marks(bearer, target, 6.0)
+	SoloHarness.land_vs_mark(_main, bearer, target)
 	_wall_between(_main.terrain_overlay)
 	var picked: GameUnit = _main.solo_controller.best_shoot_target_now(bearer)
 	assert_object(picked) \

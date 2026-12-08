@@ -220,12 +220,10 @@ deploy_sequence scripts/solo/solo_controller.gd:unit_has_scout 13 11
 deploy_sequence scripts/solo/solo_controller.gd:unit_has_vanguard 10 1
 deploy_sequence scripts/solo/solo_controller.gd:vanguard_notes 4 1
 deploy_sequence TOTAL 1312 165
-hit_save_shared scripts/main.gd:_solo_apply_vs_marks 56 0
-hit_save_shared scripts/main.gd:_solo_hits 141 0
 hit_save_shared scripts/main.gd:_solo_land_wounds 18 3
 hit_save_shared scripts/main.gd:_solo_resolve_saves 122 2
 hit_save_shared scripts/main.gd:_solo_save_batch 237 4
-hit_save_shared TOTAL 574 9
+hit_save_shared TOTAL 377 9
 human_cast TOTAL 0 0
 human_shoot TOTAL 0 0
 marker_setup scripts/main.gd:_solo_defender_places_markers 31 1
@@ -449,4 +447,4 @@ adapter deployment scripts/solo/solo_controller.gd:point_in_deploy_zone 5 return
 adapter deployment scripts/solo/solo_controller.gd:reinforcement_zone_text 7 builds a log or prompt text from values other functions decided
 adapter deployment scripts/terrain_overlay.gd:set_style_zones 7 draws zones or tray bands
 adapter deployment scripts/terrain_overlay.gd:style_zones 4 draws zones or tray bands
-TABLE LINES LEFT: 7982
+TABLE LINES LEFT: 7785

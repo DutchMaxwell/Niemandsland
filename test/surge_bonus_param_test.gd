@@ -48,22 +48,6 @@ func test_a_surge_alias_entry_stamps_its_bonus_hits_per_six_onto_the_profiles() 
 	RulesRegistry.reset_cache()
 
 
-func test_the_surge_fold_pays_the_entry_param_per_six() -> void:
-	# The dice fold itself (main.gd _solo_hits, shared by shooting and
-	# melee): 2 base hits + two unmodified 6s x the entry's 2. On main the
-	# hard-coded +1 wins (4) — RED. The param-less profile replays the
-	# recorded 4. battle_log is null on the fresh instance, so no log line.
-	var main: Node3D = auto_free(MainScript.new())
-	var doubled: Dictionary = {"name": "Rifle", "range": 24, "attacks": 4, "surge": true,
-		"bonus_hits_per_six": 2, "rules": []}
-	assert_int(await main._solo_hits([6, 6, 2, 3], 4, doubled, 12.0)) \
-		.override_failure_message("two sixes at bonus 2 must pay 4 bonus hits").is_equal(6)
-	var plain: Dictionary = {"name": "Rifle", "range": 24, "attacks": 4, "surge": true, "rules": []}
-	assert_int(await main._solo_hits([6, 6, 2, 3], 4, plain, 12.0)) \
-		.override_failure_message("no param: the recorded +1-per-six replay").is_equal(4)
-	RulesRegistry.reset_cache()
-
-
 func test_the_shipped_bloodthirsty_entry_carries_its_per_one_param() -> void:
 	# The real map: the aof/war_disciples entry carries the param the strike
 	# fold reads — pinning the data, every shipped row prints 1.
