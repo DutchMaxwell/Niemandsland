@@ -528,6 +528,13 @@ fn r9_post_melee_winner_consolidation_and_loser_pullback() {
 /// A 1-model Tough(3) Charger 6" from a 2-model Tough(3) Defender carrying Hit & Run Fighter; every attack misses, so
 /// both units stand after the melee. `tune` edits the fixture before the charge.
 fn defender_step_charge(epoch: u32, intent: Input, tune: impl Fn(&mut State, &mut Vec<UnitStatic>)) -> (State, State, Vec<String>, Vec<&'static str>) {
+    let (st, end, lines, kinds, _) = defender_step_charge_landed(epoch, intent, tune);
+    (st, end, lines, kinds)
+}
+
+/// `defender_step_charge` with the landings the step API hands the table.
+#[allow(clippy::type_complexity)]
+fn defender_step_charge_landed(epoch: u32, intent: Input, tune: impl Fn(&mut State, &mut Vec<UnitStatic>)) -> (State, State, Vec<String>, Vec<&'static str>, Vec<crate::landing::Landing>) {
     let terrain = flat_board();
     let (mut st, mut statics) = melee_line(6.0, 1, 3, vec![blade(1, 1)], 2, 3, vec![blade(1, 2)]);
     statics[2].hit_and_run_fighter_active = true;
@@ -542,7 +549,7 @@ fn defender_step_charge(epoch: u32, intent: Input, tune: impl Fn(&mut State, &mu
     for _ in 0..48 {
         match step_activation(&statics, &st, "a", &terrain, seams, &t, true) {
             ActStep::NeedRoll { faces: n, kind, .. } => t.push(Faces(faces(kind, n))),
-            ActStep::Done { state, lines, .. } => return (st, state, lines.into_iter().map(|l| l.text).collect(), kinds.into_inner()),
+            ActStep::Done { state, lines, landings, .. } => return (st, state, lines.into_iter().map(|l| l.text).collect(), kinds.into_inner(), landings),
             other => panic!("the charge must resolve Done, got {other:?}"),
         }
     }
@@ -603,6 +610,40 @@ fn m4a_the_charged_units_step_rolls_its_retreating_strike_once() {
     };
     let (_, _, lines, kinds) = defender_step_charge(CURRENT_RULES_EPOCH, charge_intent("b"), struck);
     assert!(!kinds.contains(&"ravage") && lines.iter().any(|l| l == STEP_LINE), "once per round: the step, no second strike: {lines:?}");
+}
+
+/// The table lands wounds ONLY from the step's landings: a Retreating Strike's wounds must come out as a landing on the
+/// struck unit - here the charged unit's strike after its step. Asserted on the landings themselves, so it bites
+/// whatever `NML_LANDING_INVARIANT` says.
+#[test]
+fn m4a_the_charged_units_retreating_strike_is_handed_out_as_a_landing() {
+    let spec = || vec![crate::unit::RetreatingStrikeSpec { name: "Retreating Strike".into(), rating: 2, trigger: "post_melee_move".into() }];
+    // The charged unit strikes: 4 dice, 4 wounds, the one Tough(3) Charger model falls.
+    let defender = |_: &mut State, s: &mut Vec<UnitStatic>| s[2].retreating_strikes = spec();
+    let (st, end, lines, kinds, landings) = defender_step_charge_landed(CURRENT_RULES_EPOCH, charge_intent("b"), defender);
+    assert_eq!(kinds.iter().filter(|k| **k == "ravage").count(), 1, "fixture: one strike roll: {lines:?}");
+    assert_eq!((st.alive[0], end.alive[0]), (1, 0), "fixture: the strike fells the Charger");
+    assert!(landings.iter().any(|l| l.unit == 0 && l.models.iter().any(|m| m.dead)), "the fallen Charger model is a landing: {landings:?}");
+    assert_eq!(crate::landing::landing_gaps(&st, &end, &landings), Vec::<String>::new(), "the landings give the core's end state");
+}
+
+/// The same for the acting unit's own strike after its Hit & Run step: the Charger carries Hit & Run and the strike,
+/// the charged unit carries nothing.
+#[test]
+fn m4a_the_chargers_own_retreating_strike_is_handed_out_as_a_landing() {
+    let spec = || vec![crate::unit::RetreatingStrikeSpec { name: "Retreating Strike".into(), rating: 2, trigger: "post_melee_move".into() }];
+    let charger = |_: &mut State, s: &mut Vec<UnitStatic>| {
+        s[2].hit_and_run_fighter_active = false;
+        s[0].hit_and_run_active = true;
+        s[0].retreating_strikes = spec();
+    };
+    let steps = Intent { kind: CHARGE, shoot: None, split: None, charge: Some("b".into()), no_step: false, no_defender_step: false, teleport: None };
+    let (st, end, lines, kinds, landings) = defender_step_charge_landed(CURRENT_RULES_EPOCH, steps, charger);
+    assert_eq!(kinds.iter().filter(|k| **k == "ravage").count(), 1, "fixture: one strike roll: {lines:?}");
+    let left = |s: &State| s.wounds[2].iter().sum::<i64>();
+    assert!(left(&end) < left(&st), "fixture: the strike wounds the charged unit: {lines:?}");
+    assert!(landings.iter().any(|l| l.unit == 2 && !l.models.is_empty()), "the struck unit's wounds are a landing: {landings:?}");
+    assert_eq!(crate::landing::landing_gaps(&st, &end, &landings), Vec::<String>::new(), "the landings give the core's end state");
 }
 
 /// R3 + R4 and the hold: a mixed unit stays put with its line; a wiped unit and one that used the rule this round get

@@ -269,25 +269,35 @@ func test_the_table_beat_runners_are_gone() -> void:
 
 
 ## one-core-melee DROP: the table's melee is deleted (the core resolves every charge at every seat; a player's charge the core
-## did not take is held, OD-B1). Kept on purpose: `_solo_retreating_strike` and the charged AI defender's Hit & Run step in
-## `_run_human_attack` (task 4.1: the core has no defender step yet).
-## RED: any of the deleted functions back in main.gd, the table fallback back in the attack door, or the kept step gone.
+## did not take is held, OD-B1). Task 4.1: the table's defender step is gone too - `_solo_retreating_strike` and the charged
+## AI defender's Hit & Run step in `_run_human_attack` (the core takes the step from rules epoch 117).
+## RED: any of the deleted functions back in main.gd, or the table fallback back in the attack door.
 func test_the_table_melee_is_gone() -> void:
 	var src := _source(MAIN)
 	for name in ["_run_human_melee", "_solo_melee_strike_phase", "_solo_charge_impact", "_solo_parry_strike",
-			"_solo_consolidate_melee", "_solo_log_melee_result"]:
+			"_solo_consolidate_melee", "_solo_log_melee_result", "_solo_retreating_strike"]:
 		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
 		assert_bool(src.contains("%s(" % name)).override_failure_message("main.gd still calls %s" % name).is_false()
 	assert_bool(src.contains("CoreActivation.hold_human_charge(self, attacker, target)")).override_failure_message(
 		"the attack door no longer holds a charge the core did not take").is_true()
-	assert_bool(src.contains("\nfunc _solo_retreating_strike(")).override_failure_message(
-		"_solo_retreating_strike went without its step (task 4.1)").is_true()
+	assert_bool(_span(src, "func _run_human_attack(").contains("hit_and_run_move(")).override_failure_message(
+		"the table's defender step is back in the attack door").is_false()
+
+
+## DROP-0a, hit side: `_solo_hits` and `_solo_apply_vs_marks` are deleted - no production code called them after the volley
+## and melee DROPs (the core rolls the hits and lands the marks of every volley and charge).
+## RED: either function, or a call to one, back in main.gd.
+func test_the_table_hit_roll_and_mark_seam_are_gone() -> void:
+	var code: Array = Array(_source(MAIN).split("\n")).filter(func(l: String) -> bool: return not l.strip_edges().begins_with("#"))
+	for name in ["_solo_hits", "_solo_apply_vs_marks"]:
+		var hits: Array = code.filter(func(l: String) -> bool: return l.contains("%s(" % name))
+		assert_array(hits).override_failure_message("main.gd still has or calls %s: %s" % [name, hits]).is_empty()
 
 
 ## Helpers DROP 1 (wound landing): the table's Deadly and Takedown landing and its Hazardous self-wounds are deleted - no
 ## production code called them after the volley and melee DROPs (the core lands Deadly, Takedown and Hazardous of every
-## volley and charge). Kept: `_solo_hits` / `_solo_resolve_saves` / `_solo_land_wounds`, which Surprise Attack, the trap,
-## Deathstrike, Self-Destruct and the Hit & Run step still reach.
+## volley and charge). Kept: `_solo_resolve_saves` / `_solo_land_wounds`, which Surprise Attack, Deathstrike and
+## Self-Destruct still reach.
 ## RED: any of these functions, or a call to one, back in main.gd.
 const RETIRED_LANDING_HELPERS := [
 	"_solo_land_deadly_wounds", "_solo_takedown_pick", "_solo_log_takedown_context", "_solo_land_takedown_wounds",
@@ -299,7 +309,7 @@ func test_the_table_wound_landing_helpers_are_gone() -> void:
 	for name in RETIRED_LANDING_HELPERS:
 		var hits: Array = code.filter(func(l: String) -> bool: return l.contains("%s(" % name))
 		assert_array(hits).override_failure_message("main.gd still has or calls %s: %s" % [name, hits]).is_empty()
-	for kept in ["_solo_hits", "_solo_resolve_saves", "_solo_land_wounds"]:
+	for kept in ["_solo_resolve_saves", "_solo_land_wounds"]:
 		assert_bool(_source(MAIN).contains("\nfunc %s(" % kept)).override_failure_message("%s went with the helpers" % kept).is_true()
 
 
