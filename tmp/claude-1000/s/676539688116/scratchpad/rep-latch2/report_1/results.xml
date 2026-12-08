@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites id="2026-12-09" name="report_1" tests="3" failures="0" skipped="0" flaky="0" time="0.000">
+	<testsuite id="0" name="e2e_mp_ai_door_latch_wire_test" package="test/e2e" timestamp="2026-12-08T23:03:23" hostname="localhost" tests="3" failures="0" errors="0" skipped="0" flaky="0" time="11.313">
+		<testcase name="test_takedown_bonus_latch_rides_the_wire_and_holds_on_the_other_table" classname="e2e_mp_ai_door_latch_wire_test" time="6.131">
+		</testcase>
+		<testcase name="test_a_landing_preview_sends_no_latch_frame" classname="e2e_mp_ai_door_latch_wire_test" time="2.576">
+		</testcase>
+		<testcase name="test_the_receiver_takes_the_latch_keys_and_still_refuses_other_keys" classname="e2e_mp_ai_door_latch_wire_test" time="2.580">
+		</testcase>
+	</testsuite>
+</testsuites>

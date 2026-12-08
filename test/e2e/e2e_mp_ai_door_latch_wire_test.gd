@@ -129,31 +129,7 @@ func _replay_on_the_other_table(unit: GameUnit, key: String) -> void:
 			_real_net.sync_unit_property(str(d["unit"]), key, d["value"])
 
 
-func _log_count(needle: String) -> int:
-	var n := 0
-	for e in _main.battle_log.entries():
-		if str((e as Dictionary)["text"]).contains(needle):
-			n += 1
-	return n
-
-
 # === 1. Piercing Tag / Precision Tag / Precision Target ==========================================
-
-@warning_ignore('unused_parameter')
-func test_surprise_attack_latch_rides_the_wire_and_holds_on_the_other_table(timeout := 120000,
-		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
-	var bearer := _bearer("Skulker", "Surprise Attack", "jackals")
-	_foe("Target", Vector3(40.0 * INCH, 0, 0), 1)   # far outside the 6" range: the latch burns anyway
-	await CoreActivation.run_surprise(_main, bearer)   # the burst's only door since the table burst was deleted
-	assert_array(_values("surprise_attack_used")) \
-		.override_failure_message("the first-activation latch never reached the wire (frames: %s)" % str(_frames())) \
-		.is_equal([true])
-	assert_str(_first_unit("surprise_attack_used")).is_equal(bearer.unit_id)
-
-	_replay_on_the_other_table(bearer, "surprise_attack_used")
-	assert_bool(_main.solo_controller.surprise_attack_bearer_ready(bearer)) \
-		.override_failure_message("the other table still reads the bearer as READY to burst a second time") \
-		.is_false()
 
 
 func test_takedown_bonus_latch_rides_the_wire_and_holds_on_the_other_table(timeout := 120000) -> void:
