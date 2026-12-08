@@ -207,7 +207,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
         ActStep::Cancelled { lines } => json!({"step": "cancelled", "lines": lines_of(&lines)}),
         ActStep::Done { state: s, lines, landings, revived: ids, .. } => {
             let mut answer = json!({"step": "done", "lines": lines_of(&lines), "landings": landings_of(state, &landings), "delta": delta_array(state, &s),
-                "illegal": legal::illegal_json(&s, &legal::landing_illegal(state, &s, terrain))});
+                "illegal": legal::illegal_json(&s, &legal::landing_illegal(state, &s, terrain, seams.rules_epoch))});
             // The Godot seam's start answer: what it restored, and no delta row.
             if t.get(1) == Some(&Input::Start) {
                 let (revived, healed) = restored_of(state, &s, &ids);
@@ -226,7 +226,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
 pub(crate) fn rest(core: &Core, py: Python<'_>, state: &PyState, unit_ids: &[String]) -> PyResult<Py<PyAny>> {
     let units = unit_ids.iter().map(|k| state.inner.roster.index.get(k).copied()
         .ok_or_else(|| Unsupported::new_err(format!("unknown unit {k}")))).collect::<PyResult<Vec<usize>>>()?;
-    let found = legal::rest_illegal(&state.inner, &core.terrain, &units);
+    let found = legal::rest_illegal(&state.inner, &core.terrain, &units, core.knobs.rules_epoch);
     to_py(py, &json!({"ok": found.is_empty(), "illegal": legal::illegal_json(&state.inner, &found)}))
 }
 

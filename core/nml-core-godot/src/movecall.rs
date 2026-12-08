@@ -62,7 +62,7 @@ pub fn unit_move_of(state: &State, t: &Terrain, ask: &Ask) -> VarDictionary {
     let mut units: Vec<usize> = land.movers.iter().map(|m| m.unit).collect();
     units.sort_unstable();
     units.dedup();
-    let before = legal::rest_illegal(state, t, &units);
+    let before = legal::rest_illegal(state, t, &units, ask.rules_epoch);
     let host_of = |u: usize| state.attached_to.get(u).copied().flatten().unwrap_or(u);
     let same_pre = |b: &legal::Illegal, i: &legal::Illegal| {
         b.kind == i.kind && match i.kind {
@@ -77,7 +77,7 @@ pub fn unit_move_of(state: &State, t: &Terrain, ask: &Ask) -> VarDictionary {
     let fought = |v: usize| land.movers.iter().any(|m| (0..state.positions[v].len()).any(|j| geom::pair_gap_m(
         geom::to_f32(state.positions[m.unit][m.model]), state.radii[m.unit][m.model], state.base_shape(m.unit),
         geom::to_f32(state.positions[v][j]), state.radii[v][j], state.base_shape(v)) / IN2M <= CONTACT_IN));
-    let (kept, illegal): (Vec<_>, Vec<_>) = legal::move_illegal(state, t, &land).into_iter().partition(|i| before.iter()
+    let (kept, illegal): (Vec<_>, Vec<_>) = legal::move_illegal(state, t, &land, ask.rules_epoch).into_iter().partition(|i| before.iter()
         .any(|b| same_pre(b, i))
         || (ask.kind == CHARGE && i.kind == "coherency")
         || (ask.kind == SEPARATION && i.kind == "enemy_within_1in" && i.other.is_some_and(|(v, _)| fought(v))));

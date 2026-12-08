@@ -35,19 +35,19 @@ use crate::mv::legal::{beyond_allowance, rest_illegal, Illegal};
     #[test]
     fn a_legal_board_reads_empty() {
         let st = placed(&[(0, 1.0, &OWN), (0, 1.0, &[[30.0, 20.0]]), (1, 1.0, &FOE)]);
-        assert_eq!(rest_illegal(&st, &small_board(), &[0, 1, 2]), vec![]);
+        assert_eq!(rest_illegal(&st, &small_board(), &[0, 1, 2], crate::acts::CURRENT_RULES_EPOCH), vec![]);
         assert_eq!(beyond_allowance(&st, 0, &st.positions[0].clone(), 0.0), vec![]);
     }
 
     #[test]
     fn an_overlap_with_another_unit_or_inside_the_own_unit_is_reported_once() {
         let st = placed(&[(0, 1.0, &OWN), (0, 1.0, &[[-1.5, 0.0]]), (1, 1.0, &FOE)]);
-        let found = rest_illegal(&st, &small_board(), &[0, 1]);
+        let found = rest_illegal(&st, &small_board(), &[0, 1], crate::acts::CURRENT_RULES_EPOCH);
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!((found[0].kind, found[0].other), ("overlap", Some((1, 0))));
         assert!((found[0].by_in - 0.5).abs() < 1e-4, "{found:?}");
         let own = placed(&[(0, 1.0, &[[0.0, 0.0], [0.0, 1.5]]), (1, 1.0, &FOE)]);
-        assert_eq!(kinds(&rest_illegal(&own, &small_board(), &[0])), vec!["overlap"]);
+        assert_eq!(kinds(&rest_illegal(&own, &small_board(), &[0], crate::acts::CURRENT_RULES_EPOCH)), vec!["overlap"]);
     }
 
     #[test]
@@ -59,8 +59,8 @@ use crate::mv::legal::{beyond_allowance, rest_illegal, Illegal};
             ..Default::default()
         });
         let on = placed(&[(0, 1.0, &[[-3.0, 0.0], [-3.0, 2.2]]), (1, 1.0, &FOE)]);
-        assert_eq!(kinds(&rest_illegal(&on, &t, &[0])), vec!["forbidden_rest"]);
-        assert_eq!(rest_illegal(&placed(&[(0, 1.0, &OWN), (1, 1.0, &FOE)]), &t, &[0]), vec![], "beside the block");
+        assert_eq!(kinds(&rest_illegal(&on, &t, &[0], crate::acts::CURRENT_RULES_EPOCH)), vec!["forbidden_rest"]);
+        assert_eq!(rest_illegal(&placed(&[(0, 1.0, &OWN), (1, 1.0, &FOE)]), &t, &[0], crate::acts::CURRENT_RULES_EPOCH), vec![], "beside the block");
         // A 1 ft board, 4 x 4 tier cells of 3": cell 5 spans x, z in [-3", 0") and is an intact house.
         let mut p: crate::terrain::PlainTerrain = serde_json::from_value(serde_json::json!({"cells": [], "sandbox": [],
             "cell_params": {"table_size_feet": [1.0, 1.0], "grid_rotation_degrees": 0.0, "grid_size_inches": 3.0,
@@ -68,14 +68,14 @@ use crate::mv::legal::{beyond_allowance, rest_illegal, Illegal};
         p.tiers = Some(crate::terrain::TierGrid { nx: 4, nz: 4, cell_in: 3.0, level_in: vec![0.0; 16], ladders: vec![], stairs: vec![] });
         p.solid_cells = vec![5];
         let house = crate::terrain::Terrain::build(&p);
-        assert_eq!(kinds(&rest_illegal(&placed(&[(0, 0.5, &[[-1.5, -1.5]])]), &house, &[0])), vec!["forbidden_rest"]);
-        assert_eq!(rest_illegal(&placed(&[(0, 0.5, &[[4.5, 4.5]])]), &house, &[0]), vec![], "a free cell");
+        assert_eq!(kinds(&rest_illegal(&placed(&[(0, 0.5, &[[-1.5, -1.5]])]), &house, &[0], crate::acts::CURRENT_RULES_EPOCH)), vec!["forbidden_rest"]);
+        assert_eq!(rest_illegal(&placed(&[(0, 0.5, &[[4.5, 4.5]])]), &house, &[0], crate::acts::CURRENT_RULES_EPOCH), vec![], "a free cell");
     }
 
     #[test]
     fn a_base_past_the_table_edge_is_off_board() {
         let st = placed(&[(0, 1.0, &[[35.5, 0.0], [35.5, 2.2]]), (1, 1.0, &FOE)]);
-        let found = rest_illegal(&st, &small_board(), &[0]);
+        let found = rest_illegal(&st, &small_board(), &[0], crate::acts::CURRENT_RULES_EPOCH);
         assert_eq!(kinds(&found), vec!["off_board"]);
         assert!((found[0].by_in - 0.5).abs() < 1e-4, "{found:?}");
     }
@@ -83,16 +83,16 @@ use crate::mv::legal::{beyond_allowance, rest_illegal, Illegal};
     #[test]
     fn a_model_beyond_the_one_inch_chain_breaks_coherency() {
         let st = placed(&[(0, 1.0, &[[0.0, 0.0], [0.0, 2.2], [0.0, 6.0]]), (1, 1.0, &[[12.0, 0.0]])]);
-        let found = rest_illegal(&st, &small_board(), &[0]);
+        let found = rest_illegal(&st, &small_board(), &[0], crate::acts::CURRENT_RULES_EPOCH);
         assert_eq!(found, vec![Illegal { unit: 0, model: 2, kind: "coherency", other: None, by_in: 0.0 }]);
     }
 
     #[test]
     fn an_enemy_within_one_inch_is_reported_unless_the_units_are_in_base_contact() {
         let near = placed(&[(0, 1.0, &OWN), (1, 1.0, &[[2.5, 0.0]])]);
-        assert_eq!(kinds(&rest_illegal(&near, &small_board(), &[0])), vec!["enemy_within_1in"]);
+        assert_eq!(kinds(&rest_illegal(&near, &small_board(), &[0], crate::acts::CURRENT_RULES_EPOCH)), vec!["enemy_within_1in"]);
         let fighting = placed(&[(0, 1.0, &OWN), (1, 1.0, &[[2.0, 0.0]])]);
-        assert_eq!(rest_illegal(&fighting, &small_board(), &[0]), vec![], "base contact = melee");
+        assert_eq!(rest_illegal(&fighting, &small_board(), &[0], crate::acts::CURRENT_RULES_EPOCH), vec![], "base contact = melee");
     }
 
     #[test]
@@ -118,14 +118,14 @@ use crate::mv::legal::{beyond_allowance, rest_illegal, Illegal};
         let corsairs = [[10.500001, -6.500000], [12.500000, -4.500000], [12.516530, -6.498777], [12.500000, -7.500001],
             [13.898001, -8.544861], [11.137508, -4.862494], [11.534771, -6.571534], [12.500000, -5.500001]];
         let artillery = [[31.499999, -0.485201]];
-        let found = rest_illegal(&placed(&[(0, r, &core), (0, r, &corsairs), (1, 1.181102, &artillery)]), &small_board(), &[0]);
+        let found = rest_illegal(&placed(&[(0, r, &core), (0, r, &corsairs), (1, 1.181102, &artillery)]), &small_board(), &[0], crate::acts::CURRENT_RULES_EPOCH);
         assert_eq!(kinds(&found), vec!["overlap"], "{found:?}");
         let mut inside: Vec<usize> = found.iter().filter(|i| i.other.is_some_and(|o| o.0 == 1)).map(|i| i.model).collect();
         inside.dedup();
         assert_eq!(inside, vec![0, 2, 3, 4, 5], "{found:?}");
         let deepest = found.iter().map(|i| i.by_in).fold(0.0, f64::max);
         assert!((deepest - 0.749).abs() < 0.002, "deepest {deepest}");
-        assert_eq!(rest_illegal(&placed(&[(0, r, &table), (0, r, &corsairs), (1, 1.181102, &artillery)]), &small_board(), &[0]), vec![]);
+        assert_eq!(rest_illegal(&placed(&[(0, r, &table), (0, r, &corsairs), (1, 1.181102, &artillery)]), &small_board(), &[0], crate::acts::CURRENT_RULES_EPOCH), vec![]);
     }
 
     /// SEPARATE-1IN (ds/meleepos.md sweep row B, seed 3, Heavy Gunners -> Reapers, 32 mm bases): after the 1" back-step
@@ -138,9 +138,9 @@ use crate::mv::legal::{beyond_allowance, rest_illegal, Illegal};
         let table = [[4.951879, 0.667729], [5.232725, -0.560408], [5.297877, -1.860167], [5.349883, -3.119135]];
         let core = [[4.821950, 0.923135], [5.012427, -0.322224], [5.349667, -3.113927], [5.423549, -1.627735]];
         for side in [table, core] {
-            assert_eq!(kinds(&rest_illegal(&placed(&[(0, r, &side), (1, r, &foe)]), &small_board(), &[0])), vec!["enemy_within_1in"]);
+            assert_eq!(kinds(&rest_illegal(&placed(&[(0, r, &side), (1, r, &foe)]), &small_board(), &[0], crate::acts::CURRENT_RULES_EPOCH)), vec!["enemy_within_1in"]);
             let back: Vec<[f64; 2]> = side.iter().map(|p| [p[0] - 0.5, p[1]]).collect();
-            assert_eq!(rest_illegal(&placed(&[(0, r, &back), (1, r, &foe)]), &small_board(), &[0]), vec![]);
+            assert_eq!(rest_illegal(&placed(&[(0, r, &back), (1, r, &foe)]), &small_board(), &[0], crate::acts::CURRENT_RULES_EPOCH), vec![]);
         }
     }
 
@@ -152,10 +152,39 @@ use crate::mv::legal::{beyond_allowance, rest_illegal, Illegal};
         let mut after = before.clone();
         after.positions[1].remove(1);
         after.alive[1] = 2;
-        assert_eq!(kinds(&rest_illegal(&after, &small_board(), &[1])), vec!["coherency"], "the fixture: the loss broke the chain");
-        assert_eq!(crate::mv::legal::landing_illegal(&before, &after, &small_board()), vec![], "a casualty alone moves nobody");
+        assert_eq!(kinds(&rest_illegal(&after, &small_board(), &[1], crate::acts::CURRENT_RULES_EPOCH)), vec!["coherency"], "the fixture: the loss broke the chain");
+        assert_eq!(crate::mv::legal::landing_illegal(&before, &after, &small_board(), crate::acts::CURRENT_RULES_EPOCH), vec![], "a casualty alone moves nobody");
         after.positions[0][0] = [5.0 * IN2M, 0.0, -1.1 * IN2M];
-        let found = crate::mv::legal::landing_illegal(&before, &after, &small_board());
+        let found = crate::mv::legal::landing_illegal(&before, &after, &small_board(), crate::acts::CURRENT_RULES_EPOCH);
         assert!(!found.is_empty() && found.iter().all(|i| i.unit == 0), "{found:?}");
         assert!(found.iter().any(|i| i.kind == "overlap" && i.other == Some((2, 0))), "{found:?}");
+    }
+
+    // ------------------- EPOCH 120: the rest check judges the unit's book chain ---
+
+    /// `placed` with every unit's profile in `sys`.
+    fn placed_in(sys: &str, units: &[(i64, f64, &[[f64; 2]])]) -> State {
+        let mut st = placed(units);
+        let keys = st.roster.keys.clone();
+        st.roster = Rc::new(crate::state::Roster { index: keys.iter().cloned().zip(0..).collect(), keys, profile: vec![0, 1, 2, 3] });
+        let list = (0..4).map(|_| { let mut p = st.profiles.list[0].clone(); p.game_system = sys.into(); p }).collect();
+        st.profiles = Rc::new(crate::state::Profiles { list, index: std::collections::HashMap::new() });
+        st
+    }
+
+    /// One linked chain of five 2" bases (0.2" links), 6.8" edge to edge end to end: inside 9", past AoF: Skirmish's 6"
+    /// (AoFS Advanced Rulebook 3.6.0, Unit Coherency: "within 6\" of all other models").
+    const CHAIN_7: [[f64; 2]; 5] = [[0.0, 0.0], [0.0, 2.2], [0.0, 4.4], [0.0, 6.6], [0.0, 8.8]];
+
+    #[test]
+    fn an_aof_skirmish_unit_spread_7_in_is_out_of_coherency_from_epoch_120() {
+        use crate::acts::{EPOCH_117_DEFENDER_STEP, EPOCH_120_REST_BOOK_CHAIN};
+        let foe: &[[f64; 2]] = &[[30.0, 0.0]];
+        let aofs = placed_in("aofs", &[(0, 1.0, &CHAIN_7), (1, 1.0, foe)]);
+        assert_eq!(kinds(&rest_illegal(&aofs, &small_board(), &[0], EPOCH_120_REST_BOOK_CHAIN)), vec!["coherency"], "aofs: 6 in");
+        assert_eq!(rest_illegal(&aofs, &small_board(), &[0], EPOCH_117_DEFENDER_STEP), vec![], "below 120: judged at 9 in");
+        for sys in ["gf", "gff", "aof"] {
+            let st = placed_in(sys, &[(0, 1.0, &CHAIN_7), (1, 1.0, foe)]);
+            assert_eq!(rest_illegal(&st, &small_board(), &[0], EPOCH_120_REST_BOOK_CHAIN), vec![], "{sys}: 9 in holds a 6.8 in edge spread");
+        }
     }

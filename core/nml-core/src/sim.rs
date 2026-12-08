@@ -11995,7 +11995,7 @@ fn apply_post_melee(next: &State, t: &Terrain, winner: usize, wname: &str, (band
         moved_any |= d_in * IN2M > 0.0005;
     }
     if sep || moved_any {
-        if let Some(ill) = crate::mv::legal::rest_illegal(&cand, t, &chain).into_iter().next() { return Err(format!("{wname}: illegal post-melee position ({})", ill.kind)); }
+        if let Some(ill) = crate::mv::legal::rest_illegal(&cand, t, &chain, seams.rules_epoch).into_iter().next() { return Err(format!("{wname}: illegal post-melee position ({})", ill.kind)); }
         let close = flat.iter().any(|&(u, m)| {
             let (p, ru) = (cand.positions[u][m], cand.radii[u].get(m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M));
             (0..cand.units()).filter(|&v| cand.alive[v] > 0 && cand.player[v] != cand.player[winner]).any(|v| {

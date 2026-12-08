@@ -378,13 +378,13 @@ fn units_moved(end: &State, u: usize, n: usize) -> VarDictionary {
 /// `{"ok": false, "reason"}`: a refusal that is not the core's own (unknown handle or unit, a drop that is not understood).
 /// `check_rest`'s answer: `{"ok", "illegal": [..]}` by `legal::rest_illegal` over the named unit keys, or `not_ok` naming an
 /// unknown key.
-pub fn rest_of(state: &State, terrain: &Terrain, keys: &PackedStringArray) -> VarDictionary {
+pub fn rest_of(state: &State, terrain: &Terrain, keys: &PackedStringArray, rules_epoch: u32) -> VarDictionary {
     let mut units = Vec::new();
     for k in keys.as_slice() {
         let Some(&u) = state.roster.index.get(&k.to_string()) else { return not_ok(&format!("unknown unit {k}")) };
         units.push(u);
     }
-    let found = legal::rest_illegal(state, terrain, &units);
+    let found = legal::rest_illegal(state, terrain, &units, rules_epoch);
     let mut d = VarDictionary::new();
     d.set("ok", found.is_empty());
     d.set("illegal", &plain::variant_of(&legal::illegal_json(state, &found)));
@@ -516,7 +516,7 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
             } else {
                 out.set("delta", &delta_array(state, &s));
             }
-            out.set("illegal", &plain::variant_of(&legal::illegal_json(&s, &legal::landing_illegal(state, &s, terrain))));
+            out.set("illegal", &plain::variant_of(&legal::illegal_json(&s, &legal::landing_illegal(state, &s, terrain, seams.rules_epoch))));
             next = Some(s);
         }
     }
