@@ -385,24 +385,24 @@ func test_rule_placement_asks_under_the_rule_name(timeout := 120000) -> void:
 	assert_bool(got).is_false()
 
 
-## Not a row: Hero morale rides on the same helper — asked once per unit, the answer sticks.
+## Not a row: Hero morale rides on the same helper - the `hero_morale` choice of the morale door, offered once per
+## unit; the answer is the door's to keep.
 func test_hero_morale_is_asked_once_and_the_answer_sticks(timeout := 120000) -> void:
 	var guards := _unit(1, "Guards", [Vector3.ZERO])
 	var hero := _unit(1, "Captain", [Vector3(0.03, 0, 0)])
 	guards.unit_properties["attached_heroes"] = [hero]
 	hero.unit_properties["attached_to"] = guards
+	var id := "hero_morale:%s" % guards.unit_id
+	assert_array(CoreActivation.hero_morale_probes(_main, guards, [])).is_equal([id])
 	var out: Array = []
-	(func() -> void:
-		await _main._solo_ask_hero_morale_once(guards)
-		out.append(true)).call()
+	(func() -> void: out.append(await SoloHarness.choice_local(_main, guards, id, ["hero", "unit"]))).call()
 	var p := await _await_prompt("Hero morale")
 	assert_str(_text_of(p)).contains("Let a living Hero test morale for Guards from now on?")
 	_assert_controls(p, ["Use Hero", "Use unit"])
 	await _click(_button(p, "Use unit"))
-	await _answer(out)
-	assert_bool(guards.unit_properties.get("hero_tests_morale")).is_false()
-	await _main._solo_ask_hero_morale_once(guards)
-	assert_object(_prompt()).override_failure_message("asked once per unit").is_null()
+	assert_str(str(await _answer(out))).is_equal("unit")
+	guards.unit_properties["hero_tests_morale"] = false   # what the morale door writes for "unit"
+	assert_array(CoreActivation.hero_morale_probes(_main, guards, [])).override_failure_message("asked once per unit").is_empty()
 
 
 # === row 32: split fire =======================================================================

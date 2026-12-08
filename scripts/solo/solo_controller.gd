@@ -9233,8 +9233,8 @@ static func _axis_scale(start: float, d: float, limit: float) -> float:
 ## `zone` = the AI deployment zone in table XZ; `objectives` = XZ points; `blocked_normal` /
 ## `blocked_flying` classify terrain for ground vs Strider/Flying units. Seeded → reproducible.
 ## Returns {deployed, reserved, seed}.
-func deploy_army(zone: Rect2, objectives: Array, blocked_normal: Callable, blocked_flying: Callable, seed_value: int, zone_test: Callable = Callable(), gates: Dictionary = {}) -> Dictionary:
-	deploy_begin(zone, objectives, blocked_normal, blocked_flying, seed_value, zone_test, gates)
+func deploy_army(zone: Rect2, objectives: Array, blocked_normal: Callable, blocked_flying: Callable, seed_value: int, gates: Dictionary = {}, zone_shapes: Array = []) -> Dictionary:
+	deploy_begin(zone, objectives, blocked_normal, blocked_flying, seed_value, gates, zone_shapes)
 	return deploy_remaining()
 
 
@@ -9244,9 +9244,6 @@ func deploy_army(zone: Rect2, objectives: Array, blocked_normal: Callable, block
 ## when the human is out of units). Same rng draw order as the old all-at-once deploy_army, so a
 ## fixed seed still produces byte-identical placements.
 var _deploy_alt := {}   # {"zone", "queue", "all_units", "section_of", "occupied", "deployed", "seed", "forward_y", "blocked_normal", "blocked_flying"}
-# M2b — arbitrary deployment zones: optional probe Callable(Vector2 world metres) -> bool
-# (DeploymentCatalog.zone_test). Invalid = today's rect-only deployment, byte-identical.
-var _deploy_zone_test := Callable()
 # D6a — Attack & Defend distance gates for the AI's main placements: {"min_from_enemy_in",
 # "max_from_friend_in", "min_from_marker_in"} in inches (a missing key = no such gate). {} = today's path.
 var _deploy_gates := {}
@@ -9254,10 +9251,9 @@ var _deploy_gates := {}
 var _deploy_zone_shapes: Array = []
 
 
-func deploy_begin(zone: Rect2, objectives: Array, blocked_normal: Callable, blocked_flying: Callable, seed_value: int, zone_test: Callable = Callable(), gates: Dictionary = {}, zone_shapes: Array = []) -> int:
+func deploy_begin(zone: Rect2, objectives: Array, blocked_normal: Callable, blocked_flying: Callable, seed_value: int, gates: Dictionary = {}, zone_shapes: Array = []) -> int:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
-	_deploy_zone_test = zone_test
 	_deploy_zone_shapes = zone_shapes
 	_deploy_gates = gates
 	# Stash the context so the round-2 ambush arrival reuses the same objectives + terrain rules.
@@ -9457,12 +9453,11 @@ func deploy_prioritise_by_points() -> Array:
 	return names
 
 
-## A phase's zone for the AI's next placements: the bounding rect plus the optional shape probe.
-func deploy_set_zone(zone: Rect2, zone_test: Callable = Callable(), zone_shapes: Array = []) -> void:
+## A phase's zone for the AI's next placements: the bounding rect plus the catalog shape ([] = the rect).
+func deploy_set_zone(zone: Rect2, zone_shapes: Array = []) -> void:
 	_deploy_alt["zone"] = zone
 	_deploy_zone_shapes = zone_shapes
 	_deploy_alt["forward_y"] = zone.position.y if absf(zone.position.y) < absf(zone.end.y) else zone.end.y
-	_deploy_zone_test = zone_test
 
 
 ## A phase's own distance gates for the AI's next placements (D7d); {} = none.
@@ -9870,8 +9865,8 @@ func bases_of_slot(slot: int, except_unit: GameUnit = null, non_scout_only: bool
 func _repair_spot_in_zone(unit: GameUnit, p: Vector2, base_r: float) -> bool:
 	if _deploy_zone_of.has(unit) and not (_deploy_zone_of[unit] as Rect2).has_point(p):
 		return false
-	if _deploy_zone_of.has(unit) and _deploy_zone_test.is_valid() and not bool(_deploy_zone_test.call(p)):
-		return false   # D5: the catalog zone shape (a disc), not only its bounding rect
+	if _deploy_zone_of.has(unit) and not _deploy_zone_shapes.is_empty() and not base_in_deploy_zone(_deploy_zone_shapes, p, base_r):
+		return false   # D5: the whole base inside the catalog zone shape (a disc), not only its bounding rect
 	var margin := base_r + INCHES_TO_METERS
 	var h := _table_half_extents()
 	return absf(p.x) <= h.x - margin and absf(p.y) <= h.y - margin
@@ -10036,8 +10031,8 @@ func _deploy_cfg_in_zone(unit: GameUnit, models: Array, cfg: Array) -> bool:
 		if p.x - r < zone.position.x or p.x + r > zone.end.x \
 				or p.z - r < zone.position.y or p.z + r > zone.end.y:
 			return false
-		if _deploy_zone_test.is_valid() and not bool(_deploy_zone_test.call(Vector2(p.x, p.z))):
-			return false   # D5: the catalog zone shape, not only its bounding rect
+		if not _deploy_zone_shapes.is_empty() and not base_in_deploy_zone(_deploy_zone_shapes, Vector2(p.x, p.z), r):
+			return false   # D5: the whole base inside the catalog zone shape, not only its bounding rect
 	return true
 
 
@@ -10056,15 +10051,15 @@ func _deploy_zone_reshift(unit: GameUnit, models: Array, cfg: Array) -> Vector2:
 		shift.x = minf(shift.x, zone.end.x - (p.x + r + shift.x))
 		shift.y = maxf(shift.y, zone.position.y - (p.z - r + shift.y))
 		shift.y = minf(shift.y, zone.end.y - (p.z + r + shift.y))
-	if _deploy_zone_test.is_valid():
+	if not _deploy_zone_shapes.is_empty():
 		# D5: a non-rectangular zone — walk the whole unit toward the zone's centre in 0.25" steps
-		# until every base centre passes the shape test (convex zones; bounded).
+		# until every whole base passes the shape test (convex zones; bounded).
 		var to_centre := (zone.get_center() - Vector2(cfg[0].x, cfg[0].z) - shift).normalized() * 0.25 * INCHES_TO_METERS
 		for _step in range(80):
 			var all_in := true
 			for i in range(cfg.size()):
 				var q: Vector3 = cfg[i]
-				if not bool(_deploy_zone_test.call(Vector2(q.x + shift.x, q.z + shift.y))):
+				if not base_in_deploy_zone(_deploy_zone_shapes, Vector2(q.x + shift.x, q.z + shift.y), model_base_radius_m(models[i])):
 					all_in = false
 					break
 			if all_in:
@@ -10603,6 +10598,12 @@ var _mission_arrival := {}
 func mission_arrival_set(zones: Array, gates: Dictionary) -> void:
 	_mission_arrival = {"zones": zones, "min_from_enemy_in": float(gates.get("min_from_enemy_in", 0.0)),
 		"min_from_marker_in": float(gates.get("min_from_marker_in", 0.0))}
+
+
+## Whether a base of radius `base_r_m` at `point_m` stands fully inside `zones` (the core placer's own test).
+static func base_in_deploy_zone(zones: Array, point_m: Vector2, base_r_m: float) -> bool:
+	return bool((ClassDB.instantiate("NmlCore") as Object).call("deploy_zone_admits_base", JSON.stringify(zones), point_m,
+		base_r_m, AiActRecorder.rules_epoch))
 
 
 ## Whether `point_m` (world XZ metres) lies inside `zones` (catalog polygons/discs in inches), judged by the rules core.

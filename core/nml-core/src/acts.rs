@@ -946,6 +946,13 @@ pub const EPOCH_116_HERO_IMPACT: u32 = 116;
 ///   (`sim::defender_step`). A transcript whose intent says `no_defender_step` (the charged unit's player drags it)
 ///   gets no step and one line. Below the epoch the charged unit never steps.
 pub const EPOCH_117_DEFENDER_STEP: u32 = 117;
+/// EPOCH 119 (the rule-sight seam; 118 is reserved by the move-door trim): `CURRENT_RULES_EPOCH` is bumped to 119 and the
+/// recorder mirror (`act_recorder.gd`) stamps 119 in the same change. Records stamped 117 or below replay byte-exact.
+/// - A rule gate that names line of sight (Surprise Attack, the Utility Buff picks, Spell Drain, the vs-target Marks, the
+///   Precision Spotter pick, Re-Position Artillery's "has a shoot target", the 3.5.x Breath Attack) asks `sim::rule_sight`: with the live board
+///   the core's per-model sight at the current positions (`sight::unit_sees`), else the door's `los` rows. Below the
+///   epoch these gates read the `los_pairs` matrix alone, which no door capture sends, so they were open in the game.
+pub const EPOCH_119_RULE_SIGHT: u32 = 119;
 /// EPOCH 120 (the rest check's coherency span; 118 and 119 are taken by other lanes): `CURRENT_RULES_EPOCH` is bumped to
 /// 120 and the recorder mirror (`act_recorder.gd`) stamps 120 in the same change. Records stamped 117 or below replay
 /// byte-exact.

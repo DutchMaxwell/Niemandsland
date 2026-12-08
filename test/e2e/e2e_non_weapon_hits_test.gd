@@ -103,17 +103,6 @@ func test_trap_hits_get_no_unit_melee_ap_from_the_seized_unit(timeout := 90000) 
 	await E2EBoot.settle(get_tree())
 
 
-func test_self_destruct_hits_get_no_unit_melee_ap_from_the_detonating_unit(timeout := 90000) -> void:
-	var bomb := _unit(2, "Bombers", [Vector3.ZERO, Vector3(0.7 * INCH, 0, 0)], "gf", "alien_hives",
-		["Self-Destruct(2)", "Piercing Fighter"])
-	var enemy := _unit(1, "Enemies", [Vector3(0.5 * INCH, 0, 0.5 * INCH)], "gf", "orc_marauders", [])
-	await _main._solo_self_destruct_post_melee(bomb, enemy)
-	assert_str(_log_text()).contains("detonates after the melee")
-	assert_array(_lines("Enemies saves on ")).is_equal(["Enemies saves on 4+"])
-	assert_str(_log_text()).not_contains("Piercing Fighter: AP(")
-	await E2EBoot.settle(get_tree())
-
-
 # --------------------------------------------------------------------- (b) the Bane save re-roll (Impact)
 
 # ----------------------------------------------------------- (c) the Regeneration bypass (Impact)
@@ -130,24 +119,3 @@ func test_the_regeneration_bypass_is_read_for_a_weapon_profile_and_skipped_for_a
 
 
 # ------------------------------------------------------------ (d) the attackers-side Piercing Mark grant
-
-## CONTROL: the Mark's once-record on the defender folds AP(+1) into a real weapon profile's save.
-func test_control_the_piercing_mark_reaches_a_weapon_profile(timeout := 90000) -> void:
-	var friend := _unit(1, "Hunters", [Vector3(2.0 * INCH, 0, 0)], "gf", "orc_marauders", [])
-	var foe := _unit(2, "Anvils", [Vector3.ZERO], "gf", "orc_marauders", [])
-	_pierce_mark(foe)
-	await _main._solo_resolve_saves(friend, foe, "Blade", [], 4, 4,
-		{"name": "Blade", "ap": 0, "deadly": 0, "rules": []}, false, true)
-	assert_str(_log_text()).contains("Piercing Mark: friendly attackers get AP(+1) against Anvils (once)")
-	await E2EBoot.settle(get_tree())
-
-
-func test_self_destruct_hits_get_no_piercing_mark_grant(timeout := 90000) -> void:
-	var bomb := _unit(2, "Bombers", [Vector3.ZERO, Vector3(0.7 * INCH, 0, 0)], "gf", "alien_hives", ["Self-Destruct(2)"])
-	var enemy := _unit(1, "Enemies", [Vector3(0.5 * INCH, 0, 0.5 * INCH)], "gf", "orc_marauders", [])
-	_pierce_mark(enemy)
-	await _main._solo_self_destruct_post_melee(bomb, enemy)
-	assert_str(_log_text()).contains("detonates after the melee")
-	assert_array(_lines("Enemies saves on ")).is_equal(["Enemies saves on 4+"])
-	assert_str(_log_text()).not_contains("Piercing Mark")
-	await E2EBoot.settle(get_tree())

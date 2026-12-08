@@ -309,8 +309,35 @@ func test_the_table_wound_landing_helpers_are_gone() -> void:
 	for name in RETIRED_LANDING_HELPERS:
 		var hits: Array = code.filter(func(l: String) -> bool: return l.contains("%s(" % name))
 		assert_array(hits).override_failure_message("main.gd still has or calls %s: %s" % [name, hits]).is_empty()
-	for kept in ["_solo_resolve_saves", "_solo_land_wounds"]:
+	for kept in ["_solo_land_wounds"]:
 		assert_bool(_source(MAIN).contains("\nfunc %s(" % kept)).override_failure_message("%s went with the helpers" % kept).is_true()
+
+
+## DROP-0b: Deathstrike's and Self-Destruct's table hits and the table save step they alone still reached are deleted - the
+## two had no production caller after the melee DROP (the core resolves both inside the charge), and with them
+## `_solo_resolve_saves` lost its last two. Kept: `_solo_save_batch` and `_solo_land_wounds`, which Surprise Attack still
+## reaches.
+## RED: any of the three functions, or a call to one, back in main.gd.
+const RETIRED_SAVE_STEP := ["_solo_deathstrike_hits", "_solo_self_destruct_post_melee", "_solo_resolve_saves"]
+
+
+func test_the_table_save_step_and_its_two_dead_callers_are_gone() -> void:
+	var code: Array = Array(_source(MAIN).split("\n")).filter(func(l: String) -> bool: return not l.strip_edges().begins_with("#"))
+	for name in RETIRED_SAVE_STEP:
+		var hits: Array = code.filter(func(l: String) -> bool: return l.contains("%s(" % name))
+		assert_array(hits).override_failure_message("main.gd still has or calls %s: %s" % [name, hits]).is_empty()
+	for kept in ["_solo_save_batch", "_solo_land_wounds"]:
+		assert_bool(_source(MAIN).contains("\nfunc %s(" % kept)).override_failure_message("%s went with the save step" % kept).is_true()
+
+
+## DROP-0c: the table's own Dangerous terrain roll and its once-per-unit Hero morale question are deleted - every
+## Dangerous test runs through `CoreActivation.run_dangerous`, and the question is the `hero_morale` choice of the morale
+## door. RED: either function, or a call to one, back in main.gd.
+func test_the_table_dangerous_roll_and_hero_morale_question_are_gone() -> void:
+	var code: Array = Array(_source(MAIN).split("\n")).filter(func(l: String) -> bool: return not l.strip_edges().begins_with("#"))
+	for name in ["_run_ai_dangerous", "_solo_ask_hero_morale_once"]:
+		var hits: Array = code.filter(func(l: String) -> bool: return l.contains("%s(" % name))
+		assert_array(hits).override_failure_message("main.gd still has or calls %s: %s" % [name, hits]).is_empty()
 
 
 ## H-30 (DS-109) retired the row "the human door reads the allow file, not the live slice": `human_path` is `live_path`.
@@ -809,6 +836,17 @@ func test_the_uncalled_deployment_helpers_are_gone() -> void:
 	assert_str(_span(dep, "static func _shuffle(")).override_failure_message("the table's deployment shuffle is back").is_empty()
 	assert_str(_span(_source(CONTROLLER), "static func reinforcement_spot_in_strip(")) \
 		.override_failure_message("the table's edge-strip test is back").is_empty()
+
+
+## The deployment zone drop: the table's own zone probe (`DeploymentCatalog.in_zone` / `zone_test`) and the
+## controller's stored probe are gone; every zone question asks the rules core (`point_in_deploy_zone`,
+## `base_in_deploy_zone`). RED: bring the probe back.
+func test_the_table_zone_probe_is_gone() -> void:
+	var cat := _source("res://scripts/solo/deployment_catalog.gd")
+	assert_str(_span(cat, "static func in_zone(")).override_failure_message("the table's zone test is back").is_empty()
+	assert_str(_span(cat, "static func zone_test(")).override_failure_message("the table's zone probe is back").is_empty()
+	assert_bool(_source(CONTROLLER).contains("_deploy_zone_test")) \
+		.override_failure_message("the controller keeps a zone probe").is_false()
 
 
 ## one-core-deploy 2.3: the mission reserve rules are the core's. The arrival die, the reserves a side loses with

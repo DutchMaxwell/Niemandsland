@@ -1393,10 +1393,37 @@ impl NmlCore {
         }
     }
 
+    /// Why a list's joined Hero may not deploy as part of its host (`rules::hero_join_refusal_for`): "" when it may.
+    /// `host_models` = the host's model count, `host_heroes` = Heroes already joined to it, `host_is_hero` = the host is
+    /// a Hero itself.
+    #[func]
+    fn hero_join_refusal(
+        &self,
+        system: GString,
+        rules_epoch: i64,
+        hero_tough: i64,
+        host_models: i64,
+        host_heroes: i64,
+        host_is_hero: bool,
+    ) -> GString {
+        let epoch = u32::try_from(rules_epoch.max(0)).unwrap_or(u32::MAX);
+        nml_core::rules::hero_join_refusal_for(&system.to_string(), epoch, hero_tough, host_models, host_heroes, host_is_hero)
+            .unwrap_or("")
+            .into()
+    }
+
     /// Whether world-metre point `point_m` lies inside a JSON list of catalog zone elements (`deployment::zones_contain`).
     #[func]
     fn deploy_zone_contains(&self, zones_json: GString, point_m: Vector2) -> bool {
         arrivecall::zone_contains(&zones_json.to_string(), point_m)
+    }
+
+    /// Whether a base of radius `base_r_m` centred at world-metre `point_m` stands inside a JSON list of catalog zone
+    /// elements - the deploy placer's own test (`deployment::zone_admits_base`): from `EPOCH_105_ZONE_BASE_EDGE` the
+    /// WHOLE base ("fully within", GF / AoF 3.6 p.6), below it the centre.
+    #[func]
+    fn deploy_zone_admits_base(&self, zones_json: GString, point_m: Vector2, base_r_m: f64, rules_epoch: i64) -> bool {
+        arrivecall::zone_admits_base(&zones_json.to_string(), point_m, base_r_m, rules_epoch)
     }
 
     /// The AI's transport fill at deployment (`deployment::transport_fill_spaces`) on the caller's
