@@ -355,8 +355,9 @@ func test_every_table_edge_is_legal_including_the_enemys() -> void:
 		.override_failure_message("the enemy's own table edge was refused")
 	# An enemy standing 2" away changes nothing: he is not a blocker unless the bases would overlap.
 	var enemy_near := Vector3(2.0 * INCH, 0.0, trect.end.y - r - 0.001)
-	var spots: Array = SoloController.reinforcement_spots([r], trect, margin,
-		[{"p": enemy_near, "r": r}], far_edge_spot, INCH)
+	var edge := {"zone": trect, "zone_kind": "edge_strip", "band_m": margin, "objectives": [Vector2(far_edge_spot.x, far_edge_spot.z)],
+		"flying": false, "system": "gf"}
+	var spots: Array = _main._core_arrival_spots(edge, 1, r, [{"p": enemy_near, "r": r}])
 	assert_int(spots.size()).is_equal(1)
 	assert_float(Vector2(spots[0].x, spots[0].z).distance_to(Vector2(enemy_near.x, enemy_near.z))) \
 		.is_greater(2.0 * r - 0.0001)

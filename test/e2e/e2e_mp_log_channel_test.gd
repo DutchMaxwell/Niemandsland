@@ -368,8 +368,9 @@ func _drive_placement_ghost(u: GameUnit) -> void:
 		radii.append(_main._reinforcement_model_radius(u, i))
 	var blockers: Array = _main._reinforcement_blockers(u)
 	var prefer: Vector3 = _main._reinforcement_prefer_point(u, trect)
-	var auto_spots: Array = SoloController.reinforcement_spots(radii, trect, margin_m, blockers,
-		prefer, OPRArmyManager.INCHES_TO_METERS)
+	var edge := {"zone": trect, "zone_kind": "edge_strip", "band_m": margin_m, "objectives": [Vector2(prefer.x, prefer.z)],
+		"flying": false, "system": RulesRegistry.system_of_unit(u)}
+	var auto_spots: Array = _main._core_arrival_spots(edge, radii.size(), float(radii.max()), blockers)
 	assert_array(auto_spots) \
 		.override_failure_message("fixture check: no automatic spot, so the ghost is never opened") \
 		.is_not_empty()

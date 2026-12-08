@@ -3841,7 +3841,6 @@ static func _land_core_moves(main, gu: GameUnit, r: Dictionary, what: String) ->
 ## writer (`_apply_model_positions`, which broadcasts it); fills the controller's move facts, its rules-must-log notes and
 ## one `move` decision. Returns the core's answer plus "dangerous" (models that take the p.12 test); `ok` false = nothing
 ## landed and the caller holds the unit.
-const KIND_SEPARATION := 5   # NmlCore.unit_move: the charger's 1" back-off after a melee (movecall.rs SEPARATION)
 
 
 static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vector3, target: GameUnit, band_in: float,
