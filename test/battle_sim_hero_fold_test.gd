@@ -166,6 +166,15 @@ func test_the_header_stamps_the_dangerous_end_morale_the_table_always_rolls() ->
 		.override_failure_message("the Rust planner skips the p.10 test the table rolls").is_true()
 
 
+## The planner's root menu drops a move whose landing the core's move door would refuse, when this header's `legal_roots`
+## says so (an absent key reads OFF, core/nml-core/src/acts.rs). The constant `true`: without it the planner picks moves
+## the table can only hold ("the rules core refused the move").
+func test_the_header_stamps_legal_roots() -> void:
+	var knobs: Dictionary = AiActRecorder._header_line(_state(), Callable())["knobs"]
+	assert_bool(bool(knobs.get("legal_roots", false))) \
+		.override_failure_message("the planner would pick moves the move door refuses").is_true()
+
+
 ## route_root (#1480): the in-game Rust planner always routes its ROOT advance/rush per model around terrain, the
 ## way this table walks it; that is the core's own search now, so the header no longer stamps the key.
 func test_the_header_no_longer_stamps_route_root() -> void:

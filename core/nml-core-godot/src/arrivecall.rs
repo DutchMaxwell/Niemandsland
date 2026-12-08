@@ -99,6 +99,14 @@ pub fn arrive_one(q: &VarDictionary) -> Result<VarDictionary, String> {
     Ok(out)
 }
 
+/// Whether a base of radius `base_r_m` at world-metre `point_m` stands inside a JSON list of catalog zone elements
+/// (`deployment::zone_admits_base`, the deploy placer's own test at `rules_epoch`).
+pub fn zone_admits_base(zones_json: &str, point_m: Vector2, base_r_m: f64, rules_epoch: i64) -> bool {
+    let val: serde_json::Value = serde_json::from_str(zones_json).unwrap_or_default();
+    let epoch = u32::try_from(rules_epoch.max(0)).unwrap_or(u32::MAX);
+    nml_core::deployment::zone_admits_base(&zones_of_list(&val), (f64::from(point_m.x), f64::from(point_m.y)), base_r_m, epoch)
+}
+
 pub fn zone_contains(zones_json: &str, point_m: Vector2) -> bool {
     let val: serde_json::Value = serde_json::from_str(zones_json).unwrap_or_default();
     zones_contain(&zones_of_list(&val), (f64::from(point_m.x), f64::from(point_m.y)))

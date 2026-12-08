@@ -538,7 +538,7 @@ func _blanket_edge_strip(window: Rect2 = Rect2()) -> void:
 	while x <= trect.end.x:
 		var z: float = trect.position.y
 		while z <= trect.end.y:
-			if SoloController.reinforcement_spot_in_strip(Vector3(x, 0.0, z), 0.016, trect, margin) \
+			if ArrivalFacade.spot_in_edge_strip(Vector3(x, 0.0, z), 0.016, trect, margin) \
 					and not (window.size != Vector2.ZERO and window.has_point(Vector2(x, z))):
 				wall.append(Vector3(x, 0.0, z))
 			z += step
@@ -557,10 +557,10 @@ func test_the_no_free_spot_line_travels(timeout := 120000) -> void:
 	var u := _carrier("Clan Rats", 3)
 	_blanket_edge_strip()
 	await _main._reinforcement_arrive_one(u, 3)
-	assert_int(_logged_containing("no free spot within 9\"")) \
+	assert_int(_logged_containing("no free spot fully within 9\"")) \
 		.override_failure_message("fixture check: the strip must be fully blocked:\n%s" % _log_text()) \
 		.is_equal(1)
-	assert_int(_sent_containing("no free spot within 9\"")) \
+	assert_int(_sent_containing("no free spot fully within 9\"")) \
 		.override_failure_message("the due round passed silently on the opponent's screen (sent: %s)" % str(_sent_lines())) \
 		.is_equal(1)
 	await E2EBoot.settle(get_tree())

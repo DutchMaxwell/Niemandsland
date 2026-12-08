@@ -17,6 +17,7 @@ fn the_shipped_preset_parses_to_the_shipped_search() {
     assert!(k.dangerous_end_morale, "dangerous_end_morale");
     assert!(k.engage_fold, "engage_fold");
     assert!(k.hero_attach, "hero_attach");
+    assert!(k.legal_roots, "legal_roots");
     assert_eq!(k.playout_margin, 0.02, "playout_margin");
     assert!(k.playout_rich, "playout_rich");
     assert_eq!(k.rule_vocab_version, 9, "rule_vocab_version");

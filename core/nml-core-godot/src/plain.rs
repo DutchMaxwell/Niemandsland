@@ -1263,6 +1263,7 @@ pub fn knobs_of(d: &VarDictionary) -> Knobs {
         bands_prefolded: dflag(d, "bands_prefolded"),
         pool_wall_ms: dint(d, "pool_wall_ms", dflt.pool_wall_ms),
         deadline_us: dint(d, "deadline_us", dflt.deadline_us),
+        legal_roots: dflag(d, "legal_roots"),
         // Stage-0 amendment A3, a lab knob: absent (every shipped header) = OFF.
         deadline_after_preselect: d
             .get("deadline_after_preselect")

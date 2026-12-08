@@ -10,24 +10,6 @@ extends RefCounted
 ## callback — no scene access here (headless-testable per the solo conventions).
 
 
-## Placement order: units deploy one at a time in RANDOM order, but Scout units always deploy LAST and
-## Ambush units are excluded entirely (reserve, start of round 2). `units` = [{id, scout, ambush}].
-static func placement_order(units: Array, rng: RandomNumberGenerator) -> Array:
-	var normal: Array = []
-	var scouts: Array = []
-	for u in units:
-		var d := u as Dictionary
-		if bool(d.get("ambush", false)):
-			continue
-		if bool(d.get("scout", false)):
-			scouts.append(d.get("id"))
-		else:
-			normal.append(d.get("id"))
-	_shuffle(normal, rng)
-	_shuffle(scouts, rng)
-	return normal + scouts
-
-
 ## The free, terrain-legal spot inside `section` closest to the nearest objective (rule: "as close as
 ## possible to the nearest objective"). `occupied` = [{pos: Vector2, radius: float}] already-placed
 ## footprints; `blocked` = Callable(Vector2) -> bool for difficult/dangerous terrain (pass an invalid
@@ -153,14 +135,6 @@ static func _disc_sample_offsets(r: float) -> Array:
 
 
 # === Private ===
-
-static func _shuffle(arr: Array, rng: RandomNumberGenerator) -> void:
-	for i in range(arr.size() - 1, 0, -1):
-		var j := rng.randi_range(0, i)
-		var tmp = arr[i]
-		arr[i] = arr[j]
-		arr[j] = tmp
-
 
 static func _spot_free(p: Vector2, radius: float, occupied: Array) -> bool:
 	for o in occupied:
