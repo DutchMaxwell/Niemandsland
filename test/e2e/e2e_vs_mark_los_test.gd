@@ -1,19 +1,10 @@
 extends GdUnitTestSuite
-## NML-936 (BUG A) — "vs-target Marks fire through walls". scripts/main.gd
-## _solo_apply_vs_marks resolves "Utility Buff" rules whose params carry vs_target == true
-## (the doc comment above it quotes the book: "pick one enemy unit within 18\" IN LINE OF
-## SIGHT"), but the body only gates on `dist_in > range_in` — there is no line-of-sight check
-## at all, so a Mark lands on a target hidden behind a solid wall.
-##
-## Drives the REAL _solo_apply_vs_marks over main.tscn with a container wall between the
-## bearer and its target — the same wall shape e2e_indirect_targeting_test.gd's
-## _wall_between() already proved out for the LOS-gated shooting path. A synthetic registry
-## map (RulesRegistry._cache injection, same pattern as test/rules_registry_test.gd's
-## _inject_gf_map) keeps the fixture independent of any real faction's data.
-##
-## test_a_mark_does_not_reach_a_target_behind_a_wall pins the fix: without the line-of-sight
-## gate the mark lands anyway. test_a_mark_still_reaches_a_target_in_the_open is the CONTROL: same
-## fixture minus the wall, must stay green before and after the fix.
+## Line of sight around a container (ground shooter, roof shooter, the AI's LOS checker, the hover line, aircraft) and
+## what READS a vs-target Mark's record: the Rapid Charge Mark survives the marking volley and is spent by the charge,
+## the Furious Mark arms a charger, the Unstoppable Mark cuts through Regeneration. The record is written by
+## `SoloHarness.land_vs_mark` through the table's record seam; WHERE a Mark may land (range, line of sight, once per
+## round) is the rules core's and is not tested here - the table function that gated it (`_solo_apply_vs_marks`,
+## NML-936) is deleted.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 

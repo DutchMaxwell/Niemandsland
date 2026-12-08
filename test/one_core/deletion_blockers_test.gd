@@ -296,8 +296,8 @@ func test_the_table_hit_roll_and_mark_seam_are_gone() -> void:
 
 ## Helpers DROP 1 (wound landing): the table's Deadly and Takedown landing and its Hazardous self-wounds are deleted - no
 ## production code called them after the volley and melee DROPs (the core lands Deadly, Takedown and Hazardous of every
-## volley and charge). Kept: `_solo_hits` / `_solo_resolve_saves` / `_solo_land_wounds`, which Surprise Attack, the trap,
-## Deathstrike, Self-Destruct and the Hit & Run step still reach.
+## volley and charge). Kept: `_solo_resolve_saves` / `_solo_land_wounds`, which Surprise Attack, Deathstrike and
+## Self-Destruct still reach.
 ## RED: any of these functions, or a call to one, back in main.gd.
 const RETIRED_LANDING_HELPERS := [
 	"_solo_land_deadly_wounds", "_solo_takedown_pick", "_solo_log_takedown_context", "_solo_land_takedown_wounds",

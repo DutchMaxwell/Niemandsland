@@ -185,3 +185,48 @@ fn piercing_fighting_mark_ap_fires_from_21_and_not_below() {
         saves22
     );
 }
+
+/// NML-936 at the core seam, the witness the deleted table case
+/// (`test_a_mark_does_not_reach_a_target_behind_a_wall`) used to be: a
+/// vs-target Mark picks an enemy "within 18\" IN LINE OF SIGHT". With the
+/// `los_pairs` matrix on the state, a blocked bearer -> target pair lands no
+/// Mark (no latch, no AP on the saves of the Indirect volley); the same volley with a clear matrix
+/// lands it, and `needs_los: false` waives the gate from the data. A state
+/// WITHOUT the matrix answers "clear" for every pair (`State::los_clear`), so
+/// this gate only decides where the caller hands the matrix over.
+/// RED by plant: drop the `needs_los && !los_clear` skip in `tray_vs_marks`.
+#[test]
+fn a_vs_target_mark_lands_only_on_a_target_in_line_of_sight() {
+    // The sighting seam from `EPOCH_85_INDIRECT_GATE` on: a weapon's own Indirect opens the volley's gate.
+    fn run_indirect(st: &State, statics: &[UnitStatic]) -> (State, ShootResult) {
+        let terrain = crate::terrain::Terrain::default();
+        let mut tray = Tray::seeded(13);
+        let mut rng = crate::rng::GodotRng::new(0);
+        let seams = Seams { rules_epoch: crate::acts::EPOCH_85_INDIRECT_GATE, sighting: true, ..Seams::default() };
+        resolve_stochastic_tray_on_board(statics, st, &buff_action(Some("b")), &terrain, seams, &mut rng, &mut tray).unwrap()
+    }
+    let (mut st, mut statics) = pierce_line("Piercing Shooting Mark", "AP(+1) when shooting", "shooting");
+    // An Indirect weapon: its volley is legal without line of sight, so only the Mark's own gate decides.
+    statics[0].shoot = vec![ShootProfile { indirect: true, ..gun("Mortar", 6, 24) }];
+    let n = st.units();
+    let ti = st.roster.index["b"];
+
+    st.los_pairs = Some(Rc::new(vec![true; n * n]));
+    let (clear, clear_res) = run_indirect(&st, &statics);
+    assert_eq!(clear.vs_mark_round[0], st.round, "clear line of sight: the Mark lands");
+    assert!(save_targets(&clear_res).iter().all(|&t| t == 5), "and its AP(+1) rides the saves");
+
+    let mut blocked_m = vec![true; n * n];
+    blocked_m[ti] = false; // row 0 (the bearer), column ti
+    blocked_m[ti * n] = false;
+    st.los_pairs = Some(Rc::new(blocked_m));
+    let (blocked, blocked_res) = run_indirect(&st, &statics);
+    assert_ne!(blocked.vs_mark_round[0], st.round, "blocked line of sight: no Mark, the latch stays free");
+    let saves = save_targets(&blocked_res);
+    assert!(!saves.is_empty(), "the volley itself still resolves (seed 13 lands hits)");
+    assert!(saves.iter().all(|&t| t == 4), "no Mark, no AP(+1): defense 4 saves at 4+, got {:?}", saves);
+
+    statics[0].utility_buffs[0].needs_los = false;
+    let (waived, _) = run_indirect(&st, &statics);
+    assert_eq!(waived.vs_mark_round[0], st.round, "needs_los false: the data waives the gate");
+}
