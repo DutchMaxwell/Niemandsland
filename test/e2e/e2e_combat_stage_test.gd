@@ -236,9 +236,71 @@ func test_a_fizzled_cast_still_closes_its_card(timeout := 240000) -> void:
 	await E2EBoot.settle(get_tree())   # the activation's trailing bookkeeping, before gdUnit reads
 
 
-## Inertness counter-check for the melee seam: a selfplay sweep sets batch and never forces the
-## stage, so nothing is captured and nothing holds (the headless-without-force half is covered
-## by the volley test above).
+## Batch mode is the harness lever for the two things a headless melee cannot do: the physics dice tray (batch draws fair
+## faces instantly) and the consolidation prompt. The stage is forced ON TOP (force_for_tests wins over batch by design).
+## Deterministic, not likely: the defender has no melee weapon (it can never deal a wound) and the charger has Fear(1)
+## (+1 on the who-won tally), so the defender always loses; 2 attacks cannot kill 3 models, so it survives to test morale.
+func test_human_charge_walks_the_melee_stage_phases(timeout := 240000) -> void:
+	SoloHarness.instant(_main)
+	var charger := _melee_unit(1, "Tank", Vector3.ZERO, 1, "Chainblade", 2)
+	charger.unit_properties["special_rules"] = ["Fear(1)"]
+	var foe := _melee_unit(2, "Foe", Vector3(1.0 * INCH, 0, 0), 3, "", 0)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 0.0
+	CoreActivation._env = 1
+	CoreActivation.open_session(_main, charger)   # the Charge button opens the activation
+	await SoloHarness.human_charge(_main, charger, foe, true)
+	var titles := _phase_titles()
+	assert_array(titles).override_failure_message("the melee must walk the stage (got: %s)" % str(titles)) \
+		.contains_exactly(["Charge", "Tank strikes", "Foe strikes back", "Melee result", "Morale", "Consolidation"])
+	assert_str(_card_text("Charge")).contains("Tank charges Foe")
+	assert_str(_card_text("Tank strikes")).contains("Tank strikes with Chainblade")
+	assert_str(_card_text("Foe strikes back")).contains("no melee weapons")
+	assert_str(_card_text("Melee result")).contains("Foe loses the melee")
+	assert_str(_text_outside("Melee result")).override_failure_message("the melee verdict bled out of its own card") \
+		.not_contains("Melee result:")
+	assert_str(_card_text("Morale")).contains("morale")
+	assert_str(_text_outside("Morale")).not_contains(" morale")
+	assert_str(_card_text("Consolidation")).contains("Consolidation:")
+	await E2EBoot.settle(get_tree())   # the activation's trailing bookkeeping, before gdUnit reads
+
+
+## Rulebook order of a charge with Impact into a Counter unit: Charge, Impact, Counter, the charger's strikes, the result.
+func test_impact_and_counter_get_their_own_cards_in_rulebook_order(timeout := 240000) -> void:
+	SoloHarness.instant(_main)
+	var charger := _melee_unit(1, "Tank", Vector3.ZERO, 2, "Chainblade", 2)
+	charger.unit_properties["special_rules"] = ["Impact(2)", "Tough(9)"]
+	var foe := _melee_unit(2, "Foe", Vector3(1.0 * INCH, 0, 0), 2, "Spikes", 2)
+	foe.unit_properties["special_rules"] = ["Tough(9)"]
+	((foe.source_data as OPRApiClient.OPRUnit).weapons[0] as OPRApiClient.OPRWeapon).special_rules.assign(["Counter"])
+	for u: GameUnit in [charger, foe]:
+		for m in u.models:
+			(m as ModelInstance).wounds_max = 9
+			(m as ModelInstance).wounds_current = 9
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 0.0
+	_main.seed_tray_rng(7)
+	CoreActivation._env = 1
+	CoreActivation.open_session(_main, charger)
+	await SoloHarness.human_charge(_main, charger, foe, true)
+	var titles := _phase_titles()
+	var want := ["Charge", "Impact", "Counter", "Tank strikes", "Melee result"]
+	var at: Array = want.map(func(t: String) -> int: return titles.find(t))
+	var sorted := at.duplicate()
+	sorted.sort()
+	assert_bool(not at.has(-1) and at == sorted).override_failure_message(
+		"cards missing or out of rulebook order (got: %s)" % str(titles)).is_true()
+	assert_str(_card_text("Impact")).contains("Impact(2) rolls 4 dice")
+	assert_str(_text_outside("Impact")).not_contains("Impact(2) rolls")
+	assert_str(_card_text("Counter")).contains("Foe strikes with Spikes")
+	assert_str(_card_text("Tank strikes")).contains("Tank strikes with Chainblade")
+	assert_bool(titles.has("Foe strikes back")).override_failure_message(
+		"a Counter weapon that struck first does not strike back again (got: %s)" % str(titles)).is_false()
+	await E2EBoot.settle(get_tree())
+
+
+## Inertness counter-check for the melee seam (the two cases above show the same door cuts cards when the stage is live):
+## a selfplay sweep sets batch and never forces the stage, so nothing is captured and nothing holds.
 func test_a_batch_melee_never_pays_for_the_stage(timeout := 240000) -> void:
 	SoloHarness.instant(_main)
 	var charger := _melee_unit(1, "Tank", Vector3.ZERO, 1, "Chainblade", 2)
