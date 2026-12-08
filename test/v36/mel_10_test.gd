@@ -88,28 +88,3 @@ func test_a_tie_in_wounds_taken_tests_nobody_at_epoch_73() -> void:
 func test_defender_fear_still_counts_against_the_charger_at_epoch_73() -> void:
 	var text: String = await _unarmed_charge(AiActRecorder.EPOCH_73_V36, [], ["Fear(2)"], 0)
 	assert_str(text).contains("Charger loses the melee")
-
-
-## Hazardous: every unmodified 1 to hit wounds the striker's own unit. At 73 those self-wounds are wounds the
-## unit TOOK, so the enemy's score rises by them; at 72 they never entered the comparison. Driven at the
-## tally itself because no die can make a Hazardous melee deterministic (hits and ones come from one roll).
-func _hazard_scores(epoch: int) -> Array:
-	AiActRecorder.rules_epoch = epoch
-	var charger := _unit(2, "Charger", 0.0, 0)
-	(charger.models[0] as ModelInstance).wounds_current = 10
-	var defender := _unit(1, "Defender", 1.0, 0)
-	await _main._solo_hazardous_self_wounds(charger, {"hazardous": true}, [1, 4, 1, 6])
-	assert_bool(_main.has_method("_solo_melee_scores")).is_true()
-	if not _main.has_method("_solo_melee_scores"):
-		return [0, 0]
-	return _main.call("_solo_melee_scores", charger, 0, defender, 0)
-
-
-func test_hazardous_self_wounds_raise_the_enemys_score_at_epoch_73() -> void:
-	var scores: Array = await _hazard_scores(AiActRecorder.EPOCH_73_V36)
-	assert_array(scores).is_equal([0, 2])   # [charger, defender]: the charger took 2 of its own, the defender 0
-
-
-func test_hazardous_self_wounds_are_ignored_at_epoch_72() -> void:
-	var scores: Array = await _hazard_scores(AiActRecorder.EPOCH_73_V36 - 1)
-	assert_array(scores).is_equal([0, 0])

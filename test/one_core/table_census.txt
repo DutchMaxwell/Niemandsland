@@ -11,15 +11,11 @@ dangerous_morale scripts/main.gd:_run_ai_dangerous 24 0
 dangerous_morale scripts/main.gd:_solo_shooting_morale 43 1
 dangerous_morale TOTAL 67 1
 hit_save_shared scripts/main.gd:_solo_apply_vs_marks 56 0
-hit_save_shared scripts/main.gd:_solo_hazardous_self_wounds 28 0
 hit_save_shared scripts/main.gd:_solo_hits 141 0
-hit_save_shared scripts/main.gd:_solo_land_deadly_wounds 79 0
-hit_save_shared scripts/main.gd:_solo_land_takedown_wounds 35 0
 hit_save_shared scripts/main.gd:_solo_land_wounds 18 4
 hit_save_shared scripts/main.gd:_solo_resolve_saves 122 2
 hit_save_shared scripts/main.gd:_solo_save_batch 237 4
-hit_save_shared scripts/main.gd:_solo_takedown_pick 34 0
-hit_save_shared TOTAL 750 10
+hit_save_shared TOTAL 574 10
 human_cast TOTAL 0 0
 human_shoot TOTAL 0 0
 melee_charge scripts/main.gd:_solo_retreating_strike 35 1
@@ -94,11 +90,11 @@ planner_shared scripts/solo/ai_ev.gd:rule_on_most_models 20 11
 planner_shared scripts/solo/ai_ev.gd:shoot_ev 17 10
 planner_shared scripts/solo/ai_ev.gd:stamp_conditional_ap 47 2
 planner_shared scripts/solo/ai_ev.gd:stamp_sergeant 230 30
-planner_shared scripts/solo/ai_ev.gd:takedown_rule_for_profile 10 3
+planner_shared scripts/solo/ai_ev.gd:takedown_rule_for_profile 10 2
 planner_shared scripts/solo/ai_ev.gd:unit_rating 14 13
 planner_shared scripts/solo/ai_ev.gd:versatile_best_mode 14 2
 planner_shared scripts/solo/ai_ev.gd:versatile_enabled 5 2
-planner_shared TOTAL 1850 254
+planner_shared TOTAL 1850 253
 planner_tag erlkoenig 52 692
 planner_tag live_helper 5 32
 planner_tag table_dead 16 90
@@ -146,4 +142,4 @@ ai_layer scripts/solo/solo_controller.gd:_difficulty_target_pick 50 The AI picks
 ai_layer scripts/solo/solo_controller.gd:_plan_for_round 61 Assigns AI units to markers, a choice among legal moves; called by _act, _commander_ranged_hold, _nearest_uncontrolled_objective and prime_round_plan.
 ai_layer scripts/solo/solo_controller.gd:_solve_position 122 The AI picks a spot among legal ones and the move door referees the move; called by _act and hit_and_run_move.
 ai_layer scripts/solo/solo_controller.gd:prime_round_plan 8 Starts the round's marker assignment for the AI; called by main.gd's AI turn pump (_run_solo_ai_turn, _solo_pump).
-TABLE LINES LEFT: 4153
+TABLE LINES LEFT: 3977
