@@ -461,15 +461,13 @@ static func cast_wound_probes(main, transcript: Array) -> Array:
 	return ids
 
 
-## Dangerous terrain wound allocation (`wound_alloc:dangerous:<unit>:0`) for human units where allocation matters.
+## Dangerous terrain wound allocation (`wound_alloc:dangerous:<unit>:0`), probed unseen like the cast's: offered for every
+## human-owned unit that is no regiment. The core opens it only where host + living joined heroes have a real choice.
 static func dangerous_wound_probes(main, unit: GameUnit, transcript: Array) -> Array:
 	if unit == null or not choice_enabled("wound_alloc") or main._solo_is_ai_unit(unit): return []
+	if main.opr_army_manager != null and main.opr_army_manager.regiments.has(unit.unit_id): return []
 	var id := "wound_alloc:dangerous:%s:0" % unit.unit_id
-	var alive := unit.get_alive_models()
-	if alive.size() < 2 or transcript.any(func(e: Variant) -> bool: return str((e as Dictionary).get("id", "")) == id): return []
-	var kit := func(m: ModelInstance) -> String: return "%s|%s" % [m.properties.get("weapons", []), m.properties.get("equipment", [])]
-	var k0: String = kit.call(alive[0])
-	return [id] if alive.any(func(m: Variant) -> bool: return int((m as ModelInstance).wounds_max) > 1 or str(kit.call(m)) != k0) else []
+	return [] if transcript.any(func(e: Variant) -> bool: return str((e as Dictionary).get("id", "")) == id) else [id]
 
 
 ## Human hero-morale choice (`hero_morale:<unit>`) for involved human units with undecided `hero_tests_morale` and a living hero.
@@ -4578,11 +4576,20 @@ static func note_round_end(army) -> void:
 		_ended_rows[(gu as GameUnit).unit_id] = rows([gu])[0]
 
 
+## An exit of the Dangerous door that skips the test (or the morale test it owes): nothing is rolled on the table. One
+## battle-log line says what to do by hand, the census counts the hold (`legacy["held_dangerous"]` /
+## `legacy["held_wound_morale"]`) under `reason`: no_tray, no_board, refused, empty_roll.
+static func _hold_effect(main, unit: GameUnit, is_dangerous: bool, reason: String, text: String) -> void:
+	var what := "Dangerous test" if is_dangerous else "morale test"
+	main._log_rule_event(BattleLog.Category.COMBAT, "%s: resolve this %s by hand (%s)" % [unit.get_name(), what, text], true)
+	note_legacy(main, "held_dangerous" if is_dangerous else "held_wound_morale", unit, [], reason)
+
+
 static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Dictionary, owner_label: String, reg = null) -> Dictionary:
 	var cap: Dictionary = main._solo_capture_for_morale(unit)
 	var core: Object = cap["core"]; var h := int(cap["h"])
 	if core == null or h == 0:
-		push_error("CoreActivation._step_effect: failed to capture core state for %s" % unit.get_name()); return {}
+		_hold_effect(main, unit, is_dangerous, "no_board", "the rules core gave no board"); return {}
 	var cite: String = OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
 	var start_models: Array = _start_models(main) if is_dangerous and reg == null else []
 	var landed := {}; var supplied: Array = []; var choice := ""; var printed := 0; var r: Dictionary = {}
@@ -4612,12 +4619,13 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 			["Morale test: %s (%d+)" % [unit.get_name(), tgt], "morale test"])
 		var faces: Array = await main._owner_roll(unit, int(r["faces"]), tgt, kind, str(meta[0]), {"label": owner_label, "what": str(meta[1])})
 		if kind == "morale": main._solo_spend_once_kind(unit, ["morale"], "Great Banner" if bool(r.get("skip_great_banner", false)) else "")
-		if faces.is_empty(): core.release(h); return r
+		if faces.is_empty():
+			core.release(h); _hold_effect(main, unit, is_dangerous, "empty_roll", "the roll came back empty"); return r
 		supplied.append(faces)
 	if int(r.get("handle", 0)) != 0: core.release(int(r["handle"])); r.erase("handle")
 	core.release(h)
 	if str(r.get("step", "")) != "done":
-		push_error("CoreActivation._step_effect: %s refused (%s)" % [unit.get_name(), r]); return r
+		_hold_effect(main, unit, is_dangerous, "refused", "the rules core refused: %s" % str(r.get("reason", r.get("step", "no answer")))); return r
 	if bool(r.get("morale_checked", false)) or bool(r.get("triggered", false)):
 		if int(r.get("self_wounds", 0)) > 0: await main._solo_apply_wounds(unit, int(r["self_wounds"]))
 		await main._solo_apply_morale_outcome(unit, str(r.get("outcome", "passed")), bool(r.get("already_shaken", false)))
@@ -4626,7 +4634,9 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 
 ## Standalone Dangerous Terrain test routed exclusively through `NmlCore.step_dangerous`.
 static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictionary:
-	if unit == null or main.dice_roller_control == null or (dice <= 0 and not bool(opts.get("from_terrain", false))): return {}
+	if unit == null or (dice <= 0 and not bool(opts.get("from_terrain", false))): return {}
+	if main.dice_roller_control == null:
+		_hold_effect(main, unit, true, "no_tray", "no dice tray"); return {}
 	var reg = main.opr_army_manager.regiments.get(unit.unit_id) if main.opr_army_manager != null else null
 	var ai: bool = main._solo_is_ai_unit(unit)
 	var r: Dictionary = await _step_effect(main, unit, true, {

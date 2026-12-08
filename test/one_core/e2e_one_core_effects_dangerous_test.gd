@@ -706,3 +706,166 @@ func test_core_dangerous_and_wound_morale_bindings_and_handle_hygiene(timeout :=
 	core.release(h)
 	assert_int(int(core.live_handles())).is_equal(0)
 	await E2EBoot.settle(get_tree())
+
+
+## One standalone test on a human unit: the tray rolls `faces`; the owner's prompt, if one opens, gets `clicks`
+## ([unit, model index] each). Returns the clicks the prompt took. `batch` keeps the instant mode on (nothing can be clicked).
+func _run_human_dangerous(unit: GameUnit, faces: Array, clicks: Array, batch := false) -> int:
+	_seed_faces(faces)
+	if not batch:
+		var off := func(_t: int) -> void: SoloHarness.instant(_main, false)
+		_main.dice_roller_control.roll_finnished.connect(off, CONNECT_ONE_SHOT)
+	var queue := clicks.duplicate()
+	var taken := [0]
+	var timer := Timer.new()
+	timer.wait_time = 0.04
+	_main.add_child(timer)
+	timer.timeout.connect(func() -> void:
+		if DangerousHarness.model_pick_empty(_main) or queue.is_empty():
+			return
+		if SoloHarness.wound_pick(_main, queue.front()[0], int(queue.front()[1])):
+			queue.pop_front()
+			taken[0] += 1
+			if queue.is_empty():
+				SoloHarness.instant(_main, true))
+	timer.start()
+	var done := [false]
+	(func() -> void:
+		await DangerousHarness.run_dangerous(_main, unit, faces.size())
+		done[0] = true).call()
+	await _until(func() -> bool: return done[0])
+	timer.queue_free()
+	SoloHarness.instant(_main, true)
+	assert_bool(done[0]).override_failure_message("the Dangerous test of %s never ended" % unit.get_name()).is_true()
+	assert_int(DangerousHarness.core_live_handles(_main)).is_equal(0)
+	return int(taken[0])
+
+
+func _alive_flags(u: GameUnit) -> Array:
+	return u.models.map(func(m: ModelInstance) -> bool: return m.is_alive)
+
+
+## Round 2 F1: the choice is decided over host + living joined heroes, by the core. A uniform one-wound host with a
+## Tough hero and a one-model host with a hero are asked (the Hero rule holds: host models first, then the hero can be
+## picked); a unit with no choice is never asked.
+func test_wound_alloc_dangerous_covers_the_joined_hero(timeout := 120000) -> void:
+	if OS.get_environment("NML_RECORD_DANGEROUS_GOLDEN") == "1":
+		return
+	var hero_spec := {"quality": 3, "tough": 3, "rules": ["Hero"]}
+	# Uniform one-wound host + Tough hero, one wound: asked, and the clicked host model (not the automatic one) falls.
+	_reset_board([2], _epoch0)
+	var host := _make_unit(1, "Squad", 3, 0.0, {}, RIFLE)
+	var hero := _make_unit(1, "Captain", 1, 0.6, hero_spec, {})
+	_join_hero(host, hero)
+	assert_int(await _run_human_dangerous(host, [1, 4, 5, 6], [[host, 1]])).override_failure_message(
+		"uniform host + Tough hero: the owner was not asked where the wound goes").is_equal(1)
+	assert_array(_alive_flags(host)).override_failure_message("the clicked model must fall").is_equal([true, false, true])
+	assert_array(_snap(host, hero)["hero_wounds"]).is_equal([3])
+	# One-model host + hero, two wounds: asked; the host first, then the pick on the hero lands on the hero.
+	_reset_board([2], _epoch0)
+	var lone := _make_unit(1, "Lone", 1, 0.0, {}, RIFLE)
+	var lone_hero := _make_unit(1, "Champion", 1, 0.6, hero_spec, {})
+	_join_hero(lone, lone_hero)
+	assert_int(await _run_human_dangerous(lone, [1, 1, 5, 6], [[lone, 0], [lone_hero, 0]])).override_failure_message(
+		"one-model host + hero: the owner was not asked where the wounds go").is_equal(2)
+	assert_int(lone.get_alive_count()).is_equal(0)
+	assert_array(_snap(lone, lone_hero)["hero_wounds"]).override_failure_message("the hero takes the second wound").is_equal([2])
+	assert_bool(_log_lines().any(func(l: Variant) -> bool: return str(l).contains("the owner allocates 2 wounds"))) \
+		.override_failure_message("the allocation line is missing: %s" % [_log_lines()]).is_true()
+	# Batch (no prompt can open): the same unit resolves on the automatic order and does not stall.
+	_reset_board([2], _epoch0)
+	var b_host := _make_unit(1, "BatchSquad", 3, 0.0, {}, RIFLE)
+	var b_hero := _make_unit(1, "BatchCaptain", 1, 0.6, hero_spec, {})
+	_join_hero(b_host, b_hero)
+	assert_int(await _run_human_dangerous(b_host, [1, 4, 5, 6], [[b_host, 1]], true)).is_equal(0)
+	assert_int(b_host.get_alive_count()).override_failure_message("batch: one wound lands on the automatic order").is_equal(2)
+	# The reverse: no choice exists (uniform one-wound unit, a lone model) = nothing is asked, with the prompt possible.
+	for models in [3, 1]:
+		_reset_board([2], _epoch0)
+		var plain := _make_unit(1, "Plain%d" % models, models, 0.0, {}, RIFLE)
+		assert_int(await _run_human_dangerous(plain, [1, 4, 5, 6], [[plain, 0]])).override_failure_message(
+			"a %d-model uniform unit has no choice and must not be asked" % models).is_equal(0)
+		assert_int(plain.get_alive_count()).is_equal(models - 1)
+		assert_bool(_log_lines().any(func(l: Variant) -> bool: return str(l).contains("wound allocation"))) \
+			.override_failure_message("an unasked unit must not log an allocation: %s" % [_log_lines()]).is_false()
+	await E2EBoot.settle(get_tree())
+
+
+func _held(door: String, reason: String) -> int:
+	return int((CoreActivation.legacy.get(door, {}) as Dictionary).get(reason, 0))
+
+
+func _by_hand(unit: GameUnit, what := "Dangerous test") -> Array:
+	var stem := "%s: resolve this %s by hand (" % [unit.get_name(), what]
+	return _log_lines().filter(func(l: Variant) -> bool: return str(l).contains(stem))
+
+
+## The exit under test left ONE by-hand line with `text`, one hold under `reason`, no roll and no wound.
+func _assert_held(unit: GameUnit, reason: String, text: String, held_before: int, what := "Dangerous test") -> void:
+	var lines := _by_hand(unit, what)
+	assert_int(lines.size()).override_failure_message(
+		"%s: want ONE by-hand line, log: %s" % [reason, _log_lines()]).is_equal(1)
+	if not lines.is_empty():
+		assert_str(str(lines[0])).contains("(%s" % text)
+	var door := "held_dangerous" if what == "Dangerous test" else "held_wound_morale"
+	assert_int(_held(door, reason) - held_before).override_failure_message(
+		"%s: the hold was not counted: %s" % [reason, CoreActivation.legacy]).is_equal(1)
+	assert_int(unit.get_alive_count()).override_failure_message("%s: a held test may not wound" % reason).is_equal(4)
+	assert_bool(unit.is_shaken).is_false()
+	assert_int(DangerousHarness.core_live_handles(_main)).is_equal(0)
+
+
+## Round 2 F2: every exit of the door that skips the test says so once and is counted; none is silent, none rolls on
+## the table. One case per reason: no dice tray, no board from the core, a roll the core refuses, an empty roll.
+func test_dangerous_door_exits_are_held_by_hand(timeout := 120000) -> void:
+	if OS.get_environment("NML_RECORD_DANGEROUS_GOLDEN") == "1":
+		return
+	# 1. No dice tray.
+	_reset_board([2], _epoch0)
+	var u1 := _make_unit(2, "NoTray", 4, 0.0, {}, RIFLE)
+	var before := _held("held_dangerous", "no_tray")
+	var tray: Node = _main.dice_roller_control
+	_main.dice_roller_control = null
+	await DangerousHarness.run_dangerous(_main, u1, 4)
+	_main.dice_roller_control = tray
+	_assert_held(u1, "no_tray", "no dice tray", before)
+
+	# 2. The core gives no board (the capture fails).
+	_reset_board([2], _epoch0)
+	var u2 := _make_unit(2, "NoBoard", 4, 0.0, {}, RIFLE)
+	before = _held("held_dangerous", "no_board")
+	var army: Node = _main.solo_controller.army_manager
+	_main.solo_controller.army_manager = null
+	await DangerousHarness.run_dangerous(_main, u2, 4)
+	_main.solo_controller.army_manager = army
+	_assert_held(u2, "no_board", "the rules core gave no board", before)
+
+	# 2b. The same exit of the deferred morale test names the morale test.
+	_reset_board([2], _epoch0)
+	var u2b := _make_unit(2, "NoBoardMorale", 4, 0.0, {}, RIFLE)
+	before = _held("held_wound_morale", "no_board")
+	_main.solo_controller.army_manager = null
+	await DangerousHarness.shooting_morale(_main, u2b, 8, 8, "Dangerous terrain")
+	_main.solo_controller.army_manager = army
+	_assert_held(u2b, "no_board", "the rules core gave no board", before, "morale test")
+
+	# 3 + 4. Online: the owner's reply is short (the core refuses the roll) or empty.
+	for reply in [[1, 4], []]:
+		var reason := "refused" if not reply.is_empty() else "empty_roll"
+		_reset_board([], _epoch0)
+		_online_host({GUEST_PEER: 2})
+		var u := _make_unit(2, "Remote%d" % reply.size(), 4, 0.0, {}, RIFLE)
+		before = _held("held_dangerous", reason)
+		var done := [false]
+		(func() -> void:
+			await DangerousHarness.run_dangerous(_main, u, 4)
+			done[0] = true).call()
+		await _until(func() -> bool: return _requests().size() >= 1 or done[0])
+		assert_int(_requests().size()).is_equal(1)
+		if not _requests().is_empty():
+			SoloHarness.owner_roll_result(_main, int((_requests()[0]["p"] as Dictionary)["req"]), reply)
+		await _until(func() -> bool: return done[0])
+		assert_bool(done[0]).override_failure_message("%s: the door hung" % reason).is_true()
+		_assert_held(u, reason, "the rules core refused" if reason == "refused" else "the roll came back empty", before)
+	_end_session()
+	await E2EBoot.settle(get_tree())

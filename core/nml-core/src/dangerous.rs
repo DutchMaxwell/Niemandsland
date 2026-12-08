@@ -343,4 +343,69 @@ mod tests {
             other => panic!("expected hero spill Done, got {other:?}"),
         }
     }
+
+    /// The choice runs over host + living joined heroes: a uniform one-wound host with a Tough hero, and a one-model host
+    /// with a hero, both open it and the hero's slot is an option. The Hero rule holds: host models first, so a pick on
+    /// the hero lands there once the host is gone and is skipped before. No choice = nothing asked.
+    #[test]
+    fn human_joined_hero_opens_wound_alloc_over_the_chain() {
+        for models in [2usize, 1] {
+            let (mut st, mut statics) = squad_state(models, 1, 4);
+            let hp = st.roster.profile[1];
+            statics[hp].name = "Captain".into();
+            statics[hp].is_hero = true;
+            statics[hp].model_count = 1;
+            statics[hp].wounds_max = vec![3];
+            Rc::make_mut(&mut st.attached)[0] = vec![1];
+            Rc::make_mut(&mut st.attached_to)[1] = Some(0);
+            st.alive[1] = 1;
+            st.wounds[1] = vec![3];
+            st.positions[1] = vec![[0.02, 0.0, 0.0]];
+            st.kits[1] = Rc::new(vec![Kit { wounds_max: 3, weapons: Vec::new(), equipment: 0 }]);
+            let (t, hero_slot, seams) = (Terrain::absent(), format!("slot:{models}"), step_seams(EPOCH_73_V36));
+            let args = DangerousArgs { dice: 4, human_owner: true, ..Default::default() };
+            let one = [vec![1, 4, 5, 6]];
+            match step_dangerous(&statics, &st, "a", &t, &args, seams, &one, "") {
+                DangerousStep::NeedChoice { id, options, wounds, .. } => {
+                    assert_eq!((id.as_str(), wounds), ("wound_alloc:dangerous:a:0", 1));
+                    assert_eq!(options.len(), models + 1, "{options:?}");
+                    assert_eq!(options.last(), Some(&hero_slot));
+                }
+                other => panic!("{models}-model host + hero: expected NeedChoice, got {other:?}"),
+            }
+            // Each host slot is honoured (the model that stays is the other one); the hero's slot is skipped while a host model lives.
+            for pick in 0..models {
+                match step_dangerous(&statics, &st, "a", &t, &args, seams, &one, &format!("slot:{pick}")) {
+                    DangerousStep::Done { state, wounds_landed, .. } => {
+                        let stay: Vec<[f64; 3]> = (0..models).filter(|k| *k != pick).map(|k| st.positions[0][k]).collect();
+                        assert_eq!((wounds_landed, state.positions[0].clone(), state.wounds[1].clone()), (1, stay, vec![3]));
+                    }
+                    other => panic!("expected Done on slot:{pick}, got {other:?}"),
+                }
+            }
+            match step_dangerous(&statics, &st, "a", &t, &args, seams, &one, &hero_slot) {
+                DangerousStep::Done { state, wounds_landed, .. } =>
+                    assert_eq!((wounds_landed, state.alive[0], state.wounds[1].clone()), (1, models as i64 - 1, vec![3])),
+                other => panic!("expected Done on the hero's slot, got {other:?}"),
+            }
+            // One wound more than the host has models: the host's slots, then the hero's - the pick lands on the hero.
+            let mut faces = vec![6u8; 4];
+            faces[..=models].fill(1);
+            let picks: Vec<String> = (0..=models).rev().map(|k| format!("slot:{}", (k + models) % (models + 1))).collect();
+            match step_dangerous(&statics, &st, "a", &t, &args, seams, &[faces], &picks.join(",")) {
+                DangerousStep::Done { state, wounds_landed, lines, .. } => {
+                    assert_eq!((wounds_landed, state.alive[0], state.wounds[1].clone()), (models as i64 + 1, 0, vec![2]));
+                    let want = format!("a: the owner allocates {} wounds", models + 1);
+                    assert!(lines.iter().any(|l| l.text == want), "{lines:?}");
+                }
+                other => panic!("expected Done on host then hero, got {other:?}"),
+            }
+            // The reverse: the hero gone, the uniform one-wound host has no choice and is not asked.
+            st.alive[1] = 0;
+            st.wounds[1] = Vec::new();
+            st.positions[1] = Vec::new();
+            st.kits[1] = Rc::new(Vec::new());
+            assert!(matches!(step_dangerous(&statics, &st, "a", &t, &args, seams, &one, ""), DangerousStep::Done { .. }));
+        }
+    }
 }

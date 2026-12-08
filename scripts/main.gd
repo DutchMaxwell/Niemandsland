@@ -11573,8 +11573,8 @@ func _solo_ask_hero_morale_once(unit: GameUnit) -> void:
 	if _solo_batch:
 		unit.unit_properties["hero_tests_morale"] = true
 		return
-	var opt: String = await _owner_choice(unit, "hero_morale:%s" % unit.unit_id, ["hero", "unit"], "hero morale choice")
-	unit.unit_properties["hero_tests_morale"] = (opt != "unit")
+	unit.unit_properties["hero_tests_morale"] = await _solo_ask("Hero morale",
+		"Let a living Hero test morale for %s from now on?" % unit.get_name(), "Use Hero", "Use unit", true)
 
 
 ## `cause` names the rule that forced the test; "" = shooting or melee (Rules 3.6 Banner, MOR-08).
