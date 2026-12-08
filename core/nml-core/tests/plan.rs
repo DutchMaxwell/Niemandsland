@@ -1178,3 +1178,32 @@ fn leaf_value_is_inert_at_weight_zero() {
     assert_eq!(hook.calls.get(), 0, "an unarmed hook was called anyway");
     assert!(checked > 0, "the corpus declined everywhere — the gate proves nothing");
 }
+
+/// `Knobs::legal_roots` on the recorded acts: the root menu loses exactly the rows whose landing the move door would
+/// refuse (`Policy::resolve_root_legal` answers `IllegalLanding`), and the corpus holds such rows - with the knob off
+/// (every corpus recorded before it) the search still scores them, as the recorded prefilter did (RED: without the
+/// filter in `Search::prefilter` both menus are equal in every act).
+#[test]
+fn the_legal_roots_knob_drops_the_rows_the_move_door_refuses() {
+    let c = corpus();
+    let statics = build_act_statics(&c, REPO);
+    let seams = nml_core::plan::seams_of(&c.knobs);
+    let (mut acts_hit, mut rows_hit) = (0, 0);
+    for act in &c.acts {
+        let menu = |legal_roots: bool| {
+            let knobs = nml_core::acts::Knobs { legal_roots, ..c.knobs };
+            nml_core::plan::plan_with_rollout(&act.state, &c.terrain, &statics, &knobs, &act.statics, act.player).map(|p| p.cands)
+        };
+        let (Ok(off), Ok(on)) = (menu(false), menu(true)) else { continue };
+        let mut policy = Policy::new(&statics, &c.terrain, seams);
+        policy.root_seams = nml_core::plan::route_root_seams(seams).1;
+        let refused = |cand: &Candidate| matches!(policy.resolve_root_legal(&act.state, cand), Err(Unsupported::IllegalLanding));
+        let n = off.iter().filter(|cand| refused(cand)).count();
+        assert_eq!(on.len(), off.len() - n, "knob on: exactly the refused rows are gone");
+        assert!(!on.iter().any(refused), "and none is left");
+        acts_hit += usize::from(n > 0);
+        rows_hit += n;
+    }
+    println!("legal_roots: {rows_hit} refused root rows in {acts_hit} of {} recorded acts", c.acts.len());
+    assert!(rows_hit > 0, "the recorded corpus holds no root row the door refuses - the test proves nothing");
+}

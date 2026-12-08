@@ -855,6 +855,11 @@ pub struct Seams {
     /// replay and search rollout stays byte-identical.
     #[serde(default)]
     pub charge_direct: bool,
+    /// The search's ROOT menu only (`Policy::resolve_root_legal`): an Advance or Rush whose landing the move door would refuse
+    /// (`mv::legal::move_new_illegal`) answers `Unsupported::IllegalLanding` instead of a state. Default OFF: every
+    /// recorded replay, rollout ply and step stays byte-identical.
+    #[serde(default)]
+    pub legal_landing: bool,
 }
 
 impl Seams {

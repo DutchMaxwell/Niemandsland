@@ -296,6 +296,7 @@ pub fn seams_of(knobs: &Knobs) -> Seams {
         bands_prefolded: knobs.bands_prefolded,
         takedown_pick: None,
         charge_direct: false,
+        legal_landing: false,
     }
 }
 
@@ -517,7 +518,15 @@ impl<'a> Search<'a> {
                 candidates_tuned(state, terrain, statics, i, sc, self.roll.policy.tuning)
             };
             for cand in menu {
-                let next = self.roll.policy.resolve_root(state, &cand)?;
+                // A move the door would refuse is no candidate: the table could only hold the unit.
+                let next = if self.roll.knobs.legal_roots {
+                    match self.roll.policy.resolve_root_legal(state, &cand) {
+                        Err(Unsupported::IllegalLanding) => continue,
+                        r => r?,
+                    }
+                } else {
+                    self.roll.policy.resolve_root(state, &cand)?
+                };
                 let s =
                     score_with(&next, statics, player, &reply_threat_opts(statics, &next, player, self.roll.policy.seams.reply_opts()), fit);
                 scored.push(ScoredRow {
