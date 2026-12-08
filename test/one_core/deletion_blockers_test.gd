@@ -330,6 +330,16 @@ func test_the_table_save_step_and_its_two_dead_callers_are_gone() -> void:
 		assert_bool(_source(MAIN).contains("\nfunc %s(" % kept)).override_failure_message("%s went with the save step" % kept).is_true()
 
 
+## DROP-0c: the table's own Dangerous terrain roll and its once-per-unit Hero morale question are deleted - every
+## Dangerous test runs through `CoreActivation.run_dangerous`, and the question is the `hero_morale` choice of the morale
+## door. RED: either function, or a call to one, back in main.gd.
+func test_the_table_dangerous_roll_and_hero_morale_question_are_gone() -> void:
+	var code: Array = Array(_source(MAIN).split("\n")).filter(func(l: String) -> bool: return not l.strip_edges().begins_with("#"))
+	for name in ["_run_ai_dangerous", "_solo_ask_hero_morale_once"]:
+		var hits: Array = code.filter(func(l: String) -> bool: return l.contains("%s(" % name))
+		assert_array(hits).override_failure_message("main.gd still has or calls %s: %s" % [name, hits]).is_empty()
+
+
 ## H-30 (DS-109) retired the row "the human door reads the allow file, not the live slice": `human_path` is `live_path`.
 ## RED: put `return PATH` back into `human_path`, or drop its `live_path()` call.
 func test_the_human_door_reads_the_live_slice() -> void:

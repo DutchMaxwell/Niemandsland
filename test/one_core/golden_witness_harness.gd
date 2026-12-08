@@ -44,7 +44,7 @@ const SPLIT_FAMILY := "split"
 const SPLIT_FIXTURE_PATH := "res://test/fixtures/one_core/golden_split.json"
 const RUNNER_AI_SHOOTING := "ai_shooting"
 ## The Dangerous-terrain sequence of the AI body (main.gd _solo_activate_one_ai): the Dangerous roll, the volley if the
-## unit can shoot, the end-of-activation morale from the Dangerous wounds. Runner "ai_dangerous".
+## unit can shoot, the end-of-activation morale from the Dangerous wounds. Runner "ai_dangerous": the table's runner is deleted, the fixture is frozen.
 const DANGEROUS_FAMILY := "dangerous"
 const DANGEROUS_FIXTURE_PATH := "res://test/fixtures/one_core/golden_dangerous.json"
 const RUNNER_AI_DANGEROUS := "ai_dangerous"
@@ -602,8 +602,6 @@ static func _run_case(main: Node, sc: Dictionary, seed: int) -> Dictionary:
 	match runner:
 		RUNNER_AI_SHOOTING, RUNNER_HUMAN_SPLIT:
 			return await _run_split_case(main, sc, seed)
-		RUNNER_AI_DANGEROUS:
-			return await _run_dangerous_case(main, sc, seed)
 		RUNNER_AI_INTO_HUMAN:
 			return await _run_into_human_case(main, sc, seed)
 		RUNNER_AI_CAST:
@@ -643,41 +641,6 @@ static func _run_split_case(main: Node, sc: Dictionary, seed: int) -> Dictionary
 	if _fired_at(lines).size() < 2:
 		rec = {"scenario": str(sc["name"]), "seed": seed, "error": "no split (fired at %s)" % str(_fired_at(lines))}
 	_free_units(main, [att, a, b])
-	await main.get_tree().process_frame
-	return rec
-
-
-## One Dangerous scenario x seed, in the order of the AI body: the Dangerous roll (main.gd's _run_ai_dangerous with the
-## dice the production formula gives), the volley when the unit can shoot (moved = true), then the end-of-activation
-## morale from the Dangerous wounds. The case errors if no Dangerous line was logged (the roll never happened).
-static func _run_dangerous_case(main: Node, sc: Dictionary, seed: int) -> Dictionary:
-	var att := ParityTable._make_unit(main, sc["attacker"], (sc["weapon"] as Dictionary).duplicate(true))
-	var dfn := ParityTable._make_unit(main, sc["defender"], {})
-	_kill_models(att, int(sc.get("dead", 0)))
-	var painted := _paint_cover(main, att, main.terrain_overlay.TerrainType.DANGEROUS)
-	var seats: Dictionary = (main.solo_ai_slots as Dictionary).duplicate()
-	main.solo_ai_slots = {1: true, 2: true}   # both seats AI: a human defender would wait for a save click
-	main.seed_tray_rng(seed)
-	var dice := int(sc.get("dice", OPRArmyManager.dangerous_dice_for(att)))
-	var alive_before: int = SoloController.combined_alive(att)
-	var wounds_before: int = main._solo_unit_wounds_now(att)
-	var lines: Array = []
-	var tap := _line_tap(lines)
-	main.battle_log.entry_added.connect(tap)
-	await main._run_ai_dangerous(att, dice)
-	if not att.is_destroyed():
-		if bool(sc.get("can_shoot", true)):
-			await main._run_ai_shooting({"unit": att, "moved": true})
-		if not att.is_destroyed():
-			await main._solo_shooting_morale(att, alive_before, main._roller_label(att), wounds_before, "Dangerous terrain")
-	main.battle_log.entry_added.disconnect(tap)
-	main.solo_ai_slots = seats
-	var rec := {"scenario": str(sc["name"]), "seed": seed, "epoch": AiActRecorder.rules_epoch,
-		"lines": lines, "final": _final([att, dfn]), "rng": _rng_state(main), "extra": {"dice": str(dice)}}
-	if not lines.any(func(l: Variant) -> bool: return str(l).contains("Dangerous terrain test")):
-		rec = {"scenario": str(sc["name"]), "seed": seed, "error": "no Dangerous line was logged (dice %d)" % dice}
-	_unpaint_cover(main, painted)
-	_free_units(main, [att, dfn])
 	await main.get_tree().process_frame
 	return rec
 
@@ -776,7 +739,7 @@ static func _run_ai_cast_case(main: Node, sc: Dictionary, seed: int, door := fal
 	main._solo_both_ai = true
 	main.seed_tray_rng(seed)
 	if not hazard.is_empty():
-		await main._run_ai_dangerous(caster, OPRArmyManager.dangerous_dice_for(caster))
+		await CoreActivation.run_dangerous(main, caster, OPRArmyManager.dangerous_dice_for(caster))
 	var lines: Array = []
 	var tap := _line_tap(lines)
 	main.battle_log.entry_added.connect(tap)
