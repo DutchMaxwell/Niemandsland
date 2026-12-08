@@ -15,10 +15,14 @@ entry leaves its group and TABLE LINES LEFT, and the report keeps it in view as 
 `AI LAYER LINES`. Every entry needs a reason sentence, and `--check` is red when an entry is still counted in a group,
 has no reason, holds a dice or random call, no longer exists, or is called from a counted rule function of
 `scripts/main.gd`. The dice check follows calls: an entry is also red when any function of `scripts/` it reaches, call
-by call, holds a dice or random call, and the message names the chain. Calls are matched by name, so a false red is
-possible and is settled in the manifest. Its limit: a Callable that arrives as a value, a function name built at run
-time, calls into the engine, and a method that several scripts define when it is called on a value whose class the
-calling file never names are not followed.
+by call, holds a dice or random call, and the message names the chain. Followed are calls on a script class, an
+autoload singleton, a preloaded script or an inner class, bare and `self.` calls, calls on any other value (matched by
+name), properties with a get/set body, functions passed by name and names quoted in a call. Calls are matched by name,
+so a false red is possible and is settled in the manifest. Not followed (the guard's limit): a Callable that arrives as
+a value (a parameter, a stored lambda); a signal emission into its handlers; a function name built at run time; calls
+into the engine; and a method or property that several scripts define when it is used on a value whose class the
+calling file never names (a typed parameter, a member or `super.` whose run-time subclass is named nowhere in the
+file).
 
 ## 1. Before the door
 
