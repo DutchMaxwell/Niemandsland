@@ -941,7 +941,14 @@ pub const EPOCH_116_HERO_IMPACT: u32 = 116;
 ///   (`sim::defender_step`). A transcript whose intent says `no_defender_step` (the charged unit's player drags it)
 ///   gets no step and one line. Below the epoch the charged unit never steps.
 pub const EPOCH_117_DEFENDER_STEP: u32 = 117;
-pub const CURRENT_RULES_EPOCH: u32 = 117;
+/// EPOCH 119 (the rule-sight seam; 118 is reserved by the move-door trim): `CURRENT_RULES_EPOCH` is bumped to 119 and the
+/// recorder mirror (`act_recorder.gd`) stamps 119 in the same change. Records stamped 117 or below replay byte-exact.
+/// - A rule gate that names line of sight (Surprise Attack, the Utility Buff picks, Spell Drain, the vs-target Marks, the
+///   Precision Spotter pick, Re-Position Artillery's "has a shoot target") asks `sim::rule_sight`: with the live board
+///   the core's per-model sight at the current positions (`sight::unit_sees`), else the door's `los` rows. Below the
+///   epoch these gates read the `los_pairs` matrix alone, which no door capture sends, so they were open in the game.
+pub const EPOCH_119_RULE_SIGHT: u32 = 119;
+pub const CURRENT_RULES_EPOCH: u32 = 119;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2339,7 +2346,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 117, "the live epoch is EPOCH_117_DEFENDER_STEP");
+        assert_eq!(CURRENT_RULES_EPOCH, 119, "the live epoch is EPOCH_119_RULE_SIGHT");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2349,11 +2356,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":117}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":119}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 117"
+            "a fresh play_game() now stamps the bumped epoch, 119"
         );
     }
 

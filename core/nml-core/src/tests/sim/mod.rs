@@ -1837,6 +1837,7 @@ mod mend;
 mod missions;
 mod objective_reach;
 mod pierce_mark_grants;
+mod rule_sight;
 mod precision_markers;
 mod move_buff;
 mod move_grants;

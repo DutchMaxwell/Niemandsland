@@ -110,3 +110,11 @@ Each task is one pull request to `main`. Proof per task: a test red on `main` fi
 - [ ] 9.1 refactor(solo): delete the table beat functions family by family (Mend and Breath; Storm and Mind Control;
   Surprise and Teleport; Strafing and Crossing; Precision; Piercing Tag, Reckless and the Utility family), the
   scaffolding last; census group `beats` TOTAL 0, the blocker rows flipped, this change archived.
+
+## 10. line-of-sight seam
+
+- [x] 10.1 fix(core): the rule gates that name line of sight (Surprise Attack, the Utility Buff picks, Spell Drain, the
+  vs-target Marks, the Precision Spotter pick, Re-Position Artillery's shoot-target check) ask the core's per-model sight
+  on the live board (`sim::rule_sight` -> `sight::unit_sees`), the door's `los` rows without a board. Rules epoch 119
+  (`EPOCH_119_RULE_SIGHT`; 118 is reserved). Before, they read only the `los_pairs` matrix, which no door capture sends,
+  so they were open in the game. The Breath Attack gate is left as it is: its rulebook text is a separate call.
