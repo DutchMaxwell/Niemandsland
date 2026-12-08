@@ -10,7 +10,8 @@
     "Whole-file entries (planner groups) are not gated and keep the counter; planner_tags tags every column-0 function of the 6 planner files; a new planner function must get a tag in the same diff.",
     "human_cast = the player's cast, until one-core-cast D5 deleted it: the table resolved the player's cast (the body of _run_human_cast), its interference prompts and the foe machine's answer to an online cast (the spell branch of main.gd:_rpc_request_roll). The group is empty now; the door's own path (CoreActivation.human_cast, _owner_choice, run_casts) is not table code.",
     "cast = the AI's table cast, until one-core-cast D4 deleted it (the AI resolvers, one cast, and the spell damage they landed). The group is empty now: every AI cast goes through the core (the one call, or the casts-alone call run_casts), and a cast the core refuses before any die is held.",
-    "Tags: erlkoenig = needed by the Rust search hand-off (_core_plan: capture, state_to_plain, AiPlanner statics, act recorder); live_helper = live game logic that is not search (mission scoring); table_live = still called by a main.gd function that survives the table deletion; tree = decision tree / AiPosition; gd_search = the GDScript search (reached on a core decline or in debug/test defaults; includes its profiling marks); table_dead = dies with the table deletion (a function that gd_search also calls dies with the later of the table deletion and the search deletion); tools_only / test_only = no prod caller; dead = no caller."
+    "Tags: erlkoenig = needed by the Rust search hand-off (_core_plan: capture, state_to_plain, AiPlanner statics, act recorder); live_helper = live game logic that is not search (mission scoring); table_live = still called by a main.gd function that survives the table deletion; tree = decision tree / AiPosition; gd_search = the GDScript search (reached on a core decline or in debug/test defaults; includes its profiling marks); table_dead = dies with the table deletion (a function that gd_search also calls dies with the later of the table deletion and the search deletion); tools_only / test_only = no prod caller; dead = no caller.",
+    "ai_layer = planner code that only chooses for the AI (which spell, which target, which spot): it rolls no dice and decides no rule outcome, so it is not table rules. Each id (same form as in groups) carries a reason sentence, leaves its group and TABLE LINES LEFT, and stays visible under AI LAYER LINES. --check is red when an entry is also counted, has no reason, holds a dice or random token or reaches one through the functions it calls (matched by name; a Callable passed as a value and engine calls are not followed), is gone from the source, or is called from a counted rule function of scripts/main.gd."
   ],
   "groups": {
     "activation_start": [],
@@ -29,6 +30,7 @@
     "move_research": [],
     "move_files": ["scripts/solo/ai_round_planner.gd", "scripts/solo/ai_shooting.gd"]
   },
+  "ai_layer": {},
   "allowed_callers": {
     "scripts/main.gd:_solo_apply_strafing": ["scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:_solo_pay_dangerous", "@beats"],
     "scripts/main.gd:_solo_apply_surprise_attack": ["scripts/main.gd:_on_solo_human_activated", "scripts/main.gd:_solo_ai_activation_start", "scripts/main.gd:_solo_surprise_from_route_start"],
@@ -111,7 +113,7 @@
   "planner_tags": {
     "scripts/solo/ai_combat_math.gd": {
       "live_helper": "success_chance",
-      "table_dead": "bane_reroll_count_from blocks_with_bane_from count_hits fear_adjusted_wounds fortified_entry_cut furious_bonus_hits hit_ev hit_mod_worth_logging impact_hits ravage_wounds relentless_bonus_hits rending_ap_hits sergeant_bonus_hits should_test_shooting_morale shred_bonus_wounds surge_bonus_hits unpredictable_fighter_effect",
+      "table_dead": "bane_reroll_count_from blocks_with_bane_from count_hits fear_adjusted_wounds fortified_entry_cut furious_bonus_hits hit_mod_worth_logging ravage_wounds relentless_bonus_hits rending_ap_hits sergeant_bonus_hits should_test_shooting_morale shred_bonus_wounds surge_bonus_hits",
       "table_live": "_ints armored_defense at_or_below_half battleborn_recovers blast_hits closest_valid_target cond_met conditional_ap_bonus conditional_ap_why count_blocks covered_defense deadly_multiplier deadly_regen_dealt fortified_ap guarded_defense melee_hit_modifier modified_hit_target pierce_ignores reliable_quality save_target shielded_defense shooting_hit_modifier shown_target thrust_to_hit unmodified_sixes",
       "tree": "impact_total_dice shrouded_reach"
     },

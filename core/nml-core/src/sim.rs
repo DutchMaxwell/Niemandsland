@@ -8128,7 +8128,17 @@ fn impact_phase(
         cut_by.brace_models = if braced || brace == 0 { 0 } else { 1 };
         cut_by.brace_impact_per_model = Some(brace.max(1));
     }
-    let pools = crate::dice::impact_pools(&ctx_of_melee(us, next, si, rules_epoch), &cut_by);
+    // `EPOCH_116_HERO_IMPACT` — Impact is rolled per model carrying it and a joined hero is a model of the unit: each
+    // living hero joined to the charger adds its own Impact / Heavy Impact dice. Below the epoch only the host rolls.
+    let hero_dice = if rule_on(rules_epoch, crate::acts::EPOCH_116_HERO_IMPACT) {
+        next.attached[si].iter().filter(|&&h| next.alive[h] > 0).fold((0, 0), |(p, hv), &h| {
+            let c = &statics[next.roster.profile[h]].ctx;
+            (p + c.impact.max(0) * next.alive[h], hv + c.heavy_impact.max(0) * next.alive[h])
+        })
+    } else {
+        (0, 0)
+    };
+    let pools = crate::dice::impact_pools_with(&ctx_of_melee(us, next, si, rules_epoch), &cut_by, hero_dice);
     // Rules 3.6 (`EPOCH_73_V36`) — Parry(X): each living carrier model (host
     // and joined heroes) contributes X dice against this Impact event.
     // `EPOCH_75_TABLE_FIXES` (maintainer ruling): Impact hits are never parried,
@@ -8142,7 +8152,11 @@ fn impact_phase(
     if parry_dice > 0 {
         return impact_with_parry(statics, next, si, ti, us, ut, pools, parry_dice, Some((charge_from_in, exact)), tray, shot, tally_post_regen, seams);
     }
-    let meta = [("Impact", us.ctx.impact), ("Heavy Impact", us.ctx.heavy_impact)];
+    // The line names the host's rating; a host without the rule names its hero's (only reachable from `EPOCH_116_HERO_IMPACT`).
+    let rating_of = |host: i64, of: fn(&Ctx) -> i64| if host > 0 || hero_dice == (0, 0) { host } else {
+        next.attached[si].iter().filter(|&&h| next.alive[h] > 0).map(|&h| of(&statics[next.roster.profile[h]].ctx)).max().unwrap_or(0)
+    };
+    let meta = [("Impact", rating_of(us.ctx.impact, |c| c.impact)), ("Heavy Impact", rating_of(us.ctx.heavy_impact, |c| c.heavy_impact))];
     let mut caused = 0;
     for (i, (dice, ap)) in pools.into_iter().enumerate() {
         if dice <= 0 || next.alive[ti] <= 0 {
