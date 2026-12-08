@@ -265,6 +265,31 @@ func test_human_charge_walks_the_melee_stage_phases(timeout := 240000) -> void:
 	await E2EBoot.settle(get_tree())   # the activation's trailing bookkeeping, before gdUnit reads
 
 
+## The AI's charge is watched just as much: the same cards, in the same order, from the AI charge door.
+func test_an_ai_charge_walks_the_melee_stage_phases(timeout := 240000) -> void:
+	SoloHarness.instant(_main)
+	var charger := _melee_unit(2, "Raider", Vector3.ZERO, 1, "Chainblade", 2)
+	charger.unit_properties["special_rules"] = ["Fear(1)"]
+	var foe := _melee_unit(1, "Guard", Vector3(1.0 * INCH, 0, 0), 3, "", 0)
+	_main.combat_stage.force_for_tests = true
+	GraphicsSettings.combat_stage_hold_s = 0.0
+	SoloHarness.auto_saves(_main)   # the charged player's saves roll without the dialog
+	SoloHarness.fast(_main)
+	CoreActivation._env = 1
+	assert_bool(await SoloHarness.ai_charge(_main, charger, {"target": foe})).is_true()
+	var titles := _phase_titles()
+	assert_array(titles).override_failure_message("the AI's melee must walk the stage (got: %s)" % str(titles)) \
+		.contains_exactly(["Charge", "Raider strikes", "Guard strikes back", "Melee result", "Morale", "Consolidation"])
+	assert_str(_card_text("Charge")).contains("Raider charges Guard")
+	assert_str(_card_text("Raider strikes")).contains("Raider strikes with Chainblade")
+	assert_str(_card_text("Guard strikes back")).contains("no melee weapons")
+	assert_str(_card_text("Melee result")).contains("Guard loses the melee")
+	assert_str(_text_outside("Melee result")).not_contains("Melee result:")
+	assert_str(_card_text("Morale")).contains("morale")
+	assert_str(_card_text("Consolidation")).contains("Consolidation:")
+	await E2EBoot.settle(get_tree())
+
+
 ## Rulebook order of a charge with Impact into a Counter unit: Charge, Impact, Counter, the charger's strikes, the result.
 func test_impact_and_counter_get_their_own_cards_in_rulebook_order(timeout := 240000) -> void:
 	SoloHarness.instant(_main)

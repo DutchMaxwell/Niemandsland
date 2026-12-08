@@ -1779,7 +1779,10 @@ static func run_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
 	main._solo_stage_begin("%s charges %s" % [unit.get_name(), target.get_name()])
 	_charge_landing = true
 	_beat_actor = unit if report.has("charge_door") else null   # the charge call resolves the charger's beats: the core writes them first
-	var r: Dictionary = await drive(main, main._solo_core_ai_h, unit, t, true)
+	var show := {"cur": "Charge", "att": unit, "def": tu}
+	var r: Dictionary = await drive(main, main._solo_core_ai_h, unit, t, true, Callable(), false,
+		func(ev: String, a: Dictionary, faces: Array) -> void: await _melee_beat(main, t, show, ev, a, faces), {},
+		func(line: Dictionary) -> void: await _melee_line(main, show, line))
 	_beat_actor = null
 	_charge_landing = false
 	if str(r["step"]) == "done":

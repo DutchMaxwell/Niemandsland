@@ -44,8 +44,8 @@ func after_test() -> void:
 	_runner = null
 
 
-func _brawlers() -> GameUnit:
-	var u := E2EBoot.make_unit(_main, 1, "Brawlers", [Vector3.ZERO])
+func _brawlers(pid := 1) -> GameUnit:
+	var u := E2EBoot.make_unit(_main, pid, "Brawlers", [Vector3.ZERO])
 	(u.models[0] as ModelInstance).model_index = 0
 	var w := OPRApiClient.OPRWeapon.new()
 	w.name = "Great Axe"
@@ -73,4 +73,19 @@ func test_a_melee_strike_that_hits_bursts_at_the_struck_models_and_cleans_up(tim
 	await get_tree().create_timer(3.0).timeout
 	assert_int(_main.shot_show.get_children().filter(func(c: Node) -> bool: return c is FxBurst).size()) \
 		.override_failure_message("every melee burst is gone again").is_equal(0)
+	await E2EBoot.settle(get_tree())
+
+
+## The AI's charge bursts the same way: its door hands the hit strip the striker too.
+func test_an_ai_melee_strike_that_hits_bursts_at_the_struck_models(timeout := 240000) -> void:
+	var striker := _brawlers(2)
+	var foe := E2EBoot.make_unit(_main, 1, "Grunts", [Vector3(0.5 * INCH, 0, -0.5 * INCH), Vector3(0.5 * INCH, 0, 0.5 * INCH)])
+	_main.opr_army_manager.game_units[foe.unit_id] = foe
+	SoloHarness.auto_saves(_main)   # the charged player's saves roll without the dialog
+	SoloHarness.fast(_main)
+	CoreActivation._env = 1
+	assert_bool(await SoloHarness.ai_charge(_main, striker, {"target": foe})).is_true()
+	assert_int(_melee_sounds.size()).override_failure_message("12 attacks at 4+ hit: the struck models show it").is_greater(0)
+	assert_int(_melee_sounds.size()).override_failure_message("never more than the struck unit's models").is_less_equal(2)
+	assert_int(_bursts).override_failure_message("flash, sparks and dust per struck model").is_greater_equal(3 * _melee_sounds.size())
 	await E2EBoot.settle(get_tree())
