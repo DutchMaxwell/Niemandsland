@@ -198,8 +198,8 @@ func test_a_hotseat_auto_table_consolidates_a_human_unit_through_the_door(timeou
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	var sc := _controller([])
 	var human := _unit(1, "Wardens", 20.0, -6.0)
-	_unit(2, "Raiders", 20.0, 6.0)
-	sc.consolidate_after_melee_win(human)
+	var foe := _unit(2, "Raiders", 20.0, 6.0)
+	sc._move_toward(human, sc.unit_centre(foe), 3.0, false)   # the winner's 3" consolidation, as a move of a human unit
 	_assert_door_landing(human, "hotseat auto consolidation")
 
 
