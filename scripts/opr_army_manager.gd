@@ -2307,12 +2307,19 @@ static func expand_auras_of(units: Array, by_unit: Dictionary) -> void:
 
 
 func _attach_joined_heroes(army: OPRApiClient.OPRArmy) -> void:
-	attach_joined_heroes_of(army.units, unit_to_game_unit)
+	last_hero_join_refusals = attach_joined_heroes_of(army.units, unit_to_game_unit)
+
+
+## The battle-log lines of the last army's refused Hero joins (main logs them once the army stands).
+var last_hero_join_refusals: Array = []
 
 
 ## The joined-Hero pass with its GameUnit lookup handed IN — same split as
-## expand_auras_of above (NML-1105).
-static func attach_joined_heroes_of(units: Array, by_unit: Dictionary) -> void:
+## expand_auras_of above (NML-1105). The rules core judges every join (GF / AoF 3.6.1 p.2: "Heroes with up to
+## Tough(6) may deploy as part of one multi-model unit without another Hero"; the Skirmish books never join):
+## a refused Hero stays its own unit, its list link is cleared, and the returned lines say why.
+static func attach_joined_heroes_of(units: Array, by_unit: Dictionary) -> Array:
+	var refusals: Array = []
 	# Index every unit's GameUnit by its selectionId.
 	var by_selection: Dictionary = {}
 	for unit in units:
@@ -2326,7 +2333,17 @@ static func attach_joined_heroes_of(units: Array, by_unit: Dictionary) -> void:
 		var hero_unit: GameUnit = by_unit.get(unit)
 		var host_unit: GameUnit = by_selection.get(unit.join_to_unit)
 		if hero_unit and host_unit and hero_unit != host_unit:
-			EquipmentDistributor.attach_hero_to_unit(hero_unit, host_unit)
+			var why := str((ClassDB.instantiate("NmlCore") as Object).call("hero_join_refusal",
+				RulesRegistry.system_of_unit(hero_unit), AiActRecorder.rules_epoch,
+				OPRApiClient._tough_from_rules(unit.special_rules), host_unit.models.size(),
+				host_unit.get_attached_heroes().size(), host_unit.has_special_rule("Hero")))
+			if why.is_empty():
+				EquipmentDistributor.attach_hero_to_unit(hero_unit, host_unit)
+				continue
+			unit.join_to_unit = ""   # the capture derives joins from the list link: it must not re-join him
+			refusals.append("%s does not join %s - %s (%s)" % [hero_unit.get_name(), host_unit.get_name(), why,
+				OPRApiClient.rules_cite(RulesRegistry.system_of_unit(hero_unit))])
+	return refusals
 
 
 # ===== Round Management =====
