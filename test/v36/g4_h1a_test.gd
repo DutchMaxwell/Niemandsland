@@ -102,7 +102,7 @@ func _foe() -> GameUnit:
 
 func test_a_dangerous_terrain_test_is_its_own_leg() -> void:
 	var u := _foe()
-	await _main._run_ai_dangerous(u, 3)
+	await CoreActivation.run_dangerous(_main, u, 3)
 	assert_array(_legs()).is_equal(["dangerous"])
 
 
@@ -172,7 +172,7 @@ func test_the_pre_block_carries_the_shooters_own_dangerous_terrain_losses() -> v
 	_main.seed_tray_rng(1)
 	var tries := 0
 	while _wounds_total(runner) == 10 and tries < 30:
-		await SoloHarness.ai_dangerous(_main, runner, 6)
+		await CoreActivation.run_dangerous(_main, runner, 6)
 		tries += 1
 	assert_int(_wounds_total(runner)).override_failure_message("fixture broken: the dangerous test must wound the runners").is_less(10)
 	SoloHarness.hand_over_flags(_main, start)   # the activation's hand-over to the cast leg
@@ -248,7 +248,7 @@ func test_below_epoch_73_nothing_new_is_written() -> void:
 	var foe := _foe()
 	_open_act(caster)
 	var start: Dictionary = SoloHarness.unit_flags(_main)
-	await SoloHarness.ai_dangerous(_main, foe, 3)
+	await CoreActivation.run_dangerous(_main, foe, 3)
 	(foe.models[1] as ModelInstance).is_alive = false
 	SoloHarness.place_spell_tokens(_main, "Breath of Change", [caster], BREATH_OF_CHANGE)
 	SoloHarness.record_pre_leg(_main, start)

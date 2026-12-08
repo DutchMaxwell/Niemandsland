@@ -47,10 +47,7 @@ static func shooting_morale(
 
 
 static func run_dangerous(main: Node, unit: GameUnit, dice: int, opts := {}) -> Dictionary:
-	if has_core_method("run_dangerous"):
-		return await CA.call("run_dangerous", main, unit, dice, opts)
-	await main._run_ai_dangerous(unit, dice)
-	return {"core": false}
+	return await CA.call("run_dangerous", main, unit, dice, opts)
 
 
 static func set_unstable_cause(main: Node, unit: GameUnit) -> void:
