@@ -7,9 +7,8 @@ beats scripts/main.gd:_solo_resolve_spot 17 1
 beats scripts/main.gd:solo_begin_spot 48 1
 beats TOTAL 213 7
 cast TOTAL 0 0
-dangerous_morale scripts/main.gd:_run_ai_dangerous 24 0
 dangerous_morale scripts/main.gd:_solo_shooting_morale 43 1
-dangerous_morale TOTAL 67 1
+dangerous_morale TOTAL 43 1
 deploy_arrival scripts/main.gd:_ambush_turn_timeout_s 1 1
 deploy_arrival scripts/main.gd:_hotseat_ambush_arrivals 30 2
 deploy_arrival scripts/main.gd:_hotseat_rapid_ambush_round_one 24 1
@@ -445,4 +444,4 @@ adapter deployment scripts/solo/solo_controller.gd:point_in_deploy_zone 5 return
 adapter deployment scripts/solo/solo_controller.gd:reinforcement_zone_text 7 builds a log or prompt text from values other functions decided
 adapter deployment scripts/terrain_overlay.gd:set_style_zones 7 draws zones or tray bands
 adapter deployment scripts/terrain_overlay.gd:style_zones 4 draws zones or tray bands
-TABLE LINES LEFT: 7748
+TABLE LINES LEFT: 7724

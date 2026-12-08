@@ -203,9 +203,7 @@ func test_the_default_refuses_a_dangerous_test_the_table_rolled() -> void:
 
 
 ## A one-model unit whose own Dangerous test kills it (one die, a 1) fires nothing and tests no morale. No golden shape
-## covers it, so the table is the oracle here: the same unit and seed through `_run_ai_dangerous` then the body's guard
-## (a destroyed unit stops) must leave the same final state and tray rng as the core's one call. Seeds 0-39; the
-## case needs at least three seeds that wipe the unit and three that leave it standing.
+## covers it; the table that once was the oracle here is deleted, the pin below is the core's own count over seeds 0-39.
 func _lone_case(seed: int, via_core: bool) -> Dictionary:
 	var spec: Dictionary = (Harness.dangerous_scenarios()[0]["attacker"] as Dictionary).merged({"models": 1}, true)
 	var rifle: Dictionary = (Harness.RIFLE as Dictionary).merged({"count": 1}, true)
@@ -218,12 +216,6 @@ func _lone_case(seed: int, via_core: bool) -> Dictionary:
 		var ok: bool = await CoreActivation.run_ai(_main, att, {"action": AiDecision.Action.ADVANCE, "moved": true}, dfn, h, [], true)
 		assert_bool(ok).override_failure_message("the core refused a lone unit's activation (seed %d)" % seed).is_true()
 		_main.solo_controller._core_node_ready().release(h)
-	else:
-		await _main._run_ai_dangerous(att, OPRArmyManager.dangerous_dice_for(att))
-		if not att.is_destroyed():
-			await _main._run_ai_shooting({"unit": att, "moved": true})
-			if not att.is_destroyed():
-				await _main._solo_shooting_morale(att, 1, _main._roller_label(att), 1, "Dangerous terrain")
 	var rec := {"final": Harness._final_rows(Harness._final([att, dfn])), "rng": Harness._rng_state(_main),
 		"gone": att.is_destroyed()}
 	Harness._unpaint_cover(_main, painted)

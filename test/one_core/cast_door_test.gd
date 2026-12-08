@@ -180,7 +180,7 @@ func _run(spell: Dictionary, seed: int, mode: String, opts := {}) -> Dictionary:
 		if dangerous > 0 and takes:
 			report["core_dangerous"] = dangerous   # the body's deferral: the core's one call pays it
 		elif dangerous > 0:
-			await _main._run_ai_dangerous(caster, dangerous)
+			await CoreActivation.run_dangerous(_main, caster, dangerous)
 		await _main._solo_ai_casts(caster, report, takes)
 		await _main._solo_ai_core_call(caster, report, foe if shoot else null, shots)
 		out_marked = report.has("cast_door")
