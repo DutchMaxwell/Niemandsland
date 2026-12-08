@@ -51,3 +51,12 @@ existing deployment parity suites green with zero script errors.
   may deploy as part of one multi-model unit without another Hero"; the Skirmish books never join. A refused Hero
   deploys as his own unit with a battle-log line. Proof: `test/hero_join_gate_test.gd`, the cargo case
   `rules::tests::a_hero_joins_only_by_the_book`. Epoch: none (joins are list input; a record carries its attachments).
+
+## 6. Deployment start judged by the rules core
+
+- [x] 6.2 refactor(core): the start gate asks `NmlCore.deploy_start_refusal` (`deployment::deploy_start_refusal`): GF /
+  AoF Advanced 3.6.0 p.6 "Once all units have been deployed, the game begins"; set aside (Ambush, mission reserve),
+  embarked, joined or dead units never hold the start; Scouts are not exempt. Proof:
+  `test/one_core/core_deploy_start_gate_door_test.gd` (parity sweep against the frozen table law), the deletion blocker
+  `test_no_table_code_decides_which_units_hold_the_start`, `core/nml-core/src/tests/deployment/deploy_judge.rs`.
+  Epoch: none (the gate refuses a button press; no recorded game changes).

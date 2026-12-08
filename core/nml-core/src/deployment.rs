@@ -4079,6 +4079,34 @@ pub fn deploy_break(unit: &[JudgedBase], scout: bool, enemies: &[JudgedBase], ar
     }
 }
 
+/// One unit as the start gate sees it (`deploy_start_refusal`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GateUnit {
+    pub alive: bool,
+    /// A Hero joined to a unit: it stands with its host.
+    pub attached: bool,
+    /// Set aside as a mission reserve.
+    pub reserve: bool,
+    /// Has Ambush: "May be set aside before deployment".
+    pub ambush: bool,
+    /// Inside a transport: "Transports may deploy with units inside".
+    pub embarked: bool,
+    /// Its models are still off the table (on the tray).
+    pub off_table: bool,
+}
+
+/// The start gate (GF / AoF Advanced Rulebook 3.6.0 p.6: "Once all units have been deployed, the game begins with the
+/// first round"): the indices of `units` that still have to be placed before play may start. A unit set aside (Ambush,
+/// 3.6.1 army book "May be set aside before deployment"; a mission reserve), riding in a transport ("Transports may
+/// deploy with units inside"), joined to a host, or dead does not hold the start. Scouts are not exempt: their placement
+/// is part of deployment.
+pub fn deploy_start_refusal(units: &[GateUnit]) -> Vec<usize> {
+    units.iter().enumerate()
+        .filter(|(_, u)| u.alive && u.off_table && !u.attached && !u.reserve && !u.ambush && !u.embarked)
+        .map(|(i, _)| i)
+        .collect()
+}
+
 /// Base overlap below this is noise, not a fault: `SoloController.OVERLAP_EPS_M` (0.5 mm) in inches.
 pub const SETTLE_OVERLAP_TOL_IN: f64 = 0.0005 / crate::IN2M;
 /// Containment slack in metres (the same 0.5 mm): a base touching its zone or the table edge is inside.

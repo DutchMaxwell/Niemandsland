@@ -73,3 +73,23 @@ fn a_fractional_disc_zone_keeps_its_float_centre() {
     assert_eq!(deploy_break(&rim, false, &[], &area, EPOCH_105_ZONE_BASE_EDGE), Some(DeployBreak::OutsideZone));
     assert_eq!(deploy_break(&rim, false, &[], &area, EPOCH_104_TWO_BEARERS), None);
 }
+
+/// GF / AoF Advanced Rulebook 3.6.0 p.6 "Once all units have been deployed, the game begins": a unit still on the tray
+/// holds the start, unless it is set aside (Ambush "May be set aside before deployment", a mission reserve), rides in a
+/// transport ("Transports may deploy with units inside"), is a joined Hero or is dead.
+#[test]
+fn play_starts_only_when_every_unit_is_deployed_or_set_aside() {
+    use crate::deployment::{deploy_start_refusal, GateUnit};
+    let tray = GateUnit { alive: true, off_table: true, ..GateUnit::default() };
+    let down = GateUnit { off_table: false, ..tray };
+    assert_eq!(deploy_start_refusal(&[down, tray, down]), vec![1], "the unit on the tray holds the start");
+    assert!(deploy_start_refusal(&[down, down]).is_empty(), "all down: play starts");
+    let excused = [
+        GateUnit { ambush: true, ..tray },
+        GateUnit { reserve: true, ..tray },
+        GateUnit { embarked: true, ..tray },
+        GateUnit { attached: true, ..tray },
+        GateUnit { alive: false, ..tray },
+    ];
+    assert!(deploy_start_refusal(&excused).is_empty(), "set aside, embarked, joined or dead never hold the start");
+}
