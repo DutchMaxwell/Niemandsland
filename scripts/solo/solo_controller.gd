@@ -5979,10 +5979,10 @@ static func reinforcement_enemy_ring_m() -> float:
 	return 0.0
 
 
-## Where the copy may land, in the battle log's words: `within 9" of a table edge`, plus
+## Where the copy may land, in the battle log's words (the book's own "fully"): `fully within 9" of a table edge`, plus
 ## ` and over 9" from every enemy` once the ring applies.
 static func reinforcement_zone_text(band_m: float) -> String:
-	var text := "within %d\" of a table edge" % roundi(band_m / INCHES_TO_METERS)
+	var text := "fully within %d\" of a table edge" % roundi(band_m / INCHES_TO_METERS)
 	if reinforcement_enemy_ring_m() > 0.0:
 		text += " and over %d\" from every enemy" % roundi(reinforcement_enemy_ring_m() / INCHES_TO_METERS)
 	return text

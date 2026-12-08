@@ -244,6 +244,26 @@ static func ai_core_activation(
 	return {"takes": takes, "start": start}
 
 
+## The record a vs-target Mark leaves on the marked enemy, written through the living record seam
+## (`_solo_record_spell_mod`) from the bearer's own registry entries: beneficiary "attackers",
+## once, no live overlay. For tests of what READS a mark; where a mark may land is the core's.
+static func land_vs_mark(main: Node, bearer: GameUnit, target: GameUnit) -> void:
+	for e in RulesRegistry.unit_rules_of_primitive(bearer, "Utility Buff"):
+		var params: Dictionary = (e as Dictionary).get("params", {})
+		if not bool(params.get("vs_target", false)):
+			continue
+		var mark := str((e as Dictionary)["name"])
+		var grant := str(params.get("grants_rule", mark.trim_suffix(" Mark")))
+		var effect := {
+			"grants_rule": grant if not grant.is_empty() else mark.trim_suffix(" Mark"),
+			"scope": str(params.get("scope", "")),
+			"beneficiary": "attackers",
+			"duration": "once",
+			"no_live_grant": true,
+		}
+		main._solo_record_spell_mod(target, mark, effect)
+
+
 ## The owner's #172 wound prompt (`_solo_prompt_wound_allocation`) waiting for a click:
 ## click `target`'s model `index` (-1 = right-click, which ends the list).
 ## False when no click is waiting.
