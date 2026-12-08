@@ -6,18 +6,10 @@ extends GdUnitTestSuite
 
 class Probe extends "res://scripts/main.gd":
 	var faces: Array = []
-	var defense_seen := -1
 
 	func _solo_tray_roll(_count: int, _target: int, _owner: String, _kind: String = "attack",
 			_purpose: String = "") -> Array:
 		return faces
-
-	func _solo_resolve_saves(_striker: GameUnit, _defender: GameUnit, _weapon: String, _faces: Array,
-			_hits: int, base_defense: int, _profile: Dictionary, _human: bool, _melee: bool,
-			_deadly: bool = true, _charging: bool = false, _dist: float = -1.0,
-			_solo: Dictionary = {}, _shooting: bool = false) -> int:
-		defense_seen = base_defense
-		return 0
 
 
 var _epoch_before := 0

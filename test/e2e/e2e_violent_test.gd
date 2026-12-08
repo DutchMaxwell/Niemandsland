@@ -64,30 +64,3 @@ func test_shred_alias_profiles_keep_attack_type_gates() -> void:
 				assert_bool(bool(profiles[0].get("shred", false))).is_true()
 			else:
 				assert_bool(bool(profiles[0].get("shred", false))).is_false()
-
-
-func test_violent_wound_delta_and_named_save_log() -> void:
-	var expected_rng := RandomNumberGenerator.new()
-	expected_rng.seed = 1300
-	var ones := 0
-	for _i in range(60):
-		if expected_rng.randi_range(1, 6) == 1:
-			ones += 1
-	assert_int(ones).is_greater(0)
-	var plain := _unit([], "gf", "infected_colonies")
-	var violent := _unit(["Violent"], "gf", "infected_colonies")
-	var foe := _unit([], "gf", "infected_colonies")
-	var profile := {"range": 0, "ap": 0, "rules": []}
-	_main.seed_tray_rng(1300)
-	var baseline: int = await _main._solo_resolve_saves(plain, foe, "Blade", [], 60, 2,
-		profile, false, true)
-	profile["shred"] = _main._solo_shred_facet_applies(violent, 0)
-	_main.seed_tray_rng(1300)
-	var log_start: int = _main.battle_log.entries().size()
-	var wounds: int = await _main._solo_resolve_saves(violent, foe, "Blade", [], 60, 2,
-		profile, false, true)
-	assert_int(wounds - baseline).is_equal(ones)
-	var text := ""
-	for entry in _main.battle_log.entries().slice(log_start):
-		text += str(entry["text"]) + "\n"
-	assert_str(text).contains("Violent:")

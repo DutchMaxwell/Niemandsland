@@ -215,10 +215,9 @@ deploy_sequence scripts/solo/solo_controller.gd:unit_has_scout 13 11
 deploy_sequence scripts/solo/solo_controller.gd:unit_has_vanguard 10 1
 deploy_sequence scripts/solo/solo_controller.gd:vanguard_notes 4 1
 deploy_sequence TOTAL 1249 163
-hit_save_shared scripts/main.gd:_solo_land_wounds 18 3
-hit_save_shared scripts/main.gd:_solo_resolve_saves 122 2
-hit_save_shared scripts/main.gd:_solo_save_batch 237 4
-hit_save_shared TOTAL 377 9
+hit_save_shared scripts/main.gd:_solo_land_wounds 18 1
+hit_save_shared scripts/main.gd:_solo_save_batch 237 1
+hit_save_shared TOTAL 255 2
 human_cast TOTAL 0 0
 human_shoot TOTAL 0 0
 marker_setup scripts/main.gd:_solo_defender_places_markers 31 1
@@ -249,10 +248,10 @@ planner scripts/solo/ai_spell.gd:bridge_flag_for 15 1
 planner scripts/solo/ai_spell.gd:cast_success_chance 7 11
 planner scripts/solo/ai_spell.gd:cast_target 7 8
 planner scripts/solo/ai_spell.gd:granted_rules_of 9 10
-planner scripts/solo/ai_spell.gd:mods_for 56 10
+planner scripts/solo/ai_spell.gd:mods_for 56 9
 planner scripts/solo/ai_spell.gd:plan_interference 10 2
 planner scripts/solo/ai_spell.gd:spell_amplifier_mod 28 1
-planner TOTAL 232 69
+planner TOTAL 232 68
 planner_shared scripts/solo/ai_combat_math.gd 574 6
 planner_shared scripts/solo/ai_ev.gd:MOST_MODELS_DEFENCE 4 1
 planner_shared scripts/solo/ai_ev.gd:MOST_MODELS_GUARDED 5 1
@@ -275,7 +274,7 @@ planner_shared scripts/solo/ai_ev.gd:_stamp_weapon_bane_alias 25 1
 planner_shared scripts/solo/ai_ev.gd:aircraft_hit_penalty 6 2
 planner_shared scripts/solo/ai_ev.gd:aura_granted_rule 21 2
 planner_shared scripts/solo/ai_ev.gd:aura_granted_rules 16 1
-planner_shared scripts/solo/ai_ev.gd:bane_applies 17 2
+planner_shared scripts/solo/ai_ev.gd:bane_applies 17 1
 planner_shared scripts/solo/ai_ev.gd:bane_boost_window 26 1
 planner_shared scripts/solo/ai_ev.gd:block_chance 9 8
 planner_shared scripts/solo/ai_ev.gd:brace_unit_rule 10 2
@@ -305,7 +304,7 @@ planner_shared scripts/solo/ai_ev.gd:takedown_rule_for_profile 10 2
 planner_shared scripts/solo/ai_ev.gd:unit_rating 14 13
 planner_shared scripts/solo/ai_ev.gd:versatile_best_mode 14 2
 planner_shared scripts/solo/ai_ev.gd:versatile_enabled 5 2
-planner_shared TOTAL 1850 250
+planner_shared TOTAL 1850 249
 planner_tag erlkoenig 52 692
 planner_tag live_helper 5 32
 planner_tag table_dead 16 90
@@ -320,11 +319,8 @@ owner beats beats_strafing 2 one-core-beats/strafing
 owner beats TOTAL 7 -
 owner dangerous_morale other_rule_hits 1 H-38
 owner dangerous_morale TOTAL 1 -
-owner hit_save_shared deathstrike 2 P4.D-49/H-35
 owner hit_save_shared other_rule_hits 2 H-38
-owner hit_save_shared self_destruct 2 P4.D-49/H-35
-owner hit_save_shared table_internal 3 H-46
-owner hit_save_shared TOTAL 9 -
+owner hit_save_shared TOTAL 2 -
 owner move_tree move_tree_decision 2 one-core-move/4.6
 owner move_tree TOTAL 2 -
 AI LAYER LINES: 2218
@@ -444,4 +440,4 @@ adapter deployment scripts/solo/solo_controller.gd:point_in_deploy_zone 5 return
 adapter deployment scripts/solo/solo_controller.gd:reinforcement_zone_text 7 builds a log or prompt text from values other functions decided
 adapter deployment scripts/terrain_overlay.gd:set_style_zones 7 draws zones or tray bands
 adapter deployment scripts/terrain_overlay.gd:style_zones 4 draws zones or tray bands
-TABLE LINES LEFT: 7695
+TABLE LINES LEFT: 7573
