@@ -1223,13 +1223,7 @@ func _solo_activate_one_ai_body() -> GameUnit:
 				report["core_dangerous"] = int(report["dangerous_dice"])
 				await _solo_ai_core_call(unit, report, null, [])
 			else:
-				var idle_alive: int = SoloController.combined_alive(unit)
-				var idle_wounds: int = _solo_unit_wounds_now(unit)
-				await _run_ai_dangerous(unit, int(report["dangerous_dice"]))
-				# GF 3.6 p.10: wounds that leave the unit at half or less owe the end-of-activation morale test; a Shaken
-				# unit fails it without a die (the core's order: test while Shaken, recover last).
-				if not unit.is_destroyed():
-					await _solo_shooting_morale(unit, idle_alive, _roller_label(unit), idle_wounds, "Dangerous terrain")
+				await CoreActivation.run_dangerous(self, unit, int(report["dangerous_dice"]), {"check_morale": true})
 			if unit.is_destroyed():
 				return unit
 		if bool(report.get("aircraft", false)) and not solo_controller.last_move_paths.is_empty():
@@ -1311,7 +1305,7 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	if core_dangerous:
 		report["core_dangerous"] = dangerous_dice
 	elif dangerous_dice > 0:
-		await _run_ai_dangerous(unit, dangerous_dice)
+		await CoreActivation.run_dangerous(self, unit, dangerous_dice)
 	report["dangerous_wounds_taken"] = wounds_before_dangerous - _solo_unit_wounds_now(unit)   # rules 3.6 melee tally
 	if _solo_activation_unit_gone(unit):
 		return unit
@@ -1382,8 +1376,8 @@ func _solo_activate_one_ai_body() -> GameUnit:
 	# the end of an activation"), so it is excluded here. It fires on wounds that leave the unit at ≤half.
 	if dangerous_models > 0 and not unit.is_destroyed() and not bool(report.get("core_took_dangerous", false)) \
 			and int(report.get("action", 0)) != AiDecision.Action.CHARGE:
-		await _solo_shooting_morale(unit, alive_before_dangerous, _roller_label(unit), wounds_before_dangerous,
-			"Dangerous terrain")
+		await CoreActivation.run_wound_morale(self, unit, alive_before_dangerous, wounds_before_dangerous,
+			{"cause": "Dangerous terrain"})
 	# Below rules 3.6 the Spotter is the activation's END beat. The core's call fires it for a taken bearer and lands
 	# `spotted_round`; a bearer the core did not spot (one it does not know as a Spotter) is held (OD-B1).
 	if unit != null and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 and bool(report.get("core_took_beats", false)) \
@@ -5157,7 +5151,7 @@ func _solo_pay_dangerous(unit: GameUnit, report: Dictionary, pre_cast_only := fa
 	var dice := int(report.get("core_dangerous", 0))
 	report.erase("core_dangerous")
 	if dice > 0:
-		await _run_ai_dangerous(unit, dice)
+		await CoreActivation.run_dangerous(self, unit, dice)
 	if pre_cast_only:
 		return
 	if report.erase("core_beats") and not _solo_activation_unit_gone(unit):   # OD-B1: held, no table beat
@@ -9859,10 +9853,7 @@ func _on_transport_spill_dangerous(_transport: GameUnit, spilled: Array) -> void
 		var unit := (p as Array)[0] as GameUnit
 		if unit == null or unit.is_destroyed():
 			continue
-		if battle_log != null:
-			_log_rule_event(BattleLog.Category.COMBAT,
-				"%s takes its Dangerous Terrain test after the wreck (%s)" % [unit.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
-		await _run_ai_dangerous(unit, int((p as Array)[1]))
+		await CoreActivation.run_dangerous(self, unit, int((p as Array)[1]), {"wreck": true})
 
 
 ## Alive models of the unit INCLUDING its attached heroes (a unit is destroyed only when both are gone).
@@ -10137,6 +10128,14 @@ func _solo_choice_local(unit: GameUnit, id: String, options: Array, wounds := 0,
 		return ""
 	if id.get_slice(":", 0) == "wound_alloc":
 		return await _solo_pick_wound_slots(opr_army_manager.get_game_unit_by_id(id.get_slice(":", 2)), options, wounds)
+	if id.get_slice(":", 0) == "hero_morale":
+		var hu := opr_army_manager.get_game_unit_by_id(id.get_slice(":", 1))
+		if hu == null:
+			hu = unit
+		if hu == null:
+			return ""
+		return "hero" if await _solo_ask("Hero morale",
+			"Let a living Hero test morale for %s from now on?" % hu.get_name(), "Use Hero", "Use unit", true) else "unit"
 	if id.get_slice(":", 0) == "versatile_mode":   # step 22b: the table's own Versatile prompt, the answer as the core's option
 		var vm: Dictionary = await _solo_prompt_versatile(str(ctx.get("weapon", "Weapon")), ctx.get("recommended", {"ap": 1, "hit_mod": 0}))
 		return "ap" if int(vm.get("ap", 0)) > 0 else "hit"
@@ -11401,7 +11400,6 @@ func _solo_ask_hero_morale_once(unit: GameUnit) -> void:
 ## `cause` names the rule that forced the test; "" = shooting or melee (Rules 3.6 Banner, MOR-08).
 func _solo_morale_test(unit: GameUnit, owner: String, melee: bool = false, cause: String = "",
 		over_in: float = -1.0, charge_from_in: float = -1.0) -> bool:
-	await _solo_ask_hero_morale_once(unit)
 	return bool((await _solo_core_morale_test(unit, owner, melee, cause, over_in, charge_from_in)).get("passed", false))
 
 
@@ -11444,12 +11442,13 @@ func _solo_core_morale_test(unit: GameUnit, owner: String, melee: bool, cause: S
 		"melee": melee, "own_charge": own_charge, "cause": "" if own_charge else cause,
 		"over_in": over_in, "charge_from_in": charge_from_in, "rules_epoch": AiActRecorder.rules_epoch,
 		"use_hero": _solo_is_ai_unit(unit) or bool(unit.unit_properties.get("hero_tests_morale", true)),
+		"ask_hero_morale": not CoreActivation.hero_morale_probes(self, unit, []).is_empty(),
 	}
 	var cite := OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
 	var supplied: Array = []
 	var printed := 0
 	var r: Dictionary = {}
-	for _step in 6:
+	for _step in 8:
 		r = core.step_morale(h, unit.unit_id, opts, supplied)
 		var lines: Array = r.get("lines", [])
 		for i in range(printed, lines.size()):
@@ -11460,6 +11459,14 @@ func _solo_core_morale_test(unit: GameUnit, owner: String, melee: bool, cause: S
 			elif battle_log != null:
 				battle_log.log_event(int(line["category"]), text, true)
 		printed = maxi(printed, lines.size())
+		if str(r.get("step", "")) == "need_choice":
+			var id := str(r["id"])
+			var opt: String = await _owner_choice(unit, id, r.get("options", []), CoreActivation.choice_purpose(id))
+			var use_hero: bool = (opt != "unit")
+			unit.unit_properties["hero_tests_morale"] = use_hero
+			opts["use_hero"] = use_hero
+			opts["ask_hero_morale"] = false
+			continue
 		if str(r.get("step", "")) != "need_roll":
 			break
 		var kind := str(r["kind"])
@@ -11932,7 +11939,7 @@ func _run_player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Vari
 		_solo_spend_once_kind(unit, ["speed"])   # NML-006: speed once-mods are spent by the executed move
 	var dangerous_dice: int = int(report.get("dangerous_dice", 0))
 	if dangerous_dice > 0:
-		await _run_ai_dangerous(unit, dangerous_dice)
+		await CoreActivation.run_dangerous(self, unit, dangerous_dice)
 		if unit.is_destroyed():
 			return
 	if verb == AiDecision.Action.CHARGE:

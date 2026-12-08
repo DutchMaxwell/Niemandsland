@@ -7,9 +7,9 @@ beats scripts/main.gd:_solo_resolve_spot 17 1
 beats scripts/main.gd:solo_begin_spot 48 1
 beats TOTAL 213 7
 cast TOTAL 0 0
-dangerous_morale scripts/main.gd:_run_ai_dangerous 24 5
-dangerous_morale scripts/main.gd:_solo_shooting_morale 43 3
-dangerous_morale TOTAL 67 8
+dangerous_morale scripts/main.gd:_run_ai_dangerous 24 0
+dangerous_morale scripts/main.gd:_solo_shooting_morale 43 1
+dangerous_morale TOTAL 67 1
 hit_save_shared scripts/main.gd:_solo_apply_vs_marks 56 0
 hit_save_shared scripts/main.gd:_solo_hits 141 0
 hit_save_shared scripts/main.gd:_solo_land_wounds 18 4
@@ -69,7 +69,6 @@ planner_shared scripts/solo/ai_ev.gd:bane_boost_window 26 1
 planner_shared scripts/solo/ai_ev.gd:block_chance 9 8
 planner_shared scripts/solo/ai_ev.gd:brace_unit_rule 10 2
 planner_shared scripts/solo/ai_ev.gd:charge_score 39 4
-planner_shared scripts/solo/ai_ev.gd:classify 13 4
 planner_shared scripts/solo/ai_ev.gd:ctx_for 81 39
 planner_shared scripts/solo/ai_ev.gd:facet_applies 12 15
 planner_shared scripts/solo/ai_ev.gd:guarded_family_on 7 1
@@ -95,7 +94,7 @@ planner_shared scripts/solo/ai_ev.gd:takedown_rule_for_profile 10 2
 planner_shared scripts/solo/ai_ev.gd:unit_rating 14 13
 planner_shared scripts/solo/ai_ev.gd:versatile_best_mode 14 2
 planner_shared scripts/solo/ai_ev.gd:versatile_enabled 5 2
-planner_shared TOTAL 1863 257
+planner_shared TOTAL 1850 253
 planner_tag erlkoenig 52 692
 planner_tag live_helper 5 32
 planner_tag table_dead 16 90
@@ -108,11 +107,8 @@ owner beats beats_human_activation 1 one-core-beats/human-door
 owner beats beats_spot 2 one-core-beats/spot-choice
 owner beats beats_strafing 2 one-core-beats/strafing
 owner beats TOTAL 7 -
-owner dangerous_morale dangerous_ai_activation 5 H-44
-owner dangerous_morale dangerous_player_auto 1 H-32
 owner dangerous_morale other_rule_hits 1 H-38
-owner dangerous_morale transport_spill 1 H-41
-owner dangerous_morale TOTAL 8 -
+owner dangerous_morale TOTAL 1 -
 owner hit_save_shared deathstrike 2 P4.D-49/H-35
 owner hit_save_shared melee_exception 1 H-39
 owner hit_save_shared other_rule_hits 2 H-38
@@ -121,8 +117,9 @@ owner hit_save_shared table_internal 3 H-46
 owner hit_save_shared TOTAL 10 -
 owner move_tree move_tree_decision 3 one-core-move/4.6
 owner move_tree TOTAL 3 -
-AI LAYER LINES: 2205
+AI LAYER LINES: 2218
 ai_layer scripts/solo/ai_ev.gd:block_chance_from 16 Expected share of hits a defender saves, for AiSpell.spell_damage_ev, its only caller; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.
+ai_layer scripts/solo/ai_ev.gd:classify 13 Sorts a unit into shooter, fighter or mixed for the AI's move choice; called by _act, _commander_role and hit_and_run_move, never through the target pick the retreating strike uses.
 ai_layer scripts/solo/ai_planner.gd 250 Search knobs and the intent sentence for the log; read by the controller, main.gd, the hand-off adapter and the activation recorder.
 ai_layer scripts/solo/ai_position.gd 400 Scores candidate spots for the AI's position choice (advance spot, Hit & Run, Teleport); no dice; called by SoloController._solve_position only.
 ai_layer scripts/solo/ai_round_planner.gd 192 Assigns AI units to markers, a choice among legal moves; called by SoloController._plan_for_round only.
@@ -145,4 +142,4 @@ ai_layer scripts/solo/solo_controller.gd:_difficulty_target_pick 50 The AI picks
 ai_layer scripts/solo/solo_controller.gd:_plan_for_round 61 Assigns AI units to markers, a choice among legal moves; called by _act, _commander_ranged_hold, _nearest_uncontrolled_objective and prime_round_plan.
 ai_layer scripts/solo/solo_controller.gd:_solve_position 122 The AI picks a spot among legal ones and the move door referees the move; called by _act and hit_and_run_move.
 ai_layer scripts/solo/solo_controller.gd:prime_round_plan 8 Starts the round's marker assignment for the AI; called by main.gd's AI turn pump (_run_solo_ai_turn, _solo_pump).
-TABLE LINES LEFT: 3990
+TABLE LINES LEFT: 3977

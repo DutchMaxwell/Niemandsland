@@ -203,16 +203,17 @@ pub fn begin_round(statics: &[UnitStatic], state: &mut State, finished_first: Op
 /// Inputs for a standalone morale test (`step_morale`), mirroring `_solo_morale_test`.
 pub struct MoraleArgs {
     pub melee: bool, pub charged_by_enemy: bool, pub cause: Option<String>,
-    pub over_in: Option<f64>, pub charge_from_in: Option<f64>, pub use_hero: bool,
+    pub over_in: Option<f64>, pub charge_from_in: Option<f64>, pub use_hero: bool, pub ask_hero_morale: bool,
 }
 impl Default for MoraleArgs {
-    fn default() -> Self { Self { melee: false, charged_by_enemy: true, cause: None, over_in: None, charge_from_in: None, use_hero: true } }
+    fn default() -> Self { Self { melee: false, charged_by_enemy: true, cause: None, over_in: None, charge_from_in: None, use_hero: true, ask_hero_morale: false } }
 }
 
 /// One step of a standalone morale test on supplied dice faces.
 #[derive(Debug)]
 pub enum MoraleStep {
     NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, skip_great_banner: bool, lines: Vec<LogLine> },
+    NeedChoice { id: String, options: Vec<String>, owner: String, lines: Vec<LogLine> },
     Done { outcome: &'static str, self_wounds: i64, already_shaken: bool, skip_great_banner: bool, lines: Vec<LogLine> },
     Refused(String),
 }
@@ -220,6 +221,9 @@ pub enum MoraleStep {
 /// Run one step of the core morale resolver on `state` for roster key `key` with `supplied` dice groups.
 pub fn step_morale(statics: &[UnitStatic], state: &State, key: &str, args: &MoraleArgs, seams: Seams, supplied: &[Vec<u8>]) -> MoraleStep {
     let Some(i) = state.roster.keys.iter().position(|k| k == key) else { return MoraleStep::Refused("unknown unit".into()) };
+    if args.ask_hero_morale && crate::sim::hero_morale_available(statics, state, i, seams) {
+        return MoraleStep::NeedChoice { id: format!("hero_morale:{key}"), options: vec!["hero".into(), "unit".into()], owner: key.into(), lines: Vec::new() };
+    }
     let skip_gb = crate::sim::skip_great_banner(args.cause.as_deref(), seams.rules_epoch);
     match step_with(supplied, |tray| {
         let (mut st, mut shot) = (state.clone(), ShootResult::default());
