@@ -462,8 +462,23 @@ pub fn drop_difficult(statics: &[UnitStatic], state: &State, si: usize, terrain:
 
 /// Float noise of the distance check, in inches (the trail arrives as f32 world points).
 const MOVE_NOISE_IN: f64 = 1e-3;
+/// A player's own drop: the book gives no tolerance, 0.01" is float noise only.
+const PLAYER_DROP_SLACK_IN: f64 = 0.01;
 
+/// The check of a PLAYER's drop (`NmlCore.check_move`, `CoreActivation.place`): the allowance plus float noise, no more.
 pub fn check_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool) -> Check {
+    check_move_within(statics, state, si, seams, terrain, drop, enforce, PLAYER_DROP_SLACK_IN)
+}
+
+/// The check of the placement an activation STEP carries: a move the move door landed may run `DOOR_BAND_SLACK_IN` past
+/// its band (the door's own trim and gate), so the step accepts exactly that - a landed move is never refused here. A
+/// player's drag reached the step through `check_move` first and is held to its tighter bound there.
+pub fn check_landed_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool) -> Check {
+    check_move_within(statics, state, si, seams, terrain, drop, enforce, DOOR_BAND_SLACK_IN + MOVE_NOISE_IN)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_move_within(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool, slack_in: f64) -> Check {
     let (mode, m) = match drop.mode {
         ADVANCE => ("Advance", 0),
         RUSH => ("Rush", 1),
@@ -547,9 +562,7 @@ pub fn check_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams
     let flying_line = (flown > 0.01).then(|| LogLine { rule: "flying", category: Category::Movement, side: state.player[si],
         text: format!("{}: Flying - down {flown:.0} in with no drop or jump test", statics[state.roster.profile[si]].name), detail: None });
     let drop_line = drop_line.into_iter().chain(flying_line);
-    // One tolerance with the move door: its landing may run `DOOR_BAND_SLACK_IN` past the band; the rest is float noise
-    // between the door's f32 world frame and the trail measured here.
-    if x <= y + DOOR_BAND_SLACK_IN + MOVE_NOISE_IN {
+    if x <= y + slack_in {
         return Check::Ok { lines: drop_line.chain(jump_lines).collect() };
     }
     // The Difficult cap names itself: "the Rush allowance is 6.0"" alone read as a wrong Rush band to the player.
@@ -893,7 +906,7 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
     if let (true, Some((p, trails)), Some(pi), Some(si)) = (kind != HOLD, &placed, t.iter().rposition(|x| matches!(x, Input::Placed { .. })), at) {
         #[allow(clippy::needless_update)] // the plan's literal form: step 78 adds `from` to `Drop`
         let drop = Drop { mode: declared, placed: p.clone(), trails: trails.clone(), ..Default::default() };
-        match check_move(statics, state, si, seams, terrain, &drop, enforce) {
+        match check_landed_move(statics, state, si, seams, terrain, &drop, enforce) {
             Check::Refused { reason } => return ActStep::Refused { index: pi, reason },
             Check::Ok { lines } => moved = lines,
         }
@@ -4648,18 +4661,23 @@ mod tests {
     }
 
     /// The move door lands a full-band mover up to `DOOR_BAND_SLACK_IN` past its band (the trim's slack plus the gate's
-    /// packed-contact displacement); the step's distance check accepts that landing and nothing longer (RED on the old
-    /// 0.01" bound: the 6.05" trail is refused and the AI's volley after a landed move is held).
+    /// packed-contact displacement). The step's check (`check_landed_move`) accepts that landing and nothing longer (RED on
+    /// the old 0.01" bound: the 6.05" trail is refused and the AI's volley after a landed move is held). A player's own drop
+    /// (`check_move`) keeps the tight bound: 6.05" on a 6" band is refused (RED: route it through the door's slack).
     #[test]
-    fn a_trail_the_move_door_lands_is_inside_the_allowance() {
+    fn a_door_landed_trail_is_inside_the_allowance_and_a_players_drop_is_not() {
         let (st, statics) = squad_line();
-        let go = |d: f64, enforce| {
-            check_move(&statics, &st, 0, seams(), &Terrain::default(), &Drop { mode: ADVANCE, placed: east(d), trails: vec![trail(&[[0.0, 0.0], [d, 0.0]])] }, enforce)
-        };
-        assert_eq!(go(6.05, true), OK, "the gate's 0.05\" displacement of a full-band mover");
-        assert_eq!(go(6.0 + DOOR_BAND_SLACK_IN, true), OK, "the door's furthest landing");
-        assert_eq!(go(6.0 + DOOR_BAND_SLACK_IN, false), OK, "and no overrun line for it");
-        assert_eq!(go(6.08, true), refusal("Squad: a model moved 6.1\" - the Advance allowance is 6.0\"."), "past the door's slack");
+        let drop = |d: f64| Drop { mode: ADVANCE, placed: east(d), trails: vec![trail(&[[0.0, 0.0], [d, 0.0]])] };
+        let landed = |d: f64, enforce| check_landed_move(&statics, &st, 0, seams(), &Terrain::default(), &drop(d), enforce);
+        let dragged = |d: f64, enforce| check_move(&statics, &st, 0, seams(), &Terrain::default(), &drop(d), enforce);
+        let over = |x: &str| refusal(&format!("Squad: a model moved {x}\" - the Advance allowance is 6.0\"."));
+        assert_eq!(landed(6.05, true), OK, "the gate's 0.05\" displacement of a full-band mover");
+        assert_eq!(landed(6.0 + DOOR_BAND_SLACK_IN, true), OK, "the door's furthest landing");
+        assert_eq!(landed(6.0 + DOOR_BAND_SLACK_IN, false), OK, "and no overrun line for it");
+        assert_eq!(landed(6.08, true), over("6.1"), "past the door's slack");
+        assert_eq!(dragged(6.05, true), over("6.1"), "a player's drop: no door slack");
+        assert_eq!(dragged(6.009, true), OK, "float noise only");
+        assert!(matches!(dragged(6.05, false), Check::Ok { lines } if lines.len() == 1), "unenforced: the overrun line stays");
     }
 
     /// An Ethereal unit the table already placed this activation (`teleport_used`): its trail ends where the walk ended and
