@@ -768,6 +768,7 @@ func test_no_table_code_searches_a_created_units_spot() -> void:
 	assert_bool(create.contains("_solo_rule_unit_spots(")).override_failure_message("Spawn/Split searches itself").is_false()
 	assert_bool(pick.contains("_core_arrival_spots(") and create.contains("_core_arrival_spots(")).is_true()
 	assert_bool(_span(mn, "func _core_arrival_spots(").contains(".call(\"arrive_one\"")).is_true()
+	assert_str(_span(_source(CONTROLLER), "static func reinforcement_spots(")).override_failure_message("the table's lattice search is still there").is_empty()
 
 
 ## one-core-deploy 2.3: the mission reserve rules are the core's. The arrival die, the reserves a side loses with

@@ -224,7 +224,7 @@ fn combined_total(statics: &[UnitStatic], state: &State, i: usize, us: &UnitStat
 
 /// The living count a morale snapshot is taken on: host + joined heroes with C12 on, the host alone otherwise.
 #[inline]
-fn morale_alive(state: &State, i: usize, seams: Seams) -> i64 {
+pub(crate) fn morale_alive(state: &State, i: usize, seams: Seams) -> i64 {
     let i = morale_root(state, i, seams);
     if hero_size_on(state, i, seams) { combined_alive(state, i, seams) } else { state.alive[i] }
 }
@@ -232,7 +232,7 @@ fn morale_alive(state: &State, i: usize, seams: Seams) -> i64 {
 /// G4R3 F-MORALE-CHAIN (`EPOCH_73_V36`): the unit a shooting-morale test is about. A joined hero named as the
 /// target (host dead) is the table's unit's last model, so its test reads the CHAIN — host plus every joined
 /// hero (`combined_*`, `_solo_unit_wounds_now`) — not the hero as a unit of its own. Else `i`; below 73 always `i`.
-fn morale_root(state: &State, i: usize, seams: Seams) -> usize {
+pub(crate) fn morale_root(state: &State, i: usize, seams: Seams) -> usize {
     match state.attached_to[i] {
         Some(h) if seams.hero_attach && rule_on(seams.rules_epoch, EPOCH_73_V36) => h,
         _ => i,
@@ -280,7 +280,7 @@ fn unit_shaken(state: &State, i: usize, seams: Seams) -> bool {
 pub(crate) fn skip_great_banner(cause: Option<&str>, rules_epoch: u32) -> bool { cause.is_some() && rule_on(rules_epoch, crate::acts::EPOCH_73_V36) }
 
 /// `main._solo_unit_wounds_now`: from 73 the chain's wounds (host plus joined heroes), below 73 the unit's own.
-fn morale_wounds_left(state: &State, i: usize, seams: Seams) -> i64 {
+pub(crate) fn morale_wounds_left(state: &State, i: usize, seams: Seams) -> i64 {
     let r = morale_root(state, i, seams);
     let heroes: i64 = if seams.hero_attach && rule_on(seams.rules_epoch, EPOCH_73_V36) {
         state.attached[r].iter().map(|&h| wounds_left(state, h)).sum()
@@ -525,7 +525,7 @@ fn land_wounds_in_order(state: &mut State, ti: usize, mut left: i64, mut order: 
 /// The owner's answer to a target group's wound-allocation choice, as the group's landings consume
 /// it: ordered capture slots, first the Deadly wounds' picks, then the pool's. `at` = the models' positions when the
 /// choice opened (a landing never moves a survivor), so a slot's model is found again after any inline landing.
-struct AllocPicks {
+pub(crate) struct AllocPicks {
     picks: std::vec::IntoIter<usize>,
     slots: Vec<usize>,
     units: Vec<usize>,
@@ -566,7 +566,7 @@ fn land_beat_alloc(state: &mut State, ti: usize, id: &str, landed: i64, seams: S
 }
 
 /// Wound-allocation choice for an explicit `id` (volley group, cast `seq` or melee phase) over `ti` and its living joined heroes.
-fn open_alloc_id(state: &State, ti: usize, id: &str, (w, deadly): (i64, i64), tray: &mut Tray) -> Option<AllocPicks> {
+pub(crate) fn open_alloc_id(state: &State, ti: usize, id: &str, (w, deadly): (i64, i64), tray: &mut Tray) -> Option<AllocPicks> {
     tray.feed()?;
     let chain: Vec<usize> = std::iter::once(ti).chain(state.attached[ti].iter().copied())
         .filter(|&u| state.alive[u] > 0).collect();
@@ -636,7 +636,7 @@ fn land_deadly_group(state: &mut State, ti: usize, unsaved: i64, x: i64, seams: 
 
 /// The pool's `w` wounds, one per remaining pick (landed first); the caller lands the rest by `casualty_order`
 /// and gets the count left. Says the group's one allocation line.
-fn land_pool_picked(state: &mut State, ti: usize, w: i64, alloc: &mut AllocPicks, tray: &mut Tray) -> i64 {
+pub(crate) fn land_pool_picked(state: &mut State, ti: usize, w: i64, alloc: &mut AllocPicks, tray: &mut Tray) -> i64 {
     let mut left = w;
     while left > 0 {
         let Some((u, i)) = alloc.next(state, ti) else { break };
@@ -665,7 +665,7 @@ fn land_picked_or_auto(state: &mut State, ti: usize, id: &str, (w, exact): (i64,
 /// Rules 3.6 (`EPOCH_73_V36`, ruling D1) — a joined hero is part of the unit: the pool wounds the host's models
 /// cannot soak go on to its living joined heroes in `State::attached` order, heroes LAST (the table's
 /// `_solo_land_wounds` over the chain). Below 73, or without the attachment seam, the surplus is dropped.
-fn land_pool_wounds(state: &mut State, ti: usize, w: i64, exact: bool, seams: Seams, log: &mut Vec<String>) {
+pub(crate) fn land_pool_wounds(state: &mut State, ti: usize, w: i64, exact: bool, seams: Seams, log: &mut Vec<String>) {
     let mut left = land_wounds_with(state, ti, w, exact, seams.rules_epoch);
     if left <= 0 || !seams.hero_attach || !rule_on(seams.rules_epoch, EPOCH_73_V36) {
         return;
@@ -2094,11 +2094,11 @@ fn crossing_models_against(next: &State, legs: &[([f64; 2], [f64; 2])], ti: usiz
 }
 
 /// A chain's members before a landing: (unit, positions, wounds).
-type ChainBefore = Vec<(usize, Vec<[f64; 3]>, Vec<i64>)>;
+pub(crate) type ChainBefore = Vec<(usize, Vec<[f64; 3]>, Vec<i64>)>;
 
 /// `ti`'s chain (host, then its joined heroes) before a landing. Only a supplied tray takes it (a seeded
 /// one clones nothing); `land_chain_report` reads it after the landing.
-fn chain_snapshot(next: &State, ti: usize, tray: &Tray) -> Option<ChainBefore> {
+pub(crate) fn chain_snapshot(next: &State, ti: usize, tray: &Tray) -> Option<ChainBefore> {
     tray.feed().is_some().then(|| std::iter::once(ti).chain(next.attached[ti].iter().copied())
         .map(|u| (u, next.positions[u].clone(), next.wounds[u].clone())).collect())
 }
@@ -2106,7 +2106,7 @@ fn chain_snapshot(next: &State, ti: usize, tray: &Tray) -> Option<ChainBefore> {
 /// One-core P3 steps 7/25/27, shared by the volley and the move-through attacks: at the landing's stamp `_solo_apply_wounds`'s
 /// lines (main.gd:16582-16600): the wounds that landed on the chain, then per member the models it lost (main.gd:18376-18395,
 /// :25123); then one landing per changed member, its loss line said here. A seeded tray (`None`) says and records nothing.
-fn land_chain_report(statics: &[UnitStatic], next: &State, tray: &mut Tray, ti: usize, before: Option<ChainBefore>) {
+pub(crate) fn land_chain_report(statics: &[UnitStatic], next: &State, tray: &mut Tray, ti: usize, before: Option<ChainBefore>) {
     land_chain_report_inline(statics, next, tray, ti, before, 0);
 }
 
@@ -4946,7 +4946,7 @@ fn distance_in(state: &State, si: usize, ti: usize, seams: Seams, reach_m: Optio
 /// `dice="table"` then rolls a real die for it (`tray_morale`) where the EV path
 /// asks `morale_fails_expected`. A shooting fail is SHAKEN, never a Rout — Rout
 /// exists only in melee.
-fn shooting_morale_trigger(
+pub(crate) fn shooting_morale_trigger(
     state: &State,
     statics: &[UnitStatic],
     seams: Seams,
@@ -4984,7 +4984,7 @@ fn shooting_morale_trigger(
 /// The table's line when WOUNDS, not a lost model, call the shooting morale test (`_solo_shooting_morale`): a single model at half
 /// its Tough value, or a multi-model unit at half strength or less. `None` when a lost model called it (the table says nothing).
 #[allow(clippy::too_many_arguments)]
-fn shooting_morale_line(
+pub(crate) fn shooting_morale_line(
     state: &State, statics: &[UnitStatic], seams: Seams, us: &UnitStatic, ti: usize, alive_before: i64, wounds_before: i64,
 ) -> Option<String> {
     let root = morale_root(state, ti, seams);
@@ -8666,7 +8666,15 @@ fn tray_morale(
 }
 
 /// Outcome facts returned to the standalone morale door (`round::step_morale`).
-pub(crate) struct MoraleRun { pub outcome: Morale, pub self_wounds: i64, pub already_shaken: bool, pub skip_great_banner: bool }
+#[derive(Debug)]
+pub struct MoraleRun { pub outcome: Morale, pub self_wounds: i64, pub already_shaken: bool, pub skip_great_banner: bool }
+
+/// True when unit `i` has a living host and either a living attached Hero or an aura Hero that can lend morale Quality.
+pub(crate) fn hero_morale_available(statics: &[UnitStatic], state: &State, i: usize, seams: Seams) -> bool {
+    let root = morale_root(state, i, seams);
+    state.alive[root] > 0 && (state.attached[root].iter().any(|&h| state.alive[h] > 0)
+        || hero_aura_quality(statics, state, root, statics[state.roster.profile[root]].quality, seams).is_some())
+}
 
 /// `tray_morale` with its cause: `None` = shooting or melee, `Some(rule)` =
 /// any other rule that forced the test (`drop_banner_for_cause`).
@@ -8676,7 +8684,10 @@ pub(crate) fn tray_morale_for(
     cause: Option<&str>, seams: Seams, tray: &mut Tray, shot: &mut ShootResult,
     over_in: Option<f64>, charge_from_in: Option<f64>,
 ) {
-    let args = crate::round::MoraleArgs { melee, charged_by_enemy, cause: cause.map(str::to_string), over_in, charge_from_in, use_hero: true };
+    let root = morale_root(state, i, seams);
+    let use_hero = !hero_morale_available(statics, state, i, seams)
+        || tray.strike_back(&format!("hero_morale:{}", state.key(root)), state.key(root)).unwrap_or(true);
+    let args = crate::round::MoraleArgs { melee, charged_by_enemy, cause: cause.map(str::to_string), over_in, charge_from_in, use_hero, ask_hero_morale: false };
     tray_morale_step(state, statics, i, &args, false, seams, tray, shot);
 }
 
@@ -12935,7 +12946,9 @@ fn resolve_with(
                         .map(|u| (u, next.positions[u].clone(), next.wounds[u].clone())).collect::<Vec<_>>());
                     // R3-X2a (`EPOCH_73_V36`, lead ruling 2): the surplus wounds the host's models cannot soak go on to the
                     // joined hero (heroes last); below 73 `land_pool_wounds` drops them as before.
-                    land_pool_wounds(&mut next, si, w, seams.tray_exact, seams, &mut shot.log);
+                    let left = open_alloc_id(&next, si, &format!("wound_alloc:dangerous:{}:0", next.key(si)), (w, 0), tray)
+                        .map_or(w, |mut a| land_pool_picked(&mut next, si, w, &mut a, tray));
+                    if left > 0 { land_pool_wounds(&mut next, si, left, seams.tray_exact, seams, &mut shot.log); }
                     // One-core P3 step 59: one landing per changed chain member, stamped right after the test's draw.
                     for (u, at, wounds) in chain_before.into_iter().flatten() {
                         if let Some(l) = landing_of(&next, u, &at, &wounds, &tray.dead_slots(u)) {

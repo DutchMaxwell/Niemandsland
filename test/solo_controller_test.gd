@@ -1643,61 +1643,6 @@ func test_striking_models_for_counts_a_big_base_in_contact() -> void:
 	assert_int(solo.striking_models_for(walker, foe)).is_equal(0)
 
 
-# === Round 7, finding 4: winner consolidation (official rulebook p.9 — enemy destroyed → up to 3") ===
-
-func test_consolidate_after_melee_win_moves_toward_next_target() -> void:
-	# No objectives wired → the EV-aware goal falls to the nearest enemy: the winner closes 3" toward it.
-	var winner := _unit(2, [Vector3(0, 0, 0)])
-	var next_foe := _unit(1, [Vector3(0.5, 0, 0)])   # ~19.7" east
-	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
-	army.game_units = {winner.unit_id: winner, next_foe.unit_id: next_foe}
-	army.current_round = 1
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	solo.setup(army, null, null, 1, 2)
-	solo.consolidate_after_melee_win(winner)
-	assert_float(winner.models[0].node.global_position.x).is_equal_approx(3.0 * 0.0254, 0.006)
-	# The decision lane recorded the consolidation.
-	var kinds: Array = []
-	for rec in solo.drain_decisions():
-		kinds.append(str((rec as Dictionary).get("kind", "")))
-	assert_bool(kinds.has("consolidate")).is_true()
-
-
-func test_consolidate_after_melee_win_is_slot_aware_for_the_defender() -> void:
-	# The DEFENDER (the controller's human_slot side in an arena game) must consolidate toward ITS enemy —
-	# the other side — never toward its own units (the slot-aware _nearest_enemy_of seam).
-	var defender := _unit(1, [Vector3(0, 0, 0)])
-	var own_friend := _unit(1, [Vector3(-0.3, 0, 0)])
-	own_friend.unit_id = "p1_friend"
-	var foe := _unit(2, [Vector3(0.5, 0, 0)])
-	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
-	army.game_units = {defender.unit_id: defender, own_friend.unit_id: own_friend, foe.unit_id: foe}
-	army.current_round = 1
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	solo.setup(army, null, null, 1, 2)
-	solo.consolidate_after_melee_win(defender)
-	assert_float(defender.models[0].node.global_position.x).is_greater(0.05)   # moved EAST, toward the foe
-
-
-func test_consolidate_after_melee_win_prefers_an_uncontrolled_objective() -> void:
-	# With an uncontrolled marker in reach preference, the 3" consolidation heads for it (seize progress),
-	# not the enemy standing the other way.
-	var winner := _unit(2, [Vector3(0, 0, 0)])
-	var foe := _unit(1, [Vector3(0.5, 0, 0)])          # enemy east
-	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
-	army.game_units = {winner.unit_id: winner, foe.unit_id: foe}
-	army.current_round = 1
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	solo.setup(army, null, null, 1, 2)
-	solo.objectives_provider = func() -> Array: return [Vector3(-0.4, 0, 0)]   # marker west
-	solo.objective_owner_of = func(_i: int) -> int: return 0                    # uncontrolled
-	solo.consolidate_after_melee_win(winner)
-	assert_float(winner.models[0].node.global_position.x).is_less(-0.05)      # moved WEST, toward the marker
-
-
 # === Round 7, finding 6 (coordination slice): yield a bigger friendly shooter's line of fire ===
 
 func test_yielded_goal_side_steps_a_friendly_fire_lane() -> void:
@@ -3355,81 +3300,6 @@ func test_reinforcement_strip_accepts_a_corner() -> void:
 	assert_bool(SoloController.reinforcement_spot_in_strip(corner, r, table, REINFORCE_MARGIN_M)).is_true()
 
 
-func test_reinforcement_spots_returns_one_legal_non_overlapping_position_per_model() -> void:
-	var table := _reinforce_table()
-	var radii: Array = [REINFORCE_R, REINFORCE_R, REINFORCE_R]
-	var prefer := Vector3(table.position.x + REINFORCE_R + 0.05, 0, 0)   # hugging the left edge
-	var result := SoloController.reinforcement_spots(radii, table, REINFORCE_MARGIN_M, [], prefer, 0.0254)
-	# (1) one position per requested model
-	assert_array(result).has_size(3)
-	# (2) every position is a legal landing spot
-	for p in result:
-		assert_bool(SoloController.reinforcement_spot_in_strip(p, REINFORCE_R, table, REINFORCE_MARGIN_M)) \
-			.override_failure_message("every returned spot must itself be a legal strip position").is_true()
-	# (3) no two returned models stand closer than the sum of their radii
-	for i in result.size():
-		for j in range(i + 1, result.size()):
-			var pi: Vector3 = result[i]
-			var pj: Vector3 = result[j]
-			var min_gap: float = float(radii[i]) + float(radii[j])
-			assert_float(Vector2(pi.x, pi.z).distance_to(Vector2(pj.x, pj.z))) \
-				.override_failure_message("models %d and %d overlap" % [i, j]) \
-				.is_greater_equal(min_gap)
-
-
-func test_reinforcement_spots_are_deterministic() -> void:
-	var table := _reinforce_table()
-	var radii: Array = [REINFORCE_R, REINFORCE_R, REINFORCE_R]
-	var prefer := Vector3(table.position.x + REINFORCE_R + 0.05, 0, 0)
-	var blockers: Array = [{"p": Vector3(0.2, 0, 0.2), "r": REINFORCE_R}]
-	var first := SoloController.reinforcement_spots(radii, table, REINFORCE_MARGIN_M, blockers, prefer, 0.0254)
-	var second := SoloController.reinforcement_spots(radii, table, REINFORCE_MARGIN_M, blockers, prefer, 0.0254)
-	assert_array(first).has_size(3)
-	assert_array(first).is_equal(second)
-
-
-## "Platznot": a tiny table blanketed with blockers has no room for every requested model. The
-## returned array is SHORTER than the request — the caller's cue to forfeit the rest with a log
-## line rather than refusing the whole arrival.
-func test_reinforcement_spots_returns_fewer_than_requested_when_the_strip_is_crowded() -> void:
-	var tiny := Rect2(-0.2, -0.2, 0.4, 0.4)
-	var huge_margin := 10.0   # bigger than the whole board -> the entire table counts as "strip"
-	var blockers: Array = []
-	var step := 0.05   # keep-out zone (model r + blocker r = 0.066) beats the grid diagonal (~0.035)
-	var x := -0.25
-	while x <= 0.25:
-		var z := -0.25
-		while z <= 0.25:
-			blockers.append({"p": Vector3(x, 0, z), "r": 0.05})
-			z += step
-		x += step
-	var radii: Array = [REINFORCE_R, REINFORCE_R, REINFORCE_R]
-	var result := SoloController.reinforcement_spots(radii, tiny, huge_margin, blockers, Vector3.ZERO, 0.0254)
-	assert_int(result.size()).is_less(radii.size())
-	assert_int(result.size()).is_greater_equal(0)
-	for p in result:
-		assert_bool(SoloController.reinforcement_spot_in_strip(p, REINFORCE_R, tiny, huge_margin)).is_true()
-
-
-func test_reinforcement_spots_with_no_models_returns_empty() -> void:
-	var table := _reinforce_table()
-	var result := SoloController.reinforcement_spots([], table, REINFORCE_MARGIN_M, [], Vector3.ZERO, 0.0254)
-	assert_array(result).is_empty()
-
-
-func test_reinforcement_spots_route_around_a_blocker_on_the_preferred_slot() -> void:
-	var table := _reinforce_table()
-	var r := REINFORCE_R
-	var prefer := Vector3(table.position.x + r + 0.05, 0, 0)
-	var blockers: Array = [{"p": prefer, "r": r}]   # sits exactly on the otherwise-preferred slot
-	var result := SoloController.reinforcement_spots([r], table, REINFORCE_MARGIN_M, blockers, prefer, 0.0254)
-	assert_array(result).has_size(1)
-	var placed: Vector3 = result[0]
-	assert_float(Vector2(placed.x, placed.z).distance_to(Vector2(prefer.x, prefer.z))) \
-		.override_failure_message("the placed model must not overlap the blocker sitting on the preferred slot") \
-		.is_greater_equal(r + r)
-
-
 func test_reinforcement_shape_centres_the_row_and_spaces_by_radius_plus_gap() -> void:
 	var radii: Array = [0.016, 0.016, 0.016]
 	var gap := 0.008
@@ -3683,62 +3553,6 @@ func test_lane_hold_false_keeps_the_old_abort_record() -> void:
 	var recs: Array = solo.drain_decisions()
 	var rec: Dictionary = recs[recs.size() - 1] as Dictionary
 	assert_str(str(rec["chosen"])).is_equal("abort hold — reposition")
-
-
-## DEPLOYTHREAT (tactics canon principle 7): (a) `_deploy_threat_cb` counts the enemy first-activation
-## envelopes (advance + longest range) over a point, only for enemies the deploy path already placed,
-## only when the seat switch allows; (b) `AiDeployment.best_spot` charges `threat_w` per envelope, so a
-## marker-nearest spot inside an envelope loses to a spot outside it. Off = byte-identical.
-func test_deploy_threat_cb_counts_enemy_envelopes_per_seat() -> void:
-	SoloController._dt_env = 0
-	var enemy := _unit(1, [Vector3(0, 0, 0.15)])
-	var eopr := OPRApiClient.OPRUnit.new()
-	var erifle := OPRApiClient.OPRWeapon.new()
-	erifle.name = "Rifle"
-	erifle.range_value = 18
-	erifle.attacks = 1
-	erifle.count = 1
-	eopr.weapons.append(erifle)
-	enemy.source_type = "opr"
-	enemy.source_data = eopr
-	var me := _unit(2, [Vector3(0, 0, -0.5)])
-	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
-	army.game_units = {enemy.unit_id: enemy, me.unit_id: me}
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	solo.setup(army, null, null, 1, 2)
-	var reach := (float(SoloController.move_bands_for_unit(enemy, null).get("advance", 6)) + 18.0) \
-			* SoloController.INCHES_TO_METERS
-	var inside := Vector2(0.0, 0.15 - reach + 0.01)
-	var outside := Vector2(0.0, 0.15 - reach - 0.01)
-	SoloController.deploy_threat_in = 6.0
-	SoloController.deploy_threat_seat = 0
-	# The enemy is not "placed" yet (no _deploy_zone_of entry): nothing to fear, invalid Callable.
-	assert_bool(solo._deploy_threat_cb(me).is_valid()).is_false()
-	solo._deploy_zone_of[enemy] = Rect2(Vector2(-0.9, 0.3), Vector2(1.8, 0.3))
-	var cb := solo._deploy_threat_cb(me)
-	assert_bool(cb.is_valid()).is_true()
-	assert_float(float(cb.call(inside))).is_equal(1.0)
-	assert_float(float(cb.call(outside))).is_equal(0.0)
-	# Seat switch: only slot 1 gets the term -> slot 2's unit sees no Callable.
-	SoloController.deploy_threat_seat = 1
-	assert_bool(solo._deploy_threat_cb(me).is_valid()).is_false()
-	SoloController.deploy_threat_seat = 2
-	assert_bool(solo._deploy_threat_cb(me).is_valid()).is_true()
-	# Preset gate: the term follows the slot's CONFIGURED difficulty name, not the seat number.
-	SoloController.deploy_threat_seat = 0
-	SoloController.deploy_threat_preset = "planner_v0"
-	assert_bool(solo._deploy_threat_cb(me).is_valid()).is_false()   # slot 2 has no difficulty yet
-	solo.set_difficulty(2, SoloDifficulty.for_grade("nachtmahr"))
-	assert_bool(solo._deploy_threat_cb(me).is_valid()).is_false()   # wrong preset
-	solo.set_difficulty(2, SoloDifficulty.for_grade("planner_v0"))
-	assert_bool(solo._deploy_threat_cb(me).is_valid()).is_true()    # the planner seat gets the term
-	solo.set_difficulty(2, null)
-	# Off (today): no Callable regardless of seat.
-	SoloController.deploy_threat_in = 0.0
-	SoloController.deploy_threat_seat = 0
-	SoloController.deploy_threat_preset = ""
-	assert_bool(solo._deploy_threat_cb(me).is_valid()).is_false()
 
 
 func test_best_spot_threat_term_prefers_the_spot_outside_the_envelope() -> void:

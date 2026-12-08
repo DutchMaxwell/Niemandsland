@@ -690,6 +690,8 @@ const POST_MELEE: &str = "post_melee:";
 /// Step 22a (OD-2: a player's own pick is asked of the player): the ids of the Versatile mode choice
 /// (`versatile_mode:<activating unit>`, options `ap` / `hit`) start with this. It rides the strike-back list (a two-way choice).
 const VERSATILE_MODE: &str = "versatile_mode:";
+/// Human owner choice of whether a living Hero tests morale for its unit (`hero_morale:<unit>`, options `hero` / `unit`).
+const HERO_MORALE: &str = "hero_morale:";
 
 /// One activation through the step API: the order rules, then the declared
 /// action (not moving = Hold) on the supplied faces and the LAST placement (`check_move` first).
@@ -847,6 +849,11 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
                 "hit" => Some(false),
                 _ => return ActStep::Refused { index: i, reason: format!("{option} is not an option of {id} (options: ap, hit)") },
             };
+            strike_back.retain(|w| w.1 != *id);
+            strike_back.push((i, id.clone(), answer));
+        } else if id.starts_with(HERO_MORALE) {
+            let answer = match option.as_str() { "" => None, "hero" => Some(true), "unit" => Some(false),
+                _ => return ActStep::Refused { index: i, reason: format!("{option} is not an option of {id} (options: hero, unit)") } };
             strike_back.retain(|w| w.1 != *id);
             strike_back.push((i, id.clone(), answer));
         } else if id.starts_with(REANIMATION_CHOICE) {
@@ -1014,6 +1021,8 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
             ["ap", "hit"]
         } else if c.id.starts_with(PUSH) {
             ["push", "no"]
+        } else if c.id.starts_with(HERO_MORALE) {
+            ["hero", "unit"]
         } else {
             ["strike", "hold"]
         }.map(String::from).to_vec();
