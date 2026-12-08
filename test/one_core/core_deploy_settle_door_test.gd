@@ -120,16 +120,17 @@ func test_a_joined_hero_above_tough_6_still_rides_with_its_host() -> void:
 	assert_bool(solo.unit_coherent_now(host)).override_failure_message("the Tough(9) hero is settled as part of its host: %s %s" % [
 		_xz(host), _xz(hero)]).is_true()
 
-## A skirmish unit (6" chain) is not in the core repair yet: the door holds it, the counter says so, and the
-## table path still repairs that unit (and only that unit).
-func test_a_skirmish_unit_is_held_counted_and_repaired_by_the_table() -> void:
-	var torn := [Vector3(0.0, 0, -0.45), Vector3(0.033, 0, -0.45), Vector3(0.3, 0, -0.45)]
-	var ai := _unit(2, "Skirmishers", torn, {"game_system": "aofs"})
+## PORT-SKIRMISH: an AoF: Skirmish unit (6" chain) is settled by the core at its own chain, not held: a unit spread past
+## 6" ends coherent and the counter stays 0.
+func test_a_skirmish_unit_is_settled_by_the_core_at_its_6_in_chain() -> void:
+	var spread := [Vector3(0.0, 0, -0.45), Vector3(0.033, 0, -0.45), Vector3(0.066, 0, -0.45), Vector3(0.099, 0, -0.45),
+		Vector3(0.132, 0, -0.45), Vector3(0.165, 0, -0.45), Vector3(0.198, 0, -0.45), Vector3(0.231, 0, -0.45)]
+	var ai := _unit(2, "Skirmishers", spread, {"game_system": "aofs"})
 	var solo := _solo([ai])
+	assert_bool(solo.unit_coherent_now(ai)).override_failure_message("fixture: 7.6 in breaks the 6 in chain").is_false()
 	solo.deploy_finish()
-	assert_int(solo.deploy_settle_held).override_failure_message("the skirmish unit must be held and counted").is_equal(1)
-	assert_bool(solo.unit_coherent_now(ai)).override_failure_message("the table path must still repair it: %s" % [
-		_xz(ai)]).is_true()
+	assert_int(solo.deploy_settle_held).override_failure_message("a skirmish unit is no longer held").is_equal(0)
+	assert_bool(solo.unit_coherent_now(ai)).override_failure_message("the core repairs it to 6 in: %s" % [_xz(ai)]).is_true()
 	var res: Dictionary = ClassDB.instantiate("NmlCore").call("deploy_settle", "not json", null)
 	assert_bool(res.is_empty()).override_failure_message("a malformed query fails closed").is_true()
 
