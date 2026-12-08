@@ -10,45 +10,6 @@ extends RefCounted
 ## callback — no scene access here (headless-testable per the solo conventions).
 
 
-## Randomly split `count` unit indices into 3 groups of equal size as far as possible.
-## Deterministic under a fixed rng seed (Fisher-Yates with the provided rng).
-static func split_into_groups(count: int, rng: RandomNumberGenerator) -> Array:
-	var idx: Array = []
-	for i in range(count):
-		idx.append(i)
-	_shuffle(idx, rng)
-	var groups: Array = [[], [], []]
-	for k in range(idx.size()):
-		groups[k % 3].append(idx[k])
-	return groups
-
-
-## One D3 roll (section 1-3) per group; re-roll while ALL groups would deploy in the same section.
-static func assign_sections(group_count: int, rng: RandomNumberGenerator) -> Array:
-	if group_count <= 0:
-		return []
-	while true:
-		var sections: Array = []
-		for i in range(group_count):
-			sections.append(rng.randi_range(1, 3))
-		if group_count == 1:
-			return sections
-		var all_same := true
-		for s in sections:
-			if int(s) != int(sections[0]):
-				all_same = false
-				break
-		if not all_same:
-			return sections
-	return []
-
-
-## The rect of section 1-3: the AI zone split into 3 equal strips along its table-edge axis (x).
-static func section_rect(zone: Rect2, section: int) -> Rect2:
-	var w := zone.size.x / 3.0
-	return Rect2(Vector2(zone.position.x + w * float(clampi(section, 1, 3) - 1), zone.position.y), Vector2(w, zone.size.y))
-
-
 ## Placement order: units deploy one at a time in RANDOM order, but Scout units always deploy LAST and
 ## Ambush units are excluded entirely (reserve, start of round 2). `units` = [{id, scout, ambush}].
 static func placement_order(units: Array, rng: RandomNumberGenerator) -> Array:
@@ -120,56 +81,6 @@ static func best_spot(section: Rect2, objectives: Array, occupied: Array, radius
 			x += step
 		y += step
 	return best
-
-
-## Graceful last-resort spot for a terrain-choked table where NO fully terrain-legal footprint exists
-## anywhere in `zone` (field-test finding 1: the unit must still deploy, but was dumped blindly at the
-## section CENTRE — which sat inside a ruin/blocking terrain). Instead scan the zone and return the spot
-## whose footprint has the FEWEST model-base sample points in blocking/dangerous terrain, tie-broken toward
-## the nearest objective. So a unit lands on the CLEAREST available ground (usually zero blocked points —
-## i.e. still fully legal — and only ever a wall/hazard cell when literally nothing better exists), never
-## on top of a wall when clear ground is one cell over. Always returns a finite spot.
-static func least_blocked_spot(zone: Rect2, objectives: Array, radius: float, blocked: Callable,
-		step: float, base_r: float, footprint: Array = []) -> Vector2:
-	var best := zone.get_center()
-	var best_blocked := INF
-	var best_score := INF
-	var m := footprint_margins(radius, footprint, base_r)
-	var y := zone.position.y + m.y
-	while y <= zone.end.y - m.y + 0.0001:
-		var x := zone.position.x + m.x
-		while x <= zone.end.x - m.x + 0.0001:
-			var p := Vector2(x, y)
-			var bc := _blocked_count(p, blocked, base_r, footprint)
-			var score := _nearest_objective_distance(p, objectives, zone)
-			if bc < best_blocked or (bc == best_blocked and score < best_score):
-				best_blocked = bc
-				best_score = score
-				best = p
-			x += step
-		y += step
-	return best
-
-
-## How many of the footprint's model-base sample points (each model's centre + its 8 base-edge points at
-## `base_r`, or the footprint-circle edges when no explicit grid) land in blocking/dangerous terrain. 0 = a
-## fully terrain-legal spot. Shares the exact sample set with `_blocked_at` so "0 blocked" here == "not
-## blocked" there.
-static func _blocked_count(p: Vector2, blocked: Callable, base_r: float, footprint: Array) -> int:
-	if not blocked.is_valid():
-		return 0
-	var n := 0
-	var edges := _disc_sample_offsets(base_r)   # Bug 29: dense disc coverage (see _blocked_at)
-	if not footprint.is_empty():
-		for off in footprint:
-			for e in edges:
-				if bool(blocked.call(p + (off as Vector2) + e)):
-					n += 1
-		return n
-	for e in edges:
-		if bool(blocked.call(p + e)):
-			n += 1
-	return n
 
 
 ## Terrain check over the unit's FOOTPRINT, not just its centre. When `footprint` (the model-local XZ

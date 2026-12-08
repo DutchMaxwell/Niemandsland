@@ -2,6 +2,8 @@
 //! words go in as a plain dictionary, the answer comes out as one. Neither call hands Seams to the core.
 use crate::{actcall, plain};
 use godot::prelude::*;
+use nml_core::dangerous::{DangerousArgs, DangerousStep, WoundMoraleArgs};
+use nml_core::dice::Morale;
 use nml_core::effect::{EffectHitsArgs, EffectStep};
 use nml_core::mission::{mission_winner, role_winner, vp_of};
 use nml_core::round::{MoraleArgs, MoraleStep, RoundBeginOut, RoundEndOut, RoundWords};
@@ -128,7 +130,7 @@ pub fn morale_args_of(opts: &VarDictionary) -> (MoraleArgs, Option<u32>) {
     let epoch = opts.get("rules_epoch").and_then(|v| u32::try_from(plain::int(&v)).ok());
     (MoraleArgs {
         melee: flag("melee", false), charged_by_enemy: !flag("own_charge", false), cause,
-        over_in: opt_f("over_in"), charge_from_in: opt_f("charge_from_in"), use_hero: flag("use_hero", true),
+        over_in: opt_f("over_in"), charge_from_in: opt_f("charge_from_in"), use_hero: flag("use_hero", true), ask_hero_morale: flag("ask_hero_morale", false),
     }, epoch)
 }
 
@@ -139,6 +141,8 @@ pub fn supplied_of(arr: &VarArray) -> Result<Vec<Vec<u8>>, &'static str> {
     }).collect()).collect()
 }
 
+fn options_of(options: &[String]) -> VarArray { options.iter().map(|o| o.as_str().to_variant()).collect() }
+
 pub fn morale_step_of(step: MoraleStep) -> VarDictionary {
     let mut d = VarDictionary::new();
     match step {
@@ -147,6 +151,10 @@ pub fn morale_step_of(step: MoraleStep) -> VarDictionary {
             d.set("kind", kind); d.set("count", count); d.set("target", target);
             d.set("owner", owner.as_str()); d.set("skip_great_banner", skip_great_banner); d.set("lines", &actcall::lines_of(&lines));
         }
+        MoraleStep::NeedChoice { id, options, owner, lines } => {
+            d.set("step", "need_choice"); d.set("id", id.as_str()); d.set("options", &options_of(&options));
+            d.set("owner", owner.as_str()); d.set("lines", &actcall::lines_of(&lines));
+        }
         MoraleStep::Done { outcome, self_wounds, already_shaken, skip_great_banner, lines } => {
             d.set("step", "done"); d.set("outcome", outcome); d.set("self_wounds", self_wounds);
             d.set("already_shaken", already_shaken); d.set("skip_great_banner", skip_great_banner); d.set("lines", &actcall::lines_of(&lines));
@@ -154,6 +162,54 @@ pub fn morale_step_of(step: MoraleStep) -> VarDictionary {
         MoraleStep::Refused(reason) => return morale_refused(&reason),
     }
     d
+}
+
+pub fn dangerous_args_of(opts: &VarDictionary) -> (DangerousArgs, Option<u32>) {
+    let flag = |k: &str, def: bool| opts.get(k).map_or(def, |v| plain::flag(&v));
+    (DangerousArgs {
+        dice: opts.get("dice").map_or(0, |v| plain::int(&v)), unstable: flag("unstable", false), wreck: flag("wreck", false),
+        cite: opts.get("cite").map_or_else(String::new, |v| plain::text(&v)), human_owner: flag("human_owner", false),
+        check_morale: flag("check_morale", false), skip_hero: !flag("use_hero", true), ask_hero_morale: flag("ask_hero_morale", false),
+    }, opts.get("rules_epoch").and_then(|v| u32::try_from(plain::int(&v)).ok()))
+}
+
+pub fn dangerous_step_of(state: &State, step: DangerousStep) -> (VarDictionary, Option<State>) {
+    let mut d = VarDictionary::new();
+    match step {
+        DangerousStep::NeedRoll { index, faces, kind, count, target, owner, skip_great_banner, lines, landings } => {
+            d.set("step", "need_roll"); d.set("index", index as i64); d.set("faces", faces as i64); d.set("kind", kind);
+            d.set("count", count); d.set("target", target); d.set("owner", owner.as_str()); d.set("skip_great_banner", skip_great_banner);
+            d.set("lines", &actcall::lines_of(&lines)); d.set("landings", &actcall::landings_of(state, &landings)); (d, None)
+        }
+        DangerousStep::NeedChoice { id, options, owner, wounds, lines, landings } => {
+            d.set("step", "need_choice"); d.set("id", id.as_str()); d.set("options", &options_of(&options)); d.set("owner", owner.as_str());
+            d.set("wounds", wounds); d.set("lines", &actcall::lines_of(&lines)); d.set("landings", &actcall::landings_of(state, &landings)); (d, None)
+        }
+        DangerousStep::Done { state: next, landings, lines, wounds_landed, morale, skip_great_banner } => {
+            d.set("step", "done"); d.set("landings", &actcall::landings_of(state, &landings)); d.set("lines", &actcall::lines_of(&lines));
+            d.set("wounds_landed", wounds_landed); d.set("morale_checked", morale.is_some()); d.set("skip_great_banner", skip_great_banner);
+            if let Some(m) = morale {
+                d.set("outcome", match m.outcome { Morale::Passed => "passed", Morale::Shaken => "shaken", Morale::Routed => "routed" });
+                d.set("self_wounds", m.self_wounds); d.set("already_shaken", m.already_shaken);
+            }
+            (d, Some(*next))
+        }
+        DangerousStep::Refused(reason) => (morale_refused(&reason), None),
+    }
+}
+
+pub fn wound_morale_args_of(opts: &VarDictionary) -> (WoundMoraleArgs, Option<u32>) {
+    let flag = |k: &str, def: bool| opts.get(k).map_or(def, |v| plain::flag(&v));
+    (WoundMoraleArgs {
+        alive_before: opts.get("alive_before").map_or(0, |v| plain::int(&v)), wounds_before: opts.get("wounds_before").map_or(-1, |v| plain::int(&v)),
+        cause: opts.get("cause").map_or_else(|| "Dangerous terrain".to_string(), |v| plain::text(&v)),
+        melee: flag("melee", false), skip_hero: !flag("use_hero", true), ask_hero_morale: flag("ask_hero_morale", false),
+    }, opts.get("rules_epoch").and_then(|v| u32::try_from(plain::int(&v)).ok()))
+}
+
+pub fn wound_morale_step_of(step: Option<MoraleStep>) -> VarDictionary {
+    let Some(s) = step else { let mut d = VarDictionary::new(); d.set("step", "done"); d.set("triggered", false); d.set("lines", &VarArray::new()); return d; };
+    let mut d = morale_step_of(s); d.set("triggered", true); d
 }
 
 pub fn effect_args_of(opts: &VarDictionary) -> (EffectHitsArgs, Option<u32>) {

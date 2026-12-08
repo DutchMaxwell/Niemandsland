@@ -428,6 +428,7 @@ research-informed package and is not reworked here.)
    legal), never on top of a wall when clear ground is one cell over. `blocked_normal` continues to reject
    RUINS/CONTAINER/FOREST/DANGEROUS and the wall physics-probe for the whole footprint. Tests:
    `test_least_blocked_spot_prefers_clear_ground_over_blocking`, `test_least_blocked_spot_always_returns_a_finite_spot`.
+   (Later: the rules core deploys the AI's units; `AiDeployment.least_blocked_spot` and these two tests are deleted.)
 4. **AI moves ended out of coherency** (GF/AoF v3.5.1 p.7 unit coherency). The planner's best-effort
    coherency ease could leave a unit incoherent. Every non-charge AI move now ENDS coherent by construction:
    `MovementPlanner.shorten_to_coherent` blends the planned formation back toward the (coherent) start just
@@ -1174,8 +1175,8 @@ item grants intact, wounds and Shaken reset — and `SoloController.reinforcemen
 "Reinforcement" from its profile before the unit is built, so the rule is genuinely gone from the unit card
 and the source data, not tracked as a hidden "already used" flag.
 
-**Placement.** `SoloController.reinforcement_shape` / `reinforcement_spots` / `reinforcement_spot_in_strip`
-search the full 12″ table-edge strip on **every** edge, including the enemy's — the book names no minimum
+**Placement.** The rules core (`NmlCore.arrive_one`, asked by `main._core_arrival_spots`; the table's own lattice
+search `SoloController.reinforcement_spots` is deleted) searches the full 12″ table-edge strip on **every** edge, including the enemy's — the book names no minimum
 distance from enemies here (unlike Ambush's 9″ ring), so the search must not invent one. As many models as
 legally fit are placed; a crowded strip places the survivors and forfeits the rest, with its own battle-log
 line, and if not one model fits the promise carries over to a later round rather than being silently
