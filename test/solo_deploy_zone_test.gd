@@ -1,9 +1,9 @@
 extends GdUnitTestSuite
 ## Missions wave M2b — the deploy machinery accepts an ARBITRARY deployment
-## zone as a probe callable (DeploymentCatalog.zone_test): outside the
-## polygon counts as blocked ground for the spot search. An invalid callable
-## is today's rect-only path — the parity fixture pins byte-identical
-## placement; the half-zone fixture pins the constraint actually binding.
+## zone as catalog shapes judged by the rules core: outside the shape counts as
+## blocked ground for the spot search. No shape is today's rect-only path — the
+## parity fixture pins byte-identical placement; the half-zone fixture pins the
+## constraint actually binding.
 
 const IN2M := 0.0254
 ## 72" x 12" band on negative z — today's front-line AI zone in world metres.
@@ -45,7 +45,7 @@ func _controller(units: Array) -> SoloController:
 func _deployed_positions(shapes: Array, tag: String) -> Array:
 	var units: Array = [_unit(2, 3, "A_" + tag), _unit(2, 3, "B_" + tag)]
 	var sc := _controller(units)
-	sc.deploy_army(ZONE, [Vector2(0.0, 0.0)], Callable(), Callable(), 11, Callable(), {}, shapes)
+	sc.deploy_army(ZONE, [Vector2(0.0, 0.0)], Callable(), Callable(), 11, {}, shapes)
 	var out: Array = []
 	for u in units:
 		for m in (u as GameUnit).models:
@@ -72,13 +72,12 @@ func test_a_shape_confines_deployment_to_the_allowed_half() -> void:
 		assert_float((p as Vector3).x).is_greater(0.0)
 
 
-## DeploymentCatalog.zone_test speaks WORLD METRES: a point 18" inside
-## player 1's front-line band passes, the mirror point in the enemy band
-## fails (the inches conversion happens inside the closure).
-func test_catalog_zone_test_probes_world_metres() -> void:
-	var probe := DeploymentCatalog.zone_test("front_line", 1)
-	assert_bool(probe.call(Vector2(0.0, -18.0 * IN2M))).is_true()
-	assert_bool(probe.call(Vector2(0.0, 18.0 * IN2M))).is_false()
+## The zone door speaks WORLD METRES over the catalog's inch shapes: a point 18" inside
+## player 1's front-line band passes, the mirror point in the enemy band fails.
+func test_the_zone_door_probes_world_metres() -> void:
+	var band := DeploymentCatalog.zone_shapes("front_line", 1)
+	assert_bool(SoloController.point_in_deploy_zone(band, Vector2(0.0, -18.0 * IN2M))).is_true()
+	assert_bool(SoloController.point_in_deploy_zone(band, Vector2(0.0, 18.0 * IN2M))).is_false()
 
 
 ## NML-1010 D5: a non-rectangular zone (the Attack & Defend 12" disc) — the AI deploys a whole army
@@ -90,7 +89,7 @@ func test_a_12_inch_disc_zone_holds_every_model_of_a_crowded_army() -> void:
 	for i in range(7):
 		units.append(_unit(2, 5, "D%d" % i))
 	var sc := _controller(units)
-	sc.deploy_army(disc_rect, [Vector2(0.0, 0.0)], Callable(), Callable(), 11, Callable(), {},
+	sc.deploy_army(disc_rect, [Vector2(0.0, 0.0)], Callable(), Callable(), 11, {},
 		DeploymentCatalog.zone_shapes("centre_disc_12", 2))
 	var outside := 0
 	var spots := {}
@@ -110,7 +109,7 @@ func test_a_12_inch_disc_zone_holds_every_model_of_a_crowded_army() -> void:
 func test_the_cleanup_judges_the_zone_shape_without_a_probe() -> void:
 	var units: Array = [_unit(2, 3, "S_a"), _unit(2, 3, "S_b")]
 	var sc := _controller(units)
-	sc.deploy_begin(ZONE, [Vector2(0.0, 0.0)], Callable(), Callable(), 11, Callable(), {},
+	sc.deploy_begin(ZONE, [Vector2(0.0, 0.0)], Callable(), Callable(), 11, {},
 		[[[0, -24], [36, -24], [36, -12], [0, -12]]])
 	sc.deploy_remaining()
 	var unit := units[0] as GameUnit
