@@ -758,10 +758,13 @@ def test_every_dice_entry_point_is_a_dice_token():
     for code in ("_draw_traced(1, 3, \"d3\")", "main._solo_tray_roll(n)", "_owner_roll(u)", "_owner_roll_fallback(u)",
                  "_solo_human_free_roll(u)", "core.core_roll(3)", "quick_roll()", "DeploymentRollOff.roll_off(a)",
                  "randi() % 6", "randf()", "randi_range(1, 6)", "randf_range(0, 1)", "rng.randfn()", "randomize()",
-                 "_rng.seed = 4", "tray_rng.state", "RandomNumberGenerator.new()", "pool.shuffle()", "pool.pick_random()"):
+                 "_rng.seed = 4", "tray_rng.state", "RandomNumberGenerator.new()", "pool.shuffle()", "pool.pick_random()",
+                 "_solo_parry_roll(2, unit)", "_solo_roll_ignore_group(t, 3, 5, name)", "dice_roller_control.roll()",
+                 "dice_roller_control.reroll(indices)"):
         assert mod.DICE.search(code), code
     for code in ("plan_with_rollout(state)", "SoloController.unit_in_reserve(u)", "scroll_to(3)", "var operand := 1",
-                 "enrolled.size()", "_roller_label(u)", "wrong.append(x)"):
+                 "enrolled.size()", "_roller_label(u)", "wrong.append(x)", "var rng := int(d.get(\"range\", 0))",
+                 "if rng > 0:", "payroll(3)"):
         assert not mod.DICE.search(code), code
 
 
@@ -798,3 +801,96 @@ def test_the_real_tree_body_cannot_be_declared_ai_layer(tmp_path):
     (tmp_path / "m.json").write_text(json.dumps(manifest))
     res = run(REPO, "--manifest", str(tmp_path / "m.json"), "--txt", str(tmp_path / "t.txt"), "--check")
     assert res.returncode == 1 and f"ai_layer {act} holds a dice or random token (_draw_traced)" in res.stdout
+
+
+# --- the dice guard follows calls (by name, transitively) ---------------------------------------------------------
+CHAIN_PROD = """class_name Chain
+extends RefCounted
+
+func pick_near(spots: Array) -> int:
+	return _score(spots)
+
+func pick_far(spots: Array) -> int:
+	return Helper.rank(spots)
+
+func loop_a(n: int) -> int:
+	return loop_b(n)
+
+func loop_b(n: int) -> int:
+	return loop_a(n - 1) if n > 0 else pure(n)
+
+func pure(n: int) -> int:
+	return n + 1
+
+func spin_a(n: int) -> int:
+	return spin_b(n)
+
+func spin_b(n: int) -> int:
+	return spin_a(n - 1) if n > 0 else _score([])
+
+func in_range(d: Dictionary) -> bool:
+	var rng := int(d.get("range", 0))
+	return rng > 0 and pure(rng) > 1
+
+func _score(spots: Array) -> int:
+	return randi_range(0, spots.size())
+"""
+CHAIN_HELPER = """class_name Helper
+extends RefCounted
+
+static func rank(spots: Array) -> int:
+	return _tie_break(spots)
+
+static func _tie_break(spots: Array) -> int:
+	var tray := RandomNumberGenerator.new()
+	return tray.randi_range(0, spots.size())
+"""
+
+
+def chain_repo(root, *names):
+    for rel, text in (("scripts/solo/chain.gd", CHAIN_PROD), ("scripts/solo/helper.gd", CHAIN_HELPER), ("scripts/main.gd", "extends Node\n")):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    for sub in ("tools", "test/one_core"):
+        (root / sub).mkdir(parents=True, exist_ok=True)
+    layer = {"scripts/solo/chain.gd:" + n: "claims to be a choice" for n in names}
+    (root / "tools/table_census.json").write_text(json.dumps({"groups": {"grp": []}, "ai_layer": layer}))
+    return root
+
+
+def test_check_is_red_when_a_helper_of_an_ai_layer_id_rolls(tmp_path):
+    res = run(chain_repo(tmp_path, "pick_near"), "--check")
+    assert res.returncode == 1 and ("ai_layer scripts/solo/chain.gd:pick_near reaches a dice or random token by calls: "
+                                    "scripts/solo/chain.gd:pick_near -> scripts/solo/chain.gd:_score -> randi_range") in res.stdout
+    assert run(tmp_path, "--write").returncode == 1
+
+
+def test_check_is_red_when_the_die_is_two_calls_down_in_another_file(tmp_path):
+    res = run(chain_repo(tmp_path, "pick_far"), "--check")
+    assert res.returncode == 1 and ("scripts/solo/chain.gd:pick_far -> scripts/solo/helper.gd:rank -> "
+                                    "scripts/solo/helper.gd:_tie_break -> RandomNumberGenerator, randi_range") in res.stdout
+
+
+def test_a_call_cycle_ends_green_without_a_die_and_red_with_one_behind_it(tmp_path):
+    root = chain_repo(tmp_path, "loop_a", "loop_b", "pure")
+    res = subprocess.run([sys.executable, str(SCRIPT), "--root", str(root), "--write"], capture_output=True, text=True, timeout=60)
+    assert res.returncode == 0 and "reaches a dice" not in res.stdout
+    assert run(root, "--check").returncode == 0
+    assert "AI LAYER LINES: 9\n" in (root / "test/one_core/table_census.txt").read_text()
+    res = subprocess.run([sys.executable, str(SCRIPT), "--root", str(chain_repo(tmp_path, "spin_a")), "--check"],
+                         capture_output=True, text=True, timeout=60)
+    assert res.returncode == 1 and ("scripts/solo/chain.gd:spin_a -> scripts/solo/chain.gd:spin_b -> "
+                                    "scripts/solo/chain.gd:_score -> randi_range") in res.stdout
+
+
+def test_a_local_named_rng_that_holds_a_range_is_not_a_die(tmp_path):
+    root = chain_repo(tmp_path, "in_range")
+    res = run(root, "--write")
+    assert res.returncode == 0, res.stdout
+    assert run(root, "--check").returncode == 0
+    with (root / "scripts/solo/chain.gd").open("a") as f:   # a real generator under the same name stays a die
+        f.write("\nfunc with_generator(rng: RandomNumberGenerator, pool: Array) -> void:\n\tHelper.mix(pool, rng)\n")
+    chain_repo_layer = {"scripts/solo/chain.gd:with_generator": "claims to be a choice"}
+    (root / "tools/table_census.json").write_text(json.dumps({"groups": {"grp": []}, "ai_layer": chain_repo_layer}))
+    res = run(root, "--check")
+    assert res.returncode == 1 and "holds a dice or random token (RandomNumberGenerator, rng)" in res.stdout
