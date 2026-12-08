@@ -731,7 +731,8 @@ func test_uncalled_planner_helpers_and_legacy_field_harness_are_gone() -> void:
 		"res://scripts/solo/battle_sim.gd": [
 			"static func state_from_plain(", "static func _vec3s_of("],
 		"res://scripts/solo/ai_combat_math.gd": [
-			"static func morale_target(", "static func wounds("],
+			"static func morale_target(", "static func wounds(", "static func hit_ev(",
+			"static func impact_hits(", "static func unpredictable_fighter_effect("],
 		"res://scripts/solo/ai_shooting.gd": [
 			"static func total_attacks("],
 		"res://scripts/solo/solo_difficulty.gd": [

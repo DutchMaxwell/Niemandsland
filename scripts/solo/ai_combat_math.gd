@@ -132,16 +132,6 @@ static func success_chance(target: int) -> float:
 	return float(7 - clampi(target, 2, 6)) / 6.0
 
 
-## Rules 3.6 (EPOCH_73_V36) — expected wounds ONE already-rolled hit deals: the save fails
-## at that hit's AP, then Deadly's Tough-capped multiply and the Regeneration keep. Used only
-## to rank Parry's cancellations. block_chance lives in AiEv (one truth, never copied).
-static func hit_ev(profile: Dictionary, hit_is_a_six: bool, defender: Dictionary) -> float:
-	var ap: int = int(profile.get("ap", 0)) + (maxi(int(profile.get("on6_ap", 0)), RENDING_AP_BONUS if (bool(profile.get("rending", false)) or bool(profile.get("destructive", false))) else 0) if hit_is_a_six else 0)
-	var deadly: float = float(deadly_multiplier(int(profile.get("deadly", 0)), maxi(int(defender.get("tough", 1)), 1))) if int(profile.get("deadly", 0)) > 0 else 1.0
-	var keep: float = 1.0 - success_chance(int(defender.get("regen_target", AiEv.REGENERATION_TARGET))) if (bool(defender.get("regeneration", false)) and not (bool(profile.get("bypass_regen", false)) or bool(profile.get("rending", false)) or bool(profile.get("unstoppable", false)))) else 1.0
-	return (1.0 - AiEv.block_chance(int(defender.get("defense", 4)), fortified_ap(ap, bool(defender.get("fortified", false))), bool(profile.get("bane", false)))) * deadly * keep
-
-
 ## Extra hits Relentless adds (GF Advanced Rules v3.5.1, p.14): "When this model shoots at enemies over 9"
 ## away, unmodified results of 6 to hit deal 1 extra hit." So each unmodified 6 among the to-hit faces adds
 ## one hit — but only when the shot is over 9". Returns 0 at 9" or closer. (Shooting only; not melee.)
@@ -184,12 +174,6 @@ static func furious_bonus_hits(faces: Array, is_charging: bool) -> int:
 ## without Blast this equals the count of 6s.
 static func rending_ap_hits(faces: Array, total_hits: int) -> int:
 	return mini(unmodified_sixes(faces), maxi(total_hits, 0))
-
-
-## Impact hits (GF/AoF Advanced Rules v3.5.1, p.13: "Roll X dice when attacking after charging, unless
-## fatigued. For each 2+ the target takes one hit."). Takes the X pre-rolled charge dice and scores 2+.
-static func impact_hits(faces: Array) -> int:
-	return count_hits(faces, IMPACT_HIT_TARGET)
 
 
 ## Charging to-hit target for a Thrust weapon (GF/AoF Advanced Rules v3.5.1, p.14: "+1 to hit rolls ... in
@@ -369,14 +353,6 @@ static func blast_hits(hit_count: int, blast_x: int, target_models: int) -> int:
 ## Reliable to-hit quality (GF Advanced Rules v3.5.1: the weapon "shoots at Quality 2+").
 static func reliable_quality(quality: int, is_reliable: bool) -> int:
 	return mini(quality, 2) if is_reliable else quality
-
-
-## Unpredictable Fighter (wave-4 army-book rule, Mummified Undead — official Army Forge text: "When in
-## melee, roll one die and apply one effect to all models with this rule: on a 1-3 they get AP(+1), and on
-## a 4-6 they get +1 to hit rolls instead."). One die per melee; returns {"ap": int, "hit": int} — exactly
-## one of the two is 1. 1-3 → AP(+1) melee; 4-6 → +1 to hit.
-static func unpredictable_fighter_effect(die_face: int) -> Dictionary:
-	return {"ap": 1, "hit": 0} if die_face <= 3 else {"ap": 0, "hit": 1}
 
 
 ## Damage multiplier for a Deadly(X) weapon against a target (GF Advanced Rules v3.5.1, p.13 + the "Deadly
