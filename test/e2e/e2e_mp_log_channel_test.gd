@@ -538,7 +538,7 @@ func _blanket_edge_strip(window: Rect2 = Rect2()) -> void:
 	while x <= trect.end.x:
 		var z: float = trect.position.y
 		while z <= trect.end.y:
-			if SoloController.reinforcement_spot_in_strip(Vector3(x, 0.0, z), 0.016, trect, margin) \
+			if ArrivalFacade.spot_in_edge_strip(Vector3(x, 0.0, z), 0.016, trect, margin) \
 					and not (window.size != Vector2.ZERO and window.has_point(Vector2(x, z))):
 				wall.append(Vector3(x, 0.0, z))
 			z += step

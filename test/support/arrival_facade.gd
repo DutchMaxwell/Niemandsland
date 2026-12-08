@@ -29,3 +29,16 @@ static func reinforcement_pick_spots(main: Node, original: GameUnit, radii: Arra
 
 static func try_reanimation(main: Node, unit: GameUnit) -> void:
 	await main.begin_activation(unit)
+
+
+## Test oracle, independent of the game: a base at `p` (radius `r`) stands on the table and FULLY within `margin_m`
+## of some edge of `table` ("fully within X of edge E" = the point of the base farthest from E is still within X).
+static func spot_in_edge_strip(p: Vector3, r: float, table: Rect2, margin_m: float) -> bool:
+	if p.x - r < table.position.x or p.x + r > table.end.x:
+		return false
+	if p.z - r < table.position.y or p.z + r > table.end.y:
+		return false
+	return (p.x + r) - table.position.x <= margin_m \
+		or table.end.x - (p.x - r) <= margin_m \
+		or (p.z + r) - table.position.y <= margin_m \
+		or table.end.y - (p.z - r) <= margin_m
