@@ -2476,6 +2476,9 @@ pub struct SettleUnit {
     /// (`_deploy_footprint_offsets`) the post-repair boxed re-check consumes
     /// (DEPLOYCOH). Empty for a single-model unit.
     pub footprint: Vec<(f64, f64)>,
+    /// The unit's coherency span in inches (its rules book chain: 6" for AoF: Skirmish, 9" otherwise); the repair and
+    /// the verdict hold the unit to it. The pregame pipeline (gf corpus) passes `COHERENCY_CHAIN_IN`.
+    pub chain_in: f64,
 }
 
 /// A base for the settle math: f32 centre (Vector2), f64 extents (the
@@ -2995,6 +2998,7 @@ pub fn settle_units_at(specs: &[UnitSpec], sd: &SideDeploy, zone: &Rect, rules_e
                     zone: if s.scout { scout_extended_zone_at(zone, forward_y, rules_epoch) } else { *zone },
                     flying: s.ignores_terrain,
                     footprint: s.footprint.clone(),
+                    chain_in: COHERENCY_CHAIN_IN,
                 },
             )
         })
@@ -3339,7 +3343,7 @@ pub fn repair_deploy_coherency_fixed(
                 .zip(&units[ui].geoms)
                 .map(|(m, g)| g.settle_shape(*m))
                 .collect();
-            if config_coherent(&shapes, COHERENCY_CHAIN_IN) {
+            if config_coherent(&shapes, units[ui].chain_in) {
                 break;
             }
             let pts: Vec<[f32; 2]> = units[ui].models.clone(); // stale snapshot
@@ -3486,7 +3490,7 @@ fn repair_once_toward_forward(
         .zip(&units[ui].geoms)
         .map(|(m, g)| g.settle_shape(*m))
         .collect();
-    if config_coherent(&shapes, COHERENCY_CHAIN_IN) {
+    if config_coherent(&shapes, units[ui].chain_in) {
         return;
     }
     let pts: Vec<[f32; 2]> = units[ui].models.clone();
