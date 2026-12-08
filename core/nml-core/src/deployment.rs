@@ -601,7 +601,7 @@ pub fn zones_contain_base(zones: &[Zone], p: (f64, f64), r_m: f64) -> bool {
 }
 
 /// The deploy placer's zone test for one base: from `EPOCH_105_ZONE_BASE_EDGE` the whole base, below it the centre.
-pub(crate) fn zone_admits_base(zones: &[Zone], p: (f64, f64), base_r: f64, rules_epoch: u32) -> bool {
+pub fn zone_admits_base(zones: &[Zone], p: (f64, f64), base_r: f64, rules_epoch: u32) -> bool {
     if rule_on(rules_epoch, EPOCH_105_ZONE_BASE_EDGE) { zones_contain_base(zones, p, base_r) } else { zones_contain(zones, p) }
 }
 

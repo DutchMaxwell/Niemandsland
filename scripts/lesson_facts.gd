@@ -345,6 +345,6 @@ func _p1_all_in_zone(units: Array) -> bool:
 				continue
 			models += 1
 			var at := Vector2(model.node.global_position.x, model.node.global_position.z)
-			if not SoloController.point_in_deploy_zone(shapes, at):
+			if not SoloController.base_in_deploy_zone(shapes, at, SoloController.model_base_radius_m(model)):
 				return false
 	return models > 0

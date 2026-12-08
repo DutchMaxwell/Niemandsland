@@ -153,6 +153,7 @@
         "scripts/solo/solo_controller.gd:_vanguard_note": "builds a log or prompt text from values other functions decided",
         "scripts/solo/solo_controller.gd:gate_violation": "packs the query of the core door deploy_gate_break and turns its answer into the refusal text",
         "scripts/solo/solo_controller.gd:phase_quota": "returns the answer of the core door deploy_phase_quota",
+        "scripts/solo/solo_controller.gd:base_in_deploy_zone": "returns the answer of the core door deploy_zone_admits_base",
         "scripts/solo/solo_controller.gd:point_in_deploy_zone": "returns the answer of the core door deploy_zone_contains",
         "scripts/solo/solo_controller.gd:reinforcement_zone_text": "builds a log or prompt text from values other functions decided",
         "scripts/terrain_overlay.gd:set_style_zones": "draws zones or tray bands",
