@@ -21114,6 +21114,7 @@ func _init_radial_menu() -> void:
 
 	# Connect army_spawned signal to initialize caster markers for imported units
 	opr_army_manager.army_spawned.connect(_on_army_spawned_init_caster_markers)
+	opr_army_manager.army_spawned.connect(_on_army_spawned_log_hero_joins)
 	# A unit created MID-GAME (Reinforcement, and the Spawn/Split family behind it) needs the exact
 	# same HUD treatment. The dock only ever rebuilt on army_spawned, so without this a runtime unit
 	# was on the table but had no card and no markers.
@@ -21132,6 +21133,14 @@ func is_radial_menu_open() -> bool:
 
 
 ## Initialize caster and status markers for all units when an army is spawned
+## A list's Hero join the rules core refused (Tough over 6, a one-model host, a second Hero, a Skirmish book) is
+## named in the battle log: the Hero deploys as his own unit, never silently.
+func _on_army_spawned_log_hero_joins(_army: OPRApiClient.OPRArmy, _models: Array[Node3D]) -> void:
+	for line in opr_army_manager.last_hero_join_refusals:
+		if battle_log != null:
+			battle_log.log_event(BattleLog.Category.GENERAL, "Hero join refused: %s" % str(line), false)
+
+
 func _on_army_spawned_init_caster_markers(army: OPRApiClient.OPRArmy, _models: Array[Node3D]) -> void:
 	if not radial_menu_controller:
 		return

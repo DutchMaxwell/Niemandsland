@@ -28,6 +28,8 @@ func test_joined_hero_is_attached_to_host() -> void:
 	var host_opr := _opr_unit("host1", "Prosecution Sisters", "")
 	var hero_opr := _opr_unit("hero1", "Great Sister", "host1")
 	var host_gu := _game_unit("H", "Prosecution Sisters")
+	for _i in range(5):   # a multi-model host: GF 3.6.1 p.2, a Hero joins "one multi-model unit"
+		host_gu.models.append(ModelInstance.new())
 	var hero_gu := _game_unit("E", "Great Sister")
 	mgr.unit_to_game_unit[host_opr] = host_gu
 	mgr.unit_to_game_unit[hero_opr] = hero_gu
