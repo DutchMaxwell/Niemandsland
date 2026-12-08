@@ -953,6 +953,7 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 				regroup(main, unit, landed["moved_self"])   # 27c-3 (D-27c Q3): an AI unit always takes the core placer
 			if not cx.is_empty():
 				await _cast_finish(main, cx)
+			held_defender_steps += lines.filter(func(l: Dictionary) -> bool: return str(l.get("rule", "")) == "hit_and_run_held").size()
 			var prev_cl2 := _charge_landing
 			_charge_landing = prev_cl2 or is_charge
 			await land_delta(main, _tokens_the_core_changed(core, h, r.get("delta", [])), start_models, landed,
@@ -1623,7 +1624,7 @@ static func dump_legacy() -> void:
 	var f := FileAccess.open(path, FileAccess.WRITE) if path != "" else null
 	if f != null:
 		var out := {"legacy": legacy, "legacy_sets": legacy_sets, "core_ai_runs": ai_runs, "core_ai_refusals": ai_refusals, "land_illegal": land_illegal,
-			"core_ai_charges": ai_charges, "held_ai_charges": held_charges,
+			"core_ai_charges": ai_charges, "held_ai_charges": held_charges, "held_defender_steps": held_defender_steps,
 			"cast_door": {"seen": cast_seen, "taken": cast_taken, "fallbacks": cast_fallbacks, "probe_refusals": cast_probe_refusals,
 			"reasons": cast_probe_reasons.slice(0, 40), "not_asked": cast_not_asked, "sub_taken": cast_sub_taken,
 			"sub_refusals": cast_sub_refusals, "sub_reasons": cast_sub_reasons.slice(0, 40)}}
@@ -1761,6 +1762,8 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 static var ai_charges := 0
 ## AI charges the door held because the core could not take them (no table resolved them; `_hold_charge`).
 static var held_charges := 0
+## M4a: how often the core refused a charged unit its Hit & Run step and said so (a mixed unit, or nowhere to step).
+static var held_defender_steps := 0
 ## True while the charge door drives: the core moves both units before it wounds them, so a landing names its model by slot
 ## (the table's start positions are the planner's, not the core's), and the fatigue the fight writes is the core's own.
 static var _charge_landing := false
@@ -1805,7 +1808,7 @@ static func run_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
 		maxi(0, int(report.get("target_wounds_start", main._solo_unit_wounds_now(tu))) - main._solo_unit_wounds_now(tu))]
 	var t: Array = [{"t": "begin"}, {"t": "paid", "start": true, "dangerous": true, "beats": not report.has("charge_door"),
 		"surprise": not report.has("charge_door"), "pre_melee": pre_melee},
-		{"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id}]
+		{"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id, "no_defender_step": not main._solo_is_ai_unit(target)}]
 	var wounds := [main._solo_unit_wounds_now(unit), main._solo_unit_wounds_now(target), main._solo_combined_alive(target)]
 	main._solo_stage_begin("%s charges %s" % [unit.get_name(), target.get_name()])
 	_charge_landing = true
@@ -3659,7 +3662,9 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		t = t.filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed")
 	elif not t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "placed"):
 		t.append({"t": "placed", "positions": attacker.get_alive_models_with_attached().map(func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node)), "trails": []})
-	t.append({"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id, "no_step": true})
+	# M4a: the core takes the charged unit's Hit & Run step for an AI-owned unit; a player's own unit is the player's drag.
+	t.append({"t": "intent", "kind": AiDecision.Action.CHARGE, "charge": target.unit_id, "no_step": true,
+		"no_defender_step": not main._solo_is_ai_unit(target)})
 	if auto: t.append({"t": "choice", "id": "post_melee:%s" % attacker.unit_id, "option": "auto"})
 	main._solo_stage_begin("%s charges %s" % [attacker.get_name(), target.get_name()])
 	_skip_post_melee = attacker.unit_id if auto else ""

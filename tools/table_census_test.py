@@ -1097,3 +1097,13 @@ def test_check_is_red_on_an_adapter_that_breaks_a_guard(tmp_path):
         res = run(root, "--check")
         assert res.returncode == 1, message
         assert message in res.stdout
+
+
+def test_a_bare_call_in_a_file_that_defines_its_own_function_of_that_name_is_not_a_caller(tmp_path):
+    root = repo(tmp_path)
+    (root / "scripts/b.gd").write_text("class_name Bee\nfunc old_b() -> void:\n\tpass\n\nfunc other() -> void:\n\told_b()\n\tFixture.old_b()\n")
+    (root / "scripts/c.gd").write_text("func third() -> void:\n\tBee.old_b()\n")   # names the OTHER class: Bee's old_b
+    out = run(root).stdout.splitlines()
+    assert "grp scripts/a.gd:old_b 3 1 1" in out       # b.gd's bare old_b() is b.gd's own; Fixture.old_b() is a caller
+    res = run(root, "--check")
+    assert "new caller of scripts/a.gd:old_b: scripts/b.gd:other" in res.stdout

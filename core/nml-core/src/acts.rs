@@ -934,7 +934,14 @@ pub const EPOCH_115_PLACED_CHARGE: u32 = 115;
 ///   a charge each living hero joined to the charger adds its own Impact / Heavy Impact dice to the host's pools
 ///   (`sim::impact_phase`). Below the epoch only the host's models roll.
 pub const EPOCH_116_HERO_IMPACT: u32 = 116;
-pub const CURRENT_RULES_EPOCH: u32 = 116;
+/// EPOCH 117 (the charged unit's Hit & Run step, one-core-melee M4a): `CURRENT_RULES_EPOCH` is bumped to 117 and the
+/// recorder mirror (`act_recorder.gd`) stamps 117 in the same change. Records stamped 116 or below replay byte-exact.
+/// - After a charge's melee (consolidation done, the charger's own step taken) the CHARGED unit takes its once-per-round
+///   Hit & Run step when it is alive and every model carries Hit & Run or Hit & Run Fighter, then its Retreating Strike
+///   (`sim::defender_step`). A transcript whose intent says `no_defender_step` (the charged unit's player drags it)
+///   gets no step and one line. Below the epoch the charged unit never steps.
+pub const EPOCH_117_DEFENDER_STEP: u32 = 117;
+pub const CURRENT_RULES_EPOCH: u32 = 117;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2332,7 +2339,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 116, "the live epoch is EPOCH_116_HERO_IMPACT");
+        assert_eq!(CURRENT_RULES_EPOCH, 117, "the live epoch is EPOCH_117_DEFENDER_STEP");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2342,11 +2349,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":116}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":117}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 116"
+            "a fresh play_game() now stamps the bumped epoch, 117"
         );
     }
 

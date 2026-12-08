@@ -149,7 +149,7 @@ deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_refusal 24 2
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_shape 20 1
 deploy_reinforcement TOTAL 386 38
 deploy_sequence scripts/deployment_roll_off.gd:_host_roll 7 2
-deploy_sequence scripts/deployment_roll_off.gd:_init 9 14
+deploy_sequence scripts/deployment_roll_off.gd:_init 9 13
 deploy_sequence scripts/deployment_roll_off.gd:_rng 3 2
 deploy_sequence scripts/deployment_roll_off.gd:_valid 4 1
 deploy_sequence scripts/deployment_roll_off.gd:core_roll 11 3
@@ -219,36 +219,32 @@ deploy_sequence scripts/solo/solo_controller.gd:scout_gap_in 5 4
 deploy_sequence scripts/solo/solo_controller.gd:unit_has_scout 13 11
 deploy_sequence scripts/solo/solo_controller.gd:unit_has_vanguard 10 1
 deploy_sequence scripts/solo/solo_controller.gd:vanguard_notes 4 1
-deploy_sequence TOTAL 1312 166
+deploy_sequence TOTAL 1312 165
 hit_save_shared scripts/main.gd:_solo_apply_vs_marks 56 0
-hit_save_shared scripts/main.gd:_solo_hazardous_self_wounds 28 0
 hit_save_shared scripts/main.gd:_solo_hits 141 0
-hit_save_shared scripts/main.gd:_solo_land_deadly_wounds 79 0
-hit_save_shared scripts/main.gd:_solo_land_takedown_wounds 35 0
 hit_save_shared scripts/main.gd:_solo_land_wounds 18 4
 hit_save_shared scripts/main.gd:_solo_resolve_saves 122 2
 hit_save_shared scripts/main.gd:_solo_save_batch 237 4
-hit_save_shared scripts/main.gd:_solo_takedown_pick 34 0
-hit_save_shared TOTAL 750 10
+hit_save_shared TOTAL 574 10
 human_cast TOTAL 0 0
 human_shoot TOTAL 0 0
 marker_setup scripts/main.gd:_solo_defender_places_markers 31 1
 marker_setup scripts/main.gd:_solo_secret_markers_assign 25 1
 marker_setup scripts/main.gd:_solo_vip_setup 20 1
 marker_setup scripts/solo/objective_layout.gd:EDGE_MARGIN_IN 1 3
-marker_setup scripts/solo/objective_layout.gd:_count 12 6
+marker_setup scripts/solo/objective_layout.gd:_count 12 1
 marker_setup scripts/solo/objective_layout.gd:_roll_off 5 1
-marker_setup scripts/solo/objective_layout.gd:_sweep 11 3
-marker_setup scripts/solo/objective_layout.gd:generate 52 9
-marker_setup TOTAL 157 25
+marker_setup scripts/solo/objective_layout.gd:_sweep 11 1
+marker_setup scripts/solo/objective_layout.gd:generate 52 4
+marker_setup TOTAL 157 13
 melee_charge scripts/main.gd:_solo_retreating_strike 35 1
 melee_charge TOTAL 35 1
 move_executor TOTAL 0 0
 move_files scripts/solo/ai_shooting.gd 234 5
 move_files TOTAL 234 5
 move_research TOTAL 0 0
-move_tree scripts/solo/solo_controller.gd:_act 772 3
-move_tree TOTAL 772 3
+move_tree scripts/solo/solo_controller.gd:_act 772 2
+move_tree TOTAL 772 2
 planner scripts/solo/ai_spell.gd:AURA_RANGE_IN 5 3
 planner scripts/solo/ai_spell.gd:BRIDGE_FLAGS 8 2
 planner scripts/solo/ai_spell.gd:CAST_BASE_TARGET 5 11
@@ -295,7 +291,7 @@ planner_shared scripts/solo/ai_ev.gd:charge_score 39 4
 planner_shared scripts/solo/ai_ev.gd:ctx_for 81 39
 planner_shared scripts/solo/ai_ev.gd:facet_applies 12 15
 planner_shared scripts/solo/ai_ev.gd:guarded_family_on 7 1
-planner_shared scripts/solo/ai_ev.gd:has_exact_rule 17 16
+planner_shared scripts/solo/ai_ev.gd:has_exact_rule 17 13
 planner_shared scripts/solo/ai_ev.gd:impact_ev 36 1
 planner_shared scripts/solo/ai_ev.gd:lacerate_only 16 2
 planner_shared scripts/solo/ai_ev.gd:melee_ev 15 5
@@ -313,11 +309,11 @@ planner_shared scripts/solo/ai_ev.gd:rule_on_most_models 20 11
 planner_shared scripts/solo/ai_ev.gd:shoot_ev 17 10
 planner_shared scripts/solo/ai_ev.gd:stamp_conditional_ap 47 2
 planner_shared scripts/solo/ai_ev.gd:stamp_sergeant 230 30
-planner_shared scripts/solo/ai_ev.gd:takedown_rule_for_profile 10 3
+planner_shared scripts/solo/ai_ev.gd:takedown_rule_for_profile 10 2
 planner_shared scripts/solo/ai_ev.gd:unit_rating 14 13
 planner_shared scripts/solo/ai_ev.gd:versatile_best_mode 14 2
 planner_shared scripts/solo/ai_ev.gd:versatile_enabled 5 2
-planner_shared TOTAL 1850 254
+planner_shared TOTAL 1850 250
 planner_tag erlkoenig 52 692
 planner_tag live_helper 5 32
 planner_tag table_dead 16 90
@@ -338,8 +334,8 @@ owner hit_save_shared other_rule_hits 2 H-38
 owner hit_save_shared self_destruct 2 P4.D-49/H-35
 owner hit_save_shared table_internal 3 H-46
 owner hit_save_shared TOTAL 10 -
-owner move_tree move_tree_decision 3 one-core-move/4.6
-owner move_tree TOTAL 3 -
+owner move_tree move_tree_decision 2 one-core-move/4.6
+owner move_tree TOTAL 2 -
 AI LAYER LINES: 2218
 ai_layer scripts/solo/ai_ev.gd:block_chance_from 16 Expected share of hits a defender saves, for AiSpell.spell_damage_ev, its only caller; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.
 ai_layer scripts/solo/ai_ev.gd:classify 13 Sorts a unit into shooter, fighter or mixed for the AI's move choice; called by _act, _commander_role and hit_and_run_move, never through the target pick the retreating strike uses.
@@ -455,4 +451,4 @@ adapter deployment scripts/solo/solo_controller.gd:point_in_deploy_zone 5 return
 adapter deployment scripts/solo/solo_controller.gd:reinforcement_zone_text 7 builds a log or prompt text from values other functions decided
 adapter deployment scripts/terrain_overlay.gd:set_style_zones 7 draws zones or tray bands
 adapter deployment scripts/terrain_overlay.gd:style_zones 4 draws zones or tray bands
-TABLE LINES LEFT: 8193
+TABLE LINES LEFT: 8017

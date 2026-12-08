@@ -153,5 +153,7 @@ func test_a_human_defender_keeps_its_hit_and_run(timeout := 120000) -> void:
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	var start: int = _main.battle_log.entries().size()
 	await _main._run_human_attack(rifles, raiders, true, true)
-	_refute(_log_from(start), "Hit & Run: Raiders", "the engine moved P2's unit out of the melee")
+	_refute(_log_from(start), "Raiders steps up to", "the engine moved P2's unit out of the melee")
+	assert_int(int(raiders.unit_properties.get("hit_and_run_round", -1))) \
+		.override_failure_message("the round's use stays open for the player's drag").is_equal(-1)
 	await E2EBoot.settle(get_tree())

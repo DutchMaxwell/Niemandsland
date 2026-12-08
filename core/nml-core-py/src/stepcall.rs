@@ -136,7 +136,7 @@ fn input_of(v: &Value) -> Option<Input> {
         // The Godot seam's `casts` entry: the activation's casts alone.
         "casts" => Input::Casts,
         "cancel" => Input::Cancel,
-        "intent" => Input::Intent { kind: int(o.get("kind")?)?, shoot: o.get("shoot").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string), split: None, charge: o.get("charge").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string), no_step: o.get("no_step").and_then(Value::as_bool).unwrap_or(false), teleport: teleport_of(o.get("teleport"))? },
+        "intent" => Input::Intent { kind: int(o.get("kind")?)?, shoot: o.get("shoot").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string), split: None, charge: o.get("charge").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string), no_step: o.get("no_step").and_then(Value::as_bool).unwrap_or(false), no_defender_step: o.get("no_defender_step").and_then(Value::as_bool).unwrap_or(false), teleport: teleport_of(o.get("teleport"))? },
         "faces" => Input::Faces(o.get("faces")?.as_array()?.iter().map(|f| int(f).map(|n| n.clamp(0, 6) as u8)).collect::<Option<Vec<_>>>()?),
         // P4.0-5: `{"t": "choice", "id": ..., "option": ...}`; an empty/absent `option` asks the core.
         "choice" => Input::Choice { id: o.get("id")?.as_str()?.to_string(), option: option_of(o.get("option"))? },
@@ -355,7 +355,7 @@ mod tests {
         let cast = CastInput { seq: 0, caster: "a".into(), spell: "Bolt".into(), targets: vec!["b".into()], base: 4, threshold: 1, open: true, pools: vec![(2, vec![("b".into(), 2)])], ..Default::default() };
         let t = [
             Input::Begin,
-            Input::Intent { kind: 0, shoot: None, split: None, charge: None, no_step: false, teleport: None },
+            Input::Intent { kind: 0, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None },
             Input::Cast(cast),
             Input::Choice { id: "interference:0:a:2".into(), option: String::new() },
         ];
@@ -373,9 +373,9 @@ mod tests {
     #[test]
     fn intent_parses_optional_teleport_destination_and_rejects_malformed() {
         let got = input_of(&json!({"t": "intent", "kind": 1, "teleport": [0.25, -0.5]}));
-        assert_eq!(got, Some(Input::Intent { kind: 1, shoot: None, split: None, charge: None, no_step: false, teleport: Some([0.25, -0.5]) }));
+        assert_eq!(got, Some(Input::Intent { kind: 1, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: Some([0.25, -0.5]) }));
         let absent = input_of(&json!({"t": "intent", "kind": 0}));
-        assert_eq!(absent, Some(Input::Intent { kind: 0, shoot: None, split: None, charge: None, no_step: false, teleport: None }));
+        assert_eq!(absent, Some(Input::Intent { kind: 0, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }));
         let null_tp = input_of(&json!({"t": "intent", "kind": 0, "teleport": null}));
         assert_eq!(null_tp, absent);
         for bad in [json!([0.1]), json!([0.1, 0.2, 0.3]), json!("here"), json!(["a", 0.2]), json!({})] {
