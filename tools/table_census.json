@@ -24,7 +24,7 @@
     "deploy_dead": [],
     "activation_start": [],
     "ai_volley": [],
-    "human_shoot": [],
+    "human_shoot": ["scripts/main.gd:_solo_attack_groups"],
     "melee_charge": [],
     "hit_save_shared": ["scripts/main.gd:_solo_save_batch", "scripts/main.gd:_solo_land_wounds"],
     "dangerous_morale": ["scripts/main.gd:_solo_shooting_morale"],
@@ -167,6 +167,7 @@
     }
   },
   "allowed_callers": {
+    "scripts/main.gd:_solo_attack_groups": ["scripts/main.gd:_solo_split_fire_offer_names", "scripts/main.gd:_solo_strike_back_block", "scripts/solo/core_activation.gd:_human_shots"],
     "scripts/deployment_roll_off.gd:_host_roll": ["scripts/deployment_roll_off.gd:on_command", "scripts/deployment_roll_off.gd:press"],
     "scripts/deployment_roll_off.gd:_init": ["scripts/coherency_checker.gd:_get_max_spread_pair", "scripts/core_self_heal.gd:run", "scripts/loading_overlay.gd:<file>", "scripts/radial_menu.gd:<file>", "scripts/relay_multiplayer_peer.gd:<file>", "scripts/separation_visualizer.gd:<file>", "scripts/trees_library.gd:apply_manifest_text", "scripts/undo_manager.gd:_emit_changed", "scripts/vfx/model_auras.gd:settle"],
     "scripts/deployment_roll_off.gd:_rng": ["@deploy_sequence"],
