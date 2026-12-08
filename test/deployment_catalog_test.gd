@@ -19,18 +19,18 @@ func test_catalog_lists_the_v1_six_and_the_attack_defend_three() -> void:
 
 func test_front_line_matches_todays_live_constants() -> void:
 	var style := DeploymentCatalog.get_style("front_line")
-	assert_bool(DeploymentCatalog.in_zone(style, 1, Vector2(0, -20))).is_true()
-	assert_bool(DeploymentCatalog.in_zone(style, 2, Vector2(0, 20))).is_true()
-	assert_bool(DeploymentCatalog.in_zone(style, 1, Vector2(0, 0))).is_false()
-	assert_bool(DeploymentCatalog.in_zone(style, 2, Vector2(0, 0))).is_false()
-	assert_bool(DeploymentCatalog.in_zone(style, 1, Vector2(0, 20))).is_false()
+	assert_bool(_in(style, 1, Vector2(0, -20))).is_true()
+	assert_bool(_in(style, 2, Vector2(0, 20))).is_true()
+	assert_bool(_in(style, 1, Vector2(0, 0))).is_false()
+	assert_bool(_in(style, 2, Vector2(0, 0))).is_false()
+	assert_bool(_in(style, 1, Vector2(0, 20))).is_false()
 	# Edge pins: one inch either side of the 12" strip boundary, so ANY
 	# depth drift flips an assertion (a 12->18 mutation once slipped
 	# through the coarser points above — prove-the-check-can-fail).
-	assert_bool(DeploymentCatalog.in_zone(style, 1, Vector2(0, -13))).is_true()
-	assert_bool(DeploymentCatalog.in_zone(style, 1, Vector2(0, -11))).is_false()
-	assert_bool(DeploymentCatalog.in_zone(style, 2, Vector2(0, 13))).is_true()
-	assert_bool(DeploymentCatalog.in_zone(style, 2, Vector2(0, 11))).is_false()
+	assert_bool(_in(style, 1, Vector2(0, -13))).is_true()
+	assert_bool(_in(style, 1, Vector2(0, -11))).is_false()
+	assert_bool(_in(style, 2, Vector2(0, 13))).is_true()
+	assert_bool(_in(style, 2, Vector2(0, 11))).is_false()
 
 
 func test_unknown_id_falls_back_to_front_line() -> void:
@@ -40,18 +40,18 @@ func test_unknown_id_falls_back_to_front_line() -> void:
 
 func test_spearhead_wedge_sanity() -> void:
 	var style := DeploymentCatalog.get_style("spearhead")
-	assert_bool(DeploymentCatalog.in_zone(style, 1, Vector2(-34, 0))).is_true()
-	assert_bool(DeploymentCatalog.in_zone(style, 1, Vector2(-10, 0))).is_false()
-	assert_bool(DeploymentCatalog.in_zone(style, 1, Vector2(-20, 22))).is_false()
-	assert_bool(DeploymentCatalog.in_zone(style, 1, Vector2(-20, 4))).is_true()
+	assert_bool(_in(style, 1, Vector2(-34, 0))).is_true()
+	assert_bool(_in(style, 1, Vector2(-10, 0))).is_false()
+	assert_bool(_in(style, 1, Vector2(-20, 22))).is_false()
+	assert_bool(_in(style, 1, Vector2(-20, 4))).is_true()
 
 
 func test_opposing_forces_corners() -> void:
 	var style := DeploymentCatalog.get_style("opposing_forces")
-	assert_bool(DeploymentCatalog.in_zone(style, 2, Vector2(-30, 20))).is_true()
-	assert_bool(DeploymentCatalog.in_zone(style, 2, Vector2(-30, -20))).is_false()
-	assert_bool(DeploymentCatalog.in_zone(style, 1, Vector2(30, -20))).is_true()
-	assert_bool(DeploymentCatalog.in_zone(style, 1, Vector2(30, 20))).is_false()
+	assert_bool(_in(style, 2, Vector2(-30, 20))).is_true()
+	assert_bool(_in(style, 2, Vector2(-30, -20))).is_false()
+	assert_bool(_in(style, 1, Vector2(30, -20))).is_true()
+	assert_bool(_in(style, 1, Vector2(30, 20))).is_false()
 
 
 ## The role convention (the front-line overlay's too): player 1 owns the z-negative side; a style that splits left / right
@@ -106,7 +106,7 @@ func test_attack_defend_styles_pin_six_points_each_for_both_players() -> void:
 		var style := DeploymentCatalog.get_style(id)
 		for pt in AD_POINTS[id]:
 			for player in [1, 2]:
-				assert_bool(DeploymentCatalog.in_zone(style, player, Vector2(pt[0], pt[1]))) \
+				assert_bool(_in(style, player, Vector2(pt[0], pt[1]))) \
 					.override_failure_message("%s p%d (%s, %s)" % [id, player, pt[0], pt[1]]).is_equal(pt[2])
 
 
@@ -124,3 +124,9 @@ func test_the_overlay_draws_one_mesh_per_polygon_for_a_style() -> void:
 	assert_int(ov.deployment_zone_meshes.size()).is_equal(8)
 	ov.set_style_zones(DeploymentCatalog.get_style("centre_disc_12"))
 	assert_int(ov.deployment_zone_meshes.size()).is_equal(2)
+
+
+## The rules core's zone door on catalog inches (the table's own `DeploymentCatalog.in_zone` is gone).
+func _in(style: Dictionary, player: int, p_in: Vector2) -> bool:
+	var polys: Variant = (style.get("zones", {}) as Dictionary).get(str(player))
+	return SoloController.point_in_deploy_zone(polys if polys is Array else [], p_in * DeploymentCatalog.IN2M)
