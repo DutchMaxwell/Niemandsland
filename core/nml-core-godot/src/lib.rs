@@ -649,10 +649,12 @@ impl NmlCore {
         let offers: Vec<String> = offers.iter_shared().map(|v| plain::text(&v)).collect();
         let answers: Vec<(String, String)> = answers.iter_shared().map(|(k, v)| (plain::text(&k), plain::text(&v))).collect();
         let seams = self.seams_for_step();
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map_or(&absent, |hd| &hd.terrain);
         let (out, next, meta, statics) = {
             let s = self.slab[i].as_ref().unwrap();
             let (out, next) = roundcall::surprise_step_of(&s.cap.state,
-                nml_core::effect::step_surprise(&s.statics, &s.cap.state, &unit.to_string(), &offers, &answers, seams, &faces));
+                nml_core::effect::step_surprise(&s.statics, &s.cap.state, &unit.to_string(), terrain, &offers, &answers, seams, &faces));
             (out, next, (s.cap.extras.clone(), s.cap.mask.clone(), s.cap.has_los), Rc::clone(&s.statics))
         };
         let mut out = out;

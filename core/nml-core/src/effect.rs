@@ -171,7 +171,8 @@ pub fn step_effect_hits(
 /// resolve, an AI bearer the core did not take, a refused core call). `offers` = the choice ids the caller asks
 /// (`wound_alloc:<bearer>:<target>:surprise`, `hero_morale:<target>`); `answers` = (id, option) pairs given so far
 /// (`slot:<n>,..` / `auto` for a wound allocation, `hero` / `unit` for the morale). An offered id the burst reaches
-/// unanswered is `NeedChoice`; an id not offered is the core's automatic answer.
+/// unanswered is `NeedChoice`; an id not offered is the core's automatic answer. `terrain` = the live board the target pick's
+/// line of sight is asked on (`sim::rule_sight`, rules epoch 119); an absent board falls back to the door's `los` rows.
 #[derive(Debug)]
 pub enum SurpriseStep {
     /// `owner_key`: the roster key of the unit whose side rolls ("" when the core cannot tell).
@@ -182,10 +183,12 @@ pub enum SurpriseStep {
     Refused(String),
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn step_surprise(
     statics: &[UnitStatic],
     state: &State,
     key: &str,
+    terrain: &crate::terrain::Terrain,
     offers: &[String],
     answers: &[(String, String)],
     seams: Seams,
@@ -221,13 +224,18 @@ pub fn step_surprise(
         for (id, a) in &heroes { tray.offer_strike_back(id.clone(), *a); }
         let mut next = state.clone();
         let mut shot = crate::dice::ShootResult::default();
-        crate::sim::tray_surprise_attack(statics, state, &mut next, si, seams, tray, &mut shot);
+        crate::sim::tray_surprise_attack(statics, state, &mut next, si, seams, tray, &mut shot, Some(terrain).filter(|t| t.is_valid()));
         *reached.borrow_mut() = tray.feed().map_or((Vec::new(), Vec::new()), |f| (f.wound_choices.clone(), f.strike_back_choices.clone()));
         (next, shot)
     };
     match step_with(supplied, resolve, |(_, s)| &s.rolls) {
         Step::NeedRoll { index, faces, kind, count, target, owner, owner_unit, lines, landings } => {
-            let owner_key = owner_unit.map_or_else(String::new, |u| state.key(u).to_string());
+            // The burst die names no roller unit (`tray.name_next` only): it is the bearer's side - the chain member named
+            // `owner`, else the activating unit.
+            let owner_key = owner_unit.map(|u| state.key(u).to_string()).unwrap_or_else(|| {
+                std::iter::once(si).chain(state.attached[si].iter().copied())
+                    .find(|&u| statics[state.roster.profile[u]].name == owner).map_or(key, |u| state.key(u)).to_string()
+            });
             SurpriseStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, lines, landings }
         }
         Step::Refused { reason, .. } => SurpriseStep::Refused(reason),
@@ -413,11 +421,11 @@ mod tests {
     #[test]
     fn a_surprise_burst_rolls_saves_lands_and_latches() {
         let (st, statics) = surprise_board(4.0, 3, 1);
-        let SurpriseStep::NeedRoll { kind, faces, target, owner_key, .. } = step_surprise(&statics, &st, "a", &[], &[], v36(), &[]) else { panic!("expected the burst roll") };
+        let SurpriseStep::NeedRoll { kind, faces, target, owner_key, .. } = step_surprise(&statics, &st, "a", &crate::terrain::Terrain::absent(), &[], &[], v36(), &[]) else { panic!("expected the burst roll") };
         assert_eq!((kind, faces, target, owner_key.as_str()), ("surprise", 2, 2, "a"), "the bearer's side rolls the burst");
-        let SurpriseStep::NeedRoll { kind, faces, owner_key, .. } = step_surprise(&statics, &st, "a", &[], &[], v36(), &[vec![6, 6]]) else { panic!("expected the saves") };
+        let SurpriseStep::NeedRoll { kind, faces, owner_key, .. } = step_surprise(&statics, &st, "a", &crate::terrain::Terrain::absent(), &[], &[], v36(), &[vec![6, 6]]) else { panic!("expected the saves") };
         assert_eq!((kind, faces, owner_key.as_str()), ("defense", 2, "b"), "the target's side rolls its saves");
-        let got = step_surprise(&statics, &st, "a", &[], &[], v36(), &[vec![6, 6], vec![1, 1], vec![6]]);
+        let got = step_surprise(&statics, &st, "a", &crate::terrain::Terrain::absent(), &[], &[], v36(), &[vec![6, 6], vec![1, 1], vec![6]]);
         let SurpriseStep::Done { state, latched, lines, landings } = got else { panic!("expected done, got {got:?}") };
         assert_eq!((state.alive[2], latched), (1, vec!["a".to_string()]));
         assert!(lines.iter().any(|l| l.text.starts_with("Surprise Attack: a strikes unawares")), "{lines:?}");
@@ -428,7 +436,7 @@ mod tests {
     #[test]
     fn a_surprise_burst_with_no_target_rolls_nothing_and_still_latches() {
         let (st, statics) = surprise_board(12.0, 3, 1);
-        let SurpriseStep::Done { latched, lines, .. } = step_surprise(&statics, &st, "a", &[], &[], v36(), &[]) else { panic!("expected done, got {:?}", step_surprise(&statics, &st, "a", &[], &[], v36(), &[])) };
+        let SurpriseStep::Done { latched, lines, .. } = step_surprise(&statics, &st, "a", &crate::terrain::Terrain::absent(), &[], &[], v36(), &[]) else { panic!("expected done, got {:?}", step_surprise(&statics, &st, "a", &crate::terrain::Terrain::absent(), &[], &[], v36(), &[])) };
         assert_eq!(latched, vec!["a".to_string()]);
         assert!(lines.is_empty(), "{lines:?}");
     }
@@ -439,14 +447,14 @@ mod tests {
         let (st, statics) = surprise_board(4.0, 3, 3);
         let id = "wound_alloc:a:b:surprise".to_string();
         let faces = [vec![6, 6], vec![1, 1]];
-        let first = step_surprise(&statics, &st, "a", std::slice::from_ref(&id), &[], v36(), &faces);
+        let first = step_surprise(&statics, &st, "a", &crate::terrain::Terrain::absent(), std::slice::from_ref(&id), &[], v36(), &faces);
         let SurpriseStep::NeedChoice { id: got, owner, options, .. } = first else { panic!("expected the allocation choice, got {first:?}") };
         assert_eq!((got.as_str(), owner.as_str(), options.len()), (id.as_str(), "b", 3));
-        let got = step_surprise(&statics, &st, "a", std::slice::from_ref(&id), &[(id.clone(), "slot:1,slot:2".into())], v36(), &faces);
+        let got = step_surprise(&statics, &st, "a", &crate::terrain::Terrain::absent(), std::slice::from_ref(&id), &[(id.clone(), "slot:1,slot:2".into())], v36(), &faces);
         let SurpriseStep::Done { state, .. } = got else { panic!("expected done, got {got:?}") };
         assert_eq!(state.wounds[2], vec![3, 2, 2]);
-        let SurpriseStep::Done { .. } = step_surprise(&statics, &st, "a", &[], &[], v36(), &faces) else { panic!("unoffered: the core allocates") };
-        assert!(matches!(step_surprise(&statics, &st, "a", std::slice::from_ref(&id), &[(id.clone(), "slot:9".into())], v36(), &faces), SurpriseStep::Refused(_)));
+        let SurpriseStep::Done { .. } = step_surprise(&statics, &st, "a", &crate::terrain::Terrain::absent(), &[], &[], v36(), &faces) else { panic!("unoffered: the core allocates") };
+        assert!(matches!(step_surprise(&statics, &st, "a", &crate::terrain::Terrain::absent(), std::slice::from_ref(&id), &[(id.clone(), "slot:9".into())], v36(), &faces), SurpriseStep::Refused(_)));
     }
 
     /// R5: the standalone burst equals the in-activation burst (`[Begin, Paid { surprise: false }, Hold]`) on the same faces:
@@ -457,7 +465,7 @@ mod tests {
         let (st, statics) = surprise_board(4.0, 3, 1);
         let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, ..v36() };
         for faces in [vec![vec![6, 6], vec![1, 1], vec![6]], vec![vec![1, 2], vec![1]], vec![vec![6, 1], vec![6]]] {
-            let SurpriseStep::Done { state: alone, lines: alone_lines, .. } = step_surprise(&statics, &st, "a", &[], &[], seams, &faces)
+            let SurpriseStep::Done { state: alone, lines: alone_lines, .. } = step_surprise(&statics, &st, "a", &crate::terrain::Terrain::absent(), &[], &[], seams, &faces)
             else { panic!("{faces:?}: standalone not done") };
             let mut t = vec![Input::Begin, Input::Paid { start: true, dangerous: true, beats: true, surprise: false, pre_melee: [0, 0] },
                 Input::Intent { kind: crate::sim::HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
