@@ -108,7 +108,6 @@ func before_test() -> void:
 func after_test() -> void:
 	CoreActivation._choice_on = {}
 	CoreActivation._env = -1
-	CoreActivation._cast_env = -1
 	if _main != null:
 		CoreActivation.reset_all(_main)
 		_main.network_manager = _real_net
@@ -229,14 +228,14 @@ func test_with_the_switch_off_the_landing_is_the_automatic_one(timeout := 120000
 	assert_array(_wounds(sc["target"])).override_failure_message("the automatic landing changed: %s" % str(_wounds(sc["target"]))).is_equal([3, 3])
 
 
-## ON: the probe names the volley's one group; the remote owner is asked - not the host - and its list is what lands.
+## ON: the probe names the volley's one group (and the shooter's own Dangerous test, unseen); the remote owner is asked - not the host - and its list is what lands.
 func test_the_remote_owner_is_asked_and_its_answer_lands_once(timeout := 120000) -> void:
 	_session({GUEST_PEER: 2})
 	var sc := _scenario(2)
 	var shooter: GameUnit = sc["shooter"]
 	var target: GameUnit = sc["target"]
 	assert_array(CoreActivation.pending_choices(_main, shooter, sc["t"])) \
-		.is_equal(["wound_alloc:%s:%s:0" % [shooter.unit_id, target.unit_id]])
+		.is_equal(["wound_alloc:dangerous:%s:0" % shooter.unit_id, "wound_alloc:%s:%s:0" % [shooter.unit_id, target.unit_id]])
 	var out := {}
 	_start(sc, out)
 	await _until(func() -> bool: return not _requests().is_empty() or out.has("r"))
@@ -512,7 +511,6 @@ func _run_casts_seeded_prompt(caster: GameUnit, report: Dictionary, target: Game
 ## D-PAR1: `CoreActivation.run_casts` opens `wound_alloc:<caster>:<target>:cast:0` for a local human Tough(3) defender,
 ## previews clicks without wounding, and lands the owner's chosen slots instead of the automatic slot-0 order.
 func test_cast_wound_alloc_opens_in_run_casts_for_local_human_defender(timeout := 120000) -> void:
-	CoreActivation._cast_env = 1
 	var caster: GameUnit = ParityTable._make_unit(_main, CAST_MYSTIC, CAST_STAFF)
 	var wall: GameUnit = ParityTable._make_unit(_main, SIDE.merged({
 		"player": 1, "name": "Wall", "models": 3, "x_in": 8.0, "tough": 3}, true), {})
@@ -542,7 +540,6 @@ func test_cast_wound_alloc_opens_in_run_casts_for_local_human_defender(timeout :
 ## `wound_alloc:<unit>:<target>:0` (volley) for the same human Tough(3) defender, and clears `unsaved[defender]` between
 ## them so the second prompt receives only the volley's failed saves (1), never cast + volley (3).
 func test_cast_and_volley_in_run_ai_open_both_wound_allocs_with_separate_unsaved_counts(timeout := 120000) -> void:
-	CoreActivation._cast_env = 1
 	_session({GUEST_PEER: 1})
 	_net.my_slot = 2
 	_main.solo_ai_slots = {2: true}
@@ -611,7 +608,6 @@ func test_cast_and_volley_in_run_ai_open_both_wound_allocs_with_separate_unsaved
 ## targets; with `NML_ONE_CORE_CHOICE_WOUND_ALLOC=0` (switch OFF), `probe_casts`, `run_casts`, and `run_ai` respect the
 ## #172 guard for damage spells against human defenders whose allocation matters (while still allowing non-damage buffs).
 func test_cast_wound_alloc_mixed_loadout_probes_and_off_switch_guard(timeout := 120000) -> void:
-	CoreActivation._cast_env = 1
 	var caster: GameUnit = ParityTable._make_unit(_main, CAST_MYSTIC, CAST_STAFF)
 	var squad: GameUnit = _make_mixed_human_squad(1, "Squad", 8.0)
 	var mate: GameUnit = ParityTable._make_unit(_main, SIDE.merged({
@@ -647,8 +643,11 @@ func test_cast_wound_alloc_mixed_loadout_probes_and_off_switch_guard(timeout := 
 	caster.spend_caster_points(1)
 	assert_bool(SoloHarness.probe_casts(_main, caster, dmg_report, h)).override_failure_message(
 		"probe_casts must decline damage cast when wound_alloc switch is OFF").is_false()
+	var held_before := int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))
 	assert_bool(await CoreActivation.run_casts(_main, caster, dmg_report)).override_failure_message(
-		"run_casts must decline damage cast when wound_alloc switch is OFF").is_false()
+		"run_casts must decline damage cast when wound_alloc switch is OFF (a HOLD: line + count, so true)").is_true()
+	assert_int(int((CoreActivation.legacy.get("held_cast", {}) as Dictionary).get("_all", 0))).override_failure_message(
+		"the declined cast is not counted as held").is_equal(held_before + 1)
 	assert_bool(await CoreActivation.run_ai(_main, caster, dmg_door, null, h, [], true)).override_failure_message(
 		"run_ai must decline damage cast when wound_alloc switch is OFF").is_false()
 	assert_bool(SoloHarness.probe_casts(_main, caster, buff_report, h)).override_failure_message(

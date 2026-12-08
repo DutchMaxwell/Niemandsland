@@ -17,9 +17,6 @@ const PARITY_MELEE := "res://test/parity/parity_table_melee.gd"
 
 ## name / retire = the step that removes the fact / file / header = the top-level `func` line whose body is searched
 ## ("" = the whole file) / needles = every one must be present.
-## The loop the player's boost and the AI's interference both run in `_run_human_cast`: each drawn token is spent.
-const _PAYER_SPENDS := "\n\t\t\t\tvar dd := d as Dictionary\n\t\t\t\tvar payer := dd[\"unit\"] as GameUnit" \
-	+ "\n\t\t\t\tfor i in range(int(dd[\"tokens\"])):\n\t\t\t\t\tpayer.spend_caster_points(1)"
 const BLOCKERS: Array[Dictionary] = [
 	{"name": "kill switch CoreActivation.enabled", "retire": "P4.D-41/-43", "file": ACTIVATION,
 		"header": "static func enabled() -> bool:", "needles": ["NML_ONE_CORE_ACTIVATION"]},
@@ -39,25 +36,6 @@ const BLOCKERS: Array[Dictionary] = [
 	# PLAN H (H-4): the facts the table-remains plan retires.
 	{"name": "hotseat Automatic is ON by default and NML_ONE_CORE_HOTSEAT=0 is the way back", "retire": "P4.D-43c / H-31", "file": ACTIVATION,
 		"header": "static func hotseat_enabled() -> bool:", "needles": ["_hotseat_env = 0 if (raw == \"0\" or raw == \"off\") else 1"]},
-	# The cast series (OpenSpec change one-core-cast): each needle is the BEHAVIOUR its step removes (a call, a default),
-	# never a string that outlives the step, so a row cannot stay green on a leftover.
-	{"name": "the AI cast slot falls back to the table (casts the door does not take)", "retire": "one-core-cast D4", "file": MAIN,
-		"header": "func _solo_ai_casts(", "needles": ["await _solo_resolve_ai_casts(report)"]},
-	{"name": "the AI cast slot falls back to the table (casts the one call refused)", "retire": "one-core-cast D4", "file": MAIN,
-		"header": "func _solo_ai_core_call(", "needles": ["await _solo_resolve_ai_casts(report)"]},
-	# D4 may keep the wrapper and its two calls above; the table resolution inside it is what D4 deletes.
-	{"name": "the AI cast fallback resolves each cast on the table", "retire": "one-core-cast D4", "file": MAIN,
-		"header": "func _solo_resolve_ai_casts(", "needles": ["await _solo_resolve_one_cast(cast)"]},
-	{"name": "the player's cast resolves on the table", "retire": "one-core-cast D5", "file": MAIN,
-		"header": "func _run_human_cast(", "needles": ["await _solo_resolve_one_cast("]},
-	{"name": "the player's cast spends its tokens on the table (caster, boost and interference tokens)",
-		"retire": "one-core-cast D5", "file": MAIN, "header": "func _run_human_cast(",
-		"needles": ["member.spend_caster_points(threshold)", "for d in draws:" + _PAYER_SPENDS,
-			"for d in SoloController._draw_aura_tokens(ai_helpers, interference):" + _PAYER_SPENDS]},
-	{"name": "a player's shot after a table cast is a free roll (Fire!)", "retire": "one-core-cast D5", "file": ACTIVATION,
-		"header": "static func human_shoot(", "needles": ["if refuses_after_cast(main, attacker):\n\t\treturn false"]},
-	{"name": "a player's shot after a table cast is a free roll (split fire)", "retire": "one-core-cast D5", "file": ACTIVATION,
-		"header": "static func human_shoot_split(", "needles": ["if refuses_after_cast(main, attacker):\n\t\treturn false"]},
 ]
 
 
@@ -103,7 +81,7 @@ func test_every_deletion_blocker_still_holds() -> void:
 
 
 func test_the_list_is_not_empty_and_names_a_step_per_row() -> void:
-	assert_int(BLOCKERS.size()).is_greater_equal(7)
+	assert_int(BLOCKERS.size()).is_greater_equal(6)   # the two cast rows went with one-core-cast D4/D5
 	for b in BLOCKERS:
 		assert_bool(_names_a_step(String(b["retire"]))).override_failure_message("%s names no step" % b["name"]).is_true()
 	# the check can fail: a change without its task label, or a label without its number, names no step
@@ -306,6 +284,25 @@ func test_the_table_melee_is_gone() -> void:
 		"the table's defender step is back in the attack door").is_false()
 
 
+## Helpers DROP 1 (wound landing): the table's Deadly and Takedown landing and its Hazardous self-wounds are deleted - no
+## production code called them after the volley and melee DROPs (the core lands Deadly, Takedown and Hazardous of every
+## volley and charge). Kept: `_solo_hits` / `_solo_resolve_saves` / `_solo_land_wounds`, which Surprise Attack, the trap,
+## Deathstrike, Self-Destruct and the Hit & Run step still reach.
+## RED: any of these functions, or a call to one, back in main.gd.
+const RETIRED_LANDING_HELPERS := [
+	"_solo_land_deadly_wounds", "_solo_takedown_pick", "_solo_log_takedown_context", "_solo_land_takedown_wounds",
+	"_solo_hazardous_self_wounds", "_solo_hazardous_bearer_wounds", "_solo_hazardous_bearer"]
+
+
+func test_the_table_wound_landing_helpers_are_gone() -> void:
+	var code: Array = Array(_source(MAIN).split("\n")).filter(func(l: String) -> bool: return not l.strip_edges().begins_with("#"))
+	for name in RETIRED_LANDING_HELPERS:
+		var hits: Array = code.filter(func(l: String) -> bool: return l.contains("%s(" % name))
+		assert_array(hits).override_failure_message("main.gd still has or calls %s: %s" % [name, hits]).is_empty()
+	for kept in ["_solo_hits", "_solo_resolve_saves", "_solo_land_wounds"]:
+		assert_bool(_source(MAIN).contains("\nfunc %s(" % kept)).override_failure_message("%s went with the helpers" % kept).is_true()
+
+
 ## H-30 (DS-109) retired the row "the human door reads the allow file, not the live slice": `human_path` is `live_path`.
 ## RED: put `return PATH` back into `human_path`, or drop its `live_path()` call.
 func test_the_human_door_reads_the_live_slice() -> void:
@@ -355,25 +352,25 @@ func test_no_production_caller_reaches_a_table_resolver() -> void:
 			"a player's Strafing bearer hands its strike to the AI resolver")
 
 
-## one-core-cast C1 retired the row "the AI cast door is OFF by default (NML_ONE_CORE_CAST=1 turns it on)": the door and the
-## interference choice start ON, only "0" / "off" turns them off, and the probe no longer refuses an open cast with two human foe slots.
-## RED: put the old `_cast_env = 1 if (raw == "1" or raw == "on") else 0` back, drop `"interference"` from CHOICE_DEFAULT_ON, or
-## restore the two-foe-slot refusal.
-func test_the_ai_cast_door_is_on_by_default() -> void:
-	var src := _source(ACTIVATION)
-	var door := _span(src, "static func cast_door_enabled() -> bool:")
-	assert_str(door).override_failure_message("cast_door_enabled not found").is_not_empty()
-	assert_bool(door.contains("_cast_env = 0 if (raw == \"0\" or raw == \"off\") else 1")).override_failure_message(
-		"the cast door no longer starts ON").is_true()
-	assert_bool(door.contains("_cast_env = 1 if (raw == \"1\" or raw == \"on\") else 0")).override_failure_message(
-		"the cast door starts OFF again").is_false()
+## one-core-cast D4/D5 retired the cast rows: the table's cast resolution is deleted. Neither source names a deleted
+## resolver, the switch or its seam, and no row above may bring one back. RED: put any of these back.
+const RETIRED_CAST_NAMES := ["_solo_resolve_ai_casts", "_solo_resolve_one_cast", "_solo_resolve_spell_damage",
+	"_solo_spell_has_rule", "_solo_prompt_interference", "_solo_remote_interference", "_solo_log_defense_vs_spell",
+	"cast_door_enabled", "_cast_env", "refuses_after_cast", "NML_ONE_CORE_CAST"]
+
+
+func test_the_tables_cast_resolution_is_gone() -> void:
+	for name in RETIRED_CAST_NAMES:
+		for path in [MAIN, ACTIVATION]:
+			assert_bool(_source(path).contains(name)).override_failure_message(
+				"%s is back in %s" % [name, path]).is_false()
 	assert_bool(CoreActivation.CHOICE_DEFAULT_ON.has("interference")).override_failure_message(
 		"the interference choice no longer starts ON").is_true()
-	assert_bool(_span(src, "static func probe_casts(").contains("more than one human foe slot")).override_failure_message(
+	assert_bool(_span(_source(ACTIVATION), "static func probe_casts(").contains("more than one human foe slot")).override_failure_message(
 		"the probe refuses two human foe slots again").is_false()
 	for b in BLOCKERS:
-		assert_str(String(b["name"])).override_failure_message("the retired row is still in BLOCKERS").is_not_equal(
-			"the AI cast door is OFF by default (NML_ONE_CORE_CAST=1 turns it on)")
+		assert_bool(String(b["name"]).to_lower().contains("cast")).override_failure_message(
+			"a cast row is still in BLOCKERS: %s" % b["name"]).is_false()
 
 
 # ---- Rows held by behaviour (the pre-attack beats family, one-core-beats) ----------------------------------------------------
@@ -753,7 +750,8 @@ func test_uncalled_planner_helpers_and_legacy_field_harness_are_gone() -> void:
 		"res://scripts/solo/battle_sim.gd": [
 			"static func state_from_plain(", "static func _vec3s_of("],
 		"res://scripts/solo/ai_combat_math.gd": [
-			"static func morale_target(", "static func wounds("],
+			"static func morale_target(", "static func wounds(", "static func hit_ev(",
+			"static func impact_hits(", "static func unpredictable_fighter_effect("],
 		"res://scripts/solo/ai_shooting.gd": [
 			"static func total_attacks("],
 		"res://scripts/solo/solo_difficulty.gd": [
@@ -789,6 +787,7 @@ func test_no_table_code_searches_a_created_units_spot() -> void:
 	assert_bool(create.contains("_solo_rule_unit_spots(")).override_failure_message("Spawn/Split searches itself").is_false()
 	assert_bool(pick.contains("_core_arrival_spots(") and create.contains("_core_arrival_spots(")).is_true()
 	assert_bool(_span(mn, "func _core_arrival_spots(").contains(".call(\"arrive_one\"")).is_true()
+	assert_str(_span(_source(CONTROLLER), "static func reinforcement_spots(")).override_failure_message("the table's lattice search is still there").is_empty()
 
 
 ## one-core-deploy 2.3: the mission reserve rules are the core's. The arrival die, the reserves a side loses with

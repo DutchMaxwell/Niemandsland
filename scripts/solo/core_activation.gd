@@ -62,8 +62,10 @@ static func applies(main) -> bool:
 ## `interference` (a foe's token spend against an AI cast, `interference:<seq>:<caster>:<slot>`) starts ON with the cast door.
 const CHOICE_KINDS := ["takedown_model", "wound_alloc", "interference", "strike_back", "reanimation"]
 const CHOICE_DEFAULT_ON := ["takedown_model", "wound_alloc", "strike_back", "versatile_mode", "spot_markers", "blast_split",
-	"push", "push_to", "push_replace", "post_melee", "interference", "reanimation"]
+	"push", "push_to", "push_replace", "post_melee", "interference", "reanimation", "hero_morale"]
 static var _choice_on: Dictionary = {}
+static var dangerous_core_runs := 0
+static var wound_morale_core_runs := 0
 
 
 static func choice_enabled(id: String) -> bool:
@@ -295,7 +297,8 @@ const METERS_TO_INCHES := 39.3701
 static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 	var ids: Array = interference_probes(transcript) + surprise_alloc_probes(main, unit, transcript) \
 		+ cast_wound_probes(main, transcript) + effect_wound_probes(main, unit, transcript) \
-		+ reanimation_probes(main, unit, transcript)
+		+ dangerous_wound_probes(main, unit, transcript) + reanimation_probes(main, unit, transcript) \
+		+ hero_morale_probes(main, unit, transcript)
 	if not any_choice_enabled():
 		return ids
 	for i in range(transcript.size() - 1, -1, -1):
@@ -455,6 +458,36 @@ static func cast_wound_probes(main, transcript: Array) -> Array:
 						if not seen.has(sid):
 							seen[sid] = true
 							ids.append(sid)
+	return ids
+
+
+## Dangerous terrain wound allocation (`wound_alloc:dangerous:<unit>:0`), probed unseen like the cast's: offered for every
+## human-owned unit that is no regiment. The core opens it only where host + living joined heroes have a real choice.
+static func dangerous_wound_probes(main, unit: GameUnit, transcript: Array) -> Array:
+	if unit == null or not choice_enabled("wound_alloc") or main._solo_is_ai_unit(unit): return []
+	if main.opr_army_manager != null and main.opr_army_manager.regiments.has(unit.unit_id): return []
+	var id := "wound_alloc:dangerous:%s:0" % unit.unit_id
+	return [] if transcript.any(func(e: Variant) -> bool: return str((e as Dictionary).get("id", "")) == id) else [id]
+
+
+## Human hero-morale choice (`hero_morale:<unit>`) for involved human units with undecided `hero_tests_morale` and a living hero.
+static func hero_morale_probes(main, unit: GameUnit, transcript: Array) -> Array:
+	if not choice_enabled("hero_morale"): return []
+	var seen := {}
+	var cands: Array = [unit] if unit != null else []
+	for d in transcript:
+		if str(d.get("t", "")) == "choice": seen[str(d.get("id", ""))] = true
+		elif str(d.get("t", "")) == "intent":
+			for k in ["shoot", "charge"]:
+				var u = main.opr_army_manager.game_units.get(str(d.get(k, "")))
+				if u is GameUnit and not cands.has(u): cands.append(u)
+	var ids: Array = []
+	for gu in cands:
+		if gu == null or main._solo_is_ai_unit(gu) or gu.unit_properties.has("hero_tests_morale") or gu.get_alive_count() <= 0: continue
+		var id := "hero_morale:%s" % gu.unit_id
+		if not seen.has(id) and (gu.get_attached_heroes().any(func(h: Variant) -> bool: return h is GameUnit and (h as GameUnit).get_alive_count() > 0) \
+				or not (main._solo_aura_hero_for_morale(gu, gu.get_quality()) as Dictionary).is_empty()):
+			seen[id] = true; ids.append(id)
 	return ids
 
 
@@ -779,6 +812,8 @@ static func choice_purpose(id: String, transcript: Array = []) -> String:
 			return "post-melee move"
 		"interference":
 			return _cast_spell_of(transcript, id.get_slice(":", 2)) if not transcript.is_empty() else "interference"   # the table's request names the spell
+		"hero_morale":
+			return "hero morale choice"
 		"reanimation":
 			return "Reanimation allocation"
 	return "choice"
@@ -897,6 +932,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			if id.begins_with("wound_alloc:"):
 				unsaved.erase(str(r["owner"]))
 				unsaved.erase("")
+			if id.begins_with("hero_morale:"):
+				owner.unit_properties["hero_tests_morale"] = (option != "unit")
 			if answer_fits(id, options, option):
 				transcript.append({"t": "choice", "id": id, "option": option})
 				if interference:
@@ -994,7 +1031,7 @@ static func _shot_weapon(unit: GameUnit, lines: Array) -> String:
 
 
 ## CC-12b/12c: the core's cast legs as the door names them on the tray: [tray kind, leg]. `cast` is the die (tray kind attack,
-## leg cast); every `spell_*` leg is a plain kind with leg spell (the table's own tags, main.gd `_solo_resolve_one_cast`).
+## leg cast); every `spell_*` leg is a plain kind with leg spell (the table's own tags).
 ## The shadow reads the same map (`CoreShadow.CAST_KINDS`). `surprise` is the Surprise Attack burst's die: the table's tray kind attack on
 ## the main leg, and, like the cast legs, never the volley's (the stage and the Dangerous check skip it).
 const CAST_KINDS := {"surprise": ["attack", "main"], "cast": ["attack", "cast"], "spell_attack": ["attack", "spell"],
@@ -1103,7 +1140,7 @@ static func _cast_throw(main, cx: Dictionary) -> void:
 
 
 ## CC-14b: what the foe's dialog shows about the cast on the stage: caster, spell, targets, the base target after the casting net
-## (conduit mod included, as the table's `_solo_resolve_one_cast` clamps it) and the boost. {} when no cast is on the stage.
+## (conduit mod included) and the boost. {} when no cast is on the stage.
 static func _interference_context(main, cx: Dictionary) -> Dictionary:
 	var c := _cast_of(cx)
 	if c.is_empty():
@@ -1182,7 +1219,7 @@ static func _cast_finish(main, cx: Dictionary) -> void:
 	if str(effect.get("kind", "")) != "damage":
 		land_cast_effect(main, cx, int(cur["idx"]))
 	else:
-		for t in c.get("targets", []):   # the table's toast after each target's damage (`_solo_resolve_spell_damage`)
+		for t in c.get("targets", []):   # the table's toast after each target's damage
 			var hits := int((cur["hits"] as Dictionary).get((t as GameUnit).unit_id, 0))
 			if hits <= 0:
 				continue
@@ -1233,7 +1270,7 @@ static func _cast_open_volley(cx: Dictionary) -> void:
 
 ## CC-12a/12c: the cast leg is over and its casualties have landed (the next roll is the volley's, or the core is done): the
 ## caster discs show the spent tokens, and the leg's `pre` block is written - the units the casts changed, so the replay gates
-## start the core from the state the volley started from (the table's `_solo_resolve_ai_casts` tail). Once per activation.
+## start the core from the state the volley started from. Once per activation.
 ## A Shaken a spell's morale test left lands with the delta, after a volley's `pre`: the block misses it (known gap).
 static func _cast_leg_end(main, cx: Dictionary) -> void:
 	if bool(cx["ended"]):
@@ -1457,11 +1494,9 @@ static func takes_action(_unit: GameUnit, kind: int, _casting := false) -> bool:
 ## P4.D-19: does the AI body hand this activation to the core? A board was captured for it before its move, the tray
 ## exists, the action is one the door takes (`takes_action`), and the unit is plain. True = the activation's Dangerous test
 ## and the end morale from its wounds are the core's: the body rolls neither (see `run_ai`'s `owns_dangerous`).
-## C-19 (deny mode): an activation that casts (`report["casts"]`) is NOT taken. `run_ai` refuses it anyway (the "cast" clause), but
-## by then the body had deferred the Dangerous test and resolved the casts first: cast -> Dangerous, where the table pays Dangerous
-## -> cast (a caster the test kills must not cast). The whole activation stays on the table, in the table's own order; a caster
-## With the cast door ON (`cast_door_enabled`) a casting activation IS taken (including chains carrying pre-attack beats
-## or Surprise Attack); the body then probes the casts (`probe_casts`) before it pays or resolves anything.
+## C-19 (deny mode): a casting activation IS taken here (including chains carrying pre-attack beats or a Surprise Attack), but the
+## body probes the casts (`probe_casts`) before it pays or resolves anything, so a caster the Dangerous test kills never casts.
+## `run_ai`'s "cast" clause still refuses a casting report it was handed without the probe's mark; the body never does that.
 ## D-PAR3 15b: a capture taken after the table moved `gu` puts it and its joined heroes back on each model's route start
 ## (`last_move_paths`), so the transcript's placement replays the move through the core's move check. A model without a
 ## route stays. Stamps and latches stay the table's (fd_paid_brief.md (iii)).
@@ -1508,8 +1543,7 @@ static func recapture_due(main, unit: GameUnit, report: Dictionary, target: Game
 static func takes_ai_activation(main, unit: GameUnit, report: Dictionary) -> bool:
 	var casts: Array = report.get("casts", [])
 	var takes: bool = main._solo_core_ai_h != 0 and main.dice_roller_control != null and is_plain(unit) \
-		and takes_action(unit, int(report.get("action", -1)), not casts.is_empty()) \
-		and (casts.is_empty() or cast_door_enabled())
+		and takes_action(unit, int(report.get("action", -1)), not casts.is_empty())
 	if takes and moves_through(unit) and not main.solo_controller.last_move_paths.is_empty() \
 			and not crossed_plain(main, unit, chords_of(main.solo_controller.last_move_paths)):
 		report["through_refused"] = true   # P4.D-37c: the decision is made once, here; `run_ai` honours it after the table struck
@@ -1618,7 +1652,7 @@ static func run_ai(main, unit: GameUnit, report: Dictionary, target: GameUnit, h
 	var table_rolled := not owns_dangerous and reported > 0 and not paid
 	var parts: Array = [{"target": target, "shots": shots}] + rest
 	var aim := split_aim(parts)
-	# A unit that cast this activation: the table resolved the casts after the capture (`_solo_resolve_ai_casts`), so the
+	# A unit that cast this activation: the casts were resolved after the capture, so the
 	# board `h` holds no spell effect - the volley stays on the table (the shadow's "cast" reason names it). CC-12: unless the
 	# caller marked the report `cast_door` (the cast door took the activation; CC-13a sets it, nothing does today): then the core
 	# resolves the planned casts from this capture and the table does not.
@@ -1856,19 +1890,6 @@ static func ai_transcript(main, unit: GameUnit, report: Dictionary, target: Game
 	return [{"t": "begin"}] + ([paid_entry] if start_paid_input else []) + [{"t": "placed", "positions": at, "trails": trails}, intent]
 
 
-## CC-13a / one-core-cast K1: the switch `NML_ONE_CORE_CAST` (default ON; "0" / "off" turns it off, the A/B lever until the AI
-## table cast is deleted): the core resolves a casting AI activation's casts in its one call (Dangerous, casts, volley), or in the
-## casts-alone sub-call (`run_casts`) where the table runs the rest of the activation.
-static var _cast_env := -1
-
-
-static func cast_door_enabled() -> bool:
-	if _cast_env < 0:
-		var raw := OS.get_environment("NML_ONE_CORE_CAST").to_lower()
-		_cast_env = 0 if (raw == "0" or raw == "off") else 1
-	return _cast_env == 1
-
-
 ## Rule primitives of the pre-attack beats resolved by the rules core on a taken AI activation (`main.gd` beats guard).
 const BEAT_PRIMITIVES := ["Mend", "Breath Attack", "Utility Buff", "Mind Control", "Piercing Tag", "Precision Tag",
 	"Precision Target", "Precision Spotter", "Reckless Piercing", "Storm Attack", "Teleport"]
@@ -1919,8 +1940,8 @@ static func takes_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
 static var cast_probe_refusals := 0
 static var cast_probe_reasons: Array = []
 ## CC-15 prep: the cast door's census for the soak (`dump_legacy`, key "cast_door"): casting activations that reached the body's cast
-## slot (`cast_seen`), the probe's takes (`cast_taken`), and the marked ones whose core call could not run, so the table cast after all
-## (`cast_fallbacks`, the late-lines case: the volley's own pre-lines print before the table's casts).
+## slot (`cast_seen`), the probe's takes (`cast_taken`), and the marked ones whose core call could not run, so the casts-alone call
+## resolves them after the test (`cast_fallbacks`, the late-lines case: the volley's own pre-lines print before the casts).
 static var cast_seen := 0
 static var cast_taken := 0
 static var cast_fallbacks := 0
@@ -1928,13 +1949,11 @@ static var cast_fallbacks := 0
 static var cast_not_asked: Dictionary = {}
 
 
-## The first reason `takes_ai_activation` (in its own order) said no to a casting activation: the switch is off, no board,
-## no dice roller, a unit the slice refuses (its first refusal named), an action the door does not take, else the move-through refusal.
+## The first reason `takes_ai_activation` (in its own order) said no to a casting activation: no board, no dice roller,
+## a unit the slice refuses (its first refusal named), an action the door does not take, else the move-through refusal.
 static func note_cast_not_asked(main, unit: GameUnit, report: Dictionary) -> void:
 	var why := "through_refused"
-	if not cast_door_enabled():
-		why = "switch_off"
-	elif main._solo_core_ai_h == 0:
+	if main._solo_core_ai_h == 0:
 		why = "no_handle"
 	elif main.dice_roller_control == null:
 		why = "no_dice_roller"
@@ -2006,12 +2025,22 @@ static var cast_sub_reasons: Array = []
 ## chain, a probe the core refused, a Rush that does not cast through the door): `[begin, casts, cast..]` on a FRESH board of the table
 ## as it stands - the start, the move and the Dangerous test are the table's - with the planned casts' tokens before the planner's
 ## spend (the core pays them from its board). The casts are presented, landed and announced as in the one call
-## (`cast_context`; `_cast_leg_end` writes the `pre` block), then the table runs the rest of the activation. True = the core resolved
-## them; false only on a refusal before any die (counted, the table casts then).
+## (`cast_context`; `_cast_leg_end` writes the `pre` block), then the table runs the rest of the activation. True = the core
+## dealt with: the core resolved the casts, or the list was HELD with one line and a count (the core's reason; R-RULES F1 adds
+## the guard's own reasons: switch_off, no_roller, wound_alloc_off), or the caster died to its Dangerous test and only the
+## table's cast-leg tail was written (F3). False only when nothing was planned, so a caller has no fallback left to run.
 static func run_casts(main, unit: GameUnit, report: Dictionary) -> bool:
-	if (report.get("casts", []) as Array).is_empty() or not cast_door_enabled() or not applies(main) \
-			or main.dice_roller_control == null or _cast_wound_chooser(main, report) != null:
-		return false
+	if (report.get("casts", []) as Array).is_empty():
+		return false   # nothing planned: no line, no count
+	if unit == null or main._solo_activation_unit_gone(unit):   # the body's own question (a living joined hero goes on): only the cast-leg tail stands
+		_casts_tail(main)
+		return true
+	if not applies(main):
+		return _hold_casts(main, unit, report, "switch_off")
+	if main.dice_roller_control == null:
+		return _hold_casts(main, unit, report, "no_roller")
+	if _cast_wound_chooser(main, report) != null:
+		return _hold_casts(main, unit, report, "wound_alloc_off")
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	# The planner spent the casts' tokens at plan time: the board the core captures holds them as they stood before that spend, so
 	# the core pays each token once (`spend_cast_tokens`). Synchronous: the table's counts are back before anything else runs.
@@ -2052,12 +2081,23 @@ static func _hold_casts(main, unit: GameUnit, report: Dictionary, why: String) -
 	cast_sub_refusals += 1
 	cast_sub_reasons.append(why)
 	push_error("CoreActivation.run_casts: %s - held (%s)" % [unit.get_name(), why])
+	_casts_tail(main)
 	var targets: Array = []
 	for c in report.get("casts", []):
 		targets.append_array(((c as Dictionary).get("targets", []) as Array).filter(func(x) -> bool: return x is GameUnit and not targets.has(x)))
 	note_legacy(main, "held_cast", unit, targets, why.replace(",", ";"))
 	main._log_rule_event(BattleLog.Category.COMBAT, "%s: the rules core cannot resolve its cast (%s) - held" % [unit.get_name(), why], true)
 	return true
+
+
+## R-RULES F3: the table's cast-leg tail, kept for a cast list the core never resolves (held, or the caster died to its
+## Dangerous test): the caster markers show the tokens as spent and the leg's `pre` block is written from the flags the
+## activation started with, exactly as the deleted table resolver wrote them after its loop. Once per held list.
+static func _casts_tail(main) -> void:
+	main._solo_refresh_caster_markers()
+	var before: Dictionary = main._solo_act_flags if not main._solo_act_flags.is_empty() else main._solo_unit_flags()
+	main._solo_act_flags = {}
+	main._solo_record_pre_leg(before)
 
 
 ## Local `placed` input for `human_cast`: `s["transcript"]`'s placement with living attached heroes appended (host + attached
@@ -2151,6 +2191,16 @@ static func human_cast(main, unit: GameUnit, cast: Dictionary) -> bool:
 	main._log_rule_event(BattleLog.Category.COMBAT, why)
 	main._show_toast(why)
 	return false
+
+
+## A player's cast nobody can resolve, because the door does not apply at this table (the master door off: no session can
+## open): one battle-log line says what to do, the census counts it as held (`legacy["held_cast"]`, reason `no_session`).
+## `_run_human_cast_core` asks before the activation begins, so nothing has been spent, asked or started.
+static func hold_human_cast(main, unit: GameUnit, cast: Dictionary) -> void:
+	var why := "%s: no open activation - resolve the cast by hand" % unit.get_name()
+	main._log_rule_event(BattleLog.Category.COMBAT, why, true)
+	main._show_toast(why)
+	note_legacy(main, "held_cast", unit, (cast.get("targets", []) as Array) if cast.get("targets") is Array else [], "no_session")
 
 
 ## one-core-cast DOOR: the players' casts the core resolved (`human_cast`).
@@ -3430,15 +3480,6 @@ static func note_cast(gu: GameUnit) -> void:
 		(_sessions[gu.unit_id] as Dictionary)["cast"] = true
 
 
-## One line that names why a volley of this activation is a free roll after a cast; true = the door refuses it.
-static func refuses_after_cast(main, attacker: GameUnit) -> bool:
-	if not cast_this_activation(attacker):
-		return false
-	main._log_rule_event(BattleLog.Category.COMBAT,
-		"%s already cast a spell this activation - its volley is a free roll (cast_this_activation)" % attacker.get_name())
-	return true
-
-
 ## Step 38 (O15 (1)): the human attack door. False = not taken, the old path runs: `attacker` is not a core unit, the
 ## target is not plain (`is_plain_target`) or the table already struck. True =
 ## taken. No open activation: "Activate <Unit> first.", nothing rolls. A Charge selector (a melee action) and no
@@ -3460,8 +3501,6 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 	if refuses_statlineless(main, attacker, target):
 		return true   # nothing was shot: `last_target` is not the target, the caller returns and the activation stays open
 	if not is_core_unit(main, attacker) or not is_plain_target_human(target) or table_struck(attacker):
-		return false
-	if refuses_after_cast(main, attacker):
 		return false
 	if main.core_door_refused(attacker):
 		return true
@@ -3523,8 +3562,6 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, target_b: GameUnit, b_names: Array) -> bool:
 	if not is_core_unit(main, attacker) or not is_plain_target_human(target_a) or not is_plain_target_human(target_b) \
 			or int(main.object_manager._movement_cap) == CAP_CHARGE or table_struck(attacker):
-		return false
-	if refuses_after_cast(main, attacker):
 		return false
 	if main.core_door_refused(attacker):
 		return true
@@ -3846,7 +3883,6 @@ static func _land_core_moves(main, gu: GameUnit, r: Dictionary, what: String) ->
 ## writer (`_apply_model_positions`, which broadcasts it); fills the controller's move facts, its rules-must-log notes and
 ## one `move` decision. Returns the core's answer plus "dangerous" (models that take the p.12 test); `ok` false = nothing
 ## landed and the caller holds the unit.
-const KIND_SEPARATION := 5   # NmlCore.unit_move: the charger's 1" back-off after a melee (movecall.rs SEPARATION)
 
 
 static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vector3, target: GameUnit, band_in: float,
@@ -4542,3 +4578,102 @@ static func note_round_end(army) -> void:
 	_ended_rows.clear()
 	for gu in army.game_units.values():
 		_ended_rows[(gu as GameUnit).unit_id] = rows([gu])[0]
+
+
+## An exit of the Dangerous door that skips the test (or the morale test it owes): nothing is rolled on the table. One
+## battle-log line says what to do by hand, the census counts the hold (`legacy["held_dangerous"]` /
+## `legacy["held_wound_morale"]`) under `reason`: no_tray, no_board, refused, empty_roll.
+static func _hold_effect(main, unit: GameUnit, is_dangerous: bool, reason: String, text: String) -> void:
+	var what := "Dangerous test" if is_dangerous else "morale test"
+	main._log_rule_event(BattleLog.Category.COMBAT, "%s: resolve this %s by hand (%s)" % [unit.get_name(), what, text], true)
+	note_legacy(main, "held_dangerous" if is_dangerous else "held_wound_morale", unit, [], reason)
+
+
+static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Dictionary, owner_label: String, reg = null) -> Dictionary:
+	var cap: Dictionary = main._solo_capture_for_morale(unit)
+	var core: Object = cap["core"]; var h := int(cap["h"])
+	if core == null or h == 0:
+		_hold_effect(main, unit, is_dangerous, "no_board", "the rules core gave no board"); return {}
+	var cite: String = OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
+	var start_models: Array = _start_models(main) if is_dangerous and reg == null else []
+	var landed := {}; var supplied: Array = []; var choice := ""; var printed := 0; var r: Dictionary = {}
+	for _step in 10:
+		r = core.step_dangerous(h, unit.unit_id, core_opts, supplied, choice) if is_dangerous else core.step_wound_morale(h, unit.unit_id, core_opts, supplied)
+		for i in range(printed, (r.get("lines", []) as Array).size()):
+			var line: Dictionary = r["lines"][i]
+			var text := str(line["text"]).replace("{cite}", cite)
+			if str(line.get("rule", "")) in ["dangerous", "banner", "wound_alloc"] or text.contains("is already Shaken") or text.contains("fights on alone"):
+				main._log_rule_event(int(line["category"]), text, true, str(line.get("detail", "")))
+			elif main.battle_log != null: main.battle_log.log_event(int(line["category"]), text, true)
+		printed = maxi(printed, (r.get("lines", []) as Array).size())
+		if is_dangerous and reg == null: await land_step(main, unit, r.get("landings", []), start_models, landed)
+		var st := str(r.get("step", ""))
+		if st == "need_choice":
+			var id := str(r["id"]); var options: Array = r.get("options", [])
+			var opt: String = await main._owner_choice(unit, id, options, choice_purpose(id), int(r.get("wounds", 0)))
+			if id.begins_with("wound_alloc:"): choice = opt if answer_fits(id, options, opt) else "auto"
+			else:
+				unit.unit_properties["hero_tests_morale"] = (opt != "unit"); core_opts["use_hero"] = (opt != "unit"); core_opts["ask_hero_morale"] = false
+			continue
+		if st != "need_roll": break
+		var kind := str(r["kind"]); var tgt := int(r["target"])
+		var meta: Array = {"dangerous": ["Dangerous terrain: %s (a 1 wounds)" % unit.get_name(), "Dangerous terrain test"],
+			"fearless": ["Morale recovery die — Fearless (%d+)" % tgt, "Fearless recovery die"],
+			"no_retreat": ["No Retreat self-wounds (1-%d = wound)" % (tgt - 1), "No Retreat self-wound dice"]}.get(kind,
+			["Morale test: %s (%d+)" % [unit.get_name(), tgt], "morale test"])
+		var faces: Array = await main._owner_roll(unit, int(r["faces"]), tgt, kind, str(meta[0]), {"label": owner_label, "what": str(meta[1])})
+		if kind == "morale": main._solo_spend_once_kind(unit, ["morale"], "Great Banner" if bool(r.get("skip_great_banner", false)) else "")
+		if faces.is_empty():
+			core.release(h); _hold_effect(main, unit, is_dangerous, "empty_roll", "the roll came back empty"); return r
+		supplied.append(faces)
+	if int(r.get("handle", 0)) != 0: core.release(int(r["handle"])); r.erase("handle")
+	core.release(h)
+	if str(r.get("step", "")) != "done":
+		_hold_effect(main, unit, is_dangerous, "refused", "the rules core refused: %s" % str(r.get("reason", r.get("step", "no answer")))); return r
+	if bool(r.get("morale_checked", false)) or bool(r.get("triggered", false)):
+		if int(r.get("self_wounds", 0)) > 0: await main._solo_apply_wounds(unit, int(r["self_wounds"]))
+		await main._solo_apply_morale_outcome(unit, str(r.get("outcome", "passed")), bool(r.get("already_shaken", false)))
+	return r
+
+
+## Standalone Dangerous Terrain test routed exclusively through `NmlCore.step_dangerous`.
+static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictionary:
+	if unit == null or (dice <= 0 and not bool(opts.get("from_terrain", false))): return {}
+	if main.dice_roller_control == null:
+		_hold_effect(main, unit, true, "no_tray", "no dice tray"); return {}
+	var reg = main.opr_army_manager.regiments.get(unit.unit_id) if main.opr_army_manager != null else null
+	var ai: bool = main._solo_is_ai_unit(unit)
+	var r: Dictionary = await _step_effect(main, unit, true, {
+		"dice": dice, "wreck": bool(opts.get("wreck", false)),
+		"unstable": bool(opts["unstable"]) if opts.has("unstable") else (main.solo_controller != null and main.solo_controller.take_unstable_cause(unit)),
+		"cite": OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
+		"human_owner": reg == null and not dangerous_wound_probes(main, unit, []).is_empty(),
+		"check_morale": bool(opts.get("check_morale", false)), "rules_epoch": AiActRecorder.rules_epoch,
+		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
+		"ask_hero_morale": not hero_morale_probes(main, unit, []).is_empty(),
+	}, main._roller_label(unit), reg)
+	if str(r.get("step", "")) == "done":
+		dangerous_core_runs += 1
+		var w := int(r.get("wounds_landed", 0))
+		if w > 0:
+			main._solo_mark_regen_grant_used(unit)
+			if reg != null: main.opr_army_manager.apply_regiment_wounds(reg, int(reg.wounds_taken) + w)
+			elif unit.is_destroyed() and main.radial_menu_controller != null:
+				for hu in unit.get_attached_heroes():
+					if hu is GameUnit and (hu as GameUnit).get_alive_count() > 0:
+						main.radial_menu_controller._update_shaken_markers(hu); main.radial_menu_controller._update_fatigued_markers(hu)
+	return r
+
+
+## Deferred wound-triggered morale check routed exclusively through `NmlCore.step_wound_morale`.
+static func run_wound_morale(main, unit: GameUnit, alive_before: int, wounds_before: int, opts := {}) -> Dictionary:
+	if unit == null: return {}
+	var ai: bool = main._solo_is_ai_unit(unit)
+	var r: Dictionary = await _step_effect(main, unit, false, {
+		"alive_before": alive_before, "wounds_before": wounds_before, "melee": bool(opts.get("melee", false)),
+		"cause": str(opts.get("cause", "Dangerous terrain")), "rules_epoch": AiActRecorder.rules_epoch,
+		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
+		"ask_hero_morale": not hero_morale_probes(main, unit, []).is_empty(),
+	}, str(opts.get("owner", main._roller_label(unit))))
+	if str(r.get("step", "")) == "done": wound_morale_core_runs += 1
+	return r

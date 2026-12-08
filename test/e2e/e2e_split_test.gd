@@ -84,27 +84,6 @@ func test_split_waits_for_last_casualty_and_uses_its_table_position_once() -> vo
 	assert_array(_spawned()).has_size(1)
 
 
-func test_split_resolves_from_deadly_casualties() -> void:
-	var carrier := _carrier()
-	await _main._solo_apply_wounds(carrier, 1)
-	var last := carrier.get_alive_models()[0] as ModelInstance
-	var anchor := last.node.global_position
-	var radius := SoloController.model_base_radius_m(last)
-	await _main._solo_land_deadly_wounds(carrier, "Fixture", 3, 0, 1)
-	_assert_split_at(anchor, radius)
-
-
-func test_split_resolves_from_takedown_casualties() -> void:
-	var carrier := _carrier()
-	await _main._solo_apply_wounds(carrier, 1)
-	var last := carrier.get_alive_models()[0] as ModelInstance
-	var anchor := last.node.global_position
-	var radius := SoloController.model_base_radius_m(last)
-	var pick := {"unit": carrier, "index": carrier.models.find(last), "model": last}
-	await _main._solo_land_takedown_wounds(carrier, "Fixture", pick, 0, 1)
-	_assert_split_at(anchor, radius)
-
-
 func test_split_registry_entries_expose_the_consumed_placement_limit() -> void:
 	for system in ["gf", "gff", "aof", "aofr", "aofs"]:
 		var faction: String = {"gf": "daemons_of_change", "gff": "wormhole_daemons_of_change",

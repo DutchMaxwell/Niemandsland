@@ -1,0 +1,236 @@
+{
+  "cases": [
+    {
+      "case": "plain_wounds",
+      "lines": [
+        "1|Grunts takes one Dangerous terrain test for the whole unit (4 dice)",
+        "1|AI (Grunts): 5 4 1 1 → 2 wounds (each 1)",
+        "1|Grunts takes 2 wounds (2/4)",
+        "1|Grunts loses 2 models (2/4)",
+        "1|Grunts takes 2 wounds from dangerous terrain"
+      ],
+      "state": {
+        "alive": 2,
+        "shaken": false,
+        "wounds": [
+          0,
+          1,
+          1,
+          0
+        ]
+      }
+    },
+    {
+      "case": "zero_wounds",
+      "lines": [
+        "1|Scouts takes one Dangerous terrain test for the whole unit (4 dice)",
+        "1|AI (Scouts): 6 4 3 2 → 0 wounds (each 1)"
+      ],
+      "state": {
+        "alive": 4,
+        "shaken": false,
+        "wounds": [
+          1,
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "case": "unstable_ruin",
+      "lines": [
+        "1|Beasts moved over 6\" through Unstable ruins: one Dangerous terrain test for the whole unit (4 dice)",
+        "1|AI (Beasts): 6 5 3 1 → 1 wound (each 1)",
+        "1|Beasts takes 1 wound (3/4)",
+        "1|Beasts loses a model (3/4)",
+        "1|Beasts takes 1 wound from dangerous terrain"
+      ],
+      "state": {
+        "alive": 3,
+        "shaken": false,
+        "wounds": [
+          1,
+          1,
+          1,
+          0
+        ]
+      }
+    },
+    {
+      "case": "epoch_pre73",
+      "lines": [
+        "1|OldGuard takes 4 Dangerous terrain test dice",
+        "1|AI (OldGuard): 5 3 2 1 → 1 wound (each 1)",
+        "1|OldGuard takes 1 wound (3/4)",
+        "1|OldGuard loses a model (3/4)",
+        "1|OldGuard takes 1 wound from dangerous terrain"
+      ],
+      "state": {
+        "alive": 3,
+        "shaken": false,
+        "wounds": [
+          1,
+          1,
+          1,
+          0
+        ]
+      }
+    },
+    {
+      "case": "epoch_73_plus",
+      "lines": [
+        "1|NewGuard takes one Dangerous terrain test for the whole unit (4 dice)",
+        "1|AI (NewGuard): 5 3 2 1 → 1 wound (each 1)",
+        "1|NewGuard takes 1 wound (3/4)",
+        "1|NewGuard loses a model (3/4)",
+        "1|NewGuard takes 1 wound from dangerous terrain"
+      ],
+      "state": {
+        "alive": 3,
+        "shaken": false,
+        "wounds": [
+          1,
+          1,
+          1,
+          0
+        ]
+      }
+    },
+    {
+      "case": "transport_wreck",
+      "lines": [
+        "1|Cargo takes its Dangerous Terrain test after the wreck (GF 3.6)",
+        "1|Cargo takes one Dangerous terrain test for the whole unit (3 dice)",
+        "1|AI (Cargo): 6 1 1 → 2 wounds (each 1)",
+        "1|Cargo takes 2 wounds (1/3)",
+        "1|Cargo loses 2 models (1/3)",
+        "1|Cargo takes 2 wounds from dangerous terrain"
+      ],
+      "state": {
+        "alive": 1,
+        "shaken": false,
+        "wounds": [
+          0,
+          1,
+          0
+        ]
+      }
+    },
+    {
+      "case": "human_auto_mixed_tough",
+      "lines": [
+        "2|Auto: Walkers rushes (→ Dummy)",
+        "1|Walkers takes one Dangerous terrain test for the whole unit (4 dice)",
+        "1|You: 5 4 3 1 → 1 wound (each 1)",
+        "1|Walkers: allocate 1 wound — CLICK a model per wound; right-click auto-allocates the rest",
+        "1|Walkers takes 1 wound (2/2)",
+        "1|Walkers takes 1 wound from dangerous terrain",
+        "0|Walkers activated (you)"
+      ],
+      "prompt_clicks": 1,
+      "state": {
+        "alive": 2,
+        "shaken": false,
+        "wounds": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "case": "shaken_idle_autofail",
+      "lines": [
+        "1|ShakenSquad takes one Dangerous terrain test for the whole unit (3 dice)",
+        "1|AI (ShakenSquad): 5 4 1 → 1 wound (each 1)",
+        "1|ShakenSquad takes 1 wound (2/6)",
+        "1|ShakenSquad loses a model (2/6)",
+        "1|ShakenSquad takes 1 wound from dangerous terrain",
+        "1|ShakenSquad is already Shaken — automatically fails morale (GF 3.6)",
+        "1|ShakenSquad fails morale — Shaken",
+        "0|ShakenSquad spends its activation idle — recovers from Shaken"
+      ],
+      "state": {
+        "alive": 2,
+        "shaken": false,
+        "wounds": [
+          1,
+          1,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "case": "deferred_morale_single_tough",
+      "lines": [
+        "1|Titan takes one Dangerous terrain test for the whole unit (3 dice)",
+        "1|AI (Titan): 5 1 1 → 2 wounds (each 1)",
+        "1|Titan takes 2 wounds (1/3 wounds)",
+        "1|Titan takes 2 wounds from dangerous terrain",
+        "1|Titan is at half its tough value (1/3) — morale test (GF 3.6)",
+        "1|AI (Titan): 2 → failed (4+)",
+        "1|Titan fails morale — Shaken"
+      ],
+      "state": {
+        "alive": 1,
+        "shaken": true,
+        "wounds": [
+          1
+        ]
+      }
+    },
+    {
+      "case": "deferred_morale_combined_hero",
+      "lines": [
+        "1|Infantry takes one Dangerous terrain test for the whole unit (6 dice)",
+        "1|AI (Infantry): 6 5 4 4 1 1 → 2 wounds (each 1)",
+        "1|Infantry takes 2 wounds (2/4)",
+        "1|Infantry loses 2 models (2/4)",
+        "1|Infantry takes 2 wounds from dangerous terrain",
+        "1|Hero Captain tests on behalf of Infantry (Q3+)",
+        "1|AI (Infantry): 3 → passed (3+)",
+        "1|Infantry passes morale"
+      ],
+      "state": {
+        "alive": 1,
+        "hero_alive": 1,
+        "hero_shaken": false,
+        "hero_wounds": [
+          3
+        ],
+        "shaken": false,
+        "wounds": [
+          0,
+          1,
+          0
+        ]
+      }
+    },
+    {
+      "case": "host_dead_lone_hero_73",
+      "lines": [
+        "1|Bodyguard takes one Dangerous terrain test for the whole unit (4 dice)",
+        "1|AI (Bodyguard): 5 4 1 1 → 2 wounds (each 1)",
+        "1|Bodyguard takes 2 wounds (1/2)",
+        "1|Bodyguard loses a model (1/2)",
+        "1|Bodyguard takes 2 wounds from dangerous terrain"
+      ],
+      "state": {
+        "alive": 0,
+        "hero_alive": 1,
+        "hero_shaken": false,
+        "hero_wounds": [
+          2
+        ],
+        "shaken": false,
+        "wounds": [
+          0
+        ]
+      }
+    }
+  ],
+  "schema": "nml-effects-dangerous-golden-v1"
+}

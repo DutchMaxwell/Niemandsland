@@ -205,16 +205,7 @@ const DIFFICULT_MOVE_CAP_IN := 6.0
 ## exempt. Edge-to-edge, so planner zones are inflated by both bases' radii
 ## (== SeparationChecker.SEPARATION_DISTANCE_INCHES, the shared distance module).
 const UNIT_SPACING_IN := 1.0
-## Post-melee separation (GF Advanced Rules v3.5.1 p.9 "Consolidation Moves"): "If neither of the units
-## was destroyed, then the charging unit must move back by 1” (if possible), to keep the separation
-## between units clear."
-const MELEE_SEPARATION_IN := 1.0
 const PILE_IN_MAX_IN := 3.0   # GF v3.5.1 p.9: defender models without contact pile in up to 3"
-## Winner consolidation (GF Advanced Rules v3.5.1 p.9 "Consolidation Moves"): "If one of the two units was
-## destroyed (by removing all models as casualties, or by routing due to a failed morale test), then the
-## other unit may move by up to 3”." — verified identical across GF / AoF / AoFS / GFF / AoFR v3.5.1, so one
-## shared constant (no system scoping needed; re-check on errata).
-const CONSOLIDATION_WIN_IN := 3.0
 ## Target candidates within the same 1" distance band count as "equally near" — tabletop measuring
 ## precision for the official nearest-target key. A GENUINE tie is where the official rules would roll a
 ## die; the hybrid policy (docs/SOLO_AI_PLAN.md) ranks it by the EV metric instead. A documented
@@ -264,7 +255,6 @@ static var deploy_threat_seat := 0
 ## controller's own record, not an env var: the box runner hands presets to the arena as cmdline
 ## args, so NML_AI_P<slot> is never set there (false start 21.09.).
 static var deploy_threat_preset := ""
-static var _dt_env := -1
 const SIDESTEP_BUDGET_PER_ROUND := 8   # cap the expensive lateral-escape replans per AI round: normal
                                        # games rarely hit it; the pathological horde-pileup (Ratmen vs a
                                        # static Dwarf line) can't blow up runtime — later jams accept the
@@ -5186,17 +5176,6 @@ func _move_toward(unit: GameUnit, goal_world: Vector3, inches: float, allow_cont
 	return _door_move(unit, _clamp_to_bounds(goal_world), inches, allow_contact, charge_target)
 
 
-## Post-melee separation move (GF Advanced Rules v3.5.1 p.9 "Consolidation Moves": "If neither of the
-## units was destroyed, then the charging unit must move back by 1” (if possible)"): back the charger
-## straight away from the defender by MELEE_SEPARATION_IN. Returns the Dangerous-crossing model count;
-## publishes last_move_paths so the separation replays as a visible corridor.
-func separate_from_melee(charger: GameUnit, defender_centre: Vector3) -> int:
-	_door_kind = CoreActivation.KIND_SEPARATION   # the move door reads the book's 1" back-off from the unit it fought
-	var dang := _move_away(charger, defender_centre, MELEE_SEPARATION_IN)
-	_door_kind = CoreActivation.CAP_ADVANCE
-	return dang
-
-
 ## Where the unit's models (host + joined heroes) stand now — the "before" of `chain_moved_since`.
 func chain_positions(unit: GameUnit) -> Array:
 	return _positions_of(_moving_models(unit))
@@ -5215,49 +5194,6 @@ func chain_moved_since(unit: GameUnit, before: Array) -> bool:
 		if ((now[i] as Vector3) - (before[i] as Vector3)).length() > 0.0005:
 			return true
 	return false
-
-
-## Winner consolidation (GF Advanced Rules v3.5.1 p.9: the enemy unit was destroyed in melee → the survivor
-## "may move by up to 3”") — round 7, finding 4. A MAY, so the AI takes it when it helps: EV-aware goal =
-## the nearest objective this side doesn't control (seize-range progress wins games), else the nearest
-## living enemy (sets up the next charge/volley). No goal → the unit stays (the honest "may"). Slot-aware
-## (reads the unit's OWN player_id), so the arena's defender consolidates toward ITS enemy, never its own
-## side. Returns the Dangerous-crossing model count; last_move_paths carries the replay corridor.
-func consolidate_after_melee_win(unit: GameUnit) -> int:
-	if unit == null or unit.get_alive_count() <= 0:
-		return 0
-	# The consolidating unit may be the DEFENDER — the side the controller currently calls human_slot
-	# (both-AI arena) — while the objective seam (_nearest_uncontrolled_objective) is ai/human oriented.
-	# Flip the orientation to the unit's OWN side for the goal choice, restore after (non-destructive,
-	# the same probe pattern as _solo_side_has_eligible).
-	var prev_ai := ai_slot
-	var prev_human := human_slot
-	var own_pid: int = int(unit.unit_properties.get("player_id", ai_slot))
-	if own_pid != ai_slot:
-		ai_slot = own_pid
-		human_slot = prev_ai
-	var centre := unit_centre(unit)
-	var goal := _nearest_uncontrolled_objective(centre, unit)
-	var why := "toward objective"
-	if goal == NO_OBJECTIVE:
-		var enemy := _nearest_enemy_of(unit)
-		if enemy == null:
-			ai_slot = prev_ai
-			human_slot = prev_human
-			last_move_paths = []
-			return 0
-		goal = unit_centre(enemy)
-		why = "toward next target"
-	var before := chain_positions(unit)
-	var dang := _move_toward(unit, goal, CONSOLIDATION_WIN_IN, false)
-	ai_slot = prev_ai
-	human_slot = prev_human
-	face_nearest_enemy(unit)
-	record_decision({"kind": "consolidate", "unit": unit.get_name(),
-		"rule": "%s consolidation: enemy destroyed in melee — the survivor may move up to 3\"" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
-		"candidates": [], "chosen": why, "why": "melee winner consolidation",
-		"data": {"band_in": CONSOLIDATION_WIN_IN, "moved": chain_moved_since(unit, before)}})
-	return dang
 
 
 # === AI coordination — friendly line-of-fire yielding (round 7, finding 6, FIRST SLICE) =============
@@ -6167,58 +6103,6 @@ static func reinforcement_spot_in_strip(p: Vector3, r: float, table: Rect2, marg
 		or table.end.x - (p.x - r) <= margin_m \
 		or (p.z + r) - table.position.y <= margin_m \
 		or table.end.y - (p.z - r) <= margin_m
-
-
-## The automatic landing spots for a returning copy — the AI's arrival and the human's fallback when
-## he cancels the placement ghost. Walks a deterministic lattice over the whole 12" border strip,
-## orders it by distance to `prefer`, and greedily takes the first free slot per model.
-## `blockers` are [{p: Vector3, r: float}] (every standing base). Returns one position per PLACED
-## model, in model order — SHORTER than `radii` when the strip is too crowded, which is the caller's
-## cue to forfeit the rest with a log line rather than refusing the whole arrival.
-static func reinforcement_spots(radii: Array, table: Rect2, margin_m: float, blockers: Array,
-		prefer: Vector3, step_m: float) -> Array:
-	var out: Array = []
-	if radii.is_empty() or step_m <= 0.0:
-		return out
-	var taken: Array = []
-	for i in radii.size():
-		var r: float = float(radii[i])
-		var best: Vector3 = Vector3.INF
-		var best_d: float = INF
-		# The lattice is generated per model because the legal band depends on the model's own radius.
-		var x: float = table.position.x + r
-		while x <= table.end.x - r + 0.0001:
-			var z: float = table.position.y + r
-			while z <= table.end.y - r + 0.0001:
-				var p := Vector3(x, 0.0, z)
-				if reinforcement_spot_in_strip(p, r, table, margin_m):
-					var free := true
-					for b in blockers:
-						var bd := b as Dictionary
-						var bp: Vector3 = bd["p"]
-						if Vector2(p.x, p.z).distance_to(Vector2(bp.x, bp.z)) < r + float(bd["r"]):
-							free = false
-							break
-					if free:
-						for t in taken:
-							var td := t as Dictionary
-							var tp: Vector3 = td["p"]
-							if Vector2(p.x, p.z).distance_to(Vector2(tp.x, tp.z)) < r + float(td["r"]):
-								free = false
-								break
-					if free:
-						var d: float = Vector2(p.x, p.z).distance_squared_to(Vector2(prefer.x, prefer.z))
-						# Ties break on the lattice walk order, so the same board always answers the same.
-						if d < best_d:
-							best_d = d
-							best = p
-				z += step_m
-			x += step_m
-		if best == Vector3.INF:
-			break   # the strip is full — the remaining models are forfeit (caller logs it)
-		out.append(best)
-		taken.append({"p": best, "r": r})
-	return out
 
 
 ## Total model count of a unit INCLUDING its attached heroes (the denominator shown next to
@@ -9513,21 +9397,6 @@ static func scout_gap_in() -> float:
 	return 9.0 if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 0.0
 
 
-## UX-14 (EPOCH_73_V36): the 9" Vanguard gap to enemy units that do not have Vanguard (deployment.rs).
-static func vanguard_gap_in() -> float:
-	return 9.0 if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 0.0
-
-
-## True when no candidate base clears the Scout gap (`enemy` = [{"pos", "radius"}]).
-static func scout_gap_clear(spot: Vector2, footprint: Array, base_r: float, enemy: Array) -> bool:
-	var gap := scout_gap_in() * INCHES_TO_METERS
-	for off in (footprint if not footprint.is_empty() else [Vector2.ZERO]):
-		for e in enemy:
-			if (spot + (off as Vector2)).distance_to((e as Dictionary)["pos"]) - base_r - float((e as Dictionary)["radius"]) <= gap:
-				return false
-	return true
-
-
 ## B9: the deployment zone extended toward the table centre by the Scout band (scout_band_in).
 static func scout_extended_zone(zone: Rect2, forward_y: float) -> Rect2:
 	var ext := scout_band_in() * INCHES_TO_METERS
@@ -10302,26 +10171,6 @@ func _resolve_deploy_overlaps() -> void:
 			_apply_model_positions(models, cfg)
 
 
-## Deploy footprint wall-bisect test (watch-loop bug 12c): a chosen spot whose formation GRID is cut by a
-## ruin/container wall (models on both sides) starts the unit split in half — it then wedges through the
-## gap all game (render act006: 4 models above, 6 below the wall). Any neighbour LINK of the footprint
-## crossing a wall segment = bisected. Cheap: pairs within one grid pitch only, walls cached per frame.
-func _deploy_footprint_bisected(spot: Vector2, footprint: Array, base_r: float) -> bool:
-	var walls := _rest_walls()
-	if walls.is_empty() or footprint.size() <= 1:
-		return false
-	var link_max := base_r * 3.0 + 0.03   # one grid pitch + slack
-	for i in range(footprint.size()):
-		for j in range(i + 1, footprint.size()):
-			var a: Vector2 = spot + (footprint[i] as Vector2)
-			var b: Vector2 = spot + (footprint[j] as Vector2)
-			if a.distance_to(b) > link_max:
-				continue
-			if Geom2D.path_crosses_wall(a, b, walls):
-				return true
-	return false
-
-
 const DEPLOY_EXIT_REACH_M := 0.3048        # one 12" move: the ray a base must be able to slide along
 const DEPLOY_EXIT_DIRS := 16
 const DEPLOY_EXIT_CLEARANCE_PAD_M := 0.005  # below the 2 cm deploy wall margin: the base starts clear
@@ -10391,89 +10240,6 @@ static func _carries_infiltrate_alias(unit: GameUnit) -> bool:
 ## The battle-log line for one free placement, naming the BOOK entry that granted it.
 static func _vanguard_note(unit: GameUnit) -> String:
 	return "%s: %s takes its free 9\" placement after deploying" % [RulesRegistry.primitive_book_name(unit, "Vanguard"), unit.get_name()]
-
-
-## Vanguard's forward push: candidate spots along the toward-table-centre line at 100/75/50/25% of the
-## 9" placement, first legal one wins ({} checks: own-army occupied rings, blocking terrain under every
-## model of the footprint, no wall-bisect). Returns the original spot when nothing forward is legal.
-func _vanguard_push(unit: GameUnit, spot: Vector2, zone: Rect2, occupied: Array, blocked: Callable,
-		radius: float, footprint: Array, base_r: float) -> Vector2:
-	var fwd := Vector2.ZERO - zone.get_center()
-	if fwd.length() < 0.001:
-		return spot
-	fwd = fwd.normalized()
-	var push_m := float(RulesRegistry.unit_param(unit, "Vanguard", "place_in", 9.0)) * INCHES_TO_METERS
-	for frac in [1.0, 0.75, 0.5, 0.25]:
-		var cand := spot + fwd * (push_m * float(frac))
-		if _deploy_spot_clear(cand, occupied, blocked, radius, footprint, base_r):
-			return cand
-	return spot
-
-
-## The EPOCH_16 Vanguard FREE placement (sweeps A/C fix — "After this model is deployed, it may
-## be placed anywhere fully within 9\" of its position"): a FREE choice within the radius, not
-## the directional push toward the table centre (that law stays for the recorded corpora below
-## the gate). THE SCAN LAW — the core's `vanguard_free_place` (deployment.rs) mirrored
-## line-for-line, every float boundary included, or recorded games diverge: 0.025 m candidates
-## over the disc's bounding box (scalar-ctor `Rect2` so the f64 arithmetic narrows at the same
-## boundary, repeated `+= step` in f64, `<= end + 0.0001` bounds, candidates narrowed like the
-## `Vector2` ctor, y-outer/x-inner — `best_spot`'s own scan law). Admissible = the base fits the
-## radius (`distance_to + base_r <= push_m + 0.0001` — "fully within" honest), the centre stays
-## on the table (the repo's own movement-bound law: half extents minus BOUNDS_MARGIN_M), and
-## `_deploy_spot_clear` passes. The CURRENT spot is scored FIRST; a candidate wins on a STRICT
-## `<` of the nearest-objective distance (first minimum in scan order) — the unit only moves
-## when a legal spot is strictly closer to the nearest objective.
-func _vanguard_free_place(spot: Vector2, objectives: Array, occupied: Array, blocked: Callable,
-		radius: float, footprint: Array, base_r: float, push_m: float) -> Vector2:
-	var half := _table_half_extents()
-	var hx: float = half.x - BOUNDS_MARGIN_M
-	var hy: float = half.y - BOUNDS_MARGIN_M
-	var bounds := Rect2(spot.x - push_m, spot.y - push_m, 2.0 * push_m, 2.0 * push_m)
-	var best := spot
-	var best_score := _vanguard_objective_dist(spot, objectives, bounds)
-	var end := bounds.end
-	var y: float = bounds.position.y
-	while y <= end.y + 0.0001:
-		var x: float = bounds.position.x
-		while x <= end.x + 0.0001:
-			var cand := Vector2(x, y)
-			if absf(cand.x) <= hx and absf(cand.y) <= hy \
-					and cand.distance_to(spot) + base_r <= push_m + 0.0001 \
-					and _deploy_spot_clear(cand, occupied, blocked, radius, footprint, base_r):
-				var score := _vanguard_objective_dist(cand, objectives, bounds)
-				if score < best_score:
-					best_score = score
-					best = cand
-			x += 0.025
-		y += 0.025
-	return best
-
-
-## The free placement's score: the nearest objective's table-plane distance
-## (Vector2.distance_to, the f32 law), the bounding box's centre when no
-## objective exists — the core's `nearest_objective_distance` verbatim.
-func _vanguard_objective_dist(p: Vector2, objectives: Array, bounds: Rect2) -> float:
-	if objectives.is_empty():
-		return p.distance_to(bounds.get_center())
-	var best_d := INF
-	for o in objectives:
-		best_d = minf(best_d, p.distance_to(o as Vector2))
-	return best_d
-
-
-## Whether a deploy spot is legal for a unit's footprint: clear of the occupied rings, every model of
-## the formation off blocking terrain, and the formation not wall-bisected (the deploy invariants).
-func _deploy_spot_clear(spot: Vector2, occupied: Array, blocked: Callable, radius: float,
-		footprint: Array, base_r: float) -> bool:
-	for o in occupied:
-		var od := o as Dictionary
-		if spot.distance_to(od["pos"]) < radius + float(od["radius"]):
-			return false
-	if blocked.is_valid():
-		for off in footprint:
-			if bool(blocked.call(spot + (off as Vector2))):
-				return false
-	return not _deploy_footprint_bisected(spot, footprint, base_r)
 
 
 ## Hit & Run (army-book, grill round 2 cut C — official text: "Once per round, units where all models
@@ -11343,57 +11109,6 @@ func _deploy_footprint_radius(unit: GameUnit) -> float:
 
 ## The largest base radius (metres) among a unit's deployment models — the per-model base extent the
 ## footprint check inflates each grid cell by (SeparationChecker shape truth; 32 mm fallback).
-## DEPLOYTHREAT: the envelope counter for `AiDeployment.best_spot`, or an invalid Callable when the
-## term is off for this unit's seat. Enemy = every unit of another slot the AI deploy path has
-## already placed; envelope radius = (advance band + longest weapon range + shooting bonus) inches,
-## measured from the enemy's nearest model.
-func _deploy_threat_cb(unit: GameUnit) -> Callable:
-	if _dt_env < 0:
-		_dt_env = 0
-		var e := OS.get_environment("NML_DEPLOY_THREAT_IN")
-		if e.is_valid_float() and float(e) > 0.0:
-			deploy_threat_in = float(e)
-			_dt_env = 1
-		var se := OS.get_environment("NML_DEPLOY_THREAT_SEAT")
-		if se.is_valid_int():
-			deploy_threat_seat = int(se)
-		deploy_threat_preset = OS.get_environment("NML_DEPLOY_THREAT_PRESET")
-	if deploy_threat_in <= 0.0 or unit == null or army_manager == null:
-		return Callable()
-	var slot := int(unit.unit_properties.get("player_id", 0))
-	if deploy_threat_seat != 0 and deploy_threat_seat != slot:
-		return Callable()
-	if deploy_threat_preset != "":
-		var diff: SoloDifficulty = difficulty_by_slot.get(slot, null)
-		if diff == null or diff.grade_name != deploy_threat_preset:
-			return Callable()
-	var envelopes: Array = []   # [positions: Array[Vector2], reach_m: float]
-	for gu in army_manager.game_units.values():
-		var eu := gu as GameUnit
-		if eu == null or int(eu.unit_properties.get("player_id", 0)) == slot or not _deploy_zone_of.has(eu):
-			continue
-		var pts: Array = []
-		for p3 in SoloController.alive_positions(eu):
-			pts.append(Vector2((p3 as Vector3).x, (p3 as Vector3).z))
-		if pts.is_empty():
-			continue
-		var bands: Dictionary = move_bands_for_unit(eu, movement_range)
-		var reach_in := float(bands.get("advance", 6)) + float(AiArchetype.max_range_inches(_unit_weapons(eu))) \
-				+ float(shooting_range_bonus(eu))
-		envelopes.append([pts, reach_in * INCHES_TO_METERS])
-	if envelopes.is_empty():
-		return Callable()
-	return func(p: Vector2) -> float:
-		var n := 0
-		for env in envelopes:
-			var reach: float = env[1]
-			for q in env[0]:
-				if p.distance_to(q as Vector2) <= reach:
-					n += 1
-					break
-		return float(n)
-
-
 func _deploy_base_radius(models: Array) -> float:
 	var r: float = SeparationChecker.DEFAULT_BASE_RADIUS_M
 	for m in models:

@@ -20,6 +20,14 @@ function maps to an owner, each owner to the plan step that retires its sites. T
 `owner <group> <owner> <sites> <retire>` rows (plus a TOTAL per group); --check is red on a call site whose enclosing
 function has no owner row.
 
+The manifest's `ai_layer` section maps an id (same form as in a group) to a reason sentence: planner code that only
+CHOOSES for the AI (a spell, a target, a spot), rolls no dice and decides no rule outcome. Such an id leaves its group,
+so the group rows and TABLE LINES LEFT hold counted lines only; the report lists it as `ai_layer <id> <lines> <reason>`
+under `AI LAYER LINES: N`, just above the counter. Hard failures (ai_layer()): an id that is also counted in a group
+(or overlaps a counted id of the same file), an empty reason, a dice or random token in its source or in any function of
+scripts/ it reaches by calls or property get/set bodies (DICE_TOKENS; CallGraph: by name, transitive, the message names
+the chain; its limit is spelled out there), an id that is gone, and a caller in a counted rule function of RULE_FILES.
+
   python3 tools/table_census.py            print the report
   python3 tools/table_census.py --write    rewrite the committed report (lines and prod callers only)
   python3 tools/table_census.py --runtime census.json   print the report + the soak's table share of AI volleys
@@ -27,8 +35,9 @@ function has no owner row.
   python3 tools/table_census.py --check    ratchet check: exit 1 if any census lines or prod callers grew above the
                                            committed report (test-caller counts are printed, never compared or committed),
                                            if a census/manifest entry is missing from code or manifest, if a planner
-                                           function has no tag, or if an unlisted prod caller appears ("file:function"
-                                           or "@group"). Lower numbers pass with a notice to run --write. A listed
+                                           function has no tag, if an unlisted prod caller appears ("file:function"
+                                           or "@group"), or if an ai_layer entry breaks one of its guards (also red
+                                           for --write). Lower numbers pass with a notice to run --write. A listed
                                            caller that is gone is fine on purpose.
   python3 tools/table_census.py --gate-tag gd_search   exit 1 while a test still calls a function of that tag and
                                            list each one as file:function (the gate for clearing the GDScript search)
@@ -47,8 +56,36 @@ from pathlib import Path
 
 FUNC = re.compile(r"^(?:static\s+)?func\s+(\w+)")
 TOP = re.compile(r"^(?:static\b|func\b|class\b|const\b|var\b|signal\b|enum\b|extends\b|@)")
+# A top-level data declaration (`file:NAME` ids): const / var / static var / enum at column 0, annotations allowed.
+TOP_DECL = re.compile(r"^(?:@\w+(?:\([^)]*\))?\s+)*(?:static\s+)?(?:const|var|enum)\s+(\w+)")
 CALLISH = re.compile(r"\b(?:call|call_deferred|callv|Callable|bind)\b")
 CLASS = re.compile(r"^class_name\s+(\w+)")
+# The dice and random entry points of scripts/: none may appear in the source of an ai_layer id, nor in any function it
+# reaches by calls (comments do not count). Table dice: the AI controller's traced draw, the tray roll and its
+# owner/free-roll doors, the Parry and ignore-group rolls, the core roll, the quick roll, `.roll(` / `.reroll(` on the
+# dice roller and every `roll_...(` call; engine randomness: randi/randf/randfn/randomize (+ _range), a `..._rng`
+# object, RandomNumberGenerator, shuffle() and pick_random(). A bare `rng` counts too (BARE_RNG), unless the function
+# declares it as a plain local that is no generator (NOT_AN_RNG: `var rng := int(...)`, a range in inches).
+DICE_TOKENS = (r"\b_draw_traced\b", r"\b_solo_tray_roll\b", r"\b_owner_roll\w*", r"\b_solo_human_free_roll\b",
+               r"\b_solo_parry_roll\b", r"\b_solo_roll_ignore_group\b", r"\bcore_roll\b", r"\bquick_roll\b",
+               r"\.(?:roll|reroll)\(", r"\broll_\w+\(", r"\brand(?:i|f|fn|omize)(?:_range)?\b", r"\b\w*_rng\b",
+               r"\bRandomNumberGenerator\b", r"\bshuffle\(", r"\bpick_random\(")
+DICE = re.compile("|".join(DICE_TOKENS))
+BARE_RNG = re.compile(r"\brng\b")
+NOT_AN_RNG = re.compile(r"\bvar\s+rng\b[^=]*=(?!.*(?:rng|RandomNumberGenerator))")
+ANY_FUNC = re.compile(r"^(\s*)(?:static\s+)?func\s+(\w+)")
+CALL = re.compile(r"(?:\b([A-Za-z_]\w*)\s*\.\s*)?\b([A-Za-z_]\w*)\s*\(")
+PRELOAD = re.compile(r"^\s*(?:const|var)\s+(\w+)\s*(?::\s*\w+\s*)?:?=\s*preload\(\s*[\"']res://([^\"']+)[\"']")
+INNER = re.compile(r"^\s*class\s+(\w+)")
+AUTOLOAD = re.compile(r"^(\w+)\s*=\s*\"\*?res://([^\"]+)\"")
+DECL = re.compile(r"\b(?:var|const|for)\s+(\w+)|\bfunc\b[^(]*\(([^)]*)")
+PROP = re.compile(r"^(\s*)(?:@\w+(?:\([^)]*\))?\s+)*(?:static\s+)?var\s+(\w+)\b(.*)$")
+INLINE_ACCESSOR = re.compile(r":\s*(?:get|set)\s*=")
+ATTR = re.compile(r"\.\s*([A-Za-z_]\w*)\b(?!\s*\()")
+WORD = re.compile(r"[A-Za-z_]\w*")
+# Rule code for the ai_layer caller guard: a counted function of these files resolves rules on the table, so a
+# function it calls is not a mere AI choice. (The AI's own decision code in scripts/solo/ may call its choosers.)
+RULE_FILES = ("scripts/main.gd",)
 
 
 def strip_comment(line):
@@ -70,9 +107,19 @@ class Source:
         self.code = [strip_comment(ln) if "#" in ln else ln for ln in self.lines]
         self.text = "\n".join(self.code)
         self.funcs = [(i, m.group(1)) for i, ln in enumerate(self.lines) if (m := FUNC.match(ln))]
+        self.decls = [(i, m.group(1)) for i, ln in enumerate(self.lines) if (m := TOP_DECL.match(ln))]
+
+    def start(self, name):
+        """First line of a column-0 function or, failing that, of a top-level data declaration (const/var/enum)."""
+        return next((i for i, n in self.funcs + self.decls if n == name), None)
+
+    def is_decl(self, name):
+        return all(n != name for _, n in self.funcs) and any(n == name for _, n in self.decls)
 
     def span(self, name):
-        start = next((i for i, n in self.funcs if n == name), None)
+        """Lines of a function or top-level declaration: from its first line to the next column-0 declaration, so the
+        spans of one file never overlap and the comment block above a declaration belongs to the one before it."""
+        start = self.start(name)
         if start is None:
             return None
         return next((i for i in range(start + 1, len(self.lines)) if TOP.match(self.lines[i])), len(self.lines)) - start
@@ -90,13 +137,18 @@ class Source:
         return self.funcs[k][1] if k >= 0 else "<file>"
 
 
-def census(root, manifest, sites=None):
-    """Return (rows, new callers). rows: (group, id, lines, prod, test). A list passed as `sites` collects every prod
-    call site as (group, id, "file:enclosing function"), the input of owner_rows."""
+def load_sources(root):
     sources = {}
     for sub in ("scripts", "tools", "test"):
         for p in sorted((root / sub).rglob("*.gd")):
             sources[p.relative_to(root).as_posix()] = Source(p, p.relative_to(root).as_posix())
+    return sources
+
+
+def census(root, manifest, sites=None, sources=None):
+    """Return (rows, new callers). rows: (group, id, lines, prod, test). A list passed as `sites` collects every prod
+    call site as (group, id, "file:enclosing function"), the input of owner_rows."""
+    sources = load_sources(root) if sources is None else sources
     members = {i: g for g, ids in manifest["groups"].items() for i in ids}
     allowed = manifest.get("allowed_callers", {})
     rows, bad = [], set()
@@ -116,11 +168,20 @@ def census(root, manifest, sites=None):
                 rows.append((group, ident, len(src.lines), n[True], n[False]))
                 continue
             call, ref = re.compile(r"\b%s\(" % name), re.compile(r"[\"']%s[\"']" % name)
+            own = range(0)
+            if src.is_decl(name):  # a data declaration is "called" wherever its name is read; its own lines are not a reader
+                call, own = re.compile(r"\b%s\b" % name), range(src.start(name), src.start(name) + src.span(name))
+                klass = next((m.group(1) for ln in src.lines if (m := CLASS.match(ln))), None)
+                far = re.compile(r"\b%s\.%s\b" % (klass, name) if klass else r"\.%s\b" % name)  # another file names the class
             for rel, other in sources.items():
                 for i, code in enumerate(other.code if name in other.text else ()):
-                    if (m := FUNC.match(code)) and m.group(1) == name:
+                    if ((m := FUNC.match(code)) and m.group(1) == name) or (rel == file and i in own):
                         continue
-                    if call.search(code) or (ref.search(code) and CALLISH.search(code)):
+                    if own and rel != file:
+                        hit = far.search(code)
+                    else:
+                        hit = call.search(code) or (ref.search(code) and CALLISH.search(code))
+                    if hit:
                         n[not rel.startswith("test/")] += 1
                         caller = f"{rel}:{other.enclosing(i)}"
                         ok = {caller, "@" + members.get(caller, "\0")} & set(allowed.get(ident, []))
@@ -157,6 +218,206 @@ def owner_rows(sites, manifest):
     rows = [(g, o, n, spec["retire"][o]) for (g, o), n in sorted(counts.items())]
     rows += [(g, "TOTAL", sum(n for (gg, _), n in counts.items() if gg == g), "-") for g in sorted({g for g, _ in counts})]
     return sorted(rows, key=lambda r: (r[0], r[1] == "TOTAL", r[1])), sorted(set(unowned))
+
+
+def _overlap(a, b):
+    """Two ids cover the same lines: the same id, or a whole file and one of its functions."""
+    (fa, _, na), (fb, _, nb) = a.partition(":"), b.partition(":")
+    return fa == fb and (na == nb or not na or not nb)
+
+
+def ai_layer(root, manifest, sources):
+    """Return (rows, problems) for the manifest's `ai_layer` section ({id: reason}). rows: (id, lines, reason), lines by
+    the census span rule. The model: an AI-layer id is NOT a member of any group, so a group's rows and TOTAL stay the
+    sum of counted lines and nothing is subtracted behind the reader's back. Problems (each red for --check/--write):
+    (a) the id is also counted (in a group, or it overlaps a counted or another ai_layer id of the same file: it would
+    be listed twice and never leave the counter); (b) no reason; (c) a dice token (dice_tokens) in its source or in any
+    function it reaches by calls (CallGraph: name-based and transitive, the message names the chain); (d) the id is not in
+    the source; (e) a caller in a counted function of RULE_FILES (a function id: a `name(`/Callable site like the group
+    callers; a whole file: its class name or path inside such a function)."""
+    spec = manifest.get("ai_layer", {})
+    counted = {i: g for g, ids in manifest["groups"].items() for i in ids}
+    rows, bad, live, graph = [], [], [], CallGraph(sources, root) if spec else None
+    for ident, reason in sorted(spec.items()):
+        file, _, name = ident.partition(":")
+        src = sources.get(file)
+        if src is None or (name and src.span(name) is None):
+            bad.append(f"ai_layer {ident} is not in the source (a deleted function leaves the manifest in the same diff)")
+            continue
+        live.append(ident)
+        if not isinstance(reason, str) or not reason.strip():
+            bad.append(f"ai_layer {ident} has no reason (say in one sentence why it is an AI choice)")
+        bad += [f"ai_layer {ident} is also counted in group {g} as {o}: an AI-layer id leaves its group, it is never in both"
+                for o, g in sorted(counted.items()) if _overlap(ident, o)]
+        bad += [f"ai_layer {ident} overlaps the ai_layer id {o}: its lines would be listed twice"
+                for o in sorted(spec) if o != ident and _overlap(ident, o)]
+        start = src.start(name) if name else 0
+        lines = src.span(name) if name else len(src.lines)
+        if dice := dice_tokens(src.code[start:start + lines]):
+            bad.append(f"ai_layer {ident} holds a dice or random token ({', '.join(dice)}): dice are rules, not an AI choice")
+        elif hit := graph.dice_chain(
+                [n for nodes in graph.by_file.get(file, {}).values() for n in nodes if not name or (n[1] == name and n[2] == start)] +
+                [n for nodes in graph.props_of.get(file, {}).values() for n in nodes if not name]):
+            chain = " -> ".join([ident] + [f"{rel}:{fn}" for rel, fn, _, _ in hit[0][1 if name else 0:]])
+            bad.append(f"ai_layer {ident} reaches a dice or random token by calls: {chain} -> {', '.join(hit[1])} "
+                       "(dice are rules, not an AI choice)")
+        rows.append((ident, lines, " ".join(str(reason).split()) if isinstance(reason, str) else ""))
+    rule = {i: g for i, g in counted.items() if i.partition(":")[0] in RULE_FILES and ":" in i}
+    sites = []
+    census(root, {"groups": {"ai_layer": [i for i in live if ":" in i]}}, sites, sources)
+    bad += [f"ai_layer {ident} is called from rule code {caller} (group {rule[caller]}): it decides a rule outcome there"
+            for _, ident, caller in sorted(set(sites)) if caller in rule]
+    # Data is stricter than calls: a top-level declaration read by ANY counted function (not only RULE_FILES) is rule
+    # data, whether it is an ai_layer id of its own or sits inside a whole-file ai_layer id.
+    fn_ids = {i: g for i, g in counted.items() if ":" in i}
+    bad += [f"ai_layer {ident} is read by counted code {caller} (group {fn_ids[caller]}): rule data stays counted"
+            for _, ident, caller in sorted(set(sites))
+            if caller in fn_ids and caller not in rule and sources[ident.partition(":")[0]].is_decl(ident.partition(":")[2])]
+    for ident in (i for i in live if ":" not in i):
+        klass = next((m.group(1) for ln in sources[ident].lines if (m := CLASS.match(ln))), "(?!)")
+        pat = re.compile(r"\b%s\b|res://%s" % (klass, re.escape(ident)))
+        for caller, g in sorted(rule.items()):
+            src, name = sources.get(caller.partition(":")[0]), caller.partition(":")[2]
+            start = next((i for i, n in src.funcs if n == name), None) if src else None
+            if start is not None and pat.search("\n".join(src.code[start:start + src.span(name)])):
+                bad.append(f"ai_layer {ident} is used by rule code {caller} (group {g}): it decides a rule outcome there")
+        names = "|".join(sorted({n for _, n in sources[ident].decls}))
+        data = re.compile(r"\b%s\.(%s)\b" % (klass, names)) if names else None
+        for caller, g in sorted(fn_ids.items()) if data else ():
+            src, name = sources.get(caller.partition(":")[0]), caller.partition(":")[2]
+            start = src.start(name) if src else None
+            if start is not None and src.rel != ident and (m := data.search("\n".join(src.code[start:start + src.span(name)]))):
+                bad.append(f"ai_layer {ident}: its declaration {m.group(1)} is read by counted code {caller} (group {g}): "
+                           "rule data stays counted")
+    return rows, bad
+
+
+def dice_tokens(lines):
+    """The dice and random tokens in a function's code lines (DICE, plus a bare `rng` that is not a plain local)."""
+    found = {m.group(0).lstrip(".") for code in lines for m in DICE.finditer(code)}
+    if any(BARE_RNG.search(code) for code in lines) and not any(NOT_AN_RNG.search(code) for code in lines):
+        found.add("rng")
+    return sorted(found)
+
+
+class CallGraph:
+    """The functions of scripts/ and who calls whom, by name (no types are known): the input of the transitive dice
+    guard. A function = any `func`, also one of an inner class, and any property with a get/set body; its body runs to
+    the next top-level declaration (column 0) or to the next line indented no deeper (inner class, property). Inside
+    a body the guard follows:
+    - `Name.f(` where Name is a script class (class_name), an autoload singleton of project.godot, a preloaded script
+      or an inner class: that file's `f`. A capitalised Name that is none of these and is not declared in the calling
+      file (var, const, parameter, loop variable) is an engine class and is not followed;
+    - a bare `f(` or `self.f(`: this file's `f`, else every `f` of scripts/ (an inherited one);
+    - `anything.f(`, also on a capitalised variable: the one `f` of scripts/ when a single file defines it; when
+      several do, the `f` of this file and of every class this file names (the receiver's type has to come from
+      somewhere);
+    - a property with a get/set body: a bare mention of one of this file's, and `anything.name` (read or written)
+      resolved like `anything.f(`;
+    - a bare mention of a function of this file without `(` (a Callable, a signal connection): that function;
+    - a quoted "f" on a call/Callable line: every `f` of scripts/.
+    Wide on purpose: a false red is a manifest question, a false green hides a die. NOT followed (the guard's limit):
+    a Callable that arrives as a value (a parameter, a stored lambda); a signal emission into its handlers; a
+    function name built at run time; calls into the engine; and a method or property that several scripts define when
+    it is used on a value whose class the calling file never names (a typed parameter, a member or `super.` whose
+    run-time subclass is named nowhere in the file)."""
+
+    def __init__(self, sources, root=None):
+        self.src = {rel: s for rel, s in sources.items() if rel.startswith("scripts/")}
+        self.by_name, self.by_file, self.klass, self.alias, self._callees, self._named = {}, {}, {}, {}, {}, {}
+        self.props, self.props_of, self.declared = {}, {}, {}
+        project, section = (root / "project.godot" if root else None), ""
+        for ln in project.read_text(encoding="utf-8", errors="replace").splitlines() if project and project.is_file() else ():
+            section = ln.strip() if ln.startswith("[") else section
+            if section == "[autoload]" and (m := AUTOLOAD.match(ln)) and m.group(2) in self.src:
+                self.klass[m.group(1)] = m.group(2)   # an autoload singleton is a script, with or without class_name
+        for rel, s in self.src.items():
+            self.declared[rel] = {d.group(1) for ln in s.code for d in DECL.finditer(ln) if d.group(1)} | \
+                {w.group(0) for ln in s.code for d in DECL.finditer(ln) if d.group(2)
+                 for part in d.group(2).split(",") if (w := WORD.search(part))}
+            for i, ln in enumerate(s.lines):
+                if m := CLASS.match(ln):
+                    self.klass[m.group(1)] = rel
+                elif m := PRELOAD.match(ln):
+                    self.alias[(rel, m.group(1))] = m.group(2)
+                elif m := INNER.match(ln):
+                    self.alias[(rel, m.group(1))] = rel
+                inline = (m := PROP.match(s.code[i])) and INLINE_ACCESSOR.search(m.group(3))
+                if m and (inline or (m.group(3).rstrip().endswith(":") and "func" not in m.group(3))):
+                    end = i + 1 if inline else next((k for k in range(i + 1, len(s.lines)) if s.code[k].strip() and
+                                                         len(s.code[k]) - len(s.code[k].lstrip()) <= len(m.group(1))), len(s.lines))
+                    node = (rel, m.group(2), i, end)   # a property with a get/set body: a function of its own
+                    self.props.setdefault(m.group(2), []).append(node)
+                    self.props_of.setdefault(rel, {}).setdefault(m.group(2), []).append(node)
+            for i, ln in enumerate(s.lines):
+                if not (m := ANY_FUNC.match(ln)):
+                    continue
+                if m.group(1):
+                    end = next((k for k in range(i + 1, len(s.lines)) if s.code[k].strip() and
+                                len(s.code[k]) - len(s.code[k].lstrip()) <= len(m.group(1))), len(s.lines))
+                else:
+                    end = i + s.span(m.group(2)) if next(k for k, n in s.funcs if n == m.group(2)) == i else \
+                        next((k for k in range(i + 1, len(s.lines)) if TOP.match(s.lines[k])), len(s.lines))
+                node = (rel, m.group(2), i, end)
+                self.by_name.setdefault(m.group(2), []).append(node)
+                self.by_file.setdefault(rel, {}).setdefault(m.group(2), []).append(node)
+
+    def names(self, rel):
+        """The files whose class `rel` names (its own, a class_name it mentions, a script it preloads)."""
+        if rel not in self._named:
+            words = set(WORD.findall(self.src[rel].text))
+            self._named[rel] = {rel} | {f for k, f in self.klass.items() if k in words} | \
+                {f for (r, _), f in self.alias.items() if r == rel}
+        return self._named[rel]
+
+    def code(self, node):
+        return self.src[node[0]].code[node[2]:node[3]]
+
+    def callees(self, node):
+        if node not in self._callees:
+            mine, out = self.by_file.get(node[0], {}), []
+            mine_props, named = self.props_of.get(node[0], {}), self.names(node[0])
+            is_prop = node in self.props.get(node[1], ())
+            for code in self.code(node)[0 if is_prop else 1:]:
+                for name in ATTR.findall(code) if self.props else ():
+                    hits = self.props.get(name, [])   # a property read or written on any receiver: its get/set body
+                    out += hits if len({n[0] for n in hits}) == 1 else [n for n in hits if n[0] in named]
+                out += [n for w in WORD.findall(code) if w in mine_props for n in mine_props[w]]
+                for m in CALL.finditer(code):
+                    qual, name = m.group(1) or "", m.group(2)
+                    if name not in self.by_name:
+                        continue
+                    dotted = not qual and code[:m.start()].rstrip().endswith(".")
+                    home = self.alias.get((node[0], qual)) or self.klass.get(qual)
+                    if home and name in self.by_file.get(home, {}):
+                        out += self.by_file[home][name]
+                    elif qual[:1].isupper() and not home and qual not in self.declared[node[0]]:
+                        continue                      # an engine class (FileAccess.open, Vector2.from_angle)
+                    elif not dotted and qual in ("", "self"):
+                        out += mine.get(name) or self.by_name[name]
+                    elif len({n[0] for n in self.by_name[name]}) == 1:
+                        out += self.by_name[name]
+                    else:
+                        out += [n for n in self.by_name[name] if n[0] in named]
+                out += [n for w in WORD.findall(code) if w in mine for n in mine[w]]
+                if CALLISH.search(code):
+                    out += [n for q in re.findall(r"[\"'](\w+)[\"']", code) for n in self.by_name.get(q, [])]
+            self._callees[node] = list(dict.fromkeys(n for n in out if n != node))
+        return self._callees[node]
+
+    def dice_chain(self, roots):
+        """Breadth first from `roots` (nodes): the shortest call chain to a function that holds a dice token, as
+        ([node, ...], tokens), or None. Every function is visited once, so a call cycle ends."""
+        seen, queue = set(roots), [(r, [r]) for r in roots]
+        while queue:
+            node, path = queue.pop(0)
+            if tokens := dice_tokens(self.code(node)):
+                return path, tokens
+            for nxt in self.callees(node):
+                if nxt not in seen:
+                    seen.add(nxt)
+                    queue.append((nxt, path + [nxt]))
+        return None
 
 
 def planner_tags(root, manifest):
@@ -235,9 +496,10 @@ def tool_callers(root, manifest, files):
     return rows, hits
 
 
-def render(rows, tags=None, callers=None, owners=None, groups=()):
+def render(rows, tags=None, callers=None, owners=None, groups=(), ai=None):
     """`groups`: the manifest's group names; a group whose functions are all deleted (an empty list) still prints its
-    `TOTAL 0` row, so the report shows the retired group."""
+    `TOTAL 0` row, so the report shows the retired group. `ai`: the ai_layer rows (None = the manifest has no such
+    section, nothing is printed; an empty list prints `AI LAYER LINES: 0`). They never enter the counter."""
     out, total = [], 0
     for group in sorted({r[0] for r in rows} | set(groups)):
         mine = [r for r in rows if r[0] == group]
@@ -249,6 +511,9 @@ def render(rows, tags=None, callers=None, owners=None, groups=()):
     if tags:
         out.append(f"planner_tag TOTAL {sum(n for n, _ in tags.values())} {sum(ln for _, ln in tags.values())}")
     out += [f"owner {g} {o} {n} {retire}" for g, o, n, retire in owners or []]
+    if ai is not None:
+        out.append(f"AI LAYER LINES: {sum(n for _, n, _ in ai)}")
+        out += [f"ai_layer {ident} {n} {reason}" for ident, n, reason in ai]
     out.append(f"TABLE LINES LEFT: {total}")
     if callers:
         out += ["", "TEST CALLERS BY TAG"] + [f"test_callers {tag} {n} {sites}" for tag, (n, sites) in sorted(callers.items())]
@@ -260,7 +525,7 @@ def prod_only(text):
     the text `--write` commits. A test added or removed must not move the committed file nor turn --check red; the
     printed report keeps both."""
     head = text.split("TEST CALLERS BY TAG", 1)[0].rstrip()
-    return "".join(" ".join(p[:-1] if len(p) == 5 and p[0] != "owner" else p) + "\n" for p in (ln.split() for ln in head.splitlines()))
+    return "".join(" ".join(p[:-1] if len(p) == 5 and p[0] not in ("owner", "ai_layer") else p) + "\n" for p in (ln.split() for ln in head.splitlines()))
 
 
 def _parse_report(text):
@@ -271,7 +536,11 @@ def _parse_report(text):
             out[("TABLE LINES LEFT:",)] = (int(ln.split(":", 1)[1].strip()),)
         else:
             p = ln.split()
-            if p and p[0] == "owner" and len(p) == 5:
+            if ln.startswith("AI LAYER LINES:"):
+                out[("AI LAYER LINES:",)] = (int(p[3]),)
+            elif p and p[0] == "ai_layer":
+                out[("ai_layer", p[1])] = (int(p[2]),)
+            elif p and p[0] == "owner" and len(p) == 5:
                 out[("owner", f"{p[1]}:{p[2]}")] = (int(p[3]),)
             elif len(p) == 4:
                 out[(p[0], p[1])] = (int(p[2]), int(p[3]))
@@ -290,6 +559,9 @@ def ratchet_check(root, old_text, want_text):
     old_rows, want_rows = _parse_report(old_text), _parse_report(want_text)
     grown = [k for k, wv in want_rows.items()
              if (ov := old_rows.get(k)) is None or any(w > o for w, o in zip(wv, ov))]
+    reasons = lambda text: {p[1]: p[3:] for p in (ln.split() for ln in text.splitlines()) if p and p[0] == "ai_layer"}
+    old_why = reasons(old_text)
+    grown += [("ai_layer", i) for i, why in reasons(want_text).items() if i in old_why and old_why[i] != why]
     missing = [k[1] for k in old_rows
                if len(k) == 2 and k[0] != "planner_tag" and k[1] != "TOTAL"
                and k not in want_rows and _ident_exists(root, k[1])]
@@ -460,20 +732,21 @@ def main(argv=None):
             ap.error(f"--gate-tag {t}: unknown planner tag (tag_vocabulary)")
     if args.gate_file:
         return tool_gate(args, manifest, gate_tags)
-    sites = []
-    rows, bad = census(args.root, manifest, sites)
+    sites, sources = [], load_sources(args.root)
+    rows, bad = census(args.root, manifest, sites, sources)
+    ai_rows, ai_bad = ai_layer(args.root, manifest, sources) if "ai_layer" in manifest else (None, [])
     owners, unowned = owner_rows(sites, manifest)
     tags, untagged = planner_tags(args.root, manifest)
     callers, hits = test_callers(args.root, manifest)
     gate = hits.get(args.gate_tag, []) if args.gate_tag else []
     for ident in gate:
         print(f"::error::test caller of {args.gate_tag}: {ident}")
-    text = render(rows, tags, callers, owners, manifest["groups"])
-    for problem in untagged:
+    text = render(rows, tags, callers, owners, manifest["groups"], ai_rows)
+    for problem in untagged + ai_bad:
         print(f"::error::{problem}")
     for callee, caller in unowned:
         print(f"::error::call site of {callee} in {caller} has no owner row (add the function to owners.functions of tools/table_census.json)")
-    if (untagged or unowned) and (args.write or args.check):
+    if (untagged or unowned or ai_bad) and (args.write or args.check):
         return 1
     want = prod_only(text)
     if args.write:

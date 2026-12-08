@@ -1121,3 +1121,20 @@ func test_m4a_an_ai_charge_gives_the_charged_unit_its_step_too() -> void:
 			"both seats AI = %s:\n%s" % [both_ai, text]).is_equal(0 if both_ai else 1)
 		RosterSweep.free_units(_main, [att, def])
 		CoreActivation.reset_all(_main)
+
+
+## M4a, the banner form (the stock orc lists): a joined hero's Hit & Run Fighter Aura grants the rule to its unit and
+## itself, so every model carries it and the charged unit steps like one that has the rule by name.
+func test_m4a_a_unit_under_a_hit_and_run_aura_steps_too() -> void:
+	var att := _unit(1, "Att", 1, 0.0, 1, 9)
+	var def := _unit(2, "Def", 2, 6.0, 1, 9, {"faction_folder": "orc_marauders"})
+	var hero := _unit(2, "Boss", 1, 6.0, 1, 9, {"faction_folder": "orc_marauders", "rules": ["Hero", "Hit & Run Fighter Aura"]})
+	(hero.models[0] as ModelInstance).node.global_position.z = -1.3 * IN2M
+	hero.unit_properties["attached_to"] = def
+	def.unit_properties["attached_heroes"] = [hero]
+	CoreActivation.held_defender_steps = 0
+	var text := await _fight(att, def)
+	assert_int(text.count("Def steps up to 3\" out of the melee")).override_failure_message(
+		"the aura-granted rule must reach the charged unit's step:\n%s" % text).is_equal(1)
+	assert_int(int(def.unit_properties.get("hit_and_run_round", -1))).is_equal(_main.opr_army_manager.current_round)
+	assert_int(CoreActivation.held_defender_steps).is_equal(0)
