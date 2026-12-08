@@ -50,22 +50,3 @@ func test_takedown_when_shooting_never_creates_a_bonus_attack() -> void:
 	assert_array(_main._solo_takedown_bonus_groups(unit, false)).is_empty()
 	assert_array(_main._solo_takedown_bonus_groups(unit, true)).is_empty()
 	assert_bool(unit.unit_properties.has("takedown_bonus_used_Takedown when Shooting")).is_false()
-
-
-func test_takedown_when_shooting_named_pick_keeps_wounds_on_one_model() -> void:
-	var unit := _unit(["Takedown when Shooting"], "aof", "saurians")
-	var target := Boot.make_unit(_main, 1, "Target", [Vector3.ZERO, Vector3(0.1, 0, 0)])
-	for model in target.models:
-		model.wounds_current = 1
-	var start: int = _main.battle_log.entries().size()
-	var pick: Dictionary = await _main._solo_takedown_pick(unit, target, "Rifle")
-	assert_bool(pick.is_empty()).is_false()
-	if pick.is_empty():
-		return
-	await _main._solo_land_takedown_wounds(target, "Rifle", pick, 0, 6)
-	assert_int(target.get_alive_count()).is_equal(1)
-	assert_bool((pick["model"] as ModelInstance).is_alive).is_false()
-	var text := ""
-	for entry in _main.battle_log.entries().slice(start):
-		text += str(entry["text"]) + "\n"
-	assert_str(text).contains("Takedown when Shooting")

@@ -90,7 +90,7 @@ fn beat_buffs_left_carries_utility_buff_and_debuff_records_and_keeps_plain_diges
     ];
     for (system, faction, rule, foe_models, target_key, want) in cases {
         let (st, statics) = beat_scene(system, faction, &[rule], foe_models);
-        let t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, teleport: None }];
+        let t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
         let (after, _, _) = run_done(&statics, &st, &Terrain::default(), t);
         let delta = delta_of(&st, &after);
         let row = delta.iter().find(|d| d.key == target_key)
@@ -111,7 +111,7 @@ fn beat_buff_placed_and_spent_in_the_same_activation_is_not_left_in_beat_buffs_l
     st.alive[1] = 0;
     st.positions[1].clear();
     st.wounds[1].clear();
-    let t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false, teleport: None }];
+    let t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
     let (after, _, _) = run_done(&statics, &st, &Terrain::default(), t);
     let delta = delta_of(&st, &after);
     assert!(delta.iter().all(|d| d.beat_buffs_left.is_empty()), "spent once beat buff must not remain in beat_buffs_left: {delta:?}");
@@ -120,7 +120,7 @@ fn beat_buff_placed_and_spent_in_the_same_activation_is_not_left_in_beat_buffs_l
 #[test]
 fn precision_target_record_is_carried_with_game_duration_in_beat_buffs_left() {
     let (st, statics) = beat_scene("gf", "blessed_sisters", &["Precision Target(1)"], 2);
-    let t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, teleport: None }];
+    let t = vec![Input::Begin, Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
     let (after, _, _) = run_done(&statics, &st, &Terrain::default(), t);
     let delta = delta_of(&st, &after);
     let row = delta.iter().find(|d| d.key == "b").expect("target delta row");
@@ -157,7 +157,7 @@ fn intent_teleport_moves_joined_chain_emits_line_and_refuses_building() {
     };
 
     // Open board: ADVANCE intent with teleport destination moves host + joined hero by the centroid delta.
-    let intent = Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: false, teleport: Some(to) };
+    let intent = Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: Some(to) };
     let (after, lines, landings) = run_done(&statics, &st, &board(false), vec![Input::Begin, intent.clone()]);
     assert!((after.positions[0][0][0] - to[0]).abs() < 1e-6 && (after.positions[0][0][2] - to[1]).abs() < 1e-6, "host moved to {to:?}: {:?}", after.positions[0]);
     assert!((after.positions[1][0][0] - to[0]).abs() < 1e-6 && (after.positions[1][0][2] - (1.0 * i + to[1])).abs() < 1e-6, "joined hero shifted rigidly: {:?}", after.positions[1]);
@@ -178,7 +178,7 @@ fn intent_teleport_moves_joined_chain_emits_line_and_refuses_building() {
     assert!(b_lines.iter().any(|l| l.rule == "teleport" && l.text == "a: Teleport keeps its position - a building is impassable"), "missing refusal line: {b_lines:?}");
 
     // Teleport on HOLD is refused (Ethereal on HOLD succeeds); teleport: None moves nothing; NaN is refused.
-    let hold_tp = Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, teleport: Some(to) };
+    let hold_tp = Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: Some(to) };
     let (hold_after, _, _) = run_done(&statics, &st, &board(false), vec![Input::Begin, hold_tp.clone()]);
     assert!(!hold_after.teleport_used[0] && hold_after.positions[0] == st.positions[0], "Teleport refuses HOLD");
 
@@ -187,19 +187,19 @@ fn intent_teleport_moves_joined_chain_emits_line_and_refuses_building() {
     assert!(eth_after.teleport_used[0], "Ethereal fires on HOLD");
     assert!(eth_lines.iter().any(|l| l.rule == "teleport" && l.text.contains("Ethereal repositions within 6\"")), "{eth_lines:?}");
 
-    let no_tp = Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: false, teleport: None };
+    let no_tp = Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None };
     let (plain_after, plain_lines, _) = run_done(&statics, &st, &board(false), vec![Input::Begin, no_tp]);
     assert_eq!(plain_after.positions[0], st.positions[0]);
     assert!(!plain_after.teleport_used[0] && plain_lines.is_empty());
 
-    let bad = Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: false, teleport: Some([f64::NAN, 0.0]) };
+    let bad = Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: Some([f64::NAN, 0.0]) };
     let seams = Seams { rules_epoch: CURRENT_RULES_EPOCH, tray_exact: true, ..Seams::default() };
     assert!(matches!(step_activation(&statics, &st, "a", &Terrain::default(), seams, &[Input::Begin, bad], true), ActStep::Refused { index: 1, .. }));
 
     // A non-acting unit that already had teleport_used=true before this activation must not report teleport_used=true in delta.
     let mut prior = st.clone();
     prior.teleport_used[2] = true;
-    let shoot_b = Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false, teleport: None };
+    let shoot_b = Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: false, no_defender_step: false, teleport: None };
     let (shot_after, _, _) = run_done(&statics, &prior, &board(false), vec![Input::Begin, shoot_b]);
     let b_delta = delta_of(&prior, &shot_after);
     assert!(b_delta.iter().all(|d| d.key != "b" || !d.teleport_used), "non-acting unit keeps prior latch without firing delta teleport_used: {b_delta:?}");
@@ -212,7 +212,7 @@ fn repeat_round_teleport_reports_delta_teleport_used_even_when_prior_latch_was_t
     // Simulate round 2+: prior round left teleport_used[0] == true on the captured board before activation start.
     st.teleport_used[0] = true;
     let to = [2.0 * i, 0.5 * i];
-    let intent = Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: false, teleport: Some(to) };
+    let intent = Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: Some(to) };
     let (after, _, _) = run_done(&statics, &st, &Terrain::default(), vec![Input::Begin, intent]);
     assert!(after.teleport_used[0], "repeat-round teleport sets the latch");
     let delta = delta_of(&st, &after);
@@ -224,14 +224,14 @@ fn repeat_round_teleport_reports_delta_teleport_used_even_when_prior_latch_was_t
 
     // Zero-displacement repeat-round teleport still emits a delta row with teleport_used=true via the guard.
     let same = [st.positions[0][0][0], st.positions[0][0][2]];
-    let same_intent = Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: false, teleport: Some(same) };
+    let same_intent = Input::Intent { kind: ADVANCE, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: Some(same) };
     let (same_after, _, _) = run_done(&statics, &st, &Terrain::default(), vec![Input::Begin, same_intent]);
     let same_delta = delta_of(&st, &same_after);
     let same_host = same_delta.iter().find(|d| d.key == "a").expect("zero-shift repeat teleport must still emit a delta row");
     assert!(same_host.teleport_used, "zero-shift repeat teleport reports teleport_used=true");
 
     // Negative control: prior latch true, next round HOLD without teleporting must not report teleport_used=true or a spurious row.
-    let hold_no_tp = Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, teleport: None };
+    let hold_no_tp = Input::Intent { kind: HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None };
     let (hold_after, _, _) = run_done(&statics, &st, &Terrain::default(), vec![Input::Begin, hold_no_tp]);
     assert!(!hold_after.teleport_used[0], "activation start clears stale latch");
     let hold_delta = delta_of(&st, &hold_after);

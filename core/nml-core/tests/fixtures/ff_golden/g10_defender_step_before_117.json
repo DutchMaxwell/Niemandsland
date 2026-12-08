@@ -1,0 +1,462 @@
+{
+  "answers": {},
+  "book": "The same charge as g10_defender_step, recorded before rules epoch 117: the charged unit takes no Hit & Run step. It pins the old leg: it must replay unchanged.",
+  "dice": {
+    "attack": [
+      [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        1
+      ],
+      [
+        5,
+        1
+      ],
+      [
+        4
+      ]
+    ],
+    "defense": [
+      [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      [
+        1
+      ],
+      [
+        1
+      ]
+    ],
+    "morale": [
+      [
+        6
+      ]
+    ]
+  },
+  "epoch": 116,
+  "golden": "g10_defender_step_before_117",
+  "header": {
+    "kind": "header",
+    "knobs": {},
+    "profiles": {
+      "p1_0_c": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 5,
+        "faction_folder": "robot_legions",
+        "game_system": "gf",
+        "item_grants": [],
+        "model_count": 2,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Lancers",
+        "quality": 3,
+        "special_rules": [
+          "Impact(2)"
+        ],
+        "tough": 1,
+        "unit_id": "p1_0_c",
+        "weapons": [
+          {
+            "ap": 0,
+            "attacks": 1,
+            "count": 2,
+            "name": "Lance",
+            "range": 0,
+            "rules": []
+          }
+        ],
+        "wounds_max": [
+          1,
+          1
+        ]
+      },
+      "p1_1_h": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 5,
+        "faction_folder": "robot_legions",
+        "game_system": "gf",
+        "item_grants": [],
+        "model_count": 1,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Captain",
+        "quality": 3,
+        "special_rules": [
+          "Hero",
+          "Tough(3)",
+          "Impact(3)"
+        ],
+        "tough": 3,
+        "unit_id": "p1_1_h",
+        "weapons": [
+          {
+            "ap": 0,
+            "attacks": 1,
+            "count": 1,
+            "name": "Sabre",
+            "range": 0,
+            "rules": []
+          }
+        ],
+        "wounds_max": [
+          3
+        ]
+      },
+      "p2_0_d": {
+        "attached_hero_rules": [],
+        "base_radius": 0.0127,
+        "caster_value": 0,
+        "defense": 5,
+        "faction_folder": "orc_marauders",
+        "game_system": "gf",
+        "item_grants": [],
+        "model_count": 1,
+        "move_bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "name": "Brute",
+        "quality": 4,
+        "special_rules": [
+          "Tough(12)",
+          "Hit & Run Fighter"
+        ],
+        "tough": 12,
+        "unit_id": "p2_0_d",
+        "weapons": [
+          {
+            "ap": 0,
+            "attacks": 1,
+            "count": 1,
+            "name": "Claws",
+            "range": 0,
+            "rules": []
+          }
+        ],
+        "wounds_max": [
+          12
+        ]
+      }
+    }
+  },
+  "intent": {
+    "charge": "p2_0_d",
+    "kind": 3
+  },
+  "pinned": {
+    "final": [
+      {
+        "alive": 1,
+        "at_in": [
+          [
+            6.445,
+            2.332
+          ]
+        ],
+        "shaken": false,
+        "unit": "p1_0_c",
+        "wounds": [
+          1
+        ]
+      },
+      {
+        "alive": 1,
+        "at_in": [
+          [
+            0.0,
+            -1.5
+          ]
+        ],
+        "shaken": false,
+        "unit": "p1_1_h",
+        "wounds": [
+          3
+        ]
+      },
+      {
+        "alive": 1,
+        "at_in": [
+          [
+            8.0,
+            0.0
+          ]
+        ],
+        "shaken": false,
+        "unit": "p2_0_d",
+        "wounds": [
+          5
+        ]
+      }
+    ],
+    "lines": [
+      "Lancers charges Brute",
+      "Lancers: Impact(2) rolls 7 dice → 6 hits",
+      "Brute saves on 5+",
+      "Brute takes 6 wounds (6/12 wounds)",
+      "Captain: 0 of 1 models are within 3\" and strike",
+      "Lancers strikes with Lance at Brute — 1 hit",
+      "Brute saves on 5+",
+      "Brute takes 1 wound (5/12 wounds)",
+      "Brute strikes with Claws at Lancers — 1 hit",
+      "Lancers saves on 5+",
+      "Lancers takes 1 wound (2/3)",
+      "Lancers loses a model (2/3)",
+      "Melee result: Lancers took 1, Brute took 7 — Brute loses the melee",
+      "Brute passes morale",
+      "Consolidation: Lancers moves back 1\" (the charger separates — {cite})"
+    ],
+    "rolls": [
+      [
+        "attack",
+        [
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          1
+        ]
+      ],
+      [
+        "defense",
+        [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      ],
+      [
+        "attack",
+        [
+          5,
+          1
+        ]
+      ],
+      [
+        "defense",
+        [
+          1
+        ]
+      ],
+      [
+        "attack",
+        [
+          4
+        ]
+      ],
+      [
+        "defense",
+        [
+          1
+        ]
+      ],
+      [
+        "morale",
+        [
+          6
+        ]
+      ]
+    ]
+  },
+  "placed": {
+    "at": [
+      [
+        7.0,
+        0.0,
+        0.0
+      ],
+      [
+        7.0,
+        0.0,
+        1.5
+      ],
+      [
+        7.0,
+        0.0,
+        -1.5
+      ]
+    ],
+    "trails": [
+      [
+        [
+          0,
+          0
+        ],
+        [
+          7.0,
+          0
+        ]
+      ],
+      [
+        [
+          0,
+          1.5
+        ],
+        [
+          7.0,
+          1.5
+        ]
+      ],
+      [
+        [
+          0,
+          -1.5
+        ],
+        [
+          7.0,
+          -1.5
+        ]
+      ]
+    ]
+  },
+  "plant": "sim::resolve_with: drop the `rule_on(.., EPOCH_117_DEFENDER_STEP)` gate around `defender_step` -> this 116 record gains the step line and the Brute moves.",
+  "state": {
+    "round": 1,
+    "rounds_total": 4,
+    "scoring": "end",
+    "units": {
+      "p1_0_c": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 2,
+        "ambush_arrived_round": -1,
+        "attached": [
+          "p1_1_h"
+        ],
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 1,
+        "positions": [
+          [
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0381
+          ]
+        ],
+        "radii": [
+          0.0127,
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          1,
+          1
+        ]
+      },
+      "p1_1_h": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 1,
+        "ambush_arrived_round": -1,
+        "attached_to": "p1_0_c",
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 1,
+        "positions": [
+          [
+            0.0,
+            0.0,
+            -0.0381
+          ]
+        ],
+        "radii": [
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          3
+        ]
+      },
+      "p2_0_d": {
+        "activated": false,
+        "aircraft": false,
+        "alive": 1,
+        "ambush_arrived_round": -1,
+        "bands": {
+          "advance": 6.0,
+          "rush": 12.0
+        },
+        "casts": 0,
+        "dormant": false,
+        "earliest_arrival_round": -1,
+        "fatigued": false,
+        "in_cover": false,
+        "mods": {},
+        "mods_base": {},
+        "morale_bonus": 0,
+        "player": 2,
+        "positions": [
+          [
+            0.2032,
+            0.0,
+            0.0
+          ]
+        ],
+        "radii": [
+          0.0127
+        ],
+        "shaken": false,
+        "wound_frac": 1.0,
+        "wounds": [
+          12
+        ]
+      }
+    }
+  },
+  "terrain": {
+    "cells": [],
+    "table_feet": [
+      4,
+      4
+    ]
+  },
+  "unit": "p1_0_c"
+}
