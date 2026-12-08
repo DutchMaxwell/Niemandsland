@@ -9,6 +9,13 @@ test all three crates (`nml-core`, `nml-core-godot`, `nml-core-py`) with clippy.
 (TABLE LINES LEFT) go down and flips its deletion-blocker rows in `test/one_core/deletion_blockers_test.gd` in the same
 pull request. The task labels MV-n are the names the blocker rows use. Epoch for every task: none, unless it says otherwise.
 
+The census also knows an AI layer (`ai_layer` in `tools/table_census.json`): planner code that only chooses for the AI
+(which spell, which target, which spot), rolls no dice and decides no rule outcome. It is not table rules, so such an
+entry leaves its group and TABLE LINES LEFT, and the report keeps it in view as `ai_layer <id> <lines> <reason>` under
+`AI LAYER LINES`. Every entry needs a reason sentence, and `--check` is red when an entry is still counted in a group,
+has no reason, holds a dice or random call, no longer exists, or is called from a counted rule function of
+`scripts/main.gd`.
+
 ## 1. Before the door
 
 - [x] 1.1 MV-1: debug builds take the core move step by default, as release builds do (#4270).
