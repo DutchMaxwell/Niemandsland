@@ -615,7 +615,9 @@ def test_the_real_manifest_counts_the_beats_family_with_its_own_owners():
     rows = [ln.split() for ln in run(REPO).stdout.splitlines() if ln.startswith("owner beats ")]
     owners = {r[2]: r[4] for r in rows if r[2] != "TOTAL"}
     assert owners and all(step.startswith("one-core-beats/") for step in owners.values())
-    assert "dangerous_ai_activation" not in owners and owners["beats_human_activation"] == "one-core-beats/human-door"
+    # one-core-beats DOOR-1b: the human activation's Surprise Attack burst goes through `CoreActivation.run_surprise`, so that
+    # owner has no table beat site left.
+    assert "dangerous_ai_activation" not in owners and "beats_human_activation" not in owners
     total = next(int(r[3]) for r in rows if r[2] == "TOTAL")
     assert total == sum(int(r[3]) for r in rows if r[2] != "TOTAL") > 0
 

@@ -165,6 +165,91 @@ pub fn step_effect_hits(
     }
 }
 
+/// One step of a standalone Surprise Attack burst (`one-core-beats` DOOR-1a): the core's own
+/// `sim::tray_surprise_attack` (latch, the core's automatic pick, burst die, hits, saves, wounds, the shooting morale
+/// trigger) outside an activation, for the table sites that used to roll it by hand (a human bearer the core did not
+/// resolve, an AI bearer the core did not take, a refused core call). `offers` = the choice ids the caller asks
+/// (`wound_alloc:<bearer>:<target>:surprise`, `hero_morale:<target>`); `answers` = (id, option) pairs given so far
+/// (`slot:<n>,..` / `auto` for a wound allocation, `hero` / `unit` for the morale). An offered id the burst reaches
+/// unanswered is `NeedChoice`; an id not offered is the core's automatic answer.
+#[derive(Debug)]
+pub enum SurpriseStep {
+    /// `owner_key`: the roster key of the unit whose side rolls ("" when the core cannot tell).
+    NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, owner_key: String, lines: Vec<LogLine>, landings: Vec<Landing> },
+    NeedChoice { id: String, options: Vec<String>, owner: String, lines: Vec<LogLine>, landings: Vec<Landing> },
+    /// `latched`: the roster keys whose `surprise_attack_used` this call set (the table writes the same flag).
+    Done { state: Box<State>, landings: Vec<Landing>, lines: Vec<LogLine>, latched: Vec<String> },
+    Refused(String),
+}
+
+pub fn step_surprise(
+    statics: &[UnitStatic],
+    state: &State,
+    key: &str,
+    offers: &[String],
+    answers: &[(String, String)],
+    seams: Seams,
+    supplied: &[Vec<u8>],
+) -> SurpriseStep {
+    let Some(si) = state.roster.keys.iter().position(|k| k == key) else { return SurpriseStep::Refused("unknown unit".into()) };
+    let answer = |id: &str| answers.iter().find(|(i, _)| i == id).map(|(_, o)| o.as_str());
+    let mut slots: Vec<(String, Option<Vec<usize>>)> = Vec::new();
+    let mut heroes: Vec<(String, Option<bool>)> = Vec::new();
+    for id in offers {
+        if id.starts_with("wound_alloc:") {
+            let a = match answer(id) {
+                None => None,
+                Some(raw) => match parse_wound_alloc(raw) { Ok(v) => Some(v), Err(why) => return SurpriseStep::Refused(why) },
+            };
+            if a.as_ref().is_some_and(Vec::is_empty) { continue; } // `auto`: the core's own allocation
+            slots.push((id.clone(), a));
+        } else if id.starts_with("hero_morale:") {
+            let a = match answer(id) {
+                None => None,
+                Some("hero") => Some(true),
+                Some("unit") => Some(false),
+                Some(o) => return SurpriseStep::Refused(format!("{o} is not an option of {id} (hero, unit)")),
+            };
+            heroes.push((id.clone(), a));
+        } else {
+            return SurpriseStep::Refused(format!("{id} is not a Surprise Attack choice"));
+        }
+    }
+    let reached: RefCell<(Vec<WoundChoice>, Vec<crate::dice::StrikeBackChoice>)> = RefCell::new((Vec::new(), Vec::new()));
+    let resolve = |tray: &mut Tray| {
+        for (id, a) in &slots { tray.offer_wound_alloc(id.clone(), a.clone()); }
+        for (id, a) in &heroes { tray.offer_strike_back(id.clone(), *a); }
+        let mut next = state.clone();
+        let mut shot = crate::dice::ShootResult::default();
+        crate::sim::tray_surprise_attack(statics, state, &mut next, si, seams, tray, &mut shot);
+        *reached.borrow_mut() = tray.feed().map_or((Vec::new(), Vec::new()), |f| (f.wound_choices.clone(), f.strike_back_choices.clone()));
+        (next, shot)
+    };
+    match step_with(supplied, resolve, |(_, s)| &s.rolls) {
+        Step::NeedRoll { index, faces, kind, count, target, owner, owner_unit, lines, landings } => {
+            let owner_key = owner_unit.map_or_else(String::new, |u| state.key(u).to_string());
+            SurpriseStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, lines, landings }
+        }
+        Step::Refused { reason, .. } => SurpriseStep::Refused(reason),
+        Step::Done((next, _), lines, landings) => {
+            let (wound_choices, back_choices) = reached.into_inner();
+            for c in wound_choices {
+                let Some((_, options, owner)) = c.reached else { continue };
+                if let Some(bad) = c.bad { return SurpriseStep::Refused(format!("slot:{bad} is not an option of {}", c.id)); }
+                if c.answer.is_none() {
+                    return SurpriseStep::NeedChoice { id: c.id, options: options.iter().map(|s| format!("slot:{s}")).collect(), owner, lines: c.lines, landings: c.landings };
+                }
+            }
+            for c in back_choices.into_iter().filter(|c| c.answer.is_none()) {
+                let Some((_, owner)) = c.reached else { continue };
+                return SurpriseStep::NeedChoice { id: c.id, options: vec!["hero".into(), "unit".into()], owner, lines: c.lines, landings: c.landings };
+            }
+            let latched = (0..next.units()).filter(|&u| next.surprise_attack_used[u] && !state.surprise_attack_used[u]).map(|u| next.key(u).to_string()).collect();
+            SurpriseStep::Done { state: Box::new(next), landings, lines, latched }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -286,4 +371,103 @@ mod tests {
         };
         assert_eq!((wounds_landed, spent_regen_grant, next.buffs[0].len()), (0, true, 0));
     }
+
+    /// DOOR-1a fixture: bearer "a" (player 0, one model, Surprise Attack(2), 6", 2+, AP(1)) at x 0; the enemy "b" (player 1,
+    /// `b_models` models of Tough `tough`, Defense 4) at x `b_x` inches; "ah" and "bh" off the table.
+    fn surprise_board(b_x: f64, b_models: usize, tough: i64) -> (State, Vec<UnitStatic>) {
+        let mut st = crate::sim::tests::four_unit_line();
+        st.player = vec![0, 0, 1, 1];
+        st.attached = Rc::new(vec![Vec::new(); 4]);
+        st.attached_to = Rc::new(vec![None; 4]);
+        st.alive = vec![1, 0, b_models as i64, 0];
+        st.positions[1] = Vec::new();
+        st.positions[3] = Vec::new();
+        st.wounds = vec![vec![1], Vec::new(), vec![tough; b_models], Vec::new()];
+        st.positions[2] = (0..b_models).map(|k| [b_x * crate::IN2M, 0.0, k as f64 * 1.2 * crate::IN2M]).collect();
+        st.radii = Rc::new(vec![vec![crate::IN2M], Vec::new(), vec![crate::IN2M; b_models], Vec::new()]);
+        st.kits = (0..4).map(|_| Rc::new(Vec::new())).collect();
+        st.kits[2] = Rc::new((0..b_models).map(|_| Kit { weapons: Vec::new(), equipment: 0, wounds_max: tough }).collect());
+        let a = UnitStatic {
+            name: "a".into(), model_count: 1, wounds_max: vec![1],
+            surprise_attack: Some(crate::unit::SurpriseAttackSpec { dice: 2, range_in: 6.0, trigger: 2, ap: 1, needs_los: true }),
+            ..Default::default()
+        };
+        let b = UnitStatic {
+            name: "b".into(), model_count: b_models as i64, wounds_max: vec![tough; b_models],
+            ctx: Ctx { quality: 4, defense: 4, tough, models: b_models as i64, ..Default::default() }, ..Default::default()
+        };
+        st.roster = Rc::new(crate::state::Roster {
+            keys: st.roster.keys.clone(),
+            index: st.roster.keys.iter().enumerate().map(|(i, k)| (k.clone(), i)).collect(),
+            profile: vec![0, 1, 2, 3],
+        });
+        st.profiles = Rc::new(crate::state::Profiles { list: vec![st.profiles.list[0].clone(); 4], index: Default::default() });
+        (st, vec![a, UnitStatic { name: "ah".into(), ..Default::default() }, b, UnitStatic { name: "bh".into(), ..Default::default() }])
+    }
+
+    fn v36() -> Seams {
+        Seams { rules_epoch: EPOCH_73_V36, hero_attach: true, tray_exact: true, ..Seams::default() }
+    }
+
+    /// R1: the burst rolls the bearer's dice, the target saves, the wounds land and the latch is set.
+    #[test]
+    fn a_surprise_burst_rolls_saves_lands_and_latches() {
+        let (st, statics) = surprise_board(4.0, 3, 1);
+        let SurpriseStep::NeedRoll { kind, faces, target, owner_key, .. } = step_surprise(&statics, &st, "a", &[], &[], v36(), &[]) else { panic!("expected the burst roll") };
+        assert_eq!((kind, faces, target, owner_key.as_str()), ("surprise", 2, 2, "a"), "the bearer's side rolls the burst");
+        let SurpriseStep::NeedRoll { kind, faces, owner_key, .. } = step_surprise(&statics, &st, "a", &[], &[], v36(), &[vec![6, 6]]) else { panic!("expected the saves") };
+        assert_eq!((kind, faces, owner_key.as_str()), ("defense", 2, "b"), "the target's side rolls its saves");
+        let got = step_surprise(&statics, &st, "a", &[], &[], v36(), &[vec![6, 6], vec![1, 1], vec![6]]);
+        let SurpriseStep::Done { state, latched, lines, landings } = got else { panic!("expected done, got {got:?}") };
+        assert_eq!((state.alive[2], latched), (1, vec!["a".to_string()]));
+        assert!(lines.iter().any(|l| l.text.starts_with("Surprise Attack: a strikes unawares")), "{lines:?}");
+        assert_eq!(landings.len(), 1);
+    }
+
+    /// R2: no enemy within 6" - no die, the latch burns all the same (the table's D19 (a)).
+    #[test]
+    fn a_surprise_burst_with_no_target_rolls_nothing_and_still_latches() {
+        let (st, statics) = surprise_board(12.0, 3, 1);
+        let SurpriseStep::Done { latched, lines, .. } = step_surprise(&statics, &st, "a", &[], &[], v36(), &[]) else { panic!("expected done, got {:?}", step_surprise(&statics, &st, "a", &[], &[], v36(), &[])) };
+        assert_eq!(latched, vec!["a".to_string()]);
+        assert!(lines.is_empty(), "{lines:?}");
+    }
+
+    /// R3: an offered wound allocation is the target owner's choice; unoffered it is the core's; a foreign slot is refused.
+    #[test]
+    fn a_surprise_wound_allocation_is_the_target_owners_choice_when_offered() {
+        let (st, statics) = surprise_board(4.0, 3, 3);
+        let id = "wound_alloc:a:b:surprise".to_string();
+        let faces = [vec![6, 6], vec![1, 1]];
+        let first = step_surprise(&statics, &st, "a", std::slice::from_ref(&id), &[], v36(), &faces);
+        let SurpriseStep::NeedChoice { id: got, owner, options, .. } = first else { panic!("expected the allocation choice, got {first:?}") };
+        assert_eq!((got.as_str(), owner.as_str(), options.len()), (id.as_str(), "b", 3));
+        let got = step_surprise(&statics, &st, "a", std::slice::from_ref(&id), &[(id.clone(), "slot:1,slot:2".into())], v36(), &faces);
+        let SurpriseStep::Done { state, .. } = got else { panic!("expected done, got {got:?}") };
+        assert_eq!(state.wounds[2], vec![3, 2, 2]);
+        let SurpriseStep::Done { .. } = step_surprise(&statics, &st, "a", &[], &[], v36(), &faces) else { panic!("unoffered: the core allocates") };
+        assert!(matches!(step_surprise(&statics, &st, "a", std::slice::from_ref(&id), &[(id.clone(), "slot:9".into())], v36(), &faces), SurpriseStep::Refused(_)));
+    }
+
+    /// R5: the standalone burst equals the in-activation burst (`[Begin, Paid { surprise: false }, Hold]`) on the same faces:
+    /// the same Surprise Attack lines and the same target state.
+    #[test]
+    fn the_standalone_burst_equals_the_in_activation_burst() {
+        use crate::activation::{step_activation, ActStep, Input};
+        let (st, statics) = surprise_board(4.0, 3, 1);
+        let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, ..v36() };
+        for faces in [vec![vec![6, 6], vec![1, 1], vec![6]], vec![vec![1, 2], vec![1]], vec![vec![6, 1], vec![6]]] {
+            let SurpriseStep::Done { state: alone, lines: alone_lines, .. } = step_surprise(&statics, &st, "a", &[], &[], seams, &faces)
+            else { panic!("{faces:?}: standalone not done") };
+            let mut t = vec![Input::Begin, Input::Paid { start: true, dangerous: true, beats: true, surprise: false, pre_melee: [0, 0] },
+                Input::Intent { kind: crate::sim::HOLD, shoot: None, split: None, charge: None, no_step: false, no_defender_step: false, teleport: None }];
+            t.extend(faces.iter().cloned().map(Input::Faces));
+            let ActStep::Done { state: act, lines: act_lines, .. } = step_activation(&statics, &st, "a", &crate::terrain::Terrain::default(), seams, &t, true)
+            else { panic!("{faces:?}: activation not done") };
+            let burst = |l: &[LogLine]| l.iter().filter(|l| l.rule == "surprise_attack" || l.text.contains("Surprise Attack")).map(|l| l.text.clone()).collect::<Vec<_>>();
+            assert_eq!(burst(&alone_lines), burst(&act_lines), "{faces:?}");
+            assert_eq!((alone.alive[2], alone.wounds[2].clone(), alone.shaken[2]), (act.alive[2], act.wounds[2].clone(), act.shaken[2]), "{faces:?}");
+        }
+    }
 }
+

@@ -219,7 +219,7 @@ pub(crate) fn landings_of(state: &State, landings: &[Landing]) -> VarArray {
     out
 }
 
-fn delta_array(before: &State, after: &State) -> VarArray {
+pub(crate) fn delta_array(before: &State, after: &State) -> VarArray {
     let mut out = VarArray::new();
     for u in delta_of(before, after) {
         let mut removed = VarArray::new();

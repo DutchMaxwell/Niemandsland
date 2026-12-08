@@ -1,11 +1,11 @@
 activation_start TOTAL 0 0
 ai_volley TOTAL 0 0
 beats scripts/main.gd:_solo_apply_strafing 76 1
-beats scripts/main.gd:_solo_apply_surprise_attack 46 3
+beats scripts/main.gd:_solo_apply_surprise_attack 46 0
 beats scripts/main.gd:_solo_human_strafing 26 1
 beats scripts/main.gd:_solo_resolve_spot 17 1
 beats scripts/main.gd:solo_begin_spot 48 1
-beats TOTAL 213 7
+beats TOTAL 213 4
 cast TOTAL 0 0
 dangerous_morale scripts/main.gd:_solo_shooting_morale 43 1
 dangerous_morale TOTAL 43 1
@@ -313,12 +313,9 @@ planner_tag table_dead 16 90
 planner_tag table_live 67 1229
 planner_tag tree 27 536
 planner_tag TOTAL 167 2579
-owner beats beats_ai_body 1 one-core-beats/ai-body
-owner beats beats_ai_refusal 1 one-core-beats/ai-refusal
-owner beats beats_human_activation 1 one-core-beats/human-door
 owner beats beats_spot 2 one-core-beats/spot-choice
 owner beats beats_strafing 2 one-core-beats/strafing
-owner beats TOTAL 7 -
+owner beats TOTAL 4 -
 owner dangerous_morale other_rule_hits 1 H-38
 owner dangerous_morale TOTAL 1 -
 owner hit_save_shared deathstrike 2 P4.D-49/H-35
