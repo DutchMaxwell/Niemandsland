@@ -9,7 +9,7 @@ use crate::io::{Action, Seams, SplitShot};
 use crate::landing::Landing;
 use crate::logline::{Category, LogLine};
 use crate::mods::LiveMod;
-use crate::mv::step::{leg_crosses, DIFFICULT_MOVE_CAP_IN};
+use crate::mv::step::{leg_crosses, DIFFICULT_MOVE_CAP_IN, DOOR_BAND_SLACK_IN};
 use crate::mv::tier::{tier_crossings, TierKind};
 use crate::rng::GodotRng;
 use crate::sim::{band_parts, resolve_stochastic_tray_on_board, terrain_debuff_folds, Cover, ADVANCE, CHARGE, HOLD, REANIMATION_CHOICE, REPOSITION, RUSH};
@@ -460,6 +460,9 @@ pub fn drop_difficult(statics: &[UnitStatic], state: &State, si: usize, terrain:
     difficult_caps(statics, state, si, terrain, &paths)
 }
 
+/// Float noise of the distance check, in inches (the trail arrives as f32 world points).
+const MOVE_NOISE_IN: f64 = 1e-3;
+
 pub fn check_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, terrain: &Terrain, drop: &Drop, enforce: bool) -> Check {
     let (mode, m) = match drop.mode {
         ADVANCE => ("Advance", 0),
@@ -544,7 +547,9 @@ pub fn check_move(statics: &[UnitStatic], state: &State, si: usize, seams: Seams
     let flying_line = (flown > 0.01).then(|| LogLine { rule: "flying", category: Category::Movement, side: state.player[si],
         text: format!("{}: Flying - down {flown:.0} in with no drop or jump test", statics[state.roster.profile[si]].name), detail: None });
     let drop_line = drop_line.into_iter().chain(flying_line);
-    if x <= y + 0.01 {
+    // One tolerance with the move door: its landing may run `DOOR_BAND_SLACK_IN` past the band; the rest is float noise
+    // between the door's f32 world frame and the trail measured here.
+    if x <= y + DOOR_BAND_SLACK_IN + MOVE_NOISE_IN {
         return Check::Ok { lines: drop_line.chain(jump_lines).collect() };
     }
     // The Difficult cap names itself: "the Rush allowance is 6.0"" alone read as a wrong Rush band to the player.
@@ -4640,6 +4645,21 @@ mod tests {
         let mismatch = refusal("trail does not match the placed model");
         assert_eq!(go(east(5.0), vec![trail(&[[0.0, 1.0], [5.0, 0.0]])]), mismatch, "starts 1\" off the start");
         assert_eq!(go(east(5.0), vec![trail(&[[0.0, 0.0], [4.0, 0.0]])]), mismatch, "ends 1\" short of the placement");
+    }
+
+    /// The move door lands a full-band mover up to `DOOR_BAND_SLACK_IN` past its band (the trim's slack plus the gate's
+    /// packed-contact displacement); the step's distance check accepts that landing and nothing longer (RED on the old
+    /// 0.01" bound: the 6.05" trail is refused and the AI's volley after a landed move is held).
+    #[test]
+    fn a_trail_the_move_door_lands_is_inside_the_allowance() {
+        let (st, statics) = squad_line();
+        let go = |d: f64, enforce| {
+            check_move(&statics, &st, 0, seams(), &Terrain::default(), &Drop { mode: ADVANCE, placed: east(d), trails: vec![trail(&[[0.0, 0.0], [d, 0.0]])] }, enforce)
+        };
+        assert_eq!(go(6.05, true), OK, "the gate's 0.05\" displacement of a full-band mover");
+        assert_eq!(go(6.0 + DOOR_BAND_SLACK_IN, true), OK, "the door's furthest landing");
+        assert_eq!(go(6.0 + DOOR_BAND_SLACK_IN, false), OK, "and no overrun line for it");
+        assert_eq!(go(6.08, true), refusal("Squad: a model moved 6.1\" - the Advance allowance is 6.0\"."), "past the door's slack");
     }
 
     /// An Ethereal unit the table already placed this activation (`teleport_used`): its trail ends where the walk ended and
