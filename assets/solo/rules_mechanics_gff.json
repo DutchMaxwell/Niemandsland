@@ -10054,11 +10054,11 @@
    "Reinforcement": {
     "primitive": "Reinforcement",
     "rated": false,
-    "book_version": "3.5.3",
+    "book_version": "3.6.1",
     "params": {
      "trigger": "shaken_or_destroyed",
      "redeploy": "table_edge",
-     "within_in": 12,
+     "within_in": 9,
      "timing": "next_round_after_ambush",
      "no_objective_on_arrival": true,
      "once": true
@@ -11501,11 +11501,11 @@
    "Reinforcement": {
     "primitive": "Reinforcement",
     "rated": false,
-    "book_version": "3.5.3",
+    "book_version": "3.6.1",
     "params": {
      "trigger": "shaken_or_destroyed",
      "redeploy": "table_edge",
-     "within_in": 12,
+     "within_in": 9,
      "timing": "next_round_after_ambush",
      "no_objective_on_arrival": true,
      "once": true
@@ -13193,11 +13193,11 @@
    "Reinforcement": {
     "primitive": "Reinforcement",
     "rated": false,
-    "book_version": "3.5.3",
+    "book_version": "3.6.1",
     "params": {
      "trigger": "shaken_or_destroyed",
      "redeploy": "table_edge",
-     "within_in": 12,
+     "within_in": 9,
      "timing": "next_round_after_ambush",
      "no_objective_on_arrival": true,
      "once": true
