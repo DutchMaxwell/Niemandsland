@@ -66,6 +66,8 @@ const CHOICE_DEFAULT_ON := ["takedown_model", "wound_alloc", "strike_back", "ver
 static var _choice_on: Dictionary = {}
 static var dangerous_core_runs := 0
 static var wound_morale_core_runs := 0
+## one-core-beats DOOR-1b: Surprise Attack bursts the core resolved outside an activation (`run_surprise`).
+static var surprise_core_runs := 0
 
 
 static func choice_enabled(id: String) -> bool:
@@ -4724,6 +4726,81 @@ static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictio
 				for hu in unit.get_attached_heroes():
 					if hu is GameUnit and (hu as GameUnit).get_alive_count() > 0:
 						main.radial_menu_controller._update_shaken_markers(hu); main.radial_menu_controller._update_fatigued_markers(hu)
+	return r
+
+
+## one-core-beats DOOR-1b: a Surprise Attack burst the table used to roll by hand (a human bearer the core did not resolve,
+## an AI bearer the core did not take, a refused core call) through `NmlCore.step_surprise`: the core's own latch, target
+## pick, burst die, saves, wounds and shooting-morale test. The burst dice are rolled by the bearer's side, saves /
+## Regeneration / morale by the target's side (`_owner_roll`); `wound_alloc:<bearer>:<target>:surprise` and
+## `hero_morale:<target>` are asked of the target's owner (`_owner_choice`). The state the core leaves lands through
+## `land_delta` (wounds, Shaken, the latch). A hold says one line and burns the latch (D19 (a): no second try).
+static func run_surprise(main, unit: GameUnit) -> Dictionary:
+	if unit == null or main.opr_army_manager == null or main.solo_controller == null:
+		return {}
+	var bearers: Array = ([unit] + unit.get_attached_heroes()).filter(func(b: Variant) -> bool:
+		return b is GameUnit and main.solo_controller.surprise_attack_bearer_ready(b))
+	if bearers.is_empty():
+		return {}
+	var hold := func(reason: String, text: String) -> void:
+		for b in bearers:
+			main._sync_unit_property(b, "surprise_attack_used", true)
+		main._log_rule_event(BattleLog.Category.COMBAT, "%s: resolve Surprise Attack by hand (%s)" % [unit.get_name(), text], true)
+		note_legacy(main, "held_surprise", unit, [], reason)
+	if main.dice_roller_control == null:
+		hold.call("no_tray", "no dice tray"); return {}
+	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
+	var h := capture(main) if core != null else 0
+	if h == 0:
+		hold.call("no_board", "the rules core gave no board"); return {}
+	var offers: Array = surprise_alloc_probes(main, unit, []).filter(func(id: String) -> bool: return id.ends_with(":surprise"))
+	for u in main.opr_army_manager.game_units.values():
+		var gu := u as GameUnit
+		if gu != null and int(gu.unit_properties.get("player_id", 0)) != int(unit.unit_properties.get("player_id", 0)):
+			offers.append_array(hero_morale_probes(main, gu, []))
+	var answers := {}
+	var supplied: Array = []
+	var printed := 0
+	var start_models := _start_models(main)
+	var landed := {}
+	var r: Dictionary = {}
+	for _step in 16:
+		r = core.step_surprise(h, unit.unit_id, offers, answers, supplied)
+		var lines: Array = r.get("lines", [])
+		for i in range(printed, lines.size()):
+			var ln: Dictionary = lines[i]
+			main._log_rule_event(int(ln.get("category", BattleLog.Category.COMBAT)), str(ln.get("text", "")), true, str(ln.get("detail", "")))
+		printed = maxi(printed, lines.size())
+		await land_step(main, unit, r.get("landings", []), start_models, landed)
+		var st := str(r.get("step", ""))
+		if st == "need_choice":
+			var id := str(r["id"])
+			var options: Array = r.get("options", [])
+			var who: GameUnit = main.opr_army_manager.game_units.get(str(r.get("owner", "")), unit)
+			var opt: String = await main._owner_choice(who, id, options, choice_purpose(id), 0)
+			answers[id] = opt if answer_fits(id, options, opt) else ("auto" if id.begins_with("wound_alloc:") else "hero")
+			if id.begins_with("hero_morale:"):
+				who.unit_properties["hero_tests_morale"] = answers[id] != "unit"
+			continue
+		if st != "need_roll":
+			break
+		var kind := str(r["kind"])
+		var tgt := int(r["target"])
+		var roller: GameUnit = main.opr_army_manager.game_units.get(str(r.get("owner_key", "")), unit)
+		var what := "Surprise Attack hits: %d+" % tgt if kind == "surprise" else "%s (%d+) vs Surprise Attack" % [kind.capitalize(), tgt]
+		var faces: Array = await main._owner_roll(roller, int(r["faces"]), tgt, "attack" if kind == "surprise" else kind, what,
+			{"label": main._roller_label(roller), "what": what})
+		if faces.is_empty():
+			core.release(h); hold.call("empty_roll", "the roll came back empty"); return r
+		supplied.append(faces)
+	if str(r.get("step", "")) != "done":
+		core.release(h)
+		hold.call("refused", "the rules core refused: %s" % str(r.get("reason", r.get("step", "no answer")))); return r
+	await land_delta(main, r.get("delta", []), start_models, landed)
+	if int(r.get("handle", 0)) != 0:
+		core.release(int(r["handle"])); r.erase("handle")
+	core.release(h)
+	surprise_core_runs += 1
 	return r
 
 

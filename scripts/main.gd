@@ -1750,6 +1750,7 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 			_solo_spend_moved_speed_once(gu)   # MOVE_GAPS D4
 			if not core_beats:
 				CoreActivation.hold_beats(self, gu, "activation")
+				await CoreActivation.run_surprise(self, gu)   # DOOR-1b / OD-4: a room without an AI seat gets the burst too
 		return
 	# ONE reply per unit per round (round 7, finding 5): the radial activation marker is a TOGGLE, so
 	# un-marking and re-marking a unit (a mis-click fix, or re-marking after an attack) re-emitted
@@ -1768,9 +1769,9 @@ func _on_solo_human_activated(gu: GameUnit) -> void:
 	_solo_spend_moved_speed_once(gu)   # MOVE_GAPS D4
 	if not core_beats:
 		CoreActivation.hold_beats(self, gu, "activation")
-		# Surprise Attack burst: YOUR bearer's first activation fires it too (STANDALONE_SWEEP_D 2026-09-14). Same once-per-game
-		# latch (`surprise_attack_used`) and the same descending auto pick the AI path uses; one log line names the rule.
-		await _solo_apply_surprise_attack(gu)
+		# Surprise Attack burst: YOUR bearer's first activation fires it too, through the rules core (DOOR-1b): the core's
+		# once-per-game latch, its automatic pick, its dice.
+		await CoreActivation.run_surprise(self, gu)
 	# Ambush Re-Deployment: YOUR unit's activation ends here (the activation marker IS the declaration),
 	# so this is where the once-per-game "may" is offered — before the AI answers with its reply.
 	await _solo_try_ambush_redeploy(gu)
@@ -5101,7 +5102,7 @@ func _solo_ai_activation_start(unit: GameUnit, report: Dictionary) -> bool:
 	if core_takes and CoreActivation.surprise_due(self, unit):
 		report["core_surprise"] = true
 	elif not report.has("charge_door"):
-		await _solo_apply_surprise_attack(unit)
+		await CoreActivation.run_surprise(self, unit)
 	return core_takes
 
 
@@ -5172,7 +5173,7 @@ func _solo_surprise_from_route_start(unit: GameUnit) -> void:
 		if model != null and model.node != null and is_instance_valid(model.node):
 			at[model.node] = model.node.global_position
 	_solo_present_move_start(paths)
-	await _solo_apply_surprise_attack(unit)
+	await CoreActivation.run_surprise(self, unit)
 	for node in at:
 		if is_instance_valid(node):
 			(node as Node3D).global_position = at[node]
