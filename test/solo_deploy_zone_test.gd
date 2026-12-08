@@ -130,7 +130,7 @@ func test_the_cleanup_judges_the_whole_base_not_the_centre() -> void:
 	var units: Array = [_unit(2, 3, "W_a"), _unit(2, 3, "W_b")]
 	var sc := _controller(units)
 	var square := Rect2(Vector2(-12.0 * IN2M, -12.0 * IN2M), Vector2(24.0 * IN2M, 24.0 * IN2M))
-	sc.deploy_begin(square, [Vector2(0.0, 0.0)], Callable(), Callable(), 11, Callable(), {},
+	sc.deploy_begin(square, [Vector2(0.0, 0.0)], Callable(), Callable(), 11, {},
 		DeploymentCatalog.zone_shapes("centre_disc_12", 2))
 	sc.deploy_remaining()
 	var unit := units[0] as GameUnit
