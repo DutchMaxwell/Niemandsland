@@ -209,7 +209,7 @@ struct SettleQuery {
 }
 
 /// The deployment finish (`deploy_finish_fixed` + `settle_verdicts`). Player units and held units (an AI regiment,
-/// skirmish unit or a unit under a zone shape: not in the core repair yet) are fixed obstacles. Returns `{"units":
+/// or a unit under a zone shape: not in the core repair yet; a skirmish unit is repaired at its 6" chain) are fixed obstacles. Returns `{"units":
 /// [PackedVector2Array..] (query order), "held": [[i, reason]..], "verdicts": [PackedStringArray (empty = legal)..]}`.
 pub fn settle(query_json: &str, terrain: &Variant) -> Result<VarDictionary, String> {
     let q: SettleQuery = parse(query_json)?;
@@ -217,7 +217,6 @@ pub fn settle(query_json: &str, terrain: &Variant) -> Result<VarDictionary, Stri
     let held: Vec<Option<&str>> = q.units.iter().map(|u| match u {
         u if u.fixed => None,
         u if u.regiment => Some("regiment"),
-        u if u.skirmish => Some("skirmish chain"),
         u if u.shaped => Some("zone shape"),
         _ => None,
     }).collect();
@@ -233,7 +232,8 @@ pub fn settle(query_json: &str, terrain: &Variant) -> Result<VarDictionary, Stri
         }
         let models = u.pos.iter().map(|m| [m[0] as f32, m[1] as f32]).collect();
         let zone = Rect::new(u.zone[0], u.zone[1], u.zone[2], u.zone[3]);
-        units.push(deployment::SettleUnit { models, geoms, zone, flying: u.flying, footprint: spec.footprint });
+        let chain_in = if u.skirmish { 6.0 } else { 9.0 };
+        units.push(deployment::SettleUnit { models, geoms, zone, flying: u.flying, footprint: spec.footprint, chain_in });
     }
     let fixed: Vec<bool> = q.units.iter().zip(&held).map(|(u, h)| u.fixed || h.is_some()).collect();
     let tray: Vec<([f32; 2], f64)> = q.tray.iter().map(|m| ([m[0] as f32, m[1] as f32], m[2])).collect();
