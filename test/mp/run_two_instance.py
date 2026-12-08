@@ -329,6 +329,7 @@ class Run:
         self.guest_answers_during_cut = False  # #1882 part 2: the answer is given while the host is away
         self.feat_marks = False  # MP1: once-per-game Feat latches reach both tables and survive a guest rejoin
         self.one_core = False  # one-core P3 step 54: the activation digest check, its mismatch and the correction
+        self.dangerous_alloc = False  # dangerous terrain wound_alloc remote peer pick + peer-drop mid-prompt fallback
         self.game_system = False  # game-system switch step 5: the table's system is host-owned and reaches a late joiner
         self.roll_off = False  # one-core-deploy/roll-off: the guest presses, the host rolls through the core, both show it
         self.generated_board = ""  # GEN-12: "match" / "plant" - a host's generated board reaches a joining guest (or is refused)
@@ -404,7 +405,7 @@ class Run:
         self.xdg_dirs.append(xdg)
         env = os.environ.copy()
         env["XDG_DATA_HOME"] = str(xdg)
-        if self.one_core:
+        if self.one_core or self.dangerous_alloc:
             env["NML_ONE_CORE_ACTIVATION"] = "1"
         cmd = shlex.split(self.args.godot) + [
             "--headless",
@@ -429,7 +430,7 @@ class Run:
             cmd += ["--rules-online"]
         if self.feat_marks:
             cmd += ["--feat-marks"]
-        if self.one_core:
+        if self.one_core or self.dangerous_alloc:
             cmd += ["--one-core"]
         if self.leave:
             cmd += ["--leave"]
@@ -576,6 +577,9 @@ class Run:
             return
         if self.one_core:
             self._one_core_scenario()
+            return
+        if self.dangerous_alloc:
+            self._dangerous_alloc_scenario()
             return
         if self.game_system:
             self.game_system_scenario()
@@ -1433,6 +1437,60 @@ class Run:
         self._wound_alloc_phase()
         self._effect_trap_wound_alloc_phase()
         self._push_replace_phase()
+        self._dangerous_wound_alloc_phase(drop_guest=False)
+
+    def _dangerous_alloc_scenario(self) -> None:
+        self.command_both("setup")
+        self.wait_condition("fixture on both peers", lambda s: all(v.get("fixture_ready") for v in s.values()))
+        self.command_both("set_automatic")
+        self.wait_condition("agreed Automatic room", lambda s: all(v.get("rules") == 1 for v in s.values()))
+        self._dangerous_wound_alloc_phase(drop_guest=True)
+
+    def _dangerous_wound_alloc_phase(self, drop_guest: bool = False) -> None:
+        """Dangerous terrain wound_alloc: host runs CoreActivation.run_dangerous on guest's mixed-Tough unit.
+        Half 1: guest clicks Tough slot 1 -> both peers agree on [1, 2].
+        Half 2 (when drop_guest=True): guest holds prompt open and closes mid-prompt -> host falls back to auto [0, 3]."""
+        self.command_both("setup_dangerous_alloc")
+        unit, drop_unit = "mp2_dang_g", "mp2_dang_drop"
+        self.wait_condition(
+            "dangerous wound-allocation units on both peers",
+            lambda s: all(self._unit(s, r, unit) and self._unit(s, r, drop_unit) for r in ("host", "guest")))
+        self.command("guest", "arm_dangerous_prompt", {"unit": unit, "clicks": [1], "dice": 4})
+        self.command("host", "one_core_dangerous", {"unit": unit, "dice": 4})
+        wounds = lambda s, role, uid: self._unit(s, role, uid).get("wounds", [])
+        self.checkpoint("one-core-dangerous-wound-alloc", self.wait_condition(
+            "guest's Tough slot 1 took the dangerous wound on both peers",
+            lambda s: wounds(s, "host", unit) == [1, 2] and wounds(s, "guest", unit) == [1, 2]
+            and s["guest"]["one_core"]["dangerous"]["opened"] >= 1
+            and s["host"]["one_core"]["dangerous"]["done"] >= 1,
+            diagnostic=lambda s: "dang host=%r guest=%r meta=%r tail=%r" % (
+                wounds(s, "host", unit), wounds(s, "guest", unit),
+                {r: s[r]["one_core"]["dangerous"] for r in s}, s["host"].get("battle_log_tail", [])[-5:])))
+        if not drop_guest:
+            return
+        self.command("guest", "arm_dangerous_prompt", {"unit": drop_unit, "dice": 4, "hold_open": True})
+        self.command("host", "one_core_dangerous", {"unit": drop_unit, "dice": 4})
+        self.wait_condition(
+            "guest holds the dangerous wound prompt open",
+            lambda s: s["guest"]["one_core"]["dangerous"]["drop_opened"] == 1,
+            diagnostic=lambda s: "drop meta=%r" % {r: s[r]["one_core"]["dangerous"] for r in s})
+        self.seq["guest"] += 1
+        atomic_json(self.clients["guest"].command_path, {"seq": self.seq["guest"], "action": "close_window", "args": {}})
+        self.clients["guest"].proc.wait(timeout=20)
+        host = self.clients["host"]
+        self.wait_value(
+            "host falls back cleanly to automatic casualty order after guest drop mid-prompt",
+            lambda: (
+                host.state()
+                if self._unit({"host": host.state()}, "host", drop_unit).get("wounds") == [0, 3]
+                and host.state().get("one_core", {}).get("dangerous", {}).get("done", 0) >= 2
+                and any("no answer to the wound allocation" in line for line in host.state().get("battle_log_tail", []))
+                else None
+            ),
+            timeout=30,
+            clients=(host,),
+        )
+        print("[mp2] PASS one-core-dangerous-peer-drop-fallback")
 
     def _push_replace_phase(self) -> None:
         """Plan step 29e-2b (D-29 Q3 by the book, 3.6 p.15: the opponent places the pushed unit's other models within 1 in):
@@ -1663,6 +1721,11 @@ def parse_args() -> argparse.Namespace:
         help="Run only one-core P3 step 54: the activation digest check, a planted desync and its correction.",
     )
     parser.add_argument(
+        "--dangerous-alloc-only",
+        action="store_true",
+        help="Run only the dangerous terrain remote wound_alloc and peer-drop mid-prompt fallback scenario.",
+    )
+    parser.add_argument(
         "--include-one-core",
         action="store_true",
         help="Also run the one-core P3 step 54 scenario (NML_ONE_CORE_ACTIVATION=1 on both peers, agreed Automatic room).",
@@ -1726,7 +1789,7 @@ def main() -> int:
                  rejoin_race: bool = False, guest_owed_cut: bool = False,
                  guest_answers_during_cut: bool = False, feat_marks: bool = False,
                  one_core: bool = False, game_system: bool = False, generated_board: str = "",
-                 roll_off: bool = False) -> list[dict]:
+                 roll_off: bool = False, dangerous_alloc: bool = False) -> list[dict]:
         run_dir.mkdir(parents=True, exist_ok=False)
         run = Run(args, run_dir)
         run.rules_online = rules_online
@@ -1739,6 +1802,7 @@ def main() -> int:
         run.guest_answers_during_cut = guest_answers_during_cut
         run.feat_marks = feat_marks
         run.one_core = one_core
+        run.dangerous_alloc = dangerous_alloc
         run.game_system = game_system
         run.roll_off = roll_off
         run.generated_board = generated_board
@@ -1771,6 +1835,10 @@ def main() -> int:
         if args.one_core_only:
             run_once(root / "one-core-01", False, None, one_core=True)
             print("[mp2] RESULT PASS: one core")
+            return 0
+        if args.dangerous_alloc_only:
+            run_once(root / "dangerous-alloc-01", False, None, dangerous_alloc=True)
+            print("[mp2] RESULT PASS: dangerous alloc")
             return 0
         if args.game_system_only:
             run_once(root / "game-system-01", False, None, game_system=True)

@@ -228,14 +228,14 @@ func test_with_the_switch_off_the_landing_is_the_automatic_one(timeout := 120000
 	assert_array(_wounds(sc["target"])).override_failure_message("the automatic landing changed: %s" % str(_wounds(sc["target"]))).is_equal([3, 3])
 
 
-## ON: the probe names the volley's one group; the remote owner is asked - not the host - and its list is what lands.
+## ON: the probe names the volley's one group (and the shooter's own Dangerous test, unseen); the remote owner is asked - not the host - and its list is what lands.
 func test_the_remote_owner_is_asked_and_its_answer_lands_once(timeout := 120000) -> void:
 	_session({GUEST_PEER: 2})
 	var sc := _scenario(2)
 	var shooter: GameUnit = sc["shooter"]
 	var target: GameUnit = sc["target"]
 	assert_array(CoreActivation.pending_choices(_main, shooter, sc["t"])) \
-		.is_equal(["wound_alloc:%s:%s:0" % [shooter.unit_id, target.unit_id]])
+		.is_equal(["wound_alloc:dangerous:%s:0" % shooter.unit_id, "wound_alloc:%s:%s:0" % [shooter.unit_id, target.unit_id]])
 	var out := {}
 	_start(sc, out)
 	await _until(func() -> bool: return not _requests().is_empty() or out.has("r"))

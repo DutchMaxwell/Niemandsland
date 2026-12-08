@@ -7,9 +7,9 @@ beats scripts/main.gd:_solo_resolve_spot 17 1
 beats scripts/main.gd:solo_begin_spot 48 1
 beats TOTAL 213 7
 cast TOTAL 0 0
-dangerous_morale scripts/main.gd:_run_ai_dangerous 24 5
-dangerous_morale scripts/main.gd:_solo_shooting_morale 43 3
-dangerous_morale TOTAL 67 8
+dangerous_morale scripts/main.gd:_run_ai_dangerous 24 0
+dangerous_morale scripts/main.gd:_solo_shooting_morale 43 1
+dangerous_morale TOTAL 67 1
 hit_save_shared scripts/main.gd:_solo_apply_vs_marks 56 0
 hit_save_shared scripts/main.gd:_solo_hazardous_self_wounds 28 0
 hit_save_shared scripts/main.gd:_solo_hits 141 0
@@ -112,11 +112,8 @@ owner beats beats_human_activation 1 one-core-beats/human-door
 owner beats beats_spot 2 one-core-beats/spot-choice
 owner beats beats_strafing 2 one-core-beats/strafing
 owner beats TOTAL 7 -
-owner dangerous_morale dangerous_ai_activation 5 H-44
-owner dangerous_morale dangerous_player_auto 1 H-32
 owner dangerous_morale other_rule_hits 1 H-38
-owner dangerous_morale transport_spill 1 H-41
-owner dangerous_morale TOTAL 8 -
+owner dangerous_morale TOTAL 1 -
 owner hit_save_shared deathstrike 2 P4.D-49/H-35
 owner hit_save_shared melee_exception 1 H-39
 owner hit_save_shared other_rule_hits 2 H-38

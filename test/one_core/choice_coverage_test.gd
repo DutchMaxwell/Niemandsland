@@ -28,6 +28,8 @@ const SHAPES := {
 	"wound_alloc:*:*:surprise": {"scenario": "surprise_alloc", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:cast:*": {"scenario": "cast_alloc", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:effect:*:0": {"scenario": "effect_alloc", "seats": ["solo", "hotseat", "online"]},
+	"wound_alloc:dangerous:*:0": {"scenario": "dangerous_alloc", "seats": ["solo", "hotseat", "online"]},
+	"hero_morale:*": {"scenario": "hero_morale", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:breath": {"scenario": "breath_alloc", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:crossing": {"scenario": "crossing_alloc", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:storm:*": {"scenario": "storm_alloc", "seats": ["solo", "hotseat", "online"]},
@@ -245,6 +247,17 @@ func _probe(scenario: String) -> Dictionary:
 			var victim := _unit(1, "Victim", 6.0)
 			return {"ids": CoreActivation.pending_choices(_main, victim, [{"t": "begin"}, {"t": "effect"}]),
 				"want": "wound_alloc:effect:%s:0" % victim.unit_id}
+		"dangerous_alloc":
+			var walker := _unit(1, "Walker", 0.0, {"tough": 3})
+			return {"ids": CoreActivation.pending_choices(_main, walker, [{"t": "begin"}]),
+				"want": "wound_alloc:dangerous:%s:0" % walker.unit_id}
+		"hero_morale":
+			var squad := _unit(1, "Squad", 0.0, {"quality": 5})
+			var hero := _unit(1, "Hero", 1.0, {"models": 1, "quality": 3, "rules": ["Hero"]})
+			squad.unit_properties["attached_heroes"] = [hero]
+			hero.unit_properties["attached_to"] = squad
+			return {"ids": CoreActivation.pending_choices(_main, squad, [{"t": "begin"}]),
+				"want": "hero_morale:%s" % squad.unit_id}
 		"interference":
 			var seer := _unit(2, "Seer", 0.0, {"rules": ["Caster(2)"]})
 			var warden := _unit(1, "Warden", 12.0, {"rules": ["Caster(2)"]})
