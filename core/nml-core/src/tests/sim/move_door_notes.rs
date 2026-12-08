@@ -206,7 +206,7 @@ use crate::mv::FAST_PLANNER_GUARD as GUARD;
     /// of coherency from 120; below it the door judged every unit at 9" and let it land.
     #[test]
     fn the_move_door_refuses_an_aof_skirmish_landing_spread_past_6_in_from_epoch_120() {
-        use crate::acts::{EPOCH_117_DEFENDER_STEP, EPOCH_120_REST_BOOK_CHAIN};
+        use crate::acts::{EPOCH_119_RULE_SIGHT, EPOCH_120_REST_BOOK_CHAIN};
         let t = board(vec![]);
         let row = |dx: f64| (0..5).map(|i| v3(dx, i as f64 * 2.2)).collect::<Vec<_>>();
         let mut st = units_state(vec![row(-10.0)], vec![vec![IN2M; 5]], vec![vec![]]);
@@ -215,5 +215,5 @@ use crate::mv::FAST_PLANNER_GUARD as GUARD;
         land.end = row(-8.0);   // the formation the door is asked to land: a 0.2" linked chain, 6.8" edge to edge
         assert_eq!(move_illegal(&st, &t, &land, EPOCH_120_REST_BOOK_CHAIN).iter().map(|i| i.kind).collect::<Vec<_>>(),
             vec!["coherency"], "aofs from 120: 6 in");
-        assert_eq!(move_illegal(&st, &t, &land, EPOCH_117_DEFENDER_STEP), vec![], "below 120: judged at 9 in");
+        assert_eq!(move_illegal(&st, &t, &land, EPOCH_119_RULE_SIGHT), vec![], "below 120: judged at 9 in");
     }

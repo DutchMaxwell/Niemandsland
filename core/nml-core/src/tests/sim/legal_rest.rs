@@ -178,11 +178,11 @@ use crate::mv::legal::{beyond_allowance, rest_illegal, Illegal};
 
     #[test]
     fn an_aof_skirmish_unit_spread_7_in_is_out_of_coherency_from_epoch_120() {
-        use crate::acts::{EPOCH_117_DEFENDER_STEP, EPOCH_120_REST_BOOK_CHAIN};
+        use crate::acts::{EPOCH_119_RULE_SIGHT, EPOCH_120_REST_BOOK_CHAIN};
         let foe: &[[f64; 2]] = &[[30.0, 0.0]];
         let aofs = placed_in("aofs", &[(0, 1.0, &CHAIN_7), (1, 1.0, foe)]);
         assert_eq!(kinds(&rest_illegal(&aofs, &small_board(), &[0], EPOCH_120_REST_BOOK_CHAIN)), vec!["coherency"], "aofs: 6 in");
-        assert_eq!(rest_illegal(&aofs, &small_board(), &[0], EPOCH_117_DEFENDER_STEP), vec![], "below 120: judged at 9 in");
+        assert_eq!(rest_illegal(&aofs, &small_board(), &[0], EPOCH_119_RULE_SIGHT), vec![], "below 120: judged at 9 in");
         for sys in ["gf", "gff", "aof"] {
             let st = placed_in(sys, &[(0, 1.0, &CHAIN_7), (1, 1.0, foe)]);
             assert_eq!(rest_illegal(&st, &small_board(), &[0], EPOCH_120_REST_BOOK_CHAIN), vec![], "{sys}: 9 in holds a 6.8 in edge spread");
