@@ -894,3 +894,55 @@ def test_a_local_named_rng_that_holds_a_range_is_not_a_die(tmp_path):
     (root / "tools/table_census.json").write_text(json.dumps({"groups": {"grp": []}, "ai_layer": chain_repo_layer}))
     res = run(root, "--check")
     assert res.returncode == 1 and "holds a dice or random token (RandomNumberGenerator, rng)" in res.stdout
+
+
+# --- round 3: autoload singletons, capitalised receiver variables, property get/set bodies -------------------------
+def plant_repo(root, chooser, extra):
+    """`chooser`: the text of scripts/solo/pick.gd (its `pick` is the ai_layer id); `extra`: {rel: text}."""
+    for rel, text in {"scripts/solo/pick.gd": chooser, "scripts/main.gd": "extends Node\n", **extra}.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    for sub in ("tools", "test/one_core"):
+        (root / sub).mkdir(parents=True, exist_ok=True)
+    layer = {"scripts/solo/pick.gd:pick": "claims to be a choice"}
+    (root / "tools/table_census.json").write_text(json.dumps({"groups": {"grp": []}, "ai_layer": layer}))
+    return root
+
+
+ROLLS = "extends Node\n\nfunc draw_it() -> int:\n\treturn randi_range(1, 6)\n"
+QUIET = "extends Node\n\nfunc draw_it() -> int:\n\treturn 4\n"
+
+
+def test_check_is_red_when_an_autoload_singleton_without_class_name_rolls(tmp_path):
+    root = plant_repo(tmp_path, "extends RefCounted\n\nfunc pick() -> int:\n\treturn Global.draw_it()\n",
+                      {"scripts/globals.gd": ROLLS, "scripts/other.gd": QUIET,
+                       "project.godot": "[application]\nname=\"x\"\n\n[autoload]\n\nGlobal=\"*res://scripts/globals.gd\"\n\n[debug]\n"})
+    res = run(root, "--check")
+    assert res.returncode == 1 and ("scripts/solo/pick.gd:pick -> scripts/globals.gd:draw_it -> randi_range") in res.stdout
+    (root / "scripts/globals.gd").write_text(QUIET)       # the same call on a singleton that rolls nothing is green
+    assert run(root, "--write").returncode == 0
+
+
+def test_check_is_red_when_a_capitalised_receiver_variable_rolls(tmp_path):
+    chooser = "extends RefCounted\n\nfunc pick() -> int:\n\tvar Helper := HelperA.new()\n\treturn Helper.draw_it()\n"
+    root = plant_repo(tmp_path, chooser, {"scripts/helper_a.gd": "class_name HelperA\n" + ROLLS})
+    res = run(root, "--check")
+    assert res.returncode == 1 and ("scripts/solo/pick.gd:pick -> scripts/helper_a.gd:draw_it -> randi_range") in res.stdout
+    # an engine class stays unfollowed: a capitalised name that is no script, no autoload and not declared in the file
+    engine = "extends RefCounted\n\nfunc pick() -> int:\n\treturn FileAccess.draw_it()\n"
+    assert run(plant_repo(tmp_path, engine, {}), "--write").returncode == 0
+
+
+def test_check_is_red_when_a_property_getter_rolls(tmp_path):
+    chooser = ("extends RefCounted\n\nvar value: int:\n\tget:\n\t\treturn randi_range(1, 6)\n\n"
+               "func pick() -> int:\n\treturn value + 1\n")
+    res = run(plant_repo(tmp_path, chooser, {}), "--check")
+    assert res.returncode == 1 and "scripts/solo/pick.gd:pick -> scripts/solo/pick.gd:value -> randi_range" in res.stdout
+    # the getter of another script, read through a value
+    other = "extends RefCounted\n\nfunc pick(box) -> int:\n\treturn box.face_up + 1\n"
+    box = "extends RefCounted\n\nvar face_up: int:\n\tget: return _draw()\n\nfunc _draw() -> int:\n\treturn randi() % 6\n"
+    res = run(plant_repo(tmp_path, other, {"scripts/box.gd": box}), "--check")
+    assert res.returncode == 1 and ("scripts/solo/pick.gd:pick -> scripts/box.gd:face_up -> scripts/box.gd:_draw -> randi") in res.stdout
+    plain = "extends RefCounted\n\nvar value: int = 3\n\nfunc pick() -> int:\n\treturn value + 1\n"
+    (tmp_path / "scripts/box.gd").unlink()
+    assert run(plant_repo(tmp_path, plain, {}), "--write").returncode == 0

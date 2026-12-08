@@ -25,9 +25,8 @@ CHOOSES for the AI (a spell, a target, a spot), rolls no dice and decides no rul
 so the group rows and TABLE LINES LEFT hold counted lines only; the report lists it as `ai_layer <id> <lines> <reason>`
 under `AI LAYER LINES: N`, just above the counter. Hard failures (ai_layer()): an id that is also counted in a group
 (or overlaps a counted id of the same file), an empty reason, a dice or random token in its source or in any function of
-scripts/ it reaches by calls (DICE_TOKENS; CallGraph: by name, transitive, the message names the chain; NOT followed
-are a Callable that arrives as a value, a name built at run time, calls into the engine, and a method several scripts
-define when it is called on a value whose class the calling file never names), an id that is gone, and a caller in a counted rule function of RULE_FILES.
+scripts/ it reaches by calls or property get/set bodies (DICE_TOKENS; CallGraph: by name, transitive, the message names
+the chain; its limit is spelled out there), an id that is gone, and a caller in a counted rule function of RULE_FILES.
 
   python3 tools/table_census.py            print the report
   python3 tools/table_census.py --write    rewrite the committed report (lines and prod callers only)
@@ -76,6 +75,11 @@ ANY_FUNC = re.compile(r"^(\s*)(?:static\s+)?func\s+(\w+)")
 CALL = re.compile(r"(?:\b([A-Za-z_]\w*)\s*\.\s*)?\b([A-Za-z_]\w*)\s*\(")
 PRELOAD = re.compile(r"^\s*(?:const|var)\s+(\w+)\s*(?::\s*\w+\s*)?:?=\s*preload\(\s*[\"']res://([^\"']+)[\"']")
 INNER = re.compile(r"^\s*class\s+(\w+)")
+AUTOLOAD = re.compile(r"^(\w+)\s*=\s*\"\*?res://([^\"]+)\"")
+DECL = re.compile(r"\b(?:var|const|for)\s+(\w+)|\bfunc\b[^(]*\(([^)]*)")
+PROP = re.compile(r"^(\s*)(?:@\w+(?:\([^)]*\))?\s+)*(?:static\s+)?var\s+(\w+)\b(.*)$")
+INLINE_ACCESSOR = re.compile(r":\s*(?:get|set)\s*=")
+ATTR = re.compile(r"\.\s*([A-Za-z_]\w*)\b(?!\s*\()")
 WORD = re.compile(r"[A-Za-z_]\w*")
 # Rule code for the ai_layer caller guard: a counted function of these files resolves rules on the table, so a
 # function it calls is not a mere AI choice. (The AI's own decision code in scripts/solo/ may call its choosers.)
@@ -212,7 +216,7 @@ def ai_layer(root, manifest, sources):
     callers; a whole file: its class name or path inside such a function)."""
     spec = manifest.get("ai_layer", {})
     counted = {i: g for g, ids in manifest["groups"].items() for i in ids}
-    rows, bad, live, graph = [], [], [], CallGraph(sources) if spec else None
+    rows, bad, live, graph = [], [], [], CallGraph(sources, root) if spec else None
     for ident, reason in sorted(spec.items()):
         file, _, name = ident.partition(":")
         src = sources.get(file)
@@ -230,8 +234,9 @@ def ai_layer(root, manifest, sources):
         lines = src.span(name) if name else len(src.lines)
         if dice := dice_tokens(src.code[start:start + lines]):
             bad.append(f"ai_layer {ident} holds a dice or random token ({', '.join(dice)}): dice are rules, not an AI choice")
-        elif file in graph.by_file and (hit := graph.dice_chain(
-                [n for nodes in graph.by_file[file].values() for n in nodes if not name or (n[1] == name and n[2] == start)])):
+        elif hit := graph.dice_chain(
+                [n for nodes in graph.by_file.get(file, {}).values() for n in nodes if not name or (n[1] == name and n[2] == start)] +
+                [n for nodes in graph.props_of.get(file, {}).values() for n in nodes if not name]):
             chain = " -> ".join([ident] + [f"{rel}:{fn}" for rel, fn, _, _ in hit[0][1 if name else 0:]])
             bad.append(f"ai_layer {ident} reaches a dice or random token by calls: {chain} -> {', '.join(hit[1])} "
                        "(dice are rules, not an AI choice)")
@@ -262,30 +267,53 @@ def dice_tokens(lines):
 
 class CallGraph:
     """The functions of scripts/ and who calls whom, by name (no types are known): the input of the transitive dice
-    guard. A function = any `func`, also one of an inner class; its body runs to the next top-level declaration
-    (column 0) or to the next line indented no deeper (inner class). A call inside a body resolves to:
-    - `ClassName.f(` / `Alias.f(` (a class_name, a preloaded script, an inner class): that file's `f`; a capitalised
-      receiver that is none of these is an engine class and is not followed;
+    guard. A function = any `func`, also one of an inner class, and any property with a get/set body; its body runs to
+    the next top-level declaration (column 0) or to the next line indented no deeper (inner class, property). Inside
+    a body the guard follows:
+    - `Name.f(` where Name is a script class (class_name), an autoload singleton of project.godot, a preloaded script
+      or an inner class: that file's `f`. A capitalised Name that is none of these and is not declared in the calling
+      file (var, const, parameter, loop variable) is an engine class and is not followed;
     - a bare `f(` or `self.f(`: this file's `f`, else every `f` of scripts/ (an inherited one);
-    - `anything.f(`: the one `f` of scripts/ when a single file defines it; when several do, the `f` of this file and
-      of every class this file names (the receiver's type has to come from somewhere);
+    - `anything.f(`, also on a capitalised variable: the one `f` of scripts/ when a single file defines it; when
+      several do, the `f` of this file and of every class this file names (the receiver's type has to come from
+      somewhere);
+    - a property with a get/set body: a bare mention of one of this file's, and `anything.name` (read or written)
+      resolved like `anything.f(`;
     - a bare mention of a function of this file without `(` (a Callable, a signal connection): that function;
     - a quoted "f" on a call/Callable line: every `f` of scripts/.
     Wide on purpose: a false red is a manifest question, a false green hides a die. NOT followed (the guard's limit):
-    a Callable that arrives as a value (a parameter, a stored lambda), a name built at run time, calls into the engine,
-    and a method several scripts define when it is called on a value whose class the calling file never names."""
+    a Callable that arrives as a value (a parameter, a stored lambda); a signal emission into its handlers; a
+    function name built at run time; calls into the engine; and a method or property that several scripts define when
+    it is used on a value whose class the calling file never names (a typed parameter, a member or `super.` whose
+    run-time subclass is named nowhere in the file)."""
 
-    def __init__(self, sources):
+    def __init__(self, sources, root=None):
         self.src = {rel: s for rel, s in sources.items() if rel.startswith("scripts/")}
         self.by_name, self.by_file, self.klass, self.alias, self._callees, self._named = {}, {}, {}, {}, {}, {}
+        self.props, self.props_of, self.declared = {}, {}, {}
+        project, section = (root / "project.godot" if root else None), ""
+        for ln in project.read_text(encoding="utf-8", errors="replace").splitlines() if project and project.is_file() else ():
+            section = ln.strip() if ln.startswith("[") else section
+            if section == "[autoload]" and (m := AUTOLOAD.match(ln)) and m.group(2) in self.src:
+                self.klass[m.group(1)] = m.group(2)   # an autoload singleton is a script, with or without class_name
         for rel, s in self.src.items():
-            for ln in s.lines:
+            self.declared[rel] = {d.group(1) for ln in s.code for d in DECL.finditer(ln) if d.group(1)} | \
+                {w.group(0) for ln in s.code for d in DECL.finditer(ln) if d.group(2)
+                 for part in d.group(2).split(",") if (w := WORD.search(part))}
+            for i, ln in enumerate(s.lines):
                 if m := CLASS.match(ln):
                     self.klass[m.group(1)] = rel
                 elif m := PRELOAD.match(ln):
                     self.alias[(rel, m.group(1))] = m.group(2)
                 elif m := INNER.match(ln):
                     self.alias[(rel, m.group(1))] = rel
+                inline = (m := PROP.match(s.code[i])) and INLINE_ACCESSOR.search(m.group(3))
+                if m and (inline or (m.group(3).rstrip().endswith(":") and "func" not in m.group(3))):
+                    end = i + 1 if inline else next((k for k in range(i + 1, len(s.lines)) if s.code[k].strip() and
+                                                         len(s.code[k]) - len(s.code[k].lstrip()) <= len(m.group(1))), len(s.lines))
+                    node = (rel, m.group(2), i, end)   # a property with a get/set body: a function of its own
+                    self.props.setdefault(m.group(2), []).append(node)
+                    self.props_of.setdefault(rel, {}).setdefault(m.group(2), []).append(node)
             for i, ln in enumerate(s.lines):
                 if not (m := ANY_FUNC.match(ln)):
                     continue
@@ -312,8 +340,14 @@ class CallGraph:
 
     def callees(self, node):
         if node not in self._callees:
-            mine, out = self.by_file[node[0]], []
-            for code in self.code(node)[1:]:
+            mine, out = self.by_file.get(node[0], {}), []
+            mine_props, named = self.props_of.get(node[0], {}), self.names(node[0])
+            is_prop = node in self.props.get(node[1], ())
+            for code in self.code(node)[0 if is_prop else 1:]:
+                for name in ATTR.findall(code) if self.props else ():
+                    hits = self.props.get(name, [])   # a property read or written on any receiver: its get/set body
+                    out += hits if len({n[0] for n in hits}) == 1 else [n for n in hits if n[0] in named]
+                out += [n for w in WORD.findall(code) if w in mine_props for n in mine_props[w]]
                 for m in CALL.finditer(code):
                     qual, name = m.group(1) or "", m.group(2)
                     if name not in self.by_name:
@@ -322,14 +356,14 @@ class CallGraph:
                     home = self.alias.get((node[0], qual)) or self.klass.get(qual)
                     if home and name in self.by_file.get(home, {}):
                         out += self.by_file[home][name]
-                    elif qual[:1].isupper() and not home:
+                    elif qual[:1].isupper() and not home and qual not in self.declared[node[0]]:
                         continue                      # an engine class (FileAccess.open, Vector2.from_angle)
                     elif not dotted and qual in ("", "self"):
                         out += mine.get(name) or self.by_name[name]
                     elif len({n[0] for n in self.by_name[name]}) == 1:
                         out += self.by_name[name]
                     else:
-                        out += [n for n in self.by_name[name] if n[0] in self.names(node[0])]
+                        out += [n for n in self.by_name[name] if n[0] in named]
                 out += [n for w in WORD.findall(code) if w in mine for n in mine[w]]
                 if CALLISH.search(code):
                     out += [n for q in re.findall(r"[\"'](\w+)[\"']", code) for n in self.by_name.get(q, [])]
