@@ -25,21 +25,13 @@ human_shoot TOTAL 0 0
 melee_charge scripts/main.gd:_solo_retreating_strike 35 1
 melee_charge TOTAL 35 1
 move_executor TOTAL 0 0
-move_files scripts/solo/ai_round_planner.gd 192 1
 move_files scripts/solo/ai_shooting.gd 234 5
-move_files TOTAL 426 6
+move_files TOTAL 234 5
 move_research TOTAL 0 0
 move_tree scripts/solo/solo_controller.gd:_act 772 3
-move_tree scripts/solo/solo_controller.gd:_difficulty_target_pick 50 1
-move_tree scripts/solo/solo_controller.gd:_plan_for_round 61 4
-move_tree scripts/solo/solo_controller.gd:_solve_position 122 2
-move_tree scripts/solo/solo_controller.gd:prime_round_plan 8 2
-move_tree TOTAL 1013 12
-planner scripts/solo/ai_planner.gd 250 4
-planner scripts/solo/ai_position.gd 400 1
+move_tree TOTAL 772 3
 planner scripts/solo/ai_spell.gd 633 3
-planner scripts/solo/battle_sim.gd 732 18
-planner TOTAL 2015 26
+planner TOTAL 633 3
 planner_shared scripts/solo/ai_combat_math.gd 574 6
 planner_shared scripts/solo/ai_ev.gd 1333 9
 planner_shared TOTAL 1907 15
@@ -63,7 +55,15 @@ owner hit_save_shared other_rule_hits 2 H-38
 owner hit_save_shared self_destruct 2 P4.D-49/H-35
 owner hit_save_shared table_internal 3 H-46
 owner hit_save_shared TOTAL 10 -
-owner move_tree move_tree_decision 12 one-core-move/4.6
-owner move_tree TOTAL 12 -
-AI LAYER LINES: 0
-TABLE LINES LEFT: 6426
+owner move_tree move_tree_decision 3 one-core-move/4.6
+owner move_tree TOTAL 3 -
+AI LAYER LINES: 1815
+ai_layer scripts/solo/ai_planner.gd 250 Search knobs and the intent sentence for the log; read by the controller, main.gd, the hand-off adapter and the activation recorder.
+ai_layer scripts/solo/ai_position.gd 400 Scores candidate spots for the AI's position choice (advance spot, Hit & Run, Teleport); no dice; called by SoloController._solve_position only.
+ai_layer scripts/solo/ai_round_planner.gd 192 Assigns AI units to markers, a choice among legal moves; called by SoloController._plan_for_round only.
+ai_layer scripts/solo/battle_sim.gd 732 Core hand-off adapter: copies the table into the state the rules core and its search read, and decides nothing; called by the core doors, the controller, main.gd and the activation recorder.
+ai_layer scripts/solo/solo_controller.gd:_difficulty_target_pick 50 The AI picks one of tied targets; called by nearest_human_unit only.
+ai_layer scripts/solo/solo_controller.gd:_plan_for_round 61 Assigns AI units to markers, a choice among legal moves; called by _act, _commander_ranged_hold, _nearest_uncontrolled_objective and prime_round_plan.
+ai_layer scripts/solo/solo_controller.gd:_solve_position 122 The AI picks a spot among legal ones and the move door referees the move; called by _act and hit_and_run_move.
+ai_layer scripts/solo/solo_controller.gd:prime_round_plan 8 Starts the round's marker assignment for the AI; called by main.gd's AI turn pump (_run_solo_ai_turn, _solo_pump).
+TABLE LINES LEFT: 4611

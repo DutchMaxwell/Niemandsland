@@ -23,14 +23,23 @@
     "beats": ["scripts/main.gd:_solo_apply_strafing", "scripts/main.gd:_solo_apply_surprise_attack", "scripts/main.gd:_solo_human_strafing", "scripts/main.gd:_solo_resolve_spot", "scripts/main.gd:solo_begin_spot"],
     "cast": [],
     "human_cast": [],
-    "planner": ["scripts/solo/battle_sim.gd", "scripts/solo/ai_planner.gd", "scripts/solo/ai_position.gd", "scripts/solo/ai_spell.gd"],
+    "planner": ["scripts/solo/ai_spell.gd"],
     "planner_shared": ["scripts/solo/ai_ev.gd", "scripts/solo/ai_combat_math.gd"],
     "move_executor": [],
-    "move_tree": ["scripts/solo/solo_controller.gd:_act", "scripts/solo/solo_controller.gd:_difficulty_target_pick", "scripts/solo/solo_controller.gd:_plan_for_round", "scripts/solo/solo_controller.gd:_solve_position", "scripts/solo/solo_controller.gd:prime_round_plan"],
+    "move_tree": ["scripts/solo/solo_controller.gd:_act"],
     "move_research": [],
-    "move_files": ["scripts/solo/ai_round_planner.gd", "scripts/solo/ai_shooting.gd"]
+    "move_files": ["scripts/solo/ai_shooting.gd"]
   },
-  "ai_layer": {},
+  "ai_layer": {
+    "scripts/solo/battle_sim.gd": "Core hand-off adapter: copies the table into the state the rules core and its search read, and decides nothing; called by the core doors, the controller, main.gd and the activation recorder.",
+    "scripts/solo/ai_planner.gd": "Search knobs and the intent sentence for the log; read by the controller, main.gd, the hand-off adapter and the activation recorder.",
+    "scripts/solo/ai_position.gd": "Scores candidate spots for the AI's position choice (advance spot, Hit & Run, Teleport); no dice; called by SoloController._solve_position only.",
+    "scripts/solo/ai_round_planner.gd": "Assigns AI units to markers, a choice among legal moves; called by SoloController._plan_for_round only.",
+    "scripts/solo/solo_controller.gd:_plan_for_round": "Assigns AI units to markers, a choice among legal moves; called by _act, _commander_ranged_hold, _nearest_uncontrolled_objective and prime_round_plan.",
+    "scripts/solo/solo_controller.gd:prime_round_plan": "Starts the round's marker assignment for the AI; called by main.gd's AI turn pump (_run_solo_ai_turn, _solo_pump).",
+    "scripts/solo/solo_controller.gd:_solve_position": "The AI picks a spot among legal ones and the move door referees the move; called by _act and hit_and_run_move.",
+    "scripts/solo/solo_controller.gd:_difficulty_target_pick": "The AI picks one of tied targets; called by nearest_human_unit only."
+  },
   "allowed_callers": {
     "scripts/main.gd:_solo_apply_strafing": ["scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:_solo_pay_dangerous", "@beats"],
     "scripts/main.gd:_solo_apply_surprise_attack": ["scripts/main.gd:_on_solo_human_activated", "scripts/main.gd:_solo_ai_activation_start", "scripts/main.gd:_solo_surprise_from_route_start"],
