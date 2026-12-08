@@ -1473,6 +1473,7 @@ fn deploy_side_pipeline_replays_every_fixture_side() {
                         place_in_m: None,
                         points: 0,
                         re_deploy: false,
+                        skirmish: false,
                         re_deploy_max_units: None,
                         transport_capacity: 0,
                         facing_rad: if g.is_null() { 0.0 } else { g["facing_rad"].as_f64().unwrap() },
