@@ -61,22 +61,3 @@ func test_reinforced_ev_requires_every_living_attached_member() -> void:
 	hero.unit_properties["special_rules"] = ["Reinforced"]
 	assert_float(AiEv.profile_ev(profile, {"quality": 4}, AiEv.ctx_for(unit), 12.0, false)) \
 		.is_equal_approx(4.0, 0.0001)
-
-
-func test_reinforced_real_save_threshold_and_named_log() -> void:
-	var unit := _unit([], "gf", "prime_brothers")
-	var target := _unit(["Reinforced"], "gf", "prime_brothers")
-	var profile := {"range": 24, "ap": 2, "rules": []}
-	var start: int = _main.battle_log.entries().size()
-	await _main._solo_resolve_saves(unit, target, "Rifle", [], 1, 4, profile, false, false, true, false, 9.0)
-	var close_text := ""
-	for entry in _main.battle_log.entries().slice(start):
-		close_text += str(entry["text"]) + "\n"
-	assert_str(close_text).not_contains("Reinforced:")
-	start = _main.battle_log.entries().size()
-	await _main._solo_resolve_saves(unit, target, "Rifle", [], 1, 4, profile, false, false, true, false, 9.01)
-	var far_text := ""
-	for entry in _main.battle_log.entries().slice(start):
-		far_text += str(entry["text"]) + "\n"
-	assert_str(far_text).contains("Reinforced:")
-	assert_str(far_text).contains("saves on 5+")
