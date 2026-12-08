@@ -9531,15 +9531,7 @@ func deploy_spot(unit: GameUnit, section: int, is_scout: bool) -> Dictionary:
 			"data": {}})
 		return {}
 	var zone: Rect2 = _deploy_alt["zone"]
-	var rows: Array = []
-	for m in _deploy_models(unit):
-		var mi := m as ModelInstance
-		var props: Dictionary = (mi.unit as GameUnit).unit_properties if mi.unit is GameUnit else {}
-		var oval := bool(props.get("base_is_oval", false))
-		var round_mm := int(props.get("base_size_round", SeparationChecker.DEFAULT_BASE_MM))
-		rows.append([oval, int(props.get("base_width_mm", SeparationChecker.DEFAULT_BASE_MM)) if oval else round_mm,
-			int(props.get("base_depth_mm", SeparationChecker.DEFAULT_BASE_MM)) if oval else round_mm,
-			int(mi.properties.get("tough", 1)) if mi.properties else 1])
+	var rows: Array = _deploy_base_rows(_deploy_models(unit))
 	var first: Node3D = (_deploy_models(unit)[0] as ModelInstance).node if not rows.is_empty() else null
 	var discs := func(list: Array) -> Array:
 		var out: Array = []
@@ -9601,19 +9593,108 @@ func _land_core_models(unit: GameUnit, spot: Vector2, models: PackedVector2Array
 	face_nearest_enemy(unit)
 
 
-## The finishing pass after the LAST placement: clear residual overlaps the relaxed "must deploy"
-## fallbacks leave behind (self-play R0: two crowded units stacked), then the repair ↔ resolve loop
-## (verification runs 4/5) so no unit STARTS the game overlapping or out of coherency.
+var deploy_settle_held := 0   # units the finish left to the table this game (regiment / attached hero / skirmish chain)
+
+
+## The finishing pass after the LAST placement, decided by the rules core (`NmlCore.deploy_settle`): the overlap
+## resolve and the coherency repair over every on-table unit. A player's units are fixed obstacles (never moved); a
+## unit the core does not model yet comes back as held and keeps the table path for itself only. Host only online.
 func deploy_finish() -> void:
-	var blocked_normal: Callable = _deploy_alt.get("blocked_normal", _deploy_blocked_normal)
-	var blocked_flying: Callable = _deploy_alt.get("blocked_flying", _deploy_blocked_flying)
-	_resolve_deploy_overlaps()
-	for _repair_round in range(2):
-		if _repair_deploy_coherency(blocked_normal, blocked_flying):
-			_resolve_deploy_overlaps()
-		else:
-			break
+	if army_manager == null or (is_inside_tree() and multiplayer.has_multiplayer_peer() and not multiplayer.is_server()):
+		return
+	var half := _table_half_extents()
+	var ai_slots: Array = difficulty_by_slot.keys() if not difficulty_by_slot.is_empty() else [ai_slot]
+	var units: Array = []
+	var rows: Array = []
+	var tray: Array = []   # bases still on a side tray (reserves, undeployed): obstacles only
+	for u in army_manager.get_all_game_units():
+		var unit := u as GameUnit
+		var ms: Array = _moving_models(unit) if unit != null and unit.get_alive_count() > 0 else []
+		if ms.is_empty() or (unit.has_method("is_attached") and unit.is_attached()):
+			continue   # an attached hero's models ride in its host's rows
+		var c := unit_centre(unit)
+		if unit_in_reserve(unit) or absf(c.x) > half.x or absf(c.z) > half.y:
+			for m in ms:
+				var tp: Vector3 = (m as ModelInstance).node.global_position
+				tray.append([tp.x, tp.z, model_base_radius_m(m as ModelInstance)])
+			continue
+		var pos: Array = []
+		for m in ms:
+			pos.append([(m as ModelInstance).node.global_position.x, (m as ModelInstance).node.global_position.z])
+		var zone: Rect2 = _deploy_zone_of.get(unit, Rect2(-half, half * 2.0))
+		var pid := int(unit.unit_properties.get("player_id", 0))
+		rows.append({"models": _deploy_base_rows(ms), "pos": pos, "zone": [zone.position.x, zone.position.y,
+			zone.size.x, zone.size.y], "side": pid, "fixed": not ai_slots.has(pid), "regiment": _is_regiment(unit),
+			"flying": unit.has_special_rule("Strider") or unit.has_special_rule("Flying"),
+			"skirmish": CoherencyChecker.book_chain_in(unit) <= 6.0, "facing_rad": (ms[0] as ModelInstance).node.rotation.y,
+			"shaped": _deploy_zone_of.has(unit) and not _deploy_zone_shapes.is_empty()})
+		units.append(unit)
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var q := {"units": rows, "tray": tray, "table_ft": [half.x * 2.0 / 0.3048, half.y * 2.0 / 0.3048]}
+	var res: Dictionary = core.call("deploy_settle", JSON.stringify(q, "", false, true), AiActRecorder._terrain_line(terrain_type_at))
+	if res.is_empty():
+		push_error("NmlCore.deploy_settle refused the finish: %s" % str(core.call("last_error")))
+		return
+	var held: Array = []
+	for h in res["held"]:
+		held.append(units[int(h[0])])
+		deploy_settle_held += 1
+		print("[CORE] deploy_settle holds %s: %s stays on the table path" % [(units[int(h[0])] as GameUnit).get_name(), str(h[1])])
+	var moved := 0
+	for i in range(units.size()):
+		var unit := units[i] as GameUnit
+		if held.has(unit) or bool(rows[i]["fixed"]):
+			continue
+		var ms := _moving_models(unit)
+		var pts: PackedVector2Array = res["units"][i]
+		var any := false
+		for k in range(ms.size()):
+			var node: Node3D = (ms[k] as ModelInstance).node
+			if Vector2(node.global_position.x, node.global_position.z).distance_to(pts[k]) > 0.0001:
+				node.global_position = Vector3(pts[k].x, node.global_position.y, pts[k].y)
+				any = true
+		if any:
+			moved += 1
+			_broadcast_positions(unit)
+			record_decision({"kind": "deploy", "unit": unit.get_name(), "rule": "Deployment finish (rules core)",
+				"candidates": [], "chosen": "settled", "why": "overlap or coherency after the last placement",
+				"data": {"slot": int(rows[i]["side"])}})
+	if not held.is_empty():
+		var blocked_normal: Callable = _deploy_alt.get("blocked_normal", _deploy_blocked_normal)
+		var blocked_flying: Callable = _deploy_alt.get("blocked_flying", _deploy_blocked_flying)
+		_resolve_deploy_overlaps(held)
+		for _repair_round in range(2):
+			if _repair_deploy_coherency(blocked_normal, blocked_flying, held):
+				_resolve_deploy_overlaps(held)
+			else:
+				break
+		for i in range(units.size()):   # judge the end state the table left: every unit fixed, nothing moves
+			rows[i]["fixed"] = true
+			rows[i]["pos"] = _moving_models(units[i]).map(func(m: ModelInstance) -> Array:
+				return [m.node.global_position.x, m.node.global_position.z])
+		res = core.call("deploy_settle", JSON.stringify(q, "", false, true), AiActRecorder._terrain_line(terrain_type_at))
+	var illegal: Array = []
+	for i in range(units.size()):
+		var why: PackedStringArray = res["verdicts"][i] if not res.is_empty() else PackedStringArray(["not judged"])
+		if not why.is_empty():
+			illegal.append("%s: %s" % [(units[i] as GameUnit).get_name(), ", ".join(why)])
+	print("[CORE] deploy_settle: %d units, %d moved, %d left illegal (%s), deploy_settle_held=%d" % [units.size(), moved,
+		illegal.size(), "; ".join(illegal), deploy_settle_held])
 	face_army_at_enemy()   # the cleanup nudged models; the human may have placed more since
+
+
+## One `[is_oval, w_mm, d_mm, tough]` row per model, the base the core's deployment doors measure.
+func _deploy_base_rows(models: Array) -> Array:
+	var rows: Array = []
+	for m in models:
+		var mi := m as ModelInstance
+		var props: Dictionary = (mi.unit as GameUnit).unit_properties if mi.unit is GameUnit else {}
+		var oval := bool(props.get("base_is_oval", false))
+		var round_mm := int(props.get("base_size_round", SeparationChecker.DEFAULT_BASE_MM))
+		rows.append([oval, int(props.get("base_width_mm", SeparationChecker.DEFAULT_BASE_MM)) if oval else round_mm,
+			int(props.get("base_depth_mm", SeparationChecker.DEFAULT_BASE_MM)) if oval else round_mm,
+			int(mi.properties.get("tough", 1)) if mi.properties else 1])
+	return rows
 
 
 ## Drain BOTH queues (the one-click full deploy, the headless/batch path, and the out-of-units
@@ -9658,7 +9739,7 @@ func deploy_remaining_scouts() -> int:
 static var repair_in_zone := true
 
 
-func _repair_deploy_coherency(blocked_normal: Callable, blocked_flying: Callable) -> bool:
+func _repair_deploy_coherency(blocked_normal: Callable, blocked_flying: Callable, only: Array = []) -> bool:
 	# EVERY AI-controlled slot, not just the side deploying right now (verification run 4): the SECOND
 	# deploy's overlap cleanup can nudge a FIRST side's model back out of chain — the repair after the
 	# later deploy re-heals both. Human slots are never touched (the player places his own models).
@@ -9675,7 +9756,7 @@ func _repair_deploy_coherency(blocked_normal: Callable, blocked_flying: Callable
 		var unit := u as GameUnit
 		if unit == null or unit.get_alive_count() == 0 or unit_in_reserve(unit) or _is_regiment(unit):
 			continue
-		if unit.has_method("is_attached") and unit.is_attached():
+		if (unit.has_method("is_attached") and unit.is_attached()) or not (only.is_empty() or only.has(unit)):
 			continue
 		var blocked := blocked_flying if (unit.has_special_rule("Strider") or unit.has_special_rule("Flying")) else blocked_normal
 		var base_r := _deploy_base_radius(_deploy_models(unit))
@@ -10068,7 +10149,7 @@ func _deploy_zone_reshift(unit: GameUnit, models: Array, cfg: Array) -> Vector2:
 	return shift
 
 
-func _resolve_deploy_overlaps() -> void:
+func _resolve_deploy_overlaps(only: Array = []) -> void:
 	if army_manager == null:
 		return
 	for _sweep in range(OVERLAP_GATE_PASSES):
@@ -10076,7 +10157,7 @@ func _resolve_deploy_overlaps() -> void:
 			var unit := u as GameUnit
 			if unit == null or unit.get_alive_count() <= 0 or unit_in_reserve(unit):
 				continue
-			if _is_regiment(unit) or (unit.has_method("is_attached") and unit.is_attached()):
+			if _is_regiment(unit) or (unit.has_method("is_attached") and unit.is_attached()) or not (only.is_empty() or only.has(unit)):
 				continue
 			var models := _moving_models(unit)
 			if models.is_empty():
