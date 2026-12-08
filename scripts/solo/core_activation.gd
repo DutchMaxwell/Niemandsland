@@ -861,7 +861,8 @@ static func answer_fits(id: String, options: Array, option: String) -> bool:
 ## table's own kind, leg and purpose (`CAST_KINDS`), the cast presentation follows the core's lines and dice, a hit buff /
 ## debuff lands on the table as the cast resolves, and the cast leg's `pre` block is written when the casts are over. Empty = no casts.
 static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
-		on_throw: Callable = Callable(), keep_handle := false, beat: Callable = Callable(), cx := {}) -> Dictionary:
+		on_throw: Callable = Callable(), keep_handle := false, beat: Callable = Callable(), cx := {},
+		on_line: Callable = Callable()) -> Dictionary:
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready()
 	var enforce: bool = main.object_manager._strict_movement_enforced()
 	var printed := 0
@@ -898,6 +899,8 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			var line: Dictionary = lines[i]
 			if not cx.is_empty():
 				await _cast_line(main, unit, cx, line)
+			if on_line.is_valid():
+				await on_line.call(line)   # the melee show cuts its phase card before the line that opens the next one
 			# P4.D-48: a melee line carries "{cite}" where the table cites its rules book (the core holds no book version).
 			main._log_rule_event(int(line["category"]), str(line["text"]).replace("{cite}",
 				OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))), ai, str(line["detail"]))
@@ -1813,7 +1816,10 @@ static func run_ai_charge(main, unit: GameUnit, report: Dictionary) -> bool:
 	main._solo_stage_begin("%s charges %s" % [unit.get_name(), target.get_name()])
 	_charge_landing = true
 	_beat_actor = unit if report.has("charge_door") else null   # the charge call resolves the charger's beats: the core writes them first
-	var r: Dictionary = await drive(main, main._solo_core_ai_h, unit, t, true)
+	var show := {"cur": "Charge", "att": unit, "def": tu}
+	var r: Dictionary = await drive(main, main._solo_core_ai_h, unit, t, true, Callable(), false,
+		func(ev: String, a: Dictionary, faces: Array) -> void: await _melee_beat(main, t, show, ev, a, faces), {},
+		func(line: Dictionary) -> void: await _melee_line(main, show, line))
 	_beat_actor = null
 	_charge_landing = false
 	if str(r["step"]) == "done":
@@ -2321,6 +2327,58 @@ static func _record_shots(main, unit: GameUnit, target: GameUnit, shots: Array, 
 ## The AP it returns is not used: the core's volley carries it.
 static func _spend_tag(main, target: GameUnit) -> void:
 	main._solo_spend_piercing_tag(target)
+
+
+## The melee show on the core's steps (presentation only: stage cards and hit cues, no die, no state, no log line). `show` holds the
+## open card's title (`cur`), the charger (`att`), the charged unit (`def`) and the unit of the last hit roll (`striker`). A card
+## is titled when it closes, so a line can still rename the open one (the Impact dice are thrown before the line that names them).
+static func _melee_card(main, show: Dictionary, next: String) -> void:
+	if str(show["cur"]) != next:
+		await main._solo_stage_phase(str(show["cur"]))
+		show["cur"] = next
+
+
+## Before each hit roll the striker's card opens (the charger's side: "<charger> strikes"; the other: "Counter" after the
+## core's strike-first line, else "<target> strikes back"); after each save roll the hits burst at the struck models; the
+## morale roll opens "Morale"; the end closes the open card.
+static func _melee_beat(main, transcript: Array, show: Dictionary, ev: String, a: Dictionary, faces: Array) -> void:
+	var kind := str(a.get("kind", ""))
+	if ev == "done":
+		await main._solo_stage_phase(str(show["cur"]))
+	elif ev != "throw" and ev != "thrown":
+		return
+	var roller := _roller_of(main, show["att"], transcript, str(a.get("owner", "")), str(a.get("owner_key", "")))
+	var side := func(u: GameUnit) -> int: return int(u.unit_properties.get("player_id", 0))
+	var own: bool = roller != null and side.call(roller) == side.call(show["att"])
+	if ev == "throw" and kind == "attack":
+		show["striker"] = roller
+		var counter: bool = not own and bool(show.get("counter", false))
+		show.erase("counter")
+		await _melee_card(main, show, "%s strikes" % (show["att"] as GameUnit).get_name() if own else "Counter" if counter \
+			else "%s strikes back" % (show["def"] as GameUnit).get_name())
+	elif ev == "throw" and kind == "morale":
+		await _melee_card(main, show, "Morale")
+	elif ev == "thrown" and kind == "defense" and show.get("striker") != null and roller != null \
+			and side.call(show["striker"]) != side.call(roller):
+		main._vfx_hit_strip(roller, faces.size(), AiCombatMath.count_blocks(faces, int(a["target"]), 0), show["striker"])
+
+
+## The cards a core line opens or renames, before the line is logged: Impact, the strike-back nobody rolls, the result, Morale
+## without a roll, Consolidation.
+static func _melee_line(main, show: Dictionary, line: Dictionary) -> void:
+	var text := str(line["text"])
+	if text.contains("Impact(") and text.contains(" rolls "):
+		show["cur"] = "Impact"
+	elif text.begins_with("Counter: "):
+		show["counter"] = true
+	elif text.contains("no melee weapons"):
+		await _melee_card(main, show, "%s strikes back" % (show["def"] as GameUnit).get_name())
+	elif text.begins_with("Melee result:"):
+		await _melee_card(main, show, "Melee result")
+	elif text.begins_with("Consolidation:") or text.contains(" consolidates "):
+		await _melee_card(main, show, "Consolidation")
+	elif str(show["cur"]) == "Melee result" and text.contains("morale"):
+		await _melee_card(main, show, "Morale")
 
 
 ## Step 42b: the table's show around an AI volley (_solo_resolve_ai_volley's calls in its order) on the core's steps:
@@ -3668,7 +3726,10 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 	if auto: t.append({"t": "choice", "id": "post_melee:%s" % attacker.unit_id, "option": "auto"})
 	main._solo_stage_begin("%s charges %s" % [attacker.get_name(), target.get_name()])
 	_skip_post_melee = attacker.unit_id if auto else ""
-	var r: Dictionary = await drive(main, h, attacker, t, false, func(_k: String, _i: int) -> void: note_commit(main, attacker, "charge"))
+	var show := {"cur": "Charge", "att": attacker, "def": tu}
+	var r: Dictionary = await drive(main, h, attacker, t, false, func(_k: String, _i: int) -> void: note_commit(main, attacker, "charge"), false,
+		func(ev: String, a: Dictionary, faces: Array) -> void: await _melee_beat(main, t, show, ev, a, faces), {},
+		func(line: Dictionary) -> void: await _melee_line(main, show, line))
 	_skip_post_melee = ""
 	main._solo_stage_end()
 	if temp_h != 0: core.release(temp_h)
