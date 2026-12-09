@@ -1473,6 +1473,7 @@ fn deploy_side_pipeline_replays_every_fixture_side() {
                         place_in_m: None,
                         points: 0,
                         re_deploy: false,
+                        skirmish: false,
                         re_deploy_max_units: None,
                         transport_capacity: 0,
                         facing_rad: if g.is_null() { 0.0 } else { g["facing_rad"].as_f64().unwrap() },
@@ -2659,4 +2660,125 @@ fn a_phase_gate_binds_its_phase() {
     };
     assert!(near(None) < 12.0 * IN2M, "ungated: the attacker crowds the defender's half");
     assert!(near(Some(gate)) > 12.0 * IN2M, "gated for that phase: every attacker base stays clear");
+}
+
+// ==== Re-Deployment by the book (EPOCH_122_REDEPLOY_BOOK) ====
+//
+// 3.6.1 army books, Re-Deployment (the Commander upgrade): "After all other units are deployed (excluding units that
+// were set aside), you may remove up to two friendly units from the table and deploy them again. Players alternate in
+// placing Re-Deployment units, starting with the player that activates next."
+
+fn redeploy_board() -> Terrain {
+    let plain: PlainTerrain = serde_json::from_value(serde_json::json!({
+        "cells": [], "sandbox": [], "cell_params": spots_fixture()["cell_params"]
+    }))
+    .unwrap();
+    Terrain::build(&plain)
+}
+
+fn redeploy_unit(key: &str, carrier: bool) -> UnitSpec {
+    UnitSpec {
+        key: key.into(),
+        model_count: 1,
+        base_r_m: 0.016,
+        footprint: vec![(0.0, 0.0)],
+        re_deploy: carrier,
+        re_deploy_max_units: carrier.then_some(2),
+        model_shapes: vec![deployment::ModelShape { is_oval: false, w_mm: 32, d_mm: 32, tough: 1, n: 1 }],
+        ..Default::default()
+    }
+}
+
+fn redeploy_side(spots: &[(&str, (f64, f64))]) -> deployment::SideDeploy {
+    let mut side = deployment::SideDeploy::default();
+    for (k, p) in spots {
+        side.placements.push(deployment::Placement {
+            key: (*k).into(),
+            section: 2,
+            scout: false,
+            spot: *p,
+            vanguard_pushed: false,
+            models: deployment::place_unit_models(*p, 1),
+        });
+    }
+    side
+}
+
+/// "remove up to two friendly units": at 122 a unit WITHOUT the rule re-places when its army holds it (the Commander
+/// already stands on the best row and stays); at 121 only the carrier itself may move, so nothing moves.
+#[test]
+fn redeploy_moves_any_friendly_unit_at_epoch_122_only_carriers_at_epoch_121() {
+    let board = redeploy_board();
+    let specs1 = vec![redeploy_unit("commander", true), redeploy_unit("infantry", false)];
+    let zone_s = deployment::Rect::new(-0.15, -0.6, 0.30, 0.30);
+    let zone_n = deployment::Rect::new(-0.15, 0.3, 0.30, 0.30);
+    let objs = vec![(0.0_f64, -0.66_f64)];
+    let start = [("commander", (0.0, -0.584)), ("infantry", (0.1, -0.35))];
+    for (epoch, moved) in [(nml_core::acts::EPOCH_122_REDEPLOY_BOOK, vec!["infantry"]), (nml_core::acts::EPOCH_121_REINFORCEMENT_WHOLE_COPY, vec![])] {
+        let (mut side1, mut side2) = (redeploy_side(&start), deployment::SideDeploy::default());
+        let out = deployment::redeployment_pass_from(&specs1, &[], &mut side1, &mut side2, &zone_s, &zone_n, &objs, &board, 0, epoch);
+        let keys: Vec<&str> = out.re_placed.iter().map(|r| r.key.as_str()).collect();
+        assert_eq!(keys, moved, "epoch {epoch}: {:?}", out.re_placed);
+        assert_eq!(out.events.len(), moved.len(), "one trace line per re-placed unit at {epoch}");
+    }
+    let mut side1 = redeploy_side(&start);
+    let out = deployment::redeployment_pass_from(&specs1, &[], &mut side1, &mut deployment::SideDeploy::default(), &zone_s,
+        &zone_n, &objs, &board, 0, nml_core::acts::EPOCH_122_REDEPLOY_BOOK);
+    assert_eq!(out.events[0].rule, deployment::REDEPLOY_BOOK_RULE_TEXT, "the book's text rides the trace line");
+    assert_eq!(side1.placements[1].spot, out.re_placed[0].to, "the placement moved");
+}
+
+/// "up to two": three units could gain, the army's cap is two - exactly two re-place, the third stands.
+#[test]
+fn redeploy_caps_at_two_units_per_army_at_epoch_122() {
+    let board = redeploy_board();
+    let specs1 = vec![redeploy_unit("commander", true), redeploy_unit("a", false), redeploy_unit("b", false), redeploy_unit("c", false)];
+    let zone_s = deployment::Rect::new(-0.15, -0.6, 0.30, 0.30);
+    let zone_n = deployment::Rect::new(-0.15, 0.3, 0.30, 0.30);
+    let objs = vec![(0.0_f64, -0.66_f64)];
+    let mut side1 = redeploy_side(&[("commander", (0.0, -0.584)), ("a", (-0.1, -0.35)), ("b", (0.0, -0.35)), ("c", (0.1, -0.35))]);
+    let out = deployment::redeployment_pass_from(&specs1, &[], &mut side1, &mut deployment::SideDeploy::default(), &zone_s,
+        &zone_n, &objs, &board, 0, nml_core::acts::EPOCH_122_REDEPLOY_BOOK);
+    assert_eq!(out.re_placed.len(), 2, "the cap is two: {:?}", out.re_placed);
+    let stood = side1.placements.iter().skip(1).filter(|p| p.spot.1 == -0.35).count();
+    assert_eq!(stood, 1, "one of the three stands: {:?}", side1.placements);
+}
+
+/// "Players alternate ... starting with the player that activates next": both armies hold the rule and have two units
+/// worth moving each; the side that activates next places first and the sides alternate. At 121 the table's order:
+/// side 1's carriers, then side 2's, whatever activates next.
+#[test]
+fn redeploy_alternates_from_the_side_that_activates_next_at_epoch_122_side_one_first_at_epoch_121() {
+    let board = redeploy_board();
+    let specs1 = vec![redeploy_unit("s1_cmd", true), redeploy_unit("s1_a", true), redeploy_unit("s1_b", false)];
+    let specs2 = vec![redeploy_unit("s2_cmd", true), redeploy_unit("s2_a", true), redeploy_unit("s2_b", false)];
+    let zone_s = deployment::Rect::new(-0.15, -0.6, 0.30, 0.30);
+    let zone_n = deployment::Rect::new(-0.15, 0.3, 0.30, 0.30);
+    let objs = vec![(0.0_f64, -0.66_f64), (0.0_f64, 0.66_f64)];
+    let run = |first: usize, epoch: u32| {
+        let mut side1 = redeploy_side(&[("s1_cmd", (-0.1, -0.35)), ("s1_a", (0.0, -0.35)), ("s1_b", (0.1, -0.35))]);
+        let mut side2 = redeploy_side(&[("s2_cmd", (-0.1, 0.35)), ("s2_a", (0.0, 0.35)), ("s2_b", (0.1, 0.35))]);
+        let out = deployment::redeployment_pass_from(&specs1, &specs2, &mut side1, &mut side2, &zone_s, &zone_n, &objs, &board, first, epoch);
+        out.re_placed.iter().map(|r| r.side).collect::<Vec<i64>>()
+    };
+    assert_eq!(run(1, nml_core::acts::EPOCH_122_REDEPLOY_BOOK), vec![2, 1, 2, 1], "side 2 activates next and starts");
+    assert_eq!(run(0, nml_core::acts::EPOCH_122_REDEPLOY_BOOK), vec![1, 2, 1, 2], "side 1 activates next and starts");
+    assert_eq!(run(1, nml_core::acts::EPOCH_121_REINFORCEMENT_WHOLE_COPY), vec![1, 1, 2, 2], "below the epoch: side 1 first, carriers only");
+}
+
+/// Who may be removed: units on the table only (a unit set aside in Ambush is not), and nothing when the army does not
+/// hold the rule; a dead carrier grants nothing.
+#[test]
+fn redeploy_eligible_is_every_placed_unit_of_an_army_holding_the_rule_at_epoch_122() {
+    let mut reserve = redeploy_unit("reserve", false);
+    reserve.ambush = true;
+    let specs = vec![redeploy_unit("commander", true), redeploy_unit("infantry", false), reserve];
+    let side = redeploy_side(&[("commander", (0.0, -0.4)), ("infantry", (0.1, -0.4))]);
+    assert_eq!(deployment::redeploy_eligible(&specs, &side), vec![0, 1], "placed units only");
+    assert_eq!(deployment::redeploy_cap(&specs), 2);
+    let plain = vec![redeploy_unit("infantry", false)];
+    assert!(deployment::redeploy_eligible(&plain, &side).is_empty(), "no carrier, no Re-Deployment");
+    let mut dead = redeploy_unit("commander", true);
+    dead.model_count = 0;
+    assert_eq!(deployment::redeploy_cap(&[dead, redeploy_unit("infantry", false)]), 0, "a dead carrier grants nothing");
 }

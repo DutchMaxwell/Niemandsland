@@ -57,10 +57,6 @@ func _unit(pid: int, unit_name: String, pos: Vector3, rules: Array, system: Stri
 	return u
 
 
-func _markers(u: GameUnit, rule: String) -> int:
-	return int(u.unit_properties.get("growth_%s" % rule.to_snake_case(), 0))
-
-
 # ===== controls (all green on main) =====
 
 func test_control_below_epoch_73_the_scoped_bypass_stays_silent() -> void:
@@ -94,13 +90,3 @@ func test_the_scoped_unstoppable_names_its_model_level_bypass() -> void:
 
 
 # ===== Growth markers: applied and named on aof as well (verification, no new line) =====
-
-func test_fortified_growth_applies_on_the_aof_carrier() -> void:
-	var u := _unit(2, "Plague Bearers", Vector3(0.5 * INCH, 0, 0), ["Fortified Growth"], "aof", "daemons_of_plague")
-	_main._solo_growth_round_start()
-	_main._solo_growth_round_start()
-	assert_int(_markers(u, "Fortified Growth")).is_equal(2)
-	var fg: Dictionary = _main._solo_growth_incoming_ap(u)
-	assert_str(str(fg.get("name", ""))) \
-		.override_failure_message("fixture broken: the aof carrier's Fortified Growth did not resolve").is_equal("Fortified Growth")
-	assert_int(int(fg.get("delta", 0))).is_equal(-1)

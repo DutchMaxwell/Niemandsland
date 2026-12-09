@@ -480,9 +480,9 @@ func test_a_promise_survives_a_save_taken_before_the_copy_arrives() -> void:
 	await E2EBoot.settle(get_tree())
 
 
-func test_a_pocket_too_small_for_the_whole_copy_takes_what_fits() -> void:
+func test_a_pocket_too_small_for_the_whole_copy_takes_nothing() -> void:
 	# The strip is blanketed by the carrier's own side (no enemy ring) except one 3x3 pocket: the whole 4-model copy
-	# cannot land, a single model can. The core places the copy if it can, then one model fewer, down to one.
+	# cannot land, a single model could. "A new copy of it" is the whole unit (RULING 08.12.b): nothing is placed.
 	var u := _carrier("Clan Rats", 4)
 	var trect := _table_rect()
 	var margin: float = SoloController.REINFORCEMENT_EDGE_IN * INCH
@@ -503,5 +503,38 @@ func test_a_pocket_too_small_for_the_whole_copy_takes_what_fits() -> void:
 	for i in 4:
 		radii.append(ArrivalFacade.reinforcement_model_radius(_main, u, i))
 	var spots: Array = await ArrivalFacade.reinforcement_pick_spots(_main, u, radii, true)
-	assert_int(spots.size()).override_failure_message("the pocket fits at least one model").is_greater(0)
-	assert_int(spots.size()).override_failure_message("the pocket cannot hold the whole copy").is_less(4)
+	assert_array(spots).override_failure_message("a short copy was offered: %s" % str(spots)).is_empty()
+
+
+## RULING 08.12.b through the round-start beat: the strip is full (an own unit blankets every edge-band point), so at
+## the start of the due round there is no room for the whole copy and the return is LOST - the promise is cleared, the
+## original counts as spent, one rule line says so, and nothing returns a round later. RED on main: the table kept
+## the date and tried again every round.
+func test_a_full_strip_loses_the_return_at_the_round_start() -> void:
+	var u := _carrier("Clan Rats", 4)
+	u.is_shaken = true
+	_main.solo_begin_reinforcement(u)
+	var due := SoloController.reinforcement_due_round(u)
+	assert_int(due).is_greater(0)
+	var trect := _table_rect()
+	var margin: float = SoloController.reinforcement_edge_m(u)
+	var wall: Array = []
+	var x: float = trect.position.x
+	while x <= trect.end.x:
+		var z: float = trect.position.y
+		while z <= trect.end.y:
+			var p := Vector3(x, 0.0, z)
+			if ArrivalFacade.spot_in_edge_strip(p, 0.016, trect, margin):
+				wall.append(p)
+			z += 0.9 * INCH
+		x += 0.9 * INCH
+	_reg(E2EBoot.make_unit(_main, 1, "OwnWall", wall))
+	_main.opr_army_manager.current_round = due
+	await ArrivalFacade.round_start(_main, due)
+	assert_object(_copy_of(u)).override_failure_message("a copy was placed in a full strip").is_null()
+	assert_int(SoloController.reinforcement_due_round(u)).override_failure_message("the promise kept its date").is_equal(-1)
+	assert_bool(bool(u.unit_properties.get("reinforcement_spent", false))).is_true()
+	assert_str(_log_text()).contains("so the return is lost")
+	_main.opr_army_manager.current_round = due + 1
+	await ArrivalFacade.round_start(_main, due + 1)
+	assert_object(_copy_of(u)).override_failure_message("the lost return came back a round later").is_null()

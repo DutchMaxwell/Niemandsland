@@ -94,6 +94,27 @@ func test_the_core_runs_a_table_site_burst_once_and_lands_it(timeout := 600000,
 	assert_int(hits).override_failure_message("no seed cost the foe a model: the landing was never checked").is_greater(0)
 
 
+## The automatic pick (sim.rs `surprise_strike`, the table's old `surprise_attack_pick`): of two foes in range the one with the
+## most living models takes the burst, whichever was found first. Small (2 models) is made first, on the other side of the bearer.
+@warning_ignore('unused_parameter')
+func test_the_burst_picks_the_foe_with_the_most_living_models(timeout := 600000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
+	var hits := 0
+	for s in SEEDS:
+		var bearer := _unit(2, "Lurker", 0.0, ["Surprise Attack(2)"])
+		var small := _unit(1, "Small", 3.0, [], 2, 6)
+		var big := _unit(1, "Big", -4.0, [], 5, 6)
+		var r := await _burst(bearer, s)
+		var why := "seed %d: %s %s" % [s, r["dice"], r["lines"]]
+		assert_int(int(r["burst"])).override_failure_message(why).is_equal(1)
+		assert_int(small.get_alive_count()).override_failure_message(why).is_equal(2)
+		assert_int(big.get_alive_count()).override_failure_message(why).is_equal(_said_alive(r["lines"], "Big", 5))
+		hits += 5 - big.get_alive_count()
+		for u in [bearer, small, big]:
+			_main.opr_army_manager.game_units.erase((u as GameUnit).unit_id)
+	assert_int(hits).override_failure_message("no seed cost the big foe a model: the pick was never checked").is_greater(0)
+
+
 ## R2 + the latch: no enemy within 6" -> no die, no line, the latch burns (D19 (a)); a second call (the bearer's later activation)
 ## with a foe now in range does nothing.
 @warning_ignore('unused_parameter')

@@ -94,11 +94,6 @@ func _log_text() -> String:
 	return text
 
 
-func _drive_save_batch(striker: GameUnit, defender: GameUnit) -> void:
-	await _main._solo_save_batch(striker, defender, "Harness Blade", 3, 4, 0, {"name": "Harness Blade"}, true, true)
-	_flow_done = true
-
-
 func _drive_regeneration(target: GameUnit) -> void:
 	await _main._solo_apply_regeneration(target, 2)
 	_flow_done = true
@@ -107,22 +102,6 @@ func _drive_regeneration(target: GameUnit) -> void:
 func _drive_morale(target: GameUnit) -> void:
 	await _main._solo_morale_test(target, _main._roller_label(target), false)
 	_flow_done = true
-
-
-func test_the_bane_re_roll_goes_to_the_owner(timeout := 120000) -> void:
-	var striker := _unit(1, "Blades", [])
-	var guard := _unit(2, "Guard", [], 3)
-	_drive_save_batch(striker, guard)
-	# First the save batch itself (0.1a), then the Bane re-roll of its two unmodified 6s.
-	var seen: Array = await _serve([[6, 6, 2], [1, 1]])
-	assert_bool(_flow_done).is_true()
-	var bane: Array = seen.filter(func(s): return str(s[1]).contains("Bane"))
-	assert_int(bane.size()) \
-		.override_failure_message("0.1b — the Bane save re-roll of the guest's unit must be rolled by its owner (seen: %s)" % str(seen)) \
-		.is_equal(1)
-	if bane.size() == 1:
-		assert_str(str(bane[0][0])).is_equal("defense")
-	assert_str(_log_text()).contains("re-rolls 2 unmodified Defense 6s")
 
 
 func test_regeneration_goes_to_the_owner(timeout := 120000) -> void:

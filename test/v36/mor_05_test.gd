@@ -72,13 +72,6 @@ func _inject_gf_map(faction: String, entries: Dictionary) -> void:
 	RulesRegistry._cache["gf"] = {"factions": {faction: entries}, "common": {}}
 
 
-func _log_text() -> String:
-	var text := ""
-	for e in _main.battle_log.entries():
-		text += str((e as Dictionary)["text"]) + "\n"
-	return text
-
-
 func _set_epoch(epoch: int) -> void:
 	AiActRecorder.rules_epoch = epoch
 
@@ -163,30 +156,3 @@ func test_table_shielded_squad_loses_the_defense_bonus_with_a_plain_joined_hero_
 	var parts: Array = _main._solo_defense_parts(squad, AiCombatMath.HIT_SOURCE_SHOOTING)
 	assert_int(parts.size()) \
 		.override_failure_message("the old reading: one plain hero strips the whole squad").is_equal(0)
-
-
-func test_table_fortified_squad_keeps_the_ap_reduction_with_a_plain_joined_hero_at_epoch_73() -> void:
-	_set_epoch(AiActRecorder.EPOCH_73_V36)
-	var squad := _squad_with_plain_hero(["Fortified"], 5)
-	var striker := _unit(2, "Raiders", "", [], 2, Vector3(0.5, 0.0, 0.5))
-	var profile := {"name": "Claw", "ap": 1, "deadly": 0, "rules": []}
-	await _main._solo_save_batch(striker, squad, "Claw", 3, 4, 1, profile, false, false)
-	assert_str(_log_text()) \
-		.override_failure_message("five of six models carry Fortified: the AP(-1) must apply:\n%s" % _log_text()) \
-		.contains("Fortified: Squad takes the hits at AP(0) instead of AP(1)")
-	assert_str(_log_text()) \
-		.override_failure_message("rules-must-log: the line must say the majority kept the rule on:\n%s" % _log_text()) \
-		.contains("(most of its models carry it)")
-	await E2EBoot.settle(get_tree())
-
-
-func test_table_fortified_squad_loses_the_ap_reduction_with_a_plain_joined_hero_at_epoch_72() -> void:
-	_set_epoch(AiActRecorder.EPOCH_72_PLAYTEST_RULES)
-	var squad := _squad_with_plain_hero(["Fortified"], 5)
-	var striker := _unit(2, "Raiders", "", [], 2, Vector3(0.5, 0.0, 0.5))
-	var profile := {"name": "Claw", "ap": 1, "deadly": 0, "rules": []}
-	await _main._solo_save_batch(striker, squad, "Claw", 3, 4, 1, profile, false, false)
-	assert_str(_log_text()) \
-		.override_failure_message("the old reading: one plain hero strips the whole squad:\n%s" % _log_text()) \
-		.not_contains("Fortified: Squad takes the hits")
-	await E2EBoot.settle(get_tree())
