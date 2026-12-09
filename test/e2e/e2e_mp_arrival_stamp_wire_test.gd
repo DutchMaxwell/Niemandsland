@@ -18,6 +18,7 @@ extends GdUnitTestSuite
 ## a multiplayer room (main.gd hides "Start Deployment" there), so no co-op game reaches that state; see the sweep notes.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ArrivalFacade := preload("res://test/support/arrival_facade.gd")
 const INCH := 0.0254
 
 
@@ -223,7 +224,7 @@ func test_a_reinforcement_copys_arrival_stamp_rides_the_wire_and_holds_on_the_ot
 	await _main.solo_begin_reinforcement(original)
 	_take_frames()   # the sacrifice's own frames are not the question
 	_main.opr_army_manager.current_round = 3   # the copy arrives at the start of the NEXT round
-	await _main._reinforcement_arrivals(3)
+	await ArrivalFacade.reinforcement_round_start(_main, 3)
 	var copy: GameUnit = null
 	for g in _main.opr_army_manager.get_all_game_units():
 		var gu := g as GameUnit

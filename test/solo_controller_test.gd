@@ -3113,32 +3113,6 @@ func test_reinforcement_arrival_round_is_the_next_round() -> void:
 	assert_int(SoloController.reinforcement_arrival_round(3)).is_equal(4)
 
 
-func test_reinforcement_due_returns_only_the_unit_due_at_this_round() -> void:
-	var due_2 := _unit(2, [Vector3(0.03, 0, 0)])
-	due_2.unit_id = "due_2"
-	due_2.unit_properties["reinforcement_due_round"] = 2
-	var due_5 := _unit(2, [Vector3(0.06, 0, 0)])
-	due_5.unit_id = "due_5"
-	due_5.unit_properties["reinforcement_due_round"] = 5
-	var unstamped := _unit(2, [Vector3(0.09, 0, 0)])
-	unstamped.unit_id = "unstamped"
-	var result := SoloController.reinforcement_due([due_2, due_5, unstamped], 3)
-	assert_array(result).contains_same_exactly([due_2])
-
-
-func test_reinforcement_due_keeps_a_stale_date_that_found_no_room() -> void:
-	# "or earlier" — a copy that found no room at all on its own due round keeps its date rather
-	# than evaporating, so it is still picked up on a LATER round's check.
-	var due_1 := _unit(2, [Vector3(0.03, 0, 0)])
-	due_1.unit_id = "due_1"
-	due_1.unit_properties["reinforcement_due_round"] = 1
-	var due_5 := _unit(2, [Vector3(0.06, 0, 0)])
-	due_5.unit_id = "due_5b"
-	due_5.unit_properties["reinforcement_due_round"] = 5
-	var result := SoloController.reinforcement_due([due_1, due_5], 4)
-	assert_array(result).contains_same_exactly([due_1])
-
-
 # ===== reinforcement_shape =================
 
 func test_reinforcement_shape_centres_the_row_and_spaces_by_radius_plus_gap() -> void:

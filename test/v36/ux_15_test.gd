@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 ## boots the real scene because the wiring (map -> strip, enemy bases -> blockers, log line) is the point.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ArrivalFacade := preload("res://test/support/arrival_facade.gd")
 const INCH := 0.0254
 
 var _runner: GdUnitSceneRunner
@@ -89,7 +90,7 @@ func _arrive_beside_an_enemy(epoch: int) -> Dictionary:
 	var u := _carrier(3)
 	u.is_shaken = true
 	_main.solo_begin_reinforcement(u)
-	await _main._reinforcement_arrivals(_main.opr_army_manager.current_round + 1)
+	await ArrivalFacade.reinforcement_round_start(_main, _main.opr_army_manager.current_round + 1)
 	return {"copy": _copy_of(u), "foe": foe}
 
 

@@ -305,7 +305,7 @@ func test_the_returning_copy_really_loses_the_rule() -> void:
 	u.is_shaken = true
 	_main.solo_begin_reinforcement(u)
 	var round_no: int = _main.opr_army_manager.current_round
-	await _main._reinforcement_arrivals(round_no + 1)
+	await ArrivalFacade.reinforcement_round_start(_main, round_no + 1)
 
 	var copy: GameUnit = _copy_of(u)
 	assert_object(copy).is_not_null()
@@ -338,7 +338,7 @@ func test_the_copy_lands_fully_within_twelve_inches_of_a_table_edge() -> void:
 	var u := _carrier("Clan Rats", 3)
 	u.is_shaken = true
 	_main.solo_begin_reinforcement(u)
-	await _main._reinforcement_arrivals(_main.opr_army_manager.current_round + 1)
+	await ArrivalFacade.reinforcement_round_start(_main, _main.opr_army_manager.current_round + 1)
 
 	var copy: GameUnit = _copy_of(u)
 	assert_object(copy).is_not_null()
@@ -377,7 +377,7 @@ func test_the_arriving_copy_cannot_seize_but_does_activate() -> void:
 	_main.solo_begin_reinforcement(u)
 	var arrival_round: int = _main.opr_army_manager.current_round + 1
 	_main.opr_army_manager.current_round = arrival_round
-	await _main._reinforcement_arrivals(arrival_round)
+	await ArrivalFacade.reinforcement_round_start(_main, arrival_round)
 
 	var copy: GameUnit = _copy_of(u)
 	assert_object(copy).is_not_null()
@@ -395,9 +395,9 @@ func test_the_arriving_copy_cannot_seize_but_does_activate() -> void:
 	await E2EBoot.settle(get_tree())
 
 
-# === 6. PLATZNOT — place what fits, forfeit the rest, say so ================================
+# === 6. PLATZNOT — the whole copy or none (RULING 08.12.b): a crowded strip never takes a short copy =====
 
-func test_a_crowded_edge_places_what_fits_and_forfeits_the_rest_with_a_line() -> void:
+func test_a_crowded_edge_takes_the_whole_copy_or_loses_the_return() -> void:
 	var u := _carrier("Clan Rats", 4)
 	u.is_shaken = true
 	_main.solo_begin_reinforcement(u)
@@ -418,20 +418,18 @@ func test_a_crowded_edge_places_what_fits_and_forfeits_the_rest_with_a_line() ->
 		(m as ModelInstance).wounds_max = 1
 		(m as ModelInstance).wounds_current = 1
 
-	await _main._reinforcement_arrivals(_main.opr_army_manager.current_round + 1)
+	await ArrivalFacade.reinforcement_round_start(_main, _main.opr_army_manager.current_round + 1)
 
 	var copy: GameUnit = _copy_of(u)
 	var text := _log_text()
 	if copy == null:
-		# Not one model fit anywhere: then the promise must be KEPT for a later round, out loud.
-		assert_str(text).contains("no free spot fully within 9\"")
-		assert_int(SoloController.reinforcement_due_round(u)).is_greater(0) \
-			.override_failure_message("the promise evaporated instead of waiting for a freer round")
+		# No room for the whole copy at its one moment: the return is lost, out loud, and not kept for later.
+		assert_str(text).contains("so the return is lost")
+		assert_int(SoloController.reinforcement_due_round(u)).is_equal(-1) \
+			.override_failure_message("the promise kept its date")
 	else:
-		assert_int(copy.models.size()).is_less(4) \
-			.override_failure_message("the crowded strip somehow fit the whole unit — the fixture is not crowded")
-		assert_str(text).contains("forfeited") \
-			.override_failure_message("models were forfeited SILENTLY")
+		assert_int(copy.models.size()).override_failure_message("a short copy was placed").is_equal(4)
+		assert_str(text).not_contains("forfeited")
 	await E2EBoot.settle(get_tree())
 
 
