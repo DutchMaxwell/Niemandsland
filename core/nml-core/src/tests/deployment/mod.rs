@@ -62,6 +62,7 @@
     mod skirmish_a_setup;
     mod deploy_judge;
     mod gate_break;
+    mod turn_order;
     mod mission_reserve;
     mod settle_verdicts;
     mod place_no_stack;
