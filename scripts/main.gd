@@ -2637,8 +2637,13 @@ func _solo_end_round() -> void:
 	# across the boundary and STACK onto the opener's grant, so the AI activated twice back-to-back when it
 	# opened. The pending count is derived fresh from the opener decision — never incremented — so the opener
 	# grants exactly one AI activation (GF/AoF v3.5.1 "Rounds, Turns & Activations": one-for-one alternation).
-	var ai_opens: bool = SoloController.ai_opens_next_round(_solo_ai_took_last_activation, human_has, ai_has) \
-		if core_opener == 0 else core_opener == solo_controller.ai_slot
+	# The rules core names the opener AFTER the round-start arrivals landed (a reserve is not on the table before): the side
+	# that finished activating first (it did NOT take the last activation) unless it has no unit left and the other has.
+	var first: int = solo_controller.human_slot if _solo_ai_took_last_activation else solo_controller.ai_slot
+	var first_has: bool = human_has if first == solo_controller.human_slot else ai_has
+	var other_has: bool = ai_has if first == solo_controller.human_slot else human_has
+	var opener := int((ClassDB.instantiate("NmlCore") as Object).call("round_opener", first, first_has, other_has))
+	var ai_opens: bool = ai_has and opener == solo_controller.ai_slot
 	_solo_pending_replies = SoloController.pending_replies_at_round_start(ai_opens)
 	_solo_replied_ids.clear()   # a new round: every unit's activation owes the AI one fresh reply (finding 5)
 	if ai_opens:
@@ -3283,7 +3288,10 @@ func _hotseat_start_round(opener: int) -> void:
 	if opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.reinforcement_due_round(u) > 0):
 		_ensure_solo_controller(true)
 		await _reinforcement_round_start(opr_army_manager.current_round)
-	_hotseat_turn.start_round(opener, _hotseat_eligible_counts())
+	var counts := _hotseat_eligible_counts()
+	opener = int((ClassDB.instantiate("NmlCore") as Object).call("round_opener", opener,
+		int(counts.get(opener, 0)) > 0, int(counts.get(_hotseat_turn.other(opener), 0)) > 0))
+	_hotseat_turn.start_round(opener, counts)
 	_update_round_button()
 
 

@@ -616,6 +616,20 @@ impl NmlCore {
         out
     }
 
+    /// The next round's opener, asked after the round-start arrivals landed (`round::round_opener`): `finished_first`
+    /// unless it has no unit on the table and the other side has one.
+    #[func]
+    fn round_opener(&self, finished_first: i64, has_first: bool, has_other: bool) -> i64 {
+        nml_core::round::round_opener(finished_first, has_first, has_other)
+    }
+
+    /// The side on turn after `just_acted` finished an activation (`round::next_on_turn`); 0 = the round is over.
+    #[func]
+    fn next_on_turn(&self, just_acted: i64, left_own: i64, left_other: i64) -> i64 {
+        let n = |v: i64| usize::try_from(v).unwrap_or(0);
+        nml_core::round::next_on_turn(just_acted, n(left_own), n(left_other))
+    }
+
     /// The Reinforcement beat of a round start on handle `h` (`nml_core::rollout::reinforcement_round_start`), after the
     /// Ambush arrivals. `promises` = `{unit key: due round}` for every carrier waiting for its copy (the table's
     /// `reinforcement_due_round`): each enters as the core's promise, a fresh full-strength copy parked off the table.
