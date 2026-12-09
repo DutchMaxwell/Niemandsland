@@ -201,8 +201,8 @@ marker_setup scripts/solo/objective_layout.gd:EDGE_MARGIN_IN 1 3
 marker_setup scripts/solo/objective_layout.gd:_count 12 1
 marker_setup scripts/solo/objective_layout.gd:_roll_off 5 1
 marker_setup scripts/solo/objective_layout.gd:_sweep 11 1
-marker_setup scripts/solo/objective_layout.gd:generate 52 4
-marker_setup TOTAL 157 13
+marker_setup scripts/solo/objective_layout.gd:generate 52 3
+marker_setup TOTAL 157 12
 melee_charge TOTAL 0 0
 move_executor TOTAL 0 0
 move_files scripts/solo/ai_shooting.gd 234 6
@@ -316,7 +316,7 @@ ai_layer scripts/solo/solo_controller.gd:_difficulty_target_pick 50 The AI picks
 ai_layer scripts/solo/solo_controller.gd:_plan_for_round 61 Assigns AI units to markers, a choice among legal moves; called by _act, _commander_ranged_hold, _nearest_uncontrolled_objective and prime_round_plan.
 ai_layer scripts/solo/solo_controller.gd:_solve_position 122 The AI picks a spot among legal ones and the move door referees the move; called by _act and hit_and_run_move.
 ai_layer scripts/solo/solo_controller.gd:prime_round_plan 8 Starts the round's marker assignment for the AI; called by main.gd's AI turn pump (_run_solo_ai_turn, _solo_pump).
-ADAPTER LINES: 1360
+ADAPTER LINES: 1374
 adapter deployment scripts/deployment_roll_off.gd:on_command 10 relays the roll-off between host and guest; the dice come from the core door roll_off
 adapter deployment scripts/deployment_roll_off.gd:press 10 relays the roll-off between host and guest; the dice come from the core door roll_off
 adapter deployment scripts/deployment_roll_off.gd:reset 4 relays the roll-off between host and guest; the dice come from the core door roll_off
@@ -375,6 +375,7 @@ adapter deployment scripts/main.gd:_table_warn_deploy_order 33 counts the table 
 adapter deployment scripts/main.gd:_table_warn_deployment 13 shows the refusal the core door deploy_break returned (through table_deploy_break)
 adapter deployment scripts/main.gd:_tray_names 19 builds a log or prompt text from values other functions decided
 adapter deployment scripts/main.gd:_units_still_on_tray 31 packs each unit's facts for the core door deploy_start_refusal and maps its answer back
+adapter deployment scripts/main.gd:core_objectives_generate 14 packs the board and mission for the core door objectives_generate and returns its stamp; decides nothing
 adapter deployment scripts/main.gd:solo_scout_band_words 9 builds a log or prompt text from values other functions decided
 adapter deployment scripts/map_layout.gd:begin_marker_pick 6 map tool: opens the marker pick mode
 adapter deployment scripts/map_layout.gd:begin_vip_pick 6 map tool: opens the marker pick mode

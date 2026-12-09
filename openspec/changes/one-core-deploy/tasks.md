@@ -66,3 +66,13 @@ existing deployment parity suites green with zero script errors.
   `test/one_core/core_deploy_start_gate_door_test.gd` (parity sweep against the frozen table law), the deletion blocker
   `test_no_table_code_decides_which_units_hold_the_start`, `core/nml-core/src/tests/deployment/deploy_judge.rs`.
   Epoch: none (the gate refuses a button press; no recorded game changes).
+
+## 7. Objective markers through the rules core
+
+- [x] 7.1 refactor(core): the defender's objective markers ask `NmlCore.objectives_generate` (`objectives::generate`,
+  "PLACING OBJECTIVES": D3+2 markers, the roll-off for the first placer, alternate markers outside both deployment
+  zones, over 9" apart, never on impassable terrain). Parity: the door's stamp equals `ObjectiveLayout.generate`'s on
+  every polygon style of the catalog, fixed and rolled counts, a board with containers; a disc zone, which the table
+  layout cannot read, is judged by the core.
+- [ ] 7.2 refactor(deploy): delete the table's layout (`ObjectiveLayout.generate`, `_count`, `_roll_off`, `_sweep` and
+  their constants); the arena's doctrine branch moves into tools/ or through the door.
