@@ -1622,8 +1622,7 @@ static func model_base_long_mm(unit_base_long_mm: int, model_tough: int) -> int:
 
 ## MEAN base radius (metres) of a model for its LOOK (aura rings, pips, a town's clear zone): round bases their real
 ## radius, ovals their mean semi-axis, half a 32 mm base without unit data. Not a rules shape: sight and distance read
-## the circumscribing `SoloController.model_base_radius_m` and the core's heights. Moved verbatim from the retired
-## VolumetricLos.model_base_radius_m.
+## the circumscribing `SoloController.model_base_radius_m` and the core's heights.
 static func mean_base_radius_m(model: ModelInstance) -> float:
 	if model == null or model.unit == null:
 		return 0.016

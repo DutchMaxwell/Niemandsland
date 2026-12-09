@@ -146,7 +146,7 @@ func test_the_lone_hero_speaks_for_the_unit_radius_and_height() -> void:
 	assert_float(_main._solo_unit_base_radius_m(chain["host"])) \
 		.override_failure_message("a dead host's chain reads the living hero's base radius, not 0") \
 		.is_equal_approx(0.030, 0.0001)
-	var want_h: float = VolumetricLos.height_in_for_base_mm(60.0) * VolumetricLos.INCHES_TO_METERS
+	var want_h: float = ClassDB.instantiate("NmlSight").shaped_height_m(0.030, 0.0, 0.0, AiActRecorder.rules_epoch)
 	assert_float(_main._solo_unit_los_height_m(chain["host"])) \
 		.override_failure_message("the sight cylinder stands as tall as the hero's base table row") \
 		.is_equal_approx(want_h, 0.0001)
