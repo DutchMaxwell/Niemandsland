@@ -1310,10 +1310,10 @@ impl NmlCore {
     /// `query_json`: `{"bases": [[x_m, z_m, y_m, radius_m, oval_w_mm, oval_d_mm, yaw]...], "max_chain_in", "slack_in"}`;
     /// `radius_m` is the circumscribing radius, `oval_w_mm`/`oval_d_mm` 0 for a round base. Returns `{"valid",
     /// "main_pick": "largest" | "tie_first_model", "isolated": [[i, nearest (-1 = none), gap_in]...], "spread": [] or
-    /// [a, b, gap_in, max_in]}`.
+    /// [a, b, gap_in, max_in], "links": [[i, j]...] (every linked pair, i < j: the chain the visualiser draws)}`.
     #[func]
     fn unit_coherency(&self, query_json: GString) -> VarDictionary {
-        use nml_core::coherency::{unit_report, Base};
+        use nml_core::coherency::{linked, unit_report, Base};
         use nml_core::geom::BaseShape;
         let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
         let num = |v: &serde_json::Value, i: usize| v.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0);
@@ -1330,7 +1330,8 @@ impl NmlCore {
                 },
             }
         }).collect();
-        let rep = unit_report(&bases, q["max_chain_in"].as_f64().unwrap_or(9.0), q["slack_in"].as_f64().unwrap_or(0.0));
+        let slack = q["slack_in"].as_f64().unwrap_or(0.0);
+        let rep = unit_report(&bases, q["max_chain_in"].as_f64().unwrap_or(9.0), slack);
         let mut out = VarDictionary::new();
         out.set("valid", rep.valid);
         out.set("main_pick", &GString::from(rep.main_pick));
@@ -1350,6 +1351,15 @@ impl NmlCore {
             }
         }
         out.set("spread", &spread);
+        let mut links = VarArray::new();
+        for i in 0..bases.len() {
+            for j in (i + 1)..bases.len() {
+                if linked(&bases[i], &bases[j], slack) {
+                    links.push(&varray![i as i64, j as i64].to_variant());
+                }
+            }
+        }
+        out.set("links", &links);
         out
     }
 
