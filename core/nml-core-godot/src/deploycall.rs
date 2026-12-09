@@ -337,6 +337,8 @@ struct SettleQuery {
     units: Vec<SettleRow>,
     tray: Vec<[f64; 3]>,
     table_ft: [f64; 2],
+    /// The game's rules epoch: from `EPOCH_128_DEPLOY_COHERENCY_HEIGHT` a pair at different elevations links at 3".
+    rules_epoch: u32,
 }
 
 /// The deployment finish (`deploy_finish_fixed` + `settle_verdicts`). Player units, regiments (a rank-and-file tray is
@@ -367,10 +369,10 @@ pub fn settle(query_json: &str, terrain: &Variant) -> Result<VarDictionary, Stri
     let fixed: Vec<bool> = q.units.iter().zip(&held).map(|(u, h)| u.fixed || u.regiment || h.is_some()).collect();
     let tray: Vec<([f32; 2], f64)> = q.tray.iter().map(|m| ([m[0] as f32, m[1] as f32], m[2])).collect();
     let walls = board.walls_world_tiered_m().to_vec();
-    deployment::deploy_finish_fixed(&mut units, &fixed, &board, &walls, &tray);
+    deployment::deploy_finish_fixed(&mut units, &fixed, &board, &walls, &tray, q.rules_epoch);
     let sides: Vec<i64> = q.units.iter().map(|u| u.side).collect();
     let chain: Vec<f64> = q.units.iter().map(|u| if u.skirmish { 6.0 } else { 9.0 }).collect();
-    let verdicts = deployment::settle_verdicts(&units, &sides, &chain, &board, &walls, &tray);
+    let verdicts = deployment::settle_verdicts(&units, &sides, &chain, &board, &walls, &tray, q.rules_epoch);
     let mut d = VarDictionary::new();
     let pts = |u: &deployment::SettleUnit| u.models.iter().map(|m| Vector2::new(m[0], m[1])).collect::<PackedVector2Array>();
     d.set("units", &units.iter().map(|u| pts(u).to_variant()).collect::<VarArray>());
