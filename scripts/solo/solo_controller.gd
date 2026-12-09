@@ -9587,12 +9587,12 @@ func _land_core_models(unit: GameUnit, spot: Vector2, models: PackedVector2Array
 	face_nearest_enemy(unit)
 
 
-var deploy_settle_held := 0   # units the finish left to the table this game (none since the core settles every form)
+var deploy_settle_held := 0   # units the finish held this game (none since the core settles every form), left as placed
 
 
 ## The finishing pass after the LAST placement, decided by the rules core (`NmlCore.deploy_settle`): the overlap
 ## resolve and the coherency repair over every on-table unit. A player's units are fixed obstacles (never moved); a
-## unit the core does not model yet comes back as held and keeps the table path for itself only. Host only online.
+## unit the core does not model yet comes back as held, is counted, logged and left as placed. Host only online.
 func deploy_finish() -> void:
 	if army_manager == null or (is_inside_tree() and multiplayer.has_multiplayer_peer() and not multiplayer.is_server()):
 		return
@@ -9633,7 +9633,7 @@ func deploy_finish() -> void:
 	for h in res["held"]:
 		held.append(units[int(h[0])])
 		deploy_settle_held += 1
-		print("[CORE] deploy_settle holds %s: %s stays on the table path" % [(units[int(h[0])] as GameUnit).get_name(), str(h[1])])
+		print("[CORE] deploy_settle holds %s: %s - left as placed, the table no longer repairs it" % [(units[int(h[0])] as GameUnit).get_name(), str(h[1])])
 	var moved := 0
 	for i in range(units.size()):
 		var unit := units[i] as GameUnit
@@ -9653,20 +9653,6 @@ func deploy_finish() -> void:
 			record_decision({"kind": "deploy", "unit": unit.get_name(), "rule": "Deployment finish (rules core)",
 				"candidates": [], "chosen": "settled", "why": "overlap or coherency after the last placement",
 				"data": {"slot": int(rows[i]["side"])}})
-	if not held.is_empty():
-		var blocked_normal: Callable = _deploy_alt.get("blocked_normal", _deploy_blocked_normal)
-		var blocked_flying: Callable = _deploy_alt.get("blocked_flying", _deploy_blocked_flying)
-		_resolve_deploy_overlaps(held)
-		for _repair_round in range(2):
-			if _repair_deploy_coherency(blocked_normal, blocked_flying, held):
-				_resolve_deploy_overlaps(held)
-			else:
-				break
-		for i in range(units.size()):   # judge the end state the table left: every unit fixed, nothing moves
-			rows[i]["fixed"] = true
-			rows[i]["pos"] = _moving_models(units[i]).map(func(m: ModelInstance) -> Array:
-				return [m.node.global_position.x, m.node.global_position.z])
-		res = core.call("deploy_settle", JSON.stringify(q, "", false, true), AiActRecorder._terrain_line(terrain_type_at))
 	var illegal: Array = []
 	for i in range(units.size()):
 		var why: PackedStringArray = res["verdicts"][i] if not res.is_empty() else PackedStringArray(["not judged"])
@@ -9722,171 +9708,6 @@ func deploy_remaining_scouts() -> int:
 	return n
 
 
-## Post-deploy COHERENCY repair (live-test Bug 20 root cause): the overlap cleanup's individual
-## terrain nudges could leave ONE straggler >1" from its unit (a 21-model flyer unit started the
-## game torn and stayed torn all game). At deployment placement is free — every model outside its
-## unit's largest link component is re-placed onto the nearest legal free ring spot around the
-## component, so no AI unit ever STARTS the game out of coherency.
-## Brief deploycoh: the repair's re-placed stragglers must stay inside the unit's deployment zone
-## and at least base_r + 1" from every table edge. Static kill switch (false = the shipped
-## byte-identical path) so tests can pin both behaviours and the field can revert.
-static var repair_in_zone := true
-
-
-func _repair_deploy_coherency(blocked_normal: Callable, blocked_flying: Callable, only: Array = []) -> bool:
-	# EVERY AI-controlled slot, not just the side deploying right now (verification run 4): the SECOND
-	# deploy's overlap cleanup can nudge a FIRST side's model back out of chain — the repair after the
-	# later deploy re-heals both. Human slots are never touched (the player places his own models).
-	# Because the pass crosses slots, each record NAMES its unit's own seat (data.slot) — the acting
-	# slot would book the other side's repairs on the deployer's account.
-	var forced_any := false
-	var ai_slots: Array = difficulty_by_slot.keys()
-	if ai_slots.is_empty():
-		ai_slots = [ai_slot]
-	var repair_units: Array = []
-	for slot in ai_slots:
-		repair_units += army_manager.get_game_units_for_player(int(slot))
-	for u in repair_units:
-		var unit := u as GameUnit
-		if unit == null or unit.get_alive_count() == 0 or unit_in_reserve(unit) or _is_regiment(unit):
-			continue
-		if (unit.has_method("is_attached") and unit.is_attached()) or not (only.is_empty() or only.has(unit)):
-			continue
-		var blocked := blocked_flying if (unit.has_special_rule("Strider") or unit.has_special_rule("Flying")) else blocked_normal
-		var base_r := _deploy_base_radius(_deploy_models(unit))
-		var unit_moved := false
-		for _pass in range(8):   # each pass re-links one straggler or shrinks the span one step
-			var ms := _moving_models(unit)
-			if ms.size() <= 1 or unit_coherent_now(unit):
-				break
-			var pts := _positions_of(ms)
-			var comp := _largest_link_component_world(_moving_shapes_at(ms, pts))
-			var in_comp := {}
-			for ci in comp:
-				in_comp[int(ci)] = true
-			var moved_one := false
-			for i in range(ms.size()):
-				if in_comp.has(i):
-					continue
-				var spot := _deploy_ring_spot(ms, pts, comp, i, blocked, true, unit, base_r)
-				if spot == Vector3.INF:
-					# Packed zone — FORCE contact beside the group (overlap allowed, terrain-legal);
-					# the caller's follow-up resolve pass separates to contact, chain-preserving.
-					spot = _deploy_ring_spot(ms, pts, comp, i, blocked, false, unit, base_r)
-					if spot != Vector3.INF:
-						forced_any = true
-				if spot != Vector3.INF:
-					var node: Node3D = (ms[i] as ModelInstance).node
-					if node != null and is_instance_valid(node):
-						node.global_position = Vector3(spot.x, node.global_position.y, spot.z)
-						moved_one = true
-			if not moved_one and in_comp.size() == ms.size():
-				# SPREAD case (diagnosis run 8): link-coherent but wider than the max_chain span —
-				# pull the farthest-out model to a forced contact spot beside the innermost one;
-				# every pass shrinks the span until the unit passes its own gate.
-				var anchor := MoveIntent.anchor_of(pts)
-				var far_i := 0
-				var near_j := 0
-				var dmax := -1.0
-				var dmin := INF
-				for i in range(ms.size()):
-					var dd: float = anchor.distance_to(pts[i])
-					if dd > dmax:
-						dmax = dd
-						far_i = i
-					if dd < dmin:
-						dmin = dd
-						near_j = i
-				if far_i != near_j:
-					var spot2 := _deploy_ring_spot(ms, pts, [near_j], far_i, blocked, false, unit, base_r)
-					if spot2 != Vector3.INF:
-						var node2: Node3D = (ms[far_i] as ModelInstance).node
-						if node2 != null and is_instance_valid(node2):
-							node2.global_position = Vector3(spot2.x, node2.global_position.y, spot2.z)
-							moved_one = true
-							forced_any = true
-			if moved_one:
-				unit_moved = true
-				_broadcast_positions(unit)
-				record_decision({"kind": "deploy", "unit": unit.get_name(),
-					"rule": "Deploy coherency repair: stragglers re-placed into chain range of the unit's largest group (%s — a unit never starts torn)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
-					"candidates": [], "chosen": "straggler re-placed", "why": "deploy left a model out of coherency",
-					"data": {"pass": _pass, "slot": int(unit.unit_properties.get("player_id", 0))}})
-			else:
-				# Nothing placeable — make the failure VISIBLE (audits read this) instead of a silent break.
-				record_decision({"kind": "deploy", "unit": unit.get_name(),
-					"rule": "Deploy coherency repair FAILED: no free linked ring spot for the remaining straggler(s)",
-					"candidates": [], "chosen": "still torn", "why": "deploy repair found no legal spot",
-					"data": {"pass": _pass, "models": ms.size(), "comp": comp.size(),
-						"stragglers": ms.size() - comp.size(),
-						"slot": int(unit.unit_properties.get("player_id", 0))}})
-				break   # avoid spinning
-		if repair_in_zone and unit_moved:
-			# Brief deploycoh: a repair may push the unit's own footprint AGAINST a table-edge wall.
-			# Re-check the boxed verdict on the unit's NEW centroid; boxed -> say so, then ONE more
-			# straggler pass biased toward the zone's forward edge. Two attempts, then stop.
-			var cen := MoveIntent.anchor_of(_positions_of(_moving_models(unit)))
-			if _deploy_footprint_boxed(Vector2(cen.x, cen.z), _deploy_footprint_offsets(unit), base_r):
-				record_decision({"kind": "deploy", "unit": unit.get_name(),
-					"rule": "Deploy coherency repair: re-check after the re-place — the unit's own footprint landed boxed at a table edge",
-					"candidates": [], "chosen": "repair left the unit boxed",
-					"why": "the repair moved the unit against a table-edge wall",
-					"data": {"slot": int(unit.unit_properties.get("player_id", 0))}})
-				var zone: Rect2 = _deploy_zone_of.get(unit, Rect2())
-				var fwd_y := zone.position.y if absf(zone.position.y) < absf(zone.end.y) else zone.end.y
-				_repair_once_toward_forward(unit, blocked, base_r, fwd_y)
-	return forced_any
-
-
-## Nearest legal free spot for straggler `idx` on rings around the component's models: linked
-## (edge gap ≤ chain), terrain-legal for this unit, and free of EVERY on-table base.
-func _deploy_ring_spot(ms: Array, pts: Array, comp: Array, idx: int, blocked: Callable,
-		require_free: bool = true, zone_unit: GameUnit = null, zone_base_r := 0.0,
-		forward_y := INF) -> Vector3:
-	var r_i := model_base_radius_m(ms[idx] as ModelInstance)
-	var straggler: Vector3 = pts[idx]
-	var best := Vector3.INF
-	var best_fwd := INF
-	# Component models nearest to the straggler first — the smallest legal correction wins.
-	var order := comp.duplicate()
-	order.sort_custom(func(a, b) -> bool:
-		return straggler.distance_to(pts[int(a)]) < straggler.distance_to(pts[int(b)]))
-	for cj in order:
-		var j := int(cj)
-		var r_j := model_base_radius_m(ms[j] as ModelInstance)
-		var centre: Vector3 = pts[j]
-		# Two ring radii (both inside the 1" link band) × 24 angles — a crowded deploy cluster often
-		# has exactly one free notch, and 12 coarse angles missed it (verification run 3: the repair
-		# fixed one straggler, then broke off silently with the unit still torn).
-		for slack_in in [0.5, 0.85]:
-			var ring: float = r_i + r_j + float(slack_in) * INCHES_TO_METERS
-			for step in range(24):
-				var ang := TAU * float(step) / 24.0
-				var cand := Vector3(centre.x + cos(ang) * ring, straggler.y, centre.z + sin(ang) * ring)
-				# Zone + table-edge gate (brief deploycoh): a re-placed straggler stays inside its unit's
-				# deployment zone and at least base_r + 1" off every table edge. The gate runs in FORCED
-				# mode too — overlap is the one allowance, never off-zone or off-table.
-				if repair_in_zone and zone_unit != null \
-						and not _repair_spot_in_zone(zone_unit, Vector2(cand.x, cand.z), zone_base_r):
-					continue
-				# FORCED mode (require_free=false) is the last resort and skips BOTH gates: the component
-				# itself already stands in/at that terrain (the "least blocked" deploy fallback), and the
-				# caller's follow-up resolve pass settles overlap — a torn unit is worse than either.
-				if require_free:
-					if blocked.is_valid() and bool(blocked.call(Vector2(cand.x, cand.z))):
-						continue
-					if not _deploy_spot_free(cand, r_i, ms[idx] as ModelInstance):
-						continue
-				if is_finite(forward_y):
-					var fwd := absf(cand.z - forward_y)
-					if fwd < best_fwd:
-						best_fwd = fwd
-						best = cand
-					continue
-				return cand
-	return best if is_finite(forward_y) else Vector3.INF
-
-
 ## D6a: which deployment distance gate a placement breaks, "" when none. `models`, `enemy` and
 ## `friends` are [{"pos": Vector2, "radius": float}] (world metres), `markers` [Vector2]. Distances
 ## are base edge to base edge; a marker is a point. `friends` empty = the side's FIRST unit, which is
@@ -9931,73 +9752,6 @@ func bases_of_slot(slot: int, except_unit: GameUnit = null, non_scout_only: bool
 				var p := mi.node.global_position
 				out.append({"pos": Vector2(p.x, p.z), "radius": model_base_radius_m(mi)})
 	return out
-
-
-## Zone + table-edge legality of a repair spot (brief deploycoh): the spot must sit inside the
-## unit's recorded deployment zone (`_deploy_zone_of`, set by `_deploy_place_id` — no record, e.g.
-## a scout band, means the ZONE rule is skipped but the table rule never is) and its centre at
-## least base_r + 1" from every table edge.
-func _repair_spot_in_zone(unit: GameUnit, p: Vector2, base_r: float) -> bool:
-	if _deploy_zone_of.has(unit) and not (_deploy_zone_of[unit] as Rect2).has_point(p):
-		return false
-	if _deploy_zone_of.has(unit) and not _deploy_zone_shapes.is_empty() and not base_in_deploy_zone(_deploy_zone_shapes, p, base_r):
-		return false   # D5: the whole base inside the catalog zone shape (a disc), not only its bounding rect
-	var margin := base_r + INCHES_TO_METERS
-	var h := _table_half_extents()
-	return absf(p.x) <= h.x - margin and absf(p.y) <= h.y - margin
-
-
-## Second repair attempt (brief deploycoh): the boxed re-check found the FIRST repair drove the
-## unit's own footprint against a table-edge wall. ONE more straggler pass, biased toward the
-## zone's forward edge, to pull the unit's centre back into free space. Bounded: a single pass.
-func _repair_once_toward_forward(unit: GameUnit, blocked: Callable, base_r: float,
-		forward_y: float) -> void:
-	var ms := _moving_models(unit)
-	if ms.size() <= 1 or unit_coherent_now(unit):
-		return
-	var pts := _positions_of(ms)
-	var comp := _largest_link_component_world(_moving_shapes_at(ms, pts))
-	var in_comp := {}
-	for ci in comp:
-		in_comp[int(ci)] = true
-	var moved := false
-	for i in range(ms.size()):
-		if in_comp.has(i):
-			continue
-		var spot := _deploy_ring_spot(ms, pts, comp, i, blocked, true, unit, base_r, forward_y)
-		if spot == Vector3.INF:
-			continue
-		var node: Node3D = (ms[i] as ModelInstance).node
-		if node != null and is_instance_valid(node):
-			node.global_position = Vector3(spot.x, node.global_position.y, spot.z)
-			moved = true
-	if moved:
-		_broadcast_positions(unit)
-		record_decision({"kind": "deploy", "unit": unit.get_name(),
-			"rule": "Deploy coherency repair: stragglers re-placed into chain range of the unit's largest group (%s — a unit never starts torn)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
-			"candidates": [], "chosen": "straggler re-placed", "why": "deploy left a model out of coherency",
-			"data": {"attempt": 2, "slot": int(unit.unit_properties.get("player_id", 0))}})
-
-
-## No on-table base (any unit, any side) overlaps a base of radius `r` at `cand` — placement-free test.
-func _deploy_spot_free(cand: Vector3, r: float, moving: ModelInstance) -> bool:
-	for pid in [human_slot, ai_slot]:
-		for u in army_manager.get_game_units_for_player(pid):
-			var gu := u as GameUnit
-			if gu == null:
-				continue
-			var members: Array = [gu]
-			if gu.has_method("get_attached_heroes"):
-				members = members + gu.get_attached_heroes()
-			for mem in members:
-				for m in (mem as GameUnit).get_alive_models():
-					var mi := m as ModelInstance
-					if mi == moving or mi.node == null or not is_instance_valid(mi.node):
-						continue
-					var gap := Vector2(cand.x - mi.node.global_position.x, cand.z - mi.node.global_position.z).length()
-					if gap < r + model_base_radius_m(mi) + 0.002:
-						return false
-	return true
 
 
 ## Post-deploy absolute overlap cleanup (field-test finding 3 — "ZERO overlapping bases after every AI
@@ -10238,42 +9992,6 @@ func _resolve_deploy_overlaps(only: Array = []) -> void:
 							var p1: Vector3 = cfg[i]
 							cfg[i] = Vector3(p1.x + zshift.x, p1.y, p1.z + zshift.y)
 			_apply_model_positions(models, cfg)
-
-
-const DEPLOY_EXIT_REACH_M := 0.3048        # one 12" move: the ray a base must be able to slide along
-const DEPLOY_EXIT_DIRS := 16
-const DEPLOY_EXIT_CLEARANCE_PAD_M := 0.005  # below the 2 cm deploy wall margin: the base starts clear
-
-
-## Deploy exit test (maintainer test game 2026-09-21): a Tactical Walker was set down between two ruin
-## walls whose opening was narrower than its base and stayed boxed all game — the spot was legal for
-## every deploy check (floor, walls at 2 cm, no bisect) and illegal for every move. A spot is vetoed
-## when the unit's bases cannot slide one full move in ANY of 16 compass directions without the base
-## edge clipping a wall — the movement planner's own swept-disc wall test at the moving base's
-## clearance. Straight rays only: a cramped-but-escapable spot may be vetoed (conservative — the
-## next-best spot is taken), a spot with no straight 12" exit is boxed for a base that cannot pass
-## its walls. Mirrored in the core's deployment (footprint_boxed).
-func _deploy_footprint_boxed(spot: Vector2, footprint: Array, base_r: float) -> bool:
-	var walls := _rest_walls()
-	if walls.is_empty():
-		return false
-	var offsets: Array = footprint if not footprint.is_empty() else [Vector2.ZERO]
-	var clearance := base_r + DEPLOY_EXIT_CLEARANCE_PAD_M
-	for k in range(DEPLOY_EXIT_DIRS):
-		var ang := TAU * float(k) / float(DEPLOY_EXIT_DIRS)
-		var ray := Vector2(cos(ang), sin(ang)) * DEPLOY_EXIT_REACH_M
-		var clear := true
-		for off in offsets:
-			var p: Vector2 = spot + (off as Vector2)
-			for w in walls:
-				if Geom2D.wall_blocks(p, p + ray, Geom2D.wall_a(w), Geom2D.wall_b(w), clearance):
-					clear = false
-					break
-			if not clear:
-				break
-		if clear:
-			return false
-	return true
 
 
 const AMBUSH_MIN_ENEMY_DIST_M := 0.2286   # OPR: Ambush arrivals deploy MORE THAN 9" from enemy units
