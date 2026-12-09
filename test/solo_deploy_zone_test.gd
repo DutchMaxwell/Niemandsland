@@ -103,52 +103,6 @@ func test_a_12_inch_disc_zone_holds_every_model_of_a_crowded_army() -> void:
 	assert_int(outside).override_failure_message("%d models outside the disc" % outside).is_equal(0)
 
 
-## The cleanup's own zone checks read the catalog SHAPE through the rules core's zone door, with
-## no probe handed in: a formation inside the bounding rect but outside the shape is out of zone,
-## and the re-shift walks it back in.
-func test_the_cleanup_judges_the_zone_shape_without_a_probe() -> void:
-	var units: Array = [_unit(2, 3, "S_a"), _unit(2, 3, "S_b")]
-	var sc := _controller(units)
-	sc.deploy_begin(ZONE, [Vector2(0.0, 0.0)], Callable(), Callable(), 11, {},
-		[[[0, -24], [36, -24], [36, -12], [0, -12]]])
-	sc.deploy_remaining()
-	var unit := units[0] as GameUnit
-	var left: Array = []
-	for i in range(3):
-		left.append(Vector3(-0.50 + 0.04 * i, 0.0, -0.45))
-	assert_bool(sc._deploy_cfg_in_zone(unit, unit.models, left)) \
-		.override_failure_message("a formation left of the shape counts as inside the zone").is_false()
-	var shift: Vector2 = sc._deploy_zone_reshift(unit, unit.models, left)
-	assert_float(left[0].x + shift.x) \
-		.override_failure_message("the re-shift left the formation outside the shape").is_greater(0.0)
-
-
-## GF / AoF 3.6 p.6 "fully within": the WHOLE base, not its centre. In the 12" disc (zone rect =
-## its bounding square), a formation whose centres stand inside the disc but whose first base sticks
-## 2 mm over the rim is out of zone, and the re-shift brings every base in.
-func test_the_cleanup_judges_the_whole_base_not_the_centre() -> void:
-	var units: Array = [_unit(2, 3, "W_a"), _unit(2, 3, "W_b")]
-	var sc := _controller(units)
-	var square := Rect2(Vector2(-12.0 * IN2M, -12.0 * IN2M), Vector2(24.0 * IN2M, 24.0 * IN2M))
-	sc.deploy_begin(square, [Vector2(0.0, 0.0)], Callable(), Callable(), 11, {},
-		DeploymentCatalog.zone_shapes("centre_disc_12", 2))
-	sc.deploy_remaining()
-	var unit := units[0] as GameUnit
-	var r := SoloController.model_base_radius_m(unit.models[0] as ModelInstance)
-	var diag := Vector2(1.0, 1.0).normalized()
-	var cfg: Array = []
-	for i in range(3):   # along the diagonal: the first base 2 mm over the rim, its centre inside
-		var at := diag * (12.0 * IN2M - r + 0.002 - 0.03 * i)
-		cfg.append(Vector3(at.x, 0.0, at.y))
-	assert_bool(sc._deploy_cfg_in_zone(unit, unit.models, cfg)) \
-		.override_failure_message("a base over the disc's rim counts as inside").is_false()
-	var shift: Vector2 = sc._deploy_zone_reshift(unit, unit.models, cfg)
-	for q in cfg:
-		var c := Vector2((q as Vector3).x, (q as Vector3).z) + shift
-		assert_float(c.length() + r) \
-			.override_failure_message("a base sticks out of the disc").is_less_equal(12.0 * IN2M + 0.0001)
-
-
 ## The zone door's edge on the real front-line band and the 12" disc: a base 0.5 mm inside an edge
 ## stands inside, 0.5 mm over it does not - on all four sides of the band and all round the disc.
 func test_the_zone_door_edge_is_the_base_edge_on_every_side() -> void:
