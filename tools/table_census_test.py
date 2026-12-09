@@ -1119,6 +1119,23 @@ def test_a_bare_call_in_a_file_that_defines_its_own_function_of_that_name_is_not
     assert "new caller of scripts/a.gd:old_b: scripts/b.gd:other" in res.stdout
 
 
+def test_no_member_of_a_whole_file_ai_layer_id_is_exempt_for_rule_code_not_even_by_a_named_neutral_entry(tmp_path):
+    # Review probe: a member that reads table state (no die in it) named "neutral" must not let counted rule code use
+    # the AI layer; there is no exemption key, so a manifest that still carries one changes nothing.
+    rule = "scripts/main.gd:_solo_hits"
+    whole = ai_manifest({"scripts/solo/chooser.gd": "the whole chooser"}, grp=[], rules=[rule])
+    probe = AI_PROD + '\nfunc reach_bonus(unit) -> float:\n\treturn float(unit.get("range_bonus_in"))\n'
+    rules = "extends Node\n\nfunc _solo_hits(u) -> float:\n\treturn Chooser.reach_bonus(u)\n"
+    root = ai_repo(tmp_path, whole, rules)
+    (root / "scripts/solo/chooser.gd").write_text(probe)
+    used = f"ai_layer scripts/solo/chooser.gd is used by rule code {rule} (group rules)"
+    for neutral in ({}, {"scripts/solo/chooser.gd:reach_bonus": "reads a stat, decides nothing"}):
+        whole["ai_layer_neutral"] = neutral
+        (root / "tools/table_census.json").write_text(json.dumps(whole))
+        res = run(root, "--check")
+        assert res.returncode == 1 and used in res.stdout, (neutral, res.stdout)
+
+
 def git_repo(tmp_path):
     """The fixture as a git repo on `main` with the census tool in it (the base report runs the base's own tool)."""
     root = repo(tmp_path)

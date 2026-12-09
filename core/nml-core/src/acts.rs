@@ -1007,7 +1007,16 @@ pub const EPOCH_124_SHRED_STACKS: u32 = 124;
 ///   the Artillery target test) read the static stamp, so a moved shrouded target still cut every shot. They now read
 ///   `sim::sight_def`, the same gate.
 pub const EPOCH_125_SHROUD_SIGHT_LIVE: u32 = 125;
-pub const CURRENT_RULES_EPOCH: u32 = 125;
+/// EPOCH 126 (the deployment transport fill as the table runs it): `CURRENT_RULES_EPOCH` is bumped to 126 and the recorder
+/// mirror (`act_recorder.gd`) stamps 126 in the same change. Records stamped 125 or below replay byte-exact.
+/// - Transport(X) (GF Core Rules v3.6.0): "May transport up to X friendly models or Heroes with up to Tough(6), and
+///   non-Heroes with up to Tough(3) which occupy 3 spaces each. Transports may deploy with units inside". The core's
+///   `deployment::deploy_begin` filled each transport counting one space per UNIT and left the filled cargo in the
+///   deploying roster, so the cargo drew its own group, section and order slot and deployed as its own drop. It now
+///   counts each unit's `UnitSpec::embark_spaces` (`transport_fill_spaces`, the table's `deploy_fill` door) and the cargo
+///   leaves the roster before the groups are drawn - it rides its transport, as `SoloController.deploy_begin` does.
+pub const EPOCH_126_DEPLOY_CARGO_ABOARD: u32 = 126;
+pub const CURRENT_RULES_EPOCH: u32 = 126;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2406,7 +2415,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 125, "the live epoch is EPOCH_125_SHROUD_SIGHT_LIVE");
+        assert_eq!(CURRENT_RULES_EPOCH, 126, "the live epoch is EPOCH_126_DEPLOY_CARGO_ABOARD");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2416,11 +2425,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":125}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":126}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 125"
+            "a fresh play_game() now stamps the bumped epoch, 126"
         );
     }
 

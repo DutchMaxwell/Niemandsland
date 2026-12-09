@@ -1339,7 +1339,7 @@ func _solo_activate_one_ai_body() -> GameUnit:
 		CoreActivation.hold_beats(self, unit, "move_through", CoreActivation.MOVE_THROUGH)
 	# M1: a charge's Hit & Run step and Retreating Strike are the core's (its charge call steps the charger after the melee).
 	var hnr_attacked: bool = bool(report.get("can_shoot", false))
-	var _prof_atk_t0 := BattleSim.prof_t0()   # NML-1072: live shoot/melee resolution
+	var _prof_atk_t0 := PhaseTimer.start()   # NML-1072: live shoot/melee resolution
 	if bool(report.get("can_shoot", false)):
 		await _run_ai_shooting(report)
 	elif report.has("core_dangerous") or report.has("core_through") or report.has("cast_door") or report.has("core_beats") \
@@ -1349,7 +1349,7 @@ func _solo_activate_one_ai_body() -> GameUnit:
 		# One core M1: every AI charge resolves in the core (charge, strikes, result, morale, consolidation, Hit & Run); a charge
 		# it cannot take is held with one line, never resolved by a table.
 		await CoreActivation.run_ai_charge(self, unit, report)
-	BattleSim.prof_mark("attack", _prof_atk_t0)
+	PhaseTimer.mark("attack", _prof_atk_t0)
 	if report.has("cast_door"):   # CC-13a: casts left to the core and no core call ran (a branch above): a defect, reported, not repaired after the fact
 		push_error("%s: the cast door took %d casts and no core call resolved them" % [unit.get_name(), (report.get("casts", []) as Array).size()])
 		report.erase("cast_door")
@@ -2271,16 +2271,16 @@ func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 	await _solo_both_ai_opening()   # round 1's Growth markers, then Rapid Ambush (which may land before the first activation)
 	while not _solo_game_finished:
 		var round_no: int = opr_army_manager.current_round
-		var _prof_rd_t0 := BattleSim.prof_t0()   # NML-1072: round-transition bookkeeping
+		var _prof_rd_t0 := PhaseTimer.start()   # NML-1072: round-transition bookkeeping
 		if round_no >= 2:
 			await _solo_both_ai_round_start(round_no)
-		BattleSim.prof_mark("round", _prof_rd_t0)
+		PhaseTimer.mark("round", _prof_rd_t0)
 		var last_side: int = await _solo_run_both_ai_round(opener)
 		# The side that did NOT take the last activation opens the next round (GF/AoF v3.5.1 round-opener rule;
 		# finding 7 — never back-to-back across the boundary). If the round had no activation, keep the opener.
 		if last_side != 0:
 			opener = 2 if last_side == 1 else 1
-		_prof_rd_t0 = BattleSim.prof_t0()
+		_prof_rd_t0 = PhaseTimer.start()
 		# NML-1010 wave C gate (C9.2): the round-end referee record — the board BEFORE the
 		# referee, the ledger after it. Dump mode only (NML_ACT_DUMP); no capture otherwise.
 		var referee_pre: Dictionary = solo_controller.capture_board() if AiActRecorder.active() else {}
@@ -2290,7 +2290,7 @@ func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 		if round_no >= _solo_total_rounds():
 			if core_h > 0:
 				solo_controller._core_node_ready().release(core_h)
-			BattleSim.prof_mark("round", _prof_rd_t0)
+			PhaseTimer.mark("round", _prof_rd_t0)
 			if not _solo_game_finished:
 				_solo_game_finished = true
 				_solo_show_game_summary()
@@ -2309,7 +2309,7 @@ func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 			opener = core_opener
 		elif battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL, "Round %d begins" % opr_army_manager.current_round, true)
-		BattleSim.prof_mark("round", _prof_rd_t0)
+		PhaseTimer.mark("round", _prof_rd_t0)
 		if solo_round_done.is_valid():
 			await solo_round_done.call(round_no)   # harness: the board round_no ENDED on, nothing else acting
 	_solo_ai_busy = false
@@ -6130,14 +6130,14 @@ func _solo_sighted_count(shooter: GameUnit, target: GameUnit, range_in: int, ign
 		pairs_out = null, first_hit := false, blockers = null, own_models_only := false) -> int:
 	if shooter == null or target == null:
 		return 0
-	var _prof_sight_t0 := BattleSim.prof_t0()   # NML-1072: LOS/sight computation
+	var _prof_sight_t0 := PhaseTimer.start()   # NML-1072: LOS/sight computation
 	# G4-T5 (EPOCH_73_V36): an OVAL base's circumscribed radius overstates the slack, so a shot the
 	# ruler refuses could pass. Measure the nearest real base-edge gap first; LOS and the per-model
 	# count below stay untouched.
 	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
 			and (_solo_unit_has_oval(shooter) or _solo_unit_has_oval(target)) \
 			and _solo_shoot_gap_in(shooter, target, INF, own_models_only) > float(range_in):
-		BattleSim.prof_mark("sight", _prof_sight_t0)
+		PhaseTimer.mark("sight", _prof_sight_t0)
 		return 0
 	var target_positions: Array = []
 	var target_members: Array = [target]
@@ -6158,7 +6158,7 @@ func _solo_sighted_count(shooter: GameUnit, target: GameUnit, range_in: int, ign
 	var edge_slack_m: float = _solo_unit_base_radius_m(shooter) + _solo_unit_base_radius_m(target)
 	var _sighted := SoloController.sighted_models(SoloController.alive_positions(shooter), target_positions,
 		float(range_in) * MoveIntent.INCHES_TO_METERS + edge_slack_m, los, pairs_out, first_hit)
-	BattleSim.prof_mark("sight", _prof_sight_t0)
+	PhaseTimer.mark("sight", _prof_sight_t0)
 	return _sighted
 
 
@@ -10251,6 +10251,8 @@ func _solo_log_target_refusal(target: GameUnit, verdict: String) -> void:
 
 ## "" when the target is attackable, else the human-readable reason. Shooting validity is PER MODEL
 ## (GF v3.5.1 p.8): the target is valid when at least ONE of the attacker's models has range + LOS.
+## Shoot-target DOOR: the rules core decides (CoreActivation.shoot_verdict); the table maths below runs only under
+## NML_ONE_CORE_ACTIVATION=0, the documented old flow.
 func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) -> String:
 	if SoloController.combined_alive(attacker) <= 0:
 		return "attacker destroyed"
@@ -10271,6 +10273,9 @@ func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) ->
 					% [info["height_in"], SoloController.melee_vertical_in(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(attacker))]
 			gap = info["gap_in"]
 		return "not in melee range (%.1f\" — move into base contact)" % gap
+	if CoreActivation.enabled():
+		return _solo_target_refusal(attacker, target, CoreActivation.shoot_verdict(self, attacker, target))
+	CoreActivation.say_old_flow_target(self)
 	# B11 (test game 2): the refusal message measures base-EDGE to base-edge between the NEAREST
 	# model pair — the same figure the ruler shows (the old unit-centre distance disagreed with the
 	# player's own measurement by both base radii, ~5" on large bases).
@@ -10310,6 +10315,37 @@ func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) ->
 			and not SoloController.indirect_ignores_los(attacker, _solo_unit_held(attacker)) else ""
 		return "no model has line of sight" + hold_note + _solo_los_refusal_detail(attacker, target)
 	return ""
+
+
+## Shoot-target DOOR, refusal text only: "" when the core's verdict lets a weapon roll; else WHY, from the core's record
+## (the reach after the target's cuts and their names, a lost Indirect waiver) plus the table's own measure (B11: the
+## base-edge gap the ruler shows) and the LOS blocker (#205). A verdict without a record (no session) says its reason.
+func _solo_target_refusal(attacker: GameUnit, target: GameUnit, v: Dictionary) -> String:
+	if bool(v.get("ok", false)):
+		return ""
+	if v.has("refused"):
+		return str(v["refused"])
+	var dist := solo_controller.nearest_melee_gap_in(attacker, target)
+	if dist == INF:
+		dist = MoveIntent.distance_inches(solo_controller.unit_centre(attacker), solo_controller.unit_centre(target))
+	var shots: Array = v.get("shots", [])
+	var spent: Array = shots.filter(func(x: Dictionary) -> bool: return str(x["why"]) == "Limited: used up").map(
+		func(x: Dictionary) -> String: return str(x["weapon"]))
+	if not spent.is_empty() and shots.all(func(x: Dictionary) -> bool: return str(x["why"]) == "Limited: used up"):
+		return "no ready ranged weapon: %s used up (Limited, once per game)" % ", ".join(PackedStringArray(spent))
+	if shots.is_empty():
+		return "out of range (%.1f\" edge to edge)" % dist if AiArchetype.max_range_inches(_solo_all_weapons(attacker)) > 0 else "no ranged weapons"
+	var reach := -1.0
+	var cut := ""
+	var hold := false
+	for shot in shots:
+		reach = maxf(reach, float(shot.get("reach", -1.0)))
+		cut = str(shot.get("cut", "")) if cut == "" else cut
+		hold = hold or bool(shot.get("hold_lost", false))
+	if reach >= 0.0 and dist > reach:
+		return "out of range (%.1f\" edge to edge > %d\"%s)" % [dist, int(reach), (" — " + cut) if cut != "" else ""]
+	return "no model has line of sight" + (" (Indirect needs Hold: the unit moved this round)" if hold else "") \
+		+ _solo_los_refusal_detail(attacker, target)
 
 
 ## #205 — WHO blocks (community: a rules-correct refusal read as a bug because nothing named

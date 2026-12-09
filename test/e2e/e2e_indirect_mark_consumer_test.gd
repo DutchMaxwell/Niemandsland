@@ -118,7 +118,7 @@ func test_control_an_unmarked_enemy_stays_illegal_behind_the_wall() -> void:
 		.override_failure_message("control fixture: the wall must block the lane — without a real " +
 			"sight blocker the marked case below proves nothing") \
 		.is_equal(0)
-	var why: String = _main._solo_validate_target(bearer, target, false)
+	var why: String = SoloHarness.target_check(_main, bearer, target)
 	assert_str(why) \
 		.override_failure_message("control fixture: WITHOUT the mark the enemy behind the sight " +
 			"blocker must stay an illegal target (refusal: '%s')" % why) \
@@ -139,7 +139,7 @@ func test_a_marked_enemy_behind_a_sight_blocker_becomes_a_legal_shooting_target(
 	assert_int(_main._solo_sighted_count(bearer, target, 36)) \
 		.override_failure_message("fixture: the sight blocker must be real even for the marked case") \
 		.is_equal(0)
-	var why: String = _main._solo_validate_target(bearer, target, false)
+	var why: String = SoloHarness.target_check(_main, bearer, target)
 	assert_str(why) \
 		.override_failure_message("STANDALONE_SWEEP Indirect Mark — the marked enemy behind a sight " +
 			"blocker must be a LEGAL shooting target for the marking side (the mark's attackers-side " +
