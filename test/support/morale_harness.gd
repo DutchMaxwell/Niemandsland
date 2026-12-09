@@ -89,6 +89,8 @@ static func morale_test(main: Node, unit: GameUnit, owner: String, melee := fals
 		await CoreActivation.land_step(main, unit, r.get("landings", []), start_models, {})
 	elif int(r.get("self_wounds", 0)) > 0:
 		await main._solo_apply_wounds(unit, int(r["self_wounds"]))
+	if bool(opts["land"]) and str(r.get("outcome", "")) == "routed":
+		return false   # the door's landing took the routed chain off the table, as `CoreActivation._step_effect`
 	return await main._solo_apply_morale_outcome(unit, str(r.get("outcome", "passed")), bool(r.get("already_shaken", false)), bool(opts["land"]))
 
 

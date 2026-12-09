@@ -8797,8 +8797,7 @@ func _solo_aura_hero_for_morale(unit: GameUnit, own_quality: int) -> Dictionary:
 	return best
 
 
-## `core_said`: the morale door landed the test (`land`) and said its outcome line; the table keeps the Shaken state.
-func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken: bool, core_said := false) -> bool:
+func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken: bool, core_said := false) -> bool:   # core_said: the door said the line
 	match outcome:
 		"passed":
 			if battle_log != null and not core_said:
@@ -8812,8 +8811,6 @@ func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken:
 			if battle_log != null and not core_said:
 				battle_log.log_event(BattleLog.Category.COMBAT, "%s fails morale — Shaken" % unit.get_name())
 		"routed":
-			if core_said:
-				return false   # the door's landing took the unit and its joined heroes off the table
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.COMBAT, "%s fails morale at half strength — ROUTS" % unit.get_name())
 			await _solo_apply_wounds(unit, unit.models.size() * 12, false)   # overkill wipes the unit via the normal flows

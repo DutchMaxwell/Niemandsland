@@ -4768,7 +4768,9 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 	if bool(r.get("morale_checked", false)) or bool(r.get("triggered", false)):
 		var core_landed := bool(core_opts.get("land", false))   # the door landed the self-wounds / the rout and said the outcome
 		if int(r.get("self_wounds", 0)) > 0 and not core_landed: await main._solo_apply_wounds(unit, int(r["self_wounds"]))
-		await main._solo_apply_morale_outcome(unit, str(r.get("outcome", "passed")), bool(r.get("already_shaken", false)), core_landed)
+		var outcome := str(r.get("outcome", "passed"))
+		if not (core_landed and outcome == "routed"):   # a routed chain the door landed is off the table already
+			await main._solo_apply_morale_outcome(unit, outcome, bool(r.get("already_shaken", false)), core_landed)
 	return r
 
 
