@@ -643,6 +643,14 @@ func test_the_table_morale_resolver_is_gone() -> void:
 		assert_str(_span(math_src, gone)).override_failure_message("%s still in ai_combat_math.gd" % gone).is_empty()
 
 
+## wounds lane PR-C: the table's own hero morale aura is gone; the core decides where a Hero lends (`hero_morale_available`).
+func test_the_table_hero_morale_aura_is_gone() -> void:
+	assert_str(_span(_source(MAIN), "func _solo_aura_hero_for_morale(")).override_failure_message("the table's hero aura is back").is_empty()
+	var probes := _span(_source("res://scripts/solo/core_activation.gd"), "static func hero_morale_probes(")
+	assert_str(probes).override_failure_message("hero_morale_probes not found: the scan is blind").is_not_empty()
+	assert_bool(probes.contains("_solo_aura_hero_for_morale(")).is_false()
+
+
 func test_the_table_round_end_and_winner_resolvers_are_gone() -> void:
 	var main_src := _source(MAIN)
 	for gone in ["func _solo_auto_seize(", "func _solo_secret_reveals(", "func _solo_book_mission_vp(", "func _solo_alive_radii("]:
