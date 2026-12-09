@@ -62,8 +62,7 @@ func test_a_casualty_gets_its_marker_over_its_eye() -> void:
 	var pip: MeshInstance3D = p.mark_model(ResultPipsScript.Kind.KILL, mi, 1)
 	assert_int(int((pip.material_override as ShaderMaterial).get_shader_parameter("shape"))) \
 		.is_equal(ResultPipsScript.Kind.KILL)
-	var eye_m := VolumetricLos.height_in_for_base_mm(VolumetricLos.model_base_radius_m(mi) * 2000.0) \
-		* VolumetricLos.INCHES_TO_METERS
+	var eye_m := SoloController.sight_height_m(mi)
 	assert_float(pip.global_position.y).is_equal_approx(0.1 + eye_m + ResultPipsScript.LIFT_M, 1e-5)
 	assert_float(pip.global_position.x).is_equal_approx(0.5, 1e-6)
 
@@ -169,7 +168,7 @@ func test_wound_colour_is_distinct_and_rings_sit_outside_the_base() -> void:
 	var p = _pips()
 	var mi1 := _model_at(Vector3(0.0, 0.0, 0.0))
 	var mi2 := _model_at(Vector3(0.04, 0.0, 0.0))
-	var base_r := VolumetricLos.model_base_radius_m(mi1)
+	var base_r := OPRArmyManager.mean_base_radius_m(mi1)
 	var w_pip: MeshInstance3D = p.mark_model(ResultPipsScript.Kind.WOUND, mi1, 1)
 	var k_pip: MeshInstance3D = p.mark_model(ResultPipsScript.Kind.KILL, mi2, 1)
 	var w_ring_r := float((w_pip.material_override as ShaderMaterial).get_shader_parameter("ring_radius"))
