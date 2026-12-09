@@ -13817,7 +13817,7 @@ func _on_battle_log_dead(node, dead: bool) -> void:
 
 ## Pooled regiment wounds (single seam in apply_regiment_wounds — covers radial, card and remote edits).
 func _on_battle_log_regiment_wounds(unit_name: String, delta: int, remaining: int, pool: int) -> void:
-	if battle_log == null:
+	if battle_log == null or _core_said_losses:   # a core landing said its wounds line (`CoreActivation._land_regiment`)
 		return
 	if delta > 0:
 		battle_log.on_wounds(unit_name, delta, remaining, pool)

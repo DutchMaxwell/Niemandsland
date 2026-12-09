@@ -336,6 +336,11 @@ static func wound_pick(main: Node, target: GameUnit, index: int) -> bool:
 	return true
 
 
+## The table's own wound path (`_solo_apply_wounds`): a regiment takes `wounds` on its pool, the back row first.
+static func pooled_wounds(main: Node, unit: GameUnit, wounds: int) -> void:
+	await main._solo_apply_wounds(unit, wounds)
+
+
 ## One AI volley through the core, as the solo loop runs it: capture the AI activation's core
 ## handle, run the AI shooting body for `report`, then release the handle.
 static func ai_shoot_through_core(main: Node, report: Dictionary) -> void:

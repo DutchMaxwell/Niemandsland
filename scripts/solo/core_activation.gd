@@ -2633,6 +2633,10 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 				done["moved_self"] = _moved_model(start_models, lgu, entry["moved_to"])
 			_land_push(main, lgu, entry["moved_to"], start_models, done, key)
 			continue
+		var reg = main.opr_army_manager.regiments.get(lgu.unit_id) if lgu != null else null
+		if reg != null:   # AoF:R p.9: a regiment's wounds go on its pool, the back row first (`_land_regiment`)
+			await _land_regiment(main, lgu, reg, entry, "%d:%s" % [event, entry["unit"]], by_slot, done)
+			continue
 		var died: Array[ModelInstance] = []
 		for lm in entry["models"]:
 			var m: ModelInstance = _model_at(start_models, lgu, lm["at"]) if lgu != null else null
@@ -2670,6 +2674,44 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 			main._core_said_losses = bool(entry.get("loss_line", false))   # step 27: the core said this loss line
 			await main._solo_remove_dead_models(lgu, died, int(lgu.unit_properties.get("player_id", 1)))
 			main._core_said_losses = false
+
+
+## AoF: Regiments p.9 ("remove one model as a casualty from the back row"): a landing on a regiment goes on its wound pool
+## (`apply_regiment_wounds`), as the table's own `_solo_apply_wounds` does, so the counter, the rearmost models and the tray
+## stay one and a later pooled wound revives nobody. The core's per-slot picks give only the count: `done["regw:<unit>"]` keeps
+## each capture slot's wounds as the core left them. The models the pool took are remembered in `done` for `land_delta`.
+static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: String, by_slot: Array, done: Dictionary) -> void:
+	var wkey := "regw:%s" % gu.unit_id
+	if not done.has(wkey):
+		done[wkey] = by_slot.map(func(m: ModelInstance) -> int: return m.wounds_current)
+	var core_w: Array = done[wkey]
+	var landed := 0
+	for lm in entry["models"]:
+		var slot := int(lm["slot"])
+		if done.has("%s:%d" % [key, slot]) or slot < 0 or slot >= core_w.size():
+			continue
+		done["%s:%d" % [key, slot]] = null
+		var now := 0 if bool(lm["dead"]) else int(lm["wounds_left"])
+		landed += int(core_w[slot]) - now
+		core_w[slot] = now
+	if landed == 0:
+		return
+	var alive := gu.get_alive_models()
+	var pool_left := 0
+	for m in alive:
+		pool_left += (m as ModelInstance).wounds_current
+	var final_taken := int(reg.wounds_taken) + landed
+	main._core_said_losses = bool(entry.get("loss_line", false))   # the core said the wounds line: the pool's signal stays quiet
+	if not alive.is_empty() and landed >= pool_left and main._solo_combined_alive(gu) == alive.size() \
+			and not main._solo_split_rules(gu).is_empty():   # the pool's own Split order (`_solo_apply_wounds`)
+		if alive.size() > 1:
+			main.opr_army_manager.apply_regiment_wounds(reg, int(reg.wounds_taken) + pool_left - 1)
+		await main._solo_split_from_last_model(gu, gu.get_alive_models()[0] as ModelInstance)
+	main.opr_army_manager.apply_regiment_wounds(reg, final_taken)
+	main._core_said_losses = false
+	for i in alive.size():
+		if not (alive[i] as ModelInstance).is_alive:
+			done["%s:r%d" % [key, i]] = alive[i]
 
 
 ## H-8 (Plan H): a pre-attack beat's push (Mind Control) as its own step event: the unit's living models, in capture slot order,
