@@ -1399,7 +1399,12 @@ fn shred_faces(faces: &[u8], reroll: &[u8], low: i64, target: i64) -> i64 {
 
 /// Rules 3.6 (SHO-14) — `Pierce`: the save ignores POSITIVE Defense modifiers; Armor and negatives stay.
 pub(crate) fn pierce_ignores(p: &ShootProfile, epoch_ctx: &Ctx) -> bool {
-    rule_on(epoch_ctx.rules_epoch, EPOCH_73_V36) && p.rules.iter().any(|r| r.trim() == "Pierce")
+    pierce_ignores_of(&p.rules, epoch_ctx.rules_epoch)
+}
+
+/// `pierce_ignores` on a bare rule list at `rules_epoch`: the AI estimate's question about a weapon it has no profile of.
+pub fn pierce_ignores_of(rules: &[String], rules_epoch: u32) -> bool {
+    rule_on(rules_epoch, EPOCH_73_V36) && rules.iter().any(|r| r.trim() == "Pierce")
 }
 
 /// One-core P3 step 25: `save_threshold_text` (main.gd:11634) — Defense `d` worsened by AP `a`; a natural 6

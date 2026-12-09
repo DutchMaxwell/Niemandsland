@@ -5883,7 +5883,7 @@ static func ranged_shroud_reach_in(reach_in: float, target: GameUnit) -> float:
 	var spec := ranged_shroud_spec(target)
 	if spec.is_empty():
 		return reach_in
-	return AiCombatMath.shrouded_reach(reach_in, float(spec["range_penalty_in"]), float(spec["floor_in"]))
+	return CoreActivation.rules_core().combat_shrouded_reach(reach_in, float(spec["range_penalty_in"]), float(spec["floor_in"]))
 
 
 ## #845 option (b) — the ONE-charge reach bonus a friendly unit gets against a TARGET carrying an
@@ -5922,7 +5922,7 @@ static func melee_shroud_charge_in(rush_in: float, target: GameUnit, round_now :
 		return rush_in
 	if AiEv.most_models_family_on(target, "Melee Shrouding") and not _shroud_gone(target, RulesRegistry.lookup(
 			RulesRegistry.system_of_unit(target), RulesRegistry.faction_of_unit(target), "Melee Shrouding").get("params", {}), round_now):
-		return AiCombatMath.shrouded_reach(rush_in,
+		return CoreActivation.rules_core().combat_shrouded_reach(rush_in,
 			float(RulesRegistry.unit_param(target, "Melee Shrouding", "move_penalty_in", AiCombatMath.SHROUD_CHARGE_PENALTY_IN)),
 			float(RulesRegistry.unit_param(target, "Melee Shrouding", "floor_in", AiCombatMath.SHROUD_FLOOR_IN)))
 	# Coverage wave: Melee-Shrouding aliases AND the melee half of composite Ranged-Shrouding
@@ -5937,7 +5937,7 @@ static func melee_shroud_charge_in(rush_in: float, target: GameUnit, round_now :
 			var pen := float(sp.get("move_penalty_in", sp.get("melee_move_penalty_in", 0.0)))
 			if pen <= 0.0 or _shroud_gone(target, sp, round_now):
 				continue
-			return AiCombatMath.shrouded_reach(rush_in, pen,
+			return CoreActivation.rules_core().combat_shrouded_reach(rush_in, pen,
 				float(sp.get("melee_floor_in", sp.get("floor_in", AiCombatMath.SHROUD_FLOOR_IN))))
 	return rush_in
 

@@ -34,9 +34,6 @@ const RENDING_AP_BONUS: int = 4
 ## and AP(+1) in melee."
 const THRUST_AP_BONUS: int = 1
 
-## Thrust to-hit bonus (GF/AoF Advanced Rules v3.5.1, p.14): the "+1 to hit" a charging Thrust weapon gets.
-const THRUST_TO_HIT_BONUS: int = 1
-
 ## Best achievable to-hit target after positive modifiers: a natural 1 always misses, so 2+ is the ceiling
 ## (GF/AoF Advanced Rules v3.5.1, p.1 "Modifiers": "rolls of 1 always fail").
 const BEST_HIT_TARGET: int = 2
@@ -49,10 +46,6 @@ const LONG_RANGE_IN: float = 9.0
 ## model to closest model. Shooting keeps LONG_RANGE_IN. Twin of combat.rs CHARGE_LONG_RANGE_IN.
 const CHARGE_LONG_RANGE_IN: float = 6.0
 
-## Stealth to-hit penalty (GF/AoF Advanced Rules v3.5.1, p.14): "When units where all models have this rule
-## are shot from over 9\" away, enemy units get -1 to hit rolls."
-const STEALTH_HIT_PENALTY: int = 1
-
 ## Artillery attacker bonus (GF/AoF Advanced Rules v3.5.1, p.13): "When this model shoots at enemies over
 ## 9\" away, it gets +1 to hit rolls."
 const ARTILLERY_SHOOTER_HIT_BONUS: int = 1
@@ -60,11 +53,6 @@ const ARTILLERY_SHOOTER_HIT_BONUS: int = 1
 ## Artillery defensive penalty (GF/AoF Advanced Rules v3.5.1, p.13): "When enemy units shoot at this model
 ## from over 9\" away, they get -2 to hit rolls."
 const ARTILLERY_TARGET_HIT_PENALTY: int = 2
-
-## Evasive to-hit penalty (OPR army-book rule; official Army Forge rule text, verified from the field-test
-## list: "Enemies get -1 to hit rolls when attacking units where all models have this rule."). Applies to
-## ANY attack (shooting and melee), with no range condition. Not in the core v3.5.1 PDF — army-book rule.
-const EVASIVE_HIT_PENALTY: int = 1
 
 ## The SOURCE of a hit that reaches the save step. The core block step is source-neutral ("roll one die
 ## for every hit that the unit has taken"), and OPR names spells EXPLICITLY whenever a rule means them —
@@ -96,12 +84,6 @@ static func _ints(faces: Array) -> Array[int]:
 	for f in faces:
 		out.append(int(f))
 	return out
-
-
-## A running Defense/target as the player reads it: the one clamp of the summed modifiers (D21), so a
-## logged "saves on" never says 1+ or 8+ (GF p.5: a natural 1 fails, a natural 6 succeeds).
-static func shown_target(value: int) -> int:
-	return clampi(value, BEST_HIT_TARGET, UNMODIFIED_SIX)
 
 
 ## The defender's save target after AP: a die must reach Defense + AP to block (higher AP = harder save).
@@ -158,57 +140,6 @@ static func rending_ap_hits(faces: Array, total_hits: int) -> int:
 	return mini(unmodified_sixes(faces), maxi(total_hits, 0))
 
 
-## Charging to-hit target for a Thrust weapon (GF/AoF Advanced Rules v3.5.1, p.14: "+1 to hit rolls ... in
-## melee" when charging). +1 to hit lowers the needed face by one; UNCLAMPED (D21: the modifiers are one
-## sum, clamped once by modified_hit_target); unchanged when not charging. Fatigue is handled by the caller (a fatigued unit hits only on unmodified 6s, so
-## Thrust's modifier does not apply then).
-static func thrust_to_hit(quality: int, is_charging: bool) -> int:
-	return quality - THRUST_TO_HIT_BONUS if is_charging else quality
-
-
-## A to-hit target under a net ROLL modifier (`+1 to hit` = roll_mod +1, which lowers the needed face by
-## one). Bounded to [2, 6]: a natural 1 always fails and a natural 6 always succeeds (GF/AoF Advanced Rules
-## v3.5.1, p.1 "Modifiers"), so any target beyond 6 is equivalent to 6 on a d6 and 2 is the best possible.
-static func modified_hit_target(base_target: int, roll_mod: int) -> int:
-	return clampi(base_target - roll_mod, BEST_HIT_TARGET, UNMODIFIED_SIX)
-
-
-## Net to-hit ROLL modifier for a SHOOTING attack from the attacker-/target-side special rules (stacking —
-## GF/AoF v3.5.1 "Rules Priority & Stacking": different rules stack). Inputs are the pre-evaluated rule
-## conditions; `dist_in` gates the over-9" rules (Artillery both sides p.13, Stealth p.14; exactly 9" is
-## not "over"). Evasive (army-book rule) has no range condition. Negative = harder to hit. The Artillery
-## magnitudes are the entries' params (dead-parameter fold, twin of #1006); the defaults are the recorded
-## constants, so the no-arg callers replay byte-identically.
-static func shooting_hit_modifier(dist_in: float, attacker_artillery: bool, target_stealth: bool,
-		target_artillery: bool, target_evasive: bool, shooter_hit_bonus: int = ARTILLERY_SHOOTER_HIT_BONUS,
-		target_hit_penalty: int = ARTILLERY_TARGET_HIT_PENALTY) -> int:
-	var mod := 0
-	if dist_in > LONG_RANGE_IN:
-		if attacker_artillery:
-			mod += shooter_hit_bonus
-		if target_stealth:
-			mod -= STEALTH_HIT_PENALTY
-		if target_artillery:
-			mod -= target_hit_penalty
-	if target_evasive:
-		mod -= EVASIVE_HIT_PENALTY
-	return mod
-
-
-## Net to-hit ROLL modifier for a MELEE strike: of the target-side rules Evasive (army-book rule: "when
-## attacking", any range) AND Melee Evasion (the melee-only variant: "-1 to hit rolls in melee") apply —
-## Stealth/Artillery are shooting-only. Both cost the attacker -1 (they don't stack with each other).
-static func melee_hit_modifier(target_evasive: bool, target_melee_evasion: bool = false) -> int:
-	return -EVASIVE_HIT_PENALTY if (target_evasive or target_melee_evasion) else 0
-
-
-## Rules 3.6 (SHO-14/SHO-14e) — a Pierce weapon's saves ignore the target's POSITIVE Defense
-## modifiers from `EPOCH_73_V36`. ONE truth for the resolver (`main.gd`) and the AI estimate.
-static func pierce_ignores(profile: Dictionary) -> bool:
-	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-		and (profile.get("rules", []) as Array).has("Pierce")
-
-
 ## AI-G2 R7: the AP cut one Fortified-family registry entry carries (Enhanced Warden: 2). An enhanced form's cut REPLACES
 ## its base's, it never stacks. Flat 1 below EPOCH_73_V36 (byte-identical). Core twin: unit.rs `fortified_alias_of`.
 static func fortified_entry_cut(entry: Dictionary) -> int:
@@ -232,15 +163,11 @@ static func ravage_wounds(faces: Array, target: int = RAVAGE_WOUND_TARGET) -> in
 
 ## Shrouding-family reach reduction (army-book, official texts: Ranged Shrouding "Enemies get -6\" range
 ## to a min. of 6\" when trying to shoot…", Melee Shrouding "Enemies get -3\" movement to a min. of 6\"
-## when trying to charge…"): reduce `reach_in` by `penalty_in`, never below `floor_in` — and a reach
-## ALREADY at/below the floor is untouched (the rule shortens, it never lengthens).
+## when trying to charge…"): the default penalties and floor the callers hand the core's `combat_shrouded_reach`,
+## which cuts a reach by the penalty, never below the floor, and never lengthens one already at or below it.
 const SHROUD_RANGE_PENALTY_IN: float = 6.0
 const SHROUD_CHARGE_PENALTY_IN: float = 3.0
 const SHROUD_FLOOR_IN: float = 6.0
-static func shrouded_reach(reach_in: float, penalty_in: float, floor_in: float) -> float:
-	if reach_in <= floor_in:
-		return reach_in
-	return maxf(reach_in - penalty_in, floor_in)
 
 
 ## Total Impact dice of a charge (GF/AoF Advanced Rules v3.5.1, p.13): X dice per charging model, minus

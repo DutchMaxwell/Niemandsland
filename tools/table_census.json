@@ -603,8 +603,8 @@
   "planner_tags": {
     "scripts/solo/ai_combat_math.gd": {
       "table_dead": "bane_reroll_count_from blocks_with_bane_from fortified_entry_cut furious_bonus_hits hit_mod_worth_logging ravage_wounds relentless_bonus_hits rending_ap_hits sergeant_bonus_hits should_test_shooting_morale shred_bonus_wounds surge_bonus_hits",
-      "table_live": "_ints at_or_below_half battleborn_recovers blast_hits cond_met conditional_ap_bonus count_blocks deadly_multiplier deadly_regen_dealt melee_hit_modifier modified_hit_target pierce_ignores reliable_quality save_target shooting_hit_modifier shown_target thrust_to_hit unmodified_sixes",
-      "tree": "impact_total_dice shrouded_reach"
+      "table_live": "_ints at_or_below_half battleborn_recovers blast_hits cond_met conditional_ap_bonus count_blocks deadly_multiplier deadly_regen_dealt reliable_quality save_target unmodified_sixes",
+      "tree": "impact_total_dice"
     },
     "scripts/solo/ai_ev.gd": {
       "erlkoenig": "most_models_family_on most_models_of rule_on_all_models rule_on_most_models unit_rating",
