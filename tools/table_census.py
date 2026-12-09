@@ -306,7 +306,8 @@ def ai_layer(root, manifest, sources):
         for caller, g in sorted(rule.items()):
             src, name = sources.get(caller.partition(":")[0]), caller.partition(":")[2]
             start = next((i for i, n in src.funcs if n == name), None) if src else None
-            if start is not None and pat.search("\n".join(src.code[start:start + src.span(name)])):
+            body = "\n".join(src.code[start:start + src.span(name)]) if start is not None else ""
+            if start is not None and pat.search(body):
                 bad.append(f"ai_layer {ident} is used by rule code {caller} (group {g}): it decides a rule outcome there")
         names = "|".join(sorted({n for _, n in sources[ident].decls}))
         data = re.compile(r"\b%s\.(%s)\b" % (klass, names)) if names else None

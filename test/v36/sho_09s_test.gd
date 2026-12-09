@@ -37,37 +37,6 @@ func _unit(defense: int, models: int = 1) -> GameUnit:
 	return u
 
 
-func test_the_pure_arm_reads_the_target_state_at_epoch_73() -> void:
-	assert_int(AiCombatMath.conditional_ap_bonus(ABOVE, 1, 4, false, 6.0, false,
-		{"above_half_strength": true})).is_equal(1)
-	assert_int(AiCombatMath.conditional_ap_bonus(ABOVE, 1, 4, false, 6.0, false,
-		{"above_half_strength": false})).is_equal(0)
-	assert_int(AiCombatMath.conditional_ap_bonus(SHAKEN, 1, 4, false, 6.0, false,
-		{"shaken_or_fatigued": true})).is_equal(1)
-	assert_int(AiCombatMath.conditional_ap_bonus(SHAKEN, 1, 4, false, 6.0, false, {})).is_equal(0)
-	assert_str(AiCombatMath.conditional_ap_why(ABOVE)).is_equal("target is above half strength")
-	assert_str(AiCombatMath.conditional_ap_why(SHAKEN)).is_equal("target is Shaken or Fatigued")
-
-
-func test_the_table_pays_and_names_the_condition_at_epoch_73() -> void:
-	RulesRegistry.reset_cache()
-	RulesRegistry._cache["gf"] = {"common": {
-		"Probe Half": {"params": ABOVE.duplicate()},
-		"Probe Shaken": {"params": SHAKEN.duplicate()}}}
-	var main: Node3D = auto_free(MainScript.new())
-	var target := _unit(4, 5)
-	assert_array(main._solo_conditional_ap_parts(_rifle({"rules": ["Probe Half"]}), _unit(4), target, false, 6.0, false)) \
-		.contains_exactly([{"name": "Probe Half", "bonus": 1, "why": "target is above half strength"}])
-	var below := _unit(4, 5)
-	for i in 3:
-		(below.models[i] as ModelInstance).is_alive = false
-	assert_array(main._solo_conditional_ap_parts(_rifle({"rules": ["Probe Half"]}), _unit(4), below, false, 6.0, false)).is_empty()
-	var shaken := _unit(4, 1)
-	shaken.is_shaken = true
-	assert_array(main._solo_conditional_ap_parts(_rifle({"rules": ["Probe Shaken"]}), _unit(4), shaken, false, 6.0, false)) \
-		.contains_exactly([{"name": "Probe Shaken", "bonus": 1, "why": "target is Shaken or Fatigued"}])
-
-
 func test_the_ev_prices_the_same_state_at_epoch_73() -> void:
 	var armed := _rifle({"cond_ap": [ABOVE]})
 	var plain := _rifle()

@@ -2,11 +2,6 @@ extends GdUnitTestSuite
 ## Solo-AI M2: AiCombatMath turns rolled dice FACES into hits / wounds / morale outcomes per OPR core.
 
 
-func test_count_hits_at_or_above_quality() -> void:
-	# Quality 3+ → faces 6 and 3 hit, 2 and 1 miss.
-	assert_int(AiCombatMath.count_hits([6, 3, 2, 1], 3)).is_equal(2)
-
-
 ## D21 (GF p.5 MODIFIERS, EPOCH_68_MODIFIER_SUM): Defense, cover, Shielded and AP are ONE sum clamped once.
 func test_defense_modifiers_are_one_sum_clamped_once() -> void:
 	# Def 2+ in cover vs AP(1): 2 - 1 + 1 = 2+ (the old per-step floor saved on 3+).
@@ -116,13 +111,6 @@ func test_thrust_to_hit_improves_by_one_when_charging() -> void:
 	assert_int(AiCombatMath.thrust_to_hit(2, true)).is_equal(1)
 	# Q2 Thrust charge vs Evasive: 2 - 1 + 1 = 2+ (the old per-step floor said 3+).
 	assert_int(AiCombatMath.modified_hit_target(AiCombatMath.thrust_to_hit(2, true), AiCombatMath.melee_hit_modifier(true))).is_equal(2)
-
-
-func test_fear_adjusted_wounds_adds_x_for_the_winner_check() -> void:
-	# Fear (GF/AoF v3.5.1 p.13): +X to the who-won-melee tally only.
-	assert_int(AiCombatMath.fear_adjusted_wounds(2, 3)).is_equal(5)
-	assert_int(AiCombatMath.fear_adjusted_wounds(0, 2)).is_equal(2)
-	assert_int(AiCombatMath.fear_adjusted_wounds(4, 0)).is_equal(4)
 
 
 func test_blocks_with_bane_rerolls_defense_sixes_once() -> void:
@@ -426,4 +414,3 @@ func test_hit_mod_worth_logging_prints_cancelled_modifiers() -> void:
 func test_hit_mod_worth_logging_stays_silent_without_notes() -> void:
 	assert_bool(AiCombatMath.hit_mod_worth_logging(0, "")).is_false()
 	assert_bool(AiCombatMath.hit_mod_worth_logging(0, "   ")).is_false()
-

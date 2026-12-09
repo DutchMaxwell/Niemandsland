@@ -544,7 +544,8 @@ pub fn volley_shots(statics: &[UnitStatic], state: &State, unit: &str, terrain: 
     out.set("exact", kind != "refused" && shots.iter().all(|s| s.exact));
     out.set("shots", &shots.iter().map(|s| vdict! {
         "target" => s.target.as_str(), "member" => s.member.as_str(), "weapon" => s.weapon.as_str(), "index" => s.index as i64,
-        "attacks" => s.attacks, "models" => s.models, "why" => s.why,
+        "attacks" => s.attacks, "models" => s.models, "why" => s.why, "reach" => s.reach, "cut" => s.cut.as_str(),
+        "hold_lost" => s.hold_lost,
     }.to_variant()).collect::<VarArray>());
     out
 }

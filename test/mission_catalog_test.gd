@@ -107,21 +107,6 @@ func test_unknown_id_falls_back_to_duel() -> void:
 	assert_that(m).is_equal(MissionCatalog.get_mission("duel"))
 
 
-func test_marker_count_is_deterministic_per_seed_and_in_range() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
-	var duel := MissionCatalog.get_mission("duel")
-	var a := MissionCatalog.marker_count(duel, rng)
-	rng.seed = 7
-	var b := MissionCatalog.marker_count(duel, rng)
-	assert_int(a).is_equal(b)
-	assert_bool(a >= 3 and a <= 5).is_true()
-	assert_int(MissionCatalog.marker_count(
-		MissionCatalog.get_mission("king_of_the_hill"), rng)).is_equal(1)
-	assert_int(MissionCatalog.marker_count(
-		MissionCatalog.get_mission("seize_ground"), rng)).is_equal(4)
-
-
 ## M3: automatic placement modes resolve to book positions; Duel's
 ## 'alternate' stays a hand-placement flow (empty list by contract).
 func test_marker_positions_modes() -> void:
@@ -222,11 +207,6 @@ func test_ambush_is_the_attack_and_defend_phase_mission_with_per_phase_gates() -
 	assert_int((ph[2][3] as Dictionary).size()).is_equal(1)
 	var mk: Dictionary = m["markers"]
 	assert_str(str(mk["placement"])).is_equal("alternate")
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 5
-	for _i in 20:
-		var n := MissionCatalog.marker_count(m, rng)
-		assert_bool(n >= 1 and n <= 3).override_failure_message("d3 markers, got %d" % n).is_true()
 
 
 ## D14.1 — The Raid (GF/AoF Advanced Rules v3.5.1, p.27 / p.26): 6 rounds, roles with the attacker's

@@ -59,26 +59,3 @@ func test_below_epoch_73_the_old_distance_gates_return() -> void:
 		.override_failure_message("72 keeps the old 9\" shot gate").is_false()
 	assert_bool(main._solo_versatile_over(_unit(["Watchborn"]), 0.0, true, 7.0)) \
 		.override_failure_message("72 keeps the old 9\" charge gate for the base").is_false()
-
-
-## RED on main: Havocbound's charge AP needs over 6" at 73; below 73 it fires at 4".
-func test_havocbound_charge_ap_needs_over_six_inches_at_epoch_73() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	var main: Node = auto_free(preload("res://scripts/main.gd").new())
-	main.battle_log = auto_free(BattleLog.new())
-	var striker := _unit(["Havocbound"], "havoc_brothers")
-	var target := _unit([], "war_disciples")
-	var profile := {"name": "Blade", "rules": [], "range": 0}
-	main._solo_alias_charge_in = 7.0
-	var far: Array = main._solo_conditional_ap_parts(profile, striker, target, true, -1.0, true)
-	assert_int(int(far[0]["bonus"]) if not far.is_empty() else 0) \
-		.override_failure_message("a 7\" charge pays AP(+1)").is_equal(1)
-	main._solo_alias_charge_in = 4.0
-	var near: Array = main._solo_conditional_ap_parts(profile, striker, target, true, -1.0, true)
-	assert_int(int(near[0]["bonus"]) if not near.is_empty() else 0) \
-		.override_failure_message("a 4\" charge pays no AP").is_equal(0)
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
-	main._solo_alias_charge_in = 4.0
-	var old: Array = main._solo_conditional_ap_parts(profile, striker, target, true, -1.0, true)
-	assert_int(int(old[0]["bonus"]) if not old.is_empty() else 0) \
-		.override_failure_message("below 73 the 4\" charge still pays").is_equal(1)

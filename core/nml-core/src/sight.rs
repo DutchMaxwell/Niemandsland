@@ -50,7 +50,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::acts::{rule_on, CURRENT_RULES_EPOCH, EPOCH_66_DISTANCE_TRUTH, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_94_PARITY_BATCH};
+use crate::acts::{rule_on, CURRENT_RULES_EPOCH, EPOCH_127_ROTATED_GRID_CELLS, EPOCH_66_DISTANCE_TRUTH, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_94_PARITY_BATCH};
 use crate::state::State;
 use crate::terrain::{self, Terrain};
 
@@ -167,6 +167,9 @@ pub struct Zone {
     solid: bool,
     /// `Some` for a freely placed shelf piece: an upright box instead of cells.
     foot: Option<BoxFoot>,
+    /// From `EPOCH_127_ROTATED_GRID_CELLS`: `holds` turns the base centre into the grid's frame before it searches the
+    /// cells (below, the two world corners turned one by one, which on a rotated grid can miss a cell).
+    centre_first: bool,
 }
 
 /// A free shelf piece's footprint (`TerrainOverlay._sandbox_volumes` "box"): metres, `yaw` as in
@@ -219,7 +222,7 @@ impl Zone {
     /// A freely placed shelf piece as an upright box. Nothing builds one yet.
     pub fn shelf_box(c: [f64; 2], he: [f64; 2], yaw: f64, y0: f64, y1: f64, solid: bool) -> Zone {
         let foot = Some(BoxFoot { c, he, yaw, y0 });
-        Zone { cells: HashSet::new(), cell_m: 1.0, yaw, y1, solid, foot }
+        Zone { cells: HashSet::new(), cell_m: 1.0, yaw, y1, solid, foot, centre_first: true }
     }
 
     /// `VolumetricLos.segment_hits_cells` — the quarter-cell walk of the flat
@@ -272,15 +275,19 @@ impl Zone {
             let near = [q[0].clamp(-f.he[0], f.he[0]), q[1].clamp(-f.he[1], f.he[1])];
             return (q[0] - near[0]).hypot(q[1] - near[1]) <= cy.r;
         }
-        // The centre into the grid's own frame FIRST, then the base's square around it (`circle_in_footprint`): rotating
-        // the two world corners one by one missed cells on a rotated grid.
-        let q = if self.yaw == 0.0 {
-            cy.c
+        // From EPOCH_127_ROTATED_GRID_CELLS the centre goes into the grid's own frame FIRST, then the base's square around
+        // it (`circle_in_footprint`). Below, the two world corners are turned one by one, which on a rotated grid can
+        // squeeze the search past a cell the base reaches into - kept so records stamped 126 or below replay unchanged.
+        let (lo, hi) = if self.centre_first {
+            let q = turn(cy.c, -self.yaw);
+            (cell_of([q[0] - cy.r, q[1] - cy.r], 0.0, self.cell_m), cell_of([q[0] + cy.r, q[1] + cy.r], 0.0, self.cell_m))
         } else {
-            let (s, c) = (-self.yaw).sin_cos();
-            [cy.c[0] * c - cy.c[1] * s, cy.c[0] * s + cy.c[1] * c]
+            (
+                cell_of([cy.c[0] - cy.r, cy.c[1] - cy.r], self.yaw, self.cell_m),
+                cell_of([cy.c[0] + cy.r, cy.c[1] + cy.r], self.yaw, self.cell_m),
+            )
         };
-        let (lo, hi) = (cell_of([q[0] - cy.r, q[1] - cy.r], 0.0, self.cell_m), cell_of([q[0] + cy.r, q[1] + cy.r], 0.0, self.cell_m));
+        let q = turn(cy.c, -self.yaw);
         for cx in lo.0..=hi.0 {
             for cz in lo.1..=hi.1 {
                 if !self.cells.contains(&(cx, cz)) {
@@ -298,6 +305,15 @@ impl Zone {
         }
         false
     }
+}
+
+/// `p` turned by `yaw` radians about the origin (0 = unchanged, bit for bit).
+fn turn(p: [f64; 2], yaw: f64) -> [f64; 2] {
+    if yaw == 0.0 {
+        return p;
+    }
+    let (s, c) = yaw.sin_cos();
+    [p[0] * c - p[1] * s, p[0] * s + p[1] * c]
 }
 
 /// `VolumetricLos.slab_t_range` — the part of a->b inside the y-slab `[0, y1]`,
@@ -601,6 +617,7 @@ pub fn zones_of_at(t: &Terrain, rules_epoch: u32) -> Vec<Zone> {
             y1: volume_height_in(kind) * IN2M,
             solid: !(kind == terrain::FOREST || kind == terrain::RUINS),
             foot: None,
+            centre_first: rule_on(rules_epoch, EPOCH_127_ROTATED_GRID_CELLS),
         });
     }
     let roof = volume_height_in(terrain::CONTAINER) * IN2M;
@@ -1234,21 +1251,41 @@ mod tests {
         assert!(!has_los(&small, &east, false, &wood, &[]));
     }
 
-    /// The same planted base on a ROTATED table: the grid's frame turns with the layout slider, and a base that reaches
-    /// 0.58" into a wood cell from its south side is in the wood whatever the yaw. Red before: the cell search rotated
-    /// the base's two world corners one by one, which at 30 deg squeezed the search to the row south of the cell.
+    /// The wood cell (0, 0) on a grid turned by `yaw`, as `zones_of_at` builds it at `epoch`.
+    fn rotated_wood(yaw: f64, epoch: u32) -> Zone {
+        Zone { cells: [(0, 0)].into_iter().collect(), cell_m: 3.0 * M, yaw, y1: 3.4 * M, solid: false, foot: None,
+            centre_first: rule_on(epoch, EPOCH_127_ROTATED_GRID_CELLS) }
+    }
+
+    /// A base 0.6" south of cell (0, 0), centre in the grid's own frame, turned into the world by `yaw`.
+    fn planted(yaw: f64, r: f64) -> Cyl {
+        let q = [1.5 * M, -0.6 * M];
+        let (s, c) = yaw.sin_cos();
+        Cyl { c: [q[0] * c - q[1] * s, q[0] * s + q[1] * c], r, y0: 0.0, y1: model_height_m(0.030) }
+    }
+
+    /// From EPOCH_127_ROTATED_GRID_CELLS the same planted base on a ROTATED table is in the wood: the grid's frame turns
+    /// with the layout slider, and a base that reaches 0.58" into a wood cell from its south side touches it whatever
+    /// the yaw. Red before: the cell search rotated the base's two world corners one by one, which at 30 deg squeezed
+    /// the search to the row south of the cell.
     #[test]
-    fn a_planted_base_is_in_the_wood_on_a_rotated_grid_too() {
+    fn epoch_127_a_planted_base_is_in_the_wood_on_a_rotated_grid_too() {
         for yaw_deg in [0.0f64, 30.0, -50.0, 135.0] {
-            let yaw = yaw_deg.to_radians();
-            let wood = Zone { cells: [(0, 0)].into_iter().collect(), cell_m: 3.0 * M, yaw, y1: 3.4 * M, solid: false, foot: None };
-            let q = [1.5 * M, -0.6 * M]; // the base centre in the grid's own frame: 0.6" south of cell (0, 0)
-            let (s, c) = yaw.sin_cos();
-            let base = Cyl { c: [q[0] * c - q[1] * s, q[0] * s + q[1] * c], r: 0.030, y0: 0.0, y1: model_height_m(0.030) };
-            assert!(wood.holds(&base), "a 60 mm base reaching 0.58 in into the cell at yaw {yaw_deg}");
-            let small = Cyl { r: 0.0125, ..base }; // a 25 mm base (0.49") does not reach it
-            assert!(!wood.holds(&small), "a 25 mm base at yaw {yaw_deg}");
+            let wood = rotated_wood(yaw_deg.to_radians(), EPOCH_127_ROTATED_GRID_CELLS);
+            assert!(wood.holds(&planted(yaw_deg.to_radians(), 0.030)), "a 60 mm base reaching 0.58 in into the cell at yaw {yaw_deg}");
+            assert!(!wood.holds(&planted(yaw_deg.to_radians(), 0.0125)), "a 25 mm base (0.49 in) does not reach it, yaw {yaw_deg}");
         }
+    }
+
+    /// Below EPOCH_127_ROTATED_GRID_CELLS (EPOCH_126_DEPLOY_CARGO_ABOARD and older) the corner search stays, so a record
+    /// stamped 126 replays as it was played: unrotated the base is in the wood, at 30 deg the old search misses it.
+    #[test]
+    fn epoch_126_keeps_the_corner_search_for_old_records() {
+        use crate::acts::EPOCH_126_DEPLOY_CARGO_ABOARD;
+        assert!(rotated_wood(0.0, EPOCH_126_DEPLOY_CARGO_ABOARD).holds(&planted(0.0, 0.030)), "unrotated: both legs agree");
+        let yaw = 30.0f64.to_radians();
+        assert!(!rotated_wood(yaw, EPOCH_126_DEPLOY_CARGO_ABOARD).holds(&planted(yaw, 0.030)), "the old leg misses at 30 deg");
+        assert!(rotated_wood(yaw, EPOCH_127_ROTATED_GRID_CELLS).holds(&planted(yaw, 0.030)), "the new leg finds it");
     }
 
     /// A model standing ON something taller than the wood looks OVER it — the

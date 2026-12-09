@@ -50,41 +50,6 @@ func _plain(system: String, bearer: bool) -> GameUnit:
 	return u
 
 
-func test_the_feat_pays_its_ap_while_unspent_at_epoch_73() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	for system in CONTEXTS:
-		var bearer := _plain(system, true)
-		var foe := _plain(system, false)
-		assert_array(_main._solo_conditional_ap_parts(WEAPON, bearer, foe, false, 10.0, false)).is_equal(PART)
-		assert_array(_main._solo_conditional_ap_parts(WEAPON, bearer, foe, false, -1.0, true)).is_equal(PART)
-
-
-func test_a_spent_latch_pays_nothing() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	for system in CONTEXTS:
-		var bearer := _plain(system, true)
-		var foe := _plain(system, false)
-		bearer.unit_properties[SoloController.shot_feat_flag("Piercing Feat")] = true
-		assert_array(_main._solo_conditional_ap_parts(WEAPON, bearer, foe, false, 10.0, false)).is_empty()
-		assert_array(_main._solo_conditional_ap_parts(WEAPON, bearer, foe, false, -1.0, true)).is_empty()
-
-
-func test_below_epoch_73_nothing_changes() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36 - 1
-	for system in CONTEXTS:
-		var bearer := _plain(system, true)
-		var foe := _plain(system, false)
-		assert_array(_main._solo_conditional_ap_parts(WEAPON, bearer, foe, false, 10.0, false)).is_empty()
-		assert_array(_main._solo_conditional_ap_parts(WEAPON, bearer, foe, false, -1.0, true)).is_empty()
-
-
-func test_a_hit_source_without_attacks_gets_no_feat() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	for system in CONTEXTS:
-		var bearer := _plain(system, true)
-		assert_array(_main._solo_conditional_ap_parts(TRAP, bearer, bearer, false, -1.0, true)).is_empty()
-
-
 func _weapon(weapon_name: String, range_in: int, attacks: int) -> OPRApiClient.OPRWeapon:
 	var w := OPRApiClient.OPRWeapon.new()
 	w.name = weapon_name

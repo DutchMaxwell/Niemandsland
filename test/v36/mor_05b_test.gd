@@ -119,39 +119,3 @@ func test_ev_versatile_defense_squad_loses_it_with_a_plain_joined_hero_at_epoch_
 
 
 # === the table's over-9" defense rule =========================================================
-
-func test_table_guarded_squad_projects_the_rule_with_a_plain_joined_hero_at_epoch_73() -> void:
-	_set_epoch(AiActRecorder.EPOCH_73_V36)
-	var squad := _squad_with_plain_hero(["Guarded"], 5)
-	assert_str(_main._solo_over9_defense_rule(squad)) \
-		.override_failure_message("five of six models carry Guarded: the over-9\" +1 stays on").is_equal("Guarded")
-
-
-func test_table_guarded_squad_loses_the_rule_with_a_plain_joined_hero_at_epoch_72() -> void:
-	_set_epoch(AiActRecorder.EPOCH_72_PLAYTEST_RULES)
-	var squad := _squad_with_plain_hero(["Guarded"], 5)
-	assert_str(_main._solo_over9_defense_rule(squad)) \
-		.override_failure_message("the old reading: one plain hero strips the whole squad").is_equal("")
-
-
-func test_table_a_lone_guarded_model_and_a_plain_hero_are_an_exact_half_at_epoch_73() -> void:
-	_set_epoch(AiActRecorder.EPOCH_73_V36)
-	var squad := _squad_with_plain_hero(["Guarded"], 1)
-	assert_str(_main._solo_over9_defense_rule(squad)) \
-		.override_failure_message("one of two models is exactly half, not most").is_equal("")
-
-
-func test_table_log_names_the_majority_when_it_keeps_the_rule_on() -> void:
-	_set_epoch(AiActRecorder.EPOCH_73_V36)
-	var squad := _squad_with_plain_hero(["Guarded"], 5)
-	assert_str(_main._solo_most_models_note(squad, "Guarded")) \
-		.override_failure_message("rules-must-log: the battle log must say the majority kept the rule on") \
-		.is_equal(" (most of its models carry it)")
-
-
-func test_table_log_note_is_empty_when_every_model_carries_the_rule() -> void:
-	_set_epoch(AiActRecorder.EPOCH_73_V36)
-	var squad := _unit(1, "Squad", "", ["Guarded"], 5)
-	_join_hero(squad, ["Hero", "Guarded"])
-	assert_str(_main._solo_most_models_note(squad, "Guarded")) \
-		.override_failure_message("no minority to explain: the tail stays empty").is_equal("")

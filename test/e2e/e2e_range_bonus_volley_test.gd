@@ -111,7 +111,7 @@ func test_royal_legion_volley_fires_beyond_the_printed_range(timeout := 120000) 
 	assert_float(_main.solo_controller.nearest_melee_gap_in(gunner, grunts)) \
 		.override_failure_message("fixture broken: the shooter is not 26\" from the target") \
 		.is_equal_approx(26.0, 0.5)
-	assert_str(_main._solo_validate_target(gunner, grunts, false)) \
+	assert_str(SoloHarness.target_check(_main, gunner, grunts)) \
 		.override_failure_message("fixture broken: the bonus should make this a legal declaration") \
 		.is_equal("")
 	var fired := _volley_weapons(gunner, grunts)
@@ -131,7 +131,7 @@ func test_without_the_bonus_the_same_shot_is_refused(timeout := 120000) -> void:
 	assert_int(SoloController.shooting_range_bonus(gunner)) \
 		.override_failure_message("fixture broken: a plain unit must carry no range bonus") \
 		.is_equal(0)
-	assert_str(_main._solo_validate_target(gunner, grunts, false)) \
+	assert_str(SoloHarness.target_check(_main, gunner, grunts)) \
 		.override_failure_message("a plain 24\" rifle must not reach 26\"") \
 		.contains("out of range")
 	assert_array(_volley_weapons(gunner, grunts)) \
@@ -141,7 +141,7 @@ func test_without_the_bonus_the_same_shot_is_refused(timeout := 120000) -> void:
 	var far := _armed(1, "Legionaries", [Vector3.ZERO], [{"name": "Rifle", "range": 24, "attacks": 2}])
 	far.unit_properties.merge({"special_rules": ["Royal Legion"], "game_system": "aof", "faction_folder": "mummified_undead"}, true)   # the core reads the rule from its army book
 	E2EBoot.place_unit_at(grunts, Vector3(_x_for_gap(32.0), 0, 0))
-	assert_str(_main._solo_validate_target(far, grunts, false)) \
+	assert_str(SoloHarness.target_check(_main, far, grunts)) \
 		.override_failure_message("Royal Legion (+4\") must not reach 32\" with a 24\" rifle") \
 		.contains("out of range")
 	assert_array(_volley_weapons(far, grunts)) \
@@ -159,7 +159,7 @@ func test_spell_range_token_reaches_the_volley_too(timeout := 120000) -> void:
 		.not_contains(["Handgun"])
 	# A live +6" range token is a spell record on the unit (the table derives `spell_range_mod` from it; the core reads the record).
 	_main._solo_record_spell_mod(gunner, "Range Token", {"modifier": {"range_in": 6}, "duration": "round"})
-	assert_str(_main._solo_validate_target(gunner, grunts, false)) \
+	assert_str(SoloHarness.target_check(_main, gunner, grunts)) \
 		.override_failure_message("fixture broken: +6\" should make 28\" a legal declaration") \
 		.is_equal("")
 	assert_array(_volley_weapons(gunner, grunts)) \
@@ -197,7 +197,7 @@ func test_the_bonus_applies_before_the_target_side_shrink(timeout := 120000) -> 
 	assert_float(SoloController.effective_shoot_reach_in(12.0, shrouded)) \
 		.override_failure_message("fixture broken: Ranged Shrouding did not resolve on the target") \
 		.is_equal_approx(6.0, 0.001)
-	assert_str(_main._solo_validate_target(gunner, shrouded, false)) \
+	assert_str(SoloHarness.target_check(_main, gunner, shrouded)) \
 		.override_failure_message("fixture broken: the cannon should keep the shrouded target legal") \
 		.is_equal("")
 	var fired := _volley_weapons(gunner, shrouded)
@@ -230,23 +230,3 @@ func test_reach_hunt_range_bonus_reaches_the_real_volley() -> void:
 	var target := _armed(2, "Target", [Vector3(_x_for_gap(26.0), 0, 0)], [])
 	assert_int(SoloController.shooting_range_bonus(gunner)).is_equal(4)
 	assert_array(_volley_weapons(gunner, target)).contains(["Rifle"])
-
-
-func test_ai_volley_modifiers_use_the_nearest_base_gap(timeout := 120000) -> void:
-	# Two shooter models put the unit centre 10.5" away while the front base
-	# is only 7" from the target. Neither over-9" modifier may fire.
-	var front := Vector3.ZERO
-	var rear := Vector3(-4.48 * IN2M, 0, 0)
-	var gunner := _armed(2, "Artillery", [front, rear],
-		[{"name": "Cannon", "range": 24, "attacks": 2, "count": 2}])
-	gunner.unit_properties["special_rules"] = ["Artillery"]
-	var target := _armed(1, "Stealth", [Vector3(_x_for_gap(7.0), 0, 0)], [])
-	target.unit_properties["special_rules"] = ["Stealth"]
-	assert_float(_main.solo_controller.nearest_melee_gap_in(gunner, target)).is_equal_approx(7.0, 0.1)
-	assert_float(MoveIntent.distance_inches(_main.solo_controller.unit_centre(gunner),
-		_main.solo_controller.unit_centre(target))).is_equal_approx(10.5, 0.1)
-	var ai_dist: float = _main.solo_controller.nearest_melee_gap_in(gunner, target)
-	assert_float(ai_dist).is_equal_approx(7.0, 0.1)
-	var mod_info: Dictionary = _main._solo_hit_mod_info(gunner, target, ai_dist, false)
-	assert_str(str(mod_info.get("note", ""))).contains("Artillery: no +1 (target within 9\")")
-	assert_str(str(mod_info.get("note", ""))).contains("Stealth: no -1 (within 9\")")

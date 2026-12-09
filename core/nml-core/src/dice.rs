@@ -98,6 +98,12 @@ pub struct VolleyShot {
     pub why: &'static str,
     /// False when a roll before this weapon's selection had already starved (it read filler faces).
     pub exact: bool,
+    /// The weapon's reach against the target after its reach cuts (inches, whole), -1 = not measured.
+    pub reach: f64,
+    /// The rules that cut that reach, comma-separated ("Aircraft -12\"", the Ranged Shrouding family's name); "" = none.
+    pub cut: String,
+    /// The weapon's Indirect waiver needs Hold and the shooter moved, so it needs line of sight.
+    pub hold_lost: bool,
 }
 
 impl Tray {

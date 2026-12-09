@@ -160,7 +160,7 @@ func test_spot_dispatch_arms_when_shooting_truth_sees_the_target(timeout := 1200
 	assert_int(_main._solo_sighted_count(spotter, target, 36)) \
 		.override_failure_message("precondition: at least one spotter model must SEE the target (per-model LOS, main.gd:3920)") \
 		.is_greater(0)
-	assert_str(_main._solo_validate_target(spotter, target, false)) \
+	assert_str(SoloHarness.target_check(_main, spotter, target)) \
 		.override_failure_message("precondition: the shooting gate must accept this exact pair") \
 		.is_equal("")
 
