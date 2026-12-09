@@ -851,26 +851,29 @@ func test_host_move_carries_the_attached_hero() -> void:
 
 # === Per-model line of sight (GF v3.5.1 p.8 "Who Can Shoot") ===
 
-## The container strip the sight queries run against: x in [0,24)", z in [3,6)", 2.5" tall. It blocks the
-## southern half of the shooting line, so shooters at x=26,29 see PAST its end and x=2,5 are blocked.
-func _container_strip() -> Array:
-	var k := VolumetricLos.INCHES_TO_METERS
-	return [{"kind": "box", "c": Vector2(12.0, 4.5) * k, "he": Vector2(12.0, 1.5) * k, "yaw": 0.0,
-		"y0": 0.0, "y1": TerrainRules.volume_height_inches(TerrainRules.TerrainType.CONTAINER) * k,
-		"solid": true}]
+## The container strip the sight queries run against: x in [0,24)", z in [3,6)", 2.5" tall, as the core's sight reads
+## a placed container (rules 3.6). It blocks the southern half of the shooting line, so shooters at x=26,29 see PAST
+## its end and x=2,5 are blocked.
+func _container_strip() -> Object:
+	var k := 0.0254
+	var sight: Object = ClassDB.instantiate("NmlSight")
+	sight.load_terrain({"cells": [], "sandbox": [], "walls": [],
+		"containers": [{"c": [12.0 * k, 4.5 * k], "he": [12.0 * k, 1.5 * k], "yaw": 0.0}],
+		"cell_params": {"table_size_feet": [6.0, 4.0], "grid_rotation_degrees": 0.0, "grid_size_inches": 3.0,
+			"inches_to_meters": k}}, AiActRecorder.EPOCH_73_V36)
+	return sight
 
 
-## A shooter/target point as the volumetric sight truth sees it: no footprint, eye at the 32 mm base height.
-func _sight_model(p: Vector3) -> Dictionary:
-	return {"c": Vector2(p.x, p.z), "r": 0.0, "y0": 0.0,
-		"y1": VolumetricLos.height_in_for_base_mm(32.0) * VolumetricLos.INCHES_TO_METERS}
+## A shooter/target point as the core's sight sees it: no footprint, as tall as a 32 mm base.
+func _sight_model(sight: Object, p: Vector3) -> PackedFloat64Array:
+	return PackedFloat64Array([p.x, 0.0, p.z, 0.0, float(sight.shaped_height_m(0.016, 0.0, 0.0, AiActRecorder.EPOCH_73_V36))])
 
 
 func test_sighted_models_gates_per_model_behind_a_blocker() -> void:
 	# A CONTAINER strip blocks the southern half of the shooting line: only the 2 clear models fire.
 	var strip := _container_strip()
 	var los := func(a: Vector3, b: Vector3) -> bool:
-		return VolumetricLos.has_los(_sight_model(a), _sight_model(b), strip)
+		return bool(strip.terrain_los(_sight_model(strip, a), _sight_model(strip, b), false))
 	var m := 0.0254
 	var shooters := [Vector3(2 * m, 0, 0), Vector3(5 * m, 0, 0), Vector3(26 * m, 0, 0), Vector3(29 * m, 0, 0)]
 	var targets := [Vector3(2 * m, 0, 12 * m), Vector3(26 * m, 0, 12 * m)]
@@ -888,7 +891,7 @@ func test_sighted_models_reports_the_pairs_it_counted() -> void:
 	var m := 0.0254
 	var strip := _container_strip()   # blocks x in [0,24)" between the lines
 	var los := func(a: Vector3, b: Vector3) -> bool:
-		return VolumetricLos.has_los(_sight_model(a), _sight_model(b), strip)
+		return bool(strip.terrain_los(_sight_model(strip, a), _sight_model(strip, b), false))
 	var shooters := [Vector3(2 * m, 0, 0), Vector3(5 * m, 0, 0), Vector3(26 * m, 0, 0), Vector3(29 * m, 0, 0)]
 	var targets := [Vector3(2 * m, 0, 12 * m), Vector3(26 * m, 0, 12 * m)]
 	var pairs: Array = []

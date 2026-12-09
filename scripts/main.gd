@@ -3677,16 +3677,16 @@ func _ensure_solo_controller(geometry := false) -> void:
 		# floor), and the eye sits an infantry model's height above it. So the AI can finally judge a
 		# firing position ON a piece as one. G3: this answers "can it see", never "how far".
 		solo_controller.los_checker = func(from_pos: Vector3, to_pos: Vector3) -> bool:
-			if terrain_overlay == null or not terrain_overlay.has_method("los_volumes"):
+			if terrain_overlay == null or not terrain_overlay.has_method("sight"):
 				return true
-			var volumes: Array = terrain_overlay.los_volumes()
+			var sv: Object = terrain_overlay.sight()
 			var a := Vector2(from_pos.x, from_pos.z)
 			var b := Vector2(to_pos.x, to_pos.z)
-			var ay: float = VolumetricLos.surface_y_at(a, volumes)
-			var by: float = VolumetricLos.surface_y_at(b, volumes)
-			var h: float = VolumetricLos.height_in_for_base_mm(SOLO_LOS_DEFAULT_BASE_MM) * VolumetricLos.INCHES_TO_METERS
-			return VolumetricLos.has_los({"c": a, "r": 0.0, "y0": ay, "y1": ay + h},
-				{"c": b, "r": 0.0, "y0": by, "y1": by + h}, volumes)
+			var ay := float(sv.surface_y(a))
+			var by := float(sv.surface_y(b))
+			var h: float = SoloController.sight_height_m(null)
+			return bool(sv.terrain_los(PackedFloat64Array([a.x, ay, a.y, 0.0, h]),
+				PackedFloat64Array([b.x, by, b.y, 0.0, h]), false))
 		# GEOMETRIC PER-MODEL line of sight for the AI's shoot decision — terrain + walls + other units'
 		# bases (GF/AoF v3.5.1 p.5/p.8), the SAME truth the shooting resolution uses (findings 2/6/11). An
 		# unbounded range makes this a pure LOS test; the decision gates range separately. It rides the
@@ -6220,14 +6220,15 @@ func _solo_log_own_gap_refusal(member: GameUnit, target: GameUnit, weapon: Strin
 ## Callable only answers "can it see", never "how far".
 ## Step 2.3a: `shared_blockers` (_solo_los_blockers(shooter, null), built once for many targets) skips the
 ## per-target rebuild; the target's own unit is then left out per query by its keys (the same set).
-## Cover from sight blockers: `foot` aims at the target model's FOOT (base centre + VolumetricLos.FOOT_LIFT_M) instead of its eye.
+## Cover from sight blockers: `foot` aims at the target model's FOOT (base centre + SOLO_SIGHT_FOOT_LIFT_M) instead of its eye.
+## The query is the core's (`NmlSight.has_los` over `_solo_los_blockers`' view of the board).
 func _solo_true_los_callable(shooter: GameUnit, target: GameUnit, shared_blockers = null, foot := false) -> Callable:
-	var overlay := terrain_overlay
-	var volumes: Array = overlay.los_volumes() if overlay != null and overlay.has_method("los_volumes") else []
-	var blockers: Array = _solo_los_blockers(shooter, target) if shared_blockers == null else shared_blockers
-	var exclude: Array = [] if shared_blockers == null else _solo_los_chain_ids(target)
+	var blockers: Object = _solo_los_blockers(shooter, target) if shared_blockers == null else shared_blockers
+	if blockers == null:
+		return func(_sp: Vector3, _tp: Vector3) -> bool: return true   # no board on this table: nothing hides anything
+	var exclude := PackedInt64Array([] if shared_blockers == null else _solo_los_chain_ids(target))
 	var from_h: float = _solo_unit_los_height_m(shooter)   # tallest alive model's volumetric height (P1)
-	var to_h: float = VolumetricLos.FOOT_LIFT_M if foot else _solo_unit_los_height_m(target)
+	var to_h: float = SOLO_SIGHT_FOOT_LIFT_M if foot else _solo_unit_los_height_m(target)
 	var from_r: float = _solo_unit_base_radius_m(shooter)
 	var to_r: float = _solo_unit_base_radius_m(target)
 	# P6: an Aircraft is abstract (GF v3.5.1 p.13) — no altitude coordinate, base transparent to sight,
@@ -6236,39 +6237,41 @@ func _solo_true_los_callable(shooter: GameUnit, target: GameUnit, shared_blocker
 	var to_air: bool = SoloController.is_aircraft(target)
 	return func(sp: Vector3, tp: Vector3) -> bool:
 		# Own blockers exclude the shooter's and target's units; shared ones leave the target out by `exclude`.
-		return VolumetricLos.has_los(
-			{"c": Vector2(sp.x, sp.z), "r": from_r, "y0": sp.y, "y1": sp.y + from_h},
-			{"c": Vector2(tp.x, tp.z), "r": to_r, "y0": tp.y, "y1": tp.y + to_h, "is_aircraft": to_air},
-			volumes, blockers, exclude)
+		return bool(blockers.has_los(PackedFloat64Array([sp.x, sp.y, sp.z, from_r, from_h]),
+			PackedFloat64Array([tp.x, tp.y, tp.z, to_r, to_h]), to_air, exclude))
 
 
-## Every OTHER unit's alive models as VolumetricLos blocker cylinders: the base circle where the model
-## really stands, its own height off the base table, a per-unit key for the <1" gap-closure and the
-## Aircraft flag (an Aircraft flies high — its base blocks no line of sight, GF v3.5.1 p.13). The shooter's
+## The far end of the FOOT line sits this high above where a target model stands (core `sight::FOOT_LIFT_M`).
+const SOLO_SIGHT_FOOT_LIFT_M := 0.001
+
+
+## The board's sight (`TerrainOverlay.sight`) with every OTHER unit's alive models as blockers: the base circle
+## where the model really stands, its height off the core's base table, a per-unit key for the <1" gap-closure and
+## the Aircraft flag (an Aircraft flies high — its base blocks no line of sight, GF v3.5.1 p.13). The shooter's
 ## and the target's own units — and their attached heroes — are excluded (p.5: you always see through your
-## own unit and can always see the target).
-func _solo_los_blockers(exclude_a: GameUnit, exclude_b: GameUnit) -> Array:
-	var out: Array = []
-	if opr_army_manager == null:
-		return out
+## own unit and can always see the target). null without a board.
+func _solo_los_blockers(exclude_a: GameUnit, exclude_b: GameUnit) -> Object:
+	if terrain_overlay == null or not terrain_overlay.has_method("sight"):
+		return null
+	var rows := PackedFloat64Array()
+	var keys := PackedInt64Array()
+	var air := PackedByteArray()
 	var excluded := {}
 	for id in _solo_los_chain_ids(exclude_a) + _solo_los_chain_ids(exclude_b):
 		excluded[id] = true
-	for g in opr_army_manager.get_all_game_units():
+	for g in (opr_army_manager.get_all_game_units() if opr_army_manager != null else []):
 		var gu := g as GameUnit
 		if gu == null or excluded.has(gu.get_instance_id()) or SoloController.unit_in_reserve(gu):
 			continue   # a reserve unit is off-table — it blocks no sight lines (findings 3/4)
-		var key: int = gu.get_instance_id()
-		var air: bool = SoloController.is_aircraft(gu)
+		var flies: bool = SoloController.is_aircraft(gu)
 		for m in gu.get_alive_models():
 			var node: Node3D = (m as ModelInstance).node
 			if node == null or not is_instance_valid(node):
 				continue
-			var pos: Vector3 = node.global_position
-			out.append({"c": Vector2(pos.x, pos.z), "r": SoloController.model_base_radius_m(m),
-				"y0": pos.y, "y1": pos.y + _solo_model_los_height_m(m),
-				"unit_key": key, "is_aircraft": air})
-	return out
+			rows.append_array(SoloController.sight_row(m))
+			keys.append(gu.get_instance_id())
+			air.append(1 if flies else 0)
+	return terrain_overlay.sight().with_blockers(rows, keys, air)
 
 
 ## The unit keys (instance ids) of `u`'s own unit for the p.5 see-through carve-out. D10 (Q1): a joined hero
@@ -6308,45 +6311,10 @@ func _solo_unit_base_radius_m(unit: GameUnit) -> float:
 	return r
 
 
-## Fallback base (32 mm, the infantry standard) for models the army data has no base for.
-const SOLO_LOS_DEFAULT_BASE_MM := 32.0
-
-
-## Round-equivalent base size (mm) of a model — ovals feed in the mean of their two axes. Same source as
-## the base radius (a per-model Tough upgrade enlarges the REAL base, the mesh stays natural).
-static func _solo_model_base_mm(model: ModelInstance) -> float:
-	if model == null or model.unit == null or model.unit.unit_properties == null:
-		return SOLO_LOS_DEFAULT_BASE_MM
-	var model_tough: int = int(model.properties.get("tough", 0)) if model.properties else 0
-	var props: Dictionary = OPRArmyManager.effective_base_props(model.unit.unit_properties, model_tough)
-	if props.get("base_is_oval", false):
-		return VolumetricLos.oval_effective_mm(float(props.get("base_width_mm", SOLO_LOS_DEFAULT_BASE_MM)),
-			float(props.get("base_depth_mm", SOLO_LOS_DEFAULT_BASE_MM)))
-	return float(props.get("base_size_round", SOLO_LOS_DEFAULT_BASE_MM))
-
-
-## Volumetric height (METRES) of one model, off the official base-size table (P1) — never from mesh
-## bounds: meshes are optional per-client CDN content, so a mesh-derived height would desync multiplayer.
-static func _solo_model_los_height_m(model: ModelInstance) -> float:
-	return VolumetricLos.height_in_for_base_mm(_solo_model_base_mm(model)) * VolumetricLos.INCHES_TO_METERS
-
-
-## Representative volumetric height (METRES) of a unit: its TALLEST alive model incl. attached heroes —
-## the same "the biggest model speaks for the unit" reading the height categories used, in real inches.
+## Representative volumetric height (METRES) of a unit: its TALLEST alive model incl. attached heroes, off the core's
+## table (`SoloController.unit_sight_height_m`, the one the sight fan reads too).
 func _solo_unit_los_height_m(unit: GameUnit) -> float:
-	var h: float = VolumetricLos.height_in_for_base_mm(SOLO_LOS_DEFAULT_BASE_MM) * VolumetricLos.INCHES_TO_METERS
-	if unit == null:
-		return h
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	for mm in members:
-		var member := mm as GameUnit
-		if member == null:
-			continue
-		for m in member.get_alive_models():
-			h = maxf(h, _solo_model_los_height_m(m))
-	return h
+	return SoloController.unit_sight_height_m(unit)
 
 
 ## AIG-G2 R3 (rules-must-log, EPOCH_73_V36): a Crossing Strike weapon never strikes in melee, so the strike
@@ -10253,15 +10221,14 @@ func _solo_los_refusal_detail(shooter: GameUnit, target: GameUnit) -> String:
 				bq = tp
 	# The same volumetric query the gate itself ran, split in two so the refusal can name WHICH of the
 	# two things stands in the way: first terrain alone, then the other units' bases.
-	var s_eye := Vector3(bp.x, bp.y + _solo_unit_los_height_m(shooter), bp.z)
-	var t_eye := Vector3(bq.x, bq.y + _solo_unit_los_height_m(target), bq.z)
-	var s_cyl := {"c": Vector2(bp.x, bp.z), "r": _solo_unit_base_radius_m(shooter), "y0": bp.y, "y1": s_eye.y}
-	var t_cyl := {"c": Vector2(bq.x, bq.z), "r": _solo_unit_base_radius_m(target), "y0": bq.y, "y1": t_eye.y}
-	if terrain_overlay != null and terrain_overlay.has_method("los_volumes") \
-			and not VolumetricLos.has_los(s_cyl, t_cyl, terrain_overlay.los_volumes()):
+	var s_cyl := PackedFloat64Array([bp.x, bp.y, bp.z, _solo_unit_base_radius_m(shooter), _solo_unit_los_height_m(shooter)])
+	var t_cyl := PackedFloat64Array([bq.x, bq.y, bq.z, _solo_unit_base_radius_m(target), _solo_unit_los_height_m(target)])
+	var view: Object = _solo_los_blockers(shooter, target)
+	if view == null:
+		return ""
+	if not bool(view.terrain_los(s_cyl, t_cyl, false)):
 		return " — nearest lane blocked by terrain"
-	var key: int = VolumetricLos.first_blocking_unit_key(s_eye, t_eye,
-		_solo_los_blockers(shooter, target), [])
+	var key: int = int(view.first_blocker(s_cyl, t_cyl, PackedInt64Array()))
 	if key != 0:
 		var bu := instance_from_id(key) as GameUnit
 		if bu != null:
@@ -10274,7 +10241,7 @@ func _solo_los_refusal_detail(shooter: GameUnit, target: GameUnit) -> String:
 func _solo_has_los(a: GameUnit, b: GameUnit) -> bool:
 	if SoloController.combined_alive(a) <= 0 or SoloController.combined_alive(b) <= 0:
 		return false
-	if terrain_overlay == null or not terrain_overlay.has_method("los_volumes"):
+	if terrain_overlay == null or not terrain_overlay.has_method("sight"):
 		return true
 	# NML-005 step 3: the REAL unit heights (same source as the shooting path) instead of the old
 	# hardcoded 1/1 — melee display, breath and spell targeting judge like the dice do. Volumetric
@@ -10283,11 +10250,10 @@ func _solo_has_los(a: GameUnit, b: GameUnit) -> bool:
 	# per-model shooting truth is the one that also weighs other units' bases.
 	var ca: Vector3 = _los_unit_centre(a)
 	var cb: Vector3 = _los_unit_centre(b)
-	return VolumetricLos.has_los(
-		{"c": Vector2(ca.x, ca.z), "r": _solo_unit_base_radius_m(a), "y0": ca.y, "y1": ca.y + _solo_unit_los_height_m(a)},
-		{"c": Vector2(cb.x, cb.z), "r": _solo_unit_base_radius_m(b), "y0": cb.y, "y1": cb.y + _solo_unit_los_height_m(b),
-			"is_aircraft": SoloController.is_aircraft(b)},   # P6: an Aircraft is never hidden by terrain
-		terrain_overlay.los_volumes())
+	return bool(terrain_overlay.sight().terrain_los(
+		PackedFloat64Array([ca.x, ca.y, ca.z, _solo_unit_base_radius_m(a), _solo_unit_los_height_m(a)]),
+		PackedFloat64Array([cb.x, cb.y, cb.z, _solo_unit_base_radius_m(b), _solo_unit_los_height_m(b)]),
+		SoloController.is_aircraft(b)))   # P6: an Aircraft is never hidden by terrain
 
 
 ## The unit's weapons incl. attached heroes' (range ring + validation read the combined reach).

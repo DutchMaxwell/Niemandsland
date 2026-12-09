@@ -2,7 +2,7 @@ extends GdUnitTestSuite
 ## TerrainRules is the pure, shared terrain model (grid of typed 3" cells) the sim and terrain_overlay
 ## both read. These prove its classification, its real per-type HEIGHTS, cover majority and path checks —
 ## the geometry the sim's terrain rules ride on. Its own 2D line-of-sight walk was retired in W5.22;
-## the sight verdicts themselves are pinned live in volumetric_los_test and los_volumes_test.
+## the sight verdicts themselves are pinned in the core (sight.rs) and overlay_sight_test.
 
 const T := TerrainRules.TerrainType
 

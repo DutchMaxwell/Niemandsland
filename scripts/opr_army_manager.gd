@@ -981,7 +981,7 @@ func _animate_tray_drop(tray: Node3D, models: Array[Node3D], start_height: float
 
 ## NML-1073 M0-4: run the spawn drop to its end RIGHT NOW. _animate_tray_drop lowers every model's
 ## global_position.y from TRAY_DROP_HEIGHT to 0 over TRAY_DROP_DURATION of WALL-CLOCK time, and the
-## rules read that very y: SoloController.alive_positions feeds it into VolumetricLos.eye(), whose
+## rules read that very y: SoloController.alive_positions feeds it into the core sight query's eye, whose
 ## sight line clears a blocker a millimetre earlier from a higher eye. A both-AI game opens well
 ## inside those 1.5 s, so two runs of the SAME seed found their models at different heights (golden
 ## row 83, measured on one machine: 12.2 mm in one run, 14.0 mm in the next) and the Heavy Exo-Suit
@@ -1627,6 +1627,25 @@ func create_runtime_unit(profile: Dictionary, player_id: int, positions: Array, 
 ## Plain models (Tough 1 -> OPRApiClient._base_size_from_tough == 0) keep the unit base unchanged.
 static func model_base_long_mm(unit_base_long_mm: int, model_tough: int) -> int:
 	return maxi(unit_base_long_mm, OPRApiClient._base_size_from_tough(model_tough))
+
+
+## MEAN base radius (metres) of a model for its LOOK (aura rings, pips, a town's clear zone): round bases their real
+## radius, ovals their mean semi-axis, half a 32 mm base without unit data. Not a rules shape: sight and distance read
+## the circumscribing `SoloController.model_base_radius_m` and the core's heights.
+static func mean_base_radius_m(model: ModelInstance) -> float:
+	if model == null or model.unit == null:
+		return 0.016
+	var game_unit = model.unit
+	if game_unit.unit_properties == null:
+		return 0.016
+	# Use the model's ACTUAL base (a per-model Tough upgrade enlarges it; mesh stays natural).
+	var model_tough := int(model.properties.get("tough", 0)) if model.properties else 0
+	var props: Dictionary = effective_base_props(game_unit.unit_properties, model_tough)
+	if props.get("base_is_oval", false):
+		var width_mm: float = props.get("base_width_mm", 32)
+		var depth_mm: float = props.get("base_depth_mm", 32)
+		return (width_mm + depth_mm) / 4.0 * 0.001
+	return float(props.get("base_size_round", 32)) / 2.0 * 0.001
 
 
 ## Returns a copy of `props` with the base dimensions scaled up to the per-model Tough-enlarged
