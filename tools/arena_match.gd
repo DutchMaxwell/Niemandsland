@@ -304,8 +304,8 @@ func _run() -> void:
 		# 5 point-symmetric markers >=9" apart (tuning-run mission): centre + two symmetric pairs.
 		objectives_in = [Vector2(0.0, 0.0), Vector2(-16.0, 6.0), Vector2(16.0, -6.0), Vector2(-8.0, -8.0), Vector2(8.0, 8.0)]
 	if not _mission_id.is_empty():
-		# Missions wave M5: the ladder plays a CATALOG mission — markers resolve via
-		# the M3 placement modes. Duel's 'alternate' resolves to [] by design (hand
+		# Missions wave M5: the ladder plays a CATALOG mission — markers resolve through the
+		# core placement the game uses (main.mission_markers). Duel's 'alternate' resolves to [] by design (hand
 		# placement has no headless equivalent), so NML_MISSION=duel keeps the
 		# centre-line approximation above and stays comparable with legacy runs.
 		var mission := MissionCatalog.get_mission(_mission_id)
@@ -316,8 +316,7 @@ func _run() -> void:
 		SoloController.mission_reset(str(mission.get("scoring", "end")),
 			(mission.get("vp", {}) as Dictionary), mmeta)
 		var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")))
-		var resolved := MissionCatalog.marker_positions(mission, style,
-			table.table_size.x * 12.0, table.table_size.y * 12.0)
+		var resolved: Array = main.mission_markers(mission, style)   # the game's own core placement
 		if not resolved.is_empty():
 			objectives_in = []
 			for rp in resolved:
