@@ -961,7 +961,17 @@ pub const EPOCH_119_RULE_SIGHT: u32 = 119;
 ///   spread at its rules book's chain (`rules::Book::chain_in_at`) instead of a fixed 9", so an AoF: Skirmish unit spread
 ///   past 6" is out of coherency. Below the epoch every unit is judged at 9".
 pub const EPOCH_120_REST_BOOK_CHAIN: u32 = 120;
-pub const CURRENT_RULES_EPOCH: u32 = 120;
+/// EPOCH 121 (Reinforcement, the whole copy at its one moment; RULING 08.12.b): `CURRENT_RULES_EPOCH` is bumped to 121
+/// and the recorder mirror (`act_recorder.gd`) stamps 121 in the same change (118-120 are taken by other lanes). Records
+/// stamped 120 or below replay byte-exact. Army books 3.6.1: "At the beginning of the next round after a unit where all
+/// models have this rule is destroyed, after Ambushers have been deployed, you may place a new copy of it fully within 9"
+/// of any table edge, over 9" away from enemy units."
+/// - A copy is due only at the round start its promise names; a whole copy with no legal spot there is LOST (one trace
+///   line), never kept for a later round (`rollout::reinforcement_arrivals`). Below the epoch it kept its date.
+/// - A copy placed in the same beat blocks the next one with its real model bases, not one disc of its whole footprint.
+/// - A carrier whose faction has no rules-map entry lands within 9" (the 3.6 band), not 12" (`unit::reinforcement_of`).
+pub const EPOCH_121_REINFORCEMENT_WHOLE_COPY: u32 = 121;
+pub const CURRENT_RULES_EPOCH: u32 = 121;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2360,7 +2370,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 120, "the live epoch is EPOCH_120_REST_BOOK_CHAIN");
+        assert_eq!(CURRENT_RULES_EPOCH, 121, "the live epoch is EPOCH_121_REINFORCEMENT_WHOLE_COPY");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2370,11 +2380,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":120}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":121}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 120"
+            "a fresh play_game() now stamps the bumped epoch, 121"
         );
     }
 
