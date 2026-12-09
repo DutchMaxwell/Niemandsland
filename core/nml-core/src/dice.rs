@@ -74,9 +74,46 @@ pub struct Tray {
     consolidate: Vec<ConsolidatePlan>,
     /// The skirmish Pushing rule: the attacker's push offer (`Tray::offer_push`); `None` = no push.
     push: Option<crate::activation::PushInput>,
+    /// The volley_shots record: each weapon the volley's own selection seam (`sim::volley_member_shots`) kept, in
+    /// roll order. Filled only on a supplied tray (the step path), so the seeded path allocates nothing.
+    shots: Vec<VolleyShot>,
+}
+
+/// One weapon a volley fires, as the resolver selected it (`sim::volley_member_shots`): the read-only
+/// `volley_shots` query answers with these, so the table's tracers and the split-fire offer cannot drift
+/// from the dice.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VolleyShot {
+    /// The target unit's roster key (the group's), and the firing member's (the host or a joined hero).
+    pub target: String,
+    pub member: String,
+    /// The weapon's name and its index in the member's `shoot` list.
+    pub weapon: String,
+    pub index: usize,
+    /// The attacks the volley rolls for it (0 = kept in range but nothing fires, `why` says why).
+    pub attacks: i64,
+    /// The member's models with range and sight for it (the hit line's "n/m models sighted"); -1 = not counted.
+    pub models: i64,
+    /// Why a kept weapon fires nothing ("no living bearers", "no attacks", ...); "" when it fires.
+    pub why: &'static str,
+    /// False when a roll before this weapon's selection had already starved (it read filler faces).
+    pub exact: bool,
 }
 
 impl Tray {
+    /// Notes one volley selection (`VolleyShot`); a no-op on a seeded tray.
+    pub fn note_shot(&mut self, shot: impl FnOnce(bool) -> VolleyShot) {
+        if let Some(f) = self.feed.as_ref() {
+            let exact = f.starved_at.is_none();
+            self.shots.push(shot(exact));
+        }
+    }
+
+    /// The volley_shots record so far (`note_shot`).
+    pub fn shots(&self) -> &[VolleyShot] {
+        &self.shots
+    }
+
     /// Names the target the next lines call it by (`None` = the unit itself).
     pub fn aim(&mut self, name: Option<String>) {
         self.aimed = name;
@@ -88,13 +125,13 @@ impl Tray {
     /// engine and what `GodotRng::new` mirrors; a negative seed must land on
     /// the same stream on both sides.
     pub fn seeded(seed: i64) -> Tray {
-        Tray { rng: GodotRng::new(seed), feed: None, zero_draws: false, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None }
+        Tray { rng: GodotRng::new(seed), feed: None, zero_draws: false, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new() }
     }
 
     /// A tray that continues a generator already in flight — how a replay
     /// reaches a recorded position in the stream.
     pub fn from_rng(rng: GodotRng) -> Tray {
-        Tray { rng, feed: None, zero_draws: false, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None }
+        Tray { rng, feed: None, zero_draws: false, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new() }
     }
 
     /// Re-seeds in place, as a second `seed_tray_rng` call would.
@@ -129,7 +166,7 @@ impl Tray {
     /// first ran dry (`starved_at`) — the step API turns that into `NeedRoll`.
     pub fn supplied(groups: Vec<Vec<u8>>) -> Tray {
         let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, kinds: Vec::new(), owners: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, choice_seq: 0, casts: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false };
-        Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None }
+        Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new() }
     }
 
     /// The supplied feed, if this tray has one.
