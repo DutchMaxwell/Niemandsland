@@ -341,6 +341,16 @@ func test_the_table_surprise_burst_and_its_save_seams_are_gone() -> void:
 		assert_array(hits).override_failure_message("main.gd still has or calls %s: %s" % [name, hits]).is_empty()
 
 
+## The table's second "who can shoot" list is deleted: the human volley's tracers and the split-fire offer read the
+## core's own volley record (`NmlCore.volley_shots` through `CoreActivation.volley_record`). RED: `_solo_attack_groups`,
+## or a call to it, back in main.gd or core_activation.gd.
+func test_the_table_attack_groups_are_gone() -> void:
+	for path in [MAIN, "res://scripts/solo/core_activation.gd"]:
+		var code: Array = Array(_source(path).split("\n")).filter(func(l: String) -> bool: return not l.strip_edges().begins_with("#"))
+		var hits: Array = code.filter(func(l: String) -> bool: return l.contains("_solo_attack_groups("))
+		assert_array(hits).override_failure_message("%s still has or calls _solo_attack_groups: %s" % [path, hits]).is_empty()
+
+
 ## DROP-0c: the table's own Dangerous terrain roll and its once-per-unit Hero morale question are deleted - every
 ## Dangerous test runs through `CoreActivation.run_dangerous`, and the question is the `hero_morale` choice of the morale
 ## door. RED: either function, or a call to one, back in main.gd.

@@ -4,7 +4,7 @@ extends GdUnitTestSuite
 ## The hover note already NAMED the shrink (e2e_negative_lines_test) — a label is not a rule. This
 ## suite drives the MECHANIC over the real scenes/main.tscn:
 ##   • the legality gate (_solo_validate_target) refuses an aircraft outside the SHRUNK reach;
-##   • the human volley's per-weapon gate (_solo_attack_groups — the profile list _run_human_shooting
+##   • the human volley's per-weapon gate (the core's volley record — the profile list _run_human_shooting
 ##     and the split-fire ask both roll) drops the profiles the -12" puts out of reach, and scales the
 ##     surviving profile by the models that reach at the SHRUNK range;
 ##   • the counter-probe: a close aircraft is shot normally, and a ground unit at the same distance
@@ -42,7 +42,7 @@ func after_test() -> void:
 
 
 ## A player unit whose OPR source carries the given ranged weapons — the shape _solo_all_weapons and
-## _solo_attack_groups read. `weapons` entries: {name, range, attacks, count}.
+## the core's volley capture reads. `weapons` entries: {name, range, attacks, count}.
 func _armed(pid: int, unit_name: String, positions: Array, weapons: Array) -> GameUnit:
 	var u := E2EBoot.make_unit(_main, pid, unit_name, positions)
 	var i := 0
@@ -71,24 +71,28 @@ func _x_for_gap(gap_in: float) -> float:
 	return (gap_in + EDGE_SLACK_IN) * IN2M
 
 
-## The profile names of a human volley against `target` at the measured gap — exactly the list
-## _run_human_shooting rolls dice for.
+## The profile names of a human volley against `target` - the core's own record (`NmlCore.volley_shots` through
+## `CoreActivation.volley_record`), each weapon that rolls dice. A fresh activation per call, so a rule set on the
+## attacker since the last call is captured.
+func _volley_record(attacker: GameUnit, target: GameUnit) -> Array:
+	CoreActivation.reset_all(_main)
+	await E2EBoot.start_activation(_main, attacker)
+	return CoreActivation.volley_record(_main, attacker, target)
+
+
 func _volley_weapons(attacker: GameUnit, target: GameUnit) -> Array:
-	var dist: float = _main.solo_controller.nearest_melee_gap_in(attacker, target)
 	var out: Array = []
-	for grp in _main._solo_attack_groups(attacker, dist, false, target):
-		for p in (grp as Dictionary).get("profiles", []):
-			out.append(str((p as Dictionary).get("name", "")))
+	for sh in await _volley_record(attacker, target):
+		if int(sh["attacks"]) > 0:
+			out.append(str((sh["profile"] as Dictionary).get("name", "")))
 	return out
 
 
 ## Attacks the named profile rolls in that same volley (0 when it never fires).
 func _volley_attacks(attacker: GameUnit, target: GameUnit, weapon: String) -> int:
-	var dist: float = _main.solo_controller.nearest_melee_gap_in(attacker, target)
-	for grp in _main._solo_attack_groups(attacker, dist, false, target):
-		for p in (grp as Dictionary).get("profiles", []):
-			if str((p as Dictionary).get("name", "")) == weapon:
-				return int((p as Dictionary).get("attacks", 0))
+	for sh in await _volley_record(attacker, target):
+		if str((sh["profile"] as Dictionary).get("name", "")) == weapon:
+			return int(sh["attacks"])
 	return 0
 
 
@@ -128,7 +132,7 @@ func test_human_volley_drops_the_weapons_the_penalty_puts_out_of_reach(timeout :
 	assert_str(_main._solo_validate_target(gunner, flyer, false)) \
 		.override_failure_message("fixture broken: the cannon should keep the aircraft a legal target") \
 		.is_equal("")
-	var fired := _volley_weapons(gunner, flyer)
+	var fired := await _volley_weapons(gunner, flyer)
 	assert_array(fired) \
 		.override_failure_message("#231 — the 24\" rifle rolled dice at an Aircraft 20\" away (fired: %s)" % str(fired)) \
 		.not_contains(["Rifle"])
@@ -138,10 +142,10 @@ func test_human_volley_drops_the_weapons_the_penalty_puts_out_of_reach(timeout :
 	# Counter-probe: the SAME shooter against a ground unit at the same range fires both weapons —
 	# the exclusion is the Aircraft rule, not the geometry.
 	var grunts := _armed(2, "Grunts", [Vector3(0, 0, _x_for_gap(20.0))], [])
-	assert_array(_volley_weapons(gunner, grunts)).contains(["Cannon", "Rifle"])
+	assert_array(await _volley_weapons(gunner, grunts)).contains(["Cannon", "Rifle"])
 	# Counter-probe: an aircraft at 8" is inside both shrunk reaches — the whole volley fires.
 	E2EBoot.place_unit_at(flyer, Vector3(_x_for_gap(8.0), 0, 0))
-	assert_array(_volley_weapons(gunner, flyer)).contains(["Cannon", "Rifle"])
+	assert_array(await _volley_weapons(gunner, flyer)).contains(["Cannon", "Rifle"])
 
 
 func test_per_model_attack_count_uses_the_shrunk_reach(timeout := 120000) -> void:
@@ -153,11 +157,11 @@ func test_per_model_attack_count_uses_the_shrunk_reach(timeout := 120000) -> voi
 	flyer.unit_properties["special_rules"] = ["Aircraft"]
 	# Against a GROUND unit at the same spot both models reach: the full 2x2 = 4 attacks.
 	var grunts := _armed(2, "Grunts", [Vector3(0, 0, _x_for_gap(20.0))], [])
-	assert_int(_volley_attacks(gunner, grunts, "Cannon")) \
+	assert_int(await _volley_attacks(gunner, grunts, "Cannon")) \
 		.override_failure_message("fixture broken: both models should reach a ground target 20\"/30\" away") \
 		.is_equal(4)
 	# Against the AIRCRAFT only the front model is inside the 24" effective reach.
-	assert_int(_volley_attacks(gunner, flyer, "Cannon")) \
+	assert_int(await _volley_attacks(gunner, flyer, "Cannon")) \
 		.override_failure_message("#231 — the rear model (30\" away, effective reach 24\") still rolled its dice at an Aircraft") \
 		.is_equal(2)
 
@@ -189,4 +193,4 @@ func test_shrouded_real_volley_gate() -> void:
 	target.unit_properties["game_system"] = "gf"
 	target.unit_properties["faction_folder"] = "dark_brothers"
 	target.unit_properties["special_rules"] = ["Shrouded"]
-	assert_array(_volley_weapons(gunner, target)).not_contains(["Rifle"])
+	assert_array(await _volley_weapons(gunner, target)).not_contains(["Rifle"])
