@@ -838,6 +838,31 @@ static func answer_fits(id: String, options: Array, option: String) -> bool:
 	return true
 
 
+## R5: the Precision Spotter picks the core offers `gu`'s open activation where its chain stands now (`NmlCore.spot_targets`):
+## bearer key -> the enemy units in the entry's range and sight. {} = not a core unit, no session, or nothing to spot.
+static func spot_targets(main, gu: GameUnit) -> Dictionary:
+	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
+	if core == null or not is_core_unit(main, gu) or not _sessions.has(gu.unit_id):
+		return {}
+	var at := PackedVector3Array(gu.get_alive_models_with_attached().map(
+		func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node)))
+	var out := {}
+	for row in core.spot_targets(int(_sessions[gu.unit_id]["handle"]), gu.unit_id, at):
+		var units: Array = (row["targets"] as Array).map(func(k: Variant) -> Variant: return main.opr_army_manager.game_units.get(str(k)))
+		out[str(row["bearer"])] = units.filter(func(u: Variant) -> bool: return u is GameUnit)
+	return out
+
+
+## R5: the owner's Spot pick: `target` answers `spot_target:<bearer>` for each bearer of `gu` that offers it. The answer rides the
+## activation's action (`drive`), where the core rolls the 4+; a later pick replaces it. False = no bearer offers `target`.
+static func record_spot(main, gu: GameUnit, target: GameUnit) -> bool:
+	var picks := spot_targets(main, gu)
+	var ids: Array = picks.keys().filter(func(k: String) -> bool: return (picks[k] as Array).has(target))
+	for k in ids:
+		(_sessions[gu.unit_id].get_or_add("spot_pick", {}) as Dictionary)["spot_target:" + str(k)] = target.unit_id
+	return not ids.is_empty()
+
+
 ## One activation through the core: ask, print the lines not printed yet, land, throw on the owner's tray, ask again.
 ## `transcript` gains one faces entry per throw; `on_throw(kind, index)` runs before each throw (a test seam).
 ## `beat(event, answer, faces)` (step 42b, the table's presentation) is awaited before each throw ("throw"), after it
@@ -873,10 +898,15 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var probes := pending_choices(main, unit, transcript)
 	var is_charge := transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent" and int(e.get("kind", -1)) == AiDecision.Action.CHARGE)
 	var unsaved := {}   # P4.D-24: the saves each defender failed (by key) in this call's throws - the wound prompt's count
+	var spot: Dictionary = {} if ai else (_sessions.get(unit.unit_id, {}) as Dictionary).get("spot_pick", {})
+	var declared := transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent")
 	for step in MAX_STEPS:
 		var inputs := transcript
-		if not probes.is_empty():
-			inputs = transcript.duplicate()
+		# R5: the radial Spot's picks answer `spot_target:<bearer>` once an action is declared (the core rolls the spot in it).
+		var picks: Array = spot.keys().map(func(id: String) -> Dictionary: return {"t": "choice", "id": id, "option": spot[id]}) \
+			if declared else []
+		if not probes.is_empty() or not picks.is_empty():
+			inputs = transcript.duplicate() + picks
 			for id in probes:
 				inputs.append({"t": "choice", "id": id, "option": ""})
 		var t0 := Time.get_ticks_usec()
@@ -901,6 +931,11 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		_charge_landing = prev_cl
 		if not cx.is_empty() and bool(cx["pre_due"]):
 			_cast_leg_end(main, cx)
+		# R5: a Spot pick the core refuses (the unit moved since) is said and dropped; the core then spots the nearest.
+		if str(r["step"]) == "refused" and int(r["index"]) - transcript.size() in range(picks.size()):
+			main._log_rule_event(BattleLog.Category.COMBAT, "%s - the nearest enemy is spotted" % str(r["reason"]), ai)
+			spot.erase(str(picks[int(r["index"]) - transcript.size()]["id"]))
+			continue
 		# Step 29e-1: a push spot the core refuses is said once and asked again (the dice are in the transcript, nothing rerolls).
 		if str(r["step"]) == "refused" and int(r["index"]) < transcript.size():
 			var bad: Dictionary = transcript[int(r["index"])]

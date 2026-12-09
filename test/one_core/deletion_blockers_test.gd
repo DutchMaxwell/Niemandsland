@@ -250,19 +250,28 @@ func test_the_ai_body_calls_no_table_beat() -> void:
 
 ## one-core-beats DROP: the table's pre-attack beat runners are deleted (the core resolves every beat; an unresolved one is held,
 ## OD-B1). Surprise Attack's table burst went in DROP-1 (`CoreActivation.run_surprise` is its only door). Kept on purpose: the player's move-through strike
-## (`_solo_human_strafing` and the human arm of `_solo_apply_strafing`, task 7.1) and the radial Spot pair (task 6.2).
-## RED: any of the deleted runners back in main.gd, or a kept entry gone without its step.
+## (`_solo_human_strafing` and the human arm of `_solo_apply_strafing`, task 7.1). The radial Spot asks the core for its candidates
+## and records the pick as the core's `spot_target:<bearer>` answer: its table roll `_solo_resolve_spot`, the table's candidate scan
+## and the dice count `precision_spot_dice_of` are gone.
+## RED: any of the deleted runners back, a kept entry gone without its step, or the Spot pair scanning, rolling or stamping itself.
 func test_the_table_beat_runners_are_gone() -> void:
 	var src := _source(MAIN)
 	for name in ["_solo_apply_breath_attack", "_solo_apply_crossing_attack", "_solo_apply_mend", "_solo_apply_mind_control",
 			"_solo_apply_piercing_tag", "_solo_apply_precision_tag", "_solo_apply_precision_target", "_solo_apply_reckless_piercing",
 			"_solo_apply_storm_attack", "_solo_apply_teleport", "_solo_apply_utility_buffs", "_solo_try_precision_spot",
-			"_solo_mend_pick", "_solo_utility_targets", "_solo_log_ebr_refusals", "_solo_apply_surprise_attack"]:
+			"_solo_mend_pick", "_solo_utility_targets", "_solo_log_ebr_refusals", "_solo_apply_surprise_attack", "_solo_resolve_spot"]:
 		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
-	for name in ["_solo_human_strafing", "_solo_apply_strafing", "_solo_resolve_spot", "solo_begin_spot"]:
+	for name in ["_solo_human_strafing", "_solo_apply_strafing", "solo_begin_spot"]:
 		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("%s went without its step" % name).is_true()
+	var spot := _span(src, "func solo_begin_spot(") + _span(src, "func _solo_spot_click(")
+	for needle in ["_solo_sighted_count(", "nearest_melee_gap_in(", "_solo_tray_roll(", "_solo_place_spot_marker(", "[\"spotted_round\"] ="]:
+		assert_bool(spot.contains(needle)).override_failure_message("the radial Spot does %s itself" % needle).is_false()
+	assert_bool(spot.contains("CoreActivation.spot_targets(") and spot.contains("CoreActivation.record_spot(")) \
+		.override_failure_message("the radial Spot does not ask the core").is_true()
 	assert_bool(_source(CONTROLLER).contains("\nfunc forced_straight_move(")).override_failure_message(
 		"forced_straight_move (Mind Control's table move) is back").is_false()
+	assert_bool(_source(CONTROLLER).contains("func precision_spot_dice_of(")).override_failure_message(
+		"the table's Spotter dice count is back").is_false()
 
 
 ## one-core-melee DROP: the table's melee is deleted (the core resolves every charge at every seat; a player's charge the core

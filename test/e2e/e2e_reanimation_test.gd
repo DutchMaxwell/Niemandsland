@@ -182,16 +182,15 @@ func test_opening_a_window_and_cancelling_rolls_no_reanimation() -> void:
 	assert_int(u.get_alive_count()).is_equal(2)
 
 
-func test_the_committed_spot_pick_begins_the_activation_once() -> void:
+## The Spot pick commits nothing (the core rolls the spot with the action), so Activate stays the one activation start.
+func test_spot_after_activate_rolls_no_second_reanimation() -> void:
 	var u := _my_bots("Mine", ["Reanimation", "Precision Spotter"])
-	var foe := _reg(E2EBoot.make_unit(_main, 2, "Foe", [Vector3(10.0 * INCH, 0, 0)]))
+	_reg(E2EBoot.make_unit(_main, 2, "Foe", [Vector3(10.0 * INCH, 0, 0)]))
 	await E2EBoot.start_activation(_main, u)   # Activate runs the core activation start once
 	assert_int(_count("Reanimation: Mine rolls")).override_failure_message("Activate must roll Reanimation once").is_equal(1)
 	await _main.solo_begin_spot(u)
+	_main._solo_end_targeting()
 	assert_int(_count("Reanimation: Mine rolls")).override_failure_message("opening Spot rolled a second time").is_equal(1)
-	assert_bool((_main._solo_target_mode.get("spot_valid", []) as Array).has(foe)).is_true()
-	await _main._solo_spot_click(foe)
-	assert_int(_count("Reanimation: Mine rolls")).is_equal(1)
 	assert_int(int(u.unit_properties.get("reanimated_round", -1))).is_equal(_main.opr_army_manager.current_round)
 	assert_bool(_main.has_method("begin_activation")).override_failure_message("no begin_activation door").is_true()
 	if _main.has_method("begin_activation"):
