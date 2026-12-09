@@ -102,7 +102,8 @@ func before_test() -> void:
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)
 	CoreActivation._env = 1
-	CoreActivation._choice_on = {"wound_alloc": true}
+	# hero_morale is probed for every human unit (the core decides where a Hero lends): off here, these cases pin wound_alloc
+	CoreActivation._choice_on = {"wound_alloc": true, "hero_morale": false}
 
 
 func after_test() -> void:
@@ -216,7 +217,7 @@ func test_the_switch_is_on_by_default_and_the_environment_turns_it_off() -> void
 ## model takes the three wounds and dies).
 func test_with_the_switch_off_the_landing_is_the_automatic_one(timeout := 120000) -> void:
 	# every switch OFF (strike_back is default ON since E-25, interference since one-core-cast K1, reanimation since one-core-reanimation)
-	CoreActivation._choice_on = {"takedown_model": false, "wound_alloc": false, "interference": false, "strike_back": false, "reanimation": false}
+	CoreActivation._choice_on = {"takedown_model": false, "wound_alloc": false, "interference": false, "strike_back": false, "reanimation": false, "hero_morale": false}
 	assert_bool(CoreActivation.any_choice_enabled()).is_false()
 	_session({GUEST_PEER: 2})
 	var sc := _scenario(2)

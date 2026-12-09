@@ -477,6 +477,39 @@ impl NmlCore {
         out
     }
 
+    /// The Precision Spotter picks open to `unit`'s chain on handle `h` (`nml_core::sim::spot_targets`), with the chain standing
+    /// at `positions` (WORLD metres: the unit's alive models, then each joined hero's, as a `placed` input holds them; any other
+    /// count keeps where the handle has them): `[{"bearer": key, "targets": [enemy keys in the entry's range and sight]}]`, one per
+    /// bearer whose spot is still open this round. Reads only, no die: the radial rings these, the pick is `spot_target:<bearer>`.
+    #[func]
+    fn spot_targets(&mut self, h: i64, unit: GString, positions: PackedVector3Array) -> VarArray {
+        let mut out = VarArray::new();
+        let Some(i) = self.index(h) else { return out };
+        let seams = self.seams_for_step();
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let slot = self.slab[i].as_ref().unwrap();
+        let Some(&si) = slot.cap.state.roster.index.get(&unit.to_string()) else { return out };
+        let mut st = slot.cap.state.clone();
+        let p: Vec<[f64; 3]> = positions.as_slice().iter().map(|v| [v.x as f64, v.y as f64, v.z as f64]).collect();
+        let chain: Vec<usize> = std::iter::once(si).chain(st.attached[si].iter().copied().filter(|_| seams.hero_attach)).collect();
+        if p.len() == chain.iter().map(|&u| st.positions[u].len()).sum::<usize>() {
+            let mut at = 0;
+            for u in chain {
+                let n = st.positions[u].len();
+                st.positions[u] = p[at..at + n].to_vec();
+                at += n;
+            }
+        }
+        for (bearer, targets) in nml_core::sim::spot_targets(&slot.statics, &st, si, seams, terrain.is_valid().then_some(terrain)) {
+            let mut d = VarDictionary::new();
+            d.set("bearer", st.roster.keys[bearer].as_str());
+            d.set("targets", &targets.iter().map(|&t| st.roster.keys[t].as_str().to_variant()).collect::<VarArray>());
+            out.push(&d.to_variant());
+        }
+        out
+    }
+
     /// "Place for me" after a fall: the core's 1 in placer (`nml_core::sim::regroup_around`, ruling D14) for `unit` around
     /// its model `model_slot` on handle `h`. `{"ok": true, "positions": [Vector3 per model], "line"}` (line empty = nobody
     /// moved) or `{"ok": false, "reason"}`. Reads only: the table lands the positions as a move.
@@ -702,7 +735,7 @@ impl NmlCore {
         }
         let Ok(faces) = roundcall::supplied_of(&supplied) else { return roundcall::morale_refused("supplied dice faces must be in 1..=6") };
         let slot = self.slab[i].as_ref().unwrap();
-        roundcall::morale_step_of(nml_core::round::step_morale(&slot.statics, &slot.cap.state, &unit.to_string(), &args, seams, &faces))
+        roundcall::morale_step_of(&slot.cap.state, nml_core::round::step_morale(&slot.statics, &slot.cap.state, &unit.to_string(), &args, seams, &faces))
     }
 
     /// Standalone Dangerous Terrain step on handle `h` (`nml_core::dangerous::step_dangerous`).
@@ -731,7 +764,7 @@ impl NmlCore {
         let (args, ep) = roundcall::wound_morale_args_of(&opts);
         let mut seams = self.seams_for_step(); if let Some(e) = ep { seams.rules_epoch = e; }
         let s = self.slab[i].as_ref().unwrap();
-        roundcall::wound_morale_step_of(nml_core::dangerous::step_wound_morale(&s.statics, &s.cap.state, &unit.to_string(), &args, seams, &faces))
+        roundcall::wound_morale_step_of(&s.cap.state, nml_core::dangerous::step_wound_morale(&s.statics, &s.cap.state, &unit.to_string(), &args, seams, &faces))
     }
 
     /// Standalone Surprise Attack burst on handle `h` (`nml_core::effect::step_surprise`): `offers` = the choice ids the

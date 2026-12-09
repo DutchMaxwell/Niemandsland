@@ -460,7 +460,8 @@ static func dangerous_wound_probes(main, unit: GameUnit, transcript: Array) -> A
 	return [] if transcript.any(func(e: Variant) -> bool: return str((e as Dictionary).get("id", "")) == id) else [id]
 
 
-## Human hero-morale choice (`hero_morale:<unit>`) for involved human units with undecided `hero_tests_morale` and a living hero.
+## Human hero-morale choice (`hero_morale:<unit>`) for involved human units with undecided `hero_tests_morale`, probed unseen:
+## the core opens it only where a living joined Hero or a Hero's morale aura can lend its Quality.
 static func hero_morale_probes(main, unit: GameUnit, transcript: Array) -> Array:
 	if not choice_enabled("hero_morale"): return []
 	var seen := {}
@@ -475,8 +476,7 @@ static func hero_morale_probes(main, unit: GameUnit, transcript: Array) -> Array
 	for gu in cands:
 		if gu == null or main._solo_is_ai_unit(gu) or gu.unit_properties.has("hero_tests_morale") or gu.get_alive_count() <= 0: continue
 		var id := "hero_morale:%s" % gu.unit_id
-		if not seen.has(id) and (gu.get_attached_heroes().any(func(h: Variant) -> bool: return h is GameUnit and (h as GameUnit).get_alive_count() > 0) \
-				or not (main._solo_aura_hero_for_morale(gu, gu.get_quality()) as Dictionary).is_empty()):
+		if not seen.has(id):   # the core asks only where a Hero can lend (joined or aura, `sim::hero_morale_available`)
 			seen[id] = true; ids.append(id)
 	return ids
 
