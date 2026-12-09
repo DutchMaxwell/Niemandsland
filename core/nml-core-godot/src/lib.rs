@@ -1404,6 +1404,40 @@ impl NmlCore {
         d
     }
 
+    /// The rulebook objective layout (`objectives::generate`, "PLACING OBJECTIVES"): D3+2 markers (or the mission's fixed
+    /// count), the roll-off for the first placer, then alternate markers outside both deployment zones, over 9" apart and
+    /// never on impassable terrain. `query_json`: `{"seed", "count" (the mission's raw catalog value), "style" (a
+    /// DeploymentCatalog style), "cells": [[cx, cz, type], ...] (the board's 3" grid, non-empty cells), "n" (grid
+    /// dimension), "table_in": [w, d]}`. Returns the stamp `{mode, count_roll, first_placer, layout_seed, edge_margin_in,
+    /// positions: [[x, z], ...] (integer inches, table-centred), placed_by, swept}`.
+    #[func]
+    fn objectives_generate(&self, query_json: GString) -> VarDictionary {
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let int = |v: &serde_json::Value| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).unwrap_or(0);
+        let pairs: Vec<((i64, i64), i32)> = q["cells"].as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter()
+            .filter_map(|c| c.as_array().filter(|c| c.len() >= 3).map(|c| ((int(&c[0]), int(&c[1])), int(&c[2]) as i32)))
+            .collect();
+        let cells = nml_core::objectives::Cells::from_pairs(&pairs, int(&q["n"]));
+        let zones = nml_core::objectives::zones_of_style(&q["style"]);
+        let size = |i: usize, d: f64| q["table_in"].get(i).and_then(|v| v.as_f64()).unwrap_or(d);
+        let count = if q["count"].is_null() { serde_json::json!("d3+2") } else { q["count"].clone() };
+        let lay = nml_core::objectives::generate(int(&q["seed"]), &count, &zones, &cells, size(0, 72.0), size(1, 48.0));
+        let mut positions = VarArray::new();
+        for &(x, z) in &lay.positions {
+            positions.push(&varray![x, z].to_variant());
+        }
+        let mut d = VarDictionary::new();
+        d.set("mode", "rulebook");
+        d.set("count_roll", lay.count_roll);
+        d.set("first_placer", lay.first_placer);
+        d.set("layout_seed", lay.layout_seed);
+        d.set("edge_margin_in", lay.edge_margin_in);
+        d.set("positions", &positions);
+        d.set("placed_by", &lay.placed_by.iter().copied().collect::<PackedInt64Array>());
+        d.set("swept", lay.swept);
+        d
+    }
+
     /// The start gate (`deployment::deploy_start_refusal`): which units still have to be placed before play may start.
     /// `rows_json`: `[[alive, attached, reserve, ambush, embarked, off_table], ...]` (bools, one row per unit). Returns
     /// the row indices that hold the start; empty = play may start.

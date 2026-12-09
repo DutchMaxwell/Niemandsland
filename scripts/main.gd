@@ -2825,8 +2825,8 @@ func _solo_defender_places_markers() -> void:
 		return
 	var dropped: int = terrain_overlay.get_objectives().size()
 	var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")), _deploy_board_in())
-	var stamp := ObjectiveLayout.generate(int(_solo_deploy_fsm.get("seed", 0)), mission, style,
-		terrain_overlay.grid_cells, map_layout_editor._calculate_grid_dimensions().x,
+	var stamp := core_objectives_generate(solo_controller._core_node_ready(), int(_solo_deploy_fsm.get("seed", 0)), mission,
+		style, terrain_overlay.grid_cells, map_layout_editor._calculate_grid_dimensions().x,
 		table.table_size.x * 12.0, table.table_size.y * 12.0)
 	var world: Array = []
 	var fsm_spots: Array = []
@@ -2841,6 +2841,20 @@ func _solo_defender_places_markers() -> void:
 	_log_rule_event(BattleLog.Category.GENERAL,
 		"Defender (%s) places the %d markers (D3+2 rolled %d)%s" % [_solo_player_label(defender), world.size(),
 		int(stamp["count_roll"]), (" - the %d you placed were removed" % dropped) if dropped > 0 else ""], true)
+
+
+## One-core D2: the rulebook objective layout from the rules core (`NmlCore.objectives_generate`): the count, the
+## roll-off for the first placer and every marker spot. `cells` is the board's {Vector2i: terrain type} 3" grid, `n` its
+## dimension. Returns the stamp {mode, count_roll, first_placer, layout_seed, edge_margin_in, positions, placed_by, swept}.
+static func core_objectives_generate(core: Object, layout_seed: int, mission: Dictionary, style: Dictionary,
+		cells: Dictionary, n: int, table_w_in: float, table_d_in: float) -> Dictionary:
+	var grid: Array = []
+	for c in cells:
+		if int(cells[c]) != 0:
+			grid.append([(c as Vector2i).x, (c as Vector2i).y, int(cells[c])])
+	var count: Variant = (mission.get("markers", {}) as Dictionary).get("count", "d3+2")
+	return core.objectives_generate(JSON.stringify({"seed": layout_seed, "count": count, "style": style, "cells": grid,
+		"n": n, "table_in": [table_w_in, table_d_in]}))
 
 
 ## D14.4: a mission whose markers are `mobile` (VIP Escort) gets its marker once the defender is known:
