@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 use serde_json::{json, Value};
 
-use crate::acts::{rule_on, Knobs, EPOCH_73_V36, EPOCH_7_TABLE_RULES, EPOCH_8_PLANNER_MENU};
+use crate::acts::{rule_on, Knobs, EPOCH_121_REINFORCEMENT_WHOLE_COPY, EPOCH_73_V36, EPOCH_7_TABLE_RULES, EPOCH_8_PLANNER_MENU};
 use crate::deployment::{self, ArrivalZone, Occupied, Rect};
 use crate::io::Seams;
 use crate::menu::Candidate;
@@ -377,10 +377,13 @@ pub(crate) fn battleborn_recovery_roll(
 /// behaviour, not an oversight of this port.
 /// PRIMITIVE "withdraw and recreate", wave 4 — S5, the seam the plan records
 /// as missing ("no seam; the core creates units only at deployment"). Its
-/// first book user is `Reinforcement`: "When a unit where all models have this
-/// rule is Shaken or fully destroyed, you may remove it from the table as
-/// destroyed and place a new copy of it fully within 12" of any table edge at
-/// the beginning of the next round after Ambushers have been deployed."
+/// first book user is `Reinforcement`, army books 3.6.1: "When a unit where all
+/// models have this rule is Shaken, you may remove it from the table as
+/// destroyed. At the beginning of the next round after a unit where all models
+/// have this rule is destroyed, after Ambushers have been deployed, you may
+/// place a new copy of it fully within 9" of any table edge, over 9" away from
+/// enemy units." (The 3.5.3 text read "Shaken or fully destroyed ... within
+/// 12""; the band depth comes from the rules map either way.)
 ///
 /// The table's round-start beat (`main._solo_round_start`, main.gd:10183-10191)
 /// in the core's ONLY round boundary, in the table's own order:
@@ -454,9 +457,13 @@ fn live_bases(st: &State) -> Vec<Occupied> {
 }
 
 /// Half 1 — every promised copy that is due lands, in registration order
-/// (`reinforcement_due`, solo_controller.gd:6041-6051, "stable order:
-/// registration order"). A copy with no legal spot KEEPS its date rather than
-/// evaporating (:6046, main.gd:10315-10320).
+/// (`reinforcement_due`, "stable order: registration order"). Below
+/// `EPOCH_121_REINFORCEMENT_WHOLE_COPY` a copy with no legal spot KEEPS its date.
+/// From it (army books 3.6.1, "At the beginning of the next round ... you may
+/// place a new copy of it"; RULING 08.12.b) the copy is the WHOLE unit at that
+/// ONE moment: due only in the round its promise names, and LOST when the whole
+/// copy finds no legal spot there. A copy placed in this beat blocks the next one
+/// with its real model bases.
 ///
 /// `reinforcement_used` is what marks a dormant unit as a Reinforcement
 /// promise rather than an ambusher waiting its turn — the two share
@@ -465,12 +472,13 @@ fn reinforcement_arrivals(statics: &[UnitStatic], terrain: &Terrain, rules_epoch
     let Some(table) = table_rect(terrain) else {
         return;
     };
+    let whole = rule_on(rules_epoch, EPOCH_121_REINFORCEMENT_WHOLE_COPY);
     let due: Vec<usize> = (0..st.units())
         .filter(|&i| {
             st.dormant[i]
                 && st.reinforcement_used[i]
                 && st.earliest_arrival_round[i] >= 0
-                && st.earliest_arrival_round[i] <= st.round
+                && if whole { st.earliest_arrival_round[i] == st.round } else { st.earliest_arrival_round[i] <= st.round }
         })
         .collect();
     if due.is_empty() {
@@ -516,11 +524,25 @@ fn reinforcement_arrivals(statics: &[UnitStatic], terrain: &Terrain, rules_epoch
             flying,
         );
         if !spot.0.is_finite() {
-            continue; // the band is full — the promise keeps its date
+            if whole {
+                // The moment is fixed: no room for the whole copy now = the return is lost (RULING 08.12.b).
+                st.earliest_arrival_round[i] = -1;
+                let msg = format!(
+                    "{}: no room for the whole copy ({} models) within {:.0}\" of a table edge - the return is lost",
+                    st.key(i), n, statics[pi].reinforcement.within_in
+                );
+                crate::sim::trace_rule("round-start", "Reinforcement", &msg);
+            }
+            continue; // below the epoch: the band is full — the promise keeps its date
         }
         let round = st.round;
         deployment::arrive_unit(st, i, spot, round, &statics[pi], &footprint, rules_epoch);
         crate::sim::settle_models(terrain, &mut st.positions[i], rules_epoch); // heightfield plan step 14: arrive_unit writes y 0
+        if whole {
+            // `arrive_one` booked the copy as ONE disc of its whole footprint; the next copy meets its real bases.
+            occupied.pop();
+            occupied.extend(st.positions[i].iter().zip(&st.radii[i]).map(|(p, r)| Occupied { pos: (p[0], p[2]), radius: *r }));
+        }
         // Rules-must-log: one stderr line when NML_TRACE_RULES=1.
         let note = if ringed { " and over 9\" from every enemy" } else { "" };
         let msg = format!("{}: {} models stand within {:.0}\" of a table edge{}", st.key(i), n, statics[pi].reinforcement.within_in, note);

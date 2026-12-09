@@ -3,7 +3,7 @@
 //! once the zone had no spot clear of their footprint discs, so every later unit landed on the same objective-near
 //! spot (aof seed 7, side 2: Peasant Levy and Peasant Longbowmen 5 mm apart).
 use super::empty_board;
-use crate::acts::{EPOCH_119_RULE_SIGHT, EPOCH_123_PLACE_NO_STACK};
+use crate::acts::{EPOCH_122_REDEPLOY_BOOK, EPOCH_123_PLACE_NO_STACK};
 use crate::deployment::{
     deploy_base_radius_of, deploy_footprint_offsets, deploy_turn, ModelShape, Occupied, Rect, UnitSpec, NO_ROOM_RULE_TEXT,
 };
@@ -53,9 +53,9 @@ fn overlaps(units: &[Vec<(f64, f64)>]) -> usize {
 }
 
 /// The seed-7 shape: twelve units (six of 20, six of 10 models) in a 6 ft x 12 in zone. Their footprint discs do
-/// not fit side by side, their bases do. At 123 no two units overlap; at 119 the old rung 2 stacks them.
+/// not fit side by side, their bases do. At 123 no two units overlap; at 122 the old rung 2 stacks them.
 #[test]
-fn twelve_units_in_a_twelve_inch_zone_deploy_without_stacking_at_epoch_123_and_stack_at_epoch_119() {
+fn twelve_units_in_a_twelve_inch_zone_deploy_without_stacking_at_epoch_123_and_stack_at_epoch_122() {
     let zone = Rect::new(-0.9144, 0.3048, 1.8288, 0.3048);
     let units: Vec<UnitSpec> = (0..12).map(|i| unit(&format!("u{i}"), if i % 2 == 0 { 20 } else { 10 })).collect();
     let (new, lines) = deploy(&units, &zone, EPOCH_123_PLACE_NO_STACK);
@@ -64,7 +64,7 @@ fn twelve_units_in_a_twelve_inch_zone_deploy_without_stacking_at_epoch_123_and_s
         assert!(m.0.abs() <= 0.9144 && m.1 >= 0.3048 - 1e-6 && m.1 <= 0.6096 + 1e-6, "inside the zone: {m:?}");
     }
     assert!(lines.iter().all(|l| l != NO_ROOM_RULE_TEXT), "the zone has room: no 'no free spot' line");
-    let (old, _) = deploy(&units, &zone, EPOCH_119_RULE_SIGHT);
+    let (old, _) = deploy(&units, &zone, EPOCH_122_REDEPLOY_BOOK);
     assert!(overlaps(&old) > 0, "below 123 the old rung 2 stacks units");
 }
 
@@ -76,7 +76,7 @@ fn a_full_zone_takes_the_least_overlap_and_logs_it_at_epoch_123() {
     let units: Vec<UnitSpec> = (0..4).map(|i| unit(&format!("u{i}"), 20)).collect();
     let (new, lines) = deploy(&units, &zone, EPOCH_123_PLACE_NO_STACK);
     assert!(lines.iter().any(|l| l == NO_ROOM_RULE_TEXT), "the full zone is logged: {lines:?}");
-    let (old, _) = deploy(&units, &zone, EPOCH_119_RULE_SIGHT);
+    let (old, _) = deploy(&units, &zone, EPOCH_122_REDEPLOY_BOOK);
     assert!(overlaps(&new) < overlaps(&old), "fewer overlaps than the old stack: {} vs {}", overlaps(&new), overlaps(&old));
 }
 
@@ -84,7 +84,7 @@ fn a_full_zone_takes_the_least_overlap_and_logs_it_at_epoch_123() {
 /// nearest neighbour stands within 1 in base edge to base edge (GF/AoF 3.6.0 core rules p.1). Below 123 the spacing was
 /// twice the bounding radius in both axes: 71.5 mm centre to centre across the 35 mm side, a 1.44 in gap.
 #[test]
-fn an_oval_cavalry_row_is_placed_coherent_at_epoch_123_and_torn_at_epoch_119() {
+fn an_oval_cavalry_row_is_placed_coherent_at_epoch_123_and_torn_at_epoch_122() {
     let mut s = UnitSpec {
         key: "knights".into(),
         model_count: 5,
@@ -111,5 +111,5 @@ fn an_oval_cavalry_row_is_placed_coherent_at_epoch_123_and_torn_at_epoch_119() {
             .fold(0.0, f64::max)
     };
     assert!(worst_gap(EPOCH_123_PLACE_NO_STACK) <= 0.0254, "coherent at 123: {:.4} m", worst_gap(EPOCH_123_PLACE_NO_STACK));
-    assert!(worst_gap(EPOCH_119_RULE_SIGHT) > 0.0254, "torn below 123: {:.4} m", worst_gap(EPOCH_119_RULE_SIGHT));
+    assert!(worst_gap(EPOCH_122_REDEPLOY_BOOK) > 0.0254, "torn below 123: {:.4} m", worst_gap(EPOCH_122_REDEPLOY_BOOK));
 }

@@ -4,7 +4,7 @@ use crate::{actcall, plain};
 use godot::prelude::*;
 use nml_core::dangerous::{DangerousArgs, DangerousStep, WoundMoraleArgs};
 use nml_core::dice::Morale;
-use nml_core::effect::{EffectHitsArgs, EffectStep};
+use nml_core::effect::{EffectHitsArgs, EffectStep, SurpriseStep};
 use nml_core::mission::{mission_winner, role_winner, vp_of};
 use nml_core::round::{MoraleArgs, MoraleStep, RoundBeginOut, RoundEndOut, RoundWords};
 use nml_core::state::{Marker, State};
@@ -264,4 +264,26 @@ pub fn effect_step_of(step: EffectStep, state: &State) -> VarDictionary {
         EffectStep::Refused(reason) => return morale_refused(&reason),
     }
     d
+}
+
+/// `step_surprise`'s answer (`nml_core::effect::step_surprise`): the shape of `dangerous_step_of`, plus `latched` and the
+/// activation's `delta` rows (the door lands them with `CoreActivation.land_delta`) on done.
+pub fn surprise_step_of(state: &State, step: SurpriseStep) -> (VarDictionary, Option<State>) {
+    let mut d = VarDictionary::new();
+    match step {
+        SurpriseStep::NeedRoll { index, faces, kind, count, target, owner, owner_key, lines, landings } => {
+            d.set("step", "need_roll"); d.set("index", index as i64); d.set("faces", faces as i64); d.set("kind", kind);
+            d.set("count", count); d.set("target", target); d.set("owner", owner.as_str()); d.set("owner_key", owner_key.as_str());
+            d.set("lines", &actcall::lines_of(&lines)); d.set("landings", &actcall::landings_of(state, &landings)); (d, None)
+        }
+        SurpriseStep::NeedChoice { id, options, owner, lines, landings } => {
+            d.set("step", "need_choice"); d.set("id", id.as_str()); d.set("options", &options_of(&options)); d.set("owner", owner.as_str());
+            d.set("lines", &actcall::lines_of(&lines)); d.set("landings", &actcall::landings_of(state, &landings)); (d, None)
+        }
+        SurpriseStep::Done { state: next, landings, lines, latched } => {
+            d.set("step", "done"); d.set("landings", &actcall::landings_of(state, &landings)); d.set("lines", &actcall::lines_of(&lines));
+            d.set("latched", &options_of(&latched)); d.set("delta", &actcall::delta_array(state, &next)); (d, Some(*next))
+        }
+        SurpriseStep::Refused(reason) => (morale_refused(&reason), None),
+    }
 }

@@ -12031,7 +12031,7 @@ fn apply_post_melee(next: &State, t: &Terrain, winner: usize, wname: &str, (band
         moved_any |= d_in * IN2M > 0.0005;
     }
     if sep || moved_any {
-        if let Some(ill) = crate::mv::legal::rest_illegal(&cand, t, &chain).into_iter().next() { return Err(format!("{wname}: illegal post-melee position ({})", ill.kind)); }
+        if let Some(ill) = crate::mv::legal::rest_illegal(&cand, t, &chain, seams.rules_epoch).into_iter().next() { return Err(format!("{wname}: illegal post-melee position ({})", ill.kind)); }
         let close = flat.iter().any(|&(u, m)| {
             let (p, ru) = (cand.positions[u][m], cand.radii[u].get(m).copied().unwrap_or(DEFAULT_BASE_RADIUS_M));
             (0..cand.units()).filter(|&v| cand.alive[v] > 0 && cand.player[v] != cand.player[winner]).any(|v| {
@@ -12695,7 +12695,7 @@ fn resolve_with(
     // `Seams::legal_landing` judges the move this resolve SOLVED (a plain Advance / Rush). A root charge carries no landing
     // here (`plain_only`): the table lands a charge through its own charge solve, snap and step, so it is not judged.
     if let (true, Some(land), Cover::Board(t)) = (seams.legal_landing, landing.as_ref(), cover) {
-        if kind != CHARGE && !crate::mv::legal::move_new_illegal(&next, t, land, false, false).1.is_empty() {
+        if kind != CHARGE && !crate::mv::legal::move_new_illegal(&next, t, land, false, false, seams.rules_epoch).1.is_empty() {
             return Err(Unsupported::IllegalLanding);
         }
     }
