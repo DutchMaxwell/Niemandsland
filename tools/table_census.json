@@ -199,6 +199,7 @@
     }
   },
   "allowed_callers": {
+    "scripts/main.gd:_online_rapid_ambush_round_one": ["scripts/main.gd:_on_game_phase_changed"],
     "scripts/solo/solo_controller.gd:target_range_penalty_in": ["scripts/main.gd:_solo_pick_overlay_target", "scripts/main.gd:_solo_reach_note", "scripts/main.gd:_solo_validate_target", "scripts/solo/solo_controller.gd:_flank_goal", "scripts/solo/solo_controller.gd:_solve_position", "scripts/solo/solo_controller.gd:activation_payoff", "scripts/solo/solo_controller.gd:effective_shoot_reach_in", "scripts/solo/solo_controller.gd:nearest_human_unit"],
     "scripts/solo/solo_controller.gd:sighted_models": ["scripts/main.gd:_solo_sighted_count"],
     "scripts/solo/solo_controller.gd:shooting_range_bonus": ["scripts/main.gd:_run_ai_shooting", "scripts/main.gd:_solo_show_fan_for_unit", "scripts/main.gd:_solo_unit_flags", "scripts/main.gd:_solo_validate_target", "scripts/main.gd:_vfx_player_volley", "scripts/main.gd:solo_begin_targeting", "scripts/solo/battle_sim.gd:unit_profile_dyn", "scripts/solo/solo_controller.gd:_act_aircraft", "scripts/solo/solo_controller.gd:_gate_reach_in", "scripts/solo/solo_controller.gd:_note_chain_reach", "scripts/solo/solo_controller.gd:_solve_position", "scripts/solo/solo_controller.gd:_terrain_meter", "scripts/solo/solo_controller.gd:activation_payoff", "scripts/solo/solo_controller.gd:delayed_action_reach_in", "tools/arena_match.gd:_run", "tools/plain_state_replay.gd:_stand_in_unit", "tools/prose_gate.gd:_reading"],
@@ -231,7 +232,7 @@
     "scripts/main.gd:_hotseat_ambush_arrivals": ["@deploy_arrival", "scripts/main.gd:_hotseat_start_round"],
     "scripts/main.gd:_hotseat_rapid_ambush_round_one": ["scripts/main.gd:_on_game_phase_changed"],
     "scripts/main.gd:_on_solo_deploy_pressed": [],
-    "scripts/main.gd:_online_ambush_arrivals": ["scripts/main.gd:_do_next_round"],
+    "scripts/main.gd:_online_ambush_arrivals": ["scripts/main.gd:_do_next_round", "scripts/main.gd:_online_rapid_ambush_round_one"],
     "scripts/main.gd:_online_ambush_owner_turn": ["@deploy_arrival", "scripts/main.gd:_on_network_command"],
     "scripts/main.gd:_online_side_has_reserve": ["@deploy_arrival"],
     "scripts/main.gd:_reinforcement_arrive_one": ["@deploy_reinforcement", "scripts/main.gd:_reinforcement_round_start"],
@@ -240,7 +241,7 @@
     "scripts/main.gd:_reinforcement_pick_spots": ["@deploy_reinforcement", "scripts/main.gd:_rpc_request_roll"],
     "scripts/main.gd:_reinforcement_prefer_point": ["@deploy_reinforcement"],
     "scripts/main.gd:_reinforcement_sacrifice": ["@deploy_reinforcement", "scripts/main.gd:_reinforcement_round_start"],
-    "scripts/main.gd:_set_aside_offtable_ambush": ["@deploy_sequence"],
+    "scripts/main.gd:_set_aside_offtable_ambush": ["@deploy_sequence", "scripts/main.gd:_online_rapid_ambush_round_one"],
     "scripts/main.gd:_solo_alternate_ambush_arrivals": ["@deploy_arrival", "scripts/main.gd:_solo_both_ai_rapid_round_one", "scripts/main.gd:_solo_both_ai_round_start", "scripts/main.gd:_solo_round_start"],
     "scripts/main.gd:_solo_ambush_enemy_positions": ["@deploy_arrival"],
     "scripts/main.gd:_solo_ambush_human_turn": ["@deploy_arrival"],
