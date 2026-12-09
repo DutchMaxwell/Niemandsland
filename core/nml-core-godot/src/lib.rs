@@ -1658,6 +1658,13 @@ impl NmlCore {
         out
     }
 
+    /// D10b (R10a): the z (inches) a mobile VIP marker walks to at the round start: straight toward the edge opposite
+    /// `deploy_edge`, up to 12", stopping 6" short of it (`mission::vip_walk_z`).
+    #[func]
+    fn vip_walk_z(&self, z_in: f64, deploy_edge: i64, depth_in: f64) -> f64 {
+        nml_core::vip_walk_z(z_in, deploy_edge, depth_in)
+    }
+
     /// Whether a side with `held` mission reserves and `on_table` standing units loses them at this round's start
     /// (`deployment::mission_reserves_lost`).
     #[func]
