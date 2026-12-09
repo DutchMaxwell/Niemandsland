@@ -98,7 +98,7 @@ func _log_text() -> String:
 # The shooting gate walked the terrain GRID at ground level and compared Asgard height
 # CATEGORIES, so a model standing on a 2.5" container roof was walled in by the very box
 # it stood on: the sight line's own elevation was never part of the question. The
-# volumetric truth (VolumetricLos) makes the line a real 3D segment from eye to eye, so a
+# core's sight (NmlSight) makes the line a real 3D segment from eye to eye, so a
 # shooter on the roof looks OVER the container's near edge at the ground beyond it.
 #
 # The patch below is painted between x = -0.38 m and x = -0.08 m, the shooter stands on it
@@ -114,7 +114,7 @@ func _container_patch(o: Node3D) -> void:
 		var t := float(i) / 30.0
 		var p := Vector3(-0.34, 0.0, 0.0).lerp(Vector3(-0.12, 0.0, 0.0), t)
 		o.grid_cells[o.world_to_cell(p)] = o.TerrainType.CONTAINER
-	o._los_volumes_dirty = true
+	o._sight_dirty = true
 
 
 ## Shooter (player 1) and target (player 2) on the patch lane; `shooter_y` lifts the shooter
@@ -238,7 +238,7 @@ func test_the_hover_line_reads_the_volumetric_truth_and_hangs_at_the_real_height
 # P6 / W4.21b — an Aircraft target is always visible.
 # =====================================================================================
 # GF v3.5.1 p.13 keeps Aircraft abstract: their base is transparent to line of sight and they
-# have no altitude coordinate, so nothing on the table can hide one. VolumetricLos carries that
+# have no altitude coordinate, so nothing on the table can hide one. The sight carries that
 # branch, but production never flagged the TARGET cylinder as an aircraft, so the branch was
 # unwired — the old flat walk had the same gap, which is why this is a known wrong rather than
 # a regression. The fixture is the ground control above: a shooter standing in the container's
@@ -256,7 +256,7 @@ func test_an_aircraft_target_is_visible_from_inside_the_container() -> void:
 	assert_int(_main._solo_sighted_count(shooter, flyer, 36)) \
 		.override_failure_message("P6 — an Aircraft is abstract and always visible (GF v3.5.1 p.13), but the " +
 			"per-model shooting query hides it behind terrain: the TARGET cylinder built in " +
-			"main.gd _solo_true_los_callable never carries the is_aircraft flag VolumetricLos looks for.") \
+			"main.gd _solo_true_los_callable never carries the aircraft flag the sight looks for.") \
 		.is_greater(0)
 	assert_bool(_main._solo_has_los(shooter, flyer)) \
 		.override_failure_message("P6 — the unit-centre sight test (melee display, breath, spell targeting) " +

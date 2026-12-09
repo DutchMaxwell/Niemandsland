@@ -54,7 +54,7 @@ func _terrain_board() -> void:
 	var shelf := {"type": int(o.TerrainType.FOREST), "c": Vector2(5.5, 3.5) * INCH, "he": Vector2(0.5, 1.5) * INCH,
 		"yaw": 0.0}
 	o.sandbox_shapes_provider = func() -> Array: return [shelf]
-	o._los_volumes_dirty = true
+	o._sight_dirty = true
 
 
 ## The painted part of the board: a forest cell, a ruin cell and the map-layout container with its two painted cells.
@@ -65,7 +65,7 @@ func _painted_board() -> void:
 	o._blocker_obbs.append({"c": Vector2(8.0, 6.8) * INCH, "he": Vector2(3.0, 1.5) * INCH, "yaw": 0.0})
 	for x in [7.5, 10.5]:
 		o.grid_cells[o.world_to_cell(Vector3(x, 0, 7.5) * INCH)] = o.TerrainType.CONTAINER
-	o._los_volumes_dirty = true
+	o._sight_dirty = true
 
 
 ## Step 22c (plan item B2): the painted board above, but the free piece is a REAL 3D sandbox forest, spawned and rotated

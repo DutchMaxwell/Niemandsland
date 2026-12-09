@@ -370,7 +370,7 @@ const _OverlayScript := preload("res://scripts/terrain_overlay.gd")
 const _RULER_TABLE := Vector2(6, 4)   # feet
 
 
-## A headless overlay (no add_child, exactly like terrain_overlay_test / los_volumes_test) carrying a
+## A headless overlay (no add_child, exactly like terrain_overlay_test / overlay_sight_test) carrying a
 ## painted CONTAINER band from x = -0.20 m to x = 0.00 m across the measuring lane. Painting straight
 ## into grid_cells skips every registration seam, so the volume cache is dropped by hand.
 func _overlay_with_container_band() -> Node3D:
@@ -379,7 +379,7 @@ func _overlay_with_container_band() -> Node3D:
 	for i in range(21):
 		var x: float = -0.20 + 0.20 * float(i) / 20.0
 		o.grid_cells[o.world_to_cell(Vector3(x, 0.0, 0.0))] = _OverlayScript.TerrainType.CONTAINER
-	o._los_volumes_dirty = true
+	o._sight_dirty = true
 	return o
 
 

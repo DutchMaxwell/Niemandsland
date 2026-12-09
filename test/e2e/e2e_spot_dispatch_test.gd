@@ -191,7 +191,7 @@ func test_spot_dispatch_arms_when_shooting_truth_sees_the_target(timeout := 1200
 # =====================================================================================
 # Spot and Breath Attack never call the sight primitive themselves: Spot runs the per-model
 # shooting truth (_solo_sighted_count, main.gd:9270) and Breath the unit-centre one
-# (_solo_has_los, main.gd:5100). Both were migrated to VolumetricLos in W3.11, so both cases
+# (_solo_has_los, main.gd:5100). Both ask the core's sight (NmlSight), so both cases
 # below must be green here — a red one means a consumer still holds a private, flat sight
 # query of its own.
 #
@@ -210,7 +210,7 @@ func _container_patch(o: Node3D) -> void:
 		var t := float(i) / 30.0
 		var p := Vector3(-0.34, 0.0, 0.0).lerp(Vector3(-0.12, 0.0, 0.0), t)
 		o.grid_cells[o.world_to_cell(p)] = o.TerrainType.CONTAINER
-	o._los_volumes_dirty = true
+	o._sight_dirty = true
 
 
 ## A two-storey ruin standing at the origin: an AREA hull (see in/out, not through) with one
@@ -243,7 +243,7 @@ func test_a_spotter_on_a_container_spots_over_it_and_the_36_inch_reach_stays_fla
 	await _press_spot(spotter)
 	assert_bool(_main._solo_target_mode.has("spot")) \
 		.override_failure_message(("NML-972 — a spotter standing ON the container found no target beyond it: " +
-			"the spot scan runs the per-model shooting truth, which W3.11 put on VolumetricLos. Log:\n%s") % _log_text()) \
+			"the spot scan runs the per-model shooting truth, which reads the core's sight. Log:\n%s") % _log_text()) \
 		.is_true()
 	if not _main._solo_target_mode.has("spot"):
 		return

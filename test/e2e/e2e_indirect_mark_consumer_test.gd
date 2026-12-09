@@ -47,7 +47,7 @@ func _wall_between(o: Node3D) -> void:
 		var t := float(i) / 30.0
 		var p := Vector3(-0.12, 0.0, 0.0).lerp(Vector3(0.12, 0.0, 0.0), t)
 		o.grid_cells[o.world_to_cell(p)] = o.TerrainType.CONTAINER
-	o._los_volumes_dirty = true
+	o._sight_dirty = true
 
 
 ## Synthetic map: the registry entry's own shape (gf/robot_legions "Indirect Mark": the Utility
