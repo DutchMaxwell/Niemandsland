@@ -1664,6 +1664,24 @@ impl NmlCore {
         })
     }
 
+    /// D6: whose deployment turn it is at this hand-over (`deployment::deploy_next`). `query_json` = a `TurnState`:
+    /// `first`, `stage`, `last` (slot or null), `phases` ([[side 0|1, share]]), `phase_i`, `phase_done`, `main_total`,
+    /// `main_placed`, `scouts_total`, `scouts_placed`, `out`, `scouts_out`, `reserve` ([slot 1, slot 2] each). Returns
+    /// `{"stage", "slot" (0 = done), "owed", "phase_i", "reserved_1", "reserved_2", "alone", "opens", "skipped"}`; `{}` + `last_error()` on a bad query.
+    #[func]
+    fn deploy_turn(&mut self, query_json: GString) -> VarDictionary {
+        self.deploy_call("deploy_turn", || deploycall::turn(&query_json.to_string()))
+    }
+
+    /// D7 — whose round-start arrival it is (GF v3.6 p.13: "Players alternate in placing Ambush units, starting with
+    /// the player that activates next"). `query_json`: `round`, `opener`, `last` (slot or null), `held` ([slot 1,
+    /// slot 2] lists of `{key, rapid, return_round, mission_round}`), `passed` ([slot 1, slot 2]). Returns `{"slot"
+    /// (0 = done), "ready", "alone"}`; `{}` + `last_error()` on a bad query.
+    #[func]
+    fn arrival_turn(&mut self, query_json: GString) -> VarDictionary {
+        self.deploy_call("arrival_turn", || deploycall::arrival(&query_json.to_string()))
+    }
+
     /// The AI side's deployment draws after the fill (`split_into_groups`, `assign_sections`, `placement_order`).
     /// `state` = the caller's `rng.state`, `units_json` = `[[scout, ambush], ...]`. Returns `{"section_of", "main",
     /// "scouts", "state"}`; empty dictionary + `last_error()` on a malformed query.

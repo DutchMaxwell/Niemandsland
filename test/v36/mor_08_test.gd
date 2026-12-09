@@ -64,7 +64,7 @@ func test_a_melee_morale_test_keeps_the_banner_at_epoch_73() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	var target := _banner_unit(1)
 	_seed_first_die_three()
-	await _main._solo_morale_test(target, "Victim", true)
+	await MoraleHarness.morale_test(_main, target, "Victim", true)
 	assert_bool(target.is_shaken).is_false()
 	assert_str(_log_text()).contains("Banner: Victim gets +1 to morale test rolls (passes on 3+)")
 	assert_str(_log_text()).not_contains("gets no +1")

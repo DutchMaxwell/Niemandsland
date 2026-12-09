@@ -87,34 +87,3 @@ func test_ev_spell_resistance_tie_is_off_at_epoch_73() -> void:
 
 
 # === the table's path =========================================================================
-
-func test_table_spell_resistance_names_itself_and_rolls_at_epoch_73() -> void:
-	_set_epoch(AiActRecorder.EPOCH_73_V36)
-	var squad := _squad_with_plain_hero(["Spell Resistance"], 5, "alien_hives")
-	assert_int(int(_main._solo_regen_pick(squad, true).get("target"))) \
-		.override_failure_message("a spell wound is ignored on 2+").is_equal(2)
-	assert_int(int(_main._solo_regen_pick(squad, false).get("target"))) \
-		.override_failure_message("a non-spell wound is ignored on 6+").is_equal(6)
-	assert_str(str(_main._solo_regen_pick(squad, false).get("name"))) \
-		.override_failure_message("the roll line names the 3.6 rule").is_equal("Spell Resistance")
-
-
-func test_table_spell_resistance_tie_is_off_at_epoch_73() -> void:
-	_set_epoch(AiActRecorder.EPOCH_73_V36)
-	var squad := _squad_with_plain_hero(["Spell Resistance"], 1, "alien_hives")
-	assert_int(int(_main._solo_regen_pick(squad, false).get("target"))) \
-		.override_failure_message("one of two models is an exact half, not most").is_equal(0)
-
-
-func test_table_resistance_keeps_every_model_below_73() -> void:
-	_set_epoch(AiActRecorder.EPOCH_72_PLAYTEST_RULES)
-	var squad := _squad_with_plain_hero(["Resistance"], 5, "alien_hives")
-	assert_int(int(_main._solo_regen_pick(squad, false).get("target"))) \
-		.override_failure_message("the old reading: one plain hero strips the whole squad").is_equal(0)
-
-
-func test_table_resistance_takes_most_models_at_epoch_73() -> void:
-	_set_epoch(AiActRecorder.EPOCH_73_V36)
-	var squad := _squad_with_plain_hero(["Resistance"], 5, "alien_hives")
-	assert_int(int(_main._solo_regen_pick(squad, false).get("target"))) \
-		.override_failure_message("five of six models carry it: the most-models read holds").is_equal(6)

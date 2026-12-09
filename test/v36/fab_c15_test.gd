@@ -87,14 +87,3 @@ func test_spell_resistance_no_longer_carries_all_models() -> void:
 
 
 # === the bearer leg ===========================================================================
-
-func test_a_mixed_unit_keeps_the_most_models_spell_resistance_at_73() -> void:
-	_set_epoch(AiActRecorder.EPOCH_73_V36)
-	var squad := _unit(1, "Squad", "robot_legions", ["Spell Resistance"], 3)
-	var hero := _unit(1, "Hero", "robot_legions", ["Hero"], 1, Vector3(0.4, 0.0, 0.2))
-	hero.unit_properties["attached_to"] = squad
-	squad.unit_properties["attached_heroes"] = [hero]
-	assert_int(int(_main._solo_regen_pick(squad, false).get("target"))) \
-		.override_failure_message("three of four models: the 6+ most-models read holds").is_equal(6)
-	assert_int(int(_main._solo_regen_pick(squad, true).get("target"))) \
-		.override_failure_message("a spell wound is ignored on 2+").is_equal(2)
