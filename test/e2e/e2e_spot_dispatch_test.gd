@@ -187,6 +187,8 @@ func test_spot_dispatch_arms_when_shooting_truth_sees_the_target(timeout := 1200
 		.contains([target])
 	_main._solo_spot_click(target)
 	assert_bool(_picked(spotter, target)).override_failure_message("NML-967 — the pick did not land").is_true()
+	assert_bool(bool(CoreActivation.shoot_verdict(_main, spotter, target).get("ok", false))) \
+		.override_failure_message("R5 — the picked spot is rolled with the shot, so it must not block the core's target check").is_true()
 
 
 # =====================================================================================

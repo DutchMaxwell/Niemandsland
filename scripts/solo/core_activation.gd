@@ -844,8 +844,7 @@ static func spot_targets(main, gu: GameUnit) -> Dictionary:
 	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
 	if core == null or not is_core_unit(main, gu) or not _sessions.has(gu.unit_id):
 		return {}
-	var at := PackedVector3Array(gu.get_alive_models_with_attached().map(
-		func(m: ModelInstance) -> Vector3: return main.object_manager.resting_position(m.node)))
+	var at := PackedVector3Array(gu.get_alive_models_with_attached().map(func(m: ModelInstance) -> Vector3: return m.node.global_position))
 	var out := {}
 	for row in core.spot_targets(int(_sessions[gu.unit_id]["handle"]), gu.unit_id, at):
 		var units: Array = (row["targets"] as Array).map(func(k: Variant) -> Variant: return main.opr_army_manager.game_units.get(str(k)))
@@ -3153,6 +3152,7 @@ static func _land_stamps(main, gu: GameUnit, d: Dictionary) -> void:
 		var first_pick: bool = key == "versatile_pick_round" and value == int(main.opr_army_manager.current_round) and was < value   # the core latched this round, the table did not (see `_land_versatile_mode`)
 		first_pick = first_pick or key == "act_moved_round"   # lead ruling R2: the core is the only writer of the own-activation move stamp
 		first_pick = first_pick or key == "vs_mark_round"   # the core is the only writer of the Mark latch: the table writer left the volley with #3546
+		first_pick = first_pick or key == "spot_round"   # R5: the core is the only writer of the Spotter's stamp (the radial records a pick)
 		if not (_charge_landing and key in ["growth_strike_round", "moved_round", "vs_mark_round", "retreating_strike_round"]) and not first_pick and not (_beat_actor != null and BEAT_STAMPS.has(key)):
 			stamp_splits += 1
 			push_error("CoreActivation.land_delta: %s.%s differs (table %d, core %d)" % [gu.get_name(), prop, was, value])
@@ -3167,7 +3167,7 @@ static func _land_pools(main, gu: GameUnit, d: Dictionary) -> void:
 		var was := int(gu.unit_properties.get(key, 0))
 		if value == was:
 			continue
-		if not (_beat_actor != null and BEAT_POOLS.has(key)):
+		if not (_beat_actor != null and BEAT_POOLS.has(key)) and key != "spot_markers":   # R5: the core places every Spotter marker
 			push_error("CoreActivation.land_delta: %s.%s differs (table %d, core %d)" % [gu.get_name(), key, was, value])
 		main._sync_unit_property(gu, key, value)
 

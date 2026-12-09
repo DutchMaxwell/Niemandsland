@@ -189,7 +189,6 @@ func test_spot_after_activate_rolls_no_second_reanimation() -> void:
 	await E2EBoot.start_activation(_main, u)   # Activate runs the core activation start once
 	assert_int(_count("Reanimation: Mine rolls")).override_failure_message("Activate must roll Reanimation once").is_equal(1)
 	await _main.solo_begin_spot(u)
-	_main._solo_end_targeting()
 	assert_int(_count("Reanimation: Mine rolls")).override_failure_message("opening Spot rolled a second time").is_equal(1)
 	assert_int(int(u.unit_properties.get("reanimated_round", -1))).is_equal(_main.opr_army_manager.current_round)
 	assert_bool(_main.has_method("begin_activation")).override_failure_message("no begin_activation door").is_true()
