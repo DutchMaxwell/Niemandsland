@@ -2602,7 +2602,7 @@ func _surface_fn() -> Callable:
 
 func _climb_report(path: PackedVector2Array, node: Node3D) -> Dictionary:
 	var unit := UnitUtils.get_game_unit(node)
-	return MoveLedger.climb_report(path, _surface_fn(), unit != null and CoherencyChecker.is_skirmish_system(unit))
+	return MoveLedger.climb_report(path, _surface_fn(), unit != null and RulesRegistry.is_skirmish(unit))
 
 
 ## The drag/drop travel readout: a plain "7.3″" when there was no climb, else "7.3″ (+2.5″
