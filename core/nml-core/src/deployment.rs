@@ -4486,6 +4486,67 @@ impl SettleVerdict {
     }
 }
 
+/// D7 (M3) — whether a unit is set aside as an Ambush reserve, and the alias that put it there.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct ReserveClaim {
+    /// GF v3.6 Ambush: "May be set aside before deployment" — Ambush, Infiltrate, Rapid Ambush, or an alias whose
+    /// rules-map entry claims the family.
+    pub reserve: bool,
+    /// The first carried NON-literal alias that claims the family ("" = none), for the arrival's rules-must-log line.
+    pub alias: String,
+    /// The family word that alias claims: its `counts_as`, else its `grants`.
+    pub counts_as: String,
+}
+
+/// The three names that are the reserve family by their own name (Rapid Ambush: "Counts as having Ambush").
+const RESERVE_LITERALS: [&str; 3] = ["Ambush", "Infiltrate", "Rapid Ambush"];
+
+/// D7 (M3) — the ONE reserve claim (the table's `unit_has_ambush`, `reserve_alias_claim`, `_carries_infiltrate_alias`,
+/// `params_claim_ambush` and the tray's `_unit_carries_ambush_alias`). Own and item-granted rules count. An alias
+/// claims only by an explicit `counts_as` or a `grants` of Ambush / Infiltrate (Surprise Attack: "Counts as having
+/// Infiltrate"); a rule that merely rides the Ambush primitive (Ambush Beacon, Ambush Re-Deployment) deploys normally.
+/// `rules_epoch` picks the map's folder aliases, as every registry read does.
+pub fn reserve_claim(reg: &mut crate::rules::Registries, p: &crate::state::Profile, rules_epoch: u32) -> ReserveClaim {
+    reg.set_rules_epoch(rules_epoch);
+    let mut names: Vec<String> = Vec::new();
+    for raw in p.special_rules.iter().chain(p.item_grants.iter()) {
+        let n = crate::rules::base_rule_name(raw);
+        if !n.is_empty() && !names.contains(&n) {
+            names.push(n);
+        }
+    }
+    let mut c = ReserveClaim { reserve: names.iter().any(|n| RESERVE_LITERALS.contains(&n.as_str())), ..Default::default() };
+    let map = reg.rules_for(&p.game_system);
+    for primitive in ["Ambush", "Infiltrate"] {
+        for n in names.iter().filter(|n| *n != "Ambush" && *n != "Infiltrate") {
+            let Some(e) = map.lookup(&p.faction_folder, n).filter(|e| e.primitive.as_deref() == Some(primitive)) else {
+                continue;
+            };
+            let (counts_as, grants) = (e.param_s("counts_as"), e.param_s("grants"));
+            if counts_as.is_empty() && grants != "Ambush" && grants != "Infiltrate" {
+                continue;
+            }
+            c.reserve = true;
+            c.alias = n.clone();
+            c.counts_as = if counts_as.is_empty() { grants } else { counts_as }.to_string();
+            return c;
+        }
+    }
+    c
+}
+
+/// D7 (M6) — whether a unit may use Ambush Re-Deployment now. Army books 3.6: "Once per game, when a unit where all
+/// models have this rule ends its activation, you may immediately remove it from the table". The rule must be on the
+/// unit (own or item-granted) and on every living joined hero (`attached_hero_rules`); an attached hero has no
+/// activation of its own; a unit already off the table or with the use spent cannot.
+pub fn may_ambush_redeploy(p: &crate::state::Profile, alive: bool, used: bool, in_reserve: bool, attached: bool) -> bool {
+    const RULE: &str = "Ambush Re-Deployment";
+    let carries = |rules: &[String]| rules.iter().any(|r| crate::rules::base_rule_name(r) == RULE);
+    alive && !used && !in_reserve && !attached
+        && (carries(&p.special_rules) || carries(&p.item_grants))
+        && p.attached_hero_rules.iter().all(|h| carries(h.as_slice()))
+}
+
 /// D5 F3: the legality of every unit's end state after a deployment finish, one verdict per unit in `units` order.
 /// `sides[i]` is unit i's player (enemy = another side), `chain_in[i]` its coherency chain (9", or 6" for a
 /// skirmish unit). `tray` = the bases still on a side tray, as `deploy_finish_all` reads them. The table extent is
