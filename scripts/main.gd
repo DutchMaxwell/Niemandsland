@@ -3636,7 +3636,7 @@ func _core_door_defect(gu: GameUnit, door: String) -> bool:
 	push_error("%s: %s has no open activation - a window door let it through" % [door, gu.get_name()])
 	return true
 
-## (Re)build the SoloController for the currently designated AI slot (setup wires TurnManager once).
+## (Re)build the SoloController for the currently designated AI slot.
 ## `geometry`: build it on a table without an AI seat in any automation level, for the rules core's board only (the
 ## Reinforcement round start of a manual hot-seat or online table); with no AI seat no NACHTMAHR turn can follow.
 func _ensure_solo_controller(geometry := false) -> void:

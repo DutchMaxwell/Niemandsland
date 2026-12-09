@@ -7,8 +7,8 @@ extends Node
 ## steering around real walls for loose units), and a report main.gd resolves with REAL tray dice
 ## (split fire / overlays / melee). Deployment + ambush arrival follow the official rules (AiDeployment).
 ##
-## It REUSES: MoveIntent (rigid-move planning), MovementRangeController (move bands), TurnManager
-## (alternating-activation engine), GameUnit / OPRArmyManager (state), and NetworkManager
+## It REUSES: MoveIntent (rigid-move planning), MovementRangeController (move bands),
+## GameUnit / OPRArmyManager (state), and NetworkManager
 ## broadcast_move_batch / broadcast_unit_activation (MP sync).
 
 signal ai_unit_activated(unit: GameUnit)   # emitted after the AI moves + activates a unit (for UI/log)
@@ -470,7 +470,6 @@ static func climb_on() -> bool:
 ## Largest climb (inches) any model of the last move paid — main logs it.
 var last_move_climb_in: float = 0.0
 
-var turn_manager: TurnManager = null
 var _rng := RandomNumberGenerator.new()
 ## M0-2 (NML-1073): the controller-side rng tap is ON by default — every _draw_traced() call emits an
 ## "rng" decision record alongside the die draw. env NML_TRACE=0 disables it (byte-identical games
@@ -501,18 +500,8 @@ func setup(p_army_manager: OPRArmyManager, p_network_manager: Node, p_movement_r
 	movement_range = p_movement_range
 	human_slot = p_human_slot
 	ai_slot = p_ai_slot
-	turn_manager = TurnManager.new()
-	add_child(turn_manager)
-	turn_manager.configure(human_slot, ai_slot, self)
-	if not turn_manager.activation_required.is_connected(_on_activation_required):
-		turn_manager.activation_required.connect(_on_activation_required)
 	if army_manager != null and not army_manager.game_phase_changed.is_connected(_on_army_phase_changed):
 		army_manager.game_phase_changed.connect(_on_army_phase_changed)
-
-
-func _on_activation_required(side: int) -> void:
-	if side == TurnManager.Side.AI:
-		activate_next_ai_unit()
 
 
 ## Assign a difficulty preset to one player slot (the arena's per-side grading). `diff == null` clears it
@@ -539,15 +528,7 @@ func _knob_seed_parts(unit: GameUnit) -> Array:
 	return [ai_slot, _activation_seq, str(unit.get_name()).hash()]
 
 
-# === TurnManager delegate contract ===
-
-func units() -> Array:
-	return army_manager.get_all_game_units() if army_manager != null else []
-
-
-func slot_of(unit) -> int:
-	return int((unit as GameUnit).unit_properties.get("player_id", 0)) if unit != null else 0
-
+# === Activation eligibility ===
 
 ## Eligible = alive, not yet activated, and NOT an attached hero: a joined hero deploys, activates and
 ## moves WITH its host unit (GF Advanced Rules v3.5.1 "Hero": "may deploy as part of one multi-model
@@ -650,12 +631,6 @@ func mark_activated(unit) -> void:
 		u.activate(army_manager.current_round if army_manager != null else 1)
 
 
-func reset_round() -> void:
-	# OPRArmyManager.advance_round() already clears activation flags for the whole table; only the
-	# unconsumed activation peek is ours to drop (a new round re-draws the pick).
-	_peeked_unit = null
-
-
 # === AI turn ===
 
 ## Move + activate the next eligible AI unit. Selection is the official OPR Solo & Co-Op v3.5.0 pick:
@@ -731,8 +706,6 @@ func activate_next_ai_unit() -> GameUnit:
 	mark_activated(unit)
 	if network_manager != null and network_manager.has_method("broadcast_unit_activation"):
 		network_manager.broadcast_unit_activation(unit)
-	if turn_manager != null:
-		turn_manager.notify_activated(unit)
 	_terrain_meter(unit, last_report)
 	# NML-1073 M5: an activation the planner never PICKED (a one-unit pool returns above the planner
 	# block, so begin()/finish() never ran) still gets a MINIMAL act line — no state, no search trace,

@@ -915,6 +915,15 @@ func test_the_table_no_longer_searches_a_re_deployment_spot() -> void:
 	assert_bool(pass_body.contains("\"deploy_redeploy\"")).override_failure_message("Re-Deployment does not ask the core").is_true()
 
 
+## Round flow: the dormant turn engine is gone. `TurnManager.start_game` never ran, so its alternation never decided a
+## turn; the round opener is the core's (`round_begin`). RED: put scripts/solo/turn_manager.gd or its wiring back.
+func test_the_table_has_no_dormant_turn_engine() -> void:
+	assert_bool(FileAccess.file_exists("res://scripts/solo/turn_manager.gd")).override_failure_message("turn_manager.gd is back").is_false()
+	var src := _source(CONTROLLER)
+	for f in ["TurnManager", "turn_manager", "func _on_activation_required(", "func slot_of(", "func reset_round("]:
+		assert_bool(src.contains(f)).override_failure_message("the turn engine's wiring is back: %s" % f).is_false()
+
+
 ## one-core-deploy 2.3: the mission reserve rules are the core's. The arrival die, the reserves a side loses with
 ## nothing on the table, the one recycled copy and a phase's unit count are asked of NmlCore; the table only throws the
 ## tray dice and lands the outcome. RED: put a `>= arrive_on`, an `on_table > 0` or a `match share` back into the table.
