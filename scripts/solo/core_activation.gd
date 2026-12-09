@@ -29,26 +29,14 @@ static func engine_offered() -> bool:
 	return ClassDB.class_exists("NmlCore")
 
 
-## P4.D-43c: the hotseat switch, read once (the master flag's pattern). ON by default: a local Automatic table with no
-## AI seat resolves its two human sides through the core like a solo or an agreed online room. `NML_ONE_CORE_HOTSEAT=0`
-## (or "off") leaves its move path on the table, but a shot is then a free dice roll (the table volley resolver is gone).
+## P4.D-43c: a local hotseat Automatic table (two human sides, no AI seat, no peer). It always resolves through the core,
+## like a solo or an agreed online room (its NML_ONE_CORE_HOTSEAT switch is retired: with it off nobody could shoot).
 ## Manual rooms never enter the core door.
-static var _hotseat_env := -1
-
-
-static func hotseat_enabled() -> bool:
-	if _hotseat_env < 0:
-		var raw := OS.get_environment("NML_ONE_CORE_HOTSEAT").to_lower()
-		_hotseat_env = 0 if (raw == "0" or raw == "off") else 1
-	return _hotseat_env == 1
-
-
-## P4.D-43c: a local hotseat Automatic table (two human sides, no AI seat, no peer).
 static func hotseat_room(main) -> bool:
-	return hotseat_enabled() and main._solo_hotseat_automatic()
+	return main._solo_hotseat_automatic()
 
 
-## The engine resolves at this table: an AI seat, an agreed Automatic online room, or (P4.D-43c, behind its switch) a
+## The engine resolves at this table: an AI seat, an agreed Automatic online room, or (P4.D-43c) a
 ## local hotseat Automatic table. Manual rooms: false.
 static func applies(main) -> bool:
 	return enabled() and ClassDB.class_exists("NmlCore") \
@@ -4031,6 +4019,10 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 			" as ordered" if player and float(n["stall_toll"]) >= float(n["stall_cap"]) else "",
 			float(n["stall_toll"]), "<" if float(n["stall_toll"]) < float(n["stall_cap"]) else ">=", float(n["stall_cap"])]
 	sc.board_clamp_notes.append_array(move_notes(unit.get_name(), n, float(r["budget_in"])))
+	var closed := int(r.get("close_in", 0))
+	if closed > 0:   # the door's charge close-in (GF / AoF 3.6 Charge Moves), worded as the melee's close-in line
+		sc.board_clamp_notes.append("%s: %d model%s close in to base contact, or as close as possible (Charge: up to 12\"; Unit Coherency)" % [
+			unit.get_name(), closed, "" if closed == 1 else "s"])
 	var data := {"band_in": band_in, "budget_in": r["budget_in"], "arc_in": r["arc_in"], "achieved_in": r["arc_in"],
 		"dangerous_models": r["dangerous"], "door": "core",
 		"goal_gap_in": MoveIntent.distance_inches(MoveIntent.anchor_of(was), goal)}

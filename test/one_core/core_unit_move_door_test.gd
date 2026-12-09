@@ -11,10 +11,12 @@ const CASES := "res://test/fixtures/position_parity/cases.json"
 const EPS_M := 1e-9
 ## The Stage A cases whose landing by the core's own executor breaks a rule the start did not break (D-PAR1
 ## ILLEGAL-CHOICE on the core side): the door refuses them, so the table holds the unit. Findings for B2, listed by name so
-## a new one and a fixed one both turn this red: a Rush that ends 0.6" inside 1" of an enemy (the four generated boards),
-## two recorded moves that end on a wall band or on each other, and one recorded move into an enemy's 1".
+## a new one and a fixed one both turn this red: a Rush that ends 0.6" inside 1" of an enemy (the four generated boards)
+## and one recorded move that ends on a wall band or on another base. A charge the door finishes with the core's close-in
+## (`close_in` > 0; GF / AoF 3.6 Charge Moves) is not the envelope's snap landing and is checked for legality only:
+## recorded-026 and recorded-141, two charges that stopped inside the target's 1", now close in and are legal.
 const CORE_ILLEGAL := ["generated-board-36x36-rush", "generated-board-44x60-rush", "generated-board-48x48-rush",
-	"generated-board-72x48-rush", "recorded-026", "recorded-046", "recorded-141"]
+	"generated-board-72x48-rush", "recorded-046"]
 
 var _core: Object
 
@@ -81,6 +83,7 @@ func test_the_door_lands_every_stage_a_case_as_the_envelope_and_finds_it_legal()
 	var asked := 0
 	var differ: Array = []
 	var illegal: Array = []
+	var closed_in := 0
 	for f in cases:
 		if int((f as Dictionary)["action"]["kind"]) == 0:
 			continue   # a Hold moves nobody: the door is never asked for one
@@ -90,14 +93,19 @@ func test_the_door_lands_every_stage_a_case_as_the_envelope_and_finds_it_legal()
 		if not door.has("trails"):
 			differ.append("%s: %s" % [f["id"], door.get("reason", "no answer")])
 			continue
-		var worst := _worst(door, both[1])
-		if worst > EPS_M:
-			differ.append("%s: %f m" % [f["id"], worst])
+		if int(door.get("close_in", 0)) > 0:
+			closed_in += 1   # the door finished the charge with the core's close-in; the envelope stops at the snap
+			if not bool(door["ok"]):
+				differ.append("%s: a closed-in charge is refused" % f["id"])
+		else:
+			var worst := _worst(door, both[1])
+			if worst > EPS_M:
+				differ.append("%s: %f m" % [f["id"], worst])
 		if not (door.get("illegal", []) as Array).is_empty():
 			illegal.append(str(f["id"]))
 			print("[door] illegal %s %s" % [f["id"], str((door["illegal"] as Array).map(func(e: Dictionary) -> String: return e["kind"]))])
 			assert_bool(bool(door["ok"])).override_failure_message("%s: an illegal landing must be refused" % f["id"]).is_false()
-	print("[door] stage A cases %d, differ %d, illegal %d" % [asked, differ.size(), illegal.size()])
+	print("[door] stage A cases %d, differ %d, illegal %d, closed in %d" % [asked, differ.size(), illegal.size(), closed_in])
 	assert_int(asked).is_greater(300)
 	assert_array(differ).override_failure_message("the door differs from the envelope: %s" % str(differ.slice(0, 8))).is_empty()
 	illegal.sort()

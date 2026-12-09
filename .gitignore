@@ -144,3 +144,6 @@ core/target/
 # Generated scratch output (test reports and the like) written under a repo-relative tmp/ by a run
 # whose report dir was a relative path: never source, never committed.
 /tmp/
+# A local copy of the table census report (`tools/table_census.py --write --txt`); never committed: --check computes
+# the base report itself, so a generated file no longer conflicts on every merge.
+test/one_core/table_census.txt

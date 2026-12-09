@@ -160,13 +160,11 @@ func before_test() -> void:
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)
 	CoreActivation._env = 1
-	CoreActivation._hotseat_env = 1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 
 
 func after_test() -> void:
-	CoreActivation._hotseat_env = -1
 	if _main != null:
 		CoreActivation.reset_all(_main)
 		_main.network_manager = _real_net

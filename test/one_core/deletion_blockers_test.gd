@@ -34,8 +34,6 @@ const BLOCKERS: Array[Dictionary] = [
 		"file": GRADE, "header": "static func preset_for(",
 		"needles": ["return SoloDifficulty.preset_for_nachtmahr(brain_up) if p == \"nachtmahr\" else p"]},
 	# PLAN H (H-4): the facts the table-remains plan retires.
-	{"name": "hotseat Automatic is ON by default and NML_ONE_CORE_HOTSEAT=0 is the way back", "retire": "P4.D-43c / H-31", "file": ACTIVATION,
-		"header": "static func hotseat_enabled() -> bool:", "needles": ["_hotseat_env = 0 if (raw == \"0\" or raw == \"off\") else 1"]},
 ]
 
 
@@ -81,7 +79,7 @@ func test_every_deletion_blocker_still_holds() -> void:
 
 
 func test_the_list_is_not_empty_and_names_a_step_per_row() -> void:
-	assert_int(BLOCKERS.size()).is_greater_equal(6)   # the two cast rows went with one-core-cast D4/D5
+	assert_int(BLOCKERS.size()).is_greater_equal(5)   # the two cast rows went with one-core-cast D4/D5, the hotseat switch row with its retirement
 	for b in BLOCKERS:
 		assert_bool(_names_a_step(String(b["retire"]))).override_failure_message("%s names no step" % b["name"]).is_true()
 	# the check can fail: a change without its task label, or a label without its number, names no step
@@ -115,14 +113,14 @@ func test_the_checker_names_a_blocker_whose_fact_is_gone() -> void:
 
 ## P4.D-13b retired the TARGET side of the non-OPR clause: both core doors ask `is_plain_target` (C-19: the human door its
 ## `_human` twin), never `is_plain`, about the target. RED: put `is_plain(target)` back into either door.
-## one-core-deploy/roll-off: no table code draws roll-off dice. The three roll-offs (the deployment roll-off of solo,
-## hotseat and online, the arena's `SoloController.roll_off`, the objective layout's) ask the rules core through
-## `DeploymentRollOff.core_roll`, which has no absent-core branch; only a test's scripted roller still feeds `roll_off`.
-## RED: put a `randi_range(1, 6)` back into any of the three, drop its `core_roll(` call, or give `roll`/`core_roll` a fallback.
+## one-core-deploy/roll-off: no table code draws roll-off dice. The two table roll-offs (the deployment roll-off of solo,
+## hotseat and online, the arena's `SoloController.roll_off`) ask the rules core through `DeploymentRollOff.core_roll`,
+## which has no absent-core branch; only a test's scripted roller still feeds `roll_off`. The objective layout's roll-off
+## is drawn inside the core's `objectives::generate` (door `NmlCore.objectives_generate`).
+## RED: put a `randi_range(1, 6)` back into either, drop its `core_roll(` call, or give `roll`/`core_roll` a fallback.
 func test_no_table_code_draws_roll_off_dice() -> void:
 	for site: Array in [["res://scripts/deployment_roll_off.gd", "static func roll("],
-			["res://scripts/solo/solo_controller.gd", "func roll_off("],
-			["res://scripts/solo/objective_layout.gd", "static func _roll_off("]]:
+			["res://scripts/solo/solo_controller.gd", "func roll_off("]]:
 		var body := _span(_source(site[0]), site[1])
 		assert_str(body).override_failure_message("%s not found in %s" % [site[1], site[0]]).is_not_empty()
 		assert_bool(body.contains("randi_range(")).override_failure_message("%s draws its own dice" % site[1]).is_false()
@@ -155,11 +153,10 @@ func test_no_table_code_draws_or_searches_the_ai_deployment() -> void:
 
 
 ## one-core-deploy: the deployment family keeps no absent-core fallback (the core is mandatory at runtime): the mission
-## markers, the objective doctrine, the command and aura picks ask the core and nothing else.
+## markers, the command and aura picks ask the core and nothing else.
 ## RED: put a `class_exists("NmlCore")` branch or a post-instantiate `core == null` / `core != null` guard back into any of these.
 func test_the_deployment_family_keeps_no_absent_core_fallback() -> void:
 	for site: Array in [["res://scripts/main.gd", "func mission_markers("],
-			["res://scripts/solo/objective_layout.gd", "static func _doctrine_choice("],
 			["res://scripts/solo/command_picks.gd", "static func picking_auras("],
 			["res://scripts/solo/command_picks.gd", "static func limit_warning("],
 			["res://scripts/solo/aura_picks.gd", "static func at_battle_start("],
@@ -473,7 +470,6 @@ func after_test() -> void:
 		CoreActivation.reset_all(_main)
 		E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	CoreActivation._env = -1
-	CoreActivation._hotseat_env = -1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 	if FileAccess.file_exists(DENY_COPY):
@@ -508,7 +504,6 @@ func _table() -> void:
 		SoloHarness.controller(_main)
 	CoreActivation.reset_all(_main)
 	CoreActivation._env = 1
-	CoreActivation._hotseat_env = 1
 	for u in _main.opr_army_manager.game_units.values():
 		for m in (u as GameUnit).models:
 			(m as ModelInstance).node.queue_free()
