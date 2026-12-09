@@ -8836,10 +8836,11 @@ func _solo_morale_test(unit: GameUnit, owner: String, melee: bool = false, cause
 	return bool((await _solo_core_morale_test(unit, owner, melee, cause, over_in, charge_from_in)).get("passed", false))
 
 
-func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken: bool) -> bool:
+## `core_said`: the morale door landed the test (`land`) and said its outcome line; the table keeps the Shaken state.
+func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken: bool, core_said := false) -> bool:
 	match outcome:
 		"passed":
-			if battle_log != null:
+			if battle_log != null and not core_said:
 				battle_log.log_event(BattleLog.Category.COMBAT, "%s passes morale" % unit.get_name())
 		"shaken":
 			if not already_shaken and radial_menu_controller != null:
@@ -8847,9 +8848,11 @@ func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken:
 					radial_menu_controller.card_toggle_shaken(unit)   # state + marker + MP broadcast
 				_solo_mirror_shaken(unit)   # the joined hero shares the unit's state (p.14), no 2nd token
 				_solo_drop_carried(unit, "shaken")
-			if battle_log != null:
+			if battle_log != null and not core_said:
 				battle_log.log_event(BattleLog.Category.COMBAT, "%s fails morale — Shaken" % unit.get_name())
 		"routed":
+			if core_said:
+				return false   # the door's landing took the unit and its joined heroes off the table
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.COMBAT, "%s fails morale at half strength — ROUTS" % unit.get_name())
 			await _solo_apply_wounds(unit, unit.models.size() * 12, false)   # overkill wipes the unit via the normal flows
@@ -8876,7 +8879,9 @@ func _solo_core_morale_test(unit: GameUnit, owner: String, melee: bool, cause: S
 		"over_in": over_in, "charge_from_in": charge_from_in, "rules_epoch": AiActRecorder.rules_epoch,
 		"use_hero": _solo_is_ai_unit(unit) or bool(unit.unit_properties.get("hero_tests_morale", true)),
 		"ask_hero_morale": not CoreActivation.hero_morale_probes(self, unit, []).is_empty(),
+		"land": not opr_army_manager.regiments.has(unit.unit_id), "human_owner": not CoreActivation.morale_wound_probes(self, unit).is_empty(),
 	}
+	var start_models: Array = CoreActivation._start_models(self) if bool(opts["land"]) else []
 	var cite := OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
 	var supplied: Array = []
 	var printed := 0
@@ -8887,14 +8892,17 @@ func _solo_core_morale_test(unit: GameUnit, owner: String, melee: bool, cause: S
 		for i in range(printed, lines.size()):
 			var line: Dictionary = lines[i]
 			var text := str(line["text"]).replace("{cite}", cite)
-			if str(line.get("rule", "")) == "banner" or text.contains("is already Shaken"):
+			if str(line.get("rule", "")) in ["banner", "wound_alloc"] or text.contains("is already Shaken"):
 				_log_rule_event(int(line["category"]), text, true, str(line.get("detail", "")))
 			elif battle_log != null:
 				battle_log.log_event(int(line["category"]), text, true)
 		printed = maxi(printed, lines.size())
 		if str(r.get("step", "")) == "need_choice":
 			var id := str(r["id"])
-			var opt: String = await _owner_choice(unit, id, r.get("options", []), CoreActivation.choice_purpose(id))
+			var opt: String = await _owner_choice(unit, id, r.get("options", []), CoreActivation.choice_purpose(id), int(r.get("wounds", 0)))
+			if id.begins_with("wound_alloc:"):
+				opts["morale_alloc"] = opt if CoreActivation.answer_fits(id, r.get("options", []), opt) else "auto"
+				continue
 			var use_hero: bool = (opt != "unit")
 			unit.unit_properties["hero_tests_morale"] = use_hero
 			opts["use_hero"] = use_hero
@@ -8921,9 +8929,11 @@ func _solo_core_morale_test(unit: GameUnit, owner: String, melee: bool, cause: S
 	if str(r.get("step", "")) != "done":
 		push_error("one core: morale step refused (%s)" % r)
 		return {}
-	if int(r.get("self_wounds", 0)) > 0:
+	if bool(opts["land"]):   # the door landed the self-wounds / the rout on the chain and said the outcome line
+		await CoreActivation.land_step(self, unit, r.get("landings", []), start_models, {})
+	elif int(r.get("self_wounds", 0)) > 0:
 		await _solo_apply_wounds(unit, int(r["self_wounds"]))
-	return {"passed": await _solo_apply_morale_outcome(unit, str(r.get("outcome", "passed")), bool(r.get("already_shaken", false)))}
+	return {"passed": await _solo_apply_morale_outcome(unit, str(r.get("outcome", "passed")), bool(r.get("already_shaken", false)), bool(opts["land"]))}
 
 
 func _solo_capture_for_morale(unit: GameUnit) -> Dictionary:

@@ -202,6 +202,7 @@ func _run_rule_case(spec: Dictionary) -> Dictionary:
 		"shaken": u.is_shaken,
 		"hero_shaken": hero.is_shaken if hero != null else false,
 		"alive": u.get_alive_count(),
+		"hero_alive": hero.get_alive_count() if hero != null else -1,
 		"once_kept": MoraleHarness.has_spell_mods(_main, u),
 		"lines": lines,
 		"core_used": MoraleHarness.core_header_done(_main),
@@ -240,6 +241,16 @@ func test_morale_rule_matrix_matches_table(timeout := 120000) -> void:
 		{"name": "no_retreat_self_wounds", "rules": ["No Retreat"], "models": 3, "quality": 5, "faces": [2, 1, 2, 5],
 			"want": {"passed": true, "shaken": false, "hero_shaken": false, "alive": 1, "once_kept": false,
 				"lines": ["1|AI (Squad): 2 → failed (5+)", "1|AI (Squad): 5 2 1 → 1 hit (4+)", "1|Squad has No Retreat — the test counts as passed; 2 self-wounds (1-3 on 3 dice, can't be ignored)", "1|Squad takes 2 wounds (1/3)", "1|Squad loses 2 models (1/3)", "1|Squad passes morale"]}},
+		# The morale door lands No Retreat's self-wounds on the whole unit, the joined hero last (the table's lines, measured on the
+		# table's own `_solo_apply_wounds` before the door landed them).
+		{"name": "no_retreat_onto_the_joined_hero", "rules": ["No Retreat"], "models": 3, "quality": 5, "hero_quality": 5,
+			"faces": [2, 1, 2, 3, 1],
+			"want": {"passed": true, "shaken": false, "hero_shaken": false, "alive": 0, "hero_alive": 0, "once_kept": false,
+				"lines": ["1|AI (Squad): 2 → failed (5+)", "1|AI (Squad): 3 2 1 1 → 0 hits (4+)", "1|Squad has No Retreat — the test counts as passed; 4 self-wounds (1-3 on 4 dice, can't be ignored)", "1|Squad takes 4 wounds (0/4)", "1|Squad destroyed", "1|Captain destroyed", "1|Squad passes morale"]}},
+		{"name": "no_retreat_lone_hero", "rules": ["No Retreat"], "models": 1, "dead": 1, "quality": 5, "hero_quality": 5,
+			"hero_rules": ["Hero", "No Retreat"], "faces": [2, 1],
+			"want": {"passed": true, "shaken": false, "hero_shaken": false, "alive": 0, "hero_alive": 0, "once_kept": false,
+				"lines": ["1|Hero Captain tests on behalf of Squad (Q5+)", "1|AI (Squad): 2 → failed (5+)", "1|AI (Squad): 1 → 0 hits (4+)", "1|Squad has No Retreat — the test counts as passed; 1 self-wound (1-3 on 1 dice, can't be ignored)", "1|Squad takes 1 wound (0/2)", "1|Captain destroyed", "1|Squad passes morale"]}},
 		{"name": "hero_quality_used", "player": 1, "quality": 5, "hero_quality": 3, "use_hero": true, "faces": [3],
 			"want": {"passed": true, "shaken": false, "hero_shaken": false, "alive": 4, "once_kept": false,
 				"lines": ["1|Hero Captain tests on behalf of Squad (Q3+)", "1|You: 3 → passed (3+)", "1|Squad passes morale"]}},
@@ -272,7 +283,43 @@ func test_morale_rule_matrix_matches_table(timeout := 120000) -> void:
 			"%s bypassed NmlCore" % label).is_true()
 		assert_int(int(core["handles"])).override_failure_message(
 			"%s leaked core handle(s)" % label).is_equal(0)
-		for k in ["passed", "shaken", "hero_shaken", "alive", "once_kept", "lines"]:
+		for k in ["passed", "shaken", "hero_shaken", "alive", "once_kept", "lines"] + (["hero_alive"] if want.has("hero_alive") else []):
 			assert_that(core[k]).override_failure_message("%s mismatch on %s:\n  core : %s\n  want : %s" % [
 				label, k, core[k], want[k]]).is_equal(want[k])
+	await E2EBoot.settle(get_tree())
+
+
+## A human owner places No Retreat's self-wounds ("the defending player may remove models from the target in any order", p.8):
+## the door asks `wound_alloc:morale`, and the click puts the one wound on the Tough model the automatic order keeps for last.
+func test_a_human_owner_places_no_retreat_self_wounds(timeout := 120000) -> void:
+	_clear_units()
+	MoraleHarness.clear_controller(_main)
+	SoloHarness.start(_main, [2], 1)
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	_main.opr_army_manager.current_round = 2
+	SoloHarness.instant(_main)
+	var u: GameUnit = ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Squad", "quality": 5, "models": 2,
+		"rules": ["No Retreat"]}, true), {})
+	(u.models[1] as ModelInstance).wounds_max = 2
+	(u.models[1] as ModelInstance).wounds_current = 2
+	_seed_faces([2, 1, 5, 5])   # the test fails on 2 (5+); No Retreat rolls 3 dice (1 + 2 wounds): one self-wound
+	var rolls := [0]
+	var on_roll := func(_t: int) -> void:
+		rolls[0] += 1
+		if rolls[0] == 2:
+			SoloHarness.instant(_main, false)   # the owner's choice follows the No Retreat dice
+	_main.dice_roller_control.roll_finnished.connect(on_roll)
+	var timer := Timer.new()
+	timer.wait_time = 0.04
+	_main.add_child(timer)
+	timer.timeout.connect(func() -> void:
+		if SoloHarness.wound_pick(_main, u, 1):
+			SoloHarness.instant(_main, true))
+	timer.start()
+	await MoraleHarness.morale_test(_main, u, "You", false, "")
+	timer.queue_free()
+	_main.dice_roller_control.roll_finnished.disconnect(on_roll)
+	SoloHarness.instant(_main, true)
+	var wounds: Array = u.models.map(func(m: ModelInstance) -> int: return m.wounds_current if m.is_alive else 0)
+	assert_array(wounds).override_failure_message("the clicked Tough model takes the self-wound: %s" % [wounds]).is_equal([1, 1])
 	await E2EBoot.settle(get_tree())
