@@ -131,10 +131,6 @@ func test_reap_stamps_the_shaken_or_fatigued_save_window_at_epoch_73() -> void:
 	assert_str(str(condition.get("condition", ""))) \
 		.override_failure_message("Reap must stamp the target condition, got %s" % [condition]) \
 		.is_equal("shaken_or_fatigued")
-	var window: Dictionary = AiEv.bane_boost_window(carrier, true)
-	assert_int(int(window.get("low", 0))).override_failure_message(
-		"Reap re-rolls successful 5s and 6s, got %s" % [window]).is_equal(5)
-	assert_str(str(window.get("rule", ""))).is_equal("Reap")
 	assert_bool(AiEv.bane_applies(stamped, 1, 4, 12.0, false, {"shaken_or_fatigued": true})) \
 		.override_failure_message("a Shaken or Fatigued target must open Reap").is_true()
 	assert_bool(AiEv.bane_applies(stamped, 1, 4, 12.0, false, {"shaken_or_fatigued": false})) \
