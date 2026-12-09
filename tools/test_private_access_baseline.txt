@@ -185,7 +185,6 @@ _solo_auto_point_click 2
 _solo_auto_point_dwell 1
 _solo_auto_saves 3
 _solo_begin_rapid_ambush_round_one 1
-_solo_below_half_strength 2
 _solo_board_prompt 3
 _solo_both_ai 13
 _solo_both_ai_opening 1
@@ -266,7 +265,6 @@ _solo_mobile_marker_round_start 3
 _solo_modeled_rules_for 2
 _solo_model_pick 44
 _solo_mods_of_chain 5
-_solo_morale_test 34
 _solo_pending_replies 29
 _solo_phase_gates 5
 _solo_pick_interference 2
