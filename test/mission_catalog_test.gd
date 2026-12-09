@@ -11,6 +11,14 @@ func before_test() -> void:
 	MissionCatalog.reset_cache()
 
 
+## The game's marker placement (main.mission_markers -> NmlCore.mission_marker_positions) on a board without
+## terrain, so nothing is moved off a solid cell: the placement modes as the core resolves them.
+static func _core_markers(mission: Dictionary, style: Dictionary, w := 72.0, d := 48.0) -> Array:
+	var mk: Dictionary = mission.get("markers", {})
+	return Array((ClassDB.instantiate("NmlCore") as Object).call("mission_marker_positions",
+		str(mk.get("placement", "alternate")), float(mk.get("edge_in", 12.0)), JSON.stringify(style), w, d, "{}"))
+
+
 func test_catalog_lists_the_shipped_missions() -> void:
 	# The original ten, the two carried-marker missions, and the Attack & Defend ones that shipped.
 	assert_that(MissionCatalog.mission_ids()).is_equal(
@@ -36,7 +44,7 @@ func test_smash_and_grab_is_the_attack_and_defend_extract_mission() -> void:
 	assert_bool(bool(mk["secret"])).is_true()
 	assert_str(str(mk["placer"])).is_equal("defender")
 	assert_bool(mk.has("carry")).is_false()   # only the relic carries, and it is chosen at the roll-off
-	assert_that(MissionCatalog.marker_positions(m, DeploymentCatalog.get_style("front_line"))).is_equal([])
+	assert_that(_core_markers(m, DeploymentCatalog.get_style("front_line"))).is_equal([])
 
 
 func test_carry_missions_have_three_alternate_relics() -> void:
@@ -46,7 +54,7 @@ func test_carry_missions_have_three_alternate_relics() -> void:
 		assert_int(int(mk["count"])).is_equal(3)
 		assert_str(str(mk["placement"])).is_equal("alternate")
 		assert_bool(bool(mk.get("carry", false))).is_true()
-		assert_that(MissionCatalog.marker_positions(mission,
+		assert_that(_core_markers(mission,
 			DeploymentCatalog.get_style("front_line"))).is_equal([])
 	assert_str(str(MissionCatalog.get_mission("relic_hunt")["scoring"])).is_equal("end")
 	assert_str(str(MissionCatalog.get_mission("capture_and_hold")["scoring"])).is_equal("round_vp")
@@ -75,18 +83,18 @@ func test_progressive_missions_carry_book_flavours() -> void:
 	var pb := MissionCatalog.get_mission("pitched_battle")
 	assert_str(str(pb["scoring"])).is_equal("round_vp")
 	assert_str(str((pb.get("vp", {}) as Dictionary).get("majority", ""))).is_equal("end")
-	assert_that(MissionCatalog.marker_positions(pb, style)).is_equal([])
+	assert_that(_core_markers(pb, style)).is_equal([])
 	var dom := MissionCatalog.get_mission("domination")
 	assert_str(str((dom.get("vp", {}) as Dictionary).get("majority", ""))).is_equal("round")
-	assert_int(MissionCatalog.marker_positions(dom, style).size()).is_equal(4)
+	assert_int(_core_markers(dom, style).size()).is_equal(4)
 	var hq := MissionCatalog.get_mission("headquarters")
 	assert_str(str((hq.get("vp", {}) as Dictionary).get("majority", ""))).is_equal("end")
-	assert_that(MissionCatalog.marker_positions(hq, style)).is_equal(
+	assert_that(_core_markers(hq, style)).is_equal(
 		[Vector2(0.0, -12.0), Vector2(0.0, 12.0)])
 	var mp := MissionCatalog.get_mission("mosh_pit")
 	assert_str(str((mp.get("vp", {}) as Dictionary).get("majority", ""))).is_equal("none")
 	assert_bool(bool((mp.get("vp", {}) as Dictionary).get("first_seize", false))).is_true()
-	assert_that(MissionCatalog.marker_positions(mp, style)).is_equal([Vector2.ZERO])
+	assert_that(_core_markers(mp, style)).is_equal([Vector2.ZERO])
 
 
 func test_duel_matches_todays_live_constants() -> void:
@@ -112,7 +120,7 @@ func test_unknown_id_falls_back_to_duel() -> void:
 func test_marker_positions_modes() -> void:
 	var style := DeploymentCatalog.get_style("front_line")
 	var sg := MissionCatalog.get_mission("seize_ground")
-	var q := MissionCatalog.marker_positions(sg, style)
+	var q := _core_markers(sg, style)
 	assert_int(q.size()).is_equal(4)
 	# Book (GF Advanced Rules v3.5.1 p.25/26): quarter the NON-deployment zone
 	# area (audit §2.11) — front_line's zones end at z = ±12, so the band is
@@ -124,7 +132,7 @@ func test_marker_positions_modes() -> void:
 	for c in q:
 		assert_float(absf((c as Vector2).y)).is_less(12.0)
 	var bt := MissionCatalog.get_mission("breakthrough")
-	var z := MissionCatalog.marker_positions(bt, style)
+	var z := _core_markers(bt, style)
 	assert_int(z.size()).is_equal(2)
 	# the book puts the marker 12" from the table edge (the zone FRONT on a
 	# standard 12" zone), not on the zone centroid 6" deeper — the centroid
@@ -132,9 +140,9 @@ func test_marker_positions_modes() -> void:
 	assert_that(z[0]).is_equal(Vector2(0.0, -12.0))
 	assert_that(z[1]).is_equal(Vector2(0.0, 12.0))
 	var koth := MissionCatalog.get_mission("king_of_the_hill")
-	assert_that(MissionCatalog.marker_positions(koth, style)).is_equal([Vector2.ZERO])
+	assert_that(_core_markers(koth, style)).is_equal([Vector2.ZERO])
 	var duel := MissionCatalog.get_mission("duel")
-	assert_that(MissionCatalog.marker_positions(duel, style)).is_equal([])
+	assert_that(_core_markers(duel, style)).is_equal([])
 
 
 ## D14.3 — Last Stand (GF/AoF Advanced Rules v3.5.1, p.27 / p.26): 6 rounds, roles, the defender's whole
@@ -155,7 +163,7 @@ func test_last_stand_is_the_attack_and_defend_recycle_mission() -> void:
 	assert_int(int(r["arrive_on"])).is_equal(6)
 	assert_str(str(r["zone"])).is_equal("edge_band_12")
 	var style := DeploymentCatalog.get_style("front_line")
-	assert_that(MissionCatalog.marker_positions(m, style)).is_equal([Vector2.ZERO])
+	assert_that(_core_markers(m, style)).is_equal([Vector2.ZERO])
 	for id in ["centre_disc_12", "edge_band_12"]:
 		assert_bool(DeploymentCatalog.style_ids().has(id)).is_true()
 
@@ -177,7 +185,7 @@ func test_vip_escort_is_the_attack_and_defend_escort_mission() -> void:
 	assert_int(int(mk["count"])).is_equal(1)
 	assert_bool(bool(mk["mobile"])).is_true()
 	# the spot is chosen at the roles step (MissionCatalog.vip_start), never by the layout
-	assert_that(MissionCatalog.marker_positions(m, DeploymentCatalog.get_style("front_line"))).is_equal([])
+	assert_that(_core_markers(m, DeploymentCatalog.get_style("front_line"))).is_equal([])
 	assert_bool(DeploymentCatalog.style_ids().has("edge_band_12")).is_true()
 	assert_bool(DeploymentCatalog.style_ids().has("marker_disc_12")).override_failure_message(
 		"marker_disc_12 only exists at run time").is_false()
@@ -228,7 +236,7 @@ func test_the_raid_is_the_attack_and_defend_disc_and_frame_mission() -> void:
 	assert_float(float(ph[2][3]["min_from_enemy_in"])).is_equal(12.0)
 	assert_float(float(ph[2][3]["min_from_marker_in"])).is_equal(12.0)
 	var style := DeploymentCatalog.get_style("front_line")
-	assert_that(MissionCatalog.marker_positions(m, style)).is_equal([Vector2.ZERO])
+	assert_that(_core_markers(m, style)).is_equal([Vector2.ZERO])
 
 
 ## D14.5 — The Rescue (GF/AoF Advanced Rules v3.5.1, p.27 / p.26): 6 rounds, roles with the attacker's
@@ -258,7 +266,7 @@ func test_the_rescue_is_the_attack_and_defend_carry_and_reserve_mission() -> voi
 	assert_str(str(mk["carry_by"])).is_equal("attacker")
 	assert_float(float(mk["drop_in"])).is_equal(6.0)
 	var style := DeploymentCatalog.get_style("front_line")
-	assert_that(MissionCatalog.marker_positions(m, style)).is_equal([Vector2.ZERO])
+	assert_that(_core_markers(m, style)).is_equal([Vector2.ZERO])
 
 
 ## VIP Escort's player-facing text is English whatever the OS locale (maintainer decision 01.12.:

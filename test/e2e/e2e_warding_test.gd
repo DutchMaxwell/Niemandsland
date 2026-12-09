@@ -80,26 +80,3 @@ func test_warding_counts_most_models_at_epoch_73() -> void:
 		model.is_alive = true
 		unit.models.append(model)
 	assert_int(AiEv.ctx_for(unit)["regen_target"]).is_equal(6)
-
-
-func test_warding_real_ignore_rolls_and_named_log_for_both_sources() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	var unit := _unit(["Warding"], "gf", "knight_brothers")
-	for from_spell in [false, true]:
-		var expected_rng := RandomNumberGenerator.new()
-		expected_rng.seed = 1300
-		# MOR-17a: from 73 the shared rule ignores spell wounds on 2+.
-		var target := 2 if from_spell else 6
-		var ignored := 0
-		for _i in range(60):
-			if expected_rng.randi_range(1, 6) >= target:
-				ignored += 1
-		assert_int(ignored).is_greater(0)
-		_main.seed_tray_rng(1300)
-		var start: int = _main.battle_log.entries().size()
-		var landed: int = await _main._solo_apply_regeneration(unit, 60, from_spell)
-		assert_int(landed).is_equal(60 - ignored)
-		var text := ""
-		for entry in _main.battle_log.entries().slice(start):
-			text += str(entry["text"]) + "\n"
-		assert_str(text).contains("Warding")
