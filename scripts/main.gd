@@ -1514,7 +1514,7 @@ func _solo_rapid_ambush_round_one() -> void:
 ## heuristic (SoloController.ambush_redeploy_ai_wants: leave when under pressure and not sitting on a
 ## marker); the human is ASKED, because the rule is a "may". Returns true when the unit left the table.
 func _solo_try_ambush_redeploy(gu: GameUnit) -> bool:
-	if solo_controller == null or opr_army_manager == null or not SoloController.can_ambush_redeploy(gu):
+	if solo_controller == null or opr_army_manager == null or not SoloController.ambush_redeploy_allowed(gu):
 		return false
 	var is_ai: bool = _solo_is_ai_unit(gu)
 	if is_ai:
@@ -11388,7 +11388,7 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 ## (3" for Infiltrate, 9" for plain Ambush, alias rings included), never a fixed one.
 func _solo_ambush_arrival_text(unit: GameUnit) -> String:
 	var label := "Infiltrate" if unit.has_special_rule(SoloController.RULE_INFILTRATE) \
-		or SoloController._carries_infiltrate_alias(unit) else "Ambush"
+		or bool(SoloController.reserve_claim_of(unit)["infiltrate_alias"]) else "Ambush"
 	var ring_in: int = roundi(solo_controller._reserve_min_enemy_dist_m(unit) / SoloController.INCHES_TO_METERS)
 	return "AI %s: %s arrives — near an objective, >%d\" from your units, clear of all standing bases" % [label, unit.get_name(), ring_in]
 
@@ -11408,11 +11408,11 @@ func _solo_log_ambush_variant_lines(unit: GameUnit, round_number: int, ai_side: 
 	# Rules-must-log: an ALIAS carrier (Surprise Attack, …) rides the family's reserve handling —
 	# name the ACTUAL book rule and the family word its registry entry claims. Plain Ambush /
 	# Infiltrate / Rapid Ambush keep their own lines above.
-	var claim: Dictionary = SoloController.reserve_alias_claim(unit)
-	if not claim.is_empty():
+	var claim: Dictionary = SoloController.reserve_claim_of(unit)
+	if not str(claim["alias"]).is_empty():
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"%s: %s counts as having %s — set aside in reserve, arrives from round 2+" % [
-				str(claim["rule"]), unit.get_name(), str(claim["counts_as"])], ai_side)
+				str(claim["alias"]), unit.get_name(), str(claim["counts_as"])], ai_side)
 	# Transport cargo travels inside the hull and lands with it — including in round 1 behind Rapid
 	# Ambush. Rules-legal, but it must be visible that a whole package just appeared.
 	if opr_army_manager != null and opr_army_manager.has_method("transport_capacity") \
@@ -17498,7 +17498,7 @@ func _units_still_on_tray(slot: int = -1) -> Array:
 			continue
 		units.append(gu)
 		rows.append([not gu.is_destroyed() and gu.get_alive_count() > 0, gu.has_method("is_attached") and gu.is_attached(),
-			SoloController.unit_in_reserve(gu), SoloController.unit_has_ambush(gu), opr_army_manager.transport_of(gu) != null,
+			SoloController.unit_in_reserve(gu), bool(SoloController.reserve_claim_of(gu)["reserve"]), opr_army_manager.transport_of(gu) != null,
 			_unit_is_off_table(gu, trect)])
 	# The rules core decides which of them hold the start (`NmlCore.deploy_start_refusal`, p.6 "Once all units have been
 	# deployed, the game begins"); this packs each unit's facts and maps the answer back.
@@ -17572,7 +17572,7 @@ func _set_aside_offtable_ambush() -> void:
 			continue
 		if gu.has_method("is_attached") and gu.is_attached():
 			continue
-		if not SoloController.unit_has_ambush(gu) or not _unit_is_off_table(gu, trect):
+		if not bool(SoloController.reserve_claim_of(gu)["reserve"]) or not _unit_is_off_table(gu, trect):
 			continue
 		gu.unit_properties["ambush_reserve"] = true
 		var slot := unit_owner_slot(gu.unit_properties)
