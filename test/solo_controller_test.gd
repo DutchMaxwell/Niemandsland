@@ -851,26 +851,29 @@ func test_host_move_carries_the_attached_hero() -> void:
 
 # === Per-model line of sight (GF v3.5.1 p.8 "Who Can Shoot") ===
 
-## The container strip the sight queries run against: x in [0,24)", z in [3,6)", 2.5" tall. It blocks the
-## southern half of the shooting line, so shooters at x=26,29 see PAST its end and x=2,5 are blocked.
-func _container_strip() -> Array:
-	var k := VolumetricLos.INCHES_TO_METERS
-	return [{"kind": "box", "c": Vector2(12.0, 4.5) * k, "he": Vector2(12.0, 1.5) * k, "yaw": 0.0,
-		"y0": 0.0, "y1": TerrainRules.volume_height_inches(TerrainRules.TerrainType.CONTAINER) * k,
-		"solid": true}]
+## The container strip the sight queries run against: x in [0,24)", z in [3,6)", 2.5" tall, as the core's sight reads
+## a placed container (rules 3.6). It blocks the southern half of the shooting line, so shooters at x=26,29 see PAST
+## its end and x=2,5 are blocked.
+func _container_strip() -> Object:
+	var k := 0.0254
+	var sight: Object = ClassDB.instantiate("NmlSight")
+	sight.load_terrain({"cells": [], "sandbox": [], "walls": [],
+		"containers": [{"c": [12.0 * k, 4.5 * k], "he": [12.0 * k, 1.5 * k], "yaw": 0.0}],
+		"cell_params": {"table_size_feet": [6.0, 4.0], "grid_rotation_degrees": 0.0, "grid_size_inches": 3.0,
+			"inches_to_meters": k}}, AiActRecorder.EPOCH_73_V36)
+	return sight
 
 
-## A shooter/target point as the volumetric sight truth sees it: no footprint, eye at the 32 mm base height.
-func _sight_model(p: Vector3) -> Dictionary:
-	return {"c": Vector2(p.x, p.z), "r": 0.0, "y0": 0.0,
-		"y1": VolumetricLos.height_in_for_base_mm(32.0) * VolumetricLos.INCHES_TO_METERS}
+## A shooter/target point as the core's sight sees it: no footprint, as tall as a 32 mm base.
+func _sight_model(sight: Object, p: Vector3) -> PackedFloat64Array:
+	return PackedFloat64Array([p.x, 0.0, p.z, 0.0, float(sight.shaped_height_m(0.016, 0.0, 0.0, AiActRecorder.EPOCH_73_V36))])
 
 
 func test_sighted_models_gates_per_model_behind_a_blocker() -> void:
 	# A CONTAINER strip blocks the southern half of the shooting line: only the 2 clear models fire.
 	var strip := _container_strip()
 	var los := func(a: Vector3, b: Vector3) -> bool:
-		return VolumetricLos.has_los(_sight_model(a), _sight_model(b), strip)
+		return bool(strip.terrain_los(_sight_model(strip, a), _sight_model(strip, b), false))
 	var m := 0.0254
 	var shooters := [Vector3(2 * m, 0, 0), Vector3(5 * m, 0, 0), Vector3(26 * m, 0, 0), Vector3(29 * m, 0, 0)]
 	var targets := [Vector3(2 * m, 0, 12 * m), Vector3(26 * m, 0, 12 * m)]
@@ -888,7 +891,7 @@ func test_sighted_models_reports_the_pairs_it_counted() -> void:
 	var m := 0.0254
 	var strip := _container_strip()   # blocks x in [0,24)" between the lines
 	var los := func(a: Vector3, b: Vector3) -> bool:
-		return VolumetricLos.has_los(_sight_model(a), _sight_model(b), strip)
+		return bool(strip.terrain_los(_sight_model(strip, a), _sight_model(strip, b), false))
 	var shooters := [Vector3(2 * m, 0, 0), Vector3(5 * m, 0, 0), Vector3(26 * m, 0, 0), Vector3(29 * m, 0, 0)]
 	var targets := [Vector3(2 * m, 0, 12 * m), Vector3(26 * m, 0, 12 * m)]
 	var pairs: Array = []
@@ -1261,9 +1264,9 @@ func test_route_reports_difficult_and_dangerous_independently() -> void:
 	assert_bool(solo._path_crosses_terrain(a, b, TerrainRules.PathCheck.DANGEROUS)).is_true()
 
 
-## Field-test finding 5: melee contact is measured base-to-base (not unit centre), and the charge snap pulls
-## the whole unit into clean base contact preserving formation (coherency).
-func test_nearest_melee_gap_and_charge_snap() -> void:
+## Field-test finding 5: melee contact is measured base-to-base (not unit centre). The charge snap into contact
+## is the core move door's (`NmlCore.unit_move` snap_in; core/nml-core-godot/src/movecall.rs).
+func test_nearest_melee_gap_is_base_to_base() -> void:
 	var att := _unit(2, [Vector3(0, 0, 0), Vector3(-0.05, 0, 0)])   # two round bases (r≈0.016 m)
 	var foe := _unit(1, [Vector3(0.05, 0, 0)])                       # ~0.018 m edge gap (~0.7") from the front model
 	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
@@ -1273,15 +1276,6 @@ func test_nearest_melee_gap_and_charge_snap() -> void:
 	solo.setup(army, null, null, 1, 2)
 	var gap := solo.nearest_melee_gap_in(att, foe)
 	assert_float(gap).is_between(0.5, 1.0)                           # within melee-engage tolerance, not touching
-	var back_before := att.models[1].node.global_position.x         # the rear model, for the coherency check
-	var snapped := solo.snap_charge(att, foe)
-	assert_float(snapped).is_greater(0.0)
-	# After the snap the nearest models are in clean contact (~0 gap) and the enemy did not move.
-	assert_float(solo.nearest_melee_gap_in(att, foe)).is_less(0.06)
-	assert_float(foe.models[0].node.global_position.x).is_equal_approx(0.05, 0.0001)
-	# The rear model translated by the SAME delta (rigid = coherency preserved).
-	var delta := att.models[0].node.global_position.x - 0.0
-	assert_float(att.models[1].node.global_position.x).is_equal_approx(back_before + delta, 0.0005)
 
 
 # === Round opener: the side that finished FIRST opens the next round (finding 7) ===
@@ -1902,21 +1896,7 @@ func test_rule_notes_carry_traversal_on_move() -> void:
 
 # === Testspiel-Welle 3 (2026-07-22) ===
 
-## Der Charge-Snap ist BEWEGUNG: das Restbudget = Budget minus längster Einzelmodell-Bogen.
-func test_last_move_remaining_in_uses_longest_model_arc() -> void:
-	var solo: SoloController = auto_free(SoloController.new())
-	add_child(solo)
-	solo.last_move_budget_in = 6.0
-	var m := 0.0254
-	solo.last_move_paths = [
-		{"path": [Vector3.ZERO, Vector3(2.0 * m, 0, 0)]},                       # 2" Bogen
-		{"path": [Vector3.ZERO, Vector3(3.0 * m, 0, 0), Vector3(3.0 * m, 0, 2.5 * m)]},  # 5.5" Bogen
-	]
-	assert_float(solo.last_move_remaining_in()).is_equal_approx(0.5, 0.01)
-	solo.last_move_paths = []
-	assert_float(solo.last_move_remaining_in()).is_equal_approx(6.0, 0.01)
-
-
+## A charge with no travel does not keep the previous activation's move budget (the core close-in reads it).
 func test_no_move_activation_clears_previous_charge_snap_budget() -> void:
 	var human := _unit(1, [Vector3.ZERO])
 	var ai := _unit(2, [Vector3(0.5, 0, 0)])
@@ -1933,7 +1913,7 @@ func test_no_move_activation_clears_previous_charge_snap_budget() -> void:
 	ai.models[0].node.global_position = Vector3(0.032, 0, 0)
 	var second := solo._act(ai)
 	assert_int(int(second["action"])).is_equal(AiDecision.Action.CHARGE)
-	assert_float(solo.last_move_remaining_in()).is_equal_approx(0.0, 0.001)
+	assert_float(solo.last_move_budget_in).is_equal_approx(0.0, 0.001)
 
 
 ## Kanten-bewusster Difficult-Trigger: Pfadzentrum läuft AN der Zone vorbei, die Basenkante ragt hinein.

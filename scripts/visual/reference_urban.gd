@@ -72,7 +72,7 @@ func rebuild_now() -> void:
 			if obj.has_method("wall_segments_world"):
 				continue
 			var model: ModelInstance = _main.object_manager._object_model_instance(obj)
-			var radius := maxf(0.024,VolumetricLos.model_base_radius_m(model)+0.008) if model != null else 0.024
+			var radius := maxf(0.024,OPRArmyManager.mean_base_radius_m(model)+0.008) if model != null else 0.024
 			_exclusions.append(Vector3(obj.global_position.x,obj.global_position.z,radius))
 	for obj: Node3D in overlay._object_instances:
 		if is_instance_valid(obj) and not obj.is_queued_for_deletion():
