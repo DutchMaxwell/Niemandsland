@@ -379,6 +379,24 @@ impl NmlCore {
         out
     }
 
+    /// The volley_shots DOOR: the weapons `unit`'s volley fires, read from the resolver's own selection seam on a
+    /// throw-away replay of `transcript` (the session's inputs plus the `{"t":"intent","shoot":..}`) on handle `h`.
+    /// `enforce` as `step_activation`'s. `h` is only read: no slot is made, nothing is rolled. `{"step", "exact", "shots": [{"target", "member", "weapon",
+    /// "index", "attacks", "models", "why"}]}`, roll order; an unknown handle or input is a `refused` step.
+    #[func]
+    fn volley_shots(&mut self, h: i64, unit: GString, transcript: VarArray, enforce: bool) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::refused(0, "unknown handle") };
+        let t = match actcall::inputs_of(&transcript) {
+            Ok(t) => t,
+            Err(at) => return actcall::refused(at, &format!("input {at} is not understood")),
+        };
+        let seams = self.seams_for_step();
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let slot = self.slab[i].as_ref().unwrap();
+        actcall::volley_shots(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, seams, &t, enforce)
+    }
+
     /// One-core P3: `unit`'s move allowance on handle `h` at its activation start, `{"advance", "rush", "charge"}` in
     /// inches and `"widened_by"` (the rules that add to the printed band). Empty, with `last_error()` set, for an
     /// unknown handle or unit. A `done` step_activation answer also carries `"delta"` (what changed, per unit).

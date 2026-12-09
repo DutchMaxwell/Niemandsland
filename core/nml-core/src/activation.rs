@@ -716,6 +716,21 @@ const HERO_MORALE: &str = "hero_morale:";
 /// A new entry: the AI's resolver path is untouched. `NeedRoll.index` is the
 /// roll's, not the transcript's; a refusal of the whole transcript is at `t.len()`.
 pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input], enforce: bool) -> ActStep {
+    step_recorded(statics, state, unit, terrain, seams, t, enforce, &std::cell::RefCell::default())
+}
+
+/// The read-only volley_shots query: `step_activation` over `t` (the session's transcript plus the shoot intent) on a
+/// throw-away run, answered with the weapons the volley's own selection seam kept (`dice::VolleyShot`, roll order)
+/// and the step it reached. `state` is only read: no slot, no ledger and no die changes.
+pub fn volley_shots(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input], enforce: bool) -> (ActStep, Vec<crate::dice::VolleyShot>) {
+    let shots = std::cell::RefCell::default();
+    let step = step_recorded(statics, state, unit, terrain, seams, t, enforce, &shots);
+    (step, shots.take())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input], enforce: bool,
+    shots: &std::cell::RefCell<Vec<crate::dice::VolleyShot>>) -> ActStep {
     let at = state.roster.index.get(unit).copied();
     let name = at.map_or(unit, |i| statics[state.roster.profile[i]].name.as_str());
     if let Err((index, reason)) = order_check(name, t) {
@@ -737,7 +752,7 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
             k += n;
         }
         let rest: Vec<Input> = std::iter::once(Input::Begin).chain(t[2..].iter().cloned()).collect();
-        return match step_activation(statics, &moved, unit, terrain, seams, &rest, enforce) {
+        return match step_recorded(statics, &moved, unit, terrain, seams, &rest, enforce, shots) {
             ActStep::Done { state: mut s, lines, landings, unported, revived } => {
                 for &u in &chain {
                     s.positions[u] = back_to_start(&s.positions[u], &moved.positions[u], &state.positions[u]);
@@ -952,6 +967,7 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
     let reached_blast = std::cell::RefCell::new(Vec::new());
     let reached_free = std::cell::RefCell::new(Vec::new());
     let cast_refused = std::cell::RefCell::new(None);
+    let reached_shots = std::cell::RefCell::new(Vec::new());
     let run = |statics: &[UnitStatic]| {
         let resolve = |tray: &mut Tray| {
             if let Some((p, trails)) = placed.clone() {
@@ -985,11 +1001,13 @@ pub fn step_activation(statics: &[UnitStatic], state: &State, unit: &str, terrai
             *reached_blast.borrow_mut() = tray.feed().map(|f| f.blast_choices.clone()).unwrap_or_default();
             *reached_free.borrow_mut() = tray.feed().map(|f| f.free_choices.clone()).unwrap_or_default();
             *cast_refused.borrow_mut() = tray.feed().and_then(|f| f.cast_refused.clone());
+            *reached_shots.borrow_mut() = tray.shots().to_vec();
             out
         };
         step_with(&faces, resolve, |r| r.as_ref().map_or(&[][..], |(_, s)| s.rolls.as_slice()))
     };
     let first = run(statics);
+    *shots.borrow_mut() = reached_shots.take();
     // Every reached choice (interference and wound_alloc) in (draw, reach) order, before the first
     // starved roll and before any cast refusal that came after it: a bad option is refused, an unanswered ask is NeedChoice
     // with the lines and landings before that choice point. Unreached answered choices are refused on Done.
@@ -5366,6 +5384,10 @@ mod beats_delta_teleport_tests;
 #[cfg(test)]
 #[path = "tests/activation_human_charge.rs"]
 mod human_charge_tests;
+
+#[cfg(test)]
+#[path = "tests/activation_volley_shots.rs"]
+mod volley_shots_tests;
 
 #[cfg(test)]
 mod ruin_ledge_tests {
