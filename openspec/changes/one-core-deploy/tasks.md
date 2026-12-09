@@ -76,3 +76,12 @@ existing deployment parity suites green with zero script errors.
   layout cannot read, is judged by the core.
 - [ ] 7.2 refactor(deploy): delete the table's layout (`ObjectiveLayout.generate`, `_count`, `_roll_off`, `_sweep` and
   their constants); the arena's doctrine branch moves into tools/ or through the door.
+
+## 8. Deployment coherency across heights
+
+- [x] 8.1 fix(deploy): the deployment finish (`settle_verdicts`, `repair_deploy_coherency(_fixed)`,
+  `repair_once_toward_forward`, through the `deploy_settle` door) stands each model at `sight::surface_y_m` and links a
+  pair whose heights differ by more than 1" at 3" edge to edge: GF v3.6.0 Advanced p.12 CLIMBABLE TERRAIN "a coherency
+  of 3" is allowed to models at different elevations", terrain up to 1" tall ignored. The "cannot fit at the top"
+  condition is not modelled (the table's `CoherencyChecker` reading). Epoch 128 (`EPOCH_128_DEPLOY_COHERENCY_HEIGHT`);
+  below it every base stands at 0, the flat 1" rule. Proof: `core/nml-core/src/tests/deployment/coherency_height.rs`.
