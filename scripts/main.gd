@@ -2578,7 +2578,6 @@ func _solo_mobile_marker_round_start() -> void:
 	var owners: Array = terrain_overlay.get_objective_owners()
 	var human_moves := solo_controller != null and defender == solo_controller.human_slot \
 		and not _solo_batch and not _solo_both_ai
-	var core: Object = ClassDB.instantiate("NmlCore")
 	for i in range(SoloController.mission_markers.size()):
 		var mk: Dictionary = SoloController.mission_markers[i]
 		var edge := int(mk.get("deploy_edge", 0))
@@ -2586,7 +2585,7 @@ func _solo_mobile_marker_round_start() -> void:
 			continue
 		var from: Vector3 = terrain_overlay.get_objectives()[i]
 		var depth_in: float = table.table_size.y * 12.0
-		var to := Vector3(from.x, from.y, float(core.call("vip_walk_z", from.z / 0.0254, edge, depth_in)) * 0.0254)
+		var to := Vector3(from.x, from.y, float(ClassDB.instantiate("NmlCore").call("vip_walk_z", from.z / 0.0254, edge, depth_in)) * 0.0254)
 		var entry := {"move": true, "index": i, "default": to, "centre": from, "radius": 0.0,
 			"placer": "P%d" % defender}
 		if human_moves:
