@@ -6825,6 +6825,63 @@ fn mark_spent_limited(profiles: &[ShootProfile], keep: &[usize], ledger: &mut Rc
     }
 }
 
+/// The volley's per-member weapon selection, the ONE seam both the resolver's parts loop and the read-only
+/// `volley_shots` query use (so the tray and the table's display cannot drift): the member's gap to the group
+/// (`g.d`, or from `EPOCH_73_V36` a joined hero's own nearest gap to the target chain), the range + sight set
+/// (`sighted_profiles_of`, or `profiles_of` + the bearer rescale without the sighting seam), the spent Limited
+/// weapons out, a split group's aims, the Takedown Shot latch. `between` sees the set before the Limited drop
+/// with `(dm, hero_own_gap, host_gap)` - the resolver's rules-must-log lines. Returns `(dm, hero_own_gap)`;
+/// `None` = a split group does not aim this member: it brings no shot.
+#[allow(clippy::too_many_arguments)]
+fn volley_member_shots(
+    statics: &[UnitStatic],
+    next: &State,
+    si: usize,
+    mi: usize,
+    g: &SplitGroup,
+    seams: Seams,
+    zones: &[sight::Zone],
+    held: bool,
+    base_edge: bool,
+    msc: &mut Scratch,
+    feat_spends: &mut Vec<usize>,
+    between: impl FnOnce(&Scratch, f64, bool, f64),
+) -> Option<(f64, bool)> {
+    let um = &statics[next.roster.profile[mi]];
+    // G4R3 F-HERO-RANGE (EPOCH_73_V36): range is per MODEL — a joined hero's weapons
+    // are gated by the hero's own nearest gap (the host's `g.d` below 73 and for the host).
+    let hero_own_gap = mi != si && rule_on(seams.rules_epoch, EPOCH_73_V36);
+    // G4R5 F-TARGET-CHAIN-GAP: this member's gap to ONE unit of the target's chain.
+    let gap_to = |t: usize| if base_edge {
+        range_gap_in(next, &next.positions[mi], mi, t)
+    } else {
+        geom::dist_in(&next.positions[mi], &next.positions[t])
+    };
+    let dm = if !hero_own_gap { g.d } else { chain_gap_in(next, g.ti, seams, gap_to) };
+    if seams.sighting {
+        sighted_profiles_of(um, next, statics, mi, g.ti, zones, dm, held, msc);
+    } else {
+        profiles_of(um, next.alive[mi], dm, msc);
+        shoot_bearers_rescale(um, next, mi, seams.rules_epoch, msc);
+    }
+    let host_gap = if rule_on(seams.rules_epoch, EPOCH_73_V36) { gap_to(g.ti) } else { dm };
+    between(msc, dm, hero_own_gap, host_gap);
+    drop_spent_limited(&um.shoot, &next.limited_used[mi], msc);
+    if let Some(aims) = &g.weapons {
+        // The table gates and scales per TARGET (main.gd:3088-3095); a member the group does not aim brings
+        // no shot, a member it aims keeps only ITS OWN weapon indices, index-parallel throughout.
+        let Some(want) = aims.get(&mi) else { return None };
+        let (keep, attacks): (Vec<usize>, Vec<i64>) =
+            msc.keep.iter().zip(msc.attacks.iter()).filter(|(pi, _)| want.contains(pi)).map(|(&pi, &n)| (pi, n)).unzip();
+        msc.keep = keep;
+        msc.attacks = attacks;
+    }
+    // FEAT PR 2 — the latch's volley seam, AFTER the split aims: the extra attack joins this group exactly
+    // like the table's per-volley append (main.gd:3097), spent once per game.
+    takedown_shot_gate(statics, next, mi, msc, seams.rules_epoch, feat_spends);
+    Some((dm, hero_own_gap))
+}
+
 /// FEAT PR 2 — the Takedown Shot latch at the volley's parts seam, the
 /// #827 latch's second reader: a bearer whose `feats_used` already names
 /// the rule brings no synthetic shot (the replayed spend — the io fold's
@@ -13556,87 +13613,56 @@ fn resolve_with(
                                     say_sight: tray.feed().is_some(), // step 27: the hit line's sight part
                                     ..Default::default()
                                 };
-                                // G4R3 F-HERO-RANGE (EPOCH_73_V36): range is per MODEL — a joined hero's weapons
-                                // are gated by the hero's own nearest gap (the host's `g.d` below 73 and for the host).
-                                let hero_own_gap = mi != si && rule_on(seams.rules_epoch, EPOCH_73_V36);
-                                // G4R5 F-TARGET-CHAIN-GAP: this member's gap to ONE unit of the target's chain.
-                                let gap_to = |t: usize| if seams.range_by_base_edge || plan.is_some() {
-                                    range_gap_in(&next, &next.positions[mi], mi, t)
-                                } else {
-                                    geom::dist_in(&next.positions[mi], &next.positions[t])
-                                };
-                                let dm = if !hero_own_gap { g.d } else { chain_gap_in(&next, g.ti, seams, gap_to) };
-                                if seams.sighting {
-                                    sighted_profiles_of(
-                                        um, &next, statics, mi, g.ti, &zones, dm, kind == HOLD, &mut msc,
-                                    );
-                                } else {
-                                    profiles_of(um, next.alive[mi], dm, &mut msc);
-                                    shoot_bearers_rescale(um, &next, mi, seams.rules_epoch, &mut msc);
-                                }
-                                if hero_own_gap && dm < g.d {
-                                    // Rules-must-log: the hero's own gap kept a weapon the host's gap would have dropped.
-                                    let mark = if mods::granted_vs(&next, g.ti, "+6\" shooting range") { INCREASED_SHOOTING_RANGE_MARK_IN } else { 0.0 };
-                                    for p in msc.keep.iter().map(|&k| &um.shoot[k]).filter(|p| p.range as f64 + p.reach_bonus_in + mark < g.d) {
-                                        let line = format!("Shooting Range: {} fires {} from its own base, {dm:.1}\" away", um.name, p.name);
-                                        say_rule(tray, "shooting_range", next.player[si], || line.clone());
-                                        shot.log.push(line);
-                                    }
-                                }
-                                // G4R4 C-GRANTED-RANGE: a live spell grant's reach kept a weapon the static reach would drop.
-                                let (granted, granted_rule) = granted_reach(um, &next, mi);
-                                for _ in msc.keep.iter().map(|&k| &um.shoot[k]).filter(|p| granted > 0.0 && (p.range as f64) + p.reach_bonus_in < dm) {
-                                    let line = format!("{granted_rule}: {} gains +{granted:.0}\" reach on {}", um.name, ut_g.name);
-                                    say_rule(tray, "granted_range", next.player[si], || line.clone());
-                                    shot.log.push(line);
-                                }
-                                if rule_on(seams.rules_epoch, EPOCH_73_V36) {
-                                    // Shooting Range: the target's joined hero put a weapon in reach that its host's gap alone would drop.
-                                    let host_gap = gap_to(g.ti);
-                                    for p in msc.keep.iter().map(|&k| &um.shoot[k]) {
-                                        let printed = p.range as f64 + p.reach_bonus_in.max(granted_reach(um, &next, mi).0);
-                                        let shrunk = if def.ranged_shrouding { shrouded_reach(printed, def.ranged_shroud_penalty_in, def.ranged_shroud_floor_in) } else { printed };
-                                        if (dm..host_gap).contains(&(shrunk + def.range_mark_in)) {
-                                            let line = format!("Shooting Range: {} fires {} - range is measured to the nearest model of {} ({dm:.1}\" away)", um.name, p.name, ut_g.name);
+                                // The weapon selection is `volley_member_shots`, the one seam the volley_shots query reads too; the
+                                // rules-must-log lines below see the set before Limited drops its spent weapons.
+                                let Some((dm, hero_own_gap)) = volley_member_shots(statics, &next, si, mi, g, seams, &zones, kind == HOLD,
+                                    seams.range_by_base_edge || plan.is_some(), &mut msc, &mut feat_spends,
+                                    |msc: &Scratch, dm: f64, hero_own_gap: bool, host_gap: f64| {
+                                    if hero_own_gap && dm < g.d {
+                                        // Rules-must-log: the hero's own gap kept a weapon the host's gap would have dropped.
+                                        let mark = if mods::granted_vs(&next, g.ti, "+6\" shooting range") { INCREASED_SHOOTING_RANGE_MARK_IN } else { 0.0 };
+                                        for p in msc.keep.iter().map(|&k| &um.shoot[k]).filter(|p| p.range as f64 + p.reach_bonus_in + mark < g.d) {
+                                            let line = format!("Shooting Range: {} fires {} from its own base, {dm:.1}\" away", um.name, p.name);
                                             say_rule(tray, "shooting_range", next.player[si], || line.clone());
                                             shot.log.push(line);
                                         }
                                     }
-                                    // Limited: the log names the book rule for each spent weapon the volley leaves out.
-                                    for p in msc.keep.iter().map(|&k| &um.shoot[k]) {
-                                        if p.limited && next.limited_used[mi].iter().any(|n| n == &p.name) {
-                                            shot.log.push(format!("Limited: {} is used up — once per game", p.name));
-                                            // The table's line names the member (`_solo_log_limited_spent`).
-                                            say_rule(tray, "limited_spent", next.player[si], || format!("Limited: {}'s {} is used up — once per game", um.name, p.name));
+                                    // G4R4 C-GRANTED-RANGE: a live spell grant's reach kept a weapon the static reach would drop.
+                                    let (granted, granted_rule) = granted_reach(um, &next, mi);
+                                    for _ in msc.keep.iter().map(|&k| &um.shoot[k]).filter(|p| granted > 0.0 && (p.range as f64) + p.reach_bonus_in < dm) {
+                                        let line = format!("{granted_rule}: {} gains +{granted:.0}\" reach on {}", um.name, ut_g.name);
+                                        say_rule(tray, "granted_range", next.player[si], || line.clone());
+                                        shot.log.push(line);
+                                    }
+                                    if rule_on(seams.rules_epoch, EPOCH_73_V36) {
+                                        // Shooting Range: the target's joined hero put a weapon in reach that its host's gap alone would drop.
+                                        for p in msc.keep.iter().map(|&k| &um.shoot[k]) {
+                                            let printed = p.range as f64 + p.reach_bonus_in.max(granted_reach(um, &next, mi).0);
+                                            let shrunk = if def.ranged_shrouding { shrouded_reach(printed, def.ranged_shroud_penalty_in, def.ranged_shroud_floor_in) } else { printed };
+                                            if (dm..host_gap).contains(&(shrunk + def.range_mark_in)) {
+                                                let line = format!("Shooting Range: {} fires {} - range is measured to the nearest model of {} ({dm:.1}\" away)", um.name, p.name, ut_g.name);
+                                                say_rule(tray, "shooting_range", next.player[si], || line.clone());
+                                                shot.log.push(line);
+                                            }
+                                        }
+                                        // Limited: the log names the book rule for each spent weapon the volley leaves out.
+                                        for p in msc.keep.iter().map(|&k| &um.shoot[k]) {
+                                            if p.limited && next.limited_used[mi].iter().any(|n| n == &p.name) {
+                                                shot.log.push(format!("Limited: {} is used up — once per game", p.name));
+                                                // The table's line names the member (`_solo_log_limited_spent`).
+                                                say_rule(tray, "limited_spent", next.player[si], || format!("Limited: {}'s {} is used up — once per game", um.name, p.name));
+                                            }
                                         }
                                     }
+                                }) else { continue };
+                                // The volley_shots record: what this member fires, as selected above (the step path only).
+                                for (k, &pi) in msc.keep.iter().enumerate() {
+                                    tray.note_shot(|exact| crate::dice::VolleyShot {
+                                        target: g.key.clone(), member: next.roster.keys[mi].clone(), weapon: um.shoot[pi].name.clone(),
+                                        index: pi, attacks: msc.attacks[k], models: msc.sighted.get(pi).copied().unwrap_or(-1),
+                                        why: if msc.attacks[k] > 0 { "" } else { msc.silent.get(pi).copied().unwrap_or("no attacks") }, exact,
+                                    });
                                 }
-                                drop_spent_limited(&um.shoot, &next.limited_used[mi], &mut msc);
-                                if let Some(aims) = &g.weapons {
-                                    // The table gates and scales per TARGET
-                                    // (main.gd:3088-3095); a member the group
-                                    // does not aim brings no shot, a member it
-                                    // aims keeps only ITS OWN weapon indices,
-                                    // index-parallel throughout.
-                                    let Some(want) = aims.get(&mi) else { continue };
-                                    let (keep, attacks): (Vec<usize>, Vec<i64>) = msc
-                                        .keep
-                                        .iter()
-                                        .zip(msc.attacks.iter())
-                                        .filter(|(pi, _)| want.contains(pi))
-                                        .map(|(&pi, &n)| (pi, n))
-                                        .unzip();
-                                    msc.keep = keep;
-                                    msc.attacks = attacks;
-                                }
-                                // FEAT PR 2 — the latch's volley seam, AFTER
-                                // the split aims: the extra attack joins this
-                                // group exactly like the table's per-volley
-                                // append (main.gd:3097), spent once per game.
-                                takedown_shot_gate(
-                                    statics, &next, mi, &mut msc, seams.rules_epoch,
-                                    &mut feat_spends,
-                                );
                                 // Wave 3 — Mobile Artillery's stationary gate:
                                 // the act-scope `moved` flag is the twin of the
                                 // table's `moved_round == current_round` stamp
