@@ -9790,7 +9790,6 @@ var _redeploy_done: bool:
 			army_manager.rule_state["redeploy_done"] = value
 		else:
 			_rule_state_fallback["redeploy_done"] = value
-const REDEPLOY_MIN_GAIN_IN := 3.0     # re-place only when the new spot is at least this much nearer a marker
 
 
 ## Re-Deployment at the game-start transition, decided by the rules core (`NmlCore.deploy_redeploy`; 3.6.1 army books:
@@ -9866,13 +9865,6 @@ static func redeploy_carrier_of(unit: GameUnit) -> GameUnit:
 		if hero != null and hero.get_alive_count() > 0 and RulesRegistry.unit_rule_active(hero, "Re-Deployment"):
 			return hero
 	return null
-
-
-func _nearest_objective_dist_m(p: Vector2) -> float:
-	var best := INF
-	for obj in _deploy_objectives:
-		best = minf(best, p.distance_to(obj as Vector2))
-	return best
 
 
 ## Whether every base of `cfg` sits fully inside the unit's recorded deploy zone (edge-aware:
