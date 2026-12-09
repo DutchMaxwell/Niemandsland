@@ -1475,7 +1475,8 @@ func _solo_begin_rapid_ambush_round_one() -> void:
 	if _solo_rapid_round_one_done or solo_controller == null or solo_ai_slots.is_empty():
 		return
 	_solo_rapid_round_one_done = true
-	if solo_controller.ambush_reserve_ready(1) <= 0 and solo_controller.human_reserve_ready(1) <= 0:
+	var held := {solo_controller.ai_slot: _arrival_ai_held(), solo_controller.human_slot: solo_controller.human_reserve_units()}
+	if int(_arrival_ask(1, solo_controller.ai_slot, 0, held, {}).get("slot", 0)) == 0:
 		return   # no Rapid Ambush on either side — no beat and no log noise
 	# B12 alternation opener: "starting with the player that activates next" — round 1's first turn
 	# belongs to the roll-off winner (GF v3.5.1 p.7), which is what this flag encodes.
@@ -3295,18 +3296,21 @@ func _hotseat_ambush_arrivals(round_number: int, opener: int) -> void:
 	await _solo_mission_reserve_rolls(round_number)   # D8a: a roles mission's reserve dice; no-op otherwise
 	var saved_human: int = solo_controller.human_slot
 	var saved_ai: int = solo_controller.ai_slot
-	for slot in [opener, 3 - opener]:
+	var held := {1: _arrival_held_of(1), 2: _arrival_held_of(2)}
+	var passed := {}
+	var last := 0
+	while true:
+		var step := _arrival_ask(round_number, opener, last, held, passed)
+		var slot := int(step.get("slot", 0))
+		if slot == 0:
+			break
+		passed[slot] = true   # KNOWN DEVIATION (D7 #2): one hand-over per side and round, not alternating until done
+		last = slot
 		# The real per-side prompt reuses the tested "human Ambush turn" with the controller's slots
 		# pointed at `slot` (its owner tray, its beacons, the other side as the enemy), restored after.
 		solo_controller.human_slot = slot
 		solo_controller.ai_slot = 3 - slot
-		var pool: Array = []
-		for u in solo_controller.human_reserve_units():
-			var gu := u as GameUnit
-			if gu != null and SoloController.may_arrive_this_round(gu, round_number):
-				pool.append(gu)
-		if pool.is_empty():
-			continue
+		var pool: Array = _arrival_ready_units(step, held[slot])
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"P%d Ambush (round %d): place one reserve unit from the tray" % [slot, round_number], true)
@@ -3328,16 +3332,7 @@ func _local_slot() -> int:
 func _online_side_has_reserve(slot: int) -> bool:
 	if solo_controller == null or opr_army_manager == null:
 		return false
-	var saved: int = solo_controller.human_slot
-	solo_controller.human_slot = slot
-	var has := false
-	for u in solo_controller.human_reserve_units():
-		var gu := u as GameUnit
-		if gu != null and SoloController.may_arrive_this_round(gu, opr_army_manager.current_round):
-			has = true
-			break
-	solo_controller.human_slot = saved
-	return has
+	return int(_arrival_ask(opr_army_manager.current_round, slot, 0, {slot: _arrival_held_of(slot)}, {}).get("slot", 0)) == slot
 
 
 ## 3.4b: the host drives the round-start Ambush for each side, opener first. A side with no reserve is
@@ -3379,13 +3374,10 @@ func _online_ambush_owner_turn(payload: Dictionary) -> void:
 	var round_number := int(payload.get("round", 0))
 	var saved_human: int = solo_controller.human_slot
 	var saved_ai: int = solo_controller.ai_slot
+	var held: Array = _arrival_held_of(slot)
+	var pool: Array = _arrival_ready_units(_arrival_ask(round_number, slot, 0, {slot: held}, {}), held)
 	solo_controller.human_slot = slot
 	solo_controller.ai_slot = 3 - slot
-	var pool: Array = []
-	for u in solo_controller.human_reserve_units():
-		var gu := u as GameUnit
-		if gu != null and SoloController.may_arrive_this_round(gu, round_number):
-			pool.append(gu)
 	if not pool.is_empty():
 		_log_rule_event(BattleLog.Category.GENERAL, "P%d Ambush (round %d): place one reserve unit from the tray" % [slot, round_number], true)
 		await _solo_ambush_human_turn(round_number, pool)
@@ -11298,28 +11290,27 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 	var arrival_zone := Rect2(Vector2(-w / 2.0, -d / 2.0), Vector2(w, d))
 	var occupied: Array = solo_controller.occupied_from_live_bases()   # B8: both sides' live bases
 	var ai_enemies: Array = _solo_ambush_enemy_positions(solo_controller.human_slot)
-	var ai_turn: bool = not _solo_ai_took_last_activation   # "the player that activates next" starts
-	var human_waiting: Dictionary = {}   # instance_id → true ("Keep waiting" — not re-asked this round)
-	var ai_stuck := false                # no legal spot for any AI reserve right now
+	var ai_slot: int = solo_controller.ai_slot
+	var hs: int = solo_controller.human_slot
+	# The core door names each hand-over (arrival_turn): "the player that activates next" opens, the sides alternate,
+	# and a side that keeps waiting or finds no legal spot is passed for the rest of the round.
+	var opener: int = hs if _solo_ai_took_last_activation else ai_slot
+	var passed := {}
+	var last := 0
 	while true:
-		# Rapid Ambush / Ambush Re-Deployment: only reserves whose OWN arrival round is this one are
-		# offered (base Ambush waits for round 2; a re-deploying unit is due back on an exact round).
-		var ai_has: bool = not ai_stuck and solo_controller.ambush_reserve_ready(round_number) > 0
-		var human_pool: Array = []
-		if not human_is_ai:
-			for u in solo_controller.human_reserve_units():
-				var hu := u as GameUnit
-				if not human_waiting.has(hu.get_instance_id()) and SoloController.may_arrive_this_round(hu, round_number):
-					human_pool.append(hu)
-		if not ai_has and human_pool.is_empty():
+		var held := {ai_slot: _arrival_ai_held(), hs: [] if human_is_ai else solo_controller.human_reserve_units()}
+		var step := _arrival_ask(round_number, opener, last, held, passed)
+		var slot := int(step.get("slot", 0))
+		if slot == 0:
 			break
-		if ai_turn and ai_has:
+		last = slot
+		if slot == ai_slot:
 			# Ambush Beacon: the arriving side's OWN live beacon models (recomputed each beat — a beacon
 			# that just walked in counts). The controller tries their circles first, waiver and all.
 			var ai_beacons: Array = solo_controller.beacon_points(solo_controller.ai_slot)
 			var unit: GameUnit = solo_controller.arrive_one_ambush_unit(arrival_zone, ai_enemies, occupied, round_number, ai_beacons)
 			if unit == null:
-				ai_stuck = true
+				passed[ai_slot] = true   # no legal spot for any AI reserve right now
 			else:
 				_solo_set_unit_visible(unit, true)   # reveal — this arrival is its ONE placement (finding 4)
 				_solo_focus_on_unit(unit)
@@ -11328,16 +11319,14 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 					_log_rule_event(BattleLog.Category.GENERAL, _solo_ambush_arrival_text(unit), true)
 					_solo_log_ambush_variant_lines(unit, round_number, true)
 				await _solo_pace_attention()
-		elif not ai_turn and not human_pool.is_empty():
-			var placed: Array = await _solo_ambush_human_turn(round_number, human_pool)
+		else:
+			var placed: Array = await _solo_ambush_human_turn(round_number, _arrival_ready_units(step, held[hs]))
 			if placed.is_empty():
-				for u in human_pool:
-					human_waiting[(u as GameUnit).get_instance_id()] = true   # "keine mehr" — wait this round
+				passed[hs] = true   # "None this round — keep waiting"
 			else:
 				for g in placed:
 					occupied.append({"pos": Vector2(solo_controller.unit_centre(g as GameUnit).x,
 						solo_controller.unit_centre(g as GameUnit).z), "radius": 0.05})
-		ai_turn = not ai_turn
 	_solo_hide_toast()   # NML-955: the phase-boundary clear leaves a sticky AI explanation standing
 	var held_ai: int = solo_controller.ambush_reserve_ready(round_number)
 	if held_ai > 0 and battle_log != null:
@@ -11392,6 +11381,52 @@ func _solo_log_ambush_variant_lines(unit: GameUnit, round_number: int, ai_side: 
 			_log_rule_event(BattleLog.Category.GENERAL,
 				"%s arrives with its cargo aboard (%s) — it may disembark this round" % [
 					unit.get_name(), ", ".join(cargo)], ai_side)
+
+
+## D7 adapter: packs the held reserve units of each side ({slot: [GameUnit]}) for the core door arrival_turn and
+## returns its answer ({slot (0 = done), ready, alone}); {} with the door's error on a bad query. Decides nothing.
+func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, passed: Dictionary) -> Dictionary:
+	var sides: Array = []
+	for slot in [1, 2]:
+		var rows: Array = []
+		for u in held.get(slot, []):
+			var gu := u as GameUnit
+			if gu == null or gu.get_alive_count() <= 0:
+				continue
+			rows.append({"key": str(gu.get_instance_id()),
+				"rapid": SoloController.unit_carries_rule(gu, SoloController.RULE_RAPID_AMBUSH),
+				"return_round": int(gu.unit_properties.get("ambush_return_round", 0)),
+				"mission_round": int(gu.unit_properties.get("mission_arrival_round", 0))
+					if bool(gu.unit_properties.get("mission_reserve", false)) else null})
+		sides.append(rows)
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var step: Dictionary = core.call("arrival_turn", JSON.stringify({"round": round_number, "opener": opener,
+		"last": last if last > 0 else null, "held": sides, "passed": [bool(passed.get(1, false)), bool(passed.get(2, false))]}))
+	if step.is_empty():
+		push_error("arrival_turn: %s" % str(core.call("last_error")))
+	return step
+
+
+## D7 adapter: the AI side's held reserves (the controller's paced arrival list, active side only). Decides nothing.
+func _arrival_ai_held() -> Array:
+	var ai: int = solo_controller.ai_slot
+	return solo_controller.ambush_reserve.filter(func(u: Variant) -> bool:
+		return u is GameUnit and int((u as GameUnit).unit_properties.get("player_id", 0)) == ai)
+
+
+## D7 adapter: the units of `slot` held in reserve (the controller's reserve query pointed at that slot). Decides nothing.
+func _arrival_held_of(slot: int) -> Array:
+	var saved: int = solo_controller.human_slot
+	solo_controller.human_slot = slot
+	var units: Array = solo_controller.human_reserve_units()
+	solo_controller.human_slot = saved
+	return units
+
+
+## D7 adapter: the units among `units` the core door arrival_turn named ready. Decides nothing.
+func _arrival_ready_units(step: Dictionary, units: Array) -> Array:
+	var keys: PackedStringArray = step.get("ready", PackedStringArray())
+	return units.filter(func(u: Variant) -> bool: return u is GameUnit and keys.has(str((u as GameUnit).get_instance_id())))
 
 
 ## The enemy no-go entries of `enemy_slot`'s standing units — PER MODEL, base-edge-true (maintainer
