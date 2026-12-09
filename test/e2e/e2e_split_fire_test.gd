@@ -131,10 +131,11 @@ func test_spent_limited_weapon_is_neither_offered_nor_shown() -> void:
 	assert_array(shown).contains_exactly(["Rifle"])
 
 
-## volley_shots DOOR, RED on the table's list: 3.6.1 Ranged Shrouding holds only while the unit has not activated and
-## moved this round. Against a shrouded target that moved, the core fires the 24" rifle at 21" (no -6" cut); the table's
-## own list cut it to 18" and neither showed nor offered a weapon the core then rolled.
-func test_a_moved_shrouded_target_is_offered_the_weapon_the_core_fires() -> void:
+## volley_shots DOOR, RED on the table's list: a weapon that reaches the target on its printed range but not through the
+## target's Ranged Shrouding (-4"/-6") is kept by the core's volley with 0 attacks: no tracer, but the split ask still offers
+## it (NML-983: a living weapon that cannot fire at THIS target is exactly what the ask sends at the other one). The table's
+## own list cut it before the offer, so the player could never split it away.
+func test_a_weapon_shrouding_puts_out_of_reach_is_still_offered_for_split() -> void:
 	var shooter := _armed(1, "Rifles", Vector3.ZERO, ["Rifle"])
 	var cannon := OPRApiClient.OPRWeapon.new()
 	cannon.name = "Cannon"
@@ -143,12 +144,15 @@ func test_a_moved_shrouded_target_is_offered_the_weapon_the_core_fires() -> void
 	(shooter.source_data as OPRApiClient.OPRUnit).weapons.append(cannon)
 	var foe := _armed(2, "Veiled", Vector3(21.0 * INCH, 0, 0), [])
 	foe.unit_properties["special_rules"] = ["Ranged Shrouding"]
-	foe.unit_properties["act_moved_round"] = int(_main.opr_army_manager.current_round)
 	await E2EBoot.start_activation(_main, shooter)
 	var names: Array = _offered(shooter, foe)
 	assert_array(names) \
-		.override_failure_message("the moved shrouded target: the core fires the Rifle, the offer must name it (offered: %s)" % [names]) \
+		.override_failure_message("the shrouded target: the Rifle that cannot reach it must stay offered for split (offered: %s)" % [names]) \
 		.contains_exactly(["Rifle", "Cannon"])
+	var fires := {}
+	for sh in CoreActivation.volley_record(_main, shooter, foe):
+		fires[str((sh["profile"] as Dictionary).get("name", ""))] = int(sh["attacks"])
+	assert_dict(fires).override_failure_message("the core's record: the Rifle fires nothing at the shrouded target").is_equal({"Rifle": 0, "Cannon": 1})
 
 
 ## volley_shots DOOR cost: the offer and the tracers ask the core once per call; a 20-model unit against a 10-model
