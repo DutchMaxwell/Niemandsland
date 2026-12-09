@@ -3167,7 +3167,7 @@ static func _land_pools(main, gu: GameUnit, d: Dictionary) -> void:
 		var was := int(gu.unit_properties.get(key, 0))
 		if value == was:
 			continue
-		if not (_beat_actor != null and BEAT_POOLS.has(key)) and key != "spot_markers":   # R5: the core places every Spotter marker
+		if not (_beat_actor != null and BEAT_POOLS.has(key)) and not (key == "spot_markers" and value > was):   # R5: the core places every Spotter marker
 			push_error("CoreActivation.land_delta: %s.%s differs (table %d, core %d)" % [gu.get_name(), key, was, value])
 		main._sync_unit_property(gu, key, value)
 
