@@ -31,6 +31,23 @@ pub fn fill(capacities: &[i64], needs: &[i64], state: i64) -> VarDictionary {
     d
 }
 
+/// `deployment::deploy_next` for the table's deployment FSM: the stage as its snake-case name, the slot 0 when done.
+pub fn turn(query_json: &str) -> Result<VarDictionary, String> {
+    let step = deployment::deploy_next(&parse::<deployment::TurnState>(query_json)?);
+    let stage = serde_json::to_value(step.stage).map_err(|e| e.to_string())?;
+    let mut d = VarDictionary::new();
+    d.set("stage", stage.as_str().unwrap_or("done"));
+    d.set("slot", i64::from(step.slot.unwrap_or(0)));
+    d.set("owed", step.owed as i64);
+    d.set("phase_i", step.phase_i as i64);
+    d.set("reserved_1", step.reserved[0] as i64);
+    d.set("reserved_2", step.reserved[1] as i64);
+    d.set("alone", step.alone);
+    d.set("opens", step.opens);
+    d.set("skipped", &step.skipped.iter().map(|&i| i as i64).collect::<PackedInt64Array>());
+    Ok(d)
+}
+
 /// The side's draw phase after the fill (`split_into_groups`, `assign_sections`, `placement_order`) on the stream
 /// at `state`: `units_json` = one `[scout, ambush]` row per deployable unit (alive, unattached, not riding), in list
 /// order. Returns `{"section_of": [..per unit..], "main": [..], "scouts": [..] (unit indices in deploy order), "state"}`.
