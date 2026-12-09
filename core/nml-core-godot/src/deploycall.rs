@@ -48,6 +48,17 @@ pub fn turn(query_json: &str) -> Result<VarDictionary, String> {
     Ok(d)
 }
 
+/// D7 — the round-start arrival hand-over (`deployment::arrival_next`): `{"slot" (0 = done), "ready" (the keys that
+/// side may land now), "alone"}`.
+pub fn arrival(query_json: &str) -> Result<VarDictionary, String> {
+    let step = deployment::arrival_next(&parse::<deployment::ArrivalTurn>(query_json)?);
+    let mut d = VarDictionary::new();
+    d.set("slot", i64::from(step.slot.unwrap_or(0)));
+    d.set("ready", &step.ready.iter().map(GString::from).collect::<PackedStringArray>());
+    d.set("alone", step.alone);
+    Ok(d)
+}
+
 /// The side's draw phase after the fill (`split_into_groups`, `assign_sections`, `placement_order`) on the stream
 /// at `state`: `units_json` = one `[scout, ambush]` row per deployable unit (alive, unattached, not riding), in list
 /// order. Returns `{"section_of": [..per unit..], "main": [..], "scouts": [..] (unit indices in deploy order), "state"}`.

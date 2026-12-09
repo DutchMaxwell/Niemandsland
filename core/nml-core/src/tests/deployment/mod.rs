@@ -63,6 +63,7 @@
     mod deploy_judge;
     mod gate_break;
     mod turn_order;
+    mod arrival_turn;
     mod mission_reserve;
     mod settle_verdicts;
     mod place_no_stack;
