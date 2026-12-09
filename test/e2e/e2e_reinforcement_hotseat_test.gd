@@ -115,3 +115,21 @@ func test_a_hotseat_next_round_without_a_promise_builds_nothing(timeout := 12000
 	await ArrivalFacade.next_round(_main)
 	assert_int(_main.opr_army_manager.current_round).is_equal(2)
 	assert_object(_main.solo_controller).override_failure_message("a controller was built with nothing due").is_null()
+
+
+## The AUTOMATIC hot-seat (and agreed-automatic online) round start, `_hotseat_start_round`, runs the same beat after the
+## Ambush arrivals: a due promise with an open table edge brings the whole copy back. RED before the fix: that path ran
+## only the recovery and the Ambush arrivals, so the promise was silently skipped (copy none, due still 2, not spent).
+func test_the_automatic_hotseat_round_start_brings_the_copy_back(timeout := 120000) -> void:
+	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
+	var u := _carrier("Clan Rats", 4)
+	assert_object(u).is_not_null()
+	if u == null:
+		return
+	u.is_shaken = true
+	await _main.solo_begin_reinforcement(u)
+	assert_int(SoloController.reinforcement_due_round(u)).override_failure_message("no promise was made").is_equal(2)
+	_main.opr_army_manager.current_round = 2
+	await _main._hotseat_start_round(TwoHumanTurn.NONE)
+	assert_object(_copy_of(u)).override_failure_message("the automatic round start skipped the due copy").is_not_null()
+	assert_int(SoloController.reinforcement_due_round(u)).override_failure_message("the promise is still open").is_equal(-1)

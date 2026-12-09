@@ -3257,6 +3257,11 @@ func _hotseat_start_round(opener: int) -> void:
 	# arrive its own reserves, so both sides are asked here instead.
 	if opr_army_manager.current_round >= 2:
 		await _hotseat_ambush_arrivals(opr_army_manager.current_round, opener)
+	# Reinforcement, after the Ambush arrivals, as in the solo round start: the automatic hot-seat / agreed-automatic
+	# online round start runs the same core beat as the manual "Next Round" (a due promise is placed or lost, never skipped).
+	if opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.reinforcement_due_round(u) > 0):
+		_ensure_solo_controller(true)
+		await _reinforcement_round_start(opr_army_manager.current_round)
 	_hotseat_turn.start_round(opener, _hotseat_eligible_counts())
 	_update_round_button()
 

@@ -137,13 +137,13 @@ deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_arrival_round
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_chain 14 1
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_copy_rules 13 1
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_due 14 1
-deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_due_round 8 4
+deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_due_round 8 5
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_edge_m 6 5
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_enemy_ring_m 8 3
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_offered 6 2
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_refusal 24 3
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_shape 20 1
-deploy_reinforcement TOTAL 385 41
+deploy_reinforcement TOTAL 385 42
 deploy_sequence scripts/deployment_roll_off.gd:_host_roll 7 2
 deploy_sequence scripts/deployment_roll_off.gd:_init 9 13
 deploy_sequence scripts/deployment_roll_off.gd:_rng 3 2
