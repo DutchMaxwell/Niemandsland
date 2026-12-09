@@ -1,5 +1,5 @@
 extends GdUnitTestSuite
-## P4.D-43d: a three-round hotseat Automatic game (two local human sides, no AI seat) with NML_ONE_CORE_HOTSEAT on runs on the
+## P4.D-43d: a three-round hotseat Automatic game (two local human sides, no AI seat) runs on the
 ## core to its end: every Start opens a core session, the drag is its move, the volley is its intent and ends the
 ## activation, and no volley falls back to the table. Both sides' activations pass the turn, both sides spent ends the
 ## round, three rounds end the game. The digest is SoloController.state_digest (the same fingerprint the arena compares).
@@ -23,7 +23,7 @@ const UNITS := [[1, "Rifles", -6.0, 0.0], [2, "Guards", 6.0, 0.0],
 var _runner: GdUnitSceneRunner
 var _main: Node
 var _root_before: Array
-var _sessions := 0   # Start presses that opened a core session (only on the switch-on path)
+var _sessions := 0   # Start presses that opened a core session
 var _volleys := 0    # volleys resolved in the game
 
 
@@ -48,7 +48,7 @@ func before_test() -> void:
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
 	CoreActivation._env = -1
-	CoreActivation._hotseat_env = -1
+	OS.unset_environment("NML_ONE_CORE_HOTSEAT")
 	SoloController.mission_scoring = "end"
 	SoloController.mission_markers = []
 	SoloController.mission_vp = [0, 0]
@@ -66,12 +66,11 @@ func _clear_units() -> void:
 	_main.opr_army_manager.game_units.clear()
 
 
-## A clean table for `seed` with the switch as asked: fresh units, round 1, the same RNG seeds, no leftover turn,
-## mission or session state. Only the switch and the seed may differ between the two runs of a digest compare.
-func _reset(seed: int, switch_on: bool) -> void:
+## A clean table for `seed`: fresh units, round 1, the same RNG seeds, no leftover turn, mission or session state.
+func _reset(seed: int) -> void:
 	CoreActivation.reset_all(_main)
 	CoreActivation._env = 1
-	CoreActivation._hotseat_env = 1 if switch_on else 0
+	OS.set_environment("NML_ONE_CORE_HOTSEAT", "0")   # the retired switch, set: a hot-seat table must stay the core's
 	_sessions = 0
 	_volleys = 0
 	_clear_units()
@@ -119,15 +118,13 @@ func _drag(u: GameUnit, dx_in: float) -> void:
 	await get_tree().create_timer(0.3).timeout   # a new drop id (a millisecond stamp) for the next drag
 
 
-## One activation as a player drives it on this side of the switch: with the switch on the Start press opens the core
-## session and the walk belongs to it; with it off the walk is free and the press comes after it. Then the volley that
-## ends the activation (or the End press when there is nothing to shoot). Both paths end with the unit moved and spent.
+## One activation as a player drives it: the Start press opens the core session and the walk belongs to it. Then the
+## volley that ends the activation (or the End press when there is nothing to shoot). The unit ends moved and spent.
 func _activate(att: GameUnit, target: GameUnit) -> void:
 	var dx: float = 2.0 if int(att.unit_properties.get("player_id", 1)) == 1 else -2.0
-	if CoreActivation.hotseat_enabled():
-		await _main.radial_menu_controller.card_start_activation(att)
-		await E2EBoot.settle(get_tree())
-		_sessions += 1 if CoreActivation.session_open(att.unit_id) else 0
+	await _main.radial_menu_controller.card_start_activation(att)
+	await E2EBoot.settle(get_tree())
+	_sessions += 1 if CoreActivation.session_open(att.unit_id) else 0
 	await _drag(att, dx)
 	if target != null and target.get_alive_count() > 0 and _main._solo_volley_sighted(att, target) > 0:
 		_volleys += 1
@@ -193,8 +190,8 @@ func _digest() -> String:
 	return _main.solo_controller.state_digest()
 
 
-func _run(seed: int, switch_on: bool, fault := false) -> Dictionary:
-	_reset(seed, switch_on)
+func _run(seed: int, fault := false) -> Dictionary:
+	_reset(seed)
 	var legacy_before := int((CoreActivation.legacy.get("human_shoot", {}) as Dictionary).get("_all", 0))
 	await _play()
 	if fault:
@@ -210,7 +207,7 @@ func test_three_hotseat_rounds_run_on_the_core(timeout := 900000) -> void:
 	var bad: Array = []
 	var volleys: Array = []
 	for seed in SEEDS:
-		var core := await _run(int(seed), true)
+		var core := await _run(int(seed))
 		volleys.append(int(core["volleys"]))
 		if core["round"] != ROUNDS:
 			bad.append("seed %d: rounds %s" % [int(seed), core["round"]])
@@ -226,8 +223,8 @@ func test_three_hotseat_rounds_run_on_the_core(timeout := 900000) -> void:
 
 ## The digest is not blind: a model one inch off after the last activation changes it.
 func test_one_model_moved_after_the_last_activation_changes_the_digest(timeout := 600000) -> void:
-	var clean := await _run(int(SEEDS[0]), true)
-	var faulted := await _run(int(SEEDS[0]), true, true)
+	var clean := await _run(int(SEEDS[0]))
+	var faulted := await _run(int(SEEDS[0]), true)
 	assert_str(str(faulted["digest"])).override_failure_message(
 		"the digest did not see a model moved after the last activation").is_not_equal(str(clean["digest"]))
 

@@ -11,8 +11,7 @@ extends GdUnitTestSuite
 ##    addressed to its peer) and not thrown on the local tray; the End that closes the volley sends the activation fact,
 ##    then one check;
 ##  - a Start off turn: the turn refusal and no frame.
-##  - P4.D-43c: a LOCAL hotseat Automatic table enters the same door once `NML_ONE_CORE_HOTSEAT` is on; with it off (the
-##    default) and in a Manual room nothing changes.
+##  - P4.D-43c: a LOCAL hotseat Automatic table always enters the same door; a Manual room stays on the table.
 ## Real: the main scene, the drag machine, the radial doors, NmlCore. Constructed: plain units (ParityTable).
 
 const INCH := 0.0254
@@ -86,7 +85,6 @@ func before_test() -> void:
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
 	CoreActivation._env = -1
-	CoreActivation._hotseat_env = -1
 	if _main != null:
 		_main.network_manager = _real_net
 		_main.radial_menu_controller.network_manager = _real_net
@@ -254,21 +252,13 @@ func test_a_start_off_turn_is_refused_and_sends_nothing() -> void:
 
 ## P4.D-43c: a LOCAL hotseat Automatic table (two human sides, no AI seat, no peer) is a core room by default: both
 ## sides' plain units are lifecycle units, Start opens the core session, its bands come from the core, and the End that
-## closes it is the core's. `NML_ONE_CORE_HOTSEAT=0` (the way back) and a Manual room stay on the table.
-func test_a_hotseat_automatic_room_with_the_switch_on_goes_through_the_core_door() -> void:
+## closes it is the core's. A Manual room stays on the table. (The NML_ONE_CORE_HOTSEAT switch is retired.)
+func test_a_hotseat_automatic_room_goes_through_the_core_door() -> void:
 	var p1 := _plain(1, "Rifles", 0.0)
 	var p2 := _plain(2, "Guards", 18.0)
 	_net.online = false   # no peer, no client: the table plays itself, both sides human
 	assert_bool(_main._solo_hotseat_automatic()).override_failure_message("fixture: not a hotseat table").is_true()
-	OS.unset_environment("NML_ONE_CORE_HOTSEAT")
-	CoreActivation._hotseat_env = -1   # NML_ONE_CORE_HOTSEAT unset: ON is the default
-	assert_bool(CoreActivation.applies(_main)).override_failure_message("the default did not open the door").is_true()
-	assert_bool(CoreActivation.is_core_unit(_main, p1)).is_true()
-	CoreActivation._hotseat_env = 0   # NML_ONE_CORE_HOTSEAT=0: the way back
-	assert_bool(CoreActivation.applies(_main)).override_failure_message("the way back did not close the door").is_false()
-	assert_bool(CoreActivation.is_core_unit(_main, p1)).is_false()
-	CoreActivation._hotseat_env = 1   # NML_ONE_CORE_HOTSEAT=1
-	assert_bool(CoreActivation.applies(_main)).override_failure_message("the switch did not open the door").is_true()
+	assert_bool(CoreActivation.applies(_main)).override_failure_message("the hotseat table did not open the door").is_true()
 	assert_bool(CoreActivation.is_core_unit(_main, p1)).override_failure_message("P1's unit is no lifecycle unit").is_true()
 	assert_bool(CoreActivation.is_core_unit(_main, p2)).override_failure_message("P2's unit is no lifecycle unit").is_true()
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL

@@ -71,7 +71,6 @@ func before_test() -> void:
 	SoloHarness.instant(_main)
 	SoloHarness.auto_saves(_main)   # a human defender (hotseat) rolls its saves without the card
 	CoreActivation._env = 1
-	CoreActivation._hotseat_env = 1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 
@@ -79,7 +78,6 @@ func before_test() -> void:
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
 	CoreActivation._env = -1
-	CoreActivation._hotseat_env = -1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 	if FileAccess.file_exists(NO_BEAT_GROUP):

@@ -37,7 +37,6 @@ func after_test() -> void:
 	AiActRecorder.rules_epoch = _epoch0
 	CoreActivation.reset_all(_main)
 	CoreActivation._env = -1
-	CoreActivation._hotseat_env = -1
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -100,7 +99,6 @@ func _run_seat(seat: String) -> Dictionary:
 	_main.opr_army_manager.current_round = 1
 	SoloHarness.instant(_main)
 	CoreActivation._env = 1
-	CoreActivation._hotseat_env = 1
 	if seat == "solo":
 		SoloHarness.start(_main, [2], 1)
 	elif seat == "hotseat":

@@ -55,7 +55,6 @@ func after_test() -> void:
 	if _main != null:
 		CoreActivation.reset_all(_main)
 	CoreActivation._env = -1
-	CoreActivation._hotseat_env = -1
 	if _main != null:
 		_main.network_manager = _real_net
 	if _net != null:
@@ -118,7 +117,6 @@ func _log_text() -> String:
 ## door shoots; false from the door would mean the table is left to resolve it.
 func _door_fire(attacker: GameUnit, target: GameUnit) -> bool:
 	CoreActivation._env = 1
-	CoreActivation._hotseat_env = 1   # the hotseat cases: a local table with two human sides is the door's behind its switch
 	assert_bool(CoreActivation.open_session(_main, attacker)).override_failure_message("no activation session for the attacker").is_true()
 	var took: bool = await CoreActivation.human_shoot(_main, attacker, target)
 	assert_bool(took).override_failure_message("the core door did not take the volley (the table would resolve it)").is_true()
