@@ -3,7 +3,7 @@
 //! static stamp, so a moved shrouded target still cut a 24" rifle to 20". RED: `sight_def` returning the static Ctx -> the
 //! moved target at 125 still sights 0 models.
 use super::*;
-use crate::acts::{EPOCH_123_PLACE_NO_STACK, EPOCH_125_SHROUD_SIGHT_LIVE};
+use crate::acts::{EPOCH_124_SHRED_STACKS, EPOCH_125_SHROUD_SIGHT_LIVE};
 
 /// "a" (one model, a 24" rifle) and "b" (one model, Ranged Shrouding -4" min 6", unmoved-gated) 24" apart centre to centre
 /// (22" between the 1"-radius bases); no joined heroes. `moved`: b activated and moved this round.
@@ -42,7 +42,7 @@ fn rifle_attacks(moved: bool, epoch: u32) -> i64 {
 fn a_moved_shrouded_target_no_longer_cuts_the_reach_from_125() {
     assert_eq!(rifle_attacks(true, EPOCH_125_SHROUD_SIGHT_LIVE), 2, "moved: no shrouding, the rifle reaches 22\"");
     assert_eq!(rifle_attacks(false, EPOCH_125_SHROUD_SIGHT_LIVE), 0, "unmoved: shrouded to 20\", out of reach");
-    assert_eq!(rifle_attacks(true, EPOCH_123_PLACE_NO_STACK), 0, "below 125 the static stamp cuts it, byte-exact");
+    assert_eq!(rifle_attacks(true, EPOCH_124_SHRED_STACKS), 0, "at 124 the static stamp cuts it, byte-exact");
 }
 
 /// Row W1.4b, the most-models leg: b's own profile carries Ranged Shrouding and its one model is joined by a living hero
@@ -62,7 +62,7 @@ fn shrouded_with_plain_hero() -> (State, Vec<UnitStatic>) {
 
 #[test]
 fn a_shrouded_host_whose_live_majority_lacks_the_rule_no_longer_cuts_the_reach_from_125() {
-    for (epoch, attacks) in [(EPOCH_125_SHROUD_SIGHT_LIVE, 2), (EPOCH_123_PLACE_NO_STACK, 0)] {
+    for (epoch, attacks) in [(EPOCH_125_SHROUD_SIGHT_LIVE, 2), (EPOCH_124_SHRED_STACKS, 0)] {
         let (st, statics) = shrouded_with_plain_hero();
         let mut sc = Scratch { rules_epoch: epoch, ..Default::default() };
         sighted_profiles_of(&statics[0], &st, &statics, 0, 2, &[], 22.0, true, &mut sc);
@@ -77,7 +77,7 @@ fn a_shrouded_host_whose_live_majority_lacks_the_rule_no_longer_cuts_the_reach_f
 #[test]
 fn the_volley_cut_follows_the_same_gate() {
     for (moved, epoch, cut) in [(true, EPOCH_125_SHROUD_SIGHT_LIVE, false), (false, EPOCH_125_SHROUD_SIGHT_LIVE, true),
-        (true, EPOCH_123_PLACE_NO_STACK, true)] {
+        (true, EPOCH_124_SHRED_STACKS, true)] {
         let (st, statics) = shrouded_line(moved);
         let seams = Seams { rules_epoch: epoch, sighting: true, ..Seams::default() };
         assert_eq!(cut_out_of_reach(&statics, &st, 0, 2, seams, |_| 22.0), cut, "moved {moved} epoch {epoch}");
