@@ -252,7 +252,7 @@ func test_the_ai_body_calls_no_table_beat() -> void:
 
 
 ## one-core-beats DROP: the table's pre-attack beat runners are deleted (the core resolves every beat; an unresolved one is held,
-## OD-B1). Kept on purpose: Surprise Attack (the refused-call / activation-start pay), the player's move-through strike
+## OD-B1). Surprise Attack's table burst went in DROP-1 (`CoreActivation.run_surprise` is its only door). Kept on purpose: the player's move-through strike
 ## (`_solo_human_strafing` and the human arm of `_solo_apply_strafing`, task 7.1) and the radial Spot pair (task 6.2).
 ## RED: any of the deleted runners back in main.gd, or a kept entry gone without its step.
 func test_the_table_beat_runners_are_gone() -> void:
@@ -260,9 +260,9 @@ func test_the_table_beat_runners_are_gone() -> void:
 	for name in ["_solo_apply_breath_attack", "_solo_apply_crossing_attack", "_solo_apply_mend", "_solo_apply_mind_control",
 			"_solo_apply_piercing_tag", "_solo_apply_precision_tag", "_solo_apply_precision_target", "_solo_apply_reckless_piercing",
 			"_solo_apply_storm_attack", "_solo_apply_teleport", "_solo_apply_utility_buffs", "_solo_try_precision_spot",
-			"_solo_mend_pick", "_solo_utility_targets", "_solo_log_ebr_refusals"]:
+			"_solo_mend_pick", "_solo_utility_targets", "_solo_log_ebr_refusals", "_solo_apply_surprise_attack"]:
 		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
-	for name in ["_solo_apply_surprise_attack", "_solo_human_strafing", "_solo_apply_strafing", "_solo_resolve_spot", "solo_begin_spot"]:
+	for name in ["_solo_human_strafing", "_solo_apply_strafing", "_solo_resolve_spot", "solo_begin_spot"]:
 		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("%s went without its step" % name).is_true()
 	assert_bool(_source(CONTROLLER).contains("\nfunc forced_straight_move(")).override_failure_message(
 		"forced_straight_move (Mind Control's table move) is back").is_false()
@@ -296,8 +296,7 @@ func test_the_table_hit_roll_and_mark_seam_are_gone() -> void:
 
 ## Helpers DROP 1 (wound landing): the table's Deadly and Takedown landing and its Hazardous self-wounds are deleted - no
 ## production code called them after the volley and melee DROPs (the core lands Deadly, Takedown and Hazardous of every
-## volley and charge). Kept: `_solo_resolve_saves` / `_solo_land_wounds`, which Surprise Attack, Deathstrike and
-## Self-Destruct still reach.
+## volley and charge). `_solo_resolve_saves` and `_solo_land_wounds` followed in DROP-0b and DROP-1.
 ## RED: any of these functions, or a call to one, back in main.gd.
 const RETIRED_LANDING_HELPERS := [
 	"_solo_land_deadly_wounds", "_solo_takedown_pick", "_solo_log_takedown_context", "_solo_land_takedown_wounds",
@@ -309,14 +308,11 @@ func test_the_table_wound_landing_helpers_are_gone() -> void:
 	for name in RETIRED_LANDING_HELPERS:
 		var hits: Array = code.filter(func(l: String) -> bool: return l.contains("%s(" % name))
 		assert_array(hits).override_failure_message("main.gd still has or calls %s: %s" % [name, hits]).is_empty()
-	for kept in ["_solo_land_wounds"]:
-		assert_bool(_source(MAIN).contains("\nfunc %s(" % kept)).override_failure_message("%s went with the helpers" % kept).is_true()
 
 
 ## DROP-0b: Deathstrike's and Self-Destruct's table hits and the table save step they alone still reached are deleted - the
 ## two had no production caller after the melee DROP (the core resolves both inside the charge), and with them
-## `_solo_resolve_saves` lost its last two. Kept: `_solo_save_batch` and `_solo_land_wounds`, which Surprise Attack still
-## reaches.
+## `_solo_resolve_saves` lost its last two. `_solo_save_batch` and `_solo_land_wounds` followed in DROP-1.
 ## RED: any of the three functions, or a call to one, back in main.gd.
 const RETIRED_SAVE_STEP := ["_solo_deathstrike_hits", "_solo_self_destruct_post_melee", "_solo_resolve_saves"]
 
@@ -326,8 +322,23 @@ func test_the_table_save_step_and_its_two_dead_callers_are_gone() -> void:
 	for name in RETIRED_SAVE_STEP:
 		var hits: Array = code.filter(func(l: String) -> bool: return l.contains("%s(" % name))
 		assert_array(hits).override_failure_message("main.gd still has or calls %s: %s" % [name, hits]).is_empty()
-	for kept in ["_solo_save_batch", "_solo_land_wounds"]:
-		assert_bool(_source(MAIN).contains("\nfunc %s(" % kept)).override_failure_message("%s went with the save step" % kept).is_true()
+
+
+## DROP-1: Surprise Attack's table burst is deleted (`CoreActivation.run_surprise` -> `NmlCore.step_surprise` is its only
+## door), and with it the table save batch, wound landing and shooting-morale trigger it alone still reached, their
+## helpers that lost their last caller, and the dead strike-back gate `_solo_strike_back_block`.
+## RED: any of these functions, or a call to one, back in main.gd.
+const RETIRED_SURPRISE_BURST := [
+	"_solo_apply_surprise_attack", "surprise_attack_pick", "_solo_save_batch", "_solo_land_wounds", "_solo_shooting_morale",
+	"_solo_scourge_decides", "_solo_deadly_wounds", "_solo_growth_incoming_ap", "_solo_shred_closest",
+	"_solo_shred_enhanced_name", "_solo_shred_boost_widens", "_solo_strike_back_block"]
+
+
+func test_the_table_surprise_burst_and_its_save_seams_are_gone() -> void:
+	var code: Array = Array(_source(MAIN).split("\n")).filter(func(l: String) -> bool: return not l.strip_edges().begins_with("#"))
+	for name in RETIRED_SURPRISE_BURST:
+		var hits: Array = code.filter(func(l: String) -> bool: return l.contains("%s(" % name))
+		assert_array(hits).override_failure_message("main.gd still has or calls %s: %s" % [name, hits]).is_empty()
 
 
 ## DROP-0c: the table's own Dangerous terrain roll and its once-per-unit Hero morale question are deleted - every
@@ -847,6 +858,20 @@ func test_the_table_zone_probe_is_gone() -> void:
 	assert_str(_span(cat, "static func zone_test(")).override_failure_message("the table's zone probe is back").is_empty()
 	assert_bool(_source(CONTROLLER).contains("_deploy_zone_test")) \
 		.override_failure_message("the controller keeps a zone probe").is_false()
+
+
+## one-core-deploy 3.2 (D4 door): the Reinforcement round start is the core's (`NmlCore.reinforcement_round_start`, rules
+## epoch 121). Both round starts call the door's beat; neither runs the table's own arrival search or AI offer any more.
+## RED: put `_reinforcement_arrivals(` or `_solo_reinforcement_ai_offers(` back into a round start.
+func test_the_reinforcement_round_start_asks_the_core() -> void:
+	var mn := _source("res://scripts/main.gd")
+	assert_bool(_span(mn, "func _reinforcement_round_start(").contains("\"reinforcement_round_start\"")) \
+		.override_failure_message("the beat does not ask the core").is_true()
+	for fn in ["func _solo_round_start(", "func _solo_both_ai_round_start("]:
+		var body := _span(mn, fn)
+		assert_bool(body.contains("_reinforcement_round_start(")).override_failure_message("%s skips the door" % fn).is_true()
+		assert_bool(body.contains("_reinforcement_arrivals(") or body.contains("_solo_reinforcement_ai_offers(")) \
+			.override_failure_message("%s still runs the table's own Reinforcement beat" % fn).is_false()
 
 
 ## one-core-deploy 2.3: the mission reserve rules are the core's. The arrival die, the reserves a side loses with

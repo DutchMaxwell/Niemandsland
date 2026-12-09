@@ -136,21 +136,3 @@ func test_hit_and_run_control_custodian_brothers() -> void:
 func test_hit_and_run_steps_in_high_elves() -> void:
 	assert_str(_hit_and_run_pick("aof", "high_elves")) \
 		.override_failure_message("aof/high_elves: Hit & Run silently dropped").is_equal("Hit & Run")
-
-
-## Primeborn: the real save batch cuts the incoming AP by one and the log line names the book rule.
-func _primeborn_log(faction: String) -> String:
-	var defender := _unit(1, "Wolf Pack", Vector3.ZERO, "gf", faction, ["Primeborn"])
-	var striker := _unit(2, "Raiders", Vector3(0.5, 0.0, 0.5), "gf", "alien_hives", [])
-	await _main._solo_save_batch(striker, defender, "Rifle", 3, 4, 2, {"name": "Rifle", "ap": 2, "deadly": 0, "rules": []}, false, false)
-	return _log_text()
-
-
-func test_primeborn_control_prime_brothers() -> void:
-	assert_str(await _primeborn_log("prime_brothers")).contains("Primeborn: Wolf Pack takes the hits at AP(1) instead of AP(2)")
-
-
-func test_primeborn_cuts_incoming_ap_in_wolf_prime_brothers() -> void:
-	var text: String = await _primeborn_log("wolf_prime_brothers")
-	assert_str(text).override_failure_message("gf/wolf_prime_brothers: Primeborn silently dropped (log: %s)" % text) \
-		.contains("Primeborn: Wolf Pack takes the hits at AP(1) instead of AP(2)")
