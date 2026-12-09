@@ -9334,6 +9334,11 @@ func deploy_begin(zone: Rect2, objectives: Array, blocked_normal: Callable, bloc
 		if zu != null and int(zu.unit_properties.get("player_id", 0)) != ai_slot:
 			kept_zones[zk] = _deploy_zone_of[zk]
 	_deploy_zone_of = kept_zones   # Bug 8: the overlap cleanup constrains each unit to ITS recorded zone
+	var kept_shapes := {}
+	for zk in kept_zones:
+		if _deploy_zone_shapes_of.has(zk):
+			kept_shapes[zk] = _deploy_zone_shapes_of[zk]
+	_deploy_zone_shapes_of = kept_shapes
 	_redeploy_done = false    # Re-Deployment (wave 7) fires once, at the game-start transition
 	# Forward-edge doctrine: the zone edge toward the table centre — every metre behind it is
 	# first-turn movement given away (the core's forward-edge term).
@@ -9392,6 +9397,7 @@ func drop_ai_queues() -> void:
 	_deploy_alt = {}
 	ambush_reserve.clear()
 	_deploy_zone_of = {}
+	_deploy_zone_shapes_of = {}
 
 
 ## How many AI units still wait in the MAIN deployment queue (scouts have their own phase/queue).
@@ -9498,8 +9504,10 @@ func _deploy_place_id(id: int) -> GameUnit:
 	(_deploy_alt.get_or_add("placed", []) as Array).append(unit)
 	# containment for the cleanup (Bug 8): the side zone, a scout's band; a Vanguard placement may leave it
 	_deploy_zone_of[unit] = scout_extended_zone(zone, forward_y) if is_scout else zone
+	_deploy_zone_shapes_of[unit] = [] if is_scout else _deploy_zone_shapes   # the catalog shape it was placed under
 	if bool(res["pushed"]):
 		_deploy_zone_of.erase(unit)
+		_deploy_zone_shapes_of.erase(unit)
 		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_16_FREE_PLACEMENT:
 			vanguard_notes.append(_vanguard_note(unit))
 	for e in res["events"]:
@@ -9593,7 +9601,7 @@ func _land_core_models(unit: GameUnit, spot: Vector2, models: PackedVector2Array
 	face_nearest_enemy(unit)
 
 
-var deploy_settle_held := 0   # units the finish left to the table this game (regiment / attached hero / skirmish chain)
+var deploy_settle_held := 0   # units the finish left to the table this game (none since the core settles every form)
 
 
 ## The finishing pass after the LAST placement, decided by the rules core (`NmlCore.deploy_settle`): the overlap
@@ -9627,7 +9635,7 @@ func deploy_finish() -> void:
 			zone.size.x, zone.size.y], "side": pid, "fixed": not ai_slots.has(pid), "regiment": _is_regiment(unit),
 			"flying": unit.has_special_rule("Strider") or unit.has_special_rule("Flying"),
 			"skirmish": CoherencyChecker.book_chain_in(unit) <= 6.0, "facing_rad": (ms[0] as ModelInstance).node.rotation.y,
-			"shaped": _deploy_zone_of.has(unit) and not _deploy_zone_shapes.is_empty()})
+			"zones": _deploy_zone_shapes_of.get(unit, []) if _deploy_zone_of.has(unit) else []})
 		units.append(unit)
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var q := {"units": rows, "tray": tray, "table_ft": [half.x * 2.0 / 0.3048, half.y * 2.0 / 0.3048]}
@@ -10014,6 +10022,7 @@ func _deploy_spot_free(cand: Vector3, r: float, moving: ModelInstance) -> bool:
 ## a model the shift lands in forbidden terrain is nudged out individually (rare — deployment already avoids
 ## terrain). Regiments keep their rigid tray. Uses the REAL base shapes the audit measures.
 var _deploy_zone_of := {}   # unit -> Rect2 (world XZ): the zone this unit MUST stay inside through cleanup
+var _deploy_zone_shapes_of := {}   # unit -> its catalog zone shape (DeploymentCatalog.zone_shapes), [] = the rect alone
 ## Re-Deployment executed for this game (once per game). NML-949: today only accidentally safe
 ## because a foreign game_phase gate hides it; loosen that gate and it becomes exploitable — so
 ## it persists like the rest. Kept in the match rule state, not on this node, since the
