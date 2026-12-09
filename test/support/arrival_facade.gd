@@ -42,3 +42,13 @@ static func spot_in_edge_strip(p: Vector3, r: float, table: Rect2, margin_m: flo
 		or table.end.x - (p.x - r) <= margin_m \
 		or (p.z + r) - table.position.y <= margin_m \
 		or table.end.y - (p.z - r) <= margin_m
+
+
+## The solo round start (Ambush arrivals, then the Reinforcement beat through the rules core).
+static func round_start(main: Node, round_number: int) -> void:
+	await main._solo_round_start(round_number)
+
+
+## The lost-return landing of the Reinforcement door (its battle-log line travels like every rule line).
+static func reinforcement_lost(main: Node, unit: GameUnit, round_number: int) -> void:
+	main._reinforcement_lost(unit, round_number)
