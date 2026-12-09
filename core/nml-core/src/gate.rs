@@ -67,20 +67,52 @@ pub fn charge_illegal_tuned(
     if gap_in > charge_band_in(state, statics, attacker, victim) {
         return true;
     }
-    // `_charge_capped_by_difficult` (solo_controller.gd:2746-2757)
+    let a = from.unwrap_or_else(|| geom::centre(&state.positions[attacker]));
+    let b = to.unwrap_or_else(|| geom::centre(&state.positions[victim]));
+    let epoch = statics.get(state.roster.profile[attacker]).map_or(0, |s| s.rules_epoch);
+    difficult_capped(state, terrain, attacker, gap_in, a, b, epoch, honour_no_difficult)
+}
+
+/// The p.11 difficult cap on a charge (GF / AoF 3.6 Difficult Terrain: a unit whose model moves in or through difficult
+/// terrain may not move more than 6"): a gap over the 6" cap whose straight corridor AND both 4" doglegs cross difficult
+/// ground cannot reach. Strider / Flying ignore difficult terrain (`charge_no_difficult`, the `honour` arm). The probe
+/// radius is the mover's base (`charge_probe_r`); from `EPOCH_73_V36` the corridor ends at the contact point.
+#[allow(clippy::too_many_arguments)]
+pub fn difficult_capped(state: &State, terrain: &Terrain, attacker: usize, gap_in: f64, from: V3, to: V3,
+    rules_epoch: u32, honour_no_difficult: bool) -> bool {
     if gap_in <= DIFFICULT_MOVE_CAP_IN || gap_in.is_infinite() {
         return false;
     }
     if honour_no_difficult && state.charge_no_difficult[attacker] {
         return false;
     }
-    let probe_r = state.charge_probe_r[attacker];
-    let a = from.unwrap_or_else(|| geom::centre(&state.positions[attacker]));
-    let b = to.unwrap_or_else(|| geom::centre(&state.positions[victim]));
     // G4-T8: from `EPOCH_73_V36` the corridor ends at the CONTACT point, not the target's centre.
-    let epoch = statics.get(state.roster.profile[attacker]).map_or(0, |s| s.rules_epoch);
-    let b = if rule_on(epoch, EPOCH_73_V36) { charge_probe_end(a, b, gap_in) } else { b };
-    corridor_forced_through(a, b, probe_r, terrain)
+    let to = if rule_on(rules_epoch, EPOCH_73_V36) { charge_probe_end(from, to, gap_in) } else { to };
+    corridor_forced_through(from, to, state.charge_probe_r[attacker], terrain)
+}
+
+/// The charge declaration gate's rule clauses for one attacker/victim pair, each judged on its own (the table's
+/// `charge_illegal_why` words the first that fails; the AI's activation reads the cap alone). `band_in` is the caller's
+/// charge reach with Melee Shrouding and the attackers-side Rapid Charge Mark already folded; `gap_in` the nearest
+/// base-to-base gap; `from` / `to` the two unit centres (world metres).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChargeClauses {
+    /// The victim is an Aircraft: it cannot be charged.
+    pub aircraft: bool,
+    /// The gap exceeds the band.
+    pub out_of_band: bool,
+    /// [`difficult_capped`].
+    pub difficult: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn charge_clauses(state: &State, terrain: &Terrain, attacker: usize, victim: usize, band_in: f64, gap_in: f64,
+    from: V3, to: V3, rules_epoch: u32) -> ChargeClauses {
+    ChargeClauses {
+        aircraft: state.aircraft[victim],
+        out_of_band: gap_in > band_in,
+        difficult: difficult_capped(state, terrain, attacker, gap_in, from, to, rules_epoch, true),
+    }
 }
 
 /// G4-T8 (`EPOCH_73_V36`; table twin `SoloController.charge_probe_end`): the far end of the cap gate corridor,
