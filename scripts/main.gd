@@ -19419,18 +19419,20 @@ func _units_still_on_tray(slot: int = -1) -> Array:
 		pool = opr_army_manager.get_game_units_for_player(slot)
 	else:
 		pool = opr_army_manager.get_all_game_units()
+	var units: Array = []
+	var rows: Array = []
 	for u in pool:
 		var gu := u as GameUnit
-		if gu == null or gu.is_destroyed() or gu.get_alive_count() <= 0:
+		if gu == null:
 			continue
-		if gu.has_method("is_attached") and gu.is_attached():
-			continue
-		if SoloController.unit_in_reserve(gu) or SoloController.unit_has_ambush(gu):
-			continue
-		if opr_army_manager.transport_of(gu) != null:
-			continue
-		if _unit_is_off_table(gu, trect):
-			out.append(gu)
+		units.append(gu)
+		rows.append([not gu.is_destroyed() and gu.get_alive_count() > 0, gu.has_method("is_attached") and gu.is_attached(),
+			SoloController.unit_in_reserve(gu), SoloController.unit_has_ambush(gu), opr_army_manager.transport_of(gu) != null,
+			_unit_is_off_table(gu, trect)])
+	# The rules core decides which of them hold the start (`NmlCore.deploy_start_refusal`, p.6 "Once all units have been
+	# deployed, the game begins"); this packs each unit's facts and maps the answer back.
+	for i in (ClassDB.instantiate("NmlCore") as Object).call("deploy_start_refusal", JSON.stringify(rows)):
+		out.append(units[int(i)])
 	return out
 
 

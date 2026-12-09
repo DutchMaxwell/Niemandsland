@@ -1404,6 +1404,19 @@ impl NmlCore {
         d
     }
 
+    /// The start gate (`deployment::deploy_start_refusal`): which units still have to be placed before play may start.
+    /// `rows_json`: `[[alive, attached, reserve, ambush, embarked, off_table], ...]` (bools, one row per unit). Returns
+    /// the row indices that hold the start; empty = play may start.
+    #[func]
+    fn deploy_start_refusal(&self, rows_json: GString) -> PackedInt64Array {
+        let q: serde_json::Value = serde_json::from_str(&rows_json.to_string()).unwrap_or_default();
+        let units: Vec<nml_core::deployment::GateUnit> = q.as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter().map(|r| {
+            let b = |i: usize| r.get(i).and_then(|v| v.as_bool()).unwrap_or(false);
+            nml_core::deployment::GateUnit { alive: b(0), attached: b(1), reserve: b(2), ambush: b(3), embarked: b(4), off_table: b(5) }
+        }).collect();
+        nml_core::deployment::deploy_start_refusal(&units).iter().map(|&i| i as i64).collect()
+    }
+
     /// The roll-off (`deployment::roll_off_traced`: one die each, tied dice roll again) on the caller's own
     /// RandomNumberGenerator stream: `state` is its `rng.state`. Returns `{"attempts": [d1, d2, d1, d2, ...],
     /// "winner": 1 or 2, "state": the stream after the last die}`; the caller writes `state` back, so every later draw

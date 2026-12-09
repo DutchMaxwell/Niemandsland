@@ -902,3 +902,11 @@ func test_no_table_code_judges_a_hand_placed_pick() -> void:
 	var phase := _span(_source("res://scripts/main.gd"), "func _solo_phase_zone_violation(")
 	assert_bool(phase.contains("point_in_deploy_zone(")).override_failure_message("the phase zone check does not ask the core").is_true()
 	assert_bool(phase.contains("DeploymentCatalog.in_zone(")).override_failure_message("the phase zone check judges itself").is_false()
+
+
+## one-core-deploy 6.2: the start gate is the core's. main._units_still_on_tray packs each unit's facts and asks
+## NmlCore.deploy_start_refusal which of them hold the start. RED: put the exemption filter back into the table.
+func test_no_table_code_decides_which_units_hold_the_start() -> void:
+	var tray := _span(_source("res://scripts/main.gd"), "func _units_still_on_tray(")
+	assert_bool(tray.contains("\"deploy_start_refusal\"")).override_failure_message("the start gate does not ask the core").is_true()
+	assert_bool(tray.contains("continue\n\t\tif ")).override_failure_message("the start gate filters the units itself").is_false()
