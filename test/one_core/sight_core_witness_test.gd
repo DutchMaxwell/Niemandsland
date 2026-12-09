@@ -113,3 +113,36 @@ func test_the_core_answers_every_sight_question_the_table_module_did() -> void:
 	assert_int(blocked).override_failure_message("corpus too open: %d of %d pairs blocked" % [blocked, 3 * PAIRS]) \
 		.is_greater(3 * PAIRS / 10)
 	assert_array(Array(misses)).override_failure_message("core vs table:\n%s" % "\n".join(misses)).is_empty()
+
+
+## O1 before/after on a GENERATED board (seed 7, deepworks): the core's sight, which the dice read, blocks lines with the
+## board's tier blocks; the table module, fed the overlay's volumes (which never carried tiers), saw straight through
+## them. The door points the gate, ruler, fan and AI at the core, so they now refuse what the dice refuse. Counted over
+## 300 seeded table-level pairs; at least one tier-blocked line must exist (the fixture really has ledges).
+func test_on_a_generated_board_the_gate_now_reads_the_tiers_the_dice_read() -> void:
+	var o := _overlay(0.0)
+	var line: Dictionary = AiActRecorder.terrain_line_of(o)
+	var tiers: Dictionary = AiActRecorder.tiers_of_board({"seed": 7, "theme": "deepworks"})
+	assert_bool(tiers.has("tiers")).override_failure_message("fixture: no tiers for seed 7").is_true()
+	line.merge(tiers)
+	var sight: Object = ClassDB.instantiate("NmlSight")
+	sight.load_terrain(line, AiActRecorder.rules_epoch)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var h := _h(32.0)
+	var flipped := 0
+	var example := ""
+	for n in range(300):
+		var a := Vector2(rng.randf_range(-0.8, 0.8), rng.randf_range(-0.55, 0.55))
+		var b := Vector2(rng.randf_range(-0.8, 0.8), rng.randf_range(-0.55, 0.55))
+		var ya := float(sight.surface_y(a))
+		var yb := float(sight.surface_y(b))
+		var table := VolumetricLos.has_los({"c": a, "r": 0.016, "y0": 0.0, "y1": h}, {"c": b, "r": 0.016, "y0": 0.0, "y1": h},
+			o.los_volumes())
+		var core := bool(sight.terrain_los(PackedFloat64Array([a.x, ya, a.y, 0.016, h]), PackedFloat64Array([b.x, yb, b.y, 0.016, h]), false))
+		if table and not core:
+			flipped += 1
+			if example.is_empty():
+				example = "pair %d: %s (stands %.3f m) -> %s (stands %.3f m): table clear, core blocked by a tier" % [n, a, ya, b, yb]
+	print("[SIGHT-WITNESS] generated board seed 7: %d of 300 table-clear lines are tier-blocked in the core; e.g. %s" % [flipped, example])
+	assert_int(flipped).override_failure_message("no tier-blocked line: the fixture board has no ledges in reach").is_greater(0)
