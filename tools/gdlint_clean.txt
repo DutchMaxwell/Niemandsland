@@ -223,7 +223,6 @@ tools/core_dormant_check.gd
 tools/export_model_kits.gd
 tools/idle_autoload_probe.gd
 tools/move_seam_roundtrip.gd
-tools/objective_fixture.gd
 tools/rng_fixture.gd
 tools/rng_range_fixture.gd
 tools/shipped_base_dump.gd

@@ -20,7 +20,7 @@ static var _checked := false
 static var _header_written := false
 ## D8a (NML-1073 M5): the objective LAYOUT INPUTS for this game — {mode, count_roll,
 ## first_placer, layout_seed, edge_margin_in, positions, placed_by, swept}, as
-## ObjectiveLayout.generate returned them. The harness sets it before the first act;
+## the core door objectives_generate returned them (tools/objective_doctrine.gd). The harness sets it before the first act;
 ## the header carries it so a reader can RE-DERIVE the layout instead of trusting the
 ## positions. Left empty the key is omitted entirely, so an unset run's header is
 ## byte-identical to before. NML-1140 step 6: a doctrine game's stamp gains the

@@ -55,6 +55,7 @@ const RESULT_SCHEMA := 1
 const OffboardAudit := preload("res://tools/offboard_audit.gd")
 # NML-1152 dump=pregame: the pregame fixture builder (design §4.1) — new file, the arena diff stays thin.
 const PregameDump := preload("res://tools/pregame_dump.gd")
+const ObjectiveDoctrine := preload("res://tools/objective_doctrine.gd")
 
 var _p1_grade := "kriegsherr"
 var _p2_grade := "kriegsherr"
@@ -335,10 +336,10 @@ func _run() -> void:
 		var gn: int = layout_editor._calculate_grid_dimensions().x
 		# NML-1140 step 7: the rung ("" = today's rulebook draw) + the armies'
 		# profiles in seat order 1/2 — the doctrine is army-order-symmetric.
-		var stamp := ObjectiveLayout.generate(_layout_seed, mission2, style2,
+		var stamp := ObjectiveDoctrine.layout(main, _layout_seed, mission2, style2,
 			terrain_overlay.grid_cells, gn, table.table_size.x * 12.0, table.table_size.y * 12.0,
-			_doctrine_mode, [ObjectiveLayout.army_profiles(army_manager.get_game_units_for_player(1)),
-				ObjectiveLayout.army_profiles(army_manager.get_game_units_for_player(2))])
+			_doctrine_mode, [ObjectiveDoctrine.army_profiles(army_manager.get_game_units_for_player(1)),
+				ObjectiveDoctrine.army_profiles(army_manager.get_game_units_for_player(2))])
 		objectives_in = []
 		for rp in (stamp["positions"] as Array):
 			objectives_in.append(Vector2(float(rp[0]), float(rp[1])))
