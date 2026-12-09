@@ -28,10 +28,6 @@ const DEFAULT_TABLE_SIZE_FEET := Vector2(6, 4)  # 72x48 inches (landscape)
 ## Group rotation
 const GROUP_ROTATION_SPEED: float = 90.0  # degrees per second
 
-## MOR-09b: a melee the unit itself charged and lost — Banner still helps it,
-## the Valiant family does not (the unit was neither shot at nor charged).
-const OWN_CHARGE_CAUSE := "its own charge"
-
 ## Keycodes handled in _unhandled_key_input that MOVE/EDIT objects (arrange, copy/paste,
 ## duplicate, lock, regiment frontage, regiment-arc toggle, group-rotate, undo/redo, delete). These are swallowed
 ## while a remote peer is loading (the non-loading player is held back). The non-edit panels
@@ -1519,7 +1515,7 @@ func _solo_rapid_ambush_round_one() -> void:
 ## heuristic (SoloController.ambush_redeploy_ai_wants: leave when under pressure and not sitting on a
 ## marker); the human is ASKED, because the rule is a "may". Returns true when the unit left the table.
 func _solo_try_ambush_redeploy(gu: GameUnit) -> bool:
-	if solo_controller == null or opr_army_manager == null or not SoloController.can_ambush_redeploy(gu):
+	if solo_controller == null or opr_army_manager == null or not SoloController.ambush_redeploy_allowed(gu):
 		return false
 	var is_ai: bool = _solo_is_ai_unit(gu)
 	if is_ai:
@@ -3687,16 +3683,16 @@ func _ensure_solo_controller(geometry := false) -> void:
 		# floor), and the eye sits an infantry model's height above it. So the AI can finally judge a
 		# firing position ON a piece as one. G3: this answers "can it see", never "how far".
 		solo_controller.los_checker = func(from_pos: Vector3, to_pos: Vector3) -> bool:
-			if terrain_overlay == null or not terrain_overlay.has_method("los_volumes"):
+			if terrain_overlay == null or not terrain_overlay.has_method("sight"):
 				return true
-			var volumes: Array = terrain_overlay.los_volumes()
+			var sv: Object = terrain_overlay.sight()
 			var a := Vector2(from_pos.x, from_pos.z)
 			var b := Vector2(to_pos.x, to_pos.z)
-			var ay: float = VolumetricLos.surface_y_at(a, volumes)
-			var by: float = VolumetricLos.surface_y_at(b, volumes)
-			var h: float = VolumetricLos.height_in_for_base_mm(SOLO_LOS_DEFAULT_BASE_MM) * VolumetricLos.INCHES_TO_METERS
-			return VolumetricLos.has_los({"c": a, "r": 0.0, "y0": ay, "y1": ay + h},
-				{"c": b, "r": 0.0, "y0": by, "y1": by + h}, volumes)
+			var ay := float(sv.surface_y(a))
+			var by := float(sv.surface_y(b))
+			var h: float = SoloController.sight_height_m(null)
+			return bool(sv.terrain_los(PackedFloat64Array([a.x, ay, a.y, 0.0, h]),
+				PackedFloat64Array([b.x, by, b.y, 0.0, h]), false))
 		# GEOMETRIC PER-MODEL line of sight for the AI's shoot decision — terrain + walls + other units'
 		# bases (GF/AoF v3.5.1 p.5/p.8), the SAME truth the shooting resolution uses (findings 2/6/11). An
 		# unbounded range makes this a pure LOS test; the decision gates range separately. It rides the
@@ -3836,12 +3832,6 @@ func _on_solo_deploy_pressed() -> void:
 	if terrain_overlay != null:
 		for o in terrain_overlay.get_objectives():
 			objectives.append(Vector2(o.x, o.z))
-	# The ONE deploy terrain rule (NML-1088b): the physics probe against solid props, the container/ruin
-	# wall test on the overlay DATA, and the terrain class. It lives in AiDeployment so the arena harness
-	# deploys by exactly this rule — same seed, same placement, arena game or interactive game.
-	var blocked_tests: Dictionary = AiDeployment.make_blocked_tests(terrain_overlay)
-	var blocked_normal: Callable = blocked_tests["normal"]
-	var blocked_flying: Callable = blocked_tests["flying"]
 	# Seeded for reproducibility (solo convention); the seed lands in the console + battle log.
 	var seed_value: int = int(Time.get_unix_time_from_system()) % 100000
 	# "Start Deployment" (maintainer flow 2026-07-23, GF v3.5.1 p.6 verbatim): roll-off → the WINNER
@@ -3851,8 +3841,7 @@ func _on_solo_deploy_pressed() -> void:
 	# then the game starts with the roll-off winner taking round 1's first turn (p.7).
 	# The roll-off is the player's own step (maintainer 03.12.): nothing is rolled until "Roll off" is pressed.
 	_solo_deploy_fsm = {"phase": "rolloff", "human_turn": false,
-		"human_out": false, "objectives": objectives, "blocked_normal": blocked_normal,
-		"blocked_flying": blocked_flying, "seed": seed_value, "w": w, "d": d, "depth": depth,
+		"human_out": false, "objectives": objectives, "seed": seed_value, "w": w, "d": d, "depth": depth,
 		"human_placed": {}, "outcome": []}
 	_solo_deploy_ui_show("Deployment roll-off: you and NACHTMAHR each roll one die. The higher die picks a table edge and deploys first.",
 		"Roll off", _solo_deploy_roll_off)
@@ -4225,8 +4214,7 @@ func _solo_deploy_begin_side(ai_neg_z: bool) -> void:
 	var zmin: float = (-d / 2.0) if ai_neg_z else (d / 2.0 - depth)
 	var zone := Rect2(Vector2(-w / 2.0, zmin), Vector2(w, depth))
 	var queued: int = solo_controller.deploy_begin(zone, _solo_deploy_fsm.get("objectives", []),
-		_solo_deploy_fsm.get("blocked_normal", Callable()), _solo_deploy_fsm.get("blocked_flying", Callable()),
-		int(_solo_deploy_fsm.get("seed", 0)), _solo_deploy_gates_for(solo_controller.ai_slot))
+		Callable(), Callable(), int(_solo_deploy_fsm.get("seed", 0)), _solo_deploy_gates_for(solo_controller.ai_slot))
 	print("[Solo/AI] deployment queued: %d AI unit(s) (%d scouts held for the scout phase)" % [
 		queued, solo_controller.deploy_scouts_pending()])
 	# Ambush reserves on BOTH sides (GF/AoF v3.5.1 p.13 "May be set aside before deployment") —
@@ -6230,14 +6218,15 @@ func _solo_log_own_gap_refusal(member: GameUnit, target: GameUnit, weapon: Strin
 ## Callable only answers "can it see", never "how far".
 ## Step 2.3a: `shared_blockers` (_solo_los_blockers(shooter, null), built once for many targets) skips the
 ## per-target rebuild; the target's own unit is then left out per query by its keys (the same set).
-## Cover from sight blockers: `foot` aims at the target model's FOOT (base centre + VolumetricLos.FOOT_LIFT_M) instead of its eye.
+## Cover from sight blockers: `foot` aims at the target model's FOOT (base centre + SOLO_SIGHT_FOOT_LIFT_M) instead of its eye.
+## The query is the core's (`NmlSight.has_los` over `_solo_los_blockers`' view of the board).
 func _solo_true_los_callable(shooter: GameUnit, target: GameUnit, shared_blockers = null, foot := false) -> Callable:
-	var overlay := terrain_overlay
-	var volumes: Array = overlay.los_volumes() if overlay != null and overlay.has_method("los_volumes") else []
-	var blockers: Array = _solo_los_blockers(shooter, target) if shared_blockers == null else shared_blockers
-	var exclude: Array = [] if shared_blockers == null else _solo_los_chain_ids(target)
+	var blockers: Object = _solo_los_blockers(shooter, target) if shared_blockers == null else shared_blockers
+	if blockers == null:
+		return func(_sp: Vector3, _tp: Vector3) -> bool: return true   # no board on this table: nothing hides anything
+	var exclude := PackedInt64Array([] if shared_blockers == null else _solo_los_chain_ids(target))
 	var from_h: float = _solo_unit_los_height_m(shooter)   # tallest alive model's volumetric height (P1)
-	var to_h: float = VolumetricLos.FOOT_LIFT_M if foot else _solo_unit_los_height_m(target)
+	var to_h: float = SOLO_SIGHT_FOOT_LIFT_M if foot else _solo_unit_los_height_m(target)
 	var from_r: float = _solo_unit_base_radius_m(shooter)
 	var to_r: float = _solo_unit_base_radius_m(target)
 	# P6: an Aircraft is abstract (GF v3.5.1 p.13) — no altitude coordinate, base transparent to sight,
@@ -6246,39 +6235,41 @@ func _solo_true_los_callable(shooter: GameUnit, target: GameUnit, shared_blocker
 	var to_air: bool = SoloController.is_aircraft(target)
 	return func(sp: Vector3, tp: Vector3) -> bool:
 		# Own blockers exclude the shooter's and target's units; shared ones leave the target out by `exclude`.
-		return VolumetricLos.has_los(
-			{"c": Vector2(sp.x, sp.z), "r": from_r, "y0": sp.y, "y1": sp.y + from_h},
-			{"c": Vector2(tp.x, tp.z), "r": to_r, "y0": tp.y, "y1": tp.y + to_h, "is_aircraft": to_air},
-			volumes, blockers, exclude)
+		return bool(blockers.has_los(PackedFloat64Array([sp.x, sp.y, sp.z, from_r, from_h]),
+			PackedFloat64Array([tp.x, tp.y, tp.z, to_r, to_h]), to_air, exclude))
 
 
-## Every OTHER unit's alive models as VolumetricLos blocker cylinders: the base circle where the model
-## really stands, its own height off the base table, a per-unit key for the <1" gap-closure and the
-## Aircraft flag (an Aircraft flies high — its base blocks no line of sight, GF v3.5.1 p.13). The shooter's
+## The far end of the FOOT line sits this high above where a target model stands (core `sight::FOOT_LIFT_M`).
+const SOLO_SIGHT_FOOT_LIFT_M := 0.001
+
+
+## The board's sight (`TerrainOverlay.sight`) with every OTHER unit's alive models as blockers: the base circle
+## where the model really stands, its height off the core's base table, a per-unit key for the <1" gap-closure and
+## the Aircraft flag (an Aircraft flies high — its base blocks no line of sight, GF v3.5.1 p.13). The shooter's
 ## and the target's own units — and their attached heroes — are excluded (p.5: you always see through your
-## own unit and can always see the target).
-func _solo_los_blockers(exclude_a: GameUnit, exclude_b: GameUnit) -> Array:
-	var out: Array = []
-	if opr_army_manager == null:
-		return out
+## own unit and can always see the target). null without a board.
+func _solo_los_blockers(exclude_a: GameUnit, exclude_b: GameUnit) -> Object:
+	if terrain_overlay == null or not terrain_overlay.has_method("sight"):
+		return null
+	var rows := PackedFloat64Array()
+	var keys := PackedInt64Array()
+	var air := PackedByteArray()
 	var excluded := {}
 	for id in _solo_los_chain_ids(exclude_a) + _solo_los_chain_ids(exclude_b):
 		excluded[id] = true
-	for g in opr_army_manager.get_all_game_units():
+	for g in (opr_army_manager.get_all_game_units() if opr_army_manager != null else []):
 		var gu := g as GameUnit
 		if gu == null or excluded.has(gu.get_instance_id()) or SoloController.unit_in_reserve(gu):
 			continue   # a reserve unit is off-table — it blocks no sight lines (findings 3/4)
-		var key: int = gu.get_instance_id()
-		var air: bool = SoloController.is_aircraft(gu)
+		var flies: bool = SoloController.is_aircraft(gu)
 		for m in gu.get_alive_models():
 			var node: Node3D = (m as ModelInstance).node
 			if node == null or not is_instance_valid(node):
 				continue
-			var pos: Vector3 = node.global_position
-			out.append({"c": Vector2(pos.x, pos.z), "r": SoloController.model_base_radius_m(m),
-				"y0": pos.y, "y1": pos.y + _solo_model_los_height_m(m),
-				"unit_key": key, "is_aircraft": air})
-	return out
+			rows.append_array(SoloController.sight_row(m))
+			keys.append(gu.get_instance_id())
+			air.append(1 if flies else 0)
+	return terrain_overlay.sight().with_blockers(rows, keys, air)
 
 
 ## The unit keys (instance ids) of `u`'s own unit for the p.5 see-through carve-out. D10 (Q1): a joined hero
@@ -6318,45 +6309,10 @@ func _solo_unit_base_radius_m(unit: GameUnit) -> float:
 	return r
 
 
-## Fallback base (32 mm, the infantry standard) for models the army data has no base for.
-const SOLO_LOS_DEFAULT_BASE_MM := 32.0
-
-
-## Round-equivalent base size (mm) of a model — ovals feed in the mean of their two axes. Same source as
-## the base radius (a per-model Tough upgrade enlarges the REAL base, the mesh stays natural).
-static func _solo_model_base_mm(model: ModelInstance) -> float:
-	if model == null or model.unit == null or model.unit.unit_properties == null:
-		return SOLO_LOS_DEFAULT_BASE_MM
-	var model_tough: int = int(model.properties.get("tough", 0)) if model.properties else 0
-	var props: Dictionary = OPRArmyManager.effective_base_props(model.unit.unit_properties, model_tough)
-	if props.get("base_is_oval", false):
-		return VolumetricLos.oval_effective_mm(float(props.get("base_width_mm", SOLO_LOS_DEFAULT_BASE_MM)),
-			float(props.get("base_depth_mm", SOLO_LOS_DEFAULT_BASE_MM)))
-	return float(props.get("base_size_round", SOLO_LOS_DEFAULT_BASE_MM))
-
-
-## Volumetric height (METRES) of one model, off the official base-size table (P1) — never from mesh
-## bounds: meshes are optional per-client CDN content, so a mesh-derived height would desync multiplayer.
-static func _solo_model_los_height_m(model: ModelInstance) -> float:
-	return VolumetricLos.height_in_for_base_mm(_solo_model_base_mm(model)) * VolumetricLos.INCHES_TO_METERS
-
-
-## Representative volumetric height (METRES) of a unit: its TALLEST alive model incl. attached heroes —
-## the same "the biggest model speaks for the unit" reading the height categories used, in real inches.
+## Representative volumetric height (METRES) of a unit: its TALLEST alive model incl. attached heroes, off the core's
+## table (`SoloController.unit_sight_height_m`, the one the sight fan reads too).
 func _solo_unit_los_height_m(unit: GameUnit) -> float:
-	var h: float = VolumetricLos.height_in_for_base_mm(SOLO_LOS_DEFAULT_BASE_MM) * VolumetricLos.INCHES_TO_METERS
-	if unit == null:
-		return h
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	for mm in members:
-		var member := mm as GameUnit
-		if member == null:
-			continue
-		for m in member.get_alive_models():
-			h = maxf(h, _solo_model_los_height_m(m))
-	return h
+	return SoloController.unit_sight_height_m(unit)
 
 
 ## AIG-G2 R3 (rules-must-log, EPOCH_73_V36): a Crossing Strike weapon never strikes in melee, so the strike
@@ -8781,67 +8737,6 @@ func _solo_unit_wounds_now(unit: GameUnit) -> int:
 	return total
 
 
-## The unit's STARTING wounds pool (sum of wounds_max over all models incl. joined heroes) — p.10
-## "starting size is counted at the beginning of the game".
-func _solo_unit_wounds_start(unit: GameUnit) -> int:
-	var total := 0
-	for m in unit.models:
-		var mi := m as ModelInstance
-		if mi != null:
-			total += mi.wounds_max
-	if unit.has_method("get_attached_heroes"):
-		for h in unit.get_attached_heroes():
-			var hu := h as GameUnit
-			if hu != null:
-				for m in hu.models:
-					var mi := m as ModelInstance
-					if mi != null:
-						total += mi.wounds_max
-	return total
-
-
-## Half-strength predicate for morale outcomes: single-model units measure in tough WOUNDS (p.10);
-## multi-model units count MODELS — the COMBINED size of the joined unit (GF/AoF v3.5.1 p.14: a unit
-## with an attached hero measures half strength over unit + hero together, not its own models —
-## NML-008: the own-models count wrongly Routed a unit whose hero still stood, and vice versa).
-func _solo_below_half_strength(unit: GameUnit) -> bool:
-	if SoloController.combined_total(unit) == 1:
-		return AiCombatMath.at_or_below_half(_solo_unit_wounds_now(unit), _solo_unit_wounds_start(unit))
-	return AiCombatMath.at_or_below_half(SoloController.combined_alive(unit), SoloController.combined_total(unit))
-
-
-const HERO_AURA_TOUGH := 9
-const HERO_AURA_REACH_IN := 6.0
-
-## Rules 3.6 hero aura (epoch 73): the friendly Hero with the best Quality, if it beats `own_quality`, that
-## lends `unit` its morale test: alive, not Shaken, in play, Tough(9)+, within 6" base edge to base edge
-## (`nearest_melee_gap_in`, the Spell Conduit measure). Such a Hero cannot be joined, so it is its own unit.
-## {} when no Hero helps, else {"hero": GameUnit, "quality": int}.
-func _solo_aura_hero_for_morale(unit: GameUnit, own_quality: int) -> Dictionary:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 or opr_army_manager == null or solo_controller == null:
-		return {}
-	var best: Dictionary = {}
-	for u in opr_army_manager.get_game_units_for_player(int(unit.unit_properties.get("player_id", 0))):
-		var hero := u as GameUnit
-		if hero == null or hero == unit or hero.get_alive_count() <= 0 or hero.is_shaken \
-				or SoloController.unit_in_reserve(hero) or unit.get_attached_heroes().has(hero):
-			continue
-		if not hero.is_hero() or AiEv.unit_rating(hero, "Tough") < HERO_AURA_TOUGH:
-			continue
-		var quality: int = hero.get_quality()
-		if quality >= int(best.get("quality", own_quality)):
-			continue
-		if solo_controller.nearest_melee_gap_in(unit, hero) <= HERO_AURA_REACH_IN:
-			best = {"hero": hero, "quality": quality}
-	return best
-
-
-## `cause` names the rule that forced the test; "" = shooting or melee (Rules 3.6 Banner, MOR-08).
-func _solo_morale_test(unit: GameUnit, owner: String, melee: bool = false, cause: String = "",
-		over_in: float = -1.0, charge_from_in: float = -1.0) -> bool:
-	return bool((await _solo_core_morale_test(unit, owner, melee, cause, over_in, charge_from_in)).get("passed", false))
-
-
 func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken: bool) -> bool:
 	match outcome:
 		"passed":
@@ -8860,76 +8755,6 @@ func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken:
 				battle_log.log_event(BattleLog.Category.COMBAT, "%s fails morale at half strength — ROUTS" % unit.get_name())
 			await _solo_apply_wounds(unit, unit.models.size() * 12, false)   # overkill wipes the unit via the normal flows
 	return outcome == "passed"
-
-
-## Resolve a standalone morale test through `NmlCore.step_morale`.
-func _solo_core_morale_test(unit: GameUnit, owner: String, melee: bool, cause: String,
-		over_in: float, charge_from_in: float) -> Dictionary:
-	if not ClassDB.class_exists("NmlCore") or opr_army_manager == null or unit == null:
-		return {}
-	if solo_controller == null:
-		var was_finished := _solo_game_finished
-		_ensure_solo_controller()
-		_solo_game_finished = was_finished
-	var cap := _solo_capture_for_morale(unit)
-	var core: Object = cap["core"]
-	var h := int(cap["h"])
-	if core == null or h == 0:
-		return {}
-	var own_charge: bool = cause == OWN_CHARGE_CAUSE
-	var opts := {
-		"melee": melee, "own_charge": own_charge, "cause": "" if own_charge else cause,
-		"over_in": over_in, "charge_from_in": charge_from_in, "rules_epoch": AiActRecorder.rules_epoch,
-		"use_hero": _solo_is_ai_unit(unit) or bool(unit.unit_properties.get("hero_tests_morale", true)),
-		"ask_hero_morale": not CoreActivation.hero_morale_probes(self, unit, []).is_empty(),
-	}
-	var cite := OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
-	var supplied: Array = []
-	var printed := 0
-	var r: Dictionary = {}
-	for _step in 8:
-		r = core.step_morale(h, unit.unit_id, opts, supplied)
-		var lines: Array = r.get("lines", [])
-		for i in range(printed, lines.size()):
-			var line: Dictionary = lines[i]
-			var text := str(line["text"]).replace("{cite}", cite)
-			if str(line.get("rule", "")) == "banner" or text.contains("is already Shaken"):
-				_log_rule_event(int(line["category"]), text, true, str(line.get("detail", "")))
-			elif battle_log != null:
-				battle_log.log_event(int(line["category"]), text, true)
-		printed = maxi(printed, lines.size())
-		if str(r.get("step", "")) == "need_choice":
-			var id := str(r["id"])
-			var opt: String = await _owner_choice(unit, id, r.get("options", []), CoreActivation.choice_purpose(id))
-			var use_hero: bool = (opt != "unit")
-			unit.unit_properties["hero_tests_morale"] = use_hero
-			opts["use_hero"] = use_hero
-			opts["ask_hero_morale"] = false
-			continue
-		if str(r.get("step", "")) != "need_roll":
-			break
-		var kind := str(r["kind"])
-		var tgt := int(r["target"])
-		var meta: Array = ["Morale recovery die — Fearless (%d+)" % tgt, "Fearless recovery die"] if kind == "fearless" else (
-			["No Retreat self-wounds (1-%d = wound)" % (tgt - 1), "No Retreat self-wound dice"] if kind == "no_retreat"
-			else ["Morale test: %s (%d+)" % [unit.get_name(), tgt], "morale test"])
-		var faces: Array = await _owner_roll(unit, int(r["faces"]), tgt, kind, str(meta[0]), {"what": str(meta[1]), "label": owner})
-		if kind == "morale":
-			_solo_spend_once_kind(unit, ["morale"], "Great Banner" if bool(r.get("skip_great_banner", false)) else "")
-		if faces.is_empty():
-			core.release(h)
-			if kind == "morale":
-				return {"passed": true}
-			return {"passed": await _solo_apply_morale_outcome(unit,
-				"routed" if (melee and _solo_below_half_strength(unit)) else "shaken", false)}
-		supplied.append(faces)
-	core.release(h)
-	if str(r.get("step", "")) != "done":
-		push_error("one core: morale step refused (%s)" % r)
-		return {}
-	if int(r.get("self_wounds", 0)) > 0:
-		await _solo_apply_wounds(unit, int(r["self_wounds"]))
-	return {"passed": await _solo_apply_morale_outcome(unit, str(r.get("outcome", "passed")), bool(r.get("already_shaken", false)))}
 
 
 func _solo_capture_for_morale(unit: GameUnit) -> Dictionary:
@@ -10368,15 +10193,14 @@ func _solo_los_refusal_detail(shooter: GameUnit, target: GameUnit) -> String:
 				bq = tp
 	# The same volumetric query the gate itself ran, split in two so the refusal can name WHICH of the
 	# two things stands in the way: first terrain alone, then the other units' bases.
-	var s_eye := Vector3(bp.x, bp.y + _solo_unit_los_height_m(shooter), bp.z)
-	var t_eye := Vector3(bq.x, bq.y + _solo_unit_los_height_m(target), bq.z)
-	var s_cyl := {"c": Vector2(bp.x, bp.z), "r": _solo_unit_base_radius_m(shooter), "y0": bp.y, "y1": s_eye.y}
-	var t_cyl := {"c": Vector2(bq.x, bq.z), "r": _solo_unit_base_radius_m(target), "y0": bq.y, "y1": t_eye.y}
-	if terrain_overlay != null and terrain_overlay.has_method("los_volumes") \
-			and not VolumetricLos.has_los(s_cyl, t_cyl, terrain_overlay.los_volumes()):
+	var s_cyl := PackedFloat64Array([bp.x, bp.y, bp.z, _solo_unit_base_radius_m(shooter), _solo_unit_los_height_m(shooter)])
+	var t_cyl := PackedFloat64Array([bq.x, bq.y, bq.z, _solo_unit_base_radius_m(target), _solo_unit_los_height_m(target)])
+	var view: Object = _solo_los_blockers(shooter, target)
+	if view == null:
+		return ""
+	if not bool(view.terrain_los(s_cyl, t_cyl, false)):
 		return " — nearest lane blocked by terrain"
-	var key: int = VolumetricLos.first_blocking_unit_key(s_eye, t_eye,
-		_solo_los_blockers(shooter, target), [])
+	var key: int = int(view.first_blocker(s_cyl, t_cyl, PackedInt64Array()))
 	if key != 0:
 		var bu := instance_from_id(key) as GameUnit
 		if bu != null:
@@ -10389,7 +10213,7 @@ func _solo_los_refusal_detail(shooter: GameUnit, target: GameUnit) -> String:
 func _solo_has_los(a: GameUnit, b: GameUnit) -> bool:
 	if SoloController.combined_alive(a) <= 0 or SoloController.combined_alive(b) <= 0:
 		return false
-	if terrain_overlay == null or not terrain_overlay.has_method("los_volumes"):
+	if terrain_overlay == null or not terrain_overlay.has_method("sight"):
 		return true
 	# NML-005 step 3: the REAL unit heights (same source as the shooting path) instead of the old
 	# hardcoded 1/1 — melee display, breath and spell targeting judge like the dice do. Volumetric
@@ -10398,11 +10222,10 @@ func _solo_has_los(a: GameUnit, b: GameUnit) -> bool:
 	# per-model shooting truth is the one that also weighs other units' bases.
 	var ca: Vector3 = _los_unit_centre(a)
 	var cb: Vector3 = _los_unit_centre(b)
-	return VolumetricLos.has_los(
-		{"c": Vector2(ca.x, ca.z), "r": _solo_unit_base_radius_m(a), "y0": ca.y, "y1": ca.y + _solo_unit_los_height_m(a)},
-		{"c": Vector2(cb.x, cb.z), "r": _solo_unit_base_radius_m(b), "y0": cb.y, "y1": cb.y + _solo_unit_los_height_m(b),
-			"is_aircraft": SoloController.is_aircraft(b)},   # P6: an Aircraft is never hidden by terrain
-		terrain_overlay.los_volumes())
+	return bool(terrain_overlay.sight().terrain_los(
+		PackedFloat64Array([ca.x, ca.y, ca.z, _solo_unit_base_radius_m(a), _solo_unit_los_height_m(a)]),
+		PackedFloat64Array([cb.x, cb.y, cb.z, _solo_unit_base_radius_m(b), _solo_unit_los_height_m(b)]),
+		SoloController.is_aircraft(b)))   # P6: an Aircraft is never hidden by terrain
 
 
 ## The unit's weapons incl. attached heroes' (range ring + validation read the combined reach).
@@ -11500,7 +11323,7 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 ## (3" for Infiltrate, 9" for plain Ambush, alias rings included), never a fixed one.
 func _solo_ambush_arrival_text(unit: GameUnit) -> String:
 	var label := "Infiltrate" if unit.has_special_rule(SoloController.RULE_INFILTRATE) \
-		or SoloController._carries_infiltrate_alias(unit) else "Ambush"
+		or bool(SoloController.reserve_claim_of(unit)["infiltrate_alias"]) else "Ambush"
 	var ring_in: int = roundi(solo_controller._reserve_min_enemy_dist_m(unit) / SoloController.INCHES_TO_METERS)
 	return "AI %s: %s arrives — near an objective, >%d\" from your units, clear of all standing bases" % [label, unit.get_name(), ring_in]
 
@@ -11520,11 +11343,11 @@ func _solo_log_ambush_variant_lines(unit: GameUnit, round_number: int, ai_side: 
 	# Rules-must-log: an ALIAS carrier (Surprise Attack, …) rides the family's reserve handling —
 	# name the ACTUAL book rule and the family word its registry entry claims. Plain Ambush /
 	# Infiltrate / Rapid Ambush keep their own lines above.
-	var claim: Dictionary = SoloController.reserve_alias_claim(unit)
-	if not claim.is_empty():
+	var claim: Dictionary = SoloController.reserve_claim_of(unit)
+	if not str(claim["alias"]).is_empty():
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"%s: %s counts as having %s — set aside in reserve, arrives from round 2+" % [
-				str(claim["rule"]), unit.get_name(), str(claim["counts_as"])], ai_side)
+				str(claim["alias"]), unit.get_name(), str(claim["counts_as"])], ai_side)
 	# Transport cargo travels inside the hull and lands with it — including in round 1 behind Rapid
 	# Ambush. Rules-legal, but it must be visible that a whole package just appeared.
 	if opr_army_manager != null and opr_army_manager.has_method("transport_capacity") \
@@ -17669,7 +17492,7 @@ func _units_still_on_tray(slot: int = -1) -> Array:
 			continue
 		units.append(gu)
 		rows.append([not gu.is_destroyed() and gu.get_alive_count() > 0, gu.has_method("is_attached") and gu.is_attached(),
-			SoloController.unit_in_reserve(gu), SoloController.unit_has_ambush(gu), opr_army_manager.transport_of(gu) != null,
+			SoloController.unit_in_reserve(gu), bool(SoloController.reserve_claim_of(gu)["reserve"]), opr_army_manager.transport_of(gu) != null,
 			_unit_is_off_table(gu, trect)])
 	# The rules core decides which of them hold the start (`NmlCore.deploy_start_refusal`, p.6 "Once all units have been
 	# deployed, the game begins"); this packs each unit's facts and maps the answer back.
@@ -17745,7 +17568,7 @@ func _set_aside_offtable_ambush() -> void:
 			continue
 		if gu.has_method("is_attached") and gu.is_attached():
 			continue
-		if not SoloController.unit_has_ambush(gu) or not _unit_is_off_table(gu, trect):
+		if not bool(SoloController.reserve_claim_of(gu)["reserve"]) or not _unit_is_off_table(gu, trect):
 			continue
 		gu.unit_properties["ambush_reserve"] = true
 		if online:

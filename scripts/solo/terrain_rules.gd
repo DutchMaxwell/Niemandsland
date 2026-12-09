@@ -7,7 +7,7 @@ extends RefCounted
 ## headless simulator and terrain_overlay share ONE source of truth for Cover + Difficult + Dangerous +
 ## how tall each piece is — exactly the way AiDecision is shared for the decision trees. Do not fork the
 ## semantics here from terrain_overlay.gd. LINE OF SIGHT is no longer here: since the elevation program
-## there is exactly one sight truth, the volumetric VolumetricLos, which both sides feed from this data.
+## there is exactly one sight truth, the core's (NmlSight, TerrainOverlay.sight), which both sides feed from this data.
 ##
 ## Terrain effects (rules 3.6, EPOCH_73_V36; older epochs keep the earlier classification):
 ##   RUINS      Cover + Unstable, see-through (no sight block)          (6" tall)
