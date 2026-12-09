@@ -47,10 +47,18 @@ func test_two_materials_share_two_shaders() -> void:
 func test_a_retired_form_fades_and_frees_itself(timeout := 5000) -> void:
 	var h := _host()
 	var ring: MeshInstance3D = FormsScript.curl(h, 0.03, 0.0, 1.0, 0.002, Color.WHITE)
+	var mat := ring.material_override as ShaderMaterial
 	FormsScript.retire(ring, 0.1, 0.2)
-	await get_tree().create_timer(0.2).timeout
-	assert_float(float((ring.material_override as ShaderMaterial).get_shader_parameter("fade"))).is_less(1.0)
-	await get_tree().create_timer(0.4).timeout
+	# Frame-rate independent: wait on what the tween does (the fade starts after the 0.1 s hold, the free after the
+	# 0.2 s fade), each with a deadline, instead of sampling one fixed instant a slow frame can straddle.
+	var faded := false
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < 2000 and not faded:
+		await get_tree().process_frame
+		faded = float(mat.get_shader_parameter("fade")) < 1.0
+	assert_bool(faded).override_failure_message("the retired form never started to fade").is_true()
+	while Time.get_ticks_msec() - start < 3000 and h.get_child_count() > 0:
+		await get_tree().process_frame
 	assert_int(h.get_child_count()).is_equal(0)
 
 
