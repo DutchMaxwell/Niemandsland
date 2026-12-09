@@ -140,3 +140,94 @@ fn step_morale_drops_banner_and_great_banner_on_named_cause() {
         other => panic!("expected NeedRoll with cause, got {other:?}"),
     }
 }
+
+
+/// Squad (`models` x 1 wound, No Retreat, Q5) with a joined Captain (1 wound): profiles 0 and 1, so each says its own name.
+fn joined(models: usize) -> (crate::state::State, Vec<UnitStatic>) {
+    let mut st = crate::sim::tests::four_unit_line();
+    st.player = vec![1, 1, 2, 2];
+    let roster = &st.roster;
+    st.roster = std::rc::Rc::new(crate::state::Roster { keys: roster.keys.clone(), index: roster.index.clone(), profile: vec![0, 1, 0, 1] });
+    st.alive[0] = models as i64;
+    st.wounds[0] = vec![1; models];
+    st.positions[0] = (0..models).map(|k| [k as f64 * 0.03, 0.0, 0.0]).collect();
+    std::rc::Rc::make_mut(&mut st.radii)[0] = vec![0.016; models];
+    let [mut squad] = static_of(5, models as i64, false, true);
+    squad.wounds_max = vec![1; models];
+    let [mut captain] = static_of(5, 1, false, false);
+    captain.name = "Captain".into();
+    (st, vec![squad, captain])
+}
+
+fn land() -> MoraleArgs {
+    MoraleArgs { land: true, ..Default::default() }
+}
+
+fn texts(lines: &[crate::logline::LogLine]) -> Vec<&str> {
+    lines.iter().map(|l| l.text.as_str()).collect()
+}
+
+fn tail(lines: &[crate::logline::LogLine], n: usize) -> Vec<&str> {
+    texts(&lines[lines.len().saturating_sub(n)..])
+}
+
+/// Finding (1): No Retreat rolls one die per wound of the whole unit (Squad 3 + Captain 1); four self-wounds destroy it. The
+/// door lands the wound past the host's last model on the joined hero (`_solo_apply_wounds`: "Heroes must be assigned
+/// wounds last", p.15 Tough) and says the table's lines, the outcome line last.
+#[test]
+fn land_puts_no_retreat_wounds_past_the_host_on_the_joined_hero() {
+    let (st, statics) = joined(3);
+    match step_morale(&statics, &st, "a", &land(), seams(), &[vec![2], vec![1, 2, 3, 1]]) {
+        MoraleStep::Done { outcome, self_wounds, lines, landings, .. } => {
+            assert_eq!((outcome, self_wounds), ("passed", 4));
+            assert_eq!(tail(&lines, 5), ["Squad has No Retreat — the test counts as passed; 4 self-wounds (1-3 on 4 dice, can't be ignored)",
+                "Squad takes 4 wounds (0/4)", "Squad destroyed", "Captain destroyed", "Squad passes morale"], "{lines:?}");
+            assert_eq!(landings.iter().map(|l| (l.unit, l.models.iter().filter(|m| m.dead).count())).collect::<Vec<_>>(), [(0, 3), (1, 1)]);
+        }
+        other => panic!("expected Done, got {other:?}"),
+    }
+    // Without `land` the door keeps its answer: no landing, no outcome line (the table lands and says it).
+    match step_morale(&statics, &st, "a", &MoraleArgs::default(), seams(), &[vec![2], vec![1, 2, 3, 1]]) {
+        MoraleStep::Done { lines, landings, .. } => {
+            assert!(landings.is_empty());
+            assert!(!texts(&lines).iter().any(|t| t.contains("takes") || t.contains("passes morale")), "{lines:?}");
+        }
+        other => panic!("expected Done, got {other:?}"),
+    }
+}
+
+/// Finding (1), the lone hero: the host is gone, the joined hero is the unit (one die for its one wound); the self-wound lands
+/// on the hero (the table's `_solo_apply_wounds(host)` finds no host model and goes on to the hero).
+#[test]
+fn land_puts_a_lone_heros_no_retreat_wound_on_the_hero() {
+    let (mut st, mut statics) = joined(1);
+    (st.alive[0], st.wounds[0], st.positions[0]) = (0, Vec::new(), Vec::new());
+    statics[1].ctx.no_retreat = true;
+    match step_morale(&statics, &st, "a", &land(), seams(), &[vec![2], vec![1]]) {
+        MoraleStep::Done { self_wounds, landings, .. } => {
+            assert_eq!(self_wounds, 1);
+            assert_eq!(landings.iter().map(|l| (l.unit, l.models[0].dead)).collect::<Vec<_>>(), [(1, true)]);
+        }
+        other => panic!("expected Done, got {other:?}"),
+    }
+}
+
+/// The rout lands too: the outcome line, then the whole chain off the table (R3-C3) as the table's overkill wipe said it.
+#[test]
+fn land_routs_the_whole_chain_after_the_outcome_line() {
+    let (mut st, mut statics) = joined(4);
+    statics[0].ctx.no_retreat = false;
+    st.alive[0] = 1;   // 1 + the Captain of 4 + 1: below half (the hero counts in the size)
+    st.wounds[0].truncate(1);
+    st.positions[0].truncate(1);
+    let melee = MoraleArgs { melee: true, ..land() };
+    match step_morale(&statics, &st, "a", &melee, seams(), &[vec![2]]) {
+        MoraleStep::Done { outcome, lines, landings, .. } => {
+            assert_eq!(outcome, "routed");
+            assert_eq!(tail(&lines, 4), ["Squad fails morale at half strength — ROUTS", "Squad takes 2 wounds (0/5)", "Squad destroyed",
+                "Captain destroyed"], "{lines:?}");
+            assert_eq!(landings.iter().map(|l| (l.unit, l.models.len())).collect::<Vec<_>>(), [(0, 1), (1, 1)]);
+        }
+        other => panic!("expected Done, got {other:?}"),
+    }
+}

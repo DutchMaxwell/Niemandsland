@@ -707,7 +707,7 @@ impl NmlCore {
         }
         let Ok(faces) = roundcall::supplied_of(&supplied) else { return roundcall::morale_refused("supplied dice faces must be in 1..=6") };
         let slot = self.slab[i].as_ref().unwrap();
-        roundcall::morale_step_of(nml_core::round::step_morale(&slot.statics, &slot.cap.state, &unit.to_string(), &args, seams, &faces))
+        roundcall::morale_step_of(&slot.cap.state, nml_core::round::step_morale(&slot.statics, &slot.cap.state, &unit.to_string(), &args, seams, &faces))
     }
 
     /// Standalone Dangerous Terrain step on handle `h` (`nml_core::dangerous::step_dangerous`).
@@ -736,7 +736,7 @@ impl NmlCore {
         let (args, ep) = roundcall::wound_morale_args_of(&opts);
         let mut seams = self.seams_for_step(); if let Some(e) = ep { seams.rules_epoch = e; }
         let s = self.slab[i].as_ref().unwrap();
-        roundcall::wound_morale_step_of(nml_core::dangerous::step_wound_morale(&s.statics, &s.cap.state, &unit.to_string(), &args, seams, &faces))
+        roundcall::wound_morale_step_of(&s.cap.state, nml_core::dangerous::step_wound_morale(&s.statics, &s.cap.state, &unit.to_string(), &args, seams, &faces))
     }
 
     /// Standalone Surprise Attack burst on handle `h` (`nml_core::effect::step_surprise`): `offers` = the choice ids the

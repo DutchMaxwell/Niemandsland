@@ -8925,7 +8925,7 @@ pub(crate) fn tray_morale_for(
     let root = morale_root(state, i, seams);
     let use_hero = !hero_morale_available(statics, state, i, seams)
         || tray.strike_back(&format!("hero_morale:{}", state.key(root)), state.key(root)).unwrap_or(true);
-    let args = crate::round::MoraleArgs { melee, charged_by_enemy, cause: cause.map(str::to_string), over_in, charge_from_in, use_hero, ask_hero_morale: false };
+    let args = crate::round::MoraleArgs { melee, charged_by_enemy, cause: cause.map(str::to_string), over_in, charge_from_in, use_hero, ..Default::default() };
     tray_morale_step(state, statics, i, &args, false, seams, tray, shot);
 }
 
@@ -8998,10 +8998,19 @@ pub(crate) fn tray_morale_step(
         });
     }
     let self_wounds = shot.absorb(r);
-    land_wounds_with(state, i, self_wounds, seams.tray_exact, seams.rules_epoch);
+    // `MoraleArgs::land` (the doors only): the test lands what it did on the whole chain, as the table's `_solo_apply_wounds`
+    // did - No Retreat's self-wounds host first, heroes last (p.15) - and says the outcome line; its landing report goes
+    // ahead of that line, a rout's after it.
+    let land = standalone && args.land;
+    let before = if land { chain_snapshot(state, i, tray) } else { None };
+    if land {
+        land_pool_wounds(state, i, self_wounds, seams.tray_exact, seams, &mut shot.log);
+    } else {
+        land_wounds_with(state, i, self_wounds, seams.tray_exact, seams.rules_epoch);
+    }
     // One-core P3 step 26: the table's outcome line after the last morale die (`_solo_morale_test`'s match,
     // main.gd:13170-13184); its dice line stays the tray's. Every cause reaches that one match on the table.
-    if !standalone {
+    if !standalone || land {
         let text = match outcome {
             Morale::Passed => format!("{shown} passes morale"), Morale::Shaken => format!("{shown} fails morale — Shaken"),
             Morale::Routed => format!("{shown} fails morale at half strength — ROUTS"),
@@ -9044,6 +9053,9 @@ pub(crate) fn tray_morale_step(
                 }
             }
         }
+    }
+    if land {
+        land_chain_report(statics, state, tray, i, before);
     }
     MoraleRun { outcome, self_wounds, already_shaken: shaken, skip_great_banner: skip_gb }
 }
