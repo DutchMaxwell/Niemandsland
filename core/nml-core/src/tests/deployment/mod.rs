@@ -65,6 +65,7 @@
     mod mission_reserve;
     mod settle_verdicts;
     mod place_no_stack;
+    mod cargo_aboard;
 
     /// The 6x4 ft board's own rectangle, world metres — the table a circle
     /// zone clamps its bounding square against (the driver's own read,
