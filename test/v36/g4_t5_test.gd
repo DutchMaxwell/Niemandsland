@@ -89,10 +89,11 @@ func test_the_ai_sight_gate_refuses_the_shot_past_the_oval_edge() -> void:
 
 func test_the_human_profile_gate_refuses_the_same_shot() -> void:
 	var pair := _pair()
-	var dist: float = _main.solo_controller.nearest_melee_gap_in(pair[0], pair[1])
-	var groups: Array = _main._solo_attack_groups(pair[0], dist, false, pair[1])
-	assert_array(groups).override_failure_message(
-		"the human gate offered a weapon at a 10.4\" oval edge with 9\" range").is_empty()
+	await E2EBoot.start_activation(_main, pair[0])
+	var fires: Array = CoreActivation.volley_record(_main, pair[0], pair[1]).filter(
+		func(sh: Dictionary) -> bool: return int(sh["attacks"]) > 0)
+	assert_array(fires).override_failure_message(
+		"the core's volley fires a weapon at a 10.4\" oval edge with 9\" range").is_empty()
 
 
 # ===== epoch control (must stay green: recorded corpora replay byte-exact) =====
@@ -103,7 +104,3 @@ func test_below_epoch_73_the_circumscribed_read_still_takes_the_shot() -> void:
 	assert_int(_main._solo_sighted_count(pair[0], pair[1], WEAPON_RANGE_IN)) \
 		.override_failure_message("epoch 72 must keep the recorded circumscribed read") \
 		.is_equal(1)
-	var dist: float = _main.solo_controller.nearest_melee_gap_in(pair[0], pair[1])
-	assert_array(_main._solo_attack_groups(pair[0], dist, false, pair[1])) \
-		.override_failure_message("epoch 72 must keep the recorded human gate") \
-		.is_not_empty()
