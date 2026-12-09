@@ -870,6 +870,19 @@ func test_the_table_zone_probe_is_gone() -> void:
 		.override_failure_message("the controller keeps a zone probe").is_false()
 
 
+## D5 DROP-SETTLE-A: the deployment finish's coherency repair is the core's (`NmlCore.deploy_settle`). The table's repair
+## family and the held units' table path are gone. RED: put `_repair_deploy_coherency`, `_deploy_ring_spot` or a
+## `_repair_deploy_coherency(` call in deploy_finish back.
+func test_the_table_no_longer_repairs_the_deployment_finish() -> void:
+	var src := _source(CONTROLLER)
+	for f in ["func _repair_deploy_coherency(", "func _deploy_ring_spot(", "func _repair_once_toward_forward(",
+			"func _repair_spot_in_zone(", "func _deploy_footprint_boxed(", "func _deploy_spot_free(", "static var repair_in_zone"]:
+		assert_bool(src.contains(f)).override_failure_message("the table's deployment repair is back: %s" % f).is_false()
+	var finish := _span(src, "func deploy_finish(")
+	assert_str(finish).override_failure_message("deploy_finish not found: the scan is blind").is_not_empty()
+	assert_bool(finish.contains("_resolve_deploy_overlaps(")).override_failure_message("deploy_finish runs the table's overlap pass").is_false()
+
+
 ## one-core-deploy 3.2 (D4 door): the Reinforcement round start is the core's (`NmlCore.reinforcement_round_start`, rules
 ## epoch 121). Both round starts call the door's beat; neither runs the table's own arrival search or AI offer any more.
 ## RED: put `_reinforcement_arrivals(` or `_solo_reinforcement_ai_offers(` back into a round start.
@@ -882,6 +895,21 @@ func test_the_reinforcement_round_start_asks_the_core() -> void:
 		assert_bool(body.contains("_reinforcement_round_start(")).override_failure_message("%s skips the door" % fn).is_true()
 		assert_bool(body.contains("_reinforcement_arrivals(") or body.contains("_solo_reinforcement_ai_offers(")) \
 			.override_failure_message("%s still runs the table's own Reinforcement beat" % fn).is_false()
+
+
+## D3 DROP: Re-Deployment is the core's (`NmlCore.deploy_redeploy`). The table's spot search (`AiDeployment.best_spot` and
+## its helpers) and the gain rule are gone. RED: put `best_spot`, `_nearest_objective_dist_m` or `REDEPLOY_MIN_GAIN_IN` back.
+func test_the_table_no_longer_searches_a_re_deployment_spot() -> void:
+	var dep := _source("res://scripts/solo/ai_deployment.gd")
+	for f in ["static func best_spot(", "static func _blocked_at(", "static func footprint_margins(", "static func _spot_free(",
+			"static func _disc_sample_offsets(", "static func _base_edge_offsets(", "static func _nearest_objective_distance("]:
+		assert_bool(dep.contains(f)).override_failure_message("the table's spot search is back: %s" % f).is_false()
+	var src := _source(CONTROLLER)
+	assert_bool(src.contains("func _nearest_objective_dist_m(")).override_failure_message("the table's gain rule is back").is_false()
+	assert_bool(src.contains("const REDEPLOY_MIN_GAIN_IN")).override_failure_message("the table's 3 in gain is back").is_false()
+	var pass_body := _span(src, "func redeployment_pass(")
+	assert_str(pass_body).override_failure_message("redeployment_pass not found: the scan is blind").is_not_empty()
+	assert_bool(pass_body.contains("\"deploy_redeploy\"")).override_failure_message("Re-Deployment does not ask the core").is_true()
 
 
 ## one-core-deploy 2.3: the mission reserve rules are the core's. The arrival die, the reserves a side loses with
