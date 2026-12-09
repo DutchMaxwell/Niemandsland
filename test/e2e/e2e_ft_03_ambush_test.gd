@@ -89,3 +89,26 @@ func test_an_arrival_8_in_off_stands_with_a_warning(timeout := 120000) -> void:
 		.override_failure_message("one warning line naming 9 in: %s" % [_t.lines]).is_equal(1)
 	assert_bool(_t.toast_shows("Ambush arrivals must be >9\" away")) \
 		.override_failure_message("the warning shows on screen").is_true()
+
+
+## The warning measures the ring the arriving unit really owes. Army books 3.6, Infiltrate: "Counts as having Ambush,
+## but may be deployed anywhere over 3\" away from enemy units" - an Infiltrate unit 5 in off E broke no rule, so no
+## warning stands in the log (the old check warned on every arrival inside 9 in).
+func test_an_infiltrate_arrival_5_in_off_is_not_warned(timeout := 120000) -> void:
+	_am.unit_properties["special_rules"] = ["Infiltrate"]
+	assert_bool(await _arrive(5.0)).override_failure_message("the arrival step ended: %s" % [_t.lines]).is_true()
+	assert_bool(bool(_am.unit_properties.get("ambush_reserve", true))).override_failure_message("Am arrived").is_false()
+	assert_int(_t.count("⚠ Stalkers stands")) \
+		.override_failure_message("Infiltrate owes 3 in, 5 in is legal - no warning: %s" % [_t.lines]).is_equal(0)
+
+
+## Army books 3.6, Repel Ambushers: "Enemy units using Ambush must be set up over 12\" away from this model's unit." An
+## Ambush arrival 10 in off a Repel Ambushers unit breaks it: warned and allowed (maintainer ruling 29.11.), naming 12 in
+## and the rule (the old check only knew 9 in and stayed silent).
+func test_an_arrival_10_in_off_repel_ambushers_is_warned_with_12_in(timeout := 120000) -> void:
+	_e.unit_properties["special_rules"] = ["Repel Ambushers"]
+	assert_bool(await _arrive(10.0)).override_failure_message("the arrival step ended: %s" % [_t.lines]).is_true()
+	assert_bool(bool(_am.unit_properties.get("ambush_reserve", true))) \
+		.override_failure_message("the 10 in arrival stands: %s" % [_t.lines]).is_false()
+	assert_int(_t.count("⚠ Stalkers stands 10.0\" from an enemy — Ambush arrivals must be >12\" away (Repel Ambushers)")) \
+		.override_failure_message("one warning line naming 12 in and the rule: %s" % [_t.lines]).is_equal(1)

@@ -12236,13 +12236,25 @@ func _solo_reserve_table_presence() -> Dictionary:
 func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 	if solo_controller == null or battle_log == null or opr_army_manager == null:
 		return
+	# The ring this arrival must keep, base to base: its own (GF v3.6 p.13 Ambush "over 9\" away from enemy units";
+	# Infiltrate "over 3\" away"), or an enemy's wider Repel Ambushers ("Enemy units using Ambush must be set up over
+	# 12\" away from this model's unit"). The worst shortfall is named.
+	var own_in: float = solo_controller._reserve_min_enemy_dist_m(gu) / SoloController.INCHES_TO_METERS
 	var worst := INF
+	var ring_in := own_in
+	var repel := false
 	for e in opr_army_manager.get_game_units_for_player(solo_controller.ai_slot):
 		var eu := e as GameUnit
 		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu):
 			continue
-		worst = minf(worst, solo_controller.nearest_melee_gap_in(gu, eu))
-	if worst >= 9.0:
+		var repel_in: float = SoloController.repel_ambush_dist_m(eu) / SoloController.INCHES_TO_METERS
+		var need: float = maxf(own_in, repel_in)
+		var gap: float = solo_controller.nearest_melee_gap_in(gu, eu)
+		if gap < need and (worst == INF or need - gap > ring_in - worst):
+			worst = gap
+			ring_in = need
+			repel = repel_in > own_in
+	if worst == INF:
 		return
 	# Ambush Beacon (maintainer ruling): inside a friendly beacon's 6" EVERY enemy distance restriction
 	# falls away — the 9" ring and an enemy's Repel Ambushers 12" alike. A unit counts as deployed
@@ -12262,8 +12274,9 @@ func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 		beacon_note = " — Ambush Beacon not used: %s is %.1f\" away (the waiver needs %d\" or less)" % [
 			str(near["name"]), float(near["dist_in"]), int(round(float(near["radius_in"])))]
 	_warn_table_rule(
-		"⚠ %s stands %.1f\" from an enemy — Ambush arrivals must be >9\" away (%s); nudge it out (or house-rule it)%s" % [
-			gu.get_name(), worst, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu)), beacon_note])
+		"⚠ %s stands %.1f\" from an enemy — Ambush arrivals must be >%d\" away%s (%s); nudge it out (or house-rule it)%s" % [
+			gu.get_name(), worst, roundi(ring_in), " (Repel Ambushers)" if repel else "",
+			OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu)), beacon_note])
 
 
 ## The friendly beacon covering `gu` ({} when none): ANY alive model of the unit inside a beacon
