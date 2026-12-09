@@ -46,9 +46,9 @@ ai_layer or adapter lists while every one of its callers sits in the sweep.
                                            parent of the checked-out commit, i.e. the PR's base on a pull_request merge
                                            commit and the previous main on a push; locally the merge base with
                                            origin/main). Prints `TABLE LINES LEFT: base -> head`; rows that grew above the
-                                           base are a ::warning:: with the diff (a counted addition is reviewed in the
-                                           PR, not by a committed file). --check --txt PATH compares with a report file
-                                           instead and is red on growth (the old ratchet). Exit 1
+                                           base are red with the diff unless the PR carries the label `census-growth`
+                                           (growth_accepted: pull_request runs only; a push run warns). --check --txt
+                                           PATH compares with a report file instead (the old ratchet). Exit 1
                                            if a census/manifest entry is missing from code or manifest, if a planner
                                            function has no tag, if an unlisted prod caller appears ("file:function"
                                            or "@group"), or if an ai_layer entry breaks one of its guards (also red
@@ -685,6 +685,37 @@ def base_report(root, ref):
         return prod_only("".join(ln for ln in out.stdout.splitlines(True) if not ln.startswith("::")))
 
 
+GROWTH_LABEL = "census-growth"
+
+
+def growth_accepted(env=os.environ):
+    """(accepted, why) for census rows that grew above the base. Only a pull_request run in GitHub Actions can accept,
+    and only while the PR carries the label GROWTH_LABEL: read live from the REST API (a re-run after labelling sees it;
+    the hygiene workflow does not trigger on `labeled`), else from the event payload. A push run is not the gate (the
+    PR run is, and main after an accepted merge must stay green): it warns. Outside Actions growth is red."""
+    if env.get("GITHUB_ACTIONS") != "true":
+        return False, "local run"
+    if env.get("GITHUB_EVENT_NAME") != "pull_request":
+        return True, f"{env.get('GITHUB_EVENT_NAME', 'non-PR')} run: the pull_request run is the gate"
+    try:
+        event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
+    except (KeyError, OSError, ValueError):
+        return False, "no event payload"
+    labels = {lb.get("name") for lb in event.get("pull_request", {}).get("labels", [])}
+    number, repo_name = event.get("pull_request", {}).get("number"), env.get("GITHUB_REPOSITORY", "")
+    try:
+        import urllib.request
+        req = urllib.request.Request(f"{env.get('GITHUB_API_URL', 'https://api.github.com')}/repos/{repo_name}/issues/"
+                                     f"{number}/labels", headers={"Accept": "application/vnd.github+json"})
+        if env.get("GITHUB_TOKEN"):
+            req.add_header("Authorization", f"Bearer {env['GITHUB_TOKEN']}")
+        with urllib.request.urlopen(req, timeout=10) as r:
+            labels = {lb.get("name") for lb in json.loads(r.read())}
+    except Exception:   # the API is a refresh only; the payload labels stand when it fails
+        pass
+    return (GROWTH_LABEL in labels), (f"label {GROWTH_LABEL}" if GROWTH_LABEL in labels else f"no label {GROWTH_LABEL}")
+
+
 def _counter(text):
     return next((ln.split(":", 1)[1].strip() for ln in text.splitlines() if ln.startswith("TABLE LINES LEFT:")), "?")
 
@@ -885,9 +916,15 @@ def main(argv=None):
             old, label = base_report(args.root, base), f"base {base[:9]}"
             print(f"TABLE LINES LEFT: {_counter(old)} ({label}) -> {_counter(want)} (this tree)")
         grown, missing, can_shrink = ratchet_check(args.root, old, want)
-        if grown:
-            print(f"::error::table census counter is stale - run: python3 tools/table_census.py --write --txt {txt_path}"
-                  if txt_path else "::warning::table census grew above the base (rows below): a counted addition, review it")
+        growth_red = bool(grown)
+        if grown and txt_path:
+            print(f"::error::table census counter is stale - run: python3 tools/table_census.py --write --txt {txt_path}")
+        elif grown:
+            accepted, why = growth_accepted()
+            growth_red = not accepted
+            print(f"::warning::table census grew above the base ({why}): rows below" if accepted else
+                  f"::error::table census grew above the base ({why}): rows below. A counted addition needs the PR label "
+                  f"{GROWTH_LABEL} and a reviewer approval line that names the growth; re-run the job after labelling")
             sys.stdout.writelines(difflib.unified_diff(prod_only(old).splitlines(1), want.splitlines(1),
                                                        label, "current"))
         for ident in missing:
@@ -896,7 +933,7 @@ def main(argv=None):
             print(f"::notice::census can shrink: run --write --txt {txt_path}")
         for callee, caller in bad:
             print(f"::error::new caller of {callee}: {caller} (not in allowed_callers of tools/table_census.json)")
-        return int((bool(grown) and bool(txt_path)) or bool(missing) or bool(bad) or bool(gate))
+        return int(growth_red or bool(missing) or bool(bad) or bool(gate))
     else:
         sys.stdout.write(text + (runtime_report(args.runtime) if args.runtime else ""))
     return int(bool(gate))

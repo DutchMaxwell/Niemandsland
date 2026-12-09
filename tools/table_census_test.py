@@ -1,6 +1,7 @@
 """Contract checks for tools/table_census.py on a three-function fixture (built at test time)."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -1153,9 +1154,34 @@ def test_two_census_prs_merge_without_a_conflict_and_check_against_their_base(tm
     git(root, "merge", "-q", "--no-edit", "b")   # check=True: a conflict raises
     assert not (root / "test/one_core/table_census.txt").exists()
     res = run(root, "--check", "--base", base)
-    assert res.returncode == 0, res.stdout + res.stderr
     assert "TABLE LINES LEFT: 20 (base " in res.stdout and "-> 26 (this tree)" in res.stdout   # old_a +1, old_b +2, whole +3
-    assert "::warning::table census grew above the base" in res.stdout
+    assert res.returncode == 1 and "::error::table census grew above the base (local run)" in res.stdout   # growth is red
+    assert "-grp scripts/a.gd:old_b 3 0" in res.stdout and "+grp scripts/a.gd:old_b 5 0" in res.stdout   # the diff names it
+
+
+def ci_check(root, tmp_path, base, event, labels):
+    """--check as the hygiene job runs it: GitHub Actions env, an event payload; the API is unreachable, so the payload
+    labels decide."""
+    (tmp_path / "event.json").write_text(json.dumps({"pull_request": {"number": 7, "labels": [{"name": n} for n in labels]}}))
+    env = {**os.environ, "GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": event, "GITHUB_EVENT_PATH": str(tmp_path / "event.json"),
+           "GITHUB_REPOSITORY": "o/r", "GITHUB_API_URL": "http://127.0.0.1:9"}
+    return subprocess.run([sys.executable, str(SCRIPT), "--root", str(root), "--check", "--base", base],
+                          capture_output=True, text=True, env=env)
+
+
+def test_census_growth_is_red_in_a_pr_unless_it_carries_the_census_growth_label(tmp_path):
+    root = git_repo(tmp_path / "r")
+    base = git(root, "rev-parse", "HEAD")
+    grow(root, "old_a", 1)
+    red = ci_check(root, tmp_path, base, "pull_request", ["bug"])
+    assert red.returncode == 1 and "::error::table census grew above the base (no label census-growth)" in red.stdout
+    green = ci_check(root, tmp_path, base, "pull_request", ["census-growth"])
+    assert green.returncode == 0 and "::warning::table census grew above the base (label census-growth)" in green.stdout
+    push = ci_check(root, tmp_path, base, "push", [])   # main after an accepted merge stays green; the PR run is the gate
+    assert push.returncode == 0 and "::warning::table census grew above the base (push run" in push.stdout
+    shrink = git_repo(tmp_path / "s")
+    sbase = git(shrink, "rev-parse", "HEAD")
+    assert ci_check(shrink, tmp_path, sbase, "pull_request", []).returncode == 0   # no growth needs no label
 
 
 def test_the_base_check_stays_red_on_a_stale_manifest(tmp_path):
