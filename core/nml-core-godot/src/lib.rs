@@ -1561,6 +1561,14 @@ impl NmlCore {
         self.deploy_call("deploy_settle", || deploycall::settle(&query_json.to_string(), &terrain))
     }
 
+    /// Re-Deployment at the game-start transition (`deployment::redeployment_pass_from`): `query_json` per
+    /// `deploycall::RedeployQuery`, `terrain` the table's terrain line (null = none). Returns `{"re_placed": [{key, side,
+    /// spot, models, gain_in}], "events"}`; empty dictionary + `last_error()` on a malformed query (fail closed).
+    #[func]
+    fn deploy_redeploy(&mut self, query_json: GString, terrain: Variant) -> VarDictionary {
+        self.deploy_call("deploy_redeploy", || deploycall::redeploy(&query_json.to_string(), &terrain))
+    }
+
     /// Mission reserves (`deployment::mission_arrivals`): `faces` = one tray die per held unit, in held order;
     /// returns one bool per die, true = the unit arrives this round.
     #[func]
