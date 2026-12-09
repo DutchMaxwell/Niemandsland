@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8" ?>
-<testsuites id="2026-12-09" name="report_1" tests="1" failures="0" skipped="0" flaky="0" time="0.000">
-	<testsuite id="0" name="zz_probe_test" package="test" timestamp="2026-12-08T23:02:25" hostname="localhost" tests="1" failures="0" errors="0" skipped="0" flaky="0" time="5.829">
-		<testcase name="test_probe" classname="zz_probe_test" time="5.815">
-		</testcase>
-	</testsuite>
-</testsuites>
