@@ -50,7 +50,9 @@ func test_fixed_markers_stand_off_the_houses(do_skip := not ClassDB.class_exists
 	var moved := 0
 	for id: String in ["seize_ground", "breakthrough", "king_of_the_hill"]:
 		var mission := MissionCatalog.get_mission(id)
-		var plain := MissionCatalog.marker_positions(mission, style, 48.0, 48.0)
+		var mk: Dictionary = mission.get("markers", {})
+		var plain := Array((ClassDB.instantiate("NmlCore") as Object).call("mission_marker_positions",   # no board: the plain placement
+			str(mk.get("placement", "alternate")), float(mk.get("edge_in", 12.0)), JSON.stringify(style), 48.0, 48.0, "{}"))
 		var got: Array = _main.call("mission_markers", mission, style) if _main.has_method("mission_markers") else plain
 		assert_int(got.size()).is_equal(plain.size())
 		for k in got.size():

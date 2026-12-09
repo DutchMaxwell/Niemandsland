@@ -123,7 +123,7 @@ func _assert_models_legal(u: GameUnit, zone: Rect2, enemies: Array, min_gap_in: 
 				.override_failure_message("model %d too close to enemy: %.2f\" < %.1f\"" % [i, gap_in, min_gap_in]) \
 				.is_greater_equal(min_gap_in - 0.1)
 	if ms.size() > 1:
-		var chain_in := CoherencyChecker.book_chain_in(u)
+		var chain_in := RulesRegistry.book_chain_in(u)
 		for i in range(ms.size()):
 			var mi := ms[i] as ModelInstance
 			var pi := Vector2(mi.node.global_position.x, mi.node.global_position.z)
