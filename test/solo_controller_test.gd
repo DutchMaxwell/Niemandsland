@@ -277,27 +277,27 @@ func test_rule_detection_is_exact_and_rapid_ambush_is_the_only_alias() -> void:
 		.is_false()
 	assert_bool(SoloController.unit_carries_rule(beacon, "Ambush")).is_false()
 	assert_bool(SoloController.unit_carries_rule(beacon, SoloController.RULE_AMBUSH_BEACON)).is_true()
-	assert_bool(SoloController.unit_has_ambush(beacon)) \
+	assert_bool(bool(SoloController.reserve_claim_of(beacon)["reserve"])) \
 		.override_failure_message("a beacon carrier deploys NORMALLY — it must never be set aside") \
 		.is_false()
 
 	var redeploy := _unit(2, [Vector3.ZERO])
 	redeploy.unit_properties["special_rules"] = ["Ambush Re-Deployment"]
-	assert_bool(SoloController.unit_has_ambush(redeploy)) \
+	assert_bool(bool(SoloController.reserve_claim_of(redeploy)["reserve"])) \
 		.override_failure_message("Re-Deployment carriers deploy normally and leave LATER") \
 		.is_false()
 
 	# Rapid Ambush "counts as having Ambush" — the one true alias, item-granted included.
 	var rapid := _unit(2, [Vector3.ZERO])
 	rapid.unit_properties["special_rules"] = ["Rapid Ambush"]
-	assert_bool(SoloController.unit_has_ambush(rapid)).is_true()
+	assert_bool(bool(SoloController.reserve_claim_of(rapid)["reserve"])).is_true()
 	var granted := _unit(2, [Vector3.ZERO])
 	granted.unit_properties["item_grants"] = {"Teleport Relay": ["Rapid Ambush"]}
-	assert_bool(SoloController.unit_has_ambush(granted)).is_true()
+	assert_bool(bool(SoloController.reserve_claim_of(granted)["reserve"])).is_true()
 	# Ratings are stripped, plain Ambush still counts.
 	var plain := _unit(2, [Vector3.ZERO])
 	plain.unit_properties["special_rules"] = ["Ambush", "Tough(3)"]
-	assert_bool(SoloController.unit_has_ambush(plain)).is_true()
+	assert_bool(bool(SoloController.reserve_claim_of(plain)["reserve"])).is_true()
 
 
 ## Surprise Attack (table PR): the book rule is stamped under the Infiltrate primitive in the SHIPPED
@@ -309,7 +309,7 @@ func test_surprise_attack_carrier_is_a_reserve_on_the_data_ring() -> void:
 	sa.unit_properties["special_rules"] = ["Surprise Attack"]
 	sa.unit_properties["game_system"] = "gf"
 	sa.unit_properties["faction_folder"] = "alien_hives"
-	assert_bool(SoloController.unit_has_ambush(sa)) \
+	assert_bool(bool(SoloController.reserve_claim_of(sa)["reserve"])) \
 		.override_failure_message("Surprise Attack counts as having Infiltrate — the carrier is a reserve") \
 		.is_true()
 	var solo: SoloController = auto_free(SoloController.new())
@@ -390,26 +390,26 @@ func test_arrival_round_gate_reads_rapid_ambush_and_the_return_date() -> void:
 func test_ambush_redeployment_needs_the_rule_on_every_model_and_once_per_game() -> void:
 	var jesters := _unit(2, [Vector3.ZERO, Vector3(0.05, 0, 0)])
 	jesters.unit_properties["special_rules"] = ["Ambush Re-Deployment"]
-	assert_bool(SoloController.unit_all_models_ambush_redeploy(jesters)).is_true()
-	assert_bool(SoloController.can_ambush_redeploy(jesters)).is_true()
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)).is_true()
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)).is_true()
 
 	var hero := _unit(2, [Vector3(0.1, 0, 0)])
 	hero.unit_properties["special_rules"] = ["Hero"]
 	jesters.unit_properties["attached_heroes"] = [hero]
-	assert_bool(SoloController.unit_all_models_ambush_redeploy(jesters)) \
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)) \
 		.override_failure_message("a joined hero WITHOUT the rule breaks the 'all models' quantifier") \
 		.is_false()
-	assert_bool(SoloController.can_ambush_redeploy(jesters)).is_false()
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)).is_false()
 	# The same hero WITH the rule re-opens it.
 	hero.unit_properties["special_rules"] = ["Hero", "Ambush Re-Deployment"]
-	assert_bool(SoloController.can_ambush_redeploy(jesters)).is_true()
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)).is_true()
 
 	# Once per game, and never while already off the table.
 	jesters.unit_properties["ambush_redeploy_used"] = true
-	assert_bool(SoloController.can_ambush_redeploy(jesters)).is_false()
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)).is_false()
 	jesters.unit_properties["ambush_redeploy_used"] = false
 	jesters.unit_properties["ambush_reserve"] = true
-	assert_bool(SoloController.can_ambush_redeploy(jesters)).is_false()
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)).is_false()
 
 
 ## The AI's documented withdraw heuristic: leave when under pressure, never off a held marker.
@@ -2154,13 +2154,13 @@ func test_unit_has_ambush_covers_item_granted_rule() -> void:
 	# was never set aside, so the round-2 prompt had nothing to ask about.
 	var direct := _unit(1, [Vector3.ZERO])
 	direct.unit_properties["special_rules"] = ["Ambush"]
-	assert_bool(SoloController.unit_has_ambush(direct)).is_true()
+	assert_bool(bool(SoloController.reserve_claim_of(direct)["reserve"])).is_true()
 	var granted := _unit(1, [Vector3.ZERO])
 	granted.unit_properties["special_rules"] = ["Tough(3)"]
 	granted.unit_properties["item_grants"] = {"Drop Pod": ["Ambush"]}
-	assert_bool(SoloController.unit_has_ambush(granted)).is_true()
+	assert_bool(bool(SoloController.reserve_claim_of(granted)["reserve"])).is_true()
 	var plain := _unit(1, [Vector3.ZERO])
-	assert_bool(SoloController.unit_has_ambush(plain)).is_false()
+	assert_bool(bool(SoloController.reserve_claim_of(plain)["reserve"])).is_false()
 
 
 func test_scout_extended_zone_grows_toward_table_centre_at_epoch_72() -> void:

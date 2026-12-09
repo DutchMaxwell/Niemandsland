@@ -9877,17 +9877,6 @@ func _reserve_min_enemy_dist_m(unit: GameUnit) -> float:
 	return float(RulesRegistry.best_primitive_param(unit, RULE_INFILTRATE, "min_enemy_dist_in", fallback_in)) * INCHES_TO_METERS
 
 
-## Whether `unit` carries a NON-literal registry alias under the Infiltrate primitive that claims the
-## reserve family (counts_as / grants) — e.g. Surprise Attack. A mechanics-only primitive stamp is
-## NOT a claim (NML-1115's false-positive lesson).
-static func _carries_infiltrate_alias(unit: GameUnit) -> bool:
-	for e in RulesRegistry.unit_rules_of_primitive(unit, RULE_INFILTRATE):
-		var ed := e as Dictionary
-		if str(ed["name"]) != RULE_INFILTRATE and RulesRegistry.params_claim_ambush(ed.get("params", {}) as Dictionary):
-			return true
-	return false
-
-
 ## The battle-log line for one free placement, naming the BOOK entry that granted it.
 static func _vanguard_note(unit: GameUnit) -> String:
 	return "%s: %s takes its free 9\" placement after deploying" % [RulesRegistry.primitive_book_name(unit, "Vanguard"), unit.get_name()]
@@ -10361,31 +10350,6 @@ const AMBUSH_REDEPLOY_THREAT_IN := 12.0
 const AMBUSH_REDEPLOY_OBJECTIVE_IN := 3.0
 
 
-## Whether every model of `gu` — attached heroes included — carries Ambush Re-Deployment. A joined
-## hero WITHOUT the rule locks the whole unit out ("a unit where ALL models have this rule").
-static func unit_all_models_ambush_redeploy(gu: GameUnit) -> bool:
-	if gu == null or not unit_carries_rule(gu, RULE_AMBUSH_REDEPLOY):
-		return false
-	if gu.has_method("get_attached_heroes"):
-		for h in gu.get_attached_heroes():
-			var hero := h as GameUnit
-			if hero != null and hero.get_alive_count() > 0 and not unit_carries_rule(hero, RULE_AMBUSH_REDEPLOY):
-				return false
-	return true
-
-
-## Whether `gu` may use its Ambush Re-Deployment right now: the rule on every model, alive, on the
-## table, and the once-per-game use still unspent.
-static func can_ambush_redeploy(gu: GameUnit) -> bool:
-	if gu == null or gu.is_destroyed() or gu.get_alive_count() <= 0:
-		return false
-	if bool(gu.unit_properties.get("ambush_redeploy_used", false)) or unit_in_reserve(gu):
-		return false
-	if gu.has_method("is_attached") and gu.is_attached():
-		return false   # an attached hero has no activation of its own — its host decides
-	return unit_all_models_ambush_redeploy(gu)
-
-
 ## PURE AI policy (documented heuristic, deliberately simple): withdraw when the unit is NOT sitting
 ## on a marker it would hand over, and it is under pressure — Shaken, or an enemy inside the 12"
 ## charge band. Holding ground beats a re-entry, and a safe unit gains nothing by leaving.
@@ -10688,50 +10652,6 @@ static func ambush_redeploy_allowed(gu: GameUnit) -> bool:
 	return bool(_claim_core.may_ambush_redeploy(profile, gu.get_alive_count() > 0,
 		bool(gu.unit_properties.get("ambush_redeploy_used", false)),
 		bool(gu.unit_properties.get("ambush_reserve", false)), gu.is_attached()))
-
-
-## Wave 1 of the Ambush variants: the names are matched EXACTLY. has_special_rule matches by PREFIX,
-## so an "Ambush Beacon" or "Ambush Re-Deployment" carrier passed this gate and was set aside off the
-## table although both deploy normally. Rapid Ambush and Surprise Attack are the true aliases —
-## "counts as having Ambush/Infiltrate" (the registry's claim decides, not the primitive stamp) —
-## and only the arrival ROUND differs (ambush_earliest_round).
-static func unit_has_ambush(gu: GameUnit) -> bool:
-	if gu == null:
-		return false
-	if unit_carries_rule(gu, RULE_AMBUSH) or unit_carries_rule(gu, RULE_INFILTRATE) \
-			or unit_carries_rule(gu, RULE_RAPID_AMBUSH):
-		return true
-	# Coverage wave (resolver audit): Ambush DATA aliases ("counts_as": Ambushing Piercing Shot …).
-	# The CLAIM, not the primitive stamp alone: counts_as (Infiltrate, Infiltrate Aura, Rapid Ambush,
-	# aofr Surprise Attack) or a family grant (gf/aof Surprise Attack → "grants": "Infiltrate").
-	# Beacon / Re-Deployment / Ambushing Piercing Shot stamp the primitive without claiming the
-	# family and stay OUT — the wave-1 tests pin that.
-	for e in RulesRegistry.unit_rules_of_primitive(gu, RULE_AMBUSH) + RulesRegistry.unit_rules_of_primitive(gu, RULE_INFILTRATE):
-		var ed := e as Dictionary
-		if str(ed["name"]) != RULE_AMBUSH and str(ed["name"]) != RULE_INFILTRATE \
-				and RulesRegistry.params_claim_ambush(ed.get("params", {}) as Dictionary):
-			return true
-	return false
-
-
-## The reserve-alias claim of `gu`, for the rules-must-log arrival line: {rule, counts_as} when `gu`
-## holds a NON-literal Ambush-family alias (Surprise Attack, …) — rule = the actual book name,
-## counts_as = the family word its registry entry claims. {} for literal-only or non-carriers.
-static func reserve_alias_claim(gu: GameUnit) -> Dictionary:
-	if gu == null:
-		return {}
-	for e in RulesRegistry.unit_rules_of_primitive(gu, RULE_AMBUSH) + RulesRegistry.unit_rules_of_primitive(gu, RULE_INFILTRATE):
-		var ed := e as Dictionary
-		if str(ed["name"]) == RULE_AMBUSH or str(ed["name"]) == RULE_INFILTRATE:
-			continue
-		var p := ed.get("params", {}) as Dictionary
-		if not RulesRegistry.params_claim_ambush(p):
-			continue
-		var family := str(p.get("counts_as", ""))
-		if family.is_empty():
-			family = str(p.get("grants", ""))
-		return {"rule": str(ed["name"]), "counts_as": family}
-	return {}
 
 
 ## Same item-grant-aware check for Scout (B9 scout phase).
