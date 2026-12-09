@@ -126,6 +126,26 @@ func test_spent_limited_weapon_is_neither_offered_nor_shown() -> void:
 	assert_array(shown).contains_exactly(["Rifle"])
 
 
+## volley_shots DOOR, RED on the table's list: 3.6.1 Ranged Shrouding holds only while the unit has not activated and
+## moved this round. Against a shrouded target that moved, the core fires the 24" rifle at 21" (no -6" cut); the table's
+## own list cut it to 18" and neither showed nor offered a weapon the core then rolled.
+func test_a_moved_shrouded_target_is_offered_the_weapon_the_core_fires() -> void:
+	var shooter := _armed(1, "Rifles", Vector3.ZERO, ["Rifle"])
+	var cannon := OPRApiClient.OPRWeapon.new()
+	cannon.name = "Cannon"
+	cannon.range_value = 36
+	cannon.attacks = 1
+	(shooter.source_data as OPRApiClient.OPRUnit).weapons.append(cannon)
+	var foe := _armed(2, "Veiled", Vector3(21.0 * INCH, 0, 0), [])
+	foe.unit_properties["special_rules"] = ["Ranged Shrouding"]
+	foe.unit_properties["act_moved_round"] = int(_main.opr_army_manager.current_round)
+	await E2EBoot.start_activation(_main, shooter)
+	var names: Array = _main._solo_split_fire_offer_names(shooter, foe)
+	assert_array(names) \
+		.override_failure_message("the moved shrouded target: the core fires the Rifle, the offer must name it (offered: %s)" % [names]) \
+		.contains_exactly(["Rifle", "Cannon"])
+
+
 ## volley_shots DOOR cost: the offer and the tracers ask the core once per call; a 20-model unit against a 10-model
 ## target must stay far below a frame hitch. Prints the worst of 10 calls (the PR body quotes it).
 func test_volley_record_cost_on_a_big_unit() -> void:
