@@ -85,7 +85,7 @@ func test_a_plain_banner_unit_shot_at_five_keeps_its_bonus_at_epoch_73() -> void
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	var target := _board_unit(1, ["Banner"])
 	_seed_first_die_three()
-	var passed: bool = await _main._solo_morale_test(target, "Victim", false, "", 5.0, -1.0)
+	var passed: bool = await MoraleHarness.morale_test(_main, target, "Victim", false, "", 5.0, -1.0)
 	assert_bool(passed).override_failure_message(
 		"a plain Banner keeps its +1 inside 9\"\n" + _log_text()).is_true()
 	assert_str(_log_text()).contains("gets +1 to morale test rolls")
@@ -96,7 +96,7 @@ func test_valiant_shot_at_five_loses_the_bonus_at_epoch_73() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	var target := _board_unit(1, ["Valiant"])
 	_seed_first_die_three()
-	var passed: bool = await _main._solo_morale_test(target, "Victim", false, "", 5.0, -1.0)
+	var passed: bool = await MoraleHarness.morale_test(_main, target, "Victim", false, "", 5.0, -1.0)
 	assert_bool(passed).override_failure_message(
 		"Valiant inside 9\" must lose the share\n" + _log_text()).is_false()
 	assert_bool(target.is_shaken).is_true()
@@ -107,7 +107,7 @@ func test_valiant_shot_at_ten_keeps_the_bonus_at_epoch_73() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	var target := _board_unit(1, ["Valiant"])
 	_seed_first_die_three()
-	var passed: bool = await _main._solo_morale_test(target, "Victim", false, "", 10.0, -1.0)
+	var passed: bool = await MoraleHarness.morale_test(_main, target, "Victim", false, "", 10.0, -1.0)
 	assert_bool(passed).override_failure_message(
 		"Valiant over 9\" keeps the +1\n" + _log_text()).is_true()
 	assert_str(_log_text()).contains("gets +1 to morale test rolls")
@@ -129,7 +129,7 @@ func test_epoch_72_keeps_the_old_valiant_reading() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
 	var target := _board_unit(1, ["Valiant"])
 	_seed_first_die_three()
-	var passed: bool = await _main._solo_morale_test(target, "Victim", false, "", 5.0, -1.0)
+	var passed: bool = await MoraleHarness.morale_test(_main, target, "Victim", false, "", 5.0, -1.0)
 	assert_bool(passed).override_failure_message(
 		"epoch 72 keeps the unconditional Valiant reading\n" + _log_text()).is_true()
 	assert_str(_log_text()).contains("gets +1 to morale test rolls")
@@ -271,7 +271,7 @@ func test_a_valiant_unit_names_valiant_in_the_positive_morale_line() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	var target := _board_unit(1, ["Valiant"])
 	_seed_first_die_three()
-	var passed: bool = await _main._solo_morale_test(target, "Victim", false, "", 10.0, -1.0)
+	var passed: bool = await MoraleHarness.morale_test(_main, target, "Victim", false, "", 10.0, -1.0)
 	assert_bool(passed).override_failure_message(
 		"Valiant over 9\" keeps its +1\n" + _log_text()).is_true()
 	assert_str(_log_text()).override_failure_message(
@@ -284,7 +284,7 @@ func test_hold_the_line_names_itself_in_the_positive_morale_line() -> void:
 	var target := _board_unit(1, ["Hold the Line"])
 	target.unit_properties["faction_folder"] = "human_defense_force"
 	_seed_first_die_three()
-	var passed: bool = await _main._solo_morale_test(target, "Victim", false, "", 10.0, -1.0)
+	var passed: bool = await MoraleHarness.morale_test(_main, target, "Victim", false, "", 10.0, -1.0)
 	assert_bool(passed).override_failure_message(
 		"Hold the Line keeps its +1 over 9\"\n" + _log_text()).is_true()
 	assert_str(_log_text()).override_failure_message(
@@ -296,7 +296,7 @@ func test_bravery_names_itself_in_the_positive_morale_line() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	var target := _board_unit(1, ["Bravery"])
 	_seed_first_die_three()
-	var passed: bool = await _main._solo_morale_test(target, "Victim", false, "", 10.0, -1.0)
+	var passed: bool = await MoraleHarness.morale_test(_main, target, "Victim", false, "", 10.0, -1.0)
 	assert_bool(passed).override_failure_message(
 		"Bravery keeps its +1\n" + _log_text()).is_true()
 	assert_str(_log_text()).override_failure_message(
@@ -309,13 +309,13 @@ func test_plain_banner_and_the_morale_rating_form_keep_their_names() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	var plain := _board_unit(1, ["Banner"])
 	_seed_first_die_three()
-	var passed: bool = await _main._solo_morale_test(plain, "Victim", false, "", 10.0, -1.0)
+	var passed: bool = await MoraleHarness.morale_test(_main, plain, "Victim", false, "", 10.0, -1.0)
 	assert_bool(passed).is_true()
 	assert_str(_log_text()).contains("Banner: Victim gets +1 to morale test rolls (passes on 3+)")
 	var rated := _board_unit(1, ["Morale(2)", "Hold the Line"], "Rated")
 	rated.unit_properties["faction_folder"] = "human_defense_force"
 	_seed_first_die_three()
-	var rated_passed: bool = await _main._solo_morale_test(rated, "Rated", false, "", 10.0, -1.0)
+	var rated_passed: bool = await MoraleHarness.morale_test(_main, rated, "Rated", false, "", 10.0, -1.0)
 	assert_bool(rated_passed).override_failure_message(
 		"Morale(2) + Hold the Line passes on 2+\n" + _log_text()).is_true()
 	assert_str(_log_text()).contains(

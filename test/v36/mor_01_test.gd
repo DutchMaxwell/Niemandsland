@@ -61,7 +61,7 @@ func _log_text() -> String:
 func _shaken_test(squad: GameUnit) -> void:
 	squad.is_shaken = true
 	_main.seed_tray_rng(7)
-	await _main._solo_morale_test(squad, "AI (%s)" % squad.get_name())
+	await MoraleHarness.morale_test(_main, squad, "AI (%s)" % squad.get_name())
 
 
 func test_most_models_decide_fearless_at_epoch_73() -> void:
