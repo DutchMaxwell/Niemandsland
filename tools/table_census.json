@@ -379,7 +379,7 @@
     "scripts/solo/ai_ev.gd:rule_on_all_models": ["@planner_shared", "scripts/main.gd:_solo_rule_on_all_models", "scripts/solo/act_recorder.gd:_melee_shroud_params", "scripts/solo/solo_controller.gd:melee_shroud_charge_in", "scripts/solo/solo_controller.gd:ranged_shroud_spec", "scripts/solo/ai_ev.gd:ctx_for"],
     "scripts/solo/ai_ev.gd:rule_on_most_models": ["@planner_shared", "scripts/main.gd:_solo_rule_on_most_models", "scripts/solo/solo_controller.gd:morale_bonus_named_of", "scripts/solo/solo_controller.gd:valiant_bonus_of", "scripts/solo/ai_ev.gd:ctx_for"],
     "scripts/solo/ai_ev.gd:most_models_of": ["@planner_shared"],
-    "scripts/solo/ai_ev.gd:regen_family_on": ["@planner_shared", "scripts/main.gd:_solo_regen_family_on"],
+    "scripts/solo/ai_ev.gd:regen_family_on": ["@planner_shared"],
     "scripts/solo/ai_ev.gd:rule_on_defence_family": ["@hit_save_shared", "@planner_shared", "scripts/solo/ai_ev.gd:ctx_for"],
     "scripts/solo/ai_ev.gd:guarded_family_on": ["@planner_shared", "scripts/solo/ai_ev.gd:ctx_for"],
     "scripts/solo/ai_ev.gd:most_models_family_on": ["@planner_shared", "scripts/solo/act_recorder.gd:_melee_shroud_params", "scripts/solo/solo_controller.gd:melee_shroud_charge_in", "scripts/solo/solo_controller.gd:ranged_shroud_spec", "scripts/solo/ai_ev.gd:ctx_for"],
