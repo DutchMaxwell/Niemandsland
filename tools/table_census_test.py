@@ -42,8 +42,9 @@ def run(root, *args):
     unless the call names its own --txt or --base (the old file ratchet; the repo itself checks against its base)."""
     if ("--write" in args or "--check" in args) and "--txt" not in args and "--base" not in args:
         args = (*args, "--txt", str(root / "test/one_core/table_census.txt"))
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}   # a local run, also inside CI
     return subprocess.run([sys.executable, str(SCRIPT), "--root", str(root), *args],
-                          capture_output=True, text=True, check=False)
+                          capture_output=True, text=True, check=False, env=env)
 
 
 def committed(root):
