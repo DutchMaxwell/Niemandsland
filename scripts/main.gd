@@ -3818,12 +3818,6 @@ func _on_solo_deploy_pressed() -> void:
 	if terrain_overlay != null:
 		for o in terrain_overlay.get_objectives():
 			objectives.append(Vector2(o.x, o.z))
-	# The ONE deploy terrain rule (NML-1088b): the physics probe against solid props, the container/ruin
-	# wall test on the overlay DATA, and the terrain class. It lives in AiDeployment so the arena harness
-	# deploys by exactly this rule — same seed, same placement, arena game or interactive game.
-	var blocked_tests: Dictionary = AiDeployment.make_blocked_tests(terrain_overlay)
-	var blocked_normal: Callable = blocked_tests["normal"]
-	var blocked_flying: Callable = blocked_tests["flying"]
 	# Seeded for reproducibility (solo convention); the seed lands in the console + battle log.
 	var seed_value: int = int(Time.get_unix_time_from_system()) % 100000
 	# "Start Deployment" (maintainer flow 2026-07-23, GF v3.5.1 p.6 verbatim): roll-off → the WINNER
@@ -3833,8 +3827,7 @@ func _on_solo_deploy_pressed() -> void:
 	# then the game starts with the roll-off winner taking round 1's first turn (p.7).
 	# The roll-off is the player's own step (maintainer 03.12.): nothing is rolled until "Roll off" is pressed.
 	_solo_deploy_fsm = {"phase": "rolloff", "human_turn": false,
-		"human_out": false, "objectives": objectives, "blocked_normal": blocked_normal,
-		"blocked_flying": blocked_flying, "seed": seed_value, "w": w, "d": d, "depth": depth,
+		"human_out": false, "objectives": objectives, "seed": seed_value, "w": w, "d": d, "depth": depth,
 		"human_placed": {}, "outcome": []}
 	_solo_deploy_ui_show("Deployment roll-off: you and NACHTMAHR each roll one die. The higher die picks a table edge and deploys first.",
 		"Roll off", _solo_deploy_roll_off)
@@ -4207,8 +4200,7 @@ func _solo_deploy_begin_side(ai_neg_z: bool) -> void:
 	var zmin: float = (-d / 2.0) if ai_neg_z else (d / 2.0 - depth)
 	var zone := Rect2(Vector2(-w / 2.0, zmin), Vector2(w, depth))
 	var queued: int = solo_controller.deploy_begin(zone, _solo_deploy_fsm.get("objectives", []),
-		_solo_deploy_fsm.get("blocked_normal", Callable()), _solo_deploy_fsm.get("blocked_flying", Callable()),
-		int(_solo_deploy_fsm.get("seed", 0)), _solo_deploy_gates_for(solo_controller.ai_slot))
+		Callable(), Callable(), int(_solo_deploy_fsm.get("seed", 0)), _solo_deploy_gates_for(solo_controller.ai_slot))
 	print("[Solo/AI] deployment queued: %d AI unit(s) (%d scouts held for the scout phase)" % [
 		queued, solo_controller.deploy_scouts_pending()])
 	# Ambush reserves on BOTH sides (GF/AoF v3.5.1 p.13 "May be set aside before deployment") —
@@ -8729,32 +8721,6 @@ func _solo_unit_wounds_now(unit: GameUnit) -> int:
 					if mi != null and mi.is_alive:
 						total += mi.wounds_current
 	return total
-
-
-const HERO_AURA_TOUGH := 9
-const HERO_AURA_REACH_IN := 6.0
-
-## Rules 3.6 hero aura (epoch 73): the friendly Hero with the best Quality, if it beats `own_quality`, that
-## lends `unit` its morale test: alive, not Shaken, in play, Tough(9)+, within 6" base edge to base edge
-## (`nearest_melee_gap_in`, the Spell Conduit measure). Such a Hero cannot be joined, so it is its own unit.
-## {} when no Hero helps, else {"hero": GameUnit, "quality": int}.
-func _solo_aura_hero_for_morale(unit: GameUnit, own_quality: int) -> Dictionary:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 or opr_army_manager == null or solo_controller == null:
-		return {}
-	var best: Dictionary = {}
-	for u in opr_army_manager.get_game_units_for_player(int(unit.unit_properties.get("player_id", 0))):
-		var hero := u as GameUnit
-		if hero == null or hero == unit or hero.get_alive_count() <= 0 or hero.is_shaken \
-				or SoloController.unit_in_reserve(hero) or unit.get_attached_heroes().has(hero):
-			continue
-		if not hero.is_hero() or AiEv.unit_rating(hero, "Tough") < HERO_AURA_TOUGH:
-			continue
-		var quality: int = hero.get_quality()
-		if quality >= int(best.get("quality", own_quality)):
-			continue
-		if solo_controller.nearest_melee_gap_in(unit, hero) <= HERO_AURA_REACH_IN:
-			best = {"hero": hero, "quality": quality}
-	return best
 
 
 func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken: bool) -> bool:
