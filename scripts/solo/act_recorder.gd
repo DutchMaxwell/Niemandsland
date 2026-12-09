@@ -1142,8 +1142,9 @@ static func _ledger_of(u: GameUnit) -> Dictionary:
 	# `speed_feat_used_<snake>` per rule): recorded as the DISPLAY names whose
 	# flag stands, the Storm Attack shape — the core's `State.feats_used` (per
 	# unit, the names already declared this game) matches the registry's own
-	# names without a snake-case round trip. `uses_per_game > 0` is the same
-	# predicate the spend itself scans.
+	# names without a snake-case round trip. `uses_per_game > 0` picks the
+	# family's entries ("Speed Feat", "Speed Feat Aura"); from 130 the core
+	# reads either name as the unit's one feat spent.
 	var feats: Array = []
 	for e in RulesRegistry.unit_rules_of_primitive(u, "Quick"):
 		var fn := str((e as Dictionary)["name"])

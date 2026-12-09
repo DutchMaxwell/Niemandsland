@@ -1873,28 +1873,20 @@ func _act(unit: GameUnit) -> Dictionary:
 		# byte-identical — everything above (report/record_decision) is developer-mode
 		# introspection the twin never reads.
 		AiActRecorder.traced(_move_act_seq, "bounding_d3", bounding_faces, bounding_plus, bounding_in)
-	# Coverage wave: Speed Feat family — once per GAME, +2\"/+2\" on one move (registry aliases of
-	# Quick carrying uses_per_game). NACHTMAHR spends it in the last two rounds' first move (the
-	# endgame push, where an extra 2\" buys arrivals), logged + recorded; the flag pins the once.
-	# E2 (EPOCH_76_MOVE_FIXES): the bonus still rides the planning bands, but the spend waits for the
-	# settled action (_settle_speed_feat) — a later re-gate may still turn this activation into a Hold.
+	# Coverage wave: the Speed Feat — once per GAME, +2\"/+4\" on one move. NACHTMAHR spends it in the last two rounds'
+	# first move (the endgame push, where an extra 2\" buys arrivals), logged + recorded; the flag pins the once. The core
+	# answers whether the unit's ONE feat is still open (`NmlCore.speed_feat_spend`; a Speed Feat Aura hands the unit that
+	# feat, EPOCH_130_SPEED_FEAT_FAMILY). E2 (EPOCH_76_MOVE_FIXES): the bonus still rides the planning bands, but the spend
+	# waits for the settled action (_settle_speed_feat) — a later re-gate may still turn this activation into a Hold.
 	var feats_pending: Array = []
-	for e in RulesRegistry.unit_rules_of_primitive(unit, "Quick"):
-		var edq := e as Dictionary
-		var spq: Dictionary = edq.get("params", {})
-		if int(spq.get("uses_per_game", 0)) <= 0:
-			continue
-		var flag := "speed_feat_used_%s" % str(edq["name"]).to_snake_case()
-		if bool(unit.unit_properties.get(flag, false)):
-			continue
-		if _rounds_left() > 2:
-			continue
-		var adv_b := float(spq.get("advance_mod", 2))
-		var rush_b := float(spq.get("rush_mod", 2))
+	var feat := CoreActivation.speed_feat_spend(self, unit) if _rounds_left() <= 2 else {}
+	if bool(feat.get("open", false)):
+		var adv_b := float(feat["advance_mod"])
+		var rush_b := float(feat["rush_mod"])
 		advance += adv_b
 		rush += rush_b
 		charge_reach += rush_b
-		var taken := {"name": str(edq["name"]), "advance": adv_b, "rush": rush_b}
+		var taken := {"name": str(feat["name"]), "advance": adv_b, "rush": rush_b}
 		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_76_MOVE_FIXES:
 			feats_pending.append(taken)
 		else:
@@ -8022,19 +8014,8 @@ static func delayed_action_member_of(gu: GameUnit) -> GameUnit:
 	return null
 
 
-## D22 (NML-984): the Speed Feat family entries (Quick primitive with `uses_per_game`) the unit has
-## NOT spent yet. The latch is the one NACHTMAHR's own endgame spend writes, so the radial entry, the
-## AI and the act ledger's feats_used all read one flag.
-static func unspent_speed_feats(gu: GameUnit) -> Array:
-	var out: Array = []
-	for e in RulesRegistry.unit_rules_of_primitive(gu, "Quick"):
-		var ed := e as Dictionary
-		if int((ed.get("params", {}) as Dictionary).get("uses_per_game", 0)) > 0 \
-				and not bool(gu.unit_properties.get(speed_feat_flag(str(ed["name"])), false)):
-			out.append(ed)
-	return out
-
-
+## The once-per-game Speed Feat latch of `rule_name` (the core's door names the feat, `NmlCore.speed_feat_spend`; a flag
+## written under "Speed Feat Aura" before EPOCH_130_SPEED_FEAT_FAMILY still closes the unit's one feat in the core).
 static func speed_feat_flag(rule_name: String) -> String:
 	return "speed_feat_used_%s" % rule_name.to_snake_case()
 
