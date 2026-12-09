@@ -2432,7 +2432,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 127, "the live epoch is EPOCH_127_ROTATED_GRID_CELLS");
+        assert_eq!(CURRENT_RULES_EPOCH, 129, "the live epoch is EPOCH_129_NO_RETREAT_UNIT");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2442,11 +2442,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":127}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":129}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 127"
+            "a fresh play_game() now stamps the bumped epoch, 129"
         );
     }
 
