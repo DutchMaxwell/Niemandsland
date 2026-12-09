@@ -8,9 +8,8 @@ extends SceneTree
 ## and the box fleet).
 
 ## The classes the retired stamps reached and the BattleSim chain does not: kept in this
-## script's compile reach, so a bare autoload name in their chain still dies here (a planted
-## one in objective_layout.gd is red with this line only).
-var _compile_reach: Array = [ObjectiveLayout, SoloDifficulty]
+## script's compile reach, so a bare autoload name in their chain still dies here.
+var _compile_reach: Array = [SoloDifficulty]
 
 
 func _init() -> void:

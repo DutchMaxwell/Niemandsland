@@ -1,0 +1,4760 @@
+{
+ "note": "ObjectiveLayout.generate stamps frozen before its deletion (one-core D2 DROP); board = the test's _cells(), n 24, 72 x 48",
+ "cases": [
+  {
+   "style": "anywhere",
+   "seed": 1,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 3,
+    "first_placer": 2,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [],
+    "placed_by": [],
+    "swept": 0
+   }
+  },
+  {
+   "style": "anywhere",
+   "seed": 1,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [],
+    "placed_by": [],
+    "swept": 0
+   }
+  },
+  {
+   "style": "anywhere",
+   "seed": 1,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 2,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [],
+    "placed_by": [],
+    "swept": 0
+   }
+  },
+  {
+   "style": "anywhere",
+   "seed": 7,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 2,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [],
+    "placed_by": [],
+    "swept": 0
+   }
+  },
+  {
+   "style": "anywhere",
+   "seed": 7,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [],
+    "placed_by": [],
+    "swept": 0
+   }
+  },
+  {
+   "style": "anywhere",
+   "seed": 7,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 2,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [],
+    "placed_by": [],
+    "swept": 0
+   }
+  },
+  {
+   "style": "anywhere",
+   "seed": 42,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [],
+    "placed_by": [],
+    "swept": 0
+   }
+  },
+  {
+   "style": "anywhere",
+   "seed": 42,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [],
+    "placed_by": [],
+    "swept": 0
+   }
+  },
+  {
+   "style": "anywhere",
+   "seed": 42,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [],
+    "placed_by": [],
+    "swept": 0
+   }
+  },
+  {
+   "style": "anywhere",
+   "seed": 991,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 3,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [],
+    "placed_by": [],
+    "swept": 0
+   }
+  },
+  {
+   "style": "anywhere",
+   "seed": 991,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [],
+    "placed_by": [],
+    "swept": 0
+   }
+  },
+  {
+   "style": "anywhere",
+   "seed": 991,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [],
+    "placed_by": [],
+    "swept": 0
+   }
+  },
+  {
+   "style": "anywhere",
+   "seed": 123456789,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [],
+    "placed_by": [],
+    "swept": 0
+   }
+  },
+  {
+   "style": "anywhere",
+   "seed": 123456789,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [],
+    "placed_by": [],
+    "swept": 0
+   }
+  },
+  {
+   "style": "anywhere",
+   "seed": 123456789,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [],
+    "placed_by": [],
+    "swept": 0
+   }
+  },
+  {
+   "style": "disordered",
+   "seed": 1,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 3,
+    "first_placer": 2,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      26,
+      -1
+     ],
+     [
+      -22,
+      -7
+     ],
+     [
+      2,
+      -3
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "disordered",
+   "seed": 1,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      1,
+      -20
+     ],
+     [
+      -5,
+      20
+     ],
+     [
+      6,
+      -1
+     ],
+     [
+      0,
+      8
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "disordered",
+   "seed": 1,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 2,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      26,
+      -1
+     ],
+     [
+      -22,
+      -7
+     ],
+     [
+      2,
+      -3
+     ],
+     [
+      7,
+      6
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "disordered",
+   "seed": 7,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 2,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -15,
+      -5
+     ],
+     [
+      11,
+      -6
+     ],
+     [
+      -9,
+      10
+     ],
+     [
+      26,
+      2
+     ],
+     [
+      0,
+      -3
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "disordered",
+   "seed": 7,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -6,
+      -4
+     ],
+     [
+      3,
+      -3
+     ],
+     [
+      -11,
+      -12
+     ],
+     [
+      23,
+      -8
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "disordered",
+   "seed": 7,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 2,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -15,
+      -5
+     ],
+     [
+      11,
+      -6
+     ],
+     [
+      -9,
+      10
+     ],
+     [
+      26,
+      2
+     ],
+     [
+      0,
+      -3
+     ],
+     [
+      0,
+      14
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "disordered",
+   "seed": 42,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      12,
+      -12
+     ],
+     [
+      -24,
+      -2
+     ],
+     [
+      -14,
+      6
+     ],
+     [
+      2,
+      10
+     ],
+     [
+      -13,
+      -15
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "disordered",
+   "seed": 42,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -22,
+      9
+     ],
+     [
+      4,
+      18
+     ],
+     [
+      25,
+      -2
+     ],
+     [
+      -7,
+      -17
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "disordered",
+   "seed": 42,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      12,
+      -12
+     ],
+     [
+      -24,
+      -2
+     ],
+     [
+      -14,
+      6
+     ],
+     [
+      2,
+      10
+     ],
+     [
+      -13,
+      -15
+     ],
+     [
+      20,
+      -3
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "disordered",
+   "seed": 991,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 3,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -16,
+      12
+     ],
+     [
+      21,
+      8
+     ],
+     [
+      14,
+      -11
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "disordered",
+   "seed": 991,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -21,
+      0
+     ],
+     [
+      8,
+      -11
+     ],
+     [
+      -10,
+      -6
+     ],
+     [
+      22,
+      -7
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "disordered",
+   "seed": 991,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -16,
+      12
+     ],
+     [
+      21,
+      8
+     ],
+     [
+      14,
+      -11
+     ],
+     [
+      -18,
+      -4
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "disordered",
+   "seed": 123456789,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      27,
+      5
+     ],
+     [
+      -20,
+      3
+     ],
+     [
+      14,
+      12
+     ],
+     [
+      -5,
+      18
+     ],
+     [
+      -7,
+      -19
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "disordered",
+   "seed": 123456789,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      9,
+      -15
+     ],
+     [
+      4,
+      9
+     ],
+     [
+      1,
+      -4
+     ],
+     [
+      -11,
+      10
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "disordered",
+   "seed": 123456789,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      27,
+      5
+     ],
+     [
+      -20,
+      3
+     ],
+     [
+      14,
+      12
+     ],
+     [
+      -5,
+      18
+     ],
+     [
+      -7,
+      -19
+     ],
+     [
+      6,
+      -10
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "edge_band_12",
+   "seed": 1,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 3,
+    "first_placer": 2,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      19,
+      -6
+     ],
+     [
+      -22,
+      -7
+     ],
+     [
+      2,
+      -3
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "edge_band_12",
+   "seed": 1,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      6,
+      -1
+     ],
+     [
+      0,
+      8
+     ],
+     [
+      22,
+      -9
+     ],
+     [
+      -12,
+      2
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "edge_band_12",
+   "seed": 1,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 2,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      19,
+      -6
+     ],
+     [
+      -22,
+      -7
+     ],
+     [
+      2,
+      -3
+     ],
+     [
+      7,
+      6
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "edge_band_12",
+   "seed": 7,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 2,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -15,
+      -5
+     ],
+     [
+      11,
+      -6
+     ],
+     [
+      -9,
+      10
+     ],
+     [
+      0,
+      -3
+     ],
+     [
+      12,
+      4
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "edge_band_12",
+   "seed": 7,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -6,
+      -4
+     ],
+     [
+      3,
+      -3
+     ],
+     [
+      23,
+      -8
+     ],
+     [
+      -23,
+      1
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "edge_band_12",
+   "seed": 7,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 2,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -15,
+      -5
+     ],
+     [
+      11,
+      -6
+     ],
+     [
+      -9,
+      10
+     ],
+     [
+      0,
+      -3
+     ],
+     [
+      12,
+      4
+     ],
+     [
+      -23,
+      2
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "edge_band_12",
+   "seed": 42,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      12,
+      -9
+     ],
+     [
+      -14,
+      6
+     ],
+     [
+      2,
+      10
+     ],
+     [
+      20,
+      -3
+     ],
+     [
+      21,
+      8
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "edge_band_12",
+   "seed": 42,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -22,
+      9
+     ],
+     [
+      13,
+      0
+     ],
+     [
+      -1,
+      8
+     ],
+     [
+      -10,
+      1
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "edge_band_12",
+   "seed": 42,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      12,
+      -9
+     ],
+     [
+      -14,
+      6
+     ],
+     [
+      2,
+      10
+     ],
+     [
+      20,
+      -3
+     ],
+     [
+      21,
+      8
+     ],
+     [
+      -15,
+      -7
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "edge_band_12",
+   "seed": 991,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 3,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      21,
+      8
+     ],
+     [
+      14,
+      -11
+     ],
+     [
+      -18,
+      -4
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "edge_band_12",
+   "seed": 991,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -21,
+      0
+     ],
+     [
+      8,
+      -11
+     ],
+     [
+      -10,
+      -6
+     ],
+     [
+      22,
+      -7
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "edge_band_12",
+   "seed": 991,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      21,
+      8
+     ],
+     [
+      14,
+      -11
+     ],
+     [
+      -18,
+      -4
+     ],
+     [
+      2,
+      -1
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "edge_band_12",
+   "seed": 123456789,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -20,
+      3
+     ],
+     [
+      6,
+      -10
+     ],
+     [
+      -20,
+      -9
+     ],
+     [
+      3,
+      -1
+     ],
+     [
+      17,
+      7
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "edge_band_12",
+   "seed": 123456789,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      4,
+      9
+     ],
+     [
+      1,
+      -4
+     ],
+     [
+      -11,
+      10
+     ],
+     [
+      -21,
+      2
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "edge_band_12",
+   "seed": 123456789,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -20,
+      3
+     ],
+     [
+      6,
+      -10
+     ],
+     [
+      -20,
+      -9
+     ],
+     [
+      3,
+      -1
+     ],
+     [
+      17,
+      7
+     ],
+     [
+      5,
+      10
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "front_line",
+   "seed": 1,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 3,
+    "first_placer": 2,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      26,
+      -1
+     ],
+     [
+      -22,
+      -7
+     ],
+     [
+      -26,
+      9
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "front_line",
+   "seed": 1,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      26,
+      9
+     ],
+     [
+      6,
+      -1
+     ],
+     [
+      0,
+      8
+     ],
+     [
+      22,
+      -9
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "front_line",
+   "seed": 1,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 2,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      26,
+      -1
+     ],
+     [
+      -22,
+      -7
+     ],
+     [
+      -26,
+      9
+     ],
+     [
+      2,
+      -3
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "front_line",
+   "seed": 7,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 2,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -15,
+      -5
+     ],
+     [
+      -29,
+      -6
+     ],
+     [
+      -30,
+      5
+     ],
+     [
+      11,
+      -6
+     ],
+     [
+      -9,
+      10
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "front_line",
+   "seed": 7,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -6,
+      -4
+     ],
+     [
+      -28,
+      -6
+     ],
+     [
+      3,
+      -3
+     ],
+     [
+      23,
+      -8
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "front_line",
+   "seed": 7,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 2,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -15,
+      -5
+     ],
+     [
+      -29,
+      -6
+     ],
+     [
+      -30,
+      5
+     ],
+     [
+      11,
+      -6
+     ],
+     [
+      -9,
+      10
+     ],
+     [
+      26,
+      2
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "front_line",
+   "seed": 42,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      12,
+      -9
+     ],
+     [
+      -24,
+      -2
+     ],
+     [
+      -14,
+      6
+     ],
+     [
+      2,
+      10
+     ],
+     [
+      20,
+      -3
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "front_line",
+   "seed": 42,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -22,
+      9
+     ],
+     [
+      25,
+      -2
+     ],
+     [
+      -32,
+      11
+     ],
+     [
+      13,
+      0
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "front_line",
+   "seed": 42,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      12,
+      -9
+     ],
+     [
+      -24,
+      -2
+     ],
+     [
+      -14,
+      6
+     ],
+     [
+      2,
+      10
+     ],
+     [
+      20,
+      -3
+     ],
+     [
+      -31,
+      -8
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "front_line",
+   "seed": 991,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 3,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      21,
+      8
+     ],
+     [
+      14,
+      -11
+     ],
+     [
+      -18,
+      -4
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "front_line",
+   "seed": 991,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -21,
+      0
+     ],
+     [
+      8,
+      -11
+     ],
+     [
+      -10,
+      -6
+     ],
+     [
+      22,
+      -7
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "front_line",
+   "seed": 991,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      21,
+      8
+     ],
+     [
+      14,
+      -11
+     ],
+     [
+      -18,
+      -4
+     ],
+     [
+      2,
+      -1
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "front_line",
+   "seed": 123456789,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      27,
+      5
+     ],
+     [
+      -20,
+      3
+     ],
+     [
+      -26,
+      11
+     ],
+     [
+      6,
+      -10
+     ],
+     [
+      -20,
+      -9
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "front_line",
+   "seed": 123456789,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      4,
+      9
+     ],
+     [
+      1,
+      -4
+     ],
+     [
+      -11,
+      10
+     ],
+     [
+      -27,
+      4
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "front_line",
+   "seed": 123456789,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      27,
+      5
+     ],
+     [
+      -20,
+      3
+     ],
+     [
+      -26,
+      11
+     ],
+     [
+      6,
+      -10
+     ],
+     [
+      -20,
+      -9
+     ],
+     [
+      -32,
+      0
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "ground_war",
+   "seed": 1,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 3,
+    "first_placer": 2,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      8,
+      -19
+     ],
+     [
+      2,
+      -3
+     ],
+     [
+      7,
+      6
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "ground_war",
+   "seed": 1,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      1,
+      -20
+     ],
+     [
+      -5,
+      20
+     ],
+     [
+      6,
+      -1
+     ],
+     [
+      0,
+      8
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "ground_war",
+   "seed": 1,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 2,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      8,
+      -19
+     ],
+     [
+      2,
+      -3
+     ],
+     [
+      7,
+      6
+     ],
+     [
+      -6,
+      2
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "ground_war",
+   "seed": 7,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 2,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      11,
+      -6
+     ],
+     [
+      -9,
+      10
+     ],
+     [
+      -9,
+      -5
+     ],
+     [
+      0,
+      -3
+     ],
+     [
+      0,
+      14
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "ground_war",
+   "seed": 7,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -6,
+      -4
+     ],
+     [
+      3,
+      -3
+     ],
+     [
+      -11,
+      -12
+     ],
+     [
+      7,
+      20
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "ground_war",
+   "seed": 7,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 2,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      11,
+      -6
+     ],
+     [
+      -9,
+      10
+     ],
+     [
+      -9,
+      -5
+     ],
+     [
+      0,
+      -3
+     ],
+     [
+      0,
+      14
+     ],
+     [
+      8,
+      -18
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "ground_war",
+   "seed": 42,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      7,
+      -17
+     ],
+     [
+      2,
+      10
+     ],
+     [
+      10,
+      -7
+     ],
+     [
+      -5,
+      3
+     ],
+     [
+      -3,
+      21
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "ground_war",
+   "seed": 42,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -9,
+      19
+     ],
+     [
+      4,
+      18
+     ],
+     [
+      -7,
+      -17
+     ],
+     [
+      5,
+      -20
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "ground_war",
+   "seed": 42,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      7,
+      -17
+     ],
+     [
+      2,
+      10
+     ],
+     [
+      10,
+      -7
+     ],
+     [
+      -5,
+      3
+     ],
+     [
+      -3,
+      21
+     ],
+     [
+      -7,
+      -14
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "ground_war",
+   "seed": 991,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 3,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      2,
+      -1
+     ],
+     [
+      11,
+      19
+     ],
+     [
+      1,
+      17
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "ground_war",
+   "seed": 991,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      8,
+      -11
+     ],
+     [
+      -10,
+      -6
+     ],
+     [
+      10,
+      16
+     ],
+     [
+      -6,
+      4
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "ground_war",
+   "seed": 991,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      2,
+      -1
+     ],
+     [
+      11,
+      19
+     ],
+     [
+      1,
+      17
+     ],
+     [
+      -4,
+      -19
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "ground_war",
+   "seed": 123456789,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -5,
+      18
+     ],
+     [
+      -7,
+      -19
+     ],
+     [
+      6,
+      -10
+     ],
+     [
+      3,
+      -1
+     ],
+     [
+      5,
+      10
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "ground_war",
+   "seed": 123456789,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      9,
+      -15
+     ],
+     [
+      4,
+      9
+     ],
+     [
+      1,
+      -4
+     ],
+     [
+      -11,
+      10
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "ground_war",
+   "seed": 123456789,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -5,
+      18
+     ],
+     [
+      -7,
+      -19
+     ],
+     [
+      6,
+      -10
+     ],
+     [
+      3,
+      -1
+     ],
+     [
+      5,
+      10
+     ],
+     [
+      -7,
+      9
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "opposing_forces",
+   "seed": 1,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 3,
+    "first_placer": 2,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -22,
+      -7
+     ],
+     [
+      25,
+      15
+     ],
+     [
+      -23,
+      -16
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "opposing_forces",
+   "seed": 1,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      26,
+      9
+     ],
+     [
+      1,
+      -20
+     ],
+     [
+      -18,
+      -12
+     ],
+     [
+      -5,
+      20
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "opposing_forces",
+   "seed": 1,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 2,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -22,
+      -7
+     ],
+     [
+      25,
+      15
+     ],
+     [
+      -23,
+      -16
+     ],
+     [
+      8,
+      -19
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "opposing_forces",
+   "seed": 7,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 2,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -15,
+      -5
+     ],
+     [
+      -29,
+      -6
+     ],
+     [
+      13,
+      20
+     ],
+     [
+      11,
+      -6
+     ],
+     [
+      -9,
+      10
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "opposing_forces",
+   "seed": 7,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -13,
+      -21
+     ],
+     [
+      -6,
+      -4
+     ],
+     [
+      -28,
+      -6
+     ],
+     [
+      3,
+      -3
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "opposing_forces",
+   "seed": 7,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 2,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -15,
+      -5
+     ],
+     [
+      -29,
+      -6
+     ],
+     [
+      13,
+      20
+     ],
+     [
+      11,
+      -6
+     ],
+     [
+      -9,
+      10
+     ],
+     [
+      -29,
+      -18
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "opposing_forces",
+   "seed": 42,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      7,
+      -17
+     ],
+     [
+      -31,
+      -18
+     ],
+     [
+      -24,
+      -2
+     ],
+     [
+      2,
+      10
+     ],
+     [
+      -19,
+      -18
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "opposing_forces",
+   "seed": 42,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -9,
+      19
+     ],
+     [
+      4,
+      18
+     ],
+     [
+      -7,
+      -17
+     ],
+     [
+      5,
+      -20
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "opposing_forces",
+   "seed": 42,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      7,
+      -17
+     ],
+     [
+      -31,
+      -18
+     ],
+     [
+      -24,
+      -2
+     ],
+     [
+      2,
+      10
+     ],
+     [
+      -19,
+      -18
+     ],
+     [
+      24,
+      19
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "opposing_forces",
+   "seed": 991,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 3,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      21,
+      8
+     ],
+     [
+      -18,
+      -4
+     ],
+     [
+      2,
+      -1
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "opposing_forces",
+   "seed": 991,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -14,
+      -3
+     ],
+     [
+      8,
+      -11
+     ],
+     [
+      10,
+      16
+     ],
+     [
+      -18,
+      -12
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "opposing_forces",
+   "seed": 991,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      21,
+      8
+     ],
+     [
+      -18,
+      -4
+     ],
+     [
+      2,
+      -1
+     ],
+     [
+      -13,
+      -19
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "opposing_forces",
+   "seed": 123456789,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      27,
+      5
+     ],
+     [
+      33,
+      17
+     ],
+     [
+      14,
+      12
+     ],
+     [
+      -26,
+      -14
+     ],
+     [
+      -5,
+      18
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "opposing_forces",
+   "seed": 123456789,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      9,
+      -15
+     ],
+     [
+      4,
+      9
+     ],
+     [
+      -20,
+      -16
+     ],
+     [
+      20,
+      17
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "opposing_forces",
+   "seed": 123456789,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      27,
+      5
+     ],
+     [
+      33,
+      17
+     ],
+     [
+      14,
+      12
+     ],
+     [
+      -26,
+      -14
+     ],
+     [
+      -5,
+      18
+     ],
+     [
+      24,
+      21
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "side_battle",
+   "seed": 1,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 3,
+    "first_placer": 2,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      26,
+      -1
+     ],
+     [
+      28,
+      -18
+     ],
+     [
+      -26,
+      9
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "side_battle",
+   "seed": 1,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      26,
+      -12
+     ],
+     [
+      6,
+      -1
+     ],
+     [
+      0,
+      8
+     ],
+     [
+      -22,
+      20
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "side_battle",
+   "seed": 1,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 2,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      26,
+      -1
+     ],
+     [
+      28,
+      -18
+     ],
+     [
+      -26,
+      9
+     ],
+     [
+      2,
+      -3
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "side_battle",
+   "seed": 7,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 2,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -15,
+      -5
+     ],
+     [
+      -30,
+      5
+     ],
+     [
+      11,
+      -6
+     ],
+     [
+      -9,
+      10
+     ],
+     [
+      20,
+      -15
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "side_battle",
+   "seed": 7,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -6,
+      -4
+     ],
+     [
+      3,
+      -3
+     ],
+     [
+      -20,
+      20
+     ],
+     [
+      23,
+      -8
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "side_battle",
+   "seed": 7,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 2,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -15,
+      -5
+     ],
+     [
+      -30,
+      5
+     ],
+     [
+      11,
+      -6
+     ],
+     [
+      -9,
+      10
+     ],
+     [
+      20,
+      -15
+     ],
+     [
+      0,
+      -3
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "side_battle",
+   "seed": 42,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      12,
+      -12
+     ],
+     [
+      -24,
+      1
+     ],
+     [
+      -14,
+      6
+     ],
+     [
+      2,
+      10
+     ],
+     [
+      -16,
+      20
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "side_battle",
+   "seed": 42,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -22,
+      9
+     ],
+     [
+      33,
+      -19
+     ],
+     [
+      25,
+      -2
+     ],
+     [
+      -15,
+      19
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "side_battle",
+   "seed": 42,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      12,
+      -12
+     ],
+     [
+      -24,
+      1
+     ],
+     [
+      -14,
+      6
+     ],
+     [
+      2,
+      10
+     ],
+     [
+      -16,
+      20
+     ],
+     [
+      19,
+      -20
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "side_battle",
+   "seed": 991,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 3,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -16,
+      12
+     ],
+     [
+      14,
+      -11
+     ],
+     [
+      2,
+      -1
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "side_battle",
+   "seed": 991,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -20,
+      14
+     ],
+     [
+      -21,
+      0
+     ],
+     [
+      8,
+      -11
+     ],
+     [
+      -10,
+      -6
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "side_battle",
+   "seed": 991,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -16,
+      12
+     ],
+     [
+      14,
+      -11
+     ],
+     [
+      2,
+      -1
+     ],
+     [
+      -16,
+      -4
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "side_battle",
+   "seed": 123456789,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -20,
+      3
+     ],
+     [
+      -26,
+      11
+     ],
+     [
+      31,
+      -21
+     ],
+     [
+      -5,
+      12
+     ],
+     [
+      6,
+      -10
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "side_battle",
+   "seed": 123456789,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      9,
+      -15
+     ],
+     [
+      4,
+      9
+     ],
+     [
+      -14,
+      16
+     ],
+     [
+      30,
+      -16
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "side_battle",
+   "seed": 123456789,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -20,
+      3
+     ],
+     [
+      -26,
+      11
+     ],
+     [
+      31,
+      -21
+     ],
+     [
+      -5,
+      12
+     ],
+     [
+      6,
+      -10
+     ],
+     [
+      3,
+      -1
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "spearhead",
+   "seed": 1,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 3,
+    "first_placer": 2,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      25,
+      15
+     ],
+     [
+      28,
+      -18
+     ],
+     [
+      -23,
+      -16
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "spearhead",
+   "seed": 1,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      1,
+      -20
+     ],
+     [
+      -18,
+      -12
+     ],
+     [
+      -5,
+      20
+     ],
+     [
+      6,
+      -1
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "spearhead",
+   "seed": 1,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 2,
+    "layout_seed": 1,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      25,
+      15
+     ],
+     [
+      28,
+      -18
+     ],
+     [
+      -23,
+      -16
+     ],
+     [
+      8,
+      -19
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "spearhead",
+   "seed": 7,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 2,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -15,
+      -5
+     ],
+     [
+      13,
+      20
+     ],
+     [
+      11,
+      -6
+     ],
+     [
+      -9,
+      10
+     ],
+     [
+      -29,
+      -18
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "spearhead",
+   "seed": 7,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -13,
+      -21
+     ],
+     [
+      -6,
+      -4
+     ],
+     [
+      3,
+      -3
+     ],
+     [
+      -11,
+      -12
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "spearhead",
+   "seed": 7,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 2,
+    "layout_seed": 7,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -15,
+      -5
+     ],
+     [
+      13,
+      20
+     ],
+     [
+      11,
+      -6
+     ],
+     [
+      -9,
+      10
+     ],
+     [
+      -29,
+      -18
+     ],
+     [
+      -16,
+      -16
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "spearhead",
+   "seed": 42,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      12,
+      -12
+     ],
+     [
+      -14,
+      6
+     ],
+     [
+      2,
+      10
+     ],
+     [
+      -23,
+      -21
+     ],
+     [
+      7,
+      -21
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "spearhead",
+   "seed": 42,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -9,
+      19
+     ],
+     [
+      4,
+      18
+     ],
+     [
+      -7,
+      -17
+     ],
+     [
+      5,
+      -20
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "spearhead",
+   "seed": 42,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 1,
+    "layout_seed": 42,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      12,
+      -12
+     ],
+     [
+      -14,
+      6
+     ],
+     [
+      2,
+      10
+     ],
+     [
+      -23,
+      -21
+     ],
+     [
+      7,
+      -21
+     ],
+     [
+      -16,
+      20
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "spearhead",
+   "seed": 991,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 3,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -16,
+      12
+     ],
+     [
+      14,
+      -11
+     ],
+     [
+      2,
+      -1
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "spearhead",
+   "seed": 991,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -20,
+      14
+     ],
+     [
+      -14,
+      -3
+     ],
+     [
+      8,
+      -11
+     ],
+     [
+      24,
+      -13
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "spearhead",
+   "seed": 991,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 1,
+    "layout_seed": 991,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      -16,
+      12
+     ],
+     [
+      14,
+      -11
+     ],
+     [
+      2,
+      -1
+     ],
+     [
+      -27,
+      18
+     ]
+    ],
+    "placed_by": [
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "spearhead",
+   "seed": 123456789,
+   "mission": {
+
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 5,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      31,
+      -21
+     ],
+     [
+      14,
+      12
+     ],
+     [
+      -5,
+      18
+     ],
+     [
+      24,
+      21
+     ],
+     [
+      -7,
+      -19
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "spearhead",
+   "seed": 123456789,
+   "mission": {
+    "markers": {
+     "count": 4
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 4,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      9,
+      -15
+     ],
+     [
+      4,
+      9
+     ],
+     [
+      -20,
+      -16
+     ],
+     [
+      20,
+      17
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  },
+  {
+   "style": "spearhead",
+   "seed": 123456789,
+   "mission": {
+    "markers": {
+     "count": "d3+3"
+    }
+   },
+   "stamp": {
+    "mode": "rulebook",
+    "count_roll": 6,
+    "first_placer": 2,
+    "layout_seed": 123456789,
+    "edge_margin_in": 3,
+    "positions": [
+     [
+      31,
+      -21
+     ],
+     [
+      14,
+      12
+     ],
+     [
+      -5,
+      18
+     ],
+     [
+      24,
+      21
+     ],
+     [
+      -7,
+      -19
+     ],
+     [
+      -20,
+      -16
+     ]
+    ],
+    "placed_by": [
+     2,
+     1,
+     2,
+     1,
+     2,
+     1
+    ],
+    "swept": 0
+   }
+  }
+ ]
+}

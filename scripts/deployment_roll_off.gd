@@ -34,7 +34,8 @@ static func roll(rng: RandomNumberGenerator) -> Dictionary:
 
 ## The roll-off through the rules core (`NmlCore.roll_off`) on `rng`'s own stream: the same dice, in the same order,
 ## the table drew itself, and `rng` goes on after the last die. Returns {"attempts": [[d1, d2], ...], "winner": 1 or 2}.
-## Every roll-off of the table comes here (this one, the arena's `SoloController.roll_off`, `ObjectiveLayout._roll_off`):
+## Every roll-off of the table comes here (this one, the arena's `SoloController.roll_off`; the objective
+## layout's roll-off is drawn inside the core's `objectives::generate`):
 ## no table code draws roll-off dice.
 static func core_roll(rng: RandomNumberGenerator) -> Dictionary:
 	var r: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("roll_off", rng.state)

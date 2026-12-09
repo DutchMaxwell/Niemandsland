@@ -2,7 +2,8 @@ extends GdUnitTestSuite
 ## One-core D2 (DOOR): the rulebook objective layout ("PLACING OBJECTIVES": D3+2 markers, the roll-off for the first
 ## placer, then alternate markers outside both deployment zones, over 9" apart, never on impassable terrain) comes from
 ## the rules core, `NmlCore.objectives_generate`. Parity: the door's stamp equals the table's `ObjectiveLayout.generate`
-## stamp field for field on every polygon style of the catalog, fixed and rolled counts and a board with containers.
+## stamp (frozen before the table's layout was deleted) field for field on every polygon style of the catalog, fixed and
+## rolled counts and a board with containers.
 
 const CONTAINER := 3
 
@@ -24,34 +25,40 @@ func _cells() -> Dictionary:
 	return cells
 
 
-func _polygon_style(id: String) -> bool:
-	var zones: Dictionary = DeploymentCatalog.get_style(id).get("zones", {})
-	for pk in zones:
-		for poly in zones[pk]:
-			if not (poly is Array):
-				return false   # a disc zone: the table's layout cannot read it (the core can)
-	return true
+## The table's `ObjectiveLayout.generate` stamps, frozen right before its deletion (one-core D2 DROP): every polygon
+## style of the catalog x 5 seeds x 3 count forms on `_cells()` (n 24, 72 x 48).
+const FROZEN := "res://test/fixtures/one_core/frozen_objective_layout.json"
 
 
-func test_the_door_draws_the_table_layout_on_every_style() -> void:
+func test_the_door_draws_the_frozen_table_layout_on_every_style() -> void:
 	var core := _core()
+	var cases: Array = (JSON.parse_string(FileAccess.get_file_as_string(FROZEN)) as Dictionary)["cases"]
 	var compared := 0
-	for id in DeploymentCatalog.style_ids():
-		if not _polygon_style(str(id)):
-			continue
-		var style := DeploymentCatalog.get_style(str(id))
-		for seed_v in [1, 7, 42, 991, 123456789]:
-			for mission in [{}, {"markers": {"count": 4}}, {"markers": {"count": "d3+3"}}]:
-				var table := ObjectiveLayout.generate(seed_v, mission, style, _cells(), 24)
-				var door: Dictionary = _main_script().core_objectives_generate(core, seed_v, mission, style, _cells(), 24, 72.0, 48.0)
-				for k in ["count_roll", "first_placer", "layout_seed", "edge_margin_in", "swept", "mode"]:
-					assert_str(str(door.get(k))).override_failure_message("%s seed %d %s: %s" % [id, seed_v, mission, k]) \
-						.is_equal(str(table[k]))
-				assert_str(str(door.get("positions"))).override_failure_message("%s seed %d %s: positions" % [id, seed_v, mission]) \
-					.is_equal(str(table["positions"]))
-				assert_str(str(Array(door.get("placed_by")))).is_equal(str(table["placed_by"]))
-				compared += 1
-	assert_int(compared).override_failure_message("no style compared: the parity scan is blind").is_greater(10)
+	for c: Dictionary in cases:
+		var id := str(c["style"])
+		var seed_v := int(c["seed"])
+		var mission: Dictionary = c["mission"]
+		var table: Dictionary = c["stamp"]
+		var door: Dictionary = _main_script().core_objectives_generate(core, seed_v, mission,
+			DeploymentCatalog.get_style(id), _cells(), 24, 72.0, 48.0)
+		for k in ["count_roll", "first_placer", "layout_seed", "edge_margin_in", "swept", "mode"]:
+			assert_str(str(door.get(k))).override_failure_message("%s seed %d %s: %s" % [id, seed_v, mission, k]) \
+				.is_equal(str(table[k]).trim_suffix(".0"))
+		assert_str(JSON.stringify(_ints(door.get("positions")))).override_failure_message("%s seed %d %s: positions" % [id, seed_v, mission]) \
+			.is_equal(JSON.stringify(_ints(table["positions"])))
+		assert_str(JSON.stringify(_ints(Array(door.get("placed_by"))))).is_equal(JSON.stringify(_ints(table["placed_by"])))
+		compared += 1
+	assert_int(compared).override_failure_message("no case compared: the parity scan is blind").is_equal(120)
+
+
+## JSON numbers come back as floats: compare both sides as integers.
+func _ints(v: Variant) -> Variant:
+	if v is Array:
+		var out: Array = []
+		for e in v:
+			out.append(_ints(e))
+		return out
+	return int(v)
 
 
 ## The game's caller asks the door; the table's own layout is not drawn for a defender's markers any more.
@@ -68,3 +75,21 @@ func test_the_defender_markers_come_from_the_core() -> void:
 
 func _main_script() -> GDScript:
 	return load("res://scripts/main.gd")
+
+
+## One-core D2 DROP: the table's own objective layout is gone; the game and the arena tool ask the core.
+## RED: restore scripts/solo/objective_layout.gd, or call `ObjectiveLayout.` from any script or tool again.
+func test_no_table_objective_layout_is_left() -> void:
+	assert_bool(FileAccess.file_exists("res://scripts/solo/objective_layout.gd")) \
+		.override_failure_message("the table's objective layout still exists").is_false()
+	var seen := 0
+	for dir in ["res://scripts", "res://scripts/solo", "res://tools"]:
+		for f in DirAccess.get_files_at(dir):
+			if not f.ends_with(".gd"):
+				continue
+			seen += 1
+			var src := FileAccess.get_file_as_string(dir.path_join(f))
+			assert_bool(src.contains("ObjectiveLayout.")).override_failure_message("%s still calls ObjectiveLayout" % f).is_false()
+	assert_int(seen).override_failure_message("no script scanned: the check is blind").is_greater(50)
+	assert_bool(FileAccess.get_file_as_string("res://tools/objective_doctrine.gd").contains("core_objectives_generate(")) \
+		.override_failure_message("the arena's layout does not ask the core").is_true()
