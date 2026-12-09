@@ -66,7 +66,6 @@ static func boot(suite: Node, seat: String) -> SkirmishTable:
 	CoreActivation._env = 1
 	match seat:
 		"H":
-			CoreActivation._hotseat_env = 1
 			t.main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 			t.main.solo_ai_slots = {}
 			SoloHarness.controller(t.main)
@@ -389,7 +388,6 @@ func teardown() -> void:
 		main.battle_log.entry_added.disconnect(_tap)
 	CoreActivation.reset_all(main)
 	CoreActivation._env = -1
-	CoreActivation._hotseat_env = -1
 	AiActRecorder.rules_epoch = _epoch_before
 	SoloController.mission_scoring = "end"
 	SoloController.mission_markers = []

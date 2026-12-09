@@ -53,7 +53,6 @@ func after_test() -> void:
 	CoreSlice.reset_cache()
 	CoreActivation.reset_all(_main)
 	CoreActivation._env = -1
-	CoreActivation._hotseat_env = -1
 	_foe = null
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
@@ -155,7 +154,6 @@ func test_a_right_click_leaves_the_core_order_which_spares_the_pick(timeout := 6
 func test_the_core_burst_at_a_hotseat_end_asks_the_other_player(seed_n: int, test_parameters := [[0], [1], [2]]) -> void:
 	if not ClassDB.class_exists("NmlCore"):
 		return
-	CoreActivation._hotseat_env = 1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING

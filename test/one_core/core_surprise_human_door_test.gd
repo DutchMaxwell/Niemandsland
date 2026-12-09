@@ -29,7 +29,6 @@ func before_test() -> void:
 	SoloHarness.instant(_main)
 	SoloHarness.auto_saves(_main)
 	CoreActivation._env = 1
-	CoreActivation._hotseat_env = 1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 
@@ -37,7 +36,6 @@ func before_test() -> void:
 func after_test() -> void:
 	CoreActivation.reset_all(_main)
 	CoreActivation._env = -1
-	CoreActivation._hotseat_env = -1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
