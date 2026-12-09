@@ -6043,20 +6043,6 @@ static func reinforcement_due_round(unit: GameUnit) -> int:
 	return int(unit.unit_properties.get("reinforcement_due_round", -1))
 
 
-## Every unit whose copy is due at the beginning of `round_no` (or earlier — a copy that found no
-## room at all keeps its date rather than evaporating). Stable order: registration order.
-static func reinforcement_due(all_units: Array, round_no: int) -> Array:
-	var out: Array = []
-	for u in all_units:
-		var gu := u as GameUnit
-		if gu == null:
-			continue
-		var due: int = reinforcement_due_round(gu)
-		if due > 0 and due <= round_no:
-			out.append(gu)
-	return out
-
-
 ## The returning copy's special rules: the same list, with Reinforcement removed. "This rule doesn't
 ## apply to the new copy" — so it leaves the card, which is what the player actually reads.
 static func reinforcement_copy_rules(rules: Array) -> Array:

@@ -12840,24 +12840,6 @@ func _reinforcement_sacrifice(unit: GameUnit) -> void:
 				unit.get_name(), trigger, SoloController.reinforcement_zone_text(SoloController.reinforcement_edge_m(unit)), due], ai)
 
 
-## NACHTMAHR's side of the offer. The human clicks the radial entry; the AI reviews its own carriers
-## at round start and takes the deal whenever the rule may fire — a Shaken or destroyed unit is worth
-## far more as a fresh full-strength copy than as a marker on the table, and the rule costs nothing.
-## Deterministic (no dice, no knobs): every eligible carrier steps off.
-func _solo_reinforcement_ai_offers() -> void:
-	if opr_army_manager == null or solo_controller == null:
-		return
-	for u in opr_army_manager.get_all_game_units():
-		var gu := u as GameUnit
-		if gu == null or not _solo_is_ai_unit(gu):
-			continue
-		if not SoloController.reinforcement_offered(gu):
-			continue
-		if not SoloController.reinforcement_refusal(gu).is_empty():
-			continue
-		await _reinforcement_sacrifice(gu)
-
-
 ## The Reinforcement beat of a round start, after the Ambushers, decided by the rules core (rules epoch 121).
 func _reinforcement_round_start(round_number: int) -> void:
 	# `NmlCore.reinforcement_round_start`: the whole copy at its one moment, or the return is lost (RULING 08.12.b).
@@ -12912,16 +12894,6 @@ func _reinforcement_lost(original: GameUnit, round_number: int) -> void:
 			"Reinforcement: %s does not return - no copy was placed %s at the start of round %d, so the return is lost" % [
 				original.get_name(), SoloController.reinforcement_zone_text(SoloController.reinforcement_edge_m(original)),
 				round_number], _solo_is_ai_unit(original))
-
-
-## The round-start beat, immediately AFTER the Ambush arrivals ("at the beginning of the next round
-## after Ambushers have been deployed"). Every promised copy lands here, both sides.
-func _reinforcement_arrivals(round_number: int) -> void:
-	if opr_army_manager == null:
-		return
-	var due: Array = SoloController.reinforcement_due(opr_army_manager.get_all_game_units(), round_number)
-	for u in due:
-		await _reinforcement_arrive_one(u as GameUnit, round_number)
 
 
 ## Put one promised copy on the table. Builds an INDEPENDENT profile from the original's own
