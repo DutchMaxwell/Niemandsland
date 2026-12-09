@@ -59,7 +59,7 @@ func test_pickup_hides_the_token_and_shaken_carrier_drops_it() -> void:
 	assert_str(_log_text()).contains("Relic picked up by Carrier")
 
 	_main.seed_tray_rng(_seed_for_morale_fail(carrier.get_quality()))
-	await _main._solo_morale_test(carrier, "Carrier")
+	await MoraleHarness.morale_test(_main, carrier, "Carrier")
 	assert_bool(carrier.is_shaken).is_true()
 	assert_str(String(SoloController.mission_markers[0]["carried_by"])).is_equal("")
 	assert_bool(_main.terrain_overlay.objective_meshes[0].visible).is_true()

@@ -66,6 +66,7 @@
     mod arrival_turn;
     mod mission_reserve;
     mod settle_verdicts;
+    mod reserve_claim;
     mod place_no_stack;
     mod cargo_aboard;
 

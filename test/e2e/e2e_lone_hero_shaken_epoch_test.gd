@@ -56,7 +56,7 @@ func test_a_stale_dead_host_flag_does_not_fail_the_recovered_lone_hero_from_94()
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_94_PARITY_BATCH
 	var host := _lone_hero(true, false)
 	_main.seed_tray_rng(7)
-	await _main._solo_morale_test(host, "AI (Squad)")
+	await MoraleHarness.morale_test(_main, host, "AI (Squad)")
 	assert_str(_log_text()).not_contains("already Shaken")
 	assert_str(_log_text()).contains("(3+)")   # the hero's own die, rolled
 
@@ -65,7 +65,7 @@ func test_below_94_the_stale_dead_host_flag_still_fails_the_test_without_a_die()
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_94_PARITY_BATCH - 1
 	var host := _lone_hero(true, false)
 	_main.seed_tray_rng(7)
-	await _main._solo_morale_test(host, "AI (Squad)")
+	await MoraleHarness.morale_test(_main, host, "AI (Squad)")
 	assert_str(_log_text()).contains("Squad is already Shaken — automatically fails morale")
 	assert_str(_log_text()).not_contains("(3+)")
 
@@ -74,7 +74,7 @@ func test_a_shaken_lone_hero_fails_without_a_die_from_94_whatever_its_dead_host_
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_94_PARITY_BATCH
 	var host := _lone_hero(false, true)
 	_main.seed_tray_rng(7)
-	await _main._solo_morale_test(host, "AI (Squad)")
+	await MoraleHarness.morale_test(_main, host, "AI (Squad)")
 	assert_str(_log_text()).contains("Squad is already Shaken — automatically fails morale")
 
 
@@ -84,7 +84,7 @@ func test_a_failed_die_flags_the_recovered_lone_hero_over_the_stale_host_flag() 
 	for seed in range(1, 40):
 		var host := _lone_hero(true, false)
 		_main.seed_tray_rng(seed)
-		await _main._solo_morale_test(host, "AI (Squad)")
+		await MoraleHarness.morale_test(_main, host, "AI (Squad)")
 		var hero := host.get_attached_heroes()[0] as GameUnit
 		if hero.is_shaken:
 			flagged = true

@@ -28,10 +28,6 @@ const DEFAULT_TABLE_SIZE_FEET := Vector2(6, 4)  # 72x48 inches (landscape)
 ## Group rotation
 const GROUP_ROTATION_SPEED: float = 90.0  # degrees per second
 
-## MOR-09b: a melee the unit itself charged and lost — Banner still helps it,
-## the Valiant family does not (the unit was neither shot at nor charged).
-const OWN_CHARGE_CAUSE := "its own charge"
-
 ## Keycodes handled in _unhandled_key_input that MOVE/EDIT objects (arrange, copy/paste,
 ## duplicate, lock, regiment frontage, regiment-arc toggle, group-rotate, undo/redo, delete). These are swallowed
 ## while a remote peer is loading (the non-loading player is held back). The non-edit panels
@@ -8775,35 +8771,6 @@ func _solo_unit_wounds_now(unit: GameUnit) -> int:
 	return total
 
 
-## The unit's STARTING wounds pool (sum of wounds_max over all models incl. joined heroes) — p.10
-## "starting size is counted at the beginning of the game".
-func _solo_unit_wounds_start(unit: GameUnit) -> int:
-	var total := 0
-	for m in unit.models:
-		var mi := m as ModelInstance
-		if mi != null:
-			total += mi.wounds_max
-	if unit.has_method("get_attached_heroes"):
-		for h in unit.get_attached_heroes():
-			var hu := h as GameUnit
-			if hu != null:
-				for m in hu.models:
-					var mi := m as ModelInstance
-					if mi != null:
-						total += mi.wounds_max
-	return total
-
-
-## Half-strength predicate for morale outcomes: single-model units measure in tough WOUNDS (p.10);
-## multi-model units count MODELS — the COMBINED size of the joined unit (GF/AoF v3.5.1 p.14: a unit
-## with an attached hero measures half strength over unit + hero together, not its own models —
-## NML-008: the own-models count wrongly Routed a unit whose hero still stood, and vice versa).
-func _solo_below_half_strength(unit: GameUnit) -> bool:
-	if SoloController.combined_total(unit) == 1:
-		return AiCombatMath.at_or_below_half(_solo_unit_wounds_now(unit), _solo_unit_wounds_start(unit))
-	return AiCombatMath.at_or_below_half(SoloController.combined_alive(unit), SoloController.combined_total(unit))
-
-
 const HERO_AURA_TOUGH := 9
 const HERO_AURA_REACH_IN := 6.0
 
@@ -8830,12 +8797,6 @@ func _solo_aura_hero_for_morale(unit: GameUnit, own_quality: int) -> Dictionary:
 	return best
 
 
-## `cause` names the rule that forced the test; "" = shooting or melee (Rules 3.6 Banner, MOR-08).
-func _solo_morale_test(unit: GameUnit, owner: String, melee: bool = false, cause: String = "",
-		over_in: float = -1.0, charge_from_in: float = -1.0) -> bool:
-	return bool((await _solo_core_morale_test(unit, owner, melee, cause, over_in, charge_from_in)).get("passed", false))
-
-
 ## `core_said`: the morale door landed the test (`land`) and said its outcome line; the table keeps the Shaken state.
 func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken: bool, core_said := false) -> bool:
 	match outcome:
@@ -8857,83 +8818,6 @@ func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken:
 				battle_log.log_event(BattleLog.Category.COMBAT, "%s fails morale at half strength — ROUTS" % unit.get_name())
 			await _solo_apply_wounds(unit, unit.models.size() * 12, false)   # overkill wipes the unit via the normal flows
 	return outcome == "passed"
-
-
-## Resolve a standalone morale test through `NmlCore.step_morale`.
-func _solo_core_morale_test(unit: GameUnit, owner: String, melee: bool, cause: String,
-		over_in: float, charge_from_in: float) -> Dictionary:
-	if not ClassDB.class_exists("NmlCore") or opr_army_manager == null or unit == null:
-		return {}
-	if solo_controller == null:
-		var was_finished := _solo_game_finished
-		_ensure_solo_controller()
-		_solo_game_finished = was_finished
-	var cap := _solo_capture_for_morale(unit)
-	var core: Object = cap["core"]
-	var h := int(cap["h"])
-	if core == null or h == 0:
-		return {}
-	var own_charge: bool = cause == OWN_CHARGE_CAUSE
-	var opts := {
-		"melee": melee, "own_charge": own_charge, "cause": "" if own_charge else cause,
-		"over_in": over_in, "charge_from_in": charge_from_in, "rules_epoch": AiActRecorder.rules_epoch,
-		"use_hero": _solo_is_ai_unit(unit) or bool(unit.unit_properties.get("hero_tests_morale", true)),
-		"ask_hero_morale": not CoreActivation.hero_morale_probes(self, unit, []).is_empty(),
-		"land": not opr_army_manager.regiments.has(unit.unit_id), "human_owner": not CoreActivation.morale_wound_probes(self, unit).is_empty(),
-	}
-	var start_models: Array = CoreActivation._start_models(self) if bool(opts["land"]) else []
-	var cite := OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
-	var supplied: Array = []
-	var printed := 0
-	var r: Dictionary = {}
-	for _step in 8:
-		r = core.step_morale(h, unit.unit_id, opts, supplied)
-		var lines: Array = r.get("lines", [])
-		for i in range(printed, lines.size()):
-			var line: Dictionary = lines[i]
-			var text := str(line["text"]).replace("{cite}", cite)
-			if str(line.get("rule", "")) in ["banner", "wound_alloc"] or text.contains("is already Shaken"):
-				_log_rule_event(int(line["category"]), text, true, str(line.get("detail", "")))
-			elif battle_log != null:
-				battle_log.log_event(int(line["category"]), text, true)
-		printed = maxi(printed, lines.size())
-		if str(r.get("step", "")) == "need_choice":
-			var id := str(r["id"])
-			var opt: String = await _owner_choice(unit, id, r.get("options", []), CoreActivation.choice_purpose(id), int(r.get("wounds", 0)))
-			if id.begins_with("wound_alloc:"):
-				opts["morale_alloc"] = opt if CoreActivation.answer_fits(id, r.get("options", []), opt) else "auto"
-				continue
-			var use_hero: bool = (opt != "unit")
-			unit.unit_properties["hero_tests_morale"] = use_hero
-			opts["use_hero"] = use_hero
-			opts["ask_hero_morale"] = false
-			continue
-		if str(r.get("step", "")) != "need_roll":
-			break
-		var kind := str(r["kind"])
-		var tgt := int(r["target"])
-		var meta: Array = ["Morale recovery die — Fearless (%d+)" % tgt, "Fearless recovery die"] if kind == "fearless" else (
-			["No Retreat self-wounds (1-%d = wound)" % (tgt - 1), "No Retreat self-wound dice"] if kind == "no_retreat"
-			else ["Morale test: %s (%d+)" % [unit.get_name(), tgt], "morale test"])
-		var faces: Array = await _owner_roll(unit, int(r["faces"]), tgt, kind, str(meta[0]), {"what": str(meta[1]), "label": owner})
-		if kind == "morale":
-			_solo_spend_once_kind(unit, ["morale"], "Great Banner" if bool(r.get("skip_great_banner", false)) else "")
-		if faces.is_empty():
-			core.release(h)
-			if kind == "morale":
-				return {"passed": true}
-			return {"passed": await _solo_apply_morale_outcome(unit,
-				"routed" if (melee and _solo_below_half_strength(unit)) else "shaken", false)}
-		supplied.append(faces)
-	core.release(h)
-	if str(r.get("step", "")) != "done":
-		push_error("one core: morale step refused (%s)" % r)
-		return {}
-	if bool(opts["land"]):   # the door landed the self-wounds / the rout on the chain and said the outcome line
-		await CoreActivation.land_step(self, unit, r.get("landings", []), start_models, {})
-	elif int(r.get("self_wounds", 0)) > 0:
-		await _solo_apply_wounds(unit, int(r["self_wounds"]))
-	return {"passed": await _solo_apply_morale_outcome(unit, str(r.get("outcome", "passed")), bool(r.get("already_shaken", false)), bool(opts["land"]))}
 
 
 func _solo_capture_for_morale(unit: GameUnit) -> Dictionary:
