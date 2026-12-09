@@ -5026,7 +5026,6 @@ func _run_ai_shooting(report: Dictionary) -> void:
 				"reach": base_range + range_bonus, "profile": prof})
 		# Wave 5 Sergeant (model-level): the member's FIRST firing profile carries the bearer's share.
 		AiEv.stamp_sergeant(member_profiles, member)
-		_solo_stamp_alias_markers(member, member_profiles)
 		AiEv.stamp_conditional_ap(member_profiles, member)   # value Shatter/Tear/Melee Slayer/Disintegrate AP
 		# Growth markers belong to the carrier and enrich the carrier's OWN attacks (lead ruling 18.11.; the core
 		# folds them the same way: core/nml-core/src/sim.rs:4403 growth_bonus_of into core/nml-core/src/dice.rs:1715 ap).
@@ -7132,44 +7131,6 @@ func _solo_log_versatile_pick(member: GameUnit, ap_mode: bool) -> void:
 	battle_log.log_event(BattleLog.Category.COMBAT, "%s: %s picks %s for this activation" % [RulesRegistry.primitive_book_name(member, "Versatile Attack"), member.get_name(), "AP(+1)" if ap_mode else "+1 to hit"], true)
 
 
-## The Surge-family DATA alias a member carries for this facet ("" = the weapon's own Surge only).
-func _solo_surge_alias_name(member: GameUnit, profile_range: int) -> String:
-	for r in member.get_special_rules():
-		if str(r).strip_edges() == "Ferocious":
-			return "Ferocious"
-	for e in RulesRegistry.unit_rules_of_primitive(member, "Surge"):
-		var ed := e as Dictionary
-		var n := str(ed.get("name", ""))
-		var ep: Dictionary = ed.get("params", {})
-		if n.is_empty() or n in ["Surge", "Ferocious", "Surge Mark", "Great Sergeant"]:
-			continue
-		if not str(ep.get("upgrades", "")).is_empty() or ep.get("extra_attack", false) == true:
-			continue
-		if AiEv.facet_applies(ep, profile_range):
-			return n
-	return ""
-
-
-func _solo_stamp_alias_markers(member: GameUnit, profiles: Array) -> void:
-	for sp in profiles:
-		var salias := _solo_surge_alias_name(member, int((sp as Dictionary).get("range", 0)))
-		if not salias.is_empty(): (sp as Dictionary)["_surge_alias"] = salias
-		if not salias.is_empty() and _solo_surge_closest(member, salias): (sp as Dictionary)["_surge_closest"] = true
-
-
-## Army books 3.6.1 (EPOCH_110_EDITION_361): the Surge alias `alias` pays only against the closest valid target (its row's
-## `closest`) - unless the member carries its Enhanced upgrade with no distance condition (`over_in` 0), as in the core.
-func _solo_surge_closest(member: GameUnit, alias: String) -> bool:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_110_EDITION_361 or not bool((RulesRegistry.lookup(
-			RulesRegistry.system_of_unit(member), RulesRegistry.faction_of_unit(member), alias).get("params", {}) as Dictionary).get("closest", false)):
-		return false
-	for e in RulesRegistry.unit_rules_of_primitive(member, "Surge"):
-		var ep: Dictionary = (e as Dictionary).get("params", {})
-		if str(ep.get("upgrades", "")) == alias and float(ep.get("over_in", -1.0)) == 0.0:
-			return false
-	return true
-
-
 ## Every solo yes / no question goes through here: ONE in-viewport card (PromptCard, maintainer
 ## D98 = a, 28.09.2026) instead of a ConfirmationDialog. OK = true, the cancel button (or Esc, or ×) =
 ## false. The card keeps what the old helper had to fight for: it waits on the ANSWER, not on a window's
@@ -7290,17 +7251,12 @@ func _solo_shred_facet_applies(member: GameUnit, profile_range: int) -> bool:
 	return not _solo_shred_facet_name(member, profile_range).is_empty()
 
 
-## The unit-level Shred stamp of one weapon profile of `member` (the ordinary volley and the Crossing Strike
-## volley share it): R-1 (A2) remembers a weapon's own printed Shred, then a unit-level rule of the Shred family
-## marks the profile and names its alias. `facet_range` is the reach the melee/shooting gate reads (0 = melee).
+## The unit-level Shred stamp of one weapon profile of `member`: a unit-level rule of the Shred family marks the
+## profile, which only the AI's value estimate reads (the core builds Shred itself). `facet_range` = the reach the
+## melee/shooting gate reads (0 = melee).
 func _solo_stamp_unit_shred(prof: Dictionary, member: GameUnit, facet_range: int) -> void:
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and bool(prof.get("shred", false)):
-		prof["_shred_own"] = true
 	if RulesRegistry.unit_rule_active(member, "Shred") or _solo_shred_facet_applies(member, facet_range):
 		prof["shred"] = true
-		var shred_alias := _solo_shred_facet_name(member, facet_range)
-		if not shred_alias.is_empty() and shred_alias != "Shred":
-			prof["_shred_alias"] = shred_alias
 
 
 func _solo_shred_facet_name(member: GameUnit, profile_range: int) -> String:
@@ -7811,7 +7767,7 @@ func _solo_pick_wound_slots(target: GameUnit, options: Array, wounds: int) -> St
 	if target == null or target.get_alive_models_with_attached().size() != options.size():
 		return ""
 	var picks: Array = []
-	await _solo_prompt_wound_allocation(target, wounds, int(target.unit_properties.get("player_id", 1)), Callable(), "", picks)
+	await _solo_prompt_wound_allocation(target, wounds, int(target.unit_properties.get("player_id", 1)), "", picks)
 	return ",".join(picks.map(func(i: Variant) -> String: return str(options[int(i)])))
 
 
@@ -11996,12 +11952,11 @@ func _solo_wound_choice_matters(target: GameUnit, wounds: int) -> bool:
 ## #172 — the owner clicks their wounds onto their own models: LMB on a model of the
 ## joined chain = 1 wound there (applied immediately through the same visible seams as
 ## the auto path), RMB or the strip button = auto-allocate the rest. Returns the count
-## left for the auto path (0 when every wound was clicked). D17: `apply_pick` (Callable(unit, model)) replaces
-## the one-wound apply for a click — Deadly lands X wounds on the clicked model; `label` prefixes the prompt.
+## left for the auto path (0 when every wound was clicked). `label` prefixes the prompt.
 ## P4.D-24 `collect` (an Array): the core lands the wounds. A click wounds nothing - it appends the model's place among
 ## the target's living models and previews a pip on this screen; the strip/right-click ends the list. `wounds` 0 = unknown.
-func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, pid: int, apply_pick: Callable = Callable(),
-		label: String = "", collect: Variant = null) -> int:
+func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, pid: int, label: String = "",
+		collect: Variant = null) -> int:
 	var chain: Array = _solo_joined_chain(target)
 	_solo_model_pick = {"unit": target, "chain": chain, "recommended": {}, "outcome": []}
 	var outcome: Array = _solo_model_pick["outcome"]
@@ -12059,8 +12014,6 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, pid: int, appl
 			shown[mi] = int(shown.get(mi, 0)) + 1
 			(collect as Array).append(at)
 			_vfx_pip(ResultPips.Kind.KILL if int(mi.wounds_current) - int(shown[mi]) <= 0 else ResultPips.Kind.WOUND, mi, 1, true)
-		elif apply_pick.is_valid():
-			apply_pick.call(pu, mi)
 		else:
 			await _solo_apply_picked_wound(pu, mi, pid)
 		left -= 1
