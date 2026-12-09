@@ -167,6 +167,20 @@ def test_check_ratchet_is_red_when_a_manifest_function_is_missing_from_code_or_m
     assert "new caller" not in res2.stdout
 
 
+def test_an_id_relabelled_from_a_group_to_an_adapter_is_new_but_not_missing(tmp_path):
+    root = repo(tmp_path)
+    (root / "tools/table_census.json").write_text(json.dumps({**MANIFEST, "groups": {"grp": MANIFEST["groups"]["grp"]}}))
+    committed(root)
+    relabelled = {"groups": {"grp": ["scripts/a.gd:old_a"]},
+                  "sweeps": {"s": {"groups": ["grp"], "adapters": {"scripts/a.gd:old_b": "asks a door, decides nothing"}}},
+                  "allowed_callers": {"scripts/a.gd:old_a": ["scripts/a.gd:door", "scripts/a.gd:old_b", "@grp"]}}
+    (root / "tools/table_census.json").write_text(json.dumps(relabelled))
+    res = run(root, "--check")
+    assert res.returncode == 1 and "counter is stale" in res.stdout   # the adapter row is new: growth, the label gate
+    assert "missing from tools/table_census.json" not in res.stdout    # it is listed, as an adapter
+    assert run(root, "--write").returncode == 0 and run(root, "--check").returncode == 0
+
+
 def test_check_is_red_on_a_new_prod_caller_and_green_once_listed(tmp_path):
     root = repo(tmp_path)
     with (root / "scripts/a.gd").open("a") as f:
