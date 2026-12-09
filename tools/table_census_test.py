@@ -37,6 +37,10 @@ def repo(tmp_path):
 
 
 def run(root, *args):
+    """The fixture repos keep a report file: --write and --check get `--txt <root>/test/one_core/table_census.txt`
+    unless the call names its own --txt or --base (the old file ratchet; the repo itself checks against its base)."""
+    if ("--write" in args or "--check" in args) and "--txt" not in args and "--base" not in args:
+        args = (*args, "--txt", str(root / "test/one_core/table_census.txt"))
     return subprocess.run([sys.executable, str(SCRIPT), "--root", str(root), *args],
                           capture_output=True, text=True, check=False)
 
@@ -509,7 +513,7 @@ def test_the_cast_groups_are_empty_and_their_resolvers_are_gone():
         assert name not in main, name
     printed = run(REPO).stdout.splitlines()
     assert not any(ln.startswith(("cast scripts/", "human_cast scripts/")) for ln in printed)
-    committed_rows = (REPO / "test/one_core/table_census.txt").read_text().splitlines()
+    committed_rows = [ln for ln in printed if ln.split()[:1] and len(ln.split()) == 5]
     assert not any(ln.startswith(("cast scripts/", "human_cast scripts/")) for ln in committed_rows)
 
 
@@ -601,7 +605,7 @@ def test_the_real_manifest_retires_the_reanimation_start():
     printed = run(REPO).stdout.splitlines()
     assert any(ln.split()[:4] == ["activation_start", "TOTAL", "0", "0"] for ln in printed)
     assert not [ln for ln in printed if ln.startswith("owner activation_start ")]
-    assert run(REPO, "--check").returncode == 0
+    assert run(REPO, "--check", "--base", "HEAD").returncode == 0
 
 BEATS_GROUP = sorted("scripts/main.gd:" + n for n in (
     "_solo_apply_strafing", "_solo_human_strafing", "_solo_resolve_spot", "solo_begin_spot"))   # DROP-1 deleted _solo_apply_surprise_attack
@@ -643,7 +647,7 @@ def test_the_real_manifest_counts_the_move_family_with_its_own_owners():
         rows = [ln.split() for ln in printed if ln.startswith(f"owner {g} ")]
         owners = {r[2]: r[4] for r in rows if r[2] != "TOTAL"}
         assert owners and all(step.startswith("one-core-move/") for step in owners.values()), (g, owners)
-    assert run(REPO, "--check").returncode == 0
+    assert run(REPO, "--check", "--base", "HEAD").returncode == 0
     assert run(REPO, "--gate-tag", "gd_search").returncode == 0
 
 
@@ -873,11 +877,13 @@ def test_check_is_red_when_the_die_is_two_calls_down_in_another_file(tmp_path):
 
 def test_a_call_cycle_ends_green_without_a_die_and_red_with_one_behind_it(tmp_path):
     root = chain_repo(tmp_path, "loop_a", "loop_b", "pure")
-    res = subprocess.run([sys.executable, str(SCRIPT), "--root", str(root), "--write"], capture_output=True, text=True, timeout=60)
+    res = subprocess.run([sys.executable, str(SCRIPT), "--root", str(root), "--write", "--txt",
+                          str(root / "test/one_core/table_census.txt")], capture_output=True, text=True, timeout=60)
     assert res.returncode == 0 and "reaches a dice" not in res.stdout
     assert run(root, "--check").returncode == 0
     assert "AI LAYER LINES: 9\n" in (root / "test/one_core/table_census.txt").read_text()
-    res = subprocess.run([sys.executable, str(SCRIPT), "--root", str(chain_repo(tmp_path, "spin_a")), "--check"],
+    res = subprocess.run([sys.executable, str(SCRIPT), "--root", str(chain_repo(tmp_path, "spin_a")), "--check", "--txt",
+                          str(tmp_path / "spin.txt")],
                          capture_output=True, text=True, timeout=60)
     assert res.returncode == 1 and ("scripts/solo/chain.gd:spin_a -> scripts/solo/chain.gd:spin_b -> "
                                     "scripts/solo/chain.gd:_score -> randi_range") in res.stdout
@@ -1109,3 +1115,61 @@ def test_a_bare_call_in_a_file_that_defines_its_own_function_of_that_name_is_not
     assert "grp scripts/a.gd:old_b 3 1 1" in out       # b.gd's bare old_b() is b.gd's own; Fixture.old_b() is a caller
     res = run(root, "--check")
     assert "new caller of scripts/a.gd:old_b: scripts/b.gd:other" in res.stdout
+
+
+def git_repo(tmp_path):
+    """The fixture as a git repo on `main` with the census tool in it (the base report runs the base's own tool)."""
+    root = repo(tmp_path)
+    (root / "tools/table_census.py").write_text(SCRIPT.read_text())
+    git(root, "init", "-q", "-b", "main")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "base")
+    return root
+
+
+def git(root, *args):
+    return subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@invalid", *args],
+                          capture_output=True, text=True, check=True).stdout.strip()
+
+
+def grow(root, func, n):
+    """Add n comment lines at the top of `func`'s body in the fixture's scripts/a.gd."""
+    path = root / "scripts/a.gd"
+    lines = path.read_text().splitlines(True)
+    at = next(i for i, ln in enumerate(lines) if ln.startswith(f"func {func}("))
+    path.write_text("".join(lines[:at + 1] + [f"\t# pad {func} {k}\n" for k in range(n)] + lines[at + 1:]))
+
+
+def test_two_census_prs_merge_without_a_conflict_and_check_against_their_base(tmp_path):
+    # Two branches grow two different counted functions by different amounts. With a committed report both rewrote
+    # its TOTAL rows and counter, so the second merge conflicted on a generated file; now nothing generated is committed.
+    root = git_repo(tmp_path)
+    base = git(root, "rev-parse", "HEAD")
+    for branch, func, n in (("a", "old_a", 1), ("b", "old_b", 2)):
+        git(root, "checkout", "-q", "-b", branch, base)
+        grow(root, func, n)
+        git(root, "commit", "-qam", f"grow {func}")
+    git(root, "checkout", "-q", "a")
+    git(root, "merge", "-q", "--no-edit", "b")   # check=True: a conflict raises
+    assert not (root / "test/one_core/table_census.txt").exists()
+    res = run(root, "--check", "--base", base)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "TABLE LINES LEFT: 20 (base " in res.stdout and "-> 26 (this tree)" in res.stdout   # old_a +1, old_b +2, whole +3
+    assert "::warning::table census grew above the base" in res.stdout
+
+
+def test_the_base_check_stays_red_on_a_stale_manifest(tmp_path):
+    root = git_repo(tmp_path)
+    base = git(root, "rev-parse", "HEAD")
+    manifest = json.loads((root / "tools/table_census.json").read_text())
+    manifest["groups"]["grp"].remove("scripts/a.gd:old_b")   # dropped from the manifest, still in the code
+    (root / "tools/table_census.json").write_text(json.dumps(manifest))
+    res = run(root, "--check", "--base", base)
+    assert res.returncode == 1 and "census function scripts/a.gd:old_b is missing" in res.stdout
+
+
+def test_write_needs_a_txt_and_base_needs_check(tmp_path):
+    root = repo(tmp_path)
+    for args in (("--write",), ("--base", "HEAD"), ("--check", "--base", "HEAD", "--txt", str(tmp_path / "r.txt"))):
+        res = subprocess.run([sys.executable, str(SCRIPT), "--root", str(root), *args], capture_output=True, text=True)
+        assert res.returncode == 2, args
