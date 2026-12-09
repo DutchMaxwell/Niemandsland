@@ -876,7 +876,7 @@ func test_no_table_code_searches_a_created_units_spot() -> void:
 ## since the rules core draws the order (`NmlCore.deploy_order`) and finds the arrival spot (`NmlCore.arrive_one`).
 ## RED: bring any of the three back.
 func test_the_uncalled_deployment_helpers_are_gone() -> void:
-	var dep := _source("res://scripts/solo/ai_deployment.gd")
+	var dep := FileAccess.get_file_as_string("res://scripts/solo/ai_deployment.gd")   # "" once the file is gone
 	assert_str(_span(dep, "static func placement_order(")).override_failure_message("the table's placement order is back").is_empty()
 	assert_str(_span(dep, "static func _shuffle(")).override_failure_message("the table's deployment shuffle is back").is_empty()
 	assert_str(_span(_source(CONTROLLER), "static func reinforcement_spot_in_strip(")) \
@@ -932,7 +932,7 @@ func test_the_reinforcement_round_start_asks_the_core() -> void:
 ## D3 DROP: Re-Deployment is the core's (`NmlCore.deploy_redeploy`). The table's spot search (`AiDeployment.best_spot` and
 ## its helpers) and the gain rule are gone. RED: put `best_spot`, `_nearest_objective_dist_m` or `REDEPLOY_MIN_GAIN_IN` back.
 func test_the_table_no_longer_searches_a_re_deployment_spot() -> void:
-	var dep := _source("res://scripts/solo/ai_deployment.gd")
+	var dep := FileAccess.get_file_as_string("res://scripts/solo/ai_deployment.gd")   # "" once the file is gone
 	for f in ["static func best_spot(", "static func _blocked_at(", "static func footprint_margins(", "static func _spot_free(",
 			"static func _disc_sample_offsets(", "static func _base_edge_offsets(", "static func _nearest_objective_distance("]:
 		assert_bool(dep.contains(f)).override_failure_message("the table's spot search is back: %s" % f).is_false()
@@ -1001,3 +1001,15 @@ func test_the_unread_deploy_blocked_callables_are_gone() -> void:
 	var mn := _source(MAIN)
 	for gone in ["make_blocked_tests(", "\"blocked_normal\"", "\"blocked_flying\""]:
 		assert_bool(mn.contains(gone)).override_failure_message("main.gd still holds %s" % gone).is_false()
+
+
+## The blocked-terrain tests themselves (`AiDeployment.make_blocked_tests`, its wall clearance and the arena's
+## `probe_hits` counter) had no reader left: the game, the arena and the harness discarded the callables, and the
+## rules core places by its own terrain. RED: bring ai_deployment.gd or a make_blocked_tests call back.
+func test_the_deploy_blocked_tests_are_gone() -> void:
+	assert_bool(FileAccess.file_exists("res://scripts/solo/ai_deployment.gd")) \
+		.override_failure_message("scripts/solo/ai_deployment.gd is back").is_false()
+	for path in ["res://tools/arena_match.gd", "res://tools/pregame_dump.gd", "res://test/support/solo_harness.gd"]:
+		var src := _source(path)
+		for gone in ["make_blocked_tests(", "probe_hits"]:
+			assert_bool(src.contains(gone)).override_failure_message("%s still holds %s" % [path, gone]).is_false()

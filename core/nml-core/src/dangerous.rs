@@ -16,6 +16,8 @@ use crate::{
 pub struct DangerousArgs {
     pub dice: i64, pub unstable: bool, pub wreck: bool, pub cite: String,
     pub human_owner: bool, pub check_morale: bool, pub skip_hero: bool, pub ask_hero_morale: bool,
+    /// `MoraleArgs::land` for the test the wounds trigger.
+    pub land: bool,
 }
 
 #[derive(Debug)]
@@ -29,7 +31,7 @@ pub enum DangerousStep {
 #[derive(Debug, Clone, Default)]
 pub struct WoundMoraleArgs {
     pub alive_before: i64, pub wounds_before: i64, pub cause: String,
-    pub melee: bool, pub skip_hero: bool, pub ask_hero_morale: bool,
+    pub melee: bool, pub skip_hero: bool, pub ask_hero_morale: bool, pub land: bool,
 }
 
 enum AllocIn { Ask, Auto, Slots(Vec<usize>) }
@@ -105,7 +107,7 @@ pub fn step_dangerous(
                     if let Some(t) = shooting_morale_line(&next, statics, seams, us, i, alive_before, wounds_before) { tray.say(|| combat_line("morale", side, t)); }
                     if args.ask_hero_morale && hero_morale_available(statics, &next, i, seams) { hero_ask = Some((tray.all_lines(), tray.all_landings())); }
                     else {
-                        let margs = MoraleArgs { cause: Some("Dangerous terrain".into()), use_hero: !args.skip_hero, ..MoraleArgs::default() };
+                        let margs = MoraleArgs { cause: Some("Dangerous terrain".into()), use_hero: !args.skip_hero, land: args.land, ..MoraleArgs::default() };
                         morale = Some(tray_morale_step(&mut next, statics, i, &margs, true, seams, tray, &mut shot));
                     }
                 }
@@ -140,7 +142,7 @@ pub fn step_wound_morale(
     if !shooting_morale_trigger(state, statics, seams, us, i, args.alive_before, args.wounds_before) { return None; }
     let margs = MoraleArgs {
         melee: args.melee, cause: Some(if args.cause.is_empty() { "Dangerous terrain".into() } else { args.cause.clone() }),
-        use_hero: !args.skip_hero, ask_hero_morale: args.ask_hero_morale, ..MoraleArgs::default()
+        use_hero: !args.skip_hero, ask_hero_morale: args.ask_hero_morale, land: args.land, ..MoraleArgs::default()
     };
     let mut out = step_morale(statics, state, key, &margs, seams, supplied);
     if let Some(t) = shooting_morale_line(state, statics, seams, us, i, args.alive_before, args.wounds_before) {
@@ -265,6 +267,21 @@ mod tests {
             step_dangerous(&statics, &st, "a", &t, &args, step_seams(EPOCH_73_V36), &[vec![1, 4, 5, 6]], "slot:9"),
             DangerousStep::Refused(_)
         ));
+    }
+
+    /// `land`: the test the Dangerous wounds trigger lands its No Retreat self-wound too, after the Dangerous landing.
+    #[test]
+    fn land_lands_the_triggered_tests_no_retreat_wound() {
+        let (st, mut statics) = squad_state(4, 1, 5);
+        statics[0].ctx.no_retreat = true;
+        let args = DangerousArgs { dice: 4, check_morale: true, land: true, ..Default::default() };
+        match step_dangerous(&statics, &st, "a", &Terrain::absent(), &args, step_seams(EPOCH_73_V36), &[vec![1, 1, 5, 6], vec![2], vec![1, 5]], "") {
+            DangerousStep::Done { state, morale: Some(m), landings, .. } => {
+                assert_eq!((m.outcome, m.self_wounds, state.alive[0]), (Morale::Passed, 1, 1));
+                assert_eq!(landings.len(), 2, "the Dangerous landing, then the self-wound's: {landings:?}");
+            }
+            other => panic!("expected Done, got {other:?}"),
+        }
     }
 
     #[test]
