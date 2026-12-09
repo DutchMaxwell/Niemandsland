@@ -2,18 +2,6 @@ extends GdUnitTestSuite
 ## Solo-AI M2: AiCombatMath turns rolled dice FACES into hits / wounds / morale outcomes per OPR core.
 
 
-## D21 (GF p.5 MODIFIERS, EPOCH_68_MODIFIER_SUM): Defense, cover, Shielded and AP are ONE sum clamped once.
-func test_defense_modifiers_are_one_sum_clamped_once() -> void:
-	# Def 2+ in cover vs AP(1): 2 - 1 + 1 = 2+ (the old per-step floor saved on 3+).
-	assert_int(AiCombatMath.save_target(AiCombatMath.covered_defense(2, true), 1)).is_equal(2)
-	# Def 3+ Shielded in cover vs AP(2): 3 - 1 - 1 + 2 = 3+ (the old ladder said 4+).
-	var d: int = AiCombatMath.covered_defense(AiCombatMath.shielded_defense(3, true), true)
-	assert_int(AiCombatMath.save_target(d, 2)).is_equal(3)
-	# The one clamp: never better than 2+, never worse than a natural 6.
-	assert_int(AiCombatMath.save_target(1, 0)).is_equal(2)
-	assert_int(AiCombatMath.save_target(6, 2)).is_equal(6)
-
-
 func test_save_target_adds_ap() -> void:
 	assert_int(AiCombatMath.save_target(4, 1)).is_equal(5)
 	assert_int(AiCombatMath.save_target(4, 0)).is_equal(4)
@@ -41,16 +29,6 @@ func test_should_test_shooting_morale() -> void:
 	assert_bool(AiCombatMath.should_test_shooting_morale(3, 0, 10)).is_false()
 	# Exactly half after casualties (10 -> 5 of 10) → test.
 	assert_bool(AiCombatMath.should_test_shooting_morale(10, 5, 10)).is_true()
-
-
-func test_success_chance_bounds_and_values() -> void:
-	# 2+ → 5/6, 4+ → 3/6, 6+ → 1/6 (a 6 always hits).
-	assert_float(AiCombatMath.success_chance(2)).is_equal_approx(5.0 / 6.0, 0.0001)
-	assert_float(AiCombatMath.success_chance(4)).is_equal_approx(3.0 / 6.0, 0.0001)
-	assert_float(AiCombatMath.success_chance(6)).is_equal_approx(1.0 / 6.0, 0.0001)
-	# Clamped: target <= 1 caps at 5/6 (a 1 always fails); target >= 7 floors at 1/6 (a 6 always saves).
-	assert_float(AiCombatMath.success_chance(1)).is_equal_approx(5.0 / 6.0, 0.0001)
-	assert_float(AiCombatMath.success_chance(9)).is_equal_approx(1.0 / 6.0, 0.0001)
 
 
 func test_relentless_bonus_hits_only_beyond_9_inches() -> void:
@@ -181,14 +159,6 @@ func test_melee_hit_modifier_only_evasive_applies() -> void:
 	assert_int(AiCombatMath.melee_hit_modifier(false)).is_equal(0)
 
 
-func test_shielded_defense_improves_the_save_by_one() -> void:
-	# Shielded (army-book rule): +1 to Defense rolls = a save target one better.
-	assert_int(AiCombatMath.shielded_defense(4, true)).is_equal(3)
-	assert_int(AiCombatMath.shielded_defense(4, false)).is_equal(4)
-	# D21: NOT floored here — the modifiers are one sum, clamped once by save_target.
-	assert_int(AiCombatMath.shielded_defense(2, true)).is_equal(1)
-
-
 func test_impact_total_dice_counter_reduction() -> void:
 	# The rulebook example (p.13 Counter): Impact(3), one charging model, one Counter model → 2 rolls.
 	assert_int(AiCombatMath.impact_total_dice(3, 1, 1)).is_equal(2)
@@ -300,14 +270,6 @@ func test_shrouded_reach_penalty_and_floor() -> void:
 	assert_float(AiCombatMath.shrouded_reach(8.0, 3.0, 6.0)).is_equal_approx(6.0, 0.001)
 
 
-func test_guarded_defense_bonus_and_floor() -> void:
-	# Guarded (+1 to defense rolls when shot/charged from over 9"): one better when the gate applies,
-	# unfloored (D21: the sum is clamped once by save_target); passthrough when it does not apply.
-	assert_int(AiCombatMath.guarded_defense(4, true)).is_equal(3)
-	assert_int(AiCombatMath.guarded_defense(2, true)).is_equal(1)
-	assert_int(AiCombatMath.guarded_defense(4, false)).is_equal(4)
-
-
 ## Field-test finding 9: Reliable (GF/AoF v3.5.1 p.14, "shoots at Quality 2+") must set the base Quality on
 ## the MELEE strike path exactly as it does when shooting — a Reliable strike hits on 2+, and the roll can
 ## still be modified on top (Thrust on a charge). Pins the composition the strike phase now uses.
@@ -347,16 +309,6 @@ func test_sergeant_bonus_hits_capped_at_the_bearers_attacks() -> void:
 	assert_int(AiCombatMath.sergeant_bonus_hits([6], 0)).is_equal(0)
 
 
-func test_armored_defense_counts_as_best_of() -> void:
-	# Armor(X) (army-book upgrade: "counts as having Defense X+") — best-of: it improves a worse
-	# printed Defense and never degrades a better one; 0/invalid ratings change nothing.
-	assert_int(AiCombatMath.armored_defense(5, 4)).is_equal(4)
-	assert_int(AiCombatMath.armored_defense(3, 4)).is_equal(3)
-	assert_int(AiCombatMath.armored_defense(5, 2)).is_equal(2)
-	assert_int(AiCombatMath.armored_defense(5, 0)).is_equal(5)
-	assert_int(AiCombatMath.armored_defense(5, 1)).is_equal(5)
-
-
 func test_conditional_ap_bonus_target_property_rules() -> void:
 	# The generic target-property AP rules, driven entirely by registry params (wave-5 "primitive
 	# families first"): Shatter/Tear (vs Tough), Melee Slayer (vs Tough + charge only), Disintegrate
@@ -390,14 +342,6 @@ func test_melee_hit_modifier_evasive_or_melee_evasion() -> void:
 	assert_int(AiCombatMath.melee_hit_modifier(false, true)).is_equal(-1)   # Melee Evasion
 	assert_int(AiCombatMath.melee_hit_modifier(true, true)).is_equal(-1)    # no stacking
 	assert_int(AiCombatMath.melee_hit_modifier(false, false)).is_equal(0)   # neither
-
-
-func test_fortified_ap_reduces_incoming_ap_min_zero() -> void:
-	# Fortified: incoming hits count as AP(-1), floored at AP(0); no effect when the defender lacks it.
-	assert_int(AiCombatMath.fortified_ap(2, true)).is_equal(1)
-	assert_int(AiCombatMath.fortified_ap(1, true)).is_equal(0)
-	assert_int(AiCombatMath.fortified_ap(0, true)).is_equal(0)   # min 0
-	assert_int(AiCombatMath.fortified_ap(3, false)).is_equal(3)  # not fortified -> unchanged
 
 
 ## #314 — the to-hit breakdown must print whenever ANY rule spoke, even at NET 0:

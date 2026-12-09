@@ -29,6 +29,12 @@ static func engine_offered() -> bool:
 	return ClassDB.class_exists("NmlCore")
 
 
+## The rules core the AI estimate and the table's dice cards ask single numbers of (`NmlCore.combat_*`: save target,
+## defence folds, success chance): the one shared instance `AiEv.core`, which the hot estimate reads directly.
+static func rules_core() -> Object:
+	return AiEv.core
+
+
 ## P4.D-43c: a local hotseat Automatic table (two human sides, no AI seat, no peer). It always resolves through the core,
 ## like a solo or an agreed online room (its NML_ONE_CORE_HOTSEAT switch is retired: with it off nobody could shoot).
 ## Manual rooms never enter the core door.
@@ -2350,7 +2356,8 @@ static func _melee_beat(main, transcript: Array, show: Dictionary, ev: String, a
 		await _melee_card(main, show, "Morale")
 	elif ev == "thrown" and kind == "defense" and show.get("striker") != null and roller != null \
 			and side.call(show["striker"]) != side.call(roller):
-		main._vfx_hit_strip(roller, faces.size(), AiCombatMath.count_blocks(faces, int(a["target"]), 0), show["striker"])
+		var saves := int(rules_core().combat_faces_to_hits(PackedInt64Array(faces), int(a["target"])))
+		main._vfx_hit_strip(roller, faces.size(), saves, show["striker"])
 
 
 ## The cards a core line opens or renames, before the line is logged: Impact, the strike-back nobody rolls, the result, Morale
@@ -2404,7 +2411,7 @@ static func _present(main, unit: GameUnit, target: GameUnit, shots: Array, st: D
 			bool((shot["profile"] as Dictionary).get("indirect", false)) or granted)
 		st.merge({"n": n + 1, "open": true}, true)
 	elif ev == "thrown" and kind == "defense":
-		var saves := AiCombatMath.count_blocks(faces, int(a["target"]), 0)
+		var saves := int(rules_core().combat_faces_to_hits(PackedInt64Array(faces), int(a["target"])))
 		st.merge({"hits": st["hits"] + faces.size(), "landed": st["landed"] + faces.size() - saves, "open": false}, true)
 		main._vfx_hit_strip(target, faces.size(), saves)
 		await main._solo_stage_phase(prev)
@@ -2545,7 +2552,8 @@ static func _present_human(main, unit: GameUnit, target: GameUnit, shots: Array,
 		st.merge({"n": n + 1, "open": true}, true)
 	elif ev == "thrown" and kind == "defense":
 		st["open"] = false
-		main._vfx_hit_strip(target, faces.size(), AiCombatMath.count_blocks(faces, int(a["target"]), 0))
+		var saves := int(rules_core().combat_faces_to_hits(PackedInt64Array(faces), int(a["target"])))
+		main._vfx_hit_strip(target, faces.size(), saves)
 		await main._solo_stage_phase(prev)
 	elif ev == "done" or (ev == "throw" and kind == "morale"):
 		if st["open"]:

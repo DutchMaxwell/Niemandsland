@@ -643,6 +643,15 @@ func test_the_table_morale_resolver_is_gone() -> void:
 		assert_str(_span(math_src, gone)).override_failure_message("%s still in ai_combat_math.gd" % gone).is_empty()
 
 
+## Code Red d1 (planner family): the AI estimate asks the rules core's `combat_*` doors for its save-side numbers; the
+## AiCombatMath twins are gone. RED: put any of them back.
+func test_the_save_side_combat_math_twins_are_gone() -> void:
+	var math_src := _source("res://scripts/solo/ai_combat_math.gd")
+	for gone in ["static func success_chance(", "static func shielded_defense(", "static func covered_defense(",
+			"static func guarded_defense(", "static func armored_defense(", "static func fortified_ap("]:
+		assert_str(_span(math_src, gone)).override_failure_message("%s still in ai_combat_math.gd" % gone).is_empty()
+
+
 ## wounds lane PR-A: the AI volley's write-only stamps are gone (`_surge_alias`, `_surge_closest`, `_shred_own`,
 ## `_shred_alias`: no reader since the table save batch left), and the prompt's dead `apply_pick` path with them.
 func test_the_write_only_volley_stamps_are_gone() -> void:

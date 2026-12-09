@@ -856,6 +856,9 @@ pub struct Ctx {
     pub round: i64,
 }
 
+/// `Ctx::def_floor` from `EPOCH_68_MODIFIER_SUM` (D21): no floor, the save target clamps the summed modifiers once.
+pub const DEF_FLOOR_SUMMED: i64 = i64::MIN / 4;
+
 impl Ctx {
     /// Army-book edition 3.6.1 (`acts::EPOCH_110_EDITION_361`): the defensive army rules hold "as long as they haven't
     /// activated and moved during their activation this round" instead of "when shot/charged from over 9"/6" away" - ONE
@@ -1031,7 +1034,7 @@ impl Ctx {
     /// The floor every per-modifier defence step clamps at: the hard 2+ below
     /// `EPOCH_68_MODIFIER_SUM`, none from it (`save_batch` clamps the SUM once).
     pub fn def_floor(&self) -> i64 {
-        if self.modifier_sum { i64::MIN / 4 } else { 2 }
+        if self.modifier_sum { DEF_FLOOR_SUMMED } else { 2 }
     }
 
     /// The Shielded group's working bonus — the defense-parts seam's own

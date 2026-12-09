@@ -481,8 +481,8 @@ func test_takedown_uses_the_picked_models_own_cover_not_the_units_majority() -> 
 	# The UNIT rule fires (2 of 3 in cover) — the picked model standing outside must not ride on it.
 	assert_bool(solo.majority_in_cover(squad)).is_true()
 	assert_bool(solo.model_in_cover(squad.models[2])).is_false()
-	assert_int(AiCombatMath.covered_defense(squad.get_defense(), solo.majority_in_cover(squad))).is_equal(3)
-	assert_int(AiCombatMath.covered_defense(squad.get_defense(), solo.model_in_cover(squad.models[2]))) \
+	assert_int(CoreActivation.rules_core().combat_covered_defense(squad.get_defense(), solo.majority_in_cover(squad))).is_equal(3)
+	assert_int(CoreActivation.rules_core().combat_covered_defense(squad.get_defense(), solo.model_in_cover(squad.models[2]))) \
 		.override_failure_message("a Takedown target standing in the open must save at its own Defense, not at the unit's majority cover") \
 		.is_equal(4)
 	# Vice versa: the unit's majority leaves the woods, the picked model walks in — now HE gets the +1.
@@ -491,7 +491,7 @@ func test_takedown_uses_the_picked_models_own_cover_not_the_units_majority() -> 
 	squad.models[2].node.global_position = Vector3.ZERO
 	assert_bool(solo.majority_in_cover(squad)).is_false()
 	assert_bool(solo.model_in_cover(squad.models[2])).is_true()
-	assert_int(AiCombatMath.covered_defense(squad.get_defense(), solo.model_in_cover(squad.models[2]))).is_equal(3)
+	assert_int(CoreActivation.rules_core().combat_covered_defense(squad.get_defense(), solo.model_in_cover(squad.models[2]))).is_equal(3)
 	# No terrain wired at all → honest false (same contract as majority_in_cover), and null is safe.
 	solo.terrain_type_at = Callable()
 	assert_bool(solo.model_in_cover(squad.models[2])).is_false()
@@ -557,8 +557,8 @@ func test_takedown_all_models_rules_answer_for_the_picked_models_own_unit() -> v
 	assert_bool(AiEv.rule_on_all_models(squad, "Fortified", true)) \
 		.override_failure_message("a Takedown target must keep the all-models rule its OWN unit carries") \
 		.is_true()
-	assert_int(AiCombatMath.fortified_ap(2, AiEv.rule_on_all_models(squad, "Fortified", true))).is_equal(1)
-	assert_int(AiCombatMath.fortified_ap(2, AiEv.rule_on_all_models(squad, "Fortified", false))).is_equal(2)
+	assert_int(CoreActivation.rules_core().combat_fortified_ap(2, AiEv.rule_on_all_models(squad, "Fortified", true))).is_equal(1)
+	assert_int(CoreActivation.rules_core().combat_fortified_ap(2, AiEv.rule_on_all_models(squad, "Fortified", false))).is_equal(2)
 	# The collapse never INVENTS a rule: the hero's unit of [1] still has no Fortified of its own …
 	assert_bool(AiEv.rule_on_all_models(hero, "Fortified", true)).is_false()
 	# … and the rulebook's own example — a Stealth hero inside a plain squad — keeps his -1 to hit.
