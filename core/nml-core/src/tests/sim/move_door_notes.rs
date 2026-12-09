@@ -76,7 +76,7 @@ use crate::mv::FAST_PLANNER_GUARD as GUARD;
         let land = at_epoch(CURRENT_RULES_EPOCH).plain_move(&st, &t, 0, v3(5.5, 0.0), 12.0, true, true, GUARD).expect("board");
         assert_eq!(land.notes.flier_cut, 1, "{:?}", land.notes);
         assert_eq!((land.notes.container_cut, land.notes.wall_kept, land.notes.dangerous_models), (0, 0, 0));
-        assert_eq!(move_illegal(&st, &t, &land), vec![]);
+        assert_eq!(move_illegal(&st, &t, &land, crate::acts::CURRENT_RULES_EPOCH), vec![]);
     }
 
     /// AIG-L6b `_retrace_wall_true`: an Advance that cannot pay the climb halts at the ledge and is pulled back along its
@@ -89,7 +89,7 @@ use crate::mv::FAST_PLANNER_GUARD as GUARD;
         let x = land.end[0][0] as f64 / IN2M;
         assert!(x > 1.85 && x < 1.93, "halted at {x:.2}\"");
         assert_eq!((land.notes.container_cut, land.notes.wall_kept, land.notes.flier_cut), (1, 0, 0), "{:?}", land.notes);
-        assert_eq!(move_illegal(&st, &t, &land), vec![]);
+        assert_eq!(move_illegal(&st, &t, &land, crate::acts::CURRENT_RULES_EPOCH), vec![]);
     }
 
     /// #3090 `_danger_detour` A: the right-hand model's route clips a patch mid-route; a goal shift of +k (the table's
@@ -105,7 +105,7 @@ use crate::mv::FAST_PLANNER_GUARD as GUARD;
         assert!(cx < -0.5, "+k moved the line toward -x: centroid {cx:.2}\"");
         assert_eq!((d.reach_in, d.of_in, d.toll, d.ruins), (12.0, 12.0, 0.0, false));
         assert_eq!((land.notes.dangerous_models, land.notes.dangerous_dice), (0, 0));
-        assert_eq!(move_illegal(&st, &t, &land), vec![]);
+        assert_eq!(move_illegal(&st, &t, &land, crate::acts::CURRENT_RULES_EPOCH), vec![]);
     }
 
     /// #3090 `_danger_detour` C: ten models, no shift clears the patch; the expected toll (10 wounds / 6 = 1.67) outweighs
@@ -196,7 +196,24 @@ use crate::mv::FAST_PLANNER_GUARD as GUARD;
         let mut land = rules.charge_move(&st, &t, 0, 1, 14.0, false, true, GUARD).expect("charge lands");
         assert_eq!((land.notes.charge_cut, land.charge_cut, land.notes.charge_torn), (1, true, false), "{:?}", land.notes);
         land.snap_charge(&st, 1, CURRENT_RULES_EPOCH);
-        assert_eq!(move_illegal(&st, &t, &land), vec![]);
+        assert_eq!(move_illegal(&st, &t, &land, crate::acts::CURRENT_RULES_EPOCH), vec![]);
         land.end[0] = crate::geom::to_f32(st.positions[1][0]);
-        assert!(move_illegal(&st, &t, &land).iter().any(|i| i.kind == "overlap"), "planted overlap must be read");
+        assert!(move_illegal(&st, &t, &land, crate::acts::CURRENT_RULES_EPOCH).iter().any(|i| i.kind == "overlap"), "planted overlap must be read");
+    }
+
+    /// EPOCH 120 (`EPOCH_120_REST_BOOK_CHAIN`): the move door's legality read judges an AoF: Skirmish unit at its book's
+    /// 6" (AoFS Advanced Rulebook 3.6.0, Unit Coherency). A landing whose five linked models end 6.8" edge to edge is out
+    /// of coherency from 120; below it the door judged every unit at 9" and let it land.
+    #[test]
+    fn the_move_door_refuses_an_aof_skirmish_landing_spread_past_6_in_from_epoch_120() {
+        use crate::acts::{EPOCH_119_RULE_SIGHT, EPOCH_120_REST_BOOK_CHAIN};
+        let t = board(vec![]);
+        let row = |dx: f64| (0..5).map(|i| v3(dx, i as f64 * 2.2)).collect::<Vec<_>>();
+        let mut st = units_state(vec![row(-10.0)], vec![vec![IN2M; 5]], vec![vec![]]);
+        Rc::get_mut(&mut st.profiles).expect("own profiles").list[0].game_system = "aofs".into();
+        let mut land = at_epoch(CURRENT_RULES_EPOCH).plain_move(&st, &t, 0, v3(-8.0, 4.4), 2.0, true, true, GUARD).expect("board");
+        land.end = row(-8.0);   // the formation the door is asked to land: a 0.2" linked chain, 6.8" edge to edge
+        assert_eq!(move_illegal(&st, &t, &land, EPOCH_120_REST_BOOK_CHAIN).iter().map(|i| i.kind).collect::<Vec<_>>(),
+            vec!["coherency"], "aofs from 120: 6 in");
+        assert_eq!(move_illegal(&st, &t, &land, EPOCH_119_RULE_SIGHT), vec![], "below 120: judged at 9 in");
     }
