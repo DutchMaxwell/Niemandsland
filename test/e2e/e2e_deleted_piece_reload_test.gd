@@ -39,5 +39,5 @@ func test_a_deleted_piece_stays_out_of_the_rules_after_a_reload() -> void:
 	assert_int(await _main.save_manager.load_game(SAVE)).is_equal(OK)
 	await _runner.simulate_frames(6)
 	assert_int(_main.terrain_overlay.get_terrain_at_world_position(AT)).is_equal(TerrainRules.TerrainType.NONE)
-	assert_int((_main.terrain_overlay.los_volumes() as Array).size()).is_equal(0)
+	assert_int((AiActRecorder.terrain_line_of(_main.terrain_overlay)["sandbox"] as Array).size()).is_equal(0)
 	assert_float(_main.object_manager._surface_y_under(AT)).is_less(0.005)

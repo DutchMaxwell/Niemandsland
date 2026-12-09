@@ -118,7 +118,7 @@ func _bots(unit_name: String, count: int, dead: int) -> GameUnit:
 ## like every other unlabeled roll. GREEN here: it must file "morale".
 func test_morale_test_records_roll_kind_morale() -> void:
 	var u := _squad("Squad", 4)
-	await _main._solo_morale_test(u, "AI (Squad)", false)
+	await MoraleHarness.morale_test(_main, u, "AI (Squad)", false)
 	assert_str(_last_roll_kind()).is_equal("morale")
 
 

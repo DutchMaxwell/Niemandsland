@@ -39,11 +39,11 @@ func _paint(o: Node3D, cells: Array, terrain_type: int) -> void:
 	o.update_overlay(data, TABLE, 0.0)
 
 
-## A model as the sight truth sees it: base footprint extruded to its own height, in inches.
-func _model(x_in: float, z_in: float) -> Dictionary:
-	var h := VolumetricLos.height_in_for_base_mm(32.0)
-	return {"c": Vector2(x_in, z_in) * K, "r": 32.0 * 0.5 * 0.001,
-		"y0": 0.0, "y1": h * K}
+## A 32 mm model as the core's sight sees it: [x, y, z, r, h] in metres, its height off the core's own table.
+func _model(x_in: float, z_in: float) -> PackedFloat64Array:
+	var r := 32.0 * 0.5 * 0.001
+	return PackedFloat64Array([x_in * K, 0.0, z_in * K, r, float(ClassDB.instantiate("NmlSight").shaped_height_m(r, 0.0, 0.0,
+		AiActRecorder.rules_epoch))])
 
 
 func _sees_through_ruin(epoch: int) -> bool:
@@ -51,8 +51,7 @@ func _sees_through_ruin(epoch: int) -> bool:
 	var o := _overlay()
 	_paint(o, [MID], OverlayScript.TerrainType.RUINS)
 	var c_in: Vector2 = _centre(o, MID) / K
-	return VolumetricLos.has_los(_model(c_in.x - 8.0, c_in.y),
-		_model(c_in.x + 8.0, c_in.y), o.los_volumes())
+	return bool(o.sight().terrain_los(_model(c_in.x - 8.0, c_in.y), _model(c_in.x + 8.0, c_in.y), false))
 
 
 func test_overlay_ruins_predicate_is_blocking_at_epoch_72_and_clear_at_epoch_73() -> void:
@@ -85,13 +84,14 @@ func test_sight_through_a_ruin_zone_opens_at_epoch_73() -> void:
 	assert_bool(_sees_through_ruin(AiActRecorder.EPOCH_73_V36)).is_true()
 
 
-func test_cached_ruin_sight_volumes_rebuild_on_epoch_change_at_epoch_73() -> void:
+func test_the_shared_ruin_sight_rebuilds_on_epoch_change_at_epoch_73() -> void:
 	var o := _overlay()
 	_paint(o, [MID], OverlayScript.TerrainType.RUINS)
+	var c_in: Vector2 = _centre(o, MID) / K
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
-	assert_int((o.los_volumes() as Array).size()).is_equal(1)
+	assert_bool(o.sight().terrain_los(_model(c_in.x - 8.0, c_in.y), _model(c_in.x + 8.0, c_in.y), false)).is_false()
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	assert_int((o.los_volumes() as Array).size()).is_equal(0)
+	assert_bool(o.sight().terrain_los(_model(c_in.x - 8.0, c_in.y), _model(c_in.x + 8.0, c_in.y), false)).is_true()
 
 
 func test_school_ruin_centre_line_opens_at_epoch_73() -> void:
