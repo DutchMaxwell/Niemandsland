@@ -4261,15 +4261,11 @@ func _solo_deploy_begin_side(ai_neg_z: bool) -> void:
 	if not phases.is_empty():   # D7a: Attack & Defend phases replace the one-for-one alternation
 		_solo_deploy_fsm["phases"] = phases
 		_solo_deploy_fsm["phase_i"] = 0
+		_solo_deploy_fsm["phase_run"] = 0
 		_solo_deploy_fsm["phase_placed"] = {}
 		_log_rule_event(BattleLog.Category.GENERAL, "NACHTMAHR deploys by points, most expensive first: %s" % ", ".join(
 			PackedStringArray(solo_controller.deploy_prioritise_by_points())), true)
-		_solo_phase_start()
-		return
-	if bool(_solo_deploy_fsm.get("winner_is_ai", false)):
-		await _solo_deploy_ai_turn()
-	else:
-		_solo_deploy_show_human_turn()
+	_solo_deploy_phase_advance()
 
 
 ## The table's board in inches: the key into the per-board deployment catalogue (a 4 x 4 table must not draw a 72 x 48 zone).
@@ -4300,50 +4296,36 @@ func _solo_phase_zone(entry: Array, slot: int) -> Dictionary:
 		"player": ai_key if slot == solo_controller.ai_slot else 3 - ai_key}
 
 
-## D7a: start the current deployment phase (role, share, zone style): the AI side deploys its whole
-## quota at once, the human side gets the quota panel and the zone drawn; after the last phase the
-## game moves on to the scout phase as before.
-func _solo_phase_start() -> void:
+## D7a: open deployment phase `i` (role, share, zone style) owing `owed` units, the core's answer (0 = a phase the
+## answer passed): the AI side deploys its quota at once, the human side gets the zone drawn (the panel follows).
+func _solo_phase_open(i: int, owed: int) -> void:
 	var phases: Array = _solo_deploy_fsm["phases"]
-	var i: int = int(_solo_deploy_fsm["phase_i"])
-	if i >= phases.size():
-		_solo_deploy_fsm.erase("phases")
-		_solo_mission_reserves_set_aside()
-		_solo_deploy_fsm["human_out"] = true
-		_solo_deploy_phase_advance()
-		return
 	var role: String = str((phases[i] as Array)[0])
 	var share: String = str((phases[i] as Array)[1])
 	var slot: int = int(SoloController.mission_roles[role])
 	var zone := _solo_phase_zone(phases[i] as Array, slot)
 	var style: Dictionary = zone["style"]
 	var placed: Dictionary = _solo_deploy_fsm["phase_placed"]
-	var ai_side: bool = slot == solo_controller.ai_slot
 	var phase_gates := _solo_phase_gates(phases[i] as Array, slot)
-	var total: int = solo_controller.deploy_main_total() if ai_side else _solo_human_main_units().size()
-	var quota: int = SoloController.phase_quota(share, total, int(placed.get(slot, 0)))
+	_solo_deploy_fsm["phase_i"] = i
+	_solo_deploy_fsm["phase_done"] = 0
 	if terrain_overlay != null:
 		terrain_overlay.set_style_zones(style, int(zone["player"]) if str((phases[i] as Array)[2]) == "own" else 0)
-	if ai_side:
+	if slot == solo_controller.ai_slot:
 		solo_controller.deploy_set_zone(_solo_style_rect(style, int(zone["player"])),
 			DeploymentCatalog.zone_shapes(str(zone["id"]), int(zone["player"]), _deploy_board_in()))
 		solo_controller.deploy_set_gates(phase_gates)
-		var done: Array = solo_controller.deploy_place_n(quota)
+		var done: Array = solo_controller.deploy_place_n(owed)
 		placed[slot] = int(placed.get(slot, 0)) + done.size()
 		_solo_log_vanguard_notes()
 		_log_rule_event(BattleLog.Category.GENERAL, "Phase %d of %d (%s, %s): NACHTMAHR deploys %d unit(s)" % [
 			i + 1, phases.size(), role, share, done.size()], true)
-		_solo_deploy_fsm["phase_i"] = i + 1
-		_solo_phase_start()
+		_solo_deploy_fsm["phase_done"] = owed
+		_solo_deploy_fsm["human_turn"] = false
 		return
-	_solo_deploy_fsm["phase_left"] = quota
+	_solo_deploy_fsm["phase_left"] = owed
 	_solo_deploy_fsm["phase_gates"] = phase_gates
 	_solo_deploy_fsm["human_turn"] = true
-	if quota <= 0:
-		_solo_deploy_fsm["phase_i"] = i + 1
-		_solo_phase_start()
-		return
-	_solo_phase_panel()
 
 
 ## The human phase panel: which phase, how many units are still owed.
@@ -4567,12 +4549,6 @@ static func solo_scout_band_words() -> String:
 	return words
 
 
-## UX-13: the Scout phase alternates from the SAME player who takes round 1's first turn (the
-## deployment roll-off winner, `winner_is_ai`). A side without scouts is skipped.
-static func solo_scout_starts_with_first_turn(winner_is_ai: bool, human_has_scouts: bool) -> bool:
-	return winner_is_ai or not human_has_scouts
-
-
 ## The human's MAIN/SCOUT-phase turn panel: place ONE unit, then hand over by click.
 func _solo_deploy_show_human_turn() -> void:
 	_solo_deploy_fsm["human_turn"] = true
@@ -4619,18 +4595,13 @@ func _solo_deploy_human_done_one() -> void:
 		_table_warn_deployment(placed)
 	for gu in placed:
 		(_solo_deploy_fsm["human_placed"] as Dictionary)[(gu as GameUnit).unit_id] = true
-	if _solo_deploy_fsm.has("phases"):
-		var left: int = int(_solo_deploy_fsm["phase_left"]) - placed.size()
-		var slot: int = solo_controller.human_slot
+	var slot: int = solo_controller.human_slot
+	if _solo_deploy_fsm.has("phases"):   # D6: every unit counts (warn and allow); the core says what is still owed
 		(_solo_deploy_fsm["phase_placed"] as Dictionary)[slot] = int((_solo_deploy_fsm["phase_placed"] as Dictionary).get(slot, 0)) + placed.size()
-		_solo_deploy_fsm["phase_left"] = left
-		if left <= 0:
-			_solo_deploy_fsm["human_turn"] = false
-			_solo_deploy_fsm["phase_i"] = int(_solo_deploy_fsm["phase_i"]) + 1
-			_solo_phase_start()
-		return
-	_solo_deploy_fsm["human_turn"] = false
-	_solo_deploy_ai_turn()
+		_solo_deploy_fsm["phase_done"] = int(_solo_deploy_fsm["phase_done"]) + placed.size()
+	else:
+		_solo_deploy_fsm["human_turn"] = false
+	_solo_deploy_phase_advance(slot)
 
 
 ## Human units that have newly arrived ON THE TABLE since the last hand-over. Deliberately the
@@ -4678,7 +4649,7 @@ func _solo_deploy_newly_placed_human() -> Array:
 func _solo_deploy_human_out() -> void:
 	_solo_deploy_fsm["human_turn"] = false
 	_solo_deploy_fsm["human_out"] = true
-	_solo_deploy_ai_turn()
+	_solo_deploy_phase_advance(solo_controller.human_slot)
 
 
 ## The Vanguard free placement owes ONE battle-log line naming the BOOK entry that granted it.
@@ -4690,7 +4661,7 @@ func _solo_log_vanguard_notes() -> void:
 	solo_controller.vanguard_notes.clear()
 
 
-## One AI deployment turn of the CURRENT phase — or the phase's rest when the human is out.
+## One AI deployment turn of the CURRENT stage (the core named the AI) — or the stage's rest when the human is out.
 func _solo_deploy_ai_turn() -> void:
 	var phase := str(_solo_deploy_fsm.get("phase", "main"))
 	if bool(_solo_deploy_fsm.get("human_out", false)):
@@ -4698,7 +4669,7 @@ func _solo_deploy_ai_turn() -> void:
 		if n > 0 and battle_log != null:
 			battle_log.log_event(BattleLog.Category.GENERAL,
 				"NACHTMAHR deploys its remaining %d unit(s)%s" % [n, (" (scouts)" if phase == "scout" else "")], true)
-		_solo_deploy_phase_advance()
+		_solo_deploy_phase_advance(solo_controller.ai_slot)
 		return
 	var unit: GameUnit = solo_controller.deploy_next_one() if phase == "main" else solo_controller.deploy_next_scout()
 	if unit == null:
@@ -4710,7 +4681,7 @@ func _solo_deploy_ai_turn() -> void:
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL, "NACHTMAHR deploys %s — your turn" % unit.get_name(), true)
 	_solo_show_explain("NACHTMAHR deploys %s — your turn" % unit.get_name())
-	_solo_deploy_show_human_turn()
+	_solo_deploy_phase_advance(solo_controller.ai_slot)
 
 
 ## AIG-G2-L3: the Scout rule's whole effect is its DEPLOYMENT ORDER (scouts deploy after all other
@@ -4741,25 +4712,80 @@ func _solo_log_scout_deployment() -> void:
 			", ".join(rules), ", ".join(names), OPRApiClient.rules_cite(_solo_rules_system())], false)
 
 
-## Phase advance: MAIN → SCOUT (same procedure, roll-off winner starts — "the player that
-## activates next") → DONE (battle begins; the roll-off winner takes round 1's first turn, p.7).
-func _solo_deploy_phase_advance() -> void:
-	var phase := str(_solo_deploy_fsm.get("phase", "main"))
-	if phase == "main":
-		var ai_scouts: int = solo_controller.deploy_scouts_pending()
-		var human_scouts: PackedStringArray = _solo_deploy_fsm.get("human_scouts", PackedStringArray())
-		if ai_scouts > 0 or not human_scouts.is_empty():
-			_solo_deploy_fsm["phase"] = "scout"
-			_solo_deploy_fsm["human_out"] = human_scouts.is_empty()
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.GENERAL,
-					"SCOUT phase: players alternate placing scouts — %s (%s)" % [solo_scout_band_words(), OPRApiClient.rules_cite(_solo_rules_system())], false)
-			if solo_scout_starts_with_first_turn(bool(_solo_deploy_fsm.get("winner_is_ai", false)),
-					not human_scouts.is_empty()):
-				_solo_deploy_ai_turn()
+## D6: the FSM's counts as the core's `TurnState`, answered by `NmlCore.deploy_turn` ({stage, slot, owed, phase_i}).
+## The human's own main and Scout units count as one left until he says he is out: his tray is his to judge.
+func _solo_deploy_ask(last: int) -> Dictionary:
+	var f := _solo_deploy_fsm
+	var ai: int = solo_controller.ai_slot - 1
+	var hu: int = 1 - ai
+	var scout := str(f.get("phase", "main")) == "scout"
+	var q := {"first": ai + 1 if bool(f.get("winner_is_ai", false)) else hu + 1, "last": last if last > 0 else null,
+		"stage": "scout" if scout else ("phase" if f.has("phases") else "main"), "phase_i": int(f.get("phase_i", 0)),
+		"phase_done": int(f.get("phase_done", 0)), "phases": [], "main_total": [1, 1], "main_placed": [0, 0],
+		"scouts_total": [1, 1], "out": [false, false], "scouts_out": [false, false]}
+	q["main_total"][ai] = solo_controller.deploy_pending()
+	q["scouts_total"][ai] = solo_controller.deploy_scouts_pending()
+	q["scouts_total"][hu] = 0 if (f.get("human_scouts", PackedStringArray()) as PackedStringArray).is_empty() else 1
+	q["out"][hu] = bool(f.get("human_out", false)) and not scout
+	q["scouts_out"][hu] = bool(f.get("human_out", false)) and scout
+	if f.has("phases"):
+		for p in f["phases"]:
+			q["phases"].append([int(SoloController.mission_roles[str((p as Array)[0])]) - 1, str((p as Array)[1])])
+		q["main_total"] = [0, 0]
+		q["main_total"][ai] = solo_controller.deploy_main_total()
+		q["main_total"][hu] = _solo_human_main_units().size()
+		for k in 2:
+			q["main_placed"][k] = int((f["phase_placed"] as Dictionary).get(k + 1, 0))
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var step: Dictionary = core.call("deploy_turn", JSON.stringify(q))
+	if step.is_empty():   # fail closed: the deployment waits rather than guessing a turn
+		push_error("deploy_turn refused: %s" % str(core.call("last_error")))
+	return step
+
+
+## D6 hand-over: the core names whose deployment turn it is now (`NmlCore.deploy_turn`; `last` = the slot that just
+## placed, 0 = a stage just began) and the table runs it: a phase, an AI placement, the human's panel, the SCOUT stage
+## (the roll-off winner starts — "the player that activates next") or DONE (the roll-off winner takes round 1, p.7).
+func _solo_deploy_phase_advance(last: int = 0) -> void:
+	var f := _solo_deploy_fsm
+	var step := _solo_deploy_ask(last)
+	if step.is_empty():
+		return
+	var stage := str(step["stage"])
+	if f.has("phases"):
+		var upto: int = int(step.get("phase_i", 0)) if stage == "phase" else (f["phases"] as Array).size()
+		while int(f["phase_run"]) < upto:   # a phase the core passed (nothing owed) still opens, as the table always did
+			f["phase_run"] = int(f["phase_run"]) + 1
+			_solo_phase_open(int(f["phase_run"]) - 1, 0)
+		if stage != "phase":
+			f.erase("phases")
+			f["human_turn"] = false
+			_solo_mission_reserves_set_aside()
+			f["human_out"] = true
+			_solo_deploy_phase_advance(last)
+		elif int(f["phase_run"]) > upto:   # the human's phase goes on: what it still owes
+			f["phase_left"] = int(step.get("owed", 0))
+		else:
+			f["phase_run"] = upto + 1
+			_solo_phase_open(upto, int(step.get("owed", 0)))
+			if int(step.get("slot", 0)) == solo_controller.ai_slot:
+				_solo_deploy_phase_advance(solo_controller.ai_slot)
 			else:
-				_solo_deploy_show_human_turn()
-			return
+				_solo_phase_panel()
+		return
+	var phase := str(f.get("phase", "main"))
+	if stage == "scout" and phase == "main":
+		f["phase"] = "scout"
+		f["human_out"] = (f.get("human_scouts", PackedStringArray()) as PackedStringArray).is_empty()
+		if battle_log != null:
+			battle_log.log_event(BattleLog.Category.GENERAL,
+				"SCOUT phase: players alternate placing scouts — %s (%s)" % [solo_scout_band_words(), OPRApiClient.rules_cite(_solo_rules_system())], false)
+	if stage != "done":
+		if int(step.get("slot", 0)) == solo_controller.human_slot:
+			_solo_deploy_show_human_turn()
+		else:
+			_solo_deploy_ai_turn()
+		return
 	if phase != "done":
 		# "No units left" / "✓ Done" is an ASSERTION, not a fact: _solo_deploy_human_out sets human_out
 		# with nothing verified (unlike the ✓ at _solo_deploy_human_done_one). Check the table BEFORE the
