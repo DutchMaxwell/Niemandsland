@@ -946,6 +946,31 @@ pub const EPOCH_116_HERO_IMPACT: u32 = 116;
 ///   (`sim::defender_step`). A transcript whose intent says `no_defender_step` (the charged unit's player drags it)
 ///   gets no step and one line. Below the epoch the charged unit never steps.
 pub const EPOCH_117_DEFENDER_STEP: u32 = 117;
+/// EPOCH 119 (the rule-sight seam; 118 is reserved by the move-door trim): `CURRENT_RULES_EPOCH` is bumped to 119 and the
+/// recorder mirror (`act_recorder.gd`) stamps 119 in the same change. Records stamped 117 or below replay byte-exact.
+/// - A rule gate that names line of sight (Surprise Attack, the Utility Buff picks, Spell Drain, the vs-target Marks, the
+///   Precision Spotter pick, Re-Position Artillery's "has a shoot target", the 3.5.x Breath Attack) asks `sim::rule_sight`: with the live board
+///   the core's per-model sight at the current positions (`sight::unit_sees`), else the door's `los` rows. Below the
+///   epoch these gates read the `los_pairs` matrix alone, which no door capture sends, so they were open in the game.
+pub const EPOCH_119_RULE_SIGHT: u32 = 119;
+/// EPOCH 120 (the rest check's coherency span; 118 and 119 are taken by other lanes): `CURRENT_RULES_EPOCH` is bumped to
+/// 120 and the recorder mirror (`act_recorder.gd`) stamps 120 in the same change. Records stamped 117 or below replay
+/// byte-exact.
+/// - REST_BOOK_CHAIN (AoF: Skirmish Advanced Rulebook 3.6.0, Unit Coherency: "within 6\" of all other models"): the rest
+///   check `mv::legal::rest_illegal` (move door refusal, landing invariant, the post-melee position) judges a unit's
+///   spread at its rules book's chain (`rules::Book::chain_in_at`) instead of a fixed 9", so an AoF: Skirmish unit spread
+///   past 6" is out of coherency. Below the epoch every unit is judged at 9".
+pub const EPOCH_120_REST_BOOK_CHAIN: u32 = 120;
+/// EPOCH 121 (Reinforcement, the whole copy at its one moment; RULING 08.12.b): `CURRENT_RULES_EPOCH` is bumped to 121
+/// and the recorder mirror (`act_recorder.gd`) stamps 121 in the same change (118-120 are taken by other lanes). Records
+/// stamped 120 or below replay byte-exact. Army books 3.6.1: "At the beginning of the next round after a unit where all
+/// models have this rule is destroyed, after Ambushers have been deployed, you may place a new copy of it fully within 9"
+/// of any table edge, over 9" away from enemy units."
+/// - A copy is due only at the round start its promise names; a whole copy with no legal spot there is LOST (one trace
+///   line), never kept for a later round (`rollout::reinforcement_arrivals`). Below the epoch it kept its date.
+/// - A copy placed in the same beat blocks the next one with its real model bases, not one disc of its whole footprint.
+/// - A carrier whose faction has no rules-map entry lands within 9" (the 3.6 band), not 12" (`unit::reinforcement_of`).
+pub const EPOCH_121_REINFORCEMENT_WHOLE_COPY: u32 = 121;
 /// EPOCH 122 (Re-Deployment by the book; 118-121 are taken by other lanes): `CURRENT_RULES_EPOCH` is bumped to 122 and
 /// the recorder mirror (`act_recorder.gd`) stamps 122 in the same change. Records stamped 117 or below replay byte-exact.
 /// - Re-Deployment (3.6.1 army books, the Commander upgrade): "After all other units are deployed (excluding units that

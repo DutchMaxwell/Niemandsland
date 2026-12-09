@@ -42,8 +42,8 @@ func test_a_48_by_48_table_is_handed_the_48_front_line_and_nine_styles() -> void
 	assert_array(DeploymentCatalog.style_ids(B48)).is_equal(ALL_48)
 	var style := DeploymentCatalog.get_style("front_line", B48)
 	assert_float(_max_abs_x(style)).is_equal(24.0)
-	assert_bool(DeploymentCatalog.in_zone(style, 1, Vector2(0, -20))).is_true()
-	assert_bool(DeploymentCatalog.in_zone(style, 1, Vector2(30, -20))).is_false()
+	assert_bool(_in(style, 1, Vector2(0, -20))).is_true()
+	assert_bool(_in(style, 1, Vector2(30, -20))).is_false()
 
 
 func test_72_by_48_keeps_today_nine_styles_and_the_wide_front_line() -> void:
@@ -57,13 +57,13 @@ func test_a_style_the_board_does_not_define_falls_back_to_that_boards_front_line
 	assert_dict(DeploymentCatalog.get_style("long_haul", B48)).is_equal(DeploymentCatalog.get_style("front_line", B48))
 
 
-func test_zone_test_follows_the_board() -> void:
-	var wide := DeploymentCatalog.zone_test("front_line", 1, B72)
-	var square := DeploymentCatalog.zone_test("front_line", 1, B48)
+func test_zone_shapes_follow_the_board() -> void:
+	var wide := DeploymentCatalog.zone_shapes("front_line", 1, B72)
+	var square := DeploymentCatalog.zone_shapes("front_line", 1, B48)
 	var probe := Vector2(30, -20) * DeploymentCatalog.IN2M   # inside the 72 x 48 strip, off the 48 x 48 table
-	assert_bool(wide.call(probe)).is_true()
-	assert_bool(square.call(probe)).is_false()
-	assert_bool(square.call(Vector2(10, -20) * DeploymentCatalog.IN2M)).is_true()
+	assert_bool(SoloController.point_in_deploy_zone(wide, probe)).is_true()
+	assert_bool(SoloController.point_in_deploy_zone(square, probe)).is_false()
+	assert_bool(SoloController.point_in_deploy_zone(square, Vector2(10, -20) * DeploymentCatalog.IN2M)).is_true()
 
 
 func test_a_board_the_catalogue_does_not_describe_keeps_todays_styles() -> void:
@@ -120,7 +120,7 @@ func test_the_48_mission_zones_are_defined_and_role_agnostic() -> void:
 		assert_str(str(style.get("family"))).override_failure_message("%s fell back to front_line" % id).is_equal("attack_defend")
 		for pt in AD_POINTS_48[id]:
 			for player in [1, 2]:
-				assert_bool(DeploymentCatalog.in_zone(style, player, Vector2(pt[0], pt[1]))) \
+				assert_bool(_in(style, player, Vector2(pt[0], pt[1]))) \
 					.override_failure_message("%s p%d (%s, %s)" % [id, player, pt[0], pt[1]]).is_equal(pt[2])
 
 
@@ -155,5 +155,11 @@ func test_the_48_styles_match_the_book_diagrams() -> void:
 		["opposing_forces", 2, -12, 18, true], ["opposing_forces", 2, -12, 10, false], ["opposing_forces", 2, 12, 18, false],
 	]
 	for c in cases:
-		var got := DeploymentCatalog.in_zone(DeploymentCatalog.get_style(c[0], B48), c[1], Vector2(c[2], c[3]))
+		var got := _in(DeploymentCatalog.get_style(c[0], B48), c[1], Vector2(c[2], c[3]))
 		assert_bool(got).override_failure_message("%s player %d at (%d, %d): expected %s" % [c[0], c[1], c[2], c[3], c[4]]).is_equal(c[4])
+
+
+## The rules core's zone door on catalog inches (the table's own `DeploymentCatalog.in_zone` is gone).
+func _in(style: Dictionary, player: int, p_in: Vector2) -> bool:
+	var polys: Variant = (style.get("zones", {}) as Dictionary).get(str(player))
+	return SoloController.point_in_deploy_zone(polys if polys is Array else [], p_in * DeploymentCatalog.IN2M)

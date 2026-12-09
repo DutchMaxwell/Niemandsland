@@ -2704,16 +2704,16 @@ fn redeploy_side(spots: &[(&str, (f64, f64))]) -> deployment::SideDeploy {
 }
 
 /// "remove up to two friendly units": at 122 a unit WITHOUT the rule re-places when its army holds it (the Commander
-/// already stands on the best row and stays); at 117 only the carrier itself may move, so nothing moves.
+/// already stands on the best row and stays); at 121 only the carrier itself may move, so nothing moves.
 #[test]
-fn redeploy_moves_any_friendly_unit_at_epoch_122_only_carriers_at_epoch_117() {
+fn redeploy_moves_any_friendly_unit_at_epoch_122_only_carriers_at_epoch_121() {
     let board = redeploy_board();
     let specs1 = vec![redeploy_unit("commander", true), redeploy_unit("infantry", false)];
     let zone_s = deployment::Rect::new(-0.15, -0.6, 0.30, 0.30);
     let zone_n = deployment::Rect::new(-0.15, 0.3, 0.30, 0.30);
     let objs = vec![(0.0_f64, -0.66_f64)];
     let start = [("commander", (0.0, -0.584)), ("infantry", (0.1, -0.35))];
-    for (epoch, moved) in [(nml_core::acts::EPOCH_122_REDEPLOY_BOOK, vec!["infantry"]), (nml_core::acts::EPOCH_117_DEFENDER_STEP, vec![])] {
+    for (epoch, moved) in [(nml_core::acts::EPOCH_122_REDEPLOY_BOOK, vec!["infantry"]), (nml_core::acts::EPOCH_121_REINFORCEMENT_WHOLE_COPY, vec![])] {
         let (mut side1, mut side2) = (redeploy_side(&start), deployment::SideDeploy::default());
         let out = deployment::redeployment_pass_from(&specs1, &[], &mut side1, &mut side2, &zone_s, &zone_n, &objs, &board, 0, epoch);
         let keys: Vec<&str> = out.re_placed.iter().map(|r| r.key.as_str()).collect();
@@ -2744,10 +2744,10 @@ fn redeploy_caps_at_two_units_per_army_at_epoch_122() {
 }
 
 /// "Players alternate ... starting with the player that activates next": both armies hold the rule and have two units
-/// worth moving each; the side that activates next places first and the sides alternate. At 117 the table's order:
+/// worth moving each; the side that activates next places first and the sides alternate. At 121 the table's order:
 /// side 1's carriers, then side 2's, whatever activates next.
 #[test]
-fn redeploy_alternates_from_the_side_that_activates_next_at_epoch_122_side_one_first_at_epoch_117() {
+fn redeploy_alternates_from_the_side_that_activates_next_at_epoch_122_side_one_first_at_epoch_121() {
     let board = redeploy_board();
     let specs1 = vec![redeploy_unit("s1_cmd", true), redeploy_unit("s1_a", true), redeploy_unit("s1_b", false)];
     let specs2 = vec![redeploy_unit("s2_cmd", true), redeploy_unit("s2_a", true), redeploy_unit("s2_b", false)];
@@ -2762,7 +2762,7 @@ fn redeploy_alternates_from_the_side_that_activates_next_at_epoch_122_side_one_f
     };
     assert_eq!(run(1, nml_core::acts::EPOCH_122_REDEPLOY_BOOK), vec![2, 1, 2, 1], "side 2 activates next and starts");
     assert_eq!(run(0, nml_core::acts::EPOCH_122_REDEPLOY_BOOK), vec![1, 2, 1, 2], "side 1 activates next and starts");
-    assert_eq!(run(1, nml_core::acts::EPOCH_117_DEFENDER_STEP), vec![1, 1, 2, 2], "below the epoch: side 1 first, carriers only");
+    assert_eq!(run(1, nml_core::acts::EPOCH_121_REINFORCEMENT_WHOLE_COPY), vec![1, 1, 2, 2], "below the epoch: side 1 first, carriers only");
 }
 
 /// Who may be removed: units on the table only (a unit set aside in Ambush is not), and nothing when the army does not

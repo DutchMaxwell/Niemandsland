@@ -24,6 +24,7 @@ fn unit(models: &[(f64, f64)]) -> SettleUnit {
         zone: zone(),
         flying: false,
         footprint: vec![],
+        chain_in: 9.0,
     }
 }
 
@@ -164,6 +165,7 @@ fn fixture_units(q: &serde_json::Value) -> (Vec<SettleUnit>, Vec<i64>, Vec<f64>)
             zone: Rect::new(z[0], z[1], z[2], z[3]),
             flying: u["flying"].as_bool().unwrap(),
             footprint: spec.footprint.clone(),
+            chain_in: if skirmish { 6.0 } else { 9.0 },
         });
         sides.push(u["side"].as_i64().unwrap());
         chain.push(if skirmish { 6.0 } else { 9.0 });
@@ -295,4 +297,23 @@ fn f1_seed33_the_finish_leaves_a_flying_unit_on_forbidden_rest_and_the_verdict_s
     for (i, v) in after.iter().enumerate().filter(|&(i, _)| i != 3) {
         assert!(v.legal(), "unit {i} ({}) is legal after the finish: {v:?}", fx["names"][i]);
     }
+}
+
+/// PORT-SKIRMISH (AoF: Skirmish Advanced Rulebook 3.6.0, Unit Coherency: "within 6\" of all other models ... forming an
+/// uninterrupted chain"): the finish repairs a unit at its own chain. Eight touching bases in a row (7.6" edge to edge
+/// end to end) are coherent at 9" and left alone; at 6" the repair pulls the far models in until the verdict is legal.
+#[test]
+fn the_finish_repairs_a_skirmish_unit_to_its_6_in_chain() {
+    let board = empty_board();
+    let line: Vec<(f64, f64)> = (0..8).map(|i| (i as f64 * 0.033, -0.45)).collect();
+    let mut nine = vec![unit(&line)];
+    let before = nine[0].models.clone();
+    deploy_finish_all(&mut nine, &board, &[], &[]);
+    assert_eq!(nine[0].models, before, "a 7.6 in spread holds the 9 in chain: nothing moves");
+    let mut six = vec![unit(&line)];
+    six[0].chain_in = 6.0;
+    assert_eq!(settle_verdicts(&six, &[1], &[6.0], &board, &[], &[])[0].reasons(), vec!["not coherent"]);
+    deploy_finish_all(&mut six, &board, &[], &[]);
+    let v = settle_verdicts(&six, &[1], &[6.0], &board, &[], &[]);
+    assert!(v[0].legal(), "the repair brings the unit inside 6 in: {:?} {v:?}", six[0].models);
 }

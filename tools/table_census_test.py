@@ -551,11 +551,11 @@ def test_check_is_red_on_a_call_site_whose_function_has_no_owner_row_and_green_o
 def test_the_real_manifest_owner_rows_equal_the_d50_counts():
     rows = [ln.split() for ln in run(REPO).stdout.splitlines() if ln.startswith("owner ")]
     by = {(r[1], r[2]): int(r[3]) for r in rows}
-    assert by[("hit_save_shared", "TOTAL")] == 9 and by[("dangerous_morale", "TOTAL")] == 1   # less _solo_retreating_strike's 1 site (the defender-step DROP); (the melee DROP took the table melee's 19 + 2) 14 + the idle Shaken branch's end morale (gaps3), less the deleted AI and player volleys' 10 + 1 each; less the skirmish drop (step 28a); less _run_ai_melee's _solo_apply_vs_marks (one-core-melee M1); less the deleted beat runners' 6 + 2 (one-core-beats DROP); less _solo_secret_trap_hits' 2 sites (one-core-effects 1.2); less the spells owner's 5 + 1 (one-core-cast D4 deleted _solo_resolve_spell_damage); less the 7 dangerous terrain + wound morale sites routed through CoreActivation.run_dangerous / run_wound_morale
+    assert by[("hit_save_shared", "TOTAL")] == 2 and by[("dangerous_morale", "TOTAL")] == 1   # less _solo_retreating_strike's 1 site (the defender-step DROP); (the melee DROP took the table melee's 19 + 2) 14 + the idle Shaken branch's end morale (gaps3), less the deleted AI and player volleys' 10 + 1 each; less the skirmish drop (step 28a); less _run_ai_melee's _solo_apply_vs_marks (one-core-melee M1); less the deleted beat runners' 6 + 2 (one-core-beats DROP); less _solo_secret_trap_hits' 2 sites (one-core-effects 1.2); less the spells owner's 5 + 1 (one-core-cast D4 deleted _solo_resolve_spell_damage); less the 7 dangerous terrain + wound morale sites routed through CoreActivation.run_dangerous / run_wound_morale; less Deathstrike's and Self-Destruct's 2 + 2 and _solo_resolve_saves' own 3 (DROP-0b)
     sites = lambda *owners: sum(n for (_, o), n in by.items() if o in owners)
     assert (sites("ai_volley"), sites("human_volley"), sites("melee")) == (0, 0, 0)
-    assert sites("deathstrike", "self_destruct") == 4
-    assert sum(int(r[3]) for r in rows if r[1] not in ("beats", "activation_start", "move_executor", "move_tree", "move_research") and r[2] != "TOTAL" and not r[4].startswith("P4.D-")) == 6   # less the melee_exception owner's 1 (the defender-step DROP); no door step of its own (the skirmish drop went in step 28a; the beats DROP took 8; one-core-effects 1.2 took 2; one-core-cast D4 took the spells owner's 5 + 1)   # no door step of its own (the skirmish drop went in step 28a; the beats DROP took 8; one-core-effects 1.2 took 2); less the 7 retired dangerous_morale sites
+    assert sites("deathstrike", "self_destruct") == 0
+    assert sum(int(r[3]) for r in rows if r[1] not in ("beats", "activation_start", "move_executor", "move_tree", "move_research") and r[2] != "TOTAL" and not r[4].startswith("P4.D-")) == 3   # less the melee_exception owner's 1 (the defender-step DROP); no door step of its own (the skirmish drop went in step 28a; the beats DROP took 8; one-core-effects 1.2 took 2; one-core-cast D4 took the spells owner's 5 + 1)   # no door step of its own (the skirmish drop went in step 28a; the beats DROP took 8; one-core-effects 1.2 took 2); less the 7 retired dangerous_morale sites; less the 3 table_internal sites of _solo_resolve_saves (DROP-0b)
 
 
 def test_by_group_moves_one_groups_sites_to_another_owner_and_leaves_the_other_groups_alone(tmp_path):
@@ -615,7 +615,9 @@ def test_the_real_manifest_counts_the_beats_family_with_its_own_owners():
     rows = [ln.split() for ln in run(REPO).stdout.splitlines() if ln.startswith("owner beats ")]
     owners = {r[2]: r[4] for r in rows if r[2] != "TOTAL"}
     assert owners and all(step.startswith("one-core-beats/") for step in owners.values())
-    assert "dangerous_ai_activation" not in owners and owners["beats_human_activation"] == "one-core-beats/human-door"
+    # one-core-beats DOOR-1b: the human activation's Surprise Attack burst goes through `CoreActivation.run_surprise`, so that
+    # owner has no table beat site left.
+    assert "dangerous_ai_activation" not in owners and "beats_human_activation" not in owners
     total = next(int(r[3]) for r in rows if r[2] == "TOTAL")
     assert total == sum(int(r[3]) for r in rows if r[2] != "TOTAL") > 0
 

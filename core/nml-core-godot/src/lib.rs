@@ -535,7 +535,8 @@ impl NmlCore {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
-        actcall::rest_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit_ids)
+        let epoch = self.header.as_ref().map(|h| h.knobs.rules_epoch).unwrap_or(0);
+        actcall::rest_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit_ids, epoch)
     }
 
     /// One-core P3 (O5) + Firefight step 7: may a unit begin its activation? `open_name` = the unit whose
@@ -637,6 +638,29 @@ impl NmlCore {
         let mut seams = self.seams_for_step(); if let Some(e) = ep { seams.rules_epoch = e; }
         let s = self.slab[i].as_ref().unwrap();
         roundcall::wound_morale_step_of(nml_core::dangerous::step_wound_morale(&s.statics, &s.cap.state, &unit.to_string(), &args, seams, &faces))
+    }
+
+    /// Standalone Surprise Attack burst on handle `h` (`nml_core::effect::step_surprise`): `offers` = the choice ids the
+    /// caller asks (`wound_alloc:<bearer>:<target>:surprise`, `hero_morale:<target>`), `answers` = {id: option} so far.
+    /// Done carries `handle` (the state after the burst) and `latched` (the bearers whose once-per-game latch it set).
+    #[func]
+    fn step_surprise(&mut self, h: i64, unit: GString, offers: VarArray, answers: VarDictionary, supplied: VarArray) -> VarDictionary {
+        let Some(i) = self.index(h) else { return roundcall::morale_refused("unknown handle") };
+        let Ok(faces) = roundcall::supplied_of(&supplied) else { return roundcall::morale_refused("supplied dice faces must be in 1..=6") };
+        let offers: Vec<String> = offers.iter_shared().map(|v| plain::text(&v)).collect();
+        let answers: Vec<(String, String)> = answers.iter_shared().map(|(k, v)| (plain::text(&k), plain::text(&v))).collect();
+        let seams = self.seams_for_step();
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map_or(&absent, |hd| &hd.terrain);
+        let (out, next, meta, statics) = {
+            let s = self.slab[i].as_ref().unwrap();
+            let (out, next) = roundcall::surprise_step_of(&s.cap.state,
+                nml_core::effect::step_surprise(&s.statics, &s.cap.state, &unit.to_string(), terrain, &offers, &answers, seams, &faces));
+            (out, next, (s.cap.extras.clone(), s.cap.mask.clone(), s.cap.has_los), Rc::clone(&s.statics))
+        };
+        let mut out = out;
+        if let Some(state) = next { out.set("handle", self.push(Slot { cap: Captured { state, extras: meta.0, mask: meta.1, has_los: meta.2, dropped: Vec::new() }, statics })); }
+        out
     }
 
     /// Standalone effect hits step on handle `h` (`nml_core::effect::step_effect_hits`, Trap / generic effect hits).
@@ -1287,6 +1311,34 @@ impl NmlCore {
         d
     }
 
+    /// Why a hand-placed unit breaks the deployment order (`deployment::deploy_order_break`, warn and allow).
+    /// `query_json`: `{"scout": bool, "waiting_non_scouts", "slot", "first_slot", "mine", "theirs", "other_waiting": bool}`.
+    /// Returns `{"kind": "" | "scout_early" | "out_of_turn", "waiting", "mine", "theirs"}`.
+    #[func]
+    fn deploy_order_break(&self, query_json: GString) -> VarDictionary {
+        use nml_core::deployment::OrderBreak;
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let n = |k: &str| u32::try_from(q[k].as_i64().unwrap_or(0)).unwrap_or(0);
+        let b = |k: &str| q[k].as_bool().unwrap_or(false);
+        let slot = u8::try_from(n("slot")).unwrap_or(0);
+        let first = u8::try_from(n("first_slot")).unwrap_or(0);
+        let mut d = VarDictionary::new();
+        let kind = match nml_core::deployment::deploy_order_break(b("scout"), n("waiting_non_scouts"), slot, first, n("mine"), n("theirs"), b("other_waiting")) {
+            None => "",
+            Some(OrderBreak::ScoutEarly { waiting }) => {
+                d.set("waiting", i64::from(waiting));
+                "scout_early"
+            }
+            Some(OrderBreak::OutOfTurn { mine, theirs }) => {
+                d.set("mine", i64::from(mine));
+                d.set("theirs", i64::from(theirs));
+                "out_of_turn"
+            }
+        };
+        d.set("kind", kind);
+        d
+    }
+
     /// The roll-off (`deployment::roll_off_traced`: one die each, tied dice roll again) on the caller's own
     /// RandomNumberGenerator stream: `state` is its `rng.state`. Returns `{"attempts": [d1, d2, d1, d2, ...],
     /// "winner": 1 or 2, "state": the stream after the last die}`; the caller writes `state` back, so every later draw
@@ -1392,6 +1444,25 @@ impl NmlCore {
         }
     }
 
+    /// Why a list's joined Hero may not deploy as part of its host (`rules::hero_join_refusal_for`): "" when it may.
+    /// `host_models` = the host's model count, `host_heroes` = Heroes already joined to it, `host_is_hero` = the host is
+    /// a Hero itself.
+    #[func]
+    fn hero_join_refusal(
+        &self,
+        system: GString,
+        rules_epoch: i64,
+        hero_tough: i64,
+        host_models: i64,
+        host_heroes: i64,
+        host_is_hero: bool,
+    ) -> GString {
+        let epoch = u32::try_from(rules_epoch.max(0)).unwrap_or(u32::MAX);
+        nml_core::rules::hero_join_refusal_for(&system.to_string(), epoch, hero_tough, host_models, host_heroes, host_is_hero)
+            .unwrap_or("")
+            .into()
+    }
+
     /// Whether world-metre point `point_m` lies inside a JSON list of catalog zone elements (`deployment::zones_contain`).
     #[func]
     fn deploy_zone_contains(&self, zones_json: GString, point_m: Vector2) -> bool {
@@ -1435,6 +1506,12 @@ impl NmlCore {
     #[func]
     fn deploy_place(&mut self, query_json: GString, terrain: Variant) -> VarDictionary {
         self.deploy_call("deploy_place", || deploycall::place(&query_json.to_string(), &terrain))
+    }
+
+    /// The deployment finish (`deployment::deploy_finish_fixed` + `settle_verdicts`): see `deploycall::settle`.
+    #[func]
+    fn deploy_settle(&mut self, query_json: GString, terrain: Variant) -> VarDictionary {
+        self.deploy_call("deploy_settle", || deploycall::settle(&query_json.to_string(), &terrain))
     }
 
     /// Mission reserves (`deployment::mission_arrivals`): `faces` = one tray die per held unit, in held order;

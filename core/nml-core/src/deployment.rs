@@ -2557,6 +2557,9 @@ pub struct SettleUnit {
     /// (`_deploy_footprint_offsets`) the post-repair boxed re-check consumes
     /// (DEPLOYCOH). Empty for a single-model unit.
     pub footprint: Vec<(f64, f64)>,
+    /// The unit's coherency span in inches (its rules book chain: 6" for AoF: Skirmish, 9" otherwise); the repair and
+    /// the verdict hold the unit to it. The pregame pipeline (gf corpus) passes `COHERENCY_CHAIN_IN`.
+    pub chain_in: f64,
 }
 
 /// A base for the settle math: f32 centre (Vector2), f64 extents (the
@@ -3076,6 +3079,7 @@ pub fn settle_units_at(specs: &[UnitSpec], sd: &SideDeploy, zone: &Rect, rules_e
                     zone: if s.scout { scout_extended_zone_at(zone, forward_y, rules_epoch) } else { *zone },
                     flying: s.ignores_terrain,
                     footprint: s.footprint.clone(),
+                    chain_in: COHERENCY_CHAIN_IN,
                 },
             )
         })
@@ -3420,7 +3424,7 @@ pub fn repair_deploy_coherency_fixed(
                 .zip(&units[ui].geoms)
                 .map(|(m, g)| g.settle_shape(*m))
                 .collect();
-            if config_coherent(&shapes, COHERENCY_CHAIN_IN) {
+            if config_coherent(&shapes, units[ui].chain_in) {
                 break;
             }
             let pts: Vec<[f32; 2]> = units[ui].models.clone(); // stale snapshot
@@ -3567,7 +3571,7 @@ fn repair_once_toward_forward(
         .zip(&units[ui].geoms)
         .map(|(m, g)| g.settle_shape(*m))
         .collect();
-    if config_coherent(&shapes, COHERENCY_CHAIN_IN) {
+    if config_coherent(&shapes, units[ui].chain_in) {
         return;
     }
     let pts: Vec<[f32; 2]> = units[ui].models.clone();
@@ -4158,6 +4162,29 @@ pub fn deploy_break(unit: &[JudgedBase], scout: bool, enemies: &[JudgedBase], ar
             (far_in > limit_in + 0.05).then_some(DeployBreak::PastEdge { far_in, limit_in })
         }
     }
+}
+
+/// Why a hand-placed unit breaks the deployment ORDER (`deploy_order_break`, warn and allow).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrderBreak {
+    /// A Scout placed while `waiting` non-Scout units of either side are still to deploy.
+    ScoutEarly { waiting: u32 },
+    /// The side has `mine` units down to the other side's `theirs`, more than the alternation allows.
+    OutOfTurn { mine: u32, theirs: u32 },
+}
+
+/// Warn and allow (GF / AoF Advanced Rulebook 3.6.0 p.6: the roll-off winner "places one unit", then the opponent
+/// "places one unit ... Then the players continue alternating in placing one unit each, until all units have been
+/// deployed"; 3.6.1 army-book Scout: "After all other units are deployed, may be deployed"): why placing one more unit
+/// of `slot` breaks the order, or `None`. `mine` / `theirs` count the non-Scout units of `slot` / the other side on the
+/// table with this one; `first_slot` deployed first and may stand one unit ahead, the other side never, while the other
+/// side `other_waiting`; `waiting_non_scouts` counts the non-Scout units of both sides still to deploy.
+pub fn deploy_order_break(scout: bool, waiting_non_scouts: u32, slot: u8, first_slot: u8, mine: u32, theirs: u32, other_waiting: bool) -> Option<OrderBreak> {
+    if scout {
+        return (waiting_non_scouts > 0).then_some(OrderBreak::ScoutEarly { waiting: waiting_non_scouts });
+    }
+    let ahead = u32::from(slot == first_slot);
+    (mine > theirs + ahead && other_waiting).then_some(OrderBreak::OutOfTurn { mine, theirs })
 }
 
 /// Base overlap below this is noise, not a fault: `SoloController.OVERLAP_EPS_M` (0.5 mm) in inches.

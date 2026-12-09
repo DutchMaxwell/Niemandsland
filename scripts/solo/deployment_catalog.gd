@@ -106,39 +106,6 @@ static func get_style(id: String, board_in: Vector2 = DEFAULT_BOARD_IN) -> Dicti
 	return c.get("front_line", FRONT_LINE)
 
 
-## True when `p` (centered table inches) lands inside any polygon of
-## `style`'s zone for `player`. A missing player key is simply false — no
-## zone data, no claim.
-static func in_zone(style: Dictionary, player: int, p: Vector2) -> bool:
-	var zones: Dictionary = style.get("zones", {})
-	var polys: Variant = zones.get(str(player))
-	if not (polys is Array):
-		return false
-	for poly in polys:
-		if poly is Dictionary:   # D4a: a disc primitive {"disc": {"c": [x, z], "r_in": r}}
-			var d: Dictionary = (poly as Dictionary).get("disc", {})
-			var c: Array = d.get("c", [0, 0])
-			if p.distance_to(Vector2(c[0], c[1])) <= float(d.get("r_in", 0.0)):
-				return true
-			continue
-		var pts := PackedVector2Array()
-		for xz in poly:
-			pts.append(Vector2(xz[0], xz[1]))
-		if Geometry2D.is_point_in_polygon(p, pts):
-			return true
-	return false
-
-
-## M2b — the zone as a WORLD-SPACE probe: Callable(Vector2 metres) -> bool
-## over `player`'s polygons of style `id`. The deploy machinery treats
-## "outside the zone" like blocking terrain, so the spot search polygon-
-## checks every candidate base. Conversion to catalog inches happens here.
-static func zone_test(id: String, player: int, board_in: Vector2 = DEFAULT_BOARD_IN) -> Callable:
-	var style := get_style(id, board_in)
-	return func(p_m: Vector2) -> bool:
-		return in_zone(style, player, p_m / IN2M)
-
-
 ## One player's catalog zone elements (polygons and/or disc objects in table inches) for the rules core.
 static func zone_shapes(id: String, player: int, board_in: Vector2 = DEFAULT_BOARD_IN) -> Array:
 	var polys: Variant = (get_style(id, board_in).get("zones", {}) as Dictionary).get(str(player))
@@ -146,7 +113,7 @@ static func zone_shapes(id: String, player: int, board_in: Vector2 = DEFAULT_BOA
 
 
 ## `player`'s zone as polygons in centered table inches, a disc approximated by `segments` points —
-## what the overlay draws (the exact disc test stays in `in_zone`).
+## what the overlay draws (the exact disc test is the rules core's, `SoloController.point_in_deploy_zone`).
 static func zone_polygons(style: Dictionary, player: int, segments: int = 48) -> Array:
 	var out: Array = []
 	var polys: Variant = (style.get("zones", {}) as Dictionary).get(str(player))

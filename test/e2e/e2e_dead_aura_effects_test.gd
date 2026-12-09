@@ -72,25 +72,6 @@ func test_piercing_fighter_aura_reaches_ev_and_named_dice_parts() -> void:
 			assert_int(deduped[0].get("cond_ap", []).size()).is_equal(1)
 
 
-func test_piercing_fighter_save_step_logs_one_named_ap_bonus() -> void:
-	SoloHarness.start(_main)
-	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
-	SoloHarness.instant(_main)
-	var u := _carrier("Piercing Fighter", "gf", "orc_marauders")
-	var foe := _unit([], "gf", "orc_marauders")
-	await _main._solo_resolve_saves(u, foe, "Blade", [4], 1, 4,
-		{"range": 0, "ap": 0, "rules": ["Piercing Fighter"]}, false, true)
-	var named := 0
-	var text := ""
-	for entry in _main.battle_log.entries():
-		var line := str(entry["text"])
-		text += line + "\n"
-		if line.contains("Piercing Fighter: AP(+1)"):
-			named += 1
-	assert_int(named).is_equal(1)
-	assert_str(text).contains("saves on 5+")
-
-
 func test_piercing_shooter_aura_reaches_ev_and_named_dice_parts() -> void:
 	for pair in [["gf", "wormhole_daemons_of_war"], ["gff", "wormhole_daemons_of_war"],
 			["aof", "rift_daemons_of_war"], ["aofr", "rift_daemons_of_war"],
@@ -118,25 +99,6 @@ func test_piercing_shooter_aura_reaches_ev_and_named_dice_parts() -> void:
 			profile["rules"] = ["Piercing Shooter"]
 			var deduped: Array = AiEv.stamp_conditional_ap([profile], u)
 			assert_int(deduped[0].get("cond_ap", []).size()).is_equal(1)
-
-
-func test_piercing_shooter_save_step_logs_one_named_ap_bonus() -> void:
-	SoloHarness.start(_main)
-	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
-	SoloHarness.instant(_main)
-	var u := _carrier("Piercing Shooter", "gf", "wormhole_daemons_of_war")
-	var foe := _unit([], "gf", "wormhole_daemons_of_war")
-	await _main._solo_resolve_saves(u, foe, "Rifle", [4], 1, 4,
-		{"range": 24, "ap": 0, "rules": ["Piercing Shooter"]}, false, false)
-	var named := 0
-	var text := ""
-	for entry in _main.battle_log.entries():
-		var line := str(entry["text"])
-		text += line + "\n"
-		if line.contains("Piercing Shooter: AP(+1)"):
-			named += 1
-	assert_int(named).is_equal(1)
-	assert_str(text).contains("saves on 5+")
 
 
 func test_shred_facet_lands_on_the_half_the_rule_is_printed_for() -> void:

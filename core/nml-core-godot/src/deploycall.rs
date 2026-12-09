@@ -182,3 +182,72 @@ fn board_of(terrain: &Variant, table_ft: [f64; 2]) -> Result<Terrain, String> {
     t.block_containers(deployment::PROBE_RADIUS_M);
     Ok(t)
 }
+
+/// One on-table unit of a `deploy_settle` query: a `[is_oval, w_mm, d_mm, tough]` row and an `[x, z]` per model (an
+/// attached hero's models ride in its host's rows: the Hero rule's "deploy as part of" the unit); `fixed` = a player's unit.
+#[derive(Deserialize)]
+struct SettleRow {
+    models: Vec<(bool, i64, i64, i64)>,
+    pos: Vec<[f64; 2]>,
+    zone: [f64; 4],
+    side: i64,
+    flying: bool,
+    regiment: bool,
+    skirmish: bool,
+    fixed: bool,
+    /// The unit deploys under a non-rectangular zone (a catalog probe or shape): the core finish knows the rect only.
+    #[serde(default)]
+    shaped: bool,
+    facing_rad: f64,
+}
+
+#[derive(Deserialize)]
+struct SettleQuery {
+    units: Vec<SettleRow>,
+    tray: Vec<[f64; 3]>,
+    table_ft: [f64; 2],
+}
+
+/// The deployment finish (`deploy_finish_fixed` + `settle_verdicts`). Player units, regiments (a rank-and-file tray is
+/// one rigid block: the finish never reforms it, as the table never did) and held units (a unit under a zone shape: not
+/// in the core repair yet) are fixed obstacles; a skirmish unit is repaired at its 6" chain. Returns `{"units":
+/// [PackedVector2Array..] (query order), "held": [[i, reason]..], "verdicts": [PackedStringArray (empty = legal)..]}`.
+pub fn settle(query_json: &str, terrain: &Variant) -> Result<VarDictionary, String> {
+    let q: SettleQuery = parse(query_json)?;
+    let board = board_of(terrain, q.table_ft)?;
+    let held: Vec<Option<&str>> = q.units.iter().map(|u| match u {
+        u if u.fixed => None,
+        u if u.shaped => Some("zone shape"),
+        _ => None,
+    }).collect();
+    let mut units = Vec::with_capacity(q.units.len());
+    for (i, u) in q.units.iter().enumerate() {
+        let model_shapes = u.models.iter().map(|&(is_oval, w_mm, d_mm, tough)| ModelShape { is_oval, w_mm, d_mm, tough, n: 1 });
+        let mut spec = UnitSpec { model_count: u.models.len() as i64, facing_rad: u.facing_rad, model_shapes: model_shapes.collect(), ..UnitSpec::default() };
+        spec.base_r_m = deploy_base_radius_of(&spec);
+        spec.footprint = if u.regiment { Vec::new() } else { deploy_footprint_offsets(u.models.len(), spec.base_r_m, u.skirmish) };
+        let geoms = deployment::settle_shape_geoms(&spec);
+        if geoms.len() != u.pos.len() {
+            return Err(format!("unit {i}: {} base rows for {} positions", geoms.len(), u.pos.len()));
+        }
+        let models = u.pos.iter().map(|m| [m[0] as f32, m[1] as f32]).collect();
+        let zone = Rect::new(u.zone[0], u.zone[1], u.zone[2], u.zone[3]);
+        let chain_in = if u.skirmish { 6.0 } else { 9.0 };
+        units.push(deployment::SettleUnit { models, geoms, zone, flying: u.flying, footprint: spec.footprint, chain_in });
+    }
+    let fixed: Vec<bool> = q.units.iter().zip(&held).map(|(u, h)| u.fixed || u.regiment || h.is_some()).collect();
+    let tray: Vec<([f32; 2], f64)> = q.tray.iter().map(|m| ([m[0] as f32, m[1] as f32], m[2])).collect();
+    let walls = board.walls_world_tiered_m().to_vec();
+    deployment::deploy_finish_fixed(&mut units, &fixed, &board, &walls, &tray);
+    let sides: Vec<i64> = q.units.iter().map(|u| u.side).collect();
+    let chain: Vec<f64> = q.units.iter().map(|u| if u.skirmish { 6.0 } else { 9.0 }).collect();
+    let verdicts = deployment::settle_verdicts(&units, &sides, &chain, &board, &walls, &tray);
+    let mut d = VarDictionary::new();
+    let pts = |u: &deployment::SettleUnit| u.models.iter().map(|m| Vector2::new(m[0], m[1])).collect::<PackedVector2Array>();
+    d.set("units", &units.iter().map(|u| pts(u).to_variant()).collect::<VarArray>());
+    let rows = held.iter().enumerate().filter_map(|(i, h)| h.map(|why| varray![i as i64, why].to_variant()));
+    d.set("held", &rows.collect::<VarArray>());
+    let why = |v: &deployment::SettleVerdict| v.reasons().into_iter().map(GString::from).collect::<PackedStringArray>();
+    d.set("verdicts", &verdicts.iter().map(|v| why(v).to_variant()).collect::<VarArray>());
+    Ok(d)
+}

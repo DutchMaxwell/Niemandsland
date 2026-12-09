@@ -43,3 +43,21 @@ existing deployment parity suites green with zero script errors.
   deployment phase zone check asks `deploy_zone_contains`. Proof: `test/one_core/core_ghost_legal_door_test.gd` (parity
   sweep against the frozen table law, AoF: Regiments block, fail closed), the deletion blocker
   `test_no_table_code_judges_a_hand_placed_pick`, `core/nml-core/src/tests/deployment/ghost_legal.rs`. Epoch: none.
+
+## 5. Hero joins judged by the rules core
+
+- [ ] 5.1 fix(solo): a list's joined Hero is attached only when the rules core allows it
+  (`NmlCore.hero_join_refusal` over `rules::hero_join_refusal_for`): GF / AoF Advanced 3.6.0 p.14 and AoF: Regiments p.16 "Heroes with up to Tough(6)
+  may deploy as part of one multi-model unit without another Hero"; the Skirmish books never join. A refused Hero
+  deploys as his own unit with a battle-log line. Proof: `test/hero_join_gate_test.gd`, the cargo case
+  `rules::tests::a_hero_joins_only_by_the_book`. Epoch: none (joins are list input; a record carries its attachments).
+
+## 6. Deployment order judged by the rules core
+
+- [x] 6.1 refactor(core): a hand-placed table's order warning asks `NmlCore.deploy_order_break`
+  (`deployment::deploy_order_break`): GF / AoF Advanced 3.6.0 p.6 "the players continue alternating in placing one unit
+  each" from the roll-off winner (one unit ahead at most), and the 3.6.1 Scout "After all other units are deployed".
+  Warn and allow, as before. Without a roll-off the first placer stands in for it and the lines say so. Proof:
+  `test/one_core/core_deploy_order_door_test.gd` (parity sweep against the frozen table law), the FT-1 e2e,
+  `core/nml-core/src/tests/deployment/deploy_judge.rs`. Epoch: none (a warning, nothing is decided).
+- [ ] 6.2 refactor(core): the start gate asks the rules core (`deploy_start_refusal`).

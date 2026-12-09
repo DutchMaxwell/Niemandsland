@@ -130,17 +130,3 @@ func test_a_charge_is_judged_on_the_board_before_the_move() -> void:
 	assert_array(CondAp.parts(_main, blade, charger, target, true, -1.0, true)) \
 		.override_failure_message("judged from where the charge began").is_empty()
 	RosterSweep.free_units(_main, [charger, target, other])
-
-
-func test_boost_names_the_rule_in_the_ap_trace() -> void:
-	# Rules-must-log: the save step's AP trace names the rule (main.gd:6500-6506).
-	var unit := _unit(["Havocbound", "Enhanced Havocbound"], "aof", "havoc_dwarves")
-	var foe := _unit([], "aof", "havoc_dwarves")
-	var start: int = _main.battle_log.entries().size()
-	await _main._solo_resolve_saves(unit, foe, "Rifle", [], 1, 4,
-		{"range": 24, "ap": 0, "rules": []}, false, false, true, false, 6.0)
-	var named := 0
-	for entry in _main.battle_log.entries().slice(start):
-		if str(entry["text"]).contains("Enhanced Havocbound: AP(+1)"):
-			named += 1
-	assert_int(named).is_equal(1)

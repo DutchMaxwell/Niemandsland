@@ -90,6 +90,10 @@ func _run_utility(rule: String, sys: String, faction: String, foe_models: int, s
 		# Multi-model closer target takes the volley so Def (1 model, the sole legal 3.6 Speed Debuff pick) keeps its once Slow grant.
 		var decoy := ParityTable._make_unit(_main, side.merged({"player": 1, "name": "Decoy", "models": 3, "x_in": 4.0, "rules": []}, true),
 			{"name": "Rifle", "range_in": 24, "attacks": 1, "count": 3, "rules": []})
+		# Off the Att -> Def line (6" up the table): "models can't see through ... the perimeter of other units", and from
+		# rules epoch 119 the Speed Debuff pick asks that sight, so a decoy in the line would hide Def.
+		for m in decoy.models:
+			(m as ModelInstance).node.global_position.z += 6.0 * IN2M
 		units.append(decoy)
 	_main.solo_controller._peeked_unit = att
 	_main.seed_tray_rng(seed_n)
