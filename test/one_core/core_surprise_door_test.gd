@@ -573,7 +573,7 @@ func _wall(c_in: Vector2, he_in: Vector2) -> void:
 	var o = _main.terrain_overlay
 	var box := {"type": int(o.TerrainType.CONTAINER), "c": c_in * INCH, "he": he_in * INCH, "yaw": 0.0}
 	o.sandbox_shapes_provider = (func() -> Array: return [box]) if he_in != Vector2.ZERO else Callable()
-	o._los_volumes_dirty = true
+	o._sight_dirty = true
 
 
 ## LOS seam (`EPOCH_119_RULE_SIGHT`, U-2): "pick one enemy unit within 6\" in line of sight". The bearer stands between a

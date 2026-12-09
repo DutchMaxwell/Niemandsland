@@ -32,8 +32,8 @@ rebuild whose base radius differs by more than 0.01 mm.
 
 `tools/position_parity.gd` reconstructs real GameUnit/ModelInstance objects and
 calls production `SoloController._move_toward` / `_charge_move`, including all
-placement gates. Charges inside the production engagement limit then call
-`snap_charge` with `last_move_remaining_in`, as the table does. A harness-only
+placement gates. Charges inside the production engagement limit then read the
+core move door's charge snap (`last_core_snap_in`), as the table does. A harness-only
 subclass observes final-gate and whole-unit-shorten calls; it does not replace
 their geometry. No gameplay script is modified.
 

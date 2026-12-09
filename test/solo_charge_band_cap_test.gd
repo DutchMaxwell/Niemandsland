@@ -132,7 +132,7 @@ func test_a_hounds_line_with_a_far_trailing_route_charges_on_its_own_budget() ->
 	var report := solo._act(sc[1])
 	assert_int(int(report.get("action", -1))).is_equal(AiDecision.Action.CHARGE)
 	assert_dict(solo.core_move_holds).is_empty()
-	var snap_in := solo.snap_charge(sc[1], sc[2])
+	var snap_in := solo.last_core_snap_in   # the core move door's charge snap
 	assert_float(snap_in).is_greater(0.0)
 	assert_float(solo.nearest_melee_gap_in(sc[1], sc[2])).is_less_equal(EPS)
 	var longest := _longest_walk_in(solo)

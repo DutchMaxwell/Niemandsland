@@ -10,7 +10,7 @@ extends RefCounted
 
 const IN2M := 0.0254
 
-## Rules 3.6 hero morale aura (twin of main.gd `_solo_aura_hero_for_morale` and sim.rs
+## Rules 3.6 hero morale aura (twin of sim.rs
 ## `hero_aura_quality`): Tough(9)+ and 6" base edge to base edge.
 const HERO_AURA_TOUGH := 9
 const HERO_AURA_REACH_IN := 6.0

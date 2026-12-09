@@ -6,6 +6,8 @@
 //!
 //! Cylinder rows are `[x, y, z, r, h]` in metres (`y` = where it stands, `h` = its height); blocker rows are
 //! `[x, y, z, r, base_w_mm, base_d_mm]` per model (axes 0 = a round base). Unit keys are the game's instance ids.
+use std::rc::Rc;
+
 use crate::plain;
 use godot::prelude::*;
 use nml_core::geom::BaseShape;
@@ -15,8 +17,8 @@ use nml_core::terrain::Terrain;
 #[derive(GodotClass)]
 #[class(base = RefCounted, init)]
 pub struct NmlSight {
-    terrain: Terrain,
-    zones: Vec<Zone>,
+    terrain: Rc<Terrain>,
+    zones: Rc<Vec<Zone>>,
     epoch: u32,
     blockers: Vec<Blocker>,
     /// `blockers[i].unit` indexes this list of unit keys.
@@ -41,8 +43,8 @@ fn cyl_of_slice(v: &[f64]) -> Option<Cyl> {
 
 impl NmlSight {
     pub fn over(terrain: Terrain, rules_epoch: u32) -> Gd<NmlSight> {
-        let zones = sight::zones_of_with_at(&terrain, true, rules_epoch);
-        Gd::from_object(NmlSight { terrain, zones, epoch: rules_epoch, blockers: Vec::new(), keys: Vec::new() })
+        let zones = Rc::new(sight::zones_of_with_at(&terrain, true, rules_epoch));
+        Gd::from_object(NmlSight { terrain: Rc::new(terrain), zones, epoch: rules_epoch, blockers: Vec::new(), keys: Vec::new() })
     }
 
     fn excluded(&self, exclude: &PackedInt64Array) -> Vec<usize> {
@@ -61,6 +63,40 @@ impl NmlSight {
     #[func]
     fn from_terrain(terrain: VarDictionary, rules_epoch: i64) -> Gd<NmlSight> {
         NmlSight::over(Terrain::build(&plain::terrain_of(&terrain)), u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
+    /// `from_terrain` on an instance (GDScript reaches the class through `ClassDB.instantiate`, not its statics):
+    /// this object now reads the board in `terrain` at `rules_epoch`, with no blockers.
+    #[func]
+    fn load_terrain(&mut self, terrain: VarDictionary, rules_epoch: i64) {
+        let epoch = u32::try_from(rules_epoch).unwrap_or(0);
+        let t = Terrain::build(&plain::terrain_of(&terrain));
+        self.zones = Rc::new(sight::zones_of_with_at(&t, true, epoch));
+        self.terrain = Rc::new(t);
+        self.epoch = epoch;
+        self.blockers.clear();
+        self.keys.clear();
+    }
+
+    /// A new view of the SAME board (shared, not rebuilt) with these blockers (`set_blockers`), so one query batch's
+    /// blockers never leak into another's. null when the lists disagree in length.
+    #[func]
+    fn with_blockers(&self, rows: PackedFloat64Array, keys: PackedInt64Array, aircraft: PackedByteArray) -> Option<Gd<NmlSight>> {
+        let mut out = NmlSight {
+            terrain: Rc::clone(&self.terrain),
+            zones: Rc::clone(&self.zones),
+            epoch: self.epoch,
+            blockers: Vec::new(),
+            keys: Vec::new(),
+        };
+        out.set_blockers(rows, keys, aircraft).then(|| Gd::from_object(out))
+    }
+
+    /// The model height at `rules_epoch` whatever board this object reads: for heights where no board matters (effects,
+    /// a model's eye).
+    #[func]
+    fn shaped_height_m(&self, radius_m: f64, base_w_mm: f64, base_d_mm: f64, rules_epoch: i64) -> f64 {
+        sight::model_height_shaped_m(shape_of(base_w_mm, base_d_mm), radius_m, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
     /// One model's height in metres off its circumscribing radius and base axes (`sight::model_height_shaped_m`).
