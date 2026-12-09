@@ -153,9 +153,30 @@ func test_a_regiment_is_a_fixed_tray_and_not_held() -> void:
 	assert_array(_xz(other)).override_failure_message("the other AI unit is pushed off the tray").is_not_equal(_row2(0.04))
 
 
-## The "zone shape" hold never fires live: no production caller of deploy_begin / deploy_army passes zone shapes (the
-## 7th argument; the zone probe argument is gone since #4353). If a caller starts passing them, this goes red and the hold
-## needs the PORT (zone shapes in the core finish) first.
+## The "zone shape" hold FIRES live: every phased Attack & Defend mission (Ambush, The Raid, The Rescue, Last Stand,
+## VIP Escort) sets the AI phase's catalog zone shapes through `deploy_set_zone` (main.gd `_solo_phase_start`), so every
+## AI unit placed under them is held and keeps the table path until the core settles zone shapes (PORT-ZONE-SHAPE).
+## This pins both halves: the live call passes shapes, and a unit under them is held.
+func test_a_phased_mission_zone_shape_is_live_and_the_finish_holds_its_units() -> void:
+	var main_src := FileAccess.get_file_as_string("res://scripts/main.gd")
+	var at := main_src.find("solo_controller.deploy_set_zone(")
+	assert_int(at).override_failure_message("main.gd no longer sets a phase zone: re-check the hold").is_greater_equal(0)
+	var args := _call_args(main_src, at + "solo_controller.deploy_set_zone(".length())
+	assert_int(args.size()).override_failure_message("the phase zone call passes no shapes: %s" % str(args)).is_equal(2)
+	var a := _unit(2, "Raiders", _row(0.0, 0.0))
+	var b := _unit(2, "Guards", _row(0.02, 0.0))
+	var solo := _solo([a, b])
+	var disc: Array = DeploymentCatalog.zone_shapes("centre_disc_12", 1)
+	assert_int(disc.size()).override_failure_message("the catalog lost centre_disc_12").is_equal(1)
+	solo.deploy_set_zone(Rect2(Vector2(-0.3048, -0.3048), Vector2(0.6096, 0.6096)), disc)
+	for u in [a, b]:
+		solo._deploy_zone_of[u] = Rect2(Vector2(-0.3048, -0.3048), Vector2(0.6096, 0.6096))
+	solo.deploy_finish()
+	assert_int(solo.deploy_settle_held).override_failure_message("units under a zone shape are held").is_equal(2)
+
+
+## No deploy_begin / deploy_army caller passes zone shapes (the 7th argument; the zone probe argument is gone since
+## #4353): the shapes reach the controller only through a phase's `deploy_set_zone`, pinned above.
 func test_no_live_deploy_call_passes_a_zone_probe_or_shapes() -> void:
 	var calls := 0
 	for path in ["res://scripts/main.gd", "res://tools/arena_match.gd", "res://scripts/solo/solo_controller.gd"]:
