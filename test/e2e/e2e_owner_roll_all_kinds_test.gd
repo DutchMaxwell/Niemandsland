@@ -95,7 +95,7 @@ func _log_text() -> String:
 
 
 func _drive_morale(target: GameUnit) -> void:
-	await _main._solo_morale_test(target, _main._roller_label(target), false)
+	await MoraleHarness.morale_test(_main, target, _main._roller_label(target), false)
 	_flow_done = true
 
 
