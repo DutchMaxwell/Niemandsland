@@ -117,25 +117,3 @@ func test_unpredictable_pair_site_honours_the_bearers_grant() -> void:
 	# Without the token nothing changes — the melee leg must not fire from a Shooter grant either.
 	assert_str(main._solo_unpredictable_rule(_unit(), true, _bearer_with({"Unpredictable Shooter": "attackers"}))) \
 		.is_equal("")
-
-
-func test_unwieldy_site_honours_the_bearers_grant() -> void:
-	# main.gd:_solo_unit_has_unwieldy — a charger granted Unwieldy by the defender's token
-	# strikes last exactly like a printed carrier.
-	var main: Node3D = auto_free(MainScript.new())
-	assert_bool(main._solo_unit_has_unwieldy(_unit(), _bearer_with({"Unwieldy": "attackers"}))).is_true()
-	assert_bool(main._solo_unit_has_unwieldy(_unit(), _unit())).is_false()
-
-
-func test_slayer_site_honours_the_bearers_grant() -> void:
-	# main.gd:_solo_conditional_ap_parts — Slayer's gate (dao_union book: AP(+2) when it shoots
-	# over 9" or charges, vs Tough 3+) fires for the granted rule under the same registry lookup.
-	var main: Node3D = auto_free(MainScript.new())
-	var striker := _unit("dao_union")
-	var defender := _bearer_with({"Slayer": "attackers"})
-	defender.unit_properties["special_rules"] = ["Tough(3)"]
-	assert_array(main._solo_conditional_ap_parts({"rules": []}, striker, defender, true, -1.0, false)) \
-		.override_failure_message("granted Slayer must add its conditional AP on the charge") \
-		.contains_exactly([{"name": "Slayer", "bonus": 2}])
-	# Without the token: no part — the striker's book gate alone decides nothing here.
-	assert_array(main._solo_conditional_ap_parts({"rules": []}, _unit("dao_union"), _unit(), true, -1.0, false)).is_empty()

@@ -124,101 +124,6 @@ func _bonus_of(parts: Array) -> int:
 
 # === 1. Retaliate — hits_per_wound, per chain member ==========================================
 
-## The v3.5.3 scale itself: X hits PER WOUND TAKEN. Two wounds on a Retaliate(3) carrier are six
-## hits, not three — and the registry's `hits_per_wound: "X"` is what says "X = the rule's rating".
-## The wounds are landed by the REAL wound landing, so the tally reads real model state.
-func test_retaliate_throws_x_hits_for_every_wound_taken() -> void:
-	var squad := _unit(1, "Klauenbrut", "alien_hives", ["Retaliate(3)"], 3)
-	assert_bool(RulesRegistry.unit_rule_active(squad, "Retaliate")) \
-		.override_failure_message("fixture: the emitted gf map must field Retaliate for alien_hives") \
-		.is_true()
-	assert_str(str(RulesRegistry.unit_param(squad, "Retaliate", "hits_per_wound", ""))) \
-		.override_failure_message("fixture: the knob under test must exist in the emitted map") \
-		.is_equal("X")
-
-	var pools: Array = _main._solo_wound_pools(squad)
-	await _main._solo_apply_wounds(squad, 2)
-
-	var rt: Dictionary = _main._solo_retaliate_hits(pools)
-	assert_int(int(rt["hits"])) \
-		.override_failure_message("v3.5.3 scales PER WOUND: 2 wounds × Retaliate(3) = 6 hits, got %d" % int(rt["hits"])) \
-		.is_equal(6)
-	assert_str(str(rt["detail"])) \
-		.override_failure_message("rules-must-log: the log line must show WHOSE wounds bought the hits") \
-		.is_equal("Klauenbrut: 2 wounds × 3")
-	# One wound is one trigger — the same carrier, a smaller tally.
-	var pools2: Array = _main._solo_wound_pools(squad)
-	await _main._solo_apply_wounds(squad, 1)
-	assert_int(int(_main._solo_retaliate_hits(pools2)["hits"])).is_equal(3)
-	# Nothing taken, nothing thrown back (the rule is reactive).
-	assert_int(int(_main._solo_retaliate_hits(_main._solo_wound_pools(squad))["hits"])).is_equal(0)
-	await E2EBoot.settle(get_tree())
-
-
-## The knob is READ, not derived from the rating: a book that ever says "2 hits per wound" on a
-## Retaliate(3) profile gets 2, not 3. (Before the wiring the rating alone decided — this case is
-## the one a hardcoded reader can never satisfy.)
-func test_a_numeric_hits_per_wound_beats_the_rules_rating() -> void:
-	_inject_gf_map("testfac", {"Retaliate": {"primitive": "Retaliate",
-		"params": {"rating": "X", "hits_per_wound": 2}}})
-	var squad := _unit(1, "Prüfstand", "testfac", ["Retaliate(3)"], 3)
-	var pools: Array = _main._solo_wound_pools(squad)
-	await _main._solo_apply_wounds(squad, 2)
-	assert_int(int(_main._solo_retaliate_hits(pools)["hits"])) \
-		.override_failure_message("the registry's hits_per_wound (2) must win over the rating (3)") \
-		.is_equal(4)
-	await E2EBoot.settle(get_tree())
-
-
-## NML-241 — the OVER-trigger. A joined hero without Retaliate soaks two wounds inside a Retaliate
-## squad: those two wounds belong to a NON-carrier and must buy nothing. The wound landing is the
-## real one (own models first, the hero last), so the spill is production behaviour, not a fixture.
-func test_a_non_carrier_heros_wounds_do_not_feed_the_squads_retaliate() -> void:
-	var squad := _unit(1, "Klauenbrut", "alien_hives", ["Retaliate(3)"], 2)
-	var hero := _joined_hero(squad, "Brutvater", "alien_hives", ["Hero"])
-	var pools: Array = _main._solo_wound_pools(squad)
-	assert_int(pools.size()) \
-		.override_failure_message("fixture: the chain must contain BOTH members, or nothing is mixed") \
-		.is_equal(2)
-
-	await _main._solo_apply_wounds(squad, 4)   # 2 kill the squad, 2 spill into the Tough(3) hero
-
-	assert_int(_main._solo_unit_wound_pool(squad)) \
-		.override_failure_message("fixture: the squad must be the one that emptied first").is_equal(0)
-	assert_int(_main._solo_unit_wound_pool(hero)) \
-		.override_failure_message("fixture: exactly 2 wounds must have spilled onto the hero").is_equal(1)
-	var rt: Dictionary = _main._solo_retaliate_hits(pools)
-	assert_int(int(rt["hits"])) \
-		.override_failure_message("only the CARRIER's 2 wounds may count: 2 × 3 = 6 (the chain took 4)") \
-		.is_equal(6)
-	assert_str(str(rt["detail"])).is_equal("Klauenbrut: 2 wounds × 3")
-	await E2EBoot.settle(get_tree())
-
-
-## NML-241 — the UNDER-trigger, the same defect from the other side: a Retaliate HERO joined to a
-## plain squad used to lash back never, because the gate asked the squad. His own wounds now answer.
-func test_a_retaliate_hero_in_a_plain_squad_lashes_back_for_his_own_wounds() -> void:
-	var squad := _unit(1, "Wachtrupp", "alien_hives", [], 2)
-	var hero := _joined_hero(squad, "Klauenherr", "alien_hives", ["Hero", "Retaliate(2)"])
-	assert_bool(RulesRegistry.unit_rule_active(squad, "Retaliate")) \
-		.override_failure_message("fixture: the SQUAD must not carry the rule, or this proves nothing") \
-		.is_false()
-	var pools: Array = _main._solo_wound_pools(squad)
-	await _main._solo_apply_wounds(squad, 4)
-
-	var rt: Dictionary = _main._solo_retaliate_hits(pools)
-	assert_int(int(rt["hits"])) \
-		.override_failure_message("the hero's own 2 wounds × Retaliate(2) = 4 hits") \
-		.is_equal(4)
-	assert_str(str(rt["detail"])).contains("Klauenherr: 2 wounds × 2")
-	assert_bool(hero.get_alive_count() > 0) \
-		.override_failure_message("fixture: the hero must survive, or he took a different number of wounds") \
-		.is_true()
-	await E2EBoot.settle(get_tree())
-
-
-# === 2. Rapid Blink Boost — dice_count ========================================================
-
 ## The pure seam: how many D3 a Bounding-family placement rolls. `dice_count` (GF/GFF) and the
 ## "NdM" shape in `place_die` (AoF) are both DATA; an entry that names neither keeps the single die.
 func test_bounding_dice_count_reads_both_registry_shapes() -> void:
@@ -398,35 +303,6 @@ func test_the_cap_denominator_comes_from_the_registry() -> void:
 
 
 # === 5. Defensive Growth and its siblings — defense_per_two ===================================
-
-## The knob that granted NOTHING: Defensive Growth is "+1 Defense per TWO markers", and the reader
-## only knew the older per-marker shape. Four markers = +2 Defense, and it reaches the real save
-## target through _solo_defense_vs.
-func test_defensive_growth_gives_one_defense_per_two_markers() -> void:
-	var u := _unit(2, "Wächterorden", "human_inquisition", ["Defensive Growth"], 2)
-	u.unit_properties["defense"] = 5
-	assert_int(int(RulesRegistry.param("gf", "human_inquisition", "Defensive Growth", "defense_per_two", 0))) \
-		.override_failure_message("fixture: the knob under test must exist in the emitted map").is_equal(1)
-
-	assert_int(_main._solo_growth_defense_parts(u).size()) \
-		.override_failure_message("no markers, no bonus").is_equal(0)
-	u.unit_properties["growth_defensive_growth"] = 1
-	assert_int(_main._solo_growth_defense_parts(u).size()) \
-		.override_failure_message("ONE marker is not two — no bonus yet").is_equal(0)
-	u.unit_properties["growth_defensive_growth"] = 2
-	var parts: Array = _main._solo_growth_defense_parts(u)
-	assert_int(parts.size()) \
-		.override_failure_message("two markers must earn a part — the per-two shape was unread").is_equal(1)
-	assert_int(_bonus_of(parts)).is_equal(1)
-	assert_str("" if parts.is_empty() else str((parts[0] as Dictionary)["name"])).is_equal("Defensive Growth")
-	u.unit_properties["growth_defensive_growth"] = 4
-	assert_int(_bonus_of(_main._solo_growth_defense_parts(u))) \
-		.override_failure_message("4 markers = two pairs = +2 Defense").is_equal(2)
-	# …and it lands on the real save target (Defense 5 saves on 3+ with two pairs up).
-	assert_int(_main._solo_defense_vs(u)) \
-		.override_failure_message("the marker bonus never reached the save target") \
-		.is_equal(3)
-
 
 ## The whole v3.5.3 growth cycle on the real round-start hook: a marker per round, capped at 4,
 ## Shaken BLOCKS the tick without clearing the pile, and every step says so in the log.

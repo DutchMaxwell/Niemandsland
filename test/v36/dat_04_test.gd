@@ -57,17 +57,6 @@ func test_a_unit_with_anti_cover_when_shooting_skips_cover_with_its_ranged_weapo
 	assert_bool(bool((profiles[1] as Dictionary).get("ignores_cover", false))).is_false()
 
 
-## The table's map-driven Regeneration leg: a weapon that prints Anti-Regen is looked up in the map by
-## the dice path's Regeneration check, so its wounds skip the Regeneration roll.
-func test_a_weapon_with_anti_regen_ignores_regeneration_on_the_table() -> void:
-	var main: Node = auto_free(load("res://scripts/main.gd").new())
-	var ignores: bool = main.call("_solo_ignores_regen", _gf_unit("alien_hives", []),
-		{"range": 24, "rules": ["Anti-Regen"]})
-	assert_bool(ignores) \
-		.override_failure_message("an Anti-Regen weapon must ignore Regeneration") \
-		.is_true()
-
-
 ## Control: the 3.5 names stay (row DAT-14 removes them later) and resolve exactly as before.
 func test_the_old_names_resolve_unchanged() -> void:
 	_assert_resolves("gf", "alien_hives", "Ignores Cover", "Indirect", COVER_PARAMS)

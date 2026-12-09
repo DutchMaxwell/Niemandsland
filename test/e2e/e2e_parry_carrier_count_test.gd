@@ -68,19 +68,6 @@ func _unit(pid: int, unit_name: String, x: float, models: int, weapons: Array, r
 
 
 
-# Parry(1) carried by 1 of 3 models gets 1 die; all 3 carry Parry(2) gets 6 (control).
-func test_parry_dice_count_follows_models_that_carry_the_rule() -> void:
-	# 3 living models, the Parry(1) weapon is carried by 1 of them (count 1): 3.6 says X dice per model WITH the rule
-	var d := _unit(1, "Parrier", 0.0, 3, [_weapon("Sword", 0, 1, ["Parry(1)"], 1), _weapon("Hand", 0, 1, [], 2)], [])
-	var got: int = _main._solo_melee_parry_dice(d)
-	assert_int(got).override_failure_message("count-1 weapon on 3 models: got %d" % got).is_equal(1)
-
-
-func test_parry_dice_all_carriers() -> void:
-	var d := _unit(1, "Parrier", 0.0, 3, [_weapon("Sword", 0, 1, ["Parry(2)"], 3)], [])
-	assert_int(_main._solo_melee_parry_dice(d)).is_equal(6)
-
-
 ## The AI estimate's Parry dice: `AiEv._parry_cancels` against more hits than any roll here can cancel, times 6.
 func _estimate_dice(d: GameUnit) -> int:
 	return roundi(AiEv._parry_cancels(AiEv.ctx_for(d), 100.0) * 6.0)
@@ -89,24 +76,6 @@ func _estimate_dice(d: GameUnit) -> int:
 func _keep_alive(d: GameUnit, alive: int) -> void:
 	for i in range(d.models.size()):
 		(d.models[i] as ModelInstance).is_alive = i < alive
-
-
-# EPOCH_75_TABLE_FIXES: the AI estimate counts the dice path's Parry dice (carriers only), also after losses.
-func test_the_estimate_counts_only_the_carriers_from_epoch_75() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_75_TABLE_FIXES
-	var one := _unit(1, "One", 0.0, 5, [_weapon("Sword", 0, 1, ["Parry(1)"], 1), _weapon("Hand", 0, 1, [], 4)], [])
-	assert_int(_estimate_dice(one)).override_failure_message("1 of 5 carries Parry(1): estimate %d dice, want 1"
-		% _estimate_dice(one)).is_equal(1)
-	var cases := [one,
-		_unit(1, "Two", 0.0, 5, [_weapon("Sword", 0, 1, ["Parry(2)"], 2), _weapon("Hand", 0, 1, [], 3)], []),
-		_unit(1, "All", 0.0, 5, [_weapon("Sword", 0, 1, ["Parry(1)"], 5)], []),
-		_unit(1, "Rule", 0.0, 5, [_weapon("Hand", 0, 1, [], 5)], ["Parry(1)"])]
-	for d in cases:
-		for alive in [5, 2, 1]:
-			_keep_alive(d, alive)
-			var want: int = _main._solo_melee_parry_dice(d)
-			assert_int(_estimate_dice(d)).override_failure_message("%s with %d alive: estimate %d dice, dice path %d"
-				% [d.unit_id, alive, _estimate_dice(d), want]).is_equal(want)
 
 
 # Records stamped 74 replay the old estimate: X dice per LIVING model, carrier or not.

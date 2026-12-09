@@ -161,7 +161,10 @@ func test_s05_five_steps_complete(timeout := 120000) -> void:
 	var before := _counter("shoot:alpha")
 	var far_pt := _pick_point(far)
 	assert_vector(far_pt).override_failure_message("fixture: no clickable far-squad point").is_not_equal(Vector2.INF)
+	var door_runs := CoreActivation.target_door_runs
 	await _click_target(far_pt)
+	assert_int(CoreActivation.target_door_runs).override_failure_message("the far pick was not the rules core's (shoot-target door)") \
+		.is_greater(door_runs)
 	assert_str(_log_text()).override_failure_message("the far squad must be refused as out of range:\n%s" % _log_text()) \
 		.contains("out of range")
 	assert_int(_counter("shoot:alpha")) \
@@ -192,7 +195,10 @@ func test_s05_five_steps_complete(timeout := 120000) -> void:
 	var shot_before := _counter("shoot:alpha")
 	var blocked_pt := _pick_point(blocked)
 	assert_vector(blocked_pt).override_failure_message("fixture: no clickable blocked-squad point").is_not_equal(Vector2.INF)
+	door_runs = CoreActivation.target_door_runs
 	await _click_target(blocked_pt)
+	assert_int(CoreActivation.target_door_runs).override_failure_message("the blocked pick was not the rules core's (shoot-target door)") \
+		.is_greater(door_runs)
 	assert_str(_log_text().to_lower()).override_failure_message("the blocked squad must be refused for want of line of sight:\n%s" % _log_text()) \
 		.contains("line of sight")
 	assert_int(_counter("shoot:alpha")) \

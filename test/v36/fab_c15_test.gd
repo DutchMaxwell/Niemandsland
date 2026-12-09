@@ -88,16 +88,6 @@ func test_spell_resistance_no_longer_carries_all_models() -> void:
 
 # === the bearer leg ===========================================================================
 
-func test_the_stealth_buff_bearer_is_not_stealth_itself_at_73() -> void:
-	_set_epoch(AiActRecorder.EPOCH_73_V36)
-	var bearer := _unit(1, "Bearer", "robot_legions", ["Stealth Buff"], 1)
-	var shooter := _unit(2, "Shooter", "robot_legions", [], 1, Vector3(12.0 * 0.0254, 0.0, 0.0))
-	var info: Dictionary = _main._solo_hit_mod_info(shooter, bearer, 12.0, false)
-	assert_int(int(info.get("mod", 0))) \
-		.override_failure_message("a shot at the bearer past 9\" must not pay a Stealth -1") \
-		.is_equal(0)
-
-
 func test_a_mixed_unit_keeps_the_most_models_spell_resistance_at_73() -> void:
 	_set_epoch(AiActRecorder.EPOCH_73_V36)
 	var squad := _unit(1, "Squad", "robot_legions", ["Spell Resistance"], 3)

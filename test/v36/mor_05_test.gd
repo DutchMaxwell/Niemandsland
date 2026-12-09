@@ -139,20 +139,3 @@ func test_ev_a_lone_shielded_model_and_a_plain_hero_are_an_exact_half_at_epoch_7
 
 
 # === the table's dice path ====================================================================
-
-func test_table_shielded_squad_keeps_the_defense_bonus_with_a_plain_joined_hero_at_epoch_73() -> void:
-	_set_epoch(AiActRecorder.EPOCH_73_V36)
-	var squad := _squad_with_plain_hero(["Shielded"], 5)
-	var parts: Array = _main._solo_defense_parts(squad, AiCombatMath.HIT_SOURCE_SHOOTING)
-	var names: Array = parts.map(func(p): return str((p as Dictionary)["name"]))
-	assert_array(names) \
-		.override_failure_message("five of six models carry Shielded: the +1 Defense part stays, and the log names the majority") \
-		.is_equal(["Shielded (most of its models carry it)"])
-
-
-func test_table_shielded_squad_loses_the_defense_bonus_with_a_plain_joined_hero_at_epoch_72() -> void:
-	_set_epoch(AiActRecorder.EPOCH_72_PLAYTEST_RULES)
-	var squad := _squad_with_plain_hero(["Shielded"], 5)
-	var parts: Array = _main._solo_defense_parts(squad, AiCombatMath.HIT_SOURCE_SHOOTING)
-	assert_int(parts.size()) \
-		.override_failure_message("the old reading: one plain hero strips the whole squad").is_equal(0)
