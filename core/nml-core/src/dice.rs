@@ -1572,7 +1572,16 @@ fn save_batch(
                 "Shred ({}): {} — {} failed save rolls cost {} extra wounds against {}",
                 p.shred_ones_rule, p.shred_ones_owner, shreds, wound, def_owner));
         }
-        wound
+        // EPOCH_124_SHRED_STACKS (R-1): the paid rule above is the unit's (Warbound, ...); the weapon's own Shred is a
+        // second, differently named rule and pays its own +1 on every unmodified 1 beside it.
+        let own = if p.shred_stacks && p.shred_alias && shred_alias_dice { shred_faces(&faces, &reroll, 1, target) } else { 0 };
+        if own > 0 {
+            let s = if own == 1 { "" } else { "s" };
+            let line = format!("Shred: {own} Defense roll{s} of 1 → +{own} wound{s} (the weapon's own Shred, beside {})", p.shred_name);
+            out.log.push(line.clone());
+            say_rule(tray, "shred", def.side, || line);
+        }
+        wound + own
     } else {
         0
     };
