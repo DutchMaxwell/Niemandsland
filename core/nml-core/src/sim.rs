@@ -6870,7 +6870,7 @@ fn volley_member_shots(
     if let Some(aims) = &g.weapons {
         // The table gates and scales per TARGET (main.gd:3088-3095); a member the group does not aim brings
         // no shot, a member it aims keeps only ITS OWN weapon indices, index-parallel throughout.
-        let Some(want) = aims.get(&mi) else { return None };
+        let want = aims.get(&mi)?;
         let (keep, attacks): (Vec<usize>, Vec<i64>) =
             msc.keep.iter().zip(msc.attacks.iter()).filter(|(pi, _)| want.contains(pi)).map(|(&pi, &n)| (pi, n)).unzip();
         msc.keep = keep;
