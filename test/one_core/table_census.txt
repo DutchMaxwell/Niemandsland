@@ -16,7 +16,7 @@ deploy_arrival scripts/main.gd:_online_side_has_reserve 17 1
 deploy_arrival scripts/main.gd:_set_aside_offtable_ambush 41 1
 deploy_arrival scripts/main.gd:_solo_alternate_ambush_arrivals 64 4
 deploy_arrival scripts/main.gd:_solo_ambush_enemy_positions 17 1
-deploy_arrival scripts/main.gd:_solo_ambush_human_turn 83 5
+deploy_arrival scripts/main.gd:_solo_ambush_human_turn 85 5
 deploy_arrival scripts/main.gd:_solo_ambush_redeploy_execute 25 1
 deploy_arrival scripts/main.gd:_solo_beacon_cover_of 8 1
 deploy_arrival scripts/main.gd:_solo_beacon_reads_of 28 2
@@ -77,8 +77,8 @@ deploy_arrival scripts/solo/solo_controller.gd:reserve_alias_claim 18 1
 deploy_arrival scripts/solo/solo_controller.gd:set_aside_human_ambush 27 1
 deploy_arrival scripts/solo/solo_controller.gd:unit_all_models_ambush_redeploy 13 1
 deploy_arrival scripts/solo/solo_controller.gd:unit_has_ambush 22 5
-deploy_arrival scripts/solo/solo_controller.gd:unit_in_reserve 9 83
-deploy_arrival TOTAL 1348 236
+deploy_arrival scripts/solo/solo_controller.gd:unit_in_reserve 9 84
+deploy_arrival TOTAL 1350 237
 deploy_dead TOTAL 0 0
 deploy_placement scripts/solo/ai_deployment.gd:DEPLOY_WALL_CLEARANCE_M 7 1
 deploy_placement scripts/solo/ai_deployment.gd:FORWARD_EDGE_W 8 1
@@ -339,7 +339,7 @@ ai_layer scripts/solo/solo_controller.gd:_difficulty_target_pick 50 The AI picks
 ai_layer scripts/solo/solo_controller.gd:_plan_for_round 61 Assigns AI units to markers, a choice among legal moves; called by _act, _commander_ranged_hold, _nearest_uncontrolled_objective and prime_round_plan.
 ai_layer scripts/solo/solo_controller.gd:_solve_position 122 The AI picks a spot among legal ones and the move door referees the move; called by _act and hit_and_run_move.
 ai_layer scripts/solo/solo_controller.gd:prime_round_plan 8 Starts the round's marker assignment for the AI; called by main.gd's AI turn pump (_run_solo_ai_turn, _solo_pump).
-ADAPTER LINES: 1359
+ADAPTER LINES: 1360
 adapter deployment scripts/deployment_roll_off.gd:on_command 10 relays the roll-off between host and guest; the dice come from the core door roll_off
 adapter deployment scripts/deployment_roll_off.gd:press 10 relays the roll-off between host and guest; the dice come from the core door roll_off
 adapter deployment scripts/deployment_roll_off.gd:reset 4 relays the roll-off between host and guest; the dice come from the core door roll_off
@@ -392,7 +392,7 @@ adapter deployment scripts/main.gd:_solo_phase_panel 10 deployment panel: shows 
 adapter deployment scripts/main.gd:_solo_set_unit_visible 8 shows or hides a unit's models and relays it
 adapter deployment scripts/main.gd:_solo_strip_fire 21 deployment panel: shows a prompt and relays the click
 adapter deployment scripts/main.gd:_solo_style_rect 12 bounding box of a zone polygon for the core door deploy_place
-adapter deployment scripts/main.gd:_solo_unlock_table 13 lifts the mouse limit of a prompt
+adapter deployment scripts/main.gd:_solo_unlock_table 14 lifts the mouse limit of a prompt
 adapter deployment scripts/main.gd:_sync_move_trails_deployment 8 switches the move trails off during deployment
 adapter deployment scripts/main.gd:_table_warn_deploy_order 33 counts the table for the core door deploy_order_break and words its answer; without a roll-off the first placer stands in for it
 adapter deployment scripts/main.gd:_table_warn_deployment 13 shows the refusal the core door deploy_break returned (through table_deploy_break)
@@ -435,4 +435,4 @@ adapter deployment scripts/solo/solo_controller.gd:point_in_deploy_zone 5 return
 adapter deployment scripts/solo/solo_controller.gd:reinforcement_zone_text 7 builds a log or prompt text from values other functions decided
 adapter deployment scripts/terrain_overlay.gd:set_style_zones 7 draws zones or tray bands
 adapter deployment scripts/terrain_overlay.gd:style_zones 4 draws zones or tray bands
-TABLE LINES LEFT: 7114
+TABLE LINES LEFT: 7116
