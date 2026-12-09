@@ -95,20 +95,6 @@ static var profile := {"plan": 0, "plan_n": 0, "resolve": 0, "resolve_n": 0,
 	"spacing": 0, "spacing_n": 0, "cast": 0, "cast_n": 0}
 
 
-## NML-1072 (arena/main.gd phases): a start stamp (0 when profiling is off, so
-## the call site pays one cached bool check and nothing else) and the matching
-## accumulate-into-`profile` call — used by the LIVE-game phases (capture,
-## search, move, sight, attack, autosave, round, deploy) that live outside
-## BattleSim, in solo_controller.gd/main.gd/arena_match.gd.
-static func prof_t0() -> int:
-	return Time.get_ticks_usec() if profile_enabled() else 0
-
-static func prof_mark(key: String, t0: int) -> void:
-	if profile_enabled():
-		profile[key] = int(profile.get(key, 0)) + (Time.get_ticks_usec() - t0)
-		profile[key + "_n"] = int(profile.get(key + "_n", 0)) + 1
-
-
 ## NML-1134: the vocabulary version THIS build reads. The file is shared with the
 ## Rust twin (`nml_core::rows::RULE_VOCAB_VERSION`, core/nml-core/src/rows.rs) and
 ## both sides refuse a file that does not carry exactly this number — a silently

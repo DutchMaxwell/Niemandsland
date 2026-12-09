@@ -3696,11 +3696,11 @@ func _planner_pick_unit(pool: Array) -> GameUnit:
 	var _ph_cap := 0
 	if act_wall_enabled():
 		_ph_cap = _phase_enter()
-	var _prof_cap_t0 := BattleSim.prof_t0()
+	var _prof_cap_t0 := PhaseTimer.start()
 	var state := BattleSim.capture(army_manager, objectives_provider, objective_owner_of,
 		_current_round(), maxi(game_rounds, _current_round()), majority_in_cover, _has_los,
 		terrain_type_at, int(ai_slot))
-	BattleSim.prof_mark("capture", _prof_cap_t0)
+	PhaseTimer.mark("capture", _prof_cap_t0)
 	if act_wall_enabled():
 		_phase_mark("capture", _ph_cap)
 	var me: int = int((pool[0] as GameUnit).unit_properties.get("player_id", 0))
@@ -3709,14 +3709,14 @@ func _planner_pick_unit(pool: Array) -> GameUnit:
 		if int(su["player"]) == me and not pool.has(su["unit"]):
 			su["activated"] = true
 	var act_rec := AiActRecorder.begin(state, me, pool, terrain_type_at)
-	var _prof_srch_t0 := BattleSim.prof_t0()
+	var _prof_srch_t0 := PhaseTimer.start()
 	var _ph_core := 0
 	if act_wall_enabled():
 		_ph_core = _phase_enter()
 	var pick := _core_plan(state, me)
 	if act_wall_enabled():
 		_phase_mark("core", _ph_core)
-	BattleSim.prof_mark("search", _prof_srch_t0)
+	PhaseTimer.mark("search", _prof_srch_t0)
 	AiActRecorder.finish(act_rec, pick)
 	if pick.has("brain"):
 		record_decision({"kind": "brain", "unit": "", "rule": "developer leaf evaluator",
