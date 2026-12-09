@@ -163,7 +163,9 @@ func test_the_glide_turn_changes_no_rule_outcome(timeout := 180000) -> void:
 ## Control: a regiment tray's facing is an AoF: Regiments rule (a pivot) — it never turns while it glides.
 func test_a_regiment_keeps_its_facing_while_it_glides(timeout := 120000) -> void:
 	SoloHarness.instant(_main)
-	SoloHarness.fast(_main)
+	# Normal pace, not `fast`: the 0.2 m glide lasts ~1 s, so even a slow CI frame rate samples it several times (fast pace
+	# made it ~0.15 s, two frames at ~13 fps, and the frame-count premise failed on frame rate, not on facing).
+	SoloHarness.fast(_main, false)
 	var a := Vector3(-0.3, 0.0, -0.2)
 	var b := Vector3(-0.1, 0.0, -0.2)
 	var u := _register(2, "Block", [a], 0.7)

@@ -523,6 +523,32 @@ pub fn run(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain,
     (out, next)
 }
 
+/// The read-only volley_shots answer (`activation::volley_shots`): `{"step", "exact", "shots": [{"target", "member",
+/// "weapon", "index", "attacks", "models", "why"}]}` in roll order, with a refused step's `"reason"`. `exact` is false
+/// when a roll before the volley starved (its weapons read filler faces) or the step was refused.
+pub fn volley_shots(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Terrain, seams: Seams, t: &[Input], enforce: bool) -> VarDictionary {
+    let (step, shots) = nml_core::activation::volley_shots(statics, state, unit, terrain, seams, t, enforce);
+    let mut out = VarDictionary::new();
+    let kind = match &step {
+        ActStep::NeedRoll { .. } => "need_roll",
+        ActStep::Open => "open",
+        ActStep::NeedChoice { .. } => "need_choice",
+        ActStep::Refused { reason, .. } => {
+            out.set("reason", reason.as_str());
+            "refused"
+        }
+        ActStep::Cancelled { .. } => "cancelled",
+        ActStep::Done { .. } => "done",
+    };
+    out.set("step", kind);
+    out.set("exact", kind != "refused" && shots.iter().all(|s| s.exact));
+    out.set("shots", &shots.iter().map(|s| vdict! {
+        "target" => s.target.as_str(), "member" => s.member.as_str(), "weapon" => s.weapon.as_str(), "index" => s.index as i64,
+        "attacks" => s.attacks, "models" => s.models, "why" => s.why,
+    }.to_variant()).collect::<VarArray>());
+    out
+}
+
 /// A refusal that is not the core's: the call itself was wrong (unknown handle, malformed entry).
 pub fn refused(index: usize, reason: &str) -> VarDictionary {
     let mut d = VarDictionary::new();
