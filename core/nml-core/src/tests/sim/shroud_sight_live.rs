@@ -45,6 +45,35 @@ fn a_moved_shrouded_target_no_longer_cuts_the_reach_from_125() {
     assert_eq!(rifle_attacks(true, EPOCH_123_PLACE_NO_STACK), 0, "below 125 the static stamp cuts it, byte-exact");
 }
 
+/// Row W1.4b, the most-models leg: b's own profile carries Ranged Shrouding and its one model is joined by a living hero
+/// "bh" without it (1 of 2 is no strict majority), b unmoved. RED: `sight_def` porting only the moved gate -> the reach
+/// stays cut at 125 while `ctx_live` clears the volley's save stamp.
+fn shrouded_with_plain_hero() -> (State, Vec<UnitStatic>) {
+    let (mut st, statics) = shrouded_line(false);
+    let mut lst = st.profiles.list.clone();
+    lst[2].special_rules = vec!["Ranged Shrouding".into()];
+    lst[3].special_rules = vec![];
+    st.profiles = Rc::new(Profiles { list: lst, index: HashMap::new() });
+    st.attached = Rc::new(vec![vec![], vec![], vec![3], vec![]]);
+    st.attached_to = Rc::new(vec![None, None, None, Some(2)]);
+    st.positions[3] = vec![[25.0 * IN2M, 0.0, 0.0]];
+    (st, statics)
+}
+
+#[test]
+fn a_shrouded_host_whose_live_majority_lacks_the_rule_no_longer_cuts_the_reach_from_125() {
+    for (epoch, attacks) in [(EPOCH_125_SHROUD_SIGHT_LIVE, 2), (EPOCH_123_PLACE_NO_STACK, 0)] {
+        let (st, statics) = shrouded_with_plain_hero();
+        let mut sc = Scratch { rules_epoch: epoch, ..Default::default() };
+        sighted_profiles_of(&statics[0], &st, &statics, 0, 2, &[], 22.0, true, &mut sc);
+        assert_eq!(sc.attacks.first().copied(), Some(attacks), "epoch {epoch}");
+        let seams = Seams { rules_epoch: epoch, sighting: true, ..Seams::default() };
+        assert_eq!(cut_out_of_reach(&statics, &st, 0, 2, seams, |_| 22.0), attacks == 0, "cut, epoch {epoch}");
+        let live = ctx_live(statics[2].ctx, &statics, &st, 2, false, epoch);
+        assert!(!live.ranged_shrouding, "the volley's save Ctx already clears it (epoch {epoch})");
+    }
+}
+
 #[test]
 fn the_volley_cut_follows_the_same_gate() {
     for (moved, epoch, cut) in [(true, EPOCH_125_SHROUD_SIGHT_LIVE, false), (false, EPOCH_125_SHROUD_SIGHT_LIVE, true),

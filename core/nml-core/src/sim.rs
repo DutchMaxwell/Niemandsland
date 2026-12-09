@@ -5166,11 +5166,7 @@ pub fn ctx_live(mut c: Ctx, statics: &[UnitStatic], state: &State, i: usize, mel
             {
                 c.evasive = false;
             }
-            if crate::rules::has_special_rule(&host.special_rules, "Ranged Shrouding")
-                && crate::unit::most_models_family_live(
-                    host, state.alive[i], &heroes, "Ranged Shrouding", rules_epoch,
-                ) == Some(false)
-            {
+            if ranged_shroud_majority_off(state, i, rules_epoch) {
                 c.ranged_shrouding = false;
             }
         }
@@ -7024,16 +7020,45 @@ pub fn fold_dist_in(state: &State, si: usize, ti: usize, seams: Seams) -> f64 {
 /// The target's Ctx as the shooters' REACH reads it (`sight_reach_in`). From `EPOCH_125_SHROUD_SIGHT_LIVE` the 3.6.1 Ranged
 /// Shrouding family holds only "as long as they haven't activated and moved during their activation this round" (army books
 /// 3.6.1): a target that moved in its own activation this round no longer cuts the reach - the same gate `ctx_live` applies
-/// to the volley's save Ctx. Below the epoch the static stamp (the shrouding always on), byte-exact.
+/// to the volley's save Ctx. Also from 125 the live most-models read `ctx_live` applies (row W1.4b): a joined chain whose
+/// living majority lacks the rule no longer cuts the reach. Below the epoch the static stamp (the shrouding always on),
+/// byte-exact.
 fn sight_def(statics: &[UnitStatic], state: &State, ti: usize, rules_epoch: u32) -> Ctx {
     let mut c = statics[state.roster.profile[ti]].ctx;
-    if rule_on(rules_epoch, crate::acts::EPOCH_125_SHROUD_SIGHT_LIVE) && c.ranged_shroud_unmoved {
-        (c.act_moved_round, c.round) = (state.act_moved_round[ti], state.round);
-        if !c.unmoved_this_round() {
+    if rule_on(rules_epoch, crate::acts::EPOCH_125_SHROUD_SIGHT_LIVE) {
+        if c.ranged_shroud_unmoved {
+            (c.act_moved_round, c.round) = (state.act_moved_round[ti], state.round);
+            if !c.unmoved_this_round() {
+                c.ranged_shrouding = false;
+            }
+        }
+        if c.ranged_shrouding && ranged_shroud_majority_off(state, ti, rules_epoch) {
             c.ranged_shrouding = false;
         }
     }
     c
+}
+
+/// Row W1.4b — Ranged Shrouding's most-models majority read from the LIVE joined chain (the host's living models plus each
+/// living joined hero): true when the host's own profile carries the rule and the live majority says OFF. `None` from the
+/// helper (below `EPOCH_73_V36`, or a synthetic fixture with no Profile) keeps the stamp. Shared by `ctx_live` (the
+/// volley's save Ctx) and `sight_def` (the reach), so both read one majority.
+fn ranged_shroud_majority_off(state: &State, i: usize, rules_epoch: u32) -> bool {
+    let Some(host) = state.roster.profile.get(i).and_then(|&pi| state.profiles.list.get(pi)) else {
+        return false;
+    };
+    if !crate::rules::has_special_rule(&host.special_rules, "Ranged Shrouding") {
+        return false;
+    }
+    let heroes: Vec<(&crate::state::Profile, i64)> = state.attached[i]
+        .iter()
+        .filter(|&&h| state.alive[h] > 0)
+        .filter_map(|&h| {
+            let pi = *state.roster.profile.get(h)?;
+            state.profiles.list.get(pi).map(|p| (p, state.alive[h]))
+        })
+        .collect();
+    crate::unit::most_models_family_live(host, state.alive[i], &heroes, "Ranged Shrouding", rules_epoch) == Some(false)
 }
 
 fn sight_reach_in(range_in: f64, def_aircraft: bool, def: &Ctx) -> f64 {
