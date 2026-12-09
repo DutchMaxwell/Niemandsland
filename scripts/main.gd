@@ -2431,10 +2431,7 @@ func _solo_both_ai_round_start(round_number: int) -> void:
 			_solo_set_active_side(slot)
 			# The alternator degrades to AI-only arrivals here (the "human" slot is AI → no prompts).
 			await _solo_alternate_ambush_arrivals(round_number)
-	await _reinforcement_arrivals(round_number)
-	for slot in [1, 2]:
-		_solo_set_active_side(slot)
-		await _solo_reinforcement_ai_offers()
+	await _reinforcement_round_start(round_number)
 
 
 ## G4R6 R22 (EPOCH_73_V36): a per-round Growth rule places its marker at the start of EACH round the unit is on the
@@ -9590,6 +9587,8 @@ func _rpc_request_roll(rq: Dictionary, from_peer: int) -> void:
 		faces = []
 		for p in await _reinforcement_pick_spots(unit, ask["reinforce"], false):
 			faces.append_array([(p as Vector3).x, (p as Vector3).y, (p as Vector3).z])
+		if faces.is_empty():
+			faces = ["decline"]   # OUR player declined to place the copy
 	elif ask.has("weapon"):
 		var attacker := GameUnit.new()
 		attacker.unit_properties = {"name": str(ask.get("striker", ""))}
@@ -12839,10 +12838,8 @@ func _solo_round_start(round_number: int) -> void:
 	# Reinforcement copies land AFTER the Ambushers, exactly as the rule orders it ("at the beginning
 	# of the next round AFTER Ambushers have been deployed"). Awaited like the ambush beat, so every
 	# arrival is on the table before _solo_end_round takes its one-shot eligibility read.
-	await _reinforcement_arrivals(round_number)
-	# ...and only then does NACHTMAHR decide which of ITS carriers step off the table this round; a
-	# copy that just returned is never re-offered (it no longer has the rule).
-	await _solo_reinforcement_ai_offers()
+	# ...and only then do NACHTMAHR's carriers step off the table this round (the core's withdraw half).
+	await _reinforcement_round_start(round_number)
 
 
 # === Reinforcement (army-book v3.5.3) ==========================================================
@@ -12933,6 +12930,62 @@ func _solo_reinforcement_ai_offers() -> void:
 		await _reinforcement_sacrifice(gu)
 
 
+## The Reinforcement beat of a round start, after the Ambushers, decided by the rules core (rules epoch 121).
+func _reinforcement_round_start(round_number: int) -> void:
+	# `NmlCore.reinforcement_round_start`: the whole copy at its one moment, or the return is lost (RULING 08.12.b).
+	# One copy per core call, each on a fresh capture, so a copy its owner placed by hand blocks the next one; then
+	# the core's withdrawals for the AI seats ("you may remove it" is the AI's choice; a player uses Reinforce).
+	if opr_army_manager == null or solo_controller == null:
+		return
+	var seen := {}
+	var withdraw: PackedStringArray = []
+	while true:
+		var promises := {}
+		for u in opr_army_manager.get_all_game_units():
+			var due := SoloController.reinforcement_due_round(u as GameUnit)
+			if due > 0:
+				promises[str((u as GameUnit).unit_id)] = due
+		var h := CoreActivation.capture(self)
+		var core: Object = solo_controller._core_node_ready() if h != 0 else null
+		var res: Dictionary = core.call("reinforcement_round_start", h, round_number, promises) if core != null else {}
+		if core != null:
+			core.release(h)
+			if int(res.get("handle", 0)) > 0:
+				core.release(int(res["handle"]))
+		if res.is_empty() or res.has("refused"):
+			push_error("one core: the Reinforcement beat was refused (%s)" % res)
+			return
+		withdraw = res["withdraw"]
+		var lost: PackedStringArray = res["lost"]
+		var arrive: Array = res["arrive"]
+		var key := lost[0] if not lost.is_empty() else (str((arrive[0] as Dictionary)["unit"]) if not arrive.is_empty() else "")
+		if key.is_empty() or seen.has(key):
+			break
+		seen[key] = true
+		var original := opr_army_manager.get_game_unit_by_id(key)
+		if not lost.is_empty():
+			_reinforcement_lost(original, round_number)
+		else:
+			await _reinforcement_arrive_one(original, round_number, Array((arrive[0] as Dictionary)["positions"]))
+	for k in withdraw:
+		var gu := opr_army_manager.get_game_unit_by_id(k)
+		if gu != null and _solo_is_ai_unit(gu) and SoloController.reinforcement_refusal(gu).is_empty():
+			await _reinforcement_sacrifice(gu)
+
+
+## The one moment passed with no room for the whole copy, or its owner declined: the return is lost, with a rule line.
+func _reinforcement_lost(original: GameUnit, round_number: int) -> void:
+	if original == null:
+		return
+	_sync_unit_property(original, "reinforcement_due_round", null)
+	_sync_unit_property(original, "reinforcement_spent", true)
+	if battle_log != null:
+		_log_rule_event(BattleLog.Category.GENERAL,
+			"Reinforcement: %s does not return - no copy was placed %s at the start of round %d, so the return is lost" % [
+				original.get_name(), SoloController.reinforcement_zone_text(SoloController.reinforcement_edge_m(original)),
+				round_number], _solo_is_ai_unit(original))
+
+
 ## The round-start beat, immediately AFTER the Ambush arrivals ("at the beginning of the next round
 ## after Ambushers have been deployed"). Every promised copy lands here, both sides.
 func _reinforcement_arrivals(round_number: int) -> void:
@@ -12946,7 +12999,7 @@ func _reinforcement_arrivals(round_number: int) -> void:
 ## Put one promised copy on the table. Builds an INDEPENDENT profile from the original's own
 ## OPRUnit — so every bought upgrade comes back — strips the rule from it, and hands it to the
 ## runtime unit factory.
-func _reinforcement_arrive_one(original: GameUnit, round_number: int) -> void:
+func _reinforcement_arrive_one(original: GameUnit, round_number: int, door_spots: Array = []) -> void:
 	if original == null or opr_army_manager == null:
 		return
 	var ai: bool = _solo_is_ai_unit(original)
@@ -12971,7 +13024,10 @@ func _reinforcement_arrive_one(original: GameUnit, round_number: int) -> void:
 		radii.append(_reinforcement_model_radius(original, i))
 	var band_m: float = SoloController.reinforcement_edge_m(original)
 	var zone_text: String = SoloController.reinforcement_zone_text(band_m)
-	var spots: Array = await _reinforcement_pick_spots(original, radii, ai)
+	var spots: Array = await _reinforcement_pick_spots(original, radii, ai, door_spots)
+	if spots.is_empty() and not door_spots.is_empty():
+		_reinforcement_lost(original, round_number)   # the owner declined to place it ("you MAY place")
+		return
 	if spots.is_empty():
 		# No legal spot anywhere in the strip — keep the promise for a later round rather than
 		# swallowing it, and say why nothing happened.
@@ -13039,7 +13095,7 @@ func _reinforcement_model_radius(original: GameUnit, index: int) -> float:
 ## same automatic spot — the copy always arrives, the player only chooses where. The OWNER places it: the
 ## round-start beat runs on the machine that closed the round, which may be the other human's, so the ghost
 ## opens on the owner's machine (the owner-request seam) and only the chosen spots travel back.
-func _reinforcement_pick_spots(original: GameUnit, radii: Array, ai: bool) -> Array:
+func _reinforcement_pick_spots(original: GameUnit, radii: Array, ai: bool, door_spots: Array = []) -> Array:
 	var trect: Rect2 = _table_rect()
 	if trect.size == Vector2.ZERO:
 		return []
@@ -13050,13 +13106,10 @@ func _reinforcement_pick_spots(original: GameUnit, radii: Array, ai: bool) -> Ar
 		"flying": original.has_special_rule("Strider") or original.has_special_rule("Flying"),
 		"system": RulesRegistry.system_of_unit(original)}
 	var base_r: float = radii.reduce(func(a: float, r: float) -> float: return maxf(a, float(r)), 0.0)
-	var auto_spots: Array = []
-	# Maintainer decision (the Reanimation pattern): what legally fits is placed, the rest is forfeit. The core places
-	# the whole copy if it can; only then does the table ask it for one model fewer, down to one.
-	for n in range(radii.size(), 0, -1):
-		auto_spots = _core_arrival_spots(edge, n, base_r, blockers)
-		if not auto_spots.is_empty():
-			break
+	var auto_spots: Array = door_spots.map(func(p: Vector2) -> Vector3: return Vector3(p.x, 0.0, p.y))
+	# Without the round-start door's answer (the owner's machine placing a copy asked of it): the core's whole copy.
+	if door_spots.is_empty():
+		auto_spots = _core_arrival_spots(edge, radii.size(), base_r, blockers)
 	if ai or auto_spots.is_empty():
 		return auto_spots
 	if not _solo_i_own_unit(original):
@@ -13078,6 +13131,8 @@ func _reinforcement_owner_spots(original: GameUnit, radii: Array, auto_spots: Ar
 	var reply: Dictionary = await _owner_request(owner_peer, {"unit": original.unit_id, "kind": "place", "count": 0,
 		"target": 0, "purpose": "Reinforcement placement", "ask": {"reinforce": radii}})
 	var faces: Array = reply.get("faces", [])
+	if bool(reply.get("done", false)) and faces == ["decline"]:
+		return []   # the owner declined: the return is lost (a network failure keeps the automatic spot instead)
 	if not bool(reply.get("done", false)) or faces.is_empty() or faces.size() % 3 != 0:
 		return auto_spots
 	var spots: Array = []
@@ -13138,16 +13193,11 @@ func _reinforcement_human_ghost(original: GameUnit, radii: Array, trect: Rect2, 
 			state["done"] = true)
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
-			"Reinforcement: place %s %s — R rotates, Esc drops it at the first legal spot" % [
+			"Reinforcement: place %s %s — R rotates, Esc declines (the copy does not return)" % [
 				original.get_name(), SoloController.reinforcement_zone_text(margin_m)], false)
 	while not state["done"] and is_inside_tree():
 		await get_tree().process_frame
-	if chosen.is_empty():
-		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.GENERAL,
-				"Reinforcement: placement cancelled — %s returns at the first legal edge spot" % original.get_name(), false)
-		return auto_spots
-	return chosen
+	return chosen   # empty = declined: "you MAY place a new copy" (RULING 08.12.b)
 
 
 ## Round-start Shaken recovery — wave-4 Battleborn (army-book rule, Battle Brothers) and the quick-win
