@@ -8278,8 +8278,8 @@ static func casualty_order(unit: GameUnit) -> Array:
 ## (arena seed 2 replay: it switched the rule off and four casualties stranded the survivors). `max_picks` = how many leading picks
 ## the caller can use (the wounds to land; 1 for a Deadly pick), the tail keeps the value order.
 ## Measured 26.09.: 5 of 8 coherency violations after an AI move were casualty removal tearing the chain.
-## Rust twin: `casualty::chain_casualty_order` (casualty.rs), pinned to this one by the shared fixture's `chains`
-## (core/nml-core/tests/fixtures/casualty_order.json).
+## The core decides (`NmlCore.casualty_chain_order`, casualty::chain_order_over, the AI's own casualty pick); this packs the
+## group's bases and the value order and maps the slots back. Pinned by the shared fixture's `chains` (casualty_order.json).
 static func chain_casualty_order(unit: GameUnit, max_picks: int = -1) -> Array:
 	var order: Array = casualty_order(unit)
 	if order.size() <= 2:
@@ -8288,30 +8288,19 @@ static func chain_casualty_order(unit: GameUnit, max_picks: int = -1) -> Array:
 	if unit.get_attached_to() is GameUnit:
 		host = unit.get_attached_to() as GameUnit   # a joined hero's losses are judged against the host's chain
 	var group: Array[ModelInstance] = host.get_alive_models_with_attached()
-	var table := CoherencyChecker.LinkTable.new(group, CoherencyChecker.MEASURING_SLACK_INCHES)
-	if not table.valid:
-		return order   # a node is gone (headless / mid-teardown) — nothing to measure
-	var max_chain: float = RulesRegistry.book_chain_in(host)
-	var picks: int = order.size() if max_picks < 0 else mini(max_picks, order.size())
-	var gone := {}
+	var q := {"bases": [], "order": [], "forced": [], "max_chain_in": RulesRegistry.book_chain_in(host), "max_picks": max_picks}
+	for m in group:
+		if SeparationChecker.shape_for_model(m) == null:
+			return order   # a node is gone (headless / mid-teardown) — nothing to measure
+		q["bases"].append(CoherencyChecker._base_row(m))
+	for i in order:
+		var m := unit.models[int(i)] as ModelInstance
+		q["order"].append(group.find(m))
+		if int(m.wounds_max) > 1 and int(m.wounds_current) < int(m.wounds_max):
+			q["forced"].append(group.find(m))   # a wounded Tough body is finished first (p.14, no choice)
 	var out: Array = []
-	var todo: Array = order.duplicate()
-	while out.size() < picks and not todo.is_empty():
-		var at := 0
-		var lead := unit.models[int(todo[0])] as ModelInstance
-		if not (int(lead.wounds_max) > 1 and int(lead.wounds_current) < int(lead.wounds_max)):
-			for k in range(todo.size()):
-				var slot := group.find(unit.models[int(todo[k])])
-				gone[slot] = true
-				var keeps := table.coherent_without(gone, max_chain)
-				gone.erase(slot)
-				if keeps:
-					at = k
-					break
-		out.append(int(todo[at]))
-		gone[group.find(unit.models[int(todo[at])])] = true
-		todo.remove_at(at)
-	out.append_array(todo)
+	for slot in (ClassDB.instantiate("NmlCore") as Object).call("casualty_chain_order", JSON.stringify(q, "", false, true)):
+		out.append(order[(q["order"] as Array).find(slot)])
 	return out
 
 

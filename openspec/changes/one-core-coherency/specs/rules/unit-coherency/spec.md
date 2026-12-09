@@ -17,3 +17,13 @@ outside the largest link group is out of coherency; on a tie the group holding t
 #### Scenario: The visualiser draws the core's links
 - **WHEN** the coherency visualiser shows a torn unit
 - **THEN** it draws a green line for every pair the core reads as linked and a red line to the nearest chain model for each isolated model
+
+### Requirement: The casualty removal order keeps the chain, decided by the rules core
+Every casualty the table removes (wounds it lands, Deadly picks, self-wounds) SHALL follow
+`NmlCore.casualty_chain_order`: in the value order, the first body whose removal leaves the survivors (joined Heroes
+included) one coherent chain goes; a wounded Tough body is finished first; when no removal keeps the chain, the value
+order stands.
+
+#### Scenario: A bridge body stays
+- **WHEN** one wound lands on a unit whose cheapest body is the only link between two halves of its chain
+- **THEN** the next body in the value order whose removal keeps the chain is removed instead
