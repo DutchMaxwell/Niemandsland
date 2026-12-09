@@ -88,7 +88,7 @@ func test_marker_placement_is_visible() -> void:
 		.is_true()
 
 
-## A shooter whose OPR source carries one ranged weapon — the shape _solo_attack_groups reads
+## A shooter whose OPR source carries one ranged weapon — the shape the core's volley capture reads
 ## (mirrors _armed in e2e_range_bonus_volley_test.gd).
 func _armed(pid: int, unit_name: String, positions: Array, weapons: Array) -> GameUnit:
 	var u := _reg(E2EBoot.make_unit(_main, pid, unit_name, positions))

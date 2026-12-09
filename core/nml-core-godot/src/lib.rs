@@ -379,6 +379,24 @@ impl NmlCore {
         out
     }
 
+    /// The volley_shots DOOR: the weapons `unit`'s volley fires, read from the resolver's own selection seam on a
+    /// throw-away replay of `transcript` (the session's inputs plus the `{"t":"intent","shoot":..}`) on handle `h`.
+    /// `enforce` as `step_activation`'s. `h` is only read: no slot is made, nothing is rolled. `{"step", "exact", "shots": [{"target", "member", "weapon",
+    /// "index", "attacks", "models", "why"}]}`, roll order; an unknown handle or input is a `refused` step.
+    #[func]
+    fn volley_shots(&mut self, h: i64, unit: GString, transcript: VarArray, enforce: bool) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::refused(0, "unknown handle") };
+        let t = match actcall::inputs_of(&transcript) {
+            Ok(t) => t,
+            Err(at) => return actcall::refused(at, &format!("input {at} is not understood")),
+        };
+        let seams = self.seams_for_step();
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let slot = self.slab[i].as_ref().unwrap();
+        actcall::volley_shots(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, seams, &t, enforce)
+    }
+
     /// One-core P3: `unit`'s move allowance on handle `h` at its activation start, `{"advance", "rush", "charge"}` in
     /// inches and `"widened_by"` (the rules that add to the printed band). Empty, with `last_error()` set, for an
     /// unknown handle or unit. A `done` step_activation answer also carries `"delta"` (what changed, per unit).
@@ -1384,6 +1402,19 @@ impl NmlCore {
         };
         d.set("kind", kind);
         d
+    }
+
+    /// The start gate (`deployment::deploy_start_refusal`): which units still have to be placed before play may start.
+    /// `rows_json`: `[[alive, attached, reserve, ambush, embarked, off_table], ...]` (bools, one row per unit). Returns
+    /// the row indices that hold the start; empty = play may start.
+    #[func]
+    fn deploy_start_refusal(&self, rows_json: GString) -> PackedInt64Array {
+        let q: serde_json::Value = serde_json::from_str(&rows_json.to_string()).unwrap_or_default();
+        let units: Vec<nml_core::deployment::GateUnit> = q.as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter().map(|r| {
+            let b = |i: usize| r.get(i).and_then(|v| v.as_bool()).unwrap_or(false);
+            nml_core::deployment::GateUnit { alive: b(0), attached: b(1), reserve: b(2), ambush: b(3), embarked: b(4), off_table: b(5) }
+        }).collect();
+        nml_core::deployment::deploy_start_refusal(&units).iter().map(|&i| i as i64).collect()
     }
 
     /// The roll-off (`deployment::roll_off_traced`: one die each, tied dice roll again) on the caller's own

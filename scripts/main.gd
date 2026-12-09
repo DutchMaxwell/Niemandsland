@@ -3265,6 +3265,11 @@ func _hotseat_start_round(opener: int) -> void:
 	# arrive its own reserves, so both sides are asked here instead.
 	if opr_army_manager.current_round >= 2:
 		await _hotseat_ambush_arrivals(opr_army_manager.current_round, opener)
+	# Reinforcement, after the Ambush arrivals, as in the solo round start: the automatic hot-seat / agreed-automatic
+	# online round start runs the same core beat as the manual "Next Round" (a due promise is placed or lost, never skipped).
+	if opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.reinforcement_due_round(u) > 0):
+		_ensure_solo_controller(true)
+		await _reinforcement_round_start(opr_army_manager.current_round)
 	_hotseat_turn.start_round(opener, _hotseat_eligible_counts())
 	_update_round_button()
 
@@ -3457,6 +3462,8 @@ func core_drag_difficult(gu: GameUnit, now: Dictionary) -> int:
 ## The unit stays NOT activated and begin_activation does not run (D23: the first committed door still fires it).
 ## True = handled; false = the old path runs (not a lifecycle unit, already activated, or its session is open).
 func core_activation_start(gu: GameUnit) -> bool:
+	if _reserve_activation_refused(gu):
+		return true   # handled: a reserve unit arrives at a round start, it is never activated from the tray
 	if not CoreActivation.is_lifecycle_unit(self, gu) or gu.is_activated or CoreActivation.session_open(gu.unit_id):
 		return false
 	_ensure_solo_controller()   # an agreed online room (no AI seat) has none until its first attack or round end
@@ -3484,6 +3491,31 @@ func core_activation_start(gu: GameUnit) -> bool:
 	return true
 
 
+## A unit (or the host of a joined hero) still in reserve is off the table: "Activate" refuses it with the reason
+## instead of opening an activation whose move the core cannot check (the reserve has no table positions). True = refused.
+func _reserve_activation_refused(gu: GameUnit) -> bool:
+	if gu == null or gu.is_activated or _reserve_refusal_text(gu) == "":
+		return false
+	_log_rule_event(BattleLog.Category.GENERAL, _reserve_refusal_text(gu))
+	_show_toast(_reserve_refusal_text(gu))
+	return true
+
+
+## Why a unit in reserve (or a hero joined to one) cannot act or be moved now, worded by the reserve kind; "" = not in reserve.
+func _reserve_refusal_text(gu: GameUnit) -> String:
+	var host := _solo_combat_unit(gu)
+	if not SoloController.unit_in_reserve(host):
+		return ""
+	if bool(host.unit_properties.get("mission_reserve", false)):
+		return "%s is a Mission Reserve — it arrives at the start of a round after a winning arrival roll" % gu.get_name()
+	return "%s is in Ambush reserve — it arrives at the start of a round, from the tray" % gu.get_name()
+
+
+## unit_id -> true for the reserve units of the human arrival prompt standing now (`_solo_ambush_human_turn`, which every
+## human arrival step uses: solo, Rapid Ambush round one, hot-seat, online owner). Only these pass the drag gate.
+var _arrival_pool_ids := {}
+
+
 ## One-core P3 step 30 (O9, O14 (1b)): a lifecycle unit whose activation is not open cannot be dragged. A joined hero
 ## activates with its host (GameUnit.activate), so the host's session opens the pair, and the hero's own as well.
 ## Step 40b: `for_drag` (the drag machine's gate) lets a unit that already activated through while "Enforce Movement Limit"
@@ -3491,6 +3523,8 @@ func core_activation_start(gu: GameUnit) -> bool:
 func core_drag_blocked(gu: GameUnit, for_drag := false) -> bool:
 	if CoreActivation.replacing(gu):
 		return false   # step 29e-2a: the owner places the rest after a push
+	if for_drag and _arrival_pool_ids.has(_solo_combat_unit(gu).unit_id):
+		return false   # the open arrival step: dragging a reserve unit from the tray is a deployment placement, not a move
 	if not CoreActivation.is_lifecycle_unit(self, gu) or CoreActivation.session_open(gu.unit_id) \
 			or CoreActivation.session_open(_solo_combat_unit(gu).unit_id):
 		return false
@@ -3505,7 +3539,9 @@ func core_drag_blocked(gu: GameUnit, for_drag := false) -> bool:
 ## filled with the same sentence): the toast shows every time, the log line once per sentence and round.
 func core_drag_refused(gu: GameUnit, from_drag := false) -> void:
 	var text := "%s has already been activated this round." % gu.get_name()   # step 40b: it cannot start again, so no "Activate first"
-	if not gu.is_activated:
+	if _reserve_refusal_text(gu) != "":
+		text = _reserve_refusal_text(gu)   # Activate refuses a reserve unit too, so "Activate first" would mislead
+	elif not gu.is_activated:
 		var core: Object = solo_controller._core_node_ready() if solo_controller != null else null
 		var verdict: Dictionary = core.check_begin(CoreActivation.open_unit_name(self, gu)) if core != null else {}
 		text = str(verdict["reason"]) if not bool(verdict.get("ok", true)) else "Activate %s first." % gu.get_name()
@@ -3589,13 +3625,15 @@ func _core_door_defect(gu: GameUnit, door: String) -> bool:
 	return true
 
 ## (Re)build the SoloController for the currently designated AI slot (setup wires TurnManager once).
-func _ensure_solo_controller() -> void:
+## `geometry`: build it on a table without an AI seat in any automation level, for the rules core's board only (the
+## Reinforcement round start of a manual hot-seat or online table); with no AI seat no NACHTMAHR turn can follow.
+func _ensure_solo_controller(geometry := false) -> void:
 	# #196 belt-and-braces: in multiplayer the controller exists only for an EXPLICITLY
 	# designated AI slot — a cast/targeting click in a human-vs-human room must not summon
 	# NACHTMAHR. Step 2.4 adds ONE exception: a hotseat Automatic table builds it for GEOMETRY
 	# only; the alternation stays off (no AI seat), so no NACHTMAHR turn can follow. Step 3.1
 	# extends that exception to an online room the two players agreed on (Automatic, no AI seat).
-	if solo_ai_slots.is_empty() and not _solo_engine_automatic():
+	if solo_ai_slots.is_empty() and not _solo_engine_automatic() and not geometry:
 		return
 	var ai_slot := _solo_ai_slot()
 	# In native both-AI mode the driver flips solo_controller.ai_slot per activation, so a slot-mismatch is
@@ -5238,7 +5276,7 @@ func _vfx_volley(member: GameUnit, target: GameUnit, profile: Dictionary, pairs:
 		"pairs": pairs.map(func(p: Array) -> Array: return [p[0] + up_from, p[1] + up_to])})
 
 
-## VFX #2 for the player's own volley: _solo_attack_groups keeps no pairs, and a cosmetic key must never ride a
+## VFX #2 for the player's own volley: the core's volley record keeps no pairs, and a cosmetic key must never ride a
 ## rules profile (it would split dice batches), so the same read-only sight query runs once more at the same
 ## reach for this weapon's member. A weapon with fewer copies than seeing models draws one tracer per copy.
 func _vfx_player_volley(member: GameUnit, target: GameUnit, profile: Dictionary, los_waived: bool) -> void:
@@ -6333,141 +6371,6 @@ func _solo_log_crossing_strike_melee(striker: GameUnit) -> void:
 		for p in AiShooting.strafing_profiles((member.source_data as OPRApiClient.OPRUnit).weapons):
 			battle_log.log_event(BattleLog.Category.COMBAT, "%s: %s attacks only when %s moves through an enemy unit — it does not strike in melee" % [
 				AiShooting.strafing_rule_name([p]), str((p as Dictionary).get("name", "?")), member.get_name()], true)
-
-
-## Weapon groups for a combat activation: the unit's own profiles at its Quality PLUS each attached hero's
-## profiles at the hero's Quality — a joined hero fights WITH its unit (field-test lock). Each profile's
-## attack count is SCALED so dead models no longer attack (goal 003 P3, mirrors the sim fix): shooting scales
-## by alive/max; melee (with `enemy`) scales by the models within 2" of an enemy model ("Who Can Strike", p.9).
-func _solo_attack_groups(unit: GameUnit, dist_in: float, melee: bool, enemy: GameUnit = null, quiet := false) -> Array:
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	var groups: Array = []
-	for m in members:
-		var member := m as GameUnit
-		if member == null or member.get_alive_count() == 0:
-			continue
-		var weapons: Array = []
-		if member.source_type == "opr" and member.source_data is OPRApiClient.OPRUnit:
-			weapons = (member.source_data as OPRApiClient.OPRUnit).weapons
-		# Range is measured MODEL to MODEL (GF v3.5.1 p.8), so the in-range gate uses the NEAREST model pair,
-		# not the unit-centre distance (field-test round 7, finding 5: a spread unit whose CENTRE was out of
-		# range rolled NOTHING — silently — while its forward models were sighted and in range). Per-profile
-		# scaling by the per-model sighted count below still zeroes any profile no model can actually reach.
-		var member_dist: float = dist_in
-		if not melee and enemy != null and solo_controller != null:
-			member_dist = _solo_shoot_gap_in(member, enemy, dist_in)
-		# NML-929 — the SHOOTER-SIDE bonus belongs on this gate too: Royal Legion's +4" and the spell
-		# range tokens (both through SoloController.shooting_range_bonus) are what _solo_validate_target
-		# measured when it let the player DECLARE the shot, and what the AI volley folds into each shot's
-		# reach. Without it here a boosted shooter declared a legal target and this gate then dropped
-		# every profile — the volley ended without a die and without a word. Order is the AI's
-		# (`"reach": base_range + range_bonus` → shrink): the bonus rides the PRINTED range, the
-		# target-side shrink applies to the sum.
-		var range_bonus: int = 0 if melee else SoloController.shooting_range_bonus(member)
-		var profiles: Array = AiShooting.melee_profiles(weapons) if melee \
-			else AiShooting.profiles_in_range(weapons, maxf(member_dist - float(range_bonus), 0.0))
-		# #231 — TARGET-SIDE reach shrinks re-gate each profile at the SAME nearest-model distance the
-		# plain range gate used: Aircraft (-12", GF v3.5.1) AND Ranged Shrouding (-6" min 6"). Both ride
-		# the one SoloController.effective_shoot_reach_in seam the AI volley already measured with — this
-		# gate only knew the Shrouding half, so a human 24" gun still rolled dice at an aircraft 20" away
-		# whenever a longer weapon kept the target legal.
-		if not melee and enemy != null:
-			profiles = profiles.filter(func(p) -> bool:
-				return SoloController.effective_shoot_reach_in(
-					float((p as Dictionary).get("range", 0)) + float(range_bonus), enemy) >= member_dist)
-		if profiles.is_empty():
-			continue
-		var max_models: int = member.models.size()
-		var melee_count: int = member.get_alive_count()
-		if melee and enemy != null and solo_controller != null:
-			# BASE-EDGE strike reach (round 7, finding 3): the old centre-space count excluded big bases
-			# (walker/vehicle) from their own melee — the charger rolled nothing, only the defender struck.
-			melee_count = solo_controller.striking_models_for(member, enemy)
-			# MEL-02 (rules-must-log): when fewer models strike than are alive, say how many are in reach.
-			if melee_count < member.get_alive_count() and battle_log != null and not quiet:
-				battle_log.log_event(BattleLog.Category.COMBAT, "%s: %d of %d models are within %d\" and strike" % [
-					member.get_name(), melee_count, member.get_alive_count(),
-					int(SoloController.melee_reach_in())], true)
-		var scaled: Array = []
-		var growth := _solo_growth_attack_bonus(member)
-		var growth_ap := int(growth.get("ap", 0))   # Piercing Growth
-		var growth_ap_names: String = ", ".join(PackedStringArray(growth.get("ap_names", [])))
-		# Unit-level grant (wave 5); coverage wave: DATA aliases (Warbound, Infected) via the
-		# generic primitive layer — same facet, same dice.
-		var member_shred: bool = RulesRegistry.unit_rule_active(member, "Shred") \
-			or _solo_shred_facet_applies(member, 0)
-		# Wave 6 — the Indirect Mark's once-grant on the TARGET: the per-model sight count below
-		# would otherwise scale this volley to zero before the profile bridge could matter.
-		var mark_indirect: bool = not melee and enemy != null and _solo_target_grants_indirect(enemy)
-		for p in profiles:
-			var prof := (p as Dictionary).duplicate()
-			# Wave 5 Limited (core v3.5.1: once per game): an expended profile no longer fights.
-			if bool(prof.get("limited", false)) and solo_controller != null and solo_controller.is_limited_used(member, prof):
-				continue
-			# Furious (GF/AoF v3.5.1 p.14) is a UNIT rule (not on the weapon), so stamp it from the member
-			# onto each melee profile; _solo_hits reads it alongside the weapon's own Surge/Rending facets.
-			if melee:
-				prof["furious"] = member.has_special_rule("Furious")
-				# Counter (p.13) is usually a weapon rule (parsed by AiShooting) but can be granted
-				# unit-wide — fold the member's unit rule onto every melee profile for the strike filter.
-				# S1-04: the registry DATA aliases (Counter-Attack, Counter in Melee) count too — the same
-				# read as _solo_has_counter's gate and the core's stamp (unit.rs:5825-5832).
-				if member.has_special_rule("Counter") \
-						or not RulesRegistry.unit_rules_of_primitive(member, "Counter").is_empty():
-					prof["counter"] = true
-			# R-1 (A2): the weapon's own Shred is remembered before the unit grant folds the flag.
-			if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and bool(prof.get("shred", false)):
-				prof["_shred_own"] = true
-			# Shred can be granted at unit level too (wave 5) — mark every profile of that member.
-			if member_shred:
-				prof["shred"] = true
-				var shred_alias := _solo_shred_facet_name(member, 0)
-				if not shred_alias.is_empty() and shred_alias != "Shred":
-					prof["_shred_alias"] = shred_alias
-			if growth_ap > 0:
-				prof["ap"] = int(prof.get("ap", 0)) + growth_ap
-				# AIG-G2-L4 — rules-must-log: carry the rule NAME to the save step (the batch that
-				# reads the AP names it); a build that never added the bonus never carries the mark.
-				prof["_growth_ap"] = {"name": growth_ap_names, "bonus": growth_ap}
-			# Per-model shooting (GF v3.5.1 p.8): a ranged profile fires with the member's models that
-			# have range + LOS at ITS OWN range; melee scales by the models within 2" strike reach (p.9).
-			# #231: the model's own range is the EFFECTIVE one — against an Aircraft (-12") or a Ranged
-			# Shrouding target the rear models drop out of the count, exactly as on the AI volley.
-			# NML-929: and the boosted one — with Royal Legion / a spell range token the REAR models
-			# come back into the count, at the same reach the declaration was judged with.
-			var count: int = melee_count
-			if not melee:
-				var reach_in: int = 0 if enemy == null else int(SoloController.effective_shoot_reach_in(float(prof.get("range", 0)) + float(range_bonus), enemy))
-				var waive_los: bool = bool(prof.get("indirect", false)) and SoloController.indirect_ignores_los(member, _solo_unit_held(unit)) or mark_indirect
-				count = _solo_sighted_count(member, enemy, reach_in, waive_los, null, false, null, true) if enemy != null else member.get_alive_count()
-				# G4R6 F-SIGHT-OWN-GAP: the fire loop names the book rule for a shot only the joined hero's base would have reached.
-				if count == 0 and enemy != null and _solo_own_gap_refused(member, enemy, reach_in, waive_los):
-					prof["_own_gap_refused"] = true
-			# X2 (test game 2, B15): a dead bearer's weapon dies with it. Special weapons (fewer copies
-			# than models) are pinned to specific models by EquipmentDistributor — fire per-copy attacks
-			# × LIVING bearers (capped by the reach/sight count) instead of the unit-wide alive/max
-			# ratio, which let the last survivor swing every dead specialist's fist. Base weapons (a
-			# copy per model) and units without per-model loadout data keep the ratio scaling.
-			var copies: int = maxi(int(prof.get("count", 1)), 1)
-			var per_copy: int = maxi(int(prof.get("attacks", 0)) / copies, 0)
-			var bearers: int = SoloController.alive_bearers_of(member, str(prof.get("name", "")), per_copy) if copies < max_models else -1
-			if bearers >= 0:
-				prof["attacks"] = per_copy * mini(bearers, count)
-			else:
-				prof["attacks"] = SoloController.effective_attacks(int(prof.get("attacks", 0)), count, max_models)
-			scaled.append(prof)
-		# Wave 5 Sergeant (model-level): ONE profile per member carries the bearer's attack share.
-		AiEv.stamp_sergeant(scaled, member)
-		_solo_stamp_alias_markers(member, scaled)
-		AiEv.stamp_conditional_ap(scaled, member)   # value Shatter/Tear/Melee Slayer/Disintegrate AP
-		# S1-02 (GF/AoF v3.5.1 p.10): "Shaken units must stay idle, but may strike back counting as
-		# fatigued" — a Shaken unit never charges, so every melee strike it makes is a strike-back.
-		var shaken: bool = melee and (unit.is_shaken or member.is_shaken)
-		groups.append({"name": member.get_name(), "quality": member.get_quality(),
-			"fatigued": member.is_fatigued or shaken, "shaken": shaken, "member": member, "profiles": scaled})
-	return groups
 
 
 ## The NEAREST alive-model-to-alive-model distance (inches, table plane) between a member and the enemy —
@@ -12418,24 +12321,13 @@ func _solo_attack_after_split_choice(attacker: GameUnit, target: GameUnit, melee
 ## (and its attached heroes) against `target_a`. Extracted from the dialog so the offer list is
 ## testable headless (the dialog itself bypasses in headless runs).
 func _solo_split_fire_offer_names(attacker: GameUnit, target_a: GameUnit) -> Array:
-	var dist := solo_controller.nearest_melee_gap_in(attacker, target_a)
+	# volley_shots DOOR: the names come from the core's own volley selection (range, sight, spent Limited), never from
+	# a second table copy of it. A weapon merely without sight of THIS target stays offered (splitting it to the other
+	# target is what the ask is for); NML-983: one whose every bearer is dead is not (its volley rolls zero dice).
 	var names: Array = []
-	for grp in _solo_attack_groups(attacker, dist, false, target_a):
-		var member := (grp as Dictionary).get("member") as GameUnit
-		for p in (grp as Dictionary).get("profiles", []):
-			var pd := p as Dictionary
-			var n := str(pd.get("name", ""))
-			if n.is_empty() or names.has(n):
-				continue
-			# NML-983: a specialist weapon whose every pinned bearer is dead is not offered — its
-			# volley rolls zero dice (alive_bearers_of, the X2/B15 truth). The check is bearer-based,
-			# not attacks-based: a living weapon merely without sight of THIS target stays offered
-			# (splitting it to the other target is exactly what the ask is for). Units without
-			# per-model loadout data (-1) keep every name — ratio scaling can still fire them.
-			var copies: int = maxi(int(pd.get("count", 1)), 1)
-			if member != null and copies < member.models.size() \
-					and SoloController.alive_bearers_of(member, n) == 0:
-				continue
+	for shot in CoreActivation.volley_record(self, attacker, target_a):
+		var n := str((shot["profile"] as Dictionary).get("name", ""))
+		if not n.is_empty() and not names.has(n) and str(shot["why"]) != "no living bearers":
 			names.append(n)
 	return names
 
@@ -13448,6 +13340,8 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 	# Without this the player could move his other units during the arrival step — a free move outside
 	# any activation, and _solo_reserve_table_presence cannot tell that from a placement.
 	_solo_lock_table_to_units(pool)
+	for u in pool:
+		_arrival_pool_ids[(u as GameUnit).unit_id] = true   # cleared by _solo_unlock_table on every exit
 	_solo_deploy_ui_show("Ambush — round %d: place ONE reserve unit from the tray (>9\" from enemies), then hand over.\nIn reserve: %s%s" % [
 			round_number, ", ".join(names), beacon_hint],
 		"✓ Unit placed", func() -> void: outcome.append("placed"),
@@ -13530,6 +13424,7 @@ func _solo_lock_table_to_units(units: Array) -> void:
 
 ## Release the placement lock (NML-1085). Idempotent — safe on any exit path.
 func _solo_unlock_table() -> void:
+	_arrival_pool_ids.clear()
 	if object_manager != null:
 		object_manager.placement_only_nodes = {}
 
@@ -14655,9 +14550,14 @@ func _do_next_round() -> void:
 		if opener == TwoHumanTurn.NONE:
 			opener = 1
 		await _online_ambush_arrivals(opr_army_manager.current_round, opener)
-	# Hotseat/MP has no automated round-start sequence, but Reinforcement is not a Solo rule — a copy
-	# promised in the last round must still arrive here, or the rule would silently do nothing off Solo.
-	await _reinforcement_arrivals(opr_army_manager.current_round if opr_army_manager else 1)
+	# Hotseat/MP has no automated round-start sequence, but Reinforcement is not a Solo rule - a copy promised in
+	# the last round must still arrive here, through the rules core as at every other table (the whole copy at its one
+	# moment, or the return is lost). The table that advances the round runs it (online: the host); human seats only
+	# place or lose a copy, never withdraw.
+	if opr_army_manager != null and opr_army_manager.get_all_game_units().any(
+			func(u: GameUnit) -> bool: return SoloController.reinforcement_due_round(u) > 0):
+		_ensure_solo_controller(true)
+		await _reinforcement_round_start(opr_army_manager.current_round)
 
 
 ## A remote peer advanced the round (the RPC already advanced our state).
@@ -19430,18 +19330,20 @@ func _units_still_on_tray(slot: int = -1) -> Array:
 		pool = opr_army_manager.get_game_units_for_player(slot)
 	else:
 		pool = opr_army_manager.get_all_game_units()
+	var units: Array = []
+	var rows: Array = []
 	for u in pool:
 		var gu := u as GameUnit
-		if gu == null or gu.is_destroyed() or gu.get_alive_count() <= 0:
+		if gu == null:
 			continue
-		if gu.has_method("is_attached") and gu.is_attached():
-			continue
-		if SoloController.unit_in_reserve(gu) or SoloController.unit_has_ambush(gu):
-			continue
-		if opr_army_manager.transport_of(gu) != null:
-			continue
-		if _unit_is_off_table(gu, trect):
-			out.append(gu)
+		units.append(gu)
+		rows.append([not gu.is_destroyed() and gu.get_alive_count() > 0, gu.has_method("is_attached") and gu.is_attached(),
+			SoloController.unit_in_reserve(gu), SoloController.unit_has_ambush(gu), opr_army_manager.transport_of(gu) != null,
+			_unit_is_off_table(gu, trect)])
+	# The rules core decides which of them hold the start (`NmlCore.deploy_start_refusal`, p.6 "Once all units have been
+	# deployed, the game begins"); this packs each unit's facts and maps the answer back.
+	for i in (ClassDB.instantiate("NmlCore") as Object).call("deploy_start_refusal", JSON.stringify(rows)):
+		out.append(units[int(i)])
 	return out
 
 

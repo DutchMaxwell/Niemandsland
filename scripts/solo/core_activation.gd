@@ -2448,18 +2448,53 @@ static func volley_outcome(target: GameUnit, hits: int, wounds: int, lost: int) 
 		wounds, ("" if wounds == 1 else "s"), target.get_name(), lost, ("" if lost == 1 else "s")]
 
 
-## Step 38b: the weapons of a human volley in the table's order (`_run_human_shooting`: the attack groups, each profile
-## that fires), as `_present_human` shows them: {member, profile}.
-static func _human_shots(main, unit: GameUnit, target: GameUnit) -> Array:
-	var sc: SoloController = main.solo_controller
-	var dist: float = sc.nearest_melee_gap_in(unit, target)
-	if dist == INF:
-		dist = MoveIntent.distance_inches(sc.unit_centre(unit), sc.unit_centre(target))
+## Step 38b / volley_shots DOOR: the weapons of a human volley as `_present_human` shows them, {member, profile}, in the
+## core's roll order: what the volley's own selection seam keeps (`NmlCore.volley_shots`) on a throw-away replay of the
+## session's transcript `t` (with its shoot intent) on handle `h`, each weapon that rolls dice.
+static func _human_shots(main, unit: GameUnit, target: GameUnit, h: int, t: Array) -> Array:
 	var out: Array = []
-	for g in main._solo_attack_groups(unit, dist, false, target):
-		for p in (g as Dictionary).get("profiles", []):
-			if int((p as Dictionary).get("attacks", 0)) > 0:
-				out.append({"member": g["member"], "profile": main._solo_bridge_granted_flags(g["member"], p, target)})
+	for shot in volley_record(main, unit, target, h, t):
+		if int(shot["attacks"]) > 0:
+			out.append({"member": shot["member"], "profile": main._solo_bridge_granted_flags(shot["member"], shot["profile"], target)})
+	return out
+
+
+## volley_shots DOOR: every weapon the core's volley keeps against `target` (in range; attacks 0 = it fires nothing, `why`
+## says why), {member, profile, attacks, why}. `h`/`t` default to the unit's open session plus a shoot intent at the
+## declared mode. No session or a refused replay = []. An inexact record (a roll before the volley starved) is shown as
+## the core recorded it and said once on the console. The profile is the member's own weapon profile by name, with the
+## core's attack count.
+static func volley_record(main, unit: GameUnit, target: GameUnit, h := 0, t: Array = []) -> Array:
+	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
+	if core == null or unit == null or target == null:
+		return []
+	if h == 0:
+		var s: Dictionary = _sessions.get(unit.unit_id, {})
+		if s.is_empty():
+			return []
+		h = int(s["handle"])
+		t = (s["transcript"] as Array).duplicate()
+		t.append({"t": "intent", "kind": declared_mode(main), "shoot": target.unit_id, "no_step": true})
+	var r: Dictionary = core.volley_shots(h, unit.unit_id, t, main.object_manager._strict_movement_enforced())
+	if not bool(r.get("exact", false)):
+		push_warning("volley_shots: %s at %s answered %s (exact: false) - the shown weapons may differ from the dice" % [
+			unit.get_name(), target.get_name(), str(r.get("step", "?"))])
+	var members := {}
+	for m in [unit] + unit.get_attached_heroes():
+		members[(m as GameUnit).unit_id] = m
+	var out: Array = []
+	for shot in r.get("shots", []):
+		var member := members.get(str(shot["member"])) as GameUnit
+		if member == null:
+			continue
+		var weapons: Array = (member.source_data as OPRApiClient.OPRUnit).weapons if member.source_data is OPRApiClient.OPRUnit else []
+		var profile := {"name": str(shot["weapon"])}
+		for p in AiShooting.profiles_in_range(weapons, 0.0):
+			if str((p as Dictionary).get("name", "")) == str(shot["weapon"]):
+				profile = (p as Dictionary).duplicate()
+				break
+		profile["attacks"] = int(shot["attacks"])
+		out.append({"member": member, "profile": profile, "attacks": int(shot["attacks"]), "why": str(shot["why"])})
 	return out
 
 
@@ -3591,7 +3626,7 @@ static func human_shoot(main, attacker: GameUnit, target: GameUnit, on_throw: Ca
 			t.insert(1, {"t": "paid", "start": false, "dangerous": true, "beats": false})
 	t.append({"t": "intent", "kind": mode, "shoot": target.unit_id, "no_step": true})   # step 21: the player drags a Hit & Run step
 	# Step 38b: the table's presentation of a human volley (_present_human); its stage opens before the core's first line.
-	var shots := _human_shots(main, attacker, target)
+	var shots := _human_shots(main, attacker, target, int(s["handle"]), t)
 	var st := {"n": 0, "open": false, "result": false}
 	var beat := func(ev: String, a: Dictionary, faces: Array) -> void:
 		await _present_human(main, attacker, target, shots, st, ev, a, faces)
@@ -3634,9 +3669,9 @@ static func human_shoot_split(main, attacker: GameUnit, target_a: GameUnit, targ
 		push_error("human_shoot_split: %s has no session after the door let it through" % attacker.get_name())
 		return true
 	var parts: Array = [
-		{"target": target_a, "shots": _human_shots(main, attacker, target_a).filter(
+		{"target": target_a, "shots": _human_shots(main, attacker, target_a, 0, []).filter(
 			func(sh: Dictionary) -> bool: return not b_names.has(str((sh["profile"] as Dictionary).get("name", ""))))},
-		{"target": target_b, "shots": _human_shots(main, attacker, target_b).filter(
+		{"target": target_b, "shots": _human_shots(main, attacker, target_b, 0, []).filter(
 			func(sh: Dictionary) -> bool: return b_names.has(str((sh["profile"] as Dictionary).get("name", ""))))}]
 	if (parts[0]["shots"] as Array).is_empty() and (parts[1]["shots"] as Array).is_empty():
 		return false   # both groups have nothing to fire: the table's own "no volley" line

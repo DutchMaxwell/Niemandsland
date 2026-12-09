@@ -1191,6 +1191,10 @@ pub struct ShootProfile {
     /// can keep every pre-port corpus byte-exact. `profile_ev` reads neither
     /// leg — ai_ev.gd:429's EV imagination sees the weapon flag only.
     pub shred_alias: bool,
+    /// EPOCH_124_SHRED_STACKS (R-1): the weapon's own Shred AND a differently named unit Shred-family rule (`shred_name`,
+    /// e.g. Warbound) both pay on each unmodified 1 - two rules, so they stack. False below the epoch, for a weapon
+    /// without its own Shred, and for the unit rule "Shred" itself (the same rule).
+    pub shred_stacks: bool,
     /// The Shred Boost's widened save-fail window top face (unit.rs::stamp's
     /// arm 6b: `save_fail_max` / `extra_wound_save_low` off the carried Boost
     /// entry, stamped only when the model also carries its `upgrades` base
@@ -4642,6 +4646,8 @@ fn stamp(
                 .or_else(|| shred_hits.iter().find(|h| facet_applies(h.melee_only, h.shooting_only, sp.range)).map(|h| h.name.clone()))
                 .unwrap_or_default();
             sp.shred_announce = shred_announce.clone();
+            sp.shred_stacks = rule_on(rules_epoch, crate::acts::EPOCH_124_SHRED_STACKS) && sp.shred
+                && !sp.shred_name.is_empty() && !sp.shred_name.contains("Shred");
             trace_stamp(trace73, "shred", "Shred",
                 &format!("{}: Shred stamped +1 wound per unmodified 1", p.name));
         }
