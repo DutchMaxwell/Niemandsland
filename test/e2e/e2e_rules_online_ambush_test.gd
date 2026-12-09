@@ -136,3 +136,59 @@ func test_a_done_message_marks_the_side_answered() -> void:
 		.override_failure_message("3.4b — ambush_turn_done from the owner must clear the host's wait") \
 		.is_true()
 	_end_session()
+
+
+# === D7 fix-3: online Ambush units are set aside, and Rapid Ambush is asked for in round 1 ======
+# Maintainer ruling 12.10. (plan 3.4b option a): Ambush online in turn order via the host-driven handshake. GF v3.6
+# p.13: an Ambush unit "may be set aside before deployment" and arrives "at the start of any round after the first";
+# army books 3.6, Rapid Ambush: "may be deployed at the start of any round, including the first".
+
+func _off_table(u: GameUnit) -> void:
+	for m in u.models:
+		if (m as ModelInstance).node != null:
+			(m as ModelInstance).node.global_position = Vector3(50.0, 0.0, 50.0)
+
+
+func _visibility_frames_for(u: GameUnit) -> Array:
+	return _net.sent.filter(func(e: Dictionary) -> bool:
+		return str(e.get("m", "")) == "sync_unit_visible" and str((e["a"] as Array)[0]) == u.unit_id)
+
+
+func test_the_host_sets_an_off_table_ambush_unit_aside_and_the_guest_learns_the_flag() -> void:
+	_fake_session()
+	_agreed_automatic_room()
+	_main.opr_army_manager.current_round = 1
+	var guest_unit := _unit(2, "Raiders")
+	guest_unit.unit_properties["special_rules"] = ["Ambush"]
+	_off_table(guest_unit)
+	var host_unit := _unit(1, "Stalkers")
+	host_unit.unit_properties["special_rules"] = ["Ambush"]
+	_off_table(host_unit)
+	_main._set_aside_offtable_ambush()
+	for u in [guest_unit, host_unit]:
+		assert_bool(SoloController.unit_in_reserve(u)) \
+			.override_failure_message("online: the host sets %s aside (ruling 12.10.)" % u.get_name()).is_true()
+		var frames := _visibility_frames_for(u)
+		assert_int(frames.size()).override_failure_message("one visibility frame carries the flag").is_equal(1)
+		assert_bool(not frames.is_empty() and bool((frames[0]["a"] as Array)[2])) \
+			.override_failure_message("the frame says: in reserve").is_true()
+	_end_session()
+
+
+func test_rapid_ambush_is_asked_for_in_round_one_and_plain_ambush_waits() -> void:
+	_fake_session()
+	_agreed_automatic_room()
+	_main.set("_ambush_turn_timeout_s", 0.2)
+	_main.opr_army_manager.current_round = 1
+	var plain := _unit(1, "Stalkers")
+	plain.unit_properties["special_rules"] = ["Ambush"]
+	plain.unit_properties["ambush_reserve"] = true
+	var rapid := _unit(2, "Raiders")
+	rapid.unit_properties["special_rules"] = ["Rapid Ambush"]
+	rapid.unit_properties["ambush_reserve"] = true
+	await _main._online_ambush_arrivals(1, 1)
+	assert_int(_ambush_requests_for(2)) \
+		.override_failure_message("Rapid Ambush: the host asks for it in round 1, 'including the first'").is_equal(1)
+	assert_int(_ambush_requests_for(1)) \
+		.override_failure_message("plain Ambush waits for round 2 ('any round after the first')").is_equal(0)
+	_end_session()
