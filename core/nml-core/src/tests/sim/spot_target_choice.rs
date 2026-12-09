@@ -71,3 +71,17 @@ fn the_spot_targets_query_lists_the_options_until_the_spot_rolled() {
     st.spot_round[0] = st.round;
     assert_eq!(crate::sim::spot_targets(&statics, &st, 0, seams, None), vec![], "spotted this round");
 }
+
+/// The shoot-target door's replay (`volley_shots`) of a Spotter that has not spotted yet: under 3.6 its 4+ comes before the volley
+/// and has no faces there, yet it cannot change which weapon fires, so the record stays exact. RED before: every shot was inexact
+/// and the door refused a picked (or never spotting) human Spotter's shot ("the rules core could not check this target").
+#[test]
+fn the_spotters_unrolled_dice_keep_the_shoot_check_exact() {
+    let (st, statics) = spot_line();
+    let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, ..Seams::default() };
+    let board = crate::terrain::Terrain::default();
+    let t = [Input::Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: true, no_defender_step: false, teleport: None }];
+    let (step, shots) = crate::activation::volley_shots(&statics, &st, "a", &board, seams, &t, false);
+    assert!(matches!(step, ActStep::NeedRoll { .. }), "the spot asks its faces first: {step:?}");
+    assert!(!shots.is_empty() && shots.iter().all(|s| s.exact && s.attacks > 0), "{shots:?}");
+}
