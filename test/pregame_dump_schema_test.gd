@@ -7,7 +7,7 @@ extends GdUnitTestSuite
 
 const REQUIRED_TOP := ["schema", "tool", "seed", "dice_seed", "layout_seed", "git_head",
 	"armies", "symmetric", "roll_off_attempts", "opener", "deploy_order", "sides"]
-const REQUIRED_SIDE := ["seed_value", "probe_hits", "fills", "reserved", "placement_order",
+const REQUIRED_SIDE := ["seed_value", "fills", "reserved", "placement_order",
 	"tray_models", "units"]
 const REQUIRED_UNIT := ["key", "name", "section", "scout", "ambush", "base_r_m", "footprint",
 	"base_is_oval", "base_width_mm", "base_depth_mm", "base_size_round",
@@ -29,7 +29,7 @@ func _write_sample(path: String, drop_key := "", legacy := false) -> void:
 		"git_head": "deadbeef", "armies": {"p1": "a.json", "p2": "b.json"}, "symmetric": true,
 		"roll_off_attempts": [{"p1": 4, "p2": 4}, {"p1": 6, "p2": 2}], "opener": 1,
 		"deploy_order": [1, 2],
-		"sides": {"1": {"seed_value": 8, "probe_hits": 0, "fills": [], "reserved": [],
+		"sides": {"1": {"seed_value": 8, "fills": [], "reserved": [],
 			"placement_order": ["0"],
 			"tray_models": [{"key": "0", "name": "Rangers", "models": [[0.0, 0.0, 0.016]]}],
 			"units": [{"key": "0", "name": "Rangers", "section": 2, "scout": false, "ambush": false,
@@ -37,7 +37,7 @@ func _write_sample(path: String, drop_key := "", legacy := false) -> void:
 				"base_width_mm": 32, "base_depth_mm": 32, "base_size_round": 32,
 				"spot": [0.31, -0.52],
 				"vanguard_pushed": false, "facing_rad": 0.0, "models": [[0.31, -0.52]]}]},
-			"2": {"seed_value": 9, "probe_hits": 0, "fills": [], "reserved": ["X"],
+			"2": {"seed_value": 9, "fills": [], "reserved": ["X"],
 				"placement_order": [], "tray_models": [], "units": []}}}
 	if legacy:
 		for side in (dump["sides"] as Dictionary).values():

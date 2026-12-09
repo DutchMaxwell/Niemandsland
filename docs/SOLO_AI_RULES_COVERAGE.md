@@ -377,7 +377,7 @@ pinned with a gdUnit test.
    failed for wide/multi-model units the player had in contact. (b) **Charge snap**: on declaring a Fight
    within `MELEE_ENGAGE_IN` (1"), the whole charging unit rigidly translates so its nearest model lands in
    clean base contact — a rigid translation preserves every relative spacing, so the rest of the unit rides
-   forward in coherency (`SoloController.snap_charge`; both the human's Fight and the AI's charge). (c) The
+   forward in coherency (today the core move door's charge snap, `NmlCore.unit_move` `snap_in`; both seats). (c) The
    **bring-in** is cited exactly: the CHARGER's models "move … to get into base contact … maintaining unit
    coherency" (p.8) — handled by the snap; the DEFENDER's separate pull-in ("all models from the target unit
    that are not in base contact … must move by up to 3” to get into base contact … maintaining unit

@@ -30,7 +30,7 @@ const RESULT_SCHEMA := 1   # shared with arena_match.gd's result schema constant
 
 static func write(out_dir: String, army1: String, army2: String, seed_v: int, dice_seed: int,
 		layout_seed: int, symmetric: bool, opener: int, deploy_order: Array,
-		knob_records: Array, records: Array, probe_hits: Dictionary, tray: Dictionary,
+		knob_records: Array, records: Array, tray: Dictionary,
 		army_manager: Node, solo: Node) -> void:
 	var attempts: Array = []
 	for r in knob_records:
@@ -87,7 +87,7 @@ static func write(out_dir: String, army1: String, army2: String, seed_v: int, di
 				pos.append([snappedf(node.global_position.x, 0.0001), snappedf(node.global_position.z, 0.0001)])
 			var pd: Dictionary = place.get("%d|%s" % [slot, uid], {})
 			units.append({"key": uid, "name": gu.get_name(), "section": int(pd.get("section", -1)),
-				"scout": SoloController.unit_has_scout(gu), "ambush": SoloController.unit_has_ambush(gu),
+				"scout": SoloController.unit_has_scout(gu), "ambush": bool(SoloController.reserve_claim_of(gu)["reserve"]),
 				"base_r_m": snappedf(solo._deploy_base_radius(solo._deploy_models(gu)), 0.0001),
 				# NML-1152 step 6c — the TRUE per-unit base shape, the gate ORACLE
 				# (equipment_distributor.gd:360-365 writes these; shape_for_model
@@ -102,7 +102,6 @@ static func write(out_dir: String, army1: String, army2: String, seed_v: int, di
 				"vanguard_pushed": pushed.has("%d|%s" % [slot, uid]),
 				"facing_rad": facing, "models": pos})
 		sides[str(slot)] = {"seed_value": seed_v + int(slot),
-			"probe_hits": int(probe_hits.get(slot, 0)),
 			"fills": fills.get(slot, []), "reserved": reserved,
 			"placement_order": order.get(slot, []),
 			# NML-1152 step 6e — the PRE-GAME tray layout, INPUT (not an answer)

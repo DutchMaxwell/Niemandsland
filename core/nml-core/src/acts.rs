@@ -1024,6 +1024,16 @@ pub const EPOCH_126_DEPLOY_CARGO_ABOARD: u32 = 126;
 ///   model was not "in the wood" and could neither see out of it nor be seen into it. From 127 the base centre is turned
 ///   into the grid's frame first and the base's square is searched around it. Unrotated grids answer the same on both legs.
 pub const EPOCH_127_ROTATED_GRID_CELLS: u32 = 127;
+/// EPOCH 128 (the deployment coherency gate stands models at their height): `CURRENT_RULES_EPOCH` is bumped to 128 and
+/// the recorder mirror (`act_recorder.gd`) stamps 128 in the same change. Records stamped 127 or below replay byte-exact.
+/// - GF v3.6.0 Advanced Rulebook p.12, CLIMBABLE TERRAIN: "If not all models in a unit can fit at the top, then a
+///   coherency of 3" is allowed to models at different elevations." The deployment finish (`settle_verdicts`,
+///   `repair_deploy_coherency(_fixed)`, `repair_once_toward_forward`) linked every pair at 1" on the flat plane, so a
+///   model on a ruin floor and one on the ground 2" away read as out of coherency and the repair pulled them together.
+///   Each model now stands at `sight::surface_y_m`; a pair whose heights differ by more than 1" (short terrain up to 1"
+///   is ignored, same page) links at 3" edge to edge. The "cannot fit at the top" condition is not modelled: any pair at
+///   a different elevation links at 3", as the table's `CoherencyChecker` reads it.
+pub const EPOCH_128_DEPLOY_COHERENCY_HEIGHT: u32 = 128;
 /// EPOCH 129 (No Retreat rolls for the whole unit in an activation; 128 is taken by another change): `CURRENT_RULES_EPOCH`
 /// is bumped to 129 and the recorder mirror (`act_recorder.gd`) stamps 129 in the same change. Records stamped 128 or below
 /// replay byte-exact.
