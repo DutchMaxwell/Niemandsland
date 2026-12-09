@@ -2846,7 +2846,7 @@ func _act_regroup(unit: GameUnit, report: Dictionary) -> Dictionary:
 	# G4R3 F-T-REGROUP-LOG (EPOCH_73_V36): the Regroup rule names itself — it used to act silently.
 	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
 		_rule_note(report, "Regroup: %s starts its activation out of coherency — it gathers back first" % unit.get_name(), false)
-	var chain_in: float = CoherencyChecker.book_chain_in(unit)
+	var chain_in: float = RulesRegistry.book_chain_in(unit)
 	record_decision({"kind": "action", "unit": unit.get_name(),
 		"rule": "%s: a unit out of coherency at activation start MUST act to regroup — gather the stragglers before anything else" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
 		"candidates": [], "chosen": "regroup", "why": "torn at activation start (casualties)",
@@ -6242,7 +6242,7 @@ func _finalize_placement(unit: GameUnit, models: Array, start_world: Array, plan
 			# coherency" — live-test audit act37/42): a charge is NOT exempt from the chain. The
 			# straggler pull walks non-contact models back into link range; contact models are the
 			# largest component and stay put, so the reached contact is never undone.
-			var charge_chain: float = CoherencyChecker.book_chain_in(unit)
+			var charge_chain: float = RulesRegistry.book_chain_in(unit)
 			if not _config_coherent_world(models, cfg, charge_chain):
 				_pull_stragglers_coherent_world(models, cfg, obstacles, charge_chain, [], [], gate_walls)
 		return _clamp_gate_walls(planned_world, cfg, models, gate_flying, gate_traversal, obstacles)   # charge: contact reached; single model: done
@@ -6251,7 +6251,7 @@ func _finalize_placement(unit: GameUnit, models: Array, start_world: Array, plan
 	# legal, so a legal factor always exists (t = 0), and the search takes the largest one (GF/AoF v3.5.1 p.7:
 	# "or as close as possible"). Making the shorten OVERLAP-AWARE stops the coherency pull-back from dragging a
 	# model back INTO a friendly unit near its start (self-play: the residual inter/intra overlap after v1).
-	var max_chain: float = CoherencyChecker.book_chain_in(unit)
+	var max_chain: float = RulesRegistry.book_chain_in(unit)
 	if _config_coherent_world(models, cfg, max_chain) and _config_overlap_free(models, cfg, obstacles) \
 			and _config_terrain_clear(models, cfg, gate_walls):
 		return _clamp_gate_walls_keep_coherent(planned_world, cfg, models, gate_flying, gate_traversal, obstacles, start_world, max_chain)
@@ -8211,7 +8211,7 @@ static func chain_casualty_order(unit: GameUnit, max_picks: int = -1) -> Array:
 	var table := CoherencyChecker.LinkTable.new(group, CoherencyChecker.MEASURING_SLACK_INCHES)
 	if not table.valid:
 		return order   # a node is gone (headless / mid-teardown) — nothing to measure
-	var max_chain: float = CoherencyChecker.book_chain_in(host)
+	var max_chain: float = RulesRegistry.book_chain_in(host)
 	var picks: int = order.size() if max_picks < 0 else mini(max_picks, order.size())
 	var gone := {}
 	var out: Array = []
@@ -8644,7 +8644,7 @@ func unit_coherent_now(unit: GameUnit) -> bool:
 	var ms := _moving_models(unit)
 	if ms.size() <= 1:
 		return true
-	var max_chain: float = CoherencyChecker.book_chain_in(unit)
+	var max_chain: float = RulesRegistry.book_chain_in(unit)
 	return _config_coherent_world(ms, _positions_of(ms), max_chain)
 
 
@@ -8883,7 +8883,7 @@ func pile_in(defender: GameUnit, charger: GameUnit) -> Array:
 	var c_models := _moving_models(charger)
 	if d_models.size() == 0 or c_models.is_empty() or _is_regiment(defender):
 		return []
-	var chain_in: float = CoherencyChecker.book_chain_in(defender)
+	var chain_in: float = RulesRegistry.book_chain_in(defender)
 	var flying := defender.has_special_rule("Flying")
 	var walls := [] if flying else _rest_walls()
 	var eps_m: float = SeparationChecker.BASE_CONTACT_EPSILON_INCHES * INCHES_TO_METERS
@@ -9515,7 +9515,7 @@ func deploy_spot(unit: GameUnit, section: int, is_scout: bool) -> Dictionary:
 			"ignores_terrain": unit.has_special_rule("Strider") or unit.has_special_rule("Flying"),
 			"vanguard": RulesRegistry.unit_rule_active(unit, "Vanguard") or not RulesRegistry.unit_rules_of_primitive(unit, "Vanguard").is_empty(),
 			"place_in_in": float(RulesRegistry.unit_param(unit, "Vanguard", "place_in", 9.0)),
-			"regiment": _is_regiment(unit), "skirmish": CoherencyChecker.book_chain_in(unit) <= 6.0,
+			"regiment": _is_regiment(unit), "skirmish": RulesRegistry.book_chain_in(unit) <= 6.0,
 			"facing_rad": first.rotation.y if first != null and is_instance_valid(first) else 0.0},
 		"section": section, "zone": [zone.position.x, zone.position.y, zone.size.x, zone.size.y],
 		"zones": _deploy_zone_shapes, "gates": _deploy_gates,
@@ -9587,7 +9587,7 @@ func deploy_finish() -> void:
 		rows.append({"models": _deploy_base_rows(ms), "pos": pos, "zone": [zone.position.x, zone.position.y,
 			zone.size.x, zone.size.y], "side": pid, "fixed": not ai_slots.has(pid), "regiment": _is_regiment(unit),
 			"flying": unit.has_special_rule("Strider") or unit.has_special_rule("Flying"),
-			"skirmish": CoherencyChecker.book_chain_in(unit) <= 6.0, "facing_rad": (ms[0] as ModelInstance).node.rotation.y,
+			"skirmish": RulesRegistry.book_chain_in(unit) <= 6.0, "facing_rad": (ms[0] as ModelInstance).node.rotation.y,
 			"zones": _deploy_zone_shapes_of.get(unit, []) if _deploy_zone_of.has(unit) else []})
 		units.append(unit)
 	var core: Object = ClassDB.instantiate("NmlCore")
@@ -9785,7 +9785,7 @@ func redeployment_pass(first_side: int = 1) -> Array:
 		rows.append({"key": unit.get_name(), "models": base_rows, "side": pid, "pos": [c.x, c.z],
 			"scout": RulesRegistry.unit_rule_active(unit, "Scout"),
 			"ignores_terrain": unit.has_special_rule("Strider") or unit.has_special_rule("Flying"),
-			"regiment": _is_regiment(unit), "skirmish": CoherencyChecker.book_chain_in(unit) <= 6.0,
+			"regiment": _is_regiment(unit), "skirmish": RulesRegistry.book_chain_in(unit) <= 6.0,
 			"facing_rad": (ms[0] as ModelInstance).node.rotation.y, "re_deploy": carrier != null and ai_slots.has(pid),
 			"max_units": int(RulesRegistry.unit_param(carrier, "Re-Deployment", "max_units", 2)) if carrier != null else 2})
 		by_key[unit.get_name()] = unit
@@ -10761,7 +10761,7 @@ func _deploy_footprint_offsets(unit: GameUnit) -> Array:
 	var spacing: float = maxf(DEPLOY_SPACING_M, 2.0 * base_r + 0.006)
 	var cols: int = mini(n, DEPLOY_COLS) if n <= 2 * DEPLOY_COLS else int(ceil(sqrt(float(n))))
 	var rows: int = int(ceil(float(n) / float(cols)))
-	var chain_cap_in: float = CoherencyChecker.book_chain_in(unit)
+	var chain_cap_in: float = RulesRegistry.book_chain_in(unit)
 	var span_cap: float = (chain_cap_in - 0.5) * INCHES_TO_METERS
 	var grid_diag: float = sqrt(pow(float(cols - 1), 2.0) + pow(float(rows - 1), 2.0))
 	if grid_diag > 0.001 and grid_diag * spacing + 2.0 * base_r > span_cap:

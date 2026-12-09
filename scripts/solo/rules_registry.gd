@@ -177,6 +177,25 @@ static func system_of_unit(unit: GameUnit) -> String:
 	return normalize_system(str(unit.unit_properties.get("game_system", "")))
 
 
+## Whether a unit was imported for a skirmish system (Grimdark Future: Firefight or Age of Fantasy: Skirmish), read
+## from the raw `game_system` stamp: skirmish units keep their book's coherency chain and pick their own blast splits.
+static func is_skirmish(unit: GameUnit) -> bool:
+	return unit.unit_properties.get("game_system", "") in ["gff", "aofs"]
+
+
+## The coherency chain (inches) of the unit's rules book at the live rules epoch (NmlCore.book_chain_in), never a
+## twin here. A build without the core keeps the standard 9" chain.
+static var _chain_core: Object = null
+
+
+static func book_chain_in(unit: GameUnit) -> float:
+	if _chain_core == null and ClassDB.class_exists("NmlCore"):
+		_chain_core = ClassDB.instantiate("NmlCore")
+	if _chain_core == null:
+		return 9.0
+	return float(_chain_core.call("book_chain_in", str(unit.unit_properties.get("game_system", "")), AiActRecorder.rules_epoch))
+
+
 ## The unit's faction slug (unit_properties["faction_folder"], the normalised army-book name — the
 ## same slugs the mechanics maps key their faction sections by). "" when unknown -> common-only lookup.
 static func faction_of_unit(unit: GameUnit) -> String:
