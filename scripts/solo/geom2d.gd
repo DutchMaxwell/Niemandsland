@@ -84,21 +84,6 @@ static func seg_seg_distance(p1: Vector2, p2: Vector2, q1: Vector2, q2: Vector2)
 	)
 
 
-## Base-aware wall check for one step p->c: crossing always blocks; with clearance > 0 the step
-## may not dip within clearance unless starting inside and escaping outward.
-static func wall_blocks(p: Vector2, c: Vector2, wa: Vector2, wb: Vector2, clearance: float) -> bool:
-	if segments_cross(p, c, wa, wb):
-		return true
-	if clearance <= 0.0:
-		return false
-	if seg_seg_distance(p, c, wa, wb) >= clearance:
-		return false
-	var d_p := point_seg_distance(p, wa, wb)
-	if d_p >= clearance - EPS:
-		return true
-	return point_seg_distance(c, wa, wb) <= d_p + EPS
-
-
 ## Distance between two consecutive polyline points (Vector2 or Vector3).
 static func _point_dist(a: Variant, b: Variant) -> float:
 	if a is Vector3:
