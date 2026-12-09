@@ -42,16 +42,6 @@ func _banner_unit(models: int) -> GameUnit:
 	return u
 
 
-## The AI Mind Control bearer next to the target (the registry's own gf entry).
-func _mind_control_bearer() -> GameUnit:
-	var bearer := Boot.make_unit(_main, 2, "Controller", [Vector3.ZERO])
-	bearer.unit_properties["game_system"] = "gf"
-	bearer.unit_properties["faction_folder"] = "jackals"
-	bearer.unit_properties["special_rules"] = ["Mind Control"]
-	_main.opr_army_manager.game_units[bearer.unit_id] = bearer
-	return bearer
-
-
 ## Seeds the tray so its first die is a 3: a pass on 3+ (with the Banner), a fail on 4+ (without).
 func _seed_first_die_three() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -68,18 +58,6 @@ func _log_text() -> String:
 	for entry in _main.battle_log.entries():
 		out += str(entry["text"]) + "\n"
 	return out
-
-
-func test_a_shooting_morale_test_keeps_the_banner_at_epoch_73() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	var target := _banner_unit(2)
-	var wounds_before: int = _main._solo_unit_wounds_now(target)
-	(target.models[1] as ModelInstance).is_alive = false
-	_seed_first_die_three()
-	await _main._solo_shooting_morale(target, 2, "Victim", wounds_before)
-	assert_bool(target.is_shaken).is_false()
-	assert_str(_log_text()).contains("Banner: Victim gets +1 to morale test rolls (passes on 3+)")
-	assert_str(_log_text()).not_contains("gets no +1")
 
 
 func test_a_melee_morale_test_keeps_the_banner_at_epoch_73() -> void:

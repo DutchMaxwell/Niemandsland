@@ -7,7 +7,7 @@
 //! the attempt count is data-dependent (the gate compares the FULL attempt list).
 
 use crate::acts::{
-    rule_on, EPOCH_16_FREE_PLACEMENT, EPOCH_33_REDEPLOYMENT, EPOCH_122_REDEPLOY_BOOK, EPOCH_64_DEPLOY_LARGE_RESPOT, EPOCH_72_PLAYTEST_RULES,
+    rule_on, EPOCH_16_FREE_PLACEMENT, EPOCH_33_REDEPLOYMENT, EPOCH_122_REDEPLOY_BOOK, EPOCH_123_PLACE_NO_STACK, EPOCH_64_DEPLOY_LARGE_RESPOT, EPOCH_72_PLAYTEST_RULES,
     EPOCH_73_V36, EPOCH_105_ZONE_BASE_EDGE, EPOCH_113_ZONE_LAYOUT, EPOCH_114_ARRIVAL_LAYOUT,
 };
 use crate::objectives::Zone;
@@ -69,6 +69,10 @@ pub struct UnitSpec {
     /// `RulesRegistry.unit_rule_active(gu, "Re-Deployment")` (solo_controller.gd:9774)
     /// derived py-side like `vanguard`; serde-default so every pre-port spec dict
     /// (the gate's fixtures) replays unchanged.
+    /// The unit follows a 6 in coherency chain (AoF: Skirmish): the shaped deploy layout keeps under it
+    /// (`EPOCH_123_PLACE_NO_STACK`). serde-default false, so every recorded spec replays unchanged.
+    #[serde(default)]
+    pub skirmish: bool,
     #[serde(default)]
     pub re_deploy: bool,
     /// The registry entry's own `max_units` — `RulesRegistry.unit_param(gu,
@@ -581,6 +585,53 @@ pub fn deploy_footprint_offsets(model_count: usize, base_r: f64, skirmish: bool)
                 (col - (cols - 1) as f64 * 0.5) * spacing,
                 (row - (rows - 1) as f64 * 0.5) * spacing,
             )
+        })
+        .collect()
+}
+
+/// `EPOCH_123_PLACE_NO_STACK`: the half extents (x, z) of the unit's widest base, world metres, at its deploy facing -
+/// an oval base's ellipse bounds, a round base its radius; floored like `deploy_base_radius_of`.
+pub fn deploy_base_extents_of(spec: &UnitSpec) -> (f64, f64) {
+    let (mut ex, mut ez) = (0.016f64, 0.016f64);
+    for g in &spec.model_shapes {
+        let geo = SettleShapeGeom::build(g.is_oval, g.w_mm, g.d_mm, g.tough, spec.facing_rad);
+        let (x, z) = if geo.oval {
+            let (c, s) = ((geo.yaw as f64).cos(), (geo.yaw as f64).sin());
+            ((geo.semi_x * c).hypot(geo.semi_z * s), (geo.semi_x * s).hypot(geo.semi_z * c))
+        } else {
+            (geo.radius, geo.radius)
+        };
+        ex = ex.max(x);
+        ez = ez.max(z);
+    }
+    (ex, ez)
+}
+
+/// `EPOCH_123_PLACE_NO_STACK`: `deploy_footprint_offsets` with the spacing taken per axis from the base extents
+/// (`ext`, half widths): neighbours in a row stand 6 mm apart edge to edge, so a placed unit is coherent ("within 1 in
+/// of at least one other member", GF/AoF 3.6.0 core rules p.1) whatever its base shape; below, the spacing was twice the
+/// bounding radius in both axes, which left a 35x60 mm oval cavalry row 1.44 in apart. Same column law and the same
+/// shrink under the chain cap (9 in, 6 in for skirmish).
+pub fn deploy_footprint_offsets_shaped(model_count: usize, ext: (f64, f64), skirmish: bool) -> Vec<(f64, f64)> {
+    let n = model_count;
+    if n == 0 {
+        return Vec::new();
+    }
+    let (mut sx, mut sz) = (DEPLOY_SPACING_M.max(2.0 * ext.0 + 0.006), DEPLOY_SPACING_M.max(2.0 * ext.1 + 0.006));
+    let cols = if n <= 2 * DEPLOY_COLS { n.min(DEPLOY_COLS) } else { ((n as f64).sqrt().ceil()) as usize };
+    let rows = n.div_ceil(cols);
+    let span_cap = ((if skirmish { 6.0 } else { 9.0 }) - 0.5) * 0.0254;
+    let reach = ext.0.max(ext.1);
+    let span = ((cols - 1) as f64 * sx).hypot((rows - 1) as f64 * sz);
+    if span > 0.001 && span + 2.0 * reach > span_cap {
+        let f = (span_cap - 2.0 * reach) / span;
+        sx = (2.0 * ext.0 + 0.002).max(sx * f);
+        sz = (2.0 * ext.1 + 0.002).max(sz * f);
+    }
+    (0..n)
+        .map(|i| {
+            let (col, row) = ((i % cols) as f64, (i / cols) as f64);
+            ((col - (cols - 1) as f64 * 0.5) * sx, (row - (rows - 1) as f64 * 0.5) * sz)
         })
         .collect()
 }
@@ -1326,6 +1377,38 @@ pub fn deploy_place_id_reach(
     enemy: &[Occupied],
     friend_bases: &[Occupied],
 ) -> PlaceOutcome {
+    deploy_place_id_placed(zone, sec, forward_y, objectives, occupied, board, walls, radius, footprint, base_r, flying,
+        vanguard, push_m, rules_epoch, zones, gates, enemy, friend_bases, &[])
+}
+
+/// `deploy_place_id_reach` that knows the side's PLACED model bases (`placed`, `[x, z, base radius]`). From
+/// `EPOCH_123_PLACE_NO_STACK`, when neither the section nor the whole zone has a spot clear of the placed units'
+/// footprint discs, the search goes on against the real bases instead of dropping every placed unit (the old rung 2,
+/// which put every such unit on the same objective-near spot, stacked); with no spot clear of every base either, the
+/// unit takes the zone spot whose bases overlap the fewest placed bases (rung 3, logged by the caller). Below the
+/// epoch, and with `placed` empty, byte-identical to `deploy_place_id_reach`.
+#[allow(clippy::too_many_arguments)]
+pub fn deploy_place_id_placed(
+    zone: &Rect,
+    sec: &Rect,
+    forward_y: f64,
+    objectives: &[(f64, f64)],
+    occupied: &mut Vec<Occupied>,
+    board: &Terrain,
+    walls: &[WallSeg],
+    radius: f64,
+    footprint: &[(f64, f64)],
+    base_r: f64,
+    flying: bool,
+    vanguard: bool,
+    push_m: f64,
+    rules_epoch: u32,
+    zones: Option<&[Zone]>,
+    gates: Option<&Gates>,
+    enemy: &[Occupied],
+    friend_bases: &[Occupied],
+    placed: &[Occupied],
+) -> PlaceOutcome {
     let terrain_only =
         |p: (f64, f64)| spot_blocked(board, p, flying, radius, footprint, base_r);
     // discs the search may not enter: gate + radius around every enemy base, the marker gate around
@@ -1428,7 +1511,22 @@ pub fn deploy_place_id_reach(
             zone, objectives, &with_gates(occupied), radius, &blocked, DEPLOY_SPOT_STEP_M, footprint, base_r, forward_y,
         );
     }
-    if spot.0.is_infinite() {
+    if spot.0.is_infinite() && rule_on(rules_epoch, EPOCH_123_PLACE_NO_STACK) && !placed.is_empty() {
+        let own: Vec<(f64, f64)> = if footprint.is_empty() { vec![(0.0, 0.0)] } else { footprint.to_vec() };
+        let clashes = |p: (f64, f64)| -> usize {
+            own.iter()
+                .map(|o| placed.iter().filter(|b| v2_dist((p.0 + o.0, p.1 + o.1), b.pos) < base_r + b.radius + BASE_CLEAR_M).count())
+                .sum()
+        };
+        rung = 2;
+        let clear = |p: (f64, f64)| blocked(p) || clashes(p) > 0;
+        spot = best_spot(zone, objectives, &gate_occ, radius, &clear, DEPLOY_SPOT_STEP_M, footprint, base_r, forward_y);
+        if spot.0.is_infinite() {
+            rung = 3;
+            spot = least_overlap_spot(zone, objectives, radius, footprint, base_r, &blocked, &clashes);
+        }
+    }
+    if spot.0.is_infinite() && rung < 2 {
         rung = 2;
         spot = best_spot(
             zone, objectives, &gate_occ, radius, &blocked, DEPLOY_SPOT_STEP_M, footprint, base_r, forward_y,
@@ -1501,6 +1599,48 @@ fn blocked_count(
         }
     }
     n
+}
+
+/// The clearance between two placed bases the no-stack search keeps (1 mm: bases may touch, not overlap).
+pub const BASE_CLEAR_M: f64 = 0.001;
+
+/// The trace line of a unit that found no spot clear of the placed units (`EPOCH_123_PLACE_NO_STACK` rung 3).
+pub const NO_ROOM_RULE_TEXT: &str = "Deployment: units deploy wholly within the deployment zone - no free spot is left, so the unit takes the spot that overlaps the fewest placed models";
+
+/// `EPOCH_123_PLACE_NO_STACK` rung 3: the zone has no spot clear of every placed base. The book has no rule for an
+/// army that does not fit its zone (GF/AoF 3.6.0: units deploy wholly within the deployment zone), so the unit takes
+/// the terrain-legal zone spot whose bases overlap the FEWEST placed bases, tie toward the nearest objective (first
+/// in scan order); with no terrain-legal spot at all, the fewest overlaps anywhere in the zone. Never the old stack on
+/// one spot. `None` objective list = the zone centre wins ties.
+fn least_overlap_spot(
+    zone: &Rect,
+    objectives: &[(f64, f64)],
+    radius: f64,
+    footprint: &[(f64, f64)],
+    base_r: f64,
+    blocked: &dyn Fn((f64, f64)) -> bool,
+    clashes: &dyn Fn((f64, f64)) -> usize,
+) -> (f64, f64) {
+    let (mx, my) = footprint_margins(radius, footprint, base_r);
+    let end = zone.end();
+    let near = |p: (f64, f64)| objectives.iter().map(|o| v2_dist(p, *o)).fold(f64::INFINITY, f64::min);
+    let mut best = zone.centre();
+    let mut best_key = (true, usize::MAX, f64::INFINITY);
+    let mut y = zone.pos.1 + my;
+    while y <= end.1 - my + SCAN_EPS {
+        let mut x = zone.pos.0 + mx;
+        while x <= end.0 - mx + SCAN_EPS {
+            let p = (x, y);
+            let key = (blocked(p), clashes(p), near(p));
+            if key < best_key {
+                best_key = key;
+                best = p;
+            }
+            x += DEPLOY_SPOT_STEP_M;
+        }
+        y += DEPLOY_SPOT_STEP_M;
+    }
+    best
 }
 
 /// `AiDeployment.least_blocked_spot` (ai_deployment.gd:125-144): fewest blocked
@@ -1635,6 +1775,8 @@ pub struct SideQueue {
     forward_y: f64,
     /// The side's placed model bases for the friend reach (`deploy_place_id_reach`); empty = the footprint-disc reach.
     friend_bases: Vec<Occupied>,
+    /// The side's placed model bases for the no-stack search (`EPOCH_123_PLACE_NO_STACK`), grown after each placement.
+    placed_bases: Vec<Occupied>,
 }
 
 /// `deploy_begin` (solo_controller.gd:8950-9047) ALONE: the side's whole draw
@@ -1669,6 +1811,7 @@ fn deploy_begin(specs: &[UnitSpec], zone: &Rect, seed_value: i64) -> SideQueue {
         gates: None,
         forward_y: if zone.pos.1.abs() < end.1.abs() { zone.pos.1 } else { end.1 },
         friend_bases: Vec::new(),
+        placed_bases: Vec::new(),
     };
     if specs.is_empty() {
         return q; // deploy_begin's empty-roster early return (:8984)
@@ -1713,7 +1856,20 @@ fn deploy_place_next(
     // the ladder threads ONE unit-max radius (solo_controller.gd:9106) —
     // the derived deploy radius over host + attached heroes (:10263-10267)
     let base_r = deploy_base_radius_of(s);
-    let radius = deploy_footprint_radius(s.model_count.max(0) as usize, base_r);
+    // EPOCH_123_PLACE_NO_STACK: the unit is laid out by its real base extents (an oval cavalry row stays coherent) and
+    // its occupancy disc is that layout's own circumradius; below the epoch the caller's footprint and the fixed grid.
+    let shaped = rule_on(rules_epoch, EPOCH_123_PLACE_NO_STACK) && !s.footprint.is_empty();
+    let footprint: Vec<(f64, f64)> = if shaped {
+        deploy_footprint_offsets_shaped(s.model_count.max(0) as usize, deploy_base_extents_of(s), s.skirmish)
+    } else {
+        s.footprint.clone()
+    };
+    let radius = if shaped {
+        footprint.iter().map(|o| o.0.hypot(o.1)).fold(0.0, f64::max) + base_r + 0.01
+    } else {
+        deploy_footprint_radius(s.model_count.max(0) as usize, base_r)
+    };
+    let s_footprint = &footprint;
     // B9 Scout (:9098-9102): a scout searches its zone EXTENDED forward by the
     // epoch's band (whole-width, `scout_extended_zone_at`), forward_y recomputed
     // on the band, and its zone-of-record for the settle containment is the band.
@@ -1732,24 +1888,24 @@ fn deploy_place_next(
     let scout_gap_m = if s.scout && rule_on(rules_epoch, EPOCH_73_V36) { SCOUT_GAP_IN * 0.0254 } else { 0.0 };
     let scout_gate = (scout_gap_m > 0.0).then_some(Gates { min_from_enemy_m: scout_gap_m, ..Default::default() });
     let occ_len = q.occupied.len();
-    let mut o = deploy_place_id_reach(
+    let mut o = deploy_place_id_placed(
         &unit_zone, &sec, fwd, objectives, &mut q.occupied, board, walls,
-        radius, &s.footprint, base_r, s.ignores_terrain, s.vanguard, push_m, rules_epoch,
+        radius, s_footprint, base_r, s.ignores_terrain, s.vanguard, push_m, rules_epoch,
         if s.scout { None } else { q.zones.as_deref() },
         if s.scout { scout_gate.as_ref() } else { q.gates.as_ref() },
-        enemy, &q.friend_bases,
+        enemy, &q.friend_bases, &q.placed_bases,
     );
     // No band spot clears the gap: fall back to the non-Scout path in its own zone.
-    if scout_gap_m > 0.0 && scout_enemy_gap_in(o.spot, &s.footprint, base_r, enemy) <= SCOUT_GAP_IN {
+    if scout_gap_m > 0.0 && scout_enemy_gap_in(o.spot, s_footprint, base_r, enemy) <= SCOUT_GAP_IN {
         q.occupied.truncate(occ_len);
         o = deploy_place_id_gated(
             &zone, &section_rect(&zone, section), forward_y, objectives, &mut q.occupied, board, walls,
-            radius, &s.footprint, base_r, s.ignores_terrain, s.vanguard, push_m, rules_epoch,
+            radius, s_footprint, base_r, s.ignores_terrain, s.vanguard, push_m, rules_epoch,
             None, None, enemy,
         );
         q.out.events.push(DeployEvent {
             kind: "deploy".into(), unit: s.key.clone(), rule: SCOUT_GAP_FALLBACK_RULE_TEXT.into(),
-            chosen: format!("{:.1}\" from nearest non-Scout enemy", scout_enemy_gap_in(o.spot, &s.footprint, base_r, enemy)),
+            chosen: format!("{:.1}\" from nearest non-Scout enemy", scout_enemy_gap_in(o.spot, s_footprint, base_r, enemy)),
             why: "scout gap fallback".into(),
             data: DeployEventData { x_m: o.spot.0, z_m: o.spot.1, gain_in: 0.0 },
         });
@@ -1760,8 +1916,21 @@ fn deploy_place_next(
         scout: s.scout,
         spot: o.spot,
         vanguard_pushed: o.pushed,
-        models: place_deployed_models(o.spot, s.model_count.max(0) as usize, &s.footprint, rules_epoch),
+        models: place_deployed_models(o.spot, s.model_count.max(0) as usize, s_footprint, rules_epoch),
     });
+    if rule_on(rules_epoch, EPOCH_123_PLACE_NO_STACK) {
+        if let Some(p) = q.out.placements.last() {
+            q.placed_bases.extend(p.models.iter().map(|&m| Occupied { pos: m, radius: base_r }));
+        }
+        if o.rung == 3 {
+            q.out.events.push(DeployEvent {
+                kind: "deploy".into(), unit: s.key.clone(), rule: NO_ROOM_RULE_TEXT.into(),
+                chosen: "fewest overlapping bases".into(),
+                why: "no spot in the deployment zone is clear of the units already placed".into(),
+                data: DeployEventData { x_m: o.spot.0, z_m: o.spot.1, gain_in: 0.0 },
+            });
+        }
+    }
     // the table's per-move log line (record_decision, :9158-9166): one
     // event per Vanguard push, `chosen` the ACTUAL distance — the table's
     // `spot.distance_to(v_spot) / INCHES_TO_METERS`, the f32 v2_dist law.
@@ -1827,6 +1996,7 @@ pub fn deploy_turn(
         gates: gates.copied(),
         forward_y: if zone.pos.1.abs() < end.1.abs() { zone.pos.1 } else { end.1 },
         friend_bases: friends.to_vec(),
+        placed_bases: friends.to_vec(),
     };
     deploy_place_next(&mut q, std::slice::from_ref(spec), 0, objectives, board, board.walls_world_tiered_m(), rules_epoch, enemy);
     *occupied = q.occupied;

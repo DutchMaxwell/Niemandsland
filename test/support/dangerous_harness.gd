@@ -36,14 +36,7 @@ static func shooting_morale(
 	wounds_before: int,
 	cause := "Dangerous terrain"
 ) -> void:
-	if has_core_method("run_wound_morale"):
-		await CA.call(
-			"run_wound_morale", main, unit, alive_before, wounds_before, {"cause": cause}
-		)
-	else:
-		await main._solo_shooting_morale(
-			unit, alive_before, main._roller_label(unit), wounds_before, cause
-		)
+	await CA.call("run_wound_morale", main, unit, alive_before, wounds_before, {"cause": cause})
 
 
 static func run_dangerous(main: Node, unit: GameUnit, dice: int, opts := {}) -> Dictionary:

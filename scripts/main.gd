@@ -462,7 +462,6 @@ var shot_show: ShotShow = null  # VFX: muzzle / round / impact per weapon family
 var spell_show: SpellShow = null  # VFX: the cast's charge and its release / collapse around the seal (presentation)
 var rule_floats: Node = null  # FloatingRuleText (transparency stage 2: rules announce at the table)
 var result_pips: ResultPips = null  # VFX #1: wound ticks / blood markers over the models (presentation only)
-var _vfx_saves_made := 0   # saves made by the save batches of the current _solo_resolve_saves (VFX #1 strip)
 var _vfx_seq := 0                       # VFX cue ids, per session
 var _vfx_session: int = Time.get_ticks_usec()   # tells this boot's cues from a previous one's (same peer id)
 var _vfx_seen := {}                     # "<peer>:<session>:<id>" of every cue drawn
@@ -6474,23 +6473,6 @@ func _solo_attack_groups(unit: GameUnit, dist_in: float, melee: bool, enemy: Gam
 	return groups
 
 
-## MEL-02b (rules 3.6, EPOCH_73_V36): the strike-back gate's read of the defender's melee weapons.
-## "" = it may strike; "none" = no melee profile at all (B14); "spent" = every profile left is an
-## expended Limited weapon. MEL-02 filters Limited PER PROFILE, so that last case leaves an empty
-## profile list inside a group that is still there. Below epoch 73 the old all-or-nothing read of the
-## group list stays byte-exact.
-func _solo_strike_back_block(unit: GameUnit, enemy: GameUnit) -> String:
-	var groups: Array = _solo_attack_groups(unit, 0.0, true, enemy, true)   # the gate is a question, not a strike: it must not say MEL-02's line (the strike does)
-	if groups.is_empty():
-		return "none"
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return ""
-	for g in groups:
-		if not (g as Dictionary).get("profiles", []).is_empty():
-			return ""
-	return "spent"
-
-
 ## The NEAREST alive-model-to-alive-model distance (inches, table plane) between a member and the enemy —
 ## the model-to-model range measure of GF v3.5.1 p.8 (round 7, finding 5). Falls back to the caller's
 ## unit-centre distance when either side has no live model positions.
@@ -7864,11 +7846,9 @@ func _solo_brace_models(unit: GameUnit) -> int:
 ## modify per the defender's rules; `filter` (SoloStrike) scopes the phase for Counter strike-first.
 ## Fatigue (unmodified-6-only) overrides all to-hit modifiers. Returns wounds caused (melee-winner tally).
 var _solo_retaliate_credit := 0   # Retaliate wounds of the LAST strike phase — the defender's tally credit
-var _solo_last_save_ones := 0   # resolver wave A: unmodified Defense 1s of the LAST save batch (Bloodthirsty Fighter)
 var _solo_hazard_self := {}   # unit instance id -> Hazardous self-wounds since the current melee began (rules 3.6 tally)
 var _solo_regen_ignored := 0   # MEL-10r: wounds Regeneration cancelled since the current melee began (rules 3.6 tally)
 var _solo_activation_wounds_start := {}   # unit instance id -> wounds at ITS activation start (rules 3.6 taken tally)
-var _solo_scourge_wounds := 0   # SHO-15a: the volley's Scourge phantom wounds, read once by _solo_shooting_morale
 var _solo_melee_scourge := {}   # unit instance id -> Scourge phantom wounds taken in the current melee (SHO-15b tally)
 
 
@@ -8080,21 +8060,6 @@ func _solo_hero_impact(charger: GameUnit) -> Vector2i:
 	return out
 
 
-## Apply Deadly(X) to a raw unsaved-wound count (GF v3.5.1 p.13 + p.10 clarification: each wound ×X, capped
-## at the target's Tough, assigned to one model). Logged so the multiplication is visible. Shared by every
-## save batch.
-func _solo_deadly_wounds(w: int, profile: Dictionary, target: GameUnit) -> int:
-	var deadly: int = int(profile.get("deadly", 0))
-	if w > 0 and deadly > 0:
-		var mult: int = AiCombatMath.deadly_multiplier(deadly, _solo_unit_tough(target))
-		if mult > 1 and battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT, "Deadly(%d): %d unsaved ×%d → %d wounds (Tough-capped)" % [
-				deadly, w, mult, w * mult], true)
-			_solo_rule_float(target, "Deadly(%d) ×%d" % [deadly, mult])
-		w *= mult
-	return w
-
-
 ## Sweep F row `Fortified Aura` (epoch 55): the save seam's bearer-liveness answer ("" = benefit live, else the dead aura entry's name); the rule is
 ## `RulesRegistry.fortified_aura_dead_bearer` (H-14: the one-core slice reads it too).
 static func fortified_aura_dead_bearer(defender: GameUnit, source_rule: String) -> String:
@@ -8112,243 +8077,6 @@ func _solo_fortified_aura_loss_log(defender: GameUnit, aura_name: String) -> voi
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: bearer killed -> benefit lost" % aura_name, true)
-
-
-## One save batch: `count` saves at Defense `base_defense` worsened by `ap`, on the real tray, then Deadly.
-## When the striker has Bane the defender re-rolls its unmodified Defense 6s (extra tray dice) before the
-## blocks are counted (GF/AoF v3.5.1 p.13). Returns wounds (Deadly-multiplied). human_defends: prompt the
-## human (their dice), else the AI auto-rolls its saves.
-func _solo_save_batch(striker: GameUnit, defender: GameUnit, weapon_name: String, count: int,
-		base_defense: int, ap: int, profile: Dictionary, human_defends: bool, bane: bool,
-		apply_deadly: bool = true, over9: bool = false, solo: Dictionary = {},
-		dist_in: float = -1.0, charge_from_in: float = 0.0, bane_from: int = 6, shooting: bool = false) -> int:
-	if count <= 0:
-		return 0
-	var shred_alias_live: bool = true
-	# PF-b (EPOCH_73_V36): an Enhanced form of the alias (Enhanced Warbound / Destroyer / Infected) pays at any distance
-	# on a shot and on a charge. A strike-back (no charge gap, no shot distance) is not a charge: its gate stays.
-	var shred_enhanced := _solo_shred_enhanced_name(striker)
-	# C-19: a volley at base contact measures an edge gap of 0 inches or less, so `dist_in > 0.0` alone read it as a strike-back
-	# and the Enhanced form paid nothing; the shooting callers say so (`shooting`), exactly as `_solo_hits` is told.
-	var shred_enhanced_live: bool = not shred_enhanced.is_empty() and (shooting or charge_from_in > 0.0 or dist_in > 0.0)
-	# R-1 (A2): a scoped form of Shred is the rule Shred itself - only an alias of ANOTHER name is distance-gated.
-	if typeof(profile.get("_shred_alias")) == TYPE_STRING and str(profile["_shred_alias"]) != "" \
-			and CoreSlice.shred_group_key(str(profile["_shred_alias"])) != "Shred":
-		# Army books 3.6.1: a closest-target alias (its row's `closest`) pays on a charge or a shot at the closest valid
-		# target only (the core's shred_closest); a strike-back never.
-		var shred_closest := _solo_shred_closest(striker, int(profile.get("range", 0)))
-		shred_alias_live = shred_enhanced_live or ((_solo_strike_closest if not shooting and dist_in <= 0.0
-			else _solo_attacker_closest(striker, defender, false, false, int(profile.get("range", 0)))) if shred_closest
-			else _solo_alias_charge_over(true, charge_from_in) if charge_from_in > 0.0
-			else _solo_alias_family_over(dist_in))
-	# TC-023 — the Fortified family is an ALL-MODELS unit trigger, and a Takedown save is a unit of [1]'s
-	# (GF v3.5.1 p.14): the picked model's own unit answers alone, so a sniped trooper keeps the Fortified
-	# his squad carries even under a non-Fortified attached hero (and never borrows a hero's). `solo` is {}
-	# for every other attack in the game, which leaves the two lookups below exactly as they were. The
-	# window is PURELY SYNCHRONOUS — the flag is down again long before the save tray awaits.
-	_solo_takedown_solo = solo
-	# Fortified (defender): incoming hits count as AP(-1), to a min. of AP(0).
-	# NML-937 — the prefix trap (the "Reanimation Aura" lesson): has_special_rule matches by PREFIX,
-	# so a "Fortified Growth" carrier answered TRUE here and collected the flat reduction on top of
-	# its own marker one. The base rule needs its EXACT name; the alias loop below keeps naming the
-	# family members it means.
-	if AiEv.has_exact_rule(defender, "Fortified") and AiEv.rule_on_defence_family(defender, "Fortified", _solo_takedown_solo.get("unit") == defender):
-		# Sweep F row `Fortified Aura` (epoch 55): the aofs/gff aura entry's
-		# `lost_if_bearer_killed` is READ — a fallen bearer stands the
-		# granted AP(-1) down (rules-must-log), a living one keeps it.
-		var dead_aura := fortified_aura_dead_bearer(defender, "Fortified")
-		if dead_aura.is_empty():
-			_solo_fortified_aura_loss_logged.erase(defender.get_instance_id())
-			var ap_before := ap
-			ap = AiCombatMath.fortified_ap(ap, true)
-			# Maintainer live-test finding: the silent reduction read as "rule not working" — say it
-			# whenever it actually changes the save target.
-			if ap < ap_before and battle_log != null:
-				battle_log.log_event(BattleLog.Category.COMBAT, "Fortified: %s takes the hits at AP(%d) instead of AP(%d) — saves on %d+%s" % [
-					defender.get_name(), ap, ap_before, base_defense + ap, _solo_most_models_note(defender, "Fortified")], true)
-				_solo_rule_float(defender, "Fortified AP(%d)" % ap, Color(0.55, 0.85, 1.0))
-		else:
-			_solo_fortified_aura_loss_log(defender, dead_aura)
-	else:
-		# Coverage wave: Fortified-family DATA aliases (Guardian, Primeborn — the over-9"-gated
-		# form: "shot or charged from over 9\" away → hits count as AP(-1), min AP(0)").
-		# AI-G2 R7 (EPOCH_73_V36): an enhanced form's larger cut REPLACES its base's, so entries with a cut above 1 are
-		# tried first (stable partition) and the first whose gate passes still wins. Below 73 every cut reads 1: unchanged.
-		var fort_entries: Array = RulesRegistry.unit_rules_of_primitive(defender, "Fortified")
-		fort_entries = fort_entries.filter(func(x): return AiCombatMath.fortified_entry_cut(x) > 1) \
-			+ fort_entries.filter(func(x): return AiCombatMath.fortified_entry_cut(x) <= 1)
-		for e in fort_entries:
-			var ed := e as Dictionary
-			var n := str(ed["name"])
-			if n == "Fortified":
-				continue
-			var gate_in := float((ed.get("params", {}) as Dictionary).get("over_in", 0.0))
-			if gate_in > 0.0 and not over9:
-				continue
-			if not AiEv.rule_on_defence_family(defender, n, _solo_takedown_solo.get("unit") == defender):
-				continue
-			# Sweep F row `Fortified Aura` (epoch 55): the walk's aofs/gff
-			# members ("Guardian Boost" granted from "Guardian Boost Aura")
-			# die with their bearer — the next independent entry may still
-			# apply, so `continue`, not `break`.
-			var dead_aura := fortified_aura_dead_bearer(defender, n)
-			if dead_aura.is_empty():
-				_solo_fortified_aura_loss_logged.erase(defender.get_instance_id())
-			else:
-				_solo_fortified_aura_loss_log(defender, dead_aura)
-				continue
-			var apb := ap
-			ap = AiCombatMath.fortified_ap(ap, true, AiCombatMath.fortified_entry_cut(ed))
-			if ap < apb and battle_log != null:
-				battle_log.log_event(BattleLog.Category.COMBAT, "%s: %s takes the hits at AP(%d) instead of AP(%d) — saves on %d+%s" % [
-					n, defender.get_name(), ap, apb, base_defense + ap, _solo_most_models_note(defender, n)], true)
-				_solo_rule_float(defender, "%s AP(%d)" % [n, ap], Color(0.55, 0.85, 1.0))
-			break
-	# NML-937 — Fortified Growth: the growth family's own AP reduction ("enemy AP counts as -1 per
-	# two markers, min AP(0)"). It composes with a Fortified above rather than replacing it: two
-	# different rules, two different clauses. rules-must-log — a save that silently lands one better
-	# reads as broken dice, not as a rule.
-	var fg: Dictionary = _solo_growth_incoming_ap(defender)
-	if not fg.is_empty():
-		var fg_before := ap
-		ap = maxi(ap + int(fg["delta"]), int(fg["min_ap"]))
-		if ap < fg_before and battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT, "%s: %s takes the hits at AP(%d) instead of AP(%d) — saves on %d+" % [
-				str(fg["name"]), defender.get_name(), ap, fg_before, base_defense + ap], true)
-			_solo_rule_float(defender, "%s AP(%d)" % [str(fg["name"]), ap], Color(0.55, 0.85, 1.0))
-	_solo_takedown_solo = {}   # TC-023: window closed — everything below awaits
-	var save_faces: Array
-	if human_defends:
-		if _solo_i_own_unit(defender):
-			# Our own unit — the local prompt, unchanged (solo: always this path).
-			save_faces = await _solo_prompt_saves(striker, defender, weapon_name, count, base_defense, ap)
-		else:
-			# #673 co-op: the defender belongs to ANOTHER human — its owner rolls (their tray,
-			# their prompt); we hand the batch over, wait, and receive the faces back.
-			save_faces = await _owner_roll(defender, count, base_defense + ap, "defense",
-				"Defense save vs %s" % weapon_name, {"what": "defense saves vs %s" % weapon_name,
-				"striker": striker.get_name(), "weapon": weapon_name, "defense": base_defense, "ap": ap})
-	else:
-		_solo_log_save_threshold(defender, base_defense, ap)
-		# #1719: "AI (X)" only for an AI seat — a human volley at the other player's unit names that player.
-		save_faces = await _solo_tray_roll(count, base_defense + ap, _roller_label(defender), "defense",
-			"Defense save vs %s" % weapon_name)
-	# Resolver wave A — Bloodthirsty Fighter reads the blocker's unmodified 1s of this batch (the
-	# melee strike loop resets the counter before its resolve and consumes it right after).
-	for sf in save_faces:
-		if int(sf) == 1:
-			_solo_last_save_ones += 1
-	var blocks: int
-	var reroll: Array = []
-	if bane:
-		# Widened re-roll window (wave 4: Bestial/Mischievous Boost — reroll_save_low past over_in,
-		# shooting only): the window's successful 5s+ re-roll beside the base 6s leg; low 6 = no boost.
-		var win: Dictionary = AiEv.bane_boost_window(striker, over9)
-		# AI-G2: a weapon alias's own window (Reap), stamped on the profile; over_in <= 0 = no distance condition.
-		if win.is_empty() and int(profile.get("bane_low", 0)) > 1 and (over9 or float(profile.get("bane_over_in", 0.0)) <= 0.0):
-			win = {"low": int(profile["bane_low"]), "over_in": float(profile.get("bane_over_in", 0.0)), "rule": str(profile.get("bane_alias", ""))}
-		var bane_low: int = mini(int(win.get("low", AiCombatMath.UNMODIFIED_SIX)), bane_from)
-		# SHO-10: the words naming the target condition that opened the window ("" = unconditional).
-		var bane_spec: Dictionary = profile.get("bane_condition", {})
-		var bane_why := "" if bane_spec.is_empty() else AiCombatMath.conditional_ap_why(bane_spec)
-		var sixes: int = AiCombatMath.bane_reroll_count_from(save_faces, base_defense + ap, bane_low)
-		if sixes > 0:
-			if battle_log != null:
-				var bane_name := _solo_bane_facet_name(striker, int(profile.get("range", 0)))
-				if bane_name.is_empty():
-					bane_name = str(profile.get("bane_alias", ""))   # AI-G2: the weapon alias's book name
-				if bane_name.is_empty() and _solo_profile_lacerate_only(profile):
-					bane_name = "Lacerate"
-				if win.is_empty() and bane_from >= AiCombatMath.UNMODIFIED_SIX:
-					battle_log.log_event(BattleLog.Category.COMBAT, "%s: %s re-rolls %d unmodified Defense 6%s" % [
-						bane_name if not bane_name.is_empty() else "Bane", defender.get_name(), sixes, ("" if sixes == 1 else "s")], true)
-				else:
-					var bane_rule := str(win["rule"]) if not win.is_empty() \
-						else (bane_name if not bane_name.is_empty() else "Bane")
-					battle_log.log_event(BattleLog.Category.COMBAT, "%s: %s re-rolls %d unmodified Defense roll%s of %d+%s" % [
-						bane_rule, defender.get_name(), sixes, ("" if sixes == 1 else "s"), bane_low,
-						("" if bane_why.is_empty() else " (%s)" % bane_why)], true)
-			reroll = await _owner_roll(defender, sixes, base_defense + ap, "defense",
-				"Defense re-roll (Bane) vs %s" % weapon_name, {"what": "Bane re-roll vs %s" % weapon_name})
-		blocks = AiCombatMath.blocks_with_bane_from(save_faces, reroll, base_defense, ap, bane_low)
-	else:
-		blocks = AiCombatMath.count_blocks(save_faces, base_defense, ap)
-	# SHO-15a/15b Scourge: a SHOT's unmodified 1s become phantom wounds for the morale trigger; a MELEE
-	# strike's 1s count in the defender's melee-winner tally. Nothing is removed either way.
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-			and (profile.get("rules", []) as Array).has("Scourge"):
-		var phantom := AiCombatMath.shred_bonus_wounds(save_faces, reroll) \
-			* int(RulesRegistry.unit_param(striker, "Scourge", "phantom_wounds_per_save_one", 2))
-		if int(profile.get("range", 0)) > 0:
-			_solo_scourge_wounds += phantom
-		else:
-			var sid: int = defender.get_instance_id()
-			_solo_melee_scourge[sid] = int(_solo_melee_scourge.get(sid, 0)) + phantom
-	# Shred (wave 5, army-book weapon rule): every unmodified Defense 1 deals +1 wound — counted on the
-	# FINAL faces (after Bane's re-rolls), NOT Deadly-multiplied (save-step wounds, documented reading).
-	# Destroyer Boost (the Shred UPGRADE family — the table twin of the core's upgrades-gated stamp,
-	# unit.rs stamp arm 6b `shred_low`/`shred_over_in`, consumed at dice.rs:1056-1060): when the striker
-	# ALSO carries the entry's `upgrades` base rule and the volley is past the entry's `over_in`, the
-	# window widens to the entry's `save_fail_max` (`extra_wound_save_low` is the Warbound spelling —
-	# the core's `.max()` twin). Shooting only: the melee resolve passes over9=false, so melee never
-	# widens (the core's no-pre-charge-gap shape).
-	# R-1 (A2): a weapon's own Shred beside a unit-level rule of ANOTHER name is a second rule: it pays its own
-	# part (unmodified 1s, never alias-gated) after the alias part below. Scoped forms of Shred stay one rule.
-	var own_apart: bool = bool(profile.get("_shred_own", false)) \
-			and typeof(profile.get("_shred_alias")) == TYPE_STRING \
-			and CoreSlice.shred_group_key(str(profile["_shred_alias"])) != "Shred"
-	var shred_extra := 0
-	if shred_alias_live and profile.get("shred", false) == true:
-		var boost_rule := ""
-		var boost_low := 1
-		var boost_over_in := 0.0
-		for e in RulesRegistry.unit_rules_of_primitive(striker, "Shred"):
-			var ed := e as Dictionary
-			var ep: Dictionary = ed.get("params", {})
-			var low := maxi(int(ep.get("save_fail_max", 0)), int(ep.get("extra_wound_save_low", 0)))
-			var base := str(ep.get("upgrades", ""))
-			if low <= 1 or base.is_empty() or not AiEv.has_exact_rule(striker, base) \
-					or not _solo_shred_boost_widens(str(ed.get("name", ""))):
-				continue
-			var gate := AiEv.over_in_gate(ep)
-			if gate > 0.0 and not over9:
-				continue
-			boost_low = low
-			boost_rule = str(ed.get("name", ""))
-			boost_over_in = gate
-		if boost_low > 1:
-			shred_extra = AiCombatMath.shred_bonus_wounds(save_faces, reroll, boost_low, base_defense + ap)
-		else:
-			shred_extra = AiCombatMath.shred_bonus_wounds(save_faces, reroll)
-		if shred_extra > 0 and battle_log != null:
-			var shred_name := str(profile.get("_shred_alias", ""))   # the stamp's own name (a range-0 Crossing Strike volley counts as shooting)
-			if shred_name.is_empty():
-				shred_name = _solo_shred_facet_name(striker, int(profile.get("range", 0)))
-			if shred_name.is_empty():
-				shred_name = "Shred"
-			if boost_low > 1:
-				var gate_note := "" if boost_over_in < 0.0 else " (over %s\")" % str(boost_over_in).trim_suffix(".0")
-				battle_log.log_event(BattleLog.Category.COMBAT, "%s: Shred on failed saves of 1-%d%s — %d extra wound%s" % [
-					boost_rule, boost_low, gate_note, shred_extra, ("" if shred_extra == 1 else "s")], true)
-			else:
-				battle_log.log_event(BattleLog.Category.COMBAT, "%s: %d Defense roll%s of 1 → +%d wound%s" % [
-					(shred_name if shred_enhanced.is_empty() else shred_enhanced), shred_extra, ("" if shred_extra == 1 else "s"), shred_extra, ("" if shred_extra == 1 else "s")], true)
-			_solo_rule_float(defender, "%s +%d" % [(boost_rule if boost_low > 1 else shred_name), shred_extra], Color(1.0, 0.5, 0.4))
-	if own_apart:
-		var own := AiCombatMath.shred_bonus_wounds(save_faces, reroll)
-		if own > 0 and battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT, "Shred: %d Defense roll%s of 1 → +%d wound%s" % [
-				own, ("" if own == 1 else "s"), own, ("" if own == 1 else "s")], true)
-			_solo_rule_float(defender, "Shred +%d" % own, Color(1.0, 0.5, 0.4))
-		shred_extra += own
-	var unsaved := maxi(0, count - blocks)
-	_vfx_saves_made += blocks
-	# apply_deadly=false (Bug: Deadly no-carry-over): return the RAW unsaved count so the caller can
-	# apply Deadly per-model (each ×X, capped at one model, no spill). The pooled deadly_multiplier path
-	# below stays for spells and every non-Deadly weapon (identical to before). Shred rides the pool.
-	if not apply_deadly and bool(profile.get("deadly", 0) != 0) and int(profile.get("deadly", 0)) > 0:
-		return unsaved + shred_extra
-	return _solo_deadly_wounds(unsaved, profile, defender) + shred_extra
 
 
 ## Whether the striker carries a Bane variant that applies now (GF/AoF v3.5.1 p.13: "the target must re-roll
@@ -8697,22 +8425,6 @@ func _solo_regen_pick(target: GameUnit, from_spell: bool = false, shot_in: float
 		group_gate = refusal
 	return {"target": best, "name": best_name, "trace": trace, "gate": gate_msg, "groups": group_list,
 		"group_gate": group_gate, "spent_feats": spent_feats}
-
-
-## Apply a resolved wound pair to the defender: Regeneration rolls only against the regen-able bucket
-## (Bane / Rending / Unstoppable wounds bypass it — GF Advanced Rules v3.5.1: those rules "ignore
-## Regeneration"; Lacerate does not), then everything lands through the normal wound machinery. Returns landed wounds.
-func _solo_land_wounds(target: GameUnit, regenable: int, regen_proof: int, from_spell: bool = false,
-		shot_in: float = -1.0, charged_in: float = -1.0, taken_before: int = 0) -> int:
-	# DAT-17a: from EPOCH 73 the grant is spent by wounds COMING IN, before the Regeneration roll —
-	# an all-ignored exchange still spends it, a zero-incoming exchange does not. Below 73 the landing
-	# adds no mark; only _solo_apply_wounds marks there (the old unconditional spend stays in charge).
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and regenable + regen_proof > 0:
-		_solo_mark_regen_grant_used(target)
-	var landed: int = await _solo_ignore_wounds(target, regenable, regen_proof, from_spell, {}, shot_in, charged_in)
-	if landed > 0:
-		await _solo_apply_wounds(target, landed, true, taken_before)
-	return landed
 
 
 ## R-1: every wound-ignore rule of the target is told apart by NAME. A bypass (Bane / Rending / ...) skips only the
@@ -9099,36 +8811,6 @@ func _solo_shred_facet_name(member: GameUnit, profile_range: int) -> String:
 		if AiEv.facet_applies((e as Dictionary).get("params", {}), profile_range):
 			return str((e as Dictionary).get("name", "Shred"))
 	return ""
-
-
-## Army books 3.6.1 (EPOCH_110_EDITION_361): does a Shred alias of the striker for this facet carry its row's `closest`?
-func _solo_shred_closest(striker: GameUnit, profile_range: int) -> bool:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_110_EDITION_361:
-		return false
-	for e in RulesRegistry.unit_rules_of_primitive(striker, "Shred"):
-		var ep: Dictionary = (e as Dictionary).get("params", {})
-		if bool(ep.get("closest", false)) and AiEv.facet_applies(ep, profile_range):
-			return true
-	return false
-
-
-## PF-b (EPOCH_73_V36): the name of the Enhanced form of a Shred alias the striker carries together with its base
-## (Enhanced Warbound / Destroyer / Infected), or "". The form says the base always pays, so it lifts the base's
-## distance condition on shots and charges (not on a strike-back); its window stays the base's unmodified 1s.
-func _solo_shred_enhanced_name(striker: GameUnit) -> String:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return ""
-	for e in RulesRegistry.unit_rules_of_primitive(striker, "Shred"):
-		var ed := e as Dictionary
-		var base := str((ed.get("params", {}) as Dictionary).get("upgrades", ""))
-		if str(ed.get("name", "")).begins_with("Enhanced ") and not base.is_empty() and AiEv.has_exact_rule(striker, base):
-			return str(ed["name"])
-	return ""
-
-
-## PF-b: the 1-2 window belongs to the 3.5 Boost forms; from EPOCH_73_V36 an "Enhanced" form never widens it.
-static func _solo_shred_boost_widens(rule_name: String) -> bool:
-	return AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 or not rule_name.begins_with("Enhanced ")
 
 
 ## A1: the profile prints Lacerate and no Bane — AiShooting folds Lacerate into the `bane` flag for its
@@ -10907,79 +10589,6 @@ func _solo_taken_tally(struck: int, taken: int, enemy_fear: int) -> String:
 ## "3" — or "3 (Fear: 4)" where Fear(X) lifted the tally for the comparison only.
 func _solo_melee_tally(caused: int, score: int) -> String:
 	return str(caused) if score == caused else "%d (Fear: %d)" % [caused, score]
-
-
-## One OPR morale test with a real tray die: >= Quality passes; fail → Shaken, at/below half → Routs
-## (the unit is destroyed through the existing kill flows).
-## OPR rule gap (goal 003 P1): a unit that takes CASUALTIES FROM SHOOTING and is now at half strength or
-## less must test morale — this trigger was missing entirely (morale only ran after melee). Compares the
-## unit's own alive count before vs after the volley; `owner` attributes the tray roll (the AI rolls for
-## its own units, "You" for the human's). No-op if the unit was wiped or took no wounds (A2: wounds on a
-## surviving Tough model of a unit at half or less DO test — p.10).
-## NML-966: the multi-model trigger now counts the COMBINED chain (unit + attached heroes), the same
-## basis `_solo_below_half_strength` already used for the outcome — wounds clicked onto a joined hero
-## used to be invisible here because the trigger counted the unit's own models only.
-func _solo_shooting_morale(unit: GameUnit, alive_before: int, owner: String, wounds_before: int = -1,
-		cause: String = "", over_in: float = -1.0, charge_from_in: float = -1.0) -> void:
-	if unit == null:
-		return
-	var phantom := _solo_scourge_wounds   # SHO-15a: read once, never carried to the next trigger
-	_solo_scourge_wounds = 0
-	# Single-model units measure morale in TOUGH WOUNDS, not models (GF v3.5.1 p.10: "...half or less
-	# of its starting size or tough value (for units with a single model)" — maintainer 2026-07-22:
-	# a wounded Tough single model never tested because only model DEATH triggered).
-	if SoloController.combined_total(unit) == 1 and unit.get_alive_count() > 0:
-		var wounds_now := _solo_unit_wounds_now(unit)
-		if wounds_before >= 0 and wounds_now < wounds_before \
-				and AiCombatMath.at_or_below_half(wounds_now, _solo_unit_wounds_start(unit)):
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.COMBAT,
-					"%s is at half its tough value (%d/%d) — morale test (%s)" % [
-					unit.get_name(), wounds_now, _solo_unit_wounds_start(unit), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
-			_solo_scourge_decides(unit, phantom, false)
-			await _solo_morale_test(unit, owner, false, cause, over_in, charge_from_in)
-		elif _solo_scourge_decides(unit, phantom, true):
-			await _solo_morale_test(unit, owner, false, cause, over_in, charge_from_in)
-		return
-	var alive_now: int = SoloController.combined_alive(unit)
-	var total: int = SoloController.combined_total(unit)
-	if AiCombatMath.should_test_shooting_morale(alive_before, alive_now, total):
-		_solo_scourge_decides(unit, phantom, false)
-		await _solo_morale_test(unit, owner, false, cause, over_in, charge_from_in)
-	elif alive_now > 0 and wounds_before >= 0 and _solo_unit_wounds_now(unit) < wounds_before \
-			and AiCombatMath.at_or_below_half(alive_now, total):
-		# A2 (play test 29.10.2026): p.10 triggers on WOUNDS that leave the unit at half or less, not only
-		# on a lost model (p.14: the last hero tests "whenever it takes wounds") — Tough models that survive.
-		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT,
-				"%s takes wounds at half strength or less (%d/%d models) — morale test (%s)" % [
-				unit.get_name(), alive_now, total, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
-		_solo_scourge_decides(unit, phantom, false)
-		await _solo_morale_test(unit, owner, false, cause, over_in, charge_from_in)
-	elif _solo_scourge_decides(unit, phantom, true):
-		await _solo_morale_test(unit, owner, false, cause, over_in, charge_from_in)
-
-
-## SHO-15a Scourge: the volley's phantom wounds read as landed in the table's casualty order (nothing is
-## removed); `may_decide` false = the real wounds already called the test. One rules-must-log line per volley.
-func _solo_scourge_decides(unit: GameUnit, phantom: int, may_decide: bool) -> bool:
-	if phantom <= 0 or unit.get_alive_count() <= 0:
-		return false
-	var left := phantom
-	var lost := 0
-	for i in SoloController.chain_casualty_order(unit, phantom):
-		var m := unit.models[int(i)] as ModelInstance
-		if m == null or not m.is_alive or left < m.wounds_current:
-			break
-		left -= m.wounds_current
-		lost += 1
-	var total := SoloController.combined_total(unit)
-	var tips := may_decide and (AiCombatMath.at_or_below_half(_solo_unit_wounds_now(unit) - phantom,
-		_solo_unit_wounds_start(unit)) if total == 1 else AiCombatMath.at_or_below_half(SoloController.combined_alive(unit) - lost, total))
-	if battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT, "Scourge: %d phantom wounds count against %s — %s" % [
-			phantom, unit.get_name(), "they decide its morale test" if tips else "they do not decide its morale test"], true)
-	return tips
 
 
 ## Combined CURRENT wounds of a unit's alive models incl. joined heroes (the p.10 tough-value scale).
@@ -21766,104 +21375,6 @@ func _solo_growth_attack_bonus(unit: GameUnit) -> Dictionary:
 		if hit_bonus > 0:
 			(out["hit_names"] as Array).append(str(ed["name"]))
 	return out
-
-
-## Fortified Growth (v3.5.3): "enemy AP counts as -1 per two markers, to a minimum of AP(0)" — the
-## Fortified primitive's marker-driven sister, carried by the registry as `enemy_ap_per_two` (a
-## NEGATIVE delta on the attacker's AP) plus `min_ap`. Returns {"name", "delta", "min_ap"} of the
-## strongest such rule the defender carries, or {} — nothing to apply.
-func _solo_growth_incoming_ap(defender: GameUnit) -> Dictionary:
-	var best: Dictionary = {}
-	for e in RulesRegistry.unit_rules_of_primitive(defender, "Growth Markers"):
-		var ed := e as Dictionary
-		var sp: Dictionary = ed.get("params", {})
-		var n := str(ed["name"])
-		var per := int(sp.get("enemy_ap_per_two", 0))
-		if per >= 0:
-			continue
-		# "all models have this rule" is a UNIT trigger, exactly like Fortified's own gate.
-		if bool(sp.get("all_models", false)) and not _solo_rule_on_all_models(defender, n):
-			continue
-		var delta: int = per * int(_solo_growth_markers(defender, n) / 2)
-		if delta >= 0:
-			continue
-		if best.is_empty() or delta < int(best["delta"]):
-			best = {"name": n, "delta": delta, "min_ap": int(sp.get("min_ap", 0))}
-	return best
-
-
-## Surprise Attack burst (army-book; audit D 2026-09-08 — the table arm of #810's core read).
-## Official text: "Counts as having Infiltrate. The first time this unit is activated, pick one
-## enemy unit within 6\" in line of sight, and roll X dice. For each 2+ it takes one hit with
-## AP(1)." The claim arm (reserve ride + the alias's own 1\" no-go ring) has been live since #761
-## (solo_controller.gd:9861-9876); the BURST arm was the audit-D GAP. The pick is the Storm Attack
-## descending pick (unit.rs:2762), static so it is testable without a board (the #1040 precedent);
-## range/LOS filtering stays at the board call site.
-static func surprise_attack_pick(candidates: Array) -> GameUnit:
-	var best: GameUnit = null
-	var best_alive := 0
-	for c in candidates:
-		var u := c as GameUnit
-		if u != null and SoloController.combined_alive(u) > best_alive:
-			best_alive = SoloController.combined_alive(u)
-			best = u
-	return best
-
-
-## The burst itself: activation start in the AI body (main.gd ~1111, before the move) AND the
-## human activation's tail — once per game per bearer = the first-activation trigger,
-## SEAT-AGNOSTIC since the human-burst fix (STANDALONE_SWEEP_D 2026-09-14: the burst used to
-## live in the AI body only, so the human's identical bearer never struck). Params ride the
-## registry entry (range_in/trigger_target/ap, the #810 census rows) with the book text as
-## defaults; the target is the descending auto pick for BOTH seats (v1 — no click prompt for a
-## once-per-activation enemy pick exists on the table yet).
-## D19 (a): "the first time this unit is activated" fires the latch on the FIRST activation
-## whether or not a target exists — a bearer with no target in range this activation does NOT
-## get another try later (it stamps `surprise_attack_used` before the candidate search, not
-## after a successful pick).
-func _solo_apply_surprise_attack(unit: GameUnit) -> void:
-	if unit == null or opr_army_manager == null or solo_controller == null:
-		return
-	var bearers: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		bearers = bearers + unit.get_attached_heroes()
-	for b in bearers:
-		var bu := b as GameUnit
-		if not solo_controller.surprise_attack_bearer_ready(bu):
-			continue
-		_sync_unit_property(bu, "surprise_attack_used", true)   # MP (online co-op): the AI answers each human on that human's machine, so the latch rides the wire
-		var range_in := float(RulesRegistry.unit_param(bu, "Surprise Attack", "range_in", 6.0))
-		var trigger := int(RulesRegistry.unit_param(bu, "Surprise Attack", "trigger_target", 2))
-		var ap := int(RulesRegistry.unit_param(bu, "Surprise Attack", "ap", 1))
-		var candidates: Array = []
-		for h in opr_army_manager.get_game_units_for_player(solo_controller.enemy_slot_of(bu)):
-			var hu := h as GameUnit
-			if hu == null or _solo_combined_alive(hu) <= 0 or SoloController.unit_in_reserve(hu):
-				continue
-			if _solo_nearest_model_gap_in(bu, hu, INF) <= range_in and _solo_has_los(bu, hu):
-				candidates.append(hu)
-		if candidates.is_empty():
-			continue
-		var dice := maxi(_solo_unit_rating(bu, "Surprise Attack"), 1)
-		var faces: Array = await _solo_tray_roll(dice, trigger, _roller_label(bu), "attack",
-			"Surprise Attack hits: %d+" % trigger)
-		var hits := 0
-		for f in faces:
-			if int(f) >= trigger:
-				hits += 1
-		if battle_log != null:
-			_log_rule_event(BattleLog.Category.COMBAT, "Surprise Attack: %s strikes unawares — %d of %d dice hit (AP(%d))" % [
-				bu.get_name(), hits, dice, ap], true)
-		if hits <= 0:
-			continue
-		var tgt := surprise_attack_pick(candidates)
-		var profile := {"name": "Surprise Attack", "ap": ap, "deadly": 0, "rules": []}
-		var alive_before: int = _solo_combined_alive(tgt)
-		var wounds_before: int = _solo_unit_wounds_now(tgt)
-		var w: int = await _solo_save_batch(bu, tgt, "Surprise Attack", hits,
-			_solo_defense_vs(tgt), ap, profile, not _solo_is_ai_unit(tgt), false, true, false)
-		await _solo_land_wounds(tgt, w, 0)
-		await _solo_shooting_morale(tgt, alive_before, _roller_label(tgt), wounds_before, "Surprise Attack")
 
 
 ## Shared table writer for Teleport / Ethereal stamps, used by `_solo_apply_teleport` and `CoreActivation._land_teleport`.
