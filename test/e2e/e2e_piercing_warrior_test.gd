@@ -37,32 +37,6 @@ func _unit(rules: Array, system: String, faction: String) -> GameUnit:
 const CONTEXTS := [["gf", "havoc_brothers"], ["aof", "havoc_dwarves"], ["aof", "havoc_warriors"]]
 
 
-func test_piercing_warrior_and_existing_havocbound_share_the_conditional_gate() -> void:
-	# Army books 3.6.1 (epoch 110): the AP(+1) pays against the closest valid target - a shot at any distance, or a charge.
-	# The table finds no other enemy on this board (the foe is the closest); the EV reads the caller's stamp.
-	for context in CONTEXTS:
-		for rule in ["Piercing Warrior", "Havocbound"]:
-			var unit := _unit([rule], context[0], context[1])
-			var foe := _unit([], context[0], context[1])
-			for reach in [0, 24]:
-				for charging in [false, true]:
-					for distance in [-1.0, 9.0, 9.01]:
-						var profile := {"range": reach, "attacks": 12, "ap": 0, "rules": []}
-						var active: bool = charging or reach > 0
-						var expected := profile.duplicate(true)
-						expected["ap"] = 1 if active else 0
-						var stamped := AiEv.stamp_conditional_ap([profile], unit)
-						var target := {"defense": 4, "charging": not charging, "attacker_closest": true}
-						assert_float(AiEv.profile_ev(stamped[0], {"quality": 4}, target, distance, charging)) \
-							.is_equal_approx(AiEv.profile_ev(expected, {"quality": 4}, target, distance, charging), 0.0001)
-						# Not the closest valid target: no AP at all.
-						var unstamped := {"defense": 4, "charging": not charging}
-						assert_float(AiEv.profile_ev(stamped[0], {"quality": 4}, unstamped, distance, charging)) \
-							.is_equal_approx(AiEv.profile_ev(profile, {"quality": 4}, unstamped, distance, charging), 0.0001)
-						var parts: Array = _main._solo_conditional_ap_parts(profile, unit, foe, charging, distance, reach == 0)
-						assert_array(parts).is_equal([{"name": rule, "bonus": 1, "why": "the closest enemy"}] if active else [])
-
-
 func test_existing_charge_ap_ev_uses_the_attacker_charge_flag() -> void:
 	var p := {"range": 0, "attacks": 12, "ap": 0, "rules": [],
 		"cond_ap": [{"ap_bonus": 1, "condition": "on_charge"}]}

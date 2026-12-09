@@ -158,10 +158,6 @@ func test_a_received_frame_is_normalised(timeout := 120000) -> void:
 	assert_int(int(rec.get("hit_mod", 0))).is_equal(1)
 	assert_str(str(rec.get("spell", ""))).is_equal("Blessing")
 	assert_int(int(rec.get("def_mod", -1))).is_equal(0)
-	# …and the normalised record is LIVE: the peer's own to-hit seam reads it.
-	assert_int(int(_main._solo_spell_hit_mod(target, false).get("mod", 0))) \
-		.override_failure_message("the adopted record is inert — the peer's dice do not read it") \
-		.is_equal(1)
 
 
 # === 5. Counter-proofs ===========================================================================

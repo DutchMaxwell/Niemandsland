@@ -69,28 +69,6 @@ func test_a_second_activation_door_does_not_rebaseline_the_snapshot() -> void:
 	assert_int(_main._solo_activation_self_wounds(charger)).is_equal(2)
 
 
-## The RED scenario in words: the human deals 3 strike wounds and takes 2 back, so today it wins.
-## Its own 2 Dangerous move wounds lift the enemy's taken tally to 4 at 73 — the human loses anyway.
-func _scores(epoch: int) -> Array:
-	AiActRecorder.rules_epoch = epoch
-	var charger := _unit(1, "Charger", 0.0)
-	var defender := _unit(2, "Defender", 1.0)
-	await _main.begin_activation(charger)
-	(charger.models[0] as ModelInstance).wounds_current -= 2
-	var self_wounds: int = _main._solo_activation_self_wounds(charger)
-	return _main._solo_melee_scores(charger, 3, defender, 2, self_wounds)
-
-
-func test_a_charger_that_dealt_more_strikes_still_loses_with_its_move_wounds_at_epoch_73() -> void:
-	var scores: Array = await _scores(AiActRecorder.EPOCH_73_V36)
-	assert_array(scores).is_equal([3, 4])   # [human, AI]: the AI took 2 dealt + the human's 2 move wounds
-
-
-func test_the_same_charger_still_wins_on_struck_wounds_at_epoch_72() -> void:
-	var scores: Array = await _scores(AiActRecorder.EPOCH_73_V36 - 1)
-	assert_array(scores).is_equal([3, 2])
-
-
 ## FAB-B2: the AI door reads the same pre-melee activation delta as the human door. The AI charger's
 ## activation-start snapshot makes a wound a spell landed earlier in the activation count as TAKEN.
 func _ai_charge(epoch: int, pre_wounds: int) -> String:

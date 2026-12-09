@@ -90,3 +90,23 @@ func sync_state_to_peer(peer: int) -> void:
 ## A guest adopts a full-state push (main._rpc_sync_game_state); await it for the whole rebuild.
 func adopt_state(state: Dictionary) -> void:
 	await _main._rpc_sync_game_state(state)
+
+
+## The guided solo deployment's state (read-only use: phase_i, phase_left, ...).
+func solo_fsm() -> Dictionary:
+	return _main._solo_deploy_fsm
+
+
+## Starts the side-by-side placement after the roll-off (`ai_first`: the AI places first).
+func begin_side(ai_first: bool) -> void:
+	await _main._solo_deploy_begin_side(ai_first)
+
+
+## The human's "this unit is placed" hand-over.
+func human_done_one() -> void:
+	_main._solo_deploy_human_done_one()
+
+
+## The deploy gate refusal text for one of the human's units ("" = the gates admit it).
+func human_gate_violation(gu: GameUnit) -> String:
+	return _main._solo_human_gate_violation(gu)

@@ -95,11 +95,6 @@ const BANNER_MORALE_BONUS: int = 1
 const MUSICIAN_MOVE_BONUS_IN: float = 1.0
 
 
-## Hits from the attacker's to-hit roll: faces >= Quality (Quality is "better is lower", e.g. 3+).
-static func count_hits(faces: Array, quality: int) -> int:
-	return DiceRules.count_successes(_ints(faces), quality, 0)
-
-
 ## Coerce an untyped face array to the Array[int] DiceRules expects (callers pass plain [6,3,…] arrays).
 static func _ints(faces: Array) -> Array[int]:
 	var out: Array[int] = []
@@ -302,15 +297,6 @@ static func battleborn_recovers(die_face: int, target: int = BATTLEBORN_RECOVER_
 	return DiceRules.is_success(die_face, target, 0)
 
 
-## Fear(X) adjusted wound total for the who-won-melee check ONLY (GF/AoF Advanced Rules v3.5.1, p.13, rule
-## Fear(X): the melee-winner comparison credits the model with X extra wounds). Rules 3.6 reads the same
-## tally as wounds TAKEN, so the caller passes the enemy's taken total and the Fear that rides it (the
-## unit's own Fear for the unit's foe). Never changes the wounds actually applied — only the winner comparison.
-## Returns wounds + X (both terms floored at 0).
-static func fear_adjusted_wounds(wounds: int, fear_x: int) -> int:
-	return maxi(wounds, 0) + maxi(fear_x, 0)
-
-
 ## The WIDENED window's re-roll count (wave 4: "Bestial Boost" — `reroll_save_low: 5` past
 ## `over_in: 9`): every unmodified 6 re-rolls (the base leg), and every face at or above `low` that
 ## is ALSO a successful save re-rolls too — a face that already failed its save never re-rolls
@@ -473,38 +459,6 @@ static func cond_met(condition: String, params: Dictionary, target_tough: int, t
 			# Army books 3.6.1: the attacker goes at the closest enemy (shot, or a charge in melee); the core stamps it.
 			return bool(target.get("attacker_closest", false)) and (not melee or is_charging)
 	return false
-
-
-## Army books 3.6.1 (EPOCH_110_EDITION_361): `target` is "the closest valid target" of an attack from `from` unless one of
-## `other_valid` (the centres of the OTHER enemies valid for this attack) stands nearer by more than the half-inch tie band,
-## centre to centre. Twin of the core's closest_valid_target; the caller decides validity (sight + range, or charge band).
-static func closest_valid_target(from: Vector3, target: Vector3, other_valid: Array) -> bool:
-	var d := MoveIntent.distance_inches(from, target)
-	for c in other_valid:
-		if MoveIntent.distance_inches(from, c as Vector3) < d - 0.5:
-			return false
-	return true
-
-
-## Rules-must-log: the words naming a rules 3.6 condition that fired, "" for every older spelling (their log
-## lines stay byte-identical). Twin of combat.rs cond_ap_why.
-static func conditional_ap_why(params: Dictionary) -> String:
-	match str(params.get("condition", "")):
-		"over_half_range":
-			return "target beyond half the weapon's range"
-		"def_5_6":
-			return "target defends on 5+ or 6+"
-		"def_4_6":
-			return "target defends on 4+ to 6+"
-		"above_half_strength":
-			return "target is above half strength"
-		"shaken_or_fatigued":
-			return "target is Shaken or Fatigued"
-		"near_terrain":
-			return "target stands within 1\" of terrain"
-		"closest":
-			return "the closest enemy"
-	return ""
 
 
 ## Shred extra wounds (wave 5, OPR army-book weapon rule — same text in all five systems: on unmodified

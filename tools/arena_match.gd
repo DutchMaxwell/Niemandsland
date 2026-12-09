@@ -507,14 +507,14 @@ func _run() -> void:
 	# NML-1152 step 6e — the PRE-GAME tray layout (dump=pregame INPUT): captured while both
 	# armies still stand on their side trays, BEFORE any placement moves models off them.
 	var tray_snap := PregameDump.tray_snapshot(army_manager, solo) if not _dump_dir.is_empty() else {}
-	var _prof_dep_t0 := BattleSim.prof_t0()   # NML-1072: physics-probe deployment, both sides
+	var _prof_dep_t0 := PhaseTimer.start()   # NML-1072: physics-probe deployment, both sides
 	if OS.get_environment("NML_DEPLOY_INTERLEAVE") == "1":
 		_deploy_alternating(main, solo, table, terrain_overlay, deploy_order, objectives_v2)
 	else:
 		for slot in deploy_order:
 			_deploy_side(main, solo, table, terrain_overlay, int(slot), objectives_v2, _seed + int(slot),
 				int(slot) == deploy_first)
-	BattleSim.prof_mark("deploy", _prof_dep_t0)
+	PhaseTimer.mark("deploy", _prof_dep_t0)
 	await process_frame
 	# Deployment board BEFORE the dice re-seed below, so the capture's frame ticks cannot leak into
 	# the dice stream (seed(_dice_seed) resets the global RNG right after either way).
@@ -589,11 +589,11 @@ func _run() -> void:
 	# the search parked in a script static — SceneTree.quit() frees those
 	# statics after the SoloController and its lambdas are gone, and freeing a
 	# Callable bound to a dead object corrupts the heap (measured: exit 134).
-	var _prof_td_t0 := BattleSim.prof_t0()   # NML-1072: recorder/planner teardown
+	var _prof_td_t0 := PhaseTimer.start()   # NML-1072: recorder/planner teardown
 	AiActRecorder.close()
 	AiDiceRecorder.close()
 	AiShotRecorder.close()
-	BattleSim.prof_mark("teardown", _prof_td_t0)
+	PhaseTimer.mark("teardown", _prof_td_t0)
 	if BattleSim.profile_enabled():   # NML-1072: final wall-clock split, one line per phase
 		for k in BattleSim.profile.keys():
 			if not str(k).ends_with("_n"):

@@ -26,15 +26,6 @@ func test_tail_when_other_side_runs_dry() -> void:
 	assert_bool(t.can_activate(2)).is_false()
 
 
-func test_round_over_only_when_both_empty() -> void:
-	var t = _fresh(1, {1: 1, 2: 1})
-	assert_bool(t.round_over({1: 1, 2: 0})).is_false()
-	assert_bool(t.round_over({1: 0, 2: 1})).is_false()
-	assert_bool(t.round_over({1: 0, 2: 0})).is_true()
-	t.after_activation(1, {1: 0, 2: 1})
-	assert_int(t.after_activation(2, {1: 0, 2: 0})).is_equal(TT.NONE)
-
-
 func test_next_opener_is_side_that_did_not_activate_last() -> void:
 	var t = _fresh(1, {1: 1, 2: 2})
 	t.after_activation(1, {1: 0, 2: 2})

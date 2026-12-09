@@ -64,19 +64,6 @@ static func get_mission(id: String) -> Dictionary:
 	return c.get("duel", DUEL)
 
 
-## Resolve a marker count spec ("d3+2" or int) into a concrete count using
-## the caller's rng (arena passes its seeded rng => deterministic per seed).
-static func marker_count(mission: Dictionary, rng: RandomNumberGenerator) -> int:
-	var spec: Variant = (mission.get("markers", {}) as Dictionary).get("count", "d3+2")
-	if spec is float or spec is int:
-		return maxi(1, int(spec))
-	var s := str(spec).strip_edges().to_lower()
-	if s.begins_with("d3+") and s.substr(3).is_valid_int():
-		return rng.randi_range(1, 3) + int(s.substr(3))
-	push_warning("[MISSIONS] bad marker count spec '%s' — using d3+2" % s)
-	return rng.randi_range(1, 3) + 2
-
-
 ## Player-facing VIP Escort text, English only (maintainer decision 01.12.: the game maintains
 ## English only, whatever the OS locale). `%s` / `%.0f` are filled by the caller.
 const VIP_TEXT := {

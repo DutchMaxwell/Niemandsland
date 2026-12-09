@@ -77,19 +77,28 @@ func test_a_human_indirect_unit_that_moved_a_nudge_needs_line_of_sight_at_epoch_
 	var target := _armed_unit(2, "Hidden", Vector3(0.3, 0, 0), [])
 	var arty := _armed_unit(1, "Arty", Vector3(-0.3, 0, 0), ["Indirect", "Blast(3)"])
 	_main.opr_army_manager.start_game()
-	assert_str(_main._solo_validate_target(arty, target, false)) \
+	assert_str(SoloHarness.target_check(_main, arty, target)) \
 		.override_failure_message("not moved this round = Hold: the waiver stands").is_equal("")
-	# 0.11": just over the table's 0.1" hand-jitter floor, the smallest drop that counts as a move.
-	await _main._on_units_dropped([{"node": (arty.models[0] as ModelInstance).node, "inches": 0.11}])
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
-	assert_str(_main._solo_validate_target(arty, target, false)) \
-		.override_failure_message("epoch 72 keeps the 3.5 waiver after a move").is_equal("")
+	# The shoot-target door reads the move from the activation (Activate, then the drag), as the player makes it. (The
+	# epoch-72 leg left with the table's maths: a player's pick is the core's at the game's epoch; below EPOCH_85 the
+	# core's pooled gate has no weapon-Indirect waiver at all, an old record's history, not a live table.)
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
+	await _nudge_in_activation(arty)
 	var why: String = _main._solo_validate_target(arty, target, false)
 	assert_str(why).override_failure_message("a moved human Indirect unit needs sight at epoch 73, got '%s'" % why) \
 		.contains("no model has line of sight")
 	assert_str(why).override_failure_message("the refusal names the Hold rule: '%s'" % why) \
 		.contains("Indirect needs Hold: the unit moved this round")
+
+
+## Activate, then the 0.11" drop (just over the table's 0.1" hand-jitter floor, the smallest drop that counts as a move)
+## recorded as the activation's placement, as the drag machine records a player's drag.
+func _nudge_in_activation(arty: GameUnit) -> void:
+	assert_bool(await E2EBoot.start_activation(_main, arty)).override_failure_message("no core session").is_true()
+	var node: Node3D = (arty.models[0] as ModelInstance).node
+	node.global_position += Vector3(0.11 * 0.0254, 0, 0)
+	await _main._on_units_dropped([{"node": node, "inches": 0.11}])
+	assert_bool(bool(CoreActivation.place(_main, arty, 1, {}).get("ok", false))).override_failure_message("the core refused the nudge").is_true()
 
 
 ## The AI pick: a juicy Defense-6 enemy behind the wall, a Defense-2 enemy in plain sight.
