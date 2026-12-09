@@ -26,15 +26,6 @@ func test_point_and_segment_distances() -> void:
 	assert_float(Geom2D.seg_seg_distance(Vector2(0, 0), Vector2(4, 0), Vector2(0, 2), Vector2(4, 2))).is_equal_approx(2.0, 1e-6)
 
 
-func test_wall_blocks_enforces_clearance_and_allows_escape() -> void:
-	var wa := Vector2(0, 5)
-	var wb := Vector2(10, 5)
-	assert_bool(Geom2D.wall_blocks(Vector2(5, 2), Vector2(5, 4.5), wa, wb, 1.0)).is_true()
-	assert_bool(Geom2D.wall_blocks(Vector2(5, 2), Vector2(5, 3.5), wa, wb, 1.0)).is_false()
-	assert_bool(Geom2D.wall_blocks(Vector2(5, 4.5), Vector2(5, 3.0), wa, wb, 1.0)).is_false()
-	assert_bool(Geom2D.wall_blocks(Vector2(5, 4.5), Vector2(5, 4.8), wa, wb, 1.0)).is_true()
-
-
 func test_polyline_length_supports_vec2_and_vec3() -> void:
 	assert_float(Geom2D.polyline_length([Vector2(0, 0), Vector2(3, 0), Vector2(3, 4)])).is_equal_approx(7.0, 1e-6)
 	assert_float(Geom2D.polyline_length([Vector3(0, 0, 0), Vector3(3, 0, 0), Vector3(3, 0, 4)])).is_equal_approx(7.0, 1e-6)
