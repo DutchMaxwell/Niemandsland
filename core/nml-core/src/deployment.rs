@@ -7,7 +7,7 @@
 //! the attempt count is data-dependent (the gate compares the FULL attempt list).
 
 use crate::acts::{
-    rule_on, EPOCH_16_FREE_PLACEMENT, EPOCH_33_REDEPLOYMENT, EPOCH_122_REDEPLOY_BOOK, EPOCH_123_PLACE_NO_STACK, EPOCH_126_DEPLOY_CARGO_ABOARD, EPOCH_127_DEPLOY_COHERENCY_HEIGHT, EPOCH_64_DEPLOY_LARGE_RESPOT, EPOCH_72_PLAYTEST_RULES,
+    rule_on, EPOCH_16_FREE_PLACEMENT, EPOCH_33_REDEPLOYMENT, EPOCH_122_REDEPLOY_BOOK, EPOCH_123_PLACE_NO_STACK, EPOCH_126_DEPLOY_CARGO_ABOARD, EPOCH_128_DEPLOY_COHERENCY_HEIGHT, EPOCH_64_DEPLOY_LARGE_RESPOT, EPOCH_72_PLAYTEST_RULES,
     EPOCH_73_V36, EPOCH_105_ZONE_BASE_EDGE, EPOCH_113_ZONE_LAYOUT, EPOCH_114_ARRIVAL_LAYOUT,
 };
 use crate::objectives::Zone;
@@ -2115,6 +2115,193 @@ pub fn phase_quota(share: &str, total: usize, placed: usize) -> usize {
     }
 }
 
+/// D6 — the stages a deployment passes, in order: the one-for-one MAIN alternation (or the Attack & Defend
+/// PHASEs and their leftover TAIL), then the SCOUT alternation, then DONE.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeployStage {
+    #[default]
+    Main,
+    Phase,
+    Tail,
+    Scout,
+    Done,
+}
+
+/// D6 — what the deployment has done so far, at one hand-over (`deploy_next`). Index 0 = slot 1.
+#[derive(Debug, Clone, PartialEq, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct TurnState {
+    /// The roll-off winner's slot (1|2; anything else = 1): it places first in the main and the Scout stage.
+    pub first: u8,
+    /// The stage the last answer named (a fresh deployment: `Main`).
+    pub stage: DeployStage,
+    /// The slot that placed last in `stage`; `None` = the stage has just begun.
+    pub last: Option<u8>,
+    /// The catalog's phases as (side 0|1, share); empty = the one-for-one alternation.
+    pub phases: Vec<(usize, String)>,
+    pub phase_i: usize,
+    /// Units the current phase's side has placed in that phase so far.
+    pub phase_done: usize,
+    pub main_total: [usize; 2],
+    pub main_placed: [usize; 2],
+    pub scouts_total: [usize; 2],
+    pub scouts_placed: [usize; 2],
+    /// A side that declared it has no main unit left (the main stage and the tail).
+    pub out: [bool; 2],
+    /// A side that declared it has no Scout left.
+    pub scouts_out: [bool; 2],
+    /// A side whose leftovers after the phases are set aside in reserve (D8b) instead of deployed.
+    pub reserve: [bool; 2],
+}
+
+/// D6 — the answer at one hand-over: which stage, which slot places now (`None` = the deployment is done) and how
+/// many units it owes in this turn; `reserved` = the main units each side sets aside once the phases are over.
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
+pub struct TurnStep {
+    pub stage: DeployStage,
+    pub slot: Option<u8>,
+    pub owed: usize,
+    pub phase_i: usize,
+    pub reserved: [usize; 2],
+    /// No turn of the other side comes before this side's next placement (it places its rest, its phase or its tail).
+    pub alone: bool,
+    /// This answer begins phase `phase_i`: its side has placed nothing in it yet.
+    pub opens: bool,
+    /// The phases passed on the way to this answer because they owed nothing, in order.
+    pub skipped: Vec<usize>,
+}
+
+/// One-by-one alternation (GF v3.6 p.6 "the players continue alternating in placing one unit each"): the side
+/// after `last` (or `first` when the stage begins) places, a dry side is skipped, and a side alone places all it
+/// has left. `None` = both sides are dry.
+fn alternate(first: u8, last: Option<u8>, left: [usize; 2]) -> Option<(u8, usize, bool)> {
+    let has = |s: u8| left[usize::from(s - 1)] > 0;
+    let want = last.filter(|s| (1..=2).contains(s)).map_or(first, |s| 3 - s);
+    let slot = [want, 3 - want].into_iter().find(|&s| has(s))?;
+    let alone = !has(3 - slot);
+    Some((slot, if alone { left[usize::from(slot - 1)] } else { 1 }, alone))
+}
+
+/// D6 — the ONE source of the deployment's turn order: whose turn it is at this hand-over, in which stage, and
+/// how many units that side owes now. Both core loops (`deploy_interleaved_gated`, `deploy_phased_reserving`)
+/// and the table's deployment FSM (`NmlCore.deploy_turn`) follow it. A phase owes `phase_quota` of its side's
+/// main units counted from the phase's start; after the last phase a `reserve` side sets its leftovers aside and
+/// any other side places them; the Scout stage alternates from `first` once no main unit is owed.
+pub fn deploy_next(st: &TurnState) -> TurnStep {
+    let first = if st.first == 2 { 2 } else { 1 };
+    let main_left = |k: usize| st.main_total[k].saturating_sub(st.main_placed[k]);
+    // what each side still has in `stage`; an `out` / `scouts_out` declaration holds for the caller's stage only
+    let left = |stage: DeployStage, scouts: bool| {
+        [0, 1].map(|k| match (stage == st.stage && if scouts { st.scouts_out[k] } else { st.out[k] }, scouts) {
+            (true, _) => 0,
+            (false, true) => st.scouts_total[k].saturating_sub(st.scouts_placed[k]),
+            (false, false) => main_left(k),
+        })
+    };
+    let reserved = [0, 1].map(|k| if st.reserve[k] { main_left(k) } else { 0 });
+    let (mut stage, mut last, mut phase_i, mut done) = (st.stage, st.last, st.phase_i, st.phase_done);
+    let mut skipped = Vec::new();
+    let step = |stage, slot: Option<u8>, owed, phase_i, alone, opens, skipped| TurnStep {
+        stage, slot, owed, phase_i, reserved, alone, opens, skipped,
+    };
+    loop {
+        match stage {
+            DeployStage::Main if !st.phases.is_empty() => (stage, phase_i, done) = (DeployStage::Phase, 0, 0),
+            DeployStage::Main | DeployStage::Scout => {
+                let scouts = stage == DeployStage::Scout;
+                if let Some((slot, owed, alone)) = alternate(first, last, left(stage, scouts)) {
+                    return step(stage, Some(slot), owed, phase_i, alone, false, skipped);
+                }
+                (stage, last) = if scouts { (DeployStage::Done, None) } else { (DeployStage::Scout, None) };
+            }
+            DeployStage::Phase => {
+                let Some((k, share)) = st.phases.get(phase_i) else {
+                    stage = DeployStage::Tail;
+                    continue;
+                };
+                let k = (*k).min(1);
+                let start = st.main_placed[k].saturating_sub(done);
+                let n = phase_quota(share, st.main_total[k], start).min(st.main_total[k].saturating_sub(start));
+                if done < n {
+                    return step(stage, Some(k as u8 + 1), n - done, phase_i, true, done == 0, skipped);
+                }
+                if !(st.stage == DeployStage::Phase && st.phase_done > 0 && phase_i == st.phase_i) {
+                    skipped.push(phase_i);   // a phase owing nothing, never begun
+                }
+                (phase_i, done) = (phase_i + 1, 0);
+            }
+            DeployStage::Tail => {
+                let owed = left(stage, false);
+                if let Some(k) = (0..2).find(|&k| !st.reserve[k] && owed[k] > 0) {
+                    return step(stage, Some(k as u8 + 1), owed[k], phase_i, true, false, skipped);
+                }
+                (stage, last) = (DeployStage::Scout, None);
+            }
+            DeployStage::Done => return step(stage, None, 0, phase_i, false, false, skipped),
+        }
+    }
+}
+
+/// One placement of a `deploy_next` turn: the enemy bases the placement measures against (the side's gates: all of
+/// them; else under v3.6 a Scout ignores the enemy's Scouts and a Vanguard unit the enemy's Vanguard; else none),
+/// then the place, recorded in `sequence`.
+#[allow(clippy::too_many_arguments)]
+fn place_turn(
+    q: &mut [SideQueue; 2],
+    specs: [&[UnitSpec]; 2],
+    k: usize,
+    i: usize,
+    scouts: bool,
+    objectives: &[(f64, f64)],
+    board: &Terrain,
+    rules_epoch: u32,
+    sequence: &mut Vec<(i64, String)>,
+) {
+    let v36 = rule_on(rules_epoch, EPOCH_73_V36);
+    let enemy = if q[k].gates.is_some() {
+        placed_bases(&q[1 - k], specs[1 - k], BaseFilter::All)
+    } else if scouts && v36 {
+        placed_bases(&q[1 - k], specs[1 - k], BaseFilter::NonScout)
+    } else if !scouts && v36 && specs[k][i].vanguard {
+        placed_bases(&q[1 - k], specs[1 - k], BaseFilter::NonVanguard)
+    } else {
+        Vec::new()
+    };
+    deploy_place_next(&mut q[k], specs[k], i, objectives, board, board.walls_world_tiered_m(), rules_epoch, &enemy);
+    sequence.push((k as i64 + 1, specs[k][i].key.clone()));
+}
+
+/// Both sides' placements in the order `deploy_next` names, from `st`; `before` sees every answer first (the
+/// phased loop sets the phase's zone there). Returns the cross-side placement sequence.
+#[allow(clippy::too_many_arguments)]
+fn run_turns(
+    q: &mut [SideQueue; 2],
+    specs: [&[UnitSpec]; 2],
+    mut st: TurnState,
+    objectives: &[(f64, f64)],
+    board: &Terrain,
+    rules_epoch: u32,
+    mut before: impl FnMut(&mut [SideQueue; 2], &TurnStep),
+) -> Vec<(i64, String)> {
+    let mut sequence = Vec::new();
+    loop {
+        let step = deploy_next(&st);
+        before(q, &step);
+        let Some(slot) = step.slot else { return sequence };
+        let (k, scouts) = (usize::from(slot - 1), step.stage == DeployStage::Scout);
+        for _ in 0..step.owed {
+            let n = if scouts { &mut st.scouts_placed[k] } else { &mut st.main_placed[k] };
+            let i = if scouts { q[k].scouts[*n] } else { q[k].main[*n] };
+            *n += 1;
+            place_turn(q, specs, k, i, scouts, objectives, board, rules_epoch, &mut sequence);
+        }
+        let same_phase = st.stage == DeployStage::Phase && st.phase_i == step.phase_i;
+        st.phase_done = if same_phase { st.phase_done } else { 0 } + step.owed;
+        (st.stage, st.last, st.phase_i) = (step.stage, Some(slot), step.phase_i);
+    }
+}
+
 /// Both armies deployed in the catalog's PHASES (D7b): each phase's side places its quota of main
 /// units, most expensive first (stable), inside the phase's zone; gates ride per side. Whatever the
 /// phases leave over deploys in the last phase's zone, then the scouts alternate from `first` in
@@ -2158,7 +2345,6 @@ pub fn deploy_phased_reserving(
     first: i64,
     rules_epoch: u32,
 ) -> InterleavedDeploy {
-    let walls = board.walls_world_tiered_m();
     let specs = [specs1, specs2];
     let mut q = [deploy_begin(specs1, zone1, seed1, rules_epoch), deploy_begin(specs2, zone2, seed2, rules_epoch)];
     let home = [(q[0].zone, q[0].forward_y), (q[1].zone, q[1].forward_y)];
@@ -2167,74 +2353,42 @@ pub fn deploy_phased_reserving(
         let sp = specs[k];
         q[k].main.sort_by_key(|&i| std::cmp::Reverse(sp[i].points));
     }
-    let total = [q[0].main.len(), q[1].main.len()];
-    let mut cur = [0usize, 0usize];
-    let mut sequence: Vec<(i64, String)> = Vec::new();
-    let place = |q: &mut [SideQueue; 2], k: usize, cur: &mut [usize; 2], sequence: &mut Vec<(i64, String)>| {
-        let i = q[k].main[cur[k]];
-        cur[k] += 1;
-        let enemy = if q[k].gates.is_some() {
-            placed_bases(&q[1 - k], specs[1 - k], BaseFilter::All)
-        } else if rule_on(rules_epoch, EPOCH_73_V36) && specs[k][i].vanguard {
-            placed_bases(&q[1 - k], specs[1 - k], BaseFilter::NonVanguard)
-        } else {
-            Vec::new()
-        };
-        deploy_place_next(&mut q[k], specs[k], i, objectives, board, walls, rules_epoch, &enemy);
-        sequence.push((k as i64 + 1, specs[k][i].key.clone()));
+    let st = TurnState {
+        first: if first == 2 { 2 } else { 1 },
+        stage: DeployStage::Phase,
+        phases: phases.iter().map(|ph| (ph.side, ph.share.clone())).collect(),
+        main_total: [q[0].main.len(), q[1].main.len()],
+        scouts_total: [q[0].scouts.len(), q[1].scouts.len()],
+        reserve,
+        ..TurnState::default()
     };
-    for ph in phases {
-        let k = ph.side;
-        let end = ph.rect.end();
-        q[k].zone = ph.rect;
-        q[k].forward_y = if ph.rect.pos.1.abs() < end.1.abs() { ph.rect.pos.1 } else { end.1 };
-        q[k].zones = Some(ph.zones.clone());
-        q[k].gates = ph.gates.or(gates[k].copied());
-        let n = phase_quota(&ph.share, total[k], cur[k]).min(total[k] - cur[k]);
-        for _ in 0..n {
-            place(&mut q, k, &mut cur, &mut sequence);
+    let (mut zoned, mut homed) = (0usize, false);
+    // every phase the answers pass sets its side's zone and gates (a phase owing nothing too); the scouts and
+    // whatever comes after the phases stand in the sides' ORIGINAL zones, the reserve sides' leftovers set aside
+    let sequence = run_turns(&mut q, specs, st, objectives, board, rules_epoch, |q, step| {
+        let upto = if step.stage == DeployStage::Phase { step.phase_i + 1 } else { phases.len() };
+        for ph in &phases[zoned.min(upto)..upto] {
+            let k = ph.side;
+            let end = ph.rect.end();
+            q[k].zone = ph.rect;
+            q[k].forward_y = if ph.rect.pos.1.abs() < end.1.abs() { ph.rect.pos.1 } else { end.1 };
+            q[k].zones = Some(ph.zones.clone());
+            q[k].gates = ph.gates.or(gates[k].copied());
         }
-    }
-    for k in 0..2 {
-        while cur[k] < total[k] {
-            if reserve[k] {
-                let key = specs[k][q[k].main[cur[k]]].key.clone();
-                q[k].out.reserved.push(key);
-                cur[k] += 1;
-            } else {
-                place(&mut q, k, &mut cur, &mut sequence);
+        zoned = zoned.max(upto);
+        if matches!(step.stage, DeployStage::Scout | DeployStage::Done) && !homed {
+            homed = true;
+            for k in 0..2 {
+                let n = q[k].main.len();
+                let keys: Vec<String> = q[k].main[n - step.reserved[k]..].iter().map(|&i| specs[k][i].key.clone()).collect();
+                q[k].out.reserved.extend(keys);
+                q[k].zone = home[k].0;
+                q[k].forward_y = home[k].1;
+                q[k].zones = None;
+                q[k].gates = gates[k].copied();
             }
         }
-        q[k].zone = home[k].0;
-        q[k].forward_y = home[k].1;
-        q[k].zones = None;
-        q[k].gates = gates[k].copied();
-    }
-    let order: [usize; 2] = if first == 2 { [1, 0] } else { [0, 1] };
-    let mut sc = [0usize, 0usize];
-    loop {
-        let mut placed = false;
-        for &k in order.iter() {
-            if sc[k] >= q[k].scouts.len() {
-                continue;
-            }
-            let i = q[k].scouts[sc[k]];
-            sc[k] += 1;
-            let enemy = if q[k].gates.is_some() {
-                placed_bases(&q[1 - k], specs[1 - k], BaseFilter::All)
-            } else if rule_on(rules_epoch, EPOCH_73_V36) {
-                placed_bases(&q[1 - k], specs[1 - k], BaseFilter::NonScout)
-            } else {
-                Vec::new()
-            };
-            deploy_place_next(&mut q[k], specs[k], i, objectives, board, walls, rules_epoch, &enemy);
-            sequence.push((k as i64 + 1, specs[k][i].key.clone()));
-            placed = true;
-        }
-        if !placed {
-            break;
-        }
-    }
+    });
     let [q1, q2] = q;
     InterleavedDeploy { side1: q1.out, side2: q2.out, sequence }
 }
@@ -2339,48 +2493,18 @@ pub fn deploy_interleaved_gated(
     first: i64,
     rules_epoch: u32,
 ) -> InterleavedDeploy {
-    let walls = board.walls_world_tiered_m();
-    let specs = [specs1, specs2];
     let mut q = [deploy_begin(specs1, zone1, seed1, rules_epoch), deploy_begin(specs2, zone2, seed2, rules_epoch)];
     q[0].zones = zones[0].map(|z| z.to_vec());
     q[1].zones = zones[1].map(|z| z.to_vec());
     q[0].gates = gates[0].copied();
     q[1].gates = gates[1].copied();
-    let order: [usize; 2] = if first == 2 { [1, 0] } else { [0, 1] };
-    let mut sequence: Vec<(i64, String)> = Vec::new();
-    for scouts in [false, true] {
-        let mut cur = [0usize, 0usize];
-        loop {
-            let mut placed = false;
-            for &k in order.iter() {
-                let n = if scouts { q[k].scouts.len() } else { q[k].main.len() };
-                if cur[k] >= n {
-                    continue;
-                }
-                let i = if scouts { q[k].scouts[cur[k]] } else { q[k].main[cur[k]] };
-                cur[k] += 1;
-                let enemy = if q[k].gates.is_some() {
-                    placed_bases(&q[1 - k], specs[1 - k], BaseFilter::All)
-                } else if scouts {
-                    if rule_on(rules_epoch, EPOCH_73_V36) {
-                        placed_bases(&q[1 - k], specs[1 - k], BaseFilter::NonScout)
-                    } else {
-                        Vec::new()
-                    }
-                } else if rule_on(rules_epoch, EPOCH_73_V36) && specs[k][i].vanguard {
-                    placed_bases(&q[1 - k], specs[1 - k], BaseFilter::NonVanguard)
-                } else {
-                    Vec::new()
-                };
-                deploy_place_next(&mut q[k], specs[k], i, objectives, board, walls, rules_epoch, &enemy);
-                sequence.push((k as i64 + 1, specs[k][i].key.clone()));
-                placed = true;
-            }
-            if !placed {
-                break;
-            }
-        }
-    }
+    let st = TurnState {
+        first: if first == 2 { 2 } else { 1 },
+        main_total: [q[0].main.len(), q[1].main.len()],
+        scouts_total: [q[0].scouts.len(), q[1].scouts.len()],
+        ..TurnState::default()
+    };
+    let sequence = run_turns(&mut q, [specs1, specs2], st, objectives, board, rules_epoch, |_, _| {});
     let [q1, q2] = q;
     InterleavedDeploy { side1: q1.out, side2: q2.out, sequence }
 }
@@ -2709,10 +2833,10 @@ impl SettleShapeGeom {
 }
 
 impl SettleUnit {
-    /// The unit's live bases for the coherency gates. From `EPOCH_127_DEPLOY_COHERENCY_HEIGHT` each stands at the surface
+    /// The unit's live bases for the coherency gates. From `EPOCH_128_DEPLOY_COHERENCY_HEIGHT` each stands at the surface
     /// under its centre (GF p.12: a different elevation links at 3"); below it every base is at 0, the flat rule.
     fn coherency_shapes(&self, board: &Terrain, rules_epoch: u32) -> Vec<SettleShape> {
-        let lifted = rule_on(rules_epoch, EPOCH_127_DEPLOY_COHERENCY_HEIGHT);
+        let lifted = rule_on(rules_epoch, EPOCH_128_DEPLOY_COHERENCY_HEIGHT);
         let at = |m: [f32; 2]| crate::sight::surface_y_m(board, [m[0] as f64, m[1] as f64], rules_epoch) / crate::IN2M;
         let shape = |(m, g): (&[f32; 2], &SettleShapeGeom)| SettleShape { y_in: if lifted { at(*m) } else { 0.0 }, ..g.settle_shape(*m) };
         self.models.iter().zip(&self.geoms).map(shape).collect()
@@ -2780,7 +2904,7 @@ pub struct SettleUnit {
 #[derive(Debug, Clone, Copy)]
 struct SettleShape {
     center: [f32; 2],
-    /// The height the model stands at, inches (`sight::surface_y_m`); 0 below `EPOCH_127_DEPLOY_COHERENCY_HEIGHT`.
+    /// The height the model stands at, inches (`sight::surface_y_m`); 0 below `EPOCH_128_DEPLOY_COHERENCY_HEIGHT`.
     y_in: f64,
     oval: bool,
     radius: f64,
@@ -3395,7 +3519,7 @@ pub fn deploy_finish_fixed(
 /// game_system gff/aofs) is corpus-absent; unported with the regiments so a
 /// future skirmish corpus trips loudly instead of silently.
 pub const COHERENCY_LINK_IN: f64 = 1.0;
-/// The link across a different elevation (GF p.12), from `EPOCH_127_DEPLOY_COHERENCY_HEIGHT`.
+/// The link across a different elevation (GF p.12), from `EPOCH_128_DEPLOY_COHERENCY_HEIGHT`.
 pub const COHERENCY_ELEVATED_LINK_IN: f64 = 3.0;
 /// Heights that differ by more than this are a different elevation (GF p.12: terrain up to 1" tall is ignored).
 pub const COHERENCY_ELEVATION_IN: f64 = 1.0;

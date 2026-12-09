@@ -80,13 +80,17 @@ func test_human_scout_words_name_the_nine_inch_gap_at_epoch_73_only() -> void:
 
 
 func test_the_scout_phase_starts_with_the_round_one_first_turn() -> void:
-	var main_script: Script = load("res://scripts/main.gd")
-	var names: Array = main_script.get_script_method_list().map(func(m: Dictionary) -> String: return str(m["name"]))
-	assert_bool(names.has("solo_scout_starts_with_first_turn")) \
-		.override_failure_message("main.gd has no solo_scout_starts_with_first_turn() to pin the scout order") \
-		.is_true()
-	if not names.has("solo_scout_starts_with_first_turn"):
+	# D6: the core's deploy_turn names who opens the Scout stage (the roll-off winner; a side without scouts is skipped),
+	# even when the OTHER side placed the last main unit. Slot 1 = the human here, slot 2 the AI.
+	var core: Object = ClassDB.instantiate("NmlCore")
+	assert_bool(core.has_method("deploy_turn")).override_failure_message("the core has no deploy_turn door").is_true()
+	if not core.has_method("deploy_turn"):
 		return
-	assert_bool(bool(main_script.call("solo_scout_starts_with_first_turn", true, true))).is_true()
-	assert_bool(bool(main_script.call("solo_scout_starts_with_first_turn", false, true))).is_false()
-	assert_bool(bool(main_script.call("solo_scout_starts_with_first_turn", false, false))).is_true()
+	var opener := func(first: int, last: int, human_scouts: int) -> int:
+		var q := {"first": first, "last": last, "stage": "main", "main_total": [0, 0], "scouts_total": [human_scouts, 1]}
+		var step: Dictionary = core.call("deploy_turn", JSON.stringify(q))
+		assert_str(str(step.get("stage", ""))).is_equal("scout")
+		return int(step.get("slot", 0))
+	assert_int(int(opener.call(2, 2, 1))).override_failure_message("the AI won: it opens the scouts").is_equal(2)
+	assert_int(int(opener.call(1, 1, 1))).override_failure_message("the human won: he opens the scouts").is_equal(1)
+	assert_int(int(opener.call(1, 2, 0))).override_failure_message("the human won without scouts: the AI opens").is_equal(2)
