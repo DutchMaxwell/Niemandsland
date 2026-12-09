@@ -309,13 +309,14 @@ func _run_command(seq: int, action: String, payload: Dictionary) -> void:
 	elif action == "confirm_save":
 		ok = _confirm_save_prompt()
 	elif action == "spend_shot_feat":
-		# MP1: the production spend every shooting / melee resolver calls for the attacker's chain.
+		# MP1: the production landing of the core's `feats_used` (CoreActivation._land_feats) for the bearer's shot feats.
 		ok = _unit(str(payload.get("unit", ""))) != null
 		if ok:
-			_main._solo_spend_shot_feats(_unit(str(payload.get("unit", ""))))
+			var shooter: GameUnit = _unit(str(payload.get("unit", "")))
+			CoreActivation._land_feats(_main, shooter, {"feats_used": CoreActivation.shot_feats_of(shooter)})
 	elif action == "protect_roll":
-		# MP1: the production wound-ignore entry on a Protection Feat bearer; the owner roll may cross
-		# the relay, so this is fire-and-forget and the result lands in `protect_done`.
+		# MP1: the production landing of the core's `feats_used` for a Protection Feat bearer's once-per-game
+		# ignore roll; the result lands in `protect_done`.
 		ok = _unit(str(payload.get("unit", ""))) != null
 		if ok:
 			_run_protect_roll(_unit(str(payload.get("unit", ""))), int(payload.get("wounds", 3)))
@@ -704,10 +705,11 @@ func _run_remote_save_attack() -> void:
 	_remote_save_wounds = wounds
 
 
-## MP1: one Protection Feat ignore roll on `unit` (the resolver's side; the owner rolls its own dice).
+## MP1: the resolver's side spends the Protection Feat of `unit` the way a core volley does (its `feats_used` landed by
+## CoreActivation._land_feats); the dice are the core's, so `wounds` is recorded as offered.
 func _run_protect_roll(unit: GameUnit, wounds: int) -> void:
-	var left: int = await _main._solo_ignore_wounds(unit, wounds, 0)
-	_protect_done[unit.unit_id] = left
+	CoreActivation._land_feats(_main, unit, {"feats_used": CoreActivation.ignore_feats_of(unit)})
+	_protect_done[unit.unit_id] = wounds
 
 
 ## #1882: host resolves a cast whose interference belongs to the GUEST (the core's interference choice, asked of

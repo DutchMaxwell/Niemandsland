@@ -1006,7 +1006,7 @@ static func _run_morale_case(main: Node, sc: Dictionary, seed: int) -> Dictionar
 	var tap := func(e: Dictionary) -> void:
 		lines.append("%s|%s" % [BattleLog.Category.keys()[int(e["category"])], str(e["text"])])
 	main.battle_log.entry_added.connect(tap)
-	await main._solo_morale_test(unit, "AI (%s)" % unit.get_name(), bool(sc.get("melee", false)), "")
+	await MoraleHarness.morale_test(main, unit, "AI (%s)" % unit.get_name(), bool(sc.get("melee", false)), "")
 	main.battle_log.entry_added.disconnect(tap)
 	main._solo_spell_mods.erase(unit.get_instance_id())
 	var rec := {"scenario": str(sc["name"]), "seed": seed, "epoch": AiActRecorder.rules_epoch,

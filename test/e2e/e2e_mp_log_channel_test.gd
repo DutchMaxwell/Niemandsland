@@ -839,7 +839,7 @@ func test_the_token_expiry_line_travels(timeout := 120000) -> void:
 func test_the_shaken_autofail_morale_line_travels(timeout := 120000) -> void:
 	var u := _register(2, "Nachtzehrer", AI_LINE)
 	u.is_shaken = true
-	await _main._solo_morale_test(u, "NACHTMAHR")
+	await MoraleHarness.morale_test(_main, u, "NACHTMAHR")
 	assert_int(_logged_containing("is already Shaken — automatically fails morale")) \
 		.override_failure_message("fixture check: the auto-fail must be applied locally:\n%s" % _log_text()) \
 		.is_equal(1)
