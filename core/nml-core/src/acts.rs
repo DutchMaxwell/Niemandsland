@@ -1034,7 +1034,17 @@ pub const EPOCH_127_ROTATED_GRID_CELLS: u32 = 127;
 ///   is ignored, same page) links at 3" edge to edge. The "cannot fit at the top" condition is not modelled: any pair at
 ///   a different elevation links at 3", as the table's `CoherencyChecker` reads it.
 pub const EPOCH_128_DEPLOY_COHERENCY_HEIGHT: u32 = 128;
-pub const CURRENT_RULES_EPOCH: u32 = 128;
+/// EPOCH 131 (an AoF:R regiment loses its back row first; 129 and 130 are assigned to other changes): `CURRENT_RULES_EPOCH`
+/// is bumped to 131 and the recorder mirror (`act_recorder.gd`) stamps 131 in the same change. Records stamped 128 or below
+/// replay byte-exact.
+/// - AoF: Regiments Advanced Rules 3.5.1 p.9, Remove Casualties: "For each wound that the unit has taken, the defending
+///   player must remove one model as a casualty from the back row." The table forms a regiment for every `aofr` unit and
+///   its wound pool kills the rearmost models first (`Regiment.alive_mask_for_wounds`); the core ranked the casualties by
+///   value and coherency (`casualty::chain_casualty_order`). From 131 an `aofr` unit's plain wounds land on its highest
+///   capture slot first, each model soaking until it dies (`casualty::regiment_back_row`). A Takedown pick is untouched:
+///   it "may pick any model in the target unit" (p.16).
+pub const EPOCH_131_REGIMENT_BACK_ROW: u32 = 131;
+pub const CURRENT_RULES_EPOCH: u32 = 131;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2433,7 +2443,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 128, "the live epoch is EPOCH_128_DEPLOY_COHERENCY_HEIGHT");
+        assert_eq!(CURRENT_RULES_EPOCH, 131, "the live epoch is EPOCH_131_REGIMENT_BACK_ROW");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2443,11 +2453,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":128}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":131}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 128"
+            "a fresh play_game() now stamps the bumped epoch, 131"
         );
     }
 

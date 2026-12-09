@@ -284,6 +284,42 @@ fn r6_melee_takedown_model_opens_and_differs_from_auto() {
     assert_eq!(pick_s.wounds[2], vec![2, 3]);
 }
 
+/// EPOCH_131_REGIMENT_BACK_ROW at the step API: a 4-model `aofr` defender (a regiment on the table) charged by blades.
+/// Plain wounds land on its back row from 131 (below, the casualty rank's pick). A Takedown strike lands on the model it
+/// picks on BOTH legs, and the landing names that slot: AoF:R 3.5.1 p.16 "may pick any model in the target unit"; the
+/// table's half of a picked regiment death comes in its own change. Returns the defender's surviving capture slots (read
+/// from each survivor's kit: `melee_line` gives slot k weapon k + 1; a pile-in moves the models) and the slots the
+/// landings named.
+fn regiment_charge(epoch: u32, melee: Vec<ShootProfile>, t: Vec<Input>) -> (Vec<i64>, Vec<usize>) {
+    let (mut st, mut statics) = melee_line(6.0, 1, 3, melee, 4, 1, vec![]);
+    let mut list = st.profiles.list.clone();
+    list[2].game_system = "aofr".into();
+    st.profiles = Rc::new(Profiles { list, index: Default::default() });
+    statics.iter_mut().for_each(|s| s.ctx.rules_epoch = epoch);
+    let seams = Seams { rules_epoch: epoch, ..melee_seams() };
+    let ActStep::Done { state, landings, .. } = drive_charge_at(seams, &statics, &st, &flat_board(), t, hit_fail_pass) else { panic!() };
+    let named = landings.iter().filter(|l| l.unit == 2).flat_map(|l| l.models.iter().map(|m| m.slot)).collect();
+    (state.kits[2].iter().map(|k| i64::from(k.weapons[0]) - 1).collect(), named)
+}
+
+#[test]
+fn a_regiment_loses_its_back_row_to_plain_wounds_and_the_takedown_pick_to_a_takedown_from_131() {
+    use crate::acts::{EPOCH_128_DEPLOY_COHERENCY_HEIGHT as OLD, EPOCH_131_REGIMENT_BACK_ROW as NEW};
+    let charge = vec![Begin, charge_intent("b")];
+    let (old, _) = regiment_charge(OLD, vec![blade(2, 1)], charge.clone());
+    let (new, named) = regiment_charge(NEW, vec![blade(2, 1)], charge.clone());
+    assert_eq!(new, vec![0, 1], "131: two plain wounds take the back row, slots 3 and 2 (named {named:?})");
+    assert_ne!(old, new, "old leg: the casualty rank picked other slots");
+    let mut td = blade(1, 1);
+    td.takedown = true;
+    let pick = vec![Begin, charge_intent("b"), Choice { id: "takedown_model:a:b:melee".into(), option: "slot:0".into() }];
+    let (old_pick, old_named) = regiment_charge(OLD, vec![td.clone()], pick.clone());
+    let (new_pick, new_named) = regiment_charge(NEW, vec![td.clone()], pick);
+    assert_eq!((&new_pick, &new_named), (&vec![1, 2, 3], &vec![0]), "131: the picked front model dies and the landing names it");
+    assert_eq!((old_pick, old_named), (new_pick, new_named), "a Takedown pick lands the same on both legs");
+    assert_eq!(regiment_charge(OLD, vec![td.clone()], charge.clone()), regiment_charge(NEW, vec![td], charge), "the automatic pick too");
+}
+
 #[test]
 fn r6_wound_alloc_joined_hero_chain_model_set() {
     // Joined-hero wound allocation: Defender "b" has 1 host model (1W, slot:0) + 2 joined heroes "h1" (Tough(3), slot:1) and "h2" (Tough(3), slot:2).
