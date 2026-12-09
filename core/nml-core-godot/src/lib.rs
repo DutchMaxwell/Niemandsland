@@ -42,6 +42,7 @@ mod positioncall;
 mod roundcall;
 mod arrivecall;
 mod deploycall;
+mod sightcall;
 mod plain;
 mod brain_transport;
 mod brain;
@@ -894,6 +895,18 @@ impl NmlCore {
         };
         h.terrain = Terrain::build(&plain::terrain_of(&terrain));
         true
+    }
+
+    /// The core's line of sight over the game header's board at its rules epoch (`sightcall::NmlSight`): the same zones
+    /// the table's volley reads. null (reason in `last_error()`) without a header.
+    #[func]
+    fn sight_view(&mut self) -> Option<Gd<sightcall::NmlSight>> {
+        self.last_error.clear();
+        let Some(h) = self.header.as_ref() else {
+            self.last_error = "set_game_header has not been called".to_string();
+            return None;
+        };
+        Some(sightcall::NmlSight::over(h.terrain.clone(), h.knobs.rules_epoch))
     }
 
     /// The keys of `keys` the game header holds no profile for: units that joined the game after the header was sent
