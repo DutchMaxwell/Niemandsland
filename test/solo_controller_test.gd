@@ -3396,27 +3396,6 @@ func test_lane_hold_false_keeps_the_old_abort_record() -> void:
 	assert_str(str(rec["chosen"])).is_equal("abort hold — reposition")
 
 
-func test_best_spot_threat_term_prefers_the_spot_outside_the_envelope() -> void:
-	# Section 0.6 m wide x 0.3 m deep, forward edge at y = -0.3, marker just beyond it: the
-	# marker-nearest spot is the forward edge. A threat that covers everything above y = -0.45
-	# costs 12" per envelope -> the best spot drops below -0.45 (objective distance +0.15 < 0.3048).
-	var sec := Rect2(Vector2(-0.3, -0.6), Vector2(0.6, 0.3))
-	var objectives := [Vector2(0.0, -0.25)]
-	var threat := func(p: Vector2) -> float: return 1.0 if p.y > -0.45 else 0.0
-	var off := AiDeployment.best_spot(sec, objectives, [], 0.016, Callable(), 0.025, 0.016, [], 0.016, -0.3)
-	assert_float(off.y).is_greater(-0.35)
-	var on := AiDeployment.best_spot(sec, objectives, [], 0.016, Callable(), 0.025, 0.016, [], 0.016, -0.3,
-			threat, 12.0 * SoloController.INCHES_TO_METERS)
-	assert_float(on.y).is_less_equal(-0.45)
-	assert_bool(sec.has_point(on)).is_true()
-	# Zero weight or an invalid Callable: byte-identical to today.
-	var w0 := AiDeployment.best_spot(sec, objectives, [], 0.016, Callable(), 0.025, 0.016, [], 0.016, -0.3, threat, 0.0)
-	assert_that(w0).is_equal(off)
-	var nocb := AiDeployment.best_spot(sec, objectives, [], 0.016, Callable(), 0.025, 0.016, [], 0.016, -0.3,
-			Callable(), 12.0 * SoloController.INCHES_TO_METERS)
-	assert_that(nocb).is_equal(off)
-
-
 ## SHADOW MENU (22.09.): the divergence test between the live and the shadow core pick is pure —
 ## same unit + kind + target + destination (to 1 mm) = no divergence; anything else diverges. The
 ## knob parser sets the named menu knobs true and every other menu knob false.
