@@ -51,6 +51,7 @@
     mod deploy_exit;
     mod deploy_large;
     mod reinforcement;
+    mod reinforcement_whole_copy;
     mod spawn;
     mod tier_board;
     mod v36_ux;
@@ -63,6 +64,7 @@
     mod gate_break;
     mod mission_reserve;
     mod settle_verdicts;
+    mod place_no_stack;
 
     /// The 6x4 ft board's own rectangle, world metres — the table a circle
     /// zone clamps its bounding square against (the driver's own read,

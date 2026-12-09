@@ -119,6 +119,7 @@ pub fn place(query_json: &str, terrain: &Variant) -> Result<VarDictionary, Strin
         vanguard: u.vanguard,
         place_in_m: Some(u.place_in_in * nml_core::IN2M),
         facing_rad: u.facing_rad,
+        skirmish: u.skirmish,
         model_shapes,
         ..UnitSpec::default()
     };
@@ -195,9 +196,10 @@ struct SettleRow {
     regiment: bool,
     skirmish: bool,
     fixed: bool,
-    /// The unit deploys under a non-rectangular zone (a catalog probe or shape): the core finish knows the rect only.
+    /// The catalog zone shape the unit deployed under (`DeploymentCatalog.zone_shapes`, polygons / discs in table
+    /// inches); `[]` = the `zone` rectangle alone. Every whole base must stay inside it.
     #[serde(default)]
-    shaped: bool,
+    zones: serde_json::Value,
     facing_rad: f64,
 }
 
@@ -209,17 +211,14 @@ struct SettleQuery {
 }
 
 /// The deployment finish (`deploy_finish_fixed` + `settle_verdicts`). Player units, regiments (a rank-and-file tray is
-/// one rigid block: the finish never reforms it, as the table never did) and held units (a unit under a zone shape: not
-/// in the core repair yet) are fixed obstacles; a skirmish unit is repaired at its 6" chain. Returns `{"units":
+/// one rigid block: the finish never reforms it, as the table never did) are fixed obstacles; a unit under a catalog zone
+/// shape is settled inside it; a skirmish unit is repaired at its 6" chain. Returns `{"units":
 /// [PackedVector2Array..] (query order), "held": [[i, reason]..], "verdicts": [PackedStringArray (empty = legal)..]}`.
 pub fn settle(query_json: &str, terrain: &Variant) -> Result<VarDictionary, String> {
     let q: SettleQuery = parse(query_json)?;
     let board = board_of(terrain, q.table_ft)?;
-    let held: Vec<Option<&str>> = q.units.iter().map(|u| match u {
-        u if u.fixed => None,
-        u if u.shaped => Some("zone shape"),
-        _ => None,
-    }).collect();
+    // Every form the finish knows is settled by the core now; the "held" answer stays for the door's counter (empty).
+    let held: Vec<Option<&str>> = q.units.iter().map(|_| None).collect();
     let mut units = Vec::with_capacity(q.units.len());
     for (i, u) in q.units.iter().enumerate() {
         let model_shapes = u.models.iter().map(|&(is_oval, w_mm, d_mm, tough)| ModelShape { is_oval, w_mm, d_mm, tough, n: 1 });
@@ -233,7 +232,8 @@ pub fn settle(query_json: &str, terrain: &Variant) -> Result<VarDictionary, Stri
         let models = u.pos.iter().map(|m| [m[0] as f32, m[1] as f32]).collect();
         let zone = Rect::new(u.zone[0], u.zone[1], u.zone[2], u.zone[3]);
         let chain_in = if u.skirmish { 6.0 } else { 9.0 };
-        units.push(deployment::SettleUnit { models, geoms, zone, flying: u.flying, footprint: spec.footprint, chain_in });
+        let shapes = if u.zones.is_null() { Vec::new() } else { zones_of_list(&u.zones) };
+        units.push(deployment::SettleUnit { models, geoms, zone, flying: u.flying, footprint: spec.footprint, chain_in, shapes });
     }
     let fixed: Vec<bool> = q.units.iter().zip(&held).map(|(u, h)| u.fixed || u.regiment || h.is_some()).collect();
     let tray: Vec<([f32; 2], f64)> = q.tray.iter().map(|m| ([m[0] as f32, m[1] as f32], m[2])).collect();

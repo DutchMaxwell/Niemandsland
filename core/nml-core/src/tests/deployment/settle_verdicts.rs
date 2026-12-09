@@ -25,6 +25,7 @@ fn unit(models: &[(f64, f64)]) -> SettleUnit {
         flying: false,
         footprint: vec![],
         chain_in: 9.0,
+        shapes: Vec::new(),
     }
 }
 
@@ -166,6 +167,7 @@ fn fixture_units(q: &serde_json::Value) -> (Vec<SettleUnit>, Vec<i64>, Vec<f64>)
             flying: u["flying"].as_bool().unwrap(),
             footprint: spec.footprint.clone(),
             chain_in: if skirmish { 6.0 } else { 9.0 },
+            shapes: Vec::new(),
         });
         sides.push(u["side"].as_i64().unwrap());
         chain.push(if skirmish { 6.0 } else { 9.0 });
@@ -316,4 +318,64 @@ fn the_finish_repairs_a_skirmish_unit_to_its_6_in_chain() {
     deploy_finish_all(&mut six, &board, &[], &[]);
     let v = settle_verdicts(&six, &[1], &[6.0], &board, &[], &[]);
     assert!(v[0].legal(), "the repair brings the unit inside 6 in: {:?} {v:?}", six[0].models);
+}
+
+// ---- PORT-ZONE-SHAPE: a unit placed under a phased mission's catalog zone shape (here The Raid / Last Stand's
+// `centre_disc_12`: a 12" disc at the table centre) is judged and settled inside the shape, not only inside its
+// bounding rectangle. GF/AoF 3.6.0: units deploy wholly within the deployment zone.
+
+fn centre_disc() -> Vec<crate::objectives::Zone> {
+    crate::objectives::zones_of_list(&serde_json::json!([{"disc": {"c": [0, 0], "r_in": 12}}]))
+}
+
+/// The disc's bounding square (world metres), the recorded zone rectangle of a unit placed under it.
+fn disc_rect() -> Rect {
+    Rect::new(-0.3048, -0.3048, 0.6096, 0.6096)
+}
+
+fn disc_unit(models: &[(f64, f64)]) -> SettleUnit {
+    let mut u = unit(models);
+    u.zone = disc_rect();
+    u.shapes = centre_disc();
+    u
+}
+
+/// A trio in the disc's corner region: inside the bounding square, outside the disc (centre at about 15.7" from the
+/// middle). The verdict says out of zone; without the shape it would pass.
+#[test]
+fn a_unit_in_the_disc_rectangles_corner_is_out_of_its_zone_shape() {
+    let corner = trio(0.20, 0.24);
+    let v = judge(&[disc_unit(&corner)], &[2]);
+    assert!(v[0].out_of_zone > 0, "outside the disc: {:?}", v[0]);
+    let mut rect_only = disc_unit(&corner);
+    rect_only.shapes.clear();
+    assert_eq!(judge(&[rect_only], &[2])[0].out_of_zone, 0, "inside the bounding rectangle");
+}
+
+/// The finish walks a unit that left the disc back inside it as a whole (the table's `_deploy_zone_reshift` shape leg):
+/// after the finish every base is inside the disc. Without the shape the finish leaves it in the corner.
+#[test]
+fn the_finish_walks_a_unit_back_inside_its_zone_shape() {
+    let corner = trio(0.20, 0.24);
+    let mut units = vec![disc_unit(&corner)];
+    deploy_finish_fixed(&mut units, &[false], &empty_board(), &[], &[]);
+    let v = judge(&units, &[2]);
+    assert_eq!(v[0].out_of_zone, 0, "back inside the disc: {:?} {:?}", units[0].models, v[0]);
+    assert!(v[0].legal(), "{:?}", v[0]);
+    let mut old = vec![disc_unit(&corner)];
+    old[0].shapes.clear();
+    deploy_finish_fixed(&mut old, &[false], &empty_board(), &[], &[]);
+    old[0].shapes = centre_disc();
+    assert!(judge(&old, &[2])[0].out_of_zone > 0, "the rect-only finish leaves it outside the disc");
+}
+
+/// A straggler torn from its unit is re-placed by the repair inside the disc, never on a ring spot that is inside the
+/// bounding rectangle but outside the disc.
+#[test]
+fn the_coherency_repair_keeps_a_straggler_inside_the_zone_shape() {
+    // two linked bases near the disc's edge (x ~ 11"), the straggler torn 3" away inside the disc
+    let mut units = vec![disc_unit(&[(0.255, 0.0), (0.255, 0.033), (0.18, -0.10)])];
+    deploy_finish_fixed(&mut units, &[false], &empty_board(), &[], &[]);
+    let v = judge(&units, &[2]);
+    assert!(v[0].coherent && v[0].out_of_zone == 0, "repaired inside the disc: {:?} {:?}", units[0].models, v[0]);
 }
