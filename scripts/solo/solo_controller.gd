@@ -304,11 +304,6 @@ var ambush_reserve: Array = []
 ## Battle-log line the LAST reserve arrival owes (Ambush Beacon applied / a nearby beacon that did not
 ## apply); "" when the arrival was plain. The presentation layer prints it — the controller never logs.
 var last_arrival_note: String = ""
-## Deploy context stashed by deploy_army so the round-2 ambush arrival reuses the same objectives +
-## terrain classification (goal 003 P1).
-var _deploy_objectives: Array = []
-var _deploy_blocked_normal: Callable = Callable()
-var _deploy_blocked_flying: Callable = Callable()
 ## What the last activate_next_ai_unit did: {unit, target, action, can_shoot, dist_in} — main reads it
 ## to resolve shooting (P3) and the charge melee (P4).
 var last_report: Dictionary = {}
@@ -319,6 +314,9 @@ var _peeked_unit: GameUnit = null
 ## The presentation layer replays them as glide animation + base-width corridors; purely observational —
 ## positions are applied/broadcast before this is read.
 var last_move_paths: Array = []
+## Deploy context stashed by deploy_begin so the round-2 ambush arrival reuses the same objectives
+## (goal 003 P1).
+var _deploy_objectives: Array = []
 var _cargo_wait_logged: Dictionary = {}   # TC-081: one "waits inside" record per unit+round
 var _planner_intent: Dictionary = {}      # R3: rollout pick cached unit->act (consumed by _solve_planner)
 var _round_first_slot: Dictionary = {}    # D-wave: round -> slot that activated FIRST (seat detection)
@@ -9216,7 +9214,7 @@ static func _axis_scale(start: float, d: float, limit: float) -> float:
 ## split, D3 section per group (all-same re-roll), then one random unit at a time placed in its section
 ## as close as possible to the nearest objective — Scouts last, Ambush units into ambush_reserve.
 ## `zone` = the AI deployment zone in table XZ; `objectives` = XZ points; `blocked_normal` /
-## `blocked_flying` classify terrain for ground vs Strider/Flying units. Seeded → reproducible.
+## `blocked_flying` are not read (the rules core places by its own terrain). Seeded → reproducible.
 ## Returns {deployed, reserved, seed}.
 func deploy_army(zone: Rect2, objectives: Array, blocked_normal: Callable, blocked_flying: Callable, seed_value: int, gates: Dictionary = {}, zone_shapes: Array = []) -> Dictionary:
 	deploy_begin(zone, objectives, blocked_normal, blocked_flying, seed_value, gates, zone_shapes)
@@ -9228,7 +9226,7 @@ func deploy_army(zone: Rect2, objectives: Array, blocked_normal: Callable, block
 ## alternating turn); deploy_remaining() drains the queue (the one-click fallback and the fill-up
 ## when the human is out of units). Same rng draw order as the old all-at-once deploy_army, so a
 ## fixed seed still produces byte-identical placements.
-var _deploy_alt := {}   # {"zone", "queue", "all_units", "section_of", "occupied", "deployed", "seed", "forward_y", "blocked_normal", "blocked_flying"}
+var _deploy_alt := {}   # {"zone", "queue", "all_units", "section_of", "occupied", "deployed", "seed", "forward_y"}
 # D6a — Attack & Defend distance gates for the AI's main placements: {"min_from_enemy_in",
 # "max_from_friend_in", "min_from_marker_in"} in inches (a missing key = no such gate). {} = today's path.
 var _deploy_gates := {}
@@ -9236,17 +9234,14 @@ var _deploy_gates := {}
 var _deploy_zone_shapes: Array = []
 
 
-func deploy_begin(zone: Rect2, objectives: Array, blocked_normal: Callable, blocked_flying: Callable, seed_value: int, gates: Dictionary = {}, zone_shapes: Array = []) -> int:
+func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _blocked_flying: Callable, seed_value: int, gates: Dictionary = {}, zone_shapes: Array = []) -> int:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	_deploy_zone_shapes = zone_shapes
 	_deploy_gates = gates
-	# Stash the context so the round-2 ambush arrival reuses the same objectives + terrain rules.
+	# Stash the context so the round-2 ambush arrival reuses the same objectives.
 	_deploy_objectives = objectives
-	_deploy_blocked_normal = blocked_normal
-	_deploy_blocked_flying = blocked_flying
-	_deploy_alt = {"queue": [], "scout_queue": [], "deployed": 0, "seed": seed_value,
-		"blocked_normal": blocked_normal, "blocked_flying": blocked_flying}
+	_deploy_alt = {"queue": [], "scout_queue": [], "deployed": 0, "seed": seed_value}
 	# #230 (official Solo rules p.58): "the AI must always place random units in each
 	# [transport], trying to fill up its cargo limit" — filled BEFORE the queue build, so
 	# cargo rides its transport (S1.5) instead of deploying as its own drop. Lists without
@@ -9351,8 +9346,7 @@ func deploy_begin(zone: Rect2, objectives: Array, blocked_normal: Callable, bloc
 		scout_ids[int(id)] = true
 	_deploy_alt = {"zone": zone, "queue": main_queue, "scout_queue": scout_queue,
 		"all_units": all_units, "section_of": section_of, "occupied": [], "deployed": 0,
-		"seed": seed_value, "forward_y": forward_y, "scout_ids": scout_ids,
-		"blocked_normal": blocked_normal, "blocked_flying": blocked_flying}
+		"seed": seed_value, "forward_y": forward_y, "scout_ids": scout_ids}
 	_deploy_alt["main_total"] = main_queue.size()
 	return main_queue.size() + scout_queue.size()
 
@@ -9623,7 +9617,7 @@ func deploy_finish() -> void:
 			"zones": _deploy_zone_shapes_of.get(unit, []) if _deploy_zone_of.has(unit) else []})
 		units.append(unit)
 	var core: Object = ClassDB.instantiate("NmlCore")
-	var q := {"units": rows, "tray": tray, "table_ft": [half.x * 2.0 / 0.3048, half.y * 2.0 / 0.3048]}
+	var q := {"units": rows, "tray": tray, "table_ft": [half.x * 2.0 / 0.3048, half.y * 2.0 / 0.3048], "rules_epoch": AiActRecorder.rules_epoch}
 	var res: Dictionary = core.call("deploy_settle", JSON.stringify(q, "", false, true), AiActRecorder._terrain_line(terrain_type_at))
 	if res.is_empty():
 		push_error("NmlCore.deploy_settle refused the finish: %s" % str(core.call("last_error")))
