@@ -249,6 +249,10 @@ pub fn step_morale(statics: &[UnitStatic], state: &State, key: &str, args: &Mora
 mod morale_tests;
 
 #[cfg(test)]
+#[path = "tests/step_morale_golden_twins.rs"]
+mod morale_golden_twins;
+
+#[cfg(test)]
 #[path = "tests/round_markers.rs"]
 mod marker_tests;
 
