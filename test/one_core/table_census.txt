@@ -122,14 +122,14 @@ deploy_placement scripts/solo/solo_controller.gd:redeployment_pass 57 1
 deploy_placement scripts/solo/solo_controller.gd:repair_in_zone 3 2
 deploy_placement TOTAL 834 107
 deploy_reinforcement scripts/equipment_distributor.gd:detach_hero 16 1
-deploy_reinforcement scripts/main.gd:_reinforcement_arrivals 11 3
-deploy_reinforcement scripts/main.gd:_reinforcement_arrive_one 80 1
+deploy_reinforcement scripts/main.gd:_reinforcement_arrivals 11 1
+deploy_reinforcement scripts/main.gd:_reinforcement_arrive_one 83 2
 deploy_reinforcement scripts/main.gd:_reinforcement_blockers 19 2
 deploy_reinforcement scripts/main.gd:_reinforcement_model_radius 13 1
-deploy_reinforcement scripts/main.gd:_reinforcement_pick_spots 29 2
+deploy_reinforcement scripts/main.gd:_reinforcement_pick_spots 26 2
 deploy_reinforcement scripts/main.gd:_reinforcement_prefer_point 9 1
-deploy_reinforcement scripts/main.gd:_reinforcement_sacrifice 45 2
-deploy_reinforcement scripts/main.gd:_solo_reinforcement_ai_offers 16 2
+deploy_reinforcement scripts/main.gd:_reinforcement_sacrifice 45 3
+deploy_reinforcement scripts/main.gd:_solo_reinforcement_ai_offers 15 0
 deploy_reinforcement scripts/main.gd:solo_begin_reinforcement 23 1
 deploy_reinforcement scripts/solo/solo_controller.gd:REINFORCEMENT_EDGE_IN 4 1
 deploy_reinforcement scripts/solo/solo_controller.gd:REINFORCEMENT_RULE 3 5
@@ -137,13 +137,13 @@ deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_arrival_round
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_chain 14 1
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_copy_rules 13 1
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_due 14 1
-deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_due_round 8 2
-deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_edge_m 6 4
+deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_due_round 8 3
+deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_edge_m 6 5
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_enemy_ring_m 8 3
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_offered 6 2
-deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_refusal 24 2
+deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_refusal 24 3
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_shape 20 1
-deploy_reinforcement TOTAL 386 40
+deploy_reinforcement TOTAL 385 41
 deploy_sequence scripts/deployment_roll_off.gd:_host_roll 7 2
 deploy_sequence scripts/deployment_roll_off.gd:_init 9 13
 deploy_sequence scripts/deployment_roll_off.gd:_rng 3 2
@@ -339,7 +339,7 @@ ai_layer scripts/solo/solo_controller.gd:_difficulty_target_pick 50 The AI picks
 ai_layer scripts/solo/solo_controller.gd:_plan_for_round 61 Assigns AI units to markers, a choice among legal moves; called by _act, _commander_ranged_hold, _nearest_uncontrolled_objective and prime_round_plan.
 ai_layer scripts/solo/solo_controller.gd:_solve_position 122 The AI picks a spot among legal ones and the move door referees the move; called by _act and hit_and_run_move.
 ai_layer scripts/solo/solo_controller.gd:prime_round_plan 8 Starts the round's marker assignment for the AI; called by main.gd's AI turn pump (_run_solo_ai_turn, _solo_pump).
-ADAPTER LINES: 1274
+ADAPTER LINES: 1328
 adapter deployment scripts/deployment_roll_off.gd:on_command 10 relays the roll-off between host and guest; the dice come from the core door roll_off
 adapter deployment scripts/deployment_roll_off.gd:press 10 relays the roll-off between host and guest; the dice come from the core door roll_off
 adapter deployment scripts/deployment_roll_off.gd:reset 4 relays the roll-off between host and guest; the dice come from the core door roll_off
@@ -373,8 +373,10 @@ adapter deployment scripts/main.gd:_local_slot 9 reads this machine's player slo
 adapter deployment scripts/main.gd:_on_deployment_flip_toggled 16 deployment panel: shows a prompt and relays the click
 adapter deployment scripts/main.gd:_on_deployment_type_changed 27 deployment panel: shows a prompt and relays the click
 adapter deployment scripts/main.gd:_on_deployment_zones_visibility_toggled 18 deployment panel: shows a prompt and relays the click
-adapter deployment scripts/main.gd:_reinforcement_human_ghost 40 placement ghost for the returning unit: the player picks, the ghost refuses blocked spots
-adapter deployment scripts/main.gd:_reinforcement_owner_spots 21 asks the owning peer for a placement and returns it, else the core's spots
+adapter deployment scripts/main.gd:_reinforcement_human_ghost 35 placement ghost for the returning unit: the player picks, the ghost refuses blocked spots
+adapter deployment scripts/main.gd:_reinforcement_lost 14 lands the core's lost return: clears the promise and logs the rule line
+adapter deployment scripts/main.gd:_reinforcement_owner_spots 23 asks the owning peer for a placement and returns it, else the core's spots
+adapter deployment scripts/main.gd:_reinforcement_round_start 43 asks the core door reinforcement_round_start and lands its answer (arrive / lost / AI withdraw)
 adapter deployment scripts/main.gd:_solo_ambush_arrival_text 10 builds a log or prompt text from values other functions decided
 adapter deployment scripts/main.gd:_solo_await_resolution_idle 16 waits for an open prompt to close, decides nothing
 adapter deployment scripts/main.gd:_solo_deploy_panel_relayout 21 deployment panel: shows a prompt and relays the click
@@ -432,4 +434,4 @@ adapter deployment scripts/solo/solo_controller.gd:point_in_deploy_zone 5 return
 adapter deployment scripts/solo/solo_controller.gd:reinforcement_zone_text 7 builds a log or prompt text from values other functions decided
 adapter deployment scripts/terrain_overlay.gd:set_style_zones 7 draws zones or tray bands
 adapter deployment scripts/terrain_overlay.gd:style_zones 4 draws zones or tray bands
-TABLE LINES LEFT: 7125
+TABLE LINES LEFT: 7124
