@@ -7,7 +7,7 @@
 //! the attempt count is data-dependent (the gate compares the FULL attempt list).
 
 use crate::acts::{
-    rule_on, EPOCH_16_FREE_PLACEMENT, EPOCH_33_REDEPLOYMENT, EPOCH_122_REDEPLOY_BOOK, EPOCH_123_PLACE_NO_STACK, EPOCH_64_DEPLOY_LARGE_RESPOT, EPOCH_72_PLAYTEST_RULES,
+    rule_on, EPOCH_16_FREE_PLACEMENT, EPOCH_33_REDEPLOYMENT, EPOCH_122_REDEPLOY_BOOK, EPOCH_123_PLACE_NO_STACK, EPOCH_126_DEPLOY_CARGO_ABOARD, EPOCH_64_DEPLOY_LARGE_RESPOT, EPOCH_72_PLAYTEST_RULES,
     EPOCH_73_V36, EPOCH_105_ZONE_BASE_EDGE, EPOCH_113_ZONE_LAYOUT, EPOCH_114_ARRIVAL_LAYOUT,
 };
 use crate::objectives::Zone;
@@ -87,6 +87,11 @@ pub struct UnitSpec {
     #[serde(default)]
     pub points: i64,
     pub transport_capacity: i64,
+    /// The spaces this unit takes in a transport (`opr_army_manager.unit_embark_spaces`: its models, a non-Hero with
+    /// Tough(3) up to 3 each; negative = untransportable). `None` = 1, the unit-count stand-in every pre-126 spec carries.
+    /// Read by `deploy_begin`'s fill from `EPOCH_126_DEPLOY_CARGO_ABOARD`.
+    #[serde(default)]
+    pub embark_spaces: Option<i64>,
     /// The deploy yaw (the model node's `global_rotation.y`; 0.0 corpus-wide).
     pub facing_rad: f64,
     /// The true per-model shape groups (empty only for callers that never
@@ -1785,10 +1790,25 @@ pub struct SideQueue {
 /// SCOUT queue (:9036-9042, scouts deploy in their own phase after all other
 /// units). Nobody placed. Same draws in the same order as the old all-at-once
 /// body, so every recorded seed still replays byte-identically.
-fn deploy_begin(specs: &[UnitSpec], zone: &Rect, seed_value: i64) -> SideQueue {
+///
+/// From `EPOCH_126_DEPLOY_CARGO_ABOARD` the fill counts each candidate's `embark_spaces` (the table's `deploy_fill` door
+/// with `unit_embark_spaces`) and the filled cargo leaves the roster before the groups, sections and order are drawn: it
+/// rides its transport and is never its own drop or its own Ambush reserve (`SoloController.deploy_begin`'s `all_units`).
+fn deploy_begin(specs: &[UnitSpec], zone: &Rect, seed_value: i64, rules_epoch: u32) -> SideQueue {
     let mut rng = GodotRng::new(seed_value);
     let caps: Vec<i64> = specs.iter().map(|s| s.transport_capacity).collect();
-    let fills = transport_fill(&caps, &mut rng);
+    let aboard_on = rule_on(rules_epoch, EPOCH_126_DEPLOY_CARGO_ABOARD);
+    let fills = if aboard_on {
+        let needs: Vec<i64> = specs.iter().map(|s| s.embark_spaces.unwrap_or(1)).collect();
+        transport_fill_spaces(&caps, &needs, &mut rng)
+    } else {
+        transport_fill(&caps, &mut rng)
+    };
+    let roster: Vec<usize> = if aboard_on {
+        (0..specs.len()).filter(|&i| !fills.iter().any(|&(_, c)| c == i)).collect()
+    } else {
+        (0..specs.len()).collect()
+    };
     let out = SideDeploy {
         seed_value,
         fills: fills
@@ -1813,20 +1833,21 @@ fn deploy_begin(specs: &[UnitSpec], zone: &Rect, seed_value: i64) -> SideQueue {
         friend_bases: Vec::new(),
         placed_bases: Vec::new(),
     };
-    if specs.is_empty() {
+    if roster.is_empty() {
         return q; // deploy_begin's empty-roster early return (:8984)
     }
-    let groups = split_into_groups(specs.len(), &mut rng);
+    let groups = split_into_groups(roster.len(), &mut rng);
     let sections = assign_sections(groups.len(), &mut rng);
     for (g, members) in groups.iter().enumerate() {
-        for &i in members {
-            q.section_of[i] = sections[g];
+        for &j in members {
+            q.section_of[roster[j]] = sections[g];
         }
     }
-    q.out.reserved = specs.iter().filter(|s| s.ambush).map(|s| s.key.clone()).collect();
+    q.out.reserved = roster.iter().filter(|&&i| specs[i].ambush).map(|&i| specs[i].key.clone()).collect();
+    let deploying: Vec<UnitSpec> = roster.iter().map(|&i| specs[i].clone()).collect();
     // placement_order already yields the normals then the scouts (:9036-9042
     // splits it exactly so, :9195-9198 drains main-then-scout).
-    for &i in placement_order(specs, &mut rng).iter() {
+    for i in placement_order(&deploying, &mut rng).into_iter().map(|j| roster[j]) {
         if specs[i].scout {
             q.scouts.push(i);
         } else {
@@ -2048,7 +2069,7 @@ pub fn deploy_side_gated(
     seed_value: i64,
     rules_epoch: u32,
 ) -> SideDeploy {
-    let mut q = deploy_begin(specs, zone, seed_value);
+    let mut q = deploy_begin(specs, zone, seed_value, rules_epoch);
     q.zones = zones.map(|z| z.to_vec());
     q.gates = gates.copied();
     let walls = board.walls_world_tiered_m();
@@ -2139,7 +2160,7 @@ pub fn deploy_phased_reserving(
 ) -> InterleavedDeploy {
     let walls = board.walls_world_tiered_m();
     let specs = [specs1, specs2];
-    let mut q = [deploy_begin(specs1, zone1, seed1), deploy_begin(specs2, zone2, seed2)];
+    let mut q = [deploy_begin(specs1, zone1, seed1, rules_epoch), deploy_begin(specs2, zone2, seed2, rules_epoch)];
     let home = [(q[0].zone, q[0].forward_y), (q[1].zone, q[1].forward_y)];
     for k in 0..2 {
         q[k].gates = gates[k].copied();
@@ -2320,7 +2341,7 @@ pub fn deploy_interleaved_gated(
 ) -> InterleavedDeploy {
     let walls = board.walls_world_tiered_m();
     let specs = [specs1, specs2];
-    let mut q = [deploy_begin(specs1, zone1, seed1), deploy_begin(specs2, zone2, seed2)];
+    let mut q = [deploy_begin(specs1, zone1, seed1, rules_epoch), deploy_begin(specs2, zone2, seed2, rules_epoch)];
     q[0].zones = zones[0].map(|z| z.to_vec());
     q[1].zones = zones[1].map(|z| z.to_vec());
     q[0].gates = gates[0].copied();

@@ -339,7 +339,7 @@ _solo_unit_held 1
 _solo_unit_los_height_m 4
 _solo_unmodeled_logged 3
 _solo_update_los_line 2
-_solo_validate_target 23
+_solo_validate_target 5
 _solo_vengeance_on_destroyed 1
 _solo_versatile_latch_read 1
 _solo_vip_setup 1

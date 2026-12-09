@@ -51,7 +51,7 @@ func test_refusal_names_the_own_blocking_unit(timeout := 120000) -> void:
 	var shooter := _armed_unit(1, "Shooters", [Vector3.ZERO], 24)
 	var wall := _armed_unit(1, "OwnWall", [Vector3(6.0 * INCH, 0, 0)], 24)
 	var foe := _armed_unit(2, "Foes", [Vector3(12.0 * INCH, 0, 0)], 24)
-	var msg: String = _main._solo_validate_target(shooter, foe, false)
+	var msg: String = SoloHarness.target_check(_main, shooter, foe)
 	assert_str(msg).contains("no model has line of sight")
 	assert_str(msg) \
 		.override_failure_message("#205 — the refusal names no blocker (got: '%s'); a correct rule keeps reading as a bug" % msg) \
@@ -84,11 +84,11 @@ func test_a_joined_hero_sees_through_its_own_host_squad(timeout := 120000) -> vo
 	assert_int(_main._solo_sighted_count(hero, foe, 24)) \
 		.override_failure_message("D10 — a joined hero's line to the enemy is blocked by its OWN host squad") \
 		.is_greater(0)
-	assert_str(_main._solo_validate_target(hero, foe, false)).is_equal("")
+	assert_str(SoloHarness.target_check(_main, hero, foe)).is_equal("")
 
 
 func test_clear_lane_is_not_refused(timeout := 120000) -> void:
 	# Same setup minus the wall: the shot is valid — the detail must never invent a blocker.
 	var shooter := _armed_unit(1, "Shooters", [Vector3.ZERO], 24)
 	var foe := _armed_unit(2, "Foes", [Vector3(12.0 * INCH, 0, 0)], 24)
-	assert_str(_main._solo_validate_target(shooter, foe, false)).is_equal("")
+	assert_str(SoloHarness.target_check(_main, shooter, foe)).is_equal("")

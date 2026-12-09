@@ -108,7 +108,7 @@ func test_validate_refuses_an_aircraft_beyond_the_shrunk_reach(timeout := 120000
 	assert_bool(SoloController.is_aircraft(flyer)) \
 		.override_failure_message("fixture broken: the Aircraft rule did not resolve for the target") \
 		.is_true()
-	var refusal: String = _main._solo_validate_target(gunner, flyer, false)
+	var refusal: String = SoloHarness.target_check(_main, gunner, flyer)
 	assert_str(refusal) \
 		.override_failure_message("#231 — the 24\" rifle was allowed to target an Aircraft 20\" away (verdict: '%s')" % refusal) \
 		.contains("out of range")
@@ -116,10 +116,10 @@ func test_validate_refuses_an_aircraft_beyond_the_shrunk_reach(timeout := 120000
 	assert_str(refusal).contains("Aircraft -12")
 	# Counter-probe A: the same distance against a GROUND unit is a perfectly legal shot.
 	var grunts := _armed(2, "Grunts", [Vector3(0, 0, _x_for_gap(20.0))], [])
-	assert_str(_main._solo_validate_target(gunner, grunts, false)).is_equal("")
+	assert_str(SoloHarness.target_check(_main, gunner, grunts)).is_equal("")
 	# Counter-probe B: the same aircraft at 8" is inside the shrunk 12" — the shot stands.
 	E2EBoot.place_unit_at(flyer, Vector3(_x_for_gap(8.0), 0, 0))
-	assert_str(_main._solo_validate_target(gunner, flyer, false)).is_equal("")
+	assert_str(SoloHarness.target_check(_main, gunner, flyer)).is_equal("")
 
 
 func test_human_volley_drops_the_weapons_the_penalty_puts_out_of_reach(timeout := 120000) -> void:
@@ -133,7 +133,7 @@ func test_human_volley_drops_the_weapons_the_penalty_puts_out_of_reach(timeout :
 	assert_float(_main.solo_controller.nearest_melee_gap_in(gunner, flyer)) \
 		.override_failure_message("fixture broken: the shooter is not 20\" from the aircraft") \
 		.is_equal_approx(20.0, 0.5)
-	assert_str(_main._solo_validate_target(gunner, flyer, false)) \
+	assert_str(SoloHarness.target_check(_main, gunner, flyer)) \
 		.override_failure_message("fixture broken: the cannon should keep the aircraft a legal target") \
 		.is_equal("")
 	var fired := _volley_weapons(gunner, flyer)
