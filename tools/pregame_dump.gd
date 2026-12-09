@@ -87,7 +87,7 @@ static func write(out_dir: String, army1: String, army2: String, seed_v: int, di
 				pos.append([snappedf(node.global_position.x, 0.0001), snappedf(node.global_position.z, 0.0001)])
 			var pd: Dictionary = place.get("%d|%s" % [slot, uid], {})
 			units.append({"key": uid, "name": gu.get_name(), "section": int(pd.get("section", -1)),
-				"scout": SoloController.unit_has_scout(gu), "ambush": SoloController.unit_has_ambush(gu),
+				"scout": SoloController.unit_has_scout(gu), "ambush": bool(SoloController.reserve_claim_of(gu)["reserve"]),
 				"base_r_m": snappedf(solo._deploy_base_radius(solo._deploy_models(gu)), 0.0001),
 				# NML-1152 step 6c — the TRUE per-unit base shape, the gate ORACLE
 				# (equipment_distributor.gd:360-365 writes these; shape_for_model
