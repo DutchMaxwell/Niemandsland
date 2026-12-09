@@ -93,7 +93,7 @@ func test_charging_models_face_the_engaged_enemy_not_a_nearer_bystander() -> voi
 	var target := _unit(1, "Target", [Vector3(-0.05, 0, 0)])        # ~0.7" from the front model
 	var bystander := _unit(1, "Bystander", [Vector3(0.075, 0, 0.055)])
 	var solo := _world([ai, target, bystander])
-	solo.snap_charge(ai, target)   # main's AI charge resolution (main._run_ai_melee)
+	solo.face_nearest_enemy(ai, target)   # the activation tail after a reached charge (activate_next_ai_unit)
 	assert_float(solo.nearest_melee_gap_in(ai, target)).is_less_equal(SoloController.MELEE_ENGAGE_IN)
 	var rear := (ai.models[2] as ModelInstance).node
 	assert_bool(_nearest_foe(rear, [target, bystander]) == _nearest_foe(rear, [bystander])) \
@@ -120,13 +120,13 @@ func test_the_ai_army_faces_the_enemy_when_the_battle_begins() -> void:
 	_assert_all_face(ai, [human], "at the battle start")
 
 
-## Control: the player's models keep their yaw through the engine's snap of THEIR charge, the AI's
+## Control: the player's models keep their yaw through the engaged facing of THEIR charge, the AI's
 ## pile-in against them, the battle start and the AI's whole activation.
 func test_player_models_keep_their_facing() -> void:
 	var human := _unit(1, "Wall", [Vector3(0, 0, 0), Vector3(-0.04, 0, 0)], 0.7)
 	var ai := _unit(2, "Raider", [Vector3(0.068, 0, 0), Vector3(0.108, 0, 0)])   # ~0.8" from the front model
 	var solo := _world([human, ai])
-	solo.snap_charge(human, ai)
+	solo.face_nearest_enemy(human, ai)
 	solo.pile_in(ai, human)
 	solo.army_manager.start_game()
 	solo.activate_next_ai_unit()
