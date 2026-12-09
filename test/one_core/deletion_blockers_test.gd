@@ -883,6 +883,14 @@ func test_the_table_no_longer_repairs_the_deployment_finish() -> void:
 	assert_bool(finish.contains("_resolve_deploy_overlaps(")).override_failure_message("deploy_finish runs the table's overlap pass").is_false()
 
 
+## D5 DROP-SETTLE-B: the table's deployment overlap pass and its zone containment are gone with no caller left (the core's
+## `NmlCore.deploy_settle` separates and contains the finish). RED: put one of the three functions back.
+func test_the_table_no_longer_separates_the_deployment_finish() -> void:
+	var src := _source(CONTROLLER)
+	for f in ["func _resolve_deploy_overlaps(", "func _deploy_cfg_in_zone(", "func _deploy_zone_reshift("]:
+		assert_bool(src.contains(f)).override_failure_message("the table's deployment overlap pass is back: %s" % f).is_false()
+
+
 ## one-core-deploy 3.2 (D4 door): the Reinforcement round start is the core's (`NmlCore.reinforcement_round_start`, rules
 ## epoch 121). Both round starts call the door's beat; neither runs the table's own arrival search or AI offer any more.
 ## RED: put `_reinforcement_arrivals(` or `_solo_reinforcement_ai_offers(` back into a round start.
@@ -948,3 +956,13 @@ func test_no_table_code_decides_which_units_hold_the_start() -> void:
 	var tray := _span(_source("res://scripts/main.gd"), "func _units_still_on_tray(")
 	assert_bool(tray.contains("\"deploy_start_refusal\"")).override_failure_message("the start gate does not ask the core").is_true()
 	assert_bool(tray.contains("continue\n\t\tif ")).override_failure_message("the start gate filters the units itself").is_false()
+
+
+## one-core-deploy 3.2 (D4 DROP): the table's own Reinforcement beat is gone - the round-start search (`_reinforcement_arrivals`
+## with `SoloController.reinforcement_due`, which kept a missed copy's date) and the AI's own offer loop
+## (`_solo_reinforcement_ai_offers`); every round start asks `NmlCore.reinforcement_round_start`. RED: bring one back.
+func test_the_table_reinforcement_beat_is_gone() -> void:
+	var mn := _source("res://scripts/main.gd")
+	assert_str(_span(mn, "func _reinforcement_arrivals(")).override_failure_message("the table's arrival beat is back").is_empty()
+	assert_str(_span(mn, "func _solo_reinforcement_ai_offers(")).override_failure_message("the table's AI offer loop is back").is_empty()
+	assert_str(_span(_source(CONTROLLER), "static func reinforcement_due(")).override_failure_message("the table's due list is back").is_empty()
