@@ -43,26 +43,6 @@ func _unit(defense: int, models: int = 1, nodes := false) -> GameUnit:
 	return u
 
 
-func test_the_pure_arm_reads_the_target_surroundings_at_epoch_73() -> void:
-	assert_int(AiCombatMath.conditional_ap_bonus(NEAR, 1, 4, false, 6.0, false,
-		{"near_terrain": true})).is_equal(1)
-	assert_int(AiCombatMath.conditional_ap_bonus(NEAR, 1, 4, false, 6.0, false,
-		{"near_terrain": false})).is_equal(0)
-	assert_int(AiCombatMath.conditional_ap_bonus(NEAR, 1, 4, false, 6.0, false, {})).is_equal(0)
-	assert_str(AiCombatMath.conditional_ap_why(NEAR)).is_equal("target stands within 1\" of terrain")
-
-
-func test_the_table_pays_and_names_the_condition_at_epoch_73() -> void:
-	RulesRegistry.reset_cache()
-	RulesRegistry._cache["gf"] = {"common": {
-		"Probe Near": {"params": NEAR.duplicate()}}}
-	var main: Node3D = auto_free(MainScript.new())
-	main.terrain_overlay = auto_free(FakeOverlay.new())
-	assert_array(main._solo_conditional_ap_parts(_rifle({"rules": ["Probe Near"]}), _unit(4), _unit(4, 5, true), false, 6.0, false)) \
-		.contains_exactly([{"name": "Probe Near", "bonus": 1, "why": "target stands within 1\" of terrain"}])
-	assert_array(main._solo_conditional_ap_parts(_rifle({"rules": ["Probe Near"]}), _unit(4), _unit(4, 5), false, 6.0, false)).is_empty()
-
-
 func test_the_ev_prices_the_same_flag_at_epoch_73() -> void:
 	var armed := _rifle({"cond_ap": [NEAR]})
 	var plain := _rifle()

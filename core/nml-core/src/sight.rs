@@ -114,10 +114,17 @@ pub fn model_height_m(radius_m: f64) -> f64 {
 /// into the height table, as `_solo_model_base_mm` does: the half-axes come off the profile's `base_w_mm` /
 /// `base_d_mm`, the recorded radius carrying the model's Tough scale. A round base reads `radius * 2000` as before.
 fn model_height_at(state: &State, unit: usize, radius_m: f64, rules_epoch: u32) -> f64 {
+    model_height_shaped_m(state.base_shape(unit), radius_m, rules_epoch)
+}
+
+/// `model_height_at` off a base shape instead of a captured unit: the ONE model height every sight caller reads (the
+/// table's gate, ruler, sight fan and effects hand the shape in through the binding). `radius_m` is the circumscribing
+/// radius, as `State::radii` records it.
+pub fn model_height_shaped_m(shape: crate::geom::BaseShape, radius_m: f64, rules_epoch: u32) -> f64 {
     if !rule_on(rules_epoch, EPOCH_73_V36) {
         return model_height_m(radius_m);
     }
-    let (sx, sz) = state.base_shape(unit).semis(radius_m);
+    let (sx, sz) = shape.semis(radius_m);
     height_in_for_base_mm((sx + sz) * 1000.0) * IN2M
 }
 
@@ -133,7 +140,7 @@ pub struct Cyl {
 
 impl Cyl {
     #[inline]
-    fn eye(&self) -> [f64; 3] {
+    pub fn eye(&self) -> [f64; 3] {
         [self.c[0], self.y1, self.c[1]]
     }
 }
@@ -363,26 +370,32 @@ fn seg_seg(p1: [f64; 2], p2: [f64; 2], p3: [f64; 2], p4: [f64; 2]) -> Option<[f6
 /// `VolumetricLos.first_blocking_unit_key` — a model standing in the line, then
 /// the closed-gap pass: a gap of less than 1" between two models of the SAME
 /// unit counts as closed, and in 3D that wall is only as tall as the shorter of
-/// the pair. `blockers` are pre-excluded (the shooter's and the target's own
-/// units never block), so there is no per-call exclude list.
-fn blocked_by_model(a: [f64; 3], b: [f64; 3], blockers: &[Blocker]) -> bool {
-    let mut by_unit: HashMap<usize, Vec<&Blocker>> = HashMap::new();
+/// the pair. The unit of the first blocker, `None` when the lane is clear. Units
+/// for which `skip` holds never block (the game's shooter and target chains);
+/// `blockers_of` pre-excludes them instead. The order is the input order (the
+/// direct pass) and the first-seen unit order (the gap pass), so a refusal names
+/// the same blocker on every run.
+pub fn first_blocking_unit(a: [f64; 3], b: [f64; 3], blockers: &[Blocker], skip: impl Fn(usize) -> bool) -> Option<usize> {
+    let mut by_unit: Vec<(usize, Vec<&Cyl>)> = Vec::new();
     for bl in blockers {
-        if bl.aircraft {
+        if bl.aircraft || skip(bl.unit) {
             continue; // an Aircraft base is transparent (GF v3.5.1 p.13)
         }
         if hits_cyl(a, b, &bl.cyl) {
-            return true;
+            return Some(bl.unit);
         }
-        by_unit.entry(bl.unit).or_default().push(bl);
+        match by_unit.iter_mut().find(|(u, _)| *u == bl.unit) {
+            Some((_, v)) => v.push(&bl.cyl),
+            None => by_unit.push((bl.unit, vec![&bl.cyl])),
+        }
     }
     let (a2, b2) = ([a[0], a[2]], [b[0], b[2]]);
     let seg = [b2[0] - a2[0], b2[1] - a2[1]];
     let l2 = seg[0] * seg[0] + seg[1] * seg[1];
-    for models in by_unit.values() {
+    for (unit, models) in &by_unit {
         for i in 0..models.len() {
             for j in i + 1..models.len() {
-                let (m, n) = (&models[i].cyl, &models[j].cyl);
+                let (m, n) = (models[i], models[j]);
                 if (m.c[0] - n.c[0]).hypot(m.c[1] - n.c[1]) - m.r - n.r >= CLOSED_GAP_M {
                     continue;
                 }
@@ -393,12 +406,12 @@ fn blocked_by_model(a: [f64; 3], b: [f64; 3], blockers: &[Blocker]) -> bool {
                     0.0
                 };
                 if a[1] + (b[1] - a[1]) * t < m.y1.min(n.y1) {
-                    return true;
+                    return Some(*unit);
                 }
             }
         }
     }
-    false
+    None
 }
 
 /// `VolumetricLos.has_los`. `to_aircraft` is the P6 rule: an Aircraft is
@@ -410,6 +423,18 @@ pub fn has_los(
     zones: &[Zone],
     blockers: &[Blocker],
 ) -> bool {
+    has_los_skipping(from, to, to_aircraft, zones, blockers, |_| false)
+}
+
+/// `has_los` with the units for which `skip` holds left out of `blockers` — `VolumetricLos.has_los`'s `exclude`.
+pub fn has_los_skipping(
+    from: &Cyl,
+    to: &Cyl,
+    to_aircraft: bool,
+    zones: &[Zone],
+    blockers: &[Blocker],
+    skip: impl Fn(usize) -> bool,
+) -> bool {
     let (a, b) = (from.eye(), to.eye());
     let d2 = (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2);
     if d2 < MIN_SPAN_M * MIN_SPAN_M {
@@ -418,7 +443,7 @@ pub fn has_los(
     if to_aircraft {
         return true;
     }
-    if blocked_by_model(a, b, blockers) {
+    if first_blocking_unit(a, b, blockers, skip).is_some() {
         return false;
     }
     for z in zones {
@@ -1096,6 +1121,36 @@ mod tests {
         // Widen the same pair past 1" and the lane opens again.
         let wide = [blocker(-1.5, 6.0, 40.0, 7), blocker(1.5, 6.0, 40.0, 7)];
         assert!(has_los(&from, &to, false, &[], &wide));
+    }
+
+    /// The refusal names WHO blocks: the first model in the line (input order), else the unit whose closed gap
+    /// walls it; a skipped unit (the shooter's or the target's chain) never blocks, and `has_los_skipping` agrees.
+    #[test]
+    fn the_first_blocker_is_named_and_a_skipped_unit_never_blocks() {
+        let (from, to) = (cyl(0.0, 0.0, 32.0), cyl(0.0, 12.0, 32.0));
+        let (a, b) = (from.eye(), to.eye());
+        let two = [blocker(0.0, 4.0, 32.0, 3), blocker(0.0, 8.0, 32.0, 9)];
+        assert_eq!(first_blocking_unit(a, b, &two, |_| false), Some(3));
+        assert_eq!(first_blocking_unit(a, b, &two, |u| u == 3), Some(9));
+        assert_eq!(first_blocking_unit(a, b, &two, |u| u == 3 || u == 9), None);
+        assert!(has_los_skipping(&from, &to, false, &[], &two, |u| u == 3 || u == 9));
+        assert!(!has_los_skipping(&from, &to, false, &[], &two, |u| u == 3));
+        let gap = [blocker(-1.0, 6.0, 40.0, 5), blocker(1.0, 6.0, 40.0, 5)];
+        assert_eq!(first_blocking_unit(a, b, &gap, |_| false), Some(5));
+        assert_eq!(first_blocking_unit(a, b, &gap, |u| u == 5), None);
+    }
+
+    /// The shaped height is the captured one: a round base reads `r * 2000`; from `EPOCH_73_V36` an oval reads the
+    /// mean of its axes (a 75x42 oval: mean 58.5 mm), before it the circumscribed size.
+    #[test]
+    fn the_shaped_height_reads_the_mean_axis_of_an_oval_from_its_epoch() {
+        use crate::geom::BaseShape;
+        let r = 75.0f64.hypot(42.0) / 2000.0;
+        let oval = BaseShape::Oval { w_mm: 75.0, d_mm: 42.0, yaw: 0.0 };
+        assert_eq!(model_height_shaped_m(BaseShape::Round, 0.016, EPOCH_73_V36), model_height_m(0.016));
+        let mean = model_height_shaped_m(oval, r, EPOCH_73_V36);
+        assert!((mean - height_in_for_base_mm(58.5) * IN2M).abs() < 1e-9, "{mean}");
+        assert_eq!(model_height_shaped_m(oval, r, EPOCH_73_V36 - 1), model_height_m(r));
     }
 
     fn board(cells: &[(i64, i64, i32)]) -> Terrain {

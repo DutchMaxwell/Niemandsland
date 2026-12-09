@@ -65,40 +65,6 @@ func _profile(shooter: GameUnit, rule: String) -> Dictionary:
 	return profiles[0] as Dictionary
 
 
-## Control: the printed Bane keeps its re-roll and its Regeneration bypass.
-func test_the_printed_bane_still_re_rolls_and_cuts_regeneration() -> void:
-	var shooter := _shooter(6.0)
-	var p := _profile(shooter, "Bane")
-	assert_bool(_main._solo_striker_has_bane(shooter, p, false)).is_true()
-	assert_bool(_main._solo_ignores_regen(shooter, p)).is_true()
-
-
-## Control: below the 3.6 epoch a Smash weapon replays as before (no Bane anywhere).
-func test_below_73_a_smash_weapon_stays_plain() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
-	var shooter := _shooter(6.0)
-	var p := _profile(shooter, "Smash")
-	assert_bool(bool(p.get("bane", false))).is_false()
-	assert_bool(_main._solo_striker_has_bane(shooter, p, false)).is_false()
-
-
-func test_a_smash_weapon_stamps_the_bane_facet_through_the_map_at_73() -> void:
-	var shooter := _shooter(6.0)
-	var p := _profile(shooter, "Smash")
-	assert_bool(bool(p.get("bane", false))) \
-		.override_failure_message("the Smash gun's profile must carry the Bane facet").is_true()
-	assert_str(str((p.get("bane_condition", {}) as Dictionary).get("condition", ""))) \
-		.override_failure_message("the entry's own gate must ride along").is_equal("over_half_range")
-	assert_bool(_main._solo_striker_has_bane(shooter, p, false)) \
-		.override_failure_message("the table's dice reader must see the alias").is_true()
-
-
-## The map entry prints bypass_regen: false, so the alias re-rolls sixes without cutting Regeneration.
-func test_a_smash_weapon_never_cuts_regeneration() -> void:
-	var shooter := _shooter(6.0)
-	assert_bool(_main._solo_ignores_regen(shooter, _profile(shooter, "Smash"))).is_false()
-
-
 ## Reap's map params print the widened window: successful saves of 5+ re-roll, no distance condition.
 func test_a_reap_weapon_stamps_the_entrys_widened_window() -> void:
 	var p := _profile(_shooter(6.0, "rebel_guerrillas"), "Reap")

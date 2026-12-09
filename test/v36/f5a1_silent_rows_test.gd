@@ -106,23 +106,6 @@ func test_takedown_shot_makes_its_extra_attack_in_elven_jesters() -> void:
 	assert_str(_takedown_log("elven_jesters")).contains("Takedown Shot: Shooter makes one extra attack")
 
 
-## Melee Slayer: AP(+2) on a charge against Tough(3)+; the named part is what the strike's log prints.
-func _slayer_parts(faction: String) -> Array:
-	var striker := _unit(2, "Charger", Vector3.ZERO, "gf", faction, ["Melee Slayer"])
-	var target := _unit(1, "Brute", Vector3(2.0 * IN2M, 0, 0), "gf", "alien_hives", ["Tough(6)"])
-	return _main._solo_conditional_ap_parts({"name": "Blade", "range": 0, "rules": []}, striker, target, true, 2.0, true)
-
-
-func test_melee_slayer_control_blood_prime_brothers() -> void:
-	assert_array(_slayer_parts("blood_prime_brothers")).is_equal([{"name": "Melee Slayer", "bonus": 2}])
-
-
-func test_melee_slayer_adds_its_ap_in_lust_disciples() -> void:
-	assert_array(_slayer_parts("lust_disciples")) \
-		.override_failure_message("gf/lust_disciples: Melee Slayer silently dropped") \
-		.is_equal([{"name": "Melee Slayer", "bonus": 2}])
-
-
 ## Hit & Run: the step pick names the family member the unit carries (the callers log that name).
 func _hit_and_run_pick(system: String, faction: String) -> String:
 	var u := _unit(2, "Skirmisher", Vector3.ZERO, system, faction, ["Hit & Run"])

@@ -208,8 +208,6 @@ test/v36/sho_06e_test.gd
 test/v36/sho_10_test.gd
 test/v36/sho_14e_test.gd
 test/v36/sho_17e_test.gd
-test/v36/sho_18bfix_test.gd
-test/v36/sho_20_test.gd
 test/v36/ux_08a_test.gd
 test/v36/ux_18_test.gd
 test/vehicle_base_alignment_test.gd
