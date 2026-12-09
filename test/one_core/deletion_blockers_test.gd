@@ -663,6 +663,14 @@ func test_the_write_only_volley_stamps_are_gone() -> void:
 		assert_bool(main_src.contains(key)).override_failure_message("main.gd still writes %s" % key).is_false()
 
 
+## wounds lane PR-C: the table's own hero morale aura is gone; the core decides where a Hero lends (`hero_morale_available`).
+func test_the_table_hero_morale_aura_is_gone() -> void:
+	assert_str(_span(_source(MAIN), "func _solo_aura_hero_for_morale(")).override_failure_message("the table's hero aura is back").is_empty()
+	var probes := _span(_source("res://scripts/solo/core_activation.gd"), "static func hero_morale_probes(")
+	assert_str(probes).override_failure_message("hero_morale_probes not found: the scan is blind").is_not_empty()
+	assert_bool(probes.contains("_solo_aura_hero_for_morale(")).is_false()
+
+
 ## movement lane PR-1: the table's charge snap is gone; a charge lands on the core move door's snap (`NmlCore.unit_move`
 ## snap_in), the preview and the position-parity tool read that answer. RED: bring the table translation back.
 func test_the_table_charge_snap_is_gone() -> void:
@@ -991,3 +999,14 @@ func test_the_table_reinforcement_beat_is_gone() -> void:
 	assert_str(_span(mn, "func _reinforcement_arrivals(")).override_failure_message("the table's arrival beat is back").is_empty()
 	assert_str(_span(mn, "func _solo_reinforcement_ai_offers(")).override_failure_message("the table's AI offer loop is back").is_empty()
 	assert_str(_span(_source(CONTROLLER), "static func reinforcement_due(")).override_failure_message("the table's due list is back").is_empty()
+
+
+## The guided deployment's blocked-terrain callables were stored and never read: the AI's spots come from the core door
+## deploy_place, which carries its own terrain. The fields, the dict keys and the main.gd plumbing are gone. RED: bring one back.
+func test_the_unread_deploy_blocked_callables_are_gone() -> void:
+	var sc := _source(CONTROLLER)
+	for gone in ["_deploy_blocked_normal", "_deploy_blocked_flying", "\"blocked_normal\"", "\"blocked_flying\""]:
+		assert_bool(sc.contains(gone)).override_failure_message("solo_controller.gd still holds %s" % gone).is_false()
+	var mn := _source(MAIN)
+	for gone in ["make_blocked_tests(", "\"blocked_normal\"", "\"blocked_flying\""]:
+		assert_bool(mn.contains(gone)).override_failure_message("main.gd still holds %s" % gone).is_false()
