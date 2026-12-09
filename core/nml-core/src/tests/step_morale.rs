@@ -175,7 +175,7 @@ fn tail(lines: &[crate::logline::LogLine], n: usize) -> Vec<&str> {
 /// Captain 1 = 4 dice) and lands the wound past the host on the hero; below it, the host's 3 dice on the host only.
 #[test]
 fn activation_no_retreat_rolls_the_whole_unit_from_epoch_129() {
-    for (epoch, dice, hero_alive) in [(crate::acts::EPOCH_127_ROTATED_GRID_CELLS, 3, 1), (crate::acts::EPOCH_129_NO_RETREAT_UNIT, 4, 0)] {
+    for (epoch, dice, hero_alive) in [(crate::acts::EPOCH_128_DEPLOY_COHERENCY_HEIGHT, 3, 1), (crate::acts::EPOCH_129_NO_RETREAT_UNIT, 4, 0)] {
         let (mut st, statics) = joined(3);
         let mut tray = crate::dice::Tray::supplied(vec![vec![2], vec![1; dice]]);
         let mut shot = crate::dice::ShootResult::default();

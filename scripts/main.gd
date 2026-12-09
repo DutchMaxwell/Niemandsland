@@ -3818,12 +3818,6 @@ func _on_solo_deploy_pressed() -> void:
 	if terrain_overlay != null:
 		for o in terrain_overlay.get_objectives():
 			objectives.append(Vector2(o.x, o.z))
-	# The ONE deploy terrain rule (NML-1088b): the physics probe against solid props, the container/ruin
-	# wall test on the overlay DATA, and the terrain class. It lives in AiDeployment so the arena harness
-	# deploys by exactly this rule — same seed, same placement, arena game or interactive game.
-	var blocked_tests: Dictionary = AiDeployment.make_blocked_tests(terrain_overlay)
-	var blocked_normal: Callable = blocked_tests["normal"]
-	var blocked_flying: Callable = blocked_tests["flying"]
 	# Seeded for reproducibility (solo convention); the seed lands in the console + battle log.
 	var seed_value: int = int(Time.get_unix_time_from_system()) % 100000
 	# "Start Deployment" (maintainer flow 2026-07-23, GF v3.5.1 p.6 verbatim): roll-off → the WINNER
@@ -3833,8 +3827,7 @@ func _on_solo_deploy_pressed() -> void:
 	# then the game starts with the roll-off winner taking round 1's first turn (p.7).
 	# The roll-off is the player's own step (maintainer 03.12.): nothing is rolled until "Roll off" is pressed.
 	_solo_deploy_fsm = {"phase": "rolloff", "human_turn": false,
-		"human_out": false, "objectives": objectives, "blocked_normal": blocked_normal,
-		"blocked_flying": blocked_flying, "seed": seed_value, "w": w, "d": d, "depth": depth,
+		"human_out": false, "objectives": objectives, "seed": seed_value, "w": w, "d": d, "depth": depth,
 		"human_placed": {}, "outcome": []}
 	_solo_deploy_ui_show("Deployment roll-off: you and NACHTMAHR each roll one die. The higher die picks a table edge and deploys first.",
 		"Roll off", _solo_deploy_roll_off)
@@ -4207,8 +4200,7 @@ func _solo_deploy_begin_side(ai_neg_z: bool) -> void:
 	var zmin: float = (-d / 2.0) if ai_neg_z else (d / 2.0 - depth)
 	var zone := Rect2(Vector2(-w / 2.0, zmin), Vector2(w, depth))
 	var queued: int = solo_controller.deploy_begin(zone, _solo_deploy_fsm.get("objectives", []),
-		_solo_deploy_fsm.get("blocked_normal", Callable()), _solo_deploy_fsm.get("blocked_flying", Callable()),
-		int(_solo_deploy_fsm.get("seed", 0)), _solo_deploy_gates_for(solo_controller.ai_slot))
+		Callable(), Callable(), int(_solo_deploy_fsm.get("seed", 0)), _solo_deploy_gates_for(solo_controller.ai_slot))
 	print("[Solo/AI] deployment queued: %d AI unit(s) (%d scouts held for the scout phase)" % [
 		queued, solo_controller.deploy_scouts_pending()])
 	# Ambush reserves on BOTH sides (GF/AoF v3.5.1 p.13 "May be set aside before deployment") —
@@ -8731,32 +8723,6 @@ func _solo_unit_wounds_now(unit: GameUnit) -> int:
 	return total
 
 
-const HERO_AURA_TOUGH := 9
-const HERO_AURA_REACH_IN := 6.0
-
-## Rules 3.6 hero aura (epoch 73): the friendly Hero with the best Quality, if it beats `own_quality`, that
-## lends `unit` its morale test: alive, not Shaken, in play, Tough(9)+, within 6" base edge to base edge
-## (`nearest_melee_gap_in`, the Spell Conduit measure). Such a Hero cannot be joined, so it is its own unit.
-## {} when no Hero helps, else {"hero": GameUnit, "quality": int}.
-func _solo_aura_hero_for_morale(unit: GameUnit, own_quality: int) -> Dictionary:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 or opr_army_manager == null or solo_controller == null:
-		return {}
-	var best: Dictionary = {}
-	for u in opr_army_manager.get_game_units_for_player(int(unit.unit_properties.get("player_id", 0))):
-		var hero := u as GameUnit
-		if hero == null or hero == unit or hero.get_alive_count() <= 0 or hero.is_shaken \
-				or SoloController.unit_in_reserve(hero) or unit.get_attached_heroes().has(hero):
-			continue
-		if not hero.is_hero() or AiEv.unit_rating(hero, "Tough") < HERO_AURA_TOUGH:
-			continue
-		var quality: int = hero.get_quality()
-		if quality >= int(best.get("quality", own_quality)):
-			continue
-		if solo_controller.nearest_melee_gap_in(unit, hero) <= HERO_AURA_REACH_IN:
-			best = {"hero": hero, "quality": quality}
-	return best
-
-
 func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken: bool, core_said := false) -> bool:   # core_said: the door said the line
 	match outcome:
 		"passed":
@@ -11639,13 +11605,25 @@ func _solo_reserve_table_presence() -> Dictionary:
 func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 	if solo_controller == null or battle_log == null or opr_army_manager == null:
 		return
+	# The ring this arrival must keep, base to base: its own (GF v3.6 p.13 Ambush "over 9\" away from enemy units";
+	# Infiltrate "over 3\" away"), or an enemy's wider Repel Ambushers ("Enemy units using Ambush must be set up over
+	# 12\" away from this model's unit"). The worst shortfall is named.
+	var own_in: float = solo_controller._reserve_min_enemy_dist_m(gu) / SoloController.INCHES_TO_METERS
 	var worst := INF
+	var ring_in := own_in
+	var repel := false
 	for e in opr_army_manager.get_game_units_for_player(solo_controller.ai_slot):
 		var eu := e as GameUnit
 		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu):
 			continue
-		worst = minf(worst, solo_controller.nearest_melee_gap_in(gu, eu))
-	if worst >= 9.0:
+		var repel_in: float = SoloController.repel_ambush_dist_m(eu) / SoloController.INCHES_TO_METERS
+		var need: float = maxf(own_in, repel_in)
+		var gap: float = solo_controller.nearest_melee_gap_in(gu, eu)
+		if gap < need and (worst == INF or need - gap > ring_in - worst):
+			worst = gap
+			ring_in = need
+			repel = repel_in > own_in
+	if worst == INF:
 		return
 	# Ambush Beacon (maintainer ruling): inside a friendly beacon's 6" EVERY enemy distance restriction
 	# falls away — the 9" ring and an enemy's Repel Ambushers 12" alike. A unit counts as deployed
@@ -11665,8 +11643,9 @@ func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 		beacon_note = " — Ambush Beacon not used: %s is %.1f\" away (the waiver needs %d\" or less)" % [
 			str(near["name"]), float(near["dist_in"]), int(round(float(near["radius_in"])))]
 	_warn_table_rule(
-		"⚠ %s stands %.1f\" from an enemy — Ambush arrivals must be >9\" away (%s); nudge it out (or house-rule it)%s" % [
-			gu.get_name(), worst, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu)), beacon_note])
+		"⚠ %s stands %.1f\" from an enemy — Ambush arrivals must be >%d\" away%s (%s); nudge it out (or house-rule it)%s" % [
+			gu.get_name(), worst, roundi(ring_in), " (Repel Ambushers)" if repel else "",
+			OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu)), beacon_note])
 
 
 ## The friendly beacon covering `gu` ({} when none): ANY alive model of the unit inside a beacon
