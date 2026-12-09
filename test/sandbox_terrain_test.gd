@@ -277,13 +277,16 @@ func _shape(terrain_type: int, footprint: Vector2, slabs: Array) -> Dictionary:
 		"yaw": 0.0, "slabs": slabs}
 
 
-func _boxes(o: Node3D, solid: bool) -> Array:
-	var out: Array = []
-	var volumes: Array = o.los_volumes()
-	for v: Dictionary in volumes:
-		if String(v.get("kind", "box")) == "box" and bool(v.get("solid", true)) == solid:
-			out.append(v)
-	return out
+## The free pieces as the core reads them: the `sandbox` entries of the terrain line the game header carries.
+func _line_pieces(o: Node3D) -> Array:
+	return AiActRecorder.terrain_line_of(o)["sandbox"]
+
+
+## Terrain-only sight across the table centre along x, `half_in` inches each side, 1"-tall models standing `y_in` up.
+func _clear_across(o: Node3D, half_in: float, y_in: float = 0.0) -> bool:
+	var k := INCHES_TO_METERS
+	return bool(o.sight().terrain_los(PackedFloat64Array([-half_in * k, y_in * k, 0.0, 0.0125, k]),
+		PackedFloat64Array([half_in * k, y_in * k, 0.0, 0.0125, k]), false))
 
 
 func _tops_inches(volumes: Array) -> Array:
@@ -309,27 +312,28 @@ func test_multi_storey_ruin_exposes_a_floor_slab_per_arm_above_the_table() -> vo
 			.is_equal_approx(SandboxTerrainProp.FLOOR_THICKNESS_M, 1e-9)
 
 
-func test_overlay_folds_shelf_floor_slabs_in_as_solid_boxes() -> void:
+func test_overlay_hands_the_core_the_shelf_floor_slabs() -> void:
 	var prop := _prop("ruin_large_3f", ObjectManager.SandboxPropKind.RUIN, Vector2(9, 6), [0.0, 3.0, 6.0])
 	var o := _overlay_fed([_shape(OverlayScript.TerrainType.RUINS, Vector2(9, 6), prop.floor_slabs_world())])
-	var solids := _boxes(o, true)
-	assert_int(solids.size()).is_equal(4)
-	assert_array(_tops_inches(solids)).is_equal([3.0, 6.0])
+	var pieces := _line_pieces(o)
+	assert_int(pieces.size()).is_equal(1)
+	var slabs: Array = (pieces[0] as Dictionary).get("slabs", [])
+	assert_int(slabs.size()).is_equal(4)
+	assert_array(_tops_inches(slabs)).is_equal([3.0, 6.0])
 
 
 func test_shelf_ruin_hull_is_area_terrain_six_inches_tall() -> void:
-	# The piece itself stays AREA terrain (see in/out, not through) at the two-storey ruin height.
+	# The piece itself stays AREA terrain (see in/out, not through) at the two-storey ruin height (before rules 3.6).
 	var o := _overlay_fed([_shape(OverlayScript.TerrainType.RUINS, Vector2(9, 6), [])])
-	var areas := _boxes(o, false)
-	assert_int(areas.size()).is_equal(1)
-	assert_array(_tops_inches(areas)).is_equal([OverlayScript.RUIN_ZONE_HEIGHT_INCHES])
+	assert_int(int((_line_pieces(o)[0] as Dictionary)["type"])).is_equal(OverlayScript.TerrainType.RUINS)
+	assert_bool(_clear_across(o, 8.0)).is_false()
+	assert_bool(_clear_across(o, 8.0, OverlayScript.RUIN_ZONE_HEIGHT_INCHES + 0.2)).is_true()
 
 
 func test_shelf_forest_hull_is_area_terrain_of_tree_height() -> void:
 	var o := _overlay_fed([_shape(OverlayScript.TerrainType.FOREST, Vector2(6, 6), [])])
-	var areas := _boxes(o, false)
-	assert_int(areas.size()).is_equal(1)
-	assert_array(_tops_inches(areas)).is_equal([OverlayScript.TREE_HEIGHT_INCHES])
+	assert_bool(_clear_across(o, 6.0)).is_false()
+	assert_bool(_clear_across(o, 6.0, OverlayScript.TREE_HEIGHT_INCHES + 0.2)).is_true()
 
 
 # === Free-placed pieces are typed by kind and listed once (main._sandbox_terrain_shapes) ===
@@ -372,10 +376,12 @@ func test_free_solid_is_typed_container() -> void:
 
 func test_free_solid_is_one_solid_box_of_container_height() -> void:
 	var o := _overlay_fed([_solid_shape(0.0)])
-	var solids := _boxes(o, true)
-	assert_int(solids.size()).is_equal(1)
-	assert_array(_tops_inches(solids)).is_equal([OverlayScript.CONTAINER_HEIGHT_INCHES])
-	assert_int(_boxes(o, false).size()).is_equal(0)   # never area terrain: no see-in/out exception
+	assert_int(_line_pieces(o).size()).is_equal(1)
+	assert_bool(_clear_across(o, 6.0)).is_false()
+	assert_float(o.surface_y_at(Vector2.ZERO)).is_equal_approx(OverlayScript.CONTAINER_HEIGHT_INCHES * INCHES_TO_METERS, 1e-6)
+	# Solid, never area terrain: a model standing inside the footprint cannot see out of it.
+	assert_bool(bool(o.sight().terrain_los(PackedFloat64Array([0.0, 0.0, 0.0, 0.0125, 0.0254]),
+		PackedFloat64Array([6.0 * INCHES_TO_METERS, 0.0, 0.0, 0.0125, 0.0254]), false))).is_false()
 
 
 func test_free_solid_footprint_is_exact_at_any_yaw() -> void:

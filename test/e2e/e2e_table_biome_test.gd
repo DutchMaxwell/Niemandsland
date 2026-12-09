@@ -50,7 +50,7 @@ func _sun() -> DirectionalLight3D:
 
 
 ## Paint ruins (zone + wall models), a forest and a container onto the live overlay, as the map layout
-## editor does (the same calls los_volumes_test uses).
+## editor does (the same calls overlay_sight_test uses).
 func _paint_terrain() -> void:
 	var overlay: Node3D = _main.terrain_overlay
 	var table := Vector2(6, 4)
@@ -141,7 +141,7 @@ func _open_ground(ground: ShaderMaterial, p: Vector2) -> bool:
 
 func test_dressing_adds_no_collider_and_keeps_line_of_sight_geometry(timeout := 180000) -> void:
 	await _paint_terrain()
-	var volumes: Array = _main.terrain_overlay.los_volumes().duplicate(true)
+	var sight_line: Dictionary = AiActRecorder.terrain_line_of(_main.terrain_overlay).duplicate(true)
 	var walls: Array = _main.terrain_overlay.get_wall_segments_world().duplicate(true)
 	var colliders := _colliders()
 	assert_int(walls.size()).override_failure_message("the painted ruins produced no wall segment — the LOS check below would be empty").is_greater(0)
@@ -150,8 +150,8 @@ func test_dressing_adds_no_collider_and_keeps_line_of_sight_geometry(timeout := 
 		assert_bool(presenter.is_dressed()).is_true()
 		assert_int(presenter.current_presentation().find_children("*", "CollisionObject3D", true, false).size()).is_equal(0)
 		assert_int(_colliders()).override_failure_message("dressing %s changed the collider count" % biome).is_equal(colliders)
-		assert_bool(_main.terrain_overlay.los_volumes() == volumes) \
-			.override_failure_message("dressing %s changed the LOS volumes" % biome).is_true()
+		assert_bool(AiActRecorder.terrain_line_of(_main.terrain_overlay) == sight_line) \
+			.override_failure_message("dressing %s changed the terrain the sight reads" % biome).is_true()
 		assert_bool(_main.terrain_overlay.get_wall_segments_world() == walls) \
 			.override_failure_message("dressing %s changed the wall segments" % biome).is_true()
 
@@ -372,7 +372,7 @@ func test_tree_pass_swaps_the_trees_and_keeps_line_of_sight_geometry(timeout := 
 	assert_bool(presenter.are_trees_dressed()).is_false()
 	assert_int(_visible_old_meshes(group, [])).override_failure_message("the painted forest shows no tree mesh, nothing to swap").is_greater(0)
 	assert_int(_hidden_old_meshes(group)).override_failure_message("old trees were hidden before any source was ready").is_equal(0)
-	var volumes: Array = _main.terrain_overlay.los_volumes().duplicate(true)
+	var sight_line: Dictionary = AiActRecorder.terrain_line_of(_main.terrain_overlay).duplicate(true)
 	var colliders := _colliders()
 	var members: Array = group.member_states()
 	var group_transform := group.global_transform
@@ -384,7 +384,7 @@ func test_tree_pass_swaps_the_trees_and_keeps_line_of_sight_geometry(timeout := 
 		.is_equal(_tree_roots(group).size())
 	assert_int(_visible_old_meshes(group, added)).override_failure_message("old tree meshes still show next to the reference trees").is_equal(0)
 	assert_int(_colliders()).override_failure_message("the tree swap changed the collider count").is_equal(colliders)
-	assert_bool(_main.terrain_overlay.los_volumes() == volumes).override_failure_message("the tree swap changed the LOS volumes").is_true()
+	assert_bool(AiActRecorder.terrain_line_of(_main.terrain_overlay) == sight_line).override_failure_message("the tree swap changed the terrain the sight reads").is_true()
 	assert_bool(group.member_states() == members).override_failure_message("the tree swap changed the saved forest members").is_true()
 	assert_bool(group.global_transform.is_equal_approx(group_transform)).override_failure_message("the tree swap moved the forest group").is_true()
 
