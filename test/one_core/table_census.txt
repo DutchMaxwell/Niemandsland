@@ -290,15 +290,15 @@ planner_shared TOTAL 1264 165
 planner_tag erlkoenig 52 692
 planner_tag live_helper 5 32
 planner_tag table_dead 16 90
-planner_tag table_live 67 1229
+planner_tag table_live 65 1223
 planner_tag tree 27 536
-planner_tag TOTAL 167 2579
+planner_tag TOTAL 165 2573
 owner beats beats_spot 2 one-core-beats/spot-choice
 owner beats beats_strafing 2 one-core-beats/strafing
 owner beats TOTAL 4 -
 owner move_tree move_tree_decision 2 one-core-move/4.6
 owner move_tree TOTAL 2 -
-AI LAYER LINES: 2880
+AI LAYER LINES: 2866
 ai_layer scripts/main.gd:_solo_pick_overlay_target 76 The AI's shooting target pick: ranks the valid human units by the solo targeting key and breaks ties by expected wounds; the rules core referees the volley at the pick (it checks validity again and refuses an invalid target). Called by _run_ai_shooting only.
 ai_layer scripts/solo/ai_ev.gd:block_chance_from 16 Expected share of hits a defender saves, for AiSpell.spell_damage_ev, its only caller; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.
 ai_layer scripts/solo/ai_ev.gd:classify 13 Sorts a unit into shooter, fighter or mixed for the AI's move choice; called by _act, _commander_role and hit_and_run_move, never through the target pick the retreating strike uses.
@@ -323,7 +323,7 @@ ai_layer scripts/solo/ai_spell.gd:plan_boost 16 Decides how many tokens the AI a
 ai_layer scripts/solo/ai_spell.gd:spell_damage_ev 61 Expected wounds of a damage spell; called by SoloController._spell_ev_for only; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.
 ai_layer scripts/solo/ai_spell.gd:spell_facets 89 Collects a spell's damage and modifier facets for the value estimate; called by SoloController._spell_ev_for only; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.
 ai_layer scripts/solo/ai_spell.gd:spell_modifier_delta 37 Expected value of a buff or debuff spell; called by the controller's five spell value helpers (_modifier_delta, _modifier_value_on_attack, _modifier_value_on_defense, _debuff_value_on_target_attack, _debuff_value_on_target_defense), all of them under _spell_ev_for; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.
-ai_layer scripts/solo/battle_sim.gd 732 Core hand-off adapter: copies the table into the state the rules core and its search read, and decides nothing; called by the core doors, the controller, main.gd and the activation recorder.
+ai_layer scripts/solo/battle_sim.gd 718 Core hand-off adapter: copies the table into the state the rules core and its search read, and decides nothing; called by the core doors, the controller, main.gd and the activation recorder.
 ai_layer scripts/solo/solo_controller.gd:_difficulty_target_pick 50 The AI picks one of tied targets; called by nearest_human_unit only.
 ai_layer scripts/solo/solo_controller.gd:_plan_for_round 61 Assigns AI units to markers, a choice among legal moves; called by _act, _commander_ranged_hold, _nearest_uncontrolled_objective and prime_round_plan.
 ai_layer scripts/solo/solo_controller.gd:_solve_position 122 The AI picks a spot among legal ones and the move door referees the move; called by _act and hit_and_run_move.

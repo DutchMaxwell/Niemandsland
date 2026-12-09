@@ -69,10 +69,6 @@
     "scripts/solo/ai_spell.gd:GRANT_FACETS": "Maps granted rule names to the stat the AI's estimate credits; read by grant_facet only.",
     "scripts/solo/ai_ev.gd:classify": "Sorts a unit into shooter, fighter or mixed for the AI's move choice; called by _act, _commander_role and hit_and_run_move, never through the target pick the retreating strike uses."
   },
-  "ai_layer_neutral": {
-    "scripts/solo/battle_sim.gd:prof_t0": "profiling timer start (NML-1072): reads the clock, decides nothing",
-    "scripts/solo/battle_sim.gd:prof_mark": "profiling timer mark (NML-1072): adds elapsed time to a named bucket, decides nothing"
-  },
   "sweeps": {
     "shoot_target": {
       "groups": ["human_shoot"],
@@ -533,7 +529,7 @@
     },
     "scripts/solo/battle_sim.gd": {
       "erlkoenig": "_attached_hero_rules _bearer_slot _carries_command _centre_of _command_bearer _granted_rules _living_centre _model_kit _plain_vec3 _plain_vec3s _stamp_hero_aura _unit_profile _vec3_of capture carries_command cast_phase_enabled core_enabled default_command_picks dist_in edge_gap_in hero_fold_enabled mask_secret_for spacing_enabled state_to_plain unit_profile_dyn",
-      "table_live": "prof_mark prof_t0 profile_enabled"
+      "table_live": "profile_enabled"
     }
   }
 }
