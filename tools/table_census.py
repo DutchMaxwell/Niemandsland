@@ -27,6 +27,8 @@ under `AI LAYER LINES: N`, just above the counter. Hard failures (ai_layer()): a
 (or overlaps a counted id of the same file), an empty reason, a dice or random token in its source or in any function of
 scripts/ it reaches by calls or property get/set bodies (DICE_TOKENS; CallGraph: by name, transitive, the message names
 the chain; its limit is spelled out there), an id that is gone, and a caller in a counted rule function of RULE_FILES.
+`ai_layer_neutral` ({"file:function": reason}) names members of a whole-file ai_layer id that counted code may use
+without making the file rule code (a profiling timer): each must exist, carry a reason and hold no dice token.
 
 The manifest's `sweeps` section names rule families taken by call graph instead of by name: {sweep: {"groups": [...],
 "adapters": {function id: reason}}}. The groups are counted as always; an adapter decides nothing (it packs a core
@@ -289,13 +291,26 @@ def ai_layer(root, manifest, sources):
     bad += [f"ai_layer {ident} is read by counted code {caller} (group {fn_ids[caller]}): rule data stays counted"
             for _, ident, caller in sorted(set(sites))
             if caller in fn_ids and caller not in rule and sources[ident.partition(":")[0]].is_decl(ident.partition(":")[2])]
+    neutral = manifest.get("ai_layer_neutral", {})
+    for key, why in sorted(neutral.items()):
+        nfile, _, member = key.partition(":")
+        nsrc = sources.get(nfile)
+        if nfile not in live or not member or nsrc is None or nsrc.span(member) is None:
+            bad.append(f"ai_layer_neutral {key} must name a function of a whole-file ai_layer id")
+        elif not isinstance(why, str) or not why.strip():
+            bad.append(f"ai_layer_neutral {key} has no reason (say why using it decides no rule)")
+        elif dice := dice_tokens(nsrc.code[nsrc.start(member):nsrc.start(member) + nsrc.span(member)]):
+            bad.append(f"ai_layer_neutral {key} holds a dice or random token ({', '.join(dice)})")
     for ident in (i for i in live if ":" not in i):
         klass = next((m.group(1) for ln in sources[ident].lines if (m := CLASS.match(ln))), "(?!)")
         pat = re.compile(r"\b%s\b|res://%s" % (klass, re.escape(ident)))
+        members = sorted(k.partition(":")[2] for k in neutral if k.partition(":")[0] == ident)
+        skip = re.compile(r"\b%s\.(%s)\b" % (klass, "|".join(map(re.escape, members)))) if members else None
         for caller, g in sorted(rule.items()):
             src, name = sources.get(caller.partition(":")[0]), caller.partition(":")[2]
             start = next((i for i, n in src.funcs if n == name), None) if src else None
-            if start is not None and pat.search("\n".join(src.code[start:start + src.span(name)])):
+            body = "\n".join(src.code[start:start + src.span(name)]) if start is not None else ""
+            if start is not None and pat.search(skip.sub("", body) if skip else body):
                 bad.append(f"ai_layer {ident} is used by rule code {caller} (group {g}): it decides a rule outcome there")
         names = "|".join(sorted({n for _, n in sources[ident].decls}))
         data = re.compile(r"\b%s\.(%s)\b" % (klass, names)) if names else None

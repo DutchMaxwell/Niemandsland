@@ -1109,3 +1109,21 @@ def test_a_bare_call_in_a_file_that_defines_its_own_function_of_that_name_is_not
     assert "grp scripts/a.gd:old_b 3 1 1" in out       # b.gd's bare old_b() is b.gd's own; Fixture.old_b() is a caller
     res = run(root, "--check")
     assert "new caller of scripts/a.gd:old_b: scripts/b.gd:other" in res.stdout
+
+
+def test_a_named_neutral_member_of_a_whole_file_ai_layer_id_may_be_used_by_rule_code(tmp_path):
+    rule = "scripts/main.gd:_solo_hits"
+    whole = ai_manifest({"scripts/solo/chooser.gd": "the whole chooser"}, grp=[], rules=[rule])
+    root = ai_repo(tmp_path, whole, AI_RULES)
+    used = f"ai_layer scripts/solo/chooser.gd is used by rule code {rule} (group rules)"
+    assert used in run(root, "--check").stdout                       # RED without the neutral entry
+    whole["ai_layer_neutral"] = {PICK: "reads the list length, decides nothing"}
+    (root / "tools/table_census.json").write_text(json.dumps(whole))
+    assert used not in run(root, "--check").stdout                   # the named member is no longer a rule use
+    for neutral, why in (({"scripts/solo/chooser.gd:pick_die": "a timer"}, "holds a dice or random token"),
+                         ({PICK: " "}, "has no reason"),
+                         ({"scripts/main.gd:_ai_turn": "not a whole-file ai_layer id"}, "must name a function of a whole-file")):
+        whole["ai_layer_neutral"] = neutral
+        (root / "tools/table_census.json").write_text(json.dumps(whole))
+        res = run(root, "--check")
+        assert res.returncode == 1 and why in res.stdout, (neutral, res.stdout)

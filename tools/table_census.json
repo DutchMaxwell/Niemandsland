@@ -24,7 +24,7 @@
     "deploy_dead": [],
     "activation_start": [],
     "ai_volley": [],
-    "human_shoot": [],
+    "human_shoot": ["scripts/main.gd:_solo_validate_target", "scripts/main.gd:_solo_sighted_count", "scripts/main.gd:_solo_target_grants_indirect", "scripts/solo/solo_controller.gd:effective_shoot_reach_in", "scripts/solo/solo_controller.gd:shooting_range_bonus", "scripts/solo/solo_controller.gd:target_range_penalty_in", "scripts/solo/solo_controller.gd:ranged_shroud_spec", "scripts/solo/solo_controller.gd:has_indirect_ranged", "scripts/solo/solo_controller.gd:indirect_ignores_los", "scripts/solo/solo_controller.gd:granted_indirect_of", "scripts/solo/solo_controller.gd:melee_vertical_in", "scripts/main.gd:_solo_shoot_gap_in", "scripts/main.gd:_solo_true_los_callable", "scripts/solo/solo_controller.gd:indirect_needs_hold", "scripts/solo/solo_controller.gd:ranged_shroud_reach_in", "scripts/solo/solo_controller.gd:sighted_models", "scripts/main.gd:_solo_nearest_model_gap_in", "scripts/main.gd:_solo_unit_has_oval"],
     "melee_charge": [],
     "hit_save_shared": [],
     "dangerous_morale": [],
@@ -69,7 +69,18 @@
     "scripts/solo/ai_spell.gd:GRANT_FACETS": "Maps granted rule names to the stat the AI's estimate credits; read by grant_facet only.",
     "scripts/solo/ai_ev.gd:classify": "Sorts a unit into shooter, fighter or mixed for the AI's move choice; called by _act, _commander_role and hit_and_run_move, never through the target pick the retreating strike uses."
   },
+  "ai_layer_neutral": {
+    "scripts/solo/battle_sim.gd:prof_t0": "profiling timer start (NML-1072): reads the clock, decides nothing",
+    "scripts/solo/battle_sim.gd:prof_mark": "profiling timer mark (NML-1072): adds elapsed time to a named bucket, decides nothing"
+  },
   "sweeps": {
+    "shoot_target": {
+      "groups": ["human_shoot"],
+      "adapters": {
+        "scripts/main.gd:_solo_log_target_refusal": "writes the refusal text the target check decided to the battle log",
+        "scripts/main.gd:_solo_los_refusal_detail": "names the first blocker on the closest model lane for a refusal already decided; diagnosis text only"
+      }
+    },
     "deployment": {
       "groups": ["deploy_sequence", "deploy_arrival", "deploy_reinforcement", "deploy_placement", "marker_setup", "deploy_dead"],
       "adapters": {
@@ -172,6 +183,24 @@
     }
   },
   "allowed_callers": {
+    "scripts/solo/solo_controller.gd:target_range_penalty_in": ["scripts/main.gd:_solo_pick_overlay_target", "scripts/main.gd:_solo_reach_note", "scripts/main.gd:_solo_validate_target", "scripts/solo/solo_controller.gd:_flank_goal", "scripts/solo/solo_controller.gd:_solve_position", "scripts/solo/solo_controller.gd:activation_payoff", "scripts/solo/solo_controller.gd:effective_shoot_reach_in", "scripts/solo/solo_controller.gd:nearest_human_unit"],
+    "scripts/solo/solo_controller.gd:sighted_models": ["scripts/main.gd:_solo_sighted_count"],
+    "scripts/solo/solo_controller.gd:shooting_range_bonus": ["scripts/main.gd:_run_ai_shooting", "scripts/main.gd:_solo_show_fan_for_unit", "scripts/main.gd:_solo_unit_flags", "scripts/main.gd:_solo_validate_target", "scripts/main.gd:_vfx_player_volley", "scripts/main.gd:solo_begin_targeting", "scripts/solo/battle_sim.gd:unit_profile_dyn", "scripts/solo/solo_controller.gd:_act_aircraft", "scripts/solo/solo_controller.gd:_gate_reach_in", "scripts/solo/solo_controller.gd:_note_chain_reach", "scripts/solo/solo_controller.gd:_solve_position", "scripts/solo/solo_controller.gd:_terrain_meter", "scripts/solo/solo_controller.gd:activation_payoff", "scripts/solo/solo_controller.gd:delayed_action_reach_in", "tools/arena_match.gd:_run", "tools/plain_state_replay.gd:_stand_in_unit", "tools/prose_gate.gd:_reading"],
+    "scripts/solo/solo_controller.gd:ranged_shroud_spec": ["scripts/main.gd:_solo_reach_note", "scripts/main.gd:_solo_validate_target", "scripts/solo/solo_controller.gd:ranged_shroud_reach_in"],
+    "scripts/solo/solo_controller.gd:ranged_shroud_reach_in": ["scripts/solo/solo_controller.gd:effective_shoot_reach_in"],
+    "scripts/solo/solo_controller.gd:melee_vertical_in": ["scripts/main.gd:_solo_validate_target", "scripts/solo/solo_controller.gd:within_melee_height"],
+    "scripts/solo/solo_controller.gd:indirect_needs_hold": ["scripts/solo/solo_controller.gd:indirect_ignores_los"],
+    "scripts/solo/solo_controller.gd:indirect_ignores_los": ["scripts/main.gd:_run_ai_shooting", "scripts/main.gd:_solo_hover_sighted_count", "scripts/main.gd:_solo_pick_overlay_target", "scripts/main.gd:_solo_shot_eligibility", "scripts/main.gd:_solo_validate_target", "scripts/main.gd:_solo_volley_indirect", "scripts/solo/solo_controller.gd:_act_aircraft", "scripts/solo/solo_controller.gd:_commander_ranged_hold", "scripts/solo/solo_controller.gd:best_shoot_target_now", "scripts/solo/solo_controller.gd:execute_intent"],
+    "scripts/solo/solo_controller.gd:has_indirect_ranged": ["scripts/main.gd:_run_ai_shooting", "scripts/main.gd:_solo_hover_sighted_count", "scripts/main.gd:_solo_validate_target", "scripts/main.gd:_solo_volley_indirect", "scripts/solo/solo_controller.gd:_act_aircraft", "scripts/solo/solo_controller.gd:_commander_ranged_hold", "scripts/solo/solo_controller.gd:best_shoot_target_now", "scripts/solo/solo_controller.gd:execute_intent"],
+    "scripts/solo/solo_controller.gd:granted_indirect_of": ["scripts/main.gd:_solo_validate_target", "scripts/solo/core_activation.gd:_present", "scripts/solo/core_activation.gd:_present_human", "scripts/solo/solo_controller.gd:execute_intent"],
+    "scripts/solo/solo_controller.gd:effective_shoot_reach_in": ["scripts/main.gd:_solo_pick_overlay_target", "scripts/main.gd:_solo_reach_note", "scripts/main.gd:_solo_shot_eligibility", "scripts/main.gd:_solo_validate_target", "scripts/main.gd:_vfx_player_volley", "scripts/solo/core_activation.gd:_record_shots", "scripts/solo/solo_controller.gd:_act", "scripts/solo/solo_controller.gd:_act_aircraft", "scripts/solo/solo_controller.gd:_no_shot_reason", "scripts/solo/solo_controller.gd:_note_chain_reach", "scripts/solo/solo_controller.gd:best_shoot_target_now", "scripts/solo/solo_controller.gd:execute_intent", "scripts/solo/solo_controller.gd:player_intent"],
+    "scripts/main.gd:_solo_validate_target": ["scripts/main.gd:_solo_offer_split_fire", "scripts/main.gd:_solo_targeting_input"],
+    "scripts/main.gd:_solo_unit_has_oval": ["scripts/main.gd:_solo_shoot_gap_in", "scripts/main.gd:_solo_sighted_count"],
+    "scripts/main.gd:_solo_true_los_callable": ["scripts/main.gd:_solo_sighted_count"],
+    "scripts/main.gd:_solo_target_grants_indirect": ["scripts/main.gd:_solo_pick_overlay_target", "scripts/main.gd:_solo_shot_eligibility", "scripts/main.gd:_solo_validate_target", "scripts/main.gd:_solo_volley_indirect", "scripts/solo/core_activation.gd:_present_human"],
+    "scripts/main.gd:_solo_sighted_count": ["scripts/main.gd:_ensure_solo_controller", "scripts/main.gd:_solo_attacker_closest", "scripts/main.gd:_solo_hover_sighted_count", "scripts/main.gd:_solo_own_gap_refused", "scripts/main.gd:_solo_pick_overlay_target", "scripts/main.gd:_solo_shot_eligibility", "scripts/main.gd:_solo_validate_target", "scripts/main.gd:_solo_volley_sighted", "scripts/main.gd:_vfx_player_volley", "scripts/main.gd:solo_begin_spot"],
+    "scripts/main.gd:_solo_shoot_gap_in": ["scripts/main.gd:_solo_sighted_count"],
+    "scripts/main.gd:_solo_nearest_model_gap_in": ["scripts/main.gd:_solo_shoot_gap_in"],
     "scripts/deployment_roll_off.gd:_host_roll": ["scripts/deployment_roll_off.gd:on_command", "scripts/deployment_roll_off.gd:press"],
     "scripts/deployment_roll_off.gd:_init": ["scripts/coherency_checker.gd:_get_max_spread_pair", "scripts/core_self_heal.gd:run", "scripts/loading_overlay.gd:<file>", "scripts/radial_menu.gd:<file>", "scripts/relay_multiplayer_peer.gd:<file>", "scripts/separation_visualizer.gd:<file>", "scripts/trees_library.gd:apply_manifest_text", "scripts/undo_manager.gd:_emit_changed", "scripts/vfx/model_auras.gd:settle"],
     "scripts/deployment_roll_off.gd:_rng": ["@deploy_sequence"],
