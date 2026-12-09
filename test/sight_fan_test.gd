@@ -8,7 +8,7 @@ extends GdUnitTestSuite
 ## Every helper is defensive (empty polygon → sentinel −1) so a broken fan fails as an ASSERTION instead
 ## of aborting the suite on an out-of-bounds read.
 
-const K := VolumetricLos.INCHES_TO_METERS
+const K := 0.0254
 const EYE_1IN := 1.0 * K        # a 1" infantry model standing on the table looks from here
 const CONTAINER_IN := 2.5       # the real container height
 const NO_REACH := -1.0          # sentinel: the fan produced no vertex at all
@@ -20,9 +20,28 @@ func _band(x0: float, x1: float, height_in: float, solid: bool) -> Dictionary:
 		"yaw": 0.0, "y0": 0.0, "y1": height_in * K, "solid": solid}
 
 
+## The core's sight (`NmlSight`) of a board carrying these bands: a SOLID band is a placed container (its exact box,
+## 2.5" tall), an AREA band a free forest piece (3.4" tall). The fan reads the core, as the game does.
+func _sight_of(volumes: Array) -> Object:
+	var containers: Array = []
+	var sandbox: Array = []
+	for v: Dictionary in volumes:
+		var c: Vector2 = v["c"]
+		var he: Vector2 = v["he"]
+		if bool(v["solid"]):
+			containers.append({"c": [c.x, c.y], "he": [he.x, he.y], "yaw": float(v["yaw"])})
+		else:
+			sandbox.append({"c": [c.x, c.y], "he": [he.x, he.y], "yaw": float(v["yaw"]), "type": 2})   # 2 = FOREST
+	var sight: Object = ClassDB.instantiate("NmlSight")
+	sight.load_terrain({"cells": [], "sandbox": sandbox, "walls": [], "containers": containers,
+		"cell_params": {"table_size_feet": [6.0, 4.0], "grid_rotation_degrees": 0.0, "grid_size_inches": 3.0,
+			"inches_to_meters": K}}, AiActRecorder.rules_epoch)
+	return sight
+
+
 ## The fan vertex pointing along +x (ray k=0) — its distance from the ray start (= the base edge).
 func _reach_x(eye: Vector3, base_r: float, range_m: float, volumes: Array) -> float:
-	var poly := SightFan.fan_polygon(eye, base_r, range_m, volumes, 8)
+	var poly := SightFan.fan_polygon(eye, base_r, range_m, _sight_of(volumes), 8)
 	if poly.size() < 1:
 		return NO_REACH
 	return (poly[0] - (Vector2(eye.x, eye.z) + Vector2(base_r, 0.0))).length()
@@ -67,12 +86,12 @@ func test_second_foreign_zone_is_not_entered() -> void:
 
 
 func test_origin_inside_forest_sees_out_and_into_one_more_zone() -> void:
-	# Eye at x=0.1 INSIDE forest band 0.0..0.2 (see out of the own zone), open until 0.5, ruin band
+	# Eye at x=0.1 INSIDE forest band 0.0..0.2 (see out of the own zone), open until 0.5, a second forest
 	# 0.5..0.7 (see INTO it), stop at its far edge — not the full 1.2 range.
 	var reach := _reach_x(Vector3(0.1, EYE_1IN, 0.0), 0.0, 1.2,
-		[_band(0.0, 0.2, 3.4, false), _band(0.5, 0.7, 6.0, false)])
-	assert_float(reach).is_greater(0.45)   # sees out + across the open ground + into the ruin
-	assert_float(reach).is_less(0.75)      # but never beyond the ruin's far edge
+		[_band(0.0, 0.2, 3.4, false), _band(0.5, 0.7, 3.4, false)])
+	assert_float(reach).is_greater(0.45)   # sees out + across the open ground + into the second wood
+	assert_float(reach).is_less(0.75)      # but never beyond its far edge
 
 
 # =====================================================================================

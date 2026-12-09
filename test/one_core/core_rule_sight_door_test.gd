@@ -47,14 +47,14 @@ func _wall(c_in: Vector2, he_in: Vector2) -> void:
 	var o = _main.terrain_overlay
 	var box := {"type": int(o.TerrainType.CONTAINER), "c": c_in * INCH, "he": he_in * INCH, "yaw": 0.0}
 	o.sandbox_shapes_provider = func() -> Array: return [box]
-	o._los_volumes_dirty = true
+	o._sight_dirty = true
 
 
 func _wall_off() -> void:
 	if _main == null or _main.terrain_overlay == null:
 		return
 	_main.terrain_overlay.sandbox_shapes_provider = Callable()
-	_main.terrain_overlay._los_volumes_dirty = true
+	_main.terrain_overlay._sight_dirty = true
 
 
 func _unit(player: int, unit_name: String, x_in: float, models: int, rules: Array, faction: String, weapon: Dictionary) -> GameUnit:
