@@ -79,7 +79,7 @@ pub fn charge_landing(state: &State, t: &Terrain, si: usize, ti: usize, band_in:
     let snap = land.snap_charge(state, ti, rules_epoch);
     let before = land.end.clone();
     let n = charge_close_in(state, t, &mut land, si, ti, rules_epoch);
-    if n > 0 && !legal::move_new_illegal(state, t, &land, true, false).1.is_empty() {
+    if n > 0 && !legal::move_new_illegal(state, t, &land, true, false, rules_epoch).1.is_empty() {
         land.end = before;
         return Some((land, snap, 0));
     }
@@ -252,7 +252,7 @@ mod tests {
     }
 
     fn kinds(st: &State, t: &Terrain, land: &Landing) -> Vec<String> {
-        legal::move_new_illegal(st, t, land, true, false).1.iter().map(|i| i.kind.to_string()).collect()
+        legal::move_new_illegal(st, t, land, true, false, CURRENT_RULES_EPOCH).1.iter().map(|i| i.kind.to_string()).collect()
     }
 
     const GUARD: i64 = nml_core::mv::FAST_PLANNER_GUARD;
