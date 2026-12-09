@@ -3457,6 +3457,8 @@ func core_drag_difficult(gu: GameUnit, now: Dictionary) -> int:
 ## The unit stays NOT activated and begin_activation does not run (D23: the first committed door still fires it).
 ## True = handled; false = the old path runs (not a lifecycle unit, already activated, or its session is open).
 func core_activation_start(gu: GameUnit) -> bool:
+	if _reserve_activation_refused(gu):
+		return true   # handled: a unit in Ambush reserve arrives at a round start, it is never activated from the tray
 	if not CoreActivation.is_lifecycle_unit(self, gu) or gu.is_activated or CoreActivation.session_open(gu.unit_id):
 		return false
 	_ensure_solo_controller()   # an agreed online room (no AI seat) has none until its first attack or round end
@@ -3484,6 +3486,17 @@ func core_activation_start(gu: GameUnit) -> bool:
 	return true
 
 
+## A unit (or the host of a joined hero) still in Ambush reserve is off the table: "Activate" refuses it with the reason
+## instead of opening an activation whose move the core cannot check (the reserve has no table positions). True = refused.
+func _reserve_activation_refused(gu: GameUnit) -> bool:
+	if gu == null or gu.is_activated or not SoloController.unit_in_reserve(_solo_combat_unit(gu)):
+		return false
+	var text := "%s is in Ambush reserve — it arrives at the start of a round, from the tray" % gu.get_name()
+	_log_rule_event(BattleLog.Category.GENERAL, text)
+	_show_toast(text)
+	return true
+
+
 ## One-core P3 step 30 (O9, O14 (1b)): a lifecycle unit whose activation is not open cannot be dragged. A joined hero
 ## activates with its host (GameUnit.activate), so the host's session opens the pair, and the hero's own as well.
 ## Step 40b: `for_drag` (the drag machine's gate) lets a unit that already activated through while "Enforce Movement Limit"
@@ -3491,6 +3504,8 @@ func core_activation_start(gu: GameUnit) -> bool:
 func core_drag_blocked(gu: GameUnit, for_drag := false) -> bool:
 	if CoreActivation.replacing(gu):
 		return false   # step 29e-2a: the owner places the rest after a push
+	if SoloController.unit_in_reserve(_solo_combat_unit(gu)):
+		return false   # Ambush arrival: dragging a reserve unit from the tray is a deployment placement, not a move
 	if not CoreActivation.is_lifecycle_unit(self, gu) or CoreActivation.session_open(gu.unit_id) \
 			or CoreActivation.session_open(_solo_combat_unit(gu).unit_id):
 		return false
