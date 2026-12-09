@@ -81,36 +81,25 @@ deploy_arrival scripts/solo/solo_controller.gd:unit_in_reserve 9 83
 deploy_arrival TOTAL 1350 236
 deploy_dead TOTAL 0 0
 deploy_placement scripts/solo/ai_deployment.gd:DEPLOY_WALL_CLEARANCE_M 7 1
-deploy_placement scripts/solo/ai_deployment.gd:FORWARD_EDGE_W 8 1
-deploy_placement scripts/solo/ai_deployment.gd:TERRAIN_SAMPLE_STEP_M 6 2
-deploy_placement scripts/solo/ai_deployment.gd:_base_edge_offsets 11 2
-deploy_placement scripts/solo/ai_deployment.gd:_blocked_at 26 1
-deploy_placement scripts/solo/ai_deployment.gd:_disc_sample_offsets 22 2
-deploy_placement scripts/solo/ai_deployment.gd:_nearest_objective_distance 11 1
-deploy_placement scripts/solo/ai_deployment.gd:_spot_free 10 1
-deploy_placement scripts/solo/ai_deployment.gd:best_spot 29 0
-deploy_placement scripts/solo/ai_deployment.gd:footprint_margins 16 1
 deploy_placement scripts/solo/ai_deployment.gd:make_blocked_tests 40 2
 deploy_placement scripts/solo/geom2d.gd:path_crosses_wall 8 2
 deploy_placement scripts/solo/geom2d.gd:wall_a 6 1
 deploy_placement scripts/solo/geom2d.gd:wall_b 7 1
 deploy_placement scripts/solo/solo_controller.gd:DEPLOY_COLS 5 7
 deploy_placement scripts/solo/solo_controller.gd:DEPLOY_SPACING_M 1 6
-deploy_placement scripts/solo/solo_controller.gd:REDEPLOY_MIN_GAIN_IN 9 0
 deploy_placement scripts/solo/solo_controller.gd:_deploy_base_radius 10 5
 deploy_placement scripts/solo/solo_controller.gd:_deploy_cfg_in_zone 18 1
 deploy_placement scripts/solo/solo_controller.gd:_deploy_footprint_offsets 34 3
 deploy_placement scripts/solo/solo_controller.gd:_deploy_footprint_radius 12 7
 deploy_placement scripts/solo/solo_controller.gd:_deploy_models 12 15
-deploy_placement scripts/solo/solo_controller.gd:_deploy_objectives 1 6
+deploy_placement scripts/solo/solo_controller.gd:_deploy_objectives 1 5
 deploy_placement scripts/solo/solo_controller.gd:_deploy_zone_reshift 29 1
-deploy_placement scripts/solo/solo_controller.gd:_nearest_objective_dist_m 10 0
 deploy_placement scripts/solo/solo_controller.gd:_place_unit_at 57 2
-deploy_placement scripts/solo/solo_controller.gd:_redeploy_done 9 3
+deploy_placement scripts/solo/solo_controller.gd:_redeploy_done 17 3
 deploy_placement scripts/solo/solo_controller.gd:_resolve_deploy_overlaps 83 0
-deploy_placement scripts/solo/solo_controller.gd:redeploy_carrier_of 10 2
+deploy_placement scripts/solo/solo_controller.gd:redeploy_carrier_of 13 2
 deploy_placement scripts/solo/solo_controller.gd:redeployment_pass 59 1
-deploy_placement TOTAL 566 77
+deploy_placement TOTAL 419 65
 deploy_reinforcement scripts/equipment_distributor.gd:detach_hero 16 1
 deploy_reinforcement scripts/main.gd:_reinforcement_arrive_one 83 1
 deploy_reinforcement scripts/main.gd:_reinforcement_blockers 19 2
@@ -278,13 +267,11 @@ planner_shared scripts/solo/ai_ev.gd:rule_on_all_models 24 11
 planner_shared scripts/solo/ai_ev.gd:rule_on_defence_family 8 4
 planner_shared scripts/solo/ai_ev.gd:rule_on_most_models 20 11
 planner_shared scripts/solo/ai_ev.gd:shoot_ev 17 10
-planner_shared scripts/solo/ai_ev.gd:stamp_conditional_ap 47 1
-planner_shared scripts/solo/ai_ev.gd:stamp_sergeant 230 29
 planner_shared scripts/solo/ai_ev.gd:takedown_rule_for_profile 10 2
 planner_shared scripts/solo/ai_ev.gd:unit_rating 14 13
 planner_shared scripts/solo/ai_ev.gd:versatile_best_mode 14 2
 planner_shared scripts/solo/ai_ev.gd:versatile_enabled 5 2
-planner_shared TOTAL 1541 195
+planner_shared TOTAL 1264 165
 planner_tag erlkoenig 52 692
 planner_tag live_helper 5 32
 planner_tag table_dead 16 90
@@ -296,12 +283,14 @@ owner beats beats_strafing 2 one-core-beats/strafing
 owner beats TOTAL 4 -
 owner move_tree move_tree_decision 2 one-core-move/4.6
 owner move_tree TOTAL 2 -
-AI LAYER LINES: 2603
+AI LAYER LINES: 2880
 ai_layer scripts/main.gd:_solo_pick_overlay_target 76 The AI's shooting target pick: ranks the valid human units by the solo targeting key and breaks ties by expected wounds; the rules core referees the volley at the pick (it checks validity again and refuses an invalid target). Called by _run_ai_shooting only.
 ai_layer scripts/solo/ai_ev.gd:block_chance_from 16 Expected share of hits a defender saves, for AiSpell.spell_damage_ev, its only caller; the controller's cast planning chooses a cast and its target among legal options, the cast door referees.
 ai_layer scripts/solo/ai_ev.gd:classify 13 Sorts a unit into shooter, fighter or mixed for the AI's move choice; called by _act, _commander_role and hit_and_run_move, never through the target pick the retreating strike uses.
 ai_layer scripts/solo/ai_ev.gd:ctx_for 81 Builds the stat context the AI's value estimates read (Quality, Defense, cover, held); called by the controller's choosers and the AI's target pick, never by a resolver.
 ai_layer scripts/solo/ai_ev.gd:profile_ev 228 Expected wounds of one weapon profile against one defender, the value the AI ranks legal targets and actions by; called by the AI's target pick (_solo_pick_overlay_target) and AiEv's own shoot, melee and charge estimates, never by a resolver.
+ai_layer scripts/solo/ai_ev.gd:stamp_conditional_ap 47 Stamps the conditional-AP specs (Shatter, Tear, Slayer, Disintegrate) that profile_ev values against tough or armoured targets; called only by the AI volley's shot list (_run_ai_shooting); the rules core folds conditional AP itself (dice.rs) when it rolls, and no dice path reads the stamp.
+ai_layer scripts/solo/ai_ev.gd:stamp_sergeant 230 Stamps the facets the AI's value estimate (profile_ev) reads onto profiles built fresh per call (Sergeant share, takedown, surge, shred alias, bane, Indirect when Shooting); called by the controller's choosers, the move tree and the AI volley's shot list (_run_ai_shooting); the rules core builds the same facets itself (unit.rs build_for) when it rolls, and no dice path reads the stamp.
 ai_layer scripts/solo/ai_planner.gd 250 Search knobs and the intent sentence for the log; read by the controller, main.gd, the hand-off adapter and the activation recorder.
 ai_layer scripts/solo/ai_position.gd 400 Scores candidate spots for the AI's position choice (advance spot, Hit & Run, Teleport); no dice; called by SoloController._solve_position only.
 ai_layer scripts/solo/ai_round_planner.gd 192 Assigns AI units to markers, a choice among legal moves; called by SoloController._plan_for_round only.
@@ -420,4 +409,4 @@ adapter deployment scripts/solo/solo_controller.gd:point_in_deploy_zone 5 return
 adapter deployment scripts/solo/solo_controller.gd:reinforcement_zone_text 7 builds a log or prompt text from values other functions decided
 adapter deployment scripts/terrain_overlay.gd:set_style_zones 7 draws zones or tray bands
 adapter deployment scripts/terrain_overlay.gd:style_zones 4 draws zones or tray bands
-TABLE LINES LEFT: 6643
+TABLE LINES LEFT: 6219
