@@ -646,9 +646,10 @@ def ratchet_check(root, old_text, want_text):
     reasons = lambda text: {p[1]: p[3:] for p in (ln.split() for ln in text.splitlines()) if p and p[0] == "ai_layer"}
     old_why = reasons(old_text)
     grown += [("ai_layer", i) for i, why in reasons(want_text).items() if i in old_why and old_why[i] != why]
+    listed = {k[1] for k in want_rows if len(k) == 2}   # an id relabelled to another group, ai_layer or adapter row
     missing = [k[1] for k in old_rows
                if len(k) == 2 and k[0] != "planner_tag" and k[1] != "TOTAL"
-               and k not in want_rows and _ident_exists(root, k[1])]
+               and k not in want_rows and k[1] not in listed and _ident_exists(root, k[1])]
     can_shrink = not grown and not missing and prod_only(old_text) != want_text
     return grown, missing, can_shrink
 
