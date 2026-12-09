@@ -3458,7 +3458,7 @@ func core_drag_difficult(gu: GameUnit, now: Dictionary) -> int:
 ## True = handled; false = the old path runs (not a lifecycle unit, already activated, or its session is open).
 func core_activation_start(gu: GameUnit) -> bool:
 	if _reserve_activation_refused(gu):
-		return true   # handled: a unit in Ambush reserve arrives at a round start, it is never activated from the tray
+		return true   # handled: a reserve unit arrives at a round start, it is never activated from the tray
 	if not CoreActivation.is_lifecycle_unit(self, gu) or gu.is_activated or CoreActivation.session_open(gu.unit_id):
 		return false
 	_ensure_solo_controller()   # an agreed online room (no AI seat) has none until its first attack or round end
@@ -3486,15 +3486,29 @@ func core_activation_start(gu: GameUnit) -> bool:
 	return true
 
 
-## A unit (or the host of a joined hero) still in Ambush reserve is off the table: "Activate" refuses it with the reason
+## A unit (or the host of a joined hero) still in reserve is off the table: "Activate" refuses it with the reason
 ## instead of opening an activation whose move the core cannot check (the reserve has no table positions). True = refused.
 func _reserve_activation_refused(gu: GameUnit) -> bool:
-	if gu == null or gu.is_activated or not SoloController.unit_in_reserve(_solo_combat_unit(gu)):
+	if gu == null or gu.is_activated or _reserve_refusal_text(gu) == "":
 		return false
-	var text := "%s is in Ambush reserve — it arrives at the start of a round, from the tray" % gu.get_name()
-	_log_rule_event(BattleLog.Category.GENERAL, text)
-	_show_toast(text)
+	_log_rule_event(BattleLog.Category.GENERAL, _reserve_refusal_text(gu))
+	_show_toast(_reserve_refusal_text(gu))
 	return true
+
+
+## Why a unit in reserve (or a hero joined to one) cannot act or be moved now, worded by the reserve kind; "" = not in reserve.
+func _reserve_refusal_text(gu: GameUnit) -> String:
+	var host := _solo_combat_unit(gu)
+	if not SoloController.unit_in_reserve(host):
+		return ""
+	if bool(host.unit_properties.get("mission_reserve", false)):
+		return "%s is a Mission Reserve — it arrives at the start of a round after a winning arrival roll" % gu.get_name()
+	return "%s is in Ambush reserve — it arrives at the start of a round, from the tray" % gu.get_name()
+
+
+## unit_id -> true for the reserve units of the human arrival prompt standing now (`_solo_ambush_human_turn`, which every
+## human arrival step uses: solo, Rapid Ambush round one, hot-seat, online owner). Only these pass the drag gate.
+var _arrival_pool_ids := {}
 
 
 ## One-core P3 step 30 (O9, O14 (1b)): a lifecycle unit whose activation is not open cannot be dragged. A joined hero
@@ -3504,8 +3518,8 @@ func _reserve_activation_refused(gu: GameUnit) -> bool:
 func core_drag_blocked(gu: GameUnit, for_drag := false) -> bool:
 	if CoreActivation.replacing(gu):
 		return false   # step 29e-2a: the owner places the rest after a push
-	if SoloController.unit_in_reserve(_solo_combat_unit(gu)):
-		return false   # Ambush arrival: dragging a reserve unit from the tray is a deployment placement, not a move
+	if for_drag and _arrival_pool_ids.has(_solo_combat_unit(gu).unit_id):
+		return false   # the open arrival step: dragging a reserve unit from the tray is a deployment placement, not a move
 	if not CoreActivation.is_lifecycle_unit(self, gu) or CoreActivation.session_open(gu.unit_id) \
 			or CoreActivation.session_open(_solo_combat_unit(gu).unit_id):
 		return false
@@ -3520,7 +3534,9 @@ func core_drag_blocked(gu: GameUnit, for_drag := false) -> bool:
 ## filled with the same sentence): the toast shows every time, the log line once per sentence and round.
 func core_drag_refused(gu: GameUnit, from_drag := false) -> void:
 	var text := "%s has already been activated this round." % gu.get_name()   # step 40b: it cannot start again, so no "Activate first"
-	if not gu.is_activated:
+	if _reserve_refusal_text(gu) != "":
+		text = _reserve_refusal_text(gu)   # Activate refuses a reserve unit too, so "Activate first" would mislead
+	elif not gu.is_activated:
 		var core: Object = solo_controller._core_node_ready() if solo_controller != null else null
 		var verdict: Dictionary = core.check_begin(CoreActivation.open_unit_name(self, gu)) if core != null else {}
 		text = str(verdict["reason"]) if not bool(verdict.get("ok", true)) else "Activate %s first." % gu.get_name()
@@ -13452,6 +13468,8 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 	# Without this the player could move his other units during the arrival step — a free move outside
 	# any activation, and _solo_reserve_table_presence cannot tell that from a placement.
 	_solo_lock_table_to_units(pool)
+	for u in pool:
+		_arrival_pool_ids[(u as GameUnit).unit_id] = true   # cleared by _solo_unlock_table on every exit
 	_solo_deploy_ui_show("Ambush — round %d: place ONE reserve unit from the tray (>9\" from enemies), then hand over.\nIn reserve: %s%s" % [
 			round_number, ", ".join(names), beacon_hint],
 		"✓ Unit placed", func() -> void: outcome.append("placed"),
@@ -13534,6 +13552,7 @@ func _solo_lock_table_to_units(units: Array) -> void:
 
 ## Release the placement lock (NML-1085). Idempotent — safe on any exit path.
 func _solo_unlock_table() -> void:
+	_arrival_pool_ids.clear()
 	if object_manager != null:
 		object_manager.placement_only_nodes = {}
 
