@@ -117,6 +117,7 @@ fn a_target_out_of_sight_records_and_rolls_no_shot() {
     let st = indexed(st);
     let (_, shots, rolls, _) = record_and_rolls(&statics, &st, "b");
     assert!(fired(&shots).is_empty(), "{shots:?}");
+    assert!(shots.iter().any(|s| s.weapon == "rifle" && s.attacks == 0 && s.models == 0), "in range, unseen: {shots:?}");
     assert!(hit_rolls(&rolls, &st, &statics).is_empty(), "{rolls:?}");
 }
 
