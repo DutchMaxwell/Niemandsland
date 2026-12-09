@@ -27,6 +27,7 @@
             flying: false,
             footprint: vec![],
             chain_in: crate::deployment::COHERENCY_CHAIN_IN,
+            shapes: Vec::new(),
         }
     }
 

@@ -13,6 +13,7 @@ const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const Harness := preload("res://test/one_core/golden_witness_harness.gd")
 const ParityTable := preload("res://test/parity/parity_table.gd")
 const SEEDS := 6
+const SURPRISE_DICE_SEED := 4100   # the hotseat case's global dice stream, per seed (see the case)
 const PICK := 2   # the model the owner clicks (the core's own order does not start there: the control case pins it)
 const RIFLE := {"name": "Rifle", "range_in": 24, "attacks": 1, "count": 1, "rules": []}
 
@@ -173,6 +174,9 @@ func test_the_core_burst_at_a_hotseat_end_asks_the_other_player(seed_n: int, tes
 	_click_n = 3
 	var w0 := _wounds(_foe)
 	_main.seed_tray_rng(seed_n)
+	# The burst rolls the PHYSICAL tray (batch off): its throw reads the global RNG, never `_tray_rng`. Seed that stream
+	# here too, so the dice do not depend on what an earlier suite left in it (CI slice order: a suite that seeds it).
+	seed(SURPRISE_DICE_SEED + seed_n)
 	var taken: bool = CoreActivation.is_core_unit(_main, bearer)
 	var opened: bool = await E2EBoot.start_activation(_main, bearer)
 	await _main.radial_menu_controller._toggle_activation({"game_unit": bearer})

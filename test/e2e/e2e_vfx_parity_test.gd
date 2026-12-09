@@ -33,6 +33,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	randomize()   # the case seeds the global RNG: give later suites a fresh stream, not this one's leftover
 	CoreActivation.reset_all(_main)
 	CoreActivation._env = -1
 	GraphicsSettings.current_preset = _preset_before

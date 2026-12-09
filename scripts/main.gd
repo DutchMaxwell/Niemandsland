@@ -1426,27 +1426,34 @@ func _solo_ensure_playing_phase() -> void:
 		_solo_begin_rapid_ambush_round_one()
 
 
-## Re-Deployment at the game-start transition (wave 7): the AI counter-deploys up to two
-## carriers now that the human's arrangement is final; human carriers get a rules reminder.
-func _solo_run_redeployment() -> void:
+## Re-Deployment at the game-start transition: the rules core re-places the AI side's units (up to two, alternating,
+## the side that activates next first: round 1's opener, the roll-off winner); a human army holding the rule is told
+## what the player may do by hand - the game does not judge the player's re-deployment yet.
+func _solo_run_redeployment(opener: int = 0) -> void:
 	if solo_controller == null:
 		return
-	for r in solo_controller.redeployment_pass():
+	var winner_is_ai := bool(_solo_deploy_fsm.get("winner_is_ai", true))
+	var first: int = opener if opener == 1 or opener == 2 else (solo_controller.ai_slot if winner_is_ai else solo_controller.human_slot)
+	for r in solo_controller.redeployment_pass(first):
 		var rd := r as Dictionary
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.MOVEMENT,
 				"Re-Deployment: %s is removed and deployed again (%.1f\" nearer a marker) — %s" % [
 				(rd["unit"] as GameUnit).get_name(), float(rd["gain_in"]), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(rd["unit"] as GameUnit))], true)
-	if battle_log != null and opr_army_manager != null:
-		var yours: PackedStringArray = []
+	if battle_log != null and opr_army_manager != null and not solo_ai_slots.has(solo_controller.human_slot):
+		var carrier: GameUnit = null
 		for u in opr_army_manager.get_game_units_for_player(solo_controller.human_slot):
 			var gu := u as GameUnit
-			if gu != null and gu.get_alive_count() > 0 and RulesRegistry.unit_rule_active(gu, "Re-Deployment") \
-					and not (gu.has_method("is_attached") and gu.is_attached()):
-				yours.append(gu.get_name())
-		if not yours.is_empty():
+			if gu != null and gu.get_alive_count() > 0 and not (gu.has_method("is_attached") and gu.is_attached()):
+				carrier = SoloController.redeploy_carrier_of(gu)
+				if carrier != null:
+					break
+		if carrier != null:
 			battle_log.log_event(BattleLog.Category.GENERAL,
-				"Re-Deployment: you may remove up to two of yours and deploy them again now (%s)" % ", ".join(yours), false)
+				("Re-Deployment (%s): you may now remove up to two of your units from the table, any units, and deploy them "
+				+ "again (the book: players alternate one unit at a time, %s first; the AI has already placed its own). "
+				+ "Move them by hand - the game does not check this yet.")
+				% [carrier.get_name(), "the AI" if winner_is_ai else "you"], false)
 
 
 ## Rapid Ambush (army-book: "Counts as having Ambush, but may be deployed at the start of any round,
@@ -2262,6 +2269,7 @@ func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 	# phase gate — every arena both-AI soak silently undercounted them.
 	opr_army_manager.start_game()
 	var opener: int = first_opener if (first_opener == 1 or first_opener == 2) else 1
+	_solo_run_redeployment(opener)   # both sides hold the book's Re-Deployment in a both-AI game too
 	await _solo_both_ai_opening()   # round 1's Growth markers, then Rapid Ambush (which may land before the first activation)
 	while not _solo_game_finished:
 		var round_no: int = opr_army_manager.current_round
@@ -3257,6 +3265,11 @@ func _hotseat_start_round(opener: int) -> void:
 	# arrive its own reserves, so both sides are asked here instead.
 	if opr_army_manager.current_round >= 2:
 		await _hotseat_ambush_arrivals(opr_army_manager.current_round, opener)
+	# Reinforcement, after the Ambush arrivals, as in the solo round start: the automatic hot-seat / agreed-automatic
+	# online round start runs the same core beat as the manual "Next Round" (a due promise is placed or lost, never skipped).
+	if opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.reinforcement_due_round(u) > 0):
+		_ensure_solo_controller(true)
+		await _reinforcement_round_start(opr_army_manager.current_round)
 	_hotseat_turn.start_round(opener, _hotseat_eligible_counts())
 	_update_round_button()
 
@@ -3449,6 +3462,8 @@ func core_drag_difficult(gu: GameUnit, now: Dictionary) -> int:
 ## The unit stays NOT activated and begin_activation does not run (D23: the first committed door still fires it).
 ## True = handled; false = the old path runs (not a lifecycle unit, already activated, or its session is open).
 func core_activation_start(gu: GameUnit) -> bool:
+	if _reserve_activation_refused(gu):
+		return true   # handled: a reserve unit arrives at a round start, it is never activated from the tray
 	if not CoreActivation.is_lifecycle_unit(self, gu) or gu.is_activated or CoreActivation.session_open(gu.unit_id):
 		return false
 	_ensure_solo_controller()   # an agreed online room (no AI seat) has none until its first attack or round end
@@ -3476,6 +3491,31 @@ func core_activation_start(gu: GameUnit) -> bool:
 	return true
 
 
+## A unit (or the host of a joined hero) still in reserve is off the table: "Activate" refuses it with the reason
+## instead of opening an activation whose move the core cannot check (the reserve has no table positions). True = refused.
+func _reserve_activation_refused(gu: GameUnit) -> bool:
+	if gu == null or gu.is_activated or _reserve_refusal_text(gu) == "":
+		return false
+	_log_rule_event(BattleLog.Category.GENERAL, _reserve_refusal_text(gu))
+	_show_toast(_reserve_refusal_text(gu))
+	return true
+
+
+## Why a unit in reserve (or a hero joined to one) cannot act or be moved now, worded by the reserve kind; "" = not in reserve.
+func _reserve_refusal_text(gu: GameUnit) -> String:
+	var host := _solo_combat_unit(gu)
+	if not SoloController.unit_in_reserve(host):
+		return ""
+	if bool(host.unit_properties.get("mission_reserve", false)):
+		return "%s is a Mission Reserve — it arrives at the start of a round after a winning arrival roll" % gu.get_name()
+	return "%s is in Ambush reserve — it arrives at the start of a round, from the tray" % gu.get_name()
+
+
+## unit_id -> true for the reserve units of the human arrival prompt standing now (`_solo_ambush_human_turn`, which every
+## human arrival step uses: solo, Rapid Ambush round one, hot-seat, online owner). Only these pass the drag gate.
+var _arrival_pool_ids := {}
+
+
 ## One-core P3 step 30 (O9, O14 (1b)): a lifecycle unit whose activation is not open cannot be dragged. A joined hero
 ## activates with its host (GameUnit.activate), so the host's session opens the pair, and the hero's own as well.
 ## Step 40b: `for_drag` (the drag machine's gate) lets a unit that already activated through while "Enforce Movement Limit"
@@ -3483,6 +3523,8 @@ func core_activation_start(gu: GameUnit) -> bool:
 func core_drag_blocked(gu: GameUnit, for_drag := false) -> bool:
 	if CoreActivation.replacing(gu):
 		return false   # step 29e-2a: the owner places the rest after a push
+	if for_drag and _arrival_pool_ids.has(_solo_combat_unit(gu).unit_id):
+		return false   # the open arrival step: dragging a reserve unit from the tray is a deployment placement, not a move
 	if not CoreActivation.is_lifecycle_unit(self, gu) or CoreActivation.session_open(gu.unit_id) \
 			or CoreActivation.session_open(_solo_combat_unit(gu).unit_id):
 		return false
@@ -3497,7 +3539,9 @@ func core_drag_blocked(gu: GameUnit, for_drag := false) -> bool:
 ## filled with the same sentence): the toast shows every time, the log line once per sentence and round.
 func core_drag_refused(gu: GameUnit, from_drag := false) -> void:
 	var text := "%s has already been activated this round." % gu.get_name()   # step 40b: it cannot start again, so no "Activate first"
-	if not gu.is_activated:
+	if _reserve_refusal_text(gu) != "":
+		text = _reserve_refusal_text(gu)   # Activate refuses a reserve unit too, so "Activate first" would mislead
+	elif not gu.is_activated:
 		var core: Object = solo_controller._core_node_ready() if solo_controller != null else null
 		var verdict: Dictionary = core.check_begin(CoreActivation.open_unit_name(self, gu)) if core != null else {}
 		text = str(verdict["reason"]) if not bool(verdict.get("ok", true)) else "Activate %s first." % gu.get_name()
@@ -3581,13 +3625,15 @@ func _core_door_defect(gu: GameUnit, door: String) -> bool:
 	return true
 
 ## (Re)build the SoloController for the currently designated AI slot (setup wires TurnManager once).
-func _ensure_solo_controller() -> void:
+## `geometry`: build it on a table without an AI seat in any automation level, for the rules core's board only (the
+## Reinforcement round start of a manual hot-seat or online table); with no AI seat no NACHTMAHR turn can follow.
+func _ensure_solo_controller(geometry := false) -> void:
 	# #196 belt-and-braces: in multiplayer the controller exists only for an EXPLICITLY
 	# designated AI slot — a cast/targeting click in a human-vs-human room must not summon
 	# NACHTMAHR. Step 2.4 adds ONE exception: a hotseat Automatic table builds it for GEOMETRY
 	# only; the alternation stays off (no AI seat), so no NACHTMAHR turn can follow. Step 3.1
 	# extends that exception to an online room the two players agreed on (Automatic, no AI seat).
-	if solo_ai_slots.is_empty() and not _solo_engine_automatic():
+	if solo_ai_slots.is_empty() and not _solo_engine_automatic() and not geometry:
 		return
 	var ai_slot := _solo_ai_slot()
 	# In native both-AI mode the driver flips solo_controller.ai_slot per activation, so a slot-mismatch is
@@ -12410,24 +12456,13 @@ func _solo_attack_after_split_choice(attacker: GameUnit, target: GameUnit, melee
 ## (and its attached heroes) against `target_a`. Extracted from the dialog so the offer list is
 ## testable headless (the dialog itself bypasses in headless runs).
 func _solo_split_fire_offer_names(attacker: GameUnit, target_a: GameUnit) -> Array:
-	var dist := solo_controller.nearest_melee_gap_in(attacker, target_a)
+	# volley_shots DOOR: the names come from the core's own volley selection (range, sight, spent Limited), never from
+	# a second table copy of it. A weapon merely without sight of THIS target stays offered (splitting it to the other
+	# target is what the ask is for); NML-983: one whose every bearer is dead is not (its volley rolls zero dice).
 	var names: Array = []
-	for grp in _solo_attack_groups(attacker, dist, false, target_a):
-		var member := (grp as Dictionary).get("member") as GameUnit
-		for p in (grp as Dictionary).get("profiles", []):
-			var pd := p as Dictionary
-			var n := str(pd.get("name", ""))
-			if n.is_empty() or names.has(n):
-				continue
-			# NML-983: a specialist weapon whose every pinned bearer is dead is not offered — its
-			# volley rolls zero dice (alive_bearers_of, the X2/B15 truth). The check is bearer-based,
-			# not attacks-based: a living weapon merely without sight of THIS target stays offered
-			# (splitting it to the other target is exactly what the ask is for). Units without
-			# per-model loadout data (-1) keep every name — ratio scaling can still fire them.
-			var copies: int = maxi(int(pd.get("count", 1)), 1)
-			if member != null and copies < member.models.size() \
-					and SoloController.alive_bearers_of(member, n) == 0:
-				continue
+	for shot in CoreActivation.volley_record(self, attacker, target_a):
+		var n := str((shot["profile"] as Dictionary).get("name", ""))
+		if not n.is_empty() and not names.has(n) and str(shot["why"]) != "no living bearers":
 			names.append(n)
 	return names
 
@@ -13440,6 +13475,8 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 	# Without this the player could move his other units during the arrival step — a free move outside
 	# any activation, and _solo_reserve_table_presence cannot tell that from a placement.
 	_solo_lock_table_to_units(pool)
+	for u in pool:
+		_arrival_pool_ids[(u as GameUnit).unit_id] = true   # cleared by _solo_unlock_table on every exit
 	_solo_deploy_ui_show("Ambush — round %d: place ONE reserve unit from the tray (>9\" from enemies), then hand over.\nIn reserve: %s%s" % [
 			round_number, ", ".join(names), beacon_hint],
 		"✓ Unit placed", func() -> void: outcome.append("placed"),
@@ -13522,6 +13559,7 @@ func _solo_lock_table_to_units(units: Array) -> void:
 
 ## Release the placement lock (NML-1085). Idempotent — safe on any exit path.
 func _solo_unlock_table() -> void:
+	_arrival_pool_ids.clear()
 	if object_manager != null:
 		object_manager.placement_only_nodes = {}
 
@@ -14647,9 +14685,14 @@ func _do_next_round() -> void:
 		if opener == TwoHumanTurn.NONE:
 			opener = 1
 		await _online_ambush_arrivals(opr_army_manager.current_round, opener)
-	# Hotseat/MP has no automated round-start sequence, but Reinforcement is not a Solo rule — a copy
-	# promised in the last round must still arrive here, or the rule would silently do nothing off Solo.
-	await _reinforcement_arrivals(opr_army_manager.current_round if opr_army_manager else 1)
+	# Hotseat/MP has no automated round-start sequence, but Reinforcement is not a Solo rule - a copy promised in
+	# the last round must still arrive here, through the rules core as at every other table (the whole copy at its one
+	# moment, or the return is lost). The table that advances the round runs it (online: the host); human seats only
+	# place or lose a copy, never withdraw.
+	if opr_army_manager != null and opr_army_manager.get_all_game_units().any(
+			func(u: GameUnit) -> bool: return SoloController.reinforcement_due_round(u) > 0):
+		_ensure_solo_controller(true)
+		await _reinforcement_round_start(opr_army_manager.current_round)
 
 
 ## A remote peer advanced the round (the RPC already advanced our state).
@@ -19422,18 +19465,20 @@ func _units_still_on_tray(slot: int = -1) -> Array:
 		pool = opr_army_manager.get_game_units_for_player(slot)
 	else:
 		pool = opr_army_manager.get_all_game_units()
+	var units: Array = []
+	var rows: Array = []
 	for u in pool:
 		var gu := u as GameUnit
-		if gu == null or gu.is_destroyed() or gu.get_alive_count() <= 0:
+		if gu == null:
 			continue
-		if gu.has_method("is_attached") and gu.is_attached():
-			continue
-		if SoloController.unit_in_reserve(gu) or SoloController.unit_has_ambush(gu):
-			continue
-		if opr_army_manager.transport_of(gu) != null:
-			continue
-		if _unit_is_off_table(gu, trect):
-			out.append(gu)
+		units.append(gu)
+		rows.append([not gu.is_destroyed() and gu.get_alive_count() > 0, gu.has_method("is_attached") and gu.is_attached(),
+			SoloController.unit_in_reserve(gu), SoloController.unit_has_ambush(gu), opr_army_manager.transport_of(gu) != null,
+			_unit_is_off_table(gu, trect)])
+	# The rules core decides which of them hold the start (`NmlCore.deploy_start_refusal`, p.6 "Once all units have been
+	# deployed, the game begins"); this packs each unit's facts and maps the answer back.
+	for i in (ClassDB.instantiate("NmlCore") as Object).call("deploy_start_refusal", JSON.stringify(rows)):
+		out.append(units[int(i)])
 	return out
 
 
