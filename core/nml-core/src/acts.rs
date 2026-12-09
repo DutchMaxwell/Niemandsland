@@ -1016,7 +1016,17 @@ pub const EPOCH_125_SHROUD_SIGHT_LIVE: u32 = 125;
 ///   counts each unit's `UnitSpec::embark_spaces` (`transport_fill_spaces`, the table's `deploy_fill` door) and the cargo
 ///   leaves the roster before the groups are drawn - it rides its transport, as `SoloController.deploy_begin` does.
 pub const EPOCH_126_DEPLOY_CARGO_ABOARD: u32 = 126;
-pub const CURRENT_RULES_EPOCH: u32 = 126;
+/// EPOCH 127 (the deployment coherency gate stands models at their height): `CURRENT_RULES_EPOCH` is bumped to 127 and
+/// the recorder mirror (`act_recorder.gd`) stamps 127 in the same change. Records stamped 126 or below replay byte-exact.
+/// - GF v3.6.0 Advanced Rulebook p.12, CLIMBABLE TERRAIN: "If not all models in a unit can fit at the top, then a
+///   coherency of 3" is allowed to models at different elevations." The deployment finish (`settle_verdicts`,
+///   `repair_deploy_coherency(_fixed)`, `repair_once_toward_forward`) linked every pair at 1" on the flat plane, so a
+///   model on a ruin floor and one on the ground 2" away read as out of coherency and the repair pulled them together.
+///   Each model now stands at `sight::surface_y_m`; a pair whose heights differ by more than 1" (short terrain up to 1"
+///   is ignored, same page) links at 3" edge to edge. The "cannot fit at the top" condition is not modelled: any pair at
+///   a different elevation links at 3", as the table's `CoherencyChecker` reads it.
+pub const EPOCH_127_DEPLOY_COHERENCY_HEIGHT: u32 = 127;
+pub const CURRENT_RULES_EPOCH: u32 = 127;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2415,7 +2425,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 126, "the live epoch is EPOCH_126_DEPLOY_CARGO_ABOARD");
+        assert_eq!(CURRENT_RULES_EPOCH, 127, "the live epoch is EPOCH_127_DEPLOY_COHERENCY_HEIGHT");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2425,11 +2435,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":126}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":127}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 126"
+            "a fresh play_game() now stamps the bumped epoch, 127"
         );
     }
 
