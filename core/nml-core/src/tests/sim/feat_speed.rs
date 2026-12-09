@@ -236,3 +236,98 @@ use crate::io;
             "the fold lands the key, the gate keeps it inert"
         );
     }
+
+
+    // ------------- EPOCH_130_SPEED_FEAT_FAMILY: one feat per unit, the spend is the player's choice -------------
+
+    // GFF / AoFS army books 3.6.1: "Speed Feat Aura: This model's unit and up to 2 friendly units picked before the start of
+    // the game get Speed Feat." (GF / AoF: "This model and its unit get Speed Feat.") The aura hands the unit THE Speed Feat.
+    // The gff / aofs registries carry the aura as a once-per-game Quick of its own, so the table spent the feat under the
+    // aura's name, and the core's latch (the feat's own name in `feats_used`) stayed open.
+
+    /// A registry-built bearer of `rules` in `system` / `faction`, otherwise `feat_bearer_static`'s profile.
+    fn family_bearer_static(system: &str, faction: &str, rules: &[&str], rules_epoch: u32) -> UnitStatic {
+        let p = Profile {
+            cost: 0,
+            unit_id: "a".into(),
+            name: "a".into(),
+            quality: 4,
+            defense: 4,
+            tough: 1,
+            wounds_max: vec![1],
+            model_count: 1,
+            weapons: vec![],
+            special_rules: rules.iter().map(|r| r.to_string()).collect(),
+            command_picks: Vec::new(),
+            aura_picks: Default::default(),
+            caster_value: 0,
+            base_radius: 0.0,
+            base_shape: String::new(),
+            base_w_mm: 0.0,
+            base_d_mm: 0.0,
+            game_system: system.into(),
+            faction_folder: faction.into(),
+            item_grants: vec![],
+            attached_hero_rules: vec![],
+            move_bands: MoveBands::default(),
+        };
+        let mut reg = crate::rules::Registries::new(&repo_root());
+        UnitStatic::build_for(&mut reg, &p, rules_epoch)
+    }
+
+    /// `feat_line` with `bearer` as unit 0, in round `round` of 4, its latch holding `spent`.
+    fn family_line(bearer: UnitStatic, round: i64, spent: &[&str], rules_epoch: u32) -> (State, Vec<UnitStatic>) {
+        let (mut st, mut statics) = feat_line(rules_epoch);
+        statics[0] = bearer;
+        st.round = round;
+        Rc::make_mut(&mut st.feats_used)[0] = spent.iter().map(|s| s.to_string()).collect();
+        (st, statics)
+    }
+
+    /// Unit 0's Advance allowance (`activation::allowance`, the `NmlCore.move_allowance` read).
+    fn advance_band(st: &State, statics: &[UnitStatic], seams: Seams) -> f64 {
+        crate::activation::allowance(statics, st, 0, seams, &Terrain::default()).advance
+    }
+
+    /// The aura's spend closes THE feat from 130 (gff and both aofs folders of the aura): unspent, the endgame Advance rides
+    /// +2"; with "Speed Feat Aura" in the latch it stays 6" and the spend door has nothing left. Below 130 the latch reads the
+    /// feat's own name only (the old answer, byte-exact). Round 1: no flat band, but the door offers the feat (no window).
+    /// RED without the family read: the second line answers (8.0, Some).
+    #[test]
+    fn a_spent_speed_feat_aura_closes_the_feat_from_130() {
+        for (system, faction) in [("gff", "orc_marauders"), ("aofs", "orcs"), ("aofs", "furious_tribes")] {
+            let at = |epoch: u32, spent: &[&str], round: i64| {
+                let bearer = family_bearer_static(system, faction, &["Speed Feat Aura", "Speed Feat"], epoch);
+                let (st, statics) = family_line(bearer, round, spent, epoch);
+                (advance_band(&st, &statics, Seams { rules_epoch: epoch, ..Seams::default() }),
+                 crate::sim::speed_feat_open(&statics, &st, 0, epoch).map(|s| s.name.clone()))
+            };
+            let open = Some("Speed Feat".to_string());
+            assert_eq!(at(130, &[], 3), (8.0, open.clone()), "{system}/{faction}: unspent, the endgame Advance rides +2\"");
+            assert_eq!(at(130, &["Speed Feat Aura"], 3), (6.0, None), "{system}/{faction}: the aura's spend is the unit's one feat");
+            assert_eq!(at(129, &["Speed Feat Aura"], 3), (8.0, open.clone()), "{system}/{faction}: below 130 the latch reads the feat's name only");
+            assert_eq!(at(130, &[], 1), (6.0, open), "{system}/{faction}: round 1, no flat band; the door offers the feat");
+        }
+    }
+
+    /// A human seat gets no endgame auto-spend from 130: "you may use this rule" is the player's choice (the spend door, any
+    /// round). The AI's seat keeps it, and so does every seat below 130 (byte-exact). The human's endgame move clamps at the
+    /// printed 6" and stamps no latch, and the door still offers the feat. RED without the seat gate: 8.0 and a stamped latch.
+    #[test]
+    fn a_human_seat_gets_no_endgame_auto_spend_from_130() {
+        let (st, statics) = feat_line(130);
+        let p = st.player[0];
+        let human = Seams { rules_epoch: 130, human_seats: 1u32 << p, ..Seams::default() };
+        let other_human = Seams { rules_epoch: 130, human_seats: 1u32 << (p + 1), ..Seams::default() };
+        assert_eq!(advance_band(&st, &statics, human), 6.0, "the human seat's endgame band is the printed 6\"");
+        assert_eq!(advance_band(&st, &statics, other_human), 8.0, "the AI seat keeps the auto-spend");
+        let (st129, statics129) = feat_line(129);
+        assert_eq!(advance_band(&st129, &statics129, Seams { rules_epoch: 129, ..human }), 8.0, "below 130 every seat keeps it");
+        let terrain = Terrain::default();
+        let (next, _) = resolve_stochastic_tray_on_board(&statics, &st, &advance_to(9.0), &terrain, human,
+            &mut GodotRng::new(0), &mut Tray::seeded(7)).unwrap();
+        assert!(next.feats_used[0].is_empty(), "no auto-spend stamps the human's latch: {:?}", next.feats_used[0]);
+        let x = next.positions[0][0][0];
+        assert!((x - 6.0 * IN2M).abs() < 1e-6, "the human's endgame Advance clamps at 6\": {x}");
+        assert!(crate::sim::speed_feat_open(&statics, &st, 0, 130).is_some(), "the door still offers the human's feat");
+    }

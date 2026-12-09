@@ -172,6 +172,8 @@ pub struct NmlCore {
     last_error: String,
     dropped: Vec<String>,
     header: Option<GameHeader>,
+    /// `Seams::human_seats` of this game (`set_human_seats`): the seats a person plays, read by the step doors only.
+    human_seats: u32,
     brain: Option<Result<brain::Client, String>>,
     /// The in-process ONNX brain (`NML_BRAIN_ONNX`, feature `onnx-tract`): the ship
     /// path. Loaded once per game in `set_game_header`; takes precedence over the
@@ -396,6 +398,27 @@ impl NmlCore {
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         let slot = self.slab[i].as_ref().unwrap();
         actcall::volley_shots(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, seams, &t, enforce)
+    }
+
+    /// `EPOCH_130_SPEED_FEAT_FAMILY`: the seats a person plays in this game (player ids). The step doors (`step_activation`,
+    /// `check_move`, `move_allowance`) give a unit of such a seat no endgame Speed Feat auto-spend: the player spends it through
+    /// `speed_feat_spend`. The search and the AI seats keep the auto-spend. Replaces the previous set; ids outside 0..32 are ignored.
+    #[func]
+    fn set_human_seats(&mut self, seats: VarArray) {
+        self.human_seats = seats.iter_shared().filter_map(|v| v.try_to::<i64>().ok())
+            .filter(|p| (0..32).contains(p)).fold(0u32, |m, p| m | (1 << p));
+    }
+
+    /// The Speed Feat spend door (`nml_core::sim::speed_feat_open`): may `unit` on handle `h` spend its once-per-game Speed Feat
+    /// now, and for how much. No endgame window (the player's choice); the latch reads the family at the header epoch (a spent
+    /// "Speed Feat Aura" closes it from 130). `{"ok": true, "open": true, "name", "advance_mod", "rush_mod"}`, `{"ok": true,
+    /// "open": false}` (no feat, or spent), or `{"ok": false, "reason"}`. The table keeps the flag, the record, the log, the rings.
+    #[func]
+    fn speed_feat_spend(&mut self, h: i64, unit: GString) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let rules_epoch = self.seams_at_header_epoch().rules_epoch;
+        let slot = self.slab[i].as_ref().unwrap();
+        actcall::speed_feat_spend_of(&slot.statics, &slot.cap.state, &unit.to_string(), rules_epoch)
     }
 
     /// One-core P3: `unit`'s move allowance on handle `h` at its activation start, `{"advance", "rush", "charge"}` in
@@ -2061,7 +2084,7 @@ impl NmlCore {
     }
 
     fn seams_for_step(&mut self) -> Seams {
-        step_seams(self.seams_at_header_epoch())
+        Seams { human_seats: self.human_seats, ..step_seams(self.seams_at_header_epoch()) }
     }
 
     fn root(&mut self) -> String {
