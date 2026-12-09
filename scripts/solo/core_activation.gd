@@ -2485,8 +2485,8 @@ static func volley_record(main, unit: GameUnit, target: GameUnit, h := 0, t: Arr
 	var out: Array = []
 	for shot in r.get("shots", []):
 		var member := members.get(str(shot["member"])) as GameUnit
-		if member == null:
-			continue
+		if member == null or str(shot["weapon"]) == "" or str(shot["why"]) == "Limited: used up":
+			continue   # the shoot-target door's rows (a cut that left no reach, a spent Limited weapon) fire nothing
 		var weapons: Array = (member.source_data as OPRApiClient.OPRUnit).weapons if member.source_data is OPRApiClient.OPRUnit else []
 		var profile := {"name": str(shot["weapon"])}
 		for p in AiShooting.profiles_in_range(weapons, 0.0):
@@ -2496,6 +2496,41 @@ static func volley_record(main, unit: GameUnit, target: GameUnit, h := 0, t: Arr
 		profile["attacks"] = int(shot["attacks"])
 		out.append({"member": member, "profile": profile, "attacks": int(shot["attacks"]), "why": str(shot["why"])})
 	return out
+
+
+## Shoot-target DOOR: whether `unit` may shoot `target` is the core's answer - the volley_shots record of the unit's open
+## session with a shoot intent at the declared mode; valid when a weapon rolls dice. {"ok": true}, or {"ok": false,
+## "shots": record} (the refusal text reads the record's reach, cut and hold_lost), or {"ok": false, "refused": why} when no
+## session answers (no open activation, or an inexact replay): a logged refusal, never the table's maths.
+static var target_door_runs := 0
+static var _old_flow_said := false
+
+
+static func shoot_verdict(main, unit: GameUnit, target: GameUnit) -> Dictionary:
+	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
+	var s: Dictionary = _sessions.get(unit.unit_id, {})
+	if core == null or s.is_empty():
+		return _target_refused(unit, target, "%s has no open activation in the rules core - press Activate first" % unit.get_name())
+	var t: Array = (s["transcript"] as Array).duplicate()
+	t.append({"t": "intent", "kind": declared_mode(main), "shoot": target.unit_id, "no_step": true})
+	var r: Dictionary = core.volley_shots(int(s["handle"]), unit.unit_id, t, main.object_manager._strict_movement_enforced())
+	target_door_runs += 1
+	if not bool(r.get("exact", false)):
+		return _target_refused(unit, target, "the rules core could not check this target (%s)" % str(r.get("reason", r.get("step", "?"))))
+	var shots: Array = r.get("shots", [])
+	return {"ok": shots.any(func(x: Dictionary) -> bool: return int(x["attacks"]) > 0), "shots": shots}
+
+
+static func _target_refused(unit: GameUnit, target: GameUnit, why: String) -> Dictionary:
+	push_warning("shoot target: %s at %s refused: %s" % [unit.get_name(), target.get_name(), why])
+	return {"ok": false, "refused": why}
+
+
+## NML_ONE_CORE_ACTIVATION=0 (the documented old flow): the table checks the target; one battle-log line per game says so.
+static func say_old_flow_target(main) -> void:
+	if not _old_flow_said:
+		_old_flow_said = true
+		main._log_rule_event(BattleLog.Category.GENERAL, "old flow: target check by the table")
 
 
 ## Step 38b: what `_run_human_shooting` shows around a volley, on the core's steps: the Declaration beat at the first hit
@@ -4266,6 +4301,7 @@ static func reset_all(main) -> void:
 	_fixes_due.clear()
 	_ended_round = -1   # step 52c
 	_ended_rows.clear()
+	_old_flow_said = false   # shoot-target door: the old-flow line is said once per game
 	if main != null and is_instance_valid(main.solo_controller):
 		main.solo_controller._core_header_done = false
 		if int(main._solo_core_ai_h) != 0:   # step 42c: the AI body's capture dies with the game too

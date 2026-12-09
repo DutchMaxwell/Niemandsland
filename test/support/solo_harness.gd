@@ -74,6 +74,20 @@ static func auto_verb(main: Node, unit: GameUnit, verb: int, target: GameUnit) -
 	await main._run_player_intent(unit, verb, target)
 
 
+## The shooting target check as the player's pick asks it (shoot-target door): the rules core answers from the attacker's
+## open activation, so this opens one on the CURRENT board (closing a stale one first, as a fixture may have moved units
+## since), asks main._solo_validate_target and closes it again. "" = a legal target, else the refusal text.
+static func target_check(main: Node, attacker: GameUnit, target: GameUnit) -> String:
+	main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	var unit: GameUnit = main._solo_combat_unit(attacker)
+	CoreActivation.close_session(main, unit.unit_id)
+	if not CoreActivation.open_session(main, unit):
+		return "fixture: no core session for %s" % unit.get_name()
+	var why: String = main._solo_validate_target(unit, target, false)
+	CoreActivation.close_session(main, unit.unit_id)
+	return why
+
+
 ## Drive a WHOLE both-AI match unattended (the arena/self-play driver) from the round-1 opener.
 static func both_ai_game(main: Node, opener: int = 1) -> void:
 	await main._solo_run_both_ai_game(opener)
