@@ -77,8 +77,8 @@ deploy_arrival scripts/solo/solo_controller.gd:reserve_alias_claim 18 1
 deploy_arrival scripts/solo/solo_controller.gd:set_aside_human_ambush 27 1
 deploy_arrival scripts/solo/solo_controller.gd:unit_all_models_ambush_redeploy 13 1
 deploy_arrival scripts/solo/solo_controller.gd:unit_has_ambush 22 5
-deploy_arrival scripts/solo/solo_controller.gd:unit_in_reserve 9 83
-deploy_arrival TOTAL 1348 236
+deploy_arrival scripts/solo/solo_controller.gd:unit_in_reserve 9 85
+deploy_arrival TOTAL 1348 238
 deploy_dead TOTAL 0 0
 deploy_placement scripts/solo/ai_deployment.gd:DEPLOY_WALL_CLEARANCE_M 7 1
 deploy_placement scripts/solo/ai_deployment.gd:FORWARD_EDGE_W 8 1

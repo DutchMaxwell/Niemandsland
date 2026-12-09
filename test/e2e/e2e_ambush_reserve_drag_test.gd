@@ -8,6 +8,7 @@ extends GdUnitTestSuite
 ## refuses a unit in reserve instead of opening an activation. Drives the real main.tscn with the core.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const Reserve := preload("res://test/support/reserve_facade.gd")
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -26,9 +27,6 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	if _main != null:
-		_main._solo_unlock_table()
-		_main._solo_deploy_ui_hide()
 	E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	_main = null
 	_runner = null
@@ -47,15 +45,15 @@ func test_the_reserve_unit_can_be_dragged_while_the_arrival_prompt_stands() -> v
 	assert_bool(CoreActivation.is_lifecycle_unit(_main, held)) \
 		.override_failure_message("precondition: the rules core must be loaded and the drag gate live") \
 		.is_true()
-	_main._solo_ambush_human_turn(2, [held])
+	Reserve.open_human_ambush_prompt(_main, 2, [held])
 	await _runner.simulate_frames(4)
-	assert_str(_main._solo_deploy_ui_label.text).contains("Ambush — round 2")
+	assert_str(Reserve.prompt_text(_main)).contains("Ambush — round 2")
 	var node: Node3D = (held.models[0] as ModelInstance).node
 	var gate: Array = _main.object_manager._drag_gate([node] as Array[Node3D])
 	assert_bool(gate.has(node)) \
 		.override_failure_message("the reserve unit's drag from the tray was refused (Activate first)") \
 		.is_true()
-	_main._solo_deploy_ui_btn2.pressed.emit()   # "None this round - keep waiting"
+	Reserve.keep_waiting(_main)
 	await E2EBoot.settle(get_tree())
 
 
