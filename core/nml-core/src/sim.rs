@@ -4165,6 +4165,28 @@ fn cut_out_of_reach(statics: &[UnitStatic], state: &State, si: usize, ti: usize,
     })
 }
 
+/// Shoot-target door, record only: what `cut_out_of_reach` measured when it leaves no weapon in reach - the chain's best
+/// reach against `ti` after the cut (whole inches) and the cut's names ("Aircraft -12\"", the Ranged Shrouding family's).
+fn cut_reach_record(statics: &[UnitStatic], state: &State, si: usize, ti: usize, seams: Seams) -> (f64, String) {
+    let def = &sight_def(statics, state, ti, seams.rules_epoch);
+    let air = state.aircraft[ti] && seams.sighting;
+    let mark = if mods::granted_vs(state, ti, "+6\" shooting range") { INCREASED_SHOOTING_RANGE_MARK_IN } else { 0.0 };
+    let chain = std::iter::once(si).chain(state.attached[si].iter().copied().filter(|_| seams.hero_attach));
+    let best = chain.filter(|&m| state.alive[m] > 0).flat_map(|m| {
+        let um = &statics[state.roster.profile[m]];
+        um.shoot.iter().filter(|p| p.range > 0)
+            .map(move |p| sight_reach_in(p.range as f64 + p.reach_bonus_in.max(granted_reach(um, state, m).0), air, def) + mark)
+    }).fold(0.0_f64, f64::max);
+    let mut cut: Vec<&str> = Vec::new();
+    if air {
+        cut.push("Aircraft -12\"");
+    }
+    if def.ranged_shrouding {
+        cut.push(def.ranged_shroud_name);
+    }
+    (best, cut.join(", "))
+}
+
 /// `SoloController.nearest_human_unit` :1183-1210 — the primary key only
 /// (not-yet-activated first, then nearest centre-to-centre); a melee-only
 /// bearer (no ranged profile) skips Aircraft, same as the table. A genuine
@@ -6459,6 +6481,12 @@ pub struct Scratch {
     /// Step 42d: per profile index (with `sighted`), why a weapon its models see would fire nothing - the table's
     /// silent line (`scaled_attacks_report`'s "no living bearers" / "no attacks").
     pub silent: Vec<&'static str>,
+    /// Shoot-target door (with `sighted`): per profile index, the reach against this target after the target's
+    /// reach cuts, the cuts that shortened it (Aircraft, the Ranged Shrouding family's name) and whether the weapon's
+    /// Indirect waiver was lost for want of Hold. Record-only: read by the volley_shots answer, never by a resolver.
+    pub reach: Vec<f64>,
+    pub cut: Vec<(bool, &'static str)>,
+    pub hold_lost: Vec<bool>,
     /// A moved shooter lost its Indirect sight waiver (SHO-01a): the table's "did not Hold" note, said once before the activation's volley.
     pub indirect_lost: bool,
 }
@@ -7222,9 +7250,15 @@ fn sighted_profiles_of(
     sc.attacks.clear();
     sc.sighted.clear();
     sc.silent.clear();
+    sc.reach.clear();
+    sc.cut.clear();
+    sc.hold_lost.clear();
     if sc.say_sight {
         sc.sighted.resize(us.shoot.len(), state.alive[mi]);
         sc.silent.resize(us.shoot.len(), "");
+        sc.reach.resize(us.shoot.len(), 0.0);
+        sc.cut.resize(us.shoot.len(), (false, ""));
+        sc.hold_lost.resize(us.shoot.len(), false);
     }
     let blockers = sight::blockers_of(state, mi, ti, sc.rules_epoch);
     let def = &sight_def(statics, state, ti, sc.rules_epoch);
@@ -7267,6 +7301,11 @@ fn sighted_profiles_of(
             rule_on(sc.rules_epoch, EPOCH_66_DISTANCE_TRUTH), sc.rules_epoch);
         if let Some(n) = sc.sighted.get_mut(i) {
             *n = seen;
+            let printed = p.range as f64 + bonus + mark_range;
+            let after_aircraft = sight_reach_in(printed, state.aircraft[ti], &Ctx { ranged_shrouding: false, ..*def });
+            sc.reach[i] = reach;
+            sc.cut[i] = (after_aircraft < printed.trunc(), if reach < after_aircraft { def.ranged_shroud_name } else { "" });
+            sc.hold_lost[i] = lost && !mark_indirect && !own_indirect;
         }
         if lost && !mark_indirect && !own_indirect {
             sc.indirect_lost |= !p.indirect_alias; // the table's note asks the weapons' own Indirect, not the unit-level rule's stamp
@@ -13396,6 +13435,18 @@ fn resolve_with(
                 trace_rule("volley", "Indirect Mark",
                     &format!("{} may target {} without line of sight", statics[pi_s].name, statics[next.roster.profile[ti]].name));
             }
+            // The volley_shots record (shoot-target door): no chain member sees the target, so there is no volley; one row
+            // without a weapon says so, with the chain's reach (so a target also out of reach reads as such).
+            if !(plan.is_some() || sighted) {
+                if let Some((tray, _)) = dice.as_mut() {
+                    tray.note_shot(|exact| {
+                        let (reach, cut) = cut_reach_record(statics, &next, si, ti, seams);
+                        let hold_lost = kind != HOLD && statics[pi_s].shoot.iter().any(|p| p.indirect && p.indirect_los_needs_hold);
+                        crate::dice::VolleyShot { target: shoot_key.clone(), member: next.roster.keys[si].clone(), weapon: String::new(),
+                            index: usize::MAX, attacks: 0, models: 0, why: "no line of sight", exact, reach, cut, hold_lost }
+                    });
+                }
+            }
             if plan.is_some() || sighted {
                 let d = chain_gap_in(&next, ti, seams, |t| if seams.range_by_base_edge {
                     range_gap_in(&next, &next.positions[probe], probe, t)
@@ -13562,6 +13613,12 @@ fn resolve_with(
                             {
                                 let said = format!("{}: no volley — no target in range or sight — the unit holds", statics[pi_s].name);
                                 shot.log.push(said.clone());
+                                // The volley_shots record: one row with no weapon that says the cut and the reach it left.
+                                tray.note_shot(|exact| {
+                                    let (reach, cut) = cut_reach_record(statics, &next, si, g.ti, seams);
+                                    crate::dice::VolleyShot { target: g.key.clone(), member: next.roster.keys[si].clone(), weapon: String::new(),
+                                        index: usize::MAX, attacks: 0, models: 0, why: "out of reach", exact, reach, cut, hold_lost: false }
+                                });
                                 tray.say(|| LogLine { rule: "shoot", category: Category::Combat, side: next.player[si], detail: None, text: said });
                                 continue;
                             }
@@ -13685,8 +13742,14 @@ fn resolve_with(
                                             }
                                         }
                                         // Limited: the log names the book rule for each spent weapon the volley leaves out.
-                                        for p in msc.keep.iter().map(|&k| &um.shoot[k]) {
+                                        for &k in msc.keep.iter() {
+                                            let p = &um.shoot[k];
                                             if p.limited && next.limited_used[mi].iter().any(|n| n == &p.name) {
+                                                // The volley_shots record (shoot-target door): the spent weapon's row says why it fires nothing.
+                                                tray.note_shot(|exact| crate::dice::VolleyShot {
+                                                    target: g.key.clone(), member: next.roster.keys[mi].clone(), weapon: p.name.clone(), index: k,
+                                                    attacks: 0, models: 0, why: "Limited: used up", exact, reach: -1.0, cut: String::new(), hold_lost: false,
+                                                });
                                                 shot.log.push(format!("Limited: {} is used up — once per game", p.name));
                                                 // The table's line names the member (`_solo_log_limited_spent`).
                                                 say_rule(tray, "limited_spent", next.player[si], || format!("Limited: {}'s {} is used up — once per game", um.name, p.name));
@@ -13700,6 +13763,14 @@ fn resolve_with(
                                         target: g.key.clone(), member: next.roster.keys[mi].clone(), weapon: um.shoot[pi].name.clone(),
                                         index: pi, attacks: msc.attacks[k], models: msc.sighted.get(pi).copied().unwrap_or(-1),
                                         why: if msc.attacks[k] > 0 { "" } else { msc.silent.get(pi).copied().unwrap_or("no attacks") }, exact,
+                                        reach: msc.reach.get(pi).copied().unwrap_or(-1.0),
+                                        cut: msc.cut.get(pi).map_or(String::new(), |&(air, shroud)| {
+                                            let mut c: Vec<&str> = Vec::new();
+                                            if air { c.push("Aircraft -12\""); }
+                                            if !shroud.is_empty() { c.push(shroud); }
+                                            c.join(", ")
+                                        }),
+                                        hold_lost: msc.hold_lost.get(pi).copied().unwrap_or(false),
                                     });
                                 }
                                 // Wave 3 — Mobile Artillery's stationary gate:
