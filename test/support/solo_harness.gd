@@ -360,8 +360,9 @@ static func generated_board(main: Node, seed_value: int, theme: String) -> void:
 	main.apply_generated_board(GeneratedBoard.resolve(id, seed_value))
 
 
-## GEN-9: NACHTMAHR's guided deployment as main runs it - Front Line `depth_in`, the AI on the
-## negative edge (it won the roll-off) - with the human side out, so the AI places every unit it has.
+## GEN-9: NACHTMAHR's guided deployment as main runs it - Front Line `depth_in`, the AI on
+## the negative edge (it won the roll-off) - with the human side out, so the AI places every
+## unit it has.
 static func ai_deploys_all(main: Node, depth_in := 12.0, seed_value := 5) -> void:
 	var feet: Vector2 = main.table.table_size
 	main._solo_deploy_fsm = {
