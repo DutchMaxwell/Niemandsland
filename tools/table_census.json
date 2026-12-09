@@ -359,7 +359,7 @@
     "scripts/solo/solo_controller.gd:reinforcement_chain": ["@deploy_reinforcement"],
     "scripts/solo/solo_controller.gd:reinforcement_copy_rules": ["@deploy_reinforcement"],
     "scripts/solo/solo_controller.gd:reinforcement_due": ["@deploy_reinforcement"],
-    "scripts/solo/solo_controller.gd:reinforcement_due_round": ["@deploy_reinforcement", "scripts/main.gd:_reinforcement_round_start"],
+    "scripts/solo/solo_controller.gd:reinforcement_due_round": ["@deploy_reinforcement", "scripts/main.gd:_do_next_round", "scripts/main.gd:_reinforcement_round_start"],
     "scripts/solo/solo_controller.gd:reinforcement_edge_m": ["@deploy_reinforcement", "scripts/main.gd:_reinforcement_lost", "scripts/radial_menu.gd:reinforcement_items"],
     "scripts/solo/solo_controller.gd:reinforcement_enemy_ring_m": ["@deploy_reinforcement", "scripts/solo/solo_controller.gd:reinforcement_zone_text"],
     "scripts/solo/solo_controller.gd:reinforcement_offered": ["@deploy_reinforcement", "scripts/radial_menu.gd:reinforcement_items"],
