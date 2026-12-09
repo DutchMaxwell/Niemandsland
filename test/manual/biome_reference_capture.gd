@@ -52,7 +52,7 @@ func _run() -> void:
 		var cached: String = await table._biome_library.ensure_biome(biome)
 		table.set_biome(biome)
 		baseline_battlemap = "cached" if not cached.is_empty() else "fallback"
-	var original_volumes: Array = main.terrain_overlay.los_volumes().duplicate(true)
+	var original_sight_line: Dictionary = AiActRecorder.terrain_line_of(main.terrain_overlay).duplicate(true)
 	var original_walls: Array = main.terrain_overlay.get_wall_segments_world().duplicate(true)
 	if args.size() > 1 and args[1] == "after":
 		_presentation = load("res://scripts/visual/grassland_reference.gd").new()
@@ -70,7 +70,7 @@ func _run() -> void:
 				quit(1)
 				return
 		print("REFERENCE_MINIATURE_TRANSFORMS_UNCHANGED ",miniatures.size())
-		if main.terrain_overlay.los_volumes() != original_volumes or main.terrain_overlay.get_wall_segments_world() != original_walls:
+		if AiActRecorder.terrain_line_of(main.terrain_overlay) != original_sight_line or main.terrain_overlay.get_wall_segments_world() != original_walls:
 			printerr("Reference changed rule geometry")
 			quit(1)
 			return

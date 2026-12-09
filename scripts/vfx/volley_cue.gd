@@ -1,7 +1,7 @@
 class_name VolleyCue
 extends Node3D
 ## VFX #2: a short tracer per firing model along the RULE sight pair — the eye-to-eye segment the volumetric
-## LOS check itself tested (VolumetricLos.eye), never a muzzle ray the rules never saw. The tint names only the
+## LOS check itself tested (the core sight query's eyes), never a muzzle ray the rules never saw. The tint names only the
 ## weapon FAMILY (family_for: name words from a data table, then the rules); anything unknown stays neutral chalk. Full
 ## form: an HDR slug travels the segment and leaves a fading HDR line. Still form (Performance/Low, Reduce Motion):
 ## a steady sight-line thread (0.5 s fade) with no moving slug. No RNG; off when GraphicsSettings.show_combat_effects is off.

@@ -32,27 +32,24 @@ func show_fan_for(unit: GameUnit, overlay: Node, ranges_in: Array, table_bounds:
 	if unit == null or ranges_in.is_empty():
 		return
 	_bounds = table_bounds
-	var volumes: Array = []
-	if overlay != null and overlay.has_method("los_volumes"):
-		volumes = overlay.los_volumes()
+	var sight: Object = overlay.sight() if overlay != null and overlay.has_method("sight") else null   # null: open table
 	# Bands per DISTINCT WEAPON RANGE of the unit, each emanating from ALL model bases: in OPR weapons
 	# belong to the UNIT (which mini carries the flamer is the player's choice), so per-model attribution
 	# would be fiction — the truthful read is "strong yellow: every weapon bites here; pale: only the
 	# long guns reach". `ranges_in` = the unit's distinct positive weapon ranges (caller-provided);
 	# capped to the palette size by keeping longest/middle/shortest.
+	# Every emitter is the shooting gate's own cylinder (main._solo_true_los_callable): the unit's LARGEST base
+	# radius and TALLEST sight height, standing where the model really stands (node y — a container roof lifts it).
+	var base_r := 0.0
+	for m in unit.get_alive_models():
+		base_r = maxf(base_r, SoloController.model_base_radius_m(m as ModelInstance))
+	var eye_h: float = SoloController.unit_sight_height_m(unit)
 	var emitters: Array = []
 	for m in unit.get_alive_models():
 		var node: Node3D = (m as ModelInstance).node
 		if node == null or not is_instance_valid(node):
 			continue
-		# The EYE, not the footprint: where the model really stands (node y — a container roof lifts it)
-		# plus its own volumetric height. The base radius doubles as the official base size in mm
-		# (radius m x 2 x 1000), the one input that table takes.
-		var base_r := VolumetricLos.model_base_radius_m(m as ModelInstance)
-		var eye_y: float = node.global_position.y \
-			+ VolumetricLos.height_in_for_base_mm(base_r * 2000.0) * VolumetricLos.INCHES_TO_METERS
-		emitters.append({"eye": Vector3(node.global_position.x, eye_y, node.global_position.z),
-			"base_r": base_r})
+		emitters.append({"eye": node.global_position + Vector3.UP * eye_h, "base_r": base_r})
 	if emitters.is_empty():
 		return
 	var bands: Array = ranges_in.duplicate()
@@ -64,7 +61,7 @@ func show_fan_for(unit: GameUnit, overlay: Node, ranges_in: Array, table_bounds:
 		var fill: Color = BAND_FILLS[bands.size() - 1 - bi]   # longest palest, shortest strongest
 		var polys: Array = []
 		for e in emitters:
-			polys.append(SightFan.fan_polygon(e["eye"], e["base_r"], float(bands[bi]) * 0.0254, volumes))
+			polys.append(SightFan.fan_polygon(e["eye"], e["base_r"], float(bands[bi]) * 0.0254, sight))
 		for poly in SightFan.union_fans(polys):
 			_add_region(poly as PackedVector2Array, fill)
 

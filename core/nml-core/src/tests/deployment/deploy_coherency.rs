@@ -42,7 +42,7 @@
         let board = empty_board();
         let zone = crate::deployment::Rect::new(-0.25, -0.25, 0.5, 0.5);
         let mut units = vec![unit(&[(0.22, 0.0), (0.17, 0.0), (0.42, 0.0)], 0.016, zone)];
-        let forced = crate::deployment::repair_deploy_coherency(&mut units, &board, &[], &[]);
+        let forced = crate::deployment::repair_deploy_coherency(&mut units, &board, &[], &[], crate::acts::EPOCH_126_DEPLOY_CARGO_ABOARD);
         assert!(!forced, "a free repair never sets forced_any");
         let s = units[0].models[2];
         assert!(
@@ -75,7 +75,7 @@
             unit(&[(0.22, 0.0), (0.17, 0.0), (0.42, 0.0)], 0.016, zone),
             unit(&enemy, 0.06, crate::deployment::Rect::new(-0.55, -0.6, 1.1, 0.3048)),
         ];
-        let forced = crate::deployment::repair_deploy_coherency(&mut units, &board, &[], &[]);
+        let forced = crate::deployment::repair_deploy_coherency(&mut units, &board, &[], &[], crate::acts::EPOCH_126_DEPLOY_CARGO_ABOARD);
         assert!(forced, "the packed ring forces the placement");
         let s = units[0].models[2];
         assert!(
@@ -93,7 +93,7 @@
         let board = empty_board(); // 6x4 ft: half extents (0.9144, 0.6096)
         let zone = crate::deployment::Rect::new(0.5, 0.30, 0.35, 0.40);
         let mut units = vec![unit(&[(0.80, 0.59), (0.75, 0.59), (1.02, 0.59)], 0.016, zone)];
-        let forced = crate::deployment::repair_deploy_coherency(&mut units, &board, &[], &[]);
+        let forced = crate::deployment::repair_deploy_coherency(&mut units, &board, &[], &[], crate::acts::EPOCH_126_DEPLOY_CARGO_ABOARD);
         assert!(!forced, "a free repair never sets forced_any");
         let s = units[0].models[2];
         assert!(
