@@ -4117,8 +4117,7 @@ fn has_shoot_target(statics: &[UnitStatic], state: &State, arty: usize, seams: S
         if state.player[e] == pid || state.alive[e] <= 0 || state.dormant[e] {
             continue;
         }
-        let ectx = ctx_of(&statics[state.roster.profile[e]], state, e);
-        let reach = sight_reach_in(max_range, state.aircraft[e], &ectx);
+        let reach = sight_reach_in(max_range, state.aircraft[e], &sight_def(statics, state, e, seams.rules_epoch));
         if reach <= 0.0 || geom::dist_in(&state.positions[arty], &state.positions[e]) > reach {
             continue;
         }
@@ -4134,7 +4133,7 @@ fn has_shoot_target(statics: &[UnitStatic], state: &State, arty: usize, seams: S
 /// sight test and reaches the target (base-edge gap against its reach) makes the target a legal pick, seen or not. `sighted_profiles_of`
 /// still counts the sighted models per weapon, so only what the table would shoot is shot.
 fn indirect_waives_gate(statics: &[UnitStatic], state: &State, si: usize, ti: usize, held: bool, seams: Seams) -> bool {
-    let def = &statics[state.roster.profile[ti]].ctx;
+    let def = &sight_def(statics, state, ti, seams.rules_epoch);
     let chain = std::iter::once(si).chain(state.attached[si].iter().copied().filter(|_| seams.hero_attach));
     chain.filter(|&m| state.alive[m] > 0).any(|m| {
         let um = &statics[state.roster.profile[m]];
@@ -4151,7 +4150,7 @@ fn indirect_waives_gate(statics: &[UnitStatic], state: &State, si: usize, ti: us
 /// the Mark adds after the cut (the larger of the two reads), so a volley the dice would fire is never dropped. The Aircraft cut counts
 /// only where the volley reads it (the sighting seam); a Strafing run is its own volley (`tray_strafing`) and never reaches this.
 fn cut_out_of_reach(statics: &[UnitStatic], state: &State, si: usize, ti: usize, seams: Seams, gap: impl Fn(usize) -> f64) -> bool {
-    let def = &statics[state.roster.profile[ti]].ctx;
+    let def = &sight_def(statics, state, ti, seams.rules_epoch);
     let air = state.aircraft[ti] && seams.sighting;
     if !(air || def.ranged_shrouding) {
         return false;
@@ -7022,6 +7021,21 @@ pub fn fold_dist_in(state: &State, si: usize, ti: usize, seams: Seams) -> f64 {
 /// against THIS target: the Aircraft range penalty first (:5577-5580), then
 /// Ranged Shrouding (:5587-5593). `main._run_ai_shooting` :3131-3133 casts the
 /// result to `int`, and the cast is part of the answer.
+/// The target's Ctx as the shooters' REACH reads it (`sight_reach_in`). From `EPOCH_125_SHROUD_SIGHT_LIVE` the 3.6.1 Ranged
+/// Shrouding family holds only "as long as they haven't activated and moved during their activation this round" (army books
+/// 3.6.1): a target that moved in its own activation this round no longer cuts the reach - the same gate `ctx_live` applies
+/// to the volley's save Ctx. Below the epoch the static stamp (the shrouding always on), byte-exact.
+fn sight_def(statics: &[UnitStatic], state: &State, ti: usize, rules_epoch: u32) -> Ctx {
+    let mut c = statics[state.roster.profile[ti]].ctx;
+    if rule_on(rules_epoch, crate::acts::EPOCH_125_SHROUD_SIGHT_LIVE) && c.ranged_shroud_unmoved {
+        (c.act_moved_round, c.round) = (state.act_moved_round[ti], state.round);
+        if !c.unmoved_this_round() {
+            c.ranged_shrouding = false;
+        }
+    }
+    c
+}
+
 fn sight_reach_in(range_in: f64, def_aircraft: bool, def: &Ctx) -> f64 {
     let r = (range_in - if def_aircraft { sight::AIRCRAFT_TARGET_RANGE_PENALTY_IN } else { 0.0 })
         .max(0.0);
@@ -7131,7 +7145,7 @@ fn sighted_profiles_of(
         sc.silent.resize(us.shoot.len(), "");
     }
     let blockers = sight::blockers_of(state, mi, ti, sc.rules_epoch);
-    let def = &statics[state.roster.profile[ti]].ctx;
+    let def = &sight_def(statics, state, ti, sc.rules_epoch);
     // WAVE 3 MARK CONSUMERS (`acts::rule_on`, frozen at `EPOCH_6_TABLE_RULES`):
     // the two enemy-side grant names the pre-attack pick already records on
     // the marked unit (main.gd:16534, `beneficiary: "attackers"`) reach the
