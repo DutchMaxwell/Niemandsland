@@ -640,6 +640,29 @@ impl NmlCore {
         roundcall::wound_morale_step_of(nml_core::dangerous::step_wound_morale(&s.statics, &s.cap.state, &unit.to_string(), &args, seams, &faces))
     }
 
+    /// Standalone Surprise Attack burst on handle `h` (`nml_core::effect::step_surprise`): `offers` = the choice ids the
+    /// caller asks (`wound_alloc:<bearer>:<target>:surprise`, `hero_morale:<target>`), `answers` = {id: option} so far.
+    /// Done carries `handle` (the state after the burst) and `latched` (the bearers whose once-per-game latch it set).
+    #[func]
+    fn step_surprise(&mut self, h: i64, unit: GString, offers: VarArray, answers: VarDictionary, supplied: VarArray) -> VarDictionary {
+        let Some(i) = self.index(h) else { return roundcall::morale_refused("unknown handle") };
+        let Ok(faces) = roundcall::supplied_of(&supplied) else { return roundcall::morale_refused("supplied dice faces must be in 1..=6") };
+        let offers: Vec<String> = offers.iter_shared().map(|v| plain::text(&v)).collect();
+        let answers: Vec<(String, String)> = answers.iter_shared().map(|(k, v)| (plain::text(&k), plain::text(&v))).collect();
+        let seams = self.seams_for_step();
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map_or(&absent, |hd| &hd.terrain);
+        let (out, next, meta, statics) = {
+            let s = self.slab[i].as_ref().unwrap();
+            let (out, next) = roundcall::surprise_step_of(&s.cap.state,
+                nml_core::effect::step_surprise(&s.statics, &s.cap.state, &unit.to_string(), terrain, &offers, &answers, seams, &faces));
+            (out, next, (s.cap.extras.clone(), s.cap.mask.clone(), s.cap.has_los), Rc::clone(&s.statics))
+        };
+        let mut out = out;
+        if let Some(state) = next { out.set("handle", self.push(Slot { cap: Captured { state, extras: meta.0, mask: meta.1, has_los: meta.2, dropped: Vec::new() }, statics })); }
+        out
+    }
+
     /// Standalone effect hits step on handle `h` (`nml_core::effect::step_effect_hits`, Trap / generic effect hits).
     #[func]
     fn step_effect_hits(&mut self, h: i64, unit: GString, opts: VarDictionary, supplied: VarArray, choice: GString) -> VarDictionary {
