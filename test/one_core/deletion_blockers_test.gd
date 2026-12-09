@@ -972,3 +972,14 @@ func test_the_table_reinforcement_beat_is_gone() -> void:
 	assert_str(_span(mn, "func _reinforcement_arrivals(")).override_failure_message("the table's arrival beat is back").is_empty()
 	assert_str(_span(mn, "func _solo_reinforcement_ai_offers(")).override_failure_message("the table's AI offer loop is back").is_empty()
 	assert_str(_span(_source(CONTROLLER), "static func reinforcement_due(")).override_failure_message("the table's due list is back").is_empty()
+
+
+## The guided deployment's blocked-terrain callables were stored and never read: the AI's spots come from the core door
+## deploy_place, which carries its own terrain. The fields, the dict keys and the main.gd plumbing are gone. RED: bring one back.
+func test_the_unread_deploy_blocked_callables_are_gone() -> void:
+	var sc := _source(CONTROLLER)
+	for gone in ["_deploy_blocked_normal", "_deploy_blocked_flying", "\"blocked_normal\"", "\"blocked_flying\""]:
+		assert_bool(sc.contains(gone)).override_failure_message("solo_controller.gd still holds %s" % gone).is_false()
+	var mn := _source(MAIN)
+	for gone in ["make_blocked_tests(", "\"blocked_normal\"", "\"blocked_flying\""]:
+		assert_bool(mn.contains(gone)).override_failure_message("main.gd still holds %s" % gone).is_false()
