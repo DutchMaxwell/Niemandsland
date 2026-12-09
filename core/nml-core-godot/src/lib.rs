@@ -1306,6 +1306,53 @@ impl NmlCore {
         nml_core::rules::book(&system.to_string()).chain_in_at(u32::try_from(rules_epoch).unwrap_or(0))
     }
 
+    /// One unit's coherency report (`nml_core::coherency::unit_report`, p.11 chain + p.12 3" across elevation).
+    /// `query_json`: `{"bases": [[x_m, z_m, y_m, radius_m, oval_w_mm, oval_d_mm, yaw]...], "max_chain_in", "slack_in"}`;
+    /// `radius_m` is the circumscribing radius, `oval_w_mm`/`oval_d_mm` 0 for a round base. Returns `{"valid",
+    /// "main_pick": "largest" | "tie_first_model", "isolated": [[i, nearest (-1 = none), gap_in]...], "spread": [] or
+    /// [a, b, gap_in, max_in]}`.
+    #[func]
+    fn unit_coherency(&self, query_json: GString) -> VarDictionary {
+        use nml_core::coherency::{unit_report, Base};
+        use nml_core::geom::BaseShape;
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let num = |v: &serde_json::Value, i: usize| v.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0);
+        let bases: Vec<Base> = q["bases"].as_array().cloned().unwrap_or_default().iter().map(|b| {
+            let (w, d) = (num(b, 4), num(b, 5));
+            Base {
+                c: [num(b, 0) / nml_core::IN2M, num(b, 1) / nml_core::IN2M],
+                y_in: num(b, 2) / nml_core::IN2M,
+                r: num(b, 3) / nml_core::IN2M,
+                shape: if w > 0.0 && d > 0.0 && w != d {
+                    BaseShape::Oval { w_mm: w, d_mm: d, yaw: num(b, 6) as f32 }
+                } else {
+                    BaseShape::Round
+                },
+            }
+        }).collect();
+        let rep = unit_report(&bases, q["max_chain_in"].as_f64().unwrap_or(9.0), q["slack_in"].as_f64().unwrap_or(0.0));
+        let mut out = VarDictionary::new();
+        out.set("valid", rep.valid);
+        out.set("main_pick", &GString::from(rep.main_pick));
+        let mut iso = VarArray::new();
+        for x in &rep.isolated {
+            let mut row = VarArray::new();
+            row.push(&(x.i as i64).to_variant());
+            row.push(&x.nearest.map_or(-1, |j| j as i64).to_variant());
+            row.push(&x.gap_in.to_variant());
+            iso.push(&row.to_variant());
+        }
+        out.set("isolated", &iso);
+        let mut spread = VarArray::new();
+        if let Some(s) = rep.spread {
+            for v in [(s.a as i64).to_variant(), (s.b as i64).to_variant(), s.gap_in.to_variant(), s.max_in.to_variant()] {
+                spread.push(&v);
+            }
+        }
+        out.set("spread", &spread);
+        out
+    }
+
     /// A mission's distance gates for a unit a player placed (`deployment::gate_break`). `query_json`: `{"unit": [base...],
     /// "enemies": [base...], "friends": [base...], "markers": [[x_m, z_m]...], "gates": {"min_from_enemy_in",
     /// "min_from_marker_in", "max_from_friend_in"}}`, a base `[x_m, z_m, radius_m]`. Returns `{"kind": "" | "enemy" |
