@@ -19,6 +19,7 @@ extends GdUnitTestSuite
 ## whose copy of the unit starts without the stamp, and asks the rule's own question there.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ArrivalFacade := preload("res://test/support/arrival_facade.gd")
 const INCH := 0.0254
 const HUMAN_LINE := Vector3(-0.30, 0.0, 0.20)
 const AI_LINE := Vector3(0.30, 0.0, -0.20)
@@ -226,7 +227,7 @@ func test_a_humans_promised_copy_arrives_on_the_table_that_closes_the_round(time
 	var frames := _take_frames()
 	u.unit_properties.erase("reinforcement_due_round")
 	_replay(frames)
-	await _main._reinforcement_arrivals(2)
+	await ArrivalFacade.reinforcement_round_start(_main, 2)
 	assert_int(_copies_of(u).size()) \
 		.override_failure_message("the promised copy never came back on the table that closed the round") \
 		.is_equal(1)
@@ -238,7 +239,7 @@ func test_a_kept_promise_is_not_kept_again_on_the_other_table(timeout := 120000)
 	u.is_shaken = true
 	await _main.solo_begin_reinforcement(u)
 	_take_frames()
-	await _main._reinforcement_arrivals(2)
+	await ArrivalFacade.reinforcement_round_start(_main, 2)
 	assert_int(_copies_of(u).size()).override_failure_message("fixture check: the copy came back once").is_equal(1)
 	assert_array(_values("reinforcement_spent")) \
 		.override_failure_message("the kept promise never reached the wire (frames: %s)" % str(_frames())) \
@@ -255,7 +256,7 @@ func test_a_kept_promise_is_not_kept_again_on_the_other_table(timeout := 120000)
 	assert_str(SoloController.reinforcement_refusal(u)) \
 		.override_failure_message("the other table does not know the once-per-game rule is spent") \
 		.contains("already used")
-	await _main._reinforcement_arrivals(3)
+	await ArrivalFacade.reinforcement_round_start(_main, 3)
 	assert_int(_copies_of(u).size()) \
 		.override_failure_message("the other table brought a SECOND copy back at the next round start") \
 		.is_equal(1)
@@ -265,7 +266,7 @@ func test_a_kept_promise_is_not_kept_again_on_the_other_table(timeout := 120000)
 func test_the_ais_sacrifice_reaches_the_table_that_closes_the_next_round(timeout := 120000) -> void:
 	var u := _carrier("Clan Rats", 3, 2)
 	u.is_shaken = true
-	await _main._solo_reinforcement_ai_offers()
+	await ArrivalFacade.reinforcement_round_start(_main, 1)
 	assert_array(_values("reinforcement_due_round")) \
 		.override_failure_message("the AI's promise never reached the wire (frames: %s)" % str(_frames())) \
 		.is_equal([2])
@@ -273,9 +274,9 @@ func test_the_ais_sacrifice_reaches_the_table_that_closes_the_next_round(timeout
 	var frames := _take_frames()
 	u.unit_properties.erase("reinforcement_due_round")
 	_replay(frames)
-	assert_array(SoloController.reinforcement_due(_main.opr_army_manager.get_all_game_units(), 2)) \
+	assert_int(SoloController.reinforcement_due_round(u)) \
 		.override_failure_message("the other table does not owe the AI's copy at the next round start") \
-		.is_equal([u])
+		.is_equal(2)
 	await E2EBoot.settle(get_tree())
 
 
@@ -339,7 +340,7 @@ func test_a_solo_game_stamps_without_a_frame(timeout := 120000) -> void:
 	var u := _carrier("Clan Rats", 3, 1)
 	u.is_shaken = true
 	await _main.solo_begin_reinforcement(u)
-	await _main._reinforcement_arrivals(2)
+	await ArrivalFacade.reinforcement_round_start(_main, 2)
 
 	assert_int(int(guard.unit_properties.get("delayed_action_round", -1))).is_equal(1)
 	assert_bool(bool(u.unit_properties.get("reinforcement_spent", false))).is_true()
