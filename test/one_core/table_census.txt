@@ -174,7 +174,6 @@ deploy_sequence scripts/main.gd:_solo_phase_zone_violation 16 1
 deploy_sequence scripts/main.gd:_solo_roles_chosen 6 2
 deploy_sequence scripts/main.gd:_solo_roles_set 16 2
 deploy_sequence scripts/main.gd:_solo_run_redeployment 41 2
-deploy_sequence scripts/main.gd:_units_still_on_tray 29 2
 deploy_sequence scripts/main.gd:solo_scout_starts_with_first_turn 5 1
 deploy_sequence scripts/main.gd:table_deploy_break 46 1
 deploy_sequence scripts/solo/deployment_catalog.gd:IN2M 2 0
@@ -213,7 +212,7 @@ deploy_sequence scripts/solo/solo_controller.gd:scout_gap_in 5 4
 deploy_sequence scripts/solo/solo_controller.gd:unit_has_scout 13 11
 deploy_sequence scripts/solo/solo_controller.gd:unit_has_vanguard 10 1
 deploy_sequence scripts/solo/solo_controller.gd:vanguard_notes 4 1
-deploy_sequence TOTAL 1326 165
+deploy_sequence TOTAL 1297 163
 hit_save_shared TOTAL 0 0
 human_cast TOTAL 0 0
 human_shoot scripts/main.gd:_solo_attack_groups 134 0
@@ -340,7 +339,7 @@ ai_layer scripts/solo/solo_controller.gd:_difficulty_target_pick 50 The AI picks
 ai_layer scripts/solo/solo_controller.gd:_plan_for_round 61 Assigns AI units to markers, a choice among legal moves; called by _act, _commander_ranged_hold, _nearest_uncontrolled_objective and prime_round_plan.
 ai_layer scripts/solo/solo_controller.gd:_solve_position 122 The AI picks a spot among legal ones and the move door referees the move; called by _act and hit_and_run_move.
 ai_layer scripts/solo/solo_controller.gd:prime_round_plan 8 Starts the round's marker assignment for the AI; called by main.gd's AI turn pump (_run_solo_ai_turn, _solo_pump).
-ADAPTER LINES: 1329
+ADAPTER LINES: 1360
 adapter deployment scripts/deployment_roll_off.gd:on_command 10 relays the roll-off between host and guest; the dice come from the core door roll_off
 adapter deployment scripts/deployment_roll_off.gd:press 10 relays the roll-off between host and guest; the dice come from the core door roll_off
 adapter deployment scripts/deployment_roll_off.gd:reset 4 relays the roll-off between host and guest; the dice come from the core door roll_off
@@ -398,6 +397,7 @@ adapter deployment scripts/main.gd:_sync_move_trails_deployment 8 switches the m
 adapter deployment scripts/main.gd:_table_warn_deploy_order 33 counts the table for the core door deploy_order_break and words its answer; without a roll-off the first placer stands in for it
 adapter deployment scripts/main.gd:_table_warn_deployment 13 shows the refusal the core door deploy_break returned (through table_deploy_break)
 adapter deployment scripts/main.gd:_tray_names 19 builds a log or prompt text from values other functions decided
+adapter deployment scripts/main.gd:_units_still_on_tray 31 packs each unit's facts for the core door deploy_start_refusal and maps its answer back
 adapter deployment scripts/main.gd:solo_scout_band_words 9 builds a log or prompt text from values other functions decided
 adapter deployment scripts/map_layout.gd:begin_marker_pick 6 map tool: opens the marker pick mode
 adapter deployment scripts/map_layout.gd:begin_vip_pick 6 map tool: opens the marker pick mode
@@ -435,4 +435,4 @@ adapter deployment scripts/solo/solo_controller.gd:point_in_deploy_zone 5 return
 adapter deployment scripts/solo/solo_controller.gd:reinforcement_zone_text 7 builds a log or prompt text from values other functions decided
 adapter deployment scripts/terrain_overlay.gd:set_style_zones 7 draws zones or tray bands
 adapter deployment scripts/terrain_overlay.gd:style_zones 4 draws zones or tray bands
-TABLE LINES LEFT: 7145
+TABLE LINES LEFT: 7116
