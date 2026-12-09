@@ -341,9 +341,7 @@ func spawn_army(army: OPRApiClient.OPRArmy, _start_position: Vector3 = Vector3.Z
 		# grants and the registry's `counts_as`), so the lane now agrees with it.
 		# Infiltrate "counts as having Ambush" (Bug 26) — stage together; registry aliases of the
 		# family with a reserve claim (Surprise Attack, …) ride the same lane.
-		var is_ambush := _unit_has_rule(unit, "Ambush") \
-			or _unit_has_rule(unit, "Infiltrate") \
-			or _unit_carries_ambush_alias(unit, army)
+		var is_ambush := _tray_stages_as_ambush(unit, army)
 		var is_scout := _unit_has_rule(unit, "Scout")
 		var spawn_pos: Vector3
 		if is_ambush:
@@ -1196,6 +1194,17 @@ static func _unit_has_rule(unit, rule: String) -> bool:
 		if str(raw).split("(")[0].strip_edges() == rule:
 			return true
 	return false
+
+
+## D7: whether the tray stages `unit` in its Ambush lane, before any GameUnit exists: the rules core's reserve claim
+## (`NmlCore.reserve_claim`) over the unit's rule names, its imported game system and the army's faction. Rapid Ambush
+## ("Counts as having Ambush") is held in reserve, so it stages there too.
+static func _tray_stages_as_ambush(unit: OPRApiClient.OPRUnit, army: OPRApiClient.OPRArmy) -> bool:
+	if unit == null:
+		return false
+	return bool(SoloController.reserve_claim_of_profile({"special_rules": Array(unit.special_rules),
+		"game_system": RulesRegistry.normalize_system(unit.game_system),
+		"faction_folder": army.faction_folder if army != null else ""})["reserve"])
 
 
 ## The lane-side twin of SoloController.unit_has_ambush's registry half, for the pre-GameUnit tray

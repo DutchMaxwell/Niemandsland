@@ -9307,7 +9307,7 @@ func deploy_begin(zone: Rect2, objectives: Array, blocked_normal: Callable, bloc
 		# B12: item-granted Ambush/Scout count too (has_special_rule alone missed upgrade grants).
 		# S1.5 (community #160): embarked cargo is never independently set aside — it rides
 		# its transport's reserve and arrives inside it.
-		var is_ambush: bool = unit_has_ambush(u) and army_manager.transport_of(u) == null
+		var is_ambush: bool = bool(reserve_claim_of(u)["reserve"]) and army_manager.transport_of(u) == null
 		flags.append({"id": i, "scout": unit_has_scout(u), "ambush": is_ambush})
 		if is_ambush:
 			u.unit_properties["ambush_reserve"] = true   # held off-table → not activatable until it arrives
@@ -9871,7 +9871,7 @@ const INFILTRATE_MIN_ENEMY_DIST_M := 0.0762   # Bug 26 (army-book Infiltrate, AP
 ## Infiltrate-family ALIASES (Surprise Attack, "grants": "Infiltrate" in the maps) count too — and
 ## an alias entry's own `min_enemy_dist_in` wins (aofr Surprise Attack: 1").
 func _reserve_min_enemy_dist_m(unit: GameUnit) -> float:
-	if unit == null or (not unit.has_special_rule(RULE_INFILTRATE) and not _carries_infiltrate_alias(unit)):
+	if unit == null or (not unit.has_special_rule(RULE_INFILTRATE) and not bool(reserve_claim_of(unit)["infiltrate_alias"])):
 		return AMBUSH_MIN_ENEMY_DIST_M
 	var fallback_in := INFILTRATE_MIN_ENEMY_DIST_M / INCHES_TO_METERS
 	return float(RulesRegistry.best_primitive_param(unit, RULE_INFILTRATE, "min_enemy_dist_in", fallback_in)) * INCHES_TO_METERS
@@ -10430,7 +10430,7 @@ func ambush_redeploy_ai_decision(gu: GameUnit) -> Dictionary:
 ## it — an embarked unit is inside the hull (not on the table) and only the transport holds a reserve
 ## flag — so the once-per-game use rides on the rule-bearing unit and the cargo simply comes along.
 func ambush_redeploy_withdraw(gu: GameUnit, round_no: int) -> int:
-	if not can_ambush_redeploy(gu):
+	if not ambush_redeploy_allowed(gu):
 		return 0
 	_sync_unit_latch(gu, "ambush_redeploy_used", true)
 	gu.unit_properties["ambush_reserve"] = true
@@ -10642,7 +10642,7 @@ func set_aside_human_ambush() -> Array:
 			continue
 		if army_manager.transport_of(gu) != null:
 			continue   # S1.5 (community #160): embarked cargo rides its transport's reserve
-		if unit_has_ambush(gu):
+		if bool(reserve_claim_of(gu)["reserve"]):
 			gu.unit_properties["ambush_reserve"] = true
 			out.append(gu)
 	return out
@@ -10652,6 +10652,44 @@ func set_aside_human_ambush() -> Array:
 ## item_grants, not in the unit's direct special_rules — has_special_rule missed it, so the unit was
 ## never set aside and the round-2 prompt had nothing to ask about. Direct rule OR item-granted.
 ##
+## D7 (M3) — the Ambush reserve claim, asked of the rules core (`NmlCore.reserve_claim`): {reserve, alias,
+## counts_as, infiltrate_alias}. GF v3.6 Ambush: "May be set aside before deployment"; Rapid Ambush and the
+## registry aliases that claim the family (Surprise Attack, …) count, Ambush Beacon / Re-Deployment do not.
+static var _claim_core: Object = null
+static func reserve_claim_of(gu: GameUnit) -> Dictionary:
+	if gu == null:
+		return {"reserve": false, "alias": "", "counts_as": "", "infiltrate_alias": false}
+	return reserve_claim_of_profile(BattleSim._unit_profile(gu))
+
+
+## The same claim for a bare profile dictionary (special_rules, item_grants, game_system, faction_folder): the tray
+## stages units before any GameUnit exists.
+static func reserve_claim_of_profile(profile: Dictionary) -> Dictionary:
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	return _claim_core.reserve_claim(profile, AiActRecorder.rules_epoch)
+
+
+## D7 (M6) — whether `gu` may use Ambush Re-Deployment now, asked of the rules core (`NmlCore.may_ambush_redeploy`):
+## the rule on every model (each living joined hero's own and item-granted rules), alive, not attached, not in
+## reserve, the once-per-game use unspent.
+static func ambush_redeploy_allowed(gu: GameUnit) -> bool:
+	if gu == null:
+		return false
+	var profile := BattleSim._unit_profile(gu)
+	var heroes: Array = []
+	for h in gu.get_attached_heroes():
+		var hero := h as GameUnit
+		if hero != null and hero.get_alive_count() > 0:
+			heroes.append(hero.get_special_rules() + BattleSim._granted_rules(hero))
+	profile["attached_hero_rules"] = heroes
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	return bool(_claim_core.may_ambush_redeploy(profile, gu.get_alive_count() > 0,
+		bool(gu.unit_properties.get("ambush_redeploy_used", false)),
+		bool(gu.unit_properties.get("ambush_reserve", false)), gu.is_attached()))
+
+
 ## Wave 1 of the Ambush variants: the names are matched EXACTLY. has_special_rule matches by PREFIX,
 ## so an "Ambush Beacon" or "Ambush Re-Deployment" carrier passed this gate and was set aside off the
 ## table although both deploy normally. Rapid Ambush and Surprise Attack are the true aliases —
