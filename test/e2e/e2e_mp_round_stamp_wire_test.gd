@@ -274,13 +274,12 @@ func test_vengeance_markers_ride_the_wire_and_hold_on_the_other_table(timeout :=
 		.is_equal([3])
 	assert_str(_first_unit("vengeance_markers")).is_equal(slayer.unit_id)
 
-	# Whoever attacks the slayer on the other table reads the markers there.
+	# The other table holds the markers on the slayer once the frames arrive.
 	var frames := _take_frames()
 	slayer.unit_properties.erase("vengeance_markers")
-	assert_int(_main._solo_vengeance_bonus(slayer)).override_failure_message("control: a table that heard nothing adds no bonus").is_equal(0)
 	_replay(frames)
-	assert_int(_main._solo_vengeance_bonus(slayer)) \
-		.override_failure_message("the other table's attackers get no +1 to hit per Vengeance marker") \
+	assert_int(int(slayer.unit_properties.get("vengeance_markers", 0))) \
+		.override_failure_message("the other table never received the slayer's Vengeance markers") \
 		.is_equal(3)
 
 

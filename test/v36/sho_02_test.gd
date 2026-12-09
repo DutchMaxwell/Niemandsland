@@ -30,21 +30,6 @@ func _unit(rules: Array) -> GameUnit:
 	return u
 
 
-func _hit_info_at(epoch: int, target: GameUnit) -> Dictionary:
-	AiActRecorder.rules_epoch = epoch
-	var main: Node3D = auto_free(MainScript.new())
-	return main._solo_hit_mod_info(null, target, 12.0, false)
-
-
-## CONTROL: the table's to-hit breakdown names no Indirect moved line at 73, for an Indirect
-## carrier and a plain one alike.
-func test_the_hit_info_names_no_indirect_moved_line_at_epoch_73() -> void:
-	for rules: Array in [["Indirect"], []]:
-		var info := _hit_info_at(AiActRecorder.EPOCH_73_V36, _unit(rules))
-		assert_int(int(info.get("mod", 0))).is_equal(0)
-		assert_str(str(info.get("note", ""))).not_contains("Indirect moved")
-
-
 ## CONTROL: the EV never priced the moved -1, so both epochs value the same Indirect shot alike.
 func test_the_ev_has_no_moved_indirect_penalty_at_epoch_73() -> void:
 	var profile := {"range": 24, "attacks": 4, "ap": 0, "indirect": true}

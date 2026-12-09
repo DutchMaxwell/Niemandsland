@@ -106,16 +106,3 @@ func test_trap_hits_get_no_unit_melee_ap_from_the_seized_unit(timeout := 90000) 
 # --------------------------------------------------------------------- (b) the Bane save re-roll (Impact)
 
 # ----------------------------------------------------------- (c) the Regeneration bypass (Impact)
-
-## CONTROL: a unit-level Unstoppable cuts through Regeneration for a real weapon profile, not for a marked hit.
-func test_the_regeneration_bypass_is_read_for_a_weapon_profile_and_skipped_for_a_marked_hit(timeout := 90000) -> void:
-	var charger := _unit(1, "Rammers", [Vector3.ZERO], "gf", "orc_marauders", ["Unstoppable"], 2)
-	var foe := _unit(2, "Anvils", [Vector3(0.5 * INCH, 0, 0)], "gf", "orc_marauders", ["Regeneration"])
-	var weapon: Dictionary = {"name": "Blade", "ap": 0, "deadly": 0, "rules": []}
-	var hit: Dictionary = {"name": "Impact", "ap": 0, "deadly": 0, "rules": [], "_impact_pool": true}
-	assert_bool(_main._solo_ignores_regen(charger, weapon, foe)).is_true()
-	assert_bool(_main._solo_ignores_regen(charger, hit, foe)).is_false()
-	await E2EBoot.settle(get_tree())
-
-
-# ------------------------------------------------------------ (d) the attackers-side Piercing Mark grant

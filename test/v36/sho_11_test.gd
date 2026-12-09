@@ -117,53 +117,8 @@ func test_destructive_keeps_the_3_5_on6_below_73_and_drops_it_at_73() -> void:
 	assert_int(int((specs[0] as Dictionary).get("ap_bonus", 0))).is_equal(1)
 
 
-func test_destructive_prices_ap1_against_a_target_above_half_strength() -> void:
-	var main: Node3D = auto_free(MainScript.new())
-	var striker := _unit("elven_jesters")
-	var profile := _stamped("elven_jesters", "Destructive")
-	var high: Array = main._solo_conditional_ap_parts(profile, striker, _unit("elven_jesters", 5, 5), false, 6.0, true)
-	var low: Array = main._solo_conditional_ap_parts(profile, striker, _unit("elven_jesters", 2, 5), false, 6.0, true)
-	if high.is_empty():
-		fail("Destructive must price AP(+1) against a target above half strength")
-		return
-	assert_int(int((high[0] as Dictionary).get("bonus", 0))).is_equal(1)
-	assert_str(str((high[0] as Dictionary).get("why", ""))).is_equal("target is above half strength")
-	assert_array(low).is_empty()
-
-
 func test_shatter_prices_ap3_on_the_unmodified_sixes() -> void:
 	var profile := _stamped("robot_legions", "Shatter")
 	assert_int(int(profile.get("on6_ap", 0))).override_failure_message(
 		"Shatter is the 3.6 on-6 AP(+3) shape, not the 3.5 Tough-3 condition").is_equal(3)
 	assert_array(profile.get("cond_ap", [])).is_empty()
-
-
-func test_disintegrate_prices_ap2_against_tough3() -> void:
-	var main: Node3D = auto_free(MainScript.new())
-	var profile := _stamped("custodian_brothers", "Disintegrate")
-	var striker := _unit("custodian_brothers")
-	var tough := _unit("custodian_brothers", 3, 3, ["Tough(3)"])
-	var soft := _unit("custodian_brothers", 3, 3, ["Tough(2)"])
-	var high: Array = main._solo_conditional_ap_parts(profile, striker, tough, false, 6.0, true)
-	var low: Array = main._solo_conditional_ap_parts(profile, striker, soft, false, 6.0, true)
-	if high.is_empty():
-		fail("Disintegrate must price AP(+2) against a Tough 3+ target")
-		return
-	assert_int(int((high[0] as Dictionary).get("bonus", 0))).is_equal(2)
-	assert_array(low).is_empty()
-
-
-func test_purge_prices_ap2_against_shaken_or_fatigued() -> void:
-	var main: Node3D = auto_free(MainScript.new())
-	var profile := _stamped("blessed_sisters", "Purge")
-	var striker := _unit("blessed_sisters")
-	var shaken := _unit("blessed_sisters", 3, 3)
-	shaken.is_shaken = true
-	var steady := _unit("blessed_sisters", 3, 3)
-	var high: Array = main._solo_conditional_ap_parts(profile, striker, shaken, false, 6.0, true)
-	var low: Array = main._solo_conditional_ap_parts(profile, striker, steady, false, 6.0, true)
-	if high.is_empty():
-		fail("Purge must price AP(+2) against a Shaken or Fatigued target")
-		return
-	assert_int(int((high[0] as Dictionary).get("bonus", 0))).is_equal(2)
-	assert_array(low).is_empty()

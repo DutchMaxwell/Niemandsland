@@ -333,8 +333,6 @@ var _solo_model_pick: Dictionary = {}        # B5: {unit, chain, recommended, ou
 # _solo_apply_regeneration and _solo_ignore_wounds — so no await can ever observe it. Never widen a window across an await:
 # every attack in the game shares those functions, and a leaked flag would rewrite an unrelated save.
 var _solo_takedown_solo: Dictionary = {}     # {unit, index, model} or {}
-var _solo_screen: Dictionary = {}   # the open volley's cover from sight blockers, or {}; nothing opens it since the table volley resolvers were removed
-var _solo_alias_charge_in: float = 0.0       # SHO-18: the melee charge gap for the alias gate
 var _solo_strike_closest := false   # army books 3.6.1: this melee strike is a charge at the closest valid target
 ## Sweep F row `Fortified Aura` (epoch 55) — the loss line's once-guard: the
 ## demotion is a STATE, logged on the first save batch it bites, cleared
@@ -5749,29 +5747,6 @@ func _solo_refresh_spell_stamps(tu: GameUnit) -> void:
 		_sync_unit_property(gu, "spell_range_mod", null if rng == 0 else rng)
 
 
-## Active spell hit-modifier for a striking member (its own tokens + its host's — a joined hero
-## shares the unit's buffs). scope-filtered; "charging"-scoped spells are skipped here (v1: the
-## composer does not know the charge state — noted limitation).
-func _solo_spell_hit_mod(member: GameUnit, melee: bool) -> Dictionary:
-	var total := 0
-	var names: PackedStringArray = []
-	for rd in AiSpell.mods_for(_solo_mods_of_chain(member), "attacker_own", melee):
-		total += int(rd.get("hit_mod", 0))
-		names.append("%s %+d" % [str(rd.get("spell")), int(rd.get("hit_mod", 0))])
-	return {"mod": total, "note": ", ".join(names)}
-
-
-## F4: attackers-beneficiary mods ON the target — every unit striking the token bearer gets them
-## (exporter encoding: "friendly units get +1 ... against" — e.g. Raiding Drugs, Eagle-Eyed Focus).
-func _solo_spell_hit_mod_vs(target: GameUnit, melee: bool) -> Dictionary:
-	var total := 0
-	var names: PackedStringArray = []
-	for rd in AiSpell.mods_for(_solo_mods_of_chain(target), "vs_target", melee):
-		total += int(rd.get("hit_mod", 0))
-		names.append("%s %+d vs target" % [str(rd.get("spell")), int(rd.get("hit_mod", 0))])
-	return {"mod": total, "note": ", ".join(names)}
-
-
 ## The active mod records of a unit AND its host (a joined hero shares the unit's tokens).
 func _solo_mods_of_chain(member: GameUnit) -> Array:
 	var out: Array = []
@@ -6450,24 +6425,6 @@ func _solo_shoot_gap_in(a: GameUnit, b: GameUnit, fallback_in: float, own_models
 
 # === Solo combat facets (goal 003 P3 — shared pure-module math: cover / hits / wounds / regen / tough) ===
 
-## The defender's save target after Cover (GF Advanced Rules v3.5.1 p.11): the majority of a target's models
-## in cover terrain gives +1 Defense (a better, lower save target), floored at 2+. Shooting only. The
-## arithmetic is the shared AiCombatMath.covered_defense (one truth with the EV metric).
-func _solo_cover_defense(target: GameUnit, base_defense: int) -> int:
-	return AiCombatMath.covered_defense(base_defense, _solo_majority_in_cover(target) or _solo_screened(target))
-
-
-## PLAN_COVER_36: the open volley's cover from sight blockers for `unit` (the named target or its holder). Inside the Takedown
-## window the pick's own model answers with its `hidden` flag, as the terrain half reads the pick's own square.
-func _solo_screened(unit: GameUnit) -> bool:
-	if _solo_screen.is_empty() or unit == null or (unit != _solo_screen["target"] and unit != _solo_screen["named"]):
-		return false
-	if not _solo_takedown_solo.is_empty() and unit == _solo_takedown_solo.get("unit"):
-		var i: int = (_solo_screen["models"] as Array).find(_solo_takedown_solo.get("model"))
-		return i >= 0 and i < (_solo_screen["hidden"] as Array).size() and bool(_solo_screen["hidden"][i])
-	return bool(_solo_screen["screened"])
-
-
 ## The Blast battle-log line — ALWAYS emitted (community #169): a capped ×1 blast used to
 ## stay silent, which read as "full blast, cap missing". When the cap clamps the
 ## multiplier below X, the line names the model count that did it. Static + pure for the
@@ -6487,69 +6444,6 @@ func _solo_unit_rating(unit: GameUnit, rule_name: String) -> int:
 
 
 # === NML-937: Retaliate, per carrier and per wound (v3.5.3) ===================================
-
-## Hits one carrier's Retaliate throws back FOR EACH wound it took. v3.5.3 states the scale in the
-## text ("the attacker takes X hits per wound taken"), and the registry carries it as `hits_per_wound`:
-## the string "X" means "the rule's own rating" (Retaliate(3) → 3 hits per wound), a number means a
-## fixed count regardless of the rating. Fallback = the rating, i.e. the shipped wave-7 hardcoding —
-## a missing/param-less map keeps the old behaviour byte-identical.
-func _solo_retaliate_hits_per_wound(unit: GameUnit) -> int:
-	var rating: int = maxi(1, _solo_unit_rating(unit, "Retaliate"))
-	var raw: Variant = RulesRegistry.unit_param(unit, "Retaliate", "hits_per_wound", rating)
-	if raw is String:
-		var s := (raw as String).strip_edges()
-		return maxi(int(s), 1) if s.is_valid_int() else rating
-	if raw is int or raw is float:
-		return maxi(int(raw), 1)
-	return rating
-
-
-## The remaining wound pool of ONE unit's own models (alive models' wounds_current). Regiments keep
-## wounds_current in sync with the pooled counter (apply_regiment_wounds), so the same sum covers
-## loose units and regiments.
-func _solo_unit_wound_pool(unit: GameUnit) -> int:
-	if unit == null or not is_instance_valid(unit):
-		return 0
-	var n := 0
-	for m in unit.models:
-		var mi := m as ModelInstance
-		if mi != null and mi.is_alive:
-			n += maxi(mi.wounds_current, 0)
-	return n
-
-
-## Snapshot of every joined-chain member's wound pool: [{"unit", "pool"}]. Taken BEFORE wounds land,
-## diffed after — that diff is how many wounds each member of the chain actually TOOK.
-func _solo_wound_pools(unit: GameUnit) -> Array:
-	var out: Array = []
-	for c in _solo_joined_chain(unit):
-		var cu := c as GameUnit
-		if cu != null:
-			out.append({"unit": cu, "pool": _solo_unit_wound_pool(cu)})
-	return out
-
-
-## NML-241 — the Retaliate tally, PER CHAIN MEMBER. The wave-7 gate asked the defending unit alone and
-## multiplied by every wound the whole chain took, so a MIXED chain both over-triggered (a non-carrier
-## hero soaking wounds inside a Retaliate squad still lashed back) and under-triggered (a Retaliate
-## hero joined to a plain squad never did). Each member now answers for its OWN wounds with its OWN
-## hits_per_wound. Returns {"hits", "detail"} — detail is the rules-must-log breakdown.
-func _solo_retaliate_hits(pools_before: Array) -> Dictionary:
-	var hits := 0
-	var parts: Array = []
-	for p in pools_before:
-		var pd := p as Dictionary
-		var cu := pd.get("unit") as GameUnit
-		if cu == null or not is_instance_valid(cu) or not RulesRegistry.unit_rule_active(cu, "Retaliate"):
-			continue
-		var took: int = maxi(int(pd.get("pool", 0)) - _solo_unit_wound_pool(cu), 0)
-		if took <= 0:
-			continue
-		var per: int = _solo_retaliate_hits_per_wound(cu)
-		hits += per * took
-		parts.append("%s: %d wound%s × %d" % [cu.get_name(), took, ("" if took == 1 else "s"), per])
-	return {"hits": hits, "detail": ", ".join(PackedStringArray(parts))}
-
 
 ## A weapon profile with Thrust's charge AP bonus folded in (GF/AoF v3.5.1 p.14: "+1 to hit rolls and
 ## AP(+1) in melee" when charging). The +1 to-hit is applied by the caller via AiCombatMath.thrust_to_hit;
@@ -6607,69 +6501,6 @@ func _solo_models_with_rule(unit: GameUnit, rule: String) -> Vector2i:
 func _solo_regen_family_on(unit: GameUnit, rule: String) -> bool:
 	return AiEv.regen_family_on(unit, rule,
 		not _solo_takedown_solo.is_empty() and unit != null and unit == _solo_takedown_solo.get("unit"))
-
-
-## The Stealth-family names whose 3.6 text reads "most models" (the core's STEALTH_MOST_MODELS twin); every
-## other alias keeps the all-models read. Empyrean Spirit and Grounded Evasion ride row MOR-06.
-const SOLO_STEALTH_MOST_MODELS: Array[String] = ["Stealth", "Changebound", "Machine-Fog", "Screened", "Entrenched", "Empyrean Spirit", "Grounded Evasion"]
-
-
-func _solo_stealth_family_on(unit: GameUnit, rule: String) -> bool:
-	if rule in SOLO_STEALTH_MOST_MODELS:
-		return _solo_rule_on_most_models(unit, rule)
-	return _solo_rule_on_all_models(unit, rule)
-
-
-## Row MOR-05b: the Guarded family names whose 3.6 text reads "most models" (the core's
-## MOST_MODELS_GUARDED twin); every other alias keeps the all-models read.
-const SOLO_GUARDED_MOST_MODELS: Array[String] = ["Guarded", "Versatile Defense", "Sturdy", "Safety Gear", "Tenacious"]
-
-
-func _solo_guarded_family_on(unit: GameUnit, rule: String) -> bool:
-	if rule in SOLO_GUARDED_MOST_MODELS:
-		return _solo_rule_on_most_models(unit, rule)
-	return _solo_rule_on_all_models(unit, rule)
-
-
-## MOR-05 (rules-must-log): the log-line tail for a Fortified / Shielded family rule that only a majority of
-## the unit's models carry (a joined hero without it is the minority); "" when every model carries it.
-func _solo_most_models_note(unit: GameUnit, rule: String) -> String:
-	return "" if _solo_rule_on_all_models(unit, rule) else " (most of its models carry it)"
-
-
-## The over-9" +1-defense rule a target projects ("" when none): Guarded (unconditional), or a
-## Versatile Defense unit (wahl-effect wave — official text: "pick one effect: when shot or charged
-## from over 9\" away, the unit either gets +1 to defense rolls, or enemy units get -1 to hit rolls
-## against it"). V1 plays the +1-defense half CONSISTENTLY (documented default — it reuses the whole
-## Guarded machinery; the -1-to-hit half is a future EV-driven switch). Registry-gated.
-func _solo_over9_defense_rule(target: GameUnit) -> String:
-	if _solo_guarded_family_on(target, "Guarded"):
-		return "Guarded"
-	if _solo_guarded_family_on(target, "Versatile Defense") and RulesRegistry.unit_rule_active(target, "Versatile Defense"):
-		return "Versatile Defense"
-	# Coverage wave: DATA aliases of the Guarded family (Sturdy, …) — "shot or charged from over 9\"
-	# away → +1 to defense rolls", resolved via the generic primitive layer. The names whose 3.6 text
-	# says "most models" follow the majority from EPOCH_73_V36 (MOR-05b); every other alias keeps the
-	# all-models read.
-	for e in RulesRegistry.unit_rules_of_primitive(target, "Guarded"):
-		var n := str((e as Dictionary)["name"])
-		if n != "Guarded" and _solo_guarded_family_on(target, n) and _solo_replacing_upgrade(target, n).is_empty():
-			return n
-	return ""
-
-
-## C-STURDY-BOOST (EPOCH_73_V36, lead ruling D1): the carried upgrade that REPLACES a Guarded-family rule — Enhanced
-## Sturdy gives +1 Defense at any range INSTEAD of Sturdy's +1 from over 9" (the core's `sturdy_boost_gates_guarded`).
-## The upgrade's own name, "" when the unit carries none (or below epoch 73, where the two stack).
-func _solo_replacing_upgrade(target: GameUnit, base: String) -> String:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return ""
-	for e in RulesRegistry.unit_rules_of_primitive(target, "Shielded"):
-		var n := str((e as Dictionary)["name"])
-		if str(((e as Dictionary).get("params", {}) as Dictionary).get("upgrades", "")) == base \
-				and _solo_rule_on_all_models(target, n):
-			return n
-	return ""
 
 
 ## D23 (NML-977) stage 1 — THE binding activation start. Every activation-triggered rule fires here
@@ -7045,134 +6876,6 @@ func _solo_unpredictable_rule(striker: GameUnit, melee: bool, target: GameUnit =
 	return ""
 
 
-## The groups of _solo_defense_parts, folded in this order (one sum, clamped once at the save).
-const DEF_PART_SHIELDED := "shielded"
-const DEF_PART_MARKER := "marker"
-const DEF_PART_TOKEN := "token"
-
-
-## The defender's working Defense against a hit from `source` (NML-104 — maintainer rules ruling
-## 2026-07-31, "the wording decides"): the core block step is source-neutral ("roll one die for every
-## hit that the unit has taken") and OPR names spells EXPLICITLY whenever a rule means them, so a
-## Defense modifier applies to spell damage as well UNLESS its own text limits it. Shared by every save
-## site so the prompts/logs show the modified value. Wave 5: Armor(X) ("counts as having Defense X+")
-## sets the working Defense FIRST — one seam, so shooting, melee, Impact, spells and the EV metric all
-## see the same value. Shooting and melee compose identically HERE; the two contributions that need the
-## attack's geometry stay at their call sites, both scoped by their own wording and therefore absent
-## from the spell path by construction: Cover ("from shooting" — _solo_cover_defense) and the
-## Guarded/Versatile/Sturdy family ("shot or charged from over 9\"" — _solo_over9_defense_rule).
-func _solo_defense_vs(target: GameUnit, source: String = AiCombatMath.HIT_SOURCE_SHOOTING) -> int:
-	var base: int = _solo_armored_defense(target)
-	var bonus_sum := 0
-	var parts: Array = _solo_defense_parts(target, source)
-	for group in [DEF_PART_SHIELDED, DEF_PART_MARKER, DEF_PART_TOKEN]:
-		for p in parts:
-			var pd := p as Dictionary
-			if str(pd["group"]) == group and bool(pd["applies"]):
-				bonus_sum += int(pd["bonus"])
-	return base - bonus_sum
-
-
-## Every Defense contribution the unit brings to a save, each DECLARING the scope its own rule text
-## states (NML-104). One entry: {"group", "name", "bonus" (+1 = save one better), "clause" (the wording
-## that limits it, "" = it applies to every hit) and "applies" for THIS source}. Two readers: the
-## arithmetic (_solo_defense_vs folds the applying ones) and the battle log
-## names both halves) — one truth, so a rule can never count silently or vanish silently.
-func _solo_defense_parts(target: GameUnit, source: String) -> Array:
-	var parts: Array = []
-	if target == null:
-		return parts
-	# Shielded — "+1 to defense rolls against hits that are not from spells": the clause IS the scope.
-	var sh_name := ""
-	var sh_bonus := 0
-	if AiEv.rule_on_defence_family(target, "Shielded", _solo_takedown_solo.get("unit") == target):
-		sh_name = "Shielded" + _solo_most_models_note(target, "Shielded")
-		sh_bonus = AiCombatMath.SHIELDED_DEFENSE_BONUS
-	else:
-		# Coverage wave: Shielded-family DATA aliases (Grounded Reinforcement — terrain-conditional
-		# +1 defense; majority-in-cover approximation) via the generic primitive layer. Same family,
-		# same clause — they are the Shielded wording with a condition bolted on.
-		for e in RulesRegistry.unit_rules_of_primitive(target, "Shielded"):
-			var ed := e as Dictionary
-			var n := str(ed["name"])
-			if n == "Shielded" or not _solo_rule_on_all_models(target, n):
-				continue
-			var sp: Dictionary = ed.get("params", {})
-			if float(sp.get("terrain_within_in", 0.0)) > 0.0 and not _solo_majority_in_cover(target):
-				continue
-			# "Defense(X)": the bonus is the rule's RATING (coverage-wave no-text pass).
-			sh_name = n
-			sh_bonus = maxi(int(ed.get("rating", 0)) if bool(sp.get("defense_bonus_from_rating", false)) else int(sp.get("defense_bonus", 1)), 0)
-			break
-	if sh_bonus > 0:
-		parts.append({"group": DEF_PART_SHIELDED, "name": sh_name, "bonus": sh_bonus,
-			"clause": "hits that are not from spells",
-			"applies": source != AiCombatMath.HIT_SOURCE_SPELL})
-	# Coverage wave — growth markers (Defensive Frenzy: "+1 Defense per marker"): no clause in the
-	# text, so the marker bonus counts against every hit the unit takes, spell damage included.
-	for gp in _solo_growth_defense_parts(target):
-		var gpd := gp as Dictionary
-		parts.append({"group": DEF_PART_MARKER, "name": str(gpd["name"]), "bonus": int(gpd["bonus"]),
-			"clause": "", "applies": true})
-	# Spell tokens' own "+/-X to defense rolls" (F3) — generic wording again, so they reach spell
-	# damage too, POSITIVE (a warding buff) and NEGATIVE (a hex) alike; a token whose text scopes
-	# ITSELF to an attack ("in melee") is filtered out by AiSpell.mods_for.
-	for rd in AiSpell.mods_for(_solo_mods_of_chain(target), "defense", false, source):
-		var rdd := rd as Dictionary
-		parts.append({"group": DEF_PART_TOKEN, "name": str(rdd.get("spell", "")),
-			"bonus": int(rdd.get("def_mod", 0)), "clause": str(rdd.get("scope", "")), "applies": true})
-	return parts
-
-
-## Rules 3.6 (SHO-14) — Pierce ignores every POSITIVE Defense modifier: rebuild from Armor plus the
-## NEGATIVE parts, so Cover, Shielded, the over-9" family and growth markers drop out.
-func _solo_pierce_defense(target: GameUnit, melee: bool, ignored: PackedStringArray) -> int:
-	var stripped: int = _solo_armored_defense(target)
-	var source := AiCombatMath.HIT_SOURCE_MELEE if melee else AiCombatMath.HIT_SOURCE_SHOOTING
-	for p in _solo_defense_parts(target, source):
-		if not bool((p as Dictionary)["applies"]):
-			continue
-		var bonus := int((p as Dictionary)["bonus"])
-		if bonus > 0:
-			ignored.append("%s +%d" % [str((p as Dictionary)["name"]), bonus])
-		elif bonus < 0:
-			stripped -= bonus
-	if not melee and (_solo_majority_in_cover(target) or _solo_screened(target)):
-		ignored.append("Cover +1")
-	return stripped
-
-
-## rules-must-log for NML-932: the ATTACK save steps name every Defense contribution they folded in,
-## each with ITS OWN rule's name — the same single truth (_solo_defense_parts) the arithmetic reads.
-##
-## What was wrong: before #264 a composite Defense could only come from one rule, so all three attack
-## sites printed that rule's name for whatever the difference turned out to be ("<unit> is Shielded:
-## +1 Defense"). Since the parts seam a growth marker or a spell token raises the very same number,
-## and the line then credited a rule the unit does not even carry — while a SECOND contribution
-## disappeared into the sum, and a hex that cancelled a bonus made the whole line vanish (#224: a
-## silent rule reads exactly like a missing one). One line per contribution fixes all three.
-##
-## `defense` is the FINAL working Defense the caller is about to save at, so the numbers a player
-## reads are the numbers the dice see. `ai` keeps each call site's own log-side flag.
-func _solo_log_defense_parts(target: GameUnit, source: String, defense: int, ai: bool) -> void:
-	if battle_log == null or target == null:
-		return
-	for p in _solo_defense_parts(target, source):
-		var pd := p as Dictionary
-		var bonus := int(pd["bonus"])
-		if bonus == 0 or not bool(pd["applies"]):
-			continue
-		battle_log.log_event(BattleLog.Category.COMBAT, "%s is %s: %+d Defense (saves on %d+)" % [
-			target.get_name(), str(pd["name"]), bonus, AiCombatMath.shown_target(defense)], ai)
-	# C-STURDY-BOOST rules-must-log: an upgrade that replaces the unit's Sturdy says so (epoch 73+).
-	for ge in RulesRegistry.unit_rules_of_primitive(target, "Guarded"):
-		var base := str((ge as Dictionary)["name"])
-		var upgrade := _solo_replacing_upgrade(target, base)
-		if base != "Guarded" and not upgrade.is_empty() and _solo_guarded_family_on(target, base):
-			battle_log.log_event(BattleLog.Category.COMBAT, "%s: replaces %s — +1 Defense at any range, no extra +1 from over 9\"" % [
-				upgrade, base], ai)
-
-
 ## The unit's Armor(X) rating (wave 5, army-book upgrade), 0 when absent or when its book does not field
 ## the rule for this game system (RulesRegistry gate — never a cross-system name-only match).
 func _solo_armor_rating(target: GameUnit) -> int:
@@ -7225,41 +6928,6 @@ func _solo_log_armor(target: GameUnit) -> void:
 			holder.get_name(), _solo_armor_rating(holder), armored], true)
 
 
-## Compose two to-hit-modifier note fragments ("Stealth -1" + "Indirect moved -1") into one log note.
-static func _solo_join_note(a: String, b: String) -> String:
-	if a.is_empty():
-		return b
-	return "%s, %s" % [a, b] if not b.is_empty() else a
-
-
-## D-STEALTH (decided 15.09.) — the Stealth family's terrain-conditional alias gate (Grounded
-## Stealth): a strict majority of the unit's ALIVE models stands within the entry's own
-## `terrain_within_in` of ANY terrain — per model the board's own query TerrainRules.
-## base_in_terrain_id with the base radius widened by the proximity, class ANY applied directly
-## through the #969 id-rail (no Callable for the class; the sampler Callable arrives FROM the
-## caller — an instance context builds it, no Callable is constructed inside this static, the
-## crash note on terrain_rules.gd holds). The same per-model predicate the core's def builds
-## answer (sim.rs `stealth_alias_terrain_gate`) and the Grounded Speed family's verdict shape —
-## NOT the majority-in-cover-CELL approximation this gate used to consult. An invalid sampler
-## (no board) reads false: the condition honestly fails without terrain.
-static func _solo_stealth_alias_in_terrain(unit: GameUnit, terr_in: float, sample: Callable) -> bool:
-	if unit == null or not sample.is_valid() or terr_in <= 0.0:
-		return false
-	var models: Array = unit.get_alive_models()
-	if models.is_empty():
-		return false
-	var prox_m: float = terr_in * SoloController.INCHES_TO_METERS
-	var near := 0
-	for m in models:
-		var node: Node3D = (m as ModelInstance).node
-		if node == null or not is_instance_valid(node):
-			continue
-		if TerrainRules.base_in_terrain_id(node.global_position,
-				SoloController.model_base_radius_m(m) + prox_m, sample, TerrainRules.TerrainClass.ANY):
-			near += 1
-	return near * 2 > models.size()
-
-
 ## The sampler the terrain-conditional Stealth alias reads: the SAME injected truth every other
 ## solo terrain read uses (solo_controller.terrain_type_at, wired to the overlay in
 ## _ensure_solo_controller), falling back to the overlay directly. No board reads an invalid
@@ -7272,350 +6940,10 @@ func _solo_terrain_sampler() -> Callable:
 	return Callable()
 
 
-## Net to-hit roll modifier for one attack + its reasons (for the battle log): Stealth (−1, shot >9"),
-## Artillery (+1 shooting >9" / −2 shot at >9") and Evasive (−1, any attack) — GF/AoF v3.5.1 p.13/14 +
-## the army-book Evasive text. Returns {"mod": int, "note": String}; the math is the tested
-## AiCombatMath.shooting_hit_modifier / melee_hit_modifier.
-## `charging` is only ever true on the melee branch and only where the caller KNOWS the strike came out
-## of a charge (the melee strike phase does); it gates the charge-scoped hit bonuses ("Precision Charge
-## Aura"). Defaulted false, so the shooting and preview call sites are unchanged.
-func _solo_hit_mod_info(shooter_member: GameUnit, target: GameUnit, dist_in: float, melee: bool,
-		charging: bool = false) -> Dictionary:
-	var own := 0   # SHO-08: the part of "mod" from the attacker's OWN rules (Unstoppable keeps it at 73)
-	var evasive: bool = _solo_rule_on_most_models(target, "Evasive")
-	if not evasive:
-		# Coverage wave (resolver audit): Evasive DATA aliases (Changebound Boost & kin — "enemies
-		# attacking them ALWAYS get -1", the ungated upgrade of the Stealth-family bases).
-		for ev_e in RulesRegistry.unit_rules_of_primitive(target, "Evasive"):
-			var ev_n := str((ev_e as Dictionary)["name"])
-			if ev_n != "Evasive" and _solo_rule_on_all_models(target, ev_n):
-				evasive = true
-				break
-	# STANDALONE_SWEEP_E — the Boost's named stand-down (the core's named gate, unit.rs:2176-2200):
-	# "Empyrean Spirit Boost" is the UNCONDITIONAL form of Empyrean Spirit's own -1 ("enemies
-	# attacking them always get -1 to hit") — it REPLACES the base's over-9" Stealth alias
-	# (one -1 at any range), it does not add a second one.
-	var empyrean_boost: bool = _solo_rule_on_all_models(target, "Empyrean Spirit") \
-			and _solo_rule_on_all_models(target, "Enhanced Empyrean Spirit")
-	var evasive_note := "Evasive -1"
-	if empyrean_boost:
-		# Rules-must-log: the applied rule names itself once — never the stood-down base next to it.
-		evasive_note = "Enhanced Empyrean Spirit: -1 to hit (base Evasive stood down)"
-	# Coverage wave: the Stealth-family DATA alias that applies to THIS attack — Changebound /
-	# Machine-Fog ("shot or charged from over 9\"" → applies_charged), Grounded Stealth (terrain-
-	# conditional; D-STEALTH: the per-model within-1\" predicate, the cover-cell approximation
-	# dropped). At most one alias fires (rule effects of one
-	# family don't stack with Stealth's own -1 — best single penalty).
-	var alias_pen := 0
-	var alias_gate := 0.0
-	var alias_name := ""
-	for e in RulesRegistry.unit_rules_of_primitive(target, "Stealth"):
-		var ed := e as Dictionary
-		var n := str(ed["name"])
-		if n == "Stealth" or not _solo_stealth_family_on(target, n):
-			continue
-		# The stand-down: the Boost's unconditional Evasive replaces the base's own conditional
-		# alias — the two never stack (the core's named gate skips the same name, unit.rs:2199-2201).
-		if empyrean_boost and n == "Empyrean Spirit":
-			continue
-		var p2: Dictionary = ed.get("params", {})
-		var terr_in := float(p2.get("terrain_within_in", 0.0))
-		if terr_in > 0.0 and not _solo_stealth_alias_in_terrain(target, terr_in, _solo_terrain_sampler()):
-			continue
-		# Entrenched-family: only while the unit has NOT moved this round (moved_round stamp).
-		if bool(p2.get("requires_stationary", false)) \
-				and int(target.unit_properties.get("moved_round", -1)) == opr_army_manager.current_round:
-			continue
-		# Army books 3.6.1: an `unmoved` row holds at any distance while the unit has not activated and moved this round,
-		# and not at all once it has (the core's fold_stealth_alias_unmoved).
-		var unmoved := bool(p2.get("unmoved", false))
-		if unmoved and _solo_act_moved_this_round(target):
-			continue
-		var gate := 0.0 if unmoved else float(p2.get("over_in", 0.0))
-		# D-GATE6 (rules 3.6): the charge leg reads the shared 6" charge gate; `over_in` stays the shot's.
-		var charge_gate := gate
-		if gate > 0.0 and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-			charge_gate = AiCombatMath.CHARGE_LONG_RANGE_IN
-		var charged_ok := bool(p2.get("applies_charged", false)) and melee and dist_in > charge_gate
-		var shot_ok := not melee and (gate <= 0.0 or dist_in > gate)
-		if shot_ok or charged_ok:
-			alias_pen = maxi(alias_pen, int(p2.get("hit_penalty", 0)))
-			alias_gate = gate
-			alias_name = n
-	if melee:
-		var melee_evasion: bool = _solo_rule_on_most_models(target, "Melee Evasion")
-		var dodge_name := ""
-		if not melee_evasion:
-			for me_e in RulesRegistry.unit_rules_of_primitive(target, "Melee Evasion"):
-				var me_n := str((me_e as Dictionary)["name"])
-				if me_n == "Melee Evasion":
-					continue
-				# MEL-13 (rules 3.6 Dodge, EPOCH_73_V36): the most-models form; its -1 holds only while the unit
-				# is not Fatigued (the plain flag, like the core's strike_phase). Below 73 the entry stays inert.
-				if bool(((me_e as Dictionary).get("params", {}) as Dictionary).get("most_models", false)):
-					if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and AiEv.rule_on_most_models(target, me_n):
-						dodge_name = me_n
-				elif _solo_rule_on_all_models(target, me_n):
-					melee_evasion = true
-					break
-		var dodge_on: bool = not melee_evasion and not dodge_name.is_empty() and not target.is_fatigued
-		var mm: int = AiCombatMath.melee_hit_modifier(evasive, melee_evasion or dodge_on)
-		var base_note := ""
-		if mm != 0:
-			base_note = evasive_note if evasive else ("%s -1" % dodge_name if dodge_on else "Melee Evasion -1")
-		if alias_pen > 0 and mm == 0:
-			mm = -alias_pen
-			base_note = "%s -%d" % [alias_name, alias_pen]
-		if mm == 0 and not dodge_name.is_empty() and not melee_evasion:
-			base_note = "%s: no effect, %s is Fatigued" % [dodge_name, target.get_name()]
-		# Coverage wave: all-attacks Shot Modifiers (Grounded Precision) reach melee too.
-		# Dead-aura wave: so do the MELEE-scoped ones. "Good Fighter" / "Precision Fighter Aura" grant
-		# "+1 to hit in melee" (melee_only) and "Precision Charge Aura" grants it on a charge (when:
-		# charge) — the melee branch used to demand `all_attacks`, so those bonuses never reached the
-		# melee they are printed for, while the shooting branch below applied them to every shot.
-		if shooter_member != null:
-			for e in RulesRegistry.unit_rules_of_primitive(shooter_member, "Shot Modifier"):
-				if AiEv.precision_base_stands_down(shooter_member, str((e as Dictionary)["name"])):
-					continue
-				if SoloController.shot_feat_spent(shooter_member, e as Dictionary):
-					continue   # G4-R3 X1a: the once-per-game Feat latch is spent
-				var sp3: Dictionary = (e as Dictionary).get("params", {})
-				var charge_only3 := str(sp3.get("when", "")) == "charge"
-				if not (bool(sp3.get("all_attacks", false)) or bool(sp3.get("melee_only", false)) \
-						or (charge_only3 and charging)):
-					continue
-				if float(sp3.get("terrain_within_in", 0.0)) > 0.0 and not _solo_majority_in_cover(shooter_member):
-					continue
-				mm += int(sp3.get("hit_bonus", 0))
-				own += int(sp3.get("hit_bonus", 0))
-				base_note = _solo_join_note(base_note, "%s %+d" % [str((e as Dictionary)["name"]), int(sp3.get("hit_bonus", 0))])
-		var sm := _solo_spell_hit_mod(shooter_member, true)
-		var vt := _solo_spell_hit_mod_vs(target, true)
-		var vg := _solo_vengeance_bonus(target)
-		if vg > 0:
-			mm += vg
-			base_note = _solo_join_note(base_note, "Vengeance +%d" % vg)
-		var inst_m := _solo_instinctive_mod(shooter_member, target)
-		if int(inst_m.get("mod", 0)) != 0:
-			mm += int(inst_m["mod"])
-			base_note = _solo_join_note(base_note, str(inst_m.get("note", "")))
-		var ips_m := _solo_ips_melee_mod(shooter_member)
-		if int(ips_m.get("mod", 0)) != 0:
-			mm += int(ips_m["mod"])
-			base_note = _solo_join_note(base_note, str(ips_m.get("note", "")))
-		return {"mod": mm + int(sm.get("mod", 0)) + int(vt.get("mod", 0)), "own": own,
-			"note": _solo_join_note(_solo_join_note(base_note, str(sm.get("note", ""))), str(vt.get("note", "")))}
-	var attacker_artillery: bool = shooter_member != null and shooter_member.has_special_rule("Artillery")
-	var stealth: bool = _solo_stealth_family_on(target, "Stealth")
-	var target_artillery: bool = target.has_special_rule("Artillery")
-	# SHO-06 (rules 3.6): the target-side penalty is -1 past 12", only while most models carry the
-	# rule and the unit has NOT moved this round. Below 73 the old over-9" -2 reading stays.
-	var target_art_v36: bool = AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36
-	var target_art_over: float = AiCombatMath.LONG_RANGE_IN
-	var target_art_most := true
-	var target_art_moved := false
-	if target_artillery and target_art_v36:
-		target_art_over = float(RulesRegistry.unit_param(target, "Artillery", "target_over_in", 12.0))
-		target_art_most = _solo_rule_on_most_models(target, "Artillery")
-		target_art_moved = int(target.unit_properties.get("moved_round", -1)) == opr_army_manager.current_round
-	# The Artillery magnitudes are the entries' params (dead-parameter fold, twin of #1006): the
-	# fallback is the recorded constant, so a real-book replay is byte-identical.
-	var art_shooter_bonus: int = AiCombatMath.ARTILLERY_SHOOTER_HIT_BONUS
-	var art_target_pen: int = AiCombatMath.ARTILLERY_TARGET_HIT_PENALTY
-	if attacker_artillery:
-		art_shooter_bonus = int(RulesRegistry.unit_param(shooter_member, "Artillery", "shooter_hit_bonus", AiCombatMath.ARTILLERY_SHOOTER_HIT_BONUS))
-	if target_artillery:
-		if target_art_v36:
-			art_target_pen = int(RulesRegistry.unit_param(target, "Artillery", "target_hit_penalty_v36", 1))
-		else:
-			art_target_pen = int(RulesRegistry.unit_param(target, "Artillery", "target_hit_penalty", AiCombatMath.ARTILLERY_TARGET_HIT_PENALTY))
-	var notes: PackedStringArray = []
-	var over_nine: bool = dist_in > AiCombatMath.LONG_RANGE_IN
-	# Rules 3.6 (EPOCH_73_V36): the SHOOTER's +1 needs a Hold and a target past `shooter_over_in`
-	# (the entry's own keys, read through RulesRegistry like Indirect's `los_needs_hold`). Below 73
-	# both stamp off, so the older over-9" reading stays byte-exact.
-	var art_gate_over := 0.0
-	var art_gate_hold := false
-	var art_gate_ok := true
-	var art_held := false
-	if attacker_artillery:
-		art_held = _solo_unit_held(shooter_member)
-		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-			art_gate_over = float(RulesRegistry.unit_param(shooter_member, "Artillery", "shooter_over_in", 0.0))
-			art_gate_hold = bool(RulesRegistry.unit_param(shooter_member, "Artillery", "shooter_requires_hold", false))
-			art_gate_ok = (not art_gate_hold or art_held) \
-				and (art_gate_over <= 0.0 or dist_in > art_gate_over)
-	var target_art_applies: bool = target_artillery and over_nine
-	if target_art_v36:
-		target_art_applies = target_artillery and target_art_most and not target_art_moved and dist_in > target_art_over
-	var mod: int = AiCombatMath.shooting_hit_modifier(dist_in, attacker_artillery, stealth, target_art_applies, evasive,
-		art_shooter_bonus if art_gate_ok else 0, art_target_pen)
-	if attacker_artillery and over_nine and (art_gate_hold or art_gate_over > 0.0):
-		if art_gate_ok:
-			own += art_shooter_bonus   # SHO-08: the Artillery +1 is an own-rules part
-			notes.append("Artillery +%d (Held, target over %d\")" % [art_shooter_bonus, int(art_gate_over)])
-		elif art_gate_hold and not art_held:
-			notes.append("Artillery: no +%d (shooter did not Hold)" % art_shooter_bonus)
-		else:
-			notes.append("Artillery: no +%d (target within %d\")" % [art_shooter_bonus, int(art_gate_over)])
-	elif attacker_artillery and over_nine:
-		own += art_shooter_bonus
-		notes.append("Artillery +%d" % art_shooter_bonus)
-	elif attacker_artillery:
-		# #224 (transparency wave stage 1 — rules-must-log covers NON-application too): the
-		# +1 is range-conditional (GF v3.5.1 p.13 "over 9\" away"); two testers independently
-		# read the silent short-range case as a missing rule.
-		notes.append("Artillery: no +%d (target within 9\")" % art_shooter_bonus)
-	if stealth and over_nine:
-		# Rules-must-log (D-MOST): name the majority read when a member lacks Stealth.
-		notes.append("Stealth -1" if _solo_rule_on_all_models(target, "Stealth") else "Stealth -1 (most models carry it)")
-	elif stealth:
-		notes.append("Stealth: no -1 (within 9\")")   # #224 sweep: name the non-application
-	if alias_pen > 0 and not (stealth and over_nine):
-		mod -= alias_pen
-		if alias_gate > 0.0 and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-			notes.append("%s -%d over %d\"" % [alias_name, alias_pen, int(alias_gate)])
-		else:
-			notes.append("%s -%d" % [alias_name, alias_pen])
-	if target_artillery:
-		if target_art_v36:
-			if target_art_applies:
-				notes.append("Artillery target -%d over %d\" (unmoved)" % [art_target_pen, int(target_art_over)])
-			elif target_art_moved:
-				notes.append("Artillery target: no -%d (moved this round)" % art_target_pen)
-			elif not target_art_most:
-				notes.append("Artillery target: no -%d (most models lack it)" % art_target_pen)
-			else:
-				notes.append("Artillery target: no -%d (within %d\")" % [art_target_pen, int(target_art_over)])
-		elif over_nine:
-			notes.append("Artillery target -%d" % art_target_pen)
-		else:
-			notes.append("Artillery target: no -%d (within 9\")" % art_target_pen)   # #224 sweep
-	# Rules 3.6 (EPOCH_73_V36): a shot at an Aircraft is also -N to hit (AiEv reads the same number).
-	var air_pen := AiEv.aircraft_hit_penalty(target)
-	if air_pen > 0:
-		mod -= air_pen
-		notes.append("Aircraft -%d" % air_pen)
-	if evasive:
-		notes.append(evasive_note)
-	# Coverage wave — growth markers (Precision Growth): +1 to hit per two markers.
-	if shooter_member != null:
-		var gab := _solo_growth_attack_bonus(shooter_member)
-		if int(gab.get("hit", 0)) != 0:
-			mod += int(gab["hit"])
-			own += int(gab["hit"])
-			notes.append("Growth %+d" % int(gab["hit"]))
-	# Coverage wave: attacker-side Shot-Modifier family (Good Shot +1 / Bad Shot -1 / Targeting
-	# Visor +1 over 9" / Grounded Precision terrain-conditional) — data-driven via the layer.
-	if shooter_member != null:
-		for e in RulesRegistry.unit_rules_of_primitive(shooter_member, "Shot Modifier"):
-			if SoloController.shot_feat_spent(shooter_member, e as Dictionary):
-				continue   # G4-R3 X1a: the once-per-game Feat latch is spent
-			var sp2: Dictionary = (e as Dictionary).get("params", {})
-			# Dead-aura wave: a melee-scoped or charge-scoped hit bonus is not a shooting bonus. Both
-			# already ship in the skirmish books ("Precision Fighter Aura" melee_only, "Precision Charge
-			# Aura" when: charge) and both were being added to every shot.
-			if bool(sp2.get("melee_only", false)) or str(sp2.get("when", "")) == "charge":
-				continue
-			var gate2 := float(sp2.get("over_in", 0.0))
-			if gate2 > 0.0 and dist_in <= gate2:
-				continue
-			if float(sp2.get("terrain_within_in", 0.0)) > 0.0 and not _solo_majority_in_cover(shooter_member):
-				continue
-			if bool(sp2.get("requires_stationary", false)) \
-					and int(shooter_member.unit_properties.get("moved_round", -1)) == opr_army_manager.current_round:
-				continue
-			var hb := int(sp2.get("hit_bonus", 0))
-			if hb != 0:
-				mod += hb
-				own += hb
-				notes.append("%s %+d" % [str((e as Dictionary)["name"]), hb])
-	var sm := _solo_spell_hit_mod(shooter_member, false)
-	if int(sm.get("mod", 0)) != 0:
-		notes.append(str(sm.get("note", "")))
-	var vt := _solo_spell_hit_mod_vs(target, false)
-	if int(vt.get("mod", 0)) != 0:
-		notes.append(str(vt.get("note", "")))
-	var vg2 := _solo_vengeance_bonus(target)
-	if vg2 > 0:
-		mod += vg2
-		notes.append("Vengeance +%d" % vg2)
-	var inst2 := _solo_instinctive_mod(shooter_member, target)
-	if int(inst2.get("mod", 0)) != 0:
-		mod += int(inst2["mod"])
-		notes.append(str(inst2.get("note", "")))
-	return {"mod": mod + int(sm.get("mod", 0)) + int(vt.get("mod", 0)), "own": own, "note": ", ".join(notes)}
-
-
-## Vengeance (resolver wave A — "friendly units get +X to hit rolls when attacking that unit,
-## where X is the number of markers on it"): markers land on the DESTROYER when a Vengeance unit
-## dies (_solo_vengeance_on_destroyed); with two sides, every attacker of a marked unit is friendly
-## to the fallen, so the marker count applies unconditionally.
-func _solo_vengeance_bonus(target: GameUnit) -> int:
-	if target == null:
-		return 0
-	# TC-023 — Takedown's unit of [1] (GF v3.5.1 p.14): the markers sit on a UNIT, so while the picked
-	# model is being resolved only its own unit's markers count. Without this a melee Takedown on an
-	# attached hero inherited the HOST squad's markers as a to-hit bonus, and vice versa.
-	if not _solo_takedown_solo.is_empty() and target == _solo_takedown_solo.get("unit"):
-		return int(target.unit_properties.get("vengeance_markers", 0))
-	var markers := 0
-	for m in _solo_joined_chain(target):
-		markers = maxi(markers, int((m as GameUnit).unit_properties.get("vengeance_markers", 0)))
-	return markers
-
-
-## Instinctive (resolver wave A — "must immediately attack the closest valid target and gets +1 to
-## hit rolls for that attack"): the bonus applies exactly when the attacked unit IS the closest
-## enemy (half-inch tie band). The AI's official targeting key is already nearest-first; the
-## human's target choice stays free — attacking someone else simply forfeits the +1 (logged).
-func _solo_instinctive_mod(shooter_member: GameUnit, target: GameUnit) -> Dictionary:
-	if shooter_member == null or target == null or solo_controller == null or opr_army_manager == null:
-		return {}
-	var ent: Array = RulesRegistry.unit_rules_of_primitive(shooter_member, "Instinctive")
-	if ent.is_empty():
-		return {}
-	var n := str((ent[0] as Dictionary)["name"])
-	var bonus := int(((ent[0] as Dictionary).get("params", {}) as Dictionary).get("hit_bonus", 1))
-	var from := solo_controller.unit_centre(shooter_member)
-	var td := MoveIntent.distance_inches(from, solo_controller.unit_centre(target))
-	for e in opr_army_manager.get_game_units_for_player(solo_controller.enemy_slot_of(shooter_member)):
-		var eu := e as GameUnit
-		if eu == null or eu == target or eu.is_destroyed() or solo_controller.unit_in_reserve(eu):
-			continue
-		if eu.has_method("is_attached") and eu.is_attached():
-			continue
-		if MoveIntent.distance_inches(from, solo_controller.unit_centre(eu)) < td - 0.5:
-			return {}   # a closer valid target exists — no bonus for this attack
-	return {"mod": bonus, "note": "%s +%d (closest target)" % [n, bonus]}
-
-
-## Army books 3.6.1 (EPOCH_110_EDITION_361): the unit carries an Enhanced form of the Valiant family ("always", the core's
-## valiant_always), so its Valiant share never drops for a move.
-func _solo_valiant_always(unit: GameUnit) -> bool:
-	for n in ["Enhanced Valiant", "Enhanced Hold the Line", "Enhanced Hive Bond"]:
-		if unit.has_special_rule(n) and not RulesRegistry.lookup(RulesRegistry.system_of_unit(unit), RulesRegistry.faction_of_unit(unit), n).is_empty():
-			return true
-	return false
-
-
 ## Army books 3.6.1 (EPOCH_110_EDITION_361, lead ruling R2): has `unit` activated and moved this round - its last move in its
 ## OWN activation (`act_moved_round`, the core's stamp) is this round. The not-moved rows (`unmoved`) hold only while it has not.
 func _solo_act_moved_this_round(unit: GameUnit) -> bool:
 	return opr_army_manager != null and int(unit.unit_properties.get("act_moved_round", -1)) == opr_army_manager.current_round
-
-
-## Infiltrating Precision Strike (rules 3.6, EPOCH_73_V36; gf elven_jesters): +1 to hit in melee on the round the
-## carrier arrived — the arrival stamp an Ambush/Infiltrate arrival writes equals the current round. The core's
-## twin is sim.rs `strike_phase`; a fatigued striker never reaches the note (its to-hit is a flat 6). {} = no bonus.
-func _solo_ips_melee_mod(striker: GameUnit) -> Dictionary:
-	if striker == null or opr_army_manager == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return {}
-	if not striker.has_special_rule("Infiltrating Precision Strike"):
-		return {}
-	if int(striker.unit_properties.get("ambush_arrived_round", -1)) != opr_army_manager.current_round:
-		return {}
-	return {"mod": 1, "note": "Infiltrating Precision Strike: +1 to hit in melee this round"}
 
 
 ## Vengeance placement ("when this unit is fully destroyed, place as many Vengeance markers on the
@@ -7760,10 +7088,8 @@ func _solo_brace_models(unit: GameUnit) -> int:
 ## modify per the defender's rules; `filter` (SoloStrike) scopes the phase for Counter strike-first.
 ## Fatigue (unmodified-6-only) overrides all to-hit modifiers. Returns wounds caused (melee-winner tally).
 var _solo_retaliate_credit := 0   # Retaliate wounds of the LAST strike phase — the defender's tally credit
-var _solo_hazard_self := {}   # unit instance id -> Hazardous self-wounds since the current melee began (rules 3.6 tally)
 var _solo_regen_ignored := 0   # MEL-10r: wounds Regeneration cancelled since the current melee began (rules 3.6 tally)
 var _solo_activation_wounds_start := {}   # unit instance id -> wounds at ITS activation start (rules 3.6 taken tally)
-var _solo_melee_scourge := {}   # unit instance id -> Scourge phantom wounds taken in the current melee (SHO-15b tally)
 
 
 ## Collect (and reset) the retaliation wounds of the last strike phase — the caller adds them to
@@ -7774,21 +7100,6 @@ func _solo_take_retaliate_credit() -> int:
 	return c
 
 
-## D-GATE6 (rules 3.6): the distance the melee hit modifier's charge leg (Screened family) reads. From
-## EPOCH_73_V36 a charge hands its pre-charge gap through; below it the melee read stays 0.0 (never fired).
-func _solo_charge_leg_dist_in(charging: bool, charge_from_in: float) -> float:
-	if charging and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		return charge_from_in
-	return 0.0
-
-
-## SHO-17 (rules 3.6): the Guarded family's charge-leg gate — 6" from EPOCH_73_V36, over 9" below.
-func _solo_guarded_charge_gate() -> float:
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		return AiCombatMath.CHARGE_LONG_RANGE_IN
-	return AiCombatMath.LONG_RANGE_IN
-
-
 ## SHO-18 (rules 3.6): the alias families fire only from a shot over 9". A melee strike-back
 ## (dist 0 or less at 73) pays nothing; below 73 the unconditional read stays.
 func _solo_alias_family_over(dist_in: float) -> bool:
@@ -7797,15 +7108,6 @@ func _solo_alias_family_over(dist_in: float) -> bool:
 	if dist_in <= 0.0:
 		return false
 	return dist_in > AiCombatMath.LONG_RANGE_IN
-
-
-## SHO-18 (rules 3.6): the alias families fire on a charge only from over 6"; a strike-back pays nothing.
-func _solo_alias_charge_over(charging: bool, charge_from_in: float) -> bool:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return true
-	if not charging:
-		return false
-	return charge_from_in > AiCombatMath.CHARGE_LONG_RANGE_IN
 
 
 ## SHO-19 / SHO-19b (rules 3.6): the Versatile Expert pick and an Enhanced Watchborn carrier or
@@ -7842,25 +7144,6 @@ func _solo_versatile_over(unit: GameUnit, dist_in: float, charging: bool, charge
 ## The pick line names the BOOK rule the unit carries (Versatile Expert / Watchborn), not the primitive.
 func _solo_log_versatile_pick(member: GameUnit, ap_mode: bool) -> void:
 	battle_log.log_event(BattleLog.Category.COMBAT, "%s: %s picks %s for this activation" % [RulesRegistry.primitive_book_name(member, "Versatile Attack"), member.get_name(), "AP(+1)" if ap_mode else "+1 to hit"], true)
-
-
-## SHO-19: Havocbound/Piercing Warrior's charge AP needs over 6" at EPOCH_73_V36; below it the
-## old unconditional charge leg stays. Both map rows spell the gate as ranged_over_or_charge.
-func _solo_havoc_charge_ap(base: String, params: Dictionary, bonus: int,
-		charging: bool, melee: bool) -> int:
-	if bonus <= 0 or not charging or not melee:
-		return bonus
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return bonus
-	if base != "Havocbound" and base != "Piercing Warrior":
-		return bonus
-	var cond := str(params.get("condition", ""))
-	var gate := str(params.get("gate", ""))
-	if cond == "on_charge" or cond == "ranged_over_or_charge" or gate == "ranged_over_or_charge":
-		if _solo_alias_charge_in <= 0.0:
-			return bonus
-		return bonus if _solo_alias_charge_in > AiCombatMath.CHARGE_LONG_RANGE_IN else 0
-	return bonus
 
 
 ## The Surge-family DATA alias a member carries for this facet ("" = the weapon's own Surge only).
@@ -7901,31 +7184,6 @@ func _solo_surge_closest(member: GameUnit, alias: String) -> bool:
 	return true
 
 
-## Rules 3.6 (EPOCH_73_V36) — the defender's Parry dice: X per living carrier model, counting the
-## attached heroes. 0 below the wave. Shared by the strike's event and MEL-07d's follow-up event.
-func _solo_melee_parry_dice(defender: GameUnit) -> int:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return 0
-	var m_parry := 0
-	for m in [defender] + (defender.get_attached_heroes() if defender.has_method("get_attached_heroes") else []):
-		var rating: int = _solo_unit_rating(m, "Parry") if RulesRegistry.unit_rule_active(m, "Parry") else 0
-		var alive: int = maxi((m as GameUnit).get_alive_count(), 0)
-		if rating <= 0 and m.source_data is OPRApiClient.OPRUnit:
-			# A Parry WEAPON is carried by `count` models, not by the whole unit (the unit rule above is).
-			for w in (m.source_data as OPRApiClient.OPRUnit).weapons:
-				if int(w.range_value) <= 0: m_parry += AiShooting._rating_of(w, "Parry") * mini(maxi(int(w.count), 1), alive)
-		m_parry += rating * alive
-	return m_parry
-
-
-## One Parry event's dice: roll `n`, name the cancelled count in the log, return it.
-func _solo_parry_roll(n: int, defender: GameUnit) -> int:
-	var faces: Array = await _solo_tray_roll(n, AiCombatMath.UNMODIFIED_SIX, _roller_label(defender), "parry", "%s Parry: %d dice (6+)" % [defender.get_name(), n])
-	var k: int = AiCombatMath.count_hits(faces, AiCombatMath.UNMODIFIED_SIX)
-	if battle_log != null: battle_log.log_event(BattleLog.Category.COMBAT, "Parry: %s rolls %d dice and cancels %d strike hits" % [defender.get_name(), n, k], true)
-	return k
-
-
 ## Every solo yes / no question goes through here: ONE in-viewport card (PromptCard, maintainer
 ## D98 = a, 28.09.2026) instead of a ConfirmationDialog. OK = true, the cancel button (or Esc, or ×) =
 ## false. The card keeps what the old helper had to fight for: it waits on the ANSWER, not on a window's
@@ -7959,21 +7217,6 @@ func _solo_confirm_strike_back(defender: GameUnit, charger: GameUnit, counter_fi
 	return strike
 
 
-## Rules 3.6 (`EPOCH_73_V36`): a LIVING joined hero rolls its own Impact(X) per alive model on top of
-## the host's dice (the rule belongs to the model). Returns Vector2i(extra dice, highest hero rating).
-func _solo_hero_impact(charger: GameUnit) -> Vector2i:
-	var out := Vector2i.ZERO
-	if charger == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 \
-			or not charger.has_method("get_attached_heroes"):
-		return out
-	for h in charger.get_attached_heroes():
-		var hero := h as GameUnit
-		var hr: int = _solo_unit_rating(hero, "Impact")
-		if hero != null and hr > 0 and hero.get_alive_count() > 0:
-			out += Vector2i(hr * hero.get_alive_count(), hr)
-	return out
-
-
 ## Sweep F row `Fortified Aura` (epoch 55): the save seam's bearer-liveness answer ("" = benefit live, else the dead aura entry's name); the rule is
 ## `RulesRegistry.fortified_aura_dead_bearer` (H-14: the one-core slice reads it too).
 static func fortified_aura_dead_bearer(defender: GameUnit, source_rule: String) -> String:
@@ -7991,67 +7234,6 @@ func _solo_fortified_aura_loss_log(defender: GameUnit, aura_name: String) -> voi
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
 			"%s: bearer killed -> benefit lost" % aura_name, true)
-
-
-## Whether the striker carries a Bane variant that applies now (GF/AoF v3.5.1 p.13: "the target must re-roll
-## unmodified Defense results of 6"). Plain "Bane" always applies; "Bane in Melee" only in melee; "Bane when
-## Shooting" only when shooting. Aura variants ("... Aura") grant Bane to OTHER units, so a striker's own
-## aura rule never fires here. Reads the weapon's rules AND the striker unit's own special rules.
-func _solo_striker_has_bane(striker: GameUnit, profile: Dictionary, melee: bool) -> bool:
-	# AI-G2: a weapon alias (Smash, Reap, Decimate) the stamp resolved through the map; its gate is bane_applies'.
-	if not str(profile.get("bane_alias", "")).is_empty():
-		return true
-	var sources: Array = (profile.get("rules", []) as Array).duplicate()
-	if striker != null:
-		sources.append_array(striker.get_special_rules())
-	var exact_labels: bool = AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_94_PARITY_BATCH
-	for r in sources:
-		var s := str(r).strip_edges()
-		if exact_labels and GameUnit.is_unlisted_striker_label(s):
-			continue   # a Mark / Buff / Aura label hands the rule to OTHER units: no bearer (ds/h_prefix_labels.md)
-		if s.ends_with("Aura"):
-			continue
-		# Lacerate (army-book rule, GF and AoF) shares Bane's Defense-6 re-roll, with no melee/shooting
-		# qualifier — so any non-Aura Lacerate always applies here. It does NOT share Bane's
-		# Regeneration bypass (A1, play test 29.10.2026; _solo_ignores_regen).
-		if s.begins_with("Lacerate"):
-			return true
-		if not s.begins_with("Bane"):
-			continue
-		if s.begins_with("Bane in Melee"):
-			if melee:
-				return true
-		elif s.begins_with("Bane when Shooting"):
-			if not melee:
-				return true
-		else:
-			return true   # plain "Bane"
-	# Coverage wave: DATA aliases of the Bane primitive (Mischievous, Scrapper — "targets must
-	# re-roll unmodified Defense results of 6 when blocking hits from this model's weapons").
-	# bypass_regen stays per-alias data (_solo_ignores_regen reads it), so a no-bypass alias
-	# re-rolls the sixes without cutting through Regeneration.
-	return not _solo_bane_facet_name(striker, 0 if melee else 1).is_empty()
-
-
-func _solo_bane_facet_name(striker: GameUnit, profile_range: int) -> String:
-	for e in RulesRegistry.unit_rules_of_primitive(striker, "Bane"):
-		var n := str((e as Dictionary)["name"])
-		var params: Dictionary = (e as Dictionary).get("params", {})
-		if not n.begins_with("Bane") and not n.ends_with("Aura") \
-				and bool(params.get("reroll_save_sixes", false)) and AiEv.facet_applies(params, profile_range):
-			return n
-	# DS-036/DS-TB: the Lacerate-primitive unit entries that share Bane's sixes leg ("Unstoppable
-	# in Melee" / "when Shooting") — the core's Lacerate loop stamps them to the facet's Bane flag
-	# (unit.rs stamp_unit_strikers); the prefix read in _solo_striker_has_bane never saw them. The
-	# plain Lacerate name keeps its own branch there and answers every facet.
-	for e in RulesRegistry.unit_rules_of_primitive(striker, "Lacerate"):
-		var el := e as Dictionary
-		var nl := str(el["name"])
-		if nl.begins_with("Lacerate") or not bool((el.get("params", {}) as Dictionary).get("bypass_regen", false)):
-			continue
-		if AiEv.facet_applies(el.get("params", {}), profile_range):
-			return nl
-	return ""
 
 
 ## The target's Regeneration / medic (GF Advanced Rules v3.5.1, rule Regeneration: a wound on the unit
@@ -8127,19 +7309,6 @@ func _solo_roll_ignore_group(target: GameUnit, wounds: int, ign_target: int, rul
 ## PF-a: the props flag that closes a once-per-game wound-ignore rule (Protection Feat) on its bearer.
 static func _solo_ignore_feat_flag(rule_name: String) -> String:
 	return "ignore_feat_used_%s" % rule_name.to_snake_case()
-
-
-## The wound-ignore ROLL TARGET for a unit's Regeneration-family rule, or 0 when it has none:
-##   • Regeneration / Medical Training (Regeneration Aura) — ignore each wound on a 5+ (GF v3.5.1),
-##     triggered by ANY bearing model (incl. a per-model medic item);
-##   • Self-Repair (wave-4 army-book rule, Robot Legions — rule Self-Repair: when a unit where all
-##     models have it takes wounds, roll one die per wound and each 6+ ignores it) — 6+, and
-##     ALL models must carry it.
-## Regeneration wins when both are present (the lower, more generous target). One truth with AiEv.ctx_for.
-## Wave 5: the 5+/6+ targets are DATA (RulesRegistry ignore_target for the unit's system/faction; the
-## constants remain the byte-identical fallback).
-func _solo_regen_target(target: GameUnit, from_spell: bool = false) -> int:
-	return int(_solo_regen_pick(target, from_spell).get("target", 0))
 
 
 ## R-1: the GROUP a wound-ignore rule belongs to. Forms of ONE rule (an Enhanced / Boost / Aura / Buff form, or
@@ -8397,41 +7566,6 @@ func _solo_ignore_wounds(target: GameUnit, regenable: int, bypassed: int, from_s
 	return pool if joined else pool + bypass
 
 
-## TC-023 — the numbers of a Takedown attack, resolved as a unit of [1] (GF v3.5.1 p.14). Everything
-## target-side comes from the PICKED MODEL instead of its unit:
-##   * to-hit modifiers — the model's own unit's rules (the rulebook's example: a Stealth hero inside a
-##     non-Stealth unit really gives -1 to hit; the "all models" quantifier has no other members to poll),
-##   * cover — the model's own square, never the unit's majority ("the other models … don't … provide
-##     cover to the target model in the unit"),
-##   * Defense — the model's own GameUnit, so a sniped attached hero saves on HIS Defense, not the host's.
-## `over9` is the caller's already-measured >9" gate (shot distance / charge distance). Returns
-## {"unit", "mod", "defense", "covered", "in_cover", "over9_rule"}. Purely synchronous: the unit-of-[1]
-## flag is set and cleared inside, so no await can ever observe it. "over9_rule" is the name of the >9"
-## Defense rule that ACTUALLY fired and actually moved the number — "" otherwise, so the log line below
-## can never name a rule the dice never saw.
-func _solo_takedown_context(member: GameUnit, pick: Dictionary, dist_in: float, melee: bool, over9: bool) -> Dictionary:
-	var owner := pick.get("unit") as GameUnit
-	if owner == null:
-		return {}
-	_solo_takedown_solo = pick
-	var info: Dictionary = _solo_hit_mod_info(member, owner, dist_in, melee)
-	var defense: int = _solo_defense_vs(owner, AiCombatMath.HIT_SOURCE_MELEE if melee else AiCombatMath.HIT_SOURCE_SHOOTING)
-	var over9_rule: String = _solo_over9_defense_rule(owner)
-	if over9 and not over9_rule.is_empty():
-		var guarded: int = AiCombatMath.guarded_defense(defense, true)
-		if guarded == defense:
-			over9_rule = ""   # already at the 2+ floor: the rule fired but changed nothing to report
-		defense = guarded
-	else:
-		over9_rule = ""   # not shot/charged from over 9" (or no such rule) — it never fired
-	# Cover is shooting-only (p.11) — melee keeps the uncovered Defense, as every melee path already does.
-	var covered: int = defense if melee else _solo_cover_defense(owner, defense)
-	var in_cover: bool = _solo_model_in_cover(pick.get("model") as ModelInstance)
-	_solo_takedown_solo = {}
-	return {"unit": owner, "mod": info, "defense": defense, "covered": covered,
-		"in_cover": in_cover, "over9_rule": over9_rule}
-
-
 ## The human's Takedown model pick (GF v3.5.1 p.14) — B5 (test game 2, decided): a real CLICK on the
 ## model in the target unit (hero / upgrade bearer), not a two-option dialog. Right-click takes the
 ## EV-recommended model. TC-023: the pool spans the whole JOINED CHAIN — an attached hero is his own
@@ -8492,213 +7626,6 @@ func _solo_model_label(unit: GameUnit, idx: int) -> String:
 	return "trooper"
 
 
-## Rules 3.6: the TARGET-STATE facts the shared condition test reads, on the same basis the core's
-## `Ctx` stamps (SHO-10's bane window and the conditional-AP leg price the same target). One truth
-## for every caller; `near_terrain` is the deterministic sampler's verdict.
-func _solo_target_state(defender: GameUnit) -> Dictionary:
-	return {"above_half_strength": not _solo_below_half_strength(defender),
-		"shaken_or_fatigued": defender.is_shaken or defender.is_fatigued,
-		"near_terrain": _solo_stealth_alias_in_terrain(defender, 1.0, _solo_terrain_sampler())}
-
-
-## Army books 3.6.1 (EPOCH_110_EDITION_361): is `defender` the closest VALID target of this attack? Valid: a shot = in sight
-## and in range of this weapon (`_solo_sighted_count`); a charge = a non-Aircraft enemy inside the striker's charge band.
-## Living, deployed, unattached enemies only (`_solo_instinctive_mod`'s scan). A charge is judged on the board before the
-## move, as in the core: the charger's models where the movement ledger says they stood this round (`_human_charge_starts`).
-func _solo_attacker_closest(striker: GameUnit, defender: GameUnit, melee: bool, charging: bool, range_in: int) -> bool:
-	if solo_controller == null or opr_army_manager == null or (melee and not charging):
-		return false
-	var starts: Dictionary = _human_charge_starts(striker) if melee else {}
-	var band := float(SoloController.move_bands_for_unit(striker, solo_controller.movement_range).get("charge", 12))
-	var others: Array = []
-	for e in opr_army_manager.get_game_units_for_player(solo_controller.enemy_slot_of(striker)):
-		var eu := e as GameUnit
-		if eu == null or eu == defender or eu.is_destroyed() or solo_controller.unit_in_reserve(eu) \
-				or (eu.has_method("is_attached") and eu.is_attached()) or (melee and eu.has_special_rule("Aircraft")):
-			continue
-		if (solo_controller.charge_from_in(striker, eu, INF, starts) <= band) if melee else _solo_sighted_count(striker, eu, range_in) > 0:
-			others.append(solo_controller.unit_centre(eu))
-	return AiCombatMath.closest_valid_target(_solo_centre_at(striker, starts), solo_controller.unit_centre(defender), others)
-
-
-## The centre of `unit`'s living models, each at its `starts` spot (network id -> world XZ, the movement ledger's) when it
-## has one, else where it stands.
-func _solo_centre_at(unit: GameUnit, starts: Dictionary) -> Vector3:
-	var pts: Array = []
-	for m in unit.get_alive_models():
-		var node := (m as ModelInstance).node
-		if node == null or not is_instance_valid(node):
-			continue
-		var was: Variant = starts.get(int(node.get_meta("network_id", 0)))
-		pts.append(Vector3((was as Vector2).x, node.global_position.y, (was as Vector2).y) if was is Vector2 else node.global_position)
-	return MoveIntent.anchor_of(pts)
-
-
-## The NAMED contributions of the conditional-AP family against THIS defender — [{name, bonus}] with
-## only the rules whose condition actually fired. One truth for the sum AND the transparency log
-## (maintainer live-test lesson: a silent AP jump reads as a bug; see the Fortified line). The
-## "always" family (Havocbound Boost) pays unconditionally and replaces its base's conditional legs.
-func _solo_conditional_ap_parts(profile: Dictionary, striker: GameUnit, defender: GameUnit, charging: bool,
-		dist_in: float = -1.0, melee: bool = false) -> Array:
-	if striker == null or defender == null:
-		return []
-	var system := RulesRegistry.system_of_unit(striker)
-	var faction := RulesRegistry.faction_of_unit(striker)
-	var d_tough := _solo_unit_tough(defender)
-	var d_defense := int(defender.unit_properties.get("defense", 4))
-	# Rules 3.6 hook: the weapon range over_half_range measures against (the core's CondApTarget twin).
-	# SHO-20: the striker's Hold state rides the same view -- the 3.6 Slayer gate reads it.
-	var held := _solo_unit_held(striker)
-	var v36 := AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36
-	var cx := {"weapon_range_in": float(profile.get("range", 0)), "held": held}
-	cx.merge(_solo_target_state(defender))
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_110_EDITION_361:
-		cx["attacker_closest"] = _solo_attacker_closest(striker, defender, melee, charging, int(profile.get("range", 0)))
-	var parts: Array = []
-	var seen := {}
-	var moved_logged := false
-	# The "always" family (Havocbound Boost, GF/AoF 3.5.3: "always gets AP(+1) ... instead of only
-	# when ..."): the table twin of the sim's epoch-6 named arm (core/nml-core/src/unit.rs:5444-5515;
-	# the "always" fold combat.rs:402-407). The Boost REPLACES its base's two conditional legs --
-	# collect the replaced base names once off the striker's own rules, presence-based exactly like
-	# the sim's havoc_boosted (unit.rs:5452-5456), so the walk knows before it reaches either name.
-	var replaced := {}
-	for r in striker.get_special_rules():
-		var rb := RulesRegistry.base_rule_name(str((r as Dictionary).get("name", "")) if r is Dictionary else str(r))
-		if rb.is_empty() or replaced.has(rb):
-			continue
-		var rparams: Dictionary = RulesRegistry.lookup(system, faction, rb).get("params", {})
-		var upgrades := str(rparams.get("upgrades", ""))
-		if bool(rparams.get("always", false)) and not upgrades.is_empty():
-			replaced[upgrades] = true
-	for r in profile.get("rules", []):
-		var base := RulesRegistry.base_rule_name(str(r))
-		seen[base] = true
-		var params: Dictionary = RulesRegistry.lookup(system, faction, base).get("params", {})
-		# "or gate": a GATE-ONLY spec (Ranged Slayer) carries its range leg in "gate" with no
-		# "condition" — the EV stamp (AiEv.stamp_conditional_ap) accepts the same shape.
-		if params.has("condition") or params.has("gate"):
-			var b := AiCombatMath.conditional_ap_bonus(params, d_tough, d_defense, charging, dist_in, melee, cx)
-			b = _solo_havoc_charge_ap(base, params, b, charging, melee)
-			if b > 0:
-				parts.append(_solo_cond_ap_part(base, b, params))
-			elif v36 and not moved_logged and _solo_slayer_moved(params, d_tough, charging, melee, held):
-				parts.append({"name": base, "bonus": 0})
-				moved_logged = true
-	# MODEL-level family members (Slayer / Piercing Hunter: "when this model shoots…") sit on the UNIT,
-	# not the weapon — apply them once per profile too (deduped against the weapon's own rules).
-	for r in striker.get_special_rules():
-		var base := RulesRegistry.base_rule_name(str((r as Dictionary).get("name", "")) if r is Dictionary else str(r))
-		if seen.has(base):
-			continue
-		seen[base] = true
-		var params: Dictionary = RulesRegistry.lookup(system, faction, base).get("params", {})
-		# The always leg ("Havocbound Boost"): unconditional +ap_bonus at ANY distance, charging or
-		# not, melee or not -- gated on the printed "If this model has <upgrades>" coupling the sim
-		# checks with has_exact_rule (unit.rs:5499-5510). The trace names the rule (rules-must-log).
-		if bool(params.get("always", false)):
-			var ap_bonus := int(params.get("ap_bonus", 0))
-			if ap_bonus > 0 and _unit_carries_base_rule(striker, str(params.get("upgrades", ""))):
-				parts.append({"name": base, "bonus": ap_bonus})
-			continue
-		if replaced.has(base):
-			continue   # its conditional legs are replaced -- the always leg above pays instead
-		if params.has("condition") or params.has("gate"):
-			var b := AiCombatMath.conditional_ap_bonus(params, d_tough, d_defense, charging, dist_in, melee, cx)
-			b = _solo_havoc_charge_ap(base, params, b, charging, melee)
-			if b > 0:
-				parts.append(_solo_cond_ap_part(base, b, params))
-			elif v36 and not moved_logged and _solo_slayer_moved(params, d_tough, charging, melee, held):
-				parts.append({"name": base, "bonus": 0})
-				moved_logged = true
-	# T-1 (EPOCH_73_V36): the Piercing Feat, the Precision Feat's twin - a once-per-game AP bonus on every attack of
-	# the bearer's first attacking exchange (core sim.rs volley + strike seams). The latch is the Precision Feat's
-	# (SoloController.shot_feat_*), closed by _solo_spend_shot_feats. Synthetic hit sources (Trap, Retaliate,
-	# Deathstrike, Breath) carry no `attacks` and are not the bearer's attacks.
-	if v36 and int(profile.get("attacks", 0)) > 0:
-		for fe in RulesRegistry.unit_rules_of_primitive(striker, "Piercing Assault"):
-			var fed := fe as Dictionary
-			var fp: Dictionary = fed.get("params", {})
-			if int(fp.get("uses_per_game", 0)) <= 0 or SoloController.shot_feat_spent(striker, fed):
-				continue
-			if int(fp.get("ap_bonus", 0)) > 0:
-				parts.append({"name": str(fed["name"]), "bonus": int(fp["ap_bonus"])})
-	# GH #325 — spell-granted conditional-AP rules (the defender's attackers-side token, e.g. Veil
-	# of Madness → Slayer) take the SAME registry-driven path: the lookup fires only where the
-	# striker's book actually fields the rule, deduped against the loops above.
-	for g in AiSpell.granted_rules_of(striker, defender, not melee):
-		var gname := str(g)
-		if seen.has(gname):
-			continue
-		seen[gname] = true
-		var gparams: Dictionary = RulesRegistry.lookup(system, faction, gname).get("params", {})
-		if gparams.has("condition") or gparams.has("gate"):
-			var gbonus := AiCombatMath.conditional_ap_bonus(gparams, d_tough, d_defense, charging, dist_in, melee, cx)
-			gbonus = _solo_havoc_charge_ap(gname, gparams, gbonus, charging, melee)
-			if gbonus > 0:
-				parts.append(_solo_cond_ap_part(gname, gbonus, gparams))
-			elif v36 and not moved_logged and _solo_slayer_moved(gparams, d_tough, charging, melee, held):
-				parts.append({"name": gname, "bonus": 0})
-				moved_logged = true
-	return parts
-
-
-## Rules 3.6 (SHO-20): at epoch 73 a moved shooter's shot has no 9" leg left, so it gets no AP at any
-## distance; the battle log says why it was switched off. Melee and the charge leg never reach this.
-func _solo_slayer_moved(params: Dictionary, target_tough: int, charging: bool, melee: bool,
-		held: bool) -> bool:
-	if melee or charging or held:
-		return false
-	if str(params.get("gate", "")) != "ranged_over_or_charge":
-		return false
-	if str(params.get("condition", "")) != "vs_tough_ge" or target_tough < int(params.get("threshold", 0)):
-		return false
-	return true
-
-
-## One conditional-AP part {name, bonus}; a rules 3.6 condition adds its words ("why") so the battle-log
-## line names what fired. Older spellings keep the two-key shape.
-func _solo_cond_ap_part(rule_name: String, bonus: int, params: Dictionary) -> Dictionary:
-	var part := {"name": rule_name, "bonus": bonus}
-	var why := AiCombatMath.conditional_ap_why(params)
-	if not why.is_empty():
-		part["why"] = why
-	return part
-
-
-## Whether the unit carries `rule` as its BASE name -- the table twin of the sim's has_exact_rule
-## (core/nml-core/src/unit.rs:1329-1331): the printed "If this model has <rule>" coupling.
-func _unit_carries_base_rule(unit: GameUnit, rule: String) -> bool:
-	if unit == null or rule.is_empty():
-		return false
-	for r in unit.get_special_rules():
-		var rn := str((r as Dictionary).get("name", "")) if r is Dictionary else str(r)
-		if RulesRegistry.base_rule_name(rn) == rule:
-			return true
-	return false
-
-
-## The on-6-to-hit AP bonus a weapon grants (the hits that roll an unmodified 6 save at a worse AP).
-## Rending / Destructive use the fixed +4 (byte-identical fallback); the army-book Crack is a per-weapon
-## value (+2) from the registry, system-scoped. 0 when the weapon has no on-6 AP rule. FAB-C20: the
-## applied entry's name rides along so the battle log can name Fracture/Shatter instead of "Crack".
-func _solo_on6_ap_bonus(profile: Dictionary, striker: GameUnit) -> Dictionary:
-	if bool(profile.get("rending", false)):
-		return {"bonus": AiCombatMath.RENDING_AP_BONUS, "name": "Rending"}
-	if bool(profile.get("destructive", false)):
-		return {"bonus": AiCombatMath.RENDING_AP_BONUS, "name": "Destructive"}
-	var system := RulesRegistry.system_of_unit(striker)
-	var faction := RulesRegistry.faction_of_unit(striker)
-	for r in profile.get("rules", []):
-		var base := RulesRegistry.base_rule_name(str(r))
-		var entry := RulesRegistry.lookup(system, faction, base)
-		var on6: int = int(entry.get("params", {}).get("on6_ap", 0))
-		if on6 > 0:
-			var applied := str(entry.get("name", base)).strip_edges()
-			return {"bonus": on6, "name": applied if not applied.is_empty() else "Crack"}
-	return {"bonus": 0, "name": ""}
-
-
 ## Whether any unit-level rule of the Shred family applies to a profile of this reach (0 = melee).
 ## Dead-aura wave: the two stamps used to accept ANY Shred-primitive rule, so "Shred in Melee" also
 ## shredded when shooting and "Shred when Shooting" also shredded in melee — both halves are printed
@@ -8725,208 +7652,6 @@ func _solo_shred_facet_name(member: GameUnit, profile_range: int) -> String:
 		if AiEv.facet_applies((e as Dictionary).get("params", {}), profile_range):
 			return str((e as Dictionary).get("name", "Shred"))
 	return ""
-
-
-## A1: the profile prints Lacerate and no Bane — AiShooting folds Lacerate into the `bane` flag for its
-## Defense-6 re-roll, but only Bane also ignores Regeneration.
-func _solo_profile_lacerate_only(profile: Dictionary) -> bool:
-	var lacerate := false
-	for r in profile.get("rules", []):
-		var s := str(r).strip_edges()
-		if s.begins_with("Bane"):
-			return false
-		lacerate = lacerate or s.begins_with("Lacerate")
-	return lacerate
-
-
-## DAT-16b — rules-must-log: a Regeneration bypass names itself only when the hit target really has a roll
-## of the rule named Regeneration to skip (a `regen` group of the pick, `_solo_regen_pick`). Below rules 3.6
-## the old line stays byte-identical for replay; a direct caller without a target keeps the old line.
-func _solo_regen_bypass_named(target: GameUnit) -> bool:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 or target == null:
-		return true
-	# R-1: a bypass skips only the roll of the rule named Regeneration, so only a target that carries a rule of
-	# that group can be told "Regeneration ignored" (Self-Repair, Protected, ... still roll and are not skipped).
-	for g: Dictionary in _solo_regen_pick(target).get("groups", []):
-		if bool(g.get("regen", false)):
-			return true
-	return false
-
-
-func _solo_ignores_regen(attacker: GameUnit, profile: Dictionary, target: GameUnit = null) -> bool:
-	if bool(profile.get("_impact_pool", false)):
-		return false   # a hit from no weapon: the causing unit's unit-level bypass rules are its weapons' (as in the core)
-	var system := RulesRegistry.system_of_unit(attacker)
-	var faction := RulesRegistry.faction_of_unit(attacker)
-	for r in profile.get("rules", []):
-		var s := str(r).strip_edges()
-		if s.begins_with("Bane") or s.begins_with("Rending"):
-			return true
-		# A1 (play test 29.10.2026): the army-book Lacerate (all 14 GF/AoF books, 3.5.3) only re-rolls
-		# unmodified Defense 6s; unlike Bane (p.13) it never ignores Regeneration. The mechanics maps file
-		# the name under the regen-bypass primitive, so its entry must not answer below either.
-		if s.begins_with("Lacerate"):
-			continue
-		# S1-06: the weapon's own printed Unstoppable ("Ignores Regeneration", GF/AoF v3.5.1 p.15). The
-		# EXACT name (the read that stamps profile.unstoppable): the scoped names stay the registry
-		# facet's below, and the plain entry carries no bypass_regen param.
-		if GameUnit.rule_name_matches(s, "Unstoppable"):
-			if attacker != null and battle_log != null and _solo_regen_bypass_named(target):
-				_log_rule_event(BattleLog.Category.COMBAT, "Unstoppable: Regeneration ignored", _solo_is_ai_unit(attacker))
-			return true
-		# Registry-driven Regeneration bypass (e.g. Disintegrate "Ignores Regeneration"), system-scoped;
-		# the explicit name checks above remain the byte-identical fallback when the map is absent.
-		# Coverage wave (skeptic flag): melee_only bypass entries ("Ignores Regeneration in Melee")
-		# never fire on ranged profiles. Dead-aura wave: and the shooting half is gated the same way,
-		# so "Unstoppable when Shooting" does not cut through Regeneration in melee.
-		var bp: Dictionary = RulesRegistry.lookup(system, faction, RulesRegistry.base_rule_name(s)).get("params", {})
-		if bool(bp.get("bypass_regen", false)):
-			if not AiEv.facet_applies(bp, int(profile.get("range", 0))):
-				continue
-			# AI-08a — rules-must-log: the map-read bypass names the weapon's rule (Anti-Regen et al.).
-			if attacker != null and _solo_regen_bypass_named(target):
-				_log_rule_event(BattleLog.Category.COMBAT, "%s: Regeneration ignored" % RulesRegistry.base_rule_name(s),
-					_solo_is_ai_unit(attacker))
-			return true
-	# Coverage wave: unit-level bypass aliases via the primitive layer ("Ignores Regeneration in
-	# Melee" sits on the MODEL, not the weapon) — melee_only and shooting_only respected per profile.
-	if attacker != null:
-		for e in RulesRegistry.unit_rules_of_primitive(attacker, "Lacerate"):
-			var ed := e as Dictionary
-			if str(ed["name"]).begins_with("Lacerate"):
-				continue
-			var p2: Dictionary = ed.get("params", {})
-			if bool(p2.get("bypass_regen", false)):
-				if not AiEv.facet_applies(p2, int(profile.get("range", 0))):
-					continue
-				# AIG-G2-L4 — rules-must-log: the MODEL-level Regeneration bypass ("Unstoppable when
-				# Shooting" and its melee twin, printed or aura-granted) names itself here; the weapon
-				# arm above already names its rule, this arm used to answer in silence.
-				if battle_log != null and target != null \
-						and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-						and _solo_regen_bypass_named(target):
-					_log_rule_event(BattleLog.Category.COMBAT, "%s: Regeneration ignored" % str(ed["name"]),
-						_solo_is_ai_unit(attacker))
-				return true
-		# Wave-4 family: "Rending in Melee" (entry bypass_regen + melee_only) sits on the MODEL too
-		# (direct or aura-granted). The Lacerate loop above never consulted them, so the entry's
-		# Regeneration bypass fired only when a weapon carried the name. Read BY NAME — the #782
-		# census rule and the core's named read (unit.rs:2261, #489: "never the primitive whole") —
-		# so a second name sharing the Rending primitive never silently inherits the bypass.
-		for e in RulesRegistry.unit_rules_of_primitive(attacker, "Rending"):
-			var edr := e as Dictionary
-			if str(edr["name"]) != "Rending in Melee":
-				continue
-			var pr: Dictionary = edr.get("params", {})
-			if bool(pr.get("bypass_regen", false)) and AiEv.facet_applies(pr, int(profile.get("range", 0))):
-				return true
-		# Sweep E (2026-09-14): "Bane in Melee" / "Bane in Melee Buff" sit on the MODEL too (gf
-		# common / human_defense_force), and every arm above reads only the weapon's printed
-		# rules or other primitives — the table granted the Regeneration heal the core refuses
-		# (unit.rs:2519, the melee-scoped arm at 2549-2551). The scope IS the name
-		# (main.gd:6672's ladder; the Bane entries carry no melee_only param): the plain name on
-		# any profile, "Bane in Melee" in melee only, "Bane when Shooting" on a ranged profile
-		# only — the core's prefix read mirrors this (unit.rs stamp_unit_strikers). Aura variants
-		# grant the rule to OTHER units and never fire here. Rules-must-log: the refusal names
-		# the rule.
-		var unit_shooting := int(profile.get("range", 0)) > 0
-		for e in RulesRegistry.unit_rules_of_primitive(attacker, "Bane"):
-			var edb := e as Dictionary
-			var nb := str(edb["name"])
-			if not nb.begins_with("Bane") or nb.ends_with("Aura"):
-				continue
-			if nb.begins_with("Bane in Melee") and unit_shooting:
-				continue
-			if nb.begins_with("Bane when Shooting") and not unit_shooting:
-				continue
-			var pb: Dictionary = edb.get("params", {})
-			if not bool(pb.get("bypass_regen", false)):
-				continue
-			if _solo_regen_bypass_named(target):
-				_log_rule_event(BattleLog.Category.COMBAT,
-					"%s: Regeneration ignored" % nb, _solo_is_ai_unit(attacker))
-			return true
-	# EXACT name (the Ferocious lesson): has_special_rule matches by PREFIX, so the plain-Unstoppable
-	# fallback also answered for "Unstoppable in Melee" / "Unstoppable when Shooting" — which is how
-	# both half-variants cut through Regeneration in BOTH halves no matter what their gate said — and
-	# for "Unstoppable Mark", a mark that is put on the ENEMY and never was the bearer's own rule.
-	# EPOCH 34 UNSTOPPABLE MARK — the mark's REGENERATION half: the bridge
-	# (_solo_bridge_granted_flags) folds the marked target's attackers-side
-	# "Unstoppable" record into the profile's `unstoppable` flag for the
-	# to-hit clamp and tags the fold `_unstoppable_from_spell`. The SAME tag
-	# answers here, so both halves of the once-grant fire together and the
-	# once-consumption stays shared — the record is spent once per attack
-	# sequence (_solo_consume_once_mods), never twice.
-	var from_mark := str(profile.get("_unstoppable_from_spell", ""))
-	if not from_mark.is_empty() and attacker != null:
-		if battle_log != null and _solo_regen_bypass_named(target):
-			_log_rule_event(BattleLog.Category.COMBAT,
-				"%s: %s — Regeneration is ignored (once)" % [from_mark, attacker.get_name()],
-				_solo_is_ai_unit(attacker))
-		return true
-	for flag in ["rending", "unstoppable", "bane"]:
-		if bool(profile.get(flag, false)):
-			if flag == "bane" and (_solo_profile_lacerate_only(profile) \
-					or (not str(profile.get("bane_alias", "")).is_empty() and not bool(profile.get("bypass_regen", false)))
-					# G4R5 R14 (EPOCH_73_V36): nor a UNIT alias's (Scrapper) - its stamp writes bypass_regen = false and no
-					# bane_alias; an ABSENT key is a printed Bane and keeps bypassing.
-					or (AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and profile.has("bypass_regen") \
-						and not bool(profile["bypass_regen"]))):
-				continue   # A1: the flag is the printed Lacerate's re-roll, not a Bane grant; AI-G2: nor a weapon alias's
-			if battle_log != null and _solo_regen_bypass_named(target):
-				_log_rule_event(BattleLog.Category.COMBAT,
-					"%s (granted): Regeneration ignored" % flag.capitalize(),
-					attacker != null and _solo_is_ai_unit(attacker))
-			return true
-	if attacker == null:
-		return false
-	var shooting := int(profile.get("range", 0)) > 0
-	if not shooting:
-		# EPOCH 37 UNSTOPPABLE AURA — the melee half: a printed rule (no
-		# " (spell)" suffix — has_exact_rule's base-name read cannot tell the
-		# overlay from the print) or a live record whose scope is NOT
-		# "shooting"; the "Unstoppable when Shooting" aura's overlay stops
-		# answering here.
-		for r in attacker.get_special_rules():
-			var s := (str((r as Dictionary).get("name", "")) if r is Dictionary else str(r)).strip_edges()
-			if s.get_slice("(", 0).strip_edges() == "Unstoppable" and not s.ends_with(" (spell)"):
-				return true
-		return _solo_chain_grants_unstoppable(attacker, false)
-	# The shooting half: the exact-name gate plus the live records — the aura
-	# carrier's own record never became an overlay (`_solo_apply_grant` skips a
-	# unit whose own rule prefix-matches the grant: "Unstoppable when Shooting
-	# Aura" begins with "Unstoppable"), and the record is what knows the grant.
-	if AiEv.has_exact_rule(attacker, "Unstoppable"):
-		return true
-	return _solo_chain_grants_unstoppable(attacker, true)
-
-
-## EPOCH 37 UNSTOPPABLE AURA — any live record on `attacker`'s joined chain
-## handing "Unstoppable" (base name, " when "/" in " scope suffixes stripped)
-## whose record scope fits `shooting` (an unscoped record fits both halves).
-## The table's twin of the core's `mods::granted_in_scope`; attackers-side
-## records are never the bearer's own grants (main.gd:3652).
-func _solo_chain_grants_unstoppable(attacker: GameUnit, shooting: bool) -> bool:
-	for m in _solo_joined_chain(attacker):
-		var gu := m as GameUnit
-		if gu == null:
-			continue
-		for rd in gu.unit_properties.get(SOLO_SPELL_RECORDS_KEY, []):
-			var rec := rd as Dictionary
-			if str(rec.get("beneficiary", "")) == "attackers":
-				continue
-			var scope := str(rec.get("scope", ""))
-			if (scope == "shooting" and not shooting) or (scope == "melee" and shooting):
-				continue
-			var base := RulesRegistry.base_rule_name(str(rec.get("grants_rule", "")))
-			var cut := base.find(" when ")
-			if cut < 0:
-				cut = base.find(" in ")
-			if cut >= 0:
-				base = base.substr(0, cut)
-			if base == "Unstoppable":
-				return true
-	return false
 
 
 ## The unit's per-model Tough value (majority) parsed from its special rules; 1 when it has no Tough.
@@ -10441,55 +9166,6 @@ func _solo_log_unmodeled_rules(unit: GameUnit) -> void:
 		_solo_unmodeled_logged[rule_name] = true
 		if not modeled:
 			battle_log.log_event(BattleLog.Category.GENERAL, "Note: \"%s\" is not automated in solo — apply it manually" % rule_name, true)
-
-
-## Rules 3.6 (EPOCH_73_V36): the loser TOOK more wounds in the activation, so each side scores what its ENEMY took:
-## wounds dealt + the Fear it bears + the enemy's pre-melee activation wounds (`a_self` / `b_self`: what the
-## unit lost before the strikes — Dangerous, a spell, Hazardous) plus the melee's own Hazardous tally.
-## Lower loses, as before; below 73 only dealt + Fear count. Returns [a_score, b_score].
-## FAB-B7 - a joined chain's Fear(X): the host's rating plus every LIVING attached hero's,
-## from `EPOCH_73_V36` (below it the host-only read stands). Twin: `sim::chain_fear`.
-func _solo_chain_fear(unit: GameUnit) -> int:
-	var f: int = _solo_unit_rating(unit, "Fear")
-	if unit == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return f
-	if unit.has_method("get_attached_heroes"):
-		for h in unit.get_attached_heroes():
-			var hero := h as GameUnit
-			if hero != null and hero.get_alive_count() > 0:
-				f += _solo_unit_rating(hero, "Fear")
-	return f
-
-
-func _solo_melee_scores(a: GameUnit, a_caused: int, b: GameUnit, b_caused: int,
-		a_self: int = 0, b_self: int = 0) -> Array:
-	var a_score: int = AiCombatMath.fear_adjusted_wounds(a_caused, _solo_chain_fear(a))
-	var b_score: int = AiCombatMath.fear_adjusted_wounds(b_caused, _solo_chain_fear(b))
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		a_score += b_self + int(_solo_hazard_self.get(b.get_instance_id(), 0))
-		b_score += a_self + int(_solo_hazard_self.get(a.get_instance_id(), 0))
-		# SHO-15b Scourge: the phantom wounds a side TOOK lift the enemy's tally, next to the self-wounds.
-		a_score += int(_solo_melee_scourge.get(b.get_instance_id(), 0))
-		b_score += int(_solo_melee_scourge.get(a.get_instance_id(), 0))
-	return [a_score, b_score]
-
-
-## Rules-must-log (pacing grill 31.07.): the melee comparison itself was SILENT — the tallies were
-## weighed, Fear(X) shifted them, a unit tested morale and the log never said why. One line now names
-## both tallies (with the Fear-adjusted value where it differs) and who lost. Shared by both melee
-## paths, and it is what the stage's "Melee result" card shows.
-func _solo_melee_loser(a: GameUnit, a_score: int, b: GameUnit, b_score: int) -> GameUnit:
-	var a_alive: bool = _solo_combined_alive(a) > 0
-	var b_alive: bool = _solo_combined_alive(b) > 0
-	if not a_alive and not b_alive:
-		return null
-	if not a_alive:
-		return a
-	if not b_alive:
-		return b
-	if a_score == b_score:
-		return null
-	return b if a_score > b_score else a
 
 
 ## Rules 3.6: "4", or "4 (Fear: 1, self-inflicted: 2)" for what sits on top of the `struck` wounds the enemy dealt.
@@ -21040,98 +19716,6 @@ func _solo_takedown_bonus_groups(unit: GameUnit, melee: bool) -> Array:
 	return out
 
 
-## AIG-G2 (rules 3.6, EPOCH_73_V36): do "all", "some" or "none" of a living unit's own melee weapons carry
-## `rule_name`? The strike order is per unit, so only "all" moves it (the core's `unwieldy`/`unwieldy_mixed`).
-func _solo_melee_weapon_cover(unit: GameUnit, rule_name: String) -> String:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 or unit == null or unit.get_alive_count() <= 0:
-		return "none"
-	if unit.source_type != "opr" or not unit.source_data is OPRApiClient.OPRUnit:
-		return "none"
-	var total := 0
-	var carrying := 0
-	for w in (unit.source_data as OPRApiClient.OPRUnit).weapons:
-		if w is Object and AiShooting._field_i(w, "range_value", 0) <= 0 and AiShooting._field_i(w, "count", 1) > 0:
-			total += 1
-			carrying += 1 if AiShooting._has_rule(w, rule_name) else 0
-	return "none" if carrying == 0 else ("all" if carrying == total else "some")
-
-
-## AIG-G2: a mixed Unwieldy loadout keeps the normal strike order and says why (once per charge).
-func _solo_log_unwieldy_mixed(unit: GameUnit, charger_last: bool) -> void:
-	if not charger_last and battle_log != null and _solo_melee_weapon_cover(unit, "Unwieldy") == "some":
-		battle_log.log_event(BattleLog.Category.COMBAT,
-			"Unwieldy: %s has it on some weapons only - normal strike order (per-weapon order not modelled)" % unit.get_name(), true)
-
-
-## Unwieldy (resolver wave A — "strikes last when charging"): any chain member carrying the rule
-## makes the whole charging unit resolve its strikes AFTER the defender's strike-back.
-func _solo_unit_has_unwieldy(unit: GameUnit, defender: GameUnit = null) -> bool:
-	if unit == null:
-		return false
-	for m in _solo_joined_chain(unit):
-		if not RulesRegistry.unit_rules_of_primitive(m as GameUnit, "Unwieldy").is_empty():
-			return true
-	if _solo_melee_weapon_cover(unit, "Unwieldy") == "all":
-		return true
-	# GH #325 — a charger granted Unwieldy by the defender's attackers-side token strikes last
-	# exactly like a printed carrier (melee-scoped read).
-	return AiSpell.granted_rules_of(unit, defender, false).has("Unwieldy")
-
-
-## MOR-16b: the table half of Spell Drain. The bearer's one enemy pick is the
-## committed target at this seam; it takes the REAL table Morale test, and on a
-## failure spends the entry's token count from the target chain's caster pool
-## (floor 0). The once-per-activation latch, the 18" reach and the line-of-sight
-## test are the Mark's (the core twin is MOR-16a).
-func _solo_apply_spell_drain(member: GameUnit, target: GameUnit, dist_in: float) -> bool:
-	for e in RulesRegistry.unit_rules_of_primitive(member, "Utility Buff"):
-		var ed := e as Dictionary
-		var sp: Dictionary = ed.get("params", {})
-		var drain := int(sp.get("spell_token_drain", 0))
-		if drain <= 0:
-			continue
-		if dist_in > float(sp.get("range_in", 18.0)):
-			continue
-		if bool(sp.get("needs_los", true)) and not _solo_has_los(member, target):
-			if battle_log != null:
-				_log_rule_event(BattleLog.Category.COMBAT,
-					"%s: %s has no target in sight — %s is not drained and the rule is not applied" % [
-						str(ed["name"]), member.get_name(), target.get_name()], _solo_is_ai_unit(member))
-			continue
-		# FAB-B3: the latch and the Morale test are the rule's for ANY target;
-		# only the TOKEN loss below needs a caster member of the target chain
-		# (the unit itself or its joined caster hero).
-		member.unit_properties["vs_mark_round"] = opr_army_manager.current_round
-		var passed := await _solo_morale_test(target, _roller_label(target), false, "Spell Drain")
-		if passed:
-			if battle_log != null:
-				_log_rule_event(BattleLog.Category.COMBAT,
-					"%s drains %s: Morale test passed, no spell tokens lost" % [
-						member.get_name(), target.get_name()], _solo_is_ai_unit(member))
-			return true
-		for cm in _solo_joined_chain(target):
-			(cm as GameUnit).is_shaken = true
-		var caster := RadialMenu._caster_member_of(target)
-		if caster == null:
-			if battle_log != null:
-				_log_rule_event(BattleLog.Category.COMBAT,
-					"%s drains %s: Morale test failed, no spell tokens to lose" % [
-						member.get_name(), target.get_name()], _solo_is_ai_unit(member))
-			return true
-		var before := caster.casts_current
-		var after := maxi(0, before - drain)
-		caster.set_caster_points(after)
-		if network_manager != null and network_manager.has_method("broadcast_unit_casts"):
-			network_manager.broadcast_unit_casts(caster)
-		_solo_refresh_caster_markers()
-		if battle_log != null:
-			_log_rule_event(BattleLog.Category.COMBAT,
-				"%s drains %s: Morale test failed, -%d spell tokens (%d -> %d) — Shaken" % [
-					member.get_name(), caster.get_name(), drain, before, after], _solo_is_ai_unit(member))
-		return true
-	return false
-
-
 ## Rules 3.6 (SHO-01a): a human unit's Hold = not moved this round (the table stores no Hold action).
 func _solo_unit_held(unit: GameUnit) -> bool:
 	return opr_army_manager == null or unit == null \
@@ -21159,26 +19743,6 @@ func _solo_target_grants_indirect(target: GameUnit) -> bool:
 		if base == "Indirect":
 			return true
 	return false
-
-
-## Net Reckless-Piercing AP bonus for one attack: +1 when the ATTACKER's chain carries this round's
-## buff stamp, +1 more when the TARGET's chain carries this round's backfire stamp.
-func _solo_reckless_ap(attacker: GameUnit, target: GameUnit) -> int:
-	if opr_army_manager == null:
-		return 0
-	var r := opr_army_manager.current_round
-	var bonus := 0
-	if attacker != null:
-		for u in _solo_joined_chain(attacker):
-			if int((u as GameUnit).unit_properties.get("reckless_ap_round", -1)) == r:
-				bonus += 1
-				break
-	if target != null:
-		for u in _solo_joined_chain(target):
-			if int((u as GameUnit).unit_properties.get("reckless_backfire_round", -1)) == r:
-				bonus += 1
-				break
-	return bonus
 
 
 ## Spend every Piercing-Tag marker on the target for +AP(markers) on THIS volley (the AI spends all
@@ -21302,20 +19866,6 @@ func _solo_growth_on_kill(attacker: GameUnit) -> void:
 				if battle_log != null:
 					_log_rule_event(BattleLog.Category.COMBAT, "%s: %s gains a marker for the kill (%d/%d)" % [
 						n, who.get_name(), cur + 1, cap], _solo_is_ai_unit(who))
-
-
-## Defense bonuses from growth markers (Defensive Frenzy: +1 Defense per marker), one entry per rule
-## that actually earned something: [{"name", "bonus"}]. Named, because _solo_defense_parts hands them
-## to the battle log as well as to the arithmetic.
-func _solo_growth_defense_parts(unit: GameUnit) -> Array:
-	var parts: Array = []
-	for e in RulesRegistry.unit_rules_of_primitive(unit, "Growth Markers"):
-		var ed := e as Dictionary
-		var bonus: int = _growth_facet_bonus(ed.get("params", {}), "defense",
-			_solo_growth_markers(unit, str(ed["name"])))
-		if bonus > 0:
-			parts.append({"name": str(ed["name"]), "bonus": bonus})
-	return parts
 
 
 ## One growth facet's bonus for `markers`, in BOTH registry generations (NML-937). The older books
