@@ -112,3 +112,28 @@ func test_parity_sweep_against_the_frozen_table_law() -> void:
 	# the sweep must reach both verdicts, or it proves nothing
 	assert_int(torn).is_greater(30)
 	assert_int(tested - torn).is_greater(30)
+
+
+func test_node_less_models_stay_isolated_as_the_old_guard_read_them() -> void:
+	# A model whose node is gone (mid-teardown, main.gd handles the state) measured INF from everything on the old table:
+	# isolated with no nearest model, and the spread reads INF from the first pair that holds one. Two of them must not
+	# link to each other.
+	var props := {"base_size_round": 32, "base_is_oval": false}
+	var both := _unit(props, [Vector3.ZERO, Vector3(5.0 * INCH, 0, 0)])
+	both.models[0].node = null
+	both.models[1].node = null
+	var result := CoherencyChecker.check_unit_coherency(both)
+	assert_bool(result.valid).override_failure_message("two node-less models are not a chain").is_false()
+	assert_array(_isolated_indices(result)).is_equal([1])
+	var mixed := _unit(props, [Vector3.ZERO, Vector3(0.5 * INCH, 0, 0), Vector3(1.0 * INCH, 0, 0), Vector3(1.5 * INCH, 0, 0)])
+	mixed.models[2].node = null
+	mixed.models[3].node = null
+	result = CoherencyChecker.check_unit_coherency(mixed)
+	assert_array(_isolated_indices(result)).is_equal([2, 3])
+	for issue in result.issues:
+		if issue.type == CoherencyChecker.IssueType.ISOLATED:
+			assert_object(issue.nearest_model).is_null()
+			assert_bool(is_inf(float(issue.nearest_distance))).is_true()
+		else:
+			assert_bool(is_inf(float(issue.chain_distance))).is_true()
+			assert_array([issue.model_a, issue.model_b]).is_equal([mixed.models[0], mixed.models[2]])

@@ -72,8 +72,11 @@ static func check_unit_coherency(game_unit: GameUnit, is_skirmish: bool = false)
 	if models.size() <= 1:
 		return result
 	var bases: Array = []
+	var lost: Array = []   # alive models whose node is gone: INF from everything, as the old table read them
 	for m in models:
-		bases.append(_base_row(m))
+		if SeparationChecker.shape_for_model(m) == null:
+			lost.append(bases.size())
+		bases.append(_base_row(m, bases.size()))
 	var max_chain := RulesRegistry.book_chain_in(game_unit) if is_skirmish else MAX_CHAIN_DISTANCE_INCHES
 	if _core == null:
 		_core = ClassDB.instantiate("NmlCore")
@@ -82,12 +85,15 @@ static func check_unit_coherency(game_unit: GameUnit, is_skirmish: bool = false)
 	result.links = rep.get("links", [])
 	for row in rep.get("isolated", []):
 		var model: ModelInstance = models[int(row[0])]
-		var nearest: ModelInstance = models[int(row[1])] if int(row[1]) >= 0 else null
+		var far: bool = lost.has(int(row[0])) or lost.has(int(row[1]))   # a node-less model has no nearest (INF)
+		var nearest: ModelInstance = models[int(row[1])] if int(row[1]) >= 0 and not far else null
 		var dist: float = float(row[2]) if nearest else INF
 		var who := ("Hero %s" % model.unit.get_name()) if (model.unit and model.unit != game_unit) else ("Model %d" % (model.model_index + 1))
 		result.add_issue(IssueType.ISOLATED, model, "%s is out of coherency (nearest unit model: %.1f\")" % [who, dist],
 			{"nearest_distance": dist, "nearest_model": nearest})
 	var spread: Array = rep.get("spread", [])
+	if not lost.is_empty():   # the old spread: the first pair holding a node-less model, INF apart
+		spread = [0, lost[0] if lost[0] > 0 else 1, INF]
 	if not spread.is_empty():
 		result.add_issue(IssueType.CHAIN_TOO_LONG, null, "Unit spread exceeds %.0f\" (%.1f\")" % [max_chain, float(spread[2])],
 			{"chain_distance": float(spread[2]), "max_allowed": max_chain, "model_a": models[int(spread[0])],
@@ -155,10 +161,10 @@ static func get_ground_edge_point(model: ModelInstance, toward: Vector3, ground_
 
 ## One base as the coherency doors read it, from the measuring tool's shape (SeparationChecker.shape_for_model);
 ## the standing height takes off the "drag_lift" meta a held model carries, so a pickup is never elevation.
-static func _base_row(m: ModelInstance) -> Array:
+static func _base_row(m: ModelInstance, k: int = 0) -> Array:
 	var s := SeparationChecker.shape_for_model(m)
 	if s == null:
-		return [1.0e6, 1.0e6, 0.0, 0.0, 0.0, 0.0, 0.0]   # no node: far from everything, as the old INF gap read
+		return [1.0e6 * (k + 1), 1.0e6, 0.0, 0.0, 0.0, 0.0, 0.0]   # no node: its own spot (k), far from everything
 	var y := m.node.global_position.y - float(m.node.get_meta("drag_lift", 0.0))
 	if s.kind == SeparationChecker.BaseShape.Kind.OVAL:   # [x_m, z_m, y_m, circumscribing r_m, w_mm, d_mm, yaw]
 		return [s.center.x, s.center.y, y, Vector2(s.semi_x, s.semi_z).length(), s.semi_x * 2000.0, s.semi_z * 2000.0, s.yaw]
