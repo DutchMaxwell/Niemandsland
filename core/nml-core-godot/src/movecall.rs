@@ -40,11 +40,11 @@ pub fn unit_move_of(state: &State, t: &Terrain, ask: &Ask) -> VarDictionary {
         return not_ok("band_in must be a finite nonnegative number of inches");
     }
     let rules = MoveRules { rules_epoch: ask.rules_epoch };
-    let mut snap_in = None;
+    let (mut snap_in, mut close_in) = (None, 0);
     let land = if ask.kind == CHARGE {
         let Some(&ti) = state.roster.index.get(ask.target) else { return not_ok(&format!("unknown target {}", ask.target)) };
-        rules.charge_move(state, t, si, ti, ask.band_in, true, ask.fast, ask.guard).map(|mut l| {
-            snap_in = l.snap_charge(state, ti, ask.rules_epoch);
+        charge_landing(state, t, si, ti, ask.band_in, ask.fast, ask.guard, ask.rules_epoch).map(|(l, snap, n)| {
+            (snap_in, close_in) = (snap, n);
             l
         })
     } else if ask.player {
@@ -58,11 +58,53 @@ pub fn unit_move_of(state: &State, t: &Terrain, ask: &Ask) -> VarDictionary {
     let (kept, illegal) = legal::move_new_illegal(state, t, &land, ask.kind == CHARGE, ask.kind == SEPARATION, ask.rules_epoch);
     let mut d = answer(state, t, &land);
     d.set("snap_in", &snap_in.map_or(Variant::nil(), |v| v.to_variant()));
+    d.set("close_in", close_in as i64);
     d.set("illegal", &plain::variant_of(&legal::illegal_json(state, &illegal)));
     d.set("illegal_kept", kept.len() as i64);
     d.set("ok", illegal.is_empty());
     d.set("reason", if illegal.is_empty() { "" } else { "the landing breaks a rule" });
     d
+}
+
+/// A charge's landing as the search plays it: `charge_move` + `snap_charge`, then the charge close-in (GF / AoF 3.6 Charge
+/// Moves, `EPOCH_113_CHARGE_CLOSE_IN`): every charging model not yet in base contact moves from where it stood into contact,
+/// or as close as possible, keeping coherency. The door judges THIS landing, so a charge the snap left short inside the
+/// target's 1" is finished, not refused; the close-in at the melee then finds the models in contact. A close-in whose
+/// landing the judge refuses (no model reaches contact, so the rest stand inside the target's 1") is not taken: the door
+/// answers the landing before it, as before. Returns the landing, the snap (inches) and the models the close-in moved.
+#[allow(clippy::too_many_arguments)]
+pub fn charge_landing(state: &State, t: &Terrain, si: usize, ti: usize, band_in: f64, fast: bool, guard: i64, rules_epoch: u32)
+    -> Option<(Landing, Option<f64>, usize)> {
+    let mut land = MoveRules { rules_epoch }.charge_move(state, t, si, ti, band_in, true, fast, guard)?;
+    let snap = land.snap_charge(state, ti, rules_epoch);
+    let before = land.end.clone();
+    let n = charge_close_in(state, t, &mut land, si, ti, rules_epoch);
+    if n > 0 && !legal::move_new_illegal(state, t, &land, true, false, rules_epoch).1.is_empty() {
+        land.end = before;
+        return Some((land, snap, 0));
+    }
+    Some((land, snap, n))
+}
+
+/// The core's charge close-in (`close_in::table_charge_close_in`) on `land`: the charger stands at the landing on a copy of
+/// `state`, each model starts from where it stood before the move with the charge's granted band, and the models it moves
+/// are written back into `land.end` (the published trails then end there too). Returns the models moved (0 below
+/// `EPOCH_113_CHARGE_CLOSE_IN`).
+fn charge_close_in(state: &State, t: &Terrain, land: &mut Landing, si: usize, ti: usize, rules_epoch: u32) -> usize {
+    let mut landed = state.clone();
+    for (m, p) in land.movers.iter().zip(&land.end) {
+        landed.positions[m.unit][m.model] = [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])];
+    }
+    let origins: Vec<[f64; 3]> = land.movers.iter().map(|m| state.positions[m.unit][m.model]).collect();
+    let Some((n, out)) = nml_core::mv::close_in::table_charge_close_in(&landed, t, si, ti, &origins, land.budget_in, rules_epoch)
+    else {
+        return 0;
+    };
+    for (m, p) in land.movers.iter().zip(land.end.iter_mut()) {
+        let q = out.positions[m.unit][m.model];
+        *p = [q[0] as f32, q[1] as f32, q[2] as f32];
+    }
+    n
 }
 
 /// Charge declaration gate (one-core-move MV-9b): asks `MoveRules::charge_reach` (the core menu's own predicate) whether
@@ -164,4 +206,106 @@ fn notes_of(n: &MoveNotes) -> VarDictionary {
     d.set("dangerous_dice", n.dangerous_dice);
     d.set("unstable", n.unstable);
     d
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nml_core::acts::{read_act_header, CURRENT_RULES_EPOCH};
+    use nml_core::state::ProfileCache;
+    use serde_json::{json, Value};
+
+    fn profile(id: &str, models: usize) -> String {
+        format!(
+            r#""{id}":{{"unit_id":"{id}","name":"{id}","quality":4,"defense":4,"tough":1,"wounds_max":{w},
+            "model_count":{models},"caster_value":0,"base_radius":0.0,"game_system":"gf","faction_folder":"robot_legions",
+            "special_rules":[],"item_grants":[],"attached_hero_rules":[],"move_bands":{{"advance":6.0,"rush":12.0}},"weapons":[]}}"#,
+            w = json!(vec![1; models]),
+        )
+    }
+
+    fn unit(player: i64, pos_in: &[[f64; 2]], r_in: f64) -> Value {
+        let pos: Vec<[f64; 3]> = pos_in.iter().map(|p| [p[0] * IN2M, 0.0, p[1] * IN2M]).collect();
+        let n = pos.len();
+        json!({"player": player, "alive": n, "wounds": vec![1; n], "radii": vec![r_in * IN2M; n], "positions": pos,
+            "in_cover": false, "shaken": false, "fatigued": false, "activated": false, "casts": 0, "morale_bonus": 0,
+            "aircraft": false, "dormant": false, "ambush_arrived_round": -1, "earliest_arrival_round": -1,
+            "wound_frac": 0.0, "mods": {}, "mods_base": {}, "bands": {"advance": 6.0, "rush": 12.0}, "ledger": {},
+            "attached": [], "attached_to": ""})
+    }
+
+    /// The charger `a` (unit 0, player 1) and the target `b` (unit 1, player 2), table-centred inches, base radii in inches.
+    fn board(a: &[[f64; 2]], ra: f64, b: &[[f64; 2]], rb: f64) -> (State, Terrain) {
+        let head = format!(r#"{{"kind":"header","knobs":{{}},"profiles":{{{},{}}}}}"#, profile("p1_0_a", a.len()), profile("p2_0_b", b.len()));
+        let mut units = serde_json::Map::new();
+        units.insert("p1_0_a".into(), unit(1, a, ra));
+        units.insert("p2_0_b".into(), unit(2, b, rb));
+        let plain = json!({"round": 1, "rounds_total": 4, "scoring": "end", "units": units});
+        let mut cache = ProfileCache::new(read_act_header(&head).expect("header").profiles);
+        let st = nml_core::io::state_from_json(&plain.to_string(), &mut cache, &mut None).expect("state");
+        let t = Terrain::build(&nml_core::terrain::PlainTerrain {
+            cell_params: nml_core::terrain::CellParams { table_size_feet: [6.0, 4.0], grid_rotation_degrees: 0.0,
+                grid_size_inches: 3.0, inches_to_meters: IN2M },
+            ..Default::default()
+        });
+        (st, t)
+    }
+
+    fn kinds(st: &State, t: &Terrain, land: &Landing) -> Vec<String> {
+        legal::move_new_illegal(st, t, land, true, false, CURRENT_RULES_EPOCH).1.iter().map(|i| i.kind.to_string()).collect()
+    }
+
+    const GUARD: i64 = nml_core::mv::FAST_PLANNER_GUARD;
+    const ABREAST: [[f64; 2]; 3] = [[-2.6, 0.0], [-1.3, 0.0], [0.0, 0.0]];
+
+    /// The landing before this door's close-in: `charge_move` + `snap_charge` (what the door judged until now).
+    fn snapped(st: &State, t: &Terrain, epoch: u32) -> Landing {
+        let mut l = MoveRules { rules_epoch: epoch }.charge_move(st, t, 0, 1, 12.0, true, true, GUARD).expect("a board");
+        l.snap_charge(st, 1, epoch);
+        l
+    }
+
+    /// Edge gap (inches) of each charger to the one target model.
+    fn gaps(st: &State, land: &Landing) -> Vec<f64> {
+        let tp = st.positions[1][0];
+        land.end.iter().map(|p| {
+            let (dx, dz) = (f64::from(p[0]) - tp[0], f64::from(p[2]) - tp[2]);
+            ((dx * dx + dz * dz).sqrt() - 2.0 * 0.63 * IN2M) / IN2M
+        }).collect()
+    }
+
+    /// GF / AoF 3.6 Charge Moves: three models abreast charge one model 13" ahead with a 12" band. The charge move + snap
+    /// stop them inside the target's 1" without contact (the door refused that as `enemy_within_1in`); the close-in moves
+    /// all three into base contact or as close as possible, and the landing is legal.
+    #[test]
+    fn a_charge_left_short_closes_in_to_contact_and_is_legal() {
+        let (st, t) = board(&ABREAST, 0.63, &[[0.0, 13.0]], 0.63);
+        let before = snapped(&st, &t, CURRENT_RULES_EPOCH);
+        assert!(kinds(&st, &t, &before).iter().any(|k| k == "enemy_within_1in"), "the snap alone leaves it short: {:?}", gaps(&st, &before));
+        let (land, _, n) = charge_landing(&st, &t, 0, 1, 12.0, true, GUARD, CURRENT_RULES_EPOCH).expect("a board");
+        assert_eq!(n, 3);
+        assert!(kinds(&st, &t, &land).is_empty(), "{:?}", kinds(&st, &t, &land));
+        let g = gaps(&st, &land);
+        assert!(g.iter().any(|g| *g < 0.06), "a charger in base contact: {g:?}");
+    }
+
+    /// 13.9" ahead no model reaches contact within 12": the close-in would leave them inside the target's 1" without contact,
+    /// so it is not taken and the landing is the snap's, as before.
+    #[test]
+    fn a_close_in_that_cannot_reach_contact_keeps_the_snapped_landing() {
+        let (st, t) = board(&ABREAST, 0.63, &[[0.0, 13.9]], 0.63);
+        let before = snapped(&st, &t, CURRENT_RULES_EPOCH);
+        let (land, _, n) = charge_landing(&st, &t, 0, 1, 12.0, true, GUARD, CURRENT_RULES_EPOCH).expect("a board");
+        assert_eq!((n, &land.end), (0, &before.end));
+        assert!(kinds(&st, &t, &land).is_empty());
+    }
+
+    /// Below `EPOCH_113_CHARGE_CLOSE_IN` there is no close-in: the landing is the snap's.
+    #[test]
+    fn no_close_in_below_its_epoch() {
+        let e = nml_core::mv::step::EPOCH_113_CHARGE_CLOSE_IN - 1;
+        let (st, t) = board(&ABREAST, 0.63, &[[0.0, 13.0]], 0.63);
+        let (land, _, n) = charge_landing(&st, &t, 0, 1, 12.0, true, GUARD, e).expect("a board");
+        assert_eq!((n, &land.end), (0, &snapped(&st, &t, e).end));
+    }
 }
