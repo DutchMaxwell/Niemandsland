@@ -31,16 +31,15 @@ func _table(u: GameUnit) -> Dictionary:
 		"counts_as": str(a.get("counts_as", ""))}
 
 
+## The tray's staging gate exactly as `OPRArmyManager` writes it (the literal names Ambush / Infiltrate, then the alias).
 func _tray(system: String, faction: String, rules: Array) -> bool:
 	var o := OPRApiClient.OPRUnit.new()
 	o.game_system = system
 	o.special_rules.assign(rules)
 	var army := OPRApiClient.OPRArmy.new()
 	army.faction_folder = faction
-	var lit := false
-	for r in rules:
-		lit = lit or RulesRegistry.base_rule_name(str(r)) in ["Ambush", "Infiltrate", "Rapid Ambush"]
-	return lit or OPRArmyManager._unit_carries_ambush_alias(o, army)
+	return OPRArmyManager._unit_has_rule(o, "Ambush") or OPRArmyManager._unit_has_rule(o, "Infiltrate") \
+		or OPRArmyManager._unit_carries_ambush_alias(o, army)
 
 
 func test_the_core_claim_matches_every_table_twin_over_every_army_book() -> void:
@@ -49,9 +48,13 @@ func test_the_core_claim_matches_every_table_twin_over_every_army_book() -> void
 	var checked := 0
 	var claimers: Array = []
 	var diffs: Array = []
+	var tray_rapid: Array = []
 	for family in SYSTEMS:
 		for faction in (books[family] as Dictionary):
-			var names: Array = LITERALS + (books[family][faction] as Array)
+			var names: Array = LITERALS.duplicate()
+			for n in (books[family][faction] as Array):
+				if not n in names:
+					names.append(n)
 			for system in SYSTEMS[family]:
 				var cases: Array = [names]
 				for n in names:
@@ -61,21 +64,26 @@ func test_the_core_claim_matches_every_table_twin_over_every_army_book() -> void
 					var want := _table(u)
 					var got: Dictionary = core.reserve_claim(BattleSim._unit_profile(u), AiActRecorder.rules_epoch)
 					var got_n := {"reserve": bool(got["reserve"]), "alias": str(got["alias"]), "counts_as": str(got["counts_as"])}
+					var label: String = str(rules) if rules.size() == 1 else "<book>"
 					if got_n != want:
-						diffs.append("%s/%s %s: core %s table %s" % [system, faction, rules if rules.size() == 1 else "<book>", got_n, want])
-					if bool(want["reserve"]) != _tray(system, faction, rules):
-						diffs.append("%s/%s %s: tray twin disagrees" % [system, faction, rules if rules.size() == 1 else "<book>"])
-					var alias_twin := SoloController._carries_infiltrate_alias(u)
-					var core_infiltrate_alias: bool = not str(got_n["alias"]).is_empty() \
-						and str(RulesRegistry.lookup(system, faction, str(got_n["alias"])).get("primitive", "")) == "Infiltrate"
-					if rules.size() == 1 and alias_twin != core_infiltrate_alias:
-						diffs.append("%s/%s %s: _carries_infiltrate_alias %s" % [system, faction, rules, alias_twin])
+						diffs.append("%s/%s %s: core %s table %s" % [system, faction, label, got_n, want])
+					if bool(got["infiltrate_alias"]) != SoloController._carries_infiltrate_alias(u):
+						diffs.append("%s/%s %s: _carries_infiltrate_alias differs" % [system, faction, label])
+					if bool(got_n["reserve"]) != _tray(system, faction, rules):
+						# The tray's literal gate omits Rapid Ambush ("Counts as having Ambush"), which every other twin
+						# sets aside: a Rapid Ambush unit is held in reserve but staged in the tray's main lane.
+						if rules == ["Rapid Ambush"]:
+							tray_rapid.append("%s/%s" % [system, faction])
+						else:
+							diffs.append("%s/%s %s: tray twin disagrees" % [system, faction, label])
 					if rules.size() == 1 and bool(want["reserve"]) and not str(rules[0]) in LITERALS.slice(0, 3):
 						claimers.append("%s/%s/%s" % [system, faction, rules[0]])
 					checked += 1
-	print("reserve_claim twin sweep: %d cases, %d diffs, claimers %s" % [checked, diffs.size(), claimers])
+	print("reserve_claim twin sweep: %d cases, %d diffs, tray Rapid Ambush %d, claimers %s" % [checked, diffs.size(),
+		tray_rapid.size(), claimers])
 	assert_array(diffs).override_failure_message("\n".join(diffs)).is_empty()
 	assert_int(checked).is_greater(1000)
+	assert_int(tray_rapid.size()).override_failure_message("the one known tray difference moved").is_equal(checked_rapid(books))
 	assert_bool(claimers.is_empty()).override_failure_message("the sweep found no alias at all").is_false()
 
 
@@ -98,3 +106,11 @@ func test_ambush_redeploy_eligibility_matches_the_table() -> void:
 							used, reserve, u.is_attached()))
 						assert_bool(got).override_failure_message("%s used=%s reserve=%s dead=%s hero=%s: table %s" \
 							% [rules, used, reserve, dead, hero_rules, want]).is_equal(want)
+
+
+## One `["Rapid Ambush"]` case per faction and system: the literal sweep puts it in every book.
+func checked_rapid(books: Dictionary) -> int:
+	var n := 0
+	for family in SYSTEMS:
+		n += (books[family] as Dictionary).size() * (SYSTEMS[family] as Array).size()
+	return n

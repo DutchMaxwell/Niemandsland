@@ -4496,6 +4496,8 @@ pub struct ReserveClaim {
     pub alias: String,
     /// The family word that alias claims: its `counts_as`, else its `grants`.
     pub counts_as: String,
+    /// A claiming alias rides the Infiltrate primitive (Surprise Attack): the arrival ring and label are Infiltrate's.
+    pub infiltrate_alias: bool,
 }
 
 /// The three names that are the reserve family by their own name (Rapid Ambush: "Counts as having Ambush").
@@ -4527,9 +4529,11 @@ pub fn reserve_claim(reg: &mut crate::rules::Registries, p: &crate::state::Profi
                 continue;
             }
             c.reserve = true;
-            c.alias = n.clone();
-            c.counts_as = if counts_as.is_empty() { grants } else { counts_as }.to_string();
-            return c;
+            c.infiltrate_alias |= primitive == "Infiltrate";
+            if c.alias.is_empty() {
+                c.alias = n.clone();
+                c.counts_as = if counts_as.is_empty() { grants } else { counts_as }.to_string();
+            }
         }
     }
     c

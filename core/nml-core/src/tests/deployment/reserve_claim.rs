@@ -26,8 +26,8 @@ fn claim(system: &str, faction: &str, rules: &[&str]) -> ReserveClaim {
     reserve_claim(&mut Registries::new(&repo_root()), &profile(system, faction, rules, &[], &[]), CURRENT_RULES_EPOCH)
 }
 
-fn alias(rule: &str, counts_as: &str) -> ReserveClaim {
-    ReserveClaim { reserve: true, alias: rule.to_string(), counts_as: counts_as.to_string() }
+fn alias(rule: &str, counts_as: &str, infiltrate_alias: bool) -> ReserveClaim {
+    ReserveClaim { reserve: true, alias: rule.to_string(), counts_as: counts_as.to_string(), infiltrate_alias }
 }
 
 #[test]
@@ -41,13 +41,16 @@ fn the_three_literal_names_are_set_aside_without_an_alias() {
 
 #[test]
 fn an_alias_claims_by_counts_as_or_a_family_grant() {
-    assert_eq!(claim("gf", "alien_hives", &["Surprise Attack"]), alias("Surprise Attack", "Infiltrate"));
-    assert_eq!(claim("aofr", "goblins", &["Surprise Attack"]), alias("Surprise Attack", "Ambush"));
-    assert_eq!(claim("gf", "elven_jesters", &["Infiltrating Precision Strike"]), alias("Infiltrating Precision Strike", "Infiltrate"));
-    assert_eq!(claim("gff", "dwarf_guilds", &["Infiltrate Aura"]), alias("Infiltrate Aura", "Ambush"));
-    assert_eq!(claim("gf", "jackals", &["Ambushing Piercing Shot"]), alias("Ambushing Piercing Shot", "Ambush"));
+    assert_eq!(claim("gf", "alien_hives", &["Surprise Attack"]), alias("Surprise Attack", "Infiltrate", true));
+    assert_eq!(claim("aofr", "goblins", &["Surprise Attack"]), alias("Surprise Attack", "Ambush", true));
+    assert_eq!(claim("gf", "elven_jesters", &["Infiltrating Precision Strike"]), alias("Infiltrating Precision Strike", "Infiltrate", true));
+    assert_eq!(claim("gff", "dwarf_guilds", &["Infiltrate Aura"]), alias("Infiltrate Aura", "Ambush", true));
+    assert_eq!(claim("gf", "jackals", &["Ambushing Piercing Shot"]), alias("Ambushing Piercing Shot", "Ambush", false));
     // The literal gate and the alias line are independent: an Infiltrate carrier still names its alias.
-    assert_eq!(claim("gf", "alien_hives", &["Infiltrate", "Surprise Attack"]), alias("Surprise Attack", "Infiltrate"));
+    assert_eq!(claim("gf", "alien_hives", &["Infiltrate", "Surprise Attack"]), alias("Surprise Attack", "Infiltrate", true));
+    // The first alias names the log line (Ambush primitive first); any Infiltrate-primitive alias sets the ring.
+    assert_eq!(claim("gf", "human_inquisition", &["Surprise Attack", "Ambushing Piercing Shot"]),
+        alias("Ambushing Piercing Shot", "Ambush", true));
 }
 
 #[test]
@@ -62,7 +65,7 @@ fn a_rule_that_only_rides_the_ambush_primitive_deploys_normally() {
 fn an_item_granted_rule_counts_as_the_units_own() {
     let mut reg = Registries::new(&repo_root());
     let p = profile("gf", "alien_hives", &["Fearless"], &["Surprise Attack"], &[]);
-    assert_eq!(reserve_claim(&mut reg, &p, CURRENT_RULES_EPOCH), alias("Surprise Attack", "Infiltrate"));
+    assert_eq!(reserve_claim(&mut reg, &p, CURRENT_RULES_EPOCH), alias("Surprise Attack", "Infiltrate", true));
     let p = profile("gf", "dark_brothers", &[], &["Ambush"], &[]);
     assert!(reserve_claim(&mut reg, &p, CURRENT_RULES_EPOCH).reserve);
 }

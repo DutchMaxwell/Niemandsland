@@ -1288,7 +1288,7 @@ impl NmlCore {
     }
 
     /// D7 — the Ambush reserve claim of the unit `profile` (the table's profile dictionary; `deployment::reserve_claim`):
-    /// `{"reserve", "alias" ("" = none), "counts_as"}`. GF v3.6 Ambush: "May be set aside before deployment".
+    /// `{"reserve", "alias" ("" = none), "counts_as", "infiltrate_alias"}`. GF v3.6 Ambush: "May be set aside before deployment".
     #[func]
     fn reserve_claim(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
         let root = self.root();
@@ -1298,6 +1298,7 @@ impl NmlCore {
         d.set("reserve", c.reserve);
         d.set("alias", &GString::from(&c.alias));
         d.set("counts_as", &GString::from(&c.counts_as));
+        d.set("infiltrate_alias", c.infiltrate_alias);
         d
     }
 
