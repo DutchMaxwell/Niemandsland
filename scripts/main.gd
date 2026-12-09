@@ -3265,6 +3265,11 @@ func _hotseat_start_round(opener: int) -> void:
 	# arrive its own reserves, so both sides are asked here instead.
 	if opr_army_manager.current_round >= 2:
 		await _hotseat_ambush_arrivals(opr_army_manager.current_round, opener)
+	# Reinforcement, after the Ambush arrivals, as in the solo round start: the automatic hot-seat / agreed-automatic
+	# online round start runs the same core beat as the manual "Next Round" (a due promise is placed or lost, never skipped).
+	if opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.reinforcement_due_round(u) > 0):
+		_ensure_solo_controller(true)
+		await _reinforcement_round_start(opr_army_manager.current_round)
 	_hotseat_turn.start_round(opener, _hotseat_eligible_counts())
 	_update_round_button()
 
@@ -3620,13 +3625,15 @@ func _core_door_defect(gu: GameUnit, door: String) -> bool:
 	return true
 
 ## (Re)build the SoloController for the currently designated AI slot (setup wires TurnManager once).
-func _ensure_solo_controller() -> void:
+## `geometry`: build it on a table without an AI seat in any automation level, for the rules core's board only (the
+## Reinforcement round start of a manual hot-seat or online table); with no AI seat no NACHTMAHR turn can follow.
+func _ensure_solo_controller(geometry := false) -> void:
 	# #196 belt-and-braces: in multiplayer the controller exists only for an EXPLICITLY
 	# designated AI slot — a cast/targeting click in a human-vs-human room must not summon
 	# NACHTMAHR. Step 2.4 adds ONE exception: a hotseat Automatic table builds it for GEOMETRY
 	# only; the alternation stays off (no AI seat), so no NACHTMAHR turn can follow. Step 3.1
 	# extends that exception to an online room the two players agreed on (Automatic, no AI seat).
-	if solo_ai_slots.is_empty() and not _solo_engine_automatic():
+	if solo_ai_slots.is_empty() and not _solo_engine_automatic() and not geometry:
 		return
 	var ai_slot := _solo_ai_slot()
 	# In native both-AI mode the driver flips solo_controller.ai_slot per activation, so a slot-mismatch is
@@ -14678,9 +14685,14 @@ func _do_next_round() -> void:
 		if opener == TwoHumanTurn.NONE:
 			opener = 1
 		await _online_ambush_arrivals(opr_army_manager.current_round, opener)
-	# Hotseat/MP has no automated round-start sequence, but Reinforcement is not a Solo rule — a copy
-	# promised in the last round must still arrive here, or the rule would silently do nothing off Solo.
-	await _reinforcement_arrivals(opr_army_manager.current_round if opr_army_manager else 1)
+	# Hotseat/MP has no automated round-start sequence, but Reinforcement is not a Solo rule - a copy promised in
+	# the last round must still arrive here, through the rules core as at every other table (the whole copy at its one
+	# moment, or the return is lost). The table that advances the round runs it (online: the host); human seats only
+	# place or lose a copy, never withdraw.
+	if opr_army_manager != null and opr_army_manager.get_all_game_units().any(
+			func(u: GameUnit) -> bool: return SoloController.reinforcement_due_round(u) > 0):
+		_ensure_solo_controller(true)
+		await _reinforcement_round_start(opr_army_manager.current_round)
 
 
 ## A remote peer advanced the round (the RPC already advanced our state).

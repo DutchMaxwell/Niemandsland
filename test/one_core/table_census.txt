@@ -123,7 +123,7 @@ deploy_placement scripts/solo/solo_controller.gd:redeployment_pass 59 1
 deploy_placement scripts/solo/solo_controller.gd:repair_in_zone 3 2
 deploy_placement TOTAL 847 100
 deploy_reinforcement scripts/equipment_distributor.gd:detach_hero 16 1
-deploy_reinforcement scripts/main.gd:_reinforcement_arrivals 11 1
+deploy_reinforcement scripts/main.gd:_reinforcement_arrivals 11 0
 deploy_reinforcement scripts/main.gd:_reinforcement_arrive_one 83 2
 deploy_reinforcement scripts/main.gd:_reinforcement_blockers 19 2
 deploy_reinforcement scripts/main.gd:_reinforcement_model_radius 13 1
@@ -138,13 +138,13 @@ deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_arrival_round
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_chain 14 1
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_copy_rules 13 1
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_due 14 1
-deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_due_round 8 3
+deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_due_round 8 5
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_edge_m 6 5
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_enemy_ring_m 8 3
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_offered 6 2
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_refusal 24 3
 deploy_reinforcement scripts/solo/solo_controller.gd:reinforcement_shape 20 1
-deploy_reinforcement TOTAL 385 41
+deploy_reinforcement TOTAL 385 42
 deploy_sequence scripts/deployment_roll_off.gd:_host_roll 7 2
 deploy_sequence scripts/deployment_roll_off.gd:_init 9 13
 deploy_sequence scripts/deployment_roll_off.gd:_rng 3 2
