@@ -48,7 +48,7 @@ func before_test() -> void:
 	SoloHarness.instant(_main)
 	SoloHarness.fast(_main)
 	SoloHarness.auto_saves(_main)
-	_main._autosave_controller.set_lesson_paused(true)
+	SoloHarness.no_autosave(_main)
 	CoreActivation._env = 1
 
 
@@ -106,38 +106,16 @@ func _log_text() -> String:
 	return text
 
 
-## Canvas point over a live model of `unit` that the REAL pick ray resolves back to that unit (e2e_game_school_ch5_test).
-func _pick_point(unit: GameUnit) -> Vector2:
-	var cam: Camera3D = _main.get_viewport().get_camera_3d()
-	if cam == null:
-		return Vector2.INF
-	for m in unit.models:
-		var node: Node3D = (m as ModelInstance).node
-		if node == null or not is_instance_valid(node):
-			continue
-		for dy in [0.016, 0.03, 0.0]:
-			var pt: Vector2 = cam.unproject_position(node.global_position + Vector3(0.0, dy, 0.0))
-			if _main._solo_pick_unit_at(pt) == unit:
-				return pt
-	return Vector2.INF
-
-
 ## The player's turn as the mouse plays it: Activate on the card, Shoot on the radial, a left click on `target`.
 ## Returns the core door's answers during the click.
 func _pick(shooter: GameUnit, target: GameUnit) -> int:
 	assert_bool(await E2EBoot.start_activation(_main, shooter)).override_failure_message("Activate opened no core session").is_true()
 	_main.radial_menu_controller._on_action_selected("solo_shoot", {"game_unit": shooter})
 	await _runner.simulate_frames(2)
-	assert_bool(_main._solo_target_mode.get("unit") == shooter).override_failure_message("Shoot armed no targeting").is_true()
-	var pt := _pick_point(target)
-	assert_vector(pt).override_failure_message("fixture: no clickable point on %s" % target.get_name()).is_not_equal(Vector2.INF)
+	assert_bool(SoloHarness.targeting_unit(_main) == shooter).override_failure_message("Shoot armed no targeting").is_true()
 	var runs := CoreActivation.target_door_runs
-	var ev := InputEventMouseButton.new()
-	ev.button_index = MOUSE_BUTTON_LEFT
-	ev.pressed = true
-	ev.position = pt
-	ev.global_position = pt
-	await _main._solo_targeting_input(ev)
+	assert_bool(await SoloHarness.click_target(_main, target)) \
+		.override_failure_message("fixture: no clickable point on %s" % target.get_name()).is_true()
 	await _runner.simulate_frames(2)
 	return CoreActivation.target_door_runs - runs
 
@@ -152,12 +130,12 @@ func _seat_case(spent: GameUnit, rifles: GameUnit, target: GameUnit) -> void:
 		.contains("%s: no ready ranged weapon: Missile used up" % target.get_name())
 	assert_bool(spent.is_activated).override_failure_message("a refused pick spent the activation").is_false()
 	assert_int(target.get_alive_count()).is_equal(alive)
-	_main._solo_end_targeting()
+	SoloHarness.end_targeting(_main)
 	CoreActivation.reset_all(_main)   # the player cancels the refused activation
 	var lines: int = _main.battle_log.entries().size()
 	assert_int(await _pick(rifles, target)).override_failure_message("the legal pick never asked the core").is_greater(0)
 	# Accepted: the targeting window closed for the attack (a refusal keeps it open and logs a line).
-	assert_bool(_main._solo_target_mode.is_empty()).override_failure_message("the legal pick was refused (mode %s):\n%s" % [_main._solo_target_mode, _log_text()]).is_true()
+	assert_object(SoloHarness.targeting_unit(_main)).override_failure_message("the legal pick was refused:\n%s" % _log_text()).is_null()
 	assert_bool(_main.battle_log.entries().slice(lines).any(func(e: Dictionary) -> bool:
 		var t := str(e["text"])
 		return t.begins_with("%s: " % target.get_name()) and ["out of range", "line of sight", "used up", "rules core"].any(
@@ -176,8 +154,8 @@ func test_hot_seat_the_pick_is_the_cores(timeout := 120000) -> void:
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.AUTOMATIC
 	_main.solo_ai_slots = {}
 	SoloHarness.controller(_main)
-	_main._apply_turn_token(1)
-	assert_bool(_main._solo_hotseat_automatic()).override_failure_message("fixture: not a hot-seat table").is_true()
+	SoloHarness.turn_to(_main, 1)
+	assert_bool(SoloHarness.hotseat_automatic(_main)).override_failure_message("fixture: not a hot-seat table").is_true()
 	var spent := _armed(1, "Spent", 0.0, [{"name": "Missile", "range": 24, "attacks": 2, "limited": true}])
 	var rifles := _armed(1, "Rifles", 0.0, [{"name": "Rifle", "range": 24}], -6.0)
 	var foe := _target(2, 10.0)
@@ -196,7 +174,7 @@ func _online(slot: int) -> void:
 	_main.network_manager = net
 	_main.radial_menu_controller.network_manager = net
 	SoloHarness.controller(_main)
-	_main._apply_turn_token(slot)
+	SoloHarness.turn_to(_main, slot)
 	var other := 3 - slot
 	var sign := 1.0 if slot == 1 else -1.0
 	var spent := _armed(slot, "Spent", 0.0, [{"name": "Missile", "range": 24, "attacks": 2, "limited": true}])

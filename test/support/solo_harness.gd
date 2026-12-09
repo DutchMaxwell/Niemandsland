@@ -74,9 +74,10 @@ static func auto_verb(main: Node, unit: GameUnit, verb: int, target: GameUnit) -
 	await main._run_player_intent(unit, verb, target)
 
 
-## The shooting target check as the player's pick asks it (shoot-target door): the rules core answers from the attacker's
-## open activation, so this opens one on the CURRENT board (closing a stale one first, as a fixture may have moved units
-## since), asks main._solo_validate_target and closes it again. "" = a legal target, else the refusal text.
+## The shooting target check as the player's pick asks it (shoot-target door): the rules
+## core answers from the attacker's open activation, so this opens one on the CURRENT board
+## (closing a stale one first: a fixture may have moved units since), asks
+## main._solo_validate_target and closes it again. "" = a legal target, else the refusal.
 static func target_check(main: Node, attacker: GameUnit, target: GameUnit) -> String:
 	main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
 	var unit: GameUnit = main._solo_combat_unit(attacker)
@@ -86,6 +87,54 @@ static func target_check(main: Node, attacker: GameUnit, target: GameUnit) -> St
 	var why: String = main._solo_validate_target(unit, target, false)
 	CoreActivation.close_session(main, unit.unit_id)
 	return why
+
+
+## The player's targeting window (shoot-target door suites): the unit it is open for
+## (null = closed), closing it, and the left click a player makes on `target` through the
+## handler the mouse feeds, at a canvas point the REAL pick ray resolves to `target`
+## (false when no such point: a fixture failure for the caller to assert).
+static func targeting_unit(main: Node) -> GameUnit:
+	return main._solo_target_mode.get("unit")
+
+
+static func end_targeting(main: Node) -> void:
+	main._solo_end_targeting()
+
+
+static func click_target(main: Node, target: GameUnit) -> bool:
+	var cam: Camera3D = main.get_viewport().get_camera_3d()
+	if cam == null:
+		return false
+	for m in target.models:
+		var node: Node3D = (m as ModelInstance).node
+		if node == null or not is_instance_valid(node):
+			continue
+		for dy in [0.016, 0.03, 0.0]:
+			var pt: Vector2 = cam.unproject_position(node.global_position + Vector3(0.0, dy, 0.0))
+			if main._solo_pick_unit_at(pt) == target:
+				var ev := InputEventMouseButton.new()
+				ev.button_index = MOUSE_BUTTON_LEFT
+				ev.pressed = true
+				ev.position = pt
+				ev.global_position = pt
+				await main._solo_targeting_input(ev)
+				return true
+	return false
+
+
+## A two-human table (hot-seat or an agreed online room): the turn token on `slot`, and
+## whether the table is a local hot-seat Automatic one.
+static func turn_to(main: Node, slot: int) -> void:
+	main._apply_turn_token(slot)
+
+
+static func hotseat_automatic(main: Node) -> bool:
+	return main._solo_hotseat_automatic()
+
+
+## No autosave writes while a suite plays (the lesson pause the scenario runs use).
+static func no_autosave(main: Node) -> void:
+	main._autosave_controller.set_lesson_paused(true)
 
 
 ## Drive a WHOLE both-AI match unattended (the arena/self-play driver) from the round-1 opener.
