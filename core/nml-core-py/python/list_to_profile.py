@@ -1392,6 +1392,26 @@ def _deploy_footprint_offsets(shapes: list[dict[str, Any]]) -> list[list[float]]
     ]
 
 
+def _embark_spaces_of_group(group: list[dict[str, Any]]) -> int:
+    """opr_army_manager.unit_embark_spaces over the host and its joined heroes (transport_state.gd spaces_of):
+    a Hero with up to Tough(6) takes 1 space, a non-Hero 1 space, with Tough(2..3) 3; any other model keeps the
+    whole unit out (-1). Tough is the unit's own "Tough(X)" rule line, first match, like tough_of_rules."""
+    total = 0
+    for m in group:
+        rules = [str(r).strip() for r in m["special_rules"]]
+        hero = any(_rule_base_name(r) in ("Hero", "Unique Hero") for r in rules)
+        tough = 0
+        for r in rules:
+            if r.startswith("Tough") and 0 <= r.find("(") < r.find(")"):
+                tough = max(0, int(r[r.find("(") + 1 : r.find(")")]))
+                break
+        each = (1 if tough <= 6 else -1) if hero else (-1 if tough > 3 else 3 if tough >= 2 else 1)
+        if each < 0:
+            return -1
+        total += each * len(m["model_tough"])
+    return total
+
+
 def _transport_capacity_of_rules(rules: list[str]) -> int:
     """TransportState.capacity_of_rules (transport_state.gd:64-77, reached
     through opr_army_manager.gd:2870-2874 `transport_capacity`) — the X of the
@@ -1476,6 +1496,8 @@ def deploy_unit_specs(
                 # port wired it; the wave-4 epoch gate lives at the record
                 # boundary (selfplay._gate_transport_fill), not here.
                 "transport_capacity": _transport_capacity_of_rules(u["special_rules"]),
+                # unit_embark_spaces (opr_army_manager.gd): read by deployment.rs's fill from rules epoch 126.
+                "embark_spaces": _embark_spaces_of_group(group),
                 "points": sum(int(m.get("cost", 0)) for m in group),
                 "facing_rad": 0.0,
                 "model_shapes": shapes,

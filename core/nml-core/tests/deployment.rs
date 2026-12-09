@@ -1472,6 +1472,7 @@ fn deploy_side_pipeline_replays_every_fixture_side() {
                         vanguard: if g.is_null() { false } else { g["vanguard_pushed"].as_bool().unwrap() },
                         place_in_m: None,
                         points: 0,
+                        embark_spaces: None,
                         re_deploy: false,
                         skirmish: false,
                         re_deploy_max_units: None,
