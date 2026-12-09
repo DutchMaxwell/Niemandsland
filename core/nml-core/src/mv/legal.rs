@@ -29,8 +29,9 @@ fn gap_in(st: &State, u: usize, k: usize, v: usize, j: usize) -> f64 {
 }
 
 /// Every rule the models of `units` break where they stand. A pair of named units is read once; a unit in base contact
-/// with an enemy (melee) skips the 1" enemy test; coherency reads the host with its joined heroes, at the planner's chain.
-pub fn rest_illegal(st: &State, t: &Terrain, units: &[usize]) -> Vec<Illegal> {
+/// with an enemy (melee) skips the 1" enemy test; coherency reads the host with its joined heroes, at the host's rules
+/// book chain from `EPOCH_120_REST_BOOK_CHAIN` (9" for every unit below it).
+pub fn rest_illegal(st: &State, t: &Terrain, units: &[usize], rules_epoch: u32) -> Vec<Illegal> {
     let (mut out, mut hosts) = (Vec::new(), Vec::new());
     let named = |v: usize| units.iter().position(|&w| w == v);
     for (ui, &u) in units.iter().enumerate().filter(|&(_, &u)| on_table(st, u)) {
@@ -76,7 +77,12 @@ pub fn rest_illegal(st: &State, t: &Terrain, units: &[usize]) -> Vec<Illegal> {
             .filter(|&w| on_table(st, w)).flat_map(|w| (0..st.positions[w].len()).map(move |k| (w, k))).collect();
         let cfg: Vec<Disc> = members.iter().map(|&(w, k)| Disc { c: [st.positions[w][k][0] / IN2M, st.positions[w][k][2] / IN2M],
             r: st.radii[w][k] / IN2M, shape: st.base_shape(w) }).collect();
-        if !gate::config_coherent(&cfg, super::MAX_CHAIN_IN) {
+        let chain = if crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_120_REST_BOOK_CHAIN) {
+            st.book(host).chain_in_at(rules_epoch)
+        } else {
+            super::MAX_CHAIN_IN
+        };
+        if !gate::config_coherent(&cfg, chain) {
             let big = gate::largest_component(&cfg);
             let stray = (0..cfg.len()).find(|i| !big.contains(i)).map_or((host, 0), |i| members[i]);
             out.push(Illegal { unit: stray.0, model: stray.1, kind: "coherency", other: None, by_in: 0.0 });
@@ -95,33 +101,33 @@ pub fn beyond_allowance(st: &State, u: usize, from: &[[f64; 3]], allowance_in: f
 
 /// The door-only `illegal` field of a `done` step: `rest_illegal` over every unit whose surviving models `after` moved
 /// against `before` (a casualty alone moves nobody; a returned model counts as moved).
-pub fn landing_illegal(before: &State, after: &State, t: &Terrain) -> Vec<Illegal> {
+pub fn landing_illegal(before: &State, after: &State, t: &Terrain, rules_epoch: u32) -> Vec<Illegal> {
     let moved: Vec<usize> = (0..after.units()).filter(|&u| {
         let mut was = before.positions[u].iter();
         !after.positions[u].iter().all(|p| was.any(|q| q == p))
     }).collect();
-    rest_illegal(after, t, &moved)
+    rest_illegal(after, t, &moved, rules_epoch)
 }
 
 /// The move door's check of a solved move before it lands: `landing_illegal` with every mover of `land` standing at its
 /// `end` (the solver's own answer, never re-solved). `[]` = the door may land it.
-pub fn move_illegal(before: &State, t: &Terrain, land: &super::step::Landing) -> Vec<Illegal> {
+pub fn move_illegal(before: &State, t: &Terrain, land: &super::step::Landing, rules_epoch: u32) -> Vec<Illegal> {
     let mut after = before.clone();
     for (m, p) in land.movers.iter().zip(&land.end) {
         after.positions[m.unit][m.model] = geom::to_f64(*p);
     }
-    landing_illegal(before, &after, t)
+    landing_illegal(before, &after, t, rules_epoch)
 }
 
 /// What a solved move ADDS, as the move door judges it: `(kept, illegal)`. `kept` = breaks the board already carried where
 /// the unit stood (a move never has to repair them; coherency matches by host, overlap and the 1" zone by the same other
 /// unit) and the two book clauses the checker does not read (`charge`: a charge ends in coherency "or as close as possible";
 /// `separation`: ending a hair inside 1" of the unit just fought). `illegal` empty = the door lands the move.
-pub fn move_new_illegal(state: &State, t: &Terrain, land: &super::step::Landing, charge: bool, separation: bool) -> (Vec<Illegal>, Vec<Illegal>) {
+pub fn move_new_illegal(state: &State, t: &Terrain, land: &super::step::Landing, charge: bool, separation: bool, rules_epoch: u32) -> (Vec<Illegal>, Vec<Illegal>) {
     let mut units: Vec<usize> = land.movers.iter().map(|m| m.unit).collect();
     units.sort_unstable();
     units.dedup();
-    let before = rest_illegal(state, t, &units);
+    let before = rest_illegal(state, t, &units, rules_epoch);
     let host_of = |u: usize| state.attached_to.get(u).copied().flatten().unwrap_or(u);
     let same_pre = |b: &Illegal, i: &Illegal| {
         b.kind == i.kind && match i.kind {
@@ -132,7 +138,7 @@ pub fn move_new_illegal(state: &State, t: &Terrain, land: &super::step::Landing,
         }
     };
     let fought = |v: usize| land.movers.iter().any(|m| (0..state.positions[v].len()).any(|j| gap_in(state, m.unit, m.model, v, j) <= CONTACT_IN));
-    move_illegal(state, t, land).into_iter().partition(|i| before.iter().any(|b| same_pre(b, i))
+    move_illegal(state, t, land, rules_epoch).into_iter().partition(|i| before.iter().any(|b| same_pre(b, i))
         || (charge && i.kind == "coherency")
         || (separation && i.kind == "enemy_within_1in" && i.other.is_some_and(|(v, _)| fought(v))))
 }

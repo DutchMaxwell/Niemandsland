@@ -370,3 +370,31 @@ use super::*;
         assert!(run(crate::acts::EPOCH_94_PARITY_BATCH).iter().all(|&y| y == 3.0 * crate::IN2M));
         assert!(run(crate::acts::EPOCH_94_PARITY_BATCH - 1).iter().all(|&y| y == 0.0));
     }
+
+    /// Army books 3.6.1 (gf, gff, aof, aofs; AoF Regiments plays the AoF books): the copy lands "fully within 9" of any
+    /// table edge". Every rules-map entry of the rule reads 9 - the Skirmish and Regiments maps carried the 3.5 band (12).
+    #[test]
+    fn every_system_reads_a_9_inch_reinforcement_band() {
+        for (sys, faction) in [
+            ("gf", "ratmen_clans"), ("gf", "soul_snatcher_cults"), ("gff", "ratmen_clans"),
+            ("gff", "soul_snatcher_cults"), ("gff", "worker_unions"), ("aof", "ratmen"), ("aof", "volcanic_dwarves"),
+            ("aofs", "ratmen"), ("aofs", "merchant_unions"), ("aofs", "volcanic_dwarves"), ("aofr", "ratmen"),
+            ("aofr", "volcanic_dwarves"),
+        ] {
+            let header = HEADER.replace(
+                r#""game_system":"gf","faction_folder":"ratmen_clans",
+        "special_rules":["Reinforcement"]"#,
+                &format!(r#""game_system":"{sys}","faction_folder":"{faction}",
+        "special_rules":["Reinforcement"]"#),
+            );
+            assert!(header.contains(&format!(r#""game_system":"{sys}","faction_folder":"{faction}",
+        "special_rules":["Reinforcement"]"#)), "the fixture swap applied");
+            let header = read_act_header(&header).expect("header");
+            let mut cache = ProfileCache::new(header.profiles);
+            let mut roster = None;
+            let st = io::state_from_json(PLAIN, &mut cache, &mut roster).expect("state");
+            let statics = statics_of(&st, CURRENT_RULES_EPOCH);
+            let i = idx(&st, "p1_0_a");
+            assert_eq!(statics[st.roster.profile[i]].reinforcement.within_in, 9.0, "{sys} {faction}");
+        }
+    }

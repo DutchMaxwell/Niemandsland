@@ -1,5 +1,5 @@
 use super::*;
-use crate::acts::{EPOCH_117_DEFENDER_STEP, EPOCH_121_REINFORCEMENT_WHOLE_COPY};
+use crate::acts::{EPOCH_120_REST_BOOK_CHAIN, EPOCH_121_REINFORCEMENT_WHOLE_COPY};
 
     // ------------------------ Reinforcement: the whole copy at its one moment ---
     //
@@ -91,10 +91,10 @@ use crate::acts::{EPOCH_117_DEFENDER_STEP, EPOCH_121_REINFORCEMENT_WHOLE_COPY};
         assert!(st.dormant[a] && st.positions[a].is_empty(), "and it never comes back");
     }
 
-    /// OLD LEG: a record stamped 117 keeps the promise's date when the strip is full (the table's old reading).
+    /// OLD LEG: a record stamped 120 keeps the promise's date when the strip is full (the table's old reading).
     #[test]
-    fn a_full_strip_keeps_the_date_at_epoch_117() {
-        let e = EPOCH_117_DEFENDER_STEP;
+    fn a_full_strip_keeps_the_date_at_epoch_120() {
+        let e = EPOCH_120_REST_BOOK_CHAIN;
         let (mut st, statics) = fixture(e, true);
         let board = empty_board();
         let a = idx(&st, "p1_0_a");
@@ -110,7 +110,7 @@ use crate::acts::{EPOCH_117_DEFENDER_STEP, EPOCH_121_REINFORCEMENT_WHOLE_COPY};
     fn two_copies_in_one_beat_block_each_other_with_real_bases_from_epoch_121() {
         let board = empty_board();
         let mut gap = Vec::new();
-        for e in [EPOCH_117_DEFENDER_STEP, EPOCH_121_REINFORCEMENT_WHOLE_COPY] {
+        for e in [EPOCH_120_REST_BOOK_CHAIN, EPOCH_121_REINFORCEMENT_WHOLE_COPY] {
             let (mut st, statics) = fixture(e, false);
             let (a, b) = (idx(&st, "p1_0_a"), idx(&st, "p1_1_b"));
             beat_at(e, &statics, &board, &mut st, 1);
@@ -121,6 +121,6 @@ use crate::acts::{EPOCH_117_DEFENDER_STEP, EPOCH_121_REINFORCEMENT_WHOLE_COPY};
             let (ca, cb) = (centre(&st, a), centre(&st, b));
             gap.push(((ca.0 - cb.0).hypot(ca.1 - cb.1), 2.0 * disc));
         }
-        assert!(gap[0].0 >= gap[0].1 - 1e-6, "117: the copies keep two whole discs apart ({:?})", gap[0]);
+        assert!(gap[0].0 >= gap[0].1 - 1e-6, "120: the copies keep two whole discs apart ({:?})", gap[0]);
         assert!(gap[1].0 < gap[1].1 - 1e-6, "121: the real bases let the second copy closer ({:?})", gap[1]);
     }

@@ -565,3 +565,39 @@ func test_two_ai_bearers_on_both_seats_burst_once_each(timeout := 600000,
 	assert_int(CoreActivation.ai_refusals).is_equal(0)
 	assert_int(CoreActivation.dangerous_mismatches).is_equal(0)
 	assert_int(CoreActivation.land_illegal).is_equal(0)
+
+
+## A container wall (a free terrain piece) centred at `c_in`, half extents `he_in` (inches, table x / z); `Vector2.ZERO`
+## takes it away.
+func _wall(c_in: Vector2, he_in: Vector2) -> void:
+	var o = _main.terrain_overlay
+	var box := {"type": int(o.TerrainType.CONTAINER), "c": c_in * INCH, "he": he_in * INCH, "yaw": 0.0}
+	o.sandbox_shapes_provider = (func() -> Array: return [box]) if he_in != Vector2.ZERO else Callable()
+	o._los_volumes_dirty = true
+
+
+## LOS seam (`EPOCH_119_RULE_SIGHT`, U-2): "pick one enemy unit within 6\" in line of sight". The bearer stands between a
+## small foe in the open (x +4") and a big foe behind a container wall (x -4"); the burst takes the largest unit it may
+## pick. In the open that is the big foe; behind the wall only the small one may be picked. RED on main: the core's gate
+## read only a `los_pairs` matrix the door never sends, so the burst hit the hidden unit.
+@warning_ignore('unused_parameter')
+func test_the_burst_picks_no_unit_behind_a_wall(timeout := 900000,
+		do_skip := not ClassDB.class_exists("NmlCore"), skip_reason := "no NmlCore") -> void:
+	var hit := {"open_big": 0, "open_near": 0, "wall_big": 0, "wall_near": 0}
+	for walled in [false, true]:
+		for s in SEEDS:
+			_wall(Vector2(-2.0, 3.0), Vector2(0.3, 6.0) if walled else Vector2.ZERO)
+			var att := _unit(2, "Att", 0.0, ["Surprise Attack(2)"])
+			var near := _unit(1, "Near", 4.0, [], 2)
+			var big := _unit(1, "Big", -4.0, [], 6)
+			var r := await _seamed(s, att, near, 0.0, AiDecision.Action.HOLD, false)
+			var side := "wall" if walled else "open"
+			assert_int(_burst_lines(r["lines"]).size()).override_failure_message("%s seed %d: %s" % [side, s, r["lines"]]).is_equal(1)
+			hit[side + "_big"] += 6 - big.get_alive_count()
+			hit[side + "_near"] += 2 - near.get_alive_count()
+			await _free([att, near, big])
+	_wall(Vector2.ZERO, Vector2.ZERO)
+	assert_int(int(hit["open_big"])).override_failure_message("in the open the big foe is the pick: %s" % hit).is_greater(0)
+	assert_int(int(hit["open_near"])).override_failure_message("in the open the small foe is not hit: %s" % hit).is_equal(0)
+	assert_int(int(hit["wall_big"])).override_failure_message("behind the wall the big foe is hit: %s" % hit).is_equal(0)
+	assert_int(int(hit["wall_near"])).override_failure_message("behind the wall the seen foe is the pick: %s" % hit).is_greater(0)

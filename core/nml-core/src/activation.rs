@@ -2015,6 +2015,9 @@ mod tests {
     fn the_breath_attack_asks_its_target_owner_for_the_wound_allocation() {
         let (mut st, mut statics) = mixed_line();
         st.positions[2] = vec![[4.0 * INCHES_TO_METERS, 0.0, 0.0], [4.0 * INCHES_TO_METERS, 0.0, 2.5 * INCHES_TO_METERS]];
+        // From rules epoch 119 the breath's sight is asked on the board (`sim::rule_sight`), which reads every unit's profile.
+        let n = st.roster.profile.iter().copied().max().map_or(0, |m| m + 1);
+        st.profiles = std::rc::Rc::new(crate::state::Profiles { list: vec![st.profiles.list[0].clone(); n.max(st.profiles.list.len())], index: std::collections::HashMap::new() });
         statics[0].breath_attack_active = true;
         beat_alloc_case(&statics, &st, "wound_alloc:a:b:breath");
     }
