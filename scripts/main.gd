@@ -8723,32 +8723,6 @@ func _solo_unit_wounds_now(unit: GameUnit) -> int:
 	return total
 
 
-const HERO_AURA_TOUGH := 9
-const HERO_AURA_REACH_IN := 6.0
-
-## Rules 3.6 hero aura (epoch 73): the friendly Hero with the best Quality, if it beats `own_quality`, that
-## lends `unit` its morale test: alive, not Shaken, in play, Tough(9)+, within 6" base edge to base edge
-## (`nearest_melee_gap_in`, the Spell Conduit measure). Such a Hero cannot be joined, so it is its own unit.
-## {} when no Hero helps, else {"hero": GameUnit, "quality": int}.
-func _solo_aura_hero_for_morale(unit: GameUnit, own_quality: int) -> Dictionary:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 or opr_army_manager == null or solo_controller == null:
-		return {}
-	var best: Dictionary = {}
-	for u in opr_army_manager.get_game_units_for_player(int(unit.unit_properties.get("player_id", 0))):
-		var hero := u as GameUnit
-		if hero == null or hero == unit or hero.get_alive_count() <= 0 or hero.is_shaken \
-				or SoloController.unit_in_reserve(hero) or unit.get_attached_heroes().has(hero):
-			continue
-		if not hero.is_hero() or AiEv.unit_rating(hero, "Tough") < HERO_AURA_TOUGH:
-			continue
-		var quality: int = hero.get_quality()
-		if quality >= int(best.get("quality", own_quality)):
-			continue
-		if solo_controller.nearest_melee_gap_in(unit, hero) <= HERO_AURA_REACH_IN:
-			best = {"hero": hero, "quality": quality}
-	return best
-
-
 func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken: bool) -> bool:
 	match outcome:
 		"passed":
