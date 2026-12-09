@@ -39,10 +39,9 @@ func can_activate(slot: int) -> bool:
 	return side_on_turn != NONE and slot == side_on_turn
 
 
-## Record that `slot` activated (counts are post-activation) and return the next side
-## on turn, as the rules core names it (`next_on_turn`: the other side if it has units,
-## else `slot` again (TAIL), else the round is over = NONE). A refused out-of-turn
-## call changes nothing and returns the unchanged side on turn.
+## Record that `slot` activated (counts are post-activation); the next side on turn is the
+## rules core's `next_on_turn` (other side, else `slot` again = TAIL, else NONE = round
+## over). A refused out-of-turn call changes nothing and returns the side on turn.
 func after_activation(slot: int, eligible_counts: Dictionary) -> int:
 	if not can_activate(slot):
 		return side_on_turn
