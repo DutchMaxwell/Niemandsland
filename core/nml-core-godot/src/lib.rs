@@ -553,7 +553,8 @@ impl NmlCore {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
-        actcall::rest_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit_ids)
+        let epoch = self.header.as_ref().map(|h| h.knobs.rules_epoch).unwrap_or(0);
+        actcall::rest_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit_ids, epoch)
     }
 
     /// One-core P3 (O5) + Firefight step 7: may a unit begin its activation? `open_name` = the unit whose
