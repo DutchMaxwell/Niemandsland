@@ -7,7 +7,7 @@
 //! the attempt count is data-dependent (the gate compares the FULL attempt list).
 
 use crate::acts::{
-    rule_on, EPOCH_16_FREE_PLACEMENT, EPOCH_33_REDEPLOYMENT, EPOCH_122_REDEPLOY_BOOK, EPOCH_123_PLACE_NO_STACK, EPOCH_126_DEPLOY_CARGO_ABOARD, EPOCH_64_DEPLOY_LARGE_RESPOT, EPOCH_72_PLAYTEST_RULES,
+    rule_on, EPOCH_16_FREE_PLACEMENT, EPOCH_33_REDEPLOYMENT, EPOCH_122_REDEPLOY_BOOK, EPOCH_123_PLACE_NO_STACK, EPOCH_126_DEPLOY_CARGO_ABOARD, EPOCH_128_DEPLOY_COHERENCY_HEIGHT, EPOCH_64_DEPLOY_LARGE_RESPOT, EPOCH_72_PLAYTEST_RULES,
     EPOCH_73_V36, EPOCH_105_ZONE_BASE_EDGE, EPOCH_113_ZONE_LAYOUT, EPOCH_114_ARRIVAL_LAYOUT,
 };
 use crate::objectives::Zone;
@@ -2822,6 +2822,7 @@ impl SettleShapeGeom {
     fn settle_shape(&self, center: [f32; 2]) -> SettleShape {
         SettleShape {
             center,
+            y_in: 0.0,
             oval: self.oval,
             radius: self.radius,
             semi_x: self.semi_x,
@@ -2829,6 +2830,24 @@ impl SettleShapeGeom {
             yaw: self.yaw,
         }
     }
+}
+
+impl SettleUnit {
+    /// The unit's live bases for the coherency gates. From `EPOCH_128_DEPLOY_COHERENCY_HEIGHT` each stands at the surface
+    /// under its centre (GF p.12: a different elevation links at 3"); below it every base is at 0, the flat rule.
+    fn coherency_shapes(&self, board: &Terrain, rules_epoch: u32) -> Vec<SettleShape> {
+        let lifted = rule_on(rules_epoch, EPOCH_128_DEPLOY_COHERENCY_HEIGHT);
+        let at = |m: [f32; 2]| crate::sight::surface_y_m(board, [m[0] as f64, m[1] as f64], rules_epoch) / crate::IN2M;
+        let shape = |(m, g): (&[f32; 2], &SettleShapeGeom)| SettleShape { y_in: if lifted { at(*m) } else { 0.0 }, ..g.settle_shape(*m) };
+        self.models.iter().zip(&self.geoms).map(shape).collect()
+    }
+}
+
+/// GF p.11 links a pair at 1" edge to edge; p.12 CLIMBABLE TERRAIN allows 3" to models at different elevations (heights
+/// more than 1" apart: short terrain up to 1" is ignored). Flat bases (`y_in` 0) always read 1".
+fn coherency_linked(a: &SettleShape, b: &SettleShape) -> bool {
+    let limit = if (a.y_in - b.y_in).abs() > COHERENCY_ELEVATION_IN { COHERENCY_ELEVATED_LINK_IN } else { COHERENCY_LINK_IN };
+    edge_distance_in(a, b) <= limit
 }
 
 /// Per-model settle geometry for one spec, expanded in `_deploy_models` order
@@ -2885,6 +2904,8 @@ pub struct SettleUnit {
 #[derive(Debug, Clone, Copy)]
 struct SettleShape {
     center: [f32; 2],
+    /// The height the model stands at, inches (`sight::surface_y_m`); 0 below `EPOCH_128_DEPLOY_COHERENCY_HEIGHT`.
+    y_in: f64,
     oval: bool,
     radius: f64,
     semi_x: f64,
@@ -2958,7 +2979,7 @@ pub(crate) fn scout_enemy_gap_in(
     let one = [(0.0f64, 0.0f64)];
     let offs: &[(f64, f64)] = if footprint.is_empty() { &one } else { footprint };
     let round = |c: (f64, f64), r: f64| SettleShape {
-        center: [c.0 as f32, c.1 as f32], oval: false, radius: r, semi_x: 0.0, semi_z: 0.0, yaw: 0.0,
+        center: [c.0 as f32, c.1 as f32], y_in: 0.0, oval: false, radius: r, semi_x: 0.0, semi_z: 0.0, yaw: 0.0,
     };
     let mut best = f64::INFINITY;
     for o in offs {
@@ -3457,8 +3478,9 @@ pub fn deploy_finish_all(
     board: &Terrain,
     walls: &[WallSeg],
     tray: &[([f32; 2], f64)],
+    rules_epoch: u32,
 ) {
-    deploy_finish_fixed(units, &vec![false; units.len()], board, walls, tray)
+    deploy_finish_fixed(units, &vec![false; units.len()], board, walls, tray, rules_epoch)
 }
 
 /// `deploy_finish_all` with FIXED units (D5 ruling A): the finish never moves a fixed unit's models; they stay
@@ -3469,10 +3491,11 @@ pub fn deploy_finish_fixed(
     board: &Terrain,
     walls: &[WallSeg],
     tray: &[([f32; 2], f64)],
+    rules_epoch: u32,
 ) {
     resolve_deploy_overlaps_fixed(units, fixed, board, walls);
     for _round in 0..2 {
-        if repair_deploy_coherency_fixed(units, fixed, board, walls, tray) {
+        if repair_deploy_coherency_fixed(units, fixed, board, walls, tray, rules_epoch) {
             resolve_deploy_overlaps_fixed(units, fixed, board, walls);
         } else {
             break;
@@ -3496,6 +3519,10 @@ pub fn deploy_finish_fixed(
 /// game_system gff/aofs) is corpus-absent; unported with the regiments so a
 /// future skirmish corpus trips loudly instead of silently.
 pub const COHERENCY_LINK_IN: f64 = 1.0;
+/// The link across a different elevation (GF p.12), from `EPOCH_128_DEPLOY_COHERENCY_HEIGHT`.
+pub const COHERENCY_ELEVATED_LINK_IN: f64 = 3.0;
+/// Heights that differ by more than this are a different elevation (GF p.12: terrain up to 1" tall is ignored).
+pub const COHERENCY_ELEVATION_IN: f64 = 1.0;
 pub const COHERENCY_CHAIN_IN: f64 = 9.0;
 
 /// `MoveIntent.anchor_of` (move_intent.gd:18-24): the table-plane centroid —
@@ -3669,7 +3696,7 @@ fn largest_link_component(shapes: &[SettleShape]) -> Vec<usize> {
                 if seen[other] {
                     continue;
                 }
-                if edge_distance_in(&shapes[cur], &shapes[other]) <= COHERENCY_LINK_IN {
+                if coherency_linked(&shapes[cur], &shapes[other]) {
                     seen[other] = true;
                     queue.push(other);
                     comp.push(other);
@@ -3702,7 +3729,7 @@ fn config_coherent(shapes: &[SettleShape], max_chain_in: f64) -> bool {
             if visited[other] {
                 continue;
             }
-            if edge_distance_in(&shapes[cur], &shapes[other]) <= COHERENCY_LINK_IN {
+            if coherency_linked(&shapes[cur], &shapes[other]) {
                 visited[other] = true;
                 seen += 1;
                 queue.push(other);
@@ -3738,8 +3765,9 @@ pub fn repair_deploy_coherency(
     board: &Terrain,
     walls: &[WallSeg],
     tray: &[([f32; 2], f64)],
+    rules_epoch: u32,
 ) -> bool {
-    repair_deploy_coherency_fixed(units, &vec![false; units.len()], board, walls, tray)
+    repair_deploy_coherency_fixed(units, &vec![false; units.len()], board, walls, tray, rules_epoch)
 }
 
 /// `repair_deploy_coherency` with FIXED units: a fixed unit is never repaired (its bases still block ring spots).
@@ -3749,6 +3777,7 @@ pub fn repair_deploy_coherency_fixed(
     board: &Terrain,
     walls: &[WallSeg],
     tray: &[([f32; 2], f64)],
+    rules_epoch: u32,
 ) -> bool {
     assert_eq!(fixed.len(), units.len(), "one fixed flag per unit");
     let mut forced_any = false;
@@ -3769,12 +3798,7 @@ pub fn repair_deploy_coherency_fixed(
             if n <= 1 {
                 break;
             }
-            let shapes: Vec<SettleShape> = units[ui]
-                .models
-                .iter()
-                .zip(&units[ui].geoms)
-                .map(|(m, g)| g.settle_shape(*m))
-                .collect();
+            let shapes = units[ui].coherency_shapes(board, rules_epoch);
             if config_coherent(&shapes, units[ui].chain_in) {
                 break;
             }
@@ -3889,7 +3913,7 @@ pub fn repair_deploy_coherency_fixed(
                 } else {
                     end.1
                 };
-                repair_once_toward_forward(units, ui, board, walls, tray, zone_base_r, fwd_y);
+                repair_once_toward_forward(units, ui, board, walls, tray, zone_base_r, fwd_y, rules_epoch);
             }
         }
     }
@@ -3910,18 +3934,14 @@ fn repair_once_toward_forward(
     tray: &[([f32; 2], f64)],
     zone_base_r: f64,
     forward_y: f64,
+    rules_epoch: u32,
 ) {
     if units[ui].models.len() <= 1 {
         return;
     }
     let flying = units[ui].flying;
     let n = units[ui].models.len();
-    let shapes: Vec<SettleShape> = units[ui]
-        .models
-        .iter()
-        .zip(&units[ui].geoms)
-        .map(|(m, g)| g.settle_shape(*m))
-        .collect();
+    let shapes = units[ui].coherency_shapes(board, rules_epoch);
     if config_coherent(&shapes, units[ui].chain_in) {
         return;
     }
@@ -4456,7 +4476,7 @@ pub struct JudgedBase {
 impl JudgedBase {
     fn shape(&self) -> SettleShape {
         SettleShape {
-            center: [self.pos.0 as f32, self.pos.1 as f32], oval: self.oval, radius: self.radius,
+            center: [self.pos.0 as f32, self.pos.1 as f32], y_in: 0.0, oval: self.oval, radius: self.radius,
             semi_x: self.semi_x, semi_z: self.semi_z, yaw: self.yaw,
         }
     }
@@ -4686,6 +4706,7 @@ pub fn settle_verdicts(
     board: &Terrain,
     walls: &[WallSeg],
     tray: &[([f32; 2], f64)],
+    rules_epoch: u32,
 ) -> Vec<SettleVerdict> {
     assert!(sides.len() == units.len() && chain_in.len() == units.len(), "one side and one chain per unit");
     let [bw_in, bd_in] = board.board_in();
@@ -4694,8 +4715,7 @@ pub fn settle_verdicts(
         (if bd_in > 0.0 { bd_in } else { 48.0 }) * crate::IN2M * 0.5,
     );
     let t = SETTLE_EDGE_TOL_M;
-    let shapes: Vec<Vec<SettleShape>> =
-        units.iter().map(|u| u.models.iter().zip(&u.geoms).map(|(m, g)| g.settle_shape(*m)).collect()).collect();
+    let shapes: Vec<Vec<SettleShape>> = units.iter().map(|u| u.coherency_shapes(board, rules_epoch)).collect();
     let mut out = Vec::with_capacity(units.len());
     for (ui, u) in units.iter().enumerate() {
         let mut v = SettleVerdict {

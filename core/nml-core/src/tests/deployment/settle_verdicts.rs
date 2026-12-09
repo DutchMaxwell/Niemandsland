@@ -9,6 +9,9 @@ use crate::deployment::{
 };
 use crate::terrain::{PlainTerrain, Terrain};
 
+/// The flat leg: every case here was written before the deployment gate stood models at their height.
+const OLD: u32 = crate::acts::EPOCH_126_DEPLOY_CARGO_ABOARD;
+
 const R: f64 = 0.016; // a 32 mm round base
 
 /// Player 1's zone: the board's near 12" strip (x -0.9144..0.9144, y -0.6096..-0.3048).
@@ -45,7 +48,7 @@ fn judge_with(
     tray: &[([f32; 2], f64)],
 ) -> Vec<SettleVerdict> {
     let chain = vec![9.0; units.len()];
-    settle_verdicts(units, sides, &chain, &empty_board(), walls, tray)
+    settle_verdicts(units, sides, &chain, &empty_board(), walls, tray, OLD)
 }
 
 #[test]
@@ -93,7 +96,7 @@ fn a_skirmish_unit_spread_past_six_inches_is_not_coherent() {
     // Eight touching bases in a row: every link 1 mm, first-to-last edge gap 7.6" - inside 9", outside 6".
     let line: Vec<(f64, f64)> = (0..8).map(|i| (i as f64 * 0.033, -0.45)).collect();
     let board = empty_board();
-    let at = |chain: f64| settle_verdicts(&[unit(&line)], &[1], &[chain], &board, &[], &[])[0].coherent;
+    let at = |chain: f64| settle_verdicts(&[unit(&line)], &[1], &[chain], &board, &[], &[], OLD)[0].coherent;
     assert!(at(9.0), "a 7.6 in spread holds the 9 in chain");
     assert!(!at(6.0), "a 7.6 in spread breaks the 6 in skirmish chain");
 }
@@ -241,7 +244,7 @@ fn deploy_finish_all_lands_the_same_bits_as_before_the_fixed_mask() {
     let walls = board.walls_world_tiered_m().to_vec();
     let mut got = Vec::new();
     for mut units in identity_boards() {
-        deploy_finish_all(&mut units, &board, &walls, &tray);
+        deploy_finish_all(&mut units, &board, &walls, &tray, OLD);
         got.push(digest(&units));
     }
     assert_eq!(got, PRE_MASK_DIGESTS, "deploy_finish_all moved a model off its pre-change bits: {got:#x?}");
@@ -255,13 +258,13 @@ fn an_ai_unit_on_a_fixed_unit_is_pushed_off_and_the_fixed_unit_stays() {
     let board = empty_board();
     let mut units = vec![unit(&trio(0.0, -0.45)), unit(&trio(0.05, -0.45))];
     let human_before = units[0].models.clone();
-    deploy_finish_fixed(&mut units, &[true, false], &board, &[], &[]);
+    deploy_finish_fixed(&mut units, &[true, false], &board, &[], &[], OLD);
     assert_eq!(units[0].models, human_before, "the player's models never move");
     let v = judge(&units, &[1, 1]);
     assert!(v[0].legal() && v[1].legal(), "the AI unit cleared the player's bases: {v:?}");
     // Control: without the mask the resolve shifts the first unit too (sweep order), so the flag is what holds it.
     let mut free = vec![unit(&trio(0.0, -0.45)), unit(&trio(0.05, -0.45))];
-    deploy_finish_all(&mut free, &board, &[], &[]);
+    deploy_finish_all(&mut free, &board, &[], &[], OLD);
     assert_ne!(free[0].models, human_before, "unmasked, the first unit is moved");
 }
 
@@ -272,11 +275,11 @@ fn a_fixed_unit_left_torn_is_reported_not_moved() {
     let torn = [(0.0, -0.45), (0.033, -0.45), (0.2, -0.45)];
     let mut units = vec![unit(&torn)];
     let before = units[0].models.clone();
-    deploy_finish_fixed(&mut units, &[true], &board, &[], &[]);
+    deploy_finish_fixed(&mut units, &[true], &board, &[], &[], OLD);
     assert_eq!(units[0].models, before, "a fixed unit is never repaired");
     assert_eq!(judge(&units, &[1])[0].reasons(), vec!["not coherent"]);
     let mut free = vec![unit(&torn)];
-    deploy_finish_fixed(&mut free, &[false], &board, &[], &[]);
+    deploy_finish_fixed(&mut free, &[false], &board, &[], &[], OLD);
     assert!(judge(&free, &[1])[0].legal(), "the same unit unfixed is repaired");
 }
 
@@ -289,10 +292,10 @@ fn f1_seed33_the_finish_leaves_a_flying_unit_on_forbidden_rest_and_the_verdict_s
         serde_json::from_str(include_str!("../../../tests/fixtures/deploy_settle_seed33.json")).expect("fixture");
     let (board, mut units, sides, chain, tray) = seed33();
     let walls = board.walls_world_tiered_m().to_vec();
-    let before = settle_verdicts(&units, &sides, &chain, &board, &walls, &tray);
+    let before = settle_verdicts(&units, &sides, &chain, &board, &walls, &tray, OLD);
     assert_eq!(before.iter().filter(|v| !v.legal()).count(), 2, "the pre-finish board has 2 illegal units: {before:?}");
-    deploy_finish_all(&mut units, &board, &walls, &tray);
-    let after = settle_verdicts(&units, &sides, &chain, &board, &walls, &tray);
+    deploy_finish_all(&mut units, &board, &walls, &tray, OLD);
+    let after = settle_verdicts(&units, &sides, &chain, &board, &walls, &tray, OLD);
     assert_eq!(fx["names"][3], "Winged Grunts");
     assert_eq!(after[3].reasons(), vec!["forbidden rest"], "{:?}", after[3]);
     assert_eq!(after[3].forbidden_rest, 2, "{:?}", after[3]);
@@ -310,13 +313,13 @@ fn the_finish_repairs_a_skirmish_unit_to_its_6_in_chain() {
     let line: Vec<(f64, f64)> = (0..8).map(|i| (i as f64 * 0.033, -0.45)).collect();
     let mut nine = vec![unit(&line)];
     let before = nine[0].models.clone();
-    deploy_finish_all(&mut nine, &board, &[], &[]);
+    deploy_finish_all(&mut nine, &board, &[], &[], OLD);
     assert_eq!(nine[0].models, before, "a 7.6 in spread holds the 9 in chain: nothing moves");
     let mut six = vec![unit(&line)];
     six[0].chain_in = 6.0;
-    assert_eq!(settle_verdicts(&six, &[1], &[6.0], &board, &[], &[])[0].reasons(), vec!["not coherent"]);
-    deploy_finish_all(&mut six, &board, &[], &[]);
-    let v = settle_verdicts(&six, &[1], &[6.0], &board, &[], &[]);
+    assert_eq!(settle_verdicts(&six, &[1], &[6.0], &board, &[], &[], OLD)[0].reasons(), vec!["not coherent"]);
+    deploy_finish_all(&mut six, &board, &[], &[], OLD);
+    let v = settle_verdicts(&six, &[1], &[6.0], &board, &[], &[], OLD);
     assert!(v[0].legal(), "the repair brings the unit inside 6 in: {:?} {v:?}", six[0].models);
 }
 
@@ -358,13 +361,13 @@ fn a_unit_in_the_disc_rectangles_corner_is_out_of_its_zone_shape() {
 fn the_finish_walks_a_unit_back_inside_its_zone_shape() {
     let corner = trio(0.20, 0.24);
     let mut units = vec![disc_unit(&corner)];
-    deploy_finish_fixed(&mut units, &[false], &empty_board(), &[], &[]);
+    deploy_finish_fixed(&mut units, &[false], &empty_board(), &[], &[], OLD);
     let v = judge(&units, &[2]);
     assert_eq!(v[0].out_of_zone, 0, "back inside the disc: {:?} {:?}", units[0].models, v[0]);
     assert!(v[0].legal(), "{:?}", v[0]);
     let mut old = vec![disc_unit(&corner)];
     old[0].shapes.clear();
-    deploy_finish_fixed(&mut old, &[false], &empty_board(), &[], &[]);
+    deploy_finish_fixed(&mut old, &[false], &empty_board(), &[], &[], OLD);
     old[0].shapes = centre_disc();
     assert!(judge(&old, &[2])[0].out_of_zone > 0, "the rect-only finish leaves it outside the disc");
 }
@@ -375,7 +378,7 @@ fn the_finish_walks_a_unit_back_inside_its_zone_shape() {
 fn the_coherency_repair_keeps_a_straggler_inside_the_zone_shape() {
     // two linked bases near the disc's edge (x ~ 11"), the straggler torn 3" away inside the disc
     let mut units = vec![disc_unit(&[(0.255, 0.0), (0.255, 0.033), (0.18, -0.10)])];
-    deploy_finish_fixed(&mut units, &[false], &empty_board(), &[], &[]);
+    deploy_finish_fixed(&mut units, &[false], &empty_board(), &[], &[], OLD);
     let v = judge(&units, &[2]);
     assert!(v[0].coherent && v[0].out_of_zone == 0, "repaired inside the disc: {:?} {:?}", units[0].models, v[0]);
 }
