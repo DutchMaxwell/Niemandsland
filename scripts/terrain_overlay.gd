@@ -407,11 +407,9 @@ var _blocker_obbs: Array = []
 ## KI sie in Bewegung, Cover und Sichtlinien sieht (Maintainer 2026-07-22: "Gelände, das nicht
 ## durch den Map-Layouter generiert wird, mit berücksichtigen").
 var sandbox_shapes_provider: Callable = Callable()
-## Cached registered part of the 3D volume registry (see los_volumes) — it is read on every sight
-## query, so it is built once per registration instead of per query.
-var _los_volumes_static: Array = []
-var _los_volumes_dirty := true
-var _los_volumes_epoch := -1
+var _sight: Object = null   # NmlSight over this board (sight()); rebuilt when _sight_dirty or its signature moves
+var _sight_dirty := true
+var _sight_sig := 0
 
 
 func _sandbox_shapes() -> Array:
@@ -494,7 +492,7 @@ func update_overlay(cells_data: Dictionary, table_size: Vector2, grid_rotation: 
 
 	# Store grid_cells for terrain lookup
 	self.grid_cells = cells_data
-	_los_volumes_dirty = true
+	_sight_dirty = true
 
 	# Update deployment zones when table size changes
 	_update_deployment_zones()
@@ -1263,26 +1261,32 @@ func terrain_is_area(terrain_type: int) -> bool:
 
 
 # ==============================================================================
-# 3D VOLUME REGISTRY (elevation program, Phase A)
+# SIGHT (the core's line of sight and standing surfaces over this board)
 # ==============================================================================
 
-## Every piece of terrain this overlay knows about, as VolumetricLos volume dicts in world metres —
-## the ONE feed the volumetric sight truth reads, so sight math and sight visuals cannot drift apart.
-## The registered part (containers, walls, painted zones) is CACHED and dropped by every registration
-## site; the freely placed sandbox pieces move between frames, so they are folded in live.
-func los_volumes() -> Array:
-	if _los_volumes_dirty or _los_volumes_epoch != AiActRecorder.rules_epoch:
-		_los_volumes_static = _build_los_volumes()
-		_los_volumes_dirty = false
-		_los_volumes_epoch = AiActRecorder.rules_epoch
-	var live := _sandbox_volumes()
-	return _los_volumes_static if live.is_empty() else _los_volumes_static + live
-
-
 ## Height (metres) of the surface a model standing at the flat world point `p` would stand on: a
-## container roof, else the table. Hypothetical AI spots and the ruler get their standing height here.
+## container roof or a generated tier, else the table - the core's answer (`sight().surface_y`).
 func surface_y_at(p: Vector2) -> float:
-	return VolumetricLos.surface_y_at(p, los_volumes())
+	return float(sight().surface_y(p))
+
+
+## The core's line of sight over THIS board (`NmlSight`, core/nml-core-godot/src/sightcall.rs): the terrain line the game
+## header carries (`AiActRecorder.terrain_line_of`), so the target gate, the ruler, the sight fan and the AI read the
+## very zones the core's volley reads - generated tiers and free shelf pieces included. One shared object, rebuilt when
+## a registration site drops the cache, the rules epoch moves, a free piece moves or the generated board changes; a
+## query batch takes its own view with `with_blockers`.
+func sight() -> Object:
+	# The painted cells, the placed boxes and the grid frame are in the signature too: a caller (or a test) that writes
+	# them without passing a registration site still gets the board it wrote.
+	var sig := hash([AiActRecorder.rules_epoch, grid_cells, _blocker_obbs, grid_rotation_degrees, table_size_feet,
+		_sandbox_shapes(), AiActRecorder.generated_board_of(self)])
+	if _sight == null or _sight_dirty or sig != _sight_sig:
+		if _sight == null:
+			_sight = ClassDB.instantiate("NmlSight")
+		_sight.load_terrain(AiActRecorder.terrain_line_of(self), AiActRecorder.rules_epoch)
+		_sight_dirty = false
+		_sight_sig = sig
+	return _sight
 
 
 ## Real height (INCHES) of a terrain type as a 3D volume — the per-piece DATA the elevation program
@@ -1296,106 +1300,6 @@ func terrain_volume_height_inches(terrain_type: int) -> float:
 		TerrainType.CONTAINER:
 			return CONTAINER_HEIGHT_INCHES
 	return 0.0
-
-
-func _build_los_volumes() -> Array:
-	var out: Array = []
-	var k := INCHES_TO_METERS
-	# Placed containers: the exact recorded 6x3 OBB, extruded to its real 2.5" height.
-	for ob in _blocker_obbs:
-		var od := ob as Dictionary
-		out.append({"kind": "box", "c": od["c"], "he": od["he"], "yaw": float(od["yaw"]),
-			"y0": 0.0, "y1": CONTAINER_HEIGHT_INCHES * k, "solid": true})
-	# NML-1028 (body campaign F4, #312 regression): ruin walls are MOVEMENT
-	# blockers, never sight volumes. From EPOCH_73_V36 the zone volume is gone too
-	# (see-through). Registering the 2.5"-solid walls here blinded models inside.
-	# (walls deliberately NOT appended — MovementPlanner reads
-	# get_wall_segments_world, untouched by this registry)
-	out.append_array(_zone_volumes())
-	return out
-
-
-## Ruin walls as thin upright slabs of their real dimensions (2.5" tall, 0.25" thick) — the same
-## placement math the physical wall bodies use, so a line clears in the math exactly where it looks clear.
-func _wall_volumes() -> Array:
-	var out: Array = []
-	if _last_wall_segments.is_empty():
-		return out
-	var cell_size := GRID_SIZE_INCHES * INCHES_TO_METERS
-	var dims := _calculate_grid_dims(_last_wall_table_size)
-	var rot := deg_to_rad(_last_wall_rotation)
-	for segment in _last_wall_segments:
-		var placement := _segment_world_placement(segment, dims, cell_size, rot,
-			_last_wall_rotation, _last_wall_table_size)
-		if placement.is_empty():
-			continue
-		var pos: Vector3 = placement["position"]
-		var along: Vector3 = placement["along_dir"]
-		var half_len: float = float(segment.get("length_inches", GRID_SIZE_INCHES)) * INCHES_TO_METERS * 0.5
-		out.append({"kind": "box", "c": Vector2(pos.x, pos.z),
-			"he": Vector2(half_len, WALL_THICKNESS_INCHES * INCHES_TO_METERS * 0.5),
-			"yaw": atan2(-along.z, along.x),   # node rotation.y convention: local +X -> (cos, -sin)
-			"y0": 0.0, "y1": WALL_HEIGHT_INCHES * INCHES_TO_METERS, "solid": true})
-	return out
-
-
-## Grid-painted terrain: ONE cells volume per contiguous zone (the see-in/out rule keys on the whole
-## zone, so a merged one would let a model see out of a FOREIGN wood). Cells are keyed in the grid's own
-## frame and carry its yaw, so a rotated table stays exact. Dangerous ground is Open and never appears.
-func _zone_volumes() -> Array:
-	var out: Array = []
-	if grid_cells.is_empty():
-		return out
-	var cell_size := GRID_SIZE_INCHES * INCHES_TO_METERS
-	var dims := _calculate_grid_dims(table_size_feet)
-	var rot := deg_to_rad(grid_rotation_degrees)
-	for zone in _terrain_zones(grid_cells):
-		var ttype: int = zone["type"]
-		if not terrain_blocks_los(ttype):
-			continue
-		var cells := {}
-		for c: Vector2i in zone["cells"]:
-			# NML-965 double-block trap: a placed container paints its cells AND registers its box.
-			# The box is the truth (it alone has a roof to stand on) — its ground drops out here.
-			if ttype == TerrainType.CONTAINER:
-				var w := _cell_to_world(float(c.x), float(c.y), dims, cell_size, rot)
-				if _covered_by_blocker_obb(Vector2(w.x, w.z)):
-					continue
-			cells[Vector2i(c.x - dims.x / 2, c.y - dims.y / 2)] = true
-		if cells.is_empty():
-			continue
-		out.append({"kind": "cells", "cells": cells, "cell_size": cell_size, "yaw": rot, "y0": 0.0,
-			"y1": terrain_volume_height_inches(ttype) * INCHES_TO_METERS,
-			"solid": not terrain_is_area(ttype)})
-	return out
-
-
-## NML-001: freely placed shelf pieces as boxes of their own type's height. Live (not cached) — the
-## player can drag them around between frames.
-func _sandbox_volumes() -> Array:
-	var out: Array = []
-	for s in _sandbox_shapes():
-		var sd := s as Dictionary
-		var st := int(sd["type"])
-		if terrain_blocks_los(st):
-			out.append({"kind": "box", "c": sd["c"], "he": sd["he"], "yaw": float(sd["yaw"]), "y0": 0.0,
-				"y1": terrain_volume_height_inches(st) * INCHES_TO_METERS,
-				"solid": not terrain_is_area(st)})
-		# A multi-storey piece also carries its walkable platforms: thin SOLID slabs inside the
-		# area hull, so floor-to-floor sight is blocked by the floor; they stay when the hull goes.
-		for slab in sd.get("slabs", []):
-			var sl := slab as Dictionary
-			out.append({"kind": "box", "c": sl["c"], "he": sl["he"], "yaw": float(sl["yaw"]),
-				"y0": float(sl["y0"]), "y1": float(sl["y1"]), "solid": true})
-	return out
-
-
-func _covered_by_blocker_obb(p: Vector2) -> bool:
-	for ob in _blocker_obbs:
-		var od := ob as Dictionary
-		if TerrainRules.point_in_obb(p, od["c"], od["he"], float(od["yaw"])):
-			return true
-	return false
 
 
 ## The piece's REAL height for a battlefield label — `6" tall`, the same wording the map editor's
@@ -1952,7 +1856,7 @@ func update_wall_models(wall_segments: Array, t_size: Vector2, rot_deg: float) -
 	_last_wall_segments = wall_segments
 	_last_wall_table_size = t_size
 	_last_wall_rotation = rot_deg
-	_los_volumes_dirty = true
+	_sight_dirty = true
 	var use_shell := _ruin_panels_ready()
 	if not use_shell and not wall_segments.is_empty():
 		_request_ruin_panels()
@@ -2236,8 +2140,7 @@ func _create_shell_wall(segment: Dictionary, length_inches: float, cap_neg_x: bo
 	var width := length_inches * INCHES_TO_METERS
 	var height := WALL_HEIGHT_INCHES * INCHES_TO_METERS
 	var thickness := RUIN_SHELL_THICKNESS_INCHES * INCHES_TO_METERS
-	# NML-1088: collision follows the RULE thickness (the same 0.25" the LOS volume
-	# registry publishes in _wall_volumes), never the shell's art depth — see
+	# NML-1088: collision follows the RULE thickness (the 0.25" WALL_THICKNESS_INCHES), never the shell's art depth — see
 	# _add_wall_corner_pieces. The mesh below keeps the 0.4" look.
 	var rule_thickness := WALL_THICKNESS_INCHES * INCHES_TO_METERS
 
@@ -2935,7 +2838,7 @@ func update_placed_objects(objects: Array, t_size: Vector2, rot_deg: float) -> v
 	var my_serial := _rebuild_serial
 	_blocker_edges.clear()
 	_blocker_obbs.clear()
-	_los_volumes_dirty = true
+	_sight_dirty = true
 	_clear_placed_objects()
 
 	# Remember the layout so a finishing panel download can upgrade fallback trees in

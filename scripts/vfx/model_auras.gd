@@ -111,8 +111,8 @@ class ModelAura extends Node3D:
 	## Anchors are data in base radii (x, z) and model heights (y); each gets a soft additive billboard glow.
 	func _ready() -> void:
 		_rng.seed = get_parent().get_instance_id()
-		var r := VolumetricLos.model_base_radius_m(mi)
-		var h := VolumetricLos.height_in_for_base_mm(r * 2000.0) * VolumetricLos.INCHES_TO_METERS
+		var r := OPRArmyManager.mean_base_radius_m(mi)
+		var h := SoloController.sight_height_m(mi)
 		for a in spec.get("anchors", []):
 			_anchors.append(Vector3(float(a[0]) * r, float(a[1]) * h, float(a[2]) * r))
 		var t: Array = spec.get("tint", [0.6, 0.9, 1.6])
@@ -165,7 +165,7 @@ class ModelAura extends Node3D:
 		if _strike_t <= 0.0:
 			var range_s: Array = spec.get("strike_every_s", [2.5, 5.0])
 			_strike_t = _rng.randf_range(float(range_s[0]), float(range_s[1]))
-			var r := VolumetricLos.model_base_radius_m(mi)
+			var r := OPRArmyManager.mean_base_radius_m(mi)
 			var ang := _rng.randf() * TAU
 			var ground := (get_parent() as Node3D).global_position + Vector3(cos(ang), 0.0, sin(ang)) * r * _rng.randf_range(1.2, 2.6)
 			var top: Vector3 = to_global(_anchors[_anchors.size() - 1])

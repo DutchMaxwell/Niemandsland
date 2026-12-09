@@ -217,7 +217,7 @@ func _one(f: Dictionary, core: Object, diag: bool = false) -> Dictionary:
 		charge_gap = solo.nearest_melee_gap_in(actor,target)
 		if float(charge_gap) <= SoloController.MELEE_ENGAGE_IN:
 			solo.stages["charge_snap"] = true
-			snap_in = solo.snap_charge(actor,target,solo.last_move_remaining_in())
+			snap_in = solo.last_core_snap_in   # the core move door's charge snap (NmlCore.unit_move snap_in)
 	elif int(action["kind"]) in [1,2]:
 		solo._move_toward(actor,Replay._vec3(action["dest"]),float(action["band_in"]),false)
 	var table_us := Time.get_ticks_usec()-started
