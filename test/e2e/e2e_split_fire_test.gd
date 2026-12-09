@@ -74,6 +74,11 @@ func _team(pid: int, unit_name: String, pos: Vector3) -> GameUnit:
 	return u
 
 
+## The split-fire ask's weapon names (one seam for every case below).
+func _offered(shooter: GameUnit, target: GameUnit) -> Array:
+	return _main._solo_split_fire_offer_names(shooter, target)
+
+
 func test_dead_bearer_weapon_is_not_offered_for_split() -> void:
 	# NML-983 (maintainer game, heavy weapon team at 1/3 models): the split ask still listed every
 	# gun. A weapon whose every pinned bearer is DEAD must not be offered — its volley would roll
@@ -84,7 +89,8 @@ func test_dead_bearer_weapon_is_not_offered_for_split() -> void:
 	var bearer := shooter.models[2] as ModelInstance
 	bearer.is_alive = false
 	bearer.node.visible = false
-	var names: Array = _main._solo_split_fire_offer_names(shooter, foe)
+	await E2EBoot.start_activation(_main, shooter)   # the offer reads the core's volley of the open activation
+	var names: Array = _offered(shooter, foe)
 	assert_array(names) \
 		.override_failure_message("NML-983: a weapon with every pinned bearer dead was still offered for split fire (offered: %s)" % [names]) \
 		.not_contains(["Launcher"])
@@ -96,8 +102,94 @@ func test_alive_bearer_weapons_stay_offered() -> void:
 	# eat living specialists (nor units without per-model loadout data, which keep ratio scaling).
 	var shooter := _team(1, "TeamAlive", Vector3.ZERO)
 	var foe := _armed(2, "FoeAlive", Vector3(8.0 * INCH, 0, 0), [])
-	var names: Array = _main._solo_split_fire_offer_names(shooter, foe)
+	await E2EBoot.start_activation(_main, shooter)
+	var names: Array = _offered(shooter, foe)
 	assert_array(names).contains(["Rifle", "Launcher"])
+
+
+## volley_shots DOOR: a Limited weapon already fired this game is out of the core's volley, so the split ask must not
+## offer it (and the volley's tracers must not show it); the unspent gun stays. A target out of every weapon's reach gets
+## no name at all: the offer never names a weapon for a shot the core would not fire.
+func test_spent_limited_weapon_is_neither_offered_nor_shown() -> void:
+	var shooter := _armed(1, "Gunner", Vector3.ZERO, ["Rifle", "Missile"])
+	((shooter.source_data as OPRApiClient.OPRUnit).weapons[1] as OPRApiClient.OPRWeapon).special_rules = ["Limited"] as Array[String]
+	var foe := _armed(2, "FoeL", Vector3(8.0 * INCH, 0, 0), [])
+	var far := _armed(2, "FoeFar", Vector3(40.0 * INCH, 0, 0), [])
+	_main.solo_controller.mark_limited_used(shooter, {"name": "Missile"})
+	await E2EBoot.start_activation(_main, shooter)
+	var core: Object = _main.solo_controller._core_node_ready()
+	var h := int((CoreActivation._sessions[shooter.unit_id] as Dictionary)["handle"])
+	var before := JSON.stringify(core.plain_of(h))
+	var names: Array = _offered(shooter, foe)
+	assert_str(JSON.stringify(core.plain_of(h))).override_failure_message("the query changed the live session's state").is_equal(before)
+	assert_array(names) \
+		.override_failure_message("a spent Limited weapon was offered for split fire (offered: %s)" % [names]) \
+		.contains_exactly(["Rifle"])
+	assert_array(_offered(shooter, far)).is_empty()
+	var shown: Array = CoreActivation.volley_record(_main, shooter, foe).map(
+		func(sh: Dictionary) -> String: return str((sh["profile"] as Dictionary).get("name", "")))
+	assert_array(shown).contains_exactly(["Rifle"])
+
+
+## volley_shots DOOR, RED on the table's list: a weapon that reaches the target on its printed range but not through the
+## target's Ranged Shrouding (-4"/-6") is kept by the core's volley with 0 attacks: no tracer, but the split ask still offers
+## it (NML-983: a living weapon that cannot fire at THIS target is exactly what the ask sends at the other one). The table's
+## own list cut it before the offer, so the player could never split it away.
+func test_a_weapon_shrouding_puts_out_of_reach_is_still_offered_for_split() -> void:
+	var shooter := _armed(1, "Rifles", Vector3.ZERO, ["Rifle"])
+	var cannon := OPRApiClient.OPRWeapon.new()
+	cannon.name = "Cannon"
+	cannon.range_value = 36
+	cannon.attacks = 1
+	(shooter.source_data as OPRApiClient.OPRUnit).weapons.append(cannon)
+	var foe := _armed(2, "Veiled", Vector3(21.0 * INCH, 0, 0), [])
+	foe.unit_properties["special_rules"] = ["Ranged Shrouding"]
+	await E2EBoot.start_activation(_main, shooter)
+	var names: Array = _offered(shooter, foe)
+	assert_array(names) \
+		.override_failure_message("the shrouded target: the Rifle that cannot reach it must stay offered for split (offered: %s)" % [names]) \
+		.contains_exactly(["Rifle", "Cannon"])
+	var fires := {}
+	for sh in CoreActivation.volley_record(_main, shooter, foe):
+		fires[str((sh["profile"] as Dictionary).get("name", ""))] = int(sh["attacks"])
+	assert_dict(fires).override_failure_message("the core's record: the Rifle fires nothing at the shrouded target").is_equal({"Rifle": 0, "Cannon": 1})
+
+
+## volley_shots DOOR cost: the offer and the tracers ask the core once per call; a 20-model unit against a 10-model
+## target must stay far below a frame hitch. Prints the worst of 10 calls (the PR body quotes it).
+func test_volley_record_cost_on_a_big_unit() -> void:
+	var at: Array = []
+	for i in 20:
+		at.append(Vector3(float(i % 5) * 1.2 * INCH, 0, float(i / 5) * 1.2 * INCH))
+	var shooter := E2EBoot.make_unit(_main, 1, "Horde", at)
+	var opr := OPRApiClient.OPRUnit.new()
+	var ws: Array[OPRApiClient.OPRWeapon] = []
+	for wn in ["Rifle", "Pistol", "Launcher"]:
+		var w := OPRApiClient.OPRWeapon.new()
+		w.name = wn
+		w.range_value = 24
+		w.attacks = 2
+		w.count = 20 if wn != "Launcher" else 2
+		ws.append(w)
+	opr.weapons = ws
+	shooter.source_type = "opr"
+	shooter.source_data = opr
+	_main.opr_army_manager.game_units[shooter.unit_id] = shooter
+	var tat: Array = []
+	for i in 10:
+		tat.append(Vector3(14.0 * INCH + float(i % 5) * 1.2 * INCH, 0, float(i / 5) * 1.2 * INCH))
+	var foe := E2EBoot.make_unit(_main, 2, "Wall", tat)
+	_main.opr_army_manager.game_units[foe.unit_id] = foe
+	await E2EBoot.start_activation(_main, shooter)
+	var worst := 0
+	var names: Array = []
+	for k in 10:
+		var t0 := Time.get_ticks_usec()
+		names = _offered(shooter, foe)
+		worst = maxi(worst, Time.get_ticks_usec() - t0)
+	print("volley_shots cost: worst of 10 offer calls %.2f ms (20 models x 3 weapons vs 10 models)" % (worst / 1000.0))
+	assert_array(names).contains_exactly(["Rifle", "Pistol", "Launcher"])
+	assert_int(worst).is_less(250000)
 
 
 func test_declared_split_fires_each_group_at_its_target(timeout := 240000) -> void:

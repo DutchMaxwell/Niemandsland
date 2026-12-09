@@ -1426,27 +1426,34 @@ func _solo_ensure_playing_phase() -> void:
 		_solo_begin_rapid_ambush_round_one()
 
 
-## Re-Deployment at the game-start transition (wave 7): the AI counter-deploys up to two
-## carriers now that the human's arrangement is final; human carriers get a rules reminder.
-func _solo_run_redeployment() -> void:
+## Re-Deployment at the game-start transition: the rules core re-places the AI side's units (up to two, alternating,
+## the side that activates next first: round 1's opener, the roll-off winner); a human army holding the rule is told
+## what the player may do by hand - the game does not judge the player's re-deployment yet.
+func _solo_run_redeployment(opener: int = 0) -> void:
 	if solo_controller == null:
 		return
-	for r in solo_controller.redeployment_pass():
+	var winner_is_ai := bool(_solo_deploy_fsm.get("winner_is_ai", true))
+	var first: int = opener if opener == 1 or opener == 2 else (solo_controller.ai_slot if winner_is_ai else solo_controller.human_slot)
+	for r in solo_controller.redeployment_pass(first):
 		var rd := r as Dictionary
 		if battle_log != null:
 			_log_rule_event(BattleLog.Category.MOVEMENT,
 				"Re-Deployment: %s is removed and deployed again (%.1f\" nearer a marker) — %s" % [
 				(rd["unit"] as GameUnit).get_name(), float(rd["gain_in"]), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(rd["unit"] as GameUnit))], true)
-	if battle_log != null and opr_army_manager != null:
-		var yours: PackedStringArray = []
+	if battle_log != null and opr_army_manager != null and not solo_ai_slots.has(solo_controller.human_slot):
+		var carrier: GameUnit = null
 		for u in opr_army_manager.get_game_units_for_player(solo_controller.human_slot):
 			var gu := u as GameUnit
-			if gu != null and gu.get_alive_count() > 0 and RulesRegistry.unit_rule_active(gu, "Re-Deployment") \
-					and not (gu.has_method("is_attached") and gu.is_attached()):
-				yours.append(gu.get_name())
-		if not yours.is_empty():
+			if gu != null and gu.get_alive_count() > 0 and not (gu.has_method("is_attached") and gu.is_attached()):
+				carrier = SoloController.redeploy_carrier_of(gu)
+				if carrier != null:
+					break
+		if carrier != null:
 			battle_log.log_event(BattleLog.Category.GENERAL,
-				"Re-Deployment: you may remove up to two of yours and deploy them again now (%s)" % ", ".join(yours), false)
+				("Re-Deployment (%s): you may now remove up to two of your units from the table, any units, and deploy them "
+				+ "again (the book: players alternate one unit at a time, %s first; the AI has already placed its own). "
+				+ "Move them by hand - the game does not check this yet.")
+				% [carrier.get_name(), "the AI" if winner_is_ai else "you"], false)
 
 
 ## Rapid Ambush (army-book: "Counts as having Ambush, but may be deployed at the start of any round,
@@ -2262,6 +2269,7 @@ func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 	# phase gate — every arena both-AI soak silently undercounted them.
 	opr_army_manager.start_game()
 	var opener: int = first_opener if (first_opener == 1 or first_opener == 2) else 1
+	_solo_run_redeployment(opener)   # both sides hold the book's Re-Deployment in a both-AI game too
 	await _solo_both_ai_opening()   # round 1's Growth markers, then Rapid Ambush (which may land before the first activation)
 	while not _solo_game_finished:
 		var round_no: int = opr_army_manager.current_round
@@ -12410,24 +12418,13 @@ func _solo_attack_after_split_choice(attacker: GameUnit, target: GameUnit, melee
 ## (and its attached heroes) against `target_a`. Extracted from the dialog so the offer list is
 ## testable headless (the dialog itself bypasses in headless runs).
 func _solo_split_fire_offer_names(attacker: GameUnit, target_a: GameUnit) -> Array:
-	var dist := solo_controller.nearest_melee_gap_in(attacker, target_a)
+	# volley_shots DOOR: the names come from the core's own volley selection (range, sight, spent Limited), never from
+	# a second table copy of it. A weapon merely without sight of THIS target stays offered (splitting it to the other
+	# target is what the ask is for); NML-983: one whose every bearer is dead is not (its volley rolls zero dice).
 	var names: Array = []
-	for grp in _solo_attack_groups(attacker, dist, false, target_a):
-		var member := (grp as Dictionary).get("member") as GameUnit
-		for p in (grp as Dictionary).get("profiles", []):
-			var pd := p as Dictionary
-			var n := str(pd.get("name", ""))
-			if n.is_empty() or names.has(n):
-				continue
-			# NML-983: a specialist weapon whose every pinned bearer is dead is not offered — its
-			# volley rolls zero dice (alive_bearers_of, the X2/B15 truth). The check is bearer-based,
-			# not attacks-based: a living weapon merely without sight of THIS target stays offered
-			# (splitting it to the other target is exactly what the ask is for). Units without
-			# per-model loadout data (-1) keep every name — ratio scaling can still fire them.
-			var copies: int = maxi(int(pd.get("count", 1)), 1)
-			if member != null and copies < member.models.size() \
-					and SoloController.alive_bearers_of(member, n) == 0:
-				continue
+	for shot in CoreActivation.volley_record(self, attacker, target_a):
+		var n := str((shot["profile"] as Dictionary).get("name", ""))
+		if not n.is_empty() and not names.has(n) and str(shot["why"]) != "no living bearers":
 			names.append(n)
 	return names
 
@@ -19422,18 +19419,20 @@ func _units_still_on_tray(slot: int = -1) -> Array:
 		pool = opr_army_manager.get_game_units_for_player(slot)
 	else:
 		pool = opr_army_manager.get_all_game_units()
+	var units: Array = []
+	var rows: Array = []
 	for u in pool:
 		var gu := u as GameUnit
-		if gu == null or gu.is_destroyed() or gu.get_alive_count() <= 0:
+		if gu == null:
 			continue
-		if gu.has_method("is_attached") and gu.is_attached():
-			continue
-		if SoloController.unit_in_reserve(gu) or SoloController.unit_has_ambush(gu):
-			continue
-		if opr_army_manager.transport_of(gu) != null:
-			continue
-		if _unit_is_off_table(gu, trect):
-			out.append(gu)
+		units.append(gu)
+		rows.append([not gu.is_destroyed() and gu.get_alive_count() > 0, gu.has_method("is_attached") and gu.is_attached(),
+			SoloController.unit_in_reserve(gu), SoloController.unit_has_ambush(gu), opr_army_manager.transport_of(gu) != null,
+			_unit_is_off_table(gu, trect)])
+	# The rules core decides which of them hold the start (`NmlCore.deploy_start_refusal`, p.6 "Once all units have been
+	# deployed, the game begins"); this packs each unit's facts and maps the answer back.
+	for i in (ClassDB.instantiate("NmlCore") as Object).call("deploy_start_refusal", JSON.stringify(rows)):
+		out.append(units[int(i)])
 	return out
 
 

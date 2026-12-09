@@ -1227,8 +1227,12 @@ func _snapshot() -> Dictionary:
 		for e in entries:   # 3.5: "<owner> rolled their ..." lines anywhere in the log, not only the tail
 			if str((e as Dictionary).get("text", "")).contains(" rolled their "):
 				state.rolled_lines.append(str(e["text"]))
-		for i in range(maxi(0, entries.size() - 8), entries.size()):
-			state.battle_log_tail.append(str((entries[i] as Dictionary).get("text", "")))
+		# The tail leaves out the autosave line: autosave also fires on a wall-clock timer, so whether it lands inside the
+		# last 8 lines differs between two runs of the same scenario (the determinism check compares the tails).
+		var texts: Array = entries.map(func(e: Dictionary) -> String: return str(e.get("text", ""))).filter(
+			func(t: String) -> bool: return not t.begins_with("Autosaved ("))
+		for i in range(maxi(0, texts.size() - 8), texts.size()):
+			state.battle_log_tail.append(texts[i])
 	return state
 
 
