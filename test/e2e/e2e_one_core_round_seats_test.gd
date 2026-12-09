@@ -36,7 +36,6 @@ func after_test() -> void:
 	_end_session()
 	CoreActivation.reset_all(_main)
 	CoreActivation._env = -1
-	CoreActivation._hotseat_env = -1
 	SoloController.mission_scoring = "end"
 	SoloController.mission_markers = []
 	SoloController.mission_vp = [0, 0]
@@ -204,7 +203,6 @@ func _run_hotseat(round_no: int, core_on: bool, with_controller: bool) -> Dictio
 		SoloHarness.controller(_main)
 		_main.solo_controller.game_rounds = 4
 	CoreActivation._env = 1 if core_on else 0
-	CoreActivation._hotseat_env = 1
 	await _main.hotseat_record_activation(1)   # P1 ends its last unit -> hands turn to P2
 	var lines: Array = []
 	var on_entry := func(e: Dictionary) -> void: lines.append("%d|%s" % [int(e["category"]), str(e["text"])])
@@ -380,7 +378,6 @@ func _assert_mixed_expired(seat: String, unit: GameUnit) -> void:
 
 func test_all_four_seats_expire_round_spell_records_and_keep_once_and_game(timeout := 120000) -> void:
 	CoreActivation._env = 1
-	CoreActivation._hotseat_env = 1
 	# 1. Solo
 	_end_session()
 	RoundHarness.clear_controller(_main)
