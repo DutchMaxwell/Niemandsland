@@ -9732,12 +9732,15 @@ static func _gate_in(v: float) -> String:
 	return str(int(v)) if is_equal_approx(v, floorf(v)) else "%.1f" % v
 
 
-## Live bases of one slot's units on the table as [{"pos", "radius"}], optionally without one unit.
+## Live bases of one slot's units on the table as [{"pos", "radius"}], optionally without one unit. A model still on
+## its side tray (off the table) is no deployed unit: it never counts for a distance gate ("within 6\" of a friendly
+## unit", "more than 12\" from enemy units") nor as an enemy of the AI's placement.
 func bases_of_slot(slot: int, except_unit: GameUnit = null, non_scout_only: bool = false,
 		non_vanguard_only: bool = false) -> Array:
 	var out: Array = []
 	if army_manager == null:
 		return out
+	var half := _table_half_extents()
 	for u in army_manager.get_game_units_for_player(slot):
 		var gu := u as GameUnit
 		if gu == null or gu == except_unit or gu.get_alive_count() <= 0 or unit_in_reserve(gu):
@@ -9750,6 +9753,8 @@ func bases_of_slot(slot: int, except_unit: GameUnit = null, non_scout_only: bool
 			var mi := m as ModelInstance
 			if mi != null and mi.node != null and is_instance_valid(mi.node):
 				var p := mi.node.global_position
+				if absf(p.x) > half.x or absf(p.z) > half.y:
+					continue   # on the side tray
 				out.append({"pos": Vector2(p.x, p.z), "radius": model_base_radius_m(mi)})
 	return out
 
