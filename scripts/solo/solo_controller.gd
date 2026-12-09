@@ -181,7 +181,7 @@ const MELEE_REACH_IN_V36 := 3.0     # rules 3.6 strike reach across (MEL-08, EPO
 const MELEE_VERTICAL_IN_V36 := 3.0  # rules 3.6 strike reach up or down (MEL-08, EPOCH_73_V36)
 const BASE_CONTACT_IN := 1.0       # nominal centre-to-centre gap of two standard ~25 mm bases at contact (~1")
 ## A charge closes the REAL base-to-base gap plus this hair so the nearest models land firmly in contact
-## (the target's body-only planner zone clamps them to exact contact; snap_charge clears any residual).
+## (the target's body-only planner zone clamps them to exact contact; the core door's charge snap clears any residual).
 ## Not a rule value — a contact epsilon (field-test finding 3: a charge within band fell short of contact).
 const CHARGE_CONTACT_MARGIN_IN := 0.25
 ## THE table's engage distance (GF/AoF Advanced Rules v3.5.1 p.8/p.9): the base-edge gap within which
@@ -2687,13 +2687,12 @@ const PREVIEW_STATE := ["last_move_paths", "last_flow_order", "last_move_budget_
 
 
 ## Automodus step 1.2 (#1828): the landing preview is the ONE executor in a sandbox, never a second
-## truth. execute_intent (plus the charge snap main's _run_human_attack makes when the charge reaches)
-## runs under _preview_depth: no broadcast, no decision record, no move record, no cast plan. The
+## truth. execute_intent (a charge lands on the core move door's snap) runs under _preview_depth: no
+## broadcast, no decision record, no move record, no cast plan. The
 ## landing is read, `probe` reads its lines while the models still stand there, then the models and
 ## every executor scratch field go back. Returns {landing: [{model, pos, radius_m}], can_shoot, lines}.
 func preview_intent(intent: Dictionary, probe := Callable()) -> Dictionary:
 	var unit := intent["unit"] as GameUnit
-	var target := intent.get("target") as GameUnit
 	var models := _moving_models(unit)
 	var spots := _positions_of(models)
 	var saved := {}
@@ -2702,9 +2701,6 @@ func preview_intent(intent: Dictionary, probe := Callable()) -> Dictionary:
 		saved[field] = value.duplicate(true) if value is Array or value is Dictionary else value
 	_preview_depth += 1
 	var report := execute_intent(intent.duplicate(), ActIntent.blank_report(unit))
-	if int(intent["action"]) == AiDecision.Action.CHARGE and target != null \
-			and nearest_melee_gap_in(unit, target) <= MELEE_ENGAGE_IN:
-		snap_charge(unit, target)
 	var landing: Array = []
 	for m in models:
 		landing.append({"model": m, "pos": (m as ModelInstance).node.global_position,
@@ -5417,6 +5413,57 @@ static func model_base_radius_m(model: ModelInstance) -> float:
 	if shape == null:
 		return SeparationChecker.DEFAULT_BASE_RADIUS_M
 	return shape.bounding_radius()
+
+
+## One model's sight shape for the core (an `NmlSight` blocker row): where it stands, its circumscribing base radius (the
+## one radius truth above) and its base axes in mm (0, 0 = round), so the core reads the height off its own table.
+static func sight_row(model: ModelInstance) -> PackedFloat64Array:
+	var node: Node3D = model.node if model != null else null
+	var pos: Vector3 = node.global_position if node != null and is_instance_valid(node) else Vector3.ZERO
+	var axes := sight_axes_mm(model)
+	return PackedFloat64Array([pos.x, pos.y, pos.z, model_base_radius_m(model), axes.x, axes.y])
+
+
+## The base axes (mm) of an OVAL model - its ACTUAL base, a per-model Tough upgrade included - else (0, 0) for round.
+static func sight_axes_mm(model: ModelInstance) -> Vector2:
+	if model == null or model.unit == null or model.unit.unit_properties == null:
+		return Vector2.ZERO
+	var tough: int = int(model.properties.get("tough", 0)) if model.properties else 0
+	var props: Dictionary = OPRArmyManager.effective_base_props(model.unit.unit_properties, tough)
+	if not props.get("base_is_oval", false):
+		return Vector2.ZERO
+	return Vector2(float(props.get("base_width_mm", 32)), float(props.get("base_depth_mm", 32)))
+
+
+## A model's height (metres) off the core's base table at the game's rules epoch (`NmlSight.shaped_height_m`): the eye
+## every sight caller uses. A null model is a 32 mm infantry model.
+static func sight_height_m(model: ModelInstance) -> float:
+	var axes := sight_axes_mm(model)
+	if _sight_heights == null:
+		_sight_heights = ClassDB.instantiate("NmlSight")
+	return float(_sight_heights.shaped_height_m(model_base_radius_m(model), axes.x, axes.y, AiActRecorder.rules_epoch))
+
+
+static var _sight_heights: Object = null
+
+
+## Representative sight height (METRES) of a unit: its TALLEST alive model incl. attached heroes, each off the core's
+## table, floored at a 32 mm infantry model (core `sight::unit_height_m`). The shooting gate's cylinder and the sight
+## fan's eye both read it.
+static func unit_sight_height_m(unit: GameUnit) -> float:
+	var h: float = sight_height_m(null)
+	if unit == null:
+		return h
+	var members: Array = [unit]
+	if unit.has_method("get_attached_heroes"):
+		members = members + unit.get_attached_heroes()
+	for mm in members:
+		var member := mm as GameUnit
+		if member == null:
+			continue
+		for m in member.get_alive_models():
+			h = maxf(h, sight_height_m(m))
+	return h
 
 
 ## The largest base radius among the moving models (unit + attached heroes) — the planner clearance.
@@ -8809,7 +8856,7 @@ func _charge_move(unit: GameUnit, target: GameUnit, band_in: float) -> int:
 	# the target's body-only zone is an unreachable Theta* goal, so the router returned a straight line and the
 	# model STALLED at the first obstacle instead of bending around it (the detour never happened). Aimed at
 	# the boundary the goal is reachable, the route bends around obstacles, and the model lands at contact; any
-	# sub-epsilon residual is closed by the melee snap (snap_charge, within MELEE_ENGAGE_IN). Capped at the band.
+	# sub-epsilon residual is closed by the core move door's charge snap. Capped at the band.
 	var travel := minf(band_in, gap)
 	var centre := unit_centre(unit)
 	var goal := centre + Vector3(dir.x, 0.0, dir.y) * (travel * INCHES_TO_METERS)
@@ -8848,57 +8895,9 @@ static func trails_cross_unit_bases(trails: Array, target_models: Array, extra_r
 	return false
 
 
-## Charge snap (field-test finding 5): rigidly translate the whole charging unit so its NEAREST model lands
-## in clean base contact with the nearest enemy model, PRESERVING formation and thereby bringing the rest of
-## the unit forward in coherency — GF/AoF v3.5.1 p.8: "Charging models must move … to get into base contact
-## with an enemy model … or as close as possible, whilst still maintaining unit coherency." (The defender's
-## own pull-in — "all models from the target unit that are not in base contact … must move by up to 3” to
-## get into base contact … maintaining unit coherency", p.9 — is a SEPARATE rule, surfaced as a reminder.)
-## A rigid translation keeps every relative spacing, so coherency is preserved by construction. Returns the
-## snap distance in inches (0 when already in contact, or nothing to move). Positions broadcast for MP.
+## The charge snap of the last move, in inches: the core move door (`NmlCore.unit_move`) snaps a charge into base
+## contact itself (GF/AoF 3.6 Charge Moves) and reports `snap_in`; CoreActivation.unit_move stores it here.
 var last_core_snap_in := 0.0
-func snap_charge(charger: GameUnit, target: GameUnit, max_snap_in: float = -1.0) -> float:
-	var models := _moving_models(charger)
-	if models.is_empty():
-		return 0.0
-	var nv := nearest_charge_vector(charger, target)
-	var best_gap: float = float(nv.get("gap", INF))
-	var best_dir: Vector2 = nv.get("dir", Vector2.ZERO)
-	if best_gap <= SeparationChecker.BASE_CONTACT_EPSILON_INCHES:
-		var s := last_core_snap_in
-		last_core_snap_in = 0.0
-		return s
-	last_core_snap_in = 0.0
-	if best_gap == INF or best_dir == Vector2.ZERO:
-		return 0.0   # degenerate — nothing to snap
-	# Budget clamp (maintainer 2026-07-22, the 6.8" finding): the snap is MOVEMENT and must fit the
-	# remaining move budget. A clamped snap that cannot reach contact snaps nothing — the caller's
-	# falls-short branch handles it (p.8 "or as close as possible": no contact, no fight).
-	if max_snap_in >= 0.0 and best_gap > max_snap_in + SeparationChecker.BASE_CONTACT_EPSILON_INCHES:
-		return -best_gap   # negative = residual gap, contact NOT reached within budget
-	var delta2 := best_dir * (best_gap * INCHES_TO_METERS)
-	var delta := Vector3(delta2.x, 0.0, delta2.y)
-	var positions := _positions_of(models)
-	var moved: Array = []
-	for p in positions:
-		moved.append((p as Vector3) + delta)
-	_apply_model_positions(models, moved)
-	face_nearest_enemy(charger, target)
-	return best_gap
-
-
-## Remaining move budget (inches) after the last executed move: the activation budget minus the
-## LONGEST single-model path arc (the legality metric — p.11 difficult cap applies per model).
-## The charge snap spends from this remainder; 0 when the paths already consumed the budget.
-func last_move_remaining_in() -> float:
-	var max_arc := 0.0
-	for mp in last_move_paths:
-		var pts: Array = (mp as Dictionary).get("path", [])
-		var arc := 0.0
-		for i in range(maxi(0, pts.size() - 1)):
-			arc += MoveIntent.distance_inches(pts[i] as Vector3, pts[i + 1] as Vector3)
-		max_arc = maxf(max_arc, arc)
-	return maxf(0.0, last_move_budget_in - max_arc)
 
 
 ## PILE-IN (GF v3.5.1 p.9 "Determine Attacks", wording verified — live-test Bug 18): "Once all
