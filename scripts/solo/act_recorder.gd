@@ -259,7 +259,7 @@ const EPOCH_79_EV_MOVED_ROUND := 79
 ## Hold or a plain Advance, as `AiPlanner._policy_candidates` does. Nothing in the table gates on it.
 const EPOCH_80_ROLLOUT_CUMBERSOME := 80
 ## The core's frozen `EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF` (acts.rs): the core keeps a once morale buff through a Shaken unit's
-## auto-failed morale test, as `_solo_morale_test` does (#2804). Nothing in the table gates on it.
+## auto-failed morale test, as the core morale step does (#2804). Nothing in the table gates on it.
 const EPOCH_81_SHAKEN_KEEPS_MORALE_BUFF := 81
 ## The core's frozen `EPOCH_82_IGNORE_BY_NAME` (acts.rs): the core rolls a bypassed wound against a wound-ignore rule that is not
 ## named Regeneration, as `_solo_ignore_wounds` does. Nothing in the table gates on it.

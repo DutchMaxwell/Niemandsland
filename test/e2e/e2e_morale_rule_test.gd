@@ -55,7 +55,7 @@ func test_morale_changes_the_actual_test_outcome_and_names_the_bonus() -> void:
 			break
 	assert_int(chosen_seed).is_greater_equal(0)
 	_main.seed_tray_rng(chosen_seed)
-	await _main._solo_morale_test(unit, "Fixture")
+	await MoraleHarness.morale_test(_main, unit, "Fixture")
 	assert_bool(unit.is_shaken).is_false()
 	var text := ""
 	for entry in _main.battle_log.entries():
