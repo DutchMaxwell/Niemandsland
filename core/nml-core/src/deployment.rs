@@ -4672,6 +4672,74 @@ pub fn settle_verdicts(
     out
 }
 
+/// D7 — one unit held in reserve at a round start: Ambush and its aliases, an Ambush Re-Deployment return, a
+/// mission reserve. The caller lists only alive units still off the table.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct HeldReserve {
+    pub key: String,
+    /// Rapid Ambush (army books 3.6): "may be deployed at the start of any round, including the first".
+    pub rapid: bool,
+    /// Ambush Re-Deployment's return date, 0 = none: "deploy it as if it had Ambush at the beginning of the next
+    /// round" — that round only, not later.
+    pub return_round: i64,
+    /// A mission reserve arrives only in the round its arrival roll succeeded (`Some(0)` = not rolled in).
+    pub mission_round: Option<i64>,
+}
+
+/// D7 (M2) — whether `u` may arrive at the start of `round`. GF v3.6 p.13 Ambush: "at the start of any round after
+/// the first"; Rapid Ambush from round 1; a Re-Deployment return in its round only; a mission reserve in the round
+/// its roll succeeded (the table's `SoloController.may_arrive_this_round`).
+pub fn may_arrive(u: &HeldReserve, round: i64) -> bool {
+    if let Some(r) = u.mission_round {
+        return r == round;
+    }
+    if u.return_round > 0 {
+        return round == u.return_round;
+    }
+    round >= if u.rapid { 1 } else { 2 }
+}
+
+/// D7 — the round-start arrival hand-over the table asks about: `held` per side ([slot 1, slot 2]), `opener` = the
+/// side that activates next, `last` = the side that placed last (none at the start), `passed` = a side that said
+/// "none this round" or has no legal spot left (dry for the rest of this round).
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct ArrivalTurn {
+    pub round: i64,
+    pub opener: u8,
+    pub last: Option<u8>,
+    pub held: [Vec<HeldReserve>; 2],
+    pub passed: [bool; 2],
+}
+
+/// Whose arrival it is: `slot` (`None` = the round's arrivals are over), the keys that side may land now, and
+/// whether the other side is dry.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct ArrivalStep {
+    pub slot: Option<u8>,
+    pub ready: Vec<String>,
+    pub alone: bool,
+}
+
+/// D7 (M1) — the ONE source of the round-start arrival order. GF v3.6 p.13: "Players alternate in placing Ambush
+/// units, starting with the player that activates next." A side with nothing that may arrive, or that passed, is
+/// skipped; both dry = done.
+pub fn arrival_next(t: &ArrivalTurn) -> ArrivalStep {
+    let ready = |k: usize| -> Vec<String> {
+        if t.passed[k] {
+            return Vec::new();
+        }
+        t.held[k].iter().filter(|u| may_arrive(u, t.round)).map(|u| u.key.clone()).collect()
+    };
+    let r = [ready(0), ready(1)];
+    let opener = if t.opener == 2 { 2 } else { 1 };
+    match alternate(opener, t.last, [r[0].len(), r[1].len()]) {
+        None => ArrivalStep::default(),
+        Some((slot, _, alone)) => ArrivalStep { slot: Some(slot), ready: r[usize::from(slot - 1)].clone(), alone },
+    }
+}
+
 #[cfg(test)]
 #[path = "tests/deployment/mod.rs"]
 mod family_tests;
