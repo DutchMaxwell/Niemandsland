@@ -16,8 +16,8 @@ use crate::{
 pub struct DangerousArgs {
     pub dice: i64, pub unstable: bool, pub wreck: bool, pub cite: String,
     pub human_owner: bool, pub check_morale: bool, pub skip_hero: bool, pub ask_hero_morale: bool,
-    /// `MoraleArgs::land` for the test the wounds trigger.
-    pub land: bool,
+    /// `MoraleArgs::land` / `MoraleArgs::alloc` for the test the wounds trigger.
+    pub land: bool, pub morale_alloc: String,
 }
 
 #[derive(Debug)]
@@ -31,13 +31,36 @@ pub enum DangerousStep {
 #[derive(Debug, Clone, Default)]
 pub struct WoundMoraleArgs {
     pub alive_before: i64, pub wounds_before: i64, pub cause: String,
-    pub melee: bool, pub skip_hero: bool, pub ask_hero_morale: bool, pub land: bool,
+    pub melee: bool, pub skip_hero: bool, pub ask_hero_morale: bool,
+    pub land: bool, pub human_owner: bool, pub morale_alloc: String,
 }
 
-enum AllocIn { Ask, Auto, Slots(Vec<usize>) }
-enum Pending { Bad(usize), Ask(Box<(Vec<String>, Vec<LogLine>, Vec<Landing>)>) }
+pub(crate) enum AllocIn { Ask, Auto, Slots(Vec<usize>) }
+/// An open allocation choice: its options, and the lines and landings said up to it.
+pub(crate) type AllocAsk = Box<(Vec<String>, Vec<LogLine>, Vec<Landing>)>;
+enum Pending { Bad(usize), Ask(AllocAsk) }
 
-fn parse_alloc(choice: &str, id: &str) -> Result<AllocIn, String> {
+impl AllocIn {
+    /// Names choice `id` on the transcript: unanswered (`Ask`) or answered (`Slots`); `Auto` names nothing.
+    pub(crate) fn offer(&self, tray: &mut crate::dice::Tray, id: &str) {
+        match self {
+            AllocIn::Ask => tray.offer_wound_alloc(id.to_string(), None),
+            AllocIn::Slots(s) => tray.offer_wound_alloc(id.to_string(), Some(s.clone())),
+            AllocIn::Auto => {}
+        }
+    }
+}
+
+/// The step's answer at choice `id` once the landing reached it: `Err(slot)` = an answer outside the options, `Ok` = still
+/// unanswered; `None` = answered or never reached.
+pub(crate) fn pending_alloc(tray: &crate::dice::Tray, id: &str) -> Option<Result<AllocAsk, usize>> {
+    let c = tray.feed()?.wound_choices.iter().find(|c| c.id == id && c.reached.is_some())?;
+    if let Some(bad) = c.bad { return Some(Err(bad)); }
+    let opts = c.reached.as_ref().map(|(_, s, _)| s.iter().map(|n| format!("slot:{n}")).collect()).unwrap_or_default();
+    c.answer.is_none().then(|| Ok(Box::new((opts, c.lines.clone(), c.landings.clone()))))
+}
+
+pub(crate) fn parse_alloc(choice: &str, id: &str) -> Result<AllocIn, String> {
     if choice.is_empty() { return Ok(AllocIn::Ask); }
     if choice == "auto" { return Ok(AllocIn::Auto); }
     choice.split(',').map(|s| s.strip_prefix("slot:")?.parse::<usize>().ok()).collect::<Option<Vec<_>>>()
@@ -55,6 +78,11 @@ pub fn step_dangerous(
     let Some(i) = state.roster.keys.iter().position(|k| k == key) else { return DangerousStep::Refused("unknown unit".into()) };
     let alloc_id = format!("wound_alloc:dangerous:{key}:0");
     let alloc_in = match parse_alloc(choice, &alloc_id) { Ok(a) => a, Err(r) => return DangerousStep::Refused(r) };
+    let morale_id = format!("wound_alloc:morale:{key}:0");
+    let morale_in = match parse_alloc(if args.land && args.human_owner { &args.morale_alloc } else { "auto" }, &morale_id) {
+        Ok(a) => a,
+        Err(r) => return DangerousStep::Refused(r),
+    };
     let dice = if args.dice > 0 { args.dice } else {
         dangerous_dice(statics, state, state, i, seams, None, Cover::Board(terrain), &mut ShootResult::default(), false)
     };
@@ -72,6 +100,7 @@ pub fn step_dangerous(
                 AllocIn::Auto => {}
             }
         }
+        morale_in.offer(tray, &morale_id);
         if args.wreck {
             let cite = if args.cite.is_empty() { CITE } else { args.cite.as_str() };
             tray.say(|| combat_line("dangerous", side, format!("{name} takes its Dangerous Terrain test after the wreck ({cite})")));
@@ -86,7 +115,7 @@ pub fn step_dangerous(
         let wounds = dangerous_wounds(&faces);
         shot.rolls.push(Roll { kind: "attack", count: dice, target: DANGEROUS_TARGET, faces, owner: name.clone() });
         let starved0 = tray.feed().and_then(|f| f.starved_at).is_some_and(|(idx, _)| idx == 0);
-        let (mut wounds_landed, mut pending, mut hero_ask, mut morale) = (0, None, None, None);
+        let (mut wounds_landed, mut pending, mut hero_ask, mut morale, mut morale_pending) = (0, None, None, None, None);
         if !starved0 && wounds > 0 {
             let before = chain_snapshot(&next, i, tray);
             let picked = open_alloc_id(&next, i, &alloc_id, (wounds, 0), tray);
@@ -107,20 +136,30 @@ pub fn step_dangerous(
                     if let Some(t) = shooting_morale_line(&next, statics, seams, us, i, alive_before, wounds_before) { tray.say(|| combat_line("morale", side, t)); }
                     if args.ask_hero_morale && hero_morale_available(statics, &next, i, seams) { hero_ask = Some((tray.all_lines(), tray.all_landings())); }
                     else {
-                        let margs = MoraleArgs { cause: Some("Dangerous terrain".into()), use_hero: !args.skip_hero, land: args.land, ..MoraleArgs::default() };
+                        let margs = MoraleArgs { cause: Some("Dangerous terrain".into()), use_hero: !args.skip_hero, land: args.land,
+                            human_owner: args.human_owner, alloc: args.morale_alloc.clone(), ..MoraleArgs::default() };
                         morale = Some(tray_morale_step(&mut next, statics, i, &margs, true, seams, tray, &mut shot));
+                        morale_pending = pending_alloc(tray, &morale_id);
                     }
                 }
             }
         }
-        (next, shot, wounds, wounds_landed, pending, hero_ask, morale)
+        (next, shot, wounds, wounds_landed, pending, hero_ask, morale, morale_pending)
     }, |out| &out.1.rolls);
     match step {
         Step::NeedRoll { index, faces, kind, count, target, owner, lines, landings, .. } =>
             DangerousStep::NeedRoll { index, faces, kind, count, target, owner, skip_great_banner: skip_gb, lines, landings },
         Step::Refused { reason, .. } => DangerousStep::Refused(reason),
-        Step::Done((state, _, wounds, wounds_landed, pending, hero_ask, morale), lines, landings) => {
+        Step::Done((state, _, wounds, wounds_landed, pending, hero_ask, morale, morale_pending), lines, landings) => {
             if let Some(Pending::Bad(b)) = pending { return DangerousStep::Refused(format!("slot:{b} is not an option of {alloc_id}")); }
+            match (morale_pending, morale.as_ref()) {
+                (Some(Err(b)), _) => return DangerousStep::Refused(format!("slot:{b} is not an option of {morale_id}")),
+                (Some(Ok(ask)), Some(m)) => {
+                    let (options, lines, landings) = *ask;
+                    return DangerousStep::NeedChoice { id: morale_id, options, owner: key.into(), wounds: m.self_wounds, lines, landings };
+                }
+                _ => {}
+            }
             if let Some(Pending::Ask(b)) = pending {
                 return DangerousStep::NeedChoice { id: alloc_id, options: b.0, owner: key.into(), wounds, lines: b.1, landings: b.2 };
             }
@@ -142,7 +181,8 @@ pub fn step_wound_morale(
     if !shooting_morale_trigger(state, statics, seams, us, i, args.alive_before, args.wounds_before) { return None; }
     let margs = MoraleArgs {
         melee: args.melee, cause: Some(if args.cause.is_empty() { "Dangerous terrain".into() } else { args.cause.clone() }),
-        use_hero: !args.skip_hero, ask_hero_morale: args.ask_hero_morale, land: args.land, ..MoraleArgs::default()
+        use_hero: !args.skip_hero, ask_hero_morale: args.ask_hero_morale, land: args.land, human_owner: args.human_owner,
+        alloc: args.morale_alloc.clone(), ..MoraleArgs::default()
     };
     let mut out = step_morale(statics, state, key, &margs, seams, supplied);
     if let Some(t) = shooting_morale_line(state, statics, seams, us, i, args.alive_before, args.wounds_before) {
@@ -269,13 +309,27 @@ mod tests {
         ));
     }
 
-    /// `land`: the test the Dangerous wounds trigger lands its No Retreat self-wound too, after the Dangerous landing.
+    /// `land`: the test the wounds trigger lands its No Retreat self-wound too, and a human owner places it
+    /// (`wound_alloc:morale:<unit>:0`, answered in `morale_alloc`) after the Dangerous wounds' own choice.
     #[test]
-    fn land_lands_the_triggered_tests_no_retreat_wound() {
-        let (st, mut statics) = squad_state(4, 1, 5);
+    fn land_places_the_triggered_tests_no_retreat_wound() {
+        let (mut st, mut statics) = squad_state(4, 1, 5);
         statics[0].ctx.no_retreat = true;
-        let args = DangerousArgs { dice: 4, check_morale: true, land: true, ..Default::default() };
-        match step_dangerous(&statics, &st, "a", &Terrain::absent(), &args, step_seams(EPOCH_73_V36), &[vec![1, 1, 5, 6], vec![2], vec![1, 5]], "") {
+        st.kits[0] = Rc::new((0..4).map(|w| Kit { wounds_max: 1, weapons: vec![w], equipment: 0 }).collect());
+        let t = Terrain::absent();
+        let faces = [vec![1, 1, 5, 6], vec![2], vec![1, 5]];
+        let run = |morale_alloc: &str| {
+            let args = DangerousArgs { dice: 4, check_morale: true, human_owner: true, land: true, morale_alloc: morale_alloc.into(), ..Default::default() };
+            step_dangerous(&statics, &st, "a", &t, &args, step_seams(EPOCH_73_V36), &faces, "auto")
+        };
+        let options = match run("") {
+            DangerousStep::NeedChoice { id, options, wounds, .. } => {
+                assert_eq!((id.as_str(), wounds, options.len()), ("wound_alloc:morale:a:0", 1, 2));
+                options
+            }
+            other => panic!("expected the morale allocation choice, got {other:?}"),
+        };
+        match run(&options[1]) {
             DangerousStep::Done { state, morale: Some(m), landings, .. } => {
                 assert_eq!((m.outcome, m.self_wounds, state.alive[0]), (Morale::Passed, 1, 1));
                 assert_eq!(landings.len(), 2, "the Dangerous landing, then the self-wound's: {landings:?}");

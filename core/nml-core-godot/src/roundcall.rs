@@ -131,8 +131,13 @@ pub fn morale_args_of(opts: &VarDictionary) -> (MoraleArgs, Option<u32>) {
     (MoraleArgs {
         melee: flag("melee", false), charged_by_enemy: !flag("own_charge", false), cause,
         over_in: opt_f("over_in"), charge_from_in: opt_f("charge_from_in"), use_hero: flag("use_hero", true), ask_hero_morale: flag("ask_hero_morale", false),
-        land: flag("land", false),
+        land: flag("land", false), human_owner: flag("human_owner", false), alloc: morale_alloc_of(opts),
     }, epoch)
+}
+
+/// The owner's answer to `wound_alloc:morale:<unit>:0` (opts "morale_alloc"; "" = not answered yet).
+fn morale_alloc_of(opts: &VarDictionary) -> String {
+    opts.get("morale_alloc").map_or_else(String::new, |v| plain::text(&v))
 }
 
 pub fn supplied_of(arr: &VarArray) -> Result<Vec<Vec<u8>>, &'static str> {
@@ -153,9 +158,10 @@ pub fn morale_step_of(state: &State, step: MoraleStep) -> VarDictionary {
             d.set("kind", kind); d.set("count", count); d.set("target", target);
             d.set("owner", owner.as_str()); d.set("skip_great_banner", skip_great_banner); d.set("lines", &actcall::lines_of(&lines));
         }
-        MoraleStep::NeedChoice { id, options, owner, lines } => {
+        MoraleStep::NeedChoice { id, options, owner, wounds, lines, landings } => {
             d.set("step", "need_choice"); d.set("id", id.as_str()); d.set("options", &options_of(&options));
-            d.set("owner", owner.as_str()); d.set("lines", &actcall::lines_of(&lines));
+            d.set("owner", owner.as_str()); d.set("wounds", wounds); d.set("lines", &actcall::lines_of(&lines));
+            d.set("landings", &actcall::landings_of(state, &landings));
         }
         MoraleStep::Done { outcome, self_wounds, already_shaken, skip_great_banner, lines, landings } => {
             d.set("step", "done"); d.set("outcome", outcome); d.set("self_wounds", self_wounds);
@@ -173,7 +179,7 @@ pub fn dangerous_args_of(opts: &VarDictionary) -> (DangerousArgs, Option<u32>) {
         dice: opts.get("dice").map_or(0, |v| plain::int(&v)), unstable: flag("unstable", false), wreck: flag("wreck", false),
         cite: opts.get("cite").map_or_else(String::new, |v| plain::text(&v)), human_owner: flag("human_owner", false),
         check_morale: flag("check_morale", false), skip_hero: !flag("use_hero", true), ask_hero_morale: flag("ask_hero_morale", false),
-        land: flag("land", false),
+        land: flag("land", false), morale_alloc: morale_alloc_of(opts),
     }, opts.get("rules_epoch").and_then(|v| u32::try_from(plain::int(&v)).ok()))
 }
 
@@ -208,7 +214,7 @@ pub fn wound_morale_args_of(opts: &VarDictionary) -> (WoundMoraleArgs, Option<u3
         alive_before: opts.get("alive_before").map_or(0, |v| plain::int(&v)), wounds_before: opts.get("wounds_before").map_or(-1, |v| plain::int(&v)),
         cause: opts.get("cause").map_or_else(|| "Dangerous terrain".to_string(), |v| plain::text(&v)),
         melee: flag("melee", false), skip_hero: !flag("use_hero", true), ask_hero_morale: flag("ask_hero_morale", false),
-        land: flag("land", false),
+        land: flag("land", false), human_owner: flag("human_owner", false), morale_alloc: morale_alloc_of(opts),
     }, opts.get("rules_epoch").and_then(|v| u32::try_from(plain::int(&v)).ok()))
 }
 
