@@ -42,6 +42,9 @@ pub fn turn(query_json: &str) -> Result<VarDictionary, String> {
     d.set("phase_i", step.phase_i as i64);
     d.set("reserved_1", step.reserved[0] as i64);
     d.set("reserved_2", step.reserved[1] as i64);
+    d.set("alone", step.alone);
+    d.set("opens", step.opens);
+    d.set("skipped", &step.skipped.iter().map(|&i| i as i64).collect::<PackedInt64Array>());
     Ok(d)
 }
 

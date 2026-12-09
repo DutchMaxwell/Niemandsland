@@ -104,3 +104,22 @@ fn a_phase_owing_nothing_is_passed_and_a_reserve_side_sets_its_leftovers_aside()
     assert_eq!(slots(&v), vec![2, 2, 1, 1, 2, 2, 1, 2], "no reserve: the tail places the leftovers, slot 1 first");
     assert_eq!(end.reserved, [0, 0]);
 }
+
+#[test]
+fn the_answer_says_when_a_side_places_alone_and_which_phase_it_opens_or_passes() {
+    let s = TurnState { last: Some(1), ..st(1, [3, 3], [0, 0]) };
+    assert!(!deploy_next(&s).alone, "both sides have units: the turns alternate");
+    let s = TurnState { out: [false, true], ..s };
+    let step = deploy_next(&s);
+    assert!(step.alone && step.owed == 3, "the other side is out: this side places its rest");
+    // The Rescue with a one-unit defender (slot 2): its half of 1 is 0, passed; the attacker's half opens
+    let s = phased(&[(1, "half"), (0, "half")], [5, 1], [true, true]);
+    let step = deploy_next(&s);
+    assert_eq!((step.phase_i, step.skipped.clone(), step.opens, step.owed), (1, vec![0], true, 2));
+    let s = TurnState { phase_i: 1, phase_done: 1, main_placed: [1, 0], ..s };
+    let step = deploy_next(&s);
+    assert_eq!((step.opens, step.owed, step.skipped.len()), (false, 1, 0), "the phase goes on: not opened again");
+    let s = TurnState { phase_done: 2, main_placed: [2, 0], ..s };
+    let step = deploy_next(&s);
+    assert_eq!((step.stage, step.reserved, step.skipped.len()), (DeployStage::Scout, [3, 1], 0), "a paid phase is not passed");
+}

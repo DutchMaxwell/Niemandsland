@@ -2157,24 +2157,30 @@ pub struct TurnState {
 
 /// D6 — the answer at one hand-over: which stage, which slot places now (`None` = the deployment is done) and how
 /// many units it owes in this turn; `reserved` = the main units each side sets aside once the phases are over.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
 pub struct TurnStep {
     pub stage: DeployStage,
     pub slot: Option<u8>,
     pub owed: usize,
     pub phase_i: usize,
     pub reserved: [usize; 2],
+    /// No turn of the other side comes before this side's next placement (it places its rest, its phase or its tail).
+    pub alone: bool,
+    /// This answer begins phase `phase_i`: its side has placed nothing in it yet.
+    pub opens: bool,
+    /// The phases passed on the way to this answer because they owed nothing, in order.
+    pub skipped: Vec<usize>,
 }
 
 /// One-by-one alternation (GF v3.6 p.6 "the players continue alternating in placing one unit each"): the side
 /// after `last` (or `first` when the stage begins) places, a dry side is skipped, and a side alone places all it
 /// has left. `None` = both sides are dry.
-fn alternate(first: u8, last: Option<u8>, left: [usize; 2]) -> Option<(u8, usize)> {
+fn alternate(first: u8, last: Option<u8>, left: [usize; 2]) -> Option<(u8, usize, bool)> {
     let has = |s: u8| left[usize::from(s - 1)] > 0;
     let want = last.filter(|s| (1..=2).contains(s)).map_or(first, |s| 3 - s);
     let slot = [want, 3 - want].into_iter().find(|&s| has(s))?;
-    let owed = if has(3 - slot) { 1 } else { left[usize::from(slot - 1)] };
-    Some((slot, owed))
+    let alone = !has(3 - slot);
+    Some((slot, if alone { left[usize::from(slot - 1)] } else { 1 }, alone))
 }
 
 /// D6 — the ONE source of the deployment's turn order: whose turn it is at this hand-over, in which stage, and
@@ -2195,14 +2201,17 @@ pub fn deploy_next(st: &TurnState) -> TurnStep {
     };
     let reserved = [0, 1].map(|k| if st.reserve[k] { main_left(k) } else { 0 });
     let (mut stage, mut last, mut phase_i, mut done) = (st.stage, st.last, st.phase_i, st.phase_done);
+    let mut skipped = Vec::new();
+    let step = |stage, slot: Option<u8>, owed, phase_i, alone, opens, skipped| TurnStep {
+        stage, slot, owed, phase_i, reserved, alone, opens, skipped,
+    };
     loop {
-        let step = |stage, slot: Option<u8>, owed, phase_i| TurnStep { stage, slot, owed, phase_i, reserved };
         match stage {
             DeployStage::Main if !st.phases.is_empty() => (stage, phase_i, done) = (DeployStage::Phase, 0, 0),
             DeployStage::Main | DeployStage::Scout => {
                 let scouts = stage == DeployStage::Scout;
-                if let Some((slot, owed)) = alternate(first, last, left(stage, scouts)) {
-                    return step(stage, Some(slot), owed, phase_i);
+                if let Some((slot, owed, alone)) = alternate(first, last, left(stage, scouts)) {
+                    return step(stage, Some(slot), owed, phase_i, alone, false, skipped);
                 }
                 (stage, last) = if scouts { (DeployStage::Done, None) } else { (DeployStage::Scout, None) };
             }
@@ -2215,18 +2224,21 @@ pub fn deploy_next(st: &TurnState) -> TurnStep {
                 let start = st.main_placed[k].saturating_sub(done);
                 let n = phase_quota(share, st.main_total[k], start).min(st.main_total[k].saturating_sub(start));
                 if done < n {
-                    return step(stage, Some(k as u8 + 1), n - done, phase_i);
+                    return step(stage, Some(k as u8 + 1), n - done, phase_i, true, done == 0, skipped);
+                }
+                if !(st.stage == DeployStage::Phase && st.phase_done > 0 && phase_i == st.phase_i) {
+                    skipped.push(phase_i);   // a phase owing nothing, never begun
                 }
                 (phase_i, done) = (phase_i + 1, 0);
             }
             DeployStage::Tail => {
                 let owed = left(stage, false);
                 if let Some(k) = (0..2).find(|&k| !st.reserve[k] && owed[k] > 0) {
-                    return step(stage, Some(k as u8 + 1), owed[k], phase_i);
+                    return step(stage, Some(k as u8 + 1), owed[k], phase_i, true, false, skipped);
                 }
                 (stage, last) = (DeployStage::Scout, None);
             }
-            DeployStage::Done => return step(stage, None, 0, phase_i),
+            DeployStage::Done => return step(stage, None, 0, phase_i, false, false, skipped),
         }
     }
 }
@@ -2293,7 +2305,7 @@ fn run_turns(
 /// Both armies deployed in the catalog's PHASES (D7b): each phase's side places its quota of main
 /// units, most expensive first (stable), inside the phase's zone; gates ride per side. Whatever the
 /// phases leave over deploys in the last phase's zone, then the scouts alternate from `first` in
-/// each side's ORIGINAL zone — exactly the table's flow (`_solo_phase_open`).
+/// each side's ORIGINAL zone — exactly the table's flow (`_solo_phase_start`).
 #[allow(clippy::too_many_arguments)]
 pub fn deploy_phased(
     specs1: &[UnitSpec],
