@@ -74,12 +74,12 @@ func _seed_faces(want: Array) -> void:
 func test_banner_gives_nothing_for_a_spell_caused_test() -> void:
 	var u := _unit(1, ["Banner"])
 	_seed_faces([3])
-	var passed: bool = await _main._solo_morale_test(u, "t", false, "Spell Drain")
+	var passed: bool = await MoraleHarness.morale_test(_main, u, "t", false, "Spell Drain")
 	assert_bool(passed).override_failure_message(_log()).is_false()
 
 
 func test_bravery_aura_plus_one_also_on_a_spell_caused_test() -> void:
 	var u := _unit(1, ["Bravery Aura"])
 	_seed_faces([3])
-	var passed: bool = await _main._solo_morale_test(u, "t", false, "Spell Drain")
+	var passed: bool = await MoraleHarness.morale_test(_main, u, "t", false, "Spell Drain")
 	assert_bool(passed).override_failure_message("Bravery Aura lost its +1 on a spell-caused test:\n" + _log()).is_true()

@@ -44,7 +44,7 @@ func mark_model(kind: Kind, mi: ModelInstance, count: int) -> MeshInstance3D:
 	var eye := eye_of(mi)
 	if eye == Vector3.INF:
 		return null
-	var base_r := VolumetricLos.model_base_radius_m(mi)
+	var base_r := OPRArmyManager.mean_base_radius_m(mi)
 	var pip := mark(kind, eye, count, mi.node.global_position.y, base_r)
 	if pip != null:
 		flash_model(mi.node, kind)
@@ -55,8 +55,7 @@ func mark_model(kind: Kind, mi: ModelInstance, count: int) -> MeshInstance3D:
 static func eye_of(mi: ModelInstance) -> Vector3:
 	if mi == null or mi.node == null or not is_instance_valid(mi.node):
 		return Vector3.INF
-	return mi.node.global_position + Vector3.UP * VolumetricLos.height_in_for_base_mm(
-		VolumetricLos.model_base_radius_m(mi) * 2000.0) * VolumetricLos.INCHES_TO_METERS
+	return mi.node.global_position + Vector3.UP * SoloController.sight_height_m(mi)
 
 
 ## Brief 0.10 s Fresnel rim-flash via `bone_texture.gdshader`'s `hit_flash` instance uniform (no material copies,

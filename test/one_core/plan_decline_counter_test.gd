@@ -7,7 +7,8 @@ extends GdUnitTestSuite
 const IN2M := 0.0254
 
 
-## What `_core_plan` asks of the node, answering a decline with `reason` (or refusing the game header).
+## What `_core_plan` asks of the node, answering a decline with `reason` (or refusing the game header). It reads no
+## board: `capture_plain` answers 0, so `_act`'s charge gate gets no handle (and asks no door).
 class StubCore extends RefCounted:
 	var reason := "PlantedReason"
 	var header_ok := true
@@ -21,6 +22,8 @@ class StubCore extends RefCounted:
 		return "header refused"
 	func plan_with_rollout(_plain, _me, _statics, _sig) -> Dictionary:
 		return {"used": false, "unsupported": reason}
+	func capture_plain(_plain) -> int:
+		return 0
 
 
 func before_test() -> void:
