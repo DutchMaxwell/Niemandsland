@@ -90,15 +90,11 @@ static func target_check(main: Node, attacker: GameUnit, target: GameUnit) -> St
 
 
 ## The player's targeting window (shoot-target door suites): the unit it is open for
-## (null = closed), closing it, and the left click a player makes on `target` through the
+## (null = closed), and the left click a player makes on `target` through the
 ## handler the mouse feeds, at a canvas point the REAL pick ray resolves to `target`
 ## (false when no such point: a fixture failure for the caller to assert).
 static func targeting_unit(main: Node) -> GameUnit:
 	return main._solo_target_mode.get("unit")
-
-
-static func end_targeting(main: Node) -> void:
-	main._solo_end_targeting()
 
 
 static func click_target(main: Node, target: GameUnit) -> bool:
