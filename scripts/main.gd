@@ -6255,23 +6255,20 @@ func _solo_los_blockers(exclude_a: GameUnit, exclude_b: GameUnit) -> Object:
 	var rows := PackedFloat64Array()
 	var keys := PackedInt64Array()
 	var air := PackedByteArray()
-	if opr_army_manager == null:
-		return terrain_overlay.sight().with_blockers(rows, keys, air)
 	var excluded := {}
 	for id in _solo_los_chain_ids(exclude_a) + _solo_los_chain_ids(exclude_b):
 		excluded[id] = true
-	for g in opr_army_manager.get_all_game_units():
+	for g in (opr_army_manager.get_all_game_units() if opr_army_manager != null else []):
 		var gu := g as GameUnit
 		if gu == null or excluded.has(gu.get_instance_id()) or SoloController.unit_in_reserve(gu):
 			continue   # a reserve unit is off-table — it blocks no sight lines (findings 3/4)
-		var key: int = gu.get_instance_id()
 		var flies: bool = SoloController.is_aircraft(gu)
 		for m in gu.get_alive_models():
 			var node: Node3D = (m as ModelInstance).node
 			if node == null or not is_instance_valid(node):
 				continue
 			rows.append_array(SoloController.sight_row(m))
-			keys.append(key)
+			keys.append(gu.get_instance_id())
 			air.append(1 if flies else 0)
 	return terrain_overlay.sight().with_blockers(rows, keys, air)
 
