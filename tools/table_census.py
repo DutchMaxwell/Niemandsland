@@ -5,9 +5,11 @@ tools/table_census.json maps groups to "file:function" ids (a whole file when th
 no ':'). Per id: lines (function = its column-0 `func` up to the next top-level
 declaration; whole file = its line count) and callers: `name(` call sites (plus
 Callable/call("name") references) in scripts/ + tools/ (prod) and test/ (test). The
-report ends with `TABLE LINES LEFT: N`, committed as test/one_core/table_census.txt. The committed report carries
-two numbers per row (lines, prod callers); the printed report adds the test-caller column, so a test edit never
-moves the file. The manifest's planner_tags
+report ends with `TABLE LINES LEFT: N`. The report is NOT committed: a committed copy changed its TOTAL rows and
+counter in every census PR, so every merge left the other open PRs in conflict on a generated file. --check compares
+the report with the same report computed on the base commit (see below); the comparison reads two numbers per row
+(lines, prod callers), never the test-caller column the printed report adds, so a test edit never moves it. The
+manifest's planner_tags
 list EVERY column-0 function of the planner files under exactly one tag of tag_vocabulary; the report prints the
 function count and code lines per tag (no trailing blank/comment lines) just above the counter, which is unchanged.
 Below the tag table the printed report adds `TEST CALLERS BY TAG`: per tag the functions that have a caller in test/
@@ -36,16 +38,21 @@ adapter that is counted too, has no reason, holds a dice token or is gone, and t
 ai_layer or adapter lists while every one of its callers sits in the sweep.
 
   python3 tools/table_census.py            print the report
-  python3 tools/table_census.py --write    rewrite the committed report (lines and prod callers only)
+  python3 tools/table_census.py --write --txt PATH   write the report (lines and prod callers only) to a local file
   python3 tools/table_census.py --runtime census.json   print the report + the soak's table share of AI volleys
                                            (+ the SHADOW and DENY MODE sections when the soak carries them)
-  python3 tools/table_census.py --check    ratchet check: exit 1 if any census lines or prod callers grew above the
-                                           committed report (test-caller counts are printed, never compared or committed),
+  python3 tools/table_census.py --check    check against the BASE report: the report the base commit's own tool prints
+                                           on the base commit's tree (--base REF; default: in GitHub Actions the first
+                                           parent of the checked-out commit, i.e. the PR's base on a pull_request merge
+                                           commit and the previous main on a push; locally the merge base with
+                                           origin/main). Prints `TABLE LINES LEFT: base -> head`; rows that grew above the
+                                           base are red with the diff unless the PR carries the label `census-growth`
+                                           (growth_accepted: pull_request runs only; a push run warns). --check --txt
+                                           PATH compares with a report file instead (the old ratchet). Exit 1
                                            if a census/manifest entry is missing from code or manifest, if a planner
                                            function has no tag, if an unlisted prod caller appears ("file:function"
                                            or "@group"), or if an ai_layer entry breaks one of its guards (also red
-                                           for --write). Lower numbers pass with a notice to run --write. A listed
-                                           caller that is gone is fine on purpose.
+                                           for --write). A listed caller that is gone is fine on purpose.
   python3 tools/table_census.py --gate-tag gd_search   exit 1 while a test still calls a function of that tag and
                                            list each one as file:function (the gate for clearing the GDScript search)
   python3 tools/table_census.py --gate-file tools/x.gd --gate-tag gd_search,tools_only   the same gate for a tool
@@ -57,8 +64,12 @@ import argparse
 import bisect
 import difflib
 import json
+import os
 import re
+import subprocess
 import sys
+import tarfile
+import tempfile
 from pathlib import Path
 
 FUNC = re.compile(r"^(?:static\s+)?func\s+(\w+)")
@@ -642,6 +653,74 @@ def ratchet_check(root, old_text, want_text):
     return grown, missing, can_shrink
 
 
+def _git(root, *args):
+    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def default_base(root):
+    """The commit --check compares with when no --base is given. In GitHub Actions the first parent of the checked-out
+    commit: on a pull_request that is the base branch tip the merge commit was built on, on a push the previous commit.
+    The shallow checkout lacks it, so it is fetched by sha (depth 2: the commit and its parents). Locally the merge base
+    of HEAD and origin/main."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        head = _git(root, "rev-parse", "HEAD")
+        _git(root, "fetch", "--quiet", "--no-tags", "--depth=2", "origin", head)
+        return _git(root, "rev-parse", "HEAD^1")
+    return _git(root, "merge-base", "HEAD", "origin/main")
+
+
+def base_report(root, ref):
+    """The prod_only report of commit `ref`: its tree unpacked into a temporary directory and its OWN tool run there
+    (the base's tool, manifest and code, so a PR that changes the tool is compared with what main printed). A base
+    without the tool has no report ("")."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tar = Path(tmp) / "base.tar"
+        subprocess.run(["git", "-C", str(root), "archive", "-o", str(tar), ref], check=True)
+        tree = Path(tmp) / "tree"
+        with tarfile.open(tar) as t:
+            t.extractall(tree, filter="data")
+        tool = tree / "tools/table_census.py"
+        if not tool.exists():
+            return ""
+        out = subprocess.run([sys.executable, str(tool), "--root", str(tree)], capture_output=True, text=True)
+        return prod_only("".join(ln for ln in out.stdout.splitlines(True) if not ln.startswith("::")))
+
+
+GROWTH_LABEL = "census-growth"
+
+
+def growth_accepted(env=os.environ):
+    """(accepted, why) for census rows that grew above the base. Only a pull_request run in GitHub Actions can accept,
+    and only while the PR carries the label GROWTH_LABEL: read live from the REST API (a re-run after labelling sees it;
+    the hygiene workflow does not trigger on `labeled`), else from the event payload. A push run is not the gate (the
+    PR run is, and main after an accepted merge must stay green): it warns. Outside Actions growth is red."""
+    if env.get("GITHUB_ACTIONS") != "true":
+        return False, "local run"
+    if env.get("GITHUB_EVENT_NAME") != "pull_request":
+        return True, f"{env.get('GITHUB_EVENT_NAME', 'non-PR')} run: the pull_request run is the gate"
+    try:
+        event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
+    except (KeyError, OSError, ValueError):
+        return False, "no event payload"
+    labels = {lb.get("name") for lb in event.get("pull_request", {}).get("labels", [])}
+    number, repo_name = event.get("pull_request", {}).get("number"), env.get("GITHUB_REPOSITORY", "")
+    try:
+        import urllib.request
+        req = urllib.request.Request(f"{env.get('GITHUB_API_URL', 'https://api.github.com')}/repos/{repo_name}/issues/"
+                                     f"{number}/labels", headers={"Accept": "application/vnd.github+json"})
+        if env.get("GITHUB_TOKEN"):
+            req.add_header("Authorization", f"Bearer {env['GITHUB_TOKEN']}")
+        with urllib.request.urlopen(req, timeout=10) as r:
+            labels = {lb.get("name") for lb in json.loads(r.read())}
+    except Exception:   # the API is a refresh only; the payload labels stand when it fails
+        pass
+    return (GROWTH_LABEL in labels), (f"label {GROWTH_LABEL}" if GROWTH_LABEL in labels else f"no label {GROWTH_LABEL}")
+
+
+def _counter(text):
+    return next((ln.split(":", 1)[1].strip() for ln in text.splitlines() if ln.startswith("TABLE LINES LEFT:")), "?")
+
+
 def group_of(reason):
     """The rule group a reason belongs to, shooter or target side: "weapon_rule:AP" / "target_weapon_rule:AP" -> "AP"."""
     reason = reason.removeprefix("target_")
@@ -774,7 +853,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     ap.add_argument("--manifest", type=Path)
-    ap.add_argument("--txt", type=Path)
+    ap.add_argument("--txt", type=Path, help="a report file: --write writes it, --check compares with it (old ratchet)")
+    ap.add_argument("--base", metavar="REF", help="--check: the commit whose report is the base (default: see --check)")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--write", action="store_true")
     mode.add_argument("--check", action="store_true")
@@ -796,7 +876,11 @@ def main(argv=None):
         ap.error("--runtime only extends the printed report (it is not deterministic, never committed)")
     if args.gate_tag and args.write:
         ap.error("--gate-tag only judges the printed report (nothing is written)")
-    txt_path = args.txt or args.root / "test/one_core/table_census.txt"
+    if args.write and not args.txt:
+        ap.error("--write needs --txt PATH: the report is not committed any more (--check computes the base report)")
+    if args.base and (args.txt or not args.check):
+        ap.error("--base only applies to --check without --txt")
+    txt_path = args.txt
     manifest = json.loads((args.manifest or args.root / "tools/table_census.json").read_text())
     vocab = set(manifest.get("tag_vocabulary", "").split())
     gate_tags = [t for t in args.gate_tag.split(",") if t] if args.gate_file else [args.gate_tag] if args.gate_tag else []
@@ -826,19 +910,31 @@ def main(argv=None):
     if args.write:
         txt_path.write_text(want)
     elif args.check:
-        old = txt_path.read_text() if txt_path.exists() else ""
+        if txt_path:
+            old, label = (txt_path.read_text() if txt_path.exists() else ""), "committed"
+        else:
+            base = args.base or default_base(args.root)
+            old, label = base_report(args.root, base), f"base {base[:9]}"
+            print(f"TABLE LINES LEFT: {_counter(old)} ({label}) -> {_counter(want)} (this tree)")
         grown, missing, can_shrink = ratchet_check(args.root, old, want)
-        if grown:
-            print("::error::table census counter is stale - run: python3 tools/table_census.py --write")
+        growth_red = bool(grown)
+        if grown and txt_path:
+            print(f"::error::table census counter is stale - run: python3 tools/table_census.py --write --txt {txt_path}")
+        elif grown:
+            accepted, why = growth_accepted()
+            growth_red = not accepted
+            print(f"::warning::table census grew above the base ({why}): rows below" if accepted else
+                  f"::error::table census grew above the base ({why}): rows below. A counted addition needs the PR label "
+                  f"{GROWTH_LABEL} and a reviewer approval line that names the growth; re-run the job after labelling")
             sys.stdout.writelines(difflib.unified_diff(prod_only(old).splitlines(1), want.splitlines(1),
-                                                       "committed", "current"))
+                                                       label, "current"))
         for ident in missing:
             print(f"::error::census function {ident} is missing from tools/table_census.json (still exists in code)")
-        if can_shrink:
-            print("::notice::census can shrink: run --write")
+        if can_shrink and txt_path:
+            print(f"::notice::census can shrink: run --write --txt {txt_path}")
         for callee, caller in bad:
             print(f"::error::new caller of {callee}: {caller} (not in allowed_callers of tools/table_census.json)")
-        return int(bool(grown) or bool(missing) or bool(bad) or bool(gate))
+        return int(growth_red or bool(missing) or bool(bad) or bool(gate))
     else:
         sys.stdout.write(text + (runtime_report(args.runtime) if args.runtime else ""))
     return int(bool(gate))

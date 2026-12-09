@@ -138,6 +138,7 @@
         "scripts/main.gd:_table_warn_deployment": "shows the refusal the core door deploy_break returned (through table_deploy_break)",
         "scripts/main.gd:_units_still_on_tray": "packs each unit's facts for the core door deploy_start_refusal and maps its answer back",
         "scripts/main.gd:_tray_names": "builds a log or prompt text from values other functions decided",
+        "scripts/main.gd:core_objectives_generate": "packs the board and mission for the core door objectives_generate and returns its stamp; decides nothing",
         "scripts/main.gd:solo_scout_band_words": "builds a log or prompt text from values other functions decided",
         "scripts/map_layout.gd:begin_marker_pick": "map tool: opens the marker pick mode",
         "scripts/map_layout.gd:begin_vip_pick": "map tool: opens the marker pick mode",
