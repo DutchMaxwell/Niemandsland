@@ -62,10 +62,6 @@ func after_activation(slot: int, eligible_counts: Dictionary) -> int:
 	return side_on_turn
 
 
-func round_over(eligible_counts: Dictionary) -> bool:
-	return _count(eligible_counts, slot_a) <= 0 and _count(eligible_counts, slot_b) <= 0
-
-
 ## The slot that opens the next round: the one that did NOT take this round's last activation
 ## (NONE if nobody activated).
 func next_round_opener() -> int:

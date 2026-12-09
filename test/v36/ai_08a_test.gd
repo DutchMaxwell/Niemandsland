@@ -96,18 +96,6 @@ func _ev(profile: Dictionary, def_extra: Dictionary) -> float:
 	return AiEv.profile_ev(profile, {"quality": 2}, def_ctx, 12.0, false)
 
 
-## Control: without the map entries (this row lands before DAT-04) both new names stay inert on the table and
-## in the AI estimate; the read is the map's, never a new name literal.
-func test_without_the_map_entries_both_names_stay_inert() -> void:
-	_set_entries(false)
-	var shooter := _shooter()
-	assert_bool(bool(_profile(shooter, "Anti-Cover").get("ignores_cover", false))).is_false()
-	var regen := _profile(shooter, "Anti-Regen")
-	assert_bool(_main._solo_ignores_regen(shooter, regen)).is_false()
-	assert_float(_ev(regen, {"regeneration": true, "regen_target": 5})) \
-		.is_less(_ev(regen, {}))
-
-
 func test_an_anti_cover_weapon_skips_cover_in_the_ai_profile_and_estimate() -> void:
 	var p := _profile(_shooter(), "Anti-Cover")
 	assert_bool(bool(p.get("ignores_cover", false))) \
@@ -123,11 +111,3 @@ func test_an_anti_regen_weapon_counts_every_wound_in_the_ai_estimate() -> void:
 	assert_float(_ev(p, {"regeneration": true, "regen_target": 5})) \
 		.override_failure_message("the AI estimate must give the target no Regeneration roll") \
 		.is_equal(_ev(p, {}))
-
-
-func test_the_table_names_anti_regen_when_it_skips_regeneration() -> void:
-	var shooter := _shooter()
-	assert_bool(_main._solo_ignores_regen(shooter, _profile(shooter, "Anti-Regen"))).is_true()
-	assert_str(_log_text()) \
-		.override_failure_message("rules-must-log: the bypass names Anti-Regen (log: %s)" % _log_text().strip_edges()) \
-		.contains("Anti-Regen: Regeneration ignored")

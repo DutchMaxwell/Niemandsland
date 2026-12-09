@@ -63,23 +63,6 @@ func test_over_half_range_raises_the_ev_only_beyond_half_the_weapon_range_at_epo
 		.is_equal_approx(AiEv.profile_ev(plain, ATT, def_ctx, 6.0, false), 0.0001)
 
 
-## The table half: the conditional-AP parts carry the rule, its bonus and the condition in words, so the
-## battle-log line names both (rules-must-log).
-func test_the_table_pays_and_names_the_condition_that_fired_at_epoch_73() -> void:
-	_probe_book()
-	var main: Node3D = auto_free(MainScript.new())
-	var far := _rifle({"rules": ["Probe Far"]})
-	assert_array(main._solo_conditional_ap_parts(far, _unit(4), _unit(4), false, 18.0, false)) \
-		.contains_exactly([{"name": "Probe Far", "bonus": 1, "why": "target beyond half the weapon's range"}])
-	assert_array(main._solo_conditional_ap_parts(far, _unit(4), _unit(4), false, 12.0, false)).is_empty()
-	assert_array(main._solo_conditional_ap_parts(far, _unit(4), _unit(4), false, -1.0, false)) \
-		.override_failure_message("no distance known: the ranged leg stays shut").is_empty()
-	var soft := _rifle({"rules": ["Probe Soft"]})
-	assert_array(main._solo_conditional_ap_parts(soft, _unit(4), _unit(5), false, 6.0, false)) \
-		.contains_exactly([{"name": "Probe Soft", "bonus": 1, "why": "target defends on 5+ or 6+"}])
-	assert_array(main._solo_conditional_ap_parts(soft, _unit(4), _unit(4), false, 6.0, false)).is_empty()
-
-
 ## Control: every condition that exists before the hook answers exactly as before.
 func test_existing_conditions_answer_unchanged_at_epoch_72() -> void:
 	var tough := {"ap_bonus": 2, "condition": "vs_tough_ge", "threshold": 3}

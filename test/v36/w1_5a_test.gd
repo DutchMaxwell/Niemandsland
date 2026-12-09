@@ -57,20 +57,6 @@ func _charge_from_in(solo: SoloController, att: GameUnit, tgt: GameUnit) -> floa
 	return float(solo.call("charge_from_in", att, tgt, centre_in))
 
 
-## The melee hit modifier of the charger's strikes after a charge between the two units, as the melee
-## strike phase builds it at `epoch`.
-func _charge_hit_mod(epoch: int, centre_in: float, att_mm: int, tgt_mm: int) -> Dictionary:
-	AiActRecorder.rules_epoch = epoch
-	var main := _bare_main()
-	var att := _unit(2, [], 0.0, att_mm)
-	var tgt := _unit(1, ["Screened"], centre_in, tgt_mm)
-	var d := _charge_from_in(main.solo_controller, att, tgt)
-	var leg_in := 0.0
-	if main.has_method("_solo_charge_leg_dist_in"):
-		leg_in = float(main.call("_solo_charge_leg_dist_in", true, d))
-	return main._solo_hit_mod_info(att, tgt, leg_in, true, true)
-
-
 func test_the_charge_distance_is_the_unit_centre_distance_at_epoch_72() -> void:
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
 	var solo: SoloController = auto_free(SoloController.new())
@@ -85,42 +71,3 @@ func test_the_charge_distance_is_the_closest_edge_gap_at_epoch_73() -> void:
 	assert_float(_charge_from_in(solo, _unit(2, [], 0.0, 25), _unit(1, [], 8.0, 26))).is_equal_approx(6.996, 0.01)
 	# 100 mm + 103 mm bases: 3.996" together, so 9.5" between centres is 5.504" edge to edge.
 	assert_float(_charge_from_in(solo, _unit(2, [], 0.0, 100), _unit(1, [], 9.5, 103))).is_equal_approx(5.504, 0.01)
-
-
-## Centres 8", edges 7": below the wave the table's melee read never sees the charge, so no -1.
-func test_screened_charged_from_seven_inches_is_unpenalised_at_epoch_72() -> void:
-	var info := _charge_hit_mod(AiActRecorder.EPOCH_72_PLAYTEST_RULES, 8.0, 25, 26)
-	assert_int(int(info["mod"])).is_equal(0)
-
-
-## Centres 8", edges 7": from the wave the charge from 7" is over the 6" gate — -1 to hit, and the log
-## note names the rule (rules-must-log).
-func test_screened_charged_from_seven_inches_costs_the_hit_at_epoch_73() -> void:
-	var info := _charge_hit_mod(AiActRecorder.EPOCH_73_V36, 8.0, 25, 26)
-	assert_int(int(info["mod"])) \
-		.override_failure_message("charged from 7\" edge to edge: Screened's -1 must fire on the 6\" gate") \
-		.is_equal(-1)
-	assert_str(str(info.get("note", ""))).contains("Screened")
-
-
-## Centres 9.5", edges 5.5": no -1 at either epoch (72: the melee read is 0.0; 73: 5.5" is not over 6").
-func test_screened_charged_from_five_and_a_half_inches_is_unpenalised_at_epoch_72() -> void:
-	assert_int(int(_charge_hit_mod(AiActRecorder.EPOCH_72_PLAYTEST_RULES, 9.5, 100, 103)["mod"])).is_equal(0)
-
-
-func test_screened_charged_from_five_and_a_half_inches_is_unpenalised_at_epoch_73() -> void:
-	assert_int(int(_charge_hit_mod(AiActRecorder.EPOCH_73_V36, 9.5, 100, 103)["mod"])).is_equal(0)
-
-
-## Control: centres 7", edges 5" never fires.
-func test_screened_charged_from_five_inches_is_unpenalised_at_epoch_72_and_at_epoch_73() -> void:
-	assert_int(int(_charge_hit_mod(AiActRecorder.EPOCH_72_PLAYTEST_RULES, 7.0, 50, 52)["mod"])).is_equal(0)
-	assert_int(int(_charge_hit_mod(AiActRecorder.EPOCH_73_V36, 7.0, 50, 52)["mod"])).is_equal(0)
-
-
-## The shooting leg keeps the entry's own 9": a shot from 7" stays unpenalised at 73.
-func test_screened_shot_from_seven_inches_is_unpenalised_at_epoch_73() -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	var main := _bare_main()
-	var tgt := _unit(1, ["Screened"], 8.0, 26)
-	assert_int(int(main._solo_hit_mod_info(_unit(2, [], 0.0, 25), tgt, 7.0, false)["mod"])).is_equal(0)

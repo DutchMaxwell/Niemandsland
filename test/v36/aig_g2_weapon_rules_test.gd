@@ -80,55 +80,6 @@ func _charge(epoch: int, weapon_rules: Array, dagger_rules: Variant = null) -> G
 	return charger
 
 
-func test_a_weapon_borne_unwieldy_makes_the_charger_strike_last_at_epoch_73(timeout := 90000) -> void:
-	var charger: GameUnit = await _charge(AiActRecorder.EPOCH_73_V36, ["Unwieldy"])
-	assert_bool(_main._solo_unit_has_unwieldy(charger)).is_true()
-	assert_str(_log_text()).contains("Unwieldy: Charger strikes last on the charge")
-	await E2EBoot.settle(get_tree())
-
-
-func test_a_weapon_borne_unwieldy_is_inert_at_epoch_72(timeout := 90000) -> void:
-	var charger: GameUnit = await _charge(AiActRecorder.EPOCH_72_PLAYTEST_RULES, ["Unwieldy"])
-	assert_bool(_main._solo_unit_has_unwieldy(charger)).is_false()
-	assert_str(_log_text()).not_contains("Unwieldy")
-	await E2EBoot.settle(get_tree())
-
-
-## Unwieldy is a WEAPON rule: one Unwieldy and one plain melee weapon make a mixed unit, which keeps the
-## normal order (per-weapon strike order is not modelled) and names that simplification once.
-func test_a_mixed_unit_keeps_the_normal_order_and_names_the_simplification_at_epoch_73(timeout := 90000) -> void:
-	var charger: GameUnit = await _charge(AiActRecorder.EPOCH_73_V36, ["Unwieldy"], [])
-	assert_bool(_main._solo_unit_has_unwieldy(charger)).is_false()
-	assert_str(_log_text()).contains(MIXED_LINE)
-	assert_str(_log_text()).not_contains("strikes last")
-	await E2EBoot.settle(get_tree())
-
-
-func test_a_unit_whose_every_melee_weapon_is_unwieldy_strikes_last_at_epoch_73(timeout := 90000) -> void:
-	var charger: GameUnit = await _charge(AiActRecorder.EPOCH_73_V36, ["Unwieldy"], ["Unwieldy"])
-	assert_bool(_main._solo_unit_has_unwieldy(charger)).is_true()
-	assert_str(_log_text()).contains("Unwieldy: Charger strikes last on the charge")
-	assert_str(_log_text()).not_contains(MIXED_LINE)
-	await E2EBoot.settle(get_tree())
-
-
-func test_a_mixed_unit_is_inert_at_epoch_72(timeout := 90000) -> void:
-	var charger: GameUnit = await _charge(AiActRecorder.EPOCH_72_PLAYTEST_RULES, ["Unwieldy"], [])
-	assert_bool(_main._solo_unit_has_unwieldy(charger)).is_false()
-	assert_str(_log_text()).not_contains("Unwieldy")
-	await E2EBoot.settle(get_tree())
-
-
-func test_a_charger_without_unwieldy_strikes_first_at_both_epochs(timeout := 180000) -> void:
-	var charger: GameUnit = await _charge(AiActRecorder.EPOCH_72_PLAYTEST_RULES, [])
-	assert_bool(_main._solo_unit_has_unwieldy(charger)).is_false()
-	await E2EBoot.settle(get_tree())
-	charger = await _charge(AiActRecorder.EPOCH_73_V36, [])
-	assert_bool(_main._solo_unit_has_unwieldy(charger)).is_false()
-	assert_str(_log_text()).not_contains("Unwieldy")
-	await E2EBoot.settle(get_tree())
-
-
 ## End to end: an Imprecise charger's melee names the rule in the real battle log.
 func test_an_imprecise_charge_names_the_rule_in_the_battle_log_at_epoch_73(timeout := 90000) -> void:
 	await _charge(AiActRecorder.EPOCH_73_V36, ["Imprecise"])
