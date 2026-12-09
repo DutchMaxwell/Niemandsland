@@ -128,7 +128,7 @@ pub fn unit_report(bases: &[Base], max_chain_in: f64, slack_in: f64) -> Report {
                 let mut near: Option<(usize, f64)> = None;
                 for &j in &comps[main] {
                     let g = gap_in(&bases[i], &bases[j]);
-                    if near.map_or(true, |(_, d)| g < d) {
+                    if near.is_none_or(|(_, d)| g < d) {
                         near = Some((j, g));
                     }
                 }
