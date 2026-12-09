@@ -24,7 +24,7 @@
     "deploy_dead": [],
     "activation_start": [],
     "ai_volley": [],
-    "human_shoot": ["scripts/main.gd:_solo_attack_groups"],
+    "human_shoot": [],
     "melee_charge": [],
     "hit_save_shared": [],
     "dangerous_morale": [],
@@ -170,7 +170,6 @@
     }
   },
   "allowed_callers": {
-    "scripts/main.gd:_solo_attack_groups": ["scripts/main.gd:_solo_split_fire_offer_names", "scripts/solo/core_activation.gd:_human_shots"],
     "scripts/deployment_roll_off.gd:_host_roll": ["scripts/deployment_roll_off.gd:on_command", "scripts/deployment_roll_off.gd:press"],
     "scripts/deployment_roll_off.gd:_init": ["scripts/coherency_checker.gd:_get_max_spread_pair", "scripts/core_self_heal.gd:run", "scripts/loading_overlay.gd:<file>", "scripts/radial_menu.gd:<file>", "scripts/relay_multiplayer_peer.gd:<file>", "scripts/separation_visualizer.gd:<file>", "scripts/trees_library.gd:apply_manifest_text", "scripts/undo_manager.gd:_emit_changed", "scripts/vfx/model_auras.gd:settle"],
     "scripts/deployment_roll_off.gd:_rng": ["@deploy_sequence"],
@@ -425,8 +424,8 @@
     "scripts/solo/ai_ev.gd:over_in_gate": ["@hit_save_shared", "@planner_shared"],
     "scripts/solo/ai_ev.gd:bane_boost_window": ["@hit_save_shared"],
     "scripts/solo/ai_ev.gd:bane_applies": ["@hit_save_shared", "@planner_shared", "scripts/solo/ai_ev.gd:profile_ev"],
-    "scripts/solo/ai_ev.gd:stamp_sergeant": ["@move_tree", "scripts/main.gd:_run_ai_shooting", "scripts/main.gd:_solo_attack_groups", "scripts/solo/solo_controller.gd:_aircraft_heading", "scripts/solo/solo_controller.gd:_book_attack_claims", "scripts/solo/solo_controller.gd:_debuff_value_on_target_attack", "scripts/solo/solo_controller.gd:_debuff_value_on_target_defense", "scripts/solo/solo_controller.gd:_flank_goal", "scripts/solo/solo_controller.gd:_modifier_delta", "scripts/solo/solo_controller.gd:_modifier_value_on_attack", "scripts/solo/solo_controller.gd:_modifier_value_on_defense", "scripts/solo/solo_controller.gd:_shoot_ev_now", "scripts/solo/solo_controller.gd:_solve_position", "scripts/solo/solo_controller.gd:activation_payoff", "scripts/solo/solo_controller.gd:best_shoot_target_now", "scripts/solo/solo_controller.gd:charge_dangerous_toll", "scripts/solo/solo_controller.gd:melee_futile_against", "scripts/solo/solo_controller.gd:nearest_human_unit"],
-    "scripts/solo/ai_ev.gd:stamp_conditional_ap": ["scripts/main.gd:_run_ai_shooting", "scripts/main.gd:_solo_attack_groups"],
+    "scripts/solo/ai_ev.gd:stamp_sergeant": ["@move_tree", "scripts/main.gd:_run_ai_shooting", "scripts/solo/solo_controller.gd:_aircraft_heading", "scripts/solo/solo_controller.gd:_book_attack_claims", "scripts/solo/solo_controller.gd:_debuff_value_on_target_attack", "scripts/solo/solo_controller.gd:_debuff_value_on_target_defense", "scripts/solo/solo_controller.gd:_flank_goal", "scripts/solo/solo_controller.gd:_modifier_delta", "scripts/solo/solo_controller.gd:_modifier_value_on_attack", "scripts/solo/solo_controller.gd:_modifier_value_on_defense", "scripts/solo/solo_controller.gd:_shoot_ev_now", "scripts/solo/solo_controller.gd:_solve_position", "scripts/solo/solo_controller.gd:activation_payoff", "scripts/solo/solo_controller.gd:best_shoot_target_now", "scripts/solo/solo_controller.gd:charge_dangerous_toll", "scripts/solo/solo_controller.gd:melee_futile_against", "scripts/solo/solo_controller.gd:nearest_human_unit"],
+    "scripts/solo/ai_ev.gd:stamp_conditional_ap": ["scripts/main.gd:_run_ai_shooting"],
     "scripts/solo/ai_ev.gd:_alias_gate_fires": ["@planner_shared", "scripts/solo/ai_ev.gd:profile_ev"],
     "scripts/solo/ai_ev.gd:profile_ev": ["@planner_shared", "scripts/main.gd:_solo_pick_overlay_target", "scripts/solo/ai_ev.gd:classify"],
     "scripts/solo/ai_ev.gd:block_chance": ["@planner_shared", "scripts/solo/ai_combat_math.gd:hit_ev", "scripts/solo/ai_ev.gd:block_chance_from", "scripts/solo/ai_ev.gd:profile_ev"],

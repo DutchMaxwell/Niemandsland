@@ -4,7 +4,7 @@ extends GdUnitTestSuite
 ##
 ## The seam is the twin of #231's: `_solo_validate_target` adds SoloController.shooting_range_bonus
 ## when it judges the target legal, so a boosted shooter may DECLARE a shot beyond its printed range —
-## but the per-weapon gate in `_solo_attack_groups` (the profile list `_run_human_shooting` and the
+## but the per-weapon gate of the core's volley (the profile list `_run_human_shooting` and the
 ## split-fire ask both roll) measured the PRINTED range only. Declaration allowed, volley silently
 ## empty: the exact silent-refusal shape the Aircraft fix closed from the other side.
 ##
@@ -41,7 +41,7 @@ func after_test() -> void:
 
 
 ## A player unit whose OPR source carries the given ranged weapons — the shape _solo_all_weapons and
-## _solo_attack_groups read. `weapons` entries: {name, range, attacks, count}.
+## the core's volley capture reads. `weapons` entries: {name, range, attacks, count}.
 func _armed(pid: int, unit_name: String, positions: Array, weapons: Array) -> GameUnit:
 	var u := E2EBoot.make_unit(_main, pid, unit_name, positions)
 	var i := 0
@@ -70,24 +70,32 @@ func _x_for_gap(gap_in: float) -> float:
 	return (gap_in + EDGE_SLACK_IN) * IN2M
 
 
-## The profile names of a human volley against `target` at the measured gap — exactly the list
-## _run_human_shooting rolls dice for.
+## A human volley against `target` as the core records it (`NmlCore.volley_shots` through
+## `CoreActivation.volley_record`) on a fresh capture of the board: every weapon it keeps, with its attacks.
+func _volley_record(attacker: GameUnit, target: GameUnit) -> Array:
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	var core: Object = _main.solo_controller._core_node_ready()
+	var h: int = CoreActivation.capture(_main, true, attacker)   # a fresh board: a rule set on the attacker since the last call is read
+	# Advance with no placement: the core takes it as the Hold it is (nothing moved).
+	var t := [{"t": "begin"}, {"t": "intent", "kind": 1, "shoot": target.unit_id, "no_step": true}]
+	var rec: Array = CoreActivation.volley_record(_main, attacker, target, h, t)
+	core.release(h)
+	return rec
+
+
 func _volley_weapons(attacker: GameUnit, target: GameUnit) -> Array:
-	var dist: float = _main.solo_controller.nearest_melee_gap_in(attacker, target)
 	var out: Array = []
-	for grp in _main._solo_attack_groups(attacker, dist, false, target):
-		for p in (grp as Dictionary).get("profiles", []):
-			out.append(str((p as Dictionary).get("name", "")))
+	for sh in _volley_record(attacker, target):
+		if int(sh["attacks"]) > 0:
+			out.append(str((sh["profile"] as Dictionary).get("name", "")))
 	return out
 
 
 ## Attacks the named profile rolls in that same volley (0 when it never fires).
 func _volley_attacks(attacker: GameUnit, target: GameUnit, weapon: String) -> int:
-	var dist: float = _main.solo_controller.nearest_melee_gap_in(attacker, target)
-	for grp in _main._solo_attack_groups(attacker, dist, false, target):
-		for p in (grp as Dictionary).get("profiles", []):
-			if str((p as Dictionary).get("name", "")) == weapon:
-				return int((p as Dictionary).get("attacks", 0))
+	for sh in _volley_record(attacker, target):
+		if str((sh["profile"] as Dictionary).get("name", "")) == weapon:
+			return int(sh["attacks"])
 	return 0
 
 
@@ -95,7 +103,7 @@ func test_royal_legion_volley_fires_beyond_the_printed_range(timeout := 120000) 
 	# 24" rifle + Royal Legion (+4") = 28" of reach; the target sits at 26" — outside the print, inside
 	# the bonus. The legality gate ALREADY allows this declaration, so the volley must roll dice too.
 	var gunner := _armed(1, "Legionaries", [Vector3.ZERO], [{"name": "Rifle", "range": 24, "attacks": 2}])
-	gunner.unit_properties["special_rules"] = ["Royal Legion"]
+	gunner.unit_properties.merge({"special_rules": ["Royal Legion"], "game_system": "aof", "faction_folder": "mummified_undead"}, true)   # the core reads the rule from its army book
 	var grunts := _armed(2, "Grunts", [Vector3(_x_for_gap(26.0), 0, 0)], [])
 	assert_int(SoloController.shooting_range_bonus(gunner)) \
 		.override_failure_message("fixture broken: Royal Legion did not resolve to +4\"") \
@@ -131,7 +139,7 @@ func test_without_the_bonus_the_same_shot_is_refused(timeout := 120000) -> void:
 		.not_contains(["Rifle"])
 	# … and the bonus is not a blanket permit either: beyond 28" the boosted unit is refused too.
 	var far := _armed(1, "Legionaries", [Vector3.ZERO], [{"name": "Rifle", "range": 24, "attacks": 2}])
-	far.unit_properties["special_rules"] = ["Royal Legion"]
+	far.unit_properties.merge({"special_rules": ["Royal Legion"], "game_system": "aof", "faction_folder": "mummified_undead"}, true)   # the core reads the rule from its army book
 	E2EBoot.place_unit_at(grunts, Vector3(_x_for_gap(32.0), 0, 0))
 	assert_str(_main._solo_validate_target(far, grunts, false)) \
 		.override_failure_message("Royal Legion (+4\") must not reach 32\" with a 24\" rifle") \
@@ -149,7 +157,8 @@ func test_spell_range_token_reaches_the_volley_too(timeout := 120000) -> void:
 	assert_array(_volley_weapons(gunner, grunts)) \
 		.override_failure_message("fixture broken: the unbuffed 24\" handgun already reached 28\"") \
 		.not_contains(["Handgun"])
-	gunner.unit_properties["spell_range_mod"] = 6
+	# A live +6" range token is a spell record on the unit (the table derives `spell_range_mod` from it; the core reads the record).
+	_main._solo_record_spell_mod(gunner, "Range Token", {"modifier": {"range_in": 6}, "duration": "round"})
 	assert_str(_main._solo_validate_target(gunner, grunts, false)) \
 		.override_failure_message("fixture broken: +6\" should make 28\" a legal declaration") \
 		.is_equal("")
@@ -168,7 +177,7 @@ func test_per_model_sighting_counts_at_the_boosted_reach(timeout := 120000) -> v
 	assert_int(_volley_attacks(gunner, grunts, "Rifle")) \
 		.override_failure_message("fixture broken: unbuffed, the rear model (26\") is out of a 24\" rifle's reach — expected the front model's share only") \
 		.is_equal(2)
-	gunner.unit_properties["special_rules"] = ["Royal Legion"]
+	gunner.unit_properties.merge({"special_rules": ["Royal Legion"], "game_system": "aof", "faction_folder": "mummified_undead"}, true)   # the core reads the rule from its army book
 	assert_int(_volley_attacks(gunner, grunts, "Rifle")) \
 		.override_failure_message("NML-929 — with +4\" both models reach (20\"/26\" vs 28\") but the per-model count still measured the printed 24\"") \
 		.is_equal(4)
@@ -182,7 +191,7 @@ func test_the_bonus_applies_before_the_target_side_shrink(timeout := 120000) -> 
 	# per-weapon gate is what decides — exactly the #231 construction.
 	var gunner := _armed(1, "Legionaries", [Vector3.ZERO],
 		[{"name": "Cannon", "range": 36, "attacks": 2}, {"name": "Pistol", "range": 8, "attacks": 2}])
-	gunner.unit_properties["special_rules"] = ["Royal Legion"]
+	gunner.unit_properties.merge({"special_rules": ["Royal Legion"], "game_system": "aof", "faction_folder": "mummified_undead"}, true)   # the core reads the rule from its army book
 	var shrouded := _armed(2, "Shrouded", [Vector3(_x_for_gap(7.0), 0, 0)], [])
 	shrouded.unit_properties["special_rules"] = ["Ranged Shrouding"]
 	assert_float(SoloController.effective_shoot_reach_in(12.0, shrouded)) \

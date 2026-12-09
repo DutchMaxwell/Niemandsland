@@ -4,7 +4,7 @@ extends GdUnitTestSuite
 ## The hover note already NAMED the shrink (e2e_negative_lines_test) — a label is not a rule. This
 ## suite drives the MECHANIC over the real scenes/main.tscn:
 ##   • the legality gate (_solo_validate_target) refuses an aircraft outside the SHRUNK reach;
-##   • the human volley's per-weapon gate (_solo_attack_groups — the profile list _run_human_shooting
+##   • the human volley's per-weapon gate (the core's volley record — the profile list _run_human_shooting
 ##     and the split-fire ask both roll) drops the profiles the -12" puts out of reach, and scales the
 ##     surviving profile by the models that reach at the SHRUNK range;
 ##   • the counter-probe: a close aircraft is shot normally, and a ground unit at the same distance
@@ -42,7 +42,7 @@ func after_test() -> void:
 
 
 ## A player unit whose OPR source carries the given ranged weapons — the shape _solo_all_weapons and
-## _solo_attack_groups read. `weapons` entries: {name, range, attacks, count}.
+## the core's volley capture reads. `weapons` entries: {name, range, attacks, count}.
 func _armed(pid: int, unit_name: String, positions: Array, weapons: Array) -> GameUnit:
 	var u := E2EBoot.make_unit(_main, pid, unit_name, positions)
 	var i := 0
@@ -71,24 +71,32 @@ func _x_for_gap(gap_in: float) -> float:
 	return (gap_in + EDGE_SLACK_IN) * IN2M
 
 
-## The profile names of a human volley against `target` at the measured gap — exactly the list
-## _run_human_shooting rolls dice for.
+## A human volley against `target` as the core records it (`NmlCore.volley_shots` through
+## `CoreActivation.volley_record`) on a fresh capture of the board: every weapon it keeps, with its attacks.
+func _volley_record(attacker: GameUnit, target: GameUnit) -> Array:
+	_main.opr_army_manager.game_phase = OPRArmyManager.GamePhase.PLAYING
+	var core: Object = _main.solo_controller._core_node_ready()
+	var h: int = CoreActivation.capture(_main, true, attacker)   # a fresh board: a rule set on the attacker since the last call is read
+	# Advance with no placement: the core takes it as the Hold it is (nothing moved).
+	var t := [{"t": "begin"}, {"t": "intent", "kind": 1, "shoot": target.unit_id, "no_step": true}]
+	var rec: Array = CoreActivation.volley_record(_main, attacker, target, h, t)
+	core.release(h)
+	return rec
+
+
 func _volley_weapons(attacker: GameUnit, target: GameUnit) -> Array:
-	var dist: float = _main.solo_controller.nearest_melee_gap_in(attacker, target)
 	var out: Array = []
-	for grp in _main._solo_attack_groups(attacker, dist, false, target):
-		for p in (grp as Dictionary).get("profiles", []):
-			out.append(str((p as Dictionary).get("name", "")))
+	for sh in _volley_record(attacker, target):
+		if int(sh["attacks"]) > 0:
+			out.append(str((sh["profile"] as Dictionary).get("name", "")))
 	return out
 
 
 ## Attacks the named profile rolls in that same volley (0 when it never fires).
 func _volley_attacks(attacker: GameUnit, target: GameUnit, weapon: String) -> int:
-	var dist: float = _main.solo_controller.nearest_melee_gap_in(attacker, target)
-	for grp in _main._solo_attack_groups(attacker, dist, false, target):
-		for p in (grp as Dictionary).get("profiles", []):
-			if str((p as Dictionary).get("name", "")) == weapon:
-				return int((p as Dictionary).get("attacks", 0))
+	for sh in _volley_record(attacker, target):
+		if str((sh["profile"] as Dictionary).get("name", "")) == weapon:
+			return int(sh["attacks"])
 	return 0
 
 
