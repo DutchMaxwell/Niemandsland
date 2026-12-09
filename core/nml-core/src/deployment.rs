@@ -2476,6 +2476,9 @@ pub struct SettleUnit {
     /// (`_deploy_footprint_offsets`) the post-repair boxed re-check consumes
     /// (DEPLOYCOH). Empty for a single-model unit.
     pub footprint: Vec<(f64, f64)>,
+    /// The catalog zone shape the unit was deployed under (a phased Attack & Defend mission's disc / band / polygon,
+    /// `DeploymentCatalog.zone_shapes`); empty = the `zone` rectangle alone. Every whole base must stay inside it.
+    pub shapes: Vec<Zone>,
     /// The unit's coherency span in inches (its rules book chain: 6" for AoF: Skirmish, 9" otherwise); the repair and
     /// the verdict hold the unit to it. The pregame pipeline (gf corpus) passes `COHERENCY_CHAIN_IN`.
     pub chain_in: f64,
@@ -2876,6 +2879,7 @@ pub fn resolve_deploy_overlaps_fixed(units: &mut [SettleUnit], fixed: &[bool], b
                         || (m[1] as f64 - r) < zone.pos.1
                         || (m[1] as f64 + r) > zend.1
                 });
+            let out_of_zone = out_of_zone || !shapes_hold(&units[ui].shapes, &units[ui].models, &units[ui].geoms, (0.0, 0.0));
             if out_of_zone {
                 let mut shift = (0.0f64, 0.0f64);
                 for (i, m) in units[ui].models.iter().enumerate() {
@@ -2885,6 +2889,23 @@ pub fn resolve_deploy_overlaps_fixed(units: &mut [SettleUnit], fixed: &[bool], b
                     shift.0 = shift.0.min(zend.0 - (px + r + shift.0));
                     shift.1 = shift.1.max(zone.pos.1 - (pz - r + shift.1));
                     shift.1 = shift.1.min(zend.1 - (pz + r + shift.1));
+                }
+                // `_deploy_zone_reshift`'s shape leg (D5): a non-rectangular zone - walk the whole unit toward the
+                // zone rectangle's centre in 0.25 in steps (at most 80) until every whole base passes the shape test.
+                if !units[ui].shapes.is_empty() {
+                    let c = units[ui].models[0];
+                    let centre = zone.centre();
+                    let (dx, dz) = (centre.0 - c[0] as f64 - shift.0, centre.1 - c[1] as f64 - shift.1);
+                    let len = dx.hypot(dz);
+                    if len > 1e-9 {
+                        let step = (dx / len * 0.25 * crate::IN2M, dz / len * 0.25 * crate::IN2M);
+                        for _ in 0..80 {
+                            if shapes_hold(&units[ui].shapes, &units[ui].models, &units[ui].geoms, shift) {
+                                break;
+                            }
+                            shift = (shift.0 + step.0, shift.1 + step.1);
+                        }
+                    }
                 }
                 let zshift = [shift.0 as f32, shift.1 as f32]; // Vector2 ctor
                 let wall_ok = !units[ui].models.iter().any(|m| {
@@ -2902,6 +2923,15 @@ pub fn resolve_deploy_overlaps_fixed(units: &mut [SettleUnit], fixed: &[bool], b
             }
         }
     }
+}
+
+/// Every base of `models` wholly inside the unit's catalog zone shape (`_deploy_cfg_in_zone`'s shape leg, judged by
+/// `zones_contain_base`), shifted by `shift`; true when the unit has no shape.
+fn shapes_hold(shapes: &[Zone], models: &[[f32; 2]], geoms: &[SettleShapeGeom], shift: (f64, f64)) -> bool {
+    shapes.is_empty()
+        || models.iter().zip(geoms).all(|(m, g)| {
+            zones_contain_base(shapes, (m[0] as f64 + shift.0, m[1] as f64 + shift.1), g.bounding_radius())
+        })
 }
 
 /// `_project_out_forbidden_world` (solo_controller.gd:6807-6825): a base at
@@ -2999,6 +3029,7 @@ pub fn settle_units_at(specs: &[UnitSpec], sd: &SideDeploy, zone: &Rect, rules_e
                     flying: s.ignores_terrain,
                     footprint: s.footprint.clone(),
                     chain_in: COHERENCY_CHAIN_IN,
+                    shapes: Vec::new(),
                 },
             )
         })
@@ -3144,6 +3175,7 @@ fn deploy_ring_spot(
     moving: usize,
     require_free: bool,
     zone: Option<&Rect>,
+    shapes: &[Zone],
     zone_base_r: f64,
     forward_y: f64,
 ) -> Option<(f32, f32)> {
@@ -3182,6 +3214,10 @@ fn deploy_ring_spot(
                 let p64 = (cand.0 as f64, cand.1 as f64);
                 if let Some(zr) = zone {
                     if !zr.has_point(p64) {
+                        continue;
+                    }
+                    // D5 `_repair_spot_in_zone`: the whole base inside the catalog zone shape, not only its rect
+                    if !shapes.is_empty() && !zones_contain_base(shapes, p64, zone_base_r) {
                         continue;
                     }
                 }
@@ -3371,14 +3407,14 @@ pub fn repair_deploy_coherency_fixed(
                 let moving = prefix + i;
                 let mut spot = deploy_ring_spot(
                     &units[ui].geoms, &pts, &comp, i, board, walls, flying, &all, moving, true,
-                    Some(&units[ui].zone), zone_base_r, f64::INFINITY,
+                    Some(&units[ui].zone), &units[ui].shapes.clone(), zone_base_r, f64::INFINITY,
                 );
                 if spot.is_none() {
                     // packed zone — FORCE contact beside the group (:9262-9266);
                     // forced_any only on SUCCESS (:9265-9266)
                     spot = deploy_ring_spot(
                         &units[ui].geoms, &pts, &comp, i, board, walls, flying, &all, moving,
-                        false, Some(&units[ui].zone), zone_base_r, f64::INFINITY,
+                        false, Some(&units[ui].zone), &units[ui].shapes.clone(), zone_base_r, f64::INFINITY,
                     );
                     if spot.is_some() {
                         forced_any = true;
@@ -3422,7 +3458,7 @@ pub fn repair_deploy_coherency_fixed(
                         .collect();
                     if let Some(s2) = deploy_ring_spot(
                         &units[ui].geoms, &pts, &[near_j], far_i, board, walls, flying, &all,
-                        prefix + far_i, false, Some(&units[ui].zone), zone_base_r,
+                        prefix + far_i, false, Some(&units[ui].zone), &units[ui].shapes.clone(), zone_base_r,
                         f64::INFINITY,
                     ) {
                         units[ui].models[far_i] = [s2.0, s2.1];
@@ -3517,7 +3553,7 @@ fn repair_once_toward_forward(
         let moving = prefix + i;
         if let Some(s) = deploy_ring_spot(
             &units[ui].geoms, &pts, &comp, i, board, walls, flying, &all, moving, true,
-            Some(&units[ui].zone), zone_base_r, forward_y,
+            Some(&units[ui].zone), &units[ui].shapes.clone(), zone_base_r, forward_y,
         ) {
             units[ui].models[i] = [s.0, s.1];
         }
@@ -4186,7 +4222,10 @@ pub fn settle_verdicts(
         let ((zx, zy), (ex, ey)) = (u.zone.pos, u.zone.end());
         for (i, s) in shapes[ui].iter().enumerate() {
             let (p, r) = ((s.center[0] as f64, s.center[1] as f64), s.bounding_radius());
-            v.out_of_zone += usize::from(p.0 - r < zx - t || p.0 + r > ex + t || p.1 - r < zy - t || p.1 + r > ey + t);
+            v.out_of_zone += usize::from(
+                p.0 - r < zx - t || p.0 + r > ex + t || p.1 - r < zy - t || p.1 + r > ey + t
+                    || (!u.shapes.is_empty() && !zones_contain_base(&u.shapes, p, (r - t).max(0.0))),
+            );
             v.off_table += usize::from(p.0.abs() + r > half.0 + t || p.1.abs() + r > half.1 + t);
             v.forbidden_rest += usize::from(world_forbidden(board, walls, p, r));
             v.overlap_own += shapes[ui][i + 1..].iter().filter(|o| edge_distance_in(s, o) < -SETTLE_OVERLAP_TOL_IN).count();
