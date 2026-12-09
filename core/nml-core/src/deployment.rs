@@ -2293,7 +2293,7 @@ fn run_turns(
 /// Both armies deployed in the catalog's PHASES (D7b): each phase's side places its quota of main
 /// units, most expensive first (stable), inside the phase's zone; gates ride per side. Whatever the
 /// phases leave over deploys in the last phase's zone, then the scouts alternate from `first` in
-/// each side's ORIGINAL zone — exactly the table's flow (`_solo_phase_start`).
+/// each side's ORIGINAL zone — exactly the table's flow (`_solo_phase_open`).
 #[allow(clippy::too_many_arguments)]
 pub fn deploy_phased(
     specs1: &[UnitSpec],

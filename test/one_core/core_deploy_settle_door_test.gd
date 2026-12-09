@@ -176,7 +176,7 @@ func test_units_under_a_phase_zone_shape_are_settled_inside_it_by_the_core() -> 
 
 
 ## The phase zone shape is LIVE: every phased Attack & Defend mission (Ambush, The Raid, The Rescue, Last Stand, VIP
-## Escort) sets the AI phase's catalog zone shapes through `deploy_set_zone` (main.gd `_solo_phase_start`). Since
+## Escort) sets the AI phase's catalog zone shapes through `deploy_set_zone` (main.gd `_solo_phase_open`). Since
 ## PORT-ZONE-SHAPE the core settles the units under them: none is held (#4368 pinned "held" before the port).
 func test_a_phased_mission_zone_shape_is_live_and_the_core_settles_its_units() -> void:
 	var main_src := FileAccess.get_file_as_string("res://scripts/main.gd")
