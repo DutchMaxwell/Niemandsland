@@ -1320,6 +1320,28 @@ impl NmlCore {
         nml_core::rules::picked_auras(reg, &p, rules_epoch.max(0) as u32).iter().map(GString::from).collect()
     }
 
+    /// D7 — the Ambush reserve claim of the unit `profile` (the table's profile dictionary; `deployment::reserve_claim`):
+    /// `{"reserve", "alias" ("" = none), "counts_as", "infiltrate_alias"}`. GF v3.6 Ambush: "May be set aside before deployment".
+    #[func]
+    fn reserve_claim(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let c = nml_core::deployment::reserve_claim(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        d.set("reserve", c.reserve);
+        d.set("alias", &GString::from(&c.alias));
+        d.set("counts_as", &GString::from(&c.counts_as));
+        d.set("infiltrate_alias", c.infiltrate_alias);
+        d
+    }
+
+    /// D7 — whether the unit `profile` may use Ambush Re-Deployment now (`deployment::may_ambush_redeploy`): the rule on
+    /// the unit and every living joined hero, alive, not attached, not in reserve, the once-per-game use unspent.
+    #[func]
+    fn may_ambush_redeploy(&self, profile: VarDictionary, alive: bool, used: bool, in_reserve: bool, attached: bool) -> bool {
+        nml_core::deployment::may_ambush_redeploy(&crate::plain::profile_of(&profile), alive, used, in_reserve, attached)
+    }
+
     /// The two nearest LIVING friendly units of `others` (each `[key, player, alive, Vector2 centre]`, world XZ metres) for a
     /// unit of `player` at `at`, ties by key - the default picks of a skirmish aura (`rules::default_command_picks_of`).
     #[func]

@@ -268,6 +268,29 @@ func test_lane_heuristic_no_longer_scans_rule_text() -> void:
 		.is_false()
 	# A rule that merely MENTIONS Ambush is not an Ambush unit.
 	assert_bool(OPRArmyManager._unit_has_rule(_unit_with_rules(["Repel Ambushers"]), "Ambush")).is_false()
+## D7: the tray's Ambush lane asks the rules core's reserve claim (`NmlCore.reserve_claim`). GF v3.6 Ambush: "May be
+## set aside before deployment"; army books 3.6 Rapid Ambush: "Counts as having Ambush" - so a Rapid Ambush unit, held
+## in reserve by the table, stages in the Ambush lane too (it used to land in the main lane). Beacon still deploys.
+func test_tray_ambush_lane_follows_the_core_claim() -> void:
+	var army := OPRApiClient.OPRArmy.new()
+	army.faction_folder = "dark_brothers"
+	var rapid := _unit_with_rules(["Rapid Ambush", "Tough(3)"])
+	rapid.game_system = "gf"
+	assert_bool(OPRArmyManager._tray_stages_as_ambush(rapid, army)) \
+		.override_failure_message("Rapid Ambush counts as having Ambush: it is held in reserve, so it stages in the Ambush lane") \
+		.is_true()
+	var hives := OPRApiClient.OPRArmy.new()
+	hives.faction_folder = "alien_hives"
+	var surprise := _unit_with_rules(["Surprise Attack"])
+	surprise.game_system = "gf"
+	assert_bool(OPRArmyManager._tray_stages_as_ambush(surprise, hives)).is_true()
+	var dao := OPRApiClient.OPRArmy.new()
+	dao.faction_folder = "dao_union"
+	var beacon := _unit_with_rules(["Ambush Beacon"])
+	beacon.game_system = "gf"
+	assert_bool(OPRArmyManager._tray_stages_as_ambush(beacon, dao)).is_false()
+
+
 # ===== _find_mount_glb_name: MOUNT_KEYWORDS + specificity (synthetic model library) =====
 # Mummified Undead go-live: a hero's mount upgrade resolves to a faction mount GLB by keyword, and the
 # most specific candidate wins (the "beast" collision must not steal the flying mount).

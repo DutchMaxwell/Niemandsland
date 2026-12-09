@@ -3,7 +3,7 @@ extends GdUnitTestSuite
 ## built every flat cell tile with `visible = true` and ignored the active overlay mode, while
 ## set_overlay_mode() only hid the tiles that existed at that instant. A rebuild (Auto-Generate,
 ## load, peer sync) therefore resurrected the pale 3-inch staircase under the standing props.
-## The overlay is created WITHOUT add_child(), like terrain_overlay_test / los_volumes_test, so
+## The overlay is created WITHOUT add_child(), like terrain_overlay_test / overlay_sight_test, so
 ## _ready() never runs and the R2 libraries stay null (every readiness helper is null-safe).
 
 const OverlayScript := preload("res://scripts/terrain_overlay.gd")

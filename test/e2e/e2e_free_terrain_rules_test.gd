@@ -33,9 +33,9 @@ func test_a_free_forest_counts_in_a_game_without_a_solo_ai() -> void:
 	_main.object_manager.spawn_sandbox_terrain("forest_small", ObjectManager.SandboxPropKind.FOREST, FOREST_AT, false, 7201)
 	await _runner.simulate_frames(2)
 	assert_int(_main.terrain_overlay.get_terrain_at_world_position(FOREST_AT)).is_equal(TerrainRules.TerrainType.FOREST)
-	var areas: Array = (_main.terrain_overlay.los_volumes() as Array).filter(
-		func(v: Dictionary) -> bool: return not bool(v.get("solid", true)))
-	assert_int(areas.size()).is_equal(1)   # the forest's area sight hull (see in/out, not through)
+	var areas: Array = (AiActRecorder.terrain_line_of(_main.terrain_overlay)["sandbox"] as Array).filter(
+		func(v: Dictionary) -> bool: return int(v["type"]) == TerrainRules.TerrainType.FOREST)
+	assert_int(areas.size()).is_equal(1)   # the forest's area sight hull (see in/out, not through), as the core reads it
 
 
 ## Delete hides a free piece (undoable, "deleted" meta) instead of freeing it. The rules must then ignore it: a
@@ -51,7 +51,7 @@ func test_a_deleted_free_piece_stops_counting_for_the_rules() -> void:
 	await _runner.simulate_frames(2)
 	assert_bool(solid.visible).is_false()
 	assert_int(_main.terrain_overlay.get_terrain_at_world_position(FOREST_AT)).is_equal(TerrainRules.TerrainType.NONE)
-	assert_int((_main.terrain_overlay.los_volumes() as Array).size()).is_equal(0)
+	assert_int((AiActRecorder.terrain_line_of(_main.terrain_overlay)["sandbox"] as Array).size()).is_equal(0)
 	assert_float(_main.object_manager._surface_y_under(FOREST_AT)).is_less(0.005)   # a model set down here stands on the table
 	_main.undo_manager.undo()   # undo the delete: the piece is back for the eye, the rules and the ground alike
 	await _runner.simulate_frames(2)

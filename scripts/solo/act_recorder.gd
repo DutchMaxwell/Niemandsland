@@ -830,6 +830,12 @@ static func _terrain_line(terrain_cb: Callable, school_world: Dictionary = {}) -
 	var ov = owner_obj.get("terrain_overlay")
 	if ov == null:
 		return null
+	return terrain_line_of(ov)
+
+
+## `_terrain_line` of the overlay `ov` itself: the board the game header carries, which the core's sight reads too
+## (`TerrainOverlay.sight`).
+static func terrain_line_of(ov) -> Dictionary:
 	var cells: Array = []
 	for k in (ov.grid_cells as Dictionary):
 		var c := k as Vector2i
@@ -885,10 +891,15 @@ static func _add_board_cells(line: Dictionary) -> void:
 static func _tiers_for_line(ov: Object, epoch: int) -> Dictionary:
 	# main owns the overlay: the nearest ancestor that answers `generated_board` (the tree's current scene is not main
 	# under every runner, so it is not asked)
+	return tiers_at_epoch(generated_board_of(ov), epoch)
+
+
+## The generated board on the table `ov` stands on (main's `generated_board()`), {} for none.
+static func generated_board_of(ov: Object) -> Dictionary:
 	var n: Node = ov as Node if ov is Node else null
 	while n != null and not n.has_method("generated_board"):
 		n = n.get_parent()
-	return tiers_at_epoch(n.call("generated_board") if n != null else {}, epoch)
+	return n.call("generated_board") if n != null else {}
 
 
 ## `tiers_of_board` from `EPOCH_106_CORE_TIERS` on; {} below it (the line a record before it played keeps its bytes).
