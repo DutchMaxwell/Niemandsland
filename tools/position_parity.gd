@@ -40,7 +40,7 @@ class TableProbe extends SoloController:
 		stages["final_placement"] = true
 		if allow_contact:
 			stages["charge_final_placement"] = true
-		if CoherencyChecker.is_skirmish_system(unit) and models.size() > 1:
+		if RulesRegistry.is_skirmish(unit) and models.size() > 1:
 			stages["skirmish_chain"] = true
 		if trace:
 			gate_trace.append({"in": _trace_points(planned_world),
