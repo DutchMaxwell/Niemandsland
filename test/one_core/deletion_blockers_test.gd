@@ -643,6 +643,17 @@ func test_the_table_morale_resolver_is_gone() -> void:
 		assert_str(_span(math_src, gone)).override_failure_message("%s still in ai_combat_math.gd" % gone).is_empty()
 
 
+## wounds lane PR-A: the AI volley's write-only stamps are gone (`_surge_alias`, `_surge_closest`, `_shred_own`,
+## `_shred_alias`: no reader since the table save batch left), and the prompt's dead `apply_pick` path with them.
+func test_the_write_only_volley_stamps_are_gone() -> void:
+	var main_src := _source(MAIN)
+	for gone in ["func _solo_stamp_alias_markers(", "func _solo_surge_alias_name(", "func _solo_surge_closest("]:
+		assert_str(_span(main_src, gone)).override_failure_message("%s still in main.gd" % gone).is_empty()
+	assert_bool(main_src.contains("apply_pick.call(")).override_failure_message("the prompt's dead apply_pick path is back").is_false()
+	for key in ["\"_shred_own\"", "\"_shred_alias\"", "\"_surge_alias\"", "\"_surge_closest\""]:
+		assert_bool(main_src.contains(key)).override_failure_message("main.gd still writes %s" % key).is_false()
+
+
 ## wounds lane PR-C: the table's own hero morale aura is gone; the core decides where a Hero lends (`hero_morale_available`).
 func test_the_table_hero_morale_aura_is_gone() -> void:
 	assert_str(_span(_source(MAIN), "func _solo_aura_hero_for_morale(")).override_failure_message("the table's hero aura is back").is_empty()

@@ -334,7 +334,7 @@ static func pending_choices(main, unit: GameUnit, transcript: Array) -> Array:
 			ids.append("wound_alloc:%s:%s:0" % [unit.unit_id, (target as GameUnit).unit_id])
 		# Step 29c (D-29-R1): a human-owned skirmish target's owner places the even Blast split's remainder; the core asks
 		# only where a remainder has a choice, so the probe is unseen like the wound allocation's.
-		if choice_enabled("blast_split") and CoherencyChecker.is_skirmish_system(target) and not main._solo_is_ai_unit(target):
+		if choice_enabled("blast_split") and RulesRegistry.is_skirmish(target) and not main._solo_is_ai_unit(target):
 			ids.append("blast_split:%s:%s" % [unit.unit_id, (target as GameUnit).unit_id])
 		# Step 22b (OD-2: a player's pick is asked through the core): a human Versatile Attack shooter picks the mode (22a).
 		if choice_enabled("versatile_mode") and not main._solo_is_ai_unit(unit) \
@@ -438,7 +438,7 @@ static func cast_wound_probes(main, transcript: Array) -> Array:
 			if not seen.has(id):
 				seen[id] = true
 				ids.append(id)
-			if CoherencyChecker.is_skirmish_system(target):
+			if RulesRegistry.is_skirmish(target):
 				var side := int((target as GameUnit).unit_properties.get("player_id", 0))
 				for u in main.opr_army_manager.game_units.values():
 					var gu := u as GameUnit
@@ -615,7 +615,7 @@ static func _takedown_weapon(unit: GameUnit) -> bool:
 ## (the core asks only where a push holds): `push:<attacker>:<unit>` and its spot `push_to:<attacker>:<unit>`.
 static func _push_probes(main, unit: GameUnit) -> Array:
 	var ids: Array = []
-	if main._solo_is_ai_unit(unit) or not CoherencyChecker.is_skirmish_system(unit) or not choice_enabled("push"):
+	if main._solo_is_ai_unit(unit) or not RulesRegistry.is_skirmish(unit) or not choice_enabled("push"):
 		return ids
 	var side := int(unit.unit_properties.get("player_id", 0))
 	for u in main.opr_army_manager.game_units.values():
@@ -1974,7 +1974,7 @@ static func _cast_wound_chooser(main, report: Dictionary) -> GameUnit:
 				continue
 			if main._solo_wound_choice_matters(t, 1):
 				return t
-			if CoherencyChecker.is_skirmish_system(t):
+			if RulesRegistry.is_skirmish(t):
 				var side := int((t as GameUnit).unit_properties.get("player_id", 0))
 				for u in main.opr_army_manager.game_units.values():
 					var gu := u as GameUnit

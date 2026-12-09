@@ -1306,6 +1306,53 @@ impl NmlCore {
         nml_core::rules::book(&system.to_string()).chain_in_at(u32::try_from(rules_epoch).unwrap_or(0))
     }
 
+    /// One unit's coherency report (`nml_core::coherency::unit_report`, p.11 chain + p.12 3" across elevation).
+    /// `query_json`: `{"bases": [[x_m, z_m, y_m, radius_m, oval_w_mm, oval_d_mm, yaw]...], "max_chain_in", "slack_in"}`;
+    /// `radius_m` is the circumscribing radius, `oval_w_mm`/`oval_d_mm` 0 for a round base. Returns `{"valid",
+    /// "main_pick": "largest" | "tie_first_model", "isolated": [[i, nearest (-1 = none), gap_in]...], "spread": [] or
+    /// [a, b, gap_in, max_in]}`.
+    #[func]
+    fn unit_coherency(&self, query_json: GString) -> VarDictionary {
+        use nml_core::coherency::{unit_report, Base};
+        use nml_core::geom::BaseShape;
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let num = |v: &serde_json::Value, i: usize| v.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0);
+        let bases: Vec<Base> = q["bases"].as_array().cloned().unwrap_or_default().iter().map(|b| {
+            let (w, d) = (num(b, 4), num(b, 5));
+            Base {
+                c: [num(b, 0) / nml_core::IN2M, num(b, 1) / nml_core::IN2M],
+                y_in: num(b, 2) / nml_core::IN2M,
+                r: num(b, 3) / nml_core::IN2M,
+                shape: if w > 0.0 && d > 0.0 && w != d {
+                    BaseShape::Oval { w_mm: w, d_mm: d, yaw: num(b, 6) as f32 }
+                } else {
+                    BaseShape::Round
+                },
+            }
+        }).collect();
+        let rep = unit_report(&bases, q["max_chain_in"].as_f64().unwrap_or(9.0), q["slack_in"].as_f64().unwrap_or(0.0));
+        let mut out = VarDictionary::new();
+        out.set("valid", rep.valid);
+        out.set("main_pick", &GString::from(rep.main_pick));
+        let mut iso = VarArray::new();
+        for x in &rep.isolated {
+            let mut row = VarArray::new();
+            row.push(&(x.i as i64).to_variant());
+            row.push(&x.nearest.map_or(-1, |j| j as i64).to_variant());
+            row.push(&x.gap_in.to_variant());
+            iso.push(&row.to_variant());
+        }
+        out.set("isolated", &iso);
+        let mut spread = VarArray::new();
+        if let Some(s) = rep.spread {
+            for v in [(s.a as i64).to_variant(), (s.b as i64).to_variant(), s.gap_in.to_variant(), s.max_in.to_variant()] {
+                spread.push(&v);
+            }
+        }
+        out.set("spread", &spread);
+        out
+    }
+
     /// A mission's distance gates for a unit a player placed (`deployment::gate_break`). `query_json`: `{"unit": [base...],
     /// "enemies": [base...], "friends": [base...], "markers": [[x_m, z_m]...], "gates": {"min_from_enemy_in",
     /// "min_from_marker_in", "max_from_friend_in"}}`, a base `[x_m, z_m, radius_m]`. Returns `{"kind": "" | "enemy" |
@@ -1615,6 +1662,24 @@ impl NmlCore {
             }
             Ok(deploycall::fill(capacities.as_slice(), needs.as_slice(), state))
         })
+    }
+
+    /// D6: whose deployment turn it is at this hand-over (`deployment::deploy_next`). `query_json` = a `TurnState`:
+    /// `first`, `stage`, `last` (slot or null), `phases` ([[side 0|1, share]]), `phase_i`, `phase_done`, `main_total`,
+    /// `main_placed`, `scouts_total`, `scouts_placed`, `out`, `scouts_out`, `reserve` ([slot 1, slot 2] each). Returns
+    /// `{"stage", "slot" (0 = done), "owed", "phase_i", "reserved_1", "reserved_2", "alone", "opens", "skipped"}`; `{}` + `last_error()` on a bad query.
+    #[func]
+    fn deploy_turn(&mut self, query_json: GString) -> VarDictionary {
+        self.deploy_call("deploy_turn", || deploycall::turn(&query_json.to_string()))
+    }
+
+    /// D7 — whose round-start arrival it is (GF v3.6 p.13: "Players alternate in placing Ambush units, starting with
+    /// the player that activates next"). `query_json`: `round`, `opener`, `last` (slot or null), `held` ([slot 1,
+    /// slot 2] lists of `{key, rapid, return_round, mission_round}`), `passed` ([slot 1, slot 2]). Returns `{"slot"
+    /// (0 = done), "ready", "alone"}`; `{}` + `last_error()` on a bad query.
+    #[func]
+    fn arrival_turn(&mut self, query_json: GString) -> VarDictionary {
+        self.deploy_call("arrival_turn", || deploycall::arrival(&query_json.to_string()))
     }
 
     /// The AI side's deployment draws after the fill (`split_into_groups`, `assign_sections`, `placement_order`).
