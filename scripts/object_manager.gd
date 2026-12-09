@@ -3230,64 +3230,54 @@ func _update_measure_line(from_pos: Vector3, to_pos: Vector3, distance_inches: f
 
 
 ## The measure line's LOS verdict, factored out of the draw path so it is testable
-## headless. ONE query: the volumetric sight truth the dice themselves ask (VolumetricLos
-## over terrain_overlay's 3D registry), with every other model on the table as a blocker
-## cylinder. NML-971/NML-972: both endpoints stand on the surface the overlay reports for
+## headless. ONE query: the core's sight the dice themselves ask (`NmlSight` over
+## terrain_overlay.sight()), with every other model on the table as a blocker
+## cylinder. NML-971/NML-972: both endpoints stand on the surface the core reports for
 ## their spot, so a measurement taken on a container roof looks OVER the box instead of
 ## painting red across it — the old flat walk compared Asgard height categories and could
 ## not use a height at all.
 func _measure_los_blocked(from_pos: Vector3, to_pos: Vector3) -> bool:
-	if not (terrain_overlay and terrain_overlay.has_method("los_volumes")):
+	if not (terrain_overlay and terrain_overlay.has_method("sight")):
 		return false
-	var volumes: Array = terrain_overlay.los_volumes()
-	var exclude: Array = []
+	var exclude := PackedInt64Array()
 	for endpoint: Node3D in [_measure_start_object, _measure_end_object]:
 		var endpoint_model := _object_model_instance(endpoint)
 		if endpoint_model and endpoint_model.unit:
 			exclude.append(endpoint_model.unit.get_instance_id())
-	return not VolumetricLos.has_los(
-		_measure_cylinder(from_pos, _measure_start_object, volumes),
-		_measure_cylinder(to_pos, _measure_end_object, volumes),
-		volumes, _measure_blockers(), exclude)
+	var view: Object = _measure_blockers()
+	var to_model := _object_model_instance(_measure_end_object)
+	return not bool(view.has_los(_measure_cylinder(from_pos, _measure_start_object, view),
+		_measure_cylinder(to_pos, _measure_end_object, view),
+		to_model != null and SoloController.is_aircraft(to_model.unit), exclude))
 
 
-## One measured endpoint as a VolumetricLos model cylinder: it stands on the surface the
-## overlay reports for its spot (container roof, else the table) and is as tall as its base
-## says. A plain table point counts as an infantry model on the standard base. An AIRCRAFT
-## endpoint carries its flag (P6, GF p.13): a flyer is abstract and always visible, so a
-## line measured TO one is clear — the same answer the shooting gate gives.
-func _measure_cylinder(pos: Vector3, obj: Node3D, volumes: Array) -> Dictionary:
-	var flat := Vector2(pos.x, pos.z)
+## One measured endpoint as a core sight cylinder `[x, y, z, r, h]`: it stands on the surface the core reports for its
+## spot (`NmlSight.surface_y`) and has the core's shape for its base (`SoloController.sight_row` / `sight_height_m`,
+## the gate's own). A plain table point counts as an infantry model on the standard base, with no width. An AIRCRAFT
+## endpoint is the `to_aircraft` flag of the query (P6, GF p.13): a line measured TO one is clear, as the gate says.
+func _measure_cylinder(pos: Vector3, obj: Node3D, view: Object) -> PackedFloat64Array:
 	var model := _object_model_instance(obj)
-	var r: float = VolumetricLos.model_base_radius_m(model) if model else 0.0
-	var y0 := VolumetricLos.surface_y_at(flat, volumes)
-	return {"c": flat, "r": r, "y0": y0, "y1": y0 + _measure_model_height_m(model),
-		"is_aircraft": model != null and SoloController.is_aircraft(model.unit)}
+	var y0 := float(view.surface_y(Vector2(pos.x, pos.z)))
+	return PackedFloat64Array([pos.x, y0, pos.z, SoloController.model_base_radius_m(model) if model else 0.0,
+		SoloController.sight_height_m(model)])
 
 
-## Every alive model on the table as a blocker cylinder — the same shape the shooting gate
-## builds (real standing height, per-unit key for the <1" gap closure, Aircraft transparent).
-func _measure_blockers() -> Array:
-	var out: Array = []
+## The board's sight with every alive model on the table as a blocker (`NmlSight.with_blockers`) — the same shape the
+## shooting gate builds (real standing height, per-unit key for the <1" gap closure, Aircraft transparent).
+func _measure_blockers() -> Object:
+	var rows := PackedFloat64Array()
+	var keys := PackedInt64Array()
+	var air := PackedByteArray()
 	for node: Node in get_tree().get_nodes_in_group("miniature"):
 		if not (node is Node3D) or not is_instance_valid(node):
 			continue
 		var model := _object_model_instance(node as Node3D)
 		if model == null or not model.is_alive:
 			continue  # custom minis without an OPR profile carry no base; dead ones are only hidden
-		var pos: Vector3 = (node as Node3D).global_position
-		out.append({"c": Vector2(pos.x, pos.z), "r": VolumetricLos.model_base_radius_m(model),
-			"y0": pos.y, "y1": pos.y + _measure_model_height_m(model),
-			"unit_key": model.unit.get_instance_id() if model.unit else node.get_instance_id(),
-			"is_aircraft": SoloController.is_aircraft(model.unit)})
-	return out
-
-
-## Volumetric height (metres) of a measured model off the official base-size table — the base
-## radius doubles as the base size in mm (radius m x 2 x 1000). Table points get the standard base.
-func _measure_model_height_m(model: ModelInstance) -> float:
-	var radius_m: float = VolumetricLos.model_base_radius_m(model) if model else VolumetricLos.DEFAULT_BASE_RADIUS_M
-	return VolumetricLos.height_in_for_base_mm(radius_m * 2000.0) * VolumetricLos.INCHES_TO_METERS
+		rows.append_array(SoloController.sight_row(model))
+		keys.append(model.unit.get_instance_id() if model.unit else node.get_instance_id())
+		air.append(1 if SoloController.is_aircraft(model.unit) else 0)
+	return terrain_overlay.sight().with_blockers(rows, keys, air)
 
 
 ## The ModelInstance attached to a measured object (meta on the node or its

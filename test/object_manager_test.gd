@@ -404,6 +404,32 @@ func test_ruler_verdict_stands_a_roof_point_on_the_container() -> void:
 		.is_false()
 
 
+# Sight file port: the ruler's blockers have the shooting gate's shape. An OVAL base (75x42 mm) stands 35 mm beside a
+# table-level measure line: its circumscribing radius (43 mm, the gate's and the core's sight cylinder) covers the
+# line, its mean radius (29 mm, what the ruler used) does not. Before the door the ruler said "clear" where the target
+# gate and the dice said "blocked" - a preview that disagrees with the rule.
+func test_ruler_blocker_has_the_gate_shape_an_oval_base_blocks_its_circumscribed_lane() -> void:
+	_om.terrain_overlay = auto_free(_OverlayScript.new())
+	_om.terrain_overlay.table_size_feet = _RULER_TABLE
+	var unit := GameUnit.new()
+	unit.unit_properties = {"base_is_oval": true, "base_width_mm": 75, "base_depth_mm": 42}
+	var model := ModelInstance.new()
+	model.unit = unit
+	var node: Node3D = auto_free(Node3D.new())
+	add_child(node)
+	node.global_position = Vector3(0.0, 0.0, 0.035)
+	node.add_to_group("miniature")
+	node.set_meta("model_instance", model)
+	model.node = node
+	var blocked: bool = _om._measure_los_blocked(Vector3(-0.40, 0.0, 0.0), Vector3(0.40, 0.0, 0.0))
+	remove_child(node)
+	assert_bool(blocked) \
+		.override_failure_message("the ruler measures blockers with the MEAN base radius while the shooting gate uses " +
+			"the circumscribing one, so it shows a clear line across an oval base the gate refuses " +
+			"(object_manager._measure_blockers).") \
+		.is_true()
+
+
 # =====================================================================================
 # NML-972 (elevation program, Phase A / W5.23b) — a measured Aircraft is never hidden.
 # =====================================================================================

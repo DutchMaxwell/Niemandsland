@@ -412,6 +412,9 @@ var sandbox_shapes_provider: Callable = Callable()
 var _los_volumes_static: Array = []
 var _los_volumes_dirty := true
 var _los_volumes_epoch := -1
+var _sight: Object = null   # NmlSight over this board (sight()); rebuilt when _sight_dirty or its signature moves
+var _sight_dirty := true
+var _sight_sig := 0
 
 
 func _sandbox_shapes() -> Array:
@@ -495,6 +498,7 @@ func update_overlay(cells_data: Dictionary, table_size: Vector2, grid_rotation: 
 	# Store grid_cells for terrain lookup
 	self.grid_cells = cells_data
 	_los_volumes_dirty = true
+	_sight_dirty = true
 
 	# Update deployment zones when table size changes
 	_update_deployment_zones()
@@ -1266,7 +1270,7 @@ func terrain_is_area(terrain_type: int) -> bool:
 # 3D VOLUME REGISTRY (elevation program, Phase A)
 # ==============================================================================
 
-## Every piece of terrain this overlay knows about, as VolumetricLos volume dicts in world metres —
+## Every piece of terrain this overlay knows about, as volume dicts in world metres (the retiring table sight feed) —
 ## the ONE feed the volumetric sight truth reads, so sight math and sight visuals cannot drift apart.
 ## The registered part (containers, walls, painted zones) is CACHED and dropped by every registration
 ## site; the freely placed sandbox pieces move between frames, so they are folded in live.
@@ -1280,9 +1284,28 @@ func los_volumes() -> Array:
 
 
 ## Height (metres) of the surface a model standing at the flat world point `p` would stand on: a
-## container roof, else the table. Hypothetical AI spots and the ruler get their standing height here.
+## container roof or a generated tier, else the table - the core's answer (`sight().surface_y`).
 func surface_y_at(p: Vector2) -> float:
-	return VolumetricLos.surface_y_at(p, los_volumes())
+	return float(sight().surface_y(p))
+
+
+## The core's line of sight over THIS board (`NmlSight`, core/nml-core-godot/src/sightcall.rs): the terrain line the game
+## header carries (`AiActRecorder.terrain_line_of`), so the target gate, the ruler, the sight fan and the AI read the
+## very zones the core's volley reads - generated tiers and free shelf pieces included. One shared object, rebuilt when
+## a registration site drops the cache, the rules epoch moves, a free piece moves or the generated board changes; a
+## query batch takes its own view with `with_blockers`.
+func sight() -> Object:
+	# The painted cells, the placed boxes and the grid frame are in the signature too: a caller (or a test) that writes
+	# them without passing a registration site still gets the board it wrote.
+	var sig := hash([AiActRecorder.rules_epoch, grid_cells, _blocker_obbs, grid_rotation_degrees, table_size_feet,
+		_sandbox_shapes(), AiActRecorder.generated_board_of(self)])
+	if _sight == null or _sight_dirty or sig != _sight_sig:
+		if _sight == null:
+			_sight = ClassDB.instantiate("NmlSight")
+		_sight.load_terrain(AiActRecorder.terrain_line_of(self), AiActRecorder.rules_epoch)
+		_sight_dirty = false
+		_sight_sig = sig
+	return _sight
 
 
 ## Real height (INCHES) of a terrain type as a 3D volume — the per-piece DATA the elevation program
@@ -1953,6 +1976,7 @@ func update_wall_models(wall_segments: Array, t_size: Vector2, rot_deg: float) -
 	_last_wall_table_size = t_size
 	_last_wall_rotation = rot_deg
 	_los_volumes_dirty = true
+	_sight_dirty = true
 	var use_shell := _ruin_panels_ready()
 	if not use_shell and not wall_segments.is_empty():
 		_request_ruin_panels()
@@ -2936,6 +2960,7 @@ func update_placed_objects(objects: Array, t_size: Vector2, rot_deg: float) -> v
 	_blocker_edges.clear()
 	_blocker_obbs.clear()
 	_los_volumes_dirty = true
+	_sight_dirty = true
 	_clear_placed_objects()
 
 	# Remember the layout so a finishing panel download can upgrade fallback trees in

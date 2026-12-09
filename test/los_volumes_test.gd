@@ -170,7 +170,9 @@ func test_re_registration_invalidates_the_cached_registry() -> void:
 
 func test_surface_y_at_reports_the_container_roof() -> void:
 	# The AI and the ruler place hypothetical models with this: on the container roof they stand 2.5"
-	# up, two cells away they stand on the table.
+	# up, two cells away they stand on the table. The answer is the core's, which reads a placed box from rules 3.6
+	# (EPOCH_73_V36) on, the epoch every live game plays; this suite's other cases pin the older cell reading.
+	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
 	var o := _overlay()
 	_container_at(o, MID)
 	assert_float(o.surface_y_at(_centre(o, MID))) \

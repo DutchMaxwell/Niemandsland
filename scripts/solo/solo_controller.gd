@@ -5419,6 +5419,57 @@ static func model_base_radius_m(model: ModelInstance) -> float:
 	return shape.bounding_radius()
 
 
+## One model's sight shape for the core (an `NmlSight` blocker row): where it stands, its circumscribing base radius (the
+## one radius truth above) and its base axes in mm (0, 0 = round), so the core reads the height off its own table.
+static func sight_row(model: ModelInstance) -> PackedFloat64Array:
+	var node: Node3D = model.node if model != null else null
+	var pos: Vector3 = node.global_position if node != null and is_instance_valid(node) else Vector3.ZERO
+	var axes := sight_axes_mm(model)
+	return PackedFloat64Array([pos.x, pos.y, pos.z, model_base_radius_m(model), axes.x, axes.y])
+
+
+## The base axes (mm) of an OVAL model - its ACTUAL base, a per-model Tough upgrade included - else (0, 0) for round.
+static func sight_axes_mm(model: ModelInstance) -> Vector2:
+	if model == null or model.unit == null or model.unit.unit_properties == null:
+		return Vector2.ZERO
+	var tough: int = int(model.properties.get("tough", 0)) if model.properties else 0
+	var props: Dictionary = OPRArmyManager.effective_base_props(model.unit.unit_properties, tough)
+	if not props.get("base_is_oval", false):
+		return Vector2.ZERO
+	return Vector2(float(props.get("base_width_mm", 32)), float(props.get("base_depth_mm", 32)))
+
+
+## A model's height (metres) off the core's base table at the game's rules epoch (`NmlSight.shaped_height_m`): the eye
+## every sight caller uses. A null model is a 32 mm infantry model.
+static func sight_height_m(model: ModelInstance) -> float:
+	var axes := sight_axes_mm(model)
+	if _sight_heights == null:
+		_sight_heights = ClassDB.instantiate("NmlSight")
+	return float(_sight_heights.shaped_height_m(model_base_radius_m(model), axes.x, axes.y, AiActRecorder.rules_epoch))
+
+
+static var _sight_heights: Object = null
+
+
+## Representative sight height (METRES) of a unit: its TALLEST alive model incl. attached heroes, each off the core's
+## table, floored at a 32 mm infantry model (core `sight::unit_height_m`). The shooting gate's cylinder and the sight
+## fan's eye both read it.
+static func unit_sight_height_m(unit: GameUnit) -> float:
+	var h: float = sight_height_m(null)
+	if unit == null:
+		return h
+	var members: Array = [unit]
+	if unit.has_method("get_attached_heroes"):
+		members = members + unit.get_attached_heroes()
+	for mm in members:
+		var member := mm as GameUnit
+		if member == null:
+			continue
+		for m in member.get_alive_models():
+			h = maxf(h, sight_height_m(m))
+	return h
+
+
 ## The largest base radius among the moving models (unit + attached heroes) — the planner clearance.
 func _move_base_radius_m(models: Array) -> float:
 	var r := SeparationChecker.DEFAULT_BASE_RADIUS_M
