@@ -47,7 +47,7 @@ func test_fearless_squad_with_plain_hero_has_no_recovery_die() -> void:
 	assert_bool(bool(AiEv.ctx_for(squad)["fearless"])).is_false()
 	squad.is_shaken = true
 	_main.seed_tray_rng(7)
-	await _main._solo_morale_test(squad, "AI (Squad)")
+	await MoraleHarness.morale_test(_main, squad, "AI (Squad)")
 	assert_str(_log_text()).not_contains("Squad is Fearless — recovery die")
 
 
@@ -56,7 +56,7 @@ func test_lone_fearless_hero_gets_recovery_die() -> void:
 	assert_bool(bool(AiEv.ctx_for(hero)["fearless"])).is_true()
 	hero.is_shaken = true
 	_main.seed_tray_rng(7)
-	await _main._solo_morale_test(hero, "AI (Captain)")
+	await MoraleHarness.morale_test(_main, hero, "AI (Captain)")
 	assert_str(_log_text()).contains("Captain is Fearless — recovery die")
 
 
@@ -71,7 +71,7 @@ func test_fearless_hero_keeps_recovery_after_plain_squad_dies() -> void:
 	# one: the hero is the Shaken one here, as the mirror leaves it when the host fails a test.
 	hero.is_shaken = true
 	_main.seed_tray_rng(7)
-	await _main._solo_morale_test(squad, "AI (Squad)")
+	await MoraleHarness.morale_test(_main, squad, "AI (Squad)")
 	assert_str(_log_text()).contains("Fearless — recovery die")
 
 
@@ -84,5 +84,5 @@ func test_fearless_squad_recovers_after_plain_hero_dies() -> void:
 	assert_bool(bool(AiEv.ctx_for(squad)["fearless"])).is_true()
 	squad.is_shaken = true
 	_main.seed_tray_rng(7)
-	await _main._solo_morale_test(squad, "AI (Squad)")
+	await MoraleHarness.morale_test(_main, squad, "AI (Squad)")
 	assert_str(_log_text()).contains("Fearless — recovery die")

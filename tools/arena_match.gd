@@ -77,7 +77,6 @@ var _out_dir := ""
 # without playing. Unset (the default) = unchanged behaviour, byte-identical runs.
 var _dump_dir := ""                     # dump=<dir> / NML_AI_DUMP — the fixture directory
 var _pregame_records: Array = []        # dump-mode only: deploy/mission records feeding the fixture
-var _pregame_probe_hits := {}           # slot(int) → AiDeployment.probe_hits after that side's deploy
 
 # Decision capture (via SoloController.decision_sink): per-side per-kind counts for every record, plus the
 # verbatim knob/roll-off records the ladder's monotonicity diagnosis reads ("which knob failed to bite").
@@ -304,8 +303,8 @@ func _run() -> void:
 		# 5 point-symmetric markers >=9" apart (tuning-run mission): centre + two symmetric pairs.
 		objectives_in = [Vector2(0.0, 0.0), Vector2(-16.0, 6.0), Vector2(16.0, -6.0), Vector2(-8.0, -8.0), Vector2(8.0, 8.0)]
 	if not _mission_id.is_empty():
-		# Missions wave M5: the ladder plays a CATALOG mission — markers resolve via
-		# the M3 placement modes. Duel's 'alternate' resolves to [] by design (hand
+		# Missions wave M5: the ladder plays a CATALOG mission — markers resolve through the
+		# core placement the game uses (main.mission_markers). Duel's 'alternate' resolves to [] by design (hand
 		# placement has no headless equivalent), so NML_MISSION=duel keeps the
 		# centre-line approximation above and stays comparable with legacy runs.
 		var mission := MissionCatalog.get_mission(_mission_id)
@@ -316,8 +315,7 @@ func _run() -> void:
 		SoloController.mission_reset(str(mission.get("scoring", "end")),
 			(mission.get("vp", {}) as Dictionary), mmeta)
 		var style := DeploymentCatalog.get_style(str(mission.get("deployment", "front_line")))
-		var resolved := MissionCatalog.marker_positions(mission, style,
-			table.table_size.x * 12.0, table.table_size.y * 12.0)
+		var resolved: Array = main.mission_markers(mission, style)   # the game's own core placement
 		if not resolved.is_empty():
 			objectives_in = []
 			for rp in resolved:
@@ -525,7 +523,7 @@ func _run() -> void:
 	# before seed(_dice_seed).
 	if not _dump_dir.is_empty():
 		PregameDump.write(_dump_dir, _army1, _army2, _seed, _dice_seed, _layout_seed, _symmetric,
-			opener, deploy_order, _knob_records, _pregame_records, _pregame_probe_hits, tray_snap,
+			opener, deploy_order, _knob_records, _pregame_records, tray_snap,
 			army_manager, solo)
 		quit(0)
 		return
@@ -1050,7 +1048,7 @@ func _import_and_spawn(main: Node, army_manager: Node, fixture: String, player_i
 	return true
 
 
-func _deploy_side(main: Node, solo: Node, table: Node, terrain_overlay: Node, slot: int, objectives_v2: Array, seed_value: int, first := false, begin_only := false) -> void:
+func _deploy_side(main: Node, solo: Node, table: Node, _terrain_overlay: Node, slot: int, objectives_v2: Array, seed_value: int, first := false, begin_only := false) -> void:
 	solo.ai_slot = slot
 	solo.human_slot = 2 if slot == 1 else 1
 	var w: float = table.table_size.x * 0.3048
@@ -1073,21 +1071,15 @@ func _deploy_side(main: Node, solo: Node, table: Node, terrain_overlay: Node, sl
 			"right":
 				zone = Rect2(Vector2(0.0, zmin), Vector2(w / 2.0, depth))
 		printerr("[ARENA] RESEARCH first-deploy zone '%s' for P%d" % [zd, slot])
-	# The deploy terrain rule comes from the GAME (NML-1088b): the very tests
-	# main._on_solo_deploy_pressed builds, so an arena game and an interactive game with the same seed
-	# deploy identically. Until now this was a physics-ONLY probe that also blanket-blocked FOREST and
-	# RUINS — cells the shipped game deploys into — and it missed the DATA-side container/ruin walls.
-	var blocked_tests: Dictionary = AiDeployment.make_blocked_tests(terrain_overlay as Node3D)
+	# The deploy terrain rule is the rules core's (it places by its own terrain), in the arena as in the game.
 	if begin_only:
 		# The alternating path only PREPARES this side (queues, sections, reserves — the same rng
 		# draws in the same order); the units land one per turn in _deploy_alternating's loop.
-		solo.deploy_begin(zone, objectives_v2, blocked_tests["normal"], blocked_tests["flying"], seed_value)
+		solo.deploy_begin(zone, objectives_v2, Callable(), Callable(), seed_value)
 		return
-	var res: Dictionary = solo.deploy_army(zone, objectives_v2, blocked_tests["normal"],
-		blocked_tests["flying"], seed_value)
+	var res: Dictionary = solo.deploy_army(zone, objectives_v2, Callable(), Callable(), seed_value)
 	for u in solo.ambush_reserve:
 		main._solo_set_unit_visible(u, false)
-	_pregame_probe_hits[slot] = AiDeployment.probe_hits   # NML-1152 §4.3: physics-probe counter
 	printerr("[ARENA] P%d deployed %d units (%d reserve)" % [slot, int(res.get("deployed", 0)), int(res.get("reserved", 0))])
 
 
@@ -1106,7 +1098,6 @@ func _deploy_alternating(main: Node, solo: Node, table: Node, terrain_overlay: N
 		_deploy_side(main, solo, table, terrain_overlay, int(slot), objectives_v2, _seed + int(slot),
 			int(slot) == int(deploy_order[0]), true)
 		alt[int(slot)] = solo._deploy_alt
-		_pregame_probe_hits[int(slot)] = 0   # NML-1152 §4.3: accumulated per placement below
 	for scout_phase in [false, true]:
 		var placed := true
 		while placed:
@@ -1115,10 +1106,7 @@ func _deploy_alternating(main: Node, solo: Node, table: Node, terrain_overlay: N
 				solo.ai_slot = int(slot)
 				solo.human_slot = 2 if int(slot) == 1 else 1
 				solo._deploy_alt = alt[int(slot)]
-				var hits0: int = AiDeployment.probe_hits
 				var u: Object = solo.deploy_next_scout() if scout_phase else solo.deploy_next_one()
-				_pregame_probe_hits[int(slot)] = int(_pregame_probe_hits[int(slot)]) \
-					+ AiDeployment.probe_hits - hits0
 				placed = placed or u != null
 	for u in solo.ambush_reserve:
 		main._solo_set_unit_visible(u, false)

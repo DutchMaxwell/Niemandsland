@@ -336,6 +336,12 @@ static func wound_pick(main: Node, target: GameUnit, index: int) -> bool:
 	return true
 
 
+## The table's own wound path (`_solo_apply_wounds`): a regiment takes `wounds`
+## on its pool, the back row first.
+static func pooled_wounds(main: Node, unit: GameUnit, wounds: int) -> void:
+	await main._solo_apply_wounds(unit, wounds)
+
+
 ## One AI volley through the core, as the solo loop runs it: capture the AI activation's core
 ## handle, run the AI shooting body for `report`, then release the handle.
 static func ai_shoot_through_core(main: Node, report: Dictionary) -> void:
@@ -360,11 +366,10 @@ static func generated_board(main: Node, seed_value: int, theme: String) -> void:
 	main.apply_generated_board(GeneratedBoard.resolve(id, seed_value))
 
 
-## GEN-9: NACHTMAHR's guided deployment as main runs it - main's blocked tests from the
-## table, Front Line `depth_in`, the AI on the negative edge (it won the roll-off) - with the
-## human side out, so the AI places every unit it has.
+## GEN-9: NACHTMAHR's guided deployment as main runs it - Front Line `depth_in`, the AI on
+## the negative edge (it won the roll-off) - with the human side out, so the AI places every
+## unit it has.
 static func ai_deploys_all(main: Node, depth_in := 12.0, seed_value := 5) -> void:
-	var blocked: Dictionary = AiDeployment.make_blocked_tests(main.terrain_overlay)
 	var feet: Vector2 = main.table.table_size
 	main._solo_deploy_fsm = {
 		"phase": "side",
@@ -372,8 +377,6 @@ static func ai_deploys_all(main: Node, depth_in := 12.0, seed_value := 5) -> voi
 		"human_turn": false,
 		"human_out": false,
 		"objectives": [],
-		"blocked_normal": blocked["normal"],
-		"blocked_flying": blocked["flying"],
 		"seed": seed_value,
 		"w": feet.x * 0.3048,
 		"d": feet.y * 0.3048,
