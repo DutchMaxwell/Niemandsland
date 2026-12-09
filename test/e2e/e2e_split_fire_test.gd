@@ -74,6 +74,11 @@ func _team(pid: int, unit_name: String, pos: Vector3) -> GameUnit:
 	return u
 
 
+## The split-fire ask's weapon names (one seam for every case below).
+func _offered(shooter: GameUnit, target: GameUnit) -> Array:
+	return _main._solo_split_fire_offer_names(shooter, target)
+
+
 func test_dead_bearer_weapon_is_not_offered_for_split() -> void:
 	# NML-983 (maintainer game, heavy weapon team at 1/3 models): the split ask still listed every
 	# gun. A weapon whose every pinned bearer is DEAD must not be offered — its volley would roll
@@ -85,7 +90,7 @@ func test_dead_bearer_weapon_is_not_offered_for_split() -> void:
 	bearer.is_alive = false
 	bearer.node.visible = false
 	await E2EBoot.start_activation(_main, shooter)   # the offer reads the core's volley of the open activation
-	var names: Array = _main._solo_split_fire_offer_names(shooter, foe)
+	var names: Array = _offered(shooter, foe)
 	assert_array(names) \
 		.override_failure_message("NML-983: a weapon with every pinned bearer dead was still offered for split fire (offered: %s)" % [names]) \
 		.not_contains(["Launcher"])
@@ -98,7 +103,7 @@ func test_alive_bearer_weapons_stay_offered() -> void:
 	var shooter := _team(1, "TeamAlive", Vector3.ZERO)
 	var foe := _armed(2, "FoeAlive", Vector3(8.0 * INCH, 0, 0), [])
 	await E2EBoot.start_activation(_main, shooter)
-	var names: Array = _main._solo_split_fire_offer_names(shooter, foe)
+	var names: Array = _offered(shooter, foe)
 	assert_array(names).contains(["Rifle", "Launcher"])
 
 
@@ -115,12 +120,12 @@ func test_spent_limited_weapon_is_neither_offered_nor_shown() -> void:
 	var core: Object = _main.solo_controller._core_node_ready()
 	var h := int((CoreActivation._sessions[shooter.unit_id] as Dictionary)["handle"])
 	var before := JSON.stringify(core.plain_of(h))
-	var names: Array = _main._solo_split_fire_offer_names(shooter, foe)
+	var names: Array = _offered(shooter, foe)
 	assert_str(JSON.stringify(core.plain_of(h))).override_failure_message("the query changed the live session's state").is_equal(before)
 	assert_array(names) \
 		.override_failure_message("a spent Limited weapon was offered for split fire (offered: %s)" % [names]) \
 		.contains_exactly(["Rifle"])
-	assert_array(_main._solo_split_fire_offer_names(shooter, far)).is_empty()
+	assert_array(_offered(shooter, far)).is_empty()
 	var shown: Array = CoreActivation.volley_record(_main, shooter, foe).map(
 		func(sh: Dictionary) -> String: return str((sh["profile"] as Dictionary).get("name", "")))
 	assert_array(shown).contains_exactly(["Rifle"])
@@ -140,7 +145,7 @@ func test_a_moved_shrouded_target_is_offered_the_weapon_the_core_fires() -> void
 	foe.unit_properties["special_rules"] = ["Ranged Shrouding"]
 	foe.unit_properties["act_moved_round"] = int(_main.opr_army_manager.current_round)
 	await E2EBoot.start_activation(_main, shooter)
-	var names: Array = _main._solo_split_fire_offer_names(shooter, foe)
+	var names: Array = _offered(shooter, foe)
 	assert_array(names) \
 		.override_failure_message("the moved shrouded target: the core fires the Rifle, the offer must name it (offered: %s)" % [names]) \
 		.contains_exactly(["Rifle", "Cannon"])
@@ -176,7 +181,7 @@ func test_volley_record_cost_on_a_big_unit() -> void:
 	var names: Array = []
 	for k in 10:
 		var t0 := Time.get_ticks_usec()
-		names = _main._solo_split_fire_offer_names(shooter, foe)
+		names = _offered(shooter, foe)
 		worst = maxi(worst, Time.get_ticks_usec() - t0)
 	print("volley_shots cost: worst of 10 offer calls %.2f ms (20 models x 3 weapons vs 10 models)" % (worst / 1000.0))
 	assert_array(names).contains_exactly(["Rifle", "Pistol", "Launcher"])

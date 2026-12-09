@@ -219,8 +219,8 @@ hit_save_shared scripts/main.gd:_solo_land_wounds 18 1
 hit_save_shared scripts/main.gd:_solo_save_batch 237 1
 hit_save_shared TOTAL 255 2
 human_cast TOTAL 0 0
-human_shoot scripts/main.gd:_solo_attack_groups 136 3
-human_shoot TOTAL 136 3
+human_shoot scripts/main.gd:_solo_attack_groups 136 1
+human_shoot TOTAL 136 1
 marker_setup scripts/main.gd:_solo_defender_places_markers 31 1
 marker_setup scripts/main.gd:_solo_secret_markers_assign 25 1
 marker_setup scripts/main.gd:_solo_vip_setup 20 1
@@ -232,8 +232,8 @@ marker_setup scripts/solo/objective_layout.gd:generate 52 4
 marker_setup TOTAL 157 13
 melee_charge TOTAL 0 0
 move_executor TOTAL 0 0
-move_files scripts/solo/ai_shooting.gd 234 5
-move_files TOTAL 234 5
+move_files scripts/solo/ai_shooting.gd 234 6
+move_files TOTAL 234 6
 move_research TOTAL 0 0
 move_tree scripts/solo/solo_controller.gd:_act 772 2
 move_tree TOTAL 772 2
