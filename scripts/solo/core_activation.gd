@@ -4106,6 +4106,26 @@ static func charge_reach(sc: SoloController, unit: GameUnit, target: GameUnit, b
 	return out
 
 
+## The charge declaration gate (`NmlCore.charge_gate`): the rules core judges Aircraft, the band, the p.11 difficult cap
+## and - when those pass - the executable corridor, on the board as it stands. `band_in` is the caller's charge reach with
+## Melee Shrouding and the attackers-side Rapid Charge Mark folded, `gap_in` its nearest base-to-base gap. A pair with no
+## live shapes skips the corridor, as `charge_reach` does. Answers the door's dictionary (`clause` "" = legal); `ok` false
+## (no board) answers clause "core". Pure read on models, RNG, decisions and move caches.
+static func charge_gate(sc: SoloController, unit: GameUnit, target: GameUnit, band_in: float, gap_in: float) -> Dictionary:
+	var nearest := sc.nearest_charge_vector(unit, target)
+	var probe: bool = float(nearest.get("gap", INF)) != INF and nearest.get("dir", Vector2.ZERO) != Vector2.ZERO
+	var h := capture_sc(sc)
+	var r: Dictionary = {}
+	if h != 0:
+		r = sc._core_node_ready().charge_gate(h, unit.unit_id, target.unit_id, band_in, gap_in, sc.unit_centre(unit),
+			sc.unit_centre(target), probe, AiActRecorder.rules_epoch)
+		sc._core_node_ready().release(h)
+	if not bool(r.get("ok", false)):
+		return {"ok": false, "clause": "core", "probed": false, "reachable": false, "effective_band_in": band_in,
+			"reason": str(r.get("reason", "the core could not read the board"))}
+	return r
+
+
 ## Terrain line synthesized for a bare SoloController without a TerrainOverlay (unit-test fixtures).
 static func _controller_terrain(sc: SoloController) -> Dictionary:
 	var half: Vector2 = sc._table_half_extents()

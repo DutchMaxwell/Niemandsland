@@ -1668,25 +1668,23 @@ const FUTILE_CHARGE_EV := 0.2
 ## and data-less imports charge exactly as before — the same missing-data discipline as the
 ## split-fire bearer fix). The gate refuses only what the data AFFIRMATIVELY shows is hopeless.
 ## NML-1026 (body campaign F2): ONE charge-legality truth for every adoption
-## path (clone/planner/position solver). Mirrors the tree's RULE gates — band
-## (incl. Melee Shrouding), aircraft, and the p.11 difficult cap. Futility and
-## the dangerous toll are EV PREFERENCES, not legality — the adopting brain may
+## path (clone/planner/position solver): the rules core's charge gate (`NmlCore.charge_gate`: aircraft, the band
+## incl. Melee Shrouding, the p.11 difficult cap, the executable corridor); this words its first failing clause.
+## Futility and the dangerous toll are EV PREFERENCES, not legality — the adopting brain may
 ## overrule those knowingly; it may never break a rule.
 func charge_illegal_why(unit: GameUnit, tgt: GameUnit, band_in: float) -> String:
-	if is_aircraft(tgt):
-		return "aircraft cannot be charged"
 	var gap := nearest_melee_gap_in(unit, tgt)
 	# #845 option (b): the target's attackers-side Rapid Charge grant (Mark record) extends the
 	# band for THIS charge by the granting rule's own rush_mod.
 	var band := melee_shroud_charge_in(band_in + rapid_charge_reach_bonus_in(unit, tgt), tgt, _round_now())
-	if gap > band:
-		return "out of charge band (%.1f\" > %.1f\")" % [gap, band]
-	if _charge_capped_by_difficult(unit, unit_centre(unit), unit_centre(tgt), gap):
-		return "difficult cap (%s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
-	var probe := charge_path_probe(unit, tgt, band)
-	if not bool(probe.get("reachable", true)):
-		return "corridor cannot reach contact within %.1f\"" % float(probe["effective_band_in"])
-	return ""
+	var gate := CoreActivation.charge_gate(self, unit, tgt, band, gap)
+	match str(gate["clause"]):
+		"": return ""
+		"aircraft": return "aircraft cannot be charged"
+		"band": return "out of charge band (%.1f\" > %.1f\")" % [gap, band]
+		"difficult": return "difficult cap (%s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
+		"corridor": return "corridor cannot reach contact within %.1f\"" % float(gate["effective_band_in"])
+	return str(gate["reason"])
 
 
 ## Head wave 1: the same RULE gates for the planner's IMAGINATION. The adoption
@@ -1696,7 +1694,7 @@ func charge_illegal_why(unit: GameUnit, tgt: GameUnit, band_in: float) -> String
 ## positions too — the corridor probe takes arbitrary points); unit-static facts
 ## (aircraft, Shrouding, Strider/Flying, base radius) read the live units.
 ## NML-1038: the p.11 difficult cap applied to a MOVE-TO-POINT reach test — the
-## urgency/round-planner twin of _charge_capped_by_difficult (match 22.08.: the
+## urgency/round-planner twin of the charge gate's difficult cap (match 22.08.: the
 ## final-round urgency rushed at a 13" marker the cap held to 6" and stranded
 ## 10.4" short — a volley traded for nothing).
 func reach_capped_by_difficult(unit: GameUnit, to: Vector3, dist_in: float) -> bool:
@@ -2029,20 +2027,19 @@ func _act(unit: GameUnit) -> Dictionary:
 	# Bug 22 (PDF p.11): a charge needing more than the 6" difficult cap whose every corridor to the
 	# target crosses difficult terrain would be CAPPED SHORT — it is no legal intent, so the tree never
 	# sees it as available (the wasted "charge falls short" activations from the live tests).
-	var charge_capped := _charge_capped_by_difficult(unit, centre, tcentre, charge_gap)
+	# The rules core judges the cap and the corridor (`CoreActivation.charge_gate`), each clause on its own.
+	var charge_gate := CoreActivation.charge_gate(self, unit, target_unit, charge_band, charge_gap)
+	var charge_capped := bool(charge_gate.get("difficult", false))
 	if charge_capped and charge_gap <= charge_band:
 		record_decision({"kind": "mission", "unit": unit.get_name(),
 			"rule": "Difficult cap (%s): every charge corridor crosses difficult terrain and the gap exceeds 6\" — the charge cannot reach, the tree fights on without it" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
 			"candidates": [], "chosen": "charge unavailable (difficult cap)", "why": "difficult-capped charge",
 			"data": {"gap_in": charge_gap, "cap_in": DIFFICULT_MOVE_CAP_IN}})
 	# #183: deterministic charges get one real-corridor proof before the tree may
-	# see them. Cheap rule gates stay first; the pure probe neither moves models nor
-	# consumes planner/RNG/log state.
-	var charge_probe: Dictionary = {}
-	var charge_corridor_blocked := false
-	if charge_gap <= charge_band and not target_is_aircraft and not charge_capped:
-		charge_probe = charge_path_probe(unit, target_unit, charge_band)
-		charge_corridor_blocked = not bool(charge_probe.get("reachable", true))
+	# see them. The gate probes the corridor only when the cheap rule clauses pass; the pure probe
+	# neither moves models nor consumes planner/RNG/log state.
+	var charge_probe: Dictionary = charge_gate if bool(charge_gate.get("probed", false)) else {}
+	var charge_corridor_blocked := not bool(charge_gate.get("reachable", true))
 	# Quick Shot (army-book, grill round 2 cut A: "may shoot after using Rush actions"): the unit's
 	# move-and-shoot band is its RUSH distance, so the tree, the solver and the post-move gates all
 	# measure the same working reach. GH #325 — a spell-granted Quick Shot (the target's
@@ -3462,36 +3459,6 @@ func _commander_ranged_hold(unit: GameUnit, target: GameUnit, weapons: Array, ac
 		"data": {"grade": diff.grade_name, "order": "hold_fire", "continuity": continuity,
 			"since_round": since, "rounds_held": held, "tier": tier, "target": target.get_name()}})
 	return {"why": "commander hold-and-shoot standing order — keep the clean shot"}
-
-
-## Bug 22 (GF v3.5.1 p.11, wording verified): "if ANY model in a unit moves in or through difficult
-## terrain at any point of its move, then ALL models may not move more than 6"" — a charge needing
-## more than the cap whose EVERY corridor to the target crosses difficult terrain cannot reach.
-## Probes the straight corridor plus two ±4" dogleg corridors; any difficult-free corridor keeps the
-## charge available (the planner then routes around). Strider/Flying ignore difficult (p.13).
-func _charge_capped_by_difficult(unit: GameUnit, from: Vector3, to: Vector3, gap_in: float) -> bool:
-	if gap_in <= DIFFICULT_MOVE_CAP_IN or gap_in == INF:
-		return false
-	if unit.has_special_rule("Strider") or unit.has_special_rule("Flying"):
-		return false
-	# Edge-aware probes (2026-07-22 gate refinement): since the cap trigger keys on the BASE EDGE,
-	# the declaration gate must probe with the same radius — a corridor whose centre line is clear
-	# but whose base-width grazes difficult ground WILL be capped, so the tree must not call the
-	# charge available (the honest falls-short from the field validation, seed 21002 R2).
-	var probe_r := _move_base_radius_m(_moving_models(unit))
-	return _corridor_forced_through(from, charge_probe_end(from, to, gap_in), TerrainRules.PathCheck.DIFFICULT, probe_r)
-
-
-## G4-T8 (EPOCH_73_V36): the far end of the cap gate corridor is the CONTACT point (gap_in along the line from
-## `from` toward `to`), not the target centre: forest under the target own base is no part of the charger leg.
-## Below 73, and when the target is nearer than the gap, the centre stands. Twins: BattleSim.charge_illegal_plain,
-## core gate::charge_illegal_tuned.
-static func charge_probe_end(from: Vector3, to: Vector3, gap_in: float) -> Vector3:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return to
-	var dist := Vector2(to.x - from.x, to.z - from.z).length()
-	var reach := gap_in * INCHES_TO_METERS
-	return to if dist <= reach else from.lerp(to, reach / dist)
 
 
 ## Shared corridor probe (#316 extraction — the difficult cap's exact geometry): the straight

@@ -1942,53 +1942,50 @@ func test_spell_candidates_respects_caster_perspective() -> void:
 	assert_int(ai_enemies.size()).is_equal(2)
 
 
-## Gate-Refinement (2026-07-22): das Charge-Deklarations-Gate probt kanten-bewusst — ein Korridor,
-## dessen Mittellinie frei ist, dessen Basenbreite aber Difficult streift, zählt als gekappt.
+## Gate refinement (2026-07-22): the charge declaration gate probes edge-aware - a corridor whose centre line is
+## clear but whose base width grazes difficult ground counts as capped. The rules core judges it
+## (`CoreActivation.charge_gate`); the board is cell-aligned (3" cells), so the table and the core read the same ground.
 func test_charge_cap_gate_is_edge_aware() -> void:
-	var human := _unit(1, [Vector3(0, 0, 0)])
-	var ai := _unit(2, [Vector3(0.5, 0, 0)])
+	var zc := -0.5 * 0.0254   # both centres 0.5" below the cell seam z = 0: the 0.63" base edge reaches into the row above
+	var human := _unit(1, [Vector3(0, 0, zc)])
+	var ai := _unit(2, [Vector3(0.5, 0, zc)])
 	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
 	army.game_units = {human.unit_id: human, ai.unit_id: ai}
 	var solo: SoloController = auto_free(SoloController.new())
 	add_child(solo)
 	solo.setup(army, null, null, 1, 2)
-	var m := 0.0254
-	# Difficult-Band quer über ALLE Korridore (x 0.1..0.4 überspannt Mitte + beide 4"-Offsets),
-	# aber nur als schmaler Kanten-Streifen bei z >= -0.005 (Korridor-Mittellinien bei z=0 sind... )
-	# — einfacher: Wald überall außer einem schmalen z-Fenster, das die Mittellinie passiert, die
-	# Basenkante (0.5" Radius) aber nicht.
+	# Forest across x 3..15" everywhere but the free row z -3..0" the centre line runs in (both 4" doglegs cross it).
 	solo.terrain_type_at = func(p) -> int:
-		var v := p as Vector3
-		if v.x < 0.05 or v.x > 0.45:
-			return TerrainRules.TerrainType.NONE
-		# freies Fenster: |z| < 0.006 m (~0.24") — Mittellinien frei, 0.5"-Kante streift.
-		return TerrainRules.TerrainType.NONE if absf(v.z) < 0.006 else TerrainRules.TerrainType.FOREST
-	var from := Vector3(0.0, 0, 0)
-	var to := Vector3(0.5, 0, 0)
-	# Gap 19.7" > 6"-Cap; Modelle haben Default-Basenradius (~0.5").
-	assert_bool(solo._charge_capped_by_difficult(ai, from, to, 19.7)).is_true()
+		var x := (p as Vector3).x / 0.0254
+		var z := (p as Vector3).z / 0.0254
+		return TerrainRules.TerrainType.FOREST if x >= 3.0 and x < 15.0 and (z >= 0.0 or z < -3.0) \
+			else TerrainRules.TerrainType.NONE
+	var from := solo.unit_centre(ai)
+	var to := solo.unit_centre(human)
+	assert_bool(solo._path_crosses_terrain(from, to, TerrainRules.PathCheck.DIFFICULT)).override_failure_message(
+		"premise: the centre line itself is clear").is_false()
+	var gap := solo.nearest_melee_gap_in(ai, human)   # ~18.4" > the 6" cap
+	assert_bool(bool(CoreActivation.charge_gate(solo, ai, human, 24.0, gap)["difficult"])).is_true()
 
 
-## G4-T8: the cap gate probes to the CONTACT point, not the target's centre. The target stands 7.76" away
-## (centre to centre) with forest under its own base only; the charger's whole leg of ~6.5" is open ground.
+## G4-T8: the cap gate probes to the CONTACT point, not the target's centre. The target stands 9" away
+## (centre to centre) with forest under its own base only; the charger's whole leg of ~7.7" is open ground.
 ## The old probe ran to the target's centre, hit that forest and capped every charge from beyond 6".
 func _cap_to_contact_scene(epoch: int) -> Dictionary:
 	var epoch0: int = AiActRecorder.rules_epoch
 	AiActRecorder.rules_epoch = epoch
 	var charger := _unit(2, [Vector3(0.0, 0, 0)])
-	var target := _unit(1, [Vector3(7.76 * 0.0254, 0, 0)])
+	var target := _unit(1, [Vector3(9.0 * 0.0254, 0, 0)])
 	var army: OPRArmyManager = auto_free(OPRArmyManager.new())
 	army.game_units = {charger.unit_id: charger, target.unit_id: target}
 	var solo: SoloController = auto_free(SoloController.new())
 	add_child(solo)
 	solo.setup(army, null, null, 1, 2)
-	solo.terrain_type_at = func(p) -> int:   # forest only under the target's base, from 0.2" before its centre
-		return TerrainRules.TerrainType.FOREST if (p as Vector3).x >= (7.56 * 0.0254) else TerrainRules.TerrainType.NONE
+	solo.terrain_type_at = func(p) -> int:   # forest from the cell seam x = 9" on: under the target's base only
+		return TerrainRules.TerrainType.FOREST if (p as Vector3).x >= (9.0 * 0.0254) else TerrainRules.TerrainType.NONE
 	var gap: float = solo.nearest_melee_gap_in(charger, target)
-	var from := Vector3(0.0, 0, 0)
-	var to := Vector3(7.76 * 0.0254, 0, 0)
 	var out := {"gap": gap,
-		"capped": solo._charge_capped_by_difficult(charger, from, to, gap)}
+		"capped": bool(CoreActivation.charge_gate(solo, charger, target, 12.0, gap)["difficult"])}
 	AiActRecorder.rules_epoch = epoch0
 	return out
 

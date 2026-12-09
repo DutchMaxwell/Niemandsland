@@ -534,6 +534,23 @@ impl NmlCore {
             &target.to_string(), band_in, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
+    /// The charge declaration gate (`movecall::charge_gate_of`): on handle `h`, the rule clauses of `nml_core::gate::charge_clauses`
+    /// for `unit` charging `target` (Aircraft, `gap_in` over `band_in`, the p.11 difficult cap between the unit centres `from` and
+    /// `to`), each on its own, then - when they pass and `probe` is set - the executable corridor (`MoveRules::charge_reach`).
+    /// `band_in` is the caller's band with Melee Shrouding and the Rapid Charge Mark folded. Answers `{"ok": true, "aircraft",
+    /// "out_of_band", "difficult", "probed", "reachable", "effective_band_in", "arc_in", "remaining_in", "residual_in",
+    /// "failed_clauses", "reason", "clause"}` or `{"ok": false, "reason"}`.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn charge_gate(&mut self, h: i64, unit: GString, target: GString, band_in: f64, gap_in: f64, from: Vector3, to: Vector3,
+        probe: bool, rules_epoch: i64) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        movecall::charge_gate_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit.to_string(), &target.to_string(),
+            band_in, gap_in, from, to, probe, u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
     /// The defender's pile-in (`nml_core::mv::step::MoveRules::pile_in_state`; the book pile-in from
     /// `EPOCH_113_CHARGE_CLOSE_IN`): on handle `h`, `defender` (and its joined heroes) piles in up to 3" against `charger`.
     /// Answers as `charge_close_in`, the units being the defender's.

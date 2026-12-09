@@ -664,6 +664,22 @@ func test_the_table_charge_snap_is_gone() -> void:
 		assert_bool(_source(path).contains("snap_charge(")).override_failure_message("%s calls a table charge snap" % path).is_false()
 
 
+## movement lane PR-2: the charge declaration gate is the core's (`NmlCore.charge_gate`): the table's p.11 difficult cap and
+## its contact-point probe end are gone, `charge_illegal_why` only words the core's clause and `_act` reads the same door.
+## RED: bring `_charge_capped_by_difficult(` back or let either caller judge the clauses itself.
+func test_the_table_charge_gate_clauses_are_gone() -> void:
+	var src := _source(CONTROLLER)
+	for gone in ["func _charge_capped_by_difficult(", "static func charge_probe_end("]:
+		assert_str(_span(src, gone)).override_failure_message("%s still in solo_controller.gd" % gone).is_empty()
+	var why := _span(src, "func charge_illegal_why(")
+	assert_str(why).contains("CoreActivation.charge_gate(")
+	assert_bool(why.contains("is_aircraft(") or why.contains("charge_path_probe(")).override_failure_message(
+		"charge_illegal_why judges a clause itself").is_false()
+	var act := _span(src, "func _act(")
+	assert_str(act).contains("CoreActivation.charge_gate(")
+	assert_bool(act.contains("charge_path_probe(")).override_failure_message("_act probes the corridor itself").is_false()
+
+
 func test_the_table_round_end_and_winner_resolvers_are_gone() -> void:
 	var main_src := _source(MAIN)
 	for gone in ["func _solo_auto_seize(", "func _solo_secret_reveals(", "func _solo_book_mission_vp(", "func _solo_alive_radii("]:
