@@ -10,6 +10,7 @@ extends GdUnitTestSuite
 ## Hotseat keeps `_hotseat_ambush_arrivals`; solo keeps `_solo_alternate_ambush_arrivals`.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const Reserve := preload("res://test/support/reserve_facade.gd")
 const GUEST_PEER := 42
 
 var _runner: GdUnitSceneRunner
@@ -164,7 +165,7 @@ func test_the_host_sets_an_off_table_ambush_unit_aside_and_the_guest_learns_the_
 	var host_unit := _unit(1, "Stalkers")
 	host_unit.unit_properties["special_rules"] = ["Ambush"]
 	_off_table(host_unit)
-	_main._set_aside_offtable_ambush()
+	Reserve.set_aside_offtable_ambush(_main)
 	for u in [guest_unit, host_unit]:
 		assert_bool(SoloController.unit_in_reserve(u)) \
 			.override_failure_message("online: the host sets %s aside (ruling 12.10.)" % u.get_name()).is_true()
@@ -186,7 +187,7 @@ func test_rapid_ambush_is_asked_for_in_round_one_and_plain_ambush_waits() -> voi
 	var rapid := _unit(2, "Raiders")
 	rapid.unit_properties["special_rules"] = ["Rapid Ambush"]
 	rapid.unit_properties["ambush_reserve"] = true
-	await _main._online_ambush_arrivals(1, 1)
+	await Reserve.online_ambush_arrivals(_main, 1, 1)
 	assert_int(_ambush_requests_for(2)) \
 		.override_failure_message("Rapid Ambush: the host asks for it in round 1, 'including the first'").is_equal(1)
 	assert_int(_ambush_requests_for(1)) \
