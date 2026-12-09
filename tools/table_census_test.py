@@ -1181,7 +1181,10 @@ def test_census_growth_is_red_in_a_pr_unless_it_carries_the_census_growth_label(
     assert push.returncode == 0 and "::warning::table census grew above the base (push run" in push.stdout
     shrink = git_repo(tmp_path / "s")
     sbase = git(shrink, "rev-parse", "HEAD")
-    assert ci_check(shrink, tmp_path, sbase, "pull_request", []).returncode == 0   # no growth needs no label
+    a = shrink / "scripts/a.gd"
+    a.write_text(a.read_text().replace("# a comment that mentions old_a(1) is not a caller\n", ""))   # old_a 4 -> 3 lines
+    res = ci_check(shrink, tmp_path, sbase, "pull_request", [])
+    assert res.returncode == 0 and "TABLE LINES LEFT: 20 (base " in res.stdout and "-> 18 (this tree)" in res.stdout
 
 
 def test_the_base_check_stays_red_on_a_stale_manifest(tmp_path):
