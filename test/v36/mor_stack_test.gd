@@ -101,7 +101,7 @@ func test_epoch_72_keeps_the_best_of_read() -> void:
 func test_the_dice_path_rolls_a_test_with_both_at_plus_two() -> void:
 	var u := _board_unit(["Banner", "Bravery Aura"])
 	_seed_first_die(2)   # passes on 2+ with +2; fails on 3+ with +1
-	var passed: bool = await _main._solo_morale_test(u, "t")
+	var passed: bool = await MoraleHarness.morale_test(_main, u, "t")
 	assert_bool(passed).override_failure_message("a die of 2 must pass at +2\n" + _log_text()).is_true()
 	assert_str(_log_text()).contains("gets +2 to morale test rolls (passes on 2+)")
 
@@ -111,6 +111,6 @@ func test_the_dice_path_rolls_a_test_with_both_at_plus_two() -> void:
 func test_a_spell_caused_test_still_takes_the_banner_half_out() -> void:
 	var u := _board_unit(["Banner", "Bravery Aura"])
 	_seed_first_die(2)
-	var passed: bool = await _main._solo_morale_test(u, "t", false, "Spell Drain")
+	var passed: bool = await MoraleHarness.morale_test(_main, u, "t", false, "Spell Drain")
 	assert_bool(passed).override_failure_message("a die of 2 must fail at +1\n" + _log_text()).is_false()
 	assert_str(_log_text()).contains("passes on 3+")

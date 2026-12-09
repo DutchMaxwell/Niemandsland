@@ -51,7 +51,7 @@ func _at(x_in: float, z_in: float) -> Vector3:
 
 ## [full volley count, first-hit count over blockers built once without a target].
 func _counts(shooter: GameUnit, target: GameUnit) -> Array:
-	var shared: Array = _main._solo_los_blockers(shooter, null)
+	var shared: Object = _main._solo_los_blockers(shooter, null)
 	return [_main._solo_volley_sighted(shooter, target), _main._solo_volley_sighted(shooter, target, null, true, shared)]
 
 
@@ -102,7 +102,7 @@ func test_bench_drag_sight_at_80_and_150_bases() -> void:
 			var full: Array = foes.map(func(f: GameUnit) -> bool: return _main._solo_volley_sighted(mover, f) > 0)
 			full_ms += (Time.get_ticks_usec() - t0) / 1000.0
 			t0 = Time.get_ticks_usec()
-			var shared: Array = _main._solo_los_blockers(mover, null)
+			var shared: Object = _main._solo_los_blockers(mover, null)
 			var fast: Array = foes.map(func(f: GameUnit) -> bool: return _main._solo_volley_sighted(mover, f, null, true, shared) > 0)
 			fast_ms += (Time.get_ticks_usec() - t0) / 1000.0
 			assert_array(fast).is_equal(full)
