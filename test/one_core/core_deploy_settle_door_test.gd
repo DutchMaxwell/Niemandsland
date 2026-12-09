@@ -81,7 +81,7 @@ func test_an_ai_unit_lands_on_the_cores_answer() -> void:
 	var q := {"units": [{"models": [[false, 32, 32, 1], [false, 32, 32, 1], [false, 32, 32, 1]],
 		"pos": [[0.0, -0.45], [0.033, -0.45], [0.25, -0.45]], "zone": [ZONE.position.x, ZONE.position.y, ZONE.size.x,
 		ZONE.size.y], "side": 2, "fixed": false, "regiment": false, "flying": false, "skirmish": false,
-		"facing_rad": 0.0}], "tray": [], "table_ft": [4.0, 4.0]}
+		"facing_rad": 0.0}], "tray": [], "table_ft": [4.0, 4.0], "rules_epoch": AiActRecorder.rules_epoch}
 	var res: Dictionary = ClassDB.instantiate("NmlCore").call("deploy_settle", JSON.stringify(q, "", false, true), null)
 	assert_bool(res.is_empty()).override_failure_message("deploy_settle refused the query").is_false()
 	var want: PackedVector2Array = res["units"][0]

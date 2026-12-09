@@ -124,3 +124,16 @@ static func morale_target(main: Node, unit: GameUnit) -> int:
 		if main.battle_log != null:
 			main.battle_log.log_event(int(line["category"]), str(line["text"]), true)
 	return int(r.get("target", 0))
+
+
+## Whether the core's standalone morale step asks the owner's `hero_morale:<unit>` choice for `unit` (the table probes it
+## unseen; the core opens it only where a living joined Hero or a Hero's morale aura can lend its Quality).
+static func core_asks_hero_choice(main: Node, unit: GameUnit) -> bool:
+	var cap: Dictionary = main._solo_capture_for_morale(unit)
+	var core: Object = cap["core"]
+	var h := int(cap["h"])
+	if core == null or h == 0:
+		return false
+	var r: Dictionary = core.step_morale(h, unit.unit_id, {"use_hero": true, "ask_hero_morale": true}, [])
+	core.release(h)
+	return str(r.get("step", "")) == "need_choice" and str(r.get("id", "")) == "hero_morale:%s" % unit.unit_id
