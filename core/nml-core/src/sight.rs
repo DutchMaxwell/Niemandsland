@@ -265,16 +265,15 @@ impl Zone {
             let near = [q[0].clamp(-f.he[0], f.he[0]), q[1].clamp(-f.he[1], f.he[1])];
             return (q[0] - near[0]).hypot(q[1] - near[1]) <= cy.r;
         }
-        let (lo, hi) = (
-            cell_of([cy.c[0] - cy.r, cy.c[1] - cy.r], self.yaw, self.cell_m),
-            cell_of([cy.c[0] + cy.r, cy.c[1] + cy.r], self.yaw, self.cell_m),
-        );
+        // The centre into the grid's own frame FIRST, then the base's square around it (`circle_in_footprint`): rotating
+        // the two world corners one by one missed cells on a rotated grid.
         let q = if self.yaw == 0.0 {
             cy.c
         } else {
             let (s, c) = (-self.yaw).sin_cos();
             [cy.c[0] * c - cy.c[1] * s, cy.c[0] * s + cy.c[1] * c]
         };
+        let (lo, hi) = (cell_of([q[0] - cy.r, q[1] - cy.r], 0.0, self.cell_m), cell_of([q[0] + cy.r, q[1] + cy.r], 0.0, self.cell_m));
         for cx in lo.0..=hi.0 {
             for cz in lo.1..=hi.1 {
                 if !self.cells.contains(&(cx, cz)) {
@@ -610,11 +609,34 @@ pub fn surface_y_m(t: &Terrain, p: [f64; 2], rules_epoch: u32) -> f64 {
     // Heightfield plan step 10: a generated tier board's level under the point is a surface too (`tier_in_at` is the
     // board-centred inch frame; a board without tiers answers 0). Below the gate the same header plays flat.
     // A solid tier cell (an intact house 4.5 in, a tall tower 12 in) is no floor either: its level is a sight height, not standing room (lead review 22.11.).
-    if rule_on(rules_epoch, EPOCH_94_PARITY_BATCH) && !t.solid_at(p[0] / t.in2m(), p[1] / t.in2m()) {
+    let ground = if rule_on(rules_epoch, EPOCH_94_PARITY_BATCH) && !t.solid_at(p[0] / t.in2m(), p[1] / t.in2m()) {
         roof.max(t.tier_in_at(p[0] / t.in2m(), p[1] / t.in2m()) * t.in2m())
     } else {
         roof
+    };
+    ground.max(free_floor_y_m(t, p))
+}
+
+/// The highest floor a FREE shelf piece offers at `p` (0 = none): a solid piece's roof (a free container, 2.5 in) and a
+/// multi-storey free ruin's floor slabs - the solid boxes of `TerrainOverlay._sandbox_volumes` that the table's
+/// `VolumetricLos.surface_y_at` stands a model on. GF Advanced 3.6.0 "Climbable Terrain": "any terrain piece that is up
+/// to 3" tall may be climbed as part of a unit's move"; and "When standing on top of terrain, units add its height to
+/// their own". Area pieces (forest, ruin hull) are ground you walk in, never a floor.
+fn free_floor_y_m(t: &Terrain, p: [f64; 2]) -> f64 {
+    let mut y = 0.0f64;
+    for s in t.sandbox() {
+        let roof = volume_height_in(s.kind) * IN2M;
+        if roof > y && !(s.kind == terrain::FOREST || s.kind == terrain::RUINS)
+            && (BoxFoot { c: s.c, he: s.he, yaw: s.yaw, y0: 0.0 }).holds_point(p) {
+            y = roof;
+        }
+        for sl in &s.slabs {
+            if sl.y1 > y && (BoxFoot { c: sl.c, he: sl.he, yaw: sl.yaw, y0: sl.y0 }).holds_point(p) {
+                y = sl.y1;
+            }
+        }
     }
+    y
 }
 
 /// `zones_of`, plus with `shelf` (the dormant `Seams::shelf_sight`) every freely
@@ -1080,6 +1102,28 @@ mod tests {
         })
     }
 
+    /// A free shelf piece is a floor like a placed one (GF Advanced 3.6.0 "Climbable Terrain": "any terrain piece that
+    /// is up to 3" tall may be climbed"): a free container's 2.5" roof and a free ruin's upper floor slab are where a
+    /// model stands; a free forest is ground you walk in, and off every footprint the table is 0. Red before: 0 for all.
+    #[test]
+    fn a_free_container_roof_and_a_free_ruin_floor_are_surfaces() {
+        use crate::terrain::Slab;
+        let (k, c) = (M, [10.0 * M, 0.0]);
+        let slab = Slab { c, he: [2.0 * k, 2.0 * k], yaw: 0.0, y0: 2.9 * k, y1: 3.0 * k };
+        let t = board_with(&[], vec![
+            Obb { c: [0.0, 0.0], he: [3.0 * k, 1.5 * k], yaw: 0.3, kind: terrain::CONTAINER, slabs: vec![] },
+            Obb { c, he: [3.0 * k, 3.0 * k], yaw: 0.0, kind: terrain::RUINS, slabs: vec![slab] },
+            Obb { c: [-10.0 * M, 0.0], he: [3.0 * k, 3.0 * k], yaw: 0.0, kind: terrain::FOREST, slabs: vec![] },
+        ]);
+        let e = crate::acts::CURRENT_RULES_EPOCH;
+        let at = |x_in: f64, z_in: f64| [x_in * M, z_in * M];
+        assert!((surface_y_m(&t, at(0.0, 0.0), e) - volume_height_in(terrain::CONTAINER) * M).abs() < 1e-12);
+        assert!((surface_y_m(&t, at(10.0, 0.0), e) - 3.0 * k).abs() < 1e-12, "the floor slab");
+        assert_eq!(surface_y_m(&t, at(12.5, 0.0), e), 0.0, "inside the ruin hull, off its floor: the ground");
+        assert_eq!(surface_y_m(&t, at(-10.0, 0.0), e), 0.0, "a free forest is no floor");
+        assert_eq!(surface_y_m(&t, at(0.0, 5.0), e), 0.0, "off every footprint");
+    }
+
     /// `zones_of`: one volume per contiguous zone of one type, DANGEROUS never a
     /// volume, and the grid frame centred the way `_zone_volumes` centres it
     /// (a 6x4 table is a 30x30 grid, so cell 15 is world cell 0).
@@ -1133,6 +1177,23 @@ mod tests {
         assert!(small.r < 0.6 * M);
         let east = cyl(6.0, 1.5, 32.0);
         assert!(!has_los(&small, &east, false, &wood, &[]));
+    }
+
+    /// The same planted base on a ROTATED table: the grid's frame turns with the layout slider, and a base that reaches
+    /// 0.58" into a wood cell from its south side is in the wood whatever the yaw. Red before: the cell search rotated
+    /// the base's two world corners one by one, which at 30 deg squeezed the search to the row south of the cell.
+    #[test]
+    fn a_planted_base_is_in_the_wood_on_a_rotated_grid_too() {
+        for yaw_deg in [0.0f64, 30.0, -50.0, 135.0] {
+            let yaw = yaw_deg.to_radians();
+            let wood = Zone { cells: [(0, 0)].into_iter().collect(), cell_m: 3.0 * M, yaw, y1: 3.4 * M, solid: false, foot: None };
+            let q = [1.5 * M, -0.6 * M]; // the base centre in the grid's own frame: 0.6" south of cell (0, 0)
+            let (s, c) = yaw.sin_cos();
+            let base = Cyl { c: [q[0] * c - q[1] * s, q[0] * s + q[1] * c], r: 0.030, y0: 0.0, y1: model_height_m(0.030) };
+            assert!(wood.holds(&base), "a 60 mm base reaching 0.58 in into the cell at yaw {yaw_deg}");
+            let small = Cyl { r: 0.0125, ..base }; // a 25 mm base (0.49") does not reach it
+            assert!(!wood.holds(&small), "a 25 mm base at yaw {yaw_deg}");
+        }
     }
 
     /// A model standing ON something taller than the wood looks OVER it — the
