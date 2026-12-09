@@ -1327,6 +1327,15 @@ impl NmlCore {
         nml_core::rules::default_command_picks_of(player, [f64::from(at.x), f64::from(at.y)], &others).iter().map(GString::from).collect()
     }
 
+    /// How many D3 a Bounding-family placement rolls (`nml_core::unit::bounding_dice_count`): the rule entry's
+    /// `dice_count`, else the head of an "NdM" `place_die` ("2d3" -> 2), else one. `params_json` is the registry entry's
+    /// `params` as JSON (malformed = no params = one die).
+    #[func]
+    fn bounding_dice(&self, params_json: GString) -> i64 {
+        let params: serde_json::Value = serde_json::from_str(&params_json.to_string()).unwrap_or_default();
+        nml_core::unit::bounding_dice_count(&nml_core::rules::Entry { primitive: None, params, since_epoch: None, next: None })
+    }
+
     /// The coherency chain (inches) of `system`'s rules book at `rules_epoch` (`nml_core::rules::Book::chain_in_at`): what the
     /// table's coherency check and visualiser draw, so they never hold a twin of the book.
     #[func]
