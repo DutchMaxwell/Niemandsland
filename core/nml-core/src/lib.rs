@@ -11,6 +11,7 @@ pub mod arbitration;
 pub mod boardgen;
 pub mod cast_move_ev;
 pub mod casualty;
+pub mod coherency;
 pub mod combat;
 pub mod dangerous;
 pub mod deployment;

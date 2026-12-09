@@ -391,7 +391,7 @@ func test_a_counted_prompt_ends_itself_and_skips_a_previewed_dead_model(timeout 
 	var seen: Array = []
 	_feed_clicks(wall, [2, 2, 2, 2, 1], seen)   # the 4th click on slot 2 is skipped; 4 wounds are placed
 	var picks: Array = []
-	var left: int = await _main._solo_prompt_wound_allocation(wall, 4, 1, Callable(), "", picks)
+	var left: int = await _main._solo_prompt_wound_allocation(wall, 4, 1, "", picks)
 	assert_int(left).is_equal(0)
 	assert_array(picks).is_equal([2, 2, 2, 1])
 	assert_array(_wounds(wall)).override_failure_message("a preview wounded a model").is_equal([3, 3, 3])

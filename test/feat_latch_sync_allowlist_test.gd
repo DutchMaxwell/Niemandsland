@@ -5,11 +5,10 @@ extends GdUnitTestSuite
 ## when a once-per-game rule of a latching primitive has no listed key.
 
 const NetworkManagerScript := preload("res://scripts/network_manager.gd")
-const MAIN := preload("res://scripts/main.gd")
 
 ## Latching primitive -> the flag builder the spend site uses.
-const SHOT_PRIMITIVES := ["Shot Modifier", "Piercing Assault"]   # main._solo_spend_shot_feats
-const IGNORE_PRIMITIVES := ["Regeneration"]                       # main._solo_roll_ignore_group
+const SHOT_PRIMITIVES := ["Shot Modifier", "Piercing Assault"]   # CoreActivation._land_feats
+const IGNORE_PRIMITIVES := ["Regeneration"]                       # CoreActivation._land_feats
 const SPEED_PRIMITIVES := ["Quick"]                               # main (D22 Speed Feat)
 
 
@@ -46,7 +45,7 @@ func test_every_once_per_game_ignore_latch_is_syncable() -> void:
 	var rules := _once_rules(IGNORE_PRIMITIVES)
 	assert_bool(rules.has("Protection Feat")).override_failure_message(
 		"the registry walk lost the known rules: %s" % [rules]).is_true()
-	var keys: Array = rules.map(func(n: String) -> String: return MAIN._solo_ignore_feat_flag(n))
+	var keys: Array = rules.map(func(n: String) -> String: return CoreActivation._ignore_flag(n))
 	assert_array(_unlisted(keys)).is_empty()
 
 

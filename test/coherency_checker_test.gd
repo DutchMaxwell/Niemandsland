@@ -68,10 +68,10 @@ func test_is_skirmish_system_detects_gff_and_aofs() -> void:
 	var u := _make_unit([Vector3.ZERO])
 	for gs in ["gff", "aofs"]:
 		u.unit_properties["game_system"] = gs
-		assert_bool(CoherencyChecker.is_skirmish_system(u)).is_true()
+		assert_bool(RulesRegistry.is_skirmish(u)).is_true()
 	for gs in ["gf", "aof", "aofr", ""]:
 		u.unit_properties["game_system"] = gs
-		assert_bool(CoherencyChecker.is_skirmish_system(u)).is_false()
+		assert_bool(RulesRegistry.is_skirmish(u)).is_false()
 
 
 @warning_ignore('unused_parameter')
