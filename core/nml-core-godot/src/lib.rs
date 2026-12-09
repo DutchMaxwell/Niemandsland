@@ -535,7 +535,8 @@ impl NmlCore {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
         let absent = Terrain::absent();
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
-        actcall::rest_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit_ids)
+        let epoch = self.header.as_ref().map(|h| h.knobs.rules_epoch).unwrap_or(0);
+        actcall::rest_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit_ids, epoch)
     }
 
     /// One-core P3 (O5) + Firefight step 7: may a unit begin its activation? `open_name` = the unit whose
@@ -596,6 +597,53 @@ impl NmlCore {
         out
     }
 
+    /// The Reinforcement beat of a round start on handle `h` (`nml_core::rollout::reinforcement_round_start`), after the
+    /// Ambush arrivals. `promises` = `{unit key: due round}` for every carrier waiting for its copy (the table's
+    /// `reinforcement_due_round`): each enters as the core's promise, a fresh full-strength copy parked off the table.
+    /// Returns `{"arrive": [{"unit", "positions": PackedVector2Array}], "lost": [unit key], "withdraw": [unit key],
+    /// "handle"}` in roster order (`withdraw` = every carrier the rule may take off now, both seats; the table applies it
+    /// to AI seats only), or `{"refused": reason}`.
+    #[func]
+    fn reinforcement_round_start(&mut self, h: i64, round: i64, promises: VarDictionary) -> VarDictionary {
+        let seams = self.seams_at_header_epoch();
+        let Some((mut cap, statics)) = self.copy_of(h) else { return roundcall::refused("unknown handle") };
+        let Some(terrain) = self.header.as_ref().map(|hd| &hd.terrain) else { return roundcall::refused("no header") };
+        let st = &mut cap.state;
+        st.round = round;
+        for (k, v) in promises.iter_shared() {
+            let (Some(&i), Ok(due)) = (st.roster.index.get(&k.to::<GString>().to_string()), v.try_to::<i64>()) else { continue };
+            let p = &st.profiles.list[st.roster.profile[i]];
+            let n = p.model_count.max(1);
+            let mut wounds = p.wounds_max.clone();
+            wounds.resize(n as usize, wounds.last().copied().unwrap_or(1));
+            (st.dormant[i], st.dormant_models[i], st.dormant_wounds[i]) = (true, n, wounds);
+            (st.earliest_arrival_round[i], st.reinforcement_used[i], st.alive[i]) = (due, true, 0);
+            st.positions[i].clear();
+        }
+        let before: Vec<(bool, bool)> = (0..st.units()).map(|i| (st.dormant[i], st.reinforcement_used[i])).collect();
+        nml_core::rollout::reinforcement_round_start(&statics, terrain, seams, st);
+        let (mut arrive, mut lost, mut withdraw) = (VarArray::new(), PackedStringArray::new(), PackedStringArray::new());
+        for (i, &(was_dormant, was_used)) in before.iter().enumerate() {
+            let key = GString::from(st.key(i));
+            if was_dormant && was_used && !st.dormant[i] {
+                let mut d = VarDictionary::new();
+                d.set("unit", &key);
+                d.set("positions", &st.positions[i].iter().map(|p| Vector2::new(p[0] as f32, p[2] as f32)).collect::<PackedVector2Array>());
+                arrive.push(&d.to_variant());
+            } else if was_dormant && was_used && st.earliest_arrival_round[i] < 0 {
+                lost.push(&key);
+            } else if !was_dormant && st.dormant[i] && st.reinforcement_used[i] {
+                withdraw.push(&key);
+            }
+        }
+        let mut out = VarDictionary::new();
+        out.set("arrive", &arrive);
+        out.set("lost", &lost);
+        out.set("withdraw", &withdraw);
+        out.set("handle", self.push(Slot { cap, statics }));
+        out
+    }
+
     /// Standalone morale test step on handle `h` (`nml_core::round::step_morale`).
     #[func]
     fn step_morale(&mut self, h: i64, unit: GString, opts: VarDictionary, supplied: VarArray) -> VarDictionary {
@@ -637,6 +685,29 @@ impl NmlCore {
         let mut seams = self.seams_for_step(); if let Some(e) = ep { seams.rules_epoch = e; }
         let s = self.slab[i].as_ref().unwrap();
         roundcall::wound_morale_step_of(nml_core::dangerous::step_wound_morale(&s.statics, &s.cap.state, &unit.to_string(), &args, seams, &faces))
+    }
+
+    /// Standalone Surprise Attack burst on handle `h` (`nml_core::effect::step_surprise`): `offers` = the choice ids the
+    /// caller asks (`wound_alloc:<bearer>:<target>:surprise`, `hero_morale:<target>`), `answers` = {id: option} so far.
+    /// Done carries `handle` (the state after the burst) and `latched` (the bearers whose once-per-game latch it set).
+    #[func]
+    fn step_surprise(&mut self, h: i64, unit: GString, offers: VarArray, answers: VarDictionary, supplied: VarArray) -> VarDictionary {
+        let Some(i) = self.index(h) else { return roundcall::morale_refused("unknown handle") };
+        let Ok(faces) = roundcall::supplied_of(&supplied) else { return roundcall::morale_refused("supplied dice faces must be in 1..=6") };
+        let offers: Vec<String> = offers.iter_shared().map(|v| plain::text(&v)).collect();
+        let answers: Vec<(String, String)> = answers.iter_shared().map(|(k, v)| (plain::text(&k), plain::text(&v))).collect();
+        let seams = self.seams_for_step();
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map_or(&absent, |hd| &hd.terrain);
+        let (out, next, meta, statics) = {
+            let s = self.slab[i].as_ref().unwrap();
+            let (out, next) = roundcall::surprise_step_of(&s.cap.state,
+                nml_core::effect::step_surprise(&s.statics, &s.cap.state, &unit.to_string(), terrain, &offers, &answers, seams, &faces));
+            (out, next, (s.cap.extras.clone(), s.cap.mask.clone(), s.cap.has_los), Rc::clone(&s.statics))
+        };
+        let mut out = out;
+        if let Some(state) = next { out.set("handle", self.push(Slot { cap: Captured { state, extras: meta.0, mask: meta.1, has_los: meta.2, dropped: Vec::new() }, statics })); }
+        out
     }
 
     /// Standalone effect hits step on handle `h` (`nml_core::effect::step_effect_hits`, Trap / generic effect hits).
@@ -1501,6 +1572,14 @@ impl NmlCore {
     #[func]
     fn deploy_settle(&mut self, query_json: GString, terrain: Variant) -> VarDictionary {
         self.deploy_call("deploy_settle", || deploycall::settle(&query_json.to_string(), &terrain))
+    }
+
+    /// Re-Deployment at the game-start transition (`deployment::redeployment_pass_from`): `query_json` per
+    /// `deploycall::RedeployQuery`, `terrain` the table's terrain line (null = none). Returns `{"re_placed": [{key, side,
+    /// spot, models, gain_in}], "events"}`; empty dictionary + `last_error()` on a malformed query (fail closed).
+    #[func]
+    fn deploy_redeploy(&mut self, query_json: GString, terrain: Variant) -> VarDictionary {
+        self.deploy_call("deploy_redeploy", || deploycall::redeploy(&query_json.to_string(), &terrain))
     }
 
     /// Mission reserves (`deployment::mission_arrivals`): `faces` = one tray die per held unit, in held order;

@@ -289,7 +289,7 @@ use super::*;
         let seams = Seams { movement: true, ..Seams::default() };
         let land = crate::mv::step::plain_move(&st, &t, 0, [(8.0 * IN2M) as f32, 0.0, 0.0], 6.0, false, true, crate::mv::FAST_PLANNER_GUARD)
             .expect("a real board");
-        let (_, illegal) = crate::mv::legal::move_new_illegal(&st, &t, &land, false, false);
+        let (_, illegal) = crate::mv::legal::move_new_illegal(&st, &t, &land, false, false, crate::acts::CURRENT_RULES_EPOCH);
         assert!(illegal.iter().any(|i| i.kind == "enemy_within_1in"), "the planted landing must break the 1\" zone: {illegal:?}");
         assert_eq!(resolve_on_board(&statics, &st, &advance_to(8.0), &t, Seams { legal_landing: true, ..seams }),
             Err(Unsupported::IllegalLanding));

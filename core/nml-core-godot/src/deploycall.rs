@@ -3,7 +3,8 @@
 //! malformed or incomplete query is an error, never a default placement.
 use godot::prelude::*;
 use nml_core::deployment::{
-    self, deploy_base_radius_of, deploy_footprint_offsets, deploy_turn, Gates, ModelShape, Occupied, Rect, UnitSpec,
+    self, deploy_base_radius_of, deploy_footprint_offsets, deploy_turn, Gates, ModelShape, Occupied, Placement, Rect, SideDeploy,
+    UnitSpec,
 };
 use nml_core::objectives::zones_of_list;
 use nml_core::rng::GodotRng;
@@ -119,6 +120,7 @@ pub fn place(query_json: &str, terrain: &Variant) -> Result<VarDictionary, Strin
         vanguard: u.vanguard,
         place_in_m: Some(u.place_in_in * nml_core::IN2M),
         facing_rad: u.facing_rad,
+        skirmish: u.skirmish,
         model_shapes,
         ..UnitSpec::default()
     };
@@ -165,6 +167,106 @@ pub fn place(query_json: &str, terrain: &Variant) -> Result<VarDictionary, Strin
     Ok(d)
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RedeployUnit {
+    key: String,
+    /// One `[is_oval, w_mm, d_mm, tough]` row per deployment model: the host's models, then every joined hero's.
+    models: Vec<(bool, i64, i64, i64)>,
+    /// 1 | 2.
+    side: i64,
+    /// The unit's centre `[x_m, z_m]` on the table now.
+    pos: [f64; 2],
+    scout: bool,
+    ignores_terrain: bool,
+    regiment: bool,
+    skirmish: bool,
+    facing_rad: f64,
+    /// The unit, or a hero joined to it, carries Re-Deployment AND its side lets the core choose (an AI seat).
+    re_deploy: bool,
+    /// The registry's `max_units` for a carrier (2 = the book).
+    max_units: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RedeployQuery {
+    /// Every living unit on the table (attached heroes ride in their host's rows), both sides.
+    units: Vec<RedeployUnit>,
+    /// `[x, y, w, h]` metres per side: `[side 1, side 2]`.
+    zones: [[f64; 4]; 2],
+    objectives: Vec<[f64; 2]>,
+    /// The side that activates next (1 | 2): it places first.
+    first_side: i64,
+    table_ft: [f64; 2],
+    rules_epoch: u32,
+}
+
+/// Re-Deployment (`deployment::redeployment_pass_from`): who may be moved, how many and in which order are the core's;
+/// a side whose units all carry `re_deploy: false` (a human seat) moves nothing here. Returns `{"re_placed": [{key,
+/// side, spot, models: [Vector2..], gain_in}], "events": [{unit, rule, chosen, why}..]}`.
+pub fn redeploy(query_json: &str, terrain: &Variant) -> Result<VarDictionary, String> {
+    let q: RedeployQuery = parse(query_json)?;
+    let board = &board_of(terrain, q.table_ft)?;
+    let mut specs: [Vec<UnitSpec>; 2] = [Vec::new(), Vec::new()];
+    let mut sides = [SideDeploy::default(), SideDeploy::default()];
+    for u in &q.units {
+        let s = match u.side { 1 => 0, 2 => 1, _ => return Err(format!("unit {:?}: side must be 1 or 2", u.key)) };
+        if u.models.is_empty() {
+            return Err(format!("unit {:?} has no deployment models", u.key));
+        }
+        let model_shapes: Vec<ModelShape> =
+            u.models.iter().map(|&(is_oval, w_mm, d_mm, tough)| ModelShape { is_oval, w_mm, d_mm, tough, n: 1 }).collect();
+        let mut spec = UnitSpec {
+            key: u.key.clone(),
+            model_count: u.models.len() as i64,
+            scout: u.scout,
+            ignores_terrain: u.ignores_terrain,
+            re_deploy: u.re_deploy,
+            re_deploy_max_units: Some(u.max_units),
+            facing_rad: u.facing_rad,
+            model_shapes,
+            ..UnitSpec::default()
+        };
+        spec.base_r_m = deploy_base_radius_of(&spec);
+        spec.footprint = if u.regiment { Vec::new() } else { deploy_footprint_offsets(u.models.len(), spec.base_r_m, u.skirmish) };
+        let spot = (u.pos[0], u.pos[1]);
+        sides[s].placements.push(Placement { key: u.key.clone(), section: 0, scout: u.scout, spot, vanguard_pushed: false, models: Vec::new() });
+        specs[s].push(spec);
+    }
+    let first = match q.first_side { 1 => 0, 2 => 1, _ => return Err("first_side must be 1 or 2".into()) };
+    let z = |r: [f64; 4]| Rect::new(r[0], r[1], r[2], r[3]);
+    let objectives: Vec<(f64, f64)> = q.objectives.iter().map(|o| (o[0], o[1])).collect();
+    let [side1, side2] = &mut sides;
+    let out = deployment::redeployment_pass_from(&specs[0], &specs[1], side1, side2, &z(q.zones[0]), &z(q.zones[1]),
+        &objectives, board, first, q.rules_epoch);
+    let mut rows = VarArray::new();
+    for r in &out.re_placed {
+        let side = &sides[(r.side - 1) as usize];
+        let models = side.placements.iter().find(|p| p.key == r.key).map(|p| p.models.clone()).unwrap_or_default();
+        let mut row = VarDictionary::new();
+        row.set("key", r.key.as_str());
+        row.set("side", r.side);
+        row.set("spot", Vector2::new(r.to.0 as f32, r.to.1 as f32));
+        row.set("models", &models.iter().map(|m| Vector2::new(m.0 as f32, m.1 as f32)).collect::<PackedVector2Array>());
+        row.set("gain_in", r.gain_in);
+        rows.push(&row.to_variant());
+    }
+    let mut ev = VarArray::new();
+    for e in &out.events {
+        let mut row = VarDictionary::new();
+        row.set("unit", e.unit.as_str());
+        row.set("rule", e.rule.as_str());
+        row.set("chosen", e.chosen.as_str());
+        row.set("why", e.why.as_str());
+        ev.push(&row.to_variant());
+    }
+    let mut d = VarDictionary::new();
+    d.set("re_placed", &rows);
+    d.set("events", &ev);
+    Ok(d)
+}
+
 /// The live board for a deployment query: the table's terrain line (`AiActRecorder._terrain_line`); null = a bare
 /// table of `table_ft` (the Vanguard placement keeps to its extent). Containers block like the arrival door's board.
 fn board_of(terrain: &Variant, table_ft: [f64; 2]) -> Result<Terrain, String> {
@@ -195,9 +297,10 @@ struct SettleRow {
     regiment: bool,
     skirmish: bool,
     fixed: bool,
-    /// The unit deploys under a non-rectangular zone (a catalog probe or shape): the core finish knows the rect only.
+    /// The catalog zone shape the unit deployed under (`DeploymentCatalog.zone_shapes`, polygons / discs in table
+    /// inches); `[]` = the `zone` rectangle alone. Every whole base must stay inside it.
     #[serde(default)]
-    shaped: bool,
+    zones: serde_json::Value,
     facing_rad: f64,
 }
 
@@ -208,18 +311,15 @@ struct SettleQuery {
     table_ft: [f64; 2],
 }
 
-/// The deployment finish (`deploy_finish_fixed` + `settle_verdicts`). Player units and held units (an AI regiment,
-/// or a unit under a zone shape: not in the core repair yet; a skirmish unit is repaired at its 6" chain) are fixed obstacles. Returns `{"units":
+/// The deployment finish (`deploy_finish_fixed` + `settle_verdicts`). Player units, regiments (a rank-and-file tray is
+/// one rigid block: the finish never reforms it, as the table never did) are fixed obstacles; a unit under a catalog zone
+/// shape is settled inside it; a skirmish unit is repaired at its 6" chain. Returns `{"units":
 /// [PackedVector2Array..] (query order), "held": [[i, reason]..], "verdicts": [PackedStringArray (empty = legal)..]}`.
 pub fn settle(query_json: &str, terrain: &Variant) -> Result<VarDictionary, String> {
     let q: SettleQuery = parse(query_json)?;
     let board = board_of(terrain, q.table_ft)?;
-    let held: Vec<Option<&str>> = q.units.iter().map(|u| match u {
-        u if u.fixed => None,
-        u if u.regiment => Some("regiment"),
-        u if u.shaped => Some("zone shape"),
-        _ => None,
-    }).collect();
+    // Every form the finish knows is settled by the core now; the "held" answer stays for the door's counter (empty).
+    let held: Vec<Option<&str>> = q.units.iter().map(|_| None).collect();
     let mut units = Vec::with_capacity(q.units.len());
     for (i, u) in q.units.iter().enumerate() {
         let model_shapes = u.models.iter().map(|&(is_oval, w_mm, d_mm, tough)| ModelShape { is_oval, w_mm, d_mm, tough, n: 1 });
@@ -233,9 +333,10 @@ pub fn settle(query_json: &str, terrain: &Variant) -> Result<VarDictionary, Stri
         let models = u.pos.iter().map(|m| [m[0] as f32, m[1] as f32]).collect();
         let zone = Rect::new(u.zone[0], u.zone[1], u.zone[2], u.zone[3]);
         let chain_in = if u.skirmish { 6.0 } else { 9.0 };
-        units.push(deployment::SettleUnit { models, geoms, zone, flying: u.flying, footprint: spec.footprint, chain_in });
+        let shapes = if u.zones.is_null() { Vec::new() } else { zones_of_list(&u.zones) };
+        units.push(deployment::SettleUnit { models, geoms, zone, flying: u.flying, footprint: spec.footprint, chain_in, shapes });
     }
-    let fixed: Vec<bool> = q.units.iter().zip(&held).map(|(u, h)| u.fixed || h.is_some()).collect();
+    let fixed: Vec<bool> = q.units.iter().zip(&held).map(|(u, h)| u.fixed || u.regiment || h.is_some()).collect();
     let tray: Vec<([f32; 2], f64)> = q.tray.iter().map(|m| ([m[0] as f32, m[1] as f32], m[2])).collect();
     let walls = board.walls_world_tiered_m().to_vec();
     deployment::deploy_finish_fixed(&mut units, &fixed, &board, &walls, &tray);

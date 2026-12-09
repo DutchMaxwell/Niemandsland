@@ -14,6 +14,7 @@ const TRANSPORT_UNIT := "mp2_transport"
 const AI_STRIKER_UNIT := "mp2_aistrike"
 const SAVE_DEFENDER_UNIT := "mp2_defend"
 const SAVE_WEAPON := "Harness Blade"
+const OwnerResendHarness := preload("res://test/support/owner_resend_harness.gd")
 const SPELL_NAME := "Harness Round Buff"
 const GROWTH_KEY := "growth_piercing_growth"
 const P1A_UNIT := "mp2_p1a"
@@ -692,8 +693,14 @@ func _unit(unit_id: String) -> GameUnit:
 func _run_remote_save_attack() -> void:
 	var attacker: GameUnit = _unit(AI_STRIKER_UNIT) if _role == "host" else _unit(SAVE_DEFENDER_UNIT)
 	var defender: GameUnit = _unit(SAVE_DEFENDER_UNIT) if _role == "host" else _unit(SPELL_UNIT)
-	var wounds: int = await _main._solo_save_batch(attacker, defender, SAVE_WEAPON, 3, 4, 0,
-		{"name": SAVE_WEAPON}, true, false)
+	# The owner-roll seam the core doors use for another human's saves (the table save batch is gone).
+	var faces: Array = await OwnerResendHarness.new(_main).owner_roll(defender, 3, 4, "defense", "Defense save vs %s" % SAVE_WEAPON,
+		{"what": "defense saves vs %s" % SAVE_WEAPON, "striker": attacker.get_name(), "weapon": SAVE_WEAPON,
+		"defense": 4, "ap": 0})
+	var wounds := 0
+	for f in faces:
+		if int(f) < 4:
+			wounds += 1
 	_remote_save_wounds = wounds
 
 
@@ -1220,8 +1227,12 @@ func _snapshot() -> Dictionary:
 		for e in entries:   # 3.5: "<owner> rolled their ..." lines anywhere in the log, not only the tail
 			if str((e as Dictionary).get("text", "")).contains(" rolled their "):
 				state.rolled_lines.append(str(e["text"]))
-		for i in range(maxi(0, entries.size() - 8), entries.size()):
-			state.battle_log_tail.append(str((entries[i] as Dictionary).get("text", "")))
+		# The tail leaves out the autosave line: autosave also fires on a wall-clock timer, so whether it lands inside the
+		# last 8 lines differs between two runs of the same scenario (the determinism check compares the tails).
+		var texts: Array = entries.map(func(e: Dictionary) -> String: return str(e.get("text", ""))).filter(
+			func(t: String) -> bool: return not t.begins_with("Autosaved ("))
+		for i in range(maxi(0, texts.size() - 8), texts.size()):
+			state.battle_log_tail.append(texts[i])
 	return state
 
 

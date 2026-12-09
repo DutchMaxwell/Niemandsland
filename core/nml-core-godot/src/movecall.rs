@@ -55,7 +55,7 @@ pub fn unit_move_of(state: &State, t: &Terrain, ask: &Ask) -> VarDictionary {
     let Some(land) = land else { return not_ok("the move needs a board and live models") };
     // The door refuses what the landing ADDS (`legal::move_new_illegal`): a rule the board already broke where the unit
     // stood is not the move's - the table's invariant, a move never CREATES a tear (GF p.7).
-    let (kept, illegal) = legal::move_new_illegal(state, t, &land, ask.kind == CHARGE, ask.kind == SEPARATION);
+    let (kept, illegal) = legal::move_new_illegal(state, t, &land, ask.kind == CHARGE, ask.kind == SEPARATION, ask.rules_epoch);
     let mut d = answer(state, t, &land);
     d.set("snap_in", &snap_in.map_or(Variant::nil(), |v| v.to_variant()));
     d.set("illegal", &plain::variant_of(&legal::illegal_json(state, &illegal)));

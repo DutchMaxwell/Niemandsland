@@ -6278,10 +6278,15 @@ pub struct AmbushFamily {
     pub re_reserve_uses: i64,
 }
 
-/// `REINFORCEMENT_EDGE_IN` (solo_controller.gd:5981) — the landing band's
-/// depth when the registry entry carries no `within_in`. 12" in all four
-/// shipped books.
+/// The landing band's depth when the registry entry carries no `within_in`, for records below
+/// `EPOCH_121_REINFORCEMENT_WHOLE_COPY` (the 3.5.3 books' 12"); `reinforcement_edge_in_at` reads the epoch.
 pub const REINFORCEMENT_EDGE_IN: f64 = 12.0;
+
+/// The band's depth when the rules map names none: 12" below `EPOCH_121_REINFORCEMENT_WHOLE_COPY`, the 3.6 books' 9"
+/// from it (army books 3.6.1: "fully within 9" of any table edge"; the table's own fallback is 9").
+pub fn reinforcement_edge_in_at(rules_epoch: u32) -> f64 {
+    if rule_on(rules_epoch, crate::acts::EPOCH_121_REINFORCEMENT_WHOLE_COPY) { 9.0 } else { REINFORCEMENT_EDGE_IN }
+}
 
 /// `SoloController`'s Reinforcement block (solo_controller.gd:5963-6150): the
 /// two params of the mechanics entry the core reads. The other four
@@ -6313,10 +6318,10 @@ fn reinforcement_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Rein
     let map = reg.rules_for(&p.game_system);
     match map.lookup(&p.faction_folder, "Reinforcement") {
         Some(e) => Reinforcement {
-            within_in: e.param_f("within_in", REINFORCEMENT_EDGE_IN),
+            within_in: e.param_f("within_in", reinforcement_edge_in_at(rules_epoch)),
             once: e.param_b_or("once", true),
         },
-        None => Reinforcement { within_in: REINFORCEMENT_EDGE_IN, once: true },
+        None => Reinforcement { within_in: reinforcement_edge_in_at(rules_epoch), once: true },
     }
 }
 
