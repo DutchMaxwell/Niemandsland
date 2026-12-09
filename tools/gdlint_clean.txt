@@ -177,7 +177,6 @@ test/support/solo_harness.gd
 test/support/solo_harness_test.gd
 test/surface_placement_test.gd
 test/surge_bonus_param_test.gd
-test/surprise_attack_test.gd
 test/table_focus_test.gd
 test/table_gi_test.gd
 test/table_lighting_test.gd

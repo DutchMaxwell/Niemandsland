@@ -119,6 +119,7 @@ pub fn place(query_json: &str, terrain: &Variant) -> Result<VarDictionary, Strin
         vanguard: u.vanguard,
         place_in_m: Some(u.place_in_in * nml_core::IN2M),
         facing_rad: u.facing_rad,
+        skirmish: u.skirmish,
         model_shapes,
         ..UnitSpec::default()
     };

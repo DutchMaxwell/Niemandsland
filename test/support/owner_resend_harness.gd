@@ -22,6 +22,11 @@ func fire_request(peer: int) -> void:
 		"purpose": "morale test"})
 
 
+## One owner roll through the production seam (`main._owner_roll`): another human's unit rolls on its owner's machine.
+func owner_roll(unit: GameUnit, count: int, target: int, kind: String, purpose: String, ask: Dictionary) -> Array:
+	return await _main._owner_roll(unit, count, target, kind, purpose, ask)
+
+
 ## The request ids still waiting for an owner's answer.
 func pending_ids() -> Array:
 	return _main._solo_remote_save_waiters.keys()

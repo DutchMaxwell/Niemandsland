@@ -140,3 +140,7 @@ core/nml_core.gdextension
 # (NML-1140 caught a per-crate target dir accidentally committed — 1140
 # build-artifact files).
 core/target/
+
+# Generated scratch output (test reports and the like) written under a repo-relative tmp/ by a run
+# whose report dir was a relative path: never source, never committed.
+/tmp/
