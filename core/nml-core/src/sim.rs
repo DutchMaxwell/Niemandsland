@@ -8879,6 +8879,8 @@ pub(crate) fn tray_morale_step(
         state.attached[i].iter().find(|&&h| state.alive[h] > 0).map_or(state.shaken[i], |&h| state.shaken[h])
     } else { unit_shaken(state, i, seams) };
     let mut ctx = live_morale_ctx(statics, state, i, melee, args.use_hero, shaken, seams, shot, tray);
+    // EPOCH_129_NO_RETREAT_UNIT: the activation's No Retreat dice count the joined heroes' wounds too, and land on them last.
+    let unit_wounds = rule_on(seams.rules_epoch, crate::acts::EPOCH_129_NO_RETREAT_UNIT);
     ctx.side = state.player[i]; // the seat the morale dice lines (Fearless, No Retreat) are said for
     let banner_dropped = drop_banner_for_cause(statics, state, i, melee, charged_by_enemy, cause, args.over_in, args.charge_from_in, shaken, seams, &mut ctx, shot, tray);
     let banner_dropped = banner_dropped + command_banner(statics, state, i, cause, shaken, seams, &mut ctx, shot, tray);
@@ -8912,7 +8914,7 @@ pub(crate) fn tray_morale_step(
         melee,
         below_half(state, statics, us, i, seams),
         shaken,
-        if standalone { morale_wounds_left(state, i, seams) } else { wounds_left(state, i) },
+        if standalone || unit_wounds { morale_wounds_left(state, i, seams) } else { wounds_left(state, i) },
         tray,
     );
     // Rules 3.6 rules-must-log (main.gd `_solo_morale_test`): a unit Fearless by MOST of its models names the
@@ -8942,6 +8944,8 @@ pub(crate) fn tray_morale_step(
             None => self_wounds,
         };
         if left > 0 { land_pool_wounds(state, i, left, seams.tray_exact, seams, &mut shot.log); }
+    } else if unit_wounds && !standalone {
+        land_pool_wounds(state, i, self_wounds, seams.tray_exact, seams, &mut shot.log);
     } else {
         land_wounds_with(state, i, self_wounds, seams.tray_exact, seams.rules_epoch);
     }

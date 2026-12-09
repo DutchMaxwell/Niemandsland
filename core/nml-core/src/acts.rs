@@ -1024,7 +1024,16 @@ pub const EPOCH_126_DEPLOY_CARGO_ABOARD: u32 = 126;
 ///   model was not "in the wood" and could neither see out of it nor be seen into it. From 127 the base centre is turned
 ///   into the grid's frame first and the base's square is searched around it. Unrotated grids answer the same on both legs.
 pub const EPOCH_127_ROTATED_GRID_CELLS: u32 = 127;
-pub const CURRENT_RULES_EPOCH: u32 = 127;
+/// EPOCH 129 (No Retreat rolls for the whole unit in an activation; 128 is taken by another change): `CURRENT_RULES_EPOCH`
+/// is bumped to 129 and the recorder mirror (`act_recorder.gd`) stamps 129 in the same change. Records stamped 128 or below
+/// replay byte-exact.
+/// - No Retreat (army books 3.6.1): "roll as many dice as the number of wounds it would take to fully destroy it, and for
+///   each result of 1-3 the unit takes one wound"; a joined Hero "count[s] as part of that unit" (GF/AoF Advanced Rulebook
+///   3.6.0, Hero). A test inside an activation (`sim::tray_morale_for`) rolled only the host's wounds and landed them on the
+///   host; from 129 it rolls the host's and its joined heroes' wounds (`morale_wounds_left`, as the morale doors always did)
+///   and lands them host first, heroes last (`land_pool_wounds`, Tough: "Heroes must be assigned wounds last").
+pub const EPOCH_129_NO_RETREAT_UNIT: u32 = 129;
+pub const CURRENT_RULES_EPOCH: u32 = 129;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
