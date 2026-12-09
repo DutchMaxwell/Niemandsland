@@ -3506,7 +3506,7 @@ func core_activation_start(gu: GameUnit) -> bool:
 	if start_acted:
 		CoreActivation.note_commit(self, gu, "start")
 	_log_rule_event(BattleLog.Category.GENERAL, "%s begins its activation." % gu.get_name())
-	if CoherencyChecker.is_skirmish_system(gu) and not CoreActivation.is_plain_human(gu):   # step 28a: the core does not take it
+	if RulesRegistry.is_skirmish(gu) and not CoreActivation.is_plain_human(gu):   # step 28a: the core does not take it
 		_log_rule_event(BattleLog.Category.MOVEMENT, "%s: jumping and falling resolved by the players (%s)" % [gu.get_name(),
 			", ".join(PackedStringArray(CoreSlice.refusals_human(gu)))])
 	return true
@@ -14485,7 +14485,7 @@ func table_warn_at_end(gu: GameUnit) -> void:
 			gu.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))])
 	if gu.get_alive_models_with_attached().size() <= 1:
 		return
-	var res := CoherencyChecker.check_unit_coherency(gu, CoherencyChecker.is_skirmish_system(gu))
+	var res := CoherencyChecker.check_unit_coherency(gu, RulesRegistry.is_skirmish(gu))
 	if res.valid:
 		return
 	var why: PackedStringArray = []
@@ -18295,7 +18295,7 @@ func _on_game_phase_changed(phase: int) -> void:
 				battle_log.log_event(BattleLog.Category.GENERAL, line)
 			# Step 28a: only the core rolls skirmish jumps; a table it does not run says so once.
 			if not CoreActivation.applies(self) and opr_army_manager.game_units.values().any(
-					func(u) -> bool: return u is GameUnit and CoherencyChecker.is_skirmish_system(u)):
+					func(u) -> bool: return u is GameUnit and RulesRegistry.is_skirmish(u)):
 				_log_rule_event(BattleLog.Category.MOVEMENT, "Jumping and falling: Manual table, resolved by the players")
 	_solo_grade_logged = ""   # every phase change opens a new game's grade line
 	_solo_log_grade()
@@ -18785,7 +18785,7 @@ func _check_coherency_for_selected_units() -> void:
 			# Show coherency visualization for this unit. animate=false: this runs
 			# live (~15 Hz) while dragging, so re-running the fade/pulse each frame
 			# would make the lines flicker.
-			coherency_visualizer.show_coherency(game_unit, CoherencyChecker.is_skirmish_system(game_unit), false)
+			coherency_visualizer.show_coherency(game_unit, RulesRegistry.is_skirmish(game_unit), false)
 
 
 ## ============================================================================

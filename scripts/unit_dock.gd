@@ -421,7 +421,7 @@ func _refresh_status() -> void:
 func _is_coherent(unit: GameUnit) -> bool:
 	if unit.get_alive_count() <= 1:
 		return true
-	var res = CoherencyChecker.check_unit_coherency(unit, CoherencyChecker.is_skirmish_system(unit))
+	var res = CoherencyChecker.check_unit_coherency(unit, RulesRegistry.is_skirmish(unit))
 	return res.valid if res != null else true
 
 
