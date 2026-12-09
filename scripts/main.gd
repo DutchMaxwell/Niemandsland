@@ -2632,17 +2632,11 @@ func _solo_end_round() -> void:
 	await _solo_round_start(opr_army_manager.current_round)
 	var human_has: bool = not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty()
 	var ai_has: bool = not solo_controller.eligible_ai_units().is_empty()
-	# A new round owes NO carried-over AI replies (field-test finding 7): an undeliverable reply from last
-	# round (the human took the round's last activation while the AI was already exhausted) used to survive
-	# across the boundary and STACK onto the opener's grant, so the AI activated twice back-to-back when it
-	# opened. The pending count is derived fresh from the opener decision — never incremented — so the opener
-	# grants exactly one AI activation (GF/AoF v3.5.1 "Rounds, Turns & Activations": one-for-one alternation).
-	# The rules core names the opener AFTER the round-start arrivals landed (a reserve is not on the table before): the side
-	# that finished activating first (it did NOT take the last activation) unless it has no unit left and the other has.
-	var first: int = solo_controller.human_slot if _solo_ai_took_last_activation else solo_controller.ai_slot
-	var first_has: bool = human_has if first == solo_controller.human_slot else ai_has
-	var other_has: bool = ai_has if first == solo_controller.human_slot else human_has
-	var opener := int((ClassDB.instantiate("NmlCore") as Object).call("round_opener", first, first_has, other_has))
+	# The rules core names the opener AFTER the round-start arrivals landed (`round_opener`). A new round owes NO carried-over
+	# AI replies (field-test finding 7): the pending count is derived fresh from the opener, so it grants exactly one activation.
+	var hf: bool = _solo_ai_took_last_activation   # the human finished first (the AI took the last activation)
+	var opener := int((ClassDB.instantiate("NmlCore") as Object).call("round_opener",
+		solo_controller.human_slot if hf else solo_controller.ai_slot, human_has if hf else ai_has, ai_has if hf else human_has))
 	var ai_opens: bool = ai_has and opener == solo_controller.ai_slot
 	_solo_pending_replies = SoloController.pending_replies_at_round_start(ai_opens)
 	_solo_replied_ids.clear()   # a new round: every unit's activation owes the AI one fresh reply (finding 5)

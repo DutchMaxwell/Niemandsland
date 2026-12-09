@@ -26,8 +26,9 @@ func other(slot: int) -> int:
 	return slot_b if slot == slot_a else slot_a
 
 
-## Begin a round. `opener` is the rules core's (`round_opener`, asked after the round-start arrivals): it already yields
-## to the other side when it has no unit; NONE when the opener has no unit either.
+## Begin a round. `opener` is the rules core's (`round_opener`, asked after the
+## round-start arrivals): it already yields to the other side when it has no unit;
+## NONE when the opener has no unit either.
 func start_round(opener: int, eligible_counts: Dictionary) -> void:
 	_last_activator = NONE
 	side_on_turn = opener if _count(eligible_counts, opener) > 0 else NONE
@@ -38,15 +39,17 @@ func can_activate(slot: int) -> bool:
 	return side_on_turn != NONE and slot == side_on_turn
 
 
-## Record that `slot` activated (counts are post-activation) and return the next side on turn, as the rules core names it
-## (`next_on_turn`: the other side if it has units, else `slot` again (TAIL), else the round is over = NONE). A refused
-## out-of-turn call changes nothing and returns the unchanged side on turn.
+## Record that `slot` activated (counts are post-activation) and return the next side
+## on turn, as the rules core names it (`next_on_turn`: the other side if it has units,
+## else `slot` again (TAIL), else the round is over = NONE). A refused out-of-turn
+## call changes nothing and returns the unchanged side on turn.
 func after_activation(slot: int, eligible_counts: Dictionary) -> int:
 	if not can_activate(slot):
 		return side_on_turn
 	_last_activator = slot
-	var next := int((ClassDB.instantiate("NmlCore") as Object).call("next_on_turn", slot, _count(eligible_counts, slot),
-		_count(eligible_counts, other(slot))))
+	var own := _count(eligible_counts, slot)
+	var rest := _count(eligible_counts, other(slot))
+	var next := int(ClassDB.instantiate("NmlCore").call("next_on_turn", slot, own, rest))
 	side_on_turn = next if next != 0 else NONE
 	return side_on_turn
 
