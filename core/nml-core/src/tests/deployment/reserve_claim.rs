@@ -87,3 +87,50 @@ fn ambush_redeploy_needs_the_rule_on_every_model_and_an_unspent_use() {
         "a joined hero without the rule: not ALL models have it"
     );
 }
+
+/// The golden of the twin sweep (`test/one_core/reserve_claim_twin_test.gd`, 5,744 cases, 0 differences against the
+/// table's five GDScript claim twins): every rule name every unit of every GF and AoF army book carries
+/// (`test/fixtures/book_rule_carriers_v36.json`), under every system of the family. These are exactly the names that
+/// claim the reserve as an ALIAS; every other name claims nothing (the three literals aside). It outlives the twins.
+#[test]
+fn the_army_book_sweep_claims_exactly_the_golden_aliases() {
+    const GOLDEN: [&str; 22] = [
+        "aof/goblins/Surprise Attack", "aof/halflings/Surprise Attack", "aof/mummified_undead/Surprise Attack",
+        "aofr/goblins/Surprise Attack", "aofr/halflings/Surprise Attack", "aofr/mummified_undead/Surprise Attack",
+        "aofs/goblins/Surprise Attack", "aofs/halflings/Surprise Attack",
+        "gf/alien_hives/Surprise Attack", "gf/elven_jesters/Ambushing Piercing Shot",
+        "gf/elven_jesters/Infiltrating Precision Strike", "gf/human_inquisition/Surprise Attack",
+        "gf/jackals/Ambushing Piercing Shot", "gf/rebel_guerrillas/Ambushing Piercing Shot",
+        "gf/robot_legions/Ambushing Piercing Shot",
+        "gff/dwarf_guilds/Infiltrate Aura", "gff/elven_jesters/Ambushing Piercing Shot",
+        "gff/elven_jesters/Infiltrating Precision Strike", "gff/human_inquisition/Surprise Attack",
+        "gff/jackals/Ambushing Piercing Shot", "gff/rebel_guerrillas/Ambushing Piercing Shot",
+        "gff/robot_legions/Ambushing Piercing Shot",
+    ];
+    let text = std::fs::read_to_string(format!("{}/test/fixtures/book_rule_carriers_v36.json", repo_root())).unwrap();
+    let books: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let mut reg = Registries::new(&repo_root());
+    let (mut claimers, mut cases) = (Vec::new(), 0);
+    for (family, systems) in [("gf", ["gf", "gff"].as_slice()), ("aof", ["aof", "aofs", "aofr"].as_slice())] {
+        for (faction, names) in books[family].as_object().unwrap() {
+            for system in systems {
+                for n in names.as_array().unwrap().iter().filter_map(|v| v.as_str()) {
+                    let c = reserve_claim(&mut reg, &profile(system, faction, &[n], &[], &[]), CURRENT_RULES_EPOCH);
+                    cases += 1;
+                    if ["Ambush", "Infiltrate", "Rapid Ambush"].contains(&n) {
+                        assert!(c.reserve && c.alias.is_empty(), "{system}/{faction}/{n}");
+                        continue;
+                    }
+                    assert_eq!(c.reserve, !c.alias.is_empty(), "{system}/{faction}/{n}");
+                    assert_eq!(c.infiltrate_alias, c.reserve && n != "Ambushing Piercing Shot", "{system}/{faction}/{n}");
+                    if c.reserve {
+                        claimers.push(format!("{system}/{faction}/{n}"));
+                    }
+                }
+            }
+        }
+    }
+    claimers.sort();
+    assert!(cases > 2000, "the sweep read the fixture ({cases} cases)");
+    assert_eq!(claimers, GOLDEN);
+}
