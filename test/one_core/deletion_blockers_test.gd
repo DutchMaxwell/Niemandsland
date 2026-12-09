@@ -34,8 +34,6 @@ const BLOCKERS: Array[Dictionary] = [
 		"file": GRADE, "header": "static func preset_for(",
 		"needles": ["return SoloDifficulty.preset_for_nachtmahr(brain_up) if p == \"nachtmahr\" else p"]},
 	# PLAN H (H-4): the facts the table-remains plan retires.
-	{"name": "hotseat Automatic is ON by default and NML_ONE_CORE_HOTSEAT=0 is the way back", "retire": "P4.D-43c / H-31", "file": ACTIVATION,
-		"header": "static func hotseat_enabled() -> bool:", "needles": ["_hotseat_env = 0 if (raw == \"0\" or raw == \"off\") else 1"]},
 ]
 
 
@@ -81,7 +79,7 @@ func test_every_deletion_blocker_still_holds() -> void:
 
 
 func test_the_list_is_not_empty_and_names_a_step_per_row() -> void:
-	assert_int(BLOCKERS.size()).is_greater_equal(6)   # the two cast rows went with one-core-cast D4/D5
+	assert_int(BLOCKERS.size()).is_greater_equal(5)   # the two cast rows went with one-core-cast D4/D5, the hotseat switch row with its retirement
 	for b in BLOCKERS:
 		assert_bool(_names_a_step(String(b["retire"]))).override_failure_message("%s names no step" % b["name"]).is_true()
 	# the check can fail: a change without its task label, or a label without its number, names no step
@@ -473,7 +471,6 @@ func after_test() -> void:
 		CoreActivation.reset_all(_main)
 		E2EBoot.free_stray_root_nodes(get_tree(), _root_before)
 	CoreActivation._env = -1
-	CoreActivation._hotseat_env = -1
 	CoreSlice.path_override = ""
 	CoreSlice.reset_cache()
 	if FileAccess.file_exists(DENY_COPY):
@@ -508,7 +505,6 @@ func _table() -> void:
 		SoloHarness.controller(_main)
 	CoreActivation.reset_all(_main)
 	CoreActivation._env = 1
-	CoreActivation._hotseat_env = 1
 	for u in _main.opr_army_manager.game_units.values():
 		for m in (u as GameUnit).models:
 			(m as ModelInstance).node.queue_free()

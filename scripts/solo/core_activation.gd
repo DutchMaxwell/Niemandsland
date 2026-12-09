@@ -29,26 +29,14 @@ static func engine_offered() -> bool:
 	return ClassDB.class_exists("NmlCore")
 
 
-## P4.D-43c: the hotseat switch, read once (the master flag's pattern). ON by default: a local Automatic table with no
-## AI seat resolves its two human sides through the core like a solo or an agreed online room. `NML_ONE_CORE_HOTSEAT=0`
-## (or "off") leaves its move path on the table, but a shot is then a free dice roll (the table volley resolver is gone).
+## P4.D-43c: a local hotseat Automatic table (two human sides, no AI seat, no peer). It always resolves through the core,
+## like a solo or an agreed online room (its NML_ONE_CORE_HOTSEAT switch is retired: with it off nobody could shoot).
 ## Manual rooms never enter the core door.
-static var _hotseat_env := -1
-
-
-static func hotseat_enabled() -> bool:
-	if _hotseat_env < 0:
-		var raw := OS.get_environment("NML_ONE_CORE_HOTSEAT").to_lower()
-		_hotseat_env = 0 if (raw == "0" or raw == "off") else 1
-	return _hotseat_env == 1
-
-
-## P4.D-43c: a local hotseat Automatic table (two human sides, no AI seat, no peer).
 static func hotseat_room(main) -> bool:
-	return hotseat_enabled() and main._solo_hotseat_automatic()
+	return main._solo_hotseat_automatic()
 
 
-## The engine resolves at this table: an AI seat, an agreed Automatic online room, or (P4.D-43c, behind its switch) a
+## The engine resolves at this table: an AI seat, an agreed Automatic online room, or (P4.D-43c) a
 ## local hotseat Automatic table. Manual rooms: false.
 static func applies(main) -> bool:
 	return enabled() and ClassDB.class_exists("NmlCore") \
