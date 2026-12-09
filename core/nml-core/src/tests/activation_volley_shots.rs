@@ -81,7 +81,7 @@ fn a_plain_volley_records_what_it_rolls() {
 /// A spent Limited weapon is not in the record and not rolled; the unspent pistol is both.
 /// RED: the GDScript list kept a Limited weapon the core had spent (its own `is_limited_used` ledger).
 #[test]
-fn a_spent_limited_weapon_is_neither_recorded_nor_rolled() {
+fn a_spent_limited_weapon_is_recorded_as_spent_and_not_rolled() {
     let (mut st, mut statics) = volley_line();
     let mut rifle = gun("rifle", 4, 24);
     rifle.limited = true;
@@ -90,7 +90,23 @@ fn a_spent_limited_weapon_is_neither_recorded_nor_rolled() {
     let st = indexed(st);
     let shots = same_shots(&statics, &st, "b");
     assert_eq!(fired(&shots), vec![("a".into(), "pistol".into(), 2)]);
-    assert!(shots.iter().all(|s| s.weapon != "rifle"), "{shots:?}");
+    // Shoot-target door: the spent weapon's row says why it fires nothing (0 attacks), so the pick can say it.
+    let spent: Vec<_> = shots.iter().filter(|s| s.weapon == "rifle").map(|s| (s.attacks, s.why)).collect();
+    assert_eq!(spent, vec![(0, "Limited: used up")], "{shots:?}");
+}
+
+/// Shoot-target door: a unit whose only weapon is a spent Limited one has a record that says so, and rolls nothing.
+#[test]
+fn a_unit_with_only_a_spent_limited_weapon_records_why() {
+    let (mut st, mut statics) = volley_line();
+    let mut rifle = gun("rifle", 4, 24);
+    rifle.limited = true;
+    statics[0].shoot = vec![rifle];
+    Rc::make_mut(&mut st.limited_used)[0] = vec!["rifle".to_string()];
+    let st = indexed(st);
+    let (_, shots, rolls, _) = record_and_rolls(&statics, &st, "b");
+    assert_eq!(shots.iter().map(|s| (s.weapon.as_str(), s.attacks, s.why)).collect::<Vec<_>>(), vec![("rifle", 0, "Limited: used up")], "{shots:?}");
+    assert!(hit_rolls(&rolls, &st, &statics).is_empty(), "{rolls:?}");
 }
 
 /// A weapon out of range is not in the record and not rolled (the target stands 12" away, the flamer reaches 6").
@@ -146,4 +162,21 @@ fn the_query_leaves_the_state_untouched() {
     let b = volley_shots(&statics, &st, "a", &Terrain::default(), seams(), &shoot("b"), true).1;
     assert_eq!(a, b);
     assert_eq!(format!("{st:?}"), before);
+}
+
+/// Shoot-target door: the record says WHY nothing fires at an Aircraft the cut leaves out of reach (one row with no weapon:
+/// the reach after the -12" cut and the cut's name), and a weapon that fires carries its full reach and no cut. The record
+/// only: the dice are unchanged.
+#[test]
+fn the_record_names_the_reach_and_the_cut_of_an_aircraft_target() {
+    let (st, mut statics) = volley_line();
+    statics[0].shoot = vec![gun("rifle", 4, 20)];
+    let mut st = indexed(st);
+    let plain = same_shots(&statics, &st, "b");
+    assert_eq!((plain[0].attacks, plain[0].reach, plain[0].cut.as_str(), plain[0].hold_lost), (4, 20.0, "", false), "{plain:?}");
+    st.aircraft[2] = true;
+    let (_, shots, rolls, _) = record_and_rolls(&statics, &st, "b");
+    assert_eq!(shots.len(), 1, "{shots:?}");
+    assert_eq!((shots[0].weapon.as_str(), shots[0].attacks, shots[0].reach, shots[0].cut.as_str(), shots[0].why), ("", 0, 8.0, "Aircraft -12\"", "out of reach"), "{shots:?}");
+    assert!(hit_rolls(&rolls, &st, &statics).is_empty(), "{rolls:?}");
 }

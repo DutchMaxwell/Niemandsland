@@ -68,7 +68,7 @@ func test_stale_target_is_refused_before_range_uses_origin() -> void:
 	var attacker := _unit(1, "Shooter", Vector3(0.2, 0, 0.2))
 	var target := _unit(2, "Dead Target", Vector3(0.3, 0, 0.2))
 	_kill(target)
-	assert_str(_main._solo_validate_target(attacker, target, false)) \
+	assert_str(SoloHarness.target_check(_main, attacker, target)) \
 		.override_failure_message("stale target was measured against Vector3.ZERO") \
 		.contains("destroyed")
 

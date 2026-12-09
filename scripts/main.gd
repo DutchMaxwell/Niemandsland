@@ -11985,6 +11985,8 @@ func _solo_log_target_refusal(target: GameUnit, verdict: String) -> void:
 
 ## "" when the target is attackable, else the human-readable reason. Shooting validity is PER MODEL
 ## (GF v3.5.1 p.8): the target is valid when at least ONE of the attacker's models has range + LOS.
+## Shoot-target DOOR: the rules core decides (CoreActivation.shoot_verdict); the table maths below runs only under
+## NML_ONE_CORE_ACTIVATION=0, the documented old flow.
 func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) -> String:
 	if SoloController.combined_alive(attacker) <= 0:
 		return "attacker destroyed"
@@ -12005,6 +12007,9 @@ func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) ->
 					% [info["height_in"], SoloController.melee_vertical_in(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(attacker))]
 			gap = info["gap_in"]
 		return "not in melee range (%.1f\" — move into base contact)" % gap
+	if CoreActivation.enabled():
+		return _solo_target_refusal(attacker, target, CoreActivation.shoot_verdict(self, attacker, target))
+	CoreActivation.say_old_flow_target(self)
 	# B11 (test game 2): the refusal message measures base-EDGE to base-edge between the NEAREST
 	# model pair — the same figure the ruler shows (the old unit-centre distance disagreed with the
 	# player's own measurement by both base radii, ~5" on large bases).
@@ -12044,6 +12049,37 @@ func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) ->
 			and not SoloController.indirect_ignores_los(attacker, _solo_unit_held(attacker)) else ""
 		return "no model has line of sight" + hold_note + _solo_los_refusal_detail(attacker, target)
 	return ""
+
+
+## Shoot-target DOOR, refusal text only: "" when the core's verdict lets a weapon roll; else WHY, from the core's record
+## (the reach after the target's cuts and their names, a lost Indirect waiver) plus the table's own measure (B11: the
+## base-edge gap the ruler shows) and the LOS blocker (#205). A verdict without a record (no session) says its reason.
+func _solo_target_refusal(attacker: GameUnit, target: GameUnit, v: Dictionary) -> String:
+	if bool(v.get("ok", false)):
+		return ""
+	if v.has("refused"):
+		return str(v["refused"])
+	var dist := solo_controller.nearest_melee_gap_in(attacker, target)
+	if dist == INF:
+		dist = MoveIntent.distance_inches(solo_controller.unit_centre(attacker), solo_controller.unit_centre(target))
+	var shots: Array = v.get("shots", [])
+	var spent: Array = shots.filter(func(x: Dictionary) -> bool: return str(x["why"]) == "Limited: used up").map(
+		func(x: Dictionary) -> String: return str(x["weapon"]))
+	if not spent.is_empty() and shots.all(func(x: Dictionary) -> bool: return str(x["why"]) == "Limited: used up"):
+		return "no ready ranged weapon: %s used up (Limited, once per game)" % ", ".join(PackedStringArray(spent))
+	if shots.is_empty():
+		return "out of range (%.1f\" edge to edge)" % dist if AiArchetype.max_range_inches(_solo_all_weapons(attacker)) > 0 else "no ranged weapons"
+	var reach := -1.0
+	var cut := ""
+	var hold := false
+	for shot in shots:
+		reach = maxf(reach, float(shot.get("reach", -1.0)))
+		cut = str(shot.get("cut", "")) if cut == "" else cut
+		hold = hold or bool(shot.get("hold_lost", false))
+	if reach >= 0.0 and dist > reach:
+		return "out of range (%.1f\" edge to edge > %d\"%s)" % [dist, int(reach), (" — " + cut) if cut != "" else ""]
+	return "no model has line of sight" + (" (Indirect needs Hold: the unit moved this round)" if hold else "") \
+		+ _solo_los_refusal_detail(attacker, target)
 
 
 ## #205 — WHO blocks (community: a rules-correct refusal read as a bug because nothing named
