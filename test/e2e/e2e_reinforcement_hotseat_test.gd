@@ -130,6 +130,6 @@ func test_the_automatic_hotseat_round_start_brings_the_copy_back(timeout := 1200
 	await _main.solo_begin_reinforcement(u)
 	assert_int(SoloController.reinforcement_due_round(u)).override_failure_message("no promise was made").is_equal(2)
 	_main.opr_army_manager.current_round = 2
-	await _main._hotseat_start_round(TwoHumanTurn.NONE)
+	await ArrivalFacade.hotseat_start_round(_main, TwoHumanTurn.NONE)
 	assert_object(_copy_of(u)).override_failure_message("the automatic round start skipped the due copy").is_not_null()
 	assert_int(SoloController.reinforcement_due_round(u)).override_failure_message("the promise is still open").is_equal(-1)

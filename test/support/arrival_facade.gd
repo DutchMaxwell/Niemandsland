@@ -54,6 +54,11 @@ static func next_round(main: Node) -> void:
 	await main._do_next_round()
 
 
+## The automatic hot-seat / agreed-automatic online round start (main._hotseat_start_round), Reinforcement beat included.
+static func hotseat_start_round(main: Node, next_turn: int) -> void:
+	await main._hotseat_start_round(next_turn)
+
+
 ## The lost-return landing of the Reinforcement door (its battle-log line travels like every rule line).
 static func reinforcement_lost(main: Node, unit: GameUnit, round_number: int) -> void:
 	main._reinforcement_lost(unit, round_number)
