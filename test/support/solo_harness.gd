@@ -336,7 +336,8 @@ static func wound_pick(main: Node, target: GameUnit, index: int) -> bool:
 	return true
 
 
-## The table's own wound path (`_solo_apply_wounds`): a regiment takes `wounds` on its pool, the back row first.
+## The table's own wound path (`_solo_apply_wounds`): a regiment takes `wounds`
+## on its pool, the back row first.
 static func pooled_wounds(main: Node, unit: GameUnit, wounds: int) -> void:
 	await main._solo_apply_wounds(unit, wounds)
 
