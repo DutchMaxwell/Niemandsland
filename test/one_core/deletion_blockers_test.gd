@@ -910,3 +910,13 @@ func test_no_table_code_decides_which_units_hold_the_start() -> void:
 	var tray := _span(_source("res://scripts/main.gd"), "func _units_still_on_tray(")
 	assert_bool(tray.contains("\"deploy_start_refusal\"")).override_failure_message("the start gate does not ask the core").is_true()
 	assert_bool(tray.contains("continue\n\t\tif ")).override_failure_message("the start gate filters the units itself").is_false()
+
+
+## one-core-deploy 3.2 (D4 DROP): the table's own Reinforcement beat is gone - the round-start search (`_reinforcement_arrivals`
+## with `SoloController.reinforcement_due`, which kept a missed copy's date) and the AI's own offer loop
+## (`_solo_reinforcement_ai_offers`); every round start asks `NmlCore.reinforcement_round_start`. RED: bring one back.
+func test_the_table_reinforcement_beat_is_gone() -> void:
+	var mn := _source("res://scripts/main.gd")
+	assert_str(_span(mn, "func _reinforcement_arrivals(")).override_failure_message("the table's arrival beat is back").is_empty()
+	assert_str(_span(mn, "func _solo_reinforcement_ai_offers(")).override_failure_message("the table's AI offer loop is back").is_empty()
+	assert_str(_span(_source(CONTROLLER), "static func reinforcement_due(")).override_failure_message("the table's due list is back").is_empty()

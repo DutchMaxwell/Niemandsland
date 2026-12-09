@@ -49,6 +49,12 @@ static func round_start(main: Node, round_number: int) -> void:
 	await main._solo_round_start(round_number)
 
 
+## The Reinforcement beat of a round start (main._reinforcement_round_start: the rules core's arrivals, losses and the
+## AI seats' withdrawals).
+static func reinforcement_round_start(main: Node, round_number: int) -> void:
+	await main._reinforcement_round_start(round_number)
+
+
 ## The hot-seat / online "Next Round" (main._do_next_round): the round advance with its Reinforcement beat.
 static func next_round(main: Node) -> void:
 	await main._do_next_round()
