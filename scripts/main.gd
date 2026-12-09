@@ -4758,6 +4758,7 @@ func _solo_deploy_phase_advance(last: int = 0) -> void:
 			f["phase_run"] = int(f["phase_run"]) + 1
 			_solo_phase_open(int(f["phase_run"]) - 1, 0)
 		if stage != "phase":
+			f["phase_i"] = upto
 			f.erase("phases")
 			f["human_turn"] = false
 			_solo_mission_reserves_set_aside()
