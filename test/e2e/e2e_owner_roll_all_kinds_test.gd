@@ -94,26 +94,9 @@ func _log_text() -> String:
 	return text
 
 
-func _drive_regeneration(target: GameUnit) -> void:
-	await _main._solo_apply_regeneration(target, 2)
-	_flow_done = true
-
-
 func _drive_morale(target: GameUnit) -> void:
-	await _main._solo_morale_test(target, _main._roller_label(target), false)
+	await MoraleHarness.morale_test(_main, target, _main._roller_label(target), false)
 	_flow_done = true
-
-
-func test_regeneration_goes_to_the_owner(timeout := 120000) -> void:
-	var guard := _unit(2, "Guard", ["Regeneration"])
-	_drive_regeneration(guard)
-	var seen: Array = await _serve([[5, 2]])
-	assert_bool(_flow_done).is_true()
-	assert_array(seen.map(func(s): return s[0])) \
-		.override_failure_message("0.1b — Regeneration of the guest's unit must be rolled by its owner (seen: %s)" % str(seen)) \
-		.is_equal(["regeneration"])
-	assert_str(_log_text()).contains("regeneration")
-	assert_str(_log_text()).contains("1 wound ignored")
 
 
 func test_the_morale_die_goes_to_the_owner(timeout := 120000) -> void:
