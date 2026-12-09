@@ -33,6 +33,9 @@ class SpyCore extends RefCounted:
 		return real.step_activation(h, unit, transcript, supplied)
 	func charge_reach(h: int, unit: String, target: String, band: float, epoch: int) -> Dictionary:
 		return real.charge_reach(h, unit, target, band, epoch)
+	func charge_gate(h: int, unit: String, target: String, band: float, gap: float, from: Vector3, to: Vector3, probe: bool,
+			epoch: int) -> Dictionary:
+		return real.charge_gate(h, unit, target, band, gap, from, to, probe, epoch)
 	func unit_move(h: int, unit: String, kind: int, dest: Vector3, target: String, band: float, fast: bool, guard: int,
 			epoch: int, player := false) -> Dictionary:
 		move_calls += 1
