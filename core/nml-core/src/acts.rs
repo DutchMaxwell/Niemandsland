@@ -971,7 +971,24 @@ pub const EPOCH_120_REST_BOOK_CHAIN: u32 = 120;
 /// - A copy placed in the same beat blocks the next one with its real model bases, not one disc of its whole footprint.
 /// - A carrier whose faction has no rules-map entry lands within 9" (the 3.6 band), not 12" (`unit::reinforcement_of`).
 pub const EPOCH_121_REINFORCEMENT_WHOLE_COPY: u32 = 121;
-pub const CURRENT_RULES_EPOCH: u32 = 121;
+/// EPOCH 122 (Re-Deployment by the book; 118-121 are taken by other lanes): `CURRENT_RULES_EPOCH` is bumped to 122 and
+/// the recorder mirror (`act_recorder.gd`) stamps 122 in the same change. Records stamped 117 or below replay byte-exact.
+/// - Re-Deployment (3.6.1 army books, the Commander upgrade): "After all other units are deployed (excluding units that
+///   were set aside), you may remove up to two friendly units from the table and deploy them again. Players alternate in
+///   placing Re-Deployment units, starting with the player that activates next." `deployment::redeployment_pass_from`
+///   lets a side holding the rule re-place ANY of its units on the table (not only the carriers), up to its cap, both
+///   sides, alternating from the side that activates next. Below the epoch only the carriers re-place, side 1 first.
+pub const EPOCH_122_REDEPLOY_BOOK: u32 = 122;
+/// EPOCH 123 (deployment without stacking; 120-122 are taken by other changes): `CURRENT_RULES_EPOCH` is bumped to 123
+/// and the recorder mirror (`act_recorder.gd`) stamps 123 in the same change. Records stamped 119 or below replay
+/// byte-exact.
+/// - The AI's deployment spot search (`deployment::deploy_place_id_placed`) no longer drops every placed unit when the
+///   zone has no spot clear of their footprint discs (the old rung 2 put every such unit on the same objective-near
+///   spot, stacked): it searches against the placed models' real bases, and with no clear spot at all takes the spot
+///   that overlaps the fewest placed bases, with a trace line. Units deploy wholly within the deployment zone
+///   (GF/AoF 3.6.0); the book has no rule for an army that does not fit, so the overlap is the least possible and logged.
+pub const EPOCH_123_PLACE_NO_STACK: u32 = 123;
+pub const CURRENT_RULES_EPOCH: u32 = 123;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2370,7 +2387,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 121, "the live epoch is EPOCH_121_REINFORCEMENT_WHOLE_COPY");
+        assert_eq!(CURRENT_RULES_EPOCH, 123, "the live epoch is EPOCH_123_PLACE_NO_STACK");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2380,11 +2397,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":121}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":123}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 121"
+            "a fresh play_game() now stamps the bumped epoch, 123"
         );
     }
 
