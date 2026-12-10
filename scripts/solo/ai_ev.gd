@@ -32,6 +32,11 @@ const SIX_P := 1.0 / 6.0
 ## the rule-OFF leg of a paired A/B. Default true — the shipped game always models Versatile Attack.
 static var versatile_enabled := true
 
+## The rules core the estimate's save-side numbers come from (`NmlCore.combat_*` doors): the one shared instance
+## (`CoreActivation.rules_core()` hands it to the table), held here so the hot estimate pays no accessor call per
+## number. Test seam: a test may plant a stand-in here and restore it.
+static var core: Object = ClassDB.instantiate("NmlCore")
+
 ## The neutral reference defender for the archetype "better than" comparison (Solo & Co-Op v3.5.0 p.1
 ## leaves the metric undefined): Defense 4+, 5 models, Tough 1, no special rules — a documented
 ## convention, not an official value.
@@ -413,7 +418,7 @@ static func _parry_cancels(def_ctx: Dictionary, hits: float) -> float:
 ## Build the EV context for a live unit. `in_cover` / `counter_models` come from the caller's terrain /
 ## weapon knowledge (cover is a terrain read, counter models a weapon walk — injected, not divined).
 ## Wave 5: `defense` is the Armor(X)-adjusted value ("counts as having Defense X+", best-of — the same
-## AiCombatMath.armored_defense the dice path uses) and `morale_bonus` carries the Banner-family share
+## core door (combat_armored_defense) the dice path asks) and `morale_bonus` carries the Banner-family share
 ## (`valiant_bonus` names its Valiant part; both gated by the system-scoped RulesRegistry).
 static func ctx_for(unit: GameUnit, in_cover: bool = false, counter_models: int = 0,
 		held: bool = true) -> Dictionary:
@@ -428,8 +433,8 @@ static func ctx_for(unit: GameUnit, in_cover: bool = false, counter_models: int 
 		morale_bonus = int(RulesRegistry.unit_param(unit, "Banner", "morale_bonus", AiCombatMath.BANNER_MORALE_BONUS))
 	return {
 		"quality": unit.get_quality(),
-		"defense": AiCombatMath.armored_defense(unit.get_defense(),
-			unit_rating(unit, "Armor") if RulesRegistry.unit_rule_active(unit, "Armor") else 0),
+		"defense": int(core.combat_armored_defense(unit.get_defense(),
+			unit_rating(unit, "Armor") if RulesRegistry.unit_rule_active(unit, "Armor") else 0)),
 		"morale_bonus": morale_bonus,
 		"valiant_bonus": SoloController.valiant_bonus_of(unit) if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 0,
 		"tough": maxi(unit_rating(unit, "Tough"), 1),
@@ -503,8 +508,8 @@ static func _below_half_live(unit: GameUnit) -> bool:
 			var mi := m as ModelInstance
 			if mi != null and mi.is_alive:
 				wounds += mi.wounds_current
-		return AiCombatMath.at_or_below_half(wounds, (unit.models[0] as ModelInstance).wounds_max)
-	return AiCombatMath.at_or_below_half(unit.get_alive_count(), unit.models.size())
+		return bool(core.combat_at_or_below_half(wounds, (unit.models[0] as ModelInstance).wounds_max))
+	return bool(core.combat_at_or_below_half(unit.get_alive_count(), unit.models.size()))
 
 
 ## Rules 3.6 (EPOCH_73_V36): the to-hit penalty every shot AT `unit` takes because it is an Aircraft (the
@@ -910,9 +915,9 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 			# let modifiers move it, which the dice never do).
 			target = 6
 		else:
-			target = AiCombatMath.thrust_to_hit(quality, charging and bool(profile.get("thrust", false)))
-			var enemy_mod := AiCombatMath.melee_hit_modifier(bool(def_ctx.get("evasive", false)),
-				bool(def_ctx.get("melee_evasion", false)))
+			target = core.combat_thrust_to_hit(quality, charging and bool(profile.get("thrust", false)))
+			var enemy_mod: int = core.combat_melee_hit_modifier(bool(def_ctx.get("evasive", false)),
+				bool(def_ctx.get("melee_evasion", false)), 0, 0.0, false, 0.0)
 			var melee_mod := enemy_mod + spell_mod
 			# Unstoppable (GF v3.5.1 p.15, head wave 1): the dice clamp the composed situational
 			# modifier at 0 BEFORE weapon-own bonuses (Precise/Versatile) — main.gd:5946/9712.
@@ -948,10 +953,10 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 				and bool(def_ctx.get("held", true))
 		var art_target_pen: int = int(def_ctx.get("artillery_target_hit_penalty_v36", 1))
 		var target_pen_arg: int = art_target_pen if art_target_v36 else AiCombatMath.ARTILLERY_TARGET_HIT_PENALTY
-		var enemy_mod := AiCombatMath.shooting_hit_modifier(dist_in,
+		var enemy_mod: int = core.combat_shooting_hit_modifier(dist_in,
 			bool(att.get("artillery", false)), bool(def_ctx.get("stealth", false)),
 			art_target_on if not art_target_v36 else false, bool(def_ctx.get("evasive", false)),
-			0, target_pen_arg) \
+			0, 0, 0, 0.0, 0, target_pen_arg) \
 			- int(def_ctx.get("aircraft_hit_penalty", 0))   # rules 3.6 Aircraft -N, inside the clamp
 		if art_target_v36 and art_target_on and dist_in > art_target_over:
 			enemy_mod -= art_target_pen
@@ -967,7 +972,7 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 				shoot_mod = 0   # same clamp as the melee side; Fatigue stays above it (not a modifier)
 		target = target - shoot_mod
 	target_raw = target
-	target = AiCombatMath.modified_hit_target(target_raw, 0)
+	target = core.combat_modified_hit_target(target_raw, 0)
 	# — Versatile Attack (army-book): over 9" (shooting), pick the EV-better of +1 to hit or AP(+1) via the
 	#   SAME chooser the dice path calls. hit_mod improves the to-hit here; the ap bonus folds in below —
 	var versatile := {}
@@ -981,7 +986,7 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 			and (not melee or charging):
 		# Chooser inputs MUST match the dice path's (xhigh review find): main passes the SHIELDED defense
 		# (not covered) — pass the same basis here, or a Shielded target could flip the plan/dice mode choice.
-		var choose_def := AiCombatMath.shielded_defense(int(def_ctx.get("defense", 4)), bool(def_ctx.get("shielded", false)))
+		var choose_def: int = core.combat_shielded_defense(int(def_ctx.get("defense", 4)), bool(def_ctx.get("shielded", false)))
 		versatile = versatile_best_mode(target, choose_def, int(profile.get("ap", 0)), bool(profile.get("bane", false)))
 		target_raw -= int(versatile.get("hit_mod", 0))
 	# Precise (army-book weapon rule): flat +1 to hit when attacking, any range (melee or shooting).
@@ -989,8 +994,8 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 		target_raw -= 1
 	if bool(profile.get("imprecise", false)):   # AIG-G2: Precise's mirror (the flag is epoch-gated at build)
 		target_raw += 1
-	target = AiCombatMath.modified_hit_target(target_raw, 0)
-	var hits := attacks * AiCombatMath.success_chance(target)
+	target = core.combat_modified_hit_target(target_raw, 0)
+	var hits: float = attacks * core.combat_success_chance(target)
 	# MEL-09e-fix (rules 3.6): a Fatigued melee striker's sixes still hit but fire no
 	# rule, so every on-6 bonus hit is muted — the resolver's empty `trig` twin.
 	# Relentless stays ungated because it is shooting-only.
@@ -1038,15 +1043,15 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 	#   Shielded) then AP —
 	# SHO-14e — the ESTIMATE twin of SHO-14: the resolver's own `pierce_ignores` flag drops the
 	# target's POSITIVE Defense modifiers at `EPOCH_73_V36`. Armor and Fortified stay.
-	var pierce := AiCombatMath.pierce_ignores(profile)
-	var defense := AiCombatMath.shielded_defense(int(def_ctx.get("defense", 4)),
+	var pierce: bool = core.combat_pierce_ignores(PackedStringArray(profile.get("rules", [])), AiActRecorder.rules_epoch)
+	var defense: int = core.combat_shielded_defense(int(def_ctx.get("defense", 4)),
 		false if pierce else bool(def_ctx.get("shielded", false)))
 	if not melee and blast <= 1 and not bool(profile.get("indirect", false)) \
 			and not bool(profile.get("ignores_cover", false)):
 		# Ignores Cover (head wave 1): the dice path skips the cover save for these weapons
 		# (main.gd:3131/9755) — the EV judge kept charging it, so covered targets looked
 		# tougher to exactly the weapons built to punish them.
-		defense = AiCombatMath.covered_defense(defense,
+		defense = core.combat_covered_defense(defense,
 			false if pierce else bool(def_ctx.get("in_cover", false)))
 	# Guarded (rules 3.6): the +1 needs the attack to cross the stamped gate — the shot distance
 	# over 9", or (SHO-17e) the W1.5b pre-charge gap over the 6" charge gate; 0.0 below the epoch
@@ -1054,7 +1059,7 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 	var guard_gate: float = AiCombatMath.LONG_RANGE_IN if not melee \
 		else float(def_ctx.get("guarded_charge_over_in", 0.0))
 	if guard_gate > 0.0:
-		defense = AiCombatMath.guarded_defense(defense,
+		defense = core.combat_guarded_defense(defense,
 			(not pierce) and bool(def_ctx.get("guarded", false)) and dist_in > guard_gate)
 	var ap := int(profile.get("ap", 0)) + int(versatile.get("ap", 0))   # Versatile Attack AP(+1) mode
 	# Target-property conditional AP (Shatter/Tear/Melee Slayer/Disintegrate): value the extra AP this
@@ -1086,9 +1091,9 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 	var sgt_ap := int(profile.get("sergeant_ap", 0))
 	var sgt_frac: float = minf(float(profile.get("sergeant_ap_attacks", 0)), attacks) / maxf(attacks, 1.0) if sgt_ap > 0 else 0.0
 	var plain := hits - six_hits
-	var unsaved := plain * (1.0 - sgt_frac) * (1.0 - block_chance(defense, AiCombatMath.fortified_ap(ap, fort), bane)) \
-		+ plain * sgt_frac * (1.0 - block_chance(defense, AiCombatMath.fortified_ap(ap + sgt_ap, fort), bane)) \
-		+ six_hits * (1.0 - block_chance(defense, AiCombatMath.fortified_ap(ap + on6_ap, fort), bane))
+	var unsaved := plain * (1.0 - sgt_frac) * (1.0 - block_chance(defense, core.combat_fortified_ap(ap, fort), bane)) \
+		+ plain * sgt_frac * (1.0 - block_chance(defense, core.combat_fortified_ap(ap + sgt_ap, fort), bane)) \
+		+ six_hits * (1.0 - block_chance(defense, core.combat_fortified_ap(ap + on6_ap, fort), bane))
 	# — Deadly (Tough-capped multiply) —
 	var deadly := int(profile.get("deadly", 0))
 	var deadly_cap := maxi(int(def_ctx.get("tough", 1)), 1)
@@ -1106,7 +1111,7 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 	#   AI-08a: an explicit bypass_regen counts without Bane too (the map-read Anti-Regen weapon stamp).
 	if bool(def_ctx.get("regeneration", false)) and not (bool(profile.get("bypass_regen", bane and not lacerate_only(profile))) or bool(profile.get("rending", false)) \
 			or bool(profile.get("unstoppable", false))):
-		var keep := 1.0 - AiCombatMath.success_chance(int(def_ctx.get("regen_target", REGENERATION_TARGET)))
+		var keep: float = 1.0 - core.combat_success_chance(int(def_ctx.get("regen_target", REGENERATION_TARGET)))
 		unsaved *= keep
 		# A4 (maintainer ruling 29.10.2026): all X wounds are rolled before the cap — past the cap that is
 		# worth more than the capped X × keep above. Below it nothing changes (byte-identical). The core's
@@ -1119,7 +1124,7 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 ## Block probability of one save die at Defense + AP; with the striker's Bane the defender's unmodified
 ## 6s are re-rolled once (GF/AoF v3.5.1 p.13): P = P(2..5 block) + P(6) × P(re-roll blocks).
 static func block_chance(defense: int, ap: int, bane: bool) -> float:
-	var p := AiCombatMath.success_chance(AiCombatMath.save_target(defense, ap))
+	var p: float = core.combat_success_chance(core.combat_save_target(defense, ap))
 	if bane:
 		p = (p - SIX_P) + SIX_P * p
 	return clampf(p, 0.0, 1.0)
@@ -1130,9 +1135,9 @@ static func block_chance(defense: int, ap: int, bane: bool) -> float:
 static func block_chance_from(defense: int, ap: int, bane: bool, from: int) -> float:
 	if from >= AiCombatMath.UNMODIFIED_SIX:
 		return block_chance(defense, ap, bane)
-	var p := AiCombatMath.success_chance(AiCombatMath.save_target(defense, ap))
+	var p: float = core.combat_success_chance(core.combat_save_target(defense, ap))
 	if bane:
-		var target := clampi(AiCombatMath.save_target(defense, ap), AiCombatMath.BEST_HIT_TARGET, AiCombatMath.UNMODIFIED_SIX)
+		var target := clampi(int(core.combat_save_target(defense, ap)), AiCombatMath.BEST_HIT_TARGET, AiCombatMath.UNMODIFIED_SIX)
 		var first := maxi(clampi(from, AiCombatMath.BEST_HIT_TARGET, AiCombatMath.UNMODIFIED_SIX), target)
 		p -= float(7 - first) / 6.0 * (1.0 - p)
 	return clampf(p, 0.0, 1.0)
@@ -1144,9 +1149,9 @@ static func block_chance_from(defense: int, ap: int, bane: bool, from: int) -> f
 ## (profile_ev) and the dice resolution (main._solo_shoot) call it with the SAME inputs, so the plan and
 ## the roll always pick the same mode — no over/under-prediction. Returns {"hit_mod": 0|1, "ap": 0|1}.
 static func versatile_best_mode(hit_target: int, defense: int, ap: int, bane: bool) -> Dictionary:
-	var ev_hit := AiCombatMath.success_chance(AiCombatMath.modified_hit_target(hit_target, 1)) \
+	var ev_hit: float = core.combat_success_chance(core.combat_modified_hit_target(hit_target, 1)) \
 		* (1.0 - block_chance(defense, ap, bane))               # +1 to hit
-	var ev_ap := AiCombatMath.success_chance(hit_target) \
+	var ev_ap: float = core.combat_success_chance(hit_target) \
 		* (1.0 - block_chance(defense, ap + 1, bane))           # AP(+1)
 	if ev_ap >= ev_hit:
 		return {"hit_mod": 0, "ap": 1}
@@ -1164,7 +1169,7 @@ static func shoot_ev(profiles: Array, att: Dictionary, def_ctx: Dictionary, dist
 		var profile := p as Dictionary
 		# Ranged Shrouding on the DEFENDER shortens every profile's working range (-6" min 6") before
 		# the in-range gate — so the AI never counts EV a shrouded target's denial would deny.
-		var reach: float = AiCombatMath.shrouded_reach(float(profile.get("range", 0)),
+		var reach: float = core.combat_shrouded_reach(float(profile.get("range", 0)),
 			AiCombatMath.SHROUD_RANGE_PENALTY_IN, AiCombatMath.SHROUD_FLOOR_IN) if shrouded \
 			else float(profile.get("range", 0))
 		if reach >= ceilf(dist_in) and int(profile.get("range", 0)) > 0:
@@ -1196,9 +1201,9 @@ static func ravage_ev(att: Dictionary, def_ctx: Dictionary) -> float:
 	var dice := int(att.get("ravage", 0)) * maxi(int(att.get("models", 0)), 0)
 	if dice <= 0:
 		return 0.0
-	var wounds := float(dice) * AiCombatMath.success_chance(AiCombatMath.RAVAGE_WOUND_TARGET)
+	var wounds: float = float(dice) * core.combat_success_chance(AiCombatMath.RAVAGE_WOUND_TARGET)
 	if bool(def_ctx.get("regeneration", false)):
-		wounds *= 1.0 - AiCombatMath.success_chance(int(def_ctx.get("regen_target", REGENERATION_TARGET)))
+		wounds *= 1.0 - core.combat_success_chance(int(def_ctx.get("regen_target", REGENERATION_TARGET)))
 	return wounds
 
 
@@ -1223,8 +1228,8 @@ static func impact_ev(att: Dictionary, def_ctx: Dictionary) -> float:
 	var dice := AiCombatMath.impact_total_dice(int(att.get("impact", 0)), models, counter - heavy_cut)
 	if dice + heavy_dice <= 0:
 		return 0.0
-	var p_hit := AiCombatMath.success_chance(AiCombatMath.IMPACT_HIT_TARGET)
-	var defense := AiCombatMath.shielded_defense(int(def_ctx.get("defense", 4)), bool(def_ctx.get("shielded", false)))
+	var p_hit: float = core.combat_success_chance(AiCombatMath.IMPACT_HIT_TARGET)
+	var defense: int = core.combat_shielded_defense(int(def_ctx.get("defense", 4)), bool(def_ctx.get("shielded", false)))
 	# Rules 3.6 (maintainer ruling): Parry reduces the hits of ordinary melee attacks only, so Impact hits
 	# (the Heavy Impact pool too) go straight to the saves. The table's dice path never parried them.
 	var plain_hits := float(dice) * p_hit
@@ -1232,7 +1237,7 @@ static func impact_ev(att: Dictionary, def_ctx: Dictionary) -> float:
 	var wounds := plain_hits * (1.0 - block_chance(defense, 0, false)) \
 		+ heavy_hits * (1.0 - block_chance(defense, 1, false))
 	if bool(def_ctx.get("regeneration", false)):
-		wounds *= 1.0 - AiCombatMath.success_chance(int(def_ctx.get("regen_target", REGENERATION_TARGET)))
+		wounds *= 1.0 - core.combat_success_chance(int(def_ctx.get("regen_target", REGENERATION_TARGET)))
 	return wounds
 
 

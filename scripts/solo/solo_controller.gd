@@ -5782,7 +5782,7 @@ static func ranged_shroud_reach_in(reach_in: float, target: GameUnit) -> float:
 	var spec := ranged_shroud_spec(target)
 	if spec.is_empty():
 		return reach_in
-	return AiCombatMath.shrouded_reach(reach_in, float(spec["range_penalty_in"]), float(spec["floor_in"]))
+	return CoreActivation.rules_core().combat_shrouded_reach(reach_in, float(spec["range_penalty_in"]), float(spec["floor_in"]))
 
 
 ## #845 option (b) — the ONE-charge reach bonus a friendly unit gets against a TARGET carrying an
@@ -5821,7 +5821,7 @@ static func melee_shroud_charge_in(rush_in: float, target: GameUnit, round_now :
 		return rush_in
 	if AiEv.most_models_family_on(target, "Melee Shrouding") and not _shroud_gone(target, RulesRegistry.lookup(
 			RulesRegistry.system_of_unit(target), RulesRegistry.faction_of_unit(target), "Melee Shrouding").get("params", {}), round_now):
-		return AiCombatMath.shrouded_reach(rush_in,
+		return CoreActivation.rules_core().combat_shrouded_reach(rush_in,
 			float(RulesRegistry.unit_param(target, "Melee Shrouding", "move_penalty_in", AiCombatMath.SHROUD_CHARGE_PENALTY_IN)),
 			float(RulesRegistry.unit_param(target, "Melee Shrouding", "floor_in", AiCombatMath.SHROUD_FLOOR_IN)))
 	# Coverage wave: Melee-Shrouding aliases AND the melee half of composite Ranged-Shrouding
@@ -5836,7 +5836,7 @@ static func melee_shroud_charge_in(rush_in: float, target: GameUnit, round_now :
 			var pen := float(sp.get("move_penalty_in", sp.get("melee_move_penalty_in", 0.0)))
 			if pen <= 0.0 or _shroud_gone(target, sp, round_now):
 				continue
-			return AiCombatMath.shrouded_reach(rush_in, pen,
+			return CoreActivation.rules_core().combat_shrouded_reach(rush_in, pen,
 				float(sp.get("melee_floor_in", sp.get("floor_in", AiCombatMath.SHROUD_FLOOR_IN))))
 	return rush_in
 
@@ -7427,25 +7427,15 @@ func state_digest() -> String:
 
 
 ## Official ROLL-OFF procedure (core rules): each player rolls a die, the higher result wins, and tied
-## results are rolled again until someone wins. Returns the winning player slot (1 or 2). `roller` is an
-## optional Callable() -> int producing one die result per call (tests script it); the default draws d6s
-## from the controller's seeded _rng, so a fixed seed reproduces the roll-off. The rulebook couples this
+## results are rolled again until someone wins. Returns the winning player slot (1 or 2). The rules core
+## draws the d6s on the controller's seeded _rng, so a fixed seed reproduces the roll-off. The rulebook couples this
 ## to match start: the roll-off winner deploys first AND opens round 1 — the both-AI driver passes the
-## winner through as `first_opener`. A defensive cap guards against a degenerate roller that ties forever.
-func roll_off(roller: Callable = Callable()) -> int:
-	if not roller.is_valid():
-		var r := DeploymentRollOff.core_roll(_rng)   # the rules core draws the dice on this controller's stream
-		for pair: Array in r["attempts"]:
-			_record_roll_off(int(pair[0]), int(pair[1]))
-		return int(r["winner"])
-	const ROLL_OFF_CAP := 100
-	for _attempt in range(ROLL_OFF_CAP):
-		var d1: int = int(roller.call())
-		var d2: int = int(roller.call())
-		_record_roll_off(d1, d2)
-		if d1 != d2:
-			return 1 if d1 > d2 else 2
-	return 1   # unreachable with fair dice; deterministic fallback for a broken scripted roller
+## winner through as `first_opener`.
+func roll_off() -> int:
+	var r := DeploymentRollOff.core_roll(_rng)   # the rules core draws the dice on this controller's stream
+	for pair: Array in r["attempts"]:
+		_record_roll_off(int(pair[0]), int(pair[1]))
+	return int(r["winner"])
 
 
 func _record_roll_off(d1: int, d2: int) -> void:
@@ -7795,21 +7785,6 @@ static func alternation_next(pending_replies: int, human_eligible: int, ai_eligi
 	if human_eligible <= 0:
 		return AltStep.TAIL
 	return AltStep.WAIT
-
-
-## OPR round-opener rule (GF/AoF Advanced Rules v3.5.1, "Rounds, Turns & Activations": "On each new round
-## the player that finished activating first on the last round gets to activate first."). The side that
-## took the LAST activation of a round is precisely the one that finished LAST, so the OTHER side opens the
-## next round — which forbids the same side taking a round's last activation AND the next round's first
-## (field-test finding 7: the AI activated back-to-back across the round boundary). The former round-parity
-## opener ignored who actually went last. If the designated opener has been wiped, the side that still has
-## units opens instead. Returns true when the AI should take the FIRST activation of the next round.
-static func ai_opens_next_round(ai_took_last_activation: bool, human_has_units: bool, ai_has_units: bool) -> bool:
-	if ai_took_last_activation:
-		# The human finished first → the human opens; but if the human is wiped, the AI opens.
-		return (not human_has_units) and ai_has_units
-	# The AI finished first → the AI opens, provided it still has units.
-	return ai_has_units
 
 
 ## The owed-AI-reply count at the START of a fresh round (field-test finding 7). Pending replies are a
@@ -9099,8 +9074,6 @@ var _deploy_zone_shapes: Array = []
 
 
 func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _blocked_flying: Callable, seed_value: int, gates: Dictionary = {}, zone_shapes: Array = []) -> int:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_value
 	_deploy_zone_shapes = zone_shapes
 	_deploy_gates = gates
 	# Stash the context so the round-2 ambush arrival reuses the same objectives.
@@ -9110,8 +9083,9 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	# [transport], trying to fill up its cargo limit" — filled BEFORE the queue build, so
 	# cargo rides its transport (S1.5) instead of deploying as its own drop. Lists without
 	# transports draw NOTHING here — the rng sequence (and every existing seed) is untouched.
-	# The rules core draws the fill on this stream (`NmlCore.deploy_fill`) and counts SPACES like can_embark (each
-	# candidate's `unit_embark_spaces`); can_embark still gates the landing (friendly, not riding, not destroyed).
+	# The rules core seeds the side's stream from `seed_value` and draws the fill on it (`NmlCore.deploy_fill_seeded`),
+	# counting SPACES like can_embark (each candidate's `unit_embark_spaces`); can_embark still gates the landing
+	# (friendly, not riding, not destroyed). The table holds no generator: `stream` is the core's cursor after the fill.
 	var fill_cands: Array = []
 	var caps := PackedInt64Array()
 	var needs := PackedInt64Array()
@@ -9124,10 +9098,11 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 			caps.append(maxi(cap, 0))
 			needs.append(army_manager.unit_embark_spaces(u0))
 	var core: Object = ClassDB.instantiate("NmlCore")
-	var filled: Dictionary = core.call("deploy_fill", caps, needs, rng.state)
-	if filled.is_empty():
-		push_error("NmlCore.deploy_fill refused: %s" % str(core.call("last_error")))
-	rng.state = int(filled.get("state", rng.state))
+	var filled: Dictionary = core.call("deploy_fill_seeded", caps, needs, seed_value)
+	if filled.is_empty():   # fail closed: without the core's stream the side draws no queue
+		push_error("NmlCore.deploy_fill_seeded refused: %s" % str(core.call("last_error")))
+		return 0
+	var stream := int(filled["state"])
 	var fills: PackedInt64Array = filled.get("fills", PackedInt64Array())
 	for k in range(0, fills.size() - 1, 2):
 		var tr0: GameUnit = fill_cands[fills[k]]
@@ -9194,11 +9169,10 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	var rows: Array = []
 	for f in flags:
 		rows.append([bool((f as Dictionary)["scout"]), bool((f as Dictionary)["ambush"])])
-	var drawn: Dictionary = core.call("deploy_order", rng.state, JSON.stringify(rows))
+	var drawn: Dictionary = core.call("deploy_order", stream, JSON.stringify(rows))
 	if drawn.is_empty():
 		push_error("NmlCore.deploy_order refused: %s" % str(core.call("last_error")))
 		return 0
-	rng.state = int(drawn["state"])
 	var section_of := {}
 	var sections: PackedInt64Array = drawn["section_of"]
 	for i in range(sections.size()):

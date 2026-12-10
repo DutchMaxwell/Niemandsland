@@ -799,6 +799,8 @@ impl Core {
             charge_direct: false,
             // The search's root menu sets it itself (`Policy::resolve_root_legal`).
             legal_landing: false,
+            // The table's step doors only (`NmlCore.set_human_seats`): the trainer plays every seat with the auto-spend.
+            human_seats: 0,
         }
     }
 
