@@ -6108,49 +6108,44 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 	return refs[idx]
 
 
-## Models of `shooter` with BOTH range and line of sight to at least one model of `target` (per-model
-## shooting, GF v3.5.1 p.8) — the pure SoloController.sighted_models against the real overlay LOS. The
-## target's models include its attached heroes' (they are part of the unit). `ignore_los` (wave 5,
-## Indirect: "may target enemies that are not in line of sight as if in line of sight") keeps the range
-## gate but waives the sight test.
-## `pairs_out` (optional) collects each counted model's [shooter_pos, target_pos] (see SoloController.sighted_models).
-## Step 2.3a: `first_hit` stops at the first counted model; `blockers` = shared _solo_los_blockers(shooter, null).
-## G4R6 F-SIGHT-OWN-GAP (EPOCH_73_V36): `own_models_only` measures the oval gate from the shooter's OWN models, so a
-## joined hero's base does not extend its host's weapons (Who Can Shoot). The per-member volley counts pass true.
+## Who Can Shoot (GF v3.5.1 p.8) for one weapon: how many of `shooter`'s models have BOTH range and line of sight to at
+## least one model of `target` (its joined heroes included) — the core's answer (`NmlSight.sighted`) over a snapshot of
+## where the models stand NOW, so an AI probe's hypothetical spots and a preview between commands read the board they
+## see. `ignore_los` (Indirect) waives sight and keeps range; `pairs_out` (optional) collects each counted model's
+## [shooter_pos, target_pos]; `first_hit` stops at the first; `blockers` = a shared _solo_los_blockers(shooter, null);
+## `own_models_only` (G4R6 F-SIGHT-OWN-GAP) measures the oval gate from the shooter's own models.
 func _solo_sighted_count(shooter: GameUnit, target: GameUnit, range_in: int, ignore_los: bool = false,
 		pairs_out = null, first_hit := false, blockers = null, own_models_only := false) -> int:
 	if shooter == null or target == null:
 		return 0
 	var _prof_sight_t0 := PhaseTimer.start()   # NML-1072: LOS/sight computation
-	# G4-T5 (EPOCH_73_V36): an OVAL base's circumscribed radius overstates the slack, so a shot the
-	# ruler refuses could pass. Measure the nearest real base-edge gap first; LOS and the per-model
-	# count below stay untouched.
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-			and (_solo_unit_has_oval(shooter) or _solo_unit_has_oval(target)) \
-			and _solo_shoot_gap_in(shooter, target, INF, own_models_only) > float(range_in):
-		PhaseTimer.mark("sight", _prof_sight_t0)
-		return 0
-	var target_positions: Array = []
-	var target_members: Array = [target]
-	if target.has_method("get_attached_heroes"):
-		target_members = target_members + target.get_attached_heroes()
-	for tm in target_members:
-		if tm != null:
-			target_positions.append_array(SoloController.alive_positions(tm))
-	var los: Callable
-	if ignore_los:
-		los = func(_sp: Vector3, _tp: Vector3) -> bool: return true
-	else:
-		los = _solo_true_los_callable(shooter, target, blockers)
-	# B11 (test game 2): range is measured base-EDGE to base-edge like the ruler (GF v3.5.1 p.4
-	# "measure from the closest point"), not model-centre to centre — the centre gate refused shots
-	# the ruler showed in range (~5" off between large bases). Extending the range by both units'
-	# base radii is the centre-space equivalent of subtracting them from every pair distance.
-	var edge_slack_m: float = _solo_unit_base_radius_m(shooter) + _solo_unit_base_radius_m(target)
-	var _sighted := SoloController.sighted_models(SoloController.alive_positions(shooter), target_positions,
-		float(range_in) * MoveIntent.INCHES_TO_METERS + edge_slack_m, los, pairs_out, first_hit)
+	var view: Object = blockers if blockers != null or ignore_los else _solo_los_blockers(shooter, target)
+	if view == null:
+		view = ClassDB.instantiate("NmlSight")   # no board, or sight waived: nothing hides anything
+	var got: PackedFloat64Array = view.sighted(_solo_sight_rows(shooter), _solo_sight_rows(target), float(range_in),
+		ignore_los, own_models_only, first_hit, SoloController.is_aircraft(target),
+		PackedInt64Array([] if blockers == null else _solo_los_chain_ids(target)), AiActRecorder.rules_epoch)
+	if pairs_out != null:
+		for i in range(1, got.size() - 5, 6):
+			(pairs_out as Array).append([Vector3(got[i], got[i + 1], got[i + 2]), Vector3(got[i + 3], got[i + 4], got[i + 5])])
 	PhaseTimer.mark("sight", _prof_sight_t0)
-	return _sighted
+	return int(got[0]) if not got.is_empty() else 0
+
+
+## A unit and its joined heroes as `NmlSight.sighted`'s snapshot rows: per standing model its `sight_row`, its facing and
+## its place in the chain (0 = the unit, k = its k-th joined hero).
+func _solo_sight_rows(unit: GameUnit) -> PackedFloat64Array:
+	var rows := PackedFloat64Array()
+	var chain: Array = [unit] + unit.get_attached_heroes()
+	for k in chain.size():
+		if chain[k] == null:
+			continue
+		for m in (chain[k] as GameUnit).get_alive_models():
+			var node: Node3D = (m as ModelInstance).node
+			if node != null and is_instance_valid(node):
+				rows.append_array(SoloController.sight_row(m))
+				rows.append_array(PackedFloat64Array([node.global_rotation.y, float(k)]))
+	return rows
 
 
 ## G4R6 F-SIGHT-OWN-GAP (EPOCH_73_V36): true when `member`'s own models cannot reach the target but the old host+hero

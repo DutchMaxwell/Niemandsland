@@ -105,7 +105,6 @@
     "ai_volley": [],
     "human_shoot": [
       "scripts/main.gd:_solo_validate_target",
-      "scripts/main.gd:_solo_sighted_count",
       "scripts/main.gd:_solo_target_grants_indirect",
       "scripts/solo/solo_controller.gd:effective_shoot_reach_in",
       "scripts/solo/solo_controller.gd:shooting_range_bonus",
@@ -329,7 +328,9 @@
         "scripts/main.gd:_solo_los_refusal_detail": "names the first blocker on the closest model lane for a refusal already decided; diagnosis text only",
         "scripts/main.gd:_solo_target_refusal": "refusal text for the player: builds the wording from the core's verdict and the table's own measure, decides nothing",
         "scripts/solo/core_activation.gd:shoot_verdict": "asks the core door volley_shots and returns its answer, decides nothing",
-        "scripts/solo/core_activation.gd:_target_refused": "builds the core's refusal answer (a warning and a dict), decides nothing"
+        "scripts/solo/core_activation.gd:_target_refused": "builds the core's refusal answer (a warning and a dict), decides nothing",
+        "scripts/main.gd:_solo_sighted_count": "packs the two chains' position snapshot for the core door NmlSight.sighted (Who Can Shoot) and returns its count and sight pairs, decides nothing",
+        "scripts/main.gd:_solo_sight_rows": "packs a unit chain's standing models as the snapshot rows NmlSight.sighted reads (sight_row, facing, chain place), decides nothing"
       }
     },
     "deployment": {
@@ -1667,11 +1668,13 @@
     ],
     "scripts/main.gd:_solo_los_blockers": [
       "scripts/main.gd:_solo_los_refusal_detail",
+      "scripts/main.gd:_solo_sighted_count",
       "scripts/main.gd:_solo_true_los_callable",
       "scripts/main.gd:drag_line_to"
     ],
     "scripts/main.gd:_solo_los_chain_ids": [
       "scripts/main.gd:_solo_los_blockers",
+      "scripts/main.gd:_solo_sighted_count",
       "scripts/main.gd:_solo_true_los_callable"
     ],
     "scripts/main.gd:_solo_majority_in_cover": [
