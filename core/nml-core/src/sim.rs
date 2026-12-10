@@ -3850,9 +3850,9 @@ fn tray_precision_markers(
             }
             let owner = statics[pb].name.clone();
             if b.place_roll > 0 {
-                // SPOTTER — the table's own auto-spot pick (main.gd:10043-10052):
-                // the NEAREST enemy within the entry's range in sight.
-                let Some(ti) = nearest_precision_target(next, bearer, b, seams, board) else { continue; };
+                // SPOTTER — the owner's pick (`spot_target:<bearer>`), else the
+                // NEAREST enemy within the entry's range in sight.
+                let Some(ti) = spotter_pick(statics, next, bearer, b, seams, board, tray) else { continue; };
                 next.spot_round[bearer] = next.round;
                 // NML-980, EPOCH_67_MARKERS_BURSTS: "roll one die" is per MODEL
                 // (GF p.4) — this bearer's own alive model count, one laser
@@ -3865,7 +3865,7 @@ fn tray_precision_markers(
                 if rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH) {
                     tray.owner_next(Some(bearer));
                 }
-                let faces = tray.roll(dice);
+                let faces = tray.roll_aside(dice);   // the spot cannot change which weapon fires: the shoot check stays exact
                 if rule_on(seams.rules_epoch, crate::acts::EPOCH_96_PARITY_BATCH) {
                     shot.rolls.push(crate::dice::Roll { kind: "attack", count: dice as i64, target: b.place_roll, faces: faces.clone(), owner: owner.clone() });
                 }
@@ -3949,9 +3949,59 @@ fn tray_precision_markers(
     }
 }
 
-/// The Spotter arm's own pick (main.gd:10043-10052): the NEAREST living enemy
-/// within the entry's range, sight-gated by the entry's `needs_los` — the
-/// exclusions are `utility_targets`'s own (dormant, joined).
+/// The Spotter's target: the owner's answer to `spot_target:<bearer key>` (an
+/// enemy key among `precision_candidates`), else the nearest - the AI's pick,
+/// and a player's who picked nothing. Only an offered id computes the options;
+/// an answer that is no option is refused at its input (no spot, no stamp).
+fn spotter_pick(
+    statics: &[UnitStatic],
+    next: &State,
+    bearer: usize,
+    b: &crate::unit::UtilityBuff,
+    seams: Seams,
+    board: Option<&Terrain>,
+    tray: &mut Tray,
+) -> Option<usize> {
+    let key = next.roster.keys[bearer].clone();
+    let id = format!("spot_target:{key}");
+    if !tray.feed().is_some_and(|f| f.free_choices.iter().any(|c| c.id == id)) {
+        return nearest_precision_target(next, bearer, b, seams, board);
+    }
+    let options: Vec<usize> = precision_candidates(next, bearer, b, seams, board).into_iter().map(|(_, u)| u).collect();
+    if options.is_empty() {
+        return None;
+    }
+    let pick = tray.reach_free_hinted(&id, &key, options.iter().map(|&u| next.roster.keys[u].clone()).collect());
+    let Some(pick) = pick else { return nearest_precision_target(next, bearer, b, seams, board) };
+    let found = options.iter().copied().find(|&u| next.roster.keys[u] == pick);
+    if found.is_none() {
+        let name = |u: usize| statics[next.roster.profile[u]].name.clone();
+        let shown = next.roster.index.get(&pick).map_or(pick.clone(), |&u| name(u));
+        tray.refuse_free(&id, format!("Precision Spotter: {} cannot spot {shown} - not an enemy within {}\" in line of sight", name(bearer), b.range_in));
+    }
+    found
+}
+
+/// The Spotter picks open to `si`'s chain, the door's query for the owner's
+/// `spot_target:<bearer>` answer: per bearer whose Spotter has not rolled this
+/// round (`State::spot_round`), the enemies `precision_candidates` lists.
+pub fn spot_targets(statics: &[UnitStatic], state: &State, si: usize, seams: Seams, board: Option<&Terrain>) -> Vec<(usize, Vec<usize>)> {
+    if !rule_on(seams.rules_epoch, EPOCH_61_PRECISION_MARKERS) {
+        return Vec::new();
+    }
+    let mut bearers = vec![si];
+    if seams.hero_attach {
+        bearers.extend(state.attached[si].iter().copied());
+    }
+    let spotter = |u: usize| statics[state.roster.profile[u]].utility_buffs.iter().find(|b| !b.bonus.is_empty() && b.place_roll > 0 && b.uses_per_game == 0);
+    bearers.into_iter()
+        .filter(|&u| state.alive[u] > 0 && state.spot_round[u] != state.round)
+        .filter_map(|u| spotter(u).map(|b| (u, precision_candidates(state, u, b, seams, board).into_iter().map(|(_, t)| t).collect())))
+        .collect()
+}
+
+/// The Spotter arm's own pick (main.gd:10043-10052): the NEAREST of
+/// `precision_candidates` (the first of equal distances).
 fn nearest_precision_target(
     next: &State,
     bearer: usize,
@@ -3959,9 +4009,28 @@ fn nearest_precision_target(
     seams: Seams,
     board: Option<&Terrain>,
 ) -> Option<usize> {
+    let mut best: Option<(f64, usize)> = None;
+    for (d, u) in precision_candidates(next, bearer, b, seams, board) {
+        if best.is_none_or(|(bd, _)| d < bd) {
+            best = Some((d, u));
+        }
+    }
+    best.map(|(_, u)| u)
+}
+
+/// The living enemies within the Spotter entry's range (inches, centre to
+/// centre), sight-gated by the entry's `needs_los`, in roster order with their
+/// distance - the exclusions are `utility_targets`'s own (dormant, joined).
+fn precision_candidates(
+    next: &State,
+    bearer: usize,
+    b: &crate::unit::UtilityBuff,
+    seams: Seams,
+    board: Option<&Terrain>,
+) -> Vec<(f64, usize)> {
     let own = next.player[bearer];
     let from = geom::centre(&next.positions[bearer]);
-    let mut best: Option<(f64, usize)> = None;
+    let mut out = Vec::new();
     for u in 0..next.units() {
         if next.player[u] == own || next.alive[u] <= 0 || next.dormant[u] {
             continue;
@@ -3976,11 +4045,9 @@ fn nearest_precision_target(
         if b.needs_los && !rule_sight(next, board, bearer, u, seams) {
             continue;
         }
-        if best.is_none_or(|(bd, _)| d < bd) {
-            best = Some((d, u));
-        }
+        out.push((d, u));
     }
-    best.map(|(_, u)| u)
+    out
 }
 
 /// The PRECISION family's consumption half, the volley seam's — the twin of
