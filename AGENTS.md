@@ -29,7 +29,7 @@ Start with [`README.md`](README.md), [`CONTRIBUTING.md`](CONTRIBUTING.md) and
 | `project.godot`, `scenes/` | The Godot project. The main scene is `scenes/startup_menu.tscn`; the table is `scenes/main.tscn`. |
 | `scripts/` | The GDScript game. `scripts/main.gd` is the top-level controller that wires subsystems and UI (large; see "Known structure debt"). |
 | `scripts/solo/` | The engine-play side of the table: solo controller, turn manager, the GDScript battle simulation, recorders, rule registries. |
-| `scripts/solo/core_activation.gd` | The **door** between the table and the rules core: every table path that may resolve through the core asks its predicates first, and the kill switch `NML_ONE_CORE_ACTIVATION=0` restores the table path. |
+| `scripts/solo/core_activation.gd` | The **door** between the table and the rules core: every table path that may resolve through the core asks its predicates first. The old kill switch `NML_ONE_CORE_ACTIVATION=0` is deprecated and ignored: the rules core always runs. |
 | `core/` | One Cargo workspace (`core/Cargo.toml`) with three crates. |
 | `core/nml-core/` | The rules port and the search (pure Rust, no Godot). `src/acts.rs` holds the rules epochs. |
 | `core/nml-core-godot/` | The GDExtension that exposes the core to Godot as `NmlCore`. |

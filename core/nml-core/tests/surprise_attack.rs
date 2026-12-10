@@ -22,7 +22,6 @@ const REPO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 const CORPUS: &str = include_str!("fixtures/surprise_attack.jsonl");
 const CORPUS_EPOCH6: &str = include_str!("fixtures/surprise_attack_epoch6.jsonl");
-const CORPUS_AOFR: &str = include_str!("fixtures/surprise_attack_aofr.jsonl");
 const CORPUS_FAR: &str = include_str!("fixtures/surprise_attack_far.jsonl");
 const CORPUS_ROUND2: &str = include_str!("fixtures/surprise_attack_round2.jsonl");
 
@@ -71,43 +70,18 @@ fn surprise_attack_burst_fires_on_first_activation_at_epoch_7() {
     );
 }
 
-#[test]
-fn surprise_attack_carrier_counts_as_infiltrate_for_the_arrival_ring() {
-    let corpus = read_acts(Cursor::new(CORPUS), "inline").unwrap_or_else(|e| panic!("corpus parse failed: {e}"));
-    let statics = nml_core::build_act_statics(&corpus, REPO);
-    let ring = statics[0].infiltrate_min_enemy_dist_in;
-    assert_eq!(
-        ring, 3.0,
-        "a Surprise Attack carrier is an Infiltrate-family arriver (#761), ring = {ring}"
-    );
-}
-
-/// F1: the alias arm is gated on the FROZEN `EPOCH_7_TABLE_RULES` like every
-/// other wave port — a record below 7 carrying "Surprise Attack" keeps ring
-/// 0.0 and replays byte-exact.
+/// F1: the stamp is gated on the FROZEN `EPOCH_7_TABLE_RULES` like every
+/// other wave port — a record below 7 carrying "Surprise Attack" stamps no
+/// burst and replays byte-exact. (Its arrival ring is `deployment::arrival_rings`.)
 #[test]
 fn surprise_attack_alias_arm_is_epoch_gated() {
     let corpus =
         read_acts(Cursor::new(CORPUS_EPOCH6), "inline").unwrap_or_else(|e| panic!("corpus parse failed: {e}"));
     let statics = nml_core::build_act_statics(&corpus, REPO);
-    let ring = statics[0].infiltrate_min_enemy_dist_in;
-    assert_eq!(ring, 0.0, "below epoch 7 the alias arm stays off, ring = {ring}");
     assert!(
         statics[0].surprise_attack.is_none(),
         "below epoch 7 the burst stamp stays off too"
     );
-}
-
-/// D1 (#761): the table reads the alias entry's OWN `min_enemy_dist_in` via
-/// `best_primitive_param` — aofr's Surprise Attack carries a 1" ring, so the
-/// carrier's ring is 1.0, not the Infiltrate 3".
-#[test]
-fn aofr_surprise_attack_carries_its_own_ring() {
-    let corpus =
-        read_acts(Cursor::new(CORPUS_AOFR), "inline").unwrap_or_else(|e| panic!("corpus parse failed: {e}"));
-    let statics = nml_core::build_act_statics(&corpus, REPO);
-    let ring = statics[0].infiltrate_min_enemy_dist_in;
-    assert_eq!(ring, 1.0, "the aofr entry's own 1\" ring wins (#761), ring = {ring}");
 }
 
 /// The 6" range gate is real: a victim outside 6" is not pickable — no roll,

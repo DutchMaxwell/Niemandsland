@@ -90,6 +90,26 @@ static func marker_metadata(spec: Dictionary) -> Array:
 	return markers
 
 
+## P-4 adapter: one side's deployment setup is the rules core's (`NmlCore.deploy_side_setup`): the side's strip at its
+## long edge (`zone`, [x, z, w, h] metres) and who owns the -Z / +Z marker of an owned-marker mission, written into
+## `mission_markers` here. Returns the answer; {} (pushed) when the core refuses: no strip, so the side queues nothing.
+static func deploy_side_setup(mission: String, ai_neg_z: bool, ai_slot: int, human_slot: int, w: float, d: float,
+		depth: float) -> Dictionary:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var setup: Dictionary = core.call("deploy_side_setup", JSON.stringify({"mission": mission, "ai_neg_z": ai_neg_z,
+		"ai_slot": ai_slot, "human_slot": human_slot, "w_m": w, "d_m": d, "depth_m": depth}, "", false, true))
+	if setup.is_empty():
+		push_error("NmlCore.deploy_side_setup refused: %s" % str(core.call("last_error")))
+		return {}
+	var owners: PackedInt64Array = setup["marker_owners"]
+	if owners.size() == 2 and mission_markers.size() >= 2:
+		for i in 2:
+			var marker: Dictionary = mission_markers[i]
+			marker["owned_by"] = owners[i]
+			mission_markers[i] = marker
+	return setup
+
+
 ## D10a (R10a): a human defender's VIP marker click reach (the walk itself is the rules core's `vip_walk_z`).
 const VIP_MOVE_IN := 12.0
 
@@ -5942,28 +5962,35 @@ static func reinforcement_offered(unit: GameUnit) -> bool:
 	return has_exact_rule(unit, REINFORCEMENT_RULE)
 
 
-## "" when the rule may fire on `unit` right now; otherwise the reason, ready to be logged verbatim.
-## Pure: everything it reads sits on the GameUnit.
+## "" when the rule may fire on `unit` right now; otherwise the reason, ready to be logged verbatim. D7 (D4): the rules
+## core judges (`NmlCore.reinforcement_refusal`), the table words the reason.
 static func reinforcement_refusal(unit: GameUnit) -> String:
 	if unit == null:
 		return "no unit"
-	if not has_exact_rule(unit, REINFORCEMENT_RULE):
-		return "%s does not have Reinforcement" % unit.get_name()
-	# "a unit where ALL MODELS have this rule" — a joined hero counts as one of them.
-	for member in reinforcement_chain(unit):
-		var m := member as GameUnit
-		if m == null or m == unit:
-			continue
-		if not has_exact_rule(m, REINFORCEMENT_RULE):
+	var heroes: Array = []
+	var hero_rules: Array = []
+	for h in unit.get_attached_heroes():
+		if h is GameUnit and h != unit:
+			heroes.append(h)
+			hero_rules.append([] + (h as GameUnit).get_special_rules())
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	# A roster's rule list may be a typed Array[String]; the door takes untyped arrays, so each list is copied plain.
+	var r: Dictionary = _claim_core.reinforcement_refusal([] + unit.get_special_rules(), hero_rules,
+		reinforcement_due_round(unit) > 0, bool(unit.unit_properties.get("reinforcement_spent", false)),
+		unit.is_shaken, unit.is_destroyed())
+	match str(r["reason"]):
+		"no_rule":
+			return "%s does not have Reinforcement" % unit.get_name()
+		"hero_lacks":
 			return "%s is joined to %s, who does not have Reinforcement — \"all models have this rule\" is not met" % [
-				unit.get_name(), m.get_name()]
-	if reinforcement_due_round(unit) > 0:
-		return "%s already left the table — its copy is on the way" % unit.get_name()
-	if bool(unit.unit_properties.get("reinforcement_spent", false)):
-		return "%s has already used Reinforcement" % unit.get_name()
-	# "is Shaken or fully destroyed" — the offer stands for as long as the unit IS Shaken.
-	if not unit.is_shaken and not unit.is_destroyed():
-		return "%s is neither Shaken nor destroyed" % unit.get_name()
+				unit.get_name(), (heroes[int(r["hero"])] as GameUnit).get_name()]
+		"on_the_way":
+			return "%s already left the table — its copy is on the way" % unit.get_name()
+		"spent":
+			return "%s has already used Reinforcement" % unit.get_name()
+		"not_shaken":
+			return "%s is neither Shaken nor destroyed" % unit.get_name()
 	return ""
 
 
@@ -8986,7 +9013,7 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	for i in range(all_units.size()):
 		var u: GameUnit = all_units[i]
 		# Infiltrate (Bug 26) "counts as having Ambush" → same reserve/round-2 arrival as Ambush, only its
-		# arrival ring is 3" not 9" (handled per-unit at arrival via _reserve_min_enemy_dist_m).
+		# arrival ring is 3" not 9" (handled per-unit at arrival via arrival_rings_of).
 		# B12: item-granted Ambush/Scout count too (has_special_rule alone missed upgrade grants).
 		# S1.5 (community #160): embarked cargo is never independently set aside — it rides
 		# its transport's reserve and arrives inside it (the core's drop list never holds it).
@@ -9552,15 +9579,6 @@ static func redeploy_carrier_of(unit: GameUnit) -> GameUnit:
 
 
 const AMBUSH_MIN_ENEMY_DIST_M := 0.2286   # OPR: Ambush arrivals deploy MORE THAN 9" from enemy units
-const INFILTRATE_MIN_ENEMY_DIST_M := 0.0762   # Bug 26 (army-book Infiltrate, API-verified): "Counts as
-                                              # having Ambush, but may be deployed anywhere over 3" away
-                                              # from enemy units" — 3" (not 9") arrival ring.
-
-
-## Per-unit Ambush-arrival no-go radius from enemies (metres): Infiltrate and its aliases 3" (registry), plain Ambush
-## 9". D7 (M4): the rules core answers (`arrival_rings_of`).
-func _reserve_min_enemy_dist_m(unit: GameUnit) -> float:
-	return AMBUSH_MIN_ENEMY_DIST_M if unit == null else float(arrival_rings_of(unit)["ring_m"])
 
 
 ## D7 (M4) — the unit's three arrival rings in metres, asked of the rules core (`NmlCore.arrival_rings`, read off the
@@ -9802,25 +9820,14 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 	return {"rule": rule, "used": true, "to": best["pos"], "why": "EV margin met"}
 
 
-## Repel Ambushers (army-book, grill round 2 cut B — official text: "Enemy units using Ambush must be
-## set up over 12\" away from this model's unit."): the arrival no-go radius (metres) an ENEMY unit
-## projects onto arriving Ambushers — 0 for a unit without the rule. Registry-tuned distance.
-const REPEL_AMBUSHERS_DIST_IN := 12.0
-static func repel_ambush_dist_m(enemy: GameUnit) -> float:
-	return 0.0 if enemy == null else float(arrival_rings_of(enemy)["repel_m"])
-
-
 # === Ambush variants, wave 1 (army-book rules, GF 3.5.2 / registry-tuned) ======================
 #
 # EXACT rule names everywhere below. GameUnit.has_special_rule matches by PREFIX, and both
 # "Ambush Beacon" and "Ambush Re-Deployment" begin with "Ambush" — so the prefix reader answered
 # true for their carriers and unit_has_ambush pulled them off the table into reserve, although
 # both deploy NORMALLY (the Ferocious / Reanimation prefix lesson).
-const RULE_AMBUSH := "Ambush"
 const RULE_INFILTRATE := "Infiltrate"
-const RULE_AMBUSH_BEACON := "Ambush Beacon"
 const RULE_RAPID_AMBUSH := "Rapid Ambush"
-const RULE_AMBUSH_REDEPLOY := "Ambush Re-Deployment"
 
 
 ## Whether `gu` carries EXACTLY `rule_name` — on its own rule line or through an item/upgrade grant.
@@ -9846,17 +9853,9 @@ static func unit_carries_rule(gu: GameUnit, rule_name: String) -> bool:
 # MAINTAINER RULING: "distance restrictions" is PLURAL — inside the circle EVERY enemy distance
 # restriction falls away, the base 9" (3" Infiltrate) arrival ring AND an enemy's Repel Ambushers
 # 12". The waiver is keyed to the beacon MODEL, not to its unit.
-const AMBUSH_BEACON_RADIUS_IN := 6.0
 ## A beacon this close to a spot that did NOT get the waiver is still NAMED (rules-must-log: a
 ## silently unapplied rule reads exactly like a broken one).
 const AMBUSH_BEACON_NOTICE_IN := 12.0
-const BEACON_EPS_M := 0.0005   # 0.5 mm ruler tolerance so "within 6\"" is not lost to float noise
-
-
-## Waiver radius (metres) a beacon carrier projects — registry-tuned (params carry beacon_in = 6).
-static func beacon_radius_m(carrier: GameUnit) -> float:
-	return float(RulesRegistry.unit_param(carrier, RULE_AMBUSH_BEACON, "beacon_in",
-		AMBUSH_BEACON_RADIUS_IN)) * INCHES_TO_METERS
 
 
 ## Every live beacon MODEL of `slot` that stands ON the table: [{pos: Vector2, radius_m, unit}].
@@ -9881,12 +9880,6 @@ func beacon_points(slot: int) -> Array:
 				var p := mi.node.global_position
 				out.append({"pos": Vector2(p.x, p.z), "radius_m": r, "unit": gu.get_name()})
 	return out
-
-
-## The NEAREST beacon to `pos` — {name, dist_in, radius_in, covered}; {} when there is none.
-## `covered` is the waiver itself: the position lies within that beacon's radius. D7 (M5): the rules core answers.
-static func beacon_cover(pos: Vector2, beacons: Array) -> Dictionary:
-	return beacon_reads_of(PackedVector2Array([pos]), beacons)["nearest"]
 
 
 ## D7 (M5) — the Ambush Beacon reads of an arriving unit's model positions against `beacons` (beacon_points entries),
@@ -10093,8 +10086,8 @@ func ambush_redeploy_ai_decision(gu: GameUnit) -> Dictionary:
 
 
 ## Execute the withdrawal: the unit leaves the table into Ambush reserve and is DUE back at the start
-## of the next round (arrive_one_ambush_unit honours ambush_return_round exactly). The once-per-game
-## use is burned here. Returns the round the unit is due back in, or 0 when it may not use the rule.
+## of the next round (arrive_one_ambush_unit honours ambush_return_round exactly). The once-per-game use is burned
+## here. Returns the round the core dates its return (`NmlCore.ambush_redeploy_return_round`), 0 when it may not.
 ##
 ## Carried objective markers: the rule says "dropping any objectives it might hold within 1\"" — our
 ## missions only ever have STATIC markers seized at round end, never carried ones,
@@ -10105,11 +10098,15 @@ func ambush_redeploy_ai_decision(gu: GameUnit) -> Dictionary:
 ## it — an embarked unit is inside the hull (not on the table) and only the transport holds a reserve
 ## flag — so the once-per-game use rides on the rule-bearing unit and the cargo simply comes along.
 func ambush_redeploy_withdraw(gu: GameUnit, round_no: int) -> int:
-	if not ambush_redeploy_allowed(gu):
+	if gu == null:
+		return 0
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	var due: int = int(_claim_core.callv("ambush_redeploy_return_round", _ambush_redeploy_query(gu) + [round_no]))
+	if due <= 0:
 		return 0
 	_sync_unit_latch(gu, "ambush_redeploy_used", true)
 	gu.unit_properties["ambush_reserve"] = true
-	var due: int = round_no + 1
 	_sync_unit_latch(gu, "ambush_return_round", due)
 	gu.unit_properties.erase("ambush_arrived_round")   # a fresh arrival re-stamps the objective lock
 	if int(gu.unit_properties.get("player_id", 0)) == ai_slot and not ambush_reserve.has(gu):
@@ -10179,7 +10176,7 @@ func _try_place_reserve_unit(unit: GameUnit, arrival_zone: Rect2, occupied: Arra
 	var mission_land: bool = bool(unit.unit_properties.get("mission_reserve", false)) and not _mission_arrival.is_empty()
 	var active_beacons: Array = [] if mission_land else beacons   # a mission reserve has no beacon waiver
 	var own_ring_m: float = float(_mission_arrival.get("min_from_enemy_in", 0.0)) * INCHES_TO_METERS \
-		if mission_land else _reserve_min_enemy_dist_m(unit)
+		if mission_land else float(arrival_rings_of(unit)["ring_m"])
 	var min_marker_m: float = float(_mission_arrival.get("min_from_marker_in", 0.0)) * INCHES_TO_METERS \
 		if mission_land else 0.0
 	var query := {
@@ -10212,7 +10209,7 @@ func _try_place_reserve_unit(unit: GameUnit, arrival_zone: Rect2, occupied: Arra
 	_finish_reserve_arrival(unit, spot, occupied, radius, round_no, positions)
 	if beacon_idx >= 0 and beacon_idx < active_beacons.size():
 		var bd := active_beacons[beacon_idx] as Dictionary
-		var brad := float(bd.get("radius_m", AMBUSH_BEACON_RADIUS_IN * INCHES_TO_METERS))
+		var brad := float(bd["radius_m"])
 		var gap_in := nearest_enemy_gap_in(spot, enemy_positions)
 		last_arrival_note = "Ambush Beacon: %s lands %s from the enemy — distance restrictions waived (within %d\" of %s)" % [
 			unit.get_name(), ("%.1f\"" % gap_in if gap_in < INF else "clear"),
@@ -10226,8 +10223,8 @@ func _try_place_reserve_unit(unit: GameUnit, arrival_zone: Rect2, occupied: Arra
 	var repel_note := _repel_ambush_note(unit, enemy_positions)
 	if not repel_note.is_empty():
 		last_arrival_note = repel_note if last_arrival_note.is_empty() else last_arrival_note + " · " + repel_note
-	var min_in: int = roundi(_reserve_min_enemy_dist_m(unit) / INCHES_TO_METERS)
-	var near := beacon_cover(spot, beacons)
+	var min_in: int = roundi(float(arrival_rings_of(unit)["ring_m"]) / INCHES_TO_METERS)
+	var near: Dictionary = beacon_reads_of(PackedVector2Array([spot]), beacons)["nearest"]
 	if not near.is_empty() and not bool(near["covered"]) and float(near["dist_in"]) <= AMBUSH_BEACON_NOTICE_IN:
 		last_arrival_note = "Ambush Beacon: not used — %s landed %.1f\" from %s (the waiver needs %d\" or less)" % [
 			unit.get_name(), float(near["dist_in"]), str(near["name"]), int(round(float(near["radius_in"])))]
@@ -10252,7 +10249,7 @@ func _repel_ambush_note(unit: GameUnit, enemy_positions: Array) -> String:
 	for u in army_manager.get_all_game_units():
 		var gu := u as GameUnit
 		if gu != null and gu != unit and gu.get_alive_count() > 0 and not unit_in_reserve(gu) \
-				and int(gu.unit_properties.get("player_id", 0)) != my_pid and repel_ambush_dist_m(gu) > 0.0:
+				and int(gu.unit_properties.get("player_id", 0)) != my_pid and float(arrival_rings_of(gu)["repel_m"]) > 0.0:
 			carriers.append(gu.get_name())
 	if carriers.is_empty():
 		return ""
@@ -10351,6 +10348,14 @@ static func reserve_claim_of_profile(profile: Dictionary) -> Dictionary:
 static func ambush_redeploy_allowed(gu: GameUnit) -> bool:
 	if gu == null:
 		return false
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	return bool(_claim_core.callv("may_ambush_redeploy", _ambush_redeploy_query(gu)))
+
+
+## The Ambush Re-Deployment query of `gu` for the core doors: its profile with its living heroes' rules, alive, the use
+## spent, in reserve, attached.
+static func _ambush_redeploy_query(gu: GameUnit) -> Array:
 	var profile := BattleSim._unit_profile(gu)
 	var heroes: Array = []
 	for h in gu.get_attached_heroes():
@@ -10358,11 +10363,8 @@ static func ambush_redeploy_allowed(gu: GameUnit) -> bool:
 		if hero != null and hero.get_alive_count() > 0:
 			heroes.append(hero.get_special_rules() + BattleSim._granted_rules(hero))
 	profile["attached_hero_rules"] = heroes
-	if _claim_core == null:
-		_claim_core = ClassDB.instantiate("NmlCore")
-	return bool(_claim_core.may_ambush_redeploy(profile, gu.get_alive_count() > 0,
-		bool(gu.unit_properties.get("ambush_redeploy_used", false)),
-		bool(gu.unit_properties.get("ambush_reserve", false)), gu.is_attached()))
+	return [profile, gu.get_alive_count() > 0, bool(gu.unit_properties.get("ambush_redeploy_used", false)),
+		bool(gu.unit_properties.get("ambush_reserve", false)), gu.is_attached()]
 
 
 ## Same item-grant-aware check for Scout (B9 scout phase).
