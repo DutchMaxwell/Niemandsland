@@ -17134,6 +17134,8 @@ func _set_aside_offtable_ambush() -> void:
 			continue
 		if gu.has_method("is_attached") and gu.is_attached():
 			continue
+		if opr_army_manager.transport_of(gu) != null:
+			continue   # S1.5 (community #160): embarked cargo rides its transport (its models only park on the tray)
 		if not bool(SoloController.reserve_claim_of(gu)["reserve"]) or not _unit_is_off_table(gu, trect):
 			continue
 		gu.unit_properties["ambush_reserve"] = true

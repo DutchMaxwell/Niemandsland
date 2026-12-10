@@ -220,6 +220,31 @@ func test_ambush_units_may_stay_on_the_tray_and_are_formally_set_aside(timeout :
 		.contains("Ambush unit(s) in reserve")
 
 
+## An Ambush unit that rides a transport is deployed inside it ("Transports may deploy with units inside"): its
+## models only park on the tray. The Start path must not set it aside as its own reserve; embarking clears that
+## flag on purpose (S1.5, community #160), because a flagged cargo unit would arrive a second time on its own.
+func test_an_embarked_ambush_unit_at_start_stays_cargo(timeout := 120000) -> void:
+	SoloHarness.start(_main)
+	var truck := _register(1, "Lastwagen", ON_TABLE, 1)
+	truck.unit_properties["special_rules"] = ["Transport(6)"]
+	var riders := _register(1, "Spaeher", ON_TABLE + Vector3(0.04, 0.0, 0.0))
+	riders.unit_properties["special_rules"] = ["Ambush"]
+	var amb := _register(1, "Hinterhalt", ON_TRAY)   # the twin: an Ambush unit left on its tray IS set aside
+	amb.unit_properties["special_rules"] = ["Ambush"]
+	assert_bool(_main.opr_army_manager.set_unit_embarked(riders, truck, true)) \
+		.override_failure_message("the fixture must embark, or this passes vacuously").is_true()
+
+	_main._on_start_game_pressed()
+
+	assert_bool(_is_deployment()).is_false()
+	assert_bool(bool(amb.unit_properties.get("ambush_reserve", false))).is_true()
+	assert_bool(bool(riders.unit_properties.get("ambush_reserve", false))) \
+		.override_failure_message("the embarked Ambush unit was set aside as its own reserve: it would arrive again on its own") \
+		.is_false()
+	assert_object(_main.opr_army_manager.transport_of(riders)).is_same(truck)
+	assert_str(_log_text()).contains("(Hinterhalt)")
+
+
 ## Unattended both-AI runs (the arena / self-play harness) deploy themselves — nobody is there to place
 ## anything, so the gate must stand aside or every headless batch deadlocks.
 func test_unattended_both_ai_runs_are_exempt(timeout := 120000) -> void:
