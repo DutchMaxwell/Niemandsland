@@ -20,3 +20,14 @@
   `casualty::chain_order_over`); `LinkTable` and its measuring helpers are deleted. Proof:
   `test/one_core/core_chain_casualty_door_test.gd` (parity sweep against the frozen table pick).
 - [ ] 3.3 refactor(coherency): the adapter and the visualiser's edge helper move out; delete `scripts/coherency_checker.gd`.
+
+## 4. regroup
+
+- [x] 4.1 fix(core): the Regroup gather is a legal action of ONE given band (rules epoch 133,
+  `EPOCH_133_REGROUP_BEST_EFFORT`): the straggler pull stays capped by the action band and the Difficult 6", stops short
+  of an enemy's 1", and keeps its best effort ("or as close as possible", GF / AoF 3.6 p.7) instead of the whole-unit
+  shorten back to the torn start. Proof: `mv::step` tests (an Advance pulls the 8" straggler 6"; a Rush closes the gap;
+  a pull stops short of an enemy's inch), each red at 132.
+- [ ] 4.2 refactor(coherency): `_act_regroup` asks the core for the gather (Advance, then Rush when the Advance gather stays
+  torn: the AI's pick, `ai_layer`); the table gather (`_finalize_placement`, `_pull_stragglers_coherent_world` and the gate
+  chain only it calls) is deleted.

@@ -218,7 +218,9 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## and the volley's spell rider switched off are stamped 93 with EPOCH_93_DANGER_RULES_RIDER.
 ## The rule gates that name line of sight asking the core's per-model sight on the live board are stamped 119 with
 ## EPOCH_119_RULE_SIGHT (118 is reserved by the move-door trim).
-static var rules_epoch: int = 132
+## The Regroup gather as a legal action of one band (as close as possible, short of an enemy's 1") is stamped 133 with
+## EPOCH_133_REGROUP_BEST_EFFORT.
+static var rules_epoch: int = 133
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are

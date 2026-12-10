@@ -1074,7 +1074,19 @@ pub const EPOCH_131_REGIMENT_BACK_ROW: u32 = 131;
 ///   reads the unit's Aura Channel grants too (own, item-granted or a joined hero's: `unit::aura_channel_hits`): 3".
 ///   The Repel Ambushers and Ambush Beacon rings are untouched.
 pub const EPOCH_132_INFILTRATE_AURA_RING: u32 = 132;
-pub const CURRENT_RULES_EPOCH: u32 = 132;
+/// EPOCH 133 (the Regroup gather is a legal action, as close as possible): `CURRENT_RULES_EPOCH` is bumped to 133 and the
+/// recorder mirror (`act_recorder.gd`) stamps 133 in the same change. Records stamped 132 or below replay byte-exact.
+/// - GF / AoF 3.6.0 Advanced Rulebook p.7: "If a model is not in coherency with its unit at the beginning of its
+///   activation, then you must use an action so that the model gets back into coherency."; same page: models stay in
+///   coherency "(or as close as possible)", "no part of their bases move further than the total movement distance" and
+///   "Models may never be within 1" of models from other units, unless they are using a Charge action".
+/// - The Regroup leg of `mv::step` (a torn unit asked to stay put, G4-C7b) answers the gather for ONE given action band:
+///   the straggler pull stays capped by that band (and by the p.12 Difficult 6"), a pull stops short of 1" of every enemy
+///   base (`gate::GateFlags::regroup_enemies`), and the gate keeps that best effort instead of the whole-unit shorten
+///   back to the torn start, which moved nobody (parity sweep 10.12.: 95 of 510 torn units held where they stood).
+///   Which action (Advance, or Rush when the Advance gather stays torn) is the AI's pick, not the core's.
+pub const EPOCH_133_REGROUP_BEST_EFFORT: u32 = 133;
+pub const CURRENT_RULES_EPOCH: u32 = 133;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2473,7 +2485,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 132, "the live epoch is EPOCH_132_INFILTRATE_AURA_RING");
+        assert_eq!(CURRENT_RULES_EPOCH, 133, "the live epoch is EPOCH_133_REGROUP_BEST_EFFORT");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2483,11 +2495,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":132}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":133}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 132"
+            "a fresh play_game() now stamps the bumped epoch, 133"
         );
     }
 
