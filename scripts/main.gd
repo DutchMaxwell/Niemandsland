@@ -13534,7 +13534,7 @@ func table_warn_at_end(gu: GameUnit) -> void:
 			gu.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))])
 	if gu.get_alive_models_with_attached().size() <= 1:
 		return
-	var res := CoherencyChecker.check_unit_coherency(gu, RulesRegistry.is_skirmish(gu))
+	var res := CoherencyChecker.check_unit_coherency(gu)
 	if res.valid:
 		return
 	var why: PackedStringArray = []
@@ -17841,7 +17841,7 @@ func _check_coherency_for_selected_units() -> void:
 			# Show coherency visualization for this unit. animate=false: this runs
 			# live (~15 Hz) while dragging, so re-running the fade/pulse each frame
 			# would make the lines flicker.
-			coherency_visualizer.show_coherency(game_unit, RulesRegistry.is_skirmish(game_unit), false)
+			coherency_visualizer.show_coherency(game_unit, false)
 
 
 ## ============================================================================
