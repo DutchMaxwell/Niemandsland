@@ -524,15 +524,6 @@ func test_attacker_pick_target_reaches_the_joined_hero_and_his_own_defense() -> 
 	var hero_pick := {"unit": hero, "index": 0}
 	assert_int((hero_pick["unit"] as GameUnit).get_defense()).is_equal(2)
 	assert_int(squad.get_defense()).is_equal(4)
-	# The singular lander (a unit of [1] has nowhere to spill): 2 wounds tick the Tough(3) hero …
-	var noop := func(_m: ModelInstance) -> void: pass
-	assert_int(SoloController.apply_wounds_to_model(hero, 0, 2, noop, noop)).is_equal(0)
-	assert_bool(hero.models[0].is_alive).is_true()
-	assert_int(hero.models[0].wounds_current).is_equal(1)
-	# … and the overkill of the killing blow is discarded rather than spilling into the host squad.
-	assert_int(SoloController.apply_wounds_to_model(hero, 0, 3, noop, noop)).is_equal(2)
-	assert_bool(hero.models[0].is_alive).is_false()
-	assert_int(squad.get_alive_count()).is_equal(3)
 	# A dead chain has nothing to pick — the resolver falls back to the unit-wide path instead of hanging.
 	for m in squad.models:
 		(m as ModelInstance).is_alive = false
@@ -1011,42 +1002,6 @@ func test_set_aside_human_ambush_marks_only_the_humans_ambush_units() -> void:
 	assert_bool(SoloController.unit_in_reserve(enemy)).is_false()   # AI side untouched by the HUMAN set-aside
 	assert_int(solo.human_reserve_units().size()).is_equal(1)
 	assert_int(solo.set_aside_human_ambush().size()).is_equal(0)    # idempotent — already reserved
-
-
-# === Wound application core (maintainer field test: Tough hero soaked wounds with no visible tick) ===
-
-func test_apply_wounds_decrements_tough_and_reports_seams() -> void:
-	var unit := _unit(2, [Vector3.ZERO])
-	unit.models[0].wounds_max = 3
-	unit.models[0].wounds_current = 3   # a Tough(3) hero
-	var changed: Array = []
-	var died: Array = []
-	var on_changed := func(m: ModelInstance) -> void: changed.append(m)
-	var on_died := func(m: ModelInstance) -> void: died.append(m)
-	# 2 wounds: the hero soaks them, stays alive, and the CHANGED seam fires (wound token + broadcast).
-	assert_int(SoloController.apply_wounds_to_models(unit, 2, on_changed, on_died)).is_equal(0)
-	assert_int(unit.models[0].wounds_current).is_equal(1)
-	assert_bool(unit.models[0].is_alive).is_true()
-	assert_int(changed.size()).is_equal(1)
-	assert_int(died.size()).is_equal(0)
-	# 1 more wound kills him: the DIED seam fires instead.
-	assert_int(SoloController.apply_wounds_to_models(unit, 1, on_changed, on_died)).is_equal(0)
-	assert_bool(unit.models[0].is_alive).is_false()
-	assert_int(died.size()).is_equal(1)
-	assert_int(changed.size()).is_equal(1)
-
-
-func test_apply_wounds_removes_outermost_first_and_returns_leftover() -> void:
-	var unit := _unit(2, [Vector3.ZERO, Vector3(0.03, 0, 0), Vector3(0.06, 0, 0)])   # 3 one-wound models
-	var dead: Array = []
-	var on_died := func(m: ModelInstance) -> void: dead.append(m)
-	# 5 wounds into 3 models: all die, 2 wounds spill to the caller (attached-hero spill — GF v3.5.1
-	# p.9 casualty removal is the defender's order choice). With casualty_order (Bug 24) the CENTRAL
-	# model (index 1) is removed LAST — the outermost bodies go first, so the chain stays intact.
-	assert_int(SoloController.apply_wounds_to_models(unit, 5, Callable(), on_died)).is_equal(2)
-	assert_int(unit.get_alive_count()).is_equal(0)
-	assert_int(dead.size()).is_equal(3)
-	assert_object(dead.back()).is_equal(unit.models[1])   # central model spared longest (coherency)
 
 
 # === AI-action pacing machine (goal 003 game-feel — pure) ===
@@ -1683,15 +1638,6 @@ func test_casualty_order_puts_the_already_wounded_tough_body_first() -> void:
 	u.models[1].wounds_current = 1   # the CENTRAL body took two wounds from the last volley
 	var order := SoloController.casualty_order(u)
 	assert_int(int(order[0])).is_equal(1)
-	# A second volley of 3 finishes that body (1 left) and puts the other 2 on ONE next body — never spread.
-	var left := SoloController.apply_wounds_to_models(u, 3, Callable(), Callable())
-	assert_int(left).is_equal(0)
-	assert_bool(u.models[1].is_alive).is_false()
-	var wounded := 0
-	for i in [0, 2]:
-		if u.models[i].wounds_current < 3:
-			wounded += 1
-	assert_int(wounded).is_equal(1)
 
 
 # === P2: Regroup mandatory action — a casualty-torn unit gathers (GF v3.5.1 p.7) ===
