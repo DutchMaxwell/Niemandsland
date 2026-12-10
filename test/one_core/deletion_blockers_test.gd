@@ -152,6 +152,11 @@ func test_no_table_code_draws_or_searches_the_ai_deployment() -> void:
 		"deploy_begin does not ask the core for its draws").is_true()
 	assert_bool(begin.contains("RandomNumberGenerator")).override_failure_message(
 		"deploy_begin holds a generator of its own (P-2: the core seeds the side's stream)").is_false()
+	assert_bool(begin.contains("\"deploy_side_units\"")).override_failure_message(
+		"deploy_begin does not ask the core who fills a transport and who drops (P-3)").is_true()
+	for needle: String in ["is_attached()", "transport_of(", "get_alive_count()"]:
+		assert_bool(begin.contains(needle)).override_failure_message(
+			"deploy_begin filters its drop list itself: %s" % needle).is_false()
 	assert_bool(place.contains("deploy_spot(")).override_failure_message("_deploy_place_id does not ask the core").is_true()
 	assert_bool(_span(src, "func deploy_spot(").contains(".call(\"deploy_place\"")).override_failure_message(
 		"deploy_spot does not ask NmlCore.deploy_place").is_true()
@@ -678,6 +683,16 @@ func test_the_save_side_combat_math_twins_are_gone() -> void:
 			"static func melee_hit_modifier(", "static func thrust_to_hit(", "static func pierce_ignores(",
 			"static func shrouded_reach("]:
 		assert_str(_span(math_src, gone)).override_failure_message("%s still in ai_combat_math.gd" % gone).is_empty()
+
+
+## Code Red d1 PR 3 (planner family): the AI estimate's conditional AP is the core's stamp and the core's bonus
+## (`combat_cond_ap_stamp`, `combat_conditional_ap_bonus`, `combat_cond_met`). RED: put a twin back.
+func test_the_conditional_ap_twins_are_gone() -> void:
+	var math_src := _source("res://scripts/solo/ai_combat_math.gd")
+	for gone in ["static func conditional_ap_bonus(", "static func cond_met("]:
+		assert_str(_span(math_src, gone)).override_failure_message("%s still in ai_combat_math.gd" % gone).is_empty()
+	assert_str(_span(_source("res://scripts/solo/ai_ev.gd"), "static func stamp_conditional_ap(")) \
+		.override_failure_message("stamp_conditional_ap still in ai_ev.gd").is_empty()
 
 
 ## wounds lane PR-A: the AI volley's write-only stamps are gone (`_surge_alias`, `_surge_closest`, `_shred_own`,

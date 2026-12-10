@@ -1,6 +1,7 @@
 extends GdUnitTestSuite
 ## Rules 3.6 wave, row SHO-10: the save re-roll window is data. A re-roll entry may name the target
-## condition that opens it — the SAME predicate the conditional-AP leg runs (AiCombatMath.cond_met).
+## condition that opens it — the core's predicate (NmlCore.combat_cond_met), the one the
+## conditional-AP leg runs.
 ## No shipped entry spells the new optional params, so this builds a probe book: at epoch 72 the
 ## condition is ignored (the old unconditional window), at 73 it opens or shuts the whole re-roll.
 
@@ -51,14 +52,14 @@ func _rifle(over: Dictionary = {}) -> Dictionary:
 
 
 func test_cond_met_is_the_shared_target_condition_test() -> void:
-	assert_bool(AiCombatMath.cond_met("def_5_6", {}, 1, 5, false)).is_true()
-	assert_bool(AiCombatMath.cond_met("def_5_6", {}, 1, 4, false)).is_false()
-	assert_bool(AiCombatMath.cond_met("over_half_range", {}, 1, 4, false, 13.0, false,
-		{"weapon_range_in": 24.0})).is_true()
-	assert_bool(AiCombatMath.cond_met("over_half_range", {}, 1, 4, false, 10.0, false,
-		{"weapon_range_in": 24.0})).is_false()
-	assert_bool(AiCombatMath.cond_met("vs_tough_ge", {"threshold": 3}, 3, 4, false)).is_true()
-	assert_bool(AiCombatMath.cond_met("vs_tough_ge", {"threshold": 3}, 2, 4, false)).is_false()
+	assert_bool(AiEv.core.combat_cond_met("def_5_6", 0, 1, 5, false, -1.0, false, {})).is_true()
+	assert_bool(AiEv.core.combat_cond_met("def_5_6", 0, 1, 4, false, -1.0, false, {})).is_false()
+	assert_bool(AiEv.core.combat_cond_met(
+		"over_half_range", 0, 1, 4, false, 13.0, false, {"weapon_range_in": 24.0})).is_true()
+	assert_bool(AiEv.core.combat_cond_met(
+		"over_half_range", 0, 1, 4, false, 10.0, false, {"weapon_range_in": 24.0})).is_false()
+	assert_bool(AiEv.core.combat_cond_met("vs_tough_ge", 3, 3, 4, false, -1.0, false, {})).is_true()
+	assert_bool(AiEv.core.combat_cond_met("vs_tough_ge", 3, 2, 4, false, -1.0, false, {})).is_false()
 
 
 func test_the_window_carries_the_entry_condition_and_gates_on_the_target() -> void:
