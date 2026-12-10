@@ -1251,6 +1251,25 @@ func test_the_ambush_beacon_rule_constant_is_gone() -> void:
 		.override_failure_message("solo_controller.gd still holds RULE_AMBUSH_BEACON").is_false()
 
 
+## DROP-S1: Who Can Shoot is the core's (`NmlSight.sighted` over a position snapshot, asked by `main._solo_sighted_count`);
+## the table's own count is deleted: the per-model loop, the per-pair sight callable and the oval gap gate with its helpers.
+## RED: any of them back, or the door no longer asking the core.
+func test_the_table_sighted_count_is_gone() -> void:
+	var src := _source(MAIN)
+	for name in ["_solo_true_los_callable", "_solo_shoot_gap_in", "_solo_nearest_model_gap_in", "_solo_unit_has_oval"]:
+		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
+	assert_bool(_source(CONTROLLER).contains("\nstatic func sighted_models(")).override_failure_message(
+		"the table's per-model sighted count is back").is_false()
+	assert_bool(_span(src, "func _solo_sighted_count(").contains(".sighted(")).override_failure_message(
+		"_solo_sighted_count does not ask the core").is_true()
+
+
+## D7 drop: once the judge asked the core, the table's member list for it had no caller left. RED: bring it back.
+func test_the_reinforcement_chain_is_gone() -> void:
+	assert_bool(_source(CONTROLLER).contains("func reinforcement_chain(")) \
+		.override_failure_message("solo_controller.gd still holds reinforcement_chain").is_false()
+
+
 ## one-core-deploy (deploy_sequence): the Scout band, the Scout gap, the zone a placed AI unit is held to and the
 ## enemies the Scout gap counts are the core's (NmlCore.scout_band, deploy_place "contain", deploy_break
 ## "enemy_facts"). RED: bring back the epoch copy, the table's band rectangle, or the Scout filter before the door.
