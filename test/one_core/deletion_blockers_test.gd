@@ -1142,6 +1142,31 @@ func test_the_table_no_longer_searches_a_re_deployment_spot() -> void:
 	assert_bool(pass_body.contains("\"deploy_redeploy\"")).override_failure_message("Re-Deployment does not ask the core").is_true()
 
 
+## Round flow: the game length, the side on turn at a round start and the walking mission markers are the rules core's
+## (`NmlCore.final_round`, `first_turn`, `marker_walks`); the table only asks. RED: the table's own `current_round >=`
+## game-end compare, its `opener if ... else NONE` start, or its mobile/edge/defender marker filter back.
+func test_the_round_flow_asks_the_core() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	for door in ["final_round", "first_turn", "marker_walks"]:
+		assert_bool(core.has_method(door)).override_failure_message("the core has no %s door" % door).is_true()
+	var mn := _source("res://scripts/main.gd")
+	for fn in ["func _solo_end_round(", "func _hotseat_end_round(", "func _solo_final_round_active("]:
+		var body := _span(mn, fn)
+		assert_bool(body.contains("\"final_round\"")).override_failure_message("%s does not ask final_round" % fn).is_true()
+		assert_bool(body.contains("current_round >=")).override_failure_message("%s keeps its own game end" % fn).is_false()
+	assert_bool(_span(mn, "func _solo_end_round(").contains("\"first_turn\"")) \
+		.override_failure_message("the solo round start does not ask first_turn").is_true()
+	assert_bool(_span(mn, "func _solo_round_start(").contains("round_number >=")) \
+		.override_failure_message("the dead round gate is back").is_false()
+	var walk := _span(mn, "func _solo_mobile_marker_round_start(")
+	assert_bool(walk.contains("\"marker_walks\"")).override_failure_message("the marker walk does not ask the core").is_true()
+	assert_bool(walk.contains("!= defender")).override_failure_message("the table's own marker filter is back").is_false()
+	var turn := _span(_source("res://scripts/two_human_turn.gd"), "func start_round(")
+	assert_bool(turn.contains("\"first_turn\"")).override_failure_message("the hot-seat start does not ask the core").is_true()
+	assert_bool(turn.contains("> 0 else NONE")).override_failure_message("the table's own first turn is back").is_false()
+	assert_bool(bool(core.call("final_round", 4, 4)) and not bool(core.call("final_round", 3, 4))).is_true()
+
+
 ## Round flow: the dormant turn engine is gone. `TurnManager.start_game` never ran, so its alternation never decided a
 ## turn; the round opener is the core's (`round_begin`). RED: put scripts/solo/turn_manager.gd or its wiring back.
 func test_the_table_has_no_dormant_turn_engine() -> void:

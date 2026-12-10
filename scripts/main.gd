@@ -2579,14 +2579,16 @@ func _solo_mobile_marker_round_start() -> void:
 	if terrain_overlay == null or not SoloController.mission_roles.has("defender"):
 		return
 	var defender := int(SoloController.mission_roles["defender"])
+	var attacker := int(SoloController.mission_roles.get("attacker", 0))
 	var owners: Array = terrain_overlay.get_objective_owners()
 	var human_moves := solo_controller != null and defender == solo_controller.human_slot \
 		and not _solo_batch and not _solo_both_ai
 	for i in range(SoloController.mission_markers.size()):
 		var mk: Dictionary = SoloController.mission_markers[i]
 		var edge := int(mk.get("deploy_edge", 0))
-		if not bool(mk.get("mobile", false)) or edge == 0 or i >= owners.size() or int(owners[i]) != defender:
-			continue
+		if i >= owners.size() or not bool(ClassDB.instantiate("NmlCore").call("marker_walks", bool(mk.get("mobile", false)),
+				bool(mk.get("destroyed", false)), edge, int(owners[i]), attacker)):
+			continue   # the rules core names the markers that walk (mission::marker_walks)
 		var from: Vector3 = terrain_overlay.get_objectives()[i]
 		var depth_in: float = table.table_size.y * 12.0
 		var to := Vector3(from.x, from.y, float(ClassDB.instantiate("NmlCore").call("vip_walk_z", from.z / 0.0254, edge, depth_in)) * 0.0254)
@@ -2610,7 +2612,7 @@ func _solo_finish_marker_move(entry: Dictionary) -> void:
 
 func _solo_end_round() -> void:
 	var core_h := _solo_core_round_end()
-	if opr_army_manager.current_round >= _solo_total_rounds():
+	if bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, _solo_total_rounds())):
 		if core_h > 0:
 			solo_controller._core_node_ready().release(core_h)
 		if not _solo_game_finished:
@@ -2635,12 +2637,12 @@ func _solo_end_round() -> void:
 	await _solo_round_start(opr_army_manager.current_round)
 	var human_has: bool = not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty()
 	var ai_has: bool = not solo_controller.eligible_ai_units().is_empty()
-	# The rules core names the opener AFTER the round-start arrivals landed (`round_opener`). A new round owes NO carried-over
+	# The rules core names the first turn AFTER the round-start arrivals landed (`first_turn`). A new round owes NO carried-over
 	# AI replies (field-test finding 7): the pending count is derived fresh from the opener, so it grants exactly one activation.
 	var hf: bool = _solo_ai_took_last_activation   # the human finished first (the AI took the last activation)
-	var opener := int((ClassDB.instantiate("NmlCore") as Object).call("round_opener",
+	var first := int((ClassDB.instantiate("NmlCore") as Object).call("first_turn",
 		solo_controller.human_slot if hf else solo_controller.ai_slot, human_has if hf else ai_has, ai_has if hf else human_has))
-	var ai_opens: bool = ai_has and opener == solo_controller.ai_slot
+	var ai_opens: bool = first == solo_controller.ai_slot   # the core's first turn (0 = nobody has a unit on the table)
 	_solo_pending_replies = SoloController.pending_replies_at_round_start(ai_opens)
 	_solo_replied_ids.clear()   # a new round: every unit's activation owes the AI one fresh reply (finding 5)
 	if ai_opens:
@@ -3236,7 +3238,7 @@ func _hotseat_end_round() -> void:
 	if opr_army_manager == null:
 		return
 	var core_h := _solo_core_round_end()
-	if opr_army_manager.current_round >= _solo_total_rounds():
+	if bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, _solo_total_rounds())):
 		if core_h > 0:
 			solo_controller._core_node_ready().release(core_h)
 		if not _solo_game_finished:
@@ -3285,10 +3287,7 @@ func _hotseat_start_round(opener: int) -> void:
 	if opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.reinforcement_due_round(u) > 0):
 		_ensure_solo_controller(true)
 		await _reinforcement_round_start(opr_army_manager.current_round)
-	var counts := _hotseat_eligible_counts()
-	opener = int((ClassDB.instantiate("NmlCore") as Object).call("round_opener", opener,
-		int(counts.get(opener, 0)) > 0, int(counts.get(_hotseat_turn.other(opener), 0)) > 0))
-	_hotseat_turn.start_round(opener, counts)
+	_hotseat_turn.start_round(opener, _hotseat_eligible_counts())
 	_update_round_button()
 
 
@@ -10635,8 +10634,7 @@ func _solo_round_start(round_number: int) -> void:
 	await _solo_battleborn_recovery()
 	# Ambush arrivals happen at the start of ANY round after the first (GF/AoF v3.5.1 p.13), so a unit
 	# with no clear spot in round 2 gets another chance later. B12: players ALTERNATE placing them.
-	if round_number >= 2:
-		await _solo_alternate_ambush_arrivals(round_number)
+	await _solo_alternate_ambush_arrivals(round_number)   # its only caller runs it after advance_round: round >= 2
 	# Reinforcement copies land AFTER the Ambushers, exactly as the rule orders it ("at the beginning
 	# of the next round AFTER Ambushers have been deployed"). Awaited like the ambush beat, so every
 	# arrival is on the table before _solo_end_round takes its one-shot eligibility read.
@@ -12302,7 +12300,7 @@ static func next_round_confirm_body(current_round: int, final_round: bool) -> St
 func _solo_final_round_active() -> bool:
 	return _solo_alternation_active() and solo_controller != null \
 		and solo_controller.game_rounds > 0 and opr_army_manager != null \
-		and opr_army_manager.current_round >= solo_controller.game_rounds
+		and bool(ClassDB.instantiate("NmlCore").call("final_round", opr_army_manager.current_round, solo_controller.game_rounds))
 
 
 ## Updates the Next Round button to name the round it moves ONTO (GitHub #161).

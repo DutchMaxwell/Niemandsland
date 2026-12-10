@@ -410,6 +410,12 @@ pub fn vip_walk_z(z_in: f64, deploy_edge: i64, depth_in: f64) -> f64 {
     z_in + dir * (to_stop * dir).clamp(0.0, 12.0)
 }
 
+/// D10b: whether a mission marker walks at this round start: a mobile, undestroyed marker with a deploy edge that the
+/// DEFENDER (`3 - attacker`, attacker side 1 or 2) controls (`owner`). The table asks it through the `marker_walks` door.
+pub fn marker_walks(mobile: bool, destroyed: bool, deploy_edge: i64, owner: i64, attacker: i64) -> bool {
+    (attacker == 1 || attacker == 2) && mobile && !destroyed && deploy_edge != 0 && owner == 3 - attacker
+}
+
 /// D10b: the round-START move of every mobile marker the DEFENDER (`3 - attacker`)
 /// controls, before any activation. No roles, no table depth or no deploy edge = no move.
 pub fn apply_marker_move(state: &mut State, table_d_in: f64) {
@@ -419,7 +425,7 @@ pub fn apply_marker_move(state: &mut State, table_d_in: f64) {
     }
     for i in 0..state.markers_meta.len().min(state.objectives.len()) {
         let mk = &state.markers_meta[i];
-        if !mk.mobile || mk.destroyed || mk.deploy_edge == 0 || state.objectives[i].owner != 3 - att {
+        if !marker_walks(mk.mobile, mk.destroyed, mk.deploy_edge, state.objectives[i].owner, att) {
             continue;
         }
         let z_in = state.objectives[i].pos[2] / IN2M;
