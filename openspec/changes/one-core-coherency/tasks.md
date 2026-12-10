@@ -14,5 +14,9 @@
 
 ## 3. casualty-order-and-delete
 
-- [ ] 3.1 Corpus comparison: the table's `chain_casualty_order` (`LinkTable`) against `casualty::chain_casualty_order`.
-- [ ] 3.2 refactor(wounds): the casualty removal order asks the core; delete `scripts/coherency_checker.gd`.
+- [x] 3.1 Corpus comparison: the table's `chain_casualty_order` (`LinkTable`) against `casualty::chain_casualty_order`:
+  2211 orders from four arena games (gf/aof, seeds 7 and 23), 0 differences; the chain moved the value order in 844.
+- [x] 3.2 refactor(wounds): the casualty removal order asks the core (`NmlCore.casualty_chain_order`,
+  `casualty::chain_order_over`); `LinkTable` and its measuring helpers are deleted. Proof:
+  `test/one_core/core_chain_casualty_door_test.gd` (parity sweep against the frozen table pick).
+- [ ] 3.3 refactor(coherency): the adapter and the visualiser's edge helper move out; delete `scripts/coherency_checker.gd`.

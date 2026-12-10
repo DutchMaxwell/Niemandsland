@@ -98,18 +98,44 @@ pub fn chain_casualty_order(state: &State, u: usize, max_picks: Option<usize>, r
     for &h in state.attached[host].iter() {
         group.extend((0..state.positions[h].len()).map(|m| (h, m)));
     }
-    let n = group.len();
     // The unit's chain at this epoch (`Book::chain_in_at`): the Firefight 9 in from its own placeholder on, so records
     // stamped before it keep the 6 in they played with.
     let max_chain = if crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_102_CASUALTY_CHAIN) { state.book(host).chain_in_at(rules_epoch) } else { state.book(host).chain_in };
+    let r = |uu: usize, mm: usize| state.radii[uu].get(mm).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
+    let bases: Vec<ChainBase> =
+        group.iter().map(|&(uu, mm)| ChainBase { p: state.positions[uu][mm], shape: state.base_shape(uu), r: r(uu, mm) }).collect();
+    let slot = |m: usize| group.iter().position(|&g| g == (u, m)).unwrap_or(0);
+    let mut forced = vec![false; group.len()];
+    for (m, k) in state.kits[u].iter().enumerate() {
+        forced[slot(m)] = k.wounds_max > 1 && state.wounds[u][m] < k.wounds_max;
+    }
+    let picked = chain_order_over(&bases, order.iter().map(|&m| slot(m)).collect(), &forced, max_chain, max_picks);
+    Some(picked.into_iter().map(|s| group[s].1).collect())
+}
+
+/// One body of the group a casualty order keeps coherent: centre `[x, y, z]` in metres, its base and recorded radius.
+#[derive(Clone, Copy, Debug)]
+pub struct ChainBase {
+    pub p: [f64; 3],
+    pub shape: BaseShape,
+    pub r: f64,
+}
+
+/// The chain-keeping pick over one group (`chain_casualty_order` and the table's `NmlCore.casualty_chain_order` door):
+/// `order` = the value order of the casualty unit's slots into `bases`, `forced[s]` = slot `s` is a wounded Tough body
+/// (taken whenever it leads), `max_chain` = the unit's spread cap in inches. Links are the checker's axis-aligned ellipse
+/// gap within 1" (3" across a height step over 1") plus the 0.01" tape slack. Returns slots in removal order.
+pub fn chain_order_over(bases: &[ChainBase], order: Vec<usize>, forced: &[bool], max_chain: f64, max_picks: Option<usize>) -> Vec<usize> {
+    if order.len() <= 2 {
+        return order;
+    }
+    let n = bases.len();
     let (slack, mut gap, mut linked) = (0.01, vec![0.0; n * n], vec![false; n * n]);
     for i in 0..n {
         for j in i + 1..n {
-            let ((ui, mi), (uj, mj)) = (group[i], group[j]);
-            let (pa, pb) = (state.positions[ui][mi], state.positions[uj][mj]);
-            let r = |uu: usize, mm: usize| state.radii[uu].get(mm).copied().unwrap_or(DEFAULT_BASE_RADIUS_M);
-            let d = gap_in(pa, state.base_shape(ui), r(ui, mi), pb, state.base_shape(uj), r(uj, mj));
-            let limit = if (pa[1] - pb[1]).abs() > IN2M { 3.0 } else { 1.0 };
+            let (a, b) = (bases[i], bases[j]);
+            let d = gap_in(a.p, a.shape, a.r, b.p, b.shape, b.r);
+            let limit = if (a.p[1] - b.p[1]).abs() > IN2M { 3.0 } else { 1.0 };
             (gap[i * n + j], gap[j * n + i]) = (d, d);
             (linked[i * n + j], linked[j * n + i]) = (d <= limit + slack, d <= limit + slack);
         }
@@ -132,18 +158,15 @@ pub fn chain_casualty_order(state: &State, u: usize, max_picks: Option<usize>, r
         alive.iter().all(|&i| seen[i])
             && alive.iter().all(|&a| alive.iter().all(|&b| gap[a * n + b] <= max_chain + slack))
     };
-    let slot = |m: usize| group.iter().position(|&g| g == (u, m)).unwrap_or(0);
-    let kits = &state.kits[u];
     let picks = max_picks.map_or(order.len(), |k| k.min(order.len()));
     let (mut gone, mut out, mut todo) = (vec![false; n], Vec::new(), order);
     while out.len() < picks && !todo.is_empty() {
-        let lead = todo[0];
         let mut at = 0;
-        if !(kits[lead].wounds_max > 1 && state.wounds[u][lead] < kits[lead].wounds_max) {
-            for (k, &m) in todo.iter().enumerate() {
-                gone[slot(m)] = true;
+        if !forced.get(todo[0]).copied().unwrap_or(false) {
+            for (k, &s) in todo.iter().enumerate() {
+                gone[s] = true;
                 let keeps = coherent_without(&gone);
-                gone[slot(m)] = false;
+                gone[s] = false;
                 if keeps {
                     at = k;
                     break;
@@ -151,11 +174,11 @@ pub fn chain_casualty_order(state: &State, u: usize, max_picks: Option<usize>, r
             }
         }
         let pick = todo.remove(at);
-        gone[slot(pick)] = true;
+        gone[pick] = true;
         out.push(pick);
     }
     out.extend(todo);
-    Some(out)
+    out
 }
 
 #[cfg(test)]
@@ -221,6 +244,31 @@ mod tests {
         }
         assert!(differing > 0, "the fixture must hold shapes where the f64 reading differs, or it proves nothing");
         assert!(names.iter().any(|n| n.contains("line 6")), "the six-line (the probe's case) is one of them: {names:?}");
+    }
+
+    /// Round 1" bases at (x in, height in) - the group the table's door hands `chain_order_over`.
+    fn bodies(at: &[(f64, f64)]) -> Vec<ChainBase> {
+        at.iter().map(|&(x, y)| ChainBase { p: [x * IN2M, y * IN2M, 0.0], shape: BaseShape::Round, r: 0.5 * IN2M }).collect()
+    }
+
+    /// Ported from coherency_checker_test.gd (LinkTable what-if): the middle body of a 0.9" chain is the bridge, so the
+    /// value order's first pick moves to an end; a wounded Tough lead is taken anyway (p.14, no choice).
+    #[test]
+    fn the_chain_pick_keeps_the_bridge_and_still_finishes_a_wounded_tough() {
+        let line = bodies(&[(0.0, 0.0), (1.9, 0.0), (3.8, 0.0)]);
+        assert_eq!(chain_order_over(&line, vec![1, 0, 2], &[false; 3], 9.0, None), vec![0, 1, 2]);
+        assert_eq!(chain_order_over(&line, vec![1, 0, 2], &[false, true, false], 9.0, None), vec![1, 0, 2]);
+        assert_eq!(chain_order_over(&line, vec![1, 0, 2], &[false; 3], 9.0, Some(0)), vec![1, 0, 2], "no picks: value order");
+    }
+
+    /// Ported from coherency_checker_test.gd: the 0.01" tape slack absorbs a 1.004" hair but not a 1.05" gap, and a
+    /// height step over 1" links at 3".
+    #[test]
+    fn the_chain_pick_reads_the_tape_slack_and_the_elevated_link() {
+        assert_eq!(chain_order_over(&bodies(&[(0.0, 0.0), (2.004, 0.0), (4.0, 0.0)]), vec![2, 0, 1], &[false; 3], 9.0, None)[0], 2);
+        assert_eq!(chain_order_over(&bodies(&[(0.0, 0.0), (2.05, 0.0), (4.05, 0.0)]), vec![2, 0, 1], &[false; 3], 9.0, None)[0], 0);
+        assert_eq!(chain_order_over(&bodies(&[(0.0, 0.0), (3.5, 1.5), (5.4, 1.5)]), vec![2, 0, 1], &[false; 3], 9.0, None)[0], 2);
+        assert_eq!(chain_order_over(&bodies(&[(0.0, 0.0), (3.5, 0.0), (5.4, 0.0)]), vec![2, 0, 1], &[false; 3], 9.0, None)[0], 0);
     }
 
     /// Firefight step 5: `chain_casualty_order` reads `rules::book(..).chain_in`.
