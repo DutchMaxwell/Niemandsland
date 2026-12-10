@@ -9975,7 +9975,7 @@ func mission_reserve_set(units: Array) -> void:
 
 ## D8a/D11a adapter: packs every unit of both slots as `[side, alive, mission reserve, held]` for the core door
 ## mission_reserve_round and returns its answer with the row indices turned into units: {"arrive_on", "from_round",
-## "open", "sides": [{"slot", "held", "on_table", "lost", "rolls"}]} (attacker first).
+## "open", "sides": [{"slot", "held", "on_table", "lost", "lost_units", "rolls"}]} (attacker first).
 func mission_reserve_round(cfg: Dictionary, round_number: int) -> Dictionary:
 	var units: Array = []
 	var rows: Array = []
@@ -9992,7 +9992,7 @@ func mission_reserve_round(cfg: Dictionary, round_number: int) -> Dictionary:
 		push_error("NmlCore.mission_reserve_round refused: %s" % str(core.call("last_error")))
 		return {"sides": []}
 	for side: Dictionary in ans["sides"]:
-		for k in ["held", "rolls"]:
+		for k in ["held", "lost_units", "rolls"]:
 			side[k] = Array(side[k]).map(func(i: int) -> GameUnit: return units[i])
 	return ans
 

@@ -125,7 +125,8 @@ struct ReserveRoundQuery {
 
 /// The round start of a mission's reserves (`deployment::mission_reserve_round`): `query_json` = `{reserves (the
 /// catalog entry), attacker, defender, round, units: [[side, alive, mission, held], ...]}`. Returns `{"arrive_on",
-/// "from_round", "sides": [{"slot", "held", "on_table", "lost", "rolls"}]}` (row indices, attacker first).
+/// "from_round", "open", "sides": [{"slot", "held", "on_table", "lost", "lost_units", "rolls"}]}` (row indices, attacker
+/// first).
 pub fn reserve_round(query_json: &str) -> Result<VarDictionary, String> {
     let q = parse::<ReserveRoundQuery>(query_json)?;
     let rule = reserve_rule(&q.reserves)?;
@@ -137,6 +138,7 @@ pub fn reserve_round(query_json: &str) -> Result<VarDictionary, String> {
         d.set("held", &ids(&s.held));
         d.set("on_table", s.on_table as i64);
         d.set("lost", s.lost);
+        d.set("lost_units", &ids(&s.lost_units));
         d.set("rolls", &ids(&s.rolls));
         sides.push(&d.to_variant());
     }

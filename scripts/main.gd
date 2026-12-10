@@ -4405,7 +4405,7 @@ func _solo_recycle_if_due(gu: GameUnit) -> void:
 
 
 ## D11a adapter: a covered side the core door mission_reserve_round says has no unit on the table at this round start
-## loses its held reserves; the table removes them and writes the log line.
+## loses the reserves the core names (mission and Ambush reserves); the table removes them and names them in the log.
 func _solo_recycle_reserves_lost(round_number: int) -> void:
 	var cfg := _solo_reserve_cfg()
 	if cfg.is_empty():
@@ -4414,16 +4414,18 @@ func _solo_recycle_reserves_lost(round_number: int) -> void:
 		if not bool(side["lost"]):
 			continue
 		var slot := int(side["slot"])
-		var held: Array = side["held"]
+		var held: Array = side["lost_units"]
+		var names: PackedStringArray = []
 		for gu in held:
+			names.append((gu as GameUnit).get_name())
 			(gu as GameUnit).unit_properties["ambush_reserve"] = false
 			(gu as GameUnit).unit_properties.erase("mission_reserve")
 			solo_controller.ambush_reserve.erase(gu)
 			for m in (gu as GameUnit).models:
 				(m as ModelInstance).is_alive = false
 			_solo_set_unit_visible(gu as GameUnit, false)
-		_log_rule_event(BattleLog.Category.GENERAL, "%s has no unit on the table at the start of round %d — its %d reserve unit(s) are lost" % [
-			_solo_player_label(slot), round_number, held.size()], slot == solo_controller.ai_slot)
+		_log_rule_event(BattleLog.Category.GENERAL, "%s has no unit on the table at the start of round %d — its %d reserve unit(s) are lost: %s" % [
+			_solo_player_label(slot), round_number, held.size(), ", ".join(names)], slot == solo_controller.ai_slot)
 
 
 ## D8a adapter: the round's reserve rolls — ONE tray roll per side the core door mission_reserve_round names units to
