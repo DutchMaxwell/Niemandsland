@@ -10942,22 +10942,11 @@ func _reinforcement_arrive_one(original: GameUnit, round_number: int, door_spots
 	var band_m: float = SoloController.reinforcement_edge_m(original)
 	var zone_text: String = SoloController.reinforcement_zone_text(band_m)
 	var spots: Array = await _reinforcement_pick_spots(original, radii, ai, door_spots)
-	if spots.is_empty() and not door_spots.is_empty():
-		_reinforcement_lost(original, round_number)   # the owner declined to place it ("you MAY place")
+	if spots.size() < profile_unit.size:
+		# "You may place a new copy of it" at the beginning of the next round: the WHOLE unit at that one moment.
+		# Declined, no room or only part placed -> the return is lost, out loud (never a short copy, never kept).
+		_reinforcement_lost(original, round_number)
 		return
-	if spots.is_empty():
-		# No legal spot anywhere in the strip — keep the promise for a later round rather than
-		# swallowing it, and say why nothing happened.
-		if battle_log != null:
-			_log_rule_event(BattleLog.Category.GENERAL,
-				"Reinforcement: %s cannot return this round — no free spot %s" % [original.get_name(), zone_text], ai)
-		return
-
-	var forfeited: int = maxi(profile_unit.size - spots.size(), 0)
-	if forfeited > 0:
-		# Maintainer decision (the Reanimation pattern): place what legally fits, forfeit the rest —
-		# with a line, never a silent short unit.
-		profile_unit.size = spots.size()
 	# The copy is its own unit from here on: it must not be mistaken for the original by anything
 	# that keys on the Army Forge selection id (hero joins, combined halves).
 	profile_unit.selection_id = ""
@@ -10987,10 +10976,6 @@ func _reinforcement_arrive_one(original: GameUnit, round_number: int, door_spots
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Reinforcement: %s returns with %d model(s) %s — it cannot seize or contest objectives this round" % [
 				copy.get_name(), copy.models.size(), zone_text], ai)
-		if forfeited > 0:
-			_log_rule_event(BattleLog.Category.GENERAL,
-				"Reinforcement: only %d of %d models fit %s — %d forfeited" % [
-					spots.size(), src.size, zone_text, forfeited], ai)
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Reinforcement: the returning %s does not have Reinforcement — the rule does not apply to the new copy" % copy.get_name(), ai)
 	if solo_controller != null and _solo_alternation_active():

@@ -82,7 +82,6 @@
       "scripts/solo/solo_controller.gd:unit_in_reserve"
     ],
     "deploy_reinforcement": [
-      "scripts/main.gd:_reinforcement_arrive_one",
       "scripts/main.gd:_reinforcement_blockers",
       "scripts/main.gd:_reinforcement_pick_spots",
       "scripts/main.gd:_reinforcement_prefer_point",
@@ -433,6 +432,7 @@
         "scripts/main.gd:_solo_total_rounds": "the live match length the catalog set, or SOLO_GAME_ROUNDS; decides nothing",
         "scripts/main.gd:_solo_vip_setup": "opens the human defender's VIP pick or applies the AI defender's default spot (vip_start); the choice is the defender's; decides nothing",
         "scripts/main.gd:_reinforcement_sacrifice": "carries out the removal the owner's radial entry or the core's withdraw answer chose: every model dies through the casualty seam, the removed unit's Shaken and Fatigued marks clear, and the due round of reinforcement_arrival_round (counted) is synced and logged; decides nothing",
+        "scripts/main.gd:_reinforcement_arrive_one": "lands the core door reinforcement_round_start's arrive answer: builds the copy from the roster profile (the rule leaves it through reinforcement_copy_rules), asks _reinforcement_pick_spots for the positions, an answer short of the whole unit goes to _reinforcement_lost, then creates the unit, clears the promise, stamps the seize lock the core reads and logs; decides nothing",
         "scripts/main.gd:solo_begin_reinforcement": "the radial entry: shows the reason the judge reinforcement_refusal (counted) returns, commits the activation through the core lifecycle (CoreActivation), then runs the removal; decides nothing itself",
         "scripts/solo/solo_controller.gd:REINFORCEMENT_RULE": "the exact rule name the roster reads compare against; decides nothing",
         "scripts/solo/solo_controller.gd:_deploy_base_radius": "the largest base radius of a unit's models (the default when none is known) for the door queries; decides nothing",
@@ -725,7 +725,8 @@
     ],
     "scripts/main.gd:_reinforcement_pick_spots": [
       "@deploy_reinforcement",
-      "scripts/main.gd:_rpc_request_roll"
+      "scripts/main.gd:_rpc_request_roll",
+      "scripts/main.gd:_reinforcement_arrive_one"
     ],
     "scripts/main.gd:_reinforcement_prefer_point": [
       "@deploy_reinforcement"
@@ -1128,7 +1129,8 @@
       "@deploy_reinforcement"
     ],
     "scripts/solo/solo_controller.gd:reinforcement_copy_rules": [
-      "@deploy_reinforcement"
+      "@deploy_reinforcement",
+      "scripts/main.gd:_reinforcement_arrive_one"
     ],
     "scripts/solo/solo_controller.gd:reinforcement_due_round": [
       "@deploy_reinforcement",
@@ -1140,7 +1142,8 @@
       "@deploy_reinforcement",
       "scripts/main.gd:_reinforcement_lost",
       "scripts/main.gd:_reinforcement_sacrifice",
-      "scripts/radial_menu.gd:reinforcement_items"
+      "scripts/radial_menu.gd:reinforcement_items",
+      "scripts/main.gd:_reinforcement_arrive_one"
     ],
     "scripts/solo/solo_controller.gd:reinforcement_enemy_ring_m": [
       "@deploy_reinforcement",
