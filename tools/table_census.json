@@ -24,13 +24,8 @@
       "scripts/main.gd:_solo_run_redeployment",
       "scripts/main.gd:table_deploy_break",
       "scripts/solo/solo_controller.gd:_deploy_place_id",
-      "scripts/solo/solo_controller.gd:deploy_army",
       "scripts/solo/solo_controller.gd:deploy_begin",
       "scripts/solo/solo_controller.gd:deploy_finish",
-      "scripts/solo/solo_controller.gd:deploy_next_one",
-      "scripts/solo/solo_controller.gd:deploy_next_scout",
-      "scripts/solo/solo_controller.gd:deploy_place_n",
-      "scripts/solo/solo_controller.gd:deploy_remaining",
       "scripts/solo/solo_controller.gd:deploy_spot",
       "scripts/solo/solo_controller.gd:occupied_from_live_bases",
       "scripts/solo/solo_controller.gd:scout_band_in",
@@ -426,7 +421,6 @@
         "scripts/solo/solo_controller.gd:_deploy_models": "a unit's alive models plus its joined heroes' models, for the door queries and the landing; decides nothing",
         "scripts/solo/solo_controller.gd:_deploy_objectives": "storage of the objective points deploy_begin stashed for the door queries; decides nothing",
         "scripts/solo/solo_controller.gd:_redeploy_done": "get/set storage of the once-per-game Re-Deployment flag in rule_state (the save path); the gate itself is in redeployment_pass; decides nothing",
-        "scripts/solo/solo_controller.gd:reinforcement_chain": "the unit plus its joined heroes, the member list the judge reinforcement_refusal (counted) reads; decides nothing",
         "scripts/solo/solo_controller.gd:reinforcement_due_round": "reads the synced reinforcement_due_round property; decides nothing",
         "scripts/solo/solo_controller.gd:reinforcement_offered": "whether the unit carries the rule at all, the gate for showing the radial entry (the refusal comes from reinforcement_refusal); decides nothing",
         "scripts/main.gd:solo_scout_band_words": "builds a log or prompt text from values other functions decided",
@@ -520,7 +514,12 @@
         "scripts/main.gd:_deployed_count": "counts the units of a side the core door deploy_side_units answers as main-stage units (through SoloController.main_stage_units) that stand on the table, for the core judge deploy_order_break; decides nothing",
         "scripts/main.gd:_solo_human_main_units": "asks the core door deploy_side_units (through SoloController.main_stage_units) for the human side's main-stage units; decides nothing",
         "scripts/solo/solo_controller.gd:main_stage_units": "asks the core door deploy_side_units which of a side's units deploy in the main stage and maps its indices back to units; decides nothing",
-        "scripts/main.gd:_solo_phase_zone_violation": "packs the human unit's bases and its Attack & Defend phase's catalog zone for the core door deploy_break (area style: every base fully within) and words the refusal and its log line; decides nothing"
+        "scripts/main.gd:_solo_phase_zone_violation": "packs the human unit's bases and its Attack & Defend phase's catalog zone for the core door deploy_break (area style: every base fully within) and words the refusal and its log line; decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_army": "begins the AI side through deploy_begin and drains the core door deploy_order's queues through deploy_remaining; decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_next_one": "places the next unit of the core door deploy_order's main queue (through _deploy_place_id); an empty queue places nothing; decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_next_scout": "places the next unit of the core door deploy_order's Scout queue (through _deploy_place_id); an empty queue places nothing; decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_place_n": "places up to n units from the core door deploy_order's main queue, n = the core door deploy_phase_quota's answer (phase_quota); decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_remaining": "drains the two queues the core door deploy_order split (main, then the Scouts it set apart) and asks the core door deploy_settle through deploy_finish; decides nothing"
       }
     }
   },
@@ -950,7 +949,9 @@
       "@deploy_sequence"
     ],
     "scripts/solo/solo_controller.gd:_deploy_place_id": [
-      "@deploy_sequence"
+      "@deploy_sequence",
+      "scripts/solo/solo_controller.gd:deploy_next_one",
+      "scripts/solo/solo_controller.gd:deploy_next_scout"
     ],
     "scripts/solo/solo_controller.gd:_deploy_zone_shapes": [
       "@deploy_placement",
@@ -995,11 +996,13 @@
     "scripts/solo/solo_controller.gd:deploy_begin": [
       "@deploy_sequence",
       "tools/arena_match.gd:_deploy_side",
-      "scripts/main.gd:_solo_deploy_begin_side"
+      "scripts/main.gd:_solo_deploy_begin_side",
+      "scripts/solo/solo_controller.gd:deploy_army"
     ],
     "scripts/solo/solo_controller.gd:deploy_finish": [
       "@deploy_placement",
-      "@deploy_sequence"
+      "@deploy_sequence",
+      "scripts/solo/solo_controller.gd:deploy_remaining"
     ],
     "scripts/solo/solo_controller.gd:deploy_main_total": [
       "@deploy_sequence",
@@ -1100,9 +1103,6 @@
     "scripts/solo/solo_controller.gd:reinforcement_arrival_round": [
       "@deploy_reinforcement",
       "scripts/main.gd:_reinforcement_sacrifice"
-    ],
-    "scripts/solo/solo_controller.gd:reinforcement_chain": [
-      "@deploy_reinforcement"
     ],
     "scripts/solo/solo_controller.gd:reinforcement_copy_rules": [
       "@deploy_reinforcement"

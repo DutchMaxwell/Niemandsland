@@ -1263,3 +1263,9 @@ func test_the_table_sighted_count_is_gone() -> void:
 		"the table's per-model sighted count is back").is_false()
 	assert_bool(_span(src, "func _solo_sighted_count(").contains(".sighted(")).override_failure_message(
 		"_solo_sighted_count does not ask the core").is_true()
+
+
+## D7 drop: once the judge asked the core, the table's member list for it had no caller left. RED: bring it back.
+func test_the_reinforcement_chain_is_gone() -> void:
+	assert_bool(_source(CONTROLLER).contains("func reinforcement_chain(")) \
+		.override_failure_message("solo_controller.gd still holds reinforcement_chain").is_false()
