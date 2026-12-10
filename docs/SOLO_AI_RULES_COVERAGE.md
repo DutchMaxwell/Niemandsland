@@ -38,7 +38,7 @@ Mount was available on 2026-07-09; every rule below was read from the PDFs/army 
 | Rule | Status | Where / what it'd take |
 |---|---|---|
 | Quality / Defense tests, 6-hits-always, 1-misses-always | ✅ | `DiceRules`, `AiCombatMath` |
-| **AP(X)** (–X to the target's block rolls) | ✅ | `AiCombatMath.save_target` (Defense+AP) |
+| **AP(X)** (–X to the target's block rolls) | ✅ | the core's `combat::save_target` (Defense+AP) |
 | **Tough(X)** (wound pool per model) | ✅ | `SoloSim.alive_models` / `_apply_wounds` |
 | LOS / Cover / Difficult / Dangerous terrain | ✅ | `TerrainRules` (shared with `terrain_overlay.gd`) |
 | 1" enemy spacing · Fatigue · Shaken · morale/Rout | ✅ | `SoloSim` |
@@ -58,10 +58,10 @@ Mount was available on 2026-07-09; every rule below was read from the PDFs/army 
 | **Fearless** (re-roll a failed morale on 4+) | ⏳ sim / ✅ **real game** | `AiCombatMath.fearless_recovers` in `main._solo_morale_test` (shared by both directions) — a failed test re-rolls one real tray die, 4+ passes. Present on the whole test army. Sim wiring open. |
 | **Fear(X)** (+X wounds for who-won-melee) | ⏳ sim / ✅ **real game** | `AiCombatMath.fear_adjusted_wounds` in both melee-winner comparisons (`_run_ai_melee` / `_run_human_attack`). Comparison-only; never changes wounds applied. Sim wiring open. |
 | **Bane / Lacerate** (target re-rolls unmodified block 6s) | ⏳ sim / ✅ **real game** | `AiCombatMath.blocks_with_bane` + `main._solo_save_batch` — the defender re-rolls its unmodified Defense 6s once (extra tray dice), respecting the melee/shooting Bane variants; auras excluded. Regeneration-bypass facet was already wave-1. Lacerate (the AoF alias of Bane) re-rolls the same way (`main._solo_striker_has_bane`). Sim wiring open. |
-| **Thrust** (+1 hit & AP(+1) in melee on charge) | ⏳ sim / ✅ **real game** | `AiCombatMath.thrust_to_hit` + `main._solo_thrust_profile` — charging melee gets +1 to hit (fatigue's unmodified-6 overrides it) and AP(+1), both charge directions. Sim wiring open. |
-| **Stealth** (−1 to hit, shot >9") | ⏳ sim / ✅ **real game** | Wave 3: `AiCombatMath.shooting_hit_modifier` → both shooting directions; "units where all models have this rule" honoured incl. attached heroes (`main._solo_rule_on_all_models`); battle log names the modifier. Sim wiring open. |
+| **Thrust** (+1 hit & AP(+1) in melee on charge) | ⏳ sim / ✅ **real game** | the core's `combat::thrust_to_hit` + `main._solo_thrust_profile` — charging melee gets +1 to hit (fatigue's unmodified-6 overrides it) and AP(+1), both charge directions. Sim wiring open. |
+| **Stealth** (−1 to hit, shot >9") | ⏳ sim / ✅ **real game** | Wave 3: the core's `combat::shooting_hit_modifier` → both shooting directions; "units where all models have this rule" honoured incl. attached heroes (`main._solo_rule_on_all_models`); battle log names the modifier. Sim wiring open. |
 | **Evasive** (−1 to hit, any attack) | ⏳ sim / ✅ **real game** | Army-book rule (official Army Forge rule text carried by the field list — NOT in the core PDF): "Enemies get -1 to hit rolls when attacking units where all models have this rule." Shooting AND melee, both directions (`shooting_hit_modifier` / `melee_hit_modifier`). Sim wiring open. |
-| **Shielded** (+1 Defense vs non-spell hits) | ⏳ sim / ✅ **real game** | Army-book rule (Army Forge text): `AiCombatMath.shielded_defense`, folded into EVERY save site (shooting, melee, Impact; Blast ignores cover but not Shielded) — prompts/logs show the modified threshold. No spell system → every hit qualifies. Sim wiring open. |
+| **Shielded** (+1 Defense vs non-spell hits) | ⏳ sim / ✅ **real game** | Army-book rule (Army Forge text): the core's `combat::shielded_defense`, folded into EVERY save site (shooting, melee, Impact; Blast ignores cover but not Shielded) — prompts/logs show the modified threshold. No spell system → every hit qualifies. Sim wiring open. |
 | **Defense(+X)** (army-specific stat bump) | ⏳ sim / ✅ **real game** | not in the core PDF; the mechanics maps apply it as Shielded with the bonus from its rating (`main._solo_defense_parts`). Sim wiring open. |
 | **Regeneration / Regeneration Aura** (ignore each wound on 5+) | 🆕 | `SoloSim._apply_regeneration` — **this is the Battle Brothers "Medical Training" medic** (the item grants Regeneration Aura). |
 | **Mend** (active: remove D3 wounds from a friendly Tough model) | ⏳ sim / ✅ **real game** | `main._solo_apply_mend`: an AI bearer heals the most-wounded Tough model within 3" by one tray D3 before attacking; human bearers apply it manually. Sim wiring open. Distinct from the passive Regeneration medic above. |
@@ -140,7 +140,7 @@ Destructive, Shred, Lacerate's re-roll, Royal-Legion/faction rules) remain logge
 The sweep that closes the core-PDF combat backlog for the real game (same precedent: real game only, SIM
 untouched, fairness oracle byte-identical):
 
-- **To-hit modifiers**, composed via `AiCombatMath.modified_hit_target` (bounded [2,6] — natural 1/6, core
+- **To-hit modifiers**, composed via the core's `combat::modified_hit_target` (bounded [2,6] — natural 1/6, core
   p.1) on top of Reliable ("Reliable only changes the Quality value, so the roll can still be modified",
   p.14), applied in BOTH directions with the tray showing the modified target and a battle-log line naming
   the reason: **Stealth** (−1, shot >9", core p.14), **Artillery** (+1 shooting >9" / −2 shot at >9", core
@@ -288,7 +288,7 @@ fairness oracle byte-identical) and cited against the PDFs:
 6. **Forest cover** (GF/AoF v3.5.1 p.11 — "If the majority of models in a unit are fully inside a piece of
    cover terrain … they get +1 to Defense rolls when blocking hits from shooting attacks."; Forests =
    Difficult + Cover): the damage resolution already applied cover both directions via
-   `AiCombatMath.covered_defense` + `_solo_majority_in_cover` (Forests/Ruins via `TerrainRules.gives_cover`,
+   `combat::covered_defense` (then `AiCombatMath.covered_defense`) + `_solo_majority_in_cover` (Forests/Ruins via `TerrainRules.gives_cover`,
    which is the cover — not the LOS — classifier). The remaining gap was the EV: `nearest_human_unit`'s
    tie-break passed a constant `false`. It now reads real terrain via `SoloController.majority_in_cover`, so
    the EV devalues a defender whose majority sits in woods/ruins.

@@ -29,6 +29,12 @@ static func engine_offered() -> bool:
 	return ClassDB.class_exists("NmlCore")
 
 
+## The rules core the AI estimate and the table's dice cards ask single numbers of (`NmlCore.combat_*`: save target,
+## defence folds, success chance): the one shared instance `AiEv.core`, which the hot estimate reads directly.
+static func rules_core() -> Object:
+	return AiEv.core
+
+
 ## P4.D-43c: a local hotseat Automatic table (two human sides, no AI seat, no peer). It always resolves through the core,
 ## like a solo or an agreed online room (its NML_ONE_CORE_HOTSEAT switch is retired: with it off nobody could shoot).
 ## Manual rooms never enter the core door.
@@ -2391,7 +2397,8 @@ static func _melee_beat(main, transcript: Array, show: Dictionary, ev: String, a
 		await _melee_card(main, show, "Morale")
 	elif ev == "thrown" and kind == "defense" and show.get("striker") != null and roller != null \
 			and side.call(show["striker"]) != side.call(roller):
-		main._vfx_hit_strip(roller, faces.size(), AiCombatMath.count_blocks(faces, int(a["target"]), 0), show["striker"])
+		var saves := int(rules_core().combat_faces_to_hits(PackedInt64Array(faces), int(a["target"])))
+		main._vfx_hit_strip(roller, faces.size(), saves, show["striker"])
 
 
 ## The cards a core line opens or renames, before the line is logged: Impact, the strike-back nobody rolls, the result, Morale
@@ -2445,7 +2452,7 @@ static func _present(main, unit: GameUnit, target: GameUnit, shots: Array, st: D
 			bool((shot["profile"] as Dictionary).get("indirect", false)) or granted)
 		st.merge({"n": n + 1, "open": true}, true)
 	elif ev == "thrown" and kind == "defense":
-		var saves := AiCombatMath.count_blocks(faces, int(a["target"]), 0)
+		var saves := int(rules_core().combat_faces_to_hits(PackedInt64Array(faces), int(a["target"])))
 		st.merge({"hits": st["hits"] + faces.size(), "landed": st["landed"] + faces.size() - saves, "open": false}, true)
 		main._vfx_hit_strip(target, faces.size(), saves)
 		await main._solo_stage_phase(prev)
@@ -2586,7 +2593,8 @@ static func _present_human(main, unit: GameUnit, target: GameUnit, shots: Array,
 		st.merge({"n": n + 1, "open": true}, true)
 	elif ev == "thrown" and kind == "defense":
 		st["open"] = false
-		main._vfx_hit_strip(target, faces.size(), AiCombatMath.count_blocks(faces, int(a["target"]), 0))
+		var saves := int(rules_core().combat_faces_to_hits(PackedInt64Array(faces), int(a["target"])))
+		main._vfx_hit_strip(target, faces.size(), saves)
 		await main._solo_stage_phase(prev)
 	elif ev == "done" or (ev == "throw" and kind == "morale"):
 		if st["open"]:
@@ -3185,6 +3193,9 @@ const BEAT_STAMPS := ["mind_control_moved_round", "piercing_spot_round", "spot_r
 	"reckless_rolled_round", "reckless_ap_round", "reckless_backfire_round"]
 ## Marker pools whose first writer is the rules core when the beats guard holds pre-attack beats (`_beat_actor != null`).
 const BEAT_POOLS := ["piercing_tag_markers", "tag_markers", "spot_markers"]
+## Marker pools only the rules core writes: it places them (the Spotter's 4+, R5; the Precision Tag beat) and spends them (the
+## table's spends left with #3566), so a count that differs from the table's lands as the core's own write, never a split.
+const CORE_POOLS := ["spot_markers", "tag_markers"]
 
 
 ## P4.0-4e: the per-unit once-per-round stamps the delta now carries (inventory class (a)). The table's own writer
@@ -3216,9 +3227,26 @@ static func _land_pools(main, gu: GameUnit, d: Dictionary) -> void:
 		var was := int(gu.unit_properties.get(key, 0))
 		if value == was:
 			continue
-		if not (_beat_actor != null and BEAT_POOLS.has(key)) and not (key == "spot_markers" and value > was):   # R5: the core places every Spotter marker
+		if not (_beat_actor != null and BEAT_POOLS.has(key)) and not CORE_POOLS.has(key):
 			push_error("CoreActivation.land_delta: %s.%s differs (table %d, core %d)" % [gu.get_name(), key, was, value])
 		main._sync_unit_property(gu, key, value)
+		if key == "spot_markers" and (was > 0) != (value > 0):
+			spot_token(main, gu, value > 0)
+
+
+## The visible "Spotted" token on `gu` (data, visual and the marker channel to the peers): on with its first Precision Spotter
+## marker, off with its last. The rules core places and spends the markers, so the token follows the count where it lands.
+static func spot_token(main, gu: GameUnit, on: bool) -> void:
+	var rmc: RadialMenuController = main.radial_menu_controller
+	if rmc == null or rmc.token_library == null:
+		return
+	if not on:
+		rmc.remove_library_token(gu, "Spotted")
+		return
+	if not rmc.token_library.has("Spotted"):
+		rmc.token_library.define("Spotted", Color(1.0, 0.55, 0.15), false,
+			"Precision Spotter mark — attackers may remove markers for +1 to hit each")
+	rmc.apply_library_token(gu, "Spotted")
 
 
 ## C-12: the two Piercing-Tag latches the delta now carries (inventory rows of the same names). The bearer's
@@ -3860,7 +3888,9 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		temp_h = capture(main, true, attacker)
 		if temp_h == 0: return false
 		h = temp_h
-		_merge_paid(t, {"start": true, "dangerous": true, "beats": true, "pre_melee": [main._solo_activation_self_wounds(attacker), maxi(0, pre_w - main._solo_unit_wounds_now(tu))]})
+		# The table paid the start and the Dangerous test; no table runs a player's pre-attack beats (one-core-beats DOOR-2b), so
+		# the core resolves them with the charge (a Spotter's 4+, Mend, ...): paid beats here skipped them without a word.
+		_merge_paid(t, {"start": true, "dangerous": true, "beats": false, "pre_melee": [main._solo_activation_self_wounds(attacker), maxi(0, pre_w - main._solo_unit_wounds_now(tu))]})
 	if auto:
 		t = t.filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed")
 	elif not t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "placed"):
