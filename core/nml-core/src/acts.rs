@@ -1065,7 +1065,16 @@ pub const EPOCH_130_SPEED_FEAT_FAMILY: u32 = 130;
 ///   capture slot first, each model soaking until it dies (`casualty::regiment_back_row`). A Takedown pick is untouched:
 ///   it "may pick any model in the target unit" (p.16).
 pub const EPOCH_131_REGIMENT_BACK_ROW: u32 = 131;
-pub const CURRENT_RULES_EPOCH: u32 = 131;
+/// EPOCH 132 (a GF Infiltrate Aura carrier arrives at Infiltrate's ring): `CURRENT_RULES_EPOCH` is bumped to 132 and the
+/// recorder mirror (`act_recorder.gd`) stamps 132 in the same change. Records stamped 131 or below replay byte-exact.
+/// - GF Dwarf Guilds 3.5.3 army book, Infiltrate Aura: "This model and its unit get Infiltrate."; Infiltrate: "Counts as
+///   having Ambush, but may be deployed anywhere over 3" away from enemy units." The gf map fields the aura as an
+///   `Aura Channel` granting Infiltrate; the arrival ring (`deployment::arrival_rings`) read only the unit's own rule names,
+///   so a profile carrying the aura entry without the import's granted base kept the plain Ambush 9". From 132 the ring
+///   reads the unit's Aura Channel grants too (own, item-granted or a joined hero's: `unit::aura_channel_hits`): 3".
+///   The Repel Ambushers and Ambush Beacon rings are untouched.
+pub const EPOCH_132_INFILTRATE_AURA_RING: u32 = 132;
+pub const CURRENT_RULES_EPOCH: u32 = 132;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2464,7 +2473,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 131, "the live epoch is EPOCH_131_REGIMENT_BACK_ROW");
+        assert_eq!(CURRENT_RULES_EPOCH, 132, "the live epoch is EPOCH_132_INFILTRATE_AURA_RING");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2474,11 +2483,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":131}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":132}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 131"
+            "a fresh play_game() now stamps the bumped epoch, 132"
         );
     }
 
