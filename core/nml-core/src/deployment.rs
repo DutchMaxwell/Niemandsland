@@ -4743,7 +4743,7 @@ pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profi
         }
         names
     };
-    let (names, own_names) = (names_of(p), names_of(&*own));
+    let (names, own_names) = (names_of(p), names_of(&own));
     let map = reg.rules_for(&p.game_system);
     let entry = |n: &str| map.lookup(&p.faction_folder, n);
     let ring_m = if infiltrator {
