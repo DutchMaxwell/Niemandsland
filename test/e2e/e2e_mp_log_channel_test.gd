@@ -363,7 +363,7 @@ func _carrier(unit_name: String, count: int, pid: int = 1) -> GameUnit:
 ## without await drops gdUnit's -d run into an interactive debug prompt that never returns.
 func _drive_placement_ghost(u: GameUnit) -> void:
 	var trect: Rect2 = _main._table_rect()
-	var margin_m: float = SoloController.REINFORCEMENT_EDGE_IN * OPRArmyManager.INCHES_TO_METERS
+	var margin_m: float = float(SoloController.reinforcement_zone_of(u)["edge_m"])
 	var radii: Array = []
 	for i in u.models.size():
 		radii.append(_main._reinforcement_model_radius(u, i))
@@ -511,7 +511,7 @@ func test_the_copy_loses_the_rule_line_travels(timeout := 120000) -> void:
 ## open leaves room for part of the unit only. Both lose the return (RULING 08.12.b); the window is the switch.
 func _blanket_edge_strip(window: Rect2 = Rect2()) -> void:
 	var trect: Rect2 = _main._table_rect()
-	var margin: float = SoloController.REINFORCEMENT_EDGE_IN * OPRArmyManager.INCHES_TO_METERS
+	var margin: float = 9.0 * OPRArmyManager.INCHES_TO_METERS   # army books 3.6.1: "fully within 9\" of any table edge"
 	var step: float = 0.9 * OPRArmyManager.INCHES_TO_METERS
 	var wall: Array = []
 	var x: float = trect.position.x

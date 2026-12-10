@@ -1385,6 +1385,37 @@ impl NmlCore {
         nml_core::rules::picked_auras(reg, &p, rules_epoch.max(0) as u32).iter().map(GString::from).collect()
     }
 
+    /// `AiEv.ctx_for`'s rule facts of a live unit (`unit::table_unit_facts`, the table's reading): `view` is the host's
+    /// member dictionary (`plain::table_member`) with `fatigued` and `heroes` (one member dictionary per attached hero).
+    /// Answers `melee_evasion`, `fortified`, `fortified_over_in`, `guarded`, `shielded`, `brace_models`, `parry_dice`,
+    /// `parry_carrier_dice`, `regen_target`, `regen_target_spell`, `aircraft_hit_penalty`. The rule is the core's; this
+    /// only converts.
+    #[func]
+    fn ev_unit_facts(&mut self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let host = crate::plain::table_member(&view);
+        let heroes: Vec<nml_core::unit::TableMember> = crate::plain::any_array(&view.get("heroes").unwrap_or_default())
+            .iter_shared()
+            .map(|h| crate::plain::table_member(&h.try_to::<VarDictionary>().unwrap_or_default()))
+            .collect();
+        let fatigued = crate::plain::flag(&view.get("fatigued").unwrap_or_default());
+        let f = nml_core::unit::table_unit_facts(reg, &host, &heroes, fatigued, rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        d.set("melee_evasion", f.melee_evasion);
+        d.set("fortified", f.fortified);
+        d.set("fortified_over_in", f.fortified_over_in);
+        d.set("guarded", f.guarded);
+        d.set("shielded", f.shielded);
+        d.set("brace_models", f.brace_models);
+        d.set("parry_dice", f.parry_dice);
+        d.set("parry_carrier_dice", f.parry_carrier_dice);
+        d.set("regen_target", f.regen_target);
+        d.set("regen_target_spell", f.regen_target_spell);
+        d.set("aircraft_hit_penalty", f.aircraft_hit_penalty);
+        d
+    }
+
     /// D7 — the Ambush reserve claim of the unit `profile` (the table's profile dictionary; `deployment::reserve_claim`):
     /// `{"reserve", "alias" ("" = none), "counts_as", "infiltrate_alias"}`. GF v3.6 Ambush: "May be set aside before deployment".
     #[func]
@@ -1577,6 +1608,34 @@ impl NmlCore {
         d.set("reason", &GString::from(reason));
         d.set("hero", hero);
         d
+    }
+
+    /// D7-R12/R10 — the Reinforcement landing zone of the unit `profile` (the table's profile dictionary of the ORIGINAL,
+    /// never the rule-stripped copy) removed in `round` (`deployment::reinforcement_zone`): `{"edge_m"` (the band from any
+    /// table edge, 0 = not a carrier), `"ring_m"` (kept from every enemy base), `"arrival_round"}`. This only converts.
+    #[func]
+    fn reinforcement_zone(&mut self, profile: VarDictionary, round: i64, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let epoch = u32::try_from(rules_epoch).unwrap_or(0);
+        let stat = UnitStatic::build_for(reg, &crate::plain::profile_of(&profile), epoch);
+        let z = nml_core::deployment::reinforcement_zone(&stat, round, epoch);
+        let mut d = VarDictionary::new();
+        d.set("edge_m", z.edge_m);
+        d.set("ring_m", z.ring_m);
+        d.set("arrival_round", z.arrival_round);
+        d
+    }
+
+    /// D7-R8 — whether a Reinforcement copy with `placed` of its `size` models placed arrives (`"arrive"`) or is lost
+    /// (`"lost"`; `deployment::reinforcement_place_outcome`, the whole copy or nothing).
+    #[func]
+    fn reinforcement_place_outcome(&self, placed: i64, size: i64) -> GString {
+        use nml_core::deployment::ReinforcementPlace as P;
+        match nml_core::deployment::reinforcement_place_outcome(placed.max(0) as usize, size.max(0) as usize) {
+            P::Arrive => GString::from("arrive"),
+            P::Lost => GString::from("lost"),
+        }
     }
 
     /// The two nearest LIVING friendly units of `others` (each `[key, player, alive, Vector2 centre]`, world XZ metres) for a
@@ -2157,6 +2216,72 @@ impl NmlCore {
     fn deploy_phase_quota(&self, share: GString, total: i64, placed: i64) -> i64 {
         let n = |v: i64| usize::try_from(v).unwrap_or(0);
         nml_core::deployment::phase_quota(&share.to_string(), n(total), n(placed)) as i64
+    }
+
+    // ------------------------------------------------------------ spell records --
+
+    /// `AiSpell.mods_for`: the records one role reads, in order, as the very dictionaries handed in
+    /// (`mods::table_matches`, the table's reading). `source` "spell" = the read serves a spell hit. An unknown role
+    /// or a non-dictionary entry reads nothing.
+    #[func]
+    fn spell_mods_for(&self, records: Variant, role: GString, melee: bool, source: GString) -> VarArray {
+        let mut out = VarArray::new();
+        let Some(role) = nml_core::mods::table_role(&role.to_string()) else { return out };
+        let spell = source == "spell";
+        for v in plain::any_array(&records).iter_shared() {
+            let Ok(d) = v.try_to::<VarDictionary>() else { continue };
+            if nml_core::mods::table_matches(&plain::table_mod(&d), role, melee, spell) {
+                out.push(&v);
+            }
+        }
+        out
+    }
+
+    /// `AiSpell.bridge_flag_for`: the attack-profile flag a granted rule bridges onto, "" when none (`mods::bridge_flag`).
+    #[func]
+    fn spell_bridge_flag(&self, grant: GString) -> GString {
+        GString::from(nml_core::mods::bridge_flag(&grant.to_string()))
+    }
+
+    /// `AiSpell.attacker_grants_from_target`: the rules a target's records hand its attackers (`mods::table_grants_vs`).
+    #[func]
+    fn spell_grants_vs(&self, records: Variant) -> PackedStringArray {
+        nml_core::mods::table_grants_vs(&plain::table_mods(&records)).into_iter().map(GString::from).collect()
+    }
+
+    /// `AiSpell.attacker_grant_source`: the record behind an attackers-side grant of `rule` (`mods::table_grant_source`).
+    #[func]
+    fn spell_grant_source(&self, records: Variant, rule: GString) -> GString {
+        GString::from(nml_core::mods::table_grant_source(&plain::table_mods(&records), &rule.to_string()))
+    }
+
+    /// `AiSpell.granted_rules_of`: the rules an attacker's next attack carries from its own and its target's records
+    /// (`mods::table_granted_rules`).
+    #[func]
+    fn spell_granted_rules(&self, own: Variant, target: Variant, shooting: bool) -> PackedStringArray {
+        let (own, target) = (plain::table_mods(&own), plain::table_mods(&target));
+        nml_core::mods::table_granted_rules(&own, &target, shooting).iter().map(GString::from).collect()
+    }
+
+    /// `AiSpell.cast_target`: the cast roll target after boost and interference tokens (`spell::cast_target`). A nil
+    /// `base_target` is the core's own `spell::CAST_BASE_TARGET`; a caller's explicit value is used as given.
+    #[func]
+    fn spell_cast_target(&self, boost: i64, interference: i64, base_target: Variant) -> i64 {
+        nml_core::spell::cast_target(cast_base(&base_target), boost, interference)
+    }
+
+    /// `AiSpell.cast_success_chance`: the chance the cast roll meets that target (`combat::success_chance`).
+    #[func]
+    fn spell_cast_success_chance(&self, boost: i64, interference: i64, base_target: Variant) -> f64 {
+        nml_core::combat::success_chance(nml_core::spell::cast_target(cast_base(&base_target), boost, interference))
+    }
+
+    /// `AiSpell.plan_interference`: the counter tokens worth spending on a cast of `effect_value` against `boost`, the
+    /// caster's base target as the core's casting net (`spell::plan_interference`).
+    #[func]
+    fn spell_plan_interference(&self, effect_value: f64, available: i64, boost: i64, base_target: Variant) -> i64 {
+        let base_target = cast_base(&base_target);
+        nml_core::spell::plan_interference(effect_value, available, boost, nml_core::spell::CAST_BASE_TARGET - base_target)
     }
 
     // ------------------------------------------------------------ combat primitives --
@@ -3043,6 +3168,11 @@ fn step_seams(base: Seams) -> Seams {
         hero_counts_in_size: true, reply_threat_by_speed: true, fearless_roll_when_shaken: true,
         ..base
     }
+}
+
+/// The spell doors' optional caster base target: nil (the AI's unmodified cast) is the core's `spell::CAST_BASE_TARGET`.
+fn cast_base(v: &Variant) -> i64 {
+    if v.is_nil() { nml_core::spell::CAST_BASE_TARGET } else { plain::int(v) }
 }
 
 #[cfg(test)]
