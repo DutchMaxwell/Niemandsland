@@ -21,30 +21,34 @@ fn has(lines: &[String], text: &str) -> bool {
     lines.iter().any(|l| l == text)
 }
 
-/// Piercing Tag below 73 (the table's 3.5 words) and at 73 (one token, +1 AP): the placement says itself on the tray; the SPEND does not
-/// (the door runs the table's own spend, `CoreActivation._spend_tag`, which writes the line: a tray line would say it twice).
+/// Piercing Tag below 73 (the table's 3.5 words) and at 73 (one token, +1 AP): the placement and the spend say themselves on the tray,
+/// the spend once (the table's own spend, `CoreActivation._spend_tag`, is gone: the core's line is the only one).
 /// RED on main: the placement was `ShootResult.log` only.
 #[test]
-fn a_piercing_tag_says_its_placement_on_the_door_tray_and_leaves_the_spend_to_the_door() {
+fn a_piercing_tag_says_its_placement_and_its_spend_on_the_door_tray() {
     let (st, statics) = tag_line("Piercing Tag", 1, 24.0);
     let old = tray_texts(&st, &statics, &volley_on_b(), 27, 6);
     assert!(has(&old, "Piercing Tag: tagger places 1 marker on b — friendly attackers may spend them for +AP"), "{old:?}");
-    assert!(old.iter().all(|l| !l.contains(" spent")), "the door says the spend: {old:?}");
+    assert!(has(&old, "Piercing Tag: 1 marker spent — +AP(1) on this volley"), "{old:?}");
+    assert_eq!(old.iter().filter(|l| l.contains(" spent")).count(), 1, "the spend is said once: {old:?}");
     let v36 = tray_texts(&st, &statics, &volley_on_b(), 27, crate::acts::EPOCH_73_V36);
     assert!(has(&v36, "Piercing Tag: tagger places 1 token, stacked on b — a friendly attack may spend one token for +1 AP"), "{v36:?}");
-    assert!(v36.iter().all(|l| !l.contains(" spent")), "the door says the spend: {v36:?}");
+    let spent: Vec<&String> = v36.iter().filter(|l| l.contains(" spent")).collect();
+    assert!(spent.len() == 1 && spent[0].starts_with("Piercing Tag: one token spent — +1 AP on this volley"), "{v36:?}");
 }
 
-/// Piercing Target placements in the table's words; the `... stands while <T> lives` spend is the door's (`CoreActivation._spend_tag`).
+/// Piercing Target placements in the table's words, and the `... stands while <T> lives` read once on the tray (the core's line; the
+/// table's `CoreActivation._spend_tag` is gone).
 #[test]
 fn a_piercing_target_says_its_placement_in_the_tables_words() {
     let (st, statics) = tag_line("Piercing Target", 1, 18.0);
     let old = tray_texts(&st, &statics, &volley_on_b(), 27, crate::acts::EPOCH_67_MARKERS_BURSTS);
     assert!(has(&old, "Piercing Target: tagger places 1 marker on b — friendly attackers may spend them for +AP"), "{old:?}");
-    assert!(old.iter().all(|l| !l.contains("stands while")), "the door says the spend: {old:?}");
+    assert!(has(&old, "Piercing Target: +AP(1) stands while b lives"), "{old:?}");
+    assert_eq!(old.iter().filter(|l| l.contains("stands while")).count(), 1, "said once: {old:?}");
     let v36 = tray_texts(&st, &statics, &volley_on_b(), 27, crate::acts::EPOCH_73_V36);
     assert!(has(&v36, "Piercing Target: tagger places 1 token on each of b — a friendly attack gets +1 AP"), "{v36:?}");
-    assert!(v36.iter().all(|l| !l.contains("stands while")), "the door says the spend: {v36:?}");
+    assert_eq!(v36.iter().filter(|l| l.contains("stands while")).count(), 1, "said once: {v36:?}");
 }
 
 /// The fallen Vengeance unit's marker line, in the table's words (`_solo_vengeance_on_destroyed`: `Vengeance marker(s)`, both units by name);
