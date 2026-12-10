@@ -1946,20 +1946,15 @@ func _act(unit: GameUnit) -> Dictionary:
 	# "If they are in range of enemies, they always use Hold and shoot"; can_shoot re-gates on range + LOS).
 	# Rules 3.6 (SHO-16) Cumbersome: Rush, Charge and every other move but a plain Advance are closed;
 	# a chosen Advance keeps its move and loses the shot. Holding stays open (it may shoot from here).
-	# Both limits are the core's (`NmlCore.action_gate`); the reasons and the log line stay here.
 	var gate := CoreActivation.action_gate(unit, action, do_shoot, shoot_range > 0, true)
 	var gated_by := str(gate["rule"])
-	if not gated_by.is_empty() and gated_by != "Cumbersome":
+	if not gated_by.is_empty():
 		action = int(gate["action"])
 		do_shoot = bool(gate["shoot"])
 		action_why = "%s hold-only" % gated_by
-	elif gated_by == "Cumbersome":
-		action = int(gate["action"])
-		do_shoot = bool(gate["shoot"])
-		if action == AiDecision.Action.ADVANCE:
-			action_why = "Cumbersome: %s advances but fires nothing" % unit.get_name()
-		else:
-			action_why = "Cumbersome: %s's move is cut to Hold" % unit.get_name()
+	if gated_by == "Cumbersome":
+		action_why = ("Cumbersome: %s advances but fires nothing" if action == AiDecision.Action.ADVANCE
+			else "Cumbersome: %s's move is cut to Hold") % unit.get_name()
 		_rule_note(report, "Cumbersome: %s may only Hold or take a plain Advance without a volley (rules 3.6)" % unit.get_name(), true)
 		cumb_named = true
 	# COMMANDER RANGED DISCIPLINE (AI plausibility Stage 4, Part B): a ranged-line unit with a clean shot is
@@ -2030,20 +2025,16 @@ func _act(unit: GameUnit) -> Dictionary:
 		var plan_gate := CoreActivation.action_gate(unit, action, do_shoot, shoot_range > 0, true) \
 			if action != AiDecision.Action.HOLD else {"rule": ""}
 		var held_by := str(plan_gate["rule"])
-		if not held_by.is_empty() and held_by != "Cumbersome":
+		if not held_by.is_empty():
 			action = int(plan_gate["action"])
 			do_shoot = bool(plan_gate["shoot"])
-			solver_used = false
+			solver_used = solver_used and action != AiDecision.Action.HOLD
+		if not held_by.is_empty() and held_by != "Cumbersome":
 			action_why = "%s hold-only (re-gated over the adopted plan)" % held_by
 			_rule_note(report, "%s: the adopted plan wanted to MOVE an %s unit — re-gated to Hold (%s)" % [unit.get_name(), held_by, OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))], true)
 		elif held_by == "Cumbersome":
-			action = int(plan_gate["action"])
-			do_shoot = bool(plan_gate["shoot"])
-			if action == AiDecision.Action.ADVANCE:
-				action_why = "Cumbersome: adopted plan's advance carries no shot"
-			else:
-				solver_used = false
-				action_why = "Cumbersome: adopted plan re-gated to Hold"
+			action_why = "Cumbersome: adopted plan's advance carries no shot" if action == AiDecision.Action.ADVANCE \
+				else "Cumbersome: adopted plan re-gated to Hold"
 			_rule_note(report, "Cumbersome: %s may only Hold or take a plain Advance without a volley (rules 3.6)" % unit.get_name(), true)
 			cumb_named = true
 		# NML-1026 (body F2): the adopted plan may carry a CHARGE the tree's own
