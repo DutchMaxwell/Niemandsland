@@ -592,7 +592,7 @@ def test_by_group_moves_one_groups_sites_to_another_owner_and_leaves_the_other_g
 
 ACTIVATION_START_GLUE = ["scripts/main.gd:" + n for n in (
     "begin_activation", "_broadcast_restored_position", "_solo_prompt_core_reanimation", "_solo_reanimation_strip_text",
-    "_solo_drop_reanimation_ring", "_solo_try_spawn")] + ["scripts/solo/solo_controller.gd:has_exact_rule"]
+    "_solo_drop_reanimation_ring", "_solo_try_spawn")]
 # The Reanimation-only glue the core door keeps is not counted, so its code spans are pinned as ceilings: table logic moved
 # back into the glue would grow the table silently. Red = count it, or raise the pin in the same diff and say why.
 ACTIVATION_START_GLUE_PINS = {"_broadcast_restored_position": 11, "_solo_reanimation_strip_text": 3,
