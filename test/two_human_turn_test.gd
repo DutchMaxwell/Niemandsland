@@ -48,6 +48,17 @@ func test_out_of_turn_activation_is_refused() -> void:
 	assert_int(t.next_round_opener()).is_equal(TT.NONE)
 
 
+## The wiped opener yields through the rules core (`round_opener`, asked by
+## main._hotseat_start_round after the arrivals); the turn state only takes the opener it
+## is given. RED: the table's own yield or alternation back in two_human_turn.gd.
 func test_wiped_opener_yields() -> void:
-	var t = _fresh(1, {1: 0, 2: 2})
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var opener := int(core.call("round_opener", 1, false, true))
+	var t = _fresh(opener, {1: 0, 2: 2})
 	assert_int(t.side_on_turn).is_equal(2)
+	assert_int(_fresh(1, {1: 0, 2: 0}).side_on_turn).is_equal(TT.NONE)
+	var src := FileAccess.get_file_as_string("res://scripts/two_human_turn.gd")
+	var asks := src.contains('"next_on_turn"')
+	assert_bool(asks).override_failure_message("the alternation does not ask the core").is_true()
+	var own_rule := src.contains("elif _count(")
+	assert_bool(own_rule).override_failure_message("the table's own alternation is back").is_false()

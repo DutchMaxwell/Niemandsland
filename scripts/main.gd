@@ -2628,13 +2628,12 @@ func _solo_end_round() -> void:
 	await _solo_round_start(opr_army_manager.current_round)
 	var human_has: bool = not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty()
 	var ai_has: bool = not solo_controller.eligible_ai_units().is_empty()
-	# A new round owes NO carried-over AI replies (field-test finding 7): an undeliverable reply from last
-	# round (the human took the round's last activation while the AI was already exhausted) used to survive
-	# across the boundary and STACK onto the opener's grant, so the AI activated twice back-to-back when it
-	# opened. The pending count is derived fresh from the opener decision — never incremented — so the opener
-	# grants exactly one AI activation (GF/AoF v3.5.1 "Rounds, Turns & Activations": one-for-one alternation).
-	var ai_opens: bool = SoloController.ai_opens_next_round(_solo_ai_took_last_activation, human_has, ai_has) \
-		if core_opener == 0 else core_opener == solo_controller.ai_slot
+	# The rules core names the opener AFTER the round-start arrivals landed (`round_opener`). A new round owes NO carried-over
+	# AI replies (field-test finding 7): the pending count is derived fresh from the opener, so it grants exactly one activation.
+	var hf: bool = _solo_ai_took_last_activation   # the human finished first (the AI took the last activation)
+	var opener := int((ClassDB.instantiate("NmlCore") as Object).call("round_opener",
+		solo_controller.human_slot if hf else solo_controller.ai_slot, human_has if hf else ai_has, ai_has if hf else human_has))
+	var ai_opens: bool = ai_has and opener == solo_controller.ai_slot
 	_solo_pending_replies = SoloController.pending_replies_at_round_start(ai_opens)
 	_solo_replied_ids.clear()   # a new round: every unit's activation owes the AI one fresh reply (finding 5)
 	if ai_opens:
@@ -3279,7 +3278,10 @@ func _hotseat_start_round(opener: int) -> void:
 	if opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.reinforcement_due_round(u) > 0):
 		_ensure_solo_controller(true)
 		await _reinforcement_round_start(opr_army_manager.current_round)
-	_hotseat_turn.start_round(opener, _hotseat_eligible_counts())
+	var counts := _hotseat_eligible_counts()
+	opener = int((ClassDB.instantiate("NmlCore") as Object).call("round_opener", opener,
+		int(counts.get(opener, 0)) > 0, int(counts.get(_hotseat_turn.other(opener), 0)) > 0))
+	_hotseat_turn.start_round(opener, counts)
 	_update_round_button()
 
 
