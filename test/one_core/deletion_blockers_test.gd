@@ -1104,3 +1104,12 @@ func test_the_deploy_blocked_tests_are_gone() -> void:
 		var src := _source(path)
 		for gone in ["make_blocked_tests(", "probe_hits"]:
 			assert_bool(src.contains(gone)).override_failure_message("%s still holds %s" % [path, gone]).is_false()
+
+
+## Code Red d4 PR 1 (planner family): the spell records a role reads are the core's (`NmlCore.spell_mods_for`,
+## `mods::table_matches`); AiSpell.mods_for keeps its signature and asks. RED: put the table's role match back.
+func test_the_spell_record_role_filter_is_the_cores() -> void:
+	var body := _span(_source("res://scripts/solo/ai_spell.gd"), "static func mods_for(")
+	assert_bool(body.contains("AiEv.core.spell_mods_for(")).override_failure_message("mods_for must ask the core").is_true()
+	for gone in ["match role", "\"attacker_own\":", "\"grant_vs\":", "HIT_SOURCE_MELEE"]:
+		assert_bool(body.contains(gone)).override_failure_message("mods_for still holds %s" % gone).is_false()

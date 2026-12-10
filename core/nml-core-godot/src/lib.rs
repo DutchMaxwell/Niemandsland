@@ -2006,6 +2006,25 @@ impl NmlCore {
         nml_core::deployment::phase_quota(&share.to_string(), n(total), n(placed)) as i64
     }
 
+    // ------------------------------------------------------------ spell records --
+
+    /// `AiSpell.mods_for`: the records one role reads, in order, as the very dictionaries handed in
+    /// (`mods::table_matches`, the table's reading). `source` "spell" = the read serves a spell hit. An unknown role
+    /// or a non-dictionary entry reads nothing.
+    #[func]
+    fn spell_mods_for(&self, records: Variant, role: GString, melee: bool, source: GString) -> VarArray {
+        let mut out = VarArray::new();
+        let Some(role) = nml_core::mods::table_role(&role.to_string()) else { return out };
+        let spell = source.to_string() == "spell";
+        for v in plain::any_array(&records).iter_shared() {
+            let Ok(d) = v.try_to::<VarDictionary>() else { continue };
+            if nml_core::mods::table_matches(&plain::table_mod(&d), role, melee, spell) {
+                out.push(&v);
+            }
+        }
+        out
+    }
+
     // ------------------------------------------------------------ combat primitives --
     // The AI estimate's save-side numbers, asked of the core (`nml_core::combat`): each door calls the core function it
     // names. The defence folds use the summed-modifier reading (`DEF_FLOOR_SUMMED`): the estimate never floors a step.

@@ -124,6 +124,65 @@ pub fn matches(r: &LiveMod, role: Role, melee: bool) -> bool {
     }
 }
 
+/// One TABLE spell record (`main._solo_spell_rec`, the `spell_records` dictionaries) as `AiSpell.mods_for` reads it:
+/// each knob through GDScript's `int()`, `grants_rule` only as "non-empty", `attackers` = `beneficiary == "attackers"`.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct TableMod {
+    pub hit_mod: i64,
+    pub def_mod: i64,
+    pub casting_mod: i64,
+    pub morale_mod: i64,
+    pub range_in: i64,
+    pub advance_in: i64,
+    pub rush_in: i64,
+    pub grants: bool,
+    pub scope: String,
+    pub attackers: bool,
+}
+
+/// `AiSpell.mods_for`'s role names; an unknown name reads nothing (the table's `match` has no arm for it).
+pub fn table_role(name: &str) -> Option<Role> {
+    Some(match name {
+        "attacker_own" => Role::AttackerOwn,
+        "vs_target" => Role::VsTarget,
+        "defense" => Role::Defense,
+        "casting" => Role::Casting,
+        "morale" => Role::Morale,
+        "range" => Role::Range,
+        "speed" => Role::Speed,
+        "grant" => Role::Grant,
+        "grant_vs" => Role::GrantVs,
+        _ => return None,
+    })
+}
+
+/// `AiSpell.mods_for`, one record, read the TABLE's way (the AI estimate and the table's record spends ask it).
+/// `matches` above is the core's own recorded reading and stays as it is; the two differ on three arms. Defense:
+/// `def_mod` alone (the table's record writer folds a Defense Debuff's `defense_mod` into `def_mod`). Speed: the
+/// record's own `advance_in`/`rush_in` (a table row's `LiveMod::move_mod` is zero by design). `spell` (the read
+/// serves a spell hit): a "melee"- or "shooting"-scoped record stays out whatever `melee` says, since a spell hit
+/// is neither. `Role::Ap` has no table role and reads nothing.
+pub fn table_matches(r: &TableMod, role: Role, melee: bool, spell: bool) -> bool {
+    let scope = r.scope.as_str();
+    let out = scope == "charging"
+        || if spell { scope == "melee" || scope == "shooting" } else { (scope == "melee" && !melee) || (scope == "shooting" && melee) };
+    if out {
+        return false;
+    }
+    match role {
+        Role::AttackerOwn => !r.attackers && r.hit_mod != 0,
+        Role::VsTarget => r.attackers && r.hit_mod != 0,
+        Role::Defense => !r.attackers && r.def_mod != 0,
+        Role::Casting => r.casting_mod != 0,
+        Role::Morale => r.morale_mod != 0,
+        Role::Range => r.range_in != 0,
+        Role::Speed => r.advance_in != 0 || r.rush_in != 0,
+        Role::Grant => !r.attackers && r.grants,
+        Role::GrantVs => r.attackers && r.grants,
+        Role::Ap => false,
+    }
+}
+
 /// DAT-17a — the "Regeneration Buff" once-grant and its spell siblings carry
 /// `grants_rule: "Regeneration"`. From `EPOCH_73_V36` the grant is spent by the
 /// FIRST exchange that brings a wound in to its holder: a roll that ignores
@@ -427,3 +486,7 @@ pub fn spend_once_except(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/mods_table.rs"]
+mod table_tests;

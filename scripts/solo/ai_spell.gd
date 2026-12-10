@@ -447,65 +447,12 @@ static func boost_value_of(effect_value: float) -> float:
 	return effect_value if effect_value > 0.0 else UNPRICED_EFFECT_VALUE
 
 
-## F4/NML-006 — pure once-mod filtering for the DICE path (mirrors the exporter's encoding, tested):
-## records = [{spell, hit_mod, def_mod, casting_mod, morale_mod, range_in, advance_in, rush_in,
-## grants_rule, scope, beneficiary, duration}]. role selects the reading:
-##   "attacker_own" : the token BEARER attacks — its own hit_mod (beneficiary != "attackers")
-##   "vs_target"    : units attacking the BEARER — hit_mod with beneficiary == "attackers"
-##   "defense"      : the bearer defends — def_mod (no attackers-def encoding exists in the data)
-##   "casting"      : the bearer casts — casting_mod ("-3 to casting rolls" shifts the roll target)
-##   "morale"       : the bearer takes a morale test — morale_mod
-##   "range"        : the bearer shoots — range_in (shooting-scoped in the data; call with melee=false)
-##   "speed"        : the bearer moves — advance_in/rush_in (feeds the props stamp, NML-006)
-##   "grant"        : records granting the BEARER a special rule (grants_rule non-empty, beneficiary != "attackers"; the overlay reader)
-##   "grant_vs"     : records granting a rule to units attacking the BEARER (beneficiary == "attackers"; the Marks' readers)
-## melee filters scope ("melee"/"shooting"/"attacking"/""); "charging" is never applied here (v1).
-## `source` (NML-104) names the hit source the read serves. A token's modifier carries no clause of
-## its own ("+1 to defense rolls"), so it counts against spell damage too — but a token whose text
-## DOES scope itself to an attack ("in melee", "against shooting") stays out of a spell's save step,
-## because a spell hit is neither. The attack paths pass "" and keep the melee/shooting filtering.
+## F4/NML-006 — the spell records (`main._solo_spell_rec` dictionaries) one role reads, asked of the rules core
+## (`NmlCore.spell_mods_for`, `mods::table_matches`): attacker_own / vs_target (hit_mod), defense (def_mod), casting,
+## morale, range, speed (advance_in/rush_in), grant / grant_vs (grants_rule), split by beneficiary and scope.
+## `source` HIT_SOURCE_SPELL: the read serves a spell hit, so melee- and shooting-scoped records stay out.
 static func mods_for(records: Array, role: String, melee: bool, source: String = "") -> Array:
-	var out: Array = []
-	for r in records:
-		var rd := r as Dictionary
-		var scope := str(rd.get("scope", ""))
-		if scope == "charging":
-			continue
-		if source == AiCombatMath.HIT_SOURCE_SPELL:
-			if scope == AiCombatMath.HIT_SOURCE_MELEE or scope == AiCombatMath.HIT_SOURCE_SHOOTING:
-				continue
-		elif (scope == "melee" and not melee) or (scope == "shooting" and melee):
-			continue
-		var attackers := str(rd.get("beneficiary", "")) == "attackers"
-		match role:
-			"attacker_own":
-				if not attackers and int(rd.get("hit_mod", 0)) != 0:
-					out.append(rd)
-			"vs_target":
-				if attackers and int(rd.get("hit_mod", 0)) != 0:
-					out.append(rd)
-			"defense":
-				if not attackers and int(rd.get("def_mod", 0)) != 0:
-					out.append(rd)
-			"casting":
-				if int(rd.get("casting_mod", 0)) != 0:
-					out.append(rd)
-			"morale":
-				if int(rd.get("morale_mod", 0)) != 0:
-					out.append(rd)
-			"range":
-				if int(rd.get("range_in", 0)) != 0:
-					out.append(rd)
-			"speed":
-				if int(rd.get("advance_in", 0)) != 0 or int(rd.get("rush_in", 0)) != 0:
-					out.append(rd)
-			"grant":
-				if not attackers and not str(rd.get("grants_rule", "")).is_empty():
-					out.append(rd)
-			"grant_vs":
-				if attackers and not str(rd.get("grants_rule", "")).is_empty():
-					out.append(rd)
-	return out
+	return AiEv.core.spell_mods_for(records, role, melee, source)
 
 
 ## NML-987 — grant name → the attack-path PROFILE FLAG the shooter-seam bridge may set for it.
