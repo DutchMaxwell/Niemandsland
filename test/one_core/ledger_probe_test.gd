@@ -288,24 +288,28 @@ func test_out_a_spent_shot_feat_is_carried_and_landed() -> void:
 	assert_bool(u[0].unit_properties.has(SoloController.shot_feat_flag("Precision Feat"))).is_true()
 
 
-## Carried and landed: a marker pool. A split is reported (the table's own spend did not run here) and the core's count lands.
-func _lands(units: Array, setup: Callable, who: int, pool: String, table_was: int, core_says: int) -> void:
+## Carried and landed: a marker pool; the core's count lands. `split`: a pool the table also writes (its own spend did not run
+## here) is reported as a split; a pool only the core writes (the Spotter, Tag and Piercing Tag markers) lands without one.
+func _lands(units: Array, setup: Callable, who: int, pool: String, table_was: int, core_says: int, split := true) -> void:
 	setup.call(units[0], units[1])
 	var v := await _volley(units[0], units[1])
 	_end([v])
 	print("LEDGER_PROBE out %s: table %d, core %d" % [pool, table_was, core_says])
 	assert_int(int(_row(v, units[who]).get("pools", {}).get(pool, -1))).override_failure_message("the delta's %s" % pool).is_equal(core_says)
-	await assert_error(func() -> void: CoreActivation.land_delta(_main, v["delta"], [], {})).is_push_error(
-		"CoreActivation.land_delta: %s.%s differs (table %d, core %d)" % [units[who].get_name(), pool, table_was, core_says])
+	if split:
+		await assert_error(func() -> void: CoreActivation.land_delta(_main, v["delta"], [], {})).is_push_error(
+			"CoreActivation.land_delta: %s.%s differs (table %d, core %d)" % [units[who].get_name(), pool, table_was, core_says])
+	else:
+		await assert_error(func() -> void: CoreActivation.land_delta(_main, v["delta"], [], {})).is_success()
 	assert_int(int(units[who].unit_properties.get(pool, 0))).override_failure_message("%s landed" % pool).is_equal(core_says)
 
 
 func test_out_the_marker_pools_land() -> void:
-	await _lands(_pair({}, {}, 5), func(_a: GameUnit, foe: GameUnit) -> void: foe.unit_properties["spot_markers"] = 1, 1, "spot_markers", 1, 0)
-	await _lands(_pair({}, {}, 5), func(_a: GameUnit, foe: GameUnit) -> void: foe.unit_properties["tag_markers"] = 1, 1, "tag_markers", 1, 0)
+	await _lands(_pair({}, {}, 5), func(_a: GameUnit, foe: GameUnit) -> void: foe.unit_properties["spot_markers"] = 1, 1, "spot_markers", 1, 0, false)
+	await _lands(_pair({}, {}, 5), func(_a: GameUnit, foe: GameUnit) -> void: foe.unit_properties["tag_markers"] = 1, 1, "tag_markers", 1, 0, false)
 	await _lands(_pair({}, {}, 5), func(_a: GameUnit, foe: GameUnit) -> void:
 		foe.unit_properties["piercing_tag_markers"] = 2
-		foe.unit_properties["piercing_tag_source"] = "", 1, "piercing_tag_markers", 2, 1)
+		foe.unit_properties["piercing_tag_source"] = "", 1, "piercing_tag_markers", 2, 1, false)
 	# A Vengeance bearer the volley destroys banks its markers on the destroyer (5 models, one marker each).
 	await _lands(_pair({}, {"faction_folder": "eternal_dynasty", "rules": ["Vengeance"]}, 5), func(_a: GameUnit, _f: GameUnit) -> void: pass,
 		0, "vengeance_markers", 0, 5)

@@ -1914,24 +1914,26 @@ func solo_begin_pass(unit: GameUnit) -> void:
 
 
 ## D22 (NML-984): YOUR half of the Speed Feat family (NACHTMAHR's is its endgame spend in
-## solo_controller.gd). The radial entry spends it for this activation: the shared once-per-game
-## flag (synced — the other table's wheel must not offer it again), the bonus as a round-long speed
-## record (its spell_move_mod stamp feeds the move bands and travels, NML-929), the AI's own log
-## words, and any shown move rings are rebuilt at once.
+## solo_controller.gd). The radial entry spends it for this activation. The core answers whether the unit's ONE feat is
+## still open and for how much (`NmlCore.speed_feat_spend`, EPOCH_130_SPEED_FEAT_FAMILY: a Speed Feat Aura hands the unit
+## that feat, never a second one); the table writes the shared once-per-game flag (synced — the other table's wheel must
+## not offer it again), the bonus as a round-long speed record (its spell_move_mod stamp feeds the move bands and travels,
+## NML-929), the AI's own log words, and rebuilds any shown move rings at once.
 func solo_spend_speed_feat(unit: GameUnit) -> void:
-	var feats := SoloController.unspent_speed_feats(unit)
-	if unit == null or feats.is_empty() or _solo_is_ai_unit(unit):
+	if unit == null or _solo_is_ai_unit(unit):
 		return
-	var n := str((feats[0] as Dictionary)["name"])
+	var feat := CoreActivation.speed_feat_spend(solo_controller, unit)
+	if not bool(feat.get("open", false)):
+		return
+	var n := str(feat["name"])
 	if unit.is_activated:
 		_log_rule_event(BattleLog.Category.MOVEMENT,
 			"%s: %s has already activated this round — the feat stays unspent" % [n, unit.get_name()])
 		return
 	if core_door_refused(unit):   # one-core P3 step 64: the feat is spent INSIDE an activation (steps 37, 67 journal it)
 		return
-	var sp: Dictionary = (feats[0] as Dictionary).get("params", {})
-	var adv := int(sp.get("advance_mod", 2))
-	var rush := int(sp.get("rush_mod", 2))
+	var adv := int(feat["advance_mod"])
+	var rush := int(feat["rush_mod"])
 	_sync_unit_property(unit, SoloController.speed_feat_flag(n), true)
 	_solo_record_spell_mod(unit, n, {"modifier": {"advance_in": adv, "rush_in": rush}, "duration": "round", "quiet": true})
 	_log_rule_event(BattleLog.Category.MOVEMENT,
@@ -1942,6 +1944,11 @@ func solo_spend_speed_feat(unit: GameUnit) -> void:
 			if node != null and movement_range_controller.is_active(node):
 				movement_range_controller.clear(node)
 				movement_range_controller.toggle([node])
+
+
+## The radial's Speed Feat entry: a human unit whose one feat the core still holds open (`NmlCore.speed_feat_spend`).
+func solo_speed_feat_open(unit: GameUnit) -> bool:
+	return unit != null and not _solo_is_ai_unit(unit) and bool(CoreActivation.speed_feat_spend(solo_controller, unit).get("open", false))
 
 
 ## Drive the alternation state machine until it waits for the human or the round ends. TAIL activations
