@@ -1300,3 +1300,20 @@ func test_the_estimate_unit_facts_are_the_cores() -> void:
 			"static func aircraft_hit_penalty(", "static func _fortified_over_in(", "static func _regen_target(",
 			"const REGEN_MOST_MODELS", "const MOST_MODELS_DEFENCE", "const MOST_MODELS_GUARDED", "const SELF_REPAIR_TARGET"]:
 		assert_bool(src.contains(gone)).override_failure_message("ai_ev.gd still holds %s" % gone).is_false()
+
+
+## Code Red d4 (planner family): the spell record reads and the cast numbers are the core's (`NmlCore.spell_mods_for`,
+## `spell_bridge_flag`, `spell_grants_vs`, `spell_grant_source`, `spell_granted_rules`, `spell_cast_target`,
+## `spell_cast_success_chance`, `spell_plan_interference`); AiSpell keeps the signatures and asks. RED: put a twin back.
+func test_the_spell_record_role_filter_is_the_cores() -> void:
+	var src := _source("res://scripts/solo/ai_spell.gd")
+	for pair in [["mods_for", "spell_mods_for"], ["bridge_flag_for", "spell_bridge_flag"],
+			["attacker_grant_source", "spell_grant_source"], ["attacker_grants_from_target", "spell_grants_vs"],
+			["granted_rules_of", "spell_granted_rules"], ["cast_target", "spell_cast_target"],
+			["cast_success_chance", "spell_cast_success_chance"], ["plan_interference", "spell_plan_interference"]]:
+		var body := _span(src, "static func %s(" % pair[0])
+		assert_bool(body.contains("AiEv.core.%s(" % pair[1])).override_failure_message("%s must ask the core" % pair[0]).is_true()
+		for gone in ["match role", "for rd in", "for base in", "clampi(", "while inter <"]:
+			assert_bool(body.contains(gone)).override_failure_message("%s still holds %s" % [pair[0], gone]).is_false()
+	for gone in ["static func _granted_rules_into(", "const BRIDGE_FLAGS"]:
+		assert_bool(src.contains(gone)).override_failure_message("ai_spell.gd still holds %s" % gone).is_false()

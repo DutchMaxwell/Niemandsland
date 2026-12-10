@@ -2120,6 +2120,72 @@ impl NmlCore {
         nml_core::deployment::phase_quota(&share.to_string(), n(total), n(placed)) as i64
     }
 
+    // ------------------------------------------------------------ spell records --
+
+    /// `AiSpell.mods_for`: the records one role reads, in order, as the very dictionaries handed in
+    /// (`mods::table_matches`, the table's reading). `source` "spell" = the read serves a spell hit. An unknown role
+    /// or a non-dictionary entry reads nothing.
+    #[func]
+    fn spell_mods_for(&self, records: Variant, role: GString, melee: bool, source: GString) -> VarArray {
+        let mut out = VarArray::new();
+        let Some(role) = nml_core::mods::table_role(&role.to_string()) else { return out };
+        let spell = source == "spell";
+        for v in plain::any_array(&records).iter_shared() {
+            let Ok(d) = v.try_to::<VarDictionary>() else { continue };
+            if nml_core::mods::table_matches(&plain::table_mod(&d), role, melee, spell) {
+                out.push(&v);
+            }
+        }
+        out
+    }
+
+    /// `AiSpell.bridge_flag_for`: the attack-profile flag a granted rule bridges onto, "" when none (`mods::bridge_flag`).
+    #[func]
+    fn spell_bridge_flag(&self, grant: GString) -> GString {
+        GString::from(nml_core::mods::bridge_flag(&grant.to_string()))
+    }
+
+    /// `AiSpell.attacker_grants_from_target`: the rules a target's records hand its attackers (`mods::table_grants_vs`).
+    #[func]
+    fn spell_grants_vs(&self, records: Variant) -> PackedStringArray {
+        nml_core::mods::table_grants_vs(&plain::table_mods(&records)).into_iter().map(GString::from).collect()
+    }
+
+    /// `AiSpell.attacker_grant_source`: the record behind an attackers-side grant of `rule` (`mods::table_grant_source`).
+    #[func]
+    fn spell_grant_source(&self, records: Variant, rule: GString) -> GString {
+        GString::from(nml_core::mods::table_grant_source(&plain::table_mods(&records), &rule.to_string()))
+    }
+
+    /// `AiSpell.granted_rules_of`: the rules an attacker's next attack carries from its own and its target's records
+    /// (`mods::table_granted_rules`).
+    #[func]
+    fn spell_granted_rules(&self, own: Variant, target: Variant, shooting: bool) -> PackedStringArray {
+        let (own, target) = (plain::table_mods(&own), plain::table_mods(&target));
+        nml_core::mods::table_granted_rules(&own, &target, shooting).iter().map(GString::from).collect()
+    }
+
+    /// `AiSpell.cast_target`: the cast roll target after boost and interference tokens (`spell::cast_target`). A nil
+    /// `base_target` is the core's own `spell::CAST_BASE_TARGET`; a caller's explicit value is used as given.
+    #[func]
+    fn spell_cast_target(&self, boost: i64, interference: i64, base_target: Variant) -> i64 {
+        nml_core::spell::cast_target(cast_base(&base_target), boost, interference)
+    }
+
+    /// `AiSpell.cast_success_chance`: the chance the cast roll meets that target (`combat::success_chance`).
+    #[func]
+    fn spell_cast_success_chance(&self, boost: i64, interference: i64, base_target: Variant) -> f64 {
+        nml_core::combat::success_chance(nml_core::spell::cast_target(cast_base(&base_target), boost, interference))
+    }
+
+    /// `AiSpell.plan_interference`: the counter tokens worth spending on a cast of `effect_value` against `boost`, the
+    /// caster's base target as the core's casting net (`spell::plan_interference`).
+    #[func]
+    fn spell_plan_interference(&self, effect_value: f64, available: i64, boost: i64, base_target: Variant) -> i64 {
+        let base_target = cast_base(&base_target);
+        nml_core::spell::plan_interference(effect_value, available, boost, nml_core::spell::CAST_BASE_TARGET - base_target)
+    }
+
     // ------------------------------------------------------------ combat primitives --
     // The AI estimate's save-side numbers, asked of the core (`nml_core::combat`): each door calls the core function it
     // names. The defence folds use the summed-modifier reading (`DEF_FLOOR_SUMMED`): the estimate never floors a step.
@@ -3004,6 +3070,11 @@ fn step_seams(base: Seams) -> Seams {
         hero_counts_in_size: true, reply_threat_by_speed: true, fearless_roll_when_shaken: true,
         ..base
     }
+}
+
+/// The spell doors' optional caster base target: nil (the AI's unmodified cast) is the core's `spell::CAST_BASE_TARGET`.
+fn cast_base(v: &Variant) -> i64 {
+    if v.is_nil() { nml_core::spell::CAST_BASE_TARGET } else { plain::int(v) }
 }
 
 #[cfg(test)]
