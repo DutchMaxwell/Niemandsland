@@ -38,7 +38,9 @@ adapter that is counted too, has no reason, holds a dice token or is gone, and t
 ai_layer or adapter lists while every one of its callers sits in the sweep.
 
   python3 tools/table_census.py            print the report
-  python3 tools/table_census.py --write --txt PATH   write the report (lines and prod callers only) to a local file
+  python3 tools/table_census.py --write   rewrite tools/table_census.json in its committed form: two-space JSON, one list
+                                           entry per line, key and list order as they stand (manifest_text); --txt PATH
+                                           also writes the report (lines and prod callers only) to a local file
   python3 tools/table_census.py --runtime census.json   print the report + the soak's table share of AI volleys
                                            (+ the SHADOW and DENY MODE sections when the soak carries them)
   python3 tools/table_census.py --check    check against the BASE report: the report the base commit's own tool prints
@@ -850,6 +852,13 @@ def tool_gate(args, manifest, gate_tags):
     return int(left > 0)
 
 
+def manifest_text(manifest):
+    """The manifest as --write writes it: two-space JSON with one list entry per line and a final newline, key order and
+    list order as loaded (nothing is sorted). The manifest is a data list for the size hook: an entry added or removed
+    is one diff line, not a rewrite of a whole one-line array."""
+    return json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
@@ -877,12 +886,11 @@ def main(argv=None):
         ap.error("--runtime only extends the printed report (it is not deterministic, never committed)")
     if args.gate_tag and args.write:
         ap.error("--gate-tag only judges the printed report (nothing is written)")
-    if args.write and not args.txt:
-        ap.error("--write needs --txt PATH: the report is not committed any more (--check computes the base report)")
     if args.base and (args.txt or not args.check):
         ap.error("--base only applies to --check without --txt")
     txt_path = args.txt
-    manifest = json.loads((args.manifest or args.root / "tools/table_census.json").read_text())
+    manifest_path = args.manifest or args.root / "tools/table_census.json"
+    manifest = json.loads(manifest_path.read_text())
     vocab = set(manifest.get("tag_vocabulary", "").split())
     gate_tags = [t for t in args.gate_tag.split(",") if t] if args.gate_file else [args.gate_tag] if args.gate_tag else []
     for t in gate_tags:
@@ -909,7 +917,9 @@ def main(argv=None):
         return 1
     want = prod_only(text)
     if args.write:
-        txt_path.write_text(want)
+        manifest_path.write_text(manifest_text(json.loads(manifest_path.read_text())))   # as read, not as the run left it
+        if txt_path:
+            txt_path.write_text(want)
     elif args.check:
         if txt_path:
             old, label = (txt_path.read_text() if txt_path.exists() else ""), "committed"

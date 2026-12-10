@@ -119,6 +119,32 @@ func test_the_seeded_fill_door_draws_the_old_table_stream() -> void:
 	assert_int(filled_any).override_failure_message("no seed filled a transport: the fill draw is untested").is_greater(0)
 
 
+## P-3: who fills a transport and who deploys as its own drop is the core's. Rows `[alive, attached, riding, capacity]`:
+## a joined hero and a destroyed unit are neither; a transport stays a fill candidate even while riding; cargo already
+## riding is no candidate and no drop. RED before the door existed.
+func test_the_side_units_door_picks_the_fill_and_the_drops() -> void:
+	var rows := [[true, false, false, 0], [true, true, false, 0], [false, false, false, 0], [true, false, false, 6],
+		[true, false, true, 0], [true, false, true, 4]]
+	var got: Dictionary = _core().call("deploy_side_units", JSON.stringify(rows))
+	assert_array(Array(got.get("fill", []))).is_equal([0, 3, 5])
+	assert_array(Array(got.get("drops", []))).is_equal([0, 3])
+	assert_dict(_core().call("deploy_side_units", "[[true]]")).is_empty()   # fail closed on a malformed row
+
+
+## P-3 witness: through deploy_begin a joined hero and a destroyed unit never become a drop of their own.
+func test_a_joined_hero_and_a_destroyed_unit_never_drop() -> void:
+	var ai := _unit(2, "Guard", [Vector3(2, 0, 2)])
+	var hero := _unit(2, "Captain", [Vector3(2.3, 0, 2)])
+	ai.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = ai
+	var dead := _unit(2, "Fallen", [Vector3(2.6, 0, 2)])
+	(dead.models[0] as ModelInstance).is_alive = false
+	var solo := _solo([ai, hero, dead])
+	assert_int(solo.deploy_begin(ZONE, [Vector2.ZERO], Callable(), Callable(), 5)).is_equal(1)
+	assert_array((solo._deploy_alt["all_units"] as Array).map(func(u: GameUnit) -> String: return u.unit_id)) \
+		.is_equal(["Guard"])
+
+
 func test_a_joined_hero_rides_in_the_cores_footprint() -> void:
 	var ai := _unit(2, "Guard", [Vector3(2, 0, 2), Vector3(2.1, 0, 2)])
 	var hero := _unit(2, "Captain", [Vector3(2.3, 0, 2)], {"base_size_round": 60})
@@ -183,3 +209,46 @@ func test_a_host_keeps_placing_after_its_guest_dropped() -> void:
 	server.close()
 	assert_object(placed).is_equal(ai)
 	assert_bool(ZONE.grow(0.001).has_point(_xz(ai)[0])).is_true()
+
+
+## P-4: one side's setup is the core's (`NmlCore.deploy_side_setup`). Over every catalog mission, both edges, both AI
+## slots and three tables the door answers what the table computed before: the strip `zmin = -d/2 if ai_neg_z else
+## d/2 - depth`, `Rect2(-w/2, zmin, w, depth)` (main.gd and arena_match.gd), and on Sabotage/Demolition the -Z marker
+## for whoever deploys at -Z. The adapter writes those owners into the markers. RED before the door existed.
+func test_the_side_setup_door_answers_the_old_table_strip_and_owners() -> void:
+	var core := _core()
+	var missions: Array = MissionCatalog.mission_ids() + [""]
+	var owned := 0
+	for size in [Vector2(6, 4), Vector2(4, 4), Vector2(44.0 / 12.0, 30.0 / 12.0)]:
+		var w: float = size.x * 0.3048
+		var d: float = size.y * 0.3048
+		var depth: float = 12.0 * IN2M
+		for mission in missions:
+			for ai_neg_z in [true, false]:
+				for ai_slot in [1, 2]:
+					var human_slot: int = 3 - ai_slot
+					var got: Variant = core.call("deploy_side_setup", JSON.stringify({"mission": mission, "ai_neg_z": ai_neg_z,
+						"ai_slot": ai_slot, "human_slot": human_slot, "w_m": w, "d_m": d, "depth_m": depth}, "", false, true))
+					var ok := got is Dictionary and not (got as Dictionary).is_empty()
+					assert_bool(ok).override_failure_message("%s: the side setup door gave no answer" % mission).is_true()
+					if not ok:
+						return
+					var zmin: float = (-d / 2.0) if ai_neg_z else (d / 2.0 - depth)
+					var z: PackedFloat64Array = got["zone"]
+					var case := "%s %s neg_z=%s ai=%d" % [mission, size, ai_neg_z, ai_slot]
+					assert_array(Array(z)).override_failure_message(case).is_equal([-w / 2.0, zmin, w, depth])
+					assert_bool(Rect2(Vector2(z[0], z[1]), Vector2(z[2], z[3])) == Rect2(Vector2(-w / 2.0, zmin), Vector2(w, depth))) \
+						.override_failure_message(case).is_true()
+					var want: Array = []
+					if mission == "sabotage" or mission == "demolition":
+						want = [ai_slot if ai_neg_z else human_slot, human_slot if ai_neg_z else ai_slot]
+						owned += 1
+					assert_array(Array(got["marker_owners"])).override_failure_message(case).is_equal(want)
+	assert_int(owned).override_failure_message("no owned-marker mission in the catalog: the owners are untested").is_greater(0)
+	SoloController.mission_reset("sabotage", {}, SoloController.marker_metadata({"owned": true, "destructible": true}))
+	var setup := SoloController.deploy_side_setup("sabotage", false, 1, 2, 1.8288, 1.2192, 12.0 * IN2M)
+	assert_array(SoloController.mission_markers.map(func(m: Dictionary) -> int: return int(m["owned_by"]))).is_equal([2, 1])
+	assert_array(Array(setup["zone"])).is_equal([-0.9144, 1.2192 / 2.0 - 12.0 * IN2M, 1.8288, 12.0 * IN2M])
+	SoloController.mission_reset("end", {})
+	assert_dict(core.call("deploy_side_setup", "{\"mission\": \"sabotage\"}")).is_empty()
+	assert_str(str(core.call("last_error"))).contains("malformed")

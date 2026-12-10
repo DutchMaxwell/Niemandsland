@@ -31,6 +31,21 @@ pub fn fill(capacities: &[i64], needs: &[i64], state: i64) -> VarDictionary {
     d
 }
 
+/// `deployment::fill_candidates` and `deployment::own_drops` for the AI side: `units_json` = one
+/// `[alive, attached, riding, capacity]` row per game unit in list order. Returns `{"fill", "drops"}` (indices into the
+/// rows); the table asks before the fill (`fill`) and again after the cargo embarked (`drops`).
+pub fn side_units(units_json: &str) -> Result<VarDictionary, String> {
+    let rows: Vec<(bool, bool, bool, i64)> = parse(units_json)?;
+    let units: Vec<deployment::SideUnit> = rows.iter()
+        .map(|&(alive, attached, riding, capacity)| deployment::SideUnit { alive, attached, riding, capacity })
+        .collect();
+    let ids = |v: Vec<usize>| v.into_iter().map(|i| i as i64).collect::<PackedInt64Array>();
+    let mut d = VarDictionary::new();
+    d.set("fill", &ids(deployment::fill_candidates(&units)));
+    d.set("drops", &ids(deployment::own_drops(&units)));
+    Ok(d)
+}
+
 /// `deployment::deploy_next` for the table's deployment FSM: the stage as its snake-case name, the slot 0 when done.
 pub fn turn(query_json: &str) -> Result<VarDictionary, String> {
     let step = deployment::deploy_next(&parse::<deployment::TurnState>(query_json)?);
@@ -66,6 +81,17 @@ pub fn window(row_json: &str, round: i64) -> Result<VarDictionary, String> {
     let mut d = VarDictionary::new();
     d.set("earliest", deployment::arrival_round(&u));
     d.set("now", deployment::may_arrive(&u, round));
+    Ok(d)
+}
+
+/// P-4 — one side's deployment setup (`deployment::side_zone`, `side_marker_owners`): `query_json` = a
+/// `SideSetupQuery`. Returns `{"zone": [x, z, w, h] metres, "marker_owners": [-Z owner, +Z owner] | []}`.
+pub fn side_setup(query_json: &str) -> Result<VarDictionary, String> {
+    let q = parse::<deployment::SideSetupQuery>(query_json)?;
+    let mut d = VarDictionary::new();
+    d.set("zone", &deployment::side_zone(&q).into_iter().collect::<PackedFloat64Array>());
+    d.set("marker_owners", &deployment::side_marker_owners(&q).map_or(vec![], |o| o.to_vec()).into_iter()
+        .collect::<PackedInt64Array>());
     Ok(d)
 }
 

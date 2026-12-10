@@ -37,6 +37,10 @@ fn roll_off_replays_every_table_dump_bit_exact() {
 
         assert_eq!(ro.attempts, want_attempts, "seed {}: dice sequence", seed);
         assert_eq!(ro.winner, want_opener, "seed {}: winner", seed);
+        // The seeded door's stream (the core seeds it from the bare seed) replays the same dumps.
+        let seeded = deployment::roll_off_seeded(seed);
+        assert_eq!(seeded.attempts, want_attempts, "seed {}: seeded dice sequence", seed);
+        assert_eq!(seeded.winner, want_opener, "seed {}: seeded winner", seed);
         assert_eq!(deployment::deploy_order(ro.winner), want_order[..], "seed {}: deploy order", seed);
         for slot in [1, 2] {
             let want = d["side_seed_values"][&slot.to_string()].as_i64().unwrap();
@@ -216,6 +220,29 @@ fn transport_fill_draw_law_final_pop_draws_nothing() {
     let _ = mirror.randi_range(0, 1); // pop 2 of 3
     // pop 3: randi_range(0, 0) — consumes nothing.
     assert_eq!(rng.state_i64(), mirror.state_i64(), "final pop must draw nothing");
+}
+
+/// P-3 drop list: an attached hero and a dead unit are never a candidate or a drop; a transport stays a candidate
+/// even with units riding in it; cargo already riding is no candidate and no drop; after the fill the loaded unit
+/// leaves the drop list.
+#[test]
+fn side_units_fill_candidates_and_own_drops() {
+    use deployment::SideUnit;
+    let u = |alive, attached, riding, capacity| SideUnit { alive, attached, riding, capacity };
+    let side = [
+        u(true, false, false, 0),  // 0 a squad
+        u(true, true, false, 0),   // 1 a joined hero
+        u(false, false, false, 0), // 2 destroyed
+        u(true, false, false, 6),  // 3 a transport
+        u(true, false, true, 0),   // 4 cargo already riding
+        u(true, false, true, 4),   // 5 a transport riding in a transport
+    ];
+    assert_eq!(deployment::fill_candidates(&side), vec![0, 3, 5]);
+    assert_eq!(deployment::own_drops(&side), vec![0, 3]);
+    let mut after = side;
+    after[0].riding = true; // the fill loaded the squad
+    assert_eq!(deployment::own_drops(&after), vec![3]);
+    assert!(deployment::fill_candidates(&[]).is_empty() && deployment::own_drops(&[]).is_empty());
 }
 
 /// DEPLOY-FILL-SPACES: the fill counts SPACES. A Transport(2) with two 3-space
@@ -2782,4 +2809,35 @@ fn redeploy_eligible_is_every_placed_unit_of_an_army_holding_the_rule_at_epoch_1
     let mut dead = redeploy_unit("commander", true);
     dead.model_count = 0;
     assert_eq!(deployment::redeploy_cap(&[dead, redeploy_unit("infantry", false)]), 0, "a dead carrier grants nothing");
+}
+
+fn side_q(mission: &str, ai_neg_z: bool, ai_slot: i64) -> deployment::SideSetupQuery {
+    serde_json::from_value(serde_json::json!({"mission": mission, "ai_neg_z": ai_neg_z, "ai_slot": ai_slot,
+        "human_slot": 3 - ai_slot, "w_m": 6.0 * 0.3048, "d_m": 4.0 * 0.3048, "depth_m": 12.0 * 0.0254}))
+    .expect("side query parses")
+}
+
+/// P-4: the side's strip is the full table width, 12" deep at the side's own long edge (the table's old
+/// `zmin = -d/2 if ai_neg_z else d/2 - depth` in main.gd and arena_match.gd, bit for bit).
+#[test]
+fn side_zone_is_the_full_width_strip_at_the_sides_own_edge() {
+    let (w, d, depth) = (6.0 * 0.3048, 4.0 * 0.3048, 12.0 * 0.0254);
+    assert_eq!(deployment::side_zone(&side_q("duel", true, 1)), [-w / 2.0, -d / 2.0, w, depth]);
+    assert_eq!(deployment::side_zone(&side_q("duel", false, 2)), [-w / 2.0, d / 2.0 - depth, w, depth]);
+}
+
+/// P-4: an owned-marker mission's `[-Z, +Z]` markers belong to whoever deploys at that edge, whatever the slot order;
+/// every other mission owns nothing.
+#[test]
+fn side_marker_owners_follow_the_chosen_edge_on_owned_marker_missions_only() {
+    for mission in deployment::OWNED_MARKER_MISSIONS {
+        assert_eq!(deployment::side_marker_owners(&side_q(mission, true, 1)), Some([1, 2]));
+        assert_eq!(deployment::side_marker_owners(&side_q(mission, true, 2)), Some([2, 1]));
+        assert_eq!(deployment::side_marker_owners(&side_q(mission, false, 1)), Some([2, 1]));
+        assert_eq!(deployment::side_marker_owners(&side_q(mission, false, 2)), Some([1, 2]));
+    }
+    for mission in ["", "duel", "seize_ground", "ambush"] {
+        assert_eq!(deployment::side_marker_owners(&side_q(mission, true, 2)), None, "{mission}");
+    }
+    assert!(serde_json::from_str::<deployment::SideSetupQuery>(r#"{"mission": "sabotage"}"#).is_err(), "fail closed");
 }

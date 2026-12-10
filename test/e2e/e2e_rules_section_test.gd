@@ -8,9 +8,15 @@ extends GdUnitTestSuite
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 
 
+## An online session with no transport: it is not in the tree (no `multiplayer`), so it must not
+## send. The real manager never sends while `is_multiplayer_active()` is false, and that is false
+## without a connected peer.
 class FakeNet extends "res://scripts/network_manager.gd":
 	func is_multiplayer_active() -> bool:
 		return true
+
+	func send_command(_type: String, _payload: Variant = {}, _peer: int = 0) -> bool:
+		return false
 
 var _runner: GdUnitSceneRunner
 var _main: Node
@@ -86,3 +92,7 @@ func test_online_deployment_text_follows_the_real_level() -> void:
 	_main.opr_army_manager.rules_automation = RulesAutomation.Level.MANUAL
 	_main._update_game_phase_ui()
 	assert_str(_main._game_phase_status_label.text).contains("no automation")
+	# Frames keep running while the fake session is installed: main's presence broadcast
+	# (cursor ~15 Hz, camera 5 Hz) sends through it. 250 ms frames make the camera broadcast
+	# fire every frame, so this is not left to timing.
+	await _runner.simulate_frames(2, 250)

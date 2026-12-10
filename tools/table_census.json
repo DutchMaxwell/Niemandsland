@@ -16,44 +16,294 @@
     "ai_layer = planner code that only chooses for the AI (which spell, which target, which spot): it rolls no dice and decides no rule outcome, so it is not table rules. Each id (same form as in groups) carries a reason sentence, leaves its group and TABLE LINES LEFT, and stays visible under AI LAYER LINES. --check is red when an entry is also counted, has no reason, holds a dice or random token or reaches one through the functions it calls (matched by name; a Callable passed as a value and engine calls are not followed), is gone from the source, or is called from a counted rule function of scripts/main.gd."
   ],
   "groups": {
-    "deploy_sequence": ["scripts/deployment_roll_off.gd:_host_roll", "scripts/deployment_roll_off.gd:_init", "scripts/deployment_roll_off.gd:_rng", "scripts/deployment_roll_off.gd:_valid", "scripts/deployment_roll_off.gd:core_roll", "scripts/deployment_roll_off.gd:roll", "scripts/main.gd:_deployed_count", "scripts/main.gd:_on_solo_deploy_pressed", "scripts/main.gd:_solo_deploy_begin_side", "scripts/main.gd:_solo_deploy_done_tail", "scripts/main.gd:_solo_deploy_roll_off", "scripts/main.gd:_solo_human_main_units", "scripts/main.gd:_solo_phase_zone_violation", "scripts/main.gd:_solo_run_redeployment", "scripts/main.gd:table_deploy_break", "scripts/solo/solo_controller.gd:_deploy_place_id", "scripts/solo/solo_controller.gd:deploy_army", "scripts/solo/solo_controller.gd:deploy_begin", "scripts/solo/solo_controller.gd:deploy_finish", "scripts/solo/solo_controller.gd:deploy_next_one", "scripts/solo/solo_controller.gd:deploy_next_scout", "scripts/solo/solo_controller.gd:deploy_place_n", "scripts/solo/solo_controller.gd:deploy_prioritise_by_points", "scripts/solo/solo_controller.gd:deploy_remaining", "scripts/solo/solo_controller.gd:deploy_spot", "scripts/solo/solo_controller.gd:occupied_from_live_bases", "scripts/solo/solo_controller.gd:roles_ai_pick", "scripts/solo/solo_controller.gd:scout_band_in", "scripts/solo/solo_controller.gd:scout_extended_zone", "scripts/solo/solo_controller.gd:scout_gap_in"],
-    "deploy_arrival": ["scripts/main.gd:_ambush_turn_timeout_s", "scripts/main.gd:_hotseat_ambush_arrivals", "scripts/main.gd:_hotseat_rapid_ambush_round_one", "scripts/main.gd:_online_ambush_arrivals", "scripts/main.gd:_online_ambush_owner_turn", "scripts/main.gd:_online_rapid_ambush_round_one", "scripts/main.gd:_online_side_has_reserve", "scripts/main.gd:_set_aside_offtable_ambush", "scripts/main.gd:_solo_alternate_ambush_arrivals", "scripts/main.gd:_solo_ambush_enemy_positions", "scripts/main.gd:_solo_ambush_human_turn", "scripts/main.gd:_solo_ambush_redeploy_execute", "scripts/main.gd:_solo_beacon_cover_of", "scripts/main.gd:_solo_beacon_reads_of", "scripts/main.gd:_solo_begin_rapid_ambush_round_one", "scripts/main.gd:_solo_log_ambush_variant_lines", "scripts/main.gd:_solo_mission_reserve_rolls", "scripts/main.gd:_solo_mission_reserves_set_aside", "scripts/main.gd:_solo_nearest_beacon_of", "scripts/main.gd:_solo_rapid_ambush_round_one", "scripts/main.gd:_solo_rapid_round_one_done", "scripts/main.gd:_solo_recycle_reserves_lost", "scripts/main.gd:_solo_reserve_arrival_violation", "scripts/main.gd:_solo_reserve_cfg", "scripts/main.gd:_solo_reserve_slots", "scripts/main.gd:_solo_reserve_table_presence", "scripts/main.gd:_solo_stamp_rule_unit_arrival", "scripts/main.gd:_solo_try_ambush_redeploy", "scripts/main.gd:_solo_warn_ambush_proximity", "scripts/solo/solo_controller.gd:AMBUSH_BEACON_NOTICE_IN", "scripts/solo/solo_controller.gd:AMBUSH_BEACON_RADIUS_IN", "scripts/solo/solo_controller.gd:AMBUSH_MIN_ENEMY_DIST_M", "scripts/solo/solo_controller.gd:AMBUSH_REDEPLOY_OBJECTIVE_IN", "scripts/solo/solo_controller.gd:AMBUSH_REDEPLOY_THREAT_IN", "scripts/solo/solo_controller.gd:BEACON_EPS_M", "scripts/solo/solo_controller.gd:INFILTRATE_MIN_ENEMY_DIST_M", "scripts/solo/solo_controller.gd:REPEL_AMBUSHERS_DIST_IN", "scripts/solo/solo_controller.gd:RULE_AMBUSH", "scripts/solo/solo_controller.gd:RULE_AMBUSH_BEACON", "scripts/solo/solo_controller.gd:RULE_AMBUSH_REDEPLOY", "scripts/solo/solo_controller.gd:RULE_RAPID_AMBUSH", "scripts/solo/solo_controller.gd:_finish_reserve_arrival", "scripts/solo/solo_controller.gd:_mission_arrival", "scripts/solo/solo_controller.gd:_repel_ambush_note", "scripts/solo/solo_controller.gd:_reserve_min_enemy_dist_m", "scripts/solo/solo_controller.gd:_try_place_reserve_unit", "scripts/solo/solo_controller.gd:ambush_redeploy_ai_decision", "scripts/solo/solo_controller.gd:ambush_redeploy_ai_wants", "scripts/solo/solo_controller.gd:ambush_redeploy_withdraw", "scripts/solo/solo_controller.gd:arrive_one_ambush_unit", "scripts/solo/solo_controller.gd:beacon_cover", "scripts/solo/solo_controller.gd:beacon_points", "scripts/solo/solo_controller.gd:beacon_radius_m", "scripts/solo/solo_controller.gd:human_reserve_units", "scripts/solo/solo_controller.gd:last_arrival_note", "scripts/solo/solo_controller.gd:mission_arrival_rolls", "scripts/solo/solo_controller.gd:mission_arrival_set", "scripts/solo/solo_controller.gd:mission_reserve_set", "scripts/solo/solo_controller.gd:repel_ambush_dist_m", "scripts/solo/solo_controller.gd:set_aside_human_ambush", "scripts/solo/solo_controller.gd:unit_in_reserve"],
-    "deploy_reinforcement": ["scripts/main.gd:_reinforcement_arrive_one", "scripts/main.gd:_reinforcement_blockers", "scripts/main.gd:_reinforcement_pick_spots", "scripts/main.gd:_reinforcement_prefer_point", "scripts/solo/solo_controller.gd:REINFORCEMENT_EDGE_IN", "scripts/solo/solo_controller.gd:reinforcement_arrival_round", "scripts/solo/solo_controller.gd:reinforcement_copy_rules", "scripts/solo/solo_controller.gd:reinforcement_edge_m", "scripts/solo/solo_controller.gd:reinforcement_enemy_ring_m", "scripts/solo/solo_controller.gd:reinforcement_refusal", "scripts/solo/solo_controller.gd:reinforcement_shape"],
-    "deploy_placement": ["scripts/solo/solo_controller.gd:DEPLOY_COLS", "scripts/solo/solo_controller.gd:DEPLOY_SPACING_M", "scripts/solo/solo_controller.gd:_deploy_footprint_offsets", "scripts/solo/solo_controller.gd:_place_unit_at", "scripts/solo/solo_controller.gd:redeploy_carrier_of", "scripts/solo/solo_controller.gd:redeployment_pass"],
+    "deploy_sequence": [
+      "scripts/deployment_roll_off.gd:_valid",
+      "scripts/deployment_roll_off.gd:core_roll",
+      "scripts/deployment_roll_off.gd:mint_seed",
+      "scripts/main.gd:_deployed_count",
+      "scripts/main.gd:_on_solo_deploy_pressed",
+      "scripts/main.gd:_solo_deploy_begin_side",
+      "scripts/main.gd:_solo_deploy_done_tail",
+      "scripts/main.gd:_solo_human_main_units",
+      "scripts/main.gd:_solo_phase_zone_violation",
+      "scripts/main.gd:_solo_run_redeployment",
+      "scripts/main.gd:table_deploy_break",
+      "scripts/solo/solo_controller.gd:_deploy_place_id",
+      "scripts/solo/solo_controller.gd:deploy_army",
+      "scripts/solo/solo_controller.gd:deploy_begin",
+      "scripts/solo/solo_controller.gd:deploy_finish",
+      "scripts/solo/solo_controller.gd:deploy_next_one",
+      "scripts/solo/solo_controller.gd:deploy_next_scout",
+      "scripts/solo/solo_controller.gd:deploy_place_n",
+      "scripts/solo/solo_controller.gd:deploy_prioritise_by_points",
+      "scripts/solo/solo_controller.gd:deploy_remaining",
+      "scripts/solo/solo_controller.gd:deploy_spot",
+      "scripts/solo/solo_controller.gd:occupied_from_live_bases",
+      "scripts/solo/solo_controller.gd:scout_band_in",
+      "scripts/solo/solo_controller.gd:scout_extended_zone",
+      "scripts/solo/solo_controller.gd:scout_gap_in"
+    ],
+    "deploy_arrival": [
+      "scripts/main.gd:_hotseat_ambush_arrivals",
+      "scripts/main.gd:_hotseat_rapid_ambush_round_one",
+      "scripts/main.gd:_online_ambush_arrivals",
+      "scripts/main.gd:_online_rapid_ambush_round_one",
+      "scripts/main.gd:_set_aside_offtable_ambush",
+      "scripts/main.gd:_solo_alternate_ambush_arrivals",
+      "scripts/main.gd:_solo_ambush_enemy_positions",
+      "scripts/main.gd:_solo_ambush_redeploy_execute",
+      "scripts/main.gd:_solo_beacon_cover_of",
+      "scripts/main.gd:_solo_beacon_reads_of",
+      "scripts/main.gd:_solo_begin_rapid_ambush_round_one",
+      "scripts/main.gd:_solo_mission_reserve_rolls",
+      "scripts/main.gd:_solo_mission_reserves_set_aside",
+      "scripts/main.gd:_solo_nearest_beacon_of",
+      "scripts/main.gd:_solo_rapid_ambush_round_one",
+      "scripts/main.gd:_solo_rapid_round_one_done",
+      "scripts/main.gd:_solo_recycle_reserves_lost",
+      "scripts/main.gd:_solo_reserve_arrival_violation",
+      "scripts/main.gd:_solo_reserve_cfg",
+      "scripts/main.gd:_solo_reserve_slots",
+      "scripts/main.gd:_solo_reserve_table_presence",
+      "scripts/main.gd:_solo_stamp_rule_unit_arrival",
+      "scripts/main.gd:_solo_warn_ambush_proximity",
+      "scripts/solo/solo_controller.gd:AMBUSH_BEACON_NOTICE_IN",
+      "scripts/solo/solo_controller.gd:AMBUSH_BEACON_RADIUS_IN",
+      "scripts/solo/solo_controller.gd:AMBUSH_MIN_ENEMY_DIST_M",
+      "scripts/solo/solo_controller.gd:BEACON_EPS_M",
+      "scripts/solo/solo_controller.gd:INFILTRATE_MIN_ENEMY_DIST_M",
+      "scripts/solo/solo_controller.gd:REPEL_AMBUSHERS_DIST_IN",
+      "scripts/solo/solo_controller.gd:RULE_AMBUSH",
+      "scripts/solo/solo_controller.gd:RULE_AMBUSH_BEACON",
+      "scripts/solo/solo_controller.gd:RULE_AMBUSH_REDEPLOY",
+      "scripts/solo/solo_controller.gd:RULE_RAPID_AMBUSH",
+      "scripts/solo/solo_controller.gd:_mission_arrival",
+      "scripts/solo/solo_controller.gd:_reserve_min_enemy_dist_m",
+      "scripts/solo/solo_controller.gd:_try_place_reserve_unit",
+      "scripts/solo/solo_controller.gd:ambush_redeploy_withdraw",
+      "scripts/solo/solo_controller.gd:arrive_one_ambush_unit",
+      "scripts/solo/solo_controller.gd:beacon_cover",
+      "scripts/solo/solo_controller.gd:beacon_points",
+      "scripts/solo/solo_controller.gd:beacon_radius_m",
+      "scripts/solo/solo_controller.gd:human_reserve_units",
+      "scripts/solo/solo_controller.gd:mission_arrival_rolls",
+      "scripts/solo/solo_controller.gd:mission_arrival_set",
+      "scripts/solo/solo_controller.gd:mission_reserve_set",
+      "scripts/solo/solo_controller.gd:repel_ambush_dist_m",
+      "scripts/solo/solo_controller.gd:set_aside_human_ambush",
+      "scripts/solo/solo_controller.gd:unit_in_reserve"
+    ],
+    "deploy_reinforcement": [
+      "scripts/main.gd:_reinforcement_arrive_one",
+      "scripts/main.gd:_reinforcement_blockers",
+      "scripts/main.gd:_reinforcement_pick_spots",
+      "scripts/main.gd:_reinforcement_prefer_point",
+      "scripts/solo/solo_controller.gd:REINFORCEMENT_EDGE_IN",
+      "scripts/solo/solo_controller.gd:reinforcement_arrival_round",
+      "scripts/solo/solo_controller.gd:reinforcement_copy_rules",
+      "scripts/solo/solo_controller.gd:reinforcement_edge_m",
+      "scripts/solo/solo_controller.gd:reinforcement_enemy_ring_m",
+      "scripts/solo/solo_controller.gd:reinforcement_refusal",
+      "scripts/solo/solo_controller.gd:reinforcement_shape"
+    ],
+    "deploy_placement": [
+      "scripts/solo/solo_controller.gd:DEPLOY_COLS",
+      "scripts/solo/solo_controller.gd:DEPLOY_SPACING_M",
+      "scripts/solo/solo_controller.gd:_deploy_footprint_offsets",
+      "scripts/solo/solo_controller.gd:_place_unit_at",
+      "scripts/solo/solo_controller.gd:redeploy_carrier_of",
+      "scripts/solo/solo_controller.gd:redeployment_pass"
+    ],
     "marker_setup": [],
     "deploy_dead": [],
     "activation_start": [],
     "ai_volley": [],
-    "human_shoot": ["scripts/main.gd:_solo_validate_target", "scripts/main.gd:_solo_sighted_count", "scripts/main.gd:_solo_target_grants_indirect", "scripts/solo/solo_controller.gd:effective_shoot_reach_in", "scripts/solo/solo_controller.gd:shooting_range_bonus", "scripts/solo/solo_controller.gd:target_range_penalty_in", "scripts/solo/solo_controller.gd:ranged_shroud_spec", "scripts/solo/solo_controller.gd:has_indirect_ranged", "scripts/solo/solo_controller.gd:indirect_ignores_los", "scripts/solo/solo_controller.gd:granted_indirect_of", "scripts/solo/solo_controller.gd:melee_vertical_in", "scripts/main.gd:_solo_shoot_gap_in", "scripts/main.gd:_solo_true_los_callable", "scripts/solo/solo_controller.gd:indirect_needs_hold", "scripts/solo/solo_controller.gd:ranged_shroud_reach_in", "scripts/solo/solo_controller.gd:sighted_models", "scripts/main.gd:_solo_nearest_model_gap_in", "scripts/main.gd:_solo_unit_has_oval", "scripts/main.gd:_solo_mods_of_chain"],
+    "human_shoot": [
+      "scripts/main.gd:_solo_validate_target",
+      "scripts/main.gd:_solo_sighted_count",
+      "scripts/main.gd:_solo_target_grants_indirect",
+      "scripts/solo/solo_controller.gd:effective_shoot_reach_in",
+      "scripts/solo/solo_controller.gd:shooting_range_bonus",
+      "scripts/solo/solo_controller.gd:target_range_penalty_in",
+      "scripts/solo/solo_controller.gd:ranged_shroud_spec",
+      "scripts/solo/solo_controller.gd:has_indirect_ranged",
+      "scripts/solo/solo_controller.gd:indirect_ignores_los",
+      "scripts/solo/solo_controller.gd:granted_indirect_of",
+      "scripts/solo/solo_controller.gd:melee_vertical_in",
+      "scripts/main.gd:_solo_shoot_gap_in",
+      "scripts/main.gd:_solo_true_los_callable",
+      "scripts/solo/solo_controller.gd:indirect_needs_hold",
+      "scripts/solo/solo_controller.gd:ranged_shroud_reach_in",
+      "scripts/solo/solo_controller.gd:sighted_models",
+      "scripts/main.gd:_solo_nearest_model_gap_in",
+      "scripts/main.gd:_solo_unit_has_oval",
+      "scripts/main.gd:_solo_mods_of_chain",
+      "scripts/solo/rules_registry.gd:best_primitive_param"
+    ],
     "melee_charge": [],
     "hit_save_shared": [],
     "dangerous_morale": [],
-    "beats": ["scripts/main.gd:_solo_apply_strafing", "scripts/main.gd:_solo_human_strafing", "scripts/main.gd:solo_begin_spot"],
+    "beats": [
+      "scripts/main.gd:_solo_apply_strafing",
+      "scripts/main.gd:_solo_human_strafing",
+      "scripts/main.gd:solo_begin_spot"
+    ],
     "cast": [],
     "human_cast": [],
-    "planner": ["scripts/solo/ai_spell.gd:cast_target", "scripts/solo/ai_spell.gd:cast_success_chance", "scripts/solo/ai_spell.gd:spell_amplifier_mod", "scripts/solo/ai_spell.gd:mods_for", "scripts/solo/ai_spell.gd:bridge_flag_for", "scripts/solo/ai_spell.gd:attacker_grant_source", "scripts/solo/ai_spell.gd:attacker_grants_from_target", "scripts/solo/ai_spell.gd:granted_rules_of", "scripts/solo/ai_spell.gd:_granted_rules_into", "scripts/solo/ai_spell.gd:plan_interference", "scripts/solo/ai_spell.gd:CAST_BASE_TARGET", "scripts/solo/ai_spell.gd:AURA_RANGE_IN", "scripts/solo/ai_spell.gd:TOKEN_VALUE_EPS", "scripts/solo/ai_spell.gd:COIN_FLIP_P", "scripts/solo/ai_spell.gd:BRIDGE_FLAGS"],
-    "planner_shared": ["scripts/solo/ai_combat_math.gd", "scripts/solo/ai_ev.gd:aura_granted_rules", "scripts/solo/ai_ev.gd:aura_granted_rule", "scripts/solo/ai_ev.gd:rule_on_all_models", "scripts/solo/ai_ev.gd:rule_on_most_models", "scripts/solo/ai_ev.gd:most_models_of", "scripts/solo/ai_ev.gd:regen_family_on", "scripts/solo/ai_ev.gd:rule_on_defence_family", "scripts/solo/ai_ev.gd:guarded_family_on", "scripts/solo/ai_ev.gd:most_models_family_on", "scripts/solo/ai_ev.gd:melee_evasion_on", "scripts/solo/ai_ev.gd:has_exact_rule", "scripts/solo/ai_ev.gd:facet_applies", "scripts/solo/ai_ev.gd:lacerate_only", "scripts/solo/ai_ev.gd:_stamp_weapon_bane_alias", "scripts/solo/ai_ev.gd:_stamp_map_cover_regen", "scripts/solo/ai_ev.gd:unit_rating", "scripts/solo/ai_ev.gd:brace_unit_rule", "scripts/solo/ai_ev.gd:_brace_cut", "scripts/solo/ai_ev.gd:_parry_dice", "scripts/solo/ai_ev.gd:_parry_carrier_dice", "scripts/solo/ai_ev.gd:_parry_cancels", "scripts/solo/ai_ev.gd:_below_half_live", "scripts/solo/ai_ev.gd:aircraft_hit_penalty", "scripts/solo/ai_ev.gd:_fortified_over_in", "scripts/solo/ai_ev.gd:_regen_target", "scripts/solo/ai_ev.gd:takedown_rule_for_profile", "scripts/solo/ai_ev.gd:over_in_gate", "scripts/solo/ai_ev.gd:bane_applies", "scripts/solo/ai_ev.gd:_alias_gate_fires", "scripts/solo/ai_ev.gd:block_chance", "scripts/solo/ai_ev.gd:versatile_best_mode", "scripts/solo/ai_ev.gd:shoot_ev", "scripts/solo/ai_ev.gd:melee_ev", "scripts/solo/ai_ev.gd:ravage_ev", "scripts/solo/ai_ev.gd:impact_ev", "scripts/solo/ai_ev.gd:charge_score", "scripts/solo/ai_ev.gd:SIX_P", "scripts/solo/ai_ev.gd:versatile_enabled", "scripts/solo/ai_ev.gd:NEUTRAL_DEFENDER", "scripts/solo/ai_ev.gd:REGENERATION_TARGET", "scripts/solo/ai_ev.gd:SELF_REPAIR_TARGET", "scripts/solo/ai_ev.gd:REGEN_MOST_MODELS", "scripts/solo/ai_ev.gd:MOST_MODELS_DEFENCE", "scripts/solo/ai_ev.gd:MOST_MODELS_GUARDED", "scripts/solo/ai_ev.gd:MOST_MODELS_MOR06"],
+    "planner": [
+      "scripts/solo/ai_spell.gd:cast_target",
+      "scripts/solo/ai_spell.gd:cast_success_chance",
+      "scripts/solo/ai_spell.gd:spell_amplifier_mod",
+      "scripts/solo/ai_spell.gd:mods_for",
+      "scripts/solo/ai_spell.gd:bridge_flag_for",
+      "scripts/solo/ai_spell.gd:attacker_grant_source",
+      "scripts/solo/ai_spell.gd:attacker_grants_from_target",
+      "scripts/solo/ai_spell.gd:granted_rules_of",
+      "scripts/solo/ai_spell.gd:_granted_rules_into",
+      "scripts/solo/ai_spell.gd:plan_interference",
+      "scripts/solo/ai_spell.gd:CAST_BASE_TARGET",
+      "scripts/solo/ai_spell.gd:AURA_RANGE_IN",
+      "scripts/solo/ai_spell.gd:TOKEN_VALUE_EPS",
+      "scripts/solo/ai_spell.gd:COIN_FLIP_P",
+      "scripts/solo/ai_spell.gd:BRIDGE_FLAGS"
+    ],
+    "planner_shared": [
+      "scripts/solo/ai_combat_math.gd",
+      "scripts/solo/ai_ev.gd:aura_granted_rules",
+      "scripts/solo/ai_ev.gd:aura_granted_rule",
+      "scripts/solo/ai_ev.gd:rule_on_all_models",
+      "scripts/solo/ai_ev.gd:rule_on_most_models",
+      "scripts/solo/ai_ev.gd:most_models_of",
+      "scripts/solo/ai_ev.gd:regen_family_on",
+      "scripts/solo/ai_ev.gd:rule_on_defence_family",
+      "scripts/solo/ai_ev.gd:guarded_family_on",
+      "scripts/solo/ai_ev.gd:most_models_family_on",
+      "scripts/solo/ai_ev.gd:melee_evasion_on",
+      "scripts/solo/ai_ev.gd:has_exact_rule",
+      "scripts/solo/ai_ev.gd:facet_applies",
+      "scripts/solo/ai_ev.gd:lacerate_only",
+      "scripts/solo/ai_ev.gd:_stamp_weapon_bane_alias",
+      "scripts/solo/ai_ev.gd:_stamp_map_cover_regen",
+      "scripts/solo/ai_ev.gd:unit_rating",
+      "scripts/solo/ai_ev.gd:brace_unit_rule",
+      "scripts/solo/ai_ev.gd:_brace_cut",
+      "scripts/solo/ai_ev.gd:_parry_dice",
+      "scripts/solo/ai_ev.gd:_parry_carrier_dice",
+      "scripts/solo/ai_ev.gd:_parry_cancels",
+      "scripts/solo/ai_ev.gd:_below_half_live",
+      "scripts/solo/ai_ev.gd:aircraft_hit_penalty",
+      "scripts/solo/ai_ev.gd:_fortified_over_in",
+      "scripts/solo/ai_ev.gd:_regen_target",
+      "scripts/solo/ai_ev.gd:takedown_rule_for_profile",
+      "scripts/solo/ai_ev.gd:over_in_gate",
+      "scripts/solo/ai_ev.gd:bane_applies",
+      "scripts/solo/ai_ev.gd:_alias_gate_fires",
+      "scripts/solo/ai_ev.gd:block_chance",
+      "scripts/solo/ai_ev.gd:versatile_best_mode",
+      "scripts/solo/ai_ev.gd:shoot_ev",
+      "scripts/solo/ai_ev.gd:melee_ev",
+      "scripts/solo/ai_ev.gd:ravage_ev",
+      "scripts/solo/ai_ev.gd:impact_ev",
+      "scripts/solo/ai_ev.gd:charge_score",
+      "scripts/solo/ai_ev.gd:SIX_P",
+      "scripts/solo/ai_ev.gd:versatile_enabled",
+      "scripts/solo/ai_ev.gd:NEUTRAL_DEFENDER",
+      "scripts/solo/ai_ev.gd:REGENERATION_TARGET",
+      "scripts/solo/ai_ev.gd:SELF_REPAIR_TARGET",
+      "scripts/solo/ai_ev.gd:REGEN_MOST_MODELS",
+      "scripts/solo/ai_ev.gd:MOST_MODELS_DEFENCE",
+      "scripts/solo/ai_ev.gd:MOST_MODELS_GUARDED",
+      "scripts/solo/ai_ev.gd:MOST_MODELS_MOR06"
+    ],
     "move_executor": [],
-    "move_tree": ["scripts/solo/solo_controller.gd:_act"],
+    "move_tree": [
+      "scripts/solo/solo_controller.gd:_act"
+    ],
     "move_research": [],
-    "move_files": ["scripts/solo/ai_shooting.gd"],
-    "sight": ["scripts/main.gd:_solo_has_los", "scripts/main.gd:_solo_los_blockers", "scripts/main.gd:_solo_los_chain_ids", "scripts/main.gd:_solo_unit_los_height_m", "scripts/solo/solo_controller.gd:_has_los"],
-    "coherency": ["scripts/coherency_checker.gd:_get_edge_distance_in_direction", "scripts/coherency_checker.gd:check_unit_coherency", "scripts/solo/solo_controller.gd:_pull_stragglers_coherent_world", "scripts/solo/solo_controller.gd:_act_regroup"],
-    "round_flow": ["scripts/two_human_turn.gd:after_activation", "scripts/two_human_turn.gd:can_activate", "scripts/two_human_turn.gd:next_round_opener", "scripts/two_human_turn.gd:start_round", "scripts/main.gd:_solo_end_round", "scripts/main.gd:_solo_round_start", "scripts/main.gd:_solo_final_round_active", "scripts/main.gd:_solo_mobile_marker_round_start", "scripts/solo/solo_controller.gd:pending_replies_at_round_start", "scripts/solo/solo_controller.gd:eligible_ai_units", "scripts/solo/solo_controller.gd:eligible_units_for"],
-    "targeting": ["scripts/main.gd:_solo_shot_eligibility", "scripts/main.gd:_solo_spend_piercing_tag", "scripts/solo/solo_controller.gd:nearest_melee_gap_in", "scripts/solo/solo_controller.gd:nearest_melee_pair_info", "scripts/solo/solo_controller.gd:combined_alive", "scripts/solo/solo_controller.gd:_shroud_gone", "scripts/solo/solo_controller.gd:melee_shroud_charge_in", "scripts/solo/solo_controller.gd:within_melee_height"],
-    "cover": ["scripts/main.gd:_solo_majority_in_cover", "scripts/main.gd:_solo_model_in_cover", "scripts/main.gd:_solo_armored_defense", "scripts/main.gd:_solo_armor_rating", "scripts/main.gd:_solo_defense_holder", "scripts/main.gd:_solo_unit_tough", "scripts/main.gd:_solo_unit_rating", "scripts/solo/solo_controller.gd:majority_in_cover", "scripts/solo/solo_controller.gd:model_in_cover"],
-    "wounds": ["scripts/main.gd:_solo_apply_wounds", "scripts/main.gd:_solo_wound_choice_matters", "scripts/main.gd:_solo_prompt_wound_allocation", "scripts/main.gd:_solo_apply_picked_wound", "scripts/main.gd:_solo_wound_models", "scripts/main.gd:_solo_unit_wounds_now", "scripts/main.gd:_solo_stamp_unit_shred", "scripts/main.gd:_solo_shred_facet_applies", "scripts/main.gd:_solo_shred_facet_name", "scripts/main.gd:_solo_activation_self_wounds", "scripts/solo/solo_controller.gd:apply_wounds_to_models", "scripts/solo/solo_controller.gd:wound_pick_eligible", "scripts/solo/solo_controller.gd:chain_casualty_order"],
-    "morale": ["scripts/main.gd:_solo_apply_morale_outcome", "scripts/solo/solo_controller.gd:shaken_lenders", "scripts/solo/solo_controller.gd:lending_blocked_by_shaken"],
+    "move_files": [
+      "scripts/solo/ai_shooting.gd"
+    ],
+    "sight": [
+      "scripts/main.gd:_solo_has_los",
+      "scripts/main.gd:_solo_los_blockers",
+      "scripts/main.gd:_solo_los_chain_ids",
+      "scripts/main.gd:_solo_unit_los_height_m",
+      "scripts/solo/solo_controller.gd:_has_los"
+    ],
+    "coherency": [
+      "scripts/coherency_checker.gd:_get_edge_distance_in_direction",
+      "scripts/coherency_checker.gd:check_unit_coherency",
+      "scripts/solo/solo_controller.gd:_pull_stragglers_coherent_world",
+      "scripts/solo/solo_controller.gd:_act_regroup"
+    ],
+    "round_flow": [
+      "scripts/two_human_turn.gd:after_activation",
+      "scripts/two_human_turn.gd:can_activate",
+      "scripts/two_human_turn.gd:next_round_opener",
+      "scripts/two_human_turn.gd:start_round",
+      "scripts/main.gd:_solo_end_round",
+      "scripts/main.gd:_solo_round_start",
+      "scripts/main.gd:_solo_final_round_active",
+      "scripts/main.gd:_solo_mobile_marker_round_start",
+      "scripts/solo/solo_controller.gd:pending_replies_at_round_start",
+      "scripts/solo/solo_controller.gd:eligible_ai_units",
+      "scripts/solo/solo_controller.gd:eligible_units_for"
+    ],
+    "targeting": [
+      "scripts/main.gd:_solo_shot_eligibility",
+      "scripts/solo/solo_controller.gd:nearest_melee_gap_in",
+      "scripts/solo/solo_controller.gd:nearest_melee_pair_info",
+      "scripts/solo/solo_controller.gd:combined_alive",
+      "scripts/solo/solo_controller.gd:_shroud_gone",
+      "scripts/solo/solo_controller.gd:melee_shroud_charge_in",
+      "scripts/solo/solo_controller.gd:within_melee_height"
+    ],
+    "cover": [
+      "scripts/main.gd:_solo_majority_in_cover",
+      "scripts/main.gd:_solo_model_in_cover",
+      "scripts/main.gd:_solo_armored_defense",
+      "scripts/main.gd:_solo_armor_rating",
+      "scripts/main.gd:_solo_defense_holder",
+      "scripts/main.gd:_solo_unit_tough",
+      "scripts/main.gd:_solo_unit_rating",
+      "scripts/solo/solo_controller.gd:majority_in_cover",
+      "scripts/solo/solo_controller.gd:model_in_cover"
+    ],
+    "wounds": [
+      "scripts/main.gd:_solo_apply_wounds",
+      "scripts/main.gd:_solo_wound_choice_matters",
+      "scripts/main.gd:_solo_prompt_wound_allocation",
+      "scripts/main.gd:_solo_apply_picked_wound",
+      "scripts/main.gd:_solo_wound_models",
+      "scripts/main.gd:_solo_unit_wounds_now",
+      "scripts/main.gd:_solo_activation_self_wounds",
+      "scripts/solo/solo_controller.gd:apply_wounds_to_models",
+      "scripts/solo/solo_controller.gd:wound_pick_eligible",
+      "scripts/solo/solo_controller.gd:chain_casualty_order"
+    ],
+    "morale": [
+      "scripts/main.gd:_solo_apply_morale_outcome",
+      "scripts/solo/solo_controller.gd:shaken_lenders",
+      "scripts/solo/solo_controller.gd:lending_blocked_by_shaken"
+    ],
     "objectives": [],
-    "movement": ["scripts/main.gd:solo_spend_speed_feat", "scripts/solo/solo_controller.gd:bounding_worst_reach_in", "scripts/solo/solo_controller.gd:max_activation_advance_bonus_in", "scripts/solo/solo_controller.gd:charge_from_in", "scripts/solo/solo_controller.gd:_corridor_forced_through", "scripts/solo/solo_controller.gd:charge_illegal_why", "scripts/solo/solo_controller.gd:hit_and_run_move"]
+    "movement": [
+      "scripts/main.gd:solo_spend_speed_feat",
+      "scripts/solo/solo_controller.gd:bounding_worst_reach_in",
+      "scripts/solo/solo_controller.gd:max_activation_advance_bonus_in",
+      "scripts/solo/solo_controller.gd:charge_from_in",
+      "scripts/solo/solo_controller.gd:_corridor_forced_through",
+      "scripts/solo/solo_controller.gd:charge_illegal_why",
+      "scripts/solo/solo_controller.gd:hit_and_run_move"
+    ]
   },
   "ai_layer": {
     "scripts/solo/mission_catalog.gd:vip_start": "The AI defender's default VIP spot (also the human's when he skips the pick): its own edge's centre line, 3 inches in, one legal spot inside the book's 6-inch edge band; a choice, not a rule outcome",
+    "scripts/solo/solo_controller.gd:roles_ai_pick": "The AI roll-off winner's Attack & Defend role: the side that carries the mission's points bonus, else defender (R7a); which role the AI takes is its own choice, the roles' effects are the mission's",
     "scripts/solo/solo_controller.gd:_deploy_footprint_radius": "The deployment grid's footprint radius, read only by the AI's movement and teleport choices for lane clearance (_act, _aircraft_heading, _objective_fire_anchor, _flank_goal, _solve_position, teleport_decision); decides nothing a rule decides",
     "scripts/solo/ai_ev.gd:profile_ev": "Expected wounds of one weapon profile against one defender, the value the AI ranks legal targets and actions by; called by the AI's target pick (_solo_pick_overlay_target) and AiEv's own shoot, melee and charge estimates, never by a resolver.",
     "scripts/solo/ai_ev.gd:ctx_for": "Builds the stat context the AI's value estimates read (Quality, Defense, cover, held); called by the controller's choosers and the AI's target pick, never by a resolver.",
     "scripts/solo/ai_ev.gd:stamp_sergeant": "Stamps the facets the AI's value estimate (profile_ev) reads onto profiles built fresh per call (Sergeant share, takedown, surge, shred alias, bane, Indirect when Shooting); called by the controller's choosers, the move tree and the AI volley's shot list (_run_ai_shooting); the rules core builds the same facets itself (unit.rs build_for) when it rolls, and no dice path reads the stamp.",
-    "scripts/solo/ai_ev.gd:stamp_conditional_ap": "Stamps the conditional-AP specs (Shatter, Tear, Slayer, Disintegrate) that profile_ev values against tough or armoured targets; called only by the AI volley's shot list (_run_ai_shooting); the rules core folds conditional AP itself (dice.rs) when it rolls, and no dice path reads the stamp.",
     "scripts/main.gd:_solo_pick_overlay_target": "The AI's shooting target pick: ranks the valid human units by the solo targeting key and breaks ties by expected wounds; the rules core referees the volley at the pick (it checks validity again and refuses an invalid target). Called by _run_ai_shooting only.",
     "scripts/solo/battle_sim.gd": "Core hand-off adapter: copies the table into the state the rules core and its search read, and decides nothing; called by the core doors, the controller, main.gd and the activation recorder.",
     "scripts/solo/ai_planner.gd": "Search knobs and the intent sentence for the log; read by the controller, main.gd, the hand-off adapter and the activation recorder.",
@@ -78,11 +328,20 @@
     "scripts/solo/ai_spell.gd:UNPRICED_EFFECT_VALUE": "A placeholder value for effects the AI's estimate cannot price; read by boost_value_of only.",
     "scripts/solo/ai_spell.gd:SIX_P": "The chance of a six for the AI's damage estimate; read by spell_damage_ev only (it rolls nothing).",
     "scripts/solo/ai_spell.gd:GRANT_FACETS": "Maps granted rule names to the stat the AI's estimate credits; read by grant_facet only.",
-    "scripts/solo/ai_ev.gd:classify": "Sorts a unit into shooter, fighter or mixed for the AI's move choice; called by _act, _commander_role and hit_and_run_move, never through the target pick the retreating strike uses."
+    "scripts/solo/ai_ev.gd:classify": "Sorts a unit into shooter, fighter or mixed for the AI's move choice; called by _act, _commander_role and hit_and_run_move, never through the target pick the retreating strike uses.",
+    "scripts/main.gd:_solo_stamp_unit_shred": "Marks an AI volley profile `shred` when a unit-level rule of the Shred family covers its reach; the mark is read only by the AI's value estimate (AiEv.profile_ev via _solo_pick_overlay_target); called only by the AI volley's shot list (_run_ai_shooting); the rules core builds Shred itself (unit.rs build_for) when it rolls, and no dice path reads the mark.",
+    "scripts/main.gd:_solo_shred_facet_applies": "Whether a unit-level Shred-family rule covers a profile's reach; called only by _solo_stamp_unit_shred (AI value mark).",
+    "scripts/main.gd:_solo_shred_facet_name": "Names the unit-level Shred-family rule that covers a profile's reach; called only by _solo_shred_facet_applies (AI value mark).",
+    "scripts/solo/solo_controller.gd:ambush_redeploy_ai_decision": "Whether the AI uses its once-per-game Ambush Re-Deployment (leave when an enemy is in charge range or it is Shaken, stay on a marker); eligibility is the core door ambush_redeploy_allowed, this is only the AI's 'may'",
+    "scripts/solo/solo_controller.gd:ambush_redeploy_ai_wants": "The AI's Re-Deployment policy (Shaken or an enemy within the threat band, not holding a marker); an AI choice over a 'may', no rule outcome",
+    "scripts/solo/solo_controller.gd:AMBUSH_REDEPLOY_THREAT_IN": "The AI's Re-Deployment threat band (12 inches); a tuning constant of the AI's choice",
+    "scripts/solo/solo_controller.gd:AMBUSH_REDEPLOY_OBJECTIVE_IN": "The AI's Re-Deployment marker-hold radius (3 inches); a tuning constant of the AI's choice"
   },
   "sweeps": {
     "shoot_target": {
-      "groups": ["human_shoot"],
+      "groups": [
+        "human_shoot"
+      ],
       "adapters": {
         "scripts/main.gd:_solo_log_target_refusal": "writes the refusal text the target check decided to the battle log",
         "scripts/main.gd:_solo_los_refusal_detail": "names the first blocker on the closest model lane for a refusal already decided; diagnosis text only",
@@ -92,8 +351,20 @@
       }
     },
     "deployment": {
-      "groups": ["deploy_sequence", "deploy_arrival", "deploy_reinforcement", "deploy_placement", "marker_setup", "deploy_dead"],
+      "groups": [
+        "deploy_sequence",
+        "deploy_arrival",
+        "deploy_reinforcement",
+        "deploy_placement",
+        "marker_setup",
+        "deploy_dead"
+      ],
       "adapters": {
+        "scripts/deployment_roll_off.gd:_host_roll": "the online/hotseat host's roll: hands a fresh minted seed to the core door roll_off_seeded (through from_seed) and relays the core's dice and winner to every table; decides nothing",
+        "scripts/deployment_roll_off.gd:_init": "wires the command channel, the host test and the apply Callables of the roll-off relay; decides nothing",
+        "scripts/deployment_roll_off.gd:_pairs": "reshapes the core door's flat dice list into pairs; decides nothing",
+        "scripts/deployment_roll_off.gd:from_seed": "asks the core door roll_off_seeded with the caller's seed (the core seeds the stream and names the winner) and shapes its answer; decides nothing",
+        "scripts/main.gd:_solo_deploy_roll_off": "carries out the core door roll_off_seeded's answer (through from_seed): shows the dice, logs, and routes the core's winner to the AI's side and role pick or to the player's prompt; decides nothing",
         "scripts/deployment_roll_off.gd:on_command": "relays the roll-off between host and guest; the dice come from the core door roll_off",
         "scripts/deployment_roll_off.gd:press": "relays the roll-off between host and guest; the dice come from the core door roll_off",
         "scripts/deployment_roll_off.gd:reset": "relays the roll-off between host and guest; the dice come from the core door roll_off",
@@ -233,6 +504,7 @@
         "scripts/solo/solo_controller.gd:deploy_set_gates": "stores a phase's gates for the query of the core door deploy_place; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_set_zone": "stores a phase's zone, its catalog shape and the edge that faces the table centre for the query of the core door deploy_place",
         "scripts/solo/solo_controller.gd:deploy_side_resolve": "maps the player's keep or swap pick to the AI's edge and the drawn zone colours; decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_side_setup": "asks the core door deploy_side_setup for the side's strip and the owned-marker missions' -Z / +Z owners and writes the owners into mission_markers; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_take_queue": "hands over the units left in the AI's queue once the phases are past, so the table sets aside the count the core door deploy_turn reserved",
         "scripts/solo/solo_controller.gd:nearest_enemy_gap_in": "measures a landed unit's gap to the nearest enemy for the Ambush Beacon log line and the decision record; the core door arrive_one placed it",
         "scripts/solo/solo_controller.gd:roles_assign": "maps the roll-off winner's role pick to the attacker and defender slots; decides nothing",
@@ -256,327 +528,1496 @@
         "scripts/solo/solo_controller.gd:ambush_earliest_round": "returns the core door arrival_window's earliest round for the snapshot; decides nothing",
         "scripts/solo/solo_controller.gd:may_arrive_this_round": "returns the core door arrival_window's answer for this round; decides nothing",
         "scripts/solo/solo_controller.gd:ambush_reserve_ready": "counts the AI side's living held units the core door arrival_window lets in this round (the gate for an empty beat and the held-back log line); decides nothing",
-        "scripts/solo/solo_controller.gd:human_reserve_ready": "counts the human side's held units the core door arrival_window lets in this round (the stay-in-reserve log line); decides nothing"
+        "scripts/solo/solo_controller.gd:human_reserve_ready": "counts the human side's held units the core door arrival_window lets in this round (the stay-in-reserve log line); decides nothing",
+        "scripts/solo/solo_controller.gd:arrival_rings_of": "packs the unit's profile for the core door arrival_rings and returns its answer; decides nothing",
+        "scripts/solo/solo_controller.gd:beacon_reads_of": "hands the model positions and beacon points to the core door beacon_reads and names its answer; decides nothing",
+        "scripts/solo/solo_controller.gd:_deploy_side_rows": "reads each AI unit's state facts (alive, joined to a host, riding, cargo capacity) into the rows of the core door deploy_side_units, which decides who fills a transport and who deploys as a drop; decides nothing",
+        "scripts/main.gd:_solo_ambush_human_turn": "the human's Ambush hand-over prompt: table lock, panel, the placed-unit read, the mission gates of the counted _solo_reserve_arrival_violation as a toast, the placement stamps and log lines; the round's order and the ready units come from the core door arrival_turn",
+        "scripts/main.gd:_solo_log_ambush_variant_lines": "writes the arrival's variant log lines (Beacon note, Rapid Ambush round 1, alias claim of the core door reserve_claim, cargo aboard); decides nothing",
+        "scripts/main.gd:_online_ambush_owner_turn": "the owner's side of the online Ambush handshake: asks the core door arrival_turn for its ready units, runs the human prompt, tells the host it is done",
+        "scripts/main.gd:_online_side_has_reserve": "asks the core door arrival_turn whether the side has a unit that may arrive this round; decides nothing",
+        "scripts/main.gd:_ambush_turn_timeout_s": "the host's wait bound for an online Ambush answer (maintainer ruling 12.10.: 120 s and a labelled skip); a network timeout, not a rule",
+        "scripts/main.gd:_solo_try_ambush_redeploy": "the Ambush Re-Deployment offer at the end of an activation: eligibility is the core door ambush_redeploy_allowed, the AI's may is the ai_layer pick, the human is asked; decides nothing",
+        "scripts/solo/solo_controller.gd:_finish_reserve_arrival": "applies the core door arrive_one's answer: moves the models to its positions, books the footprint, clears the reserve flag and writes the arrival stamps (MP latch)",
+        "scripts/solo/solo_controller.gd:_repel_ambush_note": "builds the Repel Ambushers log line from the rings the core door arrival_rings gave the enemy entries; decides nothing",
+        "scripts/solo/solo_controller.gd:last_arrival_note": "holds the arrival log line other functions wrote; decides nothing"
       }
     }
   },
   "allowed_callers": {
-    "scripts/main.gd:_online_rapid_ambush_round_one": ["scripts/main.gd:_on_game_phase_changed"],
-    "scripts/solo/solo_controller.gd:target_range_penalty_in": ["scripts/main.gd:_solo_pick_overlay_target", "scripts/main.gd:_solo_reach_note", "scripts/main.gd:_solo_validate_target", "scripts/solo/solo_controller.gd:_flank_goal", "scripts/solo/solo_controller.gd:_solve_position", "scripts/solo/solo_controller.gd:activation_payoff", "scripts/solo/solo_controller.gd:effective_shoot_reach_in", "scripts/solo/solo_controller.gd:nearest_human_unit"],
-    "scripts/solo/solo_controller.gd:sighted_models": ["scripts/main.gd:_solo_sighted_count"],
-    "scripts/solo/solo_controller.gd:shooting_range_bonus": ["scripts/main.gd:_run_ai_shooting", "scripts/main.gd:_solo_show_fan_for_unit", "scripts/main.gd:_solo_unit_flags", "scripts/main.gd:_solo_validate_target", "scripts/main.gd:_vfx_player_volley", "scripts/main.gd:solo_begin_targeting", "scripts/solo/battle_sim.gd:unit_profile_dyn", "scripts/solo/solo_controller.gd:_act_aircraft", "scripts/solo/solo_controller.gd:_gate_reach_in", "scripts/solo/solo_controller.gd:_note_chain_reach", "scripts/solo/solo_controller.gd:_solve_position", "scripts/solo/solo_controller.gd:_terrain_meter", "scripts/solo/solo_controller.gd:activation_payoff", "scripts/solo/solo_controller.gd:delayed_action_reach_in", "tools/arena_match.gd:_run", "tools/plain_state_replay.gd:_stand_in_unit", "tools/prose_gate.gd:_reading"],
-    "scripts/solo/solo_controller.gd:ranged_shroud_spec": ["scripts/main.gd:_solo_reach_note", "scripts/main.gd:_solo_validate_target", "scripts/solo/solo_controller.gd:ranged_shroud_reach_in"],
-    "scripts/solo/solo_controller.gd:ranged_shroud_reach_in": ["scripts/solo/solo_controller.gd:effective_shoot_reach_in"],
-    "scripts/solo/solo_controller.gd:melee_vertical_in": ["scripts/main.gd:_solo_validate_target", "scripts/solo/solo_controller.gd:within_melee_height"],
-    "scripts/solo/solo_controller.gd:indirect_needs_hold": ["scripts/solo/solo_controller.gd:indirect_ignores_los"],
-    "scripts/solo/solo_controller.gd:indirect_ignores_los": ["scripts/main.gd:_run_ai_shooting", "scripts/main.gd:_solo_hover_sighted_count", "scripts/main.gd:_solo_pick_overlay_target", "scripts/main.gd:_solo_shot_eligibility", "scripts/main.gd:_solo_validate_target", "scripts/main.gd:_solo_volley_indirect", "scripts/solo/solo_controller.gd:_act_aircraft", "scripts/solo/solo_controller.gd:_commander_ranged_hold", "scripts/solo/solo_controller.gd:best_shoot_target_now", "scripts/solo/solo_controller.gd:execute_intent"],
-    "scripts/solo/solo_controller.gd:has_indirect_ranged": ["scripts/main.gd:_run_ai_shooting", "scripts/main.gd:_solo_hover_sighted_count", "scripts/main.gd:_solo_validate_target", "scripts/main.gd:_solo_volley_indirect", "scripts/solo/solo_controller.gd:_act_aircraft", "scripts/solo/solo_controller.gd:_commander_ranged_hold", "scripts/solo/solo_controller.gd:best_shoot_target_now", "scripts/solo/solo_controller.gd:execute_intent"],
-    "scripts/solo/solo_controller.gd:granted_indirect_of": ["scripts/main.gd:_solo_validate_target", "scripts/solo/core_activation.gd:_present", "scripts/solo/core_activation.gd:_present_human", "scripts/solo/solo_controller.gd:execute_intent"],
-    "scripts/solo/solo_controller.gd:effective_shoot_reach_in": ["scripts/main.gd:_solo_pick_overlay_target", "scripts/main.gd:_solo_reach_note", "scripts/main.gd:_solo_shot_eligibility", "scripts/main.gd:_solo_validate_target", "scripts/main.gd:_vfx_player_volley", "scripts/solo/core_activation.gd:_record_shots", "scripts/solo/solo_controller.gd:_act", "scripts/solo/solo_controller.gd:_act_aircraft", "scripts/solo/solo_controller.gd:_no_shot_reason", "scripts/solo/solo_controller.gd:_note_chain_reach", "scripts/solo/solo_controller.gd:best_shoot_target_now", "scripts/solo/solo_controller.gd:execute_intent", "scripts/solo/solo_controller.gd:player_intent"],
-    "scripts/main.gd:_solo_validate_target": ["scripts/main.gd:_solo_offer_split_fire", "scripts/main.gd:_solo_targeting_input"],
-    "scripts/main.gd:_solo_unit_has_oval": ["scripts/main.gd:_solo_shoot_gap_in", "scripts/main.gd:_solo_sighted_count"],
-    "scripts/main.gd:_solo_true_los_callable": ["scripts/main.gd:_solo_sighted_count"],
-    "scripts/main.gd:_solo_target_grants_indirect": ["scripts/main.gd:_solo_pick_overlay_target", "scripts/main.gd:_solo_shot_eligibility", "scripts/main.gd:_solo_validate_target", "scripts/main.gd:_solo_volley_indirect", "scripts/solo/core_activation.gd:_present_human"],
-    "scripts/main.gd:_solo_mods_of_chain": ["scripts/main.gd:_solo_target_grants_indirect"],
-    "scripts/main.gd:_solo_sighted_count": ["scripts/main.gd:_ensure_solo_controller", "scripts/main.gd:_solo_attacker_closest", "scripts/main.gd:_solo_hover_sighted_count", "scripts/main.gd:_solo_own_gap_refused", "scripts/main.gd:_solo_pick_overlay_target", "scripts/main.gd:_solo_shot_eligibility", "scripts/main.gd:_solo_validate_target", "scripts/main.gd:_solo_volley_sighted", "scripts/main.gd:_vfx_player_volley", "scripts/main.gd:solo_begin_spot"],
-    "scripts/main.gd:_solo_shoot_gap_in": ["scripts/main.gd:_solo_sighted_count"],
-    "scripts/main.gd:_solo_nearest_model_gap_in": ["scripts/main.gd:_solo_shoot_gap_in"],
-    "scripts/deployment_roll_off.gd:_host_roll": ["scripts/deployment_roll_off.gd:on_command", "scripts/deployment_roll_off.gd:press"],
-    "scripts/deployment_roll_off.gd:_init": ["scripts/core_self_heal.gd:run", "scripts/loading_overlay.gd:<file>", "scripts/radial_menu.gd:<file>", "scripts/relay_multiplayer_peer.gd:<file>", "scripts/separation_visualizer.gd:<file>", "scripts/trees_library.gd:apply_manifest_text", "scripts/undo_manager.gd:_emit_changed", "scripts/vfx/model_auras.gd:settle"],
-    "scripts/deployment_roll_off.gd:_rng": ["@deploy_sequence"],
-    "scripts/deployment_roll_off.gd:_valid": ["scripts/deployment_roll_off.gd:on_command"],
-    "scripts/deployment_roll_off.gd:core_roll": ["@deploy_sequence", "@marker_setup", "scripts/solo/solo_controller.gd:roll_off"],
-    "scripts/deployment_roll_off.gd:roll": ["@deploy_sequence", "scripts/main.gd:_on_roll_button_pressed", "scripts/main.gd:_solo_tray_roll"],
-    "scripts/main.gd:_ambush_turn_timeout_s": ["@deploy_arrival"],
-    "scripts/main.gd:_deployed_count": ["@deploy_sequence", "scripts/main.gd:_table_warn_deploy_order"],
-    "scripts/main.gd:_deployment_gate_refuses_start": ["@deploy_sequence", "scripts/main.gd:_on_solo_human_activated", "scripts/main.gd:_on_start_game_pressed", "scripts/main.gd:_run_solo_ai_turn", "scripts/main.gd:solo_begin_pass"],
-    "scripts/main.gd:_hotseat_ambush_arrivals": ["@deploy_arrival", "scripts/main.gd:_hotseat_start_round"],
-    "scripts/main.gd:_hotseat_rapid_ambush_round_one": ["scripts/main.gd:_on_game_phase_changed"],
+    "scripts/main.gd:_online_rapid_ambush_round_one": [
+      "scripts/main.gd:_on_game_phase_changed"
+    ],
+    "scripts/solo/solo_controller.gd:target_range_penalty_in": [
+      "scripts/main.gd:_solo_pick_overlay_target",
+      "scripts/main.gd:_solo_reach_note",
+      "scripts/main.gd:_solo_validate_target",
+      "scripts/solo/solo_controller.gd:_flank_goal",
+      "scripts/solo/solo_controller.gd:_solve_position",
+      "scripts/solo/solo_controller.gd:activation_payoff",
+      "scripts/solo/solo_controller.gd:effective_shoot_reach_in",
+      "scripts/solo/solo_controller.gd:nearest_human_unit"
+    ],
+    "scripts/solo/solo_controller.gd:sighted_models": [
+      "scripts/main.gd:_solo_sighted_count"
+    ],
+    "scripts/solo/solo_controller.gd:shooting_range_bonus": [
+      "scripts/main.gd:_run_ai_shooting",
+      "scripts/main.gd:_solo_show_fan_for_unit",
+      "scripts/main.gd:_solo_unit_flags",
+      "scripts/main.gd:_solo_validate_target",
+      "scripts/main.gd:_vfx_player_volley",
+      "scripts/main.gd:solo_begin_targeting",
+      "scripts/solo/battle_sim.gd:unit_profile_dyn",
+      "scripts/solo/solo_controller.gd:_act_aircraft",
+      "scripts/solo/solo_controller.gd:_gate_reach_in",
+      "scripts/solo/solo_controller.gd:_note_chain_reach",
+      "scripts/solo/solo_controller.gd:_solve_position",
+      "scripts/solo/solo_controller.gd:_terrain_meter",
+      "scripts/solo/solo_controller.gd:activation_payoff",
+      "scripts/solo/solo_controller.gd:delayed_action_reach_in",
+      "tools/arena_match.gd:_run",
+      "tools/plain_state_replay.gd:_stand_in_unit",
+      "tools/prose_gate.gd:_reading"
+    ],
+    "scripts/solo/solo_controller.gd:ranged_shroud_spec": [
+      "scripts/main.gd:_solo_reach_note",
+      "scripts/main.gd:_solo_validate_target",
+      "scripts/solo/solo_controller.gd:ranged_shroud_reach_in"
+    ],
+    "scripts/solo/solo_controller.gd:ranged_shroud_reach_in": [
+      "scripts/solo/solo_controller.gd:effective_shoot_reach_in"
+    ],
+    "scripts/solo/solo_controller.gd:melee_vertical_in": [
+      "scripts/main.gd:_solo_validate_target",
+      "scripts/solo/solo_controller.gd:within_melee_height"
+    ],
+    "scripts/solo/solo_controller.gd:indirect_needs_hold": [
+      "scripts/solo/solo_controller.gd:indirect_ignores_los"
+    ],
+    "scripts/solo/solo_controller.gd:indirect_ignores_los": [
+      "scripts/main.gd:_run_ai_shooting",
+      "scripts/main.gd:_solo_hover_sighted_count",
+      "scripts/main.gd:_solo_pick_overlay_target",
+      "scripts/main.gd:_solo_shot_eligibility",
+      "scripts/main.gd:_solo_validate_target",
+      "scripts/main.gd:_solo_volley_indirect",
+      "scripts/solo/solo_controller.gd:_act_aircraft",
+      "scripts/solo/solo_controller.gd:_commander_ranged_hold",
+      "scripts/solo/solo_controller.gd:best_shoot_target_now",
+      "scripts/solo/solo_controller.gd:execute_intent"
+    ],
+    "scripts/solo/solo_controller.gd:has_indirect_ranged": [
+      "scripts/main.gd:_run_ai_shooting",
+      "scripts/main.gd:_solo_hover_sighted_count",
+      "scripts/main.gd:_solo_validate_target",
+      "scripts/main.gd:_solo_volley_indirect",
+      "scripts/solo/solo_controller.gd:_act_aircraft",
+      "scripts/solo/solo_controller.gd:_commander_ranged_hold",
+      "scripts/solo/solo_controller.gd:best_shoot_target_now",
+      "scripts/solo/solo_controller.gd:execute_intent"
+    ],
+    "scripts/solo/solo_controller.gd:granted_indirect_of": [
+      "scripts/main.gd:_solo_validate_target",
+      "scripts/solo/core_activation.gd:_present",
+      "scripts/solo/core_activation.gd:_present_human",
+      "scripts/solo/solo_controller.gd:execute_intent"
+    ],
+    "scripts/solo/solo_controller.gd:effective_shoot_reach_in": [
+      "scripts/main.gd:_solo_pick_overlay_target",
+      "scripts/main.gd:_solo_reach_note",
+      "scripts/main.gd:_solo_shot_eligibility",
+      "scripts/main.gd:_solo_validate_target",
+      "scripts/main.gd:_vfx_player_volley",
+      "scripts/solo/core_activation.gd:_record_shots",
+      "scripts/solo/solo_controller.gd:_act",
+      "scripts/solo/solo_controller.gd:_act_aircraft",
+      "scripts/solo/solo_controller.gd:_no_shot_reason",
+      "scripts/solo/solo_controller.gd:_note_chain_reach",
+      "scripts/solo/solo_controller.gd:best_shoot_target_now",
+      "scripts/solo/solo_controller.gd:execute_intent",
+      "scripts/solo/solo_controller.gd:player_intent"
+    ],
+    "scripts/main.gd:_solo_validate_target": [
+      "scripts/main.gd:_solo_offer_split_fire",
+      "scripts/main.gd:_solo_targeting_input"
+    ],
+    "scripts/main.gd:_solo_unit_has_oval": [
+      "scripts/main.gd:_solo_shoot_gap_in",
+      "scripts/main.gd:_solo_sighted_count"
+    ],
+    "scripts/main.gd:_solo_true_los_callable": [
+      "scripts/main.gd:_solo_sighted_count"
+    ],
+    "scripts/main.gd:_solo_target_grants_indirect": [
+      "scripts/main.gd:_solo_pick_overlay_target",
+      "scripts/main.gd:_solo_shot_eligibility",
+      "scripts/main.gd:_solo_validate_target",
+      "scripts/main.gd:_solo_volley_indirect",
+      "scripts/solo/core_activation.gd:_present_human"
+    ],
+    "scripts/main.gd:_solo_mods_of_chain": [
+      "scripts/main.gd:_solo_target_grants_indirect"
+    ],
+    "scripts/main.gd:_solo_sighted_count": [
+      "scripts/main.gd:_ensure_solo_controller",
+      "scripts/main.gd:_solo_attacker_closest",
+      "scripts/main.gd:_solo_hover_sighted_count",
+      "scripts/main.gd:_solo_own_gap_refused",
+      "scripts/main.gd:_solo_pick_overlay_target",
+      "scripts/main.gd:_solo_shot_eligibility",
+      "scripts/main.gd:_solo_validate_target",
+      "scripts/main.gd:_solo_volley_sighted",
+      "scripts/main.gd:_vfx_player_volley",
+      "scripts/main.gd:solo_begin_spot"
+    ],
+    "scripts/main.gd:_solo_shoot_gap_in": [
+      "scripts/main.gd:_solo_sighted_count"
+    ],
+    "scripts/main.gd:_solo_nearest_model_gap_in": [
+      "scripts/main.gd:_solo_shoot_gap_in"
+    ],
+    "scripts/deployment_roll_off.gd:mint_seed": [
+      "scripts/deployment_roll_off.gd:_host_roll"
+    ],
+    "scripts/deployment_roll_off.gd:_init": [
+      "scripts/core_self_heal.gd:run",
+      "scripts/loading_overlay.gd:<file>",
+      "scripts/radial_menu.gd:<file>",
+      "scripts/relay_multiplayer_peer.gd:<file>",
+      "scripts/separation_visualizer.gd:<file>",
+      "scripts/trees_library.gd:apply_manifest_text",
+      "scripts/undo_manager.gd:_emit_changed",
+      "scripts/vfx/model_auras.gd:settle"
+    ],
+    "scripts/deployment_roll_off.gd:_valid": [
+      "scripts/deployment_roll_off.gd:on_command"
+    ],
+    "scripts/deployment_roll_off.gd:core_roll": [
+      "@deploy_sequence",
+      "@marker_setup",
+      "scripts/solo/solo_controller.gd:roll_off"
+    ],
+    "scripts/deployment_roll_off.gd:roll": [
+      "@deploy_sequence",
+      "scripts/main.gd:_on_roll_button_pressed",
+      "scripts/main.gd:_solo_tray_roll"
+    ],
+    "scripts/main.gd:_deployed_count": [
+      "@deploy_sequence",
+      "scripts/main.gd:_table_warn_deploy_order"
+    ],
+    "scripts/main.gd:_deployment_gate_refuses_start": [
+      "@deploy_sequence",
+      "scripts/main.gd:_on_solo_human_activated",
+      "scripts/main.gd:_on_start_game_pressed",
+      "scripts/main.gd:_run_solo_ai_turn",
+      "scripts/main.gd:solo_begin_pass"
+    ],
+    "scripts/main.gd:_hotseat_ambush_arrivals": [
+      "@deploy_arrival",
+      "scripts/main.gd:_hotseat_start_round"
+    ],
+    "scripts/main.gd:_hotseat_rapid_ambush_round_one": [
+      "scripts/main.gd:_on_game_phase_changed"
+    ],
     "scripts/main.gd:_on_solo_deploy_pressed": [],
-    "scripts/main.gd:_online_ambush_arrivals": ["scripts/main.gd:_do_next_round", "scripts/main.gd:_online_rapid_ambush_round_one"],
-    "scripts/main.gd:_online_ambush_owner_turn": ["@deploy_arrival", "scripts/main.gd:_on_network_command"],
-    "scripts/main.gd:_online_side_has_reserve": ["@deploy_arrival"],
-    "scripts/main.gd:_reinforcement_arrive_one": ["@deploy_reinforcement", "scripts/main.gd:_reinforcement_round_start"],
-    "scripts/main.gd:_reinforcement_blockers": ["@deploy_reinforcement", "scripts/main.gd:_solo_create_rule_unit"],
-    "scripts/main.gd:_reinforcement_model_radius": ["@deploy_reinforcement"],
-    "scripts/main.gd:_reinforcement_pick_spots": ["@deploy_reinforcement", "scripts/main.gd:_rpc_request_roll"],
-    "scripts/main.gd:_reinforcement_prefer_point": ["@deploy_reinforcement"],
-    "scripts/main.gd:_reinforcement_sacrifice": ["@deploy_reinforcement", "scripts/main.gd:_reinforcement_round_start", "scripts/main.gd:solo_begin_reinforcement"],
-    "scripts/main.gd:_set_aside_offtable_ambush": ["@deploy_sequence", "scripts/main.gd:_deployment_gate_refuses_start", "scripts/main.gd:_online_rapid_ambush_round_one"],
-    "scripts/main.gd:_solo_alternate_ambush_arrivals": ["@deploy_arrival", "scripts/main.gd:_solo_both_ai_rapid_round_one", "scripts/main.gd:_solo_both_ai_round_start", "scripts/main.gd:_solo_round_start"],
-    "scripts/main.gd:_solo_ambush_enemy_positions": ["@deploy_arrival"],
-    "scripts/main.gd:_solo_ambush_human_turn": ["@deploy_arrival"],
-    "scripts/main.gd:_solo_ambush_redeploy_execute": ["@deploy_arrival"],
-    "scripts/main.gd:_solo_apply_mission_if_chosen": ["@deploy_sequence"],
-    "scripts/main.gd:_solo_beacon_cover_of": ["@deploy_arrival"],
-    "scripts/main.gd:_solo_beacon_reads_of": ["@deploy_arrival"],
-    "scripts/main.gd:_solo_begin_rapid_ambush_round_one": ["scripts/main.gd:_solo_ensure_playing_phase"],
-    "scripts/main.gd:_solo_defender_places_markers": ["@deploy_sequence", "scripts/main.gd:_solo_roles_set"],
-    "scripts/main.gd:_solo_deploy_ai_turn": ["@deploy_sequence", "scripts/main.gd:_solo_deploy_follow"],
-    "scripts/main.gd:_solo_deploy_begin_side": ["@deploy_sequence", "scripts/main.gd:_solo_deploy_pick_side"],
-    "scripts/main.gd:_solo_deploy_gates_for": ["@deploy_sequence"],
-    "scripts/main.gd:_solo_deploy_human_done_one": ["@deploy_sequence", "scripts/main.gd:_solo_phase_panel"],
-    "scripts/main.gd:_solo_deploy_human_out": ["@deploy_sequence"],
-    "scripts/main.gd:_solo_deploy_newly_placed_human": ["@deploy_sequence"],
-    "scripts/main.gd:_solo_deploy_done_tail": ["@deploy_sequence", "scripts/main.gd:_solo_deploy_phase_advance"],
-    "scripts/main.gd:_solo_deploy_phase_advance": ["@deploy_sequence", "scripts/main.gd:_solo_deploy_follow", "scripts/main.gd:_solo_deploy_ai_turn", "scripts/main.gd:_solo_deploy_human_done_one", "scripts/main.gd:_solo_deploy_human_out"],
-    "scripts/main.gd:_solo_deploy_pick_side": ["scripts/main.gd:_solo_deploy_side_prompt"],
+    "scripts/main.gd:_online_ambush_arrivals": [
+      "scripts/main.gd:_do_next_round",
+      "scripts/main.gd:_online_rapid_ambush_round_one"
+    ],
+    "scripts/main.gd:_reinforcement_arrive_one": [
+      "@deploy_reinforcement",
+      "scripts/main.gd:_reinforcement_round_start"
+    ],
+    "scripts/main.gd:_reinforcement_blockers": [
+      "@deploy_reinforcement",
+      "scripts/main.gd:_solo_create_rule_unit"
+    ],
+    "scripts/main.gd:_reinforcement_model_radius": [
+      "@deploy_reinforcement"
+    ],
+    "scripts/main.gd:_reinforcement_pick_spots": [
+      "@deploy_reinforcement",
+      "scripts/main.gd:_rpc_request_roll"
+    ],
+    "scripts/main.gd:_reinforcement_prefer_point": [
+      "@deploy_reinforcement"
+    ],
+    "scripts/main.gd:_reinforcement_sacrifice": [
+      "@deploy_reinforcement",
+      "scripts/main.gd:_reinforcement_round_start",
+      "scripts/main.gd:solo_begin_reinforcement"
+    ],
+    "scripts/main.gd:_set_aside_offtable_ambush": [
+      "@deploy_sequence",
+      "scripts/main.gd:_deployment_gate_refuses_start",
+      "scripts/main.gd:_online_rapid_ambush_round_one"
+    ],
+    "scripts/main.gd:_solo_alternate_ambush_arrivals": [
+      "@deploy_arrival",
+      "scripts/main.gd:_solo_both_ai_rapid_round_one",
+      "scripts/main.gd:_solo_both_ai_round_start",
+      "scripts/main.gd:_solo_round_start"
+    ],
+    "scripts/main.gd:_solo_ambush_enemy_positions": [
+      "@deploy_arrival"
+    ],
+    "scripts/main.gd:_solo_ambush_redeploy_execute": [
+      "@deploy_arrival",
+      "scripts/main.gd:_solo_try_ambush_redeploy"
+    ],
+    "scripts/main.gd:_solo_apply_mission_if_chosen": [
+      "@deploy_sequence"
+    ],
+    "scripts/main.gd:_solo_beacon_cover_of": [
+      "@deploy_arrival"
+    ],
+    "scripts/main.gd:_solo_beacon_reads_of": [
+      "@deploy_arrival"
+    ],
+    "scripts/main.gd:_solo_begin_rapid_ambush_round_one": [
+      "scripts/main.gd:_solo_ensure_playing_phase"
+    ],
+    "scripts/main.gd:_solo_defender_places_markers": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_roles_set"
+    ],
+    "scripts/main.gd:_solo_deploy_ai_turn": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_deploy_follow"
+    ],
+    "scripts/main.gd:_solo_deploy_begin_side": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_deploy_pick_side",
+      "scripts/main.gd:_solo_deploy_roll_off"
+    ],
+    "scripts/main.gd:_solo_deploy_gates_for": [
+      "@deploy_sequence"
+    ],
+    "scripts/main.gd:_solo_deploy_human_done_one": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_phase_panel"
+    ],
+    "scripts/main.gd:_solo_deploy_human_out": [
+      "@deploy_sequence"
+    ],
+    "scripts/main.gd:_solo_deploy_newly_placed_human": [
+      "@deploy_sequence"
+    ],
+    "scripts/main.gd:_solo_deploy_done_tail": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_deploy_phase_advance"
+    ],
+    "scripts/main.gd:_solo_deploy_phase_advance": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_deploy_follow",
+      "scripts/main.gd:_solo_deploy_ai_turn",
+      "scripts/main.gd:_solo_deploy_human_done_one",
+      "scripts/main.gd:_solo_deploy_human_out"
+    ],
+    "scripts/main.gd:_solo_deploy_pick_side": [
+      "scripts/main.gd:_solo_deploy_side_prompt"
+    ],
     "scripts/main.gd:_solo_deploy_roll_off": [],
-    "scripts/main.gd:_solo_deploy_show_human_turn": ["@deploy_sequence", "scripts/main.gd:_solo_deploy_follow"],
-    "scripts/main.gd:_solo_human_gate_violation": ["@deploy_sequence"],
-    "scripts/main.gd:_solo_human_main_units": ["@deploy_arrival", "@deploy_sequence", "scripts/main.gd:_solo_deploy_ask"],
-    "scripts/main.gd:_solo_log_ambush_variant_lines": ["@deploy_arrival"],
-    "scripts/main.gd:_solo_mission_reserve_rolls": ["@deploy_arrival"],
-    "scripts/main.gd:_solo_mission_reserves_set_aside": ["@deploy_sequence", "scripts/main.gd:_solo_deploy_follow"],
-    "scripts/main.gd:_solo_nearest_beacon_of": ["@deploy_arrival"],
-    "scripts/main.gd:_solo_phase_gates": ["@deploy_sequence"],
-    "scripts/main.gd:_solo_phase_start": ["@deploy_sequence", "scripts/main.gd:_solo_deploy_follow"],
-    "scripts/main.gd:_solo_phase_zone": ["@deploy_sequence"],
-    "scripts/main.gd:_solo_phase_zone_violation": ["@deploy_sequence", "scripts/main.gd:_solo_deploy_human_done_one"],
-    "scripts/main.gd:_solo_rapid_ambush_round_one": ["@deploy_arrival"],
-    "scripts/main.gd:_solo_rapid_round_one_done": ["@deploy_arrival", "@deploy_sequence"],
-    "scripts/main.gd:_solo_recycle_reserves_lost": ["@deploy_arrival"],
-    "scripts/main.gd:_solo_reserve_arrival_violation": ["@deploy_arrival"],
-    "scripts/main.gd:_solo_reserve_cfg": ["@deploy_arrival", "scripts/main.gd:_solo_recycle_if_due", "scripts/main.gd:_solo_deploy_ask"],
-    "scripts/main.gd:_solo_reserve_slots": ["@deploy_arrival", "scripts/main.gd:_solo_recycle_if_due", "scripts/main.gd:_solo_deploy_ask"],
-    "scripts/main.gd:_solo_reserve_table_presence": ["@deploy_arrival"],
-    "scripts/main.gd:_solo_roles_chosen": ["@deploy_sequence"],
-    "scripts/main.gd:_solo_roles_set": ["@deploy_sequence"],
-    "scripts/main.gd:_solo_run_redeployment": ["scripts/main.gd:_solo_ensure_playing_phase", "scripts/main.gd:_solo_run_both_ai_game"],
-    "scripts/main.gd:_solo_secret_markers_assign": ["@deploy_sequence", "scripts/main.gd:_solo_roles_set"],
-    "scripts/main.gd:_solo_stamp_rule_unit_arrival": ["scripts/main.gd:_on_remote_unit_created", "scripts/main.gd:_solo_create_rule_unit"],
-    "scripts/main.gd:_solo_try_ambush_redeploy": ["scripts/main.gd:_on_solo_human_activated", "scripts/main.gd:_solo_activate_one_ai_body"],
-    "scripts/main.gd:_solo_vip_setup": ["@deploy_sequence", "scripts/main.gd:_solo_roles_set"],
-    "scripts/main.gd:_solo_warn_ambush_proximity": ["@deploy_arrival"],
-    "scripts/main.gd:_table_warn_deploy_order": ["scripts/main.gd:_on_units_dropped"],
-    "scripts/main.gd:_units_still_on_tray": ["@deploy_sequence", "scripts/main.gd:_table_warn_deploy_order"],
-    "scripts/main.gd:solo_begin_reinforcement": ["scripts/radial_menu_controller.gd:_begin_reinforcement"],
-    "scripts/main.gd:table_deploy_break": ["scripts/main.gd:_table_warn_deployment"],
-    "scripts/solo/deployment_catalog.gd:IN2M": ["@deploy_sequence"],
-    "scripts/solo/solo_controller.gd:AMBUSH_BEACON_NOTICE_IN": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:AMBUSH_BEACON_RADIUS_IN": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:AMBUSH_MIN_ENEMY_DIST_M": ["@deploy_arrival", "@deploy_reinforcement"],
-    "scripts/solo/solo_controller.gd:AMBUSH_REDEPLOY_OBJECTIVE_IN": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:AMBUSH_REDEPLOY_THREAT_IN": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:BEACON_EPS_M": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:DEPLOY_COLS": ["@deploy_placement", "scripts/solo/solo_controller.gd:_deploy_footprint_radius"],
-    "scripts/solo/solo_controller.gd:DEPLOY_SPACING_M": ["@deploy_placement", "scripts/solo/solo_controller.gd:_deploy_footprint_radius"],
-    "scripts/solo/solo_controller.gd:INFILTRATE_MIN_ENEMY_DIST_M": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:REINFORCEMENT_EDGE_IN": ["@deploy_reinforcement"],
-    "scripts/solo/solo_controller.gd:REINFORCEMENT_RULE": ["@deploy_reinforcement"],
-    "scripts/solo/solo_controller.gd:REPEL_AMBUSHERS_DIST_IN": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:RULE_AMBUSH": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:RULE_AMBUSH_BEACON": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:RULE_AMBUSH_REDEPLOY": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:RULE_RAPID_AMBUSH": ["@deploy_arrival", "scripts/solo/solo_controller.gd:held_reserve_row"],
-    "scripts/solo/solo_controller.gd:_deploy_base_radius": ["@deploy_arrival", "@deploy_placement", "tools/ambush_arrival_dump.gd:_run_case", "tools/pregame_dump.gd:write"],
-    "scripts/solo/solo_controller.gd:_deploy_footprint_offsets": ["@deploy_placement", "tools/ambush_arrival_dump.gd:_run_case", "tools/pregame_dump.gd:write"],
-    "scripts/solo/solo_controller.gd:_deploy_footprint_radius": ["@deploy_placement", "scripts/solo/solo_controller.gd:_act", "scripts/solo/solo_controller.gd:_aircraft_heading", "scripts/solo/solo_controller.gd:_flank_goal", "scripts/solo/solo_controller.gd:_objective_fire_anchor", "scripts/solo/solo_controller.gd:_solve_position", "scripts/solo/solo_controller.gd:teleport_decision"],
-    "scripts/solo/solo_controller.gd:_deploy_gates": ["@deploy_sequence"],
-    "scripts/solo/solo_controller.gd:_deploy_models": ["@deploy_arrival", "@deploy_placement", "@deploy_sequence", "scripts/solo/solo_controller.gd:_broadcast_positions", "scripts/solo/solo_controller.gd:_land_core_models", "tools/ambush_arrival_dump.gd:_run_case", "tools/pregame_dump.gd:tray_snapshot", "tools/pregame_dump.gd:write"],
-    "scripts/solo/solo_controller.gd:_deploy_objectives": ["@deploy_arrival", "@deploy_placement", "@deploy_sequence"],
-    "scripts/solo/solo_controller.gd:_deploy_place_id": ["@deploy_sequence"],
-    "scripts/solo/solo_controller.gd:_deploy_zone_shapes": ["@deploy_placement", "@deploy_sequence"],
-    "scripts/solo/solo_controller.gd:_finish_reserve_arrival": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:_mission_arrival": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:_place_unit_at": ["@deploy_arrival", "@deploy_placement", "scripts/solo/solo_controller.gd:_land_core_models"],
-    "scripts/solo/solo_controller.gd:_redeploy_done": ["@deploy_placement", "@deploy_sequence"],
-    "scripts/solo/solo_controller.gd:_repel_ambush_note": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:_reserve_min_enemy_dist_m": ["@deploy_arrival", "scripts/main.gd:_solo_ambush_arrival_text", "tools/ambush_arrival_dump.gd:_run_case"],
-    "scripts/solo/solo_controller.gd:_try_place_reserve_unit": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:ambush_redeploy_ai_decision": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:ambush_redeploy_ai_wants": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:ambush_redeploy_withdraw": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:arrive_one_ambush_unit": ["@deploy_arrival", "tools/ambush_arrival_dump.gd:_run_case", "tools/ambush_arrival_redump.gd:_redo"],
-    "scripts/solo/solo_controller.gd:bases_of_slot": ["@deploy_arrival", "@deploy_sequence", "scripts/main.gd:_solo_human_gate_violation"],
-    "scripts/solo/solo_controller.gd:beacon_cover": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:beacon_points": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:beacon_radius_m": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:deploy_army": ["tools/arena_match.gd:_deploy_side"],
-    "scripts/solo/solo_controller.gd:deploy_begin": ["@deploy_sequence", "tools/arena_match.gd:_deploy_side"],
-    "scripts/solo/solo_controller.gd:deploy_finish": ["@deploy_placement", "@deploy_sequence"],
-    "scripts/solo/solo_controller.gd:deploy_main_total": ["@deploy_sequence", "scripts/main.gd:_solo_deploy_ask"],
-    "scripts/solo/solo_controller.gd:deploy_next_one": ["@deploy_sequence", "tools/arena_match.gd:_deploy_alternating", "scripts/main.gd:_solo_deploy_ai_turn", "scripts/solo/solo_controller.gd:deploy_remaining_main"],
-    "scripts/solo/solo_controller.gd:deploy_next_scout": ["@deploy_sequence", "tools/arena_match.gd:_deploy_alternating", "scripts/main.gd:_solo_deploy_ai_turn", "scripts/solo/solo_controller.gd:deploy_remaining_scouts"],
-    "scripts/solo/solo_controller.gd:deploy_pending": ["@deploy_sequence", "scripts/main.gd:_solo_deploy_ask", "scripts/main.gd:_solo_ensure_playing_phase", "scripts/main.gd:_solo_deploy_show_human_turn"],
-    "scripts/solo/solo_controller.gd:deploy_phases_of": ["@deploy_sequence"],
-    "scripts/solo/solo_controller.gd:deploy_place_n": ["@deploy_sequence", "scripts/main.gd:_solo_phase_start"],
-    "scripts/solo/solo_controller.gd:deploy_prioritise_by_points": ["@deploy_sequence"],
-    "scripts/solo/solo_controller.gd:deploy_remaining": ["@deploy_sequence", "scripts/main.gd:_solo_ensure_playing_phase"],
-    "scripts/solo/solo_controller.gd:deploy_remaining_main": ["@deploy_sequence", "scripts/main.gd:_solo_deploy_ai_turn"],
-    "scripts/solo/solo_controller.gd:deploy_remaining_scouts": ["@deploy_sequence", "scripts/main.gd:_solo_deploy_ai_turn"],
-    "scripts/solo/solo_controller.gd:deploy_scouts_pending": ["@deploy_sequence", "scripts/main.gd:_solo_deploy_ask", "scripts/main.gd:_solo_ensure_playing_phase", "scripts/main.gd:_solo_deploy_show_human_turn"],
-    "scripts/solo/solo_controller.gd:deploy_set_gates": ["@deploy_sequence", "scripts/main.gd:_solo_phase_start"],
-    "scripts/solo/solo_controller.gd:deploy_set_zone": ["@deploy_sequence", "scripts/main.gd:_solo_phase_start"],
-    "scripts/solo/solo_controller.gd:deploy_side_resolve": ["@deploy_sequence", "scripts/main.gd:_solo_deploy_pick_side"],
-    "scripts/solo/solo_controller.gd:deploy_spot": ["@deploy_sequence"],
-    "scripts/solo/solo_controller.gd:deploy_take_queue": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:human_reserve_units": ["@deploy_arrival", "scripts/main.gd:_arrival_held_of", "scripts/solo/solo_controller.gd:human_reserve_ready"],
-    "scripts/solo/solo_controller.gd:last_arrival_note": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:mission_arrival_rolls": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:mission_arrival_set": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:mission_reserve_set": ["@deploy_arrival", "scripts/main.gd:_solo_recycle_if_due"],
-    "scripts/solo/solo_controller.gd:nearest_enemy_gap_in": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:occupied_from_live_bases": ["@deploy_arrival"],
-    "scripts/solo/solo_controller.gd:redeployment_pass": ["@deploy_sequence"], "scripts/solo/solo_controller.gd:redeploy_carrier_of": ["@deploy_placement", "@deploy_sequence"],
-    "scripts/solo/solo_controller.gd:reinforcement_arrival_round": ["@deploy_reinforcement", "scripts/main.gd:_reinforcement_sacrifice"],
-    "scripts/solo/solo_controller.gd:reinforcement_chain": ["@deploy_reinforcement"],
-    "scripts/solo/solo_controller.gd:reinforcement_copy_rules": ["@deploy_reinforcement"],
-    "scripts/solo/solo_controller.gd:reinforcement_due_round": ["@deploy_reinforcement", "scripts/main.gd:_do_next_round", "scripts/main.gd:_hotseat_start_round", "scripts/main.gd:_reinforcement_round_start"],
-    "scripts/solo/solo_controller.gd:reinforcement_edge_m": ["@deploy_reinforcement", "scripts/main.gd:_reinforcement_lost", "scripts/main.gd:_reinforcement_sacrifice", "scripts/radial_menu.gd:reinforcement_items"],
-    "scripts/solo/solo_controller.gd:reinforcement_enemy_ring_m": ["@deploy_reinforcement", "scripts/solo/solo_controller.gd:reinforcement_zone_text"],
-    "scripts/solo/solo_controller.gd:reinforcement_offered": ["@deploy_reinforcement", "scripts/radial_menu.gd:reinforcement_items"],
-    "scripts/solo/solo_controller.gd:reinforcement_refusal": ["@deploy_reinforcement", "scripts/main.gd:_reinforcement_round_start", "scripts/main.gd:solo_begin_reinforcement"],
-    "scripts/solo/solo_controller.gd:reinforcement_shape": ["scripts/main.gd:_reinforcement_human_ghost"],
-    "scripts/solo/solo_controller.gd:repel_ambush_dist_m": ["@deploy_arrival", "tools/ambush_arrival_dump.gd:_run_case"],
-    "scripts/solo/solo_controller.gd:roles_ai_pick": ["@deploy_sequence"],
-    "scripts/solo/solo_controller.gd:roles_assign": ["@deploy_sequence", "scripts/main.gd:_solo_roles_set"],
-    "scripts/solo/solo_controller.gd:scout_band_in": ["@deploy_sequence", "scripts/main.gd:solo_scout_band_words"],
-    "scripts/solo/solo_controller.gd:scout_extended_zone": ["@deploy_sequence"],
-    "scripts/solo/solo_controller.gd:scout_gap_in": ["@deploy_sequence", "scripts/main.gd:solo_scout_band_words"],
-    "scripts/solo/solo_controller.gd:set_aside_human_ambush": ["@deploy_sequence"],
-    "scripts/solo/solo_controller.gd:unit_has_scout": ["@deploy_sequence", "scripts/main.gd:_solo_log_scout_deployment", "scripts/main.gd:_table_warn_deploy_order", "tools/pregame_dump.gd:write"],
-    "scripts/solo/solo_controller.gd:unit_has_vanguard": ["@deploy_sequence"],
-    "scripts/solo/solo_controller.gd:unit_in_reserve": ["@deploy_arrival", "@deploy_placement", "@deploy_reinforcement", "@deploy_sequence", "scripts/main.gd:_engine_enemy", "scripts/main.gd:_hotseat_eligible_counts", "scripts/main.gd:_on_battle_log_dropped", "scripts/main.gd:_reserve_refusal_text", "scripts/main.gd:_solo_apply_strafing", "scripts/main.gd:_solo_apply_surprise_attack", "scripts/main.gd:_solo_aura_hero_for_morale", "scripts/main.gd:_solo_coordinate_hold_active", "scripts/main.gd:_solo_core_round_begin", "scripts/main.gd:_solo_growth_round_start", "scripts/main.gd:_solo_log_ebr_spell_exclusion", "scripts/main.gd:_solo_log_scout_deployment", "scripts/main.gd:_solo_los_blockers", "scripts/main.gd:_solo_offer_split_fire", "scripts/main.gd:_solo_pick_overlay_target", "scripts/main.gd:_solo_try_spawn", "scripts/main.gd:_table_warn_deployment", "scripts/main.gd:_units_still_on_tray", "scripts/main.gd:drag_line_targets", "scripts/main.gd:solo_begin_auto", "scripts/main.gd:solo_begin_spot", "scripts/object_manager.gd:_reform_no_gain_clamp", "scripts/opr_army_manager.gd:arrival_class_of", "scripts/radial_menu_controller.gd:_begin_disembark_ghost", "scripts/radial_menu_controller.gd:_offer_spill_ghost", "scripts/solo/battle_sim.gd:capture", "scripts/solo/core_activation.gd:crossed_plain", "scripts/solo/solo_controller.gd:_aircraft_heading", "scripts/solo/solo_controller.gd:_aura_casters", "scripts/solo/solo_controller.gd:_commander_close_order", "scripts/solo/solo_controller.gd:_dangerous_standing_counts", "scripts/solo/solo_controller.gd:_enemy_by_centre", "scripts/solo/solo_controller.gd:_enemy_in_way", "scripts/solo/solo_controller.gd:_external_obstacle_shapes", "scripts/solo/solo_controller.gd:_friendly_fire_corridors", "scripts/solo/solo_controller.gd:_kite_would_abandon_objective", "scripts/solo/solo_controller.gd:_nearest_enemy_by_slot", "scripts/solo/solo_controller.gd:_nearest_enemy_of", "scripts/solo/solo_controller.gd:_nearest_enemy_where", "scripts/solo/solo_controller.gd:_no_shot_reason", "scripts/solo/solo_controller.gd:_plan_for_round", "scripts/solo/solo_controller.gd:_solve_position", "scripts/solo/solo_controller.gd:_spacing_zones_world", "scripts/solo/solo_controller.gd:_sticky_move_target", "scripts/solo/solo_controller.gd:_terrain_meter", "scripts/solo/solo_controller.gd:_units_controlling", "scripts/solo/solo_controller.gd:activation_payoff", "scripts/solo/solo_controller.gd:best_shoot_target_now", "scripts/solo/solo_controller.gd:caster_conduit", "scripts/solo/solo_controller.gd:ebr_relay_has_hero", "scripts/solo/solo_controller.gd:face_nearest_enemy", "scripts/solo/solo_controller.gd:human_cargo_pending", "scripts/solo/solo_controller.gd:is_eligible", "scripts/solo/solo_controller.gd:nearest_human_unit", "scripts/solo/solo_controller.gd:nearest_hurtable_enemy", "scripts/solo/solo_controller.gd:second_wind_candidate", "scripts/solo/solo_controller.gd:shaken_lenders", "scripts/solo/solo_controller.gd:spell_candidates", "tools/position_parity.gd:<file>", "scripts/main.gd:_solo_deploy_newly_placed_human", "scripts/solo/solo_controller.gd:bases_of_slot"],
-    "scripts/solo/solo_controller.gd:vanguard_notes": ["@deploy_sequence"],
-    "scripts/solo/ai_spell.gd:CAST_BASE_TARGET": ["@planner", "scripts/main.gd:_run_human_cast_core", "scripts/main.gd:_solo_pick_interference", "scripts/solo/ai_spell.gd:plan_boost", "scripts/solo/solo_controller.gd:_plan_member_cast", "scripts/solo/solo_controller.gd:caster_cast_target", "scripts/solo/solo_controller.gd:caster_casting_net"],
-    "scripts/solo/ai_spell.gd:AURA_RANGE_IN": ["scripts/main.gd:_solo_aura_reach_words", "scripts/solo/solo_controller.gd:_aura_casters"],
-    "scripts/solo/ai_spell.gd:TOKEN_VALUE_EPS": ["@planner", "scripts/solo/ai_spell.gd:plan_boost", "scripts/solo/solo_controller.gd:_plan_member_cast"],
-    "scripts/solo/ai_spell.gd:COIN_FLIP_P": ["scripts/solo/ai_spell.gd:plan_boost", "scripts/solo/solo_controller.gd:_plan_member_cast"],
-    "scripts/solo/ai_spell.gd:BRIDGE_FLAGS": ["@planner"],
-    "scripts/solo/ai_ev.gd:SIX_P": ["@planner_shared", "scripts/solo/ai_ev.gd:profile_ev"],
-    "scripts/solo/ai_ev.gd:versatile_enabled": ["@planner_shared", "tools/arena_match.gd:_run", "scripts/solo/ai_ev.gd:stamp_sergeant"],
-    "scripts/solo/ai_ev.gd:NEUTRAL_DEFENDER": ["@planner_shared", "scripts/solo/ai_ev.gd:classify", "scripts/solo/ai_ev.gd:ctx_for"],
-    "scripts/solo/ai_ev.gd:REGENERATION_TARGET": ["@planner_shared", "scripts/solo/ai_spell.gd:spell_damage_ev", "scripts/solo/ai_ev.gd:profile_ev"],
-    "scripts/solo/ai_ev.gd:SELF_REPAIR_TARGET": ["@planner_shared"],
-    "scripts/solo/ai_ev.gd:REGEN_MOST_MODELS": ["@planner_shared"],
-    "scripts/solo/ai_ev.gd:MOST_MODELS_DEFENCE": ["@planner_shared"],
-    "scripts/solo/ai_ev.gd:MOST_MODELS_GUARDED": ["@planner_shared"],
-    "scripts/solo/ai_ev.gd:MOST_MODELS_MOR06": ["@planner_shared"],
-    "scripts/solo/ai_spell.gd:cast_target": ["@planner", "scripts/interference_dialog.gd:format_preview", "scripts/interference_dialog.gd:format_preview_boost", "scripts/main.gd:_run_human_cast_core", "scripts/solo/solo_controller.gd:_plan_member_cast"],
-    "scripts/solo/ai_spell.gd:cast_success_chance": ["@planner", "scripts/interference_dialog.gd:format_preview", "scripts/interference_dialog.gd:format_preview_boost", "scripts/solo/ai_spell.gd:plan_boost", "scripts/solo/solo_controller.gd:_plan_member_cast"],
-    "scripts/solo/ai_spell.gd:spell_amplifier_mod": ["scripts/solo/solo_controller.gd:caster_casting_net"],
-    "scripts/solo/ai_spell.gd:mods_for": ["@hit_save_shared", "scripts/main.gd:_solo_refresh_spell_stamps", "scripts/main.gd:_solo_spend_once_mods", "scripts/main.gd:_solo_target_grants_indirect", "scripts/solo/solo_controller.gd:active_mod_net_of", "scripts/solo/solo_controller.gd:caster_casting_net"],
-    "scripts/solo/ai_spell.gd:bridge_flag_for": ["scripts/main.gd:_solo_bridge_granted_flags"],
-    "scripts/solo/ai_spell.gd:attacker_grant_source": ["scripts/main.gd:_solo_bridge_granted_flags"],
-    "scripts/solo/ai_spell.gd:attacker_grants_from_target": ["scripts/main.gd:_solo_bridge_granted_flags", "scripts/solo/solo_controller.gd:rapid_charge_reach_bonus_in"],
-    "scripts/solo/ai_spell.gd:granted_rules_of": ["@move_tree", "scripts/main.gd:_solo_open_shot_pick", "scripts/main.gd:_solo_unpredictable_rule", "scripts/main.gd:_solo_versatile_no_gate", "scripts/solo/solo_controller.gd:_solve_position", "scripts/solo/solo_controller.gd:player_intent"],
-    "scripts/solo/ai_spell.gd:_granted_rules_into": ["@planner"],
-    "scripts/solo/ai_spell.gd:plan_interference": ["scripts/main.gd:_run_human_cast_core", "scripts/solo/solo_controller.gd:_plan_member_cast"],
-    "scripts/solo/ai_ev.gd:aura_granted_rules": ["scripts/opr_army_manager.gd:expand_auras_of"],
-    "scripts/solo/ai_ev.gd:aura_granted_rule": ["@planner_shared", "scripts/main.gd:_log_aura_grants"],
-    "scripts/solo/ai_ev.gd:rule_on_all_models": ["@planner_shared", "scripts/main.gd:_solo_rule_on_all_models", "scripts/solo/act_recorder.gd:_melee_shroud_params", "scripts/solo/solo_controller.gd:melee_shroud_charge_in", "scripts/solo/solo_controller.gd:ranged_shroud_spec", "scripts/solo/ai_ev.gd:ctx_for"],
-    "scripts/solo/ai_ev.gd:rule_on_most_models": ["@planner_shared", "scripts/main.gd:_solo_rule_on_most_models", "scripts/solo/solo_controller.gd:morale_bonus_named_of", "scripts/solo/solo_controller.gd:valiant_bonus_of", "scripts/solo/ai_ev.gd:ctx_for"],
-    "scripts/solo/ai_ev.gd:most_models_of": ["@planner_shared"],
-    "scripts/solo/ai_ev.gd:regen_family_on": ["@planner_shared"],
-    "scripts/solo/ai_ev.gd:rule_on_defence_family": ["@hit_save_shared", "@planner_shared", "scripts/solo/ai_ev.gd:ctx_for"],
-    "scripts/solo/ai_ev.gd:guarded_family_on": ["@planner_shared", "scripts/solo/ai_ev.gd:ctx_for"],
-    "scripts/solo/ai_ev.gd:most_models_family_on": ["@planner_shared", "scripts/solo/act_recorder.gd:_melee_shroud_params", "scripts/solo/solo_controller.gd:melee_shroud_charge_in", "scripts/solo/solo_controller.gd:ranged_shroud_spec", "scripts/solo/ai_ev.gd:ctx_for"],
-    "scripts/solo/ai_ev.gd:melee_evasion_on": ["@planner_shared", "scripts/solo/ai_ev.gd:ctx_for"],
-    "scripts/solo/ai_ev.gd:has_exact_rule": ["@hit_save_shared", "@planner_shared", "scripts/main.gd:_solo_unpredictable_rule", "scripts/main.gd:_solo_versatile_no_gate", "scripts/solo/solo_controller.gd:_hit_and_run_pick", "scripts/solo/solo_controller.gd:reinforcement_offered", "scripts/solo/solo_controller.gd:reinforcement_refusal", "scripts/solo/ai_ev.gd:stamp_sergeant"],
-    "scripts/solo/ai_ev.gd:facet_applies": ["@planner_shared", "scripts/main.gd:_solo_shred_facet_name", "scripts/solo/ai_ev.gd:stamp_sergeant"],
-    "scripts/solo/ai_ev.gd:lacerate_only": ["@planner_shared", "scripts/solo/ai_ev.gd:profile_ev", "scripts/solo/ai_ev.gd:stamp_sergeant"],
-    "scripts/solo/ai_ev.gd:_stamp_weapon_bane_alias": ["@planner_shared", "scripts/solo/ai_ev.gd:stamp_sergeant"],
-    "scripts/solo/ai_ev.gd:_stamp_map_cover_regen": ["@planner_shared", "scripts/solo/ai_ev.gd:stamp_sergeant"],
-    "scripts/solo/ai_ev.gd:unit_rating": ["@planner_shared", "scripts/main.gd:_solo_aura_hero_for_morale", "scripts/main.gd:_solo_unit_rating", "scripts/solo/battle_sim.gd:_stamp_hero_aura", "scripts/solo/battle_sim.gd:_unit_profile", "scripts/solo/battle_sim.gd:unit_profile_dyn", "scripts/solo/solo_controller.gd:_overlay_descriptor", "scripts/solo/ai_ev.gd:ctx_for"],
-    "scripts/solo/ai_ev.gd:brace_unit_rule": ["@planner_shared", "scripts/main.gd:_solo_brace_models"],
-    "scripts/solo/ai_ev.gd:_brace_cut": ["@planner_shared", "scripts/solo/ai_ev.gd:ctx_for"],
-    "scripts/solo/ai_ev.gd:_parry_dice": ["@planner_shared", "scripts/solo/ai_ev.gd:ctx_for"],
-    "scripts/solo/ai_ev.gd:_parry_carrier_dice": ["@planner_shared", "scripts/solo/ai_ev.gd:ctx_for"],
-    "scripts/solo/ai_ev.gd:_parry_cancels": ["@planner_shared", "scripts/solo/ai_ev.gd:profile_ev"],
-    "scripts/solo/ai_ev.gd:ctx_for": ["@move_tree", "scripts/main.gd:_solo_pick_overlay_target", "scripts/solo/solo_controller.gd:_aircraft_heading", "scripts/solo/solo_controller.gd:_book_attack_claims", "scripts/solo/solo_controller.gd:_commander_role", "scripts/solo/solo_controller.gd:_debuff_value_on_target_attack", "scripts/solo/solo_controller.gd:_debuff_value_on_target_defense", "scripts/solo/solo_controller.gd:_flank_goal", "scripts/solo/solo_controller.gd:_modifier_delta", "scripts/solo/solo_controller.gd:_modifier_value_on_attack", "scripts/solo/solo_controller.gd:_modifier_value_on_defense", "scripts/solo/solo_controller.gd:_shoot_ev_now", "scripts/solo/solo_controller.gd:_solve_position", "scripts/solo/solo_controller.gd:_spell_ev_for", "scripts/solo/solo_controller.gd:activation_payoff", "scripts/solo/solo_controller.gd:best_shoot_target_now", "scripts/solo/solo_controller.gd:charge_dangerous_toll", "scripts/solo/solo_controller.gd:hit_and_run_move", "scripts/solo/solo_controller.gd:melee_futile_against", "scripts/solo/solo_controller.gd:nearest_human_unit"],
-    "scripts/solo/ai_ev.gd:_below_half_live": ["@planner_shared", "scripts/solo/ai_ev.gd:ctx_for"],
-    "scripts/solo/ai_ev.gd:aircraft_hit_penalty": ["@planner_shared", "scripts/solo/ai_ev.gd:ctx_for"],
-    "scripts/solo/ai_ev.gd:_fortified_over_in": ["@planner_shared", "scripts/solo/ai_ev.gd:ctx_for"],
-    "scripts/solo/ai_ev.gd:_regen_target": ["@planner_shared", "scripts/solo/ai_ev.gd:ctx_for"],
-    "scripts/solo/ai_ev.gd:takedown_rule_for_profile": ["@hit_save_shared", "@planner_shared", "scripts/solo/solo_controller.gd:_all_weapon_rules", "scripts/solo/ai_ev.gd:stamp_sergeant"],
-    "scripts/solo/ai_ev.gd:over_in_gate": ["@hit_save_shared", "@planner_shared", "scripts/solo/ai_ev.gd:stamp_sergeant"],
-    "scripts/solo/ai_ev.gd:bane_applies": ["@hit_save_shared", "@planner_shared", "scripts/solo/ai_ev.gd:profile_ev"],
-    "scripts/solo/ai_ev.gd:stamp_sergeant": ["@move_tree", "scripts/main.gd:_run_ai_shooting", "scripts/solo/solo_controller.gd:_aircraft_heading", "scripts/solo/solo_controller.gd:_book_attack_claims", "scripts/solo/solo_controller.gd:_debuff_value_on_target_attack", "scripts/solo/solo_controller.gd:_debuff_value_on_target_defense", "scripts/solo/solo_controller.gd:_flank_goal", "scripts/solo/solo_controller.gd:_modifier_delta", "scripts/solo/solo_controller.gd:_modifier_value_on_attack", "scripts/solo/solo_controller.gd:_modifier_value_on_defense", "scripts/solo/solo_controller.gd:_shoot_ev_now", "scripts/solo/solo_controller.gd:_solve_position", "scripts/solo/solo_controller.gd:activation_payoff", "scripts/solo/solo_controller.gd:best_shoot_target_now", "scripts/solo/solo_controller.gd:charge_dangerous_toll", "scripts/solo/solo_controller.gd:melee_futile_against", "scripts/solo/solo_controller.gd:nearest_human_unit"],
-    "scripts/solo/ai_ev.gd:stamp_conditional_ap": ["scripts/main.gd:_run_ai_shooting"],
-    "scripts/solo/ai_ev.gd:_alias_gate_fires": ["@planner_shared", "scripts/solo/ai_ev.gd:profile_ev"],
-    "scripts/solo/ai_ev.gd:profile_ev": ["@planner_shared", "scripts/main.gd:_solo_pick_overlay_target", "scripts/solo/ai_ev.gd:classify"],
-    "scripts/solo/ai_ev.gd:block_chance": ["@planner_shared", "scripts/solo/ai_combat_math.gd:hit_ev", "scripts/solo/ai_ev.gd:block_chance_from", "scripts/solo/ai_ev.gd:profile_ev"],
-    "scripts/solo/ai_ev.gd:versatile_best_mode": ["@planner_shared", "scripts/solo/core_activation.gd:_versatile_context", "scripts/solo/ai_ev.gd:profile_ev"],
-    "scripts/solo/ai_ev.gd:shoot_ev": ["@move_tree", "scripts/solo/ai_position.gd:_evaluate", "scripts/solo/ai_spell.gd:_side_ev", "scripts/solo/solo_controller.gd:_aircraft_heading", "scripts/solo/solo_controller.gd:_book_attack_claims", "scripts/solo/solo_controller.gd:_flank_goal", "scripts/solo/solo_controller.gd:_shoot_ev_now", "scripts/solo/solo_controller.gd:activation_payoff", "scripts/solo/solo_controller.gd:best_shoot_target_now", "scripts/solo/solo_controller.gd:nearest_human_unit"],
-    "scripts/solo/ai_ev.gd:melee_ev": ["@planner_shared", "scripts/solo/ai_ev.gd:classify", "scripts/solo/ai_spell.gd:_side_ev", "scripts/solo/solo_controller.gd:melee_futile_against"],
-    "scripts/solo/ai_ev.gd:ravage_ev": ["@planner_shared"],
-    "scripts/solo/ai_ev.gd:impact_ev": ["@planner_shared"],
-    "scripts/solo/ai_ev.gd:charge_score": ["@move_tree", "scripts/solo/solo_controller.gd:activation_payoff", "scripts/solo/solo_controller.gd:charge_dangerous_toll", "scripts/solo/solo_controller.gd:nearest_human_unit"],
-    "scripts/main.gd:_solo_apply_strafing": ["scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:_solo_pay_dangerous", "@beats"],
-    "scripts/main.gd:_solo_human_strafing": ["scripts/main.gd:_on_units_dropped"],
-    "scripts/main.gd:solo_begin_spot": ["scripts/radial_menu_controller.gd:_solo_begin_spot"],
-    "scripts/solo/solo_controller.gd:_act": ["scripts/solo/solo_controller.gd:activate_next_ai_unit", "scripts/table_opponent_layer.gd:_unhandled_key_input"],
-    "scripts/solo/solo_controller.gd:_solve_position": ["@move_tree", "scripts/solo/solo_controller.gd:hit_and_run_move"],
-    "scripts/solo/solo_controller.gd:_plan_for_round": ["@move_tree", "scripts/solo/solo_controller.gd:_commander_ranged_hold", "scripts/solo/solo_controller.gd:_nearest_uncontrolled_objective"],
-    "scripts/solo/solo_controller.gd:prime_round_plan": ["scripts/main.gd:_run_solo_ai_turn", "scripts/main.gd:_solo_pump"],
-    "scripts/solo/solo_controller.gd:_difficulty_target_pick": ["scripts/solo/solo_controller.gd:nearest_human_unit"],
-    "scripts/coherency_checker.gd:_get_edge_distance_in_direction": ["scripts/coherency_checker.gd:get_ground_edge_point"],
-    "scripts/coherency_checker.gd:check_unit_coherency": ["scripts/coherency_visualizer.gd:show_coherency", "scripts/main.gd:table_warn_at_end", "scripts/unit_dock.gd:_is_coherent"],
-    "scripts/main.gd:_solo_activation_self_wounds": ["scripts/solo/core_activation.gd:human_charge", "scripts/solo/core_activation.gd:run_ai_charge"],
-    "scripts/main.gd:_solo_apply_morale_outcome": ["scripts/main.gd:_solo_core_morale_test", "scripts/solo/core_activation.gd:_step_effect"],
-    "scripts/main.gd:_solo_apply_picked_wound": ["scripts/main.gd:_solo_prompt_wound_allocation"],
-    "scripts/main.gd:_solo_apply_wounds": ["scripts/main.gd:_solo_apply_morale_outcome", "scripts/main.gd:_solo_core_morale_test", "scripts/solo/core_activation.gd:_step_effect"],
-    "scripts/main.gd:_solo_armor_rating": ["scripts/main.gd:_solo_armored_defense", "scripts/main.gd:_solo_log_armor"],
-    "scripts/main.gd:_solo_armored_defense": ["scripts/main.gd:_solo_log_armor", "scripts/main.gd:_solo_pick_overlay_target"],
-    "scripts/main.gd:_solo_defense_holder": ["scripts/main.gd:_solo_armored_defense", "scripts/main.gd:_solo_defense_signer", "scripts/main.gd:_solo_log_armor", "scripts/main.gd:_solo_log_save_threshold", "scripts/main.gd:_solo_majority_in_cover", "scripts/main.gd:_solo_regen_pick", "scripts/main.gd:_solo_unit_base_radius_m"],
-    "scripts/main.gd:_solo_end_round": ["scripts/main.gd:_do_next_round", "scripts/main.gd:_solo_after_activation"],
-    "scripts/main.gd:_solo_final_round_active": ["scripts/main.gd:_on_next_round", "scripts/main.gd:_update_round_button"],
-    "scripts/main.gd:_solo_has_los": ["scripts/main.gd:_solo_update_los_line"],
-    "scripts/main.gd:_solo_los_blockers": ["scripts/main.gd:_solo_los_refusal_detail", "scripts/main.gd:_solo_true_los_callable", "scripts/main.gd:drag_line_to"],
-    "scripts/main.gd:_solo_los_chain_ids": ["scripts/main.gd:_solo_los_blockers", "scripts/main.gd:_solo_true_los_callable"],
-    "scripts/main.gd:_solo_majority_in_cover": ["scripts/main.gd:_solo_majority_in_cover", "scripts/main.gd:_solo_pick_overlay_target", "scripts/main.gd:_solo_regen_pick"],
-    "scripts/main.gd:_solo_mission_rounds": ["scripts/main.gd:_ensure_solo_controller", "scripts/main.gd:_solo_apply_mission_if_chosen", "tools/arena_match.gd:_run"],
-    "scripts/main.gd:_solo_mobile_marker_round_start": ["scripts/main.gd:_solo_round_start"],
-    "scripts/main.gd:_solo_model_in_cover": ["scripts/main.gd:_solo_majority_in_cover"],
-    "scripts/main.gd:_solo_prompt_wound_allocation": ["scripts/main.gd:_solo_apply_wounds", "scripts/main.gd:_solo_pick_wound_slots"],
-    "scripts/main.gd:_solo_round_start": ["scripts/main.gd:_solo_end_round"],
-    "scripts/main.gd:_solo_shot_eligibility": ["scripts/solo/core_activation.gd:_present", "scripts/solo/core_activation.gd:_record_shots"],
-    "scripts/main.gd:_solo_shred_facet_applies": ["scripts/main.gd:_solo_stamp_unit_shred"],
-    "scripts/main.gd:_solo_shred_facet_name": ["scripts/main.gd:_solo_shred_facet_applies"],
-    "scripts/main.gd:_solo_spend_piercing_tag": ["scripts/solo/core_activation.gd:_spend_tag"],
-    "scripts/main.gd:_solo_stamp_unit_shred": ["scripts/main.gd:_run_ai_shooting", "scripts/main.gd:_solo_apply_strafing"],
-    "scripts/main.gd:_solo_total_rounds": ["scripts/main.gd:_hotseat_end_round", "scripts/main.gd:_solo_capture_for_morale", "scripts/main.gd:_solo_core_round_end", "scripts/main.gd:_solo_end_round", "scripts/main.gd:_solo_run_both_ai_game", "scripts/main.gd:_solo_show_game_summary"],
-    "scripts/main.gd:_solo_unit_los_height_m": ["scripts/main.gd:_solo_apply_wounds", "scripts/main.gd:_solo_has_los", "scripts/main.gd:_solo_los_refusal_detail", "scripts/main.gd:_solo_true_los_callable", "scripts/main.gd:_vfx_hit_strip", "scripts/main.gd:_vfx_unit_eye", "scripts/main.gd:_vfx_volley"],
-    "scripts/main.gd:_solo_unit_rating": ["scripts/main.gd:_solo_armor_rating"],
-    "scripts/main.gd:_solo_unit_tough": ["scripts/main.gd:_solo_pick_overlay_target"],
-    "scripts/main.gd:_solo_unit_wounds_now": ["scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:_solo_activation_self_wounds", "scripts/main.gd:_solo_below_half_strength", "scripts/main.gd:_solo_snapshot_activation_wounds", "scripts/solo/core_activation.gd:human_charge", "scripts/solo/core_activation.gd:run_ai_charge"],
-    "scripts/main.gd:_solo_wound_choice_matters": ["scripts/main.gd:_solo_apply_wounds", "scripts/solo/core_activation.gd:_cast_wound_chooser", "scripts/solo/core_activation.gd:human_shoot_split", "scripts/solo/core_activation.gd:run_ai"],
-    "scripts/main.gd:_solo_wound_models": ["scripts/main.gd:_reinforcement_sacrifice", "scripts/main.gd:_solo_apply_wounds"],
-    "scripts/main.gd:solo_spend_speed_feat": ["scripts/radial_menu_controller.gd:_solo_spend_speed_feat"],
-    "scripts/solo/mission_catalog.gd:vip_start": ["scripts/main.gd:_solo_vip_pick_finished", "scripts/main.gd:_solo_vip_setup"],
-    "scripts/solo/solo_controller.gd:_act_regroup": ["scripts/solo/solo_controller.gd:_act"],
-    "scripts/solo/solo_controller.gd:_corridor_forced_through": ["scripts/solo/solo_controller.gd:charge_dangerous_toll"],
-    "scripts/solo/solo_controller.gd:_has_los": ["scripts/solo/solo_controller.gd:_act", "scripts/solo/solo_controller.gd:_act_aircraft", "scripts/solo/solo_controller.gd:_aura_casters", "scripts/solo/solo_controller.gd:_commander_ranged_hold", "scripts/solo/solo_controller.gd:_no_shot_reason", "scripts/solo/solo_controller.gd:_terrain_meter", "scripts/solo/solo_controller.gd:best_shoot_target_now", "scripts/solo/solo_controller.gd:delayed_action_pass_choice", "scripts/solo/solo_controller.gd:execute_intent", "scripts/solo/solo_controller.gd:spell_candidates"],
-    "scripts/solo/solo_controller.gd:_pull_stragglers_coherent_world": ["scripts/solo/solo_controller.gd:_finalize_placement"],
-    "scripts/solo/solo_controller.gd:_shroud_gone": ["scripts/solo/solo_controller.gd:melee_shroud_charge_in"],
-    "scripts/solo/solo_controller.gd:apply_wounds_to_models": ["scripts/main.gd:_solo_wound_models"],
-    "scripts/solo/solo_controller.gd:bounding_worst_reach_in": ["scripts/movement_range_controller.gd:_with_bounding"],
-    "scripts/solo/solo_controller.gd:chain_casualty_order": ["scripts/solo/solo_controller.gd:apply_wounds_to_models", "scripts/solo/solo_controller.gd:deadly_pick"],
-    "scripts/solo/solo_controller.gd:charge_from_in": ["scripts/solo/solo_controller.gd:execute_intent", "scripts/solo/solo_controller.gd:shoot_reach_gap_in"],
-    "scripts/solo/solo_controller.gd:charge_illegal_why": ["scripts/solo/solo_controller.gd:_act", "scripts/solo/solo_controller.gd:player_intent", "scripts/solo/solo_controller.gd:suggest_target"],
-    "scripts/solo/solo_controller.gd:combined_alive": ["scripts/main.gd:_los_unit_centre", "scripts/main.gd:_on_battle_log_dead", "scripts/main.gd:_solo_activate_one_ai_body", "scripts/main.gd:_solo_activation_unit_gone", "scripts/main.gd:_solo_below_half_strength", "scripts/main.gd:_solo_combined_alive", "scripts/main.gd:_solo_has_los", "scripts/main.gd:_solo_rule_float", "scripts/main.gd:_solo_update_los_line", "scripts/main.gd:_solo_validate_target", "scripts/opr_army_manager.gd:rebuild_tray_groups", "scripts/solo/solo_controller.gd:best_shoot_target_now", "scripts/solo/solo_controller.gd:nearest_human_unit"],
-    "scripts/solo/solo_controller.gd:eligible_ai_units": ["scripts/main.gd:_solo_after_activation", "scripts/main.gd:_solo_end_round", "scripts/main.gd:_solo_pump", "scripts/main.gd:_solo_side_has_eligible", "scripts/solo/solo_controller.gd:activate_next_ai_unit", "scripts/solo/solo_controller.gd:delayed_action_pass_choice", "scripts/solo/solo_controller.gd:peek_next_ai_unit"],
-    "scripts/solo/solo_controller.gd:eligible_units_for": ["scripts/main.gd:_solo_after_activation", "scripts/main.gd:_solo_end_round", "scripts/main.gd:solo_begin_pass", "scripts/solo/solo_controller.gd:coordinate_candidates", "scripts/solo/solo_controller.gd:delayed_action_pass_choice", "scripts/solo/solo_controller.gd:eligible_ai_units", "scripts/solo/solo_controller.gd:units_left_for"],
-    "scripts/solo/solo_controller.gd:hit_and_run_move": ["scripts/main.gd:_solo_activate_one_ai_body"],
-    "scripts/solo/solo_controller.gd:lending_blocked_by_shaken": ["scripts/solo/solo_controller.gd:_aura_casters", "scripts/solo/solo_controller.gd:shaken_lenders"],
-    "scripts/solo/solo_controller.gd:majority_in_cover": ["scripts/solo/solo_controller.gd:_act", "scripts/solo/solo_controller.gd:_aircraft_heading", "scripts/solo/solo_controller.gd:_book_attack_claims", "scripts/solo/solo_controller.gd:_debuff_value_on_target_attack", "scripts/solo/solo_controller.gd:_debuff_value_on_target_defense", "scripts/solo/solo_controller.gd:_flank_goal", "scripts/solo/solo_controller.gd:_modifier_delta", "scripts/solo/solo_controller.gd:_modifier_value_on_attack", "scripts/solo/solo_controller.gd:_modifier_value_on_defense", "scripts/solo/solo_controller.gd:_overlay_descriptor", "scripts/solo/solo_controller.gd:_shoot_ev_now", "scripts/solo/solo_controller.gd:_solve_position", "scripts/solo/solo_controller.gd:_terrain_meter", "scripts/solo/solo_controller.gd:activation_payoff", "scripts/solo/solo_controller.gd:best_shoot_target_now", "scripts/solo/solo_controller.gd:charge_dangerous_toll", "scripts/solo/solo_controller.gd:melee_futile_against", "scripts/solo/solo_controller.gd:nearest_human_unit"],
-    "scripts/solo/solo_controller.gd:max_activation_advance_bonus_in": ["scripts/solo/battle_sim.gd:unit_profile_dyn", "tools/plain_state_replay.gd:_stand_in_unit"],
-    "scripts/solo/solo_controller.gd:melee_shroud_charge_in": ["scripts/solo/solo_controller.gd:_act", "scripts/solo/solo_controller.gd:_commander_close_order", "scripts/solo/solo_controller.gd:activation_payoff", "scripts/solo/solo_controller.gd:charge_illegal_why", "scripts/solo/solo_controller.gd:player_intent"],
-    "scripts/solo/solo_controller.gd:model_in_cover": ["scripts/main.gd:_solo_model_in_cover"],
-    "scripts/solo/solo_controller.gd:nearest_melee_gap_in": ["scripts/lesson_facts.gd:_enemy_gap_in", "scripts/main.gd:_run_player_intent", "scripts/main.gd:_solo_aura_hero_for_morale", "scripts/main.gd:_solo_coordinate_pick", "scripts/main.gd:_solo_ebr_relay_gap", "scripts/main.gd:_solo_target_refusal", "scripts/main.gd:_solo_try_coordinate_ai", "scripts/main.gd:_solo_validate_target", "scripts/main.gd:_solo_warn_ambush_proximity", "scripts/main.gd:solo_begin_spot", "scripts/solo/solo_controller.gd:_act", "scripts/solo/solo_controller.gd:_act_disembark", "scripts/solo/solo_controller.gd:_commander_close_order", "scripts/solo/solo_controller.gd:_nearest_enemy_where", "scripts/solo/solo_controller.gd:activate_next_ai_unit", "scripts/solo/solo_controller.gd:activation_payoff", "scripts/solo/solo_controller.gd:ambush_redeploy_ai_decision", "scripts/solo/solo_controller.gd:caster_conduit", "scripts/solo/solo_controller.gd:charge_dangerous_toll", "scripts/solo/solo_controller.gd:charge_illegal_why", "scripts/solo/solo_controller.gd:coordinate_candidates", "scripts/solo/solo_controller.gd:delayed_action_pass_choice", "scripts/solo/solo_controller.gd:ebr_relay_has_hero", "scripts/solo/solo_controller.gd:melee_futile_against", "scripts/solo/solo_controller.gd:nearest_human_unit", "scripts/solo/solo_controller.gd:preview_intent", "scripts/solo/solo_controller.gd:spell_candidates", "tools/position_parity.gd:_one"],
-    "scripts/solo/solo_controller.gd:nearest_melee_pair_info": ["scripts/main.gd:_solo_validate_target", "scripts/solo/solo_controller.gd:charge_from_in", "scripts/solo/solo_controller.gd:nearest_melee_gap_in"],
-    "scripts/solo/solo_controller.gd:pending_replies_at_round_start": ["scripts/main.gd:_solo_end_round"],
-    "scripts/solo/solo_controller.gd:shaken_lenders": ["scripts/main.gd:_solo_log_shaken_lenders"],
-    "scripts/solo/solo_controller.gd:within_melee_height": ["scripts/solo/solo_controller.gd:nearest_melee_pair_info", "scripts/solo/solo_controller.gd:striking_models", "scripts/solo/solo_controller.gd:striking_models_for"],
-    "scripts/solo/solo_controller.gd:wound_pick_eligible": ["scripts/main.gd:_solo_prompt_wound_allocation"],
-    "scripts/two_human_turn.gd:after_activation": ["scripts/main.gd:hotseat_record_activation"],
-    "scripts/two_human_turn.gd:can_activate": ["scripts/two_human_turn.gd:after_activation"],
-    "scripts/two_human_turn.gd:next_round_opener": ["scripts/main.gd:_do_next_round", "scripts/main.gd:_hotseat_end_round"],
-    "scripts/two_human_turn.gd:start_round": ["scripts/main.gd:_hotseat_start_round"]
+    "scripts/main.gd:_solo_deploy_show_human_turn": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_deploy_follow"
+    ],
+    "scripts/main.gd:_solo_human_gate_violation": [
+      "@deploy_sequence"
+    ],
+    "scripts/main.gd:_solo_human_main_units": [
+      "@deploy_arrival",
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_deploy_ask"
+    ],
+    "scripts/main.gd:_solo_mission_reserve_rolls": [
+      "@deploy_arrival"
+    ],
+    "scripts/main.gd:_solo_mission_reserves_set_aside": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_deploy_follow"
+    ],
+    "scripts/main.gd:_solo_nearest_beacon_of": [
+      "@deploy_arrival"
+    ],
+    "scripts/main.gd:_solo_phase_gates": [
+      "@deploy_sequence"
+    ],
+    "scripts/main.gd:_solo_phase_start": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_deploy_follow"
+    ],
+    "scripts/main.gd:_solo_phase_zone": [
+      "@deploy_sequence"
+    ],
+    "scripts/main.gd:_solo_phase_zone_violation": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_deploy_human_done_one"
+    ],
+    "scripts/main.gd:_solo_rapid_ambush_round_one": [
+      "@deploy_arrival"
+    ],
+    "scripts/main.gd:_solo_rapid_round_one_done": [
+      "@deploy_arrival",
+      "@deploy_sequence"
+    ],
+    "scripts/main.gd:_solo_recycle_reserves_lost": [
+      "@deploy_arrival"
+    ],
+    "scripts/main.gd:_solo_reserve_arrival_violation": [
+      "@deploy_arrival",
+      "scripts/main.gd:_solo_ambush_human_turn"
+    ],
+    "scripts/main.gd:_solo_reserve_cfg": [
+      "@deploy_arrival",
+      "scripts/main.gd:_solo_recycle_if_due",
+      "scripts/main.gd:_solo_deploy_ask"
+    ],
+    "scripts/main.gd:_solo_reserve_slots": [
+      "@deploy_arrival",
+      "scripts/main.gd:_solo_recycle_if_due",
+      "scripts/main.gd:_solo_deploy_ask"
+    ],
+    "scripts/main.gd:_solo_reserve_table_presence": [
+      "@deploy_arrival",
+      "scripts/main.gd:_solo_ambush_human_turn"
+    ],
+    "scripts/main.gd:_solo_roles_chosen": [
+      "@deploy_sequence"
+    ],
+    "scripts/main.gd:_solo_roles_set": [
+      "@deploy_sequence"
+    ],
+    "scripts/main.gd:_solo_run_redeployment": [
+      "scripts/main.gd:_solo_ensure_playing_phase",
+      "scripts/main.gd:_solo_run_both_ai_game"
+    ],
+    "scripts/main.gd:_solo_secret_markers_assign": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_roles_set"
+    ],
+    "scripts/main.gd:_solo_stamp_rule_unit_arrival": [
+      "scripts/main.gd:_on_remote_unit_created",
+      "scripts/main.gd:_solo_create_rule_unit"
+    ],
+    "scripts/main.gd:_solo_vip_setup": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_roles_set"
+    ],
+    "scripts/main.gd:_solo_warn_ambush_proximity": [
+      "@deploy_arrival",
+      "scripts/main.gd:_solo_ambush_human_turn"
+    ],
+    "scripts/main.gd:_table_warn_deploy_order": [
+      "scripts/main.gd:_on_units_dropped"
+    ],
+    "scripts/main.gd:_units_still_on_tray": [
+      "@deploy_sequence",
+      "scripts/main.gd:_table_warn_deploy_order"
+    ],
+    "scripts/main.gd:solo_begin_reinforcement": [
+      "scripts/radial_menu_controller.gd:_begin_reinforcement"
+    ],
+    "scripts/main.gd:table_deploy_break": [
+      "scripts/main.gd:_table_warn_deployment"
+    ],
+    "scripts/solo/deployment_catalog.gd:IN2M": [
+      "@deploy_sequence"
+    ],
+    "scripts/solo/solo_controller.gd:AMBUSH_BEACON_NOTICE_IN": [
+      "@deploy_arrival"
+    ],
+    "scripts/solo/solo_controller.gd:AMBUSH_BEACON_RADIUS_IN": [
+      "@deploy_arrival"
+    ],
+    "scripts/solo/solo_controller.gd:AMBUSH_MIN_ENEMY_DIST_M": [
+      "@deploy_arrival",
+      "@deploy_reinforcement"
+    ],
+    "scripts/solo/solo_controller.gd:BEACON_EPS_M": [
+      "@deploy_arrival"
+    ],
+    "scripts/solo/solo_controller.gd:DEPLOY_COLS": [
+      "@deploy_placement",
+      "scripts/solo/solo_controller.gd:_deploy_footprint_radius"
+    ],
+    "scripts/solo/solo_controller.gd:DEPLOY_SPACING_M": [
+      "@deploy_placement",
+      "scripts/solo/solo_controller.gd:_deploy_footprint_radius"
+    ],
+    "scripts/solo/solo_controller.gd:INFILTRATE_MIN_ENEMY_DIST_M": [
+      "@deploy_arrival"
+    ],
+    "scripts/solo/solo_controller.gd:REINFORCEMENT_EDGE_IN": [
+      "@deploy_reinforcement"
+    ],
+    "scripts/solo/solo_controller.gd:REINFORCEMENT_RULE": [
+      "@deploy_reinforcement"
+    ],
+    "scripts/solo/solo_controller.gd:REPEL_AMBUSHERS_DIST_IN": [
+      "@deploy_arrival"
+    ],
+    "scripts/solo/solo_controller.gd:RULE_AMBUSH": [
+      "@deploy_arrival"
+    ],
+    "scripts/solo/solo_controller.gd:RULE_AMBUSH_BEACON": [
+      "@deploy_arrival"
+    ],
+    "scripts/solo/solo_controller.gd:RULE_AMBUSH_REDEPLOY": [
+      "@deploy_arrival"
+    ],
+    "scripts/solo/solo_controller.gd:RULE_RAPID_AMBUSH": [
+      "@deploy_arrival",
+      "scripts/solo/solo_controller.gd:held_reserve_row",
+      "scripts/main.gd:_solo_log_ambush_variant_lines"
+    ],
+    "scripts/solo/solo_controller.gd:_deploy_base_radius": [
+      "@deploy_arrival",
+      "@deploy_placement",
+      "tools/ambush_arrival_dump.gd:_run_case",
+      "tools/pregame_dump.gd:write"
+    ],
+    "scripts/solo/solo_controller.gd:_deploy_footprint_offsets": [
+      "@deploy_placement",
+      "tools/ambush_arrival_dump.gd:_run_case",
+      "tools/pregame_dump.gd:write"
+    ],
+    "scripts/solo/solo_controller.gd:_deploy_footprint_radius": [
+      "@deploy_placement",
+      "scripts/solo/solo_controller.gd:_act",
+      "scripts/solo/solo_controller.gd:_aircraft_heading",
+      "scripts/solo/solo_controller.gd:_flank_goal",
+      "scripts/solo/solo_controller.gd:_objective_fire_anchor",
+      "scripts/solo/solo_controller.gd:_solve_position",
+      "scripts/solo/solo_controller.gd:teleport_decision"
+    ],
+    "scripts/solo/solo_controller.gd:_deploy_gates": [
+      "@deploy_sequence"
+    ],
+    "scripts/solo/solo_controller.gd:_deploy_models": [
+      "@deploy_arrival",
+      "@deploy_placement",
+      "@deploy_sequence",
+      "scripts/solo/solo_controller.gd:_broadcast_positions",
+      "scripts/solo/solo_controller.gd:_land_core_models",
+      "tools/ambush_arrival_dump.gd:_run_case",
+      "tools/pregame_dump.gd:tray_snapshot",
+      "tools/pregame_dump.gd:write"
+    ],
+    "scripts/solo/solo_controller.gd:_deploy_objectives": [
+      "@deploy_arrival",
+      "@deploy_placement",
+      "@deploy_sequence"
+    ],
+    "scripts/solo/solo_controller.gd:_deploy_place_id": [
+      "@deploy_sequence"
+    ],
+    "scripts/solo/solo_controller.gd:_deploy_zone_shapes": [
+      "@deploy_placement",
+      "@deploy_sequence"
+    ],
+    "scripts/solo/solo_controller.gd:_mission_arrival": [
+      "@deploy_arrival"
+    ],
+    "scripts/solo/solo_controller.gd:_place_unit_at": [
+      "@deploy_arrival",
+      "@deploy_placement",
+      "scripts/solo/solo_controller.gd:_land_core_models",
+      "scripts/solo/solo_controller.gd:_finish_reserve_arrival"
+    ],
+    "scripts/solo/solo_controller.gd:_redeploy_done": [
+      "@deploy_placement",
+      "@deploy_sequence"
+    ],
+    "scripts/solo/solo_controller.gd:_reserve_min_enemy_dist_m": [
+      "@deploy_arrival",
+      "scripts/main.gd:_solo_ambush_arrival_text",
+      "tools/ambush_arrival_dump.gd:_run_case"
+    ],
+    "scripts/solo/solo_controller.gd:_try_place_reserve_unit": [
+      "@deploy_arrival"
+    ],
+    "scripts/solo/solo_controller.gd:ambush_redeploy_withdraw": [
+      "@deploy_arrival"
+    ],
+    "scripts/solo/solo_controller.gd:arrive_one_ambush_unit": [
+      "@deploy_arrival",
+      "tools/ambush_arrival_dump.gd:_run_case",
+      "tools/ambush_arrival_redump.gd:_redo"
+    ],
+    "scripts/solo/solo_controller.gd:bases_of_slot": [
+      "@deploy_arrival",
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_human_gate_violation"
+    ],
+    "scripts/solo/solo_controller.gd:beacon_cover": [
+      "@deploy_arrival"
+    ],
+    "scripts/solo/solo_controller.gd:beacon_points": [
+      "@deploy_arrival",
+      "scripts/main.gd:_solo_ambush_human_turn"
+    ],
+    "scripts/solo/solo_controller.gd:beacon_radius_m": [
+      "@deploy_arrival"
+    ],
+    "scripts/solo/solo_controller.gd:deploy_army": [
+      "tools/arena_match.gd:_deploy_side"
+    ],
+    "scripts/solo/solo_controller.gd:deploy_begin": [
+      "@deploy_sequence",
+      "tools/arena_match.gd:_deploy_side"
+    ],
+    "scripts/solo/solo_controller.gd:deploy_finish": [
+      "@deploy_placement",
+      "@deploy_sequence"
+    ],
+    "scripts/solo/solo_controller.gd:deploy_main_total": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_deploy_ask"
+    ],
+    "scripts/solo/solo_controller.gd:deploy_next_one": [
+      "@deploy_sequence",
+      "tools/arena_match.gd:_deploy_alternating",
+      "scripts/main.gd:_solo_deploy_ai_turn",
+      "scripts/solo/solo_controller.gd:deploy_remaining_main"
+    ],
+    "scripts/solo/solo_controller.gd:deploy_next_scout": [
+      "@deploy_sequence",
+      "tools/arena_match.gd:_deploy_alternating",
+      "scripts/main.gd:_solo_deploy_ai_turn",
+      "scripts/solo/solo_controller.gd:deploy_remaining_scouts"
+    ],
+    "scripts/solo/solo_controller.gd:deploy_pending": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_deploy_ask",
+      "scripts/main.gd:_solo_ensure_playing_phase",
+      "scripts/main.gd:_solo_deploy_show_human_turn"
+    ],
+    "scripts/solo/solo_controller.gd:deploy_phases_of": [
+      "@deploy_sequence"
+    ],
+    "scripts/solo/solo_controller.gd:deploy_place_n": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_phase_start"
+    ],
+    "scripts/solo/solo_controller.gd:deploy_prioritise_by_points": [
+      "@deploy_sequence"
+    ],
+    "scripts/solo/solo_controller.gd:deploy_remaining": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_ensure_playing_phase"
+    ],
+    "scripts/solo/solo_controller.gd:deploy_remaining_main": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_deploy_ai_turn"
+    ],
+    "scripts/solo/solo_controller.gd:deploy_remaining_scouts": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_deploy_ai_turn"
+    ],
+    "scripts/solo/solo_controller.gd:deploy_scouts_pending": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_deploy_ask",
+      "scripts/main.gd:_solo_ensure_playing_phase",
+      "scripts/main.gd:_solo_deploy_show_human_turn"
+    ],
+    "scripts/solo/solo_controller.gd:deploy_set_gates": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_phase_start"
+    ],
+    "scripts/solo/solo_controller.gd:deploy_set_zone": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_phase_start"
+    ],
+    "scripts/solo/solo_controller.gd:deploy_side_resolve": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_deploy_pick_side"
+    ],
+    "scripts/solo/solo_controller.gd:deploy_spot": [
+      "@deploy_sequence"
+    ],
+    "scripts/solo/solo_controller.gd:deploy_take_queue": [
+      "@deploy_arrival"
+    ],
+    "scripts/solo/solo_controller.gd:human_reserve_units": [
+      "@deploy_arrival",
+      "scripts/main.gd:_arrival_held_of",
+      "scripts/solo/solo_controller.gd:human_reserve_ready"
+    ],
+    "scripts/solo/solo_controller.gd:mission_arrival_rolls": [
+      "@deploy_arrival"
+    ],
+    "scripts/solo/solo_controller.gd:mission_arrival_set": [
+      "@deploy_arrival"
+    ],
+    "scripts/solo/solo_controller.gd:mission_reserve_set": [
+      "@deploy_arrival",
+      "scripts/main.gd:_solo_recycle_if_due"
+    ],
+    "scripts/solo/solo_controller.gd:nearest_enemy_gap_in": [
+      "@deploy_arrival"
+    ],
+    "scripts/solo/solo_controller.gd:occupied_from_live_bases": [
+      "@deploy_arrival"
+    ],
+    "scripts/solo/solo_controller.gd:redeployment_pass": [
+      "@deploy_sequence"
+    ],
+    "scripts/solo/solo_controller.gd:redeploy_carrier_of": [
+      "@deploy_placement",
+      "@deploy_sequence"
+    ],
+    "scripts/solo/solo_controller.gd:reinforcement_arrival_round": [
+      "@deploy_reinforcement",
+      "scripts/main.gd:_reinforcement_sacrifice"
+    ],
+    "scripts/solo/solo_controller.gd:reinforcement_chain": [
+      "@deploy_reinforcement"
+    ],
+    "scripts/solo/solo_controller.gd:reinforcement_copy_rules": [
+      "@deploy_reinforcement"
+    ],
+    "scripts/solo/solo_controller.gd:reinforcement_due_round": [
+      "@deploy_reinforcement",
+      "scripts/main.gd:_do_next_round",
+      "scripts/main.gd:_hotseat_start_round",
+      "scripts/main.gd:_reinforcement_round_start"
+    ],
+    "scripts/solo/solo_controller.gd:reinforcement_edge_m": [
+      "@deploy_reinforcement",
+      "scripts/main.gd:_reinforcement_lost",
+      "scripts/main.gd:_reinforcement_sacrifice",
+      "scripts/radial_menu.gd:reinforcement_items"
+    ],
+    "scripts/solo/solo_controller.gd:reinforcement_enemy_ring_m": [
+      "@deploy_reinforcement",
+      "scripts/solo/solo_controller.gd:reinforcement_zone_text"
+    ],
+    "scripts/solo/solo_controller.gd:reinforcement_offered": [
+      "@deploy_reinforcement",
+      "scripts/radial_menu.gd:reinforcement_items"
+    ],
+    "scripts/solo/solo_controller.gd:reinforcement_refusal": [
+      "@deploy_reinforcement",
+      "scripts/main.gd:_reinforcement_round_start",
+      "scripts/main.gd:solo_begin_reinforcement"
+    ],
+    "scripts/solo/solo_controller.gd:reinforcement_shape": [
+      "scripts/main.gd:_reinforcement_human_ghost"
+    ],
+    "scripts/solo/solo_controller.gd:repel_ambush_dist_m": [
+      "@deploy_arrival",
+      "tools/ambush_arrival_dump.gd:_run_case",
+      "scripts/solo/solo_controller.gd:_repel_ambush_note"
+    ],
+    "scripts/solo/solo_controller.gd:roles_ai_pick": [
+      "@deploy_sequence"
+    ],
+    "scripts/solo/solo_controller.gd:roles_assign": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_roles_set"
+    ],
+    "scripts/solo/solo_controller.gd:scout_band_in": [
+      "@deploy_sequence",
+      "scripts/main.gd:solo_scout_band_words"
+    ],
+    "scripts/solo/solo_controller.gd:scout_extended_zone": [
+      "@deploy_sequence"
+    ],
+    "scripts/solo/solo_controller.gd:scout_gap_in": [
+      "@deploy_sequence",
+      "scripts/main.gd:solo_scout_band_words"
+    ],
+    "scripts/solo/solo_controller.gd:set_aside_human_ambush": [
+      "@deploy_sequence"
+    ],
+    "scripts/solo/solo_controller.gd:unit_has_scout": [
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_log_scout_deployment",
+      "scripts/main.gd:_table_warn_deploy_order",
+      "tools/pregame_dump.gd:write"
+    ],
+    "scripts/solo/solo_controller.gd:unit_has_vanguard": [
+      "@deploy_sequence"
+    ],
+    "scripts/solo/solo_controller.gd:unit_in_reserve": [
+      "@deploy_arrival",
+      "@deploy_placement",
+      "@deploy_reinforcement",
+      "@deploy_sequence",
+      "scripts/main.gd:_engine_enemy",
+      "scripts/main.gd:_hotseat_eligible_counts",
+      "scripts/main.gd:_on_battle_log_dropped",
+      "scripts/main.gd:_reserve_refusal_text",
+      "scripts/main.gd:_solo_apply_strafing",
+      "scripts/main.gd:_solo_apply_surprise_attack",
+      "scripts/main.gd:_solo_aura_hero_for_morale",
+      "scripts/main.gd:_solo_coordinate_hold_active",
+      "scripts/main.gd:_solo_core_round_begin",
+      "scripts/main.gd:_solo_growth_round_start",
+      "scripts/main.gd:_solo_log_ebr_spell_exclusion",
+      "scripts/main.gd:_solo_log_scout_deployment",
+      "scripts/main.gd:_solo_los_blockers",
+      "scripts/main.gd:_solo_offer_split_fire",
+      "scripts/main.gd:_solo_pick_overlay_target",
+      "scripts/main.gd:_solo_try_spawn",
+      "scripts/main.gd:_table_warn_deployment",
+      "scripts/main.gd:_units_still_on_tray",
+      "scripts/main.gd:drag_line_targets",
+      "scripts/main.gd:solo_begin_auto",
+      "scripts/main.gd:solo_begin_spot",
+      "scripts/object_manager.gd:_reform_no_gain_clamp",
+      "scripts/opr_army_manager.gd:arrival_class_of",
+      "scripts/radial_menu_controller.gd:_begin_disembark_ghost",
+      "scripts/radial_menu_controller.gd:_offer_spill_ghost",
+      "scripts/solo/battle_sim.gd:capture",
+      "scripts/solo/core_activation.gd:crossed_plain",
+      "scripts/solo/solo_controller.gd:_aircraft_heading",
+      "scripts/solo/solo_controller.gd:_aura_casters",
+      "scripts/solo/solo_controller.gd:_commander_close_order",
+      "scripts/solo/solo_controller.gd:_dangerous_standing_counts",
+      "scripts/solo/solo_controller.gd:_enemy_by_centre",
+      "scripts/solo/solo_controller.gd:_enemy_in_way",
+      "scripts/solo/solo_controller.gd:_external_obstacle_shapes",
+      "scripts/solo/solo_controller.gd:_friendly_fire_corridors",
+      "scripts/solo/solo_controller.gd:_kite_would_abandon_objective",
+      "scripts/solo/solo_controller.gd:_nearest_enemy_by_slot",
+      "scripts/solo/solo_controller.gd:_nearest_enemy_of",
+      "scripts/solo/solo_controller.gd:_nearest_enemy_where",
+      "scripts/solo/solo_controller.gd:_no_shot_reason",
+      "scripts/solo/solo_controller.gd:_plan_for_round",
+      "scripts/solo/solo_controller.gd:_solve_position",
+      "scripts/solo/solo_controller.gd:_spacing_zones_world",
+      "scripts/solo/solo_controller.gd:_sticky_move_target",
+      "scripts/solo/solo_controller.gd:_terrain_meter",
+      "scripts/solo/solo_controller.gd:_units_controlling",
+      "scripts/solo/solo_controller.gd:activation_payoff",
+      "scripts/solo/solo_controller.gd:best_shoot_target_now",
+      "scripts/solo/solo_controller.gd:caster_conduit",
+      "scripts/solo/solo_controller.gd:ebr_relay_has_hero",
+      "scripts/solo/solo_controller.gd:face_nearest_enemy",
+      "scripts/solo/solo_controller.gd:human_cargo_pending",
+      "scripts/solo/solo_controller.gd:is_eligible",
+      "scripts/solo/solo_controller.gd:nearest_human_unit",
+      "scripts/solo/solo_controller.gd:nearest_hurtable_enemy",
+      "scripts/solo/solo_controller.gd:second_wind_candidate",
+      "scripts/solo/solo_controller.gd:shaken_lenders",
+      "scripts/solo/solo_controller.gd:spell_candidates",
+      "tools/position_parity.gd:<file>",
+      "scripts/main.gd:_solo_deploy_newly_placed_human",
+      "scripts/solo/solo_controller.gd:bases_of_slot",
+      "scripts/solo/solo_controller.gd:_repel_ambush_note"
+    ],
+    "scripts/solo/solo_controller.gd:vanguard_notes": [
+      "@deploy_sequence"
+    ],
+    "scripts/solo/ai_spell.gd:CAST_BASE_TARGET": [
+      "@planner",
+      "scripts/main.gd:_run_human_cast_core",
+      "scripts/main.gd:_solo_pick_interference",
+      "scripts/solo/ai_spell.gd:plan_boost",
+      "scripts/solo/solo_controller.gd:_plan_member_cast",
+      "scripts/solo/solo_controller.gd:caster_cast_target",
+      "scripts/solo/solo_controller.gd:caster_casting_net"
+    ],
+    "scripts/solo/ai_spell.gd:AURA_RANGE_IN": [
+      "scripts/main.gd:_solo_aura_reach_words",
+      "scripts/solo/solo_controller.gd:_aura_casters"
+    ],
+    "scripts/solo/ai_spell.gd:TOKEN_VALUE_EPS": [
+      "@planner",
+      "scripts/solo/ai_spell.gd:plan_boost",
+      "scripts/solo/solo_controller.gd:_plan_member_cast"
+    ],
+    "scripts/solo/ai_spell.gd:COIN_FLIP_P": [
+      "scripts/solo/ai_spell.gd:plan_boost",
+      "scripts/solo/solo_controller.gd:_plan_member_cast"
+    ],
+    "scripts/solo/ai_spell.gd:BRIDGE_FLAGS": [
+      "@planner"
+    ],
+    "scripts/solo/ai_ev.gd:SIX_P": [
+      "@planner_shared",
+      "scripts/solo/ai_ev.gd:profile_ev"
+    ],
+    "scripts/solo/ai_ev.gd:versatile_enabled": [
+      "@planner_shared",
+      "tools/arena_match.gd:_run",
+      "scripts/solo/ai_ev.gd:stamp_sergeant"
+    ],
+    "scripts/solo/ai_ev.gd:NEUTRAL_DEFENDER": [
+      "@planner_shared",
+      "scripts/solo/ai_ev.gd:classify",
+      "scripts/solo/ai_ev.gd:ctx_for"
+    ],
+    "scripts/solo/ai_ev.gd:REGENERATION_TARGET": [
+      "@planner_shared",
+      "scripts/solo/ai_spell.gd:spell_damage_ev",
+      "scripts/solo/ai_ev.gd:profile_ev"
+    ],
+    "scripts/solo/ai_ev.gd:SELF_REPAIR_TARGET": [
+      "@planner_shared"
+    ],
+    "scripts/solo/ai_ev.gd:REGEN_MOST_MODELS": [
+      "@planner_shared"
+    ],
+    "scripts/solo/ai_ev.gd:MOST_MODELS_DEFENCE": [
+      "@planner_shared"
+    ],
+    "scripts/solo/ai_ev.gd:MOST_MODELS_GUARDED": [
+      "@planner_shared"
+    ],
+    "scripts/solo/ai_ev.gd:MOST_MODELS_MOR06": [
+      "@planner_shared"
+    ],
+    "scripts/solo/ai_spell.gd:cast_target": [
+      "@planner",
+      "scripts/interference_dialog.gd:format_preview",
+      "scripts/interference_dialog.gd:format_preview_boost",
+      "scripts/main.gd:_run_human_cast_core",
+      "scripts/solo/solo_controller.gd:_plan_member_cast"
+    ],
+    "scripts/solo/ai_spell.gd:cast_success_chance": [
+      "@planner",
+      "scripts/interference_dialog.gd:format_preview",
+      "scripts/interference_dialog.gd:format_preview_boost",
+      "scripts/solo/ai_spell.gd:plan_boost",
+      "scripts/solo/solo_controller.gd:_plan_member_cast"
+    ],
+    "scripts/solo/ai_spell.gd:spell_amplifier_mod": [
+      "scripts/solo/solo_controller.gd:caster_casting_net"
+    ],
+    "scripts/solo/ai_spell.gd:mods_for": [
+      "@hit_save_shared",
+      "scripts/main.gd:_solo_refresh_spell_stamps",
+      "scripts/main.gd:_solo_spend_once_mods",
+      "scripts/main.gd:_solo_target_grants_indirect",
+      "scripts/solo/solo_controller.gd:active_mod_net_of",
+      "scripts/solo/solo_controller.gd:caster_casting_net"
+    ],
+    "scripts/solo/ai_spell.gd:bridge_flag_for": [
+      "scripts/main.gd:_solo_bridge_granted_flags"
+    ],
+    "scripts/solo/ai_spell.gd:attacker_grant_source": [
+      "scripts/main.gd:_solo_bridge_granted_flags"
+    ],
+    "scripts/solo/ai_spell.gd:attacker_grants_from_target": [
+      "scripts/main.gd:_solo_bridge_granted_flags",
+      "scripts/solo/solo_controller.gd:rapid_charge_reach_bonus_in"
+    ],
+    "scripts/solo/ai_spell.gd:granted_rules_of": [
+      "@move_tree",
+      "scripts/main.gd:_solo_open_shot_pick",
+      "scripts/main.gd:_solo_unpredictable_rule",
+      "scripts/main.gd:_solo_versatile_no_gate",
+      "scripts/solo/solo_controller.gd:_solve_position",
+      "scripts/solo/solo_controller.gd:player_intent"
+    ],
+    "scripts/solo/ai_spell.gd:_granted_rules_into": [
+      "@planner"
+    ],
+    "scripts/solo/ai_spell.gd:plan_interference": [
+      "scripts/main.gd:_run_human_cast_core",
+      "scripts/solo/solo_controller.gd:_plan_member_cast"
+    ],
+    "scripts/solo/ai_ev.gd:aura_granted_rules": [
+      "scripts/opr_army_manager.gd:expand_auras_of"
+    ],
+    "scripts/solo/ai_ev.gd:aura_granted_rule": [
+      "@planner_shared",
+      "scripts/main.gd:_log_aura_grants"
+    ],
+    "scripts/solo/ai_ev.gd:rule_on_all_models": [
+      "@planner_shared",
+      "scripts/main.gd:_solo_rule_on_all_models",
+      "scripts/solo/act_recorder.gd:_melee_shroud_params",
+      "scripts/solo/solo_controller.gd:melee_shroud_charge_in",
+      "scripts/solo/solo_controller.gd:ranged_shroud_spec",
+      "scripts/solo/ai_ev.gd:ctx_for"
+    ],
+    "scripts/solo/ai_ev.gd:rule_on_most_models": [
+      "@planner_shared",
+      "scripts/main.gd:_solo_rule_on_most_models",
+      "scripts/solo/solo_controller.gd:morale_bonus_named_of",
+      "scripts/solo/solo_controller.gd:valiant_bonus_of",
+      "scripts/solo/ai_ev.gd:ctx_for"
+    ],
+    "scripts/solo/ai_ev.gd:most_models_of": [
+      "@planner_shared"
+    ],
+    "scripts/solo/ai_ev.gd:regen_family_on": [
+      "@planner_shared"
+    ],
+    "scripts/solo/ai_ev.gd:rule_on_defence_family": [
+      "@hit_save_shared",
+      "@planner_shared",
+      "scripts/solo/ai_ev.gd:ctx_for"
+    ],
+    "scripts/solo/ai_ev.gd:guarded_family_on": [
+      "@planner_shared",
+      "scripts/solo/ai_ev.gd:ctx_for"
+    ],
+    "scripts/solo/ai_ev.gd:most_models_family_on": [
+      "@planner_shared",
+      "scripts/solo/act_recorder.gd:_melee_shroud_params",
+      "scripts/solo/solo_controller.gd:melee_shroud_charge_in",
+      "scripts/solo/solo_controller.gd:ranged_shroud_spec",
+      "scripts/solo/ai_ev.gd:ctx_for"
+    ],
+    "scripts/solo/ai_ev.gd:melee_evasion_on": [
+      "@planner_shared",
+      "scripts/solo/ai_ev.gd:ctx_for"
+    ],
+    "scripts/solo/ai_ev.gd:has_exact_rule": [
+      "@hit_save_shared",
+      "@planner_shared",
+      "scripts/main.gd:_solo_unpredictable_rule",
+      "scripts/main.gd:_solo_versatile_no_gate",
+      "scripts/solo/solo_controller.gd:_hit_and_run_pick",
+      "scripts/solo/solo_controller.gd:reinforcement_offered",
+      "scripts/solo/solo_controller.gd:reinforcement_refusal",
+      "scripts/solo/ai_ev.gd:stamp_sergeant"
+    ],
+    "scripts/solo/ai_ev.gd:facet_applies": [
+      "@planner_shared",
+      "scripts/main.gd:_solo_shred_facet_name",
+      "scripts/solo/ai_ev.gd:stamp_sergeant"
+    ],
+    "scripts/solo/ai_ev.gd:lacerate_only": [
+      "@planner_shared",
+      "scripts/solo/ai_ev.gd:profile_ev",
+      "scripts/solo/ai_ev.gd:stamp_sergeant"
+    ],
+    "scripts/solo/ai_ev.gd:_stamp_weapon_bane_alias": [
+      "@planner_shared",
+      "scripts/solo/ai_ev.gd:stamp_sergeant"
+    ],
+    "scripts/solo/ai_ev.gd:_stamp_map_cover_regen": [
+      "@planner_shared",
+      "scripts/solo/ai_ev.gd:stamp_sergeant"
+    ],
+    "scripts/solo/ai_ev.gd:unit_rating": [
+      "@planner_shared",
+      "scripts/main.gd:_solo_aura_hero_for_morale",
+      "scripts/main.gd:_solo_unit_rating",
+      "scripts/solo/battle_sim.gd:_stamp_hero_aura",
+      "scripts/solo/battle_sim.gd:_unit_profile",
+      "scripts/solo/battle_sim.gd:unit_profile_dyn",
+      "scripts/solo/solo_controller.gd:_overlay_descriptor",
+      "scripts/solo/ai_ev.gd:ctx_for"
+    ],
+    "scripts/solo/ai_ev.gd:brace_unit_rule": [
+      "@planner_shared",
+      "scripts/main.gd:_solo_brace_models"
+    ],
+    "scripts/solo/ai_ev.gd:_brace_cut": [
+      "@planner_shared",
+      "scripts/solo/ai_ev.gd:ctx_for"
+    ],
+    "scripts/solo/ai_ev.gd:_parry_dice": [
+      "@planner_shared",
+      "scripts/solo/ai_ev.gd:ctx_for"
+    ],
+    "scripts/solo/ai_ev.gd:_parry_carrier_dice": [
+      "@planner_shared",
+      "scripts/solo/ai_ev.gd:ctx_for"
+    ],
+    "scripts/solo/ai_ev.gd:_parry_cancels": [
+      "@planner_shared",
+      "scripts/solo/ai_ev.gd:profile_ev"
+    ],
+    "scripts/solo/ai_ev.gd:ctx_for": [
+      "@move_tree",
+      "scripts/main.gd:_solo_pick_overlay_target",
+      "scripts/solo/solo_controller.gd:_aircraft_heading",
+      "scripts/solo/solo_controller.gd:_book_attack_claims",
+      "scripts/solo/solo_controller.gd:_commander_role",
+      "scripts/solo/solo_controller.gd:_debuff_value_on_target_attack",
+      "scripts/solo/solo_controller.gd:_debuff_value_on_target_defense",
+      "scripts/solo/solo_controller.gd:_flank_goal",
+      "scripts/solo/solo_controller.gd:_modifier_delta",
+      "scripts/solo/solo_controller.gd:_modifier_value_on_attack",
+      "scripts/solo/solo_controller.gd:_modifier_value_on_defense",
+      "scripts/solo/solo_controller.gd:_shoot_ev_now",
+      "scripts/solo/solo_controller.gd:_solve_position",
+      "scripts/solo/solo_controller.gd:_spell_ev_for",
+      "scripts/solo/solo_controller.gd:activation_payoff",
+      "scripts/solo/solo_controller.gd:best_shoot_target_now",
+      "scripts/solo/solo_controller.gd:charge_dangerous_toll",
+      "scripts/solo/solo_controller.gd:hit_and_run_move",
+      "scripts/solo/solo_controller.gd:melee_futile_against",
+      "scripts/solo/solo_controller.gd:nearest_human_unit"
+    ],
+    "scripts/solo/ai_ev.gd:_below_half_live": [
+      "@planner_shared",
+      "scripts/solo/ai_ev.gd:ctx_for"
+    ],
+    "scripts/solo/ai_ev.gd:aircraft_hit_penalty": [
+      "@planner_shared",
+      "scripts/solo/ai_ev.gd:ctx_for"
+    ],
+    "scripts/solo/ai_ev.gd:_fortified_over_in": [
+      "@planner_shared",
+      "scripts/solo/ai_ev.gd:ctx_for"
+    ],
+    "scripts/solo/ai_ev.gd:_regen_target": [
+      "@planner_shared",
+      "scripts/solo/ai_ev.gd:ctx_for"
+    ],
+    "scripts/solo/ai_ev.gd:takedown_rule_for_profile": [
+      "@hit_save_shared",
+      "@planner_shared",
+      "scripts/solo/solo_controller.gd:_all_weapon_rules",
+      "scripts/solo/ai_ev.gd:stamp_sergeant"
+    ],
+    "scripts/solo/ai_ev.gd:over_in_gate": [
+      "@hit_save_shared",
+      "@planner_shared",
+      "scripts/solo/ai_ev.gd:stamp_sergeant"
+    ],
+    "scripts/solo/ai_ev.gd:bane_applies": [
+      "@hit_save_shared",
+      "@planner_shared",
+      "scripts/solo/ai_ev.gd:profile_ev"
+    ],
+    "scripts/solo/ai_ev.gd:stamp_sergeant": [
+      "@move_tree",
+      "scripts/main.gd:_run_ai_shooting",
+      "scripts/solo/solo_controller.gd:_aircraft_heading",
+      "scripts/solo/solo_controller.gd:_book_attack_claims",
+      "scripts/solo/solo_controller.gd:_debuff_value_on_target_attack",
+      "scripts/solo/solo_controller.gd:_debuff_value_on_target_defense",
+      "scripts/solo/solo_controller.gd:_flank_goal",
+      "scripts/solo/solo_controller.gd:_modifier_delta",
+      "scripts/solo/solo_controller.gd:_modifier_value_on_attack",
+      "scripts/solo/solo_controller.gd:_modifier_value_on_defense",
+      "scripts/solo/solo_controller.gd:_shoot_ev_now",
+      "scripts/solo/solo_controller.gd:_solve_position",
+      "scripts/solo/solo_controller.gd:activation_payoff",
+      "scripts/solo/solo_controller.gd:best_shoot_target_now",
+      "scripts/solo/solo_controller.gd:charge_dangerous_toll",
+      "scripts/solo/solo_controller.gd:melee_futile_against",
+      "scripts/solo/solo_controller.gd:nearest_human_unit"
+    ],
+    "scripts/solo/ai_ev.gd:_alias_gate_fires": [
+      "@planner_shared",
+      "scripts/solo/ai_ev.gd:profile_ev"
+    ],
+    "scripts/solo/ai_ev.gd:profile_ev": [
+      "@planner_shared",
+      "scripts/main.gd:_solo_pick_overlay_target",
+      "scripts/solo/ai_ev.gd:classify"
+    ],
+    "scripts/solo/ai_ev.gd:block_chance": [
+      "@planner_shared",
+      "scripts/solo/ai_combat_math.gd:hit_ev",
+      "scripts/solo/ai_ev.gd:block_chance_from",
+      "scripts/solo/ai_ev.gd:profile_ev"
+    ],
+    "scripts/solo/ai_ev.gd:versatile_best_mode": [
+      "@planner_shared",
+      "scripts/solo/core_activation.gd:_versatile_context",
+      "scripts/solo/ai_ev.gd:profile_ev"
+    ],
+    "scripts/solo/ai_ev.gd:shoot_ev": [
+      "@move_tree",
+      "scripts/solo/ai_position.gd:_evaluate",
+      "scripts/solo/ai_spell.gd:_side_ev",
+      "scripts/solo/solo_controller.gd:_aircraft_heading",
+      "scripts/solo/solo_controller.gd:_book_attack_claims",
+      "scripts/solo/solo_controller.gd:_flank_goal",
+      "scripts/solo/solo_controller.gd:_shoot_ev_now",
+      "scripts/solo/solo_controller.gd:activation_payoff",
+      "scripts/solo/solo_controller.gd:best_shoot_target_now",
+      "scripts/solo/solo_controller.gd:nearest_human_unit"
+    ],
+    "scripts/solo/ai_ev.gd:melee_ev": [
+      "@planner_shared",
+      "scripts/solo/ai_ev.gd:classify",
+      "scripts/solo/ai_spell.gd:_side_ev",
+      "scripts/solo/solo_controller.gd:melee_futile_against"
+    ],
+    "scripts/solo/ai_ev.gd:ravage_ev": [
+      "@planner_shared"
+    ],
+    "scripts/solo/ai_ev.gd:impact_ev": [
+      "@planner_shared"
+    ],
+    "scripts/solo/ai_ev.gd:charge_score": [
+      "@move_tree",
+      "scripts/solo/solo_controller.gd:activation_payoff",
+      "scripts/solo/solo_controller.gd:charge_dangerous_toll",
+      "scripts/solo/solo_controller.gd:nearest_human_unit"
+    ],
+    "scripts/main.gd:_solo_apply_strafing": [
+      "scripts/main.gd:_solo_activate_one_ai_body",
+      "scripts/main.gd:_solo_pay_dangerous",
+      "@beats"
+    ],
+    "scripts/main.gd:_solo_human_strafing": [
+      "scripts/main.gd:_on_units_dropped"
+    ],
+    "scripts/main.gd:solo_begin_spot": [
+      "scripts/radial_menu_controller.gd:_solo_begin_spot"
+    ],
+    "scripts/solo/solo_controller.gd:_act": [
+      "scripts/solo/solo_controller.gd:activate_next_ai_unit",
+      "scripts/table_opponent_layer.gd:_unhandled_key_input"
+    ],
+    "scripts/solo/solo_controller.gd:_solve_position": [
+      "@move_tree",
+      "scripts/solo/solo_controller.gd:hit_and_run_move"
+    ],
+    "scripts/solo/solo_controller.gd:_plan_for_round": [
+      "@move_tree",
+      "scripts/solo/solo_controller.gd:_commander_ranged_hold",
+      "scripts/solo/solo_controller.gd:_nearest_uncontrolled_objective"
+    ],
+    "scripts/solo/solo_controller.gd:prime_round_plan": [
+      "scripts/main.gd:_run_solo_ai_turn",
+      "scripts/main.gd:_solo_pump"
+    ],
+    "scripts/solo/solo_controller.gd:_difficulty_target_pick": [
+      "scripts/solo/solo_controller.gd:nearest_human_unit"
+    ],
+    "scripts/coherency_checker.gd:_get_edge_distance_in_direction": [
+      "scripts/coherency_checker.gd:get_ground_edge_point"
+    ],
+    "scripts/coherency_checker.gd:check_unit_coherency": [
+      "scripts/coherency_visualizer.gd:show_coherency",
+      "scripts/main.gd:table_warn_at_end",
+      "scripts/unit_dock.gd:_is_coherent"
+    ],
+    "scripts/main.gd:_solo_activation_self_wounds": [
+      "scripts/solo/core_activation.gd:human_charge",
+      "scripts/solo/core_activation.gd:run_ai_charge"
+    ],
+    "scripts/main.gd:_solo_apply_morale_outcome": [
+      "scripts/main.gd:_solo_core_morale_test",
+      "scripts/solo/core_activation.gd:_step_effect"
+    ],
+    "scripts/main.gd:_solo_apply_picked_wound": [
+      "scripts/main.gd:_solo_prompt_wound_allocation"
+    ],
+    "scripts/main.gd:_solo_apply_wounds": [
+      "scripts/main.gd:_solo_apply_morale_outcome",
+      "scripts/main.gd:_solo_core_morale_test",
+      "scripts/solo/core_activation.gd:_step_effect"
+    ],
+    "scripts/main.gd:_solo_armor_rating": [
+      "scripts/main.gd:_solo_armored_defense",
+      "scripts/main.gd:_solo_log_armor"
+    ],
+    "scripts/main.gd:_solo_armored_defense": [
+      "scripts/main.gd:_solo_log_armor",
+      "scripts/main.gd:_solo_pick_overlay_target"
+    ],
+    "scripts/main.gd:_solo_defense_holder": [
+      "scripts/main.gd:_solo_armored_defense",
+      "scripts/main.gd:_solo_defense_signer",
+      "scripts/main.gd:_solo_log_armor",
+      "scripts/main.gd:_solo_log_save_threshold",
+      "scripts/main.gd:_solo_majority_in_cover",
+      "scripts/main.gd:_solo_regen_pick",
+      "scripts/main.gd:_solo_unit_base_radius_m"
+    ],
+    "scripts/main.gd:_solo_end_round": [
+      "scripts/main.gd:_do_next_round",
+      "scripts/main.gd:_solo_after_activation"
+    ],
+    "scripts/main.gd:_solo_final_round_active": [
+      "scripts/main.gd:_on_next_round",
+      "scripts/main.gd:_update_round_button"
+    ],
+    "scripts/main.gd:_solo_has_los": [
+      "scripts/main.gd:_solo_update_los_line"
+    ],
+    "scripts/main.gd:_solo_los_blockers": [
+      "scripts/main.gd:_solo_los_refusal_detail",
+      "scripts/main.gd:_solo_true_los_callable",
+      "scripts/main.gd:drag_line_to"
+    ],
+    "scripts/main.gd:_solo_los_chain_ids": [
+      "scripts/main.gd:_solo_los_blockers",
+      "scripts/main.gd:_solo_true_los_callable"
+    ],
+    "scripts/main.gd:_solo_majority_in_cover": [
+      "scripts/main.gd:_solo_majority_in_cover",
+      "scripts/main.gd:_solo_pick_overlay_target",
+      "scripts/main.gd:_solo_regen_pick"
+    ],
+    "scripts/main.gd:_solo_mission_rounds": [
+      "scripts/main.gd:_ensure_solo_controller",
+      "scripts/main.gd:_solo_apply_mission_if_chosen",
+      "tools/arena_match.gd:_run"
+    ],
+    "scripts/main.gd:_solo_mobile_marker_round_start": [
+      "scripts/main.gd:_solo_round_start"
+    ],
+    "scripts/main.gd:_solo_model_in_cover": [
+      "scripts/main.gd:_solo_majority_in_cover"
+    ],
+    "scripts/main.gd:_solo_prompt_wound_allocation": [
+      "scripts/main.gd:_solo_apply_wounds",
+      "scripts/main.gd:_solo_pick_wound_slots"
+    ],
+    "scripts/main.gd:_solo_round_start": [
+      "scripts/main.gd:_solo_end_round"
+    ],
+    "scripts/main.gd:_solo_shot_eligibility": [
+      "scripts/solo/core_activation.gd:_present",
+      "scripts/solo/core_activation.gd:_record_shots"
+    ],
+    "scripts/main.gd:_solo_shred_facet_applies": [
+      "scripts/main.gd:_solo_stamp_unit_shred"
+    ],
+    "scripts/main.gd:_solo_shred_facet_name": [
+      "scripts/main.gd:_solo_shred_facet_applies"
+    ],
+    "scripts/main.gd:_solo_stamp_unit_shred": [
+      "scripts/main.gd:_run_ai_shooting",
+      "scripts/main.gd:_solo_apply_strafing"
+    ],
+    "scripts/main.gd:_solo_total_rounds": [
+      "scripts/main.gd:_hotseat_end_round",
+      "scripts/main.gd:_solo_capture_for_morale",
+      "scripts/main.gd:_solo_core_round_end",
+      "scripts/main.gd:_solo_end_round",
+      "scripts/main.gd:_solo_run_both_ai_game",
+      "scripts/main.gd:_solo_show_game_summary"
+    ],
+    "scripts/main.gd:_solo_unit_los_height_m": [
+      "scripts/main.gd:_solo_apply_wounds",
+      "scripts/main.gd:_solo_has_los",
+      "scripts/main.gd:_solo_los_refusal_detail",
+      "scripts/main.gd:_solo_true_los_callable",
+      "scripts/main.gd:_vfx_hit_strip",
+      "scripts/main.gd:_vfx_unit_eye",
+      "scripts/main.gd:_vfx_volley"
+    ],
+    "scripts/main.gd:_solo_unit_rating": [
+      "scripts/main.gd:_solo_armor_rating"
+    ],
+    "scripts/main.gd:_solo_unit_tough": [
+      "scripts/main.gd:_solo_pick_overlay_target"
+    ],
+    "scripts/main.gd:_solo_unit_wounds_now": [
+      "scripts/main.gd:_solo_activate_one_ai_body",
+      "scripts/main.gd:_solo_activation_self_wounds",
+      "scripts/main.gd:_solo_below_half_strength",
+      "scripts/main.gd:_solo_snapshot_activation_wounds",
+      "scripts/solo/core_activation.gd:human_charge",
+      "scripts/solo/core_activation.gd:run_ai_charge"
+    ],
+    "scripts/main.gd:_solo_wound_choice_matters": [
+      "scripts/main.gd:_solo_apply_wounds",
+      "scripts/solo/core_activation.gd:_cast_wound_chooser",
+      "scripts/solo/core_activation.gd:human_shoot_split",
+      "scripts/solo/core_activation.gd:run_ai"
+    ],
+    "scripts/main.gd:_solo_wound_models": [
+      "scripts/main.gd:_reinforcement_sacrifice",
+      "scripts/main.gd:_solo_apply_wounds"
+    ],
+    "scripts/main.gd:solo_spend_speed_feat": [
+      "scripts/radial_menu_controller.gd:_solo_spend_speed_feat"
+    ],
+    "scripts/solo/mission_catalog.gd:vip_start": [
+      "scripts/main.gd:_solo_vip_pick_finished",
+      "scripts/main.gd:_solo_vip_setup"
+    ],
+    "scripts/solo/solo_controller.gd:_act_regroup": [
+      "scripts/solo/solo_controller.gd:_act"
+    ],
+    "scripts/solo/solo_controller.gd:_corridor_forced_through": [
+      "scripts/solo/solo_controller.gd:charge_dangerous_toll"
+    ],
+    "scripts/solo/solo_controller.gd:_has_los": [
+      "scripts/solo/solo_controller.gd:_act",
+      "scripts/solo/solo_controller.gd:_act_aircraft",
+      "scripts/solo/solo_controller.gd:_aura_casters",
+      "scripts/solo/solo_controller.gd:_commander_ranged_hold",
+      "scripts/solo/solo_controller.gd:_no_shot_reason",
+      "scripts/solo/solo_controller.gd:_terrain_meter",
+      "scripts/solo/solo_controller.gd:best_shoot_target_now",
+      "scripts/solo/solo_controller.gd:delayed_action_pass_choice",
+      "scripts/solo/solo_controller.gd:execute_intent",
+      "scripts/solo/solo_controller.gd:spell_candidates"
+    ],
+    "scripts/solo/solo_controller.gd:_pull_stragglers_coherent_world": [
+      "scripts/solo/solo_controller.gd:_finalize_placement"
+    ],
+    "scripts/solo/solo_controller.gd:_shroud_gone": [
+      "scripts/solo/solo_controller.gd:melee_shroud_charge_in"
+    ],
+    "scripts/solo/solo_controller.gd:apply_wounds_to_models": [
+      "scripts/main.gd:_solo_wound_models"
+    ],
+    "scripts/solo/solo_controller.gd:bounding_worst_reach_in": [
+      "scripts/movement_range_controller.gd:_with_bounding"
+    ],
+    "scripts/solo/solo_controller.gd:chain_casualty_order": [
+      "scripts/solo/solo_controller.gd:apply_wounds_to_models",
+      "scripts/solo/solo_controller.gd:deadly_pick"
+    ],
+    "scripts/solo/solo_controller.gd:charge_from_in": [
+      "scripts/solo/solo_controller.gd:execute_intent",
+      "scripts/solo/solo_controller.gd:shoot_reach_gap_in"
+    ],
+    "scripts/solo/solo_controller.gd:charge_illegal_why": [
+      "scripts/solo/solo_controller.gd:_act",
+      "scripts/solo/solo_controller.gd:player_intent",
+      "scripts/solo/solo_controller.gd:suggest_target"
+    ],
+    "scripts/solo/solo_controller.gd:combined_alive": [
+      "scripts/main.gd:_los_unit_centre",
+      "scripts/main.gd:_on_battle_log_dead",
+      "scripts/main.gd:_solo_activate_one_ai_body",
+      "scripts/main.gd:_solo_activation_unit_gone",
+      "scripts/main.gd:_solo_below_half_strength",
+      "scripts/main.gd:_solo_combined_alive",
+      "scripts/main.gd:_solo_has_los",
+      "scripts/main.gd:_solo_rule_float",
+      "scripts/main.gd:_solo_update_los_line",
+      "scripts/main.gd:_solo_validate_target",
+      "scripts/opr_army_manager.gd:rebuild_tray_groups",
+      "scripts/solo/solo_controller.gd:best_shoot_target_now",
+      "scripts/solo/solo_controller.gd:nearest_human_unit"
+    ],
+    "scripts/solo/solo_controller.gd:eligible_ai_units": [
+      "scripts/main.gd:_solo_after_activation",
+      "scripts/main.gd:_solo_end_round",
+      "scripts/main.gd:_solo_pump",
+      "scripts/main.gd:_solo_side_has_eligible",
+      "scripts/solo/solo_controller.gd:activate_next_ai_unit",
+      "scripts/solo/solo_controller.gd:delayed_action_pass_choice",
+      "scripts/solo/solo_controller.gd:peek_next_ai_unit"
+    ],
+    "scripts/solo/solo_controller.gd:eligible_units_for": [
+      "scripts/main.gd:_solo_after_activation",
+      "scripts/main.gd:_solo_end_round",
+      "scripts/main.gd:solo_begin_pass",
+      "scripts/solo/solo_controller.gd:coordinate_candidates",
+      "scripts/solo/solo_controller.gd:delayed_action_pass_choice",
+      "scripts/solo/solo_controller.gd:eligible_ai_units",
+      "scripts/solo/solo_controller.gd:units_left_for"
+    ],
+    "scripts/solo/solo_controller.gd:hit_and_run_move": [
+      "scripts/main.gd:_solo_activate_one_ai_body"
+    ],
+    "scripts/solo/solo_controller.gd:lending_blocked_by_shaken": [
+      "scripts/solo/solo_controller.gd:_aura_casters",
+      "scripts/solo/solo_controller.gd:shaken_lenders"
+    ],
+    "scripts/solo/solo_controller.gd:majority_in_cover": [
+      "scripts/solo/solo_controller.gd:_act",
+      "scripts/solo/solo_controller.gd:_aircraft_heading",
+      "scripts/solo/solo_controller.gd:_book_attack_claims",
+      "scripts/solo/solo_controller.gd:_debuff_value_on_target_attack",
+      "scripts/solo/solo_controller.gd:_debuff_value_on_target_defense",
+      "scripts/solo/solo_controller.gd:_flank_goal",
+      "scripts/solo/solo_controller.gd:_modifier_delta",
+      "scripts/solo/solo_controller.gd:_modifier_value_on_attack",
+      "scripts/solo/solo_controller.gd:_modifier_value_on_defense",
+      "scripts/solo/solo_controller.gd:_overlay_descriptor",
+      "scripts/solo/solo_controller.gd:_shoot_ev_now",
+      "scripts/solo/solo_controller.gd:_solve_position",
+      "scripts/solo/solo_controller.gd:_terrain_meter",
+      "scripts/solo/solo_controller.gd:activation_payoff",
+      "scripts/solo/solo_controller.gd:best_shoot_target_now",
+      "scripts/solo/solo_controller.gd:charge_dangerous_toll",
+      "scripts/solo/solo_controller.gd:melee_futile_against",
+      "scripts/solo/solo_controller.gd:nearest_human_unit"
+    ],
+    "scripts/solo/solo_controller.gd:max_activation_advance_bonus_in": [
+      "scripts/solo/battle_sim.gd:unit_profile_dyn",
+      "tools/plain_state_replay.gd:_stand_in_unit"
+    ],
+    "scripts/solo/solo_controller.gd:melee_shroud_charge_in": [
+      "scripts/solo/solo_controller.gd:_act",
+      "scripts/solo/solo_controller.gd:_commander_close_order",
+      "scripts/solo/solo_controller.gd:activation_payoff",
+      "scripts/solo/solo_controller.gd:charge_illegal_why",
+      "scripts/solo/solo_controller.gd:player_intent"
+    ],
+    "scripts/solo/solo_controller.gd:model_in_cover": [
+      "scripts/main.gd:_solo_model_in_cover"
+    ],
+    "scripts/solo/solo_controller.gd:nearest_melee_gap_in": [
+      "scripts/lesson_facts.gd:_enemy_gap_in",
+      "scripts/main.gd:_run_player_intent",
+      "scripts/main.gd:_solo_aura_hero_for_morale",
+      "scripts/main.gd:_solo_coordinate_pick",
+      "scripts/main.gd:_solo_ebr_relay_gap",
+      "scripts/main.gd:_solo_target_refusal",
+      "scripts/main.gd:_solo_try_coordinate_ai",
+      "scripts/main.gd:_solo_validate_target",
+      "scripts/main.gd:_solo_warn_ambush_proximity",
+      "scripts/main.gd:solo_begin_spot",
+      "scripts/solo/solo_controller.gd:_act",
+      "scripts/solo/solo_controller.gd:_act_disembark",
+      "scripts/solo/solo_controller.gd:_commander_close_order",
+      "scripts/solo/solo_controller.gd:_nearest_enemy_where",
+      "scripts/solo/solo_controller.gd:activate_next_ai_unit",
+      "scripts/solo/solo_controller.gd:activation_payoff",
+      "scripts/solo/solo_controller.gd:ambush_redeploy_ai_decision",
+      "scripts/solo/solo_controller.gd:caster_conduit",
+      "scripts/solo/solo_controller.gd:charge_dangerous_toll",
+      "scripts/solo/solo_controller.gd:charge_illegal_why",
+      "scripts/solo/solo_controller.gd:coordinate_candidates",
+      "scripts/solo/solo_controller.gd:delayed_action_pass_choice",
+      "scripts/solo/solo_controller.gd:ebr_relay_has_hero",
+      "scripts/solo/solo_controller.gd:melee_futile_against",
+      "scripts/solo/solo_controller.gd:nearest_human_unit",
+      "scripts/solo/solo_controller.gd:preview_intent",
+      "scripts/solo/solo_controller.gd:spell_candidates",
+      "tools/position_parity.gd:_one"
+    ],
+    "scripts/solo/solo_controller.gd:nearest_melee_pair_info": [
+      "scripts/main.gd:_solo_validate_target",
+      "scripts/solo/solo_controller.gd:charge_from_in",
+      "scripts/solo/solo_controller.gd:nearest_melee_gap_in"
+    ],
+    "scripts/solo/solo_controller.gd:pending_replies_at_round_start": [
+      "scripts/main.gd:_solo_end_round"
+    ],
+    "scripts/solo/solo_controller.gd:shaken_lenders": [
+      "scripts/main.gd:_solo_log_shaken_lenders"
+    ],
+    "scripts/solo/solo_controller.gd:within_melee_height": [
+      "scripts/solo/solo_controller.gd:nearest_melee_pair_info",
+      "scripts/solo/solo_controller.gd:striking_models",
+      "scripts/solo/solo_controller.gd:striking_models_for"
+    ],
+    "scripts/solo/solo_controller.gd:wound_pick_eligible": [
+      "scripts/main.gd:_solo_prompt_wound_allocation"
+    ],
+    "scripts/two_human_turn.gd:after_activation": [
+      "scripts/main.gd:hotseat_record_activation"
+    ],
+    "scripts/two_human_turn.gd:can_activate": [
+      "scripts/two_human_turn.gd:after_activation"
+    ],
+    "scripts/two_human_turn.gd:next_round_opener": [
+      "scripts/main.gd:_do_next_round",
+      "scripts/main.gd:_hotseat_end_round"
+    ],
+    "scripts/two_human_turn.gd:start_round": [
+      "scripts/main.gd:_hotseat_start_round"
+    ],
+    "scripts/solo/rules_registry.gd:best_primitive_param": [
+      "scripts/solo/solo_controller.gd:shooting_range_bonus"
+    ]
   },
   "owners": {
-    "groups": ["hit_save_shared", "dangerous_morale", "beats", "move_tree"],
+    "groups": [
+      "hit_save_shared",
+      "dangerous_morale",
+      "beats",
+      "move_tree"
+    ],
     "retire": {
       "ai_volley": "P4.D-41/H-28",
       "human_volley": "P4.D-43/H-34",
@@ -618,21 +2059,32 @@
         "scripts/main.gd:_on_units_dropped": "beats_strafing",
         "scripts/main.gd:_solo_human_strafing": "beats_strafing"
       },
-      "move_tree": {"scripts/main.gd:_run_solo_ai_turn": "move_tree_decision", "scripts/main.gd:_solo_pump": "move_tree_decision", "scripts/solo/solo_controller.gd:_act": "move_tree_decision", "scripts/solo/solo_controller.gd:_commander_ranged_hold": "move_tree_decision", "scripts/solo/solo_controller.gd:_nearest_uncontrolled_objective": "move_tree_decision", "scripts/solo/solo_controller.gd:activate_next_ai_unit": "move_tree_decision", "scripts/solo/solo_controller.gd:hit_and_run_move": "move_tree_decision", "scripts/solo/solo_controller.gd:nearest_human_unit": "move_tree_decision", "scripts/solo/solo_controller.gd:prime_round_plan": "move_tree_decision", "scripts/table_opponent_layer.gd:_unhandled_key_input": "move_tree_decision"}
+      "move_tree": {
+        "scripts/main.gd:_run_solo_ai_turn": "move_tree_decision",
+        "scripts/main.gd:_solo_pump": "move_tree_decision",
+        "scripts/solo/solo_controller.gd:_act": "move_tree_decision",
+        "scripts/solo/solo_controller.gd:_commander_ranged_hold": "move_tree_decision",
+        "scripts/solo/solo_controller.gd:_nearest_uncontrolled_objective": "move_tree_decision",
+        "scripts/solo/solo_controller.gd:activate_next_ai_unit": "move_tree_decision",
+        "scripts/solo/solo_controller.gd:hit_and_run_move": "move_tree_decision",
+        "scripts/solo/solo_controller.gd:nearest_human_unit": "move_tree_decision",
+        "scripts/solo/solo_controller.gd:prime_round_plan": "move_tree_decision",
+        "scripts/table_opponent_layer.gd:_unhandled_key_input": "move_tree_decision"
+      }
     }
   },
   "tag_vocabulary": "erlkoenig live_helper table_live tree gd_search table_dead tools_only test_only dead",
   "planner_tags": {
     "scripts/solo/ai_combat_math.gd": {
       "table_dead": "hit_mod_worth_logging",
-      "table_live": "battleborn_recovers cond_met conditional_ap_bonus deadly_multiplier deadly_regen_dealt reliable_quality",
+      "table_live": "battleborn_recovers deadly_multiplier deadly_regen_dealt reliable_quality",
       "tree": "impact_total_dice"
     },
     "scripts/solo/ai_ev.gd": {
       "erlkoenig": "most_models_family_on most_models_of rule_on_all_models rule_on_most_models unit_rating",
       "live_helper": "aura_granted_rule aura_granted_rules",
       "table_dead": "",
-      "table_live": "_alias_gate_fires _below_half_live _brace_cut _fortified_over_in _parry_cancels _parry_carrier_dice _parry_dice _regen_target _stamp_map_cover_regen _stamp_weapon_bane_alias aircraft_hit_penalty bane_applies block_chance brace_unit_rule ctx_for facet_applies guarded_family_on has_exact_rule lacerate_only melee_evasion_on over_in_gate profile_ev regen_family_on rule_on_defence_family stamp_conditional_ap stamp_sergeant takedown_rule_for_profile versatile_best_mode",
+      "table_live": "_alias_gate_fires _below_half_live _brace_cut _fortified_over_in _parry_cancels _parry_carrier_dice _parry_dice _regen_target _stamp_map_cover_regen _stamp_weapon_bane_alias aircraft_hit_penalty bane_applies block_chance brace_unit_rule ctx_for facet_applies guarded_family_on has_exact_rule lacerate_only melee_evasion_on over_in_gate profile_ev regen_family_on rule_on_defence_family stamp_sergeant takedown_rule_for_profile versatile_best_mode",
       "tree": "block_chance_from charge_score classify impact_ev melee_ev ravage_ev shoot_ev"
     },
     "scripts/solo/ai_planner.gd": {

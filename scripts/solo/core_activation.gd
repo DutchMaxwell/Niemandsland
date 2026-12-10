@@ -1028,8 +1028,12 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			held_defender_steps += lines.filter(func(l: Dictionary) -> bool: return str(l.get("rule", "")) == "hit_and_run_held").size()
 			var prev_cl2 := _charge_landing
 			_charge_landing = prev_cl2 or is_charge
+			var prev_actor := _beat_actor
+			if not ai and prev_actor == null and not _beats_paid(transcript):
+				_beat_actor = unit   # #4316: no table runs a player's beats, the core resolves them with the action: it writes them first
 			await land_delta(main, _tokens_the_core_changed(core, h, r.get("delta", [])), start_models, landed,
 				new_breaks(core, h, r.get("illegal", [])))
+			_beat_actor = prev_actor
 			_charge_landing = prev_cl2
 			if not keep_handle:
 				core.release(int(r.get("handle", 0)))
@@ -1089,6 +1093,12 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	push_error("CoreActivation.drive: %s still needs dice after %d steps" % [unit.get_name(), MAX_STEPS])
 	r.merge({"steps": MAX_STEPS, "core_us": core_us, "max_us": max_us}, true)
 	return r
+
+
+## Whether `transcript` says the table paid the activation's pre-attack beats (`paid` entry, `beats` true): then the core does
+## not resolve them, else it does (a player's door since #4316 never pays them on the table).
+static func _beats_paid(transcript: Array) -> bool:
+	return transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "paid" and bool(e.get("beats", false)))
 
 
 ## Step 42 (O21): the weapon named by the core's last shot line ("<shooter> fires <weapon> at <target> — <n> hits",
@@ -2390,14 +2400,6 @@ static func _record_shots(main, unit: GameUnit, target: GameUnit, shots: Array, 
 	return rolling if not rolling.is_empty() else shots
 
 
-## P4.D-30b1: the Piercing Tag pool of the target. The core spent its own copy (and applied the +AP), so the table's
-## pool never moved and the spend line was never written. The table's own spend, once per volley, at the volley's first
-## hit roll (a refusal never gets here, so the table's volley after it cannot spend twice): the pool, the sync and the line.
-## The AP it returns is not used: the core's volley carries it.
-static func _spend_tag(main, target: GameUnit) -> void:
-	main._solo_spend_piercing_tag(target)
-
-
 ## The melee show on the core's steps (presentation only: stage cards and hit cues, no die, no state, no log line). `show` holds the
 ## open card's title (`cur`), the charger (`att`), the charged unit (`def`) and the unit of the last hit roll (`striker`). A card
 ## is titled when it closes, so a line can still rename the open one (the Impact dice are thrown before the line that names them).
@@ -2461,7 +2463,6 @@ static func _present(main, unit: GameUnit, target: GameUnit, shots: Array, st: D
 	var kind := str(a.get("kind", ""))
 	# Step 42c-2: the rows at the first hit roll, or at the end; never at a refusal (the table then writes them).
 	if not st.has("rolling") and (ev == "done" or (ev == "throw" and kind == "attack")):
-		_spend_tag(main, target)
 		st["rolling"] = _record_shots(main, unit, target, shots, st["moved"])
 	shots = st.get("rolling", shots)
 	var n: int = st["n"]
@@ -2600,9 +2601,6 @@ static func _target_refused(unit: GameUnit, target: GameUnit, why: String) -> Di
 static func _present_human(main, unit: GameUnit, target: GameUnit, shots: Array, st: Dictionary, ev: String, a: Dictionary,
 		faces: Array) -> void:
 	var kind := str(a.get("kind", ""))
-	if not st.has("tagged") and (ev == "done" or (ev == "throw" and kind == "attack")):
-		st["tagged"] = true
-		_spend_tag(main, target)
 	var n: int = st["n"]
 	var prev := str((shots[clampi(n - 1, 0, shots.size() - 1)]["profile"] as Dictionary).get("name", "weapon"))
 	if ev == "throw" and kind == "attack":
@@ -2751,8 +2749,9 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 
 ## AoF: Regiments p.9 ("remove one model as a casualty from the back row"): a landing on a regiment goes on its wound pool
 ## (`apply_regiment_wounds`), as the table's own `_solo_apply_wounds` does, so the counter, the rearmost models and the tray
-## stay one and a later pooled wound revives nobody. The core's per-slot picks give only the count: `done["regw:<unit>"]` keeps
-## each capture slot's wounds as the core left them. The models the pool took are remembered in `done` for `land_delta`.
+## stay one and a later pooled wound revives nobody. `done["regw:<unit>"]` keeps each capture slot's wounds as the core left
+## them; a model the core picked out of the back-row order keeps its own (`_regiment_picks`, `Regiment.picked`). The models
+## the pool took are remembered in `done` for `land_delta`.
 static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: String, by_slot: Array, done: Dictionary) -> void:
 	var wkey := "regw:%s" % gu.unit_id
 	if not done.has(wkey):
@@ -2780,11 +2779,30 @@ static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: Stri
 		if alive.size() > 1:
 			main.opr_army_manager.apply_regiment_wounds(reg, int(reg.wounds_taken) + pool_left - 1)
 		await main._solo_split_from_last_model(gu, gu.get_alive_models()[0] as ModelInstance)
-	main.opr_army_manager.apply_regiment_wounds(reg, final_taken)
+	main.opr_army_manager.apply_regiment_wounds(reg, final_taken, _regiment_picks(gu, by_slot, core_w))
 	main._core_said_losses = false
 	for i in alive.size():
 		if not (alive[i] as ModelInstance).is_alive:
 			done["%s:r%d" % [key, i]] = alive[i]
+
+
+## The core's picks on a regiment (a Takedown's model, AoF:R 3.5.1 p.16): walking the models back to front, the pool's own
+## order is a dead back row, then at most one model it is soaking, then whole models; a model that lost wounds past that
+## point was picked and keeps them (model index -> wounds). `core_w`: each capture slot's wounds as the core left them.
+static func _regiment_picks(gu: GameUnit, by_slot: Array, core_w: Array) -> Dictionary:
+	var picked := {}
+	var past_pool := false
+	for i in range(gu.models.size() - 1, -1, -1):
+		var m: ModelInstance = gu.models[i]
+		var s := by_slot.find(m)
+		var lost: int = maxi(m.wounds_max, 1) - (int(core_w[s]) if s >= 0 else 0)
+		if lost <= 0:
+			past_pool = true
+		elif past_pool:
+			picked[i] = lost
+		elif lost < maxi(m.wounds_max, 1):
+			past_pool = true   # the model the pool is soaking
+	return picked
 
 
 ## H-8 (Plan H): a pre-attack beat's push (Mind Control) as its own step event: the unit's living models, in capture slot order,
@@ -3217,9 +3235,10 @@ const BEAT_STAMPS := ["mind_control_moved_round", "piercing_spot_round", "spot_r
 	"reckless_rolled_round", "reckless_ap_round", "reckless_backfire_round"]
 ## Marker pools whose first writer is the rules core when the beats guard holds pre-attack beats (`_beat_actor != null`).
 const BEAT_POOLS := ["piercing_tag_markers", "tag_markers", "spot_markers"]
-## Marker pools only the rules core writes: it places them (the Spotter's 4+, R5; the Precision Tag beat) and spends them (the
-## table's spends left with #3566), so a count that differs from the table's lands as the core's own write, never a split.
-const CORE_POOLS := ["spot_markers", "tag_markers"]
+## Marker pools only the rules core writes: it places them (the Spotter's 4+, R5; the Precision and Piercing Tag beats) and spends
+## them (the table's spends left with #3566; the Piercing spend and its line are the core's too), so a count that differs from the
+## table's lands as the core's own write, never a split.
+const CORE_POOLS := ["spot_markers", "tag_markers", "piercing_tag_markers"]
 
 
 ## P4.0-4e: the per-unit once-per-round stamps the delta now carries (inventory class (a)). The table's own writer

@@ -187,8 +187,7 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
   does not yet hand back), and so does a shot at a joined hero whose unit has no models left. In a
   soak of 24 AI games and a 5-seed roster sweep every volley the engine took came out identical to
   the table's. Your own units' moves and shots are unchanged by this. Setting `NML_CORE_SLICE=allow`
-  before starting the game brings the old, narrower slice back for this release;
-  `NML_ONE_CORE_ACTIVATION=0` still turns the engine off entirely. (#3043)
+  before starting the game brings the old, narrower slice back for this release. (#3043)
 
 ### Changed — activations
 - **Your spells are resolved by the rules core, and you may still shoot after a cast.** At every seat (against the AI,
@@ -206,8 +205,7 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
   (Advance, Rush or Charge) is always on and the drag stops at its limit; the final positions are
   re-checked and an illegal move is refused with the reason. Online, both tables compare their state
   after each activation and correct a difference by themselves. Hotseat tables and Manual rooms play
-  as before. Setting the environment variable `NML_ONE_CORE_ACTIVATION=0` before starting the game
-  brings the old flow back.
+  as before. (The old-flow switch `NML_ONE_CORE_ACTIVATION=0` is retired: see the next entry.)
 - **The old table flow switch is deprecated and will be removed.** The rules core now decides every activation, so the
   developer switch `NML_ONE_CORE_ACTIVATION=0` (or `off`) no longer brings the old flow back: the game ignores it, says
   so once in the log ("the old table flow was removed; the rules core always runs"), and plays through the rules core.

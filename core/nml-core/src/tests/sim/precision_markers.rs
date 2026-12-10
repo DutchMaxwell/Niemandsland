@@ -237,6 +237,26 @@ use super::*;
         tray.all_lines().into_iter().map(|l| l.text).collect()
     }
 
+    /// Lines audit, Piercing: the Piercing Tag spend (one token under 3.6, the whole pool before) and a standing Piercing Target say
+    /// themselves on the door tray in the table's words (`_solo_spend_piercing_tag` wrote them; `ShootResult.log` only before).
+    /// RED on main: no tray line.
+    #[test]
+    fn the_piercing_spend_says_its_line_on_the_door_tray() {
+        let has = |lines: &[String], t: &str| lines.iter().any(|l| l == t);
+        let (mut st, mut statics) = buff_line();
+        statics[0].shoot = vec![gun("Rifle", 1, 24)];
+        st.piercing_tag_markers[2] = 2;
+        let v36 = tray_lines_of(&st, &statics, &buff_action(Some("b")), 13, crate::acts::EPOCH_73_V36);
+        assert!(has(&v36, "Piercing Tag: one token spent — +1 AP on this volley (1 left)"), "{v36:?}");
+        let old = tray_lines_of(&st, &statics, &buff_action(Some("b")), 13, crate::acts::EPOCH_61_PRECISION_MARKERS);
+        assert!(has(&old, "Piercing Tag: 2 markers spent — +AP(2) on this volley"), "{old:?}");
+        st.piercing_tag_persistent[2] = true;
+        let standing = tray_lines_of(&st, &statics, &buff_action(Some("b")), 13, crate::acts::EPOCH_73_V36);
+        assert!(has(&standing, "Piercing Target: +1 (Target) stands while b lives"), "{standing:?}");
+        let none = tray_lines_of(&buff_line().0, &statics, &buff_action(Some("b")), 13, crate::acts::EPOCH_73_V36);
+        assert!(none.iter().all(|l| !l.starts_with("Piercing")), "no pool, no line: {none:?}");
+    }
+
     /// Lines audit: the Spotter and Tag placements and spends, and the 3.6 Target placement, say themselves on the door tray in the
     /// table's words (they were `ShootResult.log` only). The Target says nothing below 73, as the table. RED on main: no tray line.
     #[test]
