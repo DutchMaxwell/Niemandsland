@@ -11556,23 +11556,20 @@ func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 	# The ring this arrival must keep, base to base: its own (GF v3.6 p.13 Ambush "over 9\" away from enemy units";
 	# Infiltrate "over 3\" away"), or an enemy's wider Repel Ambushers ("Enemy units using Ambush must be set up over
 	# 12\" away from this model's unit"). The worst shortfall is named.
+	# D7 (M5): the rules core judges the breach (`NmlCore.arrival_breach`); the table measures each enemy's gap.
 	var own_in: float = solo_controller._reserve_min_enemy_dist_m(gu) / SoloController.INCHES_TO_METERS
-	var worst := INF
-	var ring_in := own_in
-	var repel := false
+	var enemies: Array = []
 	for e in opr_army_manager.get_game_units_for_player(solo_controller.ai_slot):
 		var eu := e as GameUnit
 		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu):
 			continue
-		var repel_in: float = SoloController.repel_ambush_dist_m(eu) / SoloController.INCHES_TO_METERS
-		var need: float = maxf(own_in, repel_in)
-		var gap: float = solo_controller.nearest_melee_gap_in(gu, eu)
-		if gap < need and (worst == INF or need - gap > ring_in - worst):
-			worst = gap
-			ring_in = need
-			repel = repel_in > own_in
-	if worst == INF:
+		enemies.append([solo_controller.nearest_melee_gap_in(gu, eu), SoloController.repel_ambush_dist_m(eu) / SoloController.INCHES_TO_METERS])
+	var breach: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("arrival_breach", own_in, enemies)
+	if breach.is_empty():
 		return
+	var worst := float(breach["gap_in"])
+	var ring_in := float(breach["ring_in"])
+	var repel := bool(breach["repel"])
 	# Ambush Beacon (maintainer ruling): inside a friendly beacon's 6" EVERY enemy distance restriction
 	# falls away — the 9" ring and an enemy's Repel Ambushers 12" alike. A unit counts as deployed
 	# within 6" when ANY of its models is (the usual OPR "within X" reading for a unit). The waiver
@@ -11599,47 +11596,33 @@ func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 ## The friendly beacon covering `gu` ({} when none): ANY alive model of the unit inside a beacon
 ## circle of its OWN side puts the whole unit "within 6\" of this model".
 func _solo_beacon_cover_of(gu: GameUnit) -> Dictionary:
-	for cover in _solo_beacon_reads_of(gu):
-		if bool((cover as Dictionary)["covered"]):
-			return cover
-	return {}
+	return _solo_beacon_reads_of(gu)["cover"]
 
 
 ## The NEAREST friendly beacon to any model of `gu` ({} when the side has none) — covered or not.
 func _solo_nearest_beacon_of(gu: GameUnit) -> Dictionary:
-	var best: Dictionary = {}
-	for cover in _solo_beacon_reads_of(gu):
-		var c := cover as Dictionary
-		if best.is_empty() or float(c["dist_in"]) < float(best["dist_in"]):
-			best = c
-	return best
+	return _solo_beacon_reads_of(gu)["nearest"]
 
 
-## One beacon_cover read per alive model of `gu` (attached heroes included) against its OWN side's
-## beacons. The two readers above pick the covering / the nearest one from it.
-func _solo_beacon_reads_of(gu: GameUnit) -> Array:
-	var out: Array = []
+## The beacon reads of every alive model of `gu` (attached heroes included) against its OWN side's beacons, asked of
+## the rules core (`SoloController.beacon_reads_of`): {cover, nearest}, each {} when there is none.
+func _solo_beacon_reads_of(gu: GameUnit) -> Dictionary:
+	var none := {"cover": {}, "nearest": {}}
 	if solo_controller == null or gu == null:
-		return out
+		return none
 	var beacons: Array = solo_controller.beacon_points(int(gu.unit_properties.get("player_id", 0)))
 	if beacons.is_empty():
-		return out
-	var chain: Array = [gu]
-	if gu.has_method("get_attached_heroes"):
-		chain.append_array(gu.get_attached_heroes())
-	for c in chain:
+		return none
+	var models := PackedVector2Array()
+	for c in [gu] + (gu.get_attached_heroes() if gu.has_method("get_attached_heroes") else []):
 		var member := c as GameUnit
 		if member == null:
 			continue
 		for m in member.get_alive_models():
 			var mi := m as ModelInstance
-			if mi == null or mi.node == null or not is_instance_valid(mi.node):
-				continue
-			var p := mi.node.global_position
-			var cover: Dictionary = SoloController.beacon_cover(Vector2(p.x, p.z), beacons)
-			if not cover.is_empty():
-				out.append(cover)
-	return out
+			if mi != null and mi.node != null and is_instance_valid(mi.node):
+				models.append(Vector2(mi.node.global_position.x, mi.node.global_position.z))
+	return SoloController.beacon_reads_of(models, beacons)
 
 
 ## OPR: Fatigue lasts only until the end of the round — clear it from EVERY unit (both sides, heroes

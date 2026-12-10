@@ -85,6 +85,7 @@
       "groups": ["human_shoot"],
       "adapters": {
         "scripts/main.gd:_solo_log_target_refusal": "writes the refusal text the target check decided to the battle log",
+        "scripts/solo/rules_registry.gd:best_primitive_param": "reads the largest param of a primitive off the rules registry (data access); the caller decides",
         "scripts/main.gd:_solo_los_refusal_detail": "names the first blocker on the closest model lane for a refusal already decided; diagnosis text only",
         "scripts/main.gd:_solo_target_refusal": "refusal text for the player: builds the wording from the core's verdict and the table's own measure, decides nothing",
         "scripts/solo/core_activation.gd:say_old_flow_target": "one battle-log line on the old flow (NML_ONE_CORE_ACTIVATION=0), decides nothing",
@@ -214,6 +215,8 @@
         "scripts/solo/deployment_catalog.gd:zone_shapes": "reads the deployment zone catalogue (data access)",
         "scripts/solo/solo_controller.gd:ambush_redeploy_allowed": "packs the unit's profile, its living heroes' rules and its state flags for the core door may_ambush_redeploy; decides nothing",
         "scripts/solo/solo_controller.gd:reserve_claim_of": "packs the unit's profile for the core door reserve_claim and returns its answer; decides nothing",
+        "scripts/solo/solo_controller.gd:arrival_rings_of": "packs the unit's profile for the core door arrival_rings and returns its answer; decides nothing",
+        "scripts/solo/solo_controller.gd:beacon_reads_of": "hands the model positions and beacon points to the core door beacon_reads and names its answer; decides nothing",
         "scripts/solo/solo_controller.gd:reserve_claim_of_profile": "asks the core door reserve_claim for a bare profile (the tray stages units before any GameUnit exists); decides nothing",
         "scripts/opr_army_manager.gd:_tray_stages_as_ambush": "packs the tray unit's rule names, system and faction for the core door reserve_claim; decides nothing",
         "scripts/solo/solo_controller.gd:_deploy_base_rows": "marshals each model's base into the core deployment doors' query rows (deploy_place, deploy_settle); decides nothing",
