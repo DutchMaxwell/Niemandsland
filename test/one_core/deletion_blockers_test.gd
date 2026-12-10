@@ -1152,3 +1152,15 @@ func test_no_table_code_judges_the_arrival_warning() -> void:
 	var cover := _span(_source("res://scripts/solo/solo_controller.gd"), "static func beacon_cover(")
 	assert_bool(cover.contains("beacon_reads_of(")).override_failure_message("beacon_cover does not ask the core").is_true()
 	assert_bool(cover.contains("distance_to(")).override_failure_message("beacon_cover measures itself").is_false()
+
+
+## Code Red d2 (planner family): the rule facts of the AI estimate's unit context are the core's (`NmlCore.ev_unit_facts`,
+## `unit::table_unit_facts`); `AiEv.ctx_for` reads the unit into the door's view and asks. RED: put a twin back.
+func test_the_estimate_unit_facts_are_the_cores() -> void:
+	var src := _source("res://scripts/solo/ai_ev.gd")
+	assert_bool(_span(src, "static func ctx_for(").contains("core.ev_unit_facts(")).override_failure_message("ctx_for must ask the core").is_true()
+	for gone in ["static func regen_family_on(", "static func rule_on_defence_family(", "static func guarded_family_on(",
+			"static func melee_evasion_on(", "static func _brace_cut(", "static func _parry_dice(", "static func _parry_carrier_dice(",
+			"static func aircraft_hit_penalty(", "static func _fortified_over_in(", "static func _regen_target(",
+			"const REGEN_MOST_MODELS", "const MOST_MODELS_DEFENCE", "const MOST_MODELS_GUARDED", "const SELF_REPAIR_TARGET"]:
+		assert_bool(src.contains(gone)).override_failure_message("ai_ev.gd still holds %s" % gone).is_false()

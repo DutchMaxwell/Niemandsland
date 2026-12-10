@@ -46,11 +46,6 @@ const NEUTRAL_DEFENDER := {"defense": 4, "tough": 1, "models": 5}
 ## pass-through factor is 1 − P(5+) = 2/3.
 const REGENERATION_TARGET := 5
 
-## Self-Repair ignore target (wave-4 army-book rule, Robot Legions — official Army Forge text: each wound
-## ignored on a 6+) — expected pass-through factor 1 − P(6+) = 5/6. All models must carry the rule.
-const SELF_REPAIR_TARGET := 6
-
-
 # ===== Context builders (GameUnit → EV context; the readers main.gd's resolution delegates to) =====
 
 ## Whether ALL models of a unit carry `rule` — the trigger form of Stealth / Evasive / Shielded ("units
@@ -149,45 +144,6 @@ static func most_models_of(with_count: int, total: int) -> bool:
 	return with_count * 2 > total
 
 
-## Row MOR-02 (D-MOST): the Regeneration family names whose 3.6 text counts most models (Boosts keep all).
-const REGEN_MOST_MODELS := ["Regeneration", "Self-Repair", "Angelic Blessing", "Cursed Undead",
-	"Grounded Protection", "Knightborn", "Plaguebound", "Protected", "Protection Feat", "Warding",
-	"Resistance", "Spell Resistance"]
-
-
-## Most models for the names above from EPOCH_73_V36, else every model; `solo` = the Takedown unit of [1].
-## The core's twin is unit.rs `regen_family_on`.
-static func regen_family_on(unit: GameUnit, rule: String, solo: bool = false) -> bool:
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and rule in REGEN_MOST_MODELS:
-		return rule_on_most_models(unit, rule, solo)
-	return rule_on_all_models(unit, rule, solo)
-
-
-## MOR-05 — the Fortified and Shielded family names whose 3.6 wording says "most models" (the verified P1
-## list). The Guarded family is MOR-05b. The core's twin is unit.rs MOST_MODELS_DEFENCE.
-const MOST_MODELS_DEFENCE := ["Fortified", "Guardian", "Ossified", "Primeborn", "Warden", "Shielded"]
-
-
-## The all-models read of `rule`, except that from EPOCH_73_V36 the names above need only a strict majority.
-static func rule_on_defence_family(unit: GameUnit, rule: String, solo: bool = false) -> bool:
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and rule in MOST_MODELS_DEFENCE:
-		return rule_on_most_models(unit, rule, solo)
-	return rule_on_all_models(unit, rule, solo)
-
-
-## Row MOR-05b — the Guarded family names whose 3.6 wording says "most models". The core's twin is
-## unit.rs MOST_MODELS_GUARDED.
-const MOST_MODELS_GUARDED := ["Guarded", "Versatile Defense", "Sturdy", "Safety Gear", "Tenacious"]
-
-
-## Most models for the names above from EPOCH_73_V36, else every model; `solo` = the Takedown unit of [1].
-## The core's twin is unit.rs `guarded_family_on`.
-static func guarded_family_on(unit: GameUnit, rule: String, solo: bool = false) -> bool:
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and rule in MOST_MODELS_GUARDED:
-		return rule_on_most_models(unit, rule, solo)
-	return rule_on_all_models(unit, rule, solo)
-
-
 ## Row MOR-06 (D-MOST) — the names whose 3.6 text counts most models; the core's twin is unit.rs MOST_MODELS_MOR06.
 const MOST_MODELS_MOR06 := ["Steadfast", "Battleborn", "Honor Code", "Vale Oath",
 	"Enhanced Vale Oath", "Unmovable", "Evasive", "Melee Evasion", "Melee Shrouding",
@@ -200,25 +156,6 @@ static func most_models_family_on(unit: GameUnit, rule: String, solo: bool = fal
 	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and rule in MOST_MODELS_MOR06:
 		return rule_on_most_models(unit, rule, solo)
 	return rule_on_all_models(unit, rule, solo)
-
-
-## FAB-C10 (rules 3.6 Dodge): the melee-evasion -1 a target carries — the plain "Melee Evasion" family
-## plus any OTHER entry on the same primitive (Dodge today; never name-hardcoded), read exactly like the
-## table's _solo_hit_mod_info: a `most_models` entry only from EPOCH_73_V36 and only on a majority, the
-## plain all-models arm otherwise. The extra entry's -1 holds only while the unit is NOT Fatigued.
-static func melee_evasion_on(unit: GameUnit) -> bool:
-	if most_models_family_on(unit, "Melee Evasion"):
-		return true
-	if unit == null or unit.is_fatigued:
-		return false
-	for e in RulesRegistry.unit_rules_of_primitive(unit, "Melee Evasion"):
-		var name := str((e as Dictionary)["name"])
-		if bool(((e as Dictionary).get("params", {}) as Dictionary).get("most_models", false)):
-			if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 and rule_on_most_models(unit, name):
-				return true
-		elif rule_on_all_models(unit, name):
-			return true
-	return false
 
 
 ## EXACT unit-rule check — has_special_rule matches by PREFIX, so "Unpredictable" would false-positive
@@ -337,69 +274,6 @@ static func brace_unit_rule(member: GameUnit) -> Dictionary:
 	return {}
 
 
-## Rules 3.6 (`EPOCH_73_V36`) — the single Brace(X) rating a unit takes off a charge: X once for
-## the unit, host and joined heroes alike, however many models carry it. 0 below the wave or
-## without a carrier.
-static func _brace_cut(unit: GameUnit) -> int:
-	if unit == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return 0
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	var best := 0
-	for m in members:
-		var member := m as GameUnit
-		if member == null:
-			continue
-		var alive: int = member.get_alive_count()
-		if alive <= 0:
-			continue
-		var weapons: Array = []
-		if member.source_type == "opr" and member.source_data is OPRApiClient.OPRUnit:
-			weapons = (member.source_data as OPRApiClient.OPRUnit).weapons
-		for w in weapons:
-			if w is Object and AiShooting._has_rule(w, "Brace"):
-				best = maxi(best, maxi(AiShooting._rating_of(w, "Brace"), 1))
-				break
-		best = maxi(best, int(brace_unit_rule(member).get("x", 0)))
-	return best
-
-
-## Rules 3.6 (`EPOCH_73_V36`) — the Parry(X) dice ONE living carrier model brings: the unit-level
-## rating, else the best melee weapon's rating on the unit's own loadout. 0 below the wave and for a
-## unit without Parry. The defender's alive model count multiplies this in `_parry_cancels` — the
-## same per-carrier shape the Rust `Ctx::parry_dice` stamp uses.
-static func _parry_dice(unit: GameUnit) -> int:
-	if unit == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return 0
-	var by_name := unit_rating(unit, "Parry") if RulesRegistry.unit_rule_active(unit, "Parry") else 0
-	if by_name > 0:
-		return by_name
-	var weapons: Array = []
-	if unit.source_type == "opr" and unit.source_data is OPRApiClient.OPRUnit:
-		weapons = (unit.source_data as OPRApiClient.OPRUnit).weapons
-	var best := 0
-	for w in weapons:
-		if w is Object and AiShooting._field_i(w, "range_value", 0) <= 0 and AiShooting._has_rule(w, "Parry"):
-			best = maxi(best, maxi(AiShooting._rating_of(w, "Parry"), 1))
-	return best
-
-
-## `EPOCH_75_TABLE_FIXES` — the dice a unit's Parry WEAPONS bring at full strength: X per model that carries
-## each one (its `count`, floored at 1), the dice path's read (main.gd `_solo_melee_parry_dice`, #2642).
-## 0 below 75 and when the unit rule supplies Parry (every model has it; `_parry_dice` x models stays exact).
-static func _parry_carrier_dice(unit: GameUnit) -> int:
-	if unit == null or AiActRecorder.rules_epoch < AiActRecorder.EPOCH_75_TABLE_FIXES \
-			or (RulesRegistry.unit_rule_active(unit, "Parry") and unit_rating(unit, "Parry") > 0) \
-			or not (unit.source_type == "opr" and unit.source_data is OPRApiClient.OPRUnit):
-		return 0
-	var dice := 0
-	for w in (unit.source_data as OPRApiClient.OPRUnit).weapons:
-		if w is Object and AiShooting._field_i(w, "range_value", 0) <= 0:
-			dice += AiShooting._rating_of(w, "Parry") * maxi(AiShooting._field_i(w, "count", 1), 1)
-	return dice
-
-
 ## Rules 3.6 (`EPOCH_73_V36`) — the expected hits a Parry(X) defender cancels from a strike:
 ## `min(X * living models, expected hits) / 6`. 0 below the wave and without Parry.
 ## From `EPOCH_75_TABLE_FIXES` a Parry WEAPON counts only its carriers: the dice cap at `parry_carrier_dice`,
@@ -431,6 +305,8 @@ static func ctx_for(unit: GameUnit, in_cover: bool = false, counter_models: int 
 		morale_bonus = SoloController.morale_bonus_of(unit) - SoloController.morale_rating_of(unit)
 	elif RulesRegistry.unit_rule_active(unit, "Banner"):
 		morale_bonus = int(RulesRegistry.unit_param(unit, "Banner", "morale_bonus", AiCombatMath.BANNER_MORALE_BONUS))
+	# The unit's defence, evasion, Brace, Parry, wound-ignore and Aircraft facts are the core's (unit::table_unit_facts).
+	var facts: Dictionary = core.ev_unit_facts(_facts_view(unit), AiActRecorder.rules_epoch)
 	return {
 		"quality": unit.get_quality(),
 		"defense": int(core.combat_armored_defense(unit.get_defense(),
@@ -468,34 +344,56 @@ static func ctx_for(unit: GameUnit, in_cover: bool = false, counter_models: int 
 		"stealth": rule_on_most_models(unit, "Stealth") if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
 			else rule_on_all_models(unit, "Stealth"),
 		"evasive": most_models_family_on(unit, "Evasive"),
-		"melee_evasion": melee_evasion_on(unit),
-		"fortified": rule_on_defence_family(unit, "Fortified"),
-		"fortified_over_in": _fortified_over_in(unit),
-		# Guarded OR Versatile Defense's consistently-played def-half (both: +1 Def when shot/charged
-		# from over 9" — one EV flag, one dice-path arithmetic).
-		"guarded": guarded_family_on(unit, "Guarded") or guarded_family_on(unit, "Versatile Defense"),
+		"melee_evasion": facts["melee_evasion"],
+		"fortified": facts["fortified"],
+		"fortified_over_in": facts["fortified_over_in"],
+		"guarded": facts["guarded"],
 		# SHO-17e (rules 3.6): the Guarded family's charge-leg gate — the shared 6" charge threshold
 		# from EPOCH_73_V36, 0.0 below it (the old estimate numbers). The melee EV reads the W1.5b
 		# pre-charge gap against it; the shot leg keeps the over-9" gate.
 		"guarded_charge_over_in": AiCombatMath.CHARGE_LONG_RANGE_IN \
 			if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 0.0,
 		"ranged_shrouding": most_models_family_on(unit, "Ranged Shrouding"),
-		"shielded": rule_on_defence_family(unit, "Shielded"),
+		"shielded": facts["shielded"],
 		"in_cover": in_cover,
 		"counter_models": counter_models,
 		# Rules 3.6 (`EPOCH_73_V36`): the defender's Counter policy — it Counters first only when
 		# it will strike back at all and is not Fatigued/Shaken. `charge_score` reads this instead of
 		# guessing from the profiles; below the wave it stays unused (old behaviour is unconditional).
 		"counter_strikes_first": SoloController.counter_strikes_first(unit),
-		"brace_models": _brace_cut(unit),
+		"brace_models": facts["brace_models"],
 		"brace_impact_per_model": 1,
-		"parry_dice": _parry_dice(unit),
-		"parry_carrier_dice": _parry_carrier_dice(unit),
-		"regeneration": _regen_target(unit) > 0,
-		"regen_target": _regen_target(unit),
-		"regen_target_spell": _regen_target(unit, true),
-		"aircraft_hit_penalty": aircraft_hit_penalty(unit),
+		"parry_dice": facts["parry_dice"],
+		"parry_carrier_dice": facts["parry_carrier_dice"],
+		"regeneration": int(facts["regen_target"]) > 0,
+		"regen_target": facts["regen_target"],
+		"regen_target_spell": facts["regen_target_spell"],
+		"aircraft_hit_penalty": facts["aircraft_hit_penalty"],
 	}
+
+
+## The view of `unit` the core door `ev_unit_facts` reads: the host's member keys, its Fatigued state and one member
+## per attached hero (dead ones too; the core's quantifiers skip them). Reads the unit; decides nothing.
+static func _facts_view(unit: GameUnit) -> Dictionary:
+	var view := _facts_member(unit)
+	view["fatigued"] = unit.is_fatigued
+	var heroes: Array = []
+	for h in unit.get_attached_heroes():
+		if h is GameUnit:
+			heroes.append(_facts_member(h))
+	view["heroes"] = heroes
+	return view
+
+
+## One member of that view: its rules, item grants, system, faction, OPR weapons and living model count.
+static func _facts_member(u: GameUnit) -> Dictionary:
+	var weapons: Array = []
+	if u.source_type == "opr" and u.source_data is OPRApiClient.OPRUnit:
+		for w in (u.source_data as OPRApiClient.OPRUnit).weapons:
+			weapons.append({"range": w.range_value, "count": w.count, "rules": w.special_rules})
+	return {"alive": u.get_alive_count(), "special_rules": u.get_special_rules(), "item_grants": BattleSim._granted_rules(u),
+		"game_system": RulesRegistry.system_of_unit(u), "faction_folder": RulesRegistry.faction_of_unit(u),
+		"weapons": weapons}
 
 
 ## Rules 3.6 (SHO-09s): the LIVE half-strength read, the twin of `BattleSim._below_half`'s snapshot
@@ -510,68 +408,6 @@ static func _below_half_live(unit: GameUnit) -> bool:
 				wounds += mi.wounds_current
 		return bool(core.combat_at_or_below_half(wounds, (unit.models[0] as ModelInstance).wounds_max))
 	return bool(core.combat_at_or_below_half(unit.get_alive_count(), unit.models.size()))
-
-
-## Rules 3.6 (EPOCH_73_V36): the to-hit penalty every shot AT `unit` takes because it is an Aircraft (the
-## map's Aircraft `target_hit_penalty`, beside its range penalty); 0 for every other unit and below 73.
-## The table's to-hit breakdown (main._solo_hit_mod_info) reads the same number.
-static func aircraft_hit_penalty(unit: GameUnit) -> int:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 or not RulesRegistry.unit_rule_active(unit, "Aircraft"):
-		return 0
-	return int(RulesRegistry.unit_param(unit, "Aircraft", "target_hit_penalty", 0))
-
-
-static func _fortified_over_in(unit: GameUnit) -> float:
-	var best := -1.0
-	for e in RulesRegistry.unit_rules_of_primitive(unit, "Fortified"):
-		var name := str((e as Dictionary).get("name", ""))
-		if name == "Fortified" or not rule_on_defence_family(unit, name):
-			continue
-		var threshold := float((e as Dictionary).get("params", {}).get("over_in", 0.0))
-		if best < 0.0 or threshold < best:
-			best = threshold
-	return best
-
-
-## The Regeneration-family wound-ignore roll target for a unit (0 = none): Regeneration / Medical Training
-## → 5+ (any bearing model), else Self-Repair (wave-4 army-book, all models) → 6+. Mirrors main's
-## _solo_regen_target so the EV metric and the dice resolution ignore wounds at the SAME rate — wave 5:
-## both read the target from the RulesRegistry mechanics map (constants as byte-identical fallback).
-static func _regen_target(unit: GameUnit, from_spell: bool = false) -> int:
-	var best := 0
-	var regen := unit.has_special_rule("Regeneration")
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		regen = regen_family_on(unit, "Regeneration")
-	if regen or unit.has_special_rule("Medical Training"):
-		best = int(RulesRegistry.unit_param(unit, "Regeneration", "ignore_target", REGENERATION_TARGET))
-	if regen_family_on(unit, "Self-Repair"):
-		var target := int(RulesRegistry.unit_param(unit, "Self-Repair", "ignore_target", SELF_REPAIR_TARGET))
-		best = target if best == 0 else mini(best, target)
-	var key := "ignore_target_spell" if from_spell else "ignore_target"
-	# MOR-07 (rules 3.6): "Spell Resistance" reaches the same primitive; both names take the
-	# most-models read from EPOCH_73_V36 (regen_family_on) and the every-model read below it.
-	for res_rule: String in ["Resistance", "Spell Resistance"]:
-		if res_rule == "Spell Resistance" and AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-			continue
-		if regen_family_on(unit, res_rule):
-			var target := int(RulesRegistry.unit_param(unit, res_rule, key, 2 if from_spell else 6))
-			best = target if best == 0 else mini(best, target)
-	for e in RulesRegistry.unit_rules_of_primitive(unit, "Regeneration"):
-		var name := str((e as Dictionary).get("name", ""))
-		if name in ["Regeneration", "Self-Repair", "Resistance"]:
-			continue
-		var params: Dictionary = (e as Dictionary).get("params", {})
-		if bool(params.get("all_models", false)) and not regen_family_on(unit, name):
-			continue
-		# MOR-17a: the three shared names read their own 3.6 spell target (2+) from 73.
-		var entry_key := key
-		if from_spell and AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-				and (name == "Warding" or name == "Knightborn" or name == "Angelic Blessing"):
-			entry_key = "ignore_target_spell_v36"
-		var target := int(params.get(entry_key, 2 if entry_key == "ignore_target_spell_v36" else params.get("ignore_target", 0)))
-		if target > 0 and (best == 0 or target < best):
-			best = target
-	return best
 
 
 static func takedown_rule_for_profile(unit: GameUnit, profile_range: int) -> String:

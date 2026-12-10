@@ -1385,6 +1385,37 @@ impl NmlCore {
         nml_core::rules::picked_auras(reg, &p, rules_epoch.max(0) as u32).iter().map(GString::from).collect()
     }
 
+    /// `AiEv.ctx_for`'s rule facts of a live unit (`unit::table_unit_facts`, the table's reading): `view` is the host's
+    /// member dictionary (`plain::table_member`) with `fatigued` and `heroes` (one member dictionary per attached hero).
+    /// Answers `melee_evasion`, `fortified`, `fortified_over_in`, `guarded`, `shielded`, `brace_models`, `parry_dice`,
+    /// `parry_carrier_dice`, `regen_target`, `regen_target_spell`, `aircraft_hit_penalty`. The rule is the core's; this
+    /// only converts.
+    #[func]
+    fn ev_unit_facts(&mut self, view: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let host = crate::plain::table_member(&view);
+        let heroes: Vec<nml_core::unit::TableMember> = crate::plain::any_array(&view.get("heroes").unwrap_or_default())
+            .iter_shared()
+            .map(|h| crate::plain::table_member(&h.try_to::<VarDictionary>().unwrap_or_default()))
+            .collect();
+        let fatigued = crate::plain::flag(&view.get("fatigued").unwrap_or_default());
+        let f = nml_core::unit::table_unit_facts(reg, &host, &heroes, fatigued, rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        d.set("melee_evasion", f.melee_evasion);
+        d.set("fortified", f.fortified);
+        d.set("fortified_over_in", f.fortified_over_in);
+        d.set("guarded", f.guarded);
+        d.set("shielded", f.shielded);
+        d.set("brace_models", f.brace_models);
+        d.set("parry_dice", f.parry_dice);
+        d.set("parry_carrier_dice", f.parry_carrier_dice);
+        d.set("regen_target", f.regen_target);
+        d.set("regen_target_spell", f.regen_target_spell);
+        d.set("aircraft_hit_penalty", f.aircraft_hit_penalty);
+        d
+    }
+
     /// D7 — the Ambush reserve claim of the unit `profile` (the table's profile dictionary; `deployment::reserve_claim`):
     /// `{"reserve", "alias" ("" = none), "counts_as", "infiltrate_alias"}`. GF v3.6 Ambush: "May be set aside before deployment".
     #[func]
