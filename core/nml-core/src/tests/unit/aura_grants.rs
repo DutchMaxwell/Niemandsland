@@ -64,7 +64,7 @@ use super::*;
         ("Ignores Cover Aura", "gf", "eternal_dynasty", "Ignores Cover", true),
         ("Ignores Cover when Shooting Aura", "gf", "dwarf_guilds", "Ignores Cover when Shooting", true),
         ("Enhanced Infected Aura", "gf", "infected_colonies", "Enhanced Infected", true),
-        ("Infiltrate Aura", "gf", "dwarf_guilds", "Infiltrate", true),
+        ("Infiltrate Aura", "gf", "dwarf_guilds", "Infiltrate", false), // its ring is `deployment::arrival_rings`
         ("Enhanced Machine-Fog Aura", "gf", "machine_cults", "Enhanced Machine-Fog", false),
         ("Enhanced Mischievous Aura", "aof", "goblins", "Enhanced Mischievous", false),
         ("Piercing Assault Aura", "aof", "beastmen", "Piercing Assault", true),

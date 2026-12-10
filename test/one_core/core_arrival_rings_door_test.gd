@@ -21,12 +21,10 @@ const BELOW_AURA_RING := 131
 const AURA_MOVES := ["gf/dwarf_guilds rules=[\"Infiltrate Aura\"] grants=[]", "gf/dwarf_guilds rules=[] grants=[\"Infiltrate Aura\"]"]
 
 var _core: Object
-var _solo: SoloController
 
 
 func before_test() -> void:
 	_core = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
-	_solo = auto_free(SoloController.new())
 
 
 func _has_door() -> bool:
@@ -54,15 +52,6 @@ static func _table(gu: GameUnit) -> Array:
 	if SoloController.unit_carries_rule(gu, "Ambush Beacon"):
 		beacon = float(RulesRegistry.unit_param(gu, "Ambush Beacon", "beacon_in", 6.0)) * IN
 	return [ring, repel, beacon]
-
-
-func test_the_frozen_readers_are_the_live_table_readers() -> void:
-	# Until the door switches them, the frozen copies must equal the live table on a few carriers.
-	for rules in [["Ambush"], ["Infiltrate"], ["Surprise Attack"], ["Repel Ambushers"], ["Ambush Beacon"]]:
-		for sf: Array in [["gf", "alien_hives"], ["aofr", "goblins"], ["gf", "dao_union"], ["gf", "robot_legions"]]:
-			var gu := _unit(sf[0], sf[1], rules, [])
-			var beacon := SoloController.beacon_radius_m(gu) if SoloController.unit_carries_rule(gu, "Ambush Beacon") else 0.0
-			assert_array(_table(gu)).is_equal([_solo._reserve_min_enemy_dist_m(gu), SoloController.repel_ambush_dist_m(gu), beacon])
 
 
 func _door(gu: GameUnit, epoch: int = AiActRecorder.rules_epoch) -> Array:
@@ -129,9 +118,9 @@ func _sweep_registry(epoch: int) -> Dictionary:
 				var own := _unit(system, faction, [n], [])
 				if n != "Infiltrate" and bool(SoloController.reserve_claim_of(own)["infiltrate_alias"]):
 					kinds["infiltrate_alias"] += 1
-				if SoloController.repel_ambush_dist_m(own) > 0.0:
+				if float(SoloController.arrival_rings_of(own)["repel_m"]) > 0.0:
 					kinds["repel"] += 1
-				if SoloController.unit_carries_rule(own, SoloController.RULE_AMBUSH_BEACON):
+				if SoloController.unit_carries_rule(own, "Ambush Beacon"):
 					kinds["beacon"] += 1
 	return {"cases": cases, "diffs": diffs, "moved": moved, "kinds": kinds}
 

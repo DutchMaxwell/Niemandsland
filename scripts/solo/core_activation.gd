@@ -1,19 +1,24 @@
 class_name CoreActivation
 extends RefCounted
 ## One-core P3 step 19: the table's skeleton for core-resolved activations. Every door asks one of the three
-## predicates first. Since the 0.3.16 release the flag is ON by default; NML_ONE_CORE_ACTIVATION=0 (or "off") is the
-## kill switch, and it no longer restores the table path (the table no longer resolves volleys): it switches automated
-## shooting off - every AI volley is held with one line and every player shot becomes a free dice roll.
+## predicates first. The flag is always ON: the old table flow behind the kill switch NML_ONE_CORE_ACTIVATION=0 was
+## removed (maintainer 10.12.2026, Code Red); the switch is deprecated, ignored, and will be removed.
 
 static var _env := -1
+## How often the ignored kill switch was reported (at most once per process).
+static var retired_switch_notes := 0
 
 
-## The flag, read once (the BattleSim.spacing_enabled pattern): ON unless the kill switch says "0" or "off" (which
-## holds every AI volley and turns every player shot into a free dice roll; the lifecycle and move path stay on the table).
+## The flag, read once. NML_ONE_CORE_ACTIVATION=0 (or "off") no longer turns the rules core off: the old table flow was
+## removed, so the switch only says so once in the log. `_env` is the tests' seam: 0 pins the old flow in the suites
+## that still witness it, until the drops delete that flow and this seam (nothing in the game sets it).
 static func enabled() -> bool:
 	if _env < 0:
 		var raw := OS.get_environment("NML_ONE_CORE_ACTIVATION").to_lower()
-		_env = 0 if (raw == "0" or raw == "off") else 1
+		if (raw == "0" or raw == "off") and retired_switch_notes == 0:
+			retired_switch_notes += 1
+			print("NML_ONE_CORE_ACTIVATION=%s is ignored: the old table flow was removed; the rules core always runs" % raw)
+		_env = 1
 	return _env == 1
 
 
@@ -2107,7 +2112,7 @@ static var cast_sub_reasons: Array = []
 ## spend (the core pays them from its board). The casts are presented, landed and announced as in the one call
 ## (`cast_context`; `_cast_leg_end` writes the `pre` block), then the table runs the rest of the activation. True = the core
 ## dealt with: the core resolved the casts, or the list was HELD with one line and a count (the core's reason; R-RULES F1 adds
-## the guard's own reasons: switch_off, no_roller, wound_alloc_off), or the caster died to its Dangerous test and only the
+## the guard's own reasons: no_roller, wound_alloc_off), or the caster died to its Dangerous test and only the
 ## table's cast-leg tail was written (F3). False only when nothing was planned, so a caller has no fallback left to run.
 static func run_casts(main, unit: GameUnit, report: Dictionary) -> bool:
 	if (report.get("casts", []) as Array).is_empty():
@@ -2115,8 +2120,6 @@ static func run_casts(main, unit: GameUnit, report: Dictionary) -> bool:
 	if unit == null or main._solo_activation_unit_gone(unit):   # the body's own question (a living joined hero goes on): only the cast-leg tail stands
 		_casts_tail(main)
 		return true
-	if not applies(main):
-		return _hold_casts(main, unit, report, "switch_off")
 	if main.dice_roller_control == null:
 		return _hold_casts(main, unit, report, "no_roller")
 	if _cast_wound_chooser(main, report) != null:
@@ -2567,7 +2570,6 @@ static func volley_record(main, unit: GameUnit, target: GameUnit, h := 0, t: Arr
 ## "shots": record} (the refusal text reads the record's reach, cut and hold_lost), or {"ok": false, "refused": why} when no
 ## session answers (no open activation, or an inexact replay): a logged refusal, never the table's maths.
 static var target_door_runs := 0
-static var _old_flow_said := false
 
 
 static func shoot_verdict(main, unit: GameUnit, target: GameUnit) -> Dictionary:
@@ -2588,13 +2590,6 @@ static func shoot_verdict(main, unit: GameUnit, target: GameUnit) -> Dictionary:
 static func _target_refused(unit: GameUnit, target: GameUnit, why: String) -> Dictionary:
 	push_warning("shoot target: %s at %s refused: %s" % [unit.get_name(), target.get_name(), why])
 	return {"ok": false, "refused": why}
-
-
-## NML_ONE_CORE_ACTIVATION=0 (the documented old flow): the table checks the target; one battle-log line per game says so.
-static func say_old_flow_target(main) -> void:
-	if not _old_flow_said:
-		_old_flow_said = true
-		main._log_rule_event(BattleLog.Category.GENERAL, "old flow: target check by the table")
 
 
 ## Step 38b: what `_run_human_shooting` shows around a volley, on the core's steps: the Declaration beat at the first hit
@@ -2751,7 +2746,7 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 
 
 ## AoF: Regiments p.9 ("remove one model as a casualty from the back row"): a landing on a regiment goes on its wound pool
-## (`apply_regiment_wounds`), as the table's own `_solo_apply_wounds` does, so the counter, the rearmost models and the tray
+## (`apply_regiment_wounds`), as the table's own pool always did, so the counter, the rearmost models and the tray
 ## stay one and a later pooled wound revives nobody. `done["regw:<unit>"]` keeps each capture slot's wounds as the core left
 ## them; a model the core picked out of the back-row order keeps its own (`_regiment_picks`, `Regiment.picked`). The models
 ## the pool took are remembered in `done` for `land_delta`.
@@ -2778,7 +2773,7 @@ static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: Stri
 	var final_taken := int(reg.wounds_taken) + landed
 	main._core_said_losses = bool(entry.get("loss_line", false))   # the core said the wounds line: the pool's signal stays quiet
 	if not alive.is_empty() and landed >= pool_left and main._solo_combined_alive(gu) == alive.size() \
-			and not main._solo_split_rules(gu).is_empty():   # the pool's own Split order (`_solo_apply_wounds`)
+			and not main._solo_split_rules(gu).is_empty():   # Split before the last model leaves (Split: "before removing the last model")
 		if alive.size() > 1:
 			main.opr_army_manager.apply_regiment_wounds(reg, int(reg.wounds_taken) + pool_left - 1)
 		await main._solo_split_from_last_model(gu, gu.get_alive_models()[0] as ModelInstance)
@@ -4500,7 +4495,6 @@ static func reset_all(main) -> void:
 	_fixes_due.clear()
 	_ended_round = -1   # step 52c
 	_ended_rows.clear()
-	_old_flow_said = false   # shoot-target door: the old-flow line is said once per game
 	if main != null and is_instance_valid(main.solo_controller):
 		main.solo_controller._core_header_done = false
 		if int(main._solo_core_ai_h) != 0:   # step 42c: the AI body's capture dies with the game too
@@ -4896,7 +4890,7 @@ static func on_correct_activated(main, payload: Dictionary, from_peer: int) -> v
 
 ## Step 52c: every unit's rows as round `_ended_round` ended - taken by `OPRArmyManager.advance_round` before it refreshes
 ## the units - so the check of a round's LAST activation, whose activation fact ends the round on the receiving table
-## before the check is handled, is still compared against that round's result. Only where checks run (flag on, a room
+## before the check is handled, is still compared against that round's result. Only where checks run (a room
 ## where the engine resolves, a live session): solo and hotseat pay nothing.
 static var _ended_round := -1
 static var _ended_rows: Dictionary = {}
@@ -4905,7 +4899,7 @@ static var checks_dropped := 0
 
 
 static func note_round_end(army) -> void:
-	var main: Node = army.get_node_or_null("/root/Main") if enabled() and army is Node else null
+	var main: Node = army.get_node_or_null("/root/Main") if army is Node else null
 	if main == null or not applies(main) or main.network_manager == null or not main.network_manager.is_multiplayer_active():
 		return
 	_ended_round = int(army.current_round)
@@ -4923,13 +4917,13 @@ static func _hold_effect(main, unit: GameUnit, is_dangerous: bool, reason: Strin
 	note_legacy(main, "held_dangerous" if is_dangerous else "held_wound_morale", unit, [], reason)
 
 
-static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Dictionary, owner_label: String, reg = null) -> Dictionary:
+static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Dictionary, owner_label: String) -> Dictionary:
 	var cap: Dictionary = main._solo_capture_for_morale(unit)
 	var core: Object = cap["core"]; var h := int(cap["h"])
 	if core == null or h == 0:
 		_hold_effect(main, unit, is_dangerous, "no_board", "the rules core gave no board"); return {}
 	var cite: String = OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
-	var start_models: Array = _start_models(main) if reg == null else []
+	var start_models: Array = _start_models(main)
 	var landed := {}; var supplied: Array = []; var choice := ""; var printed := 0; var r: Dictionary = {}
 	for _step in 10:
 		r = core.step_dangerous(h, unit.unit_id, core_opts, supplied, choice) if is_dangerous else core.step_wound_morale(h, unit.unit_id, core_opts, supplied)
@@ -4940,7 +4934,7 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 				main._log_rule_event(int(line["category"]), text, true, str(line.get("detail", "")))
 			elif main.battle_log != null: main.battle_log.log_event(int(line["category"]), text, true)
 		printed = maxi(printed, (r.get("lines", []) as Array).size())
-		if reg == null: await land_step(main, unit, r.get("landings", []), start_models, landed)
+		await land_step(main, unit, r.get("landings", []), start_models, landed)   # a regiment's through its pool (`_land_regiment`)
 		var st := str(r.get("step", ""))
 		if st == "need_choice":
 			var id := str(r["id"]); var options: Array = r.get("options", [])
@@ -4966,11 +4960,9 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 	if str(r.get("step", "")) != "done":
 		_hold_effect(main, unit, is_dangerous, "refused", "the rules core refused: %s" % str(r.get("reason", r.get("step", "no answer")))); return r
 	if bool(r.get("morale_checked", false)) or bool(r.get("triggered", false)):
-		var core_landed := bool(core_opts.get("land", false))   # the door landed the self-wounds / the rout and said the outcome
-		if int(r.get("self_wounds", 0)) > 0 and not core_landed: await main._solo_apply_wounds(unit, int(r["self_wounds"]))
-		var outcome := str(r.get("outcome", "passed"))
-		if not (core_landed and outcome == "routed"):   # a routed chain the door landed is off the table already
-			await main._solo_apply_morale_outcome(unit, outcome, bool(r.get("already_shaken", false)), core_landed)
+		var outcome := str(r.get("outcome", "passed"))   # the door landed the self-wounds / the rout and said the outcome
+		if outcome != "routed":   # a routed chain the door landed is off the table already
+			main._solo_apply_morale_outcome(unit, outcome, bool(r.get("already_shaken", false)), true)
 	return r
 
 
@@ -4986,17 +4978,16 @@ static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictio
 		"unstable": bool(opts["unstable"]) if opts.has("unstable") else (main.solo_controller != null and main.solo_controller.take_unstable_cause(unit)),
 		"cite": OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
 		"human_owner": reg == null and not dangerous_wound_probes(main, unit, []).is_empty(),
-		"check_morale": bool(opts.get("check_morale", false)), "rules_epoch": AiActRecorder.rules_epoch, "land": reg == null,
+		"check_morale": bool(opts.get("check_morale", false)), "rules_epoch": AiActRecorder.rules_epoch, "land": true,
 		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
 		"ask_hero_morale": not hero_morale_probes(main, unit, []).is_empty(),
-	}, main._roller_label(unit), reg)
+	}, main._roller_label(unit))
 	if str(r.get("step", "")) == "done":
 		dangerous_core_runs += 1
 		var w := int(r.get("wounds_landed", 0))
 		if w > 0:
 			main._solo_mark_regen_grant_used(unit)
-			if reg != null: main.opr_army_manager.apply_regiment_wounds(reg, int(reg.wounds_taken) + w)
-			elif unit.is_destroyed() and main.radial_menu_controller != null:
+			if reg == null and unit.is_destroyed() and main.radial_menu_controller != null:
 				for hu in unit.get_attached_heroes():
 					if hu is GameUnit and (hu as GameUnit).get_alive_count() > 0:
 						main.radial_menu_controller._update_shaken_markers(hu); main.radial_menu_controller._update_fatigued_markers(hu)
@@ -5082,13 +5073,12 @@ static func run_surprise(main, unit: GameUnit) -> Dictionary:
 static func run_wound_morale(main, unit: GameUnit, alive_before: int, wounds_before: int, opts := {}) -> Dictionary:
 	if unit == null: return {}
 	var ai: bool = main._solo_is_ai_unit(unit)
-	var reg = main.opr_army_manager.regiments.get(unit.unit_id) if main.opr_army_manager != null else null
 	var r: Dictionary = await _step_effect(main, unit, false, {
 		"alive_before": alive_before, "wounds_before": wounds_before, "melee": bool(opts.get("melee", false)),
 		"cause": str(opts.get("cause", "Dangerous terrain")), "rules_epoch": AiActRecorder.rules_epoch,
 		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
 		"ask_hero_morale": not hero_morale_probes(main, unit, []).is_empty(),
-		"land": reg == null, "human_owner": not morale_wound_probes(main, unit).is_empty(),
-	}, str(opts.get("owner", main._roller_label(unit))), reg)
+		"land": true, "human_owner": not morale_wound_probes(main, unit).is_empty(),
+	}, str(opts.get("owner", main._roller_label(unit))))
 	if str(r.get("step", "")) == "done": wound_morale_core_runs += 1
 	return r

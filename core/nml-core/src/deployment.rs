@@ -4094,8 +4094,7 @@ fn repair_once_toward_forward(
 
 /// `AMBUSH_MIN_ENEMY_DIST_M` (solo_controller.gd:9606) — the plain Ambush
 /// arrival ring, 9" ("arrivals deploy MORE THAN 9" from enemy units"). The
-/// caller picks between this and `UnitStatic::infiltrate_min_enemy_dist_in`
-/// exactly as `_reserve_min_enemy_dist_m` (:9617-9621) does.
+/// Infiltrate ring replaces it for an infiltrator (`arrival_rings`).
 pub const AMBUSH_MIN_ENEMY_DIST_M: f64 = 0.2286;
 /// `AMBUSH_BEACON_RADIUS_IN` (:9766) — a beacon MODEL's waiver circle, 6",
 /// registry-tuned per carrier (`beacon_radius_m`, :9775-9777) which is why the
@@ -4799,6 +4798,56 @@ pub fn may_ambush_redeploy(p: &crate::state::Profile, alive: bool, used: bool, i
     alive && !used && !in_reserve && !attached
         && (carries(&p.special_rules) || carries(&p.item_grants))
         && p.attached_hero_rules.iter().all(|h| carries(h.as_slice()))
+}
+
+/// D7 (D4) — the round an Ambush Re-Deployment withdrawal returns in, or 0 when the unit may not use the rule now
+/// (`may_ambush_redeploy`). Army books 3.6: "Once per game, when a unit where all models have this rule ends its
+/// activation, you may immediately remove it from the table [...] and deploy it as if it had Ambush at the beginning of
+/// the next round": `round + 1`. The withdrawal itself spends the once-per-game use.
+pub fn ambush_redeploy_return_round(
+    p: &crate::state::Profile, alive: bool, used: bool, in_reserve: bool, attached: bool, round: i64,
+) -> i64 {
+    if may_ambush_redeploy(p, alive, used, in_reserve, attached) { round + 1 } else { 0 }
+}
+
+/// D7 (D4) — why a unit may not use Reinforcement now (the table words each reason, `SoloController.reinforcement_refusal`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum ReinforcementRefusal {
+    /// The unit has no "Reinforcement" rule line.
+    NoRule,
+    /// The joined hero at this index (into the heroes handed in) lacks it: "a unit where all models have this rule".
+    HeroLacks(usize),
+    /// The unit already left the table: its copy is due.
+    OnTheWay,
+    /// The unit already used the rule.
+    Spent,
+    /// "is Shaken or fully destroyed" is not met.
+    NotShakenNorDestroyed,
+}
+
+/// D7 (D4) — the Reinforcement judge for a unit whose owner asks to use it. Army books 3.6, Reinforcement: "When a unit
+/// where all models have this rule is Shaken or fully destroyed, you may remove it from the table as destroyed and place a
+/// new copy of it [...] this rule doesn't apply to the new copy of the unit." `own` = the unit's rule lines, `heroes` =
+/// each joined hero's rule lines (a joined hero is one of the unit's models); the name must match exactly ("Reinforcement
+/// Aura" is not the rule). `due` = its copy is already on the way, `spent` = the use is gone. The first failing check
+/// is the reason; `None` = the rule may fire.
+pub fn reinforcement_refusal(
+    own: &[String], heroes: &[Vec<String>], due: bool, spent: bool, shaken: bool, destroyed: bool,
+) -> Option<ReinforcementRefusal> {
+    let carries = |rules: &[String]| rules.iter().any(|r| r.trim() == "Reinforcement");
+    if !carries(own) {
+        Some(ReinforcementRefusal::NoRule)
+    } else if let Some(h) = heroes.iter().position(|h| !carries(h)) {
+        Some(ReinforcementRefusal::HeroLacks(h))
+    } else if due {
+        Some(ReinforcementRefusal::OnTheWay)
+    } else if spent {
+        Some(ReinforcementRefusal::Spent)
+    } else if !shaken && !destroyed {
+        Some(ReinforcementRefusal::NotShakenNorDestroyed)
+    } else {
+        None
+    }
 }
 
 /// D7 (M4) — the three arrival rings of one unit, in metres (the table's unit).

@@ -22,3 +22,17 @@ parity witnesses of `docs/one_core/PARITY_RULING.md` (D-PAR1) unchanged.
   reference to `ENGINE_OFF_LINE`; the e2e seat and Automatic suites green.
 - [ ] 2.2 The absent-core branches of each rule family (listed in the pull request of 1.1) are deleted with that
   family by its own change (`one-core-move` task 4.5 also retires `NML_CORE_MOVE`). Depends on 1.1. Proof: per family.
+
+## 3. the old table flow switch (maintainer 10.12.2026: it expires with this change)
+
+- [x] 3.1 refactor(solo): `NML_ONE_CORE_ACTIVATION=0` (or `off`) is deprecated and ignored: `CoreActivation.enabled()`
+  is always on and says once in the log "the old table flow was removed; the rules core always runs"; the CHANGELOG
+  announces the removal. The tests' seam `CoreActivation._env` (0 = the old flow) stays for the suites that still
+  witness the old flow; the golden witness harness pins it through the seam instead of the environment. Proof:
+  `test_the_retired_kill_switch_keeps_the_core_path` in `test/one_core/core_activation_test.gd`, red on `main` (the
+  switch turned `applies()` off at an AI table); the golden witness suites unchanged.
+- [ ] 3.2 The old-flow branches the switch guarded (now unreachable in the game) are deleted by pure drops, one per
+  file, found by a call-graph sweep from `CoreActivation.enabled()` and `applies()`; each drop deletes the `_env = 0`
+  test cases that pinned its branch. Depends on 3.1.
+- [ ] 3.3 The seam `CoreActivation._env`, the environment read and the `docs/one_core/SWITCHES.md` row are deleted once
+  no suite pins the old flow. Depends on 3.2.

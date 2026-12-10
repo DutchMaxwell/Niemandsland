@@ -276,7 +276,7 @@ func test_rule_detection_is_exact_and_rapid_ambush_is_the_only_alias() -> void:
 		.override_failure_message("NML-1112 — 'Ambush Beacon' is not 'Ambush' for the plain reader either") \
 		.is_false()
 	assert_bool(SoloController.unit_carries_rule(beacon, "Ambush")).is_false()
-	assert_bool(SoloController.unit_carries_rule(beacon, SoloController.RULE_AMBUSH_BEACON)).is_true()
+	assert_bool(SoloController.unit_carries_rule(beacon, "Ambush Beacon")).is_true()
 	assert_bool(bool(SoloController.reserve_claim_of(beacon)["reserve"])) \
 		.override_failure_message("a beacon carrier deploys NORMALLY — it must never be set aside") \
 		.is_false()
@@ -313,7 +313,7 @@ func test_surprise_attack_carrier_is_a_reserve_on_the_data_ring() -> void:
 		.override_failure_message("Surprise Attack counts as having Infiltrate — the carrier is a reserve") \
 		.is_true()
 	var solo: SoloController = auto_free(SoloController.new())
-	assert_float(solo._reserve_min_enemy_dist_m(sa)) \
+	assert_float(float(SoloController.arrival_rings_of(sa)["ring_m"])) \
 		.override_failure_message("the Infiltrate ring is DATA — the carrier arrives over 3\", not the Ambush 9\"") \
 		.is_equal_approx(3.0 * INCH_M, 0.0005)
 	# The Regiments book stamps the same name as a direct Ambush alias with its OWN ring (1") — the
@@ -322,7 +322,7 @@ func test_surprise_attack_carrier_is_a_reserve_on_the_data_ring() -> void:
 	reg.unit_properties["special_rules"] = ["Surprise Attack"]
 	reg.unit_properties["game_system"] = "aofr"
 	reg.unit_properties["faction_folder"] = "goblins"
-	assert_float(solo._reserve_min_enemy_dist_m(reg)) \
+	assert_float(float(SoloController.arrival_rings_of(reg)["ring_m"])) \
 		.override_failure_message("aofr Surprise Attack: the registry's 1\" ring, read from the entry") \
 		.is_equal_approx(1.0 * INCH_M, 0.0005)
 
@@ -331,23 +331,23 @@ func test_surprise_attack_carrier_is_a_reserve_on_the_data_ring() -> void:
 ## falls away. The pure predicate is the whole waiver — nearest beacon wins, 6" is inclusive.
 func test_beacon_cover_waives_inside_six_inches_only() -> void:
 	var beacons: Array = [{"pos": Vector2.ZERO, "radius_m": 6.0 * INCH_M, "unit": "Relay"}]
-	var inside: Dictionary = SoloController.beacon_cover(Vector2(5.0 * INCH_M, 0.0), beacons)
+	var inside: Dictionary = SoloController.beacon_reads_of(PackedVector2Array([Vector2(5.0 * INCH_M, 0.0)]), beacons)["nearest"]
 	assert_bool(bool(inside["covered"])).is_true()
 	assert_str(str(inside["name"])).is_equal("Relay")
 	assert_float(float(inside["dist_in"])).is_equal_approx(5.0, 0.01)
 	# ROT-Beweis: one inch further out and the SAME machinery refuses the waiver.
-	var outside: Dictionary = SoloController.beacon_cover(Vector2(7.0 * INCH_M, 0.0), beacons)
+	var outside: Dictionary = SoloController.beacon_reads_of(PackedVector2Array([Vector2(7.0 * INCH_M, 0.0)]), beacons)["nearest"]
 	assert_bool(bool(outside["covered"])) \
 		.override_failure_message("7\" is outside the 6\" circle — the waiver must not apply") \
 		.is_false()
 	# Exactly on the rim still counts ("within 6\"").
-	assert_bool(bool(SoloController.beacon_cover(Vector2(6.0 * INCH_M, 0.0), beacons)["covered"])).is_true()
+	assert_bool(bool(SoloController.beacon_reads_of(PackedVector2Array([Vector2(6.0 * INCH_M, 0.0)]), beacons)["nearest"]["covered"])).is_true()
 	# No beacon at all: {} — the caller keeps the normal rings.
-	assert_bool(SoloController.beacon_cover(Vector2.ZERO, []).is_empty()).is_true()
+	assert_bool(SoloController.beacon_reads_of(PackedVector2Array([Vector2.ZERO]), [])["nearest"].is_empty()).is_true()
 	# Two beacons: the NEAREST one is reported (it decides the waiver and names the log line).
 	var two: Array = [{"pos": Vector2(1.0, 0.0), "radius_m": 6.0 * INCH_M, "unit": "Far"},
 		{"pos": Vector2(2.0 * INCH_M, 0.0), "radius_m": 6.0 * INCH_M, "unit": "Near"}]
-	assert_str(str(SoloController.beacon_cover(Vector2.ZERO, two)["name"])).is_equal("Near")
+	assert_str(str(SoloController.beacon_reads_of(PackedVector2Array([Vector2.ZERO]), two)["nearest"]["name"])).is_equal("Near")
 
 
 ## The beacon log line names the real distance to the enemy — measured base-edge true (pad_m).

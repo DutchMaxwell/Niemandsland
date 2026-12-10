@@ -85,8 +85,8 @@ func _spawned_unit() -> GameUnit:
 
 func _split_unit() -> GameUnit:
 	var carrier := _carrier("Split(Hatchlings [3])", "daemons_of_change", 2)
-	await _main._solo_apply_wounds(carrier, 1)
-	await _main._solo_apply_wounds(carrier, 1)
+	# The Split seam every landing ends in (`_solo_remove_dead_models`, `CoreActivation._land_regiment`): the last model's place.
+	await SoloHarness.split_from_last(_main, carrier, carrier.get_alive_models()[0] as ModelInstance)
 	return _created("split")
 
 
