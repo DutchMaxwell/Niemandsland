@@ -1322,7 +1322,7 @@ func best_shoot_target_now(ai_unit: GameUnit, held: bool = true) -> GameUnit:
 	var base_range: int = _gate_reach_in(ai_unit)
 	if base_range <= 0:
 		return null
-	var indirect: bool = has_indirect_ranged(weapons) and indirect_ignores_los(ai_unit, held)
+	var indirect: bool = has_indirect_ranged(weapons, ai_unit) and indirect_ignores_los(ai_unit, held)
 	var from := unit_centre(ai_unit)
 	var profiles := AiEv.stamp_sergeant(filter_limited(ai_unit, AiShooting.profiles_in_range(weapons, 0.0)), ai_unit)
 	var us := AiEv.ctx_for(ai_unit, majority_in_cover(ai_unit), counter_models_of(ai_unit), held)
@@ -2644,7 +2644,7 @@ func execute_intent(intent: Dictionary, report: Dictionary) -> Dictionary:
 		_rule_note(report, "Artillery: moves like any unit under rules 3.6", true)
 	report["can_shoot"] = (do_shoot or (quick_shot and action == AiDecision.Action.RUSH)) \
 		and shoot_range_in > 0 and shoot_reach_gap_in(unit, target, d2) <= shoot_range_in \
-		and (_has_los(unit, target) or (has_indirect_ranged(weapons) and indirect_ignores_los(unit, action == AiDecision.Action.HOLD)) \
+		and (_has_los(unit, target) or (has_indirect_ranged(weapons, unit) and indirect_ignores_los(unit, action == AiDecision.Action.HOLD)) \
 			or granted_indirect_of(unit)   # GH #325 — the shooter's own Indirect token
 			or grants_indirect_to_attackers(target))   # wave 6 — the Indirect Mark's once-grant
 	if bool(report["can_shoot"]) and target != null:
@@ -2939,7 +2939,7 @@ func _act_aircraft(unit: GameUnit, report: Dictionary) -> Dictionary:
 	report["dist_in"] = d2
 	report["shoot"] = shoot_range > 0
 	report["can_shoot"] = shoot_range > 0 and d2 <= float(shoot_range) \
-		and (_has_los(unit, target_unit) or (has_indirect_ranged(weapons) and indirect_ignores_los(unit, false)))
+		and (_has_los(unit, target_unit) or (has_indirect_ranged(weapons, unit) and indirect_ignores_los(unit, false)))
 	# Post-move retarget for the strafing aircraft too (Bug 27/28): after the mandatory straight run its
 	# decided target may be out of arc — fire on whatever it CAN now reach.
 	if not bool(report["can_shoot"]) and shoot_range > 0 and best_shoot_target_now(unit, false) != null:
@@ -3428,7 +3428,7 @@ func _commander_ranged_hold(unit: GameUnit, target: GameUnit, weapons: Array, ac
 	var held: int = _current_round() - since + 1
 	# Does the unit have a REAL shot from HERE right now (range + LOS, or Indirect waives LOS)?
 	var has_shot: bool = shoot_range > 0.0 and enemy_dist <= shoot_range \
-			and (_has_los(unit, target) or (has_indirect_ranged(weapons) and indirect_ignores_los(unit)))
+			and (_has_los(unit, target) or (has_indirect_ranged(weapons, unit) and indirect_ignores_los(unit)))
 	if not has_shot:
 		# LANE HOLD (battle log 2026-09-21): no target in range/LOS AND none within even two full
 		# rushes — walking toward a firing lane we cannot reach is pure exposure (the line rushed
@@ -7125,7 +7125,11 @@ static func hold_and_shoot_rule(weapons: Array, enemy_in_range: bool, unit: Game
 
 ## Whether any RANGED weapon carries Indirect (wave 5: "may target enemies that are not in line of
 ## sight") — the LOS waiver for the post-move can_shoot gate. Accepts OPRWeapon objects.
-static func has_indirect_ranged(weapons: Array) -> bool:
+## With `unit`, a ranged weapon in `weapons` also counts when its bearer (the unit or a joined hero) carries the
+## unit-level "Indirect when Shooting" (army book, e.g. High Elves 3.5.3: "This model gets Indirect when shooting.";
+## an "Indirect when Shooting Aura" reaches every member through the import's aura pass) — the member-wise stamp of
+## AiEv's volley profiles and of the core's unit.rs build_for epoch-6 walk.
+static func has_indirect_ranged(weapons: Array, unit: GameUnit = null) -> bool:
 	for w in weapons:
 		var rng_in: int = int((w as Object).range_value) if (w is Object and (w as Object).get("range_value") != null) else 0
 		if rng_in <= 0:
@@ -7133,6 +7137,19 @@ static func has_indirect_ranged(weapons: Array) -> bool:
 		var rules: Array = (w as Object).special_rules if (w is Object and (w as Object).get("special_rules") != null) else []
 		for r in rules:
 			if GameUnit.rule_name_matches(str(r), "Indirect"):
+				return true
+	if unit == null:
+		return false
+	var members: Array = [unit]
+	if unit.has_method("get_attached_heroes"):
+		members = members + unit.get_attached_heroes()
+	for m in members:
+		var gu := m as GameUnit
+		if gu == null or not (gu.source_data is OPRApiClient.OPRUnit) \
+				or not RulesRegistry.unit_rule_active(gu, "Indirect when Shooting"):
+			continue
+		for w in (gu.source_data as OPRApiClient.OPRUnit).weapons:
+			if (w as OPRApiClient.OPRWeapon).range_value > 0 and weapons.has(w):
 				return true
 	return false
 
