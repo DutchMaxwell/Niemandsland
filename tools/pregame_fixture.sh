@@ -6,7 +6,7 @@
 # the grade seats stay fixed because grades never touch the pregame streams. The D7 corpus pins
 # 45 seeds (21-65); seeds 66-70 reuse the table's first five rows to round the runner to 50.
 # Per run it prints "PREGAME_DUMP <seed> <order> OK|FAIL"; at the end a final count plus a JSON
-# integrity check (every dump parses, every field non-null, probe_hits present). Exit != 0 on any gap.
+# integrity check (every dump parses, every field non-null). Exit != 0 on any gap.
 #
 # Env overrides (no secrets; $HOME-relative defaults unless noted):
 #   NML_PREGAME_GODOT   godot binary                (default $HOME/bin/godot)
@@ -119,7 +119,7 @@ for f in sorted(glob.glob(sys.argv[1] + "/pregame_*.json")):
 		keys = ["schema", "tool", "seed", "dice_seed", "layout_seed", "git_head", "armies",
 			"symmetric", "roll_off_attempts", "opener", "deploy_order", "sides"]
 		ok = all(k in d and d[k] is not None for k in keys) and all(
-			s.get("probe_hits") is not None and isinstance(s.get("units"), list)
+			isinstance(s.get("units"), list)
 			for s in (d.get("sides") or {}).values())
 		if not ok:
 			bad += 1

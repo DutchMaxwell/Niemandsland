@@ -30,7 +30,7 @@ const RESULT_SCHEMA := 1   # shared with arena_match.gd's result schema constant
 
 static func write(out_dir: String, army1: String, army2: String, seed_v: int, dice_seed: int,
 		layout_seed: int, symmetric: bool, opener: int, deploy_order: Array,
-		knob_records: Array, records: Array, probe_hits: Dictionary, tray: Dictionary,
+		knob_records: Array, records: Array, tray: Dictionary,
 		army_manager: Node, solo: Node) -> void:
 	var attempts: Array = []
 	for r in knob_records:
@@ -102,7 +102,6 @@ static func write(out_dir: String, army1: String, army2: String, seed_v: int, di
 				"vanguard_pushed": pushed.has("%d|%s" % [slot, uid]),
 				"facing_rad": facing, "models": pos})
 		sides[str(slot)] = {"seed_value": seed_v + int(slot),
-			"probe_hits": int(probe_hits.get(slot, 0)),
 			"fills": fills.get(slot, []), "reserved": reserved,
 			"placement_order": order.get(slot, []),
 			# NML-1152 step 6e — the PRE-GAME tray layout, INPUT (not an answer)
