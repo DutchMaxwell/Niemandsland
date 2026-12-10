@@ -5943,18 +5943,6 @@ static func reinforcement_zone_text(band_m: float) -> String:
 		text += " and over %d\" from every enemy" % roundi(reinforcement_enemy_ring_m() / INCHES_TO_METERS)
 	return text
 
-## The chain that must ALL carry the rule: the unit plus every attached hero.
-static func reinforcement_chain(unit: GameUnit) -> Array:
-	if unit == null:
-		return []
-	var chain: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		for h in unit.get_attached_heroes():
-			if h is GameUnit:
-				chain.append(h)
-	return chain
-
-
 ## Whether the rule is present on the unit at all — the gate for SHOWING the radial entry. A carrier
 ## that cannot use it right now still shows the entry and is refused with a reason (#224 transparency:
 ## an entry that vanishes reads exactly like a missing rule).
