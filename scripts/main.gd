@@ -17348,16 +17348,18 @@ func table_deploy_break(gu: GameUnit) -> String:
 		neg_z = _solo_human_zone_is_neg_z()
 	var scout := SoloController.unit_has_scout(gu)
 	var enemies: Array = []
+	var facts: Array = []   # per base: [scout, reserved, off_table] of its unit; the core keeps the bases the Scout gap counts
 	var foes: Array = []   # the enemy unit of each base in `enemies`
 	for e in opr_army_manager.get_game_units_for_player(3 - slot):
 		var eu := e as GameUnit
-		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_has_scout(eu) \
-				or SoloController.unit_in_reserve(eu) or _unit_is_off_table(eu, _table_rect()):
+		if eu == null:
 			continue
+		var row := [SoloController.unit_has_scout(eu), SoloController.unit_in_reserve(eu), _unit_is_off_table(eu, _table_rect())]
 		for m in eu.get_alive_models():
 			var base := _judged_base(m as ModelInstance)
 			if not base.is_empty():
 				enemies.append(base)
+				facts.append(row)
 				foes.append(eu)
 	var unit_bases: Array = []
 	for m in gu.get_alive_models_with_attached():
@@ -17366,7 +17368,7 @@ func table_deploy_break(gu: GameUnit) -> String:
 			unit_bases.append(base)
 	var kind: int = terrain_overlay.current_deployment_type if terrain_overlay != null else 0
 	var q := {"unit": unit_bases,
-		"scout": scout, "enemies": enemies, "epoch": AiActRecorder.rules_epoch,
+		"scout": scout, "enemies": enemies, "enemy_facts": facts, "epoch": AiActRecorder.rules_epoch,
 		"area": "custom" if kind == 2 else ("style" if kind == 3 else "edge"),   # terrain_overlay DeploymentType CUSTOM / STYLE
 		"board_d_in": _deploy_board_in().y, "neg_z": neg_z,
 		"zones": (terrain_overlay.style_zones().get("zones", {}) as Dictionary).get(str(1 if neg_z else 2), []) if kind == 3 else []}
