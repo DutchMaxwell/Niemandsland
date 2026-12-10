@@ -71,7 +71,7 @@ func test_the_door_answers_every_army_book_carrier_as_the_table_did() -> void:
 					cases += 1
 					var tag := "%s/%s %s @%d" % [system, faction, str(rules), epoch]
 					var has_entry := not RulesRegistry.lookup(system, faction, "Reinforcement").is_empty()
-					var carrier := SoloController.has_exact_rule(gu, "Reinforcement") and has_entry
+					var carrier := CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(gu, false), "Reinforcement") and has_entry
 					if carrier:
 						mapped += 1
 					# Ring and date never depend on the carrier; the band does only where the rules map holds the rule.
@@ -79,7 +79,7 @@ func test_the_door_answers_every_army_book_carrier_as_the_table_did() -> void:
 						diffs.append("%s table %s core %s" % [tag, str(t), str(c)])
 					elif not carrier and c[0] != 0.0:
 						diffs.append("%s: no carrier, core band %s" % [tag, str(c[0])])
-					elif not carrier and SoloController.has_exact_rule(gu, "Reinforcement"):
+					elif not carrier and CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(gu, false), "Reinforcement"):
 						off_map.append("%s/%s" % [system, faction])
 	AiActRecorder.rules_epoch = keep
 	assert_array(diffs).override_failure_message("door vs frozen table:\n%s" % "\n".join(diffs.slice(0, 20))).is_empty()
