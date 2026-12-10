@@ -785,6 +785,35 @@ func test_the_table_bounding_dice_parse_is_gone() -> void:
 		"NmlCore.bounding_dice is missing").is_true()
 
 
+## The hold-only (Immobile; Artillery before rules 3.6) and Cumbersome limits on the AI's action in `_act` ask the core
+## (`NmlCore.action_gate`) at all three sites (the tree's pick, the adopted plan, the settled action); the table's own
+## reads of those rules and its settle helper are gone from `_act`.
+func test_the_ai_action_limits_are_the_cores() -> void:
+	var src := _source(CONTROLLER)
+	var act := _span(src, "func _act(")
+	assert_int(act.count("CoreActivation.action_gate(")).override_failure_message(
+		"_act must ask the core at the tree pick, the adopted plan and the settled action").is_equal(3)
+	for gone in ["forces_hold(", "hold_only_param(", "hold_only_rule(", "cumbersome_active(", "cumbersome_settle("]:
+		assert_str(act).override_failure_message("%s is still in _act" % gone).not_contains(gone)
+	assert_str(_span(src, "func cumbersome_settle(")).override_failure_message("cumbersome_settle is still there").is_empty()
+	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
+	assert_bool(core != null and core.has_method("action_gate")).override_failure_message(
+		"NmlCore.action_gate is missing").is_true()
+	if core == null or not core.has_method("action_gate"):
+		return
+	var v36 := AiActRecorder.EPOCH_73_V36
+	var prof := func(rules: Array) -> Dictionary:
+		return {"special_rules": rules, "item_grants": [], "game_system": "gf", "faction_folder": ""}
+	var held: Dictionary = core.call("action_gate", prof.call(["Immobile"]), v36, AiDecision.Action.RUSH, false, true, true)
+	assert_array([int(held["action"]), bool(held["shoot"]), str(held["rule"])]).is_equal(
+		[AiDecision.Action.HOLD, true, "Immobile"])
+	var adv: Dictionary = core.call("action_gate", prof.call(["Cumbersome"]), v36, AiDecision.Action.ADVANCE, true, true, true)
+	assert_array([int(adv["action"]), bool(adv["shoot"]), str(adv["rule"])]).is_equal(
+		[AiDecision.Action.ADVANCE, false, "Cumbersome"])
+	var free: Dictionary = core.call("action_gate", prof.call(["Immobile"]), v36, AiDecision.Action.RUSH, true, true, false)
+	assert_str(str(free["rule"])).override_failure_message("without with_hold only Cumbersome is asked").is_empty()
+
+
 ## The AI's Bounding roll in `_act` asks the core (`NmlCore.bounding_roll`): the core picks the family member (Enhanced
 ## Wave-Step's 2D3 over Wave-Step's D3) and draws one D3 per die on the caller's stream, handing back the state the
 ## table's own per-die draws would have left. The table's member scan and its die loop are gone from `_act`.
