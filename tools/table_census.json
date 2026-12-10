@@ -268,7 +268,6 @@
     ],
     "targeting": [
       "scripts/main.gd:_solo_shot_eligibility",
-      "scripts/main.gd:_solo_spend_piercing_tag",
       "scripts/solo/solo_controller.gd:nearest_melee_gap_in",
       "scripts/solo/solo_controller.gd:nearest_melee_pair_info",
       "scripts/solo/solo_controller.gd:combined_alive",
@@ -1810,9 +1809,6 @@
     ],
     "scripts/main.gd:_solo_shred_facet_name": [
       "scripts/main.gd:_solo_shred_facet_applies"
-    ],
-    "scripts/main.gd:_solo_spend_piercing_tag": [
-      "scripts/solo/core_activation.gd:_spend_tag"
     ],
     "scripts/main.gd:_solo_stamp_unit_shred": [
       "scripts/main.gd:_run_ai_shooting",
