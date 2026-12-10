@@ -5,7 +5,7 @@
 //! any round, including the first"; Ambush Re-Deployment "deploy it as if it had Ambush at the beginning of the
 //! next round".
 
-use crate::deployment::{arrival_next, may_arrive, ArrivalStep, ArrivalTurn, HeldReserve};
+use crate::deployment::{arrival_next, arrival_round, may_arrive, ArrivalStep, ArrivalTurn, HeldReserve};
 
 fn ambush(key: &str) -> HeldReserve {
     HeldReserve { key: key.to_string(), ..HeldReserve::default() }
@@ -68,4 +68,20 @@ fn a_side_that_passed_is_dry_and_the_other_side_lands_alone() {
     assert_eq!((step.slot, step.alone), (Some(1), true), "after its own landing a side lands again when the other is dry");
     t.passed = [true, true];
     assert_eq!(arrival_next(&t).slot, None, "both passed: the round's arrivals are over");
+}
+
+#[test]
+fn the_window_opens_in_the_round_the_snapshot_carries() {
+    let back = HeldReserve { rapid: true, return_round: 4, ..ambush("w") };
+    let rolled = HeldReserve { mission_round: Some(3), ..ambush("m") };
+    let missed = HeldReserve { rapid: true, mission_round: Some(0), ..ambush("n") };
+    assert_eq!(arrival_round(&ambush("a")), 2, "p.13: any round after the first");
+    assert_eq!(arrival_round(&HeldReserve { rapid: true, ..ambush("r") }), 1, "Rapid Ambush: including the first");
+    assert_eq!(arrival_round(&back), 4, "a Re-Deployment returns at the beginning of the next round, even with Rapid Ambush");
+    assert_eq!(arrival_round(&rolled), 3, "a mission reserve arrives in the round its roll succeeded");
+    assert_eq!(arrival_round(&missed), -1, "no winning roll yet: no date");
+    for u in [ambush("a"), HeldReserve { rapid: true, ..ambush("r") }, back, rolled, missed] {
+        let first = (1..=6).find(|&r| may_arrive(&u, r)).unwrap_or(-1);
+        assert_eq!(arrival_round(&u), first, "{}: the window opens where may_arrive first says yes", u.key);
+    }
 }

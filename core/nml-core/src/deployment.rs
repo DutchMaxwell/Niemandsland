@@ -4909,6 +4909,17 @@ pub fn may_arrive(u: &HeldReserve, round: i64) -> bool {
     round >= if u.rapid { 1 } else { 2 }
 }
 
+/// D7 (M2) — the round `u`'s arrival window opens, the snapshot's `earliest_arrival_round`: a mission reserve's rolled
+/// round (`-1` = no winning roll yet, it waits on its die), a Re-Deployment's return date, else 1 with Rapid Ambush and
+/// 2 for plain Ambush. The same three arms as `may_arrive`, which answers for one round.
+pub fn arrival_round(u: &HeldReserve) -> i64 {
+    match u.mission_round {
+        Some(r) => if r > 0 { r } else { -1 },
+        None if u.return_round > 0 => u.return_round,
+        None => if u.rapid { 1 } else { 2 },
+    }
+}
+
 /// D7 — the round-start arrival hand-over the table asks about: `held` per side ([slot 1, slot 2]), `opener` = the
 /// side that activates next, `last` = the side that placed last (none at the start), `passed` = a side that said
 /// "none this round" or has no legal spot left (dry for the rest of this round).
