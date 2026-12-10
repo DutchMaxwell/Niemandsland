@@ -62,6 +62,7 @@
     mod zone_layout;
     mod skirmish_a_setup;
     mod deploy_judge;
+    mod scout_band;
     mod gate_break;
     mod turn_order;
     mod arrival_turn;

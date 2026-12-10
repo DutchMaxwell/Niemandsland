@@ -8997,7 +8997,7 @@ func deploy_army(zone: Rect2, objectives: Array, blocked_normal: Callable, block
 ## alternating turn); deploy_remaining() drains the queue (the one-click fallback and the fill-up
 ## when the human is out of units). Same rng draw order as the old all-at-once deploy_army, so a
 ## fixed seed still produces byte-identical placements.
-var _deploy_alt := {}   # {"zone", "queue", "all_units", "section_of", "occupied", "deployed", "seed", "forward_y"}
+var _deploy_alt := {}   # {"zone", "queue", "all_units", "section_of", "occupied", "deployed", "seed"}
 # D6a — Attack & Defend distance gates for the AI's main placements: {"min_from_enemy_in",
 # "max_from_friend_in", "min_from_marker_in"} in inches (a missing key = no such gate). {} = today's path.
 var _deploy_gates := {}
@@ -9090,9 +9090,6 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 			kept_shapes[zk] = _deploy_zone_shapes_of[zk]
 	_deploy_zone_shapes_of = kept_shapes
 	_redeploy_done = false    # Re-Deployment (wave 7) fires once, at the game-start transition
-	# Forward-edge doctrine: the zone edge toward the table centre — every metre behind it is
-	# first-turn movement given away (the core's forward-edge term).
-	var forward_y: float = zone.position.y if absf(zone.position.y) < absf(zone.end.y) else zone.end.y
 	# B9 Scout (GF v3.5.1, PDF-verified): scouts deploy in their OWN phase after all other units
 	# ("After all other units are deployed … fully within 12\" of their deployment zone") — so they
 	# get a SEPARATE queue the caller drains via deploy_next_scout() once the main phase is done.
@@ -9115,7 +9112,7 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 		scout_ids[int(id)] = true
 	_deploy_alt = {"zone": zone, "queue": main_queue, "scout_queue": scout_queue,
 		"all_units": all_units, "section_of": section_of, "occupied": [], "deployed": 0,
-		"seed": seed_value, "forward_y": forward_y, "scout_ids": scout_ids}
+		"seed": seed_value, "scout_ids": scout_ids}
 	_deploy_alt["main_total"] = main_queue.size()
 	return main_queue.size() + scout_queue.size()
 
@@ -9157,20 +9154,13 @@ static func main_stage_units(am: OPRArmyManager, side: Array) -> Array:
 ## UX-12 (EPOCH_73_V36): the Scout band's depth in inches — 9" from the rules 3.6 epoch on, 12" below
 ## it. One selector for the AI's band, its log line and the human's scout-phase texts (deployment.rs twin).
 static func scout_band_in() -> float:
-	return 9.0 if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 12.0
+	return float(((ClassDB.instantiate("NmlCore") as Object).call("scout_band", AiActRecorder.rules_epoch) as Dictionary)["band_in"])
 
 
-## UX-13 (EPOCH_73_V36): the 9" Scout gap to enemy units that are not Scouts (deployment.rs).
+## UX-13 (EPOCH_73_V36): the Scout gap to enemy units that are not Scouts, in inches (0 = none), the core's
+## `NmlCore.scout_band` answer.
 static func scout_gap_in() -> float:
-	return 9.0 if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 else 0.0
-
-
-## B9: the deployment zone extended toward the table centre by the Scout band (scout_band_in).
-static func scout_extended_zone(zone: Rect2, forward_y: float) -> Rect2:
-	var ext := scout_band_in() * INCHES_TO_METERS
-	if absf(forward_y - zone.end.y) < absf(forward_y - zone.position.y):
-		return Rect2(zone.position, zone.size + Vector2(0.0, ext))
-	return Rect2(zone.position - Vector2(0.0, ext), zone.size + Vector2(0.0, ext))
+	return float(((ClassDB.instantiate("NmlCore") as Object).call("scout_band", AiActRecorder.rules_epoch) as Dictionary)["gap_in"])
 
 
 ## No AI without its tick (#1719): forget the AI side's deployment queues, its paced Ambush list and
@@ -9245,7 +9235,6 @@ func deploy_prioritise_by_points() -> Array:
 func deploy_set_zone(zone: Rect2, zone_shapes: Array = []) -> void:
 	_deploy_alt["zone"] = zone
 	_deploy_zone_shapes = zone_shapes
-	_deploy_alt["forward_y"] = zone.position.y if absf(zone.position.y) < absf(zone.end.y) else zone.end.y
 
 
 ## A phase's own distance gates for the AI's next placements (D7d); {} = none.
@@ -9273,8 +9262,6 @@ func deploy_next_scout() -> GameUnit:
 
 
 func _deploy_place_id(id: int) -> GameUnit:
-	var zone: Rect2 = _deploy_alt["zone"]
-	var forward_y: float = float(_deploy_alt.get("forward_y", INF))
 	var unit: GameUnit = (_deploy_alt["all_units"] as Array)[id]
 	var section: int = int((_deploy_alt["section_of"] as Dictionary).get(id, 2))
 	var is_scout: bool = (_deploy_alt.get("scout_ids", {}) as Dictionary).has(id)
@@ -9284,14 +9271,17 @@ func _deploy_place_id(id: int) -> GameUnit:
 	var spot: Vector2 = res["spot"]
 	_land_core_models(unit, spot, res["models"])
 	(_deploy_alt.get_or_add("placed", []) as Array).append(unit)
-	# containment for the cleanup (Bug 8): the side zone, a scout's band; a Vanguard placement may leave it
-	_deploy_zone_of[unit] = scout_extended_zone(zone, forward_y) if is_scout else zone
-	_deploy_zone_shapes_of[unit] = [] if is_scout else _deploy_zone_shapes   # the catalog shape it was placed under
-	if bool(res["pushed"]):
+	# containment for the cleanup (Bug 8), the core's answer: the side zone (under its catalog shape), a Scout's
+	# band, or none for a Vanguard unit it pushed ahead
+	var contain: PackedFloat64Array = res["contain"]
+	if contain.is_empty():
 		_deploy_zone_of.erase(unit)
 		_deploy_zone_shapes_of.erase(unit)
-		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_16_FREE_PLACEMENT:
-			vanguard_notes.append(_vanguard_note(unit))
+	else:
+		_deploy_zone_of[unit] = Rect2(contain[0], contain[1], contain[2], contain[3])
+		_deploy_zone_shapes_of[unit] = _deploy_zone_shapes if bool(res["contain_shaped"]) else []
+	if bool(res["vanguard_note"]):
+		vanguard_notes.append(_vanguard_note(unit))
 	for e in res["events"]:
 		var ev := e as Dictionary
 		record_decision({"kind": "deploy", "unit": unit.get_name(), "unit_id": id, "rule": str(ev["rule"]),

@@ -22,15 +22,10 @@
       "scripts/main.gd:_on_solo_deploy_pressed",
       "scripts/main.gd:_solo_deploy_done_tail",
       "scripts/main.gd:_solo_run_redeployment",
-      "scripts/main.gd:table_deploy_break",
-      "scripts/solo/solo_controller.gd:_deploy_place_id",
       "scripts/solo/solo_controller.gd:deploy_begin",
       "scripts/solo/solo_controller.gd:deploy_finish",
       "scripts/solo/solo_controller.gd:deploy_spot",
-      "scripts/solo/solo_controller.gd:occupied_from_live_bases",
-      "scripts/solo/solo_controller.gd:scout_band_in",
-      "scripts/solo/solo_controller.gd:scout_extended_zone",
-      "scripts/solo/solo_controller.gd:scout_gap_in"
+      "scripts/solo/solo_controller.gd:occupied_from_live_bases"
     ],
     "deploy_arrival": [
       "scripts/main.gd:_hotseat_ambush_arrivals",
@@ -521,12 +516,16 @@
         "scripts/main.gd:_deployed_count": "counts the units of a side the core door deploy_side_units answers as main-stage units (through SoloController.main_stage_units) that stand on the table, for the core judge deploy_order_break; decides nothing",
         "scripts/main.gd:_solo_human_main_units": "asks the core door deploy_side_units (through SoloController.main_stage_units) for the human side's main-stage units; decides nothing",
         "scripts/solo/solo_controller.gd:main_stage_units": "asks the core door deploy_side_units which of a side's units deploy in the main stage and maps its indices back to units; decides nothing",
-        "scripts/main.gd:_solo_phase_zone_violation": "packs the human unit's bases and its Attack & Defend phase's catalog zone for the core door deploy_break (area style: every base fully within) and words the refusal and its log line; decides nothing",
+        "scripts/solo/solo_controller.gd:scout_band_in": "returns the band_in answer of the core door scout_band (the epoch's Scout band); decides nothing",
+        "scripts/solo/solo_controller.gd:scout_gap_in": "returns the gap_in answer of the core door scout_band (the epoch's Scout gap, 0 = none); decides nothing",
+        "scripts/solo/solo_controller.gd:_deploy_place_id": "lands the core door deploy_place's answer for one queued AI unit: its models, the zone the finish holds it to (contain / contain_shaped, none = erased), the Vanguard note when the core says so, the decision log; fail closed on a refusal; decides nothing",
+        "scripts/main.gd:table_deploy_break": "packs a hand-placed unit's bases and every enemy base with its unit's [scout, reserved, off_table] facts for the core door deploy_break (the core keeps the bases the Scout gap counts and judges zone, edge and gap) and words its answer; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_army": "begins the AI side through deploy_begin and drains the core door deploy_order's queues through deploy_remaining; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_next_one": "places the next unit of the core door deploy_order's main queue (through _deploy_place_id); an empty queue places nothing; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_next_scout": "places the next unit of the core door deploy_order's Scout queue (through _deploy_place_id); an empty queue places nothing; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_place_n": "places up to n units from the core door deploy_order's main queue, n = the core door deploy_phase_quota's answer (phase_quota); decides nothing",
-        "scripts/solo/solo_controller.gd:deploy_remaining": "drains the two queues the core door deploy_order split (main, then the Scouts it set apart) and asks the core door deploy_settle through deploy_finish; decides nothing"
+        "scripts/solo/solo_controller.gd:deploy_remaining": "drains the two queues the core door deploy_order split (main, then the Scouts it set apart) and asks the core door deploy_settle through deploy_finish; decides nothing",
+        "scripts/main.gd:_solo_phase_zone_violation": "packs the human unit's bases and its Attack & Defend phase's catalog zone for the core door deploy_break (area style: every base fully within) and words the refusal and its log line; decides nothing"
       }
     }
   },
@@ -1000,6 +999,7 @@
     "scripts/solo/solo_controller.gd:deploy_finish": [
       "@deploy_placement",
       "@deploy_sequence",
+      "scripts/solo/solo_controller.gd:_deploy_place_id",
       "scripts/solo/solo_controller.gd:deploy_remaining"
     ],
     "scripts/solo/solo_controller.gd:deploy_main_total": [
@@ -1065,7 +1065,8 @@
       "scripts/main.gd:_solo_deploy_pick_side"
     ],
     "scripts/solo/solo_controller.gd:deploy_spot": [
-      "@deploy_sequence"
+      "@deploy_sequence",
+      "scripts/solo/solo_controller.gd:_deploy_place_id"
     ],
     "scripts/solo/solo_controller.gd:deploy_take_queue": [
       "@deploy_arrival"
@@ -1131,9 +1132,6 @@
       "@deploy_sequence",
       "scripts/main.gd:solo_scout_band_words"
     ],
-    "scripts/solo/solo_controller.gd:scout_extended_zone": [
-      "@deploy_sequence"
-    ],
     "scripts/solo/solo_controller.gd:scout_gap_in": [
       "@deploy_sequence",
       "scripts/main.gd:solo_scout_band_words"
@@ -1165,6 +1163,7 @@
       "scripts/main.gd:_solo_aura_hero_for_morale",
       "scripts/main.gd:_solo_coordinate_hold_active",
       "scripts/main.gd:_solo_core_round_begin",
+      "scripts/main.gd:_solo_deploy_newly_placed_human",
       "scripts/main.gd:_solo_growth_round_start",
       "scripts/main.gd:_solo_log_ebr_spell_exclusion",
       "scripts/main.gd:_solo_log_scout_deployment",
@@ -1177,6 +1176,7 @@
       "scripts/main.gd:drag_line_targets",
       "scripts/main.gd:solo_begin_auto",
       "scripts/main.gd:solo_begin_spot",
+      "scripts/main.gd:table_deploy_break",
       "scripts/object_manager.gd:_reform_no_gain_clamp",
       "scripts/opr_army_manager.gd:arrival_class_of",
       "scripts/radial_menu_controller.gd:_begin_disembark_ghost",
@@ -1187,6 +1187,7 @@
       "scripts/solo/solo_controller.gd:_aura_casters",
       "scripts/solo/solo_controller.gd:_commander_close_order",
       "scripts/solo/solo_controller.gd:_dangerous_standing_counts",
+      "scripts/solo/solo_controller.gd:_deploy_side_rows",
       "scripts/solo/solo_controller.gd:_enemy_by_centre",
       "scripts/solo/solo_controller.gd:_enemy_in_way",
       "scripts/solo/solo_controller.gd:_external_obstacle_shapes",
@@ -1197,12 +1198,14 @@
       "scripts/solo/solo_controller.gd:_nearest_enemy_where",
       "scripts/solo/solo_controller.gd:_no_shot_reason",
       "scripts/solo/solo_controller.gd:_plan_for_round",
+      "scripts/solo/solo_controller.gd:_repel_ambush_note",
       "scripts/solo/solo_controller.gd:_solve_position",
       "scripts/solo/solo_controller.gd:_spacing_zones_world",
       "scripts/solo/solo_controller.gd:_sticky_move_target",
       "scripts/solo/solo_controller.gd:_terrain_meter",
       "scripts/solo/solo_controller.gd:_units_controlling",
       "scripts/solo/solo_controller.gd:activation_payoff",
+      "scripts/solo/solo_controller.gd:bases_of_slot",
       "scripts/solo/solo_controller.gd:best_shoot_target_now",
       "scripts/solo/solo_controller.gd:caster_conduit",
       "scripts/solo/solo_controller.gd:ebr_relay_has_hero",
@@ -1214,11 +1217,7 @@
       "scripts/solo/solo_controller.gd:second_wind_candidate",
       "scripts/solo/solo_controller.gd:shaken_lenders",
       "scripts/solo/solo_controller.gd:spell_candidates",
-      "tools/position_parity.gd:<file>",
-      "scripts/main.gd:_solo_deploy_newly_placed_human",
-      "scripts/solo/solo_controller.gd:bases_of_slot",
-      "scripts/solo/solo_controller.gd:_repel_ambush_note",
-      "scripts/solo/solo_controller.gd:_deploy_side_rows"
+      "tools/position_parity.gd:<file>"
     ],
     "scripts/solo/solo_controller.gd:vanguard_notes": [
       "@deploy_sequence"

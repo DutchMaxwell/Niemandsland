@@ -2020,20 +2020,15 @@ func test_unit_has_ambush_covers_item_granted_rule() -> void:
 
 
 func test_scout_extended_zone_grows_toward_table_centre_at_epoch_72() -> void:
-	# Below the rules 3.6 epoch the band is 12" (the 9" leg: test/v36/ux_12_test.gd).
+	# Below the rules 3.6 epoch the band is 12" and there is no Scout gap (the 9" leg: test/v36/ux_12_test.gd). The band
+	# zone itself is the core's (deployment::placed_containment, deploy_place's "contain"; the flow test below lands it).
 	var epoch0: int = AiActRecorder.rules_epoch
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_72_PLAYTEST_RULES
-	# Zone at the -Z edge: forward edge = end.y → the band extends end.y by 12" (0.3048 m).
-	var zone := Rect2(Vector2(-0.5, -0.6), Vector2(1.0, 0.3))
-	var ext := SoloController.scout_extended_zone(zone, zone.end.y)
-	# Zone at the +Z edge: forward edge = position.y → the band extends position.y by 12".
-	var zone2 := Rect2(Vector2(-0.5, 0.3), Vector2(1.0, 0.3))
-	var ext2 := SoloController.scout_extended_zone(zone2, zone2.position.y)
+	var band := SoloController.scout_band_in()
+	var gap := SoloController.scout_gap_in()
 	AiActRecorder.rules_epoch = epoch0   # statics leak across gdUnit tests — restore
-	assert_float(ext.end.y).is_equal_approx(zone.end.y + 0.3048, 0.001)
-	assert_float(ext.position.y).is_equal_approx(zone.position.y, 0.001)
-	assert_float(ext2.position.y).is_equal_approx(zone2.position.y - 0.3048, 0.001)
-	assert_float(ext2.end.y).is_equal_approx(zone2.end.y, 0.001)
+	assert_float(band).is_equal(12.0)
+	assert_float(gap).is_equal(0.0)
 
 
 func test_deploy_begin_and_next_one_step_through_the_queue() -> void:
@@ -2090,7 +2085,7 @@ func test_deploy_scouts_wait_in_their_own_queue_and_land_in_the_band_at_epoch_72
 	assert_object(solo.deploy_next_one()).is_null()        # main phase done — scout NOT drained here
 	assert_int(solo.deploy_scouts_pending()).is_equal(1)
 	var placed: GameUnit = solo.deploy_next_scout()
-	var band := SoloController.scout_extended_zone(zone, zone.end.y)
+	var band: Rect2 = solo._deploy_zone_of.get(sc, Rect2())   # the zone the core holds the Scout to (its "contain")
 	AiActRecorder.rules_epoch = epoch0   # statics leak across gdUnit tests — restore
 	assert_object(placed).is_equal(sc)
 	assert_float(band.end.y).is_equal_approx(zone.end.y + 0.3048, 0.001)   # the 12" band

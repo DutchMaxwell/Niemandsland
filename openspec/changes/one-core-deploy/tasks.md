@@ -115,6 +115,11 @@ existing deployment parity suites green with zero script errors.
 - [ ] 10.2 refactor(deploy): the AI deployment queue's stream (`deploy_fill` -> `deploy_order`) seeded by the core.
 - [ ] 10.3 refactor(deploy): the AI's drop list (attached heroes, embarked cargo) decided by the core.
 - [ ] 10.4 refactor(deploy): the side setup (marker ownership by side, the zone rect) as a door answer.
+- [x] 10.6 refactor(deploy): the Scout band and gap (`NmlCore.scout_band`), the zone a placed AI unit is held to
+  (`deploy_place` answers `contain` / `contain_shaped` / `vanguard_note`, `deployment::placed_containment`) and the
+  enemy bases the Scout gap counts (`deploy_break` takes `enemy_facts`, `deployment::scout_gap_foes`) are the core's;
+  the table's band rectangle `SoloController.scout_extended_zone` is deleted. No outcome changes. Proof:
+  `core/nml-core/src/tests/deployment/scout_band.rs`, `test/one_core/core_deploy_place_door_test.gd`, identity games.
 
 ## 11. Attack & Defend phase zones judged base-edge (behaviour change, human hand-over only)
 

@@ -1689,8 +1689,20 @@ impl NmlCore {
             .collect()
     }
 
+    /// The epoch's Scout band and Scout gap in inches (`deployment::scout_band_in` / `scout_gap_in`):
+    /// `{"band_in": 9 | 12, "gap_in": 9 | 0}`.
+    #[func]
+    fn scout_band(&self, rules_epoch: i64) -> VarDictionary {
+        let e = u32::try_from(rules_epoch).unwrap_or(0);
+        let mut d = VarDictionary::new();
+        d.set("band_in", nml_core::deployment::scout_band_in(e));
+        d.set("gap_in", nml_core::deployment::scout_gap_in(e));
+        d
+    }
+
     /// Why a hand-placed unit breaks deployment (`deployment::deploy_break`, warn and allow). `query_json`:
-    /// `{"unit": [base...], "scout": bool, "enemies": [base...] (placed enemy bases that are not Scouts),
+    /// `{"unit": [base...], "scout": bool, "enemies": [base...] (the enemy's bases), "enemy_facts": [[scout, reserved,
+    /// off_table]...] (one row per enemy base; the core keeps the bases the Scout gap counts; absent = all),
     /// "area": "edge" | "style" | "custom", "board_d_in", "neg_z" (edge), "zones" (style: the side's catalogue polygons),
     /// "epoch"}`, a base `[x_m, z_m, radius_m, oval, semi_x_m, semi_z_m, yaw]`. Returns `{"kind": "" | "scout_gap" |
     /// "outside_zone" | "past_edge", "gap_in", "enemy", "far_in", "limit_in"}`.
@@ -1711,12 +1723,24 @@ impl NmlCore {
             _ => DeployArea::Custom,
         };
         let epoch = u32::try_from(q["epoch"].as_i64().unwrap_or(0)).unwrap_or(0);
+        // The Scout gap counts placed enemy units that are not Scouts (`deployment::scout_gap_foes`): `enemy_facts`
+        // = one `[scout, reserved, off_table]` row per `enemies` base; without it every base counts.
+        let all = bases("enemies");
+        let kept: Vec<usize> = match q["enemy_facts"].as_array() {
+            Some(rows) => {
+                let fact = |r: &serde_json::Value, i: usize| r.get(i).and_then(serde_json::Value::as_bool).unwrap_or(false);
+                let facts: Vec<[bool; 3]> = rows.iter().map(|r| [fact(r, 0), fact(r, 1), fact(r, 2)]).collect();
+                nml_core::deployment::scout_gap_foes(&facts).into_iter().filter(|&k| k < all.len()).collect()
+            }
+            None => (0..all.len()).collect(),
+        };
+        let foes: Vec<JudgedBase> = kept.iter().map(|&k| all[k]).collect();
         let mut d = VarDictionary::new();
-        let kind = match nml_core::deployment::deploy_break(&bases("unit"), q["scout"].as_bool().unwrap_or(false), &bases("enemies"), &area, epoch) {
+        let kind = match nml_core::deployment::deploy_break(&bases("unit"), q["scout"].as_bool().unwrap_or(false), &foes, &area, epoch) {
             None => "",
             Some(DeployBreak::ScoutGap { gap_in, enemy, limit_in }) => {
                 d.set("gap_in", gap_in);
-                d.set("enemy", enemy as i64);
+                d.set("enemy", kept[enemy] as i64);
                 d.set("limit_in", limit_in);
                 "scout_gap"
             }
