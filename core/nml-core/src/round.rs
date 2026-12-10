@@ -181,6 +181,28 @@ fn expire_round_buffs(state: &mut State) -> Vec<(String, Vec<ExpiredBuff>)> {
     out
 }
 
+/// The next round's opener (GF / AoF Advanced Rulebook v3.6.0, "Playing the Game": "On each new round the player that
+/// finished activating first on the last round gets the first turn"): `finished_first` (side 1 or 2), unless it has no
+/// unit on the table and the other side has one. `has_first` / `has_other` count units ON the table only: a unit still in
+/// reserve is not there. The table asks it after the round-start arrivals have landed (`round_opener` door).
+pub fn round_opener(finished_first: i64, has_first: bool, has_other: bool) -> i64 {
+    if !has_first && has_other { 3 - finished_first } else { finished_first }
+}
+
+/// The side on turn after `just_acted` (side 1 or 2) finished an activation (GF / AoF Advanced Rulebook v3.6.0, "Playing
+/// the Game": "Once the action has been used, their turn ends and the opposing player's turn starts. This continues until
+/// all units have activated"): the other side while it has a unit left to activate, else `just_acted` again (it keeps
+/// activating), else 0 (the round is over). `left_own` / `left_other` are read after the activation.
+pub fn next_on_turn(just_acted: i64, left_own: usize, left_other: usize) -> i64 {
+    if left_other > 0 {
+        3 - just_acted
+    } else if left_own > 0 {
+        just_acted
+    } else {
+        0
+    }
+}
+
 /// The table's round begin (`_solo_end_round` after `advance_round()`, main.gd): expire round-scoped
 /// spell records (`!once && !game`), then `cross_round` - the next round, every unit refreshed, the
 /// opener - and "Round %d begins". `finished_first` = the side that finished activating first last
@@ -191,8 +213,8 @@ pub fn begin_round(statics: &[UnitStatic], state: &mut State, finished_first: Op
     let expired_buffs = expire_round_buffs(state);
     let mut opener = cross_round(statics, state, finished_first);
     let has = |side: i64| (0..state.units()).any(|k| state.player[k] == side && state.alive[k] > 0 && !state.dormant[k]);
-    if finished_first.is_some() && !has(opener) && has(3 - opener) {
-        opener = 3 - opener;
+    if finished_first.is_some() {
+        opener = round_opener(opener, has(opener), has(3 - opener));
     }
     RoundBeginOut {
         opener,
@@ -202,16 +224,17 @@ pub fn begin_round(statics: &[UnitStatic], state: &mut State, finished_first: Op
 }
 
 /// Inputs for a standalone morale test (`step_morale`), mirroring `_solo_morale_test`. `land` (doors only): the test lands its
-/// No Retreat self-wounds and its rout on the chain and says the outcome line (`Done::landings`).
+/// No Retreat self-wounds and its rout on the chain and says the outcome line (`Done::landings`); `human_owner` offers the owner
+/// the self-wounds' allocation (`wound_alloc:morale:<unit>:0`), `alloc` its answer ("" = ask, "auto", "slot:<n>,..").
 pub struct MoraleArgs {
     pub melee: bool, pub charged_by_enemy: bool, pub cause: Option<String>,
     pub over_in: Option<f64>, pub charge_from_in: Option<f64>, pub use_hero: bool, pub ask_hero_morale: bool,
-    pub land: bool,
+    pub land: bool, pub human_owner: bool, pub alloc: String,
 }
 impl Default for MoraleArgs {
     fn default() -> Self {
         Self { melee: false, charged_by_enemy: true, cause: None, over_in: None, charge_from_in: None, use_hero: true, ask_hero_morale: false,
-            land: false }
+            land: false, human_owner: false, alloc: String::new() }
     }
 }
 
@@ -219,7 +242,7 @@ impl Default for MoraleArgs {
 #[derive(Debug)]
 pub enum MoraleStep {
     NeedRoll { index: usize, faces: usize, kind: &'static str, count: i64, target: i64, owner: String, skip_great_banner: bool, lines: Vec<LogLine> },
-    NeedChoice { id: String, options: Vec<String>, owner: String, lines: Vec<LogLine> },
+    NeedChoice { id: String, options: Vec<String>, owner: String, wounds: i64, lines: Vec<LogLine>, landings: Vec<Landing> },
     Done { outcome: &'static str, self_wounds: i64, already_shaken: bool, skip_great_banner: bool, lines: Vec<LogLine>, landings: Vec<Landing> },
     Refused(String),
 }
@@ -228,15 +251,27 @@ pub enum MoraleStep {
 pub fn step_morale(statics: &[UnitStatic], state: &State, key: &str, args: &MoraleArgs, seams: Seams, supplied: &[Vec<u8>]) -> MoraleStep {
     let Some(i) = state.roster.keys.iter().position(|k| k == key) else { return MoraleStep::Refused("unknown unit".into()) };
     if args.ask_hero_morale && crate::sim::hero_morale_available(statics, state, i, seams) {
-        return MoraleStep::NeedChoice { id: format!("hero_morale:{key}"), options: vec!["hero".into(), "unit".into()], owner: key.into(), lines: Vec::new() };
+        return MoraleStep::NeedChoice { id: format!("hero_morale:{key}"), options: vec!["hero".into(), "unit".into()], owner: key.into(), wounds: 0, lines: Vec::new(), landings: Vec::new() };
     }
     let skip_gb = crate::sim::skip_great_banner(args.cause.as_deref(), seams.rules_epoch);
+    let alloc_id = format!("wound_alloc:morale:{key}:0");
+    let alloc_in = match crate::dangerous::parse_alloc(if args.land && args.human_owner { &args.alloc } else { "auto" }, &alloc_id) {
+        Ok(a) => a,
+        Err(r) => return MoraleStep::Refused(r),
+    };
     match step_with(supplied, |tray| {
         let (mut st, mut shot) = (state.clone(), ShootResult::default());
-        (crate::sim::tray_morale_step(&mut st, statics, i, args, true, seams, tray, &mut shot), shot)
-    }, |(_, s)| &s.rolls) {
+        alloc_in.offer(tray, &alloc_id);
+        let run = crate::sim::tray_morale_step(&mut st, statics, i, args, true, seams, tray, &mut shot);
+        (run, shot, crate::dangerous::pending_alloc(tray, &alloc_id))
+    }, |(_, s, _)| &s.rolls) {
         Step::NeedRoll { index, faces, kind, count, target, owner, lines, .. } => MoraleStep::NeedRoll { index, faces, kind, count, target, owner, skip_great_banner: skip_gb, lines },
-        Step::Done((r, _), lines, landings) => MoraleStep::Done {
+        Step::Done((_, _, Some(Err(bad))), ..) => MoraleStep::Refused(format!("slot:{bad} is not an option of {alloc_id}")),
+        Step::Done((r, _, Some(Ok(ask))), ..) => {
+            let (options, lines, landings) = *ask;
+            MoraleStep::NeedChoice { id: alloc_id, options, owner: key.into(), wounds: r.self_wounds, lines, landings }
+        }
+        Step::Done((r, _, None), lines, landings) => MoraleStep::Done {
             outcome: match r.outcome { Morale::Passed => "passed", Morale::Shaken => "shaken", Morale::Routed => "routed" },
             self_wounds: r.self_wounds, already_shaken: r.already_shaken, skip_great_banner: r.skip_great_banner, lines, landings,
         },
@@ -258,7 +293,7 @@ mod marker_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::{begin_round, end_round, RoundWords};
+    use super::{begin_round, end_round, next_on_turn, round_opener, RoundWords};
     use crate::state::{Objective, State};
     use crate::unit::UnitStatic;
     use crate::IN2M;
@@ -335,6 +370,23 @@ mod tests {
         assert_eq!(begin_round(&statics, &mut st, Some(1)).opener, 2);
         st.alive = vec![1, 1, 1, 1];
         assert_eq!(begin_round(&statics, &mut st, Some(1)).opener, 1);
+    }
+
+    #[test]
+    fn the_opener_is_the_side_that_finished_first_unless_it_has_no_unit_on_the_table() {
+        assert_eq!(round_opener(1, true, true), 1);
+        assert_eq!(round_opener(2, true, false), 2);
+        assert_eq!(round_opener(1, false, true), 2, "a wiped side yields the first turn");
+        assert_eq!(round_opener(2, false, true), 1);
+        assert_eq!(round_opener(1, false, false), 1, "nobody left: the side that finished first stays named");
+    }
+
+    #[test]
+    fn the_turn_alternates_and_a_spent_side_lets_the_other_keep_activating() {
+        assert_eq!(next_on_turn(1, 3, 2), 2);
+        assert_eq!(next_on_turn(2, 0, 1), 1);
+        assert_eq!(next_on_turn(1, 2, 0), 1, "the other side has no unit left: the same side keeps going");
+        assert_eq!(next_on_turn(2, 0, 0), 0, "nobody left: the round is over");
     }
 
     #[test]

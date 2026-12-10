@@ -8946,6 +8946,8 @@ pub(crate) fn tray_morale_step(
         state.attached[i].iter().find(|&&h| state.alive[h] > 0).map_or(state.shaken[i], |&h| state.shaken[h])
     } else { unit_shaken(state, i, seams) };
     let mut ctx = live_morale_ctx(statics, state, i, melee, args.use_hero, shaken, seams, shot, tray);
+    // EPOCH_129_NO_RETREAT_UNIT: the activation's No Retreat dice count the joined heroes' wounds too, and land on them last.
+    let unit_wounds = rule_on(seams.rules_epoch, crate::acts::EPOCH_129_NO_RETREAT_UNIT);
     ctx.side = state.player[i]; // the seat the morale dice lines (Fearless, No Retreat) are said for
     let banner_dropped = drop_banner_for_cause(statics, state, i, melee, charged_by_enemy, cause, args.over_in, args.charge_from_in, shaken, seams, &mut ctx, shot, tray);
     let banner_dropped = banner_dropped + command_banner(statics, state, i, cause, shaken, seams, &mut ctx, shot, tray);
@@ -8979,7 +8981,7 @@ pub(crate) fn tray_morale_step(
         melee,
         below_half(state, statics, us, i, seams),
         shaken,
-        if standalone { morale_wounds_left(state, i, seams) } else { wounds_left(state, i) },
+        if standalone || unit_wounds { morale_wounds_left(state, i, seams) } else { wounds_left(state, i) },
         tray,
     );
     // Rules 3.6 rules-must-log (main.gd `_solo_morale_test`): a unit Fearless by MOST of its models names the
@@ -8999,11 +9001,17 @@ pub(crate) fn tray_morale_step(
     }
     let self_wounds = shot.absorb(r);
     // `MoraleArgs::land` (the doors only): the test lands what it did on the whole chain, as the table's `_solo_apply_wounds`
-    // did - No Retreat's self-wounds host first, heroes last (p.15) - and says the outcome line; its landing report goes
-    // ahead of that line, a rout's after it.
+    // did - No Retreat's self-wounds host first, heroes last (p.15), the owner's picks first when it was asked - and says
+    // the outcome line; its landing report goes ahead of that line, a rout's after it.
     let land = standalone && args.land;
     let before = if land { chain_snapshot(state, i, tray) } else { None };
     if land {
+        let left = match open_alloc_id(state, i, &format!("wound_alloc:morale:{}:0", state.key(i)), (self_wounds, 0), tray) {
+            Some(mut a) => land_pool_picked(state, i, self_wounds, &mut a, tray),
+            None => self_wounds,
+        };
+        if left > 0 { land_pool_wounds(state, i, left, seams.tray_exact, seams, &mut shot.log); }
+    } else if unit_wounds && !standalone {
         land_pool_wounds(state, i, self_wounds, seams.tray_exact, seams, &mut shot.log);
     } else {
         land_wounds_with(state, i, self_wounds, seams.tray_exact, seams.rules_epoch);

@@ -856,6 +856,9 @@ pub struct Ctx {
     pub round: i64,
 }
 
+/// `Ctx::def_floor` from `EPOCH_68_MODIFIER_SUM` (D21): no floor, the save target clamps the summed modifiers once.
+pub const DEF_FLOOR_SUMMED: i64 = i64::MIN / 4;
+
 impl Ctx {
     /// Army-book edition 3.6.1 (`acts::EPOCH_110_EDITION_361`): the defensive army rules hold "as long as they haven't
     /// activated and moved during their activation this round" instead of "when shot/charged from over 9"/6" away" - ONE
@@ -1031,7 +1034,7 @@ impl Ctx {
     /// The floor every per-modifier defence step clamps at: the hard 2+ below
     /// `EPOCH_68_MODIFIER_SUM`, none from it (`save_batch` clamps the SUM once).
     pub fn def_floor(&self) -> i64 {
-        if self.modifier_sum { i64::MIN / 4 } else { 2 }
+        if self.modifier_sum { DEF_FLOOR_SUMMED } else { 2 }
     }
 
     /// The Shielded group's working bonus — the defense-parts seam's own
@@ -7253,10 +7256,11 @@ fn stamp_bane_boost(
         &format!("{}: {} stamped {}+ over {}in", p.name, name, low, over));
 }
 
-/// `SoloController.bounding_dice_count` (solo_controller.gd:1386-1396) — how
-/// many dice a Bounding placement rolls: an explicit `dice_count`, else the
-/// head of an "NdM" `place_die` ("2d3" -> 2), else one.
-fn bounding_dice_count(e: &crate::rules::Entry) -> i64 {
+/// How many dice a Bounding placement rolls: an explicit `dice_count`, else
+/// the head of an "NdM" `place_die` ("2d3" -> 2), else one. The table asks
+/// it through `NmlCore.bounding_dice` (its rings, the capture's worst-case
+/// reach and the AI's own roll), so the parse lives here only.
+pub fn bounding_dice_count(e: &crate::rules::Entry) -> i64 {
     let explicit = e.param_i("dice_count", 0);
     if explicit > 0 {
         return explicit.max(1);

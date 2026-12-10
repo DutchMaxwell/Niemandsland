@@ -115,9 +115,10 @@ func test_the_checker_names_a_blocker_whose_fact_is_gone() -> void:
 ## `_human` twin), never `is_plain`, about the target. RED: put `is_plain(target)` back into either door.
 ## one-core-deploy/roll-off: no table code draws roll-off dice. The two table roll-offs (the deployment roll-off of solo,
 ## hotseat and online, the arena's `SoloController.roll_off`) ask the rules core through `DeploymentRollOff.core_roll`,
-## which has no absent-core branch; only a test's scripted roller still feeds `roll_off`. The objective layout's roll-off
-## is drawn inside the core's `objectives::generate` (door `NmlCore.objectives_generate`).
-## RED: put a `randi_range(1, 6)` back into either, drop its `core_roll(` call, or give `roll`/`core_roll` a fallback.
+## which has no absent-core branch and no scripted-roller copy of the rule. The objective layout's roll-off is drawn
+## inside the core's `objectives::generate` (door `NmlCore.objectives_generate`).
+## RED: put a `randi_range(1, 6)` back into either, drop its `core_roll(` call, give `roll`/`core_roll` a fallback, or
+## give `roll_off` a `roller` that compares dice itself again.
 func test_no_table_code_draws_roll_off_dice() -> void:
 	for site: Array in [["res://scripts/deployment_roll_off.gd", "static func roll("],
 			["res://scripts/solo/solo_controller.gd", "func roll_off("]]:
@@ -125,6 +126,8 @@ func test_no_table_code_draws_roll_off_dice() -> void:
 		assert_str(body).override_failure_message("%s not found in %s" % [site[1], site[0]]).is_not_empty()
 		assert_bool(body.contains("randi_range(")).override_failure_message("%s draws its own dice" % site[1]).is_false()
 		assert_bool(body.contains("core_roll(")).override_failure_message("%s does not ask the core" % site[1]).is_true()
+		assert_bool(body.contains("roller.call(") or body.contains("roller: Callable")) \
+			.override_failure_message("%s keeps a scripted-roller copy" % site[1]).is_false()
 	assert_bool(_span(_source("res://scripts/deployment_roll_off.gd"), "static func roll(").contains("is_empty()")) \
 		.override_failure_message("DeploymentRollOff.roll keeps an empty-pairs fallback").is_false()
 	var helper := _span(_source("res://scripts/deployment_roll_off.gd"), "static func core_roll(")
@@ -250,19 +253,38 @@ func test_the_ai_body_calls_no_table_beat() -> void:
 
 ## one-core-beats DROP: the table's pre-attack beat runners are deleted (the core resolves every beat; an unresolved one is held,
 ## OD-B1). Surprise Attack's table burst went in DROP-1 (`CoreActivation.run_surprise` is its only door). Kept on purpose: the player's move-through strike
-## (`_solo_human_strafing` and the human arm of `_solo_apply_strafing`, task 7.1) and the radial Spot pair (task 6.2).
-## RED: any of the deleted runners back in main.gd, or a kept entry gone without its step.
+## (`_solo_human_strafing` and the human arm of `_solo_apply_strafing`, task 7.1). The radial Spot asks the core for its candidates
+## and records the pick as the core's `spot_target:<bearer>` answer: its table roll `_solo_resolve_spot`, the table's candidate scan
+## and the dice count `precision_spot_dice_of` are gone.
+## RED: any of the deleted runners back, a kept entry gone without its step, or the Spot pair scanning, rolling or stamping itself.
 func test_the_table_beat_runners_are_gone() -> void:
 	var src := _source(MAIN)
 	for name in ["_solo_apply_breath_attack", "_solo_apply_crossing_attack", "_solo_apply_mend", "_solo_apply_mind_control",
 			"_solo_apply_piercing_tag", "_solo_apply_precision_tag", "_solo_apply_precision_target", "_solo_apply_reckless_piercing",
 			"_solo_apply_storm_attack", "_solo_apply_teleport", "_solo_apply_utility_buffs", "_solo_try_precision_spot",
-			"_solo_mend_pick", "_solo_utility_targets", "_solo_log_ebr_refusals", "_solo_apply_surprise_attack"]:
+			"_solo_mend_pick", "_solo_utility_targets", "_solo_log_ebr_refusals", "_solo_apply_surprise_attack", "_solo_resolve_spot"]:
 		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
-	for name in ["_solo_human_strafing", "_solo_apply_strafing", "_solo_resolve_spot", "solo_begin_spot"]:
+	for name in ["_solo_human_strafing", "_solo_apply_strafing", "solo_begin_spot"]:
 		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("%s went without its step" % name).is_true()
+	var spot := _span(src, "func solo_begin_spot(") + _span(src, "func _solo_spot_click(")
+	for needle in ["_solo_sighted_count(", "nearest_melee_gap_in(", "_solo_tray_roll(", "_solo_place_spot_marker(", "[\"spotted_round\"] ="]:
+		assert_bool(spot.contains(needle)).override_failure_message("the radial Spot does %s itself" % needle).is_false()
+	assert_bool(spot.contains("CoreActivation.spot_targets(") and spot.contains("CoreActivation.record_spot(")) \
+		.override_failure_message("the radial Spot does not ask the core").is_true()
 	assert_bool(_source(CONTROLLER).contains("\nfunc forced_straight_move(")).override_failure_message(
 		"forced_straight_move (Mind Control's table move) is back").is_false()
+	assert_bool(_source(CONTROLLER).contains("func precision_spot_dice_of(")).override_failure_message(
+		"the table's Spotter dice count is back").is_false()
+
+
+## Strafing: the AI arm of `_solo_apply_strafing` is gone (the AI body holds an untaken beat, OD-B1; its only caller is the
+## player's drop). RED: the AI's planner paths, the AI held line or the table's shot profile build back in its body.
+func test_the_table_strafe_has_no_ai_arm() -> void:
+	var body := _span(_source(MAIN), "func _solo_apply_strafing(")
+	assert_str(body).override_failure_message("_solo_apply_strafing not found: the scan is blind").is_not_empty()
+	for f in ["last_move_paths", "held_strike", "_solo_is_ai_unit(", "_solo_stamp_unit_shred(", "human_slot"]:
+		assert_bool(body.contains(f)).override_failure_message("the table strafe's AI arm is back: %s" % f).is_false()
+	assert_bool(body.contains("_solo_human_free_roll(")).override_failure_message("the player's strike lost its free roll").is_true()
 
 
 ## one-core-melee DROP: the table's melee is deleted (the core resolves every charge at every seat; a player's charge the core
@@ -643,6 +665,16 @@ func test_the_table_morale_resolver_is_gone() -> void:
 		assert_str(_span(math_src, gone)).override_failure_message("%s still in ai_combat_math.gd" % gone).is_empty()
 
 
+## Code Red d1 (planner family): the AI estimate asks the rules core's `combat_*` doors for its save-side numbers; the
+## AiCombatMath twins are gone. RED: put any of them back.
+func test_the_save_side_combat_math_twins_are_gone() -> void:
+	var math_src := _source("res://scripts/solo/ai_combat_math.gd")
+	for gone in ["static func success_chance(", "static func shielded_defense(", "static func covered_defense(",
+			"static func guarded_defense(", "static func armored_defense(", "static func fortified_ap(",
+			"static func save_target(", "static func count_blocks(", "static func at_or_below_half(", "static func _ints("]:
+		assert_str(_span(math_src, gone)).override_failure_message("%s still in ai_combat_math.gd" % gone).is_empty()
+
+
 ## wounds lane PR-A: the AI volley's write-only stamps are gone (`_surge_alias`, `_surge_closest`, `_shred_own`,
 ## `_shred_alias`: no reader since the table save batch left), and the prompt's dead `apply_pick` path with them.
 func test_the_write_only_volley_stamps_are_gone() -> void:
@@ -686,6 +718,30 @@ func test_the_table_charge_gate_clauses_are_gone() -> void:
 	var act := _span(src, "func _act(")
 	assert_str(act).contains("CoreActivation.charge_gate(")
 	assert_bool(act.contains("charge_path_probe(")).override_failure_message("_act probes the corridor itself").is_false()
+
+
+## movement lane PR-3: the move-to-point difficult cap is the core's (`NmlCore.reach_capped`); `_act` and the round plan
+## ask `CoreActivation.reach_capped`. RED: bring `reach_capped_by_difficult(` back.
+func test_the_table_reach_cap_is_gone() -> void:
+	var src := _source(CONTROLLER)
+	assert_str(_span(src, "func reach_capped_by_difficult(")).override_failure_message(
+		"reach_capped_by_difficult still in solo_controller.gd").is_empty()
+	for fn in ["func _act(", "func _plan_for_round("]:
+		assert_str(_span(src, fn)).contains("CoreActivation.reach_capped(")
+
+
+## movement lane PR-4: how many D3 a Bounding-family placement rolls is the core's parse (`NmlCore.bounding_dice`,
+## `unit::bounding_dice_count`). RED: bring `bounding_dice_count(` back, or drop the door.
+func test_the_table_bounding_dice_parse_is_gone() -> void:
+	var src := _source(CONTROLLER)
+	assert_str(_span(src, "static func bounding_dice_count(")).override_failure_message(
+		"bounding_dice_count still in solo_controller.gd").is_empty()
+	for fn in ["func _act(", "static func bounding_worst_reach_in(", "static func max_activation_advance_bonus_in("]:
+		assert_str(_span(src, fn)).override_failure_message("%s does not ask the core" % fn).contains(
+			"CoreActivation.bounding_dice(")
+	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
+	assert_bool(core != null and core.has_method("bounding_dice")).override_failure_message(
+		"NmlCore.bounding_dice is missing").is_true()
 
 
 func test_the_table_round_end_and_winner_resolvers_are_gone() -> void:

@@ -11,14 +11,6 @@ func test_segments_cross_basic_cases() -> void:
 	assert_bool(Geom2D.segments_cross(Vector2(0, 0), Vector2(4, 0), Vector2(5, 0), Vector2(9, 0))).is_false()
 
 
-func test_path_crosses_wall_through_gap_and_corner() -> void:
-	var walls := [[Vector2(10, 20), Vector2(14, 20)], [Vector2(18, 20), Vector2(22, 20)]]
-	assert_bool(Geom2D.path_crosses_wall(Vector2(16, 15), Vector2(16, 25), walls)).is_false()
-	assert_bool(Geom2D.path_crosses_wall(Vector2(12, 15), Vector2(12, 25), walls)).is_true()
-	assert_bool(Geom2D.path_crosses_wall(Vector2(14, 15), Vector2(14, 25), walls)).is_true()
-	assert_bool(Geom2D.path_crosses_wall(Vector2(0, 0), Vector2(48, 48), [])).is_false()
-
-
 func test_point_and_segment_distances() -> void:
 	assert_float(Geom2D.point_seg_distance(Vector2(2, 3), Vector2(0, 0), Vector2(4, 0))).is_equal_approx(3.0, 1e-6)
 	assert_float(Geom2D.point_seg_distance(Vector2(6, 0), Vector2(0, 0), Vector2(4, 0))).is_equal_approx(2.0, 1e-6)

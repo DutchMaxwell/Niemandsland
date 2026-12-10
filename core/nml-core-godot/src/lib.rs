@@ -607,6 +607,17 @@ impl NmlCore {
             band_in, gap_in, from, to, probe, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
+    /// The move-to-point difficult cap (`movecall::reach_capped_of`, `nml_core::gate::reach_capped`): on handle `h`, is
+    /// `unit`'s move of `dist_in` inches from `from` to `to` (world metres) held to 6" by difficult ground on every corridor
+    /// (Strider / Flying exempt)? Answers `{"ok": true, "capped"}` or `{"ok": false, "reason"}`.
+    #[func]
+    fn reach_capped(&mut self, h: i64, unit: GString, dist_in: f64, from: Vector3, to: Vector3) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        movecall::reach_capped_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit.to_string(), dist_in, from, to)
+    }
+
     /// The defender's pile-in (`nml_core::mv::step::MoveRules::pile_in_state`; the book pile-in from
     /// `EPOCH_113_CHARGE_CLOSE_IN`): on handle `h`, `defender` (and its joined heroes) piles in up to 3" against `charger`.
     /// Answers as `charge_close_in`, the units being the defender's.
@@ -687,6 +698,20 @@ impl NmlCore {
         let mut out = roundcall::begin_of(&res);
         out.set("handle", self.push(Slot { cap, statics }));
         out
+    }
+
+    /// The next round's opener, asked after the round-start arrivals landed (`round::round_opener`): `finished_first`
+    /// unless it has no unit on the table and the other side has one.
+    #[func]
+    fn round_opener(&self, finished_first: i64, has_first: bool, has_other: bool) -> i64 {
+        nml_core::round::round_opener(finished_first, has_first, has_other)
+    }
+
+    /// The side on turn after `just_acted` finished an activation (`round::next_on_turn`); 0 = the round is over.
+    #[func]
+    fn next_on_turn(&self, just_acted: i64, left_own: i64, left_other: i64) -> i64 {
+        let n = |v: i64| usize::try_from(v).unwrap_or(0);
+        nml_core::round::next_on_turn(just_acted, n(left_own), n(left_other))
     }
 
     /// The Reinforcement beat of a round start on handle `h` (`nml_core::rollout::reinforcement_round_start`), after the
@@ -1394,6 +1419,15 @@ impl NmlCore {
         nml_core::rules::default_command_picks_of(player, [f64::from(at.x), f64::from(at.y)], &others).iter().map(GString::from).collect()
     }
 
+    /// How many D3 a Bounding-family placement rolls (`nml_core::unit::bounding_dice_count`): the rule entry's
+    /// `dice_count`, else the head of an "NdM" `place_die` ("2d3" -> 2), else one. `params_json` is the registry entry's
+    /// `params` as JSON (malformed = no params = one die).
+    #[func]
+    fn bounding_dice(&self, params_json: GString) -> i64 {
+        let params: serde_json::Value = serde_json::from_str(&params_json.to_string()).unwrap_or_default();
+        nml_core::unit::bounding_dice_count(&nml_core::rules::Entry { primitive: None, params, since_epoch: None, next: None })
+    }
+
     /// The coherency chain (inches) of `system`'s rules book at `rules_epoch` (`nml_core::rules::Book::chain_in_at`): what the
     /// table's coherency check and visualiser draw, so they never hold a twin of the book.
     #[func]
@@ -1405,10 +1439,10 @@ impl NmlCore {
     /// `query_json`: `{"bases": [[x_m, z_m, y_m, radius_m, oval_w_mm, oval_d_mm, yaw]...], "max_chain_in", "slack_in"}`;
     /// `radius_m` is the circumscribing radius, `oval_w_mm`/`oval_d_mm` 0 for a round base. Returns `{"valid",
     /// "main_pick": "largest" | "tie_first_model", "isolated": [[i, nearest (-1 = none), gap_in]...], "spread": [] or
-    /// [a, b, gap_in, max_in]}`.
+    /// [a, b, gap_in, max_in], "links": [[i, j]...] (every linked pair, i < j: the chain the visualiser draws)}`.
     #[func]
     fn unit_coherency(&self, query_json: GString) -> VarDictionary {
-        use nml_core::coherency::{unit_report, Base};
+        use nml_core::coherency::{linked, unit_report, Base};
         use nml_core::geom::BaseShape;
         let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
         let num = |v: &serde_json::Value, i: usize| v.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0);
@@ -1425,7 +1459,8 @@ impl NmlCore {
                 },
             }
         }).collect();
-        let rep = unit_report(&bases, q["max_chain_in"].as_f64().unwrap_or(9.0), q["slack_in"].as_f64().unwrap_or(0.0));
+        let slack = q["slack_in"].as_f64().unwrap_or(0.0);
+        let rep = unit_report(&bases, q["max_chain_in"].as_f64().unwrap_or(9.0), slack);
         let mut out = VarDictionary::new();
         out.set("valid", rep.valid);
         out.set("main_pick", &GString::from(rep.main_pick));
@@ -1445,7 +1480,42 @@ impl NmlCore {
             }
         }
         out.set("spread", &spread);
+        let mut links = VarArray::new();
+        for i in 0..bases.len() {
+            for j in (i + 1)..bases.len() {
+                if linked(&bases[i], &bases[j], slack) {
+                    links.push(&varray![i as i64, j as i64].to_variant());
+                }
+            }
+        }
+        out.set("links", &links);
         out
+    }
+
+    /// The table's casualty order with the survivors' chain kept (`SoloController.chain_casualty_order`):
+    /// `casualty::chain_order_over` on `{"bases": [[x_m, z_m, y_m, radius_m, oval_w_mm, oval_d_mm]...] (the host's group,
+    /// joined heroes included), "order": [slot...] (the value order), "forced": [slot...] (wounded Tough bodies),
+    /// "max_chain_in", "max_picks" (-1 = all)}`; slots index `bases`. Returns the slots in removal order.
+    #[func]
+    fn casualty_chain_order(&self, query_json: GString) -> PackedInt64Array {
+        use nml_core::casualty::{chain_order_over, ChainBase};
+        use nml_core::geom::BaseShape;
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let num = |v: &serde_json::Value, i: usize| v.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0);
+        let slots = |k: &str| -> Vec<usize> { q[k].as_array().map_or(Vec::new(), |a| a.iter().filter_map(|x| x.as_u64()).map(|x| x as usize).collect()) };
+        let bases: Vec<ChainBase> = q["bases"].as_array().cloned().unwrap_or_default().iter().map(|b| {
+            let (w, d) = (num(b, 4), num(b, 5));
+            let shape = if w > 0.0 && d > 0.0 { BaseShape::Oval { w_mm: w, d_mm: d, yaw: 0.0 } } else { BaseShape::Round };
+            ChainBase { p: [num(b, 0), num(b, 2), num(b, 1)], shape, r: num(b, 3) }
+        }).collect();
+        let mut forced = vec![false; bases.len()];
+        for s in slots("forced").into_iter().filter(|&s| s < bases.len()) {
+            forced[s] = true;
+        }
+        let order: Vec<usize> = slots("order").into_iter().filter(|&s| s < bases.len()).collect();
+        let picks = q["max_picks"].as_i64().filter(|&k| k >= 0).map(|k| k as usize);
+        let max_chain = q["max_chain_in"].as_f64().unwrap_or(9.0);
+        chain_order_over(&bases, order, &forced, max_chain, picks).into_iter().map(|s| s as i64).collect()
     }
 
     /// A mission's distance gates for a unit a player placed (`deployment::gate_break`). `query_json`: `{"unit": [base...],
@@ -1777,6 +1847,14 @@ impl NmlCore {
         self.deploy_call("arrival_turn", || deploycall::arrival(&query_json.to_string()))
     }
 
+    /// D7 — one held unit's arrival window (`deployment::arrival_round` / `may_arrive`): `row_json` = `{key, rapid,
+    /// return_round, mission_round}` (the `arrival_turn` row). Returns `{"earliest" (-1 = no date yet), "now" (may it
+    /// arrive at the start of `round`)}`; `{}` + `last_error()` on a bad row.
+    #[func]
+    fn arrival_window(&mut self, row_json: GString, round: i64) -> VarDictionary {
+        self.deploy_call("arrival_window", || deploycall::window(&row_json.to_string(), round))
+    }
+
     /// The AI side's deployment draws after the fill (`split_into_groups`, `assign_sections`, `placement_order`).
     /// `state` = the caller's `rng.state`, `units_json` = `[[scout, ambush], ...]`. Returns `{"section_of", "main",
     /// "scouts", "state"}`; empty dictionary + `last_error()` on a malformed query.
@@ -1818,6 +1896,13 @@ impl NmlCore {
         out
     }
 
+    /// D10b (R10a): the z (inches) a mobile VIP marker walks to at the round start: straight toward the edge opposite
+    /// `deploy_edge`, up to 12", stopping 6" short of it (`mission::vip_walk_z`).
+    #[func]
+    fn vip_walk_z(&self, z_in: f64, deploy_edge: i64, depth_in: f64) -> f64 {
+        nml_core::vip_walk_z(z_in, deploy_edge, depth_in)
+    }
+
     /// Whether a side with `held` mission reserves and `on_table` standing units loses them at this round's start
     /// (`deployment::mission_reserves_lost`).
     #[func]
@@ -1837,6 +1922,66 @@ impl NmlCore {
     fn deploy_phase_quota(&self, share: GString, total: i64, placed: i64) -> i64 {
         let n = |v: i64| usize::try_from(v).unwrap_or(0);
         nml_core::deployment::phase_quota(&share.to_string(), n(total), n(placed)) as i64
+    }
+
+    // ------------------------------------------------------------ combat primitives --
+    // The AI estimate's save-side numbers, asked of the core (`nml_core::combat`): each door calls the core function it
+    // names. The defence folds use the summed-modifier reading (`DEF_FLOOR_SUMMED`): the estimate never floors a step.
+
+    /// The chance one die meets `target`: a 6 always succeeds, a 1 always fails (`combat::success_chance`).
+    #[func]
+    fn combat_success_chance(&self, target: i64) -> f64 {
+        nml_core::combat::success_chance(target)
+    }
+
+    /// Defense worsened by AP, the raw sum (`combat::save_target`); its one clamp is the reader's (the chance above).
+    #[func]
+    fn combat_save_target(&self, defense: i64, ap: i64) -> i64 {
+        nml_core::combat::save_target(defense, ap)
+    }
+
+    /// How many `faces` succeed at `target`: a 6 always, a 1 never, 0 = no target (`dice::faces_to_hits`).
+    #[func]
+    fn combat_faces_to_hits(&self, faces: PackedInt64Array, target: i64) -> i64 {
+        let faces: Vec<u8> = faces.as_slice().iter().map(|&f| f.clamp(0, 255) as u8).collect();
+        nml_core::dice::faces_to_hits(&faces, target.clamp(0, 255) as u8) as i64
+    }
+
+    /// Defense after Shielded's +1 (`combat::shielded_defense` with the core's `SHIELDED_DEFENSE_BONUS`).
+    #[func]
+    fn combat_shielded_defense(&self, defense: i64, shielded: bool) -> i64 {
+        let bonus = if shielded { nml_core::combat::SHIELDED_DEFENSE_BONUS } else { 0 };
+        nml_core::combat::shielded_defense(defense, bonus, nml_core::unit::DEF_FLOOR_SUMMED)
+    }
+
+    /// Defense after Cover (`combat::covered_defense`).
+    #[func]
+    fn combat_covered_defense(&self, defense: i64, in_cover: bool) -> i64 {
+        nml_core::combat::covered_defense(defense, in_cover, nml_core::unit::DEF_FLOOR_SUMMED)
+    }
+
+    /// Defense after the Guarded family's +1, `applies` = the caller's range gate (`combat::guarded_defense`).
+    #[func]
+    fn combat_guarded_defense(&self, defense: i64, applies: bool) -> i64 {
+        nml_core::combat::guarded_defense(defense, applies, nml_core::unit::DEF_FLOOR_SUMMED)
+    }
+
+    /// Defense under Armor(X), best of the two (`combat::armored_defense`).
+    #[func]
+    fn combat_armored_defense(&self, defense: i64, armor_x: i64) -> i64 {
+        nml_core::combat::armored_defense(defense, armor_x)
+    }
+
+    /// A hit's AP against a Fortified defender, min 0 (`combat::fortified_ap`).
+    #[func]
+    fn combat_fortified_ap(&self, ap: i64, is_fortified: bool) -> i64 {
+        nml_core::combat::fortified_ap(ap, is_fortified)
+    }
+
+    /// Whether `alive` of `total` is at or below half strength (`combat::at_or_below_half`).
+    #[func]
+    fn combat_at_or_below_half(&self, alive: i64, total: i64) -> bool {
+        nml_core::combat::at_or_below_half(alive, total)
     }
 
     #[func]

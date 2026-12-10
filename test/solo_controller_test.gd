@@ -277,27 +277,27 @@ func test_rule_detection_is_exact_and_rapid_ambush_is_the_only_alias() -> void:
 		.is_false()
 	assert_bool(SoloController.unit_carries_rule(beacon, "Ambush")).is_false()
 	assert_bool(SoloController.unit_carries_rule(beacon, SoloController.RULE_AMBUSH_BEACON)).is_true()
-	assert_bool(SoloController.unit_has_ambush(beacon)) \
+	assert_bool(bool(SoloController.reserve_claim_of(beacon)["reserve"])) \
 		.override_failure_message("a beacon carrier deploys NORMALLY — it must never be set aside") \
 		.is_false()
 
 	var redeploy := _unit(2, [Vector3.ZERO])
 	redeploy.unit_properties["special_rules"] = ["Ambush Re-Deployment"]
-	assert_bool(SoloController.unit_has_ambush(redeploy)) \
+	assert_bool(bool(SoloController.reserve_claim_of(redeploy)["reserve"])) \
 		.override_failure_message("Re-Deployment carriers deploy normally and leave LATER") \
 		.is_false()
 
 	# Rapid Ambush "counts as having Ambush" — the one true alias, item-granted included.
 	var rapid := _unit(2, [Vector3.ZERO])
 	rapid.unit_properties["special_rules"] = ["Rapid Ambush"]
-	assert_bool(SoloController.unit_has_ambush(rapid)).is_true()
+	assert_bool(bool(SoloController.reserve_claim_of(rapid)["reserve"])).is_true()
 	var granted := _unit(2, [Vector3.ZERO])
 	granted.unit_properties["item_grants"] = {"Teleport Relay": ["Rapid Ambush"]}
-	assert_bool(SoloController.unit_has_ambush(granted)).is_true()
+	assert_bool(bool(SoloController.reserve_claim_of(granted)["reserve"])).is_true()
 	# Ratings are stripped, plain Ambush still counts.
 	var plain := _unit(2, [Vector3.ZERO])
 	plain.unit_properties["special_rules"] = ["Ambush", "Tough(3)"]
-	assert_bool(SoloController.unit_has_ambush(plain)).is_true()
+	assert_bool(bool(SoloController.reserve_claim_of(plain)["reserve"])).is_true()
 
 
 ## Surprise Attack (table PR): the book rule is stamped under the Infiltrate primitive in the SHIPPED
@@ -309,7 +309,7 @@ func test_surprise_attack_carrier_is_a_reserve_on_the_data_ring() -> void:
 	sa.unit_properties["special_rules"] = ["Surprise Attack"]
 	sa.unit_properties["game_system"] = "gf"
 	sa.unit_properties["faction_folder"] = "alien_hives"
-	assert_bool(SoloController.unit_has_ambush(sa)) \
+	assert_bool(bool(SoloController.reserve_claim_of(sa)["reserve"])) \
 		.override_failure_message("Surprise Attack counts as having Infiltrate — the carrier is a reserve") \
 		.is_true()
 	var solo: SoloController = auto_free(SoloController.new())
@@ -390,26 +390,26 @@ func test_arrival_round_gate_reads_rapid_ambush_and_the_return_date() -> void:
 func test_ambush_redeployment_needs_the_rule_on_every_model_and_once_per_game() -> void:
 	var jesters := _unit(2, [Vector3.ZERO, Vector3(0.05, 0, 0)])
 	jesters.unit_properties["special_rules"] = ["Ambush Re-Deployment"]
-	assert_bool(SoloController.unit_all_models_ambush_redeploy(jesters)).is_true()
-	assert_bool(SoloController.can_ambush_redeploy(jesters)).is_true()
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)).is_true()
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)).is_true()
 
 	var hero := _unit(2, [Vector3(0.1, 0, 0)])
 	hero.unit_properties["special_rules"] = ["Hero"]
 	jesters.unit_properties["attached_heroes"] = [hero]
-	assert_bool(SoloController.unit_all_models_ambush_redeploy(jesters)) \
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)) \
 		.override_failure_message("a joined hero WITHOUT the rule breaks the 'all models' quantifier") \
 		.is_false()
-	assert_bool(SoloController.can_ambush_redeploy(jesters)).is_false()
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)).is_false()
 	# The same hero WITH the rule re-opens it.
 	hero.unit_properties["special_rules"] = ["Hero", "Ambush Re-Deployment"]
-	assert_bool(SoloController.can_ambush_redeploy(jesters)).is_true()
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)).is_true()
 
 	# Once per game, and never while already off the table.
 	jesters.unit_properties["ambush_redeploy_used"] = true
-	assert_bool(SoloController.can_ambush_redeploy(jesters)).is_false()
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)).is_false()
 	jesters.unit_properties["ambush_redeploy_used"] = false
 	jesters.unit_properties["ambush_reserve"] = true
-	assert_bool(SoloController.can_ambush_redeploy(jesters)).is_false()
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)).is_false()
 
 
 ## The AI's documented withdraw heuristic: leave when under pressure, never off a held marker.
@@ -481,8 +481,8 @@ func test_takedown_uses_the_picked_models_own_cover_not_the_units_majority() -> 
 	# The UNIT rule fires (2 of 3 in cover) — the picked model standing outside must not ride on it.
 	assert_bool(solo.majority_in_cover(squad)).is_true()
 	assert_bool(solo.model_in_cover(squad.models[2])).is_false()
-	assert_int(AiCombatMath.covered_defense(squad.get_defense(), solo.majority_in_cover(squad))).is_equal(3)
-	assert_int(AiCombatMath.covered_defense(squad.get_defense(), solo.model_in_cover(squad.models[2]))) \
+	assert_int(CoreActivation.rules_core().combat_covered_defense(squad.get_defense(), solo.majority_in_cover(squad))).is_equal(3)
+	assert_int(CoreActivation.rules_core().combat_covered_defense(squad.get_defense(), solo.model_in_cover(squad.models[2]))) \
 		.override_failure_message("a Takedown target standing in the open must save at its own Defense, not at the unit's majority cover") \
 		.is_equal(4)
 	# Vice versa: the unit's majority leaves the woods, the picked model walks in — now HE gets the +1.
@@ -491,7 +491,7 @@ func test_takedown_uses_the_picked_models_own_cover_not_the_units_majority() -> 
 	squad.models[2].node.global_position = Vector3.ZERO
 	assert_bool(solo.majority_in_cover(squad)).is_false()
 	assert_bool(solo.model_in_cover(squad.models[2])).is_true()
-	assert_int(AiCombatMath.covered_defense(squad.get_defense(), solo.model_in_cover(squad.models[2]))).is_equal(3)
+	assert_int(CoreActivation.rules_core().combat_covered_defense(squad.get_defense(), solo.model_in_cover(squad.models[2]))).is_equal(3)
 	# No terrain wired at all → honest false (same contract as majority_in_cover), and null is safe.
 	solo.terrain_type_at = Callable()
 	assert_bool(solo.model_in_cover(squad.models[2])).is_false()
@@ -557,8 +557,8 @@ func test_takedown_all_models_rules_answer_for_the_picked_models_own_unit() -> v
 	assert_bool(AiEv.rule_on_all_models(squad, "Fortified", true)) \
 		.override_failure_message("a Takedown target must keep the all-models rule its OWN unit carries") \
 		.is_true()
-	assert_int(AiCombatMath.fortified_ap(2, AiEv.rule_on_all_models(squad, "Fortified", true))).is_equal(1)
-	assert_int(AiCombatMath.fortified_ap(2, AiEv.rule_on_all_models(squad, "Fortified", false))).is_equal(2)
+	assert_int(CoreActivation.rules_core().combat_fortified_ap(2, AiEv.rule_on_all_models(squad, "Fortified", true))).is_equal(1)
+	assert_int(CoreActivation.rules_core().combat_fortified_ap(2, AiEv.rule_on_all_models(squad, "Fortified", false))).is_equal(2)
 	# The collapse never INVENTS a rule: the hero's unit of [1] still has no Fortified of its own …
 	assert_bool(AiEv.rule_on_all_models(hero, "Fortified", true)).is_false()
 	# … and the rulebook's own example — a Stealth hero inside a plain squad — keeps his -1 to hit.
@@ -946,7 +946,7 @@ func test_round_boundary_grants_ai_exactly_one_opener_activation() -> void:
 	# Finding 7: human(3) vs AI(2). The AI runs out first in round 1, so the human's unanswered 3rd activation
 	# used to leave a STALE owed reply that survived into round 2 and STACKED on the opener's grant → the AI
 	# took two activations back-to-back with initiative. The AI finished first, so it opens round 2:
-	var ai_opens := S.ai_opens_next_round(false, true, true)   # ai_took_last=false → AI finished first → opens
+	var ai_opens := _ai_opens(false, true, true)   # ai_took_last=false → AI finished first → opens
 	assert_bool(ai_opens).is_true()
 	# Pending is derived FRESH from the opener decision (no stale carry): exactly one opener activation.
 	var pending := S.pending_replies_at_round_start(ai_opens)
@@ -1073,16 +1073,6 @@ func test_attention_beat_is_named_and_fast_ai_compresses_it() -> void:
 
 
 # === Blast(X) + Reliable (GF v3.5.1) ===
-
-func test_blast_hits_match_the_rulebook_example() -> void:
-	# "2 Attacks and Blast(3) scores two hits against a unit with 2 models. Each hit is multiplied by 2,
-	# so the target takes a total of 4 hits."
-	assert_int(AiCombatMath.blast_hits(2, 3, 2)).is_equal(4)
-	assert_int(AiCombatMath.blast_hits(2, 3, 10)).is_equal(6)   # full ×3 against a big unit
-	assert_int(AiCombatMath.blast_hits(2, 3, 1)).is_equal(2)    # capped at 1 model → ×1
-	assert_int(AiCombatMath.blast_hits(0, 3, 5)).is_equal(0)
-	assert_int(AiCombatMath.blast_hits(4, 0, 5)).is_equal(4)    # no Blast → unchanged
-
 
 func test_reliable_shoots_at_quality_2() -> void:
 	assert_int(AiCombatMath.reliable_quality(4, true)).is_equal(2)
@@ -1280,18 +1270,29 @@ func test_nearest_melee_gap_is_base_to_base() -> void:
 
 # === Round opener: the side that finished FIRST opens the next round (finding 7) ===
 
+## The table's opener read (main._solo_end_round): the rules core's `round_opener` for the side that finished first; the AI
+## opens only with a unit to activate.
+func _ai_opens(ai_took_last: bool, human_has: bool, ai_has: bool) -> bool:
+	var first := 1 if ai_took_last else 2   # human slot 1, AI slot 2
+	var opener := int((ClassDB.instantiate("NmlCore") as Object).call("round_opener", first,
+		human_has if first == 1 else ai_has, ai_has if first == 1 else human_has))
+	return ai_has and opener == 2
+
+
 func test_ai_opens_next_round_never_back_to_back() -> void:
-	# GF/AoF v3.5.1: "the player that finished activating first on the last round gets to activate first" —
+	# GF/AoF v3.6.0: "the player that finished activating first on the last round gets the first turn" —
 	# i.e. the side that did NOT take the last activation opens next. So no side takes a round's last
 	# activation AND the next round's first (field-test finding 7).
-	assert_bool(SoloController.ai_opens_next_round(true, true, true)).is_false()    # AI went last → human opens
-	assert_bool(SoloController.ai_opens_next_round(false, true, true)).is_true()    # human went last → AI opens
+	assert_bool(_ai_opens(true, true, true)).is_false()    # AI went last → human opens
+	assert_bool(_ai_opens(false, true, true)).is_true()    # human went last → AI opens
 
 
 func test_ai_opens_next_round_falls_through_when_opener_is_wiped() -> void:
 	# The designated opener has no units → the other side opens instead.
-	assert_bool(SoloController.ai_opens_next_round(true, false, true)).is_true()    # human wiped → AI opens
-	assert_bool(SoloController.ai_opens_next_round(false, true, false)).is_false()  # AI wiped → human opens
+	assert_bool(_ai_opens(true, false, true)).is_true()    # human wiped → AI opens
+	assert_bool(_ai_opens(false, true, false)).is_false()  # AI wiped → human opens
+	assert_bool(FileAccess.get_file_as_string("res://scripts/solo/solo_controller.gd").contains("func ai_opens_next_round(")) \
+		.override_failure_message("the table's own opener rule is back").is_false()
 
 
 # === Melee finding 8: the charger's skipped strike was a missing melee weapon, not a reach asymmetry ===
@@ -2131,13 +2132,13 @@ func test_unit_has_ambush_covers_item_granted_rule() -> void:
 	# was never set aside, so the round-2 prompt had nothing to ask about.
 	var direct := _unit(1, [Vector3.ZERO])
 	direct.unit_properties["special_rules"] = ["Ambush"]
-	assert_bool(SoloController.unit_has_ambush(direct)).is_true()
+	assert_bool(bool(SoloController.reserve_claim_of(direct)["reserve"])).is_true()
 	var granted := _unit(1, [Vector3.ZERO])
 	granted.unit_properties["special_rules"] = ["Tough(3)"]
 	granted.unit_properties["item_grants"] = {"Drop Pod": ["Ambush"]}
-	assert_bool(SoloController.unit_has_ambush(granted)).is_true()
+	assert_bool(bool(SoloController.reserve_claim_of(granted)["reserve"])).is_true()
 	var plain := _unit(1, [Vector3.ZERO])
-	assert_bool(SoloController.unit_has_ambush(plain)).is_false()
+	assert_bool(bool(SoloController.reserve_claim_of(plain)["reserve"])).is_false()
 
 
 func test_scout_extended_zone_grows_toward_table_centre_at_epoch_72() -> void:
