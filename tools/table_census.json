@@ -67,7 +67,6 @@
       "scripts/main.gd:_solo_warn_ambush_proximity",
       "scripts/solo/solo_controller.gd:AMBUSH_BEACON_NOTICE_IN",
       "scripts/solo/solo_controller.gd:AMBUSH_MIN_ENEMY_DIST_M",
-      "scripts/solo/solo_controller.gd:RULE_AMBUSH_BEACON",
       "scripts/solo/solo_controller.gd:RULE_RAPID_AMBUSH",
       "scripts/solo/solo_controller.gd:_mission_arrival",
       "scripts/solo/solo_controller.gd:_try_place_reserve_unit",
@@ -925,9 +924,6 @@
     ],
     "scripts/solo/solo_controller.gd:REINFORCEMENT_RULE": [
       "@deploy_reinforcement"
-    ],
-    "scripts/solo/solo_controller.gd:RULE_AMBUSH_BEACON": [
-      "@deploy_arrival"
     ],
     "scripts/solo/solo_controller.gd:RULE_RAPID_AMBUSH": [
       "@deploy_arrival",

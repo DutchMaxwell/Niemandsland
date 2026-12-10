@@ -120,7 +120,7 @@ func _sweep_registry(epoch: int) -> Dictionary:
 					kinds["infiltrate_alias"] += 1
 				if float(SoloController.arrival_rings_of(own)["repel_m"]) > 0.0:
 					kinds["repel"] += 1
-				if SoloController.unit_carries_rule(own, SoloController.RULE_AMBUSH_BEACON):
+				if SoloController.unit_carries_rule(own, "Ambush Beacon"):
 					kinds["beacon"] += 1
 	return {"cases": cases, "diffs": diffs, "moved": moved, "kinds": kinds}
 
