@@ -23,6 +23,7 @@ extends GdUnitTestSuite
 ## coordinates and judged by the game's own on-table test, so the geometry is not faked.
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
+const ReserveFacade := preload("res://test/support/reserve_facade.gd")
 
 ## Well inside the real 6x4 ft table rect (±0.914 x ±0.610 m).
 const ON_TABLE := Vector3(0.2, 0.0, -0.2)
@@ -237,7 +238,7 @@ func test_an_embarked_ambush_unit_at_start_stays_cargo(timeout := 120000) -> voi
 	for m in riders.models:
 		(m as ModelInstance).node.global_position = ON_TRAY + Vector3(0.0, 0.0, 0.1)
 
-	_main._on_start_game_pressed()
+	ReserveFacade.press_start(_main)
 
 	assert_bool(_is_deployment()).is_false()
 	assert_bool(bool(amb.unit_properties.get("ambush_reserve", false))).is_true()
