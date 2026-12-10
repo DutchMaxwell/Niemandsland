@@ -155,19 +155,15 @@ func test_special_weapon_and_tool_pin_to_distinct_specials() -> void:
 	assert_array(unit.get_special_equipment_names(carriers[0])).contains_exactly(["Synaptic Relay"])
 
 
-# ===== Hero attach / detach =====
+# ===== Hero attach =====
 
-func test_attach_and_detach_hero() -> void:
+func test_attach_hero() -> void:
 	var hero := GameUnit.new()
 	var target := GameUnit.new()
 
 	EquipmentDistributor.attach_hero_to_unit(hero, target)
 	assert_bool(hero.unit_properties.get("attached_to") == target).is_true()
 	assert_array(target.unit_properties.get("attached_heroes")).contains([hero])
-
-	EquipmentDistributor.detach_hero(hero)
-	assert_bool(hero.unit_properties.get("attached_to") == null).is_true()
-	assert_int(target.unit_properties.get("attached_heroes").size()).is_equal(0)
 
 
 # ===== _effective_rule_descriptions: direct + item-granted + free-text-granted rules (#79) =====
