@@ -1530,6 +1530,32 @@ impl NmlCore {
         nml_core::unit::bounding_dice_count(&nml_core::rules::Entry { primitive: None, params, since_epoch: None, next: None })
     }
 
+    /// The Bounding family's activation roll for the unit `profile` (the table's profile dictionary; army books 3.6
+    /// Bounding "may move ... by up to D3+1\"", Wolfborn / Rapid Blink / Wave-Step D3, their Enhanced forms 2D3): the
+    /// carried member (`unit::bounding_place_pick`), then one D3 per die on the caller's RandomNumberGenerator stream
+    /// (`state` = its `rng.state`, `unit::bounding_roll`), the maps read at `rules_epoch`. `{"rule", "dice", "plus",
+    /// "faces", "inches", "state"}`; the caller writes `state` back, so every later draw stays where its own dice would
+    /// have left it. `{}` without one.
+    #[func]
+    fn bounding_roll(&mut self, profile: VarDictionary, rules_epoch: i64, state: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        reg.set_rules_epoch(rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        let Some(spec) = nml_core::unit::bounding_place_pick(reg, &crate::plain::profile_of(&profile)) else { return d };
+        let mut rng = nml_core::rng::GodotRng { state: state as u64, inc: (nml_core::rng::PCG_DEFAULT_INC_64 << 1) | 1 };
+        let faces = nml_core::unit::bounding_roll(&spec, &mut rng);
+        // The flat inches are whole (the table always read them through `int()`).
+        let plus = spec.plus as i64;
+        d.set("rule", &GString::from(&spec.name));
+        d.set("dice", spec.dice);
+        d.set("plus", plus);
+        d.set("inches", (plus + faces.iter().sum::<i64>()) as f64);
+        d.set("faces", &faces.iter().copied().collect::<PackedInt64Array>());
+        d.set("state", rng.state_i64());
+        d
+    }
+
     /// The coherency chain (inches) of `system`'s rules book at `rules_epoch` (`nml_core::rules::Book::chain_in_at`): what the
     /// table's coherency check and visualiser draw, so they never hold a twin of the book.
     #[func]

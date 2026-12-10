@@ -238,3 +238,32 @@ use super::*;
             assert_eq!(crate::unit::bounding_dice_count(&entry(params.clone())), want, "{params}");
         }
     }
+
+    /// `bounding_place_pick` + `bounding_roll`, the pair the table's AI asks through `NmlCore.bounding_roll`: the longest
+    /// family member is picked (Enhanced Wave-Step's 2D3 over Wave-Step's D3), and the dice are one `randi_range(1, 3)`
+    /// each on the caller's own stream, which ends exactly where the table's per-die draws left it.
+    #[test]
+    fn bounding_roll_picks_the_longest_member_and_draws_one_d3_per_die() {
+        let pick = |rules: &[&str]| {
+            let printed = rules.iter().map(|r| format!("\"{r}\"")).collect::<Vec<_>>().join(",");
+            let tpl = BOOSTBASES2_HEADER
+                .replace("\"faction_folder\":\"robot_legions\"", "\"faction_folder\":\"deep_sea_elves\"")
+                .replace("\"special_rules\":[]", &format!("\"special_rules\":[{printed}]"));
+            let header = read_act_header(&tpl).expect("BOOSTBASES2_HEADER parses");
+            let mut reg = Registries::new(&repo_root());
+            crate::unit::bounding_place_pick(&mut reg, header.profiles.get("carrier").expect("carrier"))
+        };
+        let both = pick(&["Wave-Step", "Enhanced Wave-Step"]).expect("a member");
+        assert_eq!((both.name.as_str(), both.dice), ("Enhanced Wave-Step", 2), "the 2D3 upgrade wins");
+        let base = pick(&["Wave-Step"]).expect("a member");
+        assert_eq!((base.name.as_str(), base.dice), ("Wave-Step", 1));
+        assert!(pick(&[]).is_none(), "no family rule, no roll");
+        for seed in [7i64, 27, 1234] {
+            let mut door = crate::rng::GodotRng::new(seed);
+            let mut table = crate::rng::GodotRng::new(seed);
+            let faces = crate::unit::bounding_roll(&both, &mut door);
+            let want: Vec<i64> = (0..2).map(|_| table.randi_range(1, 3)).collect();
+            assert_eq!(faces, want, "seed {seed}: the same two draws");
+            assert_eq!(door.state_i64(), table.state_i64(), "seed {seed}: the stream ends where the table's did");
+        }
+    }

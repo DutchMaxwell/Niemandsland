@@ -1728,46 +1728,20 @@ func _act(unit: GameUnit) -> Dictionary:
 		rush += musician_in
 	# Read the permanent charge band before applying activation bonuses.
 	var charge_reach := float(bands.get("charge", bands.get("rush", 12))) + musician_in
-	# Bounding (grill round 2 cut C — "when this unit is activated, you may place all models … anywhere
-	# fully within D3+1\" of their position"): valued as a move-band bonus on the WHOLE plan, so the EV
-	# solver, the decision tree and the executor all see the longer reach (documented simplification:
-	# the placement's terrain-ignoring facet is not modelled). The D3 rolls on the controller's seeded
-	# RNG — the placement precedes any tray-visible action — and lands in the decision record.
-	var bounding_rule := ""
-	var bounding_plus := 1
-	var bounding_dice := 1
-	if RulesRegistry.unit_rule_active(unit, "Bounding"):
-		bounding_rule = "Bounding"
-		bounding_plus = int(RulesRegistry.unit_param(unit, "Bounding", "place_d3_plus", 1))
-		bounding_dice = CoreActivation.bounding_dice(RulesRegistry.lookup(RulesRegistry.system_of_unit(unit),
-			RulesRegistry.faction_of_unit(unit), "Bounding").get("params", {}))
-	else:
-		# Coverage wave: DATA aliases (Wolfborn, Rapid Blink — "place all models within D3\"", the
-		# +0 form) via the generic primitive layer. NML-937: a unit that carries BOTH the base rule
-		# and its boosted upgrade (Rapid Blink + Rapid Blink Boost, Wave-Step + Wave-Step Boost) must
-		# use the UPGRADE — the first alias in rule order used to win, which could pick the weaker
-		# leg — so the family is scanned for the longest placement (dice ×2 average, plus the flat).
-		var best_reach := -1.0
-		for e in RulesRegistry.unit_rules_of_primitive(unit, "Bounding"):
-			var ed := e as Dictionary
-			if str(ed["name"]) == "Bounding":
-				continue
-			var sp: Dictionary = ed.get("params", {})
-			var d := CoreActivation.bounding_dice(sp)
-			var p := int(sp.get("place_d3_plus", 0))
-			var reach := float(d) * 2.0 + float(p)
-			if reach > best_reach:
-				best_reach = reach
-				bounding_rule = str(ed["name"])
-				bounding_plus = p
-				bounding_dice = d
-	if not bounding_rule.is_empty():
-		var bounding_in := float(bounding_plus)
-		var bounding_faces: Array = []
-		for _d in bounding_dice:
-			var bounding_face := _draw_traced(1, 3, "bounding_d3")
-			bounding_faces.append(bounding_face)
-			bounding_in += float(bounding_face)
+	# Bounding (army books 3.6: "When this unit is activated, you may move all models with this rule in it by up to
+	# D3+1\""; Wolfborn / Rapid Blink / Wave-Step D3, their Enhanced forms 2D3): valued as a move-band bonus on the WHOLE
+	# plan, so the EV solver, the decision tree and the executor all see the longer reach. Which member moves the unit and
+	# its dice are the core's (`NmlCore.bounding_roll`), rolled on the controller's seeded stream; the records stay here.
+	var bounding := CoreActivation.bounding_roll(unit, _rng)
+	if not bounding.is_empty():
+		var bounding_rule := str(bounding["rule"])
+		var bounding_dice := int(bounding["dice"])
+		var bounding_plus := int(bounding["plus"])
+		var bounding_in := float(bounding["inches"])
+		var bounding_faces: Array = Array(bounding["faces"])
+		if _rng_trace_enabled:
+			for face in bounding_faces:
+				record_decision({"kind": "rng", "tag": "bounding_d3", "value": int(face), "lo": 1, "hi": 3})
 		advance += bounding_in
 		rush += bounding_in
 		charge_reach += bounding_in
