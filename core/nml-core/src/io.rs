@@ -860,9 +860,19 @@ pub struct Seams {
     /// recorded replay, rollout ply and step stays byte-identical.
     #[serde(default)]
     pub legal_landing: bool,
+    /// `EPOCH_130_SPEED_FEAT_FAMILY`: the seats a person plays (bit `p` = player `p`), set per game by the table on the step
+    /// doors only (`NmlCore.set_human_seats`). A human seat's Speed Feat is the player's choice (the spend door), never the
+    /// endgame auto-spend. 0 (the `Default`, the search and every recorded replay) = every seat keeps the auto-spend.
+    #[serde(default)]
+    pub human_seats: u32,
 }
 
 impl Seams {
+    /// Whether `player` is a seat a person plays (`human_seats`).
+    pub fn human_seat(&self, player: i64) -> bool {
+        (0..32).contains(&player) && self.human_seats & (1 << player) != 0
+    }
+
     /// The reply-threat readings these seams ask for (`sim::reply_threat_opts`).
     pub fn reply_opts(&self) -> crate::sim::ReplyOpts {
         crate::sim::ReplyOpts {

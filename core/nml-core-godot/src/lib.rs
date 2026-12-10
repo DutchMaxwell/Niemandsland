@@ -172,6 +172,8 @@ pub struct NmlCore {
     last_error: String,
     dropped: Vec<String>,
     header: Option<GameHeader>,
+    /// `Seams::human_seats` of this game (`set_human_seats`): the seats a person plays, read by the step doors only.
+    human_seats: u32,
     brain: Option<Result<brain::Client, String>>,
     /// The in-process ONNX brain (`NML_BRAIN_ONNX`, feature `onnx-tract`): the ship
     /// path. Loaded once per game in `set_game_header`; takes precedence over the
@@ -396,6 +398,27 @@ impl NmlCore {
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         let slot = self.slab[i].as_ref().unwrap();
         actcall::volley_shots(&slot.statics, &slot.cap.state, &unit.to_string(), terrain, seams, &t, enforce)
+    }
+
+    /// `EPOCH_130_SPEED_FEAT_FAMILY`: the seats a person plays in this game (player ids). The step doors (`step_activation`,
+    /// `check_move`, `move_allowance`) give a unit of such a seat no endgame Speed Feat auto-spend: the player spends it through
+    /// `speed_feat_spend`. The search and the AI seats keep the auto-spend. Replaces the previous set; ids outside 0..32 are ignored.
+    #[func]
+    fn set_human_seats(&mut self, seats: VarArray) {
+        self.human_seats = seats.iter_shared().filter_map(|v| v.try_to::<i64>().ok())
+            .filter(|p| (0..32).contains(p)).fold(0u32, |m, p| m | (1 << p));
+    }
+
+    /// The Speed Feat spend door (`nml_core::sim::speed_feat_open`): may `unit` on handle `h` spend its once-per-game Speed Feat
+    /// now, and for how much. No endgame window (the player's choice); the latch reads the family at the header epoch (a spent
+    /// "Speed Feat Aura" closes it from 130). `{"ok": true, "open": true, "name", "advance_mod", "rush_mod"}`, `{"ok": true,
+    /// "open": false}` (no feat, or spent), or `{"ok": false, "reason"}`. The table keeps the flag, the record, the log, the rings.
+    #[func]
+    fn speed_feat_spend(&mut self, h: i64, unit: GString) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let rules_epoch = self.seams_at_header_epoch().rules_epoch;
+        let slot = self.slab[i].as_ref().unwrap();
+        actcall::speed_feat_spend_of(&slot.statics, &slot.cap.state, &unit.to_string(), rules_epoch)
     }
 
     /// One-core P3: `unit`'s move allowance on handle `h` at its activation start, `{"advance", "rush", "charge"}` in
@@ -675,6 +698,20 @@ impl NmlCore {
         let mut out = roundcall::begin_of(&res);
         out.set("handle", self.push(Slot { cap, statics }));
         out
+    }
+
+    /// The next round's opener, asked after the round-start arrivals landed (`round::round_opener`): `finished_first`
+    /// unless it has no unit on the table and the other side has one.
+    #[func]
+    fn round_opener(&self, finished_first: i64, has_first: bool, has_other: bool) -> i64 {
+        nml_core::round::round_opener(finished_first, has_first, has_other)
+    }
+
+    /// The side on turn after `just_acted` finished an activation (`round::next_on_turn`); 0 = the round is over.
+    #[func]
+    fn next_on_turn(&self, just_acted: i64, left_own: i64, left_other: i64) -> i64 {
+        let n = |v: i64| usize::try_from(v).unwrap_or(0);
+        nml_core::round::next_on_turn(just_acted, n(left_own), n(left_other))
     }
 
     /// The Reinforcement beat of a round start on handle `h` (`nml_core::rollout::reinforcement_round_start`), after the
@@ -1856,6 +1893,16 @@ impl NmlCore {
         })
     }
 
+    /// [`deploy_fill`] on a stream the core seeds from `seed` (`GodotRng::new(seed)` = the table's
+    /// `rng.seed = seed`): the caller hands its deployment seed, never a generator. Returns `{"fills", "state"}`;
+    /// `state` is the stream after the fill, the input of [`deploy_order`]. Fail closed as [`deploy_fill`].
+    #[func]
+    fn deploy_fill_seeded(&mut self, capacities: PackedInt64Array, needs: PackedInt64Array, seed: i64)
+            -> VarDictionary {
+        let state = nml_core::rng::GodotRng::new(seed).state_i64();
+        self.deploy_fill(capacities, needs, state)
+    }
+
     /// D6: whose deployment turn it is at this hand-over (`deployment::deploy_next`). `query_json` = a `TurnState`:
     /// `first`, `stage`, `last` (slot or null), `phases` ([[side 0|1, share]]), `phase_i`, `phase_done`, `main_total`,
     /// `main_placed`, `scouts_total`, `scouts_placed`, `out`, `scouts_out`, `reserve` ([slot 1, slot 2] each). Returns
@@ -1949,6 +1996,147 @@ impl NmlCore {
     fn deploy_phase_quota(&self, share: GString, total: i64, placed: i64) -> i64 {
         let n = |v: i64| usize::try_from(v).unwrap_or(0);
         nml_core::deployment::phase_quota(&share.to_string(), n(total), n(placed)) as i64
+    }
+
+    // ------------------------------------------------------------ combat primitives --
+    // The AI estimate's save-side numbers, asked of the core (`nml_core::combat`): each door calls the core function it
+    // names. The defence folds use the summed-modifier reading (`DEF_FLOOR_SUMMED`): the estimate never floors a step.
+
+    /// The chance one die meets `target`: a 6 always succeeds, a 1 always fails (`combat::success_chance`).
+    #[func]
+    fn combat_success_chance(&self, target: i64) -> f64 {
+        nml_core::combat::success_chance(target)
+    }
+
+    /// Defense worsened by AP, the raw sum (`combat::save_target`); its one clamp is the reader's (the chance above).
+    #[func]
+    fn combat_save_target(&self, defense: i64, ap: i64) -> i64 {
+        nml_core::combat::save_target(defense, ap)
+    }
+
+    /// How many `faces` succeed at `target`: a 6 always, a 1 never, 0 = no target (`dice::faces_to_hits`).
+    #[func]
+    fn combat_faces_to_hits(&self, faces: PackedInt64Array, target: i64) -> i64 {
+        let faces: Vec<u8> = faces.as_slice().iter().map(|&f| f.clamp(0, 255) as u8).collect();
+        nml_core::dice::faces_to_hits(&faces, target.clamp(0, 255) as u8) as i64
+    }
+
+    /// Defense after Shielded's +1 (`combat::shielded_defense` with the core's `SHIELDED_DEFENSE_BONUS`).
+    #[func]
+    fn combat_shielded_defense(&self, defense: i64, shielded: bool) -> i64 {
+        let bonus = if shielded { nml_core::combat::SHIELDED_DEFENSE_BONUS } else { 0 };
+        nml_core::combat::shielded_defense(defense, bonus, nml_core::unit::DEF_FLOOR_SUMMED)
+    }
+
+    /// Defense after Cover (`combat::covered_defense`).
+    #[func]
+    fn combat_covered_defense(&self, defense: i64, in_cover: bool) -> i64 {
+        nml_core::combat::covered_defense(defense, in_cover, nml_core::unit::DEF_FLOOR_SUMMED)
+    }
+
+    /// Defense after the Guarded family's +1, `applies` = the caller's range gate (`combat::guarded_defense`).
+    #[func]
+    fn combat_guarded_defense(&self, defense: i64, applies: bool) -> i64 {
+        nml_core::combat::guarded_defense(defense, applies, nml_core::unit::DEF_FLOOR_SUMMED)
+    }
+
+    /// Defense under Armor(X), best of the two (`combat::armored_defense`).
+    #[func]
+    fn combat_armored_defense(&self, defense: i64, armor_x: i64) -> i64 {
+        nml_core::combat::armored_defense(defense, armor_x)
+    }
+
+    /// A hit's AP against a Fortified defender, min 0 (`combat::fortified_ap`).
+    #[func]
+    fn combat_fortified_ap(&self, ap: i64, is_fortified: bool) -> i64 {
+        nml_core::combat::fortified_ap(ap, is_fortified)
+    }
+
+    /// Whether `alive` of `total` is at or below half strength (`combat::at_or_below_half`).
+    #[func]
+    fn combat_at_or_below_half(&self, alive: i64, total: i64) -> bool {
+        nml_core::combat::at_or_below_half(alive, total)
+    }
+
+    // The AI estimate's to-hit side and reach, asked of the core the same way.
+
+    /// A to-hit target under a net roll modifier, bounded to 2..6 (`combat::modified_hit_target`); `roll_mod` 0 reads a
+    /// running sum (a save too) the way the player sees it.
+    #[func]
+    fn combat_modified_hit_target(&self, base_target: i64, roll_mod: i64) -> i64 {
+        nml_core::combat::modified_hit_target(base_target, roll_mod)
+    }
+
+    /// The net to-hit modifier of a shot (`combat::shooting_hit_modifier`, its arguments in its order).
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn combat_shooting_hit_modifier(
+        &self,
+        dist_in: f64,
+        attacker_artillery: bool,
+        target_stealth: bool,
+        target_artillery: bool,
+        target_evasive: bool,
+        shot_hit_bonus: i64,
+        shot_hit_bonus_over9: i64,
+        stealth_alias_penalty: i64,
+        stealth_alias_over_in: f64,
+        artillery_shooter_hit_bonus: i64,
+        artillery_target_hit_penalty: i64,
+    ) -> i64 {
+        nml_core::combat::shooting_hit_modifier(
+            dist_in,
+            attacker_artillery,
+            target_stealth,
+            target_artillery,
+            target_evasive,
+            shot_hit_bonus,
+            shot_hit_bonus_over9,
+            stealth_alias_penalty,
+            stealth_alias_over_in,
+            artillery_shooter_hit_bonus,
+            artillery_target_hit_penalty,
+        )
+    }
+
+    /// The net to-hit modifier of a melee strike (`combat::melee_hit_modifier`, its arguments in its order).
+    #[func]
+    fn combat_melee_hit_modifier(
+        &self,
+        target_evasive: bool,
+        target_melee_evasion: bool,
+        stealth_alias_penalty: i64,
+        stealth_alias_over_in: f64,
+        stealth_alias_applies_charged: bool,
+        charge_from_in: f64,
+    ) -> i64 {
+        nml_core::combat::melee_hit_modifier(
+            target_evasive,
+            target_melee_evasion,
+            stealth_alias_penalty,
+            stealth_alias_over_in,
+            stealth_alias_applies_charged,
+            charge_from_in,
+        )
+    }
+
+    /// A charging Thrust weapon's to-hit target (`combat::thrust_to_hit`), unclamped: the summed reading.
+    #[func]
+    fn combat_thrust_to_hit(&self, quality: i64, is_charging: bool) -> i64 {
+        nml_core::combat::thrust_to_hit(quality, is_charging, nml_core::unit::DEF_FLOOR_SUMMED)
+    }
+
+    /// Whether a weapon with `rules` ignores the target's positive Defense modifiers at `rules_epoch` (`dice::pierce_ignores_of`).
+    #[func]
+    fn combat_pierce_ignores(&self, rules: PackedStringArray, rules_epoch: i64) -> bool {
+        let rules: Vec<String> = rules.as_slice().iter().map(GString::to_string).collect();
+        nml_core::dice::pierce_ignores_of(&rules, u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
+    /// A reach after a Shrouding-family cut, never below `floor_in` and never lengthened (`combat::shrouded_reach`).
+    #[func]
+    fn combat_shrouded_reach(&self, reach_in: f64, penalty_in: f64, floor_in: f64) -> f64 {
+        nml_core::combat::shrouded_reach(reach_in, penalty_in, floor_in)
     }
 
     #[func]
@@ -2246,7 +2434,7 @@ impl NmlCore {
     }
 
     fn seams_for_step(&mut self) -> Seams {
-        step_seams(self.seams_at_header_epoch())
+        Seams { human_seats: self.human_seats, ..step_seams(self.seams_at_header_epoch()) }
     }
 
     fn root(&mut self) -> String {

@@ -110,7 +110,7 @@ static func cast_target(boost_tokens: int, interference_tokens: int, base_target
 ## P1: probability the cast roll succeeds given the tokens spent on both sides. Base 4+ = 0.5;
 ## +1 boost → 3+ = 2/3; -1 interference → 5+ = 1/3; clamp-bounded to [1/6, 5/6].
 static func cast_success_chance(boost_tokens: int, interference_tokens: int, base_target: int = CAST_BASE_TARGET) -> float:
-	return AiCombatMath.success_chance(cast_target(boost_tokens, interference_tokens, base_target))
+	return CoreActivation.rules_core().combat_success_chance(cast_target(boost_tokens, interference_tokens, base_target))
 
 
 ## MOR-15 (rules 3.6, EPOCH_73_V36) — a WEAPON-borne "Spell Amplifier" adds +1 to the bearer's
@@ -287,7 +287,7 @@ static func bane_window(facets: Dictionary, def_ctx: Dictionary) -> Dictionary:
 ## FIXED hit count — there is no to-hit roll, so the attacks × P(hit) step of profile_ev does not
 ## exist here. Two hard save-side deviations from shooting (the wave-6 design §3.1):
 ##   • Shielded does NOT apply ("+1 to defense rolls against hits that are not from spells" —
-##     army-book rule text, quoted at AiCombatMath.SHIELDED_DEFENSE_BONUS), and
+##     army-book rule text), and
 ##   • Cover does NOT apply (GF v3.5.1 p.11 grants it "against shooting"; a spell is not shooting).
 ## So the save rolls against the RAW (Armor-adjusted) Defense of the context. Everything after the
 ## hit count reuses the shooting math: Blast ×min(X, models), the on-6 trigger-roll facets as an
@@ -329,7 +329,7 @@ static func spell_damage_ev(hits: int, def_ctx: Dictionary, facets: Dictionary =
 	# EPOCH_72_PLAYTEST_RULES Lacerate's `bane` still bypasses and the cap comes before the roll.
 	var playtest := AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_72_PLAYTEST_RULES
 	if bool(def_ctx.get("regeneration", false)) and not (bool(facets.get("ignores_regen", false)) or (bool(facets.get("bane", false)) and not playtest)):
-		var keep := 1.0 - AiCombatMath.success_chance(int(def_ctx.get("regen_target_spell", def_ctx.get("regen_target", AiEv.REGENERATION_TARGET))))
+		var keep: float = 1.0 - CoreActivation.rules_core().combat_success_chance(int(def_ctx.get("regen_target_spell", def_ctx.get("regen_target", AiEv.REGENERATION_TARGET))))
 		unsaved *= keep
 		# A4 (maintainer ruling 29.10.2026), as AiEv.profile_ev: all X wounds are rolled before the cap.
 		if deadly > deadly_cap and playtest:

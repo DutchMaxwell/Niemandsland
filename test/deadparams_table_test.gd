@@ -97,20 +97,6 @@ func test_counter_strikes_first_param_gates_the_strike_first_slot() -> void:
 		.override_failure_message("the entry opted Counter out of the strike-first slot").is_false()
 
 
-func test_artillery_hit_params_reach_the_hit_modifier() -> void:
-	# The Artillery magnitudes are entry params (core twin: shooter_hit_bonus /
-	# target_hit_penalty). Over 9", a fixture pair (+2 shooter, -3 target) nets -1;
-	# without params the recorded +1 / -2 constants replay.
-	# A direct 7-arg call (the fold's full signature) is the RED half — pre-fold the
-	# suite cannot even parse it; post-fold the entry magnitudes must land.
-	assert_int(AiCombatMath.shooting_hit_modifier(12.0, true, false, true, false, 2, 3)) \
-		.override_failure_message("entry magnitudes (+2 shooter, -3 target) must reach the modifier") \
-		.is_equal(-1)
-	assert_int(AiCombatMath.shooting_hit_modifier(12.0, true, false, true, false)) \
-		.override_failure_message("no params: the recorded +1 / -2 replay").is_equal(-1)
-	RulesRegistry.reset_cache()
-
-
 func test_indirect_ignores_los_param_gates_the_weapon_waiver() -> void:
 	# The LOS-waiver half (core twin: (p.indirect && ignores_los.unwrap_or(true)) || mark):
 	# the default true keeps the waiver, a false drops the weapon-indirect term —
