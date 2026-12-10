@@ -17109,8 +17109,8 @@ func _set_aside_offtable_ambush() -> void:
 		var gu := u as GameUnit
 		if gu == null or gu.is_destroyed() or SoloController.unit_in_reserve(gu) or _solo_is_ai_unit(gu):
 			continue
-		if gu.has_method("is_attached") and gu.is_attached():
-			continue
+		if (gu.has_method("is_attached") and gu.is_attached()) or opr_army_manager.transport_of(gu) != null:
+			continue   # joined heroes deploy with the host; embarked cargo rides its transport (S1.5, #160), models on the tray
 		if not bool(SoloController.reserve_claim_of(gu)["reserve"]) or not _unit_is_off_table(gu, trect):
 			continue
 		gu.unit_properties["ambush_reserve"] = true
