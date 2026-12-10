@@ -1658,25 +1658,6 @@ func charge_illegal_why(unit: GameUnit, tgt: GameUnit, band_in: float) -> String
 	return str(gate["reason"])
 
 
-## Head wave 1: the same RULE gates for the planner's IMAGINATION. The adoption
-## re-gate (NML-1026) stopped illegal charges from executing, but the planner kept
-## proposing them (~1.3/game across the cycle-7 book, 1268x difficult cap) and burned
-## search budget on fantasies. Coordinates come from the SIM state (valid for imagined
-## positions too — the corridor probe takes arbitrary points); unit-static facts
-## (aircraft, Shrouding, Strider/Flying, base radius) read the live units.
-## NML-1038: the p.11 difficult cap applied to a MOVE-TO-POINT reach test — the
-## urgency/round-planner twin of the charge gate's difficult cap (match 22.08.: the
-## final-round urgency rushed at a 13" marker the cap held to 6" and stranded
-## 10.4" short — a volley traded for nothing).
-func reach_capped_by_difficult(unit: GameUnit, to: Vector3, dist_in: float) -> bool:
-	if dist_in <= DIFFICULT_MOVE_CAP_IN or dist_in == INF:
-		return false
-	if unit.has_special_rule("Strider") or unit.has_special_rule("Flying"):
-		return false
-	var probe_r := _move_base_radius_m(_moving_models(unit))
-	return _corridor_forced_through(unit_centre(unit), to, TerrainRules.PathCheck.DIFFICULT, probe_r)
-
-
 func melee_futile_against(unit: GameUnit, target_unit: GameUnit) -> bool:
 	if target_unit == null:
 		return true
@@ -2078,7 +2059,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	# NML-1038: urgency must promise only what the legs can deliver — a corridor forced
 	# through difficult ground caps this activation's reach at 6" (p.11).
 	var seize_reach := rush
-	if has_obj and reach_capped_by_difficult(unit, obj_pos, obj_dist):
+	if has_obj and CoreActivation.reach_capped(self, unit, [obj_pos], [obj_dist])[0]:
 		seize_reach = DIFFICULT_MOVE_CAP_IN
 	if _is_final_round() and has_obj and (diff2 == null or diff2.mission_focus >= 1.0) \
 			and int(dec["toward"]) == AiDecision.Toward.ENEMY \
@@ -2436,7 +2417,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	# shoot after it); a Slow unit's Advance is shorter than the cap, so the Rush still gains ground.
 	if action == AiDecision.Action.RUSH and not quick_shot and shoot_range > 0 \
 			and goal_dist > DIFFICULT_MOVE_CAP_IN \
-			and reach_capped_by_difficult(unit, goal, goal_dist) \
+			and CoreActivation.reach_capped(self, unit, [goal], [goal_dist])[0] \
 			and DIFFICULT_MOVE_CAP_IN <= advance \
 			and target_unit != null and enemy_dist - DIFFICULT_MOVE_CAP_IN <= float(shoot_range) \
 			and _has_los(unit, target_unit):
@@ -6950,11 +6931,11 @@ func _plan_for_round() -> Dictionary:
 		# capped FIRST leg in the planner's arrival math (p.11) — data, not a callable,
 		# so the pure core stays pure.
 		var capped: Array = []
-		for m in markers_in:
-			var md: Dictionary = m
-			var d_in := MoveIntent.distance_inches(unit_centre(gu), md["pos"] as Vector3)
-			if reach_capped_by_difficult(gu, md["pos"] as Vector3, d_in):
-				capped.append(int(md["index"]))
+		var caps := CoreActivation.reach_capped(self, gu, markers_in.map(func(md: Dictionary) -> Vector3: return md["pos"]),
+			markers_in.map(func(md: Dictionary) -> float: return MoveIntent.distance_inches(unit_centre(gu), md["pos"])))
+		for k in markers_in.size():
+			if bool(caps[k]):
+				capped.append(int((markers_in[k] as Dictionary)["index"]))
 		units_in.append({"key": gu.unit_id, "name": gu.get_name(), "centre": unit_centre(gu),
 			"band_in": float(move_bands_for_unit(gu, movement_range).get("rush", 12.0)),
 			"ev_best": _plan_ev_of(gu), "capped_markers": capped})

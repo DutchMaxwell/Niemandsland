@@ -688,6 +688,16 @@ func test_the_table_charge_gate_clauses_are_gone() -> void:
 	assert_bool(act.contains("charge_path_probe(")).override_failure_message("_act probes the corridor itself").is_false()
 
 
+## movement lane PR-3: the move-to-point difficult cap is the core's (`NmlCore.reach_capped`); `_act` and the round plan
+## ask `CoreActivation.reach_capped`. RED: bring `reach_capped_by_difficult(` back.
+func test_the_table_reach_cap_is_gone() -> void:
+	var src := _source(CONTROLLER)
+	assert_str(_span(src, "func reach_capped_by_difficult(")).override_failure_message(
+		"reach_capped_by_difficult still in solo_controller.gd").is_empty()
+	for fn in ["func _act(", "func _plan_for_round("]:
+		assert_str(_span(src, fn)).contains("CoreActivation.reach_capped(")
+
+
 func test_the_table_round_end_and_winner_resolvers_are_gone() -> void:
 	var main_src := _source(MAIN)
 	for gone in ["func _solo_auto_seize(", "func _solo_secret_reveals(", "func _solo_book_mission_vp(", "func _solo_alive_radii("]:
