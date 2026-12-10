@@ -187,11 +187,7 @@
       "scripts/solo/ai_ev.gd:rule_on_all_models",
       "scripts/solo/ai_ev.gd:rule_on_most_models",
       "scripts/solo/ai_ev.gd:most_models_of",
-      "scripts/solo/ai_ev.gd:regen_family_on",
-      "scripts/solo/ai_ev.gd:rule_on_defence_family",
-      "scripts/solo/ai_ev.gd:guarded_family_on",
       "scripts/solo/ai_ev.gd:most_models_family_on",
-      "scripts/solo/ai_ev.gd:melee_evasion_on",
       "scripts/solo/ai_ev.gd:has_exact_rule",
       "scripts/solo/ai_ev.gd:facet_applies",
       "scripts/solo/ai_ev.gd:lacerate_only",
@@ -199,14 +195,8 @@
       "scripts/solo/ai_ev.gd:_stamp_map_cover_regen",
       "scripts/solo/ai_ev.gd:unit_rating",
       "scripts/solo/ai_ev.gd:brace_unit_rule",
-      "scripts/solo/ai_ev.gd:_brace_cut",
-      "scripts/solo/ai_ev.gd:_parry_dice",
-      "scripts/solo/ai_ev.gd:_parry_carrier_dice",
       "scripts/solo/ai_ev.gd:_parry_cancels",
       "scripts/solo/ai_ev.gd:_below_half_live",
-      "scripts/solo/ai_ev.gd:aircraft_hit_penalty",
-      "scripts/solo/ai_ev.gd:_fortified_over_in",
-      "scripts/solo/ai_ev.gd:_regen_target",
       "scripts/solo/ai_ev.gd:takedown_rule_for_profile",
       "scripts/solo/ai_ev.gd:over_in_gate",
       "scripts/solo/ai_ev.gd:bane_applies",
@@ -222,10 +212,6 @@
       "scripts/solo/ai_ev.gd:versatile_enabled",
       "scripts/solo/ai_ev.gd:NEUTRAL_DEFENDER",
       "scripts/solo/ai_ev.gd:REGENERATION_TARGET",
-      "scripts/solo/ai_ev.gd:SELF_REPAIR_TARGET",
-      "scripts/solo/ai_ev.gd:REGEN_MOST_MODELS",
-      "scripts/solo/ai_ev.gd:MOST_MODELS_DEFENCE",
-      "scripts/solo/ai_ev.gd:MOST_MODELS_GUARDED",
       "scripts/solo/ai_ev.gd:MOST_MODELS_MOR06"
     ],
     "move_executor": [],
@@ -1389,18 +1375,6 @@
       "scripts/solo/ai_spell.gd:spell_damage_ev",
       "scripts/solo/ai_ev.gd:profile_ev"
     ],
-    "scripts/solo/ai_ev.gd:SELF_REPAIR_TARGET": [
-      "@planner_shared"
-    ],
-    "scripts/solo/ai_ev.gd:REGEN_MOST_MODELS": [
-      "@planner_shared"
-    ],
-    "scripts/solo/ai_ev.gd:MOST_MODELS_DEFENCE": [
-      "@planner_shared"
-    ],
-    "scripts/solo/ai_ev.gd:MOST_MODELS_GUARDED": [
-      "@planner_shared"
-    ],
     "scripts/solo/ai_ev.gd:MOST_MODELS_MOR06": [
       "@planner_shared"
     ],
@@ -1479,27 +1453,11 @@
     "scripts/solo/ai_ev.gd:most_models_of": [
       "@planner_shared"
     ],
-    "scripts/solo/ai_ev.gd:regen_family_on": [
-      "@planner_shared"
-    ],
-    "scripts/solo/ai_ev.gd:rule_on_defence_family": [
-      "@hit_save_shared",
-      "@planner_shared",
-      "scripts/solo/ai_ev.gd:ctx_for"
-    ],
-    "scripts/solo/ai_ev.gd:guarded_family_on": [
-      "@planner_shared",
-      "scripts/solo/ai_ev.gd:ctx_for"
-    ],
     "scripts/solo/ai_ev.gd:most_models_family_on": [
       "@planner_shared",
       "scripts/solo/act_recorder.gd:_melee_shroud_params",
       "scripts/solo/solo_controller.gd:melee_shroud_charge_in",
       "scripts/solo/solo_controller.gd:ranged_shroud_spec",
-      "scripts/solo/ai_ev.gd:ctx_for"
-    ],
-    "scripts/solo/ai_ev.gd:melee_evasion_on": [
-      "@planner_shared",
       "scripts/solo/ai_ev.gd:ctx_for"
     ],
     "scripts/solo/ai_ev.gd:has_exact_rule": [
@@ -1544,18 +1502,6 @@
       "@planner_shared",
       "scripts/main.gd:_solo_brace_models"
     ],
-    "scripts/solo/ai_ev.gd:_brace_cut": [
-      "@planner_shared",
-      "scripts/solo/ai_ev.gd:ctx_for"
-    ],
-    "scripts/solo/ai_ev.gd:_parry_dice": [
-      "@planner_shared",
-      "scripts/solo/ai_ev.gd:ctx_for"
-    ],
-    "scripts/solo/ai_ev.gd:_parry_carrier_dice": [
-      "@planner_shared",
-      "scripts/solo/ai_ev.gd:ctx_for"
-    ],
     "scripts/solo/ai_ev.gd:_parry_cancels": [
       "@planner_shared",
       "scripts/solo/ai_ev.gd:profile_ev"
@@ -1583,18 +1529,6 @@
       "scripts/solo/solo_controller.gd:nearest_human_unit"
     ],
     "scripts/solo/ai_ev.gd:_below_half_live": [
-      "@planner_shared",
-      "scripts/solo/ai_ev.gd:ctx_for"
-    ],
-    "scripts/solo/ai_ev.gd:aircraft_hit_penalty": [
-      "@planner_shared",
-      "scripts/solo/ai_ev.gd:ctx_for"
-    ],
-    "scripts/solo/ai_ev.gd:_fortified_over_in": [
-      "@planner_shared",
-      "scripts/solo/ai_ev.gd:ctx_for"
-    ],
-    "scripts/solo/ai_ev.gd:_regen_target": [
       "@planner_shared",
       "scripts/solo/ai_ev.gd:ctx_for"
     ],
@@ -2116,7 +2050,7 @@
       "erlkoenig": "most_models_family_on most_models_of rule_on_all_models rule_on_most_models unit_rating",
       "live_helper": "aura_granted_rule aura_granted_rules",
       "table_dead": "",
-      "table_live": "_alias_gate_fires _below_half_live _brace_cut _fortified_over_in _parry_cancels _parry_carrier_dice _parry_dice _regen_target _stamp_map_cover_regen _stamp_weapon_bane_alias aircraft_hit_penalty bane_applies block_chance brace_unit_rule ctx_for facet_applies guarded_family_on has_exact_rule lacerate_only melee_evasion_on over_in_gate profile_ev regen_family_on rule_on_defence_family stamp_sergeant takedown_rule_for_profile versatile_best_mode",
+      "table_live": "_alias_gate_fires _below_half_live _parry_cancels _stamp_map_cover_regen _stamp_weapon_bane_alias bane_applies block_chance brace_unit_rule ctx_for facet_applies has_exact_rule lacerate_only over_in_gate profile_ev stamp_sergeant takedown_rule_for_profile versatile_best_mode",
       "tree": "block_chance_from charge_score classify impact_ev melee_ev ravage_ev shoot_ev"
     },
     "scripts/solo/ai_planner.gd": {
