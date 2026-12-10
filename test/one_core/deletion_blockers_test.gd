@@ -148,8 +148,10 @@ func test_no_table_code_draws_or_searches_the_ai_deployment() -> void:
 		assert_str(body).is_not_empty()
 		assert_bool(body.contains("AiDeployment.")).override_failure_message("the table draws or searches: %s" % body.left(40)).is_false()
 		assert_bool(body.contains("randi_range(")).override_failure_message("the table draws its own dice: %s" % body.left(40)).is_false()
-	assert_bool(begin.contains("\"deploy_fill\"") and begin.contains("\"deploy_order\"")).override_failure_message(
+	assert_bool(begin.contains("\"deploy_fill_seeded\"") and begin.contains("\"deploy_order\"")).override_failure_message(
 		"deploy_begin does not ask the core for its draws").is_true()
+	assert_bool(begin.contains("RandomNumberGenerator")).override_failure_message(
+		"deploy_begin holds a generator of its own (P-2: the core seeds the side's stream)").is_false()
 	assert_bool(place.contains("deploy_spot(")).override_failure_message("_deploy_place_id does not ask the core").is_true()
 	assert_bool(_span(src, "func deploy_spot(").contains(".call(\"deploy_place\"")).override_failure_message(
 		"deploy_spot does not ask NmlCore.deploy_place").is_true()
