@@ -328,7 +328,7 @@ func test_the_unit_leaves_at_the_end_of_its_activation_and_returns_next_round() 
 
 	# ROT case: once per game. The second attempt is refused and says so.
 	_main.opr_army_manager.current_round = 3
-	assert_bool(SoloController.can_ambush_redeploy(jesters)).is_false()
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)).is_false()
 	assert_bool(await _main._solo_try_ambush_redeploy(jesters)) \
 		.override_failure_message("'Once per game' — the second withdrawal must be refused") \
 		.is_false()
@@ -351,7 +351,7 @@ func test_a_hero_without_the_rule_locks_the_whole_unit_out() -> void:
 		.is_equal(0)
 	# With the rule on the hero too the same door opens.
 	hero.unit_properties["special_rules"] = ["Hero", "Ambush Re-Deployment"]
-	assert_bool(SoloController.can_ambush_redeploy(jesters)).is_true()
+	assert_bool(SoloController.ambush_redeploy_allowed(jesters)).is_true()
 
 
 ## The AI keeps its use when it sits on a marker — and the decision is NAMED (rules-must-log).

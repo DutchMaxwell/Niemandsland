@@ -402,8 +402,8 @@ pub fn role_winner(scoring: &str, state: &State, deploy_edge: i64, table_w_in: f
 
 /// D10b (R10a): the z a VIP marker walks to — straight toward the edge OPPOSITE
 /// `deploy_edge` (its z sign), up to 12", stopping 6" short of that edge; x is
-/// untouched. A marker already inside the 6" stays. The twin of
-/// `SoloController.vip_walk_z`.
+/// untouched. A marker already inside the 6" stays. The table asks it through
+/// the `vip_walk_z` door.
 pub fn vip_walk_z(z_in: f64, deploy_edge: i64, depth_in: f64) -> f64 {
     let dir = -(deploy_edge.signum() as f64);
     let to_stop = (depth_in / 2.0 - 6.0) * dir - z_in;

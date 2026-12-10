@@ -460,6 +460,13 @@ static func dangerous_wound_probes(main, unit: GameUnit, transcript: Array) -> A
 	return [] if transcript.any(func(e: Variant) -> bool: return str((e as Dictionary).get("id", "")) == id) else [id]
 
 
+## Human allocation of a morale test's No Retreat self-wounds (`wound_alloc:morale:<unit>:0`), asked by the morale doors.
+static func morale_wound_probes(main, unit: GameUnit) -> Array:
+	if unit == null or not choice_enabled("wound_alloc") or main._solo_is_ai_unit(unit): return []
+	if main.opr_army_manager != null and main.opr_army_manager.regiments.has(unit.unit_id): return []
+	return ["wound_alloc:morale:%s:0" % unit.unit_id]
+
+
 ## Human hero-morale choice (`hero_morale:<unit>`) for involved human units with undecided `hero_tests_morale`, probed unseen:
 ## the core opens it only where a living joined Hero or a Hero's morale aura can lend its Quality.
 static func hero_morale_probes(main, unit: GameUnit, transcript: Array) -> Array:
@@ -4166,6 +4173,25 @@ static func charge_gate(sc: SoloController, unit: GameUnit, target: GameUnit, ba
 		return {"ok": false, "clause": "core", "probed": false, "reachable": false, "effective_band_in": band_in,
 			"reason": str(r.get("reason", "the core could not read the board"))}
 	return r
+
+
+## NML-1038, the move-to-point twin of the charge gate's difficult cap (`NmlCore.reach_capped`): for each of `points`
+## (`dists` = its distance in inches from `unit`'s centre), is the move held to 6" because every corridor crosses
+## difficult ground (GF / AoF 3.6 Difficult Terrain; Strider / Flying exempt)? One board capture for the whole list; no
+## board answers false. Pure read.
+static func reach_capped(sc: SoloController, unit: GameUnit, points: Array, dists: Array) -> Array:
+	var out: Array = []
+	out.resize(points.size())
+	out.fill(false)
+	var h := capture_sc(sc) if not points.is_empty() else 0
+	if h == 0:
+		return out
+	var core: Object = sc._core_node_ready()
+	var from := sc.unit_centre(unit)
+	for i in points.size():
+		out[i] = bool((core.reach_capped(h, unit.unit_id, float(dists[i]), from, points[i] as Vector3) as Dictionary).get("capped", false))
+	core.release(h)
+	return out
 
 
 ## Terrain line synthesized for a bare SoloController without a TerrainOverlay (unit-test fixtures).
