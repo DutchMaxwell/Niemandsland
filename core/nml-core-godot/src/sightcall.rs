@@ -11,7 +11,7 @@ use std::rc::Rc;
 use crate::plain;
 use godot::prelude::*;
 use nml_core::geom::BaseShape;
-use nml_core::sight::{self, Blocker, Cyl, Zone};
+use nml_core::sight::{self, Blocker, Cyl, SightAsk, SnapModel, Zone};
 use nml_core::terrain::Terrain;
 
 #[derive(GodotClass)]
@@ -31,6 +31,18 @@ fn shape_of(w_mm: f64, d_mm: f64) -> BaseShape {
     } else {
         BaseShape::Round
     }
+}
+
+/// A position snapshot's 8-number model rows `[x, y, z, r, base_w_mm, base_d_mm, yaw, member]` (a short tail is dropped).
+fn snap_of(rows: &[f64]) -> Vec<SnapModel> {
+    rows.as_chunks::<8>().0.iter().map(|m| SnapModel {
+        p: [m[0], m[1], m[2]],
+        r: m[3],
+        w_mm: m[4],
+        d_mm: m[5],
+        yaw: m[6] as f32,
+        member: m[7].max(0.0) as usize,
+    }).collect()
 }
 
 fn cyl_of(row: &PackedFloat64Array) -> Option<Cyl> {
@@ -151,6 +163,28 @@ impl NmlSight {
         sight::has_los_skipping(&a, &b, to_aircraft, &self.zones, &self.blockers, |u| skip.contains(&u))
     }
 
+    /// Who Can Shoot over a POSITION SNAPSHOT (`sight::sighted_in_snapshot`, `main._solo_sighted_count`'s rule): how many
+    /// of the shooter's own models have both range and sight to the target chain, on this board with these blockers
+    /// minus the `exclude` units. `shooter` / `target` are the two chains' models as 8-number rows `[x, y, z, r,
+    /// base_w_mm, base_d_mm, yaw, member]` (member 0 = the unit, k = its k-th joined hero); `reach_in` is the weapon's
+    /// reach before the base-edge slack. Answers `[count, sx, sy, sz, tx, ty, tz, ...]`: the count, then every counted
+    /// model's sight pair (a tracer's segment).
+    #[allow(clippy::too_many_arguments)]
+    #[func]
+    fn sighted(&self, shooter: PackedFloat64Array, target: PackedFloat64Array, reach_in: f64, waive_los: bool,
+            own_models_only: bool, first_hit: bool, to_aircraft: bool, exclude: PackedInt64Array,
+            rules_epoch: i64) -> PackedFloat64Array {
+        let ask = SightAsk { reach_in, waive_los, own_models_only, first_hit, to_aircraft,
+            rules_epoch: u32::try_from(rules_epoch).unwrap_or(0) };
+        let skip = self.excluded(&exclude);
+        let mut pairs = Vec::new();
+        let n = sight::sighted_in_snapshot(&snap_of(shooter.as_slice()), &snap_of(target.as_slice()), &ask, &self.zones,
+            &self.blockers, |u| skip.contains(&u), Some(&mut pairs));
+        let mut out = vec![n as f64];
+        out.extend(pairs.iter().flat_map(|[s, t]| s.iter().chain(t).copied()));
+        PackedFloat64Array::from(&out[..])
+    }
+
     /// Can `from` see `to` over the terrain alone, no model blocking.
     #[func]
     fn terrain_los(&self, from: PackedFloat64Array, to: PackedFloat64Array, to_aircraft: bool) -> bool {
@@ -186,5 +220,15 @@ mod tests {
         let c = cyl_of_slice(&[1.0, 0.5, 2.0, 0.016, 0.03]).unwrap();
         assert_eq!((c.c, c.r, c.y0, c.y1), ([1.0, 2.0], 0.016, 0.5, 0.53));
         assert!(cyl_of_slice(&[1.0, 2.0]).is_none());
+    }
+
+    /// A snapshot row is one model of a chain: its eighth number says which unit of the chain; a short tail is no model.
+    #[test]
+    fn snapshot_rows_marshal_one_model_per_eight_numbers() {
+        let rows = [1.0, 0.5, 2.0, 0.016, 0.0, 0.0, 0.25, 0.0, 3.0, 0.0, 4.0, 0.07, 92.0, 120.0, 0.0, 2.0, 9.0];
+        let m = snap_of(&rows);
+        assert_eq!(m.len(), 2);
+        assert_eq!((m[0].p, m[0].r, m[0].yaw, m[0].member), ([1.0, 0.5, 2.0], 0.016, 0.25, 0));
+        assert_eq!((m[1].w_mm, m[1].d_mm, m[1].member), (92.0, 120.0, 2));
     }
 }

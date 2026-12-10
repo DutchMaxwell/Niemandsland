@@ -6108,49 +6108,44 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 	return refs[idx]
 
 
-## Models of `shooter` with BOTH range and line of sight to at least one model of `target` (per-model
-## shooting, GF v3.5.1 p.8) — the pure SoloController.sighted_models against the real overlay LOS. The
-## target's models include its attached heroes' (they are part of the unit). `ignore_los` (wave 5,
-## Indirect: "may target enemies that are not in line of sight as if in line of sight") keeps the range
-## gate but waives the sight test.
-## `pairs_out` (optional) collects each counted model's [shooter_pos, target_pos] (see SoloController.sighted_models).
-## Step 2.3a: `first_hit` stops at the first counted model; `blockers` = shared _solo_los_blockers(shooter, null).
-## G4R6 F-SIGHT-OWN-GAP (EPOCH_73_V36): `own_models_only` measures the oval gate from the shooter's OWN models, so a
-## joined hero's base does not extend its host's weapons (Who Can Shoot). The per-member volley counts pass true.
+## Who Can Shoot (GF v3.5.1 p.8) for one weapon: how many of `shooter`'s models have BOTH range and line of sight to at
+## least one model of `target` (its joined heroes included) — the core's answer (`NmlSight.sighted`) over a snapshot of
+## where the models stand NOW, so an AI probe's hypothetical spots and a preview between commands read the board they
+## see. `ignore_los` (Indirect) waives sight and keeps range; `pairs_out` (optional) collects each counted model's
+## [shooter_pos, target_pos]; `first_hit` stops at the first; `blockers` = a shared _solo_los_blockers(shooter, null);
+## `own_models_only` (G4R6 F-SIGHT-OWN-GAP) measures the oval gate from the shooter's own models.
 func _solo_sighted_count(shooter: GameUnit, target: GameUnit, range_in: int, ignore_los: bool = false,
 		pairs_out = null, first_hit := false, blockers = null, own_models_only := false) -> int:
 	if shooter == null or target == null:
 		return 0
 	var _prof_sight_t0 := PhaseTimer.start()   # NML-1072: LOS/sight computation
-	# G4-T5 (EPOCH_73_V36): an OVAL base's circumscribed radius overstates the slack, so a shot the
-	# ruler refuses could pass. Measure the nearest real base-edge gap first; LOS and the per-model
-	# count below stay untouched.
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-			and (_solo_unit_has_oval(shooter) or _solo_unit_has_oval(target)) \
-			and _solo_shoot_gap_in(shooter, target, INF, own_models_only) > float(range_in):
-		PhaseTimer.mark("sight", _prof_sight_t0)
-		return 0
-	var target_positions: Array = []
-	var target_members: Array = [target]
-	if target.has_method("get_attached_heroes"):
-		target_members = target_members + target.get_attached_heroes()
-	for tm in target_members:
-		if tm != null:
-			target_positions.append_array(SoloController.alive_positions(tm))
-	var los: Callable
-	if ignore_los:
-		los = func(_sp: Vector3, _tp: Vector3) -> bool: return true
-	else:
-		los = _solo_true_los_callable(shooter, target, blockers)
-	# B11 (test game 2): range is measured base-EDGE to base-edge like the ruler (GF v3.5.1 p.4
-	# "measure from the closest point"), not model-centre to centre — the centre gate refused shots
-	# the ruler showed in range (~5" off between large bases). Extending the range by both units'
-	# base radii is the centre-space equivalent of subtracting them from every pair distance.
-	var edge_slack_m: float = _solo_unit_base_radius_m(shooter) + _solo_unit_base_radius_m(target)
-	var _sighted := SoloController.sighted_models(SoloController.alive_positions(shooter), target_positions,
-		float(range_in) * MoveIntent.INCHES_TO_METERS + edge_slack_m, los, pairs_out, first_hit)
+	var view: Object = blockers if blockers != null or ignore_los else _solo_los_blockers(shooter, target)
+	if view == null:
+		view = ClassDB.instantiate("NmlSight")   # no board, or sight waived: nothing hides anything
+	var got: PackedFloat64Array = view.sighted(_solo_sight_rows(shooter), _solo_sight_rows(target), float(range_in),
+		ignore_los, own_models_only, first_hit, SoloController.is_aircraft(target),
+		PackedInt64Array([] if blockers == null else _solo_los_chain_ids(target)), AiActRecorder.rules_epoch)
+	if pairs_out != null:
+		for i in range(1, got.size() - 5, 6):
+			(pairs_out as Array).append([Vector3(got[i], got[i + 1], got[i + 2]), Vector3(got[i + 3], got[i + 4], got[i + 5])])
 	PhaseTimer.mark("sight", _prof_sight_t0)
-	return _sighted
+	return int(got[0]) if not got.is_empty() else 0
+
+
+## A unit and its joined heroes as `NmlSight.sighted`'s snapshot rows: per standing model its `sight_row`, its facing and
+## its place in the chain (0 = the unit, k = its k-th joined hero).
+func _solo_sight_rows(unit: GameUnit) -> PackedFloat64Array:
+	var rows := PackedFloat64Array()
+	var chain: Array = [unit] + unit.get_attached_heroes()
+	for k in chain.size():
+		if chain[k] == null:
+			continue
+		for m in (chain[k] as GameUnit).get_alive_models():
+			var node: Node3D = (m as ModelInstance).node
+			if node != null and is_instance_valid(node):
+				rows.append_array(SoloController.sight_row(m))
+				rows.append_array(PackedFloat64Array([node.global_rotation.y, float(k)]))
+	return rows
 
 
 ## G4R6 F-SIGHT-OWN-GAP (EPOCH_73_V36): true when `member`'s own models cannot reach the target but the old host+hero
@@ -7699,7 +7694,7 @@ func _solo_pick_wound_slots(target: GameUnit, options: Array, wounds: int) -> St
 	if target == null or target.get_alive_models_with_attached().size() != options.size():
 		return ""
 	var picks: Array = []
-	await _solo_prompt_wound_allocation(target, wounds, int(target.unit_properties.get("player_id", 1)), "", picks)
+	await _solo_prompt_wound_allocation(target, wounds, picks)
 	return ",".join(picks.map(func(i: Variant) -> String: return str(options[int(i)])))
 
 
@@ -8720,11 +8715,7 @@ func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken:
 				_solo_drop_carried(unit, "shaken")
 			if battle_log != null and not core_said:
 				battle_log.log_event(BattleLog.Category.COMBAT, "%s fails morale — Shaken" % unit.get_name())
-		"routed":
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.COMBAT, "%s fails morale at half strength — ROUTS" % unit.get_name())
-			await _solo_apply_wounds(unit, unit.models.size() * 12, false)   # overkill wipes the unit via the normal flows
-	return outcome == "passed"
+	return outcome == "passed"   # a rout is the door's: it landed the routed chain and said the line
 
 
 func _solo_capture_for_morale(unit: GameUnit) -> Dictionary:
@@ -10036,8 +10027,7 @@ func _solo_log_target_refusal(target: GameUnit, verdict: String) -> void:
 
 ## "" when the target is attackable, else the human-readable reason. Shooting validity is PER MODEL
 ## (GF v3.5.1 p.8): the target is valid when at least ONE of the attacker's models has range + LOS.
-## Shoot-target DOOR: the rules core decides (CoreActivation.shoot_verdict); the table maths below runs only under
-## NML_ONE_CORE_ACTIVATION=0, the documented old flow.
+## Shoot-target DOOR: the rules core decides (CoreActivation.shoot_verdict).
 func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) -> String:
 	if SoloController.combined_alive(attacker) <= 0:
 		return "attacker destroyed"
@@ -10058,48 +10048,7 @@ func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) ->
 					% [info["height_in"], SoloController.melee_vertical_in(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(attacker))]
 			gap = info["gap_in"]
 		return "not in melee range (%.1f\" — move into base contact)" % gap
-	if CoreActivation.enabled():
-		return _solo_target_refusal(attacker, target, CoreActivation.shoot_verdict(self, attacker, target))
-	CoreActivation.say_old_flow_target(self)
-	# B11 (test game 2): the refusal message measures base-EDGE to base-edge between the NEAREST
-	# model pair — the same figure the ruler shows (the old unit-centre distance disagreed with the
-	# player's own measurement by both base radii, ~5" on large bases).
-	var dist := solo_controller.nearest_melee_gap_in(attacker, target)
-	if dist == INF:
-		dist = MoveIntent.distance_inches(solo_controller.unit_centre(attacker), solo_controller.unit_centre(target))
-	var rng_in: int = AiArchetype.max_range_inches(_solo_all_weapons(attacker)) + SoloController.shooting_range_bonus(attacker)
-	if rng_in <= 0:
-		return "no ranged weapons"
-	# Aircraft (-12") and Ranged Shrouding (-6" min 6") shorten the reach against THIS target — the
-	# validity message names the shrunk figure AND the rule that shrank it (B11: no hidden penalty).
-	var raw_rng: int = rng_in
-	rng_in = int(SoloController.effective_shoot_reach_in(float(rng_in), target))
-	# #182 — Indirect (GF v3.5.1: "May target enemies that are not in line of sight as if
-	# in line of sight"): a unit with an Indirect ranged weapon waives the LOS test here;
-	# the range gate (incl. Aircraft/Shrouding shrink) stays fully in force. Mirrors the
-	# AI's unit-level legality gate, so both sides judge targets identically.
-	# The weapon-indirect term is the entry's ignores_los param (dead-parameter fold, twin of
-	# #1006); spell/mark grants stay unconditional — they are not weapon Indirect.
-	var indirect: bool = (SoloController.has_indirect_ranged(_solo_all_weapons(attacker)) \
-		and SoloController.indirect_ignores_los(attacker, _solo_unit_held(attacker))) \
-		or SoloController.granted_indirect_of(attacker) \
-		or _solo_target_grants_indirect(target)   # wave 6 — the Indirect Mark's once-grant on the target
-	if rng_in <= 0 or _solo_sighted_count(attacker, target, rng_in, indirect) <= 0:
-		if dist > float(rng_in):
-			var why := ""
-			if rng_in < raw_rng:
-				var causes: PackedStringArray = []
-				if SoloController.target_range_penalty_in(target) > 0.0:
-					causes.append("Aircraft -12\"")
-				var shroud := SoloController.ranged_shroud_spec(target)
-				if not shroud.is_empty():
-					causes.append(str(shroud["name"]))
-				why = " — %s" % ", ".join(causes)
-			return "out of range (%.1f\" edge to edge > %d\"%s)" % [dist, rng_in, why]
-		var hold_note: String = " (Indirect needs Hold: the unit moved this round)" if SoloController.has_indirect_ranged(_solo_all_weapons(attacker)) \
-			and not SoloController.indirect_ignores_los(attacker, _solo_unit_held(attacker)) else ""
-		return "no model has line of sight" + hold_note + _solo_los_refusal_detail(attacker, target)
-	return ""
+	return _solo_target_refusal(attacker, target, CoreActivation.shoot_verdict(self, attacker, target))
 
 
 ## Shoot-target DOOR, refusal text only: "" when the core's verdict lets a weapon roll; else WHY, from the core's record
@@ -11600,84 +11549,6 @@ func _solo_reset_all_fatigue() -> void:
 		battle_log.log_event(BattleLog.Category.GENERAL, "Fatigue clears — new round")
 
 
-## Apply shooting wounds through the EXISTING flows so parking, battle log and MP sync keep working:
-## regiments take pooled wounds; loose units lose whole models back-rank-first (defender-optimal
-## default), Tough models absorb wounds before dying.
-## `pips` = VFX #1 result marks over the struck models; a rout wipe passes false (a rout is no wound).
-func _solo_apply_wounds(target: GameUnit, wounds: int, pips: bool = true, taken_before: int = 0) -> void:
-	if wounds <= 0 or opr_army_manager == null:
-		return
-	_solo_mark_regen_grant_used(target)
-	if opr_army_manager.regiments.has(target.unit_id):
-		var reg = opr_army_manager.regiments[target.unit_id]
-		if reg != null:
-			var alive := target.get_alive_models()
-			var remaining_pool := 0
-			for model in alive:
-				remaining_pool += int((model as ModelInstance).wounds_current)
-			var final_wounds: int = reg.wounds_taken + wounds
-			var vfx_eye := _vfx_unit_eye(target)   # VFX #1: taken before the casualties leave the ranks
-			if not alive.is_empty() and wounds >= remaining_pool and _solo_combined_alive(target) == alive.size() \
-					and not _solo_split_rules(target).is_empty():
-				if alive.size() > 1:
-					opr_army_manager.apply_regiment_wounds(reg, reg.wounds_taken + remaining_pool - 1)
-				await _solo_split_from_last_model(target, target.get_alive_models()[0] as ModelInstance)
-			opr_army_manager.apply_regiment_wounds(reg, final_wounds)
-			# VFX #1: a pooled regiment has no per-model allocation (casualties come off the back and the ranks
-			# close), so its losses sit over the unit: ticks for the wounds that landed, crosses for the models lost.
-			if pips and vfx_eye != Vector3.INF:
-				var stuff := int(ModelStuff.stuff_of(target))
-				_vfx_emit({"k": "pip", "t": int(ResultPips.Kind.WOUND), "at": vfx_eye, "n": mini(wounds, remaining_pool),
-					"m": stuff, "b": vfx_eye - Vector3.UP * (_solo_unit_los_height_m(target) + 0.03)})
-				if alive.size() > target.get_alive_count():
-					_vfx_emit({"k": "pip", "t": int(ResultPips.Kind.KILL), "at": vfx_eye + Vector3.UP * 0.016,
-						"n": alive.size() - target.get_alive_count(), "m": stuff,
-						"b": vfx_eye - Vector3.UP * (_solo_unit_los_height_m(target) + 0.03)})
-			return
-	var pid: int = int(target.unit_properties.get("player_id", 1))
-	var requested := wounds
-	# #172 (grilled): the OWNER allocates their own losses when the choice matters — LMB
-	# assigns one wound per click, RMB (or the strip button) auto-allocates the rest via
-	# the defender-optimal casualty order. Clicked picks are applied inside the prompt;
-	# what comes back is the auto-allocate remainder. The AI's own allocation is the
-	# UNCHANGED casualty_order (it already protects special weapons/heroes).
-	if _solo_wound_choice_matters(target, wounds):
-		wounds = await _solo_prompt_wound_allocation(target, wounds, pid)
-	var remaining := 0
-	var deferred_deaths: Array = []
-	if wounds > 0:
-		remaining = await _solo_wound_models(target, wounds, pid, deferred_deaths, pips)
-	# A joined hero is part of the unit and takes wounds LAST (defender-optimal, field-test lock).
-	if remaining > 0 and target.has_method("get_attached_heroes"):
-		for h in target.get_attached_heroes():
-			if remaining <= 0:
-				break
-			if h != null:
-				remaining = await _solo_wound_models(h, remaining, pid, deferred_deaths, pips)
-	if battle_log != null:
-		# Combined alive AND combined total: with a joined hero both numbers must count the same pool
-		# (the old own-models total printed impossible "(4/3)" shapes once the hero soaked the spill).
-		# Log the wounds that actually LANDED, not the requested amount — the rout wipe passes an overkill
-		# figure and printed "takes 120 wounds" (Windows playtest bug 6); spill past the pool is no wound.
-		# `taken_before` carries the wounds the SAME event already dealt through another landing (Deadly /
-		# Takedown land per model BEFORE the pooled volley), so the line counts the event's whole state change.
-		var landed: int = maxi(0, requested - maxi(remaining, 0)) + maxi(taken_before, 0)
-		# NML-1091: a unit that IS one multi-wound model has no model counter to print — "(1/1)" stood
-		# there unchanged from full health to the last wound. Its own remaining wounds are the figure
-		# the reader needs. Read off the model (wounds_max > 1 = what Tough(N) grants) rather than the
-		# rule text, so the printed numbers always come from the same place; every other unit — more
-		# than one model, or a joined hero in the pool — keeps the model counter unchanged.
-		var alone: bool = target.models.size() == 1 and SoloController.combined_total(target) == 1
-		var lone: ModelInstance = target.models[0] if alone else null
-		if lone != null and int(lone.wounds_max) > 1:
-			battle_log.on_wounds(target.get_name(), landed, maxi(int(lone.wounds_current), 0), int(lone.wounds_max), true)
-		else:
-			battle_log.on_wounds(target.get_name(), landed, _solo_combined_alive(target), SoloController.combined_total(target))
-	for casualty in deferred_deaths:
-		await _solo_remove_dead_models(casualty["unit"], casualty["models"], pid)
-	_solo_hero_carries_on(target)
-
-
 ## #172 — does the owner get an allocation choice? Grilled gates: interactive solo HUMAN
 ## unit only (never the AI's, never batch/harness, never both-AI, never MP co-op where the
 ## peer cannot drive the click), never a regiment pool (no per-model identity), never an
@@ -11711,20 +11582,16 @@ func _solo_wound_choice_matters(target: GameUnit, wounds: int) -> bool:
 	return has_tough or loadouts.size() > 1
 
 
-## #172 — the owner clicks their wounds onto their own models: LMB on a model of the
-## joined chain = 1 wound there (applied immediately through the same visible seams as
-## the auto path), RMB or the strip button = auto-allocate the rest. Returns the count
-## left for the auto path (0 when every wound was clicked). `label` prefixes the prompt.
-## P4.D-24 `collect` (an Array): the core lands the wounds. A click wounds nothing - it appends the model's place among
-## the target's living models and previews a pip on this screen; the strip/right-click ends the list. `wounds` 0 = unknown.
-func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, pid: int, label: String = "",
-		collect: Variant = null) -> int:
+## #172 — the owner clicks their wounds onto their own models; RMB or the strip button ends the list. Returns the count
+## not clicked (0 when every wound was clicked). P4.D-24: the core lands the wounds. A click wounds nothing - it appends the
+## model's place among the target's living models to `collect` and previews a pip on this screen. `wounds` 0 = unknown.
+func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array) -> int:
 	var chain: Array = _solo_joined_chain(target)
 	_solo_model_pick = {"unit": target, "chain": chain, "recommended": {}, "outcome": []}
 	var outcome: Array = _solo_model_pick["outcome"]
 	var skipped: Array = []
 	var shown := {}   # collect mode: model -> wounds previewed on it
-	var open := collect is Array and wounds <= 0
+	var open := wounds <= 0
 	var left := wounds
 	if open:
 		for m in target.get_alive_models_with_attached():
@@ -11732,10 +11599,10 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, pid: int, labe
 	var count := func(n: int) -> String: return "the wounds" if open else "%d wound%s" % [n, "" if n == 1 else "s"]
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT,
-			"%s%s: allocate %s — CLICK a model per wound; right-click auto-allocates the rest" % [
-			label, target.get_name(), count.call(wounds)], false)
+			"%s: allocate %s — CLICK a model per wound; right-click auto-allocates the rest" % [
+			target.get_name(), count.call(wounds)], false)
 	_solo_deploy_ui_show(
-		"%sAllocate %s to %s — click a model per wound." % [label, count.call(wounds), target.get_name()],
+		"Allocate %s to %s — click a model per wound." % [count.call(wounds), target.get_name()],
 		"Auto-allocate the rest",
 		func() -> void: skipped.append(true))
 	while left > 0:
@@ -11761,71 +11628,29 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, pid: int, labe
 		# any of the unit's OWN models still stand. Re-checked on every click (never cached), so a
 		# host destroyed by an earlier click in this same batch opens the hero up immediately.
 		var host_standing: bool = target.get_alive_models().any(func(m: ModelInstance) -> bool:
-			return int(m.wounds_current) - int(shown.get(m, 0)) > 0) if collect is Array else not SoloController.wound_pick_eligible(target, pu)
+			return int(m.wounds_current) - int(shown.get(m, 0)) > 0)
 		if pu != target and host_standing:
 			if battle_log != null:
 				battle_log.log_event(BattleLog.Category.COMBAT,
 					"%s is part of %s — its own models take wounds first (%s)" % [
 					pu.get_name(), target.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(target))], false)
 			continue
-		if collect is Array:
-			# A click on a model the preview already took down is skipped, as the core skips a pick on a dead model.
-			var at := target.get_alive_models_with_attached().find(mi)
-			if at < 0 or int(mi.wounds_current) - int(shown.get(mi, 0)) <= 0:
-				continue
-			shown[mi] = int(shown.get(mi, 0)) + 1
-			(collect as Array).append(at)
-			_vfx_pip(ResultPips.Kind.KILL if int(mi.wounds_current) - int(shown[mi]) <= 0 else ResultPips.Kind.WOUND, mi, 1, true)
-		else:
-			await _solo_apply_picked_wound(pu, mi, pid)
+		# A click on a model the preview already took down is skipped, as the core skips a pick on a dead model.
+		var at := target.get_alive_models_with_attached().find(mi)
+		if at < 0 or int(mi.wounds_current) - int(shown.get(mi, 0)) <= 0:
+			continue
+		shown[mi] = int(shown.get(mi, 0)) + 1
+		collect.append(at)
+		_vfx_pip(ResultPips.Kind.KILL if int(mi.wounds_current) - int(shown[mi]) <= 0 else ResultPips.Kind.WOUND, mi, 1, true)
 		left -= 1
 		if left > 0:
 			_solo_deploy_ui_show(
-				"%sAllocate %s to %s — click a model per wound." % [label, count.call(left), target.get_name()],
+				"Allocate %s to %s — click a model per wound." % [count.call(left), target.get_name()],
 				"Auto-allocate the rest",
 				func() -> void: skipped.append(true))
 	_solo_deploy_ui_hide()
 	_solo_model_pick = {}
 	return left
-
-
-## #172 — apply ONE clicked wound through the SAME visible seams as the auto path: the
-## wound token + MP wound broadcast on a surviving Tough model, tray-parking + broadcast
-## on death (the allocation DECISION is host-local; the RESULT syncs as always).
-func _solo_apply_picked_wound(unit: GameUnit, mi: ModelInstance, pid: int) -> void:
-	var died := mi.apply_damage(1)
-	_vfx_pip(ResultPips.Kind.KILL if died else ResultPips.Kind.WOUND, mi, 1)
-	if died:
-		var died_models: Array[ModelInstance] = [mi]
-		await _solo_remove_dead_models(unit, died_models, pid)
-		return
-	elif radial_menu_controller != null:
-		radial_menu_controller._update_wound_marker(mi)
-	if network_manager != null and network_manager.has_method("broadcast_model_wounds"):
-		network_manager.broadcast_model_wounds(mi)
-
-
-## When a unit's own models are all dead but a joined hero survives, the hero carries the UNIT's
-## state onward (p.14 example: the hero keeps testing as the unit): Shaken/Fatigued transfer to the
-## hero (his suppressed marker becomes visible via the marker refresh) and the rule is logged.
-func _solo_hero_carries_on(target: GameUnit) -> void:
-	if target == null or target.get_alive_count() > 0 or not target.has_method("get_attached_heroes"):
-		return
-	for h in target.get_attached_heroes():
-		var hu := h as GameUnit
-		if hu == null or hu.get_alive_count() <= 0:
-			continue
-		# Flags are already mirrored; the refresh un-suppresses the hero's own marker now that the
-		# host fields no models.
-		if radial_menu_controller != null:
-			if hu.is_shaken:
-				radial_menu_controller._update_shaken_markers(hu)
-			if hu.is_fatigued:
-				radial_menu_controller._update_fatigued_markers(hu)
-		if (hu.is_shaken or hu.is_fatigued) and battle_log != null:
-			_log_rule_event(BattleLog.Category.COMBAT,
-				"%s fights on alone — carries the unit's %s (%s)" % [hu.get_name(),
-				("Shaken + Fatigue" if hu.is_shaken and hu.is_fatigued else ("Shaken" if hu.is_shaken else "Fatigue")), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(hu))], true)
 
 
 ## Apply up to `wounds` to a unit's models back-rank-first (Tough absorbs before dying); returns the

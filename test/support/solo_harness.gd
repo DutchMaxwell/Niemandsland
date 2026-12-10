@@ -336,10 +336,29 @@ static func wound_pick(main: Node, target: GameUnit, index: int) -> bool:
 	return true
 
 
-## The table's own wound path (`_solo_apply_wounds`): a regiment takes `wounds`
-## on its pool, the back row first.
+## Models that died through the seam every landing ends in (`_solo_remove_dead_models`:
+## parking, Split before the last model leaves, MP sync), as `CoreActivation.land_step`
+## parks the core's dead.
+static func remove_dead(main: Node, unit: GameUnit, died: Array[ModelInstance], pid: int) -> void:
+	await main._solo_remove_dead_models(unit, died, pid)
+
+
+## The Split placement every landing ends in, from `anchor` (the last model's place).
+static func split_from_last(main: Node, unit: GameUnit, anchor: ModelInstance) -> void:
+	await main._solo_split_from_last_model(unit, anchor)
+
+
+## The door's morale snapshot of a unit: its alive models with the joined heroes, and its
+## wounds left.
+static func morale_snapshot(main: Node, unit: GameUnit) -> Array:
+	return [main._solo_combined_alive(unit), main._solo_unit_wounds_now(unit)]
+
+
+## A regiment takes `wounds` more on its pool (`apply_regiment_wounds`, the seam every pooled
+## edit goes through), the back row first.
 static func pooled_wounds(main: Node, unit: GameUnit, wounds: int) -> void:
-	await main._solo_apply_wounds(unit, wounds)
+	var reg: Regiment = main.opr_army_manager.regiments[unit.unit_id]
+	main.opr_army_manager.apply_regiment_wounds(reg, int(reg.wounds_taken) + wounds)
 
 
 ## One AI volley through the core, as the solo loop runs it: capture the AI activation's core
