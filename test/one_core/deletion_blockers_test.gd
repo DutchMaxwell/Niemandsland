@@ -1099,3 +1099,17 @@ func test_the_deploy_blocked_tests_are_gone() -> void:
 		var src := _source(path)
 		for gone in ["make_blocked_tests(", "probe_hits"]:
 			assert_bool(src.contains(gone)).override_failure_message("%s still holds %s" % [path, gone]).is_false()
+
+
+## D7 (D4): the human Reinforcement judge and the Ambush Re-Deployment return round are the rules core's
+## (`NmlCore.reinforcement_refusal`, `NmlCore.ambush_redeploy_return_round`). RED: put the table's own checks back.
+func test_no_table_code_judges_reinforcement_or_the_redeploy_return() -> void:
+	var sc := _source(CONTROLLER)
+	var judge := _span(sc, "static func reinforcement_refusal(")
+	assert_bool(judge.contains(".reinforcement_refusal(")).override_failure_message("the judge does not ask the core").is_true()
+	for gone in ["has_exact_rule(", "reinforcement_chain(", "not unit.is_shaken"]:
+		assert_bool(judge.contains(gone)).override_failure_message("the table judges itself: %s" % gone).is_false()
+	var withdraw := _span(sc, "func ambush_redeploy_withdraw(")
+	assert_bool(withdraw.contains("\"ambush_redeploy_return_round\"")) \
+		.override_failure_message("the withdrawal does not ask the core").is_true()
+	assert_bool(withdraw.contains("round_no + 1")).override_failure_message("the table dates the return itself").is_false()

@@ -97,7 +97,6 @@
       "scripts/solo/solo_controller.gd:_try_place_reserve_unit",
       "scripts/solo/solo_controller.gd:ambush_redeploy_ai_decision",
       "scripts/solo/solo_controller.gd:ambush_redeploy_ai_wants",
-      "scripts/solo/solo_controller.gd:ambush_redeploy_withdraw",
       "scripts/solo/solo_controller.gd:arrive_one_ambush_unit",
       "scripts/solo/solo_controller.gd:beacon_cover",
       "scripts/solo/solo_controller.gd:beacon_points",
@@ -121,7 +120,6 @@
       "scripts/solo/solo_controller.gd:reinforcement_copy_rules",
       "scripts/solo/solo_controller.gd:reinforcement_edge_m",
       "scripts/solo/solo_controller.gd:reinforcement_enemy_ring_m",
-      "scripts/solo/solo_controller.gd:reinforcement_refusal",
       "scripts/solo/solo_controller.gd:reinforcement_shape"
     ],
     "deploy_placement": [
@@ -537,7 +535,10 @@
         "scripts/solo/solo_controller.gd:ambush_earliest_round": "returns the core door arrival_window's earliest round for the snapshot; decides nothing",
         "scripts/solo/solo_controller.gd:may_arrive_this_round": "returns the core door arrival_window's answer for this round; decides nothing",
         "scripts/solo/solo_controller.gd:ambush_reserve_ready": "counts the AI side's living held units the core door arrival_window lets in this round (the gate for an empty beat and the held-back log line); decides nothing",
-        "scripts/solo/solo_controller.gd:human_reserve_ready": "counts the human side's held units the core door arrival_window lets in this round (the stay-in-reserve log line); decides nothing"
+        "scripts/solo/solo_controller.gd:human_reserve_ready": "counts the human side's held units the core door arrival_window lets in this round (the stay-in-reserve log line); decides nothing",
+        "scripts/solo/solo_controller.gd:_ambush_redeploy_query": "packs the unit's profile, its living heroes' rules and its state flags for the core doors may_ambush_redeploy and ambush_redeploy_return_round; decides nothing",
+        "scripts/solo/solo_controller.gd:ambush_redeploy_withdraw": "applies the answer of the core door ambush_redeploy_return_round: the spent use, the reserve flag and the return round (synced), the AI arrival list, the decision record; decides nothing",
+        "scripts/solo/solo_controller.gd:reinforcement_refusal": "asks the core door reinforcement_refusal and words its reason for the battle log and the toast; decides nothing"
       }
     }
   },
