@@ -110,7 +110,7 @@ impl Tray {
     /// Notes one volley selection (`VolleyShot`); a no-op on a seeded tray.
     pub fn note_shot(&mut self, shot: impl FnOnce(bool) -> VolleyShot) {
         if let Some(f) = self.feed.as_ref() {
-            let exact = f.starved_at.is_none();
+            let exact = !f.starved_selection;
             self.shots.push(shot(exact));
         }
     }
@@ -167,11 +167,24 @@ impl Tray {
         (0..n).map(|_| self.rng.randi_range(1, 6) as u8).collect()
     }
 
+    /// A roll whose faces cannot change which weapon a volley fires (the Precision Spotter's 4+: its markers only move hit rolls).
+    /// Starved, it still asks for its faces (`NeedRoll`), but the volley_shots record (`note_shot`) stays exact through it.
+    pub fn roll_aside(&mut self, count: usize) -> Vec<u8> {
+        if let Some(f) = self.feed.as_mut() {
+            f.aside = true;
+        }
+        let faces = self.roll(count);
+        if let Some(f) = self.feed.as_mut() {
+            f.aside = false;
+        }
+        faces
+    }
+
     /// One-core Phase 0: a tray that serves `groups` (one per roll, draw order)
     /// instead of drawing. Past the last group it serves 1s and records where it
     /// first ran dry (`starved_at`) — the step API turns that into `NeedRoll`.
     pub fn supplied(groups: Vec<Vec<u8>>) -> Tray {
-        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, kinds: Vec::new(), owners: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, choice_seq: 0, casts: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false };
+        let feed = Feed { groups, next: 0, starved_at: None, mismatch: None, placed: None, placed_trails: None, kinds: Vec::new(), owners: Vec::new(), wound_choices: Vec::new(), interference_choices: Vec::new(), strike_back_choices: Vec::new(), blast_choices: Vec::new(), free_choices: Vec::new(), blast_at: None, choice_seq: 0, casts: Vec::new(), cast_refused: None, paid: (false, false, false), paid_pre_melee: [0, 0], no_step: false, no_defender_step: false, casts_only: false, aside: false, starved_selection: false };
         Tray { rng: GodotRng::new(0), feed: Some(feed), zero_draws: false, lines: Vec::new(), landings: Vec::new(), outcome_at: None, aimed: None, consolidate: Vec::new(), push: None, shots: Vec::new() }
     }
 
@@ -672,6 +685,10 @@ pub struct Feed {
     no_defender_step: bool,
     /// `Input::Casts`: the activation's casts alone (`Tray::stop_after_casts`).
     casts_only: bool,
+    /// The draw in hand is `Tray::roll_aside`'s.
+    aside: bool,
+    /// A roll that may change a volley's selection ran dry (`note_shot`'s `exact`); `roll_aside` draws never set it.
+    starved_selection: bool,
 }
 
 /// The step API's wound-allocation choice as the volley's landing sees it. `answer` = the
@@ -769,6 +786,7 @@ impl Feed {
             }
             None => {
                 self.starved_at.get_or_insert((i, n));
+                self.starved_selection |= !self.aside;
                 vec![1; n]
             }
         }

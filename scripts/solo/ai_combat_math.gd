@@ -96,58 +96,6 @@ static func count_blocks(save_faces: Array, defense: int, armor_piercing: int) -
 	return DiceRules.count_successes(_ints(save_faces), save_target(defense, armor_piercing), 0)
 
 
-## Extra hits Relentless adds (GF Advanced Rules v3.5.1, p.14): "When this model shoots at enemies over 9"
-## away, unmodified results of 6 to hit deal 1 extra hit." So each unmodified 6 among the to-hit faces adds
-## one hit — but only when the shot is over 9". Returns 0 at 9" or closer. (Shooting only; not melee.)
-static func relentless_bonus_hits(faces: Array, dist_in: float) -> int:
-	if dist_in <= LONG_RANGE_IN:
-		return 0
-	var sixes := 0
-	for f in faces:
-		if int(f) == 6:
-			sixes += 1
-	return sixes
-
-
-## Count of unmodified 6s among a to-hit roll — the shared trigger for Surge / Furious (extra hits) and
-## Rending (AP upgrade). "Unmodified" means the raw die face, so this reads the faces as rolled.
-static func unmodified_sixes(faces: Array) -> int:
-	var n := 0
-	for f in faces:
-		if int(f) == UNMODIFIED_SIX:
-			n += 1
-	return n
-
-
-## Extra hits Surge adds (GF/AoF Advanced Rules v3.5.1, p.14: "On unmodified results of 6 to hit, this
-## weapon deals 1 extra hit."). Unlike Relentless there is NO range condition — it applies to shooting AND
-## melee — so this needs only the faces. One extra hit per unmodified 6.
-static func surge_bonus_hits(faces: Array) -> int:
-	return unmodified_sixes(faces)
-
-
-## Extra hits Furious adds (GF/AoF Advanced Rules v3.5.1, p.14: "When charging, unmodified results of 6 to
-## hit in melee deal 1 extra hit."). Melee only, and only for the CHARGING unit — 0 when not charging.
-static func furious_bonus_hits(faces: Array, is_charging: bool) -> int:
-	return unmodified_sixes(faces) if is_charging else 0
-
-
-## How many of a volley's hits Rending upgrades to AP(+4) (GF/AoF Advanced Rules v3.5.1, p.14: "on
-## unmodified results of 6 to hit, those hits get AP(+4)."). One per unmodified 6, capped at the hits
-## actually scored so a hit-reduction can never create phantom Rending hits. Every 6 is itself a hit, so
-## without Blast this equals the count of 6s.
-static func rending_ap_hits(faces: Array, total_hits: int) -> int:
-	return mini(unmodified_sixes(faces), maxi(total_hits, 0))
-
-
-## AI-G2 R7: the AP cut one Fortified-family registry entry carries (Enhanced Warden: 2). An enhanced form's cut REPLACES
-## its base's, it never stacks. Flat 1 below EPOCH_73_V36 (byte-identical). Core twin: unit.rs `fortified_alias_of`.
-static func fortified_entry_cut(entry: Dictionary) -> int:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return 1
-	return maxi(1, int((entry.get("params", {}) as Dictionary).get("incoming_ap_reduction", 1)))
-
-
 ## Ravage(X) (army-book melee rule — official text: "When it's this model's turn to attack in melee,
 ## roll X dice. For each 6+ the target takes one wound."): each 6+ is one DIRECT wound — no hit roll,
 ## no save ("takes one wound", not "one hit"); Regeneration still applies (no "can't be ignored"
@@ -367,15 +315,6 @@ static func shred_bonus_wounds(save_faces: Array, reroll_faces: Array = [], low:
 		if g <= low and (g == UNMODIFIED_ONE or g < save_target):
 			wounds += 1
 	return wounds
-
-
-## Sergeant bonus hits (wave 5, OPR core v3.5.1 MODEL-level rule: when this model attacks, unmodified
-## 6s to hit deal 1 extra hit). The pooled resolution cannot attribute dice to the one bearer model, so
-## the bonus is the volley's unmodified 6s CAPPED at the bearer's own attack count (`per_model_attacks`)
-## — exact in expectation, a bounded over-estimate per roll (documented approximation, one batch per
-## phase; see docs/SOLO_AI_RULES_COVERAGE.md).
-static func sergeant_bonus_hits(faces: Array, per_model_attacks: int) -> int:
-	return mini(unmodified_sixes(faces), maxi(per_model_attacks, 0))
 
 
 ## A unit is "at or below half" when its alive count has dropped to <= half its starting size (the OPR
