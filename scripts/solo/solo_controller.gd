@@ -90,14 +90,8 @@ static func marker_metadata(spec: Dictionary) -> Array:
 	return markers
 
 
-## D10a (R10a): the VIP marker moves up to 12" and stops 6" from the target edge, which is the
-## edge OPPOSITE `deploy_edge` (its z sign). Returns the new z in inches; x is unchanged.
+## D10a (R10a): a human defender's VIP marker click reach (the walk itself is the rules core's `vip_walk_z`).
 const VIP_MOVE_IN := 12.0
-static func vip_walk_z(z_in: float, deploy_edge: int, depth_in: float) -> float:
-	var dir := -float(signi(deploy_edge))
-	var to_stop := (depth_in / 2.0 - 6.0) * dir - z_in
-	var step := clampf(to_stop * dir, 0.0, VIP_MOVE_IN)
-	return z_in + dir * step
 
 
 static func mission_reset(scoring: String, flavour: Dictionary, markers: Array = []) -> void:
@@ -1554,22 +1548,6 @@ static func _target_key_compare(a: Dictionary, b: Dictionary) -> int:
 	return int(a.get("band", 0)) - int(b.get("band", 0))
 
 
-## How many D3 a Bounding-family placement rolls (NML-937). v3.5.3 raised the boosted blink/step
-## upgrades from "within D3\"" to "within 2D3\"", and the registry carries that as `dice_count`
-## (the GF/GFF books) or as the "NdM" shape in `place_die` (the AoF books) — both are read here, so
-## the number of dice is DATA. 1 when neither key is present: the pre-3.5.3 single die, i.e. a
-## missing map leaves the shipped behaviour byte-identical.
-static func bounding_dice_count(params: Dictionary) -> int:
-	if params.has("dice_count"):
-		return maxi(int(params["dice_count"]), 1)
-	var pd := str(params.get("place_die", "")).to_lower()
-	if pd.contains("d"):
-		var head := pd.get_slice("d", 0).strip_edges()
-		if head.is_valid_int():
-			return maxi(int(head), 1)
-	return 1
-
-
 ## One activation by the FULL official OPR Solo & Co-Op v3.5.0 decision tree (goal 003 P3 — the sim's brain
 ## wired into the real game). Classify the archetype, pick the nearest un-activated enemy AND the nearest
 ## objective this side does not control, build the tree context, resolve the action toward the objective or
@@ -1656,25 +1634,6 @@ func charge_illegal_why(unit: GameUnit, tgt: GameUnit, band_in: float) -> String
 		"difficult": return "difficult cap (%s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
 		"corridor": return "corridor cannot reach contact within %.1f\"" % float(gate["effective_band_in"])
 	return str(gate["reason"])
-
-
-## Head wave 1: the same RULE gates for the planner's IMAGINATION. The adoption
-## re-gate (NML-1026) stopped illegal charges from executing, but the planner kept
-## proposing them (~1.3/game across the cycle-7 book, 1268x difficult cap) and burned
-## search budget on fantasies. Coordinates come from the SIM state (valid for imagined
-## positions too — the corridor probe takes arbitrary points); unit-static facts
-## (aircraft, Shrouding, Strider/Flying, base radius) read the live units.
-## NML-1038: the p.11 difficult cap applied to a MOVE-TO-POINT reach test — the
-## urgency/round-planner twin of the charge gate's difficult cap (match 22.08.: the
-## final-round urgency rushed at a 13" marker the cap held to 6" and stranded
-## 10.4" short — a volley traded for nothing).
-func reach_capped_by_difficult(unit: GameUnit, to: Vector3, dist_in: float) -> bool:
-	if dist_in <= DIFFICULT_MOVE_CAP_IN or dist_in == INF:
-		return false
-	if unit.has_special_rule("Strider") or unit.has_special_rule("Flying"):
-		return false
-	var probe_r := _move_base_radius_m(_moving_models(unit))
-	return _corridor_forced_through(unit_centre(unit), to, TerrainRules.PathCheck.DIFFICULT, probe_r)
 
 
 func melee_futile_against(unit: GameUnit, target_unit: GameUnit) -> bool:
@@ -1794,7 +1753,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	if RulesRegistry.unit_rule_active(unit, "Bounding"):
 		bounding_rule = "Bounding"
 		bounding_plus = int(RulesRegistry.unit_param(unit, "Bounding", "place_d3_plus", 1))
-		bounding_dice = bounding_dice_count(RulesRegistry.lookup(RulesRegistry.system_of_unit(unit),
+		bounding_dice = CoreActivation.bounding_dice(RulesRegistry.lookup(RulesRegistry.system_of_unit(unit),
 			RulesRegistry.faction_of_unit(unit), "Bounding").get("params", {}))
 	else:
 		# Coverage wave: DATA aliases (Wolfborn, Rapid Blink — "place all models within D3\"", the
@@ -1808,7 +1767,7 @@ func _act(unit: GameUnit) -> Dictionary:
 			if str(ed["name"]) == "Bounding":
 				continue
 			var sp: Dictionary = ed.get("params", {})
-			var d := bounding_dice_count(sp)
+			var d := CoreActivation.bounding_dice(sp)
 			var p := int(sp.get("place_d3_plus", 0))
 			var reach := float(d) * 2.0 + float(p)
 			if reach > best_reach:
@@ -2078,7 +2037,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	# NML-1038: urgency must promise only what the legs can deliver — a corridor forced
 	# through difficult ground caps this activation's reach at 6" (p.11).
 	var seize_reach := rush
-	if has_obj and reach_capped_by_difficult(unit, obj_pos, obj_dist):
+	if has_obj and CoreActivation.reach_capped(self, unit, [obj_pos], [obj_dist])[0]:
 		seize_reach = DIFFICULT_MOVE_CAP_IN
 	if _is_final_round() and has_obj and (diff2 == null or diff2.mission_focus >= 1.0) \
 			and int(dec["toward"]) == AiDecision.Toward.ENEMY \
@@ -2436,7 +2395,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	# shoot after it); a Slow unit's Advance is shorter than the cap, so the Rush still gains ground.
 	if action == AiDecision.Action.RUSH and not quick_shot and shoot_range > 0 \
 			and goal_dist > DIFFICULT_MOVE_CAP_IN \
-			and reach_capped_by_difficult(unit, goal, goal_dist) \
+			and CoreActivation.reach_capped(self, unit, [goal], [goal_dist])[0] \
 			and DIFFICULT_MOVE_CAP_IN <= advance \
 			and target_unit != null and enemy_dist - DIFFICULT_MOVE_CAP_IN <= float(shoot_range) \
 			and _has_los(unit, target_unit):
@@ -5585,13 +5544,13 @@ static func bounding_worst_reach_in(unit: GameUnit) -> float:
 	if unit == null:
 		return 0.0
 	if RulesRegistry.unit_rule_active(unit, "Bounding"):
-		return float(bounding_dice_count(RulesRegistry.lookup(RulesRegistry.system_of_unit(unit),
+		return float(CoreActivation.bounding_dice(RulesRegistry.lookup(RulesRegistry.system_of_unit(unit),
 			RulesRegistry.faction_of_unit(unit), "Bounding").get("params", {}))) * 3.0 \
 			+ float(RulesRegistry.unit_param(unit, "Bounding", "place_d3_plus", 1))
 	var best := 0.0
 	for e in RulesRegistry.unit_rules_of_primitive(unit, "Bounding"):
 		var sp: Dictionary = (e as Dictionary).get("params", {})
-		best = maxf(best, float(bounding_dice_count(sp)) * 3.0 + float(sp.get("place_d3_plus", 0)))
+		best = maxf(best, float(CoreActivation.bounding_dice(sp)) * 3.0 + float(sp.get("place_d3_plus", 0)))
 	return best
 
 
@@ -5742,14 +5701,14 @@ static func max_activation_advance_bonus_in(unit: GameUnit) -> float:
 		return 0.0
 	var bonus := 0.0
 	if RulesRegistry.unit_rule_active(unit, "Bounding"):
-		bonus += float(bounding_dice_count(RulesRegistry.lookup(RulesRegistry.system_of_unit(unit),
+		bonus += float(CoreActivation.bounding_dice(RulesRegistry.lookup(RulesRegistry.system_of_unit(unit),
 			RulesRegistry.faction_of_unit(unit), "Bounding").get("params", {}))) * 3.0 \
 			+ float(RulesRegistry.unit_param(unit, "Bounding", "place_d3_plus", 1))
 	else:
 		var best := 0.0
 		for e in RulesRegistry.unit_rules_of_primitive(unit, "Bounding"):
 			var sp: Dictionary = (e as Dictionary).get("params", {})
-			best = maxf(best, float(bounding_dice_count(sp)) * 3.0 + float(sp.get("place_d3_plus", 0)))
+			best = maxf(best, float(CoreActivation.bounding_dice(sp)) * 3.0 + float(sp.get("place_d3_plus", 0)))
 		bonus += best
 	for e in RulesRegistry.unit_rules_of_primitive(unit, "Quick"):
 		var spq: Dictionary = (e as Dictionary).get("params", {})
@@ -6950,11 +6909,11 @@ func _plan_for_round() -> Dictionary:
 		# capped FIRST leg in the planner's arrival math (p.11) — data, not a callable,
 		# so the pure core stays pure.
 		var capped: Array = []
-		for m in markers_in:
-			var md: Dictionary = m
-			var d_in := MoveIntent.distance_inches(unit_centre(gu), md["pos"] as Vector3)
-			if reach_capped_by_difficult(gu, md["pos"] as Vector3, d_in):
-				capped.append(int(md["index"]))
+		var caps := CoreActivation.reach_capped(self, gu, markers_in.map(func(md: Dictionary) -> Vector3: return md["pos"]),
+			markers_in.map(func(md: Dictionary) -> float: return MoveIntent.distance_inches(unit_centre(gu), md["pos"])))
+		for k in markers_in.size():
+			if bool(caps[k]):
+				capped.append(int((markers_in[k] as Dictionary)["index"]))
 		units_in.append({"key": gu.unit_id, "name": gu.get_name(), "centre": unit_centre(gu),
 			"band_in": float(move_bands_for_unit(gu, movement_range).get("rush", 12.0)),
 			"ev_best": _plan_ev_of(gu), "capped_markers": capped})
@@ -7377,30 +7336,6 @@ static func counter_models_of(unit: GameUnit) -> int:
 	return total
 
 
-## NML-980 — alive models of a unit (incl. attached heroes) that carry "Precision Spotter"
-## (the army-book text: "…in line of sight of THIS MODEL and roll one die" — a model rule, the
-## `counter_models_of` shape above: a unit-wide print counts every alive model, one laser each).
-## The spot roll is `dice = this` — one die per laser, not one per spot action.
-static func precision_spot_dice_of(unit: GameUnit) -> int:
-	if unit == null:
-		return 0
-	var members: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		members = members + unit.get_attached_heroes()
-	var total := 0
-	for m in members:
-		var member := m as GameUnit
-		if member == null:
-			continue
-		var alive: int = member.get_alive_count()
-		if alive <= 0:
-			continue
-		if member.has_special_rule("Precision Spotter") \
-				or not RulesRegistry.unit_rules_of_primitive(member, "Precision Spotter").is_empty():
-			total += alive
-	return total
-
-
 # ===== AI decision records (developer mode — introspection first, then intelligence) =====
 
 ## Append one structured decision record (see decision_log). Ring-buffered: the oldest record is
@@ -7492,25 +7427,15 @@ func state_digest() -> String:
 
 
 ## Official ROLL-OFF procedure (core rules): each player rolls a die, the higher result wins, and tied
-## results are rolled again until someone wins. Returns the winning player slot (1 or 2). `roller` is an
-## optional Callable() -> int producing one die result per call (tests script it); the default draws d6s
-## from the controller's seeded _rng, so a fixed seed reproduces the roll-off. The rulebook couples this
+## results are rolled again until someone wins. Returns the winning player slot (1 or 2). The rules core
+## draws the d6s on the controller's seeded _rng, so a fixed seed reproduces the roll-off. The rulebook couples this
 ## to match start: the roll-off winner deploys first AND opens round 1 — the both-AI driver passes the
-## winner through as `first_opener`. A defensive cap guards against a degenerate roller that ties forever.
-func roll_off(roller: Callable = Callable()) -> int:
-	if not roller.is_valid():
-		var r := DeploymentRollOff.core_roll(_rng)   # the rules core draws the dice on this controller's stream
-		for pair: Array in r["attempts"]:
-			_record_roll_off(int(pair[0]), int(pair[1]))
-		return int(r["winner"])
-	const ROLL_OFF_CAP := 100
-	for _attempt in range(ROLL_OFF_CAP):
-		var d1: int = int(roller.call())
-		var d2: int = int(roller.call())
-		_record_roll_off(d1, d2)
-		if d1 != d2:
-			return 1 if d1 > d2 else 2
-	return 1   # unreachable with fair dice; deterministic fallback for a broken scripted roller
+## winner through as `first_opener`.
+func roll_off() -> int:
+	var r := DeploymentRollOff.core_roll(_rng)   # the rules core draws the dice on this controller's stream
+	for pair: Array in r["attempts"]:
+		_record_roll_off(int(pair[0]), int(pair[1]))
+	return int(r["winner"])
 
 
 func _record_roll_off(d1: int, d2: int) -> void:
@@ -7862,21 +7787,6 @@ static func alternation_next(pending_replies: int, human_eligible: int, ai_eligi
 	return AltStep.WAIT
 
 
-## OPR round-opener rule (GF/AoF Advanced Rules v3.5.1, "Rounds, Turns & Activations": "On each new round
-## the player that finished activating first on the last round gets to activate first."). The side that
-## took the LAST activation of a round is precisely the one that finished LAST, so the OTHER side opens the
-## next round — which forbids the same side taking a round's last activation AND the next round's first
-## (field-test finding 7: the AI activated back-to-back across the round boundary). The former round-parity
-## opener ignored who actually went last. If the designated opener has been wiped, the side that still has
-## units opens instead. Returns true when the AI should take the FIRST activation of the next round.
-static func ai_opens_next_round(ai_took_last_activation: bool, human_has_units: bool, ai_has_units: bool) -> bool:
-	if ai_took_last_activation:
-		# The human finished first → the human opens; but if the human is wiped, the AI opens.
-		return (not human_has_units) and ai_has_units
-	# The AI finished first → the AI opens, provided it still has units.
-	return ai_has_units
-
-
 ## The owed-AI-reply count at the START of a fresh round (field-test finding 7). Pending replies are a
 ## PER-ROUND quantity: a new round begins owing ZERO, plus exactly one grant if the AI opens it. The former
 ## code INCREMENTED a member that could still carry an undeliverable reply from the previous round (the
@@ -8216,8 +8126,8 @@ static func casualty_order(unit: GameUnit) -> Array:
 ## (arena seed 2 replay: it switched the rule off and four casualties stranded the survivors). `max_picks` = how many leading picks
 ## the caller can use (the wounds to land; 1 for a Deadly pick), the tail keeps the value order.
 ## Measured 26.09.: 5 of 8 coherency violations after an AI move were casualty removal tearing the chain.
-## Rust twin: `casualty::chain_casualty_order` (casualty.rs), pinned to this one by the shared fixture's `chains`
-## (core/nml-core/tests/fixtures/casualty_order.json).
+## The core decides (`NmlCore.casualty_chain_order`, casualty::chain_order_over, the AI's own casualty pick); this packs the
+## group's bases and the value order and maps the slots back. Pinned by the shared fixture's `chains` (casualty_order.json).
 static func chain_casualty_order(unit: GameUnit, max_picks: int = -1) -> Array:
 	var order: Array = casualty_order(unit)
 	if order.size() <= 2:
@@ -8226,30 +8136,19 @@ static func chain_casualty_order(unit: GameUnit, max_picks: int = -1) -> Array:
 	if unit.get_attached_to() is GameUnit:
 		host = unit.get_attached_to() as GameUnit   # a joined hero's losses are judged against the host's chain
 	var group: Array[ModelInstance] = host.get_alive_models_with_attached()
-	var table := CoherencyChecker.LinkTable.new(group, CoherencyChecker.MEASURING_SLACK_INCHES)
-	if not table.valid:
-		return order   # a node is gone (headless / mid-teardown) — nothing to measure
-	var max_chain: float = RulesRegistry.book_chain_in(host)
-	var picks: int = order.size() if max_picks < 0 else mini(max_picks, order.size())
-	var gone := {}
+	var q := {"bases": [], "order": [], "forced": [], "max_chain_in": RulesRegistry.book_chain_in(host), "max_picks": max_picks}
+	for m in group:
+		if SeparationChecker.shape_for_model(m) == null:
+			return order   # a node is gone (headless / mid-teardown) — nothing to measure
+		q["bases"].append(CoherencyChecker._base_row(m))
+	for i in order:
+		var m := unit.models[int(i)] as ModelInstance
+		q["order"].append(group.find(m))
+		if int(m.wounds_max) > 1 and int(m.wounds_current) < int(m.wounds_max):
+			q["forced"].append(group.find(m))   # a wounded Tough body is finished first (p.14, no choice)
 	var out: Array = []
-	var todo: Array = order.duplicate()
-	while out.size() < picks and not todo.is_empty():
-		var at := 0
-		var lead := unit.models[int(todo[0])] as ModelInstance
-		if not (int(lead.wounds_max) > 1 and int(lead.wounds_current) < int(lead.wounds_max)):
-			for k in range(todo.size()):
-				var slot := group.find(unit.models[int(todo[k])])
-				gone[slot] = true
-				var keeps := table.coherent_without(gone, max_chain)
-				gone.erase(slot)
-				if keeps:
-					at = k
-					break
-		out.append(int(todo[at]))
-		gone[group.find(unit.models[int(todo[at])])] = true
-		todo.remove_at(at)
-	out.append_array(todo)
+	for slot in (ClassDB.instantiate("NmlCore") as Object).call("casualty_chain_order", JSON.stringify(q, "", false, true)):
+		out.append(order[(q["order"] as Array).find(slot)])
 	return out
 
 
@@ -9810,17 +9709,6 @@ func _reserve_min_enemy_dist_m(unit: GameUnit) -> float:
 	return float(RulesRegistry.best_primitive_param(unit, RULE_INFILTRATE, "min_enemy_dist_in", fallback_in)) * INCHES_TO_METERS
 
 
-## Whether `unit` carries a NON-literal registry alias under the Infiltrate primitive that claims the
-## reserve family (counts_as / grants) — e.g. Surprise Attack. A mechanics-only primitive stamp is
-## NOT a claim (NML-1115's false-positive lesson).
-static func _carries_infiltrate_alias(unit: GameUnit) -> bool:
-	for e in RulesRegistry.unit_rules_of_primitive(unit, RULE_INFILTRATE):
-		var ed := e as Dictionary
-		if str(ed["name"]) != RULE_INFILTRATE and RulesRegistry.params_claim_ambush(ed.get("params", {}) as Dictionary):
-			return true
-	return false
-
-
 ## The battle-log line for one free placement, naming the BOOK entry that granted it.
 static func _vanguard_note(unit: GameUnit) -> String:
 	return "%s: %s takes its free 9\" placement after deploying" % [RulesRegistry.primitive_book_name(unit, "Vanguard"), unit.get_name()]
@@ -10170,24 +10058,37 @@ static func nearest_enemy_gap_in(pos: Vector2, enemy_positions: Array) -> float:
 # the first." MAINTAINER RULING: the AI plays this by the book and MAY arrive in round 1 — a
 # specific army rule beats the general solo guideline "reserves arrive from round 2".
 
-## The EARLIEST round a reserve unit may arrive in: 1 with Rapid Ambush, 2 for base Ambush /
-## Infiltrate (GF/AoF v3.5.1 p.13 "any round after the first").
+## D7 adapter: the held unit's row for the core's arrival doors (arrival_window, arrival_turn): its Rapid Ambush flag
+## (list data), its Ambush Re-Deployment return date and its mission roll (stamps the table wrote). Decides nothing.
+static func held_reserve_row(gu: GameUnit) -> Dictionary:
+	return {"key": str(gu.get_instance_id()), "rapid": unit_carries_rule(gu, RULE_RAPID_AMBUSH),
+		"return_round": int(gu.unit_properties.get("ambush_return_round", 0)),
+		"mission_round": int(gu.unit_properties.get("mission_arrival_round", 0))
+			if bool(gu.unit_properties.get("mission_reserve", false)) else null}
+
+
+## D7 adapter: asks the core door arrival_window for the held unit at `round_number`: {earliest, now}; {} with the
+## door's error on a bad row. Decides nothing.
+static func arrival_window_of(gu: GameUnit, round_number: int) -> Dictionary:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var w: Dictionary = core.call("arrival_window", JSON.stringify(held_reserve_row(gu)), round_number)
+	if w.is_empty():
+		push_error("arrival_window: %s" % str(core.call("last_error")))
+	return w
+
+
+## The round a held unit's arrival window opens (the snapshot's earliest_arrival_round), as the core door
+## arrival_window answers it: 1 with Rapid Ambush, 2 for base Ambush / Infiltrate (GF v3.6 p.13 "any round after the
+## first"), an Ambush Re-Deployment's return date, a mission reserve's rolled round (-1 = no winning roll yet).
 static func ambush_earliest_round(gu: GameUnit) -> int:
-	return 1 if unit_carries_rule(gu, RULE_RAPID_AMBUSH) else 2
+	return int(arrival_window_of(gu, 0).get("earliest", -1))
 
 
-## Whether a held reserve unit may arrive in `round_number` RIGHT NOW. An Ambush Re-Deployment unit
-## carries an exact return date (ambush_return_round) and arrives in THAT round only — not earlier
-## ("at the beginning of the next round") and not later (it is not a fresh reserve choice).
+## Whether a held reserve unit may arrive in `round_number` RIGHT NOW, as the core door arrival_window answers it. An
+## Ambush Re-Deployment unit arrives in its return round only ("at the beginning of the next round"), a mission reserve
+## only after this round's winning roll.
 static func may_arrive_this_round(gu: GameUnit, round_number: int) -> bool:
-	if gu == null:
-		return false
-	if bool(gu.unit_properties.get("mission_reserve", false)):   # D8a: only after this round's winning roll
-		return int(gu.unit_properties.get("mission_arrival_round", 0)) == round_number
-	var due := int(gu.unit_properties.get("ambush_return_round", 0))
-	if due > 0:
-		return round_number == due
-	return round_number >= ambush_earliest_round(gu)
+	return gu != null and bool(arrival_window_of(gu, round_number).get("now", false))
 
 
 ## D8a — MISSION reserves (Attack & Defend: Rescue, Last Stand). The units a mission sets aside are
@@ -10292,31 +10193,6 @@ func human_reserve_ready(round_number: int) -> int:
 const AMBUSH_REDEPLOY_THREAT_IN := 12.0
 ## An objective this close counts as held/contested by the unit — walking off it throws the mission.
 const AMBUSH_REDEPLOY_OBJECTIVE_IN := 3.0
-
-
-## Whether every model of `gu` — attached heroes included — carries Ambush Re-Deployment. A joined
-## hero WITHOUT the rule locks the whole unit out ("a unit where ALL models have this rule").
-static func unit_all_models_ambush_redeploy(gu: GameUnit) -> bool:
-	if gu == null or not unit_carries_rule(gu, RULE_AMBUSH_REDEPLOY):
-		return false
-	if gu.has_method("get_attached_heroes"):
-		for h in gu.get_attached_heroes():
-			var hero := h as GameUnit
-			if hero != null and hero.get_alive_count() > 0 and not unit_carries_rule(hero, RULE_AMBUSH_REDEPLOY):
-				return false
-	return true
-
-
-## Whether `gu` may use its Ambush Re-Deployment right now: the rule on every model, alive, on the
-## table, and the once-per-game use still unspent.
-static func can_ambush_redeploy(gu: GameUnit) -> bool:
-	if gu == null or gu.is_destroyed() or gu.get_alive_count() <= 0:
-		return false
-	if bool(gu.unit_properties.get("ambush_redeploy_used", false)) or unit_in_reserve(gu):
-		return false
-	if gu.has_method("is_attached") and gu.is_attached():
-		return false   # an attached hero has no activation of its own — its host decides
-	return unit_all_models_ambush_redeploy(gu)
 
 
 ## PURE AI policy (documented heuristic, deliberately simple): withdraw when the unit is NOT sitting
@@ -10621,50 +10497,6 @@ static func ambush_redeploy_allowed(gu: GameUnit) -> bool:
 	return bool(_claim_core.may_ambush_redeploy(profile, gu.get_alive_count() > 0,
 		bool(gu.unit_properties.get("ambush_redeploy_used", false)),
 		bool(gu.unit_properties.get("ambush_reserve", false)), gu.is_attached()))
-
-
-## Wave 1 of the Ambush variants: the names are matched EXACTLY. has_special_rule matches by PREFIX,
-## so an "Ambush Beacon" or "Ambush Re-Deployment" carrier passed this gate and was set aside off the
-## table although both deploy normally. Rapid Ambush and Surprise Attack are the true aliases —
-## "counts as having Ambush/Infiltrate" (the registry's claim decides, not the primitive stamp) —
-## and only the arrival ROUND differs (ambush_earliest_round).
-static func unit_has_ambush(gu: GameUnit) -> bool:
-	if gu == null:
-		return false
-	if unit_carries_rule(gu, RULE_AMBUSH) or unit_carries_rule(gu, RULE_INFILTRATE) \
-			or unit_carries_rule(gu, RULE_RAPID_AMBUSH):
-		return true
-	# Coverage wave (resolver audit): Ambush DATA aliases ("counts_as": Ambushing Piercing Shot …).
-	# The CLAIM, not the primitive stamp alone: counts_as (Infiltrate, Infiltrate Aura, Rapid Ambush,
-	# aofr Surprise Attack) or a family grant (gf/aof Surprise Attack → "grants": "Infiltrate").
-	# Beacon / Re-Deployment / Ambushing Piercing Shot stamp the primitive without claiming the
-	# family and stay OUT — the wave-1 tests pin that.
-	for e in RulesRegistry.unit_rules_of_primitive(gu, RULE_AMBUSH) + RulesRegistry.unit_rules_of_primitive(gu, RULE_INFILTRATE):
-		var ed := e as Dictionary
-		if str(ed["name"]) != RULE_AMBUSH and str(ed["name"]) != RULE_INFILTRATE \
-				and RulesRegistry.params_claim_ambush(ed.get("params", {}) as Dictionary):
-			return true
-	return false
-
-
-## The reserve-alias claim of `gu`, for the rules-must-log arrival line: {rule, counts_as} when `gu`
-## holds a NON-literal Ambush-family alias (Surprise Attack, …) — rule = the actual book name,
-## counts_as = the family word its registry entry claims. {} for literal-only or non-carriers.
-static func reserve_alias_claim(gu: GameUnit) -> Dictionary:
-	if gu == null:
-		return {}
-	for e in RulesRegistry.unit_rules_of_primitive(gu, RULE_AMBUSH) + RulesRegistry.unit_rules_of_primitive(gu, RULE_INFILTRATE):
-		var ed := e as Dictionary
-		if str(ed["name"]) == RULE_AMBUSH or str(ed["name"]) == RULE_INFILTRATE:
-			continue
-		var p := ed.get("params", {}) as Dictionary
-		if not RulesRegistry.params_claim_ambush(p):
-			continue
-		var family := str(p.get("counts_as", ""))
-		if family.is_empty():
-			family = str(p.get("grants", ""))
-		return {"rule": str(ed["name"]), "counts_as": family}
-	return {}
 
 
 ## Same item-grant-aware check for Scout (B9 scout phase).

@@ -171,6 +171,21 @@ fn tail(lines: &[crate::logline::LogLine], n: usize) -> Vec<&str> {
     texts(&lines[lines.len().saturating_sub(n)..])
 }
 
+/// EPOCH_129_NO_RETREAT_UNIT: a test inside an activation (`tray_morale_for`) rolls No Retreat for the whole unit (Squad 3 +
+/// Captain 1 = 4 dice) and lands the wound past the host on the hero; below it, the host's 3 dice on the host only.
+#[test]
+fn activation_no_retreat_rolls_the_whole_unit_from_epoch_129() {
+    for (epoch, dice, hero_alive) in [(crate::acts::EPOCH_128_DEPLOY_COHERENCY_HEIGHT, 3, 1), (crate::acts::EPOCH_129_NO_RETREAT_UNIT, 4, 0)] {
+        let (mut st, statics) = joined(3);
+        let mut tray = crate::dice::Tray::supplied(vec![vec![2], vec![1; dice]]);
+        let mut shot = crate::dice::ShootResult::default();
+        let seams = Seams { rules_epoch: epoch, ..seams() };
+        crate::sim::tray_morale_for(&mut st, &statics, 0, false, true, None, seams, &mut tray, &mut shot, None, None);
+        let rolled = shot.rolls.last().map(|r| r.count);
+        assert_eq!((rolled, st.alive[0], st.alive[1]), (Some(dice as i64), 0, hero_alive), "epoch {epoch}");
+    }
+}
+
 /// Finding (1): No Retreat rolls one die per wound of the whole unit (Squad 3 + Captain 1); four self-wounds destroy it. The
 /// door lands the wound past the host's last model on the joined hero (`_solo_apply_wounds`: "Heroes must be assigned
 /// wounds last", p.15 Tough) and says the table's lines, the outcome line last.
@@ -230,4 +245,30 @@ fn land_routs_the_whole_chain_after_the_outcome_line() {
         }
         other => panic!("expected Done, got {other:?}"),
     }
+}
+
+/// A human owner places No Retreat's self-wounds (rulebook p.8 "in any order"; the Dangerous door's shape): unanswered = the
+/// choice with the chain's slots, an answer lands its pick, a slot outside the options is refused.
+#[test]
+fn land_asks_a_human_owner_where_the_self_wounds_go() {
+    let (mut st, statics) = joined(3);
+    st.kits = (0..st.units()).map(|_| std::rc::Rc::new(Vec::new())).collect();
+    st.kits[0] = std::rc::Rc::new((0..3).map(|w| crate::state::Kit { wounds_max: 1, weapons: vec![w], equipment: 0 }).collect());
+    let faces = [vec![2], vec![1, 5, 5, 5]];
+    let ask = |alloc: &str| step_morale(&statics, &st, "a", &MoraleArgs { human_owner: true, alloc: alloc.into(), ..land() }, seams(), &faces);
+    match ask("") {
+        MoraleStep::NeedChoice { id, options, wounds, .. } => {
+            assert_eq!((id.as_str(), wounds), ("wound_alloc:morale:a:0", 1));
+            assert_eq!(options, ["slot:0", "slot:1", "slot:2"]);
+        }
+        other => panic!("expected the allocation choice, got {other:?}"),
+    }
+    match ask("slot:2") {
+        MoraleStep::Done { lines, landings, .. } => {
+            assert!(texts(&lines).contains(&"a: the owner allocates 1 wound"), "{lines:?}");
+            assert_eq!(landings.iter().map(|l| (l.unit, l.models[0].slot, l.models[0].dead)).collect::<Vec<_>>(), [(0, 2, true)]);
+        }
+        other => panic!("expected Done on slot:2, got {other:?}"),
+    }
+    assert!(matches!(ask("slot:9"), MoraleStep::Refused(_)));
 }

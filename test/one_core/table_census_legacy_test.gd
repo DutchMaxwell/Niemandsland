@@ -190,29 +190,3 @@ func test_the_human_shoot_door_counts_a_table_volley() -> void:
 	assert_int(d.get("_all", 0)).override_failure_message("the table volley was not counted: %s" % [CoreActivation.legacy]).is_equal(1)
 	assert_int(d.get("weapon_rule:Rending", 0)).is_equal(1)
 	await E2EBoot.settle(get_tree())
-
-
-## The GDScript table no longer resolves volleys: the strike is held - census key `held_strike`, no die.
-func test_the_strafe_door_counts_a_held_strike() -> void:
-	await _boot()
-	var epoch_before := AiActRecorder.rules_epoch
-	AiActRecorder.rules_epoch = 75   # the strafing volley exists from the v3.6 rules epochs on
-	var gun := {"name": "Strafe Gun", "range_in": 24, "attacks": 2, "count": 10, "rules": ["Crossing Strike"]}
-	var att := ParityTable._make_unit(_main, SIDE.merged({"player": 2, "name": "Att", "models": 10, "x_in": 11.0}), gun)
-	var dfn := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Def", "models": 10, "x_in": 8.0}), {})
-	var legs: Array = []
-	for i in 10:   # the rush from x=0 to x=11 through the defender, as the parity scenario walks it
-		legs.append({"path": [Vector3(0.0, 0.0, 1.2 * 0.0254 * i), Vector3(11.0 * 0.0254, 0.0, 1.2 * 0.0254 * i)]})
-	_main.solo_controller.last_move_paths = legs
-	_main.solo_controller.ai_slot = 2
-	_main.solo_controller.human_slot = 1
-	await _main._solo_apply_strafing(att)
-	AiActRecorder.rules_epoch = epoch_before
-	assert_bool(CoreActivation.legacy.has("ai_strafe")).override_failure_message("the retired key ai_strafe was written").is_false()
-	var d: Dictionary = CoreActivation.legacy.get("held_strike", {})
-	assert_int(d.get("_all", 0)).override_failure_message("the held strike was not counted: %s" % [CoreActivation.legacy]).is_equal(1)
-	# P4.D-37: Strafing is in the slice (activation_level), so the weapon is no reason; the strike the table makes anyway is named.
-	assert_int(d.get("move_through", 0)).is_equal(1)
-	assert_int(d.get("weapon_rule:Crossing Strike", 0)).is_equal(0)
-	assert_int(dfn.models.size()).is_equal(10)
-	await E2EBoot.settle(get_tree())

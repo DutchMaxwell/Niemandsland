@@ -82,26 +82,6 @@ func _legs(from_in: float, to_in: float) -> Array:
 	return legs
 
 
-## The AI's move-through strike the core did not take is held, and the line names the real reason: no rule of the pair is
-## refused, so the core declined the activation itself (not "the table paid ...").
-@warning_ignore('unused_parameter')
-func test_an_ai_strike_the_core_did_not_take_is_held_with_its_reason(timeout := 300000, do_skip := not ClassDB.class_exists("NmlCore"),
-		skip_reason := "no NmlCore") -> void:
-	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	SoloHarness.start(_main, [2], 1)
-	var bird := _bearer(2, "Zeppelins", 11.0)
-	var foe := ParityTable._make_unit(_main, SIDE.merged({"player": 1, "name": "Warriors", "models": 5, "x_in": 6.0}, true), {})
-	_main.solo_controller.last_move_paths = _legs(0.0, 11.0)
-	var from: int = _main.battle_log.entries().size()
-	var rng0: int = _main._tray_rng.state
-	await _main._solo_apply_strafing(bird)
-	var text := "\n".join(_main.battle_log.entries().slice(from).map(func(e: Dictionary) -> String: return str(e["text"])))
-	assert_str(text).override_failure_message(text).contains("Crossing Strike: Zeppelins passes over Warriors — the rules core cannot resolve this attack (the rules core did not take this activation), it is held")
-	assert_str(text).not_contains("the table paid")
-	assert_int(_main._tray_rng.state).override_failure_message("a die was rolled for a held strike").is_equal(rng0)
-	assert_int(foe.get_alive_count()).is_equal(5)
-
-
 ## A PLAYER's bearer moved over an enemy still attacks: the player's own mandatory strike the rules core did not take becomes a free
 ## dice roll (one line with the reason, the tray left to the player, no die rolled by the table). RED: hold the strike for every
 ## bearer (no `_solo_is_ai_unit` check), or hand it back to the table resolver (a die is rolled).

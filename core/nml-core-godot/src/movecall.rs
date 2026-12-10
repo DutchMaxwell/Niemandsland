@@ -201,6 +201,16 @@ pub fn charge_gate_of(state: &State, t: &Terrain, unit: &str, target: &str, band
     d
 }
 
+/// The move-to-point difficult cap (`NmlCore.reach_capped`, `gate::reach_capped`): is `unit`'s move of `dist_in` from
+/// `from` to `to` (world metres) held to 6" because every corridor crosses difficult ground?
+pub fn reach_capped_of(state: &State, t: &Terrain, unit: &str, dist_in: f64, from: Vector3, to: Vector3) -> VarDictionary {
+    let Some(&si) = state.roster.index.get(unit) else { return not_ok(&format!("unknown unit {unit}")) };
+    let mut d = VarDictionary::new();
+    d.set("ok", true);
+    d.set("capped", gate::reach_capped(state, t, si, dist_in, [from.x, from.y, from.z], [to.x, to.y, to.z]));
+    d
+}
+
 /// Positions per unit key (the mover and its joined heroes, alive order), the published trails (world metres, mover
 /// order, ending where each model lands), the move's numbers and the table's notes (`Landing::notes`).
 fn answer(state: &State, t: &Terrain, land: &Landing) -> VarDictionary {

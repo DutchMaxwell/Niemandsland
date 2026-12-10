@@ -297,6 +297,7 @@ pub fn seams_of(knobs: &Knobs) -> Seams {
         takedown_pick: None,
         charge_direct: false,
         legal_landing: false,
+        human_seats: 0,
     }
 }
 

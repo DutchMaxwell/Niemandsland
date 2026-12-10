@@ -29,6 +29,7 @@ const SHAPES := {
 	"wound_alloc:*:*:cast:*": {"scenario": "cast_alloc", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:effect:*:0": {"scenario": "effect_alloc", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:dangerous:*:0": {"scenario": "dangerous_alloc", "seats": ["solo", "hotseat", "online"]},
+	"wound_alloc:morale:*:0": {"scenario": "morale_alloc", "seats": ["solo", "hotseat", "online"]},
 	"hero_morale:*": {"scenario": "hero_morale", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:breath": {"scenario": "breath_alloc", "seats": ["solo", "hotseat", "online"]},
 	"wound_alloc:*:*:crossing": {"scenario": "crossing_alloc", "seats": ["solo", "hotseat", "online"]},
@@ -57,8 +58,8 @@ const SHAPES := {
 ## Choices the core can ask that no game seam asks a human owner today: the core's automatic pick decides them. Each row names why
 ## and where it belongs; the row is deleted when the choice is wired (test (4) goes red until it is).
 const KNOWN_GAPS := {
-	"spot_target:*": {"scenario": "", "why": "the Precision Spotter target: the radial Spot still rolls on the table; it records the pick "
-		+ "as this answer next (one-core-beats/spot-choice). Without a pick the core spots the nearest enemy, as before"},
+	"spot_target:*": {"scenario": "", "why": "the Precision Spotter target is answered ahead, by the radial Spot (CoreActivation."
+		+ "record_spot; drive sends it with the action), not probed. Without a pick the core spots the nearest enemy, as before"},
 }
 
 ## Ids the core builds that are not choices (options of a choice, roster keys, row keys).
@@ -253,6 +254,9 @@ func _probe(scenario: String) -> Dictionary:
 			var walker := _unit(1, "Walker", 0.0, {"tough": 3})
 			return {"ids": CoreActivation.pending_choices(_main, walker, [{"t": "begin"}]),
 				"want": "wound_alloc:dangerous:%s:0" % walker.unit_id}
+		"morale_alloc":   # the morale doors ask it (No Retreat's self-wounds), not the activation
+			var squad := _unit(1, "Squad", 0.0, {"rules": ["No Retreat"]})
+			return {"ids": CoreActivation.morale_wound_probes(_main, squad), "want": "wound_alloc:morale:%s:0" % squad.unit_id}
 		"hero_morale":
 			var squad := _unit(1, "Squad", 0.0, {"quality": 5})
 			var hero := _unit(1, "Hero", 1.0, {"models": 1, "quality": 3, "rules": ["Hero"]})

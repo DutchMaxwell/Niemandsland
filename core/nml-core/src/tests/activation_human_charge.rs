@@ -304,7 +304,7 @@ fn regiment_charge(epoch: u32, melee: Vec<ShootProfile>, t: Vec<Input>) -> (Vec<
 
 #[test]
 fn a_regiment_loses_its_back_row_to_plain_wounds_and_the_takedown_pick_to_a_takedown_from_131() {
-    use crate::acts::{EPOCH_128_DEPLOY_COHERENCY_HEIGHT as OLD, EPOCH_131_REGIMENT_BACK_ROW as NEW};
+    use crate::acts::{EPOCH_130_SPEED_FEAT_FAMILY as OLD, EPOCH_131_REGIMENT_BACK_ROW as NEW};
     let charge = vec![Begin, charge_intent("b")];
     let (old, _) = regiment_charge(OLD, vec![blade(2, 1)], charge.clone());
     let (new, named) = regiment_charge(NEW, vec![blade(2, 1)], charge.clone());

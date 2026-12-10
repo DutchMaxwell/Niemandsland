@@ -2567,7 +2567,7 @@ func _solo_relic_drop_timeout(gen: int) -> void:
 
 ## D10a: round start of a mission with a mobile (VIP) marker. While the DEFENDER controls it, it
 ## moves up to 12": a human defender clicks the point (the relic-drop click flow, 12" reach), the AI
-## and a skipped prompt take R10a (SoloController.vip_walk_z). The attacker holding it = no move.
+## and a skipped prompt take R10a (the rules core's `vip_walk_z`). The attacker holding it = no move.
 func _solo_mobile_marker_round_start() -> void:
 	if terrain_overlay == null or not SoloController.mission_roles.has("defender"):
 		return
@@ -2582,7 +2582,7 @@ func _solo_mobile_marker_round_start() -> void:
 			continue
 		var from: Vector3 = terrain_overlay.get_objectives()[i]
 		var depth_in: float = table.table_size.y * 12.0
-		var to := Vector3(from.x, from.y, SoloController.vip_walk_z(from.z / 0.0254, edge, depth_in) * 0.0254)
+		var to := Vector3(from.x, from.y, float(ClassDB.instantiate("NmlCore").call("vip_walk_z", from.z / 0.0254, edge, depth_in)) * 0.0254)
 		var entry := {"move": true, "index": i, "default": to, "centre": from, "radius": 0.0,
 			"placer": "P%d" % defender}
 		if human_moves:
@@ -2628,13 +2628,12 @@ func _solo_end_round() -> void:
 	await _solo_round_start(opr_army_manager.current_round)
 	var human_has: bool = not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty()
 	var ai_has: bool = not solo_controller.eligible_ai_units().is_empty()
-	# A new round owes NO carried-over AI replies (field-test finding 7): an undeliverable reply from last
-	# round (the human took the round's last activation while the AI was already exhausted) used to survive
-	# across the boundary and STACK onto the opener's grant, so the AI activated twice back-to-back when it
-	# opened. The pending count is derived fresh from the opener decision — never incremented — so the opener
-	# grants exactly one AI activation (GF/AoF v3.5.1 "Rounds, Turns & Activations": one-for-one alternation).
-	var ai_opens: bool = SoloController.ai_opens_next_round(_solo_ai_took_last_activation, human_has, ai_has) \
-		if core_opener == 0 else core_opener == solo_controller.ai_slot
+	# The rules core names the opener AFTER the round-start arrivals landed (`round_opener`). A new round owes NO carried-over
+	# AI replies (field-test finding 7): the pending count is derived fresh from the opener, so it grants exactly one activation.
+	var hf: bool = _solo_ai_took_last_activation   # the human finished first (the AI took the last activation)
+	var opener := int((ClassDB.instantiate("NmlCore") as Object).call("round_opener",
+		solo_controller.human_slot if hf else solo_controller.ai_slot, human_has if hf else ai_has, ai_has if hf else human_has))
+	var ai_opens: bool = ai_has and opener == solo_controller.ai_slot
 	_solo_pending_replies = SoloController.pending_replies_at_round_start(ai_opens)
 	_solo_replied_ids.clear()   # a new round: every unit's activation owes the AI one fresh reply (finding 5)
 	if ai_opens:
@@ -3279,7 +3278,10 @@ func _hotseat_start_round(opener: int) -> void:
 	if opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.reinforcement_due_round(u) > 0):
 		_ensure_solo_controller(true)
 		await _reinforcement_round_start(opr_army_manager.current_round)
-	_hotseat_turn.start_round(opener, _hotseat_eligible_counts())
+	var counts := _hotseat_eligible_counts()
+	opener = int((ClassDB.instantiate("NmlCore") as Object).call("round_opener", opener,
+		int(counts.get(opener, 0)) > 0, int(counts.get(_hotseat_turn.other(opener), 0)) > 0))
+	_hotseat_turn.start_round(opener, counts)
 	_update_round_button()
 
 
@@ -4869,52 +4871,29 @@ func _apply_unit_visible(unit: GameUnit, vis: bool) -> void:
 				node.visible = vis
 
 
-## Resolve the AI's shooting (goal 003 P3 — the sim's brain, real dice). SPLIT FIRE (OPR core p.8): each
-## ranged weapon TYPE independently picks its own target under its targeting overlay (AiTargeting: AP→best
-## Defense, Deadly→Tough, Takedown→hero, else nearest not-activated in the open); weapons aimed at the same
-## target roll as one volley. Per volley: Cover (+1 Defense majority-in-cover), dead-model attack scaling,
-## Relentless (>9" 6s add hits), Deadly (Tough-capped wound multiply), the human's saves, and the target's
-## Regeneration medic — all via the shared pure modules, dice on the REAL tray.
-## NML-002 — Strafing resolution: if the unit (incl. joined heroes) carries a Strafing weapon and
-## this activation's move passed over an enemy unit's bases, pick ONE crossed enemy (nearest) and
-## fire ONLY the Strafing profiles at it, through the shared volley resolver. Once per activation.
-func _solo_apply_strafing(unit: GameUnit, human_trails: Array = []) -> void:
-	var human_move: bool = not human_trails.is_empty()   # the PLAYER's drop (EPOCH_73_V36): same detection + volley
-	if unit == null or solo_controller == null or (solo_controller.last_move_paths.is_empty() and not human_move):
+## NML-002 — Strafing after the PLAYER's own drop (AIG-G2 R3, EPOCH_73_V36): if the unit (incl. joined heroes) carries a
+## Strafing weapon and `trails` (this activation's executed paths) passed over an enemy unit's bases, the nearest crossed enemy
+## is named and the strike becomes a free dice roll the player resolves by hand. Once per activation (round-stamped). A core
+## unit with an open activation never gets here: the core strikes with its Fire / End (`_solo_human_strafing`).
+func _solo_apply_strafing(unit: GameUnit, trails: Array) -> void:
+	if unit == null or solo_controller == null or trails.is_empty():
 		return
-	if human_move and int(unit.unit_properties.get("strafe_round", -1)) == opr_army_manager.current_round:
+	if int(unit.unit_properties.get("strafe_round", -1)) == opr_army_manager.current_round:
 		return   # once per activation: the player's bearer already fired this round
 	var members: Array = [unit]
 	if unit.has_method("get_attached_heroes"):
 		members = members + unit.get_attached_heroes()
-	var shots: Array = []
+	var profiles: Array = []
 	for m in members:
 		var member := m as GameUnit
 		if member == null or member.get_alive_count() == 0:
 			continue
-		var weapons: Array = []
 		if member.source_type == "opr" and member.source_data is OPRApiClient.OPRUnit:
-			weapons = (member.source_data as OPRApiClient.OPRUnit).weapons
-		for prof in AiShooting.strafing_profiles(weapons):
-			# AIG-G2 R3 (EPOCH_73_V36): the target is the unit the bearer moved through, so the printed range
-			# (0 on Drop Bombs) does not gate this volley — the unlimited reach the Takedown bonus shot uses.
-			var reach_in: int = 9999 if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-				else (int(prof.get("range", 0)) if prof.has("range") else 0)
-			# S6 (EPOCH_73_V36): the move-through volley is a shooting attack, so the unit-level Shred family
-			# is stamped like the ordinary volley's; a range-0 weapon (Drop Bombs) reads the facet as shooting.
-			if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-				_solo_stamp_unit_shred(prof, member, maxi(int(prof.get("range", 0)), 1))
-			shots.append({"member": member, "quality": member.get_quality(),
-				"alive": member.get_alive_count(), "max": member.models.size(),
-				"reach": reach_in, "profile": prof})
-	if shots.is_empty():
+			profiles.append_array(AiShooting.strafing_profiles((member.source_data as OPRApiClient.OPRUnit).weapons))
+	if profiles.is_empty():
 		return
-	# Trails of THIS activation vs every enemy unit's bases — collect crossed enemies, take the nearest.
-	var trails: Array = human_trails.duplicate()
-	for mp in ([] if human_move else solo_controller.last_move_paths):
-		trails.append((mp as Dictionary).get("path", []))
 	var crossed: Array = []
-	for e in opr_army_manager.get_game_units_for_player(solo_controller.ai_slot if human_move else solo_controller.human_slot):
+	for e in opr_army_manager.get_game_units_for_player(solo_controller.ai_slot):
 		var eu := e as GameUnit
 		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu):
 			continue
@@ -4928,28 +4907,15 @@ func _solo_apply_strafing(unit: GameUnit, human_trails: Array = []) -> void:
 		return MoveIntent.distance_inches(solo_controller.unit_centre(unit), solo_controller.unit_centre(a)) \
 			< MoveIntent.distance_inches(solo_controller.unit_centre(unit), solo_controller.unit_centre(b)))
 	var target := crossed[0] as GameUnit
-	if human_move:
-		unit.unit_properties["strafe_round"] = opr_army_manager.current_round
-	var rule_name := AiShooting.strafing_rule_name(shots.map(func(s): return s["profile"]))
-	if not _solo_is_ai_unit(unit):
-		# A player's bearer whose strike the rules core did not take: the player's own mandatory attack must never vanish, so
-		# it becomes a free dice roll the player resolves by hand.
-		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT,
-				"%s: %s passes over %s — attacks it as if shooting (once per activation)" % [
-				rule_name, unit.get_name(), target.get_name()], true)
-		CoreActivation.note_legacy(self, "ai_strafe", unit, [target], "move_through")
-		_solo_human_free_roll(unit, target, _solo_free_roll_why(unit, [target]))
-		return
-	# The rules core did not take this AI activation and the GDScript table no longer resolves AI volleys, so the strike is held
-	# with one battle-log line naming the unit, the rule and the reason (census key `held_strike`); see
-	# docs/adr/0001-rulebook-parity.md. The book makes the strike mandatory: a known rules gap until the core strikes at move time.
-	var reasons := CoreActivation.why_not(self, unit, target)
-	# No rule of the pair is refused: the core declined the activation itself (a refused call, or a start the table paid).
-	var why := ", ".join(PackedStringArray(reasons)) if not reasons.is_empty() else "the rules core did not take this activation"
-	_log_rule_event(BattleLog.Category.COMBAT, "%s: %s passes over %s — the rules core cannot resolve this attack (%s), it is held" % [
-		rule_name, unit.get_name(), target.get_name(), why], true)
-	CoreActivation.note_legacy(self, "held_strike", unit, [target], "move_through")
+	unit.unit_properties["strafe_round"] = opr_army_manager.current_round
+	# The rules core did not take this strike, so the player's own mandatory attack must never vanish: it becomes a free dice
+	# roll the player resolves by hand.
+	if battle_log != null:
+		battle_log.log_event(BattleLog.Category.COMBAT,
+			"%s: %s passes over %s — attacks it as if shooting (once per activation)" % [
+			AiShooting.strafing_rule_name(profiles), unit.get_name(), target.get_name()], true)
+	CoreActivation.note_legacy(self, "ai_strafe", unit, [target], "move_through")
+	_solo_human_free_roll(unit, target, _solo_free_roll_why(unit, [target]))
 
 
 ## AIG-G2 R3 (EPOCH_73_V36): the same move-through trigger after the PLAYER's own drop in a solo game — each
@@ -6860,14 +6826,14 @@ func _solo_defense_holder(unit: GameUnit) -> GameUnit:
 	return null
 
 
-## The unit's Defense after Armor(X) ("counts as having Defense X+", best-of — AiCombatMath.armored_defense,
-## the same math the EV context uses). Equals get_defense() for unarmored units. Reads the chain member
+## The unit's Defense after Armor(X) ("counts as having Defense X+", best-of — the core's combat_armored_defense,
+## the same door the EV context asks). Equals get_defense() for unarmored units. Reads the chain member
 ## that actually holds the models (G4-T2): a dead host with a living hero saves on the hero's Defense.
 func _solo_armored_defense(target: GameUnit) -> int:
 	var holder: GameUnit = _solo_defense_holder(target)
 	if holder == null:
 		return 0
-	return AiCombatMath.armored_defense(holder.get_defense(), _solo_armor_rating(holder))
+	return int(CoreActivation.rules_core().combat_armored_defense(holder.get_defense(), _solo_armor_rating(holder)))
 
 
 ## Battle-log Armor(X) when it actually improves the working Defense (visible rule application, wave 5).
@@ -7808,7 +7774,7 @@ func _solo_prompt_saves(attacker: GameUnit, target: GameUnit, weapon_name: Strin
 func _solo_ask_saves(attacker: GameUnit, target: GameUnit, weapon_name: String, hits: int, defense: int, ap: int) -> void:
 	var defender_lbl: String = _roller_label(target)
 	if not _solo_auto_saves:
-		var ap_note: String = (" (AP %d → save on %d+)" % [ap, AiCombatMath.save_target(defense, ap)]) if ap > 0 else " (save on %d+)" % AiCombatMath.shown_target(defense)
+		var ap_note: String = (" (AP %d → save on %d+)" % [ap, AiCombatMath.shown_target(int(CoreActivation.rules_core().combat_save_target(defense, ap)))]) if ap > 0 else " (save on %d+)" % AiCombatMath.shown_target(defense)
 		# Saves are not optional — one clear action, no cancel button. UI audit 2026-07-24: ESC used to
 		# lock the board here (the MOST frequent solo prompt); on the card ESC answers too, and either
 		# way we roll.
@@ -8737,10 +8703,10 @@ func _solo_unit_wounds_now(unit: GameUnit) -> int:
 	return total
 
 
-func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken: bool) -> bool:
+func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken: bool, core_said := false) -> bool:   # core_said: the door said the line
 	match outcome:
 		"passed":
-			if battle_log != null:
+			if battle_log != null and not core_said:
 				battle_log.log_event(BattleLog.Category.COMBAT, "%s passes morale" % unit.get_name())
 		"shaken":
 			if not already_shaken and radial_menu_controller != null:
@@ -8748,7 +8714,7 @@ func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken:
 					radial_menu_controller.card_toggle_shaken(unit)   # state + marker + MP broadcast
 				_solo_mirror_shaken(unit)   # the joined hero shares the unit's state (p.14), no 2nd token
 				_solo_drop_carried(unit, "shaken")
-			if battle_log != null:
+			if battle_log != null and not core_said:
 				battle_log.log_event(BattleLog.Category.COMBAT, "%s fails morale — Shaken" % unit.get_name())
 		"routed":
 			if battle_log != null:
@@ -10602,12 +10568,8 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 func _solo_place_spot_marker(spotter: GameUnit, target: GameUnit) -> void:
 	var n := int(target.unit_properties.get("spot_markers", 0)) + 1
 	_sync_unit_property(target, "spot_markers", n)   # NML-927: the COUNT rides the wire, not just the token
-	if radial_menu_controller != null and radial_menu_controller.token_library != null:
-		if not radial_menu_controller.token_library.has("Spotted"):
-			radial_menu_controller.token_library.define("Spotted", Color(1.0, 0.55, 0.15), false,
-				"Precision Spotter mark — attackers may remove markers for +1 to hit each")
-		if n == 1:
-			radial_menu_controller.apply_library_token(target, "Spotted")
+	if n == 1:
+		CoreActivation.spot_token(self, target, true)
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.COMBAT,
 			"Precision Spotter: %s marks %s (%d marker%s — attackers may remove markers for +1 to hit each)" % [
@@ -10622,10 +10584,9 @@ func _solo_ask_spot_markers(attacker: GameUnit, target: GameUnit, sm: int) -> in
 	return await dlg.ask(attacker.get_name(), "", target.get_name(), 0, 0, sm, "spot")
 
 
-## Spotter UX (maintainer 31.07.): Precision Spotter is a RADIAL action with the player's
-## own target pick (book, 3.5.3: "pick one enemy unit within 30\" and in line of sight of
-## this model and roll one die, on a 4+ place a marker on it") — once per activation,
-## round-stamped. Candidates get pulse rings; the click rolls in the tray.
+## Spotter UX (maintainer 31.07.): Precision Spotter is a RADIAL action with the player's own target pick (book 3.6: "pick
+## one enemy unit within 30\" and in line of sight of this model and roll one die, on a 4+ place a marker on it"). The rules
+## core rings its candidates (`CoreActivation.spot_targets`) and rolls the 4+ when the activation's action resolves.
 func solo_begin_spot(unit: GameUnit) -> void:
 	if unit == null:
 		return
@@ -10640,27 +10601,17 @@ func solo_begin_spot(unit: GameUnit) -> void:
 			battle_log.log_event(BattleLog.Category.GENERAL,
 				"%s already spotted this round (once per activation)" % unit.get_name())
 		return
-	# No activation door here (D23): the spot window commits nothing — _solo_spot_click begins it.
-	var own_pid: int = int(unit.unit_properties.get("player_id", 0))
+	if not CoreActivation.is_core_unit(self, unit):
+		_log_rule_event(BattleLog.Category.COMBAT, "%s: the rules core cannot resolve the roll to spot (%s) - free roll: roll it in "
+			% [unit.get_name(), _solo_free_roll_why(unit, [])] + "the dice tray and place the marker by hand", true)
+		return
+	var picks := CoreActivation.spot_targets(self, unit)
 	var cands: Array = []
-	var blocked_eu: GameUnit = null   # NML-967: nearest in-range refusal, named in the empty-set log
-	for e in opr_army_manager.get_all_game_units():
-		var eu := e as GameUnit
-		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu):
-			continue
-		if int(eu.unit_properties.get("player_id", 0)) == own_pid:
-			continue
-		if solo_controller.nearest_melee_gap_in(unit, eu) <= 30.0:
-			# NML-967: per-model shooting truth, not the unit-centre-only _solo_has_los.
-			if _solo_sighted_count(unit, eu, 30) > 0:
-				cands.append(eu)
-			elif blocked_eu == null:
-				blocked_eu = eu
+	for k in picks:
+		cands.append_array((picks[k] as Array).filter(func(u: GameUnit) -> bool: return not cands.has(u)))
 	if cands.is_empty():
 		if battle_log != null:
-			var why: String = _solo_los_refusal_detail(unit, blocked_eu) if blocked_eu != null else ""
-			battle_log.log_event(BattleLog.Category.GENERAL,
-				"%s: no enemy within 30\" line of sight to spot%s" % [unit.get_name(), why])
+			battle_log.log_event(BattleLog.Category.GENERAL, "%s: no enemy within 30\" line of sight to spot" % unit.get_name())
 		return
 	var rings: Array = []
 	for cu in cands:
@@ -10672,8 +10623,8 @@ func solo_begin_spot(unit: GameUnit) -> void:
 			unit.get_name(), cands.size()])
 
 
-## Spot-mode click: one pick, one tray roll. The once-per-activation stamp burns on the
-## PICK (not on opening the mode — a cancel must not cost the spot).
+## Spot-mode click: the pick is the answer the core takes when the activation's action resolves (a later pick replaces
+## it); nothing is rolled or stamped here, so it commits nothing.
 func _solo_spot_click(target: GameUnit) -> void:
 	target = _solo_combat_unit(target)   # NML-967: mirror _solo_pick_unit_at's hero-to-host resolution
 	var spotter: GameUnit = _solo_target_mode.get("unit")
@@ -10683,28 +10634,9 @@ func _solo_spot_click(target: GameUnit) -> void:
 				"%s is not spottable (side, 30\" range or line of sight)" % target.get_name())
 		return
 	_solo_end_targeting()
-	if opr_army_manager != null:
-		spotter.unit_properties["spotted_round"] = opr_army_manager.current_round
-	await begin_activation(spotter)   # D23: the pick is the committed action
-	_solo_resolve_spot(spotter, target)
-
-
-## Fire-and-forget: the spot roll (4+) in the tray, then the shared marker placement.
-## NML-980: "roll one die" is per MODEL (GF p.4) — one click, N dice (N = every alive laser-carrying
-## model in the chain, solo_controller.precision_spot_dice_of), each 4+ its own marker.
-func _solo_resolve_spot(spotter: GameUnit, target: GameUnit) -> void:
-	var dice := maxi(solo_controller.precision_spot_dice_of(spotter), 1)
-	var faces: Array = await _solo_tray_roll(dice, 4, _roller_label(spotter), "attack",
-		"Precision Spotter: %d die%s (4+) mark %s" % [dice, ("" if dice == 1 else "s"), target.get_name()])
-	var hits := 0
-	for f in faces:
-		if int(f) >= 4:
-			hits += 1
-			_solo_place_spot_marker(spotter, target)
-	if hits == 0 and battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT,
-			"Precision Spotter: %s misses the mark on %s (needed 4+, %d die%s)" % [
-			spotter.get_name(), target.get_name(), dice, ("" if dice == 1 else "s")], _solo_is_ai_unit(spotter))
+	if CoreActivation.record_spot(self, spotter, target) and battle_log != null:
+		battle_log.log_event(BattleLog.Category.GENERAL,
+			"Precision Spotter: %s picks %s - the 4+ is rolled when it shoots, charges or ends" % [spotter.get_name(), target.get_name()])
 
 
 ## The attack's activation completion (X1 double-shoot exploit) — shared by the single-target
@@ -10897,18 +10829,6 @@ func _reinforcement_sacrifice(unit: GameUnit) -> void:
 	var pid: int = int(unit.unit_properties.get("player_id", 0))
 	var round_no: int = opr_army_manager.current_round
 	var was_shaken: bool = unit.is_shaken
-
-	# A joined hero is his own GameUnit. The rule removes THE UNIT and returns a copy of THE UNIT, so
-	# the hero is detached and stays standing rather than being deleted along with his hosts.
-	for h in unit.get_attached_heroes().duplicate():
-		var hero := h as GameUnit
-		if hero == null:
-			continue
-		EquipmentDistributor.detach_hero(hero)
-		if battle_log != null:
-			_log_rule_event(BattleLog.Category.GENERAL,
-				"Reinforcement: %s is detached — %s leaves the table without him" % [
-					hero.get_name(), unit.get_name()], ai)
 
 	var wounds: int = 0
 	for m in unit.get_alive_models():
@@ -11373,11 +11293,7 @@ func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, p
 			var gu := u as GameUnit
 			if gu == null or gu.get_alive_count() <= 0:
 				continue
-			rows.append({"key": str(gu.get_instance_id()),
-				"rapid": SoloController.unit_carries_rule(gu, SoloController.RULE_RAPID_AMBUSH),
-				"return_round": int(gu.unit_properties.get("ambush_return_round", 0)),
-				"mission_round": int(gu.unit_properties.get("mission_arrival_round", 0))
-					if bool(gu.unit_properties.get("mission_reserve", false)) else null})
+			rows.append(SoloController.held_reserve_row(gu))
 		sides.append(rows)
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var step: Dictionary = core.call("arrival_turn", JSON.stringify({"round": round_number, "opener": opener,
