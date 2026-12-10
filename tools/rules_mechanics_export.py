@@ -202,7 +202,7 @@ PRIMITIVE_PARAMS = {
     "Armor": {"rating": "X", "defense_value": "X", "best_of": True},
     # --- Wave-5 conditional-AP family (2026-07-18, grill "primitive families first") ---
     # Target-property AP rules: each its own primitive NAME but ALL read by the one generic
-    # AiCombatMath.conditional_ap_bonus helper via {ap_bonus, condition, threshold, charge_only}.
+    # core conditional_ap_bonus_vs via {ap_bonus, condition, threshold, charge_only}.
     # condition: "vs_tough_ge" (target mostly Tough>=threshold) / "vs_armor" (target save<=threshold).
     "Shatter": {"ap_bonus": 2, "condition": "vs_tough_ge", "threshold": 3},
     "Tear": {"ap_bonus": 4, "condition": "vs_tough_ge", "threshold": 9},

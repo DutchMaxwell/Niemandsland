@@ -592,7 +592,7 @@ static func over_in_gate(params: Dictionary) -> float:
 
 
 ## Rules 3.6 (SHO-10): does this profile's stamped Bane re-roll window open against THIS target? The
-## SAME predicate the conditional-AP leg runs (AiCombatMath.cond_met); no stamped condition (the only
+## core's predicate (NmlCore.combat_cond_met, the dice path's re-roll test); no stamped condition (the only
 ## shipped shape) always opens. `target` carries the TARGET-STATE keys (`above_half_strength`,
 ## `shaken_or_fatigued`, `near_terrain`) the Rust table path passes; {} keeps them all false.
 static func bane_applies(profile: Dictionary, target_tough: int, target_defense: int,
@@ -602,7 +602,7 @@ static func bane_applies(profile: Dictionary, target_tough: int, target_defense:
 		return true
 	var view := target.duplicate()
 	view["weapon_range_in"] = float(profile.get("range", 0))
-	return AiCombatMath.cond_met(str(bc.get("condition", "")), bc, target_tough,
+	return core.combat_cond_met(str(bc.get("condition", "")), int(bc.get("threshold", 0)), target_tough,
 		target_defense, false, dist_in, melee, view)
 
 
@@ -839,45 +839,6 @@ static func stamp_sergeant(profiles: Array, unit: GameUnit) -> Array:
 	return profiles
 
 
-## Stamp each profile with its target-property conditional-AP specs (Shatter/Tear/Melee Slayer/
-## Disintegrate) so profile_ev can value the extra AP against tough/armoured targets. Registry-driven +
-## system-scoped via `unit`; profiles without such a weapon rule are left untouched (no cond_ap key).
-static func stamp_conditional_ap(profiles: Array, unit: GameUnit) -> Array:
-	if unit == null:
-		return profiles
-	var system := RulesRegistry.system_of_unit(unit)
-	var faction := RulesRegistry.faction_of_unit(unit)
-	# MODEL-level family members (Slayer / Piercing Hunter: "when this model shoots…") sit on the
-	# UNIT — collect them once, stamp them onto every profile (deduped against weapon rules by name).
-	var unit_specs: Array = []   # [{n: base name, p: params}]
-	for r in unit.get_special_rules():
-		var base := RulesRegistry.base_rule_name(str((r as Dictionary).get("name", "")) if r is Dictionary else str(r))
-		var params: Dictionary = RulesRegistry.lookup(system, faction, base).get("params", {})
-		# "or gate": a GATE-ONLY spec (Ranged Slayer) carries its range leg in "gate" with no
-		# "condition" — the dice seam (main._solo_conditional_ap_parts) accepts the same shape.
-		if params.has("condition") or params.has("gate"):
-			unit_specs.append({"n": base, "p": params})
-	for p in profiles:
-		var profile := p as Dictionary
-		var specs: Array = []
-		var seen: Dictionary = {}
-		for r in profile.get("rules", []):
-			var base := RulesRegistry.base_rule_name(str(r))
-			var params: Dictionary = RulesRegistry.lookup(system, faction, base).get("params", {})
-			if params.has("condition") or params.has("gate"):
-				specs.append(params)
-				seen[base] = true
-			# Crack: on-6-to-hit AP bonus (per-die), stamped for profile_ev's six-hits sub-batch.
-			if int(params.get("on6_ap", 0)) > 0:
-				profile["on6_ap"] = int(params["on6_ap"])
-		for us in unit_specs:
-			if not seen.has((us as Dictionary)["n"]):
-				specs.append((us as Dictionary)["p"])
-		if not specs.is_empty():
-			profile["cond_ap"] = specs
-	return profiles
-
-
 # ===== Core expected value (one weapon profile) =====
 
 ## Expected wounds ONE weapon profile (AiShooting profile dict) deals to `def_ctx`, mirroring the real
@@ -1063,10 +1024,10 @@ static func profile_ev(profile: Dictionary, att: Dictionary, def_ctx: Dictionary
 			(not pierce) and bool(def_ctx.get("guarded", false)) and dist_in > guard_gate)
 	var ap := int(profile.get("ap", 0)) + int(versatile.get("ap", 0))   # Versatile Attack AP(+1) mode
 	# Target-property conditional AP (Shatter/Tear/Melee Slayer/Disintegrate): value the extra AP this
-	# weapon gets against THIS target, so the AI's targeting matches the dice resolution. One truth with
-	# main._solo_conditional_ap_parts (both read the same registry params via AiCombatMath.conditional_ap_bonus).
+	# weapon gets against THIS target. The specs are the core's stamp (NmlCore.combat_cond_ap_stamp) and the
+	# bonus is the core's (combat_conditional_ap_bonus), the one the dice resolution applies.
 	for cap in profile.get("cond_ap", []):
-		ap += AiCombatMath.conditional_ap_bonus(cap as Dictionary, maxi(int(def_ctx.get("tough", 1)), 1),
+		ap += core.combat_conditional_ap_bonus(cap as Dictionary, maxi(int(def_ctx.get("tough", 1)), 1),
 			int(def_ctx.get("defense", 4)), charging, dist_in, melee, {
 				"weapon_range_in": float(profile.get("range", 0)),
 				"above_half_strength": bool(def_ctx.get("above_half_strength", false)),
