@@ -438,24 +438,6 @@ func test_the_reinforcement_refusal_travels(timeout := 120000) -> void:
 	await E2EBoot.settle(get_tree())
 
 
-## The rule removes THE UNIT and returns a copy of THE UNIT, so a joined hero is detached and stays
-## standing. Without the line the opponent's hero is suddenly alone in the open for no stated reason.
-func test_the_hero_detach_line_travels(timeout := 120000) -> void:
-	var u := _carrier("Clan Rats", 3)
-	u.is_shaken = true
-	var hero := _register(1, "Warlord", Vector3(0.1, 0.0, 0.0), 1)
-	hero.unit_properties["special_rules"] = ["Hero", "Reinforcement"]
-	EquipmentDistributor.attach_hero_to_unit(hero, u)
-	_main.solo_begin_reinforcement(u)
-	assert_int(_logged_containing("Warlord is detached")) \
-		.override_failure_message("fixture check: the hero must actually be detached:\n%s" % _log_text()) \
-		.is_equal(1)
-	assert_int(_sent_containing("Warlord is detached")) \
-		.override_failure_message("the detach line stayed local — the opponent's hero is left standing alone with no reason (sent: %s)" % str(_sent_lines())) \
-		.is_equal(1)
-	await E2EBoot.settle(get_tree())
-
-
 ## "Removed from the table as destroyed" plus the round the copy is due. The models die through the
 ## casualty seam, which the peer does see — but which of the rule's two triggers fired, and that a
 ## fresh copy is coming in a named round, exists nowhere except this line.

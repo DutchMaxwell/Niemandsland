@@ -2628,13 +2628,12 @@ func _solo_end_round() -> void:
 	await _solo_round_start(opr_army_manager.current_round)
 	var human_has: bool = not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty()
 	var ai_has: bool = not solo_controller.eligible_ai_units().is_empty()
-	# A new round owes NO carried-over AI replies (field-test finding 7): an undeliverable reply from last
-	# round (the human took the round's last activation while the AI was already exhausted) used to survive
-	# across the boundary and STACK onto the opener's grant, so the AI activated twice back-to-back when it
-	# opened. The pending count is derived fresh from the opener decision — never incremented — so the opener
-	# grants exactly one AI activation (GF/AoF v3.5.1 "Rounds, Turns & Activations": one-for-one alternation).
-	var ai_opens: bool = SoloController.ai_opens_next_round(_solo_ai_took_last_activation, human_has, ai_has) \
-		if core_opener == 0 else core_opener == solo_controller.ai_slot
+	# The rules core names the opener AFTER the round-start arrivals landed (`round_opener`). A new round owes NO carried-over
+	# AI replies (field-test finding 7): the pending count is derived fresh from the opener, so it grants exactly one activation.
+	var hf: bool = _solo_ai_took_last_activation   # the human finished first (the AI took the last activation)
+	var opener := int((ClassDB.instantiate("NmlCore") as Object).call("round_opener",
+		solo_controller.human_slot if hf else solo_controller.ai_slot, human_has if hf else ai_has, ai_has if hf else human_has))
+	var ai_opens: bool = ai_has and opener == solo_controller.ai_slot
 	_solo_pending_replies = SoloController.pending_replies_at_round_start(ai_opens)
 	_solo_replied_ids.clear()   # a new round: every unit's activation owes the AI one fresh reply (finding 5)
 	if ai_opens:
@@ -3279,7 +3278,10 @@ func _hotseat_start_round(opener: int) -> void:
 	if opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.reinforcement_due_round(u) > 0):
 		_ensure_solo_controller(true)
 		await _reinforcement_round_start(opr_army_manager.current_round)
-	_hotseat_turn.start_round(opener, _hotseat_eligible_counts())
+	var counts := _hotseat_eligible_counts()
+	opener = int((ClassDB.instantiate("NmlCore") as Object).call("round_opener", opener,
+		int(counts.get(opener, 0)) > 0, int(counts.get(_hotseat_turn.other(opener), 0)) > 0))
+	_hotseat_turn.start_round(opener, counts)
 	_update_round_button()
 
 
@@ -6824,14 +6826,14 @@ func _solo_defense_holder(unit: GameUnit) -> GameUnit:
 	return null
 
 
-## The unit's Defense after Armor(X) ("counts as having Defense X+", best-of — AiCombatMath.armored_defense,
-## the same math the EV context uses). Equals get_defense() for unarmored units. Reads the chain member
+## The unit's Defense after Armor(X) ("counts as having Defense X+", best-of — the core's combat_armored_defense,
+## the same door the EV context asks). Equals get_defense() for unarmored units. Reads the chain member
 ## that actually holds the models (G4-T2): a dead host with a living hero saves on the hero's Defense.
 func _solo_armored_defense(target: GameUnit) -> int:
 	var holder: GameUnit = _solo_defense_holder(target)
 	if holder == null:
 		return 0
-	return AiCombatMath.armored_defense(holder.get_defense(), _solo_armor_rating(holder))
+	return int(CoreActivation.rules_core().combat_armored_defense(holder.get_defense(), _solo_armor_rating(holder)))
 
 
 ## Battle-log Armor(X) when it actually improves the working Defense (visible rule application, wave 5).
@@ -7772,7 +7774,7 @@ func _solo_prompt_saves(attacker: GameUnit, target: GameUnit, weapon_name: Strin
 func _solo_ask_saves(attacker: GameUnit, target: GameUnit, weapon_name: String, hits: int, defense: int, ap: int) -> void:
 	var defender_lbl: String = _roller_label(target)
 	if not _solo_auto_saves:
-		var ap_note: String = (" (AP %d → save on %d+)" % [ap, AiCombatMath.save_target(defense, ap)]) if ap > 0 else " (save on %d+)" % AiCombatMath.shown_target(defense)
+		var ap_note: String = (" (AP %d → save on %d+)" % [ap, AiCombatMath.shown_target(int(CoreActivation.rules_core().combat_save_target(defense, ap)))]) if ap > 0 else " (save on %d+)" % AiCombatMath.shown_target(defense)
 		# Saves are not optional — one clear action, no cancel button. UI audit 2026-07-24: ESC used to
 		# lock the board here (the MOST frequent solo prompt); on the card ESC answers too, and either
 		# way we roll.
@@ -10566,12 +10568,8 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 func _solo_place_spot_marker(spotter: GameUnit, target: GameUnit) -> void:
 	var n := int(target.unit_properties.get("spot_markers", 0)) + 1
 	_sync_unit_property(target, "spot_markers", n)   # NML-927: the COUNT rides the wire, not just the token
-	if radial_menu_controller != null and radial_menu_controller.token_library != null:
-		if not radial_menu_controller.token_library.has("Spotted"):
-			radial_menu_controller.token_library.define("Spotted", Color(1.0, 0.55, 0.15), false,
-				"Precision Spotter mark — attackers may remove markers for +1 to hit each")
-		if n == 1:
-			radial_menu_controller.apply_library_token(target, "Spotted")
+	if n == 1:
+		CoreActivation.spot_token(self, target, true)
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.COMBAT,
 			"Precision Spotter: %s marks %s (%d marker%s — attackers may remove markers for +1 to hit each)" % [
@@ -10831,18 +10829,6 @@ func _reinforcement_sacrifice(unit: GameUnit) -> void:
 	var pid: int = int(unit.unit_properties.get("player_id", 0))
 	var round_no: int = opr_army_manager.current_round
 	var was_shaken: bool = unit.is_shaken
-
-	# A joined hero is his own GameUnit. The rule removes THE UNIT and returns a copy of THE UNIT, so
-	# the hero is detached and stays standing rather than being deleted along with his hosts.
-	for h in unit.get_attached_heroes().duplicate():
-		var hero := h as GameUnit
-		if hero == null:
-			continue
-		EquipmentDistributor.detach_hero(hero)
-		if battle_log != null:
-			_log_rule_event(BattleLog.Category.GENERAL,
-				"Reinforcement: %s is detached — %s leaves the table without him" % [
-					hero.get_name(), unit.get_name()], ai)
 
 	var wounds: int = 0
 	for m in unit.get_alive_models():
