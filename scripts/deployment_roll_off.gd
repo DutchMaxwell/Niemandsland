@@ -33,7 +33,8 @@ static func from_seed(seed_value: int) -> Dictionary:
 
 
 ## A fresh roll-off seed per game for the online/hotseat host: the wall clock (sub-second) and the engine's
-## microsecond tick counter hashed together, so every roll-off draws new entropy (as `randomize()` did from the clock).
+## microsecond tick counter hashed together, so every roll-off draws new entropy (the engine's own reseed read the
+## clock too).
 static func mint_seed() -> int:
 	return hash([Time.get_unix_time_from_system(), Time.get_ticks_usec()])
 
