@@ -194,9 +194,17 @@ pub fn deploy_order(winner: i64) -> [i64; 2] {
 /// ([`crate::objectives::marker_positions`], the style's zone `"1"` then `"2"`).
 pub const OWNED_MARKER_MISSIONS: [&str; 2] = ["sabotage", "demolition"];
 
+/// The depth of the AI side's deployment strip from its long table edge, in inches ("the 12\" front-line zone on the
+/// AI's table edge"); the catalog zone shapes refine the strip per mission.
+pub const SIDE_DEPTH_IN: f64 = 12.0;
+
+fn side_depth_m() -> f64 {
+    SIDE_DEPTH_IN * crate::IN2M
+}
+
 /// One side's deployment setup after the roll-off winner picked the edges (`_solo_deploy_begin_side`,
-/// the arena's `_deploy_side`): the deploying side's slot and long edge, the other side's slot, the
-/// table and the zone depth in metres.
+/// the arena's `_deploy_side`): the deploying side's slot and long edge, the other side's slot and the
+/// table in metres. `depth_m` defaults to [`SIDE_DEPTH_IN`] (a caller only names it to measure another strip).
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 pub struct SideSetupQuery {
     pub mission: String,
@@ -205,6 +213,7 @@ pub struct SideSetupQuery {
     pub human_slot: i64,
     pub w_m: f64,
     pub d_m: f64,
+    #[serde(default = "side_depth_m")]
     pub depth_m: f64,
 }
 
@@ -333,7 +342,7 @@ pub fn transport_fill_spaces(capacities: &[i64], needs: &[i64], rng: &mut GodotR
     fills
 }
 
-/// One unit of the AI side as its deployment sees it, in game-unit list order (`deploy_begin`).
+/// One unit of a side as its deployment sees it, in game-unit list order (`deploy_begin`, `_solo_deploy_begin_side`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SideUnit {
     pub alive: bool,
@@ -343,6 +352,10 @@ pub struct SideUnit {
     pub riding: bool,
     /// Cargo capacity in spaces (0 = not a transport).
     pub capacity: i64,
+    /// Holds Scout (own or granted).
+    pub scout: bool,
+    /// Already set aside in reserve (Ambush and the like): it arrives later, never in a deployment stage.
+    pub reserved: bool,
 }
 
 /// The transport fill's candidates (official Solo rules p.58, "the AI must always place random units in each
@@ -360,6 +373,15 @@ pub fn fill_candidates(units: &[SideUnit]) -> Vec<usize> {
 pub fn own_drops(units: &[SideUnit]) -> Vec<usize> {
     units.iter().enumerate()
         .filter(|(_, u)| u.alive && !u.attached && !u.riding)
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The player's units the Scout stage holds back (Scout: "May be set aside before deployment. After all other units
+/// are deployed ..."), indices into `units` in list order: alive, Scout, not joined to a host, not set aside in reserve.
+pub fn scouts_set_aside(units: &[SideUnit]) -> Vec<usize> {
+    units.iter().enumerate()
+        .filter(|(_, u)| u.alive && u.scout && !u.attached && !u.reserved)
         .map(|(i, _)| i)
         .collect()
 }

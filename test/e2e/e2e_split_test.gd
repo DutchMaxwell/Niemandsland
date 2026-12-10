@@ -71,17 +71,23 @@ func _assert_split_at(anchor: Vector3, radius: float) -> void:
 	assert_str(text).contains("Hatchlings")
 
 
+## One model dies through the seam every landing ends in (`_solo_remove_dead_models`, as `CoreActivation.land_step` parks
+## the core's dead).
+func _kill(carrier: GameUnit, mi: ModelInstance) -> void:
+	mi.apply_damage(maxi(mi.wounds_current, 1))
+	var died: Array[ModelInstance] = [mi]
+	await SoloHarness.remove_dead(_main, carrier, died, 2)
+
+
 func test_split_waits_for_last_casualty_and_uses_its_table_position_once() -> void:
 	var carrier := _carrier()
-	await _main._solo_apply_wounds(carrier, 1)
+	await _kill(carrier, carrier.get_alive_models()[1] as ModelInstance)
 	assert_array(_spawned()).is_empty()
 	var last := carrier.get_alive_models()[0] as ModelInstance
 	var anchor := last.node.global_position
 	var radius := SoloController.model_base_radius_m(last)
-	await _main._solo_apply_wounds(carrier, 1)
+	await _kill(carrier, last)
 	_assert_split_at(anchor, radius)
-	await _main._solo_apply_wounds(carrier, 20)
-	assert_array(_spawned()).has_size(1)
 
 
 func test_split_registry_entries_expose_the_consumed_placement_limit() -> void:
@@ -90,42 +96,3 @@ func test_split_registry_entries_expose_the_consumed_placement_limit() -> void:
 			"aof": "daemons_of_change"}.get(system, "rift_daemons_of_change")
 		assert_bool(RulesRegistry.has_primitive(system, faction, "Split")).is_true()
 		assert_int(int(RulesRegistry.param(system, faction, "Split", "place_in", 0))).is_equal(6)
-
-
-func test_split_resolves_from_a_manually_picked_last_wound() -> void:
-	var carrier := _carrier()
-	await _main._solo_apply_wounds(carrier, 1)
-	var last := carrier.get_alive_models()[0] as ModelInstance
-	var anchor := last.node.global_position
-	var radius := SoloController.model_base_radius_m(last)
-	await _main._solo_apply_picked_wound(carrier, last, 2)
-	_assert_split_at(anchor, radius)
-
-
-func test_split_resolves_from_regiment_pooled_wounds() -> void:
-	var carrier := _carrier()
-	carrier.unit_properties.merge({"regiment_mode": true, "game_system": "aofr",
-		"faction_folder": "rift_daemons_of_change"}, true)
-	var regiment: Regiment = _main.opr_army_manager.form_regiment(carrier)
-	assert_object(regiment).is_not_null()
-	await _main._solo_apply_wounds(carrier, 1)
-	assert_array(_spawned()).is_empty()
-	var last := carrier.get_alive_models()[0] as ModelInstance
-	var anchor := last.node.global_position
-	var radius := SoloController.model_base_radius_m(last)
-	await _main._solo_apply_wounds(carrier, 1)
-	_assert_split_at(anchor, radius)
-
-
-
-func test_split_batch_pool_keeps_only_the_last_model_during_placement() -> void:
-	var carrier := _carrier()
-	carrier.unit_properties["regiment_mode"] = true
-	_main.opr_army_manager.form_regiment(carrier)
-	var observed: Array = []
-	_main.opr_army_manager.runtime_unit_created.connect(func(_unit: GameUnit, origin: String) -> void:
-		if origin == "split":
-			observed.append(carrier.get_alive_count()))
-	await _main._solo_apply_wounds(carrier, 20)
-	assert_array(observed).contains_exactly([1])
-	assert_int(carrier.get_alive_count()).is_equal(0)

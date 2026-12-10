@@ -91,13 +91,13 @@ static func marker_metadata(spec: Dictionary) -> Array:
 
 
 ## P-4 adapter: one side's deployment setup is the rules core's (`NmlCore.deploy_side_setup`): the side's strip at its
-## long edge (`zone`, [x, z, w, h] metres) and who owns the -Z / +Z marker of an owned-marker mission, written into
+## long edge (`zone`, [x, z, w, h] metres, the core's 12" deep) and who owns the -Z / +Z marker of an owned-marker mission, written into
 ## `mission_markers` here. Returns the answer; {} (pushed) when the core refuses: no strip, so the side queues nothing.
-static func deploy_side_setup(mission: String, ai_neg_z: bool, ai_slot: int, human_slot: int, w: float, d: float,
-		depth: float) -> Dictionary:
+static func deploy_side_setup(mission: String, ai_neg_z: bool, ai_slot: int, human_slot: int, w: float, d: float) \
+		-> Dictionary:
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var setup: Dictionary = core.call("deploy_side_setup", JSON.stringify({"mission": mission, "ai_neg_z": ai_neg_z,
-		"ai_slot": ai_slot, "human_slot": human_slot, "w_m": w, "d_m": d, "depth_m": depth}, "", false, true))
+		"ai_slot": ai_slot, "human_slot": human_slot, "w_m": w, "d_m": d}, "", false, true))
 	if setup.is_empty():
 		push_error("NmlCore.deploy_side_setup refused: %s" % str(core.call("last_error")))
 		return {}
@@ -7727,43 +7727,6 @@ static func alive_bearers_of(member: GameUnit, weapon_name: String, attacks_per_
 	return copies if any_loadout else -1
 
 
-## OPR "Who Can Shoot" (GF Advanced Rules v3.5.1 p.8): "All models in a unit with line of sight to the
-## target, and that have a weapon that is within range of it, may fire at it." — shooting is PER MODEL:
-## count the shooter models that have BOTH range and LOS to at least one target model (the rulebook's
-## Dynasty Warriors example: 3 of 5 in range+LOS → 3 attacks). `los` is injected (terrain_overlay in the
-## game, a TerrainRules grid in tests) so this stays pure. Nearest-target-model first + early-out keeps
-## the check cheap; range gates before the LOS call (the expensive half).
-## `pairs_out` (optional, VFX volley cue): receives [shooter_pos, target_pos] for every model that counted —
-## the very pair whose LOS call said yes, so a tracer follows the segment the rule tested. The count never changes.
-## `first_hit` (step 2.3a, the drag's yes/no): stop at the first model that counts (1 or 0, same verdict).
-static func sighted_models(shooter_positions: Array, target_positions: Array, range_m: float, los: Callable,
-		pairs_out = null, first_hit := false) -> int:
-	if shooter_positions.is_empty() or target_positions.is_empty():
-		return 0
-	var range2 := range_m * range_m
-	var n := 0
-	for s in shooter_positions:
-		var sp := s as Vector3
-		# Nearest target model first: it is the most likely to be visible AND the cheapest to confirm.
-		var order: Array = target_positions.duplicate()
-		order.sort_custom(func(a, b) -> bool:
-			var da := Vector2(a.x - sp.x, a.z - sp.z).length_squared()
-			var db := Vector2(b.x - sp.x, b.z - sp.z).length_squared()
-			return da < db)
-		for t in order:
-			var tp := t as Vector3
-			if Vector2(tp.x - sp.x, tp.z - sp.z).length_squared() > range2:
-				break   # sorted by distance — everything after is farther still
-			if not los.is_valid() or bool(los.call(sp, tp)):
-				n += 1
-				if pairs_out != null:
-					(pairs_out as Array).append([sp, tp])
-				break
-		if first_hit and n > 0:
-			return n
-	return n
-
-
 ## The alternating-activation pump's next step (pure state machine — goal 003 P2 + the auto-tail fix).
 ## OPR alternation: each human activation is answered by ONE AI activation (REPLY, queued in `pending`);
 ## once the human side is exhausted the AI plays out its remaining units AUTOMATICALLY (TAIL — the rule's
@@ -8114,40 +8077,6 @@ static func casualty_order(unit: GameUnit) -> Array:
 	return alive
 
 
-## `casualty_order` with the survivors' chain kept (GF/AoF v3.5.1 p.8 "keeping unit coherency in mind", p.7 the 1"
-## chain + 9" spread). Greedy, one removal at a time: a wounded Tough body is still finished first (p.14 — no choice);
-## otherwise the first body in the value order whose removal leaves the survivors (joined heroes included) coherent
-## goes; when no removal can (the unit is already torn) the value order stands. "Coherent" allows the tape slack
-## (MEASURING_SLACK_INCHES): the AI places bodies exactly on 1.000", so a 1.003" hair must not read as already torn
-## (arena seed 2 replay: it switched the rule off and four casualties stranded the survivors). `max_picks` = how many leading picks
-## the caller can use (the wounds to land; 1 for a Deadly pick), the tail keeps the value order.
-## Measured 26.09.: 5 of 8 coherency violations after an AI move were casualty removal tearing the chain.
-## The core decides (`NmlCore.casualty_chain_order`, casualty::chain_order_over, the AI's own casualty pick); this packs the
-## group's bases and the value order and maps the slots back. Pinned by the shared fixture's `chains` (casualty_order.json).
-static func chain_casualty_order(unit: GameUnit, max_picks: int = -1) -> Array:
-	var order: Array = casualty_order(unit)
-	if order.size() <= 2:
-		return order   # one body left is coherent whichever goes
-	var host: GameUnit = unit
-	if unit.get_attached_to() is GameUnit:
-		host = unit.get_attached_to() as GameUnit   # a joined hero's losses are judged against the host's chain
-	var group: Array[ModelInstance] = host.get_alive_models_with_attached()
-	var q := {"bases": [], "order": [], "forced": [], "max_chain_in": RulesRegistry.book_chain_in(host), "max_picks": max_picks}
-	for m in group:
-		if SeparationChecker.shape_for_model(m) == null:
-			return order   # a node is gone (headless / mid-teardown) — nothing to measure
-		q["bases"].append(CoherencyChecker._base_row(m))
-	for i in order:
-		var m := unit.models[int(i)] as ModelInstance
-		q["order"].append(group.find(m))
-		if int(m.wounds_max) > 1 and int(m.wounds_current) < int(m.wounds_max):
-			q["forced"].append(group.find(m))   # a wounded Tough body is finished first (p.14, no choice)
-	var out: Array = []
-	for slot in (ClassDB.instantiate("NmlCore") as Object).call("casualty_chain_order", JSON.stringify(q, "", false, true)):
-		out.append(order[(q["order"] as Array).find(slot)])
-	return out
-
-
 ## Bug 25 (Takedown, GF v3.5.1 p.14): the ATTACKER's pick — the most valuable alive model in the
 ## target (hero-grade loadout > special weapon > elevated Tough). The exact inverse of casualty_order's
 ## defender-optimal ranking: highest rank first. -1 when the unit has no alive model. Attached heroes
@@ -8175,102 +8104,6 @@ static func attacker_pick_target(unit: GameUnit) -> Dictionary:
 	# would be NEW behaviour and needs its own A/B before it may replace this.
 	var idx := attacker_pick_model(unit)
 	return {} if idx < 0 else {"unit": unit, "index": idx}
-
-
-## Apply `wounds` to ONE model index (Takedown "resolved as a unit of [1]"): the model soaks its Tough
-## then dies; overflow does NOT spill to the unit (a unit of [1] has nowhere to spill). Returns the
-## unspent wounds (always ≥ 0 for a single model — the caller discards Takedown overkill).
-static func apply_wounds_to_model(unit: GameUnit, idx: int, wounds: int, on_changed: Callable, on_died: Callable) -> int:
-	if idx < 0 or idx >= unit.models.size():
-		return wounds
-	var m: ModelInstance = unit.models[idx]
-	if m == null or not m.is_alive:
-		return wounds
-	var remaining := wounds
-	var died := false
-	while remaining > 0 and m.is_alive:
-		died = m.apply_damage(1)
-		remaining -= 1
-	if died and on_died.is_valid():
-		on_died.call(m)
-	elif on_changed.is_valid():
-		on_changed.call(m)
-	return remaining
-
-
-## D17 (Q8, GF v3.5.1 p.13 Deadly + p.15 Tough) — where the NEXT Deadly wound lands: {"unit": GameUnit, "index": int,
-## "forced": bool}, {} once nothing in the joined chain is alive. The unit's own models come first and a joined hero
-## only when none of them is alive (p.15 "heroes must be assigned wounds last, even if already wounded"). Inside
-## the unit `casualty_order` ranks the models: an already-wounded Tough model first, most wounds taken first
-## ("continue to put wounds on the tough model with most wounds … until it is killed"), then the defender-optimal
-## removal order. `forced` = that first model is a wounded Tough one — the wound MUST go there, nobody chooses;
-## otherwise a FRESH model is about to be hit and the DEFENDER picks (a human clicks, the AI takes this order).
-static func deadly_pick(unit: GameUnit) -> Dictionary:
-	if unit == null:
-		return {}
-	var chain: Array = [unit]
-	if unit.has_method("get_attached_heroes"):
-		chain.append_array(unit.get_attached_heroes())
-	for member in chain:
-		var gu := member as GameUnit
-		if gu == null or gu.get_alive_count() <= 0:
-			continue
-		var idx := int(chain_casualty_order(gu, 1)[0])
-		var m: ModelInstance = gu.models[idx]
-		return {"unit": gu, "index": idx, "forced": int(m.wounds_max) > 1 and int(m.wounds_current) < int(m.wounds_max)}
-	return {}
-
-
-## ONE Deadly(X) wound on `victim` (p.13): X wounds capped at what the model has left — the excess is lost, no
-## carry-over. Returns the wounds actually dealt.
-static func apply_deadly_hit(victim: ModelInstance, deadly_x: int, on_changed: Callable, on_died: Callable) -> int:
-	var absorb: int = mini(maxi(1, deadly_x), int(victim.wounds_current))
-	var died := false
-	for _d in range(absorb):
-		died = victim.apply_damage(1)
-	if died and on_died.is_valid():
-		on_died.call(victim)
-	elif on_changed.is_valid():
-		on_changed.call(victim)
-	return absorb
-
-
-static func apply_wounds_to_models(unit: GameUnit, wounds: int, on_changed: Callable, on_died: Callable) -> int:
-	var remaining := wounds
-	for i in chain_casualty_order(unit, wounds):
-		if remaining <= 0:
-			break
-		var m: ModelInstance = unit.models[i]
-		if m == null or not m.is_alive:
-			continue
-		var touched := false
-		var died := false
-		while remaining > 0 and m.is_alive:
-			died = m.apply_damage(1)
-			touched = true
-			remaining -= 1
-		if died and on_died.is_valid():
-			on_died.call(m)
-		elif touched and on_changed.is_valid():
-			on_changed.call(m)
-	return remaining
-
-
-## #590 (GF v3.5.1 p.14): a joined hero counts as part of the unit — the unit's own (non-hero)
-## models take wounds FIRST, the hero only once every one of them is a casualty. `target` is the
-## host GameUnit the wound batch landed on (the automatic path already reads it this way, see
-## _solo_apply_wounds); `picked` is the model's owning GameUnit the player just clicked. Pure/
-## testable: the SAME predicate backs the interactive click gate and its regression tests, so the
-## automatic and interactive paths can never legalise a different casualty order.
-## Re-evaluate this on EVERY click (never cache it across the allocation prompt) — the host may be
-## destroyed by an earlier click in the very same batch, at which point the hero becomes eligible
-## immediately.
-static func wound_pick_eligible(target: GameUnit, picked: GameUnit) -> bool:
-	if target == null or picked == null or picked == target:
-		return true   # the host's own models are always eligible
-	if not target.has_method("get_attached_heroes") or not target.get_attached_heroes().has(picked):
-		return true   # not an attached hero of this host — no host-before-hero restriction applies
-	return target.get_alive_count() <= 0   # eligible only once every host model is a casualty
 
 
 ## What the P8 targeting mode does with one input event (pure, testable — the event→action resolution).
@@ -9184,16 +9017,27 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	return main_queue.size() + scout_queue.size()
 
 
-## The AI side as the core's `deploy_side_units` reads it: one `[alive, attached, riding, capacity]` row per game unit
-## in list order. State facts only; the core decides who fills and who drops.
+## A side as the core's `deploy_side_units` reads it: one `[alive, attached, riding, capacity, scout, reserved]` row per
+## game unit in list order (`unit_in_reserve`). State facts only; the core decides who fills, drops and waits (Scout).
 func _deploy_side_rows(side: Array) -> String:
 	var rows: Array = []
 	for u in side:
 		var gu := u as GameUnit
-		rows.append([false, false, false, 0] if gu == null else [gu.get_alive_count() > 0,
+		rows.append([false, false, false, 0, false, false] if gu == null else [gu.get_alive_count() > 0,
 			gu.has_method("is_attached") and gu.is_attached(), army_manager.transport_of(gu) != null,
-			army_manager.transport_capacity(gu)])
+			army_manager.transport_capacity(gu), unit_has_scout(gu), unit_in_reserve(gu)])
 	return JSON.stringify(rows)
+
+
+## The units of `side` the Scout stage holds back (the core's `deploy_side_units` "scouts_aside"), in list order;
+## [] (pushed) when the core refuses.
+func scouts_set_aside(side: Array) -> Array:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var picked: Dictionary = core.call("deploy_side_units", _deploy_side_rows(side))
+	if picked.is_empty():
+		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
+		return []
+	return Array(picked["scouts_aside"]).map(func(i: int) -> GameUnit: return side[i])
 
 
 ## UX-12 (EPOCH_73_V36): the Scout band's depth in inches — 9" from the rules 3.6 epoch on, 12" below

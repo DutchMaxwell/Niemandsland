@@ -336,10 +336,29 @@ static func wound_pick(main: Node, target: GameUnit, index: int) -> bool:
 	return true
 
 
-## The table's own wound path (`_solo_apply_wounds`): a regiment takes `wounds`
-## on its pool, the back row first.
+## Models that died through the seam every landing ends in (`_solo_remove_dead_models`:
+## parking, Split before the last model leaves, MP sync), as `CoreActivation.land_step`
+## parks the core's dead.
+static func remove_dead(main: Node, unit: GameUnit, died: Array[ModelInstance], pid: int) -> void:
+	await main._solo_remove_dead_models(unit, died, pid)
+
+
+## The Split placement every landing ends in, from `anchor` (the last model's place).
+static func split_from_last(main: Node, unit: GameUnit, anchor: ModelInstance) -> void:
+	await main._solo_split_from_last_model(unit, anchor)
+
+
+## The door's morale snapshot of a unit: its alive models with the joined heroes, and its
+## wounds left.
+static func morale_snapshot(main: Node, unit: GameUnit) -> Array:
+	return [main._solo_combined_alive(unit), main._solo_unit_wounds_now(unit)]
+
+
+## A regiment takes `wounds` more on its pool (`apply_regiment_wounds`, the seam every pooled
+## edit goes through), the back row first.
 static func pooled_wounds(main: Node, unit: GameUnit, wounds: int) -> void:
-	await main._solo_apply_wounds(unit, wounds)
+	var reg: Regiment = main.opr_army_manager.regiments[unit.unit_id]
+	main.opr_army_manager.apply_regiment_wounds(reg, int(reg.wounds_taken) + wounds)
 
 
 ## One AI volley through the core, as the solo loop runs it: capture the AI activation's core
@@ -366,10 +385,10 @@ static func generated_board(main: Node, seed_value: int, theme: String) -> void:
 	main.apply_generated_board(GeneratedBoard.resolve(id, seed_value))
 
 
-## GEN-9: NACHTMAHR's guided deployment as main runs it - Front Line `depth_in`, the AI on
+## GEN-9: NACHTMAHR's guided deployment as main runs it - the core's 12" strip, the AI on
 ## the negative edge (it won the roll-off) - with the human side out, so the AI places every
 ## unit it has.
-static func ai_deploys_all(main: Node, depth_in := 12.0, seed_value := 5) -> void:
+static func ai_deploys_all(main: Node, seed_value := 5) -> void:
 	var feet: Vector2 = main.table.table_size
 	main._solo_deploy_fsm = {
 		"phase": "side",
@@ -380,7 +399,6 @@ static func ai_deploys_all(main: Node, depth_in := 12.0, seed_value := 5) -> voi
 		"seed": seed_value,
 		"w": feet.x * 0.3048,
 		"d": feet.y * 0.3048,
-		"depth": depth_in * 0.0254,
 		"human_placed": {},
 		"outcome": [],
 	}

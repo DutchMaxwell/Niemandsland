@@ -141,7 +141,7 @@ func test_a_shooter_on_a_container_sees_the_ground_target_beyond_it() -> void:
 	assert_int(_main._solo_sighted_count(pair[0] as GameUnit, pair[1] as GameUnit, 36)) \
 		.override_failure_message("NML-972 — a shooter standing ON the 2.5\" container roof still counts as " +
 			"blind: the shooting gate walks the terrain grid at ground level and compares height " +
-			"CATEGORIES, so the line's own elevation never enters the test (main.gd _solo_true_los_callable).") \
+			"CATEGORIES, so the line's own elevation never enters the test (main.gd _solo_sighted_count).") \
 		.is_greater(0)
 
 
@@ -256,7 +256,7 @@ func test_an_aircraft_target_is_visible_from_inside_the_container() -> void:
 	assert_int(_main._solo_sighted_count(shooter, flyer, 36)) \
 		.override_failure_message("P6 — an Aircraft is abstract and always visible (GF v3.5.1 p.13), but the " +
 			"per-model shooting query hides it behind terrain: the TARGET cylinder built in " +
-			"main.gd _solo_true_los_callable never carries the aircraft flag the sight looks for.") \
+			"main.gd _solo_sighted_count never carries the aircraft flag the sight looks for.") \
 		.is_greater(0)
 	assert_bool(_main._solo_has_los(shooter, flyer)) \
 		.override_failure_message("P6 — the unit-centre sight test (melee display, breath, spell targeting) " +
