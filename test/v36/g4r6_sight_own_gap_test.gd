@@ -121,9 +121,6 @@ func test_control_the_fixture_is_18_2_inches_for_the_host_and_inside_18_for_the_
 	assert_float(hero_gap) \
 		.override_failure_message("fixture broken: the hero stands %.2f\" from the oval edge, not 16.9\"" % hero_gap) \
 		.is_equal_approx(16.9, 0.02)
-	assert_float(_main._solo_shoot_gap_in(c["host"], c["target"], INF)) \
-		.override_failure_message("fixture broken: the host+hero fold must read the hero's gap") \
-		.is_equal_approx(16.9, 0.02)
 	await E2EBoot.settle(get_tree())
 
 

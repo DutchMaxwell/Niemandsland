@@ -1250,3 +1250,16 @@ func test_the_unread_arrival_ring_constants_are_gone() -> void:
 func test_the_ambush_beacon_rule_constant_is_gone() -> void:
 	assert_bool(_source(CONTROLLER).contains("RULE_AMBUSH_BEACON")) \
 		.override_failure_message("solo_controller.gd still holds RULE_AMBUSH_BEACON").is_false()
+
+
+## DROP-S1: Who Can Shoot is the core's (`NmlSight.sighted` over a position snapshot, asked by `main._solo_sighted_count`);
+## the table's own count is deleted: the per-model loop, the per-pair sight callable and the oval gap gate with its helpers.
+## RED: any of them back, or the door no longer asking the core.
+func test_the_table_sighted_count_is_gone() -> void:
+	var src := _source(MAIN)
+	for name in ["_solo_true_los_callable", "_solo_shoot_gap_in", "_solo_nearest_model_gap_in", "_solo_unit_has_oval"]:
+		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
+	assert_bool(_source(CONTROLLER).contains("\nstatic func sighted_models(")).override_failure_message(
+		"the table's per-model sighted count is back").is_false()
+	assert_bool(_span(src, "func _solo_sighted_count(").contains(".sighted(")).override_failure_message(
+		"_solo_sighted_count does not ask the core").is_true()
