@@ -4500,15 +4500,11 @@ func _solo_phase_gates(entry: Array, slot: int) -> Dictionary:
 	return _solo_deploy_gates_for(slot)
 
 
-## The human's main-phase units: alive, not attached, not a scout, not held in reserve.
+## The human's main-phase units: the core's main stage (`deploy_side_units` "main": alive, not joined, not a Scout,
+## not held in reserve).
 func _solo_human_main_units() -> Array:
-	var out: Array = []
-	for u in opr_army_manager.get_game_units_for_player(solo_controller.human_slot):
-		var gu := u as GameUnit
-		if gu != null and gu.get_alive_count() > 0 and not (gu.has_method("is_attached") and gu.is_attached()) \
-				and not SoloController.unit_has_scout(gu) and not bool(gu.unit_properties.get("ambush_reserve", false)):
-			out.append(gu)
-	return out
+	return SoloController.main_stage_units(opr_army_manager,
+		opr_army_manager.get_game_units_for_player(solo_controller.human_slot))
 
 
 ## D7a: a human placement outside the phase's zone ("" = fine).
@@ -4519,11 +4515,22 @@ func _solo_phase_zone_violation(gu: GameUnit) -> String:
 		return ""
 	var phases: Array = _solo_deploy_fsm["phases"]
 	var zone := _solo_phase_zone(phases[int(_solo_deploy_fsm["phase_i"])] as Array, solo_controller.human_slot)
-	var c := solo_controller.unit_centre(gu)
-	if SoloController.point_in_deploy_zone(DeploymentCatalog.zone_shapes(str(zone["id"]), int(zone["player"]),
-			_deploy_board_in()), Vector2(c.x, c.z)):
+	# The phase zone is judged like every deployment zone, by the core (`NmlCore.deploy_break`, area "style"): every
+	# base fully within it, so no base hangs out of the zone ("placing one unit each within 12\" of their table edge").
+	var bases: Array = []
+	for m in gu.get_alive_models_with_attached():
+		var base := _judged_base(m as ModelInstance)
+		if not base.is_empty():
+			bases.append(base)
+	var q := {"unit": bases, "scout": false, "enemies": [], "epoch": AiActRecorder.rules_epoch, "area": "style",
+		"zones": DeploymentCatalog.zone_shapes(str(zone["id"]), int(zone["player"]), _deploy_board_in())}
+	var why: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("deploy_break", JSON.stringify(q))
+	if str(why.get("kind", "")) != "outside_zone":
 		return ""
-	return "must be placed inside the marked zone"
+	if battle_log != null:
+		_log_rule_event(BattleLog.Category.GENERAL, "Deployment: %s is refused - a unit deploys with every base fully inside its phase's zone (%s)" % [
+			gu.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))], true)
+	return "must be placed fully inside the marked zone"
 
 
 ## UX-12: how far ahead of its zone a scout may stand, in the scout-phase texts — the epoch's band from
@@ -17285,9 +17292,8 @@ func _table_warn_deploy_order(moves: Array) -> void:
 
 ## Units of `slot` standing on the table for the deployment's turn order (Scouts, reserves and joined heroes not counted).
 func _deployed_count(slot: int, trect: Rect2) -> int:
-	return opr_army_manager.get_game_units_for_player(slot).filter(func(u: GameUnit) -> bool:
-		return u.get_alive_count() > 0 and not u.is_attached() and not SoloController.unit_has_scout(u) \
-			and not SoloController.unit_in_reserve(u) and not _unit_is_off_table(u, trect)).size()
+	return SoloController.main_stage_units(opr_army_manager, opr_army_manager.get_game_units_for_player(slot)).filter(
+		func(u: GameUnit) -> bool: return not _unit_is_off_table(u, trect)).size()
 
 
 ## The warning line of `table_deploy_break` for each unit in `units` that breaks deployment (the placement stands).
