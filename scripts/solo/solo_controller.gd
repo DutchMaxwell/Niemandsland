@@ -8865,7 +8865,7 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	# joined hero deploys with its host, cargo rides its transport, a destroyed unit stays off.
 	var side: Array = army_manager.get_game_units_for_player(ai_slot)
 	var core: Object = ClassDB.instantiate("NmlCore")
-	var picked: Dictionary = core.call("deploy_side_units", _deploy_side_rows(side))
+	var picked: Dictionary = core.call("deploy_side_units", _deploy_side_rows(army_manager, side))
 	if picked.is_empty():
 		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
 		return 0
@@ -8891,7 +8891,7 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 				"candidates": [], "chosen": "loads %s" % pick.get_name(),
 				"why": "transport fill at deployment", "data": {}})
 	var all_units: Array = []   # the core's own drops, asked again now that the cargo rides (#230)
-	for i in (core.call("deploy_side_units", _deploy_side_rows(side)) as Dictionary).get("drops", []):
+	for i in (core.call("deploy_side_units", _deploy_side_rows(army_manager, side)) as Dictionary).get("drops", []):
 		all_units.append(side[i])
 	if all_units.is_empty():
 		return 0
@@ -8964,14 +8964,14 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 
 
 ## A side as the core's `deploy_side_units` reads it: one `[alive, attached, riding, capacity, scout, reserved]` row per
-## game unit in list order (`unit_in_reserve`). State facts only; the core decides who fills, drops and waits (Scout).
-func _deploy_side_rows(side: Array) -> String:
+## game unit in list order (`unit_in_reserve`, `am`'s transport facts). State facts only; static for the hotseat path.
+static func _deploy_side_rows(am: OPRArmyManager, side: Array) -> String:
 	var rows: Array = []
 	for u in side:
 		var gu := u as GameUnit
 		rows.append([false, false, false, 0, false, false] if gu == null else [gu.get_alive_count() > 0,
-			gu.has_method("is_attached") and gu.is_attached(), army_manager.transport_of(gu) != null,
-			army_manager.transport_capacity(gu), unit_has_scout(gu), unit_in_reserve(gu)])
+			gu.has_method("is_attached") and gu.is_attached(), am.transport_of(gu) != null,
+			am.transport_capacity(gu), unit_has_scout(gu), unit_in_reserve(gu)])
 	return JSON.stringify(rows)
 
 
@@ -8979,11 +8979,22 @@ func _deploy_side_rows(side: Array) -> String:
 ## [] (pushed) when the core refuses.
 func scouts_set_aside(side: Array) -> Array:
 	var core: Object = ClassDB.instantiate("NmlCore")
-	var picked: Dictionary = core.call("deploy_side_units", _deploy_side_rows(side))
+	var picked: Dictionary = core.call("deploy_side_units", _deploy_side_rows(army_manager, side))
 	if picked.is_empty():
 		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
 		return []
 	return Array(picked["scouts_aside"]).map(func(i: int) -> GameUnit: return side[i])
+
+
+## The units of `side` that deploy in the main stage and count for the turn order (the core's `deploy_side_units`
+## "main"), in list order; [] (pushed) when the core refuses. Static: hotseat asks it without a solo controller.
+static func main_stage_units(am: OPRArmyManager, side: Array) -> Array:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var picked: Dictionary = core.call("deploy_side_units", _deploy_side_rows(am, side))
+	if picked.is_empty():
+		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
+		return []
+	return Array(picked["main"]).map(func(i: int) -> GameUnit: return side[i])
 
 
 ## UX-12 (EPOCH_73_V36): the Scout band's depth in inches — 9" from the rules 3.6 epoch on, 12" below

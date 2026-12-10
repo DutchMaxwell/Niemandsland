@@ -185,6 +185,10 @@ pub struct NmlCore {
     /// packed file). Used by `set_game_header` when no `NML_BRAIN_ONNX` is set.
     #[cfg(feature = "onnx-tract")]
     onnx_shipped: Option<(Vec<u8>, Option<String>)>,
+    /// The reach board (`reach_board_adopt`): a copy of one capture's state kept OUTSIDE the handle slab, so the
+    /// AI's many shooting-reach reads share one board without holding a live handle (`live_handles` never counts it)
+    /// and it dies with this object.
+    reach_board: Option<(nml_core::state::State, Rc<Vec<UnitStatic>>)>,
 }
 
 #[godot_api]
@@ -586,20 +590,31 @@ impl NmlCore {
         -> VarDictionary {
         let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
         let slot = self.slab[i].as_ref().unwrap();
-        let st = &slot.cap.state;
-        let key = |k: &GString| if k.is_empty() { Ok(None) } else { st.roster.index.get(&k.to_string()).copied().map(Some).ok_or(k.to_string()) };
-        let (si, ti) = match (key(&shooter), key(&target)) {
-            (Ok(si), Ok(ti)) => (si, ti),
-            (Err(k), _) | (_, Err(k)) => return actcall::not_ok(&format!("unknown unit {k}")),
-        };
-        let r = nml_core::sim::shoot_reach(&slot.statics, st, si, ti, range_in, with_bonus, u32::try_from(rules_epoch).unwrap_or(0));
-        let mut d = VarDictionary::new();
-        d.set("ok", true);
-        d.set("bonus_in", r.bonus_in);
-        d.set("reach_in", r.reach_in);
-        d.set("aircraft_cut_in", r.aircraft_cut_in);
-        d.set("shroud", r.shroud);
-        d
+        reach_dict(&slot.statics, &slot.cap.state, &shooter, &target, range_in, with_bonus, rules_epoch)
+    }
+
+    /// Keeps a copy of handle `h`'s state as the reach board (replacing the last one); false on an unknown handle.
+    /// The caller still owns and releases `h`.
+    #[func]
+    fn reach_board_adopt(&mut self, h: i64) -> bool {
+        let Some(i) = self.index(h) else { return false };
+        let slot = self.slab[i].as_ref().unwrap();
+        self.reach_board = Some((slot.cap.state.clone(), Rc::clone(&slot.statics)));
+        true
+    }
+
+    /// Drops the reach board.
+    #[func]
+    fn reach_board_clear(&mut self) {
+        self.reach_board = None;
+    }
+
+    /// `shoot_reach` on the reach board; `{"ok": false, "reason": "no reach board"}` without one.
+    #[func]
+    fn shoot_reach_board(&mut self, shooter: GString, target: GString, range_in: f64, with_bonus: bool, rules_epoch: i64)
+        -> VarDictionary {
+        let Some((st, statics)) = self.reach_board.as_ref() else { return actcall::not_ok("no reach board") };
+        reach_dict(statics, st, &shooter, &target, range_in, with_bonus, rules_epoch)
     }
 
     /// Charge declaration gate (one-core-move MV-9b): on handle `h`, asks `MoveRules::charge_reach` whether `unit`'s
@@ -2013,10 +2028,10 @@ impl NmlCore {
     }
 
     /// Which AI units the transport fill may use and which deploy as their own drop (`deployment::fill_candidates`,
-    /// `deployment::own_drops`), and which of the player's units the Scout stage holds back
-    /// (`deployment::scouts_set_aside`): `units_json` = `[[alive, attached, riding, capacity, scout, reserved], ...]` in
-    /// list order. Returns `{"fill", "drops", "scouts_aside"}` (row indices); empty dictionary + `last_error()` on a
-    /// malformed query.
+    /// `deployment::own_drops`), which of the player's units the Scout stage holds back (`deployment::scouts_set_aside`)
+    /// and which units of a side deploy in the main stage (`deployment::main_stage_units`): `units_json` = `[[alive,
+    /// attached, riding, capacity, scout, reserved], ...]` in list order. Returns `{"fill", "drops", "scouts_aside",
+    /// "main"}` (row indices); empty dictionary + `last_error()` on a malformed query.
     #[func]
     fn deploy_side_units(&mut self, units_json: GString) -> VarDictionary {
         self.deploy_call("deploy_side_units", || deploycall::side_units(&units_json.to_string()))
@@ -2983,6 +2998,25 @@ fn step_seams(base: Seams) -> Seams {
         hero_counts_in_size: true, reply_threat_by_speed: true, fearless_roll_when_shaken: true,
         ..base
     }
+}
+
+
+/// `NmlCore.shoot_reach`'s answer on one board: unit keys resolved through the roster ("" = none).
+fn reach_dict(statics: &[UnitStatic], st: &nml_core::state::State, shooter: &GString, target: &GString, range_in: f64,
+    with_bonus: bool, rules_epoch: i64) -> VarDictionary {
+    let key = |k: &GString| if k.is_empty() { Ok(None) } else { st.roster.index.get(&k.to_string()).copied().map(Some).ok_or(k.to_string()) };
+    let (si, ti) = match (key(shooter), key(target)) {
+        (Ok(si), Ok(ti)) => (si, ti),
+        (Err(k), _) | (_, Err(k)) => return actcall::not_ok(&format!("unknown unit {k}")),
+    };
+    let r = nml_core::sim::shoot_reach(statics, st, si, ti, range_in, with_bonus, u32::try_from(rules_epoch).unwrap_or(0));
+    let mut d = VarDictionary::new();
+    d.set("ok", true);
+    d.set("bonus_in", r.bonus_in);
+    d.set("reach_in", r.reach_in);
+    d.set("aircraft_cut_in", r.aircraft_cut_in);
+    d.set("shroud", r.shroud);
+    d
 }
 
 #[cfg(test)]
