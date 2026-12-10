@@ -16,7 +16,7 @@ fn live(r: &TableMod) -> LiveMod {
         defense_mod: 0,
         move_mod: 0,
         range_in: r.range_in,
-        grants_rule: Rc::from(if r.grants { "Furious" } else { "" }),
+        grants_rule: Rc::from(r.grants_rule.as_str()),
         scope: Rc::from(r.scope.as_str()),
         attackers: r.attackers,
         once: true,
@@ -40,7 +40,7 @@ fn the_table_reading_equals_the_core_reading_off_its_three_arms() {
                     2 => r.casting_mod = 2,
                     3 => r.morale_mod = 1,
                     4 => r.range_in = 6,
-                    5 => r.grants = true,
+                    5 => r.grants_rule = "Furious".into(),
                     _ => {}
                 }
                 for name in ROLES.iter().filter(|n| **n != "speed") {
@@ -91,4 +91,39 @@ fn the_roles_are_the_tables_strings() {
     for name in ["ap", "Defense", "", "attacking"] {
         assert!(table_role(name).is_none(), "{name}");
     }
+}
+
+fn grant(spell: &str, rule: &str, scope: &str, attackers: bool) -> TableMod {
+    TableMod { spell: spell.into(), grants_rule: rule.into(), scope: scope.into(), attackers, ..Default::default() }
+}
+
+#[test]
+fn a_bridge_flag_is_named_by_the_rule_or_its_scoped_name() {
+    for (g, f) in [("Bane", "bane"), (" Bane in Melee ", "bane"), ("Indirect when Shooting", "indirect"), ("Unstoppable", "unstoppable")] {
+        assert_eq!(bridge_flag(g), f, "{g}");
+    }
+    for g in ["", "  ", "Banes", "Bane(1)", "Quick Shot", "Indirect Aura", "bane", "Rending Boost"] {
+        assert_eq!(bridge_flag(g), "", "{g}");
+    }
+}
+
+#[test]
+fn the_attackers_side_grants_and_their_source() {
+    let rs = [grant("Own", "Furious", "", false), grant("Mark", "Relentless", "shooting", true), grant("Hex", "", "", true),
+        grant("Veil", "Slayer", "melee", true), grant("Mark 2", "relentless", "", true)];
+    assert_eq!(table_grants_vs(&rs), ["Relentless", "Slayer", "relentless"], "scope-blind, placement order");
+    assert_eq!(table_grant_source(&rs, "RELENTLESS"), "Mark", "the first one, case-insensitive");
+    assert_eq!(table_grant_source(&rs, "Furious"), "", "an own record is no attackers-side grant");
+    assert_eq!(table_grant_source(&rs, ""), "");
+}
+
+#[test]
+fn granted_rules_read_own_then_target_scoped_cut_and_deduped() {
+    let own = [grant("a", "Quick Shot", "", false), grant("b", "Bane in Melee", "melee", false), grant("c", "Mark Me", "", true),
+        grant("d", "Furious (spell)", "shooting", false)];
+    let target = [grant("e", "Slayer", "", true), grant("f", "Quick Shot", "", true), grant("g", "Indirect when Shooting", "shooting", true),
+        grant("h", "Fear", "", false), grant("i", "", "", true)];
+    assert_eq!(table_granted_rules(&own, &target, true), ["Quick Shot", "Furious", "Slayer", "Indirect"]);
+    assert_eq!(table_granted_rules(&own, &target, false), ["Quick Shot", "Bane", "Slayer"]);
+    assert!(table_granted_rules(&[], &[], true).is_empty());
 }

@@ -103,14 +103,13 @@ static func grant_facet(grant: String) -> String:
 ## on a 4+ base). Bounded to [2, 6]: a natural 1 always fails and a natural 6 always succeeds
 ## (core p.1 "Modifiers"), so no amount of tokens makes a cast certain or hopeless.
 static func cast_target(boost_tokens: int, interference_tokens: int, base_target: int = CAST_BASE_TARGET) -> int:
-	return clampi(base_target - maxi(boost_tokens, 0) + maxi(interference_tokens, 0),
-		AiCombatMath.BEST_HIT_TARGET, AiCombatMath.UNMODIFIED_SIX)
+	return AiEv.core.spell_cast_target(boost_tokens, interference_tokens, base_target)
 
 
 ## P1: probability the cast roll succeeds given the tokens spent on both sides. Base 4+ = 0.5;
 ## +1 boost → 3+ = 2/3; -1 interference → 5+ = 1/3; clamp-bounded to [1/6, 5/6].
 static func cast_success_chance(boost_tokens: int, interference_tokens: int, base_target: int = CAST_BASE_TARGET) -> float:
-	return CoreActivation.rules_core().combat_success_chance(cast_target(boost_tokens, interference_tokens, base_target))
+	return AiEv.core.spell_cast_success_chance(boost_tokens, interference_tokens, base_target)
 
 
 ## MOR-15 (rules 3.6, EPOCH_73_V36) — a WEAPON-borne "Spell Amplifier" adds +1 to the bearer's
@@ -455,126 +454,36 @@ static func mods_for(records: Array, role: String, melee: bool, source: String =
 	return AiEv.core.spell_mods_for(records, role, melee, source)
 
 
-## NML-987 — grant name → the attack-path PROFILE FLAG the shooter-seam bridge may set for it.
-## Only rules whose flag is actually read after target commitment belong here (relentless/furious/
-## rending/surge in the extra-hits pass, bane/shred in the save-wound path, unstoppable in the
-## negative-modifier clamp — all read from the per-volley profile in main.gd). REFUSED on purpose:
-##   Quick Shot / Slayer / Rapid Charge / Unwieldy / Piercing Fighter / Unpredictable * — unit-level
-##     rules with their own read paths; a flag would silently do nothing.
-##   Indirect — BRIDGED since the Indirect-Mark consumer (wave 6): the mark's once-record persists
-##     on the marked enemy after the pick, so the volley's target-committed bridge is no chicken-egg;
-##     the targeting-time gates read it target-aware instead (main.gd _solo_target_grants_indirect /
-##     SoloController.grants_indirect_to_attackers).
-## Scope suffixes ("Bane in Melee", "X when Shooting") name the same rule and map identically —
-## the flag's own reader gates melee/shooting anyway.
-const BRIDGE_FLAGS := {
-	"Relentless": "relentless", "Furious": "furious", "Rending": "rending",
-	"Surge": "surge", "Bane": "bane", "Shred": "shred", "Unstoppable": "unstoppable",
-	"Indirect": "indirect",
-}
-
-
-## The profile flag the shooter-seam bridge may set for a granted rule ("" = not bridgeable).
+## NML-987 — the attack-path profile flag the shooter-seam bridge may set for a granted rule ("" = not bridgeable;
+## a scope suffix names the same rule), asked of the rules core (`NmlCore.spell_bridge_flag`, `mods::BRIDGE_FLAGS`).
 static func bridge_flag_for(grant: String) -> String:
-	var g := grant.strip_edges()
-	if g.is_empty():
-		return ""
-	for base in BRIDGE_FLAGS:
-		var b := str(base)
-		if g == b or g.begins_with(b + " in ") or g.begins_with(b + " when "):
-			return str(BRIDGE_FLAGS[base])
-	return ""
+	return AiEv.core.spell_bridge_flag(grant)
 
 
-## NML-987 (rules-must-log follow-up) — the SPELL name that granted a given rule to attackers on
-## this target (first match in placement order, case-insensitive on the rule side to survive
-## "Relentless"/"relentless" callers). Empty string if the target does not grant the rule that
-## way — the caller then omits the origin tag and logs the plain Relentless line as before.
+## NML-987 (rules-must-log follow-up) — the SPELL name behind an attackers-side grant of `rule_name` on these records
+## (first in placement order, case-insensitive), "" when none (`NmlCore.spell_grant_source`).
 static func attacker_grant_source(records: Array, rule_name: String) -> String:
-	if rule_name.is_empty():
-		return ""
-	var needle := rule_name.to_lower()
-	for rd in records:
-		if typeof(rd) != TYPE_DICTIONARY:
-			continue
-		if str(rd.get("beneficiary", "")) != "attackers":
-			continue
-		if str(rd.get("grants_rule", "")).to_lower() == needle:
-			return str(rd.get("spell", ""))
-	return ""
+	return AiEv.core.spell_grant_source(records, rule_name)
 
 
-## NML-987 — the granted rule names a target's spell-mod records hand to whoever shoots at (or
-## charges into) that target, i.e. only records with `beneficiary == "attackers"` and a non-empty
-## `grants_rule`. Order-preserving so the caller can log them in the sequence they were placed.
+## NML-987 — the rules a target's records hand whoever shoots at or charges it (beneficiary "attackers", a non-empty
+## grants_rule), in placement order (`NmlCore.spell_grants_vs`).
 static func attacker_grants_from_target(records: Array) -> PackedStringArray:
-	var out := PackedStringArray()
-	for rd in records:
-		if typeof(rd) != TYPE_DICTIONARY:
-			continue
-		if str(rd.get("beneficiary", "")) != "attackers":
-			continue
-		var rule := str(rd.get("grants_rule", ""))
-		if rule.is_empty():
-			continue
-		out.append(rule)
-	return out
+	return AiEv.core.spell_grants_vs(records)
 
 
-## GH #325 — the spell-granted rules THIS attacker carries for its next attack, from the two
-## stores the #313 record shape lives in (unit_properties["spell_records"], the NML-949 mirror):
-##   own store    — grants placed ON the attacker (friendly utility buffs, beneficiary "")
-##   target store — the bearer's `beneficiary: "attackers"` grants: everyone attacking THAT unit
-##                  gains the rule (Combat Ecstasy → Quick Shot, Veil of Madness → Slayer, …).
-## `shooting` scopes the read the way mods_for does ("melee"-scoped grants stay out of shooting
-## reads and vice versa). Base names (rating and " in "/" when " scope suffixes stripped),
-## deduped, placement order. This is the query the unit-level rules read at their OWN sites —
-## the flag bridge stays refusing these names (BRIDGE_FLAGS / spell_foresight_relentless_test),
-## because a profile flag would silently do nothing where a unit-level read is the truth.
+## GH #325 — the spell-granted rules THIS attacker carries for its next attack: grants placed on the attacker and the
+## target's `beneficiary: "attackers"` grants, scoped by `shooting`, as base names, deduped, in placement order
+## (`NmlCore.spell_granted_rules`). The unit-level rules read it at their own sites (the bridge flags refuse these names).
 static func granted_rules_of(attacker: GameUnit, target: GameUnit = null, shooting: bool = true) -> PackedStringArray:
-	var out := PackedStringArray()
-	if attacker != null:
-		_granted_rules_into(out, attacker.unit_properties.get("spell_records", []), shooting, false)
-	if target != null and target != attacker:
-		_granted_rules_into(out, target.unit_properties.get("spell_records", []), shooting, true)
-	return out
-
-
-static func _granted_rules_into(out: PackedStringArray, records: Variant, shooting: bool, attackers_side: bool) -> void:
-	if records == null or typeof(records) != TYPE_ARRAY:
-		return
-	for rd in records:
-		if typeof(rd) != TYPE_DICTIONARY:
-			continue
-		var rec := rd as Dictionary
-		# attackers_side selects the reading, mirroring attacker_grants_from_target: an
-		# attackers-side record on the BEARER's own read must not self-benefit the bearer.
-		if (str(rec.get("beneficiary", "")) == "attackers") != attackers_side:
-			continue
-		var scope := str(rec.get("scope", ""))
-		if (scope == "shooting" and not shooting) or (scope == "melee" and shooting):
-			continue
-		var base := RulesRegistry.base_rule_name(str(rec.get("grants_rule", "")))
-		# "Bane in Melee" / "Indirect when Shooting" name the SAME rule — strip like bridge_flag_for.
-		var cut := base.find(" when ")
-		if cut < 0:
-			cut = base.find(" in ")
-		if cut >= 0:
-			base = base.substr(0, cut)
-		if not base.is_empty() and not out.has(base):
-			out.append(base)
+	var own: Variant = attacker.unit_properties.get("spell_records", []) if attacker != null else []
+	var vs: Variant = target.unit_properties.get("spell_records", []) if target != null and target != attacker else []
+	return AiEv.core.spell_granted_rules(own, vs, shooting)
 
 
 ## Interference tokens the OTHER side should spend against an announced cast worth `effect_value`
 ## to it (the same marginal calculus, mirrored: spend while the P-reduction per token times the
-## effect's value exceeds the floor). `boost` is the caster side's already-committed boost.
+## effect's value exceeds TOKEN_VALUE_EPS). `boost` is the caster side's already-committed boost (`NmlCore.spell_plan_interference`).
 static func plan_interference(effect_value: float, available: int, boost: int = 0,
-		base_target: int = CAST_BASE_TARGET, min_gain: float = TOKEN_VALUE_EPS) -> int:
-	var inter := 0
-	while inter < available:
-		var gain := (cast_success_chance(boost, inter, base_target)
-			- cast_success_chance(boost, inter + 1, base_target)) * maxf(effect_value, 0.0)
-		if gain <= min_gain:
-			break
-		inter += 1
-	return inter
+		base_target: int = CAST_BASE_TARGET) -> int:
+	return AiEv.core.spell_plan_interference(effect_value, available, boost, base_target)

@@ -2025,6 +2025,51 @@ impl NmlCore {
         out
     }
 
+    /// `AiSpell.bridge_flag_for`: the attack-profile flag a granted rule bridges onto, "" when none (`mods::bridge_flag`).
+    #[func]
+    fn spell_bridge_flag(&self, grant: GString) -> GString {
+        GString::from(nml_core::mods::bridge_flag(&grant.to_string()))
+    }
+
+    /// `AiSpell.attacker_grants_from_target`: the rules a target's records hand its attackers (`mods::table_grants_vs`).
+    #[func]
+    fn spell_grants_vs(&self, records: Variant) -> PackedStringArray {
+        nml_core::mods::table_grants_vs(&plain::table_mods(&records)).into_iter().map(GString::from).collect()
+    }
+
+    /// `AiSpell.attacker_grant_source`: the record behind an attackers-side grant of `rule` (`mods::table_grant_source`).
+    #[func]
+    fn spell_grant_source(&self, records: Variant, rule: GString) -> GString {
+        GString::from(nml_core::mods::table_grant_source(&plain::table_mods(&records), &rule.to_string()))
+    }
+
+    /// `AiSpell.granted_rules_of`: the rules an attacker's next attack carries from its own and its target's records
+    /// (`mods::table_granted_rules`).
+    #[func]
+    fn spell_granted_rules(&self, own: Variant, target: Variant, shooting: bool) -> PackedStringArray {
+        let (own, target) = (plain::table_mods(&own), plain::table_mods(&target));
+        nml_core::mods::table_granted_rules(&own, &target, shooting).iter().map(GString::from).collect()
+    }
+
+    /// `AiSpell.cast_target`: the cast roll target after boost and interference tokens (`spell::cast_target`).
+    #[func]
+    fn spell_cast_target(&self, boost: i64, interference: i64, base_target: i64) -> i64 {
+        nml_core::spell::cast_target(base_target, boost, interference)
+    }
+
+    /// `AiSpell.cast_success_chance`: the chance the cast roll meets that target (`combat::success_chance`).
+    #[func]
+    fn spell_cast_success_chance(&self, boost: i64, interference: i64, base_target: i64) -> f64 {
+        nml_core::combat::success_chance(nml_core::spell::cast_target(base_target, boost, interference))
+    }
+
+    /// `AiSpell.plan_interference`: the counter tokens worth spending on a cast of `effect_value` against `boost`, the
+    /// caster's base target as the core's casting net (`spell::plan_interference`).
+    #[func]
+    fn spell_plan_interference(&self, effect_value: f64, available: i64, boost: i64, base_target: i64) -> i64 {
+        nml_core::spell::plan_interference(effect_value, available, boost, nml_core::spell::CAST_BASE_TARGET - base_target)
+    }
+
     // ------------------------------------------------------------ combat primitives --
     // The AI estimate's save-side numbers, asked of the core (`nml_core::combat`): each door calls the core function it
     // names. The defence folds use the summed-modifier reading (`DEF_FLOOR_SUMMED`): the estimate never floors a step.
