@@ -85,3 +85,14 @@ existing deployment parity suites green with zero script errors.
   of 3" is allowed to models at different elevations", terrain up to 1" tall ignored. The "cannot fit at the top"
   condition is not modelled (the table's `CoherencyChecker` reading). Epoch 128 (`EPOCH_128_DEPLOY_COHERENCY_HEIGHT`);
   below it every base stands at 0, the flat 1" rule. Proof: `core/nml-core/src/tests/deployment/coherency_height.rs`.
+
+## 9. Ambush arrivals through the rules core
+
+- [x] 9.1 refactor(deploy): a held unit's arrival window asks `NmlCore.arrival_window` (`deployment::arrival_round`,
+  `deployment::may_arrive`): GF / AoF Advanced 3.6.0 p.13 Ambush "At the start of any round after the first"; army
+  books 3.6 Rapid Ambush "including the first", Ambush Re-Deployment "at the beginning of the next round", a mission
+  reserve in the round its roll succeeded. The snapshot's `earliest_arrival_round` is that window (a Re-Deployment's
+  return date, a mission reserve's rolled round or -1 before it) instead of 1 / 2. Proof:
+  `test/one_core/core_arrival_window_door_test.gd` (parity sweep against the frozen table window),
+  `test/battle_sim_capture_test.gd`, `core/nml-core/src/tests/deployment/arrival_turn.rs`. Epoch: none (the round is
+  read by no rule outcome; the core's Reinforcement beat sets its own dates).
