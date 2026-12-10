@@ -1376,3 +1376,26 @@ func test_the_spell_record_role_filter_is_the_cores() -> void:
 			assert_bool(body.contains(gone)).override_failure_message("%s still holds %s" % [pair[0], gone]).is_false()
 	for gone in ["static func _granted_rules_into(", "const BRIDGE_FLAGS"]:
 		assert_bool(src.contains(gone)).override_failure_message("ai_spell.gd still holds %s" % gone).is_false()
+
+
+## D7 (Rapid Ambush round 1 + set-aside door): the Ambush set-aside and the Rapid Ambush flag are the rules core's
+## (`deploy_side_units` "ambush_aside", `reserve_claim` "rapid"); the round-1 beats ask the arrival window. RED: bring the
+## table's name constant or a set-aside filter back.
+func test_the_ambush_set_aside_and_the_rapid_flag_are_the_cores() -> void:
+	var sc := _source(CONTROLLER)
+	assert_bool(sc.contains("const RULE_RAPID_AMBUSH")).override_failure_message("solo_controller.gd still holds RULE_RAPID_AMBUSH").is_false()
+	assert_bool(_span(sc, "static func set_aside_ambush(").contains("\"ambush_aside\"")) \
+		.override_failure_message("set_aside_ambush does not take the core's answer").is_true()
+	assert_bool(_span(sc, "func set_aside_human_ambush(").contains("set_aside_ambush(")) \
+		.override_failure_message("the guided set-aside does not ask the core").is_true()
+	assert_bool(_span(sc, "static func held_reserve_row(").contains("reserve_claim_of(gu)[\"rapid\"]")) \
+		.override_failure_message("the held row does not take the core's Rapid Ambush flag").is_true()
+	var mn := _source(MAIN)
+	assert_bool(_span(mn, "func _set_aside_offtable_ambush(").contains("SoloController.set_aside_ambush(")) \
+		.override_failure_message("the Start-Game set-aside does not ask the core").is_true()
+	assert_bool(_span(mn, "func _set_aside_offtable_ambush(").contains("reserve_claim_of")) \
+		.override_failure_message("the Start-Game set-aside reads the claim itself").is_false()
+	for fn in ["func _solo_rapid_ambush_round_one(", "func _hotseat_rapid_ambush_round_one("]:
+		assert_bool(_span(mn, fn).contains("arrival_window_of(gu, 1)")) \
+			.override_failure_message("%s does not ask the arrival window" % fn).is_true()
+		assert_bool(_span(mn, fn).contains("unit_carries_rule")).override_failure_message("%s reads the rule name" % fn).is_false()

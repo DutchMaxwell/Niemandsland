@@ -9864,7 +9864,6 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 # true for their carriers and unit_has_ambush pulled them off the table into reserve, although
 # both deploy NORMALLY (the Ferocious / Reanimation prefix lesson).
 const RULE_INFILTRATE := "Infiltrate"
-const RULE_RAPID_AMBUSH := "Rapid Ambush"
 
 
 ## Whether `gu` carries EXACTLY `rule_name` — on its own rule line or through an item/upgrade grant.
@@ -9957,7 +9956,7 @@ static func nearest_enemy_gap_in(pos: Vector2, enemy_positions: Array) -> float:
 ## D7 adapter: the held unit's row for the core's arrival doors (arrival_window, arrival_turn): its Rapid Ambush flag
 ## (list data), its Ambush Re-Deployment return date and its mission roll (stamps the table wrote). Decides nothing.
 static func held_reserve_row(gu: GameUnit) -> Dictionary:
-	return {"key": str(gu.get_instance_id()), "rapid": unit_carries_rule(gu, RULE_RAPID_AMBUSH),
+	return {"key": str(gu.get_instance_id()), "rapid": bool(reserve_claim_of(gu)["rapid"]),
 		"return_round": int(gu.unit_properties.get("ambush_return_round", 0)),
 		"mission_round": int(gu.unit_properties.get("mission_arrival_round", 0))
 			if bool(gu.unit_properties.get("mission_reserve", false)) else null}
@@ -10335,25 +10334,38 @@ func human_reserve_units() -> Array:
 	return out
 
 
-## Set aside the human's Ambush-rule units into reserve (GF/AoF v3.5.1 p.13: "May be set aside before
-## deployment"), mirroring the AI's deploy_army handling so the human gets the same off-table reserve and
-## round-2+ arrival prompt. Skips attached heroes (they deploy with their host) and already-reserved units.
-## Returns the units newly set aside; the caller hides them + syncs. Idempotent.
+## Set aside the human's Ambush-rule units into reserve (GF/AoF v3.5.1 p.13: "May be set aside before deployment"),
+## the same off-table reserve and round-2+ arrival prompt the AI's get. The guided deployment asks at the side pick,
+## before it placed any unit of the side: "nothing deployed yet" (KNOWN DEVIATION D7: a unit the player put on the
+## table earlier is not measured). Returns the units newly set aside; the caller hides them + syncs. Idempotent.
 func set_aside_human_ambush() -> Array:
-	var out: Array = []
 	if army_manager == null:
-		return out
-	for u in army_manager.get_game_units_for_player(human_slot):
+		return []
+	return set_aside_ambush(army_manager, army_manager.get_game_units_for_player(human_slot),
+		func(_gu: GameUnit) -> bool: return false)
+
+
+## D7 adapter: the units of `units` set aside in Ambush reserve before deployment, asked of the core door
+## deploy_side_units ("ambush_aside": alive, the reserve claim, not joined to a host, not riding a transport, not
+## already held, not deployed). `deployed` = Callable(GameUnit) -> bool, whether the unit stands on the table (player
+## input). Flags the answer held (`ambush_reserve`) and returns it in list order; [] (pushed) when the core refuses.
+static func set_aside_ambush(am: OPRArmyManager, units: Array, deployed: Callable) -> Array:
+	var rows: Array = []
+	for u in units:
 		var gu := u as GameUnit
-		if gu == null or gu.is_destroyed() or unit_in_reserve(gu):
-			continue
-		if gu.has_method("is_attached") and gu.is_attached():
-			continue
-		if army_manager.transport_of(gu) != null:
-			continue   # S1.5 (community #160): embarked cargo rides its transport's reserve
-		if bool(reserve_claim_of(gu)["reserve"]):
-			gu.unit_properties["ambush_reserve"] = true
-			out.append(gu)
+		rows.append([false, false, false, 0, false, false, false, false] if gu == null else [gu.get_alive_count() > 0,
+			gu.has_method("is_attached") and gu.is_attached(), am.transport_of(gu) != null, am.transport_capacity(gu),
+			unit_has_scout(gu), unit_in_reserve(gu), bool(reserve_claim_of(gu)["reserve"]), bool(deployed.call(gu))])
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var picked: Dictionary = core.call("deploy_side_units", JSON.stringify(rows))
+	if picked.is_empty():
+		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
+		return []
+	var out: Array = []
+	for i in picked["ambush_aside"]:
+		var gu := units[i] as GameUnit
+		gu.unit_properties["ambush_reserve"] = true
+		out.append(gu)
 	return out
 
 
