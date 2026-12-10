@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 ## A core volley's landing on an AoF:R regiment (`CoreActivation.land_step`) goes on the regiment's wound pool, as the table's
-## own `_solo_apply_wounds` does. AoF: Regiments p.9: "For each wound that the unit has taken, the defending player must remove
+## own pool always did. AoF: Regiments p.9: "For each wound that the unit has taken, the defending player must remove
 ## one model as a casualty from the back row."
 ## (a) `regiment.wounds_taken` counts the landed wounds; (b) the dead are the rearmost models (`Regiment.alive_mask_for_wounds`);
 ## (c) one more pooled wound after the volley revives nobody (the pool rebuilds the alive mask from the counter).
@@ -83,7 +83,7 @@ func _volley_then_one_wound(models: int, tough: int, base_mm: int) -> Dictionary
 	var landed: int = full - int(after.reduce(func(a, b): return a + b, 0))
 	var got := {"held": int((CoreActivation.legacy.get("held", {}) as Dictionary).get("_all", 0)) - held0, "landed": landed,
 		"taken": reg.wounds_taken, "after": after, "want_after": _pool_wounds(gu, landed)}
-	await SoloHarness.pooled_wounds(_main, gu, 1)
+	SoloHarness.pooled_wounds(_main, gu, 1)
 	got["after_one"] = _wounds(gu)
 	got["want_after_one"] = _pool_wounds(gu, landed + 1)
 	RosterSweep.free_units(_main, [att, gu])

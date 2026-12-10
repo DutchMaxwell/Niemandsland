@@ -89,6 +89,10 @@ func _split_regiment() -> GameUnit:
 func test_a_dangerous_wipe_of_a_split_regiment_splits(timeout := 120000) -> void:
 	var gu := _split_regiment()
 	assert_bool(_main.opr_army_manager.regiments.has(gu.unit_id)).is_true()
+	var observed: Array = []   # the carrier's living models when the new unit is placed: the last one stays (`_land_regiment`)
+	_main.opr_army_manager.runtime_unit_created.connect(func(_unit: GameUnit, origin: String) -> void:
+		if origin == "split":
+			observed.append(gu.get_alive_count()))
 	_seed_faces([1, 1])
 	var r: Dictionary = await CoreActivation.run_dangerous(_main, gu, 2)
 	assert_str(str(r.get("step", ""))).override_failure_message("the Dangerous door did not finish: %s" % r).is_equal("done")
@@ -96,6 +100,7 @@ func test_a_dangerous_wipe_of_a_split_regiment_splits(timeout := 120000) -> void
 	var spawned: Array = _main.opr_army_manager.get_all_game_units().filter(func(u: GameUnit) -> bool:
 		return str(u.unit_properties.get("origin", "")) == "split")
 	assert_array(spawned).override_failure_message("a Split regiment wiped by Dangerous terrain placed no new unit").has_size(1)
+	assert_array(observed).override_failure_message("Split must place before the last model leaves").contains_exactly([1])
 
 
 func test_no_retreat_self_wounds_of_a_regiment_reach_its_joined_hero(timeout := 120000) -> void:
@@ -108,8 +113,9 @@ func test_no_retreat_self_wounds_of_a_regiment_reach_its_joined_hero(timeout := 
 		"x_in": 14.0, "rules": ["Hero", "No Retreat"]}, true), {})
 	hero.unit_properties["attached_to"] = gu
 	gu.unit_properties["attached_heroes"] = [hero]
-	var alive_before: int = _main._solo_combined_alive(gu)   # the door's snapshot counts the joined Hero (C12)
-	var wounds_before: int = _main._solo_unit_wounds_now(gu)
+	var snap: Array = SoloHarness.morale_snapshot(_main, gu)   # the door's snapshot counts the joined Hero (C12)
+	var alive_before: int = snap[0]
+	var wounds_before: int = snap[1]
 	_main.opr_army_manager.apply_regiment_wounds(reg, 3)   # Dangerous terrain took the back rows: 2 of 5 left with the Hero
 	assert_int(gu.get_alive_count()).is_equal(1)
 	# Morale 2 vs 5+ fails; No Retreat passes it and rolls one die per wound left (1 model + the Hero): 1 1.
