@@ -243,3 +243,43 @@ use super::*;
             "below 73 the probe still runs to the target's centre"
         );
     }
+
+    /// The charge gate door's clauses (`gate::charge_clauses`, `NmlCore.charge_gate`), each judged on its own: Aircraft,
+    /// the caller's band, and the p.11 difficult cap the search gate runs (`charge_illegal_tuned` is the same judge: its
+    /// verdict is the OR of the three at the live band). Forest over the whole 8" leg and both 4" doglegs.
+    #[test]
+    fn the_charge_clauses_judge_aircraft_band_and_the_difficult_cap_on_their_own() {
+        use crate::gate::{charge_clauses, ChargeClauses};
+        let (mut st, statics) = carried_pair("ogres", &[], 8.0, 4);
+        let mut cells = vec![];
+        for cx in 15..=18 {
+            for cz in 12..=18 {
+                cells.push([cx as f64, cz as f64, crate::terrain::FOREST as f64]);
+            }
+        }
+        let t = crate::terrain::Terrain::build(&crate::terrain::PlainTerrain {
+            cells,
+            cell_params: crate::terrain::CellParams {
+                table_size_feet: [6.0, 4.0],
+                grid_rotation_degrees: 0.0,
+                grid_size_inches: 3.0,
+                inches_to_meters: IN2M,
+            },
+            ..Default::default()
+        });
+        let (a, b) = (crate::geom::centre(&st.positions[0]), crate::geom::centre(&st.positions[2]));
+        let epoch = crate::acts::CURRENT_RULES_EPOCH;
+        let clauses = |st: &State, band: f64, gap: f64| charge_clauses(st, &t, 0, 2, band, gap, a, b, epoch);
+        let none = ChargeClauses { aircraft: false, out_of_band: false, difficult: false };
+        assert_eq!(clauses(&st, 12.0, 8.0), ChargeClauses { difficult: true, ..none }, "every corridor crosses forest, 8\" > 6\"");
+        assert_eq!(clauses(&st, 12.0, 5.0), none, "a gap inside the 6\" cap is never capped");
+        assert_eq!(clauses(&st, 7.0, 8.0), ChargeClauses { out_of_band: true, difficult: true, ..none }, "each clause on its own");
+        let band = crate::gate::charge_band_in(&st, &statics, 0, 2);
+        let c = clauses(&st, band, 8.0);
+        assert_eq!(crate::gate::charge_illegal_tuned(&st, &statics, &t, 0, 2, 8.0, None, None, true),
+            c.aircraft || c.out_of_band || c.difficult, "one judge with the search gate");
+        st.charge_no_difficult[0] = true;
+        assert_eq!(clauses(&st, 12.0, 8.0), none, "Strider / Flying ignore difficult terrain");
+        st.aircraft[2] = true;
+        assert_eq!(clauses(&st, 12.0, 8.0), ChargeClauses { aircraft: true, ..none }, "an Aircraft cannot be charged");
+    }

@@ -477,6 +477,39 @@ impl NmlCore {
         out
     }
 
+    /// The Precision Spotter picks open to `unit`'s chain on handle `h` (`nml_core::sim::spot_targets`), with the chain standing
+    /// at `positions` (WORLD metres: the unit's alive models, then each joined hero's, as a `placed` input holds them; any other
+    /// count keeps where the handle has them): `[{"bearer": key, "targets": [enemy keys in the entry's range and sight]}]`, one per
+    /// bearer whose spot is still open this round. Reads only, no die: the radial rings these, the pick is `spot_target:<bearer>`.
+    #[func]
+    fn spot_targets(&mut self, h: i64, unit: GString, positions: PackedVector3Array) -> VarArray {
+        let mut out = VarArray::new();
+        let Some(i) = self.index(h) else { return out };
+        let seams = self.seams_for_step();
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        let slot = self.slab[i].as_ref().unwrap();
+        let Some(&si) = slot.cap.state.roster.index.get(&unit.to_string()) else { return out };
+        let mut st = slot.cap.state.clone();
+        let p: Vec<[f64; 3]> = positions.as_slice().iter().map(|v| [v.x as f64, v.y as f64, v.z as f64]).collect();
+        let chain: Vec<usize> = std::iter::once(si).chain(st.attached[si].iter().copied().filter(|_| seams.hero_attach)).collect();
+        if p.len() == chain.iter().map(|&u| st.positions[u].len()).sum::<usize>() {
+            let mut at = 0;
+            for u in chain {
+                let n = st.positions[u].len();
+                st.positions[u] = p[at..at + n].to_vec();
+                at += n;
+            }
+        }
+        for (bearer, targets) in nml_core::sim::spot_targets(&slot.statics, &st, si, seams, terrain.is_valid().then_some(terrain)) {
+            let mut d = VarDictionary::new();
+            d.set("bearer", st.roster.keys[bearer].as_str());
+            d.set("targets", &targets.iter().map(|&t| st.roster.keys[t].as_str().to_variant()).collect::<VarArray>());
+            out.push(&d.to_variant());
+        }
+        out
+    }
+
     /// "Place for me" after a fall: the core's 1 in placer (`nml_core::sim::regroup_around`, ruling D14) for `unit` around
     /// its model `model_slot` on handle `h`. `{"ok": true, "positions": [Vector3 per model], "line"}` (line empty = nobody
     /// moved) or `{"ok": false, "reason"}`. Reads only: the table lands the positions as a move.
@@ -532,6 +565,23 @@ impl NmlCore {
         let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
         movecall::charge_reach_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit.to_string(),
             &target.to_string(), band_in, u32::try_from(rules_epoch).unwrap_or(0))
+    }
+
+    /// The charge declaration gate (`movecall::charge_gate_of`): on handle `h`, the rule clauses of `nml_core::gate::charge_clauses`
+    /// for `unit` charging `target` (Aircraft, `gap_in` over `band_in`, the p.11 difficult cap between the unit centres `from` and
+    /// `to`), each on its own, then - when they pass and `probe` is set - the executable corridor (`MoveRules::charge_reach`).
+    /// `band_in` is the caller's band with Melee Shrouding and the Rapid Charge Mark folded. Answers `{"ok": true, "aircraft",
+    /// "out_of_band", "difficult", "probed", "reachable", "effective_band_in", "arc_in", "remaining_in", "residual_in",
+    /// "failed_clauses", "reason", "clause"}` or `{"ok": false, "reason"}`.
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn charge_gate(&mut self, h: i64, unit: GString, target: GString, band_in: f64, gap_in: f64, from: Vector3, to: Vector3,
+        probe: bool, rules_epoch: i64) -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let absent = Terrain::absent();
+        let terrain = self.header.as_ref().map(|hd| &hd.terrain).unwrap_or(&absent);
+        movecall::charge_gate_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &unit.to_string(), &target.to_string(),
+            band_in, gap_in, from, to, probe, u32::try_from(rules_epoch).unwrap_or(0))
     }
 
     /// The defender's pile-in (`nml_core::mv::step::MoveRules::pile_in_state`; the book pile-in from
