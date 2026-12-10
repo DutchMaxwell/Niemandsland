@@ -65,7 +65,7 @@ func test_the_frozen_readers_are_the_live_table_readers() -> void:
 			assert_array(_table(gu)).is_equal([_solo._reserve_min_enemy_dist_m(gu), SoloController.repel_ambush_dist_m(gu), beacon])
 
 
-func _door(gu: GameUnit, epoch: int) -> Array:
+func _door(gu: GameUnit, epoch: int = AiActRecorder.rules_epoch) -> Array:
 	var d: Dictionary = _core.call("arrival_rings", BattleSim._unit_profile(gu), epoch)
 	return [float(d["ring_m"]), float(d["repel_m"]), float(d["beacon_m"])]
 
