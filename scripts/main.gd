@@ -4775,12 +4775,17 @@ func _solo_deploy_follow(step: Dictionary) -> bool:
 
 
 ## D6 hand-over: the core names whose deployment turn it is now (`NmlCore.deploy_turn`; `last` = the slot that just
-## placed, 0 = a stage just began) and `_solo_deploy_follow` runs it; once the core says DONE the start gate is checked
-## and round 1 begins (the roll-off winner takes the first turn, p.7).
+## placed, 0 = a stage just began) and `_solo_deploy_follow` runs it; once the core says DONE the tail runs.
 func _solo_deploy_phase_advance(last: int = 0) -> void:
 	var step := _solo_deploy_ask(last)
 	if step.is_empty() or not _solo_deploy_follow(step):
 		return
+	_solo_deploy_done_tail()
+
+
+## The deployment's DONE tail (the core said DONE): the start gate is checked and round 1 begins (the roll-off winner
+## takes the first turn, p.7).
+func _solo_deploy_done_tail() -> void:
 	var phase := str(_solo_deploy_fsm.get("phase", "main"))
 	if phase != "done":
 		# "No units left" / "✓ Done" is an ASSERTION, not a fact: _solo_deploy_human_out sets human_out
