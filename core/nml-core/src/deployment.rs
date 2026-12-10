@@ -386,6 +386,16 @@ pub fn scouts_set_aside(units: &[SideUnit]) -> Vec<usize> {
         .collect()
 }
 
+/// A side's units that deploy in the main stage and count for its turn order, indices into `units` in list order:
+/// alive, not joined to a host (it deploys with it), not a Scout (the Scout stage comes after all other units), not set
+/// aside in reserve (Ambush and the like arrive later). A unit riding a transport still counts, as on the table.
+pub fn main_stage_units(units: &[SideUnit]) -> Vec<usize> {
+    units.iter().enumerate()
+        .filter(|(_, u)| u.alive && !u.attached && !u.scout && !u.reserved)
+        .map(|(i, _)| i)
+        .collect()
+}
+
 // ---- the deployment terrain geometry (NML-1152 step 4a). A spot must pass the
 // blocked test of `make_blocked_tests` (ai_deployment.gd:292-331): the Godot
 // physics probe against SOLID props (hits_prop, :300-309 — not directly
