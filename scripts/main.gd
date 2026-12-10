@@ -8728,11 +8728,7 @@ func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken:
 				_solo_drop_carried(unit, "shaken")
 			if battle_log != null and not core_said:
 				battle_log.log_event(BattleLog.Category.COMBAT, "%s fails morale — Shaken" % unit.get_name())
-		"routed":
-			if battle_log != null:
-				battle_log.log_event(BattleLog.Category.COMBAT, "%s fails morale at half strength — ROUTS" % unit.get_name())
-			await _solo_apply_wounds(unit, unit.models.size() * 12, false)   # overkill wipes the unit via the normal flows
-	return outcome == "passed"
+	return outcome == "passed"   # a rout is the door's: it landed the routed chain and said the line
 
 
 func _solo_capture_for_morale(unit: GameUnit) -> Dictionary:

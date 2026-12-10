@@ -1737,9 +1737,7 @@
       "scripts/main.gd:_solo_prompt_wound_allocation"
     ],
     "scripts/main.gd:_solo_apply_wounds": [
-      "scripts/main.gd:_solo_apply_morale_outcome",
-      "scripts/main.gd:_solo_core_morale_test",
-      "scripts/solo/core_activation.gd:_step_effect"
+      "scripts/main.gd:_solo_core_morale_test"
     ],
     "scripts/main.gd:_solo_armor_rating": [
       "scripts/main.gd:_solo_armored_defense",
