@@ -1816,6 +1816,7 @@ mod grounded_speed;
 mod teleport;
 mod revive_spot;
 mod spot_markers_choice;
+mod spot_target_choice;
 mod versatile_choice;
 mod no_step;
 mod paid_input;
