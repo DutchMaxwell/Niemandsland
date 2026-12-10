@@ -173,7 +173,7 @@ use super::*;
     /// "Wave-Step Boost" (aof/deep_sea_elves): the placement rolls 2d3 instead
     /// of the base entry's single die, behind its own `upgrades` coupling
     /// ("If this model has Wave-Step"). The core's own per-entry read of the
-    /// entry's `place_die` — the table's `bounding_dice_count` twin — is the
+    /// entry's `place_die` — `bounding_dice_count`, which the table asks — is the
     /// evidence-only `bounding` shape (PR #653): the placement itself reaches
     /// this core precomputed through the RECORDED `bounding_d3` faces. 0 at
     /// epoch 6, 0 without the Boost, 0 without the base.
@@ -218,4 +218,23 @@ use super::*;
             0,
             "epoch 6: the base single-die placement"
         );
+    }
+
+    /// `bounding_dice_count`, the one parse the table asks through `NmlCore.bounding_dice` (its rings, the capture's
+    /// worst-case reach, the AI's own roll): `dice_count` (GF / GFF), else the head of an "NdM" `place_die` (AoF, any
+    /// case), else one die; a zero count or no params keep the single die.
+    #[test]
+    fn bounding_dice_count_reads_both_registry_shapes() {
+        let entry = |params: serde_json::Value| crate::rules::Entry { primitive: None, params, since_epoch: None, next: None };
+        for (params, want) in [
+            (serde_json::json!({"dice_count": 2}), 2),
+            (serde_json::json!({"place_die": "2d3"}), 2),
+            (serde_json::json!({"place_die": "2D3"}), 2),
+            (serde_json::json!({"place_d3_plus": 1}), 1),
+            (serde_json::json!({}), 1),
+            (serde_json::json!({"dice_count": 0}), 1),
+            (serde_json::Value::Null, 1),
+        ] {
+            assert_eq!(crate::unit::bounding_dice_count(&entry(params.clone())), want, "{params}");
+        }
     }
