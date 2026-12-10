@@ -1051,11 +1051,16 @@ func _import_and_spawn(main: Node, army_manager: Node, fixture: String, player_i
 func _deploy_side(main: Node, solo: Node, table: Node, _terrain_overlay: Node, slot: int, objectives_v2: Array, seed_value: int, first := false, begin_only := false) -> void:
 	solo.ai_slot = slot
 	solo.human_slot = 2 if slot == 1 else 1
-	var w: float = table.table_size.x * 0.3048
-	var d: float = table.table_size.y * 0.3048
-	var depth: float = 12.0 * IN2M
-	var zmin: float = (-d / 2.0) if slot == 1 else (d / 2.0 - depth)
-	var zone := Rect2(Vector2(-w / 2.0, zmin), Vector2(w, depth))
+	# The core sets the side up (P-4), as in the game: P1's strip at -Z, P2's at +Z, and the owned markers' owners.
+	var setup: Dictionary = SoloController.deploy_side_setup(_mission_id, slot == 1, slot, solo.human_slot,
+		table.table_size.x * 0.3048, table.table_size.y * 0.3048, 12.0 * IN2M)
+	if setup.is_empty():
+		return   # fail closed (pushed): no strip, no deployment
+	var z: PackedFloat64Array = setup["zone"]
+	var w: float = z[2]
+	var depth: float = z[3]
+	var zmin: float = z[1]
+	var zone := Rect2(Vector2(z[0], zmin), Vector2(w, depth))
 	# RESEARCH KNOB (NML-995 deploy decomposition): restrict the FIRST
 	# deployer's zone — the counter-deploy probe's arms. Env-gated, inert
 	# when unset. back = the strip's rear half (table-edge side); left/right

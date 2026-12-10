@@ -2881,7 +2881,7 @@ fn aura_channel_trace_rule(unit: &str, rule: &str, detail: &str) {
 /// expansion BY CONSTRUCTION (the base is appended only when absent), so a
 /// corpus recorded with the expansion on replays byte-exact — and the fold's
 /// own effect is observable exactly where that rewrite did not run.
-fn aura_channel_hits(reg: &mut Registries, p: &Profile) -> Vec<(String, String)> {
+pub(crate) fn aura_channel_hits(reg: &mut Registries, p: &Profile) -> Vec<(String, String)> {
     let map = reg.rules_for(&p.game_system);
     let mut out: Vec<(String, String)> = Vec::new();
     let mut raws: Vec<&String> = p.special_rules.iter().collect();
