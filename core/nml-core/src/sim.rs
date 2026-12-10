@@ -13717,8 +13717,8 @@ fn resolve_with(
                             // spends EVERY marker on THIS volley (main.gd
                             // :3123 AI / :9857 human, shooting only — the
                             // melee seams never call it), once per group.
-                            // The Piercing spend lines (`Piercing Tag: one token spent ...`, `Piercing Target: ... stands`) are the DOOR's: it runs the
-                            // table's own `_solo_spend_piercing_tag` (`CoreActivation._spend_tag`), which writes them. The core says none on the tray.
+                            // The Piercing spend lines (`Piercing Tag: one token spent ...`, `Piercing Target: ... stands`) say themselves on the
+                            // door tray in the table's words (`_solo_spend_piercing_tag` wrote them before); the pool lands through the delta.
                             let tag_ap = piercing_tag_spend(&mut next, g.ti, seams.rules_epoch);
                             if tag_ap > 0 {
                                 if next.piercing_tag_persistent[g.ti] {
@@ -13739,6 +13739,7 @@ fn resolve_with(
                                         "Piercing Tag: {tag_ap} marker{s} spent — +AP({tag_ap}) on this volley"
                                     ));
                                 }
+                                say_rule(tray, "piercing_tag_spend", next.player[si], || shot.log.last().cloned().unwrap_or_default());
                             }
                             // Wave 6 — Precision Spotter/Tag: the marked
                             // target's pools spend EVERY marker on THIS
