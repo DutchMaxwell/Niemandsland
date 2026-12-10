@@ -28,6 +28,9 @@ class SpyCore extends RefCounted:
 	func add_header_profiles(p: Dictionary) -> int: return real.add_header_profiles(p)
 	func capture_plain(p: Dictionary) -> int: return real.capture_plain(p)
 	func release(h: int) -> void: real.release(h)
+	func activation_bands(h: int, unit: String, target: String, bounding_in: float, feat_adv: float, feat_rush: float, vr_in: float,
+			epoch: int) -> Dictionary:
+		return real.activation_bands(h, unit, target, bounding_in, feat_adv, feat_rush, vr_in, epoch)
 	func last_error() -> String: return real.last_error()
 	func plan_unit_step(c: Dictionary, fast: bool, guard: int) -> Dictionary: return real.plan_unit_step(c, fast, guard)
 	func step_activation(h: int, unit: String, transcript: Array, supplied: Array) -> Dictionary:
