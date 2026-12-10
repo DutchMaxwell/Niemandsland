@@ -5,6 +5,7 @@ extends GdUnitTestSuite
 ## turned oval is the one deliberate change: the core measures a base as it stands, like the measuring tool.
 
 const INCH := 0.0254
+const FrozenLinkTable := preload("res://test/one_core/frozen_link_table.gd")
 
 
 func _model_at(unit: GameUnit, index: int, pos: Vector3, yaw := 0.0) -> ModelInstance:
@@ -39,7 +40,7 @@ func _isolated_indices(result) -> Array:
 
 ## The table law the door replaced, frozen: BFS over the 1" / 3" links (pop_back, discovery order), the first-found
 ## largest group is the chain, every model outside it is isolated.
-func _frozen_isolated(table: CoherencyChecker.LinkTable) -> Array:
+func _frozen_isolated(table: FrozenLinkTable) -> Array:
 	var seen := {}
 	var best: Array = []
 	for start in range(table.n):
@@ -100,7 +101,7 @@ func test_parity_sweep_against_the_frozen_table_law() -> void:
 			positions.append(Vector3(rng.randf_range(0.0, 6.0) * INCH, y, rng.randf_range(0.0, 6.0) * INCH))
 		var unit := _unit(props, positions)
 		var models := unit.get_alive_models_with_attached()
-		var table := CoherencyChecker.LinkTable.new(models)
+		var table := FrozenLinkTable.new(models)
 		var result := CoherencyChecker.check_unit_coherency(unit)
 		assert_bool(result.valid).override_failure_message("case %d %s" % [_k, str(positions)]) \
 			.is_equal(table.coherent_without({}, 9.0))

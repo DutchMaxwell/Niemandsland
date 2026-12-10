@@ -1519,6 +1519,32 @@ impl NmlCore {
         out
     }
 
+    /// The table's casualty order with the survivors' chain kept (`SoloController.chain_casualty_order`):
+    /// `casualty::chain_order_over` on `{"bases": [[x_m, z_m, y_m, radius_m, oval_w_mm, oval_d_mm]...] (the host's group,
+    /// joined heroes included), "order": [slot...] (the value order), "forced": [slot...] (wounded Tough bodies),
+    /// "max_chain_in", "max_picks" (-1 = all)}`; slots index `bases`. Returns the slots in removal order.
+    #[func]
+    fn casualty_chain_order(&self, query_json: GString) -> PackedInt64Array {
+        use nml_core::casualty::{chain_order_over, ChainBase};
+        use nml_core::geom::BaseShape;
+        let q: serde_json::Value = serde_json::from_str(&query_json.to_string()).unwrap_or_default();
+        let num = |v: &serde_json::Value, i: usize| v.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0);
+        let slots = |k: &str| -> Vec<usize> { q[k].as_array().map_or(Vec::new(), |a| a.iter().filter_map(|x| x.as_u64()).map(|x| x as usize).collect()) };
+        let bases: Vec<ChainBase> = q["bases"].as_array().cloned().unwrap_or_default().iter().map(|b| {
+            let (w, d) = (num(b, 4), num(b, 5));
+            let shape = if w > 0.0 && d > 0.0 { BaseShape::Oval { w_mm: w, d_mm: d, yaw: 0.0 } } else { BaseShape::Round };
+            ChainBase { p: [num(b, 0), num(b, 2), num(b, 1)], shape, r: num(b, 3) }
+        }).collect();
+        let mut forced = vec![false; bases.len()];
+        for s in slots("forced").into_iter().filter(|&s| s < bases.len()) {
+            forced[s] = true;
+        }
+        let order: Vec<usize> = slots("order").into_iter().filter(|&s| s < bases.len()).collect();
+        let picks = q["max_picks"].as_i64().filter(|&k| k >= 0).map(|k| k as usize);
+        let max_chain = q["max_chain_in"].as_f64().unwrap_or(9.0);
+        chain_order_over(&bases, order, &forced, max_chain, picks).into_iter().map(|s| s as i64).collect()
+    }
+
     /// A mission's distance gates for a unit a player placed (`deployment::gate_break`). `query_json`: `{"unit": [base...],
     /// "enemies": [base...], "friends": [base...], "markers": [[x_m, z_m]...], "gates": {"min_from_enemy_in",
     /// "min_from_marker_in", "max_from_friend_in"}}`, a base `[x_m, z_m, radius_m]`. Returns `{"kind": "" | "enemy" |
@@ -1846,6 +1872,14 @@ impl NmlCore {
     #[func]
     fn arrival_turn(&mut self, query_json: GString) -> VarDictionary {
         self.deploy_call("arrival_turn", || deploycall::arrival(&query_json.to_string()))
+    }
+
+    /// D7 — one held unit's arrival window (`deployment::arrival_round` / `may_arrive`): `row_json` = `{key, rapid,
+    /// return_round, mission_round}` (the `arrival_turn` row). Returns `{"earliest" (-1 = no date yet), "now" (may it
+    /// arrive at the start of `round`)}`; `{}` + `last_error()` on a bad row.
+    #[func]
+    fn arrival_window(&mut self, row_json: GString, round: i64) -> VarDictionary {
+        self.deploy_call("arrival_window", || deploycall::window(&row_json.to_string(), round))
     }
 
     /// The AI side's deployment draws after the fill (`split_into_groups`, `assign_sections`, `placement_order`).
