@@ -2466,7 +2466,6 @@ static func _present(main, unit: GameUnit, target: GameUnit, shots: Array, st: D
 	var kind := str(a.get("kind", ""))
 	# Step 42c-2: the rows at the first hit roll, or at the end; never at a refusal (the table then writes them).
 	if not st.has("rolling") and (ev == "done" or (ev == "throw" and kind == "attack")):
-		_spend_tag(main, target)
 		st["rolling"] = _record_shots(main, unit, target, shots, st["moved"])
 	shots = st.get("rolling", shots)
 	var n: int = st["n"]
@@ -2613,9 +2612,6 @@ static func say_old_flow_target(main) -> void:
 static func _present_human(main, unit: GameUnit, target: GameUnit, shots: Array, st: Dictionary, ev: String, a: Dictionary,
 		faces: Array) -> void:
 	var kind := str(a.get("kind", ""))
-	if not st.has("tagged") and (ev == "done" or (ev == "throw" and kind == "attack")):
-		st["tagged"] = true
-		_spend_tag(main, target)
 	var n: int = st["n"]
 	var prev := str((shots[clampi(n - 1, 0, shots.size() - 1)]["profile"] as Dictionary).get("name", "weapon"))
 	if ev == "throw" and kind == "attack":
@@ -3230,9 +3226,10 @@ const BEAT_STAMPS := ["mind_control_moved_round", "piercing_spot_round", "spot_r
 	"reckless_rolled_round", "reckless_ap_round", "reckless_backfire_round"]
 ## Marker pools whose first writer is the rules core when the beats guard holds pre-attack beats (`_beat_actor != null`).
 const BEAT_POOLS := ["piercing_tag_markers", "tag_markers", "spot_markers"]
-## Marker pools only the rules core writes: it places them (the Spotter's 4+, R5; the Precision Tag beat) and spends them (the
-## table's spends left with #3566), so a count that differs from the table's lands as the core's own write, never a split.
-const CORE_POOLS := ["spot_markers", "tag_markers"]
+## Marker pools only the rules core writes: it places them (the Spotter's 4+, R5; the Precision and Piercing Tag beats) and spends
+## them (the table's spends left with #3566; the Piercing spend and its line are the core's too), so a count that differs from the
+## table's lands as the core's own write, never a split.
+const CORE_POOLS := ["spot_markers", "tag_markers", "piercing_tag_markers"]
 
 
 ## P4.0-4e: the per-unit once-per-round stamps the delta now carries (inventory class (a)). The table's own writer
