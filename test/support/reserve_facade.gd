@@ -26,6 +26,13 @@ static func keep_waiting(main: Node) -> void:
 	main._solo_deploy_ui_btn2.pressed.emit()
 
 
+## Every model of `gu` dies and the table hears it (the battle-log death signal, as a volley parks its casualties).
+static func destroy_unit(main: Node, gu: GameUnit) -> void:
+	for m in gu.models:
+		(m as ModelInstance).is_alive = false
+	main._on_battle_log_dead((gu.models[0] as ModelInstance).node, true)
+
+
 ## The host's set-aside of off-table Ambush units (online: both sides, the flag synced to the guest).
 static func set_aside_offtable_ambush(main: Node) -> void:
 	main._set_aside_offtable_ambush()
