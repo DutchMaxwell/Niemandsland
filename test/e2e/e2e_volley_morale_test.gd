@@ -289,9 +289,9 @@ func test_hero_click_allocation_volley_triggers_half_strength_morale(timeout := 
 	assert_int(hero.get_alive_count()) \
 		.override_failure_message("fixture: the Tough(3) hero must survive the leftover wounds once the host is gone\n%s" % _log_text()) \
 		.is_equal(1)
-	assert_bool(_main._solo_below_half_strength(squad)) \
+	assert_array([SoloController.combined_alive(squad), SoloController.combined_total(squad)]) \
 		.override_failure_message("fixture: 1 of 2 combined models must read as half strength or less") \
-		.is_true()
+		.is_equal([1, 2])
 
 	assert_array(_morale_lines()) \
 		.override_failure_message("the joined unit stands at 1 of 2 models (half strength or less) after the volley, but NO morale test was rolled — the combined-chain trigger (NML-966) must still fire when the HOST is the model that died.\n%s" % _log_text()) \
@@ -341,9 +341,9 @@ func test_deadly_only_volley_triggers_half_strength_morale(timeout := 120000) ->
 	assert_int(alive) \
 		.override_failure_message("fixture: the volley had to leave 1-2 of 4 models alive (half or less, not wiped) through Deadly(3) alone — it left %d\n%s" % [alive, log]) \
 		.is_between(1, 2)
-	assert_bool(_main._solo_below_half_strength(squad)) \
+	assert_int(SoloController.combined_total(squad)) \
 		.override_failure_message("fixture: %d of 4 models must read as half strength or less" % alive) \
-		.is_true()
+		.is_equal(4)
 
 	assert_array(_morale_lines()) \
 		.override_failure_message("NML-966 (gap B) — the squad dropped to %d of 4 models (half strength or less) through Deadly(3) alone, but NO morale test was rolled: `landed` only pools the non-Deadly/Takedown wounds (main.gd:3068), so a volley whose casualties are entirely Deadly never satisfies the `if landed > 0` gate (main.gd:3080).\n%s" % [alive, log]) \

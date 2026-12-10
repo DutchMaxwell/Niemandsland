@@ -176,7 +176,6 @@ _solo_announce_spell_effect 2
 _solo_apply_difficulty 6
 _solo_apply_mission_if_chosen 21
 _solo_apply_picked_wound 1
-_solo_apply_regeneration 5
 _solo_apply_strafing 6
 _solo_apply_wounds 23
 _solo_ask_split_fire 4
@@ -186,7 +185,6 @@ _solo_auto_point_click 2
 _solo_auto_point_dwell 1
 _solo_auto_saves 3
 _solo_begin_rapid_ambush_round_one 1
-_solo_below_half_strength 2
 _solo_board_prompt 3
 _solo_both_ai 13
 _solo_both_ai_opening 1
@@ -241,14 +239,11 @@ _solo_growth_markers 2
 _solo_growth_on_kill 4
 _solo_growth_round_start 16
 _solo_has_los 4
-_solo_has_regeneration 3
 _solo_hide_toast 6
 _solo_hotseat_automatic 2
 _solo_hover_enemy 2
 _solo_hover_sighted_count 4
 _solo_human_strafing 2
-_solo_ignore_group_key 1
-_solo_ignore_wounds 2
 _solo_interactive_grade 8
 _solo_is_ai_unit 12
 _solo_log_ambush_variant_lines 1
@@ -270,7 +265,6 @@ _solo_mobile_marker_round_start 3
 _solo_modeled_rules_for 2
 _solo_model_pick 44
 _solo_mods_of_chain 5
-_solo_morale_test 34
 _solo_pending_replies 29
 _solo_phase_gates 5
 _solo_pick_interference 2
@@ -289,7 +283,6 @@ _solo_rapid_ambush_round_one 1
 _solo_rapid_round_one_done 3
 _solo_reach_note 2
 _solo_record_spell_mod 22
-_solo_regen_pick 12
 _solo_release_slot_to_human 3
 _solo_relic_drop_gen 1
 _solo_relic_drop_timeout 1
@@ -322,7 +315,6 @@ _solo_spell_mods 36
 _solo_spell_tokens_active 19
 _solo_spend_once_mods 1
 _solo_spend_piercing_tag 1
-_solo_spend_shot_feats 1
 _solo_split_abort 1
 _solo_split_commit 2
 _solo_split_declare_second 2
@@ -347,7 +339,7 @@ _solo_unit_held 1
 _solo_unit_los_height_m 4
 _solo_unmodeled_logged 3
 _solo_update_los_line 2
-_solo_validate_target 23
+_solo_validate_target 5
 _solo_vengeance_on_destroyed 1
 _solo_versatile_latch_read 1
 _solo_vip_setup 1

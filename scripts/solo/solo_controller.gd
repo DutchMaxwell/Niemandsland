@@ -175,7 +175,7 @@ const MELEE_REACH_IN_V36 := 3.0     # rules 3.6 strike reach across (MEL-08, EPO
 const MELEE_VERTICAL_IN_V36 := 3.0  # rules 3.6 strike reach up or down (MEL-08, EPOCH_73_V36)
 const BASE_CONTACT_IN := 1.0       # nominal centre-to-centre gap of two standard ~25 mm bases at contact (~1")
 ## A charge closes the REAL base-to-base gap plus this hair so the nearest models land firmly in contact
-## (the target's body-only planner zone clamps them to exact contact; snap_charge clears any residual).
+## (the target's body-only planner zone clamps them to exact contact; the core door's charge snap clears any residual).
 ## Not a rule value — a contact epsilon (field-test finding 3: a charge within band fell short of contact).
 const CHARGE_CONTACT_MARGIN_IN := 0.25
 ## THE table's engage distance (GF/AoF Advanced Rules v3.5.1 p.8/p.9): the base-edge gap within which
@@ -298,11 +298,6 @@ var ambush_reserve: Array = []
 ## Battle-log line the LAST reserve arrival owes (Ambush Beacon applied / a nearby beacon that did not
 ## apply); "" when the arrival was plain. The presentation layer prints it — the controller never logs.
 var last_arrival_note: String = ""
-## Deploy context stashed by deploy_army so the round-2 ambush arrival reuses the same objectives +
-## terrain classification (goal 003 P1).
-var _deploy_objectives: Array = []
-var _deploy_blocked_normal: Callable = Callable()
-var _deploy_blocked_flying: Callable = Callable()
 ## What the last activate_next_ai_unit did: {unit, target, action, can_shoot, dist_in} — main reads it
 ## to resolve shooting (P3) and the charge melee (P4).
 var last_report: Dictionary = {}
@@ -313,6 +308,9 @@ var _peeked_unit: GameUnit = null
 ## The presentation layer replays them as glide animation + base-width corridors; purely observational —
 ## positions are applied/broadcast before this is read.
 var last_move_paths: Array = []
+## Deploy context stashed by deploy_begin so the round-2 ambush arrival reuses the same objectives
+## (goal 003 P1).
+var _deploy_objectives: Array = []
 var _cargo_wait_logged: Dictionary = {}   # TC-081: one "waits inside" record per unit+round
 var _planner_intent: Dictionary = {}      # R3: rollout pick cached unit->act (consumed by _solve_planner)
 var _round_first_slot: Dictionary = {}    # D-wave: round -> slot that activated FIRST (seat detection)
@@ -1635,44 +1633,23 @@ const FUTILE_CHARGE_EV := 0.2
 ## and data-less imports charge exactly as before — the same missing-data discipline as the
 ## split-fire bearer fix). The gate refuses only what the data AFFIRMATIVELY shows is hopeless.
 ## NML-1026 (body campaign F2): ONE charge-legality truth for every adoption
-## path (clone/planner/position solver). Mirrors the tree's RULE gates — band
-## (incl. Melee Shrouding), aircraft, and the p.11 difficult cap. Futility and
-## the dangerous toll are EV PREFERENCES, not legality — the adopting brain may
+## path (clone/planner/position solver): the rules core's charge gate (`NmlCore.charge_gate`: aircraft, the band
+## incl. Melee Shrouding, the p.11 difficult cap, the executable corridor); this words its first failing clause.
+## Futility and the dangerous toll are EV PREFERENCES, not legality — the adopting brain may
 ## overrule those knowingly; it may never break a rule.
 func charge_illegal_why(unit: GameUnit, tgt: GameUnit, band_in: float) -> String:
-	if is_aircraft(tgt):
-		return "aircraft cannot be charged"
 	var gap := nearest_melee_gap_in(unit, tgt)
 	# #845 option (b): the target's attackers-side Rapid Charge grant (Mark record) extends the
 	# band for THIS charge by the granting rule's own rush_mod.
 	var band := melee_shroud_charge_in(band_in + rapid_charge_reach_bonus_in(unit, tgt), tgt, _round_now())
-	if gap > band:
-		return "out of charge band (%.1f\" > %.1f\")" % [gap, band]
-	if _charge_capped_by_difficult(unit, unit_centre(unit), unit_centre(tgt), gap):
-		return "difficult cap (%s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
-	var probe := charge_path_probe(unit, tgt, band)
-	if not bool(probe.get("reachable", true)):
-		return "corridor cannot reach contact within %.1f\"" % float(probe["effective_band_in"])
-	return ""
-
-
-## Head wave 1: the same RULE gates for the planner's IMAGINATION. The adoption
-## re-gate (NML-1026) stopped illegal charges from executing, but the planner kept
-## proposing them (~1.3/game across the cycle-7 book, 1268x difficult cap) and burned
-## search budget on fantasies. Coordinates come from the SIM state (valid for imagined
-## positions too — the corridor probe takes arbitrary points); unit-static facts
-## (aircraft, Shrouding, Strider/Flying, base radius) read the live units.
-## NML-1038: the p.11 difficult cap applied to a MOVE-TO-POINT reach test — the
-## urgency/round-planner twin of _charge_capped_by_difficult (match 22.08.: the
-## final-round urgency rushed at a 13" marker the cap held to 6" and stranded
-## 10.4" short — a volley traded for nothing).
-func reach_capped_by_difficult(unit: GameUnit, to: Vector3, dist_in: float) -> bool:
-	if dist_in <= DIFFICULT_MOVE_CAP_IN or dist_in == INF:
-		return false
-	if unit.has_special_rule("Strider") or unit.has_special_rule("Flying"):
-		return false
-	var probe_r := _move_base_radius_m(_moving_models(unit))
-	return _corridor_forced_through(unit_centre(unit), to, TerrainRules.PathCheck.DIFFICULT, probe_r)
+	var gate := CoreActivation.charge_gate(self, unit, tgt, band, gap)
+	match str(gate["clause"]):
+		"": return ""
+		"aircraft": return "aircraft cannot be charged"
+		"band": return "out of charge band (%.1f\" > %.1f\")" % [gap, band]
+		"difficult": return "difficult cap (%s)" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
+		"corridor": return "corridor cannot reach contact within %.1f\"" % float(gate["effective_band_in"])
+	return str(gate["reason"])
 
 
 func melee_futile_against(unit: GameUnit, target_unit: GameUnit) -> bool:
@@ -1996,20 +1973,19 @@ func _act(unit: GameUnit) -> Dictionary:
 	# Bug 22 (PDF p.11): a charge needing more than the 6" difficult cap whose every corridor to the
 	# target crosses difficult terrain would be CAPPED SHORT — it is no legal intent, so the tree never
 	# sees it as available (the wasted "charge falls short" activations from the live tests).
-	var charge_capped := _charge_capped_by_difficult(unit, centre, tcentre, charge_gap)
+	# The rules core judges the cap and the corridor (`CoreActivation.charge_gate`), each clause on its own.
+	var charge_gate := CoreActivation.charge_gate(self, unit, target_unit, charge_band, charge_gap)
+	var charge_capped := bool(charge_gate.get("difficult", false))
 	if charge_capped and charge_gap <= charge_band:
 		record_decision({"kind": "mission", "unit": unit.get_name(),
 			"rule": "Difficult cap (%s): every charge corridor crosses difficult terrain and the gap exceeds 6\" — the charge cannot reach, the tree fights on without it" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
 			"candidates": [], "chosen": "charge unavailable (difficult cap)", "why": "difficult-capped charge",
 			"data": {"gap_in": charge_gap, "cap_in": DIFFICULT_MOVE_CAP_IN}})
 	# #183: deterministic charges get one real-corridor proof before the tree may
-	# see them. Cheap rule gates stay first; the pure probe neither moves models nor
-	# consumes planner/RNG/log state.
-	var charge_probe: Dictionary = {}
-	var charge_corridor_blocked := false
-	if charge_gap <= charge_band and not target_is_aircraft and not charge_capped:
-		charge_probe = charge_path_probe(unit, target_unit, charge_band)
-		charge_corridor_blocked = not bool(charge_probe.get("reachable", true))
+	# see them. The gate probes the corridor only when the cheap rule clauses pass; the pure probe
+	# neither moves models nor consumes planner/RNG/log state.
+	var charge_probe: Dictionary = charge_gate if bool(charge_gate.get("probed", false)) else {}
+	var charge_corridor_blocked := not bool(charge_gate.get("reachable", true))
 	# Quick Shot (army-book, grill round 2 cut A: "may shoot after using Rush actions"): the unit's
 	# move-and-shoot band is its RUSH distance, so the tree, the solver and the post-move gates all
 	# measure the same working reach. GH #325 — a spell-granted Quick Shot (the target's
@@ -2077,7 +2053,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	# NML-1038: urgency must promise only what the legs can deliver — a corridor forced
 	# through difficult ground caps this activation's reach at 6" (p.11).
 	var seize_reach := rush
-	if has_obj and reach_capped_by_difficult(unit, obj_pos, obj_dist):
+	if has_obj and CoreActivation.reach_capped(self, unit, [obj_pos], [obj_dist])[0]:
 		seize_reach = DIFFICULT_MOVE_CAP_IN
 	if _is_final_round() and has_obj and (diff2 == null or diff2.mission_focus >= 1.0) \
 			and int(dec["toward"]) == AiDecision.Toward.ENEMY \
@@ -2435,7 +2411,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	# shoot after it); a Slow unit's Advance is shorter than the cap, so the Rush still gains ground.
 	if action == AiDecision.Action.RUSH and not quick_shot and shoot_range > 0 \
 			and goal_dist > DIFFICULT_MOVE_CAP_IN \
-			and reach_capped_by_difficult(unit, goal, goal_dist) \
+			and CoreActivation.reach_capped(self, unit, [goal], [goal_dist])[0] \
 			and DIFFICULT_MOVE_CAP_IN <= advance \
 			and target_unit != null and enemy_dist - DIFFICULT_MOVE_CAP_IN <= float(shoot_range) \
 			and _has_los(unit, target_unit):
@@ -2654,13 +2630,12 @@ const PREVIEW_STATE := ["last_move_paths", "last_flow_order", "last_move_budget_
 
 
 ## Automodus step 1.2 (#1828): the landing preview is the ONE executor in a sandbox, never a second
-## truth. execute_intent (plus the charge snap main's _run_human_attack makes when the charge reaches)
-## runs under _preview_depth: no broadcast, no decision record, no move record, no cast plan. The
+## truth. execute_intent (a charge lands on the core move door's snap) runs under _preview_depth: no
+## broadcast, no decision record, no move record, no cast plan. The
 ## landing is read, `probe` reads its lines while the models still stand there, then the models and
 ## every executor scratch field go back. Returns {landing: [{model, pos, radius_m}], can_shoot, lines}.
 func preview_intent(intent: Dictionary, probe := Callable()) -> Dictionary:
 	var unit := intent["unit"] as GameUnit
-	var target := intent.get("target") as GameUnit
 	var models := _moving_models(unit)
 	var spots := _positions_of(models)
 	var saved := {}
@@ -2669,9 +2644,6 @@ func preview_intent(intent: Dictionary, probe := Callable()) -> Dictionary:
 		saved[field] = value.duplicate(true) if value is Array or value is Dictionary else value
 	_preview_depth += 1
 	var report := execute_intent(intent.duplicate(), ActIntent.blank_report(unit))
-	if int(intent["action"]) == AiDecision.Action.CHARGE and target != null \
-			and nearest_melee_gap_in(unit, target) <= MELEE_ENGAGE_IN:
-		snap_charge(unit, target)
 	var landing: Array = []
 	for m in models:
 		landing.append({"model": m, "pos": (m as ModelInstance).node.global_position,
@@ -3433,36 +3405,6 @@ func _commander_ranged_hold(unit: GameUnit, target: GameUnit, weapons: Array, ac
 		"data": {"grade": diff.grade_name, "order": "hold_fire", "continuity": continuity,
 			"since_round": since, "rounds_held": held, "tier": tier, "target": target.get_name()}})
 	return {"why": "commander hold-and-shoot standing order — keep the clean shot"}
-
-
-## Bug 22 (GF v3.5.1 p.11, wording verified): "if ANY model in a unit moves in or through difficult
-## terrain at any point of its move, then ALL models may not move more than 6"" — a charge needing
-## more than the cap whose EVERY corridor to the target crosses difficult terrain cannot reach.
-## Probes the straight corridor plus two ±4" dogleg corridors; any difficult-free corridor keeps the
-## charge available (the planner then routes around). Strider/Flying ignore difficult (p.13).
-func _charge_capped_by_difficult(unit: GameUnit, from: Vector3, to: Vector3, gap_in: float) -> bool:
-	if gap_in <= DIFFICULT_MOVE_CAP_IN or gap_in == INF:
-		return false
-	if unit.has_special_rule("Strider") or unit.has_special_rule("Flying"):
-		return false
-	# Edge-aware probes (2026-07-22 gate refinement): since the cap trigger keys on the BASE EDGE,
-	# the declaration gate must probe with the same radius — a corridor whose centre line is clear
-	# but whose base-width grazes difficult ground WILL be capped, so the tree must not call the
-	# charge available (the honest falls-short from the field validation, seed 21002 R2).
-	var probe_r := _move_base_radius_m(_moving_models(unit))
-	return _corridor_forced_through(from, charge_probe_end(from, to, gap_in), TerrainRules.PathCheck.DIFFICULT, probe_r)
-
-
-## G4-T8 (EPOCH_73_V36): the far end of the cap gate corridor is the CONTACT point (gap_in along the line from
-## `from` toward `to`), not the target centre: forest under the target own base is no part of the charger leg.
-## Below 73, and when the target is nearer than the gap, the centre stands. Twins: BattleSim.charge_illegal_plain,
-## core gate::charge_illegal_tuned.
-static func charge_probe_end(from: Vector3, to: Vector3, gap_in: float) -> Vector3:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36:
-		return to
-	var dist := Vector2(to.x - from.x, to.z - from.z).length()
-	var reach := gap_in * INCHES_TO_METERS
-	return to if dist <= reach else from.lerp(to, reach / dist)
 
 
 ## Shared corridor probe (#316 extraction — the difficult cap's exact geometry): the straight
@@ -5386,6 +5328,57 @@ static func model_base_radius_m(model: ModelInstance) -> float:
 	return shape.bounding_radius()
 
 
+## One model's sight shape for the core (an `NmlSight` blocker row): where it stands, its circumscribing base radius (the
+## one radius truth above) and its base axes in mm (0, 0 = round), so the core reads the height off its own table.
+static func sight_row(model: ModelInstance) -> PackedFloat64Array:
+	var node: Node3D = model.node if model != null else null
+	var pos: Vector3 = node.global_position if node != null and is_instance_valid(node) else Vector3.ZERO
+	var axes := sight_axes_mm(model)
+	return PackedFloat64Array([pos.x, pos.y, pos.z, model_base_radius_m(model), axes.x, axes.y])
+
+
+## The base axes (mm) of an OVAL model - its ACTUAL base, a per-model Tough upgrade included - else (0, 0) for round.
+static func sight_axes_mm(model: ModelInstance) -> Vector2:
+	if model == null or model.unit == null or model.unit.unit_properties == null:
+		return Vector2.ZERO
+	var tough: int = int(model.properties.get("tough", 0)) if model.properties else 0
+	var props: Dictionary = OPRArmyManager.effective_base_props(model.unit.unit_properties, tough)
+	if not props.get("base_is_oval", false):
+		return Vector2.ZERO
+	return Vector2(float(props.get("base_width_mm", 32)), float(props.get("base_depth_mm", 32)))
+
+
+## A model's height (metres) off the core's base table at the game's rules epoch (`NmlSight.shaped_height_m`): the eye
+## every sight caller uses. A null model is a 32 mm infantry model.
+static func sight_height_m(model: ModelInstance) -> float:
+	var axes := sight_axes_mm(model)
+	if _sight_heights == null:
+		_sight_heights = ClassDB.instantiate("NmlSight")
+	return float(_sight_heights.shaped_height_m(model_base_radius_m(model), axes.x, axes.y, AiActRecorder.rules_epoch))
+
+
+static var _sight_heights: Object = null
+
+
+## Representative sight height (METRES) of a unit: its TALLEST alive model incl. attached heroes, each off the core's
+## table, floored at a 32 mm infantry model (core `sight::unit_height_m`). The shooting gate's cylinder and the sight
+## fan's eye both read it.
+static func unit_sight_height_m(unit: GameUnit) -> float:
+	var h: float = sight_height_m(null)
+	if unit == null:
+		return h
+	var members: Array = [unit]
+	if unit.has_method("get_attached_heroes"):
+		members = members + unit.get_attached_heroes()
+	for mm in members:
+		var member := mm as GameUnit
+		if member == null:
+			continue
+		for m in member.get_alive_models():
+			h = maxf(h, sight_height_m(m))
+	return h
+
+
 ## The largest base radius among the moving models (unit + attached heroes) — the planner clearance.
 func _move_base_radius_m(models: Array) -> float:
 	var r := SeparationChecker.DEFAULT_BASE_RADIUS_M
@@ -6932,11 +6925,11 @@ func _plan_for_round() -> Dictionary:
 		# capped FIRST leg in the planner's arrival math (p.11) — data, not a callable,
 		# so the pure core stays pure.
 		var capped: Array = []
-		for m in markers_in:
-			var md: Dictionary = m
-			var d_in := MoveIntent.distance_inches(unit_centre(gu), md["pos"] as Vector3)
-			if reach_capped_by_difficult(gu, md["pos"] as Vector3, d_in):
-				capped.append(int(md["index"]))
+		var caps := CoreActivation.reach_capped(self, gu, markers_in.map(func(md: Dictionary) -> Vector3: return md["pos"]),
+			markers_in.map(func(md: Dictionary) -> float: return MoveIntent.distance_inches(unit_centre(gu), md["pos"])))
+		for k in markers_in.size():
+			if bool(caps[k]):
+				capped.append(int((markers_in[k] as Dictionary)["index"]))
 		units_in.append({"key": gu.unit_id, "name": gu.get_name(), "centre": unit_centre(gu),
 			"band_in": float(move_bands_for_unit(gu, movement_range).get("rush", 12.0)),
 			"ev_best": _plan_ev_of(gu), "capped_markers": capped})
@@ -8776,7 +8769,7 @@ func _charge_move(unit: GameUnit, target: GameUnit, band_in: float) -> int:
 	# the target's body-only zone is an unreachable Theta* goal, so the router returned a straight line and the
 	# model STALLED at the first obstacle instead of bending around it (the detour never happened). Aimed at
 	# the boundary the goal is reachable, the route bends around obstacles, and the model lands at contact; any
-	# sub-epsilon residual is closed by the melee snap (snap_charge, within MELEE_ENGAGE_IN). Capped at the band.
+	# sub-epsilon residual is closed by the core move door's charge snap. Capped at the band.
 	var travel := minf(band_in, gap)
 	var centre := unit_centre(unit)
 	var goal := centre + Vector3(dir.x, 0.0, dir.y) * (travel * INCHES_TO_METERS)
@@ -8815,57 +8808,9 @@ static func trails_cross_unit_bases(trails: Array, target_models: Array, extra_r
 	return false
 
 
-## Charge snap (field-test finding 5): rigidly translate the whole charging unit so its NEAREST model lands
-## in clean base contact with the nearest enemy model, PRESERVING formation and thereby bringing the rest of
-## the unit forward in coherency — GF/AoF v3.5.1 p.8: "Charging models must move … to get into base contact
-## with an enemy model … or as close as possible, whilst still maintaining unit coherency." (The defender's
-## own pull-in — "all models from the target unit that are not in base contact … must move by up to 3” to
-## get into base contact … maintaining unit coherency", p.9 — is a SEPARATE rule, surfaced as a reminder.)
-## A rigid translation keeps every relative spacing, so coherency is preserved by construction. Returns the
-## snap distance in inches (0 when already in contact, or nothing to move). Positions broadcast for MP.
+## The charge snap of the last move, in inches: the core move door (`NmlCore.unit_move`) snaps a charge into base
+## contact itself (GF/AoF 3.6 Charge Moves) and reports `snap_in`; CoreActivation.unit_move stores it here.
 var last_core_snap_in := 0.0
-func snap_charge(charger: GameUnit, target: GameUnit, max_snap_in: float = -1.0) -> float:
-	var models := _moving_models(charger)
-	if models.is_empty():
-		return 0.0
-	var nv := nearest_charge_vector(charger, target)
-	var best_gap: float = float(nv.get("gap", INF))
-	var best_dir: Vector2 = nv.get("dir", Vector2.ZERO)
-	if best_gap <= SeparationChecker.BASE_CONTACT_EPSILON_INCHES:
-		var s := last_core_snap_in
-		last_core_snap_in = 0.0
-		return s
-	last_core_snap_in = 0.0
-	if best_gap == INF or best_dir == Vector2.ZERO:
-		return 0.0   # degenerate — nothing to snap
-	# Budget clamp (maintainer 2026-07-22, the 6.8" finding): the snap is MOVEMENT and must fit the
-	# remaining move budget. A clamped snap that cannot reach contact snaps nothing — the caller's
-	# falls-short branch handles it (p.8 "or as close as possible": no contact, no fight).
-	if max_snap_in >= 0.0 and best_gap > max_snap_in + SeparationChecker.BASE_CONTACT_EPSILON_INCHES:
-		return -best_gap   # negative = residual gap, contact NOT reached within budget
-	var delta2 := best_dir * (best_gap * INCHES_TO_METERS)
-	var delta := Vector3(delta2.x, 0.0, delta2.y)
-	var positions := _positions_of(models)
-	var moved: Array = []
-	for p in positions:
-		moved.append((p as Vector3) + delta)
-	_apply_model_positions(models, moved)
-	face_nearest_enemy(charger, target)
-	return best_gap
-
-
-## Remaining move budget (inches) after the last executed move: the activation budget minus the
-## LONGEST single-model path arc (the legality metric — p.11 difficult cap applies per model).
-## The charge snap spends from this remainder; 0 when the paths already consumed the budget.
-func last_move_remaining_in() -> float:
-	var max_arc := 0.0
-	for mp in last_move_paths:
-		var pts: Array = (mp as Dictionary).get("path", [])
-		var arc := 0.0
-		for i in range(maxi(0, pts.size() - 1)):
-			arc += MoveIntent.distance_inches(pts[i] as Vector3, pts[i + 1] as Vector3)
-		max_arc = maxf(max_arc, arc)
-	return maxf(0.0, last_move_budget_in - max_arc)
 
 
 ## PILE-IN (GF v3.5.1 p.9 "Determine Attacks", wording verified — live-test Bug 18): "Once all
@@ -9184,7 +9129,7 @@ static func _axis_scale(start: float, d: float, limit: float) -> float:
 ## split, D3 section per group (all-same re-roll), then one random unit at a time placed in its section
 ## as close as possible to the nearest objective — Scouts last, Ambush units into ambush_reserve.
 ## `zone` = the AI deployment zone in table XZ; `objectives` = XZ points; `blocked_normal` /
-## `blocked_flying` classify terrain for ground vs Strider/Flying units. Seeded → reproducible.
+## `blocked_flying` are not read (the rules core places by its own terrain). Seeded → reproducible.
 ## Returns {deployed, reserved, seed}.
 func deploy_army(zone: Rect2, objectives: Array, blocked_normal: Callable, blocked_flying: Callable, seed_value: int, gates: Dictionary = {}, zone_shapes: Array = []) -> Dictionary:
 	deploy_begin(zone, objectives, blocked_normal, blocked_flying, seed_value, gates, zone_shapes)
@@ -9196,7 +9141,7 @@ func deploy_army(zone: Rect2, objectives: Array, blocked_normal: Callable, block
 ## alternating turn); deploy_remaining() drains the queue (the one-click fallback and the fill-up
 ## when the human is out of units). Same rng draw order as the old all-at-once deploy_army, so a
 ## fixed seed still produces byte-identical placements.
-var _deploy_alt := {}   # {"zone", "queue", "all_units", "section_of", "occupied", "deployed", "seed", "forward_y", "blocked_normal", "blocked_flying"}
+var _deploy_alt := {}   # {"zone", "queue", "all_units", "section_of", "occupied", "deployed", "seed", "forward_y"}
 # D6a — Attack & Defend distance gates for the AI's main placements: {"min_from_enemy_in",
 # "max_from_friend_in", "min_from_marker_in"} in inches (a missing key = no such gate). {} = today's path.
 var _deploy_gates := {}
@@ -9204,17 +9149,14 @@ var _deploy_gates := {}
 var _deploy_zone_shapes: Array = []
 
 
-func deploy_begin(zone: Rect2, objectives: Array, blocked_normal: Callable, blocked_flying: Callable, seed_value: int, gates: Dictionary = {}, zone_shapes: Array = []) -> int:
+func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _blocked_flying: Callable, seed_value: int, gates: Dictionary = {}, zone_shapes: Array = []) -> int:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	_deploy_zone_shapes = zone_shapes
 	_deploy_gates = gates
-	# Stash the context so the round-2 ambush arrival reuses the same objectives + terrain rules.
+	# Stash the context so the round-2 ambush arrival reuses the same objectives.
 	_deploy_objectives = objectives
-	_deploy_blocked_normal = blocked_normal
-	_deploy_blocked_flying = blocked_flying
-	_deploy_alt = {"queue": [], "scout_queue": [], "deployed": 0, "seed": seed_value,
-		"blocked_normal": blocked_normal, "blocked_flying": blocked_flying}
+	_deploy_alt = {"queue": [], "scout_queue": [], "deployed": 0, "seed": seed_value}
 	# #230 (official Solo rules p.58): "the AI must always place random units in each
 	# [transport], trying to fill up its cargo limit" — filled BEFORE the queue build, so
 	# cargo rides its transport (S1.5) instead of deploying as its own drop. Lists without
@@ -9274,7 +9216,7 @@ func deploy_begin(zone: Rect2, objectives: Array, blocked_normal: Callable, bloc
 		# B12: item-granted Ambush/Scout count too (has_special_rule alone missed upgrade grants).
 		# S1.5 (community #160): embarked cargo is never independently set aside — it rides
 		# its transport's reserve and arrives inside it.
-		var is_ambush: bool = unit_has_ambush(u) and army_manager.transport_of(u) == null
+		var is_ambush: bool = bool(reserve_claim_of(u)["reserve"]) and army_manager.transport_of(u) == null
 		flags.append({"id": i, "scout": unit_has_scout(u), "ambush": is_ambush})
 		if is_ambush:
 			u.unit_properties["ambush_reserve"] = true   # held off-table → not activatable until it arrives
@@ -9319,8 +9261,7 @@ func deploy_begin(zone: Rect2, objectives: Array, blocked_normal: Callable, bloc
 		scout_ids[int(id)] = true
 	_deploy_alt = {"zone": zone, "queue": main_queue, "scout_queue": scout_queue,
 		"all_units": all_units, "section_of": section_of, "occupied": [], "deployed": 0,
-		"seed": seed_value, "forward_y": forward_y, "scout_ids": scout_ids,
-		"blocked_normal": blocked_normal, "blocked_flying": blocked_flying}
+		"seed": seed_value, "forward_y": forward_y, "scout_ids": scout_ids}
 	_deploy_alt["main_total"] = main_queue.size()
 	return main_queue.size() + scout_queue.size()
 
@@ -9591,7 +9532,7 @@ func deploy_finish() -> void:
 			"zones": _deploy_zone_shapes_of.get(unit, []) if _deploy_zone_of.has(unit) else []})
 		units.append(unit)
 	var core: Object = ClassDB.instantiate("NmlCore")
-	var q := {"units": rows, "tray": tray, "table_ft": [half.x * 2.0 / 0.3048, half.y * 2.0 / 0.3048]}
+	var q := {"units": rows, "tray": tray, "table_ft": [half.x * 2.0 / 0.3048, half.y * 2.0 / 0.3048], "rules_epoch": AiActRecorder.rules_epoch}
 	var res: Dictionary = core.call("deploy_settle", JSON.stringify(q, "", false, true), AiActRecorder._terrain_line(terrain_type_at))
 	if res.is_empty():
 		push_error("NmlCore.deploy_settle refused the finish: %s" % str(core.call("last_error")))
@@ -9838,7 +9779,7 @@ const INFILTRATE_MIN_ENEMY_DIST_M := 0.0762   # Bug 26 (army-book Infiltrate, AP
 ## Infiltrate-family ALIASES (Surprise Attack, "grants": "Infiltrate" in the maps) count too — and
 ## an alias entry's own `min_enemy_dist_in` wins (aofr Surprise Attack: 1").
 func _reserve_min_enemy_dist_m(unit: GameUnit) -> float:
-	if unit == null or (not unit.has_special_rule(RULE_INFILTRATE) and not _carries_infiltrate_alias(unit)):
+	if unit == null or (not unit.has_special_rule(RULE_INFILTRATE) and not bool(reserve_claim_of(unit)["infiltrate_alias"])):
 		return AMBUSH_MIN_ENEMY_DIST_M
 	var fallback_in := INFILTRATE_MIN_ENEMY_DIST_M / INCHES_TO_METERS
 	return float(RulesRegistry.best_primitive_param(unit, RULE_INFILTRATE, "min_enemy_dist_in", fallback_in)) * INCHES_TO_METERS
@@ -10397,7 +10338,7 @@ func ambush_redeploy_ai_decision(gu: GameUnit) -> Dictionary:
 ## it — an embarked unit is inside the hull (not on the table) and only the transport holds a reserve
 ## flag — so the once-per-game use rides on the rule-bearing unit and the cargo simply comes along.
 func ambush_redeploy_withdraw(gu: GameUnit, round_no: int) -> int:
-	if not can_ambush_redeploy(gu):
+	if not ambush_redeploy_allowed(gu):
 		return 0
 	_sync_unit_latch(gu, "ambush_redeploy_used", true)
 	gu.unit_properties["ambush_reserve"] = true
@@ -10609,7 +10550,7 @@ func set_aside_human_ambush() -> Array:
 			continue
 		if army_manager.transport_of(gu) != null:
 			continue   # S1.5 (community #160): embarked cargo rides its transport's reserve
-		if unit_has_ambush(gu):
+		if bool(reserve_claim_of(gu)["reserve"]):
 			gu.unit_properties["ambush_reserve"] = true
 			out.append(gu)
 	return out
@@ -10619,6 +10560,44 @@ func set_aside_human_ambush() -> Array:
 ## item_grants, not in the unit's direct special_rules — has_special_rule missed it, so the unit was
 ## never set aside and the round-2 prompt had nothing to ask about. Direct rule OR item-granted.
 ##
+## D7 (M3) — the Ambush reserve claim, asked of the rules core (`NmlCore.reserve_claim`): {reserve, alias,
+## counts_as, infiltrate_alias}. GF v3.6 Ambush: "May be set aside before deployment"; Rapid Ambush and the
+## registry aliases that claim the family (Surprise Attack, …) count, Ambush Beacon / Re-Deployment do not.
+static var _claim_core: Object = null
+static func reserve_claim_of(gu: GameUnit) -> Dictionary:
+	if gu == null:
+		return {"reserve": false, "alias": "", "counts_as": "", "infiltrate_alias": false}
+	return reserve_claim_of_profile(BattleSim._unit_profile(gu))
+
+
+## The same claim for a bare profile dictionary (special_rules, item_grants, game_system, faction_folder): the tray
+## stages units before any GameUnit exists.
+static func reserve_claim_of_profile(profile: Dictionary) -> Dictionary:
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	return _claim_core.reserve_claim(profile, AiActRecorder.rules_epoch)
+
+
+## D7 (M6) — whether `gu` may use Ambush Re-Deployment now, asked of the rules core (`NmlCore.may_ambush_redeploy`):
+## the rule on every model (each living joined hero's own and item-granted rules), alive, not attached, not in
+## reserve, the once-per-game use unspent.
+static func ambush_redeploy_allowed(gu: GameUnit) -> bool:
+	if gu == null:
+		return false
+	var profile := BattleSim._unit_profile(gu)
+	var heroes: Array = []
+	for h in gu.get_attached_heroes():
+		var hero := h as GameUnit
+		if hero != null and hero.get_alive_count() > 0:
+			heroes.append(hero.get_special_rules() + BattleSim._granted_rules(hero))
+	profile["attached_hero_rules"] = heroes
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	return bool(_claim_core.may_ambush_redeploy(profile, gu.get_alive_count() > 0,
+		bool(gu.unit_properties.get("ambush_redeploy_used", false)),
+		bool(gu.unit_properties.get("ambush_reserve", false)), gu.is_attached()))
+
+
 ## Wave 1 of the Ambush variants: the names are matched EXACTLY. has_special_rule matches by PREFIX,
 ## so an "Ambush Beacon" or "Ambush Re-Deployment" carrier passed this gate and was set aside off the
 ## table although both deploy normally. Rapid Ambush and Surprise Attack are the true aliases —

@@ -7,7 +7,8 @@ use crate::actcall::not_ok;
 use crate::plain;
 use godot::prelude::*;
 use nml_core::mv::legal;
-use nml_core::mv::step::{Landing, MoveNotes, MoveRules};
+use nml_core::gate;
+use nml_core::mv::step::{ChargeReach, Landing, MoveNotes, MoveRules};
 use nml_core::state::State;
 use nml_core::terrain::Terrain;
 use nml_core::IN2M;
@@ -116,14 +117,7 @@ pub fn charge_reach_of(state: &State, t: &Terrain, unit: &str, target: &str, ban
         return not_ok("band_in must be a finite nonnegative number of inches");
     }
     let Some(r) = (MoveRules { rules_epoch }).charge_reach(state, t, si, ti, band_in, true) else {
-        return not_ok("the charge probe needs a board and live models");
-    };
-    let reason = if r.reaches {
-        String::new()
-    } else if r.failed_clauses == "overlap" {
-        "charge placement fails overlap".to_string()
-    } else {
-        format!("executable corridor cannot reach base contact within {:.1}\"", r.band_in_used)
+        return not_ok(NO_PROBE);
     };
     let mut d = VarDictionary::new();
     d.set("ok", true);
@@ -133,7 +127,87 @@ pub fn charge_reach_of(state: &State, t: &Terrain, unit: &str, target: &str, ban
     d.set("remaining_in", r.remaining_in);
     d.set("residual_in", r.residual_in);
     d.set("failed_clauses", r.failed_clauses.as_str());
+    d.set("reason", reach_reason(&r).as_str());
+    d
+}
+
+const NO_PROBE: &str = "the charge probe needs a board and live models";
+
+/// Why a charge corridor does not reach ("" when it does).
+fn reach_reason(r: &ChargeReach) -> String {
+    if r.reaches {
+        String::new()
+    } else if r.failed_clauses == "overlap" {
+        "charge placement fails overlap".to_string()
+    } else {
+        format!("executable corridor cannot reach base contact within {:.1}\"", r.band_in_used)
+    }
+}
+
+/// The charge declaration gate (`NmlCore.charge_gate`): the rule clauses of `gate::charge_clauses` (Aircraft, the band, the
+/// p.11 difficult cap), each judged on its own, then - only when all three pass and `probe` is set - the executable
+/// corridor (`MoveRules::charge_reach`, the `charge_reach` door's predicate). `band_in` carries the caller's Melee Shrouding
+/// and attackers-side Rapid Charge Mark, `gap_in` its nearest base-to-base gap, `from` / `to` the two unit centres (world
+/// metres). `clause` names the first that fails ("aircraft", "band", "difficult", "corridor"; "" = legal); the corridor
+/// reads as the table's probe (`reachable`, `effective_band_in`, `arc_in`, `remaining_in`, `residual_in`, `failed_clauses`,
+/// `reason`; `probed` false = not run, `reachable` true).
+#[allow(clippy::too_many_arguments)]
+pub fn charge_gate_of(state: &State, t: &Terrain, unit: &str, target: &str, band_in: f64, gap_in: f64, from: Vector3,
+    to: Vector3, probe: bool, rules_epoch: u32) -> VarDictionary {
+    let Some(&si) = state.roster.index.get(unit) else { return not_ok(&format!("unknown unit {unit}")) };
+    let Some(&ti) = state.roster.index.get(target) else { return not_ok(&format!("unknown target {target}")) };
+    if !band_in.is_finite() || band_in < 0.0 {
+        return not_ok("band_in must be a finite nonnegative number of inches");
+    }
+    let c = gate::charge_clauses(state, t, si, ti, band_in, gap_in, [from.x, from.y, from.z], [to.x, to.y, to.z], rules_epoch);
+    let mut d = VarDictionary::new();
+    d.set("ok", true);
+    d.set("aircraft", c.aircraft);
+    d.set("out_of_band", c.out_of_band);
+    d.set("difficult", c.difficult);
+    let (mut reachable, mut used, mut arc, mut remaining, mut residual) = (true, band_in, -1.0, -1.0, -1.0);
+    let (mut failed, mut reason) = (String::new(), String::new());
+    let probed = probe && !c.aircraft && !c.out_of_band && !c.difficult;
+    if probed {
+        match (MoveRules { rules_epoch }).charge_reach(state, t, si, ti, band_in, true) {
+            Some(r) => {
+                reason = reach_reason(&r);
+                (reachable, used, arc, remaining, residual) = (r.reaches, r.band_in_used, r.arc_in, r.remaining_in, r.residual_in);
+                failed = r.failed_clauses;
+            }
+            None => (reachable, reason) = (false, NO_PROBE.to_string()),
+        }
+    }
+    let clause = if c.aircraft {
+        "aircraft"
+    } else if c.out_of_band {
+        "band"
+    } else if c.difficult {
+        "difficult"
+    } else if !reachable {
+        "corridor"
+    } else {
+        ""
+    };
+    d.set("probed", probed);
+    d.set("reachable", reachable);
+    d.set("effective_band_in", used);
+    d.set("arc_in", arc);
+    d.set("remaining_in", remaining);
+    d.set("residual_in", residual);
+    d.set("failed_clauses", failed.as_str());
     d.set("reason", reason.as_str());
+    d.set("clause", clause);
+    d
+}
+
+/// The move-to-point difficult cap (`NmlCore.reach_capped`, `gate::reach_capped`): is `unit`'s move of `dist_in` from
+/// `from` to `to` (world metres) held to 6" because every corridor crosses difficult ground?
+pub fn reach_capped_of(state: &State, t: &Terrain, unit: &str, dist_in: f64, from: Vector3, to: Vector3) -> VarDictionary {
+    let Some(&si) = state.roster.index.get(unit) else { return not_ok(&format!("unknown unit {unit}")) };
+    let mut d = VarDictionary::new();
+    d.set("ok", true);
+    d.set("capped", gate::reach_capped(state, t, si, dist_in, [from.x, from.y, from.z], [to.x, to.y, to.z]));
     d
 }
 
