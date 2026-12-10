@@ -119,6 +119,32 @@ func test_the_seeded_fill_door_draws_the_old_table_stream() -> void:
 	assert_int(filled_any).override_failure_message("no seed filled a transport: the fill draw is untested").is_greater(0)
 
 
+## P-3: who fills a transport and who deploys as its own drop is the core's. Rows `[alive, attached, riding, capacity]`:
+## a joined hero and a destroyed unit are neither; a transport stays a fill candidate even while riding; cargo already
+## riding is no candidate and no drop. RED before the door existed.
+func test_the_side_units_door_picks_the_fill_and_the_drops() -> void:
+	var rows := [[true, false, false, 0], [true, true, false, 0], [false, false, false, 0], [true, false, false, 6],
+		[true, false, true, 0], [true, false, true, 4]]
+	var got: Dictionary = _core().call("deploy_side_units", JSON.stringify(rows))
+	assert_array(Array(got.get("fill", []))).is_equal([0, 3, 5])
+	assert_array(Array(got.get("drops", []))).is_equal([0, 3])
+	assert_dict(_core().call("deploy_side_units", "[[true]]")).is_empty()   # fail closed on a malformed row
+
+
+## P-3 witness: through deploy_begin a joined hero and a destroyed unit never become a drop of their own.
+func test_a_joined_hero_and_a_destroyed_unit_never_drop() -> void:
+	var ai := _unit(2, "Guard", [Vector3(2, 0, 2)])
+	var hero := _unit(2, "Captain", [Vector3(2.3, 0, 2)])
+	ai.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = ai
+	var dead := _unit(2, "Fallen", [Vector3(2.6, 0, 2)])
+	(dead.models[0] as ModelInstance).is_alive = false
+	var solo := _solo([ai, hero, dead])
+	assert_int(solo.deploy_begin(ZONE, [Vector2.ZERO], Callable(), Callable(), 5)).is_equal(1)
+	assert_array((solo._deploy_alt["all_units"] as Array).map(func(u: GameUnit) -> String: return u.unit_id)) \
+		.is_equal(["Guard"])
+
+
 func test_a_joined_hero_rides_in_the_cores_footprint() -> void:
 	var ai := _unit(2, "Guard", [Vector3(2, 0, 2), Vector3(2.1, 0, 2)])
 	var hero := _unit(2, "Captain", [Vector3(2.3, 0, 2)], {"base_size_round": 60})

@@ -1785,6 +1785,14 @@ impl NmlCore {
         self.deploy_call("arrival_turn", || deploycall::arrival(&query_json.to_string()))
     }
 
+    /// Which AI units the transport fill may use and which deploy as their own drop (`deployment::fill_candidates`,
+    /// `deployment::own_drops`): `units_json` = `[[alive, attached, riding, capacity], ...]` in list order. Returns
+    /// `{"fill", "drops"}` (row indices); empty dictionary + `last_error()` on a malformed query.
+    #[func]
+    fn deploy_side_units(&mut self, units_json: GString) -> VarDictionary {
+        self.deploy_call("deploy_side_units", || deploycall::side_units(&units_json.to_string()))
+    }
+
     /// The AI side's deployment draws after the fill (`split_into_groups`, `assign_sections`, `placement_order`).
     /// `state` = the caller's `rng.state`, `units_json` = `[[scout, ambush], ...]`. Returns `{"section_of", "main",
     /// "scouts", "state"}`; empty dictionary + `last_error()` on a malformed query.

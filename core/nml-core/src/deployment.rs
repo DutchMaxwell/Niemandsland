@@ -290,6 +290,37 @@ pub fn transport_fill_spaces(capacities: &[i64], needs: &[i64], rng: &mut GodotR
     fills
 }
 
+/// One unit of the AI side as its deployment sees it, in game-unit list order (`deploy_begin`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SideUnit {
+    pub alive: bool,
+    /// A Hero joined to a unit: it deploys with its host, never as its own drop.
+    pub attached: bool,
+    /// Inside a transport: "Transports may deploy with units inside", so the cargo rides, never its own drop.
+    pub riding: bool,
+    /// Cargo capacity in spaces (0 = not a transport).
+    pub capacity: i64,
+}
+
+/// The transport fill's candidates (official Solo rules p.58, "the AI must always place random units in each
+/// [transport]"), indices into `units` in list order: alive, not joined to a host, and either a transport or a unit
+/// not already riding. [`transport_fill_spaces`] takes their capacities in this order.
+pub fn fill_candidates(units: &[SideUnit]) -> Vec<usize> {
+    units.iter().enumerate()
+        .filter(|(_, u)| u.alive && !u.attached && (u.capacity > 0 || !u.riding))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The side's own drops after the fill, indices into `units` in list order: alive, not joined to a host (it deploys
+/// with its host), not riding (it deploys inside its transport). [`placement_order`] queues exactly these.
+pub fn own_drops(units: &[SideUnit]) -> Vec<usize> {
+    units.iter().enumerate()
+        .filter(|(_, u)| u.alive && !u.attached && !u.riding)
+        .map(|(i, _)| i)
+        .collect()
+}
+
 // ---- the deployment terrain geometry (NML-1152 step 4a). A spot must pass the
 // blocked test of `make_blocked_tests` (ai_deployment.gd:292-331): the Godot
 // physics probe against SOLID props (hits_prop, :300-309 — not directly
