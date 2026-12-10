@@ -704,6 +704,18 @@ func test_the_conditional_ap_twins_are_gone() -> void:
 		.override_failure_message("stamp_conditional_ap still in ai_ev.gd").is_empty()
 
 
+## Code Red d3 (planner family): a unit's weapon profiles are the core's (`NmlCore.weapon_profiles`); AiShooting's own
+## builder, merge and rule readers are gone. RED: put one back.
+func test_the_weapon_profile_builder_twins_are_gone() -> void:
+	var src := _source("res://scripts/solo/ai_shooting.gd")
+	for gone in ["static func merge_identical(", "static func _merge_signature(", "static func _profile(",
+			"static func _rules_of(", "static func _field_s(", "static func is_strafing("]:
+		assert_str(_span(src, gone)).override_failure_message("%s still in ai_shooting.gd" % gone).is_empty()
+	for reader in ["static func _rating_of(", "static func _has_rule("]:
+		assert_bool(_span(src, reader).contains("AiEv.core.")).override_failure_message(
+			"%s must ask the core" % reader).is_true()
+
+
 ## wounds lane PR-A: the AI volley's write-only stamps are gone (`_surge_alias`, `_surge_closest`, `_shred_own`,
 ## `_shred_alias`: no reader since the table save batch left), and the prompt's dead `apply_pick` path with them.
 func test_the_write_only_volley_stamps_are_gone() -> void:
