@@ -290,6 +290,37 @@ pub fn transport_fill_spaces(capacities: &[i64], needs: &[i64], rng: &mut GodotR
     fills
 }
 
+/// One unit of the AI side as its deployment sees it, in game-unit list order (`deploy_begin`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SideUnit {
+    pub alive: bool,
+    /// A Hero joined to a unit: it deploys with its host, never as its own drop.
+    pub attached: bool,
+    /// Inside a transport: "Transports may deploy with units inside", so the cargo rides, never its own drop.
+    pub riding: bool,
+    /// Cargo capacity in spaces (0 = not a transport).
+    pub capacity: i64,
+}
+
+/// The transport fill's candidates (official Solo rules p.58, "the AI must always place random units in each
+/// [transport]"), indices into `units` in list order: alive, not joined to a host, and either a transport or a unit
+/// not already riding. [`transport_fill_spaces`] takes their capacities in this order.
+pub fn fill_candidates(units: &[SideUnit]) -> Vec<usize> {
+    units.iter().enumerate()
+        .filter(|(_, u)| u.alive && !u.attached && (u.capacity > 0 || !u.riding))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The side's own drops after the fill, indices into `units` in list order: alive, not joined to a host (it deploys
+/// with its host), not riding (it deploys inside its transport). [`placement_order`] queues exactly these.
+pub fn own_drops(units: &[SideUnit]) -> Vec<usize> {
+    units.iter().enumerate()
+        .filter(|(_, u)| u.alive && !u.attached && !u.riding)
+        .map(|(i, _)| i)
+        .collect()
+}
+
 // ---- the deployment terrain geometry (NML-1152 step 4a). A spot must pass the
 // blocked test of `make_blocked_tests` (ai_deployment.gd:292-331): the Godot
 // physics probe against SOLID props (hits_prop, :300-309 — not directly
@@ -4693,6 +4724,130 @@ pub fn may_ambush_redeploy(p: &crate::state::Profile, alive: bool, used: bool, i
     alive && !used && !in_reserve && !attached
         && (carries(&p.special_rules) || carries(&p.item_grants))
         && p.attached_hero_rules.iter().all(|h| carries(h.as_slice()))
+}
+
+/// D7 (M4) — the three arrival rings of one unit, in metres (the table's unit).
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize)]
+pub struct ArrivalRings {
+    /// The ring this unit keeps from every enemy model when it arrives: GF v3.6 Ambush "over 9" away from enemy units",
+    /// Infiltrate "over 3" away" (the registry's `min_enemy_dist_in`).
+    pub ring_m: f64,
+    /// The ring this unit projects onto ENEMY arrivals: Repel Ambushers "Enemy units using Ambush must be set up over
+    /// 12" away from this model's unit"; 0 without the rule.
+    pub repel_m: f64,
+    /// The waiver circle each of this unit's models projects for FRIENDLY arrivals: Ambush Beacon "Friendly units using
+    /// Ambush may ignore distance restrictions from enemies if they are deployed within 6" of this model"; 0 without.
+    pub beacon_m: f64,
+}
+
+/// D7 (M4) — the arrival rings of the unit `p` at `rules_epoch`, read off the rules registry the way the table reads
+/// them (ONE source: the Infiltrate alias set is the registry's, never a name list). Own and item-granted rules count.
+/// - Own ring: Infiltrate's when the unit carries Infiltrate itself or an alias that claims the family on the Infiltrate
+///   primitive (`reserve_claim`; Surprise Attack "Counts as having Infiltrate"), then the LARGEST `min_enemy_dist_in`
+///   over its rules riding that primitive (3" when none carries one, Regiments' Surprise Attack its own 1"); else 9".
+/// - Repel Ambushers: where the book fields it, its `min_dist_in` (12" when the entry carries none).
+/// - Ambush Beacon: its `beacon_in` (6" when the book does not field it).
+pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profile, rules_epoch: u32) -> ArrivalRings {
+    use crate::rules::{base_rule_name, has_special_rule};
+    use crate::unit::{INFILTRATE_MIN_ENEMY_DIST_IN, REPEL_AMBUSHERS_DIST_IN};
+    reg.set_rules_epoch(rules_epoch);
+    let infiltrator =has_special_rule(&p.special_rules, "Infiltrate") || reserve_claim(reg, p, rules_epoch).infiltrate_alias;
+    let mut names: Vec<String> = Vec::new();
+    for raw in p.special_rules.iter().chain(p.item_grants.iter()) {
+        let n = base_rule_name(raw);
+        if !n.is_empty() && !names.contains(&n) {
+            names.push(n);
+        }
+    }
+    let map = reg.rules_for(&p.game_system);
+    let entry = |n: &str| map.lookup(&p.faction_folder, n);
+    let ring_m = if infiltrator {
+        let best = names.iter()
+            .filter_map(|n| entry(n).filter(|e| e.primitive.as_deref() == Some("Infiltrate")))
+            .filter_map(|e| e.params.get("min_enemy_dist_in").and_then(serde_json::Value::as_f64))
+            .fold(None, |b: Option<f64>, v| Some(b.map_or(v, |b| b.max(v))));
+        best.unwrap_or(INFILTRATE_MIN_ENEMY_DIST_IN) * crate::IN2M
+    } else {
+        AMBUSH_MIN_ENEMY_DIST_M
+    };
+    let repel = has_special_rule(&p.special_rules, "Repel Ambushers") && (map.empty || map.has_primitive(&p.faction_folder, "Repel Ambushers"));
+    let param = |n: &str, key: &str, fallback: f64| entry(n).map_or(fallback, |e| e.param_f(key, fallback));
+    ArrivalRings {
+        ring_m,
+        repel_m: if repel { param("Repel Ambushers", "min_dist_in", REPEL_AMBUSHERS_DIST_IN) * crate::IN2M } else { 0.0 },
+        beacon_m: if names.iter().any(|n| n == "Ambush Beacon") {
+            param("Ambush Beacon", "beacon_in", AMBUSH_BEACON_RADIUS_IN) * crate::IN2M
+        } else {
+            0.0
+        },
+    }
+}
+
+/// D7 (M5) — the worst ring breach of a human Ambush arrival, as the table names it (`_solo_warn_ambush_proximity`).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct ArrivalBreach {
+    /// The breached gap, base edge to base edge, inches.
+    pub gap_in: f64,
+    /// The ring it breaches: the arriver's own, or the enemy's wider Repel Ambushers.
+    pub ring_in: f64,
+    /// The ring is the enemy's Repel Ambushers.
+    pub repel: bool,
+}
+
+/// D7 (M5) — which ring a human Ambush arrival breaches worst. `own_in` is the arriver's ring (GF v3.6 p.13 Ambush
+/// "over 9" away from enemy units", Infiltrate "over 3""), `enemies` one `(gap_in, repel_in)` per enemy unit on the
+/// table: its nearest base-to-base gap (infinite = no pair) and its Repel Ambushers ring ("Enemy units using Ambush
+/// must be set up over 12" away from this model's unit"; 0 = none). Each enemy needs the wider of the two rings; the
+/// breach that falls shortest of its ring wins, the first on a tie. `None` = no ring breached. A human breach is
+/// warned and allowed (maintainer ruling 29.11.): this judges, it never refuses.
+pub fn arrival_breach(own_in: f64, enemies: &[(f64, f64)]) -> Option<ArrivalBreach> {
+    let mut worst: Option<ArrivalBreach> = None;
+    for &(gap_in, repel_in) in enemies {
+        let need = own_in.max(repel_in);
+        let deeper = worst.is_none_or(|w| need - gap_in > w.ring_in - w.gap_in);
+        if gap_in < need && deeper {
+            worst = Some(ArrivalBreach { gap_in, ring_in: need, repel: repel_in > own_in });
+        }
+    }
+    worst
+}
+
+/// D7 (M5) — one model's nearest friendly beacon (`SoloController.beacon_cover`).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct BeaconRead {
+    /// Index into the beacons handed in.
+    pub beacon: usize,
+    pub dist_in: f64,
+    pub radius_in: f64,
+    /// Ambush Beacon: "within 6" of this model", with the 0.5 mm ruler slack (`BEACON_EPS_M`).
+    pub covered: bool,
+}
+
+/// D7 (M5) — the Ambush Beacon reads of an arriving unit: per model (`models`, world XZ metres) its nearest beacon of
+/// `beacons` (the first on a tie). Returns the first covered read (the waiver: "Friendly units using Ambush may ignore
+/// distance restrictions from enemies if they are deployed within 6" of this model"; any model inside puts the unit
+/// within) and the nearest read overall (named when it did not reach). Both `None` without beacons.
+pub fn beacon_reads(models: &[(f64, f64)], beacons: &[ArrivalBeacon]) -> (Option<BeaconRead>, Option<BeaconRead>) {
+    let (mut cover, mut nearest): (Option<BeaconRead>, Option<BeaconRead>) = (None, None);
+    for &m in models {
+        let mut best: Option<(f64, usize)> = None;
+        for (i, b) in beacons.iter().enumerate() {
+            let d = v2_dist(m, b.pos);
+            if best.is_none_or(|(bd, _)| d < bd) {
+                best = Some((d, i));
+            }
+        }
+        let Some((d, i)) = best else { continue };
+        let r = beacons[i].radius_m;
+        let read = BeaconRead { beacon: i, dist_in: d / crate::IN2M, radius_in: r / crate::IN2M, covered: d <= r + BEACON_EPS_M };
+        if read.covered && cover.is_none() {
+            cover = Some(read);
+        }
+        if nearest.is_none_or(|n| read.dist_in < n.dist_in) {
+            nearest = Some(read);
+        }
+    }
+    (cover, nearest)
 }
 
 /// D5 F3: the legality of every unit's end state after a deployment finish, one verdict per unit in `units` order.

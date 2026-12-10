@@ -1803,28 +1803,20 @@ func _act(unit: GameUnit) -> Dictionary:
 		# byte-identical — everything above (report/record_decision) is developer-mode
 		# introspection the twin never reads.
 		AiActRecorder.traced(_move_act_seq, "bounding_d3", bounding_faces, bounding_plus, bounding_in)
-	# Coverage wave: Speed Feat family — once per GAME, +2\"/+2\" on one move (registry aliases of
-	# Quick carrying uses_per_game). NACHTMAHR spends it in the last two rounds' first move (the
-	# endgame push, where an extra 2\" buys arrivals), logged + recorded; the flag pins the once.
-	# E2 (EPOCH_76_MOVE_FIXES): the bonus still rides the planning bands, but the spend waits for the
-	# settled action (_settle_speed_feat) — a later re-gate may still turn this activation into a Hold.
+	# Coverage wave: the Speed Feat — once per GAME, +2\"/+4\" on one move. NACHTMAHR spends it in the last two rounds'
+	# first move (the endgame push, where an extra 2\" buys arrivals), logged + recorded; the flag pins the once. The core
+	# answers whether the unit's ONE feat is still open (`NmlCore.speed_feat_spend`; a Speed Feat Aura hands the unit that
+	# feat, EPOCH_130_SPEED_FEAT_FAMILY). E2 (EPOCH_76_MOVE_FIXES): the bonus still rides the planning bands, but the spend
+	# waits for the settled action (_settle_speed_feat) — a later re-gate may still turn this activation into a Hold.
 	var feats_pending: Array = []
-	for e in RulesRegistry.unit_rules_of_primitive(unit, "Quick"):
-		var edq := e as Dictionary
-		var spq: Dictionary = edq.get("params", {})
-		if int(spq.get("uses_per_game", 0)) <= 0:
-			continue
-		var flag := "speed_feat_used_%s" % str(edq["name"]).to_snake_case()
-		if bool(unit.unit_properties.get(flag, false)):
-			continue
-		if _rounds_left() > 2:
-			continue
-		var adv_b := float(spq.get("advance_mod", 2))
-		var rush_b := float(spq.get("rush_mod", 2))
+	var feat := CoreActivation.speed_feat_spend(self, unit) if _rounds_left() <= 2 else {}
+	if bool(feat.get("open", false)):
+		var adv_b := float(feat["advance_mod"])
+		var rush_b := float(feat["rush_mod"])
 		advance += adv_b
 		rush += rush_b
 		charge_reach += rush_b
-		var taken := {"name": str(edq["name"]), "advance": adv_b, "rush": rush_b}
+		var taken := {"name": str(feat["name"]), "advance": adv_b, "rush": rush_b}
 		if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_76_MOVE_FIXES:
 			feats_pending.append(taken)
 		else:
@@ -7872,19 +7864,8 @@ static func delayed_action_member_of(gu: GameUnit) -> GameUnit:
 	return null
 
 
-## D22 (NML-984): the Speed Feat family entries (Quick primitive with `uses_per_game`) the unit has
-## NOT spent yet. The latch is the one NACHTMAHR's own endgame spend writes, so the radial entry, the
-## AI and the act ledger's feats_used all read one flag.
-static func unspent_speed_feats(gu: GameUnit) -> Array:
-	var out: Array = []
-	for e in RulesRegistry.unit_rules_of_primitive(gu, "Quick"):
-		var ed := e as Dictionary
-		if int((ed.get("params", {}) as Dictionary).get("uses_per_game", 0)) > 0 \
-				and not bool(gu.unit_properties.get(speed_feat_flag(str(ed["name"])), false)):
-			out.append(ed)
-	return out
-
-
+## The once-per-game Speed Feat latch of `rule_name` (the core's door names the feat, `NmlCore.speed_feat_spend`; a flag
+## written under "Speed Feat Aura" before EPOCH_130_SPEED_FEAT_FAMILY still closes the unit's one feat in the core).
 static func speed_feat_flag(rule_name: String) -> String:
 	return "speed_feat_used_%s" % rule_name.to_snake_case()
 
@@ -9074,8 +9055,6 @@ var _deploy_zone_shapes: Array = []
 
 
 func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _blocked_flying: Callable, seed_value: int, gates: Dictionary = {}, zone_shapes: Array = []) -> int:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_value
 	_deploy_zone_shapes = zone_shapes
 	_deploy_gates = gates
 	# Stash the context so the round-2 ambush arrival reuses the same objectives.
@@ -9085,24 +9064,29 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	# [transport], trying to fill up its cargo limit" — filled BEFORE the queue build, so
 	# cargo rides its transport (S1.5) instead of deploying as its own drop. Lists without
 	# transports draw NOTHING here — the rng sequence (and every existing seed) is untouched.
-	# The rules core draws the fill on this stream (`NmlCore.deploy_fill`) and counts SPACES like can_embark (each
-	# candidate's `unit_embark_spaces`); can_embark still gates the landing (friendly, not riding, not destroyed).
+	# The rules core seeds the side's stream from `seed_value` and draws the fill on it (`NmlCore.deploy_fill_seeded`),
+	# counting SPACES like can_embark (each candidate's `unit_embark_spaces`); can_embark still gates the landing
+	# (friendly, not riding, not destroyed). The table holds no generator: `stream` is the core's cursor after the fill.
+	# Which units the fill may use and which deploy as their own drop is the core's (`NmlCore.deploy_side_units`): a
+	# joined hero deploys with its host, cargo rides its transport, a destroyed unit stays off.
+	var side: Array = army_manager.get_game_units_for_player(ai_slot)
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var picked: Dictionary = core.call("deploy_side_units", _deploy_side_rows(side))
+	if picked.is_empty():
+		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
+		return 0
 	var fill_cands: Array = []
 	var caps := PackedInt64Array()
 	var needs := PackedInt64Array()
-	for u0 in army_manager.get_game_units_for_player(ai_slot):
-		if u0 == null or u0.get_alive_count() <= 0 or (u0.has_method("is_attached") and u0.is_attached()):
-			continue
-		var cap: int = army_manager.transport_capacity(u0)
-		if cap > 0 or army_manager.transport_of(u0) == null:
-			fill_cands.append(u0)
-			caps.append(maxi(cap, 0))
-			needs.append(army_manager.unit_embark_spaces(u0))
-	var core: Object = ClassDB.instantiate("NmlCore")
-	var filled: Dictionary = core.call("deploy_fill", caps, needs, rng.state)
-	if filled.is_empty():
-		push_error("NmlCore.deploy_fill refused: %s" % str(core.call("last_error")))
-	rng.state = int(filled.get("state", rng.state))
+	for i in picked["fill"]:
+		fill_cands.append(side[i])
+		caps.append(maxi(army_manager.transport_capacity(side[i]), 0))
+		needs.append(army_manager.unit_embark_spaces(side[i]))
+	var filled: Dictionary = core.call("deploy_fill_seeded", caps, needs, seed_value)
+	if filled.is_empty():   # fail closed: without the core's stream the side draws no queue
+		push_error("NmlCore.deploy_fill_seeded refused: %s" % str(core.call("last_error")))
+		return 0
+	var stream := int(filled["state"])
 	var fills: PackedInt64Array = filled.get("fills", PackedInt64Array())
 	for k in range(0, fills.size() - 1, 2):
 		var tr0: GameUnit = fill_cands[fills[k]]
@@ -9112,13 +9096,9 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 				"rule": "Official Solo rules p.58: the AI fills each transport with random units up to its cargo limit",
 				"candidates": [], "chosen": "loads %s" % pick.get_name(),
 				"why": "transport fill at deployment", "data": {}})
-	var all_units: Array = []
-	for u in army_manager.get_game_units_for_player(ai_slot):
-		# Attached heroes deploy WITH their host unit (coherency!), never as their own drop.
-		# #230: embarked cargo rides its transport — never its own drop.
-		if u != null and u.get_alive_count() > 0 and not (u.has_method("is_attached") and u.is_attached()) \
-				and army_manager.transport_of(u) == null:
-			all_units.append(u)
+	var all_units: Array = []   # the core's own drops, asked again now that the cargo rides (#230)
+	for i in (core.call("deploy_side_units", _deploy_side_rows(side)) as Dictionary).get("drops", []):
+		all_units.append(side[i])
 	if all_units.is_empty():
 		return 0
 	var flags: Array = []
@@ -9139,8 +9119,8 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 		# arrival ring is 3" not 9" (handled per-unit at arrival via _reserve_min_enemy_dist_m).
 		# B12: item-granted Ambush/Scout count too (has_special_rule alone missed upgrade grants).
 		# S1.5 (community #160): embarked cargo is never independently set aside — it rides
-		# its transport's reserve and arrives inside it.
-		var is_ambush: bool = bool(reserve_claim_of(u)["reserve"]) and army_manager.transport_of(u) == null
+		# its transport's reserve and arrives inside it (the core's drop list never holds it).
+		var is_ambush: bool = bool(reserve_claim_of(u)["reserve"])
 		flags.append({"id": i, "scout": unit_has_scout(u), "ambush": is_ambush})
 		if is_ambush:
 			u.unit_properties["ambush_reserve"] = true   # held off-table → not activatable until it arrives
@@ -9169,11 +9149,10 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	var rows: Array = []
 	for f in flags:
 		rows.append([bool((f as Dictionary)["scout"]), bool((f as Dictionary)["ambush"])])
-	var drawn: Dictionary = core.call("deploy_order", rng.state, JSON.stringify(rows))
+	var drawn: Dictionary = core.call("deploy_order", stream, JSON.stringify(rows))
 	if drawn.is_empty():
 		push_error("NmlCore.deploy_order refused: %s" % str(core.call("last_error")))
 		return 0
-	rng.state = int(drawn["state"])
 	var section_of := {}
 	var sections: PackedInt64Array = drawn["section_of"]
 	for i in range(sections.size()):
@@ -9188,6 +9167,18 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 		"seed": seed_value, "forward_y": forward_y, "scout_ids": scout_ids}
 	_deploy_alt["main_total"] = main_queue.size()
 	return main_queue.size() + scout_queue.size()
+
+
+## The AI side as the core's `deploy_side_units` reads it: one `[alive, attached, riding, capacity]` row per game unit
+## in list order. State facts only; the core decides who fills and who drops.
+func _deploy_side_rows(side: Array) -> String:
+	var rows: Array = []
+	for u in side:
+		var gu := u as GameUnit
+		rows.append([false, false, false, 0] if gu == null else [gu.get_alive_count() > 0,
+			gu.has_method("is_attached") and gu.is_attached(), army_manager.transport_of(gu) != null,
+			army_manager.transport_capacity(gu)])
+	return JSON.stringify(rows)
 
 
 ## UX-12 (EPOCH_73_V36): the Scout band's depth in inches — 9" from the rules 3.6 epoch on, 12" below

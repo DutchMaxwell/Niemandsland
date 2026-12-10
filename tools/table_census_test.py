@@ -1229,8 +1229,51 @@ def test_the_base_check_stays_red_on_a_stale_manifest(tmp_path):
     assert res.returncode == 1 and "census function scripts/a.gd:old_b is missing" in res.stdout
 
 
-def test_write_needs_a_txt_and_base_needs_check(tmp_path):
+def test_base_needs_check_without_a_txt(tmp_path):
     root = repo(tmp_path)
-    for args in (("--write",), ("--base", "HEAD"), ("--check", "--base", "HEAD", "--txt", str(tmp_path / "r.txt"))):
+    for args in (("--base", "HEAD"), ("--check", "--base", "HEAD", "--txt", str(tmp_path / "r.txt"))):
         res = subprocess.run([sys.executable, str(SCRIPT), "--root", str(root), *args], capture_output=True, text=True)
         assert res.returncode == 2, args
+
+
+WRITTEN = """{
+  "groups": {
+    "grp": [
+      "scripts/a.gd:old_a",
+      "scripts/a.gd:old_b"
+    ],
+    "whole": [
+      "scripts/a.gd"
+    ]
+  },
+  "allowed_callers": {
+    "scripts/a.gd:old_a": [
+      "scripts/a.gd:door",
+      "@grp"
+    ],
+    "scripts/a.gd:old_b": []
+  }
+}
+"""
+
+
+def test_write_puts_one_list_entry_per_line_keeps_every_order_and_writes_the_same_bytes_twice(tmp_path):
+    # The manifest is a data list for the size hook: --write (no --txt needed) turns the one-line arrays of a hand edit
+    # into one entry per line. Nothing is sorted: "groups" stays before "allowed_callers", "@grp" after the door.
+    root = repo(tmp_path)
+    path = root / "tools/table_census.json"
+    before = json.loads(path.read_text())
+    for _ in range(2):
+        res = subprocess.run([sys.executable, str(SCRIPT), "--root", str(root), "--write"], capture_output=True, text=True)
+        assert res.returncode == 0, res.stdout + res.stderr
+        assert path.read_text() == WRITTEN
+    assert json.loads(path.read_text()) == before
+
+
+def test_the_committed_manifest_is_in_the_form_write_gives_it():
+    """A hand edit that leaves a one-line array or another indent is red here; `--write` puts it right."""
+    spec = importlib.util.spec_from_file_location("table_census", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    text = (REPO / "tools/table_census.json").read_text()
+    assert text == mod.manifest_text(json.loads(text)), "run: python3 tools/table_census.py --write"
