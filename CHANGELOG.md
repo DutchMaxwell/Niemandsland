@@ -208,6 +208,10 @@ separately (`SAVE_VERSION` in `save_manager.gd`).
   after each activation and correct a difference by themselves. Hotseat tables and Manual rooms play
   as before. Setting the environment variable `NML_ONE_CORE_ACTIVATION=0` before starting the game
   brings the old flow back.
+- **The old table flow switch is deprecated and will be removed.** The rules core now decides every activation, so the
+  developer switch `NML_ONE_CORE_ACTIVATION=0` (or `off`) no longer brings the old flow back: the game ignores it, says
+  so once in the log ("the old table flow was removed; the rules core always runs"), and plays through the rules core.
+  The switch itself will be removed in a later release.
 
 ### Changed — multiplayer
 - **The relay counts each player's own address.** Behind the hosting proxy the limit of 10
