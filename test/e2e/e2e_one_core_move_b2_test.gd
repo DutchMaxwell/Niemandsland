@@ -22,6 +22,7 @@ class SpyCore extends RefCounted:
 	func set_seams(a: bool, b: bool) -> void: real.set_seams(a, b)
 	func set_game_header(h: Dictionary) -> bool: return real.set_game_header(h)
 	func set_terrain(t: Dictionary) -> bool: return real.set_terrain(t)
+	func set_human_seats(seats: Array) -> void: real.set_human_seats(seats)
 	func statics_builds() -> int: return real.statics_builds()
 	func header_missing(k: PackedStringArray) -> PackedStringArray: return real.header_missing(k)
 	func add_header_profiles(p: Dictionary) -> int: return real.add_header_profiles(p)
