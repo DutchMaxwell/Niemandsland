@@ -1219,15 +1219,16 @@ func sync_regiment_frontage(unit_id: String, new_frontage: int) -> void:
 
 ## RPC: Sync a regiment's pooled-wound counter (AoF:R). The peer recomputes each
 ## model's alive/wounds state from the counter (back rank dies first), re-ranks the
-## block, and refreshes the counter label. Mirrors the frontage sync path.
+## block, and refreshes the counter label. Mirrors the frontage sync path. `picked`
+## (`Regiment.picked`) travels in the same message, so counter and mask stay one.
 @rpc("any_peer", "call_remote", "reliable")
-func sync_regiment_wounds(unit_id: String, wounds_taken: int) -> void:
+func sync_regiment_wounds(unit_id: String, wounds_taken: int, picked := {}) -> void:
 	if not army_manager:
 		return
 	var regiment = army_manager.regiments.get(unit_id)
 	if regiment == null or not is_instance_valid(regiment.tray):
 		return
-	army_manager.apply_regiment_wounds(regiment, wounds_taken)
+	army_manager.apply_regiment_wounds(regiment, wounds_taken, picked)
 
 
 ## RPC: Sync model marker (add or remove). value >= 0 marks a counter and seeds it.
@@ -1458,9 +1459,9 @@ func broadcast_regiment_frontage(unit_id: String, new_frontage: int) -> void:
 
 ## Broadcast a regiment pooled-wound counter change so the peer recomputes the
 ## model states (back rank dies first, AoF:R v3.5.1 p.9) and re-ranks the block.
-func broadcast_regiment_wounds(unit_id: String, wounds_taken: int) -> void:
+func broadcast_regiment_wounds(unit_id: String, wounds_taken: int, picked := {}) -> void:
 	if is_multiplayer_active() and not unit_id.is_empty():
-		_remote_call("sync_regiment_wounds", [unit_id, wounds_taken], 0)
+		_remote_call("sync_regiment_wounds", [unit_id, wounds_taken, picked], 0)
 
 
 ## Broadcast model marker change. color carries custom-marker colors so remote
@@ -2399,7 +2400,8 @@ func _build_created_unit(unit_dict: Dictionary, objects: Array, origin: String, 
 				sm._array_to_vector3(reg_data.get("tray_pos", [0, 0, 0])),
 				float(reg_data.get("tray_rot_y", 0.0)),
 				int(reg_data.get("wounds_taken", 0)),
-				int(reg_data.get("network_id", -1))
+				int(reg_data.get("network_id", -1)),
+				reg_data.get("picked", {})
 			)
 
 	sm.end_restore(restore_gen)
