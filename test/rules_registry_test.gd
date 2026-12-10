@@ -497,7 +497,7 @@ func test_resistance_is_regeneration_family_with_spell_threshold() -> void:
 
 func test_conditional_ap_family_resolves_target_property_params() -> void:
 	# Wave-5 "primitive families first" (2026-07-18): the target-property AP rules each carry their own
-	# {ap_bonus, condition, threshold} in the map, all consumed by the one AiCombatMath.conditional_ap_bonus
+	# {ap_bonus, condition, threshold} in the map, all consumed by the core's one conditional_ap_bonus_vs
 	# reader. Data-pipeline proof (source -> export -> map) for the conditional-AP family.
 	assert_int(int(RulesRegistry.param("gf", "blood_prime_brothers", "Shatter", "ap_bonus", 0))).is_equal(2)
 	assert_str(str(RulesRegistry.param("gf", "blood_prime_brothers", "Shatter", "condition", ""))).is_equal("vs_tough_ge")

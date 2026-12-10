@@ -2395,14 +2395,6 @@ static func _record_shots(main, unit: GameUnit, target: GameUnit, shots: Array, 
 	return rolling if not rolling.is_empty() else shots
 
 
-## P4.D-30b1: the Piercing Tag pool of the target. The core spent its own copy (and applied the +AP), so the table's
-## pool never moved and the spend line was never written. The table's own spend, once per volley, at the volley's first
-## hit roll (a refusal never gets here, so the table's volley after it cannot spend twice): the pool, the sync and the line.
-## The AP it returns is not used: the core's volley carries it.
-static func _spend_tag(main, target: GameUnit) -> void:
-	main._solo_spend_piercing_tag(target)
-
-
 ## The melee show on the core's steps (presentation only: stage cards and hit cues, no die, no state, no log line). `show` holds the
 ## open card's title (`cur`), the charger (`att`), the charged unit (`def`) and the unit of the last hit roll (`striker`). A card
 ## is titled when it closes, so a line can still rename the open one (the Impact dice are thrown before the line that names them).
