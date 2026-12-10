@@ -65,13 +65,6 @@ func test_is_aircraft_requires_the_named_rule_in_each_system() -> void:
 	assert_bool(SoloController.is_aircraft(null)).is_false()
 
 
-func test_target_range_penalty_is_twelve_inches_against_aircraft_only() -> void:
-	var air := _unit(1, [Vector3.ZERO], ["Aircraft"])
-	assert_float(SoloController.target_range_penalty_in(air)).is_equal_approx(12.0, 0.001)
-	var ground := _unit(1, [Vector3.ZERO])
-	assert_float(SoloController.target_range_penalty_in(ground)).is_equal_approx(0.0, 0.001)
-
-
 # === Rulebook example: the mandatory straight move — full 30", even Shaken ===
 
 func test_aircraft_flies_its_full_straight_lane() -> void:
@@ -230,7 +223,6 @@ func test_aircraft_common_entries_select_the_real_flight_and_targeting_gates() -
 		var enemy := _unit(1, [Vector3(0.45, 0, 0)], [], "Target Fixture")
 		var controller := _controller([air, enemy])
 		assert_bool(SoloController.is_aircraft(air)).is_true()
-		assert_float(SoloController.target_range_penalty_in(air)).is_equal_approx(12.0, 0.001)
 		var start: Vector3 = (air.models[0] as ModelInstance).node.global_position
 		assert_object(controller.activate_next_ai_unit()).is_same(air)
 		assert_bool(bool(controller.last_report.get("aircraft", false))).is_true()

@@ -7948,6 +7948,14 @@ fn royal_legion_family_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -
     }
     (range, charge, range_rule)
 }
+
+/// DOOR-R: the Royal Legion family's range bonus of the unit `p` (`royal_legion_family_of`'s range half, what every ranged
+/// profile carries as `reach_bonus_in` from `EPOCH_73_V36`) for a unit read with no board: the activation recorder's
+/// `prof` and the tools' stand-in units. A board's live bonus (grants, spell buffs) is `sim::shoot_reach`.
+pub fn royal_legion_range_in(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> f64 {
+    reg.set_rules_epoch(rules_epoch);
+    royal_legion_family_of(reg, p, rules_epoch).0
+}
 impl UnitStatic {
     /// The legacy epoch-0 build — every corpus recorded before
     /// `Knobs::rules_epoch` existed reads back that epoch, so this answers

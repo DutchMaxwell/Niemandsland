@@ -120,7 +120,7 @@ func _check_list(client: OPRApiClient, path: String) -> void:
 ## The three readings prose can reach, in the table's own primitives.
 static func _reading(gu: GameUnit) -> Array:
 	var bands := MovementRangeController.move_bands_for_props(gu.unit_properties)
-	return [int(bands["advance"]), int(bands["rush"]), SoloController.shooting_range_bonus(gu)]
+	return [int(bands["advance"]), int(bands["rush"]), CoreActivation.boardless_range_bonus_in(gu)]
 
 
 func _sample(line: String) -> void:

@@ -14,3 +14,13 @@
   the refusal text (base-edge distance, LOS blocker). NML_ONE_CORE_ACTIVATION=0 keeps the table check, said once a game.
 - [ ] X2 refactor(solo): the table's target maths (`_solo_validate_target`'s shooting half and its 17 helpers) is
   deleted once the master switch's retirement is decided.
+
+## S3. the AI and the previews read the core's shooting reach
+
+- [x] D3 refactor(shoot): one binding, `NmlCore.shoot_reach` (`sim::shoot_reach`: the shooter's range bonus and a range
+  against a target through the volley's own `sight_def` - Aircraft cut, then live Ranged Shrouding with the army books
+  3.6.1 not-moved and most-models gates), asked through `CoreActivation.shoot_reach` by the AI planner, the hover note,
+  the targeting rings and fan, the overlay pick and the shot rows; the activation recorder and the tools read a unit's
+  board-less bonus through `NmlCore.royal_legion_range_in`.
+- [x] X3 refactor(shoot): the table's reach maths (`effective_shoot_reach_in`, `ranged_shroud_reach_in`,
+  `ranged_shroud_spec`, `target_range_penalty_in`, `shooting_range_bonus`, `RulesRegistry.best_primitive_param`) is deleted.

@@ -4967,7 +4967,7 @@ func _run_ai_shooting(report: Dictionary) -> void:
 		var weapons: Array = []
 		if member.source_type == "opr" and member.source_data is OPRApiClient.OPRUnit:
 			weapons = (member.source_data as OPRApiClient.OPRUnit).weapons
-		var range_bonus: int = SoloController.shooting_range_bonus(member)   # Royal Legion +4" (wave 4)
+		var range_bonus: int = CoreActivation.range_bonus_in(solo_controller, member)   # Royal Legion +4" (wave 4)
 		var member_profiles: Array = []
 		for w in weapons:
 			var base_range: int = int(w.range_value) if (w is Object and w.get("range_value") != null) else 0
@@ -5239,7 +5239,7 @@ func _solo_log_limited_spent(member: GameUnit, prof: Dictionary) -> void:
 func _solo_shot_eligibility(member: GameUnit, profile: Dictionary, shot: Dictionary, target: GameUnit,
 		granted_indirect: bool, moved: bool = false) -> Dictionary:
 	var pairs: Array = []
-	var reach_in: int = int(SoloController.effective_shoot_reach_in(float(shot["reach"]), target))
+	var reach_in: int = int(CoreActivation.reach_vs(solo_controller, float(shot["reach"]), target))
 	var waive_los: bool = (bool(profile.get("indirect", false)) and SoloController.indirect_ignores_los(member, not moved)) \
 		or granted_indirect or _solo_target_grants_indirect(target)   # GH #325
 	var sighted: int = _solo_sighted_count(member, target, reach_in, waive_los, pairs, false, null, true)
@@ -5288,8 +5288,8 @@ func _vfx_player_volley(member: GameUnit, target: GameUnit, profile: Dictionary,
 	if member == null:
 		return
 	var pairs: Array = []
-	_solo_sighted_count(member, target, int(SoloController.effective_shoot_reach_in(float(profile.get("range", 0))
-		+ float(SoloController.shooting_range_bonus(member)), target)), los_waived, pairs, false, null, true)
+	_solo_sighted_count(member, target, int(CoreActivation.shoot_reach(solo_controller, member, target, float(profile.get("range", 0)),
+		true)["reach_in"]), los_waived, pairs, false, null, true)
 	_vfx_volley(member, target, profile, pairs.slice(0, maxi(int(profile.get("count", 1)), 1)), los_waived)
 
 
@@ -5302,7 +5302,7 @@ func _solo_unit_flags() -> Dictionary:
 		var u := opr_army_manager.game_units[uid] as GameUnit
 		var live: Array = u.get_alive_models()
 		flags[uid] = [u.get_alive_count(), u.is_shaken, live, live.map(func(m: Variant) -> int: return (m as ModelInstance).wounds_current),
-			SoloController.shooting_range_bonus(u), AiActRecorder.granted_names(_solo_spell_mods.get(u.get_instance_id(), []))]
+			CoreActivation.boardless_range_bonus_in(u), AiActRecorder.granted_names(_solo_spell_mods.get(u.get_instance_id(), []))]
 	return flags
 
 
@@ -6061,7 +6061,7 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 		# Targeting an Aircraft costs -12" of range (GF v3.5.1, system-scoped) and Ranged Shrouding
 		# -6" floored at 6" — per CANDIDATE, so a ground target stays reachable while the aircraft
 		# or shrouded unit next to it may not be.
-		var eff_range: int = int(SoloController.effective_shoot_reach_in(max_range, hu))
+		var eff_range: int = int(CoreActivation.reach_vs(solo_controller, max_range, hu))
 		if _solo_sighted_count(attacker, hu, eff_range, (bool(profile.get("indirect", false)) \
 				and SoloController.indirect_ignores_los(attacker, held)) or _solo_target_grants_indirect(hu)) <= 0:   # wave 6 — the Indirect Mark's once-grant
 			continue   # no model of the shooter has range + LOS → not a valid target (p.8; Indirect waives LOS)
@@ -6086,7 +6086,7 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 		# the shared AiEv/AiCombatMath math (Deadly→Tough, Blast→big units, >9" Stealth devalued, …).
 		# An aircraft candidate's -12" folds into the EV distance so its range gates see the effective reach.
 		evs.append(AiEv.profile_ev(profile, att_ctx, AiEv.ctx_for(hu, in_cover, 0, _solo_unit_held(hu)),
-			dist + SoloController.target_range_penalty_in(hu), false) if not profile.is_empty() else 0.0)
+			dist + CoreActivation.aircraft_cut_in(solo_controller, hu), false) if not profile.is_empty() else 0.0)
 	var idx: int = AiTargeting.best_index(cands, overlay)
 	if idx < 0:
 		return null
@@ -7683,7 +7683,7 @@ func _solo_ask_saves(attacker: GameUnit, target: GameUnit, weapon_name: String, 
 func _solo_show_fan_for_unit(fan_unit: GameUnit) -> void:
 	if sight_fan_controller == null or fan_unit == null or _solo_batch or table == null:
 		return
-	var bonus_in: int = SoloController.shooting_range_bonus(fan_unit)
+	var bonus_in: int = CoreActivation.range_bonus_in(solo_controller, fan_unit)
 	var fan_ranges: Array = []
 	for wpn in _solo_all_weapons(fan_unit):
 		var r_in: int = AiArchetype.max_range_inches([wpn]) + bonus_in
@@ -8875,7 +8875,7 @@ func solo_begin_targeting(unit: GameUnit, melee: bool) -> void:
 	_solo_target_mode = {"unit": unit, "melee": melee}
 	if not melee and range_ring_controller != null and range_ring_controller.has_method("show_spell_preview"):
 		var weapons: Array = _solo_all_weapons(unit)
-		var rng_in: int = AiArchetype.max_range_inches(weapons) + SoloController.shooting_range_bonus(unit)   # Royal Legion +4"
+		var rng_in: int = AiArchetype.max_range_inches(weapons) + CoreActivation.range_bonus_in(solo_controller, unit)   # Royal Legion +4"
 		if rng_in > 0:
 			range_ring_controller.show_spell_preview(_solo_unit_nodes(unit), rng_in)
 	if battle_log != null:
@@ -10105,11 +10105,12 @@ func _solo_reach_note(attacker: GameUnit, hovered: GameUnit) -> String:
 	if attacker == null or hovered == null:
 		return ""
 	var raw_reach: int = AiArchetype.max_range_inches(_solo_all_weapons(attacker))
-	var eff_reach: int = int(SoloController.effective_shoot_reach_in(float(raw_reach), hovered))
+	var reach := CoreActivation.shoot_reach(solo_controller, null, hovered, float(raw_reach))
+	var eff_reach: int = int(reach["reach_in"])
 	if eff_reach >= raw_reach:
 		return ""
 	return " · reach %d\" (%s)" % [eff_reach,
-		("Aircraft -12\"" if SoloController.target_range_penalty_in(hovered) > 0.0 else str(SoloController.ranged_shroud_spec(hovered).get("name", "Ranged Shrouding")))]
+		("Aircraft -12\"" if float(reach["aircraft_cut_in"]) > 0.0 else str(reach["shroud"]))]
 
 
 ## The unit centre the LOS line endpoints hang off. A plain human-vs-human room has no
@@ -11022,7 +11023,7 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 	var d: float = table.table_size.y * 0.3048
 	var arrival_zone := Rect2(Vector2(-w / 2.0, -d / 2.0), Vector2(w, d))
 	var occupied: Array = solo_controller.occupied_from_live_bases()   # B8: both sides' live bases
-	var ai_enemies: Array = _solo_ambush_enemy_positions(solo_controller.human_slot)
+	var ai_enemies: Array = solo_controller.arrival_projection_of(solo_controller.human_slot)["enemies"]   # the core's rings
 	var ai_slot: int = solo_controller.ai_slot
 	var hs: int = solo_controller.human_slot
 	# The core door names each hand-over (arrival_turn): "the player that activates next" opens, the sides alternate,
@@ -11156,27 +11157,6 @@ func _arrival_held_of(slot: int) -> Array:
 func _arrival_ready_units(step: Dictionary, units: Array) -> Array:
 	var keys: PackedStringArray = step.get("ready", PackedStringArray())
 	return units.filter(func(u: Variant) -> bool: return u is GameUnit and keys.has(str((u as GameUnit).get_instance_id())))
-
-
-## The enemy no-go entries of `enemy_slot`'s standing units — PER MODEL, base-edge-true (maintainer
-## field find: the old unit-CENTRE ring let a wide enemy's forward models stand well inside the 9" —
-## the rule measures closest point to closest point, like every distance). Each entry carries the
-## enemy model's base radius as pad_m; Repel Ambushers pushes min_dist_m to 12". Reserved units
-## cast no ring. Shared by both sides' reserve arrivals.
-func _solo_ambush_enemy_positions(enemy_slot: int) -> Array:
-	var out: Array = []
-	for u in opr_army_manager.get_game_units_for_player(enemy_slot):
-		var gu := u as GameUnit
-		if gu == null or gu.get_alive_count() <= 0 or SoloController.unit_in_reserve(gu):
-			continue
-		var repel_m := float(SoloController.arrival_rings_of(gu)["repel_m"])
-		for m in gu.get_alive_models():
-			var mi := m as ModelInstance
-			if mi != null and mi.node != null and is_instance_valid(mi.node):
-				var p := mi.node.global_position
-				out.append({"pos": Vector2(p.x, p.z), "min_dist_m": repel_m,
-					"pad_m": SoloController.model_base_radius_m(mi)})
-	return out
 
 
 ## How long a round-start prompt may park behind an open resolution before it goes ahead anyway.
@@ -11371,35 +11351,32 @@ func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 	# The ring this arrival must keep, base to base: its own (GF v3.6 p.13 Ambush "over 9\" away from enemy units";
 	# Infiltrate "over 3\" away"), or an enemy's wider Repel Ambushers ("Enemy units using Ambush must be set up over
 	# 12\" away from this model's unit"). The worst shortfall is named.
-	# D7 (M5): the rules core judges the breach (`NmlCore.arrival_breach`); the table measures each enemy's gap.
+	# D7 (M4/M5): the rules core names the enemy units on the table (`arrival_projection_of`), judges the breach and the
+	# Ambush Beacon waiver (`NmlCore.arrival_warning`); the table measures each enemy's gap and words the line.
 	var own_in: float = float(SoloController.arrival_rings_of(gu)["ring_m"]) / SoloController.INCHES_TO_METERS
 	var enemies: Array = []
-	for e in opr_army_manager.get_game_units_for_player(solo_controller.ai_slot):
+	for e in solo_controller.arrival_projection_of(solo_controller.ai_slot)["enemy_units"]:
 		var eu := e as GameUnit
-		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu):
-			continue
 		enemies.append([solo_controller.nearest_melee_gap_in(gu, eu), float(SoloController.arrival_rings_of(eu)["repel_m"]) / SoloController.INCHES_TO_METERS])
-	var breach: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("arrival_breach", own_in, enemies)
-	if breach.is_empty():
+	var reads: Dictionary = _solo_beacon_reads_of(gu)
+	var cover: Dictionary = reads["cover"]
+	var warning: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("arrival_warning", own_in, enemies, not cover.is_empty())
+	if warning.is_empty():
 		return
-	var worst := float(breach["gap_in"])
-	var ring_in := float(breach["ring_in"])
-	var repel := bool(breach["repel"])
-	# Ambush Beacon (maintainer ruling): inside a friendly beacon's 6" EVERY enemy distance restriction
-	# falls away — the 9" ring and an enemy's Repel Ambushers 12" alike. A unit counts as deployed
-	# within 6" when ANY of its models is (the usual OPR "within X" reading for a unit). The waiver
-	# gets its own line instead of the warning — silence would look like the check simply missed it.
-	var cover: Dictionary = _solo_beacon_reads_of(gu)["cover"]
-	if not cover.is_empty():
+	var worst := float(warning["gap_in"])
+	var ring_in := float(warning["ring_in"])
+	var repel := bool(warning["repel"])
+	# Ambush Beacon (maintainer ruling): inside a friendly beacon's 6" EVERY enemy distance restriction falls away. The
+	# waiver gets its own line instead of the warning — silence would look like the check simply missed it.
+	if bool(warning["waived"]):
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Ambush Beacon: %s lands %.1f\" from the enemy — distance restrictions waived (within %d\" of %s)" % [
 				gu.get_name(), worst, int(round(float(cover["radius_in"]))), str(cover["name"])], false)
 		return
-	# A beacon that stood close by and did NOT reach is named in the same breath — otherwise the rule
-	# looks broken rather than simply out of range.
-	var near: Dictionary = _solo_beacon_reads_of(gu)["nearest"]
+	# A beacon that stood close by and did NOT reach is named in the same breath (the core's notice).
+	var near: Dictionary = reads["nearest"]
 	var beacon_note := ""
-	if not near.is_empty() and float(near["dist_in"]) <= SoloController.AMBUSH_BEACON_NOTICE_IN:
+	if not near.is_empty() and bool(near["notice"]):
 		beacon_note = " — Ambush Beacon not used: %s is %.1f\" away (the waiver needs %d\" or less)" % [
 			str(near["name"]), float(near["dist_in"]), int(round(float(near["radius_in"])))]
 	_warn_table_rule(
