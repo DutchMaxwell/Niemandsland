@@ -4998,7 +4998,8 @@ func _run_ai_shooting(report: Dictionary) -> void:
 				"reach": base_range + range_bonus, "profile": prof})
 		# Wave 5 Sergeant (model-level): the member's FIRST firing profile carries the bearer's share.
 		AiEv.stamp_sergeant(member_profiles, member)
-		AiEv.stamp_conditional_ap(member_profiles, member)   # value Shatter/Tear/Melee Slayer/Disintegrate AP
+		# Conditional AP (Shatter/Tear/Slayer/Disintegrate/...): the core stamps the member's specs, the estimate prices them.
+		CoreActivation.rules_core().combat_cond_ap_stamp(BattleSim._unit_profile(member), member_profiles, AiActRecorder.rules_epoch)
 		# Growth markers belong to the carrier and enrich the carrier's OWN attacks (lead ruling 18.11.; the core
 		# folds them the same way: core/nml-core/src/sim.rs:4403 growth_bonus_of into core/nml-core/src/dice.rs:1715 ap).
 		# The human/melee path already does this per member (scripts/main.gd:6979); without it the AI volley body
