@@ -9074,8 +9074,6 @@ var _deploy_zone_shapes: Array = []
 
 
 func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _blocked_flying: Callable, seed_value: int, gates: Dictionary = {}, zone_shapes: Array = []) -> int:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_value
 	_deploy_zone_shapes = zone_shapes
 	_deploy_gates = gates
 	# Stash the context so the round-2 ambush arrival reuses the same objectives.
@@ -9085,8 +9083,9 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	# [transport], trying to fill up its cargo limit" — filled BEFORE the queue build, so
 	# cargo rides its transport (S1.5) instead of deploying as its own drop. Lists without
 	# transports draw NOTHING here — the rng sequence (and every existing seed) is untouched.
-	# The rules core draws the fill on this stream (`NmlCore.deploy_fill`) and counts SPACES like can_embark (each
-	# candidate's `unit_embark_spaces`); can_embark still gates the landing (friendly, not riding, not destroyed).
+	# The rules core seeds the side's stream from `seed_value` and draws the fill on it (`NmlCore.deploy_fill_seeded`),
+	# counting SPACES like can_embark (each candidate's `unit_embark_spaces`); can_embark still gates the landing
+	# (friendly, not riding, not destroyed). The table holds no generator: `stream` is the core's cursor after the fill.
 	var fill_cands: Array = []
 	var caps := PackedInt64Array()
 	var needs := PackedInt64Array()
@@ -9099,10 +9098,11 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 			caps.append(maxi(cap, 0))
 			needs.append(army_manager.unit_embark_spaces(u0))
 	var core: Object = ClassDB.instantiate("NmlCore")
-	var filled: Dictionary = core.call("deploy_fill", caps, needs, rng.state)
-	if filled.is_empty():
-		push_error("NmlCore.deploy_fill refused: %s" % str(core.call("last_error")))
-	rng.state = int(filled.get("state", rng.state))
+	var filled: Dictionary = core.call("deploy_fill_seeded", caps, needs, seed_value)
+	if filled.is_empty():   # fail closed: without the core's stream the side draws no queue
+		push_error("NmlCore.deploy_fill_seeded refused: %s" % str(core.call("last_error")))
+		return 0
+	var stream := int(filled["state"])
 	var fills: PackedInt64Array = filled.get("fills", PackedInt64Array())
 	for k in range(0, fills.size() - 1, 2):
 		var tr0: GameUnit = fill_cands[fills[k]]
@@ -9169,11 +9169,10 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	var rows: Array = []
 	for f in flags:
 		rows.append([bool((f as Dictionary)["scout"]), bool((f as Dictionary)["ambush"])])
-	var drawn: Dictionary = core.call("deploy_order", rng.state, JSON.stringify(rows))
+	var drawn: Dictionary = core.call("deploy_order", stream, JSON.stringify(rows))
 	if drawn.is_empty():
 		push_error("NmlCore.deploy_order refused: %s" % str(core.call("last_error")))
 		return 0
-	rng.state = int(drawn["state"])
 	var section_of := {}
 	var sections: PackedInt64Array = drawn["section_of"]
 	for i in range(sections.size()):
