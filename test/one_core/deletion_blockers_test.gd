@@ -171,6 +171,17 @@ func test_no_table_code_draws_or_searches_the_ai_deployment() -> void:
 		"deploy_spot does not ask NmlCore.deploy_place").is_true()
 
 
+## P-4 Scout set-aside: which of the player's units wait for the Scout stage is the core's (`deploy_side_units`
+## "scouts_aside"); `_solo_deploy_begin_side` filters nothing itself. RED: bring the table filter back.
+func test_no_table_code_picks_the_players_scouts_set_aside() -> void:
+	var body := _span(_source(MAIN), "func _solo_deploy_begin_side(")
+	assert_bool(body.contains("solo_controller.scouts_set_aside(")).override_failure_message(
+		"_solo_deploy_begin_side does not ask the core which Scouts wait").is_true()
+	for needle: String in ["unit_has_scout(", "unit_in_reserve(", "get_alive_count()", "is_attached()"]:
+		assert_bool(body.contains(needle)).override_failure_message(
+			"_solo_deploy_begin_side filters the Scouts itself: %s" % needle).is_false()
+
+
 ## one-core-deploy: the deployment family keeps no absent-core fallback (the core is mandatory at runtime): the mission
 ## markers, the command and aura picks ask the core and nothing else.
 ## RED: put a `class_exists("NmlCore")` branch or a post-instantiate `core == null` / `core != null` guard back into any of these.
@@ -1147,6 +1158,15 @@ func test_no_table_code_sets_a_side_up_itself() -> void:
 			.override_failure_message("%s does not ask the core for the side's setup" % path).is_true()
 		for gone in ["d / 2.0 - depth", "-d / 2.0", "\"sabotage\"", "\"demolition\"", "owned_by"]:
 			assert_bool(body.contains(gone)).override_failure_message("%s sets the side up itself: %s" % [path, gone]).is_false()
+	# The strip's 12" depth is the core's too: the deploy button, the side setup and the arena name no depth.
+	var bodies := {MAIN: ["func _on_solo_deploy_pressed(", "func _solo_deploy_begin_side("],
+		"res://tools/arena_match.gd": ["func _deploy_side("], CONTROLLER: ["static func deploy_side_setup("]}
+	for path in bodies:
+		for header: String in bodies[path]:
+			var body := _span(_source(path), header)
+			assert_str(body).is_not_empty()
+			for gone in ["12.0 * 0.0254", "12.0 * IN2M", "\"depth\"", "depth_m"]:
+				assert_bool(body.contains(gone)).override_failure_message("%s %s names the strip depth: %s" % [path, header, gone]).is_false()
 
 
 ## D7 (M4): the Ambush arrival rings are the rules core's. The own ring, Repel Ambushers and the beacon circle ask
@@ -1217,6 +1237,19 @@ func test_the_unread_arrival_ring_constants_are_gone() -> void:
 func test_the_ambush_beacon_rule_constant_is_gone() -> void:
 	assert_bool(_source(CONTROLLER).contains("RULE_AMBUSH_BEACON")) \
 		.override_failure_message("solo_controller.gd still holds RULE_AMBUSH_BEACON").is_false()
+
+
+## DROP-S1: Who Can Shoot is the core's (`NmlSight.sighted` over a position snapshot, asked by `main._solo_sighted_count`);
+## the table's own count is deleted: the per-model loop, the per-pair sight callable and the oval gap gate with its helpers.
+## RED: any of them back, or the door no longer asking the core.
+func test_the_table_sighted_count_is_gone() -> void:
+	var src := _source(MAIN)
+	for name in ["_solo_true_los_callable", "_solo_shoot_gap_in", "_solo_nearest_model_gap_in", "_solo_unit_has_oval"]:
+		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
+	assert_bool(_source(CONTROLLER).contains("\nstatic func sighted_models(")).override_failure_message(
+		"the table's per-model sighted count is back").is_false()
+	assert_bool(_span(src, "func _solo_sighted_count(").contains(".sighted(")).override_failure_message(
+		"_solo_sighted_count does not ask the core").is_true()
 
 
 ## Code Red d4 (planner family): the spell record reads and the cast numbers are the core's (`NmlCore.spell_mods_for`,

@@ -37,31 +37,6 @@ func _door_fire(attacker: GameUnit, target: GameUnit) -> bool:
 	return took
 
 
-func _index_of(needle: String) -> int:
-	var entries: Array = _main.battle_log.entries()
-	for i in range(entries.size()):
-		if str((entries[i] as Dictionary)["text"]).contains(needle):
-			return i
-	return -1
-
-
-func _unit(unit_name: String, models: int) -> GameUnit:
-	var positions: Array = []
-	for i in range(models):
-		positions.append(Vector3(0.2, 0.0, 0.02 * i))
-	var unit := E2EBoot.make_unit(_main, 2, unit_name, positions)
-	_main.opr_army_manager.game_units[unit.unit_id] = unit
-	return unit
-
-
-func test_direct_wound_models_still_parks_casualties(timeout := 240000) -> void:
-	var unit := _unit("WoundOrderDirect", 1)
-	var remaining: int = await _main._solo_wound_models(unit, 1, 2)
-	assert_int(remaining).is_equal(0)
-	assert_int(_index_of("WoundOrderDirect destroyed")).is_greater_equal(0)
-	await E2EBoot.settle(get_tree())
-
-
 ## Your shooter with real OPR weapons, so the volley reads production's own profile dicts.
 func _armed_shooter(specs: Array) -> GameUnit:
 	var shooter := E2EBoot.make_unit(_main, 1, "WoundOrderShooter", [Vector3.ZERO])

@@ -3830,7 +3830,6 @@ func _on_solo_deploy_pressed() -> void:
 	_ensure_solo_controller()
 	var w: float = table.table_size.x * 0.3048
 	var d: float = table.table_size.y * 0.3048
-	var depth: float = 12.0 * 0.0254
 	# "done" stays open: a finished deployment left behind on a fresh table must not block the next game.
 	if not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done":
 		return   # deployment already running — the panel drives it
@@ -3850,7 +3849,7 @@ func _on_solo_deploy_pressed() -> void:
 	# then the game starts with the roll-off winner taking round 1's first turn (p.7).
 	# The roll-off is the player's own step (maintainer 03.12.): nothing is rolled until "Roll off" is pressed.
 	_solo_deploy_fsm = {"phase": "rolloff", "human_turn": false,
-		"human_out": false, "objectives": objectives, "seed": seed_value, "w": w, "d": d, "depth": depth,
+		"human_out": false, "objectives": objectives, "seed": seed_value, "w": w, "d": d,
 		"human_placed": {}, "outcome": []}
 	_solo_deploy_ui_show("Deployment roll-off: you and NACHTMAHR each roll one die. The higher die picks a table edge and deploys first.",
 		"Roll off", _solo_deploy_roll_off)
@@ -4201,8 +4200,7 @@ func _solo_deploy_begin_side(ai_neg_z: bool) -> void:
 	# The core sets the side up (P-4): the AI's strip at its edge, and on Sabotage/Demolition who owns the -Z / +Z
 	# marker (the side chosen at the roll-off, not slot order), written into the markers by the adapter.
 	var setup: Dictionary = SoloController.deploy_side_setup(_solo_mission_id, ai_neg_z, solo_controller.ai_slot,
-		solo_controller.human_slot, float(_solo_deploy_fsm.get("w", 0.0)), float(_solo_deploy_fsm.get("d", 0.0)),
-		float(_solo_deploy_fsm.get("depth", 0.3048)))
+		solo_controller.human_slot, float(_solo_deploy_fsm.get("w", 0.0)), float(_solo_deploy_fsm.get("d", 0.0)))
 	if setup.is_empty():
 		return   # fail closed (pushed): without the core's strip the AI queues nothing
 	var owners: PackedInt64Array = setup["marker_owners"]
@@ -4235,12 +4233,9 @@ func _solo_deploy_begin_side(ai_neg_z: bool) -> void:
 				set_aside.size(), ", ".join(aside_names), OPRApiClient.rules_cite(_solo_rules_system())], false)
 	# The player's SCOUT units are set aside for the scout phase (p.14: "May be set aside before
 	# deployment. After all other units are deployed …") — named so he keeps them on the tray.
-	var human_scouts: PackedStringArray = []
-	for u in opr_army_manager.get_game_units_for_player(solo_controller.human_slot):
-		var gu := u as GameUnit
-		if gu != null and gu.get_alive_count() > 0 and SoloController.unit_has_scout(gu) \
-				and not (gu.has_method("is_attached") and gu.is_attached()) and not SoloController.unit_in_reserve(gu):
-			human_scouts.append(gu.get_name())
+	var human_scouts: PackedStringArray = []   # the core picks them (deploy_side_units): alive, Scout, unjoined, not held
+	for gu in solo_controller.scouts_set_aside(opr_army_manager.get_game_units_for_player(solo_controller.human_slot)):
+		human_scouts.append((gu as GameUnit).get_name())
 	if not human_scouts.is_empty() and battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			"Scout phase later: keep %s on the tray — scouts deploy AFTER all other units (%s)" % [", ".join(human_scouts), OPRApiClient.rules_cite(_solo_rules_system())], false)
@@ -5266,7 +5261,7 @@ func _solo_record_shot(attacker: GameUnit, member: GameUnit, target: GameUnit, p
 
 
 ## VFX #2: one tracer per firing model along the eye-to-eye segment the LOS rule tested (same heights as
-## _solo_true_los_callable). Indirect fire tested no segment (LOS waived): no chalk line through a wall, only
+## the core's `NmlSight.sighted`). Indirect fire tested no segment (LOS waived): no chalk line through a wall, only
 ## the shot show's lobbed shell arcing over it from the models in range. An Aircraft target is abstract: none.
 ## A weapon carried by fewer models than can see (a special weapon) draws only as many shots as it has bearers.
 func _vfx_volley(member: GameUnit, target: GameUnit, profile: Dictionary, pairs: Array, los_waived: bool) -> void:
@@ -6108,49 +6103,44 @@ func _solo_pick_overlay_target(attacker: GameUnit, overlay: int, max_range: floa
 	return refs[idx]
 
 
-## Models of `shooter` with BOTH range and line of sight to at least one model of `target` (per-model
-## shooting, GF v3.5.1 p.8) — the pure SoloController.sighted_models against the real overlay LOS. The
-## target's models include its attached heroes' (they are part of the unit). `ignore_los` (wave 5,
-## Indirect: "may target enemies that are not in line of sight as if in line of sight") keeps the range
-## gate but waives the sight test.
-## `pairs_out` (optional) collects each counted model's [shooter_pos, target_pos] (see SoloController.sighted_models).
-## Step 2.3a: `first_hit` stops at the first counted model; `blockers` = shared _solo_los_blockers(shooter, null).
-## G4R6 F-SIGHT-OWN-GAP (EPOCH_73_V36): `own_models_only` measures the oval gate from the shooter's OWN models, so a
-## joined hero's base does not extend its host's weapons (Who Can Shoot). The per-member volley counts pass true.
+## Who Can Shoot (GF v3.5.1 p.8) for one weapon: how many of `shooter`'s models have BOTH range and line of sight to at
+## least one model of `target` (its joined heroes included) — the core's answer (`NmlSight.sighted`) over a snapshot of
+## where the models stand NOW, so an AI probe's hypothetical spots and a preview between commands read the board they
+## see. `ignore_los` (Indirect) waives sight and keeps range; `pairs_out` (optional) collects each counted model's
+## [shooter_pos, target_pos]; `first_hit` stops at the first; `blockers` = a shared _solo_los_blockers(shooter, null);
+## `own_models_only` (G4R6 F-SIGHT-OWN-GAP) measures the oval gate from the shooter's own models.
 func _solo_sighted_count(shooter: GameUnit, target: GameUnit, range_in: int, ignore_los: bool = false,
 		pairs_out = null, first_hit := false, blockers = null, own_models_only := false) -> int:
 	if shooter == null or target == null:
 		return 0
 	var _prof_sight_t0 := PhaseTimer.start()   # NML-1072: LOS/sight computation
-	# G4-T5 (EPOCH_73_V36): an OVAL base's circumscribed radius overstates the slack, so a shot the
-	# ruler refuses could pass. Measure the nearest real base-edge gap first; LOS and the per-model
-	# count below stay untouched.
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-			and (_solo_unit_has_oval(shooter) or _solo_unit_has_oval(target)) \
-			and _solo_shoot_gap_in(shooter, target, INF, own_models_only) > float(range_in):
-		PhaseTimer.mark("sight", _prof_sight_t0)
-		return 0
-	var target_positions: Array = []
-	var target_members: Array = [target]
-	if target.has_method("get_attached_heroes"):
-		target_members = target_members + target.get_attached_heroes()
-	for tm in target_members:
-		if tm != null:
-			target_positions.append_array(SoloController.alive_positions(tm))
-	var los: Callable
-	if ignore_los:
-		los = func(_sp: Vector3, _tp: Vector3) -> bool: return true
-	else:
-		los = _solo_true_los_callable(shooter, target, blockers)
-	# B11 (test game 2): range is measured base-EDGE to base-edge like the ruler (GF v3.5.1 p.4
-	# "measure from the closest point"), not model-centre to centre — the centre gate refused shots
-	# the ruler showed in range (~5" off between large bases). Extending the range by both units'
-	# base radii is the centre-space equivalent of subtracting them from every pair distance.
-	var edge_slack_m: float = _solo_unit_base_radius_m(shooter) + _solo_unit_base_radius_m(target)
-	var _sighted := SoloController.sighted_models(SoloController.alive_positions(shooter), target_positions,
-		float(range_in) * MoveIntent.INCHES_TO_METERS + edge_slack_m, los, pairs_out, first_hit)
+	var view: Object = blockers if blockers != null or ignore_los else _solo_los_blockers(shooter, target)
+	if view == null:
+		view = ClassDB.instantiate("NmlSight")   # no board, or sight waived: nothing hides anything
+	var got: PackedFloat64Array = view.sighted(_solo_sight_rows(shooter), _solo_sight_rows(target), float(range_in),
+		ignore_los, own_models_only, first_hit, SoloController.is_aircraft(target),
+		PackedInt64Array([] if blockers == null else _solo_los_chain_ids(target)), AiActRecorder.rules_epoch)
+	if pairs_out != null:
+		for i in range(1, got.size() - 5, 6):
+			(pairs_out as Array).append([Vector3(got[i], got[i + 1], got[i + 2]), Vector3(got[i + 3], got[i + 4], got[i + 5])])
 	PhaseTimer.mark("sight", _prof_sight_t0)
-	return _sighted
+	return int(got[0]) if not got.is_empty() else 0
+
+
+## A unit and its joined heroes as `NmlSight.sighted`'s snapshot rows: per standing model its `sight_row`, its facing and
+## its place in the chain (0 = the unit, k = its k-th joined hero).
+func _solo_sight_rows(unit: GameUnit) -> PackedFloat64Array:
+	var rows := PackedFloat64Array()
+	var chain: Array = [unit] + unit.get_attached_heroes()
+	for k in chain.size():
+		if chain[k] == null:
+			continue
+		for m in (chain[k] as GameUnit).get_alive_models():
+			var node: Node3D = (m as ModelInstance).node
+			if node != null and is_instance_valid(node):
+				rows.append_array(SoloController.sight_row(m))
+				rows.append_array(PackedFloat64Array([node.global_rotation.y, float(k)]))
+	return rows
 
 
 ## G4R6 F-SIGHT-OWN-GAP (EPOCH_73_V36): true when `member`'s own models cannot reach the target but the old host+hero
@@ -6165,52 +6155,6 @@ func _solo_log_own_gap_refusal(member: GameUnit, target: GameUnit, weapon: Strin
 	if battle_log != null:
 		battle_log.log_event(BattleLog.Category.COMBAT, "Who Can Shoot: %s's %s cannot reach %s from its own models — a joined hero's base does not extend its host's weapons" % [
 			member.get_name(), weapon, target.get_name()], true)
-
-
-## GEOMETRIC PER-MODEL line of sight for a shooter→target model pair (GF/AoF v3.5.1 p.5: "Models can't see
-## through solid obstacles, including the perimeter of other units (friendly or enemy), but they can always
-## see through friendly models from their own unit."; p.8 "Who Can Shoot" is PER MODEL). The sight line is
-## blocked by (a) blocking terrain zones (the grid "see in/out, not through" rule — AREA terrain Forests +
-## Ruins let you see INTO/OUT of them but not all the way THROUGH; solid Buildings/Containers hard-block) and
-## (b) the base of ANY OTHER unit's model — never the shooter's or the target's own unit (you can always see
-## the target and through your own models). Heights follow the Asgard rule: a blocker only stops the line
-## when its Height ≥ BOTH endpoint units' Heights (a taller model sees over a smaller one). RUINS are AREA
-## terrain (GF/AoF v3.5.1 p.12, applied per maintainer correction to field-test round-4, which over-corrected
-## ruins to fully see-through): a model sees into/out of ruins but a line drawn THROUGH them to a far-side
-## target is blocked — exactly like a forest. Their low walls also block MOVEMENT (the movement planner treats
-## them as impassable). VOLUMETRIC since the elevation program (GF Advanced Rules v3.5.1 p.56, "alternative
-## method"): every model is a CYLINDER standing where it really stands (height from its base size), every
-## terrain piece is a 3D VOLUME of its real dimensions, and the query is ONE segment eye→eye — so a model on
-## a container roof simply looks OVER the box, and the old height-CATEGORY ladder is gone (geometry decides).
-## Terrain volumes come from the overlay's registry, other units' models from _solo_los_blockers; both are
-## built ONCE per pair, and the returned Callable(sp, tp) is what SoloController.sighted_models runs per
-## shooter-model × target-model pair (findings 2/6/11). Ranged DISTANCE stays flat top-down (G3) — this
-## Callable only answers "can it see", never "how far".
-## Step 2.3a: `shared_blockers` (_solo_los_blockers(shooter, null), built once for many targets) skips the
-## per-target rebuild; the target's own unit is then left out per query by its keys (the same set).
-## Cover from sight blockers: `foot` aims at the target model's FOOT (base centre + SOLO_SIGHT_FOOT_LIFT_M) instead of its eye.
-## The query is the core's (`NmlSight.has_los` over `_solo_los_blockers`' view of the board).
-func _solo_true_los_callable(shooter: GameUnit, target: GameUnit, shared_blockers = null, foot := false) -> Callable:
-	var blockers: Object = _solo_los_blockers(shooter, target) if shared_blockers == null else shared_blockers
-	if blockers == null:
-		return func(_sp: Vector3, _tp: Vector3) -> bool: return true   # no board on this table: nothing hides anything
-	var exclude := PackedInt64Array([] if shared_blockers == null else _solo_los_chain_ids(target))
-	var from_h: float = _solo_unit_los_height_m(shooter)   # tallest alive model's volumetric height (P1)
-	var to_h: float = SOLO_SIGHT_FOOT_LIFT_M if foot else _solo_unit_los_height_m(target)
-	var from_r: float = _solo_unit_base_radius_m(shooter)
-	var to_r: float = _solo_unit_base_radius_m(target)
-	# P6: an Aircraft is abstract (GF v3.5.1 p.13) — no altitude coordinate, base transparent to sight,
-	# so nothing on the table hides one. The flag lets the primitive answer that for the TARGET, the
-	# mirror of the blocker flag _solo_los_blockers already sets.
-	var to_air: bool = SoloController.is_aircraft(target)
-	return func(sp: Vector3, tp: Vector3) -> bool:
-		# Own blockers exclude the shooter's and target's units; shared ones leave the target out by `exclude`.
-		return bool(blockers.has_los(PackedFloat64Array([sp.x, sp.y, sp.z, from_r, from_h]),
-			PackedFloat64Array([tp.x, tp.y, tp.z, to_r, to_h]), to_air, exclude))
-
-
-## The far end of the FOOT line sits this high above where a target model stands (core `sight::FOOT_LIFT_M`).
-const SOLO_SIGHT_FOOT_LIFT_M := 0.001
 
 
 ## The board's sight (`TerrainOverlay.sight`) with every OTHER unit's alive models as blockers: the base circle
@@ -6297,67 +6241,6 @@ func _solo_log_crossing_strike_melee(striker: GameUnit) -> void:
 		for p in AiShooting.strafing_profiles((member.source_data as OPRApiClient.OPRUnit).weapons):
 			battle_log.log_event(BattleLog.Category.COMBAT, "%s: %s attacks only when %s moves through an enemy unit — it does not strike in melee" % [
 				AiShooting.strafing_rule_name([p]), str((p as Dictionary).get("name", "?")), member.get_name()], true)
-
-
-## The NEAREST alive-model-to-alive-model distance (inches, table plane) between a member and the enemy —
-## the model-to-model range measure of GF v3.5.1 p.8 (round 7, finding 5). Falls back to the caller's
-## unit-centre distance when either side has no live model positions.
-func _solo_nearest_model_gap_in(member: GameUnit, enemy: GameUnit, fallback_in: float) -> float:
-	# Step 2.7b: the position reader is STATIC (SoloController.alive_positions), so this needs no
-	# controller instance — a hotseat table (no AI controller, step 2.4) measures exactly as a solo
-	# table does. (Was `solo_controller.alive_positions` behind a `solo_controller == null` bail.)
-	var own: Array = SoloController.alive_positions(member)
-	var theirs: Array = SoloController.alive_positions(enemy)
-	if own.is_empty() or theirs.is_empty():
-		return fallback_in
-	var best := INF
-	for a in own:
-		for b in theirs:
-			best = minf(best, MoveIntent.distance_inches(a as Vector3, b as Vector3))
-	# B11: the profile range gate measures base-EDGE to base-edge like the ruler and the sighted
-	# gate — one measuring truth (GF v3.5.1 p.4 "measure from the closest point").
-	var edge_slack_in: float = (_solo_unit_base_radius_m(member) + _solo_unit_base_radius_m(enemy)) / MoveIntent.INCHES_TO_METERS
-	return maxf(best - edge_slack_in, 0.0)
-
-
-## Whether the unit has at least one OVAL base among its live models (attached heroes included) — the
-## EPOCH_73_V36 switch that moves the shooting reach from the circumscribed circle to the real shape.
-func _solo_unit_has_oval(unit: GameUnit) -> bool:
-	if unit == null:
-		return false
-	var models: Array = unit.get_alive_models_with_attached() if unit.has_method("get_alive_models_with_attached") \
-		else unit.get_alive_models()
-	for m in models:
-		var mi := m as ModelInstance
-		if mi == null or mi.unit == null or mi.unit.unit_properties == null:
-			continue
-		var tough: int = int(mi.properties.get("tough", 0)) if mi.properties else 0
-		if bool(OPRArmyManager.effective_base_props(mi.unit.unit_properties, tough).get("base_is_oval", false)):
-			return true
-	return false
-
-
-## The shooting reach's DISTANCE truth at EPOCH_73_V36: the nearest base-edge gap between the models,
-## through the recorded base SHAPES (ovals included) like the core's `range_gap_in`. Below 73 and for an
-## all-round pair the circumscribed-slack read stands, so every recorded corpus replays byte-exact.
-## `own_models_only` (G4R6 F-SIGHT-OWN-GAP) reads the first side by its own models, not its joined heroes' too.
-func _solo_shoot_gap_in(a: GameUnit, b: GameUnit, fallback_in: float, own_models_only := false) -> float:
-	if AiActRecorder.rules_epoch < AiActRecorder.EPOCH_73_V36 \
-			or not (_solo_unit_has_oval(a) or _solo_unit_has_oval(b)):
-		return _solo_nearest_model_gap_in(a, b, fallback_in)
-	var a_models: Array = a.get_alive_models_with_attached() if a.has_method("get_alive_models_with_attached") \
-		and not own_models_only else a.get_alive_models()
-	var b_models: Array = b.get_alive_models_with_attached() if b.has_method("get_alive_models_with_attached") else b.get_alive_models()
-	var best := INF
-	for am in a_models:
-		var ash := SeparationChecker.shape_for_model(am as ModelInstance)
-		if ash == null:
-			continue
-		for bm in b_models:
-			var bsh := SeparationChecker.shape_for_model(bm as ModelInstance)
-			if bsh != null:
-				best = minf(best, SeparationChecker.edge_distance(ash, bsh))
-	return maxf(best, 0.0) if best != INF else _solo_nearest_model_gap_in(a, b, fallback_in)
 
 
 # === Solo combat facets (goal 003 P3 — shared pure-module math: cover / hits / wounds / regen / tough) ===
@@ -10778,21 +10661,21 @@ func solo_begin_reinforcement(unit: GameUnit) -> void:
 	await _reinforcement_sacrifice(unit)
 
 
-## "You may remove it from the table as destroyed." Every model dies through the SAME casualty seam
-## manual play uses (tray parking, wound tokens, MP broadcast), and the unit is stamped with the round
-## its copy is due. The stamp rides in unit_properties, so a save taken between the sacrifice and the
-## arrival carries the promise with it — no separate pending-queue schema to keep in sync.
+## "You may remove it from the table as destroyed." The whole unit leaves at once, as the core's withdraw empties it
+## (`withdraw_as_destroyed`): no casualty is picked, every living model is zeroed and goes through the removal seam
+## manual play uses (tray parking, MP broadcast) in slot order. The due-round stamp rides in unit_properties, so a
+## save taken between the sacrifice and the arrival carries the promise — no separate pending-queue schema.
 func _reinforcement_sacrifice(unit: GameUnit) -> void:
 	var ai: bool = _solo_is_ai_unit(unit)
 	var pid: int = int(unit.unit_properties.get("player_id", 0))
 	var round_no: int = opr_army_manager.current_round
 	var was_shaken: bool = unit.is_shaken
 
-	var wounds: int = 0
+	var removed: Array[ModelInstance] = []
 	for m in unit.get_alive_models():
-		wounds += maxi((m as ModelInstance).wounds_current, 1)
-	if wounds > 0:
-		await _solo_wound_models(unit, wounds, pid)
+		(m as ModelInstance).apply_damage(maxi((m as ModelInstance).wounds_current, 1))
+		removed.append(m)
+	await _solo_remove_dead_models(unit, removed, pid)   # an empty list parks nothing and logs nothing
 	# The unit left the table: its Shaken/Fatigue state goes with it (the copy arrives fresh).
 	unit.is_shaken = false
 	unit.is_fatigued = false
@@ -10896,22 +10779,11 @@ func _reinforcement_arrive_one(original: GameUnit, round_number: int, door_spots
 	var band_m: float = SoloController.reinforcement_edge_m(original)
 	var zone_text: String = SoloController.reinforcement_zone_text(band_m)
 	var spots: Array = await _reinforcement_pick_spots(original, radii, ai, door_spots)
-	if spots.is_empty() and not door_spots.is_empty():
-		_reinforcement_lost(original, round_number)   # the owner declined to place it ("you MAY place")
+	if spots.size() < profile_unit.size:
+		# "You may place a new copy of it" at the beginning of the next round: the WHOLE unit at that one moment.
+		# Declined, no room or only part placed -> the return is lost, out loud (never a short copy, never kept).
+		_reinforcement_lost(original, round_number)
 		return
-	if spots.is_empty():
-		# No legal spot anywhere in the strip — keep the promise for a later round rather than
-		# swallowing it, and say why nothing happened.
-		if battle_log != null:
-			_log_rule_event(BattleLog.Category.GENERAL,
-				"Reinforcement: %s cannot return this round — no free spot %s" % [original.get_name(), zone_text], ai)
-		return
-
-	var forfeited: int = maxi(profile_unit.size - spots.size(), 0)
-	if forfeited > 0:
-		# Maintainer decision (the Reanimation pattern): place what legally fits, forfeit the rest —
-		# with a line, never a silent short unit.
-		profile_unit.size = spots.size()
 	# The copy is its own unit from here on: it must not be mistaken for the original by anything
 	# that keys on the Army Forge selection id (hero joins, combined halves).
 	profile_unit.selection_id = ""
@@ -10941,10 +10813,6 @@ func _reinforcement_arrive_one(original: GameUnit, round_number: int, door_spots
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Reinforcement: %s returns with %d model(s) %s — it cannot seize or contest objectives this round" % [
 				copy.get_name(), copy.models.size(), zone_text], ai)
-		if forfeited > 0:
-			_log_rule_event(BattleLog.Category.GENERAL,
-				"Reinforcement: only %d of %d models fit %s — %d forfeited" % [
-					spots.size(), src.size, zone_text, forfeited], ai)
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Reinforcement: the returning %s does not have Reinforcement — the rule does not apply to the new copy" % copy.get_name(), ai)
 	if solo_controller != null and _solo_alternation_active():
@@ -11671,37 +11539,6 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array
 	_solo_deploy_ui_hide()
 	_solo_model_pick = {}
 	return left
-
-
-## Apply up to `wounds` to a unit's models back-rank-first (Tough absorbs before dying); returns the
-## wounds left over (spill into an attached hero handled by the caller). The damage core is the testable
-## SoloController.apply_wounds_to_models; this wires the SAME visible seams manual play uses — the wound
-## token + MP broadcast for a surviving Tough model (maintainer field-test: an AI Tough hero soaked
-## wounds with no visible tick), and tray-parking on death.
-func _solo_wound_models(unit: GameUnit, wounds: int, pid: int, deferred_deaths = null, pips: bool = false) -> int:
-	var before := {}   # VFX #1: each model's wounds before the batch, so a tick counts what landed NOW
-	for m in unit.models:
-		if pips and m != null:
-			before[m] = int((m as ModelInstance).wounds_current)
-	var on_changed := func(m: ModelInstance) -> void:
-		if pips:
-			_vfx_pip(ResultPips.Kind.WOUND, m, int(before.get(m, m.wounds_current)) - int(m.wounds_current))
-		if radial_menu_controller != null:
-			radial_menu_controller._update_wound_marker(m)
-		if network_manager != null and network_manager.has_method("broadcast_model_wounds"):
-			network_manager.broadcast_model_wounds(m)
-	var died_models: Array[ModelInstance] = []
-	var on_died := func(m: ModelInstance) -> void:
-		if pips:
-			_vfx_pip(ResultPips.Kind.KILL, m, 1)   # still on the table: the tray parking comes after
-		died_models.append(m)
-	var remaining := SoloController.apply_wounds_to_models(unit, wounds, on_changed, on_died)
-	if not died_models.is_empty():
-		if deferred_deaths == null:
-			await _solo_remove_dead_models(unit, died_models, pid)
-		else:
-			deferred_deaths.append({"unit": unit, "models": died_models})
-	return remaining
 
 
 ## VFX #1, the unit-level beat: hits and saves belong to the unit, not to one model, so they sit over the

@@ -60,7 +60,7 @@ func _start() -> Array:
 	_deploy.arm_mission("ambush")
 	_deploy.set_solo_fsm({"phase": "side", "winner_is_ai": true, "human_turn": false, "human_out": false,
 		"objectives": [], "blocked_normal": Callable(), "blocked_flying": Callable(), "seed": 5,
-		"w": 1.8288, "d": 1.2192, "depth": 0.3048, "human_placed": {}, "outcome": []})
+		"w": 1.8288, "d": 1.2192, "human_placed": {}, "outcome": []})
 	await _deploy.begin_side(true)
 	return hu
 
