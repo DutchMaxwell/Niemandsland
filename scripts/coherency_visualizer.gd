@@ -64,7 +64,7 @@ func show_coherency(game_unit: GameUnit, is_skirmish: bool = false, animate: boo
 		return result
 
 	# Show the existing 1" chain in green so the connected part is visible...
-	_draw_chain_edges(models)
+	_draw_chain_edges(models, result.links)
 
 	# ...then highlight every problem with a red ring and a labelled line to the
 	# nearest unit model (so it's clear which model breaks coherency to which).
@@ -99,18 +99,13 @@ func show_coherency(game_unit: GameUnit, is_skirmish: bool = false, animate: boo
 	return result
 
 
-## Draws green lines for every pair of models that are within 1" coherency
-## (3" across elevation), visualizing the connected chain. Lines run base-edge
-## to base-edge, flat on the table.
-func _draw_chain_edges(models: Array[ModelInstance]) -> void:
-	for i in range(models.size()):
-		for j in range(i + 1, models.size()):
-			var model_a = models[i]
-			var model_b = models[j]
-			if not _models_drawable(model_a, model_b):
-				continue
-			if not CoherencyChecker._are_linked(model_a, model_b):
-				continue
+## Draws green lines for every pair of models the rules core reads as linked (1", 3" across elevation:
+## `CoherencyResult.links`), visualizing the connected chain. Lines run base-edge to base-edge, flat on the table.
+func _draw_chain_edges(models: Array[ModelInstance], links: Array) -> void:
+	for pair in links:
+		var model_a: ModelInstance = models[int(pair[0])]
+		var model_b: ModelInstance = models[int(pair[1])]
+		if _models_drawable(model_a, model_b):
 			_add_surface_line(model_a, model_b, COLOR_OK)
 
 

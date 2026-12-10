@@ -7256,10 +7256,11 @@ fn stamp_bane_boost(
         &format!("{}: {} stamped {}+ over {}in", p.name, name, low, over));
 }
 
-/// `SoloController.bounding_dice_count` (solo_controller.gd:1386-1396) — how
-/// many dice a Bounding placement rolls: an explicit `dice_count`, else the
-/// head of an "NdM" `place_die` ("2d3" -> 2), else one.
-fn bounding_dice_count(e: &crate::rules::Entry) -> i64 {
+/// How many dice a Bounding placement rolls: an explicit `dice_count`, else
+/// the head of an "NdM" `place_die` ("2d3" -> 2), else one. The table asks
+/// it through `NmlCore.bounding_dice` (its rings, the capture's worst-case
+/// reach and the AI's own roll), so the parse lives here only.
+pub fn bounding_dice_count(e: &crate::rules::Entry) -> i64 {
     let explicit = e.param_i("dice_count", 0);
     if explicit > 0 {
         return explicit.max(1);

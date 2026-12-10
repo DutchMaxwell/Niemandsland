@@ -250,19 +250,28 @@ func test_the_ai_body_calls_no_table_beat() -> void:
 
 ## one-core-beats DROP: the table's pre-attack beat runners are deleted (the core resolves every beat; an unresolved one is held,
 ## OD-B1). Surprise Attack's table burst went in DROP-1 (`CoreActivation.run_surprise` is its only door). Kept on purpose: the player's move-through strike
-## (`_solo_human_strafing` and the human arm of `_solo_apply_strafing`, task 7.1) and the radial Spot pair (task 6.2).
-## RED: any of the deleted runners back in main.gd, or a kept entry gone without its step.
+## (`_solo_human_strafing` and the human arm of `_solo_apply_strafing`, task 7.1). The radial Spot asks the core for its candidates
+## and records the pick as the core's `spot_target:<bearer>` answer: its table roll `_solo_resolve_spot`, the table's candidate scan
+## and the dice count `precision_spot_dice_of` are gone.
+## RED: any of the deleted runners back, a kept entry gone without its step, or the Spot pair scanning, rolling or stamping itself.
 func test_the_table_beat_runners_are_gone() -> void:
 	var src := _source(MAIN)
 	for name in ["_solo_apply_breath_attack", "_solo_apply_crossing_attack", "_solo_apply_mend", "_solo_apply_mind_control",
 			"_solo_apply_piercing_tag", "_solo_apply_precision_tag", "_solo_apply_precision_target", "_solo_apply_reckless_piercing",
 			"_solo_apply_storm_attack", "_solo_apply_teleport", "_solo_apply_utility_buffs", "_solo_try_precision_spot",
-			"_solo_mend_pick", "_solo_utility_targets", "_solo_log_ebr_refusals", "_solo_apply_surprise_attack"]:
+			"_solo_mend_pick", "_solo_utility_targets", "_solo_log_ebr_refusals", "_solo_apply_surprise_attack", "_solo_resolve_spot"]:
 		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("main.gd still has %s" % name).is_false()
-	for name in ["_solo_human_strafing", "_solo_apply_strafing", "_solo_resolve_spot", "solo_begin_spot"]:
+	for name in ["_solo_human_strafing", "_solo_apply_strafing", "solo_begin_spot"]:
 		assert_bool(src.contains("\nfunc %s(" % name)).override_failure_message("%s went without its step" % name).is_true()
+	var spot := _span(src, "func solo_begin_spot(") + _span(src, "func _solo_spot_click(")
+	for needle in ["_solo_sighted_count(", "nearest_melee_gap_in(", "_solo_tray_roll(", "_solo_place_spot_marker(", "[\"spotted_round\"] ="]:
+		assert_bool(spot.contains(needle)).override_failure_message("the radial Spot does %s itself" % needle).is_false()
+	assert_bool(spot.contains("CoreActivation.spot_targets(") and spot.contains("CoreActivation.record_spot(")) \
+		.override_failure_message("the radial Spot does not ask the core").is_true()
 	assert_bool(_source(CONTROLLER).contains("\nfunc forced_straight_move(")).override_failure_message(
 		"forced_straight_move (Mind Control's table move) is back").is_false()
+	assert_bool(_source(CONTROLLER).contains("func precision_spot_dice_of(")).override_failure_message(
+		"the table's Spotter dice count is back").is_false()
 
 
 ## Strafing: the AI arm of `_solo_apply_strafing` is gone (the AI body holds an untaken beat, OD-B1; its only caller is the
@@ -719,6 +728,20 @@ func test_the_table_reach_cap_is_gone() -> void:
 		"reach_capped_by_difficult still in solo_controller.gd").is_empty()
 	for fn in ["func _act(", "func _plan_for_round("]:
 		assert_str(_span(src, fn)).contains("CoreActivation.reach_capped(")
+
+
+## movement lane PR-4: how many D3 a Bounding-family placement rolls is the core's parse (`NmlCore.bounding_dice`,
+## `unit::bounding_dice_count`). RED: bring `bounding_dice_count(` back, or drop the door.
+func test_the_table_bounding_dice_parse_is_gone() -> void:
+	var src := _source(CONTROLLER)
+	assert_str(_span(src, "static func bounding_dice_count(")).override_failure_message(
+		"bounding_dice_count still in solo_controller.gd").is_empty()
+	for fn in ["func _act(", "static func bounding_worst_reach_in(", "static func max_activation_advance_bonus_in("]:
+		assert_str(_span(src, fn)).override_failure_message("%s does not ask the core" % fn).contains(
+			"CoreActivation.bounding_dice(")
+	var core: Object = ClassDB.instantiate("NmlCore") if ClassDB.class_exists("NmlCore") else null
+	assert_bool(core != null and core.has_method("bounding_dice")).override_failure_message(
+		"NmlCore.bounding_dice is missing").is_true()
 
 
 func test_the_table_round_end_and_winner_resolvers_are_gone() -> void:
