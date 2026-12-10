@@ -115,3 +115,10 @@ existing deployment parity suites green with zero script errors.
 - [ ] 10.2 refactor(deploy): the AI deployment queue's stream (`deploy_fill` -> `deploy_order`) seeded by the core.
 - [ ] 10.3 refactor(deploy): the AI's drop list (attached heroes, embarked cargo) decided by the core.
 - [ ] 10.4 refactor(deploy): the side setup (marker ownership by side, the zone rect) as a door answer.
+
+## 11. Attack & Defend phase zones judged base-edge (behaviour change, human hand-over only)
+
+- [x] 11.1 fix(deploy): the phase-zone gate (`main._solo_phase_zone_violation`) asks the core door `deploy_break`
+  (area "style", every base fully within) instead of testing the unit's centre point; the refusal is logged. Rule: GF
+  Core Rules 3.6.0 Deployment ("the players alternate in placing one unit each within 12" of their table edge"), the
+  same base-edge judgement the style zones use. Proof: `test/e2e/e2e_deploy_phase_zone_edge_test.gd`, identity games.

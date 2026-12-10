@@ -110,3 +110,8 @@ func human_done_one() -> void:
 ## The deploy gate refusal text for one of the human's units ("" = the gates admit it).
 func human_gate_violation(gu: GameUnit) -> String:
 	return _main._solo_human_gate_violation(gu)
+
+
+## The phase-zone refusal text for one of the human's units ("" = the phase zone admits it).
+func phase_zone_violation(gu: GameUnit) -> String:
+	return _main._solo_phase_zone_violation(gu)
