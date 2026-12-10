@@ -91,13 +91,13 @@ static func marker_metadata(spec: Dictionary) -> Array:
 
 
 ## P-4 adapter: one side's deployment setup is the rules core's (`NmlCore.deploy_side_setup`): the side's strip at its
-## long edge (`zone`, [x, z, w, h] metres) and who owns the -Z / +Z marker of an owned-marker mission, written into
+## long edge (`zone`, [x, z, w, h] metres, the core's 12" deep) and who owns the -Z / +Z marker of an owned-marker mission, written into
 ## `mission_markers` here. Returns the answer; {} (pushed) when the core refuses: no strip, so the side queues nothing.
-static func deploy_side_setup(mission: String, ai_neg_z: bool, ai_slot: int, human_slot: int, w: float, d: float,
-		depth: float) -> Dictionary:
+static func deploy_side_setup(mission: String, ai_neg_z: bool, ai_slot: int, human_slot: int, w: float, d: float) \
+		-> Dictionary:
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var setup: Dictionary = core.call("deploy_side_setup", JSON.stringify({"mission": mission, "ai_neg_z": ai_neg_z,
-		"ai_slot": ai_slot, "human_slot": human_slot, "w_m": w, "d_m": d, "depth_m": depth}, "", false, true))
+		"ai_slot": ai_slot, "human_slot": human_slot, "w_m": w, "d_m": d}, "", false, true))
 	if setup.is_empty():
 		push_error("NmlCore.deploy_side_setup refused: %s" % str(core.call("last_error")))
 		return {}
@@ -5962,28 +5962,35 @@ static func reinforcement_offered(unit: GameUnit) -> bool:
 	return has_exact_rule(unit, REINFORCEMENT_RULE)
 
 
-## "" when the rule may fire on `unit` right now; otherwise the reason, ready to be logged verbatim.
-## Pure: everything it reads sits on the GameUnit.
+## "" when the rule may fire on `unit` right now; otherwise the reason, ready to be logged verbatim. D7 (D4): the rules
+## core judges (`NmlCore.reinforcement_refusal`), the table words the reason.
 static func reinforcement_refusal(unit: GameUnit) -> String:
 	if unit == null:
 		return "no unit"
-	if not has_exact_rule(unit, REINFORCEMENT_RULE):
-		return "%s does not have Reinforcement" % unit.get_name()
-	# "a unit where ALL MODELS have this rule" — a joined hero counts as one of them.
-	for member in reinforcement_chain(unit):
-		var m := member as GameUnit
-		if m == null or m == unit:
-			continue
-		if not has_exact_rule(m, REINFORCEMENT_RULE):
+	var heroes: Array = []
+	var hero_rules: Array = []
+	for h in unit.get_attached_heroes():
+		if h is GameUnit and h != unit:
+			heroes.append(h)
+			hero_rules.append([] + (h as GameUnit).get_special_rules())
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	# A roster's rule list may be a typed Array[String]; the door takes untyped arrays, so each list is copied plain.
+	var r: Dictionary = _claim_core.reinforcement_refusal([] + unit.get_special_rules(), hero_rules,
+		reinforcement_due_round(unit) > 0, bool(unit.unit_properties.get("reinforcement_spent", false)),
+		unit.is_shaken, unit.is_destroyed())
+	match str(r["reason"]):
+		"no_rule":
+			return "%s does not have Reinforcement" % unit.get_name()
+		"hero_lacks":
 			return "%s is joined to %s, who does not have Reinforcement — \"all models have this rule\" is not met" % [
-				unit.get_name(), m.get_name()]
-	if reinforcement_due_round(unit) > 0:
-		return "%s already left the table — its copy is on the way" % unit.get_name()
-	if bool(unit.unit_properties.get("reinforcement_spent", false)):
-		return "%s has already used Reinforcement" % unit.get_name()
-	# "is Shaken or fully destroyed" — the offer stands for as long as the unit IS Shaken.
-	if not unit.is_shaken and not unit.is_destroyed():
-		return "%s is neither Shaken nor destroyed" % unit.get_name()
+				unit.get_name(), (heroes[int(r["hero"])] as GameUnit).get_name()]
+		"on_the_way":
+			return "%s already left the table — its copy is on the way" % unit.get_name()
+		"spent":
+			return "%s has already used Reinforcement" % unit.get_name()
+		"not_shaken":
+			return "%s is neither Shaken nor destroyed" % unit.get_name()
 	return ""
 
 
@@ -8261,23 +8268,6 @@ static func apply_wounds_to_models(unit: GameUnit, wounds: int, on_changed: Call
 	return remaining
 
 
-## #590 (GF v3.5.1 p.14): a joined hero counts as part of the unit — the unit's own (non-hero)
-## models take wounds FIRST, the hero only once every one of them is a casualty. `target` is the
-## host GameUnit the wound batch landed on (the automatic path already reads it this way, see
-## _solo_apply_wounds); `picked` is the model's owning GameUnit the player just clicked. Pure/
-## testable: the SAME predicate backs the interactive click gate and its regression tests, so the
-## automatic and interactive paths can never legalise a different casualty order.
-## Re-evaluate this on EVERY click (never cache it across the allocation prompt) — the host may be
-## destroyed by an earlier click in the very same batch, at which point the hero becomes eligible
-## immediately.
-static func wound_pick_eligible(target: GameUnit, picked: GameUnit) -> bool:
-	if target == null or picked == null or picked == target:
-		return true   # the host's own models are always eligible
-	if not target.has_method("get_attached_heroes") or not target.get_attached_heroes().has(picked):
-		return true   # not an attached hero of this host — no host-before-hero restriction applies
-	return target.get_alive_count() <= 0   # eligible only once every host model is a casualty
-
-
 ## What the P8 targeting mode does with one input event (pure, testable — the event→action resolution).
 ## The mode owns the MOUSE while active: LMB picks the hovered enemy, RMB/ESC cancels, motion tracks the
 ## live LOS line. There is no "is the pointer over UI?" parameter any more: main forwards these events
@@ -9189,16 +9179,27 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	return main_queue.size() + scout_queue.size()
 
 
-## The AI side as the core's `deploy_side_units` reads it: one `[alive, attached, riding, capacity]` row per game unit
-## in list order. State facts only; the core decides who fills and who drops.
+## A side as the core's `deploy_side_units` reads it: one `[alive, attached, riding, capacity, scout, reserved]` row per
+## game unit in list order (`unit_in_reserve`). State facts only; the core decides who fills, drops and waits (Scout).
 func _deploy_side_rows(side: Array) -> String:
 	var rows: Array = []
 	for u in side:
 		var gu := u as GameUnit
-		rows.append([false, false, false, 0] if gu == null else [gu.get_alive_count() > 0,
+		rows.append([false, false, false, 0, false, false] if gu == null else [gu.get_alive_count() > 0,
 			gu.has_method("is_attached") and gu.is_attached(), army_manager.transport_of(gu) != null,
-			army_manager.transport_capacity(gu)])
+			army_manager.transport_capacity(gu), unit_has_scout(gu), unit_in_reserve(gu)])
 	return JSON.stringify(rows)
+
+
+## The units of `side` the Scout stage holds back (the core's `deploy_side_units` "scouts_aside"), in list order;
+## [] (pushed) when the core refuses.
+func scouts_set_aside(side: Array) -> Array:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var picked: Dictionary = core.call("deploy_side_units", _deploy_side_rows(side))
+	if picked.is_empty():
+		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
+		return []
+	return Array(picked["scouts_aside"]).map(func(i: int) -> GameUnit: return side[i])
 
 
 ## UX-12 (EPOCH_73_V36): the Scout band's depth in inches — 9" from the rules 3.6 epoch on, 12" below
@@ -9950,7 +9951,6 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 # true for their carriers and unit_has_ambush pulled them off the table into reserve, although
 # both deploy NORMALLY (the Ferocious / Reanimation prefix lesson).
 const RULE_INFILTRATE := "Infiltrate"
-const RULE_AMBUSH_BEACON := "Ambush Beacon"
 const RULE_RAPID_AMBUSH := "Rapid Ambush"
 
 
@@ -10210,8 +10210,8 @@ func ambush_redeploy_ai_decision(gu: GameUnit) -> Dictionary:
 
 
 ## Execute the withdrawal: the unit leaves the table into Ambush reserve and is DUE back at the start
-## of the next round (arrive_one_ambush_unit honours ambush_return_round exactly). The once-per-game
-## use is burned here. Returns the round the unit is due back in, or 0 when it may not use the rule.
+## of the next round (arrive_one_ambush_unit honours ambush_return_round exactly). The once-per-game use is burned
+## here. Returns the round the core dates its return (`NmlCore.ambush_redeploy_return_round`), 0 when it may not.
 ##
 ## Carried objective markers: the rule says "dropping any objectives it might hold within 1\"" — our
 ## missions only ever have STATIC markers seized at round end, never carried ones,
@@ -10222,11 +10222,15 @@ func ambush_redeploy_ai_decision(gu: GameUnit) -> Dictionary:
 ## it — an embarked unit is inside the hull (not on the table) and only the transport holds a reserve
 ## flag — so the once-per-game use rides on the rule-bearing unit and the cargo simply comes along.
 func ambush_redeploy_withdraw(gu: GameUnit, round_no: int) -> int:
-	if not ambush_redeploy_allowed(gu):
+	if gu == null:
+		return 0
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	var due: int = int(_claim_core.callv("ambush_redeploy_return_round", _ambush_redeploy_query(gu) + [round_no]))
+	if due <= 0:
 		return 0
 	_sync_unit_latch(gu, "ambush_redeploy_used", true)
 	gu.unit_properties["ambush_reserve"] = true
-	var due: int = round_no + 1
 	_sync_unit_latch(gu, "ambush_return_round", due)
 	gu.unit_properties.erase("ambush_arrived_round")   # a fresh arrival re-stamps the objective lock
 	if int(gu.unit_properties.get("player_id", 0)) == ai_slot and not ambush_reserve.has(gu):
@@ -10468,6 +10472,14 @@ static func reserve_claim_of_profile(profile: Dictionary) -> Dictionary:
 static func ambush_redeploy_allowed(gu: GameUnit) -> bool:
 	if gu == null:
 		return false
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	return bool(_claim_core.callv("may_ambush_redeploy", _ambush_redeploy_query(gu)))
+
+
+## The Ambush Re-Deployment query of `gu` for the core doors: its profile with its living heroes' rules, alive, the use
+## spent, in reserve, attached.
+static func _ambush_redeploy_query(gu: GameUnit) -> Array:
 	var profile := BattleSim._unit_profile(gu)
 	var heroes: Array = []
 	for h in gu.get_attached_heroes():
@@ -10475,11 +10487,8 @@ static func ambush_redeploy_allowed(gu: GameUnit) -> bool:
 		if hero != null and hero.get_alive_count() > 0:
 			heroes.append(hero.get_special_rules() + BattleSim._granted_rules(hero))
 	profile["attached_hero_rules"] = heroes
-	if _claim_core == null:
-		_claim_core = ClassDB.instantiate("NmlCore")
-	return bool(_claim_core.may_ambush_redeploy(profile, gu.get_alive_count() > 0,
-		bool(gu.unit_properties.get("ambush_redeploy_used", false)),
-		bool(gu.unit_properties.get("ambush_reserve", false)), gu.is_attached()))
+	return [profile, gu.get_alive_count() > 0, bool(gu.unit_properties.get("ambush_redeploy_used", false)),
+		bool(gu.unit_properties.get("ambush_reserve", false)), gu.is_attached()]
 
 
 ## Same item-grant-aware check for Scout (B9 scout phase).

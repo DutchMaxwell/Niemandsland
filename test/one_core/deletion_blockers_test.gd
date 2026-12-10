@@ -171,6 +171,17 @@ func test_no_table_code_draws_or_searches_the_ai_deployment() -> void:
 		"deploy_spot does not ask NmlCore.deploy_place").is_true()
 
 
+## P-4 Scout set-aside: which of the player's units wait for the Scout stage is the core's (`deploy_side_units`
+## "scouts_aside"); `_solo_deploy_begin_side` filters nothing itself. RED: bring the table filter back.
+func test_no_table_code_picks_the_players_scouts_set_aside() -> void:
+	var body := _span(_source(MAIN), "func _solo_deploy_begin_side(")
+	assert_bool(body.contains("solo_controller.scouts_set_aside(")).override_failure_message(
+		"_solo_deploy_begin_side does not ask the core which Scouts wait").is_true()
+	for needle: String in ["unit_has_scout(", "unit_in_reserve(", "get_alive_count()", "is_attached()"]:
+		assert_bool(body.contains(needle)).override_failure_message(
+			"_solo_deploy_begin_side filters the Scouts itself: %s" % needle).is_false()
+
+
 ## one-core-deploy: the deployment family keeps no absent-core fallback (the core is mandatory at runtime): the mission
 ## markers, the command and aura picks ask the core and nothing else.
 ## RED: put a `class_exists("NmlCore")` branch or a post-instantiate `core == null` / `core != null` guard back into any of these.
@@ -1147,6 +1158,15 @@ func test_no_table_code_sets_a_side_up_itself() -> void:
 			.override_failure_message("%s does not ask the core for the side's setup" % path).is_true()
 		for gone in ["d / 2.0 - depth", "-d / 2.0", "\"sabotage\"", "\"demolition\"", "owned_by"]:
 			assert_bool(body.contains(gone)).override_failure_message("%s sets the side up itself: %s" % [path, gone]).is_false()
+	# The strip's 12" depth is the core's too: the deploy button, the side setup and the arena name no depth.
+	var bodies := {MAIN: ["func _on_solo_deploy_pressed(", "func _solo_deploy_begin_side("],
+		"res://tools/arena_match.gd": ["func _deploy_side("], CONTROLLER: ["static func deploy_side_setup("]}
+	for path in bodies:
+		for header: String in bodies[path]:
+			var body := _span(_source(path), header)
+			assert_str(body).is_not_empty()
+			for gone in ["12.0 * 0.0254", "12.0 * IN2M", "\"depth\"", "depth_m"]:
+				assert_bool(body.contains(gone)).override_failure_message("%s %s names the strip depth: %s" % [path, header, gone]).is_false()
 
 
 ## D7 (M4): the Ambush arrival rings are the rules core's. The own ring, Repel Ambushers and the beacon circle ask
@@ -1178,6 +1198,20 @@ func test_no_table_code_judges_the_arrival_warning() -> void:
 	assert_bool(place.contains("distance_to(")).override_failure_message("the AI landing measures the beacon itself").is_false()
 
 
+## D7 (D4): the human Reinforcement judge and the Ambush Re-Deployment return round are the rules core's
+## (`NmlCore.reinforcement_refusal`, `NmlCore.ambush_redeploy_return_round`). RED: put the table's own checks back.
+func test_no_table_code_judges_reinforcement_or_the_redeploy_return() -> void:
+	var sc := _source(CONTROLLER)
+	var judge := _span(sc, "static func reinforcement_refusal(")
+	assert_bool(judge.contains(".reinforcement_refusal(")).override_failure_message("the judge does not ask the core").is_true()
+	for gone in ["has_exact_rule(", "reinforcement_chain(", "not unit.is_shaken"]:
+		assert_bool(judge.contains(gone)).override_failure_message("the table judges itself: %s" % gone).is_false()
+	var withdraw := _span(sc, "func ambush_redeploy_withdraw(")
+	assert_bool(withdraw.contains("\"ambush_redeploy_return_round\"")) \
+		.override_failure_message("the withdrawal does not ask the core").is_true()
+	assert_bool(withdraw.contains("round_no + 1")).override_failure_message("the table dates the return itself").is_false()
+
+
 ## D7 (M4/M5) drop: the table's thin ring and beacon wrappers forwarded one key of the core's answer; their readers ask
 ## `arrival_rings_of` / `beacon_reads_of` (or `_solo_beacon_reads_of`) directly. RED: bring a wrapper back.
 func test_the_arrival_ring_wrappers_are_gone() -> void:
@@ -1196,3 +1230,10 @@ func test_the_unread_arrival_ring_constants_are_gone() -> void:
 	for gone in ["INFILTRATE_MIN_ENEMY_DIST_M", "REPEL_AMBUSHERS_DIST_IN", "BEACON_EPS_M", "func beacon_radius_m(",
 			"const RULE_AMBUSH :=", "RULE_AMBUSH_REDEPLOY"]:
 		assert_bool(sc.contains(gone)).override_failure_message("solo_controller.gd still holds %s" % gone).is_false()
+
+
+## D7 drop: the Ambush Beacon rule-name constant lost its last reader with the table's beacon radius reader; the beacon
+## circle is the core's (`arrival_rings_of` / `beacon_reads_of`). RED: bring the constant back.
+func test_the_ambush_beacon_rule_constant_is_gone() -> void:
+	assert_bool(_source(CONTROLLER).contains("RULE_AMBUSH_BEACON")) \
+		.override_failure_message("solo_controller.gd still holds RULE_AMBUSH_BEACON").is_false()
