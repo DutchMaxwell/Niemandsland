@@ -493,6 +493,7 @@
         "scripts/solo/solo_controller.gd:deploy_set_gates": "stores a phase's gates for the query of the core door deploy_place; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_set_zone": "stores a phase's zone, its catalog shape and the edge that faces the table centre for the query of the core door deploy_place",
         "scripts/solo/solo_controller.gd:deploy_side_resolve": "maps the player's keep or swap pick to the AI's edge and the drawn zone colours; decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_side_setup": "asks the core door deploy_side_setup for the side's strip and the owned-marker missions' -Z / +Z owners and writes the owners into mission_markers; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_take_queue": "hands over the units left in the AI's queue once the phases are past, so the table sets aside the count the core door deploy_turn reserved",
         "scripts/solo/solo_controller.gd:nearest_enemy_gap_in": "measures a landed unit's gap to the nearest enemy for the Ambush Beacon log line and the decision record; the core door arrive_one placed it",
         "scripts/solo/solo_controller.gd:roles_assign": "maps the roll-off winner's role pick to the attacker and defender slots; decides nothing",

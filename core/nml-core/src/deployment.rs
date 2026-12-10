@@ -189,6 +189,41 @@ pub fn deploy_order(winner: i64) -> [i64; 2] {
     }
 }
 
+/// The missions whose two markers belong one to each side, each in its owner's deployment zone
+/// (`missions.json` `markers.owned`: Sabotage, Demolition). Their markers come `[-Z, +Z]`
+/// ([`crate::objectives::marker_positions`], the style's zone `"1"` then `"2"`).
+pub const OWNED_MARKER_MISSIONS: [&str; 2] = ["sabotage", "demolition"];
+
+/// One side's deployment setup after the roll-off winner picked the edges (`_solo_deploy_begin_side`,
+/// the arena's `_deploy_side`): the deploying side's slot and long edge, the other side's slot, the
+/// table and the zone depth in metres.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct SideSetupQuery {
+    pub mission: String,
+    pub ai_neg_z: bool,
+    pub ai_slot: i64,
+    pub human_slot: i64,
+    pub w_m: f64,
+    pub d_m: f64,
+    pub depth_m: f64,
+}
+
+/// The side's strip `[x, z, w, h]` in metres: the full table width, `depth_m` deep at its long edge
+/// (-Z or +Z), the table centred on the origin.
+pub fn side_zone(q: &SideSetupQuery) -> [f64; 4] {
+    let zmin = if q.ai_neg_z { -q.d_m / 2.0 } else { q.d_m / 2.0 - q.depth_m };
+    [-q.w_m / 2.0, zmin, q.w_m, q.depth_m]
+}
+
+/// Who owns the `[-Z, +Z]` markers of an owned-marker mission: the player who deploys at that edge,
+/// as chosen at the roll-off (not the slot order). `None` for every other mission.
+pub fn side_marker_owners(q: &SideSetupQuery) -> Option<[i64; 2]> {
+    if !OWNED_MARKER_MISSIONS.contains(&q.mission.as_str()) {
+        return None;
+    }
+    Some(if q.ai_neg_z { [q.ai_slot, q.human_slot] } else { [q.human_slot, q.ai_slot] })
+}
+
 // ---- the per-side deploy stream's draw phases (NML-1152 step 3). `deploy_begin`
 // (solo_controller.gd:8943-9047) seeds a FRESH rng per side (:8944-8945) and
 // consumes it IN ORDER: transport fill (:8957-8976) → split_into_groups (:8986)

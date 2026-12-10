@@ -2810,3 +2810,34 @@ fn redeploy_eligible_is_every_placed_unit_of_an_army_holding_the_rule_at_epoch_1
     dead.model_count = 0;
     assert_eq!(deployment::redeploy_cap(&[dead, redeploy_unit("infantry", false)]), 0, "a dead carrier grants nothing");
 }
+
+fn side_q(mission: &str, ai_neg_z: bool, ai_slot: i64) -> deployment::SideSetupQuery {
+    serde_json::from_value(serde_json::json!({"mission": mission, "ai_neg_z": ai_neg_z, "ai_slot": ai_slot,
+        "human_slot": 3 - ai_slot, "w_m": 6.0 * 0.3048, "d_m": 4.0 * 0.3048, "depth_m": 12.0 * 0.0254}))
+    .expect("side query parses")
+}
+
+/// P-4: the side's strip is the full table width, 12" deep at the side's own long edge (the table's old
+/// `zmin = -d/2 if ai_neg_z else d/2 - depth` in main.gd and arena_match.gd, bit for bit).
+#[test]
+fn side_zone_is_the_full_width_strip_at_the_sides_own_edge() {
+    let (w, d, depth) = (6.0 * 0.3048, 4.0 * 0.3048, 12.0 * 0.0254);
+    assert_eq!(deployment::side_zone(&side_q("duel", true, 1)), [-w / 2.0, -d / 2.0, w, depth]);
+    assert_eq!(deployment::side_zone(&side_q("duel", false, 2)), [-w / 2.0, d / 2.0 - depth, w, depth]);
+}
+
+/// P-4: an owned-marker mission's `[-Z, +Z]` markers belong to whoever deploys at that edge, whatever the slot order;
+/// every other mission owns nothing.
+#[test]
+fn side_marker_owners_follow_the_chosen_edge_on_owned_marker_missions_only() {
+    for mission in deployment::OWNED_MARKER_MISSIONS {
+        assert_eq!(deployment::side_marker_owners(&side_q(mission, true, 1)), Some([1, 2]));
+        assert_eq!(deployment::side_marker_owners(&side_q(mission, true, 2)), Some([2, 1]));
+        assert_eq!(deployment::side_marker_owners(&side_q(mission, false, 1)), Some([2, 1]));
+        assert_eq!(deployment::side_marker_owners(&side_q(mission, false, 2)), Some([1, 2]));
+    }
+    for mission in ["", "duel", "seize_ground", "ambush"] {
+        assert_eq!(deployment::side_marker_owners(&side_q(mission, true, 2)), None, "{mission}");
+    }
+    assert!(serde_json::from_str::<deployment::SideSetupQuery>(r#"{"mission": "sabotage"}"#).is_err(), "fail closed");
+}
