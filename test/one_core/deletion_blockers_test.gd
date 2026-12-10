@@ -1252,25 +1252,46 @@ func test_no_table_code_decides_the_arrival_rings() -> void:
 	assert_bool(_span(sc, "static func arrival_rings_of(").contains(".arrival_rings(")) \
 		.override_failure_message("arrival_rings_of does not ask the core").is_true()
 	for pair: Array in [[_span(sc, "func _try_place_reserve_unit("), "best_primitive_param("],
-			[_span(sc, "func _repel_ambush_note("), "unit_rule_active("], [_span(sc, "func beacon_points("), "beacon_radius_m("]]:
+			[_span(sc, "func _repel_ambush_note("), "unit_rule_active("], [_span(sc, "func arrival_projection_of("), "beacon_radius_m("]]:
 		var body: String = pair[0]
 		assert_str(body).is_not_empty()
 		assert_bool(body.contains("arrival_rings_of(")).override_failure_message("%s does not ask the core" % body.get_slice("\n", 1)).is_true()
 		assert_bool(body.contains(pair[1])).override_failure_message("the table decides itself: %s" % pair[1]).is_false()
 
 
-## D7 (M5): the human arrival warning is judged by the rules core: the breach by `NmlCore.arrival_breach`, the Ambush
+## D7 (M5): the human arrival warning is judged by the rules core: the breach and the waiver by `NmlCore.arrival_warning`, the Ambush
 ## Beacon cover and nearest beacon by `NmlCore.beacon_reads`. RED: put the shortfall loop or a distance_to read back.
 func test_no_table_code_judges_the_arrival_warning() -> void:
 	var mn := _source("res://scripts/main.gd")
 	var warn := _span(mn, "func _solo_warn_ambush_proximity(")
-	assert_bool(warn.contains("\"arrival_breach\"")).override_failure_message("the warning does not ask the core").is_true()
+	assert_bool(warn.contains("\"arrival_warning\"")).override_failure_message("the warning does not ask the core").is_true()
 	assert_bool(warn.contains("need - gap")).override_failure_message("the warning judges the shortfall itself").is_false()
 	assert_bool(_span(mn, "func _solo_beacon_reads_of(").contains("beacon_reads_of(")) \
 		.override_failure_message("the beacon reads do not ask the core").is_true()
 	var place := _span(_source("res://scripts/solo/solo_controller.gd"), "func _try_place_reserve_unit(")
 	assert_bool(place.contains("beacon_reads_of(")).override_failure_message("the AI landing's beacon note does not ask the core").is_true()
 	assert_bool(place.contains("distance_to(")).override_failure_message("the AI landing measures the beacon itself").is_false()
+
+
+## D7 (M4/M5): who casts an Ambush arrival ring or a beacon circle is the rules core's (`NmlCore.arrival_projection`
+## through `arrival_projection_of`), and so are the beacon waiver of the human warning and the 12" beacon notice
+## (`NmlCore.arrival_warning`, `beacon_reads`' notice). RED: bring the table's enemy builder, its reserve / alive filter
+## or the notice constant back.
+func test_no_table_code_decides_who_casts_an_arrival_ring() -> void:
+	var sc := _source(CONTROLLER)
+	var mn := _source("res://scripts/main.gd")
+	assert_bool(mn.contains("func _solo_ambush_enemy_positions(")).override_failure_message("main.gd still builds the enemy rings").is_false()
+	assert_bool(_span(sc, "func arrival_projection_of(").contains(".arrival_projection(")) \
+		.override_failure_message("arrival_projection_of does not ask the core").is_true()
+	assert_bool(_span(sc, "func beacon_points(").contains("arrival_projection_of(")) \
+		.override_failure_message("beacon_points does not ask the core").is_true()
+	for body: String in [_span(sc, "func beacon_points("), _span(sc, "func arrival_projection_of("),
+			_span(mn, "func _solo_warn_ambush_proximity(")]:
+		assert_str(body).is_not_empty()
+		for rule in ["continue", "\"cover\"].is_empty()", "not cover.is_empty():"]:
+			assert_bool(body.contains(rule)).override_failure_message("the table decides itself: %s in %s" % [rule, body.get_slice("\n", 0)]).is_false()
+	for src in [sc, mn]:
+		assert_bool(src.contains("AMBUSH_BEACON_NOTICE_IN")).override_failure_message("the table keeps the beacon notice distance").is_false()
 
 
 ## D7 (D4): the human Reinforcement judge and the Ambush Re-Deployment return round are the rules core's
@@ -1378,6 +1399,21 @@ func test_no_table_code_keeps_the_scout_band_or_the_scout_gap_filter() -> void:
 	assert_bool(brk.contains("or SoloController.unit_has_scout(eu)")).override_failure_message("table_deploy_break filters the Scout enemies itself").is_false()
 
 
+## one-core-deploy (deploy_sequence): how the deployment doors treat a unit (Strider / Flying, Vanguard and its reach,
+## a book chain of 6" or less) is the core's (NmlCore.deploy_unit_kind). RED: let deploy_spot or deploy_finish read a
+## rule name, the registry or the book chain itself again.
+func test_the_deploy_doors_take_the_unit_kind_from_the_core() -> void:
+	var sc := _source("res://scripts/solo/solo_controller.gd")
+	for f in ["func deploy_spot(", "func deploy_finish("]:
+		var body := _span(sc, f)
+		assert_str(body).override_failure_message("%s is gone" % f).is_not_empty()
+		assert_bool(body.contains("deploy_unit_kind(")).override_failure_message("%s does not ask the core" % f).is_true()
+		for token in ["has_special_rule(", "RulesRegistry.", "<= 6.0"]:
+			assert_bool(body.contains(token)).override_failure_message("%s judges the unit itself: %s" % [f, token]).is_false()
+	assert_bool(_span(sc, "static func deploy_unit_kind(").contains("\"deploy_unit_kind\"") or _span(sc, "static func deploy_unit_kind(").contains(".deploy_unit_kind(")) \
+		.override_failure_message("SoloController.deploy_unit_kind does not ask the core door").is_true()
+
+
 ## Code Red d2 (planner family): the rule facts of the AI estimate's unit context are the core's (`NmlCore.ev_unit_facts`,
 ## `unit::table_unit_facts`); `AiEv.ctx_for` reads the unit into the door's view and asks. RED: put a twin back.
 func test_the_estimate_unit_facts_are_the_cores() -> void:
@@ -1405,6 +1441,18 @@ func test_the_spell_record_role_filter_is_the_cores() -> void:
 			assert_bool(body.contains(gone)).override_failure_message("%s still holds %s" % [pair[0], gone]).is_false()
 	for gone in ["static func _granted_rules_into(", "const BRIDGE_FLAGS"]:
 		assert_bool(src.contains(gone)).override_failure_message("ai_spell.gd still holds %s" % gone).is_false()
+
+
+## DROP-R: the AI, the previews, the recorder and the tools read the shooting reach from the core (`NmlCore.shoot_reach`,
+## `NmlCore.royal_legion_range_in` through `CoreActivation`), so the table's reach maths is deleted. RED: bring one back.
+func test_the_table_reach_maths_is_gone() -> void:
+	var sc := _source(CONTROLLER)
+	for gone in ["func effective_shoot_reach_in(", "func ranged_shroud_reach_in(", "func ranged_shroud_spec(",
+			"func target_range_penalty_in(", "func shooting_range_bonus(", "const ROYAL_LEGION_RANGE_BONUS_IN",
+			"const AIRCRAFT_TARGET_RANGE_PENALTY_IN"]:
+		assert_bool(sc.contains(gone)).override_failure_message("solo_controller.gd still holds %s" % gone).is_false()
+	assert_bool(_source("res://scripts/solo/rules_registry.gd").contains("func best_primitive_param(")) \
+		.override_failure_message("rules_registry.gd still holds best_primitive_param").is_false()
 
 
 ## D7 (Rapid Ambush round 1 + set-aside door): the Ambush set-aside and the Rapid Ambush flag are the rules core's
