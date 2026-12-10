@@ -1757,6 +1757,16 @@ impl NmlCore {
         })
     }
 
+    /// [`deploy_fill`] on a stream the core seeds from `seed` (`GodotRng::new(seed)` = the table's
+    /// `rng.seed = seed`): the caller hands its deployment seed, never a generator. Returns `{"fills", "state"}`;
+    /// `state` is the stream after the fill, the input of [`deploy_order`]. Fail closed as [`deploy_fill`].
+    #[func]
+    fn deploy_fill_seeded(&mut self, capacities: PackedInt64Array, needs: PackedInt64Array, seed: i64)
+            -> VarDictionary {
+        let state = nml_core::rng::GodotRng::new(seed).state_i64();
+        self.deploy_fill(capacities, needs, state)
+    }
+
     /// D6: whose deployment turn it is at this hand-over (`deployment::deploy_next`). `query_json` = a `TurnState`:
     /// `first`, `stage`, `last` (slot or null), `phases` ([[side 0|1, share]]), `phase_i`, `phase_done`, `main_total`,
     /// `main_placed`, `scouts_total`, `scouts_placed`, `out`, `scouts_out`, `reserve` ([slot 1, slot 2] each). Returns
