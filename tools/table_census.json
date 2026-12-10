@@ -861,7 +861,8 @@
     ],
     "scripts/main.gd:_solo_rapid_round_one_done": [
       "@deploy_arrival",
-      "@deploy_sequence"
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_deploy_begin_side"
     ],
     "scripts/main.gd:_solo_recycle_reserves_lost": [
       "@deploy_arrival"
@@ -1067,7 +1068,8 @@
     ],
     "scripts/solo/solo_controller.gd:deploy_begin": [
       "@deploy_sequence",
-      "tools/arena_match.gd:_deploy_side"
+      "tools/arena_match.gd:_deploy_side",
+      "scripts/main.gd:_solo_deploy_begin_side"
     ],
     "scripts/solo/solo_controller.gd:deploy_finish": [
       "@deploy_placement",
@@ -1231,7 +1233,8 @@
       "scripts/main.gd:solo_scout_band_words"
     ],
     "scripts/solo/solo_controller.gd:set_aside_human_ambush": [
-      "@deploy_sequence"
+      "@deploy_sequence",
+      "scripts/main.gd:_solo_deploy_begin_side"
     ],
     "scripts/solo/solo_controller.gd:unit_has_scout": [
       "@deploy_sequence",

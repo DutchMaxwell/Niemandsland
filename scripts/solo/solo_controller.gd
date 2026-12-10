@@ -9190,8 +9190,7 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 
 
 ## A side as the core's `deploy_side_units` reads it: one `[alive, attached, riding, capacity, scout, reserved]` row per
-## game unit in list order (`unit_in_reserve`; `am` answers the transport facts). State facts only; the core decides who
-## fills, drops, waits (Scout) and deploys in the main stage. Static: hotseat counts without a solo controller.
+## game unit in list order (`unit_in_reserve`, `am`'s transport facts). State facts only; static for the hotseat path.
 static func _deploy_side_rows(am: OPRArmyManager, side: Array) -> String:
 	var rows: Array = []
 	for u in side:
