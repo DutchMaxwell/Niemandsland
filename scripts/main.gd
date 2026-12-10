@@ -4500,15 +4500,11 @@ func _solo_phase_gates(entry: Array, slot: int) -> Dictionary:
 	return _solo_deploy_gates_for(slot)
 
 
-## The human's main-phase units: alive, not attached, not a scout, not held in reserve.
+## The human's main-phase units: the core's main stage (`deploy_side_units` "main": alive, not joined, not a Scout,
+## not held in reserve).
 func _solo_human_main_units() -> Array:
-	var out: Array = []
-	for u in opr_army_manager.get_game_units_for_player(solo_controller.human_slot):
-		var gu := u as GameUnit
-		if gu != null and gu.get_alive_count() > 0 and not (gu.has_method("is_attached") and gu.is_attached()) \
-				and not SoloController.unit_has_scout(gu) and not bool(gu.unit_properties.get("ambush_reserve", false)):
-			out.append(gu)
-	return out
+	return SoloController.main_stage_units(opr_army_manager,
+		opr_army_manager.get_game_units_for_player(solo_controller.human_slot))
 
 
 ## D7a: a human placement outside the phase's zone ("" = fine).
@@ -17286,9 +17282,8 @@ func _table_warn_deploy_order(moves: Array) -> void:
 
 ## Units of `slot` standing on the table for the deployment's turn order (Scouts, reserves and joined heroes not counted).
 func _deployed_count(slot: int, trect: Rect2) -> int:
-	return opr_army_manager.get_game_units_for_player(slot).filter(func(u: GameUnit) -> bool:
-		return u.get_alive_count() > 0 and not u.is_attached() and not SoloController.unit_has_scout(u) \
-			and not SoloController.unit_in_reserve(u) and not _unit_is_off_table(u, trect)).size()
+	return SoloController.main_stage_units(opr_army_manager, opr_army_manager.get_game_units_for_player(slot)).filter(
+		func(u: GameUnit) -> bool: return not _unit_is_off_table(u, trect)).size()
 
 
 ## The warning line of `table_deploy_break` for each unit in `units` that breaks deployment (the placement stands).

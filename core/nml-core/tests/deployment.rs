@@ -265,6 +265,26 @@ fn scouts_set_aside_keeps_living_unjoined_scouts_out_of_reserve() {
     assert!(deployment::scouts_set_aside(&[]).is_empty());
 }
 
+/// The main stage (`_deployed_count` / `_solo_human_main_units`' old filter): alive, not joined, not a Scout, not in
+/// reserve; a unit riding a transport still counts (the table never asked whether it rides).
+#[test]
+fn main_stage_units_skip_scouts_joined_heroes_reserves_and_the_dead() {
+    use deployment::SideUnit;
+    let u = |alive, attached, scout, reserved| SideUnit { alive, attached, scout, reserved, ..SideUnit::default() };
+    let mut riding = u(true, false, false, false);
+    riding.riding = true;
+    let side = [
+        u(true, false, false, false), // 0 a squad: main stage
+        u(true, false, true, false),  // 1 a Scout: the Scout stage
+        u(false, false, false, false), // 2 destroyed
+        u(true, true, false, false),  // 3 a joined hero: deploys with its host
+        u(true, false, false, true),  // 4 set aside in Ambush
+        riding,                       // 5 riding a transport: still counts
+    ];
+    assert_eq!(deployment::main_stage_units(&side), vec![0, 5]);
+    assert!(deployment::main_stage_units(&[]).is_empty());
+}
+
 /// DEPLOY-FILL-SPACES: the fill counts SPACES. A Transport(2) with two 3-space
 /// squads (never fit) and two 1-space units (both fit) loads both singles on
 /// every seed, on the same draws as the unit-count fill; an untransportable
