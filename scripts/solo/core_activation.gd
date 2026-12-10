@@ -1,19 +1,24 @@
 class_name CoreActivation
 extends RefCounted
 ## One-core P3 step 19: the table's skeleton for core-resolved activations. Every door asks one of the three
-## predicates first. Since the 0.3.16 release the flag is ON by default; NML_ONE_CORE_ACTIVATION=0 (or "off") is the
-## kill switch, and it no longer restores the table path (the table no longer resolves volleys): it switches automated
-## shooting off - every AI volley is held with one line and every player shot becomes a free dice roll.
+## predicates first. The flag is always ON: the old table flow behind the kill switch NML_ONE_CORE_ACTIVATION=0 was
+## removed (maintainer 10.12.2026, Code Red); the switch is deprecated, ignored, and will be removed.
 
 static var _env := -1
+## How often the ignored kill switch was reported (at most once per process).
+static var retired_switch_notes := 0
 
 
-## The flag, read once (the BattleSim.spacing_enabled pattern): ON unless the kill switch says "0" or "off" (which
-## holds every AI volley and turns every player shot into a free dice roll; the lifecycle and move path stay on the table).
+## The flag, read once. NML_ONE_CORE_ACTIVATION=0 (or "off") no longer turns the rules core off: the old table flow was
+## removed, so the switch only says so once in the log. `_env` is the tests' seam: 0 pins the old flow in the suites
+## that still witness it, until the drops delete that flow and this seam (nothing in the game sets it).
 static func enabled() -> bool:
 	if _env < 0:
 		var raw := OS.get_environment("NML_ONE_CORE_ACTIVATION").to_lower()
-		_env = 0 if (raw == "0" or raw == "off") else 1
+		if (raw == "0" or raw == "off") and retired_switch_notes == 0:
+			retired_switch_notes += 1
+			print("NML_ONE_CORE_ACTIVATION=%s is ignored: the old table flow was removed; the rules core always runs" % raw)
+		_env = 1
 	return _env == 1
 
 
