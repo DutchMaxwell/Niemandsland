@@ -3185,6 +3185,9 @@ const BEAT_STAMPS := ["mind_control_moved_round", "piercing_spot_round", "spot_r
 	"reckless_rolled_round", "reckless_ap_round", "reckless_backfire_round"]
 ## Marker pools whose first writer is the rules core when the beats guard holds pre-attack beats (`_beat_actor != null`).
 const BEAT_POOLS := ["piercing_tag_markers", "tag_markers", "spot_markers"]
+## Marker pools only the rules core writes: it places them (the Spotter's 4+, R5; the Precision Tag beat) and spends them (the
+## table's spends left with #3566), so a count that differs from the table's lands as the core's own write, never a split.
+const CORE_POOLS := ["spot_markers", "tag_markers"]
 
 
 ## P4.0-4e: the per-unit once-per-round stamps the delta now carries (inventory class (a)). The table's own writer
@@ -3216,7 +3219,7 @@ static func _land_pools(main, gu: GameUnit, d: Dictionary) -> void:
 		var was := int(gu.unit_properties.get(key, 0))
 		if value == was:
 			continue
-		if not (_beat_actor != null and BEAT_POOLS.has(key)) and not (key == "spot_markers" and value > was):   # R5: the core places every Spotter marker
+		if not (_beat_actor != null and BEAT_POOLS.has(key)) and not CORE_POOLS.has(key):
 			push_error("CoreActivation.land_delta: %s.%s differs (table %d, core %d)" % [gu.get_name(), key, was, value])
 		main._sync_unit_property(gu, key, value)
 
