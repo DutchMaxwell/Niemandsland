@@ -256,11 +256,8 @@
     "wounds": [
       "scripts/main.gd:_solo_wound_choice_matters",
       "scripts/main.gd:_solo_prompt_wound_allocation",
-      "scripts/main.gd:_solo_wound_models",
       "scripts/main.gd:_solo_unit_wounds_now",
-      "scripts/main.gd:_solo_activation_self_wounds",
-      "scripts/solo/solo_controller.gd:apply_wounds_to_models",
-      "scripts/solo/solo_controller.gd:chain_casualty_order"
+      "scripts/main.gd:_solo_activation_self_wounds"
     ],
     "morale": [
       "scripts/main.gd:_solo_apply_morale_outcome",
@@ -1753,9 +1750,6 @@
       "scripts/solo/core_activation.gd:human_shoot_split",
       "scripts/solo/core_activation.gd:run_ai"
     ],
-    "scripts/main.gd:_solo_wound_models": [
-      "scripts/main.gd:_reinforcement_sacrifice"
-    ],
     "scripts/main.gd:solo_spend_speed_feat": [
       "scripts/radial_menu_controller.gd:_solo_spend_speed_feat"
     ],
@@ -1787,15 +1781,8 @@
     "scripts/solo/solo_controller.gd:_shroud_gone": [
       "scripts/solo/solo_controller.gd:melee_shroud_charge_in"
     ],
-    "scripts/solo/solo_controller.gd:apply_wounds_to_models": [
-      "scripts/main.gd:_solo_wound_models"
-    ],
     "scripts/solo/solo_controller.gd:bounding_worst_reach_in": [
       "scripts/movement_range_controller.gd:_with_bounding"
-    ],
-    "scripts/solo/solo_controller.gd:chain_casualty_order": [
-      "scripts/solo/solo_controller.gd:apply_wounds_to_models",
-      "scripts/solo/solo_controller.gd:deadly_pick"
     ],
     "scripts/solo/solo_controller.gd:charge_from_in": [
       "scripts/solo/solo_controller.gd:execute_intent",
