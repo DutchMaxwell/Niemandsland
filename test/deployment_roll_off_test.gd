@@ -44,14 +44,24 @@ func _old_roll(seed_value: int) -> Array:
 	return [you_roll, ai_roll]
 
 
-func test_the_roll_keeps_the_solo_draw_order() -> void:
+## One-core-deploy P-1: the roll-off door seeds its own stream from the bare seed (`NmlCore.roll_off_seeded`, what
+## `DeploymentRollOff.from_seed` asks). For every seed it rolls exactly the dice the table's own generator drew
+## (`_old_roll`, the solo flow before 03.12., ties included) and names the higher die the winner. RED before the door.
+func test_the_seeded_door_rolls_the_old_table_stream() -> void:
+	var core: Object = ClassDB.instantiate("NmlCore")
 	var tied_seeds := 0
 	for s in 400:
-		var rng := RandomNumberGenerator.new()
-		rng.seed = s + 7
-		var r := DeploymentRollOff.roll(rng)
-		assert_array([r["a"], r["b"]]).override_failure_message("seed %d" % s).is_equal(_old_roll(s + 7))
-		tied_seeds += 1 if not (r["ties"] as Array).is_empty() else 0
+		var d: Variant = core.call("roll_off_seeded", s + 7)
+		var ok := d is Dictionary and not (d as Dictionary).is_empty()
+		assert_bool(ok).override_failure_message("seed %d: the door gave no answer" % s).is_true()
+		if not ok:
+			return
+		var flat: PackedInt64Array = d["attempts"]
+		var old := _old_roll(s + 7)
+		assert_array([int(flat[flat.size() - 2]), int(flat[flat.size() - 1])]) \
+			.override_failure_message("seed %d" % s).is_equal(old)
+		assert_int(int(d["winner"])).override_failure_message("seed %d" % s).is_equal(1 if old[0] > old[1] else 2)
+		tied_seeds += 1 if flat.size() > 2 else 0
 	assert_int(tied_seeds).override_failure_message("no seed rolled a tie: the tie path is untested").is_greater(0)
 
 
