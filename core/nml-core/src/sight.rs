@@ -51,6 +51,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::acts::{rule_on, CURRENT_RULES_EPOCH, EPOCH_127_ROTATED_GRID_CELLS, EPOCH_66_DISTANCE_TRUTH, EPOCH_72_PLAYTEST_RULES, EPOCH_73_V36, EPOCH_94_PARITY_BATCH};
+use crate::geom::{self, BaseShape};
 use crate::state::State;
 use crate::terrain::{self, Terrain};
 
@@ -526,7 +527,22 @@ pub fn sighted_models(
     targets: &[[f64; 3]],
     range_m: f64,
     horizontal_sort: bool,
+    los: impl FnMut([f64; 3], [f64; 3]) -> bool,
+) -> i64 {
+    sighted_models_with(shooters, targets, range_m, horizontal_sort, false, los, None)
+}
+
+/// `sighted_models` with the table's two extras: `first_hit` stops at the first shooter model that counts (the drag's
+/// yes/no, same verdict), and `pairs` receives `[shooter, target]` for every model that counted — the very pair whose
+/// sight test said yes, so a tracer follows the segment the rule tested. The count never changes.
+pub fn sighted_models_with(
+    shooters: &[[f64; 3]],
+    targets: &[[f64; 3]],
+    range_m: f64,
+    horizontal_sort: bool,
+    first_hit: bool,
     mut los: impl FnMut([f64; 3], [f64; 3]) -> bool,
+    mut pairs: Option<&mut Vec<[[f64; 3]; 2]>>,
 ) -> i64 {
     if shooters.is_empty() || targets.is_empty() {
         return 0;
@@ -555,8 +571,14 @@ pub fn sighted_models(
             }
             if los(*sp, tp) {
                 n += 1;
+                if let Some(p) = pairs.as_deref_mut() {
+                    p.push([*sp, tp]);
+                }
                 break;
             }
+        }
+        if first_hit && n > 0 {
+            return n;
         }
     }
     n
@@ -803,6 +825,112 @@ pub fn sighted_count(
                 blockers,
             )
     })
+}
+
+/// One model of a POSITION SNAPSHOT: where it stands, its circumscribing base radius, its base axes in mm (0, 0 =
+/// round) and its facing, and `member` = the unit of its chain it belongs to (0 = the unit itself, k = its k-th
+/// joined hero).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SnapModel {
+    pub p: [f64; 3],
+    pub r: f64,
+    pub w_mm: f64,
+    pub d_mm: f64,
+    pub yaw: f32,
+    pub member: usize,
+}
+
+impl SnapModel {
+    /// An OVAL base as `SeparationChecker.shape_for_model` reads `base_is_oval` (equal axes included).
+    fn gap_shape(&self) -> Option<BaseShape> {
+        (self.w_mm > 0.0 && self.d_mm > 0.0).then_some(BaseShape::Oval { w_mm: self.w_mm, d_mm: self.d_mm, yaw: self.yaw })
+    }
+
+    /// The model's sight height (`SoloController.sight_height_m`): an oval only when its two axes differ.
+    fn height_m(&self, rules_epoch: u32) -> f64 {
+        let shape = match self.gap_shape() {
+            Some(s) if self.w_mm != self.d_mm => s,
+            _ => BaseShape::Round,
+        };
+        model_height_shaped_m(shape, self.r, rules_epoch)
+    }
+}
+
+/// What `sighted_in_snapshot` is asked: the weapon's reach in inches BEFORE the base-edge slack, the Indirect waiver
+/// (range stays, sight goes), the Who Can Shoot own-gap reading (G4R6 F-SIGHT-OWN-GAP: a joined hero's base does not
+/// extend its host's weapons), the drag's first-hit stop, the target's Aircraft flag and the rules epoch.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SightAsk {
+    pub reach_in: f64,
+    pub waive_los: bool,
+    pub own_models_only: bool,
+    pub first_hit: bool,
+    pub to_aircraft: bool,
+    pub rules_epoch: u32,
+}
+
+/// `main._solo_unit_base_radius_m` over a snapshot chain: the largest base of `_solo_defense_holder` — the unit itself,
+/// or from `EPOCH_73_V36` (G4R3 F-T-SIGHT-LONE) its first joined hero with a model left when the unit has none.
+fn holder_radius_m(chain: &[SnapModel], rules_epoch: u32) -> f64 {
+    let holder = if !rule_on(rules_epoch, EPOCH_73_V36) || chain.iter().any(|m| m.member == 0) {
+        Some(0)
+    } else {
+        chain.iter().map(|m| m.member).min()
+    };
+    holder.map_or(0.0, |h| chain.iter().filter(|m| m.member == h).map(|m| m.r).fold(0.0, f64::max))
+}
+
+/// `SoloController.unit_sight_height_m` over a snapshot chain: its TALLEST model, floored at a 32 mm infantry model.
+fn chain_height_m(chain: &[SnapModel], rules_epoch: u32) -> f64 {
+    let floor = model_height_shaped_m(BaseShape::Round, DEFAULT_BASE_MM / 2000.0, rules_epoch);
+    chain.iter().fold(floor, |h, m| h.max(m.height_m(rules_epoch)))
+}
+
+/// `main._solo_sighted_count` over a POSITION SNAPSHOT — the live table between commands or an AI probe's hypothetical
+/// spots, which no session state holds: the shooter's OWN models with both range and sight to at least one model of the
+/// target chain (GF Advanced Rules v3.5.1 p.8 "Who Can Shoot"). G4-T5 (`EPOCH_73_V36`): with an oval base on either side
+/// the nearest real base-edge gap (`geom::pair_gap_m`, the shooter's joined heroes left out on `own_models_only`) must
+/// lie within the reach first. Range is horizontal and base-EDGE to base-edge (B11: the reach plus both holders' largest
+/// radii); sight is `has_los_skipping` between the two chains' cylinders unless waived. `pairs` gets each counted pair.
+#[allow(clippy::too_many_arguments)]
+pub fn sighted_in_snapshot(
+    shooter: &[SnapModel],
+    target: &[SnapModel],
+    ask: &SightAsk,
+    zones: &[Zone],
+    blockers: &[Blocker],
+    skip: impl Fn(usize) -> bool,
+    pairs: Option<&mut Vec<[[f64; 3]; 2]>>,
+) -> i64 {
+    let epoch = ask.rules_epoch;
+    if rule_on(epoch, EPOCH_73_V36) && shooter.iter().chain(target).any(|m| m.gap_shape().is_some()) {
+        let shape = |m: &SnapModel| m.gap_shape().unwrap_or(BaseShape::Round);
+        let mut gap = f64::INFINITY;
+        for a in shooter.iter().filter(|m| !ask.own_models_only || m.member == 0) {
+            for b in target {
+                gap = gap.min(geom::pair_gap_m(geom::to_f32(a.p), a.r, shape(a), geom::to_f32(b.p), b.r, shape(b)) / IN2M);
+            }
+        }
+        if gap.max(0.0) > ask.reach_in {
+            return 0;
+        }
+    }
+    let own: Vec<[f64; 3]> = shooter.iter().filter(|m| m.member == 0).map(|m| m.p).collect();
+    let targets: Vec<[f64; 3]> = target.iter().map(|m| m.p).collect();
+    let (from_r, to_r) = (holder_radius_m(shooter, epoch), holder_radius_m(target, epoch));
+    let (from_h, to_h) = (chain_height_m(shooter, epoch), chain_height_m(target, epoch));
+    let range_m = ask.reach_in * IN2M + (from_r + to_r);
+    sighted_models_with(&own, &targets, range_m, true, ask.first_hit, |sp, tp| {
+        ask.waive_los
+            || has_los_skipping(
+                &Cyl { c: [sp[0], sp[2]], r: from_r, y0: sp[1], y1: sp[1] + from_h },
+                &Cyl { c: [tp[0], tp[2]], r: to_r, y0: tp[1], y1: tp[1] + to_h },
+                ask.to_aircraft,
+                zones,
+                blockers,
+                &skip,
+            )
+    }, pairs)
 }
 
 /// `screen` for one volley in a game: each shooter-chain member's models with its own unit radius and
@@ -1076,6 +1204,81 @@ mod tests {
         let targets = [[0.0, 5.0 * M, 10.0 * M], [0.0, 0.0, 11.0 * M]];
         assert_eq!(sighted_models(&shooters, &targets, 10.5 * M, false, |_, _| true), 0);
         assert_eq!(sighted_models(&shooters, &targets, 10.5 * M, true, |_, _| true), 1);
+    }
+
+    fn snap(x_in: f64, z_in: f64, r: f64, member: usize) -> SnapModel {
+        SnapModel { p: at(x_in, z_in), r, member, ..SnapModel::default() }
+    }
+
+    fn ask(reach_in: f64, rules_epoch: u32) -> SightAsk {
+        SightAsk { reach_in, rules_epoch, ..SightAsk::default() }
+    }
+
+    /// The snapshot count is `sighted_count` when the snapshot holds what the State holds: two chains of round bases.
+    #[test]
+    fn the_snapshot_count_is_the_state_count_on_round_bases() {
+        let mut st = crate::sim::tests::four_unit_line();
+        st.positions = vec![vec![at(0.0, 0.0), at(3.0, 0.0)], vec![at(-3.0, 0.0)], vec![at(0.0, 12.0), at(30.0, 12.0)],
+            vec![at(1.5, 14.0)]];
+        st.radii = std::rc::Rc::new(vec![vec![0.016, 0.02], vec![0.025], vec![0.016, 0.016], vec![0.0125]]);
+        let chain = |u: usize, h: usize| -> Vec<SnapModel> {
+            [(u, 0), (h, 1)].iter().flat_map(|&(i, member)| {
+                st.positions[i].iter().zip(st.radii[i].iter()).map(move |(p, &r)| SnapModel { p: *p, r, member, ..SnapModel::default() })
+            }).collect()
+        };
+        let (shooter, target) = (chain(0, 1), chain(2, 3));
+        let blockers = blockers_of(&st, 0, 2, 95);
+        for reach in 0..=40 {
+            assert_eq!(sighted_in_snapshot(&shooter, &target, &ask(reach as f64, 95), &[], &blockers, |_| false, None),
+                sighted_count(&st, &[], &blockers, 0, 2, reach as f64, false, true, 95), "reach {reach}");
+        }
+    }
+
+    /// G4-T5 (`EPOCH_73_V36`): an oval's circumscribed radius overstates the slack, so its real edge gates first — facing
+    /// included; G4R6: on `own_models_only` a joined hero's base does not carry its host's weapons through that gate.
+    #[test]
+    fn an_oval_target_is_reached_by_its_real_edge_from_epoch_73() {
+        let shooter = [snap(0.0, 0.0, 0.016, 0)];
+        let tank = SnapModel { w_mm: 92.0, d_mm: 120.0, ..snap(0.0, 15.29, 0.07560423268574319, 0) };
+        let n = |s: &[SnapModel], t: SnapModel, a: SightAsk| sighted_in_snapshot(s, &[t], &a, &[], &[], |_| false, None);
+        assert_eq!(n(&shooter, tank, ask(12.0, 72)), 1, "before 73 the circumscribed slack reaches it");
+        assert_eq!(n(&shooter, tank, ask(12.0, 73)), 0, "its real edge is 12.3 in away");
+        assert_eq!(n(&shooter, tank, ask(12.5, 73)), 1);
+        assert_eq!(n(&shooter, SnapModel { yaw: std::f32::consts::FRAC_PI_2, ..tank }, ask(12.5, 73)), 0, "turned: 12.85 in");
+        let with_hero = [snap(0.0, 0.0, 0.016, 0), snap(0.0, 10.0, 0.016, 1)];
+        assert_eq!(n(&with_hero, tank, ask(12.0, 73)), 1, "the chain's gap is the hero's");
+        assert_eq!(n(&with_hero, tank, SightAsk { own_models_only: true, ..ask(12.0, 73) }), 0, "the host's own gap");
+    }
+
+    /// Per model: range, sight past a third unit's model, the Indirect waiver, a skipped unit, an Aircraft target, the
+    /// drag's first-hit stop, and the pairs that counted.
+    #[test]
+    fn the_snapshot_counts_per_model_and_names_the_pairs() {
+        let shooter = [snap(0.0, 0.0, 0.016, 0), snap(8.0, 0.0, 0.016, 0), snap(10.0, 0.0, 0.016, 0)];
+        let target = [snap(0.0, 12.0, 0.016, 0), snap(10.0, 12.0, 0.016, 0)];
+        let wall = [blocker(0.0, 6.0, 32.0, 7)];
+        let run = |a: SightAsk, skip: usize, pairs: Option<&mut Vec<[[f64; 3]; 2]>>| {
+            sighted_in_snapshot(&shooter, &target, &a, &[], &wall, |u| u == skip, pairs)
+        };
+        let mut pairs = Vec::new();
+        assert_eq!(run(ask(13.0, 95), 0, Some(&mut pairs)), 2, "the first model's only target in reach is behind the wall");
+        assert_eq!(pairs, vec![[at(8.0, 0.0), at(10.0, 12.0)], [at(10.0, 0.0), at(10.0, 12.0)]]);
+        assert_eq!(run(ask(10.0, 95), 0, None), 0, "out of reach");
+        assert_eq!(run(SightAsk { waive_los: true, ..ask(13.0, 95) }, 0, None), 3);
+        assert_eq!(run(ask(13.0, 95), 7, None), 3, "the wall's unit is left out");
+        assert_eq!(run(SightAsk { to_aircraft: true, ..ask(13.0, 95) }, 0, None), 3, "nothing hides an Aircraft");
+        let mut first = Vec::new();
+        assert_eq!(run(SightAsk { first_hit: true, ..ask(13.0, 95) }, 0, Some(&mut first)), 1);
+        assert_eq!(first, vec![[at(8.0, 0.0), at(10.0, 12.0)]]);
+    }
+
+    /// G4R3 F-T-SIGHT-LONE (`EPOCH_73_V36`): a joined hero whose host has no model left IS the unit, so its base is the
+    /// target's edge slack; before 73 the host spoke for it with no base at all.
+    #[test]
+    fn a_lone_heros_base_is_the_targets_slack_from_epoch_73() {
+        let (shooter, hero) = ([snap(0.0, 0.0, 0.016, 0)], [snap(0.0, 13.0, 0.05, 1)]);
+        assert_eq!(sighted_in_snapshot(&shooter, &hero, &ask(12.0, 73), &[], &[], |_| false, None), 1);
+        assert_eq!(sighted_in_snapshot(&shooter, &hero, &ask(12.0, 72), &[], &[], |_| false, None), 0);
     }
 
     /// A model of a THIRD unit standing in the line blocks it — and dropping the

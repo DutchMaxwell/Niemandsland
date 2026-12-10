@@ -109,7 +109,7 @@ func test_an_arrival_held_back_by_repel_ambushers_names_the_rule_and_its_carrier
 	ambusher.unit_properties["ambush_reserve"] = true
 	solo.ambush_reserve = [ambusher]
 	solo._deploy_objectives = [Vector2.ZERO]
-	var repel_m: float = SoloController.repel_ambush_dist_m(enemy)
+	var repel_m: float = float(SoloController.arrival_rings_of(enemy)["repel_m"])
 	assert_float(repel_m / INCH) \
 		.override_failure_message("fixture: the real GF book must carry Repel Ambushers' 12\"") \
 		.is_equal_approx(12.0, 0.01)

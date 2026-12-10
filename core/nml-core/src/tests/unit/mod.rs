@@ -661,45 +661,6 @@
         "attached_hero_rules":[],"move_bands":{"advance":6.0,"rush":12.0},
         "weapons":[{"name":"Claws","range":0,"attacks":1,"count":1,"ap":0,"rules":[]}]}}}"#;
 
-    /// Five units chosen so the REGISTRY tells them apart, not a stub.
-    /// gf `alien_hives` fields an `Infiltrate` entry (`min_enemy_dist_in: 3.0`);
-    /// gf `eternal_dynasty` has a `Repel Ambushers` entry at `min_dist_in: 12.0`
-    /// and no `Infiltrate`. gf now resolves `Repel Ambushers` for every book
-    /// through its common entry, so the unmapped repeller is aof `dwarves`:
-    /// no faction entry and no aof common entry for the rule.
-    const AMBUSH_HEADER: &str = r#"{"kind":"header","knobs":{},"profiles":{
-      "inf_registry":{"unit_id":"inf_registry","name":"Infiltrator","quality":4,
-        "defense":3,"tough":1,"wounds_max":[1],"model_count":1,"caster_value":0,
-        "base_radius":0.016,"game_system":"gf","faction_folder":"alien_hives",
-        "special_rules":["Infiltrate"],"item_grants":[],"attached_hero_rules":[],
-        "move_bands":{"advance":6.0,"rush":12.0},"weapons":[]},
-      "inf_unmapped":{"unit_id":"inf_unmapped","name":"Unmapped Infiltrator","quality":4,
-        "defense":3,"tough":1,"wounds_max":[1],"model_count":1,"caster_value":0,
-        "base_radius":0.016,"game_system":"gf","faction_folder":"eternal_dynasty",
-        "special_rules":["Infiltrate"],"item_grants":[],"attached_hero_rules":[],
-        "move_bands":{"advance":6.0,"rush":12.0},"weapons":[]},
-      "plain_ambusher":{"unit_id":"plain_ambusher","name":"Plain Ambusher","quality":4,
-        "defense":3,"tough":1,"wounds_max":[1],"model_count":1,"caster_value":0,
-        "base_radius":0.016,"game_system":"gf","faction_folder":"alien_hives",
-        "special_rules":["Ambush","Ambush Beacon"],"item_grants":[],"attached_hero_rules":[],
-        "move_bands":{"advance":6.0,"rush":12.0},"weapons":[]},
-      "repel_carrier":{"unit_id":"repel_carrier","name":"Repeller","quality":4,
-        "defense":3,"tough":1,"wounds_max":[1],"model_count":1,"caster_value":0,
-        "base_radius":0.016,"game_system":"gf","faction_folder":"eternal_dynasty",
-        "special_rules":["Repel Ambushers"],"item_grants":[],"attached_hero_rules":[],
-        "move_bands":{"advance":6.0,"rush":12.0},"weapons":[]},
-      "repel_unmapped":{"unit_id":"repel_unmapped","name":"Unmapped Repeller","quality":4,
-        "defense":3,"tough":1,"wounds_max":[1],"model_count":1,"caster_value":0,
-        "base_radius":0.016,"game_system":"aof","faction_folder":"dwarves",
-        "special_rules":["Repel Ambushers"],"item_grants":[],"attached_hero_rules":[],
-        "move_bands":{"advance":6.0,"rush":12.0},"weapons":[]}}}"#;
-
-    fn ambush_static(key: &str) -> UnitStatic {
-        let header = read_act_header(AMBUSH_HEADER).expect("header");
-        let mut reg = Registries::new(&repo_root());
-        UnitStatic::build(&mut reg, header.profiles.get(key).expect(key))
-    }
-
     /// Block C (Versatile Reach) end to end through the REAL registry: the
     /// base rule's `charge_bonus_in` param (`battle_brothers/gf`, identical
     /// 2.0 on every occurrence) stamps `Some(2.0)`; a profile without either
@@ -1030,6 +991,7 @@ mod playtest_rules;
 mod rending_shooting_aura;
 mod renames;
 mod rules_alias_gate;
+mod table_profiles;
 mod takedown_strike;
 mod tohit_shroud;
 mod v36_ai;
