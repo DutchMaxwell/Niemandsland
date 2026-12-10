@@ -2716,7 +2716,7 @@ fn weapon_of(w: &Variant) -> (nml_core::state::Weapon, Variant) {
     (weapon, rules_v)
 }
 
-/// The table's profile dictionary of one core profile (`AiShooting._profile`'s keys, in its order).
+/// The table's profile dictionary of one core profile: the keys the table's readers use, in the order the table wrote them.
 fn table_profile_out(p: &nml_core::unit::ShootProfile, rules: &Variant) -> VarDictionary {
     let mut d = VarDictionary::new();
     d.set("name", &GString::from(&p.name));
