@@ -21,6 +21,8 @@ extends GdUnitTestSuite
 
 const E2EBoot := preload("res://test/e2e/e2e_boot.gd")
 const INCH := 0.0254
+## Army books 3.6.1: "place a new copy of it fully within 9\" of any table edge" (the rules map's `within_in`).
+const BAND_IN := 9.0
 const ArrivalFacade := preload("res://test/support/arrival_facade.gd")
 
 var _runner: GdUnitSceneRunner
@@ -268,11 +270,11 @@ func test_the_offer_stands_for_as_long_as_the_unit_is_shaken() -> void:
 	u.is_shaken = true
 	_main.solo_begin_reinforcement(u)
 	assert_int(SoloController.reinforcement_due_round(u)) \
-		.is_equal(SoloController.reinforcement_arrival_round(_main.opr_army_manager.current_round))
+		.is_equal(_main.opr_army_manager.current_round + 1)   # "at the beginning of the next round"
 	assert_str(_log_text()).contains("is removed from the table as destroyed while Shaken")
 	# The promise names the rule's own landing zone (3.6: fully within 9" of an edge, over 9" from every enemy), the
 	# same words the arrival logs, never a number of its own.
-	var zone_text: String = SoloController.reinforcement_zone_text(SoloController.reinforcement_edge_m(u))
+	var zone_text: String = SoloController.reinforcement_zone_text(SoloController.reinforcement_zone_of(u))
 	assert_str(_log_text()).contains("a fresh copy arrives %s at the start of round" % zone_text)
 	# 3.6.0 army book: "place a new copy of it FULLY within 9\" of any table edge" - the word is the rule (no base may stick out).
 	assert_str(zone_text).override_failure_message("the zone text drops the book's 'fully'").starts_with("fully within 9\" of a table edge")
@@ -365,7 +367,7 @@ func test_the_copy_lands_fully_within_twelve_inches_of_a_table_edge() -> void:
 	var copy: GameUnit = _copy_of(u)
 	assert_object(copy).is_not_null()
 	var trect := _table_rect()
-	var margin: float = SoloController.REINFORCEMENT_EDGE_IN * INCH
+	var margin: float = BAND_IN * INCH
 	for m in copy.get_alive_models():
 		var mi := m as ModelInstance
 		var r: float = SoloController.model_base_radius_m(mi)
@@ -378,7 +380,7 @@ func test_every_table_edge_is_legal_including_the_enemys() -> void:
 	# The book names a minimum distance from enemies for Ambush and deliberately does not here. So a
 	# copy may land right under the enemy's nose, and the strip search must not invent a no-go ring.
 	var trect := _table_rect()
-	var margin: float = SoloController.REINFORCEMENT_EDGE_IN * INCH
+	var margin: float = BAND_IN * INCH
 	var r := 0.016
 	var far_edge_spot := Vector3(0.0, 0.0, trect.end.y - r - 0.001)
 	assert_bool(ArrivalFacade.spot_in_edge_strip(far_edge_spot, r, trect, margin)).is_true() \
@@ -425,7 +427,7 @@ func test_a_crowded_edge_takes_the_whole_copy_or_loses_the_return() -> void:
 	_main.solo_begin_reinforcement(u)
 	# Blanket the whole strip with standing enemies so only a couple of gaps are left.
 	var trect := _table_rect()
-	var margin: float = SoloController.REINFORCEMENT_EDGE_IN * INCH
+	var margin: float = BAND_IN * INCH
 	var wall: Array = []
 	var x: float = trect.position.x
 	while x <= trect.end.x:
@@ -505,7 +507,7 @@ func test_a_pocket_too_small_for_the_whole_copy_takes_nothing() -> void:
 	# cannot land, a single model could. "A new copy of it" is the whole unit (RULING 08.12.b): nothing is placed.
 	var u := _carrier("Clan Rats", 4)
 	var trect := _table_rect()
-	var margin: float = SoloController.REINFORCEMENT_EDGE_IN * INCH
+	var margin: float = BAND_IN * INCH
 	var hole := Vector2(trect.position.x + 0.9 * 20.0 * INCH, trect.position.y + 0.9 * 6.0 * INCH)
 	var wall: Array = []
 	var x: float = trect.position.x
@@ -537,7 +539,7 @@ func test_a_full_strip_loses_the_return_at_the_round_start() -> void:
 	var due := SoloController.reinforcement_due_round(u)
 	assert_int(due).is_greater(0)
 	var trect := _table_rect()
-	var margin: float = SoloController.reinforcement_edge_m(u)
+	var margin: float = float(SoloController.reinforcement_zone_of(u)["edge_m"])
 	var wall: Array = []
 	var x: float = trect.position.x
 	while x <= trect.end.x:

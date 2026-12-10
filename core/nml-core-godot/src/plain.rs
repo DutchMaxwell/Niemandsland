@@ -235,6 +235,28 @@ fn vec3(v: &Variant) -> [f64; 3] {
     out
 }
 
+/// One table spell record (`main._solo_spell_rec`) as `AiSpell`'s readers read it: absent keys read 0 / "".
+pub fn table_mod(d: &VarDictionary) -> nml_core::mods::TableMod {
+    nml_core::mods::TableMod {
+        hit_mod: dint(d, "hit_mod", 0),
+        def_mod: dint(d, "def_mod", 0),
+        casting_mod: dint(d, "casting_mod", 0),
+        morale_mod: dint(d, "morale_mod", 0),
+        range_in: dint(d, "range_in", 0),
+        advance_in: dint(d, "advance_in", 0),
+        rush_in: dint(d, "rush_in", 0),
+        spell: dtext(d, "spell"),
+        grants_rule: dtext(d, "grants_rule"),
+        scope: dtext(d, "scope"),
+        attackers: dtext(d, "beneficiary") == "attackers",
+    }
+}
+
+/// A list of table spell records (any array; a non-dictionary entry is skipped) as `table_mod`s.
+pub fn table_mods(records: &Variant) -> Vec<nml_core::mods::TableMod> {
+    any_array(records).iter_shared().filter_map(|v| v.try_to::<VarDictionary>().ok()).map(|d| table_mod(&d)).collect()
+}
+
 fn mods_of(d: &VarDictionary) -> Mods {
     Mods {
         hit: dnum(d, "hit", 0.0),

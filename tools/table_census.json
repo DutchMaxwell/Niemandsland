@@ -50,7 +50,6 @@
       "scripts/main.gd:_solo_stamp_rule_unit_arrival",
       "scripts/main.gd:_solo_warn_ambush_proximity",
       "scripts/solo/solo_controller.gd:AMBUSH_BEACON_NOTICE_IN",
-      "scripts/solo/solo_controller.gd:AMBUSH_MIN_ENEMY_DIST_M",
       "scripts/solo/solo_controller.gd:RULE_RAPID_AMBUSH",
       "scripts/solo/solo_controller.gd:_mission_arrival",
       "scripts/solo/solo_controller.gd:_try_place_reserve_unit",
@@ -64,15 +63,10 @@
       "scripts/solo/solo_controller.gd:unit_in_reserve"
     ],
     "deploy_reinforcement": [
-      "scripts/main.gd:_reinforcement_arrive_one",
       "scripts/main.gd:_reinforcement_blockers",
       "scripts/main.gd:_reinforcement_pick_spots",
       "scripts/main.gd:_reinforcement_prefer_point",
-      "scripts/solo/solo_controller.gd:REINFORCEMENT_EDGE_IN",
-      "scripts/solo/solo_controller.gd:reinforcement_arrival_round",
       "scripts/solo/solo_controller.gd:reinforcement_copy_rules",
-      "scripts/solo/solo_controller.gd:reinforcement_edge_m",
-      "scripts/solo/solo_controller.gd:reinforcement_enemy_ring_m",
       "scripts/solo/solo_controller.gd:reinforcement_shape"
     ],
     "deploy_placement": [
@@ -114,21 +108,11 @@
     "cast": [],
     "human_cast": [],
     "planner": [
-      "scripts/solo/ai_spell.gd:cast_target",
-      "scripts/solo/ai_spell.gd:cast_success_chance",
       "scripts/solo/ai_spell.gd:spell_amplifier_mod",
-      "scripts/solo/ai_spell.gd:mods_for",
-      "scripts/solo/ai_spell.gd:bridge_flag_for",
-      "scripts/solo/ai_spell.gd:attacker_grant_source",
-      "scripts/solo/ai_spell.gd:attacker_grants_from_target",
-      "scripts/solo/ai_spell.gd:granted_rules_of",
-      "scripts/solo/ai_spell.gd:_granted_rules_into",
-      "scripts/solo/ai_spell.gd:plan_interference",
       "scripts/solo/ai_spell.gd:CAST_BASE_TARGET",
       "scripts/solo/ai_spell.gd:AURA_RANGE_IN",
       "scripts/solo/ai_spell.gd:TOKEN_VALUE_EPS",
-      "scripts/solo/ai_spell.gd:COIN_FLIP_P",
-      "scripts/solo/ai_spell.gd:BRIDGE_FLAGS"
+      "scripts/solo/ai_spell.gd:COIN_FLIP_P"
     ],
     "planner_shared": [
       "scripts/solo/ai_combat_math.gd",
@@ -392,7 +376,8 @@
         "scripts/main.gd:_solo_secret_markers_assign": "sizes the secret marker list to the markers on the table, then opens the human defender's relic/trap pick or applies the AI defender's default kinds (the defender's choice); decides nothing",
         "scripts/main.gd:_solo_total_rounds": "the live match length the catalog set, or SOLO_GAME_ROUNDS; decides nothing",
         "scripts/main.gd:_solo_vip_setup": "opens the human defender's VIP pick or applies the AI defender's default spot (vip_start); the choice is the defender's; decides nothing",
-        "scripts/main.gd:_reinforcement_sacrifice": "carries out the removal the owner's radial entry or the core's withdraw answer chose: every model dies through the casualty seam, the removed unit's Shaken and Fatigued marks clear, and the due round of reinforcement_arrival_round (counted) is synced and logged; decides nothing",
+        "scripts/main.gd:_reinforcement_arrive_one": "lands the core door reinforcement_round_start's arrive answer: builds the copy from the roster profile (the rule leaves it through reinforcement_copy_rules, counted), asks _reinforcement_pick_spots (counted) for the positions, the core door reinforcement_place_outcome judges the whole copy (lost -> _reinforcement_lost), then creates the unit, clears the promise, stamps the seize lock the core reads and logs; decides nothing",
+        "scripts/main.gd:_reinforcement_sacrifice": "carries out the removal the owner's radial entry or the core's withdraw answer chose: every model dies through the casualty seam, the removed unit's Shaken and Fatigued marks clear, and the arrival round the core door reinforcement_zone answers is synced and logged; decides nothing",
         "scripts/main.gd:solo_begin_reinforcement": "the radial entry: shows the reason the judge reinforcement_refusal (counted) returns, commits the activation through the core lifecycle (CoreActivation), then runs the removal; decides nothing itself",
         "scripts/solo/solo_controller.gd:REINFORCEMENT_RULE": "the exact rule name the roster reads compare against; decides nothing",
         "scripts/solo/solo_controller.gd:_deploy_base_radius": "the largest base radius of a unit's models (the default when none is known) for the door queries; decides nothing",
@@ -457,6 +442,8 @@
         "scripts/solo/solo_controller.gd:phase_quota": "returns the answer of the core door deploy_phase_quota",
         "scripts/solo/solo_controller.gd:base_in_deploy_zone": "returns the answer of the core door deploy_zone_admits_base",
         "scripts/solo/solo_controller.gd:point_in_deploy_zone": "returns the answer of the core door deploy_zone_contains",
+        "scripts/solo/solo_controller.gd:reinforcement_place_outcome": "asks the core door reinforcement_place_outcome whether the placed copy arrives or is lost; decides nothing",
+        "scripts/solo/solo_controller.gd:reinforcement_zone_of": "asks the core door reinforcement_zone for the landing band, the enemy ring and the arrival round of the original unit; decides nothing",
         "scripts/solo/solo_controller.gd:reinforcement_zone_text": "builds a log or prompt text from values other functions decided",
         "scripts/terrain_overlay.gd:set_style_zones": "draws zones or tray bands",
         "scripts/terrain_overlay.gd:style_zones": "draws zones or tray bands",
@@ -507,6 +494,21 @@
         "scripts/solo/solo_controller.gd:deploy_place_n": "places up to n units from the core door deploy_order's main queue, n = the core door deploy_phase_quota's answer (phase_quota); decides nothing",
         "scripts/solo/solo_controller.gd:deploy_remaining": "drains the two queues the core door deploy_order split (main, then the Scouts it set apart) and asks the core door deploy_settle through deploy_finish; decides nothing",
         "scripts/main.gd:_solo_phase_zone_violation": "packs the human unit's bases and its Attack & Defend phase's catalog zone for the core door deploy_break (area style: every base fully within) and words the refusal and its log line; decides nothing"
+      }
+    },
+    "planner_spell": {
+      "groups": [
+        "planner"
+      ],
+      "adapters": {
+        "scripts/solo/ai_spell.gd:attacker_grant_source": "returns the answer of the core door spell_grant_source (mods::table_grant_source); decides nothing",
+        "scripts/solo/ai_spell.gd:attacker_grants_from_target": "returns the answer of the core door spell_grants_vs (mods::table_grants_vs); decides nothing",
+        "scripts/solo/ai_spell.gd:bridge_flag_for": "returns the answer of the core door spell_bridge_flag (mods::bridge_flag); decides nothing",
+        "scripts/solo/ai_spell.gd:cast_success_chance": "returns the answer of the core door spell_cast_success_chance (spell::cast_target, combat::success_chance); decides nothing",
+        "scripts/solo/ai_spell.gd:cast_target": "returns the answer of the core door spell_cast_target (spell::cast_target); decides nothing",
+        "scripts/solo/ai_spell.gd:granted_rules_of": "reads the two units' spell_records and returns the answer of the core door spell_granted_rules (mods::table_granted_rules); decides nothing",
+        "scripts/solo/ai_spell.gd:mods_for": "returns the answer of the core door spell_mods_for (mods::table_matches), the records one role reads; decides nothing",
+        "scripts/solo/ai_spell.gd:plan_interference": "returns the answer of the core door spell_plan_interference (spell::plan_interference); decides nothing"
       }
     }
   },
@@ -686,7 +688,8 @@
     ],
     "scripts/main.gd:_reinforcement_pick_spots": [
       "@deploy_reinforcement",
-      "scripts/main.gd:_rpc_request_roll"
+      "scripts/main.gd:_rpc_request_roll",
+      "scripts/main.gd:_reinforcement_arrive_one"
     ],
     "scripts/main.gd:_reinforcement_prefer_point": [
       "@deploy_reinforcement"
@@ -871,10 +874,6 @@
     "scripts/solo/solo_controller.gd:AMBUSH_BEACON_NOTICE_IN": [
       "@deploy_arrival"
     ],
-    "scripts/solo/solo_controller.gd:AMBUSH_MIN_ENEMY_DIST_M": [
-      "@deploy_arrival",
-      "@deploy_reinforcement"
-    ],
     "scripts/solo/solo_controller.gd:DEPLOY_COLS": [
       "@deploy_placement",
       "scripts/solo/solo_controller.gd:_deploy_footprint_radius"
@@ -882,9 +881,6 @@
     "scripts/solo/solo_controller.gd:DEPLOY_SPACING_M": [
       "@deploy_placement",
       "scripts/solo/solo_controller.gd:_deploy_footprint_radius"
-    ],
-    "scripts/solo/solo_controller.gd:REINFORCEMENT_EDGE_IN": [
-      "@deploy_reinforcement"
     ],
     "scripts/solo/solo_controller.gd:REINFORCEMENT_RULE": [
       "@deploy_reinforcement"
@@ -1086,28 +1082,15 @@
       "@deploy_placement",
       "@deploy_sequence"
     ],
-    "scripts/solo/solo_controller.gd:reinforcement_arrival_round": [
-      "@deploy_reinforcement",
-      "scripts/main.gd:_reinforcement_sacrifice"
-    ],
     "scripts/solo/solo_controller.gd:reinforcement_copy_rules": [
-      "@deploy_reinforcement"
+      "@deploy_reinforcement",
+      "scripts/main.gd:_reinforcement_arrive_one"
     ],
     "scripts/solo/solo_controller.gd:reinforcement_due_round": [
       "@deploy_reinforcement",
       "scripts/main.gd:_do_next_round",
       "scripts/main.gd:_hotseat_start_round",
       "scripts/main.gd:_reinforcement_round_start"
-    ],
-    "scripts/solo/solo_controller.gd:reinforcement_edge_m": [
-      "@deploy_reinforcement",
-      "scripts/main.gd:_reinforcement_lost",
-      "scripts/main.gd:_reinforcement_sacrifice",
-      "scripts/radial_menu.gd:reinforcement_items"
-    ],
-    "scripts/solo/solo_controller.gd:reinforcement_enemy_ring_m": [
-      "@deploy_reinforcement",
-      "scripts/solo/solo_controller.gd:reinforcement_zone_text"
     ],
     "scripts/solo/solo_controller.gd:reinforcement_offered": [
       "@deploy_reinforcement",
@@ -1244,9 +1227,6 @@
       "scripts/solo/ai_spell.gd:plan_boost",
       "scripts/solo/solo_controller.gd:_plan_member_cast"
     ],
-    "scripts/solo/ai_spell.gd:BRIDGE_FLAGS": [
-      "@planner"
-    ],
     "scripts/solo/ai_ev.gd:SIX_P": [
       "@planner_shared",
       "scripts/solo/ai_ev.gd:profile_ev"
@@ -1266,55 +1246,8 @@
       "scripts/solo/ai_spell.gd:spell_damage_ev",
       "scripts/solo/ai_ev.gd:profile_ev"
     ],
-    "scripts/solo/ai_spell.gd:cast_target": [
-      "@planner",
-      "scripts/interference_dialog.gd:format_preview",
-      "scripts/interference_dialog.gd:format_preview_boost",
-      "scripts/main.gd:_run_human_cast_core",
-      "scripts/solo/solo_controller.gd:_plan_member_cast"
-    ],
-    "scripts/solo/ai_spell.gd:cast_success_chance": [
-      "@planner",
-      "scripts/interference_dialog.gd:format_preview",
-      "scripts/interference_dialog.gd:format_preview_boost",
-      "scripts/solo/ai_spell.gd:plan_boost",
-      "scripts/solo/solo_controller.gd:_plan_member_cast"
-    ],
     "scripts/solo/ai_spell.gd:spell_amplifier_mod": [
       "scripts/solo/solo_controller.gd:caster_casting_net"
-    ],
-    "scripts/solo/ai_spell.gd:mods_for": [
-      "@hit_save_shared",
-      "scripts/main.gd:_solo_refresh_spell_stamps",
-      "scripts/main.gd:_solo_spend_once_mods",
-      "scripts/main.gd:_solo_target_grants_indirect",
-      "scripts/solo/solo_controller.gd:active_mod_net_of",
-      "scripts/solo/solo_controller.gd:caster_casting_net"
-    ],
-    "scripts/solo/ai_spell.gd:bridge_flag_for": [
-      "scripts/main.gd:_solo_bridge_granted_flags"
-    ],
-    "scripts/solo/ai_spell.gd:attacker_grant_source": [
-      "scripts/main.gd:_solo_bridge_granted_flags"
-    ],
-    "scripts/solo/ai_spell.gd:attacker_grants_from_target": [
-      "scripts/main.gd:_solo_bridge_granted_flags",
-      "scripts/solo/solo_controller.gd:rapid_charge_reach_bonus_in"
-    ],
-    "scripts/solo/ai_spell.gd:granted_rules_of": [
-      "@move_tree",
-      "scripts/main.gd:_solo_open_shot_pick",
-      "scripts/main.gd:_solo_unpredictable_rule",
-      "scripts/main.gd:_solo_versatile_no_gate",
-      "scripts/solo/solo_controller.gd:_solve_position",
-      "scripts/solo/solo_controller.gd:player_intent"
-    ],
-    "scripts/solo/ai_spell.gd:_granted_rules_into": [
-      "@planner"
-    ],
-    "scripts/solo/ai_spell.gd:plan_interference": [
-      "scripts/main.gd:_run_human_cast_core",
-      "scripts/solo/solo_controller.gd:_plan_member_cast"
     ],
     "scripts/solo/ai_ev.gd:aura_granted_rules": [
       "scripts/opr_army_manager.gd:expand_auras_of"
@@ -1882,7 +1815,7 @@
     },
     "scripts/solo/ai_spell.gd": {
       "live_helper": "cast_success_chance cast_target",
-      "table_live": "_granted_rules_into _rating attacker_grant_source attacker_grants_from_target bane_window bridge_flag_for effective_ap granted_rules_of mods_for plan_interference spell_facets",
+      "table_live": "_rating attacker_grant_source attacker_grants_from_target bane_window bridge_flag_for effective_ap granted_rules_of mods_for plan_interference spell_facets",
       "tree": "_side_ev boost_value_of grant_facet official_pick_order plan_boost spell_amplifier_mod spell_damage_ev spell_modifier_delta"
     },
     "scripts/solo/battle_sim.gd": {
