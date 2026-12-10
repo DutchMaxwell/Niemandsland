@@ -609,7 +609,9 @@ static func create_model_menu(model: ModelInstance) -> Array[RadialMenuItem]:
 ## the whole exchange resolves with real tray dice, mirroring the AI's own combat flow.
 ## `undo_ok`: this unit's activation has the explicit Cancel (the one-core lifecycle), so the Speed Feat spend can be
 ## taken back until the first die is rolled; false keeps the old words ("Cannot be undone").
-static func solo_combat_items(game_unit: GameUnit = null, auto_ok: bool = false, undo_ok: bool = false) -> Array[RadialMenuItem]:
+## `feat_ok`: the core holds the unit's one Speed Feat open for the player (main.solo_speed_feat_open).
+static func solo_combat_items(game_unit: GameUnit = null, auto_ok: bool = false, undo_ok: bool = false,
+		feat_ok: bool = false) -> Array[RadialMenuItem]:
 	var out: Array[RadialMenuItem] = []
 	out.append(RadialMenuItem.new("solo_shoot", "Shoot", "»", true, "Shoot at an enemy unit — pick a target with line of sight"))
 	out.append(RadialMenuItem.new("solo_fight", "Fight", "⚔", true, "Strike an enemy unit in melee contact"))
@@ -636,7 +638,7 @@ static func solo_combat_items(game_unit: GameUnit = null, auto_ok: bool = false,
 		out.append(RadialMenuItem.new("solo_spot", "Spot", "◎", true,
 			"Precision Spotter: pick an enemy within 30\" line of sight — on 4+ a marker lands; attackers may remove markers for +1 to hit each"))
 	# D22 (NML-984): the once-per-game Speed Feat is the player's to spend — one click, this activation.
-	if game_unit != null and not SoloController.unspent_speed_feats(game_unit).is_empty():
+	if game_unit != null and feat_ok:
 		out.append(RadialMenuItem.new("solo_speed_feat", "Speed Feat (once per game)", "SF", true,
 			"Speed Feat: spend the once-per-game move bonus for this activation — Advance and Rush/Charge grow at once. "
 			+ ("Can be undone until the first die is rolled." if undo_ok else "Cannot be undone.")))
@@ -691,11 +693,12 @@ static func reinforcement_items(game_unit: GameUnit) -> Array[RadialMenuItem]:
 	return out
 
 
-static func create_unit_menu(game_unit: GameUnit, solo_combat: bool = false, auto_ok: bool = false, undo_ok: bool = false) -> Array[RadialMenuItem]:
+static func create_unit_menu(game_unit: GameUnit, solo_combat: bool = false, auto_ok: bool = false, undo_ok: bool = false,
+		feat_ok: bool = false) -> Array[RadialMenuItem]:
 	var items: Array[RadialMenuItem] = []
 
 	if solo_combat:
-		items.append_array(solo_combat_items(game_unit, auto_ok, undo_ok))
+		items.append_array(solo_combat_items(game_unit, auto_ok, undo_ok, feat_ok))
 	items.append_array(reinforcement_items(game_unit))
 
 	var activate_icon = "-" if game_unit.is_activated else "+"

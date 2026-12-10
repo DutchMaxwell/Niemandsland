@@ -146,6 +146,9 @@ static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) 
 	var sc: SoloController = main.solo_controller
 	if sc == null:
 		return 0
+	var core: Object = sc._core_node_ready()
+	if core != null:   # EPOCH_130_SPEED_FEAT_FAMILY: a person's seat gets no endgame Speed Feat auto-spend on the step doors
+		core.set_human_seats(human_seats(main))
 	var stamp := Callable()
 	if at_start != null:
 		stamp = func(plain: Dictionary) -> void:
@@ -154,6 +157,30 @@ static func capture(main, ai := false, at_start: GameUnit = null, viewer := -1) 
 	if ai and h != 0:   # the AI activation's own board (main's activation start): the shadow's capture of the same moment must not replace it
 		_once_seen = {"h": h, "mods": _once_sigs(main)}   # what the core's board holds of the table's once-records (`land_late_once_records`)
 	return h
+
+
+## The seats people play (every army seat the AI does not hold, `main._solo_is_ai_unit`), for `NmlCore.set_human_seats`.
+static func human_seats(main) -> Array:
+	var seats := {}
+	for gu in main.opr_army_manager.game_units.values():
+		var pid := int((gu as GameUnit).unit_properties.get("player_id", 0))
+		if not seats.has(pid) and not main._solo_is_ai_unit(gu):
+			seats[pid] = true
+	return seats.keys()
+
+
+## The core's Speed Feat spend door (`NmlCore.speed_feat_spend`) for `gu` on the board as it stands: the unit's one feat while
+## its once-per-game latch is open (`{"open": true, "name", "advance_mod", "rush_mod"}`), `{"open": false}`, or {} without a core.
+static func speed_feat_spend(sc: SoloController, gu: GameUnit) -> Dictionary:
+	if sc == null or gu == null:
+		return {}
+	var h := capture_sc(sc)
+	if h == 0:
+		return {}
+	var core: Object = sc._core_node_ready()
+	var d: Dictionary = core.speed_feat_spend(h, gu.unit_id)
+	core.release(h)
+	return d if bool(d.get("ok", false)) else {}
 
 
 ## `capture` from the controller alone (its army manager is main's `opr_army_manager`): the move door's board (B1).

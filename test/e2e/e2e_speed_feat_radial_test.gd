@@ -52,8 +52,9 @@ func _feat_lines() -> Array:
 	return out
 
 
+## The wheel's entry as the controller builds it: offered when the core's spend door holds the feat open.
 func _offered(u: GameUnit) -> RadialMenu.RadialMenuItem:
-	for it in RadialMenu.solo_combat_items(u):
+	for it in RadialMenu.solo_combat_items(u, false, false, _main.radial_menu_controller._speed_feat_offered(u)):
 		if (it as RadialMenu.RadialMenuItem).id == "solo_speed_feat":
 			return it
 	return null
@@ -156,7 +157,7 @@ func test_the_menu_builder_words_the_tooltip_by_its_undo_flag() -> void:
 	var plain := _offered(u)
 	assert_str(plain.tooltip).override_failure_message("default words").ends_with(CANNOT_UNDO)
 	var told: RadialMenu.RadialMenuItem = null
-	for it in RadialMenu.solo_combat_items(u, false, true):
+	for it in RadialMenu.solo_combat_items(u, false, true, true):
 		if (it as RadialMenu.RadialMenuItem).id == "solo_speed_feat":
 			told = it
 	assert_str(told.tooltip).override_failure_message("undo words").ends_with(CAN_UNDO)
