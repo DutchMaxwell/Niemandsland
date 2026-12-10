@@ -43,27 +43,6 @@ static func segments_cross(p1: Vector2, p2: Vector2, p3: Vector2, p4: Vector2) -
 	return false
 
 
-## Endpoints of a wall segment (accepts [a, b] pairs or {"a":, "b":} dictionaries).
-static func wall_a(w: Variant) -> Vector2:
-	if w is Array:
-		return (w as Array)[0]
-	return (w as Dictionary).get("a", Vector2.ZERO)
-
-
-static func wall_b(w: Variant) -> Vector2:
-	if w is Array:
-		return (w as Array)[1]
-	return (w as Dictionary).get("b", Vector2.ZERO)
-
-
-## True if the straight path a->b crosses any wall segment.
-static func path_crosses_wall(a: Vector2, b: Vector2, walls: Array) -> bool:
-	for w in walls:
-		if segments_cross(a, b, wall_a(w), wall_b(w)):
-			return true
-	return false
-
-
 ## Distance from point p to segment a->b.
 static func point_seg_distance(p: Vector2, a: Vector2, b: Vector2) -> float:
 	var ab := b - a

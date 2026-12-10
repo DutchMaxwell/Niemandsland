@@ -42,11 +42,16 @@ func _z_in() -> float:
 	return (_main.terrain_overlay.get_objectives()[0] as Vector3).z / 0.0254
 
 
+## The walk is the rules core's (`NmlCore.vip_walk_z`). RED on a core without the door: the call returns nothing.
 func test_vip_walk_point_is_twelve_inches_then_stops_six_from_the_edge() -> void:
-	assert_float(SoloController.vip_walk_z(0.0, 1, 48.0)).is_equal_approx(-12.0, 0.001)
-	assert_float(SoloController.vip_walk_z(-10.0, 1, 48.0)).is_equal_approx(-18.0, 0.001)
-	assert_float(SoloController.vip_walk_z(-18.0, 1, 48.0)).is_equal_approx(-18.0, 0.001)
-	assert_float(SoloController.vip_walk_z(0.0, -1, 48.0)).is_equal_approx(12.0, 0.001)
+	var core: Object = ClassDB.instantiate("NmlCore")
+	assert_bool(core.has_method("vip_walk_z")).override_failure_message("the core has no vip_walk_z door").is_true()
+	assert_float(float(core.call("vip_walk_z", 0.0, 1, 48.0))).is_equal_approx(-12.0, 0.001)
+	assert_float(float(core.call("vip_walk_z", -10.0, 1, 48.0))).is_equal_approx(-18.0, 0.001)
+	assert_float(float(core.call("vip_walk_z", -18.0, 1, 48.0))).is_equal_approx(-18.0, 0.001)
+	assert_float(float(core.call("vip_walk_z", 0.0, -1, 48.0))).is_equal_approx(12.0, 0.001)
+	assert_bool(FileAccess.get_file_as_string("res://scripts/solo/solo_controller.gd").contains("func vip_walk_z(")) \
+		.override_failure_message("the table's own VIP walk is back").is_false()
 
 
 func test_ai_defender_walks_the_marker_and_logs_it() -> void:

@@ -1034,7 +1034,16 @@ pub const EPOCH_127_ROTATED_GRID_CELLS: u32 = 127;
 ///   is ignored, same page) links at 3" edge to edge. The "cannot fit at the top" condition is not modelled: any pair at
 ///   a different elevation links at 3", as the table's `CoherencyChecker` reads it.
 pub const EPOCH_128_DEPLOY_COHERENCY_HEIGHT: u32 = 128;
-pub const CURRENT_RULES_EPOCH: u32 = 128;
+/// EPOCH 129 (No Retreat rolls for the whole unit in an activation; 128 is taken by another change): `CURRENT_RULES_EPOCH`
+/// is bumped to 129 and the recorder mirror (`act_recorder.gd`) stamps 129 in the same change. Records stamped 128 or below
+/// replay byte-exact.
+/// - No Retreat (army books 3.6.1): "roll as many dice as the number of wounds it would take to fully destroy it, and for
+///   each result of 1-3 the unit takes one wound"; a joined Hero "count[s] as part of that unit" (GF/AoF Advanced Rulebook
+///   3.6.0, Hero). A test inside an activation (`sim::tray_morale_for`) rolled only the host's wounds and landed them on the
+///   host; from 129 it rolls the host's and its joined heroes' wounds (`morale_wounds_left`, as the morale doors always did)
+///   and lands them host first, heroes last (`land_pool_wounds`, Tough: "Heroes must be assigned wounds last").
+pub const EPOCH_129_NO_RETREAT_UNIT: u32 = 129;
+pub const CURRENT_RULES_EPOCH: u32 = 129;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2433,7 +2442,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 128, "the live epoch is EPOCH_128_DEPLOY_COHERENCY_HEIGHT");
+        assert_eq!(CURRENT_RULES_EPOCH, 129, "the live epoch is EPOCH_129_NO_RETREAT_UNIT");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2443,11 +2452,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":128}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":129}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 128"
+            "a fresh play_game() now stamps the bumped epoch, 129"
         );
     }
 

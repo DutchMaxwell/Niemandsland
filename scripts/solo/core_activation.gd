@@ -845,6 +845,30 @@ static func answer_fits(id: String, options: Array, option: String) -> bool:
 	return true
 
 
+## R5: the Precision Spotter picks the core offers `gu`'s open activation where its chain stands now (`NmlCore.spot_targets`):
+## bearer key -> the enemy units in the entry's range and sight. {} = not a core unit, no session, or nothing to spot.
+static func spot_targets(main, gu: GameUnit) -> Dictionary:
+	var core: Object = (main.solo_controller as SoloController)._core_node_ready() if main.solo_controller != null else null
+	if core == null or not is_core_unit(main, gu) or not _sessions.has(gu.unit_id):
+		return {}
+	var at := PackedVector3Array(gu.get_alive_models_with_attached().map(func(m: ModelInstance) -> Vector3: return m.node.global_position))
+	var out := {}
+	for row in core.spot_targets(int(_sessions[gu.unit_id]["handle"]), gu.unit_id, at):
+		var units: Array = (row["targets"] as Array).map(func(k: Variant) -> Variant: return main.opr_army_manager.game_units.get(str(k)))
+		out[str(row["bearer"])] = units.filter(func(u: Variant) -> bool: return u is GameUnit)
+	return out
+
+
+## R5: the owner's Spot pick: `target` answers `spot_target:<bearer>` for each bearer of `gu` that offers it. The answer rides the
+## activation's action (`drive`), where the core rolls the 4+; a later pick replaces it. False = no bearer offers `target`.
+static func record_spot(main, gu: GameUnit, target: GameUnit) -> bool:
+	var picks := spot_targets(main, gu)
+	var ids: Array = picks.keys().filter(func(k: String) -> bool: return (picks[k] as Array).has(target))
+	for k in ids:
+		(_sessions[gu.unit_id].get_or_add("spot_pick", {}) as Dictionary)["spot_target:" + str(k)] = target.unit_id
+	return not ids.is_empty()
+
+
 ## One activation through the core: ask, print the lines not printed yet, land, throw on the owner's tray, ask again.
 ## `transcript` gains one faces entry per throw; `on_throw(kind, index)` runs before each throw (a test seam).
 ## `beat(event, answer, faces)` (step 42b, the table's presentation) is awaited before each throw ("throw"), after it
@@ -880,10 +904,15 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	var probes := pending_choices(main, unit, transcript)
 	var is_charge := transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent" and int(e.get("kind", -1)) == AiDecision.Action.CHARGE)
 	var unsaved := {}   # P4.D-24: the saves each defender failed (by key) in this call's throws - the wound prompt's count
+	var spot: Dictionary = {} if ai else (_sessions.get(unit.unit_id, {}) as Dictionary).get("spot_pick", {})
+	var declared := transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "intent")
 	for step in MAX_STEPS:
 		var inputs := transcript
-		if not probes.is_empty():
-			inputs = transcript.duplicate()
+		# R5: the radial Spot's picks answer `spot_target:<bearer>` once an action is declared (the core rolls the spot in it).
+		var picks: Array = spot.keys().map(func(id: String) -> Dictionary: return {"t": "choice", "id": id, "option": spot[id]}) \
+			if declared else []
+		if not probes.is_empty() or not picks.is_empty():
+			inputs = transcript.duplicate() + picks
 			for id in probes:
 				inputs.append({"t": "choice", "id": id, "option": ""})
 		var t0 := Time.get_ticks_usec()
@@ -908,6 +937,11 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 		_charge_landing = prev_cl
 		if not cx.is_empty() and bool(cx["pre_due"]):
 			_cast_leg_end(main, cx)
+		# R5: a Spot pick the core refuses (the unit moved since) is said and dropped; the core then spots the nearest.
+		if str(r["step"]) == "refused" and int(r["index"]) - transcript.size() in range(picks.size()):
+			main._log_rule_event(BattleLog.Category.COMBAT, "%s - the nearest enemy is spotted" % str(r["reason"]), ai)
+			spot.erase(str(picks[int(r["index"]) - transcript.size()]["id"]))
+			continue
 		# Step 29e-1: a push spot the core refuses is said once and asked again (the dice are in the transcript, nothing rerolls).
 		if str(r["step"]) == "refused" and int(r["index"]) < transcript.size():
 			var bad: Dictionary = transcript[int(r["index"])]
@@ -3167,6 +3201,7 @@ static func _land_stamps(main, gu: GameUnit, d: Dictionary) -> void:
 		var first_pick: bool = key == "versatile_pick_round" and value == int(main.opr_army_manager.current_round) and was < value   # the core latched this round, the table did not (see `_land_versatile_mode`)
 		first_pick = first_pick or key == "act_moved_round"   # lead ruling R2: the core is the only writer of the own-activation move stamp
 		first_pick = first_pick or key == "vs_mark_round"   # the core is the only writer of the Mark latch: the table writer left the volley with #3546
+		first_pick = first_pick or key == "spot_round"   # R5: the core is the only writer of the Spotter's stamp (the radial records a pick)
 		if not (_charge_landing and key in ["growth_strike_round", "moved_round", "vs_mark_round", "retreating_strike_round"]) and not first_pick and not (_beat_actor != null and BEAT_STAMPS.has(key)):
 			stamp_splits += 1
 			push_error("CoreActivation.land_delta: %s.%s differs (table %d, core %d)" % [gu.get_name(), prop, was, value])
@@ -3181,7 +3216,7 @@ static func _land_pools(main, gu: GameUnit, d: Dictionary) -> void:
 		var was := int(gu.unit_properties.get(key, 0))
 		if value == was:
 			continue
-		if not (_beat_actor != null and BEAT_POOLS.has(key)):
+		if not (_beat_actor != null and BEAT_POOLS.has(key)) and not (key == "spot_markers" and value > was):   # R5: the core places every Spotter marker
 			push_error("CoreActivation.land_delta: %s.%s differs (table %d, core %d)" % [gu.get_name(), key, was, value])
 		main._sync_unit_property(gu, key, value)
 
@@ -4175,6 +4210,14 @@ static func charge_gate(sc: SoloController, unit: GameUnit, target: GameUnit, ba
 	return r
 
 
+## How many D3 a Bounding-family placement rolls (NML-937; v3.5.3 raised the boosted blink/step upgrades to 2D3): the
+## core's read of a rule entry's `params` (`NmlCore.bounding_dice`, `unit::bounding_dice_count`) - `dice_count` (the GF /
+## GFF books), else the head of an "NdM" `place_die` (the AoF books), else one. Pure; the same parse the core's
+## activation placement rolls.
+static func bounding_dice(params: Dictionary) -> int:
+	return int((ClassDB.instantiate("NmlCore") as Object).call("bounding_dice", JSON.stringify(params)))
+
+
 ## NML-1038, the move-to-point twin of the charge gate's difficult cap (`NmlCore.reach_capped`): for each of `points`
 ## (`dists` = its distance in inches from `unit`'s centre), is the move held to 6" because every corridor crosses
 ## difficult ground (GF / AoF 3.6 Difficult Terrain; Strider / Flying exempt)? One board capture for the whole list; no
@@ -4810,7 +4853,7 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 	if core == null or h == 0:
 		_hold_effect(main, unit, is_dangerous, "no_board", "the rules core gave no board"); return {}
 	var cite: String = OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
-	var start_models: Array = _start_models(main) if is_dangerous and reg == null else []
+	var start_models: Array = _start_models(main) if reg == null else []
 	var landed := {}; var supplied: Array = []; var choice := ""; var printed := 0; var r: Dictionary = {}
 	for _step in 10:
 		r = core.step_dangerous(h, unit.unit_id, core_opts, supplied, choice) if is_dangerous else core.step_wound_morale(h, unit.unit_id, core_opts, supplied)
@@ -4821,12 +4864,13 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 				main._log_rule_event(int(line["category"]), text, true, str(line.get("detail", "")))
 			elif main.battle_log != null: main.battle_log.log_event(int(line["category"]), text, true)
 		printed = maxi(printed, (r.get("lines", []) as Array).size())
-		if is_dangerous and reg == null: await land_step(main, unit, r.get("landings", []), start_models, landed)
+		if reg == null: await land_step(main, unit, r.get("landings", []), start_models, landed)
 		var st := str(r.get("step", ""))
 		if st == "need_choice":
 			var id := str(r["id"]); var options: Array = r.get("options", [])
 			var opt: String = await main._owner_choice(unit, id, options, choice_purpose(id), int(r.get("wounds", 0)))
-			if id.begins_with("wound_alloc:"): choice = opt if answer_fits(id, options, opt) else "auto"
+			if id.begins_with("wound_alloc:morale:"): core_opts["morale_alloc"] = opt if answer_fits(id, options, opt) else "auto"
+			elif id.begins_with("wound_alloc:"): choice = opt if answer_fits(id, options, opt) else "auto"
 			else:
 				unit.unit_properties["hero_tests_morale"] = (opt != "unit"); core_opts["use_hero"] = (opt != "unit"); core_opts["ask_hero_morale"] = false
 			continue
@@ -4846,8 +4890,11 @@ static func _step_effect(main, unit: GameUnit, is_dangerous: bool, core_opts: Di
 	if str(r.get("step", "")) != "done":
 		_hold_effect(main, unit, is_dangerous, "refused", "the rules core refused: %s" % str(r.get("reason", r.get("step", "no answer")))); return r
 	if bool(r.get("morale_checked", false)) or bool(r.get("triggered", false)):
-		if int(r.get("self_wounds", 0)) > 0: await main._solo_apply_wounds(unit, int(r["self_wounds"]))
-		await main._solo_apply_morale_outcome(unit, str(r.get("outcome", "passed")), bool(r.get("already_shaken", false)))
+		var core_landed := bool(core_opts.get("land", false))   # the door landed the self-wounds / the rout and said the outcome
+		if int(r.get("self_wounds", 0)) > 0 and not core_landed: await main._solo_apply_wounds(unit, int(r["self_wounds"]))
+		var outcome := str(r.get("outcome", "passed"))
+		if not (core_landed and outcome == "routed"):   # a routed chain the door landed is off the table already
+			await main._solo_apply_morale_outcome(unit, outcome, bool(r.get("already_shaken", false)), core_landed)
 	return r
 
 
@@ -4863,7 +4910,7 @@ static func run_dangerous(main, unit: GameUnit, dice: int, opts := {}) -> Dictio
 		"unstable": bool(opts["unstable"]) if opts.has("unstable") else (main.solo_controller != null and main.solo_controller.take_unstable_cause(unit)),
 		"cite": OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
 		"human_owner": reg == null and not dangerous_wound_probes(main, unit, []).is_empty(),
-		"check_morale": bool(opts.get("check_morale", false)), "rules_epoch": AiActRecorder.rules_epoch,
+		"check_morale": bool(opts.get("check_morale", false)), "rules_epoch": AiActRecorder.rules_epoch, "land": reg == null,
 		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
 		"ask_hero_morale": not hero_morale_probes(main, unit, []).is_empty(),
 	}, main._roller_label(unit), reg)
@@ -4959,11 +5006,13 @@ static func run_surprise(main, unit: GameUnit) -> Dictionary:
 static func run_wound_morale(main, unit: GameUnit, alive_before: int, wounds_before: int, opts := {}) -> Dictionary:
 	if unit == null: return {}
 	var ai: bool = main._solo_is_ai_unit(unit)
+	var reg = main.opr_army_manager.regiments.get(unit.unit_id) if main.opr_army_manager != null else null
 	var r: Dictionary = await _step_effect(main, unit, false, {
 		"alive_before": alive_before, "wounds_before": wounds_before, "melee": bool(opts.get("melee", false)),
 		"cause": str(opts.get("cause", "Dangerous terrain")), "rules_epoch": AiActRecorder.rules_epoch,
 		"use_hero": ai or bool(unit.unit_properties.get("hero_tests_morale", true)),
 		"ask_hero_morale": not hero_morale_probes(main, unit, []).is_empty(),
-	}, str(opts.get("owner", main._roller_label(unit))))
+		"land": reg == null, "human_owner": not morale_wound_probes(main, unit).is_empty(),
+	}, str(opts.get("owner", main._roller_label(unit))), reg)
 	if str(r.get("step", "")) == "done": wound_morale_core_runs += 1
 	return r
