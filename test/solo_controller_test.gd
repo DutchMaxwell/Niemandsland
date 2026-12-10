@@ -276,7 +276,7 @@ func test_rule_detection_is_exact_and_rapid_ambush_is_the_only_alias() -> void:
 		.override_failure_message("NML-1112 — 'Ambush Beacon' is not 'Ambush' for the plain reader either") \
 		.is_false()
 	assert_bool(SoloController.unit_carries_rule(beacon, "Ambush")).is_false()
-	assert_bool(SoloController.unit_carries_rule(beacon, SoloController.RULE_AMBUSH_BEACON)).is_true()
+	assert_bool(SoloController.unit_carries_rule(beacon, "Ambush Beacon")).is_true()
 	assert_bool(bool(SoloController.reserve_claim_of(beacon)["reserve"])) \
 		.override_failure_message("a beacon carrier deploys NORMALLY — it must never be set aside") \
 		.is_false()

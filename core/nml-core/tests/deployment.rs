@@ -228,7 +228,7 @@ fn transport_fill_draw_law_final_pop_draws_nothing() {
 #[test]
 fn side_units_fill_candidates_and_own_drops() {
     use deployment::SideUnit;
-    let u = |alive, attached, riding, capacity| SideUnit { alive, attached, riding, capacity };
+    let u = |alive, attached, riding, capacity| SideUnit { alive, attached, riding, capacity, ..SideUnit::default() };
     let side = [
         u(true, false, false, 0),  // 0 a squad
         u(true, true, false, 0),   // 1 a joined hero
@@ -243,6 +243,26 @@ fn side_units_fill_candidates_and_own_drops() {
     after[0].riding = true; // the fill loaded the squad
     assert_eq!(deployment::own_drops(&after), vec![3]);
     assert!(deployment::fill_candidates(&[]).is_empty() && deployment::own_drops(&[]).is_empty());
+}
+
+/// The Scout set-aside (`_solo_deploy_begin_side`'s old filter): alive, Scout, not joined, not already in reserve; a
+/// Scout riding a transport is still held back (the table never asked whether it rides).
+#[test]
+fn scouts_set_aside_keeps_living_unjoined_scouts_out_of_reserve() {
+    use deployment::SideUnit;
+    let u = |alive, attached, scout, reserved| SideUnit { alive, attached, scout, reserved, ..SideUnit::default() };
+    let mut riding = u(true, false, true, false);
+    riding.riding = true;
+    let side = [
+        u(true, false, true, false),  // 0 a Scout squad: held back
+        u(true, false, false, false), // 1 no Scout
+        u(false, false, true, false), // 2 a destroyed Scout
+        u(true, true, true, false),   // 3 a joined Scout hero: deploys with its host
+        u(true, false, true, true),   // 4 a Scout already set aside in Ambush
+        riding,                       // 5 a Scout riding a transport
+    ];
+    assert_eq!(deployment::scouts_set_aside(&side), vec![0, 5]);
+    assert!(deployment::scouts_set_aside(&[]).is_empty());
 }
 
 /// DEPLOY-FILL-SPACES: the fill counts SPACES. A Transport(2) with two 3-space
@@ -2824,6 +2844,18 @@ fn side_zone_is_the_full_width_strip_at_the_sides_own_edge() {
     let (w, d, depth) = (6.0 * 0.3048, 4.0 * 0.3048, 12.0 * 0.0254);
     assert_eq!(deployment::side_zone(&side_q("duel", true, 1)), [-w / 2.0, -d / 2.0, w, depth]);
     assert_eq!(deployment::side_zone(&side_q("duel", false, 2)), [-w / 2.0, d / 2.0 - depth, w, depth]);
+}
+
+/// The strip's depth is the core's: a query without `depth_m` gets the 12" strip, bit for bit the `12.0 * 0.0254` the
+/// table used to send.
+#[test]
+fn side_zone_depth_defaults_to_the_cores_twelve_inches() {
+    let q: deployment::SideSetupQuery = serde_json::from_value(serde_json::json!({"mission": "duel", "ai_neg_z": false,
+        "ai_slot": 2, "human_slot": 1, "w_m": 6.0 * 0.3048, "d_m": 4.0 * 0.3048}))
+    .expect("a query without depth parses");
+    assert_eq!(deployment::SIDE_DEPTH_IN, 12.0);
+    assert_eq!(q.depth_m, 12.0 * 0.0254);
+    assert_eq!(deployment::side_zone(&q), deployment::side_zone(&side_q("duel", false, 2)));
 }
 
 /// P-4: an owned-marker mission's `[-Z, +Z]` markers belong to whoever deploys at that edge, whatever the slot order;

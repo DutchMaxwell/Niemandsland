@@ -15,10 +15,10 @@ const OWN_CHARGE_CAUSE := "its own charge"
 
 ## Test-only entry onto core step_morale; production goes through the core activation step / run_wound_morale.
 ## It decides no rule itself: the core answers the trigger, the target and the outcome. `cause` names the rule that
-## forced the test ("" = shooting or melee, Rules 3.6 Banner, MOR-08). The one outcome the core cannot give (an owner
-## roll that came back empty) is the caller's explicit `empty_roll_routs`, never a strength count made here.
+## forced the test ("" = shooting or melee, Rules 3.6 Banner, MOR-08). An owner roll that came back empty leaves the
+## unit Shaken, never a strength count made here.
 static func morale_test(main: Node, unit: GameUnit, owner: String, melee := false, cause := "",
-		over_in := -1.0, charge_from_in := -1.0, empty_roll_routs := false) -> bool:
+		over_in := -1.0, charge_from_in := -1.0) -> bool:
 	if not ClassDB.class_exists("NmlCore") or main.opr_army_manager == null or unit == null:
 		return false
 	if main.solo_controller == null:
@@ -36,9 +36,9 @@ static func morale_test(main: Node, unit: GameUnit, owner: String, melee := fals
 		"over_in": over_in, "charge_from_in": charge_from_in, "rules_epoch": AiActRecorder.rules_epoch,
 		"use_hero": main._solo_is_ai_unit(unit) or bool(unit.unit_properties.get("hero_tests_morale", true)),
 		"ask_hero_morale": not CoreActivation.hero_morale_probes(main, unit, []).is_empty(),
-		"land": not main.opr_army_manager.regiments.has(unit.unit_id), "human_owner": not CoreActivation.morale_wound_probes(main, unit).is_empty(),
+		"land": true, "human_owner": not CoreActivation.morale_wound_probes(main, unit).is_empty(),
 	}
-	var start_models: Array = CoreActivation._start_models(main) if bool(opts["land"]) else []   # as `CoreActivation._step_effect`
+	var start_models: Array = CoreActivation._start_models(main)   # as `CoreActivation._step_effect`
 	var cite := OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit))
 	var supplied: Array = []
 	var printed := 0
@@ -79,19 +79,17 @@ static func morale_test(main: Node, unit: GameUnit, owner: String, melee := fals
 			core.release(h)
 			if kind == "morale":
 				return true
-			return await main._solo_apply_morale_outcome(unit, "routed" if (melee and empty_roll_routs) else "shaken", false)
+			return main._solo_apply_morale_outcome(unit, "shaken", false)
 		supplied.append(faces)
 	core.release(h)
 	if str(r.get("step", "")) != "done":
 		push_error("one core: morale step refused (%s)" % r)
 		return false
-	if bool(opts["land"]):   # the door landed the self-wounds / the rout on the chain and said the outcome line
-		await CoreActivation.land_step(main, unit, r.get("landings", []), start_models, {})
-	elif int(r.get("self_wounds", 0)) > 0:
-		await main._solo_apply_wounds(unit, int(r["self_wounds"]))
-	if bool(opts["land"]) and str(r.get("outcome", "")) == "routed":
+	# the door landed the self-wounds / the rout on the chain (a regiment's through its pool) and said the outcome line
+	await CoreActivation.land_step(main, unit, r.get("landings", []), start_models, {})
+	if str(r.get("outcome", "")) == "routed":
 		return false   # the door's landing took the routed chain off the table, as `CoreActivation._step_effect`
-	return await main._solo_apply_morale_outcome(unit, str(r.get("outcome", "passed")), bool(r.get("already_shaken", false)), bool(opts["land"]))
+	return main._solo_apply_morale_outcome(unit, str(r.get("outcome", "passed")), bool(r.get("already_shaken", false)), true)
 
 
 static func set_spell_mods(main: Node, unit: GameUnit, mods: Array) -> void:

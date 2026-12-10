@@ -194,9 +194,17 @@ pub fn deploy_order(winner: i64) -> [i64; 2] {
 /// ([`crate::objectives::marker_positions`], the style's zone `"1"` then `"2"`).
 pub const OWNED_MARKER_MISSIONS: [&str; 2] = ["sabotage", "demolition"];
 
+/// The depth of the AI side's deployment strip from its long table edge, in inches ("the 12\" front-line zone on the
+/// AI's table edge"); the catalog zone shapes refine the strip per mission.
+pub const SIDE_DEPTH_IN: f64 = 12.0;
+
+fn side_depth_m() -> f64 {
+    SIDE_DEPTH_IN * crate::IN2M
+}
+
 /// One side's deployment setup after the roll-off winner picked the edges (`_solo_deploy_begin_side`,
-/// the arena's `_deploy_side`): the deploying side's slot and long edge, the other side's slot, the
-/// table and the zone depth in metres.
+/// the arena's `_deploy_side`): the deploying side's slot and long edge, the other side's slot and the
+/// table in metres. `depth_m` defaults to [`SIDE_DEPTH_IN`] (a caller only names it to measure another strip).
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 pub struct SideSetupQuery {
     pub mission: String,
@@ -205,6 +213,7 @@ pub struct SideSetupQuery {
     pub human_slot: i64,
     pub w_m: f64,
     pub d_m: f64,
+    #[serde(default = "side_depth_m")]
     pub depth_m: f64,
 }
 
@@ -333,7 +342,7 @@ pub fn transport_fill_spaces(capacities: &[i64], needs: &[i64], rng: &mut GodotR
     fills
 }
 
-/// One unit of the AI side as its deployment sees it, in game-unit list order (`deploy_begin`).
+/// One unit of a side as its deployment sees it, in game-unit list order (`deploy_begin`, `_solo_deploy_begin_side`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SideUnit {
     pub alive: bool,
@@ -343,6 +352,10 @@ pub struct SideUnit {
     pub riding: bool,
     /// Cargo capacity in spaces (0 = not a transport).
     pub capacity: i64,
+    /// Holds Scout (own or granted).
+    pub scout: bool,
+    /// Already set aside in reserve (Ambush and the like): it arrives later, never in a deployment stage.
+    pub reserved: bool,
 }
 
 /// The transport fill's candidates (official Solo rules p.58, "the AI must always place random units in each
@@ -360,6 +373,15 @@ pub fn fill_candidates(units: &[SideUnit]) -> Vec<usize> {
 pub fn own_drops(units: &[SideUnit]) -> Vec<usize> {
     units.iter().enumerate()
         .filter(|(_, u)| u.alive && !u.attached && !u.riding)
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The player's units the Scout stage holds back (Scout: "May be set aside before deployment. After all other units
+/// are deployed ..."), indices into `units` in list order: alive, Scout, not joined to a host, not set aside in reserve.
+pub fn scouts_set_aside(units: &[SideUnit]) -> Vec<usize> {
+    units.iter().enumerate()
+        .filter(|(_, u)| u.alive && u.scout && !u.attached && !u.reserved)
         .map(|(i, _)| i)
         .collect()
 }
@@ -4062,8 +4084,7 @@ fn repair_once_toward_forward(
 
 /// `AMBUSH_MIN_ENEMY_DIST_M` (solo_controller.gd:9606) — the plain Ambush
 /// arrival ring, 9" ("arrivals deploy MORE THAN 9" from enemy units"). The
-/// caller picks between this and `UnitStatic::infiltrate_min_enemy_dist_in`
-/// exactly as `_reserve_min_enemy_dist_m` (:9617-9621) does.
+/// Infiltrate ring replaces it for an infiltrator (`arrival_rings`).
 pub const AMBUSH_MIN_ENEMY_DIST_M: f64 = 0.2286;
 /// `AMBUSH_BEACON_RADIUS_IN` (:9766) — a beacon MODEL's waiver circle, 6",
 /// registry-tuned per carrier (`beacon_radius_m`, :9775-9777) which is why the
@@ -4767,6 +4788,56 @@ pub fn may_ambush_redeploy(p: &crate::state::Profile, alive: bool, used: bool, i
     alive && !used && !in_reserve && !attached
         && (carries(&p.special_rules) || carries(&p.item_grants))
         && p.attached_hero_rules.iter().all(|h| carries(h.as_slice()))
+}
+
+/// D7 (D4) — the round an Ambush Re-Deployment withdrawal returns in, or 0 when the unit may not use the rule now
+/// (`may_ambush_redeploy`). Army books 3.6: "Once per game, when a unit where all models have this rule ends its
+/// activation, you may immediately remove it from the table [...] and deploy it as if it had Ambush at the beginning of
+/// the next round": `round + 1`. The withdrawal itself spends the once-per-game use.
+pub fn ambush_redeploy_return_round(
+    p: &crate::state::Profile, alive: bool, used: bool, in_reserve: bool, attached: bool, round: i64,
+) -> i64 {
+    if may_ambush_redeploy(p, alive, used, in_reserve, attached) { round + 1 } else { 0 }
+}
+
+/// D7 (D4) — why a unit may not use Reinforcement now (the table words each reason, `SoloController.reinforcement_refusal`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum ReinforcementRefusal {
+    /// The unit has no "Reinforcement" rule line.
+    NoRule,
+    /// The joined hero at this index (into the heroes handed in) lacks it: "a unit where all models have this rule".
+    HeroLacks(usize),
+    /// The unit already left the table: its copy is due.
+    OnTheWay,
+    /// The unit already used the rule.
+    Spent,
+    /// "is Shaken or fully destroyed" is not met.
+    NotShakenNorDestroyed,
+}
+
+/// D7 (D4) — the Reinforcement judge for a unit whose owner asks to use it. Army books 3.6, Reinforcement: "When a unit
+/// where all models have this rule is Shaken or fully destroyed, you may remove it from the table as destroyed and place a
+/// new copy of it [...] this rule doesn't apply to the new copy of the unit." `own` = the unit's rule lines, `heroes` =
+/// each joined hero's rule lines (a joined hero is one of the unit's models); the name must match exactly ("Reinforcement
+/// Aura" is not the rule). `due` = its copy is already on the way, `spent` = the use is gone. The first failing check
+/// is the reason; `None` = the rule may fire.
+pub fn reinforcement_refusal(
+    own: &[String], heroes: &[Vec<String>], due: bool, spent: bool, shaken: bool, destroyed: bool,
+) -> Option<ReinforcementRefusal> {
+    let carries = |rules: &[String]| rules.iter().any(|r| r.trim() == "Reinforcement");
+    if !carries(own) {
+        Some(ReinforcementRefusal::NoRule)
+    } else if let Some(h) = heroes.iter().position(|h| !carries(h)) {
+        Some(ReinforcementRefusal::HeroLacks(h))
+    } else if due {
+        Some(ReinforcementRefusal::OnTheWay)
+    } else if spent {
+        Some(ReinforcementRefusal::Spent)
+    } else if !shaken && !destroyed {
+        Some(ReinforcementRefusal::NotShakenNorDestroyed)
+    } else {
+        None
+    }
 }
 
 /// D7 (M4) — the three arrival rings of one unit, in metres (the table's unit).

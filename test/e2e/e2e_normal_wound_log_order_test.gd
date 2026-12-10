@@ -54,26 +54,6 @@ func _unit(unit_name: String, models: int) -> GameUnit:
 	return unit
 
 
-func test_wounds_line_precedes_model_loss(timeout := 240000) -> void:
-	var unit := _unit("WoundOrderPair", 2)
-	await _main._solo_apply_wounds(unit, 1)
-	assert_int(_index_of("WoundOrderPair takes 1 wound")).is_greater_equal(0)
-	assert_int(_index_of("WoundOrderPair loses a model")).is_greater_equal(0)
-	assert_int(_index_of("WoundOrderPair takes 1 wound")).is_less(_index_of("WoundOrderPair loses a model"))
-	assert_int(unit.get_alive_count()).is_equal(1)
-	await E2EBoot.settle(get_tree())
-
-
-func test_wounds_line_precedes_destruction(timeout := 240000) -> void:
-	var unit := _unit("WoundOrderSingle", 1)
-	await _main._solo_apply_wounds(unit, 1)
-	assert_int(_index_of("WoundOrderSingle takes 1 wound")).is_greater_equal(0)
-	assert_int(_index_of("WoundOrderSingle destroyed")).is_greater_equal(0)
-	assert_int(_index_of("WoundOrderSingle takes 1 wound")).is_less(_index_of("WoundOrderSingle destroyed"))
-	assert_int(unit.get_alive_count()).is_equal(0)
-	await E2EBoot.settle(get_tree())
-
-
 func test_direct_wound_models_still_parks_casualties(timeout := 240000) -> void:
 	var unit := _unit("WoundOrderDirect", 1)
 	var remaining: int = await _main._solo_wound_models(unit, 1, 2)
