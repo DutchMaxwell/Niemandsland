@@ -4210,6 +4210,14 @@ static func charge_gate(sc: SoloController, unit: GameUnit, target: GameUnit, ba
 	return r
 
 
+## How many D3 a Bounding-family placement rolls (NML-937; v3.5.3 raised the boosted blink/step upgrades to 2D3): the
+## core's read of a rule entry's `params` (`NmlCore.bounding_dice`, `unit::bounding_dice_count`) - `dice_count` (the GF /
+## GFF books), else the head of an "NdM" `place_die` (the AoF books), else one. Pure; the same parse the core's
+## activation placement rolls.
+static func bounding_dice(params: Dictionary) -> int:
+	return int((ClassDB.instantiate("NmlCore") as Object).call("bounding_dice", JSON.stringify(params)))
+
+
 ## NML-1038, the move-to-point twin of the charge gate's difficult cap (`NmlCore.reach_capped`): for each of `points`
 ## (`dists` = its distance in inches from `unit`'s centre), is the move held to 6" because every corridor crosses
 ## difficult ground (GF / AoF 3.6 Difficult Terrain; Strider / Flying exempt)? One board capture for the whole list; no
