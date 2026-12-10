@@ -26,16 +26,13 @@ func _unit(pid: int, positions: Array) -> GameUnit:
 func test_scout_band_reaches_nine_inches_toward_the_centre_at_epoch_73() -> void:
 	var epoch0: int = AiActRecorder.rules_epoch
 	AiActRecorder.rules_epoch = AiActRecorder.EPOCH_73_V36
-	# Zone at the -Z edge (forward edge = end.y) and at the +Z edge (forward edge = position.y).
-	var zone := Rect2(Vector2(-0.5, -0.6), Vector2(1.0, 0.3))
-	var ext := SoloController.scout_extended_zone(zone, zone.end.y)
-	var zone2 := Rect2(Vector2(-0.5, 0.3), Vector2(1.0, 0.3))
-	var ext2 := SoloController.scout_extended_zone(zone2, zone2.position.y)
+	# The band and gap are the core's (NmlCore.scout_band); the band zone toward the centre is deploy_place's "contain"
+	# (deployment::placed_containment, core test family_tests::scout_band).
+	var band := SoloController.scout_band_in()
+	var gap := SoloController.scout_gap_in()
 	AiActRecorder.rules_epoch = epoch0   # statics leak across gdUnit tests — restore before asserting
-	assert_float(ext.end.y).is_equal_approx(zone.end.y + NINE_IN, 0.001)
-	assert_float(ext.position.y).is_equal_approx(zone.position.y, 0.001)
-	assert_float(ext2.position.y).is_equal_approx(zone2.position.y - NINE_IN, 0.001)
-	assert_float(ext2.end.y).is_equal_approx(zone2.end.y, 0.001)
+	assert_float(band * 0.0254).is_equal_approx(NINE_IN, 0.0001)
+	assert_float(gap).is_equal(9.0)
 
 
 func test_ai_scout_lands_within_nine_inches_and_logs_its_band_at_epoch_73() -> void:

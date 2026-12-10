@@ -172,7 +172,8 @@ fn disc(b: &[f64; 3]) -> Occupied {
 }
 
 /// One AI unit's deployment spot (`deployment::deploy_turn`). Returns `{"spot", "models": [Vector2..], "pushed",
-/// "occupied": [[x, z, r]..], "events": [{rule, chosen, why, x_m, z_m}..], "base_r"}`.
+/// "contain": [x, z, w, h] | [], "contain_shaped", "vanguard_note", "occupied": [[x, z, r]..],
+/// "events": [{rule, chosen, why, x_m, z_m}..], "base_r"}`.
 pub fn place(query_json: &str, terrain: &Variant) -> Result<VarDictionary, String> {
     let q: PlaceQuery = parse(query_json)?;
     let board = &board_of(terrain, q.table_ft)?;
@@ -217,6 +218,13 @@ pub fn place(query_json: &str, terrain: &Variant) -> Result<VarDictionary, Strin
     d.set("spot", Vector2::new(p.spot.0 as f32, p.spot.1 as f32));
     d.set("models", &p.models.iter().map(|m| Vector2::new(m.0 as f32, m.1 as f32)).collect::<PackedVector2Array>());
     d.set("pushed", p.vanguard_pushed);
+    // The zone the finish holds the unit to (`deployment::placed_containment`): [] = none, `contain_shaped` = under the
+    // catalog shape; a pushed Vanguard unit's note is logged from the free-placement epoch on.
+    let zone = [q.zone[0] as f32, q.zone[1] as f32, q.zone[2] as f32, q.zone[3] as f32];
+    let held = deployment::placed_containment(zone, u.scout, p.vanguard_pushed, q.rules_epoch);
+    d.set("contain", &held.map_or_else(Vec::new, |(r, _)| r.iter().map(|&v| f64::from(v)).collect()).into_iter().collect::<PackedFloat64Array>());
+    d.set("contain_shaped", held.is_some_and(|(_, shaped)| shaped));
+    d.set("vanguard_note", p.vanguard_pushed && nml_core::acts::rule_on(q.rules_epoch, nml_core::acts::EPOCH_16_FREE_PLACEMENT));
     d.set("base_r", spec.base_r_m);
     let mut occ = VarArray::new();
     for o in &occupied {

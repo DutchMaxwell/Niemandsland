@@ -1271,6 +1271,25 @@ func test_the_reinforcement_chain_is_gone() -> void:
 		.override_failure_message("solo_controller.gd still holds reinforcement_chain").is_false()
 
 
+## one-core-deploy (deploy_sequence): the Scout band, the Scout gap, the zone a placed AI unit is held to and the
+## enemies the Scout gap counts are the core's (NmlCore.scout_band, deploy_place "contain", deploy_break
+## "enemy_facts"). RED: bring back the epoch copy, the table's band rectangle, or the Scout filter before the door.
+func test_no_table_code_keeps_the_scout_band_or_the_scout_gap_filter() -> void:
+	var sc := _source("res://scripts/solo/solo_controller.gd")
+	assert_str(_span(sc, "static func scout_extended_zone(")).override_failure_message("the table's Scout band zone is back").is_empty()
+	for f in ["static func scout_band_in(", "static func scout_gap_in("]:
+		var body := _span(sc, f)
+		assert_bool(body.contains("\"scout_band\"")).override_failure_message("%s does not ask the core" % f).is_true()
+		assert_bool(body.contains("AiActRecorder.EPOCH_73_V36")).override_failure_message("%s keeps its own epoch copy" % f).is_false()
+	var place := _span(sc, "func _deploy_place_id(")
+	assert_bool(place.contains("res[\"contain\"]")).override_failure_message("_deploy_place_id does not land the core's zone").is_true()
+	assert_bool(place.contains("EPOCH_16_FREE_PLACEMENT") or place.contains("scout_extended_zone(")) \
+		.override_failure_message("_deploy_place_id decides the held zone itself").is_false()
+	var brk := _span(_source("res://scripts/main.gd"), "func table_deploy_break(")
+	assert_bool(brk.contains("\"enemy_facts\"")).override_failure_message("table_deploy_break does not hand the enemy facts").is_true()
+	assert_bool(brk.contains("or SoloController.unit_has_scout(eu)")).override_failure_message("table_deploy_break filters the Scout enemies itself").is_false()
+
+
 ## Code Red d2 (planner family): the rule facts of the AI estimate's unit context are the core's (`NmlCore.ev_unit_facts`,
 ## `unit::table_unit_facts`); `AiEv.ctx_for` reads the unit into the door's view and asks. RED: put a twin back.
 func test_the_estimate_unit_facts_are_the_cores() -> void:
