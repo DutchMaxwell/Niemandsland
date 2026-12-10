@@ -132,6 +132,11 @@ func _frozen_violation(placed: Array) -> String:
 	return ""
 
 
+func _judge_key(text: String) -> String:
+	return "zone" if text.contains("marked zone") else "enemy" if text.contains("enemy") \
+		else "marker" if text.contains("objective") else "fine" if text.is_empty() else text
+
+
 ## D7-M door witness: every placement of a held human reserve (alone, and behind a unit that is no mission reserve) on a
 ## 2" grid over the whole table, with the fixture's gates (12"/12") and with none, gets the frozen table's answer from
 ## the core door mission_reserve_judge (zone by the centre, then the gates; KNOWN DEVIATIONS Q2/Q3 kept).
@@ -155,13 +160,53 @@ func test_the_mission_reserve_judge_door_matches_the_frozen_table_judge() -> voi
 					var want := _frozen_violation(placed)
 					var got := ReserveFacade.reserve_arrival_violation(_main, placed)
 					n += 1
-					var key := "zone" if want.contains("marked zone") else "enemy" if want.contains("enemy") \
-						else "marker" if want.contains("objective") else "fine" if want.is_empty() else want
+					var key := _judge_key(want)
 					counts[key] = int(counts.get(key, 0)) + 1
-					assert_str(got).override_failure_message("at %s (%s): door '%s' vs table '%s'" % [p / INCH, gates, got, want]) \
-						.is_equal(want)
+					# the wording is a warning since the warn-and-allow fix; the judged unit and the broken rule are the same
+					assert_str(_judge_key(got) + " " + got.trim_prefix("⚠ ").get_slice(" ", 0)) \
+						.override_failure_message("at %s (%s): door '%s' vs table '%s'" % [p / INCH, gates, got, want]) \
+						.is_equal(key + " " + want.get_slice(" ", 0))
 	print("MISSION JUDGE SWEEP cases=%d %s" % [n, JSON.stringify(counts)])
 	# the centre marker's 12" gate lies inside the band's own boundary on this table (the zone answers first there); the
 	# marker gate itself is pinned by the core's own cases (mission_reserve.rs)
 	for key in ["zone", "enemy", "fine"]:
 		assert_bool(counts.has(key)).override_failure_message("the sweep must reach '%s'" % key).is_true()
+
+
+## Q2 fix (maintainer ruling 29.11., RULING 09.12. CORRECTION: a human rule break at the table is warned, never refused):
+## a human mission reserve that rolled its arrival and is placed outside the marked arrival zone STANDS, with one warning
+## line in the battle log; the same unit placed inside the zone, clear of enemies and the marker, is not warned.
+func _land_held_reserve(at: Vector3) -> GameUnit:
+	var both: Array = await _deploy()
+	var res: GameUnit = (both[1] as Array).filter(func(u: GameUnit) -> bool:
+		return bool(u.unit_properties.get("mission_reserve", false)))[0]
+	res.unit_properties["mission_arrival_round"] = 2
+	_main.opr_army_manager.current_round = 2
+	ReserveFacade.open_human_ambush_prompt(_main, 2, [res])
+	await _runner.simulate_frames(4)
+	for m in res.models:
+		(m as ModelInstance).node.global_position = at
+	ReserveFacade.confirm_placed(_main)
+	await _runner.simulate_frames(8)
+	return res
+
+
+func test_a_mission_reserve_placed_outside_its_zone_stands_with_a_warning() -> void:
+	var res := await _land_held_reserve(Vector3(0.0, 0.0, 0.0))   # the table centre: outside the 12" edge band
+	var stands := not SoloController.unit_in_reserve(res)
+	if not stands:
+		ReserveFacade.keep_waiting(_main)   # the old refusal re-opened the prompt: close it
+		await _runner.simulate_frames(4)
+	assert_bool(stands).override_failure_message("the placement stands: %s" % _log_text()).is_true()
+	assert_int(_log_text().count("⚠ %s arrives outside the marked zone" % res.get_name())) \
+		.override_failure_message("one warning line: %s" % _log_text()).is_equal(1)
+
+
+func test_a_mission_reserve_placed_inside_its_zone_clear_of_enemies_is_not_warned() -> void:
+	var res := await _land_held_reserve(Vector3(-33.0 * INCH, 0.0, -21.0 * INCH))   # a corner of the edge band
+	var stands := not SoloController.unit_in_reserve(res)
+	if not stands:
+		ReserveFacade.keep_waiting(_main)
+		await _runner.simulate_frames(4)
+	assert_bool(stands).override_failure_message("the placement stands: %s" % _log_text()).is_true()
+	assert_bool(_log_text().contains("⚠ %s" % res.get_name())).override_failure_message(_log_text()).is_false()

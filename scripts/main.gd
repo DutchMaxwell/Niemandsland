@@ -403,6 +403,7 @@ var _volley_losses = null
 ## One-core P3 step 27: true while the core driver removes models whose loss line the core already said
 ## (CoreActivation.land_step); _on_battle_log_dead then writes no "loses" / "destroyed" line of its own.
 var _core_said_losses := false
+var _mission_judge_core: Object = null   # one NmlCore for the mission reserve judge (asked once per placed unit)
 var _solo_relic_drop_gen := 0
 var _solo_vip_pick: Dictionary = {}   # D14.4: the human VIP defender's one click {spot}
 var _solo_secret_pick: Dictionary = {}   # D12a-2: the human defender's two clicks {relic, trap} (marker indexes)
@@ -4456,8 +4457,8 @@ func _solo_mission_reserve_rolls(round_number: int) -> void:
 		(cfg.get("gates", {}) as Dictionary))
 
 
-## D8a adapter: packs the placed units (mission reserve or not, centre, bases), the AI's bases and the markers for the
-## core door mission_reserve_judge and words its answer: the first rule a mission reserve breaks, "" when none.
+## D8a adapter: packs the placed units, the AI's bases and the markers for the core door mission_reserve_judge and words
+## its answer as a warning (warn and allow, ruling 29.11.): the first rule a mission reserve breaks, "" when none.
 func _solo_reserve_arrival_violation(placed: Array) -> String:
 	var cfg := _solo_reserve_cfg()
 	if cfg.is_empty():
@@ -4481,17 +4482,18 @@ func _solo_reserve_arrival_violation(placed: Array) -> String:
 			markers.append([o.x, o.z])
 	var q := {"reserves": cfg, "zones": DeploymentCatalog.zone_shapes(str(cfg.get("zone", "anywhere")), 1, _deploy_board_in()),
 		"units": units, "enemies": solo_controller.bases_of_slot(solo_controller.ai_slot).map(base), "markers": markers}
-	var core: Object = ClassDB.instantiate("NmlCore")
-	var why: Dictionary = core.call("mission_reserve_judge", JSON.stringify(q), centres)
+	if _mission_judge_core == null:
+		_mission_judge_core = ClassDB.instantiate("NmlCore")
+	var why: Dictionary = _mission_judge_core.call("mission_reserve_judge", JSON.stringify(q), centres)
 	if why.is_empty():
-		push_error("NmlCore.mission_reserve_judge refused: %s" % str(core.call("last_error")))
+		push_error("NmlCore.mission_reserve_judge refused: %s" % str(_mission_judge_core.call("last_error")))
 	var i := int(why.get("unit", -1))
 	if i < 0:
 		return ""
 	var unit_name := (placed[i] as GameUnit).get_name()
 	if str(why["kind"]) == "zone":
-		return "%s must arrive inside the marked zone — move it, then ✓" % unit_name
-	return "%s %s — move it, then ✓" % [unit_name, SoloController.gate_words(why)]
+		return "⚠ %s arrives outside the marked zone — mission reserves must arrive inside it; the placement stands" % unit_name
+	return "⚠ %s arrives against the mission's gate — it %s; the placement stands" % [unit_name, SoloController.gate_words(why)]
 
 
 ## D7d: a phase's own distance gates (an optional 4th element of the catalog entry), else the role's.
@@ -11243,12 +11245,10 @@ func _solo_ambush_human_turn(round_number: int, pool: Array) -> Array:
 			_solo_unlock_table()
 			_solo_deploy_ui_hide()
 			return await _solo_ambush_human_turn(round_number, pool)
-		var broken := _solo_reserve_arrival_violation(placed)   # D8a: a mission reserve's own zone and gates
-		if not broken.is_empty():
-			_solo_show_toast(broken)
-			_solo_unlock_table()
-			_solo_deploy_ui_hide()
-			return await _solo_ambush_human_turn(round_number, pool)
+		for g in placed:   # D8a: a mission reserve's own zone and gates - warned, the placement stands (ruling 29.11.)
+			var broken := _solo_reserve_arrival_violation([g])
+			if not broken.is_empty():
+				_warn_table_rule(broken)
 		for p in partial:
 			var pe2 := p as Dictionary
 			if battle_log != null:
