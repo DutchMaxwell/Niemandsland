@@ -531,6 +531,15 @@ func _blanket_edge_strip(window: Rect2 = Rect2()) -> void:
 		(m as ModelInstance).wounds_current = 1
 
 
+## One seam each for the table rectangle and the copy's landing, shared by the whole-copy cases below.
+func _table() -> Rect2:
+	return _main._table_rect()
+
+
+func _arrive(u: GameUnit, round_no: int, spots: Array = []) -> void:
+	await _main._reinforcement_arrive_one(u, round_no, spots)
+
+
 ## Nowhere legal to stand at the one moment the book names ("at the beginning of the next round"): the return
 ## is LOST (RULING 08.12.b), not kept for a later round, and the reason reaches the opponent's screen.
 func test_no_free_spot_loses_the_return_and_the_line_travels(timeout := 120000) -> void:
@@ -552,8 +561,8 @@ func test_a_short_placement_answer_loses_the_return(timeout := 120000) -> void:
 	var u := _carrier("Clan Rats", 4)
 	u.unit_properties["reinforcement_due_round"] = 3
 	var inch: float = OPRArmyManager.INCHES_TO_METERS
-	var corner: Vector2 = _main._table_rect().position
-	await _main._reinforcement_arrive_one(u, 3, [corner + Vector2(2.0, 2.0) * inch, corner + Vector2(4.0, 2.0) * inch])
+	var corner: Vector2 = _table().position
+	await _arrive(u, 3, [corner + Vector2(2.0, 2.0) * inch, corner + Vector2(4.0, 2.0) * inch])
 	assert_int(_logged_containing("returns with")).override_failure_message("a short copy was placed:\n%s" % _log_text()).is_equal(0)
 	assert_int(_logged_containing("forfeited")).is_equal(0)
 	assert_int(_logged_containing("so the return is lost")).override_failure_message("no lost line:\n%s" % _log_text()).is_equal(1)
@@ -566,12 +575,12 @@ func test_a_short_placement_answer_loses_the_return(timeout := 120000) -> void:
 func test_a_window_too_small_for_the_whole_copy_places_nothing(timeout := 120000) -> void:
 	var u := _carrier("Clan Rats", 4)
 	var inch: float = OPRArmyManager.INCHES_TO_METERS
-	var trect: Rect2 = _main._table_rect()
+	var trect: Rect2 = _table()
 	# A slot, not a square. Two 25 mm bases need ~1.3" between centres and the same to the wall, so a
 	# 1.6" square holds nothing at all (measured: it produced "no free spot"). 4.0" × 2.6" leaves one
 	# row with room for one or two models — never the whole four.
 	_blanket_edge_strip(Rect2(trect.position, Vector2(4.0 * inch, 2.6 * inch)))
-	await _main._reinforcement_arrive_one(u, 3)
+	await _arrive(u, 3)
 	assert_int(_logged_containing("forfeited")).override_failure_message("a short copy was placed:\n%s" % _log_text()).is_equal(0)
 	assert_int(_sent_containing("so the return is lost")) \
 		.override_failure_message("the refusal did not travel (sent: %s)" % str(_sent_lines())).is_equal(1)
