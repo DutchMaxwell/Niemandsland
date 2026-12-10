@@ -694,6 +694,9 @@ const INTERFERENCE: &str = "interference:";
 /// The player's spot-marker offer (`spot_markers:<shooter>:<target>`, options "0".."N", the attacker's count of the target's Precision
 /// Spotter markers to remove): an interference-shaped count choice; no answer takes all of them (the AI's rule).
 const SPOT_MARKERS: &str = "spot_markers:";
+/// The owner's Precision Spotter target (`spot_target:<bearer>`, a free answer: an enemy key in the entry's range and sight, the core
+/// refuses any other); no answer spots the nearest (the AI's rule).
+const SPOT_TARGET: &str = "spot_target:";
 /// E-24: the ids of the defender's strike-back choice (`strike_back:<charger>:<defender>`, options `strike` / `hold`) start with this.
 const STRIKE_BACK: &str = "strike_back:";
 /// Step 29b: the ids of the defender's Blast split choice (`blast_split:<shooter>:<target>`) start with this.
@@ -866,7 +869,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
             };
             strike_back.retain(|w| w.1 != *id);
             strike_back.push((i, id.clone(), answer));
-        } else if id.starts_with(PUSH_TO) || id.starts_with(PUSH_REPLACE) || id.starts_with(POST_MELEE) {
+        } else if id.starts_with(PUSH_TO) || id.starts_with(PUSH_REPLACE) || id.starts_with(POST_MELEE) || id.starts_with(SPOT_TARGET) {
             free.retain(|w| w.1 != *id);
             free.push((i, id.clone(), (!option.is_empty()).then(|| option.clone())));
         } else if id.starts_with(BLAST_SPLIT) {
@@ -894,7 +897,7 @@ fn step_recorded(statics: &[UnitStatic], state: &State, unit: &str, terrain: &Te
         } else {
             return ActStep::Refused {
                 index: i,
-                reason: format!("unknown choice kind {id} (expected {TAKEDOWN_MODEL}, {WOUND_ALLOC}, {INTERFERENCE}, {SPOT_MARKERS}, {STRIKE_BACK}, {BLAST_SPLIT}, {PUSH}, {PUSH_TO}, {PUSH_REPLACE}, {POST_MELEE} or {VERSATILE_MODE})"),
+                reason: format!("unknown choice kind {id} (expected {TAKEDOWN_MODEL}, {WOUND_ALLOC}, {INTERFERENCE}, {SPOT_MARKERS}, {SPOT_TARGET}, {STRIKE_BACK}, {BLAST_SPLIT}, {PUSH}, {PUSH_TO}, {PUSH_REPLACE}, {POST_MELEE} or {VERSATILE_MODE})"),
             };
         }
     }
