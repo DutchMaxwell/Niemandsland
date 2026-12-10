@@ -21,7 +21,6 @@
       "scripts/deployment_roll_off.gd:core_roll",
       "scripts/main.gd:_on_solo_deploy_pressed",
       "scripts/main.gd:_solo_deploy_done_tail",
-      "scripts/main.gd:_solo_phase_zone_violation",
       "scripts/main.gd:_solo_run_redeployment",
       "scripts/main.gd:table_deploy_break",
       "scripts/solo/solo_controller.gd:_deploy_place_id",
@@ -515,6 +514,7 @@
         "scripts/main.gd:_deployed_count": "counts the units of a side the core door deploy_side_units answers as main-stage units (through SoloController.main_stage_units) that stand on the table, for the core judge deploy_order_break; decides nothing",
         "scripts/main.gd:_solo_human_main_units": "asks the core door deploy_side_units (through SoloController.main_stage_units) for the human side's main-stage units; decides nothing",
         "scripts/solo/solo_controller.gd:main_stage_units": "asks the core door deploy_side_units which of a side's units deploy in the main stage and maps its indices back to units; decides nothing",
+        "scripts/main.gd:_solo_phase_zone_violation": "packs the human unit's bases and its Attack & Defend phase's catalog zone for the core door deploy_break (area style: every base fully within) and words the refusal and its log line; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_army": "begins the AI side through deploy_begin and drains the core door deploy_order's queues through deploy_remaining; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_next_one": "places the next unit of the core door deploy_order's main queue (through _deploy_place_id); an empty queue places nothing; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_next_scout": "places the next unit of the core door deploy_order's Scout queue (through _deploy_place_id); an empty queue places nothing; decides nothing",
@@ -995,9 +995,9 @@
     ],
     "scripts/solo/solo_controller.gd:deploy_begin": [
       "@deploy_sequence",
+      "tools/arena_match.gd:_deploy_side",
       "scripts/main.gd:_solo_deploy_begin_side",
-      "scripts/solo/solo_controller.gd:deploy_army",
-      "tools/arena_match.gd:_deploy_side"
+      "scripts/solo/solo_controller.gd:deploy_army"
     ],
     "scripts/solo/solo_controller.gd:deploy_finish": [
       "@deploy_placement",
