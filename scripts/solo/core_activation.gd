@@ -2572,7 +2572,6 @@ static func volley_record(main, unit: GameUnit, target: GameUnit, h := 0, t: Arr
 ## "shots": record} (the refusal text reads the record's reach, cut and hold_lost), or {"ok": false, "refused": why} when no
 ## session answers (no open activation, or an inexact replay): a logged refusal, never the table's maths.
 static var target_door_runs := 0
-static var _old_flow_said := false
 
 
 static func shoot_verdict(main, unit: GameUnit, target: GameUnit) -> Dictionary:
@@ -2593,13 +2592,6 @@ static func shoot_verdict(main, unit: GameUnit, target: GameUnit) -> Dictionary:
 static func _target_refused(unit: GameUnit, target: GameUnit, why: String) -> Dictionary:
 	push_warning("shoot target: %s at %s refused: %s" % [unit.get_name(), target.get_name(), why])
 	return {"ok": false, "refused": why}
-
-
-## NML_ONE_CORE_ACTIVATION=0 (the documented old flow): the table checks the target; one battle-log line per game says so.
-static func say_old_flow_target(main) -> void:
-	if not _old_flow_said:
-		_old_flow_said = true
-		main._log_rule_event(BattleLog.Category.GENERAL, "old flow: target check by the table")
 
 
 ## Step 38b: what `_run_human_shooting` shows around a volley, on the core's steps: the Declaration beat at the first hit
@@ -4569,7 +4561,6 @@ static func reset_all(main) -> void:
 	_fixes_due.clear()
 	_ended_round = -1   # step 52c
 	_ended_rows.clear()
-	_old_flow_said = false   # shoot-target door: the old-flow line is said once per game
 	if main != null and is_instance_valid(main.solo_controller):
 		main.solo_controller._core_header_done = false
 		if int(main._solo_core_ai_h) != 0:   # step 42c: the AI body's capture dies with the game too

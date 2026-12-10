@@ -191,20 +191,6 @@ func test_online_guest_seat_the_pick_is_the_cores(timeout := 120000) -> void:
 	await _online(2)
 
 
-## NML_ONE_CORE_ACTIVATION=0 (the documented old flow, the maintainer's call to retire): the table still checks the target,
-## and one battle-log line per game says so; the core door is not asked.
-func test_the_old_flow_checks_by_the_table_and_says_so_once(timeout := 60000) -> void:
-	SoloHarness.start(_main)
-	CoreActivation._env = 0
-	var rifles := _armed(1, "Rifles", 0.0, [{"name": "Rifle", "range": 24}])
-	var foe := _target(2, 10.0)
-	var runs := CoreActivation.target_door_runs
-	assert_str(_main._solo_validate_target(rifles, foe, false)).is_equal("")
-	assert_str(_main._solo_validate_target(rifles, foe, false)).is_equal("")
-	assert_int(CoreActivation.target_door_runs).is_equal(runs)
-	assert_int(_log_text().count("old flow: target check by the table")).is_equal(1)
-
-
 ## Piercing Spotter (army book, GF High Elf Fleets 3.5.3, no page): "Once per activation, pick one enemy unit within 30" and
 ## in line of sight of this model and roll one die, on a 4+ place a marker on it. When attacking, friendly units may remove
 ## markers from their target before rolling to block to get +AP(X) on their weapons". The core rolls that die before the
