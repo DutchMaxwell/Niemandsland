@@ -113,24 +113,33 @@ func test_the_checker_names_a_blocker_whose_fact_is_gone() -> void:
 
 ## P4.D-13b retired the TARGET side of the non-OPR clause: both core doors ask `is_plain_target` (C-19: the human door its
 ## `_human` twin), never `is_plain`, about the target. RED: put `is_plain(target)` back into either door.
-## one-core-deploy/roll-off: no table code draws roll-off dice. The two table roll-offs (the deployment roll-off of solo,
-## hotseat and online, the arena's `SoloController.roll_off`) ask the rules core through `DeploymentRollOff.core_roll`,
-## which has no absent-core branch and no scripted-roller copy of the rule. The objective layout's roll-off is drawn
-## inside the core's `objectives::generate` (door `NmlCore.objectives_generate`).
-## RED: put a `randi_range(1, 6)` back into either, drop its `core_roll(` call, give `roll`/`core_roll` a fallback, or
-## give `roll_off` a `roller` that compares dice itself again.
+## one-core-deploy/roll-off: no table code draws roll-off dice. The guided and the online/hotseat roll-off hand a seed
+## to `DeploymentRollOff.from_seed` (door `NmlCore.roll_off_seeded`, the core seeds the stream and names the winner);
+## the arena's `SoloController.roll_off` asks `DeploymentRollOff.core_roll` on its game stream; neither has an
+## absent-core branch, and the roll-off file holds no generator of its own (P-1: the online host mints a seed, no
+## `randomize()`) and the arena keeps no scripted-roller copy. The objective layout's roll-off is drawn inside the
+## core's `objectives::generate` (door `NmlCore.objectives_generate`).
+## RED: put a `randi_range(1, 6)` or a generator back, compare the dice again instead of reading the core's winner, drop
+## the door call, give `from_seed`/`core_roll` a fallback, or give `roll_off` a `roller` that compares dice itself.
 func test_no_table_code_draws_roll_off_dice() -> void:
-	for site: Array in [["res://scripts/deployment_roll_off.gd", "static func roll("],
-			["res://scripts/solo/solo_controller.gd", "func roll_off("]]:
+	var roll_off_file := _source("res://scripts/deployment_roll_off.gd")
+	for site: Array in [["res://scripts/deployment_roll_off.gd", "static func from_seed(", ".call(\"roll_off_seeded\""],
+			["res://scripts/deployment_roll_off.gd", "func _host_roll(", "from_seed("],
+			["res://scripts/main.gd", "func _solo_deploy_roll_off(", "DeploymentRollOff.from_seed("],
+			["res://scripts/solo/solo_controller.gd", "func roll_off(", "core_roll("]]:
 		var body := _span(_source(site[0]), site[1])
 		assert_str(body).override_failure_message("%s not found in %s" % [site[1], site[0]]).is_not_empty()
 		assert_bool(body.contains("randi_range(")).override_failure_message("%s draws its own dice" % site[1]).is_false()
-		assert_bool(body.contains("core_roll(")).override_failure_message("%s does not ask the core" % site[1]).is_true()
+		assert_bool(body.contains(site[2])).override_failure_message("%s does not ask the core" % site[1]).is_true()
+		assert_bool(body.contains("RandomNumberGenerator.new()") or body.contains("is_empty()")) \
+			.override_failure_message("%s keeps a generator or a fallback of its own" % site[1]).is_false()
+		assert_bool(body.contains("\"a\"] > r[\"b\"]") or body.contains("ai_roll > you_roll")) \
+			.override_failure_message("%s compares the dice instead of reading the core's winner" % site[1]).is_false()
 		assert_bool(body.contains("roller.call(") or body.contains("roller: Callable")) \
 			.override_failure_message("%s keeps a scripted-roller copy" % site[1]).is_false()
-	assert_bool(_span(_source("res://scripts/deployment_roll_off.gd"), "static func roll(").contains("is_empty()")) \
-		.override_failure_message("DeploymentRollOff.roll keeps an empty-pairs fallback").is_false()
-	var helper := _span(_source("res://scripts/deployment_roll_off.gd"), "static func core_roll(")
+	assert_bool(roll_off_file.contains("RandomNumberGenerator.new()") or roll_off_file.contains("randomize()")) \
+		.override_failure_message("deployment_roll_off.gd holds a generator of its own").is_false()
+	var helper := _span(roll_off_file, "static func core_roll(")
 	assert_bool(helper.contains("randi_range(")).override_failure_message("core_roll draws its own dice").is_false()
 	assert_bool(helper.contains("class_exists(") or helper.contains("== null")) \
 		.override_failure_message("core_roll keeps an absent-core branch").is_false()
@@ -1126,3 +1135,32 @@ func test_no_table_code_sets_a_side_up_itself() -> void:
 			.override_failure_message("%s does not ask the core for the side's setup" % path).is_true()
 		for gone in ["d / 2.0 - depth", "-d / 2.0", "\"sabotage\"", "\"demolition\"", "owned_by"]:
 			assert_bool(body.contains(gone)).override_failure_message("%s sets the side up itself: %s" % [path, gone]).is_false()
+
+
+## D7 (M4): the Ambush arrival rings are the rules core's. The own ring, Repel Ambushers and the beacon circle ask
+## `NmlCore.arrival_rings` through `arrival_rings_of` (one registry reading, the Infiltrate alias set included).
+## RED: put the registry ring reading (`best_primitive_param`, `unit_rule_active`, `beacon_radius_m`) back into the table.
+func test_no_table_code_decides_the_arrival_rings() -> void:
+	var sc := _source("res://scripts/solo/solo_controller.gd")
+	assert_bool(_span(sc, "static func arrival_rings_of(").contains(".arrival_rings(")) \
+		.override_failure_message("arrival_rings_of does not ask the core").is_true()
+	for pair: Array in [[_span(sc, "func _reserve_min_enemy_dist_m("), "best_primitive_param("],
+			[_span(sc, "static func repel_ambush_dist_m("), "unit_rule_active("], [_span(sc, "func beacon_points("), "beacon_radius_m("]]:
+		var body: String = pair[0]
+		assert_str(body).is_not_empty()
+		assert_bool(body.contains("arrival_rings_of(")).override_failure_message("%s does not ask the core" % body.get_slice("\n", 1)).is_true()
+		assert_bool(body.contains(pair[1])).override_failure_message("the table decides itself: %s" % pair[1]).is_false()
+
+
+## D7 (M5): the human arrival warning is judged by the rules core: the breach by `NmlCore.arrival_breach`, the Ambush
+## Beacon cover and nearest beacon by `NmlCore.beacon_reads`. RED: put the shortfall loop or a distance_to read back.
+func test_no_table_code_judges_the_arrival_warning() -> void:
+	var mn := _source("res://scripts/main.gd")
+	var warn := _span(mn, "func _solo_warn_ambush_proximity(")
+	assert_bool(warn.contains("\"arrival_breach\"")).override_failure_message("the warning does not ask the core").is_true()
+	assert_bool(warn.contains("need - gap")).override_failure_message("the warning judges the shortfall itself").is_false()
+	assert_bool(_span(mn, "func _solo_beacon_reads_of(").contains("beacon_reads_of(")) \
+		.override_failure_message("the beacon reads do not ask the core").is_true()
+	var cover := _span(_source("res://scripts/solo/solo_controller.gd"), "static func beacon_cover(")
+	assert_bool(cover.contains("beacon_reads_of(")).override_failure_message("beacon_cover does not ask the core").is_true()
+	assert_bool(cover.contains("distance_to(")).override_failure_message("beacon_cover measures itself").is_false()

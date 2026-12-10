@@ -37,6 +37,10 @@ fn roll_off_replays_every_table_dump_bit_exact() {
 
         assert_eq!(ro.attempts, want_attempts, "seed {}: dice sequence", seed);
         assert_eq!(ro.winner, want_opener, "seed {}: winner", seed);
+        // The seeded door's stream (the core seeds it from the bare seed) replays the same dumps.
+        let seeded = deployment::roll_off_seeded(seed);
+        assert_eq!(seeded.attempts, want_attempts, "seed {}: seeded dice sequence", seed);
+        assert_eq!(seeded.winner, want_opener, "seed {}: seeded winner", seed);
         assert_eq!(deployment::deploy_order(ro.winner), want_order[..], "seed {}: deploy order", seed);
         for slot in [1, 2] {
             let want = d["side_seed_values"][&slot.to_string()].as_i64().unwrap();

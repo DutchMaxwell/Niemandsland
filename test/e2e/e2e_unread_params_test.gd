@@ -184,12 +184,13 @@ func test_the_infiltrate_arrival_ring_comes_from_the_registry() -> void:
 		.override_failure_message("plain Ambush keeps the core rules' 9\"") \
 		.is_equal_approx(9.0 * INCH, 0.0005)
 
-	_inject_gf_map("testfac", {"Infiltrate": {"primitive": "Infiltrate",
-		"params": {"counts_as": "Ambush", "min_enemy_dist_in": 5.0}}})
-	var far := _unit(2, "Fernschleicher", "testfac", ["Infiltrate"], 2, TRAY)
-	assert_float(solo._reserve_min_enemy_dist_m(far)) \
+	# D7 (M4): the rules core reads the shipped registry, so the flip is a shipped entry that moves the ring:
+	# AoF Regiments' Surprise Attack carries its own 1" (an injected GDScript map no longer reaches the core).
+	var near := _unit(2, "Nahschleicher", "goblins", ["Surprise Attack"], 2, TRAY)
+	near.unit_properties["game_system"] = "aofr"
+	assert_float(solo._reserve_min_enemy_dist_m(near)) \
 		.override_failure_message("the ring must follow the registry, not the constant") \
-		.is_equal_approx(5.0 * INCH, 0.0005)
+		.is_equal_approx(1.0 * INCH, 0.0005)
 
 
 ## The same ring in the REAL arrival: an Infiltrate reserve lands inside the 9" an Ambush unit could

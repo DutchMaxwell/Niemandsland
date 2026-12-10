@@ -166,6 +166,14 @@ pub fn roll_off_traced(rng: &mut GodotRng) -> RollOff {
     RollOff { attempts, winner: 1 }
 }
 
+/// The roll-off on a stream the core seeds itself: `GodotRng::new(seed)` is the table's `rng.seed = seed`, so a
+/// caller that hands its deployment seed gets the dice its own generator drew (the guided deployment's `seed + 7`,
+/// the online host's minted seed) without holding a generator. Rule (GF Advanced Rulebook 3.6.0 p.6/p.7): each
+/// player rolls one die, the higher die wins, tied dice roll again; the winner deploys first and opens round 1.
+pub fn roll_off_seeded(seed: i64) -> RollOff {
+    roll_off_traced(&mut GodotRng::new(seed))
+}
+
 /// The per-side deploy seed, attached to the SLOT: `_seed + slot`
 /// (arena_match.gd:487 → pregame_dump.gd `seed_value = seed_v + slot`).
 pub fn side_seed_value(game_seed: i64, slot: i64) -> i64 {
