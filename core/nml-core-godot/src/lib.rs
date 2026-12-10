@@ -1495,6 +1495,22 @@ impl NmlCore {
         d
     }
 
+    /// How the deployment doors treat the unit `profile` (the table's profile dictionary; `deployment::deploy_unit_kind`):
+    /// `{"ignores_terrain"` (Strider / Flying), `"vanguard"`, `"place_in_in"` (the Vanguard entry's reach, 9" default),
+    /// `"skirmish"` (book chain at or under 6")`}`. The rule is the core's; this only converts.
+    #[func]
+    fn deploy_unit_kind(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let k = nml_core::deployment::deploy_unit_kind(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        d.set("ignores_terrain", k.ignores_terrain);
+        d.set("vanguard", k.vanguard);
+        d.set("place_in_in", k.place_in_in);
+        d.set("skirmish", k.skirmish);
+        d
+    }
+
     /// D7 (M5) — the worst ring breach of a human Ambush arrival (`deployment::arrival_breach`): `own_in` the arriver's
     /// ring, `enemies` one `[gap_in, repel_in]` per enemy unit on the table. `{}` when no ring is breached, else
     /// `{"gap_in", "ring_in", "repel"}`. The rule is the core's; this only converts.

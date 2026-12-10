@@ -70,6 +70,7 @@
     mod settle_verdicts;
     mod reserve_claim;
     mod arrival_rings;
+    mod deploy_unit_kind;
     mod place_no_stack;
     mod cargo_aboard;
     mod coherency_height;

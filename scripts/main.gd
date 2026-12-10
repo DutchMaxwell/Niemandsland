@@ -13511,7 +13511,7 @@ func table_warn_at_end(gu: GameUnit) -> void:
 			gu.get_name(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu))])
 	if gu.get_alive_models_with_attached().size() <= 1:
 		return
-	var res := CoherencyChecker.check_unit_coherency(gu, RulesRegistry.is_skirmish(gu))
+	var res := CoherencyChecker.check_unit_coherency(gu)
 	if res.valid:
 		return
 	var why: PackedStringArray = []
@@ -17109,8 +17109,8 @@ func _set_aside_offtable_ambush() -> void:
 		var gu := u as GameUnit
 		if gu == null or gu.is_destroyed() or SoloController.unit_in_reserve(gu) or _solo_is_ai_unit(gu):
 			continue
-		if gu.has_method("is_attached") and gu.is_attached():
-			continue
+		if (gu.has_method("is_attached") and gu.is_attached()) or opr_army_manager.transport_of(gu) != null:
+			continue   # joined heroes deploy with the host; embarked cargo rides its transport (S1.5, #160), models on the tray
 		if not bool(SoloController.reserve_claim_of(gu)["reserve"]) or not _unit_is_off_table(gu, trect):
 			continue
 		gu.unit_properties["ambush_reserve"] = true
@@ -17818,7 +17818,7 @@ func _check_coherency_for_selected_units() -> void:
 			# Show coherency visualization for this unit. animate=false: this runs
 			# live (~15 Hz) while dragging, so re-running the fade/pulse each frame
 			# would make the lines flicker.
-			coherency_visualizer.show_coherency(game_unit, RulesRegistry.is_skirmish(game_unit), false)
+			coherency_visualizer.show_coherency(game_unit, false)
 
 
 ## ============================================================================

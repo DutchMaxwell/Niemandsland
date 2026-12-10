@@ -23,8 +23,6 @@
       "scripts/main.gd:_solo_deploy_done_tail",
       "scripts/main.gd:_solo_run_redeployment",
       "scripts/solo/solo_controller.gd:deploy_begin",
-      "scripts/solo/solo_controller.gd:deploy_finish",
-      "scripts/solo/solo_controller.gd:deploy_spot",
       "scripts/solo/solo_controller.gd:occupied_from_live_bases"
     ],
     "deploy_arrival": [
@@ -154,8 +152,6 @@
       "scripts/solo/solo_controller.gd:_has_los"
     ],
     "coherency": [
-      "scripts/coherency_checker.gd:_get_edge_distance_in_direction",
-      "scripts/coherency_checker.gd:check_unit_coherency",
       "scripts/solo/solo_controller.gd:_pull_stragglers_coherent_world",
       "scripts/solo/solo_controller.gd:_act_regroup"
     ],
@@ -492,6 +488,9 @@
         "scripts/solo/solo_controller.gd:deploy_place_n": "places up to n units from the core door deploy_order's main queue, n = the core door deploy_phase_quota's answer (phase_quota); decides nothing",
         "scripts/solo/solo_controller.gd:deploy_remaining": "drains the two queues the core door deploy_order split (main, then the Scouts it set apart) and asks the core door deploy_settle through deploy_finish; decides nothing",
         "scripts/main.gd:_solo_phase_zone_violation": "packs the human unit's bases and its Attack & Defend phase's catalog zone for the core door deploy_break (area style: every base fully within) and words the refusal and its log line; decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_spot": "packs one AI unit's deploy_place query (its base rows, the side's zone, section and gates, the discs placed so far, the enemy's bases, the objectives) with the core door deploy_unit_kind's flags (ignores_terrain, vanguard, place_in_in, skirmish) and carries the core's disc list on; a guest returns (host authority, OD-D2) and a refusal fails closed and is logged; decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_finish": "packs every on-table unit for the core door deploy_settle (its bases, the zone the core contained it to, the core door deploy_unit_kind's flying / skirmish flags; reserve and off-table bases go as tray obstacles, the player's units as fixed obstacles) and lands the core's moves and verdict log; a guest returns (host authority, OD-D2); decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_unit_kind": "packs the unit's profile for the core door deploy_unit_kind and returns its answer; decides nothing",
         "scripts/solo/solo_controller.gd:arrival_projection_of": "packs each unit of a side (alive, held in reserve, inside a transport, its arrival_rings answer, its alive models' positions and base radii) for the core door arrival_projection and maps its answer back to units and names; decides nothing",
         "scripts/solo/solo_controller.gd:beacon_points": "returns the beacon circles of the core door arrival_projection (through arrival_projection_of); decides nothing",
         "scripts/main.gd:_solo_warn_ambush_proximity": "the human Ambush arrival warning: the enemy units come from the core door arrival_projection, the table measures each gap, the core door arrival_warning names the breach and the beacon waiver, beacon_reads its notice; writes the waiver line or the warning text"
@@ -510,6 +509,14 @@
         "scripts/solo/ai_spell.gd:granted_rules_of": "reads the two units' spell_records and returns the answer of the core door spell_granted_rules (mods::table_granted_rules); decides nothing",
         "scripts/solo/ai_spell.gd:mods_for": "returns the answer of the core door spell_mods_for (mods::table_matches), the records one role reads; decides nothing",
         "scripts/solo/ai_spell.gd:plan_interference": "returns the answer of the core door spell_plan_interference (spell::plan_interference); decides nothing"
+      }
+    },
+    "coherency_checker": {
+      "groups": [],
+      "adapters": {
+        "scripts/coherency_checker.gd:check_unit_coherency": "packs the unit's bases (via _base_row) and its rules book's chain (the core door book_chain_in) into the core door unit_coherency and words its answer (valid, isolated, spread) as the dock badge, the end-of-activation warning and the visualiser read it; a node-less model is sent as a far base and its distances are worded INF; decides nothing",
+        "scripts/coherency_checker.gd:_base_row": "packs one model's base (centre, standing height without the drag lift, radius, oval axes, yaw) from the measuring tool's shape into a row of the core door unit_coherency's query; decides nothing",
+        "scripts/coherency_checker.gd:_get_edge_distance_in_direction": "drawing geometry only: the base-edge offset the coherency visualiser's measurement lines start at (its one caller get_ground_edge_point feeds only coherency_visualizer.gd line drawing); no verdict, distance or rule outcome reads it"
       }
     }
   },
@@ -1128,6 +1135,7 @@
       "scripts/solo/solo_controller.gd:bases_of_slot",
       "scripts/solo/solo_controller.gd:best_shoot_target_now",
       "scripts/solo/solo_controller.gd:caster_conduit",
+      "scripts/solo/solo_controller.gd:deploy_finish",
       "scripts/solo/solo_controller.gd:ebr_relay_has_hero",
       "scripts/solo/solo_controller.gd:face_nearest_enemy",
       "scripts/solo/solo_controller.gd:human_cargo_pending",
