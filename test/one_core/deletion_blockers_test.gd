@@ -1217,3 +1217,9 @@ func test_the_unread_arrival_ring_constants_are_gone() -> void:
 func test_the_ambush_beacon_rule_constant_is_gone() -> void:
 	assert_bool(_source(CONTROLLER).contains("RULE_AMBUSH_BEACON")) \
 		.override_failure_message("solo_controller.gd still holds RULE_AMBUSH_BEACON").is_false()
+
+
+## D7 drop: once the judge asked the core, the table's member list for it had no caller left. RED: bring it back.
+func test_the_reinforcement_chain_is_gone() -> void:
+	assert_bool(_source(CONTROLLER).contains("func reinforcement_chain(")) \
+		.override_failure_message("solo_controller.gd still holds reinforcement_chain").is_false()

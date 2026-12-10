@@ -436,7 +436,6 @@
         "scripts/solo/solo_controller.gd:_deploy_models": "a unit's alive models plus its joined heroes' models, for the door queries and the landing; decides nothing",
         "scripts/solo/solo_controller.gd:_deploy_objectives": "storage of the objective points deploy_begin stashed for the door queries; decides nothing",
         "scripts/solo/solo_controller.gd:_redeploy_done": "get/set storage of the once-per-game Re-Deployment flag in rule_state (the save path); the gate itself is in redeployment_pass; decides nothing",
-        "scripts/solo/solo_controller.gd:reinforcement_chain": "the unit plus its joined heroes, the member list the judge reinforcement_refusal (counted) reads; decides nothing",
         "scripts/solo/solo_controller.gd:reinforcement_due_round": "reads the synced reinforcement_due_round property; decides nothing",
         "scripts/solo/solo_controller.gd:reinforcement_offered": "whether the unit carries the rule at all, the gate for showing the radial entry (the refusal comes from reinforcement_refusal); decides nothing",
         "scripts/main.gd:solo_scout_band_words": "builds a log or prompt text from values other functions decided",
@@ -1119,9 +1118,6 @@
     "scripts/solo/solo_controller.gd:reinforcement_arrival_round": [
       "@deploy_reinforcement",
       "scripts/main.gd:_reinforcement_sacrifice"
-    ],
-    "scripts/solo/solo_controller.gd:reinforcement_chain": [
-      "@deploy_reinforcement"
     ],
     "scripts/solo/solo_controller.gd:reinforcement_copy_rules": [
       "@deploy_reinforcement"
