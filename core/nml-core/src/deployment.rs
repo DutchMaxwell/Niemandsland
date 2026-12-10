@@ -3121,6 +3121,44 @@ pub fn scout_extended_zone_at(zone: &Rect, forward_y: f64, rules_epoch: u32) -> 
     }
 }
 
+/// UX-13 (`EPOCH_73_V36`): the Scout gap in inches to enemy units that are not
+/// Scouts - 9" from the rules 3.6 epoch on, none below it (`deploy_break`'s limit).
+pub fn scout_gap_in(rules_epoch: u32) -> f64 {
+    if rule_on(rules_epoch, EPOCH_73_V36) { 9.0 } else { 0.0 }
+}
+
+/// The zone the deployment finish (`deploy_settle`) holds a freshly placed AI
+/// unit to: none for a Vanguard unit the placement pushed ahead (it may stand
+/// outside its zone), the epoch's Scout band zone for a Scout (a rectangle, no
+/// catalog shape), else the side's zone under its catalog shape. Returns
+/// `(rect, shaped)`. In f32 like the table's `Rect2`: the band grows from the
+/// zone edge nearer the table centre.
+pub fn placed_containment(zone: [f32; 4], scout: bool, pushed: bool, rules_epoch: u32) -> Option<([f32; 4], bool)> {
+    if pushed {
+        return None;
+    }
+    if !scout {
+        return Some((zone, true));
+    }
+    let (y, h) = (zone[1], zone[3]);
+    let end = y + h;
+    let forward = f64::from(if f64::from(y).abs() < f64::from(end).abs() { y } else { end });
+    let ext = (scout_band_in(rules_epoch) * 0.0254) as f32;
+    if (forward - f64::from(end)).abs() < (forward - f64::from(y)).abs() {
+        Some(([zone[0], y, zone[2], h + ext], false))
+    } else {
+        Some(([zone[0], y - ext, zone[2], h + ext], false))
+    }
+}
+
+/// The enemy bases the Scout gap is measured to ("over 9" away from non-Scout
+/// enemy units", GF / AoF 3.6): a base of a Scout unit, of a unit in reserve or
+/// of a unit off the table does not count. `facts[k]` = `[scout, reserved,
+/// off_table]` of base k's unit; returns the kept indices.
+pub fn scout_gap_foes(facts: &[[bool; 3]]) -> Vec<usize> {
+    facts.iter().enumerate().filter(|(_, f)| !f.iter().any(|&b| b)).map(|(k, _)| k).collect()
+}
+
 /// `SeparationResolver` constants (separation_resolver.gd:46-59).
 const RESOLVE_EPSILON_IN: f64 = 0.01;
 const MAX_OVERLAP_ITERATIONS: usize = 24;
@@ -4611,7 +4649,7 @@ pub enum DeployBreak {
 /// `enemies` are the placed enemy bases that are not Scouts. A Scout is not held to a style's zones, as on the table.
 pub fn deploy_break(unit: &[JudgedBase], scout: bool, enemies: &[JudgedBase], area: &DeployArea, rules_epoch: u32) -> Option<DeployBreak> {
     if scout && rule_on(rules_epoch, EPOCH_73_V36) {
-        let limit_in = 9.0;
+        let limit_in = scout_gap_in(rules_epoch);
         let mut best: Option<(f64, usize)> = None;
         for m in unit {
             for (k, e) in enemies.iter().enumerate() {
