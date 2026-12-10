@@ -179,7 +179,7 @@ func test_redeploy_latch_and_return_round_ride_the_wire_and_hold_on_the_other_ta
 	var mgr_a := _mgr()
 	var sc_a := _controller(mgr_a, net)
 	var unit_a := _unit(mgr_a, 2, "Raiders", ["Ambush Re-Deployment"])
-	assert_bool(SoloController.can_ambush_redeploy(unit_a)).override_failure_message("fixture check").is_true()
+	assert_bool(SoloController.ambush_redeploy_allowed(unit_a)).override_failure_message("fixture check").is_true()
 
 	var due: int = sc_a.ambush_redeploy_withdraw(unit_a, 1)
 
@@ -193,9 +193,9 @@ func test_redeploy_latch_and_return_round_ride_the_wire_and_hold_on_the_other_ta
 	# Machine B: it closes round 2. The unit is back on the table there (reserve flag handled by the visibility channel).
 	var mgr_b := _mgr()
 	var unit_b := _unit(mgr_b, 2, "Raiders", ["Ambush Re-Deployment"])
-	assert_bool(SoloController.can_ambush_redeploy(unit_b)).override_failure_message("control: B has not heard").is_true()
+	assert_bool(SoloController.ambush_redeploy_allowed(unit_b)).override_failure_message("control: B has not heard").is_true()
 	_replay(net, mgr_b)
-	assert_bool(SoloController.can_ambush_redeploy(unit_b)) \
+	assert_bool(SoloController.ambush_redeploy_allowed(unit_b)) \
 		.override_failure_message("the other table offers the once-per-game Re-Deployment a second time") \
 		.is_false()
 	assert_int(int(unit_b.unit_properties.get("ambush_return_round", 0))) \
