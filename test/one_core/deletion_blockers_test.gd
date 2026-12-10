@@ -1271,6 +1271,32 @@ func test_the_reinforcement_chain_is_gone() -> void:
 		.override_failure_message("solo_controller.gd still holds reinforcement_chain").is_false()
 
 
+## D7-R12/R10 + R8 (door + twin drop): the Reinforcement landing band, the enemy ring and the arrival round are the rules
+## core's (`NmlCore.reinforcement_zone` via `SoloController.reinforcement_zone_of`, asked for the ORIGINAL unit), and so
+## is the whole-copy judge (`NmlCore.reinforcement_place_outcome`). RED: bring a table twin back, or let a reader decide.
+func test_the_reinforcement_zone_is_the_cores() -> void:
+	var sc := _source(CONTROLLER)
+	for gone in ["const REINFORCEMENT_EDGE_IN", "func reinforcement_edge_m(", "func reinforcement_enemy_ring_m(",
+			"func reinforcement_arrival_round(", "const AMBUSH_MIN_ENEMY_DIST_M"]:
+		assert_bool(sc.contains(gone)).override_failure_message("solo_controller.gd still holds %s" % gone).is_false()
+	assert_bool(_span(sc, "static func reinforcement_zone_of(").contains(".reinforcement_zone(")) \
+		.override_failure_message("reinforcement_zone_of does not ask the core").is_true()
+	assert_bool(_span(sc, "static func reinforcement_place_outcome(").contains(".reinforcement_place_outcome(")) \
+		.override_failure_message("reinforcement_place_outcome does not ask the core").is_true()
+	var mn := _source(MAIN)
+	var arrive := _span(mn, "func _reinforcement_arrive_one(")
+	assert_bool(arrive.contains("SoloController.reinforcement_place_outcome(spots.size(), profile_unit.size)")) \
+		.override_failure_message("the arrival does not ask the core whether the whole copy arrives").is_true()
+	assert_bool(arrive.contains("spots.size() <")).override_failure_message("the arrival judges the whole copy itself").is_false()
+	# The copy no longer carries the rule (`reinforcement_copy_rules`): every reader asks for the original's zone.
+	for fn in ["func _reinforcement_arrive_one(", "func _reinforcement_lost(", "func _reinforcement_pick_spots(",
+			"func _reinforcement_blockers("]:
+		assert_bool(_span(mn, fn).contains("reinforcement_zone_of(original)")) \
+			.override_failure_message("%s does not ask the core for the original's zone" % fn).is_true()
+	assert_bool(_span(mn, "func _reinforcement_sacrifice(").contains("reinforcement_zone_of(unit, round_no)")) \
+		.override_failure_message("the removal does not date the copy through the core").is_true()
+
+
 ## one-core-deploy (deploy_sequence): the Scout band, the Scout gap, the zone a placed AI unit is held to and the
 ## enemies the Scout gap counts are the core's (NmlCore.scout_band, deploy_place "contain", deploy_break
 ## "enemy_facts"). RED: bring back the epoch copy, the table's band rectangle, or the Scout filter before the door.
@@ -1303,3 +1329,32 @@ func test_the_deploy_doors_take_the_unit_kind_from_the_core() -> void:
 			assert_bool(body.contains(token)).override_failure_message("%s judges the unit itself: %s" % [f, token]).is_false()
 	assert_bool(_span(sc, "static func deploy_unit_kind(").contains("\"deploy_unit_kind\"") or _span(sc, "static func deploy_unit_kind(").contains(".deploy_unit_kind(")) \
 		.override_failure_message("SoloController.deploy_unit_kind does not ask the core door").is_true()
+
+
+## Code Red d2 (planner family): the rule facts of the AI estimate's unit context are the core's (`NmlCore.ev_unit_facts`,
+## `unit::table_unit_facts`); `AiEv.ctx_for` reads the unit into the door's view and asks. RED: put a twin back.
+func test_the_estimate_unit_facts_are_the_cores() -> void:
+	var src := _source("res://scripts/solo/ai_ev.gd")
+	assert_bool(_span(src, "static func ctx_for(").contains("core.ev_unit_facts(")).override_failure_message("ctx_for must ask the core").is_true()
+	for gone in ["static func regen_family_on(", "static func rule_on_defence_family(", "static func guarded_family_on(",
+			"static func melee_evasion_on(", "static func _brace_cut(", "static func _parry_dice(", "static func _parry_carrier_dice(",
+			"static func aircraft_hit_penalty(", "static func _fortified_over_in(", "static func _regen_target(",
+			"const REGEN_MOST_MODELS", "const MOST_MODELS_DEFENCE", "const MOST_MODELS_GUARDED", "const SELF_REPAIR_TARGET"]:
+		assert_bool(src.contains(gone)).override_failure_message("ai_ev.gd still holds %s" % gone).is_false()
+
+
+## Code Red d4 (planner family): the spell record reads and the cast numbers are the core's (`NmlCore.spell_mods_for`,
+## `spell_bridge_flag`, `spell_grants_vs`, `spell_grant_source`, `spell_granted_rules`, `spell_cast_target`,
+## `spell_cast_success_chance`, `spell_plan_interference`); AiSpell keeps the signatures and asks. RED: put a twin back.
+func test_the_spell_record_role_filter_is_the_cores() -> void:
+	var src := _source("res://scripts/solo/ai_spell.gd")
+	for pair in [["mods_for", "spell_mods_for"], ["bridge_flag_for", "spell_bridge_flag"],
+			["attacker_grant_source", "spell_grant_source"], ["attacker_grants_from_target", "spell_grants_vs"],
+			["granted_rules_of", "spell_granted_rules"], ["cast_target", "spell_cast_target"],
+			["cast_success_chance", "spell_cast_success_chance"], ["plan_interference", "spell_plan_interference"]]:
+		var body := _span(src, "static func %s(" % pair[0])
+		assert_bool(body.contains("AiEv.core.%s(" % pair[1])).override_failure_message("%s must ask the core" % pair[0]).is_true()
+		for gone in ["match role", "for rd in", "for base in", "clampi(", "while inter <"]:
+			assert_bool(body.contains(gone)).override_failure_message("%s still holds %s" % [pair[0], gone]).is_false()
+	for gone in ["static func _granted_rules_into(", "const BRIDGE_FLAGS"]:
+		assert_bool(src.contains(gone)).override_failure_message("ai_spell.gd still holds %s" % gone).is_false()

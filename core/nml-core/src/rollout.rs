@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 use serde_json::{json, Value};
 
-use crate::acts::{rule_on, Knobs, EPOCH_121_REINFORCEMENT_WHOLE_COPY, EPOCH_73_V36, EPOCH_7_TABLE_RULES, EPOCH_8_PLANNER_MENU};
+use crate::acts::{rule_on, Knobs, EPOCH_121_REINFORCEMENT_WHOLE_COPY, EPOCH_7_TABLE_RULES, EPOCH_8_PLANNER_MENU};
 use crate::deployment::{self, ArrivalZone, Occupied, Rect};
 use crate::io::Seams;
 use crate::menu::Candidate;
@@ -487,7 +487,9 @@ fn reinforcement_arrivals(statics: &[UnitStatic], terrain: &Terrain, rules_epoch
     let mut occupied = live_bases(st);
     for i in due {
         let pi = st.roster.profile[i];
-        let band_m = statics[pi].reinforcement.within_in * crate::IN2M;
+        // The band and the ring are the door's (`deployment::reinforcement_zone`), the table's readers ask the same.
+        let zone = deployment::reinforcement_zone(&statics[pi], st.round, rules_epoch);
+        let band_m = zone.edge_m;
         if band_m <= 0.0 {
             continue;
         }
@@ -504,7 +506,7 @@ fn reinforcement_arrivals(statics: &[UnitStatic], terrain: &Terrain, rules_epoch
         // enemy's own edge included). From 73 the copy stands over 9" from every
         // standing enemy base — the Ambush arrival's ring, fed to `arrive_one`
         // the same way: base-edge-true, a reserve enemy projects nothing.
-        let ringed = rule_on(rules_epoch, EPOCH_73_V36);
+        let ringed = zone.ring_m > 0.0;
         let enemies: Vec<deployment::ArrivalEnemy> = (0..st.units())
             .filter(|&j| ringed && st.player[j] != st.player[i] && !st.dormant[j] && st.alive[j] > 0)
             .flat_map(|j| st.positions[j].iter().zip(&st.radii[j]))
