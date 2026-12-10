@@ -1509,6 +1509,34 @@ impl NmlCore {
         d
     }
 
+    /// D7-R12/R10 — the Reinforcement landing zone of the unit `profile` (the table's profile dictionary of the ORIGINAL,
+    /// never the rule-stripped copy) removed in `round` (`deployment::reinforcement_zone`): `{"edge_m"` (the band from any
+    /// table edge, 0 = not a carrier), `"ring_m"` (kept from every enemy base), `"arrival_round"}`. This only converts.
+    #[func]
+    fn reinforcement_zone(&mut self, profile: VarDictionary, round: i64, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let epoch = u32::try_from(rules_epoch).unwrap_or(0);
+        let stat = UnitStatic::build_for(reg, &crate::plain::profile_of(&profile), epoch);
+        let z = nml_core::deployment::reinforcement_zone(&stat, round, epoch);
+        let mut d = VarDictionary::new();
+        d.set("edge_m", z.edge_m);
+        d.set("ring_m", z.ring_m);
+        d.set("arrival_round", z.arrival_round);
+        d
+    }
+
+    /// D7-R8 — whether a Reinforcement copy with `placed` of its `size` models placed arrives (`"arrive"`) or is lost
+    /// (`"lost"`; `deployment::reinforcement_place_outcome`, the whole copy or nothing).
+    #[func]
+    fn reinforcement_place_outcome(&self, placed: i64, size: i64) -> GString {
+        use nml_core::deployment::ReinforcementPlace as P;
+        match nml_core::deployment::reinforcement_place_outcome(placed.max(0) as usize, size.max(0) as usize) {
+            P::Arrive => GString::from("arrive"),
+            P::Lost => GString::from("lost"),
+        }
+    }
+
     /// The two nearest LIVING friendly units of `others` (each `[key, player, alive, Vector2 centre]`, world XZ metres) for a
     /// unit of `player` at `at`, ties by key - the default picks of a skirmish aura (`rules::default_command_picks_of`).
     #[func]

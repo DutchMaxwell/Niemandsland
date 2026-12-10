@@ -2963,12 +2963,6 @@ func test_reinforcement_copy_rules_survives_a_same_family_decoy() -> void:
 	assert_array(kept).contains_exactly(["Grounded Reinforcement"])
 
 
-# ===== reinforcement_arrival_round / reinforcement_due =========================================
-
-func test_reinforcement_arrival_round_is_the_next_round() -> void:
-	assert_int(SoloController.reinforcement_arrival_round(3)).is_equal(4)
-
-
 # ===== reinforcement_shape =================
 
 func test_reinforcement_shape_centres_the_row_and_spaces_by_radius_plus_gap() -> void:

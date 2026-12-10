@@ -69,7 +69,7 @@ func test_the_reinforcement_copy_lands_on_the_cores_edge_strip_spot() -> void:
 	var radii: Array = [0.0125, 0.0125, 0.0125]
 	var trect: Rect2 = ArrivalFacade.table_rect(_main)
 	var prefer: Vector3 = ArrivalFacade.reinforcement_prefer_point(_main, u, trect)
-	var want := _core_positions({"zone": trect, "zone_kind": "edge_strip", "band_m": SoloController.reinforcement_edge_m(u),
+	var want := _core_positions({"zone": trect, "zone_kind": "edge_strip", "band_m": float(SoloController.reinforcement_zone_of(u)["edge_m"]),
 		"objectives": [Vector2(prefer.x, prefer.z)], "flying": false, "system": "gf"}, 3, 0.0125, ArrivalFacade.reinforcement_blockers(_main, u))
 	assert_int(want.size()).override_failure_message("NmlCore.arrive_one placed nothing").is_equal(3)
 	var got: Array = await ArrivalFacade.reinforcement_pick_spots(_main, u, radii, true)

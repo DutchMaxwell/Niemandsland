@@ -52,6 +52,7 @@
     mod deploy_large;
     mod reinforcement;
     mod reinforcement_whole_copy;
+    mod reinforcement_zone;
     mod spawn;
     mod tier_board;
     mod v36_ux;

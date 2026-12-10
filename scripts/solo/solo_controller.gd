@@ -5917,30 +5917,31 @@ static func has_exact_rule(unit: GameUnit, rule_name: String) -> bool:
 #    being tracked as an invisible "already used" flag.
 
 const REINFORCEMENT_RULE := "Reinforcement"
-## The landing strip: the copy must stand FULLY within this many inches of some table edge. The map's
-## `within_in` rules (3.6: 9"); this is only the fallback for a missing map.
-const REINFORCEMENT_EDGE_IN := 9.0
 
 
-## The landing strip's depth for `unit` in metres, read from the map's `within_in`.
-static func reinforcement_edge_m(unit: GameUnit) -> float:
-	return float(RulesRegistry.unit_param(unit, REINFORCEMENT_RULE, "within_in", REINFORCEMENT_EDGE_IN)) * INCHES_TO_METERS
+## D7-R12/R10 — the Reinforcement landing zone of `unit` (the ORIGINAL, never the rule-stripped copy) removed in
+## `round_no`, asked of the rules core (`NmlCore.reinforcement_zone`): `edge_m` (the band from any table edge, 0 = not a
+## carrier), `ring_m` (kept from every enemy base), `arrival_round`.
+static func reinforcement_zone_of(unit: GameUnit, round_no: int = 0) -> Dictionary:
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	return _claim_core.reinforcement_zone(BattleSim._unit_profile(unit), round_no, AiActRecorder.rules_epoch)
 
 
-## The no-go ring around every enemy model for a returning copy, in metres: 0 below rules epoch 73
-## (3.5 named no enemy distance), the Ambush ring (9") from 73 (3.6).
-static func reinforcement_enemy_ring_m() -> float:
-	if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-		return AMBUSH_MIN_ENEMY_DIST_M
-	return 0.0
+## D7-R8 — "arrive" when every one of the copy's `size` models was placed, else "lost": the core's whole-copy judge
+## (`NmlCore.reinforcement_place_outcome`, RULING 08.12.b).
+static func reinforcement_place_outcome(placed: int, size: int) -> String:
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	return _claim_core.reinforcement_place_outcome(placed, size)
 
 
 ## Where the copy may land, in the battle log's words (the book's own "fully"): `fully within 9" of a table edge`, plus
-## ` and over 9" from every enemy` once the ring applies.
-static func reinforcement_zone_text(band_m: float) -> String:
-	var text := "fully within %d\" of a table edge" % roundi(band_m / INCHES_TO_METERS)
-	if reinforcement_enemy_ring_m() > 0.0:
-		text += " and over %d\" from every enemy" % roundi(reinforcement_enemy_ring_m() / INCHES_TO_METERS)
+## ` and over 9" from every enemy` once the ring applies. `zone` is the core's answer (`reinforcement_zone_of`).
+static func reinforcement_zone_text(zone: Dictionary) -> String:
+	var text := "fully within %d\" of a table edge" % roundi(float(zone["edge_m"]) / INCHES_TO_METERS)
+	if float(zone["ring_m"]) > 0.0:
+		text += " and over %d\" from every enemy" % roundi(float(zone["ring_m"]) / INCHES_TO_METERS)
 	return text
 
 ## Whether the rule is present on the unit at all — the gate for SHOWING the radial entry. A carrier
@@ -5980,11 +5981,6 @@ static func reinforcement_refusal(unit: GameUnit) -> String:
 		"not_shaken":
 			return "%s is neither Shaken nor destroyed" % unit.get_name()
 	return ""
-
-
-## The round the copy of a unit sacrificed in `round_no` arrives in: "the beginning of the NEXT round".
-static func reinforcement_arrival_round(round_no: int) -> int:
-	return round_no + 1
 
 
 ## The round `unit` is waiting for its copy in, or -1 when it is not waiting.
@@ -9549,9 +9545,6 @@ static func redeploy_carrier_of(unit: GameUnit) -> GameUnit:
 		if hero != null and hero.get_alive_count() > 0 and RulesRegistry.unit_rule_active(hero, "Re-Deployment"):
 			return hero
 	return null
-
-
-const AMBUSH_MIN_ENEMY_DIST_M := 0.2286   # OPR: Ambush arrivals deploy MORE THAN 9" from enemy units
 
 
 ## D7 (M4) — the unit's three arrival rings in metres, asked of the rules core (`NmlCore.arrival_rings`, read off the

@@ -55,7 +55,6 @@
       "scripts/main.gd:_solo_stamp_rule_unit_arrival",
       "scripts/main.gd:_solo_warn_ambush_proximity",
       "scripts/solo/solo_controller.gd:AMBUSH_BEACON_NOTICE_IN",
-      "scripts/solo/solo_controller.gd:AMBUSH_MIN_ENEMY_DIST_M",
       "scripts/solo/solo_controller.gd:RULE_RAPID_AMBUSH",
       "scripts/solo/solo_controller.gd:_mission_arrival",
       "scripts/solo/solo_controller.gd:_try_place_reserve_unit",
@@ -69,15 +68,10 @@
       "scripts/solo/solo_controller.gd:unit_in_reserve"
     ],
     "deploy_reinforcement": [
-      "scripts/main.gd:_reinforcement_arrive_one",
       "scripts/main.gd:_reinforcement_blockers",
       "scripts/main.gd:_reinforcement_pick_spots",
       "scripts/main.gd:_reinforcement_prefer_point",
-      "scripts/solo/solo_controller.gd:REINFORCEMENT_EDGE_IN",
-      "scripts/solo/solo_controller.gd:reinforcement_arrival_round",
       "scripts/solo/solo_controller.gd:reinforcement_copy_rules",
-      "scripts/solo/solo_controller.gd:reinforcement_edge_m",
-      "scripts/solo/solo_controller.gd:reinforcement_enemy_ring_m",
       "scripts/solo/solo_controller.gd:reinforcement_shape"
     ],
     "deploy_placement": [
@@ -414,7 +408,8 @@
         "scripts/main.gd:_solo_secret_markers_assign": "sizes the secret marker list to the markers on the table, then opens the human defender's relic/trap pick or applies the AI defender's default kinds (the defender's choice); decides nothing",
         "scripts/main.gd:_solo_total_rounds": "the live match length the catalog set, or SOLO_GAME_ROUNDS; decides nothing",
         "scripts/main.gd:_solo_vip_setup": "opens the human defender's VIP pick or applies the AI defender's default spot (vip_start); the choice is the defender's; decides nothing",
-        "scripts/main.gd:_reinforcement_sacrifice": "carries out the removal the owner's radial entry or the core's withdraw answer chose: every model dies through the casualty seam, the removed unit's Shaken and Fatigued marks clear, and the due round of reinforcement_arrival_round (counted) is synced and logged; decides nothing",
+        "scripts/main.gd:_reinforcement_arrive_one": "lands the core door reinforcement_round_start's arrive answer: builds the copy from the roster profile (the rule leaves it through reinforcement_copy_rules, counted), asks _reinforcement_pick_spots (counted) for the positions, the core door reinforcement_place_outcome judges the whole copy (lost -> _reinforcement_lost), then creates the unit, clears the promise, stamps the seize lock the core reads and logs; decides nothing",
+        "scripts/main.gd:_reinforcement_sacrifice": "carries out the removal the owner's radial entry or the core's withdraw answer chose: every model dies through the casualty seam, the removed unit's Shaken and Fatigued marks clear, and the arrival round the core door reinforcement_zone answers is synced and logged; decides nothing",
         "scripts/main.gd:solo_begin_reinforcement": "the radial entry: shows the reason the judge reinforcement_refusal (counted) returns, commits the activation through the core lifecycle (CoreActivation), then runs the removal; decides nothing itself",
         "scripts/solo/solo_controller.gd:REINFORCEMENT_RULE": "the exact rule name the roster reads compare against; decides nothing",
         "scripts/solo/solo_controller.gd:_deploy_base_radius": "the largest base radius of a unit's models (the default when none is known) for the door queries; decides nothing",
@@ -480,6 +475,8 @@
         "scripts/solo/solo_controller.gd:phase_quota": "returns the answer of the core door deploy_phase_quota",
         "scripts/solo/solo_controller.gd:base_in_deploy_zone": "returns the answer of the core door deploy_zone_admits_base",
         "scripts/solo/solo_controller.gd:point_in_deploy_zone": "returns the answer of the core door deploy_zone_contains",
+        "scripts/solo/solo_controller.gd:reinforcement_place_outcome": "asks the core door reinforcement_place_outcome whether the placed copy arrives or is lost; decides nothing",
+        "scripts/solo/solo_controller.gd:reinforcement_zone_of": "asks the core door reinforcement_zone for the landing band, the enemy ring and the arrival round of the original unit; decides nothing",
         "scripts/solo/solo_controller.gd:reinforcement_zone_text": "builds a log or prompt text from values other functions decided",
         "scripts/terrain_overlay.gd:set_style_zones": "draws zones or tray bands",
         "scripts/terrain_overlay.gd:style_zones": "draws zones or tray bands",
@@ -702,7 +699,8 @@
     ],
     "scripts/main.gd:_reinforcement_pick_spots": [
       "@deploy_reinforcement",
-      "scripts/main.gd:_rpc_request_roll"
+      "scripts/main.gd:_rpc_request_roll",
+      "scripts/main.gd:_reinforcement_arrive_one"
     ],
     "scripts/main.gd:_reinforcement_prefer_point": [
       "@deploy_reinforcement"
@@ -887,10 +885,6 @@
     "scripts/solo/solo_controller.gd:AMBUSH_BEACON_NOTICE_IN": [
       "@deploy_arrival"
     ],
-    "scripts/solo/solo_controller.gd:AMBUSH_MIN_ENEMY_DIST_M": [
-      "@deploy_arrival",
-      "@deploy_reinforcement"
-    ],
     "scripts/solo/solo_controller.gd:DEPLOY_COLS": [
       "@deploy_placement",
       "scripts/solo/solo_controller.gd:_deploy_footprint_radius"
@@ -898,9 +892,6 @@
     "scripts/solo/solo_controller.gd:DEPLOY_SPACING_M": [
       "@deploy_placement",
       "scripts/solo/solo_controller.gd:_deploy_footprint_radius"
-    ],
-    "scripts/solo/solo_controller.gd:REINFORCEMENT_EDGE_IN": [
-      "@deploy_reinforcement"
     ],
     "scripts/solo/solo_controller.gd:REINFORCEMENT_RULE": [
       "@deploy_reinforcement"
@@ -1100,28 +1091,15 @@
       "@deploy_placement",
       "@deploy_sequence"
     ],
-    "scripts/solo/solo_controller.gd:reinforcement_arrival_round": [
-      "@deploy_reinforcement",
-      "scripts/main.gd:_reinforcement_sacrifice"
-    ],
     "scripts/solo/solo_controller.gd:reinforcement_copy_rules": [
-      "@deploy_reinforcement"
+      "@deploy_reinforcement",
+      "scripts/main.gd:_reinforcement_arrive_one"
     ],
     "scripts/solo/solo_controller.gd:reinforcement_due_round": [
       "@deploy_reinforcement",
       "scripts/main.gd:_do_next_round",
       "scripts/main.gd:_hotseat_start_round",
       "scripts/main.gd:_reinforcement_round_start"
-    ],
-    "scripts/solo/solo_controller.gd:reinforcement_edge_m": [
-      "@deploy_reinforcement",
-      "scripts/main.gd:_reinforcement_lost",
-      "scripts/main.gd:_reinforcement_sacrifice",
-      "scripts/radial_menu.gd:reinforcement_items"
-    ],
-    "scripts/solo/solo_controller.gd:reinforcement_enemy_ring_m": [
-      "@deploy_reinforcement",
-      "scripts/solo/solo_controller.gd:reinforcement_zone_text"
     ],
     "scripts/solo/solo_controller.gd:reinforcement_offered": [
       "@deploy_reinforcement",
