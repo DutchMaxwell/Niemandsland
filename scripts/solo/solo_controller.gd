@@ -1769,6 +1769,8 @@ func _act(unit: GameUnit) -> Dictionary:
 	# Grounded Speed, granted moves ...), the rolled Bounding inches and the spent feat; the target's Rapid Charge Mark
 	# and Melee Shrouding below. `charge_reach` is the charge band before the Mark.
 	var bands := CoreActivation.activation_bands(self, board, unit, target_unit, bounding_in, feat)
+	for line in bands.get("lines", []):   # the core's band verdicts (Grounded Speed, Ethereal) - rules-must-log
+		_rule_note(report, "%s — %s" % [unit.get_name(), str(line)], false)
 	var advance := float(bands.get("advance", 0.0))
 	var rush := float(bands.get("rush", 0.0))
 	var charge_reach := float(bands.get("reach", 0.0))

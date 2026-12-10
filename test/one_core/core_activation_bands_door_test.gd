@@ -12,11 +12,11 @@ func before_test() -> void:
 	SoloController.fast_planner_guard = SoloController.FAST_PLANNER_GUARD
 
 
-func _unit(pid: int, unit_name: String, x_in: float, rules: Array) -> GameUnit:
+func _unit(pid: int, unit_name: String, x_in: float, rules: Array, faction := "dark_elves") -> GameUnit:
 	var unit := GameUnit.new()
 	unit.unit_id = unit_name.to_lower()
 	unit.unit_properties = {"player_id": pid, "name": unit_name, "quality": 4, "defense": 4, "special_rules": rules,
-		"game_system": "aof", "faction_folder": "dark_elves", "base_is_oval": false, "base_width_mm": 32, "base_depth_mm": 32,
+		"game_system": "aof", "faction_folder": faction, "base_is_oval": false, "base_width_mm": 32, "base_depth_mm": 32,
 		"base_size_round": 32}
 	var model := ModelInstance.new()
 	model.is_alive = true
@@ -93,3 +93,18 @@ func test_one_activation_leaves_no_core_board_behind() -> void:
 	var before := int(core.live_handles())
 	solo._act(charger)
 	assert_int(int(core.live_handles())).override_failure_message("_act leaked a core board").is_equal(before)
+
+
+## Rules-must-log on every path: the band verdict of a Grounded Speed carrier (its terrain read) and of an Ethereal carrier
+## (rules 3.6: unplaced, no penalty) is the core's, and `_act` writes it once per activation. RED before the door: the
+## table's band pass logged it through the movement-range node only, and a controller without one logged nothing.
+func test_an_ai_band_verdict_is_logged_once_per_activation() -> void:
+	for c in [["Dwarves", ["Grounded Speed"], "volcanic_dwarves", "Dwarves — Grounded Speed: in the open -> no bonus"],
+			["Ghosts", ["Ethereal"], "ghostly_undead", "Ghosts — Ethereal: not placed — no movement penalty this activation"]]:
+		var carrier := _unit(2, c[0], 0.0, c[1], c[2])
+		var target := _unit(1, "Target", 30.0, [])
+		var solo := _controller([carrier, target])
+		var report := solo._act(carrier)
+		var said: Array = (report.get("rule_notes", []) as Array).map(func(n: Dictionary) -> String: return str(n["text"])) \
+			.filter(func(t: String) -> bool: return t.begins_with("%s — " % c[0]))
+		assert_array(said).override_failure_message("%s: %s" % [c[0], str(report.get("rule_notes", []))]).is_equal([c[3]])

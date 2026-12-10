@@ -270,9 +270,14 @@ pub fn allowance(statics: &[UnitStatic], state: &State, si: usize, seams: Seams,
 /// One AI activation's working bands against its target, the table's `_act` reading (`NmlCore.activation_bands`).
 /// `reach` is the charge band without the target's Rapid Charge Mark (the adopted-charge re-gate band from
 /// `EPOCH_73_V36`), `charge` with it, `charge_band` that charge with the target's Melee Shrouding folded; `shroud` is
-/// the `[penalty_in, floor_in]` that applied, `None` when none did.
+/// the `[penalty_in, floor_in]` that applied, `None` when none did. `lines`: the band verdicts the activation logs
+/// (rules-must-log; the table writes them): Grounded Speed's terrain verdict on a board, Ethereal's (rules 3.6) unplaced
+/// band - the band read comes before the activation's before-attack placement, so no penalty rides it.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ActBands { pub advance: f64, pub rush: f64, pub reach: f64, pub rapid_mark: f64, pub charge: f64, pub charge_band: f64, pub shroud: Option<[f64; 2]> }
+pub struct ActBands {
+    pub advance: f64, pub rush: f64, pub reach: f64, pub rapid_mark: f64, pub charge: f64, pub charge_band: f64, pub shroud: Option<[f64; 2]>,
+    pub lines: Vec<String>,
+}
 
 /// `si`'s `ActBands` against `ti` in `state`: the `band_parts` of each mode with the activation's choices handed in.
 /// `bounding_in` is the inches its Bounding roll gave (`unit::bounding_roll`; never rolled here), `feat` the Speed Feat
@@ -292,9 +297,21 @@ pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: us
         && state.act_moved_round[ti] == state.round;
     let shroud = state.shroud[ti].filter(|_| !moved);
     let total = charge.total();
+    let us = &statics[state.roster.profile[si]];
+    let mut lines = Vec::new();
+    if let Some(g) = us.grounded_speed.as_ref().filter(|_| terrain.is_valid()) {
+        lines.push(if advance.gs != 0.0 || rush.gs != 0.0 {
+            format!("Grounded Speed: within {}\" of terrain -> +{}\"/+{}\"", g.terrain_within_in, g.advance_mod, g.rush_mod)
+        } else {
+            "Grounded Speed: in the open -> no bonus".to_string()
+        });
+    }
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_73_V36) && us.teleport.as_ref().is_some_and(|t| t.name == "Ethereal") {
+        lines.push("Ethereal: not placed — no movement penalty this activation".to_string());
+    }
     ActBands {
         advance: advance.total(), rush: rush.total(), reach: BandParts { rapid_mark: 0.0, ..charge }.total(), rapid_mark: charge.rapid_mark,
-        charge: total, charge_band: shroud.map_or(total, |[pen, floor]| crate::combat::shrouded_reach(total, pen, floor)), shroud,
+        charge: total, charge_band: shroud.map_or(total, |[pen, floor]| crate::combat::shrouded_reach(total, pen, floor)), shroud, lines,
     }
 }
 
@@ -4597,6 +4614,9 @@ mod tests {
         statics[0].melee_shroud_unmoved = true;
         st.act_moved_round[b] = st.round;
         assert_eq!(ab(&st, &statics, 0.0, [0.0, 0.0], 0.0).charge_band, 16.0, "3.6.1: the moved target's shrouding is gone");
+        assert!(plain.lines.is_empty(), "no band verdict to log: {:?}", plain.lines);
+        statics[0].teleport = Some(crate::unit::TeleportSpec { name: "Ethereal".into(), standalone_reposition: true });
+        assert_eq!(ab(&st, &statics, 0.0, [0.0, 0.0], 0.0).lines, ["Ethereal: not placed — no movement penalty this activation"]);
     }
 
     /// Each model's horizontal straight line against the declared mode's allowance, refused with

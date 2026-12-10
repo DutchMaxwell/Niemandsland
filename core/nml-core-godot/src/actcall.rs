@@ -337,6 +337,8 @@ pub fn activation_bands_of(statics: &[UnitStatic], state: &State, unit: &str, ta
         shroud.push(&v.to_variant());
     }
     d.set("shroud", &shroud);
+    let lines: VarArray = b.lines.iter().map(|l| l.as_str().to_variant()).collect();
+    d.set("lines", &lines);
     d
 }
 
