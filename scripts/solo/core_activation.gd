@@ -4295,13 +4295,32 @@ static func range_bonus_in(sc: SoloController, unit: GameUnit) -> int:
 ## family from the rules core (`NmlCore.royal_legion_range_in`) plus the spell range tokens stamped on it
 ## (`spell_range_mod`). On the board the live answer is `range_bonus_in`.
 static func boardless_range_bonus_in(unit: GameUnit) -> int:
+	return int(unit.unit_properties.get("spell_range_mod", 0)) \
+		+ int(_boardless_core().royal_legion_range_in(_boardless_profile(unit), AiActRecorder.rules_epoch))
+
+
+## A unit's own shooting permissions with no board (`NmlCore.shoot_flags`): `{"quick_shot"` (army-book Quick Shot carried
+## and live in its book), `"versatile_reach_range_in"` (the Versatile Reach range half, 0 without the rule)`}`.
+static func shoot_flags(unit: GameUnit) -> Dictionary:
+	return _boardless_core().shoot_flags(_boardless_profile(unit), AiActRecorder.rules_epoch)
+
+
+## Quick Shot "may shoot after using Rush actions": the unit's own rule (the core's `shoot_flags`) or a spell grant it
+## holds against `target` (`AiSpell.granted_rules_of`; `target` null = its own grants only).
+static func quick_shot(unit: GameUnit, target: GameUnit) -> bool:
+	return unit != null and (bool(shoot_flags(unit)["quick_shot"]) or AiSpell.granted_rules_of(unit, target).has("Quick Shot"))
+
+
+static func _boardless_profile(unit: GameUnit) -> Dictionary:
+	return {"unit_id": unit.unit_id, "name": unit.get_name(),
+		"game_system": str(unit.unit_properties.get("game_system", "")), "special_rules": unit.get_special_rules(),
+		"faction_folder": str(unit.unit_properties.get("faction_folder", "")), "item_grants": BattleSim._granted_rules(unit)}
+
+
+static func _boardless_core() -> Object:
 	if _reach_core == null:
 		_reach_core = ClassDB.instantiate("NmlCore")
-	return int(unit.unit_properties.get("spell_range_mod", 0)) \
-		+ int(_reach_core.royal_legion_range_in({"unit_id": unit.unit_id, "name": unit.get_name(),
-			"game_system": str(unit.unit_properties.get("game_system", "")), "special_rules": unit.get_special_rules(),
-			"faction_folder": str(unit.unit_properties.get("faction_folder", "")), "item_grants": BattleSim._granted_rules(unit)},
-			AiActRecorder.rules_epoch))
+	return _reach_core
 
 
 static var _reach_core: Object = null

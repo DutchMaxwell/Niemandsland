@@ -1825,7 +1825,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	# reach seam so Aircraft/Shrouding penalties apply to the boosted base).
 	if RulesRegistry.unit_rule_active(unit, "Versatile Reach"):
 		var vr_charge_in := float(RulesRegistry.unit_param(unit, "Versatile Reach", "charge_bonus_in", 2.0))
-		var vr_range_in := float(RulesRegistry.unit_param(unit, "Versatile Reach", "range_bonus_in", 4.0))
+		var vr_range_in := float(CoreActivation.shoot_flags(unit)["versatile_reach_range_in"])
 		var vr_unlocks: bool = charge_gap > charge_reach and charge_gap <= charge_reach + vr_charge_in \
 				and not AiShooting.melee_profiles(weapons).is_empty()
 		# Maintainer live-test finding (2026-07-19): the unlock must not blindly flip the plan into a
@@ -1880,8 +1880,7 @@ func _act(unit: GameUnit) -> Dictionary:
 	# move-and-shoot band is its RUSH distance, so the tree, the solver and the post-move gates all
 	# measure the same working reach. GH #325 — a spell-granted Quick Shot (the target's
 	# attackers-side token, e.g. Combat Ecstasy) reaches the same seam via the shared query.
-	var quick_shot: bool = (unit.has_special_rule("Quick Shot") and RulesRegistry.unit_rule_active(unit, "Quick Shot")) \
-		or AiSpell.granted_rules_of(unit, target_unit).has("Quick Shot")
+	var quick_shot := CoreActivation.quick_shot(unit, target_unit)
 	var refusals := _ai_charge_refusals(unit, target_unit, report, charge_gap, charge_band, target_is_aircraft,
 		charge_capped, centre, tcentre)
 	var charge_futile: bool = refusals["futile"]
@@ -2756,8 +2755,7 @@ func player_intent(unit: GameUnit, verb: int, target: GameUnit, point: Variant =
 			"source": "player", "why": "player intent: rushes to a point" if rushes else "player intent: advances to a point"})
 	var shoot_range_in := CoreActivation.reach_vs(self, float(_gate_reach_in(unit)), target)
 	var enemy_dist_in := MoveIntent.distance_inches(unit_centre(unit), unit_centre(target))
-	var quick_shot: bool = (unit.has_special_rule("Quick Shot") and RulesRegistry.unit_rule_active(unit, "Quick Shot")) \
-		or AiSpell.granted_rules_of(unit, target).has("Quick Shot")
+	var quick_shot := CoreActivation.quick_shot(unit, target)
 	var extra := {"shoot_range_in": shoot_range_in, "enemy_dist_in": enemy_dist_in, "quick_shot": quick_shot,
 		"to_objective": false, "to_flank": false, "source": "player",
 		"why": "player intent: " + AiDecision.action_name(verb)}
@@ -4413,8 +4411,7 @@ func _solve_position(unit: GameUnit, primary_target: GameUnit, weapons: Array, a
 		"toward": Vector2(naive_goal.x, naive_goal.z),
 		"advance_m": advance * INCHES_TO_METERS,
 		"rush_m": rush * INCHES_TO_METERS,
-		"quick_shot": (unit.has_special_rule("Quick Shot") and RulesRegistry.unit_rule_active(unit, "Quick Shot")) \
-			or AiSpell.granted_rules_of(unit, primary_target).has("Quick Shot"),   # GH #325 spell grant
+		"quick_shot": CoreActivation.quick_shot(unit, primary_target),   # GH #325 spell grant included
 		"our_profiles": our_profiles, "our_ctx": our_ctx, "shoot_range_in": base_range_in,
 		"targets": targets, "threats": threats, "in_per_m": in_per_m, "is_shooter": is_shooter,
 		"objective": ({"pos": Vector2(obj_pos.x, obj_pos.z),

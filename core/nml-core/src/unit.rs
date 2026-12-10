@@ -7956,6 +7956,28 @@ pub fn royal_legion_range_in(reg: &mut Registries, p: &Profile, rules_epoch: u32
     reg.set_rules_epoch(rules_epoch);
     royal_legion_family_of(reg, p, rules_epoch).0
 }
+
+/// PR-4 (act doors B6 range leg, B9): the unit's own shooting permissions read with no board.
+/// `quick_shot`: army-book Quick Shot "may shoot after using Rush actions" carried and live in its book (the statics'
+/// `quick_shot_active`); a spell grant is the caller's (`AiSpell.granted_rules_of`). `versatile_reach_range_in`: Versatile
+/// Reach "pick one effect: +4\" range when shooting, or +2\" when charging" - the range half's inches off the book entry
+/// (`range_bonus_in`, 4" when the entry carries none), 0 without the rule.
+pub struct ShootFlags {
+    pub quick_shot: bool,
+    pub versatile_reach_range_in: f64,
+}
+
+pub fn shoot_flags(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> ShootFlags {
+    reg.set_rules_epoch(rules_epoch);
+    ShootFlags {
+        quick_shot: unit_rule_active(reg, p, "Quick Shot"),
+        versatile_reach_range_in: if unit_rule_active(reg, p, "Versatile Reach") {
+            unit_param_f(reg, p, "Versatile Reach", "range_bonus_in", 4.0)
+        } else {
+            0.0
+        },
+    }
+}
 impl UnitStatic {
     /// The legacy epoch-0 build — every corpus recorded before
     /// `Knobs::rules_epoch` existed reads back that epoch, so this answers

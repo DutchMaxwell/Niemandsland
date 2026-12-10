@@ -1438,3 +1438,13 @@ func test_the_table_reach_maths_is_gone() -> void:
 		assert_bool(sc.contains(gone)).override_failure_message("solo_controller.gd still holds %s" % gone).is_false()
 	assert_bool(_source("res://scripts/solo/rules_registry.gd").contains("func best_primitive_param(")) \
 		.override_failure_message("rules_registry.gd still holds best_primitive_param").is_false()
+
+
+## PR-4 (act doors B6 range leg, B9): Quick Shot and the Versatile Reach range inches are the core's
+## (`CoreActivation.quick_shot` / `shoot_flags` over `NmlCore.shoot_flags`); the table's four inline Quick Shot reads and
+## its Versatile Reach `range_bonus_in` read are gone. RED: bring one back.
+func test_the_table_quick_shot_and_versatile_range_reads_are_gone() -> void:
+	for path in [CONTROLLER, MAIN]:
+		var src := _source(path)
+		for gone in ['RulesRegistry.unit_rule_active(unit, "Quick Shot")', '"Versatile Reach", "range_bonus_in"']:
+			assert_bool(src.contains(gone)).override_failure_message("%s still holds %s" % [path, gone]).is_false()
