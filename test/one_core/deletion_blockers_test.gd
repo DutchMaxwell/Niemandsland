@@ -1271,6 +1271,32 @@ func test_the_reinforcement_chain_is_gone() -> void:
 		.override_failure_message("solo_controller.gd still holds reinforcement_chain").is_false()
 
 
+## D7-R12/R10 + R8 (door + twin drop): the Reinforcement landing band, the enemy ring and the arrival round are the rules
+## core's (`NmlCore.reinforcement_zone` via `SoloController.reinforcement_zone_of`, asked for the ORIGINAL unit), and so
+## is the whole-copy judge (`NmlCore.reinforcement_place_outcome`). RED: bring a table twin back, or let a reader decide.
+func test_the_reinforcement_zone_is_the_cores() -> void:
+	var sc := _source(CONTROLLER)
+	for gone in ["const REINFORCEMENT_EDGE_IN", "func reinforcement_edge_m(", "func reinforcement_enemy_ring_m(",
+			"func reinforcement_arrival_round(", "const AMBUSH_MIN_ENEMY_DIST_M"]:
+		assert_bool(sc.contains(gone)).override_failure_message("solo_controller.gd still holds %s" % gone).is_false()
+	assert_bool(_span(sc, "static func reinforcement_zone_of(").contains(".reinforcement_zone(")) \
+		.override_failure_message("reinforcement_zone_of does not ask the core").is_true()
+	assert_bool(_span(sc, "static func reinforcement_place_outcome(").contains(".reinforcement_place_outcome(")) \
+		.override_failure_message("reinforcement_place_outcome does not ask the core").is_true()
+	var mn := _source(MAIN)
+	var arrive := _span(mn, "func _reinforcement_arrive_one(")
+	assert_bool(arrive.contains("SoloController.reinforcement_place_outcome(spots.size(), profile_unit.size)")) \
+		.override_failure_message("the arrival does not ask the core whether the whole copy arrives").is_true()
+	assert_bool(arrive.contains("spots.size() <")).override_failure_message("the arrival judges the whole copy itself").is_false()
+	# The copy no longer carries the rule (`reinforcement_copy_rules`): every reader asks for the original's zone.
+	for fn in ["func _reinforcement_arrive_one(", "func _reinforcement_lost(", "func _reinforcement_pick_spots(",
+			"func _reinforcement_blockers("]:
+		assert_bool(_span(mn, fn).contains("reinforcement_zone_of(original)")) \
+			.override_failure_message("%s does not ask the core for the original's zone" % fn).is_true()
+	assert_bool(_span(mn, "func _reinforcement_sacrifice(").contains("reinforcement_zone_of(unit, round_no)")) \
+		.override_failure_message("the removal does not date the copy through the core").is_true()
+
+
 ## one-core-deploy (deploy_sequence): the Scout band, the Scout gap, the zone a placed AI unit is held to and the
 ## enemies the Scout gap counts are the core's (NmlCore.scout_band, deploy_place "contain", deploy_break
 ## "enemy_facts"). RED: bring back the epoch copy, the table's band rectangle, or the Scout filter before the door.
