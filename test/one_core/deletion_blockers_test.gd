@@ -265,6 +265,16 @@ func test_the_table_beat_runners_are_gone() -> void:
 		"forced_straight_move (Mind Control's table move) is back").is_false()
 
 
+## Strafing: the AI arm of `_solo_apply_strafing` is gone (the AI body holds an untaken beat, OD-B1; its only caller is the
+## player's drop). RED: the AI's planner paths, the AI held line or the table's shot profile build back in its body.
+func test_the_table_strafe_has_no_ai_arm() -> void:
+	var body := _span(_source(MAIN), "func _solo_apply_strafing(")
+	assert_str(body).override_failure_message("_solo_apply_strafing not found: the scan is blind").is_not_empty()
+	for f in ["last_move_paths", "held_strike", "_solo_is_ai_unit(", "_solo_stamp_unit_shred(", "human_slot"]:
+		assert_bool(body.contains(f)).override_failure_message("the table strafe's AI arm is back: %s" % f).is_false()
+	assert_bool(body.contains("_solo_human_free_roll(")).override_failure_message("the player's strike lost its free roll").is_true()
+
+
 ## one-core-melee DROP: the table's melee is deleted (the core resolves every charge at every seat; a player's charge the core
 ## did not take is held, OD-B1). Task 4.1: the table's defender step is gone too - `_solo_retreating_strike` and the charged
 ## AI defender's Hit & Run step in `_run_human_attack` (the core takes the step from rules epoch 117).
@@ -916,7 +926,7 @@ func test_no_table_code_searches_a_created_units_spot() -> void:
 ## since the rules core draws the order (`NmlCore.deploy_order`) and finds the arrival spot (`NmlCore.arrive_one`).
 ## RED: bring any of the three back.
 func test_the_uncalled_deployment_helpers_are_gone() -> void:
-	var dep := _source("res://scripts/solo/ai_deployment.gd")
+	var dep := FileAccess.get_file_as_string("res://scripts/solo/ai_deployment.gd")   # "" once the file is gone
 	assert_str(_span(dep, "static func placement_order(")).override_failure_message("the table's placement order is back").is_empty()
 	assert_str(_span(dep, "static func _shuffle(")).override_failure_message("the table's deployment shuffle is back").is_empty()
 	assert_str(_span(_source(CONTROLLER), "static func reinforcement_spot_in_strip(")) \
@@ -972,7 +982,7 @@ func test_the_reinforcement_round_start_asks_the_core() -> void:
 ## D3 DROP: Re-Deployment is the core's (`NmlCore.deploy_redeploy`). The table's spot search (`AiDeployment.best_spot` and
 ## its helpers) and the gain rule are gone. RED: put `best_spot`, `_nearest_objective_dist_m` or `REDEPLOY_MIN_GAIN_IN` back.
 func test_the_table_no_longer_searches_a_re_deployment_spot() -> void:
-	var dep := _source("res://scripts/solo/ai_deployment.gd")
+	var dep := FileAccess.get_file_as_string("res://scripts/solo/ai_deployment.gd")   # "" once the file is gone
 	for f in ["static func best_spot(", "static func _blocked_at(", "static func footprint_margins(", "static func _spot_free(",
 			"static func _disc_sample_offsets(", "static func _base_edge_offsets(", "static func _nearest_objective_distance("]:
 		assert_bool(dep.contains(f)).override_failure_message("the table's spot search is back: %s" % f).is_false()
@@ -982,6 +992,15 @@ func test_the_table_no_longer_searches_a_re_deployment_spot() -> void:
 	var pass_body := _span(src, "func redeployment_pass(")
 	assert_str(pass_body).override_failure_message("redeployment_pass not found: the scan is blind").is_not_empty()
 	assert_bool(pass_body.contains("\"deploy_redeploy\"")).override_failure_message("Re-Deployment does not ask the core").is_true()
+
+
+## Round flow: the dormant turn engine is gone. `TurnManager.start_game` never ran, so its alternation never decided a
+## turn; the round opener is the core's (`round_begin`). RED: put scripts/solo/turn_manager.gd or its wiring back.
+func test_the_table_has_no_dormant_turn_engine() -> void:
+	assert_bool(FileAccess.file_exists("res://scripts/solo/turn_manager.gd")).override_failure_message("turn_manager.gd is back").is_false()
+	var src := _source(CONTROLLER)
+	for f in ["TurnManager", "turn_manager", "func _on_activation_required(", "func slot_of(", "func reset_round("]:
+		assert_bool(src.contains(f)).override_failure_message("the turn engine's wiring is back: %s" % f).is_false()
 
 
 ## one-core-deploy 2.3: the mission reserve rules are the core's. The arrival die, the reserves a side loses with
@@ -1041,3 +1060,15 @@ func test_the_unread_deploy_blocked_callables_are_gone() -> void:
 	var mn := _source(MAIN)
 	for gone in ["make_blocked_tests(", "\"blocked_normal\"", "\"blocked_flying\""]:
 		assert_bool(mn.contains(gone)).override_failure_message("main.gd still holds %s" % gone).is_false()
+
+
+## The blocked-terrain tests themselves (`AiDeployment.make_blocked_tests`, its wall clearance and the arena's
+## `probe_hits` counter) had no reader left: the game, the arena and the harness discarded the callables, and the
+## rules core places by its own terrain. RED: bring ai_deployment.gd or a make_blocked_tests call back.
+func test_the_deploy_blocked_tests_are_gone() -> void:
+	assert_bool(FileAccess.file_exists("res://scripts/solo/ai_deployment.gd")) \
+		.override_failure_message("scripts/solo/ai_deployment.gd is back").is_false()
+	for path in ["res://tools/arena_match.gd", "res://tools/pregame_dump.gd", "res://test/support/solo_harness.gd"]:
+		var src := _source(path)
+		for gone in ["make_blocked_tests(", "probe_hits"]:
+			assert_bool(src.contains(gone)).override_failure_message("%s still holds %s" % [path, gone]).is_false()

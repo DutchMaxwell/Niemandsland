@@ -1,9 +1,8 @@
 extends GdUnitTestSuite
 ## One core P4.D-37: the activation_level group (Strafing, Crossing Attack). A move-through bearer the core takes has its
-## move-through attacks resolved by the core's ONE call (its pre-attack slots, from the trails it is handed); the table's
-## own `_solo_apply_strafing` / `_solo_apply_crossing_attack` run only when that call is not made or refused. Seed for seed
-## against the table: the survivors, Shaken, the tray RNG after and the battle-log lines (as a multiset).
-## Real: the main scene, NmlCore, `_run_ai_shooting` / `_solo_ai_core_call` and the table's own move-through resolvers.
+## move-through attacks resolved by the core's ONE call (its pre-attack slots, from the trails it is handed); an AI
+## activation that call does not take holds them (OD-B1; the table's AI strike is gone). Pinned per seed: the survivors, Shaken, the tray RNG after and the battle-log lines (as a multiset).
+## Real: the main scene, NmlCore, `_run_ai_shooting` / `_solo_ai_core_call` the held path.
 ## Constructed: OPR units (ParityTable) at both seats AI; the slice is the shipped one, so the shipped `activation_level`
 ## group is the one exercised. NML_ONE_CORE_SEEDS overrides 20. Not compared: the declaration line (the core's announce
 ## against the table's sight line, one per volley) and the shot rows the recorder gets.
@@ -113,7 +112,7 @@ func _line_key(l: String) -> String:
 
 
 ## One activation of the bearer: Rush (no shot) or Advance (a Rifle volley at `Def`), then what it left. `core_run` = the
-## door (the board is captured before the move and the body marks the report), else the table's own resolvers.
+## door (the board is captured before the move and the body marks the report), else nothing strikes (the body holds it).
 func _run(weapon: Dictionary, unit_rules: Array, kind: int, s: int, core_run: bool, foe_models := 20, foe_rules := []) -> Dictionary:
 	var rifle := kind == AiDecision.Action.ADVANCE
 	var units := _units(weapon, unit_rules, rifle, 3.0 if rifle else 8.0, foe_models, foe_rules)   # an Advance (6") crosses the foe at 3", a Rush (12") the one at 8"
@@ -131,8 +130,6 @@ func _run(weapon: Dictionary, unit_rules: Array, kind: int, s: int, core_run: bo
 	var report := {"unit": att, "moved": true, "action": kind, "can_shoot": rifle}
 	if core_run:
 		report["core_through"] = true
-	else:
-		await _main._solo_apply_strafing(att)
 	if rifle:
 		await _main._run_ai_shooting(report)
 	elif core_run:
@@ -313,8 +310,6 @@ func _decided(s: int, foe_rules: Array, far_rules: Variant) -> Dictionary:
 	if takes:
 		report["core_through"] = true
 		await _main._solo_ai_core_call(att, report, null, [])
-	else:
-		await _main._solo_apply_strafing(att)
 	_main._solo_core_ai_h = 0
 	(_main.solo_controller as SoloController)._core_node_ready().release(h)
 	_main.battle_log.entry_added.disconnect(tap)
@@ -329,14 +324,14 @@ func _decided(s: int, foe_rules: Array, far_rules: Variant) -> Dictionary:
 
 
 ## P4.D-37c: every enemy the legs cross must be a plain target. A crossed unit with a defense rule the slice does not list
-## (Regeneration) leaves the whole activation to the table: the core is not called and the table strikes once. RED (the guard
+## (Regeneration) leaves the whole activation to the table: the core is not called and nothing strikes (held, OD-B1). RED (the guard
 ## dropped from `takes_ai_activation`): the core takes it and strikes the Regeneration unit.
 func test_a_crossed_enemy_with_an_unsupported_rule_leaves_the_strike_to_the_table() -> void:
 	SlicePin.narrow()   # C-19: the case is about a unit the narrow slice refuses
 	var bad: Array = []
 	for s in 6:
 		var door := await _decided(s, ["Regeneration"], null)
-		if door["takes"] or door["core"] != 0 or not door["refused"] or int(door["strikes"]) != 1:
+		if door["takes"] or door["core"] != 0 or not door["refused"] or int(door["strikes"]) != 0:
 			bad.append("seed %d: takes %s, core runs %s, refused %s, strikes %s" % [s, door["takes"], door["core"], door["refused"], door["strikes"]])
 	assert_array(bad).override_failure_message("\n".join(bad.slice(0, 6))).is_empty()
 
@@ -347,7 +342,7 @@ func test_any_crossed_enemy_decides_not_only_the_one_struck() -> void:
 	var door := await _decided(1, [], ["Regeneration"])
 	assert_bool(door["takes"]).override_failure_message("a crossed Regeneration unit behind the line was ignored").is_false()
 	assert_int(int(door["core"])).is_equal(0)
-	assert_int(int(door["strikes"])).is_equal(1)
+	assert_int(int(door["strikes"])).is_equal(0)
 
 
 ## No regression: crossed enemies that are all plain targets (the line and a second unit behind it) still go through the core, once.
@@ -359,9 +354,9 @@ func test_crossed_plain_enemies_still_go_through_the_core() -> void:
 		assert_int(int(door["strikes"])).is_equal(1)
 
 
-## The decision is made once. The body left the strike to the table (a crossed Regeneration unit); the Rifle volley after it
+## The decision is made once. The body did not take the activation (a crossed Regeneration unit); the Rifle volley after it
 ## (aimed at a plain unit, not crossed) must not be taken by the core: its board, captured before the move, still holds that
-## unit and would strike it again. RED (`through_refused` ignored by `run_ai`): the core takes the volley's call and a second
+## unit and would strike it again. RED (`through_refused` ignored by `run_ai`): the core takes the volley's call and a
 ## strike sentence stands.
 func test_a_refused_activation_is_not_resumed_by_the_core_after_the_table_struck() -> void:
 	SlicePin.narrow()   # C-19: the case is about a unit the narrow slice refuses
@@ -379,12 +374,11 @@ func test_a_refused_activation_is_not_resumed_by_the_core_after_the_table_struck
 	_move(att, 6.0)
 	var report := {"unit": att, "moved": true, "action": AiDecision.Action.ADVANCE, "can_shoot": true}
 	assert_bool(CoreActivation.takes_ai_activation(_main, att, report)).override_failure_message("the core took a crossed Regeneration unit").is_false()
-	await _main._solo_apply_strafing(att)   # the body's table strike
 	await _main._run_ai_shooting(report)
 	_main._solo_core_ai_h = 0
 	(_main.solo_controller as SoloController)._core_node_ready().release(h)
 	_main.battle_log.entry_added.disconnect(tap)
 	assert_int(CoreActivation.ai_runs - runs).override_failure_message("the core took the volley after the table struck").is_equal(0)
 	assert_int(lines.filter(func(l: String) -> bool: return l.contains("passes over")).size()).override_failure_message(
-		"the strike was made twice: " + str(lines)).is_equal(1)
+		"the core struck in a refused activation: " + str(lines)).is_equal(0)
 	_free(units)

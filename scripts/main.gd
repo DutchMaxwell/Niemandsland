@@ -3335,12 +3335,26 @@ func _online_side_has_reserve(slot: int) -> bool:
 	return int(_arrival_ask(opr_army_manager.current_round, slot, 0, {slot: _arrival_held_of(slot)}, {}).get("slot", 0)) == slot
 
 
+## The online round-1 Rapid Ambush beat (army books 3.6: "may be deployed at the start of any round, including the
+## first"), the host's twin of `_hotseat_rapid_ambush_round_one`: at the game-start flip the host sets both sides'
+## off-table Ambush units aside (a guest may have pressed Start) and runs the round-1 handshake. Once per game.
+func _online_rapid_ambush_round_one() -> void:
+	if _solo_rapid_round_one_done or opr_army_manager == null or opr_army_manager.current_round != 1:
+		return
+	_ensure_solo_controller()
+	if solo_controller == null:
+		return
+	_solo_rapid_round_one_done = true
+	_set_aside_offtable_ambush()
+	await _online_ambush_arrivals(1, _hotseat_side_on_turn())
+
+
 ## 3.4b: the host drives the round-start Ambush for each side, opener first. A side with no reserve is
 ## skipped at once; otherwise the owner is asked and the host waits with a bound (labelled auto-skip).
 func _online_ambush_arrivals(round_number: int, opener: int) -> void:
 	if not _online_turn_room() or not _turn_is_host():
 		return
-	if round_number < 2:
+	if round_number < 1:   # round 1: only Rapid Ambush is ready (the core door's arrival window)
 		return
 	for slot in [opener, 3 - opener]:
 		if not _online_side_has_reserve(slot):
@@ -3624,7 +3638,7 @@ func _core_door_defect(gu: GameUnit, door: String) -> bool:
 	push_error("%s: %s has no open activation - a window door let it through" % [door, gu.get_name()])
 	return true
 
-## (Re)build the SoloController for the currently designated AI slot (setup wires TurnManager once).
+## (Re)build the SoloController for the currently designated AI slot.
 ## `geometry`: build it on a table without an AI seat in any automation level, for the rules core's board only (the
 ## Reinforcement round start of a manual hot-seat or online table); with no AI seat no NACHTMAHR turn can follow.
 func _ensure_solo_controller(geometry := false) -> void:
@@ -4855,52 +4869,29 @@ func _apply_unit_visible(unit: GameUnit, vis: bool) -> void:
 				node.visible = vis
 
 
-## Resolve the AI's shooting (goal 003 P3 — the sim's brain, real dice). SPLIT FIRE (OPR core p.8): each
-## ranged weapon TYPE independently picks its own target under its targeting overlay (AiTargeting: AP→best
-## Defense, Deadly→Tough, Takedown→hero, else nearest not-activated in the open); weapons aimed at the same
-## target roll as one volley. Per volley: Cover (+1 Defense majority-in-cover), dead-model attack scaling,
-## Relentless (>9" 6s add hits), Deadly (Tough-capped wound multiply), the human's saves, and the target's
-## Regeneration medic — all via the shared pure modules, dice on the REAL tray.
-## NML-002 — Strafing resolution: if the unit (incl. joined heroes) carries a Strafing weapon and
-## this activation's move passed over an enemy unit's bases, pick ONE crossed enemy (nearest) and
-## fire ONLY the Strafing profiles at it, through the shared volley resolver. Once per activation.
-func _solo_apply_strafing(unit: GameUnit, human_trails: Array = []) -> void:
-	var human_move: bool = not human_trails.is_empty()   # the PLAYER's drop (EPOCH_73_V36): same detection + volley
-	if unit == null or solo_controller == null or (solo_controller.last_move_paths.is_empty() and not human_move):
+## NML-002 — Strafing after the PLAYER's own drop (AIG-G2 R3, EPOCH_73_V36): if the unit (incl. joined heroes) carries a
+## Strafing weapon and `trails` (this activation's executed paths) passed over an enemy unit's bases, the nearest crossed enemy
+## is named and the strike becomes a free dice roll the player resolves by hand. Once per activation (round-stamped). A core
+## unit with an open activation never gets here: the core strikes with its Fire / End (`_solo_human_strafing`).
+func _solo_apply_strafing(unit: GameUnit, trails: Array) -> void:
+	if unit == null or solo_controller == null or trails.is_empty():
 		return
-	if human_move and int(unit.unit_properties.get("strafe_round", -1)) == opr_army_manager.current_round:
+	if int(unit.unit_properties.get("strafe_round", -1)) == opr_army_manager.current_round:
 		return   # once per activation: the player's bearer already fired this round
 	var members: Array = [unit]
 	if unit.has_method("get_attached_heroes"):
 		members = members + unit.get_attached_heroes()
-	var shots: Array = []
+	var profiles: Array = []
 	for m in members:
 		var member := m as GameUnit
 		if member == null or member.get_alive_count() == 0:
 			continue
-		var weapons: Array = []
 		if member.source_type == "opr" and member.source_data is OPRApiClient.OPRUnit:
-			weapons = (member.source_data as OPRApiClient.OPRUnit).weapons
-		for prof in AiShooting.strafing_profiles(weapons):
-			# AIG-G2 R3 (EPOCH_73_V36): the target is the unit the bearer moved through, so the printed range
-			# (0 on Drop Bombs) does not gate this volley — the unlimited reach the Takedown bonus shot uses.
-			var reach_in: int = 9999 if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
-				else (int(prof.get("range", 0)) if prof.has("range") else 0)
-			# S6 (EPOCH_73_V36): the move-through volley is a shooting attack, so the unit-level Shred family
-			# is stamped like the ordinary volley's; a range-0 weapon (Drop Bombs) reads the facet as shooting.
-			if AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36:
-				_solo_stamp_unit_shred(prof, member, maxi(int(prof.get("range", 0)), 1))
-			shots.append({"member": member, "quality": member.get_quality(),
-				"alive": member.get_alive_count(), "max": member.models.size(),
-				"reach": reach_in, "profile": prof})
-	if shots.is_empty():
+			profiles.append_array(AiShooting.strafing_profiles((member.source_data as OPRApiClient.OPRUnit).weapons))
+	if profiles.is_empty():
 		return
-	# Trails of THIS activation vs every enemy unit's bases — collect crossed enemies, take the nearest.
-	var trails: Array = human_trails.duplicate()
-	for mp in ([] if human_move else solo_controller.last_move_paths):
-		trails.append((mp as Dictionary).get("path", []))
 	var crossed: Array = []
-	for e in opr_army_manager.get_game_units_for_player(solo_controller.ai_slot if human_move else solo_controller.human_slot):
+	for e in opr_army_manager.get_game_units_for_player(solo_controller.ai_slot):
 		var eu := e as GameUnit
 		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu):
 			continue
@@ -4914,28 +4905,15 @@ func _solo_apply_strafing(unit: GameUnit, human_trails: Array = []) -> void:
 		return MoveIntent.distance_inches(solo_controller.unit_centre(unit), solo_controller.unit_centre(a)) \
 			< MoveIntent.distance_inches(solo_controller.unit_centre(unit), solo_controller.unit_centre(b)))
 	var target := crossed[0] as GameUnit
-	if human_move:
-		unit.unit_properties["strafe_round"] = opr_army_manager.current_round
-	var rule_name := AiShooting.strafing_rule_name(shots.map(func(s): return s["profile"]))
-	if not _solo_is_ai_unit(unit):
-		# A player's bearer whose strike the rules core did not take: the player's own mandatory attack must never vanish, so
-		# it becomes a free dice roll the player resolves by hand.
-		if battle_log != null:
-			battle_log.log_event(BattleLog.Category.COMBAT,
-				"%s: %s passes over %s — attacks it as if shooting (once per activation)" % [
-				rule_name, unit.get_name(), target.get_name()], true)
-		CoreActivation.note_legacy(self, "ai_strafe", unit, [target], "move_through")
-		_solo_human_free_roll(unit, target, _solo_free_roll_why(unit, [target]))
-		return
-	# The rules core did not take this AI activation and the GDScript table no longer resolves AI volleys, so the strike is held
-	# with one battle-log line naming the unit, the rule and the reason (census key `held_strike`); see
-	# docs/adr/0001-rulebook-parity.md. The book makes the strike mandatory: a known rules gap until the core strikes at move time.
-	var reasons := CoreActivation.why_not(self, unit, target)
-	# No rule of the pair is refused: the core declined the activation itself (a refused call, or a start the table paid).
-	var why := ", ".join(PackedStringArray(reasons)) if not reasons.is_empty() else "the rules core did not take this activation"
-	_log_rule_event(BattleLog.Category.COMBAT, "%s: %s passes over %s — the rules core cannot resolve this attack (%s), it is held" % [
-		rule_name, unit.get_name(), target.get_name(), why], true)
-	CoreActivation.note_legacy(self, "held_strike", unit, [target], "move_through")
+	unit.unit_properties["strafe_round"] = opr_army_manager.current_round
+	# The rules core did not take this strike, so the player's own mandatory attack must never vanish: it becomes a free dice
+	# roll the player resolves by hand.
+	if battle_log != null:
+		battle_log.log_event(BattleLog.Category.COMBAT,
+			"%s: %s passes over %s — attacks it as if shooting (once per activation)" % [
+			AiShooting.strafing_rule_name(profiles), unit.get_name(), target.get_name()], true)
+	CoreActivation.note_legacy(self, "ai_strafe", unit, [target], "move_through")
+	_solo_human_free_roll(unit, target, _solo_free_roll_why(unit, [target]))
 
 
 ## AIG-G2 R3 (EPOCH_73_V36): the same move-through trigger after the PLAYER's own drop in a solo game — each
@@ -13817,7 +13795,7 @@ func _on_battle_log_dead(node, dead: bool) -> void:
 
 ## Pooled regiment wounds (single seam in apply_regiment_wounds — covers radial, card and remote edits).
 func _on_battle_log_regiment_wounds(unit_name: String, delta: int, remaining: int, pool: int) -> void:
-	if battle_log == null:
+	if battle_log == null or _core_said_losses:   # a core landing said its wounds line (`CoreActivation._land_regiment`)
 		return
 	if delta > 0:
 		battle_log.on_wounds(unit_name, delta, remaining, pool)
@@ -17531,16 +17509,18 @@ static func _tray_names(units: Array, cap: int = 6) -> String:
 ## in _solo_deploy_begin_side; the Start-Game path never ran it, which is exactly why the AI charged the
 ## player's Ambush units at their TRAY coordinates. Deliberately NOT set_aside_human_ambush(): that has
 ## no on-table test and would pull back Ambush units he had already deployed ("MAY be set aside").
-## Solo only — the round-2 arrival prompt is a solo feature, so a flag nobody clears would strand the
-## unit in multiplayer. #1719: without an AI seat only a hotseat Automatic table asks for arrivals
-## (both sides, `_hotseat_ambush_arrivals`), so there BOTH human armies are set aside.
+## #1719: without an AI seat a hotseat Automatic table asks for arrivals (both sides, `_hotseat_ambush_arrivals`), so
+## there BOTH human armies are set aside. Online (maintainer ruling 12.10., plan 3.4b option a: Ambush online in turn
+## order, host-driven) the HOST sets both sides aside and the reserve flag rides the visibility message to the guest;
+## a guest never sets aside on its own. Any other multiplayer table keeps no flag (nobody would clear it).
 func _set_aside_offtable_ambush() -> void:
 	if opr_army_manager == null or table == null:
 		return
-	if network_manager != null and network_manager.is_multiplayer_active():
+	var online: bool = _online_turn_room() and _turn_is_host()
+	if network_manager != null and network_manager.is_multiplayer_active() and not online:
 		return
 	var seated: bool = not solo_ai_slots.is_empty()
-	if not seated and not _solo_hotseat_automatic():
+	if not seated and not _solo_hotseat_automatic() and not online:
 		return
 	if solo_controller == null and seated:
 		return
@@ -17555,6 +17535,8 @@ func _set_aside_offtable_ambush() -> void:
 		if not bool(SoloController.reserve_claim_of(gu)["reserve"]) or not _unit_is_off_table(gu, trect):
 			continue
 		gu.unit_properties["ambush_reserve"] = true
+		if online:
+			network_manager.broadcast_unit_visible(gu, true)   # the guest's copy carries the same reserve flag
 		var slot := unit_owner_slot(gu.unit_properties)
 		by_slot[slot] = (by_slot.get(slot, []) as Array) + [gu]
 	if battle_log == null:
@@ -17778,6 +17760,8 @@ func _on_game_phase_changed(phase: int) -> void:
 	if phase == OPRArmyManager.GamePhase.PLAYING and solo_ai_slots.is_empty() \
 			and (network_manager == null or not network_manager.is_multiplayer_active()):
 		_hotseat_rapid_ambush_round_one()
+	elif phase == OPRArmyManager.GamePhase.PLAYING and _online_turn_room() and _turn_is_host():
+		_online_rapid_ambush_round_one()
 
 ## AIG-G2: one battle-log line per granted aura effect, in deployment order. Several units of the same name with the same
 ## grant (a list with four identical Heroes) share ONE line with their count, so the log never repeats a line word for word.
