@@ -4238,8 +4238,8 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 static func shoot_reach(sc: SoloController, shooter: GameUnit, target: GameUnit, range_in := 0.0, with_bonus := false) -> Dictionary:
 	var out := {"bonus_in": 0.0, "reach_in": range_in, "aircraft_cut_in": 0.0, "shroud": ""}
 	var core: Object = sc._core_node_ready() if sc != null and sc.army_manager != null else null
-	if core == null or not core.has_method("shoot_reach_board"):
-		return out   # no core, or a test's stand-in core without the reach door: the range as given
+	if core == null:
+		return out
 	if _reach_core_id != core.get_instance_id() or _reach_sig != _reach_signature(sc):
 		var h := capture_sc(sc)   # adopts its board as the reach board
 		if h == 0:
@@ -4258,8 +4258,6 @@ static func shoot_reach(sc: SoloController, shooter: GameUnit, target: GameUnit,
 ## moved-this-round stamp and spell records, and the round - never on positions - so the AI's many reach reads within
 ## one decision share one capture.
 static func _reach_adopt(sc: SoloController, core: Object, h: int) -> void:
-	if not core.has_method("reach_board_adopt"):
-		return   # a test's stand-in core without the reach board
 	var sig := _reach_signature(sc)
 	if _reach_core_id == core.get_instance_id() and _reach_sig == sig:
 		return
