@@ -18,7 +18,7 @@ extends GdUnitTestSuite
 ## and _solo_has_los (main.gd:8778-8785) is a UNIT-CENTRE, terrain-only, radius-less test:
 ## one line from the mean of the spotter's model positions to the mean of the target's. The
 ## shooting truth for the very same book wording ("in line of sight of this model") is
-## PER MODEL — _solo_sighted_count -> _solo_true_los_callable (main.gd:3920/3957), which is
+## PER MODEL — _solo_sighted_count -> the core's NmlSight.sighted, which is
 ## what _solo_validate_target uses. The two disagree the moment a unit is wide enough for its
 ## notional centre to sit behind cover its models are not behind: every model sees the enemy,
 ## the centre point does not, and the scan produces an EMPTY candidate list. solo_begin_spot

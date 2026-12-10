@@ -301,7 +301,6 @@ _solo_run_both_ai_round 5
 _solo_secret_markers_assign 2
 _solo_secret_trap_hits 1
 _solo_set_unit_visible 1
-_solo_shoot_gap_in 1
 _solo_show_attack_announce 7
 _solo_show_auto_point 1
 _solo_show_auto_preview 6

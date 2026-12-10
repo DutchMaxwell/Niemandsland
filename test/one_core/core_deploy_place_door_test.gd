@@ -123,12 +123,72 @@ func test_the_seeded_fill_door_draws_the_old_table_stream() -> void:
 ## a joined hero and a destroyed unit are neither; a transport stays a fill candidate even while riding; cargo already
 ## riding is no candidate and no drop. RED before the door existed.
 func test_the_side_units_door_picks_the_fill_and_the_drops() -> void:
-	var rows := [[true, false, false, 0], [true, true, false, 0], [false, false, false, 0], [true, false, false, 6],
-		[true, false, true, 0], [true, false, true, 4]]
+	var rows := [[true, false, false, 0, true, false], [true, true, false, 0, true, false], [false, false, false, 0, true, false],
+		[true, false, false, 6, false, false], [true, false, true, 0, true, true], [true, false, true, 4, true, false]]
 	var got: Dictionary = _core().call("deploy_side_units", JSON.stringify(rows))
 	assert_array(Array(got.get("fill", []))).is_equal([0, 3, 5])
 	assert_array(Array(got.get("drops", []))).is_equal([0, 3])
+	assert_array(Array(got.get("scouts_aside", []))).is_equal([0, 5])
+	assert_array(Array(got.get("main", []))).is_equal([3])
 	assert_dict(_core().call("deploy_side_units", "[[true]]")).is_empty()   # fail closed on a malformed row
+
+
+## P-4 Scout set-aside: the player's units the Scout stage holds back are the core's (`deploy_side_units`
+## "scouts_aside"), the same units the table's old filter named: alive, Scout (own or granted), not joined to a host,
+## not set aside in reserve. RED before the door read the Scout and reserve facts.
+func test_the_player_scouts_set_aside_are_the_old_table_filter() -> void:
+	var scout := _unit(1, "Rangers", [Vector3(1, 0, -2)], {"special_rules": ["Scout"]})
+	var granted := _unit(1, "Pathfinders", [Vector3(1.3, 0, -2)], {"item_grants": {"cloak": ["Scout"]}})
+	var plain := _unit(1, "Line", [Vector3(1.6, 0, -2)])
+	var dead := _unit(1, "Fallen", [Vector3(1.9, 0, -2)], {"special_rules": ["Scout"]})
+	(dead.models[0] as ModelInstance).is_alive = false
+	var held := _unit(1, "Hidden", [Vector3(2.2, 0, -2)], {"special_rules": ["Scout", "Ambush"], "ambush_reserve": true})
+	var host := _unit(1, "Host", [Vector3(2.5, 0, -2)])
+	var hero := _unit(1, "Scout Captain", [Vector3(2.8, 0, -2)], {"special_rules": ["Scout"]})
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
+	var side := [scout, granted, plain, dead, held, host, hero]
+	var old: Array = []
+	for gu: GameUnit in side:
+		if gu.get_alive_count() > 0 and SoloController.unit_has_scout(gu) and not (gu.has_method("is_attached") \
+				and gu.is_attached()) and not SoloController.unit_in_reserve(gu):
+			old.append(gu.unit_id)
+	var solo := _solo(side)
+	assert_bool(solo.has_method("scouts_set_aside")).override_failure_message(
+		"SoloController has no scouts_set_aside: the core does not name the Scouts the Scout stage holds back").is_true()
+	if not solo.has_method("scouts_set_aside"):
+		return
+	assert_array(solo.scouts_set_aside(side).map(func(u: GameUnit) -> String: return u.unit_id)).is_equal(old)
+	assert_array(old).is_equal(["Rangers", "Pathfinders"])
+
+
+## The main stage: which units of a side deploy before the Scouts and count for the turn order is the core's
+## (`deploy_side_units` "main"), the same units the table's old filter in `_deployed_count` / `_solo_human_main_units`
+## named: alive, not joined to a host, not a Scout, not set aside in reserve. RED before the door answered "main".
+func test_the_main_stage_units_are_the_old_table_filter() -> void:
+	var line := _unit(1, "Line", [Vector3(1, 0, -2)])
+	var scout := _unit(1, "Rangers", [Vector3(1.3, 0, -2)], {"special_rules": ["Scout"]})
+	var dead := _unit(1, "Fallen", [Vector3(1.6, 0, -2)])
+	(dead.models[0] as ModelInstance).is_alive = false
+	var held := _unit(1, "Hidden", [Vector3(1.9, 0, -2)], {"special_rules": ["Ambush"], "ambush_reserve": true})
+	var host := _unit(1, "Host", [Vector3(2.2, 0, -2)])
+	var hero := _unit(1, "Captain", [Vector3(2.5, 0, -2)])
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
+	var side := [line, scout, dead, held, host, hero]
+	var old: Array = []
+	for gu: GameUnit in side:
+		if gu.get_alive_count() > 0 and not gu.is_attached() and not SoloController.unit_has_scout(gu) \
+				and not SoloController.unit_in_reserve(gu):
+			old.append(gu.unit_id)
+	var solo := _solo(side)
+	assert_bool(solo.has_method("main_stage_units")).override_failure_message(
+		"SoloController has no main_stage_units: the core does not name a side's main-stage units").is_true()
+	if not solo.has_method("main_stage_units"):
+		return
+	var got: Array = solo.call("main_stage_units", solo.army_manager, side)
+	assert_array(got.map(func(u: GameUnit) -> String: return u.unit_id)).is_equal(old)
+	assert_array(old).is_equal(["Line", "Host"])
 
 
 ## P-3 witness: through deploy_begin a joined hero and a destroyed unit never become a drop of their own.
@@ -246,7 +306,7 @@ func test_the_side_setup_door_answers_the_old_table_strip_and_owners() -> void:
 					assert_array(Array(got["marker_owners"])).override_failure_message(case).is_equal(want)
 	assert_int(owned).override_failure_message("no owned-marker mission in the catalog: the owners are untested").is_greater(0)
 	SoloController.mission_reset("sabotage", {}, SoloController.marker_metadata({"owned": true, "destructible": true}))
-	var setup := SoloController.deploy_side_setup("sabotage", false, 1, 2, 1.8288, 1.2192, 12.0 * IN2M)
+	var setup := SoloController.deploy_side_setup("sabotage", false, 1, 2, 1.8288, 1.2192)   # the core's 12" strip
 	assert_array(SoloController.mission_markers.map(func(m: Dictionary) -> int: return int(m["owned_by"]))).is_equal([2, 1])
 	assert_array(Array(setup["zone"])).is_equal([-0.9144, 1.2192 / 2.0 - 12.0 * IN2M, 1.8288, 12.0 * IN2M])
 	SoloController.mission_reset("end", {})
