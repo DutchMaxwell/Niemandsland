@@ -2074,7 +2074,7 @@ impl NmlCore {
     fn spell_mods_for(&self, records: Variant, role: GString, melee: bool, source: GString) -> VarArray {
         let mut out = VarArray::new();
         let Some(role) = nml_core::mods::table_role(&role.to_string()) else { return out };
-        let spell = source.to_string() == "spell";
+        let spell = source == "spell";
         for v in plain::any_array(&records).iter_shared() {
             let Ok(d) = v.try_to::<VarDictionary>() else { continue };
             if nml_core::mods::table_matches(&plain::table_mod(&d), role, melee, spell) {
@@ -3017,6 +3017,11 @@ fn step_seams(base: Seams) -> Seams {
     }
 }
 
+/// The spell doors' optional caster base target: nil (the AI's unmodified cast) is the core's `spell::CAST_BASE_TARGET`.
+fn cast_base(v: &Variant) -> i64 {
+    if v.is_nil() { nml_core::spell::CAST_BASE_TARGET } else { plain::int(v) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3083,9 +3088,4 @@ mod tests {
         assert!(texts.iter().any(|l| l.contains("Leader strikes with Club at Guard")), "hero must strike: {texts:?}");
         assert!(texts.iter().any(|l| l.starts_with("Melee result: ")), "melee must resolve: {texts:?}");
     }
-}
-
-/// The spell doors' optional caster base target: nil (the AI's unmodified cast) is the core's `spell::CAST_BASE_TARGET`.
-fn cast_base(v: &Variant) -> i64 {
-    if v.is_nil() { nml_core::spell::CAST_BASE_TARGET } else { plain::int(v) }
 }
