@@ -117,10 +117,10 @@ func test_the_checker_names_a_blocker_whose_fact_is_gone() -> void:
 ## to `DeploymentRollOff.from_seed` (door `NmlCore.roll_off_seeded`, the core seeds the stream and names the winner);
 ## the arena's `SoloController.roll_off` asks `DeploymentRollOff.core_roll` on its game stream; neither has an
 ## absent-core branch, and the roll-off file holds no generator of its own (P-1: the online host mints a seed, no
-## `randomize()`). The objective layout's roll-off is drawn inside the core's `objectives::generate` (door
-## `NmlCore.objectives_generate`).
+## `randomize()`) and the arena keeps no scripted-roller copy. The objective layout's roll-off is drawn inside the
+## core's `objectives::generate` (door `NmlCore.objectives_generate`).
 ## RED: put a `randi_range(1, 6)` or a generator back, compare the dice again instead of reading the core's winner, drop
-## the door call, or give `from_seed`/`core_roll` a fallback.
+## the door call, give `from_seed`/`core_roll` a fallback, or give `roll_off` a `roller` that compares dice itself.
 func test_no_table_code_draws_roll_off_dice() -> void:
 	var roll_off_file := _source("res://scripts/deployment_roll_off.gd")
 	for site: Array in [["res://scripts/deployment_roll_off.gd", "static func from_seed(", ".call(\"roll_off_seeded\""],
@@ -135,6 +135,8 @@ func test_no_table_code_draws_roll_off_dice() -> void:
 			.override_failure_message("%s keeps a generator or a fallback of its own" % site[1]).is_false()
 		assert_bool(body.contains("\"a\"] > r[\"b\"]") or body.contains("ai_roll > you_roll")) \
 			.override_failure_message("%s compares the dice instead of reading the core's winner" % site[1]).is_false()
+		assert_bool(body.contains("roller.call(") or body.contains("roller: Callable")) \
+			.override_failure_message("%s keeps a scripted-roller copy" % site[1]).is_false()
 	assert_bool(roll_off_file.contains("RandomNumberGenerator.new()") or roll_off_file.contains("randomize()")) \
 		.override_failure_message("deployment_roll_off.gd holds a generator of its own").is_false()
 	var helper := _span(roll_off_file, "static func core_roll(")
@@ -669,6 +671,16 @@ func test_the_table_morale_resolver_is_gone() -> void:
 		assert_str(_span(main_src, gone)).override_failure_message("%s still in main.gd" % gone).is_empty()
 	var math_src := _source("res://scripts/solo/ai_combat_math.gd")
 	for gone in ["static func morale_result(", "static func morale_result_shaken(", "static func no_retreat_wounds("]:
+		assert_str(_span(math_src, gone)).override_failure_message("%s still in ai_combat_math.gd" % gone).is_empty()
+
+
+## Code Red d1 (planner family): the AI estimate asks the rules core's `combat_*` doors for its save-side numbers; the
+## AiCombatMath twins are gone. RED: put any of them back.
+func test_the_save_side_combat_math_twins_are_gone() -> void:
+	var math_src := _source("res://scripts/solo/ai_combat_math.gd")
+	for gone in ["static func success_chance(", "static func shielded_defense(", "static func covered_defense(",
+			"static func guarded_defense(", "static func armored_defense(", "static func fortified_ap(",
+			"static func save_target(", "static func count_blocks(", "static func at_or_below_half(", "static func _ints("]:
 		assert_str(_span(math_src, gone)).override_failure_message("%s still in ai_combat_math.gd" % gone).is_empty()
 
 

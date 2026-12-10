@@ -373,16 +373,6 @@ static func attach_hero_to_unit(hero: GameUnit, target: GameUnit) -> void:
 	target.unit_properties["attached_heroes"] = heroes
 
 
-## Detaches a hero from its current unit.
-static func detach_hero(hero: GameUnit) -> void:
-	var target = hero.unit_properties.get("attached_to", null)
-	if target and target is GameUnit:
-		var heroes = target.unit_properties.get("attached_heroes", [])
-		heroes.erase(hero)
-		target.unit_properties["attached_heroes"] = heroes
-	hero.unit_properties["attached_to"] = null
-
-
 # ===== Factory Method =====
 
 ## Creates a GameUnit with ModelInstances from an OPRUnit object.

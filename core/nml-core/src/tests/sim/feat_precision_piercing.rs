@@ -206,7 +206,7 @@ use super::*;
             next.feats_used[0]
         );
         assert!(
-            speed_feat_band_in(&statics, &next, 0, ADVANCE, 7) > 0.0,
+            speed_feat_band_in(&statics, &next, 0, ADVANCE, Seams { rules_epoch: 7, ..Seams::default() }) > 0.0,
             "Speed Feat's read stays open: {:?}",
             next.feats_used[0]
         );

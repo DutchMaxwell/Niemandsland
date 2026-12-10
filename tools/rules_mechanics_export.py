@@ -221,7 +221,7 @@ PRIMITIVE_PARAMS = {
     # applied in one EV choke point (profile_ev) and one resolution choke point (_solo_hits).
     "Precise": {"hit_bonus": 1},
     # Fortified (defender): incoming hits count as AP(-1), to a min. of AP(0). Applied per-hit to the
-    # final AP (AiCombatMath.fortified_ap) in profile_ev + _solo_save_batch.
+    # final AP (the core's combat::fortified_ap) in profile_ev + _solo_save_batch.
     "Fortified": {"incoming_ap_reduction": 1},
     # --- Wave 6 (spellcasting) --- Caster(X) token economy, verified byte-identical
     # across all five systems in the official v3.5.1 rulebooks; held as per-system
