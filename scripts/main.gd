@@ -3848,26 +3848,25 @@ func _on_solo_deploy_pressed() -> void:
 
 
 ## The player pressed "Roll off": both dice land in the tray, the result goes to the battle log, and the winner
-## picks a side as before. The dice come off the same seeded stream as always (seed + 7), so who wins is unchanged.
+## picks a side as before. The core rolls on the stream it seeds from seed + 7 (same dice) and names the winner.
 func _solo_deploy_roll_off() -> void:
 	if str(_solo_deploy_fsm.get("phase", "")) != "rolloff":
 		return   # a second press, or no guided deployment waiting
 	_solo_deploy_fsm["phase"] = "rolling"
 	_solo_deploy_ui_hide()
 	var seed_value := int(_solo_deploy_fsm["seed"])
-	var ro := RandomNumberGenerator.new()
-	ro.seed = seed_value + 7
-	var r := DeploymentRollOff.roll(ro)
+	var r := DeploymentRollOff.from_seed(seed_value + 7)
 	var you_roll: int = r["a"]
 	var ai_roll: int = r["b"]
+	var winner_is_ai := int(r["winner"]) == 2   # "b" is NACHTMAHR's die
 	await _roll_off_show(you_roll, ai_roll, r["ties"], "you", "NACHTMAHR")
 	_solo_deploy_fsm["phase"] = "side"
-	_solo_deploy_fsm["winner_is_ai"] = ai_roll > you_roll
+	_solo_deploy_fsm["winner_is_ai"] = winner_is_ai
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Deployment roll-off: you %d — NACHTMAHR %d. The winner picks a table edge and deploys first (%s) [seed %d]" % [
 			you_roll, ai_roll, OPRApiClient.rules_cite(_solo_rules_system()), seed_value], false)
-	if ai_roll > you_roll:
+	if winner_is_ai:
 		# NACHTMAHR picks its edge (v1 heuristic: opposite the human's army tray — the natural
 		# setup; objectives sit centre-line, so the edges are near-symmetric) and deploys first.
 		# NACHTMAHR won: it leaves the player his own drawn zone and takes the opposite one.

@@ -85,3 +85,15 @@ existing deployment parity suites green with zero script errors.
   of 3" is allowed to models at different elevations", terrain up to 1" tall ignored. The "cannot fit at the top"
   condition is not modelled (the table's `CoherencyChecker` reading). Epoch 128 (`EPOCH_128_DEPLOY_COHERENCY_HEIGHT`);
   below it every base stands at 0, the flat 1" rule. Proof: `core/nml-core/src/tests/deployment/coherency_height.rs`.
+
+## 9. The deployment stream moves into the core (no outcome changes)
+
+- [x] 9.1 refactor(deploy): the guided and the online/hotseat roll-off hand a seed to the door `NmlCore.roll_off_seeded`
+  (`deployment::roll_off_seeded`: the core seeds the stream, `GodotRng::new(seed)` = the table's `rng.seed = seed`) and
+  read the core's winner; the table compares no dice and holds no generator; the online host mints a fresh seed per
+  roll-off from the clock instead of `randomize()`. Rule: GF Advanced Rulebook 3.6.0 p.6/p.7 (one die each, the
+  higher die wins, ties roll again; the winner deploys first and opens round 1). Proof: the door rolls the old table
+  stream's dice for 400 seeds (`test/deployment_roll_off_test.gd`), the roll-off replay test, identity games.
+- [ ] 9.2 refactor(deploy): the AI deployment queue's stream (`deploy_fill` -> `deploy_order`) seeded by the core.
+- [ ] 9.3 refactor(deploy): the AI's drop list (attached heroes, embarked cargo) decided by the core.
+- [ ] 9.4 refactor(deploy): the side setup (marker ownership by side, the zone rect) as a door answer.

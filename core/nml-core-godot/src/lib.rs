@@ -1619,6 +1619,17 @@ impl NmlCore {
         d
     }
 
+    /// The roll-off on a stream the core seeds from `seed` (`deployment::roll_off_seeded`): the caller hands a seed,
+    /// never a generator. Returns `{"attempts": [d1, d2, d1, d2, ...], "winner": 1 or 2}`.
+    #[func]
+    fn roll_off_seeded(&self, seed: i64) -> VarDictionary {
+        let r = nml_core::deployment::roll_off_seeded(seed);
+        let mut d = VarDictionary::new();
+        d.set("attempts", &r.attempts.iter().flat_map(|&(a, b)| [a, b]).collect::<PackedInt64Array>());
+        d.set("winner", r.winner);
+        d
+    }
+
     /// The seeded 48 x 48 in heightfield board for `seed` (`nml_core::boardgen`, point-symmetric): `cells` (`level` 0-3,
     /// inches in `level_in`), `lots`, `arteries`, `connectors` (all `Ladder`, with `edge_in`), `landmarks` (kind, footprint, core
     /// `terrain` class, `solid`), `problems` (empty = accepted).
