@@ -4198,29 +4198,21 @@ func _solo_deploy_pick_side(swap: bool) -> void:
 ## Build the zones from the chosen AI edge, queue the AI army (main + scout queues), set the
 ## reserves aside on BOTH sides, and start the MAIN phase with the roll-off winner's placement.
 func _solo_deploy_begin_side(ai_neg_z: bool) -> void:
-	# Sabotage/Demolition markers are ordered by deployment zone: -Z, then +Z.
-	# Ownership follows the side actually chosen at the roll-off, not slot order.
-	if (_solo_mission_id == "sabotage" or _solo_mission_id == "demolition") \
-			and SoloController.mission_markers.size() >= 2:
-		var neg_owner: int = solo_controller.ai_slot if ai_neg_z else solo_controller.human_slot
-		var pos_owner: int = solo_controller.human_slot if ai_neg_z else solo_controller.ai_slot
-		var neg_marker: Dictionary = SoloController.mission_markers[0]
-		var pos_marker: Dictionary = SoloController.mission_markers[1]
-		neg_marker["owned_by"] = neg_owner
-		pos_marker["owned_by"] = pos_owner
-		SoloController.mission_markers[0] = neg_marker
-		SoloController.mission_markers[1] = pos_marker
-		if battle_log != null:
-			_log_rule_event(BattleLog.Category.GENERAL,
-				"%s: P%d owns the -Z marker; P%d owns the +Z marker" % [
-					MissionCatalog.display_name(_solo_mission_id), neg_owner, pos_owner], true)
+	# The core sets the side up (P-4): the AI's strip at its edge, and on Sabotage/Demolition who owns the -Z / +Z
+	# marker (the side chosen at the roll-off, not slot order), written into the markers by the adapter.
+	var setup: Dictionary = SoloController.deploy_side_setup(_solo_mission_id, ai_neg_z, solo_controller.ai_slot,
+		solo_controller.human_slot, float(_solo_deploy_fsm.get("w", 0.0)), float(_solo_deploy_fsm.get("d", 0.0)),
+		float(_solo_deploy_fsm.get("depth", 0.3048)))
+	if setup.is_empty():
+		return   # fail closed (pushed): without the core's strip the AI queues nothing
+	var owners: PackedInt64Array = setup["marker_owners"]
+	if owners.size() == 2 and SoloController.mission_markers.size() >= 2 and battle_log != null:
+		_log_rule_event(BattleLog.Category.GENERAL, "%s: P%d owns the -Z marker; P%d owns the +Z marker" % [
+			MissionCatalog.display_name(_solo_mission_id), owners[0], owners[1]], true)
 	_solo_rapid_round_one_done = false   # a fresh game owes its round-1 Rapid Ambush beat again
 	_solo_deploy_fsm["ai_neg_z"] = ai_neg_z   # D14.2: the phases' "own" zone follows the side actually chosen
-	var w: float = float(_solo_deploy_fsm.get("w", 0.0))
-	var d: float = float(_solo_deploy_fsm.get("d", 0.0))
-	var depth: float = float(_solo_deploy_fsm.get("depth", 0.3048))
-	var zmin: float = (-d / 2.0) if ai_neg_z else (d / 2.0 - depth)
-	var zone := Rect2(Vector2(-w / 2.0, zmin), Vector2(w, depth))
+	var z: PackedFloat64Array = setup["zone"]
+	var zone := Rect2(Vector2(z[0], z[1]), Vector2(z[2], z[3]))
 	var queued: int = solo_controller.deploy_begin(zone, _solo_deploy_fsm.get("objectives", []),
 		Callable(), Callable(), int(_solo_deploy_fsm.get("seed", 0)), _solo_deploy_gates_for(solo_controller.ai_slot))
 	print("[Solo/AI] deployment queued: %d AI unit(s) (%d scouts held for the scout phase)" % [
@@ -10039,8 +10031,7 @@ func _solo_log_target_refusal(target: GameUnit, verdict: String) -> void:
 
 ## "" when the target is attackable, else the human-readable reason. Shooting validity is PER MODEL
 ## (GF v3.5.1 p.8): the target is valid when at least ONE of the attacker's models has range + LOS.
-## Shoot-target DOOR: the rules core decides (CoreActivation.shoot_verdict); the table maths below runs only under
-## NML_ONE_CORE_ACTIVATION=0, the documented old flow.
+## Shoot-target DOOR: the rules core decides (CoreActivation.shoot_verdict).
 func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) -> String:
 	if SoloController.combined_alive(attacker) <= 0:
 		return "attacker destroyed"
@@ -10061,48 +10052,7 @@ func _solo_validate_target(attacker: GameUnit, target: GameUnit, melee: bool) ->
 					% [info["height_in"], SoloController.melee_vertical_in(), OPRApiClient.rules_cite(RulesRegistry.system_of_unit(attacker))]
 			gap = info["gap_in"]
 		return "not in melee range (%.1f\" — move into base contact)" % gap
-	if CoreActivation.enabled():
-		return _solo_target_refusal(attacker, target, CoreActivation.shoot_verdict(self, attacker, target))
-	CoreActivation.say_old_flow_target(self)
-	# B11 (test game 2): the refusal message measures base-EDGE to base-edge between the NEAREST
-	# model pair — the same figure the ruler shows (the old unit-centre distance disagreed with the
-	# player's own measurement by both base radii, ~5" on large bases).
-	var dist := solo_controller.nearest_melee_gap_in(attacker, target)
-	if dist == INF:
-		dist = MoveIntent.distance_inches(solo_controller.unit_centre(attacker), solo_controller.unit_centre(target))
-	var rng_in: int = AiArchetype.max_range_inches(_solo_all_weapons(attacker)) + SoloController.shooting_range_bonus(attacker)
-	if rng_in <= 0:
-		return "no ranged weapons"
-	# Aircraft (-12") and Ranged Shrouding (-6" min 6") shorten the reach against THIS target — the
-	# validity message names the shrunk figure AND the rule that shrank it (B11: no hidden penalty).
-	var raw_rng: int = rng_in
-	rng_in = int(SoloController.effective_shoot_reach_in(float(rng_in), target))
-	# #182 — Indirect (GF v3.5.1: "May target enemies that are not in line of sight as if
-	# in line of sight"): a unit with an Indirect ranged weapon waives the LOS test here;
-	# the range gate (incl. Aircraft/Shrouding shrink) stays fully in force. Mirrors the
-	# AI's unit-level legality gate, so both sides judge targets identically.
-	# The weapon-indirect term is the entry's ignores_los param (dead-parameter fold, twin of
-	# #1006); spell/mark grants stay unconditional — they are not weapon Indirect.
-	var indirect: bool = (SoloController.has_indirect_ranged(_solo_all_weapons(attacker)) \
-		and SoloController.indirect_ignores_los(attacker, _solo_unit_held(attacker))) \
-		or SoloController.granted_indirect_of(attacker) \
-		or _solo_target_grants_indirect(target)   # wave 6 — the Indirect Mark's once-grant on the target
-	if rng_in <= 0 or _solo_sighted_count(attacker, target, rng_in, indirect) <= 0:
-		if dist > float(rng_in):
-			var why := ""
-			if rng_in < raw_rng:
-				var causes: PackedStringArray = []
-				if SoloController.target_range_penalty_in(target) > 0.0:
-					causes.append("Aircraft -12\"")
-				var shroud := SoloController.ranged_shroud_spec(target)
-				if not shroud.is_empty():
-					causes.append(str(shroud["name"]))
-				why = " — %s" % ", ".join(causes)
-			return "out of range (%.1f\" edge to edge > %d\"%s)" % [dist, rng_in, why]
-		var hold_note: String = " (Indirect needs Hold: the unit moved this round)" if SoloController.has_indirect_ranged(_solo_all_weapons(attacker)) \
-			and not SoloController.indirect_ignores_los(attacker, _solo_unit_held(attacker)) else ""
-		return "no model has line of sight" + hold_note + _solo_los_refusal_detail(attacker, target)
-	return ""
+	return _solo_target_refusal(attacker, target, CoreActivation.shoot_verdict(self, attacker, target))
 
 
 ## Shoot-target DOOR, refusal text only: "" when the core's verdict lets a weapon roll; else WHY, from the core's record
@@ -11251,7 +11201,7 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 func _solo_ambush_arrival_text(unit: GameUnit) -> String:
 	var label := "Infiltrate" if unit.has_special_rule(SoloController.RULE_INFILTRATE) \
 		or bool(SoloController.reserve_claim_of(unit)["infiltrate_alias"]) else "Ambush"
-	var ring_in: int = roundi(solo_controller._reserve_min_enemy_dist_m(unit) / SoloController.INCHES_TO_METERS)
+	var ring_in: int = roundi(float(SoloController.arrival_rings_of(unit)["ring_m"]) / SoloController.INCHES_TO_METERS)
 	return "AI %s: %s arrives — near an objective, >%d\" from your units, clear of all standing bases" % [label, unit.get_name(), ring_in]
 
 
@@ -11343,7 +11293,7 @@ func _solo_ambush_enemy_positions(enemy_slot: int) -> Array:
 		var gu := u as GameUnit
 		if gu == null or gu.get_alive_count() <= 0 or SoloController.unit_in_reserve(gu):
 			continue
-		var repel_m := SoloController.repel_ambush_dist_m(gu)
+		var repel_m := float(SoloController.arrival_rings_of(gu)["repel_m"])
 		for m in gu.get_alive_models():
 			var mi := m as ModelInstance
 			if mi != null and mi.node != null and is_instance_valid(mi.node):
@@ -11545,28 +11495,25 @@ func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 	# The ring this arrival must keep, base to base: its own (GF v3.6 p.13 Ambush "over 9\" away from enemy units";
 	# Infiltrate "over 3\" away"), or an enemy's wider Repel Ambushers ("Enemy units using Ambush must be set up over
 	# 12\" away from this model's unit"). The worst shortfall is named.
-	var own_in: float = solo_controller._reserve_min_enemy_dist_m(gu) / SoloController.INCHES_TO_METERS
-	var worst := INF
-	var ring_in := own_in
-	var repel := false
+	# D7 (M5): the rules core judges the breach (`NmlCore.arrival_breach`); the table measures each enemy's gap.
+	var own_in: float = float(SoloController.arrival_rings_of(gu)["ring_m"]) / SoloController.INCHES_TO_METERS
+	var enemies: Array = []
 	for e in opr_army_manager.get_game_units_for_player(solo_controller.ai_slot):
 		var eu := e as GameUnit
 		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu):
 			continue
-		var repel_in: float = SoloController.repel_ambush_dist_m(eu) / SoloController.INCHES_TO_METERS
-		var need: float = maxf(own_in, repel_in)
-		var gap: float = solo_controller.nearest_melee_gap_in(gu, eu)
-		if gap < need and (worst == INF or need - gap > ring_in - worst):
-			worst = gap
-			ring_in = need
-			repel = repel_in > own_in
-	if worst == INF:
+		enemies.append([solo_controller.nearest_melee_gap_in(gu, eu), float(SoloController.arrival_rings_of(eu)["repel_m"]) / SoloController.INCHES_TO_METERS])
+	var breach: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("arrival_breach", own_in, enemies)
+	if breach.is_empty():
 		return
+	var worst := float(breach["gap_in"])
+	var ring_in := float(breach["ring_in"])
+	var repel := bool(breach["repel"])
 	# Ambush Beacon (maintainer ruling): inside a friendly beacon's 6" EVERY enemy distance restriction
 	# falls away — the 9" ring and an enemy's Repel Ambushers 12" alike. A unit counts as deployed
 	# within 6" when ANY of its models is (the usual OPR "within X" reading for a unit). The waiver
 	# gets its own line instead of the warning — silence would look like the check simply missed it.
-	var cover := _solo_beacon_cover_of(gu)
+	var cover: Dictionary = _solo_beacon_reads_of(gu)["cover"]
 	if not cover.is_empty():
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Ambush Beacon: %s lands %.1f\" from the enemy — distance restrictions waived (within %d\" of %s)" % [
@@ -11574,7 +11521,7 @@ func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 		return
 	# A beacon that stood close by and did NOT reach is named in the same breath — otherwise the rule
 	# looks broken rather than simply out of range.
-	var near := _solo_nearest_beacon_of(gu)
+	var near: Dictionary = _solo_beacon_reads_of(gu)["nearest"]
 	var beacon_note := ""
 	if not near.is_empty() and float(near["dist_in"]) <= SoloController.AMBUSH_BEACON_NOTICE_IN:
 		beacon_note = " — Ambush Beacon not used: %s is %.1f\" away (the waiver needs %d\" or less)" % [
@@ -11585,50 +11532,25 @@ func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 			OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu)), beacon_note])
 
 
-## The friendly beacon covering `gu` ({} when none): ANY alive model of the unit inside a beacon
-## circle of its OWN side puts the whole unit "within 6\" of this model".
-func _solo_beacon_cover_of(gu: GameUnit) -> Dictionary:
-	for cover in _solo_beacon_reads_of(gu):
-		if bool((cover as Dictionary)["covered"]):
-			return cover
-	return {}
-
-
-## The NEAREST friendly beacon to any model of `gu` ({} when the side has none) — covered or not.
-func _solo_nearest_beacon_of(gu: GameUnit) -> Dictionary:
-	var best: Dictionary = {}
-	for cover in _solo_beacon_reads_of(gu):
-		var c := cover as Dictionary
-		if best.is_empty() or float(c["dist_in"]) < float(best["dist_in"]):
-			best = c
-	return best
-
-
-## One beacon_cover read per alive model of `gu` (attached heroes included) against its OWN side's
-## beacons. The two readers above pick the covering / the nearest one from it.
-func _solo_beacon_reads_of(gu: GameUnit) -> Array:
-	var out: Array = []
+## The beacon reads of every alive model of `gu` (attached heroes included) against its OWN side's beacons, asked of
+## the rules core (`SoloController.beacon_reads_of`): {cover, nearest}, each {} when there is none.
+func _solo_beacon_reads_of(gu: GameUnit) -> Dictionary:
+	var none := {"cover": {}, "nearest": {}}
 	if solo_controller == null or gu == null:
-		return out
+		return none
 	var beacons: Array = solo_controller.beacon_points(int(gu.unit_properties.get("player_id", 0)))
 	if beacons.is_empty():
-		return out
-	var chain: Array = [gu]
-	if gu.has_method("get_attached_heroes"):
-		chain.append_array(gu.get_attached_heroes())
-	for c in chain:
+		return none
+	var models := PackedVector2Array()
+	for c in [gu] + (gu.get_attached_heroes() if gu.has_method("get_attached_heroes") else []):
 		var member := c as GameUnit
 		if member == null:
 			continue
 		for m in member.get_alive_models():
 			var mi := m as ModelInstance
-			if mi == null or mi.node == null or not is_instance_valid(mi.node):
-				continue
-			var p := mi.node.global_position
-			var cover: Dictionary = SoloController.beacon_cover(Vector2(p.x, p.z), beacons)
-			if not cover.is_empty():
-				out.append(cover)
-	return out
+			if mi != null and mi.node != null and is_instance_valid(mi.node):
+				models.append(Vector2(mi.node.global_position.x, mi.node.global_position.z))
+	return SoloController.beacon_reads_of(models, beacons)
 
 
 ## OPR: Fatigue lasts only until the end of the round — clear it from EVERY unit (both sides, heroes
