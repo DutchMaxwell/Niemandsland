@@ -9950,7 +9950,6 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 # true for their carriers and unit_has_ambush pulled them off the table into reserve, although
 # both deploy NORMALLY (the Ferocious / Reanimation prefix lesson).
 const RULE_INFILTRATE := "Infiltrate"
-const RULE_AMBUSH_BEACON := "Ambush Beacon"
 const RULE_RAPID_AMBUSH := "Rapid Ambush"
 
 
