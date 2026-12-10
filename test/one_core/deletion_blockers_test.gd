@@ -152,6 +152,11 @@ func test_no_table_code_draws_or_searches_the_ai_deployment() -> void:
 		"deploy_begin does not ask the core for its draws").is_true()
 	assert_bool(begin.contains("RandomNumberGenerator")).override_failure_message(
 		"deploy_begin holds a generator of its own (P-2: the core seeds the side's stream)").is_false()
+	assert_bool(begin.contains("\"deploy_side_units\"")).override_failure_message(
+		"deploy_begin does not ask the core who fills a transport and who drops (P-3)").is_true()
+	for needle: String in ["is_attached()", "transport_of(", "get_alive_count()"]:
+		assert_bool(begin.contains(needle)).override_failure_message(
+			"deploy_begin filters its drop list itself: %s" % needle).is_false()
 	assert_bool(place.contains("deploy_spot(")).override_failure_message("_deploy_place_id does not ask the core").is_true()
 	assert_bool(_span(src, "func deploy_spot(").contains(".call(\"deploy_place\"")).override_failure_message(
 		"deploy_spot does not ask NmlCore.deploy_place").is_true()
