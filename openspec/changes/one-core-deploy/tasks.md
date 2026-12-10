@@ -86,14 +86,25 @@ existing deployment parity suites green with zero script errors.
   condition is not modelled (the table's `CoherencyChecker` reading). Epoch 128 (`EPOCH_128_DEPLOY_COHERENCY_HEIGHT`);
   below it every base stands at 0, the flat 1" rule. Proof: `core/nml-core/src/tests/deployment/coherency_height.rs`.
 
-## 9. The deployment stream moves into the core (no outcome changes)
+## 9. Ambush arrivals through the rules core
 
-- [x] 9.1 refactor(deploy): the guided and the online/hotseat roll-off hand a seed to the door `NmlCore.roll_off_seeded`
+- [x] 9.1 refactor(deploy): a held unit's arrival window asks `NmlCore.arrival_window` (`deployment::arrival_round`,
+  `deployment::may_arrive`): GF / AoF Advanced 3.6.0 p.13 Ambush "At the start of any round after the first"; army
+  books 3.6 Rapid Ambush "including the first", Ambush Re-Deployment "at the beginning of the next round", a mission
+  reserve in the round its roll succeeded. The snapshot's `earliest_arrival_round` is that window (a Re-Deployment's
+  return date, a mission reserve's rolled round or -1 before it) instead of 1 / 2. Proof:
+  `test/one_core/core_arrival_window_door_test.gd` (parity sweep against the frozen table window),
+  `test/battle_sim_capture_test.gd`, `core/nml-core/src/tests/deployment/arrival_turn.rs`. Epoch: none (the round is
+  read by no rule outcome; the core's Reinforcement beat sets its own dates).
+
+## 10. The deployment stream moves into the core (no outcome changes)
+
+- [x] 10.1 refactor(deploy): the guided and the online/hotseat roll-off hand a seed to the door `NmlCore.roll_off_seeded`
   (`deployment::roll_off_seeded`: the core seeds the stream, `GodotRng::new(seed)` = the table's `rng.seed = seed`) and
   read the core's winner; the table compares no dice and holds no generator; the online host mints a fresh seed per
   roll-off from the clock instead of `randomize()`. Rule: GF Advanced Rulebook 3.6.0 p.6/p.7 (one die each, the
   higher die wins, ties roll again; the winner deploys first and opens round 1). Proof: the door rolls the old table
   stream's dice for 400 seeds (`test/deployment_roll_off_test.gd`), the roll-off replay test, identity games.
-- [ ] 9.2 refactor(deploy): the AI deployment queue's stream (`deploy_fill` -> `deploy_order`) seeded by the core.
-- [ ] 9.3 refactor(deploy): the AI's drop list (attached heroes, embarked cargo) decided by the core.
-- [ ] 9.4 refactor(deploy): the side setup (marker ownership by side, the zone rect) as a door answer.
+- [ ] 10.2 refactor(deploy): the AI deployment queue's stream (`deploy_fill` -> `deploy_order`) seeded by the core.
+- [ ] 10.3 refactor(deploy): the AI's drop list (attached heroes, embarked cargo) decided by the core.
+- [ ] 10.4 refactor(deploy): the side setup (marker ownership by side, the zone rect) as a door answer.

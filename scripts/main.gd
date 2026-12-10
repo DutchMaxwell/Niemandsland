@@ -11306,11 +11306,7 @@ func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, p
 			var gu := u as GameUnit
 			if gu == null or gu.get_alive_count() <= 0:
 				continue
-			rows.append({"key": str(gu.get_instance_id()),
-				"rapid": SoloController.unit_carries_rule(gu, SoloController.RULE_RAPID_AMBUSH),
-				"return_round": int(gu.unit_properties.get("ambush_return_round", 0)),
-				"mission_round": int(gu.unit_properties.get("mission_arrival_round", 0))
-					if bool(gu.unit_properties.get("mission_reserve", false)) else null})
+			rows.append(SoloController.held_reserve_row(gu))
 		sides.append(rows)
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var step: Dictionary = core.call("arrival_turn", JSON.stringify({"round": round_number, "opener": opener,

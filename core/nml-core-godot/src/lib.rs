@@ -1821,6 +1821,14 @@ impl NmlCore {
         self.deploy_call("arrival_turn", || deploycall::arrival(&query_json.to_string()))
     }
 
+    /// D7 — one held unit's arrival window (`deployment::arrival_round` / `may_arrive`): `row_json` = `{key, rapid,
+    /// return_round, mission_round}` (the `arrival_turn` row). Returns `{"earliest" (-1 = no date yet), "now" (may it
+    /// arrive at the start of `round`)}`; `{}` + `last_error()` on a bad row.
+    #[func]
+    fn arrival_window(&mut self, row_json: GString, round: i64) -> VarDictionary {
+        self.deploy_call("arrival_window", || deploycall::window(&row_json.to_string(), round))
+    }
+
     /// The AI side's deployment draws after the fill (`split_into_groups`, `assign_sections`, `placement_order`).
     /// `state` = the caller's `rng.state`, `units_json` = `[[scout, ambush], ...]`. Returns `{"section_of", "main",
     /// "scouts", "state"}`; empty dictionary + `last_error()` on a malformed query.
