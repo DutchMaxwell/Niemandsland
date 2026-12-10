@@ -11256,7 +11256,7 @@ func _solo_alternate_ambush_arrivals(round_number: int) -> void:
 func _solo_ambush_arrival_text(unit: GameUnit) -> String:
 	var label := "Infiltrate" if unit.has_special_rule(SoloController.RULE_INFILTRATE) \
 		or bool(SoloController.reserve_claim_of(unit)["infiltrate_alias"]) else "Ambush"
-	var ring_in: int = roundi(solo_controller._reserve_min_enemy_dist_m(unit) / SoloController.INCHES_TO_METERS)
+	var ring_in: int = roundi(float(SoloController.arrival_rings_of(unit)["ring_m"]) / SoloController.INCHES_TO_METERS)
 	return "AI %s: %s arrives — near an objective, >%d\" from your units, clear of all standing bases" % [label, unit.get_name(), ring_in]
 
 
@@ -11348,7 +11348,7 @@ func _solo_ambush_enemy_positions(enemy_slot: int) -> Array:
 		var gu := u as GameUnit
 		if gu == null or gu.get_alive_count() <= 0 or SoloController.unit_in_reserve(gu):
 			continue
-		var repel_m := SoloController.repel_ambush_dist_m(gu)
+		var repel_m := float(SoloController.arrival_rings_of(gu)["repel_m"])
 		for m in gu.get_alive_models():
 			var mi := m as ModelInstance
 			if mi != null and mi.node != null and is_instance_valid(mi.node):
@@ -11551,13 +11551,13 @@ func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 	# Infiltrate "over 3\" away"), or an enemy's wider Repel Ambushers ("Enemy units using Ambush must be set up over
 	# 12\" away from this model's unit"). The worst shortfall is named.
 	# D7 (M5): the rules core judges the breach (`NmlCore.arrival_breach`); the table measures each enemy's gap.
-	var own_in: float = solo_controller._reserve_min_enemy_dist_m(gu) / SoloController.INCHES_TO_METERS
+	var own_in: float = float(SoloController.arrival_rings_of(gu)["ring_m"]) / SoloController.INCHES_TO_METERS
 	var enemies: Array = []
 	for e in opr_army_manager.get_game_units_for_player(solo_controller.ai_slot):
 		var eu := e as GameUnit
 		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu):
 			continue
-		enemies.append([solo_controller.nearest_melee_gap_in(gu, eu), SoloController.repel_ambush_dist_m(eu) / SoloController.INCHES_TO_METERS])
+		enemies.append([solo_controller.nearest_melee_gap_in(gu, eu), float(SoloController.arrival_rings_of(eu)["repel_m"]) / SoloController.INCHES_TO_METERS])
 	var breach: Dictionary = (ClassDB.instantiate("NmlCore") as Object).call("arrival_breach", own_in, enemies)
 	if breach.is_empty():
 		return
@@ -11568,7 +11568,7 @@ func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 	# falls away — the 9" ring and an enemy's Repel Ambushers 12" alike. A unit counts as deployed
 	# within 6" when ANY of its models is (the usual OPR "within X" reading for a unit). The waiver
 	# gets its own line instead of the warning — silence would look like the check simply missed it.
-	var cover := _solo_beacon_cover_of(gu)
+	var cover: Dictionary = _solo_beacon_reads_of(gu)["cover"]
 	if not cover.is_empty():
 		_log_rule_event(BattleLog.Category.GENERAL,
 			"Ambush Beacon: %s lands %.1f\" from the enemy — distance restrictions waived (within %d\" of %s)" % [
@@ -11576,7 +11576,7 @@ func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 		return
 	# A beacon that stood close by and did NOT reach is named in the same breath — otherwise the rule
 	# looks broken rather than simply out of range.
-	var near := _solo_nearest_beacon_of(gu)
+	var near: Dictionary = _solo_beacon_reads_of(gu)["nearest"]
 	var beacon_note := ""
 	if not near.is_empty() and float(near["dist_in"]) <= SoloController.AMBUSH_BEACON_NOTICE_IN:
 		beacon_note = " — Ambush Beacon not used: %s is %.1f\" away (the waiver needs %d\" or less)" % [
@@ -11585,17 +11585,6 @@ func _solo_warn_ambush_proximity(gu: GameUnit) -> void:
 		"⚠ %s stands %.1f\" from an enemy — Ambush arrivals must be >%d\" away%s (%s); nudge it out (or house-rule it)%s" % [
 			gu.get_name(), worst, roundi(ring_in), " (Repel Ambushers)" if repel else "",
 			OPRApiClient.rules_cite(RulesRegistry.system_of_unit(gu)), beacon_note])
-
-
-## The friendly beacon covering `gu` ({} when none): ANY alive model of the unit inside a beacon
-## circle of its OWN side puts the whole unit "within 6\" of this model".
-func _solo_beacon_cover_of(gu: GameUnit) -> Dictionary:
-	return _solo_beacon_reads_of(gu)["cover"]
-
-
-## The NEAREST friendly beacon to any model of `gu` ({} when the side has none) — covered or not.
-func _solo_nearest_beacon_of(gu: GameUnit) -> Dictionary:
-	return _solo_beacon_reads_of(gu)["nearest"]
 
 
 ## The beacon reads of every alive model of `gu` (attached heroes included) against its OWN side's beacons, asked of

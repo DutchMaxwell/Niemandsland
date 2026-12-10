@@ -110,7 +110,7 @@ func _sweep_registry() -> Dictionary:
 				var own := _unit(system, faction, [n], [])
 				if n != "Infiltrate" and bool(SoloController.reserve_claim_of(own)["infiltrate_alias"]):
 					kinds["infiltrate_alias"] += 1
-				if SoloController.repel_ambush_dist_m(own) > 0.0:
+				if float(SoloController.arrival_rings_of(own)["repel_m"]) > 0.0:
 					kinds["repel"] += 1
 				if SoloController.unit_carries_rule(own, SoloController.RULE_AMBUSH_BEACON):
 					kinds["beacon"] += 1
