@@ -14,6 +14,11 @@ const LIST_DIRS := ["res://test/fixtures", "res://assets/arena_lists", "res://as
 const NAME_KEYS := ["ambush", "infiltrat", "repel", "beacon", "surprise"]
 const FAMILY := ["Ambush", "Infiltrate", "Repel Ambushers"]
 const IN := 0.0254
+## EPOCH 132 (`EPOCH_132_INFILTRATE_AURA_RING`, lead ruling gf Infiltrate Aura): the core's own ring reads a unit's Aura
+## Channel grants. The frozen table readers keep the old reading, so the parity sweep runs on the epoch below it, and the
+## live epoch moves exactly the gf Dwarf Guilds carriers of an un-expanded Infiltrate Aura (own rule or item grant).
+const BELOW_AURA_RING := 131
+const AURA_MOVES := ["gf/dwarf_guilds rules=[\"Infiltrate Aura\"] grants=[]", "gf/dwarf_guilds rules=[] grants=[\"Infiltrate Aura\"]"]
 
 var _core: Object
 var _solo: SoloController
@@ -60,15 +65,15 @@ func test_the_frozen_readers_are_the_live_table_readers() -> void:
 			assert_array(_table(gu)).is_equal([_solo._reserve_min_enemy_dist_m(gu), SoloController.repel_ambush_dist_m(gu), beacon])
 
 
-func _door(gu: GameUnit) -> Array:
-	var d: Dictionary = _core.call("arrival_rings", BattleSim._unit_profile(gu), AiActRecorder.rules_epoch)
+func _door(gu: GameUnit, epoch: int) -> Array:
+	var d: Dictionary = _core.call("arrival_rings", BattleSim._unit_profile(gu), epoch)
 	return [float(d["ring_m"]), float(d["repel_m"]), float(d["beacon_m"])]
 
 
 ## One case: "" when the door and the table agree to the bit, else the diff line.
-func _diff(tag: String, gu: GameUnit) -> String:
+func _diff(tag: String, gu: GameUnit, epoch: int = AiActRecorder.rules_epoch) -> String:
 	var t := _table(gu)
-	var c := _door(gu)
+	var c := _door(gu, epoch)
 	if t == c:
 		return ""
 	return "%s table %s core %s" % [tag, str(t), str(c)]
@@ -96,10 +101,11 @@ static func _names(system: String, faction: String, carriers: Dictionary) -> Arr
 	return out
 
 
-func _sweep_registry() -> Dictionary:
+func _sweep_registry(epoch: int) -> Dictionary:
 	var carriers: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CARRIERS))
 	var cases := 0
 	var diffs: Array = []
+	var moved: Array = []
 	var kinds := {"infiltrate_alias": 0, "repel": 0, "beacon": 0}
 	for system in SYSTEMS:
 		var factions: Array = [""]
@@ -115,9 +121,11 @@ func _sweep_registry() -> Dictionary:
 				for v in variants:
 					var gu := _unit(system, faction, v[0], v[1])
 					cases += 1
-					var d := _diff("%s/%s rules=%s grants=%s" % [system, faction, str(v[0]), str(v[1])], gu)
+					var tag := "%s/%s rules=%s grants=%s" % [system, faction, str(v[0]), str(v[1])]
+					var d := _diff(tag, gu, epoch)
 					if not d.is_empty():
 						diffs.append(d)
+						moved.append(tag)
 				var own := _unit(system, faction, [n], [])
 				if n != "Infiltrate" and bool(SoloController.reserve_claim_of(own)["infiltrate_alias"]):
 					kinds["infiltrate_alias"] += 1
@@ -125,7 +133,7 @@ func _sweep_registry() -> Dictionary:
 					kinds["repel"] += 1
 				if SoloController.unit_carries_rule(own, SoloController.RULE_AMBUSH_BEACON):
 					kinds["beacon"] += 1
-	return {"cases": cases, "diffs": diffs, "kinds": kinds}
+	return {"cases": cases, "diffs": diffs, "moved": moved, "kinds": kinds}
 
 
 func _list_files() -> Array:
@@ -166,9 +174,9 @@ func test_the_door_answers_the_table_rings_for_every_registry_name() -> void:
 	assert_bool(_has_door()).override_failure_message("NmlCore.arrival_rings is missing").is_true()
 	if not _has_door():
 		return
-	var r := _sweep_registry()
+	var r := _sweep_registry(BELOW_AURA_RING)
 	var diffs: Array = r["diffs"]
-	print("ARRIVAL RINGS SWEEP registry: %d cases, %d diffs, carriers %s" % [int(r["cases"]), diffs.size(), str(r["kinds"])])
+	print("ARRIVAL RINGS SWEEP registry @%d: %d cases, %d diffs, carriers %s" % [BELOW_AURA_RING, int(r["cases"]), diffs.size(), str(r["kinds"])])
 	for d in diffs:
 		print("  RING DIFF ", d)
 	# The sweep must be able to fail: it has to see every kind of ring carrier.
@@ -176,6 +184,27 @@ func test_the_door_answers_the_table_rings_for_every_registry_name() -> void:
 	for k in ["infiltrate_alias", "repel", "beacon"]:
 		assert_int(int((r["kinds"] as Dictionary)[k])).override_failure_message("no %s carrier swept" % k).is_greater(0)
 	assert_int(diffs.size()).override_failure_message("ring diffs:\n" + "\n".join(diffs.slice(0, 20))).is_equal(0)
+
+
+## The live epoch moves exactly the gf Infiltrate Aura carriers the import did not expand: GF Dwarf Guilds 3.5.3 army book,
+## Infiltrate Aura "This model and its unit get Infiltrate"; Infiltrate "may be deployed anywhere over 3" away from enemy
+## units". The frozen table reader gives them Ambush's 9", the core Infiltrate's 3". Nothing else moves.
+func test_the_live_epoch_moves_only_the_gf_infiltrate_aura_rings() -> void:
+	assert_bool(_has_door()).override_failure_message("NmlCore.arrival_rings is missing").is_true()
+	if not _has_door():
+		return
+	assert_int(AiActRecorder.rules_epoch).is_greater(BELOW_AURA_RING)
+	var r := _sweep_registry(AiActRecorder.rules_epoch)
+	var diffs: Array = r["diffs"]
+	print("ARRIVAL RINGS SWEEP registry @%d: %d cases, %d diffs" % [AiActRecorder.rules_epoch, int(r["cases"]), diffs.size()])
+	for d in diffs:
+		print("  RING MOVE ", d)
+	assert_array(r["moved"]).is_equal(AURA_MOVES)
+	for v: Array in [[["Infiltrate Aura"], []], [[], ["Infiltrate Aura"]]]:
+		var gu := _unit("gf", "dwarf_guilds", v[0], v[1])
+		assert_array(_table(gu)).is_equal([0.2286, 0.0, 0.0])
+		assert_array(_door(gu, BELOW_AURA_RING)).is_equal(_table(gu))
+		assert_array(_door(gu, AiActRecorder.rules_epoch)).is_equal([3.0 * IN, 0.0, 0.0])
 
 
 func test_the_door_answers_the_table_rings_for_every_unit_of_the_in_repo_lists() -> void:

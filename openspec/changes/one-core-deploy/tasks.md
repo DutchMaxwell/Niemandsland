@@ -96,3 +96,10 @@ existing deployment parity suites green with zero script errors.
   `test/one_core/core_arrival_window_door_test.gd` (parity sweep against the frozen table window),
   `test/battle_sim_capture_test.gd`, `core/nml-core/src/tests/deployment/arrival_turn.rs`. Epoch: none (the round is
   read by no rule outcome; the core's Reinforcement beat sets its own dates).
+- [x] 9.2 fix(core): a GF Infiltrate Aura carrier arrives at Infiltrate's ring. GF Dwarf Guilds 3.5.3 army book,
+  Infiltrate Aura "This model and its unit get Infiltrate"; Infiltrate "may be deployed anywhere over 3" away from enemy
+  units". `deployment::arrival_rings` reads the unit's Aura Channel grants (own, item-granted or a joined hero's) for
+  its own ring: 3" instead of Ambush's 9" for a profile the import's aura pass did not expand. Repel Ambushers and the
+  Ambush Beacon circle are untouched. Epoch 132 (`EPOCH_132_INFILTRATE_AURA_RING`); below it the old reading replays.
+  Proof: `core/nml-core/src/tests/deployment/arrival_rings.rs`, `test/one_core/core_arrival_rings_door_test.gd` (the
+  registry sweep at 131 has no diff, at 132 exactly the two gf Dwarf Guilds Infiltrate Aura cases move).
