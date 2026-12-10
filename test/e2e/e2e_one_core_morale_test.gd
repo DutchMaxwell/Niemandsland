@@ -291,6 +291,9 @@ func test_morale_rule_matrix_matches_table(timeout := 120000) -> void:
 
 ## A human owner places No Retreat's self-wounds ("the defending player may remove models from the target in any order", p.8):
 ## the door asks `wound_alloc:morale`, and the click puts the one wound on the Tough model the automatic order keeps for last.
+## RED with the door off (`land`/`human_owner` false, the table's own wound path): the core never asks `wound_alloc:morale`,
+## so its allocation line is missing. The table's own pick would put the click on the same model, so the wounds alone
+## cannot tell the two paths apart.
 func test_a_human_owner_places_no_retreat_self_wounds(timeout := 120000) -> void:
 	_clear_units()
 	MoraleHarness.clear_controller(_main)
@@ -316,10 +319,17 @@ func test_a_human_owner_places_no_retreat_self_wounds(timeout := 120000) -> void
 		if SoloHarness.wound_pick(_main, u, 1):
 			SoloHarness.instant(_main, true))
 	timer.start()
+	var lines: Array = []
+	var tap := func(e: Dictionary) -> void: lines.append(str(e["text"]))
+	_main.battle_log.entry_added.connect(tap)
 	await MoraleHarness.morale_test(_main, u, "You", false, "")
+	_main.battle_log.entry_added.disconnect(tap)
 	timer.queue_free()
 	_main.dice_roller_control.roll_finnished.disconnect(on_roll)
 	SoloHarness.instant(_main, true)
 	var wounds: Array = u.models.map(func(m: ModelInstance) -> int: return m.wounds_current if m.is_alive else 0)
 	assert_array(wounds).override_failure_message("the clicked Tough model takes the self-wound: %s" % [wounds]).is_equal([1, 1])
+	assert_int(lines.filter(func(t: String) -> bool: return t.ends_with(": the owner allocates 1 wound")).size()) \
+		.override_failure_message("the door asked wound_alloc:morale and placed the click (the core's allocation line):\n%s"
+			% "\n".join(lines)).is_equal(1)
 	await E2EBoot.settle(get_tree())
