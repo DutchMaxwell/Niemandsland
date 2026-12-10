@@ -152,8 +152,6 @@
       "scripts/solo/solo_controller.gd:_has_los"
     ],
     "coherency": [
-      "scripts/coherency_checker.gd:_get_edge_distance_in_direction",
-      "scripts/coherency_checker.gd:check_unit_coherency",
       "scripts/solo/solo_controller.gd:_pull_stragglers_coherent_world",
       "scripts/solo/solo_controller.gd:_act_regroup"
     ],
@@ -511,6 +509,14 @@
         "scripts/solo/ai_spell.gd:granted_rules_of": "reads the two units' spell_records and returns the answer of the core door spell_granted_rules (mods::table_granted_rules); decides nothing",
         "scripts/solo/ai_spell.gd:mods_for": "returns the answer of the core door spell_mods_for (mods::table_matches), the records one role reads; decides nothing",
         "scripts/solo/ai_spell.gd:plan_interference": "returns the answer of the core door spell_plan_interference (spell::plan_interference); decides nothing"
+      }
+    },
+    "coherency_checker": {
+      "groups": [],
+      "adapters": {
+        "scripts/coherency_checker.gd:check_unit_coherency": "packs the unit's bases (via _base_row) and its rules book's chain (the core door book_chain_in) into the core door unit_coherency and words its answer (valid, isolated, spread) as the dock badge, the end-of-activation warning and the visualiser read it; a node-less model is sent as a far base and its distances are worded INF; decides nothing",
+        "scripts/coherency_checker.gd:_base_row": "packs one model's base (centre, standing height without the drag lift, radius, oval axes, yaw) from the measuring tool's shape into a row of the core door unit_coherency's query; decides nothing",
+        "scripts/coherency_checker.gd:_get_edge_distance_in_direction": "drawing geometry only: the base-edge offset the coherency visualiser's measurement lines start at (its one caller get_ground_edge_point feeds only coherency_visualizer.gd line drawing); no verdict, distance or rule outcome reads it"
       }
     }
   },
