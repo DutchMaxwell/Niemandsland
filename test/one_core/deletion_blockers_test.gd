@@ -1144,8 +1144,8 @@ func test_no_table_code_decides_the_arrival_rings() -> void:
 	var sc := _source("res://scripts/solo/solo_controller.gd")
 	assert_bool(_span(sc, "static func arrival_rings_of(").contains(".arrival_rings(")) \
 		.override_failure_message("arrival_rings_of does not ask the core").is_true()
-	for pair: Array in [[_span(sc, "func _reserve_min_enemy_dist_m("), "best_primitive_param("],
-			[_span(sc, "static func repel_ambush_dist_m("), "unit_rule_active("], [_span(sc, "func beacon_points("), "beacon_radius_m("]]:
+	for pair: Array in [[_span(sc, "func _try_place_reserve_unit("), "best_primitive_param("],
+			[_span(sc, "func _repel_ambush_note("), "unit_rule_active("], [_span(sc, "func beacon_points("), "beacon_radius_m("]]:
 		var body: String = pair[0]
 		assert_str(body).is_not_empty()
 		assert_bool(body.contains("arrival_rings_of(")).override_failure_message("%s does not ask the core" % body.get_slice("\n", 1)).is_true()
@@ -1161,9 +1161,9 @@ func test_no_table_code_judges_the_arrival_warning() -> void:
 	assert_bool(warn.contains("need - gap")).override_failure_message("the warning judges the shortfall itself").is_false()
 	assert_bool(_span(mn, "func _solo_beacon_reads_of(").contains("beacon_reads_of(")) \
 		.override_failure_message("the beacon reads do not ask the core").is_true()
-	var cover := _span(_source("res://scripts/solo/solo_controller.gd"), "static func beacon_cover(")
-	assert_bool(cover.contains("beacon_reads_of(")).override_failure_message("beacon_cover does not ask the core").is_true()
-	assert_bool(cover.contains("distance_to(")).override_failure_message("beacon_cover measures itself").is_false()
+	var place := _span(_source("res://scripts/solo/solo_controller.gd"), "func _try_place_reserve_unit(")
+	assert_bool(place.contains("beacon_reads_of(")).override_failure_message("the AI landing's beacon note does not ask the core").is_true()
+	assert_bool(place.contains("distance_to(")).override_failure_message("the AI landing measures the beacon itself").is_false()
 
 
 ## D7 (D4): the human Reinforcement judge and the Ambush Re-Deployment return round are the rules core's
@@ -1178,3 +1178,23 @@ func test_no_table_code_judges_reinforcement_or_the_redeploy_return() -> void:
 	assert_bool(withdraw.contains("\"ambush_redeploy_return_round\"")) \
 		.override_failure_message("the withdrawal does not ask the core").is_true()
 	assert_bool(withdraw.contains("round_no + 1")).override_failure_message("the table dates the return itself").is_false()
+
+
+## D7 (M4/M5) drop: the table's thin ring and beacon wrappers forwarded one key of the core's answer; their readers ask
+## `arrival_rings_of` / `beacon_reads_of` (or `_solo_beacon_reads_of`) directly. RED: bring a wrapper back.
+func test_the_arrival_ring_wrappers_are_gone() -> void:
+	var sc := _source(CONTROLLER)
+	for gone in ["func _reserve_min_enemy_dist_m(", "func repel_ambush_dist_m(", "func beacon_cover(", "const AMBUSH_BEACON_RADIUS_IN"]:
+		assert_bool(sc.contains(gone)).override_failure_message("solo_controller.gd still holds %s" % gone).is_false()
+	var mn := _source("res://scripts/main.gd")
+	for gone in ["func _solo_beacon_cover_of(", "func _solo_nearest_beacon_of("]:
+		assert_bool(mn.contains(gone)).override_failure_message("main.gd still holds %s" % gone).is_false()
+
+
+## D7 (M4) drop: once the rings ask the core, the table's own ring numbers had no reader left (the Infiltrate 3", the
+## Repel Ambushers 12", the beacon slack, the beacon radius reader and two unread rule-name constants). RED: bring one back.
+func test_the_unread_arrival_ring_constants_are_gone() -> void:
+	var sc := _source(CONTROLLER)
+	for gone in ["INFILTRATE_MIN_ENEMY_DIST_M", "REPEL_AMBUSHERS_DIST_IN", "BEACON_EPS_M", "func beacon_radius_m(",
+			"const RULE_AMBUSH :=", "RULE_AMBUSH_REDEPLOY"]:
+		assert_bool(sc.contains(gone)).override_failure_message("solo_controller.gd still holds %s" % gone).is_false()
