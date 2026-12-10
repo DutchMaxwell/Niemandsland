@@ -71,7 +71,7 @@ func test_the_door_answers_every_army_book_carrier_as_the_table_did() -> void:
 					cases += 1
 					var tag := "%s/%s %s @%d" % [system, faction, str(rules), epoch]
 					var has_entry := not RulesRegistry.lookup(system, faction, "Reinforcement").is_empty()
-					var carrier := CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(gu, false), "Reinforcement") and has_entry
+					var carrier: bool = CoreActivation.rules_core().rules_has_exact(AiEv.rules_view(gu, false), "Reinforcement") and has_entry
 					if carrier:
 						mapped += 1
 					# Ring and date never depend on the carrier; the band does only where the rules map holds the rule.
