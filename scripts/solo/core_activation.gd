@@ -223,7 +223,10 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1) ->
 	AiActRecorder._stamp_gate_reads(state, plain)
 	_stamp_spent_ignore_feats(state, plain)
 	_stamp_step_ledger(state, plain, sc)
-	return int(core.capture_plain(plain))
+	var h := int(core.capture_plain(plain))
+	if h != 0:
+		_reach_adopt(sc, core, h)
+	return h
 
 
 ## C-10: the table's round stamps and latches `_ledger_of` does not carry, the table property each is read from (the State name where
@@ -4250,12 +4253,37 @@ static func shoot_reach(sc: SoloController, shooter: GameUnit, target: GameUnit,
 	return out
 
 
-## The board `shoot_reach` reads, captured once and kept while nothing it reads has changed: the reach depends on the units
-## on the table, their rules, alive models, joined heroes, the moved-this-round stamp and spell records, and the round -
-## never on positions - so the AI's many reach reads within one decision share one capture.
+## The board `shoot_reach` reads, kept while nothing it reads has changed: the reach depends on the units on the table,
+## their rules, alive models, joined heroes, reserve state, the moved-this-round stamp and spell records, and the round -
+## never on positions - so the AI's many reach reads within one decision share one board. Every capture refreshes it (a
+## copy, `NmlCore.clone`), so the activation's own capture serves the decision that follows; `fresh` captures anew.
 static func _reach_board(sc: SoloController, fresh: bool) -> int:
 	if sc == null or sc.army_manager == null or sc._core_node_ready() == null:
 		return 0
+	if fresh and _reach_h != 0 and is_instance_valid(_reach_owner):
+		_reach_owner.release(_reach_h)   # a released handle is a no-op to release again
+		_reach_h = 0
+	if _reach_h == 0 or _reach_owner != sc._core_node_ready() or _reach_sig != _reach_signature(sc):
+		var h := capture_sc(sc)   # adopts a copy of its board as the reach board
+		if h != 0:
+			sc._core_node_ready().release(h)
+	return _reach_h if _reach_owner == sc._core_node_ready() else 0
+
+
+## `capture_sc`'s board `h` becomes the reach board when the reach's inputs changed since the last one (a copy: the caller
+## releases its own handle).
+static func _reach_adopt(sc: SoloController, core: Object, h: int) -> void:
+	var sig := _reach_signature(sc)
+	if _reach_h != 0 and _reach_owner == core and _reach_sig == sig:
+		return
+	if _reach_h != 0 and is_instance_valid(_reach_owner):
+		_reach_owner.release(_reach_h)
+	_reach_h = int(core.clone(h))
+	_reach_sig = sig
+	_reach_owner = core
+
+
+static func _reach_signature(sc: SoloController) -> int:
 	var parts: Array = [sc.army_manager.current_round, AiActRecorder.rules_epoch]
 	for u in sc.army_manager.game_units.values():
 		var gu := u as GameUnit
@@ -4263,15 +4291,7 @@ static func _reach_board(sc: SoloController, fresh: bool) -> int:
 			gu.unit_properties.get("act_moved_round", -1), gu.unit_properties.get("spell_records", []),
 			gu.unit_properties.get("item_grants", {}),
 			gu.get_attached_heroes().map(func(x: Variant) -> String: return (x as GameUnit).unit_id)])
-	var sig := hash(parts)
-	if not fresh and _reach_h != 0 and sig == _reach_sig and _reach_owner == sc._core_node_ready():
-		return _reach_h
-	if _reach_h != 0 and is_instance_valid(_reach_owner):
-		_reach_owner.release(_reach_h)
-	_reach_h = capture_sc(sc)
-	_reach_sig = sig
-	_reach_owner = sc._core_node_ready()
-	return _reach_h
+	return hash(parts)
 
 
 static var _reach_h := 0
