@@ -624,9 +624,8 @@
   "tag_vocabulary": "erlkoenig live_helper table_live tree gd_search table_dead tools_only test_only dead",
   "planner_tags": {
     "scripts/solo/ai_combat_math.gd": {
-      "live_helper": "success_chance",
       "table_dead": "hit_mod_worth_logging",
-      "table_live": "_ints armored_defense at_or_below_half battleborn_recovers cond_met conditional_ap_bonus count_blocks covered_defense deadly_multiplier deadly_regen_dealt fortified_ap guarded_defense melee_hit_modifier modified_hit_target pierce_ignores reliable_quality save_target shielded_defense shooting_hit_modifier shown_target thrust_to_hit",
+      "table_live": "battleborn_recovers cond_met conditional_ap_bonus deadly_multiplier deadly_regen_dealt melee_hit_modifier modified_hit_target pierce_ignores reliable_quality shooting_hit_modifier shown_target thrust_to_hit",
       "tree": "impact_total_dice shrouded_reach"
     },
     "scripts/solo/ai_ev.gd": {

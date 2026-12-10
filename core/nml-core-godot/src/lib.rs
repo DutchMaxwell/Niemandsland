@@ -1887,6 +1887,66 @@ impl NmlCore {
         nml_core::deployment::phase_quota(&share.to_string(), n(total), n(placed)) as i64
     }
 
+    // ------------------------------------------------------------ combat primitives --
+    // The AI estimate's save-side numbers, asked of the core (`nml_core::combat`): each door calls the core function it
+    // names. The defence folds use the summed-modifier reading (`DEF_FLOOR_SUMMED`): the estimate never floors a step.
+
+    /// The chance one die meets `target`: a 6 always succeeds, a 1 always fails (`combat::success_chance`).
+    #[func]
+    fn combat_success_chance(&self, target: i64) -> f64 {
+        nml_core::combat::success_chance(target)
+    }
+
+    /// Defense worsened by AP, the raw sum (`combat::save_target`); its one clamp is the reader's (the chance above).
+    #[func]
+    fn combat_save_target(&self, defense: i64, ap: i64) -> i64 {
+        nml_core::combat::save_target(defense, ap)
+    }
+
+    /// How many `faces` succeed at `target`: a 6 always, a 1 never, 0 = no target (`dice::faces_to_hits`).
+    #[func]
+    fn combat_faces_to_hits(&self, faces: PackedInt64Array, target: i64) -> i64 {
+        let faces: Vec<u8> = faces.as_slice().iter().map(|&f| f.clamp(0, 255) as u8).collect();
+        nml_core::dice::faces_to_hits(&faces, target.clamp(0, 255) as u8) as i64
+    }
+
+    /// Defense after Shielded's +1 (`combat::shielded_defense` with the core's `SHIELDED_DEFENSE_BONUS`).
+    #[func]
+    fn combat_shielded_defense(&self, defense: i64, shielded: bool) -> i64 {
+        let bonus = if shielded { nml_core::combat::SHIELDED_DEFENSE_BONUS } else { 0 };
+        nml_core::combat::shielded_defense(defense, bonus, nml_core::unit::DEF_FLOOR_SUMMED)
+    }
+
+    /// Defense after Cover (`combat::covered_defense`).
+    #[func]
+    fn combat_covered_defense(&self, defense: i64, in_cover: bool) -> i64 {
+        nml_core::combat::covered_defense(defense, in_cover, nml_core::unit::DEF_FLOOR_SUMMED)
+    }
+
+    /// Defense after the Guarded family's +1, `applies` = the caller's range gate (`combat::guarded_defense`).
+    #[func]
+    fn combat_guarded_defense(&self, defense: i64, applies: bool) -> i64 {
+        nml_core::combat::guarded_defense(defense, applies, nml_core::unit::DEF_FLOOR_SUMMED)
+    }
+
+    /// Defense under Armor(X), best of the two (`combat::armored_defense`).
+    #[func]
+    fn combat_armored_defense(&self, defense: i64, armor_x: i64) -> i64 {
+        nml_core::combat::armored_defense(defense, armor_x)
+    }
+
+    /// A hit's AP against a Fortified defender, min 0 (`combat::fortified_ap`).
+    #[func]
+    fn combat_fortified_ap(&self, ap: i64, is_fortified: bool) -> i64 {
+        nml_core::combat::fortified_ap(ap, is_fortified)
+    }
+
+    /// Whether `alive` of `total` is at or below half strength (`combat::at_or_below_half`).
+    #[func]
+    fn combat_at_or_below_half(&self, alive: i64, total: i64) -> bool {
+        nml_core::combat::at_or_below_half(alive, total)
+    }
+
     #[func]
     fn live_handles(&self) -> i64 {
         self.slab.iter().filter(|s| s.is_some()).count() as i64

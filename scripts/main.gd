@@ -6824,14 +6824,14 @@ func _solo_defense_holder(unit: GameUnit) -> GameUnit:
 	return null
 
 
-## The unit's Defense after Armor(X) ("counts as having Defense X+", best-of — AiCombatMath.armored_defense,
-## the same math the EV context uses). Equals get_defense() for unarmored units. Reads the chain member
+## The unit's Defense after Armor(X) ("counts as having Defense X+", best-of — the core's combat_armored_defense,
+## the same door the EV context asks). Equals get_defense() for unarmored units. Reads the chain member
 ## that actually holds the models (G4-T2): a dead host with a living hero saves on the hero's Defense.
 func _solo_armored_defense(target: GameUnit) -> int:
 	var holder: GameUnit = _solo_defense_holder(target)
 	if holder == null:
 		return 0
-	return AiCombatMath.armored_defense(holder.get_defense(), _solo_armor_rating(holder))
+	return int(CoreActivation.rules_core().combat_armored_defense(holder.get_defense(), _solo_armor_rating(holder)))
 
 
 ## Battle-log Armor(X) when it actually improves the working Defense (visible rule application, wave 5).
@@ -7772,7 +7772,7 @@ func _solo_prompt_saves(attacker: GameUnit, target: GameUnit, weapon_name: Strin
 func _solo_ask_saves(attacker: GameUnit, target: GameUnit, weapon_name: String, hits: int, defense: int, ap: int) -> void:
 	var defender_lbl: String = _roller_label(target)
 	if not _solo_auto_saves:
-		var ap_note: String = (" (AP %d → save on %d+)" % [ap, AiCombatMath.save_target(defense, ap)]) if ap > 0 else " (save on %d+)" % AiCombatMath.shown_target(defense)
+		var ap_note: String = (" (AP %d → save on %d+)" % [ap, AiCombatMath.shown_target(int(CoreActivation.rules_core().combat_save_target(defense, ap)))]) if ap > 0 else " (save on %d+)" % AiCombatMath.shown_target(defense)
 		# Saves are not optional — one clear action, no cancel button. UI audit 2026-07-24: ESC used to
 		# lock the board here (the MOST frequent solo prompt); on the card ESC answers too, and either
 		# way we roll.
