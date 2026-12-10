@@ -225,7 +225,7 @@ static func capture_sc(sc: SoloController, stamp := Callable(), viewer := -1) ->
 	_stamp_step_ledger(state, plain, sc)
 	var h := int(core.capture_plain(plain))
 	if h != 0:
-		_reach_adopt(sc, core, plain)
+		_reach_adopt(sc, core, h)
 	return h
 
 
@@ -4240,39 +4240,30 @@ static func shoot_reach(sc: SoloController, shooter: GameUnit, target: GameUnit,
 	var core: Object = sc._core_node_ready() if sc != null and sc.army_manager != null else null
 	if core == null:
 		return out
-	var sig := _reach_signature(sc)
-	if _reach_core_id != core.get_instance_id() or _reach_sig != sig:
-		_reach_plain = {}
-		_reach_memo.clear()
-	var key := [shooter.unit_id if shooter != null else "", target.unit_id if target != null else "", range_in, with_bonus]
-	var r: Variant = _reach_memo.get(key)
-	if r == null:
-		# The board: the last capture's plain state while the reach's inputs are unchanged, else a fresh capture (which
-		# keeps its plain state for the next read). Either handle is released before this returns - the reach keeps no
-		# live handle.
-		var h := int(core.capture_plain(_reach_plain)) if not _reach_plain.is_empty() else capture_sc(sc)
+	if _reach_core_id != core.get_instance_id() or _reach_sig != _reach_signature(sc):
+		var h := capture_sc(sc)   # adopts its board as the reach board
 		if h == 0:
 			return out
-		r = core.shoot_reach(h, key[0], key[1], range_in, with_bonus, AiActRecorder.rules_epoch)
 		core.release(h)
-		_reach_memo[key] = r
-	if bool((r as Dictionary).get("ok", false)):
+	var r: Dictionary = core.shoot_reach_board(shooter.unit_id if shooter != null else "",
+		target.unit_id if target != null else "", range_in, with_bonus, AiActRecorder.rules_epoch)
+	if bool(r.get("ok", false)):
 		out.merge(r, true)
 	return out
 
 
-## `capture_sc`'s plain state becomes the reach board while the reach's inputs stay unchanged: the reach depends on the
-## units on the table, their rules, alive models, joined heroes, reserve state, the moved-this-round stamp and spell
-## records, and the round - never on positions - so the AI's many reach reads within one decision share one capture.
-## Plain data only: the core keeps no handle for it.
-static func _reach_adopt(sc: SoloController, core: Object, plain: Dictionary) -> void:
+## `capture_sc`'s board becomes the core's reach board (`NmlCore.reach_board_adopt`: a copy kept outside the handle
+## slab - no live handle, and it dies with the core object) when the reach's inputs changed since the last one. The
+## reach depends on the units on the table, their rules, alive models, joined heroes, reserve state, the
+## moved-this-round stamp and spell records, and the round - never on positions - so the AI's many reach reads within
+## one decision share one capture.
+static func _reach_adopt(sc: SoloController, core: Object, h: int) -> void:
 	var sig := _reach_signature(sc)
-	if _reach_core_id == core.get_instance_id() and _reach_sig == sig and not _reach_plain.is_empty():
+	if _reach_core_id == core.get_instance_id() and _reach_sig == sig:
 		return
-	_reach_plain = plain
-	_reach_memo.clear()
-	_reach_sig = sig
-	_reach_core_id = core.get_instance_id()
+	if bool(core.reach_board_adopt(h)):
+		_reach_sig = sig
+		_reach_core_id = core.get_instance_id()
 
 
 static func _reach_signature(sc: SoloController) -> int:
@@ -4286,8 +4277,6 @@ static func _reach_signature(sc: SoloController) -> int:
 	return hash(parts)
 
 
-static var _reach_plain: Dictionary = {}
-static var _reach_memo: Dictionary = {}
 static var _reach_sig := 0
 static var _reach_core_id := 0
 
