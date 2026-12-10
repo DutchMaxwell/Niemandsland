@@ -503,10 +503,10 @@ static func _with(base: Dictionary, patch: Dictionary) -> Dictionary:
 
 
 ## Puts a freshly booted main.tscn into the state the grid needs and proves the OLD table path is active: the
-## kill switch was set by the caller (env) but CoreActivation caches its decision once, so the cache is dropped
-## here. False = the one-core flag is on; the caller must not record anything then.
+## environment kill switch is retired (it no longer turns the core off), so the old path is pinned through the tests'
+## seam `CoreActivation._env` until the drops delete it. False = the one-core flag is on; the caller must not record then.
 static func configure(main: Node, door := false) -> bool:
-	CoreActivation._env = 1 if door else -1
+	CoreActivation._env = 1 if door else 0
 	if CoreActivation.enabled() != door:
 		return false
 	SoloHarness.start(main, [2])

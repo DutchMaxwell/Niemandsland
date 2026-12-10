@@ -1471,6 +1471,44 @@ impl NmlCore {
         nml_core::deployment::may_ambush_redeploy(&crate::plain::profile_of(&profile), alive, used, in_reserve, attached)
     }
 
+    /// D7 (D4) — the round an Ambush Re-Deployment withdrawal of `profile` in round `round` returns in; 0 = it may not
+    /// withdraw now (`deployment::ambush_redeploy_return_round`).
+    #[func]
+    fn ambush_redeploy_return_round(&self, profile: VarDictionary, alive: bool, used: bool, in_reserve: bool, attached: bool, round: i64) -> i64 {
+        nml_core::deployment::ambush_redeploy_return_round(&crate::plain::profile_of(&profile), alive, used, in_reserve, attached, round)
+    }
+
+    /// D7 (D4) — the Reinforcement judge (`deployment::reinforcement_refusal`). `own` = the unit's rule lines, `heroes` = one
+    /// rule-line array per joined hero; a line is a String or a `{name}` Dictionary. Answers `{reason, hero}`: reason ""
+    /// (the rule may fire), "no_rule", "hero_lacks" (hero = the index into `heroes`), "on_the_way", "spent" or "not_shaken".
+    #[func]
+    fn reinforcement_refusal(&self, own: VarArray, heroes: VarArray, due: bool, spent: bool, shaken: bool, destroyed: bool) -> VarDictionary {
+        use nml_core::deployment::ReinforcementRefusal as R;
+        let lines = |a: &VarArray| -> Vec<String> {
+            a.iter_shared()
+                .map(|v| match v.try_to::<VarDictionary>() {
+                    Ok(d) => d.get("name").map(|n| n.to_string()).unwrap_or_default(),
+                    Err(_) => v.to_string(),
+                })
+                .collect()
+        };
+        let heroes: Vec<Vec<String>> =
+            heroes.iter_shared().map(|h| lines(&h.try_to::<VarArray>().unwrap_or_default())).collect();
+        let answer = nml_core::deployment::reinforcement_refusal(&lines(&own), &heroes, due, spent, shaken, destroyed);
+        let (reason, hero) = match answer {
+            None => ("", -1),
+            Some(R::NoRule) => ("no_rule", -1),
+            Some(R::HeroLacks(i)) => ("hero_lacks", i as i64),
+            Some(R::OnTheWay) => ("on_the_way", -1),
+            Some(R::Spent) => ("spent", -1),
+            Some(R::NotShakenNorDestroyed) => ("not_shaken", -1),
+        };
+        let mut d = VarDictionary::new();
+        d.set("reason", &GString::from(reason));
+        d.set("hero", hero);
+        d
+    }
+
     /// The two nearest LIVING friendly units of `others` (each `[key, player, alive, Vector2 centre]`, world XZ metres) for a
     /// unit of `player` at `at`, ties by key - the default picks of a skirmish aura (`rules::default_command_picks_of`).
     #[func]
@@ -1914,6 +1952,14 @@ impl NmlCore {
         self.deploy_fill(capacities, needs, state)
     }
 
+    /// P-4 — one side's deployment setup after the roll-off winner picked the edges: `query_json` = `{mission,
+    /// ai_neg_z, ai_slot, human_slot, w_m, d_m, depth_m}`. Returns `{"zone": [x, z, w, h]` (the side's strip, metres)`,
+    /// "marker_owners": [-Z owner, +Z owner]` (owned-marker missions) `| []}`; `{}` + `last_error()` on a bad query.
+    #[func]
+    fn deploy_side_setup(&mut self, query_json: GString) -> VarDictionary {
+        self.deploy_call("deploy_side_setup", || deploycall::side_setup(&query_json.to_string()))
+    }
+
     /// D6: whose deployment turn it is at this hand-over (`deployment::deploy_next`). `query_json` = a `TurnState`:
     /// `first`, `stage`, `last` (slot or null), `phases` ([[side 0|1, share]]), `phase_i`, `phase_done`, `main_total`,
     /// `main_placed`, `scouts_total`, `scouts_placed`, `out`, `scouts_out`, `reserve` ([slot 1, slot 2] each). Returns
@@ -2280,6 +2326,41 @@ impl NmlCore {
             is_charging: bool, dist_in: f64, melee: bool, target: VarDictionary) -> bool {
         let c = nml_core::unit::CondAp { condition: condition.to_string(), threshold, ..Default::default() };
         nml_core::combat::cond_met(&c, &cond_target_of(target_tough, target_defense, &target), is_charging, dist_in, melee)
+    }
+
+    // ------------------------------------------------------------ weapon profiles --
+    // The table's weapon profiles (`AiShooting`), built by the core (`unit::table_profiles`, `unit::rules_have`,
+    // `unit::rules_rating`). A weapon is an OPRWeapon or a dictionary with `name`, `range_value`, `attacks`, `count` and
+    // `special_rules`; an absent field reads "Weapon", 0, 1, 1 and no rules.
+
+    /// The profiles of `weapons`: `list` 0 = the ranged weapons reaching `dist_in`, 1 = melee, 2 = strafing. Each is the
+    /// table's profile dictionary (`name`, `attacks`, `count`, `ap`, the rule flags and ratings, `range`, `rules`, and
+    /// `printed_range` on an Assault weapon's melee copy); `rules` is the first weapon's own rule array. `weapons` is any
+    /// array, typed or not (a unit's `Array[OPRWeapon]` arrives typed).
+    #[func]
+    fn weapon_profiles(&self, weapons: Variant, list: i64, dist_in: f64, rules_epoch: i64) -> VarArray {
+        let src: Vec<(nml_core::state::Weapon, Variant)> =
+            plain::any_array(&weapons).iter_shared().map(|w| weapon_of(&w)).collect();
+        let plain: Vec<nml_core::state::Weapon> = src.iter().map(|(w, _)| w.clone()).collect();
+        let list = match list {
+            0 => nml_core::unit::TableList::Ranged { dist_in },
+            1 => nml_core::unit::TableList::Melee,
+            _ => nml_core::unit::TableList::Strafing,
+        };
+        nml_core::unit::table_profiles(&plain, list, u32::try_from(rules_epoch).unwrap_or(0)).iter()
+            .map(|(i, p)| table_profile_out(p, &src[*i].1).to_variant()).collect()
+    }
+
+    /// Whether `weapon` carries the rule `rule`, exact name or its parametrised form (`unit::rules_have`).
+    #[func]
+    fn weapon_has_rule(&self, weapon: Variant, rule: GString) -> bool {
+        nml_core::unit::rules_have(&rule_strings(&weapon_rules(&weapon)), &rule.to_string())
+    }
+
+    /// X of `weapon`'s rule "`rule`(X)", 0 when absent (`unit::rules_rating`).
+    #[func]
+    fn weapon_rating(&self, weapon: Variant, rule: GString) -> i64 {
+        nml_core::unit::rules_rating(&rule_strings(&weapon_rules(&weapon)), &rule.to_string())
     }
 
     #[func]
@@ -2850,6 +2931,76 @@ fn cond_target_of(tough: i64, defense: i64, t: &VarDictionary) -> nml_core::comb
         near_terrain: b("near_terrain"),
         attacker_closest: b("attacker_closest"),
     }
+}
+
+/// A weapon rule list as strings (`str()` of each entry, the table's reading).
+fn rule_strings(rules: &VarArray) -> Vec<String> {
+    rules.iter_shared().map(|r| r.stringify().to_string()).collect()
+}
+
+/// One field of a table weapon (an OPRWeapon or a dictionary); None when absent or null.
+fn weapon_field(w: &Variant, k: &str) -> Option<Variant> {
+    if !matches!(w.get_type(), VariantType::OBJECT | VariantType::DICTIONARY) {
+        return None;
+    }
+    let v = w.call("get", &[k.to_variant()]);
+    (!v.is_nil()).then_some(v)
+}
+
+/// A table weapon's own rule array (`special_rules`), an empty array when absent.
+fn weapon_rules(w: &Variant) -> VarArray {
+    weapon_field(w, "special_rules").map(|v| plain::any_array(&v)).unwrap_or_default()
+}
+
+/// One table weapon (an OPRWeapon or a dictionary) as the core's `Weapon`, plus its own rule array: `AiShooting`'s field
+/// readers, an absent field reading the table's fallback.
+fn weapon_of(w: &Variant) -> (nml_core::state::Weapon, Variant) {
+    let field = |k: &str| weapon_field(w, k);
+    let rules_v = field("special_rules").unwrap_or_else(|| VarArray::new().to_variant());
+    let weapon = nml_core::state::Weapon {
+        name: field("name").map(|v| v.stringify().to_string()).unwrap_or_else(|| "Weapon".to_string()),
+        range: field("range_value").map(|v| plain::int(&v)).unwrap_or(0) as f64,
+        attacks: field("attacks").map(|v| plain::int(&v)).unwrap_or(1),
+        count: field("count").map(|v| plain::int(&v)).unwrap_or(1),
+        ap: 0,
+        rules: rule_strings(&plain::any_array(&rules_v)),
+    };
+    (weapon, rules_v)
+}
+
+/// The table's profile dictionary of one core profile: the keys the table's readers use, in the order the table wrote them.
+fn table_profile_out(p: &nml_core::unit::ShootProfile, rules: &Variant) -> VarDictionary {
+    let mut d = VarDictionary::new();
+    d.set("name", &GString::from(&p.name));
+    d.set("attacks", p.attacks);
+    d.set("count", p.count);
+    d.set("ap", p.ap);
+    d.set("hazardous", p.hazardous);
+    d.set("deadly", p.deadly);
+    d.set("relentless", p.relentless);
+    d.set("blast", p.blast);
+    d.set("reliable", p.reliable);
+    d.set("strafing", p.strafing);
+    d.set("ignores_cover", p.ignores_cover);
+    d.set("precise", p.precise);
+    d.set("imprecise", p.imprecise);
+    d.set("surge", p.surge);
+    d.set("rending", p.rending);
+    d.set("bane", p.bane);
+    d.set("thrust", p.thrust);
+    d.set("unstoppable", p.unstoppable);
+    d.set("counter", p.counter);
+    d.set("destructive", p.destructive);
+    d.set("shred", p.shred);
+    d.set("indirect", p.indirect);
+    d.set("limited", p.limited);
+    d.set("takedown", p.takedown);
+    d.set("range", p.range);
+    d.set("rules", rules);
+    if p.printed_range > 0 {
+        d.set("printed_range", p.printed_range);
+    }
+    d
 }
 
 /// The table's activation step path seams, layered on top of the header epoch's seams.

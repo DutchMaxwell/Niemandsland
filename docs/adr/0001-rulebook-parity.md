@@ -17,8 +17,8 @@ Engine play (an AI seat, an agreed Automatic online room, and behind its switch 
 Automatic table) now resolves through the core. The table reaches it through one door,
 `scripts/solo/core_activation.gd` (`CoreActivation`): every path that may resolve through the
 core asks `applies` / `enabled` first, `engine_offered` offers Solo and Automatic only while the
-`NmlCore` extension is loaded, and `NML_ONE_CORE_ACTIVATION=0` (or `off`) is the kill switch back
-to the table path. Manual rooms never enter the door.
+`NmlCore` extension is loaded. `NML_ONE_CORE_ACTIVATION=0` (or `off`) was the kill switch back to
+the table path; it is retired and ignored (the rules core always runs). Manual rooms never enter the door.
 
 ## Decision
 
