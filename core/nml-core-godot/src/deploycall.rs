@@ -59,6 +59,16 @@ pub fn arrival(query_json: &str) -> Result<VarDictionary, String> {
     Ok(d)
 }
 
+/// D7 — one held unit's arrival window: `{"earliest" (`deployment::arrival_round`), "now" (`deployment::may_arrive` at
+/// `round`)}`.
+pub fn window(row_json: &str, round: i64) -> Result<VarDictionary, String> {
+    let u = parse::<deployment::HeldReserve>(row_json)?;
+    let mut d = VarDictionary::new();
+    d.set("earliest", deployment::arrival_round(&u));
+    d.set("now", deployment::may_arrive(&u, round));
+    Ok(d)
+}
+
 /// The side's draw phase after the fill (`split_into_groups`, `assign_sections`, `placement_order`) on the stream
 /// at `state`: `units_json` = one `[scout, ambush]` row per deployable unit (alive, unattached, not riding), in list
 /// order. Returns `{"section_of": [..per unit..], "main": [..], "scouts": [..] (unit indices in deploy order), "state"}`.
