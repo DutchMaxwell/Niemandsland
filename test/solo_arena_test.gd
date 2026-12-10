@@ -128,28 +128,25 @@ func test_default_null_difficulty_is_the_sharp_pick() -> void:
 # passes SoloController.roll_off() through to main._solo_run_both_ai_game(first_opener).
 
 func test_roll_off_high_die_wins_and_a_tie_rerolls() -> void:
+	# The rules core rolls on the controller's stream (DeploymentRollOff.core_roll): a seed whose first pair TIES must
+	# re-roll it, leave one decision record per pair, and give the slot of the higher die of the last pair.
+	var tie_seed := -1
+	for s in 200:
+		var probe := RandomNumberGenerator.new()
+		probe.seed = s
+		if (DeploymentRollOff.core_roll(probe)["attempts"] as Array).size() > 1:
+			tie_seed = s
+			break
+	assert_int(tie_seed).override_failure_message("no seed below 200 opens with a tie").is_not_equal(-1)
 	var solo: SoloController = auto_free(SoloController.new())
 	add_child(solo)
-	# Scripted dice: the first pair TIES (3,3) → the official procedure re-rolls; the second pair is
-	# decisive (5 vs 2) → P1 wins. Exactly 4 dice must have been consumed (the tie really re-rolled).
-	var script: Array = [3, 3, 5, 2]
-	var drawn := {"n": 0}
-	var roller := func() -> int:
-		drawn["n"] = int(drawn["n"]) + 1
-		return int(script[int(drawn["n"]) - 1])
-	assert_int(solo.roll_off(roller)).is_equal(1)
-	assert_int(int(drawn["n"])).is_equal(4)
+	solo._rng.seed = tie_seed
+	var w: int = solo.roll_off()
 	var records: Array = solo.drain_decisions()
-	assert_int(records.size()).is_equal(2)   # one record per pair: the tie, then the decisive roll
+	assert_int(records.size()).is_greater(1)   # one record per pair: the tie, then the decisive roll
 	assert_str(str((records[0] as Dictionary).get("chosen"))).contains("re-roll")
-	# A decisive first pair with P2 higher → P2 wins after exactly one pair.
-	var script2: Array = [2, 6]
-	var drawn2 := {"n": 0}
-	var roller2 := func() -> int:
-		drawn2["n"] = int(drawn2["n"]) + 1
-		return int(script2[int(drawn2["n"]) - 1])
-	assert_int(solo.roll_off(roller2)).is_equal(2)
-	assert_int(int(drawn2["n"])).is_equal(2)
+	var last: Dictionary = (records.back() as Dictionary)["data"]
+	assert_int(w).is_equal(1 if int(last["p1"]) > int(last["p2"]) else 2)
 
 
 func test_roll_off_default_rng_is_seed_reproducible() -> void:

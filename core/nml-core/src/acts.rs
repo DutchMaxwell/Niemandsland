@@ -1043,7 +1043,19 @@ pub const EPOCH_128_DEPLOY_COHERENCY_HEIGHT: u32 = 128;
 ///   host; from 129 it rolls the host's and its joined heroes' wounds (`morale_wounds_left`, as the morale doors always did)
 ///   and lands them host first, heroes last (`land_pool_wounds`, Tough: "Heroes must be assigned wounds last").
 pub const EPOCH_129_NO_RETREAT_UNIT: u32 = 129;
-pub const CURRENT_RULES_EPOCH: u32 = 129;
+/// EPOCH 130 (the Speed Feat family): `CURRENT_RULES_EPOCH` is bumped to 130 and the recorder mirror (`act_recorder.gd`)
+/// stamps 130 in the same change (129 is assigned to the No Retreat fix). Records stamped 128 or below replay byte-exact.
+/// - Speed Feat: "Once per game, when this unit moves, you may use this rule so that all models with this rule in it move
+///   +2" when using Advance actions and +4" when using Rush/Charge actions." Speed Feat Aura (GF / AoF): "This model and its
+///   unit get Speed Feat."; (GFF / AoFS): "This model's unit and up to 2 friendly units picked before the start of the game
+///   get Speed Feat." The aura hands the unit THE Speed Feat: one spend per unit. GFF / AoFS register the aura entry as a
+///   once-per-game Quick of its own, so the table spent it under the aura's name and the core's latch (the feat's own name
+///   in `feats_used`) stayed open. From 130 the latch reads the family: a carried aura entry that grants the feat closes it.
+/// - "you may use this rule": the spend is the player's choice. The endgame auto-spend (`rounds_left <= 2`) is the AI's
+///   choice built into the band; from 130 it skips a human seat (`Seams::human_seats`, set per game by the table), whose
+///   feat is spent through `NmlCore.speed_feat_spend`. AI seats and the search keep the auto-spend.
+pub const EPOCH_130_SPEED_FEAT_FAMILY: u32 = 130;
+pub const CURRENT_RULES_EPOCH: u32 = 130;
 /// The GROUNDED STEALTH gate (15.09., D-STEALTH): the Stealth family's
 /// terrain-conditional alias (`Grounded Stealth | primitive Stealth,
 /// hit_penalty 1, terrain_within_in 1` — aofs hidden_syndicates, gf/gff
@@ -2442,7 +2454,7 @@ mod tests {
     /// new, bumped epoch.
     #[test]
     fn epoch_7_bump_keeps_the_six_epoch_3_families_frozen() {
-        assert_eq!(CURRENT_RULES_EPOCH, 129, "the live epoch is EPOCH_129_NO_RETREAT_UNIT");
+        assert_eq!(CURRENT_RULES_EPOCH, 130, "the live epoch is EPOCH_130_SPEED_FEAT_FAMILY");
         assert_eq!(EPOCH_3_TABLE_RULES, 3, "the six epoch-3 families stay frozen at 3, forever");
         assert!(
             rule_on(3, EPOCH_3_TABLE_RULES),
@@ -2452,11 +2464,11 @@ mod tests {
             !rule_on(3, EPOCH_7_TABLE_RULES),
             "a record at epoch 3 gets none of wave 4's rules"
         );
-        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":129}}"#;
+        let head = r#"{"kind":"header","profiles":{},"knobs":{"rules_epoch":130}}"#;
         let header = read_act_header(head).expect("a fresh-epoch header parses");
         assert_eq!(
             header.knobs.rules_epoch, CURRENT_RULES_EPOCH,
-            "a fresh play_game() now stamps the bumped epoch, 129"
+            "a fresh play_game() now stamps the bumped epoch, 130"
         );
     }
 

@@ -3227,6 +3227,23 @@ static func _land_pools(main, gu: GameUnit, d: Dictionary) -> void:
 		if not (_beat_actor != null and BEAT_POOLS.has(key)) and not (key == "spot_markers" and value > was):   # R5: the core places every Spotter marker
 			push_error("CoreActivation.land_delta: %s.%s differs (table %d, core %d)" % [gu.get_name(), key, was, value])
 		main._sync_unit_property(gu, key, value)
+		if key == "spot_markers" and (was > 0) != (value > 0):
+			spot_token(main, gu, value > 0)
+
+
+## The visible "Spotted" token on `gu` (data, visual and the marker channel to the peers): on with its first Precision Spotter
+## marker, off with its last. The rules core places and spends the markers, so the token follows the count where it lands.
+static func spot_token(main, gu: GameUnit, on: bool) -> void:
+	var rmc: RadialMenuController = main.radial_menu_controller
+	if rmc == null or rmc.token_library == null:
+		return
+	if not on:
+		rmc.remove_library_token(gu, "Spotted")
+		return
+	if not rmc.token_library.has("Spotted"):
+		rmc.token_library.define("Spotted", Color(1.0, 0.55, 0.15), false,
+			"Precision Spotter mark — attackers may remove markers for +1 to hit each")
+	rmc.apply_library_token(gu, "Spotted")
 
 
 ## C-12: the two Piercing-Tag latches the delta now carries (inventory rows of the same names). The bearer's
@@ -3868,7 +3885,9 @@ static func human_charge(main, attacker: GameUnit, target: GameUnit, auto := fal
 		temp_h = capture(main, true, attacker)
 		if temp_h == 0: return false
 		h = temp_h
-		_merge_paid(t, {"start": true, "dangerous": true, "beats": true, "pre_melee": [main._solo_activation_self_wounds(attacker), maxi(0, pre_w - main._solo_unit_wounds_now(tu))]})
+		# The table paid the start and the Dangerous test; no table runs a player's pre-attack beats (one-core-beats DOOR-2b), so
+		# the core resolves them with the charge (a Spotter's 4+, Mend, ...): paid beats here skipped them without a word.
+		_merge_paid(t, {"start": true, "dangerous": true, "beats": false, "pre_melee": [main._solo_activation_self_wounds(attacker), maxi(0, pre_w - main._solo_unit_wounds_now(tu))]})
 	if auto:
 		t = t.filter(func(e: Dictionary) -> bool: return str(e["t"]) != "placed")
 	elif not t.any(func(e: Dictionary) -> bool: return str(e["t"]) == "placed"):
