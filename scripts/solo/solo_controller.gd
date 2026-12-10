@@ -91,13 +91,13 @@ static func marker_metadata(spec: Dictionary) -> Array:
 
 
 ## P-4 adapter: one side's deployment setup is the rules core's (`NmlCore.deploy_side_setup`): the side's strip at its
-## long edge (`zone`, [x, z, w, h] metres) and who owns the -Z / +Z marker of an owned-marker mission, written into
+## long edge (`zone`, [x, z, w, h] metres, the core's 12" deep) and who owns the -Z / +Z marker of an owned-marker mission, written into
 ## `mission_markers` here. Returns the answer; {} (pushed) when the core refuses: no strip, so the side queues nothing.
-static func deploy_side_setup(mission: String, ai_neg_z: bool, ai_slot: int, human_slot: int, w: float, d: float,
-		depth: float) -> Dictionary:
+static func deploy_side_setup(mission: String, ai_neg_z: bool, ai_slot: int, human_slot: int, w: float, d: float) \
+		-> Dictionary:
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var setup: Dictionary = core.call("deploy_side_setup", JSON.stringify({"mission": mission, "ai_neg_z": ai_neg_z,
-		"ai_slot": ai_slot, "human_slot": human_slot, "w_m": w, "d_m": d, "depth_m": depth}, "", false, true))
+		"ai_slot": ai_slot, "human_slot": human_slot, "w_m": w, "d_m": d}, "", false, true))
 	if setup.is_empty():
 		push_error("NmlCore.deploy_side_setup refused: %s" % str(core.call("last_error")))
 		return {}
@@ -9179,16 +9179,27 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	return main_queue.size() + scout_queue.size()
 
 
-## The AI side as the core's `deploy_side_units` reads it: one `[alive, attached, riding, capacity]` row per game unit
-## in list order. State facts only; the core decides who fills and who drops.
+## A side as the core's `deploy_side_units` reads it: one `[alive, attached, riding, capacity, scout, reserved]` row per
+## game unit in list order (`unit_in_reserve`). State facts only; the core decides who fills, drops and waits (Scout).
 func _deploy_side_rows(side: Array) -> String:
 	var rows: Array = []
 	for u in side:
 		var gu := u as GameUnit
-		rows.append([false, false, false, 0] if gu == null else [gu.get_alive_count() > 0,
+		rows.append([false, false, false, 0, false, false] if gu == null else [gu.get_alive_count() > 0,
 			gu.has_method("is_attached") and gu.is_attached(), army_manager.transport_of(gu) != null,
-			army_manager.transport_capacity(gu)])
+			army_manager.transport_capacity(gu), unit_has_scout(gu), unit_in_reserve(gu)])
 	return JSON.stringify(rows)
+
+
+## The units of `side` the Scout stage holds back (the core's `deploy_side_units` "scouts_aside"), in list order;
+## [] (pushed) when the core refuses.
+func scouts_set_aside(side: Array) -> Array:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var picked: Dictionary = core.call("deploy_side_units", _deploy_side_rows(side))
+	if picked.is_empty():
+		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
+		return []
+	return Array(picked["scouts_aside"]).map(func(i: int) -> GameUnit: return side[i])
 
 
 ## UX-12 (EPOCH_73_V36): the Scout band's depth in inches — 9" from the rules 3.6 epoch on, 12" below

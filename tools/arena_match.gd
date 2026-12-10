@@ -1053,7 +1053,7 @@ func _deploy_side(main: Node, solo: Node, table: Node, _terrain_overlay: Node, s
 	solo.human_slot = 2 if slot == 1 else 1
 	# The core sets the side up (P-4), as in the game: P1's strip at -Z, P2's at +Z, and the owned markers' owners.
 	var setup: Dictionary = SoloController.deploy_side_setup(_mission_id, slot == 1, slot, solo.human_slot,
-		table.table_size.x * 0.3048, table.table_size.y * 0.3048, 12.0 * IN2M)
+		table.table_size.x * 0.3048, table.table_size.y * 0.3048)
 	if setup.is_empty():
 		return   # fail closed (pushed): no strip, no deployment
 	var z: PackedFloat64Array = setup["zone"]
