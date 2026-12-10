@@ -73,15 +73,17 @@ func test_a_moved_shrouded_target_is_in_the_ai_reach() -> void:
 	assert_float(CoreActivation.reach_vs(_main.solo_controller, 24.0, line[1])).is_equal(24.0)
 
 
+## The hover note reads this seam with no shooter (`shoot_reach(sc, null, hovered, raw)`).
 func test_a_moved_shrouded_target_leaves_the_hover_reach_uncut() -> void:
 	var line := _line(2)
-	assert_str(_main._solo_reach_note(line[0], line[1])).is_equal("")
+	var r := CoreActivation.shoot_reach(_main.solo_controller, null, line[1], 24.0)
+	assert_float(float(r["reach_in"])).is_equal(24.0)
+	assert_str(str(r["shroud"])).is_equal("")
 
 
 func test_an_unmoved_shrouded_target_still_cuts_the_reach() -> void:
 	var line := _line(-1)
 	assert_object(_main.solo_controller.best_shoot_target_now(line[0])).is_null()
-	assert_str(_main._solo_reach_note(line[0], line[1])).is_equal(" · reach 20\" (Shrouded)")
 	var r := CoreActivation.shoot_reach(_main.solo_controller, line[0], line[1], 24.0)
 	assert_float(float(r["reach_in"])).is_equal(20.0)
 	assert_str(str(r["shroud"])).is_equal("Shrouded")
@@ -94,7 +96,6 @@ func test_an_aircraft_target_takes_twelve_inches_first() -> void:
 	var r := CoreActivation.shoot_reach(_main.solo_controller, line[0], line[1], 24.0)
 	assert_float(float(r["aircraft_cut_in"])).is_equal(12.0)
 	assert_float(float(r["reach_in"])).is_equal(12.0)
-	assert_str(_main._solo_reach_note(line[0], line[1])).is_equal(" · reach 12\" (Aircraft -12\")")
 	assert_int(CoreActivation.range_bonus_in(_main.solo_controller, line[0])).is_equal(0)
 
 
