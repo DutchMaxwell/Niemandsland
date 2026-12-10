@@ -5296,12 +5296,11 @@ func _vfx_player_volley(member: GameUnit, target: GameUnit, profile: Dictionary,
 ## at the start, the last is F-PRE-TOKENS' `grants_rule` list of the unit's live spell records).
 func _solo_unit_flags() -> Dictionary:
 	var flags := {}
-	var bonus := CoreActivation.range_bonuses(solo_controller, opr_army_manager.game_units.values())
 	for uid in opr_army_manager.game_units:
 		var u := opr_army_manager.game_units[uid] as GameUnit
 		var live: Array = u.get_alive_models()
 		flags[uid] = [u.get_alive_count(), u.is_shaken, live, live.map(func(m: Variant) -> int: return (m as ModelInstance).wounds_current),
-			bonus.get(u.unit_id, 0), AiActRecorder.granted_names(_solo_spell_mods.get(u.get_instance_id(), []))]
+			CoreActivation.boardless_range_bonus_in(u), AiActRecorder.granted_names(_solo_spell_mods.get(u.get_instance_id(), []))]
 	return flags
 
 

@@ -59,6 +59,8 @@ func test_hover_label_names_the_aircraft_reach_penalty(timeout := 120000) -> voi
 	shooter.source_data = opr
 	var flyer := E2EBoot.make_unit(_main, 2, "Flyer", [Vector3(0.3, 0, 0)])
 	flyer.unit_properties["special_rules"] = ["Aircraft"]
+	for u: GameUnit in [shooter, flyer]:   # the reach is the rules core's, read off the board the table holds
+		_main.opr_army_manager.game_units[u.unit_id] = u
 	var note: String = _main._solo_reach_note(shooter, flyer)
 	assert_str(note) \
 		.override_failure_message("#231 — hovering an Aircraft yields no reach note (got: '%s')" % note) \

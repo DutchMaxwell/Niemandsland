@@ -4258,20 +4258,6 @@ static func range_bonus_in(sc: SoloController, unit: GameUnit) -> int:
 	return int(shoot_reach(sc, unit, null)["bonus_in"])
 
 
-## `range_bonus_in` of every unit in `units` on ONE board capture: {unit_id: whole inches}; {} without a board.
-static func range_bonuses(sc: SoloController, units: Array) -> Dictionary:
-	var out := {}
-	var h := capture_sc(sc) if sc != null else 0
-	if h == 0:
-		return out
-	var core: Object = sc._core_node_ready()
-	for u in units:
-		var r: Dictionary = core.shoot_reach(h, (u as GameUnit).unit_id, "", 0.0, false, AiActRecorder.rules_epoch)
-		out[(u as GameUnit).unit_id] = int(r.get("bonus_in", 0.0))
-	core.release(h)
-	return out
-
-
 ## A unit's range bonus read with no board (the activation recorder's `prof`, the tools' stand-in units): its Royal Legion
 ## family from the rules core (`NmlCore.royal_legion_range_in`) plus the spell range tokens stamped on it
 ## (`spell_range_mod`). On the board the live answer is `range_bonus_in`.
