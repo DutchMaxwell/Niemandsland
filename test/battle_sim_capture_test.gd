@@ -134,6 +134,25 @@ func test_capture_marks_reserve_units_dormant() -> void:
 	assert_int(t["alive"]).is_equal(1)
 
 
+## D7 (M2): the snapshot's arrival round is the window the rules core opens, not "2 unless Rapid Ambush". Ambush
+## Re-Deployment (army books 3.6): "deploy it as if it had Ambush at the beginning of the next round" - its return
+## date; a mission reserve arrives in the round its roll succeeded and has no date before that roll.
+func test_capture_writes_the_true_arrival_round() -> void:
+	var back := _unit(2, [Vector3(30.0 * IN2M, 0, 0)], "Back")
+	back.unit_properties.merge({"ambush_reserve": true, "ambush_return_round": 4}, true)
+	var rolled := _unit(2, [Vector3(32.0 * IN2M, 0, 0)], "Rolled")
+	rolled.unit_properties.merge({"ambush_reserve": true, "mission_reserve": true, "mission_arrival_round": 3}, true)
+	var waiting := _unit(2, [Vector3(34.0 * IN2M, 0, 0)], "Waiting")
+	waiting.unit_properties.merge({"ambush_reserve": true, "mission_reserve": true}, true)
+	var units: Dictionary = BattleSim.capture(_army([back, rolled, waiting, _unit(1, [Vector3.ZERO], "Tank")]),
+		func() -> Array: return [], func(_i: int) -> int: return 0, 3, 4)["units"]
+	assert_int(int(units["Back"]["earliest_arrival_round"])) \
+		.override_failure_message("a Re-Deployment unit returns in round 4, its return date").is_equal(4)
+	assert_int(int(units["Rolled"]["earliest_arrival_round"])).is_equal(3)
+	assert_int(int(units["Waiting"]["earliest_arrival_round"])) \
+		.override_failure_message("no winning roll yet: no arrival date").is_equal(-1)
+
+
 func _opr_source(selection_id: String, join_to_unit: String) -> OPRApiClient.OPRUnit:
 	var opr := OPRApiClient.OPRUnit.new()
 	opr.selection_id = selection_id
