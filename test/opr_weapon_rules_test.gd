@@ -57,7 +57,7 @@ func test_flag_rules_stay_bare_names() -> void:
 
 func test_save_threshold_math_and_the_6_always_succeeds_floor() -> void:
 	# GF v3.5.1 AP(X): "Targets get -X to Defense rolls" → the save target is Defense + AP…
-	assert_int(AiCombatMath.save_target(4, 2)).is_equal(6)
+	assert_int(CoreActivation.rules_core().combat_save_target(4, 2)).is_equal(6)
 	# …and there is NO cap: Def 5 + AP 2 = 7 still leaves 6s succeeding ("rolls of 6 always succeed"),
 	# so a save can never become impossible.
 	assert_bool(DiceRules.is_success(6, 7, 0)).is_true()

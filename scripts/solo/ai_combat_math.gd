@@ -66,11 +66,6 @@ const ARTILLERY_TARGET_HIT_PENALTY: int = 2
 ## ANY attack (shooting and melee), with no range condition. Not in the core v3.5.1 PDF — army-book rule.
 const EVASIVE_HIT_PENALTY: int = 1
 
-## Shielded Defense-roll bonus (OPR army-book rule; official Army Forge rule text, verified from the
-## field-test list: "Units where all models have this rule get +1 to defense rolls against hits that are
-## not from spells."). The "not from spells" half is the rule's OWN scope — see HIT_SOURCE_SPELL.
-const SHIELDED_DEFENSE_BONUS: int = 1
-
 ## The SOURCE of a hit that reaches the save step. The core block step is source-neutral ("roll one die
 ## for every hit that the unit has taken"), and OPR names spells EXPLICITLY whenever a rule means them —
 ## so a Defense modifier applies to all three unless its own text limits it (maintainer rules ruling
@@ -95,36 +90,10 @@ const BANNER_MORALE_BONUS: int = 1
 const MUSICIAN_MOVE_BONUS_IN: float = 1.0
 
 
-## Coerce an untyped face array to the Array[int] DiceRules expects (callers pass plain [6,3,…] arrays).
-static func _ints(faces: Array) -> Array[int]:
-	var out: Array[int] = []
-	for f in faces:
-		out.append(int(f))
-	return out
-
-
 ## A running Defense/target as the player reads it: the one clamp of the summed modifiers (D21), so a
 ## logged "saves on" never says 1+ or 8+ (GF p.5: a natural 1 fails, a natural 6 succeeds).
 static func shown_target(value: int) -> int:
 	return clampi(value, BEST_HIT_TARGET, UNMODIFIED_SIX)
-
-
-## The defender's save target after AP: a die must reach Defense + AP to block (higher AP = harder save).
-static func save_target(defense: int, armor_piercing: int) -> int:
-	return clampi(defense + maxi(armor_piercing, 0), BEST_HIT_TARGET, UNMODIFIED_SIX)
-
-
-## Blocked hits from the defender's save roll: faces >= (Defense + AP).
-static func count_blocks(save_faces: Array, defense: int, armor_piercing: int) -> int:
-	return DiceRules.count_successes(_ints(save_faces), save_target(defense, armor_piercing), 0)
-
-
-## Probability a single d6 meets a success target (goal 003 P2 — the "expected damage" AI metric). OPR:
-## a face >= target succeeds, but a 6 ALWAYS succeeds and a 1 ALWAYS fails, so the chance is bounded to
-## [1/6, 5/6]: target <= 2 → 5/6 (only a 1 fails), target >= 6 → 1/6 (only a 6 saves the impossible-looking
-## roll). = (7 - clamp(target, 2, 6)) / 6.
-static func success_chance(target: int) -> float:
-	return float(7 - clampi(target, 2, 6)) / 6.0
 
 
 ## Charging to-hit target for a Thrust weapon (GF/AoF Advanced Rules v3.5.1, p.14: "+1 to hit rolls ... in
@@ -176,34 +145,6 @@ static func melee_hit_modifier(target_evasive: bool, target_melee_evasion: bool 
 static func pierce_ignores(profile: Dictionary) -> bool:
 	return AiActRecorder.rules_epoch >= AiActRecorder.EPOCH_73_V36 \
 		and (profile.get("rules", []) as Array).has("Pierce")
-
-
-## The defender's Defense value after Shielded (army-book rule: +1 to Defense rolls = a save target one
-## better), floored at 2+ (a natural 1 always fails a Defense roll too — core p.1 "Modifiers").
-static func shielded_defense(defense: int, is_shielded: bool) -> int:
-	return defense - SHIELDED_DEFENSE_BONUS if is_shielded else defense
-
-
-## The defender's Defense value after Cover (GF Advanced Rules v3.5.1 p.11: the majority of the target's
-## models in cover terrain → +1 Defense against shooting), floored at 2+ — the one arithmetic both the
-## dice resolution (main._solo_cover_defense) and the EV metric (AiEv) share.
-static func covered_defense(defense: int, in_cover: bool) -> int:
-	return defense - 1 if in_cover else defense
-
-
-## Fortified (army-book: "units where all models have this rule take hits that count as having AP(-1),
-## to a min. of AP(0)"): the defender-side reduction of an incoming hit's AP. Applied per-hit to the
-## FINAL AP (base + conditional + on-6) so the min-0 clamp is correct for each hit.
-static func fortified_ap(ap: int, is_fortified: bool, cut: int = 1) -> int:
-	return maxi(0, ap - cut) if is_fortified else ap
-
-
-## Guarded (army-book rule — official text: "When units where all models have this rule are shot or
-## charged from over 9\" away, they get +1 to defense rolls."): the defender's Defense after the
-## over-9" bonus, floored at 2+ like every defense-roll modifier. `applies` is the caller's range gate
-## (shooting: volley distance over 9"; melee: the charge came from over 9").
-static func guarded_defense(defense: int, applies: bool) -> int:
-	return defense - 1 if applies else defense
 
 
 ## Ravage(X) (army-book melee rule — official text: "When it's this model's turn to attack in melee,
@@ -360,24 +301,6 @@ static func cond_met(condition: String, params: Dictionary, target_tough: int, t
 			# Army books 3.6.1: the attacker goes at the closest enemy (shot, or a charge in melee); the core stamps it.
 			return bool(target.get("attacker_closest", false)) and (not melee or is_charging)
 	return false
-
-
-## Effective Defense under Armor(X) (wave 5, OPR army-book upgrade rule: "counts as having Defense X+").
-## Applied best-of (the lower, better value wins) so a unit whose printed Defense already beats the
-## armor keeps it — the counts-as reading never worsens a save here (documented guard; every fielded
-## Armor upgrade improves the printed value). X < 2 is invalid and ignored; 0 = no Armor.
-static func armored_defense(defense: int, armor_x: int) -> int:
-	if armor_x < BEST_HIT_TARGET:
-		return defense
-	return mini(defense, armor_x)
-
-
-## A unit is "at or below half" when its alive count has dropped to <= half its starting size (the OPR
-## morale trigger threshold). Guards a zero/empty start.
-static func at_or_below_half(alive: int, total: int) -> bool:
-	if total <= 0:
-		return true
-	return alive * 2 <= total
 
 
 ## OPR rule gap (goal 003 P1): a unit tests morale after SHOOTING only if it took casualties this volley

@@ -7427,25 +7427,15 @@ func state_digest() -> String:
 
 
 ## Official ROLL-OFF procedure (core rules): each player rolls a die, the higher result wins, and tied
-## results are rolled again until someone wins. Returns the winning player slot (1 or 2). `roller` is an
-## optional Callable() -> int producing one die result per call (tests script it); the default draws d6s
-## from the controller's seeded _rng, so a fixed seed reproduces the roll-off. The rulebook couples this
+## results are rolled again until someone wins. Returns the winning player slot (1 or 2). The rules core
+## draws the d6s on the controller's seeded _rng, so a fixed seed reproduces the roll-off. The rulebook couples this
 ## to match start: the roll-off winner deploys first AND opens round 1 — the both-AI driver passes the
-## winner through as `first_opener`. A defensive cap guards against a degenerate roller that ties forever.
-func roll_off(roller: Callable = Callable()) -> int:
-	if not roller.is_valid():
-		var r := DeploymentRollOff.core_roll(_rng)   # the rules core draws the dice on this controller's stream
-		for pair: Array in r["attempts"]:
-			_record_roll_off(int(pair[0]), int(pair[1]))
-		return int(r["winner"])
-	const ROLL_OFF_CAP := 100
-	for _attempt in range(ROLL_OFF_CAP):
-		var d1: int = int(roller.call())
-		var d2: int = int(roller.call())
-		_record_roll_off(d1, d2)
-		if d1 != d2:
-			return 1 if d1 > d2 else 2
-	return 1   # unreachable with fair dice; deterministic fallback for a broken scripted roller
+## winner through as `first_opener`.
+func roll_off() -> int:
+	var r := DeploymentRollOff.core_roll(_rng)   # the rules core draws the dice on this controller's stream
+	for pair: Array in r["attempts"]:
+		_record_roll_off(int(pair[0]), int(pair[1]))
+	return int(r["winner"])
 
 
 func _record_roll_off(d1: int, d2: int) -> void:
@@ -7795,21 +7785,6 @@ static func alternation_next(pending_replies: int, human_eligible: int, ai_eligi
 	if human_eligible <= 0:
 		return AltStep.TAIL
 	return AltStep.WAIT
-
-
-## OPR round-opener rule (GF/AoF Advanced Rules v3.5.1, "Rounds, Turns & Activations": "On each new round
-## the player that finished activating first on the last round gets to activate first."). The side that
-## took the LAST activation of a round is precisely the one that finished LAST, so the OTHER side opens the
-## next round — which forbids the same side taking a round's last activation AND the next round's first
-## (field-test finding 7: the AI activated back-to-back across the round boundary). The former round-parity
-## opener ignored who actually went last. If the designated opener has been wiped, the side that still has
-## units opens instead. Returns true when the AI should take the FIRST activation of the next round.
-static func ai_opens_next_round(ai_took_last_activation: bool, human_has_units: bool, ai_has_units: bool) -> bool:
-	if ai_took_last_activation:
-		# The human finished first → the human opens; but if the human is wiped, the AI opens.
-		return (not human_has_units) and ai_has_units
-	# The AI finished first → the AI opens, provided it still has units.
-	return ai_has_units
 
 
 ## The owed-AI-reply count at the START of a fresh round (field-test finding 7). Pending replies are a
