@@ -1023,8 +1023,12 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 			held_defender_steps += lines.filter(func(l: Dictionary) -> bool: return str(l.get("rule", "")) == "hit_and_run_held").size()
 			var prev_cl2 := _charge_landing
 			_charge_landing = prev_cl2 or is_charge
+			var prev_actor := _beat_actor
+			if not ai and prev_actor == null and not _beats_paid(transcript):
+				_beat_actor = unit   # #4316: no table runs a player's beats, the core resolves them with the action: it writes them first
 			await land_delta(main, _tokens_the_core_changed(core, h, r.get("delta", [])), start_models, landed,
 				new_breaks(core, h, r.get("illegal", [])))
+			_beat_actor = prev_actor
 			_charge_landing = prev_cl2
 			if not keep_handle:
 				core.release(int(r.get("handle", 0)))
@@ -1084,6 +1088,12 @@ static func drive(main, h: int, unit: GameUnit, transcript: Array, ai: bool,
 	push_error("CoreActivation.drive: %s still needs dice after %d steps" % [unit.get_name(), MAX_STEPS])
 	r.merge({"steps": MAX_STEPS, "core_us": core_us, "max_us": max_us}, true)
 	return r
+
+
+## Whether `transcript` says the table paid the activation's pre-attack beats (`paid` entry, `beats` true): then the core does
+## not resolve them, else it does (a player's door since #4316 never pays them on the table).
+static func _beats_paid(transcript: Array) -> bool:
+	return transcript.any(func(e: Dictionary) -> bool: return str(e.get("t", "")) == "paid" and bool(e.get("beats", false)))
 
 
 ## Step 42 (O21): the weapon named by the core's last shot line ("<shooter> fires <weapon> at <target> — <n> hits",
