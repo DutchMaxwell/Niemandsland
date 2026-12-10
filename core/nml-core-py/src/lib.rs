@@ -1185,30 +1185,18 @@ impl Core {
                 nmlcore::rules::has_special_rule(&p.special_rules, r)
                     || nmlcore::rules::has_special_rule(&p.item_grants, r)
             };
+            // D7 (M4): the three rings are the core's one reader (`deployment::arrival_rings`), the table's door too.
+            let rings = deployment::arrival_rings(reg, p, self.knobs.rules_epoch);
             let mut m = Map::new();
-            m.insert(
-                "ring_m".into(),
-                if us.infiltrate_min_enemy_dist_in > 0.0 {
-                    (us.infiltrate_min_enemy_dist_in * nmlcore::IN2M).into()
-                } else {
-                    deployment::AMBUSH_MIN_ENEMY_DIST_M.into()
-                },
-            );
-            m.insert("repel_m".into(), (us.repel_ambushers_dist_in * nmlcore::IN2M).into());
-            m.insert("beacon".into(), carries("Ambush Beacon").into());
-            // Ambush family (rules-wave2-ambush): the registry's own values at
-            // `rules_epoch` 4 — `beacon_in` off the "Ambush Beacon" entry, the
-            // table's 6" constant below it (:9766); `arrive_from_round` off
-            // "Rapid Ambush", the name-literal 1/2 ladder below it (:9832-9835).
+            m.insert("ring_m".into(), rings.ring_m.into());
+            m.insert("repel_m".into(), rings.repel_m.into());
+            m.insert("beacon".into(), (rings.beacon_m > 0.0).into());
+            // A non-carrier still reports the 6" default circle, as before.
             m.insert(
                 "beacon_r_m".into(),
-                if us.ambush_family.beacon_radius_in > 0.0 {
-                    us.ambush_family.beacon_radius_in * nmlcore::IN2M
-                } else {
-                    deployment::AMBUSH_BEACON_RADIUS_IN * nmlcore::IN2M
-                }
-                .into(),
+                if rings.beacon_m > 0.0 { rings.beacon_m } else { deployment::AMBUSH_BEACON_RADIUS_IN * nmlcore::IN2M }.into(),
             );
+            // `arrive_from_round` off "Rapid Ambush", the name-literal 1/2 ladder below it (:9832-9835).
             m.insert(
                 "earliest".into(),
                 if us.ambush_family.arrive_from_round > 0 {

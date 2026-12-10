@@ -1363,6 +1363,70 @@ impl NmlCore {
         d
     }
 
+    /// D7 (M4) — the arrival rings of the unit `profile` (the table's profile dictionary; `deployment::arrival_rings`), in
+    /// metres: `{"ring_m"` (kept from enemies when it arrives), `"repel_m"` (Repel Ambushers onto enemy arrivals, 0 = none),
+    /// `"beacon_m"` (Ambush Beacon waiver per model, 0 = none)`}`. The rule is the core's; this only converts.
+    #[func]
+    fn arrival_rings(&mut self, profile: VarDictionary, rules_epoch: i64) -> VarDictionary {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        let r = nml_core::deployment::arrival_rings(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32);
+        let mut d = VarDictionary::new();
+        d.set("ring_m", r.ring_m);
+        d.set("repel_m", r.repel_m);
+        d.set("beacon_m", r.beacon_m);
+        d
+    }
+
+    /// D7 (M5) — the worst ring breach of a human Ambush arrival (`deployment::arrival_breach`): `own_in` the arriver's
+    /// ring, `enemies` one `[gap_in, repel_in]` per enemy unit on the table. `{}` when no ring is breached, else
+    /// `{"gap_in", "ring_in", "repel"}`. The rule is the core's; this only converts.
+    #[func]
+    fn arrival_breach(&self, own_in: f64, enemies: VarArray) -> VarDictionary {
+        let num = |v: Variant| v.try_to::<f64>().ok().or_else(|| v.try_to::<i64>().ok().map(|i| i as f64));
+        let enemies: Vec<(f64, f64)> = enemies.iter_shared().filter_map(|v| {
+            let e = v.try_to::<VarArray>().ok()?;
+            Some((num(e.get(0)?)?, num(e.get(1)?)?))
+        }).collect();
+        let mut d = VarDictionary::new();
+        if let Some(b) = nml_core::deployment::arrival_breach(own_in, &enemies) {
+            d.set("gap_in", b.gap_in);
+            d.set("ring_in", b.ring_in);
+            d.set("repel", b.repel);
+        }
+        d
+    }
+
+    /// D7 (M5) — the Ambush Beacon reads of an arriving unit (`deployment::beacon_reads`): `models` its model positions
+    /// (world XZ), `beacons` the side's beacon models `[Vector2 pos, radius_m]`. `{"cover": read or {}, "nearest": read or
+    /// {}}`, a read being `{"beacon" (index into beacons), "dist_in", "radius_in", "covered"}`.
+    #[func]
+    fn beacon_reads(&self, models: PackedVector2Array, beacons: VarArray) -> VarDictionary {
+        let models: Vec<(f64, f64)> = models.as_slice().iter().map(|v| (f64::from(v.x), f64::from(v.y))).collect();
+        let beacons: Vec<nml_core::deployment::ArrivalBeacon> = beacons.iter_shared().filter_map(|v| {
+            let b = v.try_to::<VarArray>().ok()?;
+            let pos = b.get(0)?.try_to::<Vector2>().ok()?;
+            let r = b.get(1)?;
+            let radius_m = r.try_to::<f64>().ok().or_else(|| r.try_to::<i64>().ok().map(|i| i as f64))?;
+            Some(nml_core::deployment::ArrivalBeacon { pos: (f64::from(pos.x), f64::from(pos.y)), radius_m })
+        }).collect();
+        let (cover, nearest) = nml_core::deployment::beacon_reads(&models, &beacons);
+        let read = |r: Option<nml_core::deployment::BeaconRead>| {
+            let mut d = VarDictionary::new();
+            if let Some(r) = r {
+                d.set("beacon", r.beacon as i64);
+                d.set("dist_in", r.dist_in);
+                d.set("radius_in", r.radius_in);
+                d.set("covered", r.covered);
+            }
+            d
+        };
+        let mut d = VarDictionary::new();
+        d.set("cover", &read(cover));
+        d.set("nearest", &read(nearest));
+        d
+    }
+
     /// D7 — whether the unit `profile` may use Ambush Re-Deployment now (`deployment::may_ambush_redeploy`): the rule on
     /// the unit and every living joined hero, alive, not attached, not in reserve, the once-per-game use unspent.
     #[func]
