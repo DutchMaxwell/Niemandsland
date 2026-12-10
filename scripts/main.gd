@@ -10566,12 +10566,8 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 func _solo_place_spot_marker(spotter: GameUnit, target: GameUnit) -> void:
 	var n := int(target.unit_properties.get("spot_markers", 0)) + 1
 	_sync_unit_property(target, "spot_markers", n)   # NML-927: the COUNT rides the wire, not just the token
-	if radial_menu_controller != null and radial_menu_controller.token_library != null:
-		if not radial_menu_controller.token_library.has("Spotted"):
-			radial_menu_controller.token_library.define("Spotted", Color(1.0, 0.55, 0.15), false,
-				"Precision Spotter mark — attackers may remove markers for +1 to hit each")
-		if n == 1:
-			radial_menu_controller.apply_library_token(target, "Spotted")
+	if n == 1:
+		CoreActivation.spot_token(self, target, true)
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.COMBAT,
 			"Precision Spotter: %s marks %s (%d marker%s — attackers may remove markers for +1 to hit each)" % [
