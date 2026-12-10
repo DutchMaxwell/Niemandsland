@@ -17,17 +17,13 @@
   ],
   "groups": {
     "deploy_sequence": [
-      "scripts/deployment_roll_off.gd:_host_roll",
-      "scripts/deployment_roll_off.gd:_init",
-      "scripts/deployment_roll_off.gd:_rng",
       "scripts/deployment_roll_off.gd:_valid",
       "scripts/deployment_roll_off.gd:core_roll",
-      "scripts/deployment_roll_off.gd:roll",
+      "scripts/deployment_roll_off.gd:mint_seed",
       "scripts/main.gd:_deployed_count",
       "scripts/main.gd:_on_solo_deploy_pressed",
       "scripts/main.gd:_solo_deploy_begin_side",
       "scripts/main.gd:_solo_deploy_done_tail",
-      "scripts/main.gd:_solo_deploy_roll_off",
       "scripts/main.gd:_solo_human_main_units",
       "scripts/main.gd:_solo_phase_zone_violation",
       "scripts/main.gd:_solo_run_redeployment",
@@ -43,7 +39,6 @@
       "scripts/solo/solo_controller.gd:deploy_remaining",
       "scripts/solo/solo_controller.gd:deploy_spot",
       "scripts/solo/solo_controller.gd:occupied_from_live_bases",
-      "scripts/solo/solo_controller.gd:roles_ai_pick",
       "scripts/solo/solo_controller.gd:scout_band_in",
       "scripts/solo/solo_controller.gd:scout_extended_zone",
       "scripts/solo/solo_controller.gd:scout_gap_in"
@@ -316,6 +311,7 @@
   },
   "ai_layer": {
     "scripts/solo/mission_catalog.gd:vip_start": "The AI defender's default VIP spot (also the human's when he skips the pick): its own edge's centre line, 3 inches in, one legal spot inside the book's 6-inch edge band; a choice, not a rule outcome",
+    "scripts/solo/solo_controller.gd:roles_ai_pick": "The AI roll-off winner's Attack & Defend role: the side that carries the mission's points bonus, else defender (R7a); which role the AI takes is its own choice, the roles' effects are the mission's",
     "scripts/solo/solo_controller.gd:_deploy_footprint_radius": "The deployment grid's footprint radius, read only by the AI's movement and teleport choices for lane clearance (_act, _aircraft_heading, _objective_fire_anchor, _flank_goal, _solve_position, teleport_decision); decides nothing a rule decides",
     "scripts/solo/ai_ev.gd:profile_ev": "Expected wounds of one weapon profile against one defender, the value the AI ranks legal targets and actions by; called by the AI's target pick (_solo_pick_overlay_target) and AiEv's own shoot, melee and charge estimates, never by a resolver.",
     "scripts/solo/ai_ev.gd:ctx_for": "Builds the stat context the AI's value estimates read (Quality, Defense, cover, held); called by the controller's choosers and the AI's target pick, never by a resolver.",
@@ -373,6 +369,11 @@
         "deploy_dead"
       ],
       "adapters": {
+        "scripts/deployment_roll_off.gd:_host_roll": "the online/hotseat host's roll: hands a fresh minted seed to the core door roll_off_seeded (through from_seed) and relays the core's dice and winner to every table; decides nothing",
+        "scripts/deployment_roll_off.gd:_init": "wires the command channel, the host test and the apply Callables of the roll-off relay; decides nothing",
+        "scripts/deployment_roll_off.gd:_pairs": "reshapes the core door's flat dice list into pairs; decides nothing",
+        "scripts/deployment_roll_off.gd:from_seed": "asks the core door roll_off_seeded with the caller's seed (the core seeds the stream and names the winner) and shapes its answer; decides nothing",
+        "scripts/main.gd:_solo_deploy_roll_off": "carries out the core door roll_off_seeded's answer (through from_seed): shows the dice, logs, and routes the core's winner to the AI's side and role pick or to the player's prompt; decides nothing",
         "scripts/deployment_roll_off.gd:on_command": "relays the roll-off between host and guest; the dice come from the core door roll_off",
         "scripts/solo/solo_controller.gd:_deploy_side_rows": "reads each AI unit's state facts (alive, joined to a host, riding, cargo capacity) into the rows of the core door deploy_side_units, which decides who fills a transport and who deploys as a drop; decides nothing",
         "scripts/deployment_roll_off.gd:press": "relays the roll-off between host and guest; the dice come from the core door roll_off",
@@ -673,9 +674,8 @@
     "scripts/main.gd:_solo_nearest_model_gap_in": [
       "scripts/main.gd:_solo_shoot_gap_in"
     ],
-    "scripts/deployment_roll_off.gd:_host_roll": [
-      "scripts/deployment_roll_off.gd:on_command",
-      "scripts/deployment_roll_off.gd:press"
+    "scripts/deployment_roll_off.gd:mint_seed": [
+      "scripts/deployment_roll_off.gd:_host_roll"
     ],
     "scripts/deployment_roll_off.gd:_init": [
       "scripts/core_self_heal.gd:run",
@@ -686,9 +686,6 @@
       "scripts/trees_library.gd:apply_manifest_text",
       "scripts/undo_manager.gd:_emit_changed",
       "scripts/vfx/model_auras.gd:settle"
-    ],
-    "scripts/deployment_roll_off.gd:_rng": [
-      "@deploy_sequence"
     ],
     "scripts/deployment_roll_off.gd:_valid": [
       "scripts/deployment_roll_off.gd:on_command"
@@ -801,7 +798,8 @@
     ],
     "scripts/main.gd:_solo_deploy_begin_side": [
       "@deploy_sequence",
-      "scripts/main.gd:_solo_deploy_pick_side"
+      "scripts/main.gd:_solo_deploy_pick_side",
+      "scripts/main.gd:_solo_deploy_roll_off"
     ],
     "scripts/main.gd:_solo_deploy_gates_for": [
       "@deploy_sequence"
