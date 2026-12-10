@@ -9074,18 +9074,21 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	# The rules core seeds the side's stream from `seed_value` and draws the fill on it (`NmlCore.deploy_fill_seeded`),
 	# counting SPACES like can_embark (each candidate's `unit_embark_spaces`); can_embark still gates the landing
 	# (friendly, not riding, not destroyed). The table holds no generator: `stream` is the core's cursor after the fill.
+	# Which units the fill may use and which deploy as their own drop is the core's (`NmlCore.deploy_side_units`): a
+	# joined hero deploys with its host, cargo rides its transport, a destroyed unit stays off.
+	var side: Array = army_manager.get_game_units_for_player(ai_slot)
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var picked: Dictionary = core.call("deploy_side_units", _deploy_side_rows(side))
+	if picked.is_empty():
+		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
+		return 0
 	var fill_cands: Array = []
 	var caps := PackedInt64Array()
 	var needs := PackedInt64Array()
-	for u0 in army_manager.get_game_units_for_player(ai_slot):
-		if u0 == null or u0.get_alive_count() <= 0 or (u0.has_method("is_attached") and u0.is_attached()):
-			continue
-		var cap: int = army_manager.transport_capacity(u0)
-		if cap > 0 or army_manager.transport_of(u0) == null:
-			fill_cands.append(u0)
-			caps.append(maxi(cap, 0))
-			needs.append(army_manager.unit_embark_spaces(u0))
-	var core: Object = ClassDB.instantiate("NmlCore")
+	for i in picked["fill"]:
+		fill_cands.append(side[i])
+		caps.append(maxi(army_manager.transport_capacity(side[i]), 0))
+		needs.append(army_manager.unit_embark_spaces(side[i]))
 	var filled: Dictionary = core.call("deploy_fill_seeded", caps, needs, seed_value)
 	if filled.is_empty():   # fail closed: without the core's stream the side draws no queue
 		push_error("NmlCore.deploy_fill_seeded refused: %s" % str(core.call("last_error")))
@@ -9100,13 +9103,9 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 				"rule": "Official Solo rules p.58: the AI fills each transport with random units up to its cargo limit",
 				"candidates": [], "chosen": "loads %s" % pick.get_name(),
 				"why": "transport fill at deployment", "data": {}})
-	var all_units: Array = []
-	for u in army_manager.get_game_units_for_player(ai_slot):
-		# Attached heroes deploy WITH their host unit (coherency!), never as their own drop.
-		# #230: embarked cargo rides its transport — never its own drop.
-		if u != null and u.get_alive_count() > 0 and not (u.has_method("is_attached") and u.is_attached()) \
-				and army_manager.transport_of(u) == null:
-			all_units.append(u)
+	var all_units: Array = []   # the core's own drops, asked again now that the cargo rides (#230)
+	for i in (core.call("deploy_side_units", _deploy_side_rows(side)) as Dictionary).get("drops", []):
+		all_units.append(side[i])
 	if all_units.is_empty():
 		return 0
 	var flags: Array = []
@@ -9127,8 +9126,8 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 		# arrival ring is 3" not 9" (handled per-unit at arrival via _reserve_min_enemy_dist_m).
 		# B12: item-granted Ambush/Scout count too (has_special_rule alone missed upgrade grants).
 		# S1.5 (community #160): embarked cargo is never independently set aside — it rides
-		# its transport's reserve and arrives inside it.
-		var is_ambush: bool = bool(reserve_claim_of(u)["reserve"]) and army_manager.transport_of(u) == null
+		# its transport's reserve and arrives inside it (the core's drop list never holds it).
+		var is_ambush: bool = bool(reserve_claim_of(u)["reserve"])
 		flags.append({"id": i, "scout": unit_has_scout(u), "ambush": is_ambush})
 		if is_ambush:
 			u.unit_properties["ambush_reserve"] = true   # held off-table → not activatable until it arrives
@@ -9175,6 +9174,18 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 		"seed": seed_value, "forward_y": forward_y, "scout_ids": scout_ids}
 	_deploy_alt["main_total"] = main_queue.size()
 	return main_queue.size() + scout_queue.size()
+
+
+## The AI side as the core's `deploy_side_units` reads it: one `[alive, attached, riding, capacity]` row per game unit
+## in list order. State facts only; the core decides who fills and who drops.
+func _deploy_side_rows(side: Array) -> String:
+	var rows: Array = []
+	for u in side:
+		var gu := u as GameUnit
+		rows.append([false, false, false, 0] if gu == null else [gu.get_alive_count() > 0,
+			gu.has_method("is_attached") and gu.is_attached(), army_manager.transport_of(gu) != null,
+			army_manager.transport_capacity(gu)])
+	return JSON.stringify(rows)
 
 
 ## UX-12 (EPOCH_73_V36): the Scout band's depth in inches — 9" from the rules 3.6 epoch on, 12" below
@@ -9683,17 +9694,19 @@ const INFILTRATE_MIN_ENEMY_DIST_M := 0.0762   # Bug 26 (army-book Infiltrate, AP
                                               # from enemy units" — 3" (not 9") arrival ring.
 
 
-## Per-unit Ambush-arrival no-go radius from enemies: 3" for Infiltrate, 9" for plain Ambush (Bug 26).
-## NML-937: the 3" is DATA now — v3.5.3's "may be deployed anywhere over 3\" away from enemy units"
-## rides the registry's `min_enemy_dist_in`, so a book that ever moves the ring moves it here too.
-## The constant stays as the fallback, which keeps a missing map byte-identical to the shipped 3".
-## Infiltrate-family ALIASES (Surprise Attack, "grants": "Infiltrate" in the maps) count too — and
-## an alias entry's own `min_enemy_dist_in` wins (aofr Surprise Attack: 1").
+## Per-unit Ambush-arrival no-go radius from enemies (metres): Infiltrate and its aliases 3" (registry), plain Ambush
+## 9". D7 (M4): the rules core answers (`arrival_rings_of`).
 func _reserve_min_enemy_dist_m(unit: GameUnit) -> float:
-	if unit == null or (not unit.has_special_rule(RULE_INFILTRATE) and not bool(reserve_claim_of(unit)["infiltrate_alias"])):
-		return AMBUSH_MIN_ENEMY_DIST_M
-	var fallback_in := INFILTRATE_MIN_ENEMY_DIST_M / INCHES_TO_METERS
-	return float(RulesRegistry.best_primitive_param(unit, RULE_INFILTRATE, "min_enemy_dist_in", fallback_in)) * INCHES_TO_METERS
+	return AMBUSH_MIN_ENEMY_DIST_M if unit == null else float(arrival_rings_of(unit)["ring_m"])
+
+
+## D7 (M4) — the unit's three arrival rings in metres, asked of the rules core (`NmlCore.arrival_rings`, read off the
+## same registry data): {ring_m (kept from enemies when it arrives), repel_m (Repel Ambushers, 0 = none), beacon_m
+## (Ambush Beacon waiver per model, 0 = none)}.
+static func arrival_rings_of(gu: GameUnit) -> Dictionary:
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	return _claim_core.arrival_rings(BattleSim._unit_profile(gu), AiActRecorder.rules_epoch)
 
 
 ## The battle-log line for one free placement, naming the BOOK entry that granted it.
@@ -9931,9 +9944,7 @@ func teleport_decision(unit: GameUnit, rush: bool) -> Dictionary:
 ## projects onto arriving Ambushers — 0 for a unit without the rule. Registry-tuned distance.
 const REPEL_AMBUSHERS_DIST_IN := 12.0
 static func repel_ambush_dist_m(enemy: GameUnit) -> float:
-	if enemy == null or not RulesRegistry.unit_rule_active(enemy, "Repel Ambushers"):
-		return 0.0
-	return float(RulesRegistry.unit_param(enemy, "Repel Ambushers", "min_dist_in", REPEL_AMBUSHERS_DIST_IN)) * INCHES_TO_METERS
+	return 0.0 if enemy == null else float(arrival_rings_of(enemy)["repel_m"])
 
 
 # === Ambush variants, wave 1 (army-book rules, GF 3.5.2 / registry-tuned) ======================
@@ -9998,11 +10009,9 @@ func beacon_points(slot: int) -> Array:
 		var gu := u as GameUnit
 		if gu == null or gu.get_alive_count() <= 0 or unit_in_reserve(gu):
 			continue
-		if not unit_carries_rule(gu, RULE_AMBUSH_BEACON):
+		var r := float(arrival_rings_of(gu)["beacon_m"])   # 0 = no Ambush Beacon
+		if r <= 0.0 or army_manager.transport_of(gu) != null:
 			continue
-		if army_manager.transport_of(gu) != null:
-			continue
-		var r := beacon_radius_m(gu)
 		for m in gu.get_alive_models():
 			var mi := m as ModelInstance
 			if mi != null and mi.node != null and is_instance_valid(mi.node):
@@ -10011,21 +10020,28 @@ func beacon_points(slot: int) -> Array:
 	return out
 
 
-## PURE: the NEAREST beacon to `pos` — {name, dist_in, radius_in, covered}; {} when there is none.
-## `covered` is the waiver itself: the position lies within that beacon's radius.
+## The NEAREST beacon to `pos` — {name, dist_in, radius_in, covered}; {} when there is none.
+## `covered` is the waiver itself: the position lies within that beacon's radius. D7 (M5): the rules core answers.
 static func beacon_cover(pos: Vector2, beacons: Array) -> Dictionary:
-	var best: Dictionary = {}
-	var best_d := INF
+	return beacon_reads_of(PackedVector2Array([pos]), beacons)["nearest"]
+
+
+## D7 (M5) — the Ambush Beacon reads of an arriving unit's model positions against `beacons` (beacon_points entries),
+## asked of the rules core (`NmlCore.beacon_reads`): {cover: the first model read inside its nearest beacon's circle,
+## nearest: the closest read}, each {name, dist_in, radius_in, covered} or {}.
+static func beacon_reads_of(models: PackedVector2Array, beacons: Array) -> Dictionary:
+	var door: Array = []
 	for b in beacons:
-		var bd := b as Dictionary
-		var d: float = pos.distance_to(bd["pos"] as Vector2)
-		if d >= best_d:
-			continue
-		best_d = d
-		var r := float(bd.get("radius_m", AMBUSH_BEACON_RADIUS_IN * INCHES_TO_METERS))
-		best = {"name": str(bd.get("unit", "beacon")), "dist_in": d / INCHES_TO_METERS,
-			"radius_in": r / INCHES_TO_METERS, "covered": d <= r + BEACON_EPS_M}
-	return best
+		door.append([(b as Dictionary)["pos"] as Vector2, float((b as Dictionary)["radius_m"])])
+	if _claim_core == null:
+		_claim_core = ClassDB.instantiate("NmlCore")
+	var got: Dictionary = _claim_core.beacon_reads(models, door)
+	var out := {}
+	for k in ["cover", "nearest"]:
+		var r: Dictionary = got[k]
+		out[k] = {} if r.is_empty() else {"name": str((beacons[int(r["beacon"])] as Dictionary).get("unit", "beacon")),
+			"dist_in": float(r["dist_in"]), "radius_in": float(r["radius_in"]), "covered": bool(r["covered"])}
+	return out
 
 
 ## PURE: gap (inches) from `pos` to the nearest enemy entry of an arrival's `enemy_positions` list

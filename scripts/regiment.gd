@@ -21,6 +21,12 @@ var frontage: int = 5               # models per rank
 ## in unit_properties["regiment_wounds_taken"] and synced via NetworkManager.
 var wounds_taken: int = 0
 
+## The models the core picked (a Takedown's model, AoF:R v3.5.1 p.16 "may pick any
+## model in the target unit"), by model index -> the wounds on it. They carry their
+## own wounds; the rest of `wounds_taken` goes back to front over the others. Synced
+## and saved with the counter (`to_dict`, `NetworkManager.sync_regiment_wounds`).
+var picked: Dictionary = {}
+
 
 func _init(p_game_unit = null, p_tray: Node3D = null, p_frontage: int = 5) -> void:
 	game_unit = p_game_unit
@@ -55,42 +61,49 @@ static func is_pooled_tough1(toughs: Array) -> bool:
 ## total `wounds_taken` on the regiment, return whether each model is alive. The back
 ## rank dies first: walking back-to-front, each model absorbs up to its Tough value
 ## before the next model takes wounds. AoF:R v3.5.1 p.9 "Remove Casualties".
-static func alive_mask_for_wounds(toughs: Array, wounds_taken: int) -> Array[bool]:
-	var n := toughs.size()
+static func alive_mask_for_wounds(toughs: Array, wounds_taken: int, p_picked := {}) -> Array[bool]:
 	var mask: Array[bool] = []
-	mask.resize(n)
-	var taken := maxi(wounds_taken, 0)
-	# Walk back-to-front (the rearmost model is removed first); assign the mask in place.
-	var wounds_behind: int = 0
-	for i in range(n - 1, -1, -1):
-		var tough := maxi(int(toughs[i]), 1)
-		var wounds_on_this: int = maxi(0, taken - wounds_behind)
-		mask[i] = wounds_on_this < tough
-		wounds_behind += tough
+	for i in toughs.size():
+		mask.append(wounds_on_model(toughs, wounds_taken, i, p_picked) < maxi(int(toughs[i]), 1))
 	return mask
 
 
 ## Wounds currently on a specific model (0 if alive, up to Tough if dead). Used to
 ## keep ModelInstance.wounds_current in sync with the pooled counter.
-static func wounds_on_model(toughs: Array, wounds_taken: int, index: int) -> int:
+static func wounds_on_model(toughs: Array, wounds_taken: int, index: int, p_picked := {}) -> int:
 	var n := toughs.size()
 	if index < 0 or index >= n:
 		return 0
+	if p_picked.has(index):   # a picked model carries its own wounds
+		return mini(int(p_picked[index]), maxi(int(toughs[index]), 1))
 	var taken := maxi(wounds_taken, 0)
-	# Sum the Tough of all models behind this one (higher index = further back).
+	for k in p_picked:
+		taken -= int(p_picked[k])
+	# Sum the Tough of all unpicked models behind this one (higher index = further back).
 	var wounds_behind: int = 0
 	for i in range(index + 1, n):
-		wounds_behind += maxi(int(toughs[i]), 1)
+		if not p_picked.has(i):
+			wounds_behind += maxi(int(toughs[i]), 1)
 	var tough := maxi(int(toughs[index]), 1)
 	var on_this: int = maxi(0, taken - wounds_behind)
 	return mini(on_this, tough)
+
+
+## `picked` as it comes back from a save or the wire (JSON keys are strings):
+## model index -> wounds, both int.
+static func picks_of(raw) -> Dictionary:
+	var out := {}
+	if raw is Dictionary:
+		for k in raw:
+			out[int(k)] = int(raw[k])
+	return out
 
 
 ## Save data for this regiment block: frontage, tray transform, and the pooled wound
 ## counter. Member models are implicit (the game unit's models), so they are not
 ## duplicated here.
 func to_dict() -> Dictionary:
-	var d := {"frontage": frontage, "wounds_taken": wounds_taken}
+	var d := {"frontage": frontage, "wounds_taken": wounds_taken, "picked": picked.duplicate()}
 	if is_instance_valid(tray):
 		d["tray_pos"] = [tray.global_position.x, tray.global_position.y, tray.global_position.z]
 		d["tray_rot_y"] = tray.rotation.y

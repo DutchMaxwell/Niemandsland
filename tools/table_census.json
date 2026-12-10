@@ -17,17 +17,13 @@
   ],
   "groups": {
     "deploy_sequence": [
-      "scripts/deployment_roll_off.gd:_host_roll",
-      "scripts/deployment_roll_off.gd:_init",
-      "scripts/deployment_roll_off.gd:_rng",
       "scripts/deployment_roll_off.gd:_valid",
       "scripts/deployment_roll_off.gd:core_roll",
-      "scripts/deployment_roll_off.gd:roll",
+      "scripts/deployment_roll_off.gd:mint_seed",
       "scripts/main.gd:_deployed_count",
       "scripts/main.gd:_on_solo_deploy_pressed",
       "scripts/main.gd:_solo_deploy_begin_side",
       "scripts/main.gd:_solo_deploy_done_tail",
-      "scripts/main.gd:_solo_deploy_roll_off",
       "scripts/main.gd:_solo_human_main_units",
       "scripts/main.gd:_solo_phase_zone_violation",
       "scripts/main.gd:_solo_run_redeployment",
@@ -43,7 +39,6 @@
       "scripts/solo/solo_controller.gd:deploy_remaining",
       "scripts/solo/solo_controller.gd:deploy_spot",
       "scripts/solo/solo_controller.gd:occupied_from_live_bases",
-      "scripts/solo/solo_controller.gd:roles_ai_pick",
       "scripts/solo/solo_controller.gd:scout_band_in",
       "scripts/solo/solo_controller.gd:scout_extended_zone",
       "scripts/solo/solo_controller.gd:scout_gap_in"
@@ -153,7 +148,8 @@
       "scripts/solo/solo_controller.gd:sighted_models",
       "scripts/main.gd:_solo_nearest_model_gap_in",
       "scripts/main.gd:_solo_unit_has_oval",
-      "scripts/main.gd:_solo_mods_of_chain"
+      "scripts/main.gd:_solo_mods_of_chain",
+      "scripts/solo/rules_registry.gd:best_primitive_param"
     ],
     "melee_charge": [],
     "hit_save_shared": [],
@@ -266,7 +262,6 @@
     ],
     "targeting": [
       "scripts/main.gd:_solo_shot_eligibility",
-      "scripts/main.gd:_solo_spend_piercing_tag",
       "scripts/solo/solo_controller.gd:nearest_melee_gap_in",
       "scripts/solo/solo_controller.gd:nearest_melee_pair_info",
       "scripts/solo/solo_controller.gd:combined_alive",
@@ -292,9 +287,6 @@
       "scripts/main.gd:_solo_apply_picked_wound",
       "scripts/main.gd:_solo_wound_models",
       "scripts/main.gd:_solo_unit_wounds_now",
-      "scripts/main.gd:_solo_stamp_unit_shred",
-      "scripts/main.gd:_solo_shred_facet_applies",
-      "scripts/main.gd:_solo_shred_facet_name",
       "scripts/main.gd:_solo_activation_self_wounds",
       "scripts/solo/solo_controller.gd:apply_wounds_to_models",
       "scripts/solo/solo_controller.gd:wound_pick_eligible",
@@ -322,7 +314,6 @@
     "scripts/solo/ai_ev.gd:profile_ev": "Expected wounds of one weapon profile against one defender, the value the AI ranks legal targets and actions by; called by the AI's target pick (_solo_pick_overlay_target) and AiEv's own shoot, melee and charge estimates, never by a resolver.",
     "scripts/solo/ai_ev.gd:ctx_for": "Builds the stat context the AI's value estimates read (Quality, Defense, cover, held); called by the controller's choosers and the AI's target pick, never by a resolver.",
     "scripts/solo/ai_ev.gd:stamp_sergeant": "Stamps the facets the AI's value estimate (profile_ev) reads onto profiles built fresh per call (Sergeant share, takedown, surge, shred alias, bane, Indirect when Shooting); called by the controller's choosers, the move tree and the AI volley's shot list (_run_ai_shooting); the rules core builds the same facets itself (unit.rs build_for) when it rolls, and no dice path reads the stamp.",
-    "scripts/solo/ai_ev.gd:stamp_conditional_ap": "Stamps the conditional-AP specs (Shatter, Tear, Slayer, Disintegrate) that profile_ev values against tough or armoured targets; called only by the AI volley's shot list (_run_ai_shooting); the rules core folds conditional AP itself (dice.rs) when it rolls, and no dice path reads the stamp.",
     "scripts/main.gd:_solo_pick_overlay_target": "The AI's shooting target pick: ranks the valid human units by the solo targeting key and breaks ties by expected wounds; the rules core referees the volley at the pick (it checks validity again and refuses an invalid target). Called by _run_ai_shooting only.",
     "scripts/solo/battle_sim.gd": "Core hand-off adapter: copies the table into the state the rules core and its search read, and decides nothing; called by the core doors, the controller, main.gd and the activation recorder.",
     "scripts/solo/ai_planner.gd": "Search knobs and the intent sentence for the log; read by the controller, main.gd, the hand-off adapter and the activation recorder.",
@@ -347,7 +338,11 @@
     "scripts/solo/ai_spell.gd:UNPRICED_EFFECT_VALUE": "A placeholder value for effects the AI's estimate cannot price; read by boost_value_of only.",
     "scripts/solo/ai_spell.gd:SIX_P": "The chance of a six for the AI's damage estimate; read by spell_damage_ev only (it rolls nothing).",
     "scripts/solo/ai_spell.gd:GRANT_FACETS": "Maps granted rule names to the stat the AI's estimate credits; read by grant_facet only.",
-    "scripts/solo/ai_ev.gd:classify": "Sorts a unit into shooter, fighter or mixed for the AI's move choice; called by _act, _commander_role and hit_and_run_move, never through the target pick the retreating strike uses."
+    "scripts/solo/ai_ev.gd:classify": "Sorts a unit into shooter, fighter or mixed for the AI's move choice; called by _act, _commander_role and hit_and_run_move, never through the target pick the retreating strike uses.",
+    "scripts/solo/solo_controller.gd:roles_ai_pick": "The AI roll-off winner's Attack & Defend role: the side that carries the mission's points bonus, else defender (R7a); which role the AI takes is its own choice, the roles' effects are the mission's",
+    "scripts/main.gd:_solo_stamp_unit_shred": "Marks an AI volley profile `shred` when a unit-level rule of the Shred family covers its reach; the mark is read only by the AI's value estimate (AiEv.profile_ev via _solo_pick_overlay_target); called only by the AI volley's shot list (_run_ai_shooting); the rules core builds Shred itself (unit.rs build_for) when it rolls, and no dice path reads the mark.",
+    "scripts/main.gd:_solo_shred_facet_applies": "Whether a unit-level Shred-family rule covers a profile's reach; called only by _solo_stamp_unit_shred (AI value mark).",
+    "scripts/main.gd:_solo_shred_facet_name": "Names the unit-level Shred-family rule that covers a profile's reach; called only by _solo_shred_facet_applies (AI value mark)."
   },
   "sweeps": {
     "shoot_target": {
@@ -538,7 +533,15 @@
         "scripts/solo/solo_controller.gd:human_reserve_ready": "counts the human side's held units the core door arrival_window lets in this round (the stay-in-reserve log line); decides nothing",
         "scripts/solo/solo_controller.gd:_ambush_redeploy_query": "packs the unit's profile, its living heroes' rules and its state flags for the core doors may_ambush_redeploy and ambush_redeploy_return_round; decides nothing",
         "scripts/solo/solo_controller.gd:ambush_redeploy_withdraw": "applies the answer of the core door ambush_redeploy_return_round: the spent use, the reserve flag and the return round (synced), the AI arrival list, the decision record; decides nothing",
-        "scripts/solo/solo_controller.gd:reinforcement_refusal": "asks the core door reinforcement_refusal and words its reason for the battle log and the toast; decides nothing"
+        "scripts/solo/solo_controller.gd:reinforcement_refusal": "asks the core door reinforcement_refusal and words its reason for the battle log and the toast; decides nothing",
+        "scripts/deployment_roll_off.gd:_host_roll": "the online/hotseat host's roll: hands a fresh minted seed to the core door roll_off_seeded (through from_seed) and relays the core's dice and winner to every table; decides nothing",
+        "scripts/deployment_roll_off.gd:_init": "wires the command channel, the host test and the apply Callables of the roll-off relay; decides nothing",
+        "scripts/deployment_roll_off.gd:_pairs": "reshapes the core door's flat dice list into pairs; decides nothing",
+        "scripts/deployment_roll_off.gd:from_seed": "asks the core door roll_off_seeded with the caller's seed (the core seeds the stream and names the winner) and shapes its answer; decides nothing",
+        "scripts/main.gd:_solo_deploy_roll_off": "carries out the core door roll_off_seeded's answer (through from_seed): shows the dice, logs, and routes the core's winner to the AI's side and role pick or to the player's prompt; decides nothing",
+        "scripts/solo/solo_controller.gd:arrival_rings_of": "packs the unit's profile for the core door arrival_rings and returns its answer; decides nothing",
+        "scripts/solo/solo_controller.gd:beacon_reads_of": "hands the model positions and beacon points to the core door beacon_reads and names its answer; decides nothing",
+        "scripts/solo/solo_controller.gd:_deploy_side_rows": "reads each AI unit's state facts (alive, joined to a host, riding, cargo capacity) into the rows of the core door deploy_side_units, which decides who fills a transport and who deploys as a drop; decides nothing"
       }
     }
   },
@@ -675,10 +678,6 @@
     "scripts/main.gd:_solo_nearest_model_gap_in": [
       "scripts/main.gd:_solo_shoot_gap_in"
     ],
-    "scripts/deployment_roll_off.gd:_host_roll": [
-      "scripts/deployment_roll_off.gd:on_command",
-      "scripts/deployment_roll_off.gd:press"
-    ],
     "scripts/deployment_roll_off.gd:_init": [
       "scripts/core_self_heal.gd:run",
       "scripts/loading_overlay.gd:<file>",
@@ -688,9 +687,6 @@
       "scripts/trees_library.gd:apply_manifest_text",
       "scripts/undo_manager.gd:_emit_changed",
       "scripts/vfx/model_auras.gd:settle"
-    ],
-    "scripts/deployment_roll_off.gd:_rng": [
-      "@deploy_sequence"
     ],
     "scripts/deployment_roll_off.gd:_valid": [
       "scripts/deployment_roll_off.gd:on_command"
@@ -803,7 +799,8 @@
     ],
     "scripts/main.gd:_solo_deploy_begin_side": [
       "@deploy_sequence",
-      "scripts/main.gd:_solo_deploy_pick_side"
+      "scripts/main.gd:_solo_deploy_pick_side",
+      "scripts/main.gd:_solo_deploy_roll_off"
     ],
     "scripts/main.gd:_solo_deploy_gates_for": [
       "@deploy_sequence"
@@ -1634,9 +1631,6 @@
       "scripts/solo/solo_controller.gd:melee_futile_against",
       "scripts/solo/solo_controller.gd:nearest_human_unit"
     ],
-    "scripts/solo/ai_ev.gd:stamp_conditional_ap": [
-      "scripts/main.gd:_run_ai_shooting"
-    ],
     "scripts/solo/ai_ev.gd:_alias_gate_fires": [
       "@planner_shared",
       "scripts/solo/ai_ev.gd:profile_ev"
@@ -1811,9 +1805,6 @@
     ],
     "scripts/main.gd:_solo_shred_facet_name": [
       "scripts/main.gd:_solo_shred_facet_applies"
-    ],
-    "scripts/main.gd:_solo_spend_piercing_tag": [
-      "scripts/solo/core_activation.gd:_spend_tag"
     ],
     "scripts/main.gd:_solo_stamp_unit_shred": [
       "scripts/main.gd:_run_ai_shooting",
@@ -2045,6 +2036,12 @@
     ],
     "scripts/two_human_turn.gd:start_round": [
       "scripts/main.gd:_hotseat_start_round"
+    ],
+    "scripts/deployment_roll_off.gd:mint_seed": [
+      "scripts/deployment_roll_off.gd:_host_roll"
+    ],
+    "scripts/solo/rules_registry.gd:best_primitive_param": [
+      "scripts/solo/solo_controller.gd:shooting_range_bonus"
     ]
   },
   "owners": {
@@ -2113,14 +2110,14 @@
   "planner_tags": {
     "scripts/solo/ai_combat_math.gd": {
       "table_dead": "hit_mod_worth_logging",
-      "table_live": "battleborn_recovers cond_met conditional_ap_bonus deadly_multiplier deadly_regen_dealt reliable_quality",
+      "table_live": "battleborn_recovers deadly_multiplier deadly_regen_dealt reliable_quality",
       "tree": "impact_total_dice"
     },
     "scripts/solo/ai_ev.gd": {
       "erlkoenig": "most_models_family_on most_models_of rule_on_all_models rule_on_most_models unit_rating",
       "live_helper": "aura_granted_rule aura_granted_rules",
       "table_dead": "",
-      "table_live": "_alias_gate_fires _below_half_live _brace_cut _fortified_over_in _parry_cancels _parry_carrier_dice _parry_dice _regen_target _stamp_map_cover_regen _stamp_weapon_bane_alias aircraft_hit_penalty bane_applies block_chance brace_unit_rule ctx_for facet_applies guarded_family_on has_exact_rule lacerate_only melee_evasion_on over_in_gate profile_ev regen_family_on rule_on_defence_family stamp_conditional_ap stamp_sergeant takedown_rule_for_profile versatile_best_mode",
+      "table_live": "_alias_gate_fires _below_half_live _brace_cut _fortified_over_in _parry_cancels _parry_carrier_dice _parry_dice _regen_target _stamp_map_cover_regen _stamp_weapon_bane_alias aircraft_hit_penalty bane_applies block_chance brace_unit_rule ctx_for facet_applies guarded_family_on has_exact_rule lacerate_only melee_evasion_on over_in_gate profile_ev regen_family_on rule_on_defence_family stamp_sergeant takedown_rule_for_profile versatile_best_mode",
       "tree": "block_chance_from charge_score classify impact_ev melee_ev ravage_ev shoot_ev"
     },
     "scripts/solo/ai_planner.gd": {

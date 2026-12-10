@@ -31,6 +31,21 @@ pub fn fill(capacities: &[i64], needs: &[i64], state: i64) -> VarDictionary {
     d
 }
 
+/// `deployment::fill_candidates` and `deployment::own_drops` for the AI side: `units_json` = one
+/// `[alive, attached, riding, capacity]` row per game unit in list order. Returns `{"fill", "drops"}` (indices into the
+/// rows); the table asks before the fill (`fill`) and again after the cargo embarked (`drops`).
+pub fn side_units(units_json: &str) -> Result<VarDictionary, String> {
+    let rows: Vec<(bool, bool, bool, i64)> = parse(units_json)?;
+    let units: Vec<deployment::SideUnit> = rows.iter()
+        .map(|&(alive, attached, riding, capacity)| deployment::SideUnit { alive, attached, riding, capacity })
+        .collect();
+    let ids = |v: Vec<usize>| v.into_iter().map(|i| i as i64).collect::<PackedInt64Array>();
+    let mut d = VarDictionary::new();
+    d.set("fill", &ids(deployment::fill_candidates(&units)));
+    d.set("drops", &ids(deployment::own_drops(&units)));
+    Ok(d)
+}
+
 /// `deployment::deploy_next` for the table's deployment FSM: the stage as its snake-case name, the slot 0 when done.
 pub fn turn(query_json: &str) -> Result<VarDictionary, String> {
     let step = deployment::deploy_next(&parse::<deployment::TurnState>(query_json)?);
