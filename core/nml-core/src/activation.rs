@@ -283,13 +283,19 @@ pub struct ActBands {
 /// `bounding_in` is the inches its Bounding roll gave (`unit::bounding_roll`; never rolled here), `feat` the Speed Feat
 /// `[advance, rush]` the seat chose to spend (the core's own endgame spend stays out), `vr_in` the Versatile Reach charge
 /// inches its pick took (0.0: the range half or no pick). Melee Shrouding: army books 3.6.1 (`EPOCH_110_EDITION_361`)
-/// drop it for a target that moved in its own activation this round when every shrouding row it carries says so.
+/// drop it for a target that moved in its own activation this round when every shrouding row it carries says so. The
+/// Rapid Charge grant counts any attackers-side record on the target (a Mark's scope "melee" or a spell debuff's none, World
+/// of Pain / Running Shock), the table's reading; `sim::rapid_charge_mark_bonus_in` still asks for scope "melee".
 #[allow(clippy::too_many_arguments)]
 pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: usize, bounding_in: f64, feat: [f64; 2], vr_in: f64,
     seams: Seams, terrain: &Terrain) -> ActBands {
+    let us = &statics[state.roster.profile[si]];
+    let granted = state.alive[ti] > 0 && state.buffs[ti].iter().any(|r| r.attackers && r.grants_rule.as_ref() == "Rapid Charge");
+    let mark_in = if granted && rule_on(seams.rules_epoch, crate::acts::EPOCH_66_DISTANCE_TRUTH) { us.rapid_charge_grant_in } else { 0.0 };
     let part = |k: i64| BandParts {
         feat: if k == ADVANCE { feat[0] } else { feat[1] },
         vr: if k == CHARGE { vr_in } else { 0.0 },
+        rapid_mark: if k == CHARGE { mark_in } else { 0.0 },
         ..band_parts(statics, state, state, si, k, Some(ti), bounding_in, Cover::Board(terrain), seams, false)
     };
     let (advance, rush, charge) = (part(ADVANCE), part(RUSH), part(CHARGE));
@@ -297,7 +303,6 @@ pub fn activation_bands(statics: &[UnitStatic], state: &State, si: usize, ti: us
         && state.act_moved_round[ti] == state.round;
     let shroud = state.shroud[ti].filter(|_| !moved);
     let total = charge.total();
-    let us = &statics[state.roster.profile[si]];
     let mut lines = Vec::new();
     if let Some(g) = us.grounded_speed.as_ref().filter(|_| terrain.is_valid()) {
         lines.push(if advance.gs != 0.0 || rush.gs != 0.0 {
@@ -4607,7 +4612,7 @@ mod tests {
         assert_eq!((chose.advance, chose.rush, chose.reach, chose.charge), (11.0, 19.0, 21.0, 21.0), "D3 3 + feat 2/4 + VR 2 on the charge");
         statics[0].rapid_charge_grant_in = 4.0;
         st.buffs[b].push(crate::mods::LiveMod { hit_mod: 0, casting_mod: 0, morale_mod: 0, ap_mod: 0, def_mod: 0, defense_mod: 0, move_mod: 0,
-            range_in: 0, grants_rule: Rc::from("Rapid Charge"), scope: Rc::from("melee"), attackers: true, once: true, game: false, name: Rc::from("Mark") });
+            range_in: 0, grants_rule: Rc::from("Rapid Charge"), scope: Rc::from(""), attackers: true, once: true, game: false, name: Rc::from("World of Pain") });
         st.shroud[b] = Some([3.0, 6.0]);
         let marked = ab(&st, &statics, 0.0, [0.0, 0.0], 0.0);
         assert_eq!((marked.reach, marked.rapid_mark, marked.charge, marked.charge_band, marked.shroud), (12.0, 4.0, 16.0, 13.0, Some([3.0, 6.0])));
