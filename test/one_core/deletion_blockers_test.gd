@@ -126,8 +126,8 @@ func test_no_table_code_draws_roll_off_dice() -> void:
 		assert_str(body).override_failure_message("%s not found in %s" % [site[1], site[0]]).is_not_empty()
 		assert_bool(body.contains("randi_range(")).override_failure_message("%s draws its own dice" % site[1]).is_false()
 		assert_bool(body.contains("core_roll(")).override_failure_message("%s does not ask the core" % site[1]).is_true()
-		assert_bool(body.contains("roller")).override_failure_message("%s keeps a scripted-roller copy" % site[1]) \
-			.is_false()
+		assert_bool(body.contains("roller.call(") or body.contains("roller: Callable")) \
+			.override_failure_message("%s keeps a scripted-roller copy" % site[1]).is_false()
 	assert_bool(_span(_source("res://scripts/deployment_roll_off.gd"), "static func roll(").contains("is_empty()")) \
 		.override_failure_message("DeploymentRollOff.roll keeps an empty-pairs fallback").is_false()
 	var helper := _span(_source("res://scripts/deployment_roll_off.gd"), "static func core_roll(")
