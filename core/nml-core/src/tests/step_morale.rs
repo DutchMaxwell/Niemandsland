@@ -171,6 +171,21 @@ fn tail(lines: &[crate::logline::LogLine], n: usize) -> Vec<&str> {
     texts(&lines[lines.len().saturating_sub(n)..])
 }
 
+/// EPOCH_129_NO_RETREAT_UNIT: a test inside an activation (`tray_morale_for`) rolls No Retreat for the whole unit (Squad 3 +
+/// Captain 1 = 4 dice) and lands the wound past the host on the hero; below it, the host's 3 dice on the host only.
+#[test]
+fn activation_no_retreat_rolls_the_whole_unit_from_epoch_129() {
+    for (epoch, dice, hero_alive) in [(crate::acts::EPOCH_128_DEPLOY_COHERENCY_HEIGHT, 3, 1), (crate::acts::EPOCH_129_NO_RETREAT_UNIT, 4, 0)] {
+        let (mut st, statics) = joined(3);
+        let mut tray = crate::dice::Tray::supplied(vec![vec![2], vec![1; dice]]);
+        let mut shot = crate::dice::ShootResult::default();
+        let seams = Seams { rules_epoch: epoch, ..seams() };
+        crate::sim::tray_morale_for(&mut st, &statics, 0, false, true, None, seams, &mut tray, &mut shot, None, None);
+        let rolled = shot.rolls.last().map(|r| r.count);
+        assert_eq!((rolled, st.alive[0], st.alive[1]), (Some(dice as i64), 0, hero_alive), "epoch {epoch}");
+    }
+}
+
 /// Finding (1): No Retreat rolls one die per wound of the whole unit (Squad 3 + Captain 1); four self-wounds destroy it. The
 /// door lands the wound past the host's last model on the joined hero (`_solo_apply_wounds`: "Heroes must be assigned
 /// wounds last", p.15 Tough) and says the table's lines, the outcome line last.
