@@ -8701,10 +8701,10 @@ func _solo_unit_wounds_now(unit: GameUnit) -> int:
 	return total
 
 
-func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken: bool) -> bool:
+func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken: bool, core_said := false) -> bool:   # core_said: the door said the line
 	match outcome:
 		"passed":
-			if battle_log != null:
+			if battle_log != null and not core_said:
 				battle_log.log_event(BattleLog.Category.COMBAT, "%s passes morale" % unit.get_name())
 		"shaken":
 			if not already_shaken and radial_menu_controller != null:
@@ -8712,7 +8712,7 @@ func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken:
 					radial_menu_controller.card_toggle_shaken(unit)   # state + marker + MP broadcast
 				_solo_mirror_shaken(unit)   # the joined hero shares the unit's state (p.14), no 2nd token
 				_solo_drop_carried(unit, "shaken")
-			if battle_log != null:
+			if battle_log != null and not core_said:
 				battle_log.log_event(BattleLog.Category.COMBAT, "%s fails morale — Shaken" % unit.get_name())
 		"routed":
 			if battle_log != null:
