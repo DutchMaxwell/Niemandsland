@@ -283,6 +283,28 @@ func test_the_offer_stands_for_as_long_as_the_unit_is_shaken() -> void:
 	await E2EBoot.settle(get_tree())
 
 
+## "You may remove it from the table as destroyed": the whole unit leaves at once, as the core's withdraw empties every
+## slot (`withdraw_as_destroyed`). Nobody picks casualties, so the table ranks none: it parks the models in their own
+## slot order. A row of three ranks its middle body last (outermost first), so a ranked removal parks slots 0, 2, 1.
+func test_the_sacrifice_ranks_no_casualties_it_parks_the_models_in_slot_order() -> void:
+	var u := _carrier("Clan Rats", 3)
+	u.is_shaken = true
+	var parked: Array = []
+	var spy := func(node: Node3D, dead: bool) -> void:
+		for i in u.models.size():
+			if dead and (u.models[i] as ModelInstance).node == node:
+				parked.append(i)
+	_main.opr_army_manager.loose_model_dead_changed.connect(spy)
+	await _main.solo_begin_reinforcement(u)
+	_main.opr_army_manager.loose_model_dead_changed.disconnect(spy)
+	assert_array(parked).override_failure_message("parked %s: the sacrifice still ranks casualties" % str(parked)) \
+		.is_equal([0, 1, 2])
+	for m in u.models:
+		assert_bool((m as ModelInstance).is_alive).is_false()
+		assert_int((m as ModelInstance).wounds_current).is_equal(0)
+	await E2EBoot.settle(get_tree())
+
+
 func test_a_joined_hero_without_the_rule_blocks_it_out_loud() -> void:
 	var u := _carrier("Clan Rats", 3)
 	u.is_shaken = true

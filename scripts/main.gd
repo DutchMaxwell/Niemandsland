@@ -10768,21 +10768,21 @@ func solo_begin_reinforcement(unit: GameUnit) -> void:
 	await _reinforcement_sacrifice(unit)
 
 
-## "You may remove it from the table as destroyed." Every model dies through the SAME casualty seam
-## manual play uses (tray parking, wound tokens, MP broadcast), and the unit is stamped with the round
-## its copy is due. The stamp rides in unit_properties, so a save taken between the sacrifice and the
-## arrival carries the promise with it — no separate pending-queue schema to keep in sync.
+## "You may remove it from the table as destroyed." The whole unit leaves at once, as the core's withdraw empties it
+## (`withdraw_as_destroyed`): no casualty is picked, every living model is zeroed and goes through the removal seam
+## manual play uses (tray parking, MP broadcast) in slot order. The due-round stamp rides in unit_properties, so a
+## save taken between the sacrifice and the arrival carries the promise — no separate pending-queue schema.
 func _reinforcement_sacrifice(unit: GameUnit) -> void:
 	var ai: bool = _solo_is_ai_unit(unit)
 	var pid: int = int(unit.unit_properties.get("player_id", 0))
 	var round_no: int = opr_army_manager.current_round
 	var was_shaken: bool = unit.is_shaken
 
-	var wounds: int = 0
+	var removed: Array[ModelInstance] = []
 	for m in unit.get_alive_models():
-		wounds += maxi((m as ModelInstance).wounds_current, 1)
-	if wounds > 0:
-		await _solo_wound_models(unit, wounds, pid)
+		(m as ModelInstance).apply_damage(maxi((m as ModelInstance).wounds_current, 1))
+		removed.append(m)
+	await _solo_remove_dead_models(unit, removed, pid)   # an empty list parks nothing and logs nothing
 	# The unit left the table: its Shaken/Fatigue state goes with it (the copy arrives fresh).
 	unit.is_shaken = false
 	unit.is_fatigued = false
@@ -11661,37 +11661,6 @@ func _solo_prompt_wound_allocation(target: GameUnit, wounds: int, collect: Array
 	_solo_deploy_ui_hide()
 	_solo_model_pick = {}
 	return left
-
-
-## Apply up to `wounds` to a unit's models back-rank-first (Tough absorbs before dying); returns the
-## wounds left over (spill into an attached hero handled by the caller). The damage core is the testable
-## SoloController.apply_wounds_to_models; this wires the SAME visible seams manual play uses — the wound
-## token + MP broadcast for a surviving Tough model (maintainer field-test: an AI Tough hero soaked
-## wounds with no visible tick), and tray-parking on death.
-func _solo_wound_models(unit: GameUnit, wounds: int, pid: int, deferred_deaths = null, pips: bool = false) -> int:
-	var before := {}   # VFX #1: each model's wounds before the batch, so a tick counts what landed NOW
-	for m in unit.models:
-		if pips and m != null:
-			before[m] = int((m as ModelInstance).wounds_current)
-	var on_changed := func(m: ModelInstance) -> void:
-		if pips:
-			_vfx_pip(ResultPips.Kind.WOUND, m, int(before.get(m, m.wounds_current)) - int(m.wounds_current))
-		if radial_menu_controller != null:
-			radial_menu_controller._update_wound_marker(m)
-		if network_manager != null and network_manager.has_method("broadcast_model_wounds"):
-			network_manager.broadcast_model_wounds(m)
-	var died_models: Array[ModelInstance] = []
-	var on_died := func(m: ModelInstance) -> void:
-		if pips:
-			_vfx_pip(ResultPips.Kind.KILL, m, 1)   # still on the table: the tray parking comes after
-		died_models.append(m)
-	var remaining := SoloController.apply_wounds_to_models(unit, wounds, on_changed, on_died)
-	if not died_models.is_empty():
-		if deferred_deaths == null:
-			await _solo_remove_dead_models(unit, died_models, pid)
-		else:
-			deferred_deaths.append({"unit": unit, "models": died_models})
-	return remaining
 
 
 ## VFX #1, the unit-level beat: hits and saves belong to the unit, not to one model, so they sit over the
