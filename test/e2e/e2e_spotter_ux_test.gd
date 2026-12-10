@@ -44,35 +44,34 @@ func _reg(u: GameUnit) -> GameUnit:
 
 
 func _spotter(pos: Vector3) -> GameUnit:
-	var u := _reg(E2EBoot.make_unit(_main, 1, "Eyes", [pos]))
-	u.unit_properties["special_rules"] = ["Precision Spotter"]
+	var u := _armed(1, "Eyes", [pos], [{"name": "Rifle", "range": 24, "attacks": 1}])   # an OPR unit the rules core takes
+	u.unit_properties.merge({"special_rules": ["Precision Spotter"], "game_system": "gf", "faction_folder": "dao_union"}, true)
 	return u
 
 
-func test_begin_spot_marks_candidates_within_36_and_click_stamps_the_round() -> void:
+## The core rings its candidates (in 30" and sight) and takes the pick as `spot_target:<bearer>`: the click rolls and stamps
+## nothing, the End rolls the 4+ at the PICKED unit, not the nearest. RED before: the click rolled on the table and stamped.
+func test_begin_spot_rings_the_cores_candidates_and_the_end_rolls_at_the_pick() -> void:
 	var spotter := _spotter(Vector3.ZERO)
 	var near := _reg(E2EBoot.make_unit(_main, 2, "Near", [Vector3(20.0 * INCH, 0, 0)]))
+	var mid := _reg(E2EBoot.make_unit(_main, 2, "Mid", [Vector3(0, 0, 25.0 * INCH)]))
 	var far := _reg(E2EBoot.make_unit(_main, 2, "Far", [Vector3(45.0 * INCH, 0, 0)]))
 	await E2EBoot.start_activation(_main, spotter)   # the explicit activation a player opens first
 	_main.solo_begin_spot(spotter)
 	var valid: Array = _main._solo_target_mode.get("spot_valid", [])
-	assert_bool(valid.has(near)) \
-		.override_failure_message("an enemy at 20\" in line of sight must be spottable") \
-		.is_true()
-	assert_bool(valid.has(far)) \
-		.override_failure_message("36\" is the book's limit — 45\" may not be offered") \
-		.is_false()
+	assert_bool(valid.has(near) and valid.has(mid)).override_failure_message("enemies at 20\" and 25\" in sight must be spottable: %s\n%s"
+		% [valid, _log_text()]).is_true()
+	assert_bool(valid.has(far)).override_failure_message("30\" is the book's limit — 45\" may not be offered").is_false()
 	assert_str(_log_text()).contains("pick a target to spot")
-	_main._solo_spot_click(near)
-	assert_int(int(spotter.unit_properties.get("spotted_round", -1))) \
-		.override_failure_message("the pick must burn the once-per-activation spot") \
-		.is_equal(_main.opr_army_manager.current_round)
+	_main._solo_spot_click(mid)
+	assert_int(int(spotter.unit_properties.get("spotted_round", -1))).override_failure_message("the pick rolled").is_equal(-1)
 	assert_bool(_main._solo_target_mode.is_empty()).is_true()
-	# Re-open in the same round: refused with the named gate.
-	await E2EBoot.start_activation(_main, spotter)   # the explicit activation a player opens first
-	_main.solo_begin_spot(spotter)
-	assert_bool(_main._solo_target_mode.is_empty()).is_true()
-	assert_str(_log_text()).contains("already spotted this round")
+	SoloHarness.instant(_main)
+	assert_bool(await CoreActivation.end(_main, spotter)).override_failure_message("the End stayed open").is_false()
+	var spots: Array = Array(_log_text().split("\n")).filter(func(l: String) -> bool: return l.begins_with("Precision Spotter: Eyes m"))   # "marks" / "misses the mark on"
+	assert_bool(not spots.is_empty() and spots.all(func(l: String) -> bool: return l.contains(" Mid ") and not l.contains("Near"))) \
+		.override_failure_message("the core spots the pick, not the nearest:\n%s" % _log_text()).is_true()
+	assert_int(int(spotter.unit_properties.get("spotted_round", -1))).is_equal(_main.opr_army_manager.current_round)
 
 
 func test_marker_placement_is_visible() -> void:
