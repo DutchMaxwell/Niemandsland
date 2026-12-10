@@ -2628,13 +2628,12 @@ func _solo_end_round() -> void:
 	await _solo_round_start(opr_army_manager.current_round)
 	var human_has: bool = not solo_controller.eligible_units_for(solo_controller.human_slot).is_empty()
 	var ai_has: bool = not solo_controller.eligible_ai_units().is_empty()
-	# A new round owes NO carried-over AI replies (field-test finding 7): an undeliverable reply from last
-	# round (the human took the round's last activation while the AI was already exhausted) used to survive
-	# across the boundary and STACK onto the opener's grant, so the AI activated twice back-to-back when it
-	# opened. The pending count is derived fresh from the opener decision — never incremented — so the opener
-	# grants exactly one AI activation (GF/AoF v3.5.1 "Rounds, Turns & Activations": one-for-one alternation).
-	var ai_opens: bool = SoloController.ai_opens_next_round(_solo_ai_took_last_activation, human_has, ai_has) \
-		if core_opener == 0 else core_opener == solo_controller.ai_slot
+	# The rules core names the opener AFTER the round-start arrivals landed (`round_opener`). A new round owes NO carried-over
+	# AI replies (field-test finding 7): the pending count is derived fresh from the opener, so it grants exactly one activation.
+	var hf: bool = _solo_ai_took_last_activation   # the human finished first (the AI took the last activation)
+	var opener := int((ClassDB.instantiate("NmlCore") as Object).call("round_opener",
+		solo_controller.human_slot if hf else solo_controller.ai_slot, human_has if hf else ai_has, ai_has if hf else human_has))
+	var ai_opens: bool = ai_has and opener == solo_controller.ai_slot
 	_solo_pending_replies = SoloController.pending_replies_at_round_start(ai_opens)
 	_solo_replied_ids.clear()   # a new round: every unit's activation owes the AI one fresh reply (finding 5)
 	if ai_opens:
@@ -3279,7 +3278,10 @@ func _hotseat_start_round(opener: int) -> void:
 	if opr_army_manager.get_all_game_units().any(func(u: GameUnit) -> bool: return SoloController.reinforcement_due_round(u) > 0):
 		_ensure_solo_controller(true)
 		await _reinforcement_round_start(opr_army_manager.current_round)
-	_hotseat_turn.start_round(opener, _hotseat_eligible_counts())
+	var counts := _hotseat_eligible_counts()
+	opener = int((ClassDB.instantiate("NmlCore") as Object).call("round_opener", opener,
+		int(counts.get(opener, 0)) > 0, int(counts.get(_hotseat_turn.other(opener), 0)) > 0))
+	_hotseat_turn.start_round(opener, counts)
 	_update_round_button()
 
 
@@ -4773,12 +4775,17 @@ func _solo_deploy_follow(step: Dictionary) -> bool:
 
 
 ## D6 hand-over: the core names whose deployment turn it is now (`NmlCore.deploy_turn`; `last` = the slot that just
-## placed, 0 = a stage just began) and `_solo_deploy_follow` runs it; once the core says DONE the start gate is checked
-## and round 1 begins (the roll-off winner takes the first turn, p.7).
+## placed, 0 = a stage just began) and `_solo_deploy_follow` runs it; once the core says DONE the tail runs.
 func _solo_deploy_phase_advance(last: int = 0) -> void:
 	var step := _solo_deploy_ask(last)
 	if step.is_empty() or not _solo_deploy_follow(step):
 		return
+	_solo_deploy_done_tail()
+
+
+## The deployment's DONE tail (the core said DONE): the start gate is checked and round 1 begins (the roll-off winner
+## takes the first turn, p.7).
+func _solo_deploy_done_tail() -> void:
 	var phase := str(_solo_deploy_fsm.get("phase", "main"))
 	if phase != "done":
 		# "No units left" / "✓ Done" is an ASSERTION, not a fact: _solo_deploy_human_out sets human_out
@@ -8702,10 +8709,10 @@ func _solo_unit_wounds_now(unit: GameUnit) -> int:
 	return total
 
 
-func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken: bool) -> bool:
+func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken: bool, core_said := false) -> bool:   # core_said: the door said the line
 	match outcome:
 		"passed":
-			if battle_log != null:
+			if battle_log != null and not core_said:
 				battle_log.log_event(BattleLog.Category.COMBAT, "%s passes morale" % unit.get_name())
 		"shaken":
 			if not already_shaken and radial_menu_controller != null:
@@ -8713,7 +8720,7 @@ func _solo_apply_morale_outcome(unit: GameUnit, outcome: String, already_shaken:
 					radial_menu_controller.card_toggle_shaken(unit)   # state + marker + MP broadcast
 				_solo_mirror_shaken(unit)   # the joined hero shares the unit's state (p.14), no 2nd token
 				_solo_drop_carried(unit, "shaken")
-			if battle_log != null:
+			if battle_log != null and not core_said:
 				battle_log.log_event(BattleLog.Category.COMBAT, "%s fails morale — Shaken" % unit.get_name())
 		"routed":
 			if battle_log != null:
@@ -10567,12 +10574,8 @@ func _run_human_attack(attacker: GameUnit, target: GameUnit, melee: bool, auto: 
 func _solo_place_spot_marker(spotter: GameUnit, target: GameUnit) -> void:
 	var n := int(target.unit_properties.get("spot_markers", 0)) + 1
 	_sync_unit_property(target, "spot_markers", n)   # NML-927: the COUNT rides the wire, not just the token
-	if radial_menu_controller != null and radial_menu_controller.token_library != null:
-		if not radial_menu_controller.token_library.has("Spotted"):
-			radial_menu_controller.token_library.define("Spotted", Color(1.0, 0.55, 0.15), false,
-				"Precision Spotter mark — attackers may remove markers for +1 to hit each")
-		if n == 1:
-			radial_menu_controller.apply_library_token(target, "Spotted")
+	if n == 1:
+		CoreActivation.spot_token(self, target, true)
 	if battle_log != null:
 		_log_rule_event(BattleLog.Category.COMBAT,
 			"Precision Spotter: %s marks %s (%d marker%s — attackers may remove markers for +1 to hit each)" % [
@@ -10832,18 +10835,6 @@ func _reinforcement_sacrifice(unit: GameUnit) -> void:
 	var pid: int = int(unit.unit_properties.get("player_id", 0))
 	var round_no: int = opr_army_manager.current_round
 	var was_shaken: bool = unit.is_shaken
-
-	# A joined hero is his own GameUnit. The rule removes THE UNIT and returns a copy of THE UNIT, so
-	# the hero is detached and stays standing rather than being deleted along with his hosts.
-	for h in unit.get_attached_heroes().duplicate():
-		var hero := h as GameUnit
-		if hero == null:
-			continue
-		EquipmentDistributor.detach_hero(hero)
-		if battle_log != null:
-			_log_rule_event(BattleLog.Category.GENERAL,
-				"Reinforcement: %s is detached — %s leaves the table without him" % [
-					hero.get_name(), unit.get_name()], ai)
 
 	var wounds: int = 0
 	for m in unit.get_alive_models():
@@ -11308,11 +11299,7 @@ func _arrival_ask(round_number: int, opener: int, last: int, held: Dictionary, p
 			var gu := u as GameUnit
 			if gu == null or gu.get_alive_count() <= 0:
 				continue
-			rows.append({"key": str(gu.get_instance_id()),
-				"rapid": SoloController.unit_carries_rule(gu, SoloController.RULE_RAPID_AMBUSH),
-				"return_round": int(gu.unit_properties.get("ambush_return_round", 0)),
-				"mission_round": int(gu.unit_properties.get("mission_arrival_round", 0))
-					if bool(gu.unit_properties.get("mission_reserve", false)) else null})
+			rows.append(SoloController.held_reserve_row(gu))
 		sides.append(rows)
 	var core: Object = ClassDB.instantiate("NmlCore")
 	var step: Dictionary = core.call("arrival_turn", JSON.stringify({"round": round_number, "opener": opener,

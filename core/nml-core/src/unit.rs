@@ -5132,7 +5132,7 @@ pub(crate) const AURA_CHANNEL_NAMES: &[&str] = &[
 /// rule name, `Some("Melee Evasion")` for "Melee Evasion Aura". `None` = not
 /// an aura entry of this family — a striker's scoped "* Aura" facet
 /// (unit.rs:1405) and every other carried name pass through untouched.
-fn aura_channel_base_of(aura: &str) -> Option<&str> {
+pub(crate) fn aura_channel_base_of(aura: &str) -> Option<&str> {
     let entry = aura.trim();
     if !AURA_CHANNEL_NAMES.contains(&entry) {
         return None;
