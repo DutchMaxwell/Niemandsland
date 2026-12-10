@@ -38,7 +38,7 @@ Mount was available on 2026-07-09; every rule below was read from the PDFs/army 
 | Rule | Status | Where / what it'd take |
 |---|---|---|
 | Quality / Defense tests, 6-hits-always, 1-misses-always | ✅ | `DiceRules`, `AiCombatMath` |
-| **AP(X)** (–X to the target's block rolls) | ✅ | `AiCombatMath.save_target` (Defense+AP) |
+| **AP(X)** (–X to the target's block rolls) | ✅ | the core's `combat::save_target` (Defense+AP) |
 | **Tough(X)** (wound pool per model) | ✅ | `SoloSim.alive_models` / `_apply_wounds` |
 | LOS / Cover / Difficult / Dangerous terrain | ✅ | `TerrainRules` (shared with `terrain_overlay.gd`) |
 | 1" enemy spacing · Fatigue · Shaken · morale/Rout | ✅ | `SoloSim` |

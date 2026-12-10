@@ -658,7 +658,8 @@ func test_the_table_morale_resolver_is_gone() -> void:
 func test_the_save_side_combat_math_twins_are_gone() -> void:
 	var math_src := _source("res://scripts/solo/ai_combat_math.gd")
 	for gone in ["static func success_chance(", "static func shielded_defense(", "static func covered_defense(",
-			"static func guarded_defense(", "static func armored_defense(", "static func fortified_ap("]:
+			"static func guarded_defense(", "static func armored_defense(", "static func fortified_ap(",
+			"static func save_target(", "static func count_blocks(", "static func at_or_below_half(", "static func _ints("]:
 		assert_str(_span(math_src, gone)).override_failure_message("%s still in ai_combat_math.gd" % gone).is_empty()
 
 

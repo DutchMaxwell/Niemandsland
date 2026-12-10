@@ -2,22 +2,6 @@ extends GdUnitTestSuite
 ## Solo-AI M2: AiCombatMath turns rolled dice FACES into hits / wounds / morale outcomes per OPR core.
 
 
-func test_save_target_adds_ap() -> void:
-	assert_int(AiCombatMath.save_target(4, 1)).is_equal(5)
-	assert_int(AiCombatMath.save_target(4, 0)).is_equal(4)
-
-
-func test_count_blocks_uses_defense_plus_ap() -> void:
-	# Defense 4, AP 1 → save target 5 → only 6 and 5 block.
-	assert_int(AiCombatMath.count_blocks([6, 5, 3], 4, 1)).is_equal(2)
-
-
-func test_at_or_below_half() -> void:
-	assert_bool(AiCombatMath.at_or_below_half(5, 10)).is_true()
-	assert_bool(AiCombatMath.at_or_below_half(6, 10)).is_false()
-	assert_bool(AiCombatMath.at_or_below_half(0, 0)).is_true()
-
-
 func test_deadly_multiplier_is_tough_capped() -> void:
 	# Deadly(3) vs a Tough(3) model → each unsaved wound counts triple.
 	assert_int(AiCombatMath.deadly_multiplier(3, 3)).is_equal(3)

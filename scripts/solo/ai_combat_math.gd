@@ -90,28 +90,10 @@ const BANNER_MORALE_BONUS: int = 1
 const MUSICIAN_MOVE_BONUS_IN: float = 1.0
 
 
-## Coerce an untyped face array to the Array[int] DiceRules expects (callers pass plain [6,3,…] arrays).
-static func _ints(faces: Array) -> Array[int]:
-	var out: Array[int] = []
-	for f in faces:
-		out.append(int(f))
-	return out
-
-
 ## A running Defense/target as the player reads it: the one clamp of the summed modifiers (D21), so a
 ## logged "saves on" never says 1+ or 8+ (GF p.5: a natural 1 fails, a natural 6 succeeds).
 static func shown_target(value: int) -> int:
 	return clampi(value, BEST_HIT_TARGET, UNMODIFIED_SIX)
-
-
-## The defender's save target after AP: a die must reach Defense + AP to block (higher AP = harder save).
-static func save_target(defense: int, armor_piercing: int) -> int:
-	return clampi(defense + maxi(armor_piercing, 0), BEST_HIT_TARGET, UNMODIFIED_SIX)
-
-
-## Blocked hits from the defender's save roll: faces >= (Defense + AP).
-static func count_blocks(save_faces: Array, defense: int, armor_piercing: int) -> int:
-	return DiceRules.count_successes(_ints(save_faces), save_target(defense, armor_piercing), 0)
 
 
 ## Charging to-hit target for a Thrust weapon (GF/AoF Advanced Rules v3.5.1, p.14: "+1 to hit rolls ... in
@@ -319,14 +301,6 @@ static func cond_met(condition: String, params: Dictionary, target_tough: int, t
 			# Army books 3.6.1: the attacker goes at the closest enemy (shot, or a charge in melee); the core stamps it.
 			return bool(target.get("attacker_closest", false)) and (not melee or is_charging)
 	return false
-
-
-## A unit is "at or below half" when its alive count has dropped to <= half its starting size (the OPR
-## morale trigger threshold). Guards a zero/empty start.
-static func at_or_below_half(alive: int, total: int) -> bool:
-	if total <= 0:
-		return true
-	return alive * 2 <= total
 
 
 ## OPR rule gap (goal 003 P1): a unit tests morale after SHOOTING only if it took casualties this volley
