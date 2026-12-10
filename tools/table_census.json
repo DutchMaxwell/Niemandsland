@@ -339,7 +339,7 @@
       ],
       "adapters": {
         "scripts/deployment_roll_off.gd:on_command": "relays the roll-off between host and guest; the dice come from the core door roll_off",
-        "scripts/solo/solo_controller.gd:_deploy_side_rows": "reads each AI unit's state facts (alive, joined to a host, riding, cargo capacity) into the rows of the core door deploy_side_units, which decides who fills a transport and who deploys as a drop; decides nothing",
+        "scripts/solo/solo_controller.gd:_deploy_side_rows": "reads each unit's state facts (alive, joined to a host, riding, cargo capacity, Scout, held in reserve) into the rows of the core door deploy_side_units, which decides who fills a transport, who deploys as a drop and who waits for the Scout stage; decides nothing",
         "scripts/deployment_roll_off.gd:press": "relays the roll-off between host and guest; the dice come from the core door roll_off",
         "scripts/deployment_roll_off.gd:reset": "relays the roll-off between host and guest; the dice come from the core door roll_off",
         "scripts/hud/arrival_card.gd:_draw_ring": "HUD arrival card: shows the current step, decides nothing",
@@ -521,7 +521,8 @@
         "scripts/main.gd:_solo_try_ambush_redeploy": "the Ambush Re-Deployment offer at the end of an activation: eligibility is the core door ambush_redeploy_allowed, the AI's may is the ai_layer pick, the human is asked; decides nothing",
         "scripts/solo/solo_controller.gd:_finish_reserve_arrival": "applies the core door arrive_one's answer: moves the models to its positions, books the footprint, clears the reserve flag and writes the arrival stamps (MP latch)",
         "scripts/solo/solo_controller.gd:_repel_ambush_note": "builds the Repel Ambushers log line from the rings the core door arrival_rings gave the enemy entries; decides nothing",
-        "scripts/solo/solo_controller.gd:last_arrival_note": "holds the arrival log line other functions wrote; decides nothing"
+        "scripts/solo/solo_controller.gd:last_arrival_note": "holds the arrival log line other functions wrote; decides nothing",
+        "scripts/solo/solo_controller.gd:scouts_set_aside": "asks the core door deploy_side_units which of a side's units the Scout stage holds back and maps its indices back to units; decides nothing"
       }
     }
   },
@@ -1227,7 +1228,8 @@
       "tools/position_parity.gd:<file>",
       "scripts/main.gd:_solo_deploy_newly_placed_human",
       "scripts/solo/solo_controller.gd:bases_of_slot",
-      "scripts/solo/solo_controller.gd:_repel_ambush_note"
+      "scripts/solo/solo_controller.gd:_repel_ambush_note",
+      "scripts/solo/solo_controller.gd:_deploy_side_rows"
     ],
     "scripts/solo/solo_controller.gd:vanguard_notes": [
       "@deploy_sequence"

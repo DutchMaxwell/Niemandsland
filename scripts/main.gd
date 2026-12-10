@@ -3830,7 +3830,6 @@ func _on_solo_deploy_pressed() -> void:
 	_ensure_solo_controller()
 	var w: float = table.table_size.x * 0.3048
 	var d: float = table.table_size.y * 0.3048
-	var depth: float = 12.0 * 0.0254
 	# "done" stays open: a finished deployment left behind on a fresh table must not block the next game.
 	if not _solo_deploy_fsm.is_empty() and str(_solo_deploy_fsm.get("phase", "")) != "done":
 		return   # deployment already running — the panel drives it
@@ -3850,7 +3849,7 @@ func _on_solo_deploy_pressed() -> void:
 	# then the game starts with the roll-off winner taking round 1's first turn (p.7).
 	# The roll-off is the player's own step (maintainer 03.12.): nothing is rolled until "Roll off" is pressed.
 	_solo_deploy_fsm = {"phase": "rolloff", "human_turn": false,
-		"human_out": false, "objectives": objectives, "seed": seed_value, "w": w, "d": d, "depth": depth,
+		"human_out": false, "objectives": objectives, "seed": seed_value, "w": w, "d": d,
 		"human_placed": {}, "outcome": []}
 	_solo_deploy_ui_show("Deployment roll-off: you and NACHTMAHR each roll one die. The higher die picks a table edge and deploys first.",
 		"Roll off", _solo_deploy_roll_off)
@@ -4201,8 +4200,7 @@ func _solo_deploy_begin_side(ai_neg_z: bool) -> void:
 	# The core sets the side up (P-4): the AI's strip at its edge, and on Sabotage/Demolition who owns the -Z / +Z
 	# marker (the side chosen at the roll-off, not slot order), written into the markers by the adapter.
 	var setup: Dictionary = SoloController.deploy_side_setup(_solo_mission_id, ai_neg_z, solo_controller.ai_slot,
-		solo_controller.human_slot, float(_solo_deploy_fsm.get("w", 0.0)), float(_solo_deploy_fsm.get("d", 0.0)),
-		float(_solo_deploy_fsm.get("depth", 0.3048)))
+		solo_controller.human_slot, float(_solo_deploy_fsm.get("w", 0.0)), float(_solo_deploy_fsm.get("d", 0.0)))
 	if setup.is_empty():
 		return   # fail closed (pushed): without the core's strip the AI queues nothing
 	var owners: PackedInt64Array = setup["marker_owners"]
@@ -4235,12 +4233,9 @@ func _solo_deploy_begin_side(ai_neg_z: bool) -> void:
 				set_aside.size(), ", ".join(aside_names), OPRApiClient.rules_cite(_solo_rules_system())], false)
 	# The player's SCOUT units are set aside for the scout phase (p.14: "May be set aside before
 	# deployment. After all other units are deployed …") — named so he keeps them on the tray.
-	var human_scouts: PackedStringArray = []
-	for u in opr_army_manager.get_game_units_for_player(solo_controller.human_slot):
-		var gu := u as GameUnit
-		if gu != null and gu.get_alive_count() > 0 and SoloController.unit_has_scout(gu) \
-				and not (gu.has_method("is_attached") and gu.is_attached()) and not SoloController.unit_in_reserve(gu):
-			human_scouts.append(gu.get_name())
+	var human_scouts: PackedStringArray = []   # the core picks them (deploy_side_units): alive, Scout, unjoined, not held
+	for gu in solo_controller.scouts_set_aside(opr_army_manager.get_game_units_for_player(solo_controller.human_slot)):
+		human_scouts.append((gu as GameUnit).get_name())
 	if not human_scouts.is_empty() and battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			"Scout phase later: keep %s on the tray — scouts deploy AFTER all other units (%s)" % [", ".join(human_scouts), OPRApiClient.rules_cite(_solo_rules_system())], false)

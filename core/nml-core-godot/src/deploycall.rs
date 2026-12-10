@@ -31,18 +31,22 @@ pub fn fill(capacities: &[i64], needs: &[i64], state: i64) -> VarDictionary {
     d
 }
 
-/// `deployment::fill_candidates` and `deployment::own_drops` for the AI side: `units_json` = one
-/// `[alive, attached, riding, capacity]` row per game unit in list order. Returns `{"fill", "drops"}` (indices into the
-/// rows); the table asks before the fill (`fill`) and again after the cargo embarked (`drops`).
+/// `deployment::fill_candidates`, `deployment::own_drops` and `deployment::scouts_set_aside` for one side: `units_json`
+/// = one `[alive, attached, riding, capacity, scout, reserved]` row per game unit in list order. Returns `{"fill",
+/// "drops", "scouts_aside"}` (indices into the rows); the AI side asks before the fill (`fill`) and again after the
+/// cargo embarked (`drops`), the player's side for the units the Scout stage holds back (`scouts_aside`).
 pub fn side_units(units_json: &str) -> Result<VarDictionary, String> {
-    let rows: Vec<(bool, bool, bool, i64)> = parse(units_json)?;
+    let rows: Vec<(bool, bool, bool, i64, bool, bool)> = parse(units_json)?;
     let units: Vec<deployment::SideUnit> = rows.iter()
-        .map(|&(alive, attached, riding, capacity)| deployment::SideUnit { alive, attached, riding, capacity })
+        .map(|&(alive, attached, riding, capacity, scout, reserved)| deployment::SideUnit {
+            alive, attached, riding, capacity, scout, reserved,
+        })
         .collect();
     let ids = |v: Vec<usize>| v.into_iter().map(|i| i as i64).collect::<PackedInt64Array>();
     let mut d = VarDictionary::new();
     d.set("fill", &ids(deployment::fill_candidates(&units)));
     d.set("drops", &ids(deployment::own_drops(&units)));
+    d.set("scouts_aside", &ids(deployment::scouts_set_aside(&units)));
     Ok(d)
 }
 
