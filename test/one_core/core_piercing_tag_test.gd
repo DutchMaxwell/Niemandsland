@@ -1,8 +1,8 @@
 extends GdUnitTestSuite
 ## One core P4.D-30b1: a volley the core resolves at a target that carries Piercing Tag markers. The core spends and applies
 ## the pool in its own copy; the table's pool and the spend line used to stay behind (the next volley then spent the same
-## marker again). The door now runs the table's own spend (`CoreActivation._spend_tag`), so the table's pool, the MP sync and
-## the line are what a table volley leaves. Seed for seed against the table's volley: the pool, the survivors, Shaken, the tray
+## marker again). The core's delta now lands the pool (MP-synced) and the core says the spend line on the tray, in the words
+## the table's own spend wrote, so the pool, the sync and the line are what a table volley leaves. Seed for seed against the table's volley: the pool, the survivors, Shaken, the tray
 ## RNG after, and the battle-log lines (as a multiset: the core's declaration line stands where the table's sight line does).
 ## Real: the main scene, NmlCore, both doors (`_run_ai_shooting`, `_run_human_attack`), the table's volley and spend.
 ## Constructed: plain units (ParityTable), the pool written onto the target's properties. NML_ONE_CORE_SEEDS overrides 20.
@@ -138,7 +138,7 @@ func _sweep(door: String, markers: int, source: String, want_pool: int, want_spe
 	assert_array(bad).override_failure_message("the door run:\n" + "\n".join(bad.slice(0, 10))).is_empty()
 
 
-## The 3.6 rule (epoch 73+): one token per volley, +1 AP. RED: remove the `_spend_tag` calls -> the pool stays 2 and no line.
+## The 3.6 rule (epoch 73+): one token per volley, +1 AP. RED: drop the core's tray line -> no spend line.
 func test_the_ai_door_spends_one_token(timeout := 600000) -> void:
 	await _sweep("ai", 2, "", 1, 1, WANT_ALIVE_SPEND)
 

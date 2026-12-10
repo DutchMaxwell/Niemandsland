@@ -81,6 +81,15 @@ fn gap_in(pa: [f64; 3], sa: BaseShape, ra: f64, pb: [f64; 3], sb: BaseShape, rb:
     (d - edge_m(sa, ra, ux, uz) - edge_m(sb, rb, -ux, -uz)).max(0.0) / IN2M
 }
 
+/// `EPOCH_131_REGIMENT_BACK_ROW` (AoF: Regiments 3.5.1 p.9, "remove one model as a casualty from the back row"): the table
+/// forms a regiment for every `aofr` unit (`regiment_mode`, equipment_distributor.gd), and its wound pool kills the rearmost
+/// model first (`Regiment.alive_mask_for_wounds`, the highest model index). So from 131 such a unit's casualty order is its
+/// capture slots from the highest down; the landing lets each soak until it dies.
+pub fn regiment_back_row(state: &State, u: usize, rules_epoch: u32) -> bool {
+    crate::acts::rule_on(rules_epoch, crate::acts::EPOCH_131_REGIMENT_BACK_ROW)
+        && state.roster.profile.get(u).and_then(|&p| state.profiles.list.get(p)).is_some_and(|p| p.game_system == "aofr")
+}
+
 /// Tray-exact S5 — `SoloController.chain_casualty_order` (solo_controller.gd:9222-9258): the
 /// value order with the survivors' chain kept. One removal at a time over the host's group (its
 /// models, then each attached hero's — `get_alive_models_with_attached`): a wounded Tough lead is
@@ -89,6 +98,9 @@ fn gap_in(pa: [f64; 3], sa: BaseShape, ra: f64, pb: [f64; 3], sb: BaseShape, rb:
 /// over 1", every pair within 9" or 6" Skirmish), else the value order's lead. `max_picks`: how
 /// many leading picks the caller uses; the tail keeps the value order. `None` = no kits.
 pub fn chain_casualty_order(state: &State, u: usize, max_picks: Option<usize>, rules_epoch: u32) -> Option<Vec<usize>> {
+    if regiment_back_row(state, u, rules_epoch) {
+        return Some((0..state.positions[u].len()).rev().collect());
+    }
     let order = casualty_order(state, u)?;
     if order.len() <= 2 {
         return Some(order);
@@ -313,5 +325,71 @@ mod tests {
         };
         assert_eq!(run("gf")[0], 5, "gf 9 in chain keeps the 6.6 in line coherent, picking cheap slot 5");
         assert_ne!(run("gff")[0], 5, "gff 6 in chain rejects slot 5 because the 6.6 in line exceeds 6 in");
+    }
+
+    /// A line of `kits.len()` models of `sys` 1" apart (each at full wounds), `wounds` landed through `land_wounds_with`
+    /// (tray-exact) at `epoch`. Returns each survivor as (its x in inches = its capture slot, its wounds left).
+    fn line_after(sys: &str, kits: Vec<Kit>, wounds: i64, epoch: u32) -> Vec<(i64, i64)> {
+        use crate::state::{ProfileCache, Profiles};
+        use std::rc::Rc;
+        let n = kits.len();
+        let p: crate::state::Profile = serde_json::from_value(serde_json::json!({
+            "unit_id": "u0", "name": "u0", "quality": 4, "defense": 4, "model_count": n, "game_system": sys,
+        })).unwrap();
+        let mut cache = ProfileCache::new(Rc::new(Profiles { list: vec![p], index: HashMap::from([("u0".to_string(), 0)]) }));
+        let mut st = crate::io::state_from_json(&serde_json::json!({
+            "round": 1, "rounds_total": 4,
+            "units": { "u0": {
+                "player": 1, "alive": n,
+                "positions": (0..n).map(|i| [i as f64 * IN2M, 0.0, 0.0]).collect::<Vec<_>>(),
+                "radii": vec![0.5 * IN2M; n],
+                "wounds": kits.iter().map(|k| k.wounds_max).collect::<Vec<_>>(),
+            }}
+        }).to_string(), &mut cache, &mut None).unwrap();
+        st.kits = vec![Rc::new(kits)];
+        crate::sim::land_wounds_with(&mut st, 0, wounds, true, epoch);
+        st.positions[0].iter().zip(&st.wounds[0]).map(|(p, &w)| ((p[0] / IN2M).round() as i64, w)).collect()
+    }
+
+    /// Five Tough(1) models; slot 2 carries the banner (two equipment items: the most valuable).
+    fn banner_line() -> Vec<Kit> {
+        (0..5).map(|i| Kit { weapons: vec![0], equipment: if i == 2 { 2 } else { 0 }, wounds_max: 1 }).collect()
+    }
+
+    fn slots(v: &[(i64, i64)]) -> Vec<i64> {
+        v.iter().map(|&(x, _)| x).collect()
+    }
+
+    /// EPOCH_131_REGIMENT_BACK_ROW, AoF: Regiments 3.5.1 p.9 "remove one model as a casualty from the back row": an `aofr`
+    /// unit (a regiment on the table) loses its highest capture slots first, the table's `Regiment.alive_mask_for_wounds`
+    /// order. Below 131 the casualty rank took the line's cheap ends (slots 0 and 4) and kept the banner; other systems
+    /// keep the rank at every epoch.
+    #[test]
+    fn a_regiment_loses_its_back_row_first_from_epoch_131() {
+        use crate::acts::{EPOCH_130_SPEED_FEAT_FAMILY as OLD, EPOCH_131_REGIMENT_BACK_ROW as NEW};
+        assert_eq!(slots(&line_after("aofr", banner_line(), 2, OLD)), vec![1, 2, 3], "old leg: the rank's cheap ends");
+        assert_eq!(slots(&line_after("aofr", banner_line(), 2, NEW)), vec![0, 1, 2], "131: the back row (slots 4, 3) goes first");
+        assert_eq!(slots(&line_after("aofr", banner_line(), 4, NEW)), vec![0], "131: the banner goes when its turn comes");
+        assert_eq!(slots(&line_after("aof", banner_line(), 2, NEW)), vec![1, 2, 3], "aof is no regiment: the rank stays");
+    }
+
+    /// EPOCH_131_REGIMENT_BACK_ROW: a lone `aofr` model (a Hero alone is a regiment of one on the table) soaks its wounds
+    /// and dies at its Tough; a mixed-weapon regiment (a Tough(3) champion on slot 0, a rare weapon at the back on slot 3)
+    /// still loses its back row first, the rare weapon included (the casualty rank would keep it and take a plain model),
+    /// the rearmost model soaking until it dies, as the table's pool does (`Regiment.wounds_on_model`).
+    #[test]
+    fn a_lone_regiment_model_and_a_mixed_weapon_regiment_land_back_row_first_at_131() {
+        use crate::acts::EPOCH_131_REGIMENT_BACK_ROW as NEW;
+        let hero = || vec![Kit { weapons: vec![0], equipment: 1, wounds_max: 3 }];
+        assert_eq!(line_after("aofr", hero(), 2, NEW), vec![(0, 1)], "the lone hero keeps 1 of 3 wounds");
+        assert_eq!(line_after("aofr", hero(), 3, NEW), vec![], "the lone hero dies at its Tough");
+        let mixed = || vec![
+            Kit { weapons: vec![0], equipment: 1, wounds_max: 3 },
+            Kit { weapons: vec![0], equipment: 0, wounds_max: 1 },
+            Kit { weapons: vec![0], equipment: 0, wounds_max: 1 },
+            Kit { weapons: vec![1], equipment: 0, wounds_max: 1 },
+        ];
+        assert_eq!(line_after("aofr", mixed(), 1, NEW), vec![(0, 3), (1, 1), (2, 1)], "the rare weapon at the back dies first");
+        assert_eq!(line_after("aofr", mixed(), 4, NEW), vec![(0, 2)], "the champion, last, soaks the rest");
     }
 }

@@ -218,7 +218,7 @@ const EPOCH_63_MELEE_HEIGHT := 63
 ## and the volley's spell rider switched off are stamped 93 with EPOCH_93_DANGER_RULES_RIDER.
 ## The rule gates that name line of sight asking the core's per-model sight on the live board are stamped 119 with
 ## EPOCH_119_RULE_SIGHT (118 is reserved by the move-door trim).
-static var rules_epoch: int = 130
+static var rules_epoch: int = 131
 ## The live activation identity the Ethereal placement band penalty is keyed to (MOR-19b): the
 ## Solo AI advances it once per activation, the Teleport beat stamps the unit's
 ## `teleport_activation` with it, and the band pass prices the -6"/-6" only while the two are
@@ -1085,7 +1085,7 @@ static func _ledger_of(u: GameUnit) -> Dictionary:
 		ledger["spot_round"] = sr
 	# Wave 3 batch D (D42 a, EPOCH_67_MARKERS_BURSTS) — the Piercing-Tag family's marker pool ON
 	# the tagged unit, and which name placed it last: only "Piercing Target" keeps the core from
-	# spending it whole (main.gd `_solo_spend_piercing_tag` / sim.rs `piercing_tag_spend`).
+	# spending it whole (sim.rs `piercing_tag_spend`).
 	var ptm := int(u.unit_properties.get("piercing_tag_markers", 0))
 	if ptm > 0:
 		ledger["piercing_tag_markers"] = ptm
