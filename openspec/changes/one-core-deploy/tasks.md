@@ -36,6 +36,13 @@ existing deployment parity suites green with zero script errors.
   `test/one_core/core_mission_reserve_door_test.gd`, the deletion blocker
   `test_no_table_code_decides_the_mission_reserve_rules`, `test/e2e/e2e_last_stand_recycle_test.gd`. Epoch: none.
 - [ ] 3.2 refactor(core): the Reinforcement, Spawn and Split spots come from the rules core (`NmlCore.arrive_one`).
+- [x] 3.3 refactor(deploy): who a mission reserve rule covers, which units are held, roll the round's die or are lost
+  with nothing on the table, and what a human mission reserve placement breaks are the core's
+  (`NmlCore.mission_reserve_sides`, `mission_reserve_round`, `mission_reserve_judge`). Rule: GF Advanced 3.6.0 p.26 The
+  Rescue, Last Stand. Parity; known deviations (an Ambush reserve counts as on the table for the Last Stand loss, the
+  human placement is refused, the zone reads the centre, the gates read the AI's side) scheduled as fixes. Proof:
+  `test/one_core/core_mission_reserve_round_door_test.gd` (frozen table filters, state sweep), the judge witness in
+  `test/e2e/e2e_mission_reserves_test.gd`, `core/nml-core/src/tests/deployment/mission_reserve.rs`. Epoch: none.
 
 ## 4. Hand placement judged by the rules core
 
