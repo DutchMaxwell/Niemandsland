@@ -224,7 +224,7 @@ fn transport_fill_draw_law_final_pop_draws_nothing() {
 #[test]
 fn side_units_fill_candidates_and_own_drops() {
     use deployment::SideUnit;
-    let u = |alive, attached, riding, capacity| SideUnit { alive, attached, riding, capacity };
+    let u = |alive, attached, riding, capacity| SideUnit { alive, attached, riding, capacity, ..SideUnit::default() };
     let side = [
         u(true, false, false, 0),  // 0 a squad
         u(true, true, false, 0),   // 1 a joined hero
@@ -239,6 +239,26 @@ fn side_units_fill_candidates_and_own_drops() {
     after[0].riding = true; // the fill loaded the squad
     assert_eq!(deployment::own_drops(&after), vec![3]);
     assert!(deployment::fill_candidates(&[]).is_empty() && deployment::own_drops(&[]).is_empty());
+}
+
+/// The Scout set-aside (`_solo_deploy_begin_side`'s old filter): alive, Scout, not joined, not already in reserve; a
+/// Scout riding a transport is still held back (the table never asked whether it rides).
+#[test]
+fn scouts_set_aside_keeps_living_unjoined_scouts_out_of_reserve() {
+    use deployment::SideUnit;
+    let u = |alive, attached, scout, reserved| SideUnit { alive, attached, scout, reserved, ..SideUnit::default() };
+    let mut riding = u(true, false, true, false);
+    riding.riding = true;
+    let side = [
+        u(true, false, true, false),  // 0 a Scout squad: held back
+        u(true, false, false, false), // 1 no Scout
+        u(false, false, true, false), // 2 a destroyed Scout
+        u(true, true, true, false),   // 3 a joined Scout hero: deploys with its host
+        u(true, false, true, true),   // 4 a Scout already set aside in Ambush
+        riding,                       // 5 a Scout riding a transport
+    ];
+    assert_eq!(deployment::scouts_set_aside(&side), vec![0, 5]);
+    assert!(deployment::scouts_set_aside(&[]).is_empty());
 }
 
 /// DEPLOY-FILL-SPACES: the fill counts SPACES. A Transport(2) with two 3-space

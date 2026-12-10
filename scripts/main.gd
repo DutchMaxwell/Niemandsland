@@ -4234,12 +4234,9 @@ func _solo_deploy_begin_side(ai_neg_z: bool) -> void:
 				set_aside.size(), ", ".join(aside_names), OPRApiClient.rules_cite(_solo_rules_system())], false)
 	# The player's SCOUT units are set aside for the scout phase (p.14: "May be set aside before
 	# deployment. After all other units are deployed …") — named so he keeps them on the tray.
-	var human_scouts: PackedStringArray = []
-	for u in opr_army_manager.get_game_units_for_player(solo_controller.human_slot):
-		var gu := u as GameUnit
-		if gu != null and gu.get_alive_count() > 0 and SoloController.unit_has_scout(gu) \
-				and not (gu.has_method("is_attached") and gu.is_attached()) and not SoloController.unit_in_reserve(gu):
-			human_scouts.append(gu.get_name())
+	var human_scouts: PackedStringArray = []   # the core picks them (deploy_side_units): alive, Scout, unjoined, not held
+	for gu in solo_controller.scouts_set_aside(opr_army_manager.get_game_units_for_player(solo_controller.human_slot)):
+		human_scouts.append((gu as GameUnit).get_name())
 	if not human_scouts.is_empty() and battle_log != null:
 		battle_log.log_event(BattleLog.Category.GENERAL,
 			"Scout phase later: keep %s on the tray — scouts deploy AFTER all other units (%s)" % [", ".join(human_scouts), OPRApiClient.rules_cite(_solo_rules_system())], false)

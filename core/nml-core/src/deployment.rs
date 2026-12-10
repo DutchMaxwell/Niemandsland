@@ -334,7 +334,7 @@ pub fn transport_fill_spaces(capacities: &[i64], needs: &[i64], rng: &mut GodotR
     fills
 }
 
-/// One unit of the AI side as its deployment sees it, in game-unit list order (`deploy_begin`).
+/// One unit of a side as its deployment sees it, in game-unit list order (`deploy_begin`, `_solo_deploy_begin_side`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SideUnit {
     pub alive: bool,
@@ -344,6 +344,10 @@ pub struct SideUnit {
     pub riding: bool,
     /// Cargo capacity in spaces (0 = not a transport).
     pub capacity: i64,
+    /// Holds Scout (own or granted).
+    pub scout: bool,
+    /// Already set aside in reserve (Ambush and the like): it arrives later, never in a deployment stage.
+    pub reserved: bool,
 }
 
 /// The transport fill's candidates (official Solo rules p.58, "the AI must always place random units in each
@@ -361,6 +365,15 @@ pub fn fill_candidates(units: &[SideUnit]) -> Vec<usize> {
 pub fn own_drops(units: &[SideUnit]) -> Vec<usize> {
     units.iter().enumerate()
         .filter(|(_, u)| u.alive && !u.attached && !u.riding)
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The player's units the Scout stage holds back (Scout: "May be set aside before deployment. After all other units
+/// are deployed ..."), indices into `units` in list order: alive, Scout, not joined to a host, not set aside in reserve.
+pub fn scouts_set_aside(units: &[SideUnit]) -> Vec<usize> {
+    units.iter().enumerate()
+        .filter(|(_, u)| u.alive && u.scout && !u.attached && !u.reserved)
         .map(|(i, _)| i)
         .collect()
 }

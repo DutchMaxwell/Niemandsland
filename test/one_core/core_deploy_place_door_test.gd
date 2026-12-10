@@ -123,12 +123,38 @@ func test_the_seeded_fill_door_draws_the_old_table_stream() -> void:
 ## a joined hero and a destroyed unit are neither; a transport stays a fill candidate even while riding; cargo already
 ## riding is no candidate and no drop. RED before the door existed.
 func test_the_side_units_door_picks_the_fill_and_the_drops() -> void:
-	var rows := [[true, false, false, 0], [true, true, false, 0], [false, false, false, 0], [true, false, false, 6],
-		[true, false, true, 0], [true, false, true, 4]]
+	var rows := [[true, false, false, 0, true, false], [true, true, false, 0, true, false], [false, false, false, 0, true, false],
+		[true, false, false, 6, false, false], [true, false, true, 0, true, true], [true, false, true, 4, true, false]]
 	var got: Dictionary = _core().call("deploy_side_units", JSON.stringify(rows))
 	assert_array(Array(got.get("fill", []))).is_equal([0, 3, 5])
 	assert_array(Array(got.get("drops", []))).is_equal([0, 3])
+	assert_array(Array(got.get("scouts_aside", []))).is_equal([0, 5])
 	assert_dict(_core().call("deploy_side_units", "[[true]]")).is_empty()   # fail closed on a malformed row
+
+
+## P-4 Scout set-aside: the player's units the Scout stage holds back are the core's (`deploy_side_units`
+## "scouts_aside"), the same units the table's old filter named: alive, Scout (own or granted), not joined to a host,
+## not set aside in reserve. RED before the door read the Scout and reserve facts.
+func test_the_player_scouts_set_aside_are_the_old_table_filter() -> void:
+	var scout := _unit(1, "Rangers", [Vector3(1, 0, -2)], {"special_rules": ["Scout"]})
+	var granted := _unit(1, "Pathfinders", [Vector3(1.3, 0, -2)], {"item_grants": {"cloak": ["Scout"]}})
+	var plain := _unit(1, "Line", [Vector3(1.6, 0, -2)])
+	var dead := _unit(1, "Fallen", [Vector3(1.9, 0, -2)], {"special_rules": ["Scout"]})
+	(dead.models[0] as ModelInstance).is_alive = false
+	var held := _unit(1, "Hidden", [Vector3(2.2, 0, -2)], {"special_rules": ["Scout", "Ambush"], "ambush_reserve": true})
+	var host := _unit(1, "Host", [Vector3(2.5, 0, -2)])
+	var hero := _unit(1, "Scout Captain", [Vector3(2.8, 0, -2)], {"special_rules": ["Scout"]})
+	host.unit_properties["attached_heroes"] = [hero]
+	hero.unit_properties["attached_to"] = host
+	var side := [scout, granted, plain, dead, held, host, hero]
+	var old: Array = []
+	for gu: GameUnit in side:
+		if gu.get_alive_count() > 0 and SoloController.unit_has_scout(gu) and not (gu.has_method("is_attached") \
+				and gu.is_attached()) and not SoloController.unit_in_reserve(gu):
+			old.append(gu.unit_id)
+	var solo := _solo(side)
+	assert_array(solo.scouts_set_aside(side).map(func(u: GameUnit) -> String: return u.unit_id)).is_equal(old)
+	assert_array(old).is_equal(["Rangers", "Pathfinders"])
 
 
 ## P-3 witness: through deploy_begin a joined hero and a destroyed unit never become a drop of their own.

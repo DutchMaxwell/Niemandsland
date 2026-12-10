@@ -162,6 +162,17 @@ func test_no_table_code_draws_or_searches_the_ai_deployment() -> void:
 		"deploy_spot does not ask NmlCore.deploy_place").is_true()
 
 
+## P-4 Scout set-aside: which of the player's units wait for the Scout stage is the core's (`deploy_side_units`
+## "scouts_aside"); `_solo_deploy_begin_side` filters nothing itself. RED: bring the table filter back.
+func test_no_table_code_picks_the_players_scouts_set_aside() -> void:
+	var body := _span(_source(MAIN), "func _solo_deploy_begin_side(")
+	assert_bool(body.contains("solo_controller.scouts_set_aside(")).override_failure_message(
+		"_solo_deploy_begin_side does not ask the core which Scouts wait").is_true()
+	for needle: String in ["unit_has_scout(", "unit_in_reserve(", "get_alive_count()", "is_attached()"]:
+		assert_bool(body.contains(needle)).override_failure_message(
+			"_solo_deploy_begin_side filters the Scouts itself: %s" % needle).is_false()
+
+
 ## one-core-deploy: the deployment family keeps no absent-core fallback (the core is mandatory at runtime): the mission
 ## markers, the command and aura picks ask the core and nothing else.
 ## RED: put a `class_exists("NmlCore")` branch or a post-instantiate `core == null` / `core != null` guard back into any of these.

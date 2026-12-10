@@ -9189,16 +9189,27 @@ func deploy_begin(zone: Rect2, objectives: Array, _blocked_normal: Callable, _bl
 	return main_queue.size() + scout_queue.size()
 
 
-## The AI side as the core's `deploy_side_units` reads it: one `[alive, attached, riding, capacity]` row per game unit
-## in list order. State facts only; the core decides who fills and who drops.
+## A side as the core's `deploy_side_units` reads it: one `[alive, attached, riding, capacity, scout, reserved]` row per
+## game unit in list order (`unit_in_reserve`). State facts only; the core decides who fills, drops and waits (Scout).
 func _deploy_side_rows(side: Array) -> String:
 	var rows: Array = []
 	for u in side:
 		var gu := u as GameUnit
-		rows.append([false, false, false, 0] if gu == null else [gu.get_alive_count() > 0,
+		rows.append([false, false, false, 0, false, false] if gu == null else [gu.get_alive_count() > 0,
 			gu.has_method("is_attached") and gu.is_attached(), army_manager.transport_of(gu) != null,
-			army_manager.transport_capacity(gu)])
+			army_manager.transport_capacity(gu), unit_has_scout(gu), unit_in_reserve(gu)])
 	return JSON.stringify(rows)
+
+
+## The units of `side` the Scout stage holds back (the core's `deploy_side_units` "scouts_aside"), in list order;
+## [] (pushed) when the core refuses.
+func scouts_set_aside(side: Array) -> Array:
+	var core: Object = ClassDB.instantiate("NmlCore")
+	var picked: Dictionary = core.call("deploy_side_units", _deploy_side_rows(side))
+	if picked.is_empty():
+		push_error("NmlCore.deploy_side_units refused: %s" % str(core.call("last_error")))
+		return []
+	return Array(picked["scouts_aside"]).map(func(i: int) -> GameUnit: return side[i])
 
 
 ## UX-12 (EPOCH_73_V36): the Scout band's depth in inches — 9" from the rules 3.6 epoch on, 12" below

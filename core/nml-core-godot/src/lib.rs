@@ -1930,8 +1930,10 @@ impl NmlCore {
     }
 
     /// Which AI units the transport fill may use and which deploy as their own drop (`deployment::fill_candidates`,
-    /// `deployment::own_drops`): `units_json` = `[[alive, attached, riding, capacity], ...]` in list order. Returns
-    /// `{"fill", "drops"}` (row indices); empty dictionary + `last_error()` on a malformed query.
+    /// `deployment::own_drops`), and which of the player's units the Scout stage holds back
+    /// (`deployment::scouts_set_aside`): `units_json` = `[[alive, attached, riding, capacity, scout, reserved], ...]` in
+    /// list order. Returns `{"fill", "drops", "scouts_aside"}` (row indices); empty dictionary + `last_error()` on a
+    /// malformed query.
     #[func]
     fn deploy_side_units(&mut self, units_json: GString) -> VarDictionary {
         self.deploy_call("deploy_side_units", || deploycall::side_units(&units_json.to_string()))
