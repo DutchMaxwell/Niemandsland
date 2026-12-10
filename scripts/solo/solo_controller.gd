@@ -7712,43 +7712,6 @@ static func alive_bearers_of(member: GameUnit, weapon_name: String, attacks_per_
 	return copies if any_loadout else -1
 
 
-## OPR "Who Can Shoot" (GF Advanced Rules v3.5.1 p.8): "All models in a unit with line of sight to the
-## target, and that have a weapon that is within range of it, may fire at it." — shooting is PER MODEL:
-## count the shooter models that have BOTH range and LOS to at least one target model (the rulebook's
-## Dynasty Warriors example: 3 of 5 in range+LOS → 3 attacks). `los` is injected (terrain_overlay in the
-## game, a TerrainRules grid in tests) so this stays pure. Nearest-target-model first + early-out keeps
-## the check cheap; range gates before the LOS call (the expensive half).
-## `pairs_out` (optional, VFX volley cue): receives [shooter_pos, target_pos] for every model that counted —
-## the very pair whose LOS call said yes, so a tracer follows the segment the rule tested. The count never changes.
-## `first_hit` (step 2.3a, the drag's yes/no): stop at the first model that counts (1 or 0, same verdict).
-static func sighted_models(shooter_positions: Array, target_positions: Array, range_m: float, los: Callable,
-		pairs_out = null, first_hit := false) -> int:
-	if shooter_positions.is_empty() or target_positions.is_empty():
-		return 0
-	var range2 := range_m * range_m
-	var n := 0
-	for s in shooter_positions:
-		var sp := s as Vector3
-		# Nearest target model first: it is the most likely to be visible AND the cheapest to confirm.
-		var order: Array = target_positions.duplicate()
-		order.sort_custom(func(a, b) -> bool:
-			var da := Vector2(a.x - sp.x, a.z - sp.z).length_squared()
-			var db := Vector2(b.x - sp.x, b.z - sp.z).length_squared()
-			return da < db)
-		for t in order:
-			var tp := t as Vector3
-			if Vector2(tp.x - sp.x, tp.z - sp.z).length_squared() > range2:
-				break   # sorted by distance — everything after is farther still
-			if not los.is_valid() or bool(los.call(sp, tp)):
-				n += 1
-				if pairs_out != null:
-					(pairs_out as Array).append([sp, tp])
-				break
-		if first_hit and n > 0:
-			return n
-	return n
-
-
 ## The alternating-activation pump's next step (pure state machine — goal 003 P2 + the auto-tail fix).
 ## OPR alternation: each human activation is answered by ONE AI activation (REPLY, queued in `pending`);
 ## once the human side is exhausted the AI plays out its remaining units AUTOMATICALLY (TAIL — the rule's

@@ -147,13 +147,8 @@
       "scripts/solo/solo_controller.gd:indirect_ignores_los",
       "scripts/solo/solo_controller.gd:granted_indirect_of",
       "scripts/solo/solo_controller.gd:melee_vertical_in",
-      "scripts/main.gd:_solo_shoot_gap_in",
-      "scripts/main.gd:_solo_true_los_callable",
       "scripts/solo/solo_controller.gd:indirect_needs_hold",
       "scripts/solo/solo_controller.gd:ranged_shroud_reach_in",
-      "scripts/solo/solo_controller.gd:sighted_models",
-      "scripts/main.gd:_solo_nearest_model_gap_in",
-      "scripts/main.gd:_solo_unit_has_oval",
       "scripts/main.gd:_solo_mods_of_chain"
     ],
     "melee_charge": [],
@@ -555,9 +550,6 @@
       "scripts/solo/solo_controller.gd:effective_shoot_reach_in",
       "scripts/solo/solo_controller.gd:nearest_human_unit"
     ],
-    "scripts/solo/solo_controller.gd:sighted_models": [
-      "scripts/main.gd:_solo_sighted_count"
-    ],
     "scripts/solo/solo_controller.gd:shooting_range_bonus": [
       "scripts/main.gd:_run_ai_shooting",
       "scripts/main.gd:_solo_show_fan_for_unit",
@@ -639,13 +631,6 @@
       "scripts/main.gd:_solo_offer_split_fire",
       "scripts/main.gd:_solo_targeting_input"
     ],
-    "scripts/main.gd:_solo_unit_has_oval": [
-      "scripts/main.gd:_solo_shoot_gap_in",
-      "scripts/main.gd:_solo_sighted_count"
-    ],
-    "scripts/main.gd:_solo_true_los_callable": [
-      "scripts/main.gd:_solo_sighted_count"
-    ],
     "scripts/main.gd:_solo_target_grants_indirect": [
       "scripts/main.gd:_solo_pick_overlay_target",
       "scripts/main.gd:_solo_shot_eligibility",
@@ -667,12 +652,6 @@
       "scripts/main.gd:_solo_volley_sighted",
       "scripts/main.gd:_vfx_player_volley",
       "scripts/main.gd:solo_begin_spot"
-    ],
-    "scripts/main.gd:_solo_shoot_gap_in": [
-      "scripts/main.gd:_solo_sighted_count"
-    ],
-    "scripts/main.gd:_solo_nearest_model_gap_in": [
-      "scripts/main.gd:_solo_shoot_gap_in"
     ],
     "scripts/deployment_roll_off.gd:_host_roll": [
       "scripts/deployment_roll_off.gd:on_command",
@@ -1772,13 +1751,11 @@
     "scripts/main.gd:_solo_los_blockers": [
       "scripts/main.gd:_solo_los_refusal_detail",
       "scripts/main.gd:_solo_sighted_count",
-      "scripts/main.gd:_solo_true_los_callable",
       "scripts/main.gd:drag_line_to"
     ],
     "scripts/main.gd:_solo_los_chain_ids": [
       "scripts/main.gd:_solo_los_blockers",
-      "scripts/main.gd:_solo_sighted_count",
-      "scripts/main.gd:_solo_true_los_callable"
+      "scripts/main.gd:_solo_sighted_count"
     ],
     "scripts/main.gd:_solo_majority_in_cover": [
       "scripts/main.gd:_solo_majority_in_cover",
@@ -1829,7 +1806,6 @@
       "scripts/main.gd:_solo_apply_wounds",
       "scripts/main.gd:_solo_has_los",
       "scripts/main.gd:_solo_los_refusal_detail",
-      "scripts/main.gd:_solo_true_los_callable",
       "scripts/main.gd:_vfx_hit_strip",
       "scripts/main.gd:_vfx_unit_eye",
       "scripts/main.gd:_vfx_volley"
