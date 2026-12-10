@@ -66,22 +66,23 @@ const PARITY_ROWS := [
 	[{"ap_bonus": 1, "condition": "near_terrain"}, 1, 5, false, -1.0, false, {"near_terrain": true}, 1],
 	[{"ap_bonus": 1, "condition": "closest"}, 1, 5, false, 12.0, false, {"attacker_closest": true}, 1],
 	[{"ap_bonus": 1, "condition": "closest"}, 1, 5, false, 0.0, true, {"attacker_closest": true}, 0],
-	[{"ap_bonus": 1, "condition": "closest"}, 1, 5, true, 0.0, true, {"attacker_closest": true}, 1]]
+	[{"ap_bonus": 1, "condition": "closest"}, 1, 5, true, 0.0, true, {"attacker_closest": true}, 1],
+	[{"ap_bonus": 2, "condition": "vs_tough_ge", "threshold": 3, "gate": "ranged_over", "over_in": 9.0}, 1, 4, false, 12.0, false, {}, 0],
+	[{"ap_bonus": 2, "condition": "vs_tough_ge", "threshold": 3, "gate": "ranged_over", "over_in": 9.0}, 3, 4, false, 12.0, false, {}, 2],
+	[{"ap_bonus": 1, "condition": "always"}, 1, 4, false, -1.0, true, {}, 1],
+	[{"ap_bonus": 1, "condition": "ranged_over", "over_in": -1.0}, 1, 4, false, 0.0, false, {}, 1],
+	[{"ap_bonus": 1, "condition": "ranged_over", "over_in": -1.0}, 1, 4, false, -1.0, false, {}, 0]]
 
 ## [spec, tough, defense, charging, dist_in, melee, target, the core's answer, the twin's answer]: the shapes the twin
-## priced on its own. Ranged Slayer as the core stamps it keeps the entry's Tough(3) (the twin dropped the threshold of a
-## gate-only entry); the twin's raw `in_melee` / `ranged` arms are not core conditions: the core states those rules
-## through named stamps (Piercing Fighter: `always` on the melee profiles; Piercing Shooter: `ranged_over` from -1").
+## priced on its own: it skipped a `ranged_over` gate beside a condition (exactly 9" and melee went through; the core
+## reads the gate), and its raw `in_melee` / `ranged` arms are not core conditions: the core states those rules through named
+## stamps (Piercing Fighter: `always` on the melee profiles; Piercing Shooter: `ranged_over` from -1"). The stamp door
+## below pins the rest: the core keeps a gate-only Ranged Slayer entry's Tough(3), which the twin's stamp dropped.
 const CORE_ROWS := [
-	[{"ap_bonus": 2, "condition": "vs_tough_ge", "threshold": 3, "gate": "ranged_over", "over_in": 9.0}, 1, 4, false, 12.0, false, {}, 0, 2],
-	[{"ap_bonus": 2, "condition": "vs_tough_ge", "threshold": 3, "gate": "ranged_over", "over_in": 9.0}, 3, 4, false, 12.0, false, {}, 2, 2],
-	[{"ap_bonus": 2, "condition": "vs_tough_ge", "threshold": 3, "gate": "ranged_over", "over_in": 9.0}, 3, 4, false, 9.0, false, {}, 0, 0],
-	[{"ap_bonus": 2, "condition": "vs_tough_ge", "threshold": 3, "gate": "ranged_over", "over_in": 9.0}, 3, 4, false, 12.0, true, {}, 0, 0],
+	[{"ap_bonus": 2, "condition": "vs_tough_ge", "threshold": 3, "gate": "ranged_over", "over_in": 9.0}, 3, 4, false, 9.0, false, {}, 0, 2],
+	[{"ap_bonus": 2, "condition": "vs_tough_ge", "threshold": 3, "gate": "ranged_over", "over_in": 9.0}, 3, 4, false, 12.0, true, {}, 0, 2],
 	[{"ap_bonus": 1, "condition": "in_melee"}, 1, 4, false, -1.0, true, {}, 0, 1],
-	[{"ap_bonus": 1, "condition": "ranged"}, 1, 4, false, 8.0, false, {}, 0, 1],
-	[{"ap_bonus": 1, "condition": "always"}, 1, 4, false, -1.0, true, {}, 1, 0],
-	[{"ap_bonus": 1, "condition": "ranged_over", "over_in": -1.0}, 1, 4, false, 0.0, false, {}, 1, 1],
-	[{"ap_bonus": 1, "condition": "ranged_over", "over_in": -1.0}, 1, 4, false, -1.0, false, {}, 0, 1]]
+	[{"ap_bonus": 1, "condition": "ranged"}, 1, 4, false, 8.0, false, {}, 0, 1]]
 
 
 func _bonus(r: Array) -> int:
