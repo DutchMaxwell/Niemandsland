@@ -29,3 +29,8 @@ static func set_aside_offtable_ambush(main: Node) -> void:
 ## The host's round-start Ambush handshake for an online room, `opener` first.
 static func online_ambush_arrivals(main: Node, round_number: int, opener: int) -> void:
 	await main._online_ambush_arrivals(round_number, opener)
+
+
+## The table's Start Game / Ready button (its deployment gate and the Start-Game set-aside included).
+static func press_start(main: Node) -> void:
+	main._on_start_game_pressed()
