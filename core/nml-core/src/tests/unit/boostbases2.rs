@@ -238,3 +238,61 @@ use super::*;
             assert_eq!(crate::unit::bounding_dice_count(&entry(params.clone())), want, "{params}");
         }
     }
+
+    /// `action_gate`, the hold-only and Cumbersome limits the table's AI asks through `NmlCore.action_gate`:
+    /// Immobile always holds (and shoots when it can), Artillery holds only below rules 3.6, a Cumbersome unit keeps
+    /// an Advance without its shot and any other move becomes a Hold; the hold-only limit is skipped without
+    /// `with_hold`, and a Hold is never cut.
+    #[test]
+    fn action_gate_applies_hold_only_and_cumbersome() {
+        use crate::sim::{ADVANCE, CHARGE, HOLD, RUSH};
+        let gate = |rules: &[&str], epoch: u32, action: i64, shoot: bool, with_hold: bool| {
+            let printed = rules.iter().map(|r| format!("\"{r}\"")).collect::<Vec<_>>().join(",");
+            let tpl = BOOSTBASES2_HEADER.replace("\"special_rules\":[]", &format!("\"special_rules\":[{printed}]"));
+            let header = read_act_header(&tpl).expect("BOOSTBASES2_HEADER parses");
+            let mut reg = Registries::new(&repo_root());
+            reg.set_rules_epoch(epoch);
+            let g = crate::unit::action_gate(&mut reg, header.profiles.get("carrier").expect("carrier"), epoch, action,
+                shoot, true, with_hold);
+            (g.action, g.shoot, g.rule)
+        };
+        let v36 = crate::acts::EPOCH_73_V36;
+        assert_eq!(gate(&["Immobile"], v36, RUSH, false, true), (HOLD, true, "Immobile".to_string()));
+        assert_eq!(gate(&["Immobile"], v36, RUSH, false, false), (RUSH, false, String::new()), "no hold-only asked");
+        assert_eq!(gate(&["Artillery"], v36 - 1, CHARGE, false, true), (HOLD, true, "Artillery".to_string()));
+        assert_eq!(gate(&["Artillery"], v36, CHARGE, false, true), (CHARGE, false, String::new()), "3.6 Artillery moves");
+        assert_eq!(gate(&["Cumbersome"], v36, ADVANCE, true, true), (ADVANCE, false, "Cumbersome".to_string()));
+        assert_eq!(gate(&["Cumbersome"], v36, RUSH, false, true), (HOLD, true, "Cumbersome".to_string()));
+        assert_eq!(gate(&["Cumbersome"], v36, HOLD, true, true), (HOLD, true, String::new()), "a Hold is never cut");
+        assert_eq!(gate(&["Cumbersome"], v36 - 1, RUSH, true, true), (RUSH, true, String::new()), "before rules 3.6");
+        assert_eq!(gate(&["Fearless"], v36, CHARGE, true, true), (CHARGE, true, String::new()));
+    }
+
+    /// `bounding_place_pick` + `bounding_roll`, the pair the table's AI asks through `NmlCore.bounding_roll`: the longest
+    /// family member is picked (Enhanced Wave-Step's 2D3 over Wave-Step's D3), and the dice are one `randi_range(1, 3)`
+    /// each on the caller's own stream, which ends exactly where the table's per-die draws left it.
+    #[test]
+    fn bounding_roll_picks_the_longest_member_and_draws_one_d3_per_die() {
+        let pick = |rules: &[&str]| {
+            let printed = rules.iter().map(|r| format!("\"{r}\"")).collect::<Vec<_>>().join(",");
+            let tpl = BOOSTBASES2_HEADER
+                .replace("\"faction_folder\":\"robot_legions\"", "\"faction_folder\":\"deep_sea_elves\"")
+                .replace("\"special_rules\":[]", &format!("\"special_rules\":[{printed}]"));
+            let header = read_act_header(&tpl).expect("BOOSTBASES2_HEADER parses");
+            let mut reg = Registries::new(&repo_root());
+            crate::unit::bounding_place_pick(&mut reg, header.profiles.get("carrier").expect("carrier"))
+        };
+        let both = pick(&["Wave-Step", "Enhanced Wave-Step"]).expect("a member");
+        assert_eq!((both.name.as_str(), both.dice), ("Enhanced Wave-Step", 2), "the 2D3 upgrade wins");
+        let base = pick(&["Wave-Step"]).expect("a member");
+        assert_eq!((base.name.as_str(), base.dice), ("Wave-Step", 1));
+        assert!(pick(&[]).is_none(), "no family rule, no roll");
+        for seed in [7i64, 27, 1234] {
+            let mut door = crate::rng::GodotRng::new(seed);
+            let mut table = crate::rng::GodotRng::new(seed);
+            let faces = crate::unit::bounding_roll(&both, &mut door);
+            let want: Vec<i64> = (0..2).map(|_| table.randi_range(1, 3)).collect();
+            assert_eq!(faces, want, "seed {seed}: the same two draws");
+            assert_eq!(door.state_i64(), table.state_i64(), "seed {seed}: the stream ends where the table's did");
+        }
+    }

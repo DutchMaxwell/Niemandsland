@@ -88,10 +88,10 @@ func test_the_table_gives_highborn_only_the_longer_charge() -> void:
 
 func test_highborn_shoots_further_and_lustbound_does_not() -> void:
 	for pair: Array in BOOKS["Highborn"]:
-		assert_int(SoloController.shooting_range_bonus(_unit_with(["Highborn"], pair[0], pair[1]))) \
+		assert_int(CoreActivation.boardless_range_bonus_in(_unit_with(["Highborn"], pair[0], pair[1]))) \
 			.override_failure_message("%s/%s: Highborn shoots at printed range" % pair).is_equal(4)
 	for pair: Array in BOOKS["Lustbound"]:
-		assert_int(SoloController.shooting_range_bonus(_unit_with(["Lustbound"], pair[0], pair[1]))) \
+		assert_int(CoreActivation.boardless_range_bonus_in(_unit_with(["Lustbound"], pair[0], pair[1]))) \
 			.override_failure_message("%s/%s: Lustbound still lends shooting range" % pair).is_equal(0)
 
 
@@ -102,5 +102,5 @@ func test_control_agile_and_royal_legion_keep_their_numbers() -> void:
 	_assert_entry("aof", "mummified_undead", "Royal Legion", "Royal Legion", RANGE_CHARGE_SHAPE, "3.5.3")
 	_assert_bands("gf", "high_elf_fleets", ["Agile"], 7, 14, 14)
 	_assert_bands("aof", "mummified_undead", ["Royal Legion"], 6, 12, 14)
-	assert_int(SoloController.shooting_range_bonus(
+	assert_int(CoreActivation.boardless_range_bonus_in(
 		_unit_with(["Royal Legion"], "aof", "mummified_undead"))).is_equal(4)

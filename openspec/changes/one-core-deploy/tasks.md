@@ -103,6 +103,19 @@ existing deployment parity suites green with zero script errors.
   Ambush Beacon circle are untouched. Epoch 132 (`EPOCH_132_INFILTRATE_AURA_RING`); below it the old reading replays.
   Proof: `core/nml-core/src/tests/deployment/arrival_rings.rs`, `test/one_core/core_arrival_rings_door_test.gd` (the
   registry sweep at 131 has no diff, at 132 exactly the two gf Dwarf Guilds Infiltrate Aura cases move).
+- [x] 9.3 refactor(deploy): who casts an Ambush arrival ring or a beacon circle is the core's
+  (`NmlCore.arrival_projection`, `deployment::arrival_projection`): a destroyed unit or one held in Ambush reserve casts
+  nothing, every other model rings with its base radius and its unit's Repel Ambushers; an Ambush Beacon carrier on the
+  table and outside a transport projects its circle. The human arrival warning's beacon waiver and the 12" beacon
+  notice are the core's too (`NmlCore.arrival_warning`, `beacon_reads`' notice). Rule: GF Advanced 3.6 p.13 Ambush
+  "over 9" away from enemy units"; army books 3.6 Repel Ambushers, Ambush Beacon. Parity (an embarked unit's
+  tray-parked models still ring, as before; scheduled). Proof: `core/nml-core/src/tests/deployment/arrival_rings.rs`,
+  `test/one_core/core_arrival_projection_door_test.gd` (frozen table builders, state sweep), identity games.
+- [x] 9.4 fix(deploy): a unit inside a transport casts no Ambush arrival ring (`deployment::arrival_projection`): it is
+  in its transport, not on the table, and its models park on the owner's tray, so the old builder rang the tray spot
+  and could block an AI arrival or warn a human one. Rule: GF Advanced 3.6 p.13 Ambush "over 9" away from enemy
+  units" (the transport's own models still ring). Proof: `test/e2e/e2e_ambush_embarked_ring_test.gd` (AI arrival and
+  human warning, each with its on-table twin), `core/nml-core/src/tests/deployment/arrival_rings.rs`, identity games.
 
 ## 10. The deployment stream moves into the core (no outcome changes)
 
@@ -120,6 +133,13 @@ existing deployment parity suites green with zero script errors.
   enemy bases the Scout gap counts (`deploy_break` takes `enemy_facts`, `deployment::scout_gap_foes`) are the core's;
   the table's band rectangle `SoloController.scout_extended_zone` is deleted. No outcome changes. Proof:
   `core/nml-core/src/tests/deployment/scout_band.rs`, `test/one_core/core_deploy_place_door_test.gd`, identity games.
+- [x] 10.7 refactor(deploy): how the deployment doors treat a unit is the core's (`NmlCore.deploy_unit_kind`,
+  `deployment::deploy_unit_kind`): Strider / Flying (ignores terrain), Vanguard by name where the book fields it or by
+  any rule on the Vanguard primitive (own or item-granted), the Vanguard entry's `place_in`, and a book chain of 6" or
+  less (skirmish). `SoloController.deploy_spot` and `deploy_finish` pack its answer for `deploy_place` /
+  `deploy_settle` and read no rule name, registry entry or book chain themselves. No outcome changes. Proof:
+  `core/nml-core/src/tests/deployment/deploy_unit_kind.rs`, `test/one_core/core_deploy_unit_kind_door_test.gd`
+  (registry and in-repo list sweep against the frozen table reading), identity games.
 
 ## 11. Attack & Defend phase zones judged base-edge (behaviour change, human hand-over only)
 

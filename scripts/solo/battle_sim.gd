@@ -691,7 +691,7 @@ static func unit_profile_dyn(u: GameUnit) -> Dictionary:
 		"caster_value": u.get_caster_value(),
 		"item_grants": _granted_rules(u),
 		"attached_hero_rules": _attached_hero_rules(u),
-		"shooting_range_bonus": SoloController.shooting_range_bonus(u),
+		"shooting_range_bonus": CoreActivation.boardless_range_bonus_in(u),
 		"max_activation_advance_bonus_in": SoloController.max_activation_advance_bonus_in(u),
 	}
 

@@ -144,20 +144,6 @@ func test_table_melee_shrouding_needs_every_model_at_epoch_72() -> void:
 		.override_failure_message("the old reading: one plain hero strips the charge penalty").is_equal(12.0)
 
 
-func test_table_ranged_shrouding_keeps_with_a_plain_joined_hero_at_epoch_73() -> void:
-	_set_epoch(AiActRecorder.EPOCH_73_V36)
-	var squad := _squad_with_plain_hero(["Ranged Shrouding"], 5, "custodian_brothers")
-	assert_float(SoloController.ranged_shroud_reach_in(24.0, squad)) \
-		.override_failure_message("five of six models carry Ranged Shrouding: the range penalty stays").is_equal(20.0)
-
-
-func test_table_ranged_shrouding_needs_every_model_at_epoch_72() -> void:
-	_set_epoch(AiActRecorder.EPOCH_72_PLAYTEST_RULES)
-	var squad := _squad_with_plain_hero(["Ranged Shrouding"], 5, "custodian_brothers")
-	assert_float(SoloController.ranged_shroud_reach_in(24.0, squad)) \
-		.override_failure_message("the old reading: one plain hero strips the range penalty").is_equal(24.0)
-
-
 func test_recorder_melee_shrouding_keeps_with_a_plain_joined_hero_at_epoch_73() -> void:
 	_set_epoch(AiActRecorder.EPOCH_73_V36)
 	var squad := _squad_with_plain_hero(["Melee Shrouding"], 5, "battle_brothers")

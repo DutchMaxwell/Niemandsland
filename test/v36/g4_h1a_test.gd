@@ -199,7 +199,7 @@ func test_the_pre_block_carries_a_spell_granted_reach() -> void:
 	_open_act(caster)
 	var start: Dictionary = SoloHarness.unit_flags(_main)
 	SoloHarness.grant_reach(_main, caster, 8)
-	assert_int(SoloController.shooting_range_bonus(caster)).override_failure_message("fixture broken: the stamp must reach the range read").is_equal(8)
+	assert_int(CoreActivation.boardless_range_bonus_in(caster)).override_failure_message("fixture broken: the stamp must reach the range read").is_equal(8)
 	SoloHarness.record_pre_leg(_main, start)
 	var pre := _pre_lines()
 	assert_int(pre.size()).is_equal(1)

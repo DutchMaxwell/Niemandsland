@@ -158,10 +158,10 @@ func test_effect_range_bonus_reaches_the_one_reader_every_consumer_uses() -> voi
 	for pair in [["gf", "dwarf_guilds"], ["gf", "blessed_sisters"], ["aof", "shadow_stalkers"],
 			["aofr", "havoc_dwarves"]]:
 		var u := _aura_carrier("Increased Shooting Range", str(pair[0]), str(pair[1]))
-		assert_int(SoloController.shooting_range_bonus(u)) \
+		assert_int(CoreActivation.boardless_range_bonus_in(u)) \
 			.override_failure_message("%s/%s: aura carrier still shoots at printed range" % pair).is_equal(6)
 	# A unit without the aura is untouched.
-	assert_int(SoloController.shooting_range_bonus(_unit_with([], "gf", "dwarf_guilds"))).is_equal(0)
+	assert_int(CoreActivation.boardless_range_bonus_in(_unit_with([], "gf", "dwarf_guilds"))).is_equal(0)
 	# Range only — the rule grants no charge movement, so the Royal Legion charge lever must read 0.
 	assert_int(int(RulesRegistry.unit_param(_aura_carrier("Increased Shooting Range", "gf", "dwarf_guilds"),
 		"Increased Shooting Range Aura", "charge_mod", -1))).is_equal(0)

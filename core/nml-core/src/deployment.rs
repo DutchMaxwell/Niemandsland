@@ -4141,6 +4141,9 @@ pub const AMBUSH_BEACON_RADIUS_IN: f64 = 6.0;
 /// `BEACON_EPS_M` (:9770) — 0.5 mm of ruler tolerance so "within 6"" is not
 /// lost to float noise. The one slack in the waiver; a spot beyond it is out.
 pub const BEACON_EPS_M: f64 = 0.0005;
+/// `AMBUSH_BEACON_NOTICE_IN` (solo_controller.gd) — a beacon this close to an arrival that it did NOT cover is still
+/// named in the battle log, so an unapplied waiver never reads like a missed check.
+pub const AMBUSH_BEACON_NOTICE_IN: f64 = 12.0;
 
 /// One enemy MODEL as the arrival search sees it (main.gd:10515-10533). A
 /// reserve enemy projects nothing at all (:10523 skips `unit_in_reserve`), so
@@ -4997,6 +5000,36 @@ pub fn arrival_rings(reg: &mut crate::rules::Registries, p: &crate::state::Profi
     }
 }
 
+/// How the deployment doors treat one unit (`deploy_unit_kind`), read off its rules and its book.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct DeployUnitKind {
+    /// Strider or Flying: the placement and the finish let it stand in difficult / dangerous terrain.
+    pub ignores_terrain: bool,
+    /// Vanguard, by name where the book fields it or through any rule riding the Vanguard primitive (Drakesworn, Fanatic,
+    /// Union Assault), own or item-granted.
+    pub vanguard: bool,
+    /// The registry's Vanguard `place_in` in inches (9" when the book does not field it).
+    pub place_in_in: f64,
+    /// The unit's book keeps a coherency chain of 6" or less (the skirmish systems).
+    pub skirmish: bool,
+}
+
+/// The deployment facts of the unit `p` at `rules_epoch`, the one reading the AI placement (`deploy_place`) and the
+/// finish (`deploy_settle`) are fed: Strider / Flying (direct rules), Vanguard as `RulesRegistry.unit_rule_active` or any
+/// effective rule on the Vanguard primitive, the Vanguard entry's `place_in` (default 9"), and the book chain
+/// (`rules::book(system).chain_in_at`) at or under 6". The rule is the core's; the table only packs the profile.
+pub fn deploy_unit_kind(reg: &mut crate::rules::Registries, p: &crate::state::Profile, rules_epoch: u32) -> DeployUnitKind {
+    use crate::rules::has_special_rule;
+    use crate::unit::{carries_primitive, unit_param_f, unit_rule_active};
+    reg.set_rules_epoch(rules_epoch);
+    DeployUnitKind {
+        ignores_terrain: has_special_rule(&p.special_rules, "Strider") || has_special_rule(&p.special_rules, "Flying"),
+        vanguard: unit_rule_active(reg, p, "Vanguard") || carries_primitive(reg, p, "Vanguard"),
+        place_in_in: unit_param_f(reg, p, "Vanguard", "place_in", 9.0),
+        skirmish: crate::rules::book(&p.game_system).chain_in_at(rules_epoch) <= 6.0,
+    }
+}
+
 /// D7 (M5) — the worst ring breach of a human Ambush arrival, as the table names it (`_solo_warn_ambush_proximity`).
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct ArrivalBreach {
@@ -5035,6 +5068,9 @@ pub struct BeaconRead {
     pub radius_in: f64,
     /// Ambush Beacon: "within 6" of this model", with the 0.5 mm ruler slack (`BEACON_EPS_M`).
     pub covered: bool,
+    /// Not covered, but within `AMBUSH_BEACON_NOTICE_IN`: the beacon that did not reach is named (every applied or
+    /// unapplied rule logs).
+    pub notice: bool,
 }
 
 /// D7 (M5) — the Ambush Beacon reads of an arriving unit: per model (`models`, world XZ metres) its nearest beacon of
@@ -5053,7 +5089,9 @@ pub fn beacon_reads(models: &[(f64, f64)], beacons: &[ArrivalBeacon]) -> (Option
         }
         let Some((d, i)) = best else { continue };
         let r = beacons[i].radius_m;
-        let read = BeaconRead { beacon: i, dist_in: d / crate::IN2M, radius_in: r / crate::IN2M, covered: d <= r + BEACON_EPS_M };
+        let (dist_in, covered) = (d / crate::IN2M, d <= r + BEACON_EPS_M);
+        let notice = !covered && dist_in <= AMBUSH_BEACON_NOTICE_IN;
+        let read = BeaconRead { beacon: i, dist_in, radius_in: r / crate::IN2M, covered, notice };
         if read.covered && cover.is_none() {
             cover = Some(read);
         }
@@ -5062,6 +5100,69 @@ pub fn beacon_reads(models: &[(f64, f64)], beacons: &[ArrivalBeacon]) -> (Option
         }
     }
     (cover, nearest)
+}
+
+/// D7 (M5) — the warning a human Ambush arrival gets: its worst ring breach (`arrival_breach`) and whether a friendly
+/// Ambush Beacon waives it. Ambush Beacon: "Friendly units using Ambush may ignore distance restrictions from enemies
+/// if they are deployed within 6" of this model" — `covered` is `beacon_reads`' cover (any model of the unit inside).
+/// `None` = no ring breached (no line at all, waiver or not). A human breach is warned and allowed (ruling 29.11.).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct ArrivalWarning {
+    pub breach: ArrivalBreach,
+    /// The breach stands inside a friendly beacon's circle: named as waived, never warned.
+    pub waived: bool,
+}
+
+pub fn arrival_warning(own_in: f64, enemies: &[(f64, f64)], covered: bool) -> Option<ArrivalWarning> {
+    arrival_breach(own_in, enemies).map(|breach| ArrivalWarning { breach, waived: covered })
+}
+
+/// D7 (M4) — one unit of a side as the arrival field reads it: the table packs its state, the core decides what it
+/// projects onto an Ambush arrival. `models` are its alive models, `(pos XZ metres, base radius metres)`; `repel_m` and
+/// `beacon_m` its `arrival_rings`.
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+pub struct FieldUnit {
+    pub alive: bool,
+    /// Held in Ambush reserve (off the table).
+    pub reserve: bool,
+    /// Inside a transport (its models park on the owner's tray).
+    pub embarked: bool,
+    pub repel_m: f64,
+    pub beacon_m: f64,
+    pub models: Vec<((f64, f64), f64)>,
+}
+
+/// D7 (M4) — what one side's units project onto an Ambush arrival.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ArrivalProjection {
+    /// The enemy rings an arrival of the OTHER side keeps, one per model (`arrive_one`'s `enemies`).
+    pub enemies: Vec<ArrivalEnemy>,
+    /// The units that cast those rings (indices into the units handed in), for the human arrival warning.
+    pub enemy_units: Vec<usize>,
+    /// The waiver circles a FRIENDLY arrival may use, one per model, with its unit's index.
+    pub beacons: Vec<(ArrivalBeacon, usize)>,
+}
+
+/// D7 (M4) — the arrival field of one side. GF v3.6 p.13 Ambush: "deployed anywhere over 9" away from enemy units";
+/// the rule measures from units standing on the table, so a destroyed unit, one still held in Ambush reserve and one
+/// inside a transport cast nothing (an embarked unit is in its transport, not on the table: its transport's own
+/// models ring for it; its models park on the owner's tray; ruling 10.12.). Every other alive unit rings each of
+/// its models: pad = the model's base radius (closest point to closest point), min distance = its unit's Repel
+/// Ambushers ("Enemy units using Ambush must be set up over 12" away from this model's unit"; 0 = none). An Ambush
+/// Beacon carrier ("within 6" of this model") on the table projects its circle from each model.
+pub fn arrival_projection(units: &[FieldUnit]) -> ArrivalProjection {
+    let mut out = ArrivalProjection::default();
+    for (i, u) in units.iter().enumerate() {
+        if !u.alive || u.reserve || u.embarked {
+            continue;
+        }
+        out.enemy_units.push(i);
+        out.enemies.extend(u.models.iter().map(|&(pos, pad_m)| ArrivalEnemy { pos, min_dist_m: u.repel_m, pad_m }));
+        if u.beacon_m > 0.0 {
+            out.beacons.extend(u.models.iter().map(|&(pos, _)| (ArrivalBeacon { pos, radius_m: u.beacon_m }, i)));
+        }
+    }
+    out
 }
 
 /// D5 F3: the legality of every unit's end state after a deployment finish, one verdict per unit in `units` order.

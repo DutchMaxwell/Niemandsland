@@ -272,19 +272,6 @@ static func primitive_book_name(unit: GameUnit, primitive: String) -> String:
 	return primitive
 
 
-## The best (largest numeric) value of one param across a unit's rules of `primitive` — the common
-## "any rule of this family grants it" reader. `fallback` when none carries the family.
-static func best_primitive_param(unit: GameUnit, primitive: String, key: String, fallback: Variant) -> Variant:
-	var best: Variant = null
-	for e in unit_rules_of_primitive(unit, primitive):
-		var v: Variant = ((e as Dictionary).get("params", {}) as Dictionary).get(key)
-		if v == null:
-			continue
-		if best == null or ((v is float or v is int) and float(v) > float(best)):
-			best = v
-	return best if best != null else fallback
-
-
 ## Sweep F row `Fortified Aura` (epoch 55): the aofs/gff aura entries
 ## ("Fortified Aura", "Guardian Boost Aura" — primitive `Fortified` with
 ## `aura_expand`, `max_picks`, `lost_if_bearer_killed`) must END the family's

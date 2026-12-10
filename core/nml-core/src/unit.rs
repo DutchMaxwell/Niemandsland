@@ -2702,7 +2702,7 @@ fn apply_fortified_aura_picks(reg: &mut Registries, p: &mut Profile, rules_epoch
 /// `RulesRegistry.unit_rule_active` rules_registry.gd:132-137 — the unit carries
 /// it AND the map fields it for this (system, faction). A MISSING map answers
 /// true (the wave-1..4 fallback).
-fn unit_rule_active(reg: &mut Registries, p: &Profile, rule: &str) -> bool {
+pub(crate) fn unit_rule_active(reg: &mut Registries, p: &Profile, rule: &str) -> bool {
     if !has_special_rule(&p.special_rules, rule) {
         return false;
     }
@@ -2717,7 +2717,7 @@ fn unit_rule_active(reg: &mut Registries, p: &Profile, rule: &str) -> bool {
 /// the (system, faction) entry for `rule`, `fallback` when either the map or
 /// the entry is missing. No rule-carried gate: the caller owns that, exactly as
 /// the two call sites at solo_controller.gd:9620 and :9727 do.
-fn unit_param_f(reg: &mut Registries, p: &Profile, rule: &str, key: &str, fallback: f64) -> f64 {
+pub(crate) fn unit_param_f(reg: &mut Registries, p: &Profile, rule: &str, key: &str, fallback: f64) -> f64 {
     let map = reg.rules_for(&p.game_system);
     match map.lookup(&p.faction_folder, rule) {
         Some(e) => e.param_f(key, fallback),
@@ -2836,6 +2836,12 @@ fn rules_of_primitive(reg: &mut Registries, p: &Profile, primitive: &str) -> Vec
     }
     let _ = rule_rating("", 0); // keep the import honest: ratings are unread here
     out
+}
+
+/// `not RulesRegistry.unit_rules_of_primitive(unit, primitive).is_empty()`: some effective rule of the unit (own or
+/// item-granted) resolves to `primitive` in its book's registry.
+pub(crate) fn carries_primitive(reg: &mut Registries, p: &Profile, primitive: &str) -> bool {
+    !rules_of_primitive(reg, p, primitive).is_empty()
 }
 /// Rules-must-log: the aura fold names its unit and what it granted on stderr
 /// when NML_TRACE_RULES=1 — the same gate `sim::trace_rule` uses. Off by
@@ -7376,6 +7382,13 @@ fn bounding_place_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
     if !rule_on(rules_epoch, crate::acts::EPOCH_26_PLACE_D3) {
         return None;
     }
+    bounding_place_pick(reg, p)
+}
+
+/// The Bounding family member a unit moves by on activation (`bounding_place_of`'s
+/// pick without its replay gate): the named `Bounding` rule first, else the
+/// longest DATA alias. The table's AI asks it through `NmlCore.bounding_roll`.
+pub fn bounding_place_pick(reg: &mut Registries, p: &Profile) -> Option<PlaceSpec> {
     // Borrow order: `unit_rule_active` and `rules_of_primitive` both take
     // `&mut reg`; the map borrow starts only after both have returned.
     let named = unit_rule_active(reg, p, "Bounding");
@@ -7404,6 +7417,65 @@ fn bounding_place_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> Opt
         }
     }
     best
+}
+
+/// The Bounding family's activation roll: one `randi_range(1, 3)` per die
+/// (`dice.max(1)`), on the caller's stream - the same draws as
+/// `sim::bounding_move_in` and the table's former `_draw_traced(1, 3,
+/// "bounding_d3")` loop, so the stream ends where it always did.
+pub fn bounding_roll(spec: &PlaceSpec, rng: &mut crate::rng::GodotRng) -> Vec<i64> {
+    (0..spec.dice.max(1)).map(|_| rng.randi_range(1, 3)).collect()
+}
+
+/// What the hold-only and Cumbersome rules leave of an action (`action_gate`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActionGate {
+    /// The action after the gate (`sim::HOLD` .. `sim::CHARGE`).
+    pub action: i64,
+    /// Whether the unit still shoots.
+    pub shoot: bool,
+    /// The rule that cut the action ("Immobile", "Artillery", "Cumbersome"), "" when nothing did.
+    pub rule: String,
+}
+
+/// The action limits of GF / AoF 3.5.1 p.13 (Immobile, and Artillery below `EPOCH_73_V36`: "may only use Hold
+/// actions") and rules 3.6 SHO-16 Cumbersome (only Hold or an Advance, and no shot after moving) applied to the
+/// AI's picked `action`. A hold-only carrier holds and shoots when `can_shoot` (only when `with_hold`); a Cumbersome
+/// unit keeps an Advance without its shot and any other move becomes a Hold that shoots when `can_shoot`. The
+/// carried name is read in rule order, as the table's log names it; the entry's `hold_only` param (default true)
+/// switches the limit off.
+pub fn action_gate(reg: &mut Registries, p: &Profile, rules_epoch: u32, action: i64, shoot: bool, can_shoot: bool,
+    with_hold: bool) -> ActionGate {
+    use crate::sim::{ADVANCE, HOLD};
+    let artillery_holds = !rule_on(rules_epoch, crate::acts::EPOCH_73_V36);
+    let hold_rule = p.special_rules.iter().find_map(|r| {
+        if rule_name_matches(r, "Immobile") {
+            Some("Immobile")
+        } else if artillery_holds && rule_name_matches(r, "Artillery") {
+            Some("Artillery")
+        } else {
+            None
+        }
+    });
+    if let Some(rule) = hold_rule.filter(|_| with_hold) {
+        let param_of = p.special_rules.iter().find_map(|r| {
+            ["Immobile", "Artillery"].into_iter().find(|n| rule_name_matches(r, n))
+        });
+        let hold_only = param_of.is_none_or(|n| {
+            reg.rules_for(&p.game_system).lookup(&p.faction_folder, n).is_none_or(|e| e.param_b_or("hold_only", true))
+        });
+        if hold_only {
+            return ActionGate { action: HOLD, shoot: can_shoot, rule: rule.to_string() };
+        }
+    }
+    if action != HOLD && !artillery_holds && unit_rule_active(reg, p, "Cumbersome") {
+        return if action == ADVANCE {
+            ActionGate { action, shoot: false, rule: "Cumbersome".to_string() }
+        } else {
+            ActionGate { action: HOLD, shoot: can_shoot, rule: "Cumbersome".to_string() }
+        };
+    }
+    ActionGate { action, shoot, rule: String::new() }
 }
 
 /// The SOLO move-grant family's own registry params (`EPOCH_19_MOVE_GRANTS_FOLD`),
@@ -7882,6 +7954,14 @@ fn royal_legion_family_of(reg: &mut Registries, p: &Profile, rules_epoch: u32) -
         );
     }
     (range, charge, range_rule)
+}
+
+/// DOOR-R: the Royal Legion family's range bonus of the unit `p` (`royal_legion_family_of`'s range half, what every ranged
+/// profile carries as `reach_bonus_in` from `EPOCH_73_V36`) for a unit read with no board: the activation recorder's
+/// `prof` and the tools' stand-in units. A board's live bonus (grants, spell buffs) is `sim::shoot_reach`.
+pub fn royal_legion_range_in(reg: &mut Registries, p: &Profile, rules_epoch: u32) -> f64 {
+    reg.set_rules_epoch(rules_epoch);
+    royal_legion_family_of(reg, p, rules_epoch).0
 }
 impl UnitStatic {
     /// The legacy epoch-0 build — every corpus recorded before
