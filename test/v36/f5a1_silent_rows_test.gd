@@ -69,7 +69,7 @@ func _log_text() -> String:
 ## The +6" reach a gunner of `faction` carrying `rules` gets from the book's rule.
 func _range_reach(faction: String, rules: Array) -> void:
 	var gunner := _unit(1, "Gunner", Vector3.ZERO, "gf", faction, rules)
-	assert_int(SoloController.shooting_range_bonus(gunner)) \
+	assert_int(CoreActivation.boardless_range_bonus_in(gunner)) \
 		.override_failure_message("gf/%s %s: the +6\" reach silently dropped" % [faction, rules]).is_equal(6)
 
 

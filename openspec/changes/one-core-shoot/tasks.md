@@ -22,5 +22,5 @@
   3.6.1 not-moved and most-models gates), asked through `CoreActivation.shoot_reach` by the AI planner, the hover note,
   the targeting rings and fan, the overlay pick and the shot rows; the activation recorder and the tools read a unit's
   board-less bonus through `NmlCore.royal_legion_range_in`.
-- [ ] X3 refactor(shoot): the table's reach maths (`effective_shoot_reach_in`, `ranged_shroud_reach_in`,
+- [x] X3 refactor(shoot): the table's reach maths (`effective_shoot_reach_in`, `ranged_shroud_reach_in`,
   `ranged_shroud_spec`, `target_range_penalty_in`, `shooting_range_bonus`, `RulesRegistry.best_primitive_param`) is deleted.

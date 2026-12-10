@@ -68,3 +68,8 @@ static func hotseat_start_round(main: Node, next_turn: int) -> void:
 ## The lost-return landing of the Reinforcement door (its battle-log line travels like every rule line).
 static func reinforcement_lost(main: Node, unit: GameUnit, round_number: int) -> void:
 	main._reinforcement_lost(unit, round_number)
+
+
+## The human Ambush arrival warning (`main._solo_warn_ambush_proximity`) for a unit just placed from the tray.
+static func warn_ambush_proximity(main: Node, gu: GameUnit) -> void:
+	main._solo_warn_ambush_proximity(gu)

@@ -105,7 +105,7 @@ func test_royal_legion_volley_fires_beyond_the_printed_range(timeout := 120000) 
 	var gunner := _armed(1, "Legionaries", [Vector3.ZERO], [{"name": "Rifle", "range": 24, "attacks": 2}])
 	gunner.unit_properties.merge({"special_rules": ["Royal Legion"], "game_system": "aof", "faction_folder": "mummified_undead"}, true)   # the core reads the rule from its army book
 	var grunts := _armed(2, "Grunts", [Vector3(_x_for_gap(26.0), 0, 0)], [])
-	assert_int(SoloController.shooting_range_bonus(gunner)) \
+	assert_int(CoreActivation.boardless_range_bonus_in(gunner)) \
 		.override_failure_message("fixture broken: Royal Legion did not resolve to +4\"") \
 		.is_equal(4)
 	assert_float(_main.solo_controller.nearest_melee_gap_in(gunner, grunts)) \
@@ -128,7 +128,7 @@ func test_without_the_bonus_the_same_shot_is_refused(timeout := 120000) -> void:
 	# geometry without Royal Legion is out of range — refused by the legality gate AND dice-less.
 	var gunner := _armed(1, "Riflemen", [Vector3.ZERO], [{"name": "Rifle", "range": 24, "attacks": 2}])
 	var grunts := _armed(2, "Grunts", [Vector3(_x_for_gap(26.0), 0, 0)], [])
-	assert_int(SoloController.shooting_range_bonus(gunner)) \
+	assert_int(CoreActivation.boardless_range_bonus_in(gunner)) \
 		.override_failure_message("fixture broken: a plain unit must carry no range bonus") \
 		.is_equal(0)
 	assert_str(SoloHarness.target_check(_main, gunner, grunts)) \
@@ -194,7 +194,7 @@ func test_the_bonus_applies_before_the_target_side_shrink(timeout := 120000) -> 
 	gunner.unit_properties.merge({"special_rules": ["Royal Legion"], "game_system": "aof", "faction_folder": "mummified_undead"}, true)   # the core reads the rule from its army book
 	var shrouded := _armed(2, "Shrouded", [Vector3(_x_for_gap(7.0), 0, 0)], [])
 	shrouded.unit_properties["special_rules"] = ["Ranged Shrouding"]
-	assert_float(SoloController.effective_shoot_reach_in(12.0, shrouded)) \
+	assert_float(CoreActivation.reach_vs(_main.solo_controller, 12.0, shrouded)) \
 		.override_failure_message("fixture broken: Ranged Shrouding did not resolve on the target") \
 		.is_equal_approx(6.0, 0.001)
 	assert_str(SoloHarness.target_check(_main, gunner, shrouded)) \
@@ -228,5 +228,5 @@ func test_reach_hunt_range_bonus_reaches_the_real_volley() -> void:
 	gunner.unit_properties["faction_folder"] = "mummified_undead"
 	gunner.unit_properties["special_rules"] = ["Reach Hunt"]
 	var target := _armed(2, "Target", [Vector3(_x_for_gap(26.0), 0, 0)], [])
-	assert_int(SoloController.shooting_range_bonus(gunner)).is_equal(4)
+	assert_int(CoreActivation.boardless_range_bonus_in(gunner)).is_equal(4)
 	assert_array(_volley_weapons(gunner, target)).contains(["Rifle"])

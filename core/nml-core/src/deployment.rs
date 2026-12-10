@@ -5213,21 +5213,21 @@ pub struct ArrivalProjection {
 }
 
 /// D7 (M4) — the arrival field of one side. GF v3.6 p.13 Ambush: "deployed anywhere over 9" away from enemy units";
-/// the rule measures from models standing on the table, so a destroyed unit or one still held in Ambush reserve casts
-/// nothing. Every other alive unit rings each of its models: pad = the model's base radius (closest point to closest
-/// point), min distance = its unit's Repel Ambushers ("Enemy units using Ambush must be set up over 12" away from this
-/// model's unit"; 0 = none). An Ambush Beacon carrier ("within 6" of this model") projects its circle from each model
-/// only when it is alive, not in reserve and not inside a transport. KNOWN DEVIATION (parity with the table, scheduled):
-/// an embarked unit still rings its tray-parked models; the spec's on-table reading (not embarked) waits for its ruling.
+/// the rule measures from units standing on the table, so a destroyed unit, one still held in Ambush reserve and one
+/// inside a transport cast nothing (an embarked unit is in its transport, not on the table: its transport's own
+/// models ring for it; its models park on the owner's tray; ruling 10.12.). Every other alive unit rings each of
+/// its models: pad = the model's base radius (closest point to closest point), min distance = its unit's Repel
+/// Ambushers ("Enemy units using Ambush must be set up over 12" away from this model's unit"; 0 = none). An Ambush
+/// Beacon carrier ("within 6" of this model") on the table projects its circle from each model.
 pub fn arrival_projection(units: &[FieldUnit]) -> ArrivalProjection {
     let mut out = ArrivalProjection::default();
     for (i, u) in units.iter().enumerate() {
-        if !u.alive || u.reserve {
+        if !u.alive || u.reserve || u.embarked {
             continue;
         }
         out.enemy_units.push(i);
         out.enemies.extend(u.models.iter().map(|&(pos, pad_m)| ArrivalEnemy { pos, min_dist_m: u.repel_m, pad_m }));
-        if u.beacon_m > 0.0 && !u.embarked {
+        if u.beacon_m > 0.0 {
             out.beacons.extend(u.models.iter().map(|&(pos, _)| (ArrivalBeacon { pos, radius_m: u.beacon_m }, i)));
         }
     }
