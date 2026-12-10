@@ -153,6 +153,10 @@ func test_the_player_scouts_set_aside_are_the_old_table_filter() -> void:
 				and gu.is_attached()) and not SoloController.unit_in_reserve(gu):
 			old.append(gu.unit_id)
 	var solo := _solo(side)
+	assert_bool(solo.has_method("scouts_set_aside")).override_failure_message(
+		"SoloController has no scouts_set_aside: the core does not name the Scouts the Scout stage holds back").is_true()
+	if not solo.has_method("scouts_set_aside"):
+		return
 	assert_array(solo.scouts_set_aside(side).map(func(u: GameUnit) -> String: return u.unit_id)).is_equal(old)
 	assert_array(old).is_equal(["Rangers", "Pathfinders"])
 
