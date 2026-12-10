@@ -316,7 +316,17 @@
     "scripts/solo/solo_controller.gd:ambush_redeploy_ai_decision": "Whether the AI uses its once-per-game Ambush Re-Deployment (leave when an enemy is in charge range or it is Shaken, stay on a marker); eligibility is the core door ambush_redeploy_allowed, this is only the AI's 'may'",
     "scripts/solo/solo_controller.gd:ambush_redeploy_ai_wants": "The AI's Re-Deployment policy (Shaken or an enemy within the threat band, not holding a marker); an AI choice over a 'may', no rule outcome",
     "scripts/solo/solo_controller.gd:AMBUSH_REDEPLOY_THREAT_IN": "The AI's Re-Deployment threat band (12 inches); a tuning constant of the AI's choice",
-    "scripts/solo/solo_controller.gd:AMBUSH_REDEPLOY_OBJECTIVE_IN": "The AI's Re-Deployment marker-hold radius (3 inches); a tuning constant of the AI's choice"
+    "scripts/solo/solo_controller.gd:AMBUSH_REDEPLOY_OBJECTIVE_IN": "The AI's Re-Deployment marker-hold radius (3 inches); a tuning constant of the AI's choice",
+    "scripts/solo/solo_controller.gd:_ai_pick_move_target": "Decision tree: which enemy the AI unit closes on (nearest, the commander's persisted target, the #319 commitment, the #321 futile-melee retarget); a free choice, rolls no dice, decides no rule; called by _act only.",
+    "scripts/solo/solo_controller.gd:_ai_pick_objective": "Decision tree: which uncontrolled marker the AI walks to, dropped by a lower grade's mission_focus knob or when the remaining rounds cannot reach it; marker control itself is scored elsewhere; called by _act only.",
+    "scripts/solo/solo_controller.gd:_ai_versatile_reach_picks_charge": "Decision tree: which of Versatile Reach's two book effects the AI picks, by comparing charge EV against shoot EV; the +2\"/+4\" bonuses stay in _act; called by _act only.",
+    "scripts/solo/solo_controller.gd:_ai_charge_refusals": "Decision tree: charges the AI leaves off its own menu by expected value (futile melee #321, a Dangerous toll that eats the charge #316); charge legality is the core charge gate in _act; called by _act only.",
+    "scripts/solo/solo_controller.gd:_ai_mission_overlay": "Decision tree: the AI's mission overlays on the tree's action (final-round urgency, endgame convergence, EV-floor rush, the round plan's promised arrival); chooses among legal actions, the move door referees; called by _act only.",
+    "scripts/solo/solo_controller.gd:_ai_pick_flank": "Decision tree: the fast-unit flank doctrine, a firing anchor with range and sight chosen as the move's goal; placement is the player's free choice and the move door referees it; called by _act only.",
+    "scripts/solo/solo_controller.gd:_ai_record_action": "Decision tree: the developer-mode decision record of the AI's settled action; writes a record, decides nothing; called by _act only.",
+    "scripts/solo/solo_controller.gd:_ai_pick_goal": "Decision tree: where the AI's move heads (solver spot, marker, flank anchor or target, a seize-ring firing spot, a side-step out of a friend's line of fire); a free placement the move door referees; called by _act only.",
+    "scripts/solo/solo_controller.gd:_ai_kite_guard": "Decision tree: the AI holds a held marker instead of kiting off it when an enemy could seize it; a choice between legal actions; called by _act only.",
+    "scripts/solo/solo_controller.gd:_ai_demote_capped_rush": "Decision tree: the AI swaps a Rush capped to its Advance distance (the core's reach_capped answer) for an Advance plus volley; a choice between legal actions, the shot gate re-checks; called by _act only."
   },
   "sweeps": {
     "shoot_target": {
@@ -1571,7 +1581,8 @@
       "scripts/solo/solo_controller.gd:_shoot_ev_now",
       "scripts/solo/solo_controller.gd:activation_payoff",
       "scripts/solo/solo_controller.gd:best_shoot_target_now",
-      "scripts/solo/solo_controller.gd:nearest_human_unit"
+      "scripts/solo/solo_controller.gd:nearest_human_unit",
+      "scripts/solo/solo_controller.gd:_ai_versatile_reach_picks_charge"
     ],
     "scripts/solo/ai_ev.gd:melee_ev": [
       "@planner_shared",
@@ -1589,7 +1600,8 @@
       "@move_tree",
       "scripts/solo/solo_controller.gd:activation_payoff",
       "scripts/solo/solo_controller.gd:charge_dangerous_toll",
-      "scripts/solo/solo_controller.gd:nearest_human_unit"
+      "scripts/solo/solo_controller.gd:nearest_human_unit",
+      "scripts/solo/solo_controller.gd:_ai_versatile_reach_picks_charge"
     ],
     "scripts/main.gd:_solo_apply_strafing": [
       "scripts/main.gd:_solo_activate_one_ai_body",
@@ -1774,7 +1786,9 @@
       "scripts/solo/solo_controller.gd:best_shoot_target_now",
       "scripts/solo/solo_controller.gd:delayed_action_pass_choice",
       "scripts/solo/solo_controller.gd:execute_intent",
-      "scripts/solo/solo_controller.gd:spell_candidates"
+      "scripts/solo/solo_controller.gd:spell_candidates",
+      "scripts/solo/solo_controller.gd:_ai_demote_capped_rush",
+      "scripts/solo/solo_controller.gd:_ai_pick_flank"
     ],
     "scripts/solo/solo_controller.gd:_pull_stragglers_coherent_world": [
       "scripts/solo/solo_controller.gd:_finalize_placement"
@@ -1859,7 +1873,8 @@
       "scripts/solo/solo_controller.gd:best_shoot_target_now",
       "scripts/solo/solo_controller.gd:charge_dangerous_toll",
       "scripts/solo/solo_controller.gd:melee_futile_against",
-      "scripts/solo/solo_controller.gd:nearest_human_unit"
+      "scripts/solo/solo_controller.gd:nearest_human_unit",
+      "scripts/solo/solo_controller.gd:_ai_versatile_reach_picks_charge"
     ],
     "scripts/solo/solo_controller.gd:max_activation_advance_bonus_in": [
       "scripts/solo/battle_sim.gd:unit_profile_dyn",
@@ -1903,7 +1918,8 @@
       "scripts/solo/solo_controller.gd:nearest_human_unit",
       "scripts/solo/solo_controller.gd:preview_intent",
       "scripts/solo/solo_controller.gd:spell_candidates",
-      "tools/position_parity.gd:_one"
+      "tools/position_parity.gd:_one",
+      "scripts/solo/solo_controller.gd:_ai_versatile_reach_picks_charge"
     ],
     "scripts/solo/solo_controller.gd:nearest_melee_pair_info": [
       "scripts/main.gd:_solo_validate_target",
