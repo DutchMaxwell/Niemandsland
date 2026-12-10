@@ -11652,6 +11652,21 @@ fn versatile_reach_charge_in(
 }
 
 
+/// The unit's ONE Speed Feat while its once-per-game latch is open (`EPOCH_7_TABLE_RULES` on, a stamped bearer, its name not
+/// in `feats_used`), else `None`; no endgame window (`NmlCore.speed_feat_spend` asks it). From `EPOCH_130_SPEED_FEAT_FAMILY`
+/// a carried aura entry that grants the feat closes the latch too: GFF / AoFS register "Speed Feat Aura" as a once-per-game
+/// Quick of its own, and the table spent it under that name, but the aura only hands the unit THE Speed Feat.
+pub fn speed_feat_open<'a>(statics: &'a [UnitStatic], state: &State, si: usize, rules_epoch: u32) -> Option<&'a crate::unit::SpeedFeatSpec> {
+    if !rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
+        return None;
+    }
+    let spec = statics[state.roster.profile[si]].speed_feat.as_ref()?;
+    let family = rule_on(rules_epoch, crate::acts::EPOCH_130_SPEED_FEAT_FAMILY);
+    let spent = state.feats_used[si].iter()
+        .any(|n| n == &spec.name || (family && crate::unit::aura_channel_base_of(n) == Some(spec.name.as_str())));
+    (!spent).then_some(spec)
+}
+
 /// Speed Feat (FEAT PR 1) — the band bonus THIS move earns: `+advance_mod` on
 /// an ADVANCE, `+rush_mod` on a RUSH/CHARGE (the table's `advance += adv_b;
 /// rush += rush_b; charge_reach += rush_b`, solo_controller.gd:1718-1720).
@@ -11659,17 +11674,13 @@ fn versatile_reach_charge_in(
 /// epoch 7 (the frozen gate), a stamped bearer, the latch still open
 /// (`feats_used` — the recorder's key and the fold keep it open across acts),
 /// and the endgame window (`rounds_left <= 2`, the table's `_rounds_left()
-/// > 2: continue`). 0.0 otherwise — nothing else in this port reads the feat.
-fn speed_feat_band_in(
-    statics: &[UnitStatic], state: &State, si: usize, kind: i64, rules_epoch: u32,
-) -> f64 {
-    if !rule_on(rules_epoch, EPOCH_7_TABLE_RULES) {
-        return 0.0;
-    }
-    let Some(spec) = &statics[state.roster.profile[si]].speed_feat else {
+/// > 2: continue`). 0.0 otherwise. From `EPOCH_130_SPEED_FEAT_FAMILY` the latch reads the family (`speed_feat_open`) and a
+/// human seat (`Seams::human_seats`) gets no auto-spend: its feat is the player's choice, spent through the door.
+fn speed_feat_band_in(statics: &[UnitStatic], state: &State, si: usize, kind: i64, seams: Seams) -> f64 {
+    let Some(spec) = speed_feat_open(statics, state, si, seams.rules_epoch) else {
         return 0.0;
     };
-    if state.feats_used[si].iter().any(|n| n == &spec.name) {
+    if rule_on(seams.rules_epoch, crate::acts::EPOCH_130_SPEED_FEAT_FAMILY) && seams.human_seat(state.player[si]) {
         return 0.0;
     }
     let rounds_left = (state.rounds_total - state.round + 1).max(1);
@@ -12615,7 +12626,7 @@ pub(crate) fn band_parts(
     let vr_on = seams.versatile_reach || rule_on(seams.rules_epoch, 1);
     let vr = versatile_reach_charge_in(statics, next, si, kind, ci, bounding_in, vr_on, seams.rules_epoch);
     let gs = grounded_speed_bonus_in(statics, state, si, cover, seams.rules_epoch, kind);
-    let feat = speed_feat_band_in(statics, next, si, kind, seams.rules_epoch);
+    let feat = speed_feat_band_in(statics, next, si, kind, seams);
     let buff = live_move_bonus_in(next, statics, si, seams.rules_epoch);
     let grant = solo_move_grant_delta_in(statics, next, si, kind, seams.rules_epoch, seams.bands_prefolded, trace);
     let rapid_mark = rapid_charge_mark_bonus_in(statics, next, si, ci, kind, seams.rules_epoch);
