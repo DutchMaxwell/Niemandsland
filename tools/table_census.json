@@ -25,13 +25,8 @@
       "scripts/main.gd:_solo_run_redeployment",
       "scripts/main.gd:table_deploy_break",
       "scripts/solo/solo_controller.gd:_deploy_place_id",
-      "scripts/solo/solo_controller.gd:deploy_army",
       "scripts/solo/solo_controller.gd:deploy_begin",
       "scripts/solo/solo_controller.gd:deploy_finish",
-      "scripts/solo/solo_controller.gd:deploy_next_one",
-      "scripts/solo/solo_controller.gd:deploy_next_scout",
-      "scripts/solo/solo_controller.gd:deploy_place_n",
-      "scripts/solo/solo_controller.gd:deploy_remaining",
       "scripts/solo/solo_controller.gd:deploy_spot",
       "scripts/solo/solo_controller.gd:occupied_from_live_bases",
       "scripts/solo/solo_controller.gd:scout_band_in",
@@ -519,7 +514,12 @@
         "scripts/deployment_roll_off.gd:mint_seed": "mints the host's roll-off seed from the clock; the core door roll_off_seeded rolls every die from it (entropy, not a rule); decides nothing",
         "scripts/main.gd:_deployed_count": "counts the units of a side the core door deploy_side_units answers as main-stage units (through SoloController.main_stage_units) that stand on the table, for the core judge deploy_order_break; decides nothing",
         "scripts/main.gd:_solo_human_main_units": "asks the core door deploy_side_units (through SoloController.main_stage_units) for the human side's main-stage units; decides nothing",
-        "scripts/solo/solo_controller.gd:main_stage_units": "asks the core door deploy_side_units which of a side's units deploy in the main stage and maps its indices back to units; decides nothing"
+        "scripts/solo/solo_controller.gd:main_stage_units": "asks the core door deploy_side_units which of a side's units deploy in the main stage and maps its indices back to units; decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_army": "begins the AI side through deploy_begin and drains the core door deploy_order's queues through deploy_remaining; decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_next_one": "places the next unit of the core door deploy_order's main queue (through _deploy_place_id); an empty queue places nothing; decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_next_scout": "places the next unit of the core door deploy_order's Scout queue (through _deploy_place_id); an empty queue places nothing; decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_place_n": "places up to n units from the core door deploy_order's main queue, n = the core door deploy_phase_quota's answer (phase_quota); decides nothing",
+        "scripts/solo/solo_controller.gd:deploy_remaining": "drains the two queues the core door deploy_order split (main, then the Scouts it set apart) and asks the core door deploy_settle through deploy_finish; decides nothing"
       }
     }
   },
@@ -949,7 +949,9 @@
       "@deploy_sequence"
     ],
     "scripts/solo/solo_controller.gd:_deploy_place_id": [
-      "@deploy_sequence"
+      "@deploy_sequence",
+      "scripts/solo/solo_controller.gd:deploy_next_one",
+      "scripts/solo/solo_controller.gd:deploy_next_scout"
     ],
     "scripts/solo/solo_controller.gd:_deploy_zone_shapes": [
       "@deploy_placement",
@@ -993,12 +995,14 @@
     ],
     "scripts/solo/solo_controller.gd:deploy_begin": [
       "@deploy_sequence",
-      "tools/arena_match.gd:_deploy_side",
-      "scripts/main.gd:_solo_deploy_begin_side"
+      "scripts/main.gd:_solo_deploy_begin_side",
+      "scripts/solo/solo_controller.gd:deploy_army",
+      "tools/arena_match.gd:_deploy_side"
     ],
     "scripts/solo/solo_controller.gd:deploy_finish": [
       "@deploy_placement",
-      "@deploy_sequence"
+      "@deploy_sequence",
+      "scripts/solo/solo_controller.gd:deploy_remaining"
     ],
     "scripts/solo/solo_controller.gd:deploy_main_total": [
       "@deploy_sequence",
