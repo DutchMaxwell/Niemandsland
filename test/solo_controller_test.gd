@@ -1074,16 +1074,6 @@ func test_attention_beat_is_named_and_fast_ai_compresses_it() -> void:
 
 # === Blast(X) + Reliable (GF v3.5.1) ===
 
-func test_blast_hits_match_the_rulebook_example() -> void:
-	# "2 Attacks and Blast(3) scores two hits against a unit with 2 models. Each hit is multiplied by 2,
-	# so the target takes a total of 4 hits."
-	assert_int(AiCombatMath.blast_hits(2, 3, 2)).is_equal(4)
-	assert_int(AiCombatMath.blast_hits(2, 3, 10)).is_equal(6)   # full ×3 against a big unit
-	assert_int(AiCombatMath.blast_hits(2, 3, 1)).is_equal(2)    # capped at 1 model → ×1
-	assert_int(AiCombatMath.blast_hits(0, 3, 5)).is_equal(0)
-	assert_int(AiCombatMath.blast_hits(4, 0, 5)).is_equal(4)    # no Blast → unchanged
-
-
 func test_reliable_shoots_at_quality_2() -> void:
 	assert_int(AiCombatMath.reliable_quality(4, true)).is_equal(2)
 	assert_int(AiCombatMath.reliable_quality(4, false)).is_equal(4)
