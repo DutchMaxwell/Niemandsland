@@ -10586,10 +10586,9 @@ func _solo_ask_spot_markers(attacker: GameUnit, target: GameUnit, sm: int) -> in
 	return await dlg.ask(attacker.get_name(), "", target.get_name(), 0, 0, sm, "spot")
 
 
-## Spotter UX (maintainer 31.07.): Precision Spotter is a RADIAL action with the player's
-## own target pick (book, 3.5.3: "pick one enemy unit within 30\" and in line of sight of
-## this model and roll one die, on a 4+ place a marker on it") — once per activation,
-## round-stamped. Candidates get pulse rings; the click rolls in the tray.
+## Spotter UX (maintainer 31.07.): Precision Spotter is a RADIAL action with the player's own target pick (book 3.6: "pick
+## one enemy unit within 30\" and in line of sight of this model and roll one die, on a 4+ place a marker on it"). The rules
+## core rings its candidates (`CoreActivation.spot_targets`) and rolls the 4+ when the activation's action resolves.
 func solo_begin_spot(unit: GameUnit) -> void:
 	if unit == null:
 		return
@@ -10604,27 +10603,17 @@ func solo_begin_spot(unit: GameUnit) -> void:
 			battle_log.log_event(BattleLog.Category.GENERAL,
 				"%s already spotted this round (once per activation)" % unit.get_name())
 		return
-	# No activation door here (D23): the spot window commits nothing — _solo_spot_click begins it.
-	var own_pid: int = int(unit.unit_properties.get("player_id", 0))
+	if not CoreActivation.is_core_unit(self, unit):
+		_log_rule_event(BattleLog.Category.COMBAT, "%s: the rules core cannot resolve the roll to spot (%s) - free roll: roll it in "
+			% [unit.get_name(), _solo_free_roll_why(unit, [])] + "the dice tray and place the marker by hand", true)
+		return
+	var picks := CoreActivation.spot_targets(self, unit)
 	var cands: Array = []
-	var blocked_eu: GameUnit = null   # NML-967: nearest in-range refusal, named in the empty-set log
-	for e in opr_army_manager.get_all_game_units():
-		var eu := e as GameUnit
-		if eu == null or eu.get_alive_count() <= 0 or SoloController.unit_in_reserve(eu):
-			continue
-		if int(eu.unit_properties.get("player_id", 0)) == own_pid:
-			continue
-		if solo_controller.nearest_melee_gap_in(unit, eu) <= 30.0:
-			# NML-967: per-model shooting truth, not the unit-centre-only _solo_has_los.
-			if _solo_sighted_count(unit, eu, 30) > 0:
-				cands.append(eu)
-			elif blocked_eu == null:
-				blocked_eu = eu
+	for k in picks:
+		cands.append_array((picks[k] as Array).filter(func(u: GameUnit) -> bool: return not cands.has(u)))
 	if cands.is_empty():
 		if battle_log != null:
-			var why: String = _solo_los_refusal_detail(unit, blocked_eu) if blocked_eu != null else ""
-			battle_log.log_event(BattleLog.Category.GENERAL,
-				"%s: no enemy within 30\" line of sight to spot%s" % [unit.get_name(), why])
+			battle_log.log_event(BattleLog.Category.GENERAL, "%s: no enemy within 30\" line of sight to spot" % unit.get_name())
 		return
 	var rings: Array = []
 	for cu in cands:
@@ -10636,8 +10625,8 @@ func solo_begin_spot(unit: GameUnit) -> void:
 			unit.get_name(), cands.size()])
 
 
-## Spot-mode click: one pick, one tray roll. The once-per-activation stamp burns on the
-## PICK (not on opening the mode — a cancel must not cost the spot).
+## Spot-mode click: the pick is the answer the core takes when the activation's action resolves (a later pick replaces
+## it); nothing is rolled or stamped here, so it commits nothing.
 func _solo_spot_click(target: GameUnit) -> void:
 	target = _solo_combat_unit(target)   # NML-967: mirror _solo_pick_unit_at's hero-to-host resolution
 	var spotter: GameUnit = _solo_target_mode.get("unit")
@@ -10647,28 +10636,9 @@ func _solo_spot_click(target: GameUnit) -> void:
 				"%s is not spottable (side, 30\" range or line of sight)" % target.get_name())
 		return
 	_solo_end_targeting()
-	if opr_army_manager != null:
-		spotter.unit_properties["spotted_round"] = opr_army_manager.current_round
-	await begin_activation(spotter)   # D23: the pick is the committed action
-	_solo_resolve_spot(spotter, target)
-
-
-## Fire-and-forget: the spot roll (4+) in the tray, then the shared marker placement.
-## NML-980: "roll one die" is per MODEL (GF p.4) — one click, N dice (N = every alive laser-carrying
-## model in the chain, solo_controller.precision_spot_dice_of), each 4+ its own marker.
-func _solo_resolve_spot(spotter: GameUnit, target: GameUnit) -> void:
-	var dice := maxi(solo_controller.precision_spot_dice_of(spotter), 1)
-	var faces: Array = await _solo_tray_roll(dice, 4, _roller_label(spotter), "attack",
-		"Precision Spotter: %d die%s (4+) mark %s" % [dice, ("" if dice == 1 else "s"), target.get_name()])
-	var hits := 0
-	for f in faces:
-		if int(f) >= 4:
-			hits += 1
-			_solo_place_spot_marker(spotter, target)
-	if hits == 0 and battle_log != null:
-		battle_log.log_event(BattleLog.Category.COMBAT,
-			"Precision Spotter: %s misses the mark on %s (needed 4+, %d die%s)" % [
-			spotter.get_name(), target.get_name(), dice, ("" if dice == 1 else "s")], _solo_is_ai_unit(spotter))
+	if CoreActivation.record_spot(self, spotter, target) and battle_log != null:
+		battle_log.log_event(BattleLog.Category.GENERAL,
+			"Precision Spotter: %s picks %s - the 4+ is rolled when it shoots, charges or ends" % [spotter.get_name(), target.get_name()])
 
 
 ## The attack's activation completion (X1 double-shoot exploit) — shared by the single-target

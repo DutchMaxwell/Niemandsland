@@ -95,7 +95,7 @@ func _armed_unit(pid: int, unit_name: String, positions: Array, range_in: int) -
 ## The two-model spotter (DAO Union 3.5.2 "Precision Spotter") and its enemy, 23.6" apart.
 func _spotter_and_target() -> Array:
 	var spotter := _armed_unit(1, "Eyes", [SPOTTER_LEFT, SPOTTER_RIGHT], 36)
-	spotter.unit_properties["special_rules"] = ["Precision Spotter"]
+	spotter.unit_properties.merge({"special_rules": ["Precision Spotter"], "game_system": "gf", "faction_folder": "dao_union"}, true)
 	var target := _armed_unit(2, "Marked", [TARGET_POS], 36)
 	return [spotter, target]
 
@@ -103,6 +103,12 @@ func _spotter_and_target() -> Array:
 ## One solid CONTAINER cell column painted straight onto the terrain grid — the synthetic
 ## terrain idiom of e2e_vs_mark_los_test.gd / e2e_indirect_targeting_test.gd (_wall_between),
 ## tightened to a single 3" cell so it plugs ONLY the unit-centre lane and neither model lane.
+## The radial pick is the core's answer `spot_target:<spotter>` in the open activation (the core rolls it with the action).
+func _picked(spotter: GameUnit, target: GameUnit) -> bool:
+	var picks: Dictionary = (CoreActivation._sessions.get(spotter.unit_id, {}) as Dictionary).get("spot_pick", {})
+	return str(picks.get("spot_target:" + spotter.unit_id, "")) == target.unit_id
+
+
 func _solid_piece_at(o: Node3D, centre: Vector3) -> void:
 	for i in range(13):
 		var t := float(i) / 12.0
@@ -135,9 +141,9 @@ func test_spot_dispatch_arms_and_picks_in_reach(timeout := 120000) -> void:
 	assert_str(_log_text()).contains("pick a target to spot")
 	# The pick half, the way test/e2e/e2e_spotter_ux_test.gd completes it.
 	_main._solo_spot_click(target)
-	assert_int(int(spotter.unit_properties.get("spotted_round", -1))) \
-		.override_failure_message("control fixture: the pick must burn the once-per-activation spot") \
-		.is_equal(_main.opr_army_manager.current_round)
+	assert_bool(_picked(spotter, target)) \
+		.override_failure_message("control fixture: the pick must be the core's answer") \
+		.is_true()
 	assert_bool(_main._solo_target_mode.is_empty()) \
 		.override_failure_message("control fixture: the pick must hand the mouse back") \
 		.is_true()
@@ -180,9 +186,9 @@ func test_spot_dispatch_arms_when_shooting_truth_sees_the_target(timeout := 1200
 		.override_failure_message("NML-967 — armed, but the target the shooting truth sees is not on offer") \
 		.contains([target])
 	_main._solo_spot_click(target)
-	assert_int(int(spotter.unit_properties.get("spotted_round", -1))) \
-		.override_failure_message("NML-967 — the pick did not land") \
-		.is_equal(_main.opr_army_manager.current_round)
+	assert_bool(_picked(spotter, target)).override_failure_message("NML-967 — the pick did not land").is_true()
+	assert_bool(bool(CoreActivation.shoot_verdict(_main, spotter, target).get("ok", false))) \
+		.override_failure_message("R5 — the picked spot is rolled with the shot, so it must not block the core's target check").is_true()
 
 
 # =====================================================================================
@@ -227,7 +233,7 @@ func _shelf_ruin_with_floor(o: Node3D) -> void:
 func test_a_spotter_on_a_container_spots_over_it_and_the_36_inch_reach_stays_flat() -> void:
 	_container_patch(_main.terrain_overlay)
 	var spotter := _armed_unit(1, "Roofeyes", [Vector3(-0.30, ROOF_M, 0.0)], 36)
-	spotter.unit_properties["special_rules"] = ["Precision Spotter"]
+	spotter.unit_properties.merge({"special_rules": ["Precision Spotter"], "game_system": "gf", "faction_folder": "dao_union"}, true)
 	var target := _armed_unit(2, "Grounded", [Vector3(0.30, 0.0, 0.0)], 36)
 
 	# G3 — the reach is measured FLAT: the same pair, once from the roof and once from the
@@ -277,7 +283,7 @@ func test_breath_sight_is_blocked_by_the_floor_a_model_stands_on() -> void:
 func test_spot_dispatch_rolls_one_die_per_spotter_model() -> void:
 	_main.seed_tray_rng(19)
 	var spotter := _armed_unit(1, "Eyes", [SPOTTER_LEFT, SPOTTER_RIGHT, Vector3(0.0, 0.0, 0.0)], 36)
-	spotter.unit_properties["special_rules"] = ["Precision Spotter"]
+	spotter.unit_properties.merge({"special_rules": ["Precision Spotter"], "game_system": "gf", "faction_folder": "dao_union"}, true)
 	var target := _armed_unit(2, "Marked", [TARGET_POS], 36)
 	await E2EBoot.start_activation(_main, spotter)   # the explicit activation a player opens first
 	_main.solo_begin_spot(spotter)
@@ -285,6 +291,7 @@ func test_spot_dispatch_rolls_one_die_per_spotter_model() -> void:
 		.override_failure_message("fixture: the wheel's Spot must arm on an open table (log:\n%s)" % _log_text()) \
 		.is_true()
 	_main._solo_spot_click(target)
+	assert_bool(await CoreActivation.end(_main, spotter)).override_failure_message("the End stayed open").is_false()   # the core rolls
 	assert_int(int(target.unit_properties.get("spot_markers", 0))) \
 		.override_failure_message(
 			"W3-3 a: 3 alive models must roll 3 dice [1, 4, 2] — the second hits, a lone die would " +
