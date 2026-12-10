@@ -167,7 +167,8 @@ impl Tray {
         (0..n).map(|_| self.rng.randi_range(1, 6) as u8).collect()
     }
 
-    /// A roll whose faces cannot change which weapon a volley fires (the Precision Spotter's 4+: its markers only move hit rolls).
+    /// A roll whose faces cannot change which weapon a volley fires (the Precision and Piercing Spotters' 4+: their markers only
+    /// move hit rolls or AP).
     /// Starved, it still asks for its faces (`NeedRoll`), but the volley_shots record (`note_shot`) stays exact through it.
     pub fn roll_aside(&mut self, count: usize) -> Vec<u8> {
         if let Some(f) = self.feed.as_mut() {

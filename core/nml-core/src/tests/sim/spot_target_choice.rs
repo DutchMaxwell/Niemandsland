@@ -85,3 +85,21 @@ fn the_spotters_unrolled_dice_keep_the_shoot_check_exact() {
     assert!(matches!(step, ActStep::NeedRoll { .. }), "the spot asks its faces first: {step:?}");
     assert!(!shots.is_empty() && shots.iter().all(|s| s.exact && s.attacks > 0), "{shots:?}");
 }
+
+/// The Piercing Spotter's twin (army book: "Once per activation, pick one enemy unit within 30" and in line of sight of this model
+/// and roll one die, on a 4+ place a marker on it"): its 4+ also comes before the volley (the pre-attack Piercing Tag slot), and its
+/// marker only moves AP, never which weapon fires, so the record stays exact. RED with the die back on `tray.roll`: every shot
+/// inexact, and the door refused a human bearer's shot ("the rules core could not check this target").
+#[test]
+fn the_piercing_spotters_unrolled_die_keeps_the_shoot_check_exact() {
+    let (st, mut statics) = spot_line();
+    statics[0].utility_buffs.clear();
+    // `needs_los: false`: the line carries no sight data (the Precision entry above has no sight gate either).
+    statics[0].piercing_tags = vec![PiercingTagEntry { name: "Piercing Spotter".into(), markers: 1, range_in: 30.0, needs_los: false, place_roll: 4 }];
+    let seams = Seams { rules_epoch: crate::acts::CURRENT_RULES_EPOCH, ..Seams::default() };
+    let board = crate::terrain::Terrain::default();
+    let t = [Input::Begin, Input::Intent { kind: HOLD, shoot: Some("b".into()), split: None, charge: None, no_step: true, no_defender_step: false, teleport: None }];
+    let (step, shots) = crate::activation::volley_shots(&statics, &st, "a", &board, seams, &t, false);
+    assert!(matches!(step, ActStep::NeedRoll { .. }), "the spot asks its face first: {step:?}");
+    assert!(!shots.is_empty() && shots.iter().all(|s| s.exact && s.attacks > 0), "{shots:?}");
+}
