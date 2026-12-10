@@ -2394,7 +2394,7 @@ static func _record_shots(main, unit: GameUnit, target: GameUnit, shots: Array, 
 		var d: Dictionary = main._solo_shot_eligibility(shot["member"], shot["profile"], shot, target, false, moved)
 		var attacks := int((d["report"] as Dictionary)["attacks"])
 		main._solo_record_shot(unit, shot["member"], target, shot["profile"], int(d["sighted"]), int(d["bearers"]),
-			int(shot["max"]), attacks, int(SoloController.effective_shoot_reach_in(float(shot["reach"]), target)))
+			int(shot["max"]), attacks, int(reach_vs(main.solo_controller, float(shot["reach"]), target)))
 		if attacks > 0:
 			rolling.append(shot)
 	return rolling if not rolling.is_empty() else shots
@@ -4235,6 +4235,70 @@ static func unit_move(sc: SoloController, unit: GameUnit, kind: int, goal: Vecto
 		"rule": "%s move bands, difficult 6\" cap; the rules core's move" % OPRApiClient.rules_cite(RulesRegistry.system_of_unit(unit)),
 		"data": data})
 	return r
+
+
+## DOOR-R, the rules core's shooting reach (`NmlCore.shoot_reach`) on the board as it stands: `shooter`'s range bonus
+## ("bonus_in": Royal Legion family / a granted reach / spell range buffs) and `range_in` (plus that bonus when
+## `with_bonus`) against `target` ("reach_in": the Aircraft cut, then the target's live Ranged Shrouding, whole inches;
+## "aircraft_cut_in"; "shroud" = the cutting rule's name or ""). Either unit may be null. No board: no bonus, nothing cut.
+## Pure read.
+static func shoot_reach(sc: SoloController, shooter: GameUnit, target: GameUnit, range_in := 0.0, with_bonus := false) -> Dictionary:
+	var out := {"bonus_in": 0.0, "reach_in": range_in, "aircraft_cut_in": 0.0, "shroud": ""}
+	var h := capture_sc(sc) if sc != null else 0
+	if h == 0:
+		return out
+	var core: Object = sc._core_node_ready()
+	var r: Dictionary = core.shoot_reach(h, shooter.unit_id if shooter != null else "", target.unit_id if target != null else "",
+		range_in, with_bonus, AiActRecorder.rules_epoch)
+	core.release(h)
+	if bool(r.get("ok", false)):
+		out.merge(r, true)
+	return out
+
+
+## `shoot_reach`'s reach alone: `range_in` against `target` (the old `effective_shoot_reach_in` seam).
+static func reach_vs(sc: SoloController, range_in: float, target: GameUnit) -> float:
+	return float(shoot_reach(sc, null, target, range_in)["reach_in"])
+
+
+## `shoot_reach`'s bonus alone: `unit`'s range bonus in whole inches (the old `shooting_range_bonus` seam).
+static func range_bonus_in(sc: SoloController, unit: GameUnit) -> int:
+	return int(shoot_reach(sc, unit, null)["bonus_in"])
+
+
+## `range_bonus_in` of every unit in `units` on ONE board capture: {unit_id: whole inches}; {} without a board.
+static func range_bonuses(sc: SoloController, units: Array) -> Dictionary:
+	var out := {}
+	var h := capture_sc(sc) if sc != null else 0
+	if h == 0:
+		return out
+	var core: Object = sc._core_node_ready()
+	for u in units:
+		var r: Dictionary = core.shoot_reach(h, (u as GameUnit).unit_id, "", 0.0, false, AiActRecorder.rules_epoch)
+		out[(u as GameUnit).unit_id] = int(r.get("bonus_in", 0.0))
+	core.release(h)
+	return out
+
+
+## A unit's range bonus read with no board (the activation recorder's `prof`, the tools' stand-in units): its Royal Legion
+## family from the rules core (`NmlCore.royal_legion_range_in`) plus the spell range tokens stamped on it
+## (`spell_range_mod`). On the board the live answer is `range_bonus_in`.
+static func boardless_range_bonus_in(unit: GameUnit) -> int:
+	if _reach_core == null:
+		_reach_core = ClassDB.instantiate("NmlCore")
+	return int(unit.unit_properties.get("spell_range_mod", 0)) \
+		+ int(_reach_core.royal_legion_range_in({"unit_id": unit.unit_id, "name": unit.get_name(),
+			"game_system": str(unit.unit_properties.get("game_system", "")), "special_rules": unit.get_special_rules(),
+			"faction_folder": str(unit.unit_properties.get("faction_folder", "")), "item_grants": BattleSim._granted_rules(unit)},
+			AiActRecorder.rules_epoch))
+
+
+static var _reach_core: Object = null
+
+
+## `shoot_reach`'s Aircraft cut alone: what `target` takes off a shooter's range (the old `target_range_penalty_in`).
+static func aircraft_cut_in(sc: SoloController, target: GameUnit) -> float:
+	return float(shoot_reach(sc, null, target)["aircraft_cut_in"])
 
 
 ## Charge declaration gate (one-core-move MV-9b): asks `NmlCore.charge_reach` whether `unit`'s executable corridor

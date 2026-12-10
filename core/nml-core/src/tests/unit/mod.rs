@@ -899,6 +899,21 @@
         (us.royal_legion_range_in, us.royal_legion_charge_in)
     }
 
+    /// DOOR-R: the board-less read (`royal_legion_range_in`, the recorder's and the tools' door) answers the range half
+    /// the static build stamps, for every carrier of the family and its plain siblings, at epoch 5 and the current one.
+    #[test]
+    fn the_boardless_range_read_is_the_static_stamp() {
+        let header = read_act_header(ROYAL_LEGION_HEADER).expect("header");
+        for epoch in [5, crate::acts::CURRENT_RULES_EPOCH] {
+            for (name, p) in &header.profiles {
+                let mut reg = Registries::new(&repo_root());
+                assert_eq!(royal_legion_range_in(&mut reg, p, epoch), royal_legion_halves(name, epoch).0, "{name} at {epoch}");
+            }
+        }
+        let mut reg = Registries::new(&repo_root());
+        assert_eq!(royal_legion_range_in(&mut reg, header.profiles.get("rl_unit").expect("rl"), crate::acts::CURRENT_RULES_EPOCH), 4.0);
+    }
+
     // ------------------------------------------------------------------
     // The "Unregistered Rules" wave (epoch 6) — one test per ported name,
     // through the REAL registry. Each carrier holds a ranged Rifle (24") and

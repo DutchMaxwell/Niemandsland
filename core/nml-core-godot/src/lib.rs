@@ -577,6 +577,31 @@ impl NmlCore {
         movecall::unit_move_of(&self.slab[i].as_ref().unwrap().cap.state, terrain, &ask)
     }
 
+    /// DOOR-R, the core's shooting reach (`nml_core::sim::shoot_reach`) on handle `h`: `shooter`'s range bonus and the printed
+    /// `range_in` (plus that bonus when `with_bonus`) against `target` as the volley's sight gate measures it (Aircraft cut,
+    /// then live Ranged Shrouding, whole inches). Either key may be "" (no bonus / the range as given). `{"ok": true, "bonus_in", "reach_in", "aircraft_cut_in",
+    /// "shroud"}` or `{"ok": false, "reason"}`. Reads only.
+    #[func]
+    fn shoot_reach(&mut self, h: i64, shooter: GString, target: GString, range_in: f64, with_bonus: bool, rules_epoch: i64)
+        -> VarDictionary {
+        let Some(i) = self.index(h) else { return actcall::not_ok("unknown handle") };
+        let slot = self.slab[i].as_ref().unwrap();
+        let st = &slot.cap.state;
+        let key = |k: &GString| if k.is_empty() { Ok(None) } else { st.roster.index.get(&k.to_string()).copied().map(Some).ok_or(k.to_string()) };
+        let (si, ti) = match (key(&shooter), key(&target)) {
+            (Ok(si), Ok(ti)) => (si, ti),
+            (Err(k), _) | (_, Err(k)) => return actcall::not_ok(&format!("unknown unit {k}")),
+        };
+        let r = nml_core::sim::shoot_reach(&slot.statics, st, si, ti, range_in, with_bonus, u32::try_from(rules_epoch).unwrap_or(0));
+        let mut d = VarDictionary::new();
+        d.set("ok", true);
+        d.set("bonus_in", r.bonus_in);
+        d.set("reach_in", r.reach_in);
+        d.set("aircraft_cut_in", r.aircraft_cut_in);
+        d.set("shroud", r.shroud);
+        d
+    }
+
     /// Charge declaration gate (one-core-move MV-9b): on handle `h`, asks `MoveRules::charge_reach` whether `unit`'s
     /// executable charge corridor reaches base contact with `target` within `band_in` at `rules_epoch`.
     /// Returns `{"ok": true, "reaches", "band_in_used", "arc_in", "remaining_in", "residual_in", "failed_clauses", "reason"}`
@@ -1383,6 +1408,15 @@ impl NmlCore {
         let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
         let p = crate::plain::profile_of(&profile);
         nml_core::rules::picked_auras(reg, &p, rules_epoch.max(0) as u32).iter().map(GString::from).collect()
+    }
+
+    /// DOOR-R: the Royal Legion family's range bonus of the unit `profile` (the table's profile dictionary;
+    /// `nml_core::unit::royal_legion_range_in`), for a unit read with no board. The board's live bonus is `shoot_reach`.
+    #[func]
+    fn royal_legion_range_in(&mut self, profile: VarDictionary, rules_epoch: i64) -> f64 {
+        let root = self.root();
+        let reg = self.reg.get_or_insert_with(|| Registries::new(&root));
+        nml_core::unit::royal_legion_range_in(reg, &crate::plain::profile_of(&profile), rules_epoch.max(0) as u32)
     }
 
     /// D7 — the Ambush reserve claim of the unit `profile` (the table's profile dictionary; `deployment::reserve_claim`):
