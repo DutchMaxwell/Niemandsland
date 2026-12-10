@@ -120,3 +120,10 @@ existing deployment parity suites green with zero script errors.
   enemy bases the Scout gap counts (`deploy_break` takes `enemy_facts`, `deployment::scout_gap_foes`) are the core's;
   the table's band rectangle `SoloController.scout_extended_zone` is deleted. No outcome changes. Proof:
   `core/nml-core/src/tests/deployment/scout_band.rs`, `test/one_core/core_deploy_place_door_test.gd`, identity games.
+
+## 11. Attack & Defend phase zones judged base-edge (behaviour change, human hand-over only)
+
+- [x] 11.1 fix(deploy): the phase-zone gate (`main._solo_phase_zone_violation`) asks the core door `deploy_break`
+  (area "style", every base fully within) instead of testing the unit's centre point; the refusal is logged. Rule: GF
+  Core Rules 3.6.0 Deployment ("the players alternate in placing one unit each within 12" of their table edge"), the
+  same base-edge judgement the style zones use. Proof: `test/e2e/e2e_deploy_phase_zone_edge_test.gd`, identity games.

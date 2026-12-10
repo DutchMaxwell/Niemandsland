@@ -21,7 +21,6 @@
       "scripts/deployment_roll_off.gd:core_roll",
       "scripts/main.gd:_on_solo_deploy_pressed",
       "scripts/main.gd:_solo_deploy_done_tail",
-      "scripts/main.gd:_solo_phase_zone_violation",
       "scripts/main.gd:_solo_run_redeployment",
       "scripts/solo/solo_controller.gd:deploy_begin",
       "scripts/solo/solo_controller.gd:deploy_finish",
@@ -518,7 +517,8 @@
         "scripts/solo/solo_controller.gd:deploy_next_one": "places the next unit of the core door deploy_order's main queue (through _deploy_place_id); an empty queue places nothing; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_next_scout": "places the next unit of the core door deploy_order's Scout queue (through _deploy_place_id); an empty queue places nothing; decides nothing",
         "scripts/solo/solo_controller.gd:deploy_place_n": "places up to n units from the core door deploy_order's main queue, n = the core door deploy_phase_quota's answer (phase_quota); decides nothing",
-        "scripts/solo/solo_controller.gd:deploy_remaining": "drains the two queues the core door deploy_order split (main, then the Scouts it set apart) and asks the core door deploy_settle through deploy_finish; decides nothing"
+        "scripts/solo/solo_controller.gd:deploy_remaining": "drains the two queues the core door deploy_order split (main, then the Scouts it set apart) and asks the core door deploy_settle through deploy_finish; decides nothing",
+        "scripts/main.gd:_solo_phase_zone_violation": "packs the human unit's bases and its Attack & Defend phase's catalog zone for the core door deploy_break (area style: every base fully within) and words the refusal and its log line; decides nothing"
       }
     }
   },
