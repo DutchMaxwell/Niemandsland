@@ -2395,14 +2395,6 @@ static func _record_shots(main, unit: GameUnit, target: GameUnit, shots: Array, 
 	return rolling if not rolling.is_empty() else shots
 
 
-## P4.D-30b1: the Piercing Tag pool of the target. The core spent its own copy (and applied the +AP), so the table's
-## pool never moved and the spend line was never written. The table's own spend, once per volley, at the volley's first
-## hit roll (a refusal never gets here, so the table's volley after it cannot spend twice): the pool, the sync and the line.
-## The AP it returns is not used: the core's volley carries it.
-static func _spend_tag(main, target: GameUnit) -> void:
-	main._solo_spend_piercing_tag(target)
-
-
 ## The melee show on the core's steps (presentation only: stage cards and hit cues, no die, no state, no log line). `show` holds the
 ## open card's title (`cur`), the charger (`att`), the charged unit (`def`) and the unit of the last hit roll (`striker`). A card
 ## is titled when it closes, so a line can still rename the open one (the Impact dice are thrown before the line that names them).
@@ -2760,8 +2752,9 @@ static func land_step(main, active: GameUnit, landings: Array, start_models: Arr
 
 ## AoF: Regiments p.9 ("remove one model as a casualty from the back row"): a landing on a regiment goes on its wound pool
 ## (`apply_regiment_wounds`), as the table's own pool always did, so the counter, the rearmost models and the tray
-## stay one and a later pooled wound revives nobody. The core's per-slot picks give only the count: `done["regw:<unit>"]` keeps
-## each capture slot's wounds as the core left them. The models the pool took are remembered in `done` for `land_delta`.
+## stay one and a later pooled wound revives nobody. `done["regw:<unit>"]` keeps each capture slot's wounds as the core left
+## them; a model the core picked out of the back-row order keeps its own (`_regiment_picks`, `Regiment.picked`). The models
+## the pool took are remembered in `done` for `land_delta`.
 static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: String, by_slot: Array, done: Dictionary) -> void:
 	var wkey := "regw:%s" % gu.unit_id
 	if not done.has(wkey):
@@ -2789,11 +2782,30 @@ static func _land_regiment(main, gu: GameUnit, reg, entry: Dictionary, key: Stri
 		if alive.size() > 1:
 			main.opr_army_manager.apply_regiment_wounds(reg, int(reg.wounds_taken) + pool_left - 1)
 		await main._solo_split_from_last_model(gu, gu.get_alive_models()[0] as ModelInstance)
-	main.opr_army_manager.apply_regiment_wounds(reg, final_taken)
+	main.opr_army_manager.apply_regiment_wounds(reg, final_taken, _regiment_picks(gu, by_slot, core_w))
 	main._core_said_losses = false
 	for i in alive.size():
 		if not (alive[i] as ModelInstance).is_alive:
 			done["%s:r%d" % [key, i]] = alive[i]
+
+
+## The core's picks on a regiment (a Takedown's model, AoF:R 3.5.1 p.16): walking the models back to front, the pool's own
+## order is a dead back row, then at most one model it is soaking, then whole models; a model that lost wounds past that
+## point was picked and keeps them (model index -> wounds). `core_w`: each capture slot's wounds as the core left them.
+static func _regiment_picks(gu: GameUnit, by_slot: Array, core_w: Array) -> Dictionary:
+	var picked := {}
+	var past_pool := false
+	for i in range(gu.models.size() - 1, -1, -1):
+		var m: ModelInstance = gu.models[i]
+		var s := by_slot.find(m)
+		var lost: int = maxi(m.wounds_max, 1) - (int(core_w[s]) if s >= 0 else 0)
+		if lost <= 0:
+			past_pool = true
+		elif past_pool:
+			picked[i] = lost
+		elif lost < maxi(m.wounds_max, 1):
+			past_pool = true   # the model the pool is soaking
+	return picked
 
 
 ## H-8 (Plan H): a pre-attack beat's push (Mind Control) as its own step event: the unit's living models, in capture slot order,
