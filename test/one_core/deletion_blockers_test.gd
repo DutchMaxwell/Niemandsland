@@ -1150,10 +1150,11 @@ func test_the_round_flow_asks_the_core() -> void:
 	for door in ["final_round", "first_turn", "marker_walks"]:
 		assert_bool(core.has_method(door)).override_failure_message("the core has no %s door" % door).is_true()
 	var mn := _source("res://scripts/main.gd")
-	for fn in ["func _solo_end_round(", "func _hotseat_end_round(", "func _solo_final_round_active("]:
+	for fn in ["func _solo_end_round(", "func _hotseat_end_round(", "func _solo_final_round_active(", "func _solo_run_both_ai_game("]:
 		var body := _span(mn, fn)
 		assert_bool(body.contains("\"final_round\"")).override_failure_message("%s does not ask final_round" % fn).is_true()
-		assert_bool(body.contains("current_round >=")).override_failure_message("%s keeps its own game end" % fn).is_false()
+		assert_bool(body.contains("current_round >=") or body.contains("round_no >= _solo_total_rounds()")) \
+			.override_failure_message("%s keeps its own game end" % fn).is_false()
 	assert_bool(_span(mn, "func _solo_end_round(").contains("\"first_turn\"")) \
 		.override_failure_message("the solo round start does not ask first_turn").is_true()
 	assert_bool(_span(mn, "func _solo_round_start(").contains("round_number >=")) \

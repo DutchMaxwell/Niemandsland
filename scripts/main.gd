@@ -2291,7 +2291,7 @@ func _solo_run_both_ai_game(first_opener: int = 1) -> void:
 		var core_h := _solo_core_round_end()
 		if not referee_pre.is_empty() and terrain_overlay != null:
 			AiActRecorder.round_end(round_no, referee_pre, terrain_overlay.get_objective_owners())
-		if round_no >= _solo_total_rounds():
+		if bool(ClassDB.instantiate("NmlCore").call("final_round", round_no, _solo_total_rounds())):
 			if core_h > 0:
 				solo_controller._core_node_ready().release(core_h)
 			PhaseTimer.mark("round", _prof_rd_t0)

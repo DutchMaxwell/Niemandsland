@@ -18,7 +18,8 @@ func before_test() -> void:
 # --- frozen table code (3b814c55c), verbatim apart from the function frames ------------------------------------------
 
 
-## main.gd _solo_end_round / _hotseat_end_round: `if opr_army_manager.current_round >= _solo_total_rounds():`
+## main.gd _solo_end_round / _hotseat_end_round: `if opr_army_manager.current_round >= _solo_total_rounds():`,
+## _solo_run_both_ai_game: `if round_no >= _solo_total_rounds():`
 ## (and _solo_final_round_active: `opr_army_manager.current_round >= solo_controller.game_rounds`).
 static func _frozen_game_ends(current_round: int, total: int) -> bool:
 	return current_round >= total
